@@ -179,8 +179,10 @@ def test_no_bin_process_names_bin_built_map_stale(tmp_path):
 
 # ───────────────── R1-③：feature 内容改动仍增量（不回退） ─────────────────
 def test_feature_content_change_stays_increment(tmp_path):
-    """只改 feature 内容 → 仍增量、因素带 feature_sha256:（工具链面
-    一致时内容面语义零变化——R1 修法不得把内容增量误判为全量）。"""
+    """只改 feature 内容 → 工具链面保持零因素（R1 修法不得把内容面
+    漂移误判为工具链全量）。C3-R32（决策表 A-17/R-2/R-3）：单 feature
+    项目的重跑面必超 5% 上限 → 臂级全量（feature 自身因素；GUT 臂零
+    进程）——非工具链全量，判别意图不变。"""
     proj = _make_project(tmp_path)
     _write_real_map(proj)
     feat = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
@@ -191,8 +193,12 @@ def test_feature_content_change_stays_increment(tmp_path):
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []
     assert st.get("fresh") is False, factors
-    assert st.get("would_refresh") == "increment", \
-        ("内容面改动必须仍走增量", factors)
+    assert st.get("would_refresh") == "full", \
+        ("单 feature 项目 feature 改动 → 臂级全量（R-3 接受）", factors)
+    reason = st.get("reason") or ""
+    assert reason.startswith("gherkin_arm_full:"), (reason, factors)
+    assert not any(f.startswith("report_recipe_hash") for f in factors), \
+        factors
     assert any(f.startswith("feature_sha256") for f in factors), factors
 
 

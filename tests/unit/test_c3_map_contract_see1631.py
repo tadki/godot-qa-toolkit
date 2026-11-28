@@ -121,6 +121,7 @@ def test_status_stale_per_factor_named(tmp_path, monkeypatch):
 
 def test_status_last_cost_from_increment(tmp_path, monkeypatch):
     import godot_qa_toolkit.mutation.map_contract as mc
+    from godot_qa_toolkit.mutation.map_plan import FactorReport, PlanInputs
 
     root = tmp_path / "p"
     root.mkdir()
@@ -128,7 +129,11 @@ def test_status_last_cost_from_increment(tmp_path, monkeypatch):
     monkeypatch.setattr(mc, "_load_map_doc", lambda r: doc)
     monkeypatch.setattr(mc, "_assert_map_arm_valid", lambda d: None)
     monkeypatch.setattr(mc, "_assert_map_schema", lambda d: None)
-    monkeypatch.setattr(mc, "_factor_report", lambda r, d, f: (True, []))
+    # C3-R32：因素收集器替换 `_factor_report`（收集 + 计划同源）
+    monkeypatch.setattr(mc, "_collect_factors",
+                        lambda r, d, f: ([], [], []))
+    monkeypatch.setattr(mc, "_collect_plan_inputs",
+                        lambda r, d, c, s, due: (PlanInputs(), []))
     st = status(str(root), ["src/calc.gd"])
     assert st["fresh"] is True and st["would_refresh"] is None
     assert st["last_cost"] == 12.5

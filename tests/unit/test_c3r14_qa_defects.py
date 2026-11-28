@@ -433,7 +433,10 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
     f.write_text("Feature: A edited\n")
     st = status(str(tmp_path), [])
     assert st.get("fresh") is False
-    assert st.get("would_refresh") == "increment", st.get("would_refresh")
+    # C3-R32（决策表 A-19/C-5）：本夹具基线无 `arms.gherkin`（不可继承）
+    # 且 feature 重跑面非空 → 臂级整臂重建，预言由 increment 改为 full
+    # （部分合并正是 §SPEC-015 违例与「valid 标签的部分臂」的来源）。
+    assert st.get("would_refresh") == "full", st.get("would_refresh")
 
 
 def test_status_missing_feature_sha256_predicts_full(tmp_path):

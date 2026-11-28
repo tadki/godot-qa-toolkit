@@ -156,9 +156,11 @@ def test_feature_deletion_enters_changed_surface(tmp_path):
 
 # ───────────────────── 臂级全量台账（reason 具名） ─────────────────────
 
-def test_arm_full_ledger_names_reason_and_resets_counter(tmp_path):
-    """臂级全量：台账 mode/reason 携带具名原因、`increments_since_full`
-    归零（feature 臂重建属 full 族）；GUT 重跑面为空 = GUT 进程 0。"""
+def test_arm_full_ledger_names_reason_and_advances_counter(tmp_path):
+    """臂级全量：台账 mode/reason 携带具名原因；`increments_since_full`
+    = 基线 +1（C3-R32/O-7：臂级全量没有校准 GUT 臂，清零会让校准饿死
+    ——决策 20 的直接落实，取代此前的归零语义）；GUT 重跑面为空 =
+    GUT 进程 0。"""
     proj = _make_feature_project(tmp_path)
     from godot_qa_toolkit.measurement.increment import (
         _build_increment_artifact,
@@ -202,7 +204,7 @@ def test_arm_full_ledger_names_reason_and_resets_counter(tmp_path):
     inc = artifact.get("increment") or {}
     assert inc.get("mode") == "gherkin_rerun_surface_too_large_fallback", inc
     assert inc.get("reason") == "gherkin_rerun_surface_too_large_fallback"
-    assert inc.get("increments_since_full") == 0
+    assert inc.get("increments_since_full") == 5
     assert inc.get("rerun_scripts") == []
     assert inc.get("rerun_executions") == []
 
@@ -262,27 +264,20 @@ def test_new_feature_identities_added_from_leg_universe():
 
 def test_gut_side_fallbacks_unchanged():
     """GUT 侧回退原因（生产内容新增 / 校准到期 / gut 比例上限 / hash
-    失配）保持两臂全量——D5 只切分 feature 面，不把 GUT 因素放成增量。"""
+    失配）保持两臂全量——D5 只切分 feature 面，不把 GUT 因素放成增量。
+    C3-R32（§1.4）：feature 上限仲裁移入 `map_plan.decide`——
+    `_fallback_reason` 只承载 GUT 侧链，形参面收窄（取值语义不变）。"""
     from godot_qa_toolkit.measurement.increment import _fallback_reason
 
     classes = {"prod_new": [], "content_new": [], "feature_new": []}
-    assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05,
-                            feature_rerun=set(), gherkin_known=40) == \
+    assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05) == \
         "incremental"
-    assert _fallback_reason(False, classes, 0, 5, 0.0, 0.05,
-                            feature_rerun=set(), gherkin_known=40) == \
+    assert _fallback_reason(False, classes, 0, 5, 0.0, 0.05) == \
         "hash_mismatch_fallback"
     assert _fallback_reason(True, {"prod_new": ["x.gd"], "content_new": [],
-                                   "feature_new": []}, 0, 5, 0.0, 0.05,
-                            feature_rerun=set(), gherkin_known=40) == \
+                                   "feature_new": []}, 0, 5, 0.0, 0.05) == \
         "new_prod_file_fallback"
-    assert _fallback_reason(True, classes, 5, 5, 0.0, 0.05,
-                            feature_rerun=set(), gherkin_known=40) == \
+    assert _fallback_reason(True, classes, 5, 5, 0.0, 0.05) == \
         "calibration_due_fallback"
-    assert _fallback_reason(True, classes, 0, 5, 0.9, 0.05,
-                            feature_rerun=set(), gherkin_known=40) == \
+    assert _fallback_reason(True, classes, 0, 5, 0.9, 0.05) == \
         "rerun_surface_too_large_fallback"
-    assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05,
-                            feature_rerun={f"f{i}" for i in range(3)},
-                            gherkin_known=40) == \
-        "gherkin_rerun_surface_too_large_fallback"

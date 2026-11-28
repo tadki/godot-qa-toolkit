@@ -241,18 +241,21 @@ def test_invalidation_reruns_gherkin_touching_features(tmp_path):
 def test_feature_invalidation_takes_incremental_path(tmp_path):
     """SEE-1631 §SPEC-016（Owner 裁决）：feature 失效面不再一刀切整臂
     回退——低于 gherkin 比例上限时走增量；新增 feature 也不再触发整臂
-    回退（并入重跑面）；超上限仍具名回退。"""
-    from godot_qa_toolkit.measurement.increment import _fallback_reason
+    回退（并入重跑面）。（C3-R32 §1.4：仲裁在计划层——`decide` 对
+    低面 feature 重跑给 rerun 动作，形参面收窄不改语义。）"""
+    from godot_qa_toolkit.mutation.map_plan import (
+        ArmPlan, FactorReport, PlanInputs, decide,
+    )
 
-    assert _fallback_reason(
-        True, {"prod_new": [], "feature_new": []}, 0, 5, 0.0, 0.05,
-        feature_rerun={"alpha"}, gherkin_known=40) == "incremental"
-    assert _fallback_reason(
-        True, {"prod_new": [], "feature_new": ["beta"]}, 0, 5, 0.0, 0.05,
-        feature_rerun={"beta"}, gherkin_known=40) == "incremental"
-    assert _fallback_reason(
-        True, {"prod_new": [], "feature_new": []}, 0, 5, 0.0, 0.05,
-        feature_rerun=set(), gherkin_known=40) == "incremental"
+    for rerun in (("alpha",), ("beta",)):
+        plan = decide(FactorReport(True, ()),
+                      PlanInputs(feature_rerun=rerun))
+        assert plan.would_refresh == "increment", rerun
+        assert plan.feature.action == "rerun", rerun
+        assert plan.gut.action == "keep", rerun
+    empty = decide(FactorReport(True, ()), PlanInputs())
+    assert empty.would_refresh is None
+    assert empty.feature.action == "keep"
 
 
 def test_increment_artifact_carries_gherkin_arm(tmp_path):

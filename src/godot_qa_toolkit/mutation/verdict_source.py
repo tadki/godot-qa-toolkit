@@ -621,14 +621,14 @@ def _prepare_drift_state(doc: dict, project_root: str,
 
 
 def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
-                               changed: list[str], timeout_s: int,
-                               gherkin_arm_full_reason: "str | None" = None
-                               ) -> None:
-    """增量续新（只重跑失效面）：目标面取自基线 target_files（建图时
-    的测量宇宙），recipe 由当前树现场构建（build_recipe 单源）。
-    §SPEC-029 表 #5：不可归因变更（`uid://`/动态 load/非 .gd——
-    increment 的 unknown_changed_paths 具名判定）→ 具名全量重建
-    （不作为用户可见错误）。"""
+                               changed: list[str], timeout_s: int, *,
+                               plan: "object" = None) -> None:
+    """增量管线执行器（C3-R32：只执行计划，不再决策）。`plan` 是
+    `map_plan.RefreshPlan`——GUT 臂按 `plan.gut`、feature 臂按
+    `plan.feature` 执行；GUT 侧回退全量（face=content）在腿内直达
+    `_fallback_full_face`（保留台账 `increment.reason` 回写与新增生产
+    文件并入目标面）。§SPEC-029 表 #5 的不可定位变更已由计划在探测期
+    判成 A-14（不再用异常做控制流）。"""
     from .truth_select import load_map
     from ..measurement.increment import (
         IncrementError, run_attribution_increment,
@@ -660,25 +660,35 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
     # `finally` unlink 掉——败者 FileNotFoundError 且旧图字节被误动。
     # 带进程唯一后缀，清理仍由本进程 finally 承担。
     import os as _os
+    import time as _t0clock
     import uuid as _uuid
 
     tmp = f"{path}.renew-tmp.{_os.getpid()}.{_uuid.uuid4().hex[:8]}"
     try:
-        run_attribution_increment(
-            project_root, targets, recipe, path, changed, tmp,
-            timeout_s=timeout_s,
-            gherkin_arm_full_reason=gherkin_arm_full_reason)
+        if plan is not None and plan.gut.action == "full":
+            # GUT 侧回退全量（A-10/A-12/A-13/A-14）——计划直派
+            # `_fallback_full_face`（决策表 §3 全量的两种入口之二）。
+            from ..measurement.increment import _fallback_full_face
+
+            _fallback_full_face(root, targets, dict(recipe), tmp,
+                                plan.inputs.classes, plan.gut.reason,
+                                False, timeout_s, _t0clock.monotonic())
+        else:
+            run_attribution_increment(
+                project_root, targets, recipe, path, changed, tmp,
+                timeout_s=timeout_s, plan=plan)
         import os as _os
         tmp_doc = load_map(tmp)
         assert_map_fresh(project_root, tmp_doc, targets)
+        # C3-R32/C-6（I7）：视图契约三断言前移到不可逆写入之前（纯函数
+        # 单源 `map_plan.check_view_contract`；S9：MapView 只在 map_contract
+        # 构造）——增量产物违反 §SPEC-025/028/015 时具名失败、旧图字节
+        # 不变（此前先替换后构造，失败路径旧图已被换掉，X2.2）。
+        from .map_plan import check_view_contract
+
+        check_view_contract(tmp_doc)
         _os.replace(tmp, path)
     except IncrementError as e:
-        if "unknown_changed_paths" in str(e):
-            print("mutation prepare: changed path(s) not attributable "
-                  "(non-.gd / uid:// / dynamic load) — named full "
-                  "rebuild (§SPEC-029 #5)", file=sys.stderr)
-            return _prepare_full_rebuild(project_root, targets, path,
-                                         timeout_s)
         raise BaselineSourceError(
             f"prepare renewal failed (increment): {e}") from e
     finally:

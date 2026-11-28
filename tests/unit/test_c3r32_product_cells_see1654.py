@@ -102,6 +102,10 @@ def _arm_reason(kwargs: dict) -> "str | None":
     return kwargs.get("gherkin_arm_full_reason")
 
 
+def _plan_of(kwargs: "dict | None"):
+    return (kwargs or {}).get("plan")
+
+
 def _strip_gherkin_arm(doc: dict) -> dict:
     """从文档剥离 feature 臂（无臂基线形态：arms.gherkin 与
     arms_state.gherkin 均不出场）。"""
@@ -187,15 +191,20 @@ def _run_increment_via_ladder(monkeypatch, proj: Path, baseline: dict,
 def test_c2_missing_key_times_calibration_routes_two_arm_full(
         tmp_path, monkeypatch):
     """缺 `feature_sha256` 键 × 周期校准到期 → 两臂全量（85f5924：缺键
-    臂级先手，校准被跳过且计数清零 → GUT 校准饿死 X5/X15）。"""
+    臂级先手，校准被跳过且计数清零 → GUT 校准饿死 X5/X15）。内容回退
+    全量经增量管线执行器（face=content），计划两臂均 full。"""
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
     doc.pop("feature_sha256", None)
     doc["increment"] = {"increments_since_full": 5}
     rec = _LadderRecorder(monkeypatch)
     rec.run(proj, doc)
-    assert rec.full == 1, rec.__dict__
-    assert rec.inc == 0, rec.__dict__
+    assert rec.full == 0, rec.__dict__
+    assert rec.inc == 1, rec.__dict__
+    plan = _plan_of(rec.inc_kwargs)
+    assert plan.gut.action == "full" and plan.feature.action == "full", \
+        plan
+    assert plan.gut.reason == "calibration_due_fallback", plan
 
 
 def test_c2_missing_key_times_new_prod_file_routes_two_arm_full(
@@ -208,8 +217,12 @@ def test_c2_missing_key_times_new_prod_file_routes_two_arm_full(
     (proj / "brand_new.gd").write_text("extends Node\n", encoding="utf-8")
     rec = _LadderRecorder(monkeypatch)
     rec.run(proj, doc)
-    assert rec.full == 1, rec.__dict__
-    assert rec.inc == 0, rec.__dict__
+    assert rec.full == 0, rec.__dict__
+    assert rec.inc == 1, rec.__dict__
+    plan = _plan_of(rec.inc_kwargs)
+    assert plan.gut.action == "full" and plan.feature.action == "full", \
+        plan
+    assert plan.gut.reason == "new_prod_file_fallback", plan
 
 
 def test_c2_missing_key_alone_still_arm_level(tmp_path, monkeypatch):
@@ -231,8 +244,9 @@ def test_c2_missing_key_alone_still_arm_level(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_c8_calibration_beats_feature_overflow(tmp_path, monkeypatch):
-    """校准到期 + feature 重跑面超比例上限 → 两臂全量（85f5924：feature
-    上限早手返回 → 臂级、校准被跳过）。"""
+    """校准到期 + feature 重跑面超比例上限 → 两臂全量、原因 = 校准
+    （85f5924：feature 上限在 `_fallback_reason` 早退链先手返回 →
+    臂级、校准被跳过）。"""
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
     doc["increment"] = {"increments_since_full": 5}
@@ -241,8 +255,12 @@ def test_c8_calibration_beats_feature_overflow(tmp_path, monkeypatch):
                     encoding="utf-8")
     rec = _LadderRecorder(monkeypatch)
     rec.run(proj, doc)
-    assert rec.full == 1, rec.__dict__
-    assert rec.inc == 0, rec.__dict__
+    assert rec.full == 0, rec.__dict__
+    assert rec.inc == 1, rec.__dict__
+    plan = _plan_of(rec.inc_kwargs)
+    assert plan.gut.action == "full" and plan.feature.action == "full", \
+        plan
+    assert plan.gut.reason == "calibration_due_fallback", plan
 
 
 def test_c8_single_feature_overflow_alone_still_arm_level(
@@ -417,13 +435,22 @@ def test_c11_leg_failure_section_keeps_planned_rerun_keys(
                                "feature_changed", "feature_new",
                                "feature_removed", "unknown")}
     classes["feature_changed"] = ["demo"]
+    from godot_qa_toolkit.mutation.map_plan import (
+        ArmPlan, PlanInputs, RefreshPlan,
+    )
+
+    plan = RefreshPlan(
+        gut=ArmPlan("keep"),
+        feature=ArmPlan("rerun", rerun=("demo",)),
+        inputs=PlanInputs(feature_rerun=("demo",),
+                          classes=classes))
     _inv, gherkin_rerun, _dropped, _fresh, _execs, _s, _merged, invalid = \
         inc._gherkin_renewal_section(
             baseline, tmp_path, [], {},
             classes,
             {"rerun": set(), "dropped": set(), "sources": {},
              "feature_rerun": {"demo"}},
-            set(), None, 60, False)
+            set(), plan, 60, False)
     assert invalid, "腿失败必须返回臂 invalid 原因"
     assert sorted(gherkin_rerun) == ["demo"], gherkin_rerun
 
@@ -527,9 +554,11 @@ def test_c16_arm_level_full_purges_ghost_keys(tmp_path, monkeypatch):
     artifact = _run_increment_via_ladder(monkeypatch, proj, doc)
     garm = (artifact.get("arms") or {}).get("gherkin") or {}
     assert sorted((garm.get("feature_to_lines") or {})) == ["demo"], garm
+    # 盘上键的判定行按腿账重算后保留；幽灵键（无行事实来源）无残留
     gh_rows = [k for k in (artifact.get("test_verdicts") or {})
                if k.startswith("gherkin://")]
-    assert gh_rows == [], gh_rows
+    assert all("::feature/ghost::" not in k for k in gh_rows), gh_rows
+    assert [k for k in gh_rows if "feature/demo::" in k], gh_rows
     dropped = ((artifact.get("increment") or {})
                .get("gherkin_dropped_features")) or []
     assert dropped == ["ghost"], dropped

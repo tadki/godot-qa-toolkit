@@ -394,6 +394,26 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
                               for rel, it in templates.items()},
             fid_by_line_by_rel=fid_by_line,
             identity_rewrite=rw)
+        # C3-R32（§2.4 整臂替换档）：证据键本轮现算——与全量臂同一读回
+        # 函数（X47/X50：归属模板仍写覆盖命中 sink）。随 fresh 臂以
+        # `leg_evidence` 键出场，装配期剥离，不进产物 arms 块。
+        from .shadowio import _read_hits_merged
+
+        probes_fired = 0
+        for rel, item in templates.items():
+            manifest = list(item.get("probe_lines") or [])
+            if not manifest:
+                continue
+            _hits, fired = _read_hits_merged(root, run_uuid, rel, manifest,
+                                             xdg_homes)
+            probes_fired += fired
+        fresh["leg_evidence"] = {
+            "bundles": len(templates),
+            "probes_fired": probes_fired,
+            "vacuous": bool(templates) and all(
+                not (it.get("probe_lines") or [])
+                for it in templates.values()),
+        }
         for xdg in xdg_homes:
             shutil.rmtree(xdg, ignore_errors=True)
         # §SPEC-025/D8（R4）：执行账失败名（编译 test_name）经桥映射回写

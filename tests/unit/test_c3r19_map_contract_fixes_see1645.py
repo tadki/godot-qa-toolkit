@@ -359,31 +359,32 @@ def test_refresh_planned_full_with_content_routes_through_named_leg(
     leg_calls: list = []
     rebuild_calls: list = []
 
-    def fake_leg(project_root, targets, recipe, baseline, changed, out,
-                 **_kw):
-        # 模拟增量腿的具名全量回退（_fallback_full_face）：重建图并按
-        # 台账契约写入 `increment.reason`
-        leg_calls.append(list(changed))
+    def fake_measurement(project_root, targets, recipe, **kw):
+        # C3-R32：内容回退全量由计划直派 `_fallback_full_face` →
+        # `run_measurement`（台账回写保留）——打桩点随执行器面移动；
+        # 判别意图不变：经具名回退写台账、不直接 ensure_map 重建。
+        leg_calls.append(list(targets))
         rebuilt = _fresh_doc(proj)
         rebuilt["increment"] = {"mode": "calibration_due_fallback",
                                 "reason": "calibration_due_fallback",
                                 "changed_files": {},
                                 "increments_since_full": 0}
-        Path(out).write_text(json.dumps(rebuilt), encoding="utf-8")
-        return {"mode": "calibration_due_fallback"}
+        Path(kw["attribution_out"]).write_text(json.dumps(rebuilt),
+                                               encoding="utf-8")
+        return {"ok": True}
 
     def fake_rebuild(root, files, timeout_s=600, force=False, **_kw):
         rebuild_calls.append(1)
         _write_map(proj, _fresh_doc(proj))
         return None
 
-    monkeypatch.setattr(_inc, "run_attribution_increment", fake_leg)
+    monkeypatch.setattr(_inc, "run_measurement", fake_measurement)
     monkeypatch.setattr(_ts, "ensure_map", fake_rebuild)
     from godot_qa_toolkit.mutation.map_contract import refresh
 
     outcome = refresh(str(proj), list(_FILES))
     assert outcome.get("fresh") is True
-    assert leg_calls, "预言 full 且内容面可续新时必须经增量腿（具名回退可达）"
+    assert leg_calls, "预言 full 且内容面可续新时必须经具名回退（台账可达）"
     assert not rebuild_calls, "内容面可续新时不得绕过具名回退直接重建"
     after = json.loads(map_file.read_text(encoding="utf-8"))
     assert (after.get("increment") or {}).get("reason") == \

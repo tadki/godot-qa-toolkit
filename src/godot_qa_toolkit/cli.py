@@ -1534,10 +1534,9 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # import 的模块路径都错、BaselineSourceError 未导入 → 入口整体
     # 崩）；`mode` 取刷新前 status 的 would_refresh（空 = fresh）；续新
     # 抛出的任何具名失败都转具名 JSON（零 traceback；旧图字节不变由
-    # 契约 refresh 的原子装填承担）。
-    from .mutation.map_contract import (
-        MapContractError, _FORCED_FULL_FACTORS, refresh, status,
-    )
+    # 契约 refresh 的原子装填承担）。C3-R32：`reason` 取计划对象的原因
+    # （status 输出的 `reason` 键）——不再从因素前缀字符串反推。
+    from .mutation.map_contract import MapContractError, refresh, status
     from .mutation.truth_select import (
         MutationSelectionError, SelectionError,
     )
@@ -1548,11 +1547,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     try:
         st = status(root, [])
         mode = st.get("would_refresh") or "fresh"
-        # C3-R20（F1）：全量原因具名——结构性缺失取 status 的首个
-        # forced-full 因素；经增量腿的回退取重建后地图台账的
-        # `increment.reason`（腿内决策与 status 预言同源）。
-        reason = next((f for f in st.get("factors") or []
-                       if f.startswith(_FORCED_FULL_FACTORS)), None)
+        reason = st.get("reason")
         outcome = refresh(root, [], timeout_s=int(args.timeout))
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError) as e:

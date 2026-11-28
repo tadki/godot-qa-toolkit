@@ -120,6 +120,7 @@ def test_prepare_missing_map_uses_ensure_map(tmp_path, monkeypatch):
     monkeypatch.setattr(
         _mc, "_load_map_doc",
         lambda root: {"schema_version": "test-attribution/7",
+                      "arms": {"gut_full": {"test_to_files": {}}},
                       "arms_state": {"gut_full": {"state": "valid"}},
                       "test_verdicts": {}})
     monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)

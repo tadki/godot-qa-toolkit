@@ -567,6 +567,17 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
     pg = root / "project.godot"
     pg.write_text("config_version=5\n")
     pg_sha = hashlib.sha256(pg.read_bytes()).hexdigest()
+    # C3-R32：计划对带 recipe 面的地图现场构建 recipe（build_recipe 单源）
+    # ——夹具补最小可构建树（与既有测试同一 fixture 形态），否则 build
+    # 失败属 A-08 具名因素（判别意图不变：pristine 一致 → fresh）。
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).parent))
+    from attribution_fixtures import _feature_sha_of, install_recipe
+    from gherkin_fixtures import ensure_addon_metadata
+
+    install_recipe(root)
+    ensure_addon_metadata(root)
     path = Path(ts.default_map_path(str(root)))
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = {"schema_version": "test-attribution/7",
@@ -574,7 +585,8 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
            "file_sha256": {"project.godot": pg_sha},
            "tests_face": {}, "arms": {"gut_full": {}},
            "test_verdicts": {},
-           "arms_state": {"gut_full": {"state": "valid"}}}
+           "arms_state": {"gut_full": {"state": "valid"}},
+           "feature_sha256": _feature_sha_of(root)}
     path.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setattr(ts, "_fresh_recipe_hash", lambda r: "NEW")
     st = mc.status(str(root), [])
@@ -588,37 +600,68 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
 
 def test_spec029_unattributable_falls_back_full(tmp_path, monkeypatch):
     """增量续新遇 `unknown_changed_paths`（不可归因非 .gd）→ 具名全量
-    重建（不作为用户可见错误）。"""
+    重建（不作为用户可见错误）。C3-R32：A-14 由计划探测期判成因素、
+    内容回退全量经 `_fallback_full_face`（台账 `increment.reason` 具名
+    ——C-14）；打桩点随执行器面移动，判别意图不变。"""
+    import json as _json
+
+    import godot_qa_toolkit.measurement.increment as _inc
     import godot_qa_toolkit.mutation.verdict_source as vs
 
-    calls = {"full": 0}
+    calls = {"measurement": 0, "full": 0}
 
-    class _IncErr(Exception):
-        pass
+    def _fake_measurement(root, targets, recipe, **kw):
+        calls["measurement"] += 1
+        from godot_qa_toolkit.mutation.truth_select import (
+            _fresh_recipe_hash,
+        )
 
-    def _fake_increment(*a, **k):
-        raise _IncErr("unknown_changed_paths: 1 changed path(s) "
-                      "cannot be classified")
+        import hashlib as _hl
 
+        def _sha_of(p):
+            return _hl.sha256(p.read_bytes()).hexdigest()
+
+        artifact = {"schema_version": "test-attribution/7",
+                    "arms": {"gut_full": {"test_to_files": {}}},
+                    "arms_state": {"gut_full": {"state": "valid"}},
+                    "test_verdicts": {},
+                    "target_files": ["systems/calc.gd"],
+                    "file_sha256": {"systems/calc.gd": _sha_of(
+                        Path(root) / "systems" / "calc.gd")},
+                    "tests_face": {},
+                    "instrumentable_lines": {},
+                    "recipe_hash_pristine": _fresh_recipe_hash(str(root)),
+                    "increment": {"mode": "pending"}}
+        from pathlib import Path as _P
+
+        _P(kw["attribution_out"]).write_text(_json.dumps(artifact),
+                                             encoding="utf-8")
+        return {"ok": True}
+
+    monkeypatch.setattr(_inc, "run_measurement", _fake_measurement)
     monkeypatch.setattr(vs, "_prepare_full_rebuild",
                         lambda *a, **k: calls.__setitem__("full", 1))
-    # run_attribution_increment / IncrementError 以函数内延迟 import 引用
-    # ——patch 源模块属性（函数级 from-import 每次重读）。
-    import godot_qa_toolkit.measurement.increment as _inc
-    monkeypatch.setattr(_inc, "run_attribution_increment", _fake_increment)
-    monkeypatch.setattr(_inc, "IncrementError", _IncErr)
     monkeypatch.setattr("godot_qa_toolkit.measurement.recipe.build_recipe",
                         lambda root: ({"recipe_hash": "h"}, None))
     tgt = tmp_path / "systems" / "calc.gd"
     tgt.parent.mkdir(parents=True, exist_ok=True)
     tgt.write_text("extends Node\n")
+    out_map = tmp_path / "renewed.json"
     # C3-R14：基线必须带 `test_verdicts`（§SPEC-025 表守恒入口拒绝
     # 缺表基线——本测主题是 unknown 回退，fixture 补齐守恒前提）。
-    vs._prepare_increment_renewal({"target_files": ["systems/calc.gd"],
-                                   "test_verdicts": {}},
-                                  str(tmp_path), "/x/map.json",
-                                  ["some.bin"], 600)
-    assert calls["full"] == 1
+    baseline = {"schema_version": "test-attribution/7",
+                "target_files": ["systems/calc.gd"],
+                "test_verdicts": {},
+                "arms": {"gut_full": {"test_to_files": {}}},
+                "arms_state": {"gut_full": {"state": "valid"}}}
+    out_map.write_text(_json.dumps(baseline), encoding="utf-8")
+    vs._prepare_increment_renewal(dict(baseline), str(tmp_path),
+                                  str(out_map), ["some.bin"], 600)
+    assert calls["full"] == 0, calls
+    assert calls["measurement"] == 1, calls
+    after = _json.loads(out_map.read_text(encoding="utf-8"))
+    reason = (after.get("increment") or {}).get("reason") or ""
+    assert reason.startswith("increment_not_eligible"), reason
 
 
 def test_f2_gut_dir_order_independent(tmp_path):

@@ -173,8 +173,11 @@ _FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
 
 def _baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
-    """基线 gherkin 臂的 feature key 全集（feature_to_lines 权威 + 行事实
-    身份前缀反推兜底——旧增量产物可能缺 feature 视图）。"""
+    """feature 分类键集（C3-R32/I9：= `arms.gherkin` 的 feature 键 ∪
+    `feature_sha256` 的键——臂不在时指纹是唯一记录，X53.a/X53.b：否则
+    不可继承/无臂基线上的 feature 删除被判成不可定位变更走两臂全量，
+    违反决策 20）。行事实身份前缀反推兜底（旧增量产物可能缺 feature
+    视图）。"""
     from .attribution import _gherkin_feature_of
 
     garm = ((baseline.get("arms") or {}).get("gherkin") or {})
@@ -183,6 +186,7 @@ def _baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
         k = _gherkin_feature_of(str(ident))
         if k:
             keys.add(k)
+    keys |= set(baseline.get("feature_sha256") or {})
     return keys
 
 
@@ -830,19 +834,72 @@ def _merge_arm(arm: dict, fresh: dict, dropped: set[str],
                             for k, v in sorted(file_to_scripts.items())},
         **_line_facts_views(test_to_lines, script_to_lines, line_to_tests),
     }
+def build_increment_plan(root: Path, injected_recipe: dict, baseline: dict,
+                         changed_files: "list[str]", since_full: int,
+                         renewal_due: bool = True,
+                         calibration_every: int = 5,
+                         rerun_full_face_ratio: float
+                         = DEFAULT_RERUN_FULL_FACE_RATIO
+                         ) -> "tuple[object, list]":
+    """计划输入构建（C3-R32 同源核心：`_increment_decision` + feature 面
+    因素探测 → `map_plan` 类型）。map_contract 收集器与直调入口共用
+    本实现——决策只此一处；腿只执行。返回 (PlanInputs, 附加因素)。"""
+    from ..mutation.map_plan import (
+        GHERKIN_OVERFLOW_FULL, Factor, PlanInputs,
+    )
+
+    try:
+        classes, invalidation, rerun, reason = _increment_decision(
+            root, injected_recipe, baseline, sorted(changed_files),
+            since_full, calibration_every, rerun_full_face_ratio)
+    except IncrementError as e:
+        if "unknown_changed_paths" in str(e):
+            # A-14：不可定位变更由因素探测直接给出（§1.4）
+            return PlanInputs(since_full=since_full), [Factor(
+                "pipeline", "gut", f"increment_not_eligible: {e}")]
+        raise
+    extra: "list" = []
+    if reason != "incremental" and (reason != "calibration_due_fallback"
+                                    or renewal_due):
+        # GUT 侧回退候选（先算齐再仲裁，§1.4；类内顺序沿现值）
+        extra.append(Factor("pipeline", "gut", f"fallback: {reason}",
+                            code=reason))
+    feature_rerun = tuple(sorted(invalidation.get("feature_rerun") or ()))
+    gherkin_known = len(_baseline_gherkin_feature_keys(baseline))
+    if gherkin_known and \
+            len(feature_rerun) > gherkin_known * \
+            DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO:
+        extra.append(Factor("feature", "feature",
+                            "feature_sha256: rerun surface above cap",
+                            code=GHERKIN_OVERFLOW_FULL))
+    garm = (baseline.get("arms") or {}).get("gherkin")
+    gh_state = (baseline.get("arms_state") or {}).get("gherkin") or {}
+    inheritable = isinstance(garm, dict) and bool(garm) and \
+        gh_state.get("state") == "valid"
+    inputs = PlanInputs(
+        gut_rerun=tuple(sorted(rerun)),
+        gut_dropped=tuple(sorted(invalidation.get("dropped") or ())),
+        gut_sources=dict(invalidation.get("sources") or {}),
+        classes=classes, since_full=since_full,
+        feature_rerun=feature_rerun,
+        feature_dropped=tuple(sorted(classes.get("feature_removed") or ())),
+        feature_inheritable=inheritable)
+    return inputs, extra
+
+
 def _increment_decision(root: Path, recipe: dict, baseline: dict,
                         changed_files: list[str], since_full: int,
                         calibration_every: int,
-                        rerun_full_face_ratio: float,
-                        gherkin_rerun_full_face_ratio: float =
-                        DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO) -> tuple:
-    """增量资格判定：hash 守恒 + 变更分类 + 失效计算 + fallback 仲裁。
-    `recipe` 是已注入 toolchain 的配方（hash 判据用）。
+                        rerun_full_face_ratio: float) -> tuple:
+    """增量资格判定（C3-R32：GUT 侧链——hash 守恒 + 变更分类 + 失效
+    计算 + GUT 回退候选）。feature 面的仲裁已移入 `map_plan.decide`
+    （腿不再决策）；`recipe` 是已注入 toolchain 的配方（hash 判据用）。
     返回 (classes, invalidation, rerun, reason)。"""
     classes = classify_changes(root, changed_files, baseline)
     if classes["unknown"]:
         # SEE-1610 §SPEC-N1：对齐模块 docstring——不可分类路径具名拒绝，
-        # 绝不披露后照跑（旧图死边 + 零重跑是静默失真）。
+        # 绝不披露后照跑（旧图死边 + 零重跑是静默失真）。C3-R32：由
+        # 计划探测期捕获判成 A-14 因素，不再用异常做控制流。
         unk = classes["unknown"]
         sample = ", ".join(sorted(unk)[:8])
         more = f" (+{len(unk) - 8} more)" if len(unk) > 8 else ""
@@ -851,8 +908,24 @@ def _increment_decision(root: Path, recipe: dict, baseline: dict,
             f"classified as test/prod change (non-.gd or no baseline edges) "
             f"— failing loud per module contract: {sample}{more}")
     invalidation = {"rerun": set(), "dropped": set(), "sources": {}}
-    hash_ok = (baseline.get("report_recipe_hash")
-               == recipe["recipe_hash"])
+    # §SPEC-029 表 #4（C3-R32 同源口径）：宇宙外目标不构成生产新增——
+    # 范围规则排除的显式目标以「地图新鲜但不绑定」形态命中选面门
+    # （target_not_in_map_universe），不得判 prod_new 触发全量重建。
+    from ..measurement.classify import ScopeError, gd_universe
+
+    try:
+        universe = {u.removeprefix("res://") for u in gd_universe(root)}
+    except ScopeError:
+        universe = None
+    if universe is not None:
+        classes["prod_new"] = [rel for rel in classes["prod_new"]
+                               if rel in universe]
+    # C3-R32（同源口径）：存储工具链哈希缺席 → 与 run 侧
+    # `_assert_report_recipe_hash` 同一谓词（跳过，磁盘树面由 pristine
+    # 门把守）——不得按失配判 hash_mismatch 全量。
+    stored_hash = baseline.get("report_recipe_hash")
+    hash_ok = (not (isinstance(stored_hash, str) and stored_hash)
+               or stored_hash == recipe["recipe_hash"])
     if hash_ok and not classes["prod_new"]:
         from ..mutation.gdself import build_index
         invalidation = compute_invalidation(
@@ -863,14 +936,9 @@ def _increment_decision(root: Path, recipe: dict, baseline: dict,
     explicit = set(invalidation.get("explicit_rerun") or ())
     rerun = explicit | {n for n in invalidation["rerun"] if n in known}
     ratio = (len(rerun & known) / len(known)) if known else 0.0
-    gherkin_known = len(_baseline_gherkin_feature_keys(baseline))
     reason = _fallback_reason(hash_ok, classes, since_full,
                               calibration_every, ratio,
-                              rerun_full_face_ratio,
-                              feature_rerun=invalidation.get(
-                                  "feature_rerun") or set(),
-                              gherkin_known=gherkin_known,
-                              gherkin_ratio_cap=gherkin_rerun_full_face_ratio)
+                              rerun_full_face_ratio)
     return classes, invalidation, rerun, reason
 
 def _increment_emit(root: Path, out_path, artifact: dict, merged: dict,
@@ -916,15 +984,28 @@ def run_attribution_increment(project_root: "str | Path",
                               calibration_every: int = 5,
                               rerun_full_face_ratio: float
                               = DEFAULT_RERUN_FULL_FACE_RATIO,
-                              gherkin_rerun_full_face_ratio: float
-                              = DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO,
-                              gherkin_arm_full_reason: "str | None" = None
-                              ) -> dict:
+                              plan: "object" = None) -> dict:
     """C3-R14（§SPEC-032③）插桩互斥外壳：增量腿同样把插桩文本写进源
     树，与测量臂共用 `<root>/.qa-cache/probe-rw.lock` 串行化。
-    `gherkin_arm_full_reason`（C3-R28/D5）：refresh 阶梯判定 feature 面
-    自身需要全量时强制走臂级重建（reason 具名随台账）。"""
+    `plan`（C3-R32）：`map_plan.RefreshPlan`——两臂各自的动作与整份失效
+    面随计划传入，腿只执行、不再决策（`_arm_full_gate` /
+    `gherkin_arm_full_reason` 形参删除）。"""
     from .backup import probe_rw_lock
+
+    if plan is None:
+        # 直调兼容（C3-R32）：无计划入参时按同一决策核心现场构建——
+        # 锁内流程仍只执行计划。
+        from ..mutation.map_plan import FactorReport, decide
+
+        _root = Path(project_root).resolve()
+        _baseline = load_baseline(baseline_path)
+        _since = int((_baseline.get("increment") or {})
+                     .get("increments_since_full") or 0)
+        _inputs, _extra = build_increment_plan(
+            _root, _inject_toolchain(_root, dict(recipe)), _baseline,
+            changed_files, _since, calibration_every=calibration_every,
+            rerun_full_face_ratio=rerun_full_face_ratio)
+        plan = decide(FactorReport(True, tuple(_extra)), _inputs)
 
     with probe_rw_lock(project_root):
         return _run_attribution_increment_locked(
@@ -933,14 +1014,14 @@ def run_attribution_increment(project_root: "str | Path",
             attribution_causal=attribution_causal,
             calibration_every=calibration_every,
             rerun_full_face_ratio=rerun_full_face_ratio,
-            gherkin_rerun_full_face_ratio=gherkin_rerun_full_face_ratio,
-            gherkin_arm_full_reason=gherkin_arm_full_reason)
+            plan=plan)
 
 
 def _load_baseline_with_conservation(baseline_path: str | Path) -> dict:
     """C3-R14（§SPEC-025）表守恒入口检查：基线缺 `test_verdicts` 键 →
     增量会补出空表冒充守恒（MapView 的"表在场"检查反而通过）。
-    具名拒绝，走全量。"""
+    具名拒绝，走全量。（C3-R32 决策表 §3 的「两处入口预检」核对结论：
+    两处文案各有既有测试钉住（test_c3r14），按派单约束两处都保留。）"""
     baseline = load_baseline(baseline_path)
     if "test_verdicts" not in (baseline or {}):
         raise IncrementError(
@@ -948,19 +1029,6 @@ def _load_baseline_with_conservation(baseline_path: str | Path) -> dict:
             "`test_verdicts` (§SPEC-025 table conservation) — rebuild "
             "the attribution map from scratch")
     return baseline
-
-
-def _arm_full_gate(reason: str,
-                   forced: "str | None") -> "tuple[str | None, str]":
-    """臂级闸（C3-R28/D5 零行为拆分）：refresh 阶梯强制（缺
-    `feature_sha256` 键）或 feature 重跑面超自身比例上限 → 臂级全量
-    （reason 具名随台账，GUT 臂零进程原样继承）；其余回退原因维持
-    两臂全量（GUT 侧因素 / 周期校准）。"""
-    if forced:
-        return str(forced), "incremental"
-    if reason == "gherkin_rerun_surface_too_large_fallback":
-        return reason, "incremental"
-    return None, reason
 
 
 def _gherkin_rerun_surface(root: Path, invalidation: dict,
@@ -978,10 +1046,11 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
                      recipe: dict, causal: bool, timeout_s: int
                      ) -> "tuple[dict | None, list[dict], float, str | None]":
     """gherkin 腿调用。C3-R31（决策 25/§SPEC-039）：腿失败（预检 / 编译 /
-    适配器 / suite 一族——全量重建会记该臂 invalid 的同一族）不抛出、
-    不降级——返回该臂 invalid 的具名原因，由调用方把 feature 臂记为
-    invalid + 原因（GUT 臂原样继承、命令成功、地图回到新鲜）；
-    `run_gherkin_increment_leg` 的其余异常原样抛出（fail-loud）。"""
+    适配器 / suite 一族——全量重建会记该臂 invalid 的同一族；
+    C3-R32/C-4：补 `MeasurementError`）不抛出、不降级——返回该臂
+    invalid 的具名原因，由调用方把 feature 臂记为 invalid + 原因
+    （GUT 臂原样继承、命令成功、地图回到新鲜）；其余异常原样抛出
+    （fail-loud）。"""
     if not gherkin_rerun:
         return None, [], 0.0, None
     from .increment_runner import run_gherkin_increment_leg
@@ -989,13 +1058,14 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
     from ..gherkin.addon import AddonError
     from ..gherkin.run import GherkinRunError
     from ..gherkin.suite import SuiteError
+    from .backup import MeasurementError
 
     t_gh = time.monotonic()
     try:
         fresh_gherkin, gh_executions = run_gherkin_increment_leg(
             root, sorted(gherkin_rerun), templates, recipe, causal,
             make_run_uuid(), timeout_s)
-    except (GherkinRunError, SuiteError, AddonError) as e:
+    except (GherkinRunError, SuiteError, AddonError, MeasurementError) as e:
         reason = f"feature arm rebuild failed: {type(e).__name__}: {e}"
         print(f"measure: feature arm invalid — {reason}; GUT arm "
               f"results kept (decision 25: arms decoupled)", file=sys.stderr)
@@ -1007,26 +1077,50 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
 def _gherkin_renewal_section(
         baseline: dict, root: Path, arm_targets: "list[str]",
         recipe: dict, classes: dict, invalidation: dict,
-        removed: "set[str]", arm_full_reason: "str | None",
+        removed: "set[str]", plan: "object",
         timeout_s: int, causal: bool
         ) -> "tuple[dict, set[str], set[str], dict | None, list[dict], float, dict | None, str | None]":
-    """gherkin 臂增量段（C3-R28/D5 拆分；C3-R31/决策 25 臂解耦）：重跑面
-    → 腿 → 合并。返回 (invalidation, gherkin_rerun, gherkin_dropped,
-    fresh_gherkin, gh_executions, gh_exec_s, merged_gherkin,
-    arm_invalid_reason)——arm_invalid_reason 非空 = feature 臂本轮
-    invalid（具名原因随 arms_state 披露），GUT 臂与判定表原样继承。"""
-    gherkin_rerun = _gherkin_rerun_surface(root, invalidation,
-                                           arm_full_reason)
-    gherkin_dropped = _baseline_gherkin_dropped(baseline, classes)
+    """gherkin 臂段（C3-R32：按计划执行 feature 臂动作）：
+
+    - full：整臂替换——重跑面 = 全部盘上 feature（腿成功即整臂替换，
+      I8 键集 = 盘上键集；基线有盘上无的键补记 dropped，O-8）
+    - rerun：按计划重跑面部分合并
+    - clean：零进程只清（删除键剔除，R9/O-3(a)）
+    - keep：零进程原样继承
+    腿失败（L2）仍返回计划重跑面（C-11：失败轮台账不丢审计面）与臂
+    invalid 具名原因。"""
+    action = plan.feature.action
+    if action == "full":
+        gherkin_rerun = _gherkin_rerun_surface(root, invalidation,
+                                               plan.feature.reason)
+        from ..mutation.verdict_source import _features_disk_sha256
+
+        gherkin_dropped = sorted(
+            set(_baseline_gherkin_feature_keys(baseline))
+            - set(_features_disk_sha256(root)))
+    elif action == "clean":
+        gherkin_rerun = set()
+        gherkin_dropped = set(plan.inputs.feature_dropped)
+    elif action == "rerun":
+        gherkin_rerun = set(plan.inputs.feature_rerun)
+        gherkin_dropped = _baseline_gherkin_dropped(baseline, classes)
+    else:
+        gherkin_rerun = set()
+        gherkin_dropped = _baseline_gherkin_dropped(baseline, classes)
     templates = prepare_attr_templates(root, arm_targets, recipe, causal)
     fresh_gherkin, gh_executions, gh_exec_s, arm_invalid_reason = \
         _gherkin_leg_run(root, gherkin_rerun, templates, recipe, causal,
                          timeout_s)
     if arm_invalid_reason:
-        return (invalidation, set(), set(), None, [], 0.0, None,
-                arm_invalid_reason)
+        # C-11：失败轮台账记计划键（`gherkin_rerun` 原样返回）
+        return (invalidation, gherkin_rerun, gherkin_dropped, None, [],
+                0.0, None, arm_invalid_reason)
     baseline_gherkin = (baseline.get("arms") or {}).get("gherkin")
-    if isinstance(baseline_gherkin, dict) and baseline_gherkin or \
+    if action == "full" and fresh_gherkin is not None:
+        # I8：整臂替换——产物 feature 键集 = 盘上键集（腿账逐名重算的
+        # 行事实整臂进场，基线键不残留）
+        merged_gherkin = fresh_gherkin
+    elif isinstance(baseline_gherkin, dict) and baseline_gherkin or \
             fresh_gherkin:
         merged_gherkin = _merge_gherkin_arm(
             baseline_gherkin, fresh_gherkin,
@@ -1050,12 +1144,11 @@ def _run_attribution_increment_locked(
         calibration_every: int = 5,
         rerun_full_face_ratio: float
         = DEFAULT_RERUN_FULL_FACE_RATIO,
-        gherkin_rerun_full_face_ratio: float
-        = DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO,
-        gherkin_arm_full_reason: "str | None" = None
-        ) -> dict:
+        plan: "object" = None) -> dict:
     """增量重建主入口（含产物落盘与 provenance）。C3-R14：插桩互斥
-    外壳 + §SPEC-025 表守恒入口检查。"""
+    外壳。C3-R32：两臂动作与失效面随计划传入（`plan.inputs`），本函数
+    只执行——GUT 臂重跑 `plan.gut.rerun`，feature 臂按 `plan.feature`
+    分派；GUT 侧回退全量直达 `_fallback_full_face`。"""
     root = Path(project_root).resolve()
     baseline = _load_baseline_with_conservation(baseline_path)
     t0 = time.monotonic()
@@ -1064,21 +1157,21 @@ def _run_attribution_increment_locked(
     # pristine 会被写成注入域 hash → 映射永久"不新鲜"自锁。
     raw_recipe = dict(recipe)
     recipe = _inject_toolchain(root, dict(recipe))
-    prev = baseline.get("increment") or {}
-    since_full = int(prev.get("increments_since_full") or 0)
-    classes, invalidation, rerun, reason = _increment_decision(
-        root, recipe, baseline, changed_files, since_full, calibration_every,
-        rerun_full_face_ratio, gherkin_rerun_full_face_ratio)
-    gherkin_arm_full_reason, reason = _arm_full_gate(
-        reason, gherkin_arm_full_reason)
-    if reason != "incremental":
-        # 全脸回退必须传 **raw recipe**（run_measurement 自行注入并计算
-        # pristine hash；传已注入配方会把 pristine 写成注入 hash → 映射
-        # 永久"不新鲜"自锁）
+    inputs = plan.inputs
+    since_full = int(inputs.since_full or 0)
+    classes = dict(inputs.classes or {})
+    if plan.gut.action == "full":
+        # GUT 侧回退全量必须传 **raw recipe**（run_measurement 自行注入
+        # 并计算 pristine hash；传已注入配方会把 pristine 写成注入
+        # hash → 映射永久"不新鲜"自锁）
         return _fallback_full_face(root, target_files, raw_recipe, out_path,
-                                   classes, reason, attribution_causal,
-                                   timeout_s, t0)
+                                   classes, plan.gut.reason,
+                                   attribution_causal, timeout_s, t0)
+    rerun = set(inputs.gut_rerun)
     removed = set(classes.get("prod_removed") or [])
+    invalidation = {"rerun": rerun,
+                    "dropped": set(inputs.gut_dropped),
+                    "sources": dict(inputs.gut_sources or {})}
     # 删除文件不进插桩臂（无源码可模板化）；其边由合并侧 purge。
     arm_targets = [t for t in target_files if Path(t).is_file()]
     arm_exec_s, fresh, executions, fid_by_line_by_rel = _run_increment_arm(
@@ -1098,7 +1191,7 @@ def _run_attribution_increment_locked(
         gh_executions, gh_exec_s, merged_gherkin, arm_invalid_reason = \
         _gherkin_renewal_section(
             baseline, root, arm_targets, recipe, classes, invalidation,
-            removed, gherkin_arm_full_reason, timeout_s, attribution_causal)
+            removed, plan, timeout_s, attribution_causal)
     # SEE-1631 §SPEC-025：verdict 表守恒——重跑身份按新执行结果重算
     # （脚本级执行账 out 解析失败名），未重跑身份原样继承，删除剔除。
     # C3-R6：新测试身份补表需要**合并后**的 tests_face（新文件的完整
@@ -1128,29 +1221,22 @@ def _run_attribution_increment_locked(
         executions, merged_gherkin=merged_gherkin,
         gh_exec_s=gh_exec_s, gh_executions=gh_executions,
         merged_verdicts=merged_verdicts, merge_collisions=merge_collisions,
-        gherkin_arm_full_reason=gherkin_arm_full_reason,
+        gherkin_arm_full_reason=plan.feature_arm_full_reason,
         gherkin_arm_invalid_reason=arm_invalid_reason)
     return _increment_emit(root, out_path, artifact, merged, classes, rerun,
                            invalidation, arm_exec_s, t0)
 def _fallback_reason(hash_ok: bool, classes: dict, since_full: int,
                      calibration_every: int, ratio: float,
-                     ratio_cap: float,
-                     feature_rerun: "set | frozenset" = frozenset(),
-                     gherkin_known: int = 0,
-                     gherkin_ratio_cap: float =
-                     DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO) -> str:
-    """SEE-1631 §SPEC-016（Owner 裁决）：feature 失效面走增量重跑，不再
-    一刀切整臂回退；仅当 gherkin 重跑面超自身比例上限（增量不比整臂便宜）
-    时具名回退。既有回退条件（hash 失配/新增产品文件/校准到期/gut 比例
-    上限）不变。"""
+                     ratio_cap: float) -> str:
+    """GUT 侧回退候选链（C3-R32 §1.4：类内顺序沿现值 hash > 新增生产
+    文件 > 校准 > gut 上限；feature 侧仲裁在 `map_plan.decide`——早退
+    链删除，「校准到期 + feature 超限」现在能拿到校准原因，C-8）。"""
     if not hash_ok:
         return "hash_mismatch_fallback"
     if classes["prod_new"] or classes.get("content_new"):
         # 因素表第 2 行：生产内容新增（含非脚本内容）无基线边、不猜失效面
         # → 具名全量回退（C3-R9 Owner 裁定：修改走增量、新增仍全量）
         return "new_prod_file_fallback"
-    if gherkin_known and len(feature_rerun) > gherkin_known * gherkin_ratio_cap:
-        return "gherkin_rerun_surface_too_large_fallback"
     if since_full >= calibration_every:
         return "calibration_due_fallback"
     if ratio > ratio_cap:
@@ -1306,12 +1392,49 @@ def _effective_targets(baseline: dict, root: Path,
 def _carried_gherkin_state(baseline: dict,
                            carried_gherkin: "dict | None") -> dict:
     """SEE-1631 §SPEC-016：arms_state.gherkin 状态原样继承（invalid 不被
-    洗白），pairs 按合并后行事实重算。"""
-    gh_state_out = dict((baseline.get("arms_state") or {}).get("gherkin")
-                        or {})
+    洗白），pairs 按合并后行事实重算。（C3-R32 起为薄封装——装配单源在
+    `_assemble_gherkin_arm_state`。）"""
+    return _assemble_gherkin_arm_state(baseline, carried_gherkin)
+
+
+def _assemble_gherkin_arm_state(baseline: dict,
+                                carried_gherkin: "dict | None",
+                                *, invalid_reason: "str | None" = None,
+                                leg_evidence: "dict | None" = None,
+                                whole_arm: bool = False) -> dict:
+    """arms_state.gherkin 单源装配（I1：出场即 9 键，全量与增量共用；
+    §2.4 四档取值来源）：
+
+    - invalid：与全量 `_gherkin_error_result` 经 `_arms_state` 得到的
+      9 键逐键相同，只有原因文案不同（C-3）；
+    - 整臂替换（臂级 L1）：valid，证据键本轮现算（bundles = 本轮插桩
+      目标文件数；probes_fired = 腿内同一读回函数求和；vacuous = 本轮
+      模板探针面全空）；
+    - 部分合并 / 纯继承：继承基线（短键集的证据键补 None，§5.1），
+      `pairs` 按合并后行事实重算。
+    """
+    if invalid_reason is not None:
+        return {"state": "invalid", "invalid_reason": invalid_reason,
+                "invalid_evidence": None, "partial": False,
+                "excluded_tests": [], "bundles": 0, "pairs": 0,
+                "probes_fired": 0, "vacuous": False}
+    if whole_arm:
+        ev = leg_evidence or {}
+        return {"state": "valid", "invalid_reason": None,
+                "invalid_evidence": None, "partial": False,
+                "excluded_tests": [],
+                "bundles": int(ev.get("bundles") or 0),
+                "pairs": int((carried_gherkin or {}).get("pairs") or 0),
+                "probes_fired": int(ev.get("probes_fired") or 0),
+                "vacuous": bool(ev.get("vacuous"))}
+    base = dict((baseline.get("arms_state") or {}).get("gherkin") or {})
+    base.setdefault("state", "valid")
+    for k in ("invalid_reason", "invalid_evidence", "partial",
+              "excluded_tests", "bundles", "probes_fired", "vacuous"):
+        base.setdefault(k, None)
     if carried_gherkin:
-        gh_state_out["pairs"] = int(carried_gherkin.get("pairs") or 0)
-    return gh_state_out
+        base["pairs"] = int(carried_gherkin.get("pairs") or 0)
+    return base
 
 
 def _increment_arms_block(baseline: dict, merged: dict, classes: dict,
@@ -1793,16 +1916,18 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
         merged_verdicts = {k: v for k, v in merged_verdicts.items()
                            if not str(k).startswith("gherkin://")}
     targets = _effective_targets(baseline, root, removed)
-    gh_state_out = _carried_gherkin_state(baseline, carried_gherkin)
-    if gherkin_arm_invalid_reason:
-        gh_state_out = {"state": "invalid",
-                        "invalid_reason": gherkin_arm_invalid_reason}
-    elif gherkin_arm_full_reason and carried_gherkin:
-        # C3-R31（§SPEC-039）：臂级全量腿成功 → 该臂状态按本轮真实结果
-        # 重算（invalid 不被永久钉死；键集与全量成功臂一致）。
-        gh_state_out = {"state": "valid", "invalid_reason": None,
-                        "invalid_evidence": None, "excluded_tests": [],
-                        "pairs": int(carried_gherkin.get("pairs") or 0)}
+    # C3-R32（I1/C-3）：arms_state.gherkin 单源装配（§2.4 四档）——整臂
+    # 替换的证据键从腿账取出（`leg_evidence` 由腿内同一读回函数现算，
+    # 随整臂进场、装配期剥离，不进产物 arms 块）。
+    leg_evidence = None
+    if gherkin_arm_full_reason and not gherkin_arm_invalid_reason and \
+            isinstance(carried_gherkin, dict):
+        leg_evidence = carried_gherkin.pop("leg_evidence", None)
+    gh_state_out = _assemble_gherkin_arm_state(
+        baseline, carried_gherkin, invalid_reason=gherkin_arm_invalid_reason,
+        leg_evidence=leg_evidence,
+        whole_arm=bool(gherkin_arm_full_reason and not gherkin_arm_invalid_reason
+                       and carried_gherkin))
     return {
         "schema_version": ATTRIBUTION_SCHEMA,
         "report_recipe_hash": recipe["recipe_hash"],
@@ -1856,13 +1981,16 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
                       invalidation: dict, since_full: int, arm_exec_s: float,
                       gh_exec_s: float, gh_executions: "list[dict] | None",
                       executions: "list[dict] | None",
-                      gherkin_arm_full_reason: "str | None") -> dict:
+                      feature_full_code: "str | None" = None,
+                      gut_full: bool = False) -> dict:
     """增量台账块（C3-R28 零行为拆分）。D5：臂级全量时 mode/reason 携带
     具名原因（feature 臂重建；对外响应 mode 仍取 status 预言的
-    full/increment）、`increments_since_full` 归零。"""
+    full/increment）。C3-R32（I6/O-7/C-7）：两臂全量归零（
+    `_fallback_full_face` 自写 0）；增量管线一律 +1——含臂级全量
+    （清零会让 GUT 校准被无限推迟，X5/X15）。"""
     return {
-        "mode": gherkin_arm_full_reason or "incremental",
-        "reason": gherkin_arm_full_reason,
+        "mode": feature_full_code or "incremental",
+        "reason": feature_full_code,
         "base_recipe_hash": baseline.get("report_recipe_hash"),
         "changed_files": classes,
         "rerun_scripts": rerun_list,
@@ -1872,8 +2000,7 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
             invalidation.get("gherkin_rerun") or []),
         "gherkin_dropped_features": sorted(
             invalidation.get("gherkin_dropped") or []),
-        "increments_since_full": 0 if gherkin_arm_full_reason
-        else since_full + 1,
+        "increments_since_full": 0 if gut_full else since_full + 1,
         "calibration_policy": ("full face every N increments or on "
                                "hash mismatch / new prod file / "
                                "oversized rerun surface (deleted prod "

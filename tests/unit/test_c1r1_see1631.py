@@ -367,26 +367,37 @@ def _baseline_with_gherkin(tmp_path: Path) -> dict:
 
 
 def test_feature_rerun_does_not_force_full_fallback(tmp_path):
-    """Owner 裁决：feature 失效面走增量重跑，不再一刀切整臂回退。"""
+    """Owner 裁决：feature 失效面走增量重跑，不再一刀切整臂回退。
+    （C3-R32 §1.4：feature 仲裁移入 `map_plan.decide`——GUT 侧链形参
+    面收窄，取值语义不变。）"""
     from godot_qa_toolkit.measurement.increment import _fallback_reason
 
     classes = {"prod_new": [], "feature_new": []}
-    assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05,
-                            feature_rerun={"alpha"},
-                            gherkin_known=40) == "incremental"
+    assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05) == "incremental"
 
 
 def test_gherkin_ratio_cap_named_fallback(tmp_path):
-    from godot_qa_toolkit.measurement.increment import _fallback_reason
+    """feature 重跑面超自身比例上限 → 臂级全量（C3-R32：在计划层仲裁
+    ——`decide` 对 feature 因素取 full、GUT 臂零进程）。"""
+    from godot_qa_toolkit.mutation.map_plan import (
+        GHERKIN_OVERFLOW_FULL, ArmPlan, Factor, FactorReport, PlanInputs,
+        RefreshPlan, decide,
+    )
 
-    classes = {"prod_new": [], "feature_new": []}
-    assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05,
-                            feature_rerun={"a", "b", "c"},
-                            gherkin_known=40) == \
-        "gherkin_rerun_surface_too_large_fallback"
-    assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05,
-                            feature_rerun={"a"},
-                            gherkin_known=40) == "incremental"
+    plan = decide(
+        FactorReport(True, (Factor("feature", "feature",
+                                   "feature_sha256: rerun surface above cap",
+                                   code=GHERKIN_OVERFLOW_FULL),)),
+        PlanInputs(feature_rerun=("a", "b", "c")))
+    assert plan.feature.action == "full"
+    assert plan.feature.reason == "gherkin_rerun_surface_too_large_fallback"
+    assert plan.gut.action == "keep"
+    assert plan.would_refresh == "full"
+    below = decide(
+        FactorReport(True, ()),
+        PlanInputs(feature_rerun=("a",)))
+    assert below.would_refresh == "increment"
+    assert below.feature.action == "rerun"
 
 
 def test_feature_new_reruns_incrementally(tmp_path):

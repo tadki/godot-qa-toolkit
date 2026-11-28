@@ -146,7 +146,7 @@ def test_t1_plan_cell_matrix(gut_name, gut_factors, gut_rerun, gut_kw,
                              feat_dropped, inherit):
     """计划格逐格等于 §1.2/§1.3 表值（GUT 侧 12 等价类 × feature 侧 6
     形态——覆盖 7×4 等价类的细分展开）。"""
-    plan = decide(_report(list(gut_factors) + list(feat_factors),
+    plan = decide(_report(list(gut_factors or []) + list(feat_factors),
                           present=gut_kw.get("present", True)),
                   _inputs(gut_rerun=gut_rerun, feature_rerun=feat_rerun,
                           feature_dropped=feat_dropped, inheritable=inherit))

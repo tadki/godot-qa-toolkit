@@ -63,7 +63,9 @@ def _write_map(proj: Path, doc: dict) -> Path:
 
 def _ladder(monkeypatch: pytest.MonkeyPatch, proj: Path, doc: dict,
             files: "list[str]" = []) -> dict:
-    """驱动续新阶梯（准备函数替换为记录器），返回 {动作: 参数}。"""
+    """驱动续新阶梯（准备函数替换为记录器），返回 {动作: 参数}。
+    C3-R32：腿形参改为计划对象——feature 臂级原因取
+    `plan.feature.reason`。"""
     import godot_qa_toolkit.mutation.map_contract as mc
     import godot_qa_toolkit.mutation.verdict_source as vs
 
@@ -72,11 +74,12 @@ def _ladder(monkeypatch: pytest.MonkeyPatch, proj: Path, doc: dict,
     def fake_full(root, files_, path, timeout_s):
         calls["full"] += 1
 
-    def fake_inc(doc_, root, path, changed, timeout_s,
-                 gherkin_arm_full_reason=None):
+    def fake_inc(doc_, root, path, changed, timeout_s, plan=None):
         calls["increment"] += 1
+        feature = getattr(plan, "feature", None)
         calls["increment_kwargs"] = {"changed": list(changed),
-                                     "reason": gherkin_arm_full_reason}
+                                     "reason": getattr(feature, "reason",
+                                                       None)}
 
     monkeypatch.setattr(vs, "_prepare_full_rebuild", fake_full)
     monkeypatch.setattr(vs, "_prepare_increment_renewal", fake_inc)

@@ -245,11 +245,14 @@ def _feature_face_drift(root: str, doc: dict) -> "str | None":
 
 
 def _last_measured_cost(doc: dict) -> "str | float":
-    """最近一次实测成本（增量/建图墙钟；无记录 = "unknown"）。"""
+    """最近一次实测成本（增量/建图墙钟；无记录 = "unknown"）。C3-R32
+    （O-10）：含 gherkin 腿成本（两个既有键相加，不新增键——臂级全量后
+    不含会报 0 或旧值）。"""
     inc = doc.get("increment") or {}
-    wall = inc.get("arm_exec_s")
-    if isinstance(wall, (int, float)):
-        return wall
+    parts = [inc.get("arm_exec_s"), inc.get("gherkin_leg_exec_s")]
+    vals = [v for v in parts if isinstance(v, (int, float))]
+    if vals:
+        return round(sum(vals), 3)
     return "unknown"
 
 

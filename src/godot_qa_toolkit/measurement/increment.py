@@ -882,9 +882,20 @@ def build_increment_plan(root: Path, injected_recipe: dict, baseline: dict,
         gut_sources=dict(invalidation.get("sources") or {}),
         classes=classes, since_full=since_full,
         feature_rerun=feature_rerun,
-        feature_dropped=tuple(sorted(classes.get("feature_removed") or ())),
+        # 仅删除键 = normalize 后的 feature 键（与 `_baseline_gherkin_
+        # dropped` 同一口径；classes 存的是 rel 形态）
+        feature_dropped=tuple(sorted(
+            {_feature_key_of_rel(rel)
+             for rel in classes.get("feature_removed") or ()})),
         feature_inheritable=inheritable)
     return inputs, extra
+
+
+def _feature_key_of_rel(rel: str) -> str:
+    """feature rel → normalize 后的 feature 键（与分类车道同一实现）。"""
+    from ..gherkin.addon import normalize_feature_key
+
+    return normalize_feature_key(Path(rel).stem)
 
 
 def _increment_decision(root: Path, recipe: dict, baseline: dict,
@@ -1321,14 +1332,18 @@ def _rel_keyed_dropping_removed(mapping: "dict | None",
 
 
 def _carried_gherkin_arm(baseline: dict,
-                         removed_rels: set[str]) -> dict:
+                         removed_rels: set[str]) -> "dict | None":
     """SEE-1631 §SPEC-004：增量产物的 gherkin 臂继承（无 feature 失效面）。
 
     身份稳定原样继承；已删除生产文件的边全视图剔除（行事实/file 反查/
-    fn 视图/feature 视图/计数），不残留死边。基线无 gherkin 臂 → 空
-    dict（arms.gherkin 键不出场）。"""
+    fn 视图/feature 视图/计数），不残留死边。基线无 gherkin 臂 → None
+    （arms.gherkin 键不出场，X56：不凭空造臂）；基线 disabled 占位
+    （空 dict）→ {} 原样保留（R8c：E+ 但为 {}，状态保持 disabled 9 键）。"""
     garm = (baseline.get("arms") or {}).get("gherkin")
-    if not isinstance(garm, dict) or not garm:
+    if not isinstance(garm, dict):
+        return None
+    if not garm:
+        # R8c/X24：disabled 占位臂原样保留空 dict（不做剔除加工）
         return {}
     out = {k: v for k, v in garm.items()
            if k not in ("test_to_lines", "script_to_lines", "line_to_tests",
@@ -1453,7 +1468,9 @@ def _increment_arms_block(baseline: dict, merged: dict, classes: dict,
                 .get("unattributed_files") or [])
             | set(classes.get("prod_changed") or [])
             | set(classes.get("prod_new") or []))}}
-    if carried_gherkin:
+    if carried_gherkin is not None:
+        # C3-R32（R8c/X24）：disabled 占位臂 = 空 dict 原样出场（None =
+        # 基线无臂，键不出场）；部分合并/整臂替换/纯继承按各自档出场。
         arms["gherkin"] = carried_gherkin
     return arms
 

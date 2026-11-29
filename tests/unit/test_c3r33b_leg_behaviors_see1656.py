@@ -280,7 +280,8 @@ def test_spec050_gut_uninstrumented_routing():
     baseline = {"res://tests/unit/test_x.gd::test_fine":
                 {"verdict": "green"}}
     comparison = {"test_x.gd": {"rc": 0,
-                                "failing": ["test_really_red"]}}
+                                "failing": ["test_really_red"],
+                                "executed": ["res://tests/unit/test_x.gd"]}}
     out = _apply_gut_uninstrumented(merged, baseline, comparison)
     assert merged["res://tests/unit/test_x.gd::test_intolerant"][
         "classification"] == "suspected_intolerant"

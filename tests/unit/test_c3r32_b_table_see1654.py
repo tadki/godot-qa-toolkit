@@ -21,34 +21,24 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 
 def _make_project(tmp_path: Path) -> Path:
-    import sys as _sys
+    from tests.unit.map_contract_fixtures import _make_project as _mk
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _make_project
-
-    return _make_project(tmp_path)
+    return _mk(tmp_path)
 
 
 def _fresh_doc(proj: Path) -> dict:
-    import sys as _sys
+    from tests.unit.map_contract_fixtures import _fresh_doc as _fd
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _fresh_doc
-
-    return _fresh_doc(proj)
+    return _fd(proj)
 
 
 def _write_map(proj: Path, doc: dict) -> Path:
-    import sys as _sys
+    from tests.unit.map_contract_fixtures import _write_map as _wm
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _write_map
-
-    return _write_map(proj, doc)
+    return _wm(proj, doc)
 
 
 def _strip_gherkin_arm(doc: dict) -> dict:
@@ -60,10 +50,7 @@ def _strip_gherkin_arm(doc: dict) -> dict:
 
 
 def _gh_ident(feature: str = "demo") -> str:
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from gherkin_verdict_fixtures import _test_name
+    from tests.unit.gherkin_verdict_fixtures import _test_name
 
     return (f"gherkin://feature/{feature}::"
             f"{_test_name('50×50 最坏混合布局单秒稳态求解 p95 预算')}")

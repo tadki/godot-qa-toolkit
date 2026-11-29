@@ -52,36 +52,10 @@ FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / \
     "see1550_forms"
 
 
-def _gut_addon_src() -> "Path | None":
-    """真实 GUT addon 来源（与 test_c3r23 同口径的自含实现）。"""
-    import os
-
-    for cand in (os.environ.get("GQT_FORMS_GUT_DIR", ""),
-                 "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-                 str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            return p
-    return None
+from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
-def _real_godot_bin() -> "str | None":
-    """真机二进制（同 test_c3r23 口径：env 或 PATH，stub 拒收）。"""
-    import os
-    import shutil as _shutil
-
-    cand = os.environ.get("GQT_GODOT_BIN") or _shutil.which("godot")
-    if not cand or not Path(cand).is_file():
-        return None
-    try:
-        r = sp.run([str(cand), "--version"], capture_output=True,
-                   text=True, timeout=60)
-    except (OSError, sp.TimeoutExpired):
-        return None
-    if "stub" in (r.stdout or ""):
-        return None
-    return str(cand)
+from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 def _real_build_arm(tmp_path, monkeypatch):

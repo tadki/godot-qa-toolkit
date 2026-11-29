@@ -39,39 +39,27 @@ import pytest
 # ---------------------------------------------------------------------------
 
 def _make_project(tmp_path: Path) -> Path:
-    import sys as _sys
+    from tests.unit.map_contract_fixtures import _make_project as _mk
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _make_project
-
-    return _make_project(tmp_path)
+    return _mk(tmp_path)
 
 
 def _fresh_doc(proj: Path) -> dict:
-    import sys as _sys
+    from tests.unit.map_contract_fixtures import _fresh_doc as _fd
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _fresh_doc
-
-    return _fresh_doc(proj)
+    return _fd(proj)
 
 
 def _write_map(proj: Path, doc: dict) -> Path:
-    import sys as _sys
+    from tests.unit.map_contract_fixtures import _write_map as _wm
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _write_map
-
-    return _write_map(proj, doc)
+    return _wm(proj, doc)
 
 
 def _gh_ident() -> str:
     """真实形态 gherkin 身份（第二段 = 编译命名函数派生；feature 段 =
     demo，与夹具 feature 键一致）。"""
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from gherkin_verdict_fixtures import _test_name
+    from tests.unit.gherkin_verdict_fixtures import _test_name
 
     return f"gherkin://feature/demo::{_test_name('50×50 最坏混合布局单秒稳态求解 p95 预算')}"
 
@@ -79,10 +67,7 @@ def _gh_ident() -> str:
 def _gh_arm(keys: "list[str]") -> dict:
     """真实形态 feature 臂行事实：feature 键与身份第一段一致，身份第二
     段 = 真实编译命名函数派生（决策 19）。"""
-    import sys as _sys
-
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from gherkin_verdict_fixtures import _test_name
+    from tests.unit.gherkin_verdict_fixtures import _test_name
 
     test_name = _test_name("50×50 最坏混合布局单秒稳态求解 p95 预算")
     return {

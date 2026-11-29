@@ -585,6 +585,50 @@ def _tests_face_map(root: Path) -> dict[str, str]:
     return current_tests_face(str(root))
 
 
+def _assemble_gherkin_arm_state(baseline: dict,
+                                carried_gherkin: "dict | None",
+                                *, invalid_reason: "str | None" = None,
+                                leg_evidence: "dict | None" = None,
+                                whole_arm: bool = False,
+                                excluded_tests: "list | None" = None) -> dict:
+    """arms_state.gherkin 单源装配（I1：出场即 9 键，全量与增量共用；
+    决策表 §2.4 四档取值来源）：
+
+    - invalid：与全量 `_gherkin_error_result` 经 `_arms_state` 得到的
+      9 键逐键相同，只有原因文案不同（C-3）；
+    - 整臂替换（臂级 L1 / 全量建图）：valid，证据键本轮现算（bundles =
+      本轮插桩目标文件数；probes_fired = 腿内同一读回函数求和；vacuous
+      = 本轮模板探针面全空）；`partial` / `excluded_tests` 按本轮分片
+      排除取值（增量腿恒 False/[]，全量可带 shard 排除）；
+    - 部分合并 / 纯继承：继承基线（短键集的证据键补 None，§5.1），
+      `pairs` 按合并后行事实重算。
+    """
+    if invalid_reason is not None:
+        return {"state": "invalid", "invalid_reason": invalid_reason,
+                "invalid_evidence": None, "partial": False,
+                "excluded_tests": [], "bundles": 0, "pairs": 0,
+                "probes_fired": 0, "vacuous": False}
+    if whole_arm:
+        ex = excluded_tests if excluded_tests is not None else []
+        ev = leg_evidence or {}
+        return {"state": "valid", "invalid_reason": None,
+                "invalid_evidence": None,
+                "partial": bool(ex),
+                "excluded_tests": ex,
+                "bundles": int(ev.get("bundles") or 0),
+                "pairs": int((carried_gherkin or {}).get("pairs") or 0),
+                "probes_fired": int(ev.get("probes_fired") or 0),
+                "vacuous": bool(ev.get("vacuous"))}
+    base = dict((baseline.get("arms_state") or {}).get("gherkin") or {})
+    base.setdefault("state", "valid")
+    for k in ("invalid_reason", "invalid_evidence", "partial",
+              "excluded_tests", "bundles", "probes_fired", "vacuous"):
+        base.setdefault(k, None)
+    if carried_gherkin:
+        base["pairs"] = int(carried_gherkin.get("pairs") or 0)
+    return base
+
+
 def _arms_state(arms: tuple[dict, ...]) -> dict:
     """臂有效性（失效臂的空映射不得被消费方当真值，fail-loud 于消费侧）。
 
@@ -593,7 +637,10 @@ def _arms_state(arms: tuple[dict, ...]) -> dict:
     （全体 bundle 零可执行行）。消费侧据此区分：
     - 零测试/探针未点火且非 vacuous → 不是有效测量（fail-loud）；
     - 合法空面（确有测试执行/探针点火，但无归属边）→ 仍可用。
-    缺省字段（旧产物）= 无法证明测过 → 消费侧 fail-loud（不假新鲜）。"""
+    缺省字段（旧产物）= 无法证明测过 → 消费侧 fail-loud（不假新鲜）。
+    gherkin 臂（state ∈ {valid, invalid}）经 `_assemble_gherkin_arm_state`
+    装配（SEE-1654 tidy-R8/L-E：全量与增量同一装配单源；其余臂与
+    disabled 占位臂保持原内联块逐字节不变）。"""
     def _sent(bundle: dict) -> dict:
         # coverage-evidence/2 的哨兵嵌在 sentinels 下；顶层键形态留兜底
         # （直接调用方/测试可能给扁平 bundle）。
@@ -601,6 +648,29 @@ def _arms_state(arms: tuple[dict, ...]) -> dict:
 
     out: dict[str, dict] = {}
     for arm in arms:
+        if arm.get("arm") == "gherkin" and arm.get("state") in ("valid",
+                                                                "invalid"):
+            sentinels = [_sent(b) for b in (arm.get("bundles_data")
+                                            or {}).values()]
+            attribution = arm.get("attribution") or {}
+            invalid = arm.get("state") == "invalid"
+            out["gherkin"] = _assemble_gherkin_arm_state(
+                {},
+                invalid_reason=(arm.get("invalid_reason")
+                                if invalid else None),
+                whole_arm=not invalid,
+                leg_evidence={"bundles": arm.get("bundles"),
+                              "probes_fired": sum(
+                                  int((s or {}).get("probes_fired") or 0)
+                                  for s in sentinels),
+                              "vacuous": bool(sentinels) and all(
+                                  bool((s or {}).get("vacuous"))
+                                  for s in sentinels)},
+                excluded_tests=arm.get("excluded_tests") or [],
+                carried_gherkin={"pairs": sum(
+                    len(v) for v in
+                    (attribution.get("test_to_files") or {}).values())})
+            continue
         attribution = arm.get("attribution") or {}
         bundles_data = arm.get("bundles_data") or {}
         sentinels = [_sent(b) for b in bundles_data.values()]

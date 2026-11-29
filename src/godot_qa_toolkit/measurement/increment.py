@@ -42,6 +42,7 @@ from .increment_runner import (
 )
 from .attribution import (
     ATTRIBUTION_SCHEMA,
+    _assemble_gherkin_arm_state,
     _derive_views_from_line_facts,
     _fid_by_line_from_registry,
     _gherkin_feature_of,
@@ -1404,54 +1405,6 @@ def _effective_targets(baseline: dict, root: Path,
             if t not in removed and str(Path(t).resolve()) not in removed_abs]
 
 
-def _carried_gherkin_state(baseline: dict,
-                           carried_gherkin: "dict | None") -> dict:
-    """SEE-1631 §SPEC-016：arms_state.gherkin 状态原样继承（invalid 不被
-    洗白），pairs 按合并后行事实重算。（C3-R32 起为薄封装——装配单源在
-    `_assemble_gherkin_arm_state`。）"""
-    return _assemble_gherkin_arm_state(baseline, carried_gherkin)
-
-
-def _assemble_gherkin_arm_state(baseline: dict,
-                                carried_gherkin: "dict | None",
-                                *, invalid_reason: "str | None" = None,
-                                leg_evidence: "dict | None" = None,
-                                whole_arm: bool = False) -> dict:
-    """arms_state.gherkin 单源装配（I1：出场即 9 键，全量与增量共用；
-    §2.4 四档取值来源）：
-
-    - invalid：与全量 `_gherkin_error_result` 经 `_arms_state` 得到的
-      9 键逐键相同，只有原因文案不同（C-3）；
-    - 整臂替换（臂级 L1）：valid，证据键本轮现算（bundles = 本轮插桩
-      目标文件数；probes_fired = 腿内同一读回函数求和；vacuous = 本轮
-      模板探针面全空）；
-    - 部分合并 / 纯继承：继承基线（短键集的证据键补 None，§5.1），
-      `pairs` 按合并后行事实重算。
-    """
-    if invalid_reason is not None:
-        return {"state": "invalid", "invalid_reason": invalid_reason,
-                "invalid_evidence": None, "partial": False,
-                "excluded_tests": [], "bundles": 0, "pairs": 0,
-                "probes_fired": 0, "vacuous": False}
-    if whole_arm:
-        ev = leg_evidence or {}
-        return {"state": "valid", "invalid_reason": None,
-                "invalid_evidence": None, "partial": False,
-                "excluded_tests": [],
-                "bundles": int(ev.get("bundles") or 0),
-                "pairs": int((carried_gherkin or {}).get("pairs") or 0),
-                "probes_fired": int(ev.get("probes_fired") or 0),
-                "vacuous": bool(ev.get("vacuous"))}
-    base = dict((baseline.get("arms_state") or {}).get("gherkin") or {})
-    base.setdefault("state", "valid")
-    for k in ("invalid_reason", "invalid_evidence", "partial",
-              "excluded_tests", "bundles", "probes_fired", "vacuous"):
-        base.setdefault(k, None)
-    if carried_gherkin:
-        base["pairs"] = int(carried_gherkin.get("pairs") or 0)
-    return base
-
-
 def _increment_arms_block(baseline: dict, merged: dict, classes: dict,
                           carried_gherkin: "dict | None") -> dict:
     """arms 块：gut_full 保守并集 + gherkin 臂按存在性出场。
@@ -1998,8 +1951,7 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
                       invalidation: dict, since_full: int, arm_exec_s: float,
                       gh_exec_s: float, gh_executions: "list[dict] | None",
                       executions: "list[dict] | None",
-                      feature_full_code: "str | None" = None,
-                      gut_full: bool = False) -> dict:
+                      feature_full_code: "str | None" = None) -> dict:
     """增量台账块（C3-R28 零行为拆分）。D5：臂级全量时 mode/reason 携带
     具名原因（feature 臂重建；对外响应 mode 仍取 status 预言的
     full/increment）。C3-R32（I6/O-7/C-7）：两臂全量归零（
@@ -2017,7 +1969,7 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
             invalidation.get("gherkin_rerun") or []),
         "gherkin_dropped_features": sorted(
             invalidation.get("gherkin_dropped") or []),
-        "increments_since_full": 0 if gut_full else since_full + 1,
+        "increments_since_full": since_full + 1,
         "calibration_policy": ("full face every N increments or on "
                                "hash mismatch / new prod file / "
                                "oversized rerun surface (deleted prod "

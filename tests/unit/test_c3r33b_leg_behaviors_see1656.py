@@ -343,8 +343,9 @@ def test_spec054_gherkin_zero_output_arm_not_valid(tmp_path, monkeypatch):
                              s63._recipe(proj, tmp_path))
     gherkin_arm = next(a for a in report["arms"]
                        if isinstance(a, dict) and a.get("arm") == "gherkin")
-    # N-6 判据本体：零输出不得落成 valid（具名原因可为 reconciliation_
-    # failed（对账先于零证据门）或 no_execution_evidence，均 fail-loud）
+    # §SPEC-054 判据本体：零输出不得落成 valid——具名原因 =
+    # reconciliation_failed（对账 R2 先于任何零证据判定；零证据门不可达，
+    # R-3 取证，见 4a §SPEC-054 行）
     assert gherkin_arm.get("state") != "valid", gherkin_arm
     assert gherkin_arm.get("invalid_reason"), gherkin_arm
 

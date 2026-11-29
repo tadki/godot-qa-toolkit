@@ -55,7 +55,6 @@ FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / \
 from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
-from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 def _real_build_arm(tmp_path, monkeypatch):

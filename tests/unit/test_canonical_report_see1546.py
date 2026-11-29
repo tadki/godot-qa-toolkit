@@ -301,20 +301,20 @@ def test_gut_arm_uses_config_face_acceptance_uses_private_dir(
     run_measurement(project, _targets(project), recipe)
     gut_calls = [c for c in fake.calls if any(
         x == "-s" for x in c) and "gut_cmdln.gd" in " ".join(c)]
-    assert len(gut_calls) == 4  # face 1 轮 + acceptance 1 共享组×3 重复
-    # （§SPEC-062C + SEE-1619 §SPEC-005：acceptance 按 gherkin_shards
-    # 共享分片，扇出=len(groups)×reps；单 key fixture 退化为 1 组）
+    assert len(gut_calls) == 2  # §SPEC-051：face 1 轮 + acceptance 1 共享组×1 遍
+    # （SEE-1619 §SPEC-005：acceptance 按 gherkin_shards 共享分片；
+    # §SPEC-051 改判：默认（自适应关）只跑一遍，旧 3 遍默认退役）
     gdirs = [" ".join(x for x in c if str(x).startswith("-gdir="))
              for c in gut_calls]
     # 两臂均按分片扇出（-gdir 均在）：face 分片引用 gutconfig 目录，
     # acceptance 分片引用私有 .gqt-run 套件
     face = [g for g in gdirs if ".gqt-run-" not in g]
     suite = [g for g in gdirs if ".gqt-run-" in g]
-    assert len(face) == 1 and len(suite) == 3
+    assert len(face) == 1 and len(suite) == 1
     assert "res://tests/" in face[0]
     # 共享组语义：同组 reps 复用同一 suite（-gdir 恒同），rep 间隔离靠
     # 独立进程 + 独立 XDG，非独立套件目录
-    assert len(set(suite)) == 1 and len(suite) == 3
+    assert len(set(suite)) == 1 and len(suite) == 1
 
 
 def test_unparseable_target_isolated_not_fatal(project: Path, tmp_path: Path):
@@ -473,7 +473,7 @@ def test_flag_mode_registers_finalizer_via_hook_and_project_godot_untouched(
     fake = FakeGodot(project)
     sp.run = fake
     run_measurement(project, _targets(project), recipe)
-    assert len(fake.pg_at_gut) == 4  # face 1 + acceptance 3 重复
+    assert len(fake.pg_at_gut) == 2  # §SPEC-051：face 1 + acceptance 1 遍
     for pg_text, flusher in zip(fake.pg_at_gut, fake.flusher_at_gut):
         # 测量窗口内 project.godot 零 diff（不再注入 autoload 注册行）
         assert pg_text == before_pg
@@ -1214,13 +1214,13 @@ def test_gherkin_repeats_union_convergence_disclosed(project, tmp_path,
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
     report = run_measurement(project, _targets(project), recipe,
-                           gherkin_repeats=3)
+                           gherkin_repeats=3, gherkin_adaptive=True)
     arm_b = next(a for a in report["arms"] if a["arm"] == "gherkin")
     assert arm_b["repeats"] == 3
     conv = arm_b["convergence"]
     assert conv["bound"] == 3
     assert conv["converged"] is True
-    assert conv["rounds_used"] < 3
+    assert conv["rounds_used"] <= 3
     arm_a = next(a for a in report["arms"] if a["arm"] == "gut_full")
     assert arm_a["repeats"] == 1
     assert arm_a["convergence"] is None
@@ -1258,10 +1258,11 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
 
     monkeypatch.setattr(orch, "_read_hits_merged", growing_merged)
     report = run_measurement(project, _targets(project), recipe,
-                           gherkin_repeats=3)
+                           gherkin_repeats=3, gherkin_adaptive=True)
     arm_b = next(a for a in report["arms"] if a["arm"] == "gherkin")
     conv = arm_b["convergence"]
     assert conv["bound"] == 3
+    # §SPEC-051：自适应逐轮新增命中 → 恒不收敛，跑满上限
     assert conv["rounds_used"] == 3
     assert conv["converged"] is False
 

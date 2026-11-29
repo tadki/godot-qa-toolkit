@@ -87,7 +87,7 @@ def test_r8c_disabled_placeholder_kept_as_empty_dict(tmp_path, monkeypatch):
     monkeypatch.setattr(inc, "_run_increment_arm",
                         lambda *a, **k: (0.0, {}, [], {}))
     monkeypatch.setattr(irr, "run_gherkin_increment_leg",
-                        lambda *a, **k: (None, []))
+                        lambda *a, **k: (None, [], None))
     (proj / "tests" / "unit" / "test_a.gd").write_text(
         "extends GutTest\n# changed\n", encoding="utf-8")
     changed, drift, _ok = _prepare_drift_state(doc, str(proj), ["prod.gd"])
@@ -133,7 +133,7 @@ def test_r9_deletion_only_on_invalid_baseline_cleans_without_rerun(
 
     def fake_leg(*a, **k):
         leg_calls.append(1)
-        return (None, [])
+        return (None, [], None)
 
     monkeypatch.setattr(inc, "_run_increment_arm",
                         lambda *a, **k: (0.0, {}, [], {}))
@@ -189,7 +189,7 @@ def test_r4_arm_full_whole_arm_replacement_with_leg_evidence(
                  "test_to_lines": {live_ident: {"prod.gd": [7]}},
                  "pairs": 1,
                  "leg_evidence": {"bundles": 1, "probes_fired": 3,
-                                  "vacuous": False}}, [])
+                                  "vacuous": False}}, [], None)
 
     monkeypatch.setattr(inc, "_run_increment_arm",
                         lambda *a, **k: (0.0, {}, [], {}))

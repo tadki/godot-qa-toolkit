@@ -151,7 +151,6 @@ def _real_bare_project(tmp_path: Path):
     + 触达测试）稀释重跑面比例——known 分母来自真实归属边（QA-R11
     L-A4：小夹具面会经比例门遮蔽增量路径，真机取证必须绕开）。"""
     import shutil
-    import sys
 
     root = tmp_path / "h1-proj"
     root.mkdir()
@@ -168,7 +167,7 @@ def _real_bare_project(tmp_path: Path):
 
         pytest.skip("real GUT addon unavailable")
     shutil.copytree(gut_src, root / "addons" / "gut")
-    sys.path.insert(0, str(Path(__file__).parent))
+    # tests/unit 已由 conftest.py:15 放上 sys.path（L-X：去掉冗余 insert）
     from attribution_fixtures import install_recipe
     from gherkin_fixtures import ensure_addon_metadata
 
@@ -267,8 +266,10 @@ def test_spec053_bare_dirs_end_to_end_real_godot(tmp_path, monkeypatch):
         refresh as _refresh
     from godot_qa_toolkit.mutation.verdict_source import BaselineSourceError
 
-    with __import__("pytest").raises((MapContractError, BaselineSourceError,
-                                      IncrementError)) as ei:
+    import pytest
+
+    with pytest.raises((MapContractError, BaselineSourceError,
+                        IncrementError)) as ei:
         _refresh(str(proj), ["prod.gd"], timeout_s=500)
     assert "zero_execution_evidence" in str(ei.value), ei.value
     assert map_file.read_bytes() == before_bytes, "map bytes changed"

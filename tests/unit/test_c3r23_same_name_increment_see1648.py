@@ -212,7 +212,6 @@ FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
-from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 def _build_same_name_project(tmp_path: Path) -> Path:

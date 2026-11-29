@@ -630,17 +630,19 @@ def _assemble_gherkin_arm_state(baseline: dict,
 
 
 def _gherkin_state_from_arm(arm: dict, _sent) -> dict:
-    """gherkin 臂（state ∈ {valid, invalid}）经 `_assemble_gherkin_arm_state`
-    装配（SEE-1654 tidy-R8/L-E：全量与增量同一装配单源）。"""
+    """gherkin **valid** 臂经 `_assemble_gherkin_arm_state` 装配（L-E：
+    全量 valid 臂与增量侧同一装配单源）。invalid 臂不走此函数——T-1
+    （§SPEC-044 形态矩阵 ③④⑤）：invalid 档的定值会清掉臂上的真实
+    证据（`invalid_evidence` / partial / excluded_tests / 计数），与
+    `1efdada` 输出不同；invalid 臂保持原内联块（`_generic_state_from_
+    arm`），其与 `_gherkin_error_result` 形态逐键相同由
+    `test_spec044_3` / `test_spec044_c3_*` 常驻钉住。"""
     sentinels = [_sent(b) for b in (arm.get("bundles_data")
                                     or {}).values()]
     attribution = arm.get("attribution") or {}
-    invalid = arm.get("state") == "invalid"
     return _assemble_gherkin_arm_state(
         {},
-        invalid_reason=(arm.get("invalid_reason")
-                        if invalid else None),
-        whole_arm=not invalid,
+        whole_arm=True,
         leg_evidence={"bundles": arm.get("bundles"),
                       "probes_fired": sum(
                           int((s or {}).get("probes_fired") or 0)
@@ -655,8 +657,9 @@ def _gherkin_state_from_arm(arm: dict, _sent) -> dict:
 
 
 def _generic_state_from_arm(arm: dict, _sent) -> dict:
-    """非 gherkin 臂（与 disabled 占位臂）的原内联装配块（SEE-1587 D3
-    逐字节形态；L-E 后仅 gut_full 与 disabled 走此路径）。"""
+    """非 valid 臂（invalid / disabled 占位臂 / gut_full）的原内联装配块
+    （SEE-1587 D3 逐字节形态；tidy-R8b/T-1 起 gherkin invalid 臂恢复
+    走此块——输出与 `1efdada` 逐字节相同）。"""
     attribution = arm.get("attribution") or {}
     bundles_data = arm.get("bundles_data") or {}
     sentinels = [_sent(b) for b in bundles_data.values()]
@@ -689,9 +692,10 @@ def _arms_state(arms: tuple[dict, ...]) -> dict:
     - 零测试/探针未点火且非 vacuous → 不是有效测量（fail-loud）；
     - 合法空面（确有测试执行/探针点火，但无归属边）→ 仍可用。
     缺省字段（旧产物）= 无法证明测过 → 消费侧 fail-loud（不假新鲜）。
-    gherkin 臂（state ∈ {valid, invalid}）经 `_assemble_gherkin_arm_state`
-    装配（L-E：全量与增量同一装配单源；其余臂与 disabled 占位臂保持
-    原内联块逐字节不变）。"""
+    gherkin **valid** 臂经 `_assemble_gherkin_arm_state` 装配（L-E：与
+    增量侧同一装配单源）；invalid / disabled 臂保持原内联块（T-1/
+    §SPEC-044：输出与 `1efdada` 逐字节相同，形态矩阵
+    `test_see1654_arms_state_shapes_see1654.py` 常驻钉）。"""
     def _sent(bundle: dict) -> dict:
         # coverage-evidence/2 的哨兵嵌在 sentinels 下；顶层键形态留兜底
         # （直接调用方/测试可能给扁平 bundle）。
@@ -699,8 +703,7 @@ def _arms_state(arms: tuple[dict, ...]) -> dict:
 
     out: dict[str, dict] = {}
     for arm in arms:
-        if arm.get("arm") == "gherkin" and arm.get("state") in ("valid",
-                                                                "invalid"):
+        if arm.get("arm") == "gherkin" and arm.get("state") == "valid":
             out["gherkin"] = _gherkin_state_from_arm(arm, _sent)
             continue
         out[arm["arm"]] = _generic_state_from_arm(arm, _sent)

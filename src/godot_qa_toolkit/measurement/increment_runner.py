@@ -516,6 +516,45 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
     return out
 
 
+def _gut_row_route(ident: str, entry: dict, sc: str,
+                   baseline_verdicts: dict) -> bool:
+    """对照候选资格（`_apply_gut_uninstrumented` 单行判定）：本轮红、
+    `res://` GUT 车道（§SPEC-056：feature 等其他车道不改写）、且基线
+    非红（新红）——三者齐备才进对照路由。"""
+    if entry.get("verdict") != "red":
+        return False
+    if not sc.startswith("res://"):
+        return False  # §SPEC-056：非 GUT 车道（feature 等）不改写
+    base = (baseline_verdicts or {}).get(ident) or {}
+    if base.get("verdict") == "red":
+        return False  # 基线红：非新红，不对照
+    return True
+
+
+def _gut_row_apply(ident: str, sc: str, name: str, cmp_entry: dict,
+                   executed: set, entry: dict, comparison: dict,
+                   draft: list, suspected: list,
+                   no_execution: list) -> None:
+    """单行对照路由（`_apply_gut_uninstrumented` 的证据段）：对照没有
+    执行证据（L-AA：零执行 rc=0）→ 保持红、分类沿基线并具名披露；对照
+    也红 → 保持原分类；对照绿（有执行证据且 rc==0）→
+    `suspected_intolerant` + 声明草稿。"""
+    if Path(sc).name not in executed:
+        if Path(sc).name in (comparison or {}):
+            no_execution.append(Path(sc).name)
+        return
+    failing_uninstrumented = set(cmp_entry.get("failing") or [])
+    if name in failing_uninstrumented:
+        return  # 对照也红：保持原分类
+    if cmp_entry.get("rc") == 0:
+        entry["classification"] = "suspected_intolerant"
+        suspected.append(ident)
+        draft.append({"script": sc, "name": name,
+                      "reason": "uninstrumented comparison green "
+                                "while attribution-instrumented red "
+                                "(gut increment leg)"})
+
+
 def _apply_gut_uninstrumented(merged: dict, baseline_verdicts: dict,
                               comparison: dict) -> dict:
     """§SPEC-050：GUT 对照结果路由——新红测试不插桩通过 →
@@ -529,31 +568,13 @@ def _apply_gut_uninstrumented(merged: dict, baseline_verdicts: dict,
     suspected: list = []
     no_execution: list = []
     for ident, entry in merged.items():
-        if entry.get("verdict") != "red":
-            continue
         sc, _, name = str(ident).partition("::")
-        if not sc.startswith("res://"):
-            continue  # §SPEC-056：非 GUT 车道（feature 等）不改写
-        base = (baseline_verdicts or {}).get(ident) or {}
-        if base.get("verdict") == "red":
-            continue  # 基线红：非新红，不对照
+        if not _gut_row_route(ident, entry, sc, baseline_verdicts):
+            continue
         cmp_entry = (comparison or {}).get(Path(sc).name) or {}
         executed = {str(Path(h).name) for h in
                     (cmp_entry.get("executed") or [])}
-        if Path(sc).name not in executed:
-            # L-AA：对照没有执行证据（零执行 rc=0）→ 保持红、分类沿基线
-            if Path(sc).name in (comparison or {}):
-                no_execution.append(Path(sc).name)
-            continue
-        failing_uninstrumented = set(cmp_entry.get("failing") or [])
-        if name in failing_uninstrumented:
-            continue  # 对照也红：保持原分类
-        if cmp_entry.get("rc") == 0:
-            entry["classification"] = "suspected_intolerant"
-            suspected.append(str(ident))
-            draft.append({"script": sc, "name": name,
-                          "reason": "uninstrumented comparison green "
-                                    "while attribution-instrumented red "
-                                    "(gut increment leg)"})
+        _gut_row_apply(str(ident), sc, name, cmp_entry, executed, entry,
+                       comparison, draft, suspected, no_execution)
     return {"draft": draft, "suspected": suspected,
             "no_execution_evidence": sorted(set(no_execution))}

@@ -58,9 +58,10 @@ def test_spec056_gherkin_rows_not_compared_as_gut_scripts(tmp_path,
 
 
 def test_spec056_gherkin_rows_survive_apply_with_colliding_basename():
-    """对照结果回写也不改写其他车道：即使对照键与 feature 键同名
-    （GUT 脚本 `res://tests/e2e/demo.gd` 的 basename = feature 键
-    `demo`），gherkin 行不得被改写成 `suspected_intolerant`。"""
+    """对照结果回写也不改写其他车道：GUT 脚本 `res://tests/e2e/demo.gd`
+    的 stem `demo`（basename 是 `demo.gd`）与 feature 键 `demo` 同名——
+    构造对照键 `demo` 命中该同名形态时，gherkin 行仍不得被改写成
+    `suspected_intolerant`（对照回写只路由 `res://` 车道）。"""
     from godot_qa_toolkit.measurement.increment_runner import \
         _apply_gut_uninstrumented
 

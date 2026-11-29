@@ -35,17 +35,17 @@ class MapContractError(Exception):
     """map 契约违反（视图构造期断言失败 / refresh 失败不装半成品）。"""
 
 
-def check_view_contract(doc: dict) -> None:
-    """MapView 构造期三断言的纯函数单源（C3-R32：status 探测、增量管线
-    装填序前移与视图构造共用同一实现；§SPEC-025 / §SPEC-028 / §SPEC-015，
-    文案不变）。"""
-    # §SPEC-025：verdict 表在场（缺表 = 表不守恒，拒装）
+def _assert_table_present(doc: dict) -> None:
+    """§SPEC-025：verdict 表在场（缺表 = 表不守恒，拒装）。"""
     if "test_verdicts" not in (doc or {}):
         raise MapContractError(
             "MapView contract violation (§SPEC-025): attribution map "
             "is missing `test_verdicts` — rebuild the map")
-    # §SPEC-028：dropped 无残留——increment 披露的已删 feature 身份
-    # 不得残留在 verdict 表
+
+
+def _assert_no_dropped_residue(doc: dict) -> None:
+    """§SPEC-028：dropped 无残留——increment 披露的已删 feature 身份
+    不得残留在 verdict 表。"""
     dropped = ((doc.get("increment") or {})
                .get("gherkin_dropped_features")) or []
     table = doc.get("test_verdicts") or {}
@@ -56,8 +56,11 @@ def check_view_contract(doc: dict) -> None:
         raise MapContractError(
             "MapView contract violation (§SPEC-028): dropped feature "
             f"identities still in verdict table: {residue[:6]}")
-    # §SPEC-015：invalid 臂边不出场——invalid 臂的归属映射不得对外
-    # 暴露（arms 块与 arms_state 一致性门）
+
+
+def _assert_no_invalid_edges(doc: dict) -> None:
+    """§SPEC-015：invalid 臂边不出场——invalid 臂的归属映射不得对外
+    暴露（arms 块与 arms_state 一致性门）。"""
     states = doc.get("arms_state") or {}
     arms = doc.get("arms") or {}
     invalid_exposed = [name for name, st in states.items()
@@ -66,6 +69,15 @@ def check_view_contract(doc: dict) -> None:
         raise MapContractError(
             "MapView contract violation (§SPEC-015): invalid arm "
             f"edges exposed in map: {invalid_exposed}")
+
+
+def check_view_contract(doc: dict) -> None:
+    """MapView 构造期三断言的纯函数单源（C3-R32：status 探测、增量管线
+    装填序前移与视图构造共用同一实现；§SPEC-025 / §SPEC-028 / §SPEC-015，
+    文案不变）。"""
+    _assert_table_present(doc)
+    _assert_no_dropped_residue(doc)
+    _assert_no_invalid_edges(doc)
 
 
 @dataclass(frozen=True)
@@ -160,28 +172,16 @@ class RefreshPlan:
         return None
 
 
-def decide(report: FactorReport, inputs: PlanInputs) -> RefreshPlan:
-    """规则表（§1.2 首个命中，末条新鲜；表是全函数）。纯函数——失败即
-    缺陷，调用方不得兜底。"""
-    if not report.present:
-        return RefreshPlan(
-            gut=ArmPlan("full"), feature=ArmPlan("full"),
-            factors=report.texts(), reason=None, present=False,
-            inputs=inputs)
-    factors = report.factors
-    # ② recipe 不可构建（任何管线都需要 recipe）→ 预言 full；refresh 的
-    #    执行器在 build_recipe 处具名失败（原因落在真正会失败的那条上）
-    unbuildable = next((f for f in factors
-                        if f.scope == "recipe" and "unbuildable" in f.text),
-                       None)
-    if unbuildable is not None:
-        return RefreshPlan(
-            gut=ArmPlan("full", reason=unbuildable.text),
-            feature=ArmPlan("full", reason=unbuildable.text),
-            factors=report.texts(), reason=unbuildable.text,
-            inputs=inputs, face="universe")
-    # ③④⑤ GUT 侧强制全量（结构 > recipe 级漂移 > GUT 侧回退）——上一级
-    # 的重建包含下一级的修复，由最重的必要动作决定管线
+def _unbuildable_of(factors: "tuple[Factor, ...]") -> "Factor | None":
+    """② recipe 不可构建因素（任何管线都需要 recipe）。"""
+    return next((f for f in factors
+                 if f.scope == "recipe" and "unbuildable" in f.text), None)
+
+
+def _gut_forced_plan(report: FactorReport, inputs: PlanInputs,
+                     factors: "tuple[Factor, ...]") -> "RefreshPlan | None":
+    """③④⑤ GUT 侧强制全量（结构 > recipe 级漂移 > GUT 侧回退）——上一
+    级的重建包含下一级的修复，由最重的必要动作决定管线；无 → None。"""
     structure = next((f for f in factors if f.scope == "structure"), None)
     recipe_drift = next((f for f in factors if f.scope == "recipe"), None)
     gut_full = next((f for f in factors if f.scope == "gut" and
@@ -193,7 +193,12 @@ def decide(report: FactorReport, inputs: PlanInputs) -> RefreshPlan:
     if gut_full is not None:
         code = gut_full.code or _gut_code_of(gut_full.text)
         return _two_arm_full(report, code, inputs, "content")
-    # ⑥ 两臂各自取最重动作（全量 > 重跑/只清 > 继承）
+    return None
+
+
+def _own_action_plan(report: FactorReport, inputs: PlanInputs,
+                     factors: "tuple[Factor, ...]") -> RefreshPlan:
+    """⑥ 两臂各自取最重动作（全量 > 重跑/只清 > 继承）。"""
     gut = ArmPlan("increment", rerun=inputs.gut_rerun) \
         if inputs.gut_rerun else ArmPlan("keep")
     feature = _feature_plan(factors, inputs)
@@ -208,6 +213,30 @@ def decide(report: FactorReport, inputs: PlanInputs) -> RefreshPlan:
     return RefreshPlan(gut=gut, feature=feature,
                        factors=tuple(plan_factors), reason=reason,
                        inputs=inputs)
+
+
+def decide(report: FactorReport, inputs: PlanInputs) -> RefreshPlan:
+    """规则表（§1.2 首个命中，末条新鲜；表是全函数）。纯函数——失败即
+    缺陷，调用方不得兜底。"""
+    if not report.present:
+        return RefreshPlan(
+            gut=ArmPlan("full"), feature=ArmPlan("full"),
+            factors=report.texts(), reason=None, present=False,
+            inputs=inputs)
+    factors = report.factors
+    # ② recipe 不可构建（任何管线都需要 recipe）→ 预言 full；refresh 的
+    #    执行器在 build_recipe 处具名失败（原因落在真正会失败的那条上）
+    unbuildable = _unbuildable_of(factors)
+    if unbuildable is not None:
+        return RefreshPlan(
+            gut=ArmPlan("full", reason=unbuildable.text),
+            feature=ArmPlan("full", reason=unbuildable.text),
+            factors=report.texts(), reason=unbuildable.text,
+            inputs=inputs, face="universe")
+    forced = _gut_forced_plan(report, inputs, factors)
+    if forced is not None:
+        return forced
+    return _own_action_plan(report, inputs, factors)
 
 
 def _two_arm_full(report: FactorReport, reason: str, inputs: PlanInputs,
@@ -226,22 +255,31 @@ def _gut_code_of(text: str) -> str:
     return text
 
 
+def _feature_full_reason(factors: "tuple[Factor, ...]") -> "str | None":
+    """整臂重建原因（§1.4 类内顺序：缺键 > 超限 > view 缺陷；各自跨
+    全部因素扫描，优先级与因素位次无关）。"""
+    missing = next((f for f in factors if f.family == "feature"
+                    and f.code == MISSING_FINGERPRINT_FULL), None)
+    if missing is not None:
+        return MISSING_FINGERPRINT_FULL
+    overflow = next((f for f in factors if f.family == "feature"
+                     and f.code == GHERKIN_OVERFLOW_FULL), None)
+    if overflow is not None:
+        return GHERKIN_OVERFLOW_FULL
+    view_defect = next((f for f in factors if f.family == "view"
+                        and f.scope == "feature"), None)
+    if view_defect is not None:
+        return view_defect.text
+    return None
+
+
 def _feature_plan(factors: "tuple[Factor, ...]",
                   inputs: PlanInputs) -> ArmPlan:
     """feature 臂动作（§1.4 顺序：缺键 > 超限 > view 缺陷 > 不可继承 >
     重跑/只清 > 继承）。"""
-    missing = next((f for f in factors if f.family == "feature"
-                    and f.code == MISSING_FINGERPRINT_FULL), None)
-    if missing is not None:
-        return ArmPlan("full", reason=MISSING_FINGERPRINT_FULL)
-    overflow = next((f for f in factors if f.family == "feature"
-                     and f.code == GHERKIN_OVERFLOW_FULL), None)
-    if overflow is not None:
-        return ArmPlan("full", reason=GHERKIN_OVERFLOW_FULL)
-    view_defect = next((f for f in factors if f.family == "view"
-                        and f.scope == "feature"), None)
-    if view_defect is not None:
-        return ArmPlan("full", reason=view_defect.text)
+    full_reason = _feature_full_reason(factors)
+    if full_reason is not None:
+        return ArmPlan("full", reason=full_reason)
     if not inputs.feature_inheritable and inputs.feature_rerun:
         # A-19：不可继承 + 重跑面非空（changed/new/缺键）→ 整臂重建
         # （仅删除不算恢复触发，O-3(a)：只清）

@@ -2286,7 +2286,12 @@ def _gut_leg_uninstrumented(root: Path, recipe: dict, merged_verdicts: dict,
     """§SPEC-050 GUT 增量腿对照：重跑后出现「基线绿、本轮红」的测试的
     脚本，多跑一次不插桩 GUT；不插桩通过的新红测试记
     `suspected_intolerant`（附声明草稿），其余沿基线或记 new；没有新红的
-    脚本零额外 GUT 进程。返回 (对照结果, 声明草稿)。"""
+    脚本零额外 GUT 进程。返回 (对照结果, 声明草稿)。
+
+    §SPEC-056（QA-R13b HIGH-N1）：候选只取本轮 GUT 重跑面里的 **GUT
+    脚本身份**（决策 16：完整 `res://` 路径）——`gherkin://` 等其他车道的
+    红行不进对照、也不被对照结果改写（feature 腿的判定与声明草稿在
+    GUT 对照之后保持不变）。"""
     from .increment_runner import (
         _apply_gut_uninstrumented, run_uninstrumented_gut_scripts,
     )
@@ -2294,12 +2299,17 @@ def _gut_leg_uninstrumented(root: Path, recipe: dict, merged_verdicts: dict,
     baseline_verdicts = baseline.get("test_verdicts") or {}
     new_red_scripts: set[str] = set()
     for ident, entry in (merged_verdicts or {}).items():
+        script = str(ident).split("::", 1)[0]
+        if not script.startswith("res://"):
+            continue  # 非 GUT 车道（feature 等）——不进 GUT 对照
+        if Path(script).name not in (rerun or set()):
+            continue  # 不在本轮 GUT 重跑面内
         if entry.get("verdict") != "red":
             continue
         base = baseline_verdicts.get(ident) or {}
         if base.get("verdict") == "red":
             continue
-        new_red_scripts.add(Path(str(ident).split("::", 1)[0]).name)
+        new_red_scripts.add(Path(script).name)
     if not new_red_scripts:
         return {}, []
     gut_dirs = list(recipe.get("gut_face", {}).get("dirs") or [])
@@ -2309,6 +2319,7 @@ def _gut_leg_uninstrumented(root: Path, recipe: dict, merged_verdicts: dict,
     applied = _apply_gut_uninstrumented(merged_verdicts, baseline_verdicts,
                                         comparison)
     comparison["suspected"] = applied["suspected"]
+    comparison["no_execution_evidence"] = applied["no_execution_evidence"]
     return comparison, applied["draft"]
 
 

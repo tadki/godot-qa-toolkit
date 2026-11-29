@@ -486,7 +486,8 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
     import tempfile
 
     from .orchestrator import _run_one_gut
-    from ..mutation.gutrun import _parse_failing_tests
+    from ..mutation.gutrun import _parse_failing_tests, \
+        executed_script_headers
 
     out: dict = {}
     args_head = ([("-gdir=" + ",".join(gut_dirs))] if gut_dirs else [])
@@ -500,8 +501,11 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
             r, _w = _run_one_gut(root, argv_gut, timeout_s, env=env,
                                  gate_root=root)
             full_out = (r.stdout or "") + "\n" + (r.stderr or "")
+            # §SPEC-056（L-AA）：执行证据随对照账保存——「对照判绿必须
+            # 确实执行了该脚本」，零执行的 rc=0 由调用方保持红。
             out[name] = {"rc": r.returncode,
                          "failing": sorted(_parse_failing_tests(full_out)),
+                         "executed": sorted(executed_script_headers(full_out)),
                          "error": None}
         except Exception as e:  # noqa: BLE001 — 对照跑不出来 → 具名披露
             out[name] = {"rc": None, "failing": [], "error": str(e)}
@@ -516,17 +520,31 @@ def _apply_gut_uninstrumented(merged: dict, baseline_verdicts: dict,
                               comparison: dict) -> dict:
     """§SPEC-050：GUT 对照结果路由——新红测试不插桩通过 →
     `suspected_intolerant` + 声明草稿；其余保持原分类（沿基线或 new）。
-    返回 {"draft": [...], "suspected": [...]}。"""
+    §SPEC-056：只路由 **GUT 车道**（`res://` 脚本段）的新红行——
+    `gherkin://` 等其他车道不改写；判绿必须有执行证据（对照那次确实
+    执行了该脚本），零执行的 rc=0 保持红、分类沿基线（基线绿记 new），
+    并在 `no_execution_evidence` 具名披露。
+    返回 {"draft", "suspected", "no_execution_evidence"}。"""
     draft: list = []
     suspected: list = []
+    no_execution: list = []
     for ident, entry in merged.items():
         if entry.get("verdict") != "red":
             continue
         sc, _, name = str(ident).partition("::")
+        if not sc.startswith("res://"):
+            continue  # §SPEC-056：非 GUT 车道（feature 等）不改写
         base = (baseline_verdicts or {}).get(ident) or {}
         if base.get("verdict") == "red":
             continue  # 基线红：非新红，不对照
         cmp_entry = (comparison or {}).get(Path(sc).name) or {}
+        executed = {str(Path(h).name) for h in
+                    (cmp_entry.get("executed") or [])}
+        if Path(sc).name not in executed:
+            # L-AA：对照没有执行证据（零执行 rc=0）→ 保持红、分类沿基线
+            if Path(sc).name in (comparison or {}):
+                no_execution.append(Path(sc).name)
+            continue
         failing_uninstrumented = set(cmp_entry.get("failing") or [])
         if name in failing_uninstrumented:
             continue  # 对照也红：保持原分类
@@ -537,4 +555,5 @@ def _apply_gut_uninstrumented(merged: dict, baseline_verdicts: dict,
                           "reason": "uninstrumented comparison green "
                                     "while attribution-instrumented red "
                                     "(gut increment leg)"})
-    return {"draft": draft, "suspected": suspected}
+    return {"draft": draft, "suspected": suspected,
+            "no_execution_evidence": sorted(set(no_execution))}

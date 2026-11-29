@@ -381,6 +381,12 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
     if not plan.present:
         _prepare_build_missing(root, files, timeout_s)
         return
+    if plan.would_refresh == "error":
+        # §SPEC-046d：真·归不了类的变更 → 具名失败（零 Godot 进程、
+        # 地图字节不变由「未执行任何续新」构造性成立）
+        raise MapContractError(
+            f"refresh refused (unclassifiable changed paths, "
+            f"§SPEC-046d): {plan.reason}")
     if plan.face == "universe":
         _prepare_full_rebuild(root, files, path, timeout_s)
         return
@@ -426,15 +432,17 @@ def _refresh_locked(root: str, files: "list[str]",
         else:
             try:
                 doc = load_map(path)
-            except SelectionError as e:
-                # C3-R12：坏 JSON 等装载失败（SelectionError 基类，含
-                # MutationSelectionError）→ 具名 MapContractError
-                raise MapContractError(
-                    f"refresh failed (map unreadable): {e}") from e
-            changed, drift, _pristine_ok = _prepare_drift_state(doc, root,
-                                                                files)
-            _renewal_ladder(doc, root, path, files, changed, drift,
-                            timeout_s)
+            except SelectionError:
+                # O-1（决策 27/§SPEC-049）：不可装载的地图（坏 JSON / 旧
+                # schema / 解析失败）→ 按创建原子重建，不留底——ensure_map
+                # 的原子写保证失败路径旧文件字节不变（此前在此具名拒绝，
+                # 与 create 阶梯的语义重复且把坏图留给下一次继续撞）。
+                _prepare_build_missing(root, files, timeout_s)
+            else:
+                changed, drift, _pristine_ok = _prepare_drift_state(
+                    doc, root, files)
+                _renewal_ladder(doc, root, path, files, changed, drift,
+                                timeout_s)
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError):
         raise

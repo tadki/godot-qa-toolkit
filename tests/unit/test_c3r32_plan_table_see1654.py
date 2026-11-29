@@ -159,9 +159,17 @@ def test_t1_plan_cell_matrix(gut_name, gut_factors, gut_rerun, gut_kw,
         assert wr == "full", (gut_name, feat_name, wr)
         assert plan.reason == UNBUILDABLE.text, plan.reason
         return
+    if gut_name == "not_eligible":
+        # §SPEC-046d（SEE-1656 决策 28）：A-14 真归不了类 → 预言 error
+        # （取代原「两臂全量」格——零进程具名失败）；吞并 feature 侧因素
+        assert wr == "error", (gut_name, feat_name, wr)
+        assert plan.reason == NOT_ELIGIBLE.text, plan.reason
+        assert plan.gut.action == "error" and plan.feature.action == \
+            "error", (gut_name, feat_name)
+        return
     if gut_name in ("structural", "missing_table", "recipe_drift",
                     "toolchain", "gut_new_prod", "gut_calibration",
-                    "gut_overflow", "not_eligible"):
+                    "gut_overflow"):
         # ③④⑤ 两臂全量：GUT 侧因素吞并 feature 侧（校准优先于 feature
         # 超限，C-8）
         assert wr == "full", (gut_name, feat_name, wr)

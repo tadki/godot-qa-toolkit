@@ -1555,6 +1555,33 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
                       "summary": {"mode": mode, "error": str(e)},
                       "failures": [{"reason": str(e)}]})
     view = outcome.get("view")
+    doc = getattr(view, "doc", None) or {}
+    # O-6（决策 27/§SPEC-049）：本次 run 产出的地图 feature 臂 invalid
+    # → ok=false、exit 1——summary 写明臂（gherkin）、步骤（取
+    # invalid_reason）、原因，并写明地图已更新、GUT 臂结果保留（决策 25：
+    # 两臂解耦，地图照常装填）。「本次产物」= 本次 run 执行了续新/创建
+    # （already_fresh = 本次什么都没做，输出保持既有契约逐字节相同）。
+    gh_state = (doc.get("arms_state") or {}).get("gherkin") or {}
+    if gh_state.get("state") == "invalid" and \
+            not outcome.get("already_fresh", False):
+        inv_reason = str(gh_state.get("invalid_reason")
+                         or "feature arm invalid")
+        summary = {"mode": mode,
+                   "map_path": getattr(view, "map_path", None),
+                   "already_fresh": outcome.get("already_fresh", False),
+                   "fresh": outcome.get("fresh"),
+                   "map_updated": True,
+                   "invalid_arm": "gherkin",
+                   "invalid_step": inv_reason,
+                   "detail": ("feature arm invalid — map updated with the "
+                              "arm marked invalid; GUT arm results kept "
+                              "(decision 25 arms decoupled, O-6)")}
+        if reason:
+            summary["reason"] = reason
+        return _emit({"tool": "measure.map-update", "ok": False,
+                      "summary": summary,
+                      "failures": [{"reason": f"gherkin arm invalid: "
+                                              f"{inv_reason}"}]})
     summary = {"mode": mode,
                "map_path": getattr(view, "map_path", None),
                "already_fresh": outcome.get("already_fresh", False),
@@ -1563,8 +1590,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         # C3-R28（L-A/B7）：reason 只在本次涉及重建时在场——台账里的
         # `increment.reason` 是上一次重建的原因，`fresh` 响应（本次什么
         # 都没做）不得回显。
-        reason = ((getattr(view, "doc", None) or {}).get("increment")
-                  or {}).get("reason")
+        reason = (doc.get("increment") or {}).get("reason")
     if reason:
         summary["reason"] = reason
     return _emit({"tool": "measure.map-update", "ok": True,

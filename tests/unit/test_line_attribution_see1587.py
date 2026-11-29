@@ -296,12 +296,21 @@ class _FakeGodot:
                     encoding="utf-8")
 
         class R:
-            def __init__(self, rc):
+            def __init__(self, rc, out):
                 self.returncode = rc
-                self.stdout = ""
+                self.stdout = out
                 self.stderr = ""
 
-        return R(self.returncode)
+        # 决策 19（SEE-1656 F-22 夹具修复）：真实 GUT 运行流带 `res://`
+        # 脚本头——空 stdout 的假引擎产物是 no_execution_evidence 的
+        # invalid gut 臂，修 F-22（invalid 臂边不出场）后必须以有效臂
+        # 形态驱动 run_measurement 面。
+        out = ("Godot Engine v4.6.2.stable.official.\n"
+               "res://tests/unit/test_game.gd\n"
+               "* test_ok\n"
+               "[Finished] in 0.001 secs\n"
+               "Run Summary\n")
+        return R(self.returncode, out)
 
 
 def test_run_emits_line_primary_artifact(tmp_path, monkeypatch):

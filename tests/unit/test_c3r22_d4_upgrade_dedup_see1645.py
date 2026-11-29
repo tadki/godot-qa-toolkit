@@ -21,8 +21,8 @@ from godot_qa_toolkit.measurement.increment import (
 )
 
 REL = "tests/unit/vendor/test_pricing_resolver.gd"
-FULL_IDENT = "res://tests/unit/vendor/test_pricing_resolver.gd::fn"
-BASE_IDENT = "test_pricing_resolver.gd::fn"
+FULL_IDENT = "res://tests/unit/vendor/test_pricing_resolver.gd::test_fn"
+BASE_IDENT = "test_pricing_resolver.gd::test_fn"
 SCRIPT_BASE = "test_pricing_resolver.gd"
 
 
@@ -75,9 +75,12 @@ def test_merge_arm_script_lane_deduped_to_canonical():
 
 def test_verdict_merge_dedups_legacy_basename_entry():
     """verdict 合并：重跑脚本的新规范（res://）身份进表后，同物理测试
-    的旧 basename 表键剔除并具名披露（72dca1c 上两键并存 → 红）。"""
+    的旧 basename 表键剔除并具名披露（72dca1c 上两键并存 → 红）。
+    §SPEC-047（SEE-1656）：执行账取真实「跑成了但失败」形态（rc≠0 +
+    失败名）——没跑成/空失败名的账由分区作废，不进合并。"""
     baseline = _baseline_doc()
-    executions = [{"script": f"res://{REL}", "rc": 1, "out": ""}]
+    executions = [{"script": f"res://{REL}", "rc": 1,
+                   "out": "* test_fn\n[Failed] test_fn\n"}]
     collisions: list = []
     merged = _merged_test_verdicts(
         baseline, executions, rerun_scripts={SCRIPT_BASE},

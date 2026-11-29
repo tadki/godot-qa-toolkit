@@ -118,11 +118,16 @@ def test_classify_deleted_prod_with_edges_is_prod_removed(tmp_path: Path):
     }
     classes = classify_changes(root, [
         "src_game/node.gd",           # 有基线边且盘上已删 → prod_removed
-        "src_game/ghost.gd",          # 盘上已删且无基线边 → unknown
-        "docs/readme.txt",            # 非 .gd → unknown
+        "src_game/ghost.gd",          # 盘上已删且两臂都不认识 → 零副作用车道
+        "docs/readme.txt",            # 非 .gd 已删且不在任何指纹 → 零副作用车道
     ], baseline)
+    # §SPEC-046b/c（SEE-1656 决策 28 改判）：无边但已登记的生产 .gd 删除
+    # 走 prod_removed；两臂都不认识的删除路径归 untracked_removed（零副
+    # 作用：不跑、不剔、不报错）——不再落 unknown 具名全量。
     assert classes["prod_removed"] == ["src_game/node.gd"]
-    assert classes["unknown"] == ["src_game/ghost.gd", "docs/readme.txt"]
+    assert classes["unknown"] == [], classes
+    assert classes["untracked_removed"] == [
+        "src_game/ghost.gd", "docs/readme.txt"], classes
     assert classes["prod_changed"] == [] and classes["prod_new"] == []
 
 
@@ -130,6 +135,10 @@ def test_classify_deleted_prod_with_edges_is_prod_removed(tmp_path: Path):
 
 
 def test_decision_fails_loud_on_unknown_paths(tmp_path: Path):
+    """§SPEC-046c（SEE-1656 决策 28 改判）：两臂都不认识的删除路径不再
+    触发 `unknown_changed_paths` 具名全量——走 untracked_removed 零副
+    作用车道（决策照常可交付、零重跑面）。真·归不了类（盘上非四类 /
+    根外路径）的具名失败由 SEE-1656 的 c3r33a 套件钉住。"""
     root = _project(tmp_path)
     baseline = {
         "schema_version": "test-attribution/6",
@@ -141,15 +150,16 @@ def test_decision_fails_loud_on_unknown_paths(tmp_path: Path):
         }},
     }
     recipe = {"recipe_hash": "h1"}
-    with pytest.raises(IncrementError) as ei:
-        _increment_decision(root, recipe, baseline,
-                            ["docs/readme.txt", "src_game/ghost.gd"],
-                            since_full=0, calibration_every=5,
-                            rerun_full_face_ratio=0.5)
-    msg = str(ei.value)
-    assert "unknown" in msg
-    # 具名：报错含被拒路径（不静默丢弃）
-    assert "docs/readme.txt" in msg and "src_game/ghost.gd" in msg
+    classes, invalidation, rerun, reason = _increment_decision(
+        root, recipe, baseline,
+        ["docs/readme.txt", "src_game/ghost.gd"],
+        since_full=0, calibration_every=5,
+        rerun_full_face_ratio=0.5)
+    assert classes["untracked_removed"] == [
+        "docs/readme.txt", "src_game/ghost.gd"], classes
+    assert classes["unknown"] == [], classes
+    assert rerun == set(), rerun
+    assert reason == "incremental", reason
 
 
 # ---------------------------------------------------------------- 失效面
@@ -338,9 +348,19 @@ class BareNameFakeGodot:
                     f"slot 0\ttest\t{identity}\n", encoding="utf-8")
 
         class R:
-            def __init__(self, rc):
+            def __init__(self, rc, out):
                 self.returncode = rc
-                self.stdout = ""
+                self.stdout = out
                 self.stderr = ""
 
-        return R(self.returncode)
+        # 决策 19（SEE-1656 F-22 夹具修复）：真实 GUT 的运行流带 `res://`
+        # 脚本头——此前空 stdout 的假引擎产物是 no_execution_evidence 的
+        # invalid gut 臂，只能靠 F-22 缺陷（invalid 臂带边出场）被增量
+        # 消费；修 F-22 后基线必须来自真实形态的有效臂。
+        header = f"res://tests/unit/{stem}.gd"
+        out = ("Godot Engine v4.6.2.stable.official.\n"
+               f"{header}\n"
+               "* test_ok\n"
+               f"[Finished] in 0.001 secs\n"
+               "Run Summary\n")
+        return R(self.returncode, out)

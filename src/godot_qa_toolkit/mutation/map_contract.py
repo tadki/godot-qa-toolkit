@@ -69,12 +69,8 @@ def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
             "full rebuild required")
 
 
-def _view_factors(doc: dict) -> "list[Factor]":
-    """视图三断言的只读探测（§SPEC-025 表在场由 test_verdicts 因素承担，
-    此处探 §SPEC-028 dropped 残留与 §SPEC-015 invalid 臂边出场）——
-    feature 域缺陷 scope=feature（A-20/R10：只重建 feature 臂），其余
-    臂 scope=structure。"""
-    out: "list[Factor]" = []
+def _dropped_residue_factor(doc: dict) -> "Factor | None":
+    """§SPEC-028 dropped 残留的只读探测（feature 域缺陷，A-20/R10）。"""
     dropped = ((doc.get("increment") or {})
                .get("gherkin_dropped_features")) or []
     table = doc.get("test_verdicts") or {}
@@ -82,18 +78,33 @@ def _view_factors(doc: dict) -> "list[Factor]":
                if any(k.startswith(f"gherkin://feature/{dk}::")
                       for dk in dropped)]
     if residue:
-        out.append(Factor("view", "feature",
-                          f"view: dropped feature identities still in "
-                          f"verdict table: {residue[:6]}"))
+        return Factor("view", "feature",
+                      f"view: dropped feature identities still in "
+                      f"verdict table: {residue[:6]}")
+    return None
+
+
+def _invalid_edge_factors(doc: dict) -> "list[Factor]":
+    """§SPEC-015 invalid 臂边出场的只读探测——feature 域缺陷
+    scope=feature（只重建 feature 臂），其余臂 scope=structure。"""
     states = doc.get("arms_state") or {}
     arms = doc.get("arms") or {}
     invalid_exposed = [name for name, st in states.items()
                        if st.get("state") == "invalid" and name in arms]
-    for name in invalid_exposed:
-        scope = "feature" if name == "gherkin" else "structure"
-        out.append(Factor("view", scope,
-                          f"view: invalid arm edges exposed in map: "
-                          f"[{name}]"))
+    return [Factor("view",
+                   "feature" if name == "gherkin" else "structure",
+                   f"view: invalid arm edges exposed in map: [{name}]")
+            for name in invalid_exposed]
+
+
+def _view_factors(doc: dict) -> "list[Factor]":
+    """视图三断言的只读探测（§SPEC-025 表在场由 test_verdicts 因素承担，
+    此处探 §SPEC-028 dropped 残留与 §SPEC-015 invalid 臂边出场）。"""
+    out: "list[Factor]" = []
+    residue = _dropped_residue_factor(doc)
+    if residue is not None:
+        out.append(residue)
+    out.extend(_invalid_edge_factors(doc))
     return out
 
 
@@ -389,8 +400,6 @@ def _refresh_locked(root: str, files: "list[str]",
     from .verdict_source import (
         _prepare_build_missing,
         _prepare_drift_state,
-        _prepare_full_rebuild,
-        _prepare_increment_renewal,
     )
 
     # 锁内复检（D1 并发修复：后到者不重复增量）——status 只读探测；

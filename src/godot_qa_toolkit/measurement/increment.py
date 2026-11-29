@@ -14,8 +14,9 @@
   反查触达测试 ∪ 静态直连消费者，重跑并整体替换其行事实；旧图该文件
   死边从行事实主真值 purge（派生视图单源重算自动干净）；target 面/
   文件哈希/可插桩面同步剔除；
-- 其余路径（非 .gd、无基线边的删除文件等）→ 具名 `IncrementError`
-  fail-loud 拒绝（不静默披露后照跑）。
+- 两臂都不认识的删除路径（§SPEC-046c）→ `untracked_removed` 零副作用
+  车道；真·归不了类的路径（§SPEC-046d）→ 计划层 A-14 错误档，具名
+  fail-loud 拒绝（不静默披露后照跑、不跑任何执行器）。
 
 SEE-1587：行事实是主真值——file/function 视图与 line→tests 反查从合并后
 行事实单源重算（`_derive_views_from_line_facts`），不独立拼接。
@@ -304,38 +305,59 @@ def _classify_one(root: Path, raw: str, edge_files: set[str],
         known = name in known_test_names
         return _path_lifecycle(p, rel, raw, known,
                                "test_changed", "test_new", "test_removed")
-    if rel in (face_rels or set()) or \
-            (rel.startswith("tests/") and p.suffix == ".gd"):
-        if p.is_file():
-            return "test_face_changed", rel
-        return "test_removed", rel
-    # C3-R9 退回1 + Owner 裁定：非脚本生产内容（因素表第 1 行"与脚本
-    # 同一套逻辑"）——在盘且在指纹：哈希变 = content_changed（增量重跑
-    # 静态引用触达面）；已删 = content_removed（第 3 行：剔除指纹与死
-    # 边，不重跑）。在盘且**不在**指纹 = content_new（§SPEC-046a 归位：
-    # 第 2 行具名全量回退，生产内容宇宙成员）；宇宙外的在盘非脚本文件
-    # 与根外路径同归 unknown（§SPEC-046d）。不在盘且不在指纹 = 两臂都
-    # 不认识的删除（§SPEC-046c 零副作用车道）。
+    face = _classify_test_face_entry(p, rel, face_rels)
+    if face is not None:
+        return face
     # 生产 .gd 删除不在此列（下方 prod 分支 = prod_removed，触达面重跑）
     if p.suffix != ".gd":
-        fingerprints = content_fingerprints or {}
-        if rel in fingerprints:
-            if not p.is_file():
-                return "content_removed", rel
-            import hashlib as _hl
-
-            have = _hl.sha256(p.read_bytes()).hexdigest()
-            return ("content_changed"
-                    if have != fingerprints[rel] else "content_new"), rel
-        if not p.is_file():
-            return "untracked_removed", raw
-        if content_universe is None or rel in content_universe:
-            return "content_new", rel
-        return "unknown", raw
+        return _classify_content_entry(p, rel, raw, content_fingerprints,
+                                       content_universe)
     prod = _classify_prod_entry(p, rel, edge_files, known_fids,
                                 target_rels)
     if prod is not None:
         return prod
+    return "unknown", raw
+
+
+def _classify_test_face_entry(p: Path, rel: str,
+                              face_rels: "set[str] | None"
+                              ) -> "tuple[str, str] | None":
+    """`tests_face` 车道（§SPEC-052）：face 成员或 `tests/` 树 `.gd`——
+    GUT 不执行的辅助 / mock / 探针 / CI 脚本：在盘 = `test_face_changed`
+    （仅刷新绑定，零重跑）、已删 = `test_removed` 剔除（零重跑）。
+    非 face 成员返回 None（由调用方继续分车）。"""
+    if rel not in (face_rels or set()) and \
+            not (rel.startswith("tests/") and p.suffix == ".gd"):
+        return None
+    if p.is_file():
+        return "test_face_changed", rel
+    return "test_removed", rel
+
+
+def _classify_content_entry(p: Path, rel: str, raw: str,
+                            content_fingerprints: "set[str] | None",
+                            content_universe: "set[str] | None"
+                            ) -> "tuple[str, str]":
+    """非脚本生产内容分类（C3-R9 退回1 + Owner 裁定，因素表第 1 行
+    "与脚本同一套逻辑"）：在盘且在指纹：哈希变 = content_changed（增
+    量重跑静态引用触达面）、哈希同 = content_new；已删 = content_removed
+    （第 3 行：剔除指纹与死边，不重跑）。在盘且**不在**指纹 =
+    content_new（§SPEC-046a 归位：第 2 行具名全量回退，生产内容宇宙
+    成员）；宇宙外的在盘非脚本文件与根外路径同归 unknown（§SPEC-046d）。
+    不在盘且不在指纹 = 两臂都不认识的删除（§SPEC-046c 零副作用车道）。"""
+    fingerprints = content_fingerprints or {}
+    if rel in fingerprints:
+        if not p.is_file():
+            return "content_removed", rel
+        import hashlib as _hl
+
+        have = _hl.sha256(p.read_bytes()).hexdigest()
+        return ("content_changed"
+                if have != fingerprints[rel] else "content_new"), rel
+    if not p.is_file():
+        return "untracked_removed", raw
+    if content_universe is None or rel in content_universe:
+        return "content_new", rel
     return "unknown", raw
 
 def _classify_prod_entry(p: Path, rel: str, edge_files: set[str],
@@ -988,16 +1010,21 @@ def build_increment_plan(root: Path, injected_recipe: dict, baseline: dict,
     本实现——决策只此一处；腿只执行。返回 (PlanInputs, 附加因素)。"""
     from ..mutation.map_plan import Factor, PlanInputs
 
-    try:
-        classes, invalidation, rerun, reason = _increment_decision(
-            root, injected_recipe, baseline, sorted(changed_files),
-            since_full, calibration_every, rerun_full_face_ratio)
-    except IncrementError as e:
-        if "unknown_changed_paths" in str(e):
-            # A-14：不可定位变更由因素探测直接给出（§1.4）
-            return PlanInputs(since_full=since_full), [Factor(
-                "pipeline", "gut", f"increment_not_eligible: {e}")]
-        raise
+    classes, invalidation, rerun, reason = _increment_decision(
+        root, injected_recipe, baseline, sorted(changed_files),
+        since_full, calibration_every, rerun_full_face_ratio)
+    unk = classes.get("unknown") or ()
+    if unk:
+        # A-14（§1.4 / §SPEC-046d）：不可定位变更由因素探测直接给出——
+        # 分类结果经返回值直达计划层，不经异常与字符串匹配取得；错误档
+        # 两臂 action=error、零执行器、地图字节不变。
+        sample = ", ".join(sorted(unk)[:8])
+        more = f" (+{len(unk) - 8} more)" if len(unk) > 8 else ""
+        text = (f"unknown_changed_paths: {len(unk)} changed path(s) cannot "
+                f"be classified as test/prod change (non-.gd or no baseline "
+                f"edges) — failing loud per module contract: {sample}{more}")
+        return PlanInputs(since_full=since_full), [Factor(
+            "pipeline", "gut", f"increment_not_eligible: {text}")]
     extra: "list" = []
     gut_factor = _gut_fallback_factor(reason, renewal_due)
     if gut_factor is not None:
@@ -1051,16 +1078,12 @@ def _increment_decision(root: Path, recipe: dict, baseline: dict,
     返回 (classes, invalidation, rerun, reason)。"""
     classes = classify_changes(root, changed_files, baseline)
     if classes["unknown"]:
-        # SEE-1610 §SPEC-N1：对齐模块 docstring——不可分类路径具名拒绝，
-        # 绝不披露后照跑（旧图死边 + 零重跑是静默失真）。C3-R32：由
-        # 计划探测期捕获判成 A-14 因素，不再用异常做控制流。
-        unk = classes["unknown"]
-        sample = ", ".join(sorted(unk)[:8])
-        more = f" (+{len(unk) - 8} more)" if len(unk) > 8 else ""
-        raise IncrementError(
-            f"unknown_changed_paths: {len(unk)} changed path(s) cannot be "
-            f"classified as test/prod change (non-.gd or no baseline edges) "
-            f"— failing loud per module contract: {sample}{more}")
+        # §SPEC-046d（SEE-1610 §SPEC-N1 的现行落地形态）：真·归不了类的
+        # 路径不静默照跑，也不再上抛——unknown 经返回值交计划层构造
+        # A-14 因素（错误档：不跑任何执行器、地图字节不变）；此后的
+        # invalidation / reason 不被消费（计划层先分流 unknown）。
+        return classes, {"rerun": set(), "dropped": set(),
+                         "sources": {}}, set(), ""
     invalidation = {"rerun": set(), "dropped": set(), "sources": {}}
     _filter_prod_new_by_universe(root, classes)
     # C3-R32（同源口径）：存储工具链哈希缺席 → 与 run 侧
@@ -1625,6 +1648,65 @@ def _verdict_drop_removed(merged: dict, dropped_scripts: set,
                 del merged[ident]
 
 
+def _is_rerun_timeout(r: dict) -> bool:
+    """§SPEC-047：超时是另一种语义（按名排除、旧行判定继承），与「没
+    跑成」分流。`error_kind` 缺席的旧账按 `timed out` 文本判超时。"""
+    err = r.get("error")
+    kind = r.get("error_kind")
+    return bool(kind == "timeout" or (kind is None and err
+                                      and "timed out" in str(err)))
+
+
+def _rerun_launch_failure(r: dict) -> "dict | None":
+    """「没跑成」形态 (i)：引擎拉起失败 / rc 缺失 / 执行异常（超时除外
+    ——已在调用方按名排除）。None = 不是拉起失败。"""
+    err = r.get("error")
+    if err or r.get("rc") is None:
+        return {"shape": "launch_or_rc_missing",
+                "detail": str(err or "rc missing")}
+    return None
+
+
+def _rerun_evidence(r: dict) -> "tuple[set, set, set]":
+    """执行证据三元组 (failing, pairs, executed)：新形态账读 `evidence`
+    键；旧形态账（无 evidence 键）与 `_verdict_per_script` 同源，从完
+    整输出尾部解析。"""
+    ev = r.get("evidence")
+    if isinstance(ev, dict):
+        return ({str(x) for x in ev.get("failing") or []},
+                {(str(s), str(n)) for s, n in (ev.get("pairs") or [])},
+                {str(x) for x in ev.get("executed") or []})
+    from ..mutation.gutrun import (
+        _parse_failing_tests, executed_script_headers,
+        parse_failures_with_scripts,
+    )
+
+    text = r.get("out") or ""
+    return (_parse_failing_tests(text), parse_failures_with_scripts(text),
+            executed_script_headers(text))
+
+
+# 「没跑成」形态 (ii)/(iii) 的披露文案（键 = shape 值）
+_RERUN_NOT_RUN_DETAIL = {
+    "rc_nonzero_no_failing_names":
+        "rc!=0 with no parsable failing names",
+    "zero_execution_evidence":
+        "rc=0 with no execution evidence",
+}
+
+
+def _rerun_not_run_shape(rc: int, failing: set, pairs: set,
+                         executed: set) -> "str | None":
+    """「没跑成」形态 (ii)/(iii) 判定：rc≠0 且解析不出任何失败名、rc=0
+    且零执行证据（无脚本头、无失败对、无失败名）。None = 跑成了（rc=0
+    有证据，或 rc≠0 且有失败名——照旧逐名记红、分类沿基线）。"""
+    if rc != 0 and not failing:
+        return "rc_nonzero_no_failing_names"
+    if rc == 0 and not executed and not pairs and not failing:
+        return "zero_execution_evidence"
+    return None
+
+
 def _partition_rerun_executions(
         executions: "list[dict] | None") -> "tuple[list[dict], list[str], list[dict]]":
     """§SPEC-047：重跑脚本执行账三分离类——(ran, 超时脚本名, 没跑成账)。
@@ -1648,45 +1730,19 @@ def _partition_rerun_executions(
         script = str(r.get("script") or "")
         if not script:
             continue
-        err = r.get("error")
-        kind = r.get("error_kind")
-        if kind == "timeout" or (kind is None and err
-                                 and "timed out" in str(err)):
+        if _is_rerun_timeout(r):
             timed_out.append(Path(script).name)
             continue
-        if err or r.get("rc") is None:
-            not_run.append({"script": script,
-                            "shape": "launch_or_rc_missing",
-                            "detail": str(err or "rc missing")})
+        launch = _rerun_launch_failure(r)
+        if launch is not None:
+            not_run.append({"script": script, **launch})
             continue
         rc = int(r.get("rc"))
-        ev = r.get("evidence")
-        if isinstance(ev, dict):
-            failing = {str(x) for x in ev.get("failing") or []}
-            pairs = {(str(s), str(n)) for s, n in (ev.get("pairs") or [])}
-            executed = {str(x) for x in ev.get("executed") or []}
-        else:
-            # 旧形态账（无 evidence 键）：与 `_verdict_per_script` 同源，
-            # 从完整输出尾部解析
-            from ..mutation.gutrun import (
-                _parse_failing_tests, executed_script_headers,
-                parse_failures_with_scripts,
-            )
-
-            text = r.get("out") or ""
-            failing = _parse_failing_tests(text)
-            pairs = parse_failures_with_scripts(text)
-            executed = executed_script_headers(text)
-        if rc != 0 and not failing:
-            not_run.append({"script": script,
-                            "shape": "rc_nonzero_no_failing_names",
-                            "detail": "rc!=0 with no parsable failing "
-                                      "names"})
-            continue
-        if rc == 0 and not executed and not pairs and not failing:
-            not_run.append({"script": script,
-                            "shape": "zero_execution_evidence",
-                            "detail": "rc=0 with no execution evidence"})
+        failing, pairs, executed = _rerun_evidence(r)
+        shape = _rerun_not_run_shape(rc, failing, pairs, executed)
+        if shape is not None:
+            not_run.append({"script": script, "shape": shape,
+                            "detail": _RERUN_NOT_RUN_DETAIL[shape]})
             continue
         ran.append(r)
     return ran, timed_out, not_run

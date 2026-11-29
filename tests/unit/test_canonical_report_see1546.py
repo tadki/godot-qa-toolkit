@@ -1219,8 +1219,10 @@ def test_gherkin_repeats_union_convergence_disclosed(project, tmp_path,
     assert arm_b["repeats"] == 3
     conv = arm_b["convergence"]
     assert conv["bound"] == 3
+    # §SPEC-051 新语义：确定性 fixture 第 1 轮即收敛（rounds_used == 1）；
+    # 两遍不增长停 → 共跑 3 遍（bound 截断）
+    assert conv["rounds_used"] == 1
     assert conv["converged"] is True
-    assert conv["rounds_used"] <= 3
     arm_a = next(a for a in report["arms"] if a["arm"] == "gut_full")
     assert arm_a["repeats"] == 1
     assert arm_a["convergence"] is None

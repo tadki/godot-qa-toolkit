@@ -257,12 +257,7 @@ def _plan_collection_evidence(plan: dict) -> tuple:
     keys = ([str(k) for k in (plan.get("keys") or [])]
             or [a for a in (plan.get("args") or [])
                 if str(a).startswith("-gdir=")])
-    collected = plan.get("collected")
-    if collected is None:
-        # §SPEC-054：gherkin 分片计划的收集面 = feature key 数（真实
-        # 选面）；gut_full 分片自带 arms_stage 注入的 test_*.gd 计数。
-        collected = len(keys) if keys else 0
-    return int(collected or 0), keys
+    return int(plan.get("collected") or 0), keys
 
 
 _ANSI_SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -321,11 +316,10 @@ def _zero_evidence_gate(name: str, *, arm_valid: bool, invalid_reason,
     - 收集 0 个测试脚本（tests 目录存在但零测试，F3）→ `empty_test_face`；
     - 收集 >0 但全部 rep 无 GUT 测试流（引擎 rc=0 零输出等）→
       `no_execution_evidence`（零执行证据不得判 valid 臂）。
-    仅当臂当前 valid、无其它具名 invalid 原因且无超时排除时生效。
-    §SPEC-054（N-6 真实管线实证可达）：gherkin 臂同门——引擎零输出
-    （一个场景都没跑）不得落成 valid；收集面 = feature key 数。"""
-    if (name not in ("gut_full", "gherkin")
-            or not arm_valid or invalid_reason is not None
+    仅当臂当前 valid、无其它具名 invalid 原因且无超时排除时生效；
+    gherkin 臂不参与（R-3 取证：零输出由对账 R2 挡住 →
+    reconciliation_failed，零证据门扩臂属预加防线，已撤）。"""
+    if (name != "gut_full" or not arm_valid or invalid_reason is not None
             or timeout_excluded):
         return arm_valid, invalid_reason, invalid_evidence, gut_ok, run_error
     if collected_total == 0:

@@ -396,16 +396,37 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
             not (it.get("probe_lines") or [])
             for it in templates.values()),
     }
+    from .shadowio import force_rmtree
+
     for xdg in xdg_homes:
-        shutil.rmtree(xdg, ignore_errors=True)
+        force_rmtree(Path(xdg), "increment gherkin xdg")
     return fresh
+
+
+def _red_feature_keys(keys: list[str], identities: dict,
+                      executions: list[dict]) -> set[str]:
+    """§SPEC-050：重跑腿里出现场景红的 feature key 集——failing_tests
+    （编译 test 名）经编译期 manifest 身份归属回 feature key。"""
+    failing = set()
+    for ex in executions or []:
+        failing |= {str(x) for x in (ex.get("failing_tests") or [])}
+    if not failing:
+        return set()
+    name_to_key: dict[str, str] = {}
+    for k, cases in (identities or {}).items():
+        for case in cases or []:
+            tn = str((case or {}).get("test_name") or "")
+            if tn:
+                name_to_key.setdefault(tn, k)
+    return {name_to_key[t] for t in failing if t in name_to_key}
 
 
 def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
                               templates: dict, recipe: dict, causal: bool,
                               run_uuid: str, timeout_s: int
-                              ) -> tuple[dict, list[dict]]:
+                              ) -> "tuple[dict | None, list[dict], dict | None]":
     """SEE-1631 §SPEC-016：gherkin 臂增量重跑腿（只跑失效 feature）。
+    §SPEC-050：返回值带不插桩对照结果（无红 feature 时 None）。
 
     编译 rerun keys 进私有 suite（捕获 manifest 身份）→ validator 预检
     恰好一次（§SPEC-003 契约：业务执行前同一 validator）→ 根树写插桩
@@ -419,7 +440,7 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
 
     keys = sorted({str(k) for k in feature_keys})
     if not keys:
-        return None, []
+        return None, [], None
     suite_dir, _identities, gen_res, rw, scenario_of_test = \
         _gherkin_leg_compile_suite(root, keys, run_uuid)
     # C3-R31：compile_suite 的私有 suite 目录由它自己回收——预检/编译/
@@ -438,10 +459,82 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
         # 按 failing_tests 逐名，见 _verdict_gherkin_rerun）。
         if scenario_of_test:
             _failing_scenarios_backfill(executions, scenario_of_test)
-        return fresh, executions
+        # §SPEC-050：重跑腿有场景红 → 对红的 feature 逐个不插桩对照
+        # （复用 arms._gherkin_uninstrumented_comparison）；无红零额外进程。
+        comparison = None
+        red_keys = _red_feature_keys(keys, _identities, executions)
+        if red_keys:
+            from .arms import _gherkin_uninstrumented_comparison
+
+            comparison = _gherkin_uninstrumented_comparison(
+                root, sorted(red_keys), timeout_s)
+        return fresh, executions, comparison
     finally:
         try:
             _cleanup_suite_dir(suite_dir, root)
         except OSError as e:
             print(f"measure: increment gherkin suite cleanup failed: {e}",
                   file=sys.stderr)
+
+def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
+                                   script_names: list[str], timeout_s: int
+                                   ) -> dict:
+    """§SPEC-050 GUT 增量腿对照：对「基线绿、本轮红」的脚本逐个跑一次
+    **不插桩** GUT（`-gselect` 按名；无模板无钩子——干净树由调用方的
+    finally 保证）。返回 {script: {"rc", "failing"(解析失败名集)}}；
+    拉起失败记 rc=None + error（对照跑不出来 → 调用方保持红 + 具名披露）。"""
+    import tempfile
+
+    from .orchestrator import _run_one_gut
+    from ..mutation.gutrun import _parse_failing_tests
+
+    out: dict = {}
+    args_head = ([("-gdir=" + ",".join(gut_dirs))] if gut_dirs else [])
+    args_head += ["-ginclude_subdirs"]
+    for name in script_names:
+        xdg = tempfile.mkdtemp(prefix=f"gqt-incr-cmp-")
+        env = dict(os.environ)
+        env["XDG_DATA_HOME"] = xdg
+        argv_gut = [*args_head, f"-gselect={name}", "-gexit"]
+        try:
+            r, _w = _run_one_gut(root, argv_gut, timeout_s, env=env,
+                                 gate_root=root)
+            full_out = (r.stdout or "") + "\n" + (r.stderr or "")
+            out[name] = {"rc": r.returncode,
+                         "failing": sorted(_parse_failing_tests(full_out)),
+                         "error": None}
+        except Exception as e:  # noqa: BLE001 — 对照跑不出来 → 具名披露
+            out[name] = {"rc": None, "failing": [], "error": str(e)}
+        finally:
+            from .shadowio import force_rmtree
+
+            force_rmtree(Path(xdg), "gut comparison xdg")
+    return out
+
+
+def _apply_gut_uninstrumented(merged: dict, baseline_verdicts: dict,
+                              comparison: dict) -> dict:
+    """§SPEC-050：GUT 对照结果路由——新红测试不插桩通过 →
+    `suspected_intolerant` + 声明草稿；其余保持原分类（沿基线或 new）。
+    返回 {"draft": [...], "suspected": [...]}。"""
+    draft: list = []
+    suspected: list = []
+    for ident, entry in merged.items():
+        if entry.get("verdict") != "red":
+            continue
+        sc, _, name = str(ident).partition("::")
+        base = (baseline_verdicts or {}).get(ident) or {}
+        if base.get("verdict") == "red":
+            continue  # 基线红：非新红，不对照
+        cmp_entry = (comparison or {}).get(Path(sc).name) or {}
+        failing_uninstrumented = set(cmp_entry.get("failing") or [])
+        if name in failing_uninstrumented:
+            continue  # 对照也红：保持原分类
+        if cmp_entry.get("rc") == 0:
+            entry["classification"] = "suspected_intolerant"
+            suspected.append(str(ident))
+            draft.append({"script": sc, "name": name,
+                          "reason": "uninstrumented comparison green "
+                                    "while attribution-instrumented red "
+                                    "(gut increment leg)"})
+    return {"draft": draft, "suspected": suspected}

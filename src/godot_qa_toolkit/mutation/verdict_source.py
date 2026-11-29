@@ -422,6 +422,8 @@ def _map_drift(doc: dict, project_root: str, files: list[str]
 
     # 目标生产文件（显式 files 优先，其余取 map 记录面）
     targets = {rel: want for rel, want in shas.items()}
+    content = doc.get("production_content_sha256") or {}
+    features = doc.get("feature_sha256") or {}
     for raw in files:
         p = Path(raw)
         if p.is_absolute():
@@ -436,7 +438,21 @@ def _map_drift(doc: dict, project_root: str, files: list[str]
             # C3-R28（L-B）：非绝对路径原样保留——`str(Path(raw))` 的
             # POSIX 折叠会把 `res://…` 收成 `res:/…`（因素文案丢斜杠）。
             rel = str(raw)
-        targets[rel] = shas.get(rel)
+        # §SPEC-055（L-V）：显式文件的全指纹审计——file_sha256 /
+        # tests_face / production_content_sha256 / feature_sha256 任一
+        # 在案即按在案哈希对账（内容未变 → 不进变更面）；四脸皆无 →
+        # 维持原流程（None → changed → 分类车道裁决）。
+        want = shas.get(rel)
+        if want is None:
+            want = face.get(rel) or content.get(rel) or None
+            if want is None and rel.startswith("addons/gqt_gherkin/features/") \
+                    and rel.endswith(".feature"):
+                # feature_sha256 键是 normalize stem（非 rel）——按键口径
+                # 反查（与 _feature_sha_of/_features_disk_sha256 同一口径）。
+                stem = rel.rsplit("/", 1)[-1][:-len(".feature")] \
+                    .replace("-", "_")
+                want = features.get(stem)
+        targets[rel] = want
     for rel, want in targets.items():
         _sha_drift(root, rel, want, changed, drift)
     for rel, want in face.items():
@@ -598,13 +614,15 @@ def _production_universe(project_root: str, files: list[str]) -> list[str]:
 
 
 def _prepare_build_missing(project_root: str, files: list[str],
-                           timeout_s: int) -> str:
+                           timeout_s: int, *,
+                           reason: str = "attribution map missing") -> str:
     """阶梯第一级：map 缺失 → `ensure_map` 全脸自动建图（measure run
-    同形态；宇宙 = §SPEC-031 清单 production 全集）。"""
+    同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
+    调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。"""
     from .truth_select import MutationSelectionError, ensure_map
 
     build_files = _production_universe(project_root, files)
-    print("mutation prepare: attribution map missing — building "
+    print(f"mutation prepare: {reason} — building "
           f"(universe={len(build_files)} production .gd, §SPEC-021/029)",
           file=sys.stderr)
     try:

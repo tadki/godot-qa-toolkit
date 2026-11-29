@@ -629,6 +629,57 @@ def _assemble_gherkin_arm_state(baseline: dict,
     return base
 
 
+def _gherkin_state_from_arm(arm: dict, _sent) -> dict:
+    """gherkin 臂（state ∈ {valid, invalid}）经 `_assemble_gherkin_arm_state`
+    装配（SEE-1654 tidy-R8/L-E：全量与增量同一装配单源）。"""
+    sentinels = [_sent(b) for b in (arm.get("bundles_data")
+                                    or {}).values()]
+    attribution = arm.get("attribution") or {}
+    invalid = arm.get("state") == "invalid"
+    return _assemble_gherkin_arm_state(
+        {},
+        invalid_reason=(arm.get("invalid_reason")
+                        if invalid else None),
+        whole_arm=not invalid,
+        leg_evidence={"bundles": arm.get("bundles"),
+                      "probes_fired": sum(
+                          int((s or {}).get("probes_fired") or 0)
+                          for s in sentinels),
+                      "vacuous": bool(sentinels) and all(
+                          bool((s or {}).get("vacuous"))
+                          for s in sentinels)},
+        excluded_tests=arm.get("excluded_tests") or [],
+        carried_gherkin={"pairs": sum(
+            len(v) for v in
+            (attribution.get("test_to_files") or {}).values())})
+
+
+def _generic_state_from_arm(arm: dict, _sent) -> dict:
+    """非 gherkin 臂（与 disabled 占位臂）的原内联装配块（SEE-1587 D3
+    逐字节形态；L-E 后仅 gut_full 与 disabled 走此路径）。"""
+    attribution = arm.get("attribution") or {}
+    bundles_data = arm.get("bundles_data") or {}
+    sentinels = [_sent(b) for b in bundles_data.values()]
+    probes_fired = sum(int((s or {}).get("probes_fired") or 0)
+                       for s in sentinels)
+    vacuous = bool(sentinels) and all(
+        bool((s or {}).get("vacuous")) for s in sentinels)
+    return {
+        "state": arm.get("state"),
+        "invalid_reason": arm.get("invalid_reason"),
+        "invalid_evidence": arm.get("invalid_evidence"),
+        # §SPEC-TIMEOUT-ADAPT：partial + excluded_tests（按名排除，
+        # reason=shard_timeout/explicit_partial_continue）
+        "partial": bool(arm.get("excluded_tests")),
+        "excluded_tests": arm.get("excluded_tests") or [],
+        "bundles": int(arm.get("bundles") or 0),
+        "pairs": sum(len(v) for v in
+                     (attribution.get("test_to_files") or {}).values()),
+        "probes_fired": probes_fired,
+        "vacuous": vacuous,
+    }
+
+
 def _arms_state(arms: tuple[dict, ...]) -> dict:
     """臂有效性（失效臂的空映射不得被消费方当真值，fail-loud 于消费侧）。
 
@@ -639,8 +690,8 @@ def _arms_state(arms: tuple[dict, ...]) -> dict:
     - 合法空面（确有测试执行/探针点火，但无归属边）→ 仍可用。
     缺省字段（旧产物）= 无法证明测过 → 消费侧 fail-loud（不假新鲜）。
     gherkin 臂（state ∈ {valid, invalid}）经 `_assemble_gherkin_arm_state`
-    装配（SEE-1654 tidy-R8/L-E：全量与增量同一装配单源；其余臂与
-    disabled 占位臂保持原内联块逐字节不变）。"""
+    装配（L-E：全量与增量同一装配单源；其余臂与 disabled 占位臂保持
+    原内联块逐字节不变）。"""
     def _sent(bundle: dict) -> dict:
         # coverage-evidence/2 的哨兵嵌在 sentinels 下；顶层键形态留兜底
         # （直接调用方/测试可能给扁平 bundle）。
@@ -650,48 +701,9 @@ def _arms_state(arms: tuple[dict, ...]) -> dict:
     for arm in arms:
         if arm.get("arm") == "gherkin" and arm.get("state") in ("valid",
                                                                 "invalid"):
-            sentinels = [_sent(b) for b in (arm.get("bundles_data")
-                                            or {}).values()]
-            attribution = arm.get("attribution") or {}
-            invalid = arm.get("state") == "invalid"
-            out["gherkin"] = _assemble_gherkin_arm_state(
-                {},
-                invalid_reason=(arm.get("invalid_reason")
-                                if invalid else None),
-                whole_arm=not invalid,
-                leg_evidence={"bundles": arm.get("bundles"),
-                              "probes_fired": sum(
-                                  int((s or {}).get("probes_fired") or 0)
-                                  for s in sentinels),
-                              "vacuous": bool(sentinels) and all(
-                                  bool((s or {}).get("vacuous"))
-                                  for s in sentinels)},
-                excluded_tests=arm.get("excluded_tests") or [],
-                carried_gherkin={"pairs": sum(
-                    len(v) for v in
-                    (attribution.get("test_to_files") or {}).values())})
+            out["gherkin"] = _gherkin_state_from_arm(arm, _sent)
             continue
-        attribution = arm.get("attribution") or {}
-        bundles_data = arm.get("bundles_data") or {}
-        sentinels = [_sent(b) for b in bundles_data.values()]
-        probes_fired = sum(int((s or {}).get("probes_fired") or 0)
-                           for s in sentinels)
-        vacuous = bool(sentinels) and all(
-            bool((s or {}).get("vacuous")) for s in sentinels)
-        out[arm["arm"]] = {
-            "state": arm.get("state"),
-            "invalid_reason": arm.get("invalid_reason"),
-            "invalid_evidence": arm.get("invalid_evidence"),
-            # §SPEC-TIMEOUT-ADAPT：partial + excluded_tests（按名排除，
-            # reason=shard_timeout/explicit_partial_continue）
-            "partial": bool(arm.get("excluded_tests")),
-            "excluded_tests": arm.get("excluded_tests") or [],
-            "bundles": int(arm.get("bundles") or 0),
-            "pairs": sum(len(v) for v in
-                         (attribution.get("test_to_files") or {}).values()),
-            "probes_fired": probes_fired,
-            "vacuous": vacuous,
-        }
+        out[arm["arm"]] = _generic_state_from_arm(arm, _sent)
     return out
 
 

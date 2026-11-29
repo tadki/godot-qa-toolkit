@@ -209,35 +209,10 @@ def test_merge_arm_same_name_edges_replaced_by_fresh_both():
 FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 
 
-def _real_godot_bin() -> "str | None":
-    import os
-    import shutil
-    import subprocess as _sp
-
-    cand = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
-    if not cand or not Path(cand).is_file():
-        return None
-    try:
-        r = _sp.run([str(cand), "--version"], capture_output=True,
-                    text=True, timeout=60)
-    except (OSError, _sp.TimeoutExpired):
-        return None
-    if "stub" in (r.stdout or ""):
-        return None
-    return str(cand)
+from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
-def _gut_addon_src() -> "Path | None":
-    import os
-
-    for cand in (os.environ.get("GQT_FORMS_GUT_DIR", ""),
-                 "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-                 str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            return p
-    return None
+from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 def _build_same_name_project(tmp_path: Path) -> Path:

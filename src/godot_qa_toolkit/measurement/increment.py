@@ -1976,8 +1976,7 @@ def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
     failing_tests = _gherkin_failing_tests(fresh_gherkin)
     # §SPEC-050：对照结果三路路由——green → suspected_intolerant +
     # 声明草稿；red → 保持红、分类沿基线；no_evidence → 保持红 + 具名披露
-    cmp_green = set((comparison or {}).get("green") or ())
-    cmp_no_ev = set((comparison or {}).get("no_evidence") or ())
+    cmp_green, cmp_no_ev = _gherkin_comparison_sets(comparison)
     disclosure: dict = {"draft": [], "no_evidence": sorted(cmp_no_ev)}
     idents = [i for i in (identities or []) if i not in merged] \
         + list(merged)
@@ -1999,24 +1998,38 @@ def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
             merged[ident] = {"verdict": "green"}
             continue
         prior = merged.get(ident) or {}
-        if key in cmp_green:
-            # §SPEC-050：不插桩对照绿 = 疑似插桩不耐受（具名车道 + 声明草稿）
-            merged[ident] = {"verdict": "red",
-                             "classification": "suspected_intolerant",
-                             "script": prior.get("script")
-                             or str(ident).split("::", 1)[0]}
-            disclosure["draft"].append({
-                "script": str(ident).split("::", 1)[0], "name": test_name,
-                "reason": "uninstrumented comparison green while "
-                          "attribution-instrumented red (feature "
-                          "increment leg)"})
-            continue
-        cls = (prior.get("classification")
-               if prior.get("verdict") == "red" else None) or "new"
-        merged[ident] = {"verdict": "red", "classification": cls,
-                         "script": prior.get("script")
-                         or str(ident).split("::", 1)[0]}
+        merged[ident] = _gherkin_rerun_red_record(
+            str(ident), test_name, prior, key, cmp_green, disclosure)
     return disclosure
+
+
+def _gherkin_comparison_sets(comparison: "dict | None") -> "tuple[set, set]":
+    """§SPEC-050 对照结果集——green（疑似不耐受）与 no_evidence（具名
+    披露）；对照账缺席/键缺席按空集。"""
+    return (set((comparison or {}).get("green") or ()),
+            set((comparison or {}).get("no_evidence") or ()))
+
+
+def _gherkin_rerun_red_record(ident: str, test_name: str, prior: dict,
+                              key: str, cmp_green: set,
+                              disclosure: dict) -> dict:
+    """失败身份的判定行构造（`_verdict_gherkin_rerun` 的红档单源）：
+    对照绿 → `suspected_intolerant` + 声明草稿（§SPEC-050：不插桩对照
+    绿 = 疑似插桩不耐受，具名车道）；其余分类沿基线（pre_existing /
+    suspected_intolerant 保持既有车道，基线绿而失败 = new）。"""
+    script = prior.get("script") or str(ident).split("::", 1)[0]
+    if key in cmp_green:
+        disclosure["draft"].append({
+            "script": str(ident).split("::", 1)[0], "name": test_name,
+            "reason": "uninstrumented comparison green while "
+                      "attribution-instrumented red (feature "
+                      "increment leg)"})
+        return {"verdict": "red",
+                "classification": "suspected_intolerant",
+                "script": script}
+    cls = (prior.get("classification")
+           if prior.get("verdict") == "red" else None) or "new"
+    return {"verdict": "red", "classification": cls, "script": script}
 
 
 def _verdict_identity_index(

@@ -280,8 +280,9 @@ def _cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
         return "kept-caller-owned"
     parent = sd.parent
     # §SPEC-051：统一删除阶梯——正常删 → 恢复写位后强删 → 仍失败具名
-    # stderr 报出（所有权标记规则不变）。
-    from ..measurement.shadowio import force_rmtree
+    # stderr 报出（所有权标记规则不变）。阶梯的公共实现在中立模块
+    # `fileops`（4b L-AE：gherkin 包不反向依赖 measurement）。
+    from ..fileops import force_rmtree
 
     force_rmtree(sd, "gherkin suite")
     # 零残留：父目录（受管的 gherkin/generated）若已空 → 一并移除；

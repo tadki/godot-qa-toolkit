@@ -48,21 +48,7 @@ def _counts(out: str) -> dict:
     return {k: s.get(k) for k in ("mutants", "killed", "survived", "suspect")}
 
 
-def _real_godot_bin() -> "str | None":
-    """C3-R7 退回2：GQT_GODOT_BIN 优先、其次 PATH；conftest 真空 stub
-    （--version 输出带 official.stub 标记）不算真引擎——真空形态照旧
-    skip，标准隔离环境（外部只设 GQT_GODOT_BIN）真跑。"""
-    cand = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
-    if not cand or not Path(cand).is_file():
-        return None
-    try:
-        r = subprocess.run([str(cand), "--version"], capture_output=True,
-                           text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if "stub" in (r.stdout or ""):
-        return None
-    return str(cand)
+from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 _MODULE_ENV_KEYS = {

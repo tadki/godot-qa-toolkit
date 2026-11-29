@@ -143,22 +143,7 @@ def test_spec053_arm_plans_res_form(tmp_path):
 
 # ─────────────────── 真机端到端（裸形态全链，§SPEC-053 判据） ───────────────────
 
-def _real_godot_bin() -> "str | None":
-    import os
-    import shutil
-    import subprocess as _sp
-
-    cand = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
-    if not cand or not Path(cand).is_file():
-        return None
-    try:
-        r = _sp.run([str(cand), "--version"], capture_output=True,
-                    text=True, timeout=60)
-    except (OSError, _sp.TimeoutExpired):
-        return None
-    if "stub" in (r.stdout or ""):
-        return None
-    return str(cand)
+from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 def _real_bare_project(tmp_path: Path):

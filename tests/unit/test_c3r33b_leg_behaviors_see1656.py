@@ -323,8 +323,10 @@ class _ZeroOutputGodot:
 
 
 def test_spec054_gherkin_zero_output_arm_not_valid(tmp_path, monkeypatch):
-    """真实管线（特征臂全量路径）：引擎零输出（一条测试都没跑）→
-    feature 臂不得落成 `valid`（`8250775` 上无门 → valid，本测为红）。"""
+    """真实管线（feature 臂全量路径）：引擎零输出（一条测试都没跑）→
+    feature 臂不得落成 `valid`（§SPEC-054 现状钉：R-3 取证不可达——对账
+    R2 在零输出且 feature 非空时先判 `reconciliation_failed`，无需零证据
+    门；本测把该现状钉成常驻判据）。"""
     import subprocess as sp
 
     import test_see1594_s63_lazy_baseline as s63

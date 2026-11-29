@@ -126,7 +126,11 @@ def _execution_record(name: str, rc, full_out: str,
 
 def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
                xdg: str) -> dict:
-    """单脚本 `-gselect` 跑 GUT（独立 XDG user://）；单脚本失败不断链。"""
+    """单脚本 `-gselect` 跑 GUT（独立 XDG user://）；单脚本失败不断链。
+    §SPEC-047：超时与其它执行失败是两种语义——`error_kind` 区分
+    （timeout → 按名排除；其余 → 续新作废）。"""
+    from .backup import GutTimeoutError
+
     env = dict(os.environ)
     env["XDG_DATA_HOME"] = xdg
     argv_gut = [*args_head, f"-gselect={name}",
@@ -136,8 +140,12 @@ def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
                              env=env, gate_root=root)
         return _execution_record(
             name, r.returncode, (r.stdout or "") + "\n" + (r.stderr or ""))
+    except GutTimeoutError as e:
+        return {"script": name, "rc": None, "out": "", "error": str(e),
+                "error_kind": "timeout"}
     except Exception as e:  # noqa: BLE001 — 单脚本失败不断链
-        return {"script": name, "rc": None, "out": "", "error": str(e)}
+        return {"script": name, "rc": None, "out": "", "error": str(e),
+                "error_kind": "error"}
 
 
 def execute_rerun_scripts(root: Path, gut_dirs: list[str],

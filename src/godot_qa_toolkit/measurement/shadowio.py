@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..mutation.godot_gate import GlobalGodotGate
 from ..mutation.inject import BinaryConfigError, godot_command, spawn_godot
-from .backup import MeasurementError, file_key8
+from .backup import GutTimeoutError, MeasurementError, file_key8
 
 
 def _run_one_gut(project_root: Path, gut_args: list[str],
@@ -36,7 +36,7 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
                             timeout=timeout_s, cwd=str(project_root),
                             env=env)
         except subprocess.TimeoutExpired as e:
-            raise MeasurementError(
+            raise GutTimeoutError(
                 f"GUT timed out after {timeout_s}s "
                 f"(args: {' '.join(gut_args)})") from e
         except BinaryConfigError as e:

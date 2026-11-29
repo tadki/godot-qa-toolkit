@@ -127,11 +127,16 @@ def test_matrix_content_change_test_body_form_real_godot(tmp_path,
 
 
 # ───────────────── D2：执行账第五形态（rc=0 + 零执行证据） ─────────────────
-def test_d2_rc0_zero_execution_evidence_never_green():
-    """单元（Revy 的注入账形态）：GUT `Failed to load script … Parse
-    error` 零测试执行 → 执行账 rc=0、证据全空 → 该脚本全部身份保守红，
-    不得继承绿（2858dbb 上按 rc==0 放绿 → 双身份 green，本测为红）。"""
-    from godot_qa_toolkit.measurement.increment import _merged_test_verdicts
+def test_d2_rc0_zero_execution_evidence_voids_renewal():
+    """单元（§SPEC-047 改判，Owner 裁定「没跑成与测试红是两种语义」）：
+    GUT `Failed to load script … Parse error` 零测试执行 → 该账是
+    「没跑成」（形态 iii）——这一轮续新作废，判定表不出任何 red 行
+    （取代原「保守整脚本红」；2858dbb 上按 rc==0 放绿、2dcb752 上保守
+    记红的两种旧语义一并退役）。"""
+    from godot_qa_toolkit.measurement.increment import (
+        _merged_test_verdicts,
+        _partition_rerun_executions,
+    )
     from godot_qa_toolkit.measurement.increment_runner import \
         _execution_record
 
@@ -143,17 +148,22 @@ def test_d2_rc0_zero_execution_evidence_never_green():
     rec = _execution_record("test_a.gd", 0, out)
     assert rec["evidence"]["executed"] == [], rec["evidence"]
     assert rec["evidence"]["failing"] == [], rec["evidence"]
+    ran, timed_out, not_run = _partition_rerun_executions([rec])
+    assert ran == [] and timed_out == [], (ran, timed_out)
+    assert len(not_run) == 1 and not_run[0]["shape"] == \
+        "zero_execution_evidence", not_run
+    # 分离后不再进判定合并——「没跑成」不出判定行（基线判定原样保留）
     baseline = {"test_verdicts": {
         a: {"verdict": "green"},
         b: {"verdict": "green"},
     }}
     merged = _merged_test_verdicts(
-        baseline, [rec], {"test_a.gd"}, set(), set(),
+        baseline, ran, {"test_a.gd"}, set(), set(),
         None, set(), set(),
         tests_face=_face(["tests/x/test_a.gd"]),
         arm_identities=[a, b], collisions=[])
-    assert merged.get(a, {}).get("verdict") == "red", merged
-    assert merged.get(b, {}).get("verdict") == "red", merged
+    assert merged.get(a, {}).get("verdict") == "green", merged
+    assert merged.get(b, {}).get("verdict") == "green", merged
 
 
 def test_d2_gherkin_rc0_zero_evidence_never_green():
@@ -196,35 +206,48 @@ def test_d2_gut_rc0_with_headers_still_green_not_regressed():
     assert merged.get(a, {}).get("verdict") == "green", merged
 
 
-def test_matrix_parse_error_no_green_real_godot(tmp_path, monkeypatch):
-    """真机（D2 主流形态）：真实 GUT 对注入 GDScript 解析错误的脚本
-    `Failed to load script` 零测试执行 → 刷新后该脚本身份不得继承绿、
-    披露具名、续新成功且随后报 fresh（Revy 在 KOL 真图坐实的形态）。"""
+def test_matrix_parse_error_voids_renewal_real_godot(tmp_path, monkeypatch):
+    """真机（§SPEC-047 改判）：真实 GUT 对注入 GDScript 解析错误的脚本
+    `Failed to load script` 零测试执行 =「没跑成」——`refresh` 具名失败
+    （臂 = gut_full、脚本、形态）、判定表不出 red 行、地图字节不变；
+    修好脚本后下一次 refresh 自动重做并成功（不再走保守记红 + 命令成功）。
+    """
+    from godot_qa_toolkit.measurement.increment import IncrementError
+    from godot_qa_toolkit.mutation.map_contract import MapContractError, \
+        refresh
+    from godot_qa_toolkit.mutation.verdict_source import BaselineSourceError
+
     root = _v1._build_same_name_project(tmp_path / "r26-parse")
     _v1._build_map(root, monkeypatch)
     map_file = root / ".qa-cache" / "attribution-map.json"
     victim = root / "tests" / "fill" / "test_calc_00.gd"
+    keep = victim.read_text(encoding="utf-8")
     victim_ident = "res://tests/fill/test_calc_00.gd::test_add_00"
-    before = json.loads(map_file.read_text(encoding="utf-8"))
-    assert (before.get("test_verdicts") or {}).get(
+    before_doc = json.loads(map_file.read_text(encoding="utf-8"))
+    assert (before_doc.get("test_verdicts") or {}).get(
         victim_ident, {}).get("verdict") == "green", victim_ident
-    victim.write_text(
-        victim.read_text(encoding="utf-8")
-        + "\nfunc broken(:\n", encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import refresh
-
-    out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
-    assert out.get("fresh") is True, out
-    doc = json.loads(map_file.read_text(encoding="utf-8"))
-    inc = doc.get("increment") or {}
-    assert inc.get("mode") == "incremental", inc
-    assert inc.get("rerun_scripts") == ["test_calc_00.gd"], inc
-    table = doc.get("test_verdicts") or {}
-    assert table.get(victim_ident, {}).get("verdict") == "red", \
-        table.get(victim_ident)
-    errors = inc.get("rerun_execution_errors") or []
-    assert any("test_calc_00.gd" in str(e.get("script") or "")
-               and "zero execution evidence" in str(e.get("error") or "")
-               for e in errors), errors
+    before_bytes = map_file.read_bytes()
+    victim.write_text(keep + "\nfunc broken(:\n", encoding="utf-8")
+    with pytest.raises((MapContractError, BaselineSourceError,
+                        IncrementError)) as ei:
+        refresh(str(root), ["calc_sign.gd"], timeout_s=500)
+    msg = str(ei.value)
+    assert "gut_full" in msg and "test_calc_00.gd" in msg, msg
+    assert "zero_execution_evidence" in msg, msg
+    # 地图字节不变（续新作废，不装半成品）
+    assert map_file.read_bytes() == before_bytes, "map bytes changed"
+    after = json.loads(map_file.read_text(encoding="utf-8"))
+    assert (after.get("test_verdicts") or {}).get(
+        victim_ident, {}).get("verdict") == "green", victim_ident
+    # 修好后下一次命令自动重做并成功（真实 GUT 下该脚本跑成、判定重算）
+    victim.write_text(keep + "\n# fixed: trigger content change\n",
+                      encoding="utf-8")
     out2 = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out2.get("fresh") is True, out2
+    doc2 = json.loads(map_file.read_text(encoding="utf-8"))
+    inc = doc2.get("increment") or {}
+    assert inc.get("mode") == "incremental", inc
+    assert inc.get("rerun_scripts") == ["test_calc_00.gd"], inc
+    assert (doc2.get("test_verdicts") or {}).get(
+        victim_ident, {}).get("verdict") == "green", \
+        doc2.get("test_verdicts", {}).get(victim_ident)

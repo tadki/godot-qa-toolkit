@@ -444,11 +444,11 @@ def test_c11_leg_failure_section_keeps_planned_rerun_keys(
 # C-14：不可定位变更 → 台账 reason 具名（summary.reason 的来源）
 # ---------------------------------------------------------------------------
 
-def test_c14_non_locatable_change_writes_named_ledger_reason(
+def test_c14_non_locatable_change_named_failure_no_rebuild(
         tmp_path, monkeypatch):
-    """不可定位变更（A-14）→ 全量产物带 `increment.reason` =
-    `increment_not_eligible: …`（85f5924：异常路径走 ensure_map，无台账
-    ——map-update 的 summary.reason 缺席）。"""
+    """不可定位变更（A-14，§SPEC-046d 改判）→ 具名失败
+    （`increment_not_eligible: …`）、零执行器、地图字节不变；不再写
+    `increment.reason` 的全量产物（原「两臂全量」动作已由决策 28 取代）。"""
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.mutation.map_contract as mc
     import godot_qa_toolkit.mutation.verdict_source as vs
@@ -458,26 +458,30 @@ def test_c14_non_locatable_change_writes_named_ledger_reason(
     doc["arms"]["gut_full"].setdefault("test_to_files", {})
     (proj / "some.bin").write_bytes(b"\x00\x01")
     map_file = _write_map(proj, doc)
+    before = map_file.read_bytes()
+    calls = {"measurement": 0, "full": 0}
 
     def fake_run_measurement(root, targets, recipe, **kw):
-        artifact = dict(doc)
-        artifact["increment"] = {"mode": "pending"}
-        Path(kw["attribution_out"]).write_text(
-            json.dumps(artifact, ensure_ascii=False), encoding="utf-8")
+        calls["measurement"] += 1
         return {"ok": True}
 
-    def fake_full_rebuild(*_a, **_k):  # 85f5924 路径（无台账，RED 侧）
-        return None
+    def fake_full_rebuild(*_a, **_k):
+        calls["full"] += 1
+
+    def fake_increment(*_a, **_k):
+        raise AssertionError("increment executor must not run")
 
     monkeypatch.setattr(inc, "run_measurement", fake_run_measurement)
     monkeypatch.setattr(vs, "_prepare_full_rebuild", fake_full_rebuild)
+    monkeypatch.setattr(vs, "_prepare_increment_renewal", fake_increment)
     changed, drift, _ok = vs._prepare_drift_state(doc, str(proj),
                                                   ["some.bin"])
-    mc._renewal_ladder(doc, str(proj), str(map_file), ["some.bin"], changed,
-                       drift, timeout_s=60)
-    after = json.loads(map_file.read_text(encoding="utf-8"))
-    reason = (after.get("increment") or {}).get("reason")
-    assert reason and reason.startswith("increment_not_eligible"), reason
+    with pytest.raises(mc.MapContractError) as ei:
+        mc._renewal_ladder(doc, str(proj), str(map_file), ["some.bin"],
+                           changed, drift, timeout_s=60)
+    assert "increment_not_eligible" in str(ei.value), ei.value
+    assert calls == {"measurement": 0, "full": 0}, calls
+    assert map_file.read_bytes() == before, "map bytes changed on error path"
 
 
 # ---------------------------------------------------------------------------

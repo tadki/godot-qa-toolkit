@@ -585,23 +585,22 @@ def _tests_face_map(root: Path) -> dict[str, str]:
     return current_tests_face(str(root))
 
 
-def _assemble_gherkin_arm_state(baseline: dict,
-                                carried_gherkin: "dict | None",
-                                *, invalid_reason: "str | None" = None,
-                                leg_evidence: "dict | None" = None,
-                                whole_arm: bool = False,
-                                excluded_tests: "list | None" = None) -> dict:
-    """arms_state.gherkin 单源装配（I1：出场即 9 键，全量与增量共用；
-    决策表 §2.4 四档取值来源）：
+def _assemble_arm_state(baseline_state: "dict | None", *,
+                        invalid_reason: "str | None" = None,
+                        leg_evidence: "dict | None" = None,
+                        whole_arm: bool = False,
+                        excluded_tests: "list | None" = None,
+                        pairs: "int | None" = None) -> dict:
+    """臂状态块单源装配表（§SPEC-048：两臂同一张表；I1：出场即 9 键，
+    全量与增量共用）。档位：
 
-    - invalid：与全量 `_gherkin_error_result` 经 `_arms_state` 得到的
-      9 键逐键相同，只有原因文案不同（C-3）；
-    - 整臂替换（臂级 L1 / 全量建图）：valid，证据键本轮现算（bundles =
-      本轮插桩目标文件数；probes_fired = 腿内同一读回函数求和；vacuous
-      = 本轮模板探针面全空）；`partial` / `excluded_tests` 按本轮分片
-      排除取值（增量腿恒 False/[]，全量可带 shard 排除）；
-    - 部分合并 / 纯继承：继承基线（短键集的证据键补 None，§5.1），
-      `pairs` 按合并后行事实重算。
+    - invalid：9 键定值（与全量 `_gherkin_error_result` 经 `_arms_state`
+      的 invalid 臂逐键相同，只有原因文案不同，C-3）；
+    - 整臂替换（whole_arm）：valid，证据键本轮现算；`partial` /
+      `excluded_tests` 按本轮分片排除取值；
+    - 部分合并 / 纯继承：继承 `baseline_state`（缺键补 None，§5.1），
+      `pairs` 按合并后行事实重算；`excluded_tests` 非空时承载按名排除
+      披露（GUT 腿超时排除，§SPEC-047）。
     """
     if invalid_reason is not None:
         return {"state": "invalid", "invalid_reason": invalid_reason,
@@ -616,17 +615,36 @@ def _assemble_gherkin_arm_state(baseline: dict,
                 "partial": bool(ex),
                 "excluded_tests": ex,
                 "bundles": int(ev.get("bundles") or 0),
-                "pairs": int((carried_gherkin or {}).get("pairs") or 0),
+                "pairs": int(pairs or 0),
                 "probes_fired": int(ev.get("probes_fired") or 0),
                 "vacuous": bool(ev.get("vacuous"))}
-    base = dict((baseline.get("arms_state") or {}).get("gherkin") or {})
+    base = dict(baseline_state or {})
     base.setdefault("state", "valid")
     for k in ("invalid_reason", "invalid_evidence", "partial",
               "excluded_tests", "bundles", "probes_fired", "vacuous"):
         base.setdefault(k, None)
-    if carried_gherkin:
-        base["pairs"] = int(carried_gherkin.get("pairs") or 0)
+    if pairs is not None:
+        base["pairs"] = int(pairs)
+    if excluded_tests:
+        base["partial"] = True
+        base["excluded_tests"] = list(excluded_tests)
     return base
+
+
+def _assemble_gherkin_arm_state(baseline: dict,
+                                carried_gherkin: "dict | None",
+                                *, invalid_reason: "str | None" = None,
+                                leg_evidence: "dict | None" = None,
+                                whole_arm: bool = False,
+                                excluded_tests: "list | None" = None) -> dict:
+    """gherkin 臂装配（§SPEC-048 通用表 `_assemble_arm_state` 的 gherkin
+    入口；基线状态取 `arms_state.gherkin`，pairs 按合并后行事实）。"""
+    return _assemble_arm_state(
+        (baseline.get("arms_state") or {}).get("gherkin"),
+        invalid_reason=invalid_reason, leg_evidence=leg_evidence,
+        whole_arm=whole_arm, excluded_tests=excluded_tests,
+        pairs=(int(carried_gherkin.get("pairs") or 0)
+               if carried_gherkin else None))
 
 
 def _gherkin_state_from_arm(arm: dict, _sent) -> dict:
@@ -1037,6 +1055,9 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
     baseline_meta：本构建生效的基线失败集披露（§SPEC-060a——显式提供或
     懒获取的方式/对数/内容哈希/耗时）；无基线构建（绿臂零额外 GUT）为
     None，键不出场。增量刷新经 increment 产物携带（消费者不读不改语义）。"""
+    # F-22（§SPEC-015）：判定表与碰撞披露只从有效臂派生——无效臂的行
+    # 不得出场（`arms_state` 仍保留其 invalid 块，那是有效性披露）
+    edge_arms = tuple(a for a in arms if a.get("state") != "invalid")
     doc = {
         "schema_version": ATTRIBUTION_SCHEMA,
         "report_recipe_hash": recipe_hash,
@@ -1072,9 +1093,9 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
         "arms": arms_attr,
         "arms_state": _arms_state(arms),
         # SEE-1631 §SPEC-020：逐测试 verdict 表（mutation 判定原图）
-        "test_verdicts": _test_verdict_table(arms),
+        "test_verdicts": _test_verdict_table(edge_arms),
         # §SPEC-030：同名碰撞/空 script 红键具名披露（空列表常态键在场）
-        "identity_collisions": _verdict_identity_collisions(arms),
+        "identity_collisions": _verdict_identity_collisions(edge_arms),
         "notes": notes,
     }
     if baseline_meta is not None:
@@ -1172,9 +1193,13 @@ def _attribution_section(enabled: bool, arms: tuple[dict, ...],
             "internals, uninstrumented code/addons, or after shutdown remain "
             "unattributed — coverage is bounded by those call sites only")
     causal_meta = _attribution_causal_meta(causal, causal_sites)
+    # F-22（§SPEC-015）：无效臂的归属边不出场——跑过但被判 invalid 的
+    # 臂与增量侧同形（arms 块缺席、判定行不出场、arms_state 保留 invalid
+    # 块与具名原因）
     arms_attr = {arm["arm"]: arm.get("attribution")
                  for arm in arms
-                 if arm.get("attribution") is not None}
+                 if arm.get("attribution") is not None
+                 and arm.get("state") != "invalid"}
     artifact = _attribution_artifact(
         recipe_hash, recipe_pristine_hash, project_root, causal_meta,
         file_sha256, target_files, tests_face, arms, arms_attr, notes,

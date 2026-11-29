@@ -173,8 +173,10 @@ def test_map_update_file_shaped_roots_named_json(tmp_path, monkeypatch):
 
 
 def test_map_update_measurement_error_named_json(tmp_path, monkeypatch):
-    """坏 JSON 地图（SelectionError 一族）→ 新命令面下仍具名 JSON、
-    零 traceback（mode 披露 + error 在 summary）。"""
+    """坏 JSON 地图（§SPEC-049 O-1 改判）→ `refresh` 先按创建重建
+    （ensure_map）；重建不可执行的环境（GQT_ATTRIBUTION_MAP_MODE=off，
+    本套件 conftest 常态）→ 仍具名 JSON、零 traceback（mode=create 披露
+    + error 在 summary）。重建成功路径由 c3r33a 套件的 O-1 判据钉住。"""
     map_dir = tmp_path / ".qa-cache"
     map_dir.mkdir()
     (map_dir / "attribution-map.json").write_text("{ not json",
@@ -186,7 +188,9 @@ def test_map_update_measurement_error_named_json(tmp_path, monkeypatch):
     assert "Traceback" not in err
     payload = json.loads(out)
     assert payload.get("ok") is False
-    assert "unreadable" in (payload.get("summary") or {}).get("error", "")
+    summary = payload.get("summary") or {}
+    assert summary.get("mode") == "create", summary
+    assert "error" in summary, summary
 
 
 # ─────────────────────────────── D-NEW-4 ───────────────────────────────

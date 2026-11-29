@@ -382,7 +382,13 @@ def test_increment_fallback_artifact_is_line_primary(tmp_path, monkeypatch):
 
                 class R:
                     returncode = 0
-                    stdout = ""
+                    # 决策 19（SEE-1656 F-22 夹具修复）：真实 GUT 运行流
+                    # 带 `res://` 脚本头——空 stdout 是 invalid 臂形态
+                    stdout = ("Godot Engine v4.6.2.stable.official.\n"
+                              "res://tests/unit/test_game.gd\n"
+                              "* test_ok\n"
+                              "[Finished] in 0.001 secs\n"
+                              "Run Summary\n")
                     stderr = ""
 
                 return R()

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 MAP_REL = ".qa-cache/attribution-map.json"
 MOCK_REL = "tests/unit/mocks/mock_thing.gd"
@@ -204,18 +205,32 @@ def _real_project(tmp_path: Path):
     return root
 
 
+def _real_godot_bin() -> "str | None":
+    import os
+    import shutil
+    import subprocess as _sp
+
+    cand = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
+    if not cand or not Path(cand).is_file():
+        return None
+    try:
+        r = _sp.run([str(cand), "--version"], capture_output=True,
+                    text=True, timeout=60)
+    except (OSError, _sp.TimeoutExpired):
+        return None
+    if "stub" in (r.stdout or ""):
+        return None
+    return str(cand)
+
+
 def test_spec052_modified_mock_end_to_end_real_godot(tmp_path, monkeypatch):
     """真机端到端（真实建图产物，决策 19）：建图（face 含 mock）→ 修改
     mock → 续新成功、`increment.mode=incremental`、重跑面不含 mock、绑定
     前进；删除 mock → 绑定按完整路径剔除、地图新鲜。`fc5c6e5` 上修改
     mock 的续新被 §SPEC-047 作废（本测为红）。"""
-    import os
-    import shutil
     import subprocess as sp
-    from pathlib import Path
 
-    cand = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
-    real_godot = cand if cand and Path(cand).is_file() else None
+    real_godot = _real_godot_bin()
     if real_godot is None:
         import pytest
 

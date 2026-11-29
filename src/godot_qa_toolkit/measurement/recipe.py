@@ -118,18 +118,32 @@ def _legal_exclusions(exclusions: list[dict]) -> tuple[list[dict], str | None]:
         )
     return normalized, None
 
+def _res_dir(d: str) -> str:
+    """§SPEC-053（决策 16 身份命名空间）：gutconfig dirs 归一为完整
+    `res://` 形态——`-gdir` 的全部消费点（增量重跑 / 全量臂分片 / 懒基线）
+    单源继承本形态，GUT 9.6.0 的脚本横幅跟随 `-gdir` 形态，执行证据 /
+    失败对 / 地图身份因此一律 `res://`。已带 `res://` 的条目是恒等变换
+    （KOL 形态 recipe 哈希与输出逐字节不变，决策 9）。"""
+    d = str(d)
+    if d.startswith("res://"):
+        return d
+    return "res://" + d.replace("\\", "/").lstrip("/")
+
+
 def _recipe_gut_face(gutconfig: dict, dirs: list[str],
                      normalized_exclusions: list[dict], root: Path) -> dict:
     """gut_face 块组装（gutconfig 原文整体入 hash——换 recipe 是显式来源事件）。
 
     §SPEC-031（R5）：scope 规则 `tests.exclude` 的 dir 条目在此**真正
-    执行**——被排除目录从 dirs 生效面剔除（下游 -gdir 单源继承）。"""
+    执行**——被排除目录从 dirs 生效面剔除（下游 -gdir 单源继承）。
+    §SPEC-053：生效面归一为完整 `res://` 形态（`_res_dir`——命名空间
+    归一唯一完成点）。"""
     from .classify import tests_exclude_entries
 
     excl_dirs, _excl_feats = tests_exclude_entries(root)
     excluded_scope_dirs = {_norm_dir(str(e.get("value") or ""))
                            for e in excl_dirs}
-    effective = [d for d in dirs
+    effective = [_res_dir(d) for d in dirs
                  if _norm_dir(d) not in excluded_scope_dirs]
     return {
         "config_source": _GUTCONFIG,

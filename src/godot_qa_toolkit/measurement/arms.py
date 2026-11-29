@@ -99,6 +99,7 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
     adaptive_reps 时分片局部累计并集停止增长即提前锁定（判据与
     §SPEC-062C 一致：∪(1..k)==∪(1..N)；无全局 barrier）。"""
     rep_records: list[dict] = []
+    no_growth_rounds = 0
     for rep in range(reps):
         xdg = tempfile.mkdtemp(
             prefix=f"gqt-shard-{run_uuid[:8]}-{idx}-r{rep}-")
@@ -134,8 +135,14 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
                     root, run_uuid, rel, manifest_by_rel[rel],
                     [xdg], consume=False)
                 shard_union |= set(hits)
-            if rep >= 1 and frozenset(shard_union) == prev_union:
-                break
+            # §SPEC-051（决策 28 第 27 格）：连续两遍命中行集并集不增长
+            # 即停（旧「一遍不增长即停」退役）；上限由 reps 截断。
+            if frozenset(shard_union) == prev_union:
+                no_growth_rounds += 1
+                if no_growth_rounds >= 2:
+                    break
+            else:
+                no_growth_rounds = 0
             prev_union = frozenset(shard_union)
     return rep_records, prev_union
 
@@ -250,7 +257,12 @@ def _plan_collection_evidence(plan: dict) -> tuple:
     keys = ([str(k) for k in (plan.get("keys") or [])]
             or [a for a in (plan.get("args") or [])
                 if str(a).startswith("-gdir=")])
-    return int(plan.get("collected") or 0), keys
+    collected = plan.get("collected")
+    if collected is None:
+        # §SPEC-054：gherkin 分片计划的收集面 = feature key 数（真实
+        # 选面）；gut_full 分片自带 arms_stage 注入的 test_*.gd 计数。
+        collected = len(keys) if keys else 0
+    return int(collected or 0), keys
 
 
 _ANSI_SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -309,9 +321,11 @@ def _zero_evidence_gate(name: str, *, arm_valid: bool, invalid_reason,
     - 收集 0 个测试脚本（tests 目录存在但零测试，F3）→ `empty_test_face`；
     - 收集 >0 但全部 rep 无 GUT 测试流（引擎 rc=0 零输出等）→
       `no_execution_evidence`（零执行证据不得判 valid 臂）。
-    仅当臂当前 valid、无其它具名 invalid 原因且无超时排除时生效；
-    gherkin 臂不参与（其空面语义由 gherkin 管线自理）。"""
-    if (name != "gut_full" or not arm_valid or invalid_reason is not None
+    仅当臂当前 valid、无其它具名 invalid 原因且无超时排除时生效。
+    §SPEC-054（N-6 真实管线实证可达）：gherkin 臂同门——引擎零输出
+    （一个场景都没跑）不得落成 valid；收集面 = feature key 数。"""
+    if (name not in ("gut_full", "gherkin")
+            or not arm_valid or invalid_reason is not None
             or timeout_excluded):
         return arm_valid, invalid_reason, invalid_evidence, gut_ok, run_error
     if collected_total == 0:
@@ -589,10 +603,23 @@ def _arm_vacuous_bundles(name: str, prepared: dict, vacuous_rels: list[str],
     return bundles
 
 
+def _gherkin_rep_plan(gherkin_repeats: int, adaptive: bool,
+                      has_gherkin: bool) -> int:
+    """§SPEC-051 轮数旋钮（纯函数单源）：默认（自适应关）只跑一遍；
+    自适应开 → 上限遍数（`--gherkin-repeats`，缺省 3，下限 1）；无
+    gherkin 臂（gut_full）恒单轮。"""
+    if not has_gherkin:
+        return 1
+    if not adaptive:
+        return 1
+    return max(1, int(gherkin_repeats))
+
+
 def _arm_stage(name: str, *, root: Path, prepared: dict, recipe: dict,
                test_attribution: bool, attribution_causal: bool,
                shadow_instrument: bool, shard_width: int,
-               gherkin, gherkin_repeats: int) -> tuple:
+               gherkin, gherkin_repeats: int,
+               adaptive_reps: bool = False) -> tuple:
     """臂前置：uuid/备份/装载/pg 检查/created 清单/分片计划/钩子文本。"""
     from .instrument import _hook_templates
     from .probe_templates import (
@@ -613,8 +640,12 @@ def _arm_stage(name: str, *, root: Path, prepared: dict, recipe: dict,
         _arm_stage_created(root, started, name, attribution_causal,
                            shadow_instrument, backup_dir)
         plans = _arm_plans(root, recipe, gherkin, shard_width)
-        # §SPEC-062C：仅验收臂 N 次重复；gut_full 面单轮（确定性面）
-        reps = max(1, int(gherkin_repeats)) if gherkin is not None else 1
+        # §SPEC-051（决策 28 第 27 格）：默认只跑一遍（`2dcb752` 上全量
+        # 默认 3 遍的旧默认退役）；自适应开时重复到「连续两遍命中并集
+        # 不增长」或上限遍数（`--gherkin-repeats`，缺省 3）。gut_full
+        # 面单轮（确定性面）。
+        reps = _gherkin_rep_plan(gherkin_repeats, adaptive_reps,
+                                 gherkin is not None)
         # P2（双臂并行）：gherkin 臂在 shadow 内插桩——钩子文本按本臂
         # uuid 生成，写入每个 shadow 的 addons/（根树不被本臂触碰）。
         # SEE-1631：双臂同权——归属开启时 gherkin 臂与 gut_full 同用 attr 钩子。
@@ -627,7 +658,9 @@ def _arm_stage(name: str, *, root: Path, prepared: dict, recipe: dict,
         # C3-R2 项2 + C3-R7：创建后到返回前的任何一步失败，由本进程清掉
         # 自己建的这个目录（备份目录是插桩还原的信任边界——不做全量
         # 扫描式清理；空运行目录也是残留）
-        shutil.rmtree(backup_dir, ignore_errors=True)
+        from .shadowio import force_rmtree
+
+        force_rmtree(backup_dir, f"{name} backup")
         raise
     return {"run_uuid": run_uuid, "backup_dir": backup_dir, "started": started,
             "sink_by_rel": sink_by_rel, "manifest_by_rel": manifest_by_rel,
@@ -668,8 +701,10 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
                     xdg_homes=xdg_homes),
                 enumerate(plans)))
     except BaseException:
+        from .shadowio import force_rmtree
+
         for xdg in xdg_homes:
-            shutil.rmtree(xdg, ignore_errors=True)
+            force_rmtree(Path(xdg), f"{name} shard xdg")
         xdg_homes.clear()
         raise
     return results
@@ -879,7 +914,8 @@ def run_arm(name: str, *, root: Path, prepared: dict, recipe: dict,
         test_attribution=test_attribution,
         attribution_causal=attribution_causal,
         shadow_instrument=shadow_instrument, shard_width=shard_width,
-        gherkin=gherkin, gherkin_repeats=gherkin_repeats)
+        gherkin=gherkin, gherkin_repeats=gherkin_repeats,
+        adaptive_reps=adaptive_reps)
     run_uuid, plans, reps = stage["run_uuid"], stage["plans"], stage["reps"]
     sink_by_rel, manifest_by_rel = stage["sink_by_rel"], stage["manifest_by_rel"]
     vacuous_rels = stage["vacuous_rels"]
@@ -966,8 +1002,10 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
             sink_by_rel, xdg_homes, prepared=prepared,
             identity_rewrite=identity_rewrite)
     finally:
+        from .shadowio import force_rmtree
+
         for xdg in xdg_homes:
-            shutil.rmtree(xdg, ignore_errors=True)
+            force_rmtree(Path(xdg), f"{name} xdg")
     bundles.update(_arm_vacuous_bundles(
         name, prepared, vacuous_rels, run_uuid, gut_ok, run_error,
         timed_out, evidence_dir))

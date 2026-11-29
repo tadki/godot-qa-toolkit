@@ -279,7 +279,11 @@ def _cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
         # 调用方持有目录：永不清空/删除（可能含调用方文件）。
         return "kept-caller-owned"
     parent = sd.parent
-    shutil.rmtree(sd)
+    # §SPEC-051：统一删除阶梯——正常删 → 恢复写位后强删 → 仍失败具名
+    # stderr 报出（所有权标记规则不变）。
+    from ..measurement.shadowio import force_rmtree
+
+    force_rmtree(sd, "gherkin suite")
     # 零残留：父目录（受管的 gherkin/generated）若已空 → 一并移除；
     # 主 generated 有既有产物（KOL 实树）则 rmdir 失败原样保留。
     try:

@@ -432,12 +432,15 @@ def _refresh_locked(root: str, files: "list[str]",
         else:
             try:
                 doc = load_map(path)
-            except SelectionError:
+            except SelectionError as e:
                 # O-1（决策 27/§SPEC-049）：不可装载的地图（坏 JSON / 旧
                 # schema / 解析失败）→ 按创建原子重建，不留底——ensure_map
                 # 的原子写保证失败路径旧文件字节不变（此前在此具名拒绝，
                 # 与 create 阶梯的语义重复且把坏图留给下一次继续撞）。
-                _prepare_build_missing(root, files, timeout_s)
+                # L-Q：stderr 写明实际原因（不可装载），不误报缺失。
+                _prepare_build_missing(
+                    root, files, timeout_s,
+                    reason=f"attribution map unreadable ({e}) — rebuilding")
             else:
                 changed, drift, _pristine_ok = _prepare_drift_state(
                     doc, root, files)

@@ -159,7 +159,7 @@ def _run_increment_via_ladder(monkeypatch, proj: Path, baseline: dict,
         ident = _gh_ident()
         return ({"feature_to_lines": {"demo": {"prod.gd": [7]}},
                  "test_to_lines": {ident: {"prod.gd": [7]}},
-                 "pairs": 1}, [])
+                 "pairs": 1}, [], None)
 
     monkeypatch.setattr(inc, "_run_increment_arm", fake_gut_arm)
     monkeypatch.setattr(irr, "run_gherkin_increment_leg", fake_gh_leg)
@@ -325,9 +325,9 @@ def test_c4_measurement_error_in_leg_failure_family(tmp_path, monkeypatch):
         raise MeasurementError("measurement exploded mid-leg")
 
     monkeypatch.setattr(irr, "run_gherkin_increment_leg", red_leg)
-    fresh, execs, gh_s, arm_invalid = inc._gherkin_leg_run(
+    fresh, execs, gh_s, arm_invalid, gh_cmp = inc._gherkin_leg_run(
         Path(tmp_path), {"demo"}, {}, {}, False, 60)
-    assert fresh is None and execs == [] and gh_s == 0.0
+    assert fresh is None and execs == [] and gh_s == 0.0 and gh_cmp is None
     assert arm_invalid and "MeasurementError" in arm_invalid, arm_invalid
 
 
@@ -366,7 +366,7 @@ def test_c6_view_failure_keeps_old_map_bytes(tmp_path, monkeypatch):
     import godot_qa_toolkit.measurement.increment_runner as irr
 
     monkeypatch.setattr(irr, "run_gherkin_increment_leg",
-                        lambda *a, **k: (None, []))
+                        lambda *a, **k: (None, [], None))
     monkeypatch.setattr(inc, "_run_increment_arm", lambda *a, **k:
                         (0.0, {}, [], {}))
     # 增量侧的 dropped 剔除被禁用 → 产物残留 §SPEC-028 违例（构造失败源）
@@ -429,8 +429,8 @@ def test_c11_leg_failure_section_keeps_planned_rerun_keys(
         feature=ArmPlan("rerun", rerun=("demo",)),
         inputs=PlanInputs(feature_rerun=("demo",),
                           classes=classes))
-    _inv, gherkin_rerun, _dropped, _fresh, _execs, _s, _merged, invalid = \
-        inc._gherkin_renewal_section(
+    _inv, gherkin_rerun, _dropped, _fresh, _execs, _s, _merged, \
+        invalid, _gh_cmp = inc._gherkin_renewal_section(
             baseline, tmp_path, [], {},
             classes,
             {"rerun": set(), "dropped": set(), "sources": {},

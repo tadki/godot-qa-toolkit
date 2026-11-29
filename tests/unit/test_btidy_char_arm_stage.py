@@ -110,8 +110,9 @@ def test_arm_stage_acceptance_reps(tmp_path, iso_backup):
         attribution_causal=False, shadow_instrument=True, shard_width=1,
         gherkin={"groups": [{"suite_dir": str(suite), "keys": ["k"]}],
                     "snapshot": {}},
-        gherkin_repeats=3)
-    # 验收臂 N 次重复（上限 reps）
+        gherkin_repeats=3, adaptive_reps=True)
+    # §SPEC-051：自适应开 → 上限遍数（`gherkin_naming` 的 CLI 缺省钉
+    # 与「自适应关 → 1 遍」由 test_c3r33b 套件钉住）
     assert stage["reps"] == 3
     # shadow_instrument=True → 不写 started.json
     assert not (stage["backup_dir"] / "started.json").exists()

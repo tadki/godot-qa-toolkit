@@ -71,19 +71,15 @@ from .orchestrator import (
 DEFAULT_RERUN_FULL_FACE_RATIO = 0.05
 
 
-def _full_face_failure_cause(report: dict) -> str:
-    """L-A2：从失败全量重建的 report 提取臂门原因（具名文案对准实际
-    原因，不再留给下游 load 误报 `attribution map missing arms.gut_full`）。"""
-    causes: list[str] = []
+def _full_face_failure_cause(report: dict) -> "str | None":
+    """L-A2：从失败全量重建的 report 提取**主测臂**（gut_full）的
+    臂门原因——gherkin 臂 invalid 不构成全量失败（其 invalid 态在产物
+    中照常披露，消费方按 §SPEC-039/015 容忍）。None = 主测臂健康。"""
     for arm in report.get("arms") or []:
-        if isinstance(arm, dict) and arm.get("state") not in (
-                "valid", "disabled", None):
-            causes.append(f"{arm.get('arm')}: {arm.get('invalid_reason')}")
-    if causes:
-        return "; ".join(causes)
-    err = (report.get("error") or report.get("summary", {}).get("error")
-           if isinstance(report.get("summary"), dict) else None)
-    return str(err or "measurement reported failure without an arm reason")
+        if isinstance(arm, dict) and arm.get("arm") == "gut_full" \
+                and arm.get("state") not in ("valid", "disabled", None):
+            return f"gut_full: {arm.get('invalid_reason')}"
+    return None
 # SEE-1631 §SPEC-016：gherkin 臂自身的重跑比例上限（与 gut_full 同语义的
 # 经济性闸——重跑面超过基线 feature 数 × cap 时，整臂全脸回退更便宜）。
 # 校准基准待 KOL 复测由 Owner 判定；初值沿用 gut 侧实测口径。
@@ -1255,6 +1251,12 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
         print(f"measure: feature arm invalid — {reason}; GUT arm "
               f"results kept (decision 25: arms decoupled)", file=sys.stderr)
         return None, [], 0.0, reason, None
+    if gh_comparison is not None:
+        # 台账/产物 JSON 可序列化：对照集合转排序列表（成员判定 `in`
+        # 语义不变）
+        gh_comparison = {k: (sorted(v) if isinstance(v, (set, frozenset))
+                             else v)
+                         for k, v in gh_comparison.items()}
     return fresh_gherkin, gh_executions, \
         round(time.monotonic() - t_gh, 3), None, gh_comparison
 
@@ -2378,7 +2380,9 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
         "increment": _increment_ledger(
             baseline, classes, rerun_list, invalidation, since_full,
             arm_exec_s, gh_exec_s, gh_executions, executions,
-            gherkin_arm_full_reason),
+            gherkin_arm_full_reason,
+            gh_uninstrumented=gh_uninstrumented,
+            gut_uninstrumented=gut_uninstrumented),
     }
 
 
@@ -2386,7 +2390,9 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
                       invalidation: dict, since_full: int, arm_exec_s: float,
                       gh_exec_s: float, gh_executions: "list[dict] | None",
                       executions: "list[dict] | None",
-                      feature_full_code: "str | None" = None) -> dict:
+                      feature_full_code: "str | None" = None,
+                      gh_uninstrumented: "dict | None" = None,
+                      gut_uninstrumented: "dict | None" = None) -> dict:
     """增量台账块（C3-R28 零行为拆分）。D5：臂级全量时 mode/reason 携带
     具名原因（feature 臂重建；对外响应 mode 仍取 status 预言的
     full/increment）。C3-R32（I6/O-7/C-7）：两臂全量归零（
@@ -2525,10 +2531,10 @@ def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
     # L-A2：失败全量重建（坏脚本 / 超时分片等）→ 具名错误指向臂门原因，
     # 不再落成下游 `attribution map missing arms.gut_full` 的文案错位
     # （report ok=False 或产物缺有效臂 = 重建没成立，fail-loud、旧图不变）。
-    if not report.get("ok"):
-        from ..mutation.truth_select import MutationSelectionError
+    from ..mutation.truth_select import MutationSelectionError
 
-        cause = _full_face_failure_cause(report)
+    cause = _full_face_failure_cause(report)
+    if cause is not None:
         raise MutationSelectionError(
             f"fallback full-face rebuild failed: {cause}")
     artifact_path = Path(out_path)

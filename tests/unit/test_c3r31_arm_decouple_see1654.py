@@ -175,7 +175,7 @@ def test_leg_failure_family_returns_arm_invalid_reason(monkeypatch, tmp_path):
         raise GherkinRunError("gherkin preflight failed: V2 red")
 
     monkeypatch.setattr(irr, "run_gherkin_increment_leg", red_leg)
-    fresh, execs, gh_s, arm_invalid = inc._gherkin_leg_run(
+    fresh, execs, gh_s, arm_invalid, gh_cmp = inc._gherkin_leg_run(
         Path(tmp_path), {"demo"}, {}, {}, False, 60)
     assert fresh is None and execs == [] and gh_s == 0.0
     assert arm_invalid and "feature arm rebuild failed" in arm_invalid

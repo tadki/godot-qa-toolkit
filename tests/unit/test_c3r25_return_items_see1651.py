@@ -56,7 +56,7 @@ def test_n5_gherkin_leg_success_path_survives_gut_return(tmp_path,
     monkeypatch.setattr(gaddon, "run_validator_preflight",
                         lambda root: None)
     root = make_addon_project(tmp_path / "proj")
-    fresh, executions = ir.run_gherkin_increment_leg(
+    fresh, executions, _gh_cmp = ir.run_gherkin_increment_leg(
         root, ["demo"], {}, {"recipe_hash": "x"}, False,
         "uidc3r25n50001", 60)
     assert executions, executions
@@ -165,7 +165,8 @@ def test_n6_execution_error_record_never_produces_green():
     }}
     rec = {"script": "test_a.gd", "rc": None, "out": "",
            "error": "GUT timed out after 180s "
-                    "(args: -gselect=test_a.gd)"}
+                    "(args: -gselect=test_a.gd)",
+           "error_kind": "timeout"}
     ran, timed_out, not_run = _partition_rerun_executions([rec])
     assert ran == [] and not_run == [] and timed_out == ["test_a.gd"], \
         (ran, timed_out, not_run)

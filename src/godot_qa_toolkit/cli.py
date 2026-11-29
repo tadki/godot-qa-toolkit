@@ -1564,38 +1564,51 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     gh_state = (doc.get("arms_state") or {}).get("gherkin") or {}
     if gh_state.get("state") == "invalid" and \
             not outcome.get("already_fresh", False):
-        inv_reason = str(gh_state.get("invalid_reason")
-                         or "feature arm invalid")
-        summary = {"mode": mode,
-                   "map_path": getattr(view, "map_path", None),
-                   "already_fresh": outcome.get("already_fresh", False),
-                   "fresh": outcome.get("fresh"),
-                   "map_updated": True,
-                   "invalid_arm": "gherkin",
-                   "invalid_step": inv_reason,
-                   "detail": ("feature arm invalid — map updated with the "
-                              "arm marked invalid; GUT arm results kept "
-                              "(decision 25 arms decoupled, O-6)")}
-        if reason:
-            summary["reason"] = reason
-        return _emit({"tool": "measure.map-update", "ok": False,
-                      "summary": summary,
-                      "failures": [{"reason": f"gherkin arm invalid: "
-                                              f"{inv_reason}"}]})
+        return _emit(_map_update_invalid_payload(mode, reason, view,
+                                                 outcome, gh_state))
+    summary = _map_update_success_summary(mode, reason, view, outcome, doc)
+    return _emit({"tool": "measure.map-update", "ok": True,
+                  "summary": summary,
+                  "failures": []})
+
+
+def _map_update_invalid_payload(mode, reason, view, outcome,
+                                gh_state: dict) -> dict:
+    """O-6 失败响应体：invalid 臂（gherkin）、步骤（取 invalid_reason）、
+    地图已更新、GUT 臂结果保留。"""
+    inv_reason = str(gh_state.get("invalid_reason")
+                     or "feature arm invalid")
+    summary = {"mode": mode,
+               "map_path": getattr(view, "map_path", None),
+               "already_fresh": outcome.get("already_fresh", False),
+               "fresh": outcome.get("fresh"),
+               "map_updated": True,
+               "invalid_arm": "gherkin",
+               "invalid_step": inv_reason,
+               "detail": ("feature arm invalid — map updated with the "
+                          "arm marked invalid; GUT arm results kept "
+                          "(decision 25 arms decoupled, O-6)")}
+    if reason:
+        summary["reason"] = reason
+    return {"tool": "measure.map-update", "ok": False,
+            "summary": summary,
+            "failures": [{"reason": f"gherkin arm invalid: "
+                                    f"{inv_reason}"}]}
+
+
+def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
+    """成功响应的 summary + 台账 reason 回填。C3-R28（L-A/B7）：reason
+    只在本次涉及重建时在场——台账里的 `increment.reason` 是上一次重建
+    的原因，`fresh` 响应（本次什么都没做）不得回显。"""
     summary = {"mode": mode,
                "map_path": getattr(view, "map_path", None),
                "already_fresh": outcome.get("already_fresh", False),
                "fresh": outcome.get("fresh")}
     if not reason and not outcome.get("already_fresh", False):
-        # C3-R28（L-A/B7）：reason 只在本次涉及重建时在场——台账里的
-        # `increment.reason` 是上一次重建的原因，`fresh` 响应（本次什么
-        # 都没做）不得回显。
         reason = (doc.get("increment") or {}).get("reason")
     if reason:
         summary["reason"] = reason
-    return _emit({"tool": "measure.map-update", "ok": True,
-                  "summary": summary,
-                  "failures": []})
+    return summary
 
 
 def _attribution_usable(attribution_out, run_started: float,

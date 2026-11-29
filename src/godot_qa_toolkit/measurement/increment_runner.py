@@ -207,7 +207,6 @@ def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
         run_validator_preflight
     from ..gherkin.run import GherkinRunError, replay_check
     from ..gherkin.suite import (
-        SuiteError,
         compile_keys_to_suite,
         create_suite_dir,
     )
@@ -341,6 +340,59 @@ def _failing_scenarios_backfill(executions: list[dict],
              if t in scenario_of_test})
 
 
+def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
+                          xdg_homes: "list[str]", rw: "object") -> dict:
+    """归属读回（身份改写为 gherkin:// 规范形态）+ 证据键本轮现算。
+    C3-R32（§2.4 整臂替换档）：证据键与全量臂同一读回函数（X47/X50：
+    归属模板仍写覆盖命中 sink）——随 fresh 臂以 `leg_evidence` 键出场，
+    装配期剥离，不进产物 arms 块。"""
+    import shutil
+
+    from .attribution import (
+        _fid_by_line_from_registry,
+        build_attribution_map,
+    )
+    from .orchestrator import _read_attr_merged, _read_registries
+
+    attr_by_rel = {}
+    for rel, item in templates.items():
+        attr_by_rel[rel] = _read_attr_merged(root, run_uuid, rel,
+                                             xdg_homes)
+    registries = _read_registries(root, run_uuid, xdg_homes,
+                                  consume=True)
+    fid_by_line = {rel: _fid_by_line_from_registry(it["registry"])
+                   for rel, it in templates.items()
+                   if it.get("registry") is not None}
+    fresh = build_attribution_map(
+        "gherkin", attr_by_rel, registries,
+        probe_lines_by_rel={rel: it["probe_lines"]
+                            for rel, it in templates.items()},
+        block_map_by_rel={rel: it["block_map"]
+                          for rel, it in templates.items()},
+        fid_by_line_by_rel=fid_by_line,
+        identity_rewrite=rw)
+    from .shadowio import _read_hits_merged
+
+    probes_fired = 0
+    for rel, item in templates.items():
+        manifest = list(item.get("probe_lines") or [])
+        if not manifest:
+            continue
+        _hits, fired = _read_hits_merged(root, run_uuid, rel, manifest,
+                                         xdg_homes)
+        probes_fired += fired
+    fresh["leg_evidence"] = {
+        "bundles": len(templates),
+        "probes_fired": probes_fired,
+        "vacuous": bool(templates) and all(
+            not (it.get("probe_lines") or [])
+            for it in templates.values()),
+    }
+    for xdg in xdg_homes:
+        shutil.rmtree(xdg, ignore_errors=True)
+    return fresh
+
+
 def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
                               templates: dict, recipe: dict, causal: bool,
                               run_uuid: str, timeout_s: int
@@ -353,15 +405,9 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
     （身份改写为 gherkin:// 规范形态）→ finally 还原/清钩子/回收 suite。
     返回 (fresh 臂级映射, 逐轮执行记录)。编译/预检失败具名抛出（SuiteError
     / GherkinRunError / AddonError），不得静默缩面。"""
-    import shutil
     import sys
 
     from .arms import _cleanup_suite_dir
-    from .attribution import (
-        _fid_by_line_from_registry,
-        build_attribution_map,
-    )
-    from .orchestrator import _read_attr_merged, _read_registries
 
     keys = sorted({str(k) for k in feature_keys})
     if not keys:
@@ -377,45 +423,8 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
         executions = _gherkin_leg_execute(root, gen_res, started_files,
                                           instrumented, hook_files,
                                           run_uuid, timeout_s, xdg_homes)
-        attr_by_rel = {}
-        for rel, item in templates.items():
-            attr_by_rel[rel] = _read_attr_merged(root, run_uuid, rel,
-                                                 xdg_homes)
-        registries = _read_registries(root, run_uuid, xdg_homes,
-                                      consume=True)
-        fid_by_line = {rel: _fid_by_line_from_registry(it["registry"])
-                       for rel, it in templates.items()
-                       if it.get("registry") is not None}
-        fresh = build_attribution_map(
-            "gherkin", attr_by_rel, registries,
-            probe_lines_by_rel={rel: it["probe_lines"]
-                                for rel, it in templates.items()},
-            block_map_by_rel={rel: it["block_map"]
-                              for rel, it in templates.items()},
-            fid_by_line_by_rel=fid_by_line,
-            identity_rewrite=rw)
-        # C3-R32（§2.4 整臂替换档）：证据键本轮现算——与全量臂同一读回
-        # 函数（X47/X50：归属模板仍写覆盖命中 sink）。随 fresh 臂以
-        # `leg_evidence` 键出场，装配期剥离，不进产物 arms 块。
-        from .shadowio import _read_hits_merged
-
-        probes_fired = 0
-        for rel, item in templates.items():
-            manifest = list(item.get("probe_lines") or [])
-            if not manifest:
-                continue
-            _hits, fired = _read_hits_merged(root, run_uuid, rel, manifest,
-                                             xdg_homes)
-            probes_fired += fired
-        fresh["leg_evidence"] = {
-            "bundles": len(templates),
-            "probes_fired": probes_fired,
-            "vacuous": bool(templates) and all(
-                not (it.get("probe_lines") or [])
-                for it in templates.values()),
-        }
-        for xdg in xdg_homes:
-            shutil.rmtree(xdg, ignore_errors=True)
+        fresh = _gherkin_leg_readback(root, run_uuid, templates, xdg_homes,
+                                      rw)
         # §SPEC-025/D8（R4）：执行账失败名（编译 test_name）经桥映射回写
         # scenario 名（failing_scenarios）——仅执行账披露（C3-R27/D3：判定
         # 按 failing_tests 逐名，见 _verdict_gherkin_rerun）。

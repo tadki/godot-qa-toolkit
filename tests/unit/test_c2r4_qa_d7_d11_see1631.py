@@ -69,17 +69,23 @@ def test_d8_gut_rerun_per_test_not_whole_script():
     assert merged["test_stats.gd::test_clamp_pct"] == {"verdict": "green"}
 
 
-def test_d8_gut_rerun_unparseable_failure_conservative_red():
-    """失败名空且 rc!=0（输出不可解析/崩溃）→ 保守整脚本红（不得放绿）。"""
-    merged = {
-        "test_a.gd::test_x": {"verdict": "green"},
-        "test_a.gd::test_y": {"verdict": "green"},
-    }
-    # C3-R23（V1）：执行账四元组 (rc, 失败名集, 脚本限定失败对, 执行脚本头集)
-    _verdict_recompute_rerun(
-        merged, {"test_a.gd": (1, set(), set(), set())})
-    assert merged["test_a.gd::test_x"]["verdict"] == "red"
-    assert merged["test_a.gd::test_y"]["verdict"] == "red"
+def test_d8_gut_rerun_unparseable_failure_voids_renewal():
+    """§SPEC-047（SEE-1656 决策 28 改判）：失败名空且 rc!=0（输出不可
+    解析/崩溃）=「没跑成」——这一轮续新作废（判定表不出任何 red 行，
+    地图字节不变），取代原「保守整脚本红」。"""
+    from godot_qa_toolkit.measurement.increment import (
+        _partition_rerun_executions,
+    )
+    from godot_qa_toolkit.measurement.increment_runner import \
+        _execution_record
+
+    rec = _execution_record(
+        "test_a.gd", 1, "Godot Engine v4.6.2.stable.official.\n")
+    ran, timed_out, not_run = _partition_rerun_executions([rec])
+    assert ran == [] and timed_out == [], (ran, timed_out)
+    assert len(not_run) == 1 and not_run[0]["shape"] == \
+        "rc_nonzero_no_failing_names", not_run
+    assert not_run[0]["script"] == "test_a.gd", not_run
 
 
 def test_d8_gherkin_per_scenario_not_whole_feature():
@@ -599,69 +605,59 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
 
 
 def test_spec029_unattributable_falls_back_full(tmp_path, monkeypatch):
-    """增量续新遇 `unknown_changed_paths`（不可归因非 .gd）→ 具名全量
-    重建（不作为用户可见错误）。C3-R32：A-14 由计划探测期判成因素、
-    内容回退全量经 `_fallback_full_face`（台账 `increment.reason` 具名
-    ——C-14）；打桩点随执行器面移动，判别意图不变。"""
+    """§SPEC-046d（SEE-1656 决策 28 改判）：增量续新遇「真·归不了类」
+    变更（盘上非 .gd 且不在生产内容宇宙）→ 具名失败
+    （`increment_not_eligible: …`）、零执行器、地图字节不变——取代原
+    「具名全量重建」。`status` 的预言取值同步为 `would_refresh="error"`。"""
     import json as _json
 
-    import godot_qa_toolkit.measurement.increment as _inc
+    import godot_qa_toolkit.mutation.map_contract as mc
     import godot_qa_toolkit.mutation.verdict_source as vs
 
-    calls = {"measurement": 0, "full": 0}
+    proj = tmp_path / "proj"
+    (proj / "systems").mkdir(parents=True)
+    (proj / "systems" / "calc.gd").write_text("extends Node\n",
+                                              encoding="utf-8")
+    (proj / ".gutconfig.json").write_text(_json.dumps(
+        {"dirs": ["res://tests/"], "include_subdirs": True,
+         "prefix": "test_"}), encoding="utf-8")
+    from gherkin_fixtures import ensure_addon_metadata
 
-    def _fake_measurement(root, targets, recipe, **kw):
-        calls["measurement"] += 1
-        from godot_qa_toolkit.mutation.truth_select import (
-            _fresh_recipe_hash,
-        )
-
-        import hashlib as _hl
-
-        def _sha_of(p):
-            return _hl.sha256(p.read_bytes()).hexdigest()
-
-        artifact = {"schema_version": "test-attribution/7",
-                    "arms": {"gut_full": {"test_to_files": {}}},
-                    "arms_state": {"gut_full": {"state": "valid"}},
-                    "test_verdicts": {},
-                    "target_files": ["systems/calc.gd"],
-                    "file_sha256": {"systems/calc.gd": _sha_of(
-                        Path(root) / "systems" / "calc.gd")},
-                    "tests_face": {},
-                    "instrumentable_lines": {},
-                    "recipe_hash_pristine": _fresh_recipe_hash(str(root)),
-                    "increment": {"mode": "pending"}}
-        from pathlib import Path as _P
-
-        _P(kw["attribution_out"]).write_text(_json.dumps(artifact),
-                                             encoding="utf-8")
-        return {"ok": True}
-
-    monkeypatch.setattr(_inc, "run_measurement", _fake_measurement)
-    monkeypatch.setattr(vs, "_prepare_full_rebuild",
-                        lambda *a, **k: calls.__setitem__("full", 1))
-    monkeypatch.setattr("godot_qa_toolkit.measurement.recipe.build_recipe",
-                        lambda root: ({"recipe_hash": "h"}, None))
-    tgt = tmp_path / "systems" / "calc.gd"
-    tgt.parent.mkdir(parents=True, exist_ok=True)
-    tgt.write_text("extends Node\n")
-    out_map = tmp_path / "renewed.json"
-    # C3-R14：基线必须带 `test_verdicts`（§SPEC-025 表守恒入口拒绝
-    # 缺表基线——本测主题是 unknown 回退，fixture 补齐守恒前提）。
+    ensure_addon_metadata(proj)
+    out_map = proj / ".qa-cache" / "attribution-map.json"
+    out_map.parent.mkdir(parents=True, exist_ok=True)
     baseline = {"schema_version": "test-attribution/7",
                 "target_files": ["systems/calc.gd"],
                 "test_verdicts": {},
                 "arms": {"gut_full": {"test_to_files": {}}},
                 "arms_state": {"gut_full": {"state": "valid"}}}
     out_map.write_text(_json.dumps(baseline), encoding="utf-8")
-    vs._prepare_increment_renewal(dict(baseline), str(tmp_path),
-                                  str(out_map), ["some.bin"], 600)
-    assert calls["full"] == 0, calls
-    assert calls["measurement"] == 1, calls
-    after = _json.loads(out_map.read_text(encoding="utf-8"))
-    reason = (after.get("increment") or {}).get("reason") or ""
-    assert reason.startswith("increment_not_eligible"), reason
+    before = out_map.read_bytes()
+    (proj / "some.bin").write_bytes(b"\x00\x01")
+
+    calls = {"measurement": 0, "full": 0, "increment": 0}
+
+    def _forbid_measurement(*_a, **_k):
+        calls["measurement"] += 1
+        return {"ok": True}
+
+    def _forbid(*_a, **_k):
+        calls["full"] += 1
+
+    monkeypatch.setattr(vs, "_prepare_full_rebuild", _forbid)
+    monkeypatch.setattr(vs, "_prepare_build_missing", _forbid)
+    monkeypatch.setattr(vs, "_prepare_increment_renewal",
+                        lambda *a, **k: calls.__setitem__("increment", 1))
+
+    st = mc.status(str(proj), ["some.bin"])
+    assert st.get("would_refresh") == "error", st
+    assert str(st.get("reason")).startswith("increment_not_eligible"), st
+
+    with pytest.raises(mc.MapContractError) as ei:
+        mc.refresh(str(proj), ["some.bin"], timeout_s=60)
+    assert "increment_not_eligible" in str(ei.value), ei.value
+    assert calls == {"measurement": 0, "full": 0, "increment": 0}, calls
+    assert out_map.read_bytes() == before, "map bytes changed on error path"
 
 
 def test_f2_gut_dir_order_independent(tmp_path):

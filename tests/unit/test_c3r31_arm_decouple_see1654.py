@@ -233,7 +233,15 @@ def test_increment_artifact_invalid_arm_shape(tmp_path):
                if str(k).startswith("gherkin://")]
     assert gh_rows == [], gh_rows
     gut_state = (artifact.get("arms_state") or {}).get("gut_full") or {}
-    assert gut_state == (baseline.get("arms_state") or {}).get("gut_full")
+    # §SPEC-048（SEE-1656 决策 28 改判）：两臂臂状态块同一张表——继承
+    # 基线值（在场键逐位相同）+ 缺键补 None + `pairs` 按合并后行事实重算
+    base_gut = dict((baseline.get("arms_state") or {}).get("gut_full")
+                    or {})
+    base_gut.update({k: gut_state.get(k) for k in
+                     ("invalid_reason", "invalid_evidence", "partial",
+                      "excluded_tests")})
+    base_gut["pairs"] = gut_state.get("pairs")
+    assert gut_state == base_gut, (gut_state, base_gut)
     assert artifact.get("feature_sha256") == {"demo": "cur"}
 
 

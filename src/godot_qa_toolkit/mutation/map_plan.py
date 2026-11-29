@@ -29,6 +29,9 @@ MISSING_FINGERPRINT_FULL = "gherkin_face_missing_fingerprint_full"
 GHERKIN_OVERFLOW_FULL = "gherkin_rerun_surface_too_large_fallback"
 NON_INHERITABLE_FULL = "gherkin_arm_not_inheritable_full"
 ARM_FULL_FLAG = "gherkin_arm_full:"
+# §SPEC-046d（决策 28）：真·归不了类的变更 → 计划级具名失败（不跑任何
+# Godot 进程、地图字节不变；A-14 的两臂全量动作由此取代）
+UNCLASSIFIABLE_PREFIX = "increment_not_eligible"
 
 
 class MapContractError(Exception):
@@ -121,7 +124,8 @@ class PlanInputs:
 @dataclass(frozen=True)
 class ArmPlan:
     """单臂动作：keep（零进程）/ increment（按失效面重跑）/ rerun / clean
-    （只清、零进程）/ full（整臂重建，reason = 台账码）。"""
+    （只清、零进程）/ full（整臂重建，reason = 台账码）/ error（§SPEC-046d
+    具名失败——两臂同取，零进程）。"""
 
     action: str
     rerun: "tuple[str, ...]" = ()
@@ -160,6 +164,10 @@ class RefreshPlan:
     def would_refresh(self) -> "str | None":
         if not self.present:
             return "create"
+        if self.gut.action == "error" or self.feature.action == "error":
+            # §SPEC-046d：真·归不了类 → 对外契约新取值（具名失败，四
+            # 入口一致：零进程、地图字节不变）
+            return "error"
         if self.gut.action == "full" or self.feature.action == "full":
             return "full"
         if self.gut.action == "increment" or \
@@ -233,6 +241,17 @@ def decide(report: FactorReport, inputs: PlanInputs) -> RefreshPlan:
             feature=ArmPlan("full", reason=unbuildable.text),
             factors=report.texts(), reason=unbuildable.text,
             inputs=inputs, face="universe")
+    # §SPEC-046d：真·归不了类的变更（A-14）→ 计划级具名失败（取代原
+    # 「两臂全量」动作；零进程、地图字节不变）
+    unclassifiable = next((f for f in factors
+                           if f.text.startswith(UNCLASSIFIABLE_PREFIX)),
+                          None)
+    if unclassifiable is not None:
+        return RefreshPlan(
+            gut=ArmPlan("error", reason=unclassifiable.text),
+            feature=ArmPlan("error", reason=unclassifiable.text),
+            factors=report.texts(), reason=unclassifiable.text,
+            inputs=inputs)
     forced = _gut_forced_plan(report, inputs, factors)
     if forced is not None:
         return forced

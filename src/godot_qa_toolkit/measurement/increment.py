@@ -42,6 +42,7 @@ from .increment_runner import (
 )
 from .attribution import (
     ATTRIBUTION_SCHEMA,
+    _assemble_arm_state,
     _assemble_gherkin_arm_state,
     _derive_views_from_line_facts,
     _fid_by_line_from_registry,
@@ -142,16 +143,26 @@ def classify_changes(root: Path, changed: list[str],
     - test：`tests/` 下的 test_*.gd；存在且在基线=changed、存在不在基线
       =new、不在盘上且在基线=removed；
     - prod：目标面内 .gd 且有基线边（file 边或 fn 边前缀）=changed，
-      无基线边=new（触发全脸回退——不猜失效面），有基线边且不在盘上
-      =prod_removed（SEE-1610 §SPEC-N1，清死边 + 触达面重跑）；
+      无基线边=new（触发全脸回退——不猜失效面），不在盘上且在基线目标
+      面（file_sha256）或有边=prod_removed（SEE-1610 §SPEC-N1 +
+      §SPEC-046b：无边但已登记的生产 .gd 删除同样走增量——清死边 +
+      触达面重跑，可为空）；
+    - content（§SPEC-046a）：非脚本生产内容——在盘且不在指纹、且属生产
+      内容宇宙 = content_new（第 2 行具名全量回退）；不在盘且在指纹
+      = content_removed；
     - feature（SEE-1631）：`addons/gqt_gherkin/features/*.feature` 按
       normalize stem 对基线 gherkin 臂 feature key——在基线且在盘
       =feature_changed、不在基线=feature_new、在基线不在盘=feature_removed；
+    - untracked_removed（§SPEC-046c）：不在盘上、两臂都不认识（不在任何
+      指纹/面）的删除路径——零副作用车道（不跑、不剔、不报错）；
     - 其余路径拒绝（unknown，fail-loud 不静默）。"""
     arm = baseline["arms"]["gut_full"]
     edge_files, known_fids = _prod_classify_index(arm)
     known_test_names = _known_test_names(arm, baseline)
     feature_keys = _baseline_gherkin_feature_keys(baseline)
+    target_rels = set(baseline.get("file_sha256") or {})
+    face_rels = set(baseline.get("tests_face") or {})
+    content_universe = _content_universe(root)
     out: dict[str, list[str]] = {"test_changed": [], "test_new": [],
                                  "test_removed": [], "prod_changed": [],
                                  "prod_new": [], "prod_removed": [],
@@ -159,15 +170,28 @@ def classify_changes(root: Path, changed: list[str],
                                  "content_removed": [],
                                  "feature_changed": [], "feature_new": [],
                                  "feature_removed": [],
+                                 "untracked_removed": [],
                                  "unknown": []}
     content_fingerprints = dict(baseline.get("production_content_sha256")
                                 or {})
     for raw in changed:
         verdict = _classify_one(root, raw, edge_files, known_fids,
                                 known_test_names, feature_keys,
-                                content_fingerprints)
+                                content_fingerprints, target_rels,
+                                content_universe, face_rels)
         out[verdict[0]].append(verdict[1])
     return out
+
+
+def _content_universe(root: Path) -> "set[str] | None":
+    """生产内容宇宙（rel 集；§SPEC-046a 的新增归类判据）。范围规则不可
+    闭合 → None（调用方按无宇宙知识处理，范围面失败由 recipe 因素具名）。"""
+    from .classify import ScopeError, production_content_files
+
+    try:
+        return set(production_content_files(root))
+    except ScopeError:
+        return None
 
 
 _FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
@@ -207,7 +231,10 @@ def _classify_one(root: Path, raw: str, edge_files: set[str],
                   known_fids: set[str],
                   known_test_names: set[str],
                   feature_keys: "set[str] | None" = None,
-                  content_fingerprints: "set[str] | None" = None
+                  content_fingerprints: "set[str] | None" = None,
+                  target_rels: "set[str] | None" = None,
+                  content_universe: "set[str] | None" = None,
+                  face_rels: "set[str] | None" = None
                   ) -> tuple[str, str]:
     p = Path(raw)
     if not p.is_absolute():
@@ -216,6 +243,7 @@ def _classify_one(root: Path, raw: str, edge_files: set[str],
     try:
         rel = str(p.relative_to(root))
     except ValueError:
+        # §SPEC-046d：项目根之外的路径两臂都不认识 → 真·归不了类
         return "unknown", raw
     # SEE-1631：gherkin feature 单根（addons/gqt_gherkin/features/*.feature）
     if rel.startswith(_FEATURES_REL_PREFIX) and p.suffix == ".feature":
@@ -227,42 +255,60 @@ def _classify_one(root: Path, raw: str, edge_files: set[str],
                                "feature_changed", "feature_new",
                                "feature_removed")
     name = p.name
-    if rel.startswith("tests/") and name.startswith("test_"):
+    # 测试车道：`tests/` 根下的 test_*.gd，或基线测试面（tests_face）的
+    # 成员——按成员资格归类（同类扫描：gut 面不在 tests/ 根下的项目，
+    # 删除/修改其测试脚本不得落零副作用车道或 A-14）
+    if (rel.startswith("tests/") and name.startswith("test_")) \
+            or rel in (face_rels or set()):
         known = name in known_test_names
         return _path_lifecycle(p, rel, raw, known,
                                "test_changed", "test_new", "test_removed")
     # C3-R9 退回1 + Owner 裁定：非脚本生产内容（因素表第 1 行"与脚本
     # 同一套逻辑"）——在盘且在指纹：哈希变 = content_changed（增量重跑
-    # 静态引用触达面）、不在指纹 = content_new（第 2 行具名全量回退）；
-    # 已删 = content_removed（第 3 行：剔除指纹与死边，不重跑）。
-    # 生产 .gd 删除不在此列（上方 prod 分支 = prod_removed，触达面重跑）
-    if p.suffix != ".gd" and rel in (content_fingerprints or {}):
-        if not p.is_file():
-            return "content_removed", rel
-        import hashlib as _hl
+    # 静态引用触达面）；已删 = content_removed（第 3 行：剔除指纹与死
+    # 边，不重跑）。在盘且**不在**指纹 = content_new（§SPEC-046a 归位：
+    # 第 2 行具名全量回退，生产内容宇宙成员）；宇宙外的在盘非脚本文件
+    # 与根外路径同归 unknown（§SPEC-046d）。不在盘且不在指纹 = 两臂都
+    # 不认识的删除（§SPEC-046c 零副作用车道）。
+    # 生产 .gd 删除不在此列（下方 prod 分支 = prod_removed，触达面重跑）
+    if p.suffix != ".gd":
+        fingerprints = content_fingerprints or {}
+        if rel in fingerprints:
+            if not p.is_file():
+                return "content_removed", rel
+            import hashlib as _hl
 
-        have = _hl.sha256(p.read_bytes()).hexdigest()
-        return ("content_changed"
-                if have != content_fingerprints[rel] else "content_new"), rel
-    prod = _classify_prod_entry(p, rel, edge_files, known_fids)
+            have = _hl.sha256(p.read_bytes()).hexdigest()
+            return ("content_changed"
+                    if have != fingerprints[rel] else "content_new"), rel
+        if not p.is_file():
+            return "untracked_removed", raw
+        if content_universe is None or rel in content_universe:
+            return "content_new", rel
+        return "unknown", raw
+    prod = _classify_prod_entry(p, rel, edge_files, known_fids,
+                                target_rels)
     if prod is not None:
         return prod
     return "unknown", raw
 
 def _classify_prod_entry(p: Path, rel: str, edge_files: set[str],
-                         known_fids: set[str]) -> "tuple[str, str] | None":
-    """生产文件分类（SEE-1610 §SPEC-N1）：盘上+基线边=changed、盘上无
-    边=new、已删+有边=prod_removed；非 .gd 或无边的删除文件返回 None
-    （由调用方归 unknown 具名 fail-loud）。"""
+                         known_fids: set[str],
+                         target_rels: "set[str] | None" = None
+                         ) -> "tuple[str, str] | None":
+    """生产文件分类（SEE-1610 §SPEC-N1 + §SPEC-046b/c）：盘上+基线边
+    =changed、盘上无边=new、已删且（有边或在基线目标面 file_sha256）
+    =prod_removed；已删且两臂都不认识 = untracked_removed（§SPEC-046c
+    零副作用车道）；非 .gd 返回 None（由调用方的 content 车道归类）。"""
     if p.suffix != ".gd":
         return None
     has_edges = rel in edge_files or any(
         _fid_file_of(fid) == rel for fid in known_fids)
     if p.is_file():
         return ("prod_changed" if has_edges else "prod_new"), rel
-    if has_edges:
+    if has_edges or rel in (target_rels or set()):
         return "prod_removed", rel
-    return None
+    return "untracked_removed", rel
 
 def _static_candidates(root: Path, rel: str,
                        index: dict | None) -> set[str]:
@@ -1052,6 +1098,10 @@ def run_attribution_increment(project_root: "str | Path",
             changed_files, _since, calibration_every=calibration_every,
             rerun_full_face_ratio=rerun_full_face_ratio)
         plan = decide(FactorReport(True, tuple(_extra)), _inputs)
+        if plan.gut.action == "error":
+            # §SPEC-046d：真·归不了类的变更 → 具名失败（直调入口与四入口
+            # 同一语义；锁外早退，零 Godot 进程）
+            raise IncrementError(plan.reason)
 
     with probe_rw_lock(project_root):
         return _run_attribution_increment_locked(
@@ -1259,6 +1309,19 @@ def _run_attribution_increment_locked(
     arm_targets = [t for t in target_files if Path(t).is_file()]
     arm_exec_s, fresh, executions, fid_by_line_by_rel = _run_increment_arm(
         root, arm_targets, recipe, rerun, timeout_s, attribution_causal)
+    # §SPEC-047：重跑账三分离——「没跑成」（拉起失败 / rc 缺失 / rc≠0 无
+    # 失败名 / rc=0 零执行证据）= 这一轮续新不算数：具名失败、地图字节
+    # 不变（修复后下一次命令自动重做）；超时 = 该脚本按名排除（旧行事
+    # 实与判定原样继承，partial 披露）；跑成了但失败照旧逐名记红。
+    ran, timed_out, not_run = _partition_rerun_executions(executions)
+    if not_run:
+        detail = "; ".join(f"script={e['script']} shape={e['shape']} "
+                           f"detail={e['detail']}" for e in not_run)
+        raise IncrementError(
+            "gut rerun script did not run (arm=gut_full) — incremental "
+            f"renewal voided (§SPEC-047: not-run is not red): {detail}")
+    gut_excluded = sorted(set(timed_out))
+    fresh = _strip_fresh_for_excluded(fresh, set(timed_out))
     # C3-R24（N1/§SPEC-038⑤）：升级过渡家族态从**基线**测试面现算
     # （基线面含被删 rel，幸存者判定不受合并面新增同名脚本干扰）。
     legacy_families = _deleted_family_state(baseline,
@@ -1278,7 +1341,7 @@ def _run_attribution_increment_locked(
     # SEE-1631 §SPEC-025：verdict 表守恒——重跑身份按新执行结果重算
     # （脚本级执行账 out 解析失败名），未重跑身份原样继承，删除剔除。
     merged_verdicts, merge_collisions = _merge_plan_verdicts(
-        baseline, root, classes, executions, rerun, invalidation["dropped"],
+        baseline, root, classes, ran, rerun, invalidation["dropped"],
         removed, fresh_gherkin, gh_executions, gherkin_rerun,
         gherkin_dropped, merged, merged_gherkin, legacy_families,
         arm_invalid_reason)
@@ -1289,7 +1352,8 @@ def _run_attribution_increment_locked(
         gh_exec_s=gh_exec_s, gh_executions=gh_executions,
         merged_verdicts=merged_verdicts, merge_collisions=merge_collisions,
         gherkin_arm_full_reason=plan.feature_arm_full_reason,
-        gherkin_arm_invalid_reason=arm_invalid_reason)
+        gherkin_arm_invalid_reason=arm_invalid_reason,
+        gut_excluded_tests=gut_excluded)
     return _increment_emit(root, out_path, artifact, merged, classes, rerun,
                            invalidation, arm_exec_s, t0)
 def _fallback_reason(hash_ok: bool, classes: dict, since_full: int,
@@ -1515,6 +1579,91 @@ def _verdict_drop_removed(merged: dict, dropped_scripts: set,
                 del merged[ident]
 
 
+def _partition_rerun_executions(
+        executions: "list[dict] | None") -> "tuple[list[dict], list[str], list[dict]]":
+    """§SPEC-047：重跑脚本执行账三分离类——(ran, 超时脚本名, 没跑成账)。
+
+    「没跑成」（续新作废）三种形态：
+    - (i) launch_or_rc_missing：引擎拉起失败 / rc 缺失 / 执行异常（超时
+      除外——超时是另一种语义，按名排除）；
+    - (ii) rc_nonzero_no_failing_names：rc≠0 且解析不出任何失败名（含
+      `Failed to load script … Parse error`）；
+    - (iii) zero_execution_evidence：rc=0 且零执行证据（无脚本头、无
+      失败对、无失败名）。
+    「跑成了」（ran）= 其余：rc=0 有证据，或 rc≠0 且有失败名（照旧逐名
+    记红、分类沿基线）。超时 → 按名排除（旧行事实与判定原样继承、
+    `partial` + `excluded_tests` 披露、命令成功）。
+    「没跑成」不出判定行——调用方在合并前把整轮续新作废（具名失败、
+    地图字节不变）。"""
+    ran: list[dict] = []
+    timed_out: list[str] = []
+    not_run: list[dict] = []
+    for r in executions or []:
+        script = str(r.get("script") or "")
+        if not script:
+            continue
+        err = r.get("error")
+        kind = r.get("error_kind")
+        if kind == "timeout" or (kind is None and err
+                                 and "timed out" in str(err)):
+            timed_out.append(Path(script).name)
+            continue
+        if err or r.get("rc") is None:
+            not_run.append({"script": script,
+                            "shape": "launch_or_rc_missing",
+                            "detail": str(err or "rc missing")})
+            continue
+        rc = int(r.get("rc"))
+        ev = r.get("evidence")
+        if isinstance(ev, dict):
+            failing = {str(x) for x in ev.get("failing") or []}
+            pairs = {(str(s), str(n)) for s, n in (ev.get("pairs") or [])}
+            executed = {str(x) for x in ev.get("executed") or []}
+        else:
+            # 旧形态账（无 evidence 键）：与 `_verdict_per_script` 同源，
+            # 从完整输出尾部解析
+            from ..mutation.gutrun import (
+                _parse_failing_tests, executed_script_headers,
+                parse_failures_with_scripts,
+            )
+
+            text = r.get("out") or ""
+            failing = _parse_failing_tests(text)
+            pairs = parse_failures_with_scripts(text)
+            executed = executed_script_headers(text)
+        if rc != 0 and not failing:
+            not_run.append({"script": script,
+                            "shape": "rc_nonzero_no_failing_names",
+                            "detail": "rc!=0 with no parsable failing "
+                                      "names"})
+            continue
+        if rc == 0 and not executed and not pairs and not failing:
+            not_run.append({"script": script,
+                            "shape": "zero_execution_evidence",
+                            "detail": "rc=0 with no execution evidence"})
+            continue
+        ran.append(r)
+    return ran, timed_out, not_run
+
+
+def _strip_fresh_for_excluded(fresh: dict,
+                              excluded_bases: "set[str]") -> dict:
+    """超时脚本（按 basename）的 fresh 身份不参与合并——旧行事实与判定
+    原样继承（§SPEC-047）。`-gselect` 按名可能选中多个物理脚本：超时账
+    覆盖该名的全部物理脚本，同名身份一并剥离。"""
+    if not excluded_bases:
+        return fresh
+    out: dict = {}
+    for key, view in (fresh or {}).items():
+        if isinstance(view, dict):
+            out[key] = {i: v for i, v in view.items()
+                        if Path(str(i).split("::", 1)[0]).name
+                        not in excluded_bases}
+        else:
+            out[key] = view
+    return out
+
+
 def _verdict_per_script(executions: list[dict]) -> dict:
     """重跑脚本执行账：脚本 basename → (rc, 解析失败名集, 脚本限定失败对,
     实际执行脚本头集)。C3-R23（V1）：同名碰撞下 `-gselect` 按 basename
@@ -1522,7 +1671,10 @@ def _verdict_per_script(executions: list[dict]) -> dict:
     逐脚本归因，不能只按名字并集。C3-R24（N2/§SPEC-038⑥）：证据在
     截断之前从完整输出提取并随执行账保存（evidence 键），此处优先消费；
     out 允许截断只作披露，不再从尾部重解析——部分截断不得把本轮转红
-    的同名前脚本记成绿。旧形态账（无 evidence 键）回退解析 out。"""
+    的同名前脚本记成绿。旧形态账（无 evidence 键）回退解析 out。
+    §SPEC-047 前置条件：入参只含「跑成了」的账（没跑成/超时已在
+    `_partition_rerun_executions` 分离——超时按名排除继承、没跑成整轮
+    作废；不再把 rc 缺失/异常折成 1 保守记红）。"""
     from ..mutation.gutrun import (
         _parse_failing_tests, executed_script_headers,
         parse_failures_with_scripts,
@@ -1545,15 +1697,7 @@ def _verdict_per_script(executions: list[dict]) -> dict:
             pairs = parse_failures_with_scripts(out)
             executed = executed_script_headers(out)
         rc_raw = r.get("rc")
-        # C3-R25（N6）：执行异常（rc 缺失 / error 在场——超时、二进制
-        # 拉起失败、GUT runner 缺失）不得折成 rc=0 放绿：按失败计（保守
-        # 整脚本红，既有红不洗白），与 gherkin 腿「缺失 rc 当失败」
-        # （_gherkin_rerun_all_passed）同口径；错误文本随执行账
-        # （rerun_executions / rerun_execution_errors）具名披露。
-        if rc_raw is None or r.get("error"):
-            rc = 1
-        else:
-            rc = int(rc_raw)
+        rc = int(rc_raw) if rc_raw is not None else 1
         per_script[b] = (rc, failing, pairs, executed)
     return per_script
 
@@ -1563,20 +1707,18 @@ def _script_scoped_failed(script: str, name: str, rc: int,
                           executed: set) -> bool:
     """C3-R23（V1）：单身份失败判定按脚本级证据归因。
 
+    §SPEC-047 前置条件：只消费「跑成了」的账（没跑成三形态与超时已在
+    `_partition_rerun_executions` 分离——没跑成整轮续新作废、不出判定
+    行；超时按名排除继承原判定）。原 N6 保守判红落点（第五形态 rc=0
+    零执行证据、rc≠0 无失败名的 `(rc != 0)` 兜底）随该语义退役。
+
     - script 是完整 `res://` 路径且运行流带脚本头：只有它自己的失败对
-      判红；Run Summary 通配仅在无任何具体脚本证据时保守红（摘要段是
-      运行流的复制，具体证据在场时不得外溢到同名脚本）；有失败对但
-      该名字无任何失败对时取保守方向——失败名集在场即红（C3-R24/N4：
-      两套解析器不一致不得记绿）；其余 → 绿；
+      判红；Run Summary 通配仅在无任何具体脚本证据时按失败名集判红
+      （摘要段是运行流的复制，具体证据在场时不得外溢到同名脚本）；有
+      失败对但该名字无任何失败对时取保守方向——失败名集在场即红
+      （C3-R24/N4：两套解析器不一致不得记绿）；其余 → 绿；
     - 无脚本头（旧形态/输出截断只剩摘要）或裸 basename 身份（升级过渡
-      无法定向）：保守名集合并集（与 0d14f98 行为一致，不放宽）；
-    - 第五形态（C3-R26/D2）：有账、rc=0、零执行证据（无脚本头、无失败
-      对、无失败名——典型：GUT `Failed to load script … Parse error`
-      零测试执行）= 不可归因：不能确认脚本真的执行过，保守整脚本红，
-      不得按 rc==0 放绿（假 kill 方向）。"""
-    # 第五形态先于一切归因分支（rc=0 且证据全空对两种身份形态同判）
-    if rc == 0 and not executed and not pairs and not failing:
-        return True
+      无法定向）：按失败名集判定（跑成了的账必有失败名或 rc=0）。"""
     if script.startswith("res://") and executed:
         if (script, name) in pairs:
             return True
@@ -1585,8 +1727,8 @@ def _script_scoped_failed(script: str, name: str, rc: int,
             return name not in concrete
         if pairs:
             return name in failing
-        return (name in failing) if failing else (rc != 0)
-    return (name in failing) if failing else (rc != 0)
+        return name in failing
+    return name in failing
 
 
 def _verdict_recompute_rerun(merged: dict, per_script: dict) -> None:
@@ -1887,9 +2029,10 @@ def _merged_test_verdicts(baseline: dict, executions: list[dict],
 
 
 def _rerun_error_disclosure(executions: "list[dict] | None") -> "list[dict]":
-    """C3-R25（N6）/C3-R26（D2）：执行异常与不可归因账的具名披露——
-    超时 / 拉起失败 / rc 缺失 / rc=0 且零执行证据，对应脚本的判定已按
-    保守方向记红。"""
+    """C3-R25（N6）/C3-R26（D2）披露键：执行异常与不可归因账的具名披露
+    （超时 / 拉起失败 / rc 缺失 / rc=0 且零执行证据）。§SPEC-047 起对应
+    脚本的处置是「没跑成 = 续新作废（不出判定行）」与「超时 = 按名排除
+    （判定原样继承）」——本列表只作执行证据披露，不再承载判定语义。"""
     out: "list[dict]" = []
     for r in executions or []:
         script = str(r.get("script") or "")
@@ -1960,13 +2103,22 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
                               merged_verdicts: "dict | None" = None,
                               merge_collisions: "list[dict] | None" = None,
                               gherkin_arm_full_reason: "str | None" = None,
-                              gherkin_arm_invalid_reason: "str | None" = None
+                              gherkin_arm_invalid_reason: "str | None" = None,
+                              gut_excluded_tests: "list[str] | None" = None
                               ) -> dict:
     removed = set(classes.get("prod_removed") or [])
     carried_gherkin, merged_verdicts, gh_state_out = \
         _gherkin_carry_and_state(baseline, removed, merged_gherkin,
                                  merged_verdicts, gherkin_arm_full_reason,
                                  gherkin_arm_invalid_reason)
+    # §SPEC-048：两臂臂状态块按同一张表取值——GUT 增量（部分合并/纯
+    # 继承档）= 继承基线（缺键补 None）+ `pairs` 按合并后行事实重算 +
+    # 超时排除披露（§SPEC-047）。
+    gut_state_out = _assemble_arm_state(
+        (baseline.get("arms_state") or {}).get("gut_full"),
+        pairs=int(merged.get("pairs") or 0),
+        excluded_tests=(sorted(gut_excluded_tests)
+                        if gut_excluded_tests else None))
     targets = _effective_targets(baseline, root, removed)
     return {
         "schema_version": ATTRIBUTION_SCHEMA,
@@ -2005,6 +2157,7 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
         # identity_collisions 同键（空列表常态键在场）。
         "identity_collisions": list(merge_collisions or []),
         "arms_state": {**dict(baseline.get("arms_state") or {}),
+                       "gut_full": gut_state_out,
                        **({"gherkin": gh_state_out}
                           if (carried_gherkin or gherkin_arm_invalid_reason)
                           else {})},
@@ -2053,7 +2206,9 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
         "gherkin_leg_exec_s": gh_exec_s,
         "gherkin_leg_executions": gh_executions or [],
         "rerun_executions": executions or [],
-        # C3-R25（N6）：执行异常的具名披露（对应脚本判定已保守记红）
+        # C3-R25（N6）披露键保留：§SPEC-047 起这些账的处置是「没跑成 =
+        # 续新作废 / 超时 = 按名排除」，不再是保守记红——披露仅作执行
+        # 证据（对应脚本不出判定行或原样继承）
         "rerun_execution_errors": _rerun_error_disclosure(executions),
     }
 

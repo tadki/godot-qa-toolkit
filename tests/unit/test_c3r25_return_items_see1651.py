@@ -146,11 +146,15 @@ def test_matrix_feature_change_increment_real_godot(tmp_path, monkeypatch):
 
 # ───────────────── N6：执行异常不得产出任何 green（§SPEC-038⑥ 同族） ─────────────────
 def test_n6_execution_error_record_never_produces_green():
-    """单元：基线含既有红身份，重跑执行账给一条
-    `{"rc": None, "error": "GUT timed out …"}` → 该脚本全部身份保守红，
-    不得出现 green（2f7788f 上 rc None 被折成 0 → 双身份全绿，本测为
-    红）。"""
-    from godot_qa_toolkit.measurement.increment import _merged_test_verdicts
+    """单元（§SPEC-047 改判）：基线含既有红身份，重跑执行账给一条
+    `{"rc": None, "error": "GUT timed out …"}` → 超时按名排除——该脚本
+    全部身份按基线原样继承（红保红、绿保绿，不出保守红、不得出现
+    green 化的改写）。取代原「保守整脚本红」（2f7788f rc None 折 0 的
+    老缺陷当年由此钉住；Owner 2026-11-29：没跑成与测试红两种语义不得混）。"""
+    from godot_qa_toolkit.measurement.increment import (
+        _merged_test_verdicts,
+        _partition_rerun_executions,
+    )
 
     a = "res://tests/x/test_a.gd::test_r"
     b = "res://tests/x/test_a.gd::test_g"
@@ -159,18 +163,21 @@ def test_n6_execution_error_record_never_produces_green():
             "script": "res://tests/x/test_a.gd"},
         b: {"verdict": "green"},
     }}
+    rec = {"script": "test_a.gd", "rc": None, "out": "",
+           "error": "GUT timed out after 180s "
+                    "(args: -gselect=test_a.gd)"}
+    ran, timed_out, not_run = _partition_rerun_executions([rec])
+    assert ran == [] and not_run == [] and timed_out == ["test_a.gd"], \
+        (ran, timed_out, not_run)
     merged = _merged_test_verdicts(
-        baseline,
-        [{"script": "test_a.gd", "rc": None, "out": "",
-          "error": "GUT timed out after 180s "
-                   "(args: -gselect=test_a.gd)"}],
+        baseline, ran,
         {"test_a.gd"}, set(), set(),
         None, set(), set(),
         tests_face={"tests/x/test_a.gd": "sha"},
         arm_identities=[a, b], collisions=[])
     assert merged is not None
     assert merged.get(a, {}).get("verdict") == "red", merged
-    assert merged.get(b, {}).get("verdict") == "red", merged
+    assert merged.get(b, {}).get("verdict") == "green", merged
 
 
 def test_n6_gherkin_failed_leg_empty_failing_set_conservative_red():

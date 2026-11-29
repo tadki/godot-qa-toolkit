@@ -174,8 +174,15 @@ def _assert_target_files(project_root: str, doc: dict,
                 f"baseline_source=map: target file drift — {rel}")
     for raw in files:
         p = Path(raw)
-        rel = str(p.resolve().relative_to(root)) if p.is_absolute() \
-            else str(p)
+        if p.is_absolute():
+            try:
+                rel = str(p.resolve().relative_to(root))
+            except ValueError:
+                # §SPEC-046d：项目根之外的路径不可能绑定在 map 里——跳过
+                # sha 对账（分类层把它归 unknown → 计划具名失败）
+                continue
+        else:
+            rel = str(p)
         want = shas.get(rel)
         if want and p.is_file():
             have = hashlib.sha256(p.read_bytes()).hexdigest()
@@ -417,10 +424,18 @@ def _map_drift(doc: dict, project_root: str, files: list[str]
     targets = {rel: want for rel, want in shas.items()}
     for raw in files:
         p = Path(raw)
-        rel = str(p.resolve().relative_to(root)) if p.is_absolute() \
-            else str(raw)
-        # C3-R28（L-B）：非绝对路径原样保留——`str(Path(raw))` 的 POSIX
-        # 折叠会把 `res://…` 收成 `res:/…`（因素文案丢斜杠）。
+        if p.is_absolute():
+            try:
+                rel = str(p.resolve().relative_to(root))
+            except ValueError:
+                # §SPEC-046d：项目根之外的路径进变更面（两臂都不认识 →
+                # 分类层归 unknown → 计划具名失败），不再 ValueError 崩溃
+                targets[str(p.resolve())] = None
+                continue
+        else:
+            # C3-R28（L-B）：非绝对路径原样保留——`str(Path(raw))` 的
+            # POSIX 折叠会把 `res://…` 收成 `res:/…`（因素文案丢斜杠）。
+            rel = str(raw)
         targets[rel] = shas.get(rel)
     for rel, want in targets.items():
         _sha_drift(root, rel, want, changed, drift)

@@ -1101,10 +1101,12 @@ def test_r7_new_passing_universe_identity_green():
 
 def test_r8_mixed_new_identities_per_test_verdict():
     """C3-R8 退回2：新脚本里通过与失败并存 → 逐测试判定（失败名可解析
-    时 name in failing），通过记 green；全部不可解析（rc!=0 无失败名）才
-    整脚本保守红。此前 rc!=0 把同脚本其余新身份全记 red。"""
+    时 name in failing），通过记 green；§SPEC-047（SEE-1656）：全部不可
+    解析（rc!=0 无失败名）=「没跑成」→ 分区判 not_run、续新作废、判定
+    不补表（取代原「整脚本保守红」）。"""
     from godot_qa_toolkit.measurement.increment import (
         _merged_test_verdicts,
+        _partition_rerun_executions,
     )
 
     baseline = {"test_verdicts": {
@@ -1125,18 +1127,24 @@ def test_r8_mixed_new_identities_per_test_verdict():
     assert merged["test_mixed.gd::test_mixed_pass"] == {"verdict": "green"}
     assert merged["test_mixed.gd::test_mixed_fail"]["verdict"] == "red"
     assert merged["test_mixed.gd::test_mixed_fail"]["classification"] == "new"
-    # 全部不可解析（无失败名、rc!=0）→ 整脚本保守红（不得无证据放绿）
+    # §SPEC-047（SEE-1656 决策 28 改判）：全部不可解析（无失败名、rc!=0）
+    # =「没跑成」——分区判 not_run、这一轮续新作废；判定合并只消费
+    # 「跑成了」的账，该脚本身份继承基线判定（不出保守红行）
     execs2 = [{"script": "tests/unit/test_mixed.gd", "rc": 1,
                "out": "boom"}]
+    ran, timed_out, not_run = _partition_rerun_executions(execs2)
+    assert ran == [] and timed_out == [] and \
+        not_run[0]["shape"] == "rc_nonzero_no_failing_names", \
+        (ran, timed_out, not_run)
     merged2 = _merged_test_verdicts(
-        baseline, execs2, rerun_scripts={"test_mixed.gd"},
+        baseline, ran, rerun_scripts={"test_mixed.gd"},
         dropped_scripts=set(), removed_rels=set(), fresh_gherkin=None,
         gherkin_rerun=set(), gherkin_dropped=set(),
         tests_face=baseline["tests_face"],
         arm_identities=["test_mixed.gd::test_mixed_pass",
                         "test_mixed.gd::test_mixed_fail"])
-    assert merged2["test_mixed.gd::test_mixed_pass"]["verdict"] == "red"
-    assert merged2["test_mixed.gd::test_mixed_fail"]["verdict"] == "red"
+    # 新身份的判定只从「跑成了」的账补表——没跑成轮不出行、不凭空记绿
+    assert set(merged2) == set(baseline["test_verdicts"]), merged2
 
 
 def test_r8_deleted_test_enters_change_face(tmp_path):

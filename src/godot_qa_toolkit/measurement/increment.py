@@ -140,8 +140,11 @@ def classify_changes(root: Path, changed: list[str],
                      baseline: dict) -> dict[str, list[str]]:
     """变更分类（各类返回相对 root 的路径列表）。
 
-    - test：`tests/` 下的 test_*.gd；存在且在基线=changed、存在不在基线
-      =new、不在盘上且在基线=removed；
+    - test：GUT 会当测试执行的脚本（§SPEC-052：gutconfig dirs × prefix，
+      判据单源 classify）——存在且在基线=changed、存在不在基线=new、
+      不在盘上且在基线=removed；`tests_face` 里 GUT 不执行的脚本
+      （辅助 / mock / 探针 / CI）修改 / 新增 = `test_face_changed`
+      （仅刷新绑定，零重跑）、删除 = `test_removed` 剔除（零重跑）；
     - prod：目标面内 .gd 且有基线边（file 边或 fn 边前缀）=changed，
       无基线边=new（触发全脸回退——不猜失效面），不在盘上且在基线目标
       面（file_sha256）或有边=prod_removed（SEE-1610 §SPEC-N1 +
@@ -163,8 +166,10 @@ def classify_changes(root: Path, changed: list[str],
     target_rels = set(baseline.get("file_sha256") or {})
     face_rels = set(baseline.get("tests_face") or {})
     content_universe = _content_universe(root)
+    gut_face, gut_excluded = _gut_selection(root)
     out: dict[str, list[str]] = {"test_changed": [], "test_new": [],
-                                 "test_removed": [], "prod_changed": [],
+                                 "test_removed": [], "test_face_changed": [],
+                                 "prod_changed": [],
                                  "prod_new": [], "prod_removed": [],
                                  "content_changed": [], "content_new": [],
                                  "content_removed": [],
@@ -175,12 +180,44 @@ def classify_changes(root: Path, changed: list[str],
     content_fingerprints = dict(baseline.get("production_content_sha256")
                                 or {})
     for raw in changed:
+        p = Path(raw)
+        if not p.is_absolute():
+            p = root / p
+        try:
+            rel = str(p.resolve().relative_to(root))
+        except ValueError:
+            rel = str(raw)
         verdict = _classify_one(root, raw, edge_files, known_fids,
                                 known_test_names, feature_keys,
                                 content_fingerprints, target_rels,
-                                content_universe, face_rels)
+                                content_universe, face_rels,
+                                _is_gut_executed(rel, gut_face, gut_excluded))
         out[verdict[0]].append(verdict[1])
     return out
+
+
+def _gut_selection(root: Path) -> "tuple[dict, list[dict]]":
+    """GUT 选面判据单源（§SPEC-052）：gutconfig 的 dirs / include_subdirs /
+    prefix 与 tests.exclude 目录——`measurement.classify` 的同一实现
+    （`discover_scope` 的测试类由它派生），不另起一份。"""
+    from .classify import _gutconfig_face, tests_exclude_entries
+
+    face = _gutconfig_face(root)
+    excluded_dirs, _feats = tests_exclude_entries(root)
+    return face, excluded_dirs
+
+
+def _is_gut_executed(rel: str, gut_face: dict,
+                     gut_excluded: "list[dict]") -> bool:
+    """rel 是否 GUT 会当测试执行的脚本（§SPEC-052 测试车道成员资格）。
+    未配 gutconfig（dirs 空）→ 沿用既有零配置默认判据（`tests/` 树
+    `test_` 前缀；决策 9 零配置默认行为不变）。"""
+    if not gut_face.get("dirs"):
+        return rel.startswith("tests/") and Path(rel).name.startswith(
+            gut_face.get("prefix") or "test_")
+    from .classify import _classify_in_gut_dir
+
+    return _classify_in_gut_dir(rel, gut_face, gut_excluded) == "test"
 
 
 def _content_universe(root: Path) -> "set[str] | None":
@@ -234,7 +271,8 @@ def _classify_one(root: Path, raw: str, edge_files: set[str],
                   content_fingerprints: "set[str] | None" = None,
                   target_rels: "set[str] | None" = None,
                   content_universe: "set[str] | None" = None,
-                  face_rels: "set[str] | None" = None
+                  face_rels: "set[str] | None" = None,
+                  test_executed: bool = False
                   ) -> tuple[str, str]:
     p = Path(raw)
     if not p.is_absolute():
@@ -255,14 +293,22 @@ def _classify_one(root: Path, raw: str, edge_files: set[str],
                                "feature_changed", "feature_new",
                                "feature_removed")
     name = p.name
-    # 测试车道：`tests/` 根下的 test_*.gd，或基线测试面（tests_face）的
-    # 成员——按成员资格归类（同类扫描：gut 面不在 tests/ 根下的项目，
-    # 删除/修改其测试脚本不得落零副作用车道或 A-14）
-    if (rel.startswith("tests/") and name.startswith("test_")) \
-            or rel in (face_rels or set()):
+    # 测试车道（§SPEC-052）：进重跑面的必须是 GUT 会当测试执行的脚本
+    # （gutconfig dirs × prefix，判据单源 classify）。`tests_face` 里 GUT
+    # 不执行的脚本（辅助 / mock / 探针 / CI——current_tests_face 扫
+    # `tests/` 树全部 .gd）不进重跑面：修改 / 新增 = 仅刷新面绑定
+    # （`test_face_changed`，零重跑）；删除 = 按完整路径 `test_removed`
+    # 剔除（零重跑）。`tests/` 根口径与 `current_tests_face` 的扫描根
+    # 一致（新增面侧文件的检出前提）。
+    if test_executed:
         known = name in known_test_names
         return _path_lifecycle(p, rel, raw, known,
                                "test_changed", "test_new", "test_removed")
+    if rel in (face_rels or set()) or \
+            (rel.startswith("tests/") and p.suffix == ".gd"):
+        if p.is_file():
+            return "test_face_changed", rel
+        return "test_removed", rel
     # C3-R9 退回1 + Owner 裁定：非脚本生产内容（因素表第 1 行"与脚本
     # 同一套逻辑"）——在盘且在指纹：哈希变 = content_changed（增量重跑
     # 静态引用触达面）；已删 = content_removed（第 3 行：剔除指纹与死
@@ -2244,9 +2290,12 @@ def _merged_production_content(root: Path, baseline: dict,
 
 def _merged_tests_face(root: Path, baseline: dict,
                        classes: dict) -> dict:
-    """测试面内容绑定继承 + 变更/新增测试脚本按当前内容重算、删除剔除。"""
+    """测试面内容绑定继承 + 变更/新增测试脚本按当前内容重算、删除剔除。
+    §SPEC-052：面内非 GUT 执行脚本（辅助 / mock）的修改 / 新增走
+    `test_face_changed`——只刷新绑定（零重跑），删除走 `test_removed`。"""
     face = dict(baseline.get("tests_face") or {})
-    for rel in classes.get("test_changed", []) + classes.get("test_new", []):
+    for rel in (classes.get("test_changed", []) + classes.get("test_new", [])
+                + classes.get("test_face_changed", [])):
         p = Path(root) / rel
         if p.is_file():
             face[rel] = sha256_file(p)

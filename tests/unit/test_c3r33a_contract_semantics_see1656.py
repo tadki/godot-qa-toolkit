@@ -339,7 +339,7 @@ def test_spec047_timeout_excluded_partial_command_success(
 
     def _fake_gherkin_section(*_a, **_k):
         inv = _a[5]
-        return inv, set(), set(), None, [], 0.0, None, None
+        return inv, set(), set(), None, [], 0.0, None, None, None
 
     monkeypatch.setattr(inc, "_run_increment_arm", _fake_arm)
     monkeypatch.setattr(inc, "_gherkin_renewal_section",
@@ -437,8 +437,9 @@ def test_spec049_o1_unreadable_map_rebuilds_as_create(tmp_path,
     map_file.write_text("{not json", encoding="utf-8")
     calls = {"build": 0}
 
-    def _fake_build_missing(root, files, timeout_s):
+    def _fake_build_missing(root, files, timeout_s, *, reason=None):
         calls["build"] += 1
+        calls["reason"] = reason
         _write_map(proj, doc)
         return str(map_file)
 

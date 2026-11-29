@@ -160,29 +160,12 @@ def test_spec046c_unknown_path_delete_zero_effect(tmp_path):
     assert classes.get("unknown") == [], classes
 
 
-# ───────────────── 同类扫描（决策 15）：测试车道按成员资格 ─────────────────
-
-def test_scan_test_lane_by_face_membership(tmp_path):
-    """同类扫描钉（决策 15）：GUT 面不在 `tests/` 根下的项目——基线
-    tests_face 成员（如 `qa_tests/test_x.gd`）的删除/修改必须走 test
-    车道（删除 = 剔除判定与边，零重跑），不得落零副作用车道（stale
-    永不自愈）或 A-14 两臂全量。"""
-    import hashlib
-
-    from godot_qa_toolkit.measurement.increment import classify_changes
-
-    proj, doc = _proj_with_content_face(tmp_path)
-    (proj / "qa_tests").mkdir()
-    helper = proj / "qa_tests" / "test_x.gd"
-    helper.write_text("extends GutTest\n", encoding="utf-8")
-    doc["tests_face"]["qa_tests/test_x.gd"] = hashlib.sha256(
-        helper.read_bytes()).hexdigest()
-    helper.unlink()
-    classes = classify_changes(proj, ["qa_tests/test_x.gd"], doc)
-    assert classes.get("test_removed") == ["qa_tests/test_x.gd"], classes
-    assert classes.get("untracked_removed") == [], classes
-    assert classes.get("unknown") == [], classes
-
+# ───────────────── 同类扫描（决策 15）：测试车道成员资格 ─────────────────
+# R-1 复核（§SPEC-052）：本段原「qa_tests 成员资格」测试已撤——其基线是
+# 手写形态（决策 19 违例），且该场景在真实地图不可达（`current_tests_
+# face` 只扫 `tests/` 树，基线里不会有 `qa_tests/…` 键）。测试车道的
+# 成员资格判据（GUT 会执行的脚本）及其对 `tests_face` 侧辅助脚本（mock
+# / 辅助 / 探针 / CI）的处置，见 `test_spec052_test_lane_see1656.py`。
 
 # ───────────────────────── §SPEC-046(d) ─────────────────────────
 

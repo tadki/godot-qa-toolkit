@@ -130,9 +130,12 @@ def _arm_inject_root(root: Path, instrumented_files: dict[str, str],
         abs_p.write_text(text, encoding="utf-8")
 
 def _arm_restore(root: Path, started: dict, backup_dir: Path) -> None:
-    """finally 还原：插桩文件写回原文、created 清单删除、备份目录删除。"""
+    """finally 还原：插桩文件写回原文、created 清单删除、备份目录删除
+    （§SPEC-051：正常删 → 恢复写位强删 → 仍失败具名报）。"""
     for abs_path, original in started["files"].items():
         Path(abs_path).write_text(original, encoding="utf-8")
     for created in started.get("created", []):
         Path(created).unlink(missing_ok=True)
-    shutil.rmtree(backup_dir, ignore_errors=True)
+    from .shadowio import force_rmtree
+
+    force_rmtree(backup_dir, "arm backup")

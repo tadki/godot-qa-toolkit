@@ -69,6 +69,21 @@ from .orchestrator import (
 # 0.5 在中位面上让增量比全脸慢 4.3-5.2 倍，故收紧到 0.05（≈14 脚本，帽内
 # 增量仍 ≤ ~140s，保住 ≥38% 节省且留出噪声带余量）。
 DEFAULT_RERUN_FULL_FACE_RATIO = 0.05
+
+
+def _full_face_failure_cause(report: dict) -> str:
+    """L-A2：从失败全量重建的 report 提取臂门原因（具名文案对准实际
+    原因，不再留给下游 load 误报 `attribution map missing arms.gut_full`）。"""
+    causes: list[str] = []
+    for arm in report.get("arms") or []:
+        if isinstance(arm, dict) and arm.get("state") not in (
+                "valid", "disabled", None):
+            causes.append(f"{arm.get('arm')}: {arm.get('invalid_reason')}")
+    if causes:
+        return "; ".join(causes)
+    err = (report.get("error") or report.get("summary", {}).get("error")
+           if isinstance(report.get("summary"), dict) else None)
+    return str(err or "measurement reported failure without an arm reason")
 # SEE-1631 §SPEC-016：gherkin 臂自身的重跑比例上限（与 gut_full 同语义的
 # 经济性闸——重跑面超过基线 feature 数 × cap 时，整臂全脸回退更便宜）。
 # 校准基准待 KOL 复测由 Owner 判定；初值沿用 gut 侧实测口径。
@@ -213,6 +228,10 @@ def _is_gut_executed(rel: str, gut_face: dict,
     """rel 是否 GUT 会当测试执行的脚本（§SPEC-052 测试车道成员资格）。
     未配 gutconfig（dirs 空）→ 沿用既有零配置默认判据（`tests/` 树
     `test_` 前缀；决策 9 零配置默认行为不变）。"""
+    # L-R：只收 `.gd` 脚本——gut 目录下 `test_` 开头的非脚本文件
+    # （如 `test_x.tscn`）不是 GUT 会执行的测试。
+    if rel.rsplit(".", 1)[-1] != "gd":
+        return False
     if not gut_face.get("dirs"):
         return rel.startswith("tests/") and Path(rel).name.startswith(
             gut_face.get("prefix") or "test_")
@@ -1209,7 +1228,7 @@ def _gherkin_rerun_surface(root: Path, invalidation: dict,
 
 def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
                      recipe: dict, causal: bool, timeout_s: int
-                     ) -> "tuple[dict | None, list[dict], float, str | None]":
+                     ) -> "tuple[dict | None, list[dict], float, str | None, dict | None]":
     """gherkin 腿调用。C3-R31（决策 25/§SPEC-039）：腿失败（预检 / 编译 /
     适配器 / suite 一族——全量重建会记该臂 invalid 的同一族；
     C3-R32/C-4：补 `MeasurementError`）不抛出、不降级——返回该臂
@@ -1217,7 +1236,7 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
     （GUT 臂原样继承、命令成功、地图回到新鲜）；其余异常原样抛出
     （fail-loud）。"""
     if not gherkin_rerun:
-        return None, [], 0.0, None
+        return None, [], 0.0, None, None
     from .increment_runner import run_gherkin_increment_leg
     from ..coverage.evidence import make_run_uuid
     from ..gherkin.addon import AddonError
@@ -1227,16 +1246,17 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
 
     t_gh = time.monotonic()
     try:
-        fresh_gherkin, gh_executions = run_gherkin_increment_leg(
-            root, sorted(gherkin_rerun), templates, recipe, causal,
-            make_run_uuid(), timeout_s)
+        fresh_gherkin, gh_executions, gh_comparison = \
+            run_gherkin_increment_leg(
+                root, sorted(gherkin_rerun), templates, recipe, causal,
+                make_run_uuid(), timeout_s)
     except (GherkinRunError, SuiteError, AddonError, MeasurementError) as e:
         reason = f"feature arm rebuild failed: {type(e).__name__}: {e}"
         print(f"measure: feature arm invalid — {reason}; GUT arm "
               f"results kept (decision 25: arms decoupled)", file=sys.stderr)
-        return None, [], 0.0, reason
-    return fresh_gherkin, gh_executions, round(time.monotonic() - t_gh, 3), \
-        None
+        return None, [], 0.0, reason, None
+    return fresh_gherkin, gh_executions, \
+        round(time.monotonic() - t_gh, 3), None, gh_comparison
 
 
 def _gherkin_renewal_section(
@@ -1244,7 +1264,7 @@ def _gherkin_renewal_section(
         recipe: dict, classes: dict, invalidation: dict,
         removed: "set[str]", plan: "object",
         timeout_s: int, causal: bool
-        ) -> "tuple[dict, set[str], set[str], dict | None, list[dict], float, dict | None, str | None]":
+        ) -> "tuple[dict, set[str], set[str], dict | None, list[dict], float, dict | None, str | None, dict | None]":
     """gherkin 臂段（C3-R32：按计划执行 feature 臂动作）：
 
     - full：整臂替换——重跑面 = 全部盘上 feature（腿成功即整臂替换，
@@ -1273,13 +1293,13 @@ def _gherkin_renewal_section(
         gherkin_rerun = set()
         gherkin_dropped = _baseline_gherkin_dropped(baseline, classes)
     templates = prepare_attr_templates(root, arm_targets, recipe, causal)
-    fresh_gherkin, gh_executions, gh_exec_s, arm_invalid_reason = \
-        _gherkin_leg_run(root, gherkin_rerun, templates, recipe, causal,
-                         timeout_s)
+    fresh_gherkin, gh_executions, gh_exec_s, arm_invalid_reason, \
+        gh_comparison = _gherkin_leg_run(
+            root, gherkin_rerun, templates, recipe, causal, timeout_s)
     if arm_invalid_reason:
         # C-11：失败轮台账记计划键（`gherkin_rerun` 原样返回）
         return (invalidation, gherkin_rerun, gherkin_dropped, None, [],
-                0.0, None, arm_invalid_reason)
+                0.0, None, arm_invalid_reason, gh_comparison)
     baseline_gherkin = (baseline.get("arms") or {}).get("gherkin")
     if action == "full" and fresh_gherkin is not None:
         # I8：整臂替换——产物 feature 键集 = 盘上键集（腿账逐名重算的
@@ -1297,7 +1317,7 @@ def _gherkin_renewal_section(
                     "gherkin_rerun": sorted(gherkin_rerun),
                     "gherkin_dropped": sorted(gherkin_dropped)}
     return (invalidation, gherkin_rerun, gherkin_dropped, fresh_gherkin,
-            gh_executions, gh_exec_s, merged_gherkin, None)
+            gh_executions, gh_exec_s, merged_gherkin, None, gh_comparison)
 
 
 def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
@@ -1308,7 +1328,8 @@ def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
                          gherkin_rerun: set, gherkin_dropped: set,
                          merged: dict, merged_gherkin: "dict | None",
                          legacy_families: dict,
-                         arm_invalid_reason: "str | None"
+                         arm_invalid_reason: "str | None",
+                         gh_comparison: "dict | None" = None
                          ) -> "tuple[dict | None, list]":
     """§SPEC-025 verdict 合并（零行为搬动）：重跑身份按新执行结果重算
     （脚本级执行账 out 解析失败名），未重跑身份原样继承，删除剔除。
@@ -1327,7 +1348,8 @@ def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
         legacy_families=legacy_families,
         gherkin_identities=sorted(
             k for k in ((merged_gherkin or {}).get("test_to_lines") or {})
-            if _gherkin_feature_of(str(k)) in gherkin_rerun))
+            if _gherkin_feature_of(str(k)) in gherkin_rerun),
+        gh_comparison=gh_comparison)
     if arm_invalid_reason:
         # C3-R31（决策 25/§SPEC-039）：feature 臂 invalid——其判定行
         # 不出场（GUT 臂判定与 arms_state 原样继承）。
@@ -1403,8 +1425,8 @@ def _run_attribution_increment_locked(
     # gut_full 同粒度），其余 feature 原样继承；templates 为 attr 模板
     # （与 gut 重跑同一插桩文本单源）。
     invalidation, gherkin_rerun, gherkin_dropped, fresh_gherkin, \
-        gh_executions, gh_exec_s, merged_gherkin, arm_invalid_reason = \
-        _gherkin_renewal_section(
+        gh_executions, gh_exec_s, merged_gherkin, arm_invalid_reason, \
+        gh_comparison = _gherkin_renewal_section(
             baseline, root, arm_targets, recipe, classes, invalidation,
             removed, plan, timeout_s, attribution_causal)
     # SEE-1631 §SPEC-025：verdict 表守恒——重跑身份按新执行结果重算
@@ -1413,7 +1435,11 @@ def _run_attribution_increment_locked(
         baseline, root, classes, ran, rerun, invalidation["dropped"],
         removed, fresh_gherkin, gh_executions, gherkin_rerun,
         gherkin_dropped, merged, merged_gherkin, legacy_families,
-        arm_invalid_reason)
+        arm_invalid_reason, gh_comparison=gh_comparison)
+    # §SPEC-050 GUT 腿对照：基线绿、本轮红的脚本多跑一次不插桩 GUT
+    # （无新红零额外进程）；对照结果路由 + 台账随产物。
+    gut_cmp, gut_cmp_draft = _gut_leg_uninstrumented(
+        root, recipe, merged_verdicts, baseline, rerun, timeout_s)
     artifact = _build_increment_artifact(
         baseline, merged, recipe, root, classes,
         sorted(rerun), invalidation, since_full, arm_exec_s,
@@ -1422,7 +1448,9 @@ def _run_attribution_increment_locked(
         merged_verdicts=merged_verdicts, merge_collisions=merge_collisions,
         gherkin_arm_full_reason=plan.feature_arm_full_reason,
         gherkin_arm_invalid_reason=arm_invalid_reason,
-        gut_excluded_tests=gut_excluded)
+        gut_excluded_tests=gut_excluded,
+        gh_uninstrumented=gh_comparison, gut_uninstrumented=gut_cmp,
+        suspected_draft=gut_cmp_draft)
     return _increment_emit(root, out_path, artifact, merged, classes, rerun,
                            invalidation, arm_exec_s, t0)
 def _fallback_reason(hash_ok: bool, classes: dict, since_full: int,
@@ -1470,8 +1498,10 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
         block_map_by_rel={rel: it["block_map"]
                           for rel, it in templates.items()},
         fid_by_line_by_rel=fid_by_line_by_rel)
+    from .shadowio import force_rmtree
+
     for xdg in xdg_homes:
-        shutil.rmtree(xdg, ignore_errors=True)
+        force_rmtree(Path(xdg), "increment gut xdg")
     return (round(time.monotonic() - t0, 3), _group_fresh_edges(arm_map),
             results, fid_by_line_by_rel)
 
@@ -1650,11 +1680,10 @@ def _verdict_drop_removed(merged: dict, dropped_scripts: set,
 
 def _is_rerun_timeout(r: dict) -> bool:
     """§SPEC-047：超时是另一种语义（按名排除、旧行判定继承），与「没
-    跑成」分流。`error_kind` 缺席的旧账按 `timed out` 文本判超时。"""
-    err = r.get("error")
-    kind = r.get("error_kind")
-    return bool(kind == "timeout" or (kind is None and err
-                                      and "timed out" in str(err)))
+    跑成」分流。L-P：只看结构化 `error_kind`（产品内唯一生产者
+    `_rerun_one`）；「error 文本含 timed out」的旧分支无产品生产者，
+    已清理。"""
+    return r.get("error_kind") == "timeout"
 
 
 def _rerun_launch_failure(r: dict) -> "dict | None":
@@ -1925,7 +1954,9 @@ def _gherkin_leg_exec_source(fresh_gherkin: "dict | None",
 
 def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
                            gherkin_rerun: set,
-                           identities: "list[str] | None" = None) -> None:
+                           identities: "list[str] | None" = None,
+                           comparison: "dict | None" = None
+                           ) -> "dict | None":
     """gherkin 重跑键（feature_changed/new）：**逐名**按重跑腿**全部**
     执行账判定（多分片/多 rep 任一失败都算失败）——失败名与身份第二段
     **同一命名空间**（编译测试名 `failing_tests`，C3-R27/D3；执行账的
@@ -1941,6 +1972,11 @@ def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
 
     gh_ok = _gherkin_rerun_all_passed(fresh_gherkin)
     failing_tests = _gherkin_failing_tests(fresh_gherkin)
+    # §SPEC-050：对照结果三路路由——green → suspected_intolerant +
+    # 声明草稿；red → 保持红、分类沿基线；no_evidence → 保持红 + 具名披露
+    cmp_green = set((comparison or {}).get("green") or ())
+    cmp_no_ev = set((comparison or {}).get("no_evidence") or ())
+    disclosure: dict = {"draft": [], "no_evidence": sorted(cmp_no_ev)}
     idents = [i for i in (identities or []) if i not in merged] \
         + list(merged)
     for ident in idents:
@@ -1961,11 +1997,24 @@ def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
             merged[ident] = {"verdict": "green"}
             continue
         prior = merged.get(ident) or {}
+        if key in cmp_green:
+            # §SPEC-050：不插桩对照绿 = 疑似插桩不耐受（具名车道 + 声明草稿）
+            merged[ident] = {"verdict": "red",
+                             "classification": "suspected_intolerant",
+                             "script": prior.get("script")
+                             or str(ident).split("::", 1)[0]}
+            disclosure["draft"].append({
+                "script": str(ident).split("::", 1)[0], "name": test_name,
+                "reason": "uninstrumented comparison green while "
+                          "attribution-instrumented red (feature "
+                          "increment leg)"})
+            continue
         cls = (prior.get("classification")
                if prior.get("verdict") == "red" else None) or "new"
         merged[ident] = {"verdict": "red", "classification": cls,
                          "script": prior.get("script")
                          or str(ident).split("::", 1)[0]}
+    return disclosure
 
 
 def _verdict_identity_index(
@@ -2089,7 +2138,8 @@ def _merged_test_verdicts(baseline: dict, executions: list[dict],
                           arm_identities: "list[str] | None" = None,
                           collisions: "list[dict] | None" = None,
                           legacy_families: "dict | None" = None,
-                          gherkin_identities: "list[str] | None" = None
+                          gherkin_identities: "list[str] | None" = None,
+                          gh_comparison: "dict | None" = None
                           ) -> "dict | None":
     """§SPEC-025：增量 verdict 表合并（重跑重算 / 未重跑继承 / 删除剔除）。
 
@@ -2124,7 +2174,8 @@ def _merged_test_verdicts(baseline: dict, executions: list[dict],
                                tests_face, arm_identities)
     if fresh_gherkin is not None:
         _verdict_gherkin_rerun(merged, fresh_gherkin, gherkin_rerun,
-                               identities=gherkin_identities)
+                               identities=gherkin_identities,
+                               comparison=gh_comparison)
     _canonical_verdict_dedup(merged, tests_face, arm_identities, collisions,
                              legacy_families=families)
     return merged
@@ -2194,6 +2245,58 @@ def _gherkin_carry_and_state(baseline: dict, removed: set,
     return carried_gherkin, merged_verdicts, gh_state_out
 
 
+def _feature_leg_draft(gh_comparison: "dict | None",
+                       gh_executions: "list[dict] | None") -> list:
+    """§SPEC-050 feature 腿声明草稿：对照绿 feature 的红场景逐条入草稿
+    （script = gherkin 规范身份段，name = 编译 test 名；与全量路径
+    suspected_intolerance_draft 同构）。"""
+    green = sorted((gh_comparison or {}).get("green") or [])
+    if not green:
+        return []
+    draft: list = []
+    for key in green:
+        for ex in gh_executions or []:
+            for name in ex.get("failing_tests") or []:
+                draft.append({"script": f"gherkin://feature/{key}",
+                              "name": str(name),
+                              "reason": "uninstrumented comparison green "
+                                        "while attribution-instrumented "
+                                        "red (feature increment leg)"})
+    return draft
+
+
+def _gut_leg_uninstrumented(root: Path, recipe: dict, merged_verdicts: dict,
+                            baseline: dict, rerun: set, timeout_s: int
+                            ) -> "tuple[dict, list]":
+    """§SPEC-050 GUT 增量腿对照：重跑后出现「基线绿、本轮红」的测试的
+    脚本，多跑一次不插桩 GUT；不插桩通过的新红测试记
+    `suspected_intolerant`（附声明草稿），其余沿基线或记 new；没有新红的
+    脚本零额外 GUT 进程。返回 (对照结果, 声明草稿)。"""
+    from .increment_runner import (
+        _apply_gut_uninstrumented, run_uninstrumented_gut_scripts,
+    )
+
+    baseline_verdicts = baseline.get("test_verdicts") or {}
+    new_red_scripts: set[str] = set()
+    for ident, entry in (merged_verdicts or {}).items():
+        if entry.get("verdict") != "red":
+            continue
+        base = baseline_verdicts.get(ident) or {}
+        if base.get("verdict") == "red":
+            continue
+        new_red_scripts.add(Path(str(ident).split("::", 1)[0]).name)
+    if not new_red_scripts:
+        return {}, []
+    gut_dirs = list(recipe.get("gut_face", {}).get("dirs") or [])
+    scripts = sorted(new_red_scripts)
+    comparison = run_uninstrumented_gut_scripts(root, gut_dirs, scripts,
+                                                timeout_s)
+    applied = _apply_gut_uninstrumented(merged_verdicts, baseline_verdicts,
+                                        comparison)
+    comparison["suspected"] = applied["suspected"]
+    return comparison, applied["draft"]
+
+
 def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
                               root: Path, classes: dict, rerun_list: list[str],
                               invalidation: dict, since_full: int,
@@ -2206,7 +2309,10 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
                               merge_collisions: "list[dict] | None" = None,
                               gherkin_arm_full_reason: "str | None" = None,
                               gherkin_arm_invalid_reason: "str | None" = None,
-                              gut_excluded_tests: "list[str] | None" = None
+                              gut_excluded_tests: "list[str] | None" = None,
+                              gh_uninstrumented: "dict | None" = None,
+                              gut_uninstrumented: "dict | None" = None,
+                              suspected_draft: "list | None" = None
                               ) -> dict:
     removed = set(classes.get("prod_removed") or [])
     carried_gherkin, merged_verdicts, gh_state_out = \
@@ -2264,6 +2370,10 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
                           if (carried_gherkin or gherkin_arm_invalid_reason)
                           else {})},
         "baseline_failures_meta": baseline.get("baseline_failures_meta"),
+        # §SPEC-050：声明草稿随产物出报告块（空 = 键缺席，与全量路径
+        # suspected_intolerance_draft 同构）
+        **({"suspected_intolerance_draft": suspected_draft}
+           if suspected_draft else {}),
         "notes": list(baseline.get("notes") or []),
         "increment": _increment_ledger(
             baseline, classes, rerun_list, invalidation, since_full,
@@ -2312,6 +2422,11 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
         # 续新作废 / 超时 = 按名排除」，不再是保守记红——披露仅作执行
         # 证据（对应脚本不出判定行或原样继承）
         "rerun_execution_errors": _rerun_error_disclosure(executions),
+        # §SPEC-050：不插桩对照进两条增量腿（键名 Bachi 定；空对照键缺席）
+        **({"gherkin_uninstrumented": gh_uninstrumented}
+           if gh_uninstrumented else {}),
+        **({"gut_uninstrumented": gut_uninstrumented}
+           if gut_uninstrumented else {}),
     }
 
 def _merged_production_content(root: Path, baseline: dict,
@@ -2407,6 +2522,15 @@ def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
                            timeout_s=timeout_s, test_attribution=True,
                            attribution_causal=causal,
                            attribution_out=str(out_path))
+    # L-A2：失败全量重建（坏脚本 / 超时分片等）→ 具名错误指向臂门原因，
+    # 不再落成下游 `attribution map missing arms.gut_full` 的文案错位
+    # （report ok=False 或产物缺有效臂 = 重建没成立，fail-loud、旧图不变）。
+    if not report.get("ok"):
+        from ..mutation.truth_select import MutationSelectionError
+
+        cause = _full_face_failure_cause(report)
+        raise MutationSelectionError(
+            f"fallback full-face rebuild failed: {cause}")
     artifact_path = Path(out_path)
     if artifact_path.is_file():
         artifact = json.loads(artifact_path.read_text(encoding="utf-8"))

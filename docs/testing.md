@@ -37,23 +37,23 @@ M1 落地）。规则变了就同一 PR 改代码和本文；两者不一致时�
 
 ```bash
 # 快车道（默认）：不需要 Godot
-PYTHONPATH="$PWD/src" python -m pytest tests/
+PYTHONPATH="$PWD/src" python3 -m pytest tests/
 
 # 真机组：单个文件，或整组
-PYTHONPATH="$PWD/src" python -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
-PYTHONPATH="$PWD/src" python -m pytest tests/ -m real_godot
+PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 
 # 静态 lint 门单独跑
-PYTHONPATH="$PWD/src" python -m pytest tests/unit/test_atomization_lint_see1658.py
+PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py
 
 # 三向收集对账：前两行相加等于全部用例；第一行与第三行应相同
-PYTHONPATH="$PWD/src" python -m pytest tests/ --collect-only -v | tail -1
-PYTHONPATH="$PWD/src" python -m pytest tests/ -m real_godot --collect-only -v | tail -1
-PYTHONPATH="$PWD/src" python -m pytest tests/ -m "not real_godot" --collect-only -v | tail -1
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ --collect-only -v | tail -1
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot --collect-only -v | tail -1
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m "not real_godot" --collect-only -v | tail -1
 
 # 看没有引擎时的行为：预期全部 errors、退出码 1，报 real godot binary unavailable
 GQT_GODOT_BIN=/nonexistent/godot PYTHONPATH="$PWD/src" \
-  python -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
+  python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
 ```
 
 ## 静态 lint 门

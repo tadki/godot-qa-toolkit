@@ -78,6 +78,38 @@ def test_s1_marked_real_godot_count_pinned():
         "（改数须同 PR 改 MARKED_COUNT_PIN）；\n" + str(per_file))
 
 
+def test_s1b_unregistered_marker_fails_under_strict_markers():
+    """S1b（SEE-1658 §SPEC-004）：严格 marker 行为探针——未注册
+    marker 必须让 pytest 收集期直接报错（--strict-markers 真生效，
+    不是名义检查）。探针文件写进 tests/ 树内使 pyproject 的
+    rootdir 配置生效，跑完即删；带未注册 marker 不计入 S1 钉死值。"""
+    import subprocess
+    import sys
+
+    probe = TESTS_DIR / "unit" / "test_see1658_strict_probe_tmp.py"
+    assert not probe.exists(), f"探针文件残留：{probe}"
+    probe.write_text(
+        "import pytest\n\n\n"
+        "@pytest.mark.gqt_see1658_unknown_probe\n"
+        "def test_unknown_marker_probe():\n"
+        "    assert True\n",
+        encoding="utf-8")
+    try:
+        r = subprocess.run(
+            [sys.executable, "-m", "pytest",
+             "tests/unit/test_see1658_strict_probe_tmp.py",
+             "--collect-only", "-q", "-p", "no:cacheprovider"],
+            capture_output=True, text=True, timeout=120,
+            cwd=str(TESTS_DIR.parent))
+    finally:
+        probe.unlink(missing_ok=True)
+    combined = (r.stdout or "") + (r.stderr or "")
+    assert r.returncode != 0, (
+        "未注册 marker 未被拒绝——--strict-markers 未生效\n" + combined)
+    assert "gqt_see1658_unknown_probe" in combined, (
+        "收集失败原因与未注册 marker 无关：\n" + combined)
+
+
 # ─────────────────────────────── S2 ───────────────────────────────
 
 

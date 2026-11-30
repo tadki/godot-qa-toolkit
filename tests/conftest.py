@@ -17,9 +17,9 @@ sys.path.insert(0, str(Path(__file__).parent / "unit"))
 
 def pytest_configure(config: pytest.Config) -> None:
     """SEE-1658 §SPEC-004：注册 real_godot marker；默认只跑快车道
-    （用户显式传 -m 时尊重用户选择）。--strict-markers 的 ini 行
-    属 pyproject（F1 改动限定 tests/ 内），由 lint S1 以等价检查
-    覆盖（所有用到的 marker 必须已注册）。
+    （用户显式传 -m 时尊重用户选择）。--strict-markers 已在
+    pyproject addopts 开启（F2）：未注册 marker 收集期直接报错，
+    行为由 lint S1b 探针真实覆盖。
 
     注意：本定义遮蔽了 `from tests.bdd.plugin import *` 带入的
     pytest_configure（内含 bdd 报告面 initialize）——必须在同处

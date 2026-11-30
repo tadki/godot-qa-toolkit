@@ -40,5 +40,9 @@ testpaths = ["tests"]
 # honouring a stale `__editable__` egg-link that may root at a *different*
 # worktree on a multi-workdir box, which would make pytest spuriously fail.
 # Belt #2 is the PYTHONPATH convention documented in README.
-addopts = "-q --import-mode=importlib"
+addopts = "-q --import-mode=importlib --strict-markers"
+# SEE-1658 §SPEC-004: strict markers on by default — an unregistered
+# marker fails collection instead of warning. real_godot is registered
+# in tests/conftest.py; lint case S1b (test_atomization_lint_see1658)
+# probes the behavior with an unknown-marker subprocess run.
 bdd_features_base_dir = "."

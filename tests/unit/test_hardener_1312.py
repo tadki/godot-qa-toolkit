@@ -319,6 +319,10 @@ class TestH5SuspectGatesOk:
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
         assert result["summary"].get("suspect", 0) > 0
         assert result["summary"].get("survived", 0) == 0
+        # §SPEC-059g（FR-7）：恢复被放宽的端到端断言——suspect>0 ⇒
+        # ok=false 的门在「无收尾汇总」反例上同样被本测守着
+        # （产品门在 mutation/reporting.py 的 suspect 汇出处）。
+        assert result["ok"] is False, "suspect>0 must gate ok=false"
 
 
 class TestH6BudgetZeroNoBaseline:

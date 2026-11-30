@@ -28,8 +28,9 @@ from pathlib import Path
 _TOOLKIT_ROOT_ENV = "GQT_TOOLKIT_ROOT"
 
 _FIX_HINT = (
-    "gqt 安装与当前工作树错配。修复：在 gqt 检出根运行 scripts/install.sh "
-    "（gitlink/HEAD 更新后也须重跑一次）；独立安装场景先设置 "
+    "gqt 安装与当前检出错配。修复：在你要使用的 gqt 检出根运行 "
+    "scripts/install.sh（把 editable 安装指到该树；发版或依赖 / 入口点变化后"
+    "也须重跑一次以刷新安装元数据）；独立安装场景先设置 "
     "GQT_TOOLKIT_ROOT=<gqt检出根> 再次自检。详见 scripts/install.sh 注释。"
 )
 

@@ -255,16 +255,17 @@ def run_mutation_files(
     if plan_errors and not dry_run:
         # SEE-1623 M7：信封归一——plan 只在 summary（顶层 plan/error 键
         # 撤销），failures 恒在场（§SPEC-1312 flat 契约）。
+        failures = []
+        for p in plan_errors:
+            evidence_json = json.dumps(p["evidence"], ensure_ascii=False)
+            failures.append({"reason": f"{p['code']}: {evidence_json}"})
         return {"tool": "mutation", "ok": False,
                 "summary": {"error": "plan_blocked", "plan": plan},
                 "results": [{"file": f, "ok": False,
                              "summary": {"error": "plan_blocked",
                                          "plan": plan}}
                             for f in files],
-                "failures": [{"reason": f"{p['code']}: "
-                              f"{json.dumps(p['evidence'],
-                                            ensure_ascii=False)}"}
-                             for p in plan_errors]}
+                "failures": failures}
     if dry_run:
         return _run_mutation_files_impl(
             files, project_root, budget=budget, timeout_s=timeout_s,

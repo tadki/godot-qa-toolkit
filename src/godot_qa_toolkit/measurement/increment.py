@@ -1299,7 +1299,14 @@ def _gherkin_renewal_section(
         gh_comparison = _gherkin_leg_run(
             root, gherkin_rerun, templates, recipe, causal, timeout_s)
     if arm_invalid_reason:
-        # C-11：失败轮台账记计划键（`gherkin_rerun` 原样返回）
+        # C-11：失败轮台账记计划键（`gherkin_rerun` 原样返回）。
+        # §SPEC-059e（FR-5）：早退前同样把两个计划键并进 `invalidation`
+        # ——`_increment_ledger` 从 invalidation 取
+        # `gherkin_rerun` / `gherkin_dropped`（此前只在成功路径并键，
+        # 失败轮的落盘台账是 `[]`，C-11 的审计面只在返回值上成立）。
+        invalidation = {**invalidation,
+                        "gherkin_rerun": sorted(gherkin_rerun),
+                        "gherkin_dropped": sorted(gherkin_dropped)}
         return (invalidation, gherkin_rerun, gherkin_dropped, None, [],
                 0.0, None, arm_invalid_reason, gh_comparison)
     baseline_gherkin = (baseline.get("arms") or {}).get("gherkin")

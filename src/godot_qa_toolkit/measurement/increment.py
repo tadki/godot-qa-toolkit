@@ -1332,7 +1332,7 @@ def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
                          legacy_families: dict,
                          arm_invalid_reason: "str | None",
                          gh_comparison: "dict | None" = None
-                         ) -> "tuple[dict | None, list]":
+                         ) -> "tuple[dict | None, list, dict]":
     """§SPEC-025 verdict 合并（零行为搬动）：重跑身份按新执行结果重算
     （脚本级执行账 out 解析失败名），未重跑身份原样继承，删除剔除。
     C3-R6：新测试身份补表需要**合并后**的 tests_face（新文件的完整
@@ -1340,6 +1340,7 @@ def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
     merge_collisions)。"""
     face_after = _merged_tests_face(root, baseline, classes)
     merge_collisions: list = []
+    gh_disclosure: dict = {}
     merged_verdicts = _merged_test_verdicts(
         baseline, executions or [], rerun, dropped, removed,
         _gherkin_leg_exec_source(fresh_gherkin, gh_executions),
@@ -1351,14 +1352,14 @@ def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
         gherkin_identities=sorted(
             k for k in ((merged_gherkin or {}).get("test_to_lines") or {})
             if _gherkin_feature_of(str(k)) in gherkin_rerun),
-        gh_comparison=gh_comparison)
+        gh_comparison=gh_comparison, gh_disclosure_out=gh_disclosure)
     if arm_invalid_reason:
         # C3-R31（决策 25/§SPEC-039）：feature 臂 invalid——其判定行
         # 不出场（GUT 臂判定与 arms_state 原样继承）。
         merged_verdicts = {
             k: v for k, v in (merged_verdicts or {}).items()
             if not str(k).startswith("gherkin://")}
-    return merged_verdicts, merge_collisions
+    return merged_verdicts, merge_collisions, gh_disclosure
 
 
 def _run_attribution_increment_locked(
@@ -1433,7 +1434,7 @@ def _run_attribution_increment_locked(
             removed, plan, timeout_s, attribution_causal)
     # SEE-1631 §SPEC-025：verdict 表守恒——重跑身份按新执行结果重算
     # （脚本级执行账 out 解析失败名），未重跑身份原样继承，删除剔除。
-    merged_verdicts, merge_collisions = _merge_plan_verdicts(
+    merged_verdicts, merge_collisions, gh_disclosure = _merge_plan_verdicts(
         baseline, root, classes, ran, rerun, invalidation["dropped"],
         removed, fresh_gherkin, gh_executions, gherkin_rerun,
         gherkin_dropped, merged, merged_gherkin, legacy_families,
@@ -1442,6 +1443,11 @@ def _run_attribution_increment_locked(
     # （无新红零额外进程）；对照结果路由 + 台账随产物。
     gut_cmp, gut_cmp_draft = _gut_leg_uninstrumented(
         root, recipe, merged_verdicts, baseline, rerun, timeout_s)
+    # §SPEC-057：feature 腿对照绿的声明草稿经 `_verdict_gherkin_rerun`
+    # 的 disclosure 接上（此前调用点丢弃返回值 → 草稿缺席）；两腿同轮
+    # 都有草稿时合在同一 `suspected_intolerance_draft` 键下。
+    suspected_draft = list(gut_cmp_draft or []) + \
+        list(gh_disclosure.get("draft") or [])
     artifact = _build_increment_artifact(
         baseline, merged, recipe, root, classes,
         sorted(rerun), invalidation, since_full, arm_exec_s,
@@ -1452,7 +1458,7 @@ def _run_attribution_increment_locked(
         gherkin_arm_invalid_reason=arm_invalid_reason,
         gut_excluded_tests=gut_excluded,
         gh_uninstrumented=gh_comparison, gut_uninstrumented=gut_cmp,
-        suspected_draft=gut_cmp_draft)
+        suspected_draft=suspected_draft)
     return _increment_emit(root, out_path, artifact, merged, classes, rerun,
                            invalidation, arm_exec_s, t0)
 def _fallback_reason(hash_ok: bool, classes: dict, since_full: int,
@@ -2154,7 +2160,8 @@ def _merged_test_verdicts(baseline: dict, executions: list[dict],
                           collisions: "list[dict] | None" = None,
                           legacy_families: "dict | None" = None,
                           gherkin_identities: "list[str] | None" = None,
-                          gh_comparison: "dict | None" = None
+                          gh_comparison: "dict | None" = None,
+                          gh_disclosure_out: "dict | None" = None
                           ) -> "dict | None":
     """§SPEC-025：增量 verdict 表合并（重跑重算 / 未重跑继承 / 删除剔除）。
 
@@ -2188,9 +2195,13 @@ def _merged_test_verdicts(baseline: dict, executions: list[dict],
     _verdict_add_new_identities(merged, per_script, rerun_scripts,
                                tests_face, arm_identities)
     if fresh_gherkin is not None:
-        _verdict_gherkin_rerun(merged, fresh_gherkin, gherkin_rerun,
-                               identities=gherkin_identities,
-                               comparison=gh_comparison)
+        gh_disclosure = _verdict_gherkin_rerun(
+            merged, fresh_gherkin, gherkin_rerun,
+            identities=gherkin_identities, comparison=gh_comparison)
+        if gh_disclosure_out is not None:
+            # §SPEC-057：对照绿 feature 的红场景声明草稿经此接上产物
+            # （此前调用点丢弃返回值 → suspected_intolerance_draft 缺席）
+            gh_disclosure_out.update(gh_disclosure)
     _canonical_verdict_dedup(merged, tests_face, arm_identities, collisions,
                              legacy_families=families)
     return merged
@@ -2258,26 +2269,6 @@ def _gherkin_carry_and_state(baseline: dict, removed: set,
         whole_arm=bool(gherkin_arm_full_reason and not gherkin_arm_invalid_reason
                        and carried_gherkin))
     return carried_gherkin, merged_verdicts, gh_state_out
-
-
-def _feature_leg_draft(gh_comparison: "dict | None",
-                       gh_executions: "list[dict] | None") -> list:
-    """§SPEC-050 feature 腿声明草稿：对照绿 feature 的红场景逐条入草稿
-    （script = gherkin 规范身份段，name = 编译 test 名；与全量路径
-    suspected_intolerance_draft 同构）。"""
-    green = sorted((gh_comparison or {}).get("green") or [])
-    if not green:
-        return []
-    draft: list = []
-    for key in green:
-        for ex in gh_executions or []:
-            for name in ex.get("failing_tests") or []:
-                draft.append({"script": f"gherkin://feature/{key}",
-                              "name": str(name),
-                              "reason": "uninstrumented comparison green "
-                                        "while attribution-instrumented "
-                                        "red (feature increment leg)"})
-    return draft
 
 
 def _gut_leg_uninstrumented(root: Path, recipe: dict, merged_verdicts: dict,

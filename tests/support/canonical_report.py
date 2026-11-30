@@ -113,5 +113,3 @@ class FakeGodot:
                 self.stdout = out
                 self.stderr = err
         return R(self.returncode, self.stderr_text, flow)
-
-

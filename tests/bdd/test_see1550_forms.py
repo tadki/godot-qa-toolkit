@@ -5,8 +5,9 @@ preload、autoload、class_name、内部类、PackedScene 场景脚本、启动�
 orphan 负对照。7 个目标形态 mutant 必须 killed；orphan survived 且披露
 疑似孤儿（unreachable 不进 verdict——诊断披露面）。
 
-环境守卫（CI 无引擎 → 模块级 skip，非红）：
-- Godot 二进制：GQT_GODOT_BIN 或 PATH（``shutil.which``）；
+真机组（SEE-1658 §SPEC-004）：本文件全部用例带 real_godot marker，默认
+快车道自动反选；无引擎时 require_real_godot 具名失败（不 skip）。
+- Godot 二进制：GQT_GODOT_BIN 或 PATH（tests/support.real_godot 单源探测）；
 - GUT addon 源：``GQT_FORMS_GUT_DIR`` 或本机 KOL 检出约定路径（只读拷贝源）。
 """
 
@@ -36,6 +37,7 @@ pytestmark = pytest.mark.real_godot  # SEE-1658 §SPEC-004
 from tests.support.real_godot import gut_addon_src  # noqa: E402 — S6/S7 单源
 
 
+@pytest.fixture(scope="session")
 def forms_project(tmp_path_factory):
     """组装 fixture 项目：模板 + GUT addon 拷贝 + headless --import 引导。"""
     proj = tmp_path_factory.mktemp("see1550_forms") / "proj"

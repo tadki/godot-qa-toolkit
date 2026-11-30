@@ -545,9 +545,13 @@ def _measure_stage(root, target_files, recipe_hash, block_compress,
     if evidence_dir is not None:
         evidence_dir.mkdir(parents=True, exist_ok=True)
     recovered = _recover_stale_backups(root)
+    # SEE-1665 §SPEC-011：扫描面 = 项目生产面（`gd_universe`，随
+    # `.gqt-scope.json` 规则）——不是本次 target_files；非本次目标的生产
+    # 文件里残留同样被具名拒绝。
     from .backup import require_no_probe_residue
+    from .classify import gd_universe
     require_no_probe_residue(
-        root, target_files,
+        root, gd_universe(root),
         hook_relpaths=(_FLUSHER_RELPATH, _PRE_HOOK_RELPATH,
                        _ATTR_CTX_RELPATH),
         recovered=recovered)

@@ -83,9 +83,10 @@ def test_pending_owned_suite_survives_clean_and_is_disclosed(tmp_path):
     assert any(pending.name in p for p in kept)
 
 
-def test_stale_tool_products_with_matching_manifest_are_removed(tmp_path):
-    """上一个 key 的产物（受有效 manifest 哈希绑定、哈希仍匹配）在重编译
-    其它 key 时被清理——防陈旧生成物残留的既有语义，但只删能确认归属的。"""
+def test_stale_tool_products_with_ownership_markers_are_removed(tmp_path):
+    """上一个 key 的产物（带本工具归属内容标识：ops_version IR / 生成头 /
+    manifest schema）在重编译其它 key 时被清理——防陈旧生成物残留的既有
+    语义，但只删能由内容标识确认归属的。"""
     project = make_addon_project(tmp_path, features={
         "demo": FEATURE, "second": SECOND_FEATURE})
     for stem in ("demo", "second"):
@@ -105,17 +106,17 @@ def test_stale_tool_products_with_matching_manifest_are_removed(tmp_path):
 
 
 def test_unconfirmable_files_kept_and_disclosed(tmp_path):
-    """无法确认归属（无 manifest 绑定 / 哈希失配）的文件一律保留并在
+    """无法由内容标识确认归属（无本工具归属标识）的文件一律保留并在
     clean 报告具名披露——具名拒绝而不是删。"""
     project = make_addon_project(tmp_path, features={
         "demo": FEATURE, "second": SECOND_FEATURE})
     for stem in ("demo", "second"):
         s, e = _compile(project, stem)
         assert e is None
-    # second 的 ir 被调用方改写 → 哈希与 manifest 绑定失配 → 不可确认
+    # second 的 ir 被调用方改写 → 失去本工具归属标识 → 不可确认
     second_ir = project / "gherkin" / "ir" / "second.json"
     second_ir.write_text('{"caller": true}\n', encoding="utf-8")
-    # 无 manifest 绑定的陌生文件
+    # 无归属标识的陌生文件
     stray = project / "gherkin" / "generated" / "stray.txt"
     stray.write_text("mystery\n", encoding="utf-8")
     report: dict = {}
@@ -154,6 +155,44 @@ def test_tool_generated_products_identified_by_generator_header(tmp_path):
     s3, e3 = _compile(project2, "demo")
     assert e3 is None
     assert not orphan2.exists()
+
+
+def test_cli_multi_key_consecutive_compiles_exit0_single_json(tmp_path):
+    """§SPEC-011①（复核退回项 1）：同一项目连续 `compile --write` 两个
+    不同 key——每次都 exit 0、stdout 恰好一个 JSON；`summary.clean.removed`
+    列出被清理的上一个 key 旧产物，且路径形态统一为项目根相对字符串
+    （json 可序列化，不随 --project-root 写法漂移）。走真实 CLI 入口。"""
+    import io
+    import json as _json
+    from contextlib import redirect_stdout
+
+    from godot_qa_toolkit.cli import build_parser
+
+    project = make_addon_project(tmp_path, features={
+        "demo": FEATURE, "second": SECOND_FEATURE})
+    removed_by_run: "list[list[str]]" = []
+    for stem in ("demo", "second", "demo"):
+        src = (project / "addons" / "gqt_gherkin" / "features"
+               / f"{stem}.feature")
+        parser = build_parser()
+        args = parser.parse_args([
+            "gherkin", "compile", str(src),
+            "--project-root", str(project), "--write"])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = args.func(args)
+        assert code == 0, buf.getvalue()
+        doc = _json.loads(buf.getvalue())  # 恰好一个 JSON：解析失败即红
+        assert doc["ok"] is True
+        clean = doc["summary"]["clean"]
+        for entry in (clean["removed"] + clean["kept_unowned"]
+                      + clean["kept_owned_suites"]):
+            assert isinstance(entry, str), repr(entry)
+            assert not entry.startswith("/"), entry  # 项目根相对形态
+        removed_by_run.append(clean["removed"])
+    # 第二次（second）清掉 demo 的旧产物；第三次（demo）清掉 second 的
+    assert any("demo.json" in p for p in removed_by_run[1])
+    assert any("second.json" in p for p in removed_by_run[2])
 
 
 def test_write_failure_leaves_previous_artifacts_byte_identical(tmp_path):

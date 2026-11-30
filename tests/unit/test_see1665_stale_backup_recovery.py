@@ -271,6 +271,33 @@ def test_measure_stage_detection_precedes_prepare(tmp_path, monkeypatch):
     assert "autoload/a.gd" in str(ei.value)
 
 
+def test_residue_outside_targets_named_refused(tmp_path, monkeypatch):
+    """§SPEC-011②（复核退回项 2）：扫描面 = 项目生产面——无可信备份、
+    钩子文件已被清掉，残留只在**非本次目标**的生产文件里时，测量入口
+    仍具名失败并列出该文件（绝不放行带残留插桩）。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+    clean_face = root / "autoload" / "a.gd"
+    clean_face.parent.mkdir(parents=True)
+    clean_face.write_text("extends Node\nfunc fire() -> void:\n\tpass\n",
+                          encoding="utf-8")
+    polluted = root / "other.gd"
+    polluted.write_text(f"extends Node\n\t{RESIDUE_MARK}7()\n",
+                        encoding="utf-8")
+    # 本次目标 = autoload/（不含 other.gd）；无钩子残留（已被清掉）
+
+    def _fail_prepare(*a, **k):
+        raise AssertionError("_prepare_targets must not run on residue")
+
+    monkeypatch.setattr(orchestrator, "_prepare_targets", _fail_prepare)
+    monkeypatch.setattr(orchestrator, "_recover_stale_backups",
+                        lambda _root: 0)
+    with pytest.raises(MeasurementError) as ei:
+        orchestrator._measure_stage(
+            root, ["autoload"], "rh", True, False, False, None, None)
+    assert "other.gd" in str(ei.value)
+
+
 # ---------- 臂舞台备份落点 ----------
 
 def test_arm_stage_backup_dir_lives_in_tree(tmp_path):
@@ -292,3 +319,71 @@ def test_arm_stage_backup_dir_lives_in_tree(tmp_path):
     record = json.loads((backup_dir / "started.json")
                         .read_text(encoding="utf-8"))
     assert record["project_root"] == str(root)
+
+
+# ---------- 增量腿恢复走廊（§SPEC-011③） ----------
+
+def test_increment_leg_leaves_recoverable_started_record(tmp_path):
+    """gut 增量腿的 started 记录与臂同走廊：记录落 per-uid 私有备份根；
+    模拟被杀现场（生产文件被改写 + 钩子已写）后，`_recover_stale_backups`
+    恢复原文、删除钩子、清记录目录。"""
+    from godot_qa_toolkit.measurement import increment_runner
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    target = root / "autoload" / "a.gd"
+    target.parent.mkdir(parents=True)
+    original = "extends Node\nfunc fire() -> void:\n\tpass\n"
+    target.write_text(original, encoding="utf-8")
+    hook_rel = "addons/gqt_cov_flusher.gd"
+    started_files = {str(target): original}
+    hook_files = [(hook_rel, "# flusher\n")]
+    backup_dir = increment_runner._increment_backup_stage(
+        root, started_files, hook_files, "incr-uuid-0001")
+    assert backup_dir.parent == _base_for(root)
+    # 被杀现场：生产文件带探针 + 钩子在场（记录已在盘上）
+    target.write_text(original + f"\tif {RESIDUE_MARK}0():\n\t\tpass\n",
+                      encoding="utf-8")
+    hook_abs = root / hook_rel
+    hook_abs.parent.mkdir(parents=True, exist_ok=True)
+    hook_abs.write_text("# flusher\n", encoding="utf-8")
+    assert _recover_stale_backups(root) == 1
+    assert target.read_text(encoding="utf-8") == original
+    assert not hook_abs.exists()
+    assert not backup_dir.exists()
+
+
+def test_execute_rerun_scripts_cleans_record_on_success(
+        tmp_path, monkeypatch):
+    """gut 增量腿成功路径：插桩写入前落 started 记录，finally 恢复原文、
+    清钩子、删除记录目录（零残留）。"""
+    from godot_qa_toolkit.measurement import increment_runner
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    target = root / "autoload" / "a.gd"
+    target.parent.mkdir(parents=True)
+    original = "extends Node\nfunc fire() -> void:\n\tpass\n"
+    target.write_text(original, encoding="utf-8")
+    templates = {
+        "autoload/a.gd": {
+            "abs": str(target), "src": original,
+            "template": "extends Node\nfunc fire() -> void:\n\tpass\n",
+        },
+    }
+    seen = {"record_on_disk": False}
+
+    def fake_rerun_one(r, name, args_head, timeout_s, xdg):
+        base = _base_for(r)
+        seen["record_on_disk"] = any(p.is_dir() for p in base.iterdir()) \
+            if base.is_dir() else False
+        return {"script": name, "rc": 0, "out": "", "error": None}
+
+    monkeypatch.setattr(increment_runner, "_rerun_one", fake_rerun_one)
+    results, _xdg = increment_runner.execute_rerun_scripts(
+        root, [], ["test_a"], 30, templates, False, "incr-uuid-0002")
+    assert results and results[0]["rc"] == 0
+    assert seen["record_on_disk"] is True  # GUT 运行期间记录在盘（可恢复）
+    assert target.read_text(encoding="utf-8") == original
+    base = _base_for(root)
+    assert not base.is_dir() or list(base.iterdir()) == []

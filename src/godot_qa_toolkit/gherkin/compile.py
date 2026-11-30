@@ -748,6 +748,15 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
         clean_report.setdefault("removed", [])
         clean_report.setdefault("kept_unowned", [])
         clean_report.setdefault("kept_owned_suites", [])
+
+    def _report_path(p: Path) -> str:
+        # SEE-1665 §SPEC-011：披露值一律项目根相对 posix 字符串——
+        # json 可序列化，且形态不随 --project-root 写法漂移。
+        try:
+            return p.relative_to(root).as_posix()
+        except ValueError:
+            return p.as_posix()
+
     products = {
         ir_rel: ir_json,
         gd_rel: gd,
@@ -765,14 +774,14 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
             try:
                 victim.unlink()
                 if clean_report is not None:
-                    clean_report["removed"].append(victim)
+                    clean_report["removed"].append(_report_path(victim))
             except OSError as e:
                 if clean_report is not None:
                     clean_report["kept_unowned"].append(
-                        f"{victim} (cleanup failed: {e})")
+                        f"{_report_path(victim)} (cleanup failed: {e})")
         if clean_report is not None:
             clean_report["kept_unowned"].extend(
-                str(p) for p in plan["kept_unowned"])
+                _report_path(p) for p in plan["kept_unowned"])
             clean_report["kept_owned_suites"].extend(
-                str(p) for p in plan["kept_owned_suites"])
+                _report_path(p) for p in plan["kept_owned_suites"])
     return suite, None

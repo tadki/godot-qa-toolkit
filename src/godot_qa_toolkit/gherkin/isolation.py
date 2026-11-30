@@ -55,6 +55,12 @@ def _unc_path(path: str, distro: str) -> str:
 
 _PID_TAGGED_SUFFIX_RE = r"-(\d+)-[A-Za-z0-9_.-]+$"
 
+# mutate batch 通道专用的 IR 投喂变量（§SPEC-014①）：只允许经 `env_extra`
+# 显式投喂——`isolated_godot_env()` 默认从父环境剥离，普通 `gherkin run` /
+# 私有套件 / validator / measure gherkin 臂不受父环境影响（三件哈希绑定
+# 不可被环境变量绕过）。
+IR_OVERRIDE_ENV = "GQT_GHERKIN_IR_OVERRIDE"
+
 
 def _sweep_pid_tagged_dirs(base_dir: Path, prefix: str) -> None:
     """启动清扫共用实现（SEE-1665 §SPEC-012② 收敛）：回收
@@ -94,7 +100,10 @@ def isolated_godot_env():
     """产出一份一次性隔离环境变量；退出时整目录销毁。
 
     SEE-1665：根名带 pid 标记（`gqt-godot-iso-<pid>-<token>`），进入时
-    先清扫 pid 已死的陈旧根（外部终止时 finally 不执行，不留滞留根）。"""
+    先清扫 pid 已死的陈旧根（外部终止时 finally 不执行，不留滞留根）。
+    §SPEC-014①：父环境继承时默认剥离 `GQT_GHERKIN_IR_OVERRIDE`——该变量
+    只服务 mutate batch 通道（经 `env_extra` 显式投喂），普通 gherkin
+    启动不得被父环境里的残留值改道。"""
     _sweep_stale_iso_roots()
     root = tempfile.mkdtemp(prefix=f"gqt-godot-iso-{os.getpid()}-")
     try:
@@ -108,6 +117,7 @@ def isolated_godot_env():
         for path in native.values():
             os.makedirs(path, exist_ok=True)
         env = dict(os.environ)
+        env.pop(IR_OVERRIDE_ENV, None)
         env.update(native)
         env["TMP"] = native["TMPDIR"]
         env["TEMP"] = native["TMPDIR"]

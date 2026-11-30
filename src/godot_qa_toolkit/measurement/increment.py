@@ -2238,6 +2238,29 @@ def _rerun_error_disclosure(executions: "list[dict] | None") -> "list[dict]":
     return out
 
 
+def _resolve_merged_none_arm(baseline: dict, removed: set,
+                             gherkin_dropped: "set | None"
+                             ) -> "dict | None":
+    """§SPEC-059f（FR-6）：merged_gherkin 为 None 时的继承解析（tidy 先例
+    的零行为拆分——`_gherkin_carry_and_state` 的合并为空分支独立成函数）。
+
+    基线有真值臂而合并结果为空时，回落与否由「删除键是否触及基线臂
+    feature 键」判定——触及（删光全部 feature 等）= 合并已判定臂出场
+    （决策表 R9：删除键移除、0 行），不得回落继承基线臂（已删 feature
+    的幽灵臂会留到下一次全量重建）；未触及（纯重跑/继承轮腿未产出行
+    事实——重跑键的旧行事实全被换出面）→ §SPEC-004 原样继承不变。
+    基线无臂 / disabled 占位（真值 dict 之外）回落语义照旧（X56 不凭空
+    造臂 / R8c 占位原样保留）。"""
+    base_arm = (baseline.get("arms") or {}).get("gherkin")
+    if not (isinstance(base_arm, dict) and base_arm):
+        return _carried_gherkin_arm(baseline, removed)
+    dropped = set(gherkin_dropped or ())
+    arm_keys = set(base_arm.get("feature_to_lines") or {})
+    if dropped & arm_keys:
+        return None
+    return _carried_gherkin_arm(baseline, removed)
+
+
 def _gherkin_carry_and_state(baseline: dict, removed: set,
                              merged_gherkin: "dict | None",
                              merged_verdicts: "dict | None",
@@ -2254,25 +2277,13 @@ def _gherkin_carry_and_state(baseline: dict, removed: set,
     # 同步 purge。
     # C3-R31（决策 25/§SPEC-039）：feature 臂本轮 invalid → 行事实不出场
     # （arms.gherkin 缺省、判定表无 gherkin:// 行），GUT 臂原样继承。
-    # §SPEC-059f（FR-6）：基线有臂而合并结果为空时，是否回落继承由
-    # 「删除键是否触及基线臂」判定——删除键触及（删光全部 feature 等）
-    # = 合并已判定臂出场（决策表 R9：删除键移除、0 行），不得回落继承
-    # 基线臂（已删 feature 的幽灵臂会留到下一次全量重建）；删除键未
-    # 触及（纯重跑/继承轮腿未产出行事实——重跑键的旧行事实全被换出面）
-    # → §SPEC-004 原样继承不变。基线无臂 / disabled 占位（真值 dict
-    # 之外）回落语义照旧（X56 不凭空造臂 / R8c 占位原样保留）。
+    # §SPEC-059f（FR-6）：合并为空的回落解析单点在
+    # `_resolve_merged_none_arm`（删除键触及基线臂 → 臂出场不回落；
+    # 未触及 → §SPEC-004 原样继承；基线无臂/占位照旧）。
     carried_gherkin = merged_gherkin
     if carried_gherkin is None:
-        base_arm = (baseline.get("arms") or {}).get("gherkin")
-        if isinstance(base_arm, dict) and base_arm:
-            dropped = set(gherkin_dropped or ())
-            arm_keys = set(base_arm.get("feature_to_lines") or {})
-            if dropped & arm_keys:
-                carried_gherkin = None
-            else:
-                carried_gherkin = _carried_gherkin_arm(baseline, removed)
-        else:
-            carried_gherkin = _carried_gherkin_arm(baseline, removed)
+        carried_gherkin = _resolve_merged_none_arm(baseline, removed,
+                                                   gherkin_dropped)
     if gherkin_arm_invalid_reason:
         carried_gherkin = None
     # C3-R31（§SPEC-039）：判定表无 gherkin:// 行——invalid 臂的判定
@@ -2360,9 +2371,8 @@ def _build_increment_artifact(baseline: dict, merged: dict, recipe: dict,
         _gherkin_carry_and_state(baseline, removed, merged_gherkin,
                                  merged_verdicts, gherkin_arm_full_reason,
                                  gherkin_arm_invalid_reason,
-                                 gherkin_dropped=set(
-                                     invalidation.get("gherkin_dropped")
-                                     or ()))
+                                 gherkin_dropped=invalidation.get(
+                                     "gherkin_dropped"))
     # §SPEC-048：两臂臂状态块按同一张表取值——GUT 增量（部分合并/纯
     # 继承档）= 继承基线（缺键补 None）+ `pairs` 按合并后行事实重算 +
     # 超时排除披露（§SPEC-047）。

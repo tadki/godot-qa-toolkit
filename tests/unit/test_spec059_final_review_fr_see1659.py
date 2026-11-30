@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -103,3 +104,37 @@ def test_fr2_comparison_xdg_tempdir_removed(tmp_path, monkeypatch):
     assert verdict["green"] == {"cmp"}, verdict
     left = sorted(p.name for p in tmp.glob("gqt-gh-cmp-*"))
     assert left == [], f"对照 XDG 临时目录必须用后即删: {left}"
+
+
+def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
+                                                      capsys):
+    """§SPEC-059c（FR-3）：默认入口的地图续新必须排在单文件目标存在性
+    校验之后——写错的目标在无图项目上不得触发建图（refresh 零调用），
+    直接报 target not found。"""
+    from types import SimpleNamespace
+
+    import godot_qa_toolkit.cli as cli_mod
+    import godot_qa_toolkit.mutation.map_contract as mc
+
+    proj = _make_project(tmp_path)
+    calls: list = []
+
+    def spy_refresh(root, files, timeout_s=600):
+        calls.append((root, tuple(files)))
+        raise mc.MapContractError(
+            "renewal probe: must not run before target check")
+
+    monkeypatch.setattr(mc, "refresh", spy_refresh)
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    args = SimpleNamespace(
+        project_root=str(proj), files=[str(proj / "nope.gd")],
+        select_mode="line", dry_run=False, timeout=600, tests=None)
+    rc = cli_mod._prepare_mapping_face(args, None)
+    assert calls == [], \
+        f"默认入口写错目标不得触发地图续新（refresh 调用 {len(calls)} 次）"
+    out = capsys.readouterr().out
+    assert "target not found" in out, out
+    payload = json.loads(out)
+    assert payload["ok"] is False
+    assert rc is not None and rc != 0

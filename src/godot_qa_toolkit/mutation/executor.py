@@ -744,15 +744,25 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
 
     if baseline_source() == "map":
         # §SPEC-032/D1：基线合成单点（runner._synthesized_map_baseline；
-        # 防线保留：chunk 红集合填充仍在此处）——按目标文件逐个合成
-        # 同源快照池（files 多文件 = 多 glob 键共享同一 map）
+        # 防线保留：chunk 红集合填充仍在此处）——scoped glob 逐文件合成
+        # 同源快照池（files 多文件 = 多 glob 键共享同一 map）。
         baselines: dict = {}
-        for f in files:
-            syn = _synthesized_map_baseline(
-                Path(project_root) / f, project_root,
-                tests_glob if tests_glob else f)
-            if syn is not None:
-                baselines[tests_glob if tests_glob else f] = syn
+        if tests_glob:
+            for f in files:
+                syn = _synthesized_map_baseline(
+                    Path(project_root) / f, project_root, tests_glob)
+                if syn is not None:
+                    baselines[tests_glob] = syn
+        else:
+            # §SPEC-059d（FR-4）：无 scoped glob（--select full 全脸）——
+            # 以 None 为键从地图合成一次，键与红集过滤同改：此前目标路径
+            # 被当 glob 键与过滤前缀，消费方按 None 取不到 → 冷跑一次全脸
+            # 未插桩基线（与同分支 "cold start skipped" 自相矛盾），红集
+            # 被目录前缀滤空后空快照还会真正喂给 worker。
+            from .verdict_source import map_baseline_snapshots
+
+            baselines, _ = map_baseline_snapshots(
+                files, project_root, None, select_mode=select_mode)
         if not baselines:
             from .verdict_source import map_baseline_snapshots
             baselines, _ = map_baseline_snapshots(

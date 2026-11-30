@@ -230,7 +230,7 @@ launch a real engine must be selected explicitly, on a machine that has Godot
 and a GUT addon:
 
 ```bash
-PYTHONPATH="$PWD/src" python -m pytest tests/ -m real_godot
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 ```
 
 Strict markers, the static lint gate and how to add a real-Godot test are

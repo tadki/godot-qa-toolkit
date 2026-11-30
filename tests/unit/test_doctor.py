@@ -1,8 +1,8 @@
 """SEE-1319 缺陷2：gqt doctor 安装路径自检单元测试。
 
-doctor 比对 editable 安装位置与当前工作树 .dev/qa-toolkit 的 gitlink HEAD，
-不一致即 exit 2 + stderr 修复指引——跨工作树行为不一致（coverage 探针版本
-错配）的治理入口。
+doctor 比对 editable 安装位置与最近的 gqt 工具树当前 HEAD（gitlink_head
+= 工具树当前 HEAD），不一致即 exit 2 + stderr 修复指引——安装源与运行
+树版本错配（coverage 探针版本错配）的治理入口。
 """
 
 import json
@@ -69,8 +69,9 @@ class TestCheckInstall:
         root = self._fake_env(tmp_path, monkeypatch,
                               editable=str(tmp_path / "wt" / "KingOfLikes-Godot" / ".dev" / "qa-toolkit"),
                               git_head="abc123")
-        # editable 与 gitlink 根一致即视为已对齐（HEAD 比对在 real env 由调用方
-        # 传入 _gitlink_head 的 mock 决定，这里 mock 返回固定值 → root 匹配即可）。
+        # editable 安装位置与工具树 HEAD 一致即视为已对齐（HEAD 比对在
+        # real env 由调用方传入 _gitlink_head 的 mock 决定，这里 mock 返回固定值
+        # → root 匹配即可）。
         ok, detail = check_install(cwd=root / "src")
         assert ok is True
         assert detail["status"] == "ok"
@@ -93,7 +94,7 @@ class TestCheckInstall:
         assert detail["status"] == "not_installed"
 
     def test_missing_toolkit_root_is_neutral(self, tmp_path, monkeypatch):
-        # cwd 不在任何 qa-toolkit 内（如主仓外随意目录）——自检无从比对，
+        # cwd 不在任何工具树内（如临时目录）——自检无从比对，
         # 报 ok/skipped 而非误报错。
         monkeypatch.setattr(
             "godot_qa_toolkit.doctor.resolve_editable_location",
@@ -163,7 +164,7 @@ class TestDoctorHardening:
         assert detail["status"] == "not_installed"
 
     def test_editable_present_without_toolkit_root_is_skipped(self, tmp_path, monkeypatch):
-        # 有安装但 cwd 不在任何工具树内（如主仓外裸跑 gqt）→ 无法判定目标树，跳过。
+        # 有安装但 cwd 不在任何工具树内（如临时目录下裸跑 gqt）→ 无法判定目标树，跳过。
         from godot_qa_toolkit import doctor
         monkeypatch.setattr(doctor, "resolve_editable_location", lambda: str(tmp_path))
         ok, detail = doctor.check_install(cwd=tmp_path)

@@ -138,3 +138,72 @@ def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
     payload = json.loads(out)
     assert payload["ok"] is False
     assert rc is not None and rc != 0
+
+
+class _SerialPool:
+    def __init__(self, max_workers=None):
+        self.max_workers = max_workers
+
+    def map(self, fn, iterable):
+        return [fn(x) for x in iterable]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _map_project_with_sites(tmp_path):
+    """带可变异位点与红判定行的地图项目（身份取自真实产物的夹具工厂，
+    决策 19）：prod.gd 有变异位点、tests_face 命中 test_a.gd、判定表
+    记一行红——full-face 基线红集合的生效判据用。"""
+    from tests.unit.map_contract_fixtures import (
+        _fresh_doc,
+        _make_project,
+        _write_map,
+    )
+
+    proj = _make_project(tmp_path)
+    (proj / "prod.gd").write_text(
+        "func f(a):\n\tif a:\n\t\treturn a\n\treturn 0\n", encoding="utf-8")
+    doc = _fresh_doc(proj)
+    doc["test_verdicts"] = {
+        "res://tests/unit/test_a.gd::test_a": {"verdict": "red"}}
+    _write_map(proj, doc)
+    return proj
+
+
+def test_fr4_select_full_map_source_no_cold_baseline(tmp_path, monkeypatch):
+    """§SPEC-059d（FR-4）：`--select full` 地图源 + 并行度 > 1 → 零次
+    冷跑未插桩全脸基线（`_run_baseline_snapshot` 零调用），且基线红
+    集合照常生效（`_BASELINE_RED_MAP` 收到地图红行）。此前基线快照以
+    目标路径当键、目标路径又当红集过滤前缀——消费方按 None 取不到 →
+    冷跑一次，红集还被滤空。"""
+    import godot_qa_toolkit.mutation.executor as executor
+    import godot_qa_toolkit.mutation.runner as runner_mod
+
+    proj = _map_project_with_sites(tmp_path)
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    cold_calls: list = []
+
+    def spy_cold(root, g, t):
+        cold_calls.append((root, g))
+        return {"rc": 0, "tail": "", "elapsed": 1.0}
+
+    monkeypatch.setattr(executor, "_run_baseline_snapshot", spy_cold)
+    monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
+    monkeypatch.setattr(runner_mod, "_run_gut_on_project",
+                        lambda root, timeout_s=60, tests_glob=None:
+                        (0, "pass [passed]"))
+    monkeypatch.setattr(runner_mod, "_BASELINE_RED_MAP", set())
+    d = executor.run_mutation_files(
+        [str(proj / "prod.gd")], str(proj), budget=50, timeout_s=30,
+        tests_glob=None, jobs=2, select_mode="full")
+    assert cold_calls == [], \
+        f"full-face 地图源不得冷跑未插桩全脸基线: {cold_calls}"
+    assert d.get("ok") is not None, d
+    red_map = runner_mod._BASELINE_RED_MAP
+    assert ("res://tests/unit/test_a.gd", "test_a") in red_map, \
+        f"基线红集合必须照常生效: {sorted(red_map)}"

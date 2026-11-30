@@ -53,7 +53,8 @@ the target path or CWD, and fail loudly if none exists.
   mutation project the matching Coverage Store without a second
   instrumentation or GUT pass.
 - **Guards and self-checks.** A Pure Core architecture guard, CC parity,
-  registry snapshot diffs, and `gqt doctor` for editable-install consistency.
+  registry snapshot diffs, and `gqt doctor`, which reports which checkout the
+  editable install runs and its HEAD.
 - **Scope rules, not guesses.** An optional `.gqt-scope.json` whitelists the
   production files and blacklists them with reasons; test discovery reuses
   `.gutconfig.json` and the gherkin features directory instead of a second
@@ -84,11 +85,15 @@ pip install "git+https://github.com/tadki/godot-qa-toolkit.git@v0.4.3"
 gqt --help     # sanity-check: exactly four top-level entries
 ```
 
-For a development checkout: `bash scripts/install.sh` pins the system `gqt`
-to the current tree as an editable install — re-run it after every checkout
-switch. In that editable setup, `gqt doctor` verifies the install still
-points at the tree you expect (a standalone install with no toolkit tree in
-sight is skipped gracefully, not reported as an error).
+For a development checkout: `bash scripts/install.sh` installs that tree as the
+system-wide editable install of `gqt`. Re-run it only to point the install at
+a different checkout, or to refresh packaging metadata after a release or a
+dependency / entry-point change — moving HEAD inside the same checkout needs no
+reinstall, because the editable install imports the current source directly. In
+that setup, `gqt doctor` reports which checkout the install runs and its HEAD,
+and whether they match the checkout you are in (`ok`, `ok_multi_checkout`,
+`mismatch`, `not_installed`, `skipped`; a standalone install with no toolkit
+tree in sight is skipped gracefully, not reported as an error).
 
 **Prerequisites for the GUT-driven commands** (`mutation`, `measure coverage`,
 `measure run`, `gherkin run|mutate`):
@@ -206,7 +211,7 @@ both did); from `1.0` on, breaking changes require a major.
 ## Development
 
 ```bash
-bash scripts/install.sh     # pips this tree (PEP 668 retry included)
+bash scripts/install.sh     # editable-install this tree (PEP 668 retry included); re-run only to repoint or to refresh metadata
 pytest                      # full suite (PYTHONPATH=src for a pinned tree)
 ```
 

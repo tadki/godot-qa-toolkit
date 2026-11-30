@@ -45,7 +45,7 @@ gqt
 
 所有子命令在 **stdout** 输出恰好一个 JSON 对象（`ensure_ascii=False`，缩进 2），带换行结尾：
 
-> **doctor 例外**（SEE-1463 登记）：`gqt doctor` 自检 JSON 打 **stderr**（不产出判据 JSON），stdout 恒空——它与其它子命令不同，不判被测对象而是判定「editable 安装 vs 当前 worktree gitlink」的安装一致性，结果属于诊断而非判据；错配时 exit 2（见 §5）。
+> **doctor 例外**（SEE-1463 登记）：`gqt doctor` 自检 JSON 打 **stderr**（不产出判据 JSON），stdout 恒空——它与其它子命令不同，不判被测对象而是判定「全局 `gqt` 的 editable 安装源（一个 gqt 检出）与当前所在检出的路径与 HEAD 是否一致」，结果属于诊断而非判据；错配时 exit 2（见 §5）。
 
 ```json
 {
@@ -247,10 +247,22 @@ PYTHONPATH=src python -m godot_qa_toolkit.cli mutation <file>.gd --project-root 
 
 ### 4.5 `gqt doctor`（SEE-1463 契约登记）
 
-- 用途：自检「editable 安装的 godot-qa-toolkit 是否仍指向当前 worktree gitlink」的安装一致性，供消费方在插件升级/重排后核对。
+- 用途：自检「全局 `gqt` 的 editable 安装源（一个 gqt 检出）与当前所在检出的路径与 HEAD 是否一致」，供消费方在切换检出、发版或重排后核对实际运行的是哪份代码。
 - 判定对象是**安装一致性**（诊断），非被测项目的判据——因此自检 JSON 打 **stderr**、stdout 恒空，与 §3「各子命令 stdout 恰好一个 JSON」的判据通道分叉（例外理由见 §3）。
-- 输出：stderr 一个 JSON，`status` ∈ `ok` / `ok_multi_checkout` / `mismatch` / `not_installed` / `skipped`。`ok_multi_checkout` = editable 指向另一 gqt 检出但两者 HEAD 相同（合法多检出形态，附 `note` 说明无需动作）；HEAD 不同仍判 `mismatch`。`mismatch` 附 `editable_location`/`toolkit_root`/`gitlink_head`/`fix_hint`；`not_installed` 附 `fix_hint`；`skipped`（cwd 不在任何工具树内）附修复提示：在 gqt 检出根运行，或设 `GQT_TOOLKIT_ROOT=<gqt 检出根>` 后重跑。工具库根识别支持直接在 gqt 源码检出内运行（`pyproject.toml` + `src/godot_qa_toolkit`），不因缺少历史 `.dev/qa-toolkit` 布局而误报 skipped（SEE-1589 A-L3）。
-- exit：一致 → 0；安装错配（self-check 判定 install mismatch）→ **exit 2**，stdout 无 JSON（§5 的「调用方/环境错」档，不判被测对象）。
+- 两个输入：`editable_location` 取自 `pip show godot-qa-toolkit` 的 `Editable project location`（本机 editable 安装源；非 editable 安装时取不到）；`toolkit_root` 的解析顺序 = 显式 `GQT_TOOLKIT_ROOT`（目录须存在）→ 从 cwd 向上找最近的 gqt 检出根（`pyproject.toml` + `src/godot_qa_toolkit`）。历史 `.dev/qa-toolkit` 布局仍可识别，不因缺少该布局而误报 skipped（SEE-1589 A-L3）；直接在某个 gqt 检出内运行是合法自检场景。
+- `gitlink_head` 语义 = **工具树当前 HEAD**（`toolkit_root` 的 `git rev-parse HEAD`；历史字段名，**字段名与输出键不改**）。
+- 输出：stderr 一个 JSON，按状态分键：
+  - `ok`：`{status, toolkit_root, gitlink_head}`——editable 路径 == toolkit_root。exit 0。
+  - `ok_multi_checkout`：`{status, editable_location, toolkit_root, gitlink_head, note}`——editable 指向另一 gqt 检出但两者 HEAD 相同（合法多检出形态，`note` 写明无需动作）。exit 0。
+  - `mismatch`：`{status, editable_location, toolkit_root, installed_head, gitlink_head, fix_hint}`——editable 路径与 toolkit_root 不同且 HEAD 不同（或取不到），另在 stderr 打 `gqt doctor: install mismatch (mismatch)`。exit 2。
+  - `not_installed`：`{status, toolkit_root, fix_hint}`——检出根已解析但没有 editable 安装（未安装，或是按 tag pip 安装的非 editable 形态），另在 stderr 打 `gqt doctor: install mismatch (not_installed)`。exit 2。
+  - `skipped`：无 editable 安装且未解析到工具库根时为 `{status, reason}`；cwd 不在任何工具树内（独立全局使用是合法形态）时为 `{status, reason, fix_hint}`，修复提示 = 在 gqt 检出根运行，或设 `GQT_TOOLKIT_ROOT=<gqt 检出根>` 后重跑。exit 0。
+- exit：一致 / 多检出 / skipped → 0；`mismatch` 与 `not_installed` → **exit 2**，stdout 无 JSON（§5 的「调用方/环境错」档，不判被测对象）。
+- **什么时候重跑 `scripts/install.sh`**：
+  1. 要把 editable 安装源换到另一个检出（含首次安装）：在**你要用的那个检出根**跑一次——它把 `pip install -e` 指到该树，并在 PEP 668 externally-managed 环境自动重试 `--break-system-packages`。
+  2. 要刷新**打包元数据**时：发版 / 版本号变更、依赖声明或 `[project.scripts]` 入口点变化之后——editable 安装的源码随树即时生效（`import` 直接读树），但 `pip show` 的版本与 `importlib.metadata.version("godot-qa-toolkit")` 要到重装后才更新——`measurement/instrument.py::_inject_toolchain` 注入 recipe 的 `toolchain.gqt_version` 读的就是这个元数据，元数据滞后时它报的仍是安装时的版本。
+  3. **不需要重跑**的情况：同一检出里 HEAD 普通前进（提交、pull、rebase 合并、repo-sync 把远端 master 同步进主检出）——editable 安装读的就是当前树的源码，`gitlink_head` 只是该树 HEAD 的记录，HEAD 变化本身不要求重装。
+- 错配处置：按 `fix_hint` 在目标检出根重跑 `scripts/install.sh`，不要手改 site-packages。
 
 ## 5. exit code 语义
 
@@ -258,7 +270,7 @@ PYTHONPATH=src python -m godot_qa_toolkit.cli mutation <file>.gd --project-root 
 |---|---|---|
 | 0 | 判定通过（`ok=true`） | 任意子命令 |
 | 1 | 判定失败（`ok=false`，stdout 有 JSON） | verdict fail / run_error 中止 / 目标文件或 GUT runner 不存在 |
-| 2 | 用法/装载错误，**stdout 无 JSON** | argparse 参数错误；`doctor` 安装错配（自检 JSON 打 stderr、stdout 恒空） |
+| 2 | 用法/装载错误，**stdout 无 JSON** | argparse 参数错误；`doctor` 的 `mismatch` / `not_installed`（自检 JSON 打 stderr、stdout 恒空） |
 
 约定：exit 2 是「调用方自己错了」，exit 1 是「被测对象判为失败」。消费方自动化只应区分 0 与非 0，并解析 stdout JSON 细分 1 的形态。
 

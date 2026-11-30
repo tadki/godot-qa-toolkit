@@ -354,3 +354,29 @@ def test_fr5_failed_feature_leg_ledger_keeps_planned_keys(tmp_path):
     ledger = artifact.get("increment") or {}
     assert ledger.get("gherkin_rerun_features") == sorted(_GH_KEYS), ledger
     assert ledger.get("gherkin_dropped_features") == [], ledger
+
+
+def test_fr6_all_features_deleted_leaves_no_ghost_arm(tmp_path):
+    """§SPEC-059f（FR-6）：一次删光全部 feature 后，产物不残留这些
+    feature 的臂事实——合并结果为空 ≠ 基线无臂，不得回落继承基线臂
+    （幽灵臂：判定表已删、arms.gherkin 还是旧事实、status 仍报新鲜）。
+    目标形态：决策表 R9「仅删除」格（删除键移除、0 行、状态保持原状）；
+    表内无「盘上零 feature」专格——与全量路径同场景（盘上零 feature →
+    arms.gherkin 键不出场，X56 不凭空造臂）一致。"""
+    proj, doc = _gherkin_baseline_project(tmp_path)
+    for k in _GH_KEYS:
+        (proj / "addons" / "gqt_gherkin" / "features" / f"{k}.feature") \
+            .unlink()
+    artifact = _run_locked_increment(
+        proj, doc,
+        plan_factory=_plan_clean_all_features,
+        gut_arm="ok",
+        dropped_features=_GH_KEYS)
+    assert artifact["arms"].get("gherkin") is None, \
+        "全删后 arms.gherkin 键必须不出场（幽灵臂）"
+    for ident in _GH_IDS:
+        assert ident not in (artifact.get("test_verdicts") or {}), \
+            f"已删 feature 的判定行必须剔除: {ident}"
+    state = (artifact.get("arms_state") or {}).get("gherkin") or {}
+    assert state.get("state") == "valid", \
+        f"R9：状态保持原状（基线 valid），实际 {state}"

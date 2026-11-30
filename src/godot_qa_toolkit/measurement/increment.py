@@ -2253,9 +2253,17 @@ def _gherkin_carry_and_state(baseline: dict, removed: set,
     # 同步 purge。
     # C3-R31（决策 25/§SPEC-039）：feature 臂本轮 invalid → 行事实不出场
     # （arms.gherkin 缺省、判定表无 gherkin:// 行），GUT 臂原样继承。
+    # §SPEC-059f（FR-6）：回落只服务「基线无臂 / disabled 占位」（X56 不
+    # 凭空造臂 / R8c 占位原样保留——那两类基线臂不是真值 dict，合并分支
+    # 对它们本就不出非 None 结果）。基线有臂而合并结果为空 = 合并已判定
+    # 臂出场（全部 feature 删除 / 边剔除殆尽，决策表 R9：删除键移除、
+    # 0 行）——不得回落继承基线臂，否则已删 feature 的幽灵臂留到下一次
+    # 全量重建。
     carried_gherkin = merged_gherkin
     if carried_gherkin is None:
-        carried_gherkin = _carried_gherkin_arm(baseline, removed)
+        base_arm = (baseline.get("arms") or {}).get("gherkin")
+        if not (isinstance(base_arm, dict) and base_arm):
+            carried_gherkin = _carried_gherkin_arm(baseline, removed)
     if gherkin_arm_invalid_reason:
         carried_gherkin = None
     # C3-R31（§SPEC-039）：判定表无 gherkin:// 行——invalid 臂的判定

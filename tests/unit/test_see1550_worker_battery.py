@@ -9,7 +9,6 @@ closure_scene_cached 谓词回退归冷（路由单测已钉，此处不重跑�
 环境守卫（CI 无引擎 → 模块级 skip，非红）与 forms BDD 同型。
 """
 
-import os
 import shutil
 import subprocess
 import sys
@@ -45,7 +44,7 @@ def battery_project(tmp_path_factory):
     proj = tmp_path_factory.mktemp("see1550_worker") / "proj"
     shutil.copytree(FIXTURE_TEMPLATE, proj)
     shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
-    godot = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
+    godot = require_real_godot()  # §SPEC-023：S2 (d)(e) 单源化
     subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
                    capture_output=True, text=True, timeout=300,
                    cwd=str(proj), check=False)

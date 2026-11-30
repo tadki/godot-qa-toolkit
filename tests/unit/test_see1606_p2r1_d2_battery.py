@@ -9,7 +9,6 @@ D2：基线红测物理跳过按「脚本归属 + 测试名」定位——跨脚
 环境守卫与 see1550 worker battery 同型（无真实 Godot/GUT → skip）。
 """
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -70,7 +69,7 @@ def _build_project(tmp_path_factory) -> Path:
         "\tfail_test(\"baseline red by design\")\n", encoding="utf-8")
     (tests / "test_b_green.gd").write_text(TEST_B_GREEN_KILLER,
                                             encoding="utf-8")
-    godot = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
+    godot = require_real_godot()  # §SPEC-023：S2 (d)(e) 单源化
     subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
                    capture_output=True, text=True, timeout=300,
                    cwd=str(proj), check=False)
@@ -225,7 +224,7 @@ def h1_project(tmp_path_factory):
                           ("s2_filler.gd", "test_2_filler.gd")):
         (sel_dir / wrapper).write_text(
             f'extends "res://tests/h1/{orig}"\n', encoding="utf-8")
-    godot = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
+    godot = require_real_godot()  # §SPEC-023：S2 (d)(e) 单源化
     subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
                    capture_output=True, text=True, timeout=300,
                    cwd=str(proj), check=False)

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess as sp
 import sys
 from pathlib import Path
@@ -61,7 +60,9 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
         "TMPDIR": str(proj.parent / "tmp"),
     }
     if with_bin:
-        env["GQT_GODOT_BIN"] = os.environ.get("GQT_GODOT_BIN", shutil.which("godot") or "")
+        # §SPEC-023：env 只验「在场」，值用机器无关哨兵（不读进程 env、
+        # 不探 PATH）；D3-a 断言只依赖有无，不依赖二进制值
+        env["GQT_GODOT_BIN"] = "see1645-d3a-presence-sentinel"
     (proj.parent / "home").mkdir(exist_ok=True)
     (proj.parent / "tmp").mkdir(exist_ok=True)
     r = sp.run([sys.executable, "-c", code, str(proj)], env=env,

@@ -2215,9 +2215,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="gut_full parallel shard count (1 = sequential, "
                           "§SPEC-052)")
     can.add_argument("--gherkin-repeats", type=int, default=3,
-                     help="gherkin arm runs each shard group N times and "
-                          "takes the line-set union; convergence round is "
-                          "disclosed in the report (§SPEC-062C)")
+                     help="gherkin arm repetition cap, used only with "
+                          "--gherkin-adaptive (default 3, floor 1); "
+                          "without it the arm runs one round per shard "
+                          "group (§SPEC-051)")
     can.add_argument("--gherkin-shards", type=int, default=4,
                      help="gherkin parallel shard count")
     can.add_argument("--shard-log-dir", default=None,
@@ -2238,10 +2239,10 @@ def build_parser() -> argparse.ArgumentParser:
                           "attributed to the test that created them; "
                           "requires --test-attribution")
     can.add_argument("--gherkin-adaptive", action="store_true",
-                     help="EXPERIMENTAL (SEE-1581 P1): run gherkin reps "
-                          "round-by-round and stop early once the line-set "
-                          "union stabilises (bound stays --gherkin-"
-                          "repeats); default off")
+                     help="repeat gherkin rounds until two consecutive "
+                          "rounds add no new lines to the line-set union, "
+                          "capped at --gherkin-repeats; default off = one "
+                          "round per shard group (§SPEC-051)")
     can.add_argument("--arms-parallel", action="store_true",
                      help="EXPERIMENTAL (SEE-1581 P2): run gut_full and "
                           "gherkin arms concurrently (gherkin is "

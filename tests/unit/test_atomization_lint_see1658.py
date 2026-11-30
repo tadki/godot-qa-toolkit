@@ -49,22 +49,19 @@ def test_s1_marker_registered_and_strict_pinned(request):
 
 
 def _count_marked_real_godot_items():
-    """真实收集计数（parametrize / bdd 场景都精确）：
-    进程内再收集一次，用插件钉住 item 清单。"""
-    import pytest as _pytest
+    """真实收集计数（parametrize / bdd 场景都精确）。
 
-    class _Counter:
-        ids: list = []
+    必须用**子进程**收集：进程内嵌套 pytest.main 会污染外层会话的
+    插件状态（bdd contract 钩子挂在同一 Config 对象上）。"""
+    import subprocess
+    import sys
 
-        def pytest_collection_modifyitems(self, session, config, items):
-            # 钩子时序在核心 -m 过滤之前 → 按 marker 自行筛选
-            self.ids = [i.nodeid for i in items
-                        if i.get_closest_marker(MARKER)]
-
-    counter = _Counter()
-    _pytest.main(["tests/", "-m", MARKER, "--collect-only", "-q",
-                  "-p", "no:cacheprovider"], plugins=[counter])
-    return len(counter.ids), counter.ids
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests/", "-m", MARKER,
+         "--collect-only", "-q", "-p", "no:cacheprovider"],
+        capture_output=True, text=True, timeout=300)
+    ids = [ln for ln in r.stdout.splitlines() if "::" in ln]
+    return len(ids), ids
 
 
 def test_s1_marked_real_godot_count_pinned():

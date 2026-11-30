@@ -1,0 +1,87 @@
+"""§SPEC-059（SEE-1659 Final Review 退回项 FR-1 ~ FR-7）常驻测试。
+
+每条判据在起点 `c39caf3` 上先红、交付头绿；修法从根因（决策 24），
+不加防线（决策 9 默认行为不变）。夹具沿用 `map_contract_fixtures`
+（决策 19：身份/指纹由真实产物派生）。
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+from tests.unit.map_contract_fixtures import _make_project
+
+
+def _cmp_project(tmp_path: Path) -> Path:
+    """带单根 feature 的最小项目：对照函数走真实编译/重放/清理阶梯
+    （compile_preflight 零 Godot；重放要求 GUT runner 入口在场）。"""
+    proj = _make_project(tmp_path)
+    gut = proj / "addons" / "gut"
+    gut.mkdir(parents=True, exist_ok=True)
+    (gut / "gut_cmdln.gd").write_text("# stub\n", encoding="utf-8")
+    feat = proj / "addons" / "gqt_gherkin" / "features" / "cmp.feature"
+    feat.write_text(
+        "Feature: C\n  Scenario: s\n    Then hp is 1\n", encoding="utf-8")
+    return proj
+
+
+class _FakeGutResult:
+    """`_run_one_gut` 替身的最小返回形态（对照函数本身不打桩）。"""
+
+    def __init__(self, returncode: int) -> None:
+        self.returncode = returncode
+        self.stdout = "pass [passed]\n"
+        self.stderr = ""
+
+
+def _stub_gut(monkeypatch, returncode: int) -> None:
+    import godot_qa_toolkit.measurement.orchestrator as orch
+
+    monkeypatch.setattr(orch, "_run_one_gut",
+                        lambda *a, **k: (_FakeGutResult(returncode), None))
+
+
+def _run_comparison(proj: Path, monkeypatch, returncode: int = 0) -> dict:
+    from godot_qa_toolkit.measurement.arms import \
+        _gherkin_uninstrumented_comparison
+
+    _stub_gut(monkeypatch, returncode)
+    return _gherkin_uninstrumented_comparison(proj, ["cmp"], 60)
+
+
+def _suite_leftovers(proj: Path) -> list[str]:
+    gen = proj / "gherkin" / "generated"
+    if not gen.is_dir():
+        return []
+    return sorted(p.name for p in gen.glob(".gqt-run-*"))
+
+
+def test_fr1_comparison_green_leaves_zero_suite_dir(tmp_path, monkeypatch):
+    """§SPEC-059a（FR-1）：不插桩对照（对照绿路径）结束后项目内零
+    `.gqt-run-*` 残留——私有 suite 目录必须带所有权标记创建
+    （`create_suite_dir`），否则 `_cleanup_suite_dir` 判「调用方持有」
+    永不删除。"""
+    proj = _cmp_project(tmp_path)
+    verdict = _run_comparison(proj, monkeypatch, returncode=0)
+    assert verdict["green"] == {"cmp"}, verdict
+    leftovers = _suite_leftovers(proj)
+    assert leftovers == [], f"对照结束后必须零 .gqt-run-* 残留: {leftovers}"
+
+
+def test_fr1_comparison_compile_failure_leaves_zero_suite_dir(
+        tmp_path, monkeypatch):
+    """§SPEC-059a（FR-1）失败路径：对照编译失败（不可解析 feature →
+    SuiteError → 全员 no_evidence）同样零残留（finally 清理阶梯必须
+    生效）。"""
+    proj = _cmp_project(tmp_path)
+    (proj / "addons" / "gqt_gherkin" / "features" / "cmp.feature").write_text(
+        "Then hp is 1\n", encoding="utf-8")
+    _stub_gut(monkeypatch, 0)
+    from godot_qa_toolkit.measurement.arms import \
+        _gherkin_uninstrumented_comparison
+
+    verdict = _gherkin_uninstrumented_comparison(proj, ["cmp"], 60)
+    assert verdict["no_evidence"] == {"cmp"}, verdict
+    leftovers = _suite_leftovers(proj)
+    assert leftovers == [], f"失败路径同样必须零残留: {leftovers}"

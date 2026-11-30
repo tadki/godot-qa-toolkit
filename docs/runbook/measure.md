@@ -56,7 +56,13 @@ lazily and only the failures that are **new** against it gate the arm:
   non-`false` value) does not stop the arms: after an automatic map build it
   refuses to install a map that carries red evidence, failing loud with
   `fail_on_red_baseline: refusing to install auto-built attribution map —
-  red evidence: [...]` (exit `1`, no map installed).
+  red evidence: [...]` (exit `1`, no map installed). Its effective scope is
+  that install check only (the create / full-rebuild leg of the automatic
+  map build; red evidence = an invalid arm, a partial arm, or a partial
+  baseline). The arm execution of `measure run`, incremental renewals and
+  the full rebuild taken inside an increment leg never read this switch:
+  pre-existing failures are still absorbed by name and marked `partial`, and
+  the map is installed as usual.
 
 **Both arms run by default** (SEE-1631: atomization is complete, so the
 SEE-1615 pause is no longer the default). Set
@@ -147,8 +153,12 @@ gqt measure scope --project-root .
   identically across paths). `gherkin_face` requires `features`, `count`,
   `excluded`, `harness`, `adapter_source_sha256`, and `adapter_source_files`;
   `harness` requires `worker="generated/gherkin_worker.gd"`, `ops_version`, and
-  `wiring_sha256`. The adapter fingerprint recursively covers addon
-  `.gd`/`.feature` sources (no-follow; `.uid`, README, and `.json` excluded).
+  `wiring_sha256`. The adapter fingerprint recursively covers addon `.gd`
+  sources (no-follow; `.feature` content, `.uid`, README, and `.json` are
+  excluded) — feature content is tracked by `gherkin_face.feature_sha256`
+  instead, and `recipe_hash` excludes both that map and the feature list
+  (`features` / `count`), so feature edits, additions, and removals renew the
+  feature arm incrementally instead of invalidating the recipe.
   Legacy `/2`, `acceptance_face`, and `acceptance_feature` inputs fail loud;
   the exclusion scope is `gherkin_feature`.
 - run: `measurement-report/3`, with `crap` records (see crap.md) and
@@ -178,20 +188,31 @@ gqt measure scope --project-root .
   `excluded_reference_warnings`. Without `.gqt-scope.json` the generic default
   applies (`defaults_used=true`) and `unconfigured_hint` names it. A missing
   project root is a named failure (`project root not found`, exit `1`).
-- map-update: `summary.mode` is what the map's status predicted before the
-  refresh — `create` / `increment` / `full` / `fresh` — with `map_path`,
-  `already_fresh` and `fresh` alongside. `reason` appears only when a full
-  rebuild was involved: it is the first structural factor that forced one (for
-  example `recipe: … recipe_hash_pristine stale vs current tree — rebuild the
-  map`) or, for a fallback decided inside the increment leg, the map ledger's
-  `increment.reason` (one of `hash_mismatch_fallback`,
-  `new_prod_file_fallback`, `calibration_due_fallback`,
-  `rerun_surface_too_large_fallback`,
-  `gherkin_rerun_surface_too_large_fallback`); it is present only when this
-  call involved a rebuild, so a `fresh` response carries none. A failed
-  refresh returns `ok=false` with
-  `summary.mode` plus `summary.error` (exit `1`); the old map's bytes are left
-  untouched.
+- map-update: on success (`ok=true`, exit `0`) `summary.mode` is what the map's
+  status predicted before the refresh — `create` / `increment` / `full` /
+  `fresh` — with `map_path`, `already_fresh` and `fresh` alongside. `reason`
+  appears only when this call involved a rebuild, and never on a `fresh`
+  response: for a two-arm rebuild it is the structural or recipe-level factor
+  text (e.g. `recipe: … recipe_hash_pristine stale vs current tree — rebuild
+  the map`, or `report_recipe_hash: stored … != computed …` for toolchain
+  drift) or the GUT-side fallback code recorded in the map ledger's
+  `increment.reason` (`hash_mismatch_fallback`, `new_prod_file_fallback`,
+  `calibration_due_fallback`, `rerun_surface_too_large_fallback`); when only
+  the feature arm is rebuilt it is `gherkin_arm_full: <code>` (a missing
+  feature fingerprint reports the `feature_sha256_missing: …` factor text).
+  If this refresh produced a map whose feature arm is `invalid`
+  (`arms_state.gherkin.state == invalid`), the command instead reports
+  `ok=false` with exit `1` **while still installing the map**: `summary` adds
+  `map_updated=true`, `invalid_arm="gherkin"`,
+  `invalid_step=<arms_state.gherkin.invalid_reason>`, and `detail` (the map was
+  updated and the GUT arm's results were kept). This is a fail-loud signal,
+  not a crash (a failed feature leg and a project-owned validator check both
+  land here): the map is fresh again, and the next feature-surface change that
+  needs a rebuild restores the arm to `valid`. An `already_fresh` response keeps
+  the old contract even when the map already carries an invalid feature arm.
+  Other failures return `ok=false` with `summary.mode` plus `summary.error`
+  (exit `1`) and leave the old map's bytes untouched — that includes the
+  `error` mode predicted for unclassifiable changes.
 - The refreshed artifact is `test-attribution/7`. Its `test_verdicts` table
   holds one entry per test identity — green entries are `{"verdict": "green"}`,
   red entries are `{"verdict": "red", "classification":
@@ -212,21 +233,87 @@ gqt measure scope --project-root .
 - After a create, increment, or full refresh the map is current and usable, so
   `measure map-update`, `measure coverage`, `measure risk`, and `mutation`
   consume it directly. An increment ledger (`increment`) records `mode`,
-  `increments_since_full`, `calibration_policy`, `changed_files` (the
-  test/production/content/feature change classes),
-  `rerun_scripts`/`dropped_scripts`, `rerun_executions` and
-  `gherkin_leg_executions`, plus `event_counts_stale` as a disclosure that the
-  hit-event counters were not re-measured.
+  `reason`, `base_recipe_hash`, `changed_files` (all fifteen change classes,
+  listed below), `rerun_scripts` / `dropped_scripts` / `rerun_sources`,
+  `gherkin_rerun_features` / `gherkin_dropped_features`,
+  `increments_since_full`, `calibration_policy`, `event_counts_stale`
+  (the hit-event counters were not re-measured), `arm_exec_s`,
+  `gherkin_leg_exec_s`, `rerun_executions`, `gherkin_leg_executions`,
+  `rerun_execution_errors`, and — when an uninstrumented comparison ran —
+  `gherkin_uninstrumented` / `gut_uninstrumented`. A normal increment has
+  `mode="incremental"` with `reason=null` and bumps `increments_since_full` by
+  one; an arm-level feature rebuild writes its own code into both
+  (`gherkin_face_missing_fingerprint_full` /
+  `gherkin_rerun_surface_too_large_fallback` /
+  `gherkin_arm_not_inheritable_full`) and still bumps the counter by one; a
+  full-face fallback writes the fallback code into both `mode` and `reason` and
+  resets the counter to zero (its ledger then carries only `mode` /
+  `base_recipe_hash` / `changed_files` / `increments_since_full` / `reason`).
+- The fifteen `changed_files` classes are `test_changed` / `test_new` /
+  `test_removed` / `test_face_changed` / `prod_changed` / `prod_new` /
+  `prod_removed` / `content_changed` / `content_new` / `content_removed` /
+  `feature_changed` / `feature_new` / `feature_removed` / `untracked_removed` /
+  `unknown`. Membership of the test lane is "scripts GUT actually executes"
+  (gutconfig `dirs` × `prefix`; without a gutconfig the zero-config default is
+  `tests/**/test_*.gd`). Helper, mock, probe, and CI scripts under `tests/`
+  that GUT does not execute only refresh their `tests_face` binding on modify /
+  add (`test_face_changed`, no rerun), and are purged by full path on delete
+  (`test_removed`, no rerun). `prod_removed` also covers deleting a production
+  `.gd` that has no baseline edges but is registered in `file_sha256`;
+  deleting a path neither arm knows is the zero side-effect lane
+  `untracked_removed` (nothing is rerun, removed, or reported), and truly
+  unclassifiable changes abort by name instead of falling back.
 - A Gherkin increment leg's execution account carries `rc`, `shard`,
   `executed_scripts`, `failing_tests`, `failing_scenarios`, `out` and `error`.
-  Verdicts are written back per identity from `failing_tests`, which lives in
-  the same namespace as the identity's second segment (compiled test names):
-  a scenario that ran and failed stays red, one that passed goes green, and the
-  baseline classification is carried over. `failing_scenarios` holds scenario
-  names and is execution-account disclosure only — it is never compared
-  against identities. When the leg failed but no failing name can be
-  attributed (`failing_tests` absent or empty), every identity of that feature
-  key is written red.
+  When the leg ran and has red scenarios, verdicts are written back per identity
+  from `failing_tests`, which lives in the same namespace as the identity's
+  second segment (compiled test names): a scenario that ran and failed stays
+  red, one that passed goes green, new feature identities are added to the
+  table, and the baseline classification is carried over. `failing_scenarios`
+  holds scenario names and is execution-account disclosure only — it is never
+  compared against identities. When no failing name can be attributed
+  (`failing_tests` absent or empty), every identity of that feature key is
+  written red. A leg that itself fails (preflight / compile / adapter /
+  `SuiteError` family) is a different shape: the feature arm becomes
+  `state=invalid` with a named reason (nine-key `arms_state.gherkin`), its edges
+  and `gherkin://` verdict rows stay out of the artifact, the GUT arm is
+  inherited untouched, the map returns to fresh, and the ledger still records
+  the planned rerun / dropped keys (`gherkin_leg_executions` is empty).
+  `map-update` reports that invalid arm as a failure (above).
+- Feature changes follow decision 20: editing or adding a feature reruns just
+  that feature (`feature_sha256: changed=[…]` / `new=[…]`, `would_refresh` is
+  `increment`); deleting one only purges its scenario identities and edges with
+  no engine process (`removed=[…]`, also an increment). A feature-side full
+  rebuild never rebuilds the GUT arm: rerun surface above the 0.05 ratio cap
+  (`gherkin_arm_full: gherkin_rerun_surface_too_large_fallback`), a missing
+  `feature_sha256` key, a feature-scope view defect, or a non-inheritable
+  feature arm with a non-empty rerun surface
+  (`gherkin_arm_full: gherkin_arm_not_inheritable_full`). All of these predict
+  `would_refresh` = `full` with zero GUT processes. Only GUT-side or recipe-level
+  factors rebuild both arms (toolchain drift is included directly), and the
+  periodic calibration stays two-armed. Note that the cap is relative: on small
+  projects (fewer than 20 known features) any single-feature change already
+  exceeds 5% and takes the arm-level full rebuild.
+- Uninstrumented comparisons: after an increment leg observes a red scenario or
+  a newly red GUT test, the affected feature keys (resp. GUT scripts) run once
+  more **without** instrumentation. A green comparison marks those rows
+  `suspected_intolerant` instead of a real regression and contributes rows to
+  the top-level `suspected_intolerance_draft`; a red comparison keeps the
+  baseline classification (`new` when the baseline was green); no comparison
+  evidence keeps the row red and discloses `no_evidence`. GUT comparisons only
+  cover `res://` scripts in this round's GUT rerun surface, and a comparison
+  counts as green only if that script actually executed (`executed`) — a
+  zero-execution `rc=0` keeps the row red and is disclosed as
+  `no_execution_evidence`. Ledger shape: `gherkin_uninstrumented =
+  {green, red, no_evidence, executions[{key, rc, pairs, error}]}`,
+  `gut_uninstrumented = {<script>: {rc, failing, executed, error},
+  suspected, no_execution_evidence}`. Draft rows use the canonical
+  `gherkin://feature/<key>` script identity on the increment leg (full-map
+  builds use the raw generated path or an empty script, and one red scenario
+  can yield two rows there) — do not expect both paths to be row-identical.
+  Comparison suites are created with an ownership marker and removed on both
+  success and failure paths (zero `.gqt-run-*` residue), and each key's XDG
+  scratch directory is deleted through the shared forced-removal ladder.
 - exit `0` = complete execution (including a usable attribution map whose
   union is uncertified, or a valid ordinary GUT-only run while acceptance is
   paused); `1` = verdict/validation failure; `2` = argument error. On
@@ -245,6 +332,39 @@ gqt measure scope --project-root .
 - Incremental map rebuilds must pass a conservation check (dropped identities
   outside the declared rerun/delete surface are rejected); unstable lanes
   produce no scores.
+- **Renewal failure shapes** (map contract `refresh`; `map-update` and the
+  automatic preparation of `mutation` / `measure coverage` / `measure risk`
+  share them):
+  - *Unclassifiable change*: `status` predicts `would_refresh="error"` with the
+    `increment_not_eligible: …` factor, and every entry fails with `ok=false` /
+    exit `1` (`refresh refused (unclassifiable changed paths, §SPEC-046d): …`)
+    without starting any renewal or test-execution engine process. The map's
+    bytes are unchanged. Scope or classify the path, then rerun.
+  - *A GUT rerun script that did not run*: the whole renewal is voided
+    (`prepare renewal failed (increment): gut rerun script did not run
+    (arm=gut_full) — incremental renewal voided (§SPEC-047: not-run is not
+    red): script=… shape=… detail=…`), `ok=false` /
+    exit `1`, map bytes unchanged, and no verdict row is added or rewritten for
+    it. Shapes are launch failure / missing rc (`launch_or_rc_missing`),
+    non-zero rc with no parsable failing names
+    (`rc_nonzero_no_failing_names`), and rc `0` with zero execution evidence
+    (`zero_execution_evidence`). Real GUT 9.6 reports a parse error
+    (`Failed to load script … Parse error`) as the third shape — engine rc `0`
+    with nothing executed — not the second; the semantics are the same: "did not
+    run" is not "ran and failed". Fix the script and the next command redoes
+    the renewal on its own. A rerun that ran and failed still records red per
+    name with the baseline classification carried over.
+  - *A rerun script that times out*: excluded by name instead of failing —
+    `arms_state.gut_full.excluded_tests=[…]` plus `partial=true`, its previous
+    line facts and verdicts are inherited unchanged, and the command succeeds.
+    `increment.rerun_execution_errors` lists such accounts as execution
+    evidence only, never as verdict semantics.
+  - *Recipe not buildable* (config face deleted/corrupted, or zero `.feature`
+    files left on disk): `status` predicts `full`, but the renewal fails by
+    name in the rebuild stage — `prepare renewal failed (rebuild):
+    attribution_generate_failed: recipe unavailable: …` (for example
+    `addons/gqt_gherkin/features has no .feature files`) — and the old map's
+    bytes are unchanged, so it stays stale until the recipe builds again.
 - Attribution usability requires real execution evidence: no bundle, zero tests,
   or zero probes without `vacuous` is invalid. A legitimate empty face remains
   usable when probes fired or the measured surface is genuinely vacuous. An
@@ -294,7 +414,11 @@ gqt measure scope --project-root .
   invalid arm; acceptance-arm failures remain visible and never enter this
   lane. Save the draft and pass it via `--intolerant-tests <path>` (or
   `GQT_MEASUREMENT_INTOLERANT_TESTS=<path>` for auto-build) to declare the
-  tests as coverage blind spots.
+  tests as coverage blind spots. The increment legs use the same idea in a
+  lighter shape: instead of interrupting anything, those rows stay red as
+  `classification=suspected_intolerant` and the map's top-level
+  `suspected_intolerance_draft` carries the draft rows (see Output & exit
+  codes), one key shared by both legs.
 - **Intolerant declaration schema**: `--intolerant-tests` uses
   `gherkin_scenarios[]`; each entry requires non-empty `feature`, `scenario`,
   and `reason`, with optional `scenario_line` and `example_row_line`. The
@@ -332,15 +456,21 @@ gqt measure scope --project-root .
   map-update` renew the map during preparation and only read it while running.
 - The map's status is a read-only probe inside the tool (zero renewal, zero
   GUT, zero import, zero writes), not a CLI command. It returns `present`,
-  `fresh`, `factors`, `would_refresh`, `scope`, and `last_cost`, and
-  `would_refresh` always equals what the refresh then does (`create` /
-  `increment` / `full`). Every stale factor is named by prefix — `schema:`,
-  `arms:`, `recipe:`, `tests_face:`, `content:`, `test_verdicts:`,
+  `fresh`, `factors`, `would_refresh`, `scope`, `reason`, and `last_cost`
+  (plus `view` when fresh, and `error` / `missing` when the map is absent),
+  and `would_refresh` always equals what the refresh then does (`create` /
+  `increment` / `full` / `error`). Every stale factor is named by prefix —
+  `schema:`, `arms:`, `recipe:`, `tests_face:`, `content:`, `test_verdicts:`,
   `feature_sha256:`, `feature_sha256_missing:`, `report_recipe_hash:`,
-  `view:`, `increment_not_eligible:`. Users meet them through
-  `mutation --dry-run`: the `attribution_map_missing_or_stale` plan problem
-  carries them as `evidence.reason`, with `evidence.would_refresh` and
-  `evidence.last_cost`.
+  `view:`, `increment_not_eligible:` — plus the GUT-side fallback codes
+  (`fallback: new_prod_file_fallback`, `calibration_due_fallback`,
+  `rerun_surface_too_large_fallback`, `hash_mismatch_fallback`) and the
+  arm-level flag `gherkin_arm_full: <code>` (which means only the feature arm
+  is rebuilt and the GUT arm never spawns a process). `reason` is taken from
+  the same plan object rather than parsed out of the factor strings. Users
+  meet these through `mutation --dry-run`: the
+  `attribution_map_missing_or_stale` plan problem carries them as
+  `evidence.reason`, with `evidence.would_refresh` and `evidence.last_cost`.
 - `GQT_ATTRIBUTION_MAP_MODE=off` is the diagnostic switch that suppresses
   automatic map renewal: an existing fresh map is still consumed, but a
   missing map is a named error (`no_attribution_map`, or
@@ -373,7 +503,10 @@ gqt measure scope --project-root .
   files on disk are rejected by schema. Coverage answers come from the
   line-level map (single source of truth).
 - Schema upgrades are fail-loud: an old-schema or otherwise unusable map is
-  judged not fresh and rebuilt by the next preparation.
+  judged not fresh and rebuilt by the next preparation. An **unreadable** map
+  (bad JSON, an old schema, a parse failure) is rebuilt atomically as
+  `create`, with no `.bad-*` backup left behind; if the rebuild itself fails,
+  the command fails by name and the old file's bytes stay untouched.
 - The internal `DEFAULT_RERUN_FULL_FACE_RATIO` is `0.05`: if the candidate
   rerun scripts exceed 5% of the baseline script face, the refresh falls back
   to a full rebuild, reported as `reason: rerun_surface_too_large_fallback`.
@@ -382,9 +515,11 @@ gqt measure scope --project-root .
   scripts`, full-face cost was `223–227s`, and the crossover was about 23.6
   scripts (8.3%). The 5% cap estimates about 140.5s at the boundary, below the
   225.25s full-face midpoint and with noise-band headroom.
-- The Gherkin leg has its own `0.05` cap
-  (`gherkin_rerun_surface_too_large_fallback`), and a full calibration rebuild
-  is due once `increments_since_full` reaches 5 (`calibration_due_fallback`).
+- The Gherkin leg has its own `0.05` cap: too many features to rerun rebuilds
+  **only the feature arm** (`gherkin_arm_full:
+  gherkin_rerun_surface_too_large_fallback`, GUT arm untouched), and a two-armed
+  full calibration rebuild is due once `increments_since_full` reaches 5
+  (`calibration_due_fallback`).
 - Each arm carries `unattributed_files`: production files with unattributed
   hits, for which test-window attribution is lossy. Incremental artifacts carry
   the union of the baseline list and this round's changed/new production files.
@@ -474,13 +609,13 @@ they are argparse usage errors (exit `2`, no stdout JSON).
 | `--timeout <s>` | 180 | GUT timeout seconds per arm (must be ≥1); zero or negative values are usage errors: exit `2`, readable stderr, no stdout JSON |
 | `--stability-baseline <path>` | omitted | Prior measurement report; fids whose covered lines differ route to the unstable lane (no score) |
 | `--shard-width <n>` | 6 | gut_full parallel shard count (1 = sequential) |
-| `--gherkin-repeats <n>` | 3 | Acceptance arm runs each shard group N times and unions the line sets; convergence round disclosed |
+| `--gherkin-repeats <n>` | 3 | Repetition cap for the gherkin arm, used only together with `--gherkin-adaptive` (floor 1); without it the arm runs one round per shard group |
 | `--gherkin-shards <n>` | 4 | Acceptance parallel shard count |
 | `--shard-log-dir <dir>` | omitted | Retain per-shard full logs and raw sink copies |
 | `--evidence-dir <dir>` | omitted | Per-arm `coverage-evidence/2` bundle + run record output dir |
 | `--test-attribution` | off | Emit a line-primary `test-attribution/7` artifact with per-test/per-script covered lines, reverse lookup, derived file/function views, a `test_verdicts` table, `identity_collisions` disclosure and execution evidence. When off, no attribution artifact is written; while acceptance is paused the ordinary run uses the documented single-arm exit semantics. The artifact path is `<--out>.attribution.json`, decided by the tool and disclosed as `summary.attribution_map` |
 | `--attribution-causal` | off | Also wrap `call_deferred/create_timer` creation sites so their callbacks are attributed to the creating test; requires `--test-attribution` |
-| `--gherkin-adaptive` | off | Run acceptance reps round-by-round and stop early once the line-set union stabilises (bound stays `--gherkin-repeats`) |
+| `--gherkin-adaptive` | off | Repeat gherkin rounds until two consecutive rounds add no new lines to the line-set union, capped at `--gherkin-repeats`; off = one round per shard group (the `gut_full` arm is always single-round) |
 | `--arms-parallel` | off | Run gut_full and acceptance arms concurrently; the timing baseline must be redefined when enabled |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override |
 
@@ -495,7 +630,7 @@ measure: arm=gut_full start shards=6 reps=1
 measure: arm=gut_full shard=3/6 rep=0/1 start
 measure: arm=gut_full shard=3/6 done s=42.1
 measure: arm=gut_full done state=valid wall_s=180.3
-measure: arm=gherkin start shards=4 reps=3
+measure: arm=gherkin start shards=4 reps=1
 measure: lazy baseline 2 failing pairs acquired uninstrumented (75.7s) — only NEW failures gate the arm
 ```
 

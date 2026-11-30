@@ -734,6 +734,10 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
 
         check_view_contract(tmp_doc)
         _os.replace(tmp, path)
+        # §SPEC-058：增量落盘同样补自含忽略（地图写入路径三处落点之一）
+        from .truth_select import _ensure_map_dir_self_ignored
+
+        _ensure_map_dir_self_ignored(path)
     except IncrementError as e:
         raise BaselineSourceError(
             f"prepare renewal failed (increment): {e}") from e

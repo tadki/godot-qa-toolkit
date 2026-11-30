@@ -470,6 +470,23 @@ def _ensure_generate(root: str, out: str, files: list[str],
     return out
 
 
+def _ensure_map_dir_self_ignored(map_path_str: str) -> None:
+    """§SPEC-058：地图写入路径补自含忽略 `.qa-cache/.gitignore`（内容
+    ``*``）——只跑建图、没跑过变异的项目不再把地图误提交进 git。
+
+    卫生项（决策 9/24）：已存在一律不改写——既有内容即使不是 ``*``
+    也原样保留，与 `mutation/shadow.ensure_qa_cache_ignored` 的
+    「fail-loud + 内容不符即覆写」是有意不同的语义（地图路径零新增
+    失败面）；写失败只吞 OSError、不写 stderr，地图写入绝不因这个
+    卫生文件失败（`godot_gate` 同款先例）。"""
+    gitignore = Path(map_path_str).parent / ".gitignore"
+    try:
+        if not gitignore.exists():
+            gitignore.write_text("*\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def ensure_map(project_root: str | Path, files: list[str],
                timeout_s: int | None = None, *,
                force: bool = False) -> str | None:
@@ -503,6 +520,7 @@ def _ensure_map_locked(root, files, timeout_s, force):
     # §SPEC-012 HIGH-2：默认位置旧 schema/无效状态 → 原子重建。
     out = default_map_path(root)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
+    _ensure_map_dir_self_ignored(out)
     t0 = time.monotonic()
     with _refresh_lock(out):
         existing, reason = (None, "forced_rebuild") if force else \
@@ -546,6 +564,7 @@ def _increment_apply(root: str, path: str, changed: list[str],
             timeout_s=int(timeout_s) if timeout_s is not None else 180)
         validate_refresh(load_map(path), load_map(tmp))
         os.replace(tmp, path)
+        _ensure_map_dir_self_ignored(path)
     finally:
         Path(tmp).unlink(missing_ok=True)
     _record({"action": "increment", "changed": changed, "map": path,

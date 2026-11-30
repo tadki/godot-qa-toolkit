@@ -22,9 +22,11 @@ HOME / XDG_* / TMPDIR，退出即销毁：真实用户目录零写入由构造�
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 from contextlib import contextmanager
+from pathlib import Path
 
 # **仅 Windows 侧使用**的变量（顺序即 WSLENV 追加序）：只有这些做 UNC
 # 形态与 WSLENV 放行。Linux 侧使用的 HOME / XDG_* / TMPDIR 始终保持绝对
@@ -51,10 +53,40 @@ def _unc_path(path: str, distro: str) -> str:
     return "\\\\wsl.localhost\\" + distro + path.replace("/", "\\")
 
 
+_ISO_ROOT_RE = re.compile(r"^gqt-godot-iso-(\d+)-[A-Za-z0-9_.-]+$")
+
+
+def _sweep_stale_iso_roots() -> None:
+    """启动清扫（SEE-1665 §SPEC-005，A-BUG-08）：回收 pid 已死的
+    `gqt-godot-iso-<pid>-<token>` 一次性隔离根——进程被外部终止时
+    finally 不执行，根会滞留；pid 存活的根属于并发进程，不动；
+    不匹配命名格式的旧条目不动。"""
+    tmp = tempfile.gettempdir()
+    for entry in Path(tmp).iterdir():
+        m = _ISO_ROOT_RE.match(entry.name)
+        if not m or not entry.is_dir():
+            continue
+        pid = int(m.group(1))
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, 0)
+            continue  # pid 存活 → 并发进程的隔离根
+        except ProcessLookupError:
+            pass
+        except OSError:
+            continue  # 无法判定（权限等）→ 不动
+        shutil.rmtree(entry, ignore_errors=True)
+
+
 @contextmanager
 def isolated_godot_env():
-    """产出一份一次性隔离环境变量；退出时整目录销毁。"""
-    root = tempfile.mkdtemp(prefix="gqt-godot-iso-")
+    """产出一份一次性隔离环境变量；退出时整目录销毁。
+
+    SEE-1665：根名带 pid 标记（`gqt-godot-iso-<pid>-<token>`），进入时
+    先清扫 pid 已死的陈旧根（外部终止时 finally 不执行，不留滞留根）。"""
+    _sweep_stale_iso_roots()
+    root = tempfile.mkdtemp(prefix=f"gqt-godot-iso-{os.getpid()}-")
     try:
         native = {
             "HOME": os.path.join(root, "home"),

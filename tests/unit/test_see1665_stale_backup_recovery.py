@@ -1,0 +1,294 @@
+"""SEE-1665 §SPEC-003：被杀后的插桩残留可恢复（B-BUG-005 / R-BUG-1 /
+SEE-1660 原 #1 同族统一修）。
+
+契约：
+- 备份记录落点在 `<project_root>/.qa-cache/gqt-canonical-backups-<uid>/`
+  ——不依赖与被杀进程相同的 TMPDIR / HOME / XDG（跨环境可发现）；
+- 私有性与防符号链接校验不回退：per-uid 0700、lstat 拒 symlink、
+  O_NOFOLLOW 走廊、非 POSIX fail-loud；
+- 启动时先恢复（有可信备份）、后检测残留：仍有插桩残留（探针标识 /
+  钩子文件 / project.godot autoload）即具名失败并列出受影响文件，
+  绝不带残留继续——检测先于任何重活（有界结论，§SPEC-004 的结构面）；
+- `_arm_stage` 的备份目录同样落在新落点（被杀进程的恢复记录在后续
+  任意环境下找得到）。
+
+测试自包含：临时目录现场构造，零 Godot。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from godot_qa_toolkit.measurement import orchestrator
+from godot_qa_toolkit.measurement.arms import _arm_stage
+from godot_qa_toolkit.measurement.backup import (
+    MeasurementError,
+    _backup_base,
+    _recover_stale_backups,
+    detect_probe_residue,
+    require_no_probe_residue,
+)
+
+RESIDUE_MARK = "__qa_cov_probe_"
+
+
+def _base_for(root: Path) -> Path:
+    uid = os.getuid()
+    return root / ".qa-cache" / f"gqt-canonical-backups-{uid}"
+
+
+# ---------- 落点与私有性 ----------
+
+def test_backup_base_is_in_tree_per_uid_private(tmp_path):
+    base = _backup_base(tmp_path)
+    assert base == _base_for(tmp_path)
+    assert base.is_dir()
+    st = base.lstat()
+    assert st.st_mode & 0o777 == 0o700
+    assert st.st_uid == os.getuid()
+
+
+def test_backup_base_ignores_tempdir_env(tmp_path, monkeypatch):
+    """备份根不再取 `tempfile.gettempdir()`——换任何 TMPDIR 后落点不变，
+    被杀进程的记录在新环境下仍然可发现。"""
+    foreign = tmp_path / "foreign-tmp"
+    foreign.mkdir()
+    monkeypatch.setenv("TMPDIR", str(foreign))
+    monkeypatch.setattr(tempfile, "tempdir", str(foreign))
+    base = _backup_base(tmp_path)
+    assert base == _base_for(tmp_path)
+    assert foreign not in base.parents
+
+
+def test_backup_base_rejects_symlink_base(tmp_path):
+    base = _base_for(tmp_path)
+    base.parent.mkdir(parents=True)
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    base.symlink_to(target)
+    with pytest.raises(MeasurementError):
+        _backup_base(tmp_path)
+
+
+def test_backup_base_rejects_symlink_qa_cache(tmp_path):
+    cache = tmp_path / ".qa-cache"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    cache.symlink_to(elsewhere)
+    with pytest.raises(MeasurementError):
+        _backup_base(tmp_path)
+
+
+def test_backup_base_rejects_open_mode(tmp_path):
+    base = _base_for(tmp_path)
+    base.mkdir(parents=True)
+    base.chmod(0o755)
+    try:
+        with pytest.raises(MeasurementError):
+            _backup_base(tmp_path)
+    finally:
+        base.chmod(0o700)
+
+
+def test_backup_base_no_uid_fails_loud(tmp_path, monkeypatch):
+    monkeypatch.delattr(os, "getuid", raising=False)
+    with pytest.raises(MeasurementError):
+        _backup_base(tmp_path)
+
+
+# ---------- 跨环境恢复 ----------
+
+def _write_killed_state(root: Path) -> dict:
+    """模拟被杀 run 的现场：两个生产文件带探针、钩子残留、pg 原文。"""
+    f1 = root / "autoload" / "a.gd"
+    f2 = root / "autoload" / "b.gd"
+    f1.parent.mkdir(parents=True)
+    orig1 = "extends Node\nfunc fire() -> void:\n\tpass\n"
+    orig2 = "extends Node\nfunc water() -> void:\n\tpass\n"
+    f1.write_text(orig1 + f"\tif {RESIDUE_MARK}0():\n\t\tpass\n",
+                  encoding="utf-8")
+    f2.write_text(orig2 + f"\tvar _x = {RESIDUE_MARK}1()\n",
+                  encoding="utf-8")
+    flusher = root / "addons" / "gqt_cov_flusher.gd"
+    flusher.parent.mkdir(parents=True, exist_ok=True)
+    flusher.write_text("# leftover flusher\n", encoding="utf-8")
+    return {
+        "files": {str(f1): orig1, str(f2): orig2},
+        "created": [str(flusher)],
+        "probed": [f1, f2],
+        "flusher": flusher,
+    }
+
+
+def _write_backup_record(root: Path, state: dict, pg: str | None) -> Path:
+    base = _base_for(root)
+    base.mkdir(parents=True, mode=0o700)
+    rec_dir = base / "281d6279-c10b-408c-8c4f-35c4643ca1c9"
+    rec_dir.mkdir()
+    record = {
+        "run_uuid": "281d6279-c10b-408c-8c4f-35c4643ca1c9",
+        "project_root": str(root.resolve()),
+        "files": state["files"],
+        "created": state["created"],
+    }
+    if pg is not None:
+        record["project_godot"] = pg
+    (rec_dir / "started.json").write_text(
+        json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    return rec_dir
+
+
+def test_recovery_restores_killed_run_across_tempdir(tmp_path, monkeypatch):
+    """被杀进程的备份记录（落在新落点）在**另一套 TMPDIR**下被下一次
+    调用发现并恢复：生产文件回原文、created 删除、记录目录删除、
+    返回计数 1。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+    state = _write_killed_state(root)
+    rec_dir = _write_backup_record(root, state, pg=None)
+    foreign = tmp_path / "another-tmp"
+    foreign.mkdir()
+    monkeypatch.setenv("TMPDIR", str(foreign))
+    monkeypatch.setattr(tempfile, "tempdir", str(foreign))
+    restored = _recover_stale_backups(root)
+    assert restored == 1
+    for orig_path, original in state["files"].items():
+        assert Path(orig_path).read_text(encoding="utf-8") == original
+        assert RESIDUE_MARK not in Path(orig_path).read_text(
+            encoding="utf-8")
+    assert not state["flusher"].exists()
+    assert not rec_dir.exists()
+
+
+def test_recovery_skips_record_of_other_project(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    state = _write_killed_state(root)
+    base = _base_for(root)
+    base.mkdir(parents=True, mode=0o700)
+    rec_dir = base / "some-uuid"
+    rec_dir.mkdir()
+    record = {
+        "run_uuid": "some-uuid",
+        "project_root": str(tmp_path / "other-project"),
+        "files": state["files"],
+        "created": state["created"],
+    }
+    (rec_dir / "started.json").write_text(json.dumps(record),
+                                          encoding="utf-8")
+    assert _recover_stale_backups(root) == 0
+    # 记录不可信 → 不恢复、不删除；残留仍在
+    assert RESIDUE_MARK in state["probed"][0].read_text(encoding="utf-8")
+
+
+def test_recovery_restores_project_godot(tmp_path):
+    """diagnose 形态记录（含 project.godot 原文）恢复 pg。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+    state = _write_killed_state(root)
+    pg = root / "project.godot"
+    pg_orig = "[application]\nconfig/name=\"p\"\n"
+    pg.write_text(pg_orig + "[autoload]\nGqtCovFlusher="
+                  "\"*res://addons/gqt_cov_flusher.gd\"\n",
+                  encoding="utf-8")
+    _write_backup_record(root, state, pg=pg_orig)
+    assert _recover_stale_backups(root) == 1
+    assert pg.read_text(encoding="utf-8") == pg_orig
+
+
+# ---------- 残留检测（具名失败，不带残留继续） ----------
+
+def test_detect_probe_residue_names_all_findings(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    state = _write_killed_state(root)
+    pg = root / "project.godot"
+    pg.write_text("[autoload]\nGqtCovFlusher="
+                  "\"*res://addons/gqt_cov_flusher.gd\"\n",
+                  encoding="utf-8")
+    findings = detect_probe_residue(
+        root, [str(state["probed"][0]), "res://autoload/b.gd"],
+        hook_relpaths=("addons/gqt_cov_flusher.gd",),
+        pg_text=pg.read_text(encoding="utf-8"))
+    joined = "\n".join(findings)
+    assert "autoload/a.gd" in joined
+    assert "autoload/b.gd" in joined
+    assert "addons/gqt_cov_flusher.gd" in joined
+    assert "project.godot" in joined
+
+
+def test_require_no_probe_residue_raises_named(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    state = _write_killed_state(root)
+    with pytest.raises(MeasurementError) as ei:
+        require_no_probe_residue(root, [state["probed"][0]],
+                                 recovered=0)
+    msg = str(ei.value)
+    assert "autoload/a.gd" in msg
+    assert "residue" in msg.lower()
+
+
+def test_clean_tree_passes_detection(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    clean = root / "autoload" / "a.gd"
+    clean.parent.mkdir(parents=True)
+    clean.write_text("extends Node\nfunc fire() -> void:\n\tpass\n",
+                     encoding="utf-8")
+    require_no_probe_residue(root, [clean], recovered=0)
+
+
+def test_measure_stage_detection_precedes_prepare(tmp_path, monkeypatch):
+    """有界结论的结构面：`_measure_stage` 在构建插桩面（_prepare_targets，
+    map-update 空转的发生点）**之前**做残留检测——残留树上具名失败，
+    重活零执行。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+    probed = root / "autoload" / "a.gd"
+    probed.parent.mkdir(parents=True)
+    probed.write_text(f"extends Node\n\t{RESIDUE_MARK}0()\n",
+                      encoding="utf-8")
+    calls = {"prepare": 0}
+
+    def _fail_prepare(*a, **k):
+        calls["prepare"] += 1
+        raise AssertionError("_prepare_targets must not run on residue")
+
+    monkeypatch.setattr(orchestrator, "_prepare_targets", _fail_prepare)
+    monkeypatch.setattr(orchestrator, "_recover_stale_backups",
+                        lambda _root: 0)
+    with pytest.raises(MeasurementError) as ei:
+        orchestrator._measure_stage(
+            root, ["autoload"], "rh", True, False, False, None, None)
+    assert calls["prepare"] == 0
+    assert "autoload/a.gd" in str(ei.value)
+
+
+# ---------- 臂舞台备份落点 ----------
+
+def test_arm_stage_backup_dir_lives_in_tree(tmp_path):
+    """`_arm_stage` 的备份目录落 `<root>/.qa-cache/gqt-canonical-backups-<uid>/`
+    ——被杀进程的 started.json 在后续任意环境找得到。"""
+    root = tmp_path / "proj"
+    (root / "addons" / "gut").mkdir(parents=True)
+    (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
+                                                         encoding="utf-8")
+    (root / "project.godot").write_text("[application]\n",
+                                        encoding="utf-8")
+    staged = _arm_stage("gut_full", root=root, prepared={}, recipe={
+        "gut_face": {"dirs": []}}, test_attribution=False,
+        attribution_causal=False, shadow_instrument=False, shard_width=6,
+        gherkin=None, gherkin_repeats=1)
+    backup_dir = staged["backup_dir"]
+    assert backup_dir.parent == _base_for(root)
+    assert (backup_dir / "started.json").is_file()
+    record = json.loads((backup_dir / "started.json")
+                        .read_text(encoding="utf-8"))
+    assert record["project_root"] == str(root)

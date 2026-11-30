@@ -11,7 +11,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 
@@ -102,12 +101,22 @@ def batch_sink_name(run_uuid: str, relpath: str) -> str:
     return f"qa-coverage-hits-{run_uuid}-{file_key8(relpath)}.txt"
 
 
-def _backup_base() -> Path:
-    """§SPEC-070 FR-1/R26：备份根必须进程/用户私有——/tmp 上的共享备份根
-    可被任意本地用户预置/篡改 started.json（恢复信任边界）。per-uid 私有
+def _backup_base(project_root: "str | Path") -> Path:
+    """§SPEC-070 FR-1/R26：备份根必须进程/用户私有——共享备份根可被任意
+    本地用户预置/篡改 started.json（恢复信任边界）。per-uid 私有
     目录 + lstat（不跟随 symlink）+ O_NOFOLLOW dirfd 验证消除
     mkdir/lstat 竞争窗口；无 uid 的非 POSIX 平台显式 fail-loud，不做
-    不安全回退。任一校验失败即 MeasurementError。"""
+    不安全回退。任一校验失败即 MeasurementError。
+
+    SEE-1665：落点自 `tempfile.gettempdir()` 迁至
+    `<project_root>/.qa-cache/gqt-canonical-backups-<uid>/`——恢复记录
+    必须被后续任意环境（不同 TMPDIR / HOME / XDG）的调用发现，只有
+    随项目树走的位置能满足；`.qa-cache` 是 gqt 既有写入面（probe-rw
+    锁与地图同族）。私有性/防 symlink 校验逐条保留，另增两条：`.qa-cache`
+    本身不得是 symlink、备份根 resolve 后不得逃出项目根（`.qa-cache`
+    被换成指向树外的链接时拒绝，而非写进树外位置）。攻击面相对 /tmp
+    共享根严格收窄：预置记录需要项目树写权限——而能写项目树者本就能
+    直接改被测源码，不存在新增越权。"""
     import stat as _stat
 
     getuid = getattr(os, "getuid", None)
@@ -116,10 +125,18 @@ def _backup_base() -> Path:
             "private backup root requires a POSIX uid; non-POSIX "
             "platforms are unsupported (fail-loud, no unsafe fallback)")
     uid = getuid()
-    base = Path(tempfile.gettempdir()) / f"gqt-canonical-backups-{uid}"
+    root = Path(project_root)
+    cache = root / ".qa-cache"
+    if cache.exists():
+        cache_st = cache.lstat()  # symlink 呈现 S_ISLNK，不跟随
+        if _stat.S_ISLNK(cache_st.st_mode) or not _stat.S_ISDIR(
+                cache_st.st_mode):
+            raise MeasurementError(
+                f".qa-cache is not a private directory: {cache}")
+    base = cache / f"gqt-canonical-backups-{uid}"
     if not base.exists():
         try:
-            base.mkdir(mode=0o700)
+            base.mkdir(parents=True, mode=0o700)
         except FileExistsError:
             pass
     st = base.lstat()  # symlink 呈现 S_ISLNK，不跟随
@@ -130,6 +147,12 @@ def _backup_base() -> Path:
         raise MeasurementError(
             f"backup root is not private: {base} "
             f"(uid={st.st_uid}, mode={oct(st.st_mode & 0o777)})")
+    try:
+        resolved = base.resolve()
+        resolved.relative_to(root.resolve())
+    except (OSError, RuntimeError, ValueError) as e:
+        raise MeasurementError(
+            f"backup root escapes the project root: {base}: {e}")
     try:
         dir_fd = os.open(base, os.O_RDONLY | os.O_NOFOLLOW
                          | os.O_DIRECTORY)
@@ -326,7 +349,7 @@ def _recover_stale_backups(project_root: Path) -> int:
     注入下 root 外零改动。"""
     restored = 0
     uid = os.getuid() if hasattr(os, "getuid") else None
-    base = _backup_base()
+    base = _backup_base(project_root)
     root_resolved = project_root.resolve()
     try:
         root_fd = os.open(root_resolved, os.O_RDONLY | os.O_NOFOLLOW
@@ -351,3 +374,92 @@ def _recover_stale_backups(project_root: Path) -> int:
     finally:
         os.close(root_fd)
     return restored
+
+
+# SEE-1665：插桩探针在源码文本中的唯一标识（coverage/runner 与
+# measurement 生成模板共用的前缀）——残留检测的判定串。
+PROBE_RESIDUE_MARK = "__qa_cov_probe_"
+
+
+def _residue_candidate_path(root: Path, entry) -> Path | None:
+    """候选条目归一：绝对路径原样；`res://` 前缀剥除后锚定项目根；相对
+    路径按项目根拼接。不存在的条目返回 None（由钩子存在性检查另行覆盖）。"""
+    s = str(entry)
+    if s.startswith("res://"):
+        s = s[len("res://"):]
+    p = Path(s)
+    if not p.is_absolute():
+        p = root / p
+    return p
+
+
+def detect_probe_residue(root: Path, candidates,
+                         *, hook_relpaths: "tuple[str, ...]" = (),
+                         pg_text: str | None = None) -> "list[str]":
+    """插桩残留扫描（只读，零写入）：探针标识命中或根树钩子在场即为
+    残留。返回人类可读的受影响项列表（项目根相对路径 + 形态标注）；
+    干净树返回空表。
+
+    候选条目为文件路径（绝对 / 相对 / res:// 形态）或目录——目录按
+    `*.gd` 递归展开（量级 = 项目生产面，纯顺序读，秒级以内）。此扫描
+    在构建插桩面之前执行（有界结论的结构面），不得依赖任何重活。"""
+    import glob as _glob
+
+    findings: "list[str]" = []
+    seen_files: "set[Path]" = set()
+    root_resolved = root.resolve()
+    for entry in candidates:
+        p = _residue_candidate_path(root, entry)
+        if p is None:
+            continue
+        if p.is_dir():
+            for gd in sorted(_glob.glob(str(p / "**" / "*.gd"),
+                                        recursive=True)):
+                gf = Path(gd)
+                if gf not in seen_files:
+                    seen_files.add(gf)
+        elif p.suffix == ".gd" and p.is_file():
+            if p not in seen_files:
+                seen_files.add(p)
+    for gf in seen_files:
+        try:
+            text = gf.read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        if PROBE_RESIDUE_MARK in text:
+            try:
+                shown = str(gf.resolve().relative_to(root_resolved))
+            except ValueError:
+                shown = str(gf)
+            findings.append(shown)
+    for rel in hook_relpaths:
+        if (root / rel).exists():
+            findings.append(f"{rel} (leftover instrumentation hook)")
+    if pg_text is not None and "addons/gqt_cov_flusher.gd" in pg_text:
+        findings.append("project.godot (leftover flusher autoload)")
+    return findings
+
+
+def require_no_probe_residue(root: Path, candidates,
+                             *, hook_relpaths: "tuple[str, ...]" = (),
+                             pg_text: str | None = None,
+                             recovered: int | None = None) -> None:
+    """残留守卫：干净则放行；有残留即具名 MeasurementError，列出受影响
+    文件与启动恢复计数——绝不带残留继续插桩（关键决策 · 中断恢复）。
+    `recovered` 如实出现在错误说明中（恢复记录找到几份就写几份）。"""
+    findings = detect_probe_residue(root, candidates,
+                                    hook_relpaths=hook_relpaths,
+                                    pg_text=pg_text)
+    if not findings:
+        return
+    listing = "\n".join(f"  - {f}" for f in findings)
+    rec_note = (f"startup recovery restored {recovered} stale backup "
+                f"record(s)" if recovered is not None
+                else "startup recovery state unknown")
+    raise MeasurementError(
+        "instrumentation residue detected in the project tree — refusing "
+        "to instrument on top of it (a previous run was likely killed "
+        "mid-instrumentation). "
+        f"{rec_note}. No trusted backup could restore the files below; "
+        "restore them manually (e.g. `git checkout -- <file>`), then "
+        f"retry:\n{listing}")

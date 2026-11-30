@@ -164,6 +164,15 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
     extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
     hook_files = [(_FLUSHER_RELPATH, flusher_gd),
                   (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
+    # SEE-1665：写入前「恢复 → 残留守卫」——有可信备份先恢复；仍有
+    # 探针/钩子残留即具名失败，增量腿不带残留继续改写生产文件。
+    from .backup import _recover_stale_backups, require_no_probe_residue
+
+    recovered = _recover_stale_backups(root)
+    require_no_probe_residue(
+        root, list(started_files.keys()),
+        hook_relpaths=tuple(rel for rel, _text in hook_files),
+        recovered=recovered)
     results: list[dict] = []
     xdg_homes: list[str] = []
     try:
@@ -287,6 +296,14 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
     import tempfile
 
     executions: list[dict] = []
+    # SEE-1665：写入前「恢复 → 残留守卫」（gherkin 增量腿同走廊）。
+    from .backup import _recover_stale_backups, require_no_probe_residue
+
+    recovered = _recover_stale_backups(root)
+    require_no_probe_residue(
+        root, list(started_files.keys()),
+        hook_relpaths=tuple(rel for rel, _text in hook_files),
+        recovered=recovered)
     try:
         for abs_path, inst in instrumented.items():
             Path(abs_path).write_text(inst, encoding="utf-8")

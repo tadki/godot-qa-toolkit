@@ -216,7 +216,9 @@ def test_clean_then_generate_keeps_staging_whitelisted(
                                project, write=True)
     assert error is None
     stale = project / "gherkin" / "ir" / "stale.json"
-    stale.write_text("{}", encoding="utf-8")
+    # SEE-1665 §SPEC-001：clean 只删能确认归属的本工具产物——带
+    # `ops_version` 标识的陈旧 IR 属工具产物，重编译后消失。
+    stale.write_text('{"ops_version": "gherkin-ir/stale"}', encoding="utf-8")
     _, error = compile_feature(resolve_feature(project, "demo"),
                                project, write=True)
     assert error is None

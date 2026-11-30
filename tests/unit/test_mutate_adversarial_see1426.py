@@ -314,7 +314,16 @@ def test_mutant_rounds_isolated_no_accumulation(project: Path,
         if "validator.gd" in argv_s:
             from gherkin_fixtures import fake_validator_process
             return fake_validator_process()
-        cur = _disk_ir(project)
+        # SEE-1665：batch 通道变异 IR 走 .qa-cache 临时副本 +
+        # GQT_GHERKIN_IR_OVERRIDE——每轮快照取覆盖文件（磁盘 IR 恒原样）。
+        env = k.get("env") or {}
+        override = env.get("GQT_GHERKIN_IR_OVERRIDE")
+        if override:
+            cur = json.loads(
+                (project / override.removeprefix("res://"))
+                .read_text(encoding="utf-8"))
+        else:
+            cur = _disk_ir(project)
         diffs = set()
         for case in cur["cases"]:
             for key, val in case["values"].items():

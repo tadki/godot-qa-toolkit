@@ -51,6 +51,7 @@ from pathlib import Path
 from . import OPS_VERSION
 from .addon import AddonError, run_validator_preflight
 from .isolation import _sweep_pid_tagged_dirs, isolated_godot_env
+from .isolation import IR_OVERRIDE_ENV  # 单一定义：隔离层默认剥离，batch 经 env_extra 加回
 from .compile import GENERATED_DIR, WORKER_FILENAME
 from .mutate import Mutant, mutate_ir
 from .run import GherkinRunError, _strip_ansi, replay_check
@@ -416,7 +417,6 @@ def _baseline_failed_contract(manifest: dict, mutants: list[Mutant],
 
 
 MUTATE_SCRATCH_PREFIX = "gqt-gherkin-mutate"
-IR_OVERRIDE_ENV = "GQT_GHERKIN_IR_OVERRIDE"
 
 
 def _sweep_stale_mutate_scratch(root: Path) -> None:

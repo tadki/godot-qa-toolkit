@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import tempfile
@@ -161,3 +162,41 @@ def subprocess_run_true_pid() -> int:
     pid = proc.pid
     proc.wait()
     return pid
+
+
+def test_isolated_env_strips_inherited_ir_override(tmp_path, monkeypatch):
+    """§SPEC-014①：`GQT_GHERKIN_IR_OVERRIDE` 是 mutate batch 通道的专用
+    投喂变量——`isolated_godot_env()` 默认剥离父环境继承来的该变量，普通
+    `gherkin run` / 私有套件 / validator / measure gherkin 臂的 Godot 子
+    进程环境里没有它（三件哈希绑定不可被环境变量绕过）；mutate batch 经
+    `env_extra` 在剥离后的隔离环境上显式加回，仍能到达 Godot 子进程。"""
+    override = "GQT_GHERKIN_IR_OVERRIDE"
+    monkeypatch.setenv(override, "/evil/override.json")
+    with isolated_godot_env() as env:
+        assert override not in env  # 普通启动：父环境值被剥离
+
+    # mutate batch：env_extra 在剥离后的隔离环境上显式加回 → 子进程可见
+    root, _ir_path = _setup_project(tmp_path)
+    captured: "list[dict]" = []
+
+    def fake_spawn(argv, capture_output=True, text=True, timeout=None,
+                   cwd=None, env=None):
+        captured.append({"argv": list(argv), "env": dict(env or {})})
+
+        class R:
+            returncode = 0
+            stdout = GUT_OK_OUTPUT
+            stderr = ""
+
+        return R()
+
+    monkeypatch.setattr(mutate_runner, "spawn_godot", fake_spawn)
+    monkeypatch.setattr(mutate_runner, "godot_command",
+                        lambda: "/fake/godot")
+    monkeypatch.setattr(mutate_runner, "GlobalGodotGate",
+                        lambda root: contextlib.nullcontext())
+    rc, _out = mutate_runner._run_gut(
+        root, 60, env_extra={override: "res://x.json"})
+    assert rc == 0
+    assert override in captured[0]["env"]
+    assert captured[0]["env"]["HOME"] != os.environ.get("HOME")

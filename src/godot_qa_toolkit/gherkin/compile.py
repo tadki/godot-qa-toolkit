@@ -152,7 +152,7 @@ func before_all() -> void:
 \tif ir_override != "":
 \t\tir_path = ir_override
 \tvar f := FileAccess.open(ir_path, FileAccess.READ)
-\tassert_true(f != null, "IR file readable: " + IR_PATH)
+\tassert_true(f != null, "IR file readable: " + ir_path)
 \tif f == null:
 \t\treturn
 \tvar ir: Dictionary = JSON.parse_string(f.get_as_text())

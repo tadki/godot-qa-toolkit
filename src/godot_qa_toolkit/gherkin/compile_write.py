@@ -102,16 +102,27 @@ def _write_products_atomically(root: Path,
     if err is not None:
         return err
     created_new = [rel for rel in products if rel not in snapshots]
+    pending_tmp: Path | None = None
     try:
         for rel, text in products.items():
             p = root / rel
             tmp = p.with_name(f".{p.name}.gqt-tmp-{os.getpid()}-"
                               f"{_secrets.token_hex(8)}")
+            pending_tmp = tmp
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(text)
             os.replace(tmp, p)
+            pending_tmp = None
     except OSError as e:
+        # §SPEC-014②：失败产物自己的半写临时文件一并删除（与
+        # measurement/backup.py::_atomic_write_via_dir_fd 同款），目录内
+        # 零 `*.gqt-tmp-*` 残留。
+        if pending_tmp is not None:
+            try:
+                pending_tmp.unlink()
+            except OSError:
+                pass
         _rollback_products(root, snapshots, created_new)
         return (f"compile write failed ({type(e).__name__}: {e}) — "
                 f"previous artifacts restored byte-identically")

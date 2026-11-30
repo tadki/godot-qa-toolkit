@@ -101,3 +101,34 @@ def test_successful_rerun_overwrites_all_products(tmp_path):
         ir_now.encode("utf-8")).hexdigest()
     assert (project / "gherkin" / "generated" /
             "test_demo.gd").read_text(encoding="utf-8") != "# tampered\n"
+
+
+def test_write_failure_midway_leaves_no_tmp_files(tmp_path, monkeypatch):
+    """§SPEC-014②（Final Review MEDIUM-2）：产物写入中途失败（第二个产物
+    os.replace 抛 OSError）时，回滚把四件产物逐字节恢复到写前状态，且
+    目录内**零** `*.gqt-tmp-*` 临时文件残留（失败产物自己的半写临时文件
+    也要删）。"""
+    import os as _os
+
+    project = make_addon_project(tmp_path)
+    suite, error = _compile(project)
+    assert error is None and suite is not None
+    before = _sha_tree(project)
+
+    real_replace = _os.replace
+    calls = {"n": 0}
+
+    def flaky_replace(src, dst):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError(28, "No space left on device")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(
+        "godot_qa_toolkit.gherkin.compile_write.os.replace", flaky_replace)
+    suite2, error2 = _compile(project)
+    assert suite2 is None
+    assert isinstance(error2, dict) and "write failed" in error2["reason"]
+    assert _sha_tree(project) == before  # 四件产物逐字节回到写前
+    leftovers = [str(p) for p in project.rglob("*gqt-tmp-*")]
+    assert leftovers == [], leftovers

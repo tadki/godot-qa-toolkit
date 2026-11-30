@@ -292,8 +292,10 @@ def test_spec057_comparison_red_feature_no_draft(tmp_path, monkeypatch):
                               "error": None}]}
     artifact = _locked_renewal(tmp_path, proj, gh_comparison=gh_cmp,
                                gut_leg=None)
-    assert not artifact.get("suspected_intolerance_draft"), \
-        artifact.get("suspected_intolerance_draft")
+    # 空草稿 = 键缺席（产物契约：空 = 键缺席，与全量路径同构）——
+    # 变异硬化 round2 精确化：`not artifact.get(...)` 对空列表恒真。
+    assert "suspected_intolerance_draft" not in artifact, \
+        sorted(artifact)
     i1 = "gherkin://feature/demo::t1"
     row = (artifact.get("test_verdicts") or {}).get(i1) or {}
     assert row.get("verdict") == "red", row

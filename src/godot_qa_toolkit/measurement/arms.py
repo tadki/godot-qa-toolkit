@@ -1254,6 +1254,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
         # 只增不减）。token 保留 `cmp-` 前缀以便日志区分对照目录。
         suite_dir = create_suite_dir(
             root, run_uuid=f"cmp-{uuid.uuid4().hex[:12]}")
+        xdg: "str | None" = None
         try:
             compile_keys_to_suite(root, [key], suite_dir)
             replay_check(root, key, suite_dir=suite_dir)
@@ -1281,6 +1282,13 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
             no_evidence.add(key)
             executions.append({"key": key, "rc": None, "error": str(e)})
         finally:
+            # §SPEC-059b（FR-2）：对照 XDG 临时目录与两臂同走 §SPEC-051
+            # 删除阶梯（force_rmtree）——此前用后不删，每个红 feature 每次
+            # 对照在系统临时目录泄漏一个。
+            if xdg is not None:
+                from .shadowio import force_rmtree
+
+                force_rmtree(Path(xdg), "gherkin comparison xdg")
             try:
                 _cleanup_suite_dir(suite_dir, root)
             except OSError:

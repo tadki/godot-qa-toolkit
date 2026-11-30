@@ -133,8 +133,21 @@ def _diagnose_stage_flags(root: Path, sources: dict[str, str],
                                                   dict[str, str]]:
     """腿 2 备份与插桩：备份目录落 started.json，返回 (backup_dir,
     started, sink_by_rel, manifest_by_rel, instrumented)。零可执行行文件
-    不入插桩面（vacuous 不写不还原）。"""
-    backup_dir = _backup_base() / run_uuid
+    不入插桩面（vacuous 不写不还原）。
+
+    SEE-1665：进入写入前先做残留守卫——探针标识 / flusher 残留 /
+    project.godot flusher autoload 任一在场即具名失败（诊断腿不带残留
+    继续改写生产文件）。"""
+    from .backup import _recover_stale_backups, require_no_probe_residue
+
+    recovered = _recover_stale_backups(root)
+    require_no_probe_residue(
+        root, list(sources.keys()),
+        hook_relpaths=(_FLUSHER_RELPATH,),
+        pg_text=(root / "project.godot").read_text(encoding="utf-8")
+        if (root / "project.godot").is_file() else None,
+        recovered=recovered)
+    backup_dir = _backup_base(root) / run_uuid
     backup_dir.mkdir(mode=0o700)
     started = {"run_uuid": run_uuid, "project_root": str(root),
                "files": {}}

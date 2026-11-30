@@ -119,8 +119,9 @@ def _targets(project: Path) -> list[str]:
 
 # ------------------------------------------------- FR-1 备份/恢复信任边界
 
-def test_backup_base_is_private_mode_0700():
-    base = _backup_base()
+def test_backup_base_is_private_mode_0700(tmp_path):
+    # SEE-1665：备份根随项目树走（<root>/.qa-cache/gqt-canonical-backups-<uid>）
+    base = _backup_base(tmp_path)
     assert base.is_dir()
     assert not base.is_symlink()
     st = base.stat()
@@ -144,7 +145,7 @@ def test_recovery_rejects_out_of_root_and_symlink_targets(
     link.unlink()
     link.symlink_to(link_target)
 
-    base = _backup_base()
+    base = _backup_base(project)
     d = base / "r25-stale-evil"
     d.mkdir(mode=0o700)
     (d / "started.json").write_text(json.dumps({
@@ -171,7 +172,7 @@ def test_recovery_rejects_out_of_root_and_symlink_targets(
 
 
 def test_recovery_restores_contained_record_atomically(project):
-    base = _backup_base()
+    base = _backup_base(project)
     d = base / "r25-stale-clean"
     d.mkdir(mode=0o700)
     (d / "started.json").write_text(json.dumps({
@@ -196,7 +197,7 @@ def test_recovery_restores_contained_record_atomically(project):
 
 def test_recovery_skips_foreign_writable_dir(project, tmp_path):
     """备份目录开放组/他者写位（或属主非当前用户）→ 不信任、不恢复。"""
-    base = _backup_base()
+    base = _backup_base(project)
     d = base / "r25-stale-loose"
     d.mkdir(mode=0o700, exist_ok=True)
     (d / "started.json").write_text(json.dumps({
@@ -458,44 +459,38 @@ def test_atomic_write_excl_0600_no_leftover(project):
     assert list(src_dir.glob(".*gqt-tmp*")) == []
 
 
-def test_backup_base_rejects_symlink(monkeypatch):
-    base_parent = Path(tempfile.gettempdir())
-    uid = os.getuid()
-    base = base_parent / f"gqt-canonical-backups-{uid}"
+def test_backup_base_rejects_symlink(tmp_path):
+    # SEE-1665：备份根落 <root>/.qa-cache/ 下——symlink 拒绝语义不变
+    root = tmp_path / "proj"
+    root.mkdir()
     import shutil as _sh
-    real_dir = base.parent / f"gqt-r26-real-{os.getpid()}"
-    real_dir.mkdir(mode=0o700, exist_ok=True)
-    if base.is_symlink() or base.exists():
-        # 保护性清理既有 base（测试专用沙箱语义；lstat 校验会拒绝 symlink）
-        if base.is_symlink():
-            base.unlink()
-        elif base.is_dir():
-            _sh.rmtree(base)
-        else:
-            base.unlink()
+    real_dir = tmp_path / "gqt-r26-real"
+    real_dir.mkdir(mode=0o700)
+    base = root / ".qa-cache" / f"gqt-canonical-backups-{os.getuid()}"
+    base.parent.mkdir(parents=True)
     base.symlink_to(real_dir)
     try:
         with pytest.raises(MeasurementError, match="private directory|not a"):
-            _backup_base()
+            _backup_base(root)
     finally:
         base.unlink()
         _sh.rmtree(real_dir, ignore_errors=True)
 
 
-def test_backup_base_no_uid_fails_loud(monkeypatch):
+def test_backup_base_no_uid_fails_loud(monkeypatch, tmp_path):
     """无 uid 的非 POSIX 平台：显式 MeasurementError，不做不安全回退。"""
     monkeypatch.delattr(os, "getuid", raising=False)
     with pytest.raises(MeasurementError, match="POSIX uid"):
-        _backup_base()
+        _backup_base(tmp_path)
 
 
-def test_backup_base_rejects_tampered_mode():
-    base = _backup_base()
+def test_backup_base_rejects_tampered_mode(tmp_path):
+    base = _backup_base(tmp_path)
     import shutil as _sh
     os.chmod(base, 0o755)
     try:
         with pytest.raises(MeasurementError, match="not private"):
-            _backup_base()
+            _backup_base(tmp_path)
     finally:
         os.chmod(base, 0o700)
 
@@ -513,7 +508,7 @@ def test_recovery_parent_symlink_swap_outside_zero_change(
     outside_cell = outside / "cell.gd"
     outside_cell.write_text("OUTSIDE-ORIGINAL")
 
-    base = _backup_base()
+    base = _backup_base(project)
     d = base / "r27-race-outside"
     d.mkdir(mode=0o700)
     (d / "started.json").write_text(json.dumps({
@@ -547,7 +542,7 @@ def test_recovery_in_root_symlink_component_resolves_in_root(
     internal_cell = internal / "cell.gd"
     internal_cell.write_text("INTERNAL-ORIGINAL")
 
-    base = _backup_base()
+    base = _backup_base(project)
     d = base / "r27-race-inside"
     d.mkdir(mode=0o700)
     (d / "started.json").write_text(json.dumps({
@@ -579,7 +574,7 @@ def test_recovery_skips_malformed_markers_and_does_not_block(
     """§SPEC-071 L1：marker 根非 object / created 非 list / project_godot
     非 str 等非法形态 → 不可信记录跳过（不写不删、无裸异常），且不阻塞
     后续合法恢复。"""
-    base = _backup_base()
+    base = _backup_base(project)
     cell = project / "src_game" / "cell.gd"
     cell.write_text("CURRENT")
 

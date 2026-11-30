@@ -40,6 +40,7 @@ rc≠0 时必须核对失败测试集合确含该 mutant 的 case 测试名—�
 from __future__ import annotations
 
 import json
+import os
 import re
 import select
 import shutil
@@ -84,10 +85,14 @@ def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
     return m
 
 
-def _run_gut(root: Path, timeout_s: int) -> tuple[int, str]:
+def _run_gut(root: Path, timeout_s: int,
+             env_extra: "dict[str, str] | None" = None
+             ) -> tuple[int, str]:
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         with isolated_godot_env() as iso_env:
+            if env_extra:
+                iso_env = {**iso_env, **env_extra}
             with GlobalGodotGate(str(root)):
                 r = spawn_godot(
                     [godot_command(), "--headless", "--path", str(root),
@@ -145,6 +150,9 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
     gut = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut.is_file():
         raise GherkinRunError(f"GUT runner not found: {gut}")
+    # SEE-1665 §SPEC-005：启动清扫——上次被杀进程的 mutate scratch
+    # （pid 已死）回收后再进业务面。
+    _sweep_stale_mutate_scratch(root)
     # SEE-1624 §SPEC-003/016 次序：重放（含纯解析握手）先行——域错误不
     # 被缺 Godot 的环境错误抢占；validator 拉起随后、业务变异轮之前。
     manifest = replay_check(project_root, feature_key)
@@ -183,7 +191,7 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
         verdicts = _run_worker_channel(root, ir, mutants,
                                        timeout_s=timeout_s)
     else:
-        verdicts = _run_batch_channel(root, ir_path, ir, mutants, timeout_s)
+        verdicts = _run_batch_channel(root, ir, mutants, timeout_s)
     return _aggregate_verdicts(manifest, mutants, verdicts, use_worker,
                                exempt_count, exempt_results)
 
@@ -407,28 +415,70 @@ def _baseline_failed_contract(manifest: dict, mutants: list[Mutant],
     }
 
 
-def _run_batch_channel(root: Path, ir_path: Path, ir: dict,
+MUTATE_SCRATCH_PREFIX = "gqt-gherkin-mutate"
+IR_OVERRIDE_ENV = "GQT_GHERKIN_IR_OVERRIDE"
+
+
+def _sweep_stale_mutate_scratch(root: Path) -> None:
+    """启动清扫（SEE-1665 §SPEC-005）：回收 pid 已死的陈旧 mutate scratch
+    （`<root>/.qa-cache/gqt-gherkin-mutate-<pid>-<token>/`）。pid 存活的
+    目录属于并发进程，不动；不匹配命名格式的条目不动。"""
+    import re as _re
+
+    cache = Path(root) / ".qa-cache"
+    if not cache.is_dir():
+        return
+    pat = _re.compile(
+        r"^" + _re.escape(MUTATE_SCRATCH_PREFIX) + r"-(\d+)-[A-Za-z0-9_.-]+$")
+    for entry in cache.iterdir():
+        m = pat.match(entry.name)
+        if not m or not entry.is_dir():
+            continue
+        pid = int(m.group(1))
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, 0)
+            continue  # pid 存活 → 并发进程的 scratch
+        except ProcessLookupError:
+            pass
+        except OSError:
+            continue  # 权限等无法判定 → 不动
+        shutil.rmtree(entry, ignore_errors=True)
+
+
+def _run_batch_channel(root: Path, ir: dict,
                        mutants: list[Mutant],
                        timeout_s: int) -> list[tuple[Mutant, str, str]]:
-    """batch 通道：逐 mutant 临时变异 IR → 一次性 headless GUT。
-
-    变异 IR 是临时副本：无论跑成什么样，磁盘 IR 在 finally 恢复原样
-    （写入面白名单内恢复语义，同 mutation 的临时改写必然恢复）。
-    """
-    original_ir_json = ir_path.read_text(encoding="utf-8")
+    """batch 通道（SEE-1665 §SPEC-005，A-BUG-08 修复）：逐 mutant 把变异
+    IR 写进 `<root>/.qa-cache/gqt-gherkin-mutate-<pid>-<token>/` 下的
+    **临时副本**，经 IR 覆盖环境变量（`GQT_GHERKIN_IR_OVERRIDE`）投喂
+    一次性 headless GUT——磁盘 IR 全程零改写，任意时刻被外部终止
+    （SIGTERM/SIGKILL）都不留变异态 IR（manifest `ir_hash` 恒成立），
+    消费侧 `IR hash mismatch` 安全门不再被本通道触发（门语义不变）。
+    scratch 用后即删；pid 标记 + 启动清扫保证被杀进程的残留可回收、
+    并发进程互不误删。"""
+    root = Path(root)
+    scratch = (root / ".qa-cache" /
+               f"{MUTATE_SCRATCH_PREFIX}-{os.getpid()}-"
+               f"{uuid.uuid4().hex[:12]}")
+    scratch.mkdir(parents=True, exist_ok=True)
     verdicts: list[tuple[Mutant, str, str]] = []
     try:
-        for mutant in mutants:
-            ir_path.write_text(
-                json.dumps(_mutated_ir(ir, mutant), ensure_ascii=False,
-                           indent=2, sort_keys=True), encoding="utf-8")
-            rc, output = _run_gut(root, timeout_s)
+        for idx, mutant in enumerate(mutants):
+            ir_file = scratch / f"mutant_{idx:04d}.json"
+            ir_file.write_text(
+                json.dumps(_mutated_ir(ir, mutant), ensure_ascii=False),
+                encoding="utf-8")
+            override = "res://" + ir_file.relative_to(root).as_posix()
+            rc, output = _run_gut(root, timeout_s,
+                                  env_extra={IR_OVERRIDE_ENV: override})
             err = _mutant_round_error(mutant, output)
             if err is None and rc != 0:
                 err = _kill_attribution_error(mutant, output)
             verdicts.append((mutant, _verdict_of(err, rc), err or ""))
     finally:
-        ir_path.write_text(original_ir_json, encoding="utf-8")
+        shutil.rmtree(scratch, ignore_errors=True)
     return verdicts
 
 

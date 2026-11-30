@@ -537,11 +537,20 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
 def _measure_stage(root, target_files, recipe_hash, block_compress,
                    test_attribution, attribution_causal, evidence_out,
                    scope_roots) -> dict:
-    """测量舞台：evidence dir / algo / 目标准备 / scope 完整性 / 陈旧恢复。"""
+    """测量舞台：evidence dir / algo / 陈旧恢复 / 残留守卫 / 目标准备 /
+    scope 完整性。SEE-1665：恢复与残留守卫置于目标准备（prepcache 构建，
+    残留树上空转的发生点）之前——带残留的树具名失败，零重活、有界返回。"""
     t_gated = time.monotonic()
     evidence_dir = evidence_dir_for(evidence_out) if evidence_out else None
     if evidence_dir is not None:
         evidence_dir.mkdir(parents=True, exist_ok=True)
+    recovered = _recover_stale_backups(root)
+    from .backup import require_no_probe_residue
+    require_no_probe_residue(
+        root, target_files,
+        hook_relpaths=(_FLUSHER_RELPATH, _PRE_HOOK_RELPATH,
+                       _ATTR_CTX_RELPATH),
+        recovered=recovered)
     # §SPEC-059a：报告 algo 与实际缓存键同源（flags/4-pid / blocks/6）
     from . import prepcache
     base_algo = (prepcache.PROBE_ALGO_VERSION if block_compress
@@ -559,7 +568,7 @@ def _measure_stage(root, target_files, recipe_hash, block_compress,
         "unmeasured": targets["unmeasured"],
         "causal_sites": targets["causal_sites"],
         "complete": _scope_complete(scope_roots, target_files),
-        "recovered": _recover_stale_backups(root),
+        "recovered": recovered,
     }
 
 

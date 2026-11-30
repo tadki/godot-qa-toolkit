@@ -264,7 +264,8 @@ def test_tree_restored_and_no_residue(project: Path, tmp_path: Path):
     assert not list(project.glob("qa-coverage-hits-*.txt"))  # sink 落盘即清
     import glob as g
     from godot_qa_toolkit.measurement.backup import _backup_base
-    assert g.glob(str(_backup_base() / "*")) == []  # 备份目录已清
+    # SEE-1665：备份根随项目树（<root>/.qa-cache/gqt-canonical-backups-<uid>）
+    assert g.glob(str(_backup_base(project) / "*")) == []  # 备份目录已清
 
 
 def _find_sets(obj, path="$"):
@@ -562,7 +563,8 @@ def test_canonical_diagnose_shape_and_restore(project: Path,
     assert not (project / "addons" / "gqt_cov_flusher.gd").exists()
     import glob as g
     from godot_qa_toolkit.measurement.orchestrator import _backup_base
-    assert g.glob(str(_backup_base() / "*")) == []
+    # SEE-1665：备份根随项目树
+    assert g.glob(str(_backup_base(project) / "*")) == []
 
 
 def test_flag_var_names_unique_per_file_no_inheritance_collision():

@@ -761,17 +761,18 @@ def _mapping_face_gate(args: argparse.Namespace, full_face: bool,
     """入口早退梯（§SPEC-021 + legacy A20/M1 契约）。返回 (terminate,
     rc)：map 源 prepare 失败终止（rc=emit 值）；map 源 prepare 后
     full-face/显式 --tests 终止（None, None）；cold 源 full-face/显式
-    --tests 按 A20/M1 终止；其余继续准备链 (False, None)。"""
+    --tests 按 A20/M1 终止；其余继续准备链 (False, None)。
+    §SPEC-059c（FR-3）：早续新只属于 full-face / 显式 --tests 入口——
+    默认入口的续新在准备链内、排在单文件目标存在性校验之后（此前
+    gate 无条件先续新：写错的目标在无图/过期图项目上先烧一次建图才报
+    target not found，SEE-1623 M2 形态回归）。"""
     from .mutation.verdict_source import baseline_source
 
-    if baseline_source() == "map" and files_all:
-        rc = _map_source_prepare_early(args, files_all)
-        if rc is not None:
-            return True, rc
-        if full_face or getattr(args, "tests", None):
-            return True, None
-        return False, None
     if full_face or getattr(args, "tests", None):
+        if baseline_source() == "map" and files_all:
+            rc = _map_source_prepare_early(args, files_all)
+            if rc is not None:
+                return True, rc
         return True, None
     return False, None
 

@@ -68,7 +68,8 @@ def _real_build_arm(tmp_path, monkeypatch):
     """真实建图（决策 19）：最小真实项目 → 真实 Godot import → 真实
     `refresh` → 返回 (root, arm, doc)。身份与行事实全部来自真实建图
     产物；无真机/无 GUT addon 按仓库惯例 skip。"""
-    _gut_addon_src()
+    gut_src = _gut_addon_src()
+    assert gut_src is not None, "real GUT addon unavailable"
     godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")

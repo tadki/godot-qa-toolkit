@@ -138,16 +138,15 @@ def _diagnose_stage_flags(root: Path, sources: dict[str, str],
     SEE-1665：进入写入前先做残留守卫——探针标识 / flusher 残留 /
     project.godot flusher autoload 任一在场即具名失败（诊断腿不带残留
     继续改写生产文件）。"""
-    from .backup import _recover_stale_backups, require_no_probe_residue
-    from .classify import gd_universe
+    from .backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)
-    require_no_probe_residue(
-        root, [*gd_universe(root), *sources.keys()],
+    require_clean_stage_face(
+        root, recovered=recovered, rewrite_face=sources.keys(),
         hook_relpaths=(_FLUSHER_RELPATH,),
-        pg_text=(root / "project.godot").read_text(encoding="utf-8")
-        if (root / "project.godot").is_file() else None,
-        recovered=recovered)
+        pg_text_fn=lambda: (root / "project.godot").read_text(
+            encoding="utf-8")
+        if (root / "project.godot").is_file() else None)
     backup_dir = _backup_base(root) / run_uuid
     backup_dir.mkdir(mode=0o700)
     started = {"run_uuid": run_uuid, "project_root": str(root),

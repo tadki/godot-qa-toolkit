@@ -53,17 +53,19 @@ def _unc_path(path: str, distro: str) -> str:
     return "\\\\wsl.localhost\\" + distro + path.replace("/", "\\")
 
 
-_ISO_ROOT_RE = re.compile(r"^gqt-godot-iso-(\d+)-[A-Za-z0-9_.-]+$")
+_PID_TAGGED_SUFFIX_RE = r"-(\d+)-[A-Za-z0-9_.-]+$"
 
 
-def _sweep_stale_iso_roots() -> None:
-    """启动清扫（SEE-1665 §SPEC-005，A-BUG-08）：回收 pid 已死的
-    `gqt-godot-iso-<pid>-<token>` 一次性隔离根——进程被外部终止时
-    finally 不执行，根会滞留；pid 存活的根属于并发进程，不动；
-    不匹配命名格式的旧条目不动。"""
-    tmp = tempfile.gettempdir()
-    for entry in Path(tmp).iterdir():
-        m = _ISO_ROOT_RE.match(entry.name)
+def _sweep_pid_tagged_dirs(base_dir: Path, prefix: str) -> None:
+    """启动清扫共用实现（SEE-1665 §SPEC-012② 收敛）：回收
+    `<prefix>-<pid>-<token>` 命名且 pid 已死的条目——pid 存活的条目属
+    并发进程，不动；本进程条目不动；不匹配命名格式的旧条目不动；
+    存活判定不了（权限等）不动。"""
+    if not base_dir.is_dir():
+        return
+    pat = re.compile(r"^" + re.escape(prefix) + _PID_TAGGED_SUFFIX_RE)
+    for entry in base_dir.iterdir():
+        m = pat.match(entry.name)
         if not m or not entry.is_dir():
             continue
         pid = int(m.group(1))
@@ -71,12 +73,20 @@ def _sweep_stale_iso_roots() -> None:
             continue
         try:
             os.kill(pid, 0)
-            continue  # pid 存活 → 并发进程的隔离根
+            continue  # pid 存活 → 并发进程的条目
         except ProcessLookupError:
             pass
         except OSError:
             continue  # 无法判定（权限等）→ 不动
         shutil.rmtree(entry, ignore_errors=True)
+
+
+def _sweep_stale_iso_roots() -> None:
+    """启动清扫（SEE-1665 §SPEC-005，A-BUG-08）：回收 pid 已死的
+    `gqt-godot-iso-<pid>-<token>` 一次性隔离根——进程被外部终止时
+    finally 不执行，根会滞留；命名与不动语义见共用实现
+    `_sweep_pid_tagged_dirs`。"""
+    _sweep_pid_tagged_dirs(Path(tempfile.gettempdir()), "gqt-godot-iso")
 
 
 @contextmanager

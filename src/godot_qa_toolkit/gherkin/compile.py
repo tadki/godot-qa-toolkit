@@ -21,13 +21,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from .parser import GherkinSyntaxError, Scenario, parse
 from . import OPS_VERSION
+from .compile_write import _write_products_atomically
 from .addon import (
     FEATURES_DIR_RELPATH,
     HARNESS_RES,
@@ -533,82 +533,6 @@ def _plan_default_clean(ir_dir: Path, gen_dir: Path,
             else:
                 plan["kept_unowned"].append(p)
     return plan
-
-
-def _writable_dir_probe(d: Path) -> str | None:
-    """目录可写性探测：真实创建+删除一个临时文件。返回具名错误或 None。
-    写失败必须在触碰任何既有产物之前暴露（§SPEC-002 原子性）。"""
-    import secrets as _secrets
-
-    probe = d / f".gqt-wprobe-{os.getpid()}-{_secrets.token_hex(8)}"
-    try:
-        fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        os.close(fd)
-    except OSError as e:
-        return (f"cannot write compile output ({type(e).__name__}: {e}) — "
-                f"previous artifacts left untouched: {d}")
-    try:
-        probe.unlink()
-    except OSError:
-        pass
-    return None
-
-
-def _write_products_atomically(root: Path,
-                               products: "dict[str, str]") -> str | None:
-    """四件产物原子化落盘（§SPEC-002，A-BUG-05 修复）：先逐目录可写性
-    探测（任一失败 → 具名错误，**零改动**），写经临时文件 + os.replace
-    （半写状态不可见）；任一写失败按落盘前快照逐字节回滚。返回具名
-    错误或 None。"""
-    import secrets as _secrets
-
-    dirs = []
-    for rel in products:
-        d = (root / rel).parent
-        if d not in dirs:
-            dirs.append(d)
-    try:
-        for d in dirs:
-            d.mkdir(parents=True, exist_ok=True)
-    except OSError as e:
-        return (f"cannot create compile output dirs "
-                f"({type(e).__name__}: {e}) — previous artifacts left "
-                f"untouched: {e}")
-    for d in dirs:
-        err = _writable_dir_probe(d)
-        if err is not None:
-            return err
-    snapshots: dict[str, bytes] = {}
-    for rel in products:
-        p = root / rel
-        if p.exists():
-            try:
-                snapshots[rel] = p.read_bytes()
-            except OSError as e:
-                return (f"cannot read previous artifact {rel} "
-                        f"({type(e).__name__}: {e}) — refusing to "
-                        f"overwrite non-atomically")
-    created_new = [rel for rel in products if rel not in snapshots]
-    try:
-        for rel, text in products.items():
-            p = root / rel
-            tmp = p.with_name(f".{p.name}.gqt-tmp-{os.getpid()}-"
-                              f"{_secrets.token_hex(8)}")
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.replace(tmp, p)
-    except OSError as e:
-        for rel, data in snapshots.items():
-            (root / rel).write_bytes(data)
-        for rel in created_new:
-            try:
-                (root / rel).unlink()
-            except OSError:
-                pass
-        return (f"compile write failed ({type(e).__name__}: {e}) — "
-                f"previous artifacts restored byte-identically")
-    return None
 
 
 def compile_feature(feature_path: str | Path, project_root: str | Path,

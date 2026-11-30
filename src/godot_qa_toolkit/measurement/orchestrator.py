@@ -548,14 +548,12 @@ def _measure_stage(root, target_files, recipe_hash, block_compress,
     # SEE-1665 §SPEC-011②：扫描面 = 项目生产面 ∪ 本次改写面——改写面是
     # roots 下全部 `.gd`（`_gd_targets_under_roots`，不看范围规则），隐藏
     # /测试/被排除目录里的目标不在生产面，但本次确会改写；两面的残留都
-    # 必须具名拒绝。
-    from .backup import require_no_probe_residue
-    from .classify import gd_universe
-    require_no_probe_residue(
-        root, [*gd_universe(root), *target_files],
+    # 必须具名拒绝。（§SPEC-012①：前导收敛单一入口 require_clean_stage_face。）
+    from .backup import require_clean_stage_face
+    require_clean_stage_face(
+        root, recovered=recovered, rewrite_face=target_files,
         hook_relpaths=(_FLUSHER_RELPATH, _PRE_HOOK_RELPATH,
-                       _ATTR_CTX_RELPATH),
-        recovered=recovered)
+                       _ATTR_CTX_RELPATH))
     # §SPEC-059a：报告 algo 与实际缓存键同源（flags/4-pid / blocks/6）
     from . import prepcache
     base_algo = (prepcache.PROBE_ALGO_VERSION if block_compress

@@ -85,3 +85,21 @@ def test_fr1_comparison_compile_failure_leaves_zero_suite_dir(
     assert verdict["no_evidence"] == {"cmp"}, verdict
     leftovers = _suite_leftovers(proj)
     assert leftovers == [], f"失败路径同样必须零残留: {leftovers}"
+
+
+def test_fr2_comparison_xdg_tempdir_removed(tmp_path, monkeypatch):
+    """§SPEC-059b（FR-2）：对照用的每 key XDG 临时目录（`gqt-gh-cmp-*`）
+    用后即删（§SPEC-051 删除阶梯与两臂同款）——此前每个红 feature 每次
+    对照在系统临时目录泄漏一个。本测不打桩对照函数本身。"""
+    import shutil
+
+    proj = _cmp_project(tmp_path)
+    # 本测自含：先清掉历史泄漏（同前缀只可能是本函数创建的），排除跨
+    # run 残留制造假红
+    tmp = Path(tempfile.gettempdir())
+    for p in tmp.glob("gqt-gh-cmp-*"):
+        shutil.rmtree(p, ignore_errors=True)
+    verdict = _run_comparison(proj, monkeypatch, returncode=0)
+    assert verdict["green"] == {"cmp"}, verdict
+    left = sorted(p.name for p in tmp.glob("gqt-gh-cmp-*"))
+    assert left == [], f"对照 XDG 临时目录必须用后即删: {left}"

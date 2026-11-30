@@ -233,15 +233,19 @@ def test_increment_artifact_invalid_arm_shape(tmp_path):
                if str(k).startswith("gherkin://")]
     assert gh_rows == [], gh_rows
     gut_state = (artifact.get("arms_state") or {}).get("gut_full") or {}
-    # §SPEC-048（SEE-1656 决策 28 改判）：两臂臂状态块同一张表——继承
-    # 基线值（在场键逐位相同）+ 缺键补 None + `pairs` 按合并后行事实重算
-    base_gut = dict((baseline.get("arms_state") or {}).get("gut_full")
-                    or {})
-    base_gut.update({k: gut_state.get(k) for k in
-                     ("invalid_reason", "invalid_evidence", "partial",
-                      "excluded_tests")})
-    base_gut["pairs"] = gut_state.get("pairs")
-    assert gut_state == base_gut, (gut_state, base_gut)
+    # §SPEC-048（SEE-1656 决策 28 改判）：两臂臂状态块同一张表——GUT 臂
+    # 继承基线值 + 缺键补 None + `pairs` 按合并后行事实重算。期望值逐键
+    # 独立给出（L-I 收紧：不得抄被测结果自证恒真——基线 gut 块为
+    # _fresh_doc 的 valid/1/0/5/False，本轮无 GUT 变更面）。
+    assert gut_state.get("state") == "valid", gut_state
+    assert gut_state.get("bundles") == 1, gut_state
+    assert gut_state.get("probes_fired") == 5, gut_state
+    assert gut_state.get("vacuous") is False, gut_state
+    assert gut_state.get("invalid_reason") is None, gut_state
+    assert gut_state.get("invalid_evidence") is None, gut_state
+    assert gut_state.get("partial") is None, gut_state
+    assert gut_state.get("excluded_tests") is None, gut_state
+    assert gut_state.get("pairs") == 0, gut_state
     assert artifact.get("feature_sha256") == {"demo": "cur"}
 
 

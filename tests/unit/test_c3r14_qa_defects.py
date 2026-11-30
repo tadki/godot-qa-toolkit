@@ -190,7 +190,11 @@ def test_map_update_measurement_error_named_json(tmp_path, monkeypatch):
     assert payload.get("ok") is False
     summary = payload.get("summary") or {}
     assert summary.get("mode") == "create", summary
-    assert "error" in summary, summary
+    # L-L 收紧：具名 JSON 的 error 必须是非空字符串（不断言具名文案——
+    # 文案属产品文档面；「键在场」会让空串/None 也过）。
+    error = summary.get("error")
+    assert isinstance(error, str) and error.strip(), summary
+    assert "Traceback" not in error, summary
 
 
 # ─────────────────────────────── D-NEW-4 ───────────────────────────────
@@ -495,15 +499,17 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
         f"full 必须只因缺键：{factors}"
 
 
-def test_attribution_artifact_carries_feature_sha256():
+def test_attribution_artifact_carries_feature_sha256(tmp_path):
     """R16 退回项 2：`measure run --test-attribution` 直建产物顶层带
-    `feature_sha256`（三条建图路径之一；之前只在落盘后二次改写）。"""
+    `feature_sha256`（三条建图路径之一；之前只在落盘后二次改写）。
+    L-AY：project_root 用本测私有 tmp_path——`/tmp` 字面量会让产物
+    构建遍历整个系统临时目录（他人写入时可能超时）。"""
     from godot_qa_toolkit.measurement.attribution import (
         _attribution_artifact,
     )
 
     artifact = _attribution_artifact(
-        "rh", "prh", Path("/tmp"), {}, {}, [], {}, {}, [], [],
+        "rh", "prh", tmp_path, {}, {}, [], {}, {}, [], [],
         feature_sha256={"demo": "sha0"})
     assert artifact["feature_sha256"] == {"demo": "sha0"}
 

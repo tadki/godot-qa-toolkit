@@ -3,8 +3,11 @@
 `_make_project` / `_fresh_doc` / `_write_map` 原为
 `test_c3r19_map_contract_fixes_see1645.py` 的模块内定义，供 c3r19 与
 C3-R32 三个测试文件共用；身份、指纹、配方一律由真实产物派生（决策
-19）。消费方经包路径导入（`from tests.unit.map_contract_fixtures
-import ...`），不再 `sys.path` hack。
+19）。臂输入（`arms.gut_full` / `arms_state.gut_full` 块）是**手写最小
+形状**、非真实产物派生（L-H2 如实声明：决策 19 只约束身份/指纹/配方
+面；需要真实臂形态的测试自行取真实建图产物）。消费方经包路径导入
+（`from tests.unit.map_contract_fixtures import ...`），不再
+`sys.path` hack。
 """
 
 from __future__ import annotations

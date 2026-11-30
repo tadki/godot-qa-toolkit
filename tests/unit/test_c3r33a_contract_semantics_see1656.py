@@ -151,13 +151,27 @@ def test_spec046b_untested_prod_gd_delete_prod_removed_increment(tmp_path):
 
 def test_spec046c_unknown_path_delete_zero_effect(tmp_path):
     """删除两臂都不认识的路径（不在盘上、不在任何指纹）→ 专用无副作用
-    车道：不报错、零重跑、零剔除。"""
-    from godot_qa_toolkit.measurement.increment import classify_changes
+    车道：不报错、零重跑、零剔除。L-K 收紧：断言走 `_
+    increment_decision` 增量判定管线（分类 → 宇宙过滤 → hash 闸 →
+    失效计算 → 重跑面），不是只测 classify 单函数。"""
+    from godot_qa_toolkit.measurement.increment import (
+        _increment_decision,
+        classify_changes,
+    )
 
     proj, doc = _proj_with_content_face(tmp_path)
     classes = classify_changes(proj, ["ghost.gd"], doc)
     assert classes.get("untracked_removed") == ["ghost.gd"], classes
     assert classes.get("unknown") == [], classes
+    recipe = {"recipe_hash": doc["report_recipe_hash"]}
+    classes2, invalidation, rerun, reason = _increment_decision(
+        proj, recipe, doc, ["ghost.gd"],
+        since_full=0, calibration_every=5, rerun_full_face_ratio=0.5)
+    assert classes2["untracked_removed"] == ["ghost.gd"], classes2
+    assert rerun == set(), rerun
+    assert invalidation["rerun"] == set(), invalidation
+    assert invalidation["dropped"] == set(), invalidation
+    assert reason == "incremental", reason
 
 
 # ───────────────── 同类扫描（决策 15）：测试车道成员资格 ─────────────────
@@ -411,15 +425,23 @@ def test_spec048_gut_state_pairs_track_merged_after_increment(tmp_path):
 
 
 def test_spec048_same_table_both_arms(tmp_path):
-    """两臂同输入同规则：同一装配表对 gut / gherkin 基线状态给出同键
-    同值（缺键补 None），`pairs` 均按合并后行事实重算。"""
-    from godot_qa_toolkit.measurement.attribution import _assemble_arm_state
+    """两臂同输入同规则：gut 臂经 `_assemble_arm_state`、gherkin 臂经其
+    gherkin 入口 `_assemble_gherkin_arm_state`（各自真实装配入口，L-J
+    收紧：不得同函数同输入自证恒真）——同键同值（缺键补 None），
+    `pairs` 均按合并后行事实重算。"""
+    from godot_qa_toolkit.measurement.attribution import (
+        _assemble_arm_state,
+        _assemble_gherkin_arm_state,
+    )
 
     base = {"state": "valid", "bundles": 2, "pairs": 5, "probes_fired": 7}
     gut = _assemble_arm_state(dict(base), pairs=3)
-    gh = _assemble_arm_state(dict(base), pairs=3)
-    assert gut == gh, (gut, gh)
+    baseline_doc = {"arms_state": {"gherkin": dict(base)}}
+    gh = _assemble_gherkin_arm_state(baseline_doc, {"pairs": 3})
+    assert set(gh) == set(gut), (sorted(gut), sorted(gh))
+    assert gh == gut, (gut, gh)
     assert gut["invalid_reason"] is None and gut["vacuous"] is None, gut
+    assert gut["pairs"] == 3, gut
     assert "excluded_tests" in gut and "partial" in gut, gut
 
 

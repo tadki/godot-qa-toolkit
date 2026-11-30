@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 # godot-qa-toolkit editable 安装脚本（SEE-1319 缺陷2 治理）。
 #
-# 目的：把系统级 `gqt` 的 editable 安装固定到【当前】工作树的 qa-toolkit，
+# 目的：把系统级 `gqt` 的 editable 安装固定到【当前】检出的 qa-toolkit，
 # 消除多工作树机器上 gqt 执行旧代码（coverage 探针版本错配）的问题。
 #
-# 何时重跑：每次主仓 gitlink bump（子库 HEAD 变化）之后必须重跑一次，
-# 使 editable 安装重新指向新工作树。`gqt doctor` 会在错配时提示本脚本。
+# 何时重跑：
+#   1) 要把 editable 安装源换到另一个检出（含首次安装）：在目标检出根跑一次，
+#      它把 `pip install -e` 指到该树。
+#   2) 要刷新打包元数据时：发版 / 版本号变更、依赖声明或 `[project.scripts]`
+#      入口点变化之后——`pip show` 的版本与 `importlib.metadata.version` 要到
+#      重装后才更新（`measurement/instrument.py` 注入 recipe 的
+#      `toolchain.gqt_version` 读的也是这个元数据）。
+#   不需要重跑的情况：同一检出里 HEAD 普通前进（提交、pull、rebase 合并、
+#   repo-sync 把远端 master 同步进主检出）——editable 安装读的就是当前树的
+#   源码，`gqt doctor` 的 `gitlink_head` 只是该树 HEAD 的记录。
+# `gqt doctor` 会在安装源与当前树不一致（mismatch）或解析不到 editable 安装
+# （not_installed）时提示本脚本。
 #
 # 重入安全：pip install -e 幂等，可重复执行。
 #
@@ -20,7 +30,7 @@ TOOLKIT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 echo "[install.sh] toolkit root: $TOOLKIT_ROOT"
 
-# 自检：确认脚本从工作树内的 qa-toolkit 运行（而非被拷贝到别处执行）。
+# 自检：确认脚本是从某个 gqt 检出根运行的（而非被拷贝到别处执行）。
 if [ ! -f "$TOOLKIT_ROOT/pyproject.toml" ] || [ ! -d "$TOOLKIT_ROOT/src/godot_qa_toolkit" ]; then
     echo "[install.sh] ERROR: $TOOLKIT_ROOT is not a godot-qa-toolkit checkout" >&2
     exit 1

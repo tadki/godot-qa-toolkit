@@ -207,3 +207,150 @@ def test_fr4_select_full_map_source_no_cold_baseline(tmp_path, monkeypatch):
     red_map = runner_mod._BASELINE_RED_MAP
     assert ("res://tests/unit/test_a.gd", "test_a") in red_map, \
         f"基线红集合必须照常生效: {sorted(red_map)}"
+
+
+# ───────────────── FR-5 / FR-6 共用：feature 臂基线夹具 ─────────────────
+
+MAP_REL = ".qa-cache/attribution-map.json"
+_GH_KEYS = ("demo", "demo2")
+_GH_IDS = ("gherkin://feature/demo::t1", "gherkin://feature/demo2::t2")
+
+
+def _gherkin_baseline_project(tmp_path):
+    """真实产物形态夹具（`map_contract_fixtures` 派生，决策 19）：feature
+    臂 valid、两个 feature 的 gherkin 身份在判定表（基线绿）。"""
+    from tests.unit.map_contract_fixtures import (
+        _fresh_doc,
+        _make_project,
+        _write_map,
+    )
+
+    proj = _make_project(tmp_path)
+    doc = _fresh_doc(proj)
+    i1, i2 = _GH_IDS
+    doc["arms"]["gherkin"] = {
+        "feature_to_lines": {"demo": {"prod.gd": [7]},
+                             "demo2": {"prod.gd": [7]}},
+        "test_to_lines": {i1: {"prod.gd": [7]}, i2: {"prod.gd": [7]}},
+        "pairs": 2}
+    doc.setdefault("arms_state", {})["gherkin"] = {
+        "state": "valid", "invalid_reason": None, "invalid_evidence": None,
+        "partial": False, "excluded_tests": [], "bundles": 1, "pairs": 2,
+        "probes_fired": 5, "vacuous": False}
+    doc.setdefault("test_verdicts", {})[i1] = {"verdict": "green"}
+    doc["test_verdicts"][i2] = {"verdict": "green"}
+    (proj / "addons" / "gqt_gherkin" / "features" / "demo.feature") \
+        .write_text("Feature: D\n  Scenario: s1\n    Then hp is 1\n",
+                    encoding="utf-8")
+    (proj / "addons" / "gqt_gherkin" / "features" / "demo2.feature") \
+        .write_text("Feature: D2\n  Scenario: s2\n    Then hp is 1\n",
+                    encoding="utf-8")
+    _write_map(proj, doc)
+    return proj, doc
+
+
+def _increment_classes(**over):
+    out = {k: [] for k in (
+        "test_changed", "test_new", "test_removed", "prod_changed",
+        "prod_new", "prod_removed", "content_changed", "content_new",
+        "content_removed", "feature_changed", "feature_new",
+        "feature_removed", "untracked_removed", "unknown")}
+    out.update(over)
+    return out
+
+
+def _plan_rerun_features(gut_rerun, dropped):
+    from godot_qa_toolkit.mutation.map_plan import (
+        ArmPlan,
+        PlanInputs,
+        RefreshPlan,
+    )
+
+    return RefreshPlan(
+        gut=ArmPlan("increment", rerun=tuple(gut_rerun)),
+        feature=ArmPlan("rerun", rerun=tuple(dropped)),
+        inputs=PlanInputs(gut_rerun=tuple(gut_rerun),
+                          classes=_increment_classes(
+                              feature_changed=list(dropped)),
+                          since_full=0,
+                          feature_rerun=tuple(dropped)))
+
+
+def _plan_clean_all_features(gut_rerun, dropped):
+    from godot_qa_toolkit.mutation.map_plan import (
+        ArmPlan,
+        PlanInputs,
+        RefreshPlan,
+    )
+
+    return RefreshPlan(
+        gut=ArmPlan("increment", rerun=tuple(gut_rerun)),
+        feature=ArmPlan("clean"),
+        inputs=PlanInputs(gut_rerun=tuple(gut_rerun),
+                          classes=_increment_classes(
+                              feature_removed=list(dropped)),
+                          since_full=0,
+                          feature_dropped=tuple(dropped)))
+
+
+def _run_locked_increment(proj, doc, *, plan_factory, gut_arm="ok",
+                          dropped_features=()):
+    """经 `run_attribution_increment` 主流程执行一轮增量（GUT 臂替身注入；
+    `gut_arm="fail"` 时 gherkin 腿真身走 `_gherkin_leg_run` 的具名失败
+    路径），产物从 out_path 读回。"""
+    import godot_qa_toolkit.measurement.increment as inc
+    import godot_qa_toolkit.measurement.increment_runner as irr
+    from godot_qa_toolkit.gherkin.run import GherkinRunError
+
+    baseline_path = proj / "baseline.json"
+    payload = json.loads(json.dumps(doc))
+    gut = payload.setdefault("arms", {}).setdefault("gut_full", {})
+    gut.setdefault("test_to_files", {})
+    gut.setdefault("test_to_functions", {})
+    gut.setdefault("script_to_functions", {})
+    baseline_path.write_text(json.dumps(payload), encoding="utf-8")
+    out_path = proj / "renewed.json"
+
+    def fake_gut_arm(root, target_files, recipe, rerun, timeout_s, causal):
+        return 0.0, {k: {} for k in (
+            "test_to_files", "test_to_functions", "script_to_files",
+            "script_to_functions", "test_to_lines", "script_to_lines")}, \
+            [], {}
+
+    orig_arm = inc._run_increment_arm
+    orig_leg = irr.run_gherkin_increment_leg
+    inc._run_increment_arm = fake_gut_arm
+    if gut_arm == "fail":
+        def red_leg(*_a, **_k):
+            raise GherkinRunError("gherkin leg probe failure (FR-5)")
+        irr.run_gherkin_increment_leg = red_leg
+    else:
+        irr.run_gherkin_increment_leg = orig_leg
+    try:
+        inc.run_attribution_increment(
+            str(proj), [str(proj / "prod.gd")],
+            {"recipe_hash": payload["report_recipe_hash"]}, baseline_path,
+            [], out_path, timeout_s=60,
+            plan=plan_factory(gut_rerun=("test_a.gd",),
+                              dropped=dropped_features))
+    finally:
+        inc._run_increment_arm = orig_arm
+        irr.run_gherkin_increment_leg = orig_leg
+    assert out_path.is_file(), "增量产物必须落盘"
+    return json.loads(out_path.read_text(encoding="utf-8"))
+
+
+def test_fr5_failed_feature_leg_ledger_keeps_planned_keys(tmp_path):
+    """§SPEC-059e（FR-5）：feature 增量腿失败的那一轮，落盘台账仍记
+    计划的重跑键（`gherkin_rerun_features`）——此前早退分支未并键，
+    C-11 只在辅助函数返回值上成立，产物里是 `[]`。经
+    `run_attribution_increment` 主流程断言落盘台账。"""
+    proj, doc = _gherkin_baseline_project(tmp_path)
+    artifact = _run_locked_increment(
+        proj, doc,
+        plan_factory=_plan_rerun_features,
+        gut_arm="fail",
+        dropped_features=_GH_KEYS)
+    ledger = artifact.get("increment") or {}
+    assert ledger.get("gherkin_rerun_features") == sorted(_GH_KEYS), ledger
+    assert ledger.get("gherkin_dropped_features") == [], ledger

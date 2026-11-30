@@ -34,8 +34,8 @@ Thresholds follow Uncle Bob's crap4java defaults; do not invent others.
 ## Typical examples
 
 ```bash
-# Function-level CRAP from a measurement report (acceptance is paused by
-# default; restored dual-arm reports union coverage from both arms)
+# Function-level CRAP from a measurement report (both arms run by default;
+# their line sets are unioned into the report's coverage)
 gqt measure run autoload systems --project-root . --recipe recipe.json --out report.json
 jq '.crap.summary' report.json
 jq '.crap.records[] | {function_id, cc, coverage, score: .crap_line.score, score_status}' report.json
@@ -110,7 +110,7 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
 | `--core-tests <dir>` | `res://tests/unit/` | GUT dir for the core recipe |
 | `--full-tests <dir>` | `res://tests/` (via `.gutconfig` dirs) | GUT dir for the full recipe |
 | `--report <path>` | `./shadow-report.json` | Shadow JSON output path |
-| `--performance-file <path>` | omitted | Optional JSON with measured complexity/coverage head-vs-master medians; Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped |
+| `--performance-file <path>` | omitted | Optional JSON carrying the `performance` block of a prior `measure run` report (complexity/coverage medians); Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped |
 | `--skip-measure` | off | Static-only dry run: no GUT rounds executed |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override |
 

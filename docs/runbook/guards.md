@@ -8,16 +8,24 @@
   registry vs radon) agree function by function, to locate measurement drift.
 - `measure registry-diff`: compare two registry snapshots to govern net function
   add/remove/edit outcomes.
-- `doctor`: confirm that `gqt`'s editable install points at the current
-  worktree.
+- `doctor`: confirm which checkout your global `gqt` actually runs (its
+  editable install source) and whether that source tree's HEAD matches the
+  checkout you are standing in.
 
 ## Prerequisites
 
 - arch / parity / registry-diff: only source paths; no Godot, no GUT.
 - Cross-snapshot comparisons require both snapshots to come from the same
   collection toolchain (same gqt version).
-- doctor: applies to editable installs; standalone installs are skipped
-  gracefully (no false reports).
+- doctor: the editable install source is read from `pip show godot-qa-toolkit`
+  (its `Editable project location`); the toolkit root comes from
+  `GQT_TOOLKIT_ROOT` if set (the directory must exist), otherwise from the
+  nearest gqt checkout above the current directory (`pyproject.toml` plus
+  `src/godot_qa_toolkit`; the historical `.dev/qa-toolkit` layout is still
+  recognized). Standalone usage with no toolkit tree resolved is skipped
+  gracefully (no false reports); a tag-installed, non-editable `gqt` has no
+  editable location to compare and reports `not_installed` once a checkout is
+  resolved.
 
 ## Typical examples
 
@@ -52,17 +60,27 @@ GQT_TOOLKIT_ROOT=~/tools/godot-qa-toolkit gqt doctor
   escapes (`escape_dir / lambda_kind / moved_into_inner_class`) are counted
   separately and **never counted into governance net benefit** — the machine
   gate is `governance_net.countable_added == added - scope_escape`.
-- doctor: one JSON on **stderr** with a `status` of `ok` (editable install
-  resolves to the current toolkit tree), `ok_multi_checkout` (editable points
-  at a *different* gqt checkout of the **same HEAD** — a legal multi-checkout
-  shape with a `note` that no action is required), `mismatch` (different HEADs
-  or an unresolvable pairing; includes `editable_location` / `toolkit_root` /
-  `gitlink_head` / `fix_hint`), `not_installed` (a toolkit tree is present but
-  no editable install exists; includes `fix_hint`), or `skipped` (nothing
-  comparable — no editable install and no toolkit tree resolved, or cwd outside
-  a toolkit tree / standalone usage; the cwd case carries a `fix_hint`). Exit
-  `0` for `ok` / `ok_multi_checkout` / `skipped`, `2` for `mismatch` /
-  `not_installed`; stdout stays empty.
+- doctor: one JSON on **stderr** whose keys depend on `status`, and an empty
+  stdout. `gitlink_head` always means **the toolkit root's current HEAD** (its
+  `git rev-parse HEAD`; the field name is historical and unchanged). `installed_head`
+  (only on `mismatch`) is the HEAD of the editable install source.
+  - `ok`: `{status, toolkit_root, gitlink_head}` — the editable install source
+    is the checkout you are in. Exit `0`.
+  - `ok_multi_checkout`: `{status, editable_location, toolkit_root,
+    gitlink_head, note}` — the editable install points at a *different* gqt
+    checkout of the **same HEAD** (a legal multi-checkout shape; the `note`
+    says no action is required). Exit `0`.
+  - `mismatch`: `{status, editable_location, toolkit_root, installed_head,
+    gitlink_head, fix_hint}` — the source checkout and your checkout differ and
+    their HEADs differ (or a HEAD could not be read). Exit `2`, with an extra
+    `gqt doctor: install mismatch (mismatch)` line on stderr.
+  - `not_installed`: `{status, toolkit_root, fix_hint}` — a checkout is
+    resolved but no editable install exists (not installed, or a non-editable
+    tag install). Exit `2`, with `gqt doctor: install mismatch (not_installed)`.
+  - `skipped`: `{status, reason}` when neither an editable install nor a
+    toolkit root resolves; `{status, reason, fix_hint}` when the cwd is outside
+    every toolkit tree (standalone usage is a legal shape) — the fix hint says
+    to run from a checkout root or set `GQT_TOOLKIT_ROOT`. Exit `0`.
 
 ## Failure semantics
 
@@ -73,8 +91,15 @@ GQT_TOOLKIT_ROOT=~/tools/godot-qa-toolkit gqt doctor
   second-layer conversion defect.
 - registry-diff's `removed∩added` with identical body_hash is only a machine
   candidate (`human_final:true`), never auto-counted as benefit.
-- On doctor mismatch, re-run `scripts/install.sh` per `fix_hint`; do not edit
-  site-packages by hand.
+- On doctor mismatch, re-run `scripts/install.sh` per `fix_hint` **from the
+  checkout you want `gqt` to run**; do not edit site-packages by hand. Re-run it
+  to repoint the editable install at another checkout (including first-time
+  setup), or to refresh packaging metadata after a release or a dependency /
+  entry-point change. You do **not** need it for ordinary commits inside the
+  same checkout (commits, pulls, merges, repo-sync keeping a main checkout at
+  remote master): an editable install imports the current source directly, so
+  code changes take effect immediately while `pip show` / `importlib.metadata`
+  versions only move on reinstall.
 
 ## Boundaries
 
@@ -124,12 +149,18 @@ No other options; rules v1 = `core/extends-whitelist` / `no-engine-api` /
 
 `gqt doctor` (no arguments)
 
-Self-checks the "editable install vs current worktree gitlink" consistency.
-The self-check JSON goes to **stderr** and stdout stays empty. `status` is one
-of `ok` / `ok_multi_checkout` / `mismatch` / `not_installed` / `skipped` (see
-Output & exit codes); exit `0` = ok / ok_multi_checkout / skipped, `2` =
-mismatch or not_installed (with a `fix_hint`). The toolkit root is resolved
-from `GQT_TOOLKIT_ROOT`, else by walking up from cwd; running inside a gqt
-source checkout (pyproject + `src/godot_qa_toolkit`) is a valid self-check
-context, not a skip. When cwd is outside any toolkit tree, the skipped output
-carries a fix hint: run from the checkout root or set `GQT_TOOLKIT_ROOT`.
+Self-checks that the global `gqt`'s editable install source is the checkout you
+expect, and reports that source and its HEAD. The self-check JSON goes to
+**stderr** and stdout stays empty. `status` is one of `ok` /
+`ok_multi_checkout` / `mismatch` / `not_installed` / `skipped` (see Output &
+exit codes); exit `0` = ok / ok_multi_checkout / skipped, `2` = mismatch or
+not_installed (with a `fix_hint`). `gitlink_head` is the toolkit root's current
+HEAD (the field name is historical and unchanged); `installed_head` (only on
+`mismatch`) is the editable source's HEAD. The toolkit root is resolved from
+`GQT_TOOLKIT_ROOT`, else by walking up from cwd to the nearest gqt checkout;
+running inside a gqt source checkout (pyproject + `src/godot_qa_toolkit`) is a
+valid self-check context, not a skip. When cwd is outside any toolkit tree, the
+skipped output carries a fix hint: run from the checkout root or set
+`GQT_TOOLKIT_ROOT`. Re-run `scripts/install.sh` from the checkout you want
+`gqt` to run — to repoint the editable install or to refresh packaging metadata
+after a release; plain HEAD movement inside one checkout does not require it.

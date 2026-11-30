@@ -18,8 +18,11 @@ default non-dry-run path):
    attribution map. It enumerates missing `.gutconfig.json`,
    `addons/gqt_gherkin/features/`, and `.feature` prerequisites in one pass, and
    validates an explicit `--tests` glob before any GUT leg. A missing
-   single-file target fails before map build/prepare. Each finding is recorded
-   as a problem entry `{severity, code, evidence, fix}` in `plan.problems[]`.
+   single-file target fails before map build/prepare — early map renewal is
+   reserved for the `--select full` and explicit `--tests` entries, so on the
+   default entry a mistyped target never triggers a map build first. Each finding
+   is recorded as a problem entry `{severity, code, evidence, fix}` in
+   `plan.problems[]`.
    Errors block the run; warnings disclose work the next stage will pay for.
    A read-only `estimated_costs` list previews expensive operations without
    executing them.
@@ -42,7 +45,7 @@ describing the work a real run will pay for. That problem's `evidence` is the
 map's read-only status — `present`, `fresh`, `reason` (the named stale
 factors, such as `content: … target file drift — <file>` or
 `report_recipe_hash: stored … != computed …`), `would_refresh`
-(`create` / `increment` / `full`) and `last_cost` — and its `fix` names
+(`create` / `increment` / `full` / `error`) and `last_cost` — and its `fix` names
 `gqt measure map-update --project-root .`; nothing is renewed, imported, or
 censused. Pass `--select full` or an explicit `--tests` to preview sites
 without a map. Dry-run is read-only and is not poisoned by an earlier run's
@@ -218,15 +221,34 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   attribution_generate_failed: recipe unavailable: …`); run it with
   `GQT_MUTATION_BASELINE_SOURCE=cold` plus an explicit `--tests`, which leaves
   the map alone entirely.
+- Renewal failures are named and leave the map's bytes untouched, so nothing
+  half-renewed is consumed: an unclassifiable change predicts
+  `would_refresh="error"` and fails without starting a renewal
+  (`refresh refused (unclassifiable changed paths, §SPEC-046d): …`); a GUT
+  rerun script that did not run voids the renewal
+  (`gut rerun script did not run (arm=gut_full) — incremental renewal voided
+  (§SPEC-047: not-run is not red): …`); a rerun script that times out is
+  excluded by name (`arms_state.gut_full.excluded_tests`) and the run
+  continues. A renewal whose feature arm ends up `invalid` is not a failure
+  here either: mutation consumes only the GUT arm's red set, so the run
+  proceeds (only `map-update` reports that arm, see measure.md). Shapes and the
+  timeout case are detailed in [measure.md](measure.md) → Failure semantics.
 - Negative control (fixtures only): a parity mismatch under a map-sourced
   baseline is escalated to `BaselineSourceError` as
   `baseline_map_mismatch: attribution-map verdict baseline diverged from real
   execution (parity gate) — batch invalidated: …` — `ok=false`, exit `1`,
   `summary.error` only, and no mutant verdicts. The cold (legacy) path keeps
-  its degrade-to-cold semantics. Cold-lane targets have no parity leg, so a
-  map that calls a test red while it really passes is a disclosed residual:
-  the test is physically skipped and its failures never count as kills,
-  under-reporting kills instead of faking them.
+  its degrade-to-cold semantics. Cold-lane targets have no parity leg, so both
+  directions are disclosed residuals there rather than named rejections
+  (decision 22: no validation run before the first mutant, no extra
+  pre-check): a map that calls a test red while it really passes gets that
+  test physically skipped and its failures never count as kills
+  (under-reporting kills); a map that calls a test green while it really fails
+  lets that failure count toward every mutant's kill difference set (a false
+  kill that inflates `killed` and deflates `survived`). The negative control
+  therefore only holds on the worker channel's existing first-leg pre-check;
+  do not read a clean cold-lane run as proof that the verdict table matched
+  the real execution.
 
 ## Output & exit codes
 

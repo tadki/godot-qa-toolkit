@@ -201,7 +201,7 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
 
     recovered = _recover_stale_backups(root)
     require_no_probe_residue(
-        root, gd_universe(root),
+        root, [*gd_universe(root), *started_files.keys()],
         hook_relpaths=tuple(rel for rel, _text in hook_files),
         recovered=recovered)
     backup_dir = _increment_backup_stage(root, started_files, hook_files,
@@ -339,7 +339,7 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
 
     recovered = _recover_stale_backups(root)
     require_no_probe_residue(
-        root, gd_universe(root),
+        root, [*gd_universe(root), *started_files.keys()],
         hook_relpaths=tuple(rel for rel, _text in hook_files),
         recovered=recovered)
     backup_dir = _increment_backup_stage(root, started_files, hook_files,

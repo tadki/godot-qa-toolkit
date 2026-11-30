@@ -19,7 +19,13 @@ def pytest_configure(config: pytest.Config) -> None:
     """SEE-1658 §SPEC-004：注册 real_godot marker；默认只跑快车道
     （用户显式传 -m 时尊重用户选择）。--strict-markers 的 ini 行
     属 pyproject（F1 改动限定 tests/ 内），由 lint S1 以等价检查
-    覆盖（所有用到的 marker 必须已注册）。"""
+    覆盖（所有用到的 marker 必须已注册）。
+
+    注意：本定义遮蔽了 `from tests.bdd.plugin import *` 带入的
+    pytest_configure（内含 bdd 报告面 initialize）——必须在同处
+    显式补调，否则 _gqt_bdd_* 报告钩子在首个 bdd 场景即崩。"""
+    from tests.bdd.plugin import initialize as _bdd_initialize
+    _bdd_initialize(config)
     config.addinivalue_line(
         "markers",
         "real_godot: 用例拉起真实 Godot 引擎（真机组；默认快车道自动"

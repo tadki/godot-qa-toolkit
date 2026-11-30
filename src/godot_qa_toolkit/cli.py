@@ -233,8 +233,8 @@ def _normalize_mutation_targets(args: argparse.Namespace) -> int | None:
 
 def _add_godot_bin_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--godot-bin", default=None,
-                        help="per-command Godot binary override; priority: "
-                             "this flag > GQT_GODOT_BIN env > PATH (SEE-1525)")
+                        help="per-command Godot binary override; priority: this flag > "
+                             "GQT_GODOT_BIN env > PATH")
 
 
 def _gherkin_compile(args: argparse.Namespace) -> int:
@@ -1961,17 +1961,20 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="gqt", description="godot-qa-toolkit")
+    parser = argparse.ArgumentParser(prog="gqt", description="QA toolchain for Godot / GDScript — Gherkin acceptance, mutation "
+                                                             "testing, coverage and CRAP risk scoring in one independent CLI "
+                                                             "that prints one machine-readable JSON verdict per command.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # --- gherkin（原 accept；SEE-1583 名称回归领域标准，管线不变）---
-    gh = sub.add_parser("gherkin", help="Gherkin pipeline (SEE-1426 P2)")
+    gh = sub.add_parser("gherkin", help="acceptance pipeline: compile .feature files to a versioned IR + "
+                                        "generated GUT tests, run them, contract-mutate the IR")
     ghsub = gh.add_subparsers(dest="gherkin_command", required=True)
 
     acc = ghsub.add_parser("compile", help=".feature -> versioned IR + generated GUT tests")
     acc.add_argument("feature", nargs="?", default=None,
-                     help="path to the .feature file (omit when --keys "
-                          "selects the private-suite set, §SPEC-035)")
+                     help="path to the .feature file (omit when --keys selects the "
+                          "private-suite set)")
     acc.add_argument("--project-root", required=True,
                      help="target Godot project root (writes gherkin/ir + gherkin/generated)")
     acc.add_argument("--write", action="store_true",
@@ -1980,10 +1983,9 @@ def build_parser() -> argparse.ArgumentParser:
     acc.add_argument("--no-clean", action="store_true",
                      help="keep existing generated artifacts instead of clean-then-generate")
     acc.add_argument("--keys", default=None,
-                     help="§SPEC-035: comma-separated feature keys — "
-                          "compile the selected set into a private suite "
-                          "dir (dir = selection set); pairs with --out-dir, "
-                          "or creates a fresh .gqt-run-<uuid> dir")
+                     help="comma-separated feature keys — compile the selected set into a "
+                          "private suite dir (dir = selection set); pairs with --out-dir, or "
+                          "creates a fresh .gqt-run-<uuid> dir")
     acc.add_argument("--out-dir", default=None,
                      help="private suite dir to write into instead of "
                           "gherkin/ir + gherkin/generated")
@@ -1998,15 +2000,13 @@ def build_parser() -> argparse.ArgumentParser:
                      help="feature key the suite was compiled under "
                           "(required without --suite-dir/--gherkin-probe-keys)")
     acr.add_argument("--suite-dir", default=None,
-                     help="§SPEC-035 private suite dir — run the whole dir "
-                          "(dir = selection set) with gherkin-suite/1 "
-                          "reconciliation")
+                     help="private suite dir — run the whole dir (dir = selection set) with "
+                          "gherkin-suite/1 reconciliation")
     acr.add_argument("--gherkin-probe-keys", nargs="?",
                      const="aidomain_integration", default=None,
-                     help="W4 cost probe: compile+run these comma-separated "
-                          "keys via the private-dir pipeline and emit a "
-                          "performance.gherkin_probe record (default: "
-                          "aidomain_integration)")
+                     help="gherkin cost probe: compile+run these comma-separated keys via the "
+                          "private-dir pipeline and emit a performance.gherkin_probe record "
+                          "(default: aidomain_integration)")
     acr.add_argument("--timeout", type=int, default=120,
                      help="GUT timeout seconds (default 120)")
     _add_godot_bin_arg(acr)
@@ -2022,12 +2022,11 @@ def build_parser() -> argparse.ArgumentParser:
     acm.add_argument("--timeout", type=int, default=120,
                      help="GUT timeout seconds per mutant round (default 120)")
     acm.add_argument("--worker", action="store_true",
-                     help="opt-in true resident-worker channel: the generated "
-                          "gherkin_worker.gd artifact serves one godot process "
-                          "for the whole matrix via stdin NDJSON + ir_file "
-                          "transfer, with per-mutant hard discipline "
-                          "(release+rebuild+smoke probe, failure = run_error) "
-                          "and a per-round verdict timeout (SEE-1426 §SPEC-14)")
+                     help="opt-in resident-worker channel: the generated gherkin_worker.gd "
+                          "artifact serves one godot process for the whole matrix via stdin "
+                          "NDJSON + ir_file transfer, with per-mutant hard discipline "
+                          "(release+rebuild+smoke probe, failure = run_error) and a per-round "
+                          "verdict timeout")
     _add_godot_bin_arg(acm)
     acm.set_defaults(func=cmd_gherkin)
 
@@ -2048,64 +2047,58 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--timeout", type=int, default=600,
                    help="GUT timeout seconds (default 600)")
     m.add_argument("--dry-run", action="store_true",
-                   help="list mutation sites without running GUT (SPEC-009)")
+                   help="plan only — list mutation sites and the static plan's problems "
+                        "without running GUT; a missing or stale attribution map is a "
+                        "warning, not an error")
     m.add_argument("--check-baseline", action="store_true",
-                   help="SEE-1615 §SPEC-PREFLIGHT: dry-run runs one "
-                        "uninstrumented baseline GUT (read-only, no map "
-                        "write) and names failing tests in "
-                        "static_preconditions.baseline_health; default "
-                        "not_checked")
+                   help="with --dry-run, run one uninstrumented baseline GUT (no map write) "
+                        "and name failing tests under static_preconditions.baseline_health; "
+                        "default not_checked")
     m.add_argument("--auto-prepare", action="store_true",
-                   help="SEE-1615 §SPEC-PREREQ-MATRIX: when the plan "
-                        "reports P1 prepare-blockers (missing/stale "
-                        "attribution map, missing import cache), "
-                        "automatically build them and continue; without "
-                        "this flag the run stops with the problem list and "
-                        "estimated cost")
+                   help="automatically prepare the prepare-blockers the tool can build "
+                        "itself (the import cache); the attribution map is renewed by "
+                        "preparation regardless of this flag, and without this flag a "
+                        "remaining blocker stops the run as prepare_required")
     m.add_argument("--intolerant-tests", default=None,
-                   help="SEE-1615 §SPEC-PLANFIRST: JSON declaration path "
-                        "for structurally instrumentation-intolerant "
-                        "tests (source-contract assertions); the "
-                        "baseline-preflight interruption report generates "
-                        "this draft. Also readable from "
+                   help="JSON declaration for structurally instrumentation-intolerant tests "
+                        "and coverage limitations; the attribution-map build interruption "
+                        "report provides a ready-to-save draft. Also readable from "
                         "GQT_MEASUREMENT_INTOLERANT_TESTS")
     m.add_argument("--fail-on-red-baseline", action="store_true",
-                   help="SEE-1615 §SPEC-PREFLIGHT x PLANFIRST: fail fast "
-                        "when the uninstrumented baseline is red (default "
-                        "OFF: red tests are excluded by name, mapping "
-                        "marked partial, run continues)")
+                   help="fail fast when the verdict baseline has failing tests (default "
+                        "OFF: red tests are excluded by name, the mapping is marked partial "
+                        "and the run continues; under the default map source the red set "
+                        "comes from the map and no baseline run is spent)")
     m.add_argument("--tests", default=None,
-                   help="scoped GUT dir override, e.g. res://tests/save/ "
-                        "(SPEC-009); omitted = SEE-1581 runtime truth-map "
-                        "selection — a fresh mapping picks the touching test "
-                        "set (zero-ref is a terminal short-circuit, no "
-                        "fallback), an unusable mapping fails the run")
+                   help="scoped GUT dir override, e.g. res://tests/save/; omitted = "
+                        "line-level attribution-map selection (a fresh map picks the "
+                        "touching test set; zero-ref is a terminal short-circuit, no "
+                        "fallback; an unusable map fails the run). Under the default map "
+                        "source the verdict baseline still comes from the map")
     m.add_argument("--jobs", type=int, default=None,
-                   help="worker pool size for per-file AND per-mutant slicing "
-                        "(a single file is sliced per-mutant too); default = "
-                        "max(2, cpu//2); --jobs 1 forces serial (SEE-1413)")
+                   help="worker pool size for per-file AND per-mutant slicing (a single "
+                        "file is sliced per-mutant too); default = max(2, cpu//2); --jobs 1 "
+                        "forces serial")
     m.add_argument("--select", dest="select_mode", default="line",
                    choices=["line", "fn", "file", "full"],
-                   help="SEE-1587 test-selection granularity: line (default, "
-                        "mutants grouped by their line's test-set signature; "
-                        "line facts are the primary truth), fn (explicit "
-                        "calibration/fallback view, grouped by enclosing "
-                        "function), file (explicit calibration/fallback "
-                        "view, per-file set), full (the only explicit "
-                        "full-face audit; bypasses attribution)")
+                   help="test-selection granularity: line (default — mutants grouped by "
+                        "their line's test-set signature; line facts are the primary "
+                        "truth), fn (explicit calibration/fallback view, grouped by "
+                        "enclosing function), file (explicit calibration/fallback view, "
+                        "per-file set), full (the only explicit full-face audit; bypasses "
+                        "the attribution map)")
     m.add_argument("--mutation-warning", type=int, default=50,
                    help="warn on stderr + summary.attention when the pre-truncation "
-                        "mutation site count exceeds N (default 50, aligned with "
-                        "the default budget; SEE-1420)")
+                        "mutation site count exceeds N (default 50, aligned with the "
+                        "default budget)")
     m.add_argument("--timeout-factor", type=float, default=2.0,
-                   help="adaptive per-mutant timeout = max(timeout, baseline*F+1); "
-                        "default 2.0 (overrides the built-in scale only, never "
-                        "tightens; SEE-1420)")
+                   help="adaptive per-mutant timeout = max(timeout, baseline*F+1); default "
+                        "2.0 (overrides the built-in scale only, never tightens)")
     m.add_argument("--mutate-all", action="store_true",
-                   help="disable differential skipping for this run (SEE-1420): "
-                        "diff is ON by default when a v2 resume manifest exists "
-                        "(unchanged killed sites are reused, survived/timeout "
-                        "always re-run); this flag forces full execution")
+                   help="disable differential skipping for this run: diff is ON by default "
+                        "when a v2 resume manifest exists (unchanged killed sites are "
+                        "reused, survived/timeout always re-run); this flag forces full "
+                        "execution")
     # SEE-1606 P2（对齐 Stryker break-on-initial-test-failure，默认 false）。
     m.add_argument("--break-on-baseline-failure", action="store_true",
                    help="abort when the baseline run has failing tests, "
@@ -2120,48 +2113,40 @@ def build_parser() -> argparse.ArgumentParser:
                         "first script whose failures are NEW vs baseline; "
                         "env GQT_MUTATION_KILL_BAIL=0 also disables")
     m.add_argument("--mutation", default=None, metavar="ID",
-                   help="single-site rerun: '<file>#<scope_id>#<n>' (SEE-1420 "
-                        "P3 caliper) — forces fresh execution of that one "
-                        "site (1 baseline + 1 mutant), bypassing diff reuse; "
-                        "single-file only")
+                   help="single-site rerun: '<file>#<scope_id>#<n>' — forces fresh "
+                        "execution of that one site (1 baseline + 1 mutant), bypassing diff "
+                        "reuse; single-file only")
     m.add_argument("--lines", type=str, default=None, metavar="SPEC",
-                   help="caliper rerun of all mutation sites on the requested "
-                        "source lines (SEE-1587): single line '42', range "
-                        "'10-20', or multi-segment '10-20,30,35-40'; "
-                        "intersected with actual mutation sites "
-                        "(requested/hit/skipped_no_site disclosed; no site at "
-                        "all fails loud); the selected sites run under the "
-                        "union of their lines' test sets (discloses "
-                        "no_mapped_tests); single-file only")
+                   help="caliper rerun of all mutation sites on the requested source lines: "
+                        "single line '42', range '10-20', or multi-segment "
+                        "'10-20,30,35-40'; intersected with actual mutation sites "
+                        "(requested/hit/skipped_no_site disclosed; no site at all fails "
+                        "loud); the selected sites run under the union of their lines' test "
+                        "sets (discloses no_mapped_tests); single-file only")
     m.add_argument("--no-reuse-coverage", action="store_true",
-                   help="disable the coverage prefilter (SEE-1550 L1 / "
-                        "SEE-1594 S5: prefilter is ON by default and "
-                        "consumes the line-level mapping single-truth chain "
-                        "(/2 derived cache bound to the map content and "
-                        "execution evidence, then live projection); "
-                        "uncovered sites never enter the ok gate)")
+                   help="disable the coverage prefilter: the prefilter is ON by default and "
+                        "consumes the line-level attribution map (its /2 derived cache "
+                        "bound to the map content and execution evidence, then live "
+                        "projection); uncovered sites never enter the ok gate")
     m.add_argument("--worker-channel", action="store_true",
-                   help="force the resident worker channel (SEE-1550 "
-                        "§SPEC-020 worker-reset/1): eligible targets run in "
-                        "a persistent GUT-direct-drive worker under "
-                        "equivalence gates (parity/state-drift/canary "
-                        "disqualification with automatic cold degrade); "
-                        "worker is DEFAULT-ON — static routing sends "
-                        "autoload/GUT-domain/scene-held targets to the cold "
-                        "M0 channel; env GQT_MUTATION_WORKER=0 opts out "
-                        "(cold) and is honored on every execution path "
-                        "(serial, auto-serial, parallel sharding)")
+                   help="force the resident worker channel (worker-reset/1): eligible "
+                        "targets run in a persistent GUT-direct-drive worker under "
+                        "equivalence gates (parity/state-drift/canary disqualification with "
+                        "automatic cold degrade); worker is DEFAULT-ON — static routing "
+                        "sends autoload/GUT-domain/scene-held targets to the cold channel; "
+                        "env GQT_MUTATION_WORKER=0 opts out (cold) and is honored on every "
+                        "execution path (serial, auto-serial, parallel sharding)")
     _add_godot_bin_arg(m)
     m.set_defaults(func=cmd_mutation)
 
     # --- measure（SEE-1583：测量/评分/诊断功能面收敛）---
-    ms = sub.add_parser("measure", help="measurement, scoring and diagnostics (SEE-1583)")
+    ms = sub.add_parser("measure", help="measurement, scoring and diagnostics")
     mssub = ms.add_subparsers(dest="measure_command", required=True)
 
     cr = mssub.add_parser(
         "suite",
         help="build the measurement suite definition (measurement-suite/3, "
-             "read-only, SEE-1546 WP3)",
+             "read-only)",
     )
     cr.add_argument("--project-root", default=None,
                     help="target Godot project root; omitted = discover from CWD")
@@ -2171,14 +2156,14 @@ def build_parser() -> argparse.ArgumentParser:
                     help="exclusion as scope:entry:reason (repeatable; reason required)")
     cr.set_defaults(func=cmd_measure_suite)
 
-    scp = mssub.add_parser("scope", help="§SPEC-031 read-only scope "
-                           "resolution print (per-dir counts + excluded "
-                           "list with reasons; zero write)")
+    scp = mssub.add_parser("scope", help="print the project's scope resolution: per-dir counts and excluded "
+                                         "entries with reasons (read-only, zero write)")
     scp.add_argument("--project-root", default=None,
                      help="Godot project root; omitted = discover from CWD")
     scp.set_defaults(func=cmd_measure_scope)
 
-    can = mssub.add_parser("run", help="dual-arm batch coverage orchestration (SEE-1546 WP3 PR-C)")
+    can = mssub.add_parser("run", help="dual-arm batch coverage orchestration: full GUT face + gherkin "
+                                       "suite over the roots, line sets unioned")
     can.add_argument("roots", nargs="+",
                      help="target .gd roots (recursive glob); arms run the "
                           "full gutconfig face + gherkin suite over them")
@@ -2190,73 +2175,61 @@ def build_parser() -> argparse.ArgumentParser:
     can.add_argument("--out", required=True,
                      help="measurement-report/3 output JSON path")
     can.add_argument("--baseline-failures", default=None,
-                     help="JSON file with pre-existing (un-instrumented) "
-                          "failing (script, test) pairs ([[..],..] or "
-                          "{\"pairs\": [[..],..]}) — new failing pairs gate "
-                          "the arm; bare names are identity-ambiguous and "
-                          "rejected (§SPEC-060a/064b)")
+                     help="JSON file with pre-existing (un-instrumented) failing (script, "
+                          "test) pairs ([[..],..] or {\"pairs\": [[..],..]}) — new failing "
+                          "pairs gate the arm; bare names are identity-ambiguous and rejected")
     can.add_argument("--intolerant-tests", default=None,
-                     help="JSON file declaring instrumentation-intolerant "
-                          "tests ({\"tests\": [{\"name\", \"reason\"}]}) and "
-                          "coverage_limitations ([{\"file\", \"reason\"}]) — "
-                          "declared tests bypass failure gating by name and "
-                          "are disclosed as coverage blind spots; limitation "
-                          "files name why unstable lanes cannot be "
-                          "deterministic (§SPEC-061b/c)")
+                     help="JSON file declaring instrumentation-intolerant tests ({\"tests\": "
+                          "[{\"name\", \"reason\"}]}) and coverage_limitations ([{\"file\", "
+                          "\"reason\"}]) — declared tests bypass failure gating by name and "
+                          "are disclosed as coverage blind spots; limitation files name why "
+                          "unstable lanes cannot be deterministic")
     can.add_argument("--gherkin-probe-keys", nargs="?",
                      const="aidomain_integration", default=None,
-                     help="W4 cost probe keys (default: aidomain_integration)")
+                     help="gherkin cost-probe keys (default: aidomain_integration)")
     can.add_argument("--timeout", type=int, default=180,
                      help="GUT timeout seconds per arm (default 180)")
     can.add_argument("--stability-baseline", default=None,
-                     help="prior measurement report path: fids whose covered "
-                          "lines differ are routed to the unstable lane "
-                          "(no score, §SPEC-056)")
+                     help="prior measurement report path: fids whose covered lines differ are "
+                          "routed to the unstable lane (no score)")
     can.add_argument("--shard-width", type=int, default=6,
-                     help="gut_full parallel shard count (1 = sequential, "
-                          "§SPEC-052)")
+                     help="gut_full parallel shard count (1 = sequential)")
     can.add_argument("--gherkin-repeats", type=int, default=3,
-                     help="gherkin arm repetition cap, used only with "
-                          "--gherkin-adaptive (default 3, floor 1); "
-                          "without it the arm runs one round per shard "
-                          "group (§SPEC-051)")
+                     help="gherkin arm repetition cap, used only with --gherkin-adaptive "
+                          "(default 3, floor 1); without it the arm runs one round per shard "
+                          "group")
     can.add_argument("--gherkin-shards", type=int, default=4,
                      help="gherkin parallel shard count")
     can.add_argument("--shard-log-dir", default=None,
-                     help="retain per-shard full logs and raw sink copies "
-                          "(§SPEC-056)")
+                     help="retain per-shard full logs and raw sink copies")
     can.add_argument("--evidence-dir", default=None,
                      help="optional coverage-evidence/2 output dir for "
                           "per-arm bundles")
     can.add_argument("--test-attribution", action="store_true",
-                     help="EXPERIMENTAL (SEE-1581): attribute probe hits to "
-                          "the GUT test that was running, emitting a "
-                          "test->file mapping artifact; default off, the "
-                          "default path is byte-identical")
+                     help="attribute probe hits to the GUT test that was running and emit a "
+                          "line-level test-attribution/7 artifact (per-test/per-script "
+                          "covered lines, a test_verdicts table, identity_collisions "
+                          "disclosure and execution evidence); default off, the default path "
+                          "is byte-identical")
     can.add_argument("--attribution-causal", action="store_true",
-                     help="EXPERIMENTAL (SEE-1581 R2): also wrap "
-                          "call_deferred/create_timer creation sites in "
-                          "instrumented files so their callbacks are "
-                          "attributed to the test that created them; "
-                          "requires --test-attribution")
+                     help="also wrap call_deferred/create_timer creation sites in "
+                          "instrumented files so their callbacks are attributed to the test "
+                          "that created them; requires --test-attribution")
     can.add_argument("--gherkin-adaptive", action="store_true",
-                     help="repeat gherkin rounds until two consecutive "
-                          "rounds add no new lines to the line-set union, "
-                          "capped at --gherkin-repeats; default off = one "
-                          "round per shard group (§SPEC-051)")
+                     help="repeat gherkin rounds until two consecutive rounds add no new "
+                          "lines to the line-set union, capped at --gherkin-repeats; default "
+                          "off = one round per shard group")
     can.add_argument("--arms-parallel", action="store_true",
-                     help="EXPERIMENTAL (SEE-1581 P2): run gut_full and "
-                          "gherkin arms concurrently (gherkin is "
-                          "instrumented inside its shard shadows); default "
-                          "off — timing baseline must be redefined when "
-                          "enabled")
+                     help="run gut_full and gherkin arms concurrently (gherkin is "
+                          "instrumented inside its shard shadows); default off — the timing "
+                          "baseline must be redefined when enabled")
     _add_godot_bin_arg(can)
     can.set_defaults(func=cmd_measure_run)
 
     cd = mssub.add_parser(
         "diagnose",
-        help="diagnostic-only per-feature gherkin timing under flags "
-             "instrumentation (§SPEC-048)",
+        help="diagnostic-only per-feature gherkin timing under flag "
+             "instrumentation",
     )
     cd.add_argument("roots", nargs="+",
                     help="directories whose .gd files are instrumented")
@@ -2276,10 +2249,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     inc = mssub.add_parser(
         "map-update",
-        help="refresh the project's unique test-attribution map (thin "
-             "adapter over the map contract's refresh: create / increment "
-             "/ full, or report already-fresh; the map location is "
-             "decided by code, §SPEC-036)")
+        help="refresh the project's unique test-attribution map (create / "
+             "increment / full, or report already-fresh; the map location is "
+             "decided by code)")
     inc.add_argument("--project-root", default=None,
                      help="project root (defaults to CWD discovery)")
     inc.add_argument("--timeout", type=int, default=600,
@@ -2290,8 +2262,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     v = mssub.add_parser(
         "coverage",
-        help="line coverage of a single .gd file (line-level mapping projection, "
-             "no direct GUT)")
+        help="line coverage of a single .gd file, projected from the project's "
+             "test-attribution map")
     v.add_argument("file", nargs="?", default=None,
                    help="the .gd file to measure (required unless --prune-sinks)")
     v.add_argument("--project-root", default=None,
@@ -2300,9 +2272,8 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--min-percent", type=float, default=80.0,
                    help="min coverage percent (default 80)")
     v.add_argument("--timeout", type=int, default=120,
-                   help="GUT timeout seconds for the map build / incremental "
-                        "refresh phases (default 120); a fresh projection runs "
-                        "no process and spends no GDP budget")
+                   help="GUT timeout seconds for the map build / incremental refresh phases "
+                        "(default 120); a fresh projection runs no process")
     v.add_argument("--tests", default=None,
                    help="restrict the mapped selection to test scripts under this "
                         "res:// dir/file (e.g. res://tests/unit/); omitted = the "
@@ -2320,19 +2291,20 @@ def build_parser() -> argparse.ArgumentParser:
     _add_godot_bin_arg(v)
     v.set_defaults(func=cmd_measure_coverage)
 
-    c = mssub.add_parser("complexity", help="complexity gate over .gd files")
+    c = mssub.add_parser("complexity", help="cyclomatic complexity of .gd files with warn / fail thresholds")
     c.add_argument("paths", nargs="+", help=".gd files or directories to scan")
     c.add_argument("--warn", type=int, default=10, help="warn threshold (default 10)")
     c.add_argument("--max", type=int, default=15, help="fail threshold (default 15)")
     c.set_defaults(func=cmd_measure_complexity)
 
-    a = mssub.add_parser("arch", help="Pure Core architecture guard over .gd files (SEE-1426 P1)")
+    a = mssub.add_parser("arch", help="Pure Core architecture guard over .gd files")
     a.add_argument("paths", nargs="+", help=".gd files or directories to scan")
     a.set_defaults(func=cmd_measure_arch)
 
     p = mssub.add_parser(
         "parity",
-        help="full per-function CC parity over the neutral registry (SEE-1546 WP1b, diagnostic-only)",
+        help="full per-function CC parity between the neutral registry and radon "
+             "(diagnostic-only)",
     )
     p.add_argument(
         "paths",
@@ -2361,7 +2333,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = mssub.add_parser(
         "risk",
-        help="exploratory CRAP-Line shadow over selected files (diagnostic-only, SEE-1546 M2)",
+        help="CRAP-Line shadow risk ranking over the selected files "
+             "(diagnostic-only)",
     )
     r.add_argument(
         "files",
@@ -2390,7 +2363,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--performance-file",
         default=None,
-        help="optional JSON with measured complexity/coverage head-vs-master medians",
+        help="optional JSON carrying the `performance` block of a prior `measure "
+             "run` report (complexity / coverage medians, gherkin_cost)",
     )
     r.add_argument(
         "--skip-measure",
@@ -2401,7 +2375,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.set_defaults(func=cmd_measure_risk)
 
     # --- doctor（保持一级，契约不变）---
-    d = sub.add_parser("doctor", help="self-check editable install vs current worktree gitlink")
+    d = sub.add_parser("doctor", help="self-check that the editable gqt install points at the checkout "
+                                      "you expect; reports that checkout and its HEAD")
     d.set_defaults(func=cmd_doctor)
 
     return parser

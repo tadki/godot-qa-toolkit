@@ -788,18 +788,22 @@ def test_r2_backup_root_no_residue_on_refresh_failure(tmp_path, monkeypatch):
     other_dir = base / "other-process-dir"
     other_dir.mkdir(exist_ok=True)
     (other_dir / "started.json").write_text("{}")
+    # L-AL 收窄：per-uid 共享备份根里，本 run 之前已存在的目录（他进程/
+    # 他 run 残留）不属于本测断言面——只对「本次 run 新出现的空备份目录
+    # 必须自清」断言，消除跨 run 脆断言。
+    before = {p.name for p in base.iterdir() if p.is_dir()}
     try:
         refresh(str(proj), [str(proj / "calc.gd")], timeout_s=60)
         raised = False
     except Exception:
         raised = True
     assert raised, "缺 project.godot 的 refresh 必须具名失败"
-    leftovers = [p.name for p in base.iterdir() if p.is_dir()
-                 and p.name != "other-process-dir"]
-    # 本进程的空备份目录自清；他进程目录不被误删
-    empty_left = [n for n in leftovers
+    appeared = {p.name for p in base.iterdir() if p.is_dir()} - before
+    # 本次 run 创建的空备份目录自清；他进程目录不被误删
+    empty_left = [n for n in appeared
                   if not any((base / n).iterdir())]
     assert not empty_left, f"refresh 失败不得残留空备份目录: {empty_left}"
+    assert other_dir.is_dir(), "他进程已存在的目录不得被误删"
     assert other_dir.is_dir(), "他进程目录不得被误删"
     # 测试自身清理他进程模拟目录（避免污染共享 TMPDIR 的后续断言）
     import shutil as _sh
@@ -1173,7 +1177,8 @@ def test_r5_increment_failure_keeps_old_bytes(tmp_path, monkeypatch):
     assert not list(map_file.parent.glob("*.renew-tmp")), "tmp 须清理"
 
 
-def test_r9_env_switches_restored_after_serial_mutation(monkeypatch):
+def test_r9_env_switches_restored_after_serial_mutation(monkeypatch,
+                                                        tmp_path):
     """C3-R9 退回4（§SPEC-034）：进程内串行 mutation 的 CLI 旗标开关只在
     本次操作期间生效——run_mutation 期间可见、返回后进程环境恢复到操作前
     （同进程后续操作不再带上前一个命令的开关）。"""
@@ -1196,7 +1201,7 @@ def test_r9_env_switches_restored_after_serial_mutation(monkeypatch):
     args = SimpleNamespace(
         check_baseline=True, fail_on_red_baseline=True,
         intolerant_tests=None, auto_prepare=False, dry_run=True,
-        files=["x.gd"], project_root="/tmp", tests=None, budget=1,
+        files=["x.gd"], project_root=str(tmp_path), tests=None, budget=1,
         timeout=1, mutation_warning=None, timeout_factor=1.0,
         mutate_all=False, mutation=None, select_mode="line",
         worker_channel=False)

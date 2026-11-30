@@ -371,9 +371,11 @@ class TestCliRouting:
         assert set(out) == {"tool", "ok", "summary", "failures"}
         assert out["summary"]["jobs"] == 1
 
-    def test_cli_missing_file_error_reason_has_not_found(self, capsys):
+    def test_cli_missing_file_error_reason_has_not_found(self, capsys,
+                                                         tmp_path):
         args = build_parser().parse_args(
-            ["mutation", "/nonexistent/x.gd", "--project-root", "/tmp"])
+            ["mutation", "/nonexistent/x.gd", "--project-root",
+             str(tmp_path)])
         rc = cli_mod.cmd_mutation(args)
         out = cli_mod.json.loads(capsys.readouterr().out)
         assert rc == 1

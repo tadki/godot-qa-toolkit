@@ -279,6 +279,10 @@ class TestValidityClassification:
         s = result["summary"]
         assert s.get("suspect", 0) == s["mutants"], s
         assert s.get("survived", 0) == 0
+        # §SPEC-059g（FR-7）：恢复被放宽的端到端断言——suspect>0 ⇒
+        # ok=false 在「无收尾汇总」反例上同样被本测守着
+        # （产品门在 mutation/reporting.py 的 suspect 汇出处）。
+        assert result["ok"] is False, "suspect>0 must gate ok=false"
 
     def test_clean_baseline_survived_not_suspect(self, tmp_path, monkeypatch):
         proj, target = self._write_project(tmp_path)

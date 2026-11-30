@@ -87,12 +87,12 @@ def test_real_form_multi_shard_union_any_failure_counts():
 
 
 # --------------------------------------------------------------------------
-# N6 保守整键红（语义不回退）
+# N6 不可归因整键红（§SPEC-025/029/041 修订术语；语义不回退）
 # --------------------------------------------------------------------------
 
-def test_scenario_name_only_account_conservative_red():
+def test_scenario_name_only_account_unattributable_whole_key_red():
     """只有 `failing_scenarios`（scenario 名命名空间）的账：无法与身份段
-    （编译测试名）同命名空间逐名归因 → N6 保守整键红，不得放绿——
+    （编译测试名）同命名空间逐名归因 → N6 不可归因整键红，不得放绿——
     scenario 名与身份段永不相等，按名比对翻绿即 D3 根因。"""
     merged = {_fail_ident(): {"verdict": "red",
                               "classification": "pre_existing",
@@ -105,16 +105,16 @@ def test_scenario_name_only_account_conservative_red():
     assert merged[_pass_ident()]["verdict"] == "red"
 
 
-def test_legacy_account_without_failing_names_conservative_red():
-    """旧形态账（无 failing_tests 键）rc=1 → 保守整键红（既有 N6 语义）。"""
+def test_legacy_account_without_failing_names_whole_key_red():
+    """旧形态账（无 failing_tests 键）rc=1 → 不可归因整键红（既有 N6 语义）。"""
     merged = {_fail_ident(): {"verdict": "green"}}
     fresh = {"executions": [{"rc": 1, "out": "..."}]}
     _verdict_gherkin_rerun(merged, fresh, gherkin_rerun={FEATURE})
     assert merged[_fail_ident()]["verdict"] == "red"
 
 
-def test_empty_failing_tests_conservative_red():
-    """failing_tests 空集（腿失败但零可归因名）→ 保守整键红（N6）。"""
+def test_empty_failing_tests_whole_key_red():
+    """failing_tests 空集（腿失败但零可归因名）→ 不可归因整键红（N6）。"""
     merged = {_fail_ident(): {"verdict": "green"},
               _pass_ident(): {"verdict": "green"}}
     ex = _leg_account([FAIL_SCENARIO], [PASS_SCENARIO])

@@ -89,7 +89,7 @@ def test_file_face_data_does_not_fill_sparse_lines():
 def test_resolve_tests_allow_strict_line_contract(tmp_path):
     """resolve_line_group_selection：tests_allow 恰为 identities/script_lane
     两键（无 scope）；稀疏行只进 no_mapped_tests 具名披露。"""
-    from test_see1610_impl_test_filter import (
+    from tests.support.impl_test_filter import (
         _fixture_project, _write_line_map_1610)
     from godot_qa_toolkit.mutation import truth_select
 

@@ -330,8 +330,8 @@ def test_spec054_gherkin_zero_output_arm_not_valid(tmp_path, monkeypatch):
     门；本测把该现状钉成常驻判据）。"""
     import subprocess as sp
 
-    import test_see1594_s63_lazy_baseline as s63
-    from test_see1594_s63_lazy_baseline import (  # noqa: F401 — fixture
+    from tests.support import s63_lazy_baseline as s63
+    from tests.support.s63_lazy_baseline import (  # noqa: F401 — fixture
         project,
     )
     from godot_qa_toolkit.measurement.orchestrator import run_measurement

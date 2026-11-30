@@ -21,17 +21,11 @@ from pathlib import Path
 
 import pytest
 
-GUT_CANDIDATES = (
-    os.environ.get("GQT_FORMS_GUT_DIR", ""),
-    "/mnt/d/GodotProjects/king-of-likes/addons/gut",
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    engine_subprocess_env,
+    gut_addon_src as _find_gut,
+    require_real_godot,
 )
-
-
-def _find_gut() -> str | None:
-    for cand in GUT_CANDIDATES:
-        if cand and (Path(cand) / "gut_cmdln.gd").is_file():
-            return cand
-    return None
 
 
 def _cli(args: list[str], env: dict, project_root: Path) -> "tuple[int, str, str]":
@@ -48,7 +42,6 @@ def _counts(out: str) -> dict:
     return {k: s.get(k) for k in ("mutants", "killed", "survived", "suspect")}
 
 
-from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 _MODULE_ENV_KEYS = {
@@ -104,10 +97,11 @@ def r6_project(tmp_path_factory):
     绿测脚本 + 恒红脚本 + 填充脚本。返回 (proj, env, baseline_counts)。"""
     # 标准隔离环境只设 GQT_GODOT_BIN、PATH 上没有 godot（C3-R7 退回2：
     # GQT_GODOT_BIN 优先；真空 stub 不算真引擎）
-    godot = _real_godot_bin()
+    godot = require_real_godot()
     gut = _find_gut()
-    if godot is None or gut is None:
-        pytest.skip("real godot / GUT addon unavailable")
+    if gut is None:
+        raise RuntimeError(
+            "real GUT addon unavailable — 设 GQT_FORMS_GUT_DIR")
     _here = str(Path(__file__).parent)
     if _here not in sys.path:
         sys.path.insert(0, _here)
@@ -197,6 +191,8 @@ def _tv_get(tv: dict, basename_key: str) -> "dict | None":
     return None
 
 
+
+@pytest.mark.real_godot
 def test_r6_case_a_noncov_red_test_no_fake_kill(r6_project):
     """情况 A：不触达产品代码的新失败测试——执行账补 red（无归属事实
     也进表），full 面判定数字与基线一致，skip-red marked=2/2。"""
@@ -214,6 +210,8 @@ def test_r6_case_a_noncov_red_test_no_fake_kill(r6_project):
     assert marked == "2/2", marked
 
 
+
+@pytest.mark.real_godot
 def test_r6_case_b_cov_red_test_full_path_no_fake_kill(r6_project):
     """情况 B：触达产品代码的新失败测试——补表条目 script 为完整
     res:// 路径，full 面判定数字与基线一致，skip-red marked=3/3。"""
@@ -234,6 +232,8 @@ def test_r6_case_b_cov_red_test_full_path_no_fake_kill(r6_project):
     assert marked == "3/3", marked
 
 
+
+@pytest.mark.real_godot
 def test_r6_removal_updates_table(r6_project):
     """删除新增测试 → 续新一次成功，表里不再有它。"""
     proj, env, _base, _godot = r6_project
@@ -244,6 +244,8 @@ def test_r6_removal_updates_table(r6_project):
     assert _verdict_entry(proj, "test_new_red_cov") is None
 
 
+
+@pytest.mark.real_godot
 def test_r7_case_g_passing_test_green_in_table(r6_project):
     """C3-R7 退回1：新增会通过、触达产品代码的测试——判定表覆盖行事实
     宇宙（§SPEC-025）：arms.gut_full.test_to_lines 里它的身份都要在
@@ -279,6 +281,8 @@ def _reset_increment_counter(proj: Path) -> None:
     p.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
 
 
+
+@pytest.mark.real_godot
 def test_r8_delete_plus_add_same_batch_renews(r6_project):
     """C3-R8 退回1：同一批里删除一个测试文件、又新增一个测试文件 → 一次
     续新成功（此前删除只进 drift 不进变更面，装填后复检仍过期、永不自愈）；
@@ -299,6 +303,8 @@ def test_r8_delete_plus_add_same_batch_renews(r6_project):
     assert _tv_get(tv, "test_r8_new_pass.gd::test_pass") == {"verdict": "green"}
 
 
+
+@pytest.mark.real_godot
 def test_r8_delete_only_incremental_no_full_rebuild(r6_project):
     """C3-R8 退回1：只删除一个测试文件 → 续新走增量（因素表第 6 行：
     剔除边与 verdict、不重跑），不做全量重建；被删身份不在表里。"""
@@ -315,6 +321,8 @@ def test_r8_delete_only_incremental_no_full_rebuild(r6_project):
     assert _tv_get(tv, "test_fill_01.gd::test_fill") is None
 
 
+
+@pytest.mark.real_godot
 def test_r8_case_d_mixed_script_inc_vs_full_consistent(r6_project):
     """C3-R8 退回2：新增脚本里通过与失败并存 → 逐测试落表（pass=green、
     fail=red）；带 --mutate-all 的 mutation 在增量 map 与全量重建 map 上
@@ -349,6 +357,8 @@ def test_r8_case_d_mixed_script_inc_vs_full_consistent(r6_project):
     assert inc_counts["killed"] and inc_counts["survived"], inc_counts
 
 
+
+@pytest.mark.real_godot
 def test_r9_delete_csv_content_renews(r6_project):
     """C3-R9 退回1：删除非脚本生产内容（csv）→ 一次续新成功、指纹剔除
     （此前删除只进 drift 不进变更面，续新永远失败）。"""
@@ -362,6 +372,8 @@ def test_r9_delete_csv_content_renews(r6_project):
                                     or {})
 
 
+
+@pytest.mark.real_godot
 def test_r9_case_e_default_line_no_parity_invalidations(r6_project):
     """C3-R9 退回2：默认行选面（闭包含既有红测）→ 照常出结果，无
     baseline_map_mismatch 整批作废；判定与 --select full 同一棵树一致

@@ -36,7 +36,7 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-DEFAULT_GODOT = "/home/jerry/gqt-probe-bin/godot"
+DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 
 
 def _env(godot_bin: str | None, map_path: str | None,

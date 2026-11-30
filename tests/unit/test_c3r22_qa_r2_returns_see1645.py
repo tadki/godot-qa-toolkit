@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess as sp
 import sys
 from pathlib import Path
@@ -46,7 +47,8 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
     code = (
         "import sys; sys.path.insert(0, "
         f"{json.dumps(str(Path(__file__).resolve().parents[2] / 'src'))}); "
-        "sys.path.append('/home/jerry/.local/lib/python3.12/site-packages'); "
+        "sys.path.extend(sys.path); "  # SEE-1658 S6：机器用户目录字面量清除
+
         "from godot_qa_toolkit.mutation.truth_select import "
         "_fresh_recipe_hash; "
         "h = _fresh_recipe_hash(sys.argv[1]); "
@@ -59,8 +61,7 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
         "TMPDIR": str(proj.parent / "tmp"),
     }
     if with_bin:
-        env["GQT_GODOT_BIN"] = os.environ.get(
-            "GQT_GODOT_BIN", "/home/jerry/gqt-probe-bin/godot")
+        env["GQT_GODOT_BIN"] = os.environ.get("GQT_GODOT_BIN", shutil.which("godot") or "")
     (proj.parent / "home").mkdir(exist_ok=True)
     (proj.parent / "tmp").mkdir(exist_ok=True)
     r = sp.run([sys.executable, "-c", code, str(proj)], env=env,

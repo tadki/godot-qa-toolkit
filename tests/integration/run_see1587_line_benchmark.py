@@ -39,7 +39,7 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-DEFAULT_GODOT = "/home/jerry/gqt-probe-bin/godot"
+DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 PROGRESS_RE = re.compile(
     r"^\[(\d+)/(\d+)\]\s+(\w+)\s+L(\d+)\s+(\S+)\s+([\d.]+)s")
 ARMS = ("S0", "S1", "S2", "S3")

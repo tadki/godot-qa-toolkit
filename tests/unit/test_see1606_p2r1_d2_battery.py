@@ -19,35 +19,13 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 FORMS_TEMPLATE = REPO / "tests" / "fixtures" / "see1550_forms"
 
-_GUT_SOURCES = [
-    os.environ.get("GQT_FORMS_GUT_DIR", ""),
-    "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-    str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons" / "gut"),
-]
+pytestmark = pytest.mark.real_godot  # SEE-1658 §SPEC-004
 
 
-def _godot_available() -> bool:
-    if os.environ.get("GQT_GODOT_BIN", "").strip():
-        return Path(os.environ["GQT_GODOT_BIN"]).is_file()
-    return shutil.which("godot") is not None
+from tests.support.real_godot import gut_addon_src  # noqa: E402 — S6/S7 单源
+from tests.support.real_godot import require_real_godot  # noqa: E402
 
 
-def _gut_addon_source() -> Path | None:
-    for cand in _GUT_SOURCES:
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            return p
-    return None
-
-
-_skip = None
-if not _godot_available():
-    _skip = "real Godot engine unavailable (CI) — D1/D2 battery skipped"
-elif _gut_addon_source() is None:
-    _skip = ("GUT addon source not found (set GQT_FORMS_GUT_DIR) — "
-             "D1/D2 battery skipped")
-if _skip:
-    pytest.skip(_skip, allow_module_level=True)
 
 from godot_qa_toolkit.mutation import runner as mrunner  # noqa: E402
 from godot_qa_toolkit.mutation.runner import run_mutation  # noqa: E402
@@ -79,9 +57,10 @@ TEST_B_GREEN_KILLER = (
 
 
 def _build_project(tmp_path_factory) -> Path:
+    require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
     proj = tmp_path_factory.mktemp("see1606_d2") / "proj"
     shutil.copytree(FORMS_TEMPLATE, proj)
-    shutil.copytree(_gut_addon_source(), proj / "addons" / "gut")
+    shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
     (proj / "calc_sign.gd").write_text(TARGET_SRC, encoding="utf-8")
     tests = proj / "tests" / "d2"
     tests.mkdir(parents=True)
@@ -109,6 +88,7 @@ def _materialize(proj: Path, names: list[str]) -> str:
 
 @pytest.fixture(scope="module")
 def d2_project(tmp_path_factory):
+    require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
     return _build_project(tmp_path_factory)
 
 
@@ -225,7 +205,7 @@ def h1_project(tmp_path_factory):
     module 项目，不与 D1/D2 的模块项目共享状态）。"""
     proj = tmp_path_factory.mktemp("see1606_h1") / "proj"
     shutil.copytree(FORMS_TEMPLATE, proj)
-    shutil.copytree(_gut_addon_source(), proj / "addons" / "gut")
+    shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
     (proj / "calc_sign.gd").write_text(TARGET_SRC, encoding="utf-8")
     tests = proj / "tests" / "h1"
     tests.mkdir(parents=True)

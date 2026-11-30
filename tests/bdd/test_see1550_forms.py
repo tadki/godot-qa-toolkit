@@ -30,50 +30,21 @@ scenarios("features/see1550_forms.feature")
 REPO_ROOT = Path(__file__).parent.parent.parent
 FIXTURE_TEMPLATE = REPO_ROOT / "tests" / "fixtures" / "see1550_forms"
 
-_GUT_SOURCES = [
-    os.environ.get("GQT_FORMS_GUT_DIR", ""),
-    "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-    str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons" / "gut"),
-]
+pytestmark = pytest.mark.real_godot  # SEE-1658 §SPEC-004
 
 
-def _godot_available() -> bool:
-    if os.environ.get("GQT_GODOT_BIN", "").strip():
-        return Path(os.environ["GQT_GODOT_BIN"]).is_file()
-    return shutil.which("godot") is not None
+from tests.support.real_godot import gut_addon_src  # noqa: E402 — S6/S7 单源
 
 
-def _gut_addon_source() -> Path | None:
-    for cand in _GUT_SOURCES:
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            return p
-    return None
-
-
-def _pytest_skip_reason() -> str | None:
-    if not _godot_available():
-        return "real Godot engine unavailable (CI) — forms matrix skipped"
-    if _gut_addon_source() is None:
-        return ("GUT addon source not found (set GQT_FORMS_GUT_DIR) — "
-                "forms matrix skipped")
-    return None
-
-
-_skip = _pytest_skip_reason()
-if _skip:
-    pytest.skip(_skip, allow_module_level=True)
-
-
-@pytest.fixture(scope="session")
 def forms_project(tmp_path_factory):
     """组装 fixture 项目：模板 + GUT addon 拷贝 + headless --import 引导。"""
     proj = tmp_path_factory.mktemp("see1550_forms") / "proj"
     shutil.copytree(FIXTURE_TEMPLATE, proj)
-    gut_src = _gut_addon_source()
+    gut_src = gut_addon_src()
     assert gut_src is not None
     shutil.copytree(gut_src, proj / "addons" / "gut")
-    godot = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
+    from tests.support.real_godot import require_real_godot
+    godot = require_real_godot()
     # 新建 fixture 上直接跑 GUT 会扫到 0 个测试（.godot 缓存未热，已知坑）——
     # 先 import 一次建立 uid/class 缓存。
     subprocess.run(

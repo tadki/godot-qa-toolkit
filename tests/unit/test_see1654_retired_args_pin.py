@@ -67,11 +67,13 @@ def test_r16_env_map_variable_ignored_uses_project_map(tmp_path,
     唯一地图（mode=fresh / already_fresh / map_path=项目地图）。
     （冒烟 R16 用 measure coverage 证明同一判据；此处用 map-update，
     零 godot 依赖即可区分两种形态。）"""
-    from test_c3r19_map_contract_fixes_see1645 import (
+    from tests.support.map_entry import (
         _bypass_entry_helpers,
+        _run_cli,
+    )
+    from tests.unit.map_contract_fixtures import (
         _fresh_doc,
         _make_project,
-        _run_cli,
         _write_map,
     )
 

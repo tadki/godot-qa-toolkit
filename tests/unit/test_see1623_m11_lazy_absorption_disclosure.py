@@ -16,8 +16,8 @@ import subprocess as sp
 
 import pytest
 
-import test_see1594_s63_lazy_baseline as s63
-from test_see1594_s63_lazy_baseline import (  # noqa: F401 — pytest fixture
+from tests.support import s63_lazy_baseline as s63
+from tests.support.s63_lazy_baseline import (  # noqa: F401 — pytest fixture
     LazyScenarioGodot,
     project,
 )
@@ -55,7 +55,7 @@ def test_lazy_absorption_named_partial_disclosure(
 def test_zero_absorption_no_partial_marker(
         project, tmp_path, _restore_subprocess):
     """懒基线零失败（无吸收）→ 不带 partial 标记（无排除即无披露）。"""
-    from test_see1623_h5_intolerance_lane import CleanLazyGodot
+    from tests.support.s63_lazy_baseline import CleanLazyGodot
     fake = CleanLazyGodot(project, scenario="garbage")
     sp.run = fake
     report = run_measurement(

@@ -60,6 +60,86 @@ def test_spec056_gherkin_rows_not_compared_as_gut_scripts(tmp_path,
     assert merged[gh_ident]["classification"] == "new", merged[gh_ident]
 
 
+def test_spec056_gherkin_key_colliding_rerun_name_not_candidate(
+        tmp_path, monkeypatch):
+    """候选资格 `res://` 滤在前（变异硬化 round2）：feature 键与重跑面
+    basename 同名（feature 键 = `test_x.gd`）时，gherkin 红行的 script
+    basename 命中重跑面也不得进对照候选——没有真 GUT 新红 → 零对照
+    进程（`run_uninstrumented_gut_scripts` 零调用）。"""
+    import godot_qa_toolkit.measurement.increment as inc
+    import godot_qa_toolkit.measurement.increment_runner as irr
+
+    gh_ident = "gherkin://feature/test_x.gd::t1"
+    merged = {gh_ident: {"verdict": "red", "classification": "new",
+                         "script": "gherkin://feature/test_x.gd"}}
+    baseline = {"test_verdicts": {gh_ident: {"verdict": "green"}}}
+    compared: list[list[str]] = []
+
+    def _fake_cmp(root, gut_dirs, names, timeout_s):
+        compared.append(list(names))
+        return {n: {"rc": 0, "failing": [], "executed": [], "error": None}
+                for n in names}
+
+    monkeypatch.setattr(irr, "run_uninstrumented_gut_scripts", _fake_cmp)
+    out = inc._gut_leg_uninstrumented(
+        tmp_path, {"gut_face": {"dirs": []}}, merged, baseline,
+        {"test_x.gd"}, 30)
+    assert compared == [], \
+        f"feature 键撞重跑面名也不得产生对照进程: {compared}"
+    assert merged[gh_ident]["classification"] == "new", merged[gh_ident]
+    assert out == ({}, []), out
+
+
+def test_spec056_candidate_limited_to_rerun_face(tmp_path, monkeypatch):
+    """候选只取本轮 GUT 重跑面（变异硬化 round2）：重跑面之外的新红
+    脚本不进对照（旧行为会把面外脚本也拉一次不插桩 GUT）。"""
+    import godot_qa_toolkit.measurement.increment as inc
+    import godot_qa_toolkit.measurement.increment_runner as irr
+
+    a_ident = "res://tests/unit/test_prod.gd::test_value"
+    b_ident = "res://tests/unit/test_other.gd::test_other_red"
+    merged = {
+        a_ident: {"verdict": "red", "classification": "new",
+                  "script": "res://tests/unit/test_prod.gd"},
+        b_ident: {"verdict": "red", "classification": "new",
+                  "script": "res://tests/unit/test_other.gd"},
+    }
+    baseline = {"test_verdicts": {a_ident: {"verdict": "green"},
+                                  b_ident: {"verdict": "green"}}}
+    compared: list[list[str]] = []
+
+    def _fake_cmp(root, gut_dirs, names, timeout_s):
+        compared.append(list(names))
+        return {n: {"rc": 0, "failing": [], "executed": [], "error": None}
+                for n in names}
+
+    monkeypatch.setattr(irr, "run_uninstrumented_gut_scripts", _fake_cmp)
+    inc._gut_leg_uninstrumented(tmp_path, {"gut_face": {"dirs": []}},
+                                merged, baseline, {"test_prod.gd"}, 30)
+    assert compared == [["test_prod.gd"]], \
+        f"重跑面之外的脚本不得进对照: {compared}"
+    assert merged[b_ident]["classification"] == "new", merged[b_ident]
+
+
+def test_spec056_comparison_rc0_with_failing_name_keeps_red():
+    """矛盾面（变异硬化 round2）：对照 rc=0 但解析失败名含该测试 →
+    对照实际红，保持原分类（不得判 `suspected_intolerant`、不得出草稿）
+    ——删掉「对照红保持原分类」守卫本测即红。"""
+    from godot_qa_toolkit.measurement.increment_runner import \
+        _apply_gut_uninstrumented
+
+    ident = "res://tests/unit/test_x.gd::test_new_red"
+    merged = {ident: {"verdict": "red", "classification": "new",
+                      "script": "res://tests/unit/test_x.gd"}}
+    baseline = {"test_verdicts": {ident: {"verdict": "green"}}}
+    comparison = {"test_x.gd": {"rc": 0, "failing": ["test_new_red"],
+                                "executed": ["res://tests/unit/test_x.gd"],
+                                "error": None}}
+    out = _apply_gut_uninstrumented(merged, baseline, comparison)
+    assert merged[ident]["classification"] == "new", merged[ident]
+    assert out["draft"] == [], out
+
+
 def test_spec056_gherkin_rows_survive_apply_with_colliding_basename():
     """对照结果回写也不改写其他车道：GUT 脚本 `res://tests/e2e/demo.gd`
     的 stem `demo`（basename 是 `demo.gd`）与 feature 键 `demo` 同名——

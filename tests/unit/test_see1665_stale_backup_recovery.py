@@ -272,7 +272,7 @@ def test_measure_stage_detection_precedes_prepare(tmp_path, monkeypatch):
 
 
 def test_residue_outside_targets_named_refused(tmp_path, monkeypatch):
-    """§SPEC-011②（复核退回项 2）：扫描面 = 项目生产面——无可信备份、
+    """§SPEC-011②（复核退回项 2）：扫描面含项目生产面——无可信备份、
     钩子文件已被清掉，残留只在**非本次目标**的生产文件里时，测量入口
     仍具名失败并列出该文件（绝不放行带残留插桩）。"""
     root = tmp_path / "proj"
@@ -296,6 +296,32 @@ def test_residue_outside_targets_named_refused(tmp_path, monkeypatch):
         orchestrator._measure_stage(
             root, ["autoload"], "rh", True, False, False, None, None)
     assert "other.gd" in str(ei.value)
+
+
+def test_residue_in_non_production_target_named_refused(
+        tmp_path, monkeypatch):
+    """§SPEC-011②（复核退回项 2 并集方向）：扫描面 = 生产面 ∪ 本次改写面
+    ——残留只在「本次会改写、但不属于生产面」的目标文件里（隐藏目录
+    不算生产面）时，测量入口仍具名拒绝；守卫不放过改写面上的残留。"""
+    from godot_qa_toolkit.measurement.classify import gd_universe
+
+    root = tmp_path / "proj"
+    (root / ".dev").mkdir(parents=True)  # 隐藏目录：通用规则下不算生产面
+    target = root / ".dev" / "tool.gd"
+    target.write_text(f"extends Node\n\t{RESIDUE_MARK}7()\n",
+                      encoding="utf-8")
+    assert "res://.dev/tool.gd" not in gd_universe(root)  # 确在生产面之外
+
+    def _fail_prepare(*a, **k):
+        raise AssertionError("_prepare_targets must not run on residue")
+
+    monkeypatch.setattr(orchestrator, "_prepare_targets", _fail_prepare)
+    monkeypatch.setattr(orchestrator, "_recover_stale_backups",
+                        lambda _root: 0)
+    with pytest.raises(MeasurementError) as ei:
+        orchestrator._measure_stage(
+            root, [str(target)], "rh", True, False, False, None, None)
+    assert ".dev/tool.gd" in str(ei.value)
 
 
 # ---------- 臂舞台备份落点 ----------

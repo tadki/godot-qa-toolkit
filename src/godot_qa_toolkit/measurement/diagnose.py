@@ -143,7 +143,7 @@ def _diagnose_stage_flags(root: Path, sources: dict[str, str],
 
     recovered = _recover_stale_backups(root)
     require_no_probe_residue(
-        root, gd_universe(root),
+        root, [*gd_universe(root), *sources.keys()],
         hook_relpaths=(_FLUSHER_RELPATH,),
         pg_text=(root / "project.godot").read_text(encoding="utf-8")
         if (root / "project.godot").is_file() else None,

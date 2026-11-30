@@ -5,6 +5,10 @@
 # SEE-1468 M5-a HIGH-1 修复：tests/bdd/test_see1288_fork_cli.py 的 4 场景
 # 断言 KOL launcher/proxy/doctor 面——CI 增 KOL 稳定检出（含 godot_mcp
 # submodule）+ node（build fallback / 真执行探针），无条件实跑非 skip。
+# SEE-1659 §SPEC-066：Python 3.10 / 3.11 / 3.12 三版本矩阵——声明下限
+# （requires-python >=3.10）必须真的被测到；装包 + compileall + 各叶子
+# 命令 --help 为每版本必需门（v0.4.3 曾因 3.12-only f-string 在 3.11
+# 导入即崩漏进发布）。
 name: ci-pytest
 
 concurrency:
@@ -22,6 +26,10 @@ permissions:
 
 jobs:
   pytest-unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.11', '3.12']
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -48,21 +56,38 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Setup Python
+      - name: Setup Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python-version }}
 
       - name: Cache pip (gdtoolkit wheel)
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          key: pip-${{ runner.os }}-py${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
           restore-keys: |
-            pip-${{ runner.os }}-py3.12-
+            pip-${{ runner.os }}-py${{ matrix.python-version }}-
 
       - name: Install
         run: pip install -e '.[test]'
+
+      # §SPEC-066(c)：整包可导入必需门——compileall + 各叶子命令 --help
+      #（装包成功 ≠ 可导入；v0.4.3 的教训：3.11 上 import 即崩）。
+      - name: Import gate (compileall + every leaf command --help)
+        run: |
+          python -m compileall -q src/godot_qa_toolkit
+          gqt --help > /dev/null
+          gqt gherkin --help > /dev/null
+          gqt gherkin compile --help > /dev/null
+          gqt gherkin run --help > /dev/null
+          gqt gherkin mutate --help > /dev/null
+          gqt mutation --help > /dev/null
+          gqt measure --help > /dev/null
+          for leaf in suite scope run diagnose map-update coverage complexity arch parity registry-diff risk; do
+            gqt measure "$leaf" --help > /dev/null
+          done
+          gqt doctor --help > /dev/null
 
       - name: Run unit and pytest-bdd tests with BDD reports
         env:
@@ -77,7 +102,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bdd-migration-reports
+          name: bdd-migration-reports-${{ matrix.python-version }}
           path: |
             build/bdd-step-resolution.json
             build/pytest-run.json

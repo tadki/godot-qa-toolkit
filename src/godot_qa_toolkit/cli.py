@@ -600,12 +600,13 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
           file=sys.stderr)
     if errors:
         # SEE-1623 M7：信封归一（plan 只在 summary，顶层键撤销）。
+        failures = []
+        for p in errors:
+            evidence_json = json.dumps(p["evidence"], ensure_ascii=False)
+            failures.append({"reason": f"{p['code']}: {evidence_json}"})
         return _emit({"tool": "mutation", "ok": False,
                       "summary": {"error": "plan_blocked", "plan": plan},
-                      "failures": [{"reason": f"{p['code']}: "
-                                    f"{json.dumps(p['evidence'],
-                                                 ensure_ascii=False)}"}
-                                   for p in errors]})
+                      "failures": failures})
     # §SPEC-PREREQ-MATRIX：P1 prepare-blockers（map 缺失/stale、import
     # 缓存缺失）默认停并一次列全问题 + 修复命令与成本；--auto-prepare
     # 时自动补齐续跑；--select full 不需要 map 直接继续

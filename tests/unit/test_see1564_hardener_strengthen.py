@@ -579,7 +579,8 @@ def _run_legs(monkeypatch, mutants, boots, timings_out, legs=None):
         pass
 
     pairs, fatal = wc_mod.run_worker_legs(
-        mutants, SimpleNamespace(root="/tmp/unused", project_root="/tmp"),
+        mutants, SimpleNamespace(root="unused:///gqt-no-fs",
+                                 project_root="unused:///gqt-no-fs"),
         "res://x.gd", "res://x.gd", ["res://dep.gd"], "linux",
         "res://tests/", inject_fn, cold_runner, record_fn, classify_fn, 60,
         baseline_failures=set(), parity_inject_fn=None,

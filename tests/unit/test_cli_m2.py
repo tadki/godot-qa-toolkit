@@ -25,8 +25,9 @@ def _run_cli(*argv: str) -> tuple[int, dict]:
 
 
 class TestMutationCli:
-    def test_missing_file_returns_json_failure(self):
-        rc, out = _run_cli("mutation", "/nonexistent/x.gd", "--project-root", "/tmp")
+    def test_missing_file_returns_json_failure(self, tmp_path):
+        rc, out = _run_cli("mutation", "/nonexistent/x.gd",
+                           "--project-root", str(tmp_path))
         assert rc == 1
         assert out["ok"] is False
         assert "not found" in out["failures"][0]["reason"]
@@ -44,8 +45,9 @@ class TestMutationCli:
 
 
 class TestCoverageCli:
-    def test_missing_file_returns_json_failure(self):
-        rc, out = _run_cli("measure", "coverage", "/nonexistent/x.gd", "--project-root", "/tmp")
+    def test_missing_file_returns_json_failure(self, tmp_path):
+        rc, out = _run_cli("measure", "coverage", "/nonexistent/x.gd",
+                           "--project-root", str(tmp_path))
         assert rc == 1
         assert out["ok"] is False
 

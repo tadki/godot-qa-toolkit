@@ -9,8 +9,11 @@
 - 同类点（决策 15）：候选按脚本 basename 对键——`-gselect` 按名会执行
   全部同名物理脚本，basename 并组一次对照的证据合法覆盖同组身份
   （机器证据见同 basename 用例）。
-夹具用真实产物形态（决策 19）：GUT 身份 = 完整 `res://` 路径；feature
-身份 = `gherkin://feature/<key>::<test>`（与真实建图/编译同构）。
+夹具形态（L-AU 如实声明）：身份形态与真实产物同构——GUT 身份 = 完整
+`res://` 路径、feature 身份 = `gherkin://feature/<key>::<test>`；但
+测试体内的 `gh_ident` / `merged` / `baseline` / `comparison` 是**手写
+同构字典**，不是真实产物派生（决策 19 的强制面以「身份取自真实产物」
+为准，本文件的直调单测用同构字典驱动内部函数）。
 """
 
 from __future__ import annotations
@@ -150,3 +153,11 @@ def test_spec056_same_basename_comparison_covers_both_identities():
     assert merged[a]["classification"] == "suspected_intolerant", merged[a]
     assert merged[b]["classification"] == "suspected_intolerant", merged[b]
     assert len(out["draft"]) == 2, out
+    # L-BD 评估结论（保留决策 15 的 basename 并组覆盖，不收窄到完整
+    # 路径——收窄等于要求每身份各跑一次对照，与决策 15 相抵）：补强
+    # 证据来源钉——executed 记录的是真实完整 `res://` 路径横幅（非
+    # basename 拼造），草稿行 script 段也是各身份自己的完整路径。
+    assert comparison["test_x.gd"]["executed"] == \
+        ["res://tests/a/test_x.gd"], comparison
+    assert {row["script"] for row in out["draft"]} == \
+        {"res://tests/a/test_x.gd", "res://tests/b/test_x.gd"}, out

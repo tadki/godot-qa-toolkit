@@ -163,6 +163,9 @@ class TestVerdictSemanticsUnchanged:
         r = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
         assert r["summary"]["suspect"] == 2
         assert r["summary"]["survived"] == 0
+        # §SPEC-059g（FR-7）：suspect>0 ⇒ ok=false（D7 证据门的对外
+        # 承诺，与 test_hardener_1312.py 恢复的同名断言同形）。
+        assert r["ok"] is False, "suspect>0 must gate ok=false"
 
 
 class TestSuspectedOrphanDisclosure:

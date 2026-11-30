@@ -361,6 +361,6 @@ def test_classify_target_compile_invalid_is_invalid_mutant():
                           target_compile_invalid=True,
                           reload={"res://target.gd": 44})
     rec = classify_worker_leg(_mk_mutant(1), leg, set(), False, None,
-                              "/tmp", "src")
+                              "unused:///gqt-no-fs", "src")
     assert rec["verdict"] == "invalid_mutant"
     assert "fails to compile" in rec["reason"]

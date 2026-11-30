@@ -393,21 +393,13 @@ def _residue_candidate_path(root: Path, entry) -> Path | None:
     return p
 
 
-def detect_probe_residue(root: Path, candidates,
-                         *, hook_relpaths: "tuple[str, ...]" = (),
-                         pg_text: str | None = None) -> "list[str]":
-    """插桩残留扫描（只读，零写入）：探针标识命中或根树钩子在场即为
-    残留。返回人类可读的受影响项列表（项目根相对路径 + 形态标注）；
-    干净树返回空表。
-
-    候选条目为文件路径（绝对 / 相对 / res:// 形态）或目录——目录按
-    `*.gd` 递归展开（量级 = 项目生产面，纯顺序读，秒级以内）。此扫描
-    在构建插桩面之前执行（有界结论的结构面），不得依赖任何重活。"""
+def _residue_candidate_files(root: Path, candidates) -> "set[Path]":
+    """候选展开（只读）：目录按 `*.gd` 递归（量级 = 项目生产面，纯顺序
+    读，秒级以内）、文件路径（绝对 / 相对 / res:// 形态）直接收录；
+    不可解析候选跳过。"""
     import glob as _glob
 
-    findings: "list[str]" = []
     seen_files: "set[Path]" = set()
-    root_resolved = root.resolve()
     for entry in candidates:
         p = _residue_candidate_path(root, entry)
         if p is None:
@@ -421,6 +413,13 @@ def detect_probe_residue(root: Path, candidates,
         elif p.suffix == ".gd" and p.is_file():
             if p not in seen_files:
                 seen_files.add(p)
+    return seen_files
+
+
+def _probe_mark_findings(root_resolved: Path,
+                         seen_files: "set[Path]") -> "list[str]":
+    """探针标识命中清单（项目根相对展示，解析不出根内相对路径时原样）。"""
+    findings: "list[str]" = []
     for gf in seen_files:
         try:
             text = gf.read_bytes().decode("utf-8", errors="replace")
@@ -432,11 +431,35 @@ def detect_probe_residue(root: Path, candidates,
             except ValueError:
                 shown = str(gf)
             findings.append(shown)
+    return findings
+
+
+def _hook_and_pg_findings(root: Path, hook_relpaths: "tuple[str, ...]",
+                          pg_text: str | None) -> "list[str]":
+    """钩子文件在场与 project.godot flusher autoload 残留清单。"""
+    findings: "list[str]" = []
     for rel in hook_relpaths:
         if (root / rel).exists():
             findings.append(f"{rel} (leftover instrumentation hook)")
     if pg_text is not None and "addons/gqt_cov_flusher.gd" in pg_text:
         findings.append("project.godot (leftover flusher autoload)")
+    return findings
+
+
+def detect_probe_residue(root: Path, candidates,
+                         *, hook_relpaths: "tuple[str, ...]" = (),
+                         pg_text: str | None = None) -> "list[str]":
+    """插桩残留扫描（只读，零写入）：探针标识命中或根树钩子在场即为
+    残留。返回人类可读的受影响项列表（项目根相对路径 + 形态标注）；
+    干净树返回空表。
+
+    候选条目为文件路径（绝对 / 相对 / res:// 形态）或目录——目录按
+    `*.gd` 递归展开（量级 = 项目生产面，纯顺序读，秒级以内）。此扫描
+    在构建插桩面之前执行（有界结论的结构面），不得依赖任何重活。"""
+    root_resolved = root.resolve()
+    findings = _probe_mark_findings(
+        root_resolved, _residue_candidate_files(root, candidates))
+    findings.extend(_hook_and_pg_findings(root, hook_relpaths, pg_text))
     return findings
 
 
@@ -463,3 +486,23 @@ def require_no_probe_residue(root: Path, candidates,
         f"{rec_note}. No trusted backup could restore the files below; "
         "restore them manually (e.g. `git checkout -- <file>`), then "
         f"retry:\n{listing}")
+
+
+def require_clean_stage_face(root: Path, *, recovered: int, rewrite_face,
+                             hook_relpaths: "tuple[str, ...]",
+                             pg_text_fn=None) -> None:
+    """「恢复 → 残留守卫」前导的单一入口（SEE-1665 §SPEC-012① 收敛）：
+    扫描面 = 项目生产面（`gd_universe`）∪ 本次改写面，残留即具名拒绝
+    （语义同 `require_no_probe_residue`）。
+
+    恢复由各入口先在自己模块命名空间调用 `_recover_stale_backups` 并把
+    计数传入（保持既有测试的 patch 面零变化）；`pg_text_fn` 延迟求值
+    （diagnose 腿 2 的 project.godot 读取——保持既有求值顺序：生产面
+    枚举之后、守卫判定之前才读，其余入口不读）。"""
+    from .classify import gd_universe
+
+    candidates = [*gd_universe(root), *rewrite_face]
+    pg_text = pg_text_fn() if pg_text_fn is not None else None
+    require_no_probe_residue(root, candidates,
+                             hook_relpaths=tuple(hook_relpaths),
+                             pg_text=pg_text, recovered=recovered)

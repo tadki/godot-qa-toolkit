@@ -50,7 +50,7 @@ from pathlib import Path
 
 from . import OPS_VERSION
 from .addon import AddonError, run_validator_preflight
-from .isolation import isolated_godot_env
+from .isolation import _sweep_pid_tagged_dirs, isolated_godot_env
 from .compile import GENERATED_DIR, WORKER_FILENAME
 from .mutate import Mutant, mutate_ir
 from .run import GherkinRunError, _strip_ansi, replay_check
@@ -421,30 +421,9 @@ IR_OVERRIDE_ENV = "GQT_GHERKIN_IR_OVERRIDE"
 
 def _sweep_stale_mutate_scratch(root: Path) -> None:
     """启动清扫（SEE-1665 §SPEC-005）：回收 pid 已死的陈旧 mutate scratch
-    （`<root>/.qa-cache/gqt-gherkin-mutate-<pid>-<token>/`）。pid 存活的
-    目录属于并发进程，不动；不匹配命名格式的条目不动。"""
-    import re as _re
-
-    cache = Path(root) / ".qa-cache"
-    if not cache.is_dir():
-        return
-    pat = _re.compile(
-        r"^" + _re.escape(MUTATE_SCRATCH_PREFIX) + r"-(\d+)-[A-Za-z0-9_.-]+$")
-    for entry in cache.iterdir():
-        m = pat.match(entry.name)
-        if not m or not entry.is_dir():
-            continue
-        pid = int(m.group(1))
-        if pid == os.getpid():
-            continue
-        try:
-            os.kill(pid, 0)
-            continue  # pid 存活 → 并发进程的 scratch
-        except ProcessLookupError:
-            pass
-        except OSError:
-            continue  # 权限等无法判定 → 不动
-        shutil.rmtree(entry, ignore_errors=True)
+    （`<root>/.qa-cache/gqt-gherkin-mutate-<pid>-<token>/`）；命名与不动
+    语义见共用实现 isolation._sweep_pid_tagged_dirs。"""
+    _sweep_pid_tagged_dirs(Path(root) / ".qa-cache", MUTATE_SCRATCH_PREFIX)
 
 
 def _run_batch_channel(root: Path, ir: dict,

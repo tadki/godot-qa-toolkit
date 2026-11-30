@@ -106,7 +106,8 @@ def test_renewal_failure_named_json_all_entries(
 def map_source_project(tmp_path_factory):
     """真 Godot 小项目：map 源下改 csv → 第一条 mutation 一次成功。"""
     godot = require_real_godot()
-    _find_gut()
+    gut = _find_gut()
+    assert gut is not None, "real GUT addon unavailable"
     home = tmp_path_factory.mktemp("r13home")
     proj = tmp_path_factory.mktemp("r13proj") / "proj"
     (proj / "src").mkdir(parents=True)

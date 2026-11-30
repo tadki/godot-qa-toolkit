@@ -53,6 +53,7 @@ def _count_marked_real_godot_items():
 
     必须用**子进程**收集：进程内嵌套 pytest.main 会污染外层会话的
     插件状态（bdd contract 钩子挂在同一 Config 对象上）。"""
+    import re
     import subprocess
     import sys
 
@@ -60,15 +61,21 @@ def _count_marked_real_godot_items():
         [sys.executable, "-m", "pytest", "tests/", "-m", MARKER,
          "--collect-only", "-q", "-p", "no:cacheprovider"],
         capture_output=True, text=True, timeout=300)
-    ids = [ln for ln in r.stdout.splitlines() if "::" in ln]
-    return len(ids), ids
+    # -q --collect-only 输出为「文件: 条数」汇总行（非逐 id 行）
+    per_file = {}
+    for ln in r.stdout.splitlines():
+        m = re.fullmatch(r"(tests/\S+): (\d+)", ln.strip())
+        if m:
+            per_file[m.group(1)] = int(m.group(2))
+    total = sum(per_file.values())
+    return total, per_file
 
 
 def test_s1_marked_real_godot_count_pinned():
-    got, ids = _count_marked_real_godot_items()
+    got, per_file = _count_marked_real_godot_items()
     assert got == MARKED_COUNT_PIN, (
         f"real_godot 收集条数 {got} != 钉死值 {MARKED_COUNT_PIN}"
-        "（改数须同 PR 改 MARKED_COUNT_PIN）；\n" + "\n".join(ids[:60]))
+        "（改数须同 PR 改 MARKED_COUNT_PIN）；\n" + str(per_file))
 
 
 # ─────────────────────────────── S2 ───────────────────────────────

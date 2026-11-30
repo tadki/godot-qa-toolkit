@@ -139,10 +139,11 @@ def _diagnose_stage_flags(root: Path, sources: dict[str, str],
     project.godot flusher autoload 任一在场即具名失败（诊断腿不带残留
     继续改写生产文件）。"""
     from .backup import _recover_stale_backups, require_no_probe_residue
+    from .classify import gd_universe
 
     recovered = _recover_stale_backups(root)
     require_no_probe_residue(
-        root, list(sources.keys()),
+        root, gd_universe(root),
         hook_relpaths=(_FLUSHER_RELPATH,),
         pg_text=(root / "project.godot").read_text(encoding="utf-8")
         if (root / "project.godot").is_file() else None,

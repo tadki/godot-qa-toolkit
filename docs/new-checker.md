@@ -31,5 +31,5 @@
 
 1. 新建 `src/godot_qa_toolkit/<tool>/collector.py`（纯收集）与 `gate.py`（判定 + JSON）。
 2. 在 `cli.py` 加 `sub.add_parser("<tool>", ...)` 与 `cmd_<tool>`（lazy import gate）。
-3. 写单测（collector 反例 + gate 契约），并在契约文档 `docs/contract.md` 增一节子命令契约。
+3. 写单测（collector 反例 + gate 契约；测试侧约定见 `docs/testing.md`），并在契约文档 `docs/contract.md` 增一节子命令契约。
 4. 如需 CI 守护，参照 `.github/workflows/ci-pytest.yml` 的 complexity 自消费门。

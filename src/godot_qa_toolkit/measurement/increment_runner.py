@@ -194,8 +194,8 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
     extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
     hook_files = [(_FLUSHER_RELPATH, flusher_gd),
                   (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
-    # SEE-1665 §SPEC-011：扫描面 = 项目生产面；写入前「恢复 → 残留守卫」，
-    # 并与臂同走廊落 started 记录（被杀后可恢复）。
+    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files）；
+    # 写入前「恢复 → 残留守卫」，并与臂同走廊落 started 记录（被杀后可恢复）。
     from .backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)
@@ -330,8 +330,8 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
     import tempfile
 
     executions: list[dict] = []
-    # SEE-1665 §SPEC-011：扫描面 = 项目生产面；写入前「恢复 → 残留守卫」
-    # 并落 started 记录（gherkin 增量腿同走廊，被杀可恢复）。
+    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files）；
+    # 写入前「恢复 → 残留守卫」并落 started 记录（gherkin 增量腿同走廊，被杀可恢复）。
     from .backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)

@@ -535,21 +535,11 @@ def _plan_default_clean(ir_dir: Path, gen_dir: Path,
     return plan
 
 
-def compile_feature(feature_path: str | Path, project_root: str | Path,
-                    *, write: bool = True, clean: bool = True,
-                    out_dir: str | Path | None = None,
-                    prepared_out_dir: bool = False,
-                    clean_report: "dict | None" = None
-                    ) -> tuple[CompiledSuite | None, dict]:
-    """编译一个 .feature。write=False 时纯内存（golden-file 单测用）。
-
-    SEE-1624 单根 + schema 握手前置（CLI/measure 核心路径共用同一预检，
-    §SPEC-002/003）：源 .feature 必须位于
-    `<root>/addons/gqt_gherkin/features/`，且项目 addon schema 通过纯
-    解析握手——违反即具名拒绝，零产物。
-
-    Returns (suite, error) — error 非空 = parse 失败等 caller 错误。
-    """
+def _resolve_single_root(feature_path: str | Path, project_root: str | Path,
+                         ) -> tuple:
+    """单根与源身份预检：源 .feature 必须位于
+    `<root>/addons/gqt_gherkin/features/`（SEE-1624）。返回
+    ((p, root_resolved, allowed), None) 或 (None, error-dict)。"""
     # 源身份一律绝对化：manifest.source_path 与 key 冲突检测都以此比对
     # （相对路径会随调用方 CWD 漂移，造成同源误报冲突/异源漏报）。
     try:
@@ -575,54 +565,140 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
         return None, {"reason": (
             f"feature outside the strict single root: {p} — gqt only "
             f"compiles sources under {FEATURES_DIR_RELPATH}/")}
+    return (p, root_resolved, allowed), None
+
+
+def _preflight_and_load(p: Path, root: Path) -> tuple:
+    """schema 握手预检 + 读源 + 建 IR。返回 (ir, None) 或 (None, reason)。"""
     try:
         compile_preflight(root)
         # §SPEC-019 HIGH-2：harness 加载位不得经 symlink 逃逸单根。
         addon_file(root, "addons/gqt_gherkin/harness.gd",
                    "addon harness.gd")
     except AddonError as e:
-        return None, {"reason": str(e)}
+        return None, str(e)
     try:
         text = p.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
-        return None, {"reason": f"unreadable feature: {e}"}
+        return None, f"unreadable feature: {e}"
     try:
         ir = build_ir(text, str(p))
     except GherkinSyntaxError as e:
-        return None, {"reason": str(e)}
+        return None, str(e)
+    return ir, None
+
+
+def _resolve_out_paths(out_dir: "str | Path | None", root: Path,
+                       feature_key: str, prepared_out_dir: bool) -> tuple:
+    """out_dir 解析（§SPEC-035 私有目录）：返回 ((out, ir_rel), None) 或
+    (None, error-dict)；out_dir=None 时落主树 IR_DIR。"""
+    if out_dir is None:
+        return (None, f"{IR_DIR}/{feature_key}.json"), None
+    try:
+        out = Path(out_dir).resolve()
+        out_root = root.resolve()
+    except (OSError, RuntimeError) as e:
+        return None, {"reason": (
+            f"out_dir cannot be resolved ({type(e).__name__}: {e}) — "
+            f"symlink loops are rejected")}
+    try:
+        base = out.relative_to(out_root).as_posix()
+    except ValueError:
+        return None, {"reason": f"out_dir must live inside the project "
+                                f"for res:// resolution: {out_dir}"}
+    # CRITICAL（Final Review #1）：显式 --out-dir 是**调用方持有**的
+    # 目录——gqt 只写入、从不清理/删除；目录必须不存在或为空，否则
+    # 具名拒绝（零写入）。多 key 单次调用由调用方预先统一校验一次
+    # （prepared_out_dir=True，DEF-B）——逐 key 复检会被同批产物误拒。
+    if not prepared_out_dir:
+        reason = out_dir_error(out_dir, root)
+        if reason is not None:
+            return None, {"reason": reason}
+    return (out, f"{base}/ir/{feature_key}.json"), None
+
+
+def _write_private_out_dir(out: Path, feature_key: str, ir_json: str,
+                           gd: str, worker_gd: str,
+                           manifest_json: str) -> None:
+    """私有目录分支（§SPEC-035）：目录即选择集——不清理主目录、不做主树
+    key 冲突检查（私有目录与主 generated 相互隔离）。"""
+    ir_out = out / "ir"
+    gen_out = out / "generated"
+    ir_out.mkdir(parents=True, exist_ok=True)
+    gen_out.mkdir(parents=True, exist_ok=True)
+    (ir_out / f"{feature_key}.json").write_text(ir_json, encoding="utf-8")
+    (gen_out / f"test_{feature_key}.gd").write_text(gd, encoding="utf-8")
+    (gen_out / WORKER_FILENAME).write_text(worker_gd, encoding="utf-8")
+    (gen_out / f"{feature_key}.manifest.json").write_text(manifest_json,
+                                                         encoding="utf-8")
+
+
+def _root_relative(root: Path, p: Path) -> str:
+    # SEE-1665 §SPEC-011：披露值一律项目根相对 posix 字符串——
+    # json 可序列化，且形态不随 --project-root 写法漂移。
+    try:
+        return p.relative_to(root).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def _apply_default_clean(root: Path, plan: dict, products: "dict[str, str]",
+                         clean_report: "dict | None") -> None:
+    """默认 clean 的执行半程（§SPEC-002）：删除在写入成功后执行——
+    计划内产物逐个删除并披露，非本次产物（kept_unowned / kept_owned_suites）
+    只具名披露零触碰。"""
+    overwritten = {Path(rel).name for rel in products}
+    for victim in plan["remove"]:
+        if victim.name in overwritten:
+            continue
+        try:
+            victim.unlink()
+            if clean_report is not None:
+                clean_report["removed"].append(_root_relative(root, victim))
+        except OSError as e:
+            if clean_report is not None:
+                clean_report["kept_unowned"].append(
+                    f"{_root_relative(root, victim)} (cleanup failed: {e})")
+    if clean_report is not None:
+        clean_report["kept_unowned"].extend(
+            _root_relative(root, p) for p in plan["kept_unowned"])
+        clean_report["kept_owned_suites"].extend(
+            _root_relative(root, p) for p in plan["kept_owned_suites"])
+
+
+def compile_feature(feature_path: str | Path, project_root: str | Path,
+                    *, write: bool = True, clean: bool = True,
+                    out_dir: str | Path | None = None,
+                    prepared_out_dir: bool = False,
+                    clean_report: "dict | None" = None
+                    ) -> tuple[CompiledSuite | None, dict]:
+    """编译一个 .feature。write=False 时纯内存（golden-file 单测用）。
+
+    SEE-1624 单根 + schema 握手前置（CLI/measure 核心路径共用同一预检，
+    §SPEC-002/003）：源 .feature 必须位于
+    `<root>/addons/gqt_gherkin/features/`，且项目 addon schema 通过纯
+    解析握手——违反即具名拒绝，零产物。
+
+    Returns (suite, error) — error 非空 = parse 失败等 caller 错误。
+    """
+    resolved, err = _resolve_single_root(feature_path, project_root)
+    if err is not None:
+        return None, err
+    p, root_resolved, allowed = resolved
+    ir, err = _preflight_and_load(p, Path(project_root))
+    if err is not None:
+        return None, {"reason": err}
 
     feature_key = normalize_feature_key(p.stem)
     ir_json = json.dumps(ir, ensure_ascii=False, indent=2, sort_keys=True)
     # 私有目录（§SPEC-035）：res:// 路径仍相对 project_root——私有目录必须
     # 位于项目内，生成 .gd 嵌入的 IR 读取路径才能被 Godot 解析。
     root = Path(project_root)
-    if out_dir is not None:
-        try:
-            out = Path(out_dir).resolve()
-            out_root = root.resolve()
-        except (OSError, RuntimeError) as e:
-            return None, {"reason": (
-                f"out_dir cannot be resolved ({type(e).__name__}: {e}) — "
-                f"symlink loops are rejected")}
-        try:
-            base = out.relative_to(out_root).as_posix()
-        except ValueError:
-            return None, {"reason": f"out_dir must live inside the project "
-                                    f"for res:// resolution: {out_dir}"}
-        # CRITICAL（Final Review #1）：显式 --out-dir 是**调用方持有**的
-        # 目录——gqt 只写入、从不清理/删除；目录必须不存在或为空，否则
-        # 具名拒绝（零写入）。多 key 单次调用由调用方预先统一校验一次
-        # （prepared_out_dir=True，DEF-B）——逐 key 复检会被同批产物误拒。
-        if not prepared_out_dir:
-            reason = out_dir_error(out_dir, root)
-            if reason is not None:
-                return None, {"reason": reason}
-        ir_rel = f"{base}/ir/{feature_key}.json"
-        gd_rel = f"{base}/generated/test_{feature_key}.gd"
-    else:
-        out = None
-        ir_rel = f"{IR_DIR}/{feature_key}.json"
-        gd_rel = f"{GENERATED_DIR}/test_{feature_key}.gd"
+    out_paths, err = _resolve_out_paths(out_dir, root, feature_key,
+                                        prepared_out_dir)
+    if err is not None:
+        return None, err
+    out, ir_rel = out_paths
     # GUT 目录扫描按文件名前缀过滤（默认 test_，本机 GUT 9.6 实测：非
     # test_ 前缀脚本直接被扫描忽略、Nothing was run）——生成文件名必须
     # 以 test_ 开头。
@@ -644,19 +720,8 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
     if not gut.is_file():
         return None, {"reason": f"GUT runner not found: {gut}"}
     if out is not None:
-        # 私有目录分支（§SPEC-035）：目录即选择集——不清理主目录、不做主树
-        # key 冲突检查（私有目录与主 generated 相互隔离）。
-        ir_out = out / "ir"
-        gen_out = out / "generated"
-        ir_out.mkdir(parents=True, exist_ok=True)
-        gen_out.mkdir(parents=True, exist_ok=True)
-        (ir_out / f"{feature_key}.json").write_text(ir_json, encoding="utf-8")
-        (gen_out / f"test_{feature_key}.gd").write_text(gd,
-                                                        encoding="utf-8")
-        (gen_out / WORKER_FILENAME).write_text(worker_gd,
-                                               encoding="utf-8")
-        (gen_out / f"{feature_key}.manifest.json").write_text(
-            manifest_json, encoding="utf-8")
+        _write_private_out_dir(out, feature_key, ir_json, gd, worker_gd,
+                               manifest_json)
         return suite, None
     error = _feature_key_conflict(root, feature_key, p)
     if error is not None:
@@ -673,14 +738,6 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
         clean_report.setdefault("kept_unowned", [])
         clean_report.setdefault("kept_owned_suites", [])
 
-    def _report_path(p: Path) -> str:
-        # SEE-1665 §SPEC-011：披露值一律项目根相对 posix 字符串——
-        # json 可序列化，且形态不随 --project-root 写法漂移。
-        try:
-            return p.relative_to(root).as_posix()
-        except ValueError:
-            return p.as_posix()
-
     products = {
         ir_rel: ir_json,
         gd_rel: gd,
@@ -691,21 +748,5 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
     if write_error is not None:
         return None, {"reason": write_error}
     if plan is not None:
-        overwritten = {Path(rel).name for rel in products}
-        for victim in plan["remove"]:
-            if victim.name in overwritten:
-                continue
-            try:
-                victim.unlink()
-                if clean_report is not None:
-                    clean_report["removed"].append(_report_path(victim))
-            except OSError as e:
-                if clean_report is not None:
-                    clean_report["kept_unowned"].append(
-                        f"{_report_path(victim)} (cleanup failed: {e})")
-        if clean_report is not None:
-            clean_report["kept_unowned"].extend(
-                _report_path(p) for p in plan["kept_unowned"])
-            clean_report["kept_owned_suites"].extend(
-                _report_path(p) for p in plan["kept_owned_suites"])
+        _apply_default_clean(root, plan, products, clean_report)
     return suite, None

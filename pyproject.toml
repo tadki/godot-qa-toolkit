@@ -3,7 +3,7 @@ name = "godot-qa-toolkit"
 # 0.x minor carries breaking CLI/schema renames (SEE-1583 hierarchy;
 # package version must stay equal to the release tag, e.g. v0.4.4).
 version = "0.4.4"
-description = "Deterministic five-stage QA toolchain for Godot/GDScript: Gherkin runner, complexity gate, mutation and coverage (SEE-1256 plan, M1)."
+description = "QA toolchain for Godot / GDScript — Gherkin acceptance, mutation testing, coverage and CRAP risk scoring in one independent CLI that prints one machine-readable JSON verdict per command."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

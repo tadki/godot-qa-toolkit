@@ -1248,10 +1248,13 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
             executions.append({"key": key, "rc": None,
                                "error": f"preflight: {preflight_error}"})
             continue
-        suite_dir = root / "gherkin" / "generated" / (
-            f".gqt-run-cmp-{uuid.uuid4().hex[:12]}")
+        # §SPEC-059a（FR-1）：私有 suite 目录经 `create_suite_dir` 创建——
+        # 所有权标记是 `_cleanup_suite_dir` 的删除前提（与 C3-R31 增量腿
+        # 同根因同修法；此前裸 mkdir 缺标记 → 对照目录在使用方项目里
+        # 只增不减）。token 保留 `cmp-` 前缀以便日志区分对照目录。
+        suite_dir = create_suite_dir(
+            root, run_uuid=f"cmp-{uuid.uuid4().hex[:12]}")
         try:
-            suite_dir.mkdir(parents=True)
             compile_keys_to_suite(root, [key], suite_dir)
             replay_check(root, key, suite_dir=suite_dir)
             gen_res = ("res://" + suite_dir.joinpath("generated")

@@ -17,23 +17,10 @@ from pathlib import Path
 
 import pytest
 
-_GUT = os.environ.get("GQT_FORMS_GUT_DIR", "")
-
-
-def _real_godot() -> str | None:
-    """C3-R7 退回2 同款：GQT_GODOT_BIN 优先，PATH 兜底。"""
-    env_bin = os.environ.get("GQT_GODOT_BIN", "")
-    if env_bin and Path(env_bin).is_file():
-        return env_bin
-    return shutil.which("godot")
-
-
-def _find_gut() -> str | None:
-    if _GUT and (Path(_GUT) / "gut_cmdln.gd").is_file():
-        return _GUT
-    return None
-
-
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    gut_addon_src as _find_gut,
+    require_real_godot,
+)
 # ---------------------------------------------------------------- 退回1 组
 _MAP_SOURCE_ENV = {
     "GQT_ATTRIBUTION_MAP_MODE": "auto",
@@ -118,10 +105,8 @@ def test_renewal_failure_named_json_all_entries(
 @pytest.fixture(scope="module")
 def map_source_project(tmp_path_factory):
     """真 Godot 小项目：map 源下改 csv → 第一条 mutation 一次成功。"""
-    godot = _real_godot()
-    gut = _find_gut()
-    if godot is None or gut is None:
-        pytest.skip("real godot / GUT addon unavailable")
+    godot = require_real_godot()
+    _find_gut()
     home = tmp_path_factory.mktemp("r13home")
     proj = tmp_path_factory.mktemp("r13proj") / "proj"
     (proj / "src").mkdir(parents=True)
@@ -164,9 +149,10 @@ def map_source_project(tmp_path_factory):
 
     install_recipe(proj)
     ensure_addon_metadata(proj)
-    env = dict(os.environ)
-    env.update({"HOME": str(home), "TMPDIR": str(home),
-                "PYTHONPATH": "src", "GQT_GODOT_BIN": godot})
+    from tests.support.real_godot import engine_subprocess_env
+    env = engine_subprocess_env(
+        extra={"PYTHONPATH": "src", "GQT_GODOT_BIN": godot},
+        home_root=home)
     subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
                    capture_output=True, timeout=600, env=env)
     return proj, godot
@@ -211,6 +197,8 @@ def _assert_first_mutation_ok(rc, out, err, refresh_count, entry):
     assert refresh_count == 1, f"{entry}: refresh={refresh_count}"
 
 
+
+@pytest.mark.real_godot
 def test_full_entry_map_source_first_mutation_after_csv_change(
         map_source_project, monkeypatch):
     """--select full（10 mutant > jobs 上限 8，并行信封）：改 csv 后第一条
@@ -224,6 +212,8 @@ def test_full_entry_map_source_first_mutation_after_csv_change(
     _assert_first_mutation_ok(rc, out, err, n, "full")
 
 
+
+@pytest.mark.real_godot
 def test_tests_entry_map_source_first_mutation_after_csv_change(
         map_source_project, monkeypatch):
     """--tests res://tests/fill/（mutants ≤ 上限，串行派发）：改 csv 后

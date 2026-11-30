@@ -26,22 +26,17 @@ FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
-def _gut_addon_src() -> "Path | None":
-    for cand in (os.environ.get("GQT_FORMS_GUT_DIR", ""),
-                 str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            return p
-    return None
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    gut_addon_src as _gut_addon_src,
+    require_real_godot,
+)
 
 
 def _build_project(tmp_path: Path) -> Path:
     """真实 Godot 项目夹具：a/ 绿与 b/ 红的同 basename 同名测试 +
     红测试（判定宇宙两候选、红集一路径匹配）。"""
     gut_src = _gut_addon_src()
-    if gut_src is None:
-        pytest.skip("real GUT addon unavailable")
+    assert gut_src is not None, "real GUT addon unavailable"
     root = tmp_path / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)
     shutil.copytree(gut_src, root / "addons" / "gut")
@@ -76,9 +71,7 @@ def _build_project(tmp_path: Path) -> Path:
 
 def _build_map(root: Path, monkeypatch) -> dict:
     """真实建图一次（契约 refresh → create），返回地图文档。"""
-    real_godot = _real_godot_bin()
-    if real_godot is None:
-        pytest.skip("real godot binary unavailable")
+    real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
@@ -92,6 +85,8 @@ def _build_map(root: Path, monkeypatch) -> dict:
     return json.loads(map_file.read_text(encoding="utf-8"))
 
 
+
+@pytest.mark.real_godot
 def test_same_basename_tests_keep_full_path_identities(tmp_path,
                                                        monkeypatch):
     """真实建图：同 basename 同名测试各自保留完整路径身份、碰撞披露、
@@ -115,6 +110,8 @@ def test_same_basename_tests_keep_full_path_identities(tmp_path,
         collisions
 
 
+
+@pytest.mark.real_godot
 def test_same_basename_consumption_refuses_to_merge(tmp_path, monkeypatch):
     """消费路径：同 basename 测试脚本的行级选面按既有契约具名拒绝
     （ambiguous_test_names），不静默合并两边身份（§SPEC-030 消费面）。"""

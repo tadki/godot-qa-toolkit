@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import hashlib
 import json
 from pathlib import Path
@@ -168,18 +170,7 @@ def _real_project(tmp_path: Path):
 
     root = tmp_path / "r1-proj"
     root.mkdir()
-    gut_src = None
-    for cand in ("/mnt/d/GodotProjects/king-of-likes/addons/gut",
-                 str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            gut_src = p
-            break
-    if gut_src is None:
-        import pytest
-
-        pytest.skip("real GUT addon unavailable")
+    gut_src = require_gut_addon_src()
     shutil.copytree(gut_src, root / "addons" / "gut")
     sys.path.insert(0, str(Path(__file__).parent))
     from attribution_fixtures import install_recipe
@@ -205,9 +196,16 @@ def _real_project(tmp_path: Path):
     return root
 
 
-from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    gut_addon_src as _gut_addon_src,
+    require_gut_addon_src,
+    require_real_godot,
+)
+from tests.support.real_godot import gut_addon_src as gut_src_single  # noqa: F401
 
 
+
+@pytest.mark.real_godot
 def test_spec052_modified_mock_end_to_end_real_godot(tmp_path, monkeypatch):
     """真机端到端（真实建图产物，决策 19）：建图（face 含 mock）→ 修改
     mock → 续新成功、`increment.mode=incremental`、重跑面不含 mock、绑定
@@ -215,11 +213,7 @@ def test_spec052_modified_mock_end_to_end_real_godot(tmp_path, monkeypatch):
     mock 的续新被 §SPEC-047 作废（本测为红）。"""
     import subprocess as sp
 
-    real_godot = _real_godot_bin()
-    if real_godot is None:
-        import pytest
-
-        pytest.skip("real godot binary unavailable")
+    real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")

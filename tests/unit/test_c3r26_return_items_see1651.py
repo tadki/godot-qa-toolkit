@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-import test_c3r23_same_name_increment_see1648 as _v1
+from tests.support import map_builders as _v1
 
 VALID_TRES = '[gd_resource type="Resource" format=3]\n\n[resource]\n'
 
@@ -76,6 +76,8 @@ def test_d1_content_change_rerun_uses_line_facts_both_lanes(tmp_path):
         invalidation["sources"]
 
 
+
+@pytest.mark.real_godot
 def test_matrix_content_change_test_body_form_real_godot(tmp_path,
                                                          monkeypatch):
     """真机（主流形态）：消费发生在 **test 体内**（script 车道为空）→
@@ -206,6 +208,8 @@ def test_d2_gut_rc0_with_headers_still_green_not_regressed():
     assert merged.get(a, {}).get("verdict") == "green", merged
 
 
+
+@pytest.mark.real_godot
 def test_matrix_parse_error_voids_renewal_real_godot(tmp_path, monkeypatch):
     """真机（§SPEC-047 改判）：真实 GUT 对注入 GDScript 解析错误的脚本
     `Failed to load script` 零测试执行 =「没跑成」——`refresh` 具名失败

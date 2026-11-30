@@ -406,7 +406,7 @@ class TestH10CoverageGodotPathFix:
         inject.reset_binary_kind_cache()
         monkeypatch.setattr(inject, "wslpath_win",
                             lambda p: "D:\\GodotProjects\\king-of-likes")
-        out = c._godot_project_path("/mnt/d/GodotProjects/king-of-likes")
+        out = c._godot_project_path("/mnt/godot-projects/king-of-likes")
         assert out == "D:\\GodotProjects\\king-of-likes"
         inject.reset_binary_kind_cache()
 

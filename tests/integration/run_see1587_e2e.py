@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src"
-DEFAULT_GODOT = "/home/jerry/gqt-probe-bin/godot"
+DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 PROJECTION_SOURCES = {"projection_store", "projection_live"}
 
 

@@ -38,7 +38,7 @@ def _make_project(tmp_path: Path) -> Path:
     import sys as _sys
 
     _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _make_project
+    from tests.unit.map_contract_fixtures import _make_project
 
     return _make_project(tmp_path)
 
@@ -47,7 +47,7 @@ def _fresh_doc(proj: Path) -> dict:
     import sys as _sys
 
     _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _fresh_doc
+    from tests.unit.map_contract_fixtures import _fresh_doc
 
     return _fresh_doc(proj)
 
@@ -56,7 +56,7 @@ def _write_map(proj: Path, doc: dict) -> Path:
     import sys as _sys
 
     _sys.path.insert(0, str(Path(__file__).parent))
-    from test_c3r19_map_contract_fixes_see1645 import _write_map
+    from tests.unit.map_contract_fixtures import _write_map
 
     return _write_map(proj, doc)
 

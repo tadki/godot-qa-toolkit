@@ -25,6 +25,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.map_entry import (  # SEE-1658 S4 单源
+    _bypass_entry_helpers,
+    _run_cli,
+)
 from tests.unit.map_contract_fixtures import (
     _fresh_doc,
     _make_project,
@@ -35,15 +39,6 @@ from tests.unit.map_contract_fixtures import (
 # 消费方传入的生产目标面（mutation/coverage 同形态：只传生产文件；
 # 测试文件经 tests_face 对账，不进 files——传了会被增量面当新增文件）
 _FILES = ["prod.gd"]
-
-
-def _run_cli(argv: list) -> tuple:
-    from godot_qa_toolkit import cli as cli_mod
-
-    out, err = io.StringIO(), io.StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
-        rc = cli_mod.main(argv)
-    return rc, out.getvalue(), err.getvalue()
 
 
 # ─────────────────────────────── P1 ───────────────────────────────
@@ -107,21 +102,6 @@ def test_map_update_no_map_reports_create_and_named_error(tmp_path,
     summary = payload.get("summary") or {}
     assert "renewal pipeline failed" in summary.get("error", "")
     assert summary.get("mode") == "create"
-
-
-def _bypass_entry_helpers(monkeypatch, proj: Path) -> None:
-    """入口 helper 单元替换：项目根解析与 godot-bin 注入与本测无关
-    （聚焦 map-update 处理函数契约：导入面 / mode / 具名出口）。"""
-    import godot_qa_toolkit.cli as cli_mod
-
-    def fake_root(tool, args, *, target=None):
-        args.project_root = str(proj)
-        return None
-
-    monkeypatch.setattr(cli_mod, "_resolve_project_root_or_contract",
-                        fake_root)
-    monkeypatch.setattr(cli_mod, "_apply_godot_bin_or_contract",
-                        lambda tool, args: None)
 
 
 # ─────────────────────────────── P3 ───────────────────────────────

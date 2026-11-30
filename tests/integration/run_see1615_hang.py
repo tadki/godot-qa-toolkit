@@ -29,7 +29,7 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
-DEFAULT_GODOT = "/home/jerry/gqt-probe-bin/godot"
+DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 _IMPORT_ARTIFACTS = ("global_script_class_cache.cfg", "uid_cache.bin", "imported")
 
 VALID_TESTS = [

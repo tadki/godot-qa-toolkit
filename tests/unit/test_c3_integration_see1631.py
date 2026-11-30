@@ -40,12 +40,12 @@ def _scrub_process_leaked_gqt_switches(monkeypatch):
         monkeypatch.delenv(_key, raising=False)
 
 
-def _godot_subprocess_env() -> "dict[str, str]":
-    """C3-R8 退回3：godot 子进程不继承进程里的 GQT_* 开关。"""
-    return {k: v for k, v in os.environ.items() if not k.startswith("GQT_")}
-
-
-from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    engine_subprocess_env,
+    gut_addon_src,
+    require_gut_addon_src,
+    require_real_godot,
+)
 
 
 def test_run_side_resolve_selection_renew_false(monkeypatch, tmp_path):
@@ -130,6 +130,8 @@ def test_auto_increment_lock_recheck_merges(monkeypatch, tmp_path):
     assert calls["increment"] == 0, "复检 fresh 不再跑增量腿"
 
 
+
+@pytest.mark.real_godot
 def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     """D12 不打桩真路径：宇宙路径经 prepare 流入 run_measurement 后，
     map target_files 逐一真实存在（res:// 形态漏转换回归的常驻哨兵）。"""
@@ -137,17 +139,7 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     import shutil
     from pathlib import Path as _P
 
-    gut_src = None
-    for cand in (os.environ.get("GQT_FORMS_GUT_DIR", ""),
-                 "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-                 str(_P.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = _P(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            gut_src = p
-            break
-    if gut_src is None:
-        pytest.skip("real GUT addon unavailable")
+    gut_src = require_gut_addon_src()
     from godot_qa_toolkit.mutation.verdict_source import (
         prepare_map_for_baseline,
     )
@@ -182,9 +174,7 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     # ENV_MAP（显式）在 resolve 内以 override 参数表达；auto 门只看 mode
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
     import shutil as _sh
-    real_godot = _real_godot_bin()
-    if real_godot is None:
-        pytest.skip("real godot binary unavailable")
+    real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     # conftest 单元面关掉了自动导入（防误呼真引擎）——本测真路径要 GUT
     # 跑出执行证据，恢复自动导入并预导入一次（首跑 .godot 缓存）
@@ -192,7 +182,7 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     import subprocess as _sp
     _sp.run([real_godot, "--headless", "--import", "--path", str(root)],
             capture_output=True, timeout=600,
-            env=_godot_subprocess_env())
+            env=engine_subprocess_env(godot_bin=real_godot))
     out = prepare_map_for_baseline(
         str(root), [str(root / "calc_sign.gd")], timeout_s=900)
     doc = json.loads((root / ".qa-cache" / "attribution-map.json")
@@ -209,6 +199,8 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     assert states.get("gut_full") == "valid"
 
 
+
+@pytest.mark.real_godot
 def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     """D13 真 Godot 冒烟：RED fixture（恒红测试 = verdict red/pre_existing）
     上 map 源 mutation——红测物理跳过生效（marked>=1）、killer 正常 kill、
@@ -217,20 +209,8 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     import shutil as _sh
     from pathlib import Path as _P
 
-    gut_src = None
-    for cand in (os.environ.get("GQT_FORMS_GUT_DIR", ""),
-                 "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-                 str(_P.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = _P(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            gut_src = p
-            break
-    if gut_src is None:
-        pytest.skip("real GUT addon unavailable")
-    real_godot = _real_godot_bin()
-    if real_godot is None:
-        pytest.skip("real godot binary unavailable")
+    gut_src = require_gut_addon_src()
+    real_godot = require_real_godot()
 
     from godot_qa_toolkit.mutation.verdict_source import (
         prepare_map_for_baseline,
@@ -267,7 +247,7 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     import subprocess as _sp
     _sp.run([real_godot, "--headless", "--import", "--path", str(root)],
             capture_output=True, timeout=600,
-            env=_godot_subprocess_env())
+            env=engine_subprocess_env(godot_bin=real_godot))
     # F5（C3-R1）：恒红测试在**建图时**就在（从零建图 RED 夹具 =
     # Revy 失败场景）——红被懒基线吸收为 pre_existing（partial 臂）
     red_test = root / "tests" / "unit" / "test_red_always.gd"
@@ -388,6 +368,8 @@ def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
     assert calls["refresh"] >= 1, "显式过期 map 须自刷（不再 prepare_required 拒绝）"
 
 
+
+@pytest.mark.real_godot
 def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     """D10 真 Godot 反例（行选面）：两目录同名脚本同名测试（unit 绿
     killer / nested 红）——物理跳过只命中红测 wrapper（marked=1）；绿测
@@ -396,20 +378,8 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     import shutil as _sh
     from pathlib import Path as _P
 
-    gut_src = None
-    for cand in (os.environ.get("GQT_FORMS_GUT_DIR", ""),
-                 "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-                 str(_P.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = _P(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            gut_src = p
-            break
-    if gut_src is None:
-        pytest.skip("real GUT addon unavailable")
-    real_godot = _real_godot_bin()
-    if real_godot is None:
-        pytest.skip("real godot binary unavailable")
+    gut_src = require_gut_addon_src()
+    real_godot = require_real_godot()
 
     from godot_qa_toolkit.mutation.verdict_source import (
         prepare_map_for_baseline,

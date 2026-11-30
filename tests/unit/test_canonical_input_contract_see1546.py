@@ -533,7 +533,7 @@ def _in_process_cli_baseline(project: Path, tmp_path: Path,
 
     from godot_qa_toolkit.cli import build_parser
 
-    from .test_canonical_report_see1546 import FakeGodot
+    from tests.support.canonical_report import FakeGodot
 
     recipe_path = tmp_path / "recipe.json"
     recipe_path.write_text(json.dumps(_legal_recipe()), encoding="utf-8")

@@ -116,6 +116,16 @@ from .gutrun import (  # noqa: F401,E402
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
 )
+# SEE-1679 M3 零行为抽取：冷通道本体（选面→argv 投影、spawn、tail 组帧）
+# 物理迁至叶包 gutexec.cold；本命名空间按名再导出 `_gut_extra_args`
+# （test_see1623 直接 import）。`_run_gut_on_project` 的 3 参外壳留在本
+# 模块——它是旧命名空间动态补丁（`runner._run_gut_on_project` /
+# `runner.spawn_godot` / `runner.GlobalGodotGate` / 模块级 `_ACTIVE_*`）
+# 的唯一消费点，执行本体经 RunRequest 注入接缝值（调用时读取，不做顶层
+# 直接绑定短路）。
+from ..gutexec.cold import _gut_extra_args  # noqa: E402,F401 — 同名转发
+from ..gutexec.cold import run_once as _gutexec_run_once  # noqa: E402
+from ..gutexec.types import RunRequest, Selection  # noqa: E402
 
 def _godot_project_path(project_root: str) -> str:
     """--path 语义随 detect_binary_kind() 同源（§SPEC-1525-002）：委托
@@ -124,31 +134,6 @@ def _godot_project_path(project_root: str) -> str:
     与 coverage 共用一份，勿在此模块再分叉。"""
     return _unified_godot_project_path(project_root)
 
-def _gut_extra_args(tests_glob: str | None) -> list[str]:
-    """tests_glob → GUT 附加参数。
-
-    -gtest 接受的是「脚本完整路径列表」，但会在装满所有收集脚本后仍全量跑
-    （GUT 9.6 实测：单脚本 -gtest 展开 251 scripts/2718 tests）——不能作
-    文件级子集。文件路径改走 -gselect=脚本名（GUT 按 -select_script 子集
-    过滤收集结果，实测精确 1 script），目录仍走 -gdir（SEE-1316 实测）。"""
-    gdir = tests_glob if tests_glob else "res://tests/"
-    if gdir.endswith(".gd"):
-        script_stem = Path(gdir).stem
-        # SEE-1623 H1：文件形态回落的根目录扫描同样不递归（tests 在子目录
-        # 时收集 0 个脚本 → 全腿无测试流）；-gselect 仍按名单过滤。
-        return [
-            "-gdir=res://tests/",
-            f"-gselect={script_stem}",
-            "-ginclude_subdirs",
-        ]
-    if tests_glob is None:
-        # SEE-1623 H1：full 审计面（tests_glob=None）的缺省根扫描必须递归
-        # ——GUT 9.6 add_directory「Does not look in sub directories」，
-        # 标准布局（tests/unit/ 等）下 0 脚本 → L4 门全腿 run_error。
-        # 显式目录 glob（上方 return）语义逐字不变。
-        return ["-gdir=res://tests/", "-ginclude_subdirs"]
-    return [f"-gdir={gdir}"]
-
 def _run_gut_on_project(project_root: str, timeout_s: int = 600,
                         tests_glob: str | None = None) -> tuple[int, str]:
     """在项目里 headless 跑 GUT；返回 (exit_code, 输出尾部)。
@@ -156,28 +141,21 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
     -s 用 res:// 路径（绝对路径会让 godot 拒绝加载）；槽位闸/env/入口脚本
     经模块级 _ACTIVE_* 传递（3 参 fake 契约不变）；§SPEC-015 导入缓存缺失
     fail-fast。tail = 运行流 + stderr 尾部拼接（SPEC-017：注入失败与 GUT
-    运行流互斥出现，拼接不互相挤出）。"""
-    shadow.require_import_cache(project_root)
-    gut_fs = os.path.join(project_root, "addons", "gut", "gut_cmdln.gd")
-    if not os.path.isfile(gut_fs):
-        raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
-    extra = _gut_extra_args(tests_glob)
-    env = dict(os.environ)
-    if _ACTIVE_ENV:
-        env.update(_ACTIVE_ENV)
-    with GlobalGodotGate(_ACTIVE_GATE_ROOT or project_root):
-        r = spawn_godot(
-            [godot_command(), "--headless", "--path",
-             _godot_project_path(project_root),
-             "-s", _ACTIVE_SCRIPT, *extra, "-gexit"],
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            cwd=project_root,
-            env=env,
-        )
-    tail = (r.stdout[-200000:] if r.stdout else "") + "\n--- gqt: stderr ---\n" + r.stderr[-10000:]
-    return r.returncode, tail
+    运行流互斥出现，拼接不互相挤出）。
+
+    SEE-1679 M3 零行为抽取：执行本体物理迁至 ``gutexec.cold.run_once``
+    （argv/env/闸/tail 组帧逐字节一致）；本外壳在调用时读取本模块的
+    ``spawn_godot`` / ``GlobalGodotGate`` / ``godot_command`` /
+    ``_godot_project_path`` 绑定与模块级 ``_ACTIVE_*``，经 ``RunRequest``
+    注入执行层——旧命名空间动态补丁逐条继续命中权威对象。"""
+    result = _gutexec_run_once(RunRequest(
+        project_root=project_root, timeout_s=timeout_s,
+        selection=Selection(tests_glob=tests_glob),
+        env_extra=_ACTIVE_ENV, script=_ACTIVE_SCRIPT,
+        gate_root=_ACTIVE_GATE_ROOT,
+        spawn=spawn_godot, command=godot_command,
+        project_path=_godot_project_path, gate=GlobalGodotGate))
+    return result.rc, result.tail
 
 # 子进程环境/入口脚本的活动状态（mutant 循环内动态切换，见 _run_single_mutant）
 _ACTIVE_ENV: dict | None = None

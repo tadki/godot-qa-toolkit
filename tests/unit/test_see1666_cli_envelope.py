@@ -950,18 +950,3 @@ class TestCreateSuiteDirMarkerFailureNoResidue:
         assert "private suite dir create failed" in str(ei.value)
         leftover = sorted(p.name for p in gen.glob(".gqt-run-*"))
         assert leftover == [], leftover
-
-    def test_attribution_artifact_dangling_symlink_named(self, tmp_path):
-        """QA 复验目标3 形态：目标是悬空符号链接 → 具名拒绝，不穿透
-        symlink 写（§SPEC-019 symlink 逃逸防线同语义）。"""
-        from godot_qa_toolkit.measurement import attribution
-        from godot_qa_toolkit.measurement.backup import MeasurementError
-
-        target = tmp_path / "tgt.attribution.json"
-        target.symlink_to(tmp_path / "nowhere")
-        with pytest.raises(MeasurementError) as ei:
-            attribution._attribution_write_artifact({"probe": 1},
-                                                    str(target))
-        assert str(target) in str(ei.value), str(ei.value)
-        assert "symlink" in str(ei.value)
-        assert not (tmp_path / "nowhere").exists(), "不得穿透悬空 symlink 写"

@@ -213,6 +213,15 @@ class TestHostGdContract:
         assert "await _leg_settled" in whost
         assert "while not done" not in whost
 
+    def test_dir_face_timer_uses_configured_cap_expression(self):
+        """§SPEC-021 F3（复核 M6）：目录面计时器必须以 req 下发的上限值
+        建计时器——写死 60.0 的旧形态不得回归（快车道钉，真机两例之外
+        的第一道防线；照 test_see1615_hang_guard 的宿主钉写法）。"""
+        whost = " ".join(WORKER_HOST_GD.split())
+        assert "create_timer(float(dir_wait_ms) / 1000.0)" in whost, \
+            "目录面计时器必须吃 req 下发的 dir_wait_ms（不得写死 60.0）"
+        assert "create_timer(60.0)" not in whost
+
 
 # ===================================================== 真机用例（小上限秒级）
 

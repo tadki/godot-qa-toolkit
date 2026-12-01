@@ -79,6 +79,14 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
   keeps `failures[]` present and names `error` / `reason` / `reason_detail` /
   `suggested_action` in `summary`; no Python traceback leaks to stdout or
   stderr.
+- A risk `--performance-file` that is valid JSON but not usable input takes
+  the uniform brief envelope instead: `summary.error` equals
+  `failures[0].reason` and `summary` carries nothing else. This covers a
+  document that is not a JSON object, the retired key `acceptance_cost`, and
+  a consumed field of the wrong shape (rules under Boundaries and input
+  faces). Both performance-file envelopes are decided after the file is read
+  and before the map warm-up and any measurement lane, with or without
+  `--skip-measure`; nothing is written to `--report`.
 
 ## Boundaries and input faces
 
@@ -96,6 +104,23 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
     consume the measured `cc` directly instead of setting a separate verdict.
 - Results from 2–3 files must not be extrapolated into whole-repo conclusions;
   CRAP ranks candidates, and the final refactor decision stays with a human.
+- `measure risk --performance-file` takes a JSON document whose optional
+  `complexity` / `coverage` / `gherkin_cost` fields feed the shadow report.
+  Everything consumed is validated up front, and any JSON value gets a named
+  result:
+  - `complexity`, when present, must be an object; `coverage`, when present,
+    an array of objects; `gherkin_cost`, when present and not `null`, an
+    object. `null` is a shape mismatch for the first two (the risk report's
+    own `performance` block always writes an object and an array there) and
+    is rejected.
+  - `baseline_median_s` / `head_median_s` inside `complexity` and inside each
+    `coverage` row must be numbers when present and not `null`; a boolean is
+    not a number here.
+  - Missing keys and `null` numeric leaves are consumed as before (numeric
+    leaves as `0.0`, `gherkin_cost: null` as absent); a legal block leaves the
+    success output unchanged.
+  - The retired `acceptance_cost` key is a named failure — exact messages are
+    in `docs/contract.md` §13.8 — never dropped silently.
 
 ## Command reference (aligned with v0.4.4 `--help`)
 
@@ -110,7 +135,7 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
 | `--core-tests <dir>` | `res://tests/unit/` | GUT dir for the core recipe |
 | `--full-tests <dir>` | `res://tests/` (via `.gutconfig` dirs) | GUT dir for the full recipe |
 | `--report <path>` | `./shadow-report.json` | Shadow JSON output path |
-| `--performance-file <path>` | omitted | Optional JSON carrying the `performance` block of a prior `measure run` report (complexity/coverage medians); Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped |
+| `--performance-file <path>` | omitted | Optional JSON carrying the `performance` block of a prior `measure run` report (complexity/coverage medians); Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped. Validated before any measurement lane — see Failure semantics |
 | `--skip-measure` | off | Static-only dry run: no GUT rounds executed |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override |
 

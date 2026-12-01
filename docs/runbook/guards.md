@@ -91,6 +91,27 @@ GQT_TOOLKIT_ROOT=~/tools/godot-qa-toolkit gqt doctor
   second-layer conversion defect.
 - registry-diff's `removed∩added` with identical body_hash is only a machine
   candidate (`human_final:true`), never auto-counted as benefit.
+- An output path that cannot be written — parity's `--report` or
+  `--registry-out`, registry-diff's `--out` (parent directory missing or not
+  writable) — is a named failure: exit `1`, one `ok=false` JSON whose
+  `summary.error` equals `failures[0].reason`, the target path and the OS
+  reason in the text, no traceback, and no directory created for you. The
+  text starts with `snapshot write failed: <path>: …` (both `--registry-out`
+  and the diff's `--out`) or `parity report write failed: <path>: …`. When
+  both parity outputs are requested the snapshot is written first: if the
+  report then fails, the snapshot stays on disk and the envelope names the
+  report — never a false `ok=true`.
+- `registry-diff` validates both inputs against the `func-registry-snapshot/1`
+  shape written by `parity --registry-out` before diffing: the document must
+  be a JSON object with `snapshot_version = "func-registry-snapshot/1"` and a
+  `files` object; each `files[<rel>]` must be an object whose `entries` (when
+  present) is a list of objects, each carrying `fid` (a string), `body_hash`,
+  `kind` and `lex_scope`. A parity report or `{}` fed as a snapshot is
+  rejected with exit `1` and `failures[0].reason = "snapshot format invalid:
+  …"` (`summary.error` holds the detail with the offending path and
+  position); it is never diffed as an empty set. A missing or unparseable
+  file keeps the existing `snapshot load failed: …` shape. Files whose
+  `entries` is empty (`parse: "error"`) pass as before.
 - On doctor mismatch, re-run `scripts/install.sh` per `fix_hint` **from the
   checkout you want `gqt` to run**; do not edit site-packages by hand. Re-run it
   to repoint the editable install at another checkout (including first-time
@@ -132,8 +153,8 @@ No other options; rules v1 = `core/extends-whitelist` / `no-engine-api` /
 |---|---|---|
 | `<paths...>` (positional) | required | Directories or `.gd` files to scan (same roots as the complexity gate) |
 | `--project-root <root>` | discover from paths/CWD | Project root for relative fids; explicit value wins |
-| `--report <path>` | `./parity.json` | Parity report output path |
-| `--registry-out <path>` | omitted | Optional multi-file registry snapshot output path |
+| `--report <path>` | `./parity.json` | Parity report output path; the parent directory is not created for you — a failed write is a named failure (see Failure semantics) |
+| `--registry-out <path>` | omitted | Optional multi-file registry snapshot output path; the only input shape `registry-diff` accepts |
 
 ### measure registry-diff
 
@@ -141,9 +162,9 @@ No other options; rules v1 = `core/extends-whitelist` / `no-engine-api` /
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<old.json>` (positional) | required | Old registry snapshot path |
-| `<new.json>` (positional) | required | New registry snapshot path |
-| `--out <path>` | omitted | Diff JSON output path |
+| `<old.json>` (positional) | required | Old registry snapshot path (a `func-registry-snapshot/1` file written by `parity --registry-out`) |
+| `<new.json>` (positional) | required | New registry snapshot path (same shape) |
+| `--out <path>` | omitted | Diff JSON output path; the parent directory is not created for you |
 
 ### doctor
 

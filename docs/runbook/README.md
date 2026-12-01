@@ -42,7 +42,7 @@ Every command prints exactly one JSON object on **stdout**
 | exit | meaning | trigger |
 |---|---|---|
 | `0` | verdict pass (`ok=true`) | any command |
-| `1` | verdict fail (`ok=false`, stdout has JSON) | verdict fail / run_error abort / missing target or GUT runner |
+| `1` | verdict fail (`ok=false`, stdout has JSON) | verdict fail / run_error abort / missing target or GUT runner / output path that cannot be written / invalid external JSON input |
 | `2` | usage/loading error, **no stdout JSON** | argparse argument error; `doctor` install mismatch |
 
 Automation should branch only on `0` vs non-zero, then parse the stdout JSON

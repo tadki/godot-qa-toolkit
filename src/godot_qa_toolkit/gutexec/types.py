@@ -1,16 +1,24 @@
-"""gutexec 接口类型（SEE-1679 M3 零行为抽取的新 API 面）。
+"""gutexec 接口类型（SEE-1679 M3 定案接口面）。
 
-``RunRequest`` / ``RunResult`` / ``Selection`` / ``LegResult`` 是执行层的
-标准输入输出形态（计划定案：输入含工作区、选面、超时、环境、插桩钩子、
-隔离；输出含状态、退出码、通过失败数、失败用例名、输出、耗时、通道、
-执行账）。M3 只交付类型与 ``cold.run_once`` 的投影；选面投影到常驻 req、
-插桩钩子拒绝常驻的路由规则与 ``run_legs`` 统一入口按定案归 M7 调用点
-迁移（等价门在第二个消费者出现前不下沉）。
+``Workspace`` / ``Selection`` / ``RunRequest`` / ``RunResult`` / ``LegSpec`` /
+``RoutePolicy`` / ``EquivalenceGate`` / ``LegsResult`` 是执行层的标准输入
+输出形态（计划 §二 定案字段集）：
 
-错误族沿用搬移前的具名异常（同一类对象，非新层级）：
+- 输入 ``RunRequest``（工作区、选面、超时、环境、插桩钩子、隔离）；
+- 输出 ``RunResult``（状态、退出码、通过失败数、失败用例名、输出、耗时、
+  通道、执行账）；
+- 三个入口：``run_once``（冷通道）、``open_session``（常驻会话）、
+  ``run_legs``（带路由与等价门）；
+- 硬性路由规则（接口断言）：带插桩钩子（``pre_run_scripts`` /
+  ``extra_argv`` 非空）的腿**拒绝常驻 backend，fail-loud**——flusher 的
+  排空挂在 NOTIFICATION_PREDELETE，常驻进程腿间不析构，插桩腿只能走冷通道。
+
+错误族沿用搬移前的具名异常（同一类对象，非新层级）＋两个接口级具名错误：
 - ``BinaryConfigError``（engine）——二进制配置/不可启动；
 - ``IsolationProvisionError``（engine）——一次性 user:// 目录建不出；
-- ``SlotProvisionError``（workspace）——影子槽制备/导入缓存缺失。
+- ``SlotProvisionError``（workspace）——影子槽制备/导入缓存缺失；
+- ``InstrumentedLegColdOnlyError``——插桩腿拒绝常驻（fail-loud）；
+- ``ResidentSlotRequiredError``——常驻会话只允许在槽工作区上开。
 """
 
 from __future__ import annotations
@@ -20,30 +28,50 @@ from typing import Callable
 
 from .engine import BinaryConfigError, IsolationProvisionError  # noqa: F401
 from .parse import GUT_SCRIPT_RES_PATH
-from .workspace import SlotProvisionError  # noqa: F401
+from .workspace import SlotProvisionError, Workspace  # noqa: F401
+
+
+class InstrumentedLegColdOnlyError(RuntimeError):
+    """带插桩钩子（pre_run_scripts / extra_argv）的腿拒绝常驻 backend。
+
+    定案硬规则（§二 硬性路由规则）：插桩 sink 依赖进程退出时排空
+    （NOTIFICATION_PREDELETE），常驻进程腿间不析构——插桩腿只允许冷通道，
+    拒绝必须响亮，不得静默改道。"""
+
+
+class ResidentSlotRequiredError(RuntimeError):
+    """常驻会话只允许在槽工作区上开（宿主脚本与会合目录必须写进项目树）。"""
+
+
+class UnknownIsolationModeError(RuntimeError):
+    """isolation 取值不在已定契约内（None=继承宿主 env；"fresh"=一次性
+    HOME/XDG/TMPDIR、退出即毁、禁止用于需要事后读盘的腿）。"""
 
 
 @dataclass
 class Selection:
-    """执行选面（冷 argv 与常驻 req 的共同投影源）。
+    """执行选面（冷 argv 与常驻 req 的共同投影源，计划 §二 定案）。
 
     - ``tests_glob=None``：full 审计面（冷通道恒递归收集）；
     - ``tests_glob`` 以 ``.gd`` 结尾：单脚本精确（``-gselect``）；
-    - 其余：显式目录面（冷通道按项目 `.gutconfig.json` 决定递归）；
-    - ``scripts``：精确脚本清单（常驻 req 的 ``tests_scripts`` 面；冷通道
-      不消费，M7 调用点迁移时启用）。
+    - 其余：显式目录面（冷通道非递归，规则见 ``cold._gut_extra_args``）；
+    - ``scripts``：精确脚本清单（常驻 req 的 ``tests_scripts`` 脚本顺序面）；
+    - ``recurse``：显式递归策略覆盖——仅常驻投影消费（``None`` = 由常驻
+      会话既有单源 ``_tests_recurse`` 解析）；冷通道的递归策略由 argv
+      规则权威决定（full 恒递归 / 显式目录非递归），不受本字段影响。
     """
 
     tests_glob: str | None = None
     scripts: tuple[str, ...] = ()
+    recurse: bool | None = None
 
 
 @dataclass
 class RunRequest:
-    """一次 GUT 执行请求（冷通道形态）。
+    """一次 GUT 执行请求（计划 §二 定案字段集）。
 
     ``spawn`` / ``command`` / ``project_path`` / ``gate`` 是接缝注入口：
-    缺省取 ``engine`` 的权威对象；唯一 M3 消费者（``runner._run_gut_on_project``
+    缺省取 ``engine`` 的权威对象；M3 的唯一既有消费者（``runner._run_gut_on_project``
     的 3 参外壳）传入其模块命名空间在调用时读到的绑定，使旧命名空间动态
     补丁（``runner.spawn_godot`` 等）继续命中。
     """
@@ -52,8 +80,13 @@ class RunRequest:
     timeout_s: int = 600
     selection: Selection = field(default_factory=Selection)
     env_extra: dict | None = None
-    script: str = GUT_SCRIPT_RES_PATH
+    pre_run_scripts: tuple[Callable, ...] = ()
+    extra_argv: tuple[str, ...] = ()
+    isolation: str | None = None
     gate_root: str | None = None
+    label: str | None = None
+    workspace: "Workspace | None" = None
+    script: str = GUT_SCRIPT_RES_PATH
     spawn: Callable | None = None
     command: Callable | None = None
     project_path: Callable | None = None
@@ -62,25 +95,93 @@ class RunRequest:
 
 @dataclass
 class RunResult:
-    """一次 GUT 执行的结果（冷通道投影；与搬移前返回形态信息等价）。
+    """一次 GUT 执行的结果（计划 §二 定案字段集）。
 
     ``rc`` / ``tail`` 与旧 ``_run_gut_on_project`` 的 ``(rc, tail)`` 逐位
-    一致；``elapsed_s`` / ``transport`` 是新增披露字段（不改既有消费面）。
+    一致；``status`` ∈ {passed, failed, launch_error}（超时以
+    ``TimeoutExpired`` 原样上抛由调用方映射——与搬移前失败语义逐位一致）；
+    ``pass_count`` / ``fail_count`` / ``tests_ran`` 只有权威计数源（常驻腿
+    结构化回报）才填充，冷文本流无权威计数 → ``None``（诚实缺席，不得以
+    文本猜测冒充计数）。
     """
 
+    status: str
     rc: int
     tail: str
+    stdout: str = ""
+    stderr: str = ""
     elapsed_s: float = 0.0
     transport: str = "cold"
+    source: str = "text"
+    tests_ran: int | None = None
+    pass_count: int | None = None
+    fail_count: int | None = None
+    failing_tests: list[str] = field(default_factory=list)
+    failing_pairs: list[tuple[str, str]] = field(default_factory=list)
+    executed_scripts: list[str] = field(default_factory=list)
+    evidence: dict = field(default_factory=dict)
+    label: str | None = None
+
+
+@dataclass
+class LegSpec:
+    """``run_legs`` 的单腿差异面（公共选面之外的腿级参数）。
+
+    mutant 载荷与判定回调居调用方（经 ``payload`` 携带）——变异语义不进
+    叶包（定案边界）。``pre_run_scripts`` / ``extra_argv`` 非空的腿由
+    ``run_legs`` 硬路由到冷通道。
+    """
+
+    label: str | None = None
+    tests_glob: str | None = None
+    scripts: tuple[str, ...] | None = None
+    env_extra: dict | None = None
+    pre_run_scripts: tuple[Callable, ...] = ()
+    extra_argv: tuple[str, ...] = ()
+    isolation: str | None = None
+    payload: dict = field(default_factory=dict)
+
+
+@dataclass
+class RoutePolicy:
+    """路由权威注入面：叶包无路由语义（``route_target`` / 护栏居调用方）。
+
+    ``allow_resident(spec)`` 返回 True 才评估常驻 backend；未注入 → 恒冷
+    （fail-closed 缺省，与定案「常驻是否适用仍由路由决定」一致）。
+    """
+
+    allow_resident: Callable[[LegSpec], bool] | None = None
+
+
+@dataclass
+class EquivalenceGate:
+    """等价门回调面（parity / canary 语义与窗口处置权居调用方）。
+
+    - ``before_resident(workspace, spec) -> str | None``：None 放行常驻；
+      str = 拒绝原因 → 本腿回退冷通道，原因如实进 ``gate_events``；
+    - ``after_leg(spec, result) -> str | None``：None 认可本腿判定；str =
+      否证事件 → 如实回传（窗口作废等处置由调用方执行）。
+    """
+
+    before_resident: Callable | None = None
+    after_leg: Callable | None = None
+
+
+@dataclass
+class LegsResult:
+    """``run_legs`` 的逐腿结果与门事件账。"""
+
+    legs: list[RunResult] = field(default_factory=list)
+    transports: list[str] = field(default_factory=list)
+    gate_events: list[str] = field(default_factory=list)
 
 
 @dataclass
 class LegResult:
     """常驻会话单腿结果的结构化投影（M3 仅类型落位）。
 
-    权威字段集见 ``mutation.worker_session.WorkerLegResult``（M3 零行为：
-    常驻会话本体物理迁至 ``gutexec.resident.WorkerSession``，其 leg 结果
-    类型即权威；本投影类型供统一入口消费，M7 启用）。
+    权威字段集见 ``gutexec.resident.WorkerLegResult``（常驻会话本体物理迁
+    至叶包，其 leg 结果类型即权威）；本投影类型供统一入口消费，M7 启用。
     """
 
     leg: int

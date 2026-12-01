@@ -54,6 +54,15 @@ from .worker_session import (
     _SessionState,  # noqa: F401 — WorkerSession 补丁钉在 wc_mod 命名空间
 )
 
+# SEE-1679 M3 r2：常驻会话物理迁至叶包 gutexec.resident 后，本命名空间
+# **主动注册**为接缝命名空间——worker_session 的 `_wc.<name>` 动态解析经此
+# 读取本模块属性（time/subprocess/GlobalGodotGate 的补丁落点保持权威且
+# 补丁即时生效）。方向是业务包 → 叶包（依赖方向摆正），叶包不再回指业务包
+# （运行时零反向依赖）；未注册的纯叶包消费者回落叶包自身权威对象。
+from ..gutexec import resident as _gutexec_resident
+
+_gutexec_resident.bind_channel_namespace(sys.modules[__name__])
+
 
 
 def worker_enabled(flag: bool | None = None) -> bool:

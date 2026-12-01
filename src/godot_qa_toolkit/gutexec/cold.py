@@ -7,18 +7,24 @@
 / 模块级 ``_ACTIVE_*`` 的消费点不变），经 ``RunRequest`` 把外壳命名空间在
 调用时读取到的接缝值传入本层。
 
-失败语义（与搬移前逐位一致）：``TimeoutExpired`` 原样上抛；rc 与 tail 组
-帧原样返回（status 仅作结构化披露，判定权仍在调用方）。
+失败语义（与搬移前逐位一致）：``TimeoutExpired`` / ``FileNotFoundError`` /
+``SlotProvisionError`` / ``BinaryConfigError`` 原样上抛；``RunResult.status``
+只覆盖跑完的形态（passed / failed / launch_error），超时映射权在调用方。
+带插桩钩子（``pre_run_scripts`` / ``extra_argv``）不影响冷通道——它只拒绝
+常驻 backend（见 ``resident.ResidentSession.run`` 的 fail-loud 与
+``run_legs`` 的硬路由）。
 """
 
 from __future__ import annotations
 
 import os
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
-from .types import RunRequest, RunResult
 from . import engine
+from .parse import _looks_like_godot_launch_failure, script_evidence
+from .types import RunRequest, RunResult, UnknownIsolationModeError
 from .workspace import require_import_cache
 
 def _gut_extra_args(tests_glob: str | None) -> list[str]:
@@ -54,6 +60,14 @@ def run_once(request: RunRequest) -> RunResult:
     ``runner._run_gut_on_project`` 逐字节一致；spawn/command/project_path/gate
     经 ``RunRequest`` 注入（缺省用 engine 的权威对象），供旧外壳保持其
     命名空间的动态补丁语义。
+
+    接口增量（仅新消费者可见，既有路径零行为）：
+    - ``pre_run_scripts``：插桩钩子（callable），spawn 前顺序调用、异常
+      原样上抛（sink 布线属调用方契约）；
+    - ``extra_argv``：附加 GUT argv（``-gexit`` 之后追加）；
+    - ``isolation``：``None`` = 继承宿主 env（现状形态）；``"fresh"`` =
+      ``engine.isolated_godot_env()`` 一次性 HOME/XDG/TMPDIR（退出即毁，
+      禁止用于需要事后读盘的腿）；其余取值具名拒绝。
     """
     root = request.project_root
     require_import_cache(root)
@@ -61,29 +75,64 @@ def run_once(request: RunRequest) -> RunResult:
     if not os.path.isfile(gut_fs):
         raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
     extra = _gut_extra_args(request.selection.tests_glob)
-    env = dict(os.environ)
-    if request.env_extra:
-        env.update(request.env_extra)
+    if request.extra_argv:
+        extra = [*extra, *request.extra_argv]
+    for hook in request.pre_run_scripts:
+        hook()
     spawn = request.spawn if request.spawn is not None else engine.spawn_godot
     command = (request.command if request.command is not None
                else engine.godot_command)
     project_path = (request.project_path if request.project_path is not None
                     else engine.godot_project_path)
     gate_cls = request.gate if request.gate is not None else engine.GlobalGodotGate
+
+    if request.isolation is not None and request.isolation != "fresh":
+        raise UnknownIsolationModeError(
+            f"unknown isolation mode: {request.isolation!r} — expected "
+            f"None (inherit host env) or 'fresh' (one-shot HOME/XDG/TMPDIR)")
     t0 = time.monotonic()
-    with gate_cls(request.gate_root or root):
-        r = spawn(
-            [command(), "--headless", "--path",
-             project_path(root),
-             "-s", request.script, *extra, "-gexit"],
-            capture_output=True,
-            text=True,
-            timeout=request.timeout_s,
-            cwd=root,
-            env=env,
-        )
+    iso_cm = (engine.isolated_godot_env() if request.isolation == "fresh"
+              else nullcontext(None))
+    with iso_cm as iso_env:
+        if iso_env is not None:
+            env = dict(iso_env)
+            if request.env_extra:
+                env.update(request.env_extra)
+        else:
+            env = dict(os.environ)
+            if request.env_extra:
+                env.update(request.env_extra)
+        with gate_cls(request.gate_root or root):
+            r = spawn(
+                [command(), "--headless", "--path",
+                 project_path(root),
+                 "-s", request.script, *extra, "-gexit"],
+                capture_output=True,
+                text=True,
+                timeout=request.timeout_s,
+                cwd=root,
+                env=env,
+            )
     tail = (r.stdout[-200000:] if r.stdout else "") + \
         "\n--- gqt: stderr ---\n" + r.stderr[-10000:]
-    return RunResult(rc=r.returncode, tail=tail,
-                     elapsed_s=round(time.monotonic() - t0, 6),
-                     transport="cold")
+    blob = (r.stdout or "") + "\n" + (r.stderr or "")
+    elapsed = round(time.monotonic() - t0, 6)
+    if r.returncode == 0:
+        status = "passed"
+    elif _looks_like_godot_launch_failure(blob):
+        status = "launch_error"
+    else:
+        status = "failed"
+    account = (script_evidence(blob) if blob.strip()
+               else {"executed": [], "pairs": [], "failing": []})
+    return RunResult(
+        status=status, rc=r.returncode, tail=tail,
+        stdout=r.stdout or "", stderr=r.stderr or "",
+        elapsed_s=elapsed, transport="cold", source="text",
+        failing_tests=list(account["failing"]),
+        failing_pairs=[(s, n) for s, n in account["pairs"]],
+        executed_scripts=list(account["executed"]),
+        evidence={"transport": "cold", "rc": r.returncode,
+                  "elapsed_s": elapsed, **account},
+        label=request.label,
+    )

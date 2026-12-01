@@ -11,6 +11,7 @@
   共享同一缓存：全进程合计只拉起 1 次。
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -170,3 +171,64 @@ class TestProbeCacheSharing:
         second = godot_version_probe(str(binp))
         assert first[1].strip() == "4.6.2-fake-stub"
         assert second[1].strip() == "9.9.9"
+
+
+class TestProbeSiteSemantics:
+    def test_v3_takes_first_line_of_multiline_stdout(self, tmp_path,
+                                                     monkeypatch):
+        """硬化钉：V3（_inject_toolchain）口径 = stdout 首行——多行输出时
+        不得把全文写进 recipe；V1 同一探测仍取全文（两站点口径各异）。"""
+        binp = tmp_path / "godot"
+        binp.write_text(
+            "#!/bin/sh\necho 4.6.2-fake-stub\necho second-line-junk\n",
+            encoding="utf-8")
+        binp.chmod(0o755)
+        monkeypatch.setenv("GQT_GODOT_BIN", str(binp))
+        r = _inject_toolchain(tmp_path, {"toolchain": {}})
+        assert r["toolchain"]["godot_version"] == "4.6.2-fake-stub", \
+            "V3 必须取 stdout 首行，不得落多行全文"
+        assert godot_version_string(str(binp)) \
+            == "4.6.2-fake-stub\nsecond-line-junk", \
+            "V1 既有语义：stdout 全文 strip"
+
+    def test_site_timeouts_reach_probe_v1_30_v3_60(self, tmp_path,
+                                                   monkeypatch):
+        """硬化钉：站点超时契约逐位保持——V1（identity）以 30s 探测、
+        V3（instrument）以 60s 探测，各自显式下传（§SPEC-010 各站点
+        超时语义不动；缓存在场时零子进程、超时不适用）。"""
+        binp = _fake_godot(tmp_path)
+        monkeypatch.setenv("GQT_GODOT_BIN", str(binp))
+        seen: list = []
+        real_run = identity.subprocess.run
+
+        def recording(*a, **k):
+            seen.append(k.get("timeout"))
+            return real_run(*a, **k)
+
+        monkeypatch.setattr(identity.subprocess, "run", recording)
+        _inject_toolchain(tmp_path, {"toolchain": {}})  # V3 → 60s
+        identity._VERSION_PROBE_CACHE.clear()
+        identity._VERSION_CACHE.clear()
+        godot_version_string(str(binp))  # V1 → 30s
+        assert seen == [60, 30], \
+            f"站点超时必须 V1=30s、V3=60s 显式下传: {seen}"
+
+    def test_probe_cache_keyed_by_path_two_binaries_same_mtime(
+            self, tmp_path):
+        """硬化钉：缓存键含二进制路径——两个不同二进制（不同版本输出）
+        同一 mtime_ns 互不命中，不得串值。"""
+        d1 = tmp_path / "d1"
+        d2 = tmp_path / "d2"
+        d1.mkdir()
+        d2.mkdir()
+        a = _fake_godot(d1, "4.6.2-fake-stub")
+        b = _fake_godot(d2, "5.0.0-fake-stub")
+        os.utime(a, ns=(1_000_000_000, 1_000_000_000))
+        os.utime(b, ns=(1_000_000_000, 1_000_000_000))
+        ra = godot_version_probe(str(a))
+        rb = godot_version_probe(str(b))
+        assert ra[1].strip() == "4.6.2-fake-stub"
+        assert rb[1].strip() == "5.0.0-fake-stub", \
+            "不同路径的同 mtime 二进制不得命中同一缓存条目"
+        keys = set(identity._VERSION_PROBE_CACHE)
+        assert len(keys) == 2, f"两个二进制必须各占一条缓存: {keys}"

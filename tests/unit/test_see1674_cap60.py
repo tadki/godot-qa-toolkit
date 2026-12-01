@@ -223,6 +223,105 @@ class TestHostGdContract:
         assert "create_timer(60.0)" not in whost
 
 
+class TestHostGdCapEvidenceChain:
+    def test_host_cap_evidence_set_and_reported(self):
+        """硬化钉：宿主 cap 到点必须置证据位（on_cap 内 capped["hit"]），
+        且 dir_capped 回传必须以证据位为条件——证据位与回传链任一缺失
+        （cap 到点无证据 / 无条件回传）都判 FAIL。宿主 GDScript 快车道
+        不可运行，源钉是真机两例之外的第一道防线（同 TestHostGdContract
+        既有写法），运行时行为由 real_godot 用例兜底。"""
+        whost = " ".join(WORKER_HOST_GD.split())
+        assert 'capped["hit"] = true' in whost, \
+            "cap 到点必须置证据位（on_cap 内 capped hit）"
+        assert 'if capped["hit"]:' in whost, \
+            "dir_capped 回传必须以证据位为条件"
+
+
+# -------------------------------------------------- capped resp 端到端映射
+
+
+def _build_capped_host_fixture(tmp_path: Path, recorder: Path):
+    """真 WorkerSession + 假宿主：req 照抄后回「cap 超线」resp
+    （gut_ran=False + dir_capped=True + dir_wait_ms=54000）。"""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "project.godot").write_text("config_version=5\n")
+    slot_root = tmp_path / "slot"
+    slot_root.mkdir()
+    helper = tmp_path / "cap60_capped_host.py"
+    helper.write_text(
+        "import json, os, sys, time\n"
+        "from pathlib import Path\n"
+        "recorder = Path(os.environ['CAP60_RECORDER'])\n"
+        "work = Path(sys.argv[1]) / '.gqt-worker'\n"
+        "(work / 'boot').write_text('1')\n"
+        "stop = work / 'stop'\n"
+        "while not stop.exists():\n"
+        "    req = work / 'req.json'\n"
+        "    if req.exists():\n"
+        "        try:\n"
+        "            d = json.loads(req.read_text(encoding='utf-8'))\n"
+        "        except Exception:\n"
+        "            d = None\n"
+        "        if isinstance(d, dict):\n"
+        "            recorder.write_text(json.dumps(d), encoding='utf-8')\n"
+        "            resp = {'leg': int(d.get('leg', 0)), 'hash_ok': True,\n"
+        "                     'reload': {}, 'source_sha': {},\n"
+        "                     'autoload_in_closure': [], 'gut_ran': False,\n"
+        "                     'dir_capped': True, 'dir_wait_ms': 54000,\n"
+        "                     'pass': 0, 'fail': 0, 'tests_ran': 0,\n"
+        "                     'timings': {}, 'user_files': [],\n"
+        "                     'connections': []}\n"
+        "            tmp = work / 'resp.tmp'\n"
+        "            tmp.write_text(json.dumps(resp), encoding='utf-8')\n"
+        "            os.replace(tmp, work / 'resp.json')\n"
+        "        req.unlink(missing_ok=True)\n"
+        "    time.sleep(0.005)\n",
+        encoding="utf-8")
+    real_popen = subprocess.Popen
+
+    def fake_popen(argv, **k):
+        return real_popen([sys.executable, str(helper), k["cwd"]],
+                          stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL,
+                          env={**os.environ,
+                               "CAP60_RECORDER": str(recorder)})
+
+    return slot_root, proj, fake_popen
+
+
+class TestCappedRespEndToEnd:
+    def test_capped_resp_maps_through_run_leg_to_named_timeout(
+            self, tmp_path, monkeypatch):
+        """端到端硬化钉：宿主回传的 cap 证据必须经 run_leg 的 resp 映射
+        （dir_capped / dir_wait_ms 字段）落到 WorkerLegResult，并驱动分类
+        出具名 timeout（原因含上限值）——映射任一字段丢失都判 FAIL。"""
+        monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "4")
+        recorder = tmp_path / "req-recorded.json"
+        slot_root, proj, fake_popen = _build_capped_host_fixture(
+            tmp_path, recorder)
+        monkeypatch.setattr(worker_channel.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr(inject_mod, "mutant_env",
+                            lambda cfg_fs, user_dir: ({}, cfg_fs))
+        sess = WorkerSession(str(slot_root), str(proj), "linux",
+                             leg_timeout_s=300)
+        try:
+            leg = sess.run_leg(0, "res://project.godot", "sha", [],
+                               "res://tests/")
+        finally:
+            sess.close()
+        assert leg.gut_ran is False
+        assert leg.fatal is False, "cap 超线是具名 timeout，不是会话致命"
+        assert leg.dir_capped is True, \
+            "resp.dir_capped 必须映射进 WorkerLegResult"
+        assert leg.dir_wait_ms == 54000, \
+            "resp.dir_wait_ms 必须映射进 WorkerLegResult"
+        verdict = classify_worker_leg(_mutant(), leg, set(), False, None,
+                                      "proj", "src")
+        assert verdict["verdict"] == "timeout"
+        assert "54000" in verdict["reason"], "原因必须含映射来的配置上限值"
+
+
 # ===================================================== 真机用例（小上限秒级）
 
 SLEEPER_GD = """extends GutTest

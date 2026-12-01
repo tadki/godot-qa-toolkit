@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import types
 from pathlib import Path
@@ -363,3 +364,131 @@ class TestColdLegAnchorsRealRoot:
             f"冷腿闸锚必须=真实仓根: {RecordingGate.observed}"
         assert not (slot_root / ".qa-cache" / "gqt-godot-slots").exists()
         assert mrunner._ACTIVE_GATE_ROOT is None, "run 后锚必须复位"
+
+
+# --------------------------------- 持槽窗口贯穿 boot 与全程（硬化新增）
+
+def _write_slow_boot_host(tmp_path: Path) -> str:
+    """假宿主：先睡 1.2s 再写 boot 标记——把 boot 窗口拉长到可采样。"""
+    helper = tmp_path / "fake_host_slow_boot.py"
+    helper.write_text(textwrap.dedent("""
+        import json, os, sys, time
+        from pathlib import Path
+        work = Path(sys.argv[1]) / ".gqt-worker"
+        time.sleep(1.2)
+        (work / "boot").write_text("1")
+        stop = work / "stop"
+        while not stop.exists():
+            req = work / "req.json"
+            if req.exists():
+                try:
+                    d = json.loads(req.read_text(encoding="utf-8"))
+                except Exception:
+                    d = None
+                if isinstance(d, dict):
+                    resp = {"leg": int(d.get("leg", 0)), "hash_ok": True,
+                             "reload": {}, "source_sha": {},
+                             "autoload_in_closure": [], "gut_ran": True,
+                             "pass": 1, "fail": 0, "tests_ran": 1,
+                             "timings": {}, "user_files": [],
+                             "connections": []}
+                    tmp = work / "resp.tmp"
+                    tmp.write_text(json.dumps(resp), encoding="utf-8")
+                    os.replace(tmp, work / "resp.json")
+                req.unlink(missing_ok=True)
+            time.sleep(0.005)
+    """), encoding="utf-8")
+    return str(helper)
+
+
+class TestGateHeldThroughLegInclBoot:
+    def test_slot_held_from_engine_spawn_until_leg_completes(
+            self, tmp_path, monkeypatch):
+        """§SPEC-018 持槽窗口硬化钉：引擎 spawn（boot 窗口在内）到腿返回
+        的全程，真实仓根槽必须被本腿持有（ boot 计入持槽窗口，过闸先于
+        start()）；腿返回后槽立即让出。"""
+        monkeypatch.setenv(ENV_GLOBAL_SLOTS, "1")
+        proj = _build_project(tmp_path / "proj")
+        slot_root = _build_project(tmp_path / "slot")
+        helper = _write_slow_boot_host(tmp_path)
+        real_popen = subprocess.Popen
+
+        def fake_popen(argv, **k):
+            return real_popen([sys.executable, helper, k["cwd"]],
+                              stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL)
+
+        monkeypatch.setattr(worker_channel.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr(inject_mod, "mutant_env",
+                            lambda cfg_fs, user_dir: ({}, cfg_fs))
+        sess = WorkerSession(str(slot_root), str(proj), "linux",
+                             leg_timeout_s=30)
+        outcome: dict = {}
+
+        def runner():
+            try:
+                outcome["leg"] = sess.run_leg(0, "res://calc.gd", "sha", [],
+                                              "res://tests/")
+            except BaseException as e:  # noqa: BLE001 — 线程边界如实转达
+                outcome["err"] = e
+
+        th = threading.Thread(target=runner)
+        th.start()
+        free_samples = 0
+        held_samples = 0
+        deadline = time.monotonic() + 20.0
+        while th.is_alive() and time.monotonic() < deadline:
+            if sess.state.proc is not None:
+                if _slot_lock_probe(str(proj)):
+                    free_samples += 1
+                else:
+                    held_samples += 1
+            time.sleep(0.02)
+        th.join(timeout=30.0)
+        try:
+            assert "err" not in outcome, f"run_leg 异常: {outcome.get('err')}"
+            assert outcome["leg"].gut_ran is True
+            assert held_samples >= 20, \
+                f"采样窗口过短（held={held_samples}）——夹具失真"
+            assert free_samples == 0, \
+                f"spawn 到腿返回的全程槽必须被持有，探到空槽 {free_samples} 次"
+            assert _slot_lock_probe(str(proj)), "腿返回后槽必须立即让出"
+        finally:
+            sess.close()
+
+
+class TestExceptionPathStopsEngineBeforeRelease:
+    def test_exception_in_leg_stops_engine_and_releases_slot(
+            self, tmp_path, monkeypatch):
+        """§SPEC-018 异常路径硬化钉：腿中异常（此处 _interpret 抛出）时
+        run_leg 必须先停引擎再放槽再上抛——引擎不得在闸外继续跑。"""
+        monkeypatch.setenv(ENV_GLOBAL_SLOTS, "1")
+        proj = _build_project(tmp_path / "proj")
+        slot_root = _build_project(tmp_path / "slot")
+        helper = _write_host_helper(tmp_path, "resp")
+        real_popen = subprocess.Popen
+
+        def fake_popen(argv, **k):
+            return real_popen([sys.executable, helper, k["cwd"]],
+                              stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL)
+
+        monkeypatch.setattr(worker_channel.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr(inject_mod, "mutant_env",
+                            lambda cfg_fs, user_dir: ({}, cfg_fs))
+        sess = WorkerSession(str(slot_root), str(proj), "linux",
+                             leg_timeout_s=30)
+
+        def boom(leg, resp):
+            raise RuntimeError("interp exploded")
+
+        monkeypatch.setattr(sess, "_interpret", boom)
+        try:
+            with pytest.raises(RuntimeError, match="interp exploded"):
+                sess.run_leg(0, "res://calc.gd", "sha", [], "res://tests/")
+            proc = sess.state.proc
+            assert proc is not None and proc.poll() is not None, \
+                "放槽前引擎必须已停（poll 非 None）——异常路径不得让引擎在闸外跑"
+            assert _slot_lock_probe(str(proj)), "异常路径放槽后槽必须已释放"
+        finally:
+            sess.close()

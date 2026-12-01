@@ -344,6 +344,25 @@ class TestRegistryDiffShapeValidation:
         assert "body_hash" in reason and "kind" in reason \
             and "lex_scope" in reason
 
+    @pytest.mark.parametrize("bad_fid", [["a.gd::f"], 5, None],
+                             ids=["list", "number", "null"])
+    def test_entry_fid_not_a_string_named(self, tmp_path, capsys, bad_fid):
+        """Atlas 复核 R2：条目 fid 不是字符串（列表 → unhashable；数字/
+        null → .split() AttributeError）→ 具名信封。fid 是 diff 的身份
+        键（dict key + escape-dir split），以产出形态（字符串）为准。"""
+        old = tmp_path / "old.json"
+        new = tmp_path / "new.json"
+        old.write_text(json.dumps(_snapshot_files({})), encoding="utf-8")
+        new.write_text(json.dumps(_snapshot_files(
+            {"a.gd": {"entries": [{"fid": bad_fid, "kind": "func",
+                                   "lex_scope": [],
+                                   "body_hash": "h"}]}})),
+            encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "registry-diff", str(old), str(new)])
+        doc = _assert_named_failure(rc, captured, "measure.registry-diff")
+        assert "fid" in doc["failures"][0]["reason"]
+
 
 class TestRegistryDiffOutWriteFailure:
     """§SPEC-002（A-176）：registry-diff --out 写失败具名。"""
@@ -436,6 +455,56 @@ class TestRiskPerformanceInput:
         perf = tmp_path / "perf-ok.json"
         perf.write_text('{"gherkin_cost": {"median_s": 1.0}}\n',
                         encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "risk", "src_game/calc.gd",
+            "--project-root", str(project),
+            "--report", str(tmp_path / "r.json"),
+            "--performance-file", str(perf), "--skip-measure"])
+        assert rc == 0
+        assert json.loads(captured.out)["ok"] is True
+
+    @pytest.mark.parametrize(
+        "perf_doc, marker",
+        [({"complexity": "x"}, "complexity"),
+         ({"coverage": "x"}, "coverage"),
+         ({"coverage": [5]}, "coverage[0]"),
+         ({"gherkin_cost": "x"}, "gherkin_cost"),
+         ({"complexity": {"baseline_median_s": "x"}}, "complexity.baseline_"
+          "median_s"),
+         ({"coverage": [{"head_median_s": []}]}, "coverage[0].head_median_"
+          "s")],
+        ids=["complexity-not-object", "coverage-not-list",
+             "coverage-row-not-object", "gherkin-cost-not-object",
+             "complexity-field-not-number", "coverage-field-not-number"])
+    def test_consumed_field_shape_named(self, tmp_path, capsys, perf_doc,
+                                        marker):
+        """Atlas 复核 R2（§SPEC-003/007）：合法对象但被消费字段形态不对
+        （complexity 非对象 / coverage 非对象列表 / 行非对象 / gherkin_
+        cost 非对象 / 数值字段非数字）→ 与退役键同位具名拒绝，不再在
+        测量车道后裸抛。"""
+        project = _make_project(tmp_path / "proj")
+        perf = tmp_path / "perf-shape.json"
+        perf.write_text(json.dumps(perf_doc), encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "risk", "src_game/calc.gd",
+            "--project-root", str(project),
+            "--report", str(tmp_path / "r.json"),
+            "--performance-file", str(perf), "--skip-measure"])
+        doc = _assert_named_failure(rc, captured, "measure.risk")
+        reason = doc["failures"][0]["reason"]
+        assert marker in reason, reason
+        assert "JSON" in reason or "number" in reason
+
+    def test_valid_full_block_with_nulls_passes(self, tmp_path, capsys):
+        """对照：合法全块（数值字段可缺失/为 null——`or 0.0` 消费容忍）
+        照常通过，rc=0。"""
+        project = _make_project(tmp_path / "proj")
+        perf = tmp_path / "perf-full.json"
+        perf.write_text(json.dumps({
+            "complexity": {"baseline_median_s": 1.5, "head_median_s": None},
+            "coverage": [{"baseline_median_s": 2, "head_median_s": 4}],
+            "gherkin_cost": {"median_s": 1.0},
+        }), encoding="utf-8")
         rc, captured = _run_cli(capsys, [
             "measure", "risk", "src_game/calc.gd",
             "--project-root", str(project),

@@ -234,6 +234,16 @@ def load_snapshot(path: str | Path) -> dict:
                     f"func-registry-snapshot/1 entries carry "
                     f"{list(_ENTRY_DIFF_KEYS)} (the fields "
                     f"registry-diff dereferences)")
+            # Atlas 复核 R2：fid 是 diff 的身份键——`_by_fid` 用作 dict
+            # key、`_in_escape_dir` 调 `.split()`——必须是字符串（产出
+            # 形态），否则裸 TypeError/AttributeError。
+            fid = entry["fid"]
+            if not isinstance(fid, str):
+                raise SnapshotFormatError(
+                    f"snapshot {path}: files[{rel!r}].entries[{i}].fid "
+                    f"must be a string (got {type(fid).__name__}) — fid "
+                    f"is the diff identity key (dict key + escape-dir "
+                    f"split)")
     return doc
 
 

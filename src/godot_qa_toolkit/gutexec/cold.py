@@ -55,6 +55,100 @@ def _gut_extra_args(tests_glob: str | None) -> list[str]:
     return [f"-gdir={gdir}"]
 
 
+def _seam_chain(request: RunRequest) -> tuple:
+    """接缝注入链（调用时读取，不做顶层直接绑定短路）：``RunRequest``
+    显式注入优先——runner 旧外壳命名空间在调用时读到的绑定经此进入执行
+    层；缺省回落 ``engine`` 的权威对象，模块全局补丁逐条命中。"""
+    spawn = request.spawn if request.spawn is not None else engine.spawn_godot
+    command = (request.command if request.command is not None
+               else engine.godot_command)
+    project_path = (request.project_path if request.project_path is not None
+                    else engine.godot_project_path)
+    gate_cls = request.gate if request.gate is not None else engine.GlobalGodotGate
+    return spawn, command, project_path, gate_cls
+
+
+def _isolation_cm(request: RunRequest):
+    """隔离上下文：``"fresh"`` = 一次性 HOME/XDG/TMPDIR（退出即毁，禁止
+    用于需要事后读盘的腿）；``None`` = 继承宿主 env。其余取值已在入口
+    具名拒绝。"""
+    return (engine.isolated_godot_env() if request.isolation == "fresh"
+            else nullcontext(None))
+
+
+def _spawn_env(request: RunRequest, iso_env: dict | None) -> dict:
+    """引擎子进程 env：隔离形态基底（一次性环境或宿主 env）叠加
+    ``env_extra``（键覆盖语义与搬移前一致）。"""
+    env = dict(iso_env) if iso_env is not None else dict(os.environ)
+    if request.env_extra:
+        env.update(request.env_extra)
+    return env
+
+
+def _decoded_stream(value) -> str:
+    """超时异常携带流的解码：字节流按 utf-8 replace 解码（真实 Popen 在
+    capture_output 下 stderr 恒非 None，与搬移前组帧假设一致）。"""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value or ""
+
+
+def _frame_tail(out: str, err: str) -> str:
+    """tail 组帧（SPEC-017）：运行流尾部 + stderr 尾部拼接，注入失败与
+    GUT 运行流互斥出现，拼接不互相挤出。"""
+    return (out[-200000:] if out else "") + \
+        "\n--- gqt: stderr ---\n" + err[-10000:]
+
+
+def _timeout_result(request: RunRequest, e: subprocess.TimeoutExpired,
+                    t0: float) -> RunResult:
+    """超时映射（标准入口语义）：``status="timeout"``、``rc=None``（超时
+    无权威退出码）；旧外壳经 ``raise_on_timeout=True`` 在调用方原样上抛。"""
+    out = _decoded_stream(e.stdout)
+    err = _decoded_stream(e.stderr)
+    return RunResult(
+        status="timeout", rc=None, tail=_frame_tail(out, err),
+        stdout=out, stderr=err,
+        elapsed_s=round(time.monotonic() - t0, 6),
+        transport="cold", source="text",
+        evidence={"transport": "cold", "timeout": True,
+                  "timeout_s": request.timeout_s},
+        label=request.label)
+
+
+def _status_for(returncode: int, blob: str) -> str:
+    """跑完形态的判定：rc=0 且无任何 GUT 测试流证据 = 选面收集为空/没跑
+    → ``not_run``（判定面 fail-close 同一证据判据 ``_GUT_RUN_EVIDENCE``
+    单源）；rc≠0 且引擎拉起失败证据 → ``launch_error``；其余 →
+    ``failed``。"""
+    if returncode == 0:
+        return "passed" if _GUT_RUN_EVIDENCE.search(blob) else "not_run"
+    if _looks_like_godot_launch_failure(blob):
+        return "launch_error"
+    return "failed"
+
+
+def _final_result(request: RunRequest, r, t0: float) -> RunResult:
+    """跑完形态的结果组装：tail 组帧 + 截断前全量输出判定 + 执行账。"""
+    tail = _frame_tail(r.stdout, r.stderr)
+    blob = (r.stdout or "") + "\n" + (r.stderr or "")
+    elapsed = round(time.monotonic() - t0, 6)
+    status = _status_for(r.returncode, blob)
+    account = (script_evidence(blob) if blob.strip()
+               else {"executed": [], "pairs": [], "failing": []})
+    return RunResult(
+        status=status, rc=r.returncode, tail=tail,
+        stdout=r.stdout or "", stderr=r.stderr or "",
+        elapsed_s=elapsed, transport="cold", source="text",
+        failing_tests=list(account["failing"]),
+        failing_pairs=[(s, n) for s, n in account["pairs"]],
+        executed_scripts=list(account["executed"]),
+        evidence={"transport": "cold", "rc": r.returncode,
+                  "elapsed_s": elapsed, **account},
+        label=request.label,
+    )
+
+
 def run_once(request: RunRequest) -> RunResult:
     """在项目里 headless 跑一批 GUT（冷通道，一次进程，权威）。
 
@@ -90,26 +184,12 @@ def run_once(request: RunRequest) -> RunResult:
     extra = _gut_extra_args(request.selection.tests_glob)
     for hook in request.pre_run_scripts:
         hook()
-    spawn = request.spawn if request.spawn is not None else engine.spawn_godot
-    command = (request.command if request.command is not None
-               else engine.godot_command)
-    project_path = (request.project_path if request.project_path is not None
-                    else engine.godot_project_path)
-    gate_cls = request.gate if request.gate is not None else engine.GlobalGodotGate
+    spawn, command, project_path, gate_cls = _seam_chain(request)
 
     t0 = time.monotonic()
-    iso_cm = (engine.isolated_godot_env() if request.isolation == "fresh"
-              else nullcontext(None))
     try:
-        with iso_cm as iso_env:
-            if iso_env is not None:
-                env = dict(iso_env)
-                if request.env_extra:
-                    env.update(request.env_extra)
-            else:
-                env = dict(os.environ)
-                if request.env_extra:
-                    env.update(request.env_extra)
+        with _isolation_cm(request) as iso_env:
+            env = _spawn_env(request, iso_env)
             with gate_cls(request.gate_root or root):
                 r = spawn(
                     [command(), "--headless", "--path",
@@ -125,44 +205,5 @@ def run_once(request: RunRequest) -> RunResult:
     except subprocess.TimeoutExpired as e:
         if request.raise_on_timeout:
             raise  # 旧外壳契约：TimeoutExpired 原样上抛（调用方按超时分类）
-        out = e.stdout or ""
-        err = e.stderr or ""
-        if isinstance(out, bytes):
-            out = out.decode("utf-8", errors="replace")
-        if isinstance(err, bytes):
-            err = err.decode("utf-8", errors="replace")
-        tail = (out[-200000:] if out else "") + \
-            "\n--- gqt: stderr ---\n" + err[-10000:]
-        return RunResult(
-            status="timeout", rc=None, tail=tail, stdout=out, stderr=err,
-            elapsed_s=round(time.monotonic() - t0, 6),
-            transport="cold", source="text",
-            evidence={"transport": "cold", "timeout": True,
-                      "timeout_s": request.timeout_s},
-            label=request.label)
-    tail = (r.stdout[-200000:] if r.stdout else "") + \
-        "\n--- gqt: stderr ---\n" + r.stderr[-10000:]
-    blob = (r.stdout or "") + "\n" + (r.stderr or "")
-    elapsed = round(time.monotonic() - t0, 6)
-    if r.returncode == 0:
-        # rc=0 且无任何 GUT 测试流证据 = 选面收集为空/没跑 → not_run
-        # （与判定面 fail-close 同一证据判据 _GUT_RUN_EVIDENCE 单源）。
-        status = ("passed" if _GUT_RUN_EVIDENCE.search(blob)
-                  else "not_run")
-    elif _looks_like_godot_launch_failure(blob):
-        status = "launch_error"
-    else:
-        status = "failed"
-    account = (script_evidence(blob) if blob.strip()
-               else {"executed": [], "pairs": [], "failing": []})
-    return RunResult(
-        status=status, rc=r.returncode, tail=tail,
-        stdout=r.stdout or "", stderr=r.stderr or "",
-        elapsed_s=elapsed, transport="cold", source="text",
-        failing_tests=list(account["failing"]),
-        failing_pairs=[(s, n) for s, n in account["pairs"]],
-        executed_scripts=list(account["executed"]),
-        evidence={"transport": "cold", "rc": r.returncode,
-                  "elapsed_s": elapsed, **account},
-        label=request.label,
-    )
+        return _timeout_result(request, e, t0)
+    return _final_result(request, r, t0)

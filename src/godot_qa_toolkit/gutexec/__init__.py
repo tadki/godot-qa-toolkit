@@ -79,7 +79,6 @@ from .types import (  # noqa: F401 — 接口类型与错误族
     RunRequest,
     RunResult,
     Selection,
-    UnknownIsolationModeError,
 )
 from .workspace import (  # noqa: F401 — 工作区层
     SlotProvisionError,
@@ -106,6 +105,169 @@ def open_session(workspace: Workspace, leg_timeout_s: int = 600,
     """
     return ResidentSession(workspace, leg_timeout_s=leg_timeout_s,
                            env_extra=env_extra, godot_bin=godot_bin)
+
+
+def _project_leg_selection(selection: Selection,
+                           spec: LegSpec) -> Selection:
+    """公共选面与腿级差异面的投影：腿级显式值覆盖公共缺省，两路由共用
+    同一 ``Selection`` 投影（消掉两处手工对齐）。"""
+    return Selection(
+        tests_glob=(spec.tests_glob if spec.tests_glob is not None
+                    else selection.tests_glob),
+        scripts=(spec.scripts if spec.scripts is not None
+                 else selection.scripts),
+        recurse=selection.recurse)
+
+
+def _merged_leg_env(env_extra: dict | None,
+                    spec_env: dict | None) -> dict | None:
+    """公共 env 与腿级 env 的合并投影：腿级键覆盖公共键；两者皆空 →
+    ``None``（与缺省形态一致）。"""
+    if env_extra or spec_env:
+        return {**(env_extra or {}), **(spec_env or {})}
+    return None
+
+
+def _is_cold_required(spec: LegSpec) -> bool:
+    """硬路由冷判据（定案硬性规则）：插桩腿（sink 排空依赖进程退出）与
+    进程形态面字段（腿级 env / isolation——常驻 spawn 一次定死，不能逐腿
+    改写）。字段在冷腿上原样生效（透传），不在常驻腿上静默丢弃。"""
+    return any((spec.pre_run_scripts, spec.extra_argv,
+                spec.env_extra, spec.isolation))
+
+
+def _policy_allows_resident(spec: LegSpec, policy: RoutePolicy) -> bool:
+    """路由权威注入面：``allow_resident`` 未注入或未放行 → 冷
+    （fail-closed 缺省；``route_target`` 等路由权威居调用方）。"""
+    return (policy.allow_resident is not None
+            and policy.allow_resident(spec))
+
+
+def _gate_reason(workspace: Workspace, spec: LegSpec,
+                 equivalence: EquivalenceGate) -> str | None:
+    """等价门前置问询；拒绝原因如实交 ``gate_events``（处置权居调用方）。"""
+    if equivalence.before_resident is None:
+        return None
+    return equivalence.before_resident(workspace, spec)
+
+
+def _route_leg(workspace: Workspace, spec: LegSpec, policy: RoutePolicy,
+               equivalence: EquivalenceGate, events: list[str]) -> bool:
+    """逐腿路由：硬路由冷判据 → 路由权威放行 → 等价门放行；任一拒绝即
+    冷，拒绝原因落 ``gate_events``。"""
+    if _is_cold_required(spec):
+        return False
+    if not _policy_allows_resident(spec, policy):
+        return False
+    reason = _gate_reason(workspace, spec, equivalence)
+    if reason is not None:
+        events.append(reason)
+        return False
+    return True
+
+
+def _after_leg_event(equivalence: EquivalenceGate, spec: LegSpec,
+                     result: RunResult) -> str | None:
+    """等价门逐腿回执；否证事件如实回传（窗口作废等处置权在调用方）。"""
+    if equivalence.after_leg is None:
+        return None
+    return equivalence.after_leg(spec, result)
+
+
+def _run_resident_leg(workspace: Workspace, spec: LegSpec,
+                      leg_sel: Selection, timeout_s: int,
+                      env_extra: dict | None,
+                      session_box: list) -> RunResult:
+    """常驻腿：缺省在首条常驻腿上惰性 ``open_session``（会话级 env =
+    公共 ``env_extra``）。会话引用写回 ``session_box[0]``——单元素盒子使
+    已开会话的引用在腿异常路径下也存续（``_run_all_legs`` 的 finally 依
+    它 close，引擎不泄漏）。"""
+    if session_box[0] is None:
+        session_box[0] = open_session(
+            workspace, leg_timeout_s=timeout_s, env_extra=env_extra)
+    return session_box[0].run(RunRequest(
+        project_root=workspace.project_root,
+        workspace=workspace,
+        selection=leg_sel,
+        timeout_s=timeout_s,
+        label=spec.label,
+    ))
+
+
+def _run_cold_leg(workspace: Workspace, spec: LegSpec, leg_sel: Selection,
+                  leg_env: dict | None, timeout_s: int) -> RunResult:
+    """冷腿：冷通道字段原样透传（插桩/腿级 env/隔离均生效）；闸锚 =
+    ``workspace.gate_anchor``（真实仓根，M2 §SPEC-018 契约）。"""
+    return run_once(RunRequest(
+        project_root=workspace.exec_root,
+        workspace=workspace,
+        selection=leg_sel,
+        timeout_s=timeout_s,
+        env_extra=leg_env,
+        pre_run_scripts=spec.pre_run_scripts,
+        extra_argv=spec.extra_argv,
+        isolation=spec.isolation,
+        gate_root=workspace.gate_anchor,
+        label=spec.label,
+    ))
+
+
+def _run_one_leg(workspace: Workspace, selection: Selection, spec: LegSpec,
+                 policy: RoutePolicy, equivalence: EquivalenceGate,
+                 timeout_s: int, env_extra: dict | None,
+                 session_box: list) -> tuple[RunResult, list[str]]:
+    """单腿执行：选面投影 → 路由 → 执行 → 等价门回执。返回（结果,
+    本腿门事件）。"""
+    events: list[str] = []
+    leg_sel = _project_leg_selection(selection, spec)
+    if _route_leg(workspace, spec, policy, equivalence, events):
+        result = _run_resident_leg(workspace, spec, leg_sel, timeout_s,
+                                   env_extra, session_box)
+    else:
+        result = _run_cold_leg(workspace, spec, leg_sel,
+                               _merged_leg_env(env_extra, spec.env_extra),
+                               timeout_s)
+    verdict_event = _after_leg_event(equivalence, spec, result)
+    if verdict_event is not None:
+        events.append(verdict_event)
+    return result, events
+
+
+def _run_all_legs(workspace: Workspace, selection: Selection, legs,
+                  policy: RoutePolicy, equivalence: EquivalenceGate,
+                  timeout_s: int, env_extra: dict | None,
+                  session: ResidentSession | None
+                  ) -> tuple[list[RunResult], list[str]]:
+    """逐腿循环 + 自建会话生命周期：**任何退出路径**（含腿异常）都保证
+    close——引擎不泄漏到调用方之外。"""
+    own_session = session is None
+    session_box = [session]
+    results: list[RunResult] = []
+    events: list[str] = []
+    try:
+        for spec in legs:
+            result, leg_events = _run_one_leg(
+                workspace, selection, spec, policy, equivalence,
+                timeout_s, env_extra, session_box)
+            events.extend(leg_events)
+            results.append(result)
+    finally:
+        # 任何退出路径（含超时/钩子异常/门异常）都停引擎、关日志——
+        # 自建会话的生命周期完全由本入口持有，不泄漏给调用方。
+        if own_session and session_box[0] is not None:
+            session_box[0].close()
+    return results, events
+
+
+def _assert_session_match(session: ResidentSession | None,
+                          workspace: Workspace) -> None:
+    """注入会话与目标工作区一致性前置校验（禁止在错误槽上执行腿；
+    fail-loud，不静默改道）。"""
+    if session is not None and session.workspace != workspace:
+        raise WorkspaceMismatchError(
+            "injected session workspace does not match the run_legs "
+            f"workspace ({session.workspace!r} != {workspace!r}) — open a "
+            "session on the same Workspace or pass session=None")
 
 
 def run_legs(workspace: Workspace, selection: Selection, legs,
@@ -141,76 +303,10 @@ def run_legs(workspace: Workspace, selection: Selection, legs,
     policy = policy if policy is not None else RoutePolicy()
     equivalence = (equivalence if equivalence is not None
                    else EquivalenceGate())
-    if session is not None and session.workspace != workspace:
-        # 一致性前置校验：注入会话的槽必须就是目标工作区（禁止在错误槽
-        # 上执行腿；fail-loud，不静默改道）。
-        raise WorkspaceMismatchError(
-            "injected session workspace does not match the run_legs "
-            f"workspace ({session.workspace!r} != {workspace!r}) — open a "
-            "session on the same Workspace or pass session=None")
-    own_session = session is None
-    resident_session = session
-    results: list[RunResult] = []
-    events: list[str] = []
-    try:
-        for spec in legs:
-            leg_sel = Selection(
-                tests_glob=(spec.tests_glob if spec.tests_glob is not None
-                            else selection.tests_glob),
-                scripts=(spec.scripts if spec.scripts is not None
-                         else selection.scripts),
-                recurse=selection.recurse)
-            leg_env: dict | None = None
-            if env_extra or spec.env_extra:
-                leg_env = {**(env_extra or {}), **(spec.env_extra or {})}
-            # 硬路由冷：插桩（sink 排空依赖进程退出）与进程形态面字段
-            # （腿级 env / isolation——常驻 spawn 一次定死，不能逐腿改写）。
-            # 字段在冷腿上原样生效（透传），不在常驻腿上静默丢弃。
-            cold_required = bool(spec.pre_run_scripts or spec.extra_argv
-                                 or spec.env_extra or spec.isolation)
-            use_resident = (not cold_required
-                            and policy.allow_resident is not None
-                            and policy.allow_resident(spec))
-            if use_resident and equivalence.before_resident is not None:
-                reason = equivalence.before_resident(workspace, spec)
-                if reason is not None:
-                    events.append(reason)
-                    use_resident = False
-            if use_resident:
-                if resident_session is None:
-                    resident_session = open_session(
-                        workspace, leg_timeout_s=timeout_s,
-                        env_extra=env_extra)
-                result = resident_session.run(RunRequest(
-                    project_root=workspace.project_root,
-                    workspace=workspace,
-                    selection=leg_sel,
-                    timeout_s=timeout_s,
-                    label=spec.label,
-                ))
-            else:
-                result = run_once(RunRequest(
-                    project_root=workspace.exec_root,
-                    workspace=workspace,
-                    selection=leg_sel,
-                    timeout_s=timeout_s,
-                    env_extra=leg_env,
-                    pre_run_scripts=spec.pre_run_scripts,
-                    extra_argv=spec.extra_argv,
-                    isolation=spec.isolation,
-                    gate_root=workspace.gate_anchor,
-                    label=spec.label,
-                ))
-            if equivalence.after_leg is not None:
-                verdict_event = equivalence.after_leg(spec, result)
-                if verdict_event is not None:
-                    events.append(verdict_event)
-            results.append(result)
-    finally:
-        # 任何退出路径（含超时/钩子异常/门异常）都停引擎、关日志——
-        # 自建会话的生命周期完全由本入口持有，不泄漏给调用方。
-        if own_session and resident_session is not None:
-            resident_session.close()
+    _assert_session_match(session, workspace)
+    results, events = _run_all_legs(workspace, selection, legs, policy,
+                                    equivalence, timeout_s, env_extra,
+                                    session)
     return LegsResult(legs=results,
                       transports=[r.transport for r in results],
                       gate_events=events)

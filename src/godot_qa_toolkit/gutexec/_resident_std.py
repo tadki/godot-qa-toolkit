@@ -1,0 +1,236 @@
+"""标准常驻会话形态 ``ResidentSession``（私有承载，<800 行纪律拆分）。
+
+定案公开模块面不变：``gutexec.resident`` 底部再导出本模块的
+``ResidentSession``（``open_session`` 工厂与 ``run(request)`` / ``close()``
+语义零变化）。本模块只承载 179e765 之后的接口增量面（标准会话投影与
+fail-loud 校验链）；权威 ``WorkerSession`` / ``WorkerLegResult`` 及其既有
+补丁接缝仍居 ``resident`` 本体，零搬移。
+"""
+
+from __future__ import annotations
+
+from .parse import GUT_SCRIPT_RES_PATH
+from .types import (InstrumentedLegColdOnlyError,
+                    ResidentSlotRequiredError,
+                    ResidentUnsupportedRequestError, RunRequest, RunResult,
+                    WorkspaceMismatchError)
+from .workspace import Workspace
+
+
+class ResidentSession:
+    """标准常驻会话形态（定案三入口之二：``open_session`` → ``run(request)``
+    / ``close()``）：包装权威 ``WorkerSession``，逐腿投影 ``RunResult``。
+
+    - 槽工作区强制：``open_session`` 只接受 ``Workspace.slot``（宿主脚本
+      与会合目录必须写进项目树）；
+    - 带插桩钩子（``pre_run_scripts`` / ``extra_argv``）的请求 **fail-loud
+      拒绝常驻**（``InstrumentedLegColdOnlyError``）——sink 排空依赖进程
+      退出（NOTIFICATION_PREDELETE），常驻进程腿间不析构，插桩腿只能走
+      冷通道（定案硬性路由规则，不给常驻补钩子通道）；
+    - ``RunResult`` 的 ``pass_count`` / ``fail_count`` / ``tests_ran`` /
+      ``failing_tests`` / ``failing_pairs`` 来自腿的结构化回报（权威计数
+      源）；``source="structured"``，``evidence`` 带腿级执行账。
+    """
+
+    def __init__(self, workspace: Workspace, leg_timeout_s: int = 600,
+                 env_extra: dict | None = None,
+                 godot_bin: str | None = None):
+        # 惰性 import：权威 WorkerSession 居 resident 本体（其补丁接缝
+        # 不受本私有承载影响），避免模块级环。
+        from .resident import WorkerSession
+        if workspace.slot_root is None:
+            raise ResidentSlotRequiredError(
+                "resident session requires a slot workspace "
+                "(Workspace.slot) — host script and rendezvous dir must "
+                "live inside the project tree")
+        self.workspace = workspace
+        self._session = WorkerSession(
+            workspace.slot_root, workspace.project_root, workspace.kind,
+            godot_bin=godot_bin, leg_timeout_s=leg_timeout_s,
+            env_extra=env_extra)
+
+    # -- 标准会话形态 ----------------------------------------------------
+
+    def _reject_instrumented(self, request: RunRequest) -> None:
+        """插桩腿拒绝常驻（定案硬性路由规则）：sink 排空依赖进程退出
+        （NOTIFICATION_PREDELETE），常驻进程腿间不析构——插桩腿只能走
+        冷通道，拒绝必须响亮，不得静默改道。"""
+        if request.pre_run_scripts or request.extra_argv:
+            raise InstrumentedLegColdOnlyError(
+                "instrumented legs (pre_run_scripts/extra_argv) cannot use "
+                "the resident backend — hook sinks drain at process exit "
+                "(NOTIFICATION_PREDELETE); route this leg to the cold "
+                "channel")
+
+    def _reject_workspace_mismatch(self, request: RunRequest) -> None:
+        """请求工作区必须就是会话工作区（腿不得在别的槽上执行）。"""
+        if request.workspace is not None and request.workspace != self.workspace:
+            raise WorkspaceMismatchError(
+                "request workspace does not match the session workspace — "
+                "legs must not run against a different slot")
+
+    def _reject_unspawnable(self, request: RunRequest) -> None:
+        """spawn 一次定死、不能逐腿改写的字段：隔离形态与逐腿 env。
+        fail-loud 具名指认字段与出路，不静默降级。"""
+        if request.isolation is not None:
+            raise ResidentUnsupportedRequestError(
+                f"isolation={request.isolation!r} cannot apply to a resident "
+                "process (spawn-once; one-shot isolation is exit-destroyed) "
+                "— route this leg to the cold channel")
+        if request.env_extra:
+            raise ResidentUnsupportedRequestError(
+                "env_extra cannot apply per-leg to a resident process "
+                "(engine env is fixed at spawn) — open_session with the "
+                "session-level env_extra or route this leg to the cold "
+                "channel")
+
+    def _reject_timeout_mismatch(self, request: RunRequest) -> None:
+        """腿超时必须与会话 ``leg_timeout_s`` 一致（宿主目录面上限与之
+        同源）；请求级改写出路是 ``open_session`` 或冷通道。"""
+        if request.timeout_s != self._session.leg_timeout_s:
+            raise ResidentUnsupportedRequestError(
+                f"timeout_s={request.timeout_s} differs from the session "
+                f"leg_timeout_s={self._session.leg_timeout_s} — open_session "
+                "with the requested timeout or route this leg to the cold "
+                "channel")
+
+    def _reject_mismatched_anchors(self, request: RunRequest) -> None:
+        """闸锚与项目根必须就是会话工作区的真实仓根（会话闸 spawn 时
+        定死，不能逐腿重锚）。"""
+        if (request.gate_root is not None
+                and request.gate_root != self.workspace.project_root):
+            raise ResidentUnsupportedRequestError(
+                f"gate_root={request.gate_root!r} cannot re-anchor a "
+                "resident leg (session gate anchors the workspace real "
+                f"root {self.workspace.project_root!r}) — route this leg "
+                "to the cold channel")
+        if (request.project_root
+                and request.project_root != self.workspace.project_root):
+            raise ResidentUnsupportedRequestError(
+                f"project_root={request.project_root!r} does not match the "
+                f"session workspace real root "
+                f"{self.workspace.project_root!r} — route this leg to the "
+                "cold channel")
+
+    def _reject_foreign_script(self, request: RunRequest) -> None:
+        """宿主脚本面固定为 ``WORKER_HOST_GD``；替换入口脚本的请求走
+        冷通道。"""
+        if request.script != GUT_SCRIPT_RES_PATH:
+            raise ResidentUnsupportedRequestError(
+                "resident host script is fixed (WORKER_HOST_GD); request "
+                f"script {request.script!r} cannot apply — route this leg "
+                "to the cold channel")
+
+    def run(self, request: RunRequest) -> RunResult:
+        """逐腿执行并投影 ``RunResult``（定案标准会话形态）。
+
+        常驻进程 spawn 一次：引擎 env / 隔离形态 / 宿主脚本在 spawn 时
+        定死。请求里携带会话不可承载的字段时 **fail-loud 具名拒绝**
+        （``ResidentUnsupportedRequestError``），不静默丢弃——出路是
+        ``open_session`` 会话级注入或改走冷通道。"""
+        self._reject_instrumented(request)
+        self._reject_workspace_mismatch(request)
+        self._reject_unspawnable(request)
+        self._reject_timeout_mismatch(request)
+        self._reject_mismatched_anchors(request)
+        self._reject_foreign_script(request)
+        sel = request.selection
+        leg = self._session.run_leg(
+            leg=self._session.state.legs_run,
+            target_res="", mutant_sha256="", closure=[],
+            tests_glob=sel.tests_glob,
+            tests_scripts=list(sel.scripts) or None,
+            tests_recurse=sel.recurse)
+        return self._project(leg, request)
+
+    def close(self) -> None:
+        """收尾（停引擎 → 关日志 → 兼容出口）；与 ``__exit__`` 同义。"""
+        self._session.close()
+
+    def __enter__(self) -> "ResidentSession":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    # -- 投影与披露面 ----------------------------------------------------
+
+    @property
+    def dead(self) -> bool:
+        return self._session.dead
+
+    @property
+    def boot_s(self) -> float:
+        return self._session.boot_s
+
+    def invalidate_window(self) -> int:
+        return self._session.invalidate_window()
+
+    def note_canary(self) -> None:
+        self._session.note_canary()
+
+    def _rejection_status(self, leg: WorkerLegResult) -> tuple | None:
+        """拒绝面状态（定案失败语义表前两级）：会话致命 / 哈希门失配 /
+        位点级编译拒绝 → ``run_error``；目录面上限证据（``dir_capped``，
+        宿主具名超线）→ ``timeout``（``rc=None``：超时无权威退出码）。"""
+        if leg.fatal:
+            return "run_error", 1
+        if leg.target_compile_invalid or not leg.hash_ok:
+            return "run_error", 1
+        if leg.dir_capped:
+            return "timeout", None
+        return None
+
+    def _terminal_status(self, leg: WorkerLegResult) -> tuple:
+        """跑完面状态：未跑 GUT → ``not_run``；跑且有失败 → ``failed``；
+        否则 ``passed``。"""
+        if not leg.gut_ran:
+            return "not_run", 0
+        if leg.fail_count > 0:
+            return "failed", 1
+        return "passed", 0
+
+    def _project_status(self, leg: WorkerLegResult) -> tuple:
+        """状态映射优先级（定案失败语义表）：fatal > 哈希/编译拒绝 >
+        timeout > not_run > failed > passed。"""
+        rejected = self._rejection_status(leg)
+        if rejected is not None:
+            return rejected
+        return self._terminal_status(leg)
+
+    def _project(self, leg: WorkerLegResult,
+                 request: RunRequest) -> RunResult:
+        """``WorkerLegResult`` → ``RunResult``（M7 统一入口的投影契约面）。
+
+        状态映射（定案失败语义表）见 ``_project_status``；
+        ``executed_scripts`` 来自腿日志分段的 res:// 头集（执行账权威），
+        失败脚本只是其子集。"""
+        status, rc = self._project_status(leg)
+        return RunResult(
+            status=status, rc=rc,
+            tail="",
+            elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
+            transport="resident", source="structured",
+            tests_ran=leg.tests_ran,
+            pass_count=leg.pass_count, fail_count=leg.fail_count,
+            failing_tests=sorted(leg.failing_tests),
+            failing_pairs=sorted(leg.failing_scripts),
+            executed_scripts=sorted(self._session._leg_executed_scripts(leg.leg)),
+            evidence={
+                "hash_ok": leg.hash_ok,
+                "target_compile_invalid": leg.target_compile_invalid,
+                "state_drift": leg.state_drift,
+                "fatal": leg.fatal, "fatal_reason": leg.fatal_reason,
+                "reload": dict(leg.reload),
+                "source_sha": dict(leg.source_sha),
+                "autoload_in_closure": list(leg.autoload_in_closure),
+                "user_files": list(leg.user_files),
+                "connections": [list(c) for c in leg.connections],
+                "timings": dict(leg.timings),
+                "bail": leg.bail_info, "skip_red": leg.skip_red_info,
+                "allow": leg.allow_info,
+                "dir_capped": leg.dir_capped,
+                "dir_wait_ms": leg.dir_wait_ms,
+            },
+            label=request.label,
+        )

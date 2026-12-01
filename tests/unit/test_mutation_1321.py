@@ -58,15 +58,54 @@ class TestSpec006XdgIsolation:
         for v in xdg_values:
             assert Path(v).is_absolute()
 
-    def test_xdg_inject_failure_falls_back(self, tmp_path, monkeypatch, fake_gut):
-        """SPEC-006 兜底：user 目录创建失败 → env 无 XDG 但不崩溃。"""
+    def test_xdg_inject_failure_is_named_error(self, tmp_path, monkeypatch,
+                                               fake_gut):
+        """SEE-1674 §SPEC-019：user 目录创建失败 → 具名失败中止，不再打
+        告警后回退共享 user://（旧 SPEC-006 回退契约废除）。注入打在真
+        mkdtemp 调用点（gqt-user- 前缀）——证明产品代码真 fail-loud。"""
         proj, files = _write_project(tmp_path)
-        # SEE-1550：make_user_dir 由 runner 直呼（beacon env 装配在 runner 侧），
-        # 补丁点随调用面走 runner_mod。
-        monkeypatch.setattr(runner_mod, "make_user_dir", lambda: None)
+        import godot_qa_toolkit.mutation.inject as inject_mod
+        real_mkdtemp = inject_mod.tempfile.mkdtemp
+
+        def boom(prefix=None, *a, **k):
+            if prefix == "gqt-user-":
+                raise OSError("simulated: no space left on device")
+            return real_mkdtemp(prefix, *a, **k)
+
+        monkeypatch.setattr(inject_mod.tempfile, "mkdtemp", boom)
         result = run_mutation(files[0], proj, budget=2)
-        assert result["summary"]["mutants"] == 2
-        assert all("XDG_DATA_HOME" not in (c or {}) for c in fake_gut["calls"])
+        assert result["ok"] is False
+        assert result["summary"]["run_error"] is True
+        assert "isolation" in result["summary"]["error"]
+        # 失败之后零（非隔离）引擎拉起：baseline 在首个 mkdtemp 之前（1 次），
+        # mutant 腿引擎拉起 = 0。
+        assert len(fake_gut["calls"]) == 1, "mutant 腿引擎拉起必须为 0"
+        # 具名失败不得留 cfg 临时文件（显式摘除，不依赖 atexit 兜底）。
+        assert inject_mod._TEMP_FILES == set()
+
+    @pytest.mark.parametrize("kind", ["linux", "win64"])
+    def test_xdg_inject_failure_no_bare_env_both_branches(
+            self, tmp_path, monkeypatch, fake_gut, kind):
+        """§SPEC-019：linux 与 win64 两个 env 分支都不产出缺 XDG_DATA_HOME
+        的子进程 env——具名失败先于 env 装配发生。"""
+        proj, files = _write_project(tmp_path)
+        import godot_qa_toolkit.mutation.inject as inject_mod
+        real_mkdtemp = inject_mod.tempfile.mkdtemp
+
+        def boom(prefix=None, *a, **k):
+            if prefix == "gqt-user-":
+                raise OSError("simulated: read-only filesystem")
+            return real_mkdtemp(prefix, *a, **k)
+
+        monkeypatch.setattr(inject_mod.tempfile, "mkdtemp", boom)
+        monkeypatch.setattr(inject_mod, "_BINARY_KIND_CACHE", kind)
+        result = run_mutation(files[0], proj, budget=2)
+        assert result["ok"] is False
+        assert result["summary"]["run_error"] is True
+        # 已发生的引擎拉起（baseline）无一携带 mutant env——失败路径根本
+        # 走不到 env 装配，两个分支同样具名中止。
+        assert len(fake_gut["calls"]) == 1
+        assert fake_gut["calls"][0] is None
 
     def test_mutant_loop_passes_host_script(self, tmp_path, monkeypatch):
         proj, files = _write_project(tmp_path)

@@ -73,6 +73,21 @@ def _dump_progress(report: dict, progress_out: str | None) -> None:
             ) from e
 
 
+def _write_leg_log(progress_out: str | None, key: str, leg: str,
+                   text: str) -> None:
+    """诊断腿日志落盘（基线腿 / 插桩腿，`{out}.<key>.<leg>.log`）。
+    写失败转 MeasurementError（SEE-1666 §SPEC-007 / Atlas 复核 R1：
+    插桩腿与基线腿同款具名化，不裸 OSError）。"""
+    if progress_out:
+        path = f"{progress_out}.{_safe_log_label(key)}.{leg}.log"
+        try:
+            Path(path).write_text(text, encoding="utf-8")
+        except OSError as e:
+            raise MeasurementError(
+                f"diagnostic {leg} log write failed: {path}: {e}"
+            ) from e
+
+
 def _parse_gut_summary(output: str) -> dict:
     parsed = {}
     for name, rx in _DIAG_GUT_SUMMARY_RES.items():
@@ -127,15 +142,7 @@ def _diagnose_baseline_leg(root: Path, gut_args: list[str],
     r, _ = _run_one_gut(root, gut_args, timeout_s)
     wall = time.monotonic() - t0
     out = (r.stdout or "") + "\n" + (r.stderr or "")
-    if progress_out:
-        try:
-            Path(f"{progress_out}.{_safe_log_label(key)}.baseline.log"
-                 ).write_text(out, encoding="utf-8")
-        except OSError as e:
-            # SEE-1666 §SPEC-007：腿日志写失败同款具名化（不裸 OSError）。
-            raise MeasurementError(
-                f"diagnostic baseline log write failed: {progress_out}: {e}"
-            ) from e
+    _write_leg_log(progress_out, key, "baseline", out)
     return {"wall_s": round(wall, 3), "rc": r.returncode,
             "tests": _parse_gut_summary(out)}
 
@@ -300,8 +307,9 @@ def _diagnose_feature_entry(root: Path, key_spec: str,
         probes_total, hit_files = _diagnose_collect_hits(
             root, sink_by_rel, manifest_by_rel)
         if progress_out:
-            Path(f"{progress_out}.{_safe_log_label(key)}.instrumented.log"
-                 ).write_text(out, encoding="utf-8")
+            # SEE-1666 §SPEC-007 / Atlas 复核 R1：插桩腿日志写失败与基线
+            # 腿/进度同款转 MeasurementError（不裸 OSError）。
+            _write_leg_log(progress_out, key, "instrumented", out)
         entry["instrumented"] = {
             "wall_s": round(wall, 3), "rc": rc,
             "timed_out": timed_out, "tests": _parse_gut_summary(out),

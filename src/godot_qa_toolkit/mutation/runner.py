@@ -47,6 +47,7 @@ from .ops import (  # noqa: F401
 from .inject import (forget_temp, godot_command,
                      detect_binary_kind,
                      godot_project_path as _unified_godot_project_path,
+                     IsolationProvisionError,
                      make_user_dir, mutant_env, register_temp, spawn_godot)
 from . import beacon
 from . import shadow
@@ -1409,6 +1410,15 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
             str(path),
             "shadow slot provisioning failed — mutation data untrustworthy",
             f"shadow slot provisioning failed: {e}",
+        )
+    except IsolationProvisionError as e:
+        # §SPEC-019：一次性 user:// 隔离目录建不出——具名失败中止（数据
+        # 不可信），语义独立于 slot provisioning failed；两个调用点都在
+        # 引擎拉起之前失败，不留 cfg 临时文件、worker 侧不占槽。
+        return _run_error_result(
+            str(path),
+            "user:// isolation provisioning failed — mutation data untrustworthy",
+            f"user:// isolation provisioning failed: {e}",
         )
     except RouteDriftError as e:
         # SEE-1606 §SPEC-P1：route 漂移（pre_baseline 门 / _loop_slot /

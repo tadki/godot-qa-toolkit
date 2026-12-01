@@ -267,7 +267,16 @@ def _sm_inject(m, slot, target_rel, target_res, original_src, project_root,
     register_temp(cfg_path)
     from godot_qa_toolkit.mutation import runner as _r
 
-    user_dir = _r.make_user_dir()
+    # §SPEC-019：make_user_dir 具名失败时显式摘除已登记的 cfg 临时文件
+    # （不依赖 atexit 兜底），异常原样上抛转中止契约（不标 slot 语义）。
+    try:
+        user_dir = _r.make_user_dir()
+    except BaseException:
+        try:
+            Path(cfg_path).unlink(missing_ok=True)
+        finally:
+            _r.forget_temp(cfg_path)
+        raise
     env_extra, _ = mutant_env(str(cfg_path), user_dir)
     return mutated_src, cfg_path, user_dir
 

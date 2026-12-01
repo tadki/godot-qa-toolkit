@@ -7,12 +7,16 @@
 / 模块级 ``_ACTIVE_*`` 的消费点不变），经 ``RunRequest`` 把外壳命名空间在
 调用时读取到的接缝值传入本层。
 
-失败语义（与搬移前逐位一致）：``TimeoutExpired`` / ``FileNotFoundError`` /
-``SlotProvisionError`` / ``BinaryConfigError`` 原样上抛；``RunResult.status``
-只覆盖跑完的形态（passed / failed / launch_error），超时映射权在调用方。
+失败语义：``TimeoutExpired``（经 ``raise_on_timeout=True``，旧外壳契约）/ /
+``FileNotFoundError`` / ``SlotProvisionError`` / ``BinaryConfigError`` 原样
+上抛；标准入口缺省把超时映射为 ``RunResult(status="timeout", rc=None)``。
+``RunResult.status`` ∈ {passed, failed, launch_error, not_run, timeout}——
+``not_run`` = rc=0 且无 GUT 测试流证据（fail-close 判据单源）。
 带插桩钩子（``pre_run_scripts`` / ``extra_argv``）不影响冷通道——它只拒绝
 常驻 backend（见 ``resident.ResidentSession.run`` 的 fail-loud 与
-``run_legs`` 的硬路由）。
+``run_legs`` 的硬路由）。冷通道选面由 ``Selection`` 同源投影
+（``_cold_face_argv``）：``scripts`` 多脚本精确面 GUT 不可表达 → 具名拒绝；
+``recurse`` 显式覆盖只作用于显式目录面。
 """
 
 from __future__ import annotations
@@ -25,8 +29,9 @@ from pathlib import Path
 
 from . import engine
 from .parse import (_GUT_RUN_EVIDENCE, _looks_like_godot_launch_failure,
-                    script_evidence)
-from .types import RunRequest, RunResult, UnknownIsolationModeError
+                    parse_gut_totals, script_evidence)
+from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
+                    UnknownIsolationModeError)
 from .workspace import require_import_cache
 
 def _gut_extra_args(tests_glob: str | None) -> list[str]:
@@ -53,6 +58,52 @@ def _gut_extra_args(tests_glob: str | None) -> list[str]:
         # 显式目录 glob（上方 return）语义逐字不变。
         return ["-gdir=res://tests/", "-ginclude_subdirs"]
     return [f"-gdir={gdir}"]
+
+
+def _cold_face_argv(selection) -> list[str]:
+    """``Selection`` → 冷通道 argv 投影（与常驻 req 同一选面源，定案）。
+
+    - ``tests_glob`` 面（full / 显式目录 / ``.gd`` 精确）与
+      ``_gut_extra_args`` 逐字节一致——旧外壳契约不变；
+    - ``scripts`` 非空：**单脚本**按既有 ``-gselect`` 精确词干投影（GUT 按
+      basename 过滤收集，实测精确 1 script）；**多脚本精确面 GUT
+      gut_cmdln 不可表达**（``-gtest`` 会在装满收集后仍全量跑——GUT 9.6
+      实测 251 scripts/2718 tests，不能作文件级子集）→
+      ``ColdSelectionUnsupportedError`` 具名拒绝，绝不静默跑整个
+      ``res://tests/``（精确脚本面属于常驻直驱的 ``add_script`` 通道）；
+    - ``recurse`` 显式覆盖只作用于显式目录面（``True`` 追加
+      ``-ginclude_subdirs``）；full 审计面 ``False`` 拒绝（审计面递归是
+      单源契约，静默降级会收集 0 脚本——SEE-1623 H1）；full/``.gd`` 面的
+      ``True`` 无-op（已递归/单脚本选取）。
+    """
+    if selection.scripts:
+        if len(selection.scripts) > 1:
+            raise ColdSelectionUnsupportedError(
+                f"cold channel cannot express a {len(selection.scripts)}"
+                "-script precise face (GUT gut_cmdln has no file-level "
+                "subset: -gtest expands to the full collection — GUT 9.6 "
+                "measured 251 scripts/2718 tests). Route this leg to the "
+                "resident channel (add_script precise face) or narrow the "
+                "selection to tests_glob")
+        script = selection.scripts[0]
+        if not str(script).endswith(".gd"):
+            raise ColdSelectionUnsupportedError(
+                f"cold single-script face requires a .gd path, got "
+                f"{script!r}")
+        return _gut_extra_args(str(script))
+    extra = _gut_extra_args(selection.tests_glob)
+    is_full = selection.tests_glob is None
+    is_dir = (selection.tests_glob is not None
+              and not selection.tests_glob.endswith(".gd"))
+    if selection.recurse is not None:
+        if is_full and selection.recurse is False:
+            raise ColdSelectionUnsupportedError(
+                "the full audit face is recursive by single-source contract "
+                "(SEE-1623 H1) — recurse=False would silently collect 0 "
+                "scripts; use an explicit directory face instead")
+        if is_dir and selection.recurse:
+            extra = [*extra, "-ginclude_subdirs"]
+    return extra
 
 
 def _seam_chain(request: RunRequest) -> tuple:
@@ -129,22 +180,30 @@ def _status_for(returncode: int, blob: str) -> str:
 
 
 def _final_result(request: RunRequest, r, t0: float) -> RunResult:
-    """跑完形态的结果组装：tail 组帧 + 截断前全量输出判定 + 执行账。"""
+    """跑完形态的结果组装：tail 组帧 + 截断前全量输出判定 + 执行账 +
+    GUT Run Summary 权威计数（``parse_gut_totals`` 单源；汇总块缺席 →
+    三键 None，evidence 带 ``summary_present`` 供机器对账）。"""
     tail = _frame_tail(r.stdout, r.stderr)
     blob = (r.stdout or "") + "\n" + (r.stderr or "")
     elapsed = round(time.monotonic() - t0, 6)
     status = _status_for(r.returncode, blob)
     account = (script_evidence(blob) if blob.strip()
                else {"executed": [], "pairs": [], "failing": []})
+    totals = parse_gut_totals(blob)
+    summary_present = totals["tests_ran"] is not None
     return RunResult(
         status=status, rc=r.returncode, tail=tail,
         stdout=r.stdout or "", stderr=r.stderr or "",
         elapsed_s=elapsed, transport="cold", source="text",
+        tests_ran=totals["tests_ran"],
+        pass_count=totals["pass_count"],
+        fail_count=totals["fail_count"],
         failing_tests=list(account["failing"]),
         failing_pairs=[(s, n) for s, n in account["pairs"]],
         executed_scripts=list(account["executed"]),
         evidence={"transport": "cold", "rc": r.returncode,
-                  "elapsed_s": elapsed, **account},
+                  "elapsed_s": elapsed, "summary_present": summary_present,
+                  **account},
         label=request.label,
     )
 
@@ -181,7 +240,7 @@ def run_once(request: RunRequest) -> RunResult:
     gut_fs = os.path.join(root, "addons", "gut", "gut_cmdln.gd")
     if not os.path.isfile(gut_fs):
         raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
-    extra = _gut_extra_args(request.selection.tests_glob)
+    extra = _cold_face_argv(request.selection)
     for hook in request.pre_run_scripts:
         hook()
     spawn, command, project_path, gate_cls = _seam_chain(request)

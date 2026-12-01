@@ -204,6 +204,9 @@ class FakeWorker:
         self.leg_calls = []
         self.next_leg = _leg_ok()
         self.executed = {"res://tests/a.gd", "res://tests/b.gd"}
+        # M1 输出回填面：替身默认无日志分段（与 start 前的真实会话同形）；
+        # 输出断言用例可按腿注入分段文本。
+        self.leg_segments = {}
         FakeWorker.instances.append(self)
 
     def run_leg(self, **kwargs):
@@ -213,6 +216,9 @@ class FakeWorker:
 
     def _leg_executed_scripts(self, leg):
         return set(self.executed)
+
+    def _leg_log_segment(self, leg):
+        return list(self.leg_segments.get(leg, []))
 
     def close(self):
         self.close_count += 1
@@ -550,8 +556,14 @@ class TestWorkerSessionProtocol:
         channel.subprocess = FakeSubprocessModule("subprocess")
         channel.subprocess.Popen = (
             lambda argv, **kw: FakePopen(argv, **{**kw, "write_boot": False}))
-        with pytest.raises(RuntimeError, match="boot timeout"):
-            s.start()
+        try:
+            with pytest.raises(RuntimeError, match="boot timeout"):
+                s.start()
+        finally:
+            # start() 已打开日志句柄；boot 超时路径必须不泄漏（测试卫生）
+            log_fh = getattr(s.state, "log_fh", None)
+            if log_fh is not None:
+                log_fh.close()
 
     def test_leg_roundtrip_writes_request_and_consumes_response(
             self, tmp_path, channel):

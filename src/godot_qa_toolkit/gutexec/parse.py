@@ -130,3 +130,42 @@ def script_evidence(gut_output: str) -> dict:
             "pairs": sorted([s, n] for s, n in
                             parse_failures_with_scripts(gut_output)),
             "failing": sorted(_parse_failing_tests(gut_output))}
+
+
+def parse_gut_totals(gut_output: str) -> dict:
+    """GUT Run Summary ``Totals`` 块的权威计数（SEE-1679 M2）。
+
+    真实 GUT 9.6 输出形态（M1 金样本 site1_cold_{pass,fail}.out 实测）：
+    ``Totals`` 行 + ``------`` 分隔行 + ``Tests/N``、``Passing Tests/N``、
+    ``Failing Tests/N``（0 失败时该行缺席）等键值行。返回
+    ``{"tests_ran", "pass_count", "fail_count"}``：
+
+    - ``Totals`` 块在场 → ``tests_ran``/``pass_count`` 取键值，``Failing
+      Tests`` 行缺席 = 0 失败（GUT 只在有失败时打印该行）；
+    - 块缺席（拉起失败/超时/输出截断/没跑）→ 三键 ``None``——无权威源，
+      如实缺席（调用方在 evidence 里披露 ``summary_present``）。
+    """
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    lines = [ansi.sub("", raw).replace("\r", "").strip()
+             for raw in gut_output.splitlines()]
+    out = {"tests_ran": None, "pass_count": None, "fail_count": None}
+    start = None
+    for i, ln in enumerate(lines):
+        if (ln == "Totals" and i + 1 < len(lines)
+                and lines[i + 1] and set(lines[i + 1]) == {"-"}):
+            start = i + 2  # 最后一个 Totals 块权威（单次运行只有一个）
+    if start is None:
+        return out
+    for ln in lines[start:]:
+        if not ln:
+            continue
+        m = re.match(r"^(Tests|Passing Tests|Failing Tests)\s+(\d+)$", ln)
+        if m:
+            key = {"Tests": "tests_ran", "Passing Tests": "pass_count",
+                   "Failing Tests": "fail_count"}[m.group(1)]
+            out[key] = int(m.group(2))
+        elif ln.startswith("---- "):
+            break  # 终态横幅（All tests passed / N failing tests）
+    if out["tests_ran"] is not None and out["fail_count"] is None:
+        out["fail_count"] = 0
+    return out

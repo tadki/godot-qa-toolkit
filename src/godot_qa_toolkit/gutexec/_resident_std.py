@@ -9,12 +9,18 @@ fail-loud 校验链）；权威 ``WorkerSession`` / ``WorkerLegResult`` 及其�
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from .cold import _frame_tail
 from .parse import GUT_SCRIPT_RES_PATH
 from .types import (InstrumentedLegColdOnlyError,
                     ResidentSlotRequiredError,
                     ResidentUnsupportedRequestError, RunRequest, RunResult,
                     WorkspaceMismatchError)
 from .workspace import Workspace
+
+if TYPE_CHECKING:  # LOW-3：注解引用面（运行时零导入，权威类居 resident 本体）
+    from .resident import WorkerLegResult
 
 
 class ResidentSession:
@@ -204,11 +210,18 @@ class ResidentSession:
 
         状态映射（定案失败语义表）见 ``_project_status``；
         ``executed_scripts`` 来自腿日志分段的 res:// 头集（执行账权威），
-        失败脚本只是其子集。"""
+        失败脚本只是其子集；``stdout`` / ``tail`` 回填**同分段的引擎输出**
+        （腿日志 = 引擎 stdout+stderr 合流面——worker-log 经 STDOUT 重定向，
+        不可拆分，``stderr`` 固定空串是如实形态），定案要求完整输出不得
+        固定空串。"""
         status, rc = self._project_status(leg)
+        segment = self._session._leg_log_segment(leg.leg)
+        leg_out = "\n".join(segment[1:]) if segment else ""
         return RunResult(
             status=status, rc=rc,
-            tail="",
+            tail=_frame_tail(leg_out, ""),
+            stdout=leg_out,
+            stderr="",
             elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
             transport="resident", source="structured",
             tests_ran=leg.tests_ran,

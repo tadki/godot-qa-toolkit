@@ -158,9 +158,17 @@ class TestWorkspaceContract:
 
 
 class TestHostKnobs:
-    def test_invalid_env_falls_back_to_default(self, monkeypatch):
+    def test_non_positive_env_falls_back_to_default(self, monkeypatch):
+        """env 解析成功但非正整数（0/负数）必须诚实回落缺省——不得直接
+        透传解析值。"""
+        monkeypatch.setenv(ENV_HOST_WAIT, "0")
+        monkeypatch.setenv(ENV_BAIL_CHUNK, "-3")
+        assert resolve_host_wait_ms() == DEFAULT_HOST_WAIT_MS
+        assert resolve_bail_chunk() == DEFAULT_BAIL_CHUNK
+
+    def test_non_numeric_env_falls_back_to_default(self, monkeypatch):
         monkeypatch.setenv(ENV_HOST_WAIT, "not-a-number")
-        monkeypatch.setenv(ENV_BAIL_CHUNK, "0")
+        monkeypatch.setenv(ENV_BAIL_CHUNK, "")
         assert resolve_host_wait_ms() == DEFAULT_HOST_WAIT_MS
         assert resolve_bail_chunk() == DEFAULT_BAIL_CHUNK
 

@@ -483,6 +483,29 @@ def _risk_static_block(report: dict) -> dict:
         ),
     }
 
+class PerformanceInputError(ValueError):
+    """`--performance-file` 内容不合法（非 JSON 对象 / 退役键）——
+    fail-loud 具名拒绝，CLI 边界转统一信封（§SPEC-003）。"""
+
+
+def validate_performance_input(perf_in) -> None:
+    """性能输入契约校验（§SPEC-003/B-BUG-011）：合法 JSON 非对象与退役键
+    `acceptance_cost` 都在此具名拒绝——与同参数的非 JSON 失败同位（早于
+    任何测量车道）；退役键不被静默丢弃（SEE-1624 D-n4 fail-loud 保留）。"""
+    if perf_in is None:
+        return
+    if not isinstance(perf_in, dict):
+        raise PerformanceInputError(
+            "performance input must be a JSON object — pass the "
+            "`performance` block of a prior `measure run` report "
+            f"(got {type(perf_in).__name__})")
+    if "acceptance_cost" in perf_in:
+        raise PerformanceInputError(
+            "performance input key 'acceptance_cost' is retired — "
+            "shadow/2 consumes 'gherkin_cost' (fail-loud: the retired key "
+            "is never dropped silently)")
+
+
 def run_shadow_from_paths(
     *,
     paths: list[Path],
@@ -494,6 +517,8 @@ def run_shadow_from_paths(
     performance_input: dict | None = None,
 ) -> dict:
     """CLI entry: partition paths, measure eligible files, assemble report."""
+    validate_performance_input(performance_input)
+    perf_in = performance_input or {}
     eligible, negatives = partition_sources(paths, project_root)
     measure_fn = measure or default_measure(project_root)
 
@@ -513,14 +538,6 @@ def run_shadow_from_paths(
         core_tests=core_tests,
         full_tests=full_tests,
     )
-    perf_in = performance_input or {}
-    if "acceptance_cost" in perf_in:
-        # SEE-1624 D-n4：shadow/2 消费 gherkin_cost——旧键不得被静默丢弃
-        # （旧性能文件会返回空样本而不报错 = 假绿）。
-        raise ValueError(
-            "performance input key 'acceptance_cost' is retired — "
-            "shadow/2 consumes 'gherkin_cost' (fail-loud: the retired key "
-            "is never dropped silently)")
     report["performance"] = build_performance_block(
         complexity_runs=perf_in.get(
             "complexity", {"baseline_median_s": 0.0, "head_median_s": 0.0}),

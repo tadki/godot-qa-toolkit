@@ -193,6 +193,8 @@ gqt measure scope --project-root .
   `excluded_reference_warnings`. Without `.gqt-scope.json` the generic default
   applies (`defaults_used=true`) and `unconfigured_hint` names it. A missing
   project root is a named failure (`project root not found`, exit `1`).
+  Every scope envelope carries `failures`: `[]` on success, the detail in
+  `failures[0].reason` on failure (same text as `summary.error`).
 - map-update: on success (`ok=true`, exit `0`) `summary.mode` is what the map's
   status predicted before the refresh — `create` / `increment` / `full` /
   `fresh` — with `map_path`, `already_fresh` and `fresh` alongside. `reason`
@@ -251,9 +253,17 @@ gqt measure scope --project-root .
   (`gherkin_face_missing_fingerprint_full` /
   `gherkin_rerun_surface_too_large_fallback` /
   `gherkin_arm_not_inheritable_full`) and still bumps the counter by one; a
-  full-face fallback writes the fallback code into both `mode` and `reason` and
-  resets the counter to zero (its ledger then carries only `mode` /
+  GUT-side full-face fallback writes `mode="full"` and puts the fallback code
+  only in `reason` (`hash_mismatch_fallback` / `new_prod_file_fallback` /
+  `calibration_due_fallback` / `rerun_surface_too_large_fallback`), resetting
+  the counter to zero (its ledger then carries only `mode` /
   `base_recipe_hash` / `changed_files` / `increments_since_full` / `reason`).
+  `mode` therefore takes `incremental`, `full`, or one of the three
+  arm-level codes — it is not yet a pure shape enum. The `increment` event
+  that `gqt mutation` reports in `summary.attribution.events[]` follows the
+  same contract: `mode` is the pipeline's return value and `reason` is
+  present only when the pipeline produced one (a GUT-side fallback gives
+  `mode="full"` plus its code); a normal increment has no `reason` key.
 - The fifteen `changed_files` classes are `test_changed` / `test_new` /
   `test_removed` / `test_face_changed` / `prod_changed` / `prod_new` /
   `prod_removed` / `content_changed` / `content_new` / `content_removed` /
@@ -328,6 +338,33 @@ gqt measure scope --project-root .
 ## Failure semantics
 
 - Exclusion without a reason → invalid recipe (`ok=false`).
+- **Output paths that cannot be written** are named failures, never a bare
+  traceback or a silent skip: exit `1`, one `ok=false` JSON, the target path
+  and the OS reason in the text, no traceback, and instrumentation restored
+  as on any failure path. `measure suite --out` and `measure diagnose --out`
+  write to the path as given — the parent directory is not created for you;
+  `measure run --out` and `<--out>.attribution.json` keep creating parent
+  directories, and a mkdir that fails is named the same way.
+  - `measure suite --out` → `recipe write failed: <path>: <reason>`
+    (`summary.error` equals `failures[0].reason`).
+  - `measure run --out` → `measurement report write failed: <path>: <reason>`
+    in the same flat shape.
+  - `measure run`'s other five touchpoints are raised in the measurement
+    domain and surface with `summary.measurement_error: true` and
+    `failures[0].reason = "measurement_error: <text>"`: an `--evidence-dir`
+    that cannot be created (before any measurement) → `evidence dir create
+    failed: <dir>: <reason>`; its run record and bundles → `evidence record
+    write failed: <dir>: <reason>`; `--shard-log-dir` logs → `shard log write
+    failed: <log>: <reason>`; the retained sink copies under it
+    (`<dir>/<arm>-sinks`) → `sink retention write failed: <dir>: <reason>`;
+    the `--test-attribution` artifact (written after the whole measurement,
+    before the report) → `attribution artifact write failed: <path>:
+    <reason>`.
+  - `measure diagnose --out` → progress file `diagnostic progress write
+    failed: <path>: <reason>`, leg logs `diagnostic baseline log write
+    failed: <path>: <reason>` / `diagnostic instrumented log write failed:
+    <path>: <reason>`, final report `diagnostic report write failed: <path>:
+    <reason>` (`summary.error` equals `failures[0].reason`).
 - Union validity on a dual-arm run: both arms must share source
   sha256, probe manifest and recipe_hash, differ in `run_uuid`, both be valid,
   and have different arm names; any violation → `valid=false` and
@@ -505,7 +542,8 @@ gqt measure scope --project-root .
   marks the arm invalid and discloses the residue path.
 - The W4 probe (default `aidomain_integration`) records measured wall clock
   into `performance.gherkin_probe`; `measure risk --performance-file`
-  accepts externally fed measurements.
+  accepts externally fed measurements (validated before any measurement
+  lane — see crap.md).
 - One map per project, at `.qa-cache/attribution-map.json`. Its location is
   decided by code: no flag or environment variable points the tool at another
   file, and the retired spellings `--attribution-map`, `--no-attribution-auto`,
@@ -629,7 +667,7 @@ document instead of mixing old and new rounds.
 | Argument | Default | Meaning |
 |---|---|---|
 | `--project-root <root>` | discover from CWD | Target Godot project root; explicit value wins and invalid values fail loud |
-| `--out <path>` | `./recipe.json` | Recipe JSON output path |
+| `--out <path>` | `./recipe.json` | Recipe JSON output path; the parent directory must already exist — a failed write is a named failure |
 | `--exclude <scope:entry:reason>` | repeatable | Exclude a GUT dir or acceptance feature; an empty reason fails loud |
 
 ### measure scope
@@ -661,7 +699,7 @@ they are argparse usage errors (exit `2`, no stdout JSON).
 | `<roots...>` (positional) | required | Target `.gd` roots (recursive glob); `gut_full` runs the full gutconfig face and the gherkin suite also runs, unless paused with `GQT_MEASUREMENT_GHERKIN_DISABLED=1` |
 | `--project-root <root>` | discover from roots/CWD | Project root containing `addons/gut` + `.gutconfig.json`; explicit value wins |
 | `--recipe <path>` | required | `measurement-suite/3` JSON from `gqt measure suite` |
-| `--out <path>` | required | `measurement-report/3` output JSON path |
+| `--out <path>` | required | `measurement-report/3` output JSON path (parent directories are created; a failed write is a named failure) |
 | `--baseline-failures <path>` | omitted | JSON of pre-existing un-instrumented failing `(script, test)` pairs; new failing pairs gate the arm; bare names are rejected as ambiguous |
 |  |  | Without it, the gut_full arm **lazily** acquires the baseline only when the instrumented arm observed failures (one same-face uninstrumented GUT run; green arms pay zero extra GUT); acquisition failure is fail-loud and the arm stays invalid. With `--test-attribution`, the emitted attribution map records a `baseline_failures_meta` disclosure key (`method` / `face` / `count` / `sha256` / `wall_s`) describing how that baseline was acquired; the key is carried across `measure map-update` increments and is disclosure-only (consumers do not read it). The acceptance arm is never baselined — its failures stay visible |
 | `--intolerant-tests <path>` | omitted | JSON declaring instrumentation-intolerant tests and coverage limitations; declared tests bypass failure gating by name and are disclosed as coverage blind spots |
@@ -671,9 +709,9 @@ they are argparse usage errors (exit `2`, no stdout JSON).
 | `--shard-width <n>` | 6 | gut_full parallel shard count (1 = sequential) |
 | `--gherkin-repeats <n>` | 3 | Repetition cap for the gherkin arm, used only together with `--gherkin-adaptive` (floor 1); without it the arm runs one round per shard group |
 | `--gherkin-shards <n>` | 4 | Acceptance parallel shard count |
-| `--shard-log-dir <dir>` | omitted | Retain per-shard full logs and raw sink copies |
-| `--evidence-dir <dir>` | omitted | Per-arm `coverage-evidence/2` bundle + run record output dir |
-| `--test-attribution` | off | Emit a line-primary `test-attribution/7` artifact with per-test/per-script covered lines, reverse lookup, derived file/function views, a `test_verdicts` table, `identity_collisions` disclosure and execution evidence. When off, no attribution artifact is written; while acceptance is paused the ordinary run uses the documented single-arm exit semantics. The artifact path is `<--out>.attribution.json`, decided by the tool and disclosed as `summary.attribution_map` |
+| `--shard-log-dir <dir>` | omitted | Retain per-shard full logs and raw sink copies; a dir that cannot be written fails the run by name |
+| `--evidence-dir <dir>` | omitted | Per-arm `coverage-evidence/2` bundle + run record output dir; a dir that cannot be created or written fails the run by name |
+| `--test-attribution` | off | Emit a line-primary `test-attribution/7` artifact with per-test/per-script covered lines, reverse lookup, derived file/function views, a `test_verdicts` table, `identity_collisions` disclosure and execution evidence. When off, no attribution artifact is written; while acceptance is paused the ordinary run uses the documented single-arm exit semantics. The artifact path is `<--out>.attribution.json`, decided by the tool and disclosed as `summary.attribution_map`; a failed artifact write fails the run by name |
 | `--attribution-causal` | off | Also wrap `call_deferred/create_timer` creation sites so their callbacks are attributed to the creating test; requires `--test-attribution` |
 | `--gherkin-adaptive` | off | Repeat gherkin rounds until two consecutive rounds add no new lines to the line-set union, capped at `--gherkin-repeats`; off = one round per shard group (the `gut_full` arm is always single-round) |
 | `--arms-parallel` | off | Run gut_full and acceptance arms concurrently; the timing baseline must be redefined when enabled |
@@ -707,7 +745,7 @@ For per-shard raw GUT logs, pass `--shard-log-dir <dir>` and follow the files:
 | `--project-root <root>` | discover from CWD | Target Godot project root; explicit value wins and invalid values fail loud |
 | `--recipe <path>` | required | Measurement suite JSON (verify + feature lookup) |
 | `--features <k1,k2>` | required | Comma-separated acceptance feature keys; recipe keys and requested keys (including `a+b` members) normalize non-`[A-Za-z0-9_]` characters to `_`, so `my-demo` and `my_demo` resolve identically |
-| `--out <path>` | required | Diagnostic report JSON path (progress written after each feature) |
+| `--out <path>` | required | Diagnostic report JSON path (progress written after each feature); the parent directory must already exist — a failed write is a named failure |
 | `--timeout <s>` | 480 | Per-leg GUT timeout seconds |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override |
 

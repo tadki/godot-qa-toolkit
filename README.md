@@ -171,11 +171,14 @@ its self-check JSON goes to stderr):
 
 Non-positive mutation `--budget` / `--jobs` / `--timeout` values, a
 non-positive `measure run --timeout`, and a malformed `--lines` specification
-are caller errors: exit `2`, readable stderr, no stdout JSON. Runtime input
-failures such as malformed GDScript or an unparseable performance JSON file
-instead return exit `1` with the same flat JSON envelope; `summary` names
-`error` / `reason` / `reason_detail` / `suggested_action` without leaking a
-traceback.
+are caller errors: exit `2`, readable stderr, no stdout JSON. Runtime
+failures — a malformed GDScript target, an output path that cannot be
+written, or invalid external JSON input (a snapshot of the wrong shape, a
+retired or mis-shaped key in a performance file) — instead return exit `1`
+with one flat JSON envelope (`summary.error` plus a `failures[]` entry
+naming the cause) and no traceback; some exits add named keys such as
+`reason` / `reason_detail` / `suggested_action` or `measurement_error` (see
+[`docs/contract.md`](docs/contract.md) §3).
 
 Branch only on `0` vs `!= 0`, then parse stdout to distinguish failure shapes.
 Missing JSON means the tool itself crashed — treat it as untrustworthy, not

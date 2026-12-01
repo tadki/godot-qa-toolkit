@@ -92,6 +92,22 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
   deleted** — the previous artifacts are byte-identical to before the call
   and no `*.gqt-tmp-*` file is left behind. Fix the cause (permissions,
   disk space) and rerun.
+- Recompiling a key whose existing main-tree manifest
+  (`gherkin/generated/<key>.manifest.json`) is corrupt or unreadable fails
+  before the write stage with the same single-JSON shape (`existing manifest
+  for key '<key>' is corrupt or unreadable (<exception>: <reason>) —
+  recompile with gqt gherkin compile --write to regenerate`); nothing is
+  written.
+- A private suite that cannot be created or written (project root not
+  writable, `--out-dir` read-only) is a named failure, never a bare
+  traceback: exit `1`, one `ok=false` JSON. A positional compile with
+  `--out-dir` reports `private suite dir write failed: <dir>: <reason>`. In
+  `--keys` mode the envelope carries `summary.suite_error: true` and
+  `failures[0].reason = "suite_error: <text>"` — `private suite dir create
+  failed: <dir>: <reason>` when the automatic `.gqt-run-<uuid>` directory
+  cannot be created (the half-built directory is removed first), or
+  `compile failed for <key>: …` when writing into the suite fails. Fix the
+  permissions and rerun.
 - `mutate` terminated from outside (SIGTERM / SIGKILL) mid-matrix: the
   on-disk IR is never rewritten, so it still matches the manifest's
   `ir_hash` and the next `gherkin run --key …` passes replay-check. Just

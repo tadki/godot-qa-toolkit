@@ -472,14 +472,22 @@ class TestChannelNamespaceSeam:
         with pytest.raises(AttributeError):
             _wc.nonexistent_seam
 
-    def test_registered_namespace_resolved_at_access(self, monkeypatch):
+    def test_registered_namespace_resolved_at_access(self):
+        """注册必须经 ``bind_channel_namespace`` 生效（注册函数自身被钉）：
+        注册后属性访问即时读取，重绑定即时生效；卸下后恢复原命名空间。"""
+        original = resident._channel_ns
         marker = object()
         ns = SimpleNamespace(marker=marker)
-        monkeypatch.setattr(resident, "_channel_ns", ns)
-        assert _wc.marker is marker
-        rebinding = object()
-        ns.marker = rebinding
-        assert _wc.marker is rebinding, "属性访问即时读取（补丁即时生效）"
+        resident.bind_channel_namespace(ns)
+        try:
+            assert resident._channel_ns is ns
+            assert _wc.marker is marker
+            rebinding = object()
+            ns.marker = rebinding
+            assert _wc.marker is rebinding, "属性访问即时读取（补丁即时生效）"
+        finally:
+            resident.bind_channel_namespace(original)
+        assert resident._channel_ns is original, "护栏：注册态必须可恢复"
 
 
 # ---------------------------------------------------------------- 会话协议

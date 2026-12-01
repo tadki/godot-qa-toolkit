@@ -281,4 +281,87 @@ class TestRegistryDiffOutWriteFailure:
         _assert_named_failure(rc, captured, "measure.registry-diff",
                               "diff.json")
 
+class TestRiskPerformanceInput:
+    """§SPEC-003（B-BUG-011 + 同类）：risk 性能输入非法 → 信封承载，
+    拒绝点与同参数非 JSON 失败同位（早于测量车道）。"""
 
+    def _risk_argv(self, tmp_path, perf: Path) -> list[str]:
+        project = _make_project(tmp_path / "proj")
+        return ["measure", "risk", "src_game/calc.gd",
+                "--project-root", str(project),
+                "--report", str(tmp_path / "r.json"),
+                "--performance-file", str(perf), "--skip-measure"]
+
+    def test_retired_key_named_envelope(self, tmp_path, capsys):
+        """B-053b：退役键仍是失败（fail-loud 保留），只换信封载体。"""
+        perf = tmp_path / "perf-legacy.json"
+        perf.write_text('{"acceptance_cost": 1.0}\n', encoding="utf-8")
+        rc, captured = _run_cli(capsys, self._risk_argv(tmp_path, perf))
+        doc = _assert_named_failure(rc, captured, "measure.risk")
+        reason = doc["failures"][0]["reason"]
+        assert "acceptance_cost" in reason
+        assert "retired" in reason
+        assert "never dropped silently" in reason
+
+    def test_retired_key_rejected_before_measurement_lanes(
+            self, tmp_path, capsys, monkeypatch):
+        """退役键拒绝必须早于任何测量车道：车道函数被钉哨兵，若被调用
+        即哨兵抛错——拒绝发生意味着哨兵从未触发。"""
+        from godot_qa_toolkit.risk import shadow as shadow_mod
+
+        def _no_lane(*a, **k):
+            raise AssertionError("measurement lane must not run for a "
+                                 "retired performance key")
+        perf = tmp_path / "perf-legacy.json"
+        perf.write_text('{"acceptance_cost": 1.0}\n', encoding="utf-8")
+        project = _make_project(tmp_path / "proj")
+        monkeypatch.setattr(shadow_mod, "default_measure",
+                            lambda root: _no_lane)
+        argv = ["measure", "risk", "src_game/calc.gd",
+                "--project-root", str(project),
+                "--report", str(tmp_path / "r.json"),
+                "--performance-file", str(perf)]
+        rc, captured = _run_cli(capsys, argv)
+        _assert_named_failure(rc, captured, "measure.risk")
+
+    def test_non_object_json_named(self, tmp_path, capsys):
+        """§SPEC-007 已知同类点：合法 JSON 但非对象 → 具名信封，
+        不再裸 AttributeError。"""
+        perf = tmp_path / "perf-list.json"
+        perf.write_text("[1, 2]\n", encoding="utf-8")
+        rc, captured = _run_cli(capsys, self._risk_argv(tmp_path, perf))
+        doc = _assert_named_failure(rc, captured, "measure.risk")
+        assert "JSON object" in doc["failures"][0]["reason"]
+
+    def test_non_json_named_unchanged(self, tmp_path, capsys):
+        """B-053c 对照：非 JSON 的具名信封保持。"""
+        perf = tmp_path / "perf-bad.json"
+        perf.write_text("not json at all\n", encoding="utf-8")
+        rc, captured = _run_cli(capsys, self._risk_argv(tmp_path, perf))
+        _assert_named_failure(rc, captured, "measure.risk",
+                              "performance_file_unparseable")
+
+    def test_report_write_failure_named_unchanged(self, tmp_path, capsys):
+        """§SPEC-021 对照：risk --report 写失败的具名信封保持。"""
+        project = _make_project(tmp_path / "proj")
+        rc, captured = _run_cli(capsys, [
+            "measure", "risk", "src_game/calc.gd",
+            "--project-root", str(project),
+            "--report", str(tmp_path / "nodir" / "shadow.json"),
+            "--skip-measure"])
+        _assert_named_failure(rc, captured, "measure.risk", "shadow.json")
+
+    def test_valid_performance_file_success_unchanged(
+            self, tmp_path, capsys):
+        """B-053 对照：合法 gherkin_cost 性能文件成功路径不变。"""
+        project = _make_project(tmp_path / "proj")
+        perf = tmp_path / "perf-ok.json"
+        perf.write_text('{"gherkin_cost": {"median_s": 1.0}}\n',
+                        encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "risk", "src_game/calc.gd",
+            "--project-root", str(project),
+            "--report", str(tmp_path / "r.json"),
+            "--performance-file", str(perf), "--skip-measure"])
+        assert rc == 0
+        assert json.loads(captured.out)["ok"] is True

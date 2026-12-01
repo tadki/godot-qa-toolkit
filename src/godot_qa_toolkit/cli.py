@@ -1185,6 +1185,16 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
     _perf_err, performance_input = _load_performance_input(args)
     if _perf_err is not None:
         return _emit(_perf_err)
+    from .risk.shadow import PerformanceInputError, validate_performance_input
+    try:
+        validate_performance_input(performance_input)
+    except PerformanceInputError as e:
+        # §SPEC-003（B-BUG-011）：退役键 / 非对象与同参数的非 JSON 失败
+        # 同位具名拒绝（早于 map 预温与任何测量车道），fail-loud 保留。
+        msg = str(e)
+        return _emit({"tool": "measure.risk", "ok": False,
+                      "summary": {"error": msg},
+                      "failures": [{"reason": msg}]})
     # SEE-1605 §SPEC-001：首触 auto 生成须一次覆盖全部请求文件的首层目录——
     # 逐车道各自续新只绑定当前文件目录，跨目录文件会退化为逐车道增量
     # （virgin 上即 QA 实测的静默落空）。预温（契约 refresh）生成失败 =

@@ -1154,14 +1154,32 @@ def _attribution_causal_meta(causal: bool,
 
 def _attribution_write_artifact(artifact: dict,
                                 attribution_out: str | None) -> str | None:
-    """产物落盘（attribution_out 非空时）；返回披露路径。"""
+    """产物落盘（attribution_out 非空时）；返回披露路径。落盘失败
+    （目标是目录 / 父路径是普通文件 / 父不可写 / 悬空 symlink）转
+    MeasurementError——SEE-1666 §SPEC-007（QA 复验扩圈）：该产物写于
+    整轮测量之后、报告落盘之前，失败必须具名，不裸 OSError。"""
     if not attribution_out:
         return None
+    from .backup import MeasurementError
+
     out_p = Path(attribution_out)
-    out_p.parent.mkdir(parents=True, exist_ok=True)
-    out_p.write_text(
-        json.dumps(artifact, ensure_ascii=False, indent=2),
-        encoding="utf-8")
+    if out_p.is_symlink():
+        # SEE-1666 §SPEC-007（QA 复验目标3 形态）：输出路径是符号链接
+        # （含悬空）一律具名拒绝、不穿透写——与 §SPEC-019 HIGH-2 的
+        # symlink 逃逸防线同语义（write 会跟随悬空 symlink 在指向处
+        # 建文件，物理"成功"但写逃逸出调用方意图路径）。
+        raise MeasurementError(
+            f"attribution artifact write failed: {out_p}: refusing to "
+            f"write through a symlink — output paths must not be "
+            f"symlinks")
+    try:
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(
+            json.dumps(artifact, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+    except OSError as e:
+        raise MeasurementError(
+            f"attribution artifact write failed: {out_p}: {e}") from e
     return str(out_p)
 
 

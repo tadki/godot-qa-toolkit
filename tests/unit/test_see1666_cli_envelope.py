@@ -853,3 +853,115 @@ class TestCompileKeysAutoSuiteDir:
             _os.chmod(ro, 0o755)
         assert "private suite dir create failed" in str(ei.value)
         assert ".gqt-run-" in str(ei.value)
+
+
+class TestMeasureRunPathTouchPoints:
+    """§SPEC-007（QA 定向复验 F4 + 扩圈）：`measure run` 三个输出路径
+    在域层触点上的路径形态注入——建不出/写不进一律具名域错误
+    （MeasurementError，带目标路径与原因），不再裸 OSError。触点：
+    ① stage 级 evidence 目录创建（orchestrator `_measure_stage`）；
+    ② `--shard-log-dir` 的 sink 留存副本（shadowio `_read_hits_merged`
+    的 retain_dir）；③ `--test-attribution` 产物
+    （`_attribution_write_artifact`，`<--out>.attribution.json`）。"""
+
+    def test_evidence_dir_stage_touch_point_named(
+            self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.measurement import orchestrator
+        from godot_qa_toolkit.measurement.backup import MeasurementError
+
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a directory\n", encoding="utf-8")
+        monkeypatch.setattr(orchestrator, "_prepare_targets",
+                            lambda *a, **k: {"prepared": {},
+                                             "unmeasured": [],
+                                             "causal_sites": []})
+        monkeypatch.setattr(orchestrator, "_scope_complete",
+                            lambda *a, **k: True)
+        with pytest.raises(MeasurementError) as ei:
+            orchestrator._measure_stage(
+                tmp_path, [], "recipe-hash", False, False, False,
+                str(blocker), [])
+        assert str(blocker) in str(ei.value), str(ei.value)
+
+    def test_sink_retain_touch_point_named(self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.measurement import shadowio
+        from godot_qa_toolkit.measurement.backup import MeasurementError, \
+            file_key8
+
+        sink_dir = tmp_path / "xdg_user"
+        sink_dir.mkdir()
+        monkeypatch.setattr(shadowio, "_project_name", lambda root: "proj")
+        monkeypatch.setattr(shadowio, "_shard_user_dir",
+                            lambda xdg, proj: sink_dir)
+        key8 = file_key8("src_game/calc.gd")
+        (sink_dir / f"qa-coverage-hits-u1-123-{key8}.txt").write_text(
+            "0\n3\n", encoding="utf-8")
+        retain = tmp_path / "blocker"
+        retain.write_text("not a directory\n", encoding="utf-8")
+        with pytest.raises(MeasurementError) as ei:
+            shadowio._read_hits_merged(
+                tmp_path, "u1", "src_game/calc.gd", [0, 1, 2, 3],
+                [str(tmp_path / "xdg")], retain_dir=retain, consume=True)
+        assert str(retain) in str(ei.value), str(ei.value)
+
+    def test_attribution_artifact_touch_point_named(self, tmp_path):
+        from godot_qa_toolkit.measurement import attribution
+        from godot_qa_toolkit.measurement.backup import MeasurementError
+
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a directory\n", encoding="utf-8")
+        target = blocker / "r.json.attribution.json"
+        with pytest.raises(MeasurementError) as ei:
+            attribution._attribution_write_artifact({"probe": 1},
+                                                    str(target))
+        assert str(target) in str(ei.value), str(ei.value)
+
+    def test_attribution_artifact_control_creates_parents(self, tmp_path):
+        from godot_qa_toolkit.measurement import attribution
+
+        target = tmp_path / "a" / "b" / "r.json.attribution.json"
+        out = attribution._attribution_write_artifact({"probe": 1},
+                                                      str(target))
+        assert out == str(target) and target.is_file()
+
+
+class TestCreateSuiteDirMarkerFailureNoResidue:
+    """§SPEC-007（QA O2，LOW）：私有套件目录建成但所有权标记写失败时，
+    失败前回收刚建的目录（半建的未标记目录不得残留——`_cleanup_suite_dir`
+    会把它判 kept-caller-owned 而永久遗留）。"""
+
+    def test_marker_failure_leaves_no_dir(self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.gherkin.suite import SUITE_OWNER_MARKER, \
+            SuiteError, create_suite_dir
+
+        root = tmp_path / "proj"
+        gen = root / "gherkin" / "generated"
+        gen.mkdir(parents=True)
+        real_write = Path.write_text
+
+        def failing_write(self, *a, **k):
+            if self.name == SUITE_OWNER_MARKER:
+                raise OSError(28, "No space left on device")
+            return real_write(self, *a, **k)
+
+        monkeypatch.setattr(Path, "write_text", failing_write)
+        with pytest.raises(SuiteError) as ei:
+            create_suite_dir(root)
+        assert "private suite dir create failed" in str(ei.value)
+        leftover = sorted(p.name for p in gen.glob(".gqt-run-*"))
+        assert leftover == [], leftover
+
+    def test_attribution_artifact_dangling_symlink_named(self, tmp_path):
+        """QA 复验目标3 形态：目标是悬空符号链接 → 具名拒绝，不穿透
+        symlink 写（§SPEC-019 symlink 逃逸防线同语义）。"""
+        from godot_qa_toolkit.measurement import attribution
+        from godot_qa_toolkit.measurement.backup import MeasurementError
+
+        target = tmp_path / "tgt.attribution.json"
+        target.symlink_to(tmp_path / "nowhere")
+        with pytest.raises(MeasurementError) as ei:
+            attribution._attribution_write_artifact({"probe": 1},
+                                                    str(target))
+        assert str(target) in str(ei.value), str(ei.value)
+        assert "symlink" in str(ei.value)
+        assert not (tmp_path / "nowhere").exists(), "不得穿透悬空 symlink 写"

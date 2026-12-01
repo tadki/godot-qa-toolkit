@@ -544,7 +544,15 @@ def _measure_stage(root, target_files, recipe_hash, block_compress,
     t_gated = time.monotonic()
     evidence_dir = evidence_dir_for(evidence_out) if evidence_out else None
     if evidence_dir is not None:
-        evidence_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            evidence_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            # SEE-1666 §SPEC-007（QA F4）：--evidence-dir 建不出目录（路径
+            # 是普通文件 / 中间是文件 / 父不可写 / 悬空 symlink）在测量
+            # 开始前即失败——具名 MeasurementError 经 CLI 既有
+            # measurement_error 出口走统一信封，不裸 OSError。
+            raise MeasurementError(
+                f"evidence dir create failed: {evidence_dir}: {e}") from e
     recovered = _recover_stale_backups(root)
     # SEE-1665 §SPEC-011②：扫描面 = 项目生产面 ∪ 本次改写面——改写面是
     # roots 下全部 `.gd`（`_gd_targets_under_roots`，不看范围规则），隐藏

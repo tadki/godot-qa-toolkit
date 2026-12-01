@@ -1,6 +1,7 @@
 """SEE-1606 §SPEC-P3 — 脚本粒度 kill 即退（对齐 Stryker `disableBail=false`）。
 
-单一出处面：
+单一出处面（M3 起宿主协议常量/旋钮挪住 ``gutexec.host_gd``，本模块
+再导出；kill 即退语义面仍在此）：
 - 开关解析（CLI `--no-kill-bail` / env `GQT_MUTATION_KILL_BAIL`）；默认开启，
   对齐 Stryker 默认 bail（"aborts a unit test run for a mutant as soon as one
   test fails"）。
@@ -22,46 +23,28 @@ from pathlib import Path
 
 ENV_KILL_BAIL = "GQT_MUTATION_KILL_BAIL"
 SELECT_ROOT = ".gqt-attr-select"  # 与 truth_select.SELECT_ROOT 同值（字符串面）
-BAIL_MARKER = "GQT_KILL_BAIL"
-DIRECT_SCRIPTS_MARKER = "GQT_DIRECT_SCRIPTS"
-# SEE-1606 §SPEC-P2-R1：基线红测试物理跳过 marker（宿主从 collector 移除
-# 红测试后打点；Python 分类侧据此区分「干净批次」与「跑过但不算」）。
-SKIP_RED_MARKER = "GQT_SKIP_RED"
-# SEE-1610 §SPEC-IMPL：test 级 allowlist 过滤 marker（宿主物理保留
-# allowlist 命中测试后打点；kept/removed/whole 供 §SPEC-JSON 披露对账）。
-TEST_FACE_MARKER = "GQT_TEST_FACE"
-
-# 顺序执行 chunk 大小：性能门实测（SEE-1606 DoD）——per-script 逐脚本调
-# 用 `_test_the_scripts([i])` 的固定开销 ~0.46s/次，286 脚本宽面幸存腿
-# 210.9s vs 现状 78.5s（2.69×）不达标；C=32 时幸存腿开销 ≈ (N/C)×0.46
-# （286→9 次 ≈ +5%，落 A/A 噪声带内），被杀腿至多多跑 C-1 个脚本。
-KILL_BAIL_CHUNK = 32
-DEFAULT_BAIL_CHUNK = KILL_BAIL_CHUNK
-ENV_BAIL_CHUNK = "GQT_MUTATION_BAIL_CHUNK"
-
-# SEE-1615 §SPEC-HANG：直驱宿主挂起守卫（脚本清单不可加载 fail-fast +
-# chunk 等待上限有界）。等待上限 env 可配，默认 120s——600s 级等待等于
-# 实际挂起（KOL 实测腿内 GUT 正常 2s；不可加载脚本时 end_run 永不发射）。
-ENV_HOST_WAIT = "GQT_MUTATION_HOST_WAIT_MS"
-DEFAULT_HOST_WAIT_MS = 120000
-SCRIPTS_FAIL_MARKER = "GQT_DIRECT_SCRIPTS_FAIL"
-HOST_HUNG_MARKER = "GQT_HOST_HUNG"
+# 宿主↔Python marker 契约与顺序执行旋钮（chunk 大小、等待上限）是宿主
+# GDScript 脚本的协议词汇，定义体物理迁至叶包 ``gutexec.host_gd``（SEE-1679
+# M3 零行为抽取）；本模块按名再导出，``killbail.*`` 旧命名空间与值不变。
+from ..gutexec.host_gd import (  # noqa: E402,F401 — 协议单源再导出
+    BAIL_MARKER,
+    DEFAULT_BAIL_CHUNK,
+    DEFAULT_HOST_WAIT_MS,
+    DIRECT_SCRIPTS_MARKER,
+    ENV_BAIL_CHUNK,
+    ENV_HOST_WAIT,
+    HOST_HUNG_MARKER,
+    KILL_BAIL_CHUNK,
+    SCRIPTS_FAIL_MARKER,
+    SKIP_RED_MARKER,
+    TEST_FACE_MARKER,
+    resolve_bail_chunk,
+    resolve_host_wait_ms,
+)
 
 _SCRIPTS_FAIL_RE = re.compile(rf"{SCRIPTS_FAIL_MARKER} path=(\S+)")
 _HOST_HUNG_RE = re.compile(
     rf"{HOST_HUNG_MARKER} waited_ms=(\d+) scripts_run=(\d+)/(\d+)")
-
-
-def resolve_host_wait_ms(flag: int | None = None) -> int:
-    """直驱宿主 chunk 等待上限：显式 > env 正整数 > 默认 120s。"""
-    if flag is not None and int(flag) > 0:
-        return int(flag)
-    raw = os.environ.get(ENV_HOST_WAIT, "").strip()
-    try:
-        v = int(raw)
-        return v if v > 0 else DEFAULT_HOST_WAIT_MS
-    except (TypeError, ValueError):
-        return DEFAULT_HOST_WAIT_MS
 
 
 def parse_scripts_fail_marker(tail: str) -> "dict | None":
@@ -96,18 +79,6 @@ def resolve_test_order(flag: bool | None = None) -> bool:
     if raw:
         return raw not in (*_OFF_VALUES, "off")
     return _TEST_ORDER_DEFAULT
-
-
-def resolve_bail_chunk(flag: int | None = None) -> int:
-    """顺序执行 chunk 大小：显式 > env 正整数 > 默认 32（非法值诚实回落）。"""
-    if flag is not None and int(flag) > 0:
-        return int(flag)
-    raw = os.environ.get(ENV_BAIL_CHUNK, "").strip()
-    try:
-        v = int(raw)
-        return v if v > 0 else DEFAULT_BAIL_CHUNK
-    except (TypeError, ValueError):
-        return DEFAULT_BAIL_CHUNK
 
 
 def order_scripts_by_history(scripts: list[str],

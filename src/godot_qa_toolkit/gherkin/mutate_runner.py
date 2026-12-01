@@ -14,10 +14,11 @@ summary 机器导出：`exempt_cases` == 源 .feature 内 `# mutation: exempt`
 指令行数（per-scenario 去重），`exempt_results` 逐 case 具名披露（V4）。
 
 双通道（差分对照验收，§SPEC-1426-14）：
-- batch（缺省）：逐 mutant 写临时变异 IR（磁盘 IR 每轮恢复）→ 一次性
-  headless GUT 子进程，跑完即弃。
+- batch（缺省）：逐 mutant 把变异 IR 写进 `.qa-cache` 下的临时副本，经
+  GQT_GHERKIN_IR_OVERRIDE 投喂（磁盘 IR 全程零改写）→ 一次性 headless
+  GUT 子进程，跑完即弃。
 - --worker：真常驻通道——compile 产出的 worker 生成物
-  （gherkin/generated/gherkin_worker.gd，受先清空再生成管辖）以
+  （gherkin/generated/gherkin_worker.gd，每次 compile 与其余产物同批原子重写）以
   stdin NDJSON 循环消费变异 IR（IR 走文件通道传递，磁盘零改写），
   每 mutant 结束硬纪律：释放全部 testing_api 实例 + 重建（reload）+
   自检探针断言复位，不符即 run_error。

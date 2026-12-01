@@ -177,15 +177,22 @@ func _run_leg(req: Dictionary) -> void:
 				req.get("skip_red_tests", []))
 			resp["allow"] = allow_out2
 			# SEE-1615 §SPEC-EVWAIT：事件等待 + 一次性超时事件（无轮询）
+			# §SPEC-021：目录面上限吃 req.dir_wait_ms（旧协议缺省回退 60s
+			# 保留），由 Python 侧与会话超时同源派生下发；超线回传具名证据
+			# （dir_capped + 实际上限值），end 与 cap 同帧时 end 优先
+			# （on_end 先置位——cap 证据只在 gut_ran=false 时参与判定）。
 			var done := {"end": false}
+			var capped := {"hit": false}
+			var dir_wait_ms := int(req.get("dir_wait_ms", 60000))
 			# on_end 由 end_run 发射栈内调用——经 Object.call_deferred 推迟
 			# 出派发栈（同 directdrive；Signal 无 call_deferred 成员）
 			var on_end := func() -> void:
 				done["end"] = true
 				call_deferred("_finish_leg", true)
 			gut.end_run.connect(on_end)
-			var cap := create_timer(60.0)
+			var cap := create_timer(float(dir_wait_ms) / 1000.0)
 			var on_cap := func() -> void:
+				capped["hit"] = true
 				call_deferred("_finish_leg", false)
 			cap.timeout.connect(on_cap)
 			gut.test_scripts()
@@ -193,6 +200,9 @@ func _run_leg(req: Dictionary) -> void:
 			gut.end_run.disconnect(on_end)
 			cap.timeout.disconnect(on_cap)
 			resp["gut_ran"] = done["end"]
+			if capped["hit"]:
+				resp["dir_capped"] = true
+				resp["dir_wait_ms"] = dir_wait_ms
 			resp["pass"] = gut.get_pass_count()
 			resp["fail"] = gut.get_fail_count()
 			# SEE-1623 H1：0 收集（-gdir 不递归等形态）时 end_run 照常
@@ -380,6 +390,8 @@ class WorkerLegResult:
     source_sha: dict[str, str] = field(default_factory=dict)
     autoload_in_closure: list[str] = field(default_factory=list)
     gut_ran: bool = False
+    dir_capped: bool = False
+    dir_wait_ms: int | None = None
     pass_count: int = 0
     fail_count: int = 0
     tests_ran: int | None = None
@@ -459,9 +471,9 @@ class WorkerSession:
         env_extra, _ = mutant_env(str(work / "placeholder.json"), user_dir)
         env.update(env_extra or {})
         env.update(self.env_extra)
-        gate = _wc.GlobalGodotGate(self.project_root)
-        gate.__enter__()
-        self.state.gate_ctx = gate
+        # §SPEC-018：会话级占槽取消——持槽窗口收窄到腿执行期（每腿持槽见
+        # run_leg；spawn 与 boot 落在腿窗口内）。state.gate_ctx 保留给
+        # close() 的兼容出口（每腿形态下恒为 None）。
         # 每个会话一次性 spawn（定案：进程每 run 启动一次）
         argv = [self.godot_bin or self._godot_command(), "--headless",
                 "--path", self._project_path(), "-s",
@@ -504,17 +516,22 @@ class WorkerSession:
             _wc.time.sleep(0.01)
         raise RuntimeError(f"worker boot timeout after {timeout_s}s")
 
+    def _stop_engine(self) -> None:
+        """引擎停止序列（stop → wait(10s) → kill）：close 与腿超时路径
+        共用同一顺序（§SPEC-018：放槽前引擎必须已停）。"""
+        work = Path(self.slot_root) / WORKER_DIRNAME
+        if work.is_dir():
+            (work / "stop").write_text("1", encoding="utf-8")
+        if self.state.proc is not None:
+            try:
+                self.state.proc.wait(timeout=10)
+            except _wc.subprocess.TimeoutExpired:
+                self.state.proc.kill()
+                self.state.proc.wait(timeout=5)
+
     def close(self) -> None:
         try:
-            work = Path(self.slot_root) / WORKER_DIRNAME
-            if work.is_dir():
-                (work / "stop").write_text("1", encoding="utf-8")
-            if self.state.proc is not None:
-                try:
-                    self.state.proc.wait(timeout=10)
-                except _wc.subprocess.TimeoutExpired:
-                    self.state.proc.kill()
-                    self.state.proc.wait(timeout=5)
+            self._stop_engine()
         finally:
             try:
                 if getattr(self.state, "log_fh", None) is not None:
@@ -551,6 +568,14 @@ class WorkerSession:
             self._dir_recurse_cache = cached
         return cached
 
+    def _dir_face_cap_ms(self) -> int:
+        """§SPEC-021：目录面上限（ms）与会话超时同源——宿主上限严格小于
+        Python 等腿截止（leg_timeout_s，即 --timeout 与自适应派生的下发
+        值），留 max(5s, 10%) 余量，保证超线由宿主具名报告（dir_capped
+        证据）而不是被 response timeout 的会话致命抢走。"""
+        grace = max(5, int(self.leg_timeout_s) // 10)
+        return max(1, int(self.leg_timeout_s) - grace) * 1000
+
     def run_leg(self, leg: int, target_res: str, mutant_sha256: str,
                 closure: list[str], tests_glob: str | None,
                 tests_scripts: list[str] | None = None,
@@ -562,7 +587,37 @@ class WorkerSession:
 
         tests_scripts 在场（SEE-1606 §SPEC-P3 路线 A）= 脚本顺序执行 +
         新增失败早停；缺席 = 既有单次 add_directory/test_scripts 形态。
+
+        §SPEC-018：本条腿执行期间持真实仓根槽（含惰性 spawn 与 boot），
+        空闲让出；释放前确保这条腿的引擎已停——超时路径与任何异常路径
+        都先 stop/kill 再放槽，引擎不得在闸外继续跑。同一执行上下文
+        （会话）任一时刻至多一条腿在跑，即至多占 1 槽。
         """
+        gate = _wc.GlobalGodotGate(self.project_root)
+        gate.__enter__()
+        try:
+            return self._run_leg_gated(
+                leg, target_res, mutant_sha256, closure, tests_glob,
+                tests_scripts=tests_scripts,
+                baseline_failures=baseline_failures,
+                skip_red_tests=skip_red_tests, allow_tests=allow_tests)
+        except BaseException:
+            # 放槽前先停引擎（启动失败/腿中异常等非常规路径——常规超时
+            # 路径在 _run_leg_gated 内自停）。拆异常不得掩盖原始异常。
+            try:
+                self._stop_engine()
+            except Exception:
+                pass
+            raise
+        finally:
+            gate.__exit__(None, None, None)
+
+    def _run_leg_gated(self, leg: int, target_res: str, mutant_sha256: str,
+                       closure: list[str], tests_glob: str | None, *,
+                       tests_scripts: list[str] | None,
+                       baseline_failures: list[str] | None,
+                       skip_red_tests: list[tuple[str, str]] | None,
+                       allow_tests: list | None) -> WorkerLegResult:
         if not self.dead:
             self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
         if self.dead:
@@ -589,6 +644,10 @@ class WorkerSession:
             req["bail_chunk"] = resolve_bail_chunk()
             # SEE-1615 §SPEC-HANG：宿主 chunk 等待上限（有界，默认 120s）
             req["host_wait_ms"] = resolve_host_wait_ms()
+        # §SPEC-021：目录面上限与会话超时同源（--timeout / 自适应派生经
+        # leg_timeout_s 下发，不新增旗标）；脚本清单面的 host_wait_ms 通道
+        # 不动（宿主脚本面分支忽略本键）。
+        req["dir_wait_ms"] = self._dir_face_cap_ms()
         # §SPEC-P2-R1/D2：红测试物理跳过（脚本+名定位）与 bail/清单无关。
         req["skip_red_tests"] = [list(p) for p in (skip_red_tests or [])]
         # SEE-1610 §SPEC-IMPL：test 级 allowlist（[script, name]/[script, "*"]）。
@@ -604,6 +663,9 @@ class WorkerSession:
         if resp is None:
             self._mark_dead(f"leg {leg} response timeout after "
                             f"{self.leg_timeout_s}s (worker hang unrecoverable)")
+            # §SPEC-018：超时腿的引擎仍挂着本腿——必须先停再放槽（与
+            # close 同序），否则引擎在闸外继续跑。
+            self._stop_engine()
             return WorkerLegResult(leg=leg, fatal=True,
                                    fatal_reason=self.dead_reason)
         result = self._interpret(leg, resp)
@@ -646,6 +708,8 @@ class WorkerSession:
                         (resp.get("source_sha") or {}).items()},
             autoload_in_closure=list(resp.get("autoload_in_closure") or []),
             gut_ran=bool(resp.get("gut_ran")),
+            dir_capped=bool(resp.get("dir_capped")),
+            dir_wait_ms=(_int_or_none(resp.get("dir_wait_ms"))),
             pass_count=int(resp.get("pass", 0)),
             fail_count=int(resp.get("fail", 0)),
             tests_ran=_int_or_none(resp.get("tests_ran")),

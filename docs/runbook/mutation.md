@@ -328,6 +328,25 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   600s cap) or `narrow_face` (at/over the cap — `--select full` runs the whole
   GUT suite, so switch to `--select line|fn` or a `--lines`/`--mutation`
   caliper face instead of re-running with the same timeout).
+- **Abort shape (isolation provisioning, SEE-1674 §SPEC-019)**: when the
+  one-off `user://` isolation directory for mutant legs cannot be created, the
+  run aborts by name instead of falling back to the shared `user://`:
+  `summary.{file, run_error: true, error}` with
+  `error="user:// isolation provisioning failed — mutation data untrustworthy"`,
+  `failures[0].reason` starting with `user:// isolation provisioning failed:`,
+  exit `1`, and no mutant verdicts. Both call sites fail before the leg's
+  engine is launched: nothing runs after the failure point and no cfg temp
+  file is left behind. It is a different named cause from
+  `shadow slot provisioning failed`. Only mutant legs (cold and resident) get
+  the one-off directory; the uninstrumented baseline leg and the prepare chain
+  (import, map build) keep using the caller's `user://`.
+- **Worker directory-face host cap (SEE-1674 §SPEC-021)**: a directory-face
+  worker leg that runs past the host cap is a `timeout` verdict — the same
+  tier as a cold-channel leg timeout, counted by the ok gate and by
+  `timeout_streak`. Its reason reads
+  `worker leg directory-face wait exceeded the configured host cap (<N> ms, derived from the session leg timeout) …`.
+  A worker leg with `gut_ran=false` and no cap evidence is still `run_error`
+  (`worker leg: no GUT run stream …`).
 - **Kill = newly-failing test-name set relative to the baseline failure set**
   (taken from the map's `test_verdicts` by default, or from a measured cold
   baseline with `GQT_MUTATION_BASELINE_SOURCE=cold`), never the GUT
@@ -367,6 +386,17 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   machine-readable `farm` reason (`warm_reused` / `freshness_ambiguity` /
   `generated_dirs_missing` / `proof_drift_rebuild` / …). A four-level beacon
   proves the engine actually executed the mutant.
+- Cross-process slot gate (SEE-1400; SEE-1674 §SPEC-018): mutation's GUT legs
+  (baseline, per-mutant cold legs, and every resident-worker leg) and
+  coverage take a flock slot from `.qa-cache/gqt-godot-slots/` under their
+  anchor root. Capacity is `GQT_GLOBAL_GODOT_SLOTS` (default `max(2, cpu//2)`),
+  and waiting for a slot is not counted against `--timeout`. The resident
+  worker session holds a slot only while a leg runs — spawn and boot included
+  — and yields it when idle; before releasing it stops that leg's engine, so a
+  timed-out or failed leg never keeps an engine running outside the gate.
+  Cold mutant legs, canary cold legs and cold reruns anchor on the real
+  project root, as does the worker session, so two gqt processes working on
+  the same project share one capacity. One session holds at most one slot.
 - Coverage prefilter resolves in order: persisted `/2` projection → live
   projection from the fresh `/7` map. The projection uses the scripts carried
   by the actual `tests_glob`; it adds no second instrumentation or GUT run.
@@ -404,10 +434,21 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   arms. Dynamic/non-literal/asymmetric forms are retained. Pruning happens
   after stable-id assignment, so retained ids do not shift.
 - Direct-drive and worker `end_run` waits use signals plus a one-shot timeout,
-  with deferred coroutine resumption; direct-drive defaults to 120s and the
-  worker fallback wait to 60s. Main-loop guards use one 100ms timeout. The only
-  remaining host poll is the worker's 10ms req/STOP filesystem rendezvous,
-  which has no one-shot filesystem event API.
+  with deferred coroutine resumption. On the script-list face (materialized
+  selection dirs / single scripts, kill-bail active) both hosts bound the
+  `end_run` wait with `host_wait_ms`: 120s by default, overridden by
+  `GQT_MUTATION_HOST_WAIT_MS`.
+  The worker's directory-face cap (`--select full`, an explicit
+  `--tests <dir>`, and any other leg sent without a script list) is no longer
+  a fixed 60s. It is derived from the session leg timeout
+  (`max(60, adaptive_timeout_s)`) as `leg timeout − max(5s, 10% of it)` and
+  sent to the host as `dir_wait_ms`: 540s at the default `--timeout 600`,
+  54s at `--timeout 60`. No flag was added. The host cap sits strictly inside
+  the Python leg deadline, so an over-cap leg is reported by the host as a
+  named `timeout` instead of being taken by the session-fatal response
+  timeout (see Failure semantics). Main-loop guards use one 100ms timeout.
+  The only remaining host poll is the worker's 10ms req/STOP filesystem
+  rendezvous, which has no one-shot filesystem event API.
 
 ## Command reference (aligned with the current `--help` output)
 
@@ -418,7 +459,7 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
 | `<files...>` (positional) | git diff HEAD when omitted | `.gd` files, or one compact `<file>.gd#<lines>` address; omitted = tracked changes plus untracked `.gd` files, excluding hidden/tool/vendor paths |
 | `--project-root <root>` | discover from target/CWD | Project root containing `addons/gut/`; explicit value wins and invalid values fail loud |
 | `--budget <n>` | 50 | Max mutants (must be ≥1); with diff reuse present, counted on the post-diff retry set (order-preserving truncation). Zero or negative values are usage errors: exit `2`, readable stderr, no stdout JSON |
-| `--timeout <s>` | 600 | Single GUT wall-clock limit (must be ≥1); default equals the budget cap so autoload-scale file-union faces (~77s measured on KOL) no longer trip the cold-source baseline-snapshot timeout and its documented serial downgrade (the default map source runs no baseline). Zero or negative values are usage errors: exit `2`, no stdout JSON |
+| `--timeout <s>` | 600 | Single GUT wall-clock limit (must be ≥1); default equals the budget cap so autoload-scale file-union faces (~77s measured on KOL) no longer trip the cold-source baseline-snapshot timeout and its documented serial downgrade (the default map source runs no baseline). Zero or negative values are usage errors: exit `2`, no stdout JSON. The value also sets the resident worker's directory-face host cap: cap = `leg timeout − max(5s, 10%)`, leg timeout = `max(60, adaptive_timeout_s)` (540s by default); a leg over that cap is a named `timeout` (SEE-1674 §SPEC-021) |
 | `--dry-run` | off | Run the static plan only; zero GUT, map renewal, import or census unless `--check-baseline` explicitly requests the one read-only baseline leg. The plan response carries `problems[]` (severity/code/evidence/fix per finding) and `estimated_costs`, plus the diff-estimate, `execution_plan` / `execution_plan_meta` views. A missing or stale attribution map does not block the dry-run: the response is `ok=true` with `selection_mode=plan_only` and the plan's `problems[]` records `attribution_map_missing_or_stale` as a warning. Error-class problems abort as `plan_blocked`. Existing selection fail-loud semantics still apply when a usable map is present and `--dry-run` is asked to enumerate sites. Caliper addressing is applied before estimation, so `mutants` / `executed_estimate` equal the selected site count; an entirely site-less `--lines` request or stale `--mutation` id fails with the same named error as a real run |
 | `--check-baseline` | off (`not_checked`) | In dry-run/plan-only form, run one uninstrumented baseline GUT and disclose `summary.static_preconditions.baseline_health`; without this flag no baseline leg runs |
 | `--auto-prepare` | off | Automatically prepare the P1 prepare-blockers the tool can build itself (the import cache). The attribution map is renewed by preparation regardless of this flag; without it a remaining blocker stops the run as `prepare_required` |

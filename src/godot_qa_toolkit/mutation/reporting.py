@@ -843,6 +843,17 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
             m, "run_error", f"worker beacon: disk hash mismatch for {tag}",
             src=src)
     if not leg.gut_ran:
+        # §SPEC-021：宿主目录面上限到点的具名证据在场 → 与冷通道腿超时
+        # 同档的 timeout verdict（原因含配置上限值）；apply_timeout_streaks
+        # / executor ok 口径随冷通道 timeout 语义走。无超时证据的
+        # gut_ran=false 仍是笼统 run_error（既有默认路径不动）。
+        if getattr(leg, "dir_capped", False):
+            return _mutant_record(
+                m, "timeout",
+                f"worker leg directory-face wait exceeded the configured "
+                f"host cap ({getattr(leg, 'dir_wait_ms', None)} ms, derived "
+                f"from the session leg timeout) for {tag} — named host "
+                f"timeout, same tier as cold-channel leg timeout", src=src)
         return _mutant_record(
             m, "run_error", f"worker leg: no GUT run stream for {tag}",
             src=src)

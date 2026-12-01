@@ -429,11 +429,25 @@ def cleanup_temp_files() -> None:
             _TEMP_FILES.discard(p)
 
 
-def make_user_dir() -> str | None:
-    """per-process user:// 根（XDG_DATA_HOME 需绝对路径）；失败返回 None 兜底。"""
+class IsolationProvisionError(Exception):
+    """per-process user:// 一次性隔离目录建不出（SEE-1674 §SPEC-019）。
+
+    具名失败：拒绝回退共享 user://（静默互相污染）。两个调用点（冷腿
+    runhelp._sm_inject / 常驻 WorkerSession.start）都在引擎拉起之前失败；
+    worker 侧在 §SPEC-018 每腿持槽之后是在**本腿的持槽窗口内**失败，
+    `run_leg` 的 `finally` 放槽——结果不变：零引擎拉起、放槽后不持槽。
+    由 runner 的中止契约转具名 JSON（语义独立于 slot provisioning
+    failed）。"""
+
+
+def make_user_dir() -> str:
+    """per-process user:// 根（XDG_DATA_HOME 需绝对路径）。
+
+    §SPEC-019：建不出 → IsolationProvisionError（不再打印告警后返回
+    None 继续用共享 user://——那会让并发的引擎互相污染用户目录）。"""
     try:
         return tempfile.mkdtemp(prefix="gqt-user-")
     except OSError as e:
-        print(f"XDG_DATA_HOME isolation unavailable, continuing shared "
-              f"user://: {e}", file=sys.stderr)
-        return None
+        raise IsolationProvisionError(
+            f"user:// isolation provisioning failed — refusing to fall "
+            f"back to the shared user:// (mkdtemp gqt-user-*: {e})") from e

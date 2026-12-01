@@ -47,6 +47,7 @@ from .ops import (  # noqa: F401
 from .inject import (forget_temp, godot_command,
                      detect_binary_kind,
                      godot_project_path as _unified_godot_project_path,
+                     IsolationProvisionError,
                      make_user_dir, mutant_env, register_temp, spawn_godot)
 from . import beacon
 from . import shadow
@@ -801,7 +802,7 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
     - 四级 beacon：任何一级失败都不得产出 killed/survived。
     - direct_scripts 在场（§SPEC-P3 路线 B）= cold 一次性直驱宿主：进程数
       不变，宿主内按脚本顺序执行并新增失败早停。"""
-    global _ACTIVE_ENV, _ACTIVE_SCRIPT
+    global _ACTIVE_ENV, _ACTIVE_SCRIPT, _ACTIVE_GATE_ROOT
     injected, cfg_path, user_dir = _sm_inject(
         m, slot, target_rel, target_res, original_src, project_root, path,
         auto_name, direct_scripts=direct_scripts,
@@ -820,6 +821,11 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
         _ACTIVE_SCRIPT = directdrive.host_script_res(slot.root)
     else:
         _ACTIVE_SCRIPT = beacon.beacon_script_res(slot.root)
+    # §SPEC-018：冷腿闸锚恢复真实仓根（SEE-1594 拆分时误删的赋值——注释
+    # 与消费点 :167「闸必须跨 worker 全局计数，不能锚到各 worker 各自的
+    # 影子槽」本来描述的就是这个设计）。每进程串行（ProcessPoolExecutor
+    # chunk 内串行）前提下进程级全局安全。
+    _ACTIVE_GATE_ROOT = project_root
     try:
         try:
             # SEE-1615 §SPEC-HANG：仅当 _adaptive_timeout 缺失/≤0（未跑
@@ -1404,6 +1410,15 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
             str(path),
             "shadow slot provisioning failed — mutation data untrustworthy",
             f"shadow slot provisioning failed: {e}",
+        )
+    except IsolationProvisionError as e:
+        # §SPEC-019：一次性 user:// 隔离目录建不出——具名失败中止（数据
+        # 不可信），语义独立于 slot provisioning failed；两个调用点都在
+        # 引擎拉起之前失败，不留 cfg 临时文件、worker 侧不占槽。
+        return _run_error_result(
+            str(path),
+            "user:// isolation provisioning failed — mutation data untrustworthy",
+            f"user:// isolation provisioning failed: {e}",
         )
     except RouteDriftError as e:
         # SEE-1606 §SPEC-P1：route 漂移（pre_baseline 门 / _loop_slot /

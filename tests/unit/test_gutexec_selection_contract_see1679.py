@@ -1,0 +1,281 @@
+"""SEE-1679 Final Review 返修——``Selection`` 冷通道投影契约（H1）、
+冷通道权威计数（M2）与常驻腿输出回填（M1）行为钉（快车道，stub 引擎）。
+
+钉住定案语义：冷 argv 与常驻 req 由同一 ``Selection`` 投影——``scripts``
+单脚本面走 ``-gselect`` 词干、**多脚本精确面 GUT gut_cmdln 不可表达 →
+``ColdSelectionUnsupportedError`` 具名拒绝**（``-gtest`` 会在装满收集后仍
+全量跑，静默跑整个 ``res://tests/`` 属禁止的降级）；``recurse`` 显式覆盖
+只作用于显式目录面，full 审计面降递归具名拒绝（SEE-1623 H1）；``run_legs``
+冷腿透传同一投影；冷通道计数来自 GUT Run Summary ``Totals`` 块权威解析
+（``parse_gut_totals`` 单源，缺席如实 None + evidence 披露）；常驻腿
+``stdout`` / ``tail`` 回填腿日志分段。错误实现会让本文件变红。
+"""
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+import godot_qa_toolkit.gutexec.engine as gengine
+from godot_qa_toolkit.gutexec import (
+    ColdSelectionUnsupportedError,
+    LegSpec,
+    ResidentSession,
+    RoutePolicy,
+    RunRequest,
+    Selection,
+    Workspace,
+    open_session,
+    run_legs,
+    run_once,
+)
+from godot_qa_toolkit.gutexec.cold import _cold_face_argv
+from godot_qa_toolkit.gutexec.parse import parse_gut_totals
+from godot_qa_toolkit.gutexec.resident import WorkerLegResult
+
+
+def _spy_spawn(captured, returncode=0, stdout="", stderr=""):
+    def _spawn(argv, **kwargs):
+        captured.append({"argv": list(argv),
+                         "env": dict(kwargs.get("env") or {})})
+        return SimpleNamespace(returncode=returncode, stdout=stdout,
+                               stderr=stderr)
+    return _spawn
+
+
+@pytest.fixture
+def project(tmp_path):
+    p = tmp_path / "proj"
+    p.mkdir()
+    (p / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    g = p / ".godot"
+    g.mkdir()
+    for name in ("uid_cache.bin", "imported",
+                 "global_script_class_cache.cfg"):
+        (g / name).write_text("x", encoding="utf-8")
+    (p / "addons" / "gut").mkdir(parents=True)
+    (p / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub\n",
+                                                       encoding="utf-8")
+    return p
+
+
+PASS_SUMMARY = (
+    "res://tests/test_a.gd\n"
+    "* test_x\n    [Passed]: ok\n"
+    "\n"
+    "==============================================\n"
+    "= Run Summary\n"
+    "==============================================\n"
+    "\n"
+    "Totals\n"
+    "------\n"
+    "Warnings              0\n"
+    "\n"
+    "Scripts               2\n"
+    "Tests                 9\n"
+    "Passing Tests         9\n"
+    "Asserts              10\n"
+    "Time              0.435s\n"
+    "\n"
+    "\n"
+    "---- All tests passed! ----\n"
+)
+
+FAIL_SUMMARY = (
+    "res://tests/test_red.gd\n"
+    "- test_deliberate_red\n"
+    "    [Failed]:  [1] expected to equal [2]\n"
+    "\n"
+    "Totals\n"
+    "------\n"
+    "Warnings              1\n"
+    "\n"
+    "Scripts               3\n"
+    "Tests                10\n"
+    "Passing Tests         9\n"
+    "Failing Tests         1\n"
+    "Asserts           10/11\n"
+    "Time              0.436s\n"
+    "\n"
+    "---- 1 failing tests ----\n"
+)
+
+
+class TestColdFaceProjection:
+    """H1：``Selection`` → 冷 argv 投影（与 ``_gut_extra_args`` 契约一致）。"""
+
+    def test_full_face_unchanged(self):
+        assert _cold_face_argv(Selection()) == [
+            "-gdir=res://tests/", "-ginclude_subdirs"]
+
+    def test_explicit_dir_face_unchanged(self):
+        assert _cold_face_argv(
+            Selection(tests_glob="res://tests/unit")) == ["-gdir=res://tests/unit"]
+
+    def test_single_script_face_projects_gselect(self):
+        assert _cold_face_argv(
+            Selection(scripts=("res://tests/test_a.gd",))) == [
+            "-gdir=res://tests/", "-gselect=test_a", "-ginclude_subdirs"]
+
+    def test_multi_script_face_fail_loud(self):
+        with pytest.raises(ColdSelectionUnsupportedError,
+                           match="file-level subset"):
+            _cold_face_argv(Selection(scripts=("res://tests/test_a.gd",
+                                               "res://tests/test_b.gd")))
+
+    def test_single_script_requires_gd(self):
+        with pytest.raises(ColdSelectionUnsupportedError, match=r"\.gd path"):
+            _cold_face_argv(Selection(scripts=("res://tests/test_a.tscn",)))
+
+    def test_dir_face_recurse_true_appends_flag(self):
+        argv = _cold_face_argv(
+            Selection(tests_glob="res://tests/unit", recurse=True))
+        assert argv == ["-gdir=res://tests/unit", "-ginclude_subdirs"]
+
+    def test_full_face_recurse_false_fail_loud(self):
+        with pytest.raises(ColdSelectionUnsupportedError,
+                           match="SEE-1623 H1"):
+            _cold_face_argv(Selection(recurse=False))
+
+    def test_full_face_recurse_true_is_noop(self):
+        assert _cold_face_argv(Selection(recurse=True)) == [
+            "-gdir=res://tests/", "-ginclude_subdirs"]
+
+
+class TestRunOnceConsumesSelection:
+    def test_single_script_selection_reaches_argv(self, project):
+        seen = []
+        res = run_once(RunRequest(
+            project_root=str(project),
+            selection=Selection(scripts=("res://tests/test_a.gd",)),
+            spawn=_spy_spawn(seen)))
+        assert res.status in ("passed", "not_run")
+        assert "-gselect=test_a" in seen[0]["argv"]
+        assert seen[0]["argv"][-1] == "-gexit", "extra_argv 位之外以 -gexit 收尾"
+
+    def test_multi_script_selection_fails_loud_without_spawn(self, project):
+        seen = []
+        with pytest.raises(ColdSelectionUnsupportedError,
+                           match="file-level subset"):
+            run_once(RunRequest(
+                project_root=str(project),
+                selection=Selection(scripts=("res://tests/test_a.gd",
+                                             "res://tests/test_b.gd")),
+                spawn=_spy_spawn(seen)))
+        assert seen == [], "具名拒绝必须先于任何引擎拉起"
+
+    def test_dir_face_recurse_true_reaches_argv(self, project):
+        seen = []
+        run_once(RunRequest(
+            project_root=str(project),
+            selection=Selection(tests_glob="res://tests/unit", recurse=True),
+            spawn=_spy_spawn(seen)))
+        assert "-gdir=res://tests/unit" in seen[0]["argv"]
+        assert "-ginclude_subdirs" in seen[0]["argv"]
+
+
+class TestRunLegsColdLegPassthrough:
+    def test_scripts_leg_hard_routed_cold_projects_argv(self, project,
+                                                        monkeypatch):
+        seen = []
+        monkeypatch.setattr(gengine, "spawn_godot", _spy_spawn(seen))
+        ws = Workspace.slot(str(project), str(project))
+        legs = run_legs(
+            ws, Selection(),
+            [LegSpec(scripts=("res://tests/test_a.gd",),
+                     env_extra={"GQT_PROBE": "1"})],
+            policy=RoutePolicy(allow_resident=lambda s: False))
+        assert legs.transports == ["cold"]
+        assert "-gselect=test_a" in seen[0]["argv"], \
+            "冷腿必须透传 Selection.scripts（不得静默跑整个 res://tests/）"
+        assert seen[0]["env"].get("GQT_PROBE") == "1"
+
+    def test_multi_script_leg_policy_cold_fails_loud(self, project,
+                                                     monkeypatch):
+        seen = []
+        monkeypatch.setattr(gengine, "spawn_godot", _spy_spawn(seen))
+        ws = Workspace.slot(str(project), str(project))
+        with pytest.raises(ColdSelectionUnsupportedError,
+                           match="file-level subset"):
+            run_legs(
+                ws, Selection(),
+                [LegSpec(scripts=("res://tests/test_a.gd",
+                                  "res://tests/test_b.gd"))],
+                policy=RoutePolicy(allow_resident=lambda s: False))
+        assert seen == [], "具名拒绝先于引擎拉起"
+
+
+class TestColdAuthoritativeCounts:
+    """M2：冷通道计数来自 GUT Run Summary ``Totals`` 块权威解析。"""
+
+    def test_pass_summary_counts(self, project):
+        seen = []
+        res = run_once(RunRequest(
+            project_root=str(project),
+            spawn=_spy_spawn(seen, returncode=0, stdout=PASS_SUMMARY)))
+        assert res.status == "passed"
+        assert res.tests_ran == 9
+        assert res.pass_count == 9
+        assert res.fail_count == 0
+        assert res.evidence["summary_present"] is True
+
+    def test_fail_summary_counts(self, project):
+        res = run_once(RunRequest(
+            project_root=str(project),
+            spawn=_spy_spawn(seen := [], returncode=1, stdout=FAIL_SUMMARY)))
+        assert res.status == "failed"
+        assert res.tests_ran == 10
+        assert res.pass_count == 9
+        assert res.fail_count == 1
+        assert res.evidence["summary_present"] is True
+
+    def test_no_summary_is_honest_none_with_disclosure(self, project):
+        res = run_once(RunRequest(
+            project_root=str(project),
+            spawn=_spy_spawn(seen := [], returncode=0, stdout="")))
+        assert res.status == "not_run"
+        assert res.tests_ran is None and res.pass_count is None \
+            and res.fail_count is None
+        assert res.evidence["summary_present"] is False, \
+            "缺席必须机器可对账（不得静默缺省）"
+
+    def test_totals_parser_single_source(self):
+        assert parse_gut_totals(PASS_SUMMARY) == {
+            "tests_ran": 9, "pass_count": 9, "fail_count": 0}
+        assert parse_gut_totals(FAIL_SUMMARY) == {
+            "tests_ran": 10, "pass_count": 9, "fail_count": 1}
+        assert parse_gut_totals("no summary here") == {
+            "tests_ran": None, "pass_count": None, "fail_count": None}
+
+
+class TestResidentLegOutputBackfill:
+    """M1：常驻 ``RunResult`` 回填腿日志输出（stdout/tail 非固定空串）。"""
+
+    def _session(self):
+        return open_session(Workspace.slot("/real-root", "/slot-root"),
+                            leg_timeout_s=30)
+
+    def test_leg_output_backfilled_from_log_segment(self, tmp_path):
+        sess = self._session()
+        sess._session._log_path = tmp_path / "worker-log.txt"
+        sess._session._log_path.write_text(
+            "GQT_WORKER_LEG_BEGIN 0\n"
+            "* test_x\n    [Passed]: ok\n"
+            "* test_y\n    [Failed]: boom\n"
+            "GQT_WORKER_LEG_END 0 pass=1 fail=1 gut_ran=True hash_ok=True\n",
+            encoding="utf-8")
+        leg = WorkerLegResult(leg=0, hash_ok=True, gut_ran=True,
+                              pass_count=1, fail_count=1, tests_ran=2)
+        res = sess._project(leg, RunRequest(project_root="/real-root"))
+        assert res.stdout == "* test_x\n    [Passed]: ok\n* test_y\n    [Failed]: boom"
+        assert "test_x" in res.tail and "--- gqt: stderr ---" in res.tail
+        assert res.stderr == "", "腿日志经 STDOUT 合流，stderr 空串是如实形态"
+
+    def test_pre_start_projection_is_honest_empty(self):
+        sess = self._session()
+        leg = WorkerLegResult(leg=0, hash_ok=True, gut_ran=False)
+        res = sess._project(leg, RunRequest(project_root="/real-root"))
+        assert res.stdout == "" and res.status == "not_run"

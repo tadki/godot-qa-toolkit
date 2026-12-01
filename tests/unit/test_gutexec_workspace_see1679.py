@@ -7,6 +7,8 @@
 ——错误实现会让本文件变红。
 """
 
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -82,11 +84,17 @@ class TestShadowPrimitives:
 
     def test_create_slot_without_dir_goes_to_domain_root(self, project):
         root, stats = create_slot(str(project), "linux", slot_dir=None)
-        assert FARM_DIRNAME in str(root)
-        assert stats["root"] == str(root)
-        import shutil
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            assert FARM_DIRNAME in str(root)
+            assert stats["root"] == str(root)
+        finally:
+            # 共享农场根卫生：连 slug 目录一起清走，不给其它用例/机器留空目录
+            shutil.rmtree(binary_domain_root(str(project), "linux"),
+                          ignore_errors=True)
 
+    @pytest.mark.skipif(os.geteuid() == 0,
+                        reason="root ignores permission bits; the "
+                               "chmod-restriction cannot be constructed")
     def test_unwritable_slot_base_is_slot_provision_error(self, project,
                                                           monkeypatch,
                                                           tmp_path):
@@ -102,6 +110,9 @@ class TestShadowPrimitives:
         finally:
             readonly.chmod(0o700)
 
+    @pytest.mark.skipif(os.geteuid() == 0,
+                        reason="root ignores permission bits; the "
+                               "chmod-restriction cannot be constructed")
     def test_populate_failure_cleans_half_baked_slot(self, project, tmp_path):
         (project / "locked").mkdir()
         (project / "locked" / "x.gd").write_text("x", encoding="utf-8")
@@ -114,6 +125,9 @@ class TestShadowPrimitives:
         finally:
             (project / "locked").chmod(0o700)
 
+    @pytest.mark.skipif(os.geteuid() == 0,
+                        reason="root ignores permission bits; the "
+                               "chmod-restriction cannot be constructed")
     def test_qa_cache_self_ignore_failure_is_fail_loud(self, tmp_path):
         readonly = tmp_path / "ro-proj"
         readonly.mkdir()

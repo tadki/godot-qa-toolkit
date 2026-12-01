@@ -16,8 +16,11 @@
 - ``parse``     GUT 输出判定原语（原 mutation/gutrun）。
 
 三个入口（定案，全部落地）：
-- ``run_once(request)``：冷通道，一次进程，权威；``TimeoutExpired`` 原样
-  上抛（超时映射权在调用方，与既有失败语义逐位一致）；
+- ``run_once(request)``：冷通道，一次进程，权威；标准入口把超时映射为
+  ``RunResult(status="timeout", rc=None)``、rc=0 无测试流证据映射为
+  ``not_run``；``raise_on_timeout=True``（旧外壳）保持 ``TimeoutExpired``
+  原样上抛；选面由 ``Selection`` 同源投影——多脚本精确面 GUT 不可
+  表达 → ``ColdSelectionUnsupportedError`` 具名拒绝；
 - ``open_session(workspace, ...)``：常驻会话（标准 ``ResidentSession``，
   ``run(request)`` / ``close()``）；只接受槽工作区；带插桩钩子的腿
   fail-loud 拒绝常驻；
@@ -66,6 +69,7 @@ from .parse import (  # noqa: F401 — GUT 输出判定
     script_evidence,
 )
 from .types import (  # noqa: F401 — 接口类型与错误族
+    ColdSelectionUnsupportedError,
     EquivalenceGate,
     InstrumentedLegColdOnlyError,
     LegResult,
@@ -298,7 +302,10 @@ def run_legs(workspace: Workspace, selection: Selection, legs,
     公共 ``selection`` 的 ``scripts`` 为空时逐腿冷通道走目录面 argv、常驻
     走 ``tests_glob`` 面——两路由由同一 ``Selection`` 投影（消掉两处手工
     对齐）。冷腿闸锚 = ``workspace.gate_anchor``（真实仓根，M2 §SPEC-018
-    契约）。
+    契约）。注入 ``session`` 时公共 ``env_extra`` 仅对**冷腿**生效（常驻
+    会话的引擎 env 在 ``open_session`` 时定死，会话级 env 需在那时传入）；
+    ``LegSpec.scripts`` 的多脚本精确面被路由到冷通道时会具名拒绝
+    （``ColdSelectionUnsupportedError``）——精确脚本面属于常驻通道。
     """
     policy = policy if policy is not None else RoutePolicy()
     equivalence = (equivalence if equivalence is not None
@@ -316,6 +323,7 @@ __all__ = [
     "BinaryConfigError", "ENV_GODOT_BIN", "ENV_MUTATION_CFG",
     "ENV_GLOBAL_SLOTS", "GlobalGodotGate", "IsolationProvisionError",
     "SlotProvisionError", "IR_OVERRIDE_ENV", "GUT_SCRIPT_RES_PATH",
+    "ColdSelectionUnsupportedError",
     "InstrumentedLegColdOnlyError", "ResidentSlotRequiredError",
     "ResidentUnsupportedRequestError", "WorkspaceMismatchError",
     "UnknownIsolationModeError",

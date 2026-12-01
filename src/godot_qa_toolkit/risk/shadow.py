@@ -488,10 +488,30 @@ class PerformanceInputError(ValueError):
     fail-loud 具名拒绝，CLI 边界转统一信封（§SPEC-003）。"""
 
 
+def _require_number(container: dict, key: str, where: str) -> None:
+    """数值消费字段的形态校验（Atlas 复核 R2）：在场且非 null 时必须是
+    数字（bool 不是数）——下游按 `or 0.0` + 比较 + 除法消费。"""
+    value = container.get(key)
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PerformanceInputError(
+            f"performance input {where}.{key} must be a number "
+            f"(got {type(value).__name__}) — null/missing is accepted "
+            f"and consumed as 0.0")
+
+
 def validate_performance_input(perf_in) -> None:
     """性能输入契约校验（§SPEC-003/B-BUG-011）：合法 JSON 非对象与退役键
     `acceptance_cost` 都在此具名拒绝——与同参数的非 JSON 失败同位（早于
-    任何测量车道）；退役键不被静默丢弃（SEE-1624 D-n4 fail-loud 保留）。"""
+    任何测量车道）；退役键不被静默丢弃（SEE-1624 D-n4 fail-loud 保留）。
+
+    Atlas 复核 R2 深化（§SPEC-066/067 标准：外部 JSON 输入被下游直接
+    消费的全部字段在启动前校验完）——`complexity`（对象，含两个数值
+    字段）、`coverage`（对象列表，行含两个数值字段）、`gherkin_cost`
+    （对象）三类被消费字段形态不符时同位具名拒绝，不再在测量车道跑完
+    后裸抛 AttributeError/ValueError。字段缺失/null 由 `or 0.0` 容忍，
+    照常通过。"""
     if perf_in is None:
         return
     if not isinstance(perf_in, dict):
@@ -504,6 +524,38 @@ def validate_performance_input(perf_in) -> None:
             "performance input key 'acceptance_cost' is retired — "
             "shadow/2 consumes 'gherkin_cost' (fail-loud: the retired key "
             "is never dropped silently)")
+    complexity = perf_in.get("complexity")
+    if complexity is not None:
+        if not isinstance(complexity, dict):
+            raise PerformanceInputError(
+                "performance input 'complexity' must be a JSON object "
+                f"(got {type(complexity).__name__}) — expected the "
+                "complexity block of a prior `measure run` performance "
+                "output")
+        _require_number(complexity, "baseline_median_s", "complexity")
+        _require_number(complexity, "head_median_s", "complexity")
+    coverage = perf_in.get("coverage")
+    if coverage is not None:
+        if not isinstance(coverage, list):
+            raise PerformanceInputError(
+                "performance input 'coverage' must be a JSON array of "
+                f"objects (got {type(coverage).__name__}) — expected the "
+                "per-lane coverage rows of a prior `measure run` "
+                "performance output")
+        for i, row in enumerate(coverage):
+            if not isinstance(row, dict):
+                raise PerformanceInputError(
+                    "performance input "
+                    f"'coverage[{i}]' is not a JSON object "
+                    f"(got {type(row).__name__})")
+            _require_number(row, "baseline_median_s", f"coverage[{i}]")
+            _require_number(row, "head_median_s", f"coverage[{i}]")
+    gherkin_cost = perf_in.get("gherkin_cost")
+    if gherkin_cost is not None and not isinstance(gherkin_cost, dict):
+        raise PerformanceInputError(
+            "performance input 'gherkin_cost' must be a JSON object "
+            f"(got {type(gherkin_cost).__name__}) — it is merged into "
+            "the report's gherkin_cost block")
 
 
 def run_shadow_from_paths(

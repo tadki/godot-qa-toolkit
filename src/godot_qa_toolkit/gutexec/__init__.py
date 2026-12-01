@@ -72,7 +72,10 @@ from .types import (  # noqa: F401 — 接口类型与错误族
     LegsResult,
     LegSpec,
     ResidentSlotRequiredError,
+    ResidentUnsupportedRequestError,
     RoutePolicy,
+    UnknownIsolationModeError,
+    WorkspaceMismatchError,
     RunRequest,
     RunResult,
     Selection,
@@ -113,8 +116,10 @@ def run_legs(workspace: Workspace, selection: Selection, legs,
     """统一入口（定案三入口之三）：逐腿按能力路由 + 等价门 + 冷回退。
 
     路由与等价语义（定案硬性规则 + 调用方注入，叶包不 import 业务包）：
-    - 带 ``pre_run_scripts`` / ``extra_argv`` 的腿 → 恒冷（插桩 sink 依赖
-      进程退出排空，常驻进程腿间不析构——不给常驻补钩子通道）；
+    - 带 ``pre_run_scripts`` / ``extra_argv`` / 腿级 ``env_extra`` /
+      ``isolation`` 的腿 → 恒冷（插桩 sink 依赖进程退出排空；引擎 env 与
+      隔离形态在常驻 spawn 时定死、不能逐腿改写——不给常驻补通道，也不
+      静默丢弃字段）；
     - ``policy.allow_resident(spec)`` 未注入或未放行 → 冷（fail-closed
       缺省；``route_target`` 等路由权威居调用方）；
     - ``equivalence.before_resident`` 拒绝 → 本腿回退冷，原因进
@@ -124,72 +129,88 @@ def run_legs(workspace: Workspace, selection: Selection, legs,
 
     ``legs`` 是 ``LegSpec`` 序列（腿级差异面；mutant 载荷与判定回调经
     ``payload`` 携带——变异语义不进叶包）。``session`` 传入时复用该常驻
-    会话（调用方持有生命周期）；缺省在首条常驻腿上惰性 ``open_session``
-    并在返回前关闭。公共 ``selection`` 的 ``scripts`` 为空时逐腿冷通道走
-    目录面 argv、常驻走 ``tests_glob`` 面——两路由由同一 ``Selection``
-    投影（消掉两处手工对齐）。
+    会话（调用方持有生命周期；与 ``workspace`` 不一致 →
+    ``WorkspaceMismatchError`` 具名拒绝，禁止在错误槽上执行）；缺省在首条
+    常驻腿上惰性 ``open_session``（会话级 env = 公共 ``env_extra``），且
+    **任何退出路径**（含腿异常）都保证 close——引擎不泄漏到调用方之外。
+    公共 ``selection`` 的 ``scripts`` 为空时逐腿冷通道走目录面 argv、常驻
+    走 ``tests_glob`` 面——两路由由同一 ``Selection`` 投影（消掉两处手工
+    对齐）。冷腿闸锚 = ``workspace.gate_anchor``（真实仓根，M2 §SPEC-018
+    契约）。
     """
     policy = policy if policy is not None else RoutePolicy()
     equivalence = (equivalence if equivalence is not None
                    else EquivalenceGate())
+    if session is not None and session.workspace != workspace:
+        # 一致性前置校验：注入会话的槽必须就是目标工作区（禁止在错误槽
+        # 上执行腿；fail-loud，不静默改道）。
+        raise WorkspaceMismatchError(
+            "injected session workspace does not match the run_legs "
+            f"workspace ({session.workspace!r} != {workspace!r}) — open a "
+            "session on the same Workspace or pass session=None")
     own_session = session is None
     resident_session = session
     results: list[RunResult] = []
     events: list[str] = []
-    for spec in legs:
-        leg_sel = Selection(
-            tests_glob=(spec.tests_glob if spec.tests_glob is not None
-                        else selection.tests_glob),
-            scripts=(spec.scripts if spec.scripts is not None
-                     else selection.scripts),
-            recurse=selection.recurse)
-        leg_env: dict | None = None
-        if env_extra or spec.env_extra:
-            leg_env = {**(env_extra or {}), **(spec.env_extra or {})}
-        instrumented = bool(spec.pre_run_scripts or spec.extra_argv)
-        use_resident = (not instrumented
-                        and policy.allow_resident is not None
-                        and policy.allow_resident(spec))
-        if use_resident and equivalence.before_resident is not None:
-            reason = equivalence.before_resident(workspace, spec)
-            if reason is not None:
-                events.append(reason)
-                use_resident = False
-        if use_resident:
-            if resident_session is None:
-                resident_session = open_session(workspace,
-                                                leg_timeout_s=timeout_s)
-            result = resident_session.run(RunRequest(
-                project_root=workspace.exec_root,
-                workspace=workspace,
-                selection=leg_sel,
-                timeout_s=timeout_s,
-                env_extra=leg_env,
-                pre_run_scripts=spec.pre_run_scripts,
-                extra_argv=spec.extra_argv,
-                isolation=spec.isolation,
-                label=spec.label,
-            ))
-        else:
-            result = run_once(RunRequest(
-                project_root=workspace.exec_root,
-                workspace=workspace,
-                selection=leg_sel,
-                timeout_s=timeout_s,
-                env_extra=leg_env,
-                pre_run_scripts=spec.pre_run_scripts,
-                extra_argv=spec.extra_argv,
-                isolation=spec.isolation,
-                gate_root=workspace.gate_root,
-                label=spec.label,
-            ))
-        if equivalence.after_leg is not None:
-            verdict_event = equivalence.after_leg(spec, result)
-            if verdict_event is not None:
-                events.append(verdict_event)
-        results.append(result)
-    if own_session and resident_session is not None:
-        resident_session.close()
+    try:
+        for spec in legs:
+            leg_sel = Selection(
+                tests_glob=(spec.tests_glob if spec.tests_glob is not None
+                            else selection.tests_glob),
+                scripts=(spec.scripts if spec.scripts is not None
+                         else selection.scripts),
+                recurse=selection.recurse)
+            leg_env: dict | None = None
+            if env_extra or spec.env_extra:
+                leg_env = {**(env_extra or {}), **(spec.env_extra or {})}
+            # 硬路由冷：插桩（sink 排空依赖进程退出）与进程形态面字段
+            # （腿级 env / isolation——常驻 spawn 一次定死，不能逐腿改写）。
+            # 字段在冷腿上原样生效（透传），不在常驻腿上静默丢弃。
+            cold_required = bool(spec.pre_run_scripts or spec.extra_argv
+                                 or spec.env_extra or spec.isolation)
+            use_resident = (not cold_required
+                            and policy.allow_resident is not None
+                            and policy.allow_resident(spec))
+            if use_resident and equivalence.before_resident is not None:
+                reason = equivalence.before_resident(workspace, spec)
+                if reason is not None:
+                    events.append(reason)
+                    use_resident = False
+            if use_resident:
+                if resident_session is None:
+                    resident_session = open_session(
+                        workspace, leg_timeout_s=timeout_s,
+                        env_extra=env_extra)
+                result = resident_session.run(RunRequest(
+                    project_root=workspace.project_root,
+                    workspace=workspace,
+                    selection=leg_sel,
+                    timeout_s=timeout_s,
+                    label=spec.label,
+                ))
+            else:
+                result = run_once(RunRequest(
+                    project_root=workspace.exec_root,
+                    workspace=workspace,
+                    selection=leg_sel,
+                    timeout_s=timeout_s,
+                    env_extra=leg_env,
+                    pre_run_scripts=spec.pre_run_scripts,
+                    extra_argv=spec.extra_argv,
+                    isolation=spec.isolation,
+                    gate_root=workspace.gate_anchor,
+                    label=spec.label,
+                ))
+            if equivalence.after_leg is not None:
+                verdict_event = equivalence.after_leg(spec, result)
+                if verdict_event is not None:
+                    events.append(verdict_event)
+            results.append(result)
+    finally:
+        # 任何退出路径（含超时/钩子异常/门异常）都停引擎、关日志——
+        # 自建会话的生命周期完全由本入口持有，不泄漏给调用方。
+        if own_session and resident_session is not None:
+            resident_session.close()
     return LegsResult(legs=results,
                       transports=[r.transport for r in results],
                       gate_events=events)
@@ -200,6 +221,7 @@ __all__ = [
     "ENV_GLOBAL_SLOTS", "GlobalGodotGate", "IsolationProvisionError",
     "SlotProvisionError", "IR_OVERRIDE_ENV", "GUT_SCRIPT_RES_PATH",
     "InstrumentedLegColdOnlyError", "ResidentSlotRequiredError",
+    "ResidentUnsupportedRequestError", "WorkspaceMismatchError",
     "UnknownIsolationModeError",
     "apply_godot_bin_override", "cleanup_temp_files", "create_slot",
     "detect_binary_kind", "forget_temp", "godot_command",

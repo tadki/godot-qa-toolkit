@@ -153,6 +153,9 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
         selection=Selection(tests_glob=tests_glob),
         env_extra=_ACTIVE_ENV, script=_ACTIVE_SCRIPT,
         gate_root=_ACTIVE_GATE_ROOT,
+        # 旧外壳契约：TimeoutExpired 原样上抛（调用方按超时分类，见
+        # _run_single_mutant/_run_baseline 的 except 面），行为逐位不变。
+        raise_on_timeout=True,
         spawn=spawn_godot, command=godot_command,
         project_path=_godot_project_path, gate=GlobalGodotGate))
     return result.rc, result.tail

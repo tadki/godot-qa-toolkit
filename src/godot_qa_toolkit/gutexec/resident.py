@@ -31,8 +31,11 @@ from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     SEQUENTIAL_RUNNER_GD,
     WORKER_HOST_GD,
 )
-from .types import (InstrumentedLegColdOnlyError, ResidentSlotRequiredError,
-                    RunRequest, RunResult)
+from .parse import GUT_SCRIPT_RES_PATH
+from .types import (InstrumentedLegColdOnlyError,
+                    ResidentSlotRequiredError,
+                    ResidentUnsupportedRequestError, RunRequest,
+                    RunResult, WorkspaceMismatchError)
 from .workspace import Workspace, sha1_file
 
 
@@ -537,16 +540,19 @@ class WorkerSession:
                     f"session fatal")
         return ""
 
-    def _leg_failing_names(self, leg: int) -> set[str]:
-        """从 worker 日志文件抽取该腿分段并解析失败测试名（M0 同判据）。"""
-        from .parse import _parse_failing_tests
+    def _leg_log_segment(self, leg: int) -> list[str]:
+        """按腿 marker 抽取该腿日志分段（失败名/脚本头/执行账共用判据）。
 
+        会话未启动（无日志面）→ 空分段：投影面在 start 前调用也安全。"""
+        log = getattr(self, "_log_path", None)
+        if log is None:
+            return []
         seg: list[str] = []
         begin = f"GQT_WORKER_LEG_BEGIN {leg}"
         end = f"GQT_WORKER_LEG_END {leg} "
         try:
-            for line in self._log_path.read_text(encoding="utf-8",
-                                                 errors="replace").splitlines():
+            for line in log.read_text(encoding="utf-8",
+                                      errors="replace").splitlines():
                 if end in line:
                     if seg:
                         break
@@ -557,8 +563,14 @@ class WorkerSession:
                 if seg:
                     seg.append(line)
         except OSError:
-            return set()
-        return _parse_failing_tests("\n".join(seg))
+            return []
+        return seg
+
+    def _leg_failing_names(self, leg: int) -> set[str]:
+        """从 worker 日志文件抽取该腿分段并解析失败测试名（M0 同判据）。"""
+        from .parse import _parse_failing_tests
+
+        return _parse_failing_tests("\n".join(self._leg_log_segment(leg)))
 
     def _leg_failing_scripts(self, leg: int) -> set[tuple[str, str]]:
         """同分段的脚本限定失败集 {(script_res_path, test_name)}（D2）。
@@ -567,24 +579,16 @@ class WorkerSession:
         段）的失败归属通配 "*"。"""
         from .parse import parse_failures_with_scripts
 
-        seg: list[str] = []
-        begin = f"GQT_WORKER_LEG_BEGIN {leg}"
-        end = f"GQT_WORKER_LEG_END {leg} "
-        try:
-            for line in self._log_path.read_text(encoding="utf-8",
-                                                 errors="replace").splitlines():
-                if end in line:
-                    if seg:
-                        break
-                    continue
-                if begin in line:
-                    seg = [line]
-                    continue
-                if seg:
-                    seg.append(line)
-        except OSError:
-            return set()
-        return parse_failures_with_scripts("\n".join(seg))
+        return parse_failures_with_scripts("\n".join(self._leg_log_segment(leg)))
+
+    def _leg_executed_scripts(self, leg: int) -> set[str]:
+        """同分段内实际执行脚本的 res:// 头集（C3-R23 V1 判据单源）。
+
+        与失败集同一段落解析——失败脚本只是其子集，执行账必须来自
+        「谁真的跑了」的脚本头，不得以失败集冒充执行集。"""
+        from .parse import executed_script_headers
+
+        return executed_script_headers("\n".join(self._leg_log_segment(leg)))
 
     def _mark_dead(self, reason: str) -> None:
         self.dead = True
@@ -633,13 +637,58 @@ class ResidentSession:
     # -- 标准会话形态 ----------------------------------------------------
 
     def run(self, request: RunRequest) -> RunResult:
-        """逐腿执行并投影 ``RunResult``（定案标准会话形态）。"""
+        """逐腿执行并投影 ``RunResult``（定案标准会话形态）。
+
+        常驻进程 spawn 一次：引擎 env / 隔离形态 / 宿主脚本在 spawn 时
+        定死。请求里携带会话不可承载的字段时 **fail-loud 具名拒绝**
+        （``ResidentUnsupportedRequestError``），不静默丢弃——出路是
+        ``open_session`` 会话级注入或改走冷通道。"""
         if request.pre_run_scripts or request.extra_argv:
             raise InstrumentedLegColdOnlyError(
                 "instrumented legs (pre_run_scripts/extra_argv) cannot use "
                 "the resident backend — hook sinks drain at process exit "
                 "(NOTIFICATION_PREDELETE); route this leg to the cold "
                 "channel")
+        if request.workspace is not None and request.workspace != self.workspace:
+            raise WorkspaceMismatchError(
+                "request workspace does not match the session workspace — "
+                "legs must not run against a different slot")
+        if request.isolation is not None:
+            raise ResidentUnsupportedRequestError(
+                f"isolation={request.isolation!r} cannot apply to a resident "
+                "process (spawn-once; one-shot isolation is exit-destroyed) "
+                "— route this leg to the cold channel")
+        if request.env_extra:
+            raise ResidentUnsupportedRequestError(
+                "env_extra cannot apply per-leg to a resident process "
+                "(engine env is fixed at spawn) — open_session with the "
+                "session-level env_extra or route this leg to the cold "
+                "channel")
+        if request.timeout_s != self._session.leg_timeout_s:
+            raise ResidentUnsupportedRequestError(
+                f"timeout_s={request.timeout_s} differs from the session "
+                f"leg_timeout_s={self._session.leg_timeout_s} — open_session "
+                "with the requested timeout or route this leg to the cold "
+                "channel")
+        if (request.gate_root is not None
+                and request.gate_root != self.workspace.project_root):
+            raise ResidentUnsupportedRequestError(
+                f"gate_root={request.gate_root!r} cannot re-anchor a "
+                "resident leg (session gate anchors the workspace real "
+                f"root {self.workspace.project_root!r}) — route this leg "
+                "to the cold channel")
+        if (request.project_root
+                and request.project_root != self.workspace.project_root):
+            raise ResidentUnsupportedRequestError(
+                f"project_root={request.project_root!r} does not match the "
+                f"session workspace real root "
+                f"{self.workspace.project_root!r} — route this leg to the "
+                "cold channel")
+        if request.script != GUT_SCRIPT_RES_PATH:
+            raise ResidentUnsupportedRequestError(
+                "resident host script is fixed (WORKER_HOST_GD); request "
+                f"script {request.script!r} cannot apply — route this leg "
+                "to the cold channel")
         sel = request.selection
         leg = self._session.run_leg(
             leg=self._session.state.legs_run,
@@ -677,17 +726,29 @@ class ResidentSession:
 
     def _project(self, leg: WorkerLegResult,
                  request: RunRequest) -> RunResult:
-        """``WorkerLegResult`` → ``RunResult``（M7 统一入口的投影契约面）。"""
+        """``WorkerLegResult`` → ``RunResult``（M7 统一入口的投影契约面）。
+
+        状态映射（定案失败语义表）：会话致命 / 哈希门失配 / 位点级编译
+        拒绝 → ``run_error``；目录面上限证据（``dir_capped``，宿主具名
+        超线）→ ``timeout``（``rc=None``：超时无权威退出码）；未跑 GUT →
+        ``not_run``；跑且有失败 → ``failed``；否则 ``passed``。优先级：
+        fatal > 哈希/编译拒绝 > timeout > not_run > failed > passed。
+        ``executed_scripts`` 来自腿日志分段的 res:// 头集（执行账权威），
+        失败脚本只是其子集。"""
         if leg.fatal:
-            status = "run_error"
+            status, rc = "run_error", 1
+        elif leg.target_compile_invalid or not leg.hash_ok:
+            status, rc = "run_error", 1
+        elif leg.dir_capped:
+            status, rc = "timeout", None
         elif not leg.gut_ran:
-            status = "not_run"
+            status, rc = "not_run", 0
         elif leg.fail_count > 0:
-            status = "failed"
+            status, rc = "failed", 1
         else:
-            status = "passed"
+            status, rc = "passed", 0
         return RunResult(
-            status=status, rc=1 if leg.fatal else (1 if leg.fail_count else 0),
+            status=status, rc=rc,
             tail="",
             elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
             transport="resident", source="structured",
@@ -695,7 +756,7 @@ class ResidentSession:
             pass_count=leg.pass_count, fail_count=leg.fail_count,
             failing_tests=sorted(leg.failing_tests),
             failing_pairs=sorted(leg.failing_scripts),
-            executed_scripts=sorted({s for s, _n in leg.failing_scripts}),
+            executed_scripts=sorted(self._session._leg_executed_scripts(leg.leg)),
             evidence={
                 "hash_ok": leg.hash_ok,
                 "target_compile_invalid": leg.target_compile_invalid,

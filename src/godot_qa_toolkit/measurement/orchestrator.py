@@ -6,7 +6,8 @@ sink（`qa-coverage-hits-{run_uuid}-{file_key8}`）读回 → bundle →
 coverage-union/1 逐文件行集并集。两臂共用同一 registry/probe manifest
 （同源码、同 manifest），run UUID 每臂独立。
 
-在树插桩：备份目录 per-uid 私有 /tmp/gqt-canonical-backups-<uid>/<run_uuid>/
+在树插桩：备份目录 per-uid 私有
+<root>/.qa-cache/gqt-canonical-backups-<uid>/<run_uuid>/
 （started-record + 逐文件原文；0700、ownership 校验、拒 symlink），finally
 恢复 + 清理；启动时回收同项目陈旧备份（崩溃恢复，恢复前不信任任何 sink；
 恢复写入经 pinned-root 逐组件 O_NOFOLLOW dirfd 走廊限定 project root 内）。

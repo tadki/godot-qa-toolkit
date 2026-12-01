@@ -166,6 +166,11 @@ gqt measure scope --project-root .
   coverage union. Every report remains
   `certification.status="not_certified"`, `evidence_level="exploratory"`,
   `diagnostic_only=true`.
+- run: `summary.recovered_stale_backups` is the number of stale backup
+  records that startup recovery restored before this run instrumented
+  anything (`0` on a clean tree). `measure map-update`, `measure diagnose`,
+  and the increment legs restore the tree the same way but carry no recovery
+  count in their JSON.
 - run exit semantics: `summary` adds `certification` (`certified` /
   `uncertified` / `unusable`), `union_certified`, `attribution_usable`,
   `exit_semantics` (`certified` / `artifacts_usable_union_uncertified` /
@@ -332,6 +337,43 @@ gqt measure scope --project-root .
 - Incremental map rebuilds must pass a conservation check (dropped identities
   outside the declared rerun/delete surface are rejected); unstable lanes
   produce no scores.
+- **Interrupted instrumentation** — a previous `measure run`, `measure
+  diagnose`, or `map-update` was killed mid-instrumentation. Every entry
+  that rewrites production files in place starts with recovery, then a
+  residue guard:
+  - *Recoverable*: a trusted backup record exists at
+    `.qa-cache/gqt-canonical-backups-<uid>/<run_uuid>/started.json` → the
+    originals are written back, the hook files it created are removed, the
+    record is deleted, and the command continues as normal (`measure run`
+    reports the count in `summary.recovered_stale_backups`). This works from
+    any shell: the record lives in the project tree, not under the killed
+    process's `TMPDIR` / `HOME` / `XDG_*`. Rerun the same command; do not
+    delete that directory first — it is the only way back.
+  - *Not recoverable*: residue is still present after recovery (no trusted
+    record, e.g. it was deleted or the tree was edited by hand) →
+    `ok=false`, exit `1`, one JSON, no traceback, nothing instrumented.
+    `measure run` returns `summary.measurement_error: true` with
+    `failures[0].reason = "measurement_error: instrumentation residue
+    detected in the project tree — refusing to instrument on top of it …"`;
+    `measure diagnose` reports the same text in `summary.error`; `map-update`
+    wraps it in its renewal-failure shape — on a map build
+    `summary.error = "prepare renewal failed (map build):
+    attribution_generate_failed: …"`, on an increment the same guard text
+    under the increment's failure code. The text ends with the startup
+    recovery count and the affected files (project-root-relative). Restore
+    the listed files (for example `git checkout -- <file>`), remove leftover
+    hook files, then rerun.
+  - *Backup root not trusted*: `.qa-cache` is a symlink, the backup root
+    resolves outside the project, or it is not private to your uid (owner
+    mismatch, or group/other permission bits) → named failure with the same
+    shapes. gqt never falls back to another location.
+  The guard scans the production face plus every file this call is about to
+  rewrite (for `measure run` that is all `.gd` under the roots, regardless of
+  scope rules), the root-tree hook files (`addons/gqt_cov_flusher.gd`,
+  `gqt_cov_pre_hook.gd`, `gqt_cov_ctx.gd` as applicable per entry), and —
+  for `measure diagnose` — a leftover flusher autoload in `project.godot`.
+  It runs before any instrumentation face is built, so a residue tree fails
+  fast instead of spinning.
 - **Renewal failure shapes** (map contract `refresh`; `map-update` and the
   automatic preparation of `mutation` / `measure coverage` / `measure risk`
   share them):
@@ -427,7 +469,15 @@ gqt measure scope --project-root .
 ## Boundaries
 
 - `measure run` temporarily instruments the target tree and restores it
-  atomically in `finally`; no residue on production trees.
+  atomically in `finally`; no residue on production trees. The same corridor
+  covers every path that rewrites production files in place: the measurement
+  arms (`measure run` and map builds), the instrumented leg of
+  `measure diagnose`, and the gut / gherkin increment legs of `map-update`.
+  Before the first write each path drops a backup record at
+  `.qa-cache/gqt-canonical-backups-<uid>/<run_uuid>/started.json` holding
+  the original text of every file it is about to rewrite plus the list of
+  hook files it will create; it is deleted on success and is what the next
+  call restores from if the process is killed.
 - The Gherkin arm uses the same addon preflight as `gherkin run`:
   `compile_preflight` and per-key replay run before one `validator.gd` launch,
   which in turn precedes shared GUT fan-out. A failed validator marks the arm

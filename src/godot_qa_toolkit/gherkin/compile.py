@@ -1,15 +1,18 @@
 """gherkin compile：.feature → 版本化 IR JSON → 数据驱动 GUT 测试 + manifest。
 
-产物三件（三件哈希绑定，§SPEC-1426-06）：
+产物四件（三件哈希绑定，§SPEC-1426-06）：
 - gherkin/ir/<feature-key>.json        带版本 IR（OPS_VERSION）
-- gherkin/generated/<feature-key>.gd   数据驱动 GUT 测试（运行时读 IR，
+- gherkin/generated/test_<feature-key>.gd   数据驱动 GUT 测试（运行时读 IR，
   不把数字烤进代码——契约变异与交付验收共用同一套测试）
+- gherkin/generated/gherkin_worker.gd  常驻 worker 生成物（--worker 通道）
 - gherkin/generated/<feature-key>.manifest.json  scenario→test 归因
   manifest + 三件 sha256 绑定（ir_hash / generated_hash / manifest 自身除外）
 
 写入面（contract §6 白名单登记）：仅 <project>/gherkin/ir 与
-gherkin/generated 两目录；先清空再生成；opt-in flag；
-summary.wrote 逐文件披露。
+gherkin/generated 两目录；opt-in flag（--write）；summary.wrote 逐文件披露。
+四件产物原子化落盘——写失败时上一次产物逐字节不变；默认 clean 只清理
+能按内容标识确认归属的顶层工具产物，调用方文件与嵌套目录不动，清理与
+保留对象经 summary.clean 披露（SEE-1665 §SPEC-001/002）。
 
 SEE-1624 严格单根（§SPEC-002/003）：.feature 只能来自
 `addons/gqt_gherkin/features/`；compile 前置 schema 纯解析握手（零
@@ -704,8 +707,8 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
     # 以 test_ 开头。
     gd_rel = f"{GENERATED_DIR}/test_{feature_key}.gd"
     gd = _generated_gd_source(ir, "res://" + ir_rel)
-    # 常驻 worker 生成物（披露③）：落 GENERATED_DIR 受先清空再生成管辖；
-    # 非 test_ 前缀 → GUT 目录扫描不收集，仅经 -s 显式拉起。
+    # 常驻 worker 生成物（披露③）：落 GENERATED_DIR，每次 compile 与其余三件
+    # 同批原子重写；非 test_ 前缀 → GUT 目录扫描不收集，仅经 -s 显式拉起。
     worker_gd = _worker_gd_source()
     manifest, manifest_json = _build_manifest(ir, ir_json, gd, worker_gd,
                                               feature_key, str(p), ir_rel)

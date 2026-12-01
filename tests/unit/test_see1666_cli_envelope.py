@@ -746,3 +746,110 @@ class TestMeasureRunDiagnoseOutWriteFailure:
             "--project-root", str(project), "--recipe", str(recipe),
             "--features", "demo", "--out", str(ro / "diag.json")])
         _assert_named_failure(rc, captured, "measure.diagnose", "diag.json")
+
+
+class TestMeasureRunEvidenceAndShardDirs:
+    """§SPEC-007（QA F2/F3，真机待取证点实跑坐实）：`measure run` 的
+    `--evidence-dir` / `--shard-log-dir` 指向不可写目录时，写不出的
+    证据记录 / 分片日志是失败——具名信封承载（MeasurementError 族 →
+    CLI 既有 measurement_error 出口），不静默跳过；失败路径的插桩恢复
+    由臂层既有 finally 完成（真机取证见交付附件）。"""
+
+    def test_evidence_record_write_unwritable_named(
+            self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.measurement import arms
+        from godot_qa_toolkit.measurement.backup import MeasurementError
+
+        monkeypatch.setattr(arms, "build_bundle",
+                            lambda **k: {"run_uuid": "u1"})
+        monkeypatch.setattr(arms, "build_run_record",
+                            lambda **k: {"run_uuid": "u1"})
+        prepared = {"src": "extends RefCounted\n", "registry": {},
+                    "probe_manifest": {"inline": {"probe_plan": [],
+                                                  "per_function": []}}}
+        ro = tmp_path / "ro"
+        ro.mkdir()
+        ro.chmod(0o500)
+        try:
+            with pytest.raises(MeasurementError) as ei:
+                arms._bundle_with_evidence(
+                    prepared, "src_game/calc.gd", "gut_full", "u1", [], 0,
+                    True, False, False, False, ro)
+        finally:
+            ro.chmod(0o755)
+        msg = str(ei.value)
+        assert "evidence" in msg and str(ro) in msg, msg
+
+    def test_shard_log_dir_unwritable_named(self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.measurement import arms
+        from godot_qa_toolkit.measurement.backup import MeasurementError
+
+        class _R:
+            returncode = 0
+            stdout = "res://tests/unit/test_x.gd\n* test_ok\n"
+            stderr = ""
+
+        monkeypatch.setattr(
+            arms, "_orch",
+            lambda name: (lambda shadow, args, timeout_s,
+                          env=None, gate_root=None: (_R(), None)))
+        ro = tmp_path / "ro"
+        ro.mkdir()
+        ro.chmod(0o500)
+        xdg_homes: list[str] = []
+        try:
+            with pytest.raises(MeasurementError) as ei:
+                arms._shard_run_reps(
+                    tmp_path, tmp_path / "shadow", ["-s", "x"], "u1",
+                    "gut_full", 0, 1, 10, False, frozenset(), {}, {},
+                    str(ro), xdg_homes)
+        finally:
+            ro.chmod(0o755)
+            import shutil
+            for xdg in xdg_homes:
+                shutil.rmtree(xdg, ignore_errors=True)
+        msg = str(ei.value)
+        assert "shard log" in msg and str(ro) in msg, msg
+
+
+class TestCompileKeysAutoSuiteDir:
+    """§SPEC-007（QA F1，Leader 裁定在扫描面内）：`gherkin compile
+    --keys` 不带 `--out-dir` 时自动私有套件目录建不出（项目根不可写）
+    → create_suite_dir 具名化（SuiteError），同一函数的全部调用方
+    （run --gherkin-probe-keys / 测量侧私有套件）经既有 SuiteError
+    处理走具名失败。"""
+
+    def test_auto_suite_dir_unwritable_named(self, tmp_path, capsys):
+        project = _make_project(tmp_path / "proj")
+        assert not (project / "gherkin").exists()
+        project.chmod(0o555)
+        try:
+            rc, captured = _run_cli(capsys, [
+                "gherkin", "compile", "--keys", "demo",
+                "--project-root", str(project)])
+        finally:
+            project.chmod(0o755)
+        doc = _assert_named_failure(rc, captured, "gherkin")
+        reason = doc["failures"][0]["reason"]
+        assert "private suite dir" in reason and "create failed" in reason
+
+    def test_create_suite_dir_suite_error_direct(self, tmp_path):
+        """域级直测：create_suite_dir 在根不可写时抛 SuiteError（带目标
+        路径），供全部调用方（gherkin/measure 两域）具名消费。"""
+        import os as _os
+
+        from godot_qa_toolkit.gherkin.suite import SuiteError, \
+            create_suite_dir
+
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / "gherkin" / "generated").mkdir(parents=True)
+        ro = root / "gherkin" / "generated"
+        ro.chmod(0o500)
+        try:
+            with pytest.raises(SuiteError) as ei:
+                create_suite_dir(root)
+        finally:
+            _os.chmod(ro, 0o755)
+        assert "private suite dir create failed" in str(ei.value)
+        assert ".gqt-run-" in str(ei.value)

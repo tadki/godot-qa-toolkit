@@ -121,10 +121,16 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
             rep_timed_out = True
         if shard_log_dir:
             log_dir = Path(shard_log_dir)
-            log_dir.mkdir(parents=True, exist_ok=True)
-            (log_dir /
-             f"{name}-shard{idx}-rep{rep}.log").write_text(
-                out, encoding="utf-8")
+            log_path = log_dir / f"{name}-shard{idx}-rep{rep}.log"
+            try:
+                log_dir.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(out, encoding="utf-8")
+            except OSError as e:
+                # SEE-1666 §SPEC-007（QA F3）：--shard-log-dir 不可写是
+                # 失败，不静默跳过——转 MeasurementError 经 CLI 既有
+                # measurement_error 出口走具名信封。
+                raise MeasurementError(
+                    f"shard log write failed: {log_path}: {e}") from e
         rep_records.append(
             {"xdg": xdg, "rc": rc, "out": out,
              "timed_out": rep_timed_out})
@@ -548,10 +554,17 @@ def _bundle_with_evidence(prepared_item: dict, rel: str, name: str,
         # §SPEC-070 FR-5：不再写入 sink_path——批式 sink 在分片
         # XDG 下且读回即消费，指向 evidence_dir/<sink> 是不存在
         # 位置的虚假路径
-        write_run_record(evidence_dir, record, name_suffix=suffix)
-        write_bundle(evidence_dir, bundle, name_suffix=suffix)
-        update_run_record(evidence_dir, run_uuid, name_suffix=suffix,
-                          status="bundle_written")
+        try:
+            write_run_record(evidence_dir, record, name_suffix=suffix)
+            write_bundle(evidence_dir, bundle, name_suffix=suffix)
+            update_run_record(evidence_dir, run_uuid, name_suffix=suffix,
+                              status="bundle_written")
+        except OSError as e:
+            # SEE-1666 §SPEC-007（QA F2）：--evidence-dir 不可写是失败，
+            # 不静默跳过——转 MeasurementError 经 CLI 既有 measurement_
+            # error 出口走具名信封；臂的插桩恢复由上层既有 finally 完成。
+            raise MeasurementError(
+                f"evidence record write failed: {evidence_dir}: {e}") from e
     return bundle
 
 def _arm_hit_bundles(name: str, prepared: dict, sink_by_rel: dict,

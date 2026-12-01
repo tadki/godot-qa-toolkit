@@ -303,8 +303,16 @@ def _read_hits_merged(root: Path, run_uuid: str, rel: str,
         try:
             text = f.read_text(encoding="utf-8")
             if retain_dir is not None:
-                retain_dir.mkdir(parents=True, exist_ok=True)
-                (retain_dir / f.name).write_text(text, encoding="utf-8")
+                try:
+                    retain_dir.mkdir(parents=True, exist_ok=True)
+                    (retain_dir / f.name).write_text(text, encoding="utf-8")
+                except OSError as e:
+                    # SEE-1666 §SPEC-007（QA 复验扩圈）：--shard-log-dir 的
+                    # sink 留存副本（<dir>/<arm>-sinks）建不出/写不进是
+                    # 失败——具名 MeasurementError，不裸 OSError。
+                    raise MeasurementError(
+                        f"sink retention write failed: {retain_dir}: {e}"
+                    ) from e
             for ln in text.splitlines():
                 ln = ln.strip()
                 if ln.isdigit():

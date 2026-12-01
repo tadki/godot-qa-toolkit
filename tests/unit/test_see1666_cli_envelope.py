@@ -513,6 +513,39 @@ class TestRiskPerformanceInput:
         assert rc == 0
         assert json.loads(captured.out)["ok"] is True
 
+    @pytest.mark.parametrize("key", ["complexity", "coverage"],
+                             ids=["complexity-null", "coverage-null"])
+    def test_container_null_named(self, tmp_path, capsys, key):
+        """Atlas 复核 R3（值域扫描 482 例中仅有的 2 例）：容器键在场且取
+        值为 null → 具名拒绝（原裸 AttributeError/TypeError——校验把
+        null 当缺席，下游 `dict.get(key, default)` 键在场时返回 None）。
+        产出形态里这两个键恒为对象/数组，null 按形态不符拒绝。"""
+        project = _make_project(tmp_path / "proj")
+        perf = tmp_path / "perf-null.json"
+        perf.write_text(json.dumps({key: None}), encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "risk", "src_game/calc.gd",
+            "--project-root", str(project),
+            "--report", str(tmp_path / "r.json"),
+            "--performance-file", str(perf), "--skip-measure"])
+        doc = _assert_named_failure(rc, captured, "measure.risk")
+        reason = doc["failures"][0]["reason"]
+        assert f"'{key}'" in reason and "null" in reason
+
+    def test_gherkin_cost_null_passes(self, tmp_path, capsys):
+        """对照（R3 值域扫描通过例）：`gherkin_cost` 为 null——下游按
+        真值跳过不消费、不裸抛，保持 rc=0（不在本轮两取值范围）。"""
+        project = _make_project(tmp_path / "proj")
+        perf = tmp_path / "perf-gc-null.json"
+        perf.write_text(json.dumps({"gherkin_cost": None}), encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "risk", "src_game/calc.gd",
+            "--project-root", str(project),
+            "--report", str(tmp_path / "r.json"),
+            "--performance-file", str(perf), "--skip-measure"])
+        assert rc == 0
+        assert json.loads(captured.out)["ok"] is True
+
 
 class TestScopeFailuresKey:
     """§SPEC-005（R-BUG-5）：scope 三种形态补 `failures` 键；

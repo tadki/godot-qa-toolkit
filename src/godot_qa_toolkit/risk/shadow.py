@@ -524,24 +524,28 @@ def validate_performance_input(perf_in) -> None:
             "performance input key 'acceptance_cost' is retired — "
             "shadow/2 consumes 'gherkin_cost' (fail-loud: the retired key "
             "is never dropped silently)")
-    complexity = perf_in.get("complexity")
-    if complexity is not None:
+    # Atlas 复核 R3（值域扫描 482 例中仅有的 2 例）：容器键按「在场」判
+    # 断，不得把 null 当缺席——下游 `perf_in.get(key, default)` 在键在场
+    # 时返回 null 本身（default 不生效），`NoneType.get` 裸抛。产出形态
+    # 里 complexity 恒为对象、coverage 恒为数组，null 按形态不符拒绝。
+    if "complexity" in perf_in:
+        complexity = perf_in["complexity"]
         if not isinstance(complexity, dict):
             raise PerformanceInputError(
                 "performance input 'complexity' must be a JSON object "
-                f"(got {type(complexity).__name__}) — expected the "
-                "complexity block of a prior `measure run` performance "
-                "output")
+                f"(got {'null' if complexity is None else type(complexity).__name__}) — "
+                "expected the complexity block of a prior `measure run` "
+                "performance output")
         _require_number(complexity, "baseline_median_s", "complexity")
         _require_number(complexity, "head_median_s", "complexity")
-    coverage = perf_in.get("coverage")
-    if coverage is not None:
+    if "coverage" in perf_in:
+        coverage = perf_in["coverage"]
         if not isinstance(coverage, list):
             raise PerformanceInputError(
                 "performance input 'coverage' must be a JSON array of "
-                f"objects (got {type(coverage).__name__}) — expected the "
-                "per-lane coverage rows of a prior `measure run` "
-                "performance output")
+                f"objects (got {'null' if coverage is None else type(coverage).__name__}) — "
+                "expected the per-lane coverage rows of a prior "
+                "`measure run` performance output")
         for i, row in enumerate(coverage):
             if not isinstance(row, dict):
                 raise PerformanceInputError(

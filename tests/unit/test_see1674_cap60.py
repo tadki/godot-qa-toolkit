@@ -129,10 +129,18 @@ class TestDirFaceCapFromSessionTimeout:
             "宿主上限必须严格小于 Python 等腿截止"
 
     def test_cap_grace_floor_five_seconds(self):
-        """小超时会话（如 8s 真机用例）：上限 = 超时 - max(5, 10%) 秒。"""
-        assert _expected_cap_ms(8) == 3000
-        assert _expected_cap_ms(60) == 54000
-        assert _expected_cap_ms(600) == 540000
+        """小超时会话（如 8s 真机用例）：上限 = 超时 - max(5, 10%) 秒。
+        断言**产品代码**（WorkerSession._dir_face_cap_ms）的派生结果，
+        期望值为字面量——余量下限 5 秒被改成 1 时本用例必须变红
+        （§SPEC-025：此前断言测试内照抄公式的 _expected_cap_ms，对产品
+        变异恒真）。"""
+        assert WorkerSession("", "", "linux",
+                             leg_timeout_s=8)._dir_face_cap_ms() == 3000, \
+            "8s 会话的余量下限必须为 5 秒（3000ms = 8000 - 5000）"
+        assert WorkerSession("", "", "linux",
+                             leg_timeout_s=60)._dir_face_cap_ms() == 54000
+        assert WorkerSession("", "", "linux",
+                             leg_timeout_s=600)._dir_face_cap_ms() == 540000
 
 
 # --------------------------------------------------------------- 分类契约

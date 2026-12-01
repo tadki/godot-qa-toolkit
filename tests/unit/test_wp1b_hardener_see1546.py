@@ -515,8 +515,10 @@ def test_cmd_registry_fail_loud_on_missing_snapshot(tmp_path, capsys):
 
 
 def test_cmd_registry_success_writes_diff(tmp_path, capsys):
-    old = {"files": {"a.gd": {"entries": [_entry("a.gd::f", "H1")]}}}
-    new = {"files": {"a.gd": {"entries": [_entry("a.gd::f", "H2")]}}}
+    old = {"snapshot_version": "func-registry-snapshot/1",
+           "files": {"a.gd": {"entries": [_entry("a.gd::f", "H1")]}}}
+    new = {"snapshot_version": "func-registry-snapshot/1",
+           "files": {"a.gd": {"entries": [_entry("a.gd::f", "H2")]}}}
     old_path = tmp_path / "old.json"
     new_path = tmp_path / "new.json"
     out_path = tmp_path / "diff.json"

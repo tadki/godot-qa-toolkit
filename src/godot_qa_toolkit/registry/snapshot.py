@@ -18,6 +18,16 @@ from pathlib import Path
 DIFF_VERSION = "func-registry-diff/1"
 DEFAULT_ESCAPE_DIRS = ("gherkin/generated/", ".godot/", "addons/")
 
+SNAPSHOT_VERSION = "func-registry-snapshot/1"
+
+
+class SnapshotFormatError(ValueError):
+    """快照形态不符 func-registry-snapshot/1 产出形态（CLI 转统一信封）。"""
+
+
+class SnapshotWriteError(OSError):
+    """快照/差分落盘失败——错误文本带目标路径与原因（CLI 转统一信封）。"""
+
 
 def _in_escape_dir(fid: str, escape_dirs: tuple[str, ...]) -> bool:
     rel = fid.split("::", 1)[0].replace("\\", "/")
@@ -169,11 +179,37 @@ def diff_registries(old: dict, new: dict,
 
 
 def load_snapshot(path: str | Path) -> dict:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    """读入并校验快照形态（§SPEC-004：以 func-registry-snapshot/1 的
+    产出形态为准——非对象 / snapshot_version 不符 / files 非对象一律
+    具名拒绝；parity 报告与 `{}` 不再被当快照消费）。缺文件与损坏
+    JSON 沿用既有的具名失败（OSError / JSONDecodeError）。"""
+    text = Path(path).read_text(encoding="utf-8")
+    doc = json.loads(text)
+    if not isinstance(doc, dict):
+        raise SnapshotFormatError(
+            f"snapshot {path} is not a JSON object — "
+            f"{SNAPSHOT_VERSION} snapshots are objects written by "
+            f"`gqt measure parity --registry-out`")
+    if doc.get("snapshot_version") != SNAPSHOT_VERSION:
+        raise SnapshotFormatError(
+            f"snapshot {path} has snapshot_version "
+            f"{doc.get('snapshot_version')!r}, expected "
+            f"{SNAPSHOT_VERSION!r} — re-snapshot with "
+            f"`gqt measure parity --registry-out` (parity reports are "
+            f"not snapshots)")
+    if not isinstance(doc.get("files"), dict):
+        raise SnapshotFormatError(
+            f"snapshot {path} has no 'files' object — "
+            f"{SNAPSHOT_VERSION} requires files: {{...}}")
+    return doc
 
 
 def save_snapshot(snapshot: dict, path: str | Path) -> None:
-    Path(path).write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    try:
+        Path(path).write_text(
+            json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except OSError as e:
+        raise SnapshotWriteError(
+            f"snapshot write failed: {path}: {e}") from e

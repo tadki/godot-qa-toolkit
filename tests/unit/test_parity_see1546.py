@@ -202,8 +202,10 @@ def test_registry_diff_cli_emits_unified_contract_ok_path(tmp_path: Path):
     from godot_qa_toolkit.cli import cmd_measure_registry_diff
     from godot_qa_toolkit.registry.snapshot import save_snapshot
 
-    old = {"files": {"f.gd": {"entries": [_diff_entry("f.gd::a", "h1")]}}}
-    new = {"files": {"f.gd": {"entries": [_diff_entry("f.gd::a", "h1")]}}}
+    old = {"snapshot_version": "func-registry-snapshot/1",
+           "files": {"f.gd": {"entries": [_diff_entry("f.gd::a", "h1")]}}}
+    new = {"snapshot_version": "func-registry-snapshot/1",
+           "files": {"f.gd": {"entries": [_diff_entry("f.gd::a", "h1")]}}}
     old_p, new_p = tmp_path / "old.json", tmp_path / "new.json"
     save_snapshot(old, old_p)
     save_snapshot(new, new_p)

@@ -356,13 +356,23 @@ gqt measure scope --project-root .
     `failures[0].reason = "measurement_error: instrumentation residue
     detected in the project tree — refusing to instrument on top of it …"`;
     `measure diagnose` reports the same text in `summary.error`; `map-update`
-    wraps it in its renewal-failure shape — on a map build
-    `summary.error = "prepare renewal failed (map build):
-    attribution_generate_failed: …"`, on an increment the same guard text
-    under the increment's failure code. The text ends with the startup
-    recovery count and the affected files (project-root-relative). Restore
-    the listed files (for example `git checkout -- <file>`), remove leftover
-    hook files, then rerun.
+    reports it as `summary.error` behind one of three wrappers, chosen by the
+    renewal step it had entered (the guard text itself is identical):
+    - map build — the map is missing or cannot be loaded:
+      `prepare renewal failed (map build): attribution_generate_failed: …`
+    - increment pipeline — every other staleness, including the GUT-side
+      fallback full face: `renewal pipeline failed (MeasurementError): …`.
+      This is not the `prepare renewal failed (increment)` shape, which is
+      reserved for `IncrementError`.
+    - structural full rebuild — a structure- or recipe-level change, such as
+      an edited `.gqt-scope.json` or a different Godot version:
+      `prepare renewal failed (rebuild): attribution_generate_failed: …`
+    On all three `summary.mode` is present (`create`, `increment` or `full`,
+    and `full`), the old map's bytes are unchanged, and stderr carries at most
+    the usual named progress lines — never a traceback. The text ends with the
+    startup recovery count and the affected files (project-root-relative).
+    Restore the listed files (for example `git checkout -- <file>`), remove
+    leftover hook files, then rerun.
   - *Backup root not trusted*: `.qa-cache` is a symlink, the backup root
     resolves outside the project, or it is not private to your uid (owner
     mismatch, or group/other permission bits) → named failure with the same

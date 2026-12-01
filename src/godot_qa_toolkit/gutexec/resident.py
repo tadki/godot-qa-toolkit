@@ -15,7 +15,8 @@
 不做顶层直接绑定短路。另提供定案的标准常驻会话形态
 ``ResidentSession``（``open_session`` 工厂 → ``run(request)`` / ``close()``）：
 包装权威 ``WorkerSession``，投影 ``RunResult``，带插桩钩子的腿 fail-loud
-拒绝常驻（定案硬性路由规则）。"""
+拒绝常驻（定案硬性路由规则）。定义体在私有 ``_resident_std``（<800 行
+纪律拆分），本层底部再导出，公开面零变化。"""
 
 from __future__ import annotations
 
@@ -31,12 +32,7 @@ from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     SEQUENTIAL_RUNNER_GD,
     WORKER_HOST_GD,
 )
-from .parse import GUT_SCRIPT_RES_PATH
-from .types import (InstrumentedLegColdOnlyError,
-                    ResidentSlotRequiredError,
-                    ResidentUnsupportedRequestError, RunRequest,
-                    RunResult, WorkspaceMismatchError)
-from .workspace import Workspace, sha1_file
+from .workspace import sha1_file
 
 
 # 接缝命名空间（业务侧注册；叶包不 import 任何业务包）
@@ -360,20 +356,16 @@ class WorkerSession:
         finally:
             gate.__exit__(None, None, None)
 
-    def _run_leg_gated(self, leg: int, target_res: str, mutant_sha256: str,
-                       closure: list[str], tests_glob: str | None, *,
-                       tests_scripts: list[str] | None,
-                       baseline_failures: list[str] | None,
-                       skip_red_tests: list[tuple[str, str]] | None,
-                       allow_tests: list | None,
-                       tests_recurse: bool | None = None) -> WorkerLegResult:
-        if not self.dead:
-            self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
-        if self.dead:
-            return WorkerLegResult(leg=leg, fatal=True,
-                                   fatal_reason=self.dead_reason)
+    def _leg_request(self, leg: int, target_res: str, mutant_sha256: str,
+                     closure: list[str], tests_glob: str | None, *,
+                     tests_scripts: list[str] | None,
+                     baseline_failures: list[str] | None,
+                     skip_red_tests: list[tuple[str, str]] | None,
+                     allow_tests: list | None,
+                     tests_recurse: bool | None) -> Path:
+        """组装并落盘单腿请求，返回会合响应路径（引擎侧只认固定名
+        ``req.json``；单腿串行，无并发面）。"""
         work = Path(self.slot_root) / WORKER_DIRNAME
-        self._target_res = target_res  # D-DVP：目标自身 reload 失败 = 位点级 invalid
         req = {
             "leg": leg,
             "target_res": target_res,
@@ -411,6 +403,26 @@ class WorkerSession:
             resp_path.unlink()
         # 引擎侧只认固定名 req.json（单腿串行，无并发面）
         os.replace(work / req_name, work / "req.json")
+        return resp_path
+
+    def _run_leg_gated(self, leg: int, target_res: str, mutant_sha256: str,
+                       closure: list[str], tests_glob: str | None, *,
+                       tests_scripts: list[str] | None,
+                       baseline_failures: list[str] | None,
+                       skip_red_tests: list[tuple[str, str]] | None,
+                       allow_tests: list | None,
+                       tests_recurse: bool | None = None) -> WorkerLegResult:
+        if not self.dead:
+            self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
+        if self.dead:
+            return WorkerLegResult(leg=leg, fatal=True,
+                                   fatal_reason=self.dead_reason)
+        self._target_res = target_res  # D-DVP：目标自身 reload 失败 = 位点级 invalid
+        resp_path = self._leg_request(
+            leg, target_res, mutant_sha256, closure, tests_glob,
+            tests_scripts=tests_scripts, baseline_failures=baseline_failures,
+            skip_red_tests=skip_red_tests, allow_tests=allow_tests,
+            tests_recurse=tests_recurse)
         resp = self._await_resp(resp_path, leg)
         if resp is None:
             self._mark_dead(f"leg {leg} response timeout after "
@@ -605,173 +617,12 @@ class WorkerSession:
         self.state.last_canary_leg = self.state.legs_run
 
 
-class ResidentSession:
-    """标准常驻会话形态（定案三入口之二：``open_session`` → ``run(request)``
-    / ``close()``）：包装权威 ``WorkerSession``，逐腿投影 ``RunResult``。
 
-    - 槽工作区强制：``open_session`` 只接受 ``Workspace.slot``（宿主脚本
-      与会合目录必须写进项目树）；
-    - 带插桩钩子（``pre_run_scripts`` / ``extra_argv``）的请求 **fail-loud
-      拒绝常驻**（``InstrumentedLegColdOnlyError``）——sink 排空依赖进程
-      退出（NOTIFICATION_PREDELETE），常驻进程腿间不析构，插桩腿只能走
-      冷通道（定案硬性路由规则，不给常驻补钩子通道）；
-    - ``RunResult`` 的 ``pass_count`` / ``fail_count`` / ``tests_ran`` /
-      ``failing_tests`` / ``failing_pairs`` 来自腿的结构化回报（权威计数
-      源）；``source="structured"``，``evidence`` 带腿级执行账。
-    """
+# ======================================================================
+# 标准常驻会话形态（定案三入口之二）：<800 行纪律私有拆分——定义体在
+# 私有 ``_resident_std``，本层再导出保持公开模块面与 ``open_session``
+# 工厂零变化（同 ``workspace``/``_prewarm`` 拆分先例；权威 WorkerSession
+# 与其既有补丁接缝仍居本模块）。
+# ======================================================================
 
-    def __init__(self, workspace: Workspace, leg_timeout_s: int = 600,
-                 env_extra: dict | None = None,
-                 godot_bin: str | None = None):
-        if workspace.slot_root is None:
-            raise ResidentSlotRequiredError(
-                "resident session requires a slot workspace "
-                "(Workspace.slot) — host script and rendezvous dir must "
-                "live inside the project tree")
-        self.workspace = workspace
-        self._session = WorkerSession(
-            workspace.slot_root, workspace.project_root, workspace.kind,
-            godot_bin=godot_bin, leg_timeout_s=leg_timeout_s,
-            env_extra=env_extra)
-
-    # -- 标准会话形态 ----------------------------------------------------
-
-    def run(self, request: RunRequest) -> RunResult:
-        """逐腿执行并投影 ``RunResult``（定案标准会话形态）。
-
-        常驻进程 spawn 一次：引擎 env / 隔离形态 / 宿主脚本在 spawn 时
-        定死。请求里携带会话不可承载的字段时 **fail-loud 具名拒绝**
-        （``ResidentUnsupportedRequestError``），不静默丢弃——出路是
-        ``open_session`` 会话级注入或改走冷通道。"""
-        if request.pre_run_scripts or request.extra_argv:
-            raise InstrumentedLegColdOnlyError(
-                "instrumented legs (pre_run_scripts/extra_argv) cannot use "
-                "the resident backend — hook sinks drain at process exit "
-                "(NOTIFICATION_PREDELETE); route this leg to the cold "
-                "channel")
-        if request.workspace is not None and request.workspace != self.workspace:
-            raise WorkspaceMismatchError(
-                "request workspace does not match the session workspace — "
-                "legs must not run against a different slot")
-        if request.isolation is not None:
-            raise ResidentUnsupportedRequestError(
-                f"isolation={request.isolation!r} cannot apply to a resident "
-                "process (spawn-once; one-shot isolation is exit-destroyed) "
-                "— route this leg to the cold channel")
-        if request.env_extra:
-            raise ResidentUnsupportedRequestError(
-                "env_extra cannot apply per-leg to a resident process "
-                "(engine env is fixed at spawn) — open_session with the "
-                "session-level env_extra or route this leg to the cold "
-                "channel")
-        if request.timeout_s != self._session.leg_timeout_s:
-            raise ResidentUnsupportedRequestError(
-                f"timeout_s={request.timeout_s} differs from the session "
-                f"leg_timeout_s={self._session.leg_timeout_s} — open_session "
-                "with the requested timeout or route this leg to the cold "
-                "channel")
-        if (request.gate_root is not None
-                and request.gate_root != self.workspace.project_root):
-            raise ResidentUnsupportedRequestError(
-                f"gate_root={request.gate_root!r} cannot re-anchor a "
-                "resident leg (session gate anchors the workspace real "
-                f"root {self.workspace.project_root!r}) — route this leg "
-                "to the cold channel")
-        if (request.project_root
-                and request.project_root != self.workspace.project_root):
-            raise ResidentUnsupportedRequestError(
-                f"project_root={request.project_root!r} does not match the "
-                f"session workspace real root "
-                f"{self.workspace.project_root!r} — route this leg to the "
-                "cold channel")
-        if request.script != GUT_SCRIPT_RES_PATH:
-            raise ResidentUnsupportedRequestError(
-                "resident host script is fixed (WORKER_HOST_GD); request "
-                f"script {request.script!r} cannot apply — route this leg "
-                "to the cold channel")
-        sel = request.selection
-        leg = self._session.run_leg(
-            leg=self._session.state.legs_run,
-            target_res="", mutant_sha256="", closure=[],
-            tests_glob=sel.tests_glob,
-            tests_scripts=list(sel.scripts) or None,
-            tests_recurse=sel.recurse)
-        return self._project(leg, request)
-
-    def close(self) -> None:
-        """收尾（停引擎 → 关日志 → 兼容出口）；与 ``__exit__`` 同义。"""
-        self._session.close()
-
-    def __enter__(self) -> "ResidentSession":
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
-
-    # -- 投影与披露面 ----------------------------------------------------
-
-    @property
-    def dead(self) -> bool:
-        return self._session.dead
-
-    @property
-    def boot_s(self) -> float:
-        return self._session.boot_s
-
-    def invalidate_window(self) -> int:
-        return self._session.invalidate_window()
-
-    def note_canary(self) -> None:
-        self._session.note_canary()
-
-    def _project(self, leg: WorkerLegResult,
-                 request: RunRequest) -> RunResult:
-        """``WorkerLegResult`` → ``RunResult``（M7 统一入口的投影契约面）。
-
-        状态映射（定案失败语义表）：会话致命 / 哈希门失配 / 位点级编译
-        拒绝 → ``run_error``；目录面上限证据（``dir_capped``，宿主具名
-        超线）→ ``timeout``（``rc=None``：超时无权威退出码）；未跑 GUT →
-        ``not_run``；跑且有失败 → ``failed``；否则 ``passed``。优先级：
-        fatal > 哈希/编译拒绝 > timeout > not_run > failed > passed。
-        ``executed_scripts`` 来自腿日志分段的 res:// 头集（执行账权威），
-        失败脚本只是其子集。"""
-        if leg.fatal:
-            status, rc = "run_error", 1
-        elif leg.target_compile_invalid or not leg.hash_ok:
-            status, rc = "run_error", 1
-        elif leg.dir_capped:
-            status, rc = "timeout", None
-        elif not leg.gut_ran:
-            status, rc = "not_run", 0
-        elif leg.fail_count > 0:
-            status, rc = "failed", 1
-        else:
-            status, rc = "passed", 0
-        return RunResult(
-            status=status, rc=rc,
-            tail="",
-            elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
-            transport="resident", source="structured",
-            tests_ran=leg.tests_ran,
-            pass_count=leg.pass_count, fail_count=leg.fail_count,
-            failing_tests=sorted(leg.failing_tests),
-            failing_pairs=sorted(leg.failing_scripts),
-            executed_scripts=sorted(self._session._leg_executed_scripts(leg.leg)),
-            evidence={
-                "hash_ok": leg.hash_ok,
-                "target_compile_invalid": leg.target_compile_invalid,
-                "state_drift": leg.state_drift,
-                "fatal": leg.fatal, "fatal_reason": leg.fatal_reason,
-                "reload": dict(leg.reload),
-                "source_sha": dict(leg.source_sha),
-                "autoload_in_closure": list(leg.autoload_in_closure),
-                "user_files": list(leg.user_files),
-                "connections": [list(c) for c in leg.connections],
-                "timings": dict(leg.timings),
-                "bail": leg.bail_info, "skip_red": leg.skip_red_info,
-                "allow": leg.allow_info,
-                "dir_capped": leg.dir_capped,
-                "dir_wait_ms": leg.dir_wait_ms,
-            },
-            label=request.label,
-        )
+from ._resident_std import ResidentSession  # noqa: E402,F401

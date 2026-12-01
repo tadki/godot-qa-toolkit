@@ -1271,7 +1271,8 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
 
 def cmd_measure_parity(args: argparse.Namespace) -> int:
     from .complexity.parity import parity_paths
-    from .registry.snapshot import save_snapshot
+    from .registry.snapshot import SNAPSHOT_VERSION, SnapshotWriteError, \
+        save_snapshot
 
     rc = _resolve_project_root_or_contract(
         "measure.parity", args, target=(args.paths[0] if args.paths else None))
@@ -1291,35 +1292,75 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
     report = parity_paths(paths, args.project_root)
     snapshot_files = report.pop("_snapshot_files", {})
     if args.registry_out:
-        save_snapshot(
-            {
-                "snapshot_version": "func-registry-snapshot/1",
-                "project_root": args.project_root,
-                # census fields the §SPEC-017 jq gate reads from the snapshot
-                "summary": {
-                    "func_entries": report["summary"]["func_entries"],
-                    "lambda_entries": report["summary"]["lambda_entries"],
-                    "unparseable": report["summary"]["unparseable"],
-                    "inner_class_files": report["summary"]["inner_class_files"],
+        try:
+            save_snapshot(
+                {
+                    "snapshot_version": SNAPSHOT_VERSION,
+                    "project_root": args.project_root,
+                    # census fields the §SPEC-017 jq gate reads from the snapshot
+                    "summary": {
+                        "func_entries": report["summary"]["func_entries"],
+                        "lambda_entries": report["summary"]["lambda_entries"],
+                        "unparseable": report["summary"]["unparseable"],
+                        "inner_class_files":
+                            report["summary"]["inner_class_files"],
+                    },
+                    "files": snapshot_files,
                 },
-                "files": snapshot_files,
-            },
-            args.registry_out,
-        )
+                args.registry_out,
+            )
+        except SnapshotWriteError as e:
+            # §SPEC-002（A-BUG-03）：写盘失败具名信封——先落盘的产物不翻
+            # 转出口，不假 ok=true；错误文本带目标路径与原因。
+            msg = str(e)
+            return _emit(
+                {
+                    "tool": "measure.parity",
+                    "ok": False,
+                    "summary": {"error": msg},
+                    "failures": [{"reason": msg}],
+                }
+            )
     report["summary"]["registry_out"] = args.registry_out
-    Path(args.report).write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    try:
+        Path(args.report).write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8"
+        )
+    except OSError as e:
+        # §SPEC-021 同款：可选 JSON 报告写失败非零披露，stdout 契约不变。
+        msg = f"parity report write failed: {args.report}: {e}"
+        return _emit(
+            {
+                "tool": "measure.parity",
+                "ok": False,
+                "summary": {"error": msg},
+                "failures": [{"reason": msg}],
+            }
+        )
     report["summary"]["report"] = args.report
     return _emit(report)
 
 
 def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
-    from .registry.snapshot import diff_registries, load_snapshot, save_snapshot
+    from .registry.snapshot import (SnapshotFormatError, SnapshotWriteError,
+                                    diff_registries, load_snapshot,
+                                    save_snapshot)
 
     try:
         old = load_snapshot(args.old)
         new = load_snapshot(args.new)
+    except SnapshotFormatError as e:
+        # §SPEC-004（A-BUG-04/21）：形态不符具名拒绝——parity 报告、
+        # `{}` 等不再进入 diff，也不再有裸 AttributeError。
+        return _emit(
+            {
+                "tool": "measure.registry-diff",
+                "ok": False,
+                "summary": {"error": str(e)},
+                "failures": [{"reason": f"snapshot format invalid: {e}"}],
+            }
+        )
     except (OSError, ValueError) as e:
         # json.JSONDecodeError is a ValueError subclass: unparseable or
         # missing snapshots fail loud with the unified contract (ok=false)
@@ -1333,7 +1374,19 @@ def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
         )
     diff = diff_registries(old, new)
     if args.out:
-        save_snapshot(diff, args.out)
+        try:
+            save_snapshot(diff, args.out)
+        except SnapshotWriteError as e:
+            # §SPEC-002（A-176）：差分落盘失败具名信封，带目标路径与原因。
+            msg = str(e)
+            return _emit(
+                {
+                    "tool": "measure.registry-diff",
+                    "ok": False,
+                    "summary": {"error": msg},
+                    "failures": [{"reason": msg}],
+                }
+            )
         diff["summary"]["out"] = args.out
     return _emit(diff)
 
@@ -1422,9 +1475,21 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
             "failures": [{"reason": error}],
         })
     out_path = Path(args.out)
-    out_path.write_text(
-        json.dumps(recipe, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    try:
+        out_path.write_text(
+            json.dumps(recipe, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8"
+        )
+    except OSError as e:
+        # §SPEC-001（B-BUG-001）：--out 写失败具名信封（带目标路径与原因），
+        # 不再裸 FileNotFoundError；不自动建目录。
+        msg = f"recipe write failed: {out_path}: {e}"
+        return _emit({
+            "tool": "measure.suite",
+            "ok": False,
+            "summary": {"error": msg},
+            "failures": [{"reason": msg}],
+        })
     return _emit({
         "tool": "measure.suite",
         "ok": True,

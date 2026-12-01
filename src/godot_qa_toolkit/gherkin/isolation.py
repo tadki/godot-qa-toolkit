@@ -22,9 +22,11 @@ HOME / XDG_* / TMPDIR，退出即销毁：真实用户目录零写入由构造�
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 from contextlib import contextmanager
+from pathlib import Path
 
 # **仅 Windows 侧使用**的变量（顺序即 WSLENV 追加序）：只有这些做 UNC
 # 形态与 WSLENV 放行。Linux 侧使用的 HOME / XDG_* / TMPDIR 始终保持绝对
@@ -51,10 +53,59 @@ def _unc_path(path: str, distro: str) -> str:
     return "\\\\wsl.localhost\\" + distro + path.replace("/", "\\")
 
 
+_PID_TAGGED_SUFFIX_RE = r"-(\d+)-[A-Za-z0-9_.-]+$"
+
+# mutate batch 通道专用的 IR 投喂变量（§SPEC-014①）：只允许经 `env_extra`
+# 显式投喂——`isolated_godot_env()` 默认从父环境剥离，普通 `gherkin run` /
+# 私有套件 / validator / measure gherkin 臂不受父环境影响（三件哈希绑定
+# 不可被环境变量绕过）。
+IR_OVERRIDE_ENV = "GQT_GHERKIN_IR_OVERRIDE"
+
+
+def _sweep_pid_tagged_dirs(base_dir: Path, prefix: str) -> None:
+    """启动清扫共用实现（SEE-1665 §SPEC-012② 收敛）：回收
+    `<prefix>-<pid>-<token>` 命名且 pid 已死的条目——pid 存活的条目属
+    并发进程，不动；本进程条目不动；不匹配命名格式的旧条目不动；
+    存活判定不了（权限等）不动。"""
+    if not base_dir.is_dir():
+        return
+    pat = re.compile(r"^" + re.escape(prefix) + _PID_TAGGED_SUFFIX_RE)
+    for entry in base_dir.iterdir():
+        m = pat.match(entry.name)
+        if not m or not entry.is_dir():
+            continue
+        pid = int(m.group(1))
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, 0)
+            continue  # pid 存活 → 并发进程的条目
+        except ProcessLookupError:
+            pass
+        except OSError:
+            continue  # 无法判定（权限等）→ 不动
+        shutil.rmtree(entry, ignore_errors=True)
+
+
+def _sweep_stale_iso_roots() -> None:
+    """启动清扫（SEE-1665 §SPEC-005，A-BUG-08）：回收 pid 已死的
+    `gqt-godot-iso-<pid>-<token>` 一次性隔离根——进程被外部终止时
+    finally 不执行，根会滞留；命名与不动语义见共用实现
+    `_sweep_pid_tagged_dirs`。"""
+    _sweep_pid_tagged_dirs(Path(tempfile.gettempdir()), "gqt-godot-iso")
+
+
 @contextmanager
 def isolated_godot_env():
-    """产出一份一次性隔离环境变量；退出时整目录销毁。"""
-    root = tempfile.mkdtemp(prefix="gqt-godot-iso-")
+    """产出一份一次性隔离环境变量；退出时整目录销毁。
+
+    SEE-1665：根名带 pid 标记（`gqt-godot-iso-<pid>-<token>`），进入时
+    先清扫 pid 已死的陈旧根（外部终止时 finally 不执行，不留滞留根）。
+    §SPEC-014①：父环境继承时默认剥离 `GQT_GHERKIN_IR_OVERRIDE`——该变量
+    只服务 mutate batch 通道（经 `env_extra` 显式投喂），普通 gherkin
+    启动不得被父环境里的残留值改道。"""
+    _sweep_stale_iso_roots()
+    root = tempfile.mkdtemp(prefix=f"gqt-godot-iso-{os.getpid()}-")
     try:
         native = {
             "HOME": os.path.join(root, "home"),
@@ -66,6 +117,7 @@ def isolated_godot_env():
         for path in native.values():
             os.makedirs(path, exist_ok=True)
         env = dict(os.environ)
+        env.pop(IR_OVERRIDE_ENV, None)
         env.update(native)
         env["TMP"] = native["TMPDIR"]
         env["TEMP"] = native["TMPDIR"]

@@ -143,11 +143,13 @@ def test_write_layout_and_clean_then_generate(project: Path, tmp_path: Path) -> 
     gd_file = project / "gherkin/generated" / f"test_{suite.feature_key}.gd"
     man_file = project / "gherkin/generated" / f"{suite.feature_key}.manifest.json"
     assert ir_file.is_file() and gd_file.is_file() and man_file.is_file()
-    # 先清空再生成：放一个陈旧文件，重编译后必须消失。
+    # SEE-1665 §SPEC-001：默认 clean 只删能确认归属的本工具产物——调用方
+    # 未知文件（无生成头/无 manifest 绑定）重编译后原样保留。
     stale = project / "gherkin/generated/stale.gd"
     stale.write_text("# stale\n")
     _compile(project, tmp_path, write=True)
-    assert not stale.exists()
+    assert stale.exists()
+    assert stale.read_text(encoding="utf-8") == "# stale\n"
 
 
 def test_write_requires_gut(project: Path, tmp_path: Path) -> None:

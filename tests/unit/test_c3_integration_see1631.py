@@ -753,8 +753,10 @@ def test_r2_backup_root_no_residue_on_refresh_failure(tmp_path, monkeypatch):
     # 无 project.godot → refresh 阶梯内 run_measurement 具名失败
     from godot_qa_toolkit.mutation.map_contract import refresh
 
-    base = _backup_base()
-    base.mkdir(parents=True, exist_ok=True)
+    # SEE-1665：备份根随项目树（<root>/.qa-cache/gqt-canonical-backups-<uid>），
+    # 0700 私有（_backup_base 的私有性校验会拒绝开放写位）
+    base = _backup_base(proj)
+    base.mkdir(parents=True, exist_ok=True, mode=0o700)
     other_dir = base / "other-process-dir"
     other_dir.mkdir(exist_ok=True)
     (other_dir / "started.json").write_text("{}")

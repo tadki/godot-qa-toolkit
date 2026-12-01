@@ -6,7 +6,8 @@ sink（`qa-coverage-hits-{run_uuid}-{file_key8}`）读回 → bundle →
 coverage-union/1 逐文件行集并集。两臂共用同一 registry/probe manifest
 （同源码、同 manifest），run UUID 每臂独立。
 
-在树插桩：备份目录 per-uid 私有 /tmp/gqt-canonical-backups-<uid>/<run_uuid>/
+在树插桩：备份目录 per-uid 私有
+<root>/.qa-cache/gqt-canonical-backups-<uid>/<run_uuid>/
 （started-record + 逐文件原文；0700、ownership 校验、拒 symlink），finally
 恢复 + 清理；启动时回收同项目陈旧备份（崩溃恢复，恢复前不信任任何 sink；
 恢复写入经 pinned-root 逐组件 O_NOFOLLOW dirfd 走廊限定 project root 内）。
@@ -537,11 +538,23 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
 def _measure_stage(root, target_files, recipe_hash, block_compress,
                    test_attribution, attribution_causal, evidence_out,
                    scope_roots) -> dict:
-    """测量舞台：evidence dir / algo / 目标准备 / scope 完整性 / 陈旧恢复。"""
+    """测量舞台：evidence dir / algo / 陈旧恢复 / 残留守卫 / 目标准备 /
+    scope 完整性。SEE-1665：恢复与残留守卫置于目标准备（prepcache 构建，
+    残留树上空转的发生点）之前——带残留的树具名失败，零重活、有界返回。"""
     t_gated = time.monotonic()
     evidence_dir = evidence_dir_for(evidence_out) if evidence_out else None
     if evidence_dir is not None:
         evidence_dir.mkdir(parents=True, exist_ok=True)
+    recovered = _recover_stale_backups(root)
+    # SEE-1665 §SPEC-011②：扫描面 = 项目生产面 ∪ 本次改写面——改写面是
+    # roots 下全部 `.gd`（`_gd_targets_under_roots`，不看范围规则），隐藏
+    # /测试/被排除目录里的目标不在生产面，但本次确会改写；两面的残留都
+    # 必须具名拒绝。（§SPEC-012①：前导收敛单一入口 require_clean_stage_face。）
+    from .backup import require_clean_stage_face
+    require_clean_stage_face(
+        root, recovered=recovered, rewrite_face=target_files,
+        hook_relpaths=(_FLUSHER_RELPATH, _PRE_HOOK_RELPATH,
+                       _ATTR_CTX_RELPATH))
     # §SPEC-059a：报告 algo 与实际缓存键同源（flags/4-pid / blocks/6）
     from . import prepcache
     base_algo = (prepcache.PROBE_ALGO_VERSION if block_compress
@@ -559,7 +572,7 @@ def _measure_stage(root, target_files, recipe_hash, block_compress,
         "unmeasured": targets["unmeasured"],
         "causal_sites": targets["causal_sites"],
         "complete": _scope_complete(scope_roots, target_files),
-        "recovered": _recover_stale_backups(root),
+        "recovered": recovered,
     }
 
 

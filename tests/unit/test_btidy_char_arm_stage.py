@@ -52,7 +52,9 @@ def _prepared(proj: Path) -> dict:
 def iso_backup(tmp_path, monkeypatch):
     base = tmp_path / "backups"
     base.mkdir(mode=0o700)
-    monkeypatch.setattr(arms, "_backup_base", lambda: base)
+    # SEE-1665：_backup_base 改为按项目根取落点（stub 收 root 参数、
+    # 仍返回隔离基点）
+    monkeypatch.setattr(arms, "_backup_base", lambda project_root: base)
     return base
 
 

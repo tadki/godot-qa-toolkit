@@ -291,9 +291,11 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
             "failures": [{"reason": "gherkin compile needs <feature> or "
                                     "--keys"}],
         })
+    clean_report: dict = {}
     suite, error = compile_feature(
         args.feature, args.project_root,
-        write=args.write, clean=not args.no_clean, out_dir=out_dir)
+        write=args.write, clean=not args.no_clean, out_dir=out_dir,
+        clean_report=clean_report)
     if error is not None:
         return _emit({
             "tool": "gherkin", "ok": False,
@@ -301,6 +303,12 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
             "failures": [error],
         })
     wrote = []
+    summary = {
+        "feature": suite.ir["feature"],
+        "feature_key": suite.feature_key,
+        "cases": len(suite.ir["cases"]),
+        "ir_hash": suite.manifest["ir_hash"],
+    }
     if args.write:
         if out_dir:
             base = _P(out_dir).resolve().relative_to(
@@ -318,15 +326,18 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
                 "gherkin/generated/gherkin_worker.gd",
                 f"gherkin/generated/{suite.feature_key}.manifest.json",
             ]
+            # SEE-1665 §SPEC-001：clean 披露——被清理/被保留的对象具名
+            # 可查（待运行自有套件保留不静默，A-041）。
+            summary["clean"] = {
+                "removed": clean_report.get("removed", []),
+                "kept_unowned": clean_report.get("kept_unowned", []),
+                "kept_owned_suites": clean_report.get(
+                    "kept_owned_suites", []),
+            }
+    summary["wrote"] = wrote
     return _emit({
         "tool": "gherkin", "ok": True,
-        "summary": {
-            "feature": suite.ir["feature"],
-            "feature_key": suite.feature_key,
-            "cases": len(suite.ir["cases"]),
-            "ir_hash": suite.manifest["ir_hash"],
-            "wrote": wrote,
-        },
+        "summary": summary,
         "failures": [],
     })
 

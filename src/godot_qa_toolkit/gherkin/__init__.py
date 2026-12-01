@@ -4,7 +4,8 @@ gherkin 命名）：.feature → IR → 生成 GUT 测试 → headless 执行。
 架构同构 gqt mutation（决策 rev2 §3.1a）：消费被测项目自带 GUT
 （addons/gut/gut_cmdln.gd 强制前置校验）、一次性 godot --headless 子进程、
 库零 Godot 资产（生成测试为 GUT 原生脚本）、写入仅限白名单两目录
-（gherkin/ir + gherkin/generated，gitignored、先清空再生成）。
+（gherkin/ir + gherkin/generated，gitignored；写入原子化，默认 clean 只清理
+能确认归属的工具产物）。
 
 ops_version 纪律（SEE-1468 /2，定案 §2）：**schema 键集或调用约定变更 =
 major bump**（IR 键集、cell 类型族、harness 调用语义、worker 请求/verdict

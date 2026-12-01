@@ -148,6 +148,36 @@ def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
                 "error_kind": "error"}
 
 
+def _increment_backup_stage(root: Path, started_files: "dict[str, str]",
+                            hook_files: "list[tuple[str, str]]",
+                            run_uuid: str) -> Path:
+    """SEE-1665 §SPEC-011（复核退回项 3）：增量腿与臂同恢复走廊——写
+    started 记录（per-uid 私有备份根，started.json：files 原文 + created
+    钩子清单）**先于任何生产文件写入**；被杀后 `_recover_stale_backups`
+    即可恢复，成功路径由调用方 finally 删除记录目录。"""
+    import json as _json
+
+    from .backup import _backup_base
+
+    backup_dir = _backup_base(root) / run_uuid
+    try:
+        backup_dir.mkdir(mode=0o700)
+        record = {
+            "run_uuid": run_uuid,
+            "project_root": str(root),
+            "files": dict(started_files),
+            "created": [str(root / rel) for rel, _text in hook_files],
+        }
+        (backup_dir / "started.json").write_text(
+            _json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    except BaseException:
+        from .shadowio import force_rmtree
+
+        force_rmtree(backup_dir, "increment backup")
+        raise
+    return backup_dir
+
+
 def execute_rerun_scripts(root: Path, gut_dirs: list[str],
                           script_names: list[str], timeout_s: int,
                           templates: dict, causal: bool,
@@ -164,6 +194,16 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
     extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
     hook_files = [(_FLUSHER_RELPATH, flusher_gd),
                   (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
+    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files）；
+    # 写入前「恢复 → 残留守卫」，并与臂同走廊落 started 记录（被杀后可恢复）。
+    from .backup import _recover_stale_backups, require_clean_stage_face
+
+    recovered = _recover_stale_backups(root)
+    require_clean_stage_face(
+        root, recovered=recovered, rewrite_face=started_files.keys(),
+        hook_relpaths=tuple(rel for rel, _text in hook_files))
+    backup_dir = _increment_backup_stage(root, started_files, hook_files,
+                                         run_uuid)
     results: list[dict] = []
     xdg_homes: list[str] = []
     try:
@@ -184,6 +224,9 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
             Path(abs_path).write_text(original, encoding="utf-8")
         for relpath, _text in hook_files:
             Path(root / relpath).unlink(missing_ok=True)
+        from .shadowio import force_rmtree
+
+        force_rmtree(backup_dir, "increment backup")
     return results, xdg_homes
 
 
@@ -287,6 +330,16 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
     import tempfile
 
     executions: list[dict] = []
+    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files）；
+    # 写入前「恢复 → 残留守卫」并落 started 记录（gherkin 增量腿同走廊，被杀可恢复）。
+    from .backup import _recover_stale_backups, require_clean_stage_face
+
+    recovered = _recover_stale_backups(root)
+    require_clean_stage_face(
+        root, recovered=recovered, rewrite_face=started_files.keys(),
+        hook_relpaths=tuple(rel for rel, _text in hook_files))
+    backup_dir = _increment_backup_stage(root, started_files, hook_files,
+                                         run_uuid)
     try:
         for abs_path, inst in instrumented.items():
             Path(abs_path).write_text(inst, encoding="utf-8")
@@ -324,6 +377,9 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
             Path(abs_path).write_text(original, encoding="utf-8")
         for relpath, _text in hook_files:
             Path(root / relpath).unlink(missing_ok=True)
+        from .shadowio import force_rmtree
+
+        force_rmtree(backup_dir, "increment gherkin backup")
     return executions
 
 

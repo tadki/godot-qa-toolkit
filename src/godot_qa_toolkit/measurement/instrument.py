@@ -69,11 +69,14 @@ def _inject_toolchain(root: Path, recipe: dict) -> dict:
         if m:
             toolchain["gut_version"] = m.group(1)
     try:
-        import subprocess as _sp
-        r = _sp.run([godot_command(), "--version"], capture_output=True,
-                    text=True, timeout=60)
-        if r.returncode == 0 and r.stdout.strip():
-            toolchain["godot_version"] = r.stdout.strip().splitlines()[0]
+        # §SPEC-010 ①：版本探测并入 mutation.identity 的同源进程内缓存
+        # （键 = 二进制路径 + mtime_ns）——每次 plan 构建不再裸跑一次
+        # --version。V3 自身口径保持：60s 超时（未命中时生效）、rc 门、
+        # stdout 首行、失败静默保持原值；探测失败不新增缓存。
+        from ..mutation.identity import godot_version_probe
+        probe = godot_version_probe(godot_command(), timeout_s=60)
+        if probe is not None and probe[0] == 0 and probe[1].strip():
+            toolchain["godot_version"] = probe[1].strip().splitlines()[0]
     except Exception:  # noqa: BLE001 — 版本探测失败保持原值
         pass
     recipe = dict(recipe)

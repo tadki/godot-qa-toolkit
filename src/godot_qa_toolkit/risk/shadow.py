@@ -483,9 +483,15 @@ def _risk_static_block(report: dict) -> dict:
         ),
     }
 
+
 class PerformanceInputError(ValueError):
     """`--performance-file` 内容不合法（非 JSON 对象 / 退役键）——
     fail-loud 具名拒绝，CLI 边界转统一信封（§SPEC-003）。"""
+
+
+def _json_type_label(value) -> str:
+    """JSON 值类型标注（错误文案用）：null 显式报 null，不写 NoneType。"""
+    return "null" if value is None else type(value).__name__
 
 
 def _require_number(container: dict, key: str, where: str) -> None:
@@ -533,7 +539,7 @@ def validate_performance_input(perf_in) -> None:
         if not isinstance(complexity, dict):
             raise PerformanceInputError(
                 "performance input 'complexity' must be a JSON object "
-                f"(got {'null' if complexity is None else type(complexity).__name__}) — "
+                f"(got {_json_type_label(complexity)}) — "
                 "expected the complexity block of a prior `measure run` "
                 "performance output")
         _require_number(complexity, "baseline_median_s", "complexity")
@@ -543,7 +549,7 @@ def validate_performance_input(perf_in) -> None:
         if not isinstance(coverage, list):
             raise PerformanceInputError(
                 "performance input 'coverage' must be a JSON array of "
-                f"objects (got {'null' if coverage is None else type(coverage).__name__}) — "
+                f"objects (got {_json_type_label(coverage)}) — "
                 "expected the per-lane coverage rows of a prior "
                 "`measure run` performance output")
         for i, row in enumerate(coverage):

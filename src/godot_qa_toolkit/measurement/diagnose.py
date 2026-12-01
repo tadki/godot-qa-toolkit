@@ -306,10 +306,10 @@ def _diagnose_feature_entry(root: Path, key_spec: str,
             root, gut_args, timeout_s, backup_dir, started, instrumented)
         probes_total, hit_files = _diagnose_collect_hits(
             root, sink_by_rel, manifest_by_rel)
-        if progress_out:
-            # SEE-1666 §SPEC-007 / Atlas 复核 R1：插桩腿日志写失败与基线
-            # 腿/进度同款转 MeasurementError（不裸 OSError）。
-            _write_leg_log(progress_out, key, "instrumented", out)
+        # SEE-1666 §SPEC-007 / Atlas 复核 R1：插桩腿日志写失败与基线
+        # 腿/进度同款转 MeasurementError（不裸 OSError）；progress_out
+        # 缺省由 _write_leg_log 自行短路，与基线腿调用点同形。
+        _write_leg_log(progress_out, key, "instrumented", out)
         entry["instrumented"] = {
             "wall_s": round(wall, 3), "rc": rc,
             "timed_out": timed_out, "tests": _parse_gut_summary(out),

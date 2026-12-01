@@ -94,6 +94,8 @@ def test_n5_gherkin_leg_execute_returns_failing_tests(tmp_path,
     assert executions[0].get("failing_tests") == ["test_s"], executions
 
 
+
+@pytest.mark.real_godot
 def test_matrix_feature_change_increment_real_godot(tmp_path, monkeypatch):
     """真机（§SPEC-016）：同名夹具建图 → 基线补种最小 gherkin 臂
     （stub 校验器预检可通过——真实 harness 的建图臂需要 KOL 全量运行
@@ -101,7 +103,7 @@ def test_matrix_feature_change_increment_real_godot(tmp_path, monkeypatch):
     真实）→ 只改 feature 内容 → 续新增量成功、gherkin 重跑腿真实
     执行、执行账带 failing_tests / failing_scenarios（N5 修复前这条腿
     在 GUT 返回后必崩）。"""
-    import test_c3r23_same_name_increment_see1648 as _v1
+    from tests.support import map_builders as _v1
 
     root = _v1._build_same_name_project(tmp_path / "r25-feat")
     _v1._build_map(root, monkeypatch)
@@ -243,11 +245,13 @@ def test_n7_content_change_rerun_face_includes_gd_toucher_tests(tmp_path):
         invalidation["sources"]
 
 
+
+@pytest.mark.real_godot
 def test_matrix_content_change_real_godot(tmp_path, monkeypatch):
     """真机：内容文件被 prod gd preload、prod gd 被测试触达 → 改内容
     触发增量，`rerun_scripts` 必含触达测试（重跑面 = 静态直连消费者
     ∪ 触达消费 gd 的测试，因素表第 1 行）。"""
-    import test_c3r23_same_name_increment_see1648 as _v1
+    from tests.support import map_builders as _v1
 
     root = _v1._build_same_name_project(tmp_path / "r25-content")
     # 合法空 Resource（可被 preload——prod_user 必须可编译，否则触达链

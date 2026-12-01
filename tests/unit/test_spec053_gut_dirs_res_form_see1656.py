@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import hashlib
 import json
 from pathlib import Path
@@ -143,7 +145,12 @@ def test_spec053_arm_plans_res_form(tmp_path):
 
 # ─────────────────── 真机端到端（裸形态全链，§SPEC-053 判据） ───────────────────
 
-from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    gut_addon_src as _gut_addon_src,
+    require_gut_addon_src,
+    require_real_godot,
+)
+from tests.support.real_godot import gut_addon_src as gut_src_single  # noqa: F401
 
 
 def _real_bare_project(tmp_path: Path):
@@ -154,18 +161,7 @@ def _real_bare_project(tmp_path: Path):
 
     root = tmp_path / "h1-proj"
     root.mkdir()
-    gut_src = None
-    for cand in ("/mnt/d/GodotProjects/king-of-likes/addons/gut",
-                 str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons"
-                     / "gut")):
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            gut_src = p
-            break
-    if gut_src is None:
-        import pytest
-
-        pytest.skip("real GUT addon unavailable")
+    gut_src = require_gut_addon_src()
     shutil.copytree(gut_src, root / "addons" / "gut")
     # tests/unit 已由 conftest.py:15 放上 sys.path（L-X：去掉冗余 insert）
     from attribution_fixtures import install_recipe
@@ -199,6 +195,8 @@ def _real_bare_project(tmp_path: Path):
     return root
 
 
+
+@pytest.mark.real_godot
 def test_spec053_bare_dirs_end_to_end_real_godot(tmp_path, monkeypatch):
     """真机全链（裸形态 gutconfig，决策 19）：全量建图身份 `res://` 形态；
     修改测试（跑成且通过）→ 续新成功 mode=incremental、判定 green；
@@ -207,11 +205,7 @@ def test_spec053_bare_dirs_end_to_end_real_godot(tmp_path, monkeypatch):
     `d7a47ce` 上第一段续新即被误判没跑成作废（本测为红）。"""
     import subprocess as sp
 
-    real_godot = _real_godot_bin()
-    if real_godot is None:
-        import pytest
-
-        pytest.skip("real godot binary unavailable")
+    real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")

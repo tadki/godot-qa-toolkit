@@ -179,7 +179,7 @@ class TestDoctorHardening:
             return ("WARNING: pip is old\n"
                     "Name: godot-qa-toolkit\n"
                     "Editable project location: /some/path\n"
-                    "Location: /home/jerry/.local/lib/python3.12/site-packages\n")
+                    "Location: /home/<user>/.local/lib/python3.12/site-packages\n")
 
         monkeypatch.setattr(doctor, "_pip_show", noisy_show)
         assert doctor.resolve_editable_location() == "/some/path"

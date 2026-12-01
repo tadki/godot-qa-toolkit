@@ -46,7 +46,8 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
     code = (
         "import sys; sys.path.insert(0, "
         f"{json.dumps(str(Path(__file__).resolve().parents[2] / 'src'))}); "
-        "sys.path.append('/home/jerry/.local/lib/python3.12/site-packages'); "
+        "sys.path.extend(sys.path); "  # SEE-1658 S6：机器用户目录字面量清除
+
         "from godot_qa_toolkit.mutation.truth_select import "
         "_fresh_recipe_hash; "
         "h = _fresh_recipe_hash(sys.argv[1]); "
@@ -59,8 +60,9 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
         "TMPDIR": str(proj.parent / "tmp"),
     }
     if with_bin:
-        env["GQT_GODOT_BIN"] = os.environ.get(
-            "GQT_GODOT_BIN", "/home/jerry/gqt-probe-bin/godot")
+        # §SPEC-023：env 只验「在场」，值用机器无关哨兵（不读进程 env、
+        # 不探 PATH）；D3-a 断言只依赖有无，不依赖二进制值
+        env["GQT_GODOT_BIN"] = "see1645-d3a-presence-sentinel"
     (proj.parent / "home").mkdir(exist_ok=True)
     (proj.parent / "tmp").mkdir(exist_ok=True)
     r = sp.run([sys.executable, "-c", code, str(proj)], env=env,

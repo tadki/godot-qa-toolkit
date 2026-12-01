@@ -15,19 +15,32 @@ from tests.bdd.plugin import *
 sys.path.insert(0, str(Path(__file__).parent / "unit"))
 
 
-@pytest.fixture(autouse=True)
-def _stub_godot_binary_for_vacuum(monkeypatch, tmp_path_factory):
-    """§SPEC-VACUUM-ADAPT：CI/真空环境 stub godot binary。
+def pytest_configure(config: pytest.Config) -> None:
+    """SEE-1658 §SPEC-004：注册 real_godot marker；默认只跑快车道
+    （用户显式传 -m 时尊重用户选择）。--strict-markers 已在
+    pyproject addopts 开启（F2）：未注册 marker 收集期直接报错，
+    行为由 lint S1b 探针真实覆盖。
 
-    plan-first 将 godot binary 缺失列 error 阻断（产品行为正确）——
-    历史测试夹具未提供 binary，真空形态（无 GQT_GODOT_BIN、PATH 无
-    godot）大量路由契约测试被 plan_blocked。本 fixture 仅在检测到
-    真空形态时注入 stub binary（非真空不动作，零行为影响）。"""
-    if os.environ.get("GQT_GODOT_BIN"):
-        return
-    path_env = os.environ.get("PATH", "")
-    if any(Path(d).joinpath("godot").is_file()
-           for d in path_env.split(os.pathsep) if d):
+    注意：本定义遮蔽了 `from tests.bdd.plugin import *` 带入的
+    pytest_configure（内含 bdd 报告面 initialize）——必须在同处
+    显式补调，否则 _gqt_bdd_* 报告钩子在首个 bdd 场景即崩。"""
+    from tests.bdd.plugin import initialize as _bdd_initialize
+    _bdd_initialize(config)
+    config.addinivalue_line(
+        "markers",
+        "real_godot: 用例拉起真实 Godot 引擎（真机组；默认快车道自动"
+        "反选，未标记用例强制走 stub）")
+    if not config.option.markexpr:
+        config.option.markexpr = "not real_godot"
+
+
+@pytest.fixture(autouse=True)
+def _stub_godot_binary_for_unmarked(request, monkeypatch, tmp_path_factory):
+    """SEE-1658 §SPEC-004：未标记 real_godot 的用例一律钉 stub——
+    机器上有没有真 Godot，快车道结果都相同（旧「真空才注入」的
+    嗅探语义退役；真机组用例带 marker，不受本 fixture 影响）。
+    机器无关性判据：快车道进程账中非 stub 引擎拉起 = 0。"""
+    if request.node.get_closest_marker("real_godot"):
         return
     stub = tmp_path_factory.mktemp("stub-bin") / "godot"
     # --version 输出合法版本串：identity 解析成功，避免 planner/executor

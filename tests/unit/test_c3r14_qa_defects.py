@@ -514,6 +514,8 @@ def test_attribution_artifact_carries_feature_sha256(tmp_path):
     assert artifact["feature_sha256"] == {"demo": "sha0"}
 
 
+
+@pytest.mark.real_godot
 def test_two_real_processes_concurrent_coverage(tmp_path, monkeypatch):
     """R16 退回项 1：两个**真进程** + 干净 gdtoolkit 缓存并发 coverage
     ——进程级预热（cli.main 分发前 + Parser._get_parser wrap）兜住任何
@@ -530,13 +532,9 @@ def test_two_real_processes_concurrent_coverage(tmp_path, monkeypatch):
     cache = home / ".cache" / "gdtoolkit"
     if cache.exists():
         _sh.rmtree(cache)
-    godot = _os.environ.get("GQT_GODOT_BIN", "")
-    if not godot or not Path(godot).is_file():
-        import shutil as _sh2
-
-        godot = _sh2.which("godot")
-    if not godot:
-        pytest.skip("real godot unavailable")
+    from tests.support.real_godot import (engine_subprocess_env,
+                                          require_real_godot)
+    godot = require_real_godot()
     proj = tmp_path / "proj"
     (proj / "src").mkdir(parents=True)
     (proj / "tests" / "a").mkdir(parents=True)
@@ -559,13 +557,13 @@ def test_two_real_processes_concurrent_coverage(tmp_path, monkeypatch):
     if gut and (Path(gut) / "gut_cmdln.gd").is_file():
         _sh.copytree(gut, proj / "addons" / "gut")
     src_root = Path(__file__).resolve().parents[2] / "src"
-    env = dict(_os.environ)
-    env.update({"HOME": str(home),
-                "XDG_CACHE_HOME": str(home / ".cache"),
-                "XDG_DATA_HOME": str(home / ".data"),
-                "TMPDIR": str(tmp_path),
-                "PYTHONPATH": str(src_root),
-                "GQT_GODOT_BIN": godot})
+    env = engine_subprocess_env(
+        extra={"XDG_CACHE_HOME": str(home / ".cache"),
+               "XDG_DATA_HOME": str(home / ".data"),
+               "TMPDIR": str(tmp_path),
+               "PYTHONPATH": str(src_root),
+               "GQT_GODOT_BIN": godot},
+        home_root=str(home.parent))
     _sp.run([godot, "--headless", "--import", "--path", str(proj)],
             capture_output=True, timeout=300, env=env)
     # 竞争目标 = gdtoolkit 语法缓存目录（任意触发 parse 的命令同源）；

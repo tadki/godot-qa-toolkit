@@ -405,9 +405,9 @@ class TestH10CoverageGodotPathFix:
         monkeypatch.setenv("GQT_GODOT_BIN", str(fake_exe))
         inject.reset_binary_kind_cache()
         monkeypatch.setattr(inject, "wslpath_win",
-                            lambda p: "D:\\GodotProjects\\king-of-likes")
-        out = c._godot_project_path("/mnt/d/GodotProjects/king-of-likes")
-        assert out == "D:\\GodotProjects\\king-of-likes"
+                            lambda p: "D:\\proj-fixture\\king-of-likes")
+        out = c._godot_project_path("/mnt/godot-projects/king-of-likes")
+        assert out == "D:\\proj-fixture\\king-of-likes"
         inject.reset_binary_kind_cache()
 
     def test_relative_path_passthrough(self):

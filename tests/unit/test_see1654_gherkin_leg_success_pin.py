@@ -27,6 +27,8 @@ C3-R26/D2 引入的 `executed_scripts` 证据键是这条链的判据来源—�
 from __future__ import annotations
 
 import json
+import pytest
+
 from types import SimpleNamespace
 
 from godot_qa_toolkit.gherkin.compile import _ident
@@ -115,11 +117,13 @@ PASSING_FEATURE = (
 )
 
 
+
+@pytest.mark.real_godot
 def test_matrix_gherkin_leg_success_green_and_heals(tmp_path, monkeypatch):
     """真机成功腿：通过型 feature → 注释触发增量 → 腿真实执行 rc=0、
     `executed_scripts` 在场（R12 冒烟覆盖不到的成功分支）、身份判定
     green 不落保守红；恢复原文再增量 → 判定表逐位回基线。"""
-    import test_c3r23_same_name_increment_see1648 as _v1
+    from tests.support import map_builders as _v1
 
     root = _v1._build_same_name_project(tmp_path / "r1654-leg-ok")
     (root / "addons" / "gqt_gherkin" / "harness.gd").write_text(

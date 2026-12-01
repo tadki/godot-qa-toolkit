@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-import test_see1594_s63_lazy_baseline as s63
+from tests.support import s63_lazy_baseline as s63
 from godot_qa_toolkit.mutation.truth_select import (
     MutationSelectionError,
     resolve_selection,

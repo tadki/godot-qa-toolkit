@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
-DEFAULT_GODOT = "/home/jerry/gqt-probe-bin/godot"
+DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 
 HOT_FUNCS = [("v01", "a + b"), ("v02", "a - b"), ("v03", "a * b"),
              ("v04", "a + b"), ("v05", "a - b"), ("v06", "a * b"),

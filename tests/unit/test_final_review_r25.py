@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[2]
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit.cli import build_parser
 
-from .test_canonical_report_see1546 import FakeGodot
+from tests.support.canonical_report import FakeGodot
 
 TARGET_SRC = """extends RefCounted
 

@@ -52,7 +52,14 @@ FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / \
     "see1550_forms"
 
 
-from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    gut_addon_src as _gut_addon_src,
+    real_godot_bin as _real_godot_bin,
+)
+from tests.support.real_godot import (
+    require_gut_addon_src,
+    require_real_godot,
+)
 
 
 
@@ -62,11 +69,8 @@ def _real_build_arm(tmp_path, monkeypatch):
     `refresh` → 返回 (root, arm, doc)。身份与行事实全部来自真实建图
     产物；无真机/无 GUT addon 按仓库惯例 skip。"""
     gut_src = _gut_addon_src()
-    if gut_src is None:
-        pytest.skip("real GUT addon unavailable")
-    godot = _real_godot_bin()
-    if godot is None:
-        pytest.skip("real godot binary unavailable")
+    assert gut_src is not None, "real GUT addon unavailable"
+    godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
@@ -134,6 +138,8 @@ def test_d2_unattributable_disclosure_named():
 
 
 # ─────────────── M8：行事实双车道 · basename 口径（f09d5f0 上红） ───────────────
+
+@pytest.mark.real_godot
 def test_line_fact_touchers_both_lanes_basename_form(tmp_path,
                                                      monkeypatch):
     """`_line_fact_touchers`：test 车道身份与 script 车道都按重跑面

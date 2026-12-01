@@ -9,7 +9,6 @@ closure_scene_cached 谓词回退归冷（路由单测已钉，此处不重跑�
 环境守卫（CI 无引擎 → 模块级 skip，非红）与 forms BDD 同型。
 """
 
-import os
 import shutil
 import subprocess
 import sys
@@ -24,11 +23,7 @@ from godot_qa_toolkit.mutation.runner import run_mutation
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE_TEMPLATE = REPO / "tests" / "fixtures" / "see1550_forms"
 
-_GUT_SOURCES = [
-    os.environ.get("GQT_FORMS_GUT_DIR", ""),
-    "/mnt/d/GodotProjects/king-of-likes/addons/gut",
-    str(Path.home() / "tools" / "KingOfLikes-Godot" / "addons" / "gut"),
-]
+pytestmark = pytest.mark.real_godot  # SEE-1658 §SPEC-004
 
 ELIGIBLE_FORMS = (
     "res://forms/runtime_load.gd",
@@ -37,36 +32,19 @@ ELIGIBLE_FORMS = (
 )
 
 
-def _godot_available() -> bool:
-    if os.environ.get("GQT_GODOT_BIN", "").strip():
-        return Path(os.environ["GQT_GODOT_BIN"]).is_file()
-    return shutil.which("godot") is not None
+from tests.support.real_godot import gut_addon_src  # noqa: E402 — S6/S7 单源
+from tests.support.real_godot import require_real_godot  # noqa: E402
 
 
-def _gut_addon_source() -> Path | None:
-    for cand in _GUT_SOURCES:
-        p = Path(cand) if cand else None
-        if p is not None and (p / "gut_cmdln.gd").is_file():
-            return p
-    return None
-
-
-_skip = None
-if not _godot_available():
-    _skip = "real Godot engine unavailable (CI) — worker battery skipped"
-elif _gut_addon_source() is None:
-    _skip = ("GUT addon source not found (set GQT_FORMS_GUT_DIR) — "
-             "worker battery skipped")
-if _skip:
-    pytest.skip(_skip, allow_module_level=True)
 
 
 @pytest.fixture(scope="module")
 def battery_project(tmp_path_factory):
+    require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
     proj = tmp_path_factory.mktemp("see1550_worker") / "proj"
     shutil.copytree(FIXTURE_TEMPLATE, proj)
-    shutil.copytree(_gut_addon_source(), proj / "addons" / "gut")
-    godot = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
+    shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
+    godot = require_real_godot()  # §SPEC-023：S2 (d)(e) 单源化
     subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
                    capture_output=True, text=True, timeout=300,
                    cwd=str(proj), check=False)

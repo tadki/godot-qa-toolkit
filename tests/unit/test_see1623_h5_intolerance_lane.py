@@ -21,8 +21,10 @@ import subprocess as sp
 
 import pytest
 
-import test_see1594_s63_lazy_baseline as s63
-from test_see1594_s63_lazy_baseline import (  # noqa: F401 — pytest fixture
+from tests.support import s63_lazy_baseline as s63
+from tests.support.s63_lazy_baseline import (  # noqa: F401 — pytest fixture
+    CleanLazyGodot,
+    _GREEN_FLOW,
     LazyScenarioGodot,
     project,
 )

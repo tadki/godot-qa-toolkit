@@ -196,6 +196,9 @@ as a verdict fail.
   script, `testing_api.gd` adapter and probe library templates.
 - **[`docs/new-checker.md`](docs/new-checker.md)** — how to add a new checker
   to the toolchain.
+- **[`docs/testing.md`](docs/testing.md)** — the toolkit's own test suite:
+  fast lane vs. `real_godot` lane, strict markers, the static lint gate, and
+  how to add a real-Godot test.
 
 Upgrading from v0.2.x? v0.3.0 collapsed the CLI into the four entries above
 with **no compatibility layer** — old top-level commands exit `2`. The rename
@@ -212,13 +215,26 @@ both did); from `1.0` on, breaking changes require a major.
 
 ```bash
 bash scripts/install.sh     # editable-install this tree (PEP 668 retry included); re-run only to repoint or to refresh metadata
-pytest                      # full suite (PYTHONPATH=src for a pinned tree)
+pytest                      # fast lane only (PYTHONPATH=src for a pinned tree)
 ```
 
 With several worktrees on one machine, run tests against the exact tree you
 mean: `PYTHONPATH="$PWD/src" python -m pytest tests/ -q`. pytest is configured
 with `--import-mode=importlib` so a stale editable egg-link cannot hijack the
 suite's own imports.
+
+The suite has two lanes. The default command runs the **fast lane** only: tests
+marked `real_godot` are deselected, and every unmarked test gets a stub Godot
+binary, so the result is the same whether or not Godot is installed. Tests that
+launch a real engine must be selected explicitly, on a machine that has Godot
+and a GUT addon:
+
+```bash
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
+```
+
+Strict markers, the static lint gate and how to add a real-Godot test are
+covered in [`docs/testing.md`](docs/testing.md).
 
 ## Design principles
 

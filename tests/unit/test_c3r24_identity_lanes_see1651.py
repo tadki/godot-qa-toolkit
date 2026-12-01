@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-import test_c3r23_same_name_increment_see1648 as _v1
+from tests.support import map_builders as _v1
 
 A_IDENT = _v1.A_IDENT
 B_IDENT = _v1.B_IDENT
@@ -349,6 +349,8 @@ def test_n4_concrete_sibling_evidence_keeps_green_v1_not_regressed():
 
 
 # ───────────────── 真机段：§SPEC-038 ②③④⑥ 端到端（无真机 skip） ─────────────────
+
+@pytest.mark.real_godot
 def test_matrix_delete_same_name_a_real_godot(tmp_path, monkeypatch):
     """②真机：建图 → 删 a/ → refresh 增量 → 被删身份剔除、幸存者判定
     与边逐位不变、dropped 记完整路径、skip-red 只命中真红。"""
@@ -392,6 +394,8 @@ def test_matrix_delete_same_name_a_real_godot(tmp_path, monkeypatch):
     assert st.get("fresh") is True, st.get("factors")
 
 
+
+@pytest.mark.real_godot
 def test_matrix_delete_same_name_b_real_godot(tmp_path, monkeypatch):
     """②另一侧：删 b/ → 同口径成立（a 幸存者保留绿判定）。"""
     root = _v1._build_same_name_project(tmp_path / "case-b")
@@ -421,6 +425,8 @@ def test_matrix_delete_same_name_b_real_godot(tmp_path, monkeypatch):
     assert snap.get("red_pairs") == [], snap.get("red_pairs")
 
 
+
+@pytest.mark.real_godot
 def test_matrix_normal_delete_real_godot(tmp_path, monkeypatch):
     """③真机：普通删除（无同名，filler 脚本）→ 增量成功、被删身份
     剔除、其余身份判定保留（N1 修复前 validate_refresh 会把普通删除
@@ -447,6 +453,8 @@ def test_matrix_normal_delete_real_godot(tmp_path, monkeypatch):
     assert table.get(B_IDENT, {}).get("verdict") == "red", table.get(B_IDENT)
 
 
+
+@pytest.mark.real_godot
 def test_matrix_add_same_name_real_godot(tmp_path, monkeypatch):
     """④真机：新增同名脚本 → 增量 → 三个身份都在、无重复形态。"""
     root = _v1._build_same_name_project(tmp_path / "case-d")
@@ -473,6 +481,8 @@ def test_matrix_add_same_name_real_godot(tmp_path, monkeypatch):
     assert LEGACY_IDENT not in table, sorted(table)
 
 
+
+@pytest.mark.real_godot
 def test_matrix_truncation_turning_red_real_godot(tmp_path, monkeypatch):
     """⑥真机：a/ 本轮转红且输出超 4000 字符（a 的 res:// 头落在截断
     窗口外）→ 判定仍红、不继承旧绿；b/ 既有红保持。"""

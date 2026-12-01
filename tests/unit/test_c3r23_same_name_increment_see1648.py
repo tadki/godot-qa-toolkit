@@ -22,8 +22,6 @@ from pathlib import Path
 
 import pytest
 
-A_IDENT = "res://tests/a/test_green.gd::test_sign_positive"
-B_IDENT = "res://tests/b/test_green.gd::test_sign_positive"
 
 # 真实 GUT 运行流形态：两脚本各自的头 + 失败标记 + Run Summary 段
 OUT_BOTH_STREAMS = (
@@ -209,82 +207,21 @@ def test_merge_arm_same_name_edges_replaced_by_fresh_both():
 FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 
 
-from real_godot_fixtures import _real_godot_bin, _gut_addon_src  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
+from tests.support.real_godot import (  # SEE-1658 期A 单源
+    gut_addon_src as _gut_addon_src,
+    real_godot_bin as _real_godot_bin,
+)
+from tests.support.map_builders import (  # SEE-1658 S4 单源
+    A_IDENT,
+    B_IDENT,
+    _build_map,
+    _build_same_name_project,
+)
 
 
 
 
-def _build_same_name_project(tmp_path: Path) -> Path:
-    """真实 Godot 项目：tests/a 与 tests/b 同 basename 同名测试，a/ 绿、
-    b/ 红（断言反转），生产 calc_sign.gd；另加 30 个 filler 产品文件 +
-    各自触达的测试——把 rerun 面稀释到 5% 阈值以下，增量腿必须真实走
-    incremental（否则 rerun_surface_too_large_fallback 的全量回退会把
-    V1 的增量路径掩盖成全量、缺陷不显现）。"""
-    import shutil
-    import sys as _sys
-
-    gut_src = _gut_addon_src()
-    if gut_src is None:
-        pytest.skip("real GUT addon unavailable")
-    root = tmp_path / "proj"
-    shutil.copytree(FORMS_TEMPLATE, root)
-    shutil.copytree(gut_src, root / "addons" / "gut")
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
-
-    install_recipe(root)
-    ensure_addon_metadata(root)
-    include = [{"kind": "file", "value": "calc_sign.gd"}]
-    (root / "calc_sign.gd").write_text(
-        "extends RefCounted\nfunc sign(x: int) -> int:\n"
-        "\tif x > 0:\n\t\treturn 1\n\treturn -1\n", encoding="utf-8")
-    (root / "tests" / "a").mkdir(parents=True, exist_ok=True)
-    (root / "tests" / "b").mkdir(parents=True, exist_ok=True)
-    (root / "tests" / "fill").mkdir(parents=True, exist_ok=True)
-    (root / "tests" / "a" / "test_green.gd").write_text(
-        'extends GutTest\nconst C = preload("res://calc_sign.gd")\n'
-        "func test_sign_positive():\n\tassert_eq(C.new().sign(5), 1)\n",
-        encoding="utf-8")
-    (root / "tests" / "b" / "test_green.gd").write_text(
-        'extends GutTest\nconst C = preload("res://calc_sign.gd")\n'
-        "func test_sign_positive():\n\tassert_eq(C.new().sign(5), -1)\n",
-        encoding="utf-8")
-    for i in range(30):
-        name = f"calc_{i:02d}"
-        (root / f"{name}.gd").write_text(
-            f"extends RefCounted\nfunc add(a: int) -> int:\n"
-            f"\treturn a + {i}\n", encoding="utf-8")
-        include.append({"kind": "file", "value": f"{name}.gd"})
-        (root / "tests" / "fill" / f"test_{name}.gd").write_text(
-            f'extends GutTest\nconst C = preload("res://{name}.gd")\n'
-            f"func test_add_{i:02d}():\n"
-            f"\tassert_eq(C.new().add(1), {i + 1})\n", encoding="utf-8")
-    (root / ".gqt-scope.json").write_text(json.dumps({
-        "production": {"include": include}}),
-        encoding="utf-8")
-    return root
-
-
-def _build_map(root: Path, monkeypatch) -> dict:
-    import subprocess as sp
-
-    real_godot = _real_godot_bin()
-    if real_godot is None:
-        pytest.skip("real godot binary unavailable")
-    monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
-    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
-    sp.run([real_godot, "--headless", "--import", "--path", str(root)],
-           capture_output=True, timeout=550)
-    from godot_qa_toolkit.mutation.map_contract import refresh
-
-    out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
-    assert out.get("fresh") is True
-    return json.loads((root / ".qa-cache" / "attribution-map.json")
-                      .read_text(encoding="utf-8"))
-
-
+@pytest.mark.real_godot
 def test_same_name_increment_keeps_verdicts_and_edges(tmp_path,
                                                       monkeypatch):
     """真机全链：建图 → 只改 a/ 脚本（注释）触发增量 → 两个身份判定

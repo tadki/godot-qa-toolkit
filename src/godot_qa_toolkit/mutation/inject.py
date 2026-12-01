@@ -433,9 +433,11 @@ class IsolationProvisionError(Exception):
     """per-process user:// 一次性隔离目录建不出（SEE-1674 §SPEC-019）。
 
     具名失败：拒绝回退共享 user://（静默互相污染）。两个调用点（冷腿
-    runhelp._sm_inject / 常驻 WorkerSession.start）都在引擎拉起之前失败
-    ——worker 侧在进闸之前；由 runner 的中止契约转具名 JSON（语义独立
-    于 slot provisioning failed）。"""
+    runhelp._sm_inject / 常驻 WorkerSession.start）都在引擎拉起之前失败；
+    worker 侧在 §SPEC-018 每腿持槽之后是在**本腿的持槽窗口内**失败，
+    `run_leg` 的 `finally` 放槽——结果不变：零引擎拉起、放槽后不持槽。
+    由 runner 的中止契约转具名 JSON（语义独立于 slot provisioning
+    failed）。"""
 
 
 def make_user_dir() -> str:

@@ -1949,8 +1949,16 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
                       "failures": [{"reason": f"measurement_error: {e}"}]})
     out_path = _P(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(_json.dumps(report, ensure_ascii=False, indent=2),
-                        encoding="utf-8")
+    try:
+        out_path.write_text(_json.dumps(report, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
+    except OSError as e:
+        # §SPEC-007 同类收口：测量报告写失败具名信封（带目标路径与原因）；
+        # 自动建父目录的既有行为不变，仅收口写失败出口。
+        msg = f"measurement report write failed: {out_path}: {e}"
+        return _emit({"tool": "measure.run", "ok": False,
+                      "summary": {"error": msg},
+                      "failures": [{"reason": msg}]})
     attribution_usable = _attribution_usable(
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
@@ -2042,9 +2050,16 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
         return _emit({"tool": "measure.diagnose", "ok": False,
                       "summary": {"error": str(e)},
                       "failures": [{"reason": str(e)}]})
-    _P(args.out).write_text(
-        _json.dumps(report, ensure_ascii=False, indent=1) + "\n",
-        encoding="utf-8")
+    try:
+        _P(args.out).write_text(
+            _json.dumps(report, ensure_ascii=False, indent=1) + "\n",
+            encoding="utf-8")
+    except OSError as e:
+        # §SPEC-007 同类收口：诊断报告写失败具名信封（带目标路径与原因）。
+        msg = f"diagnostic report write failed: {args.out}: {e}"
+        return _emit({"tool": "measure.diagnose", "ok": False,
+                      "summary": {"error": msg},
+                      "failures": [{"reason": msg}]})
     ok, failures = _diagnose_gate(report)
     return _emit({"tool": "measure.diagnose", "ok": ok,
                   "summary": _diagnose_summary(report), "failures": failures})

@@ -305,7 +305,8 @@ def run_legs(workspace: Workspace, selection: Selection, legs,
     契约）。注入 ``session`` 时公共 ``env_extra`` 仅对**冷腿**生效（常驻
     会话的引擎 env 在 ``open_session`` 时定死，会话级 env 需在那时传入）；
     ``LegSpec.scripts`` 的多脚本精确面被路由到冷通道时会具名拒绝
-    （``ColdSelectionUnsupportedError``）——精确脚本面属于常驻通道。
+    （``ColdSelectionUnsupportedError``）——**多脚本**精确面属常驻直驱
+    （``add_script``）；冷通道支持单脚本（``-gselect`` 词干精确）。
     """
     policy = policy if policy is not None else RoutePolicy()
     equivalence = (equivalence if equivalence is not None

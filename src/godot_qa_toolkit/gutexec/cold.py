@@ -7,7 +7,7 @@
 / 模块级 ``_ACTIVE_*`` 的消费点不变），经 ``RunRequest`` 把外壳命名空间在
 调用时读取到的接缝值传入本层。
 
-失败语义：``TimeoutExpired``（经 ``raise_on_timeout=True``，旧外壳契约）/ /
+失败语义：``TimeoutExpired``（经 ``raise_on_timeout=True``，旧外壳契约）/
 ``FileNotFoundError`` / ``SlotProvisionError`` / ``BinaryConfigError`` 原样
 上抛；标准入口缺省把超时映射为 ``RunResult(status="timeout", rc=None)``。
 ``RunResult.status`` ∈ {passed, failed, launch_error, not_run, timeout}——

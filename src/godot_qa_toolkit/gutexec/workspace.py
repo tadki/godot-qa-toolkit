@@ -20,6 +20,7 @@ import hashlib
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 POOL_DIRNAME = "mutation-pool"
@@ -35,6 +36,36 @@ _GODOT_TREE = ".godot"
 class SlotProvisionError(RuntimeError):
     """影子槽制备/归还失败（fail-loud 契约：.gitignore 写失败、磁盘不足、
     还原断言不符等）。消息含操作、关键输入与当前状态；调用方转 run_error。"""
+
+
+@dataclass
+class Workspace:
+    """执行工作区（定案 ``Workspace.real`` / ``slot``）：真实根或影子槽。
+
+    ``project_root`` 是真实项目根（闸锚 / 项目 `.gutconfig.json` 读取面）；
+    ``slot_root`` 是影子槽根（引擎执行根；常驻宿主与会合目录必须写进它）。
+    """
+
+    project_root: str
+    slot_root: str | None = None
+    kind: str = "linux"
+    gate_root: str | None = None
+
+    @property
+    def exec_root(self) -> str:
+        """引擎执行根：槽根优先。"""
+        return self.slot_root or self.project_root
+
+    @classmethod
+    def real(cls, project_root: str, kind: str = "linux") -> "Workspace":
+        """真实根工作区（冷通道形态；常驻会话拒绝在此形态上开）。"""
+        return cls(project_root=project_root, kind=kind)
+
+    @classmethod
+    def slot(cls, project_root: str, slot_root: str,
+             kind: str = "linux") -> "Workspace":
+        """槽工作区（真实根 + 影子槽）。"""
+        return cls(project_root=project_root, slot_root=slot_root, kind=kind)
 
 
 def sha1_file(path: Path) -> str | None:

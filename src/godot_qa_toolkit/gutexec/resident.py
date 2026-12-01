@@ -3,11 +3,19 @@
 逐腿 run、致命即死（req/resp 文件会合协议）。自 worker_channel.py 原行段
 物理迁移（SEE-1594 BTIDY 先例）。
 
-**patch seam 纪律**：``time`` / ``subprocess`` / ``GlobalGodotGate`` 被测试
-钉在 ``worker_channel.*``——本模块经 ``_wc.<name>`` 动态解析，补丁点调用链
-不变（M3 抽取后代理仍惰性回指 ``mutation.worker_channel`` 命名空间：无静态
-import 边——叶包不依赖业务包；属性访问时才按包对象解析子模块，不做顶层
-直接绑定短路）。"""
+**patch seam 纪律（r2 修订——叶包零运行时反向依赖）**：``time`` /
+``subprocess`` / ``GlobalGodotGate`` 被测试钉在 ``worker_channel.*``——
+本模块经 ``_wc.<name>`` 动态解析，但解析源是**业务侧主动注册**的接缝
+命名空间（``mutation.worker_channel`` 导入本包时经
+``bind_channel_namespace`` 注册自身模块对象），叶包不 import 任何业务包：
+- 注册在场 → 属性访问即时读取该命名空间（补丁落点即时生效）；
+- 未注册（纯叶包消费者）→ 回落叶包自身权威对象（``engine.GlobalGodotGate``
+  与 stdlib ``time`` / ``subprocess``——stdlib 补丁是全局属性变更，语义
+  与经 worker_channel 解析逐位一致）。
+不做顶层直接绑定短路。另提供定案的标准常驻会话形态
+``ResidentSession``（``open_session`` 工厂 → ``run(request)`` / ``close()``）：
+包装权威 ``WorkerSession``，投影 ``RunResult``，带插桩钩子的腿 fail-loud
+拒绝常驻（定案硬性路由规则）。"""
 
 from __future__ import annotations
 
@@ -23,27 +31,49 @@ from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     SEQUENTIAL_RUNNER_GD,
     WORKER_HOST_GD,
 )
-from .workspace import sha1_file
+from .types import (InstrumentedLegColdOnlyError, ResidentSlotRequiredError,
+                    RunRequest, RunResult)
+from .workspace import Workspace, sha1_file
+
+
+# 接缝命名空间（业务侧注册；叶包不 import 任何业务包）
+_channel_ns = None
+
+
+def bind_channel_namespace(namespace) -> None:
+    """注册接缝命名空间（由 ``mutation.worker_channel`` 在导入时调用）。
+
+    传入的是业务包自己的模块对象——``_wc.<name>`` 在属性访问时即时读取
+    该对象的属性，``worker_channel.time`` / ``.subprocess`` /
+    ``.GlobalGodotGate`` 的补丁落点保持权威且补丁即时生效。幂等。"""
+    global _channel_ns
+    _channel_ns = namespace
 
 
 class _LazyWorkerChannel:
-    """`_wc` 惰性代理（worker_channel 命名空间）。
+    """``_wc`` 接缝命名空间代理（worker_channel 语义）。
 
-    worker_channel 顶层反向导入本模块（HOST_SCRIPT_NAME 等），本模块顶层
-    再导入 worker_channel → 任一模块作为「首个加载入口」时爆环（SEE-1623
-    QA 导入审计）。代理把属性访问推迟到首次使用时才导入 worker_channel：
-    模块级 `_wc` 名保持可用（函数体按全局名解析），补丁点（worker_channel
-    上的 time/subprocess/GlobalGodotGate）语义不变。"""
+    worker_channel 顶层导入本模块（HOST_SCRIPT_NAME 等），本模块**不**反向
+    导入 worker_channel（叶包零业务依赖）：命名空间对象由业务侧经
+    ``bind_channel_namespace`` 注册；未注册时回落叶包自身权威对象。模块级
+    ``_wc`` 名保持可用（类体按全局名解析），补丁点语义不变。"""
 
     def __getattr__(self, name):
-        # 惰性回指 mutation.worker_channel 命名空间（无静态 import 边）：
-        # 叶包不依赖业务包；这里只在首次属性访问时按包对象解析子模块——
-        # 与搬移前「from . import worker_channel」语义逐位一致（含补丁链）。
-        import importlib
-        from .. import mutation as _pkg
-        _module = importlib.import_module(".worker_channel",
-                                          _pkg.__name__)
-        return getattr(_module, name)
+        ns = _channel_ns
+        if ns is not None:
+            return getattr(ns, name)
+        if name == "time":
+            import time as _time
+            return _time
+        if name == "subprocess":
+            import subprocess as _subprocess
+            return _subprocess
+        if name == "GlobalGodotGate":
+            from .engine import GlobalGodotGate as _Gate
+            return _Gate
+        raise AttributeError(
+            f"worker channel namespace has no attribute {name!r} "
+            f"(and no fallback binding exists in the leaf package)")
 
 
 _wc = _LazyWorkerChannel()
@@ -295,6 +325,7 @@ class WorkerSession:
                 baseline_failures: list[str] | None = None,
                 skip_red_tests: list[tuple[str, str]] | None = None,
                 allow_tests: list | None = None,
+                tests_recurse: bool | None = None,
                 ) -> WorkerLegResult:
         """执行一条 R-C 腿；任何致命形态标记 self.dead 并如实返回。
 
@@ -313,7 +344,8 @@ class WorkerSession:
                 leg, target_res, mutant_sha256, closure, tests_glob,
                 tests_scripts=tests_scripts,
                 baseline_failures=baseline_failures,
-                skip_red_tests=skip_red_tests, allow_tests=allow_tests)
+                skip_red_tests=skip_red_tests, allow_tests=allow_tests,
+                tests_recurse=tests_recurse)
         except BaseException:
             # 放槽前先停引擎（启动失败/腿中异常等非常规路径——常规超时
             # 路径在 _run_leg_gated 内自停）。拆异常不得掩盖原始异常。
@@ -330,7 +362,8 @@ class WorkerSession:
                        tests_scripts: list[str] | None,
                        baseline_failures: list[str] | None,
                        skip_red_tests: list[tuple[str, str]] | None,
-                       allow_tests: list | None) -> WorkerLegResult:
+                       allow_tests: list | None,
+                       tests_recurse: bool | None = None) -> WorkerLegResult:
         if not self.dead:
             self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
         if self.dead:
@@ -347,7 +380,10 @@ class WorkerSession:
             # SEE-1627 §SPEC-002/§SPEC-007：递归决策对齐冷通道——full 面
             # 恒递归（`-ginclude_subdirs`）；`.gd` 单脚本精确；显式目录面
             # 复刻项目 `.gutconfig.json#include_subdirs`（见 `_tests_recurse`）。
-            "tests_recurse": self._tests_recurse(tests_glob),
+            # M3 接口增量：显式 tests_recurse 覆盖（Selection.recurse 投影
+            # 面；缺省 None = 既有单源解析，既有调用方零行为）。
+            "tests_recurse": (self._tests_recurse(tests_glob)
+                              if tests_recurse is None else tests_recurse),
         }
         if tests_scripts:
             req["tests_scripts"] = [str(s) for s in tests_scripts]
@@ -563,3 +599,118 @@ class WorkerSession:
 
     def note_canary(self) -> None:
         self.state.last_canary_leg = self.state.legs_run
+
+
+class ResidentSession:
+    """标准常驻会话形态（定案三入口之二：``open_session`` → ``run(request)``
+    / ``close()``）：包装权威 ``WorkerSession``，逐腿投影 ``RunResult``。
+
+    - 槽工作区强制：``open_session`` 只接受 ``Workspace.slot``（宿主脚本
+      与会合目录必须写进项目树）；
+    - 带插桩钩子（``pre_run_scripts`` / ``extra_argv``）的请求 **fail-loud
+      拒绝常驻**（``InstrumentedLegColdOnlyError``）——sink 排空依赖进程
+      退出（NOTIFICATION_PREDELETE），常驻进程腿间不析构，插桩腿只能走
+      冷通道（定案硬性路由规则，不给常驻补钩子通道）；
+    - ``RunResult`` 的 ``pass_count`` / ``fail_count`` / ``tests_ran`` /
+      ``failing_tests`` / ``failing_pairs`` 来自腿的结构化回报（权威计数
+      源）；``source="structured"``，``evidence`` 带腿级执行账。
+    """
+
+    def __init__(self, workspace: Workspace, leg_timeout_s: int = 600,
+                 env_extra: dict | None = None,
+                 godot_bin: str | None = None):
+        if workspace.slot_root is None:
+            raise ResidentSlotRequiredError(
+                "resident session requires a slot workspace "
+                "(Workspace.slot) — host script and rendezvous dir must "
+                "live inside the project tree")
+        self.workspace = workspace
+        self._session = WorkerSession(
+            workspace.slot_root, workspace.project_root, workspace.kind,
+            godot_bin=godot_bin, leg_timeout_s=leg_timeout_s,
+            env_extra=env_extra)
+
+    # -- 标准会话形态 ----------------------------------------------------
+
+    def run(self, request: RunRequest) -> RunResult:
+        """逐腿执行并投影 ``RunResult``（定案标准会话形态）。"""
+        if request.pre_run_scripts or request.extra_argv:
+            raise InstrumentedLegColdOnlyError(
+                "instrumented legs (pre_run_scripts/extra_argv) cannot use "
+                "the resident backend — hook sinks drain at process exit "
+                "(NOTIFICATION_PREDELETE); route this leg to the cold "
+                "channel")
+        sel = request.selection
+        leg = self._session.run_leg(
+            leg=self._session.state.legs_run,
+            target_res="", mutant_sha256="", closure=[],
+            tests_glob=sel.tests_glob,
+            tests_scripts=list(sel.scripts) or None,
+            tests_recurse=sel.recurse)
+        return self._project(leg, request)
+
+    def close(self) -> None:
+        """收尾（停引擎 → 关日志 → 兼容出口）；与 ``__exit__`` 同义。"""
+        self._session.close()
+
+    def __enter__(self) -> "ResidentSession":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    # -- 投影与披露面 ----------------------------------------------------
+
+    @property
+    def dead(self) -> bool:
+        return self._session.dead
+
+    @property
+    def boot_s(self) -> float:
+        return self._session.boot_s
+
+    def invalidate_window(self) -> int:
+        return self._session.invalidate_window()
+
+    def note_canary(self) -> None:
+        self._session.note_canary()
+
+    def _project(self, leg: WorkerLegResult,
+                 request: RunRequest) -> RunResult:
+        """``WorkerLegResult`` → ``RunResult``（M7 统一入口的投影契约面）。"""
+        if leg.fatal:
+            status = "run_error"
+        elif not leg.gut_ran:
+            status = "not_run"
+        elif leg.fail_count > 0:
+            status = "failed"
+        else:
+            status = "passed"
+        return RunResult(
+            status=status, rc=1 if leg.fatal else (1 if leg.fail_count else 0),
+            tail="",
+            elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
+            transport="resident", source="structured",
+            tests_ran=leg.tests_ran,
+            pass_count=leg.pass_count, fail_count=leg.fail_count,
+            failing_tests=sorted(leg.failing_tests),
+            failing_pairs=sorted(leg.failing_scripts),
+            executed_scripts=sorted({s for s, _n in leg.failing_scripts}),
+            evidence={
+                "hash_ok": leg.hash_ok,
+                "target_compile_invalid": leg.target_compile_invalid,
+                "state_drift": leg.state_drift,
+                "fatal": leg.fatal, "fatal_reason": leg.fatal_reason,
+                "reload": dict(leg.reload),
+                "source_sha": dict(leg.source_sha),
+                "autoload_in_closure": list(leg.autoload_in_closure),
+                "user_files": list(leg.user_files),
+                "connections": [list(c) for c in leg.connections],
+                "timings": dict(leg.timings),
+                "bail": leg.bail_info, "skip_red": leg.skip_red_info,
+                "allow": leg.allow_info,
+                "dir_capped": leg.dir_capped,
+                "dir_wait_ms": leg.dir_wait_ms,
+            },
+            label=request.label,
+        )

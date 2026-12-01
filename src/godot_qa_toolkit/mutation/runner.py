@@ -801,7 +801,7 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
     - 四级 beacon：任何一级失败都不得产出 killed/survived。
     - direct_scripts 在场（§SPEC-P3 路线 B）= cold 一次性直驱宿主：进程数
       不变，宿主内按脚本顺序执行并新增失败早停。"""
-    global _ACTIVE_ENV, _ACTIVE_SCRIPT
+    global _ACTIVE_ENV, _ACTIVE_SCRIPT, _ACTIVE_GATE_ROOT
     injected, cfg_path, user_dir = _sm_inject(
         m, slot, target_rel, target_res, original_src, project_root, path,
         auto_name, direct_scripts=direct_scripts,
@@ -820,6 +820,11 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
         _ACTIVE_SCRIPT = directdrive.host_script_res(slot.root)
     else:
         _ACTIVE_SCRIPT = beacon.beacon_script_res(slot.root)
+    # §SPEC-018：冷腿闸锚恢复真实仓根（SEE-1594 拆分时误删的赋值——注释
+    # 与消费点 :167「闸必须跨 worker 全局计数，不能锚到各 worker 各自的
+    # 影子槽」本来描述的就是这个设计）。每进程串行（ProcessPoolExecutor
+    # chunk 内串行）前提下进程级全局安全。
+    _ACTIVE_GATE_ROOT = project_root
     try:
         try:
             # SEE-1615 §SPEC-HANG：仅当 _adaptive_timeout 缺失/≤0（未跑

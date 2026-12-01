@@ -56,6 +56,15 @@ class Workspace:
         """引擎执行根：槽根优先。"""
         return self.slot_root or self.project_root
 
+    @property
+    def gate_anchor(self) -> str:
+        """并发闸锚：显式 ``gate_root`` 优先，否则**真实仓根**。
+
+        M2 §SPEC-018 契约：闸必须跨 worker 全局计数，冷腿锚真实仓根而
+        不是各槽根（槽根锚会让并发计数失真）。槽工作区 ``gate_root``
+        缺省 None 即回落 ``project_root``。"""
+        return self.gate_root or self.project_root
+
     @classmethod
     def real(cls, project_root: str, kind: str = "linux") -> "Workspace":
         """真实根工作区（冷通道形态；常驻会话拒绝在此形态上开）。"""

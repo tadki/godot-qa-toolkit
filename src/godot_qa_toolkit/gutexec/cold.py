@@ -18,12 +18,14 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 from contextlib import nullcontext
 from pathlib import Path
 
 from . import engine
-from .parse import _looks_like_godot_launch_failure, script_evidence
+from .parse import (_GUT_RUN_EVIDENCE, _looks_like_godot_launch_failure,
+                    script_evidence)
 from .types import RunRequest, RunResult, UnknownIsolationModeError
 from .workspace import require_import_cache
 
@@ -64,19 +66,28 @@ def run_once(request: RunRequest) -> RunResult:
     接口增量（仅新消费者可见，既有路径零行为）：
     - ``pre_run_scripts``：插桩钩子（callable），spawn 前顺序调用、异常
       原样上抛（sink 布线属调用方契约）；
-    - ``extra_argv``：附加 GUT argv（``-gexit`` 之后追加）；
+    - ``extra_argv``：附加 GUT argv（追加在 ``-gexit`` **之后**，不进
+      ``_gut_extra_args`` 的选面投影）；
     - ``isolation``：``None`` = 继承宿主 env（现状形态）；``"fresh"`` =
       ``engine.isolated_godot_env()`` 一次性 HOME/XDG/TMPDIR（退出即毁，
-      禁止用于需要事后读盘的腿）；其余取值具名拒绝。
+      禁止用于需要事后读盘的腿）；其余取值具名拒绝（**校验先于任何副
+      作用**，含插桩钩子）；
+    - ``raise_on_timeout``：``False``（缺省，标准入口语义）= 腿超时映射为
+      ``RunResult(status="timeout", rc=None)``；``True`` = ``TimeoutExpired``
+      原样上抛——``runner._run_gut_on_project`` 旧外壳经此保持既有异常
+      语义（调用方按超时分类，行为逐位不变）。
     """
+    if request.isolation is not None and request.isolation != "fresh":
+        # 具名校验先于任何副作用（含 require_import_cache 与插桩钩子）。
+        raise UnknownIsolationModeError(
+            f"unknown isolation mode: {request.isolation!r} — expected "
+            f"None (inherit host env) or 'fresh' (one-shot HOME/XDG/TMPDIR)")
     root = request.project_root
     require_import_cache(root)
     gut_fs = os.path.join(root, "addons", "gut", "gut_cmdln.gd")
     if not os.path.isfile(gut_fs):
         raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
     extra = _gut_extra_args(request.selection.tests_glob)
-    if request.extra_argv:
-        extra = [*extra, *request.extra_argv]
     for hook in request.pre_run_scripts:
         hook()
     spawn = request.spawn if request.spawn is not None else engine.spawn_godot
@@ -86,39 +97,58 @@ def run_once(request: RunRequest) -> RunResult:
                     else engine.godot_project_path)
     gate_cls = request.gate if request.gate is not None else engine.GlobalGodotGate
 
-    if request.isolation is not None and request.isolation != "fresh":
-        raise UnknownIsolationModeError(
-            f"unknown isolation mode: {request.isolation!r} — expected "
-            f"None (inherit host env) or 'fresh' (one-shot HOME/XDG/TMPDIR)")
     t0 = time.monotonic()
     iso_cm = (engine.isolated_godot_env() if request.isolation == "fresh"
               else nullcontext(None))
-    with iso_cm as iso_env:
-        if iso_env is not None:
-            env = dict(iso_env)
-            if request.env_extra:
-                env.update(request.env_extra)
-        else:
-            env = dict(os.environ)
-            if request.env_extra:
-                env.update(request.env_extra)
-        with gate_cls(request.gate_root or root):
-            r = spawn(
-                [command(), "--headless", "--path",
-                 project_path(root),
-                 "-s", request.script, *extra, "-gexit"],
-                capture_output=True,
-                text=True,
-                timeout=request.timeout_s,
-                cwd=root,
-                env=env,
-            )
+    try:
+        with iso_cm as iso_env:
+            if iso_env is not None:
+                env = dict(iso_env)
+                if request.env_extra:
+                    env.update(request.env_extra)
+            else:
+                env = dict(os.environ)
+                if request.env_extra:
+                    env.update(request.env_extra)
+            with gate_cls(request.gate_root or root):
+                r = spawn(
+                    [command(), "--headless", "--path",
+                     project_path(root),
+                     "-s", request.script, *extra, "-gexit",
+                     *request.extra_argv],
+                    capture_output=True,
+                    text=True,
+                    timeout=request.timeout_s,
+                    cwd=root,
+                    env=env,
+                )
+    except subprocess.TimeoutExpired as e:
+        if request.raise_on_timeout:
+            raise  # 旧外壳契约：TimeoutExpired 原样上抛（调用方按超时分类）
+        out = e.stdout or ""
+        err = e.stderr or ""
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", errors="replace")
+        if isinstance(err, bytes):
+            err = err.decode("utf-8", errors="replace")
+        tail = (out[-200000:] if out else "") + \
+            "\n--- gqt: stderr ---\n" + err[-10000:]
+        return RunResult(
+            status="timeout", rc=None, tail=tail, stdout=out, stderr=err,
+            elapsed_s=round(time.monotonic() - t0, 6),
+            transport="cold", source="text",
+            evidence={"transport": "cold", "timeout": True,
+                      "timeout_s": request.timeout_s},
+            label=request.label)
     tail = (r.stdout[-200000:] if r.stdout else "") + \
         "\n--- gqt: stderr ---\n" + r.stderr[-10000:]
     blob = (r.stdout or "") + "\n" + (r.stderr or "")
     elapsed = round(time.monotonic() - t0, 6)
     if r.returncode == 0:
-        status = "passed"
+        # rc=0 且无任何 GUT 测试流证据 = 选面收集为空/没跑 → not_run
+        # （与判定面 fail-close 同一证据判据 _GUT_RUN_EVIDENCE 单源）。
+        status = ("passed" if _GUT_RUN_EVIDENCE.search(blob)
+                  else "not_run")
     elif _looks_like_godot_launch_failure(blob):
         status = "launch_error"
     else:

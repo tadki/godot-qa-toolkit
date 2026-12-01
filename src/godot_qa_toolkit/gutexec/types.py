@@ -48,6 +48,18 @@ class UnknownIsolationModeError(RuntimeError):
     HOME/XDG/TMPDIR、退出即毁、禁止用于需要事后读盘的腿）。"""
 
 
+class ResidentUnsupportedRequestError(RuntimeError):
+    """常驻进程不支持的请求字段（fail-loud，不静默降级）。
+
+    常驻会话 spawn 一次：引擎 env / 隔离形态 / 宿主脚本在 spawn 时定死，
+    不能逐腿改写。消息具名指认字段与出路（open_session 会话级注入或
+    改走冷通道）。"""
+
+
+class WorkspaceMismatchError(RuntimeError):
+    """注入的常驻会话与目标工作区不一致（禁止在错误槽上执行腿）。"""
+
+
 @dataclass
 class Selection:
     """执行选面（冷 argv 与常驻 req 的共同投影源，计划 §二 定案）。
@@ -87,6 +99,10 @@ class RunRequest:
     label: str | None = None
     workspace: "Workspace | None" = None
     script: str = GUT_SCRIPT_RES_PATH
+    # 超时语义开关（缺省 False = 标准入口：timeout 映射为 RunResult.status，
+    # rc=None；True = TimeoutExpired 原样上抛——runner 旧外壳经此保持既有
+    # 异常契约，行为逐位不变）。
+    raise_on_timeout: bool = False
     spawn: Callable | None = None
     command: Callable | None = None
     project_path: Callable | None = None
@@ -98,15 +114,18 @@ class RunResult:
     """一次 GUT 执行的结果（计划 §二 定案字段集）。
 
     ``rc`` / ``tail`` 与旧 ``_run_gut_on_project`` 的 ``(rc, tail)`` 逐位
-    一致；``status`` ∈ {passed, failed, launch_error}（超时以
-    ``TimeoutExpired`` 原样上抛由调用方映射——与搬移前失败语义逐位一致）；
+    一致；``status`` ∈ {passed, failed, launch_error, not_run, timeout,
+    run_error}——``not_run`` = rc=0 且无 GUT 测试流证据（判定面 fail-close
+    同一证据判据）；``timeout`` = 腿超时（``rc=None``：超时无权威退出码；
+    旧外壳经 ``raise_on_timeout=True`` 保持 ``TimeoutExpired`` 上抛语义）；
+    ``run_error`` = 常驻腿致命/哈希门/位点级编译拒绝。
     ``pass_count`` / ``fail_count`` / ``tests_ran`` 只有权威计数源（常驻腿
     结构化回报）才填充，冷文本流无权威计数 → ``None``（诚实缺席，不得以
     文本猜测冒充计数）。
     """
 
     status: str
-    rc: int
+    rc: int | None
     tail: str
     stdout: str = ""
     stderr: str = ""

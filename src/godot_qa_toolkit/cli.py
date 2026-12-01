@@ -62,6 +62,16 @@ def _emit(result: dict) -> int:
     return 0 if result["ok"] else 1
 
 
+def _error_envelope(tool: str, msg: str) -> dict:
+    """统一失败信封（tool / ok=false / summary.error / failures[].reason）。
+    键序即 stdout 键序——各叶子命令的具名失败出口共用此同形构造；
+    summary.error 与 failures[].reason 文案不同的出口（如 registry-diff
+    形态拒绝）不在此形内，保持就地构造。"""
+    return {"tool": tool, "ok": False,
+            "summary": {"error": msg},
+            "failures": [{"reason": msg}]}
+
+
 def _lark_unexpected_input() -> "tuple[type, ...]":
     """lark 解析异常族（UnexpectedCharacters/UnexpectedToken 的公共基类）。
 
@@ -1191,10 +1201,7 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
     except PerformanceInputError as e:
         # §SPEC-003（B-BUG-011）：退役键 / 非对象与同参数的非 JSON 失败
         # 同位具名拒绝（早于 map 预温与任何测量车道），fail-loud 保留。
-        msg = str(e)
-        return _emit({"tool": "measure.risk", "ok": False,
-                      "summary": {"error": msg},
-                      "failures": [{"reason": msg}]})
+        return _emit(_error_envelope("measure.risk", str(e)))
     # SEE-1605 §SPEC-001：首触 auto 生成须一次覆盖全部请求文件的首层目录——
     # 逐车道各自续新只绑定当前文件目录，跨目录文件会退化为逐车道增量
     # （virgin 上即 QA 实测的静默落空）。预温（契约 refresh）生成失败 =
@@ -1281,8 +1288,8 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
 
 def cmd_measure_parity(args: argparse.Namespace) -> int:
     from .complexity.parity import parity_paths
-    from .registry.snapshot import SNAPSHOT_VERSION, SnapshotWriteError, \
-        save_snapshot
+    from .registry.snapshot import (SNAPSHOT_VERSION, SnapshotWriteError,
+                                    save_snapshot)
 
     rc = _resolve_project_root_or_contract(
         "measure.parity", args, target=(args.paths[0] if args.paths else None))
@@ -1322,15 +1329,7 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
         except SnapshotWriteError as e:
             # §SPEC-002（A-BUG-03）：写盘失败具名信封——先落盘的产物不翻
             # 转出口，不假 ok=true；错误文本带目标路径与原因。
-            msg = str(e)
-            return _emit(
-                {
-                    "tool": "measure.parity",
-                    "ok": False,
-                    "summary": {"error": msg},
-                    "failures": [{"reason": msg}],
-                }
-            )
+            return _emit(_error_envelope("measure.parity", str(e)))
     report["summary"]["registry_out"] = args.registry_out
     try:
         Path(args.report).write_text(
@@ -1339,15 +1338,9 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
         )
     except OSError as e:
         # §SPEC-021 同款：可选 JSON 报告写失败非零披露，stdout 契约不变。
-        msg = f"parity report write failed: {args.report}: {e}"
-        return _emit(
-            {
-                "tool": "measure.parity",
-                "ok": False,
-                "summary": {"error": msg},
-                "failures": [{"reason": msg}],
-            }
-        )
+        return _emit(_error_envelope(
+            "measure.parity",
+            f"parity report write failed: {args.report}: {e}"))
     report["summary"]["report"] = args.report
     return _emit(report)
 
@@ -1388,15 +1381,7 @@ def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
             save_snapshot(diff, args.out)
         except SnapshotWriteError as e:
             # §SPEC-002（A-176）：差分落盘失败具名信封，带目标路径与原因。
-            msg = str(e)
-            return _emit(
-                {
-                    "tool": "measure.registry-diff",
-                    "ok": False,
-                    "summary": {"error": msg},
-                    "failures": [{"reason": msg}],
-                }
-            )
+            return _emit(_error_envelope("measure.registry-diff", str(e)))
         diff["summary"]["out"] = args.out
     return _emit(diff)
 
@@ -1497,13 +1482,8 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
     except OSError as e:
         # §SPEC-001（B-BUG-001）：--out 写失败具名信封（带目标路径与原因），
         # 不再裸 FileNotFoundError；不自动建目录。
-        msg = f"recipe write failed: {out_path}: {e}"
-        return _emit({
-            "tool": "measure.suite",
-            "ok": False,
-            "summary": {"error": msg},
-            "failures": [{"reason": msg}],
-        })
+        return _emit(_error_envelope(
+            "measure.suite", f"recipe write failed: {out_path}: {e}"))
     return _emit({
         "tool": "measure.suite",
         "ok": True,
@@ -1956,10 +1936,9 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         # §SPEC-007 同类收口：测量报告写失败具名信封（带目标路径与原因）；
         # 自动建父目录的既有行为不变，建目录与写两步的 OSError 都收口
         # （Atlas 复核 R1：父目录建不出来时不再裸抛）。
-        msg = f"measurement report write failed: {out_path}: {e}"
-        return _emit({"tool": "measure.run", "ok": False,
-                      "summary": {"error": msg},
-                      "failures": [{"reason": msg}]})
+        return _emit(_error_envelope(
+            "measure.run",
+            f"measurement report write failed: {out_path}: {e}"))
     attribution_usable = _attribution_usable(
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
@@ -2057,10 +2036,9 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
             encoding="utf-8")
     except OSError as e:
         # §SPEC-007 同类收口：诊断报告写失败具名信封（带目标路径与原因）。
-        msg = f"diagnostic report write failed: {args.out}: {e}"
-        return _emit({"tool": "measure.diagnose", "ok": False,
-                      "summary": {"error": msg},
-                      "failures": [{"reason": msg}]})
+        return _emit(_error_envelope(
+            "measure.diagnose",
+            f"diagnostic report write failed: {args.out}: {e}"))
     ok, failures = _diagnose_gate(report)
     return _emit({"tool": "measure.diagnose", "ok": ok,
                   "summary": _diagnose_summary(report), "failures": failures})

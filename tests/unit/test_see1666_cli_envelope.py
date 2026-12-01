@@ -365,3 +365,39 @@ class TestRiskPerformanceInput:
             "--performance-file", str(perf), "--skip-measure"])
         assert rc == 0
         assert json.loads(captured.out)["ok"] is True
+class TestScopeFailuresKey:
+    """§SPEC-005（R-BUG-5）：scope 三种形态补 `failures` 键；
+    退出码与 `ok` 判定不变。"""
+
+    def test_ok_shape_has_empty_failures(self, tmp_path, capsys):
+        project = _make_project(tmp_path / "proj")
+        rc, captured = _run_cli(capsys, [
+            "measure", "scope", "--project-root", str(project)])
+        assert rc == 0
+        doc = json.loads(captured.out)
+        assert doc["ok"] is True
+        assert doc["failures"] == []
+
+    def test_missing_root_failure_has_failures(self, tmp_path, capsys):
+        missing = tmp_path / "does-not-exist"
+        rc, captured = _run_cli(capsys, [
+            "measure", "scope", "--project-root", str(missing)])
+        doc = json.loads(captured.out)
+        assert doc["ok"] is False
+        assert rc == 1
+        assert doc["failures"]
+        assert str(missing) in doc["failures"][0]["reason"]
+
+    def test_scope_error_has_failures(self, tmp_path, capsys):
+        project = _make_project(tmp_path / "proj")
+        (project / ".gqt-scope.json").write_text(
+            json.dumps({"production": {"exclude": ["addons"]}}),
+            encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "scope", "--project-root", str(project)])
+        doc = json.loads(captured.out)
+        assert doc["ok"] is False
+        assert rc == 1
+        assert doc["failures"]
+        assert doc["failures"][0]["reason"] == doc["summary"]["error"]
+

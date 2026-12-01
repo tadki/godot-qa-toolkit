@@ -1414,16 +1414,20 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
         print(json.dumps(
             {"tool": "measure.scope", "ok": False,
              "summary": {"project_root": str(root),
-                         "error": f"project root not found: {root}"}}))
+                         "error": f"project root not found: {root}"},
+             "failures": [{"reason":
+                           f"project root not found: {root}"}]}))
         return 1
     try:
         u = discover_scope(root)
     except ScopeError as e:
         print(json.dumps({"tool": "measure.scope", "ok": False,
-                          "summary": {"error": str(e)}}))
+                          "summary": {"error": str(e)},
+                          "failures": [{"reason": str(e)}]}))
         return 1
     d = u["disclosure"]
     payload = {"tool": "measure.scope", "ok": True,
+               "failures": [],
                "summary": {
                    "project_root": str(root),
                    "rules_file_present": d["rules_file_present"],

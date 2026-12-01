@@ -50,10 +50,11 @@ _ENV_UNRESOLVED_PREFIX = "unresolved:"
 _VERSION_CACHE: dict[tuple[str, int], str] = {}
 
 # §SPEC-010 ①（SEE-1674）：原始探测结果缓存（键同上）——measurement 的
-# _inject_toolchain 并入本同源缓存；只缓存成功完成的探测（rc/stdout/
-# stderr 原样），子进程失败不新增缓存——各站点按自己的既有超时/取值/
-# 失败语义派生（V1=stdout 全文 strip + unresolved 兜底；V3=rc 门 + 首行，
-# 失败保持原值）。不新增磁盘缓存。
+# _inject_toolchain 并入本同源缓存；只缓存**可用探测**（rc=0 且 stdout
+# 非空）。探测失败不新增缓存（M11 复核口径）：子进程异常（未跑成）与
+# 跑完但 rc≠0 / stdout 为空的探测一律不缓存——下次调用重新探测。各站点
+# 按自己的既有超时/取值/失败语义派生（V1=stdout 全文 strip + unresolved
+# 兜底；V3=rc 门 + 首行，失败保持原值）。不新增磁盘缓存。
 _VERSION_PROBE_CACHE: dict[tuple[str, int], tuple[int, str, str]] = {}
 
 
@@ -61,9 +62,11 @@ def godot_version_probe(godot_bin: str,
                         timeout_s: int = 30) -> "tuple[int, str, str] | None":
     """`godot --version` 原始探测 → (rc, stdout, stderr)；失败返回 None。
 
-    同源进程内缓存（键 = 二进制路径 + mtime_ns）：缓存命中零子进程（超时
-    不适用）；未命中用调用方自己的超时（V1=30s / V3=60s，各站点语义
-    保持）探测一次后缓存。探测失败（OSError/超时等子进程异常）不缓存。"""
+    同源进程内缓存（键 = 二进制路径 + mtime_ns）：**只缓存可用探测
+    （rc=0 且 stdout 非空）**；子进程异常（未跑成）与跑完但 rc≠0 /
+    stdout 为空的探测一律不缓存——下次调用重新探测。缓存命中零子进程
+    （超时不适用）；未命中用调用方自己的超时（V1=30s / V3=60s，各站点
+    语义保持）探测一次。"""
     try:
         mtime = Path(godot_bin).stat().st_mtime_ns
     except OSError:
@@ -77,7 +80,8 @@ def godot_version_probe(godot_bin: str,
     except (OSError, subprocess.SubprocessError):
         return None
     result = (r.returncode, r.stdout or "", r.stderr or "")
-    _VERSION_PROBE_CACHE[(godot_bin, mtime)] = result
+    if r.returncode == 0 and (r.stdout or "").strip():
+        _VERSION_PROBE_CACHE[(godot_bin, mtime)] = result
     return result
 
 

@@ -4,8 +4,9 @@
 - 同进程内 _inject_toolchain 连续两次 plan 构建只拉起 1 次 `--version`；
   产物 toolchain 段逐字节一致；
 - mtime 变化必须重新解析；
-- --version 失败（超时/异常/rc≠0/空输出）时各站点失败语义不变、探测失败
-  不新增缓存（下次调用重新探测）；
+- 只缓存可用探测（rc=0 且 stdout 非空）；--version 失败（子进程异常 /
+  rc≠0 / 空输出）时各站点失败语义不变且探测不新增缓存——下一次调用会
+  重新探测（M11 复核口径）；
 - identity（godot_version_string，V1）与 instrument（_inject_toolchain，V3）
   共享同一缓存：全进程合计只拉起 1 次。
 """
@@ -121,7 +122,9 @@ class TestProbeCacheSharing:
 
     def test_rc_nonzero_splits_site_semantics(self, tmp_path, monkeypatch):
         """rc≠0 但 stdout 非空：V1 保持既有语义（rc 不参与判定，取 stdout
-        全文）；V3 保持既有语义（rc 门不过 → 保持原值）。"""
+        全文）；V3 保持既有语义（rc 门不过 → 保持原值）。该探测不可用、
+        不得缓存——下一次调用重新探测（§SPEC-010「探测失败不新增缓存」，
+        M11 复核缺口）。"""
         binp = tmp_path / "godot"
         binp.write_text("#!/bin/sh\necho 1.0-weird-rc\nexit 3\n",
                         encoding="utf-8")
@@ -135,19 +138,28 @@ class TestProbeCacheSharing:
             "V3 rc 门：失败保持原值"
         assert godot_version_string(str(binp)) == "1.0-weird-rc", \
             "V1 既有语义：stdout 非空即取（rc 不参与）"
+        assert identity._VERSION_PROBE_CACHE == {}, \
+            "rc≠0 的探测不得进缓存"
+        _inject_toolchain(tmp_path, recipe)
+        assert counter.count == 3, "不可用探测不缓存：下次调用重新探测"
 
     def test_empty_stdout_keeps_original_and_unresolved(self, tmp_path,
                                                         monkeypatch):
-        """rc=0 空输出：V3 保持原值，V1 落 unresolved 兜底（同一次探测）。"""
+        """rc=0 空输出：V3 保持原值，V1 落 unresolved 兜底（同一次探测）；
+        空输出探测不可用、不得缓存——下一次调用重新探测。"""
         binp = tmp_path / "godot"
         binp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         binp.chmod(0o755)
         monkeypatch.setenv("GQT_GODOT_BIN", str(binp))
-        _CountingRun(monkeypatch)
+        counter = _CountingRun(monkeypatch)
         recipe = {"toolchain": {"godot_version": "orig-value"}}
         r = _inject_toolchain(tmp_path, recipe)
         assert r["toolchain"]["godot_version"] == "orig-value"
         assert godot_version_string(str(binp)).startswith("unresolved:")
+        assert identity._VERSION_PROBE_CACHE == {}, \
+            "空输出的探测不得进缓存"
+        _inject_toolchain(tmp_path, recipe)
+        assert counter.count == 3, "不可用探测不缓存：下次调用重新探测"
 
     def test_probe_cache_keyed_by_path_and_mtime(self, tmp_path):
         """缓存键 = (path, mtime_ns)：同 path 不同 mtime 互不命中。"""

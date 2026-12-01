@@ -13,7 +13,7 @@
   ``extra_argv`` 非空）的腿**拒绝常驻 backend，fail-loud**——flusher 的
   排空挂在 NOTIFICATION_PREDELETE，常驻进程腿间不析构，插桩腿只能走冷通道。
 
-错误族沿用搬移前的具名异常（同一类对象，非新层级）＋四个接口级具名错误：
+错误族沿用搬移前的具名异常（同一类对象，非新层级）＋六个接口级具名错误：
 - ``BinaryConfigError``（engine）——二进制配置/不可启动；
 - ``IsolationProvisionError``（engine）——一次性 user:// 目录建不出；
 - ``SlotProvisionError``（workspace）——影子槽制备/导入缓存缺失；
@@ -22,7 +22,7 @@
 - ``WorkspaceMismatchError``——注入会话与目标工作区不一致；
 - ``UnknownIsolationModeError``——isolation 取值不在契约内；
 - ``ColdSelectionUnsupportedError``——冷通道不可表达的选面（多脚本精确面
-  / 全脸降递归）。
+  / full 审计面降递归）。
 - ``ResidentSlotRequiredError``——常驻会话只允许在槽工作区上开。
 """
 

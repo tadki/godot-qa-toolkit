@@ -69,11 +69,20 @@ def create_suite_dir(project_root: str | Path, *,
     if d.exists():
         raise SuiteError(
             f"private suite dir already exists (must be created empty): {d}")
-    d.mkdir(parents=True)
-    # 所有权标记：清理只删带此标记的目录（调用方目录永不被删）。
-    # 所有权标记内容 = 本目录名（绑定身份）：复制到别处的 marker 内容不匹配
-    # → 调用方目录永不被删（§SPEC-019 CRITICAL-1）。
-    (d / SUITE_OWNER_MARKER).write_text(d.name + "\n", encoding="utf-8")
+    try:
+        d.mkdir(parents=True)
+        # 所有权标记：清理只删带此标记的目录（调用方目录永不被删）。
+        # 所有权标记内容 = 本目录名（绑定身份）：复制到别处的 marker 内容不匹配
+        # → 调用方目录永不被删（§SPEC-019 CRITICAL-1）。
+        (d / SUITE_OWNER_MARKER).write_text(d.name + "\n", encoding="utf-8")
+    except OSError as e:
+        # SEE-1666 §SPEC-007（QA F1）：自动私有套件目录创建失败具名化——
+        # 目录是 `--keys`（不带 --out-dir）时的产物落点、路径会写进输出，
+        # 属调用方可见的输出面。同一函数的全部调用方（compile --keys /
+        # run --gherkin-probe-keys / 测量侧私有套件创建）经既有
+        # SuiteError 处理走具名失败，不再裸 OSError。
+        raise SuiteError(
+            f"private suite dir create failed: {d}: {e}") from e
     return d
 
 

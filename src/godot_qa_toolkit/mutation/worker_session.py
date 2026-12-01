@@ -459,9 +459,9 @@ class WorkerSession:
         env_extra, _ = mutant_env(str(work / "placeholder.json"), user_dir)
         env.update(env_extra or {})
         env.update(self.env_extra)
-        gate = _wc.GlobalGodotGate(self.project_root)
-        gate.__enter__()
-        self.state.gate_ctx = gate
+        # §SPEC-018：会话级占槽取消——持槽窗口收窄到腿执行期（每腿持槽见
+        # run_leg；spawn 与 boot 落在腿窗口内）。state.gate_ctx 保留给
+        # close() 的兼容出口（每腿形态下恒为 None）。
         # 每个会话一次性 spawn（定案：进程每 run 启动一次）
         argv = [self.godot_bin or self._godot_command(), "--headless",
                 "--path", self._project_path(), "-s",
@@ -504,17 +504,22 @@ class WorkerSession:
             _wc.time.sleep(0.01)
         raise RuntimeError(f"worker boot timeout after {timeout_s}s")
 
+    def _stop_engine(self) -> None:
+        """引擎停止序列（stop → wait(10s) → kill）：close 与腿超时路径
+        共用同一顺序（§SPEC-018：放槽前引擎必须已停）。"""
+        work = Path(self.slot_root) / WORKER_DIRNAME
+        if work.is_dir():
+            (work / "stop").write_text("1", encoding="utf-8")
+        if self.state.proc is not None:
+            try:
+                self.state.proc.wait(timeout=10)
+            except _wc.subprocess.TimeoutExpired:
+                self.state.proc.kill()
+                self.state.proc.wait(timeout=5)
+
     def close(self) -> None:
         try:
-            work = Path(self.slot_root) / WORKER_DIRNAME
-            if work.is_dir():
-                (work / "stop").write_text("1", encoding="utf-8")
-            if self.state.proc is not None:
-                try:
-                    self.state.proc.wait(timeout=10)
-                except _wc.subprocess.TimeoutExpired:
-                    self.state.proc.kill()
-                    self.state.proc.wait(timeout=5)
+            self._stop_engine()
         finally:
             try:
                 if getattr(self.state, "log_fh", None) is not None:
@@ -562,7 +567,37 @@ class WorkerSession:
 
         tests_scripts 在场（SEE-1606 §SPEC-P3 路线 A）= 脚本顺序执行 +
         新增失败早停；缺席 = 既有单次 add_directory/test_scripts 形态。
+
+        §SPEC-018：本条腿执行期间持真实仓根槽（含惰性 spawn 与 boot），
+        空闲让出；释放前确保这条腿的引擎已停——超时路径与任何异常路径
+        都先 stop/kill 再放槽，引擎不得在闸外继续跑。同一执行上下文
+        （会话）任一时刻至多一条腿在跑，即至多占 1 槽。
         """
+        gate = _wc.GlobalGodotGate(self.project_root)
+        gate.__enter__()
+        try:
+            return self._run_leg_gated(
+                leg, target_res, mutant_sha256, closure, tests_glob,
+                tests_scripts=tests_scripts,
+                baseline_failures=baseline_failures,
+                skip_red_tests=skip_red_tests, allow_tests=allow_tests)
+        except BaseException:
+            # 放槽前先停引擎（启动失败/腿中异常等非常规路径——常规超时
+            # 路径在 _run_leg_gated 内自停）。拆异常不得掩盖原始异常。
+            try:
+                self._stop_engine()
+            except Exception:
+                pass
+            raise
+        finally:
+            gate.__exit__(None, None, None)
+
+    def _run_leg_gated(self, leg: int, target_res: str, mutant_sha256: str,
+                       closure: list[str], tests_glob: str | None, *,
+                       tests_scripts: list[str] | None,
+                       baseline_failures: list[str] | None,
+                       skip_red_tests: list[tuple[str, str]] | None,
+                       allow_tests: list | None) -> WorkerLegResult:
         if not self.dead:
             self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
         if self.dead:
@@ -604,6 +639,9 @@ class WorkerSession:
         if resp is None:
             self._mark_dead(f"leg {leg} response timeout after "
                             f"{self.leg_timeout_s}s (worker hang unrecoverable)")
+            # §SPEC-018：超时腿的引擎仍挂着本腿——必须先停再放槽（与
+            # close 同序），否则引擎在闸外继续跑。
+            self._stop_engine()
             return WorkerLegResult(leg=leg, fatal=True,
                                    fatal_reason=self.dead_reason)
         result = self._interpret(leg, resp)

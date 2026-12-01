@@ -100,6 +100,16 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     except Exception as needs:  # noqa: BLE001 — 缓存不全 → 进入自动导入
         needs_reason = str(needs)
 
+    # §SPEC-010 ②（SEE-1674，裁定 (a)：消费方认 prewarm 证明书）：证书
+    # 新鲜（input_digest + output_seal 双摘要全等 + 身份热核对一致）即
+    # 跳过裸导入——与 prewarm 同一失效判据，不再「消费方各自拉起、互不
+    # 认账」。失配/无证/不可判定/逃生门一律照旧导入（fail-closed 不变；
+    # 不可发证项目保持「始终导入」）；ImportBootstrapError 契约不动。
+    from .mutation.prewarm_proof import proof_fresh_for
+
+    if proof_fresh_for(str(root)):
+        return
+
     from .mutation.inject import godot_command
 
     cmd = godot_bin or godot_command()

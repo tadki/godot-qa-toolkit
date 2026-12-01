@@ -584,27 +584,6 @@ def prewarm_with_proof(project_root: str) -> dict:
         return out
 
 
-def proof_fresh_for(project_root: str) -> bool:
-    """§SPEC-010 ②（SEE-1674）：证书新鲜只读判定——`ensure_import_cache`
-    与 prewarm_import 共享同一失效判据（input_digest + output_seal 双摘要
-    全等，身份热核对一致）。
-
-    无证 / 身份漂移 / 摘要失配 / 任何 TreeAmbiguity / 逃生门
-    （`GQT_PREWARM_SENTINEL` 关断）→ False（fail-closed：调用方照旧走
-    导入路径；不可发证项目保持「始终导入」）。零子进程、不取锁。"""
-    if _env_disabled():
-        return False
-    cert, _reason = _load_proof(project_root)
-    if cert is None:
-        return False
-    try:
-        state = _scan_state(project_root)
-    except TreeAmbiguity:
-        return False
-    return (state["input_digest"] == cert["input_digest"]
-            and state["output_digest"] == cert["output_seal"])
-
-
 def _locked_fresh_check(project_root: str, load_reason: str | None,
                         cert: dict | None, state: dict | None,
                         out: dict, t0: float) -> "tuple[bool, str | None]":

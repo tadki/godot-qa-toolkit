@@ -2592,8 +2592,11 @@ def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
     artifact_path = Path(out_path)
     if artifact_path.is_file():
         artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+        # SEE-1666 §SPEC-006（SEE-1660 原 #4）：GUT 侧全量回退的
+        # `mode` 只装形态值 `full`，原因码只在 `reason`（消费方
+        # truth_select 续新台账事件随契约同步，披露不变少）。
         artifact["increment"] = {
-            "mode": reason,
+            "mode": "full",
             "base_recipe_hash": None,
             "changed_files": classes,
             "increments_since_full": 0,
@@ -2603,7 +2606,8 @@ def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
             json.dumps(artifact, ensure_ascii=False, indent=2),
             encoding="utf-8")
     return {
-        "mode": reason,
+        "mode": "full",
+        "reason": reason,
         "artifact": str(artifact_path),
         "changed": classes,
         "canonical_ok": bool(report.get("ok")),

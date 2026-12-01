@@ -569,6 +569,9 @@ def _increment_apply(root: str, path: str, changed: list[str],
         Path(tmp).unlink(missing_ok=True)
     _record({"action": "increment", "changed": changed, "map": path,
              "mode": report.get("mode"),
+             # SEE-1666 §SPEC-006：mode 只装形态值后，原因码经 reason
+             # 披露（GUT 侧全量回退为 full + 回退原因码）。
+             "reason": report.get("reason"),
              "rerun_scripts": report.get("rerun_scripts") or [],
              "wall_s": round(time.monotonic() - t0, 3), "ok": True})
 

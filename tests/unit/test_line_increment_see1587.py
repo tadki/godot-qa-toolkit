@@ -397,7 +397,9 @@ def test_increment_fallback_artifact_is_line_primary(tmp_path, monkeypatch):
     monkeypatch.setattr(sp, "run", _FakeRun())
     report = run_attribution_increment(
         project, targets, recipe, base_path, ["src_game/brand_new.gd"], out)
-    assert report["mode"] == "new_prod_file_fallback"
+    # SEE-1666 §SPEC-006：mode 只装形态值，原因码在 reason（披露不变少）。
+    assert report["mode"] == "full"
+    assert report["reason"] == "new_prod_file_fallback"
     doc = json.loads(out.read_text(encoding="utf-8"))
     assert doc["schema_version"] == "test-attribution/7"
     arm = doc["arms"]["gut_full"]
@@ -406,6 +408,8 @@ def test_increment_fallback_artifact_is_line_primary(tmp_path, monkeypatch):
     # targets——新文件入探针面（旧行为"新文件永不进图"即 QA D1 缺陷）。
     assert "src_game/brand_new.gd" in doc["instrumentable_lines"]
     assert doc["instrumentable_lines"]["src_game/cell.gd"]
+    assert doc["increment"]["mode"] == "full"
+    assert doc["increment"]["reason"] == "new_prod_file_fallback"
     assert doc["increment"]["increments_since_full"] == 0
 
 

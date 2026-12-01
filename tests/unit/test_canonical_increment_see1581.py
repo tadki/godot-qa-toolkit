@@ -402,9 +402,12 @@ def test_increment_falls_back_on_new_prod_file(tmp_path: Path):
     report = run_attribution_increment(
         project, targets, recipe, base_artifact, ["src_game/brand_new.gd"],
         inc_artifact)
-    assert report["mode"] == "new_prod_file_fallback"
+    # SEE-1666 §SPEC-006：mode 只装形态值，原因码在 reason（披露不变少）。
+    assert report["mode"] == "full"
+    assert report["reason"] == "new_prod_file_fallback"
     doc = json.loads(inc_artifact.read_text(encoding="utf-8"))
-    assert doc["increment"]["mode"] == "new_prod_file_fallback"
+    assert doc["increment"]["mode"] == "full"
+    assert doc["increment"]["reason"] == "new_prod_file_fallback"
     assert doc["increment"]["increments_since_full"] == 0
 
 
@@ -433,7 +436,9 @@ def test_increment_fallback_keeps_raw_pristine_and_includes_prod_new(
     report = run_attribution_increment(
         project, targets, recipe, base_artifact, ["src_game/brand_new.gd"],
         inc_artifact)
-    assert report["mode"] == "new_prod_file_fallback"
+    # SEE-1666 §SPEC-006：mode 只装形态值，原因码在 reason（披露不变少）。
+    assert report["mode"] == "full"
+    assert report["reason"] == "new_prod_file_fallback"
     doc = json.loads(inc_artifact.read_text(encoding="utf-8"))
     # D1-a：回退传 raw recipe → pristine 保持 raw，不再永久"不新鲜"自锁
     assert doc["recipe_hash_pristine"] == raw_pristine

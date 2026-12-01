@@ -177,15 +177,22 @@ func _run_leg(req: Dictionary) -> void:
 				req.get("skip_red_tests", []))
 			resp["allow"] = allow_out2
 			# SEE-1615 §SPEC-EVWAIT：事件等待 + 一次性超时事件（无轮询）
+			# §SPEC-021：目录面上限吃 req.dir_wait_ms（旧协议缺省回退 60s
+			# 保留），由 Python 侧与会话超时同源派生下发；超线回传具名证据
+			# （dir_capped + 实际上限值），end 与 cap 同帧时 end 优先
+			# （on_end 先置位——cap 证据只在 gut_ran=false 时参与判定）。
 			var done := {"end": false}
+			var capped := {"hit": false}
+			var dir_wait_ms := int(req.get("dir_wait_ms", 60000))
 			# on_end 由 end_run 发射栈内调用——经 Object.call_deferred 推迟
 			# 出派发栈（同 directdrive；Signal 无 call_deferred 成员）
 			var on_end := func() -> void:
 				done["end"] = true
 				call_deferred("_finish_leg", true)
 			gut.end_run.connect(on_end)
-			var cap := create_timer(60.0)
+			var cap := create_timer(float(dir_wait_ms) / 1000.0)
 			var on_cap := func() -> void:
+				capped["hit"] = true
 				call_deferred("_finish_leg", false)
 			cap.timeout.connect(on_cap)
 			gut.test_scripts()
@@ -193,6 +200,9 @@ func _run_leg(req: Dictionary) -> void:
 			gut.end_run.disconnect(on_end)
 			cap.timeout.disconnect(on_cap)
 			resp["gut_ran"] = done["end"]
+			if capped["hit"]:
+				resp["dir_capped"] = true
+				resp["dir_wait_ms"] = dir_wait_ms
 			resp["pass"] = gut.get_pass_count()
 			resp["fail"] = gut.get_fail_count()
 			# SEE-1623 H1：0 收集（-gdir 不递归等形态）时 end_run 照常
@@ -380,6 +390,8 @@ class WorkerLegResult:
     source_sha: dict[str, str] = field(default_factory=dict)
     autoload_in_closure: list[str] = field(default_factory=list)
     gut_ran: bool = False
+    dir_capped: bool = False
+    dir_wait_ms: int | None = None
     pass_count: int = 0
     fail_count: int = 0
     tests_ran: int | None = None
@@ -556,6 +568,14 @@ class WorkerSession:
             self._dir_recurse_cache = cached
         return cached
 
+    def _dir_face_cap_ms(self) -> int:
+        """§SPEC-021：目录面上限（ms）与会话超时同源——宿主上限严格小于
+        Python 等腿截止（leg_timeout_s，即 --timeout 与自适应派生的下发
+        值），留 max(5s, 10%) 余量，保证超线由宿主具名报告（dir_capped
+        证据）而不是被 response timeout 的会话致命抢走。"""
+        grace = max(5, int(self.leg_timeout_s) // 10)
+        return max(1, int(self.leg_timeout_s) - grace) * 1000
+
     def run_leg(self, leg: int, target_res: str, mutant_sha256: str,
                 closure: list[str], tests_glob: str | None,
                 tests_scripts: list[str] | None = None,
@@ -624,6 +644,10 @@ class WorkerSession:
             req["bail_chunk"] = resolve_bail_chunk()
             # SEE-1615 §SPEC-HANG：宿主 chunk 等待上限（有界，默认 120s）
             req["host_wait_ms"] = resolve_host_wait_ms()
+        # §SPEC-021：目录面上限与会话超时同源（--timeout / 自适应派生经
+        # leg_timeout_s 下发，不新增旗标）；脚本清单面的 host_wait_ms 通道
+        # 不动（宿主脚本面分支忽略本键）。
+        req["dir_wait_ms"] = self._dir_face_cap_ms()
         # §SPEC-P2-R1/D2：红测试物理跳过（脚本+名定位）与 bail/清单无关。
         req["skip_red_tests"] = [list(p) for p in (skip_red_tests or [])]
         # SEE-1610 §SPEC-IMPL：test 级 allowlist（[script, name]/[script, "*"]）。
@@ -684,6 +708,8 @@ class WorkerSession:
                         (resp.get("source_sha") or {}).items()},
             autoload_in_closure=list(resp.get("autoload_in_closure") or []),
             gut_ran=bool(resp.get("gut_ran")),
+            dir_capped=bool(resp.get("dir_capped")),
+            dir_wait_ms=(_int_or_none(resp.get("dir_wait_ms"))),
             pass_count=int(resp.get("pass", 0)),
             fail_count=int(resp.get("fail", 0)),
             tests_ran=_int_or_none(resp.get("tests_ran")),

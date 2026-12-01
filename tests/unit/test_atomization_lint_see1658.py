@@ -16,7 +16,7 @@ import pytest
 TESTS_DIR = Path(__file__).resolve().parents[1]
 SUPPORT = TESTS_DIR / "support"
 MARKER = "real_godot"
-MARKED_COUNT_PIN = 50  # §SPEC-017 初值；改数须同 PR 改本行
+MARKED_COUNT_PIN = 52  # SEE-1674 §SPEC-021 +2（cap60 目录面真机两例）；改数须同 PR 改本行
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}

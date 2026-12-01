@@ -27,8 +27,11 @@ M1 落地）。规则变了就同一 PR 改代码和本文；两者不一致时�
   并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
   `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
 
-截至本约定落地：全部用例 3694 条，快车道 3644 条，真机组 50 条、分布在 16 个
-文件。钉死的只有真机组条数（见下文 S1），其余数字随用例增减。
+截至 SEE-1674（M2）：全部用例 3785 条，快车道 3733 条，真机组 52 条、分布在
+17 个文件。这 52 条分三部分：49 条 / 15 个文件是 M1 之前带引擎可用性门槛的
+用例；1 条 / 1 个文件（`test_c3r14_qa_defects.py`）原先没有门槛却会触引擎，
+M1 给它补了 marker；2 条 / 1 个文件（`test_see1674_cap60.py`）是 M2 新增的
+常驻目录面上限用例。钉死的只有真机组条数（见下文 S1），其余数字随用例增减。
 
 ## 常用命令
 
@@ -65,7 +68,7 @@ GQT_GODOT_BIN=/nonexistent/godot PYTHONPATH="$PWD/src" \
 
 | 规则 | 查什么 |
 |---|---|
-| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（现值 50）。增删真机用例须同一 PR 改钉死值 |
+| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（现值 52）。增删真机用例须同一 PR 改钉死值 |
 | S1b | `--strict-markers` 真生效：未注册的 marker 让收集报错 |
 | S2 | 不得有引擎可用性 skip（`pytest.skip` / `skipif` / `xfail`，含把理由放进变量的写法）；不得自带探测（`shutil.which("godot")`，真机用例里直读 `GQT_GODOT_BIN`）。`tests/support/` 不受限 |
 | S4 | 不得 import 其它 `test_*` 模块。跨文件共享的 helper 放 `tests/support/` |

@@ -62,9 +62,15 @@ class TestSpec006XdgIsolation:
                                                fake_gut):
         """SEE-1674 §SPEC-019：user 目录创建失败 → 具名失败中止，不再打
         告警后回退共享 user://（旧 SPEC-006 回退契约废除）。注入打在真
-        mkdtemp 调用点（gqt-user- 前缀）——证明产品代码真 fail-loud。"""
+        mkdtemp 调用点（gqt-user- 前缀）——证明产品代码真 fail-loud。
+
+        顺序独立（§SPEC-009）：不假设进程级 `_TEMP_FILES` 登记表为空
+        （别的用例可能留有条目）——改为断言本次运行「净增条目为零」且
+        「本次注册过的 cfg 已摘除登记、已从磁盘删除」。
+        """
         proj, files = _write_project(tmp_path)
         import godot_qa_toolkit.mutation.inject as inject_mod
+        from godot_qa_toolkit.mutation import runhelp as runhelp_mod
         real_mkdtemp = inject_mod.tempfile.mkdtemp
 
         def boom(prefix=None, *a, **k):
@@ -73,15 +79,35 @@ class TestSpec006XdgIsolation:
             return real_mkdtemp(prefix, *a, **k)
 
         monkeypatch.setattr(inject_mod.tempfile, "mkdtemp", boom)
+        # cfg 注册点侦点（runhelp._sm_inject 经 runhelp 命名空间调
+        # register_temp）：证明注册确实发生，随后被显式摘除。
+        registered: list[str] = []
+        real_register = runhelp_mod.register_temp
+
+        def spy_register(path):
+            registered.append(str(path))
+            real_register(path)
+
+        monkeypatch.setattr(runhelp_mod, "register_temp", spy_register)
+        before = set(inject_mod._TEMP_FILES)
         result = run_mutation(files[0], proj, budget=2)
+        after = set(inject_mod._TEMP_FILES)
         assert result["ok"] is False
         assert result["summary"]["run_error"] is True
         assert "isolation" in result["summary"]["error"]
         # 失败之后零（非隔离）引擎拉起：baseline 在首个 mkdtemp 之前（1 次），
         # mutant 腿引擎拉起 = 0。
         assert len(fake_gut["calls"]) == 1, "mutant 腿引擎拉起必须为 0"
-        # 具名失败不得留 cfg 临时文件（显式摘除，不依赖 atexit 兜底）。
-        assert inject_mod._TEMP_FILES == set()
+        # 具名失败不得留 cfg 临时文件：注册发生 + 登记摘除 + 磁盘删除
+        # （显式清理，不依赖 atexit 兜底），且本次运行对登记表净增为零。
+        assert registered, "cfg 临时文件必须经过注册（注册点在场）"
+        assert all(Path(p).name.startswith(".gqt_beacon_cfg_")
+                   for p in registered)
+        assert after == before, "失败路径不得在登记表留下净增条目"
+        assert all(p not in after for p in registered), \
+            "具名失败必须显式摘除 cfg 登记"
+        assert all(not Path(p).exists() for p in registered), \
+            "具名失败必须已删除 cfg 临时文件"
 
     @pytest.mark.parametrize("kind", ["linux", "win64"])
     def test_xdg_inject_failure_no_bare_env_both_branches(

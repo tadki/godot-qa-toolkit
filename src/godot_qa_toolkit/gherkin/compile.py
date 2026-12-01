@@ -428,13 +428,15 @@ def _feature_key_conflict(root: Path, feature_key: str,
         return None
     try:
         existing = json.loads(man_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        # LOW-1：损坏 manifest 归统一 JSON 契约错误面（compile 裸抛会
-        # 绕过 {ok:false + reason} 形态）——指示重编译而非裸 traceback。
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        # LOW-1：损坏/不可读 manifest 归统一 JSON 契约错误面（compile
+        # 裸抛会绕过 {ok:false + reason} 形态；SEE-1665 转入项：不可读
+        # 的 PermissionError 同样不得裸 traceback）——指示重编译而非
+        # 裸 traceback。
         return {
             "reason": f"existing manifest for key {feature_key!r} is corrupt "
-                      f"({type(e).__name__}: {e}) — recompile with "
-                      f"gqt gherkin compile --write to regenerate"}
+                      f"or unreadable ({type(e).__name__}: {e}) — recompile "
+                      f"with gqt gherkin compile --write to regenerate"}
     if not isinstance(existing, dict):
         return {
             "reason": f"existing manifest for key {feature_key!r} is not a "
@@ -723,8 +725,14 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
     if not gut.is_file():
         return None, {"reason": f"GUT runner not found: {gut}"}
     if out is not None:
-        _write_private_out_dir(out, feature_key, ir_json, gd, worker_gd,
-                               manifest_json)
+        try:
+            _write_private_out_dir(out, feature_key, ir_json, gd, worker_gd,
+                                   manifest_json)
+        except OSError as e:
+            # SEE-1666 §SPEC-007：私有 out-dir 写失败具名披露（原裸
+            # OSError traceback），与主树写失败同一 {reason} 错误面。
+            return None, {"reason": f"private suite dir write failed: "
+                                    f"{out}: {e}"}
         return suite, None
     error = _feature_key_conflict(root, feature_key, p)
     if error is not None:

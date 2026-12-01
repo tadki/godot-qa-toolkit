@@ -281,6 +281,7 @@ class TestRegistryDiffOutWriteFailure:
         _assert_named_failure(rc, captured, "measure.registry-diff",
                               "diff.json")
 
+
 class TestRiskPerformanceInput:
     """§SPEC-003（B-BUG-011 + 同类）：risk 性能输入非法 → 信封承载，
     拒绝点与同参数非 JSON 失败同位（早于测量车道）。"""
@@ -365,6 +366,8 @@ class TestRiskPerformanceInput:
             "--performance-file", str(perf), "--skip-measure"])
         assert rc == 0
         assert json.loads(captured.out)["ok"] is True
+
+
 class TestScopeFailuresKey:
     """§SPEC-005（R-BUG-5）：scope 三种形态补 `failures` 键；
     退出码与 `ok` 判定不变。"""
@@ -401,3 +404,115 @@ class TestScopeFailuresKey:
         assert doc["failures"]
         assert doc["failures"][0]["reason"] == doc["summary"]["error"]
 
+
+class TestGherkinCompileWriteFaces:
+    """§SPEC-007 同类点（SEE-1665 转入）：compile 写/读预检点具名化。"""
+
+    def test_compile_success_unchanged(self, tmp_path, capsys):
+        project = _make_project(tmp_path / "proj")
+        feature = project / "addons" / "gqt_gherkin" / "features" / "demo.feature"
+        rc, captured = _run_cli(capsys, [
+            "gherkin", "compile", str(feature),
+            "--project-root", str(project), "--write"])
+        assert rc == 0
+        assert json.loads(captured.out)["ok"] is True
+
+    def test_existing_manifest_unreadable_named(self, tmp_path, capsys):
+        """既有 key 的 manifest 不可读 → 具名信封（原裸 PermissionError）。"""
+        project = _make_project(tmp_path / "proj")
+        feature = project / "addons" / "gqt_gherkin" / "features" / "demo.feature"
+        rc, _ = _run_cli(capsys, [
+            "gherkin", "compile", str(feature),
+            "--project-root", str(project), "--write"])
+        assert rc == 0
+        manifest = (project / "gherkin" / "generated"
+                    / "demo.manifest.json")
+        assert manifest.is_file()
+        manifest.chmod(0o000)
+        try:
+            rc, captured = _run_cli(capsys, [
+                "gherkin", "compile", str(feature),
+                "--project-root", str(project), "--write"])
+            doc = _assert_named_failure(rc, captured, "gherkin")
+            assert "demo" in doc["failures"][0]["reason"]
+            assert "manifest" in doc["failures"][0]["reason"]
+        finally:
+            manifest.chmod(0o644)
+
+    def test_private_out_dir_unwritable_named(self, tmp_path, capsys):
+        """私有 out-dir 不可写 → 具名信封（原裸 PermissionError）。"""
+        project = _make_project(tmp_path / "proj")
+        feature = project / "addons" / "gqt_gherkin" / "features" / "demo.feature"
+        ro = project / "ro-suite"
+        ro.mkdir()
+        ro.chmod(0o555)
+        try:
+            rc, captured = _run_cli(capsys, [
+                "gherkin", "compile", str(feature),
+                "--project-root", str(project), "--write",
+                "--out-dir", str(ro)])
+            doc = _assert_named_failure(rc, captured, "gherkin")
+            assert "ro-suite" in doc["failures"][0]["reason"] or \
+                "write failed" in doc["failures"][0]["reason"]
+        finally:
+            ro.chmod(0o755)
+
+
+class TestMeasureRunDiagnoseOutWriteFailure:
+    """§SPEC-007 已知同类点：run/diagnose `--out` 写失败具名化
+    （真机门内点，单元级注入）。"""
+
+    def _with_report(self, tmp_path, capsys):
+        project = _make_project(tmp_path / "proj")
+        recipe = _recipe_for(project, tmp_path, capsys)
+        ro = tmp_path / "ro"
+        ro.mkdir()
+        ro.chmod(0o500)
+        return project, recipe, ro
+
+    def test_run_out_unwritable_named(self, tmp_path, capsys, monkeypatch):
+        from godot_qa_toolkit.measurement import orchestrator
+
+        monkeypatch.setattr(
+            orchestrator, "run_measurement",
+            lambda *a, **k: {"ok": True, "arms": [], "summary": {}})
+        project, recipe, ro = self._with_report(tmp_path, capsys)
+        rc, captured = _run_cli(capsys, [
+            "measure", "run", str(project / "src_game"),
+            "--project-root", str(project), "--recipe", str(recipe),
+            "--out", str(ro / "report.json")])
+        _assert_named_failure(rc, captured, "measure.run", "report.json")
+
+    def test_diagnose_out_unwritable_named(
+            self, tmp_path, capsys, monkeypatch):
+        from godot_qa_toolkit.measurement import diagnose as diag_mod
+
+        monkeypatch.setattr(
+            diag_mod, "run_measurement_diagnose",
+            lambda *a, **k: {"features": []})
+        project, recipe, ro = self._with_report(tmp_path, capsys)
+        rc, captured = _run_cli(capsys, [
+            "measure", "diagnose", str(project / "src_game"),
+            "--project-root", str(project), "--recipe", str(recipe),
+            "--features", "demo", "--out", str(ro / "diag.json")])
+        _assert_named_failure(rc, captured, "measure.diagnose", "diag.json")
+
+    def test_diagnose_progress_write_named(self, tmp_path, capsys,
+                                           monkeypatch):
+        """诊断进度落盘（--out 同路径）失败 → MeasurementError 族 →
+        具名信封（原裸 OSError，真机路径）。"""
+        from godot_qa_toolkit.measurement import diagnose as diag_mod
+
+        real_dump = diag_mod._dump_progress
+
+        def fake_run(project_root, targets, recipe, keys, **kw):
+            real_dump({"features": []}, str(kw["progress_out"]))
+            return {"features": []}
+
+        monkeypatch.setattr(diag_mod, "run_measurement_diagnose", fake_run)
+        project, recipe, ro = self._with_report(tmp_path, capsys)
+        rc, captured = _run_cli(capsys, [
+            "measure", "diagnose", str(project / "src_game"),
+            "--project-root", str(project), "--recipe", str(recipe),
+            "--features", "demo", "--out", str(ro / "diag.json")])
+        _assert_named_failure(rc, captured, "measure.diagnose", "diag.json")

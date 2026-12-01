@@ -59,11 +59,18 @@ _DIAG_GUT_SUMMARY_RES = {
 
 
 def _dump_progress(report: dict, progress_out: str | None) -> None:
-    """诊断进度落盘：每 feature 完成即写 progress_out（长跑分段留证）。"""
+    """诊断进度落盘：每 feature 完成即写 progress_out（长跑分段留证）。
+    写失败转 MeasurementError（SEE-1666 §SPEC-007：不裸 OSError，
+    CLI 既有 MeasurementError 出口转统一信封）。"""
     if progress_out:
-        Path(progress_out).write_text(
-            json.dumps(report, ensure_ascii=False, indent=1),
-            encoding="utf-8")
+        try:
+            Path(progress_out).write_text(
+                json.dumps(report, ensure_ascii=False, indent=1),
+                encoding="utf-8")
+        except OSError as e:
+            raise MeasurementError(
+                f"diagnostic progress write failed: {progress_out}: {e}"
+            ) from e
 
 
 def _parse_gut_summary(output: str) -> dict:
@@ -121,8 +128,14 @@ def _diagnose_baseline_leg(root: Path, gut_args: list[str],
     wall = time.monotonic() - t0
     out = (r.stdout or "") + "\n" + (r.stderr or "")
     if progress_out:
-        Path(f"{progress_out}.{_safe_log_label(key)}.baseline.log"
-             ).write_text(out, encoding="utf-8")
+        try:
+            Path(f"{progress_out}.{_safe_log_label(key)}.baseline.log"
+                 ).write_text(out, encoding="utf-8")
+        except OSError as e:
+            # SEE-1666 §SPEC-007：腿日志写失败同款具名化（不裸 OSError）。
+            raise MeasurementError(
+                f"diagnostic baseline log write failed: {progress_out}: {e}"
+            ) from e
     return {"wall_s": round(wall, 3), "rc": r.returncode,
             "tests": _parse_gut_summary(out)}
 

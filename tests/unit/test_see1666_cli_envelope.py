@@ -92,12 +92,17 @@ def _assert_named_failure(rc, captured, tool: str, reason_part: str = ""):
 
 def _snapshot(entries: list[dict]) -> dict:
     """func-registry-snapshot/1 形态的最小合法快照。"""
+    return _snapshot_files({"a.gd": {"entries": entries}}, entries)
+
+
+def _snapshot_files(files: dict, entries=None) -> dict:
+    """按 files 全量构造快照（深层形态用例用）；entries 仅用于 summary 计数。"""
     return {
         "snapshot_version": "func-registry-snapshot/1",
         "project_root": "/proj",
-        "summary": {"func_entries": len(entries), "lambda_entries": 0,
+        "summary": {"func_entries": len(entries or []), "lambda_entries": 0,
                     "unparseable": 0, "inner_class_files": 0},
-        "files": {"a.gd": {"entries": entries}},
+        "files": files,
     }
 
 
@@ -266,6 +271,78 @@ class TestRegistryDiffShapeValidation:
         assert doc["ok"] is True
         assert doc["summary"]["added"] == 1
         assert out.is_file()
+
+    def test_parse_error_file_entries_pass(self, tmp_path, capsys):
+        """对照（Atlas 复核 R1）：产出形态含 `parse: error` 的空 entries
+        （build_file_registry 对解析失败文件的产出）照常通过校验。"""
+        old = tmp_path / "old.json"
+        new = tmp_path / "new.json"
+        old.write_text(json.dumps(_snapshot_files(
+            {"bad.gd": {"parse": "error", "reason": "boom",
+                        "entries": [], "inner_classes": []}})),
+            encoding="utf-8")
+        new.write_text(json.dumps(_snapshot_files(
+            {"bad.gd": {"parse": "error", "reason": "boom",
+                        "entries": [], "inner_classes": []}})),
+            encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "registry-diff", str(old), str(new)])
+        assert rc == 0
+        assert json.loads(captured.out)["ok"] is True
+
+    def test_file_registry_not_an_object_named(self, tmp_path, capsys):
+        """Atlas 复核 R1：files 的值不是对象（{"a.gd": 5}）→ 具名信封，
+        不再裸 AttributeError。"""
+        old = tmp_path / "old.json"
+        new = tmp_path / "new.json"
+        old.write_text(json.dumps(_snapshot_files({"a.gd": 5})),
+                       encoding="utf-8")
+        new.write_text(json.dumps(_snapshot_files(
+            {"a.gd": {"entries": [_entry("a.gd::f", "h1")]}})),
+            encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "registry-diff", str(old), str(new)])
+        doc = _assert_named_failure(rc, captured, "measure.registry-diff")
+        assert "a.gd" in doc["failures"][0]["reason"]
+
+    def test_entries_not_a_list_named(self, tmp_path, capsys):
+        """Atlas 复核 R1：entries 不是列表（字符串）→ 具名信封。"""
+        old = tmp_path / "old.json"
+        new = tmp_path / "new.json"
+        old.write_text(json.dumps(_snapshot_files({})), encoding="utf-8")
+        new.write_text(json.dumps(_snapshot_files(
+            {"a.gd": {"entries": "x.gd::f"}})), encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "registry-diff", str(old), str(new)])
+        doc = _assert_named_failure(rc, captured, "measure.registry-diff")
+        assert "entries" in doc["failures"][0]["reason"]
+
+    def test_entry_not_an_object_named(self, tmp_path, capsys):
+        """Atlas 复核 R1：条目不是对象（[5]）→ 具名信封。"""
+        old = tmp_path / "old.json"
+        new = tmp_path / "new.json"
+        old.write_text(json.dumps(_snapshot_files({})), encoding="utf-8")
+        new.write_text(json.dumps(_snapshot_files(
+            {"a.gd": {"entries": [5]}})), encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "registry-diff", str(old), str(new)])
+        doc = _assert_named_failure(rc, captured, "measure.registry-diff")
+        assert "entries" in doc["failures"][0]["reason"]
+
+    def test_entry_missing_diff_keys_named(self, tmp_path, capsys):
+        """Atlas 复核 R1：条目缺 diff 实际解引用的四键
+        （fid/body_hash/kind/lex_scope）→ 具名信封，不再裸 KeyError。"""
+        old = tmp_path / "old.json"
+        new = tmp_path / "new.json"
+        old.write_text(json.dumps(_snapshot_files({})), encoding="utf-8")
+        new.write_text(json.dumps(_snapshot_files(
+            {"a.gd": {"entries": [{"fid": "a.gd::f"}]}})), encoding="utf-8")
+        rc, captured = _run_cli(capsys, [
+            "measure", "registry-diff", str(old), str(new)])
+        doc = _assert_named_failure(rc, captured, "measure.registry-diff")
+        reason = doc["failures"][0]["reason"]
+        assert "body_hash" in reason and "kind" in reason \
+            and "lex_scope" in reason
 
 
 class TestRegistryDiffOutWriteFailure:
@@ -507,6 +584,57 @@ class TestMeasureRunDiagnoseOutWriteFailure:
 
         def fake_run(project_root, targets, recipe, keys, **kw):
             real_dump({"features": []}, str(kw["progress_out"]))
+            return {"features": []}
+
+        monkeypatch.setattr(diag_mod, "run_measurement_diagnose", fake_run)
+        project, recipe, ro = self._with_report(tmp_path, capsys)
+        rc, captured = _run_cli(capsys, [
+            "measure", "diagnose", str(project / "src_game"),
+            "--project-root", str(project), "--recipe", str(recipe),
+            "--features", "demo", "--out", str(ro / "diag.json")])
+        _assert_named_failure(rc, captured, "measure.diagnose", "diag.json")
+
+    def test_run_out_parent_is_file_named(self, tmp_path, capsys,
+                                          monkeypatch):
+        """Atlas 复核 R1：--out 父目录建不出来（中间是普通文件）→
+        自动建目录那一步的 OSError 同样收口为具名信封（原裸
+        FileExistsError 逃逸 CLI）。"""
+        from godot_qa_toolkit.measurement import orchestrator
+
+        monkeypatch.setattr(
+            orchestrator, "run_measurement",
+            lambda *a, **k: {"ok": True, "arms": [], "summary": {}})
+        project = _make_project(tmp_path / "proj")
+        recipe = _recipe_for(project, tmp_path, capsys)
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a directory\n", encoding="utf-8")
+        escaped = None
+        rc = None
+        try:
+            rc, captured = _run_cli(capsys, [
+                "measure", "run", str(project / "src_game"),
+                "--project-root", str(project), "--recipe", str(recipe),
+                "--out", str(blocker / "report.json")])
+        except OSError as e:
+            escaped = e
+            captured = capsys.readouterr()
+        assert escaped is None, (type(escaped).__name__, str(escaped))
+        _assert_named_failure(rc, captured, "measure.run", "report.json")
+
+    def test_diagnose_instrumented_leg_log_named(self, tmp_path, capsys,
+                                                 monkeypatch):
+        """Atlas 复核 R1：插桩腿日志（{out}.<key>.instrumented.log）写
+        失败 → 与基线腿/进度同款转 MeasurementError → 具名信封。"""
+        from godot_qa_toolkit.measurement import diagnose as diag_mod
+
+        write_leg_log = getattr(diag_mod, "_write_leg_log", None)
+        assert write_leg_log is not None, (
+            "diagnose._write_leg_log missing — instrumented leg log write "
+            "not routed through the named-error path")
+
+        def fake_run(project_root, targets, recipe, keys, **kw):
+            write_leg_log(str(kw["progress_out"]), "demo", "instrumented",
+                          "gut output\n")
             return {"features": []}
 
         monkeypatch.setattr(diag_mod, "run_measurement_diagnose", fake_run)

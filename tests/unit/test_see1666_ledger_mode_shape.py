@@ -100,3 +100,51 @@ class TestRenewalLedgerEventSync:
         event = events[-1]
         assert event["mode"] == "full", event
         assert event["reason"] == REASON, event
+
+    def test_normal_increment_event_keys_unchanged(self, tmp_path,
+                                                   monkeypatch):
+        """默认路径（普通增量）续新台账事件与基点逐键一致——`reason`
+        只在确有原因码时在场，普通增量不得多出 `reason: null` 键
+        （Atlas 复核 R1：「除列出的缺陷行为外默认行为不变」）。"""
+        from godot_qa_toolkit.measurement import recipe as recipe_mod
+
+        project = tmp_path / "proj"
+        project.mkdir()
+        (project / "src_game").mkdir()
+        (project / "src_game" / "calc.gd").write_text(
+            "extends RefCounted\nfunc add(a: int, b: int) -> int:\n"
+            "\treturn a + b\n", encoding="utf-8")
+        (project / "tests").mkdir()
+        (project / "tests" / "test_x.gd").write_text(
+            "extends RefCounted\n\nfunc test_ok() -> void:\n\tpass\n",
+            encoding="utf-8")
+        map_path = Path(write_map(project, {"src_game/calc.gd":
+                                            ["test_x.gd::test_ok"]}))
+
+        monkeypatch.setattr(recipe_mod, "build_recipe", lambda p: ({}, None))
+        monkeypatch.setattr(truth_select, "load_map",
+                            lambda p: {"target_files": ["a.gd"]})
+        monkeypatch.setattr(truth_select, "validate_refresh",
+                            lambda a, b: None)
+        monkeypatch.setattr(truth_select, "_ensure_map_dir_self_ignored",
+                            lambda p: None)
+
+        def fake_increment(project_root, target_files, recipe,
+                           baseline_path, changed_files, out_path, **kw):
+            # 真实 `_increment_emit` 返回形态（无 reason 键）
+            Path(out_path).write_text("{}", encoding="utf-8")
+            return {"mode": "incremental", "artifact": str(out_path),
+                    "changed": {}, "rerun_scripts": [], "dropped": [],
+                    "rerun_sources": {}, "merged_stats": {},
+                    "event_counts_stale": True, "wall_s": 0.0,
+                    "arm_exec_s": 0.0}
+
+        monkeypatch.setattr(inc_mod, "run_attribution_increment",
+                            fake_increment)
+        monkeypatch.setattr(truth_select.os, "replace", lambda a, b: None)
+        truth_select.reset_ledger()
+        truth_select._increment_apply(str(project), str(map_path),
+                                      ["x.gd"], 180, 0.0)
+        event = truth_select.ledger()["events"][-1]
+        assert set(event) == {"action", "changed", "map", "mode",
+                              "rerun_scripts", "wall_s", "ok"}, sorted(event)

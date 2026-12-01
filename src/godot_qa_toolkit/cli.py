@@ -1948,13 +1948,14 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
                       "summary": {"error": str(e), "measurement_error": True},
                       "failures": [{"reason": f"measurement_error: {e}"}]})
     out_path = _P(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(_json.dumps(report, ensure_ascii=False, indent=2),
                             encoding="utf-8")
     except OSError as e:
         # §SPEC-007 同类收口：测量报告写失败具名信封（带目标路径与原因）；
-        # 自动建父目录的既有行为不变，仅收口写失败出口。
+        # 自动建父目录的既有行为不变，建目录与写两步的 OSError 都收口
+        # （Atlas 复核 R1：父目录建不出来时不再裸抛）。
         msg = f"measurement report write failed: {out_path}: {e}"
         return _emit({"tool": "measure.run", "ok": False,
                       "summary": {"error": msg},

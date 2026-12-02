@@ -173,11 +173,30 @@ def _script_names(doc: dict) -> set[str]:
             for i in (arm.get("test_to_files") or {})}
 
 
+def intolerance_declaration_draft(new_pairs: list) -> dict:
+    """SEE-1667 §SPEC-016(4)（Owner 判据）：文档形态的 --intolerant-tests
+    声明草稿——顶层 tests/coverage_limitations（与 contract.md、装载器
+    orchestrator._parse_intolerant_config 的行形 name/reason/script 同构）。
+    原样落盘再经 --intolerant-tests 传回即装载通过（修前两处中断草稿都是
+    裸列表且行形含 "test" 键，装载器按「must be an object」/缺 name 拒）。
+    唯一构造出处：_intolerance_annex 与 _build_gate_fail_reason 共用。"""
+    return {
+        "tests": [{"script": p.split("::", 1)[0],
+                   "name": p.split("::", 1)[1],
+                   "reason": "suspected_instrumentation_intolerance: "
+                             "passes uninstrumented baseline, fails "
+                             "instrumented run — confirm to exempt or "
+                             "investigate instrumentation"}
+                  for p in new_pairs],
+        "coverage_limitations": [],
+    }
+
+
 def _intolerance_annex(gate: str, report_data: dict) -> str:
     """§SPEC-PREFLIGHT×PLANFIRST steer：new-failure 中断报告——从
     measurement report 原始 gut_full 臂提取新增失败，归类
     suspected_instrumentation_intolerance，附证据与 --intolerant-tests
-    声明草稿（可直接保存使用）与三处置选项。"""
+    声明草稿（文档形态，可直接保存使用）与三处置选项。"""
     if "new failures" not in gate:
         return gate
     arms = report_data.get("arms") or []
@@ -185,12 +204,7 @@ def _intolerance_annex(gate: str, report_data: dict) -> str:
             if arms and isinstance(arms[0], dict) else None) or []
     if not newp:
         return gate
-    draft = [{"script": p.split("::", 1)[0],
-              "test": p.split("::", 1)[1],
-              "reason": "suspected_instrumentation_intolerance: passes "
-                        "uninstrumented baseline, fails instrumented run "
-                        "— confirm to exempt or investigate "
-                        "instrumentation"} for p in newp]
+    draft = intolerance_declaration_draft(newp)
     return (gate
             + f" | classification=suspected_instrumentation_intolerance "
             f"({len(newp)} pair(s)): " + "; ".join(newp)
@@ -239,30 +253,17 @@ def _build_gate_fail_reason(doc: dict) -> str | None:
         if reason == "new_failures":
             base += " — new failures gate the build (§SPEC-060a)"
         # §SPEC-PREFLIGHT×PLANFIRST：新增失败归类疑似插桩不耐受——中断
-        # 报告附具名清单 + 可直接使用的 --intolerant-tests 声明草稿
+        # 报告附具名清单；声明草稿由 _intolerance_annex 单点附加（文档
+        # 形态，SEE-1667 §SPEC-016(4)——此处不再重复一份裸列表草稿）
         arms = doc.get("arms") or {}
         newp = ((arms.get("gut_full") or {}).get("test_failures")
                 or {}).get("new_pairs") or []
         if newp and "new_failures" in base:
-            # SEE-1667 §SPEC-016(4)：草稿行形必须与装载器（orchestrator
-            # _parse_intolerant_config：name/reason 必填、script 可选）一致
-            # ——修前写 "test" 键，装载器按 "name" 取值报缺。
-            draft = [{"script": p.split("::", 1)[0],
-                      "name": p.split("::", 1)[1],
-                      "reason": "suspected_instrumentation_intolerance: "
-                                "passes uninstrumented baseline, fails "
-                                "instrumented run — confirm to exempt or "
-                                "investigate instrumentation"} for p in newp]
             base += (
                 " | classification=suspected_instrumentation_intolerance "
                 f"({len(newp)} pair(s)): " + "; ".join(newp)
                 + " | evidence: passes uninstrumented baseline, fails "
-                "instrumented run | declaration draft for --intolerant-tests: "
-                + json.dumps(draft, ensure_ascii=False)
-                + " | options: (a) confirm intolerance — save draft and "
-                "rerun with --intolerant-tests; (b) investigate "
-                "instrumentation defect; (c) explicit partial continue — "
-                "GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE=1")
+                "instrumented run")
         return base
     return None
 

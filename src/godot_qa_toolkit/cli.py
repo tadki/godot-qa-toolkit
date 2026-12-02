@@ -728,18 +728,31 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
                 p["code"] == "attribution_map_missing_or_stale"
                 for p in plan["problems"]):
         # SEE-1623 M7：信封归一（plan 只在 summary，failures 恒在场）。
+        summary = {"plan": plan,
+                   "selection_mode": "plan_only",
+                   "static_preconditions": {
+                       "baseline_health":
+                           _plan_only_baseline_health(args)},
+                   "notice": "no usable attribution map — "
+                             "dry-run returned the static "
+                             "plan only; run without "
+                             "--dry-run to prepare the map, "
+                             "or pass --select full to "
+                             "preview sites now"}
+        # SEE-1667 §SPEC-016(3)（复核第三批目标2）：dry-run 同样具名披露
+        # 声明数/生效数/原因——修前披露只写在 cmd_mutation 尾部（plan 门
+        # 早退之后，死代码），带旗标的 dry-run 与不带逐字相同。
+        if getattr(args, "intolerant_tests", None):
+            declared = getattr(args, "_intolerant_declared", 0)
+            summary["intolerant_tests"] = {
+                "declared": declared, "effective": False,
+                "reason": "dry-run does not build the attribution map — "
+                          "declaration not consumed this run"}
+            print(f"mutation: --intolerant-tests declared={declared} "
+                  "effective=False (dry-run does not build the attribution "
+                  "map — declaration not consumed this run)", file=sys.stderr)
         return _emit({"tool": "mutation", "ok": True,
-                      "summary": {"plan": plan,
-                                  "selection_mode": "plan_only",
-                                  "static_preconditions": {
-                                      "baseline_health":
-                                          _plan_only_baseline_health(args)},
-                                  "notice": "no usable attribution map — "
-                                            "dry-run returned the static "
-                                            "plan only; run without "
-                                            "--dry-run to prepare the map, "
-                                            "or pass --select full to "
-                                            "preview sites now"},
+                      "summary": summary,
                       "failures": []})
     return None
 
@@ -1043,17 +1056,14 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     if led["events"]:
         result.setdefault("summary", {})["attribution"] = led
     # SEE-1667 §SPEC-016(3)：具名披露声明数/生效数/原因——全量建图腿
-    # 消费声明（effective=true）；增量/续新腿与 dry-run 明写未生效及原因。
+    # 消费声明（effective=true）；增量/续新腿明写未生效及原因（dry-run
+    # 的披露在 _plan_gate_mutation 的 plan_only 早退内，此处非 dry-run）。
     it_flag = getattr(args, "intolerant_tests", None)
     if it_flag:
         declared = getattr(args, "_intolerant_declared", 0)
         built = any(e.get("action") in ("generate", "rebuild")
                     for e in led["events"])
-        if getattr(args, "dry_run", False):
-            effective, reason = False, (
-                "dry-run does not build the attribution map — declaration "
-                "not consumed this run")
-        elif built:
+        if built:
             effective, reason = True, (
                 "consumed by the attribution map full-build leg "
                 "(auto map-build)")
@@ -2170,6 +2180,45 @@ def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
                                              f"malformed ({key} "
                                              f"not a list)"}]},
                     None)
+    # 复核第三批顺手项：条目级形态不符同样入口即拒（tests: [1]、缺
+    # name/reason、空串）——不等建图腿的 §SPEC-065 解析才报。
+    required = {"tests": ("name", "reason"),
+                "coverage_limitations": ("file", "reason")}
+    for key, req_fields in required.items():
+        for i, t in enumerate(it_doc.get(key) or []):
+            if not isinstance(t, dict):
+                return ({"tool": tool, "ok": False,
+                         "summary": {"error":
+                                     f"intolerant-tests {key}[{i}] must "
+                                     f"be an object, got {t!r}"},
+                         "failures": [{"reason":
+                                       f"intolerant-tests malformed "
+                                       f"({key}[{i}] not an object)"}]},
+                        None)
+            for field in (*req_fields, "script"):
+                if field in t and (not isinstance(t[field], str)
+                                   or not t[field]):
+                    return ({"tool": tool, "ok": False,
+                             "summary": {"error":
+                                         f"intolerant-tests {key}[{i}]."
+                                         f"{field} must be a non-empty "
+                                         f"string, got {t[field]!r}"},
+                             "failures": [{"reason":
+                                           "intolerant-tests malformed "
+                                           f"({key}[{i}].{field})"}]},
+                            None)
+            for field in req_fields:
+                if field not in t:
+                    return ({"tool": tool, "ok": False,
+                             "summary": {"error":
+                                         f"intolerant-tests {key}[{i}] is "
+                                         f"missing required field "
+                                         f"{field!r}"},
+                             "failures": [{"reason":
+                                           "intolerant-tests malformed "
+                                           f"({key}[{i}] missing "
+                                           f"{field})"}]},
+                            None)
     return None, it_doc
 
 

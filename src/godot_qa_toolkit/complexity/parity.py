@@ -191,12 +191,22 @@ def _collect_tasks(paths: list[Path], project_root: str,
         else:
             candidates = [p]
         for file_path in candidates:
-            resolved = str(Path(file_path).resolve())
+            # SEE-1667 §SPEC-003（复核第三批目标4 / 探针 r3 E1）：.gd 符号
+            # 链接成环时 pathlib resolve 抛 RuntimeError("Symlink loop")——
+            # 按不可读文件同纪律转 read_error 记账，不再裸抛。
+            try:
+                resolved = str(Path(file_path).resolve())
+            except (OSError, RuntimeError) as e:
+                if unreadable_out is not None:
+                    unreadable_out.append(
+                        (Path(file_path),
+                         f"unreadable: {type(e).__name__}: {e}"))
+                continue
             if resolved in seen:
                 continue
             seen.add(resolved)
             try:
-                rel = str(Path(file_path).resolve().relative_to(root))
+                rel = str(Path(resolved).relative_to(root))
             except ValueError:
                 rel = Path(file_path).name
             tasks.append((str(file_path), rel))

@@ -252,6 +252,14 @@ def plan_key_selection(root: Path,
     }
 
 
+def print_key_selection_notice(disc: dict) -> None:
+    """精确选跑的 stderr 具名披露——run 与 mutate 两通道同一文案出处
+    （复核返工目标6）。"""
+    print(f"gherkin: precise key selection — running only "
+          f"{disc['script']} (-gtest); the project's "
+          f".gutconfig.json is bypassed (-gconfig=)", file=sys.stderr)
+
+
 def run_suite(project_root: str | Path, feature_key: str,
               timeout_s: int = 120) -> dict:
     """重放校验 → validator 预检 → headless GUT 执行 + 统一契约回译。
@@ -273,9 +281,7 @@ def run_suite(project_root: str | Path, feature_key: str,
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
     sel_args, precise, selection_disc = plan_key_selection(root, feature_key)
     if precise:
-        print(f"gherkin: precise key selection — running only "
-              f"{selection_disc['script']} (-gtest); the project's "
-              f".gutconfig.json is bypassed (-gconfig=)", file=sys.stderr)
+        print_key_selection_notice(selection_disc)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         with isolated_godot_env() as iso_env:
@@ -293,7 +299,9 @@ def run_suite(project_root: str | Path, feature_key: str,
     if _looks_like_godot_launch_failure(output):
         tail = "\n".join(output.splitlines()[-10:])
         raise GherkinRunError(f"godot launch failed on generated suite: {tail}")
-    assert_key_selection_honored(raw_output, feature_key, precise)
+    # F3' 同一净化视图：对账消费面也走剥除后的输出（_executed_scripts
+    # 内部同样剥除——原传 raw_output 与本写法逐字等价）。
+    assert_key_selection_honored(output, feature_key, precise)
     tests_executed = _count_executed_tests(output)
     # §SPEC-1426-24 tests_executed 守卫：0 测试执行（如 GUT 目录扫描静默
     # 忽略生成文件、被测项目 .gutconfig 覆盖 dirs）= 判定失败，不是绿。

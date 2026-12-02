@@ -87,9 +87,15 @@ def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
     return m
 
 
-def _run_gut(root: Path, timeout_s: int,
+def _run_gut(root: Path, timeout_s: int, feature_key: str,
              env_extra: "dict[str, str] | None" = None
              ) -> tuple[int, str]:
+    """mutate 轮 GUT 执行：与 run --key 同一选跑机制（SEE-1667 A-BUG-07
+    同型点——修前整目录执行，其它 key 的红并入 mutant 判定）；精确形态
+    下 fail-closed 对账执行脚本集。"""
+    from .run import assert_key_selection_honored, gut_run_args
+
+    sel_args, precise = gut_run_args(root, feature_key)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         with isolated_godot_env() as iso_env:
@@ -98,14 +104,15 @@ def _run_gut(root: Path, timeout_s: int,
             with GlobalGodotGate(str(root)):
                 r = spawn_godot(
                     [godot_command(), "--headless", "--path", str(root),
-                     "-s", "res://addons/gut/gut_cmdln.gd",
-                     "-gdir=res://" + GENERATED_DIR, "-gexit"],
+                     "-s", "res://addons/gut/gut_cmdln.gd", *sel_args],
                     capture_output=True, text=True, timeout=timeout_s,
                     cwd=str(root), env=iso_env)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on mutant round") from e
-    return r.returncode, (r.stdout or "") + "\n" + (r.stderr or "")
+    output = (r.stdout or "") + "\n" + (r.stderr or "")
+    assert_key_selection_honored(output, feature_key, precise)
+    return r.returncode, output
 
 
 # GUT 运行流证据：运行流 `* test_x` / Run Summary `- test_x` 行。
@@ -173,7 +180,7 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
         # F-C：基线绿哨兵对非豁免特性同样生效（harness 缺失 → 基线全红 →
         # run_error 合同，而非 kill 归因恒满足的 hollow all-killed）。
         exempt_results, baseline_failed = _run_baseline_round(
-            root, ir, exempt, timeout_s, use_worker)
+            root, ir, exempt, timeout_s, use_worker, feature_key)
     if not mutants:
         if exempt:
             # 纯豁免特性（结构面）：exempt_verified 基线执行收口，不再
@@ -193,7 +200,8 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
         verdicts = _run_worker_channel(root, ir, mutants,
                                        timeout_s=timeout_s)
     else:
-        verdicts = _run_batch_channel(root, ir, mutants, timeout_s)
+        verdicts = _run_batch_channel(root, ir, mutants, timeout_s,
+                                      feature_key)
     return _aggregate_verdicts(manifest, mutants, verdicts, use_worker,
                                exempt_count, exempt_results)
 
@@ -209,21 +217,22 @@ def _exempt_scenario_count(ir: dict) -> int:
 
 def _run_baseline_round(root: Path, ir: dict, exempt: list[dict],
                         timeout_s: int,
-                        use_worker: bool) -> tuple[list[dict], list[dict]]:
+                        use_worker: bool,
+                        feature_key: str) -> tuple[list[dict], list[dict]]:
     """未变异基线轮双通道分流 + 逐 case 记账（exempt ≠ skip；F-C 哨兵）。"""
     if use_worker:
         failing, executed = _worker_exempt_baseline(root, ir, exempt,
                                                     timeout_s)
         return _exempt_accounting(ir, exempt, failing, executed,
                                   worker_count_guard=True)
-    failing, executed = _batch_exempt_baseline(root, timeout_s)
+    failing, executed = _batch_exempt_baseline(root, timeout_s, feature_key)
     return _exempt_accounting(ir, exempt, failing, executed)
 
 
-def _batch_exempt_baseline(root: Path,
-                           timeout_s: int) -> tuple[set[str], set[str]]:
+def _batch_exempt_baseline(root: Path, timeout_s: int,
+                           feature_key: str) -> tuple[set[str], set[str]]:
     """batch 通道未变异基线轮：直接跑一次 GUT。返回 (failing, executed)。"""
-    rc, output = _run_gut(root, timeout_s)
+    rc, output = _run_gut(root, timeout_s, feature_key)
     if _looks_like_godot_launch_failure(output):
         raise GherkinRunError(
             "godot launch failed on baseline round: "
@@ -429,7 +438,8 @@ def _sweep_stale_mutate_scratch(root: Path) -> None:
 
 def _run_batch_channel(root: Path, ir: dict,
                        mutants: list[Mutant],
-                       timeout_s: int) -> list[tuple[Mutant, str, str]]:
+                       timeout_s: int,
+                       feature_key: str) -> list[tuple[Mutant, str, str]]:
     """batch 通道（SEE-1665 §SPEC-005，A-BUG-08 修复）：逐 mutant 把变异
     IR 写进 `<root>/.qa-cache/gqt-gherkin-mutate-<pid>-<token>/` 下的
     **临时副本**，经 IR 覆盖环境变量（`GQT_GHERKIN_IR_OVERRIDE`）投喂
@@ -451,7 +461,7 @@ def _run_batch_channel(root: Path, ir: dict,
                 json.dumps(_mutated_ir(ir, mutant), ensure_ascii=False),
                 encoding="utf-8")
             override = "res://" + ir_file.relative_to(root).as_posix()
-            rc, output = _run_gut(root, timeout_s,
+            rc, output = _run_gut(root, timeout_s, feature_key,
                                   env_extra={IR_OVERRIDE_ENV: override})
             err = _mutant_round_error(mutant, output)
             if err is None and rc != 0:

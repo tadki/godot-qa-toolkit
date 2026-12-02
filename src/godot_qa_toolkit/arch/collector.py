@@ -76,27 +76,55 @@ def collect_file(path: str | Path) -> tuple[list[ArchViolation], str | None]:
     return violations, None
 
 
+def _extends_base_tokens(tree) -> list:  # noqa: ANN001 — lark Tree
+    """整棵树里所有 extends 基类 token（SEE-1667 A-BUG-02：两行写法的
+    extends_stmt 在顶层与 class_def 内嵌两种位置；同行写法是
+    classname_extends_stmt，整棵树没有 extends_stmt）。基类 token =
+    extends_stmt 首个带行号 token；同行写法取 `extends` 后第一个 token。"""
+    bases: list = []
+
+    def _walk(node) -> None:  # noqa: ANN001
+        if not hasattr(node, "children"):
+            return
+        data = getattr(node, "data", "")
+        if data == "extends_stmt":
+            for tok in node.scan_values(lambda v: hasattr(v, "line")):
+                bases.append(tok)
+                break
+        elif data == "classname_extends_stmt":
+            toks = [t for t in node.scan_values(lambda v: hasattr(v, "line"))]
+            for i, tok in enumerate(toks):
+                if str(tok.value) == "extends" and i + 1 < len(toks):
+                    bases.append(toks[i + 1])
+                    break
+        for child in node.children:
+            if hasattr(child, "data"):
+                _walk(child)
+
+    _walk(tree)
+    return bases
+
+
 def _check_extends(tree, p: Path) -> list[ArchViolation]:  # noqa: ANN001 — lark Tree
-    """extends 基类 = extends_stmt 子树里的第一个 NAME token（gdtoolkit 把
+    """extends 基类 = extends 子树里的第一个 NAME token（gdtoolkit 把
     基类名编码为 token，Meta 无行号——继承 token 自带 line）。"""
     out: list[ArchViolation] = []
-    for node in tree.children:
-        if not hasattr(node, "data") or node.data != "extends_stmt":
-            continue
-        for tok in node.scan_values(lambda v: hasattr(v, "line")):
-            base = str(tok.value)
-            if base not in CORE_EXTENDS_WHITELIST:
-                out.append(ArchViolation(
-                    file=str(p), line=int(tok.line), rule=RULE_EXTENDS,
-                    message=f"extends {base} is not in the Pure Core whitelist",
-                ))
-            break
+    for tok in _extends_base_tokens(tree):
+        base = str(tok.value)
+        if base not in CORE_EXTENDS_WHITELIST:
+            out.append(ArchViolation(
+                file=str(p), line=int(tok.line), rule=RULE_EXTENDS,
+                message=f"extends {base} is not in the Pure Core whitelist",
+            ))
     return out
 
 
 def _check_tokens(tree, p: Path) -> list[ArchViolation]:  # noqa: ANN001
     out: list[ArchViolation] = []
     tokens = _file_tokens(tree)
+    # SEE-1667 A-BUG-02：extends 基类 token 由 extends 规则独占——
+    # 同一基类不再被 no-engine-api 重复计数。
+    extends_base_ids = {id(t) for t in _extends_base_tokens(tree)}
     # 显式 RandomNumberGenerator 在场 = 注入语义成立，成员形式的随机
     # 调用放行（裸全局形式仍拦截）。
     has_explicit_rng = any(str(t.value) == "RandomNumberGenerator" for t in tokens)
@@ -111,7 +139,7 @@ def _check_tokens(tree, p: Path) -> list[ArchViolation]:  # noqa: ANN001
                 file=str(p), line=int(tok.line), rule=RULE_RANDOM,
                 message=f"bare global random {name} — inject an explicit RNG/seed",
             ))
-        elif name in FORBIDDEN_ENGINE_IDENTIFIERS:
+        elif name in FORBIDDEN_ENGINE_IDENTIFIERS and id(tok) not in extends_base_ids:
             out.append(ArchViolation(
                 file=str(p), line=int(tok.line), rule=RULE_ENGINE,
                 message=f"forbidden engine reference {name!r} in Pure Core",

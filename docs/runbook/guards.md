@@ -49,12 +49,33 @@ GQT_TOOLKIT_ROOT=~/tools/godot-qa-toolkit gqt doctor
 
 - arch: `tool=measure.arch`; `summary.{files, violations, unparseable, by_rule}`;
   `failures` = violations (file/line/rule/message) + unparseable.
+  `core/extends-whitelist` covers both the two-line form, same-line
+  `class_name X extends Y`, and inner-class `extends Y`. The extends rule owns
+  the base-class token, so `no-engine-api` does not count that same base again;
+  the exit code for the existing two-line form is unchanged.
   `ok = no violations ∧ no unparseable`; exit `0`/`1`.
 - parity: a `parity/1` report plus `func-registry-snapshot/1`; seven lanes
   `match / lambda_gap / lambda_disclosed / missing_in_radon /
   identity_mismatch / mismatch / cc_unmeasured`; closure invariant = the seven
   lanes' row counts sum to `func_entries + lambda_entries`
   (`summary.closure_ok`).
+- **Scan surface (SEE-1667 A-BUG-09)**: arch / complexity / parity share one
+  directory enumerator (`scanwalk.iter_files`). Below a directory root, hidden
+  directories with a leading dot (including `.venv`, `.git`, `.godot`, and
+  `.qa-cache`) and `node_modules` are not traversed. complexity also scans
+  `.py` under the same rule; arch and parity scan only `.gd`. An explicitly
+  supplied path inside a hidden directory is still scanned: pruning applies
+  only to subdirectories discovered below the enumerated root. Dot-prefixed
+  files are not filtered out, so parity now includes them and the three
+  commands return the same `.gd` set for the same tree.
+- Directory symlinks are not followed. A suffix-matching file symlink
+  (including a broken link, a symlink loop, or a target in an unreadable
+  directory) is read and accounted as unreadable; suffix-mismatching symlinks
+  are ignored. Unreadable directories and entries follow the unreadable-file
+  discipline: one JSON envelope with no traceback. arch and complexity record
+  them in `unparseable` and include them in the gate; parity records them in
+  `read_error` / `cc_unmeasured`. A worker-side gd2py parse exception is
+  isolated to the offending file and accounted the same way.
 - registry-diff: `func-registry-diff/1`, statuses `unchanged / edited / added /
   removed / identity_changed_candidate / removed_identity_candidate`; scope
   escapes (`escape_dir / lambda_kind / moved_into_inner_class`) are counted
@@ -127,6 +148,10 @@ GQT_TOOLKIT_ROOT=~/tools/godot-qa-toolkit gqt doctor
 - parity / registry-diff are diagnostic-only: `ok` only means the command
   completed; lane anomalies are data, not exit codes — no CI wiring, no
   thresholds, no averaging.
+- arch / complexity / parity use the same scan-surface and pruning rules;
+  only complexity includes `.py`. Dot-prefixed files remain in scope, while
+  hidden directories and `node_modules` below a scanned root are pruned.
+  Explicitly supplied paths under hidden directories are not pruned.
 - arch rule ids form an open set (three rules in v1, more may come); filter
   with tolerance for unknown rule names.
 - doctor judges install consistency, not project quality; it never emits a
@@ -140,7 +165,7 @@ GQT_TOOLKIT_ROOT=~/tools/godot-qa-toolkit gqt doctor
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<paths...>` (positional) | required | One or more `.gd` files or directories to scan (the scan set is passed explicitly by the caller; `addons/` is outside the default scan surface) |
+| `<paths...>` (positional) | required | One or more `.gd` files or directories to scan; under a directory, hidden and dependency directories (`.venv`, `node_modules`, `.git`, `.godot`, `.qa-cache`) are pruned. Explicitly supplied paths under a hidden directory remain in scope |
 
 No other options; rules v1 = `core/extends-whitelist` / `no-engine-api` /
 `no-bare-global-random`.
@@ -151,7 +176,7 @@ No other options; rules v1 = `core/extends-whitelist` / `no-engine-api` /
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<paths...>` (positional) | required | Directories or `.gd` files to scan (same roots as the complexity gate) |
+| `<paths...>` (positional) | required | Directories or `.gd` files to scan (same roots and pruning rules as the complexity gate; `.py` files are scanned only by complexity) |
 | `--project-root <root>` | discover from paths/CWD | Project root for relative fids; explicit value wins |
 | `--report <path>` | `./parity.json` | Parity report output path; the parent directory is not created for you — a failed write is a named failure (see Failure semantics) |
 | `--registry-out <path>` | omitted | Optional multi-file registry snapshot output path; the only input shape `registry-diff` accepts |

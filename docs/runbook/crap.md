@@ -56,32 +56,62 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
   `covered`, `total`, `coverage`, `score_status`, `coverage_semantics`,
   `crap_line{score, …}`; `crap.summary` carries `functions`, `scored`, `lanes`.
 - risk report: `shadow/2` + `crap-line/1`, a score-descending ranking signal.
+  Negative rows disclose `eligible`, `gap_lane`, and `reason`; the reason is
+  never null when a file is routed to a gap lane.
 - `coverage_semantics`: `statement_start_line` = exact per-statement start
   lines; `block_entry_approximation` = block-entry hits expanded to in-block
   statements — never treat the approximation as exact per-statement data.
 - exit `0` = command completed; `1` = verdict/execution failure; `2` = CLI
   usage error. On diagnostic lanes `ok` does not mean "risk-free"; conclusions
-  come from scores and ranking only.
+  come from scores and ranking only. Measurement mode with no eligible files
+  and at least one negative file is a failure (`no_eligible_files`, exit `1`),
+  not a silent pass.
 
 ## Failure semantics
 
 - `score_status` other than `scored` (no denominator / unstable lane /
   unmeasured) → `score=None`: excluded from ranking, never back-filled with 0.
-- Unmeasurable files (lambda / inner-class / var-def shapes) route to
-  measurement-gap lanes, disclosed as such, with no fabricated scores.
+- Unmeasurable files (lambda / inner-class / var-def shapes, property
+  accessors, signal-only and pure-data files) route to measurement-gap lanes,
+  disclosed as such, with no fabricated scores. Every negative row carries a
+  non-empty `gap_lane` and `reason`; the fallback also keeps both non-empty.
+- **No eligible files in measurement mode (SEE-1667 D-002)**: when
+  `eligible_files == 0` and `negative_files > 0` without `--skip-measure`, the
+  command returns `ok=false` / exit `1` with `summary.reason="no_eligible_files"`,
+  `summary.error`, `eligible_files`, and `negative_files`; the shadow report is
+  still written and stderr repeats the reason. `--skip-measure` keeps its
+  static-only disclosure and exit code.
 - Illegal coverage (out of range / NaN) → explicit error, no fabricated score.
 - An explicit coverage `--tests` glob that selects zero scripts fails with
   `empty selection face` and exit `1`; it never emits an authoritative-looking
   `0.0%`. A glob that matches scripts whose covered-line set is empty remains
   a genuine zero-coverage result.
-- A target outside the pre-existing map's universe fails before any GUT leg
-  with `target_not_in_map_universe` and rebuild guidance; it does not burn an
-  instrumented arm before reporting the mismatch.
+- **Target outside the map universe (SEE-1667 B-BUG-013)**: in measurement
+  mode the precheck runs after the map is ready and before every lane and
+  warm-up. Any outside target fails the whole command before GUT with
+  `ok=false` / exit `1`, `summary.reason="target_not_in_map_universe"`,
+  `summary.error`, `reason_detail`, `suggested_action`, and
+  `targets_outside_universe`; `targets_non_production` is present when scope
+  classifies an outside target as non-production. stderr repeats the same
+  reason. With several targets, all outside files are listed even when only
+  some are outside. Production targets get rebuild guidance
+  (`gqt measure map-update`); if every outside target is non-production, the
+  guidance says to pass production `.gd` targets instead, because rebuilding
+  cannot include them. No shadow report is written. `--skip-measure` and
+  `GQT_ATTRIBUTION_MAP_MODE=off` bypass this precheck; `--skip-measure` keeps
+  its static behavior.
 - A non-`.gd` or malformed GDScript coverage target and an unparseable risk
   `--performance-file` return `ok=false` with exit `1`. The flat JSON envelope
   keeps `failures[]` present and names `error` / `reason` / `reason_detail` /
   `suggested_action` in `summary`; no Python traceback leaks to stdout or
   stderr.
+- A map whose top level is not a JSON object (for example a JSON array) is
+  rejected by `truth_select.load_map` as a named load failure, never a bare
+  `AttributeError`. risk / coverage then follow the existing unreadable-map
+  path: a named atomic rebuild, with stderr disclosure and exit `0` only when
+  that rebuild succeeds. mutation with renewal off returns the named failure
+  envelope with exit `1`. Every form keeps stdout to one JSON with no
+  traceback; valid maps and snapshots are unaffected.
 - A risk `--performance-file` that is valid JSON but not usable input takes
   the uniform brief envelope instead: `summary.error` equals
   `failures[0].reason` and `summary` carries nothing else. This covers a
@@ -105,6 +135,10 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
   - `gqt measure complexity <paths>` supplies function-level `cc` (its
     `--warn`/`--max` flags are that command's own threshold surface); for CRAP,
     consume the measured `cc` directly instead of setting a separate verdict.
+    It scans `.gd` and `.py`; below a directory root, hidden directories
+    (including `.venv`, `.git`, `.godot`, `.qa-cache`) and `node_modules` are
+    pruned. An explicitly supplied path inside a hidden directory is still
+    scanned, and dot-prefixed files are not filtered out.
 - Results from 2–3 files must not be extrapolated into whole-repo conclusions;
   CRAP ranks candidates, and the final refactor decision stays with a human.
 - `measure risk --performance-file` takes a JSON document whose optional
@@ -133,13 +167,13 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<files...>` (positional) | required | Candidate `.gd` files (eligible ones are measured; lambda/inner-class/var-def files route to measurement-gap lanes) |
+| `<files...>` (positional) | required | Candidate `.gd` files (eligible ones are measured; lambda / inner-class / var-def / property-accessor / signal-only / pure-data files route to measurement-gap lanes with a non-empty `gap_lane` and `reason`) |
 | `--project-root <root>` | discover from candidate files/CWD | Target Godot project root; explicit value wins and invalid values fail loud |
 | `--core-tests <dir>` | `res://tests/unit/` | GUT dir for the core recipe |
 | `--full-tests <dir>` | `res://tests/` (via `.gutconfig` dirs) | GUT dir for the full recipe |
 | `--report <path>` | `./shadow-report.json` | Shadow JSON output path |
 | `--performance-file <path>` | omitted | Optional JSON carrying the `performance` block of a prior `measure run` report (complexity/coverage medians); Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped. Validated before any measurement lane — see Failure semantics |
-| `--skip-measure` | off | Static-only dry run: no GUT rounds executed |
+| `--skip-measure` | off | Static-only dry run: no GUT rounds executed; keeps its disclosure and exit code even when every candidate is ineligible, and bypasses the map-universe precheck |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override |
 
 ### measure coverage (CRAP coverage input)
@@ -164,6 +198,6 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<paths...>` (positional) | required | One or more `.gd` files or directories to scan |
+| `<paths...>` (positional) | required | One or more `.gd`/`.py` files or directories to scan; under a directory, hidden and dependency directories (`.venv`, `node_modules`, `.git`, `.godot`, `.qa-cache`) are pruned |
 | `--warn <n>` | 10 | Warn threshold (`warn < cc ≤ max` records a warning, not a failure) |
 | `--max <n>` | 15 | Fail threshold (`cc > max` records a violation); with `--max < --warn`, warn merges into max |

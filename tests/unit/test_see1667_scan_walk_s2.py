@@ -148,7 +148,6 @@ def test_enterable_but_not_statable_dir_as_root_accounted(tmp_path, capsys):
         assert rc == 0
         assert doc["summary"]["read_error"] >= 1
         assert "Traceback" not in captured.err
-        assert "Traceback" not in captured.err
     finally:
         os.chmod(d, 0o755)
 

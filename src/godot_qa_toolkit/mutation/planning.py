@@ -404,6 +404,12 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
         chunks.append({
             "file": f, "project_root": project_root, "budget": budget,
             "timeout_s": timeout_s, "tests_glob": group_glob,
+            # SEE-1667 R-BUG-3 成因二：条目统一落文件级 store（与父层
+            # manifest 同 key）——组 glob 只承载 GUT 测试面，不再分裂
+            # 存储键。组面（选测集合）变化 = 文件级选择目录内容变化 →
+            # 文件级 store key 变化 → 旧 verdict 按构造不可复用（保守
+            # 整文件重跑，方向安全）。
+            "store_tests_glob": file_glob,
             "binary_kind": binary_kind,
             "timeout_factor": timeout_factor, "total_sites": total_sites,
             "attention": attention, "mutate_all": mutate_all,
@@ -487,6 +493,8 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
     chunk = {
         "file": f, "project_root": project_root, "budget": budget,
         "timeout_s": timeout_s, "tests_glob": group_glob,
+        # SEE-1667 R-BUG-3 成因二：条目统一落文件级 store（见 fn 组同款注）。
+        "store_tests_glob": file_glob,
         "binary_kind": binary_kind,
         "timeout_factor": timeout_factor, "total_sites": total_sites,
         "attention": attention, "mutate_all": mutate_all,
@@ -620,6 +628,8 @@ def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,
             "budget": budget,
             "timeout_s": timeout_s,
             "tests_glob": glob,
+            # SEE-1667 R-BUG-3 成因二：与父层 manifest 同 store key。
+            "store_tests_glob": glob,
             "binary_kind": binary_kind,
             "retry_ids": slice_ids,
             "baseline": baseline,

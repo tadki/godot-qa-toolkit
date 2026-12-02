@@ -1,0 +1,68 @@
+"""SEE-1667 复核返工 R2（§SPEC-008 成因二）：分片条目与父层 manifest
+同 store key。
+
+- 组分片 payload 携带 `store_tests_glob`（文件级选择目录 glob）；组
+  glob 与文件级不同时，worker 注入 `resume2_store`（文件级 key）——
+  条目落与父层 manifest 相同的 store 目录，下一轮差分读得到（修前
+  条目落组目录、manifest 落文件级目录，多分组目标差分复用静默失效：
+  kol-mini 二跑/三跑 `executed=5, resumed=3` 同一批位点反复重跑）。
+- 组面（选测集合）变化 = 文件级选择目录内容变化 = store key 变化——
+  旧 verdict 按构造不可复用（key 派生钉）。
+"""
+
+from __future__ import annotations
+
+import godot_qa_toolkit.mutation.merging as merging
+
+
+def _payload(group_glob, file_glob):
+    return {"file": "calc.gd", "project_root": "/tmp/nonexistent-proj",
+            "budget": 30, "timeout_s": 120, "tests_glob": group_glob,
+            "store_tests_glob": file_glob, "binary_kind": "linux",
+            "identity": {"inject_scheme": "disk-farm/1"}}
+
+
+def test_group_chunk_carries_file_level_store_glob():
+    from godot_qa_toolkit.mutation import planning
+
+    # 组分片构造面带 store_tests_glob（行为断言：payload 键在场且等于
+    # 文件级 glob）——经 _worker_store 的注入条件间接钉。
+    injected = merging._worker_store(
+        _payload("res://.gqt-attr-select/aaa/", "res://.gqt-attr-select/bbb/"),
+        "linux", None)
+    assert injected is not None
+    assert injected.tests_glob == "res://.gqt-attr-select/bbb/"
+    # 同 key 时零注入（worker 自建 store 即同 key，行为不变）
+    assert merging._worker_store(
+        _payload("res://.gqt-attr-select/aaa/", "res://.gqt-attr-select/aaa/"),
+        "linux", None) is None
+
+
+def test_injected_store_shares_key_with_parent_store(tmp_path):
+    from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+
+    parent = ResumeStoreV2(str(tmp_path), "calc.gd",
+                           "res://.gqt-attr-select/bbb/",
+                           binary_kind="linux",
+                           identity={"inject_scheme": "disk-farm/1"})
+    injected = merging._worker_store(
+        {"file": "calc.gd", "project_root": str(tmp_path),
+         "tests_glob": "res://.gqt-attr-select/aaa/",
+         "store_tests_glob": "res://.gqt-attr-select/bbb/",
+         "binary_kind": "linux",
+         "identity": {"inject_scheme": "disk-farm/1"}},
+        "linux", {"inject_scheme": "disk-farm/1"})
+    assert injected.key == parent.key
+
+
+def test_store_key_tracks_selection_face_change(tmp_path):
+    """组面/选测集合变化 → 文件级 glob 变化 → store key 变化：旧 verdict
+    按构造不可复用（新 store 为空 = 全量重跑，保守方向）。"""
+    from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+
+    s1 = ResumeStoreV2(str(tmp_path), "calc.gd", "res://.gqt-attr-select/aaa/")
+    s2 = ResumeStoreV2(str(tmp_path), "calc.gd", "res://.gqt-attr-select/ccc/")
+    assert s1.key != s2.key
+    assert s1.store_dir != s2.store_dir
+    assert s1.load_entries() == {}
+    assert s2.load_entries() == {}

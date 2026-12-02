@@ -202,8 +202,9 @@ as a verdict fail.
 - **[`docs/new-checker.md`](docs/new-checker.md)** — how to add a new checker
   to the toolchain.
 - **[`docs/testing.md`](docs/testing.md)** — the toolkit's own test suite:
-  fast lane vs. `real_godot` lane, strict markers, the static lint gate, and
-  how to add a real-Godot test.
+  fast lane vs. `real_godot` lane, strict markers, the static lint gate,
+  read-only project templates with per-test real-copy clones, and the
+  standalone / order / selftest runtime isolation gates (QA-only, not CI).
 
 Upgrading from v0.2.x? v0.3.0 collapsed the CLI into the four entries above
 with **no compatibility layer** — old top-level commands exit `2`. The rename
@@ -238,7 +239,8 @@ and a GUT addon:
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 ```
 
-Strict markers, the static lint gate and how to add a real-Godot test are
+Strict markers, the static lint gate, the read-only-template / real-copy-clone
+pattern for real-Godot tests, and the QA-only runtime isolation gates are
 covered in [`docs/testing.md`](docs/testing.md).
 
 ## Design principles

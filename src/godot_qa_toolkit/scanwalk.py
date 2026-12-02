@@ -47,13 +47,24 @@ def iter_files(root: Path, suffixes: "tuple[str, ...]") -> Unreadable:
             unreadable.append((dir_path, f"{type(e).__name__}: {e}"))
             return
         for entry in entries:
-            if entry.is_symlink() and entry.is_dir():
-                continue  # 目录符号链接不跟随（基点 rglob 同口径）
-            if entry.is_dir():
-                if not _pruned(entry.name):
-                    _walk(entry)
-            elif entry.is_file() and entry.name.endswith(suffixes):
-                out.append(entry)
+            try:
+                # 复核第二批 S1（§SPEC-003 残余）：符号链接指向不可读
+                # 目录时 stat 本身抛 OSError——按不可读文件同纪律记账。
+                if entry.is_symlink():
+                    if entry.is_dir():
+                        continue  # 目录符号链接不跟随（基点 rglob 同口径）
+                    # 文件符号链接（含断链）：按名字匹配后缀即候选——断链
+                    # 由读文件侧记账（rglob 同口径，不静默跳过）。
+                    if entry.name.endswith(suffixes):
+                        out.append(entry)
+                    continue
+                if entry.is_dir():
+                    if not _pruned(entry.name):
+                        _walk(entry)
+                elif entry.is_file() and entry.name.endswith(suffixes):
+                    out.append(entry)
+            except OSError as e:
+                unreadable.append((entry, f"{type(e).__name__}: {e}"))
 
     _walk(root)
     return out, unreadable

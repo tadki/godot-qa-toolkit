@@ -92,13 +92,15 @@ def test_same_unreadable_dir_counted_once_in_complexity(tmp_path, capsys):
 
 
 def test_suffix_mismatched_symlink_not_accounted(tmp_path, capsys):
-    """复核第三批顺手项：后缀不匹配的符号链接（notes.txt -> 不可读文件）
-    按基点口径忽略——不 stat 目标、不进候选、不记账、不判红。"""
-    secret = tmp_path / "secret.txt"
-    secret.write_text("s", encoding="utf-8")
-    os.chmod(secret, 0)
+    """复核第三批目标3 + 第五批改场景（探针 r4 G2）：后缀不匹配的符号
+    链接指向**被扫描树之外**不可读目录里的目标（目标所在目录 chmod 000）
+    ——不 stat 目标、不进候选、不记账、不判红。"""
+    outside = tmp_path.parent / (tmp_path.name + "-locked")
+    outside.mkdir()
+    (outside / "secret.txt").write_text("s", encoding="utf-8")
+    os.chmod(outside, 0)
     try:
-        (tmp_path / "notes.txt").symlink_to(secret)
+        (tmp_path / "notes.txt").symlink_to(outside / "secret.txt")
         (tmp_path / "app.gd").write_text(
             "extends RefCounted\nfunc ok() -> int:\n\treturn 1\n",
             encoding="utf-8")
@@ -108,7 +110,45 @@ def test_suffix_mismatched_symlink_not_accounted(tmp_path, capsys):
         assert doc["ok"] is True
         assert doc["summary"]["unparseable"] == 0
     finally:
-        os.chmod(secret, 0o644)
+        os.chmod(outside, 0o755)
+
+
+def test_enterable_but_not_statable_dir_as_root_accounted(tmp_path, capsys):
+    """复核第五批目标1（探针 r4 G1）：被扫描目录「可读但不可进入」（mode
+    0444：能列目录，不能 stat 里面的条目）且被显式当作根传入——三命令
+    单 JSON、零 traceback、记账；处理器内不得再 stat 条目（修前
+    entry.is_dir() 对同一 PermissionError 重抛裸 traceback）。"""
+    d = tmp_path / "r-only"
+    d.mkdir()
+    (d / "inner.gd").write_text(
+        "extends Node\nfunc f() -> void:\n\tget_tree()\n", encoding="utf-8")
+    (tmp_path / "app.gd").write_text(
+        "extends RefCounted\nfunc ok() -> int:\n\treturn 1\n",
+        encoding="utf-8")
+    os.chmod(d, 0o444)  # 可读（能列目录）不可进入（不能 stat 条目）
+    try:
+        for argv, tool in (
+                (["measure", "arch"], "measure.arch"),
+                (["measure", "complexity"], "measure.complexity")):
+            captured = capsys.readouterr()
+            rc = cli_main(argv + [str(tmp_path)])
+            doc = json.loads(capsys.readouterr().out)
+            assert rc == 1
+            assert doc["ok"] is False
+            assert doc["tool"] == tool
+            assert doc["summary"]["unparseable"] >= 1
+            assert "Traceback" not in captured.err
+        report = tmp_path / "parity.json"
+        captured = capsys.readouterr()
+        rc = cli_main(["measure", "parity", str(tmp_path),
+                       "--project-root", str(tmp_path),
+                       "--report", str(report)])
+        doc = json.loads(capsys.readouterr().out)
+        assert rc == 0
+        assert doc["summary"]["read_error"] >= 1
+        assert "Traceback" not in captured.err
+    finally:
+        os.chmod(d, 0o755)
 
 
 def test_parity_symlink_loop_accounted_single_json(tmp_path, capsys):

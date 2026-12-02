@@ -8,6 +8,10 @@ new_failures / reconciliation_failed）+ 证据块（超时分片与超时值来
 
 from __future__ import annotations
 
+import json
+
+import pytest
+
 from godot_qa_toolkit.measurement.arms import _classify_invalid
 
 
@@ -93,14 +97,27 @@ def test_reconciliation_failed_reason():
 def test_gate_message_carries_reason_and_evidence():
     """map 构建拒绝时细分原因 + 证据摘要一并带出（truth_select 侧）。
 
-    SEE-1667 §SPEC-016(4)（复核第四批目标1）：两条中断路径的完整消息都
-    恰含一份「分类 + 证据 + 文档形态草稿 + 三处置选项」——全量建图腿
-    经 base（分类/证据）→ annex（草稿/选项）融合；增量刷新腿由
-    `validate_refresh` 直用 `_build_gate_fail_reason`（草稿/选项随共用
-    格式化函数在场）。修前刷新路径既无草稿也无处置选项。"""
-    from godot_qa_toolkit.mutation.truth_select import _build_gate_fail_reason, \
-        _intolerance_annex
-    doc = {
+    SEE-1667 §SPEC-016(4)（复核第五批目标2）：钉改驱动**生产调用点**——
+    增量刷新路径经 `validate_refresh(before, after)` 断言抛
+    `refresh_arms_invalid` 且完整消息恰一份文档形态草稿与处置选项；
+    全量建图路径经 `_ensure_generate`（替身 run_measurement 返回带
+    new_pairs 的报告）断言抛错且恰一份。手工拼 base+annex 的旧钉不钉
+    生产接线（刷新腿改回 annex=False 或建图腿两份草稿时照样绿）。"""
+    import json as _json
+
+    import pytest
+
+    from godot_qa_toolkit.mutation.truth_select import (MutationSelectionError,
+                                                        validate_refresh)
+
+    before = {"schema_version": "test-attribution/7",
+              "arms_state": {"gut_full": {"state": "valid",
+                                          "bundles": 2, "pairs": 6,
+                                          "probes_fired": 9}},
+              "arms": {"gut_full": {}},
+              "increment": {}}
+    after = {
+        "schema_version": "test-attribution/7",
         "arms_state": {"gut_full": {"state": "invalid",
                                     "invalid_reason": "new_failures",
                                     "invalid_evidence": {
@@ -109,26 +126,81 @@ def test_gate_message_carries_reason_and_evidence():
                                     "bundles": 2, "pairs": 6,
                                     "probes_fired": 9}},
         "arms": {"gut_full": {"test_failures": {"new_pairs": ["a.gd::t1"]}}},
+        "increment": {},
     }
-    measurement = {"arms": [{"test_failures": {"new_pairs": ["a.gd::t1"]}}]}
+    with pytest.raises(MutationSelectionError) as ei:
+        validate_refresh(before, after)
+    msg = str(ei.value)
+    assert "refresh_arms_invalid" in msg
+    # 恰一份文档形态草稿（declaration draft 字样在草稿标签+选项 (a) 各
+    # 出现一次属同一份；以 name 行计数为准）
+    assert msg.count('"name": "t1"') == 1
+    assert '"coverage_limitations": []' in msg
+    assert "(a) confirm intolerance" in msg
 
-    # 全量建图腿：base（分类/证据）→ annex 附加草稿/选项 → 恰一份
-    base = _build_gate_fail_reason(doc, annex=False)
-    assert "new_failures" in base
-    assert "new_pairs=['a.gd::t1']" in base
-    assert "baseline_absorbed=3" in base
-    assert "declaration draft" not in base  # base 阶段无草稿
-    auto_msg = _intolerance_annex(base, measurement)
-    assert auto_msg.count("declaration draft for --intolerant-tests") == 1
-    assert auto_msg.count('"name": "t1"') == 1  # 文档形态、单份
-    assert "(a) confirm intolerance" in auto_msg  # 处置选项在场
 
-    # 增量刷新腿：validate_refresh 直用（草稿 + 处置选项恰一份）
-    refresh_msg = _build_gate_fail_reason(doc)
-    assert refresh_msg.count("declaration draft for --intolerant-tests") == 1
-    assert refresh_msg.count('"name": "t1"') == 1
-    assert "(a) confirm intolerance" in refresh_msg
-    assert '"coverage_limitations": []' in refresh_msg  # 文档形态
+def test_generate_path_annex_carries_exactly_one_draft(tmp_path,
+                                                       monkeypatch):
+    """全量建图路径：替身 run_measurement 返回带 new_pairs 的 invalid
+    报告 → `_ensure_generate` 抛错且中断消息恰一份文档形态草稿。"""
+    import godot_qa_toolkit.measurement.orchestrator as orch_mod
+    from godot_qa_toolkit.mutation import truth_select as ts
+
+    root = tmp_path / "proj"
+    (root / "tests").mkdir(parents=True)
+    (root / "calc.gd").write_text("extends RefCounted\n", encoding="utf-8")
+    (root / ".gutconfig.json").write_text(json.dumps(
+        {"dirs": ["res://tests/"], "include_subdirs": True,
+         "prefix": "test_"}), encoding="utf-8")
+    (root / "tests" / "test_calc.gd").write_text(
+        "extends GutTest\nfunc test_ok() -> void:\n\tassert_true(true)\n",
+        encoding="utf-8")
+    feats = root / "addons" / "gqt_gherkin" / "features"
+    feats.mkdir(parents=True)
+    (feats / "demo.feature").write_text(
+        "Feature: F\n  Scenario Outline: s\n    Then hp is <left>\n"
+        "    # types: <hp>:int, <left>:numeric\n    Examples:\n"
+        "      | hp | left |\n      | 10 | 7    |\n", encoding="utf-8")
+    from gherkin_fixtures import ensure_addon_metadata
+    ensure_addon_metadata(root)
+
+    report = {
+        "arms_state": {"gut_full": {"state": "invalid",
+                                    "invalid_reason": "new_failures",
+                                    "invalid_evidence": {
+                                        "new_pairs": ["a.gd::t1"]},
+                                    "bundles": 2, "pairs": 6,
+                                    "probes_fired": 9}},
+        # measurement report 的 arms 是 list 形（orchestrator 报告），
+        # 供 `_intolerance_annex` 按 arms[0] 取原始 test_failures。
+        "arms": [{"arm": "gut_full",
+                  "test_failures": {"new_pairs": ["a.gd::t1"]}}],
+    }
+    monkeypatch.setattr(orch_mod, "run_measurement",
+                        lambda *a, **k: report)
+    monkeypatch.setattr(orch_mod, "fail_on_red_baseline",
+                        lambda: False)
+    import godot_qa_toolkit.mutation.truth_select as ts_mod
+    # 映射 doc（load_map 产物）的 arms 是 dict 投影，供
+    # `_build_gate_fail_reason(annex=False)` 按 arms.gut_full 取。
+    map_doc = {
+        "schema_version": "test-attribution/7",
+        "arms_state": report["arms_state"],
+        "arms": {"gut_full": {"test_failures":
+                                  {"new_pairs": ["a.gd::t1"]}}},
+    }
+    monkeypatch.setattr(ts_mod, "load_map", lambda p: map_doc)
+
+    out = str(tmp_path / "map.json")
+    with pytest.raises(ts.MutationSelectionError) as ei:
+        ts._ensure_generate(str(root), out, [str(root / "calc.gd")],
+                            timeout_s=None, action="create",
+                            rebuild_reason=None, t0=0.0)
+    msg = str(ei.value)
+    assert "generated mapping has invalid arms" in msg
+    assert msg.count('"name": "t1"') == 1  # 恰一份文档形态草稿
+    assert '"coverage_limitations": []' in msg
+    assert "(a) confirm intolerance" in msg
 
 
 def test_stage_keys_carry_prepare_phases():

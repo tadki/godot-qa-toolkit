@@ -357,7 +357,7 @@ def parity_paths(paths: list[Path], project_root: str) -> dict:
         results.append((label, {
             "file": label,
             "parse": "read_error",
-            "reason": f"unreadable dir: {reason}",
+            "reason": reason,
             "rows": [
                 _row(f"{label}::<read_error>", "<read_error>", "cc_unmeasured")
             ],

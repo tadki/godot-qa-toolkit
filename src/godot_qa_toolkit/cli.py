@@ -829,8 +829,9 @@ def _mapping_face_gate(args: argparse.Namespace, full_face: bool,
 
 def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
     """默认映射面的运行前准备链（非 dry-run 且 full-face / 显式 --tests
-    接管面以外）：单文件目标存在性校验 → 自动导入 → 映射续新（契约
-    `refresh`，§SPEC-035/S1）。
+    接管面以外）：自动导入 → 映射续新（契约 `refresh`，§SPEC-035/S1）。
+    单文件目标存在性校验已上提到 `cmd_mutation`（plan 门之前——SEE-1667
+    SCAN-18：dry-run 的 plan_only 早退不得绕过存在性校验）。
 
     默认（map 源，§SPEC-021）下 full-face / 显式 `--tests` 入口同样先
     经 `_mapping_face_gate` 自动续新映射，再终止准备链（显式面不被
@@ -856,9 +857,6 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
         # cold 源（legacy A20/显式 --tests 契约）不预建/校验映射，同梯早退。
         terminate, rc = _mapping_face_gate(args, full_face, _files_all)
         if terminate:
-            return rc
-        rc = _mutation_single_target_check(args)
-        if rc is not None:
             return rc
         # 零配置：新鲜检出缺 `.godot` 时先自动导入一次，再建映射（fail-loud）。
         rc = _bootstrap_import_or_contract("mutation", args)
@@ -914,6 +912,12 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     if rc is not None:
         return rc
     rc = _normalize_mutation_targets(args)
+    if rc is not None:
+        return rc
+    # SEE-1667 SCAN-18：单文件目标存在性校验前于 plan 门（dry-run 的
+    # plan_only 早退同样过校验，与实跑同构——具名 mutation target not
+    # found、exit 1；此前 prepare 链内的校验被 dry-run 早退绕过）。
+    rc = _mutation_single_target_check(args)
     if rc is not None:
         return rc
     # §SPEC-079 B：入口不做静态启动拦截（mocked 用例/--dry-run 离线路径

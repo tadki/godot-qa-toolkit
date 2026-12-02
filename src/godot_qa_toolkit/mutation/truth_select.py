@@ -731,6 +731,12 @@ def load_map(path: str | Path) -> dict:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise SelectionError(f"attribution map load failed: {e}") from e
+    # SEE-1667 §SPEC-018(b)（D-004）：顶层不是对象（如 JSON 数组/标量）
+    # 具名拒绝——修前对数组取 .get 抛裸 AttributeError 穿到调用方。
+    if not isinstance(doc, dict):
+        raise SelectionError(
+            f"attribution map load failed: top-level JSON must be an "
+            f"object, got {type(doc).__name__}")
     if doc.get("schema_version") != SCHEMA_VERSION:
         raise SelectionError(
             f"attribution map schema {doc.get('schema_version')!r} != "

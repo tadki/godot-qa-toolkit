@@ -287,8 +287,31 @@ def _parity_file_task(task: tuple[str, str]) -> tuple[str, dict, dict]:
     Module-level pure function so parity_paths can fan out across a process
     pool — the AST face (lark parse + oracle counters) and the radon face are
     independent per file.
+    复核第二批 S6（§SPEC-018a）：worker 内任何解析/读盘异常隔离为本文件
+    的 read_error 记账（cc_unmeasured 车道，闭包兼容）——不再让单文件的
+    gd2py/lark 异常穿池炸掉整个 run（KOL 全树实测的裸 traceback）。
     """
     path, label = task
+    from ..source_io import read_gd_source
+
+    try:
+        return _parity_file_task_inner(path, label)
+    except Exception as e:  # noqa: BLE001 — 单文件异常隔离进记账
+        report = {
+            "file": label,
+            "parse": "read_error",
+            "reason": f"{type(e).__name__}: {e}",
+            "rows": [
+                _row(f"{label}::<read_error>", "<read_error>", "cc_unmeasured")
+            ],
+            "lanes": {"cc_unmeasured": 1},
+            "func_entries": 0,
+            "lambda_entries": 0,
+        }
+        return label, report, {"entries": [], "inner_classes": []}
+
+
+def _parity_file_task_inner(path: str, label: str) -> tuple[str, dict, dict]:
     from ..source_io import read_gd_source
 
     gd_source, read_error = read_gd_source(path)

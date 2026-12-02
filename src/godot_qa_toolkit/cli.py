@@ -1390,9 +1390,18 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
             outside, non_production = _risk_targets_outside_map_universe(
                 args.project_root, paths)
             if outside:
-                msg = ("measure risk target_not_in_map_universe: "
-                       f"{outside} — pass production .gd targets or "
-                       "rebuild the map (`gqt measure map-update`)")
+                # 复核第二批顺手项：全部越界目标都属非生产时，重建按构造
+                # 无用——suggested_action 不再以 rebuild 开头。
+                if non_production and set(non_production) == set(outside):
+                    lead = ("measure risk target_not_in_map_universe: "
+                            f"{outside} — these are non-production files "
+                            "(tests/non-production per scope rules); pass "
+                            "production .gd targets")
+                else:
+                    lead = ("measure risk target_not_in_map_universe: "
+                            f"{outside} — pass production .gd targets or "
+                            "rebuild the map (`gqt measure map-update`)")
+                msg = lead
                 print(msg, file=sys.stderr)
                 return _emit({
                     "tool": "measure.risk", "ok": False,
@@ -1406,16 +1415,14 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
                             "measurement lanes would misroute them to "
                             "tool_chain_gap"),
                         "suggested_action": (
-                            "rebuild the map so the target's directory "
-                            "enters the production universe (`gqt measure "
-                            "map-update --project-root .`) or pass "
-                            "production .gd targets (see `gqt measure "
-                            "scope`)"
+                            lead[len("measure risk target_not_in_map_"
+                                     "universe: "):]
                             + (" — rebuilding cannot include the "
                                "non-production files "
                                f"{non_production}: pass production .gd "
                                "targets instead"
-                               if non_production else "")),
+                               if non_production and
+                               set(non_production) != set(outside) else "")),
                         "targets_outside_universe": outside,
                         **({"targets_non_production": non_production}
                            if non_production else {}),

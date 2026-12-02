@@ -28,9 +28,9 @@ def _worker_store(payload: dict, binary_kind, identity):
     key（文件级 store_tests_glob）——修前 worker 按组 glob 自建 store，
     条目落组目录、manifest 落文件级目录，下一轮差分读不到条目，多分组
     目标差分复用静默失效。同 key 条目文件按 stable_id 分片零重叠，多
-    worker 并发写无竞态（manifest 仍由父层收尾单点写）。组面（选测集合）
-    变化 = 文件级选择目录内容变化 = store key 变化，旧 verdict 按构造
-    不可复用。"""
+    worker 并发写无竞态（manifest 仍由父层收尾单点写）。只有文件级
+    选测集合变化（文件级选择目录内容变化）才换 store key，旧 verdict
+    按构造不可复用；组内面变化不换键。"""
     store_glob = payload.get("store_tests_glob", payload["tests_glob"])
     if store_glob == payload["tests_glob"]:
         return None

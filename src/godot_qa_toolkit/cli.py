@@ -1948,6 +1948,37 @@ def _acceptance_paused_single_arm(report: dict) -> bool:
     return bool(gut and gut.get("state") == "valid")
 
 
+def _all_arms_valid(report: dict) -> bool:
+    """每个在场臂 state=valid（arm 门控已覆盖 new_failures/超时/
+    run_error/空测试面等 invalid 原因）；无 arms 块 = 无正面证据 → False。"""
+    arms = report.get("arms") or []
+    entries = [a for a in arms if isinstance(a, dict) and a.get("state")]
+    return bool(entries) and all(a.get("state") == "valid" for a in entries)
+
+
+def _dual_arm_uncertified(report: dict, attribution_out,
+                          attribution_usable: bool) -> bool:
+    """SEE-1667 D-001（Owner 2026-12-02 默认裁决）：默认双臂普通 run 的
+    「产物可用但 union 未认证」档——两臂 valid、可测子集非空且全有效、
+    union 因 vacuous / no_probe_fired 文件未认证、无归属请求。单臂暂停
+    路径（single_arm_usable_gherkin_paused）与归属路径
+    （artifacts_usable_union_uncertified）优先，零变化。"""
+    if attribution_out is not None or attribution_usable:
+        return False
+    union = report.get("union") or {}
+    measurable = union.get("measurable") or {}
+    unmeasurable = union.get("unmeasurable") or []
+    return (not union_certified_p(report)
+            and _all_arms_valid(report)
+            and bool(measurable.get("files"))
+            and bool(measurable.get("all_valid"))
+            and bool(unmeasurable))
+
+
+def union_certified_p(report: dict) -> bool:
+    return bool(report.get("ok"))
+
+
 def _measure_run_summary(report: dict, attribution_out,
                          attribution_usable: bool) -> tuple[dict, bool]:
     """measure run 摘要 + 退出判定：区分映射可用与 union 未认证。
@@ -1957,17 +1988,29 @@ def _measure_run_summary(report: dict, attribution_out,
     gut_full 有效且通过 → ok=true / exit 0、certification=uncertified、
     exit_semantics=single_arm_usable_gherkin_paused（保留
     gherkin_arm 暂停披露）；gut_full 无效/失败仍 failed / exit 1。
-    归属路径（--test-attribution）与恢复双臂路径语义零变化。"""
+    归属路径（--test-attribution）与恢复双臂路径语义零变化。
+    SEE-1667 D-001（Owner 2026-12-02 默认裁决）：普通 run 两臂 valid、
+    可测子集全有效、只是合并结果因不可测文件未认证 → exit 0、
+    exit_semantics=artifacts_usable_union_uncertified_dual_arm、
+    certification=uncertified，stderr 由 cmd_measure_run 列不可测文件
+    与原因；臂 invalid 等真失败仍 failed / exit 1。"""
     union_certified = bool(report.get("ok"))
     single_arm_usable = (attribution_out is None and not union_certified
                          and not attribution_usable
                          and _acceptance_paused_single_arm(report))
+    dual_arm_uncertified = (not union_certified and not single_arm_usable
+                            and _dual_arm_uncertified(report, attribution_out,
+                                                      attribution_usable))
     if union_certified:
         certification, exit_semantics, ok = (
             "certified", "certified", True)
     elif single_arm_usable:
         certification, exit_semantics, ok = (
             "uncertified", "single_arm_usable_gherkin_paused", True)
+    elif dual_arm_uncertified:
+        certification, exit_semantics, ok = (
+            "uncertified", "artifacts_usable_union_uncertified_dual_arm",
+            True)
     elif attribution_usable:
         certification, exit_semantics, ok = (
             "uncertified", "artifacts_usable_union_uncertified", True)
@@ -2144,6 +2187,13 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
                                        attribution_usable)
+    if ok and summary.get("exit_semantics") == \
+            "artifacts_usable_union_uncertified_dual_arm":
+        # SEE-1667 D-001：union 未认证但产物可用——stderr 列不可测文件与
+        # 原因（机器信封 stdout 契约不变）。
+        for u in (report.get("union") or {}).get("unmeasurable") or []:
+            print(f"measure: unmeasurable file {u.get('file')}: "
+                  f"{u.get('reason')}", file=sys.stderr)
     return _emit({"tool": "measure.run", "ok": ok, "summary": summary,
                   "failures": ([] if ok else
                                [{"reason": "union invalid or arms invalid"}])})

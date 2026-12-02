@@ -189,6 +189,48 @@ def _reanchor_check(root: Path, manifest: dict, ir_hash: str) -> None:
             f"expected {ir_hash[:12]}, recomputed {recompiled[:12]})")
 
 
+def _generated_suite_scripts(root: Path) -> set[str]:
+    """生成目录里的套件脚本名集合（test_*.gd）。"""
+    gen = root / GENERATED_DIR
+    if not gen.is_dir():
+        return set()
+    return {p.name for p in gen.glob("test_*.gd")}
+
+
+def gut_run_args(root: Path, feature_key: str) -> "tuple[list[str], bool]":
+    """`--key` 的 GUT 选跑参数（SEE-1667 A-BUG-07）。
+
+    生成目录只有本 key 一个套件 → 沿用 `-gdir` 整目录（行为与修前一致，
+    项目 .gutconfig.json 其余选项全部生效）；多 key 并存 → `-gtest`
+    精确选跑本 key 脚本并配 `-gconfig=` 抑制项目 gutconfig dirs 合并
+    （GUT 优先级 default < gutconfig < 命令行，单用 -gtest 会被项目
+    dirs 放大成整面）。返回 (追加分片参数, 是否精确选跑)。"""
+    ours = f"test_{feature_key}.gd"
+    others = _generated_suite_scripts(root) - {ours}
+    if not others:
+        return (["-gdir=res://" + GENERATED_DIR, "-gexit"], False)
+    return (["-gtest=res://" + GENERATED_DIR + "/" + ours, "-gconfig=",
+             "-gexit"], True)
+
+
+def assert_key_selection_honored(output: str, feature_key: str,
+                                 precise: bool) -> None:
+    """fail-closed 对账（仅精确选跑形态）：GUT 运行流的执行脚本集必须
+    等于本 key 的脚本——其它 key 的结果并入（A-082：tests_executed=4、
+    红并绕、scenario:null）或本 key 漏跑都具名拒绝，不产 verdict。"""
+    if not precise:
+        return
+    from .suite import _executed_scripts
+
+    ours = f"res://{GENERATED_DIR}/test_{feature_key}.gd"
+    executed = set(_executed_scripts(output))
+    if executed != {ours}:
+        raise GherkinRunError(
+            "key selection not honored: executed scripts "
+            f"{sorted(executed) or ['<none>']} != [{ours}] — refusing to "
+            "attribute this run to the requested key alone")
+
+
 def run_suite(project_root: str | Path, feature_key: str,
               timeout_s: int = 120) -> dict:
     """重放校验 → validator 预检 → headless GUT 执行 + 统一契约回译。
@@ -206,20 +248,22 @@ def run_suite(project_root: str | Path, feature_key: str,
         run_validator_preflight(root)
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
+    sel_args, precise = gut_run_args(root, feature_key)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         with isolated_godot_env() as iso_env:
             with GlobalGodotGate(str(root)):
                 r = spawn_godot(
                     [godot_command(), "--headless", "--path", str(root),
-                     "-s", "res://addons/gut/gut_cmdln.gd",
-                     "-gdir=res://" + GENERATED_DIR, "-gexit"],
+                     "-s", "res://addons/gut/gut_cmdln.gd", *sel_args],
                     capture_output=True, text=True, timeout=timeout_s,
                     cwd=str(root), env=iso_env)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e
-    output = _strip_ansi((r.stdout or "") + "\n" + (r.stderr or ""))
+    raw_output = (r.stdout or "") + "\n" + (r.stderr or "")
+    assert_key_selection_honored(raw_output, feature_key, precise)
+    output = _strip_ansi(raw_output)
     if _looks_like_godot_launch_failure(output):
         tail = "\n".join(output.splitlines()[-10:])
         raise GherkinRunError(f"godot launch failed on generated suite: {tail}")

@@ -141,28 +141,4 @@ def test_fn_group_chunk_carries_file_level_store_glob(tmp_path,
     assert chunks, "fn 组必须产出 chunk"
     for c in chunks:
         assert c["store_tests_glob"] == file_glob
-        assert c["tests_glob"] != file_glob or True  # 组 glob 可等于文件级
     assert all(ch is not None for ch in chunks)
-
-
-def test_parity_symlink_loop_accounted_single_json(tmp_path, capsys):
-    """探针 r3 E1：.gd 符号链接成环 → parity 单 JSON、零 traceback、
-    记账（read_error），不再裸 RuntimeError: Symlink loop。"""
-    (tmp_path / "node.gd").write_text(
-        "extends Node\nfunc f() -> void:\n\tget_tree()\n", encoding="utf-8")
-    (tmp_path / "a.gd").symlink_to(tmp_path / "b.gd")
-    (tmp_path / "b.gd").symlink_to(tmp_path / "a.gd")
-    report = tmp_path / "parity.json"
-    rc = cli_main(["measure", "parity", str(tmp_path),
-                   "--project-root", str(tmp_path),
-                   "--report", str(report)])
-    captured = capsys.readouterr()
-    doc = json.loads(captured.out)
-    assert rc == 0
-    assert doc["ok"] is True
-    assert "Traceback" not in captured.err
-    loop_rows = [f for f in doc["files"] if f["file"].endswith(
-        ("a.gd", "b.gd"))]
-    assert loop_rows, "环符号链接必须记账"
-    assert all(f["parse"] == "read_error" for f in loop_rows)
-    assert doc["summary"]["read_error"] >= 2

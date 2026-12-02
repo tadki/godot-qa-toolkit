@@ -981,7 +981,11 @@ def cmd_mutation(args: argparse.Namespace) -> int:
                                                  tool="mutation")
         if it_err is not None:
             return _emit(it_err)
-        args._intolerant_declared = len(it_cfg.get("tests") or [])
+        # 复核第四批顺手项：declared 数全部声明行（tests + gherkin_
+        # scenarios + coverage_limitations）——只声明场景/局限时不再显示 0
+        args._intolerant_declared = sum(
+            len(it_cfg.get(k) or [])
+            for k in ("tests", "gherkin_scenarios", "coverage_limitations"))
 
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
     # _apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
@@ -1063,7 +1067,11 @@ def cmd_mutation(args: argparse.Namespace) -> int:
         declared = getattr(args, "_intolerant_declared", 0)
         built = any(e.get("action") in ("generate", "rebuild")
                     for e in led["events"])
-        if built:
+        if getattr(args, "dry_run", False):
+            effective, reason = False, (
+                "declaration is not consumed by the --select full site "
+                "preview (no map build in dry-run)")
+        elif built:
             effective, reason = True, (
                 "consumed by the attribution map full-build leg "
                 "(auto map-build)")
@@ -2167,58 +2175,20 @@ def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
                  "failures": [{"reason": "intolerant-tests "
                                          "malformed"}]},
                 None)
-    # SEE-1667 §SPEC-016(2)：形态不符在入口即拒——tests /
-    # coverage_limitations 若在场必须是 list（与 orchestrator §SPEC-065
-    # 的解析校验同口径，把失配从 plan 门/建图腿提前到 CLI 入口）。
-    for key in ("tests", "coverage_limitations"):
-        if key in it_doc and not isinstance(it_doc[key], list):
-            return ({"tool": tool, "ok": False,
-                     "summary": {"error":
-                                 f"intolerant-tests {key!r} must be a "
-                                 f"list, got {it_doc[key]!r}"},
-                     "failures": [{"reason": f"intolerant-tests "
-                                             f"malformed ({key} "
-                                             f"not a list)"}]},
-                    None)
-    # 复核第三批顺手项：条目级形态不符同样入口即拒（tests: [1]、缺
-    # name/reason、空串）——不等建图腿的 §SPEC-065 解析才报。
-    required = {"tests": ("name", "reason"),
-                "coverage_limitations": ("file", "reason")}
-    for key, req_fields in required.items():
-        for i, t in enumerate(it_doc.get(key) or []):
-            if not isinstance(t, dict):
-                return ({"tool": tool, "ok": False,
-                         "summary": {"error":
-                                     f"intolerant-tests {key}[{i}] must "
-                                     f"be an object, got {t!r}"},
-                         "failures": [{"reason":
-                                       f"intolerant-tests malformed "
-                                       f"({key}[{i}] not an object)"}]},
-                        None)
-            for field in (*req_fields, "script"):
-                if field in t and (not isinstance(t[field], str)
-                                   or not t[field]):
-                    return ({"tool": tool, "ok": False,
-                             "summary": {"error":
-                                         f"intolerant-tests {key}[{i}]."
-                                         f"{field} must be a non-empty "
-                                         f"string, got {t[field]!r}"},
-                             "failures": [{"reason":
-                                           "intolerant-tests malformed "
-                                           f"({key}[{i}].{field})"}]},
-                            None)
-            for field in req_fields:
-                if field not in t:
-                    return ({"tool": tool, "ok": False,
-                             "summary": {"error":
-                                         f"intolerant-tests {key}[{i}] is "
-                                         f"missing required field "
-                                         f"{field!r}"},
-                             "failures": [{"reason":
-                                           "intolerant-tests malformed "
-                                           f"({key}[{i}] missing "
-                                           f"{field})"}]},
-                            None)
+    # SEE-1667 §SPEC-016(2) + 复核第四批顺手项：入口复用建图腿的唯一
+    # 解析器（orchestrator._parse_intolerant_config，§SPEC-065 全量校验
+    # 含 gherkin_scenarios/退役键拒绝）——形态不符在入口即拒，不等建图
+    # 腿；单一校验出处，不再手写第二份。
+    from .measurement.orchestrator import MeasurementError
+    from .measurement.orchestrator import _parse_intolerant_config
+    try:
+        _parse_intolerant_config(it_doc)
+    except MeasurementError as e:
+        return ({"tool": tool, "ok": False,
+                 "summary": {"error": f"intolerant-tests malformed: {e}"},
+                 "failures": [{"reason": f"intolerant-tests malformed: "
+                                         f"{e}"}]},
+                None)
     return None, it_doc
 
 

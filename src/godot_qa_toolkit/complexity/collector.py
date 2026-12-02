@@ -87,7 +87,7 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
                     continue
                 seen_unreadable.add(key)
                 unparseable.append({"file": key,
-                                    "reason": f"unreadable dir: {reason}"})
+                                    "reason": reason})
         else:
             files = [p]
         for f in files:

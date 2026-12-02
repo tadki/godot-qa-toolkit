@@ -44,7 +44,8 @@ def iter_files(root: Path, suffixes: "tuple[str, ...]") -> Unreadable:
         try:
             entries = sorted(dir_path.iterdir())
         except OSError as e:
-            unreadable.append((dir_path, f"{type(e).__name__}: {e}"))
+            unreadable.append((dir_path,
+                               f"unreadable dir: {type(e).__name__}: {e}"))
             return
         for entry in entries:
             try:
@@ -64,7 +65,10 @@ def iter_files(root: Path, suffixes: "tuple[str, ...]") -> Unreadable:
                 elif entry.is_file() and entry.name.endswith(suffixes):
                     out.append(entry)
             except OSError as e:
-                unreadable.append((entry, f"{type(e).__name__}: {e}"))
+                # 复核第四批顺手项：文案按条目类型区分（dir vs 条目）
+                kind = "dir" if entry.is_dir() else "entry"
+                unreadable.append(
+                    (entry, f"unreadable {kind}: {type(e).__name__}: {e}"))
 
     _walk(root)
     return out, unreadable

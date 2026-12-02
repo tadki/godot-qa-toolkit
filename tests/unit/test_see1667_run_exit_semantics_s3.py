@@ -15,6 +15,7 @@ import json
 from godot_qa_toolkit.cli import _measure_run_summary, cmd_measure_run
 
 
+
 def _report(*, union_valid=False, gut="valid", gherkin="valid",
             measurable_files=3, measurable_valid=3,
             unmeasurable=None, gherkin_paused=False):
@@ -91,6 +92,22 @@ def test_attribution_path_unchanged():
         attribution_out="/tmp/map.json", attribution_usable=True)
     assert ok is True
     assert summary["exit_semantics"] == "artifacts_usable_union_uncertified"
+
+
+def test_report_without_union_block_failed(tmp_path, capsys, monkeypatch):
+    """复核第四批顺手项（§SPEC-005）：report 没有 union 块 → failed
+    （不可测档要求正面证据——measurable.files 非空且全有效；无 union
+    块即无正面证据）。"""
+    report = {
+        "arms": [{"arm": "gut_full", "state": "valid"},
+                 {"arm": "gherkin", "state": "valid"}],
+        # 无 union 键
+    }
+    summary, ok = _measure_run_summary(
+        report, attribution_out=None, attribution_usable=False)
+    assert ok is False
+    assert summary["certification"] == "unusable"
+    assert summary["exit_semantics"] == "failed"
 
 
 def test_stderr_lists_unmeasurable_files(tmp_path, capsys, monkeypatch):

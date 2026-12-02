@@ -71,8 +71,18 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
         p = Path(root)
         # SEE-1667 A-BUG-09：扫描面与 arch/parity 同源（scanwalk 剪枝
         # 隐藏目录与依赖目录）；.py 面沿用同一口径（dev-forge 复杂度门）。
+        # 复核返工 R1：不可读目录按不可读文件同纪律进 unparseable；
+        # 输出顺序保持基点口径——全部 .gd 排序在前、全部 .py 排序在后。
         from ..scanwalk import iter_files
-        files = iter_files(p, (".gd", ".py")) if p.is_dir() else [p]
+        if p.is_dir():
+            gd_files, unreadable_gd = iter_files(p, (".gd",))
+            py_files, unreadable_py = iter_files(p, (".py",))
+            files = gd_files + py_files
+            for d, reason in unreadable_gd + unreadable_py:
+                unparseable.append({"file": str(d),
+                                    "reason": f"unreadable dir: {reason}"})
+        else:
+            files = [p]
         for f in files:
             funcs, error = collect_file(f)
             if error is not None:

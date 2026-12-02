@@ -115,7 +115,7 @@ def test_shared_enumeration_same_gd_set(tmp_path):
     from godot_qa_toolkit.scanwalk import iter_files
 
     root = _build_tree(tmp_path)
-    gd = iter_files(root, (".gd",))
+    gd, _unreadable = iter_files(root, (".gd",))
     assert {p.name for p in gd} == {"app.gd"}
-    both = iter_files(root, (".gd", ".py"))
+    both, _unreadable = iter_files(root, (".gd", ".py"))
     assert {p.name for p in both} == {"app.gd", "app.py"}

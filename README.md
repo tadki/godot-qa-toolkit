@@ -22,8 +22,8 @@ the target path or CWD, and fail loudly if none exists.
 
 - **CRAP risk scoring, first class.** Rank functions by Change Risk
   Anti-Patterns — `CRAP = cc² × (1 − c)³ + cc`, with `c` the raw 0–1 line
-  coverage (never pre-rounded). `score ≥ 30` or `cc ≥ 15` marks a function as
-  high risk; no valid coverage denominator means no score, never a fake one.
+  coverage (never pre-rounded). `score > 8.0` marks a function as high risk;
+  no valid coverage denominator means no score, never a fake one.
   CRAP is a ranking and governance signal, not a hidden CI gate.
 - **One JSON contract.** Every command prints `{"tool", "ok", "summary",
   "failures"}` on stdout; exit `0` = pass, `1` = fail, `2` = caller error.

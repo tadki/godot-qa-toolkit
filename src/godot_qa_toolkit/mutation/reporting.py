@@ -635,6 +635,12 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
     # 与扫描会双计数，改为扫描唯一口径。
     summary["invalid_mutants"] = sum(
         1 for r in results if r["verdict"] == "invalid_mutant")
+    # SEE-1667 R-BUG-3：未签发证书的 killed 条数具名披露（差分复用的
+    # 收益可见性——0 证书时下轮 cert_missing 全量重跑；§SPEC-008）。
+    cert_omitted = sum(1 for r in results
+                       if r["verdict"] == "killed" and not r.get("killed_by"))
+    if cert_omitted:
+        summary["killed_cert_omitted"] = cert_omitted
     _apply_mechanism_disclosures(summary, results, slot_info, original_src)
     # §SPEC-202 只加不改：完整报告路径恒携带 8 阶段全键（缺省阶段 0.0）；
     # dry-run / 零位点 / setup 错误契约不经本函数，形态零变化。

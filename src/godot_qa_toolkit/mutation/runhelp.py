@@ -429,15 +429,20 @@ def _negotiate_budget(timing_store, timeout_s: int,
 
 def _rebuild_reused_records(reused: dict, mutants: list,
                             original_src: str) -> list[dict]:
-    """复用条目 → 报告记录重建（全签名已在 plan 阶段验证）。"""
+    """复用条目 → 报告记录重建（全签名已在 plan 阶段验证）。
+    SEE-1667 R-BUG-3：复用 killed 条目带回 killed_by 证书（与实时
+    通道同构——证书随存储条目落盘，复用轮判定与披露同形）。"""
     by_id_all = {m.stable_id: m for m in mutants}
     results: list[dict] = []
     for sid, entry in reused.items():
         m = by_id_all.get(sid)
         if m is not None:
-            results.append(_mutant_record(m, entry["verdict"],
-                                          entry.get("reason", ""),
-                                          src=original_src))
+            rec = _mutant_record(m, entry["verdict"],
+                                 entry.get("reason", ""),
+                                 src=original_src)
+            if entry.get("killed_by") is not None:
+                rec["killed_by"] = entry["killed_by"]
+            results.append(rec)
     return results
 
 

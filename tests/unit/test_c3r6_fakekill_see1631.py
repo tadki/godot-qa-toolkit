@@ -91,23 +91,10 @@ def test_r8_child_env_isolated_from_leaked_switches():
     assert env2["GQT_GODOT_BIN"] == "/real/godot"
 
 
-@pytest.fixture(scope="module")
-def r6_project(tmp_path_factory):
-    """Leader 式小夹具：目录型白名单（src/ + data/），单测试目录 =
-    绿测脚本 + 恒红脚本 + 填充脚本。返回 (proj, env, baseline_counts)。"""
-    # 标准隔离环境只设 GQT_GODOT_BIN、PATH 上没有 godot（C3-R7 退回2：
-    # GQT_GODOT_BIN 优先；真空 stub 不算真引擎）
-    godot = require_real_godot()
-    gut = _find_gut()
-    if gut is None:
-        raise RuntimeError(
-            "real GUT addon unavailable — 设 GQT_FORMS_GUT_DIR")
-    _here = str(Path(__file__).parent)
-    if _here not in sys.path:
-        sys.path.insert(0, _here)
-    home = tmp_path_factory.mktemp("r6home")
-    env = _child_env(os.environ, home, godot)
-    proj = tmp_path_factory.mktemp("r6proj") / "proj"
+def _build_project_files(proj: Path) -> None:
+    """Leader 式小夹具文件组装：目录型白名单（src/ + data/），单测试
+    目录 = 绿测脚本 + 恒红脚本 + 填充脚本。（不含引擎导入与基线
+    mutation；两者由模板工厂按 SEE-1684 A2/A5 单点执行。）"""
     (proj / "src").mkdir(parents=True)
     (proj / "data").mkdir()
     (proj / "tests").mkdir()
@@ -138,19 +125,71 @@ def r6_project(tmp_path_factory):
     for i in range(3):
         (proj / "tests" / f"test_fill_{i:02d}.gd").write_text(
             "extends GutTest\nfunc test_fill():\n\tassert_eq(1, 1)\n")
+    gut = _find_gut()
+    if gut is None:
+        raise RuntimeError(
+            "real GUT addon unavailable — 设 GQT_FORMS_GUT_DIR")
     shutil.copytree(gut, proj / "addons" / "gut")
     from attribution_fixtures import install_recipe
     from gherkin_fixtures import ensure_addon_metadata
     install_recipe(proj)
     ensure_addon_metadata(proj)
-    subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
-                   capture_output=True, timeout=600, env=env)
+
+
+def _retarget_map_root(proj: Path) -> None:
+    """克隆落点迁移（SEE-1684 原子化）：基线 map 记录的 project_root
+    是模板路径，克隆后改写为克隆路径——纯路径迁移，不改任何判定
+    字段（写的是克隆副本，模板零写入，A3）。"""
+    p = proj / ".qa-cache" / "attribution-map.json"
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    if doc.get("project_root") != str(proj):
+        doc["project_root"] = str(proj)
+        p.write_text(json.dumps(doc, ensure_ascii=False),
+                     encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def r6_template(tmp_path_factory):
+    """只读模板工厂（SEE-1684 A2/S3 白名单）：项目文件 + 引擎导入一次
+    （模板级独立 HOME 根），随后跑一次基线 full mutation 并把判定面
+    （map + 基线计数）冻结进模板——冻结必须在基线写入之后，故此处
+    直接用 RealProjectTemplate 收口而非 build_real_project_template；
+    每条用例在自己的克隆上从同一「基线已建图」状态出发（原先靠
+    module 共享项目的隐式状态显式化）。"""
+    # 标准隔离环境只设 GQT_GODOT_BIN、PATH 上没有 godot（C3-R7 退回2：
+    # GQT_GODOT_BIN 优先；真空 stub 不算真引擎）
+    godot = require_real_godot()
+    _here = str(Path(__file__).parent)
+    if _here not in sys.path:
+        sys.path.insert(0, _here)
+    root = tmp_path_factory.mktemp("r6proj_tpl") / "proj"
+    _build_project_files(root)
+    from tests.support.real_godot import RealProjectTemplate, \
+        engine_import_project
+    tpl_home = tmp_path_factory.mktemp("r6home_tpl")
+    env = _child_env(os.environ, tpl_home, godot)
+    engine_import_project(root, godot_bin=godot, env=env, timeout=600)
     rc, out, err = _cli(
         ["mutation", "src/calc_sign.gd", "--select", "full",
-         "--auto-prepare"], env, proj)
+         "--auto-prepare"], env, root)
     assert rc in (0, 1), err[-500:]
     base = _counts(out)
     assert base["killed"] and base["survived"], (base, err[-300:])
+    tpl = RealProjectTemplate(root, godot)
+    yield tpl, base, godot
+    tpl.release()
+
+
+@pytest.fixture
+def r6_project(r6_template, tmp_path):
+    """每条用例一份真拷贝 + 独立 HOME（A4/③）；env 走本模块具名适配
+    器 `_child_env`（M1 白名单），home 逐用例独立。"""
+    template, base, godot = r6_template
+    proj = template.clone(tmp_path / "proj")
+    _retarget_map_root(proj)
+    home = tmp_path / "home"
+    home.mkdir()
+    env = _child_env(os.environ, home, godot)
     return proj, env, base, godot
 
 
@@ -235,8 +274,22 @@ def test_r6_case_b_cov_red_test_full_path_no_fake_kill(r6_project):
 
 @pytest.mark.real_godot
 def test_r6_removal_updates_table(r6_project):
-    """删除新增测试 → 续新一次成功，表里不再有它。"""
+    """删除新增测试 → 续新一次成功，表里不再有它。
+
+    原子化（SEE-1684 §SPEC-016④）：共享夹具时代本用例删的是 case A/B
+    留在 module 项目上的文件；克隆化后在自己的一份上先**重建前置**——
+    写回两个新增红测并续新入表，再执行删除腿（否则 unlink 恒空过、
+    断言恒真）。断言与共享夹具时代逐字一致。"""
     proj, env, _base, _godot = r6_project
+    # 前置重建：与 case A/B 同内容的新增红测在场并入表
+    (proj / "tests" / "test_new_red_nocov.gd").write_text(
+        'extends GutTest\nfunc test_new_red_nocov():\n'
+        '\tfail_test("no production touch")\n')
+    (proj / "tests" / "test_new_red_cov.gd").write_text(
+        'extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
+        "func test_new_red_cov():\n\tassert_eq(C.new().gate(11), true)\n"
+        '\tfail_test("touches production")\n')
+    _renew(proj, env)
     (proj / "tests" / "test_new_red_nocov.gd").unlink(missing_ok=True)
     (proj / "tests" / "test_new_red_cov.gd").unlink(missing_ok=True)
     _renew(proj, env)

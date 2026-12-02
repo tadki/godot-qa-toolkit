@@ -532,7 +532,8 @@ def test_two_real_processes_concurrent_coverage(tmp_path, monkeypatch):
     cache = home / ".cache" / "gdtoolkit"
     if cache.exists():
         _sh.rmtree(cache)
-    from tests.support.real_godot import (engine_subprocess_env,
+    from tests.support.real_godot import (engine_import_project,
+                                          engine_subprocess_env,
                                           require_real_godot)
     godot = require_real_godot()
     proj = tmp_path / "proj"
@@ -564,8 +565,7 @@ def test_two_real_processes_concurrent_coverage(tmp_path, monkeypatch):
                "PYTHONPATH": str(src_root),
                "GQT_GODOT_BIN": godot},
         home_root=str(home.parent))
-    _sp.run([godot, "--headless", "--import", "--path", str(proj)],
-            capture_output=True, timeout=300, env=env)
+    engine_import_project(proj, godot_bin=godot, env=env, timeout=300)
     # 竞争目标 = gdtoolkit 语法缓存目录（任意触发 parse 的命令同源）；
     # measure complexity 触发 gdtoolkit parse 且无 map 依赖——最小夹具
     # （无 gherkin 臂）上 coverage 必然 no_attribution_map，故用

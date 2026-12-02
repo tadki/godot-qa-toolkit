@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess as sp
 from pathlib import Path
 
 import pytest
@@ -27,6 +26,7 @@ from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助�
 
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
+    engine_import_project,
     gut_addon_src as _gut_addon_src,
     require_real_godot,
 )
@@ -70,13 +70,15 @@ def _build_project(tmp_path: Path) -> Path:
 
 
 def _build_map(root: Path, monkeypatch) -> dict:
-    """真实建图一次（契约 refresh → create），返回地图文档。"""
+    """真实建图一次（契约 refresh → create），返回地图文档。
+
+    引擎拉起走 tests/support 单点（A5/S5）；导入 env 每次独立 HOME
+    根（A4/③，SEE-1684）。"""
     real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
-    sp.run([real_godot, "--headless", "--import", "--path", str(root)],
-           capture_output=True, timeout=550)
+    engine_import_project(root, godot_bin=real_godot, timeout=550)
     from godot_qa_toolkit.mutation.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)

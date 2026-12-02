@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.real_godot import gut_addon_src, require_real_godot
+from tests.support.real_godot import (
+    engine_import_project,
+    gut_addon_src,
+    require_real_godot,
+)
 
 A_IDENT = "res://tests/a/test_green.gd::test_sign_positive"
 B_IDENT = "res://tests/b/test_green.gd::test_sign_positive"
@@ -18,15 +22,14 @@ FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / "see1550_for
 def build_map(root: Path, monkeypatch) -> dict:
     """真实建图一次（契约 refresh → create），返回地图文档。
 
-    调用方需先在 root 备好 GUT addon 与生产/测试文件、.gutconfig。"""
-    import subprocess as sp
-
+    调用方需先在 root 备好 GUT addon 与生产/测试文件、.gutconfig。
+    引擎拉起走 tests/support 单点（A5/S5）；导入 env 每次独立 HOME
+    根（A4/③，SEE-1684）。"""
     real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
-    sp.run([real_godot, "--headless", "--import", "--path", str(root)],
-           capture_output=True, timeout=550)
+    engine_import_project(root, godot_bin=real_godot, timeout=550)
     from godot_qa_toolkit.mutation.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)

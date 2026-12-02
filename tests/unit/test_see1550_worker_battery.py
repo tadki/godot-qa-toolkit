@@ -6,11 +6,12 @@ kill 集合 / stable-id 必须全等（§SPEC-020 DoD）。scene_script /
 composition_root（场景缓存持有）与 preload_late（闭包传递场景持有）按
 closure_scene_cached 谓词回退归冷（路由单测已钉，此处不重跑）。
 
-环境守卫（CI 无引擎 → 模块级 skip，非红）与 forms BDD 同型。
+真机组（SEE-1658 §SPEC-004）：无引擎时 require_real_godot 具名失败
+（不 skip），与 forms BDD 同型。项目面为只读模板 + 每条用例真拷贝
+（SEE-1684 原子化 A2/A3）。
 """
 
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -32,23 +33,36 @@ ELIGIBLE_FORMS = (
 )
 
 
-from tests.support.real_godot import gut_addon_src  # noqa: E402 — S6/S7 单源
-from tests.support.real_godot import require_real_godot  # noqa: E402
-
-
+from tests.support.real_godot import (  # noqa: E402 — S6/S7 单源
+    build_real_project_template,
+    engine_subprocess_env,
+    gut_addon_src,
+    require_real_godot,
+)
 
 
 @pytest.fixture(scope="module")
-def battery_project(tmp_path_factory):
+def worker_battery_template(tmp_path_factory):
+    """只读模板工厂（SEE-1684 A2/S3 白名单）：模板 + GUT + 引擎导入
+    一次，冻结只读。"""
     require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
-    proj = tmp_path_factory.mktemp("see1550_worker") / "proj"
-    shutil.copytree(FIXTURE_TEMPLATE, proj)
-    shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
+    root = tmp_path_factory.mktemp("see1550_worker_tpl") / "proj"
+    shutil.copytree(FIXTURE_TEMPLATE, root)
+    shutil.copytree(gut_addon_src(), root / "addons" / "gut")
     godot = require_real_godot()  # §SPEC-023：S2 (d)(e) 单源化
-    subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
-                   capture_output=True, text=True, timeout=300,
-                   cwd=str(proj), check=False)
-    return proj
+    tpl = build_real_project_template(
+        root, godot_bin=godot, timeout=300, cwd=root,
+        env=engine_subprocess_env(godot_bin=godot,
+                                  home_root=tmp_path_factory.mktemp(
+                                      "see1550_worker_tpl_home")))
+    yield tpl
+    tpl.release()
+
+
+@pytest.fixture
+def battery_project(worker_battery_template, tmp_path):
+    """每条用例一份真拷贝（同文件用例互不共享可变状态）。"""
+    return worker_battery_template.clone(tmp_path / "proj")
 
 
 def _verdict_map(payload: dict) -> dict:

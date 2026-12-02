@@ -355,11 +355,13 @@ def _real_fixture_project(root: Path, gut_src: Path, seconds: float) -> Path:
 
 
 def _real_import(project_root: Path, godot_bin: str, env: dict) -> None:
-    """夹具的一次性引擎导入（真机前置，rc 非 0 即具名失败）。"""
-    r = subprocess.run(
-        [godot_bin, "--headless", "--import", "--path", str(project_root)],
-        capture_output=True, text=True, timeout=120, env=env,
-        cwd=str(project_root))
+    """夹具的一次性引擎导入（真机前置，rc 非 0 即具名失败）。
+
+    引擎拉起走 tests/support 单点（A5/S5，SEE-1684）；rc 语义不变。"""
+    from tests.support.real_godot import engine_import_project
+
+    r = engine_import_project(project_root, godot_bin=godot_bin, env=env,
+                              timeout=120, cwd=project_root)
     if r.returncode != 0:
         raise RuntimeError(
             f"fixture import failed rc={r.returncode}: "

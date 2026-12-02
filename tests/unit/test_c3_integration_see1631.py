@@ -41,6 +41,7 @@ def _scrub_process_leaked_gqt_switches(monkeypatch):
 
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
+    engine_import_project,
     engine_subprocess_env,
     gut_addon_src,
     require_gut_addon_src,
@@ -179,10 +180,12 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     # conftest 单元面关掉了自动导入（防误呼真引擎）——本测真路径要 GUT
     # 跑出执行证据，恢复自动导入并预导入一次（首跑 .godot 缓存）
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
-    import subprocess as _sp
-    _sp.run([real_godot, "--headless", "--import", "--path", str(root)],
-            capture_output=True, timeout=600,
-            env=engine_subprocess_env(godot_bin=real_godot))
+    # 引擎拉起走 tests/support 单点（A5/S5）；导入 env 每用例独立
+    # HOME 根（A4/③，SEE-1684）
+    engine_import_project(
+        root, godot_bin=real_godot, timeout=600,
+        env=engine_subprocess_env(godot_bin=real_godot,
+                                  home_root=tmp_path))
     out = prepare_map_for_baseline(
         str(root), [str(root / "calc_sign.gd")], timeout_s=900)
     doc = json.loads((root / ".qa-cache" / "attribution-map.json")
@@ -244,10 +247,10 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
-    import subprocess as _sp
-    _sp.run([real_godot, "--headless", "--import", "--path", str(root)],
-            capture_output=True, timeout=600,
-            env=engine_subprocess_env(godot_bin=real_godot))
+    engine_import_project(
+        root, godot_bin=real_godot, timeout=600,
+        env=engine_subprocess_env(godot_bin=real_godot,
+                                  home_root=tmp_path))
     # F5（C3-R1）：恒红测试在**建图时**就在（从零建图 RED 夹具 =
     # Revy 失败场景）——红被懒基线吸收为 pre_existing（partial 臂）
     red_test = root / "tests" / "unit" / "test_red_always.gd"

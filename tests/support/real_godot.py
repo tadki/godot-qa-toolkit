@@ -1,20 +1,27 @@
-"""真机测试单源（SEE-1658 期A，§SPEC-004/017）。
+"""真机测试单源（SEE-1658 期A，§SPEC-004/017；SEE-1684 M4 原子化单点）。
 
-引擎可用性探测、GUT addon 来源、真机子进程 env 的唯一构造点
-（lint S2 / S6 / S7 的白名单模块）。真机组用例一律经本模块取
-真引擎与 GUT 来源；快车道未标记用例由 conftest 钉死 stub，
-不经过本模块。
+引擎可用性探测、GUT addon 来源、真机子进程 env、引擎拉起
+（`--headless --import`）与只读模板工厂的唯一构造点（lint S2 /
+S6 / S7 的白名单模块）。真机组用例一律经本模块取真引擎与 GUT
+来源；快车道未标记用例由 conftest 钉死 stub，不经过本模块。
 
 约束（原子化 A1）：本模块不提供「引擎可用性 skip」——真机组
 （`-m real_godot`）在无引擎机器上直接具名失败，不做静默跳过。
+原子化（A2–A5，SEE-1684 §SPEC-016）：引擎拉起只经
+`engine_import_project`（S5 单点豁免位）；`engine_subprocess_env`
+缺省每次调用独立 HOME 根（不再共用）；只读模板经
+`build_real_project_template` 建好并导入一次，每条用例以真拷贝
+克隆（禁硬链接，A3）。
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
 STUB_VERSION_LINE = "4.6.2-stable.official.stub"
@@ -79,8 +86,9 @@ def engine_subprocess_env(extra: "dict[str, str] | None" = None,
 
     - 剔除 GQT_* 进程内开关（防测试/产品泄漏进真引擎子进程），
       `keep_gqt_switches=True` 时保留；
-    - HOME / XDG_* / TMPDIR 指向 `home_root`（缺省新建于系统临时
-      目录，调用方负责清理或声明保留）；
+    - HOME / XDG_* / TMPDIR 指向 `home_root`；缺省在系统临时目录下
+      新建**本次调用独立**的根（原子化 A4/③：不再共用固定根，
+      SEE-1684），调用方负责清理或声明保留；
     - `godot_bin` 非空时注入 GQT_GODOT_BIN；
     - `extra` 最后合并（调用方专用键）。
     """
@@ -88,7 +96,7 @@ def engine_subprocess_env(extra: "dict[str, str] | None" = None,
            if keep_gqt_switches or not k.startswith("GQT_")}
     root = Path(home_root) if home_root else Path(
         os.environ.get("GQT_REALMACHINE_TMP", tempfile.gettempdir())
-    ) / "gqt-real-godot-home"
+    ) / f"gqt-real-godot-home-{uuid.uuid4().hex[:12]}"
     (root / "home").mkdir(parents=True, exist_ok=True)
     (root / "xdg" / "data").mkdir(parents=True, exist_ok=True)
     (root / "xdg" / "config").mkdir(parents=True, exist_ok=True)
@@ -104,3 +112,75 @@ def engine_subprocess_env(extra: "dict[str, str] | None" = None,
     if extra:
         env.update(extra)
     return env
+
+
+def engine_import_project(project_root: "str | Path", *,
+                          godot_bin: str,
+                          env: "dict | None" = None,
+                          timeout: int = 600,
+                          cwd: "str | Path | None" = None):
+    """引擎拉起唯一测试侧入口（原子化 A5，lint S5 单点豁免位）：
+    `godot --headless --import --path <project>` 预热 uid/class 缓存。
+
+    `env` 缺省走 `engine_subprocess_env(godot_bin=…)`——每次调用
+    独立 HOME / XDG / TMPDIR 根；传入 env 时必须已含隔离面。
+    返回 CompletedProcess（rc 语义由调用方决定，与原各调用点一致）。"""
+    if env is None:
+        env = engine_subprocess_env(godot_bin=godot_bin)
+    return subprocess.run(
+        [str(godot_bin), "--headless", "--import", "--path",
+         str(project_root)],
+        capture_output=True, text=True, timeout=timeout,
+        cwd=str(cwd) if cwd is not None else None, env=env, check=False)
+
+
+def _freeze_tree(root: Path) -> None:
+    """模板冻结：仅剥掉全部写位（保留读/执行与属主私有位结构）。
+
+    产品运行目录（如 .qa-cache/gqt-canonical-backups-1000）要求 0o700
+    私有——冻结 0o700→0o500、解冻 0o500|0o700=0o700 精确还原，若冻成
+    固定 0o555/0o444 会在克隆上得到 0o755/0o644 而被产品拒收。"""
+    for p in [root, *sorted(root.rglob("*"))]:
+        p.chmod(p.stat().st_mode & ~0o222)
+
+
+def _thaw_tree(root: Path) -> None:
+    """解除冻结：目录补回属主 rwx、文件补回属主 rw，其余位不动。"""
+    for p in [root, *sorted(root.rglob("*"))]:
+        cur = p.stat().st_mode
+        add = stat.S_IRWXU if p.is_dir() else (stat.S_IRUSR | stat.S_IWUSR)
+        p.chmod(cur | add)
+
+
+class RealProjectTemplate:
+    """只读模板（预导入一次，含 .godot）。`clone` 一律真拷贝
+    （shutil.copytree 按内容复制，无硬链接，A3），克隆恢复可写。"""
+
+    def __init__(self, root: "str | Path", godot_bin: str):
+        self.root = Path(root)
+        self.godot_bin = str(godot_bin)
+        _freeze_tree(self.root)
+
+    def clone(self, dest: "str | Path") -> Path:
+        dest = Path(dest)
+        shutil.copytree(self.root, dest)
+        _thaw_tree(dest)
+        return dest
+
+    def release(self) -> None:
+        """解除模板冻结（会话收尾，允许临时目录清理）。"""
+        _thaw_tree(self.root)
+
+
+def build_real_project_template(project_root: "str | Path", *,
+                                godot_bin: str,
+                                env: "dict | None" = None,
+                                timeout: int = 600,
+                                cwd: "str | Path | None" = None,
+                                ) -> RealProjectTemplate:
+    """只读模板工厂（A2/S3 白名单机制的唯一实现）：调用方先在
+    project_root 组装好项目文件（含 GUT addon 拷贝），本工厂引擎
+    `--import` 一次后冻结只读。模板即导入态，克隆免再导入。"""
+    engine_import_project(project_root, godot_bin=godot_bin, env=env,
+                          timeout=timeout, cwd=cwd)
+    return RealProjectTemplate(project_root, godot_bin)

@@ -302,8 +302,6 @@ def _parity_file_task(task: tuple[str, str]) -> tuple[str, dict, dict]:
     gd2py/lark 异常穿池炸掉整个 run（KOL 全树实测的裸 traceback）。
     """
     path, label = task
-    from ..source_io import read_gd_source
-
     try:
         return _parity_file_task_inner(path, label)
     except Exception as e:  # noqa: BLE001 — 单文件异常隔离进记账

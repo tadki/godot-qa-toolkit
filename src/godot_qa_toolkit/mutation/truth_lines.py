@@ -197,7 +197,11 @@ class RuntimeOwnership:
         if not owners or len(owners) != 1:
             return None
         script = next(iter(owners))
-        paths = self._name_to_path.get(script, ())
+        # SEE-1667 R-BUG-3：真建图身份的脚本段是 res:// 全路径
+        # （attribution._ATTRIBUTION_IDENTITY），basename 索引按文件名
+        # 反查两形态归一（function_tests 的 C3-R21 D2 同型先例）——
+        # 修前真图形态整串查空，证书恒不签发，差分复用静默失效。
+        paths = self._name_to_path.get(Path(script).name, ())
         if len(paths) != 1:
             return None
         return paths[0]

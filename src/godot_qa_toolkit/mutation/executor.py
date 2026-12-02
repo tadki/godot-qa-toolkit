@@ -841,7 +841,10 @@ _VERDICT_SUMMARY_KEY = {"killed": "killed", "survived": "survived",
                         "suspect": "suspect"}
 
 def _inject_reused(r: dict, ctx: dict) -> None:
-    """reused 条目 → 报告记录重建 + 计数并入（全签名已在 plan 阶段验证）。"""
+    """reused 条目 → 报告记录重建 + 计数并入（全签名已在 plan 阶段验证）。
+    SEE-1667 R-BUG-3：复用 killed 条目带回 killed_by 证书并并入
+    killed_by_certificates（与实时通道同构）；缺证书的复用 killed 计入
+    killed_cert_omitted（与 reporting 同名键）。"""
     s = r["summary"]
     for sid, entry in ctx["plan"].reused.items():
         m = next((x for x in ctx["mutants"] if x.stable_id == sid), None)
@@ -849,11 +852,19 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             continue
         rec = _mutant_record(m, entry["verdict"],
                              entry.get("reason", ""), src=ctx["src"])
+        if entry.get("killed_by") is not None:
+            rec["killed_by"] = entry["killed_by"]
         # §SPEC-609（SEE-1576 R-4）：failures[] 与常规路径 reporting 口径一致
         # （verdict != killed 才进）；killed 复用记录经 summary 计数 +
         # diff_skipped 呈现，不回放进 failures。
         if rec["verdict"] != "killed":
             r["failures"].append(rec)
+        if rec["verdict"] == "killed":
+            if rec.get("killed_by") is not None:
+                s.setdefault("killed_by_certificates", []).append(
+                    {"id": sid, "killed_by": rec["killed_by"]})
+            else:
+                s["killed_cert_omitted"] = s.get("killed_cert_omitted", 0) + 1
         if rec["verdict"] in _VERDICT_SUMMARY_KEY:
             s[_VERDICT_SUMMARY_KEY[rec["verdict"]]] += 1
         s["mutants"] += 1

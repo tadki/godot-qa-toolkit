@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 
 import pytest
 
@@ -111,6 +112,7 @@ def test_suffix_mismatched_symlink_not_accounted(tmp_path, capsys):
         assert doc["summary"]["unparseable"] == 0
     finally:
         os.chmod(outside, 0o755)
+        shutil.rmtree(outside, ignore_errors=True)
 
 
 def test_enterable_but_not_statable_dir_as_root_accounted(tmp_path, capsys):

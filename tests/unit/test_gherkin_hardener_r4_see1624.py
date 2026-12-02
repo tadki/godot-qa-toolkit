@@ -252,7 +252,7 @@ def test_batch_baseline_round_parses_ansi_test_stream(
     from godot_qa_toolkit.gherkin import mutate_runner as mr
     ansi = ("\x1b[0m* test_demo_000_00\x1b[0m\n"
             "\x1b[1m1/1 passed.\x1b[0m\n")
-    monkeypatch.setattr(mr, "_run_gut", lambda root, timeout_s: (0, ansi))
-    failing, executed = mr._batch_exempt_baseline(project, 120)
+    monkeypatch.setattr(mr, "_run_gut", lambda root, timeout_s, feature_key: (0, ansi))
+    failing, executed = mr._batch_exempt_baseline(project, 120, "demo")
     assert executed == {"test_demo_000_00"}
     assert failing == set()

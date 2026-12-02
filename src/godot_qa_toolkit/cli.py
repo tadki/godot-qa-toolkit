@@ -1198,12 +1198,13 @@ def _risk_targets_outside_map_universe(project_root: str,
                                        paths: list) -> list[str]:
     """SEE-1667 B-BUG-013：risk 目标里落在地图宇宙之外的 rel 路径。
 
-    地图在场时宇宙 = file_sha256 键（与 mutation 宇宙门同一判据）；无
-    地图（virgin）时宇宙 = classify.gd_universe（即建图将纳入的生产
-    面）。地图不可读 / 范围规则不可读时返回空（不抢在既有 warm-up
-    具名链之前下判）。"""
+    地图读取走契约只读视图（定案 22：map 模块之外不裸读/自行查路径；
+    SEE-1654 S6 结构钉）；无图 / 不新鲜 → 宇宙 = classify.gd_universe
+    （即建图/续新将纳入的生产面），不抢在既有 warm-up 具名链之前下判。
+    范围规则不可读时返回空（同上）。"""
     from .measurement.classify import ScopeError, gd_universe
-    from .mutation.truth_select import map_path
+    from .mutation.map_contract import MapContractError
+    from .mutation.map_contract import view as _map_view
 
     root = Path(project_root).resolve()
     rels: list[str] = []
@@ -1213,14 +1214,10 @@ def _risk_targets_outside_map_universe(project_root: str,
             rels.append(ap.relative_to(root).as_posix())
         except ValueError:
             rels.append(ap.as_posix())
-    mp = map_path(str(root))
-    if mp is not None and Path(mp).is_file():
-        try:
-            doc = json.loads(Path(mp).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        universe = set(doc.get("file_sha256") or {})
-    else:
+    try:
+        mv = _map_view(str(root))
+        universe = set(mv.doc.get("file_sha256") or {})
+    except MapContractError:
         try:
             universe = {u.removeprefix("res://")
                         for u in gd_universe(root)}

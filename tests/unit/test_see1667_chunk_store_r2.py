@@ -23,8 +23,6 @@ def _payload(group_glob, file_glob):
 
 
 def test_group_chunk_carries_file_level_store_glob():
-    from godot_qa_toolkit.mutation import planning
-
     # 组分片构造面带 store_tests_glob（行为断言：payload 键在场且等于
     # 文件级 glob）——经 _worker_store 的注入条件间接钉。
     injected = merging._worker_store(

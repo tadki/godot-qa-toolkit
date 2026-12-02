@@ -15,10 +15,7 @@
 
 from __future__ import annotations
 
-import json
-
 import godot_qa_toolkit.mutation.merging as merging
-from godot_qa_toolkit.cli import main as cli_main
 
 
 def test_line_chunk_payload_carries_file_level_store_glob(tmp_path):

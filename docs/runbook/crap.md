@@ -7,7 +7,7 @@ first**: highly complex and under-tested functions carry the most risk. CRAP is
 a **risk-ranking and governance signal**, not a new silent CI gate — do not bury
 it as a pass/fail judgment inside a pipeline.
 
-## Formula (Uncle Bob standard)
+## Formula (Savoia, 2007)
 
 ```text
 CRAP(cc, c) = cc² × (1 − c)³ + cc
@@ -26,10 +26,13 @@ CRAP(cc, c) = cc² × (1 − c)³ + cc
 
 | Criterion | Meaning |
 |---|---|
-| `score ≥ 30` or `cc ≥ 15` | CRAP / high risk: refactor this function first (add tests to lower `c`, then split to lower `cc`) |
+| `score > 8.0` | CRAP / high risk: refactor this function first (add tests to lower `c`, then split to lower `cc`) |
 | everything else | Sort descending by score; higher scores come first |
 
-Thresholds follow Uncle Bob's crap4java defaults; do not invent others.
+The `score > 8.0` threshold is Uncle Bob's: `unclebob/crap4java` applies this
+formula and fails when the highest numeric CRAP is above 8.0. The formula and
+its original `30` threshold come from CRAP's author, Alberto Savoia (2007). Do
+not invent other thresholds.
 
 ## Typical examples
 

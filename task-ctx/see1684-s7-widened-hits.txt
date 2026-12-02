@@ -1,5 +1,0 @@
-EXEMPT tests/unit/test_c3r6_fakekill_see1631.py :: r6_template :: os.environ 整表作实参 :: L170
-EXEMPT tests/unit/test_c3r6_fakekill_see1631.py :: r6_project :: os.environ 整表作实参 :: L192
-EXEMPT tests/unit/test_see1674_cap60.py :: _build_session_fixture :: {**os.environ} :: L92
-EXEMPT tests/unit/test_see1674_cap60.py :: _build_capped_host_fixture :: {**os.environ} :: L295
---- 扫描完成：4 个具名豁免命中，0 个未豁免违规

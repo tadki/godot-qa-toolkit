@@ -6,11 +6,12 @@ D2：基线红测物理跳过按「脚本归属 + 测试名」定位——跨脚
 红脚本的同名测试被摘除，绿脚本同名 killer 照跑并维持 killed 集合
 （cold direct-drive 与 worker 可控宿主两路均覆盖）。
 
-环境守卫与 see1550 worker battery 同型（无真实 Godot/GUT → skip）。
+真机组（SEE-1658 §SPEC-004）：无真实 Godot/GUT 时 require_* 具名失败
+（不 skip）。项目面为只读模板 + 每条用例真拷贝（SEE-1684 原子化
+A2/A3）。
 """
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -21,8 +22,12 @@ FORMS_TEMPLATE = REPO / "tests" / "fixtures" / "see1550_forms"
 pytestmark = pytest.mark.real_godot  # SEE-1658 §SPEC-004
 
 
-from tests.support.real_godot import gut_addon_src  # noqa: E402 — S6/S7 单源
-from tests.support.real_godot import require_real_godot  # noqa: E402
+from tests.support.real_godot import (  # noqa: E402 — S6/S7 单源
+    build_real_project_template,
+    engine_subprocess_env,
+    gut_addon_src,
+    require_real_godot,
+)
 
 
 
@@ -55,9 +60,8 @@ TEST_B_GREEN_KILLER = (
 )
 
 
-def _build_project(tmp_path_factory) -> Path:
-    require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
-    proj = tmp_path_factory.mktemp("see1606_d2") / "proj"
+def _build_project_files(proj: Path) -> None:
+    """D2 项目文件组装（不含引擎导入；导入由模板工厂单点执行）。"""
     shutil.copytree(FORMS_TEMPLATE, proj)
     shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
     (proj / "calc_sign.gd").write_text(TARGET_SRC, encoding="utf-8")
@@ -69,11 +73,35 @@ def _build_project(tmp_path_factory) -> Path:
         "\tfail_test(\"baseline red by design\")\n", encoding="utf-8")
     (tests / "test_b_green.gd").write_text(TEST_B_GREEN_KILLER,
                                             encoding="utf-8")
+
+
+def _build_template(root: Path, tmp_path_factory, files_builder) -> "object":
+    """只读模板工厂公共体（SEE-1684 A2/S3 白名单）：文件组装 + 引擎
+    导入一次 + 冻结；导入 env 用模板级独立 HOME 根。"""
+    require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
+    files_builder(root)
     godot = require_real_godot()  # §SPEC-023：S2 (d)(e) 单源化
-    subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
-                   capture_output=True, text=True, timeout=300,
-                   cwd=str(proj), check=False)
-    return proj
+    tpl = build_real_project_template(
+        root, godot_bin=godot, timeout=300, cwd=root,
+        env=engine_subprocess_env(godot_bin=godot,
+                                  home_root=tmp_path_factory.mktemp(
+                                      "see1606_tpl_home")))
+    yield tpl
+    tpl.release()
+
+
+@pytest.fixture(scope="module")
+def d2_template(tmp_path_factory):
+    """D2 只读模板（同文件 6 条用例共享只读模板，互不写模板）。"""
+    yield from _build_template(
+        tmp_path_factory.mktemp("see1606_d2_tpl") / "proj",
+        tmp_path_factory, _build_project_files)
+
+
+@pytest.fixture
+def d2_project(d2_template, tmp_path):
+    """每条用例一份真拷贝；`.gqt-attr-select` 物化落在克隆上。"""
+    return d2_template.clone(tmp_path / "proj")
 
 
 def _materialize(proj: Path, names: list[str]) -> str:
@@ -83,12 +111,6 @@ def _materialize(proj: Path, names: list[str]) -> str:
         (sel_dir / n).write_text(
             f'extends "res://tests/d2/{n}"\n', encoding="utf-8")
     return "res://.gqt-attr-select/d2sel/"
-
-
-@pytest.fixture(scope="module")
-def d2_project(tmp_path_factory):
-    require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
-    return _build_project(tmp_path_factory)
 
 
 def _verdict_map(payload: dict) -> dict:
@@ -198,11 +220,9 @@ class TestD2SkipRedScriptQualified:
         assert cold["summary"].get("killed") == worker["summary"].get("killed")
 
 
-@pytest.fixture(scope="module")
-def h1_project(tmp_path_factory):
-    """H1 证据链专用项目：h1 测试文件在 godot --import 之前创建（独立
-    module 项目，不与 D1/D2 的模块项目共享状态）。"""
-    proj = tmp_path_factory.mktemp("see1606_h1") / "proj"
+def _build_h1_files(proj: Path) -> None:
+    """H1 证据链专用项目文件：h1 测试文件与选面 wrapper 在引擎导入
+    之前创建（独立模板项目，不与 D1/D2 模板共享状态）。"""
     shutil.copytree(FORMS_TEMPLATE, proj)
     shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
     (proj / "calc_sign.gd").write_text(TARGET_SRC, encoding="utf-8")
@@ -224,11 +244,20 @@ def h1_project(tmp_path_factory):
                           ("s2_filler.gd", "test_2_filler.gd")):
         (sel_dir / wrapper).write_text(
             f'extends "res://tests/h1/{orig}"\n', encoding="utf-8")
-    godot = require_real_godot()  # §SPEC-023：S2 (d)(e) 单源化
-    subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
-                   capture_output=True, text=True, timeout=300,
-                   cwd=str(proj), check=False)
-    return proj
+
+
+@pytest.fixture(scope="module")
+def h1_template(tmp_path_factory):
+    """H1 只读模板（SEE-1684 A2/S3 白名单）。"""
+    yield from _build_template(
+        tmp_path_factory.mktemp("see1606_h1_tpl") / "proj",
+        tmp_path_factory, _build_h1_files)
+
+
+@pytest.fixture
+def h1_project(h1_template, tmp_path):
+    """每条用例一份真拷贝。"""
+    return h1_template.clone(tmp_path / "proj")
 
 
 class TestH1BailEvidenceChain:

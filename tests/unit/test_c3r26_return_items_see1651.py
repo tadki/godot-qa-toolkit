@@ -13,7 +13,8 @@
   且零 scenario 执行证据不得放绿）。
 
 单元红测试在 `2858dbb` 的产品代码上为红；真机段（真实 Godot）覆盖
-主流形态（test 体内消费、真实 GUT 解析失败），无真机按仓库惯例 skip。
+主流形态（test 体内消费、真实 GUT 解析失败），无真机时
+require_real_godot 具名失败（不 skip）。
 """
 
 from __future__ import annotations

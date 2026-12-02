@@ -1,5 +1,7 @@
 """SEE-1658 §SPEC-004/017/023 静态 lint 门（F1 交付：S1 / S2 / S4 / S6 / S7；
-§SPEC-023 硬化：rel 前缀缺陷修复 + S2/S6 语义等价变体加强）。
+§SPEC-023 硬化：rel 前缀缺陷修复 + S2/S6 语义等价变体加强；
+SEE-1684 M4 §SPEC-017：S3 / S5 新增，S7 改 AST 语义等价变体并扩到全部
+标记文件——标记面按 AST 识别（pytestmark / 装饰器），bdd 不再漏扫）。
 
 无 Godot 可跑（纯 AST / 文本扫描）。规则定义见 issue description
 「规则定义」表；本文件是规则的机器化，改规则须同 PR 改这里。
@@ -20,9 +22,17 @@ MARKED_COUNT_PIN = 52  # SEE-1674 §SPEC-021 +2（cap60 目录面真机两例）
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}
-# S7 白名单：真机子进程 env 构造 idiom 只允许出现在单源与具名适配器
-_S7_ALLOW_FILES = {"tests/support/real_godot.py",
-                   "tests/unit/test_c3r6_fakekill_see1631.py"}
+# S3 白名单：真机标记用例可消费的非 function 夹具——只读模板工厂
+# （A2）与 pytest 框架自带（tmp_path_factory 为 session 作用域）。
+_S3_ALLOW_NONFUNCTION_FIXTURES = {
+    "tmp_path_factory",
+    "forms_template",
+    "worker_battery_template",
+    "d2_template",
+    "h1_template",
+    "map_source_template",
+    "r6_template",
+}
 
 
 _LINT_FILE = "tests/unit/test_atomization_lint_see1658.py"
@@ -300,29 +310,445 @@ def test_s6_no_machine_path_literals():
     assert not offenders, "S6 违规（写死本机路径）：\n" + "\n".join(offenders)
 
 
+# ─────────────── AST 标记面识别（SEE-1684 M4，S3/S5/S7 共用） ───────────────
+
+# pytest-bdd 步骤函数装饰器（整文件标记的 bdd 模块里同样消费夹具）
+_STEP_DECORATORS = ("given", "when", "then")
+
+
+def _module_marked(tree) -> bool:
+    """模块级 `pytestmark` 携带 real_godot（单标记或列表均认）。"""
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if not any(isinstance(t, ast.Name) and t.id == "pytestmark"
+                   for t in node.targets):
+            continue
+        for sub in ast.walk(node.value):
+            if isinstance(sub, ast.Attribute) and sub.attr == MARKER:
+                return True
+    return False
+
+
+def _decorator_marked(node) -> bool:
+    """函数/类装饰器携带 pytest.mark.real_godot。"""
+    for dec in getattr(node, "decorator_list", None) or []:
+        for sub in ast.walk(dec):
+            if isinstance(sub, ast.Attribute) and sub.attr == MARKER:
+                return True
+    return False
+
+
+def _marked_test_functions(tree):
+    """标记用例函数列表 [(FunctionDef, scope)]。
+
+    scope=module：整文件 pytestmark → 全部 test_* 函数；
+    scope=class / function：命中装饰器的类（展开到类内 test_*）/ 函数。"""
+    out = []
+    if _module_marked(tree):
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                    and node.name.startswith("test_"):
+                out.append((node, "module"))
+        return out
+    seen = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and _decorator_marked(node):
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.FunctionDef) \
+                        and sub.name.startswith("test_") \
+                        and sub not in seen:
+                    seen.add(sub)
+                    out.append((sub, "class"))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                and node.name.startswith("test_") \
+                and _decorator_marked(node) and node not in seen:
+            seen.add(node)
+            out.append((node, "function"))
+    return out
+
+
+def _step_functions(tree):
+    """pytest-bdd 步骤函数（given/when/then 装饰）。"""
+    out = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for dec in node.decorator_list:
+            d = dec.func if isinstance(dec, ast.Call) else dec
+            if isinstance(d, ast.Attribute) and d.attr in _STEP_DECORATORS:
+                out.append(node)
+                break
+    return out
+
+
+def _iter_marked_files():
+    """(rel, path, tree)——AST 判定携带 real_godot 标记的测试文件
+    （模块 pytestmark 或任意 test_ 函数/类装饰器）。"""
+    for rel, p in _iter_test_py():
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=rel)
+        if _module_marked(tree) or _marked_test_functions(tree):
+            yield rel, p, tree
+
+
+# ─────────────────────────────── S3 ───────────────────────────────
+
+
+def _fixture_registry(trees_by_rel) -> dict:
+    """name → scope。定义在标记文件或 conftest 里都算（§SPEC-017 S3）；
+    scope 字面量缺失按 function。"""
+    reg: dict = {}
+    for _rel, tree in trees_by_rel.items():
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for dec in node.decorator_list:
+                d = dec.func if isinstance(dec, ast.Call) else dec
+                if not (isinstance(d, ast.Attribute) and d.attr == "fixture"):
+                    continue
+                scope = "function"
+                if isinstance(dec, ast.Call):
+                    for kw in dec.keywords:
+                        if kw.arg == "scope" and isinstance(kw.value, ast.Constant):
+                            scope = str(kw.value.value)
+                reg[node.name] = scope
+    return reg
+
+
+def _requested_fixture_names(fn_node) -> list:
+    """形参夹具 + usefixtures 字面量（消费面）。"""
+    names = [a.arg for a in fn_node.args.args]
+    names += [a.arg for a in fn_node.args.kwonlyargs]
+    for dec in fn_node.decorator_list:
+        if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) \
+                and dec.func.attr == "usefixtures":
+            for a in dec.args:
+                if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                    names.append(a.value)
+    return names
+
+
+def _s3_offenders(trees_by_rel, registry) -> list:
+    offenders = []
+    for rel, tree in trees_by_rel.items():
+        consumers = list(_marked_test_functions(tree))
+        if _module_marked(tree):
+            seen = {id(n) for n, _ in consumers}
+            consumers += [(n, "step") for n in _step_functions(tree)
+                          if id(n) not in seen]
+        for fn, _scope in consumers:
+            for name in _requested_fixture_names(fn):
+                scope = registry.get(name)
+                if scope is None or scope == "function":
+                    continue
+                if name in _S3_ALLOW_NONFUNCTION_FIXTURES:
+                    continue
+                offenders.append(
+                    f"{rel}: 标记用例消费非 function 夹具 {name}"
+                    f"（scope={scope}）不在只读模板工厂白名单"
+                    f"（L{fn.lineno}）")
+    return offenders
+
+
+def test_s3_marked_nonfunction_fixtures_whitelisted():
+    trees_by_rel = {}
+    for rel, p in _iter_test_py():
+        trees_by_rel[rel] = ast.parse(p.read_text(encoding="utf-8"),
+                                      filename=rel)
+    registry = _fixture_registry(trees_by_rel)
+    offenders = _s3_offenders(trees_by_rel, registry)
+    assert not offenders, "S3 违规：\n" + "\n".join(offenders)
+
+
+def test_s3_violation_injection_named(tmp_path):
+    """S3 负对照（违规注入不带 marker，不动 S1 钉死值）：夹具定义在
+    标记文件之外（等价于挪进 conftest——注册表面覆盖 tests/** 全域），
+    标记用例消费 module 级 rogue 夹具必须被点名。"""
+    fixture_def = tmp_path / "fixturedef.py"
+    fixture_def.write_text(
+        "import pytest\n\n\n"
+        "@pytest.fixture(scope='module')\n"
+        "def rogue_module_fixture():\n"
+        "    return 1\n", encoding="utf-8")
+    user_file = tmp_path / "user.py"
+    user_file.write_text(
+        "import pytest\n\n"
+        "pytestmark = pytest.mark.real_godot\n\n\n"
+        "def test_consumes_rogue(rogue_module_fixture):\n"
+        "    assert True\n", encoding="utf-8")
+    trees = {str(fixture_def): ast.parse(fixture_def.read_text(encoding="utf-8")),
+             str(user_file): ast.parse(user_file.read_text(encoding="utf-8"))}
+    registry = _fixture_registry(trees)
+    offenders = _s3_offenders(trees, registry)
+    assert offenders, "注入的 module 级夹具消费未被 S3 点名"
+    assert any("rogue_module_fixture" in o for o in offenders), offenders
+
+
+# ─────────────────────────────── S5 ───────────────────────────────
+
+_S5_SUBPROCESS_MEMBERS = {"run", "Popen", "call", "check_call", "check_output"}
+_S5_PROBE_SOURCE_NAMES = {"require_real_godot", "real_godot_bin",
+                          "_real_godot_bin"}
+
+
+def _subprocess_bindings(tree):
+    """subprocess 绑定：(模块别名集, 成员直导入名集)——
+    `import subprocess as sp` 与 `from subprocess import run as r` 都认。"""
+    mods, members = {"subprocess"}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "subprocess":
+                    mods.add(a.asname or "subprocess")
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            for a in node.names:
+                members.add(a.asname or a.name)
+    return mods, members
+
+
+def _probe_call_names(tree) -> set:
+    """引擎探测调用名：support 单源名及其导入别名。"""
+    names = set(_S5_PROBE_SOURCE_NAMES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and \
+                node.module.endswith("support.real_godot"):
+            for a in node.names:
+                if a.name in _S5_PROBE_SOURCE_NAMES:
+                    names.add(a.asname or a.name)
+    return names
+
+
+def _engine_var_names(tree, probe_names) -> set:
+    """一步回溯：绑定到探测调用的变量名（NAME = require_real_godot()）。"""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            f = node.value.func
+            fname = None
+            if isinstance(f, ast.Name):
+                fname = f.id
+            elif isinstance(f, ast.Attribute):
+                fname = f.attr
+            if fname in probe_names:
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        out.add(t.id)
+    return out
+
+
+def _argv_has_engine(argv, engine_vars, probe_names) -> bool:
+    """引擎 argv 判定：任一元素（含子树）命中探测调用、探测绑定变量，
+    或 godot 命名的变量。非引擎调用（python -m CLI / cp -a / 假宿主）
+    不误报。"""
+    if isinstance(argv, (ast.List, ast.Tuple, ast.Set)):
+        elements = argv.elts
+    else:
+        elements = [argv]
+    for el in elements:
+        for n in ast.walk(el):
+            if isinstance(n, ast.Name) and (
+                    n.id in engine_vars or "godot" in n.id.lower()):
+                return True
+            if isinstance(n, ast.Call):
+                f = n.func
+                fname = f.id if isinstance(f, ast.Name) else (
+                    f.attr if isinstance(f, ast.Attribute) else None)
+                if fname in probe_names:
+                    return True
+    return False
+
+
+def _s5_offenders(marked_files) -> list:
+    offenders = []
+    for rel, _p, tree in marked_files:
+        mods, members = _subprocess_bindings(tree)
+        probe_names = _probe_call_names(tree)
+        engine_vars = _engine_var_names(tree, probe_names)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            if isinstance(f, ast.Attribute) \
+                    and f.attr in _S5_SUBPROCESS_MEMBERS \
+                    and isinstance(f.value, ast.Name) \
+                    and f.value.id in mods:
+                pass
+            elif isinstance(f, ast.Name) and f.id in members:
+                pass
+            else:
+                continue
+            if not node.args:
+                continue
+            if _argv_has_engine(node.args[0], engine_vars, probe_names):
+                offenders.append(
+                    f"{rel}: 标记文件直接 subprocess 拉引擎"
+                    f"（L{node.lineno}）——引擎拉起必须走"
+                    " tests/support 单点（S5）")
+    return offenders
+
+
+def test_s5_marked_files_no_direct_engine_subprocess():
+    offenders = _s5_offenders(list(_iter_marked_files()))
+    assert not offenders, "S5 违规：\n" + "\n".join(offenders)
+
+
+def test_s5_violation_injection_named(tmp_path):
+    """S5 负对照：别名写法（import subprocess as sp）+ 探测绑定变量的
+    引擎拉起必须被点名；python -m CLI 形态不得误报。"""
+    probe = tmp_path / "user.py"
+    probe.write_text(
+        "import pytest\n"
+        "import subprocess as sp\n\n"
+        "from tests.support.real_godot import require_real_godot\n\n"
+        "pytestmark = pytest.mark.real_godot\n\n\n"
+        "def _launch(root):\n"
+        "    real_godot = require_real_godot()\n"
+        "    sp.run([real_godot, '--headless', '--import', '--path',\n"
+        "            str(root)], capture_output=True, timeout=10)\n\n\n"
+        "def test_launches_engine(tmp_path):\n"
+        "    import sys\n"
+        "    import subprocess as sp2\n"
+        "    sp2.run([sys.executable, '-m', 'godot_qa_toolkit.cli',\n"
+        "             '--help'], capture_output=True)\n",
+        encoding="utf-8")
+    tree = ast.parse(probe.read_text(encoding="utf-8"))
+    offenders = _s5_offenders([("probe", probe, tree)])
+    assert len(offenders) == 1, offenders
+    assert "S5" in offenders[0] and "直接 subprocess 拉引擎" in offenders[0]
+
+
 # ─────────────────────────────── S7 ───────────────────────────────
+
+_S7_ENV_COPY_METHODS = {"copy", "items", "keys", "values"}
+
+
+def _os_aliases(tree) -> set:
+    out = {"os"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "os":
+                    out.add(a.asname or "os")
+    return out
+
+
+def _environ_import_names(tree) -> set:
+    """`from os import environ [as X]` 带入的裸名。"""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "os":
+            for a in node.names:
+                if a.name == "environ":
+                    out.add(a.asname or a.name)
+    return out
+
+
+def _env_copy_hits(fn, os_aliases, environ_names) -> list:
+    """标记用例函数体内的「os.environ 整表取用」语义等价变体。
+
+    允许单键读取（os.environ.get("K") / os.environ["K"]）；挡
+    copy/items/keys/values 链、dict(...)、{**environ}、environ | {...}、
+    裸别名赋值（env = os.environ）、整表迭代与整表作实参。"""
+    def is_environ_expr(n) -> bool:
+        if isinstance(n, ast.Attribute) and n.attr == "environ" \
+                and isinstance(n.value, ast.Name) \
+                and n.value.id in os_aliases:
+            return True
+        return isinstance(n, ast.Name) and n.id in environ_names
+
+    def contains_environ(n) -> bool:
+        return any(is_environ_expr(x) for x in ast.walk(n))
+
+    hits = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr in _S7_ENV_COPY_METHODS \
+                and is_environ_expr(node.func.value):
+            hits.append((node, f"os.environ.{node.func.attr}()"))
+            continue
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                and node.func.id == "dict" and (
+                any(contains_environ(a) for a in node.args)
+                or any(contains_environ(kw.value) for kw in node.keywords)):
+            hits.append((node, "dict(os.environ ...)"))
+            continue
+        if isinstance(node, ast.Dict) and any(
+                k is None and contains_environ(v)
+                for k, v in zip(node.keys, node.values)):
+            hits.append((node, "{**os.environ}"))
+            continue
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr) \
+                and (contains_environ(node.left)
+                     or contains_environ(node.right)):
+            hits.append((node, "os.environ | {...}"))
+            continue
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                and isinstance(node.targets[0], ast.Name) \
+                and is_environ_expr(node.value):
+            hits.append((node, "env = os.environ 裸别名"))
+            continue
+        if isinstance(node, (ast.For, ast.comprehension)) \
+                and not isinstance(node.iter, ast.Call) \
+                and is_environ_expr(node.iter):
+            hits.append((node, "整表迭代 os.environ"))
+            continue
+        if isinstance(node, ast.Call) and (
+                any(is_environ_expr(a) for a in node.args)
+                or any(is_environ_expr(kw.value) for kw in node.keywords)):
+            hits.append((node, "os.environ 整表作实参"))
+            continue
+    return hits
 
 
 def test_s7_engine_env_construction_single_source():
     offenders = []
-    idiom = 'os.environ.items() if not k.startswith("GQT_")'
-    marked_files = set()
-    for rel, p in _iter_test_py():
-        if not rel.startswith("tests/unit/"):
-            continue
-        text = p.read_text(encoding="utf-8")
-        if MARKER in text and ("def test_" in text):
-            marked_files.add(rel)
-    for rel in sorted(marked_files):
-        p = TESTS_DIR / rel.removeprefix("tests/")
-        text = p.read_text(encoding="utf-8")
-        if rel in _S7_ALLOW_FILES:
-            continue
-        if idiom in text or "dict(os.environ)" in text \
-                or "dict(_os.environ)" in text:
-            offenders.append(
-                f"{rel}: 引擎子进程 env 未走 tests/support 单源")
+    for rel, _p, tree in _iter_marked_files():
+        os_aliases = _os_aliases(tree)
+        environ_names = _environ_import_names(tree)
+        for fn, _scope in _marked_test_functions(tree):
+            for node, form in _env_copy_hits(fn, os_aliases, environ_names):
+                offenders.append(
+                    f"{rel}: 引擎子进程 env 未走 tests/support 单源"
+                    f"（{form}，L{node.lineno}）（S7）")
     support = (SUPPORT / "real_godot.py").read_text(encoding="utf-8")
     assert "def engine_subprocess_env" in support, (
         "S7 单源工厂缺失：tests/support/real_godot.engine_subprocess_env")
     assert not offenders, "S7 违规：\n" + "\n".join(offenders)
+
+
+def test_s7_violation_injection_m1_qa_variants(tmp_path):
+    """S7 负对照：M1 QA 点名的三个语义等价变体（{**os.environ}、
+    os.environ.copy()、env = os.environ）+ dict(...) 形态全部点名；
+    单键读取（os.environ.get("K")）不得误报。"""
+    probe = tmp_path / "user.py"
+    probe.write_text(
+        "import os\n"
+        "import pytest\n\n"
+        "pytestmark = pytest.mark.real_godot\n\n\n"
+        "def test_env_copy_star():\n"
+        "    env = {**os.environ, 'X': '1'}\n"
+        "    assert env\n\n\n"
+        "def test_env_copy_method():\n"
+        "    env = os.environ.copy()\n"
+        "    assert env\n\n\n"
+        "def test_env_copy_dict():\n"
+        "    env = dict(os.environ, K='1')\n"
+        "    assert env\n\n\n"
+        "def test_env_alias():\n"
+        "    env = os.environ\n"
+        "    assert env\n\n\n"
+        "def test_single_key_read_ok():\n"
+        "    assert os.environ.get('PATH')\n", encoding="utf-8")
+    tree = ast.parse(probe.read_text(encoding="utf-8"))
+    os_aliases = _os_aliases(tree)
+    environ_names = _environ_import_names(tree)
+    hits = []
+    for fn, _scope in _marked_test_functions(tree):
+        hits += _env_copy_hits(fn, os_aliases, environ_names)
+    forms = [f for _n, f in hits]
+    assert len(hits) == 4, hits
+    assert any("{**os.environ}" in f for f in forms), forms
+    assert any("os.environ.copy()" in f for f in forms), forms
+    assert any("dict(os.environ ...)" in f for f in forms), forms
+    assert any("裸别名" in f for f in forms), forms

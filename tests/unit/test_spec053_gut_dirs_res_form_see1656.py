@@ -146,6 +146,7 @@ def test_spec053_arm_plans_res_form(tmp_path):
 # ─────────────────── 真机端到端（裸形态全链，§SPEC-053 判据） ───────────────────
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
+    engine_import_project,
     gut_addon_src as _gut_addon_src,
     require_gut_addon_src,
     require_real_godot,
@@ -203,15 +204,14 @@ def test_spec053_bare_dirs_end_to_end_real_godot(tmp_path, monkeypatch):
     改成失败 → 逐名记红（失败对带完整 `res://` 脚本段）；改成语法错
     （没跑成）→ 具名作废、地图字节不变；修好 → 下一次自动重做成功。
     `d7a47ce` 上第一段续新即被误判没跑成作废（本测为红）。"""
-    import subprocess as sp
-
     real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
     proj = _real_bare_project(tmp_path)
-    sp.run([real_godot, "--headless", "--import", "--path", str(proj)],
-           capture_output=True, timeout=550)
+    # 引擎拉起走 tests/support 单点（A5/S5）；导入 env 每次独立 HOME
+    # 根（A4/③，SEE-1684）
+    engine_import_project(proj, godot_bin=real_godot, timeout=550)
     from godot_qa_toolkit.mutation.map_contract import refresh
 
     out = refresh(str(proj), ["prod.gd"], timeout_s=500)

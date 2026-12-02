@@ -13,9 +13,7 @@ orphan 负对照。7 个目标形态 mutant 必须 killed；orphan survived 且�
 
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -34,27 +32,40 @@ FIXTURE_TEMPLATE = REPO_ROOT / "tests" / "fixtures" / "see1550_forms"
 pytestmark = pytest.mark.real_godot  # SEE-1658 §SPEC-004
 
 
-from tests.support.real_godot import gut_addon_src  # noqa: E402 — S6/S7 单源
+from tests.support.real_godot import (  # noqa: E402 — S6/S7 单源
+    build_real_project_template,
+    engine_subprocess_env,
+    gut_addon_src,
+    require_real_godot,
+)
 
 
 @pytest.fixture(scope="session")
-def forms_project(tmp_path_factory):
-    """组装 fixture 项目：模板 + GUT addon 拷贝 + headless --import 引导。"""
-    proj = tmp_path_factory.mktemp("see1550_forms") / "proj"
-    shutil.copytree(FIXTURE_TEMPLATE, proj)
+def forms_template(tmp_path_factory):
+    """只读模板工厂（SEE-1684 A2/S3 白名单）：模板 + GUT + 引擎导入
+    一次，冻结只读；每条场景以真拷贝克隆（A3，无硬链接）。"""
+    require_real_godot()  # A1：显式选择真机组时引擎必须在场，不 skip
+    root = tmp_path_factory.mktemp("see1550_forms_tpl") / "proj"
+    shutil.copytree(FIXTURE_TEMPLATE, root)
     gut_src = gut_addon_src()
     assert gut_src is not None
-    shutil.copytree(gut_src, proj / "addons" / "gut")
-    from tests.support.real_godot import require_real_godot
+    shutil.copytree(gut_src, root / "addons" / "gut")
     godot = require_real_godot()
     # 新建 fixture 上直接跑 GUT 会扫到 0 个测试（.godot 缓存未热，已知坑）——
-    # 先 import 一次建立 uid/class 缓存。
-    subprocess.run(
-        [godot, "--headless", "--import", "--path", str(proj)],
-        capture_output=True, text=True, timeout=300, cwd=str(proj),
-        check=False,
-    )
-    return proj
+    # 模板导入一次建立 uid/class 缓存；导入 env 用模板级独立 HOME 根。
+    tpl = build_real_project_template(
+        root, godot_bin=godot, timeout=300, cwd=root,
+        env=engine_subprocess_env(godot_bin=godot,
+                                  home_root=tmp_path_factory.mktemp(
+                                      "see1550_forms_tpl_home")))
+    yield tpl
+    tpl.release()
+
+
+@pytest.fixture
+def forms_project(forms_template, tmp_path):
+    """每条场景一份真拷贝（同文件场景互不共享可变状态）。"""
+    return forms_template.clone(tmp_path / "proj")
 
 
 @given("a real 8-form fixture project with the GUT addon")

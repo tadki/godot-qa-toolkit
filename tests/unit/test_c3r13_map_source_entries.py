@@ -10,7 +10,6 @@ drift），run 期 refresh 调用数为 0；只设 GQT_GODOT_BIN 时也执行。
 import json
 import os
 import shutil
-import subprocess
 import sys
 
 from pathlib import Path
@@ -102,14 +101,10 @@ def test_renewal_failure_named_json_all_entries(
 
 
 # ---------------------------------------------------------------- 退回2 组
-@pytest.fixture(scope="module")
-def map_source_project(tmp_path_factory):
-    """真 Godot 小项目：map 源下改 csv → 第一条 mutation 一次成功。"""
-    godot = require_real_godot()
+def _build_project_files(proj: Path) -> None:
+    """真 Godot 小项目文件组装（不含引擎导入；导入由模板工厂单点执行）。"""
     gut = _find_gut()
     assert gut is not None, "real GUT addon unavailable"
-    home = tmp_path_factory.mktemp("r13home")
-    proj = tmp_path_factory.mktemp("r13proj") / "proj"
     (proj / "src").mkdir(parents=True)
     (proj / "data").mkdir()
     (proj / "tests" / "a").mkdir(parents=True)
@@ -150,13 +145,33 @@ def map_source_project(tmp_path_factory):
 
     install_recipe(proj)
     ensure_addon_metadata(proj)
-    from tests.support.real_godot import engine_subprocess_env
-    env = engine_subprocess_env(
-        extra={"PYTHONPATH": "src", "GQT_GODOT_BIN": godot},
-        home_root=home)
-    subprocess.run([godot, "--headless", "--import", "--path", str(proj)],
-                   capture_output=True, timeout=600, env=env)
-    return proj, godot
+
+
+@pytest.fixture(scope="module")
+def map_source_template(tmp_path_factory):
+    """只读模板工厂（SEE-1684 A2/S3 白名单）：项目文件 + 引擎导入一次
+    （模板级独立 HOME 根），冻结只读；不预跑任何 mutation——两条用例
+    各自从「已导入、无 map」状态出发，在自己的克隆上重走建图。"""
+    godot = require_real_godot()
+    root = tmp_path_factory.mktemp("r13proj_tpl") / "proj"
+    _build_project_files(root)
+    from tests.support.real_godot import build_real_project_template, \
+        engine_subprocess_env
+    tpl = build_real_project_template(
+        root, godot_bin=godot, timeout=600,
+        env=engine_subprocess_env(
+            extra={"PYTHONPATH": "src", "GQT_GODOT_BIN": godot},
+            home_root=tmp_path_factory.mktemp("r13home_tpl")))
+    yield tpl
+    tpl.release()
+
+
+@pytest.fixture
+def map_source_project(map_source_template, tmp_path):
+    """每条用例一份真拷贝（同文件用例互不共享可变状态；csv 覆写与
+    建图产物都落在克隆上）。"""
+    return map_source_template.clone(tmp_path / "proj"), \
+        map_source_template.godot_bin
 
 
 def _run_map_source_mutation(proj: Path, extra: list, monkeypatch) -> tuple:

@@ -11,7 +11,7 @@
   → 披露为空，本测红）。
 - M8（D1 行事实双车道）`test_line_fact_touchers_both_lanes_basename_form`：
   arm 取自**真实建图产物**（真 Godot + 真实 `refresh`，见
-  `_real_build_arm`；无真机/无 GUT addon 按仓库惯例 skip）。script
+  `_real_build_arm`；无真机/无 GUT addon 时具名失败，不 skip）。script
   车道是升级过渡/遗留形态——主流真实建图该车道为空（本模块探针与
   QA-R4 的 KOL 真图 0 条一致；见决策 16 与 c3r22_d4），故在真实
   建图产物上以真实宇宙成员补一行 script 车道事实：键 = 真实建图宇宙
@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess as sp
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -53,6 +52,7 @@ FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / \
 
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
+    engine_import_project,
     gut_addon_src as _gut_addon_src,
     real_godot_bin as _real_godot_bin,
 )
@@ -67,7 +67,8 @@ from tests.support.real_godot import (
 def _real_build_arm(tmp_path, monkeypatch):
     """真实建图（决策 19）：最小真实项目 → 真实 Godot import → 真实
     `refresh` → 返回 (root, arm, doc)。身份与行事实全部来自真实建图
-    产物；无真机/无 GUT addon 按仓库惯例 skip。"""
+    产物；无真机/无 GUT addon 时具名失败，不 skip。引擎拉起走
+    tests/support 单点（A5/S5），导入 env 每次独立 HOME 根（A4/③）。"""
     gut_src = _gut_addon_src()
     assert gut_src is not None, "real GUT addon unavailable"
     godot = require_real_godot()
@@ -98,8 +99,7 @@ def _real_build_arm(tmp_path, monkeypatch):
             {"kind": "dir", "value": "forms"},
             {"kind": "file", "value": "calc_sign.gd"}]}}),
         encoding="utf-8")
-    sp.run([godot, "--headless", "--import", "--path", str(root)],
-           capture_output=True, timeout=550)
+    engine_import_project(root, godot_bin=godot, timeout=550)
     from godot_qa_toolkit.mutation.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)

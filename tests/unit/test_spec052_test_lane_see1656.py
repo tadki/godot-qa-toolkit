@@ -197,6 +197,7 @@ def _real_project(tmp_path: Path):
 
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
+    engine_import_project,
     gut_addon_src as _gut_addon_src,
     require_gut_addon_src,
     require_real_godot,
@@ -211,15 +212,14 @@ def test_spec052_modified_mock_end_to_end_real_godot(tmp_path, monkeypatch):
     mock → 续新成功、`increment.mode=incremental`、重跑面不含 mock、绑定
     前进；删除 mock → 绑定按完整路径剔除、地图新鲜。`fc5c6e5` 上修改
     mock 的续新被 §SPEC-047 作废（本测为红）。"""
-    import subprocess as sp
-
     real_godot = require_real_godot()
     monkeypatch.setenv("GQT_GODOT_BIN", real_godot)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
     proj = _real_project(tmp_path)
-    sp.run([real_godot, "--headless", "--import", "--path", str(proj)],
-           capture_output=True, timeout=550)
+    # 引擎拉起走 tests/support 单点（A5/S5）；导入 env 每次独立 HOME
+    # 根（A4/③，SEE-1684）
+    engine_import_project(proj, godot_bin=real_godot, timeout=550)
     from godot_qa_toolkit.mutation.map_contract import refresh
 
     out = refresh(str(proj), ["prod.gd"], timeout_s=500)

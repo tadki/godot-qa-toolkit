@@ -19,7 +19,8 @@
   `legacy_basename_identity_kept_no_canonical_path` 失实披露。
 
 单元红测试在 2f7788f 的产品代码上为红；真机段（真实 Godot）覆盖
-N5 §SPEC-016 与 N7 内容车道的端到端成立，无真机按仓库惯例 skip。
+N5 §SPEC-016 与 N7 内容车道的端到端成立，无真机时 require_real_godot
+具名失败（不 skip）。
 """
 
 from __future__ import annotations

@@ -16,7 +16,7 @@ C3-R23 复核退回项 N1–N4 的回归钉（判据 §SPEC-038 场景矩阵）�
 
 单元红测试在 972dcc4 的产品代码上为红（各用例 docstring 标明红因）；
 真机段（真实 Godot + GUT）覆盖场景 ②③④⑥ 的端到端成立，无真机时
-按仓库既有惯例 skip。
+require_real_godot 具名失败（不 skip）。
 """
 
 from __future__ import annotations
@@ -348,7 +348,7 @@ def test_n4_concrete_sibling_evidence_keeps_green_v1_not_regressed():
     assert failed is False, failed
 
 
-# ───────────────── 真机段：§SPEC-038 ②③④⑥ 端到端（无真机 skip） ─────────────────
+# ───────────── 真机段：§SPEC-038 ②③④⑥ 端到端（无真机具名失败） ─────────────
 
 @pytest.mark.real_godot
 def test_matrix_delete_same_name_a_real_godot(tmp_path, monkeypatch):

@@ -16,7 +16,7 @@ C3-R26/D2 引入的 `executed_scripts` 证据键是这条链的判据来源—�
 - 真机（成功腿端到端）：通过型 harness 夹具 + 通过型 demo.feature →
   建图 → feature 加注释触发增量 → 腿真实执行 rc=0、`executed_scripts`
   在场、身份判定 green；恢复原文再增量 → 判定表逐位回基线（成功路径
-  heal 与全量一致）。无真机按仓库惯例 skip。
+  heal 与全量一致）。无真机时 require_real_godot 具名失败（不 skip）。
 
 红绿咬合：单元在 `2858dbb`（C3-R26/D2 之前——腿账无 `executed_scripts`
 键）上为红；真机段同一断言在 `2858dbb` 上为红。

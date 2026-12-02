@@ -175,7 +175,12 @@ def test_non_production_targets_guidance_says_rebuild_useless(
     assert doc["summary"]["reason"] == "target_not_in_map_universe"
     assert doc["summary"]["targets_non_production"] == [
         "tests/test_x.gd", "tests/test_y.gd"]
-    assert "rebuilding cannot include" in doc["summary"]["suggested_action"]
+    # 复核第二批顺手项：全部越界都是非生产 → suggested_action 不再以
+    # rebuild 开头/提及重建（按构造无用），直说传生产 .gd 目标
+    sa = doc["summary"]["suggested_action"]
+    assert "rebuild" not in sa, sa
+    assert "non-production files" in sa
+    assert "pass production .gd targets" in sa
 
 
 def test_mode_off_bypasses_precheck(tmp_path, monkeypatch, capsys):

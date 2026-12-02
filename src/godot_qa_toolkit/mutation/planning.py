@@ -406,9 +406,9 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
             "timeout_s": timeout_s, "tests_glob": group_glob,
             # SEE-1667 R-BUG-3 成因二：条目统一落文件级 store（与父层
             # manifest 同 key）——组 glob 只承载 GUT 测试面，不再分裂
-            # 存储键。组面（选测集合）变化 = 文件级选择目录内容变化 →
-            # 文件级 store key 变化 → 旧 verdict 按构造不可复用（保守
-            # 整文件重跑，方向安全）。
+            # 存储键。只有文件级选测集合变化（文件级选择目录内容变化）
+            # 才换 store key → 旧 verdict 按构造不可复用（保守整文件
+            # 重跑，方向安全）；组内面变化不换键。
             "store_tests_glob": file_glob,
             "binary_kind": binary_kind,
             "timeout_factor": timeout_factor, "total_sites": total_sites,

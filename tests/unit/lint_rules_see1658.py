@@ -8,6 +8,15 @@
 判定语义、点名文案与扫描域零变化：除 `_env_copy_hits` 拆为「模块级
 谓词 + 单节点形态判定 + 遍历入口」（遍历顺序与 7 类形态文案逐字保持）
 外，其余全部为原文件的逐字搬移。
+
+SEE-1684 §SPEC-028 hardener 加强（只挡语义等价的违规变体，不放宽
+任何现有规则、不新增豁免）：
+- S7 新增标注赋值 / 元组解包 / 海象三类裸别名形态；
+- S3 识别位置实参 scope、模块常量 scope、经 function 夹具转手与
+  autouse 暴露面，白名单夹具逐条核验须真实引用模板工厂（同名假
+  夹具不再按名字放行）；
+- S5 成员集补 getoutput / getstatusoutput，argv[0] 字面量引擎名
+  入判定，subprocess 模块/成员别名回溯至不动点（两步别名）。
 """
 from __future__ import annotations
 
@@ -253,10 +262,15 @@ _S3_ALLOW_NONFUNCTION_FIXTURES = {
 
 
 def _fixture_registry(trees_by_rel) -> dict:
-    """name → scope。定义在标记文件或 conftest 里都算（§SPEC-017 S3）；
-    scope 字面量缺失按 function。"""
+    """name → [entry]。定义在标记文件或 conftest 里都算（§SPEC-017 S3）。
+
+    scope 缺省 function；识别关键字实参、位置实参（`@pytest.fixture(
+    "module")`）与模块常量 scope（`scope=SHARED` 一步回溯）三类写法。
+    autouse 标记单独记（autouse 夹具不进用例签名也会对标记用例生效）。
+    同名夹具的多条定义全部保留（白名单核验须看每条定义，shadow 不放行）。
+    entry 字段：scope / autouse / node / rel / tree。"""
     reg: dict = {}
-    for _rel, tree in trees_by_rel.items():
+    for rel, tree in trees_by_rel.items():
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -264,12 +278,29 @@ def _fixture_registry(trees_by_rel) -> dict:
                 d = dec.func if isinstance(dec, ast.Call) else dec
                 if not (isinstance(d, ast.Attribute) and d.attr == "fixture"):
                     continue
-                scope = "function"
+                scope, autouse = "function", False
                 if isinstance(dec, ast.Call):
+                    for a in dec.args:
+                        if isinstance(a, ast.Constant) \
+                                and isinstance(a.value, str):
+                            scope = str(a.value)
                     for kw in dec.keywords:
-                        if kw.arg == "scope" and isinstance(kw.value, ast.Constant):
-                            scope = str(kw.value.value)
-                reg[node.name] = scope
+                        if kw.arg == "scope":
+                            v = kw.value
+                            if isinstance(v, ast.Constant) \
+                                    and isinstance(v.value, str):
+                                scope = str(v.value)
+                            elif isinstance(v, ast.Name):
+                                c = _module_const_for(tree, v.id)
+                                if isinstance(c, str):
+                                    scope = c
+                        elif kw.arg == "autouse":
+                            if isinstance(kw.value, ast.Constant) \
+                                    and kw.value.value:
+                                autouse = True
+                reg.setdefault(node.name, []).append(
+                    {"scope": scope, "autouse": autouse, "node": node,
+                     "rel": rel, "tree": tree})
     return reg
 
 
@@ -286,8 +317,105 @@ def _requested_fixture_names(fn_node) -> list:
     return names
 
 
+# 模板工厂构造名（A2 唯一入口）：白名单核验要求夹具定义真实引用其一
+# （直接调用，或经同文件 helper 间接——d2 电池的 _build_template 形态）。
+_S3_FACTORY_CALLEES = ("build_real_project_template", "RealProjectTemplate")
+
+
+def _factory_reachable_map(tree) -> set:
+    """同树内「（直接或经同文件调用链）引用模板工厂」的函数名集合。"""
+    direct: set = set()
+    callees_by_fn: dict = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        callees = set()
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Call):
+                f = sub.func
+                if isinstance(f, ast.Name):
+                    callees.add(f.id)
+                    if f.id in _S3_FACTORY_CALLEES:
+                        direct.add(node.name)
+                elif isinstance(f, ast.Attribute) \
+                        and f.attr in _S3_FACTORY_CALLEES:
+                    direct.add(node.name)
+        callees_by_fn[node.name] = callees
+    reach = set(direct)
+    changed = True
+    while changed:
+        changed = False
+        for fname, callees in callees_by_fn.items():
+            if fname not in reach and callees & reach:
+                reach.add(fname)
+                changed = True
+    return reach
+
+
+def _fixture_exposure(fn_node, registry) -> list:
+    """标记消费方够得着的非白名单非 function 夹具 [(name, chain)]。
+
+    从签名/usefixtures 出发沿 function 夹具的依赖边 BFS——经 function
+    夹具转手拿到共享态与直接消费同判；白名单夹具（模板工厂）到此为止。"""
+    out = []
+    seen: set = set()
+    frontier = [(n, [n]) for n in _requested_fixture_names(fn_node)]
+    while frontier:
+        name, chain = frontier.pop(0)
+        if name in seen:
+            continue
+        seen.add(name)
+        entries = registry.get(name)
+        if not entries:
+            continue
+        if name in _S3_ALLOW_NONFUNCTION_FIXTURES:
+            continue
+        if entries[0]["scope"] != "function":
+            out.append((name, chain))
+            continue
+        for dep in _requested_fixture_names(entries[0]["node"]):
+            if dep not in seen:
+                frontier.append((dep, chain + [dep]))
+    return out
+
+
+def _autouse_exposure(rel, registry) -> list:
+    """对 rel 文件的标记用例生效的 autouse 非 function 夹具 entry+name。
+
+    pytest 语义：autouse 无须进签名——定义在同文件，或祖先/同目录
+    conftest.py 的，都算暴露面。"""
+    out = []
+    rel_path = Path(rel)
+    for name, entries in registry.items():
+        for e in entries:
+            if not e["autouse"] or e["scope"] == "function":
+                continue
+            def_rel = Path(e["rel"])
+            applies = def_rel == rel_path
+            if not applies and def_rel.name == "conftest.py":
+                applies = (def_rel.parent == rel_path.parent
+                           or def_rel.parent in rel_path.parents)
+            if applies:
+                out.append((name, e))
+    return out
+
+
 def _s3_offenders(trees_by_rel, registry) -> list:
     offenders = []
+    # 白名单核验：登记名在 registry 里的每条定义必须真实引用模板工厂
+    # ——同名假夹具（不经过工厂的项目共享态）不因名字在白名单而放行。
+    reach_by_rel = {rel: _factory_reachable_map(tree)
+                    for rel, tree in trees_by_rel.items()}
+    for name in sorted(_S3_ALLOW_NONFUNCTION_FIXTURES):
+        for e in registry.get(name) or []:
+            if e["scope"] == "function":
+                continue
+            if e["node"].name not in reach_by_rel[e["rel"]]:
+                offenders.append(
+                    f"{e['rel']}: 白名单夹具 {name}（scope={e['scope']}）"
+                    "未引用只读模板工厂（build_real_project_template / "
+                    f"RealProjectTemplate）（L{e['node'].lineno}）——"
+                    "白名单不按名字放行未经工厂的共享态")
     for rel, tree in trees_by_rel.items():
         consumers = list(_marked_test_functions(tree))
         if _module_marked(tree):
@@ -295,29 +423,43 @@ def _s3_offenders(trees_by_rel, registry) -> list:
             consumers += [(n, "step") for n in _step_functions(tree)
                           if id(n) not in seen]
         for fn, _scope in consumers:
-            for name in _requested_fixture_names(fn):
-                scope = registry.get(name)
-                if scope is None or scope == "function":
-                    continue
-                if name in _S3_ALLOW_NONFUNCTION_FIXTURES:
-                    continue
+            for name, chain in _fixture_exposure(fn, registry):
+                scope = registry[name][0]["scope"]
+                via = "" if len(chain) == 1 else \
+                    f"（经 {' -> '.join(chain[:-1])} 转手）"
                 offenders.append(
                     f"{rel}: 标记用例消费非 function 夹具 {name}"
-                    f"（scope={scope}）不在只读模板工厂白名单"
+                    f"（scope={scope}）不在只读模板工厂白名单{via}"
                     f"（L{fn.lineno}）")
+        for name, e in _autouse_exposure(rel, registry):
+            if name in _S3_ALLOW_NONFUNCTION_FIXTURES:
+                continue
+            offenders.append(
+                f"{rel}: autouse 非 function 夹具 {name}"
+                f"（scope={e['scope']}，定义于 {e['rel']}）对标记用例"
+                f"生效但不在只读模板工厂白名单（L{e['node'].lineno}）")
     return offenders
 
 
 # ─────────────────────────────── S5 ───────────────────────────────
 
-_S5_SUBPROCESS_MEMBERS = {"run", "Popen", "call", "check_call", "check_output"}
+_S5_SUBPROCESS_MEMBERS = {"run", "Popen", "call", "check_call", "check_output",
+                          "getoutput", "getstatusoutput"}
 _S5_PROBE_SOURCE_NAMES = {"require_real_godot", "real_godot_bin",
                           "_real_godot_bin"}
+
+# argv[0] 字面量引擎名（含 shell 串命令形态）：首词为裸名或路径结尾的
+# godot——`["godot", …]`、`["/path/to/Godot_v4", …]`、`"godot --headless …"`
+# 都命中；`["python", "-m", "godot_qa_toolkit.cli"]`（首词 python）与
+# 非首元素里的 godot 字样（KOL 路径等）不误报。
+_S5_ENGINE_ARGV0 = re.compile(r"^\s*[^\s;&|]*[/\\]?godot", re.IGNORECASE)
 
 
 def _subprocess_bindings(tree):
     """subprocess 绑定：(模块别名集, 成员直导入名集)——
-    `import subprocess as sp` 与 `from subprocess import run as r` 都认。"""
+    `import subprocess as sp` 与 `from subprocess import run as r` 都认；
+    再把赋值别名回溯到不动点：`m2 = subprocess`（模块别名，两步可链）、
+    `run2 = sp.run` / `run2 = run`（成员别名）。"""
     mods, members = {"subprocess"}, set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -327,6 +469,31 @@ def _subprocess_bindings(tree):
         elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
             for a in node.names:
                 members.add(a.asname or a.name)
+    for _round in range(8):
+        changed = False
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Assign)
+                    and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name)):
+                continue
+            t = node.targets[0].id
+            v = node.value
+            if isinstance(v, ast.Name) and v.id in mods and t not in mods:
+                mods.add(t)
+                changed = True
+            elif isinstance(v, ast.Attribute) \
+                    and isinstance(v.value, ast.Name) \
+                    and v.value.id in mods \
+                    and v.attr in _S5_SUBPROCESS_MEMBERS \
+                    and t not in members:
+                members.add(t)
+                changed = True
+            elif isinstance(v, ast.Name) and v.id in members \
+                    and t not in members:
+                members.add(t)
+                changed = True
+        if not changed:
+            break
     return mods, members
 
 
@@ -362,7 +529,8 @@ def _engine_var_names(tree, probe_names) -> set:
 
 def _argv_has_engine(argv, engine_vars, probe_names) -> bool:
     """引擎 argv 判定：任一元素（含子树）命中探测调用、探测绑定变量，
-    或 godot 命名的变量。非引擎调用（python -m CLI / cp -a / 假宿主）
+    或 godot 命名的变量；argv[0] 为字面量引擎名（裸名/路径结尾/shell
+    串首词）也命中。非引擎调用（python -m CLI / cp -a / 假宿主）
     不误报。"""
     if isinstance(argv, (ast.List, ast.Tuple, ast.Set)):
         elements = argv.elts
@@ -379,6 +547,12 @@ def _argv_has_engine(argv, engine_vars, probe_names) -> bool:
                     f.attr if isinstance(f, ast.Attribute) else None)
                 if fname in probe_names:
                     return True
+    first = elements[0] if elements else None
+    if first is not None:
+        for n in ast.walk(first):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) \
+                    and _S5_ENGINE_ARGV0.match(n.value):
+                return True
     return False
 
 
@@ -519,6 +693,19 @@ def _env_copy_form(node, os_aliases, environ_names):
             and isinstance(node.targets[0], ast.Name) \
             and _env_is_environ_expr(node.value, os_aliases, environ_names):
         return "env = os.environ 裸别名"
+    if isinstance(node, ast.AnnAssign) and node.value is not None \
+            and isinstance(node.target, ast.Name) \
+            and _env_is_environ_expr(node.value, os_aliases, environ_names):
+        return "env: dict = os.environ 标注赋值别名"
+    if isinstance(node, ast.Assign) and node.targets \
+            and isinstance(node.targets[0], (ast.Tuple, ast.List)) \
+            and isinstance(node.value, (ast.Tuple, ast.List)) \
+            and any(_env_contains_environ(v, os_aliases, environ_names)
+                    for v in node.value.elts):
+        return "元组解包别名 env, … = os.environ, …"
+    if isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name) \
+            and _env_is_environ_expr(node.value, os_aliases, environ_names):
+        return "海象别名 (env := os.environ)"
     if isinstance(node, (ast.For, ast.comprehension)) \
             and not isinstance(node.iter, ast.Call) \
             and _env_is_environ_expr(node.iter, os_aliases, environ_names):
@@ -537,7 +724,8 @@ def _env_copy_hits(fn, os_aliases, environ_names) -> list:
 
     允许单键读取（os.environ.get("K") / os.environ["K"]）；挡
     copy/items/keys/values 链、dict(...)、{**environ}、environ | {...}、
-    裸别名赋值（env = os.environ）、整表迭代与整表作实参。"""
+    裸别名赋值（env = os.environ）、标注赋值别名（env: dict = os.environ）、
+    元组解包别名、海象别名（env := os.environ）、整表迭代与整表作实参。"""
     hits = []
     for node in ast.walk(fn):
         form = _env_copy_form(node, os_aliases, environ_names)

@@ -1388,21 +1388,35 @@ def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
 
 def cmd_measure_scope(args: argparse.Namespace) -> int:
     """§SPEC-031（R4）只读命令：范围解析结果打印（逐目录计数 + 带理由
-    排除清单 + 引用警告）——QA 在真副本上逐目录对账用（零写入零 GUT）。"""
+    排除清单 + 引用警告）——QA 在真副本上逐目录对账用（零写入零 GUT）。
+
+    SEE-1667 R-BUG-6：无旗标时沿家族契约从 CWD 向上发现 `project.godot`
+    （projectroot 单一解析源）；整条路径都没有才具名失败（与
+    `measure suite` 同族文案），不再静默把 CWD 当项目根输出全生产分析。"""
     from .measurement.classify import ScopeError, discover_scope
 
-    root = Path(args.project_root).resolve() if args.project_root \
-        else Path.cwd()
-    # §SPEC-031/C3-R21（LOW ①）：不存在的项目根具名失败——缺目录不是
-    # 「未配置走默认」，不得 ok=true + defaults_used。
-    if not root.is_dir():
-        print(json.dumps(
-            {"tool": "measure.scope", "ok": False,
-             "summary": {"project_root": str(root),
-                         "error": f"project root not found: {root}"},
-             "failures": [{"reason":
-                           f"project root not found: {root}"}]}))
-        return 1
+    if args.project_root:
+        root = Path(args.project_root).resolve()
+        # §SPEC-031/C3-R21（LOW ①）：不存在的项目根具名失败——缺目录不是
+        # 「未配置走默认」，不得 ok=true + defaults_used。
+        if not root.is_dir():
+            print(json.dumps(
+                {"tool": "measure.scope", "ok": False,
+                 "summary": {"project_root": str(root),
+                             "error": f"project root not found: {root}"},
+                 "failures": [{"reason":
+                               f"project root not found: {root}"}]}))
+            return 1
+    else:
+        from .projectroot import ProjectRootError, resolve_project_root
+        try:
+            root = resolve_project_root(None)
+        except ProjectRootError as e:
+            print(json.dumps(
+                {"tool": "measure.scope", "ok": False,
+                 "summary": {"error": str(e)},
+                 "failures": [{"reason": str(e)}]}))
+            return 1
     try:
         u = discover_scope(root)
     except ScopeError as e:
@@ -2243,7 +2257,9 @@ def build_parser() -> argparse.ArgumentParser:
     scp = mssub.add_parser("scope", help="print the project's scope resolution: per-dir counts and excluded "
                                          "entries with reasons (read-only, zero write)")
     scp.add_argument("--project-root", default=None,
-                     help="Godot project root; omitted = discover from CWD")
+                     help="Godot project root; omitted = discover from CWD "
+                          "upward (nearest project.godot); discovery "
+                          "failure fails loudly")
     scp.set_defaults(func=cmd_measure_scope)
 
     can = mssub.add_parser("run", help="dual-arm batch coverage orchestration: full GUT face + gherkin "

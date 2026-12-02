@@ -2240,65 +2240,36 @@ def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
     return None, it_doc
 
 
-def cmd_measure_run(args: argparse.Namespace) -> int:
-    import json as _json
-    import time as _time
-
-    from pathlib import Path as _P
-
-    from .measurement.orchestrator import MeasurementError, run_measurement
+def _load_run_recipe(args: argparse.Namespace) -> "tuple[dict | None, dict | None]":
+    """recipe 装载与校验（原 cmd_measure_run 头段搬移）。§SPEC-019：
+    recipe 校验（输入契约）先于项目根解析，保持既有错误优先级。
+    返回 (recipe, error)：error 非 None 即调用方 `_emit` 后终止。"""
     from .measurement.recipe import verify_recipe
 
-    run_started = _time.time()
-    # SEE-1623 M4：负 timeout 此前被接受（两臂瞬间超时）——用法层即拒。
-    _num_err = _measure_timeout_arg_error(args)
-    if _num_err is not None:
-        return _usage_exit(_num_err)
-    rc = _apply_godot_bin_or_contract("measure.run", args)
-    if rc is not None:
-        return rc
-
-    recipe_path = _P(args.recipe)
+    recipe_path = Path(args.recipe)
     try:
-        recipe = _json.loads(recipe_path.read_text(encoding="utf-8"))
+        recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        return _emit({"tool": "measure.run", "ok": False,
+        return None, {"tool": "measure.run", "ok": False,
                       "summary": {"error": f"recipe load failed: {e}"},
-                      "failures": [{"reason": f"recipe load failed: {e}"}]})
+                      "failures": [{"reason": f"recipe load failed: {e}"}]}
     ok, reason = verify_recipe(recipe)
     if not ok:
-        return _emit({"tool": "measure.run", "ok": False,
+        return None, {"tool": "measure.run", "ok": False,
                       "summary": {"error": f"recipe invalid: {reason}"},
-                      "failures": [{"reason": f"recipe invalid: {reason}"}]})
-    # §SPEC-019：recipe 校验（输入契约）先于项目根解析，保持既有错误优先级。
-    rc = _resolve_project_root_or_contract(
-        "measure.run", args, target=(args.roots[0] if args.roots else None))
-    if rc is not None:
-        return rc
-    roots = [_P(r) for r in args.roots]
-    targets = _gd_targets_under_roots(roots)
-    if not targets:
-        return _emit({"tool": "measure.run", "ok": False,
-                      "summary": {"error": "no .gd targets under roots"},
-                      "failures": [{"reason": "no .gd targets"}]})
-    probe_keys = (args.gherkin_probe_keys or None)
-    if probe_keys:
-        probe_keys = [k.strip() for k in probe_keys.split(",") if k.strip()]
-    _bf_err, baseline_failures = _load_baseline_failures(
-        getattr(args, "baseline_failures", None))
-    if _bf_err is not None:
-        return _emit(_bf_err)
-    _it_err, intolerant_config = _load_intolerant_config(
-        getattr(args, "intolerant_tests", None))
-    if _it_err is not None:
-        return _emit(_it_err)
-    # §SPEC-075/076：拉起任何 Godot 子进程前校验解析结果——不可用即领域错误
-    godot_cmd, godot_ok, godot_reason = _godot_bin_ready(_P(args.project_root))
-    if not godot_ok:
-        return _emit_godot_unavailable("measure.run", godot_cmd, godot_reason)
-    rc = _bootstrap_import_or_contract("measure.run", args)
-    if rc is not None:
-        return rc
+                      "failures": [{"reason": f"recipe invalid: {reason}"}]}
+    return recipe, None
+
+
+def _run_measurement_or_emit(args: argparse.Namespace, roots, targets,
+                             recipe, probe_keys, baseline_failures,
+                             intolerant_config
+                             ) -> "tuple[dict | None, str | None, dict | None]":
+    """run_measurement 调用 + MeasurementError 信封（原主体 try 块搬移）。
+    返回 (report, attribution_out, error)：error 非 None 即调用方 `_emit`
+    后终止。"""
+    from .measurement.orchestrator import MeasurementError, run_measurement
+
     test_attribution, attribution_out, attribution_causal = (
         _attribution_args(args))
     try:
@@ -2321,32 +2292,125 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
             gherkin_adaptive=bool(
                 getattr(args, "gherkin_adaptive", False)))
     except MeasurementError as e:
-        return _emit({"tool": "measure.run", "ok": False,
-                      "summary": {"error": str(e), "measurement_error": True},
-                      "failures": [{"reason": f"measurement_error: {e}"}]})
-    out_path = _P(args.out)
+        return None, None, (
+            {"tool": "measure.run", "ok": False,
+             "summary": {"error": str(e), "measurement_error": True},
+             "failures": [{"reason": f"measurement_error: {e}"}]})
+    return report, attribution_out, None
+
+
+def _write_measurement_report(report: dict, out_path) -> "dict | None":
+    """§SPEC-007 同类收口：测量报告写失败具名信封（带目标路径与原因）；
+    自动建父目录的既有行为不变，建目录与写两步的 OSError 都收口
+    （Atlas 复核 R1：父目录建不出来时不再裸抛）。"""
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(_json.dumps(report, ensure_ascii=False, indent=2),
+        out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2),
                             encoding="utf-8")
     except OSError as e:
-        # §SPEC-007 同类收口：测量报告写失败具名信封（带目标路径与原因）；
-        # 自动建父目录的既有行为不变，建目录与写两步的 OSError 都收口
-        # （Atlas 复核 R1：父目录建不出来时不再裸抛）。
-        return _emit(_error_envelope(
+        return _error_envelope(
             "measure.run",
-            f"measurement report write failed: {out_path}: {e}"))
+            f"measurement report write failed: {out_path}: {e}")
+    return None
+
+
+def _disclose_dual_arm_unmeasurable(report: dict) -> None:
+    """SEE-1667 D-001：union 未认证但产物可用——stderr 列不可测文件与
+    原因（机器信封 stdout 契约不变）。"""
+    for u in (report.get("union") or {}).get("unmeasurable") or []:
+        print(f"measure: unmeasurable file {u.get('file')}: "
+              f"{u.get('reason')}", file=sys.stderr)
+
+
+def _measure_run_targets(args: argparse.Namespace) -> "tuple[list, list, dict | None]":
+    """roots/targets 解析（原 cmd_measure_run 中段搬移）。返回
+    (roots, targets, error)：error 非 None 即调用方 `_emit` 后终止。"""
+    roots = [Path(r) for r in args.roots]
+    targets = _gd_targets_under_roots(roots)
+    if not targets:
+        return None, None, (
+            {"tool": "measure.run", "ok": False,
+             "summary": {"error": "no .gd targets under roots"},
+             "failures": [{"reason": "no .gd targets"}]})
+    return roots, targets, None
+
+
+def _measure_run_inputs(args: argparse.Namespace) -> "tuple[list | None, object, object, dict | None]":
+    """probe_keys 归一 + `--baseline-failures` / `--intolerant-tests`
+    装载（原中段搬移）。返回 (probe_keys, baseline_failures,
+    intolerant_config, error)：error 非 None 即调用方 `_emit` 后终止。"""
+    probe_keys = (args.gherkin_probe_keys or None)
+    if probe_keys:
+        probe_keys = [k.strip() for k in probe_keys.split(",") if k.strip()]
+    _bf_err, baseline_failures = _load_baseline_failures(
+        getattr(args, "baseline_failures", None))
+    if _bf_err is not None:
+        return None, None, None, _bf_err
+    _it_err, intolerant_config = _load_intolerant_config(
+        getattr(args, "intolerant_tests", None))
+    if _it_err is not None:
+        return None, None, None, _it_err
+    return probe_keys, baseline_failures, intolerant_config, None
+
+
+def _measure_run_launch_ready(args: argparse.Namespace) -> "int | None":
+    """§SPEC-075/076：拉起任何 Godot 子进程前校验解析结果——不可用即
+    领域错误；随后 bootstrap 导入桩。"""
+    godot_cmd, godot_ok, godot_reason = _godot_bin_ready(
+        Path(args.project_root))
+    if not godot_ok:
+        return _emit_godot_unavailable("measure.run", godot_cmd, godot_reason)
+    return _bootstrap_import_or_contract("measure.run", args)
+
+
+def cmd_measure_run(args: argparse.Namespace) -> int:
+    import time as _time
+
+    from pathlib import Path as _P
+
+    run_started = _time.time()
+    # SEE-1623 M4：负 timeout 此前被接受（两臂瞬间超时）——用法层即拒。
+    _num_err = _measure_timeout_arg_error(args)
+    if _num_err is not None:
+        return _usage_exit(_num_err)
+    rc = _apply_godot_bin_or_contract("measure.run", args)
+    if rc is not None:
+        return rc
+
+    recipe, recipe_err = _load_run_recipe(args)
+    if recipe_err is not None:
+        return _emit(recipe_err)
+    # §SPEC-019：recipe 校验（输入契约）先于项目根解析，保持既有错误优先级。
+    rc = _resolve_project_root_or_contract(
+        "measure.run", args, target=(args.roots[0] if args.roots else None))
+    if rc is not None:
+        return rc
+    roots, targets, targets_err = _measure_run_targets(args)
+    if targets_err is not None:
+        return _emit(targets_err)
+    probe_keys, baseline_failures, intolerant_config, inputs_err = (
+        _measure_run_inputs(args))
+    if inputs_err is not None:
+        return _emit(inputs_err)
+    rc = _measure_run_launch_ready(args)
+    if rc is not None:
+        return rc
+    report, attribution_out, meas_err = _run_measurement_or_emit(
+        args, roots, targets, recipe, probe_keys, baseline_failures,
+        intolerant_config)
+    if meas_err is not None:
+        return _emit(meas_err)
+    out_path = _P(args.out)
+    write_err = _write_measurement_report(report, out_path)
+    if write_err is not None:
+        return _emit(write_err)
     attribution_usable = _attribution_usable(
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
                                        attribution_usable)
     if ok and summary.get("exit_semantics") == \
             "artifacts_usable_union_uncertified_dual_arm":
-        # SEE-1667 D-001：union 未认证但产物可用——stderr 列不可测文件与
-        # 原因（机器信封 stdout 契约不变）。
-        for u in (report.get("union") or {}).get("unmeasurable") or []:
-            print(f"measure: unmeasurable file {u.get('file')}: "
-                  f"{u.get('reason')}", file=sys.stderr)
+        _disclose_dual_arm_unmeasurable(report)
     return _emit({"tool": "measure.run", "ok": ok, "summary": summary,
                   "failures": ([] if ok else
                                [{"reason": "union invalid or arms invalid"}])})

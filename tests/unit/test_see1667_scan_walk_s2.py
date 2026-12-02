@@ -109,3 +109,26 @@ def test_suffix_mismatched_symlink_not_accounted(tmp_path, capsys):
         assert doc["summary"]["unparseable"] == 0
     finally:
         os.chmod(secret, 0o644)
+
+
+def test_parity_symlink_loop_accounted_single_json(tmp_path, capsys):
+    """探针 r3 E1：.gd 符号链接成环 → parity 单 JSON、零 traceback、
+    记账（read_error），不再裸 RuntimeError: Symlink loop。"""
+    (tmp_path / "node.gd").write_text(
+        "extends Node\nfunc f() -> void:\n\tget_tree()\n", encoding="utf-8")
+    (tmp_path / "a.gd").symlink_to(tmp_path / "b.gd")
+    (tmp_path / "b.gd").symlink_to(tmp_path / "a.gd")
+    report = tmp_path / "parity.json"
+    rc = cli_main(["measure", "parity", str(tmp_path),
+                   "--project-root", str(tmp_path),
+                   "--report", str(report)])
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
+    assert rc == 0
+    assert doc["ok"] is True
+    assert "Traceback" not in captured.err
+    loop_rows = [f for f in doc["files"] if f["file"].endswith(
+        ("a.gd", "b.gd"))]
+    assert loop_rows, "环符号链接必须记账"
+    assert all(f["parse"] == "read_error" for f in loop_rows)
+    assert doc["summary"]["read_error"] >= 2

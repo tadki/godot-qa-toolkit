@@ -194,7 +194,7 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[ArchViolation], list[di
             files, unreadable = iter_files(p, (".gd",))
             for d, reason in unreadable:
                 unparseable.append({"file": str(d),
-                                    "reason": f"unreadable dir: {reason}"})
+                                    "reason": reason})
         else:
             files = [p]
         for f in files:

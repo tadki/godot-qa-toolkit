@@ -179,7 +179,10 @@ def intolerance_declaration_draft(new_pairs: list) -> dict:
     orchestrator._parse_intolerant_config 的行形 name/reason/script 同构）。
     原样落盘再经 --intolerant-tests 传回即装载通过（修前两处中断草稿都是
     裸列表且行形含 "test" 键，装载器按「must be an object」/缺 name 拒）。
-    唯一构造出处：_intolerance_annex 与 _build_gate_fail_reason 共用。"""
+    唯一草稿构造出处：全量建图腿与增量刷新腿两条中断路径共用——经
+    `_intolerance_draft_annex` 格式化后分别由 `_intolerance_annex` 与
+    `_build_gate_fail_reason` 附加到各自的中断消息（复核第四批 U1：
+    两条路径各恰一份草稿 + 三处置选项）。"""
     return {
         "tests": [{"script": p.split("::", 1)[0],
                    "name": p.split("::", 1)[1],
@@ -192,22 +195,15 @@ def intolerance_declaration_draft(new_pairs: list) -> dict:
     }
 
 
-def _intolerance_annex(gate: str, report_data: dict) -> str:
-    """§SPEC-PREFLIGHT×PLANFIRST steer：new-failure 中断报告——从
-    measurement report 原始 gut_full 臂提取新增失败，归类
-    suspected_instrumentation_intolerance，附证据与 --intolerant-tests
-    声明草稿（文档形态，可直接保存使用）与三处置选项。"""
-    if "new failures" not in gate:
-        return gate
-    arms = report_data.get("arms") or []
-    newp = ((arms[0].get("test_failures") or {}).get("new_pairs")
-            if arms and isinstance(arms[0], dict) else None) or []
-    if not newp:
-        return gate
-    draft = intolerance_declaration_draft(newp)
-    return (gate
-            + f" | classification=suspected_instrumentation_intolerance "
-            f"({len(newp)} pair(s)): " + "; ".join(newp)
+def _intolerance_draft_annex(new_pairs: list) -> str:
+    """共用的「分类 + 证据 + 声明草稿 + 三处置选项」中断消息后缀
+    （SEE-1667 §SPEC-016(4)，复核第四批目标1）：全量建图腿（经
+    `_intolerance_annex`）与增量刷新腿（`validate_refresh` 直用
+    `_build_gate_fail_reason`）两条中断路径各带恰一份——修前刷新路径
+    既无草稿也无处置选项。"""
+    draft = intolerance_declaration_draft(new_pairs)
+    return (" | classification=suspected_instrumentation_intolerance "
+            f"({len(new_pairs)} pair(s)): " + "; ".join(new_pairs)
             + " | evidence: passes uninstrumented baseline, fails "
             "instrumented run | declaration draft for --intolerant-tests: "
             + json.dumps(draft, ensure_ascii=False)
@@ -215,6 +211,20 @@ def _intolerance_annex(gate: str, report_data: dict) -> str:
             "with --intolerant-tests; (b) investigate instrumentation "
             "defect; (c) explicit partial continue — "
             "GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE=1")
+
+
+def _intolerance_annex(gate: str, report_data: dict) -> str:
+    """§SPEC-PREFLIGHT×PLANFIRST steer：new-failure 中断报告——从
+    measurement report 原始 gut_full 臂提取新增失败，经共用格式化函数
+    `_intolerance_draft_annex` 附加分类、证据、声明草稿与三处置选项。"""
+    if "new failures" not in gate:
+        return gate
+    arms = report_data.get("arms") or []
+    newp = ((arms[0].get("test_failures") or {}).get("new_pairs")
+            if arms and isinstance(arms[0], dict) else None) or []
+    if not newp:
+        return gate
+    return gate + _intolerance_draft_annex(newp)
 
 
 _GATE_EVIDENCE_KEYS = ("new_pairs", "baseline_absorbed", "shard_timeouts",
@@ -234,10 +244,15 @@ def _gate_evidence_summary(gut: dict) -> str:
     return " — evidence: " + "; ".join(parts)
 
 
-def _build_gate_fail_reason(doc: dict) -> str | None:
+def _build_gate_fail_reason(doc: dict, *, annex: bool = True) -> str | None:
     """S6.3 构建侧臂可用门（§SPEC-060a）：生成/增量的产物要求 gut_full
     臂 state==valid——方案 A 后基线吸收使 state 成为「既有失败已吸收、
     零新增」的权威判据；新增失败仍 invalid → 拒绝交付该产物。
+
+    annex=True（缺省）时消息经共用格式化函数携带文档形态草稿与三处置
+    选项（增量刷新腿 `validate_refresh` 直用此缺省）；全量建图腿传
+    annex=False 由 `_intolerance_annex` 融合后单点附加（复核第四批
+    目标1：两条路径各恰一份）。
 
     消费侧 `arms_valid`（执行完整性证据）保持原语义不动——SEE-1587 D3
     回归防护与旧产物可用性不因本门收紧。"""
@@ -252,18 +267,16 @@ def _build_gate_fail_reason(doc: dict) -> str | None:
         base += _gate_evidence_summary(gut)
         if reason == "new_failures":
             base += " — new failures gate the build (§SPEC-060a)"
-        # §SPEC-PREFLIGHT×PLANFIRST：新增失败归类疑似插桩不耐受——中断
-        # 报告附具名清单；声明草稿由 _intolerance_annex 单点附加（文档
-        # 形态，SEE-1667 §SPEC-016(4)——此处不再重复一份裸列表草稿）
+        # §SPEC-PREFLIGHT×PLANFIRST：新增失败归类疑似插桩不耐受——经共用
+        # 格式化函数附加分类、证据、文档形态草稿与三处置选项（SEE-1667
+        # §SPEC-016(4) 复核第四批目标1：增量刷新腿的中断消息与全量建图腿
+        # 各带恰一份草稿 + 处置选项）。全量建图腿传 annex=False，由
+        # `_intolerance_annex` 融合后单点附加。
         arms = doc.get("arms") or {}
         newp = ((arms.get("gut_full") or {}).get("test_failures")
                 or {}).get("new_pairs") or []
-        if newp and "new_failures" in base:
-            base += (
-                " | classification=suspected_instrumentation_intolerance "
-                f"({len(newp)} pair(s)): " + "; ".join(newp)
-                + " | evidence: passes uninstrumented baseline, fails "
-                "instrumented run")
+        if newp and "new_failures" in base and annex:
+            base += _intolerance_draft_annex(newp)
         return base
     return None
 
@@ -452,11 +465,11 @@ def _ensure_generate(root: str, out: str, files: list[str],
                 raise MutationSelectionError(
                     "fail_on_red_baseline: refusing to install auto-built "
                     f"attribution map — red evidence: {sorted(red_bits)}")
-        gate = _build_gate_fail_reason(doc)
+        gate = _build_gate_fail_reason(doc, annex=False)
         if gate is not None:
             # §SPEC-PREFLIGHT×PLANFIRST steer：新增失败的中断报告从
             # measurement 返回的原始臂结果提取（映射 doc 的 arms 投影
-            # 不含 test_failures）——具名清单 + 声明草稿
+            # 不含 test_failures）——annex 单点附加分类/草稿/选项
             gate = _intolerance_annex(
                 gate, measurement if isinstance(measurement, dict) else {})
             raise MutationSelectionError(

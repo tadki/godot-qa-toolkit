@@ -93,10 +93,11 @@ def test_reconciliation_failed_reason():
 def test_gate_message_carries_reason_and_evidence():
     """map 构建拒绝时细分原因 + 证据摘要一并带出（truth_select 侧）。
 
-    SEE-1667 §SPEC-016(4)：声明草稿由 `_intolerance_annex` 单点附加
-    （文档形态对象），`_build_gate_fail_reason` 只带 reason/证据/分类——
-    修前两处各带一份裸列表草稿（融合即重复），经生产链（base → annex）
-    的完整中断消息仍恰含一份 '--intolerant-tests' 草稿。"""
+    SEE-1667 §SPEC-016(4)（复核第四批目标1）：两条中断路径的完整消息都
+    恰含一份「分类 + 证据 + 文档形态草稿 + 三处置选项」——全量建图腿
+    经 base（分类/证据）→ annex（草稿/选项）融合；增量刷新腿由
+    `validate_refresh` 直用 `_build_gate_fail_reason`（草稿/选项随共用
+    格式化函数在场）。修前刷新路径既无草稿也无处置选项。"""
     from godot_qa_toolkit.mutation.truth_select import _build_gate_fail_reason, \
         _intolerance_annex
     doc = {
@@ -110,14 +111,24 @@ def test_gate_message_carries_reason_and_evidence():
         "arms": {"gut_full": {"test_failures": {"new_pairs": ["a.gd::t1"]}}},
     }
     measurement = {"arms": [{"test_failures": {"new_pairs": ["a.gd::t1"]}}]}
-    base = _build_gate_fail_reason(doc)
+
+    # 全量建图腿：base（分类/证据）→ annex 附加草稿/选项 → 恰一份
+    base = _build_gate_fail_reason(doc, annex=False)
     assert "new_failures" in base
     assert "new_pairs=['a.gd::t1']" in base
     assert "baseline_absorbed=3" in base
-    assert "--intolerant-tests" not in base  # 草稿不再在此重复
-    msg = _intolerance_annex(base, measurement)
-    assert "--intolerant-tests" in msg  # 声明草稿经 annex 恰带一份
-    assert msg.count('"name": "t1"') == 1  # 文档形态、单份
+    assert "declaration draft" not in base  # base 阶段无草稿
+    auto_msg = _intolerance_annex(base, measurement)
+    assert auto_msg.count("declaration draft for --intolerant-tests") == 1
+    assert auto_msg.count('"name": "t1"') == 1  # 文档形态、单份
+    assert "(a) confirm intolerance" in auto_msg  # 处置选项在场
+
+    # 增量刷新腿：validate_refresh 直用（草稿 + 处置选项恰一份）
+    refresh_msg = _build_gate_fail_reason(doc)
+    assert refresh_msg.count("declaration draft for --intolerant-tests") == 1
+    assert refresh_msg.count('"name": "t1"') == 1
+    assert "(a) confirm intolerance" in refresh_msg
+    assert '"coverage_limitations": []' in refresh_msg  # 文档形态
 
 
 def test_stage_keys_carry_prepare_phases():

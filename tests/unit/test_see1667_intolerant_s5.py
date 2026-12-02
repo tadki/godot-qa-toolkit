@@ -127,6 +127,28 @@ def test_dry_run_discloses_declaration(tmp_path, capsys):
     assert "intolerant" not in captured.err
 
 
+def test_dry_run_select_full_reason_accurate(tmp_path, capsys):
+    """复核第四批顺手项：dry-run --select full 且无地图时 reason 明写
+    「site preview 不消费声明」，不再错报成增量腿。"""
+    root = _toy_repo(tmp_path)
+    draft_path = tmp_path / "draft.json"
+    draft_path.write_text(json.dumps({
+        "tests": [{"name": "test_add", "script": "res://calc.gd",
+                   "reason": "r"}],
+        "coverage_limitations": [],
+    }), encoding="utf-8")
+    rc = cli_main(["mutation", "calc.gd", "--dry-run", "--select", "full",
+                   "--project-root", str(root),
+                   "--intolerant-tests", str(draft_path)])
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
+    assert rc == 0
+    ks = doc["summary"]["intolerant_tests"]
+    assert ks["effective"] is False
+    assert "select full" in ks["reason"]
+    assert "increment" not in ks["reason"]
+
+
 def test_env_switch_registered_for_process_restore():
     assert "GQT_MEASUREMENT_INTOLERANT_TESTS" in _CLI_PROC_ENV_KEYS
 

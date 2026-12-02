@@ -198,12 +198,9 @@ def _real_project(tmp_path: Path):
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
     engine_import_project,
-    gut_addon_src as _gut_addon_src,
     require_gut_addon_src,
     require_real_godot,
 )
-from tests.support.real_godot import gut_addon_src as gut_src_single  # noqa: F401
-
 
 
 @pytest.mark.real_godot

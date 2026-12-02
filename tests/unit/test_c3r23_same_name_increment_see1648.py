@@ -207,10 +207,6 @@ def test_merge_arm_same_name_edges_replaced_by_fresh_both():
 FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 
 
-from tests.support.real_godot import (  # SEE-1658 期A 单源
-    gut_addon_src as _gut_addon_src,
-    real_godot_bin as _real_godot_bin,
-)
 from tests.support.map_builders import (  # SEE-1658 S4 单源
     A_IDENT,
     B_IDENT,

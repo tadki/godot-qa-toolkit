@@ -54,10 +54,8 @@ FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / \
 from tests.support.real_godot import (  # SEE-1658 期A 单源
     engine_import_project,
     gut_addon_src as _gut_addon_src,
-    real_godot_bin as _real_godot_bin,
 )
 from tests.support.real_godot import (
-    require_gut_addon_src,
     require_real_godot,
 )
 

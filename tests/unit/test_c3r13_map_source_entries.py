@@ -8,9 +8,7 @@ drift），run 期 refresh 调用数为 0；只设 GQT_GODOT_BIN 时也执行。
 """
 
 import json
-import os
 import shutil
-import sys
 
 from pathlib import Path
 

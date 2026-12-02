@@ -6,8 +6,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from tests.support.real_godot import (
     engine_import_project,
     gut_addon_src,

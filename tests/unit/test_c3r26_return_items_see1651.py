@@ -20,7 +20,6 @@ require_real_godot 具名失败（不 skip）。
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -84,8 +83,6 @@ def test_matrix_content_change_test_body_form_real_godot(tmp_path,
     """真机（主流形态）：消费发生在 **test 体内**（script 车道为空）→
     改内容触发增量 → rerun 必含触达测试（D1 修复前 rerun 为空、假
     新鲜）。夹具断言基线 script 车道为空，不用 before_all 造形态。"""
-    import shutil
-
     root = _v1._build_same_name_project(tmp_path / "r26-content")
     (root / "data.tres").write_text(VALID_TRES, encoding="utf-8")
     (root / "prod_user.gd").write_text(

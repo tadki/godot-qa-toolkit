@@ -191,6 +191,52 @@ def test_multi_key_precise_selection_disclosed_in_summary(tmp_path, monkeypatch,
     assert "precise key selection" in capsys.readouterr().err
 
 
+def test_mutate_channel_precise_disclosure_on_stderr(tmp_path, monkeypatch,
+                                                     capsys):
+    """mutate 通道同一披露出处：run_mutate 精确选跑形态 stderr 一行具名
+    披露（与 run 通道共用 print_key_selection_notice 文案单点）。"""
+    project = _make_project(tmp_path)
+    feature_with_then = """\
+Feature: M
+  Scenario Outline: s
+    Then hp is <left>
+    # types: <hp>:int, <left>:numeric
+    Examples:
+      | hp | left |
+      | 10 | 7    |
+"""
+    feats = project / "addons" / "gqt_gherkin" / "features"
+    for name in ("demo", "second"):
+        f = feats / f"{name}.feature"
+        f.write_text(feature_with_then, encoding="utf-8")
+        clean = name != "second"
+        from godot_qa_toolkit.gherkin.compile import compile_feature
+
+        from gherkin_fixtures import ensure_addon_metadata  # noqa: F401
+        suite, error = compile_feature(f, project, write=True, clean=clean)
+        assert error is None
+    from godot_qa_toolkit.gherkin import mutate_runner as mr
+
+    def fake_run(*a, **k):
+        argv_s = " ".join(str(x) for x in (a[0] if a else []))
+        if "validator.gd" in argv_s:
+            from gherkin_fixtures import fake_validator_process
+            return fake_validator_process()
+
+        class R:
+            returncode = 0
+            stdout = f"{DEMO_HEADER}\n* test_probe_000_00\n"
+            stderr = ""
+        return R()
+
+    monkeypatch.setattr(mr.subprocess, "run", fake_run)
+    monkeypatch.setattr(mr, "run_validator_preflight",
+                        lambda root, **k: {"ok": True})
+    result = mr.run_mutate(project, "demo")
+    assert result["summary"]["key_selection"]["mode"] == "precise"
+    assert "precise key selection" in capsys.readouterr().err
+
+
 def test_single_key_whole_dir_form_no_new_summary_key(tmp_path, monkeypatch):
     project = _make_project(tmp_path)
     from godot_qa_toolkit.gherkin.compile import compile_feature

@@ -119,6 +119,26 @@ def test_worker_inject_reused_carries_certificate():
     assert r["failures"] == [], "killed reuse must not re-enter failures"
 
 
+def test_worker_inject_reused_without_certificate_counts_omitted():
+    """worker 注入通道的非零 omitted 样例：复用 killed 条目缺 killed_by
+    证书时 killed_cert_omitted 计 1，且不进 killed_by_certificates。"""
+    from godot_qa_toolkit.mutation.executor import _inject_reused
+
+    m = _mutant(3)
+    entry = {"verdict": "killed", "reason": "new failures"}
+    ctx = {"plan": type("P", (), {"reused": {"calc.gd#func:add#3": entry}})(),
+           "mutants": [m], "src": "func add():\n\tpass\n"}
+    r = {"summary": {"mutants": 0, "killed": 0, "survived": 0, "timeout": 0,
+                     "run_errors": 0, "suspect": 0},
+         "failures": []}
+    _inject_reused(r, ctx)
+    s = r["summary"]
+    assert s["killed"] == 1
+    assert s.get("killed_cert_omitted") == 1
+    assert "killed_by_certificates" not in s
+    assert r["failures"] == []
+
+
 def test_killed_cert_omitted_disclosed_when_missing():
     m = _mutant(3)
     rec = _mutant_record(m, "killed", "new failures",

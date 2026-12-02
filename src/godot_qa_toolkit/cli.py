@@ -187,12 +187,38 @@ def _git_diff_targets(root: str) -> list[str]:
             return False
         return not (parts and parts[0] == "addons")
 
+    # SEE-1667 R-BUG-7：派生目标按项目自己的 scope 分类过滤（classify
+    # 的生产宇宙，Zero discovery——不做路径推断）。测试类/非生产 .gd
+    # 不是变异目标：宇宙门按构造不可能把它们纳入，留着只会以
+    # target_not_in_map_universe 的「refresh the map」假指引收场。
+    from .measurement.classify import ScopeError, gd_universe
+    try:
+        universe = set(gd_universe(root))
+    except ScopeError as e:
+        raise ValueError(
+            f"scope rules unreadable under {root}: {e}") from e
+
     files: list[str] = []
+    skipped: list[str] = []
     for name in sorted(dict.fromkeys(names)):
-        if (name.endswith(".gd") and _in_scope(name)
-                and (Path(root) / name).is_file() and name not in files):
+        if not (name.endswith(".gd") and _in_scope(name)
+                and (Path(root) / name).is_file()):
+            continue
+        if f"res://{name}" not in universe:
+            skipped.append(name)
+            continue
+        if name not in files:
             files.append(name)
+    if skipped:
+        print(f"mutation: skipped non-production changed files (outside "
+              f"the scope universe): {skipped}", file=sys.stderr)
     if not files:
+        if skipped:
+            raise ValueError(
+                "no mutation targets from git diff HEAD — changed .gd "
+                "files are all outside the production scope universe "
+                f"(tests/non-production): skipped={skipped}; pass "
+                "production files explicitly")
         raise ValueError(
             "no changed .gd files from git diff HEAD (nothing to mutate); "
             "pass files explicitly")

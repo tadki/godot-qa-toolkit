@@ -78,8 +78,15 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
             gd_files, unreadable_gd = iter_files(p, (".gd",))
             py_files, unreadable_py = iter_files(p, (".py",))
             files = gd_files + py_files
+            # 复核第二批 S1：同一不可读目录只记一次（两个后缀趟共用枚举，
+            # 目录记账按路径去重）。
+            seen_unreadable: set[str] = set()
             for d, reason in unreadable_gd + unreadable_py:
-                unparseable.append({"file": str(d),
+                key = str(d)
+                if key in seen_unreadable:
+                    continue
+                seen_unreadable.add(key)
+                unparseable.append({"file": key,
                                     "reason": f"unreadable dir: {reason}"})
         else:
             files = [p]

@@ -955,10 +955,9 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
     return None
 
 
-def cmd_mutation(args: argparse.Namespace) -> int:
-    from .mutation.inject import detect_binary_kind
-    from .mutation.map_contract import MapContractError
-
+def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
+    """cmd_mutation 入口即拒段：数值参数校验、--check-baseline 单点
+    env、--intolerant-tests 入口接线与校验（原头段整体搬移）。"""
     # SEE-1623 M4：数值参数校验前置（budget 0/负数此前静默假绿、负
     # timeout 瞬间超时、--lines 非法形态泄露 Python 异常）——dry-run 与
     # 真实运行同样即拒（§SPEC-002 非法参数 dry-run 即拒同源达成）。
@@ -986,7 +985,55 @@ def cmd_mutation(args: argparse.Namespace) -> int:
         args._intolerant_declared = sum(
             len(it_cfg.get(k) or [])
             for k in ("tests", "gherkin_scenarios", "coverage_limitations"))
+    return None
 
+
+def _mutation_failure_envelope(args: argparse.Namespace, e) -> dict:
+    """FileNotFoundError / ValueError 共用信封——多文件场景报全部输入
+    （仅报 files[0] 会误导为只缺第一个——LOW-6）。"""
+    return {
+        "tool": "mutation",
+        "ok": False,
+        "summary": {"files": args.files, "error": str(e)},
+        "failures": [{"reason": str(e)}],
+    }
+
+
+def _mutation_intolerant_disclosure(result: dict, led: dict,
+                                    args: argparse.Namespace) -> None:
+    """SEE-1667 §SPEC-016(3)：具名披露声明数/生效数/原因——全量建图腿
+    消费声明（effective=true）；增量/续新腿明写未生效及原因（dry-run
+    的披露在 _plan_gate_mutation 的 plan_only 早退内，此处非 dry-run）。"""
+    it_flag = getattr(args, "intolerant_tests", None)
+    if it_flag:
+        declared = getattr(args, "_intolerant_declared", 0)
+        built = any(e.get("action") in ("generate", "rebuild")
+                    for e in led["events"])
+        if getattr(args, "dry_run", False):
+            effective, reason = False, (
+                "declaration is not consumed by the --select full site "
+                "preview (no map build in dry-run)")
+        elif built:
+            effective, reason = True, (
+                "consumed by the attribution map full-build leg "
+                "(auto map-build)")
+        else:
+            effective, reason = False, (
+                "this run reused/renewed the map via increment legs — "
+                "only the full map-build leg consumes the declaration")
+        result.setdefault("summary", {})["intolerant_tests"] = {
+            "declared": declared, "effective": effective, "reason": reason}
+        print(f"mutation: --intolerant-tests declared={declared} "
+              f"effective={effective} ({reason})", file=sys.stderr)
+
+
+def cmd_mutation(args: argparse.Namespace) -> int:
+    from .mutation.inject import detect_binary_kind
+    from .mutation.map_contract import MapContractError
+
+    rc = _mutation_entry_gates(args)
+    if rc is not None:
+        return rc
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
     # _apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
     # 判定结果即可（平台分支与 key 二进制成分共用判定）。
@@ -1041,48 +1088,14 @@ def cmd_mutation(args: argparse.Namespace) -> int:
                       "summary": {"error": str(e)},
                       "failures": [{"reason": str(e)}]})
     except FileNotFoundError as e:
-        result = {
-            "tool": "mutation",
-            "ok": False,
-            # 多文件场景报全部输入（仅报 files[0] 会误导为只缺第一个——LOW-6）
-            "summary": {"files": args.files, "error": str(e)},
-            "failures": [{"reason": str(e)}],
-        }
+        result = _mutation_failure_envelope(args, e)
     except ValueError as e:
         # §SPEC-1420-11：单点寻址无命中（源码漂移/越界行）= 显式错误契约
-        result = {
-            "tool": "mutation",
-            "ok": False,
-            "summary": {"files": args.files, "error": str(e)},
-            "failures": [{"reason": str(e)}],
-        }
+        result = _mutation_failure_envelope(args, e)
     led = _truth.ledger()
     if led["events"]:
         result.setdefault("summary", {})["attribution"] = led
-    # SEE-1667 §SPEC-016(3)：具名披露声明数/生效数/原因——全量建图腿
-    # 消费声明（effective=true）；增量/续新腿明写未生效及原因（dry-run
-    # 的披露在 _plan_gate_mutation 的 plan_only 早退内，此处非 dry-run）。
-    it_flag = getattr(args, "intolerant_tests", None)
-    if it_flag:
-        declared = getattr(args, "_intolerant_declared", 0)
-        built = any(e.get("action") in ("generate", "rebuild")
-                    for e in led["events"])
-        if getattr(args, "dry_run", False):
-            effective, reason = False, (
-                "declaration is not consumed by the --select full site "
-                "preview (no map build in dry-run)")
-        elif built:
-            effective, reason = True, (
-                "consumed by the attribution map full-build leg "
-                "(auto map-build)")
-        else:
-            effective, reason = False, (
-                "this run reused/renewed the map via increment legs — "
-                "only the full map-build leg consumes the declaration")
-        result.setdefault("summary", {})["intolerant_tests"] = {
-            "declared": declared, "effective": effective, "reason": reason}
-        print(f"mutation: --intolerant-tests declared={declared} "
-              f"effective={effective} ({reason})", file=sys.stderr)
+    _mutation_intolerant_disclosure(result, led, args)
     return _emit(result)
 
 

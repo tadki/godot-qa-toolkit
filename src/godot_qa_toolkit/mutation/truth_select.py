@@ -180,9 +180,10 @@ def intolerance_declaration_draft(new_pairs: list) -> dict:
     原样落盘再经 --intolerant-tests 传回即装载通过（修前两处中断草稿都是
     裸列表且行形含 "test" 键，装载器按「must be an object」/缺 name 拒）。
     唯一草稿构造出处：全量建图腿与增量刷新腿两条中断路径共用——经
-    `_intolerance_draft_annex` 格式化后分别由 `_intolerance_annex` 与
-    `_build_gate_fail_reason` 附加到各自的中断消息（复核第四批 U1：
-    两条路径各恰一份草稿 + 三处置选项）。"""
+    `_intolerance_draft_annex` 格式化后分别附加（全量建图腿由
+    `_intolerance_annex` 融合；增量刷新腿 `validate_refresh` 直用
+    `_build_gate_fail_reason` 缺省形态）——两条路径各恰一份草稿 +
+    三处置选项。"""
     return {
         "tests": [{"script": p.split("::", 1)[0],
                    "name": p.split("::", 1)[1],

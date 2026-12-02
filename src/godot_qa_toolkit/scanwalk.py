@@ -65,10 +65,12 @@ def iter_files(root: Path, suffixes: "tuple[str, ...]") -> Unreadable:
                 elif entry.is_file() and entry.name.endswith(suffixes):
                     out.append(entry)
             except OSError as e:
-                # 复核第四批顺手项：文案按条目类型区分（dir vs 条目）
-                kind = "dir" if entry.is_dir() else "entry"
+                # 复核第五批目标1：处理器内不得再 stat 条目（entry.is_dir()
+                # 会对同一 PermissionError 重抛——可读不可进入目录下条目
+                # 的 stat 全部 EACCES）——文案统一 entry，类型区分交由
+                # iterdir 失败侧的 "unreadable dir" 标签。
                 unreadable.append(
-                    (entry, f"unreadable {kind}: {type(e).__name__}: {e}"))
+                    (entry, f"unreadable entry: {type(e).__name__}: {e}"))
 
     _walk(root)
     return out, unreadable

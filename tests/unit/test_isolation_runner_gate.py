@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.ci.isolation_runner import (
+    aggregate_order_docs,
     aggregate_standalone,
     build_slice,
     classify_run_error,
@@ -22,6 +23,7 @@ from tests.ci.isolation_runner import (
     junit_nodeid,
     order_diff_summary,
     parse_junit_red_set,
+    run_root_refusal,
     shim_script_text,
 )
 
@@ -188,3 +190,63 @@ def test_shim_script_carries_exec_marker_and_ledger_line():
     assert "GQT_ENGINE_LEDGER" not in text \
         and "GQT_ENGINE_REAL_GODOT" not in text
     assert text.lstrip().startswith("#!") and "exec " in text.splitlines()[-1]
+
+
+def test_run_root_refusal_covers_both_containment_directions():
+    """复核 F1：run_root 与 project_root 任一方向包含（或相等）都必须
+    REFUSAL——project 在 run_root 之内时 provision 的 rmtree 会连项目
+    副本一起删掉；两者不相交时放行（/tmp 前置由调用方另行把关）。
+    注意按 Path 祖先语义判定：/tmp/gate 与 /tmp/gate-run 只是字符串
+    前缀相交，不是包含关系，必须放行。"""
+    run = Path("/tmp/gate-run")
+    proj_in_run = Path("/tmp/gate-run/proj")
+    proj_contains_run = Path("/tmp")
+    string_prefix_not_ancestor = Path("/tmp/gate")
+    other = Path("/tmp/other-tree")
+    assert run_root_refusal(run, run) is not None
+    assert run_root_refusal(run, proj_in_run) is not None
+    assert run_root_refusal(proj_contains_run, run) is not None
+    assert run_root_refusal(run, other) is None
+    assert run_root_refusal(string_prefix_not_ancestor, run) is None
+
+
+def test_aggregate_standalone_counts_not_collected(tmp_path):
+    """复核 F2：standalone 汇总必须把 collected=false 计入 not_collected
+    （该 nodeid 未出现在 junit 执行面 = 理论假绿通道）。"""
+    all_nodeids = ["tests/a.py::t1", "tests/a.py::t2"]
+    (tmp_path / "shard0.json").write_text(json.dumps({"records": [
+        {"nodeid": "tests/a.py::t1", "red": [], "run_error": None,
+         "timeout": False, "collected": False},
+        {"nodeid": "tests/a.py::t2", "red": [], "run_error": None,
+         "timeout": False, "collected": True}]}), encoding="utf-8")
+    doc, err = aggregate_standalone(all_nodeids,
+                                    sorted(tmp_path.glob("shard*.json")))
+    assert err is None
+    assert doc["summary"]["not_collected"] == 1
+    assert doc["not_collected_list"] == ["tests/a.py::t1"]
+
+
+def test_aggregate_order_counts_not_collected():
+    """复核 F2：order 汇总必须把 collected=false 计入 not_collected 并
+    覆盖四轮；全收集时为 0。"""
+    nid_a = "tests/a.py::t1"
+    nid_b = "tests/a.py::t2"
+    shards = []
+    for round_name in ("forward1", "forward2", "reverse1", "reverse2"):
+        shards.append({"round": round_name, "red": [], "red_pairs": [],
+                       "executed": [nid_a],
+                       "run_errors": [], "g5_violations": [],
+                       "g4_violations": [],
+                       "records": [
+                           {"round": round_name, "nodeid": nid_a,
+                            "red": False, "collected": True},
+                           {"round": round_name, "nodeid": nid_b,
+                            "red": False, "collected": round_name
+                            == "forward1"}]})
+    doc, err = aggregate_order_docs(shards, [nid_a, nid_b])
+    assert err is None
+    assert doc["summary"]["not_collected"] == 3, doc["summary"]
+    doc2, err2 = aggregate_order_docs(
+        [dict(s, records=[dict(r, collected=True) for r in s["records"]])
+         for s in shards], [nid_a, nid_b])
+    assert err2 is None and doc2["summary"]["not_collected"] == 0

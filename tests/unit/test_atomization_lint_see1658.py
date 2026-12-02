@@ -774,3 +774,95 @@ def test_s5_alias_fixpoint_multi_round_named():
     tree = ast.parse(single)
     offenders = _s5_offenders([("probe", Path("/tmp/probe.py"), tree)])
     assert len(offenders) == 1, offenders
+
+
+def test_s3_same_conftest_redefinition_effective_named():
+    """S3 同一 conftest 内同名夹具重复定义（§SPEC-028 rev15 第 2 轮）：
+    pytest 以**后定义覆盖**——先 function 后 module 时 module 生效（点名）；
+    先 module 后 function 时 function 生效（不点名）；同文件模块级定义
+    优先于类级；同一 conftest 的白名单真/假 shadow 也按生效定义判定。"""
+    # #1：同一 conftest 先 function、后 module → 点名 module
+    offenders = _s3_scan({
+        "tests/conftest.py": (
+            "import pytest\n\n\n"
+            "@pytest.fixture\ndef shared():\n    return 1\n\n\n"
+            "@pytest.fixture(scope='module')\n"
+            "def shared():\n    return 2\n"),
+        "tests/unit/test_user.py": (
+            _S3_MARK + "def test_uses(shared):\n"
+            "    assert shared is not None\n"),
+    })
+    assert len(offenders) == 1 and "scope=module" in offenders[0], offenders
+    # #2：同一 conftest 先 module、后 function → 不点名
+    offenders = _s3_scan({
+        "tests/conftest.py": (
+            "import pytest\n\n\n"
+            "@pytest.fixture(scope='module')\ndef shared():\n"
+            "    return 1\n\n\n"
+            "@pytest.fixture\ndef shared():\n    return 2\n"),
+        "tests/unit/test_user.py": (
+            _S3_MARK + "def test_uses(shared):\n"
+            "    assert shared is not None\n"),
+    })
+    assert offenders == [], offenders
+    # 同文件同名：模块级（module）优先于类级（function）→ 点名
+    offenders = _s3_scan({
+        "tests/unit/test_user.py": (
+            _S3_MARK + "@pytest.fixture(scope='module')\ndef shared():\n"
+            "    return 1\n\n\n"
+            "class TestGroup:\n"
+            "    @pytest.fixture\n"
+            "    def shared(self):\n        return 2\n\n\n"
+            "def test_uses(shared):\n    assert shared is not None\n"),
+    })
+    assert len(offenders) == 1 and "scope=module" in offenders[0], offenders
+    # 同一 conftest 白名单：真定义在前、假定义在后（假生效）→ 点名
+    prelude = ("import pytest\n\n"
+               "from tests.support.real_godot import "
+               "build_real_project_template\n\n\n")
+    real_def = ("@pytest.fixture(scope=\"module\")\n"
+                "def forms_template(tmp_path_factory):\n"
+                "    return build_real_project_template(\n"
+                "        tmp_path_factory.mktemp('t') / 'p', godot_bin='g')\n")
+    fake_def = ("@pytest.fixture(scope=\"module\")\n"
+                "def forms_template():\n    return {'fake': True}\n")
+    user = ("def test_uses(forms_template):\n"
+            "    assert forms_template is not None\n")
+    offenders = _s3_scan({
+        "tests/conftest.py": prelude + real_def + "\n\n" + fake_def,
+        "tests/unit/test_user.py": _S3_MARK + user,
+    })
+    assert len(offenders) == 1 and "forms_template" in offenders[0], offenders
+    # 同一 conftest 白名单：假定义在前、真定义在后（真生效）→ 不点名
+    offenders = _s3_scan({
+        "tests/conftest.py": prelude + fake_def + "\n\n" + real_def,
+        "tests/unit/test_user.py": _S3_MARK + user,
+    })
+    assert offenders == [], offenders
+
+
+def test_s3_same_conftest_autouse_redefinition_named():
+    """S3 同一 conftest 内 autouse 同名夹具重复定义：后定义覆盖的生效
+    定义非 function 才点名——先 function 后 module（module 生效）点名；
+    先 module 后 function（function 生效）不点名。"""
+    offenders = _s3_scan({
+        "tests/conftest.py": (
+            "import pytest\n\n\n"
+            "@pytest.fixture(autouse=True)\ndef auto_x():\n    return 1\n\n\n"
+            "@pytest.fixture(autouse=True, scope='module')\n"
+            "def auto_x():\n    return 2\n"),
+        "tests/unit/test_user.py": _S3_MARK + "def test_uses():\n"
+        "    assert True\n",
+    })
+    assert len(offenders) == 1 and "auto_x" in offenders[0], offenders
+    assert "scope=module" in offenders[0], offenders
+    offenders = _s3_scan({
+        "tests/conftest.py": (
+            "import pytest\n\n\n"
+            "@pytest.fixture(autouse=True, scope='module')\n"
+            "def auto_x():\n    return 1\n\n\n"
+            "@pytest.fixture(autouse=True)\ndef auto_x():\n    return 2\n"),
+        "tests/unit/test_user.py": _S3_MARK + "def test_uses():\n"
+        "    assert True\n",
+    })
+    assert offenders == [], offenders

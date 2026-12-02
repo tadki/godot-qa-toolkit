@@ -266,6 +266,23 @@ _S3_ALLOW_NONFUNCTION_FIXTURES = {
 }
 
 
+def _fixture_defs_in_tree(tree) -> list:
+    """[(定义节点, 是否类级)]：模块级与类级夹具定义分开标记。
+
+    类级夹具不进模块级测试的可见面——同文件同名时模块级定义优先
+    （pytest 语义）。"""
+    out: list = []
+
+    def collect(stmts, class_level):
+        for st in stmts:
+            if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out.append((st, class_level))
+            elif isinstance(st, ast.ClassDef):
+                collect(st.body, True)
+    collect(tree.body, False)
+    return out
+
+
 def _fixture_registry(trees_by_rel) -> dict:
     """name → [entry]。定义在标记文件或 conftest 里都算（§SPEC-017 S3）。
 
@@ -274,12 +291,10 @@ def _fixture_registry(trees_by_rel) -> dict:
     autouse 标记单独记（autouse 夹具不进用例签名也会对标记用例生效）。
     同名夹具的多条定义全部保留——「实际生效定义」由 `_effective_fixture`
     按 pytest 语义解析（§SPEC-028 rev15），本表不预判谁生效。
-    entry 字段：scope / autouse / node / rel / tree。"""
+    entry 字段：scope / autouse / node / rel / tree / class_level。"""
     reg: dict = {}
     for rel, tree in trees_by_rel.items():
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
+        for node, class_level in _fixture_defs_in_tree(tree):
             for dec in node.decorator_list:
                 d = dec.func if isinstance(dec, ast.Call) else dec
                 if not (isinstance(d, ast.Attribute) and d.attr == "fixture"):
@@ -306,7 +321,7 @@ def _fixture_registry(trees_by_rel) -> dict:
                                 autouse = True
                 reg.setdefault(node.name, []).append(
                     {"scope": scope, "autouse": autouse, "node": node,
-                     "rel": rel, "tree": tree})
+                     "rel": rel, "tree": tree, "class_level": class_level})
     return reg
 
 
@@ -350,19 +365,26 @@ def _effective_fixture(name, consumer_rel, registry, allow_global=True):
     """pytest 实际生效定义（§SPEC-028 rev15）：
 
     1. 消费者所在文件内的同名定义——**后定义覆盖**（同文件多条取行号
-       最大者）；测试模块的定义优先于 conftest。
-    2. 否则最近的适用 conftest.py（同目录优先，逐级上溯）。
+       最大者），且模块级定义优先于类级（类夹具不进模块级可见面）；
+       测试模块的定义优先于 conftest。
+    2. 否则最近的适用 conftest.py（同目录优先，逐级上溯）；**同一
+       conftest 内多条同名定义同样后定义覆盖**（模块级优先于类级）。
     3. 否则（allow_global）注册面全域回退——兼容「夹具挪进 conftest」的
-       注入形态（既有门用例的负对照依赖此面）；autouse 不适用回退
-       （无关文件的 autouse 对消费者不生效）。
+       注入形态（既有门用例的负对照依赖此面）；按 (文件, 行号) 确定化。
+       autouse 不适用回退（无关文件的 autouse 对消费者不生效）。
     """
     entries = registry.get(name) or []
     if not entries:
         return None
     consumer = Path(consumer_rel)
+
+    def _order_key(e):
+        # 模块级优先（True > False），同组内后定义覆盖
+        return (not e.get("class_level"), e["node"].lineno)
+
     same = [e for e in entries if Path(e["rel"]) == consumer]
     if same:
-        return max(same, key=lambda e: e["node"].lineno)
+        return max(same, key=_order_key)
     best, best_depth = None, None
     for e in entries:
         depth = _conftest_depth(Path(e["rel"]), consumer)
@@ -370,6 +392,9 @@ def _effective_fixture(name, consumer_rel, registry, allow_global=True):
             continue
         if best is None or depth < best_depth:
             best, best_depth = e, depth
+        elif depth == best_depth and _order_key(e) > _order_key(best):
+            # 同一 conftest 内多条同名定义：后定义覆盖（pytest 语义）
+            best = e
     if best is not None:
         return best
     if not allow_global:
@@ -378,7 +403,8 @@ def _effective_fixture(name, consumer_rel, registry, allow_global=True):
              if Path(e["rel"]) != consumer
              and Path(e["rel"]).name != "conftest.py"]
     if other:
-        return max(other, key=lambda e: e["node"].lineno)
+        return max(other, key=lambda e: (Path(e["rel"]).as_posix(),
+                                         e["node"].lineno))
     return None
 
 

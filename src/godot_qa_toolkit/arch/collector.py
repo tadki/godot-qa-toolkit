@@ -186,7 +186,10 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[ArchViolation], list[di
     unparseable: list[dict] = []
     for root in paths:
         p = Path(root)
-        files = sorted(p.rglob("*.gd")) if p.is_dir() else [p]
+        # SEE-1667 A-BUG-09：扫描面与 complexity/parity 同源（scanwalk
+        # 剪枝隐藏目录与依赖目录）。
+        from ..scanwalk import iter_files
+        files = iter_files(p, (".gd",)) if p.is_dir() else [p]
         for f in files:
             v, error = collect_file(f)
             if error is not None:

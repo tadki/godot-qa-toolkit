@@ -2376,13 +2376,21 @@ def build_parser() -> argparse.ArgumentParser:
     v.set_defaults(func=cmd_measure_coverage)
 
     c = mssub.add_parser("complexity", help="cyclomatic complexity of .gd files with warn / fail thresholds")
-    c.add_argument("paths", nargs="+", help=".gd files or directories to scan")
+    c.add_argument("paths", nargs="+",
+                   help=".gd/.py files or directories to scan; under a "
+                        "directory, hidden and dependency directories "
+                        "(.venv, node_modules, .git, .godot, .qa-cache) "
+                        "are pruned")
     c.add_argument("--warn", type=int, default=10, help="warn threshold (default 10)")
     c.add_argument("--max", type=int, default=15, help="fail threshold (default 15)")
     c.set_defaults(func=cmd_measure_complexity)
 
     a = mssub.add_parser("arch", help="Pure Core architecture guard over .gd files")
-    a.add_argument("paths", nargs="+", help=".gd files or directories to scan")
+    a.add_argument("paths", nargs="+",
+                   help=".gd files or directories to scan; under a "
+                        "directory, hidden and dependency directories "
+                        "(.venv, node_modules, .git, .godot, .qa-cache) "
+                        "are pruned")
     a.set_defaults(func=cmd_measure_arch)
 
     p = mssub.add_parser(

@@ -69,7 +69,10 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
     unparseable: list[dict] = []
     for root in paths:
         p = Path(root)
-        files = sorted(p.rglob("*.gd")) + sorted(p.rglob("*.py")) if p.is_dir() else [p]
+        # SEE-1667 A-BUG-09：扫描面与 arch/parity 同源（scanwalk 剪枝
+        # 隐藏目录与依赖目录）；.py 面沿用同一口径（dev-forge 复杂度门）。
+        from ..scanwalk import iter_files
+        files = iter_files(p, (".gd", ".py")) if p.is_dir() else [p]
         for f in files:
             funcs, error = collect_file(f)
             if error is not None:

@@ -21,8 +21,10 @@ def test_parity_worker_exception_isolated_as_read_error(tmp_path, capsys):
     good.write_text("func ok(x):\n\treturn x\n", encoding="utf-8")
     bad = tmp_path / "bad.gd"
     bad.write_text("var from = 1\n", encoding="utf-8")  # Python 关键字标识符
+    report = tmp_path / "parity.json"
     rc = cli_main(["measure", "parity", str(tmp_path),
-                   "--project-root", str(tmp_path)])
+                   "--project-root", str(tmp_path),
+                   "--report", str(report)])
     captured = capsys.readouterr()
     doc = json.loads(captured.out)
     assert rc == 0

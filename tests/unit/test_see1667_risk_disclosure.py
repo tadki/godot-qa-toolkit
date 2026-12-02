@@ -56,8 +56,20 @@ def test_setter_file_gets_lane_and_reason():
     (row,) = _rows([("res://autoload/wallet.gd", SETTER_SRC)])
     assert row["eligible"] is False
     assert row["gap_lane"] == "unowned_property_accessor"
-    assert row["reason"], "reason must be non-null"
-    assert "accessor" in row["reason"].lower()
+    # 披露必须点名访问器形态本身（而非 census 兜底的通用文案）——
+    # setter 文件的 set/get 块是修前零披露的直接原因。
+    assert "property accessor blocks" in row["reason"]
+
+
+def test_fallback_lane_reason_both_nonempty():
+    """兜底契约：形态识别都不命中（有函数、census 无 unowned 行）时，
+    gap_lane 与 reason 仍双非空（不再静默）。"""
+    from godot_qa_toolkit.risk.identity import negative_disclosure
+
+    profile = {"functions": [{"name": "f"}], "census": {"unowned": 0}}
+    lane, reason = negative_disclosure(profile, "func f():\n\tpass\n")
+    assert lane
+    assert reason
 
 
 def test_signal_only_file_gets_lane_and_reason():

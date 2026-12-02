@@ -179,14 +179,12 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
     # SEE-1667 复核返工目标6：精确选跑形态的具名披露（stderr 一行 +
-    # summary 键）；whole_dir 旧形态零披露零新键。
-    from .run import plan_key_selection
+    # summary 键）；whole_dir 旧形态零披露零新键——文案与 run.py 单点共用。
+    from .run import plan_key_selection, print_key_selection_notice
     _sel_args, _precise, key_selection = plan_key_selection(
         root, feature_key)
     if _precise:
-        print(f"gherkin: precise key selection — running only "
-              f"{key_selection['script']} (-gtest); the project's "
-              f".gutconfig.json is bypassed (-gconfig=)", file=sys.stderr)
+        print_key_selection_notice(key_selection)
     ir_path = root / manifest["ir_path"].removeprefix("res://")
     ir = json.loads(ir_path.read_text(encoding="utf-8"))
     mutants = mutate_ir(ir)

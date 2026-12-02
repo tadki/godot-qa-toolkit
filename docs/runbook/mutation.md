@@ -38,12 +38,13 @@ default non-dry-run path):
 3. **run** — consumes the prepared assets. The static plan output is reused
    for both `--dry-run` (plan only, never enters prepare) and the real run.
 
-`--dry-run` therefore does **not** require an attribution map. When no usable
-map exists, the response is `ok=true`, `selection_mode=plan_only`, and the
-plan's `problems[]` contains an `attribution_map_missing_or_stale` warning
-describing the work a real run will pay for. That problem's `evidence` is the
-map's read-only status — `present`, `fresh`, `reason` (the named stale
-factors, such as `content: … target file drift — <file>` or
+`--dry-run` therefore does **not** require an attribution map. When a usable
+target exists but no usable map exists, the response is `ok=true`,
+`selection_mode=plan_only`, and the plan's `problems[]` contains an
+`attribution_map_missing_or_stale` warning describing the work a real run will
+pay for. That problem's `evidence` is the map's read-only status — `present`,
+`fresh`, `reason` (the named stale factors, such as
+`content: … target file drift — <file>` or
 `report_recipe_hash: stored … != computed …`), `would_refresh`
 (`create` / `increment` / `full` / `error`) and `last_cost` — and its `fix` names
 `gqt measure map-update --project-root .`; nothing is renewed, imported, or
@@ -54,6 +55,29 @@ authoritative route mismatch still fails loud. If the plan finds an
 error-class problem the run aborts as `plan_blocked` with
 `summary.error="plan_blocked"`, `summary.plan` echoing the static plan, and
 one `failures[]` entry per error problem.
+
+**Two dry-run forms stay isomorphic with a real run (SEE-1667):**
+
+- A missing single-file explicit target is validated before the `plan_only`
+  early return. Dry-run and real run both return the named
+  `mutation target not found: <file> (anchored: <path>)` with exit `1`; a
+  dry-run no longer emits a successful-looking plan for a missing target.
+- When no positional files are given and git-diff target derivation finds no
+  target, dry-run still returns the plan: `ok=false` / exit `1`,
+  `summary.error="plan_blocked"`, `summary.plan` with `problems[]` (including
+  `estimated_costs`); the `failures[]` entry for this cause has the form
+  `<code>: {"reason": …}`. The code names the cause (`mutation_targets_missing`,
+  `mutation_targets_not_git`, `git_diff_failed`, or `scope_rules_unreadable`).
+  A non-dry-run keeps the bare error envelope without `summary.plan`.
+
+Omitted positional files are filtered by the project's own scope universe
+(`classify.gd_universe`), not by path heuristics: changed test and
+non-production `.gd` files are skipped and disclosed on stderr as
+`mutation: skipped non-production changed files (outside the scope universe):
+[...]`. If only non-production files remain, a real run fails by name with the
+skipped list; dry-run returns the same cause as `mutation_targets_missing`
+inside `plan_blocked`. An explicit non-production target gets fix guidance
+that does not suggest `refresh the map`, which cannot make that file eligible.
 
 When the target file paths are not all under the project root (or are bare
 top-level files), target derivation falls back to the project root and
@@ -262,6 +286,14 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   `coverage_prefilter`, `lines_selection`, `selection_mode`, `selection_groups`,
   `jobs_limit_reason`, `test_selection`, `attribution`,
   `zero_ref_short_circuit`, `short_circuit_reason`.
+- Differential-reuse certificate keys (SEE-1667 R-BUG-3): `resumed` is the
+  number of reused entries; `killed_by_certificates` is a list of
+  `{id, killed_by}` and includes certificates brought back by reused killed
+  entries, on serial and worker-injection paths alike. When killed records in
+  this run (including reused ones) lack a certificate, the count is disclosed
+  as `killed_cert_omitted`; the key is absent when it is zero. Reused killed
+  records still do not re-enter `failures`. A missing certificate makes the
+  next run conservatively rerun that entry (`cert_missing`).
 - Kill-bail keys (SEE-1606 P3): `kill_bail`, `kill_bail_face`, `kill_bail_disabled_by`, `kill_bail_scripts` — always present on the normal path; killed details carry `kill_bail_info` (scripts_run / scripts_total / new_failure). No new `exec_scheme` token: early bail is internal behaviour of the existing schemes, cache identity unchanged.
 - Baseline-skip keys (SEE-1606 P2-R1): `baseline_skip {applied, face, requested}`
   on the normal path when the baseline is dirty; `face` is the effective
@@ -308,7 +340,9 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   multi-file runs. Planning outcomes (`plan_only` / `prepare_required` /
   `plan_blocked`) keep `plan` inside `summary` and always include `failures[]`,
   including multi-file planning failures (which may also retain `results[]`);
-  the old top-level `plan` / `error` keys are not emitted.
+  the old top-level `plan` / `error` keys are not emitted. A no-target dry-run
+  is `plan_blocked` with exit `1`, while an existing-target map-less dry-run is
+  `plan_only` with exit `0`.
   `coverage_prefilter.source` distinguishes `projection_store` (persisted
   `see1420-coverage/2` derived cache bound to the current map's content and
   execution evidence) and `projection_live` (fresh line facts projected on
@@ -367,14 +401,43 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   produces failing `(script, test)` pairs that pass on the uninstrumented
   baseline, the run interrupts with
   `classification=suspected_instrumentation_intolerance`, the named failing
-  pairs, the wall clock and face of the uninstrumented baseline, and a
-  ready-to-save `--intolerant-tests` declaration draft
-  (`{"tests":[{"name":...,"reason":...,"script":...}], "coverage_limitations":[]}`).
-  Options printed alongside the draft: (a) save the draft and re-run with
-  `--intolerant-tests <path>` to declare those tests as blind spots, or
-  (b) investigate the instrumentation itself. Save the draft to a path and
-  point `GQT_MEASUREMENT_INTOLERANT_TESTS=<path>` at it so the
-  measurement-chain auto-build reuses the same declarations.
+  pairs, the wall clock and face of the uninstrumented baseline, and one
+  ready-to-save `--intolerant-tests` declaration draft:
+  `{"tests":[{"script":...,"name":...,"reason":...}], "coverage_limitations":[]}`.
+  The full map-build interruption and the incremental refresh interruption
+  each carry exactly one draft of this loader-accepted object form. Options
+  printed alongside the draft: (a) save it and re-run with
+  `--intolerant-tests <path>` to declare those tests as blind spots;
+  (b) investigate the instrumentation itself; (c) explicitly continue with a
+  partial map via `GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE=1`. A saved draft
+  passes the entry loader unchanged. `GQT_MEASUREMENT_INTOLERANT_TESTS=<path>`
+  lets the measurement-chain auto-build reuse the same declarations.
+
+**`--intolerant-tests` entry wiring, validation, and disclosure (SEE-1667
+§SPEC-016)**: the flag is wired before the plan gate, so default orchestration,
+`--jobs 1`, and serial `--tests` calipers all deliver the declaration to the
+map-build consumption point. The file is validated at entry in every form,
+including dry-run: an unreadable or non-JSON file gives
+`intolerant-tests load failed: <reason>`; a non-object document, a non-list
+`tests` / `coverage_limitations`, or an invalid declaration row gives
+`intolerant-tests malformed: <reason>`. Both return one `ok=false` JSON with
+exit `1` and no traceback, before map build or GUT. The process environment
+switch set by the entry is restored when the command ends.
+
+Whenever the flag is passed, stdout carries
+`summary.intolerant_tests = {declared, effective, reason}` and stderr repeats
+`mutation: --intolerant-tests declared=<n> effective=<bool> (<reason>)`.
+`declared` counts all declaration rows across `tests`, `gherkin_scenarios`,
+and `coverage_limitations`.
+
+| Form | `effective` | Reason disclosed |
+|---|---|---|
+| dry-run `plan_only` (default line / fn / file) | `false` | dry-run does not build the attribution map; declaration not consumed this run |
+| dry-run `--select full` site preview | `false` | declaration is not consumed by the `--select full` site preview (no map build in dry-run) |
+| real run whose preparation performs a full map build / rebuild | `true` | consumed by the attribution-map full-build leg (auto map-build) |
+| real run that only reuses the map or renews it through increment legs | `false` | only the full map-build leg consumes the declaration |
+
+Without the flag, `summary.intolerant_tests` and the stderr line are absent.
 
 ## Boundaries
 
@@ -413,7 +476,13 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   always re-run (red line); `--mutate-all` forces full execution. The
   content-addressed line-group glob participates in the resume key, so upgraded
   or changed groups naturally miss old entries and rerun once; no stale verdict
-  is reused across different test sets.
+  is reused across different test sets. Stored killed entries issue
+  `killed_by` certificates through the same ownership query as the live path,
+  and both the serial rebuild and worker injection bring those certificates
+  back into `killed_by_certificates`; file-level and per-group glob stores
+  both participate, so multi-group targets reuse settled killed / invalid /
+  suspect entries on later runs. `resumed` exposes the reused count and
+  `killed_cert_omitted` exposes killed records still lacking a certificate.
 - `# gqt: no-mutate` filters sites (on or directly above a top-level `func` =
   function-level, anywhere else = line-level).
 - Caliper reruns (`--mutation` / `--lines`) bypass diff reuse and the prefilter
@@ -456,14 +525,14 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<files...>` (positional) | git diff HEAD when omitted | `.gd` files, or one compact `<file>.gd#<lines>` address; omitted = tracked changes plus untracked `.gd` files, excluding hidden/tool/vendor paths |
+| `<files...>` (positional) | git diff HEAD when omitted | `.gd` files, or one compact `<file>.gd#<lines>` address; omitted = tracked changes plus untracked `.gd` files, excluding hidden/tool/vendor paths and then filtered by the project's production scope universe. Changed test / non-production `.gd` files are skipped and disclosed on stderr; only non-production files left is a named failure (dry-run: the same cause in `plan_blocked`) |
 | `--project-root <root>` | discover from target/CWD | Project root containing `addons/gut/`; explicit value wins and invalid values fail loud |
 | `--budget <n>` | 50 | Max mutants (must be ≥1); with diff reuse present, counted on the post-diff retry set (order-preserving truncation). Zero or negative values are usage errors: exit `2`, readable stderr, no stdout JSON |
 | `--timeout <s>` | 600 | Single GUT wall-clock limit (must be ≥1); default equals the budget cap so autoload-scale file-union faces (~77s measured on KOL) no longer trip the cold-source baseline-snapshot timeout and its documented serial downgrade (the default map source runs no baseline). Zero or negative values are usage errors: exit `2`, no stdout JSON. The value also sets the resident worker's directory-face host cap: cap = `leg timeout − max(5s, 10%)`, leg timeout = `max(60, adaptive_timeout_s)` (540s by default); a leg over that cap is a named `timeout` (SEE-1674 §SPEC-021) |
-| `--dry-run` | off | Run the static plan only; zero GUT, map renewal, import or census unless `--check-baseline` explicitly requests the one read-only baseline leg. The plan response carries `problems[]` (severity/code/evidence/fix per finding) and `estimated_costs`, plus the diff-estimate, `execution_plan` / `execution_plan_meta` views. A missing or stale attribution map does not block the dry-run: the response is `ok=true` with `selection_mode=plan_only` and the plan's `problems[]` records `attribution_map_missing_or_stale` as a warning. Error-class problems abort as `plan_blocked`. Existing selection fail-loud semantics still apply when a usable map is present and `--dry-run` is asked to enumerate sites. Caliper addressing is applied before estimation, so `mutants` / `executed_estimate` equal the selected site count; an entirely site-less `--lines` request or stale `--mutation` id fails with the same named error as a real run |
+| `--dry-run` | off | Run the static plan only; zero GUT, map renewal, import or census unless `--check-baseline` explicitly requests the one read-only baseline leg. The plan response carries `problems[]` (severity/code/evidence/fix per finding) and `estimated_costs`, plus the diff-estimate, `execution_plan` / `execution_plan_meta` views. A missing or stale attribution map does not block the dry-run: the response is `ok=true` with `selection_mode=plan_only` and the plan's `problems[]` records `attribution_map_missing_or_stale` as a warning. A missing explicit single-file target is rejected before the plan-only early return with the same named `mutation target not found` and exit `1` as a real run. No derived target still returns the plan as `ok=false` / exit `1` with `summary.error="plan_blocked"` and the named cause in `summary.plan.problems[]` / `failures[]`. Error-class problems abort as `plan_blocked`. Existing selection fail-loud semantics still apply when a usable map is present and `--dry-run` is asked to enumerate sites. Caliper addressing is applied before estimation, so `mutants` / `executed_estimate` equal the selected site count; an entirely site-less `--lines` request or stale `--mutation` id fails with the same named error as a real run |
 | `--check-baseline` | off (`not_checked`) | In dry-run/plan-only form, run one uninstrumented baseline GUT and disclose `summary.static_preconditions.baseline_health`; without this flag no baseline leg runs |
 | `--auto-prepare` | off | Automatically prepare the P1 prepare-blockers the tool can build itself (the import cache). The attribution map is renewed by preparation regardless of this flag; without it a remaining blocker stops the run as `prepare_required` |
-| `--intolerant-tests <path>` | omitted | JSON declaring instrumentation-intolerant tests and coverage limitations; auto-build interruption reports provide a ready-to-save draft |
+| `--intolerant-tests <path>` | omitted | JSON declaring instrumentation-intolerant tests and coverage limitations; auto-build interruption reports provide a ready-to-save object-form draft. Also readable from `GQT_MEASUREMENT_INTOLERANT_TESTS`. Validated at entry in every form, including dry-run; stdout adds `summary.intolerant_tests={declared, effective, reason}` and stderr repeats the same disclosure |
 | `--fail-on-red-baseline` | off | Fail fast on a red baseline; shares the same abort channel as `--break-on-baseline-failure`. Under the default map source the red set is the map's red entries and no baseline run is spent; only `GQT_MUTATION_BASELINE_SOURCE=cold` measures an uninstrumented baseline |
 | `--tests <res://glob>` | omitted = line-primary truth-map selection | Explicit test subset; takes over from the mapping, discloses `explicit_tests`, and bypasses the P1 prepare gate. Under the default map source the verdict baseline still comes from the map, so preparation renews it first; only `GQT_MUTATION_BASELINE_SOURCE=cold` leaves the map alone. A missing glob is rejected during plan as `tests_glob_target_missing`, before any GUT leg |
 | `--jobs <n>` | `max(2, cpu//2)` | Worker pool size (must be ≥1) for per-file AND per-mutant slicing; `--jobs 1` forces the serial file-union boundary; sites ≤ jobs falls back to serial automatically. Single-file output stays flat for every `--jobs` value. Zero or negative values are usage errors: exit `2`, no stdout JSON |

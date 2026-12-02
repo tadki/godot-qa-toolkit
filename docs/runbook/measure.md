@@ -25,7 +25,10 @@
 `gqt mutation`:
 
 1. **plan** — recipe build, target universe enumeration, exclusion
-   validation. Output is the in-memory suite, no execution.
+   validation. Output is the in-memory suite, no execution. At run time,
+   `--exclude gut_dir` is applied by one consumer-side filter to both the lazy
+   baseline face and the instrumented GUT shards; recipe JSON and
+   `recipe_hash` stay unchanged, and the two faces stay symmetric.
 2. **prepare** — attribution instrumentation of the target tree, attribution
    map build/refresh, warm pool provisioning. Stage
    timings are disclosed on the report as
@@ -174,15 +177,24 @@ gqt measure scope --project-root .
 - run exit semantics: `summary` adds `certification` (`certified` /
   `uncertified` / `unusable`), `union_certified`, `attribution_usable`,
   `exit_semantics` (`certified` / `artifacts_usable_union_uncertified` /
+  `artifacts_usable_union_uncertified_dual_arm` /
   `single_arm_usable_gherkin_paused` / `failed`) and `attribution_map`
   when an attribution artifact exists. A fresh, execution-backed attribution
   map with an uncertified union exits **0** as
-  `artifacts_usable_union_uncertified`. With the gherkin arm paused
-  (`GQT_MEASUREMENT_GHERKIN_DISABLED=1`), an ordinary
+  `artifacts_usable_union_uncertified`. On an ordinary run without
+  `--test-attribution`, both arms valid, a non-empty measurable subset whose
+  files are all valid, and a non-empty `union.unmeasurable` list exits **0**
+  with `certification=uncertified` and
+  `exit_semantics=artifacts_usable_union_uncertified_dual_arm`; stderr lists
+  each unmeasurable file as `measure: unmeasurable file <file>: <reason>`.
+  This value is not reused for attribution runs or the paused single-arm path.
+  With the gherkin arm paused (`GQT_MEASUREMENT_GHERKIN_DISABLED=1`), an ordinary
   run without attribution instead exits **0** when `gut_full` is valid,
   disclosed as `single_arm_usable_gherkin_paused`. Outside those usable
   forms, an invalid union or arm exits **1** with
-  `reason="union invalid or arms invalid"`; stale map files alone do not make
+  `reason="union invalid or arms invalid"`; a missing `union` block, an empty
+  arms block, an invalid measurable subset, or an ordinary union failure with
+  no unmeasurable files also stays `failed`. Stale map files alone do not make
   an attribution run usable.
 - scope: `summary` carries `rules_file_present`, `rules_sha256`,
   `defaults_used`, `unconfigured_hint`, `counts` (per class: `production`,
@@ -191,8 +203,15 @@ gqt measure scope --project-root .
   `per_dir_counts`, `gut_dirs_effective`, `gut_dirs_excluded`,
   `features_excluded`, `excluded_production`, `excluded_production_stats`, and
   `excluded_reference_warnings`. Without `.gqt-scope.json` the generic default
-  applies (`defaults_used=true`) and `unconfigured_hint` names it. A missing
-  project root is a named failure (`project root not found`, exit `1`).
+  applies (`defaults_used=true`) and `unconfigured_hint` names it. Without
+  `--project-root`, discovery walks up from the process CWD to the nearest
+  `project.godot`; a project subdirectory therefore resolves to the project
+  root rather than becoming the root itself. If no `project.godot` exists on
+  that path, scope fails by name with exit `1`:
+  `could not discover a Godot project root (no project.godot found walking up
+  from: <start>); pass --project-root explicitly` — it never silently treats a
+  non-project CWD as the root. An explicit root that does not exist keeps the
+  named `project root not found` failure and its `summary.project_root` key.
   Every scope envelope carries `failures`: `[]` on success, the detail in
   `failures[0].reason` on failure (same text as `summary.error`).
 - map-update: on success (`ok=true`, exit `0`) `summary.mode` is what the map's
@@ -330,14 +349,26 @@ gqt measure scope --project-root .
   success and failure paths (zero `.gqt-run-*` residue), and each key's XDG
   scratch directory is deleted through the shared forced-removal ladder.
 - exit `0` = complete execution (including a usable attribution map whose
-  union is uncertified, or a valid ordinary GUT-only run while acceptance is
-  paused); `1` = verdict/validation failure; `2` = argument error. On
-  diagnostic lanes `ok` only means the command completed; lane anomalies are
-  data, not exit codes.
+  union is uncertified, the ordinary dual-arm
+  `artifacts_usable_union_uncertified_dual_arm` form, or a valid ordinary
+  GUT-only run while the gherkin arm is paused); `1` = verdict/validation
+  failure; `2` = argument error. On diagnostic lanes `ok` only means the
+  command completed; lane anomalies are data, not exit codes.
 
 ## Failure semantics
 
 - Exclusion without a reason → invalid recipe (`ok=false`).
+- `--exclude gut_dir` applies to the lazy baseline face and to every
+  instrumented GUT shard. Matching strips `/` from both sides and compares the
+  whole entry; excluded tests are absent from both faces, so a red test in an
+  excluded directory cannot become `new_failures`. The recipe JSON and
+  `recipe_hash` are unchanged. If exclusions remove every `gut_face.dirs`
+  entry, `measure run` fails before any arm starts GUT, in serial and
+  `--arms-parallel` modes alike: `ok=false`, exit `1`,
+  `summary.measurement_error: true`, and
+  `failures[0].reason = "measurement_error: gut_dir exclusions remove every
+  gut_face dir — nothing left to run (face=[...], exclusions=[...]); adjust
+  --exclude so at least one gut dir remains"`.
 - **Output paths that cannot be written** are named failures, never a bare
   traceback or a silent skip: exit `1`, one `ok=false` JSON, the target path
   and the OS reason in the text, no traceback, and instrumentation restored
@@ -508,10 +539,22 @@ gqt measure scope --project-root .
   `classification=suspected_intolerant` and the map's top-level
   `suspected_intolerance_draft` carries the draft rows (see Output & exit
   codes), one key shared by both legs.
-- **Intolerant declaration schema**: `--intolerant-tests` uses
-  `gherkin_scenarios[]`; each entry requires non-empty `feature`, `scenario`,
-  and `reason`, with optional `scenario_line` and `example_row_line`. The
-  retired `acceptance_scenarios` key fails loudly instead of being ignored.
+- **Intolerant declaration schema and entry validation**: the document is a
+  JSON object with optional `tests[]`, `coverage_limitations[]`, and
+  `gherkin_scenarios[]`. A `tests[]` row requires non-empty `name` and
+  `reason`; `script` may be omitted, but when present (including explicit
+  null) it must be a non-empty string. A `coverage_limitations[]` row requires
+  non-empty `file` and `reason`. A `gherkin_scenarios[]` entry requires
+  non-empty `feature`, `scenario`, and `reason`, with optional `scenario_line`
+  and `example_row_line`. The retired `acceptance_scenarios` key fails loudly
+  instead of being ignored. The same loader as `mutation --intolerant-tests`
+  validates the file at entry: an unreadable or non-JSON file gives
+  `intolerant-tests load failed: <reason>`; a non-object document, non-list
+  arrays, or invalid rows give `intolerant-tests malformed: <reason>`. Both
+  return one `ok=false` JSON with exit `1` and no traceback, before
+  instrumentation. The interruption draft
+  `{"tests":[{"script":...,"name":...,"reason":...}], "coverage_limitations":[]}`
+  is accepted by this loader unchanged after being saved.
 
 ## Boundaries
 
@@ -668,7 +711,7 @@ document instead of mixing old and new rounds.
 |---|---|---|
 | `--project-root <root>` | discover from CWD | Target Godot project root; explicit value wins and invalid values fail loud |
 | `--out <path>` | `./recipe.json` | Recipe JSON output path; the parent directory must already exist — a failed write is a named failure |
-| `--exclude <scope:entry:reason>` | repeatable | Exclude a GUT dir or acceptance feature; an empty reason fails loud |
+| `--exclude <scope:entry:reason>` | repeatable | Exclude a GUT dir or gherkin feature; an empty reason fails loud. `gut_dir` exclusions are consumed by both the lazy baseline and the instrumented GUT shards at run time, without changing the recipe JSON or hash; removing the whole GUT face is a named failure before GUT |
 
 ### measure scope
 
@@ -676,7 +719,7 @@ document instead of mixing old and new rounds.
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `--project-root <root>` | discover from CWD | Target Godot project root; an explicit value that does not exist is a named failure (exit `1`) |
+| `--project-root <root>` | discover from CWD upward (nearest `project.godot`) | Target Godot project root; discovery failure fails loudly (`could not discover a Godot project root …; pass --project-root explicitly`). An explicit value that does not exist is a named failure (exit `1`) |
 
 Read-only and zero-write: prints the four class lists and counts produced by
 `.gqt-scope.json`, the per-directory counts, the excluded entries with their
@@ -702,7 +745,7 @@ they are argparse usage errors (exit `2`, no stdout JSON).
 | `--out <path>` | required | `measurement-report/3` output JSON path (parent directories are created; a failed write is a named failure) |
 | `--baseline-failures <path>` | omitted | JSON of pre-existing un-instrumented failing `(script, test)` pairs; new failing pairs gate the arm; bare names are rejected as ambiguous |
 |  |  | Without it, the gut_full arm **lazily** acquires the baseline only when the instrumented arm observed failures (one same-face uninstrumented GUT run; green arms pay zero extra GUT); acquisition failure is fail-loud and the arm stays invalid. With `--test-attribution`, the emitted attribution map records a `baseline_failures_meta` disclosure key (`method` / `face` / `count` / `sha256` / `wall_s`) describing how that baseline was acquired; the key is carried across `measure map-update` increments and is disclosure-only (consumers do not read it). The acceptance arm is never baselined — its failures stay visible |
-| `--intolerant-tests <path>` | omitted | JSON declaring instrumentation-intolerant tests and coverage limitations; declared tests bypass failure gating by name and are disclosed as coverage blind spots |
+| `--intolerant-tests <path>` | omitted | JSON declaring instrumentation-intolerant tests and coverage limitations; declared tests bypass failure gating by name and are disclosed as coverage blind spots. Validated at entry with the same loader as `mutation`; malformed input fails before instrumentation. Auto-build interruptions provide a ready-to-save object-form draft (`tests[]` + `coverage_limitations[]`) that this loader accepts unchanged. Also readable from `GQT_MEASUREMENT_INTOLERANT_TESTS` |
 | `--gherkin-probe-keys [keys]` | `aidomain_integration` | W4 gherkin cost-probe keys |
 | `--timeout <s>` | 180 | GUT timeout seconds per arm (must be ≥1); zero or negative values are usage errors: exit `2`, readable stderr, no stdout JSON |
 | `--stability-baseline <path>` | omitted | Prior measurement report; fids whose covered lines differ route to the unstable lane (no score) |

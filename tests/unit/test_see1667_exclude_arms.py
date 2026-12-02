@@ -59,13 +59,19 @@ def test_recipe_input_not_mutated():
 
 
 def test_empty_face_after_exclusions_named_failure(tmp_path):
+    """全排除的具名失败已前置到 execute_arms 顶部（复核返工目标7：任何
+    臂启动 GUT 之前；并行形态同样成立——排序钉见 chunk_store_r2）；
+    _arm_plans 只做消费侧过滤不再抛。"""
     (tmp_path / "tests").mkdir()
     recipe = _recipe(["res://tests/performance"], EXCL)
-    with pytest.raises(Exception) as ei:
-        _arm_plans(Path(tmp_path), recipe, None, 2)
-    msg = str(ei.value)
-    assert "exclude" in msg.lower() or "exclusion" in msg.lower()
-    assert "tests/performance" in msg
+    plans = _arm_plans(Path(tmp_path), recipe, None, 2)
+    assert all("tests/performance" not in str(p["args"]) for p in plans)
+    from godot_qa_toolkit.measurement.arms import \
+        guard_gut_face_not_fully_excluded
+    from godot_qa_toolkit.measurement.backup import MeasurementError
+    with pytest.raises(MeasurementError) as ei:
+        guard_gut_face_not_fully_excluded(recipe)
+    assert "tests/performance" in str(ei.value)
 
 
 def test_no_dirs_no_exclusions_legacy_behavior():

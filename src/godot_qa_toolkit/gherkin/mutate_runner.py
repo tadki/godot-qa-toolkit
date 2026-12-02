@@ -46,6 +46,7 @@ import re
 import select
 import shutil
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -111,6 +112,14 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on mutant round") from e
     output = (r.stdout or "") + "\n" + (r.stderr or "")
+    # 复核返工目标6：精确形态下启动失败必然缺测试流（对账必失配）——
+    # 真因先行，不得报成 key selection not honored。非精确形态保持既有
+    # 管道：交 `_mutant_round_error` 落 per-mutant run_error 面（钉
+    # test_mutant_round_launch_failure_sentinel 的会计语义）。
+    if precise and _looks_like_godot_launch_failure(output):
+        raise GherkinRunError(
+            "godot launch failed on mutant round: "
+            f"{' / '.join(output.splitlines()[-3:])}")
     assert_key_selection_honored(output, feature_key, precise)
     return r.returncode, output
 
@@ -169,6 +178,15 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
         run_validator_preflight(root)
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
+    # SEE-1667 复核返工目标6：精确选跑形态的具名披露（stderr 一行 +
+    # summary 键）；whole_dir 旧形态零披露零新键。
+    from .run import plan_key_selection
+    _sel_args, _precise, key_selection = plan_key_selection(
+        root, feature_key)
+    if _precise:
+        print(f"gherkin: precise key selection — running only "
+              f"{key_selection['script']} (-gtest); the project's "
+              f".gutconfig.json is bypassed (-gconfig=)", file=sys.stderr)
     ir_path = root / manifest["ir_path"].removeprefix("res://")
     ir = json.loads(ir_path.read_text(encoding="utf-8"))
     mutants = mutate_ir(ir)
@@ -203,7 +221,8 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
         verdicts = _run_batch_channel(root, ir, mutants, timeout_s,
                                       feature_key)
     return _aggregate_verdicts(manifest, mutants, verdicts, use_worker,
-                               exempt_count, exempt_results)
+                               exempt_count, exempt_results,
+                               key_selection=key_selection)
 
 
 # ---------- /2 基线轮（exempt ≠ skip + F-C 基线绿哨兵） ----------
@@ -476,8 +495,11 @@ def _aggregate_verdicts(manifest: dict, mutants: list[Mutant],
                         verdicts: list[tuple[Mutant, str, str]],
                         use_worker: bool,
                         exempt_count: int = 0,
-                        exempt_results: list[dict] | None = None) -> dict:
-    """verdict 归并统一契约：survived 明细 + run_errors + 计数汇总。"""
+                        exempt_results: list[dict] | None = None,
+                        key_selection: "dict | None" = None) -> dict:
+    """verdict 归并统一契约：survived 明细 + run_errors + 计数汇总。
+    key_selection（SEE-1667 复核返工目标6）：精确选跑形态的具名披露
+    随契约透出（whole_dir 零新键）。"""
     killed = 0
     survived: list[dict] = []
     run_errors: list[dict] = []
@@ -497,22 +519,25 @@ def _aggregate_verdicts(manifest: dict, mutants: list[Mutant],
             run_errors.append({"mutant": mutant.mutant_id, "reason": reason})
 
     ok = not survived and not run_errors
+    summary = {
+        "feature": manifest["feature"],
+        "feature_key": manifest["feature_key"],
+        "ops_version": OPS_VERSION,
+        "mutants": len(mutants),
+        "killed": killed,
+        "survived": len(survived),
+        "run_errors": len(run_errors),
+        "full_matrix": True,       # v1 无 stamp：每轮全量
+        "worker": use_worker,
+        "exempt_cases": exempt_count,
+        "exempt_results": exempt_results or [],
+    }
+    if key_selection is not None and key_selection.get("mode") == "precise":
+        summary["key_selection"] = key_selection
     return {
         "tool": "gherkin",
         "ok": ok,
-        "summary": {
-            "feature": manifest["feature"],
-            "feature_key": manifest["feature_key"],
-            "ops_version": OPS_VERSION,
-            "mutants": len(mutants),
-            "killed": killed,
-            "survived": len(survived),
-            "run_errors": len(run_errors),
-            "full_matrix": True,       # v1 无 stamp：每轮全量
-            "worker": use_worker,
-            "exempt_cases": exempt_count,
-            "exempt_results": exempt_results or [],
-        },
+        "summary": summary,
         "failures": survived + run_errors,
     }
 

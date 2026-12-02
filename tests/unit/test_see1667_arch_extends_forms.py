@@ -99,3 +99,27 @@ def test_whitelisted_extends_clean(tmp_path, capsys):
     doc = _run_gate(capsys, p)
     assert doc["ok"] is True
     assert doc["summary"]["by_rule"] == {}
+
+
+def test_sameline_string_path_extends_caught(tmp_path, capsys):
+    """同行字符串路径 extends（复核返工顺手项）：白名单无法核验路径指向，
+    同行形态同样必须命中 extends-whitelist。"""
+    p = _write(tmp_path, "sameline_str.gd",
+               'class_name ByPath extends "res://scenes/thing.gd"\n')
+    doc = _run_gate(capsys, p)
+    assert doc["ok"] is False
+    assert doc["summary"]["by_rule"] == {"core/extends-whitelist": 1}
+
+
+def test_nested_class_extends_caught(tmp_path, capsys):
+    """嵌套类 extends（复核返工顺手项）：两层嵌套同样由 extends-whitelist
+    本体命中。"""
+    p = _write(tmp_path, "nested.gd",
+               "class_name Outer\n\n\n"
+               "class Mid:\n"
+               "\tclass Inner extends Node:\n"
+               "\t\tfunc v() -> int:\n"
+               "\t\t\treturn 1\n")
+    doc = _run_gate(capsys, p)
+    assert doc["ok"] is False
+    assert doc["summary"]["by_rule"] == {"core/extends-whitelist": 1}

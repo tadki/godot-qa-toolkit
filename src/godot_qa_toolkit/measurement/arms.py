@@ -1483,12 +1483,33 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
                     print(f"measure: gherkin suite cleanup failed "
                           f"({g['suite_dir']}): {e}", file=sys.stderr)
 
+def guard_gut_face_not_fully_excluded(recipe: dict) -> None:
+    """SEE-1667 B-BUG-003（复核返工目标7）：全排除的具名失败必须在任何
+    臂启动 GUT 之前——serial 与 --arms-parallel 两种形态共用本入口
+    （execute_arms 顶部）；此前检查在 gut_full 臂舞台内，并行形态下
+    gherkin 臂会先并发跑完 GUT 腿。"""
+    from .backup import MeasurementError
+    from .orchestrator import gut_dirs_after_exclusions
+
+    face = list((recipe.get("gut_face") or {}).get("dirs") or [])
+    dirs = gut_dirs_after_exclusions(recipe)
+    if face and not dirs:
+        excluded = [str(x.get("entry") or "") for x in
+                    (recipe.get("exclusions") or [])
+                    if x.get("scope") == "gut_dir"]
+        raise MeasurementError(
+            "gut_dir exclusions remove every gut_face dir — nothing left "
+            f"to run (face={face}, exclusions={excluded}); adjust "
+            "--exclude so at least one gut dir remains")
+
+
 def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
                  gherkin_keys: list[str] | None,
                  gherkin_shards: int, gherkin_adaptive: bool,
                  arm_kwargs: dict) -> tuple[dict, dict]:
     """双臂执行：arms_parallel 时 gherkin 臂在 shadow 内插桩（根树只被
     gut 臂触碰），否则串行。"""
+    guard_gut_face_not_fully_excluded(recipe)
     if arms_parallel:
         with ThreadPoolExecutor(max_workers=2) as pex:
             fut_a = pex.submit(run_arm, "gut_full", root=root,

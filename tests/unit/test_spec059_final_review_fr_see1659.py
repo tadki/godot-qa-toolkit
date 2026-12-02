@@ -108,12 +108,11 @@ def test_fr2_comparison_xdg_tempdir_removed(tmp_path, monkeypatch):
 
 def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
                                                       capsys):
-    """§SPEC-059c（FR-3）：写错的单文件目标必须先于任何地图续新被具名
-    拒绝（refresh 零调用）。SEE-1667 SCAN-18 后该校验从 prepare 链上提
-    到 cmd_mutation 的 plan 门之前——钉随接缝更新：直接断言上提后的
-    校验出口（具名 target not found）且续新未被触达。"""
-    from types import SimpleNamespace
-
+    """§SPEC-059c（FR-3）：经默认入口（cli.main）触发——写错的单文件
+    目标必须先于任何地图续新被具名拒绝（refresh 零调用），直接报
+    target not found。SEE-1667 SCAN-18 后该校验在 plan 门之前，钉保持
+    经生产入口驱动（复核返工目标5：恢复直接钉——续新 spy 若被触达即
+    本判据红）。"""
     import godot_qa_toolkit.cli as cli_mod
     import godot_qa_toolkit.mutation.map_contract as mc
 
@@ -128,17 +127,16 @@ def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
     monkeypatch.setattr(mc, "refresh", spy_refresh)
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    args = SimpleNamespace(
-        project_root=str(proj), files=[str(proj / "nope.gd")],
-        select_mode="line", dry_run=False, timeout=600, tests=None)
-    rc = cli_mod._mutation_single_target_check(args)
+    rc = cli_mod.main(["mutation", str(proj / "nope.gd"),
+                       "--project-root", str(proj),
+                       "--budget", "5", "--timeout", "60"])
     assert calls == [], \
         f"默认入口写错目标不得触发地图续新（refresh 调用 {len(calls)} 次）"
     out = capsys.readouterr().out
     assert "target not found" in out, out
     payload = json.loads(out)
     assert payload["ok"] is False
-    assert rc is not None and rc != 0
+    assert rc != 0
 
 
 class _SerialPool:

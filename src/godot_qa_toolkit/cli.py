@@ -1194,6 +1194,41 @@ def _reuse_coverage_flag(args: argparse.Namespace) -> bool:
     return not getattr(args, "no_reuse_coverage", False)
 
 
+def _risk_targets_outside_map_universe(project_root: str,
+                                       paths: list) -> list[str]:
+    """SEE-1667 B-BUG-013：risk 目标里落在地图宇宙之外的 rel 路径。
+
+    地图在场时宇宙 = file_sha256 键（与 mutation 宇宙门同一判据）；无
+    地图（virgin）时宇宙 = classify.gd_universe（即建图将纳入的生产
+    面）。地图不可读 / 范围规则不可读时返回空（不抢在既有 warm-up
+    具名链之前下判）。"""
+    from .measurement.classify import ScopeError, gd_universe
+    from .mutation.truth_select import map_path
+
+    root = Path(project_root).resolve()
+    rels: list[str] = []
+    for p in paths:
+        ap = Path(p).resolve()
+        try:
+            rels.append(ap.relative_to(root).as_posix())
+        except ValueError:
+            rels.append(ap.as_posix())
+    mp = map_path(str(root))
+    if mp is not None and Path(mp).is_file():
+        try:
+            doc = json.loads(Path(mp).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        universe = set(doc.get("file_sha256") or {})
+    else:
+        try:
+            universe = {u.removeprefix("res://")
+                        for u in gd_universe(root)}
+        except ScopeError:
+            return []
+    return [rel for rel in rels if rel not in universe]
+
+
 def _load_performance_input(args: argparse.Namespace) -> tuple:
     """SEE-1623 H6：坏 JSON / 不可读 performance 文件转结构化信封——原始
     JSONDecodeError/OSError traceback 即工具崩溃形态（§5 exit 1 判定失败；
@@ -1260,6 +1295,44 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
         # §SPEC-003（B-BUG-011）：退役键 / 非对象与同参数的非 JSON 失败
         # 同位具名拒绝（早于 map 预温与任何测量车道），fail-loud 保留。
         return _emit(_error_envelope("measure.risk", str(e)))
+    # SEE-1667 B-BUG-013：地图宇宙外目标在任何车道与 warm-up 之前具名
+    # 失败（crap.md 的 target_not_in_map_universe 语义 + 重建指引；修前
+    # 经 CoverageMappingError → tool_chain_gap 静默 ok=true，且越界文件
+    # 还进 warm-up 烧 GUT 腿）。--skip-measure 与 mode=off 不走本预检。
+    if not args.skip_measure:
+        from .mutation.truth_select import mode as _map_mode
+
+        if _map_mode() != "off":
+            outside = _risk_targets_outside_map_universe(
+                args.project_root, paths)
+            if outside:
+                msg = ("measure risk target_not_in_map_universe: "
+                       f"{outside} — pass production .gd targets or "
+                       "rebuild the map (`gqt measure map-update`)")
+                print(msg, file=sys.stderr)
+                return _emit({
+                    "tool": "measure.risk", "ok": False,
+                    "summary": {
+                        "error": msg,
+                        "reason": "target_not_in_map_universe",
+                        "reason_detail": (
+                            "the attribution map does not bind these "
+                            "files (universe = production .gd per "
+                            ".gqt-scope.json rules / gutconfig face); "
+                            "measurement lanes would misroute them to "
+                            "tool_chain_gap"),
+                        "suggested_action": (
+                            "rebuild the map so the target's directory "
+                            "enters the production universe (`gqt measure "
+                            "map-update --project-root .`) or pass "
+                            "production .gd targets (see `gqt measure "
+                            "scope`)"),
+                        "targets_outside_universe": outside,
+                    },
+                    "failures": [{"reason":
+                                  "target_not_in_map_universe: "
+                                  + ", ".join(outside)}],
+                })
     # SEE-1605 §SPEC-001：首触 auto 生成须一次覆盖全部请求文件的首层目录——
     # 逐车道各自续新只绑定当前文件目录，跨目录文件会退化为逐车道增量
     # （virgin 上即 QA 实测的静默落空）。预温（契约 refresh）生成失败 =

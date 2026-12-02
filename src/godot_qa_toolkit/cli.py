@@ -235,10 +235,38 @@ def _normalize_mutation_targets(args: argparse.Namespace) -> int | None:
     try:
         args.files = _git_diff_targets(args.project_root)
     except ValueError as e:
+        # SEE-1667 R-BUG-4：dry-run 的首用路径（先拿 plan 看问题清单与
+        # 成本）在无派生目标时仍以 plan_blocked 形态给出 plan（exit code
+        # 保持 1，与 contract.md fail-loud 及 --lines 零位点先例一致）；
+        # 非 dry-run 的既有错误信封不变。
+        if getattr(args, "dry_run", False):
+            return _emit(_dry_run_no_targets_plan(args, str(e)))
         return _emit({"tool": "mutation", "ok": False,
                       "summary": {"error": str(e)},
                       "failures": [{"reason": str(e)}]})
     return None
+
+
+def _dry_run_no_targets_plan(args: argparse.Namespace, reason: str) -> dict:
+    """无派生目标 dry-run 的 plan_blocked 信封：static_plan 支持无目标；
+    缺目标作为 error 级 plan 问题具名列出（先例：tests_glob_target_missing）。"""
+    from .mutation.plancheck import static_plan
+
+    plan = static_plan(args.project_root, None,
+                       getattr(args, "tests", None))
+    plan["problems"].append({
+        "severity": "error",
+        "code": "mutation_targets_missing",
+        "level": "P0",
+        "source": "git diff HEAD (no positional files)",
+        "evidence": {"reason": reason},
+        "fix": ("change or add a production .gd file, or pass target "
+                "files explicitly"),
+        "auto_prepare_covered": False,
+    })
+    return {"tool": "mutation", "ok": False,
+            "summary": {"error": "plan_blocked", "plan": plan},
+            "failures": [{"reason": reason}]}
 
 
 def _add_godot_bin_arg(parser: argparse.ArgumentParser) -> None:

@@ -103,10 +103,6 @@ def test_gate_message_carries_reason_and_evidence():
     全量建图路径经 `_ensure_generate`（替身 run_measurement 返回带
     new_pairs 的报告）断言抛错且恰一份。手工拼 base+annex 的旧钉不钉
     生产接线（刷新腿改回 annex=False 或建图腿两份草稿时照样绿）。"""
-    import json as _json
-
-    import pytest
-
     from godot_qa_toolkit.mutation.truth_select import (MutationSelectionError,
                                                         validate_refresh)
 

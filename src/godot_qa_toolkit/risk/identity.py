@@ -17,6 +17,7 @@ registry/manifest facts.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from gdtoolkit.gd2py import convert_code
@@ -127,6 +128,52 @@ def _uses_sanitized_projection(gd_source: str) -> bool:
 GAP_LANE_LAMBDA = "lambda_decision_gap"
 GAP_LANE_INNER = "partial_instrumentation"
 GAP_LANE_VAR_DEF = "sanitized_ir_projection"
+# SEE-1667 B-BUG-012：按调用形态识别的披露车道（资格判定不变——
+# setter/纯数据/信号类文件不转为可评分，只把不合格原因写进 negatives）。
+GAP_LANE_SETTER = "unowned_property_accessor"
+LANE_NO_FUNCS = "no_instrumentable_functions"
+
+_GAP_LANE_REASONS = {
+    GAP_LANE_LAMBDA: "lambda decision bodies are outside the probe "
+                     "ownership registry (lambda_gap)",
+    GAP_LANE_INNER: "inner-class methods keep t_equal_i=False — "
+                    "partial instrumentation lane",
+    GAP_LANE_VAR_DEF: "sanitized IR projection: var-def identifiers are "
+                      "renamed during conversion",
+}
+
+# GDScript 4 属性访问器块（var x = 0: 下缩进的 set(value): / get: 行）。
+_PROPERTY_ACCESSOR_RE = re.compile(r"(?m)^\s+(?:set\s*\(|get\s*[:=(])")
+_SIGNAL_DECL_RE = re.compile(r"(?m)^\s*signal\s+\w+")
+
+
+def negative_disclosure(profile: dict, gd_source: str) -> "tuple[str | None, str]":
+    """不合格负例的车道与原因披露（SEE-1667 B-BUG-012）。
+
+    gap_lane 在场即沿用既有车道并给出解释文案；否则按调用形态识别——
+    属性访问器块（unowned 探针行）、零可插桩函数（纯信号/纯数据）；
+    兜底保证 gap_lane 与 reason 双非空（不再静默）。"""
+    lane = profile.get("gap_lane")
+    if lane is not None:
+        return lane, _GAP_LANE_REASONS.get(lane, lane)
+    if _PROPERTY_ACCESSOR_RE.search(gd_source):
+        return GAP_LANE_SETTER, (
+            "property accessor blocks (set/get) are outside the probe "
+            "ownership registry — setter lines are unowned probe rows "
+            "(t_equal_i fails)")
+    if not profile.get("functions"):
+        if _SIGNAL_DECL_RE.search(gd_source):
+            return LANE_NO_FUNCS, (
+                "no instrumentable functions — file declares signals only")
+        return LANE_NO_FUNCS, (
+            "no instrumentable functions — pure data file (variable "
+            "declarations only, no regular funcs)")
+    census = profile.get("census") or {}
+    if census.get("unowned"):
+        return GAP_LANE_SETTER, (
+            f"probe census has {census['unowned']} unowned lines without a "
+            "recognized accessor form — ownership incomplete")
+    return LANE_NO_FUNCS, "ineligible without a recognized disclosure form"
 
 
 def _profile_functions(func_entries: list) -> list[dict]:

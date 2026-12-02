@@ -374,3 +374,119 @@ class TestTotalsLastBlockAuthoritative:
             "计数必须取最后一个 Totals 块（进程终态权威）"
         assert parse_gut_totals(blob) == {
             "tests_ran": 10, "pass_count": 9, "fail_count": 1}
+
+
+# =====================================================================
+# 27 格投影对照清单（交付矩阵的代码形态）：tests_glob 三形态 × scripts
+# 空/单/多 × recurse 三态——冷侧断言最终 argv 或具名拒绝，常驻侧断言
+# 下发给会话的 tests_glob / tests_scripts / tests_recurse。「两侧要么
+# 同一集合、要么具名拒绝」由测试而不只是文档保证。
+# =====================================================================
+
+_GD_FACE_ARGV = ["-gdir=res://tests/", "-gselect=test_a", "-ginclude_subdirs"]
+_FULL_FACE_ARGV = ["-gdir=res://tests/", "-ginclude_subdirs"]
+
+
+def _matrix_cases():
+    """27 格：每格 (tests_glob, scripts, recurse, 冷侧期望 argv 或 None=具
+    名拒绝, 常驻侧下发 (tests_glob, tests_scripts, tests_recurse))。"""
+    cases = []
+    for tg in (None, "res://tests/unit", "res://tests/test_a.gd"):
+        for scripts in ((), ("res://tests/test_a.gd",),
+                        ("res://tests/test_a.gd", "res://tests/test_b.gd")):
+            for rec in (None, True, False):
+                sent_scripts = list(scripts) or None
+                if scripts:  # scripts 权威：tests_glob 两侧都不消费
+                    cold = (None if len(scripts) > 1 else _GD_FACE_ARGV)
+                elif tg is None:  # full 审计面：恒递归契约
+                    cold = (None if rec is False else _FULL_FACE_ARGV)
+                elif tg.endswith(".gd"):  # .gd 精确面：recurse 不消费
+                    cold = _GD_FACE_ARGV
+                else:  # 显式目录面：None 随项目配置 / True 强制 / False 拒绝
+                    if rec is False:
+                        cold = None
+                    else:
+                        cold = ["-gdir=" + tg] + (
+                            ["-ginclude_subdirs"] if rec else [])
+                cases.append((tg, scripts, rec, cold,
+                              (tg, sent_scripts, rec)))
+    assert len(cases) == 27
+    return cases
+
+
+def _matrix_id(c):
+    tg, scripts, rec, cold, _sent = c
+    face = "FULL" if tg is None else ("DIR" if tg and not tg.endswith(".gd")
+                                      else "GD")
+    return (f"{face}-scripts-{len(scripts)}-recurse-{rec}-"
+            f"{'reject' if cold is None else 'argv'}")
+
+
+class TestProjectionMatrixColdSide:
+    """冷侧 27 格：等价格断言最终 argv（spawn spy 捕获），拒绝格断言具名
+    异常且零引擎拉起。"""
+
+    @pytest.mark.parametrize("case", _matrix_cases(), ids=_matrix_id)
+    def test_cold_side(self, project, case):
+        tg, scripts, rec, cold, _sent = case
+        seen = []
+        req = RunRequest(project_root=str(project),
+                         selection=Selection(tests_glob=tg,
+                                             scripts=scripts, recurse=rec),
+                         spawn=_spy_spawn(seen))
+        if cold is None:
+            with pytest.raises(ColdSelectionUnsupportedError):
+                run_once(req)
+            assert seen == [], "拒绝格必须零引擎拉起"
+            return
+        res = run_once(req)
+        assert res.rc == 0
+        argv = seen[0]["argv"]
+        assert argv[-1] == "-gexit"
+        assert argv[6:-1] == cold, f"最终 argv 投影不符: {argv[6:-1]}"
+
+
+class _RecordingWorker:
+    """会话下发捕获替身：记录 run_leg 下发值（tests_glob / tests_scripts /
+    tests_recurse），投影面返回诚实空。"""
+
+    def __init__(self):
+        self.state = SimpleNamespace(legs_run=0)
+        self.leg_timeout_s = 30
+        self.calls = []
+
+    def run_leg(self, **kwargs):
+        self.calls.append(kwargs)
+        self.state.legs_run += 1
+        return WorkerLegResult(leg=kwargs.get("leg", 0), hash_ok=True,
+                               gut_ran=True)
+
+    def _leg_log_segment(self, leg):
+        return []
+
+    def _leg_executed_scripts(self, leg):
+        return set()
+
+
+class TestProjectionMatrixResidentSide:
+    """常驻侧 27 格：断言下发给会话的 tests_glob / tests_scripts /
+    tests_recurse（含冷侧具名拒绝格——常驻按自身语义如实下发）。"""
+
+    @pytest.mark.parametrize("case", _matrix_cases(), ids=_matrix_id)
+    def test_resident_side(self, case):
+        _tg, scripts, rec, _cold, sent = case
+        want_glob, want_scripts, want_recurse = sent
+        sess = open_session(Workspace.slot("/real-root", "/slot-root"),
+                            leg_timeout_s=30)
+        sess._session = _RecordingWorker()
+        res = sess.run(RunRequest(project_root="/real-root", timeout_s=30,
+                                  workspace=Workspace.slot("/real-root",
+                                                           "/slot-root"),
+                                  selection=Selection(tests_glob=_tg,
+                                                      scripts=scripts,
+                                                      recurse=rec)))
+        call = sess._session.calls[0]
+        assert call["tests_glob"] == want_glob
+        assert call["tests_scripts"] == want_scripts
+        assert call["tests_recurse"] == want_recurse
+        assert res.transport == "resident"

@@ -171,19 +171,16 @@ def parity_file(gd_source: str, file_label: str,
 def _collect_tasks(paths: list[Path], project_root: str) -> list[tuple[str, str]]:
     """(abs_path, rel_label) worker tasks: recursive .gd walk under each path,
     deduplicated by resolved path (L3: the same three roots as the complexity
-    gate)."""
-    import glob
+    gate). SEE-1667 A-BUG-09：与 complexity/arch 共用同一枚举出处
+    （scanwalk 剪枝隐藏目录与依赖目录）——help 的 same-roots 承诺成立。"""
+    from ..scanwalk import iter_files
 
     tasks: list[tuple[str, str]] = []
     root = Path(project_root).resolve()
     seen: set[str] = set()
     for path in paths:
         p = Path(path)
-        candidates = (
-            sorted(glob.glob(str(p / "**" / "*.gd"), recursive=True))
-            if p.is_dir()
-            else [str(p)]
-        )
+        candidates = iter_files(p, (".gd",)) if p.is_dir() else [p]
         for file_path in candidates:
             resolved = str(Path(file_path).resolve())
             if resolved in seen:
@@ -193,7 +190,7 @@ def _collect_tasks(paths: list[Path], project_root: str) -> list[tuple[str, str]
                 rel = str(Path(file_path).resolve().relative_to(root))
             except ValueError:
                 rel = Path(file_path).name
-            tasks.append((file_path, rel))
+            tasks.append((str(file_path), rel))
     return tasks
 
 

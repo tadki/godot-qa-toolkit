@@ -233,8 +233,19 @@ def test_full_entry_map_source_first_mutation_after_csv_change(
 def test_tests_entry_map_source_first_mutation_after_csv_change(
         map_source_project, monkeypatch):
     """--tests res://tests/fill/（mutants ≤ 上限，串行派发）：改 csv 后
-    第一条一次成功、run 期零续新。"""
+    第一条一次成功、run 期零续新。
+
+    原子化前置重建（SEE-1684 R1 返修）：共享夹具时代本用例接续的是
+    前序用例留下的旧地图——再改 csv 走的是**增量续新**分支
+    （csv_translation 侧车纳入内容指纹的漂移来源）。克隆化后先在
+    模板原始 csv 上建一次图（等价于旧地图在场），再执行用例体；
+    断言一字未改、不新增 assert。"""
     proj, _godot = map_source_project
+    for _k, _v in _MAP_SOURCE_ENV.items():
+        monkeypatch.setenv(_k, _v)
+    monkeypatch.setenv("GQT_GODOT_BIN", _godot)
+    from godot_qa_toolkit.mutation.map_contract import refresh as _map0
+    _map0(str(proj), ["src/calc_sign.gd"], timeout_s=500)
     (proj / "data" / "table.csv").write_text("k,v,changed2\n")
     (proj / "data" / "i18n.csv").write_text("KEY,text\nHELLO,Hey\n")
     rc, out, err, n = _run_map_source_mutation(

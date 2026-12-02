@@ -622,6 +622,47 @@ def test_s5_violation_injection_named(tmp_path):
 
 _S7_ENV_COPY_METHODS = {"copy", "items", "keys", "values"}
 
+# 具名豁免：(文件, 顶层/类级函数名)——真机用例够不着的非引擎 env 构造，
+# 或被未标记用例钉住、M1 登记的具名适配器模式。豁免以「文件+函数名」
+# 显式登记（复核 R2 要求），不靠缩小扫描面：
+# - test_c3r6_fakekill_see1631._child_env：M1 登记的 env 适配器（未标记
+#   用例 test_r8_child_env_isolated_from_leaked_switches 钉其本体语义）；
+#   r6_template / r6_project 两个夹具按同款适配器约定把进程 env 交给它
+#   过滤 GQT_*——同一家族的调用点。
+# - test_see1674_cap60._build_session_fixture / _build_capped_host_fixture：
+#   快车道未标记用例钉住的 Python 假宿主进程 env（{**os.environ} 传给
+#   假宿主 subprocess）——非引擎子进程，且只被未标记用例消费。
+_S7_ALLOW_FUNCS = {
+    ("tests/unit/test_c3r6_fakekill_see1631.py", "_child_env"),
+    ("tests/unit/test_c3r6_fakekill_see1631.py", "r6_template"),
+    ("tests/unit/test_c3r6_fakekill_see1631.py", "r6_project"),
+    ("tests/unit/test_see1674_cap60.py", "_build_session_fixture"),
+    ("tests/unit/test_see1674_cap60.py", "_build_capped_host_fixture"),
+}
+
+
+def _s7_scan_units(tree):
+    """[(节点, 名字|None)]：标记文件内真机用例够得着的扫描单元。
+
+    模块级顶层语句（名字 None）+ 顶层/类级函数（夹具、helper、bdd
+    步骤、标记的 test_ 函数）。未标记的 test_ 函数（快车道面）不进
+    扫描面；嵌套定义由宿主单元覆盖，不单列（宿主豁免即整体豁免）。"""
+    marked = {id(fn) for fn, _s in _marked_test_functions(tree)}
+    out = [(stmt, None) for stmt in tree.body
+           if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                    ast.ClassDef))]
+
+    def collect(stmts):
+        for st in stmts:
+            if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if st.name.startswith("test_") and id(st) not in marked:
+                    continue
+                out.append((st, st.name))
+            elif isinstance(st, ast.ClassDef):
+                collect(st.body)
+    collect(tree.body)
+    return out
+
 
 def _os_aliases(tree) -> set:
     out = {"os"}
@@ -706,15 +747,79 @@ def test_s7_engine_env_construction_single_source():
     for rel, _p, tree in _iter_marked_files():
         os_aliases = _os_aliases(tree)
         environ_names = _environ_import_names(tree)
-        for fn, _scope in _marked_test_functions(tree):
-            for node, form in _env_copy_hits(fn, os_aliases, environ_names):
+        seen = set()
+        for unit, name in _s7_scan_units(tree):
+            if name is not None and (rel, name) in _S7_ALLOW_FUNCS:
+                continue
+            for node, form in _env_copy_hits(unit, os_aliases, environ_names):
+                key = (name, node.lineno, node.col_offset)
+                if key in seen:
+                    continue
+                seen.add(key)
+                where = f"{name}()" if name else "模块级"
                 offenders.append(
-                    f"{rel}: 引擎子进程 env 未走 tests/support 单源"
-                    f"（{form}，L{node.lineno}）（S7）")
+                    f"{rel}: {where} 引擎子进程 env 未走 tests/support "
+                    f"单源（{form}，L{node.lineno}）（S7）")
     support = (SUPPORT / "real_godot.py").read_text(encoding="utf-8")
     assert "def engine_subprocess_env" in support, (
         "S7 单源工厂缺失：tests/support/real_godot.engine_subprocess_env")
     assert not offenders, "S7 违规：\n" + "\n".join(offenders)
+
+
+def test_s7_violation_injection_reachable_units(tmp_path):
+    """S7 扩面负对照（复核 R2）：helper / 夹具 / 模块标记文件的 bdd
+    步骤函数里的 env 构造都必须被点名；未标记 test_ 函数（快车道）
+    不得误报。"""
+    helper_probe = tmp_path / "helper_probe.py"
+    helper_probe.write_text(
+        "import os\n"
+        "import pytest\n\n"
+        "from tests.support.real_godot import require_real_godot\n\n"
+        "pytestmark = pytest.mark.real_godot\n\n\n"
+        "def _env_helper():\n"
+        "    return dict(os.environ)\n\n\n"
+        "@pytest.fixture\n"
+        "def a_fixture():\n"
+        "    return os.environ.copy()\n\n\n"
+        "def test_uses_helper():\n"
+        "    assert _env_helper() and a_fixture\n", encoding="utf-8")
+    step_probe = tmp_path / "step_probe.py"
+    step_probe.write_text(
+        "import os\n"
+        "import pytest\n"
+        "from pytest_bdd import given\n\n"
+        "pytestmark = pytest.mark.real_godot\n\n\n"
+        "@given('a step that builds env')\n"
+        "def a_step():\n"
+        "    return {**os.environ}\n", encoding="utf-8")
+    offenders = []
+    for probe in (helper_probe, step_probe):
+        tree = ast.parse(probe.read_text(encoding="utf-8"))
+        os_aliases = _os_aliases(tree)
+        environ_names = _environ_import_names(tree)
+        for unit, name in _s7_scan_units(tree):
+            for node, form in _env_copy_hits(unit, os_aliases, environ_names):
+                offenders.append((probe.name, name, form))
+    named = {(p, n) for p, n, _f in offenders}
+    assert ("helper_probe.py", "_env_helper") in named, offenders
+    assert ("helper_probe.py", "a_fixture") in named, offenders
+    assert ("helper_probe.py", "test_uses_helper") not in named, offenders
+    assert ("step_probe.py", "a_step") in named, offenders
+    assert any("{**os.environ}" in f for _p, _n, f in offenders), offenders
+    # 快车道未标记 test_ 函数的 env 构造不得进扫描面（同文件零改动）
+    fast_probe = tmp_path / "fast_probe.py"
+    fast_probe.write_text(
+        "import os\n"
+        "import pytest\n\n"
+        "from tests.support.real_godot import require_real_godot\n\n\n"
+        "def test_unmarked_fast_lane():\n"
+        "    env = {**os.environ}\n"
+        "    assert env\n", encoding="utf-8")
+    tree = ast.parse(fast_probe.read_text(encoding="utf-8"))
+    units = _s7_scan_units(tree)
+    assert not any(
+        isinstance(u, ast.FunctionDef) and u.name == "test_unmarked_fast_lane"
+        for u, _n in units), "未标记 test_ 函数不应成为扫描单元"
 
 
 def test_s7_violation_injection_m1_qa_variants(tmp_path):

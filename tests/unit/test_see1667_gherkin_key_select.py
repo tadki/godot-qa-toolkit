@@ -173,3 +173,88 @@ def test_mutate_run_gut_cross_key_leak_named(tmp_path, monkeypatch):
     monkeypatch.setattr(mr, "spawn_godot", fake_spawn)
     with pytest.raises(GherkinRunError, match="key selection not honored"):
         _run_gut(project, 30, feature_key="demo")
+
+
+def test_multi_key_precise_selection_disclosed_in_summary(tmp_path, monkeypatch,
+                                                          capsys):
+    """复核返工目标6：精确选跑形态输出具名披露（summary 键 + stderr 一行，
+    点名 .gutconfig.json 整体未生效）。"""
+    project = _make_project(tmp_path)
+    _compile_two_keys(project)
+    _fake_gut(monkeypatch, f"{DEMO_HEADER}\n* test_probe_000_00\n")
+    result = run_suite(project, "demo")
+    assert result["ok"] is True
+    ks = result["summary"]["key_selection"]
+    assert ks["mode"] == "precise"
+    assert ks["script"] == "res://gherkin/generated/test_demo.gd"
+    assert ks["project_gutconfig_bypassed"] is True
+    assert "precise key selection" in capsys.readouterr().err
+
+
+def test_single_key_whole_dir_form_no_new_summary_key(tmp_path, monkeypatch):
+    project = _make_project(tmp_path)
+    from godot_qa_toolkit.gherkin.compile import compile_feature
+    import json as _json
+    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    addon = project / "addons" / "gqt_gherkin"
+    addon.mkdir(parents=True, exist_ok=True)
+    (addon / "schema.json").write_text(_json.dumps(VALID_SCHEMA),
+                                       encoding="utf-8")
+    (addon / "validator.gd").write_text(VALIDATOR_OK_GD, encoding="utf-8")
+    f = project / "addons" / "gqt_gherkin" / "features" / "demo.feature"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(FEATURE, encoding="utf-8")
+    suite, error = compile_feature(f, project, write=True)
+    assert error is None
+    _fake_gut(monkeypatch, f"{DEMO_HEADER}\n* test_probe_000_00\n")
+    result = run_suite(project, "demo")
+    assert result["ok"] is True
+    assert "key_selection" not in result["summary"], (
+        "whole_dir 旧形态零新键")
+
+
+def test_mutate_launch_failure_precedence_precise_form(tmp_path, monkeypatch):
+    """复核返工目标6（mutate 侧）：精确形态下启动失败真因先行，不得报成
+    key selection not honored。"""
+    project = _make_project(tmp_path)
+    _compile_two_keys(project)
+    from godot_qa_toolkit.gherkin import mutate_runner as mr
+
+    def fake_spawn(argv, **k):
+        class R:
+            returncode = 127
+            stdout = ""
+            stderr = ("ERROR: Failed to load script \"res://addons/gut/"
+                      "gut_cmdln.gd\"\n")
+        return R()
+
+    monkeypatch.setattr(mr, "spawn_godot", fake_spawn)
+    with pytest.raises(GherkinRunError, match="godot launch failed"):
+        _run_gut(project, 30, feature_key="demo")
+
+
+def test_launch_failure_takes_precedence_over_reconciliation(tmp_path,
+                                                             monkeypatch):
+    """复核返工目标6：Godot 起不来时报启动失败（真因），不得被对账的
+    key selection not honored 盖住。"""
+    project = _make_project(tmp_path)
+    _compile_two_keys(project)
+    from godot_qa_toolkit.gherkin import run as run_mod
+
+    def fake_run(*a, **k):
+        argv = [str(x) for x in (a[0] if a else [])]
+        if any("validator.gd" in x for x in argv):
+            from gherkin_fixtures import fake_validator_process
+            return fake_validator_process()
+        class R:
+            returncode = 127
+            stdout = ""
+            stderr = ("Godot Engine v4.6.2.stable.official.71f334935 - "
+                      "https://godotengine.org\n"
+                      "ERROR: Failed to load script \"res://addons/gut/"
+                      "gut_cmdln.gd\"\n")
+        return R()
+
+    monkeypatch.setattr(run_mod.subprocess, "run", fake_run)
+    with pytest.raises(GherkinRunError, match="godot launch failed"):
+        run_suite(project, "demo")

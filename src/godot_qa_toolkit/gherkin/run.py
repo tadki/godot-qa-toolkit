@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from . import OPS_VERSION
@@ -233,6 +234,24 @@ def assert_key_selection_honored(output: str, feature_key: str,
             "attribute this run to the requested key alone")
 
 
+def plan_key_selection(root: Path,
+                       feature_key: str) -> "tuple[list[str], bool, dict]":
+    """`--key` 选跑决策 + 具名披露面（SEE-1667 复核返工目标6）。
+
+    精确选跑形态必须显式披露：走了 -gtest 选跑、项目 .gutconfig.json
+    整体未生效（-gconfig= 抑制合并）。返回 (追加分片参数, 是否精确,
+    披露 dict)——披露只进 summary（whole_dir 旧形态零新键）。"""
+    sel_args, precise = gut_run_args(root, feature_key)
+    if not precise:
+        return sel_args, False, {"mode": "whole_dir"}
+    key = normalize_feature_key(feature_key)
+    return sel_args, True, {
+        "mode": "precise",
+        "script": f"res://{GENERATED_DIR}/test_{key}.gd",
+        "project_gutconfig_bypassed": True,
+    }
+
+
 def run_suite(project_root: str | Path, feature_key: str,
               timeout_s: int = 120) -> dict:
     """重放校验 → validator 预检 → headless GUT 执行 + 统一契约回译。
@@ -240,7 +259,9 @@ def run_suite(project_root: str | Path, feature_key: str,
     SEE-1624 §SPEC-003/016 次序：replay_check 先做纯解析握手 + 纯域
     哈希校验（零 Godot，域错误不被环境错误抢占）；随后拉起 addon
     validator 一次（仍先于业务执行）；最后才是业务 GUT 进程。CLI 与
-    measure 核心路径共用同一预检实现，不在 cmd_gherkin 单点守门。"""
+    measure 核心路径共用同一预检实现，不在 cmd_gherkin 单点守门。
+    复核返工目标6：启动失败判定先于对账（不得把 Godot 起不来报成
+    key selection not honored）；精确选跑形态输出具名披露。"""
     root = Path(project_root)
     gut = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut.is_file():
@@ -250,7 +271,11 @@ def run_suite(project_root: str | Path, feature_key: str,
         run_validator_preflight(root)
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
-    sel_args, precise = gut_run_args(root, feature_key)
+    sel_args, precise, selection_disc = plan_key_selection(root, feature_key)
+    if precise:
+        print(f"gherkin: precise key selection — running only "
+              f"{selection_disc['script']} (-gtest); the project's "
+              f".gutconfig.json is bypassed (-gconfig=)", file=sys.stderr)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         with isolated_godot_env() as iso_env:
@@ -264,11 +289,11 @@ def run_suite(project_root: str | Path, feature_key: str,
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e
     raw_output = (r.stdout or "") + "\n" + (r.stderr or "")
-    assert_key_selection_honored(raw_output, feature_key, precise)
     output = _strip_ansi(raw_output)
     if _looks_like_godot_launch_failure(output):
         tail = "\n".join(output.splitlines()[-10:])
         raise GherkinRunError(f"godot launch failed on generated suite: {tail}")
+    assert_key_selection_honored(raw_output, feature_key, precise)
     tests_executed = _count_executed_tests(output)
     # §SPEC-1426-24 tests_executed 守卫：0 测试执行（如 GUT 目录扫描静默
     # 忽略生成文件、被测项目 .gutconfig 覆盖 dirs）= 判定失败，不是绿。
@@ -276,7 +301,7 @@ def run_suite(project_root: str | Path, feature_key: str,
         return {
             "tool": "gherkin", "ok": False,
             "summary": _run_summary(manifest, feature_key, r.returncode,
-                                    tests_executed),
+                                    tests_executed, selection_disc),
             "failures": [{"test": None, "scenario": None, "line": 0,
                           "reason": "tests_executed=0 — generated suite ran no "
                                     "tests (scan/config swallowed it); not a pass"}],
@@ -285,7 +310,7 @@ def run_suite(project_root: str | Path, feature_key: str,
         "tool": "gherkin",
         "ok": r.returncode == 0,
         "summary": _run_summary(manifest, feature_key, r.returncode,
-                                tests_executed),
+                                tests_executed, selection_disc),
         "failures": [],
     }
     if r.returncode != 0:
@@ -294,8 +319,9 @@ def run_suite(project_root: str | Path, feature_key: str,
 
 
 def _run_summary(manifest: dict, feature_key: str, exit_code: int,
-                 tests_executed: int) -> dict:
-    return {
+                 tests_executed: int,
+                 selection_disc: "dict | None" = None) -> dict:
+    summary = {
         "feature": manifest["feature"],
         "feature_key": feature_key,
         "ops_version": OPS_VERSION,
@@ -305,6 +331,10 @@ def _run_summary(manifest: dict, feature_key: str, exit_code: int,
         "tests_executed": tests_executed,
         "wrote": [],
     }
+    # SEE-1667 复核返工目标6：精确选跑形态的具名披露（whole_dir 零新键）。
+    if selection_disc is not None and selection_disc.get("mode") == "precise":
+        summary["key_selection"] = selection_disc
+    return summary
 
 
 # GUT 运行流证据：运行流 `* test_x` 行 / Run Summary 段 `- test_x` 行

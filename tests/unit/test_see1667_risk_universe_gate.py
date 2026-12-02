@@ -134,6 +134,50 @@ def test_skip_measure_bypasses_precheck(tmp_path, monkeypatch, capsys):
     assert (tmp_path / "r.json").is_file()
 
 
+def test_multi_target_partial_outside_lists_all_and_fails_before_gut(
+        tmp_path, monkeypatch, capsys):
+    """多目标部分越界：整条命令在起 GUT 前具名失败，并列出全部越界文件
+    （B-BUG-013 补充判据）；非生产目标的重建指引直说重建无用。"""
+    root = _fixture(tmp_path, monkeypatch)
+    rc = cli_main(["measure", "risk", "src/a.gd", "src/other.gd",
+                   "--project-root", str(root),
+                   "--report", str(tmp_path / "r.json")])
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
+    assert rc == 1
+    assert doc["summary"]["reason"] == "target_not_in_map_universe"
+    assert doc["summary"]["targets_outside_universe"] == ["src/other.gd"]
+    assert not (tmp_path / "r.json").exists()
+    assert "target_not_in_map_universe" in captured.err
+
+
+def test_non_production_targets_guidance_says_rebuild_useless(
+        tmp_path, monkeypatch, capsys):
+    root = tmp_path / "proj3"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "a.gd").write_text("extends RefCounted\n",
+                                       encoding="utf-8")
+    (root / "tests").mkdir()
+    for name in ("test_x.gd", "test_y.gd"):
+        (root / "tests" / name).write_text("extends GutTest\n",
+                                           encoding="utf-8")
+    (root / ".gqt-scope.json").write_text(json.dumps(
+        {"production": {"include": [{"kind": "dir", "value": "src"}]}}),
+        encoding="utf-8")
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+                        lambda *a, **k: None)
+    rc = cli_main(["measure", "risk", "tests/test_x.gd", "tests/test_y.gd",
+                   "--project-root", str(root),
+                   "--report", str(tmp_path / "r.json")])
+    doc = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert doc["summary"]["reason"] == "target_not_in_map_universe"
+    assert doc["summary"]["targets_non_production"] == [
+        "tests/test_x.gd", "tests/test_y.gd"]
+    assert "rebuilding cannot include" in doc["summary"]["suggested_action"]
+
+
 def test_mode_off_bypasses_precheck(tmp_path, monkeypatch, capsys):
     root = _fixture(tmp_path, monkeypatch)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "off")

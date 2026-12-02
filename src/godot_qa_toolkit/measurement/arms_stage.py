@@ -75,8 +75,9 @@ def _arm_plans(root: Path, recipe: dict, gherkin: dict | None,
                shard_width: int) -> list[dict]:
     """分片计划：gherkin 组由调用方编译；gut_full 按 gutconfig dirs 经
     消费侧排除过滤（SEE-1667 B-BUG-003：与懒基线面共用
-    gut_dirs_after_exclusions 唯一出处）。排除后 GUT 面为空时在起 GUT
-    之前具名失败（不再白跑一轮后以 empty_test_face 收场）。"""
+    gut_dirs_after_exclusions 唯一出处）。全排除的具名失败已前置到
+    execute_arms 顶部（复核返工目标7：任何臂启动 GUT 之前，并行形态
+    同样成立）。"""
     from .orchestrator import gut_dirs_after_exclusions
 
     if gherkin is not None:
@@ -85,16 +86,7 @@ def _arm_plans(root: Path, recipe: dict, gherkin: dict | None,
                 root).as_posix() + "/generated"],
              "keys": g["keys"], "suite_dir": Path(g["suite_dir"])}
             for g in gherkin["groups"]]
-    face_dirs = list(recipe["gut_face"].get("dirs") or [])
     dirs = gut_dirs_after_exclusions(recipe)
-    if face_dirs and not dirs:
-        excluded = [str(x.get("entry") or "") for x in
-                    (recipe.get("exclusions") or [])
-                    if x.get("scope") == "gut_dir"]
-        raise MeasurementError(
-            "gut_dir exclusions remove every gut_face dir — nothing left "
-            f"to run (face={face_dirs}, exclusions={excluded}); adjust "
-            "--exclude so at least one gut dir remains")
     groups = _shard_groups(root, dirs, shard_width)
     return [{"args": ([("-gdir=" + ",".join(g))] if g else []),
              "keys": None, "suite_dir": None,

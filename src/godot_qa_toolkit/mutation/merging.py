@@ -124,8 +124,11 @@ def _accumulate_chunk(agg: dict, cr: dict,
         agg["coverage_prefilter"] = merged_pf
     for k in ("mutants", "killed", "survived", "suspect",
               "timeout", "run_errors", "invalid_mutants", "resumed",
-              "timeout_pinned"):
-        agg[k] += s.get(k, 0)
+              "timeout_pinned",
+              # SEE-1667 R-BUG-3：未签发证书的 killed 条数随分片求和——
+              # 复用条数（resumed）与未签发条数在文件级 summary 均可见。
+              "killed_cert_omitted"):
+        agg[k] = agg.get(k, 0) + s.get(k, 0)
     # O2（SEE-1420 qa 复验）：executed = 实际执行语义——worker 层已按
     # invalid 预检覆写，逐分片求和（父层不得回填计划面值）。
     if s.get("executed") is not None:
@@ -195,6 +198,7 @@ def _new_file_agg(file: str) -> dict:
         "file": file, "mutants": 0, "killed": 0, "survived": 0,
         "suspect": 0, "timeout": 0, "run_errors": 0,
         "invalid_mutants": 0, "resumed": 0, "timeout_pinned": 0,
+        "killed_cert_omitted": 0,
         "executed": None,
         "jobs": 0, "ok": True, "failures": [], "scoped": None,
         "budget": None, "baseline_reused": None,
@@ -296,6 +300,8 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         **{k: agg[k] for k in passthrough_keys if k in agg},
         **_see1550_disclosures(agg),
         **({"resumed": agg["resumed"]} if resumed_present else {}),
+        **({"killed_cert_omitted": agg["killed_cert_omitted"]}
+           if agg["killed_cert_omitted"] else {}),
         "stage_timings": {k: round(v, 3)
                           for k, v in sorted(agg["stage_timings"].items())},
         "rss_peak_mb": round(agg["rss_peak_mb"], 1),

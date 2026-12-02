@@ -153,11 +153,26 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace) -> int | 
 _FILE_LINES_RE = re.compile(r"^(?P<file>.+\.gd)#(?P<spec>[0-9][0-9,\-]*)$")
 
 
+class MutationTargetsUnavailable(ValueError):
+    """git diff 派生不可用（非 git 仓 / git 失败 / 无目标 / 全非生产）。
+
+    ValueError 族（既有派生钉保持 raises-ValueError）；code/fix 供
+    dry-run 的 plan_blocked 信封随原因出具文案（复核返工顺手项：
+    非 git 仓、scope 规则不可读不得套「改产品文件」）。"""
+
+    def __init__(self, code: str, message: str, fix: str):
+        super().__init__(message)
+        self.code = code
+        self.fix = fix
+
+
 def _git_diff_targets(root: str) -> list[str]:
     """无位置参数时按 git diff 推导目标（§SPEC-020）。
 
     基准：HEAD（工作区相对 HEAD 的已跟踪改动，含暂存+未暂存）并上未跟踪的
-    .gd 文件。非 Git 仓库 / git 失败 / 无改动 → ValueError（fail-loud）。"""
+    .gd 文件。非 Git 仓库 / git 失败 / 无改动 → MutationTargetsUnavailable
+    （ValueError 族，fail-loud；携带 plan 用的 code/fix 文案——复核返工
+    顺手项：fix 文案随原因走，不套「改产品文件」）。"""
     def _git(*argv: str) -> subprocess.CompletedProcess:
         # 不递归子模块：KOL 等仓的 vendor 子模块常是未初始化/断链 gitlink，
         # 递归会 fatal: not a git repository 并让整轮 diff 失败。
@@ -167,14 +182,18 @@ def _git_diff_targets(root: str) -> list[str]:
 
     top = _git("rev-parse", "--show-toplevel")
     if top.returncode != 0:
-        raise ValueError(
+        raise MutationTargetsUnavailable(
+            "mutation_targets_not_git",
             f"not a git repository under {root}; no-arg mutation requires git "
-            f"diff (pass files explicitly)")
+            f"diff (pass files explicitly)",
+            "run inside a git checkout, or pass target files explicitly")
     changed = _git("diff", "--name-only", "--diff-filter=ACMR",
                    "--relative", "--ignore-submodules=all", "HEAD")
     if changed.returncode != 0:
-        raise ValueError(
-            f"git diff HEAD failed under {root}: {changed.stderr.strip()[:240]}")
+        raise MutationTargetsUnavailable(
+            "git_diff_failed",
+            f"git diff HEAD failed under {root}: {changed.stderr.strip()[:240]}",
+            "inspect the git failure, or pass target files explicitly")
     untracked = _git("ls-files", "--others", "--exclude-standard")
     names = [ln.strip() for ln in
              (changed.stdout + "\n" + untracked.stdout).splitlines() if ln.strip()]
@@ -195,8 +214,11 @@ def _git_diff_targets(root: str) -> list[str]:
     try:
         universe = set(gd_universe(root))
     except ScopeError as e:
-        raise ValueError(
-            f"scope rules unreadable under {root}: {e}") from e
+        raise MutationTargetsUnavailable(
+            "scope_rules_unreadable",
+            f"scope rules unreadable under {root}: {e}",
+            "fix the scope rules (.gqt-scope.json), or pass target files "
+            "explicitly") from e
 
     files: list[str] = []
     skipped: list[str] = []
@@ -214,14 +236,20 @@ def _git_diff_targets(root: str) -> list[str]:
               f"the scope universe): {skipped}", file=sys.stderr)
     if not files:
         if skipped:
-            raise ValueError(
+            raise MutationTargetsUnavailable(
+                "mutation_targets_missing",
                 "no mutation targets from git diff HEAD — changed .gd "
                 "files are all outside the production scope universe "
                 f"(tests/non-production): skipped={skipped}; pass "
-                "production files explicitly")
-        raise ValueError(
+                "production files explicitly",
+                "change or add a production .gd file, or pass target "
+                "files explicitly")
+        raise MutationTargetsUnavailable(
+            "mutation_targets_missing",
             "no changed .gd files from git diff HEAD (nothing to mutate); "
-            "pass files explicitly")
+            "pass files explicitly",
+            "change or add a production .gd file, or pass target files "
+            "explicitly")
     return files
 
 
@@ -266,33 +294,40 @@ def _normalize_mutation_targets(args: argparse.Namespace) -> int | None:
         # 保持 1，与 contract.md fail-loud 及 --lines 零位点先例一致）；
         # 非 dry-run 的既有错误信封不变。
         if getattr(args, "dry_run", False):
-            return _emit(_dry_run_no_targets_plan(args, str(e)))
+            return _emit(_dry_run_no_targets_plan(args, e))
         return _emit({"tool": "mutation", "ok": False,
                       "summary": {"error": str(e)},
                       "failures": [{"reason": str(e)}]})
     return None
 
 
-def _dry_run_no_targets_plan(args: argparse.Namespace, reason: str) -> dict:
+def _dry_run_no_targets_plan(args: argparse.Namespace,
+                             err: "MutationTargetsUnavailable | ValueError") -> dict:
     """无派生目标 dry-run 的 plan_blocked 信封：static_plan 支持无目标；
-    缺目标作为 error 级 plan 问题具名列出（先例：tests_glob_target_missing）。"""
+    缺目标作为 error 级 plan 问题具名列出（先例：tests_glob_target_missing；
+    failures reason 与 plan 门信封同构——`{code}: {evidence}`）。"""
     from .mutation.plancheck import static_plan
 
+    code = getattr(err, "code", "mutation_targets_missing")
+    fix = getattr(err, "fix",
+                  "change or add a production .gd file, or pass target "
+                  "files explicitly")
+    reason = str(err)
     plan = static_plan(args.project_root, None,
                        getattr(args, "tests", None))
     plan["problems"].append({
         "severity": "error",
-        "code": "mutation_targets_missing",
+        "code": code,
         "level": "P0",
         "source": "git diff HEAD (no positional files)",
         "evidence": {"reason": reason},
-        "fix": ("change or add a production .gd file, or pass target "
-                "files explicitly"),
+        "fix": fix,
         "auto_prepare_covered": False,
     })
+    evidence_json = json.dumps({"reason": reason}, ensure_ascii=False)
     return {"tool": "mutation", "ok": False,
             "summary": {"error": "plan_blocked", "plan": plan},
-            "failures": [{"reason": reason}]}
+            "failures": [{"reason": f"{code}: {evidence_json}"}]}
 
 
 def _add_godot_bin_arg(parser: argparse.ArgumentParser) -> None:
@@ -1195,8 +1230,10 @@ def _reuse_coverage_flag(args: argparse.Namespace) -> bool:
 
 
 def _risk_targets_outside_map_universe(project_root: str,
-                                       paths: list) -> list[str]:
-    """SEE-1667 B-BUG-013：risk 目标里落在地图宇宙之外的 rel 路径。
+                                       paths: list) -> "tuple[list[str], list[str]]":
+    """SEE-1667 B-BUG-013：risk 目标里落在地图宇宙之外的 rel 路径，
+    返回 (outside, non_production)——non_production ⊆ outside，按
+    classify.gd_universe 分类（重建不可能纳入的目标，指引必须直说）。
 
     地图读取走契约只读视图（定案 22：map 模块之外不裸读/自行查路径；
     SEE-1654 S6 结构钉）；无图 / 不新鲜 → 宇宙 = classify.gd_universe
@@ -1214,16 +1251,31 @@ def _risk_targets_outside_map_universe(project_root: str,
             rels.append(ap.relative_to(root).as_posix())
         except ValueError:
             rels.append(ap.as_posix())
+    scope_universe: set[str] | None = None
     try:
         mv = _map_view(str(root))
         universe = set(mv.doc.get("file_sha256") or {})
     except MapContractError:
         try:
-            universe = {u.removeprefix("res://")
-                        for u in gd_universe(root)}
+            scope_universe = {u.removeprefix("res://")
+                              for u in gd_universe(root)}
         except ScopeError:
-            return []
-    return [rel for rel in rels if rel not in universe]
+            return [], []
+        universe = scope_universe
+    outside = [rel for rel in rels if rel not in universe]
+    if not outside:
+        return [], []
+    if scope_universe is None:
+        try:
+            scope_universe = {u.removeprefix("res://")
+                              for u in gd_universe(root)}
+        except ScopeError:
+            scope_universe = None
+    non_production = ([rel for rel in outside
+                       if scope_universe is not None
+                       and rel not in scope_universe]
+                      if scope_universe is not None else [])
+    return outside, non_production
 
 
 def _load_performance_input(args: argparse.Namespace) -> tuple:
@@ -1300,7 +1352,7 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
         from .mutation.truth_select import mode as _map_mode
 
         if _map_mode() != "off":
-            outside = _risk_targets_outside_map_universe(
+            outside, non_production = _risk_targets_outside_map_universe(
                 args.project_root, paths)
             if outside:
                 msg = ("measure risk target_not_in_map_universe: "
@@ -1323,8 +1375,15 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
                             "enters the production universe (`gqt measure "
                             "map-update --project-root .`) or pass "
                             "production .gd targets (see `gqt measure "
-                            "scope`)"),
+                            "scope`)"
+                            + (" — rebuilding cannot include the "
+                               "non-production files "
+                               f"{non_production}: pass production .gd "
+                               "targets instead"
+                               if non_production else "")),
                         "targets_outside_universe": outside,
+                        **({"targets_non_production": non_production}
+                           if non_production else {}),
                     },
                     "failures": [{"reason":
                                   "target_not_in_map_universe: "

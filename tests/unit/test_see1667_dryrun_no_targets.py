@@ -68,3 +68,23 @@ def test_dry_run_with_changed_target_unaffected(tmp_path, capsys):
     doc = json.loads(capsys.readouterr().out)
     assert doc["summary"]["selection_mode"] == "plan_only"
     assert rc == 0
+
+
+def test_dry_run_non_git_repo_fix_text_follows_cause(tmp_path, capsys):
+    """复核返工顺手项：fix 文案随原因走——非 git 仓不套「改产品文件」。"""
+    root = tmp_path / "plain"
+    root.mkdir()
+    (root / "project.godot").write_text(
+        'config_version=5\n\n[application]\n\nconfig/name="p"\n',
+        encoding="utf-8")
+    rc = cli_main(["mutation", "--dry-run", "--project-root", str(root)])
+    doc = json.loads(capsys.readouterr().out)
+    assert rc == 1
+    assert doc["summary"]["error"] == "plan_blocked"
+    hit = [p for p in doc["summary"]["plan"]["problems"]
+           if p["code"] == "mutation_targets_not_git"]
+    assert hit
+    assert "production .gd file" not in hit[0]["fix"], \
+        "非 git 仓的原因不得套「改产品文件」文案"
+    assert "pass target files explicitly" in hit[0]["fix"]
+    assert "mutation_targets_not_git:" in doc["failures"][0]["reason"]

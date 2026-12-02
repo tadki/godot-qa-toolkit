@@ -168,24 +168,26 @@ def parity_file(gd_source: str, file_label: str,
     return report
 
 
-def _collect_tasks(paths: list[Path], project_root: str) -> "tuple[list[tuple[str, str]], list[tuple[Path, str]]]":
-    """(abs_path, rel_label) worker tasks + 不可读目录列表: recursive .gd
-    walk under each path, deduplicated by resolved path (L3: the same three
-    roots as the complexity gate). SEE-1667 A-BUG-09：与 complexity/arch
-    共用同一枚举出处（scanwalk 剪枝隐藏目录与依赖目录）——help 的
-    same-roots 承诺成立。复核返工 R1：不可读目录交调用方按 read_error
-    同纪律记账（不抛出）。"""
+def _collect_tasks(paths: list[Path], project_root: str,
+                   unreadable_out: "list[tuple[Path, str]] | None" = None
+                   ) -> list[tuple[str, str]]:
+    """(abs_path, rel_label) worker tasks: recursive .gd walk under each path,
+    deduplicated by resolved path (L3: the same three roots as the complexity
+    gate). SEE-1667 A-BUG-09：与 complexity/arch 共用同一枚举出处
+    （scanwalk 剪枝隐藏目录与依赖目录）——help 的 same-roots 承诺成立。
+    复核返工 R1：不可读目录追加进 unreadable_out（调用方按 read_error
+    同纪律记账），不抛出。"""
     from ..scanwalk import iter_files
 
     tasks: list[tuple[str, str]] = []
-    unreadable: list[tuple[Path, str]] = []
     root = Path(project_root).resolve()
     seen: set[str] = set()
     for path in paths:
         p = Path(path)
         if p.is_dir():
             candidates, dirs_unreadable = iter_files(p, (".gd",))
-            unreadable.extend(dirs_unreadable)
+            if unreadable_out is not None:
+                unreadable_out.extend(dirs_unreadable)
         else:
             candidates = [p]
         for file_path in candidates:
@@ -198,7 +200,7 @@ def _collect_tasks(paths: list[Path], project_root: str) -> "tuple[list[tuple[st
             except ValueError:
                 rel = Path(file_path).name
             tasks.append((str(file_path), rel))
-    return tasks, unreadable
+    return tasks
 
 
 def _run_tasks(tasks: list[tuple[str, str]]) -> list[tuple[str, dict, dict]]:
@@ -314,7 +316,8 @@ def parity_paths(paths: list[Path], project_root: str) -> dict:
     """Run parity over recursive .gd files under each path (L3: the same
     three roots as the complexity gate). 复核返工 R1：不可读目录按
     read_error 同纪律记账（cc_unmeasured 车道一条，闭包口径不变）。"""
-    tasks, unreadable = _collect_tasks(paths, project_root)
+    unreadable: "list[tuple[Path, str]]" = []
+    tasks = _collect_tasks(paths, project_root, unreadable_out=unreadable)
     results = _run_tasks(tasks)
     for d, reason in unreadable:
         label = str(d)

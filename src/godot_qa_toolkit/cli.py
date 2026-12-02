@@ -2093,14 +2093,14 @@ def _dual_arm_uncertified(report: dict, attribution_out,
     union = report.get("union") or {}
     measurable = union.get("measurable") or {}
     unmeasurable = union.get("unmeasurable") or []
-    return (not union_certified_p(report)
+    return (not union_certified(report)
             and _all_arms_valid(report)
             and bool(measurable.get("files"))
             and bool(measurable.get("all_valid"))
             and bool(unmeasurable))
 
 
-def union_certified_p(report: dict) -> bool:
+def union_certified(report: dict) -> bool:
     return bool(report.get("ok"))
 
 
@@ -2119,14 +2119,14 @@ def _measure_run_summary(report: dict, attribution_out,
     exit_semantics=artifacts_usable_union_uncertified_dual_arm、
     certification=uncertified，stderr 由 cmd_measure_run 列不可测文件
     与原因；臂 invalid 等真失败仍 failed / exit 1。"""
-    union_certified = bool(report.get("ok"))
-    single_arm_usable = (attribution_out is None and not union_certified
+    certified = union_certified(report)
+    single_arm_usable = (attribution_out is None and not certified
                          and not attribution_usable
                          and _acceptance_paused_single_arm(report))
-    dual_arm_uncertified = (not union_certified and not single_arm_usable
+    dual_arm_uncertified = (not certified and not single_arm_usable
                             and _dual_arm_uncertified(report, attribution_out,
                                                       attribution_usable))
-    if union_certified:
+    if certified:
         certification, exit_semantics, ok = (
             "certified", "certified", True)
     elif single_arm_usable:
@@ -2144,7 +2144,7 @@ def _measure_run_summary(report: dict, attribution_out,
     summary = dict(report)
     summary.update({
         "certification": certification,
-        "union_certified": union_certified,
+        "union_certified": certified,
         "attribution_usable": attribution_usable,
         "exit_semantics": exit_semantics,
     })

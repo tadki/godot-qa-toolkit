@@ -91,8 +91,14 @@ def test_reconciliation_failed_reason():
 
 
 def test_gate_message_carries_reason_and_evidence():
-    """map 构建拒绝时细分原因 + 证据摘要一并带出（truth_select 侧）。"""
-    from godot_qa_toolkit.mutation.truth_select import _build_gate_fail_reason
+    """map 构建拒绝时细分原因 + 证据摘要一并带出（truth_select 侧）。
+
+    SEE-1667 §SPEC-016(4)：声明草稿由 `_intolerance_annex` 单点附加
+    （文档形态对象），`_build_gate_fail_reason` 只带 reason/证据/分类——
+    修前两处各带一份裸列表草稿（融合即重复），经生产链（base → annex）
+    的完整中断消息仍恰含一份 '--intolerant-tests' 草稿。"""
+    from godot_qa_toolkit.mutation.truth_select import _build_gate_fail_reason, \
+        _intolerance_annex
     doc = {
         "arms_state": {"gut_full": {"state": "invalid",
                                     "invalid_reason": "new_failures",
@@ -103,11 +109,15 @@ def test_gate_message_carries_reason_and_evidence():
                                     "probes_fired": 9}},
         "arms": {"gut_full": {"test_failures": {"new_pairs": ["a.gd::t1"]}}},
     }
-    msg = _build_gate_fail_reason(doc)
-    assert "new_failures" in msg
-    assert "new_pairs=['a.gd::t1']" in msg
-    assert "baseline_absorbed=3" in msg
-    assert "--intolerant-tests" in msg  # 声明草稿仍在（融合不回退）
+    measurement = {"arms": [{"test_failures": {"new_pairs": ["a.gd::t1"]}}]}
+    base = _build_gate_fail_reason(doc)
+    assert "new_failures" in base
+    assert "new_pairs=['a.gd::t1']" in base
+    assert "baseline_absorbed=3" in base
+    assert "--intolerant-tests" not in base  # 草稿不再在此重复
+    msg = _intolerance_annex(base, measurement)
+    assert "--intolerant-tests" in msg  # 声明草稿经 annex 恰带一份
+    assert msg.count('"name": "t1"') == 1  # 文档形态、单份
 
 
 def test_stage_keys_carry_prepare_phases():

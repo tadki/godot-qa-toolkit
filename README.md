@@ -194,7 +194,9 @@ as a verdict fail.
   boundaries, schema versions.
 - **[`docs/mutation-architecture.md`](docs/mutation-architecture.md)** —
   mutation design rationale: disk shadow slots, differential resume, worker
-  channel, freshness proofs.
+  channel, freshness proofs; §13 covers the shared GUT execution layer
+  (`gutexec`): its entry points, test-face projection and the old-location
+  forwarding shims.
 - **[`docs/templates/`](docs/templates/)** — adoption spec, Gherkin gauntlet
   script, `testing_api.gd` adapter and probe library templates.
 - **[`docs/new-checker.md`](docs/new-checker.md)** — how to add a new checker

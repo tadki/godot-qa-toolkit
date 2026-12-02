@@ -7,8 +7,8 @@
 # 用法：bash gherkin_gauntlet.sh <project-root> <feature-path> [feature-key]
 # feature-path 必须位于 <project-root>/addons/gqt_gherkin/features/。
 # 锁文件落 <project-root>/.qa-cache/gherkin-gauntlet.lock（flock，进程死
-# 亡自动释放；复用 godot_gate.py 的 flock 模式）。并行双会话：第二条
-# 流水线等待锁而非互删生成物。
+# 亡自动释放；复用 gutexec/engine.py 中 GlobalGodotGate 的 flock 模式）。
+# 并行双会话：第二条流水线等待锁而非互删生成物。
 set -euo pipefail
 
 PROJECT_ROOT="${1:?usage: gherkin_gauntlet.sh <project-root> <feature-path> [feature-key]}"

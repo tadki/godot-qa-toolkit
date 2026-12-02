@@ -238,6 +238,26 @@ class TestColdAuthoritativeCounts:
             project_root=str(project),
             spawn=_spy_spawn(seen := [], returncode=0, stdout="")))
         assert res.status == "not_run"
+
+    def test_totals_fail_close_without_block_header(self, project):
+        """无 ``Totals`` 块头时，孤立的键值形文本行不得冒充权威计数
+        （fail-close：无权威源 → 三键 None + ``summary_present=False``）。
+        去掉块头守卫 / 越过缺席早退的扫描都会被本用例咬住。"""
+        headerless = ("res://tests/test_a.gd\n"
+                      "* test_x\n    [Passed]: ok\n"
+                      "Tests                 7\n"
+                      "Passing Tests         7\n"
+                      "Failing Tests         0\n")
+        assert parse_gut_totals(headerless) == {
+            "tests_ran": None, "pass_count": None, "fail_count": None}
+        res = run_once(RunRequest(
+            project_root=str(project),
+            spawn=_spy_spawn(seen := [], returncode=0,
+                             stdout=headerless + "\n[Passed]\n")))
+        assert res.status == "passed"
+        assert (res.tests_ran, res.pass_count, res.fail_count) == \
+            (None, None, None)
+        assert res.evidence["summary_present"] is False
         assert res.tests_ran is None and res.pass_count is None \
             and res.fail_count is None
         assert res.evidence["summary_present"] is False, \

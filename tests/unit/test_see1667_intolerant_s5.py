@@ -149,6 +149,26 @@ def test_dry_run_select_full_reason_accurate(tmp_path, capsys):
     assert "increment" not in ks["reason"]
 
 
+def test_dry_run_declared_counts_all_declaration_rows(tmp_path, capsys):
+    """复核第四批顺手项钉：只声明 coverage_limitations（无 tests）时
+    declared 仍大于 0——修前 declared 只数 tests 行显示 0。"""
+    root = _toy_repo(tmp_path)
+    draft_path = tmp_path / "limits-only.json"
+    draft_path.write_text(json.dumps({
+        "coverage_limitations": [{"file": "res://ui/hud.gd",
+                                  "reason": "instrumentation blind spot"}],
+    }), encoding="utf-8")
+    rc = cli_main(["mutation", "calc.gd", "--dry-run",
+                   "--project-root", str(root),
+                   "--intolerant-tests", str(draft_path)])
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
+    assert doc["summary"]["selection_mode"] == "plan_only"
+    ks = doc["summary"]["intolerant_tests"]
+    assert ks["declared"] == 1
+    assert "declared=1" in captured.err
+
+
 def test_env_switch_registered_for_process_restore():
     assert "GQT_MEASUREMENT_INTOLERANT_TESTS" in _CLI_PROC_ENV_KEYS
 

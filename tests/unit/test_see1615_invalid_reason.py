@@ -132,6 +132,12 @@ def test_gate_message_carries_reason_and_evidence():
         validate_refresh(before, after)
     msg = str(ei.value)
     assert "refresh_arms_invalid" in msg
+    # SEE-1615：细分原因与证据摘要断言（MEDIUM-1 迁回——撤掉
+    # `_gate_evidence_summary(gut)` 的渲染时本用例变红）
+    assert "new_failures" in msg
+    assert "new_pairs=['a.gd::t1']" in msg
+    assert "baseline_absorbed=3" in msg
+    assert "--intolerant-tests" in msg  # 声明草稿仍在（融合不回退）
     # 恰一份文档形态草稿（declaration draft 字样在草稿标签+选项 (a) 各
     # 出现一次属同一份；以 name 行计数为准）
     assert msg.count('"name": "t1"') == 1

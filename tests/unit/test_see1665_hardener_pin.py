@@ -361,8 +361,9 @@ def test_run_gut_env_extra_wins_over_isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(mutate_runner, "GlobalGodotGate",
                         lambda root: contextlib.nullcontext())
     rc, _out = mutate_runner._run_gut(
-        root, 60, env_extra={"HOME": "/explicit/home",
-                             "GQT_PIN_EXTRA": "x"})
+        root, 60, "demo",
+        env_extra={"HOME": "/explicit/home",
+                   "GQT_PIN_EXTRA": "x"})
     assert rc == 0
     assert captured[0]["env"]["HOME"] == "/explicit/home"
     assert captured[0]["env"]["GQT_PIN_EXTRA"] == "x"

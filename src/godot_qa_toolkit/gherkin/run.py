@@ -200,12 +200,13 @@ def _generated_suite_scripts(root: Path) -> set[str]:
 def gut_run_args(root: Path, feature_key: str) -> "tuple[list[str], bool]":
     """`--key` 的 GUT 选跑参数（SEE-1667 A-BUG-07）。
 
+    键归一与 replay 同源（连字 key 的生成脚本是归一名 test_my_demo.gd）。
     生成目录只有本 key 一个套件 → 沿用 `-gdir` 整目录（行为与修前一致，
     项目 .gutconfig.json 其余选项全部生效）；多 key 并存 → `-gtest`
     精确选跑本 key 脚本并配 `-gconfig=` 抑制项目 gutconfig dirs 合并
     （GUT 优先级 default < gutconfig < 命令行，单用 -gtest 会被项目
     dirs 放大成整面）。返回 (追加分片参数, 是否精确选跑)。"""
-    ours = f"test_{feature_key}.gd"
+    ours = f"test_{normalize_feature_key(feature_key)}.gd"
     others = _generated_suite_scripts(root) - {ours}
     if not others:
         return (["-gdir=res://" + GENERATED_DIR, "-gexit"], False)
@@ -216,13 +217,14 @@ def gut_run_args(root: Path, feature_key: str) -> "tuple[list[str], bool]":
 def assert_key_selection_honored(output: str, feature_key: str,
                                  precise: bool) -> None:
     """fail-closed 对账（仅精确选跑形态）：GUT 运行流的执行脚本集必须
-    等于本 key 的脚本——其它 key 的结果并入（A-082：tests_executed=4、
-    红并绕、scenario:null）或本 key 漏跑都具名拒绝，不产 verdict。"""
+    等于本 key 的脚本（归一键同源）——其它 key 的结果并入（A-082：
+    tests_executed=4、红并绕、scenario:null）或本 key 漏跑都具名拒绝，
+    不产 verdict。"""
     if not precise:
         return
     from .suite import _executed_scripts
 
-    ours = f"res://{GENERATED_DIR}/test_{feature_key}.gd"
+    ours = f"res://{GENERATED_DIR}/test_{normalize_feature_key(feature_key)}.gd"
     executed = set(_executed_scripts(output))
     if executed != {ours}:
         raise GherkinRunError(

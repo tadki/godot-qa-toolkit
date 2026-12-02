@@ -108,9 +108,10 @@ def test_fr2_comparison_xdg_tempdir_removed(tmp_path, monkeypatch):
 
 def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
                                                       capsys):
-    """§SPEC-059c（FR-3）：默认入口的地图续新必须排在单文件目标存在性
-    校验之后——写错的目标在无图项目上不得触发建图（refresh 零调用），
-    直接报 target not found。"""
+    """§SPEC-059c（FR-3）：写错的单文件目标必须先于任何地图续新被具名
+    拒绝（refresh 零调用）。SEE-1667 SCAN-18 后该校验从 prepare 链上提
+    到 cmd_mutation 的 plan 门之前——钉随接缝更新：直接断言上提后的
+    校验出口（具名 target not found）且续新未被触达。"""
     from types import SimpleNamespace
 
     import godot_qa_toolkit.cli as cli_mod
@@ -130,7 +131,7 @@ def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
     args = SimpleNamespace(
         project_root=str(proj), files=[str(proj / "nope.gd")],
         select_mode="line", dry_run=False, timeout=600, tests=None)
-    rc = cli_mod._prepare_mapping_face(args, None)
+    rc = cli_mod._mutation_single_target_check(args)
     assert calls == [], \
         f"默认入口写错目标不得触发地图续新（refresh 调用 {len(calls)} 次）"
     out = capsys.readouterr().out

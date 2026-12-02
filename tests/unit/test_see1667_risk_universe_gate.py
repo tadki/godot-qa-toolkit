@@ -4,7 +4,8 @@ crap.md 语义：`target_not_in_map_universe` + 重建指引，先于任何 GUT
 （不烧插桩臂）；越界文件不进 warm-up、零 GUT 腿。修前经
 CoverageMappingError → run_error → tool_chain_gap 静默 ok=true（B-056）。
 --skip-measure 与 mode=off 不走预检；宇宙内目标照常进入 warm-up 与
-车道（对照 B-052b 形态不变）。
+车道（对照 B-052b 形态不变）。地图读取经契约视图（SEE-1654 S6）——
+测试以 stub 视图注入绑定面，不依赖新鲜度机制（进程级全局态敏感）。
 """
 
 from __future__ import annotations
@@ -16,21 +17,30 @@ import pytest
 from godot_qa_toolkit.cli import main as cli_main
 
 
-def _fixture(tmp_path, monkeypatch, bound=("src/a.gd",)):
-    """scope 宇宙 = src/ 全目录；预存映射只绑 bound。测量链 boom——
-    预检必须在任何 GUT/车道之前拦下。"""
-    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    from attribution_fixtures import write_map
+class _StubMapView:
+    def __init__(self, doc):
+        self.doc = doc
 
+
+def _stub_view(monkeypatch, bound=("src/a.gd",)):
+    """契约视图 stub：file_sha256 只绑 bound（其余走 MapContractError →
+    gd_universe 的真实路径，由 virgin 用例单独覆盖）。"""
+    monkeypatch.setattr(
+        "godot_qa_toolkit.mutation.map_contract.view",
+        lambda root: _StubMapView(
+            {"file_sha256": {b: "0" * 64 for b in bound}}))
+
+
+def _fixture(tmp_path, monkeypatch):
+    """生产宇宙按规则含 src/ 全目录；绑定面 stub 只绑 src/a.gd。测量链
+    boom——预检必须在任何 GUT/车道之前拦下。"""
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     root = tmp_path / "proj"
     (root / "src").mkdir(parents=True)
     for name in ("a.gd", "other.gd"):
         (root / "src" / name).write_text("extends RefCounted\n",
                                          encoding="utf-8")
-    (root / ".gqt-scope.json").write_text(json.dumps(
-        {"production": {"include": [{"kind": "dir", "value": "src"}]}}),
-        encoding="utf-8")
-    write_map(root, {b: [] for b in bound})
+    _stub_view(monkeypatch)
 
     def _boom(*_a, **_k):
         raise AssertionError("lanes/warm-up must not run after the "

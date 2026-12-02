@@ -70,7 +70,7 @@ def test_batch_channel_never_rewrites_disk_ir(tmp_path, monkeypatch):
     original_bytes = ir_path.read_bytes()
     observed: list[dict] = []
 
-    def fake_run_gut(r, timeout_s, env_extra=None):
+    def fake_run_gut(r, timeout_s, feature_key, env_extra=None):
         observed.append({
             "ir_on_disk_unchanged": ir_path.read_bytes() == original_bytes,
             "env_extra": dict(env_extra or {}),
@@ -83,7 +83,8 @@ def test_batch_channel_never_rewrites_disk_ir(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mutate_runner, "_run_gut", fake_run_gut)
     verdicts = mutate_runner._run_batch_channel(root, IR_ORIGINAL,
-                                                [_make_mutant()], 120)
+                                                [_make_mutant()], 120,
+                                                "demo")
     assert all(v["ir_on_disk_unchanged"] for v in observed)
     assert len(observed) == 1
     env_extra = observed[0]["env_extra"]
@@ -103,9 +104,9 @@ def test_batch_channel_never_rewrites_disk_ir(tmp_path, monkeypatch):
 def test_batch_channel_scratch_removed_after_run(tmp_path, monkeypatch):
     root, ir_path = _setup_project(tmp_path)
     monkeypatch.setattr(mutate_runner, "_run_gut",
-                        lambda r, t, env_extra=None: (0, GUT_OK_OUTPUT))
+                        lambda r, t, feature_key, env_extra=None: (0, GUT_OK_OUTPUT))
     mutate_runner._run_batch_channel(root, IR_ORIGINAL,
-                                     [_make_mutant()], 120)
+                                     [_make_mutant()], 120, "demo")
     leftovers = list((root / ".qa-cache").glob("gqt-gherkin-mutate-*"))
     assert leftovers == []
 
@@ -196,7 +197,7 @@ def test_isolated_env_strips_inherited_ir_override(tmp_path, monkeypatch):
     monkeypatch.setattr(mutate_runner, "GlobalGodotGate",
                         lambda root: contextlib.nullcontext())
     rc, _out = mutate_runner._run_gut(
-        root, 60, env_extra={override: "res://x.json"})
+        root, 60, "demo", env_extra={override: "res://x.json"})
     assert rc == 0
     assert override in captured[0]["env"]
     assert captured[0]["env"]["HOME"] != os.environ.get("HOME")

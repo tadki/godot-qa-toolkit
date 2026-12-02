@@ -186,6 +186,72 @@ def _support_probe_names(tree):
     return names
 
 
+def _s2_skip_family_offenders(rel, tree, imported_support):
+    """(c) skip 家族实参里的引擎可用性文案 / 单源探测条件引用。"""
+    out = []
+    for call, form in _skip_call_nodes(tree):
+        hit = None
+        for node in ast.walk(call):
+            s = None
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                s = node.value
+            elif isinstance(node, ast.Name):
+                s = _module_const_for(tree, node.id)
+            if s and _SKIP_REASON_SIG.search(s):
+                hit = f"{form} 文案「{s[:48]}」"
+                break
+            if isinstance(node, ast.Name) and node.id in imported_support:
+                hit = f"{form} 条件引用单源探测 {node.id}"
+                break
+        if hit:
+            out.append(f"{rel}: 引擎可用性 skip（{hit}）")
+    return out
+
+
+def _s2_which_probe_offenders(rel, tree):
+    """(d) PATH 级引擎探测：shutil.which("godot"/"gut*")——绕开单源
+    在快车道也能借 PATH 摸到真引擎（机器相关）。"""
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr == "which" and node.args \
+                and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str) \
+                and ("godot" in node.args[0].value.lower()
+                     or "gut" in node.args[0].value.lower()):
+            out.append(
+                f"{rel}: 自带探测 shutil.which(...)（L{node.lineno}）")
+    return out
+
+
+def _s2_env_direct_read_offenders(rel, tree):
+    """(e) 引擎二进制 os.environ 直读——仅真机组用例：未标记用例读到的
+    GQT_GODOT_BIN 必然是 conftest 注入的 stub（机器无关）；marked
+    用例绕开单源直读才是真实旁路面（躲开具名失败与 stub 过滤）。"""
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) \
+                and isinstance(node.func, ast.Attribute) \
+                and node.func.attr == "get" \
+                and isinstance(node.func.value, ast.Attribute) \
+                and node.func.value.attr == "environ" and node.args \
+                and isinstance(node.args[0], ast.Constant) \
+                and node.args[0].value == "GQT_GODOT_BIN":
+            out.append(
+                f"{rel}: 自带探测 os.environ.get(GQT_GODOT_BIN)"
+                f"（L{node.lineno}）")
+        if isinstance(node, ast.Subscript) \
+                and isinstance(node.value, ast.Attribute) \
+                and node.value.attr == "environ" \
+                and isinstance(node.ctx, ast.Load) \
+                and isinstance(node.slice, ast.Constant) \
+                and node.slice.value == "GQT_GODOT_BIN":
+            out.append(
+                f"{rel}: 自带探测 os.environ[\"GQT_GODOT_BIN\"] 读"
+                f"（L{node.lineno}）")
+    return out
+
+
 def test_s2_no_engine_availability_skips_or_probes_outside_support():
     offenders = []
     for rel, p in _iter_test_py():
@@ -205,58 +271,10 @@ def test_s2_no_engine_availability_skips_or_probes_outside_support():
             continue
         tree = ast.parse(text, filename=rel)
         imported_support = _support_probe_names(tree)
-        # (c) skip 家族实参里的引擎可用性文案 / 单源探测条件引用
-        for call, form in _skip_call_nodes(tree):
-            hit = None
-            for node in ast.walk(call):
-                s = None
-                if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    s = node.value
-                elif isinstance(node, ast.Name):
-                    s = _module_const_for(tree, node.id)
-                if s and _SKIP_REASON_SIG.search(s):
-                    hit = f"{form} 文案「{s[:48]}」"
-                    break
-                if isinstance(node, ast.Name) and node.id in imported_support:
-                    hit = f"{form} 条件引用单源探测 {node.id}"
-                    break
-            if hit:
-                offenders.append(f"{rel}: 引擎可用性 skip（{hit}）")
-        # (d) PATH 级引擎探测：shutil.which("godot"/"gut*")——绕开单源
-        # 在快车道也能借 PATH 摸到真引擎（机器相关）
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                    and node.func.attr == "which" and node.args \
-                    and isinstance(node.args[0], ast.Constant) \
-                    and isinstance(node.args[0].value, str) \
-                    and ("godot" in node.args[0].value.lower()
-                         or "gut" in node.args[0].value.lower()):
-                offenders.append(
-                    f"{rel}: 自带探测 shutil.which(...)（L{node.lineno}）")
-        # (e) 引擎二进制 os.environ 直读——仅真机组用例：未标记用例读到的
-        # GQT_GODOT_BIN 必然是 conftest 注入的 stub（机器无关）；marked
-        # 用例绕开单源直读才是真实旁路面（躲开具名失败与 stub 过滤）
+        offenders += _s2_skip_family_offenders(rel, tree, imported_support)
+        offenders += _s2_which_probe_offenders(rel, tree)
         if MARKER in text and "def test_" in text:
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call) \
-                        and isinstance(node.func, ast.Attribute) \
-                        and node.func.attr == "get" \
-                        and isinstance(node.func.value, ast.Attribute) \
-                        and node.func.value.attr == "environ" and node.args \
-                        and isinstance(node.args[0], ast.Constant) \
-                        and node.args[0].value == "GQT_GODOT_BIN":
-                    offenders.append(
-                        f"{rel}: 自带探测 os.environ.get(GQT_GODOT_BIN)"
-                        f"（L{node.lineno}）")
-                if isinstance(node, ast.Subscript) \
-                        and isinstance(node.value, ast.Attribute) \
-                        and node.value.attr == "environ" \
-                        and isinstance(node.ctx, ast.Load) \
-                        and isinstance(node.slice, ast.Constant) \
-                        and node.slice.value == "GQT_GODOT_BIN":
-                    offenders.append(
-                        f"{rel}: 自带探测 os.environ[\"GQT_GODOT_BIN\"] 读"
-                        f"（L{node.lineno}）")
+            offenders += _s2_env_direct_read_offenders(rel, tree)
     assert not offenders, "S2 违规：\n" + "\n".join(offenders)
 
 
@@ -766,32 +784,45 @@ def test_s7_engine_env_construction_single_source():
     assert not offenders, "S7 违规：\n" + "\n".join(offenders)
 
 
+_S7_REACHABLE_HELPER_PROBE = (
+    "import os\n"
+    "import pytest\n\n"
+    "from tests.support.real_godot import require_real_godot\n\n"
+    "pytestmark = pytest.mark.real_godot\n\n\n"
+    "def _env_helper():\n"
+    "    return dict(os.environ)\n\n\n"
+    "@pytest.fixture\n"
+    "def a_fixture():\n"
+    "    return os.environ.copy()\n\n\n"
+    "def test_uses_helper():\n"
+    "    assert _env_helper() and a_fixture\n")
+
+_S7_REACHABLE_STEP_PROBE = (
+    "import os\n"
+    "import pytest\n"
+    "from pytest_bdd import given\n\n"
+    "pytestmark = pytest.mark.real_godot\n\n\n"
+    "@given('a step that builds env')\n"
+    "def a_step():\n"
+    "    return {**os.environ}\n")
+
+_S7_REACHABLE_FAST_PROBE = (
+    "import os\n"
+    "import pytest\n\n"
+    "from tests.support.real_godot import require_real_godot\n\n\n"
+    "def test_unmarked_fast_lane():\n"
+    "    env = {**os.environ}\n"
+    "    assert env\n")
+
+
 def test_s7_violation_injection_reachable_units(tmp_path):
     """S7 扩面负对照（复核 R2）：helper / 夹具 / 模块标记文件的 bdd
     步骤函数里的 env 构造都必须被点名；未标记 test_ 函数（快车道）
     不得误报。"""
     helper_probe = tmp_path / "helper_probe.py"
-    helper_probe.write_text(
-        "import os\n"
-        "import pytest\n\n"
-        "from tests.support.real_godot import require_real_godot\n\n"
-        "pytestmark = pytest.mark.real_godot\n\n\n"
-        "def _env_helper():\n"
-        "    return dict(os.environ)\n\n\n"
-        "@pytest.fixture\n"
-        "def a_fixture():\n"
-        "    return os.environ.copy()\n\n\n"
-        "def test_uses_helper():\n"
-        "    assert _env_helper() and a_fixture\n", encoding="utf-8")
+    helper_probe.write_text(_S7_REACHABLE_HELPER_PROBE, encoding="utf-8")
     step_probe = tmp_path / "step_probe.py"
-    step_probe.write_text(
-        "import os\n"
-        "import pytest\n"
-        "from pytest_bdd import given\n\n"
-        "pytestmark = pytest.mark.real_godot\n\n\n"
-        "@given('a step that builds env')\n"
-        "def a_step():\n"
-        "    return {**os.environ}\n", encoding="utf-8")
+    step_probe.write_text(_S7_REACHABLE_STEP_PROBE, encoding="utf-8")
     offenders = []
     for probe in (helper_probe, step_probe):
         tree = ast.parse(probe.read_text(encoding="utf-8"))
@@ -808,13 +839,7 @@ def test_s7_violation_injection_reachable_units(tmp_path):
     assert any("{**os.environ}" in f for _p, _n, f in offenders), offenders
     # 快车道未标记 test_ 函数的 env 构造不得进扫描面（同文件零改动）
     fast_probe = tmp_path / "fast_probe.py"
-    fast_probe.write_text(
-        "import os\n"
-        "import pytest\n\n"
-        "from tests.support.real_godot import require_real_godot\n\n\n"
-        "def test_unmarked_fast_lane():\n"
-        "    env = {**os.environ}\n"
-        "    assert env\n", encoding="utf-8")
+    fast_probe.write_text(_S7_REACHABLE_FAST_PROBE, encoding="utf-8")
     tree = ast.parse(fast_probe.read_text(encoding="utf-8"))
     units = _s7_scan_units(tree)
     assert not any(

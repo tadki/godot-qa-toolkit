@@ -18,6 +18,10 @@
 - rc>0 而 junit 无红 = run_error（退出码与红集矛盾，不得静默绿）。
 - 长跑分片：--slice <i>:<n> + --aggregate（每条用例每轮恰好一次覆盖，
   重复/缺口 exit 2）；run-root 强制 /tmp 下且不与 project root 重叠。
+
+纯函数合同面（junit 红集 / 分片汇总 / 切片 / 引擎账分类 / shim 文本）
+在 `tests/ci/isolation_contracts.py`（tidy 拆分，判定语义零变化）；
+本模块再导出其全部名字，导入面不变。
 """
 from __future__ import annotations
 
@@ -29,171 +33,23 @@ import subprocess
 import sys
 import tempfile
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from tests.ci.isolation_contracts import (
+    aggregate_standalone,
+    build_slice,
+    classify_run_error,
+    engine_account_classify,
+    junit_nodeid,
+    order_diff_summary,
+    parse_junit_red_set,
+    shim_script_text,
+)
 
 ROUNDS = ("forward1", "forward2", "reverse1", "reverse2")
 IGNORE_COPY = {".git", ".pytest_cache", "task-ctx", ".githooks", ".github",
                ".claude", ".grepai", ".vscode", "__pycache__"}
 _GATE_DIR_PREFIX = "see1684-gate-"
-
-
-# ───────────────────────── 纯函数（devtools 合同面） ─────────────────────────
-
-
-def junit_nodeid(tc) -> str:
-    """junit testcase → nodeid：从 classname 点分路径推导（模块段 = 到
-    首个 `test_*` 段为止，其后为类链）+ name（参数化括号 / bdd 场景名
-    在 name 里保留）。不能用 file 属性——pytest-bdd 场景项的 file 指向
-    pytest_bdd 包内 scenario.py，不是测试模块。"""
-    name = tc.get("name") or ""
-    cls = (tc.get("classname") or "").split(".")
-    module_segs, class_segs = cls, []
-    for i, seg in enumerate(cls):
-        if seg.startswith("test_"):
-            module_segs, class_segs = cls[:i + 1], cls[i + 1:]
-            break
-    file = "/".join(module_segs) + ".py"
-    parts = [file] + class_segs + ([name] if name else [])
-    return "::".join(parts)
-
-
-def parse_junit_red_set(junit_path: Path) -> tuple[list, set, "str | None"]:
-    """(排序红集, 执行面 nodeid 集, 具名错误|None)。红 = failure/error。"""
-    if not junit_path.is_file():
-        return [], set(), f"junit missing: {junit_path.name}"
-    try:
-        root = ET.parse(junit_path).getroot()
-    except ET.ParseError as exc:
-        return [], set(), f"junit parse error: {exc}"
-    red, executed = [], set()
-    for tc in root.iter("testcase"):
-        nid = junit_nodeid(tc)
-        executed.add(nid)
-        if tc.find("failure") is not None or tc.find("error") is not None:
-            red.append(nid)
-    return sorted(red), executed, None
-
-
-def classify_run_error(rc, timed_out, red, junit_err) -> "str | None":
-    """非零退出码必须能被红集归因：rc>0 而 junit 无红 = run_error。"""
-    if timed_out:
-        return "timeout"
-    if junit_err:
-        return junit_err
-    if isinstance(rc, int) and rc < 0:
-        return f"signal {-rc}"
-    if isinstance(rc, int) and rc > 0 and not red:
-        return f"unattributed rc={rc}: junit reports no reds"
-    return None
-
-
-def order_diff_summary(rounds: dict) -> tuple[list, int]:
-    """正逆序 diff = 前两轮红集并集与后两轮并集的对称差；
-    A/A 不稳定 = 同向两轮红集不等的次数（纯函数）。"""
-    def _pairs(r):
-        return {tuple(p) for p in (r.get("red_pairs") or [])}
-    fwd = _pairs(rounds["forward1"]) | _pairs(rounds["forward2"])
-    rev = _pairs(rounds["reverse1"]) | _pairs(rounds["reverse2"])
-    diff = sorted(fwd ^ rev)
-    aa_unstable = (_pairs(rounds["forward1"]) != _pairs(rounds["forward2"])) \
-        + (_pairs(rounds["reverse1"]) != _pairs(rounds["reverse2"]))
-    return diff, aa_unstable
-
-
-def _load_shard_records(shards: list, key: str):
-    """跨分片按 key（nodeid 或 (round,nodeid)）恰好一次；违规返回 None。"""
-    recs = []
-    seen: dict = {}
-    for sp in shards:
-        doc = json.loads(Path(sp).read_text(encoding="utf-8"))
-        for r in doc["records"]:
-            k = (r["round"], r["nodeid"]) if key == "round-nodeid" \
-                else r[key]
-            if k in seen:
-                print(f"AGG_FAIL: duplicate {k} across shards: "
-                      f"{seen[k]} and {sp.name}", file=sys.stderr)
-                return None
-            seen[k] = sp.name
-            recs.append(r)
-    return recs, seen
-
-
-def aggregate_standalone(all_nodeids: list, shard_paths: list):
-    """standalone 分片汇总：nodeid 恰好出现一次（重复/缺口 → 具名错）；
-    collected=false（未出现在 junit 执行面）计入 not_collected——理论
-    假绿通道必须具名（复核 F2）。"""
-    loaded = _load_shard_records(shard_paths, "nodeid")
-    if loaded is None:
-        return None, "duplicate nodeid across shards"
-    recs, seen = loaded
-    missing = [n for n in all_nodeids if n not in seen]
-    if missing:
-        return None, f"missing {len(missing)} (e.g. {missing[:3]})"
-    by_nid = {r["nodeid"]: r for r in recs}
-    results = [by_nid[n] for n in all_nodeids]
-    failed = [r["nodeid"] for r in results if r["red"]]
-    timeouts = [r["nodeid"] for r in results if r["timeout"]]
-    run_errors = [f"{r['nodeid']}: {r['run_error']}" for r in results
-                  if r["run_error"]]
-    zero_engine = [r["nodeid"] for r in results
-                   if r.get("engine", {}).get("total", 0) == 0]
-    not_collected = [r["nodeid"] for r in results if not r["collected"]]
-    version_only = [r["nodeid"] for r in results
-                    if r.get("engine", {}).get("version_only")]
-    g5 = [f"{r['nodeid']}: {v}" for r in results for v in
-          r.get("g5_violations", [])]
-    g4 = [f"{r['nodeid']}: {v}" for r in results for v in
-          r.get("g4_violations", [])]
-    doc = {"doc": "see1684-standalone/1",
-           "summary": {"nodeids": len(all_nodeids),
-                       "missing": 0, "failed": len(failed),
-                       "timeout": len(timeouts),
-                       "run_error": len(run_errors),
-                       "engine_ledger_zero": len(zero_engine),
-                       "not_collected": len(not_collected),
-                       "version_only_named": len(version_only),
-                       "g5_violations": len(g5), "g4_violations": len(g4)},
-           "nodeids": results,
-           "failed_list": failed[:40], "run_error_list": run_errors[:20],
-           "engine_ledger_zero_list": zero_engine[:40],
-           "not_collected_list": not_collected[:40],
-           "version_only_named_list": version_only[:40],
-           "g5_violation_list": g5[:20], "g4_violation_list": g4[:20]}
-    return doc, None
-
-
-def build_slice(items: list, spec: "str | None") -> list:
-    """`<idx>:<count>` 切片；count<=0 = 全量；坏 spec 具名 ValueError。"""
-    if not spec:
-        return list(items)
-    try:
-        idx, batch = (int(x) for x in spec.split(":"))
-    except ValueError as exc:
-        raise ValueError(f"bad --slice spec: {spec!r}") from exc
-    if batch <= 0:
-        return list(items)
-    return list(items[idx * batch:(idx + 1) * batch])
-
-
-def engine_account_classify(entries: list) -> dict:
-    """引擎账：total=账本条数；real=非 --version 拉起；version_only=
-    有账但全为 --version 探测（具名披露面）。"""
-    real = [e for e in entries if "--version" not in e]
-    return {"total": len(entries), "real": len(real),
-            "version_only": bool(entries) and not real}
-
-
-def shim_script_text(real_godot: str, ledger_path: str) -> str:
-    """记账 shim：`#exec` 行（防 inject._kind_of_executable 判 win64）、
-    引擎账逐条落账本、末行 exec 真引擎。真引擎与账本路径**烘焙进脚本**——
-    产品内部以净化 env 拉引擎（isolated_godot_env），靠环境变量传递会在
-    子进程里丢路径（G1 引擎账会全空）。"""
-    return ("#!/bin/sh\n"
-            "#exec\n"
-            'printf \'%s\\t%s\\t%s\\n\' "$(date +%s%N)" "$$" "$*" '
-            f'>> {json.dumps(ledger_path)}\n'
-            f'exec {json.dumps(real_godot)} "$@"\n')
 
 
 # ───────────────────────────── 运行时辅助 ─────────────────────────────
@@ -534,7 +390,10 @@ def _run_order_unit(args, run_root: Path, round_name: str, targets: list,
     shard.write_text(json.dumps(
         {"doc": "see1684-order-shard/1", "round": round_name,
          "slice": args.slice, "head_sha": head, "records": records,
-         "red": red, "red_pairs": [tuple(r) for r in red],
+         # red_pairs = 红集的逐字符元组编码（nodeid 字符串无损、集合语义
+         # 等价；汇总侧经 tuple() 归一比较）。字段名与编码是分片产物
+         # schema，`red` 字段已含同一红集的字符串形态——保持不动。
+         "red_pairs": [tuple(r) for r in red],
          "executed": sorted(executed), "run_errors": errs,
          "g5_violations": probe["g5_violations"],
          "g4_violations": probe["g4_violations"],
@@ -566,18 +425,17 @@ def cmd_order(args) -> int:
     return _run_order_unit(args, run_root, args.round, targets, head)
 
 
-def aggregate_order_docs(shard_docs: list, nodeids: list):
-    """order 分片汇总（纯函数）：每轮每 nodeid 恰好一次；collected=false
-    计入 not_collected（复核 F2）。返回 (doc, err|None)。"""
+def _merge_order_shards(shard_docs: list, by_round: dict, seen_pairs: dict):
+    """跨分片合并进 by_round/seen_pairs（就地累积）：run_errors/G5/G4
+    汇总 + 每轮记录收集（恰好一次）。返回 (shard_names, run_errors,
+    g5, g4, err|None)——未知轮次或重复 (round, nodeid) 具名拒绝。"""
     run_errors, g5, g4 = [], [], []
-    by_round: dict = {r: {"red_pairs": [], "records": []} for r in ROUNDS}
-    seen_pairs: dict = {}
     shard_names = []
     for doc in shard_docs:
         shard_names.append(doc.get("shard_name", "?"))
         rname = doc["round"]
         if rname not in by_round:
-            return None, f"unknown round {rname}"
+            return None, None, None, None, f"unknown round {rname}"
         run_errors += [f"{rname}: {e}" for e in doc["run_errors"]]
         g5 += [f"{rname}: {v['nodeid']}" for v in doc["g5_violations"]]
         g4 += [f"{rname}: {json.dumps(v, ensure_ascii=False)}"
@@ -586,9 +444,21 @@ def aggregate_order_docs(shard_docs: list, nodeids: list):
         for rec in doc["records"]:
             k = (rec["round"], rec["nodeid"])
             if k in seen_pairs:
-                return None, f"duplicate {k} across shards"
+                return None, None, None, None, f"duplicate {k} across shards"
             seen_pairs[k] = True
             by_round[rname]["records"].append(rec)
+    return shard_names, run_errors, g5, g4, None
+
+
+def aggregate_order_docs(shard_docs: list, nodeids: list):
+    """order 分片汇总（纯函数）：每轮每 nodeid 恰好一次；collected=false
+    计入 not_collected（复核 F2）。返回 (doc, err|None)。"""
+    by_round: dict = {r: {"red_pairs": [], "records": []} for r in ROUNDS}
+    seen_pairs: dict = {}
+    shard_names, run_errors, g5, g4, err = _merge_order_shards(
+        shard_docs, by_round, seen_pairs)
+    if err:
+        return None, err
     missing_rounds = [r for r in ROUNDS if not by_round[r]["records"]]
     if missing_rounds:
         return None, f"rounds missing: {missing_rounds}"
@@ -717,6 +587,35 @@ def _selftest_pytest(run_root: Path, targets: list, junit: Path,
                           cwd=str(run_root), env=env, timeout=timeout)
 
 
+def _selftest_legs(run_root: Path, dirs: "GateDirs", args, polluter: Path,
+                   victim: Path, victim_nid: str) -> dict:
+    """G3 四向 legs：受害单跑 → 合跑（污染）→ 中性化合跑 → 污染单跑。
+    在合跑与中性化之间把污染侧改写为 monkeypatch 形态；返回各腿退出码
+    与合跑红集面。"""
+    report = {}
+    r1 = _selftest_pytest(run_root, [str(victim.relative_to(run_root))],
+                          dirs.junit("v1"), args.godot, args.timeout)
+    report["victim_standalone_exit"] = r1.returncode
+    r2 = _selftest_pytest(
+        run_root, [str(polluter.relative_to(run_root)),
+                   str(victim.relative_to(run_root))],
+        dirs.junit("pair"), args.godot, args.timeout)
+    red, _exec, perr = parse_junit_red_set(dirs.junit("pair"))
+    report["order_polluted_exit"] = r2.returncode
+    report["order_polluted_victim_named"] = victim_nid in red
+    report["order_polluted_red"] = red
+    polluter.write_text(SELFTEST_POLLUTER_NEUTRAL, encoding="utf-8")
+    r3 = _selftest_pytest(
+        run_root, [str(polluter.relative_to(run_root)),
+                   str(victim.relative_to(run_root))],
+        dirs.junit("pair-clean"), args.godot, args.timeout)
+    report["order_clean_exit"] = r3.returncode
+    r4 = _selftest_pytest(run_root, [str(polluter.relative_to(run_root))],
+                          dirs.junit("p1"), args.godot, args.timeout)
+    report["polluter_standalone_exit"] = r4.returncode
+    return report
+
+
 def cmd_selftest(args) -> int:
     """G3 四向：受害单跑绿 → 合跑红且具名受害 → 中性化回绿 → 污染单跑绿。"""
     project_root = Path(args.project_root).resolve()
@@ -732,26 +631,8 @@ def cmd_selftest(args) -> int:
     report = {"doc": "see1684-isolation-selftest/1"}
     try:
         dirs = GateDirs("selftest")
-        r1 = _selftest_pytest(run_root, [str(victim.relative_to(run_root))],
-                              dirs.junit("v1"), args.godot, args.timeout)
-        report["victim_standalone_exit"] = r1.returncode
-        r2 = _selftest_pytest(
-            run_root, [str(polluter.relative_to(run_root)),
-                       str(victim.relative_to(run_root))],
-            dirs.junit("pair"), args.godot, args.timeout)
-        red, _exec, perr = parse_junit_red_set(dirs.junit("pair"))
-        report["order_polluted_exit"] = r2.returncode
-        report["order_polluted_victim_named"] = victim_nid in red
-        report["order_polluted_red"] = red
-        polluter.write_text(SELFTEST_POLLUTER_NEUTRAL, encoding="utf-8")
-        r3 = _selftest_pytest(
-            run_root, [str(polluter.relative_to(run_root)),
-                       str(victim.relative_to(run_root))],
-            dirs.junit("pair-clean"), args.godot, args.timeout)
-        report["order_clean_exit"] = r3.returncode
-        r4 = _selftest_pytest(run_root, [str(polluter.relative_to(run_root))],
-                              dirs.junit("p1"), args.godot, args.timeout)
-        report["polluter_standalone_exit"] = r4.returncode
+        report.update(_selftest_legs(run_root, dirs, args, polluter,
+                                     victim, victim_nid))
     finally:
         polluter.unlink(missing_ok=True)
         victim.unlink(missing_ok=True)

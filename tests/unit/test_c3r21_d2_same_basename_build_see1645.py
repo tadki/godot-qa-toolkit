@@ -13,16 +13,12 @@ f09d5f0 的 GUT 注册表身份是裸 basename（gqt_cov 钩子的脚本身份�
 from __future__ import annotations
 
 import json
-import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
-
-
-from real_godot_fixtures import _real_godot_bin  # 4b L-T 单源（真机辅助，见 real_godot_fixtures）
 
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源

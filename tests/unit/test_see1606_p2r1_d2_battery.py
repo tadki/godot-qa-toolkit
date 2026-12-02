@@ -141,7 +141,6 @@ class TestD1WorkerSequentialBailRealHost:
         """D1-R1：worker 分支的 cold canary/cold 腿走直驱宿主时，宿主文件
         必须已播种（此前未播种 → run_error → 通道降级）。"""
         from godot_qa_toolkit.mutation import runner as mrunner
-        from godot_qa_toolkit.mutation import directdrive
         target_fs = str(d2_project / "calc_sign.gd")
         glob = _materialize(d2_project, ["test_a_red.gd", "test_b_green.gd"])
         # 干净项目 + 默认 bail：QA D1 复现形态（clean baseline 不跳过，

@@ -22,7 +22,6 @@ from pathlib import Path
 import pytest
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
-    engine_subprocess_env,
     gut_addon_src as _find_gut,
     require_real_godot,
 )
@@ -325,7 +324,8 @@ def test_r7_case_g_passing_test_green_in_table(r6_project):
 
 def _reset_increment_counter(proj: Path) -> None:
     """删除类语义测试对周期性全量校准（since_full>=calibration_every，
-    默认 5）确定化——本模块夹具被前面用例多次续新，计数器可能已到期。"""
+    默认 5）确定化——每条用例从冻结模板克隆出发，防御性复位，使删除腿
+    不受模板基线态携带的已到期计数干扰。"""
     p = proj / ".qa-cache" / "attribution-map.json"
     doc = json.loads(p.read_text(encoding="utf-8"))
     inc = doc.get("increment")

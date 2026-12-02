@@ -21,6 +21,26 @@ def _x(name: str):
     return getattr(_e, name)
 
 
+def _worker_store(payload: dict, binary_kind, identity):
+    """worker 注入路径的条目落盘 store（SEE-1667 R-BUG-3 成因二）。
+
+    组分片携带的组 glob 只承载 GUT 测试面；条目必须与父层 manifest 同
+    key（文件级 store_tests_glob）——修前 worker 按组 glob 自建 store，
+    条目落组目录、manifest 落文件级目录，下一轮差分读不到条目，多分组
+    目标差分复用静默失效。同 key 条目文件按 stable_id 分片零重叠，多
+    worker 并发写无竞态（manifest 仍由父层收尾单点写）。组面（选测集合）
+    变化 = 文件级选择目录内容变化 = store key 变化，旧 verdict 按构造
+    不可复用。"""
+    store_glob = payload.get("store_tests_glob", payload["tests_glob"])
+    if store_glob == payload["tests_glob"]:
+        return None
+    from .resume2 import ResumeStoreV2
+
+    return ResumeStoreV2(payload["project_root"], payload["file"],
+                         store_glob, binary_kind=binary_kind,
+                         identity=identity)
+
+
 def _chunk_worker(payload: dict) -> dict:
     """worker 进程入口：消费共享 baseline 与父层差分规划的 retry_ids 分片。
 
@@ -59,6 +79,7 @@ def _chunk_worker(payload: dict) -> dict:
         timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
         precomputed_baseline=payload["baseline"],
         retry_ids=payload["retry_ids"],
+        resume2_store=_worker_store(payload, binary_kind, identity),
         binary_kind=binary_kind,
         timeout_factor=timeout_factor,
         progress=payload.get("progress"),

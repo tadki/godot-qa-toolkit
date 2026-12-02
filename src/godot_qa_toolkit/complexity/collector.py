@@ -72,22 +72,18 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
         # SEE-1667 A-BUG-09：扫描面与 arch/parity 同源（scanwalk 剪枝
         # 隐藏目录与依赖目录）；.py 面沿用同一口径（dev-forge 复杂度门）。
         # 复核返工 R1：不可读目录按不可读文件同纪律进 unparseable；
-        # 输出顺序保持基点口径——全部 .gd 排序在前、全部 .py 排序在后。
+        # 输出顺序保持基点口径——全部 .gd 排序在前、全部 .py 排序在后
+        # （单趟遍历后按后缀过滤，子序与原两趟遍历逐一相同）。
         from ..scanwalk import iter_files
         if p.is_dir():
-            gd_files, unreadable_gd = iter_files(p, (".gd",))
-            py_files, unreadable_py = iter_files(p, (".py",))
-            files = gd_files + py_files
-            # 复核第二批 S1：同一不可读目录只记一次（两个后缀趟共用枚举，
-            # 目录记账按路径去重）。
-            seen_unreadable: set[str] = set()
-            for d, reason in unreadable_gd + unreadable_py:
-                key = str(d)
-                if key in seen_unreadable:
-                    continue
-                seen_unreadable.add(key)
-                unparseable.append({"file": key,
-                                    "reason": reason})
+            walked, unreadable = iter_files(p, (".gd", ".py"))
+            files = ([f for f in walked if f.name.endswith(".gd")]
+                     + [f for f in walked if f.name.endswith(".py")])
+            # scanwalk 的不可读记账（目录 iterdir 失败 + 条目 stat 失败）
+            # 与后缀无关，两趟遍历各自记到同一集合，去重后即单趟遍历的
+            # 顺序——原「同一不可读目录只记一次」的路径去重随之不再需要。
+            for d, reason in unreadable:
+                unparseable.append({"file": str(d), "reason": reason})
         else:
             files = [p]
         for f in files:

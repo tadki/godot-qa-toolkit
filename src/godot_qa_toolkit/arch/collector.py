@@ -70,8 +70,12 @@ def collect_file(path: str | Path) -> tuple[list[ArchViolation], str | None]:
         return [], f"gd parse failed: {type(e).__name__}: {e}"
 
     violations: list[ArchViolation] = []
-    violations.extend(_check_extends(tree, p))
-    violations.extend(_check_tokens(tree, p))
+    # 基类 token 每文件只遍历一次（登记项：原先 extends 与 tokens 两检查
+    # 各遍历一次同棵树）；id(tok) 身份排除保留——按值判等会让「同名 token
+    # 的其他出现位」逃过 no-engine-api，非零行为等价。
+    base_tokens = _extends_base_tokens(tree)
+    violations.extend(_check_extends(tree, p, base_tokens))
+    violations.extend(_check_tokens(tree, p, base_tokens))
     violations.extend(_check_seed_calls(tree, p))
     return violations, None
 
@@ -105,11 +109,12 @@ def _extends_base_tokens(tree) -> list:  # noqa: ANN001 — lark Tree
     return bases
 
 
-def _check_extends(tree, p: Path) -> list[ArchViolation]:  # noqa: ANN001 — lark Tree
+def _check_extends(tree, p: Path,
+                   base_tokens: list) -> list[ArchViolation]:  # noqa: ANN001 — lark Tree
     """extends 基类 = extends 子树里的第一个 NAME token（gdtoolkit 把
     基类名编码为 token，Meta 无行号——继承 token 自带 line）。"""
     out: list[ArchViolation] = []
-    for tok in _extends_base_tokens(tree):
+    for tok in base_tokens:
         base = str(tok.value)
         if base not in CORE_EXTENDS_WHITELIST:
             out.append(ArchViolation(
@@ -119,12 +124,14 @@ def _check_extends(tree, p: Path) -> list[ArchViolation]:  # noqa: ANN001 — la
     return out
 
 
-def _check_tokens(tree, p: Path) -> list[ArchViolation]:  # noqa: ANN001
+def _check_tokens(tree, p: Path,
+                  base_tokens: list) -> list[ArchViolation]:  # noqa: ANN001
     out: list[ArchViolation] = []
     tokens = _file_tokens(tree)
     # SEE-1667 A-BUG-02：extends 基类 token 由 extends 规则独占——
-    # 同一基类不再被 no-engine-api 重复计数。
-    extends_base_ids = {id(t) for t in _extends_base_tokens(tree)}
+    # 同一基类不再被 no-engine-api 重复计数（id(tok) 身份排除，理由见
+    # collect_file 内注）。
+    extends_base_ids = {id(t) for t in base_tokens}
     # 显式 RandomNumberGenerator 在场 = 注入语义成立，成员形式的随机
     # 调用放行（裸全局形式仍拦截）。
     has_explicit_rng = any(str(t.value) == "RandomNumberGenerator" for t in tokens)

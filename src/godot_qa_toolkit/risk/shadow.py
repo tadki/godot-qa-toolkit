@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from .contract import build_shadow_record, classify_file_state
-from .identity import file_profile
+from .identity import file_profile, negative_disclosure
 
 PERFORMANCE_FIELDS = ("complexity", "coverage", "risk_static", "extra_gut_rounds")
 
@@ -384,16 +384,19 @@ def _shadow_collect(eligible_sources: dict[str, str], measure,
     return ranking, unknown, core_full, noise, per_file
 
 def _shadow_negatives(negative_sources: dict[str, str]) -> list[dict]:
-    """负例 → 测量缺口车道行（gap_lane/eligible/reason 披露）。"""
+    """负例 → 测量缺口车道行（gap_lane/eligible/reason 披露）。
+    SEE-1667 B-BUG-012：车道与原因按形态识别写明（属性 setter/纯数据/
+    信号类等 GDScript 4 惯用法修前 gap_lane=null、reason=null 零静默）。"""
     negatives = []
     for label, source in negative_sources.items():
         profile = file_profile(source, file_label=label)
+        lane, reason = negative_disclosure(profile, source)
         negatives.append(
             {
                 "file": label,
-                "gap_lane": profile["gap_lane"],
+                "gap_lane": lane,
                 "eligible": profile["eligible"],
-                "reason": profile["gap_lane"],
+                "reason": reason,
             }
         )
     return negatives

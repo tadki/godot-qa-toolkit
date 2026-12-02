@@ -166,13 +166,9 @@ class MutationTargetsUnavailable(ValueError):
         self.fix = fix
 
 
-def _git_diff_targets(root: str) -> list[str]:
-    """无位置参数时按 git diff 推导目标（§SPEC-020）。
-
-    基准：HEAD（工作区相对 HEAD 的已跟踪改动，含暂存+未暂存）并上未跟踪的
-    .gd 文件。非 Git 仓库 / git 失败 / 无改动 → MutationTargetsUnavailable
-    （ValueError 族，fail-loud；携带 plan 用的 code/fix 文案——复核返工
-    顺手项：fix 文案随原因走，不套「改产品文件」）。"""
+def _git_diff_changed_names(root: str) -> list[str]:
+    """git diff HEAD（含暂存+未暂存）并上未跟踪文件——_git_diff_targets
+    的收集前半（原内联段搬移）。"""
     def _git(*argv: str) -> subprocess.CompletedProcess:
         # 不递归子模块：KOL 等仓的 vendor 子模块常是未初始化/断链 gitlink，
         # 递归会 fatal: not a git repository 并让整轮 diff 失败。
@@ -195,8 +191,33 @@ def _git_diff_targets(root: str) -> list[str]:
             f"git diff HEAD failed under {root}: {changed.stderr.strip()[:240]}",
             "inspect the git failure, or pass target files explicitly")
     untracked = _git("ls-files", "--others", "--exclude-standard")
-    names = [ln.strip() for ln in
-             (changed.stdout + "\n" + untracked.stdout).splitlines() if ln.strip()]
+    return [ln.strip() for ln in
+            (changed.stdout + "\n" + untracked.stdout).splitlines()
+            if ln.strip()]
+
+
+def _scope_universe_or_fail(root: str) -> set[str]:
+    """R-BUG-7：classify 生产宇宙（Zero discovery——不做路径推断）；
+    范围规则不可读具名失败（原内联段搬移）。"""
+    from .measurement.classify import ScopeError, gd_universe
+    try:
+        return set(gd_universe(root))
+    except ScopeError as e:
+        raise MutationTargetsUnavailable(
+            "scope_rules_unreadable",
+            f"scope rules unreadable under {root}: {e}",
+            "fix the scope rules (.gqt-scope.json), or pass target files "
+            "explicitly") from e
+
+
+def _git_diff_targets(root: str) -> list[str]:
+    """无位置参数时按 git diff 推导目标（§SPEC-020）。
+
+    基准：HEAD（工作区相对 HEAD 的已跟踪改动，含暂存+未暂存）并上未跟踪的
+    .gd 文件。非 Git 仓库 / git 失败 / 无改动 → MutationTargetsUnavailable
+    （ValueError 族，fail-loud；携带 plan 用的 code/fix 文案——复核返工
+    顺手项：fix 文案随原因走，不套「改产品文件」）。"""
+    names = _git_diff_changed_names(root)
 
     def _in_scope(name: str) -> bool:
         parts = name.split("/")
@@ -207,18 +228,10 @@ def _git_diff_targets(root: str) -> list[str]:
         return not (parts and parts[0] == "addons")
 
     # SEE-1667 R-BUG-7：派生目标按项目自己的 scope 分类过滤（classify
-    # 的生产宇宙，Zero discovery——不做路径推断）。测试类/非生产 .gd
-    # 不是变异目标：宇宙门按构造不可能把它们纳入，留着只会以
-    # target_not_in_map_universe 的「refresh the map」假指引收场。
-    from .measurement.classify import ScopeError, gd_universe
-    try:
-        universe = set(gd_universe(root))
-    except ScopeError as e:
-        raise MutationTargetsUnavailable(
-            "scope_rules_unreadable",
-            f"scope rules unreadable under {root}: {e}",
-            "fix the scope rules (.gqt-scope.json), or pass target files "
-            "explicitly") from e
+    # 的生产宇宙）。测试类/非生产 .gd 不是变异目标：宇宙门按构造不可能
+    # 把它们纳入，留着只会以 target_not_in_map_universe 的「refresh the
+    # map」假指引收场。
+    universe = _scope_universe_or_fail(root)
 
     files: list[str] = []
     skipped: list[str] = []

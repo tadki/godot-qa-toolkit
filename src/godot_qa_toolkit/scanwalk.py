@@ -48,15 +48,15 @@ def iter_files(root: Path, suffixes: "tuple[str, ...]") -> Unreadable:
             return
         for entry in entries:
             try:
-                # 复核第二批 S1（§SPEC-003 残余）：符号链接指向不可读
-                # 目录时 stat 本身抛 OSError——按不可读文件同纪律记账。
                 if entry.is_symlink():
-                    if entry.is_dir():
-                        continue  # 目录符号链接不跟随（基点 rglob 同口径）
-                    # 文件符号链接（含断链）：按名字匹配后缀即候选——断链
-                    # 由读文件侧记账（rglob 同口径，不静默跳过）。
-                    if entry.name.endswith(suffixes):
-                        out.append(entry)
+                    # 复核第三批顺手项：后缀不匹配的符号链接（如
+                    # notes.txt -> 不可读位置）按基点口径忽略——不 stat
+                    # 目标，不进候选，不判红。
+                    if not entry.name.endswith(suffixes):
+                        continue
+                    # 后缀匹配的文件符号链接（含断链/环/指向不可读）：
+                    # 进候选，读侧失败按不可读文件记账（rglob 同口径）。
+                    out.append(entry)
                     continue
                 if entry.is_dir():
                     if not _pruned(entry.name):

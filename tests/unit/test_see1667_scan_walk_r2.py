@@ -63,8 +63,12 @@ def test_unreadable_dir_accounted_single_json(tmp_path, capsys, argv_tail, tool)
 def test_unreadable_dir_parity_accounted(tmp_path, capsys):
     d = _locked_dir(tmp_path)
     try:
+        # 复核第三批目标2：--report 指到 tmp_path——修前默认写 CWD 的
+        # parity.json，快车道会在仓库根留未跟踪文件。
+        report = tmp_path / "parity.json"
         rc = cli_main(["measure", "parity", str(tmp_path),
-                       "--project-root", str(tmp_path)])
+                       "--project-root", str(tmp_path),
+                       "--report", str(report)])
         captured = capsys.readouterr()
         doc = json.loads(captured.out)
         assert rc == 0

@@ -244,8 +244,11 @@ def _build_gate_fail_reason(doc: dict) -> str | None:
         newp = ((arms.get("gut_full") or {}).get("test_failures")
                 or {}).get("new_pairs") or []
         if newp and "new_failures" in base:
+            # SEE-1667 §SPEC-016(4)：草稿行形必须与装载器（orchestrator
+            # _parse_intolerant_config：name/reason 必填、script 可选）一致
+            # ——修前写 "test" 键，装载器按 "name" 取值报缺。
             draft = [{"script": p.split("::", 1)[0],
-                      "test": p.split("::", 1)[1],
+                      "name": p.split("::", 1)[1],
                       "reason": "suspected_instrumentation_intolerance: "
                                 "passes uninstrumented baseline, fails "
                                 "instrumented run — confirm to exempt or "

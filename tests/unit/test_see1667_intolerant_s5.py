@@ -106,9 +106,9 @@ def test_dry_run_discloses_declaration(tmp_path, capsys):
                    "reason": "confirmed intolerance"}],
         "coverage_limitations": [],
     }), encoding="utf-8")
-    rc = cli_main(["mutation", "calc.gd", "--dry-run",
-                   "--project-root", str(root),
-                   "--intolerant-tests", str(draft_path)])
+    cli_main(["mutation", "calc.gd", "--dry-run",
+              "--project-root", str(root),
+              "--intolerant-tests", str(draft_path)])
     captured = capsys.readouterr()
     doc = json.loads(captured.out)
     assert doc["summary"]["selection_mode"] == "plan_only"
@@ -119,8 +119,8 @@ def test_dry_run_discloses_declaration(tmp_path, capsys):
     assert "declared=1" in captured.err
     assert "intolerant" in captured.err
 
-    rc = cli_main(["mutation", "calc.gd", "--dry-run",
-                   "--project-root", str(root)])
+    cli_main(["mutation", "calc.gd", "--dry-run",
+              "--project-root", str(root)])
     captured = capsys.readouterr()
     doc = json.loads(captured.out)
     assert "intolerant_tests" not in doc["summary"]
@@ -158,9 +158,9 @@ def test_dry_run_declared_counts_all_declaration_rows(tmp_path, capsys):
         "coverage_limitations": [{"file": "res://ui/hud.gd",
                                   "reason": "instrumentation blind spot"}],
     }), encoding="utf-8")
-    rc = cli_main(["mutation", "calc.gd", "--dry-run",
-                   "--project-root", str(root),
-                   "--intolerant-tests", str(draft_path)])
+    cli_main(["mutation", "calc.gd", "--dry-run",
+              "--project-root", str(root),
+              "--intolerant-tests", str(draft_path)])
     captured = capsys.readouterr()
     doc = json.loads(captured.out)
     assert doc["summary"]["selection_mode"] == "plan_only"

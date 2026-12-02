@@ -13,8 +13,6 @@
 
 from __future__ import annotations
 
-import json
-
 from godot_qa_toolkit.mutation.ops import Mutant
 from godot_qa_toolkit.mutation.reporting import _mutant_record, \
     _mutation_report
@@ -51,7 +49,7 @@ def test_certificate_issued_for_real_map_identity(tmp_path):
 
 
 def test_owner_of_basename_identity_unchanged(tmp_path):
-    owner = _ownership_fixture(tmp_path)
+    _ownership_fixture(tmp_path)
     doc2 = {"arms": {"gut_full": {
         "test_to_files": {"test_calc.gd::test_add": []},
         "script_to_files": {},

@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from godot_qa_toolkit.cli import main as cli_main
 
 

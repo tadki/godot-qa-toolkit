@@ -1034,12 +1034,16 @@ def _stale_decision_reason(evaluation_reason: str, *, auto: bool) -> str:
 
 
 def _universe_target_gate(base: dict, evaluation: dict, doc: dict, rel: str,
-                          *, auto: bool) -> bool:
+                          *, auto: bool, project_root: str = "") -> bool:
     """SEE-1623 M10：预存映射 universe 不含目标 → 增量通道无法归类该路径
     （unknown_changed_paths 必失败且白跑一次 gut_full 臂）——零 GUT 具名
     失败，指向包含该目标的重建路径（F5/组8 缺陷收口）。这道门与续新无关：
     run 侧固定不续新（§SPEC-035/S4）后同样生效，否则宇宙外目标会退化为
     误导性的 auto_update_still_stale。
+
+    SEE-1667 R-BUG-7：目标按项目自己的 scope 分类落在生产宇宙之外时
+    （测试类/非生产），refresh the map 按构造不可能成功——指引改指
+    production universe，不再建议重建。
 
     命中时写入 base（reason= target_not_in_map_universe + universe_guidance）
     并返回 True（调用方 `_finish(base, strict)` 终止）。"""
@@ -1048,13 +1052,32 @@ def _universe_target_gate(base: dict, evaluation: dict, doc: dict, rel: str,
             and (doc.get("file_sha256") or {})
             and rel not in (doc.get("file_sha256") or {})):
         base["reason"] = "target_not_in_map_universe"
-        base["universe_guidance"] = (
-            f"the existing attribution map does not bind {rel} — refresh "
-            "the map so the target enters its universe (`gqt measure "
-            "map-update` rebuilds it in place; the map is unique and its "
-            "location is decided by code, §SPEC-036)")
+        if project_root and _outside_production_universe(project_root, rel):
+            base["universe_guidance"] = (
+                f"{rel} is outside the project's production scope universe "
+                "(tests/non-production per .gqt-scope.json rules / gutconfig "
+                "test face) — the attribution map cannot bind it and "
+                "refreshing the map will not help; pass an explicit "
+                "production .gd target (see `gqt measure scope`)")
+        else:
+            base["universe_guidance"] = (
+                f"the existing attribution map does not bind {rel} — refresh "
+                "the map so the target enters its universe (`gqt measure "
+                "map-update` rebuilds it in place; the map is unique and its "
+                "location is decided by code, §SPEC-036)")
         return True
     return False
+
+
+def _outside_production_universe(project_root: str, rel: str) -> bool:
+    """目标是否在生产宇宙之外（classify.gd_universe；范围规则不可读时
+    保守按「宇宙内」处理——保留 refresh 指引，不扩大门的语义）。"""
+    from ..measurement.classify import ScopeError, gd_universe
+    try:
+        universe = set(gd_universe(project_root))
+    except ScopeError:
+        return False
+    return ("res://" + rel) not in universe
 
 
 def resolve_selection(project_root: str | Path, target_file: str,
@@ -1082,7 +1105,8 @@ def resolve_selection(project_root: str | Path, target_file: str,
     evaluation = _evaluate(root, rel, doc)
     base["gherkin"] = evaluation.get("gherkin")
     evaluation["mapping"]["path"] = path
-    if _universe_target_gate(base, evaluation, doc, rel, auto=auto):
+    if _universe_target_gate(base, evaluation, doc, rel, auto=auto,
+                             project_root=root):
         return _finish(base, strict)
     evaluation, terminal = _auto_renew_step(
         root, path, doc, rel, evaluation, auto=auto,

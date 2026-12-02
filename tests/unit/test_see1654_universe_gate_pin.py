@@ -86,8 +86,12 @@ def test_run_side_call_form_renew_false_names_unbound_target(
         resolve_selection(str(root), str(root / "src" / "other.gd"),
                           renew=False)
     assert ei.value.reason == "target_not_in_map_universe", ei.value.reason
-    assert "does not bind" in str(ei.value), str(ei.value)
-    assert "map-update" in str(ei.value), str(ei.value)
+    # SEE-1667 R-BUG-7：夹具目标按 scope 规则属宇宙外非生产文件——
+    # 指引改指 production universe，不再建议按构造不可能成功的 refresh。
+    assert "outside the project's production scope universe" \
+        in str(ei.value), str(ei.value)
+    assert "refresh the map so the target enters" not in str(ei.value), \
+        str(ei.value)
 
 
 def test_coverage_projection_entry_names_unbound_target(tmp_path,
@@ -101,7 +105,9 @@ def test_coverage_projection_entry_names_unbound_target(tmp_path,
     with pytest.raises(cm.CoverageMappingError) as ei:
         cm.project_file_coverage(str(root), str(root / "src" / "other.gd"))
     assert ei.value.reason == "target_not_in_map_universe", ei.value.reason
-    assert "does not bind" in str(ei.value), str(ei.value)
+    # SEE-1667 R-BUG-7：宇宙外非生产目标的指引改指 production universe。
+    assert "outside the project's production scope universe" \
+        in str(ei.value), str(ei.value)
 
 
 def test_ownership_entry_returns_none_with_named_disclosure(

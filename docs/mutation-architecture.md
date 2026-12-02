@@ -1,6 +1,6 @@
 # gqt Mutation 架构与设计思想（SEE-1417/1420 体系提炼）
 
-> 权威来源：`src/godot_qa_toolkit/mutation/`（实现）与定案《SEE-1417-mutation-upgrade-plan.md》（SEE-1420 issue 附件）。本文管**设计思想与体系谱系**；接口契约见 [contract.md](contract.md) §4.3/§4.4，操作指引见 Multica 技能 `gqt-cli` / `gqt-mutation-guide`。实现与本文冲突时以代码为准并回改本文档。
+> 权威来源：`src/godot_qa_toolkit/mutation/`（实现；GUT 执行层在叶包 `src/godot_qa_toolkit/gutexec/`，见 §13）与定案《SEE-1417-mutation-upgrade-plan.md》（SEE-1420 issue 附件）。本文管**设计思想与体系谱系**；接口契约见 [contract.md](contract.md) §4.3/§4.4，操作指引见 Multica 技能 `gqt-cli` / `gqt-mutation-guide`。实现与本文冲突时以代码为准并回改本文档。
 >
 > 体系源流：Uncle Bob（Robert C. Martin）在 clean-code 生态公开的变异测试性能优化实践（Clojure/SPEC 变异工作流）。SEE-1417 以 plan-debate（三草案 + 两轮对抗讨论）完成差距对照与取舍定案，SEE-1420 落地。本文明确定位为**语义采纳、机制按问题域重造**——不逐件照搬。
 
@@ -24,7 +24,7 @@
 源文件 ─▶ ① scope manifest 提取 ─▶ ② 差分引擎 ─▶ ③ 预算规划 ─▶ ④ worker 池执行 ─▶ ⑤ resume v2 持久化
               │                      │               │               │                  │
         scopemanifest.py        diffengine.py    planner.py     executor.py          resume2.py
-        （ops.py 产 mutant）   （resume2 读盘）  （timing 协商）  （+gutrun/shadow·shadowpool/beacon）  （coverlink 供锚）
+        （ops.py 产 mutant）   （resume2 读盘）  （timing 协商）  （+gutexec/shadow·shadowpool/beacon） （coverlink 供锚）
 ```
 
 ### ① scope manifest 提取 — `scopemanifest.py`（+ `ops.py` 变异点收集）
@@ -47,12 +47,12 @@
 - 自适应 timeout：baseline 永远实测（判定语义），timing store 历史 p90 只喂预算锚（缓存锚只抬下限）；`--timeout-factor` 可覆盖放大系数。
 - resume key 负面清单：`--mutation-warning`、`--timeout-factor`、`timeout_streak` 绝不进任何 key——调配置不引发重跑。行级选择目录 glob 仍在 key 内，组面改变会自然失效旧条目，避免跨测试集假复用。
 
-### ④ worker 池执行 — `executor.py`（+ `gutrun.py` / `inject.py` / `godot_gate.py`）
+### ④ worker 池执行 — `executor.py`（+ GUT 执行层叶包 `gutexec/`，见 §13；`gutrun.py` / `inject.py` / `godot_gate.py` 只剩同名转发）
 
 - 默认并行（jobs = `max(2, cpu//2)`），单文件同样 per-mutant 分片；变异点 ≤ jobs 自动退串行；共享 baseline 快照（worker 自跑 baseline 会 N 倍放大启动税且污染 timeout 锚）。
-- 磁盘影子注入（SEE-1550 M0，反转 SEE-1420 内存注入）：每 worker 隔离 hardlink COW 影子槽（`.godot` 整树实拷贝），mutant 经「临时文件 + `os.replace`」于引擎启动前写入影子内目标 `.gd`，真实仓零写入；四级 beacon（磁盘读回哈希 → load 编译 → autoload 同源 → GUT 运行证据）钉住全加载形态可达性；Linux/win64 统一持久 warm 池（池锁不可用时才回退 fresh ext4 农场），分层新鲜度权威 + 每轮具名 reason（`shadow.py` / `shadowpool.py` / `beacon.py`）。
-- kill 判定 = 失败测试名集合相对 baseline 的差集（不看 exit code）；`godot_gate` 跨进程 flock 槽位闸统一 mutation/coverage 的 Godot 并发上限。
-- `gutrun.py` 承担 GUT 子进程调用与 launch-failure 甄别（毒条目防护：启动失败类 run_error 不落盘，后续差分/续跑不得误复用）。
+- 磁盘影子注入（SEE-1550 M0，反转 SEE-1420 内存注入）：每 worker 隔离 hardlink COW 影子槽（`.godot` 整树实拷贝），mutant 经「临时文件 + `os.replace`」于引擎启动前写入影子内目标 `.gd`，真实仓零写入；四级 beacon（磁盘读回哈希 → load 编译 → autoload 同源 → GUT 运行证据）钉住全加载形态可达性；Linux/win64 统一持久 warm 池（池锁不可用时才回退 fresh ext4 农场），分层新鲜度权威 + 每轮具名 reason（`shadow.py` / `shadowpool.py` / `beacon.py`；建槽克隆原语在叶包 `gutexec.workspace`，`shadow.py` 按名转发，见 §13）。
+- kill 判定 = 失败测试名集合相对 baseline 的差集（不看 exit code）；`GlobalGodotGate`（`gutexec.engine`，`mutation/godot_gate.py` 为同名转发）跨进程 flock 槽位闸统一 mutation/coverage 的 Godot 并发上限。
+- GUT 子进程调用与 launch-failure 甄别由叶包承担（`gutexec.cold` / `gutexec.parse`，`mutation/gutrun.py` 为同名转发；毒条目防护：启动失败类 run_error 不落盘，后续差分/续跑不得误复用）。
 
 ### ⑤ resume v2 持久化 — `resume2.py`（+ `coverlink.py` 覆盖事实）
 
@@ -170,3 +170,84 @@ B 轮的目标不是「再优化一次」，而是解释并消除**机制在真�
 - **跑 mutant 前零验证运行（决策 22）**：cold 车道曾为堵假 kill 加过一道 parity 预检（C3-R29），Owner 裁定撤销并回退（C3-R30）——假绿概率微乎其微，不值得让每个 cold 目标在第一个 mutant 前多跑一遍全量测试。§11 的口径因此不变，但残余是双向的：cold 车道「map 说红、实跑绿」少杀、「map 说绿、实跑红」假杀，都不具名拒绝；负对照只在 worker 通道既有的首腿预检上成立。
 - **轮数是旋钮而不是默认（决策 28，§SPEC-051）**：feature 臂默认只跑一遍（旧默认 3 遍退役——Owner 批准的唯一默认行为变化），`--gherkin-adaptive` 打开后连续两遍命中行集并集不增长即停，`--gherkin-repeats` 只是上限。两臂全部临时目录的删除统一为「正常删 → 恢复写位后强删 → 仍失败具名报」。
 - **「新鲜」的含义**：新鲜 = 地图已对当前树做完处置（含负结果），不等于两臂都 valid。feature 臂 invalid 且地图新鲜时零漂移不自发重试，恢复触发是下一次 feature 面发生需要重建的变化；项目自带的校验钩子（如 KOL 的 `project_checks.gd` 台账一致性检查）把新 feature 拦下时，这同样是 fail-loud 而不是工具缺陷。
+
+## 13. SEE-1679 增量：GUT 执行层叶包 `gutexec`（SEE-1658 总计划 M3）
+
+Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，自 SEE-1679 起物理迁到独立叶包 `src/godot_qa_toolkit/gutexec/`：只搬代码，不改行为。§2 ④ 的标题与图保留原模块名作谱系，其中 `gutrun.py` / `inject.py` / `godot_gate.py` 已只剩同名转发；执行层的现位置以本节为准。执行语义不变：冷通道仍是权威结果，worker 通道的路由与等价门、kill 判定取失败名差集都照旧。变异体的生成、判定、击杀即停、跳红、断点续跑，以及路由与等价门的语义仍留在 `mutation/`。
+
+- **依赖方向只有一个**：叶包不 import `mutation` / `measurement` / `gherkin` / `coverage`，运行时也不回指它们，只依赖标准库与 `godot_qa_toolkit.digest`。业务包消费叶包，叶包不回指业务包。
+- **只搬代码，调用点未迁**：产品代码里直接调用新入口的只有 Mutation 的冷通道外壳（`mutation/runner.py` 的 `_run_gut_on_project` → `gutexec.cold.run_once`）。常驻通道仍用同一个 `WorkerSession` 类，只是经 `mutation.worker_session` 这个旧名字拿到。`cli.py`、`projectroot.py`、`timing.py`、`fsprobe.py` 与 `measurement` / `gherkin` / `coverage` 各模块照旧从旧位置导入，各自的引擎拉起点没有动；调用点统一不在本次范围。
+
+### 模块落点
+
+| 模块 | 承载 | 原位置 |
+| --- | --- | --- |
+| `engine.py` | 启动层：二进制解析链（`godot_command` / `detect_binary_kind` / `godot_project_path` 等）、真实拉起原语 `spawn_godot`、per-process `user://` 隔离与临时文件登记、跨进程并发闸 `GlobalGodotGate`、一次性 HOME/XDG/TMPDIR 隔离 `isolated_godot_env` | `mutation/inject.py`、`mutation/godot_gate.py`、`gherkin/isolation.py` |
+| `workspace.py` | 影子槽克隆原语（`create_slot`，hardlink COW，`.godot` 整树实拷贝）、导入缓存判据 `require_import_cache`、`.godot` 新鲜度哨兵、执行工作区 `Workspace`（`real` / `slot`） | `mutation/shadow.py` 的建槽段 |
+| `_prewarm.py`（私有，经 `workspace` 再导出） | 导入预热与新鲜度证明（`prewarm_with_proof` / `reissue_after_drift` / `guard_baseline_root`） | `mutation/prewarm_proof.py` |
+| `cold.py` | 冷通道：`Selection` → GUT argv、`run_once`、tail 组帧 | `mutation/runner.py` 的 `_gut_extra_args` 与 `_run_gut_on_project` 本体 |
+| `parse.py` | GUT 输出判定原语：launch-failure 甄别、失败名与脚本限定失败对的解析、执行账 `script_evidence`、Run Summary `Totals` 计数 | `mutation/gutrun.py` |
+| `resident.py` | 常驻会话 `WorkerSession`（spawn 一次、逐腿 run、致命即死）；标准会话形态 `ResidentSession` 的定义体在私有 `_resident_std.py`，经本模块再导出 | `mutation/worker_session.py` |
+| `host_gd.py` | 引擎侧宿主 GDScript 常量 `WORKER_HOST_GD` / `SEQUENTIAL_RUNNER_GD`、宿主与 Python 之间的 marker 协议、顺序执行旋钮 | `mutation/worker_session.py`、`mutation/directdrive.py`、`mutation/killbail.py` 的协议面 |
+| `types.py` | `Selection` / `RunRequest` / `RunResult` / `LegSpec` / `RoutePolicy` / `EquivalenceGate` / `LegsResult`、仅落位尚无消费者的 `LegResult`，以及错误族 | 新增 |
+
+`shadow.py`、`shadowpool.py`、`beacon.py`、`killbail.py`、`directdrive.py`、`worker_channel.py` 仍在 `mutation/`：目标重链、warm 池新鲜度、beacon 宿主、kill 即退语义、cold 直驱宿主模板、路由与等价门的判定语义都没有搬。
+
+### 三个入口
+
+| 入口 | 做什么 | 约束 |
+| --- | --- | --- |
+| `run_once(request)` | 冷通道：一次进程跑一批 GUT，结果是权威的 | argv、env、闸锚与 tail 组帧与搬移前一致。缺省把腿超时映射为 `RunResult(status="timeout", rc=None)`，rc=0 且没有 GUT 测试流证据映射为 `not_run`；`raise_on_timeout=True` 时 `TimeoutExpired` 原样上抛，Mutation 的旧外壳走这一档 |
+| `open_session(workspace, leg_timeout_s=600, env_extra=None, godot_bin=None)` | 在槽工作区上开常驻会话，返回 `ResidentSession`：`run(request)` 逐腿执行，`close()` 收尾，支持 `with` | 只接受 `Workspace.slot`，在真实根上开会话抛 `ResidentSlotRequiredError`；带插桩钩子的请求拒绝常驻 |
+| `run_legs(workspace, selection, legs, policy=None, equivalence=None, timeout_s=600, env_extra=None, session=None)` | 统一入口：逐腿按能力路由、过等价门，被拒的腿回退冷通道；返回 `LegsResult`（`legs` / `transports` / `gate_events`） | 路由权威与等价门都经回调注入，叶包自己没有路由语义 |
+
+输入 `RunRequest` 的主要字段：`project_root`、`selection`、`timeout_s`、`env_extra`、`pre_run_scripts`（spawn 前按顺序调用的插桩钩子）、`extra_argv`（追加在 `-gexit` 之后）、`isolation`（`None` 继承宿主 env；`"fresh"` 为一次性 HOME/XDG/TMPDIR，退出即毁；其余取值抛 `UnknownIsolationModeError`）、`gate_root`、`label`。`spawn` / `command` / `project_path` / `gate` 是接缝注入口，缺省取 `engine` 的权威对象，Mutation 外壳靠它们让旧命名空间上的补丁继续生效。
+
+输出 `RunResult` 的主要字段：`status`、`rc`、`tail`、`stdout`、`stderr`、`elapsed_s`、`transport`（`cold` / `resident`）、`source`（`text` / `structured`）、`tests_ran` / `pass_count` / `fail_count`、`failing_tests`、`failing_pairs`、`executed_scripts`、`evidence`。字段全集以 `gutexec/types.py` 为准。
+
+- **`status` 六态**：`passed` / `failed` / `timeout` / `launch_error` / `run_error` / `not_run`。
+- **计数只认权威源**：冷通道取 GUT Run Summary 的 `Totals` 块，常驻腿取结构化回报。冷通道的汇总块缺席时 `tests_ran` / `pass_count` / `fail_count` 为 `None`，`evidence.summary_present` 为 false，不用文本猜数。
+
+入口与投影的行为钉在 `tests/unit/test_gutexec_*_see1679.py`。
+
+### 选面投影：`Selection` 在冷、常驻两侧
+
+`Selection(tests_glob, scripts, recurse)` 是冷 argv 与常驻请求的共同投影源。两侧的约定是**要么跑同一集合，要么冷通道具名拒绝**，不留静默分歧。具名拒绝抛 `ColdSelectionUnsupportedError`，发生在 argv 投影期，先于插桩钩子与引擎拉起。
+
+| 选面 | 冷通道（`gut_cmdln` argv） | 常驻通道 | 结果 |
+| --- | --- | --- | --- |
+| `tests_glob=None`（full 审计面），`recurse` 为 `None` 或 `True` | `-gdir=res://tests/ -ginclude_subdirs` | 递归 | 等价；不读项目配置 |
+| `tests_glob=None`，`recurse=False` | 具名拒绝：审计面恒递归是单源契约（SEE-1623 H1），降为非递归会收集到 0 个脚本 | 非递归 | 冷通道拒绝 |
+| `tests_glob` 是目录，`recurse=None` | `-gdir=<dir>`，是否递归随项目 `.gutconfig.json` 的 `include_subdirs` | 读同一份配置、同一条规则（缺失或非法按 false） | 等价；项目配置是这一格的输入 |
+| `tests_glob` 是目录，`recurse=True` | `-gdir=<dir> -ginclude_subdirs` | 递归 | 等价；命令行旗标压过项目配置 |
+| `tests_glob` 是目录，`recurse=False` | 具名拒绝：GUT 9.6 没有强制关闭递归的旗标，不追加旗标时递归与否由项目配置决定，开了 `include_subdirs` 的项目（KOL 即是）会跑出递归集合 | 非递归 | 冷通道拒绝；与项目配置为真、为假还是缺席无关 |
+| `tests_glob` 以 `.gd` 结尾 | `-gdir=res://tests/ -gselect=<词干> -ginclude_subdirs` | `add_script` 精确执行 | 等价；`recurse` 两侧都不消费 |
+| `scripts` 恰有一个 `.gd` | 同上；`tests_glob` 不消费 | `tests_scripts=[…]`，宿主逐脚本 `add_script` | 等价；`recurse` 两侧都不消费 |
+| `scripts` 有多个，或唯一的脚本不是 `.gd` | 具名拒绝：`-gtest` 装满收集结果后仍全量跑，多脚本精确面冷通道表达不了 | `tests_scripts=[…]` | 冷通道拒绝 |
+
+- **27 格逐格有测试**：三种 `tests_glob` 形态 × `scripts` 空 / 单 / 多 × `recurse` 三态共 27 格，16 格等价、11 格具名拒绝。`tests/unit/test_gutexec_selection_contract_see1679.py` 在冷侧断言最终 argv 或具名拒绝且零拉起，在常驻侧断言下发值；改投影规则要同一 PR 改它。
+- **`scripts` 非空即权威选面**：此时 `tests_glob` 两侧都不消费。
+- **同名词干是既有边界**：`-gselect` 按 basename 过滤收集结果，工程内同名词干不唯一时冷通道可能选中多个物理脚本。`RunResult.executed_scripts` 的脚本头集能区分这种情况。
+
+### `run_legs` 的路由规则
+
+- **硬路由冷通道**：带 `pre_run_scripts` / `extra_argv` / 腿级 `env_extra` / `isolation` 的腿恒走冷通道。插桩 sink 要等进程退出才排空，常驻进程在腿间不析构；引擎 env 与隔离形态在常驻 spawn 时定死，不能逐腿改写。这些字段在冷腿上原样生效，不被静默丢弃。
+- **路由权威经回调注入**：`RoutePolicy.allow_resident(spec)` 未注入或未放行即冷，缺省 fail-closed。`route_target` 等路由语义仍在 Mutation。
+- **等价门经回调注入**：`EquivalenceGate.before_resident` 返回原因串，本腿就回退冷通道，原因进 `gate_events`；`after_leg` 的否证事件如实回传，窗口作废等处置归调用方。
+- **会话生命周期**：缺省在首条常驻腿上惰性开会话，会话级 env 取公共 `env_extra`；任何退出路径（含腿异常）都保证 `close()`。注入 `session` 时由调用方持有生命周期，它必须开在同一个 `Workspace` 上，否则抛 `WorkspaceMismatchError`；这时公共 `env_extra` 只对冷腿生效。
+- **闸锚**：冷腿锚 `workspace.gate_anchor`，即显式 `gate_root`，否则真实仓根。
+
+常驻会话对承载不了的请求字段同样具名拒绝，不静默降级。带插桩钩子（`pre_run_scripts` / `extra_argv`）抛 `InstrumentedLegColdOnlyError`；`isolation`、逐腿 `env_extra`、与 `open_session` 不一致的 `timeout_s` / `gate_root` / `project_root`、非缺省宿主脚本抛 `ResidentUnsupportedRequestError`。出路写在异常消息里：`open_session` 会话级注入，或改走冷通道。
+
+### 旧位置兼容面
+
+旧位置全部保留，既有 import 与测试补丁点不改：
+
+| 旧位置 | 现状 |
+| --- | --- |
+| `mutation/inject.py`、`mutation/godot_gate.py`、`mutation/prewarm_proof.py` | 经 `sys.modules` 指向叶包的定义模块，是同一个模块对象，`mutation.inject` 与 `mutation.godot_gate` 因此彼此也是同一个模块。旧命名空间上的模块全局补丁落在同一个字典上 |
+| `mutation/gutrun.py`、`mutation/worker_session.py`、`mutation/shadow.py`、`mutation/killbail.py`、`mutation/directdrive.py`、`gherkin/isolation.py` | 按名再导出叶包成员；`SlotProvisionError` 这类异常是同一个类对象 |
+| `mutation/runner.py` 的 `_run_gut_on_project` | 3 参外壳留在原处。它调用时读取本模块的 `spawn_godot` / `GlobalGodotGate` / `godot_command` / `_godot_project_path` 与模块级 `_ACTIVE_*`，经 `RunRequest` 注入 `gutexec.cold.run_once`。`runner._gut_extra_args` 是同名转发 |
+| 常驻接缝命名空间 | `mutation/worker_channel.py` 导入时经 `bind_channel_namespace` 主动注册自己；`gutexec.resident` 读 `time` / `subprocess` / `GlobalGodotGate` 时经它解析，钉在 `worker_channel.*` 上的补丁继续生效。没有注册方时回落叶包自己的权威对象 |
+
+`mutation.inject` 与 `mutation.godot_gate` 合一是已知兼容面（Code Review 复核登记：当前没有消费者依赖两者相互独立），后续不要新增依赖这层别名关系的交叉补丁。

@@ -69,8 +69,23 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
 - `run`: `summary.{replay_checked, ir_hash, exit_code, tests_executed, wrote}`;
   failing test names are attributed back to scenario/line through the
   manifest, and unattributable failures report `scenario: null` explicitly.
+- **`--key` selection and disclosure (SEE-1667 A-BUG-07)**: when the generated
+  directory contains only this key's suite, `run --key` keeps `-gdir`
+  whole-directory execution; the project's `.gutconfig.json` options still
+  apply and no `key_selection` key is added. With several keys present, GUT
+  receives `-gtest` for only this key's generated script and `-gconfig=` so
+  the project's `.gutconfig.json` is bypassed as a whole. stderr prints
+  `gherkin: precise key selection — running only <script> (-gtest); the
+  project's .gutconfig.json is bypassed (-gconfig=)` and
+  `summary.key_selection = {mode: "precise", script: "<res:// script path>",
+  project_gutconfig_bypassed: true}` discloses the same facts. The precise
+  form reconciles fail-closed: the executed script set parsed from the GUT run
+  stream must equal this key's script.
 - `mutate`: `summary.{feature, feature_key, mutants, killed, survived,
-  run_errors, full_matrix, worker, exempt_cases, exempt_results}`.
+  run_errors, full_matrix, worker, exempt_cases, exempt_results}`. `--key`
+  uses the same selection mechanism, fail-closed reconciliation, and
+  `summary.key_selection` disclosure as `run --key`; the single-key
+  `whole_dir` form adds no such key.
 - exit `0` = pass; `1` = verdict fail / abort; `2` = argument error.
 
 ## Failure semantics
@@ -80,6 +95,12 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
   runs that do not pass `--worker`.
 - Zero GUT test stream with exit 0 = verdict fail
   (`summary.tests_executed: 0` plus an explicit failure).
+- `run --key` / `mutate --key` precise selection is fail-closed: if the
+  executed script set contains another key's script or omits this key's
+  script, the run is rejected by name with
+  `key selection not honored: executed scripts … != [<this key's script>] —
+  refusing to attribute this run to the requested key alone` and produces no
+  verdict. A Godot launch failure is classified before this reconciliation.
 - `mutate`: any survived mutant rejects the run; zero Then bindings with zero
   unchanged slots and zero exemptions → `run_error`; any failing unmutated
   baseline case → fail-fast skip of the mutant round
@@ -192,7 +213,7 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
 |---|---|---|
 | `directory` (positional, optional) | `--project-root` | Alternative project root (another checkout containing `addons/gut/`) |
 | `--project-root <root>` | required | Project root containing `addons/gut/` |
-| `--key <feature-key>` | see note | Feature key the suite was compiled under; required without `--suite-dir` / `--gherkin-probe-keys` |
+| `--key <feature-key>` | see note | Feature key the suite was compiled under; required without `--suite-dir` / `--gherkin-probe-keys`. With several keys present, precisely selects this key's script, bypasses the project `.gutconfig.json` as a whole, and discloses `summary.key_selection`; a single-key directory keeps whole-directory execution and adds no such key |
 | `--suite-dir <dir>` | omitted | Run the whole project-internal private suite dir (gherkin-suite/1 reconciliation); external paths fail before replay/validator/Godot |
 | `--gherkin-probe-keys [k1,k2]` | `aidomain_integration` | W4 cost probe: compile+run these keys via the private-dir pipeline and emit a `performance.gherkin_probe` record |
 | `--timeout <s>` | 120 | GUT timeout seconds |
@@ -206,7 +227,7 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
 |---|---|---|
 | `directory` (positional, optional) | `--project-root` | Alternative project root |
 | `--project-root <root>` | required | Project root containing `addons/gut/` |
-| `--key <feature-key>` | required | Feature key the suite was compiled under |
+| `--key <feature-key>` | required | Feature key the suite was compiled under; uses the same precise-selection and `summary.key_selection` disclosure as `run --key`, and the single-key `whole_dir` form adds no such key |
 | `--timeout <s>` | 120 | GUT timeout seconds per mutant round |
 | `--worker` | off | Opt-in resident-worker channel: one godot process serves the whole matrix (stdin NDJSON + ir_file transfer; per-mutant release+rebuild+smoke probe, failure = run_error) |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override |

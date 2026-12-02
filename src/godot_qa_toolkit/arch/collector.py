@@ -187,9 +187,16 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[ArchViolation], list[di
     for root in paths:
         p = Path(root)
         # SEE-1667 A-BUG-09：扫描面与 complexity/parity 同源（scanwalk
-        # 剪枝隐藏目录与依赖目录）。
+        # 剪枝隐藏目录与依赖目录）；复核返工 R1：不可读目录按不可读
+        # 文件同纪律进 unparseable 记账（计入 gate 判定）。
         from ..scanwalk import iter_files
-        files = iter_files(p, (".gd",)) if p.is_dir() else [p]
+        if p.is_dir():
+            files, unreadable = iter_files(p, (".gd",))
+            for d, reason in unreadable:
+                unparseable.append({"file": str(d),
+                                    "reason": f"unreadable dir: {reason}"})
+        else:
+            files = [p]
         for f in files:
             v, error = collect_file(f)
             if error is not None:

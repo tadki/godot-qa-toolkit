@@ -168,19 +168,26 @@ def parity_file(gd_source: str, file_label: str,
     return report
 
 
-def _collect_tasks(paths: list[Path], project_root: str) -> list[tuple[str, str]]:
-    """(abs_path, rel_label) worker tasks: recursive .gd walk under each path,
-    deduplicated by resolved path (L3: the same three roots as the complexity
-    gate). SEE-1667 A-BUG-09：与 complexity/arch 共用同一枚举出处
-    （scanwalk 剪枝隐藏目录与依赖目录）——help 的 same-roots 承诺成立。"""
+def _collect_tasks(paths: list[Path], project_root: str) -> "tuple[list[tuple[str, str]], list[tuple[Path, str]]]":
+    """(abs_path, rel_label) worker tasks + 不可读目录列表: recursive .gd
+    walk under each path, deduplicated by resolved path (L3: the same three
+    roots as the complexity gate). SEE-1667 A-BUG-09：与 complexity/arch
+    共用同一枚举出处（scanwalk 剪枝隐藏目录与依赖目录）——help 的
+    same-roots 承诺成立。复核返工 R1：不可读目录交调用方按 read_error
+    同纪律记账（不抛出）。"""
     from ..scanwalk import iter_files
 
     tasks: list[tuple[str, str]] = []
+    unreadable: list[tuple[Path, str]] = []
     root = Path(project_root).resolve()
     seen: set[str] = set()
     for path in paths:
         p = Path(path)
-        candidates = iter_files(p, (".gd",)) if p.is_dir() else [p]
+        if p.is_dir():
+            candidates, dirs_unreadable = iter_files(p, (".gd",))
+            unreadable.extend(dirs_unreadable)
+        else:
+            candidates = [p]
         for file_path in candidates:
             resolved = str(Path(file_path).resolve())
             if resolved in seen:
@@ -191,7 +198,7 @@ def _collect_tasks(paths: list[Path], project_root: str) -> list[tuple[str, str]
             except ValueError:
                 rel = Path(file_path).name
             tasks.append((str(file_path), rel))
-    return tasks
+    return tasks, unreadable
 
 
 def _run_tasks(tasks: list[tuple[str, str]]) -> list[tuple[str, dict, dict]]:
@@ -305,10 +312,24 @@ def _parity_file_task(task: tuple[str, str]) -> tuple[str, dict, dict]:
 
 def parity_paths(paths: list[Path], project_root: str) -> dict:
     """Run parity over recursive .gd files under each path (L3: the same
-    three roots as the complexity gate)."""
-    file_reports, snapshot_files, summary = _aggregate_results(
-        _run_tasks(_collect_tasks(paths, project_root))
-    )
+    three roots as the complexity gate). 复核返工 R1：不可读目录按
+    read_error 同纪律记账（cc_unmeasured 车道一条，闭包口径不变）。"""
+    tasks, unreadable = _collect_tasks(paths, project_root)
+    results = _run_tasks(tasks)
+    for d, reason in unreadable:
+        label = str(d)
+        results.append((label, {
+            "file": label,
+            "parse": "read_error",
+            "reason": f"unreadable dir: {reason}",
+            "rows": [
+                _row(f"{label}::<read_error>", "<read_error>", "cc_unmeasured")
+            ],
+            "lanes": {"cc_unmeasured": 1},
+            "func_entries": 0,
+            "lambda_entries": 0,
+        }, {"entries": [], "inner_classes": []}))
+    file_reports, snapshot_files, summary = _aggregate_results(results)
     return {
         "tool": "measure.parity",
         "ok": True,

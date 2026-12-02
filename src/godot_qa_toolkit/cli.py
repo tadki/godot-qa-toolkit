@@ -957,6 +957,18 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # （Harti BUG-6：承诺的基线检查零发生）。
     if getattr(args, "check_baseline", False):
         os.environ["GQT_MUTATION_CHECK_BASELINE"] = "1"
+    # SEE-1667 §SPEC-016(1)/(5)：--intolerant-tests 的 env 开关在入口
+    # （plan 门之前）设置，所有会建图的形态都能到达消费点（truth_select
+    # auto-build 腿 env 单点）；进程级恢复由 main() 的 _CLI_PROC_ENV_KEYS
+    # finally 承担。入口即校验（(2)）：损坏/形态不符 dry-run 同样即拒。
+    if getattr(args, "intolerant_tests", None):
+        os.environ["GQT_MEASUREMENT_INTOLERANT_TESTS"] = \
+            str(args.intolerant_tests)
+        it_err, it_cfg = _load_intolerant_config(args.intolerant_tests,
+                                                 tool="mutation")
+        if it_err is not None:
+            return _emit(it_err)
+        args._intolerant_declared = len(it_cfg.get("tests") or [])
 
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
     # _apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
@@ -1030,6 +1042,29 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     led = _truth.ledger()
     if led["events"]:
         result.setdefault("summary", {})["attribution"] = led
+    # SEE-1667 §SPEC-016(3)：具名披露声明数/生效数/原因——全量建图腿
+    # 消费声明（effective=true）；增量/续新腿与 dry-run 明写未生效及原因。
+    it_flag = getattr(args, "intolerant_tests", None)
+    if it_flag:
+        declared = getattr(args, "_intolerant_declared", 0)
+        built = any(e.get("action") in ("generate", "rebuild")
+                    for e in led["events"])
+        if getattr(args, "dry_run", False):
+            effective, reason = False, (
+                "dry-run does not build the attribution map — declaration "
+                "not consumed this run")
+        elif built:
+            effective, reason = True, (
+                "consumed by the attribution map full-build leg "
+                "(auto map-build)")
+        else:
+            effective, reason = False, (
+                "this run reused/renewed the map via increment legs — "
+                "only the full map-build leg consumes the declaration")
+        result.setdefault("summary", {})["intolerant_tests"] = {
+            "declared": declared, "effective": effective, "reason": reason}
+        print(f"mutation: --intolerant-tests declared={declared} "
+              f"effective={effective} ({reason})", file=sys.stderr)
     return _emit(result)
 
 
@@ -2089,16 +2124,17 @@ def _load_baseline_failures(bf_path) -> tuple:
     return None, {(x[0], x[1]) for x in pairs}
 
 
-def _load_intolerant_config(it_path) -> tuple:
-    """`--intolerant-tests` 装载与形态校验（自 cmd_measure_run 原样搬移）。
-    返回 (error_payload, config)：error_payload 非 None 即调用方 `_emit`
-    后终止；未请求时两者皆 None。"""
+def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
+    """`--intolerant-tests` 装载与形态校验。返回 (error_payload, config)：
+    error_payload 非 None 即调用方 `_emit` 后终止；未请求时两者皆 None。
+    tool 参数定信封的 tool 名（measure.run 与 mutation 同名校旗标共用
+    同一校验——SEE-1667 §SPEC-016(2)）。"""
     if not it_path:
         return None, None
     try:
         it_doc = json.loads(Path(it_path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        return ({"tool": "measure.run", "ok": False,
+        return ({"tool": tool, "ok": False,
                  "summary": {"error":
                              f"intolerant-tests load failed: {e}"},
                  "failures": [{"reason":
@@ -2106,7 +2142,7 @@ def _load_intolerant_config(it_path) -> tuple:
                                f"{e}"}]},
                 None)
     if not isinstance(it_doc, dict):
-        return ({"tool": "measure.run", "ok": False,
+        return ({"tool": tool, "ok": False,
                  "summary": {"error":
                              "intolerant-tests must be an object "
                              "with optional tests/coverage_"
@@ -2114,6 +2150,19 @@ def _load_intolerant_config(it_path) -> tuple:
                  "failures": [{"reason": "intolerant-tests "
                                          "malformed"}]},
                 None)
+    # SEE-1667 §SPEC-016(2)：形态不符在入口即拒——tests /
+    # coverage_limitations 若在场必须是 list（与 orchestrator §SPEC-065
+    # 的解析校验同口径，把失配从 plan 门/建图腿提前到 CLI 入口）。
+    for key in ("tests", "coverage_limitations"):
+        if key in it_doc and not isinstance(it_doc[key], list):
+            return ({"tool": tool, "ok": False,
+                     "summary": {"error":
+                                 f"intolerant-tests {key!r} must be a "
+                                 f"list, got {it_doc[key]!r}"},
+                     "failures": [{"reason": f"intolerant-tests "
+                                             f"malformed ({key} "
+                                             f"not a list)"}]},
+                    None)
     return None, it_doc
 
 
@@ -2761,6 +2810,7 @@ _CLI_PROC_ENV_KEYS = (
     "GQT_MUTATION_CHECK_BASELINE",
     "GQT_ATTRIBUTION_MAP_MODE",
     "GQT_GODOT_BIN",
+    "GQT_MEASUREMENT_INTOLERANT_TESTS",
 )
 
 

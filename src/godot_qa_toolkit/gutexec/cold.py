@@ -71,10 +71,14 @@ def _cold_face_argv(selection) -> list[str]:
       实测 251 scripts/2718 tests，不能作文件级子集）→
       ``ColdSelectionUnsupportedError`` 具名拒绝，绝不静默跑整个
       ``res://tests/``（精确脚本面属于常驻直驱的 ``add_script`` 通道）；
-    - ``recurse`` 显式覆盖只作用于显式目录面（``True`` 追加
-      ``-ginclude_subdirs``）；full 审计面 ``False`` 拒绝（审计面递归是
-      单源契约，静默降级会收集 0 脚本——SEE-1623 H1）；full/``.gd`` 面的
-      ``True`` 无-op（已递归/单脚本选取）。
+    - ``recurse`` 显式覆盖：显式目录面 ``True`` 追加 ``-ginclude_subdirs``
+      （命令行 > 项目 ``.gutconfig.json`` > 缺省的 GUT 优先级）；full 审计
+      面 ``False`` 拒绝（审计面递归是单源契约，静默降级会收集 0 脚本——
+      SEE-1623 H1）；**显式目录面 ``False`` 同样具名拒绝**——GUT 9.6 没有
+      强制关闭递归的旗标，不追加旗标时是否递归由项目
+      ``.gutconfig.json#include_subdirs`` 决定（配置开了 true 的项目——
+      KOL 即是——会跑出递归集合，与常驻 ``tests_recurse=False`` 静默分歧）；
+      full/``.gd`` 面的 ``True`` 无-op（已递归/单脚本选取）。
     """
     if selection.scripts:
         if len(selection.scripts) > 1:
@@ -101,6 +105,20 @@ def _cold_face_argv(selection) -> list[str]:
                 "the full audit face is recursive by single-source contract "
                 "(SEE-1623 H1) — recurse=False would silently collect 0 "
                 "scripts; use an explicit directory face instead")
+        if is_dir and selection.recurse is False:
+            # GUT 9.6 选项优先级 = 命令行 > .gutconfig > 缺省，且没有强制
+            # 关闭递归的旗标：不追加旗标时是否递归由项目
+            # .gutconfig.json#include_subdirs 决定（SEE-1627；配置开 true
+            # 的项目——KOL 即是——会跑出递归集合，与常驻 tests_recurse=False
+            # 静默分歧）。两侧不留任何静默分歧格：要么同集合，要么具名拒绝。
+            raise ColdSelectionUnsupportedError(
+                "the cold channel cannot force a non-recursive explicit-dir "
+                "face: recursion follows the project .gutconfig.json"
+                "#include_subdirs (GUT 9.6 precedence cmdline > gutconfig > "
+                "default, and no flag forces it off — e.g. KOL sets true), "
+                "which would diverge from the resident tests_recurse=False "
+                "face; omit recurse to follow the project config identically "
+                "on both sides, or route this leg to the resident channel")
         if is_dir and selection.recurse:
             extra = [*extra, "-ginclude_subdirs"]
     return extra

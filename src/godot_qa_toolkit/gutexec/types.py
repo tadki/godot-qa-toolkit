@@ -79,13 +79,27 @@ class ColdSelectionUnsupportedError(RuntimeError):
 class Selection:
     """执行选面（冷 argv 与常驻 req 的共同投影源，计划 §二 定案）。
 
-    - ``tests_glob=None``：full 审计面（冷通道恒递归收集）；
-    - ``tests_glob`` 以 ``.gd`` 结尾：单脚本精确（``-gselect``）；
-    - 其余：显式目录面（冷通道非递归，规则见 ``cold._gut_extra_args``）；
-    - ``scripts``：精确脚本清单（常驻 req 的 ``tests_scripts`` 脚本顺序面）；
-    - ``recurse``：显式递归策略覆盖——仅常驻投影消费（``None`` = 由常驻
-      会话既有单源 ``_tests_recurse`` 解析）；冷通道的递归策略由 argv
-      规则权威决定（full 恒递归 / 显式目录非递归），不受本字段影响。
+    两侧逐组合要么跑同一集合，要么冷通道具名拒绝
+    （``ColdSelectionUnsupportedError``）——不留静默分歧。
+
+    - ``tests_glob=None``：full 审计面。冷通道恒递归（单源契约，SEE-1623
+      H1）；常驻 ``tests_recurse=None`` 时经既有单源解析恒 ``True``。
+    - ``tests_glob`` 以 ``.gd`` 结尾：单脚本精确面。冷通道走
+      ``-gselect=<词干>``（GUT 按 basename 过滤收集结果，工程内同名词干
+      唯一时与常驻 ``add_script`` 逐位一致）；常驻走 ``add_script`` 精确。
+    - 其余：显式目录面。递归策略：``recurse=None`` 时两侧同源随项目根
+      ``.gutconfig.json#include_subdirs``（缺失/非法回退 false，SEE-1627）；
+      ``recurse=True`` 两侧强制递归（冷通道 ``-ginclude_subdirs`` 旗标 >
+      项目配置）；``recurse=False`` 时常驻非递归（``tests_recurse=False``），
+      **冷通道具名拒绝**——GUT 9.6 选项优先级为命令行 > ``.gutconfig`` >
+      缺省且无强制关闭旗标，配置开 true 的项目（KOL）会跑出递归集合。
+    - ``scripts``：精确脚本清单（常驻 ``add_script`` 逐脚本精确面，权威
+      选面——非空时 ``tests_glob`` 两侧都不消费）。冷通道：单脚本按
+      ``-gselect`` 词干投影；**多脚本精确面 GUT gut_cmdln 不可表达**
+      （``-gtest`` 装满收集后仍全量跑，GUT 9.6 实测 251 scripts/2718
+      tests）→ 具名拒绝，绝不静默跑整个 ``res://tests/``。
+    - ``recurse``：显式递归策略覆盖（语义见上；``None`` = 两侧同源随
+      项目配置 / 面缺省）。
     """
 
     tests_glob: str | None = None

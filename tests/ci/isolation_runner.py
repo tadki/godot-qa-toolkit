@@ -40,11 +40,14 @@ from tests.ci.isolation_contracts import (
     build_slice,
     classify_run_error,
     engine_account_classify,
-    junit_nodeid,
     order_diff_summary,
     parse_junit_red_set,
     shim_script_text,
 )
+# junit_nodeid 仅作再导出（isolation_runner 单测的导入面；运行器自身经
+# parse_junit_red_set 间接使用、不直接调用）——`as` 同名形式是显式
+# 再导出约定，标注意图、避免被静态扫描当成未使用 import。
+from tests.ci.isolation_contracts import junit_nodeid as junit_nodeid
 
 ROUNDS = ("forward1", "forward2", "reverse1", "reverse2")
 IGNORE_COPY = {".git", ".pytest_cache", "task-ctx", ".githooks", ".github",

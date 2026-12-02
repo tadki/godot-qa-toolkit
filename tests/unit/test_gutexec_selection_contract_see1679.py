@@ -11,6 +11,7 @@
 ``stdout`` / ``tail`` 回填腿日志分段。错误实现会让本文件变红。
 """
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -279,3 +280,97 @@ class TestResidentLegOutputBackfill:
         leg = WorkerLegResult(leg=0, hash_ok=True, gut_ran=False)
         res = sess._project(leg, RunRequest(project_root="/real-root"))
         assert res.stdout == "" and res.status == "not_run"
+
+
+class TestDirFaceRecurseFalseNamedRejection:
+    """复审 MEDIUM-1 余格：显式目录面 ``recurse=False`` 时，冷通道无法强制
+    非递归（GUT 9.6 选项优先级 命令行 > ``.gutconfig`` > 缺省，且无强制
+    关闭旗标；递归随项目 ``.gutconfig.json#include_subdirs``，配置开 true
+    的项目——KOL 即是——会与常驻 ``tests_recurse=False`` 跑出不同集合）。
+    项目配置 真/假/缺席 三态下都必须具名拒绝（拒绝在 argv 投影期，与项目
+    配置无关），不留静默分歧格。"""
+
+    def test_rejection_holds_regardless_of_project_config(
+            self, project, monkeypatch):
+        seen = []
+        monkeypatch.setattr(gengine, "spawn_godot", _spy_spawn(seen))
+        req = RunRequest(
+            project_root=str(project),
+            selection=Selection(tests_glob="res://tests/unit",
+                                recurse=False),
+            spawn=_spy_spawn(seen))
+        for include_subdirs in (True, False, None):
+            if include_subdirs is None:
+                (project / ".gutconfig.json").unlink(missing_ok=True)
+            else:
+                (project / ".gutconfig.json").write_text(
+                    json.dumps({"include_subdirs": include_subdirs}),
+                    encoding="utf-8")
+            with pytest.raises(ColdSelectionUnsupportedError,
+                               match="non-recursive explicit-dir"):
+                run_once(req)
+        assert seen == [], "具名拒绝先于引擎拉起（三态配置下零拉起）"
+
+    def test_rejection_via_run_legs_cold_route(self, project, monkeypatch):
+        seen = []
+        monkeypatch.setattr(gengine, "spawn_godot", _spy_spawn(seen))
+        (project / ".gutconfig.json").write_text(
+            json.dumps({"include_subdirs": True}), encoding="utf-8")
+        ws = Workspace.slot(str(project), str(project))
+        with pytest.raises(ColdSelectionUnsupportedError,
+                           match="non-recursive explicit-dir"):
+            run_legs(ws, Selection(tests_glob="res://tests/unit",
+                                   recurse=False),
+                     [LegSpec(label="cold-dir")],
+                     policy=RoutePolicy(allow_resident=lambda s: False))
+        assert seen == []
+
+
+class TestRejectionOrdering:
+    """复审 LOW-2 之一：选面具名拒绝必须先于插桩钩子（零副作用拒绝）——
+    把拒绝挪到钩子之后，本用例变红。"""
+
+    def test_selection_rejection_precedes_instrumentation_hooks(
+            self, project):
+        hook_calls = []
+        with pytest.raises(ColdSelectionUnsupportedError,
+                           match="file-level subset"):
+            run_once(RunRequest(
+                project_root=str(project),
+                selection=Selection(scripts=("res://tests/test_a.gd",
+                                             "res://tests/test_b.gd")),
+                pre_run_scripts=[lambda: hook_calls.append("hook")],
+                spawn=_spy_spawn([])))
+        assert hook_calls == [],             "选面具名拒绝必须先于任何插桩钩子副作用"
+
+
+class TestTotalsLastBlockAuthoritative:
+    """复审 LOW-2 之二：计数以**最后一个** ``Totals`` 块为准——进程终态
+    权威（例如输出前面残留上一轮的旧汇总时，不得取首个块）。把解析改成
+    取首块，本用例变红。"""
+
+    def test_counts_from_last_totals_block(self, project):
+        stale_first = (
+            "Totals\n------\nWarnings              0\n\n"
+            "Scripts               1\nTests                 3\n"
+            "Passing Tests         3\nAsserts              3\n"
+            "Time              0.100s\n\n"
+            "---- All tests passed! ----\n\n")
+        final_second = (
+            "res://tests/test_red.gd\n"
+            "- test_deliberate_red\n"
+            "    [Failed]:  [1] expected to equal [2]\n\n"
+            "Totals\n------\nWarnings              1\n\n"
+            "Scripts               3\nTests                10\n"
+            "Passing Tests         9\nFailing Tests         1\n"
+            "Asserts           10/11\nTime              0.436s\n\n"
+            "---- 1 failing tests ----\n")
+        blob = stale_first + final_second
+        res = run_once(RunRequest(
+            project_root=str(project),
+            spawn=_spy_spawn([], returncode=1, stdout=blob)))
+        assert res.status == "failed"
+        assert (res.tests_ran, res.pass_count, res.fail_count) == (10, 9, 1), \
+            "计数必须取最后一个 Totals 块（进程终态权威）"
+        assert parse_gut_totals(blob) == {
+            "tests_ran": 10, "pass_count": 9, "fail_count": 1}

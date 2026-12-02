@@ -17,6 +17,11 @@ SEE-1684 §SPEC-028 hardener 加强（只挡语义等价的违规变体，不放
   夹具不再按名字放行）；
 - S5 成员集补 getoutput / getstatusoutput，argv[0] 字面量引擎名
   入判定，subprocess 模块/成员别名回溯至不动点（两步别名）。
+
+rev15 收口（同名夹具与 autouse 的判定语义）：S3 按 pytest **实际生效
+定义**判定——同文件同名夹具后定义覆盖、测试模块定义优先于 conftest、
+最近 conftest 优先；白名单核验按定义节点身份（同名真/假定义不互相
+放行）；autouse 只对存在标记消费者的文件生效，同一夹具按定义去重。
 """
 from __future__ import annotations
 
@@ -267,7 +272,8 @@ def _fixture_registry(trees_by_rel) -> dict:
     scope 缺省 function；识别关键字实参、位置实参（`@pytest.fixture(
     "module")`）与模块常量 scope（`scope=SHARED` 一步回溯）三类写法。
     autouse 标记单独记（autouse 夹具不进用例签名也会对标记用例生效）。
-    同名夹具的多条定义全部保留（白名单核验须看每条定义，shadow 不放行）。
+    同名夹具的多条定义全部保留——「实际生效定义」由 `_effective_fixture`
+    按 pytest 语义解析（§SPEC-028 rev15），本表不预判谁生效。
     entry 字段：scope / autouse / node / rel / tree。"""
     reg: dict = {}
     for rel, tree in trees_by_rel.items():
@@ -322,118 +328,190 @@ def _requested_fixture_names(fn_node) -> list:
 _S3_FACTORY_CALLEES = ("build_real_project_template", "RealProjectTemplate")
 
 
-def _factory_reachable_map(tree) -> set:
-    """同树内「（直接或经同文件调用链）引用模板工厂」的函数名集合。"""
+def _conftest_depth(def_rel: Path, consumer_rel: Path):
+    """conftest 定义对消费者文件的目录深度（同目录 0，逐级上溯 +1）；
+    该 conftest 不在消费者目录链上则 None（不生效）。"""
+    if def_rel.name != "conftest.py":
+        return None
+    cdir = def_rel.parent
+    depth = 0
+    cur = consumer_rel.parent
+    while True:
+        if cur == cdir:
+            return depth
+        parent = cur.parent
+        if parent == cur:
+            return None
+        cur = parent
+        depth += 1
+
+
+def _effective_fixture(name, consumer_rel, registry, allow_global=True):
+    """pytest 实际生效定义（§SPEC-028 rev15）：
+
+    1. 消费者所在文件内的同名定义——**后定义覆盖**（同文件多条取行号
+       最大者）；测试模块的定义优先于 conftest。
+    2. 否则最近的适用 conftest.py（同目录优先，逐级上溯）。
+    3. 否则（allow_global）注册面全域回退——兼容「夹具挪进 conftest」的
+       注入形态（既有门用例的负对照依赖此面）；autouse 不适用回退
+       （无关文件的 autouse 对消费者不生效）。
+    """
+    entries = registry.get(name) or []
+    if not entries:
+        return None
+    consumer = Path(consumer_rel)
+    same = [e for e in entries if Path(e["rel"]) == consumer]
+    if same:
+        return max(same, key=lambda e: e["node"].lineno)
+    best, best_depth = None, None
+    for e in entries:
+        depth = _conftest_depth(Path(e["rel"]), consumer)
+        if depth is None:
+            continue
+        if best is None or depth < best_depth:
+            best, best_depth = e, depth
+    if best is not None:
+        return best
+    if not allow_global:
+        return None
+    other = [e for e in entries
+             if Path(e["rel"]) != consumer
+             and Path(e["rel"]).name != "conftest.py"]
+    if other:
+        return max(other, key=lambda e: e["node"].lineno)
+    return None
+
+
+def _factory_reachable_nodes(tree) -> set:
+    """同树内「（直接或经同文件调用链）引用模板工厂」的**定义节点**集合。
+
+    按节点身份（id）而非函数名——同名真/假定义不得互相放行（§SPEC-028
+    rev15：白名单只按名字登记的漏报收口）。"""
+    fn_nodes: dict = {}
     direct: set = set()
-    callees_by_fn: dict = {}
+    callees: dict = {}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        callees = set()
+        fn_nodes[id(node)] = node
+        names = set()
         for sub in ast.walk(node):
             if isinstance(sub, ast.Call):
                 f = sub.func
                 if isinstance(f, ast.Name):
-                    callees.add(f.id)
+                    names.add(f.id)
                     if f.id in _S3_FACTORY_CALLEES:
-                        direct.add(node.name)
+                        direct.add(id(node))
                 elif isinstance(f, ast.Attribute) \
                         and f.attr in _S3_FACTORY_CALLEES:
-                    direct.add(node.name)
-        callees_by_fn[node.name] = callees
+                    direct.add(id(node))
+        callees[id(node)] = names
     reach = set(direct)
+    reach_names = {fn_nodes[i].name for i in reach}
     changed = True
     while changed:
         changed = False
-        for fname, callees in callees_by_fn.items():
-            if fname not in reach and callees & reach:
-                reach.add(fname)
+        for nid, node in fn_nodes.items():
+            if nid in reach:
+                continue
+            if callees[nid] & reach_names:
+                reach.add(nid)
+                reach_names.add(node.name)
                 changed = True
     return reach
 
 
-def _fixture_exposure(fn_node, registry) -> list:
-    """标记消费方够得着的非白名单非 function 夹具 [(name, chain)]。
+def _fixture_exposure(fn_node, consumer_rel, registry) -> list:
+    """标记消费方够得着的夹具 [(name, chain, entry)]。
 
-    从签名/usefixtures 出发沿 function 夹具的依赖边 BFS——经 function
-    夹具转手拿到共享态与直接消费同判；白名单夹具（模板工厂）到此为止。"""
+    从签名/usefixtures 出发；function 夹具的依赖在**其定义文件**上下文
+    解析（pytest 语义：conftest 夹具的依赖在 conftest 上下文解析）；
+    白名单名也返回（供白名单核验按实际生效定义判定）。"""
     out = []
     seen: set = set()
-    frontier = [(n, [n]) for n in _requested_fixture_names(fn_node)]
+    frontier = [(n, [n], consumer_rel)
+                for n in _requested_fixture_names(fn_node)]
     while frontier:
-        name, chain = frontier.pop(0)
-        if name in seen:
+        name, chain, ctx = frontier.pop(0)
+        key = (name, ctx)
+        if key in seen:
             continue
-        seen.add(name)
-        entries = registry.get(name)
-        if not entries:
+        seen.add(key)
+        e = _effective_fixture(name, ctx, registry)
+        if e is None:
             continue
+        out.append((name, chain, e))
         if name in _S3_ALLOW_NONFUNCTION_FIXTURES:
             continue
-        if entries[0]["scope"] != "function":
-            out.append((name, chain))
+        if e["scope"] != "function":
             continue
-        for dep in _requested_fixture_names(entries[0]["node"]):
-            if dep not in seen:
-                frontier.append((dep, chain + [dep]))
+        for dep in _requested_fixture_names(e["node"]):
+            if (dep, e["rel"]) not in seen:
+                frontier.append((dep, chain + [dep], e["rel"]))
     return out
 
 
 def _autouse_exposure(rel, registry) -> list:
-    """对 rel 文件的标记用例生效的 autouse 非 function 夹具 entry+name。
+    """对 rel 生效的 autouse 非 function 夹具 [(name, entry)]。
 
-    pytest 语义：autouse 无须进签名——定义在同文件，或祖先/同目录
-    conftest.py 的，都算暴露面。"""
+    pytest 语义：autouse 无须进签名——定义在同文件或消费者目录链上的
+    conftest.py 才生效；同名多处定义按实际生效定义解析（模块内定义覆盖
+    conftest）；不含注册面全域回退（无关文件的 autouse 不生效）。"""
     out = []
-    rel_path = Path(rel)
     for name, entries in registry.items():
-        for e in entries:
-            if not e["autouse"] or e["scope"] == "function":
-                continue
-            def_rel = Path(e["rel"])
-            applies = def_rel == rel_path
-            if not applies and def_rel.name == "conftest.py":
-                applies = (def_rel.parent == rel_path.parent
-                           or def_rel.parent in rel_path.parents)
-            if applies:
-                out.append((name, e))
+        if not any(e["autouse"] for e in entries):
+            continue
+        e = _effective_fixture(name, rel, registry, allow_global=False)
+        if e is None or not e["autouse"] or e["scope"] == "function":
+            continue
+        out.append((name, e))
     return out
 
 
 def _s3_offenders(trees_by_rel, registry) -> list:
     offenders = []
-    # 白名单核验：登记名在 registry 里的每条定义必须真实引用模板工厂
-    # ——同名假夹具（不经过工厂的项目共享态）不因名字在白名单而放行。
-    reach_by_rel = {rel: _factory_reachable_map(tree)
+    reach_by_rel = {rel: _factory_reachable_nodes(tree)
                     for rel, tree in trees_by_rel.items()}
-    for name in sorted(_S3_ALLOW_NONFUNCTION_FIXTURES):
-        for e in registry.get(name) or []:
-            if e["scope"] == "function":
-                continue
-            if e["node"].name not in reach_by_rel[e["rel"]]:
-                offenders.append(
-                    f"{e['rel']}: 白名单夹具 {name}（scope={e['scope']}）"
-                    "未引用只读模板工厂（build_real_project_template / "
-                    f"RealProjectTemplate）（L{e['node'].lineno}）——"
-                    "白名单不按名字放行未经工厂的共享态")
+    seen_autouse: set = set()
     for rel, tree in trees_by_rel.items():
         consumers = list(_marked_test_functions(tree))
         if _module_marked(tree):
-            seen = {id(n) for n, _ in consumers}
+            seen_ids = {id(n) for n, _ in consumers}
             consumers += [(n, "step") for n in _step_functions(tree)
-                          if id(n) not in seen]
+                          if id(n) not in seen_ids]
         for fn, _scope in consumers:
-            for name, chain in _fixture_exposure(fn, registry):
-                scope = registry[name][0]["scope"]
+            for name, chain, e in _fixture_exposure(fn, rel, registry):
+                if name in _S3_ALLOW_NONFUNCTION_FIXTURES:
+                    if e["scope"] == "function":
+                        continue
+                    if id(e["node"]) in reach_by_rel[e["rel"]]:
+                        continue
+                    offenders.append(
+                        f"{rel}: 白名单夹具 {name}（实际生效定义于 "
+                        f"{e['rel']}，scope={e['scope']}）未引用只读模板"
+                        "工厂（build_real_project_template / "
+                        f"RealProjectTemplate）（L{e['node'].lineno}）——"
+                        "白名单不按名字放行未经工厂的共享态")
+                    continue
+                if e["scope"] == "function":
+                    continue
                 via = "" if len(chain) == 1 else \
                     f"（经 {' -> '.join(chain[:-1])} 转手）"
                 offenders.append(
                     f"{rel}: 标记用例消费非 function 夹具 {name}"
-                    f"（scope={scope}）不在只读模板工厂白名单{via}"
-                    f"（L{fn.lineno}）")
+                    f"（实际生效定义于 {e['rel']}，scope={e['scope']}）"
+                    f"不在只读模板工厂白名单{via}（L{fn.lineno}）")
+        if not consumers:
+            # autouse 只对存在标记消费者的文件判定（§SPEC-028 rev15）：
+            # 未标记文件自身的 autouse 非 function 夹具不构成暴露面。
+            continue
         for name, e in _autouse_exposure(rel, registry):
             if name in _S3_ALLOW_NONFUNCTION_FIXTURES:
                 continue
+            key = (name, e["rel"])
+            if key in seen_autouse:
+                continue
+            seen_autouse.add(key)
             offenders.append(
                 f"{rel}: autouse 非 function 夹具 {name}"
                 f"（scope={e['scope']}，定义于 {e['rel']}）对标记用例"

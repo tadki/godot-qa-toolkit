@@ -1295,6 +1295,7 @@ def _risk_targets_outside_map_universe(project_root: str,
     from .measurement.classify import ScopeError, gd_universe
     from .mutation.map_contract import MapContractError
     from .mutation.map_contract import view as _map_view
+    from .mutation.truth_select import _outside_production_universe
 
     root = Path(project_root).resolve()
     rels: list[str] = []
@@ -1304,30 +1305,23 @@ def _risk_targets_outside_map_universe(project_root: str,
             rels.append(ap.relative_to(root).as_posix())
         except ValueError:
             rels.append(ap.as_posix())
-    scope_universe: set[str] | None = None
     try:
         mv = _map_view(str(root))
         universe = set(mv.doc.get("file_sha256") or {})
     except MapContractError:
         try:
-            scope_universe = {u.removeprefix("res://")
-                              for u in gd_universe(root)}
+            universe = {u.removeprefix("res://")
+                        for u in gd_universe(root)}
         except ScopeError:
             return [], []
-        universe = scope_universe
     outside = [rel for rel in rels if rel not in universe]
     if not outside:
         return [], []
-    if scope_universe is None:
-        try:
-            scope_universe = {u.removeprefix("res://")
-                              for u in gd_universe(root)}
-        except ScopeError:
-            scope_universe = None
-    non_production = ([rel for rel in outside
-                       if scope_universe is not None
-                       and rel not in scope_universe]
-                      if scope_universe is not None else [])
+    # 预检复用 truth_select 的生产宇宙判定（R-BUG-7 通道同一出处）：
+    # 同为 classify.gd_universe；ScopeError 保守按宇宙内（non_production
+    # 不含该目标），与原双段式 scope 计算逐点等价。
+    non_production = [rel for rel in outside
+                      if _outside_production_universe(str(root), rel)]
     return outside, non_production
 
 
@@ -1362,6 +1356,153 @@ def _load_performance_input(args: argparse.Namespace) -> tuple:
         }), None
 
 
+def _risk_target_paths(args: argparse.Namespace) -> "tuple[list, dict | None]":
+    """§SPEC-019/021：与 mutation/coverage 同口径——相对路径锚定项目根，
+    不再按调用方 CWD 解析（同一写法在不同 CWD 下结果一致）。
+    返回 (paths, missing_error)：missing_error 非 None 即调用方 `_emit`
+    后终止。"""
+    root = Path(args.project_root)
+    paths = [(Path(p) if Path(p).is_absolute() else root / p)
+             for p in args.files]
+    missing = [str(p) for p in paths if not p.is_file()]
+    if missing:
+        return None, (
+            {
+                "tool": "measure.risk",
+                "ok": False,
+                "summary": {"error": f"target files not found: {missing}"},
+                "failures": [{"reason": f"target files not found: {missing}"}],
+            }
+        )
+    return paths, None
+
+
+def _risk_universe_precheck(args: argparse.Namespace,
+                            paths: list) -> "int | None":
+    """SEE-1667 B-BUG-013：地图宇宙外目标在任何车道与 warm-up 之前具名
+    失败（crap.md 的 target_not_in_map_universe 语义 + 重建指引；修前
+    经 CoverageMappingError → tool_chain_gap 静默 ok=true，且越界文件
+    还进 warm-up 烧 GUT 腿）。--skip-measure 与 mode=off 不走本预检。"""
+    if args.skip_measure:
+        return None
+    from .mutation.truth_select import mode as _map_mode
+
+    if _map_mode() == "off":
+        return None
+    outside, non_production = _risk_targets_outside_map_universe(
+        args.project_root, paths)
+    if not outside:
+        return None
+    # 复核第二批顺手项：全部越界目标都属非生产时，重建按构造无用——
+    # suggested_action 不再以 rebuild 开头；action 与 head 单点合成，
+    # 不再做前缀切片。
+    if non_production and set(non_production) == set(outside):
+        action = ("these are non-production files "
+                  "(tests/non-production per scope rules); pass "
+                  "production .gd targets")
+    else:
+        action = ("pass production .gd targets or "
+                  "rebuild the map (`gqt measure map-update`)")
+    head = f"{outside} — {action}"
+    msg = "measure risk target_not_in_map_universe: " + head
+    print(msg, file=sys.stderr)
+    return _emit({
+        "tool": "measure.risk", "ok": False,
+        "summary": {
+            "error": msg,
+            "reason": "target_not_in_map_universe",
+            "reason_detail": (
+                "the attribution map does not bind these "
+                "files (universe = production .gd per "
+                ".gqt-scope.json rules / gutconfig face); "
+                "measurement lanes would misroute them to "
+                "tool_chain_gap"),
+            "suggested_action": head + (
+                " — rebuilding cannot include the "
+                "non-production files "
+                f"{non_production}: pass production .gd "
+                "targets instead"
+                if non_production and
+                set(non_production) != set(outside) else ""),
+            "targets_outside_universe": outside,
+            **({"targets_non_production": non_production}
+               if non_production else {}),
+        },
+        "failures": [{"reason":
+                      "target_not_in_map_universe: "
+                      + ", ".join(outside)}],
+    })
+
+
+def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
+    """SEE-1605 §SPEC-001：首触 auto 生成须一次覆盖全部请求文件的首层目录——
+    逐车道各自续新只绑定当前文件目录，跨目录文件会退化为逐车道增量
+    （virgin 上即 QA 实测的静默落空）。预温（契约 refresh）生成失败 =
+    本轮测量面不可用，具名中止（台账已留痕），不带病进入车道循环。"""
+    if args.skip_measure:
+        return None
+    from .mutation.map_contract import MapContractError
+    from .mutation.truth_select import (MutationSelectionError,
+                                        SelectionError)
+    from .mutation.verdict_source import BaselineSourceError
+    try:
+        _measure_risk_map_warmup(args.project_root,
+                                 [str(p) for p in paths])
+    except (MutationSelectionError, SelectionError, MapContractError,
+            BaselineSourceError) as e:
+        # §SPEC-009：具名原因同步走 stderr 披露，不得以空 stderr 仅留
+        # 机器信封（stdout JSON 契约不变）。
+        msg = (f"attribution map auto-generation failed: {e}; "
+               "aborting before measurement lanes")
+        print(msg, file=sys.stderr)
+        return _emit({"tool": "measure.risk", "ok": False,
+                      "summary": {"error": msg},
+                      "failures": [{"reason": msg}]})
+    return None
+
+
+def _risk_report_persist(report: dict, report_path) -> "int | None":
+    """§SPEC-021：可选 JSON 文件报告写入失败必须非零披露（不静默/不裸
+    traceback）；stdout 契约不变，仅把失败转成统一信封。"""
+    try:
+        report_path.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8")
+    except OSError as e:
+        msg = f"report write failed: {report_path}: {e}"
+        return _emit({"tool": "measure.risk", "ok": False,
+                      "summary": {"error": msg},
+                      "failures": [{"reason": msg}]})
+    return None
+
+
+def _risk_gen_error_gate(args: argparse.Namespace,
+                         report_path) -> "int | None":
+    """SEE-1605 §SPEC-002：auto 生成/重建失败时禁止假 `ok:true`——报告仍
+    落盘供诊断，但 CLI 信封具名失败并退出非零。台账是生成是否成功的唯一
+    出处（显式 map/mode=off/warmed 复用不产生 generate/rebuild 事件，
+    skip-measure 不消费映射，均不受影响）。"""
+    if args.skip_measure:
+        return None
+    from .mutation.truth_select import ledger
+    gen_error = next(
+        (e.get("error") or "attribution map auto-generation failed"
+         for e in ledger()["events"]
+         if e.get("action") in ("generate", "rebuild")
+         and not e.get("ok", False)),
+        None)
+    if gen_error is None:
+        return None
+    # §SPEC-009：同上——运行后台账翻转出口的 stderr 同步披露。
+    msg = (f"attribution map auto-generation failed: {gen_error}; "
+           f"coverage lanes are run_error — see {report_path}")
+    print(msg, file=sys.stderr)
+    return _emit({"tool": "measure.risk", "ok": False,
+                  "summary": {"error": msg,
+                              "report": str(report_path)},
+                  "failures": [{"reason": msg}]})
+
+
 def cmd_measure_risk(args: argparse.Namespace) -> int:
     from .risk.shadow import run_shadow_from_paths
 
@@ -1372,21 +1513,9 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
         "measure.risk", args, target=(args.files[0] if args.files else None))
     if rc is not None:
         return rc
-    # §SPEC-019/021：与 mutation/coverage 同口径——相对路径锚定项目根，
-    # 不再按调用方 CWD 解析（同一写法在不同 CWD 下结果一致）。
-    root = Path(args.project_root)
-    paths = [(Path(p) if Path(p).is_absolute() else root / p)
-             for p in args.files]
-    missing = [str(p) for p in paths if not p.is_file()]
-    if missing:
-        return _emit(
-            {
-                "tool": "measure.risk",
-                "ok": False,
-                "summary": {"error": f"target files not found: {missing}"},
-                "failures": [{"reason": f"target files not found: {missing}"}],
-            }
-        )
+    paths, missing_err = _risk_target_paths(args)
+    if missing_err is not None:
+        return _emit(missing_err)
     _perf_err, performance_input = _load_performance_input(args)
     if _perf_err is not None:
         return _emit(_perf_err)
@@ -1397,80 +1526,12 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
         # §SPEC-003（B-BUG-011）：退役键 / 非对象与同参数的非 JSON 失败
         # 同位具名拒绝（早于 map 预温与任何测量车道），fail-loud 保留。
         return _emit(_error_envelope("measure.risk", str(e)))
-    # SEE-1667 B-BUG-013：地图宇宙外目标在任何车道与 warm-up 之前具名
-    # 失败（crap.md 的 target_not_in_map_universe 语义 + 重建指引；修前
-    # 经 CoverageMappingError → tool_chain_gap 静默 ok=true，且越界文件
-    # 还进 warm-up 烧 GUT 腿）。--skip-measure 与 mode=off 不走本预检。
-    if not args.skip_measure:
-        from .mutation.truth_select import mode as _map_mode
-
-        if _map_mode() != "off":
-            outside, non_production = _risk_targets_outside_map_universe(
-                args.project_root, paths)
-            if outside:
-                # 复核第二批顺手项：全部越界目标都属非生产时，重建按构造
-                # 无用——suggested_action 不再以 rebuild 开头。
-                if non_production and set(non_production) == set(outside):
-                    lead = ("measure risk target_not_in_map_universe: "
-                            f"{outside} — these are non-production files "
-                            "(tests/non-production per scope rules); pass "
-                            "production .gd targets")
-                else:
-                    lead = ("measure risk target_not_in_map_universe: "
-                            f"{outside} — pass production .gd targets or "
-                            "rebuild the map (`gqt measure map-update`)")
-                msg = lead
-                print(msg, file=sys.stderr)
-                return _emit({
-                    "tool": "measure.risk", "ok": False,
-                    "summary": {
-                        "error": msg,
-                        "reason": "target_not_in_map_universe",
-                        "reason_detail": (
-                            "the attribution map does not bind these "
-                            "files (universe = production .gd per "
-                            ".gqt-scope.json rules / gutconfig face); "
-                            "measurement lanes would misroute them to "
-                            "tool_chain_gap"),
-                        "suggested_action": (
-                            lead[len("measure risk target_not_in_map_"
-                                     "universe: "):]
-                            + (" — rebuilding cannot include the "
-                               "non-production files "
-                               f"{non_production}: pass production .gd "
-                               "targets instead"
-                               if non_production and
-                               set(non_production) != set(outside) else "")),
-                        "targets_outside_universe": outside,
-                        **({"targets_non_production": non_production}
-                           if non_production else {}),
-                    },
-                    "failures": [{"reason":
-                                  "target_not_in_map_universe: "
-                                  + ", ".join(outside)}],
-                })
-    # SEE-1605 §SPEC-001：首触 auto 生成须一次覆盖全部请求文件的首层目录——
-    # 逐车道各自续新只绑定当前文件目录，跨目录文件会退化为逐车道增量
-    # （virgin 上即 QA 实测的静默落空）。预温（契约 refresh）生成失败 =
-    # 本轮测量面不可用，具名中止（台账已留痕），不带病进入车道循环。
-    if not args.skip_measure:
-        from .mutation.map_contract import MapContractError
-        from .mutation.truth_select import (MutationSelectionError,
-                                            SelectionError)
-        from .mutation.verdict_source import BaselineSourceError
-        try:
-            _measure_risk_map_warmup(args.project_root,
-                                     [str(p) for p in paths])
-        except (MutationSelectionError, SelectionError, MapContractError,
-                BaselineSourceError) as e:
-            # §SPEC-009：具名原因同步走 stderr 披露，不得以空 stderr 仅留
-            # 机器信封（stdout JSON 契约不变）。
-            msg = (f"attribution map auto-generation failed: {e}; "
-                   "aborting before measurement lanes")
-            print(msg, file=sys.stderr)
-            return _emit({"tool": "measure.risk", "ok": False,
-                          "summary": {"error": msg},
-                          "failures": [{"reason": msg}]})
+    rc = _risk_universe_precheck(args, paths)
+    if rc is not None:
+        return rc
+    rc = _risk_map_warmup(args, paths)
+    if rc is not None:
+        return rc
     report = run_shadow_from_paths(
         paths=paths,
         project_root=args.project_root,
@@ -1480,38 +1541,12 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
         performance_input=performance_input,
     )
     report_path = Path(args.report)
-    try:
-        report_path.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8")
-    except OSError as e:
-        # §SPEC-021：可选 JSON 文件报告写入失败必须非零披露（不静默/不裸
-        # traceback）；stdout 契约不变，仅把失败转成统一信封。
-        msg = f"report write failed: {report_path}: {e}"
-        return _emit({"tool": "measure.risk", "ok": False,
-                      "summary": {"error": msg},
-                      "failures": [{"reason": msg}]})
-    # SEE-1605 §SPEC-002：auto 生成/重建失败时禁止假 `ok:true`——报告仍
-    # 落盘供诊断，但 CLI 信封具名失败并退出非零。台账是生成是否成功的唯一
-    # 出处（显式 map/mode=off/warmed 复用不产生 generate/rebuild 事件，
-    # skip-measure 不消费映射，均不受影响）。
-    if not args.skip_measure:
-        from .mutation.truth_select import ledger
-        gen_error = next(
-            (e.get("error") or "attribution map auto-generation failed"
-             for e in ledger()["events"]
-             if e.get("action") in ("generate", "rebuild")
-             and not e.get("ok", False)),
-            None)
-        if gen_error is not None:
-            # §SPEC-009：同上——运行后台账翻转出口的 stderr 同步披露。
-            msg = (f"attribution map auto-generation failed: {gen_error}; "
-                   f"coverage lanes are run_error — see {report_path}")
-            print(msg, file=sys.stderr)
-            return _emit({"tool": "measure.risk", "ok": False,
-                          "summary": {"error": msg,
-                                      "report": str(report_path)},
-                          "failures": [{"reason": msg}]})
+    rc = _risk_report_persist(report, report_path)
+    if rc is not None:
+        return rc
+    rc = _risk_gen_error_gate(args, report_path)
+    if rc is not None:
+        return rc
     scored = report["ranking"]["top"]
     eligible_files = report["confidence"]["sample_files"]
     negative_files = report["confidence"]["negative_files"]

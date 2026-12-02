@@ -32,13 +32,14 @@ def _write(tmp_path: Path, name: str, content: str) -> Path:
 
 def test_inner_class_extends_node_rejected(tmp_path: Path) -> None:
     # 绕过形态：顶层 extends 合法，把 Node 系继承藏进 inner class。
+    # SEE-1667 A-BUG-02 加严：必须由 core/extends-whitelist 本体命中
+    # （修前只靠 no-engine-api 侧面通过）。
     p = _write(tmp_path, "core/tricky.gd",
                "extends RefCounted\nclass Inner:\n\textends Node\n")
     violations, err = collect_file(p)
     assert err is None
     assert violations, "inner class extends Node must not slip through"
-    assert {v.rule for v in violations} & {
-        "core/extends-whitelist", "no-engine-api"}
+    assert any(v.rule == "core/extends-whitelist" for v in violations)
 
 
 def test_string_path_extends_rejected(tmp_path: Path) -> None:
@@ -140,10 +141,11 @@ def test_gate_by_rule_aggregation(tmp_path: Path) -> None:
            "extends RefCounted\nfunc f() -> void:\n\tget_tree()\n\trandi()\n")
     result = run_arch_gate([str(tmp_path)])
     assert result["ok"] is False
-    # extends Node 双重命中：extends-whitelist（基类越界）+ no-engine-api
-    # （Node 裸标识符）——规则独立评估，fail-closed 语义。
+    # SEE-1667 A-BUG-02：extends 基类 token 由 extends 规则独占——
+    # a.gd 的 Node 只由 extends-whitelist 计一次；b.gd 的 get_tree
+    # （非 extends 位置）仍由 no-engine-api 计数。
     assert result["summary"]["by_rule"]["core/extends-whitelist"] == 1
-    assert result["summary"]["by_rule"]["no-engine-api"] == 2
+    assert result["summary"]["by_rule"]["no-engine-api"] == 1
     assert result["summary"]["by_rule"]["no-bare-global-random"] == 1
     assert result["summary"]["files"] == 2
-    assert result["summary"]["violations"] == 4
+    assert result["summary"]["violations"] == 3

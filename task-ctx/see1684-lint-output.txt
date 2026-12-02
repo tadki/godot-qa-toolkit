@@ -1,0 +1,13 @@
+.............                                                            [100%]
+=============================== warnings summary ===============================
+tests/unit/test_atomization_lint_see1658.py::test_s2_no_engine_availability_skips_or_probes_outside_support
+tests/unit/test_atomization_lint_see1658.py::test_s4_no_test_module_imports
+tests/unit/test_atomization_lint_see1658.py::test_s3_marked_nonfunction_fixtures_whitelisted
+tests/unit/test_atomization_lint_see1658.py::test_s5_marked_files_no_direct_engine_subprocess
+tests/unit/test_atomization_lint_see1658.py::test_s7_engine_env_construction_single_source
+  tests/unit/test_inject_platform_see1405.py:144: SyntaxWarning: invalid escape sequence '\ '
+    """既有契约：win64 下 env 值经 wslpath -w（D:\ 或 UNC 形式）。"""
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+13 passed, 5 warnings in 15.52s
+exit=0

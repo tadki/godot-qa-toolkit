@@ -1453,6 +1453,36 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
                                       "report": str(report_path)},
                           "failures": [{"reason": msg}]})
     scored = report["ranking"]["top"]
+    eligible_files = report["confidence"]["sample_files"]
+    negative_files = report["confidence"]["negative_files"]
+    # SEE-1667 D-002（Owner 2026-12-02 默认裁决）：测量模式下没有任何
+    # 合格文件（eligible==0 且 negative>0）不得静默 ok=true——报告仍
+    # 落盘供诊断，信封具名失败 exit 1、stderr 同步；--skip-measure
+    # 静态干跑只披露、不改退出码（该形态不走此分支上方 warm-up，且
+    # eligible 语义为静态资格，直接按本判据在 skip 分支前放行）。"""
+    if not args.skip_measure and eligible_files == 0 and negative_files > 0:
+        msg = ("measure risk: no eligible files in measurement mode "
+               f"({negative_files} negative file(s) routed to gap lanes — "
+               f"see report {report_path})")
+        print(msg, file=sys.stderr)
+        return _emit({
+            "tool": "measure.risk",
+            "ok": False,
+            "summary": {
+                "report": str(report_path),
+                "error": msg,
+                "reason": "no_eligible_files",
+                "evidence_level": "exploratory",
+                "diagnostic_only": True,
+                "dynamic_cache": False,
+                "records": len(report["records"]),
+                "scored": len(scored),
+                "unknown_share": report["unknown"]["share"],
+                "eligible_files": eligible_files,
+                "negative_files": negative_files,
+            },
+            "failures": [{"reason": msg}],
+        })
     return _emit(
         {
             "tool": "measure.risk",
@@ -1465,8 +1495,8 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
                 "records": len(report["records"]),
                 "scored": len(scored),
                 "unknown_share": report["unknown"]["share"],
-                "eligible_files": report["confidence"]["sample_files"],
-                "negative_files": report["confidence"]["negative_files"],
+                "eligible_files": eligible_files,
+                "negative_files": negative_files,
             },
             "failures": [],
         }

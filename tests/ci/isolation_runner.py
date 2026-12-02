@@ -120,7 +120,9 @@ def _load_shard_records(shards: list, key: str):
 
 
 def aggregate_standalone(all_nodeids: list, shard_paths: list):
-    """standalone 分片汇总：nodeid 恰好出现一次（重复/缺口 → 具名错）。"""
+    """standalone 分片汇总：nodeid 恰好出现一次（重复/缺口 → 具名错）；
+    collected=false（未出现在 junit 执行面）计入 not_collected——理论
+    假绿通道必须具名（复核 F2）。"""
     loaded = _load_shard_records(shard_paths, "nodeid")
     if loaded is None:
         return None, "duplicate nodeid across shards"
@@ -136,6 +138,7 @@ def aggregate_standalone(all_nodeids: list, shard_paths: list):
                   if r["run_error"]]
     zero_engine = [r["nodeid"] for r in results
                    if r.get("engine", {}).get("total", 0) == 0]
+    not_collected = [r["nodeid"] for r in results if not r["collected"]]
     version_only = [r["nodeid"] for r in results
                     if r.get("engine", {}).get("version_only")]
     g5 = [f"{r['nodeid']}: {v}" for r in results for v in
@@ -148,11 +151,13 @@ def aggregate_standalone(all_nodeids: list, shard_paths: list):
                        "timeout": len(timeouts),
                        "run_error": len(run_errors),
                        "engine_ledger_zero": len(zero_engine),
+                       "not_collected": len(not_collected),
                        "version_only_named": len(version_only),
                        "g5_violations": len(g5), "g4_violations": len(g4)},
            "nodeids": results,
            "failed_list": failed[:40], "run_error_list": run_errors[:20],
            "engine_ledger_zero_list": zero_engine[:40],
+           "not_collected_list": not_collected[:40],
            "version_only_named_list": version_only[:40],
            "g5_violation_list": g5[:20], "g4_violation_list": g4[:20]}
     return doc, None
@@ -477,6 +482,7 @@ def cmd_standalone(args) -> int:
         print(f"nodeids={s['nodeids']}, failed={s['failed']}, "
               f"timeout={s['timeout']}, run_error={s['run_error']}, "
               f"engine_ledger_zero={s['engine_ledger_zero']}, "
+              f"not_collected={s['not_collected']}, "
               f"version_only={s['version_only_named']}, "
               f"g5={s['g5_violations']}, g4={s['g4_violations']}")
         for v in doc["version_only_named_list"][:10]:
@@ -484,6 +490,7 @@ def cmd_standalone(args) -> int:
         return 0 if (s["failed"] == 0 and s["timeout"] == 0
                      and s["run_error"] == 0
                      and s["engine_ledger_zero"] == 0
+                     and s["not_collected"] == 0
                      and s["g5_violations"] == 0
                      and s["g4_violations"] == 0) else 1
     sliced = build_slice(nodeids, args.slice)
@@ -521,12 +528,12 @@ def _run_order_unit(args, run_root: Path, round_name: str, targets: list,
     probe = read_probe_report(report)
     probe_err = _probe_missing_err(probe, executed)
     errs = ([err] if err else []) + ([probe_err] if probe_err else [])
+    records = [{"round": round_name, "nodeid": n, "red": (n in red),
+                "collected": n in executed} for n in targets]
     shard = Path(f"{args.out}.ord-{round_name}-{slice_tag}.json")
     shard.write_text(json.dumps(
         {"doc": "see1684-order-shard/1", "round": round_name,
-         "slice": args.slice, "head_sha": head,
-         "records": [{"round": round_name, "nodeid": n, "red": (n in red),
-                      "collected": n in executed} for n in targets],
+         "slice": args.slice, "head_sha": head, "records": records,
          "red": red, "red_pairs": [tuple(r) for r in red],
          "executed": sorted(executed), "run_errors": errs,
          "g5_violations": probe["g5_violations"],
@@ -535,7 +542,8 @@ def _run_order_unit(args, run_root: Path, round_name: str, targets: list,
     print(f"[{round_name}/{slice_tag}] red={len(red)} "
           f"executed={len(executed)} errors={len(errs)} wall={wall} "
           f"shard={shard.name}", flush=True)
-    return 1 if (errs or red) else 0
+    return 1 if (errs or red or any(not r["collected"] for r in records)) \
+        else 0
 
 
 def cmd_order(args) -> int:
@@ -558,24 +566,19 @@ def cmd_order(args) -> int:
     return _run_order_unit(args, run_root, args.round, targets, head)
 
 
-def _aggregate_order(args, run_root: Path, nodeids: list) -> int:
-    out_path = Path(args.out)
-    shards = sorted(out_path.parent.glob(out_path.name + ".ord-*.json"))
-    if not shards:
-        print("AGG_FAIL: no order shard files found", file=sys.stderr)
-        return 2
+def aggregate_order_docs(shard_docs: list, nodeids: list):
+    """order 分片汇总（纯函数）：每轮每 nodeid 恰好一次；collected=false
+    计入 not_collected（复核 F2）。返回 (doc, err|None)。"""
     run_errors, g5, g4 = [], [], []
     by_round: dict = {r: {"red_pairs": [], "records": []} for r in ROUNDS}
     seen_pairs: dict = {}
     shard_names = []
-    for sp in shards:
-        doc = json.loads(sp.read_text(encoding="utf-8"))
-        shard_names.append(sp.name)
+    for doc in shard_docs:
+        shard_names.append(doc.get("shard_name", "?"))
         rname = doc["round"]
         if rname not in by_round:
-            print(f"AGG_FAIL: unknown round {rname}", file=sys.stderr)
-            return 2
-        run_errors += [f"{rname}/{sp.name}: {e}" for e in doc["run_errors"]]
+            return None, f"unknown round {rname}"
+        run_errors += [f"{rname}: {e}" for e in doc["run_errors"]]
         g5 += [f"{rname}: {v['nodeid']}" for v in doc["g5_violations"]]
         g4 += [f"{rname}: {json.dumps(v, ensure_ascii=False)}"
                for v in doc["g4_violations"]]
@@ -583,16 +586,12 @@ def _aggregate_order(args, run_root: Path, nodeids: list) -> int:
         for rec in doc["records"]:
             k = (rec["round"], rec["nodeid"])
             if k in seen_pairs:
-                print(f"AGG_FAIL: duplicate {k} across shards",
-                      file=sys.stderr)
-                return 2
-            seen_pairs[k] = sp.name
+                return None, f"duplicate {k} across shards"
+            seen_pairs[k] = True
             by_round[rname]["records"].append(rec)
     missing_rounds = [r for r in ROUNDS if not by_round[r]["records"]]
     if missing_rounds:
-        print(f"AGG_FAIL: rounds missing: {missing_rounds}",
-              file=sys.stderr)
-        return 2
+        return None, f"rounds missing: {missing_rounds}"
     by_round_nodeid: dict = {}
     for r in ROUNDS:
         for rec in by_round[r]["records"]:
@@ -600,10 +599,14 @@ def _aggregate_order(args, run_root: Path, nodeids: list) -> int:
     missing = sorted(
         nid for nid in nodeids
         if len(by_round_nodeid.get(nid, {})) != len(ROUNDS))
+    not_collected = sorted(
+        f"{rec['round']}: {rec['nodeid']}"
+        for r in ROUNDS for rec in by_round[r]["records"]
+        if not rec["collected"])
     diff, aa_unstable = order_diff_summary(by_round)
     red_face = sorted({tuple(p) for r in ROUNDS
                        for p in by_round[r]["red_pairs"]})
-    doc = {"doc": "see1684-order/1", "rounds": list(ROUNDS),
+    out = {"doc": "see1684-order/1", "rounds": list(ROUNDS),
            "shards": shard_names,
            "summary": {"nodeids": len(nodeids),
                        "missing": len(missing),
@@ -611,12 +614,32 @@ def _aggregate_order(args, run_root: Path, nodeids: list) -> int:
                        "aa_unstable": aa_unstable,
                        "run_error": len(run_errors),
                        "red_face": len(red_face),
+                       "not_collected": len(not_collected),
                        "g5_violations": len(g5), "g4_violations": len(g4)},
            "missing_list": missing[:40],
+           "not_collected_list": not_collected[:40],
            "diff_list": [list(d) for d in diff[:60]],
            "red_face_list": [list(p) for p in red_face[:20]],
            "run_error_list": run_errors[:20], "g5_violation_list": g5[:20],
            "g4_violation_list": g4[:20]}
+    return out, None
+
+
+def _aggregate_order(args, run_root: Path, nodeids: list) -> int:
+    out_path = Path(args.out)
+    shards = sorted(out_path.parent.glob(out_path.name + ".ord-*.json"))
+    if not shards:
+        print("AGG_FAIL: no order shard files found", file=sys.stderr)
+        return 2
+    shard_docs = []
+    for sp in shards:
+        doc = json.loads(sp.read_text(encoding="utf-8"))
+        doc["shard_name"] = sp.name
+        shard_docs.append(doc)
+    doc, err = aggregate_order_docs(shard_docs, nodeids)
+    if err:
+        print(f"AGG_FAIL: {err}", file=sys.stderr)
+        return 2
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1),
                         encoding="utf-8")
@@ -624,15 +647,18 @@ def _aggregate_order(args, run_root: Path, nodeids: list) -> int:
     print(f"nodeids={s['nodeids']}, missing={s['missing']}, "
           f"forward_reverse_diff={s['forward_reverse_diff']}, "
           f"aa_unstable={s['aa_unstable']}, run_error={s['run_error']}, "
-          f"red_face={s['red_face']}, g5={s['g5_violations']}, "
-          f"g4={s['g4_violations']}")
-    for d in diff[:10]:
+          f"red_face={s['red_face']}, not_collected={s['not_collected']}, "
+          f"g5={s['g5_violations']}, g4={s['g4_violations']}")
+    for d in doc["diff_list"][:10]:
         print("DIFF:", d, file=sys.stderr)
-    for m in missing[:10]:
+    for m in doc["missing_list"][:10]:
         print("MISSING:", m, file=sys.stderr)
+    for nc in doc["not_collected_list"][:10]:
+        print("NOT_COLLECTED:", nc, file=sys.stderr)
     return 0 if (s["missing"] == 0 and s["forward_reverse_diff"] == 0
                  and s["aa_unstable"] == 0 and s["run_error"] == 0
-                 and s["red_face"] == 0 and s["g5_violations"] == 0
+                 and s["red_face"] == 0 and s["not_collected"] == 0
+                 and s["g5_violations"] == 0
                  and s["g4_violations"] == 0) else 1
 
 
@@ -746,6 +772,17 @@ def cmd_selftest(args) -> int:
     return 0 if report["ok"] else 1
 
 
+def run_root_refusal(run_root: Path, project_root: Path) -> "str | None":
+    """run_root 与 project_root 的重叠守卫（双向）：相等、任一方是另一
+    方的祖先都拒绝——project 在 run_root 之内时，provision 的 rmtree 会
+    连项目副本一起删掉（复核 F1）；`/tmp` 前置由调用方另行把关。"""
+    if run_root == project_root or project_root in run_root.parents \
+            or run_root in project_root.parents:
+        return (f"run root {run_root} overlaps project root "
+                f"{project_root}")
+    return None
+
+
 # ──────────────────────────────────── main ────────────────────────────────────
 
 
@@ -784,8 +821,9 @@ def main(argv=None) -> int:
     if Path("/tmp").resolve() not in run_root.parents:
         print(f"REFUSAL: run root {run_root} not under /tmp", file=sys.stderr)
         return 2
-    if run_root == project_root or project_root in run_root.parents:
-        print("REFUSAL: run root overlaps project root", file=sys.stderr)
+    overlap = run_root_refusal(run_root, project_root)
+    if overlap:
+        print(f"REFUSAL: {overlap}", file=sys.stderr)
         return 2
     if args.cmd == "standalone":
         return cmd_standalone(args)

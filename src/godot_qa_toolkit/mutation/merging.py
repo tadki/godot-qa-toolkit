@@ -228,7 +228,7 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
             agg["total_sites"] = chunk.get("total_sites")
         if agg.get("attention") is None:
             agg["attention"] = chunk.get("attention")
-    results = [_file_summary(agg, passthrough_keys, resumed_present)
+    results = [_file_summary(agg, passthrough_keys, resumed_present, jobs)
                for agg in per_file.values()]
     # C3-R29（D7）：顶层 failures 跨文件同因去重（基线为跨文件共享面，
     # 多文件同批中止的 reason 逐字相同——重复条目零信息量）。
@@ -243,7 +243,9 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
     return {
         "tool": "mutation",
         "ok": all(r["ok"] for r in results),
-        "jobs": len(chunks),
+        # 返修（MEDIUM-1）：真实有效并发 = min(请求 jobs, 片数)——片数可
+        # 超过 worker 数（排队），chunk_slices 承载片数披露
+        "jobs": min(jobs, len(chunks)),
         "failures": failures,
         "results": results,
     }
@@ -272,15 +274,19 @@ def _see1550_disclosures(agg: dict) -> dict:
 
 
 def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
-                  resumed_present: bool) -> dict:
-    """聚合态 → 单文件 result（summary 形态唯一出处，<800/复杂度纪律拆分）。"""
+                  resumed_present: bool, jobs: int) -> dict:
+    """聚合态 → 单文件 result（summary 形态唯一出处，<800/复杂度纪律拆分）。
+
+    返修（Atlas Code Review MEDIUM-1）：jobs 反映真实有效并发
+    （min(请求 jobs, chunk 数)）——组内分片后 chunk 总数可超过进程池
+    worker 数，chunk_slices 才是片数披露键。"""
     ok = (agg["ok"] and agg["survived"] == 0 and agg["timeout"] == 0
           and agg["run_errors"] == 0 and agg["suspect"] == 0)
     total = agg["mutants"]
     kill_rate = round(agg["killed"] / total, 4) if total else 0.0
     summary = {
         "file": agg["file"],
-        "jobs": agg["jobs"],
+        "jobs": min(jobs, agg["jobs"]),
         "mutants": agg["mutants"],
         "killed": agg["killed"],
         "survived": agg["survived"],

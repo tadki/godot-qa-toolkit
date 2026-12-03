@@ -215,7 +215,19 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
             selection_meta, baseline, timeout_factor, timeout_s,
             budget, mutate_all, attention, run_id=run_id,
             identity=identity, worker_channel=worker_channel,
-            total_sites=raw_total)
+            total_sites=raw_total, src=src)
+        # SEE-1691 §SPEC-001：折叠映射与不可归属负例随编排上下文具名披露
+        # （父层合并注入 summary.site_fold）。
+        rel = _res_path_of(f, project_root).removeprefix("res://")
+        from .sitefold import fold_for_file
+        folded, unattributed = fold_for_file(
+            str(Path(project_root).resolve()), rel,
+            {getattr(m, "line", -1) for m in executed_list}, src=src)
+        ctx["site_fold"] = {
+            "folded_lines": {str(ln): folded[ln] for ln in sorted(folded)
+                             if folded[ln] != ln},
+            "unattributable_lines": sorted(unattributed),
+        }
         # 无映射测试行的位点：默认路径按 uncovered 口径标记（不执行、
         # 不进 ok 门禁），与 prefilter uncovered 记录同一形态合并；
         # 原因按来源区分（行级无映射 ≠ prefilter 未覆盖）。
@@ -421,9 +433,13 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
         })
     return chunks, meta
 
-def _line_map_sets(f, project_root, selection_meta, executed_list) -> tuple:
+def _line_map_sets(f, project_root, selection_meta, executed_list,
+                   src=None) -> tuple:
     """S2.3 守卫（runtime_mapping 必携带 resolved map path——缺失 = 具名
-    fail-loud，绝不回退默认路径重猜）+ 映射装载 + 行/名双表。"""
+    fail-loud，绝不回退默认路径重猜）+ 映射装载 + 行/名双表。
+
+    SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取行事实（cov 键是
+    语句起始行），结果按原位点行键控——分组签名/披露键保持位点原行。"""
     from . import truth_select
 
     mapping_path = (selection_meta.get("mapping") or {}).get("path")
@@ -441,12 +457,18 @@ def _line_map_sets(f, project_root, selection_meta, executed_list) -> tuple:
     except MapContractError as e:  # noqa: BLE001 — 不可用即 fail-loud
         raise truth_select.MutationSelectionError(
             "line_selection_map_unusable", str(e)) from e
-    by_line = truth_select._line_script_sets(
-        doc, rel, {getattr(m, "line", -1) for m in executed_list})
+    want = {getattr(m, "line", -1) for m in executed_list}
+    from .sitefold import fold_for_file
+    folded, _unattributed = fold_for_file(
+        str(Path(project_root).resolve()), rel, want, src=src)
+    lookup = {folded.get(ln, ln) for ln in want}
+    by_line_folded = truth_select._line_script_sets(doc, rel, lookup)
     # SEE-1610 §SPEC-IMPL：test 级 allowlist 数据（身份 + script 车道）。
     from .truth_lines import line_identity_sets
-    idents, lane = line_identity_sets(
-        doc, rel, {getattr(m, "line", -1) for m in executed_list})
+    idents_folded, lane = line_identity_sets(doc, rel, lookup)
+    by_line = {ln: by_line_folded.get(folded.get(ln, ln), set())
+               for ln in want}
+    idents = {ln: idents_folded.get(folded.get(ln, ln), []) for ln in want}
     by_name = truth_select._test_scripts_by_name(
         str(Path(project_root).resolve()))
     return by_line, by_name, idents, lane
@@ -523,13 +545,13 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
 def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
                        selection_meta, baseline, timeout_factor,
                        timeout_s, budget, mutate_all, attention, *, run_id,
-                       identity, worker_channel, total_sites):
+                       identity, worker_channel, total_sites, src=None):
     """SEE-1587 行级分组：按位点所在行的测试集签名 `frozenset(line→tests)`
     分组，同签名共享一个物化选择目录 glob（组数 = 不同测试集合数）。
 
     返回 (chunks, group_meta, uncovered_records)。"""
     by_line, by_name, idents_by_line, lane_scripts = _line_map_sets(
-        f, project_root, selection_meta, executed_list)
+        f, project_root, selection_meta, executed_list, src=src)
     groups, no_mapped = _line_partitions(executed_list, by_line)
     chunks: list[dict] = []
     meta: list[dict] = []

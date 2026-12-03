@@ -71,7 +71,10 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
         disclosures["attention"] = attention
     if select_ids is not None or select_lines is not None:
         return _plan_selection(store2, mutants, select_ids, select_lines,
-                               disclosures)
+                               disclosures, header_hash=header_hash,
+                               scope_hashes=scope_hashes,
+                               mutate_all=mutate_all,
+                               project_root=project_root)
     if retry_ids is not None:
         return _plan_worker(mutants, retry_ids, disclosures)
     return _plan_serial(store2, path, project_root, mutants, header_hash,
@@ -116,19 +119,37 @@ def selection_preview(mutants, select_ids, select_lines):
     return executed_list, disclosures
 
 
-def _plan_selection(store2, mutants, select_ids, select_lines, disclosures):
-    """§SPEC-1420-11（D7 卡尺）：显式寻址 = 公平的重跑通道——不查缓存。
+def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
+                    header_hash=None, scope_hashes=None, mutate_all=False,
+                    project_root=None):
+    """§SPEC-1420-11（D7 卡尺）+ SEE-1691 §SPEC-004：显式寻址 = 公平的
+    重跑通道。
 
     SEE-1587：`--lines` 与请求行求交并披露 `requested / hit /
     skipped_no_site`（请求行中无变异位点的显式列出）；全部无位点才显式
-    失败。`--mutation` 单 id 契约不变（无命中 = 显式错误）。"""
+    失败。`--mutation` 单 id 契约不变（无命中 = 显式错误，强制重跑）。
+    SEE-1691：`--lines` / `file#lines` 行寻址在无失效因素时复用 v2 条目
+    （`diff_skipped` 披露）——判定面与串行路径同一 `plan_diff`（D4 矩阵
+    单源）：header / scope / 完整签名 / killer 证书任一失效即重跑；
+    `--mutate-all` 保留强制全量出口（零复用）。"""
     executed_list, sel_disc = selection_preview(mutants, select_ids,
                                                 select_lines)
     disclosures.update(sel_disc)
     prior_entries = store2.load_entries()  # streak 连续性（仅读）
     disclosures["executed"] = len(executed_list)
     disclosures["selected"] = True
-    return (prior_entries, {}, [], disclosures, executed_list, [])
+    if select_ids is not None or select_lines is None:
+        return (prior_entries, {}, [], disclosures, executed_list, [])
+    old_manifest = store2.load_manifest()
+    if old_manifest is None or mutate_all:
+        return (prior_entries, {}, [], disclosures, executed_list, [])
+    plan = plan_diff(header_hash, scope_hashes, old_manifest, executed_list,
+                     prior_entries, mutate_all=mutate_all,
+                     cert_validator=lambda kb: certificate_valid(
+                         kb, project_root))
+    disclosures["diff_skipped"] = sorted(plan.reused)
+    disclosures["executed"] = len(plan.executed)
+    return (prior_entries, plan.reused, [], disclosures, plan.executed, [])
 
 
 def _plan_worker(mutants, retry_ids, disclosures):

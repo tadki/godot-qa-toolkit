@@ -107,7 +107,9 @@ def _fake_mutants(*lines):
 
 def test_plan_selection_discloses_requested_hit_skipped():
     mutants = _fake_mutants(4, 4, 7, 10)
-    store = SimpleNamespace(load_entries=lambda: ("prior",))
+    # SEE-1691 §SPEC-004：store 缝合面扩了 load_manifest（行寻址差分复用）
+    store = SimpleNamespace(load_entries=lambda: ("prior",),
+                            load_manifest=lambda: None)
     disclosures: dict = {}
     prior, _, _, disc, executed, _ = planner._plan_selection(
         store, mutants, None, [4, 6, 7], disclosures)

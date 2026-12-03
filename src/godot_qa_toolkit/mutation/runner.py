@@ -577,7 +577,8 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
                retry_ids, select_ids, select_lines, reuse_coverage,
                mutant_slice, identity, clock, selection_meta) -> "tuple | None":
     """P1 差分（定案 D4）：串行路径自建 plan；worker 注入路径只执行
-    retry_ids；显式寻址（--mutation/--lines 卡尺）强制新执行，绕过差分。
+    retry_ids；`--mutation` 单 id 强制新执行绕过差分，`--lines` /
+    `file#lines` 行寻址走差分复用（SEE-1691 §SPEC-004）。
     返回 (store2, prior_entries, reused, untouched, disclosures,
     executed_list, results_uncovered)；零执行且零复用 → None（零 GUT）。"""
     store2 = resume2_store if resume2_store is not None else ResumeStoreV2(

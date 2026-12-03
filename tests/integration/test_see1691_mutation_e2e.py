@@ -104,6 +104,10 @@ def see1691_template(tmp_path_factory):
     mp.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
     mp.setenv("GQT_GODOT_BIN", real_godot)
     mp.setenv("GQT_AUTO_IMPORT", "1")
+    # 返修（HIGH-1）后组内分片只授权冷通道（D-003② 边界）——本 e2e 锚定
+    # §SPEC-003 的冷通道判据：显式关 worker（既有逃生门旋钮，冷路由在
+    # worker 披露块如实具名 cold_worker_disabled）
+    mp.setenv("GQT_MUTATION_WORKER", "0")
     try:
         from godot_qa_toolkit.mutation.verdict_source import (
             prepare_map_for_baseline,
@@ -263,6 +267,12 @@ def test_aequiv_jobs2_vs_jobs8_verdicts_identical(real_proj):
         verdicts[jobs] = _store_verdicts(proj)
         slices[jobs] = res["summary"].get("chunk_slices")
         assert slices[jobs], f"jobs={jobs}: chunk_slices must be disclosed"
+        # 分片确实生效：片数须超过签名组数（组内拆分发生；worker 披露
+        # 决策为冷——见模块夹具 GQT_MUTATION_WORKER=0）
+        assert slices[jobs] > len(res["summary"].get("selection_groups")
+                                  or []), \
+            f"jobs={jobs}: in-group splitting must engage on the cold " \
+            f"channel (chunk_slices={slices[jobs]})"
     assert verdicts[2] == verdicts[8], \
         "A-EQUIV violated: verdicts differ between jobs=2 and jobs=8"
     assert "killed" in set(verdicts[2].values()), \

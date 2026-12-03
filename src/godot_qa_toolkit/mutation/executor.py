@@ -881,11 +881,15 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
             ctx["selection_mode"], ctx.get("test_selection"))
         groups = len(ctx.get("selection_groups") or []) or None
         cap = concurrency_disclosure(ctx["selection_mode"], groups,
-                                     ctx.get("requested_jobs"))
+                                     ctx.get("requested_jobs"),
+                                     slices=ctx.get("chunk_slices"))
         if cap:
             s.update(cap)
         elif ctx.get("selection_groups"):
             s["selection_groups"] = list(ctx["selection_groups"])
+    # SEE-1691 §SPEC-003：组内分片数披露（有效并发不再仅由组数钳制）
+    if ctx.get("chunk_slices"):
+        s["chunk_slices"] = ctx["chunk_slices"]
     # SEE-1691 §SPEC-001：折叠映射与不可归属负例具名披露（无折叠不落键）
     if ctx.get("site_fold"):
         s["site_fold"] = ctx["site_fold"]

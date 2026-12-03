@@ -113,17 +113,26 @@ def resolve_selection_mode(select_mode: str,
 
 
 def concurrency_disclosure(select_mode: str, groups: int | None,
-                           jobs: int | None) -> dict:
-    """并发上限披露（M5）：行级/函数级分片的 jobs 上限 = 签名组数。
-
-    仅当分组数小于请求并发（确被钳制）时披露；未钳制或非分组模式返回空片。
+                           jobs: int | None,
+                           slices: "int | None" = None) -> dict:
+    """并发上限披露（M5 + SEE-1691 §SPEC-003）：行级/函数级分片的 jobs
+    上限 = 可调度单元数——组内按 mutant 分片后为 chunk 分片总数（新增
+    chunk_slices / mutation_sites 披露），否则回退签名组数（旧调用面
+    契约形状不变）。仅当单元数小于请求并发（确被钳制）时披露；未钳制
+    或非分组模式返回空片。
     """
     if str(select_mode).lower() not in ("line", "fn"):
         return {}
-    if not groups or not jobs or groups >= jobs:
+    units = int(slices) if slices else groups
+    if not units or not jobs or units >= jobs:
         return {}
-    return {"jobs": int(groups), "selection_groups": int(groups),
-            "jobs_limit_reason": "selection_groups"}
+    out = {"jobs": int(units), "selection_groups": int(groups),
+           "jobs_limit_reason": "selection_groups"}
+    if slices:
+        out["chunk_slices"] = int(slices)
+        out["jobs_limit_reason"] = ("selection_groups" if units == groups
+                                    else "mutation_sites")
+    return out
 
 
 def selection_disclosure(selection_meta: dict | None) -> dict:

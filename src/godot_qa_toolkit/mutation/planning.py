@@ -204,10 +204,11 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
                          executed_list, src, baseline, timeout_factor,
                          timeout_s, budget, mutate_all, attention, run_id,
                          identity, worker_channel, selection_meta,
-                         raw_total, ctx) -> tuple:
+                         raw_total, ctx, jobs=None) -> tuple:
     """SEE-1587：行级（默认）按实际位点的 frozenset(line→tests) 签名分组，
     同签名共享一个 glob；fn 为显式校准视图（按包围函数分组）。基线仍用
     文件级并集面——既有失败集是超集，killed 判定语义不变。
+    SEE-1691 §SPEC-003：行级组内按 mutant 分片（jobs 驱动）。
     返回 (chunks, ctx, settled_or_None)。"""
     if select_mode == "line":
         chunks, groups, no_mapped = _line_group_chunks(
@@ -215,7 +216,10 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
             selection_meta, baseline, timeout_factor, timeout_s,
             budget, mutate_all, attention, run_id=run_id,
             identity=identity, worker_channel=worker_channel,
-            total_sites=raw_total, src=src)
+            total_sites=raw_total, src=src, jobs=jobs)
+        # SEE-1691 §SPEC-003：分片数随编排上下文披露（父层 summary 注入
+        # chunk_slices；并发钳制披露按分片数计算，不再仅由组数钳制）。
+        ctx["chunk_slices"] = len(chunks)
         # SEE-1691 §SPEC-001：折叠映射与不可归属负例随编排上下文具名披露
         # （父层合并注入 summary.site_fold）。
         rel = _res_path_of(f, project_root).removeprefix("res://")
@@ -302,7 +306,7 @@ def _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
             f, project_root, select_mode, glob, binary_kind, executed_list,
             src, baseline, timeout_factor, timeout_s, budget, mutate_all,
             attention, run_id, identity, worker_channel, selection_meta,
-            raw_total, ctx)
+            raw_total, ctx, jobs=jobs)
     chunks = _slice_retry_ids(f, project_root, budget, timeout_s, glob,
                               binary_kind, [m.stable_id for m in executed_list],
                               baseline, timeout_factor, raw_total, attention,
@@ -542,12 +546,39 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
     return chunk, meta, None
 
 
+def _split_group_chunk(chunk: dict, jobs: "int | None") -> list:
+    """SEE-1691 §SPEC-003：同签名组内按 mutant 分片（jobs>1 且组内多位点
+    时生效）——分片间 retry_ids 零重叠、继承组 glob / allowlist / store
+    键 / 身份（与 `_slice_retry_ids` 同一保序纪律，per-id 条目写无竞态）；
+    有效 jobs 不再仅由组数钳制。均分切分（每片非空，片数恰为
+    min(jobs, 组内位点数)）。jobs 缺省或 ≤1 保持整组单 chunk（既有形状）。"""
+    ids = chunk.get("retry_ids") or []
+    if not jobs or jobs <= 1 or len(ids) <= 1:
+        return [chunk]
+    n = min(jobs, len(ids))
+    base, rem = divmod(len(ids), n)
+    base_worker = (chunk.get("progress") or {}).get("worker") or "line"
+    out: list = []
+    start = 0
+    for i in range(n):
+        take = base + (1 if i < rem else 0)
+        slice_ids = ids[start:start + take]
+        start += take
+        out.append({**chunk,
+                    "retry_ids": slice_ids,
+                    "progress": {**(chunk.get("progress") or {}),
+                                 "worker": f"{base_worker}.{i + 1}"}})
+    return out
+
+
 def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
                        selection_meta, baseline, timeout_factor,
                        timeout_s, budget, mutate_all, attention, *, run_id,
-                       identity, worker_channel, total_sites, src=None):
+                       identity, worker_channel, total_sites, src=None,
+                       jobs=None):
     """SEE-1587 行级分组：按位点所在行的测试集签名 `frozenset(line→tests)`
     分组，同签名共享一个物化选择目录 glob（组数 = 不同测试集合数）。
+    SEE-1691 §SPEC-003：组内按 mutant 分片（jobs 驱动），判定语义零变化。
 
     返回 (chunks, group_meta, uncovered_records)。"""
     by_line, by_name, idents_by_line, lane_scripts = _line_map_sets(
@@ -575,7 +606,7 @@ def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
         if chunk is None:
             no_mapped.extend(extra)
             continue
-        chunks.append(chunk)
+        chunks.extend(_split_group_chunk(chunk, jobs))
         meta.append(m)
     return chunks, meta, no_mapped
 

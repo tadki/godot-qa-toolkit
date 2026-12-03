@@ -197,6 +197,25 @@ def test_mutate_all_reruns_all_selected():
     assert [m.stable_id for m in executed] == sorted(sids)
 
 
+def test_mutation_id_forces_fresh_even_when_lines_also_set(monkeypatch):
+    """`--mutation` 与 `--lines` 同时寻址（CLI 允许的组合：两参数同时
+    下发，无互斥拦截）时，单 id 强制重跑语义仍成立——不得经差分复用。
+    （harden C4 缺口钉：强制重跑旁路被移除的变异不得存活；条目为
+    证书有效的 killed，差分路径本可复用。）"""
+    mutants, scopes = _mutants()
+    sid = _sids_on(mutants, 4)[0]
+    monkeypatch.setattr(planner, "certificate_valid", lambda kb, root: True)
+    store = _store({"header_hash": "H", "scopes": scopes},
+                   _entries_for_line(mutants, scopes, 4, "killed",
+                                     killed_by=[{"script_path":
+                                                 "res://tests/t.gd"}]))
+    _prior, reused, disc, executed = _plan(
+        store, mutants, scopes, select_ids=[sid], select_lines=[4])
+    assert [m.stable_id for m in executed] == [sid]
+    assert "diff_skipped" not in disc
+    assert not reused
+
+
 def test_no_prior_manifest_reruns_all():
     mutants, scopes = _mutants()
     store = _store(None, {})

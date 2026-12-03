@@ -1,3 +1,0 @@
-#!/bin/sh
-if [ "$1" = "--version" ]; then echo "9.9.9-stable.official.fake-c3r24"; exit 0; fi
-exit 0

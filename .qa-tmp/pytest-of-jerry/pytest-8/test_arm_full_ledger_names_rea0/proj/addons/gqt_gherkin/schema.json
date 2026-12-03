@@ -1,5 +1,0 @@
-{
-  "schema": "gqt-gherkin-addon/1.0",
-  "requires_gqt": "v0.4.4",
-  "testing_api": "see1468-gherkin/2"
-}

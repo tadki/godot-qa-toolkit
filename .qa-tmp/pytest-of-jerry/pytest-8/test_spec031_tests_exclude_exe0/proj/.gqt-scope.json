@@ -1,1 +1,0 @@
-{"production": {"include": [{"kind": "dir", "value": "systems"}, {"kind": "dir", "value": "scenes"}, {"kind": "dir", "value": "autoload"}, {"kind": "dir", "value": "resources"}, {"kind": "dir", "value": "utils"}]}, "tests": {"exclude": [{"kind": "dir", "value": "tests/area0", "reason": "legacy"}, {"kind": "feature", "value": "feat_0", "reason": "quarantined"}]}}

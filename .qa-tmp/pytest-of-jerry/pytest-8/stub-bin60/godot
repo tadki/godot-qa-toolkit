@@ -1,3 +1,0 @@
-#!/bin/sh
-if [ "$1" = "--version" ]; then echo "4.6.2-stable.official.stub"; exit 0; fi
-exit 0

@@ -1,1 +1,0 @@
-{"schema": "see1420-coverage/1", "rel": "a.gd", "tests_glob": "res://tests/", "binary_kind": "cold", "source_sha1": "a4265a107529ca9f39bed0dfd502ee20374a8dc4", "total_lines": 3, "covered_lines": [2], "coverage_percent": 66.67, "recorded_at": 0.0}

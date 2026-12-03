@@ -1,1 +1,0 @@
-{"schema_version": "test-attribution/7", "recipe_hash_pristine": "old", "file_sha256": {"calc.gd": "x"}, "tests_face": {"tests/unit/test_a.gd": "old"}, "arms_state": {"gut_full": {"state": "valid"}}, "arms": {"gut_full": {}}, "test_verdicts": {}}

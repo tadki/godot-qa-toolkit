@@ -1,1 +1,0 @@
-{"production": {"include": [{"kind": "dir", "value": "tests/sub"}, {"kind": "file", "value": "prod.gd"}]}}

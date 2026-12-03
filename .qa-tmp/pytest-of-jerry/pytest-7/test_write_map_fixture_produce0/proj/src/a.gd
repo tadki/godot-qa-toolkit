@@ -1,2 +1,0 @@
-func f():
-	return 1

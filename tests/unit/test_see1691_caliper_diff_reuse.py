@@ -255,3 +255,46 @@ def test_lines_intersection_disclosure_unchanged():
     assert sel.get("skipped_no_site") == [999]
     assert disc.get("diff_skipped") == []
     assert len(executed) == 6
+
+
+# ------------------------------------------------- 返修（Atlas 审查）
+
+
+@pytest.mark.parametrize("cert_state,expect_rerun", [
+    ("valid", False),
+    ("missing", True),
+    ("invalid", True),
+])
+def test_dry_run_estimate_matches_real_run_on_cert_states(
+        monkeypatch, cert_state, expect_rerun):
+    """返修 MEDIUM-2：dry-run 估算与实跑使用同一 killer 证书校验口径——
+    证书 missing / 失效两态下 dry-run retry_estimate 必须如实反映重跑面
+    （不得按"零执行"误报），valid 态复用一致。"""
+    mutants, scopes = _mutants()
+    sids = _sids_on(mutants, 4)
+    extra = ({} if cert_state == "missing"
+             else {"killed_by": [{"script_path": "res://tests/t.gd"}]})
+    store = _store({"header_hash": "H", "scopes": scopes},
+                   _entries_for_line(mutants, scopes, 4, "killed", **extra))
+    # 三态共用同一校验口径（与实跑 _plan_selection 同源）：
+    monkeypatch.setattr(
+        planner, "certificate_valid",
+        (lambda kb, root: True) if cert_state == "valid"
+        else (lambda kb, root: False))
+    dry = planner.dry_run_estimate(
+        "calc.gd", [m for m in mutants if m.line == 4], 50, True,
+        len([m for m in mutants if m.line == 4]), "/p", "res://tests/",
+        "linux", store, False, "H", scopes)
+    dry_retry = dry["summary"]["retry_estimate"]
+    _prior, reused, disc, executed = _plan(
+        store, mutants, scopes, select_lines=[4])
+    real_rerun = len(executed)
+    if expect_rerun:
+        assert dry_retry == real_rerun == len(sids), \
+            f"cert {cert_state}: dry={dry_retry} real={real_rerun} " \
+            f"(expected {len(sids)})"
+        assert disc.get("diff_skipped") == []
+    else:
+        assert dry_retry == real_rerun == 0, \
+            f"cert valid: dry={dry_retry} real={real_rerun} (expected 0)"
+        assert disc.get("diff_skipped") == sorted(sids)

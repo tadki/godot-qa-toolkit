@@ -19,7 +19,7 @@ from .stagetiming import StageClock
 from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
 from .diffengine import plan_diff
-from .identity import certificate_valid
+from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .coverlink import MAP_PATH_UNRESOLVED, apply_coverage_prefilter
 from .runner import _resolve_auto_glob, _res_path_of
@@ -551,7 +551,14 @@ def _split_group_chunk(chunk: dict, jobs: "int | None") -> list:
     时生效）——分片间 retry_ids 零重叠、继承组 glob / allowlist / store
     键 / 身份（与 `_slice_retry_ids` 同一保序纪律，per-id 条目写无竞态）；
     有效 jobs 不再仅由组数钳制。均分切分（每片非空，片数恰为
-    min(jobs, 组内位点数)）。jobs 缺省或 ≤1 保持整组单 chunk（既有形状）。"""
+    min(jobs, 组内位点数)）。jobs 缺省或 ≤1 保持整组单 chunk（既有形状）。
+
+    返修（Atlas Code Review HIGH-1）：分片只授权给**冷通道**——权威身份
+    包 exec_scheme=worker-reset/1 的目标保持整组单 chunk（worker 会话
+    的逐腿调度语义不因本位改变）；未解析身份按缺省冷语义处理。"""
+    scheme = (chunk.get("identity") or {}).get("exec_scheme")
+    if scheme == WORKER_SCHEME:
+        return [chunk]
     ids = chunk.get("retry_ids") or []
     if not jobs or jobs <= 1 or len(ids) <= 1:
         return [chunk]

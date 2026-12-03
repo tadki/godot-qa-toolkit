@@ -143,7 +143,12 @@ class TestDefaultParallelRouting:
         assert summary["mutants"] == collected
 
     def test_merge_results_reports_per_file_chunk_counts(self) -> None:
-        """合并层按文件记录实际 chunk 数，而非误用池上限或全局 chunk 数。"""
+        """合并层按文件记录实际 chunk 数，而非误用池上限或全局 chunk 数。
+
+        SEE-1691 返修（Atlas Code Review MEDIUM-1）：jobs 披露语义更新为
+        真实有效并发 min(请求 jobs, chunk 数)——组内分片后 chunk 总数可
+        超过 worker 数（排队），旧「chunk 数即并发」前提不再成立；逐文件
+        语义保留（各文件独立钳制，不误用全局 chunk 数）。"""
         chunks = [{"file": "a.gd"}, {"file": "a.gd"}, {"file": "b.gd"}]
         chunk_results = [
             {"summary": {"mutants": 1, "killed": 1, "budget": 50,
@@ -153,7 +158,7 @@ class TestDefaultParallelRouting:
         ]
         merged = executor._merge_results(chunks, chunk_results, jobs=2)
         by_file = {r["summary"]["file"]: r for r in merged["results"]}
-        assert merged["jobs"] == 3
+        assert merged["jobs"] == 2
         assert by_file["a.gd"]["summary"]["jobs"] == 2
         assert by_file["b.gd"]["summary"]["jobs"] == 1
 

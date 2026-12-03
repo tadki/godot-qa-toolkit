@@ -384,3 +384,98 @@ def test_chunk_worker_channel_and_identity_unchanged_by_splitting(tmp_path):
         assert ch["identity"] is None
         assert ch["selection_mode"] == "line"
         assert ch["binary_kind"] == "linux"
+
+
+# ------------------------------------------------- 返修（Atlas 审查）
+
+
+def _chunks_with_identity(proj, target, map_path, jobs, identity):
+    from godot_qa_toolkit.mutation.executor import _line_group_chunks
+    sel = {**_selection_meta(map_path)}
+    return _line_group_chunks(
+        str(target), str(proj), "res://tests/", "linux",
+        _mutants_of(target), sel, None, 2.0, 60, 50, False, None,
+        run_id="r1", identity=identity, worker_channel=None,
+        total_sites=13, jobs=jobs)
+
+
+def test_worker_scheme_group_chunk_not_split_cold_still_split(tmp_path):
+    """返修 HIGH-1：组内分片严格限定冷通道（D-003② 边界）——权威身份包
+    exec_scheme=worker-reset/1 的目标保持整组单 chunk（原有 chunk 形态）；
+    cold-shadow/1 与未解析 None（默认冷）仍按 mutant 分片。"""
+    from godot_qa_toolkit.mutation.identity import COLD_SCHEME, WORKER_SCHEME
+    proj, target = _project(tmp_path)
+    map_path = proj / ".qa-cache" / "attribution-map.json"
+    map_path.parent.mkdir(parents=True, exist_ok=True)
+    map_path.write_text(json.dumps(_map_doc(proj, target, {
+        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
+        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"],
+    })), encoding="utf-8")
+    n_ids = len({m.stable_id for m in _mutants_of(target)})
+    # worker-reset 合格目标：不拆分（整组单 chunk，原有形态）
+    worker_pack = {"exec_scheme": WORKER_SCHEME}
+    chunks, _groups, no_mapped = _chunks_with_identity(
+        proj, target, str(map_path), 4, worker_pack)
+    assert no_mapped == []
+    assert len(chunks) == 2, \
+        "worker-eligible groups must keep one chunk per signature group " \
+        f"(got {len(chunks)})"
+    for ch in chunks:
+        assert len(ch["retry_ids"]) == len(
+            [m for m in _mutants_of(target)
+             if m.stable_id in set(ch["retry_ids"])]), \
+            "worker chunk must carry the whole group unsplit"
+    # 冷通道：仍按 mutant 分片（每组 min(jobs, 组内位点数)，两组之和）
+    cold_pack = {"exec_scheme": COLD_SCHEME}
+    chunks, groups, _no_mapped = _chunks_with_identity(
+        proj, target, str(map_path), 4, cold_pack)
+    assert len(chunks) == sum(min(4, g["mutants"]) for g in groups)
+    # 未解析身份（缺省冷语义，测试桩形态）：仍分片
+    chunks, groups, _no_mapped = _chunks_with_identity(
+        proj, target, str(map_path), 4, None)
+    assert len(chunks) == sum(min(4, g["mutants"]) for g in groups)
+
+
+def test_summary_jobs_reflects_requested_when_slices_exceed(
+        tmp_path, monkeypatch):
+    """返修 MEDIUM-1：多签名组、总片数 > 请求 jobs 时，summary.jobs 反映
+    真实有效并发（= 请求 jobs），chunk_slices 独立保留总片数。"""
+    proj, target = _project(tmp_path)
+    map_path = proj / ".qa-cache" / "attribution-map.json"
+    map_path.parent.mkdir(parents=True, exist_ok=True)
+    map_path.write_text(json.dumps(_map_doc(proj, target, {
+        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
+        11: ["test_b.gd::t2"], 12: ["test_b.gd::t2"],
+    })), encoding="utf-8")
+
+    class _SerialPool:
+        def __init__(self, max_workers=None):
+            self.max_workers = max_workers
+
+        def map(self, fn, iterable):
+            return [fn(x) for x in iterable]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
+    monkeypatch.setattr(
+        executor, "_run_baseline_snapshot",
+        lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
+    monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
+    monkeypatch.setattr(runner, "_run_gut_on_project",
+                        lambda root, timeout_s=60, tests_glob=None:
+                        (0, "pass [passed]"))
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    r = executor.run_mutation_files(
+        [str(target)], str(proj), budget=50, timeout_s=60, jobs=2,
+        reuse_coverage=False, select_mode="line")
+    s = r["results"][0]["summary"]
+    assert s.get("chunk_slices") == 4, s
+    # 真实有效并发 = min(请求 jobs=2, 片数 4) = 2；不得报 chunk 总数
+    assert s.get("jobs") == 2, \
+        f"summary.jobs must be the effective concurrency, got {s.get('jobs')}"
+    assert r.get("jobs") == 2, "envelope jobs must match effective concurrency"

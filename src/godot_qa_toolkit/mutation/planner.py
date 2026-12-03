@@ -1,8 +1,9 @@
 """SEE-1420 — mutation 执行面规划器（P1 差分 / P3 寻址 / P2 覆盖过滤）。
 
 三模式互斥落定（自 runner.py 迁出——<800 行 + 复杂度门纪律）：
-- 卡尺寻址（select_ids/select_lines，§SPEC-1420-11）：强制新执行，绕过差分
-  与覆盖过滤——公平的重跑通道；
+- 卡尺寻址（§SPEC-1420-11 + SEE-1691 §SPEC-004）：`--mutation` 单 id
+  强制新执行（公平重跑通道不变）；`--lines` / `file#lines` 行寻址在无
+  失效因素时复用 v2 条目并披露 `diff_skipped`，两者都绕过覆盖过滤；
 - worker 注入（retry_ids）：父层已规划，只执行注入面，不写 manifest；
 - 串行自规划：D4 差分矩阵 → P2 覆盖前置过滤 → D6 budget-on-retry。
 """
@@ -33,8 +34,13 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
                       binary_kind=binary_kind, identity=identity)
     old = est_store.load_manifest()
     if old is not None and not mutate_all:
+        # 返修（Atlas Code Review MEDIUM-2）：dry-run 与实跑共用同一 killer
+        # 证书校验口径——证书失效的重跑面必须进 retry_estimate，不得按
+        # "零执行"误报（§SPEC-004 dry-run 与实跑一致）。
         est_plan = plan_diff(header_hash, scope_hashes, old, mutants,
-                             est_store.load_entries())
+                             est_store.load_entries(),
+                             cert_validator=lambda kb: certificate_valid(
+                                 kb, project_root))
         retry = len(est_plan.executed)
         estimate = {"diff_available": True, "retry_estimate": retry,
                     "executed_estimate": min(retry, budget)}
@@ -58,7 +64,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
 
     返回 (prior_entries, reused, untouched, disclosures, executed_list,
     uncovered_records)。worker 注入路径（retry_ids）不自建 plan、不写
-    manifest（父层单点写）；卡尺寻址（select_*）强制新执行绕过差分。
+    manifest（父层单点写）；`--mutation` 单 id 强制新执行绕过差分，
+    `--lines` / `file#lines` 行寻址走差分复用（SEE-1691 §SPEC-004）。
     tests_scripts = 本次 tests_glob 承载的测试脚本集（投影层需要）；
     map_path = selection 已解析映射路径（A06；None = 不可得则投影层下沉
     不过滤）。

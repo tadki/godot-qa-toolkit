@@ -604,10 +604,19 @@ def apply_coverage_prefilter(executed, file_path, project_root, tests_glob,
         return [], executed
     if disclosures is not None:
         disclosures["coverage_prefilter"] = source
+    # SEE-1691 §SPEC-001：cov/inst 的键是语句起始行（块入口探针展开）——
+    # 续行位点按折叠行对账；不可归属行保持恒等（D3 锚：留在执行面）。
+    from .sitefold import fold_for_file
+    folded, _unattributed = fold_for_file(
+        project_root, project_relative(project_root, file_path),
+        [m.line for m in executed])
+
+    def _fl(m):
+        return folded.get(m.line, m.line)
     uncovered = [m for m in executed
-                 if m.line not in cov and m.line in inst]
+                 if _fl(m) not in cov and _fl(m) in inst]
     pool = [m for m in executed
-            if m.line in cov or m.line not in inst]
+            if _fl(m) in cov or _fl(m) not in inst]
     return uncovered, pool
 
 

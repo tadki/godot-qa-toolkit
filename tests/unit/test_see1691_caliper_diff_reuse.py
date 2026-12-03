@@ -298,3 +298,23 @@ def test_dry_run_estimate_matches_real_run_on_cert_states(
         assert dry_retry == real_rerun == 0, \
             f"cert valid: dry={dry_retry} real={real_rerun} (expected 0)"
         assert disc.get("diff_skipped") == sorted(sids)
+
+
+def test_dry_run_mutate_all_claims_full_rerun_despite_valid_certs(monkeypatch):
+    """--mutate-all 强制全量出口在 dry-run 同样成立（harden C6 缺口钉）：
+    manifest 在场且 killed 证书有效时，dry-run 也不得按差分复用计数——
+    diff_available=False、retry_estimate == 全量位点数，与实跑
+    （test_mutate_all_reruns_all_selected）同口径。"""
+    mutants, scopes = _mutants()
+    monkeypatch.setattr(planner, "certificate_valid", lambda kb, root: True)
+    store = _store({"header_hash": "H", "scopes": scopes},
+                   _entries_for_line(mutants, scopes, 4, "killed",
+                                     killed_by=[{"script_path":
+                                                 "res://tests/t.gd"}]))
+    dry = planner.dry_run_estimate(
+        "calc.gd", mutants, 50, True, len(mutants), "/p", "res://tests/",
+        "linux", store, True, "H", scopes)
+    est = dry["summary"]
+    assert est["diff_available"] is False, est
+    assert est["retry_estimate"] == len(mutants), est
+    assert est["executed_estimate"] == min(len(mutants), 50), est

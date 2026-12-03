@@ -8,9 +8,11 @@
 - §SPEC-003：冷通道同一编排路径下不同并发度（jobs=2 vs jobs=8）verdict
   逐 id 一致（A-EQUIV），续行位点在两种调度下都执行，分片披露在场。
 
-夹具目标含三类续行形态：多行字典（bonus/gate 值参与行为 → 可杀）、跨行
-布尔条件（`>` 比较续行）、单行语句对照。真机组无引擎时具名失败（不静默
-跳过，A1）。
+原子化（SEE-1684）：模块级只读模板经 `build_real_project_template` 工厂
+建好并导入一次（含建好的归属映射），每条用例以真拷贝克隆（禁硬链接）；
+用例内可变态（resume store / 选择目录）只落在克隆内。夹具目标含三类续行
+形态：多行字典（bonus/gate 值参与行为 → 可杀）、跨行布尔条件（`>` 比较
+续行）、单行语句对照。真机组无引擎时具名失败（不静默跳过，A1）。
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.real_godot import (
-    engine_import_project,
+    build_real_project_template,
     engine_subprocess_env,
     require_gut_addon_src,
     require_real_godot,
@@ -73,9 +75,10 @@ def _continuation_ids(target: Path) -> dict[int, list[str]]:
 
 
 @pytest.fixture(scope="module")
-def real_proj(tmp_path_factory):
-    """模块级真机夹具：建一次模板 + GUT + 真实归属映射（expensive 腿）。
-    GQT_* 开关经 MonkeyPatch 作用域收口（模块结束恢复，不泄漏给快车道）。"""
+def see1691_template(tmp_path_factory):
+    """模块级只读模板：组装 → 真实建图（expensive 腿，一次）→ 工厂冻结。
+
+    GQT_* 开关经 MonkeyPatch 作用域收口（模块结束恢复，不泄漏快车道）。"""
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
     import sys
@@ -102,9 +105,6 @@ def real_proj(tmp_path_factory):
     mp.setenv("GQT_GODOT_BIN", real_godot)
     mp.setenv("GQT_AUTO_IMPORT", "1")
     try:
-        engine_import_project(
-            root, godot_bin=real_godot, timeout=600,
-            env=engine_subprocess_env(godot_bin=real_godot, home_root=root))
         from godot_qa_toolkit.mutation.verdict_source import (
             prepare_map_for_baseline,
         )
@@ -117,31 +117,36 @@ def real_proj(tmp_path_factory):
                    for ln in ("4", "8")), \
             f"map must bind statement-start line facts: " \
             f"{sorted(arm.get('line_to_tests', {}).get('calc.gd', {}))}"
-        yield {"root": root, "target": target, "godot": real_godot}
+        template = build_real_project_template(
+            root, godot_bin=real_godot,
+            env=engine_subprocess_env(godot_bin=real_godot, home_root=root))
+        yield template
     finally:
         mp.undo()
+        # 会话收尾解冻，允许 tmp 目录清理（工厂契约）
+        try:
+            template.release()
+        except (NameError, UnboundLocalError):
+            pass
 
 
-def _run_mutation(proj, jobs, extra_env=None):
-    """默认行级编排路径真跑（真实 GUT 腿；map 基线源）。"""
-    import os
+@pytest.fixture()
+def real_proj(see1691_template, tmp_path):
+    """每用例真拷贝克隆（A3：禁硬链接）；模板含建好的归属映射。"""
+    clone = see1691_template.clone(tmp_path / "proj")
+    return {"root": clone, "target": clone / "calc.gd",
+            "godot": see1691_template.godot_bin}
+
+
+def _run_mutation(proj, jobs, **run_kwargs):
+    """默认行级编排路径真跑（真实 GUT 腿；map 基线源）。env 开关已由模块
+    夹具收口在 auto + map 源。"""
     from godot_qa_toolkit.mutation.executor import run_mutation_files
 
-    saved = {}
-    for k, v in (extra_env or {}).items():
-        saved[k] = os.environ.get(k)
-        os.environ[k] = v
-    try:
-        return run_mutation_files(
-            [str(proj["target"])], str(proj["root"]), budget=50,
-            timeout_s=300, jobs=jobs, reuse_coverage=True,
-            select_mode="line")
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+    return run_mutation_files(
+        [str(proj["target"])], str(proj["root"]), budget=50,
+        timeout_s=300, jobs=jobs, reuse_coverage=True,
+        select_mode="line", **run_kwargs)
 
 
 def _wipe_resume_store(proj):
@@ -174,7 +179,6 @@ def test_default_path_executes_continuation_sites(real_proj):
     """§SPEC-002：默认路径（不传 --lines）执行续行位点并出 killed /
     survived 判定；site_fold 披露在场。"""
     proj = real_proj
-    _wipe_resume_store(proj)
     by_line = _continuation_ids(proj["target"])
     continuation_ids = {sid for ln in (5, 6, 9) for sid in by_line.get(ln, [])}
     assert continuation_ids, "fixture must produce continuation sites"
@@ -206,14 +210,13 @@ def test_default_path_executes_continuation_sites(real_proj):
 
 @pytest.mark.real_godot
 def test_lines_caliper_matches_default_and_reuses(real_proj):
-    """§SPEC-002/§SPEC-004：同一续行位点 --lines 卡尺判定与默认路径一致；
-    同寻址第二次运行 diff_skipped > 0（v2 条目复用）。"""
+    """§SPEC-002/§SPEC-004：--lines 卡尺实跑续行位点（零 uncovered）；
+    同寻址第二次运行 diff_skipped > 0（v2 条目复用）且复用 verdict 与
+    首跑一致。"""
     proj = real_proj
     by_line = _continuation_ids(proj["target"])
-    continuation_ids = sorted(
-        {sid for ln in (5, 6, 9) for sid in by_line.get(ln, [])})
-    # 默认路径已由前一条判据产出 store 判定；卡尺第一跑清 store 强制实跑
-    _wipe_resume_store(proj)
+    continuation_ids = set(
+        sid for ln in (5, 6, 9) for sid in by_line.get(ln, []))
     from godot_qa_toolkit.mutation.runner import run_mutation
 
     lines = sorted({ln for ln in (4, 5, 6, 8, 9, 10, 11)
@@ -222,10 +225,8 @@ def test_lines_caliper_matches_default_and_reuses(real_proj):
                       budget=50, timeout_s=300,
                       select_lines=lines, reuse_coverage=True,
                       select_mode="line")
-    s1 = r1["summary"]
     caliper_verdicts = _store_verdicts(proj)
-    continuation_ids_set = set(continuation_ids)
-    assert continuation_ids_set <= set(caliper_verdicts), \
+    assert continuation_ids <= set(caliper_verdicts), \
         "caliper must execute continuation sites"
     assert not [f for f in r1.get("failures", [])
                 if f["verdict"] == "uncovered"]
@@ -238,13 +239,9 @@ def test_lines_caliper_matches_default_and_reuses(real_proj):
     assert (s2.get("diff_skipped") or []), \
         f"second caliper run must reuse entries: " \
         f"diff_skipped={s2.get('diff_skipped')}"
-    # 复用后 verdict 集与第一跑一致（重跑档 survived 仍实跑，判定同源）
     verdicts2 = _store_verdicts(proj)
-    shared = set(caliper_verdicts) & set(verdicts2)
-    assert shared == set(caliper_verdicts)
-    for sid in continuation_ids_set:
-        if sid not in (s2.get("diff_skipped") or []):
-            continue
+    assert set(verdicts2) == set(caliper_verdicts)
+    for sid in (s2.get("diff_skipped") or []):
         assert verdicts2[sid] == caliper_verdicts[sid], \
             f"reused verdict must match: {sid}"
 
@@ -268,5 +265,5 @@ def test_aequiv_jobs2_vs_jobs8_verdicts_identical(real_proj):
         assert slices[jobs], f"jobs={jobs}: chunk_slices must be disclosed"
     assert verdicts[2] == verdicts[8], \
         "A-EQUIV violated: verdicts differ between jobs=2 and jobs=8"
-    assert set(verdicts[2].values()) >= {"killed"}, \
+    assert "killed" in set(verdicts[2].values()), \
         "verdict face must be non-trivial (at least one killed)"

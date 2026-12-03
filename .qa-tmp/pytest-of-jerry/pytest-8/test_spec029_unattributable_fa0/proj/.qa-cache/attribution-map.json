@@ -1,0 +1,1 @@
+{"schema_version": "test-attribution/7", "target_files": ["systems/calc.gd"], "test_verdicts": {}, "arms": {"gut_full": {"test_to_files": {}}}, "arms_state": {"gut_full": {"state": "valid"}}}

@@ -1,0 +1,86 @@
+{
+  "schema_version": "test-attribution/7",
+  "report_recipe_hash": "h",
+  "recipe_hash_pristine": null,
+  "recipe_buildable": true,
+  "project_root": "/home/jerry/multica_workspaces/seed-478690824e46/see-1691-e83270820e40/workdir/godot-qa-toolkit/.qa-tmp/pytest-of-jerry/pytest-8/test_f22_invalid_feature_arm_w0",
+  "identity": "res://script::test_name",
+  "causal": {
+    "enabled": false,
+    "files_rewritten": 0,
+    "sites_rewritten": 0,
+    "by_file": []
+  },
+  "file_sha256": {
+    "prod.gd": "x"
+  },
+  "production_content_sha256": {},
+  "target_files": [
+    "prod.gd"
+  ],
+  "feature_sha256": {},
+  "tests_face": {},
+  "instrumentable_lines": {},
+  "arms": {
+    "gut_full": {
+      "test_to_lines": {
+        "res://tests/unit/test_a.gd::test_a": {
+          "prod.gd": [
+            1
+          ]
+        }
+      },
+      "test_to_files": {
+        "res://tests/unit/test_a.gd::test_a": [
+          "prod.gd"
+        ]
+      }
+    }
+  },
+  "arms_state": {
+    "gut_full": {
+      "state": "valid",
+      "invalid_reason": null,
+      "invalid_evidence": null,
+      "partial": false,
+      "excluded_tests": [],
+      "bundles": 0,
+      "pairs": 1,
+      "probes_fired": 0,
+      "vacuous": false
+    },
+    "gherkin": {
+      "state": "invalid",
+      "invalid_reason": "reconciliation_failed",
+      "invalid_evidence": {
+        "observed": 3,
+        "new_failures": 2,
+        "keys": [
+          "k1",
+          "k2"
+        ]
+      },
+      "partial": false,
+      "excluded_tests": [],
+      "bundles": 1,
+      "pairs": 1,
+      "probes_fired": 5,
+      "vacuous": false
+    }
+  },
+  "test_verdicts": {
+    "res://tests/unit/test_a.gd::test_a": {
+      "verdict": "green"
+    }
+  },
+  "identity_collisions": [],
+  "notes": [
+    "lanes: test = hits inside a GUT test window (start_test..end_test); script (R1) = hits between start_script and end_script outside any test window (before_all/after_all, inter-test execution); unattributed is subdivided into named phase buckets (方向③): bootstrap = before the first start_script, script_gap = between scripts, shutdown = after GUT end_run, other = defensive fallback",
+    "SEE-1587 line-primary: every block-entry probe carries the attribution block (hit-level edges over the full probe surface); per-test/per-script covered line sets are the primary truth (test_to_lines / script_to_lines / line_to_tests), and file/function views are derived projections from line facts plus the source registry; lane event counts are all-probe events (not comparable to the old fn-entry counts)",
+    "SEE-1631: both arms carry attribution (two-arm semantics restored from SEE-1581 §SPEC-083); the gherkin arm rewrites its generated suite identities to stable feature/scenario identities (gherkin://feature/<key>::<test_name>) at collection time, with feature_to_lines / line_to_features / gherkin_scenarios views for reverse lookup; unmapped generated identities are kept raw and counted in gherkin_unmapped_identities (never guessed away)",
+    "every hit event is counted in exactly one lane/phase; rates use the three-lane sum as denominator — no hit is silently assigned",
+    "unattributed_hotspots rank probe sites by unattributed hit events with line and function_id resolution",
+    "this is a snapshot of one run bound to recipe_hash; code/test changes make it stale — rebuild periodically",
+    "diagnostic evidence only — certification stays full-face (not_certified, exploratory)"
+  ]
+}

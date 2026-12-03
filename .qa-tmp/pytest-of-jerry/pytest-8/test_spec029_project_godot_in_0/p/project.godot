@@ -1,0 +1,3 @@
+[autoload]
+X="*res://a.gd"
+Y="*res://b.gd"

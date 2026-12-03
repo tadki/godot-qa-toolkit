@@ -1,0 +1,1 @@
+{"production": {"include": [{"kind": "dir", "value": "scenes"}, {"kind": "file", "value": "systems/f0.gd"}, {"kind": "ext", "value": "*.csv"}], "exclude": [{"kind": "dir", "value": "addons", "reason": "editor_plugins"}, {"kind": "file", "value": "scenes/f1.gd", "reason": "dead_code"}]}}

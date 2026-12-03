@@ -1,0 +1,2 @@
+#!/bin/bash
+exec /mnt/d/Godot/G_w64.exe "$@"

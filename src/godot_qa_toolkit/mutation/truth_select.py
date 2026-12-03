@@ -1204,6 +1204,30 @@ def _line_group_load(root, target_file, file_sel) -> tuple:
     return doc, rel
 
 
+def _line_folded_facts(root, rel, want, doc) -> tuple:
+    """SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取行事实（行事实
+    键 = 语句起始行）；结果按原始请求行键控——no_mapped 披露语义不变，
+    折叠映射（仅非恒等项）随 selection 具名披露。"""
+    from .sitefold import fold_for_file
+    folded, _unattributed = fold_for_file(root, rel, want)
+    lookup = {folded.get(ln, ln) for ln in want}
+    per_line_folded = _line_script_sets(doc, rel, lookup)
+    per_line = {ln: per_line_folded.get(folded.get(ln, ln), set())
+                for ln in want}
+    return folded, lookup, per_line
+
+
+def _line_tests_allow(doc, rel, lookup) -> dict:
+    """SEE-1610 §SPEC-IMPL：组内 test 级 allowlist（--lines 串行路径与
+    planning 并行 chunk 同源；runner 入口按开关解析后下发宿主）。"""
+    from .truth_lines import line_identity_sets
+    idents, lane = line_identity_sets(doc, rel, lookup)
+    ident_set: set[str] = set()
+    for ls in idents.values():
+        ident_set.update(ls)
+    return {"identities": sorted(ident_set), "script_lane": sorted(lane)}
+
+
 def resolve_line_group_selection(project_root: str | Path, target_file: str,
                                  lines: "list[int] | set[int]",
                                  file_selection: dict | None = None,
@@ -1221,15 +1245,7 @@ def resolve_line_group_selection(project_root: str | Path, target_file: str,
     if file_sel.get("source") != "runtime_mapping" or file_sel.get("zero_ref"):
         return file_sel
     doc, rel = _line_group_load(root, target_file, file_sel)
-    # SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取行事实（行事实
-    # 键 = 语句起始行）；结果按原始请求行键控——no_mapped 披露语义不变，
-    # 折叠映射（仅非恒等项）随 selection 具名披露。
-    from .sitefold import fold_for_file
-    folded, _unattributed = fold_for_file(root, rel, want)
-    lookup = {folded.get(ln, ln) for ln in want}
-    per_line_folded = _line_script_sets(doc, rel, lookup)
-    per_line = {ln: per_line_folded.get(folded.get(ln, ln), set())
-                for ln in want}
+    folded, lookup, per_line = _line_folded_facts(root, rel, want, doc)
     names: set[str] = set()
     for scripts in per_line.values():
         names |= scripts
@@ -1239,15 +1255,7 @@ def resolve_line_group_selection(project_root: str | Path, target_file: str,
     if ambiguous:
         raise MutationSelectionError("ambiguous_test_names",
                                      str(sorted(ambiguous)[:5]))
-    # SEE-1610 §SPEC-IMPL：组内 test 级 allowlist（--lines 串行路径与
-    # planning 并行 chunk 同源；runner 入口按开关解析后下发宿主）。
-    from .truth_lines import line_identity_sets
-    idents, lane = line_identity_sets(doc, rel, lookup)
-    ident_set: set[str] = set()
-    for ls in idents.values():
-        ident_set.update(ls)
-    tests_allow = {"identities": sorted(ident_set),
-                   "script_lane": sorted(lane)}
+    tests_allow = _line_tests_allow(doc, rel, lookup)
     base = {"no_mapped_tests": no_mapped, "lines": sorted(want),
             "mapping": file_sel.get("mapping"), "zero_ref": False,
             "ambiguous_names": [],

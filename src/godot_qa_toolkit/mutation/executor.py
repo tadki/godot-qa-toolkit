@@ -886,6 +886,9 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
             s.update(cap)
         elif ctx.get("selection_groups"):
             s["selection_groups"] = list(ctx["selection_groups"])
+    # SEE-1691 §SPEC-001：折叠映射与不可归属负例具名披露（无折叠不落键）
+    if ctx.get("site_fold"):
+        s["site_fold"] = ctx["site_fold"]
 
 def _inject_uncovered(r: dict, s: dict, ctx: dict) -> None:
     """§SPEC-1420-12（P2）：uncovered 位点不执行、不进 ok 门禁，failures

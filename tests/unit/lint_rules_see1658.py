@@ -263,6 +263,9 @@ _S3_ALLOW_NONFUNCTION_FIXTURES = {
     "h1_template",
     "map_source_template",
     "r6_template",
+    # SEE-1691 真机 e2e：模块级只读模板（经 build_real_project_template
+    # 工厂建好并冻结，含建好的归属映射；每用例真拷贝克隆）
+    "see1691_template",
 }
 
 

@@ -60,6 +60,19 @@ SRC_PLAIN = ("extends RefCounted\n"
              "func sub(a, b):\n"
              "\treturn a - b\n")
 
+# 嵌套语句 span 形态（SEE-1691 harden A2 缺口钉）：if 语句 span（4..7）
+# 覆盖整个块，臂体多行语句 span（5..6）嵌套其中——行 6 同时落在两个
+# span 内，折叠必须取最内层（start 最大者 = 臂体语句起始行 5）。
+SRC_NESTED = (
+    "extends RefCounted\n"        # 1
+    "\n"                           # 2
+    "func pick(flag, a):\n"        # 3
+    "\tif flag:\n"                 # 4  if 语句起始（span 4..7 覆盖块）
+    "\t\tvar d = {\n"              # 5  臂体语句起始（span 5..6）
+    '\t\t\t"k": 1}\n'              # 6  臂体语句续行（双 span 覆盖）
+    "\treturn 0\n"                 # 7  单行语句
+)
+
 
 def _mutants_of(src: str, label: str = "calc.gd"):
     _, _, mutants, _ = build_manifest(
@@ -172,6 +185,30 @@ def test_fold_names_unattributable_lines_without_dropping():
     assert 2 in unattributable and 99 in unattributable \
         and 1000 in unattributable
     assert all(ln not in folded for ln in (2, 99, 1000))
+
+
+def test_fold_prefers_innermost_nested_statement_span():
+    """嵌套语句 span（if 块内多行臂体语句）：续行位点折叠到最内层包含
+    语句的起始行（start 最大者 = 臂体语句 5），不得折到外层块级语句 4
+    ——折叠目标与 coverage 探针所在语句面一致（harden A2 缺口钉）。"""
+    folded, unattributable = _fold(SRC_NESTED, [4, 5, 6, 7])
+    assert folded[6] == 5, \
+        f"line 6 continuation must fold to the innermost arm statement " \
+        f"start (5), got {folded}"
+    assert folded[4] == 4 and folded[5] == 5 and folded[7] == 7
+    assert unattributable == []
+
+
+def test_fold_for_file_degrades_to_identity_when_unreadable(tmp_path, capsys):
+    """读不到目标文件：恒等折叠退化 + stderr 具名告警（不抛异常、不静默
+    ——选面按既有 no-mapped 链路具名，语义退化为折叠前行为）。
+    （harden A4 缺口钉）"""
+    from godot_qa_toolkit.mutation.sitefold import fold_for_file
+    folded, unattributable = fold_for_file(str(tmp_path), "missing.gd",
+                                           [3, 7])
+    assert folded == {3: 3, 7: 7}
+    assert unattributable == []
+    assert "sitefold: cannot read" in capsys.readouterr().err
 
 
 def test_continuation_mutants_exist_and_fold_targets_match(tmp_path):
@@ -402,6 +439,32 @@ def test_plan_grouped_chunks_discloses_site_fold_in_ctx(tmp_path):
     fold = ctx_out["site_fold"]
     assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}
     assert fold["unattributable_lines"] == []
+
+
+def test_plan_grouped_chunks_names_unattributable_lines_in_site_fold(tmp_path):
+    """不可归属负例随编排披露具名（harden A10 缺口钉）：幽灵位点行必须
+    出现在 ctx.site_fold.unattributable_lines，不得被静默清空；折叠映射
+    披露同时保持。"""
+    proj, target = _project(tmp_path)
+    map_path = _write_map(proj, _map_doc(proj, target, {
+        4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"],
+        10: ["test_b.gd::t2"], 11: ["test_b.gd::t2"],
+    }))
+    mutants = _mutants_of(target.read_text(encoding="utf-8"), str(target))
+    # 人工构造不可归属位点（行 999：文件外，任何语句 span 之外）
+    ghost = Mutant(file=str(target), line=999, column=1, operator="+",
+                   original="+", mutated="-", kind="AOR",
+                   scope_id="s", n=999, stable_id="calc.gd#s#999")
+    from godot_qa_toolkit.mutation.planning import _plan_grouped_chunks
+    ctx: dict = {}
+    _chunks, ctx_out, _settled = _plan_grouped_chunks(
+        str(target), str(proj), "line", "res://tests/", "linux",
+        mutants + [ghost], target.read_text(encoding="utf-8"), None, 2.0,
+        60, 50, False, None, "r1", None, None, _selection_meta(map_path),
+        9, ctx)
+    fold = ctx_out["site_fold"]
+    assert fold["unattributable_lines"] == [999]
+    assert fold["folded_lines"] == {"5": 4, "6": 4, "9": 8}
 
 
 def test_summary_injects_site_fold_disclosure():

@@ -133,30 +133,29 @@ def _chunks_for(proj, target, map_path, jobs):
         total_sites=12, jobs=jobs)
 
 
-# ------------------------------------------------------- 组内分片
-
-
-def test_group_chunks_split_by_mutant_within_signature_group(tmp_path):
-    """同签名组内按 mutant 分片：单组 + jobs=4 → min(4, 组内位点数) 片；
-    片间 retry_ids 零重叠、并集完整；每片继承组 glob / allowlist / store
-    键。"""
-    proj, target = _project(tmp_path)
+def _write_group_map(proj: Path, target: Path,
+                     line_to_tests: dict[int, list[str]]) -> str:
+    """物化磁盘归属映射（组内分片判据共用，形态同 _map_doc）。"""
     map_path = proj / ".qa-cache" / "attribution-map.json"
     map_path.parent.mkdir(parents=True, exist_ok=True)
-    map_path.write_text(json.dumps(_map_doc(proj, target, {
-        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
-        11: ["test_a.gd::t1"], 12: ["test_a.gd::t1"],
-    })), encoding="utf-8")
-    chunks, groups, no_mapped = _chunks_for(proj, target, str(map_path), 4)
-    assert no_mapped == []
-    assert len(groups) == 1, "one test-set signature → one group"
-    n_ids = len({m.stable_id for m in _mutants_of(target)})
+    map_path.write_text(json.dumps(_map_doc(proj, target, line_to_tests)),
+                        encoding="utf-8")
+    return str(map_path)
+
+
+def _assert_slices_cover_whole_group(chunks, target):
+    """断言原样搬移（SEE-1691 harden cc 整改，语义不变）：片间 retry_ids
+    零重叠，且并集覆盖整组位点。"""
     all_ids = [i for ch in chunks for i in ch["retry_ids"]]
     assert len(all_ids) == len(set(all_ids)), "slices must not overlap ids"
     assert set(all_ids) == {m.stable_id for m in _mutants_of(target)}, \
         "slice union must cover the whole group"
-    assert len(chunks) == min(4, n_ids), \
-        f"min(jobs=4, {n_ids} mutants) slices, got {len(chunks)}"
+
+
+def _assert_slices_inherit_group_chunk(chunks):
+    """断言原样搬移（SEE-1691 harden cc 整改，语义不变）：每片继承组
+    glob / store 键 / allowlist / 基线形态；分片 worker 名可区分（进度行
+    按片落盘，无共享写者）。"""
     for ch in chunks:
         assert ch["tests_glob"] == chunks[0]["tests_glob"]
         assert ch["store_tests_glob"] == chunks[0]["store_tests_glob"]
@@ -166,6 +165,28 @@ def test_group_chunks_split_by_mutant_within_signature_group(tmp_path):
     # 分片 worker 名可区分（进度行按片落盘，无共享写者）
     workers = {ch["progress"]["worker"] for ch in chunks}
     assert len(workers) == len(chunks)
+
+
+# ------------------------------------------------------- 组内分片
+
+
+def test_group_chunks_split_by_mutant_within_signature_group(tmp_path):
+    """同签名组内按 mutant 分片：单组 + jobs=4 → min(4, 组内位点数) 片；
+    片间 retry_ids 零重叠、并集完整；每片继承组 glob / allowlist / store
+    键。"""
+    proj, target = _project(tmp_path)
+    map_path = _write_group_map(proj, target, {
+        4: ["test_a.gd::t1"], 9: ["test_a.gd::t1"],
+        11: ["test_a.gd::t1"], 12: ["test_a.gd::t1"],
+    })
+    chunks, groups, no_mapped = _chunks_for(proj, target, map_path, 4)
+    assert no_mapped == []
+    assert len(groups) == 1, "one test-set signature → one group"
+    n_ids = len({m.stable_id for m in _mutants_of(target)})
+    _assert_slices_cover_whole_group(chunks, target)
+    assert len(chunks) == min(4, n_ids), \
+        f"min(jobs=4, {n_ids} mutants) slices, got {len(chunks)}"
+    _assert_slices_inherit_group_chunk(chunks)
 
 
 def test_group_chunks_respect_jobs_budget(tmp_path):

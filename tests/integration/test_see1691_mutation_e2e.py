@@ -178,21 +178,23 @@ def _store_verdicts(proj) -> dict:
     return out
 
 
-@pytest.mark.real_godot
-def test_default_path_executes_continuation_sites(real_proj):
-    """§SPEC-002：默认路径（不传 --lines）执行续行位点并出 killed /
-    survived 判定；site_fold 披露在场。"""
-    proj = real_proj
-    by_line = _continuation_ids(proj["target"])
-    continuation_ids = {sid for ln in (5, 6, 9) for sid in by_line.get(ln, [])}
-    assert continuation_ids, "fixture must produce continuation sites"
-    r = _run_mutation(proj, jobs=2)
-    res = r["results"][0]
-    failures = res.get("failures", [])
-    uncovered = [f for f in failures if f["verdict"] == "uncovered"]
+def _continuation_site_ids(by_line: dict[int, list[str]]) -> set[str]:
+    """5/6/9 三类续行形态位点的 stable id（§SPEC-002 判据对象）。"""
+    return {sid for ln in (5, 6, 9) for sid in by_line.get(ln, [])}
+
+
+def _assert_no_uncovered(res: dict) -> None:
+    """断言原样搬移（SEE-1691 harden cc 整改，语义不变）：默认路径零
+    uncovered。"""
+    uncovered = [f for f in res.get("failures", [])
+                 if f["verdict"] == "uncovered"]
     assert uncovered == [], \
         f"continuation sites must not be judged uncovered: {uncovered}"
-    verdicts = _store_verdicts(proj)
+
+
+def _assert_verdict_face_complete(verdicts: dict, by_line, continuation_ids):
+    """断言原样搬移（SEE-1691 harden cc 整改，语义不变）：全位点有判定、
+    判定词汇合法、续行位点在执行面且至少一个 killed。"""
     all_ids = {sid for ids in by_line.values() for sid in ids}
     assert continuation_ids <= set(verdicts), \
         f"continuation sites must execute: missing=" \
@@ -206,10 +208,31 @@ def test_default_path_executes_continuation_sites(real_proj):
                if sid in continuation_ids), \
         "at least one continuation site must be killed (dict values " \
         "participate in behavior)"
-    fold = res["summary"].get("site_fold") or {}
+
+
+def _assert_site_fold_disclosed(fold: dict) -> None:
+    """断言原样搬移（SEE-1691 harden cc 整改，语义不变）：折叠映射披露
+    在场且零不可归属位点。"""
     assert fold.get("folded_lines"), \
         f"folded-line mapping must be disclosed: {fold}"
     assert set(fold.get("unattributable_lines") or []) <= set()
+
+
+@pytest.mark.real_godot
+def test_default_path_executes_continuation_sites(real_proj):
+    """§SPEC-002：默认路径（不传 --lines）执行续行位点并出 killed /
+    survived 判定；site_fold 披露在场。"""
+    proj = real_proj
+    by_line = _continuation_ids(proj["target"])
+    continuation_ids = _continuation_site_ids(by_line)
+    assert continuation_ids, "fixture must produce continuation sites"
+    r = _run_mutation(proj, jobs=2)
+    res = r["results"][0]
+    _assert_no_uncovered(res)
+    verdicts = _store_verdicts(proj)
+    _assert_verdict_face_complete(verdicts, by_line, continuation_ids)
+    fold = res["summary"].get("site_fold") or {}
+    _assert_site_fold_disclosed(fold)
 
 
 @pytest.mark.real_godot

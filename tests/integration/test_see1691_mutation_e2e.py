@@ -83,21 +83,34 @@ _G5_BASELINE: dict = {}
 @pytest.fixture(autouse=True)
 def _restore_registered_globals():
     """SEE-1695 §SPEC-017（CI order 门 G5 探针实证）：本文件的用例经
-    进程内 run_mutation 会写登记的产品模块全局（runner._BASELINE_RED_MAP
-    / _FACE_SCRIPT_BY_BASENAME）。逐用例还原到模块 cli 前基线
-    （see1691_template 入口捕获）；基线缺席时退化为进入快照自还原。"""
+    进程内 run_mutation 会改写两条探针通道——登记的产品模块全局
+    （runner._BASELINE_RED_MAP / _FACE_SCRIPT_BY_BASENAME）与 GQT_*
+    环境键。逐用例双通道快照/还原（GQT_* 按进入时值还原，shard 进程
+    自身的 GQT_GODOT_BIN/GQT_FORMS_GUT_DIR/GQT_ISOLATION_REPORT 不受影
+    响；模块 cli 前基线由 see1691_template 捕获，缺席时退化进入快照）。"""
+    import os
     import importlib
 
-    yield
-    baseline = _G5_BASELINE or {}
-    if not baseline:
-        from tests.ci.isolation_probe import GLOBALS_REGISTRY
+    from tests.ci.isolation_probe import GLOBALS_REGISTRY
 
-        for mod_name, attr in GLOBALS_REGISTRY:
-            mod = importlib.import_module(mod_name)
-            baseline[(mod_name, attr)] = getattr(mod, attr, None)
+    globals_snapshot = {}
+    for mod_name, attr in GLOBALS_REGISTRY:
+        mod = importlib.import_module(mod_name)
+        try:
+            globals_snapshot[(mod_name, attr)] = getattr(mod, attr)
+        except AttributeError:
+            globals_snapshot[(mod_name, attr)] = None
+    env_snapshot = {k: v for k, v in os.environ.items()
+                    if k.startswith("GQT_")}
+    yield
+    baseline = _G5_BASELINE or globals_snapshot
     for (mod_name, attr), value in baseline.items():
         setattr(importlib.import_module(mod_name), attr, value)
+    for key, value in env_snapshot.items():
+        os.environ[key] = value
+    for key in (set(os.environ) - set(env_snapshot)):
+        if key.startswith("GQT_"):
+            del os.environ[key]
 
 
 @pytest.fixture(scope="module")

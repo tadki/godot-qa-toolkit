@@ -165,3 +165,21 @@ def test_registered_globals_baseline_survives_inplace_before_restore():
     key = ("godot_qa_toolkit.mutation.runner", "_BASELINE_RED_MAP")
     assert "pin-baseline-dirty" not in baseline[key]
     runner._BASELINE_RED_MAP.discard("pin-baseline-dirty")
+
+
+def test_version_stub_answers_version_and_refuses_other_args(tmp_path):
+    """回放版本 stub 契约（M5 hardener 加强面）：`--version` 保真回答
+    录制身份；其余参数非零退出并 stderr 具名漏接缝——exit 0 空输出
+    会把把 rc=0 当成功的调用静默假绿。"""
+    import subprocess
+
+    from tests.support.r6_replay_flow import _version_stub
+
+    stub = _version_stub(tmp_path, "4.6.2-stub-pinned")
+    ok = subprocess.run([stub, "--version"], capture_output=True, text=True)
+    assert ok.returncode == 0 and ok.stdout.strip() == "4.6.2-stub-pinned"
+    bad = subprocess.run([stub, "--headless", "--path", "/p"],
+                         capture_output=True, text=True)
+    assert bad.returncode != 0, bad
+    assert "replay-stub" in bad.stderr and "missed seam" in bad.stderr, \
+        bad.stderr

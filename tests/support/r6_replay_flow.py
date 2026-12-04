@@ -50,20 +50,24 @@ CASE_ENV_KEYS = {
 
 class CaseEnv:
     """场景步进程内 env 面：CASE_ENV_KEYS + 隔离 HOME/XDG/TMPDIR，
-    with 体内生效、退出精确还原（快车道与驱动脚本共用同一保护）。"""
+    with 体内生效、退出**全量 environ 快照还原**（SEE-1695 §SPEC-017：
+    进程内 cli.main 会写产品侧 GQT_* 开关且不止已知键——CI order 门
+    G5 逐用例 env 探针实证 14 条泄漏；已知键表还原挡不住，必须快照）。
+    快车道与驱动脚本共用同一保护。"""
 
     def __init__(self, home_root: Path, godot_bin: str | None):
         self._home = home_root
         self._godot = godot_bin
-        self._backup: dict = {}
+        self._snapshot: dict | None = None
 
     def _set(self, key: str, value: str) -> None:
-        self._backup.setdefault(key, os.environ.get(key))
         os.environ[key] = value
 
     def __enter__(self):
-        for key in CASE_ENV_KEYS:
-            self._set(key, CASE_ENV_KEYS[key])
+        # 全量快照（G5 探针口径）：退出时 os.environ 精确回到进入前
+        self._snapshot = dict(os.environ)
+        for key, value in CASE_ENV_KEYS.items():
+            self._set(key, value)
         self._set("GQT_AUTO_IMPORT", "0")
         (self._home / "xdg" / "data").mkdir(parents=True, exist_ok=True)
         self._set("HOME", str(self._home / "home"))
@@ -76,11 +80,10 @@ class CaseEnv:
         return self
 
     def __exit__(self, *exc):
-        for key, old in self._backup.items():
-            if old is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = old
+        if self._snapshot is not None:
+            os.environ.clear()
+            os.environ.update(self._snapshot)
+            self._snapshot = None
         return False
 
 

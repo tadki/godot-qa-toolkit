@@ -97,13 +97,19 @@ def provision_run_root(project_root: Path, run_root: Path) -> str:
 
 def collect_marked_nodeids(run_root: Path, env: dict, timeout: int) -> list:
     """`pytest tests/ -m real_godot --collect-only` 的 nodeid 收集面
-    （-q 模式输出的是逐文件计数摘要，不是 nodeid 行）。"""
+    （非 -q 模式输出 nodeid 行）。SEE-1695 §SPEC-017（CI 实验档）：
+    收集进程 rc≠0 时具名失败并携带 stderr 尾迹——静默短收集会让位置
+    分片切片为空、覆盖缺口被吞（第七轮 CI 实证）。"""
     argv = [sys.executable, "-m", "pytest", "tests/", "-m", "real_godot",
             "--collect-only", "-p", "no:cacheprovider"]
     proc = subprocess.run(argv, capture_output=True, text=True,
                           cwd=str(run_root), env=env, timeout=timeout)
     nodeids = [ln.strip() for ln in proc.stdout.splitlines()
                if ln.strip().startswith("tests/") and "::" in ln]
+    if proc.returncode != 0:
+        raise SystemExit(
+            f"collection rc={proc.returncode} (nodeids={len(nodeids)}) "
+            f"— stderr tail: {proc.stderr[-400:]}")
     if not nodeids:
         raise SystemExit(f"collection produced no marked nodeids: "
                          f"rc={proc.returncode} {proc.stderr[-300:]}")
@@ -263,6 +269,12 @@ def _standalone_record(nodeid, proc, junit, ledger, report, wall, timed_out):
 
 def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
                           shard_path: Path):
+    if not nodeids:
+        # SEE-1695 §SPEC-017：空切片 = 收集面与位置窗错位（覆盖缺口），
+        # 静默 rc=0 会让覆盖缺口被吞（第七轮 CI 实证）——fail-loud。
+        print(f"EMPTY-SLICE: shard {args.slice} got no cases to run "
+              f"(collection/slice mismatch)", file=sys.stderr)
+        return 2
     dirs = GateDirs(f"sa{(args.slice or 'all').replace(':', '-')}",
                     real_godot=args.godot)
     records = []

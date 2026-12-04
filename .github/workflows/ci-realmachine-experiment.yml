@@ -163,9 +163,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gate-sa-shard-${{ matrix.id }}
-          path: |
-            build/gate/
-            segment.txt
+          path: build/gate/
           if-no-files-found: warn
           retention-days: 30
 
@@ -301,9 +299,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gate-ord-shard-${{ matrix.id }}
-          path: |
-            build/gate/
-            segment.txt
+          path: build/gate/
           if-no-files-found: warn
           retention-days: 30
 

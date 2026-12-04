@@ -563,14 +563,6 @@ def template_fingerprint(snapshot: dict, root: str, home: str) -> dict:
     return out
 
 
-def write_recording(out_dir: Path, manifest: dict) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    dest = out_dir / "manifest.json"
-    dest.write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
-                    encoding="utf-8")
-    return dest
-
-
 def load_recording(case_dir: Path) -> dict:
     return json.loads((case_dir / "manifest.json").read_text(
         encoding="utf-8"))

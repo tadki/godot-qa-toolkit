@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | L1 | 单文件靶向 + `--scan` + 大文件警告熔断 | 先算清要跑多少，别盲跑 | **部分采纳**：拒绝单文件靶向（多文件 + worker 池是 gqt 既有优势）；`--dry-run` 升级为差分计数预估；新增 `--mutation-warning`（默认 50，截断前全量计数）+ 截断 N/M 强制披露 | 警告熔断的语义保留；靶向的机制与 gqt 域优势冲突 |
 | L2 | 函数级 SHA-256 差分 + 快照持久化 | 没变的东西不重跑 | **采纳（核心）**：scope 级哈希差分 + per-file manifest + 差分跳过规则 + survived 永不缓存信任 | 语义完全同构；哈希粒度按 GDScript 结构重定义（见 §2） |
-| L3 | 覆盖率前置过滤（历史形态挂 `--reuse-coverage` 旗标——该旗标已随 SEE-1594 A13 退役） | 没被测试覆盖的 mutant 不用跑 | **采纳并升级为同源投影**：`/2` 派生缓存（绑定映射内容与执行证据）→ 新鲜 `/6` map 现场投影；手动 `/1` store 已退役；provenance/绑定校验 + 可插桩锚语义（不可插桩行 ≠ uncovered） | 同一轮插桩的行事实服务选面与过滤；无需为默认 mutation 再跑一次 coverage |
+| L3 | 覆盖率前置过滤（历史形态挂 `--reuse-coverage` 旗标——该旗标已随 SEE-1594 A13 退役） | 没被测试覆盖的 mutant 不用跑 | **采纳并升级为同源投影**：`/2` 派生缓存（绑定映射内容与执行证据）→ 新鲜 `/7` map 现场投影；手动 `/1` store 已退役；provenance/绑定校验 + 可插桩锚语义（不可插桩行 ≠ uncovered） | 同一轮插桩的行事实服务选面与过滤；无需为默认 mutation 再跑一次 coverage |
 | L4 | 沙盒目录克隆 + 多进程 worker 池 | 隔离变异副作用 + 并行执行 | **SEE-1420 拒绝沙盒（内存注入）；SEE-1550 反转为 per-worker 隔离磁盘影子槽**（hardlink COW，无硬链接 FS 退真拷贝；`.godot` 整树实拷贝） | take_over_path 内存注入存在可达性缺口：启动前完成的 autoload / preload / 组合根装配继续持有旧 Script（KOL 23 autoload 实证，假 survived）；hardlink COW 把拷贝税压到被改写文件本身，槽归还断言保留「中断无残骸」性质 |
 | L5 | baseline 动态超时熔断 | 超时判定要随基线耗时自适应 | **采纳（小改）**：自适应上限 = `max(timeout, baseline×F+1)`，`--timeout-factor` 默认 2.0 只放大不收紧；**拒绝 UB 默认 10**（JVM 抖动所迫，gqt 域无此噪声） | 倍数是环境参数不是语义 |
 | L6 | Babashka 快启动 / no-mutate / 常驻热 worker | 削启动税 + 跳过不可变区域 | **no-mutate 采纳**（`# gqt: no-mutate` 函数级 + 行级）；**Babashka 不适用**（gqt 是 Python 常驻 CLI，无冷启动问题）；**常驻热 worker 拒绝本轮降 backlog**（Godot 引擎级状态泄漏风险，重启条件量化见定案 §五） | 快启动语义在 gqt 域不存在；热 worker 的假 verdict 代价不对称 |
@@ -41,7 +41,7 @@
 
 ### ③ 预算规划与行级选面 — `planner.py` / `truth_select.py`（+ timing store 协商）
 
-- 默认 `--select line`：从 `/6` map 的 `line_to_tests` 与 `script_to_lines` 取得每个位点所在行的测试脚本集（续行位点先折叠到其语句起始行，见 §14），按 `frozenset(line→tests)` 签名分组；同签名位点共享一个内容寻址选择目录与 baseline。冷通道的同签名组内再按 mutant 分片，`worker-reset/1` 目标不拆分（§14）。`fn` / `file` 只作显式校准和回退视图，`full` 只作显式全脸审计。
+- 默认 `--select line`：从 `/7` map 的 `line_to_tests` 与 `script_to_lines` 取得每个位点所在行的测试脚本集（续行位点先折叠到其语句起始行，见 §14），按 `frozenset(line→tests)` 签名分组；同签名位点共享一个内容寻址选择目录与 baseline。冷通道的同签名组内再按 mutant 分片，`worker-reset/1` 目标不拆分（§14）。`fn` / `file` 只作显式校准和回退视图，`full` 只作显式全脸审计。
 - 显式 `--lines` 支持单行、连续区间与多段，先与实际位点求交并披露 `requested / hit / skipped_no_site`；`--mutation` 与 `--lines` 都使用选中行的测试并集，无映射位点在卡尺通道披露后公平执行。
 - budget 按**差分后 retry 数**计（截断保序，拒轮转）；位点数 > budget 强制披露 `total_sites`。
 - 自适应 timeout：baseline 永远实测（判定语义），timing store 历史 p90 只喂预算锚（缓存锚只抬下限）；`--timeout-factor` 可覆盖放大系数。
@@ -59,7 +59,7 @@
 - 落盘 `<root>/.qa-cache/gqt-mutation-resume-v2/<file-key>/`：manifest.json（per-file 索引层：schema/header hash/含位点 scope hash 表，收尾方单点写）+ `<stable-id>.json`（per-mutant 条目：verdict + 全签名五元组 + scope_hash + timeout_streak）。
 - tmp + `os.replace` 原子写；各 worker 各写各 id，无跨 worker 竞态；损坏/身份不符条目 = 拒收重跑，绝不脏合并。
 - timeout_streak：复用位点重判仍 timeout → +1；streak ≥ 2 → 独立 verdict `timeout_pinned`（永不并入 killed、不计 ok 门禁、持续可见）；任一后续 run 非超时 → 解除清零。毒 run 守卫：单 run timeout ≥50% 且 ≥5 条 → 本窗口 streak 挂起并披露。
-- `coverlink.py` 统一 prefilter 数据源：手动 `/1` store 已物理退役；默认行级选面把同一轮 `/6` 行事实按实际 `tests_glob` 投影成 `/2` 派生缓存，或在新鲜 map 上现场投影。`/2` 绑定映射内容与执行证据；源码、recipe、测试面或身份绑定漂移即失效，全部层不可用时回退不过滤，宁多跑不假阴性。
+- `coverlink.py` 统一 prefilter 数据源：手动 `/1` store 已物理退役；默认行级选面把同一轮 `/7` 行事实按实际 `tests_glob` 投影成 `/2` 派生缓存，或在新鲜 map 上现场投影。`/2` 绑定映射内容与执行证据；源码、recipe、测试面或身份绑定漂移即失效，全部层不可用时回退不过滤，宁多跑不假阴性。
 
 ## 3. 优化思想提炼（抽象层）
 
@@ -106,7 +106,7 @@ P5 常驻热 worker：scoped 单轮 GUT 均值 < 7s 成主流 / mutant 数 ≥20
 
 ## 7. SEE-1587 增量：行级主真值与同轮 Coverage Store
 
-- **行事实唯一主真值**：`test-attribution/6` 保存 per-test/per-script covered line sets、`line_to_tests` 反查与可插桩行面；file/function 边由行事实 + 源码 registry 派生，不再独立测量。同一轮插桩因此同时服务选面、CRAP 输入与 mutation prefilter，无需第二次 GUT。
+- **行事实唯一主真值**：`test-attribution/7` 保存 per-test/per-script covered line sets、`line_to_tests` 反查与可插桩行面；file/function 边由行事实 + 源码 registry 派生，不再独立测量。同一轮插桩因此同时服务选面、CRAP 输入与 mutation prefilter，无需第二次 GUT。
 - **模板与增量单源**：attribution prepcache algo 使用 `attr-line/1` 编码行级粒度，缓存读回连带 `block_map`；全量与增量共用 `_instrument_pair`。生产变更替换相关文件的行事实，测试变更按测试身份整体替换，派生视图与反查从合并结果重算。
 - **执行完整性先于空面结论**：无 bundle、零测试或零探针且非 vacuous 都不是有效真值；合法空面必须有探针点火或真实 vacuous 证据。auto 模式对失效产物重建，显式旧 schema 产物 fail-loud，不把工具链失效消费成零引用假绿。
 - **投影的身份边界**：`/2` 条目绑定 map schema、recipe pristine、目标文件 sha 与测试面摘要，另保留源码、tests_glob、binary/identity 校验。任一漂移只使该层失效并披露；所有层失效时不过滤，绝不把陈旧覆盖当成当前事实。

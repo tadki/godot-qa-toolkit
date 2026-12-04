@@ -77,36 +77,14 @@ def _continuation_ids(target: Path) -> dict[int, list[str]]:
 # G5 基线（模块夹具 cli 前捕获）：see1691_template 的建图 cli 在首个
 # 用例的协议窗内运行并写脏登记全局——逐用例还原必须落到窗外干净基线
 # （SEE-1695 §SPEC-017 第十三轮 CI 实证：还原到夹具内快照仍报 g5=8）。
+# 本文件的用例经进程内 run_mutation 会改写两条探针通道——登记的产品
+# 模块全局（runner._BASELINE_RED_MAP / _FACE_SCRIPT_BY_BASENAME）与
+# GQT_* 环境键：globals 通道由 _restore_registered_globals 按本基线逐
+# 用例还原，GQT_* 通道由 _see1691_case_gqt_env 逐条设/撤。
 _G5_BASELINE: dict = {}
-
-
-@pytest.fixture(autouse=True)
-def _restore_registered_globals():
-    """SEE-1695 §SPEC-017（CI order 门 G5 探针实证）：本文件的用例经
-    进程内 run_mutation 会改写两条探针通道——登记的产品模块全局
-    （runner._BASELINE_RED_MAP / _FACE_SCRIPT_BY_BASENAME）与 GQT_*
-    环境键。逐用例双通道快照/还原（GQT_* 经 tests/support 单源出口，
-    shard 进程自身的 GQT_GODOT_BIN/GQT_FORMS_GUT_DIR/GQT_ISOLATION_REPORT
-    按进入时值还原；模块 cli 前基线由 see1691_template 捕获，缺席时
-    退化进入快照）。"""
-    import importlib
-
-    from tests.support.real_godot import restore_gqt_env, snapshot_gqt_env
-    from tests.ci.isolation_probe import GLOBALS_REGISTRY
-
-    globals_snapshot = {}
-    for mod_name, attr in GLOBALS_REGISTRY:
-        mod = importlib.import_module(mod_name)
-        try:
-            globals_snapshot[(mod_name, attr)] = getattr(mod, attr)
-        except AttributeError:
-            globals_snapshot[(mod_name, attr)] = None
-    env_snapshot = snapshot_gqt_env()
-    yield
-    baseline = _G5_BASELINE or globals_snapshot
-    for (mod_name, attr), value in baseline.items():
-        setattr(importlib.import_module(mod_name), attr, value)
-    restore_gqt_env(env_snapshot)
+# X1：用例体开关契约（模块夹具填充；autouse 逐条设/撤）——显式模块级
+# 状态，不在模板对象上动态挂属性。
+_CASE_GQT_KEYS: dict = {}
 
 
 @pytest.fixture(scope="module")
@@ -173,15 +151,15 @@ def see1691_template(tmp_path_factory, request):
         template = build_real_project_template(
             root, godot_bin=real_godot,
             env=engine_subprocess_env(godot_bin=real_godot, home_root=root))
-        # X1：用例体开关契约随模板下发（autouse 逐条设/撤）
-        template.gqt_case_keys = {
+        # X1：用例体开关契约（autouse 逐条设/撤）
+        _CASE_GQT_KEYS.clear()
+        _CASE_GQT_KEYS.update({
             "GQT_ATTRIBUTION_MAP_MODE": "auto",
             "GQT_MUTATION_BASELINE_SOURCE": "map",
             "GQT_GODOT_BIN": real_godot,
             "GQT_AUTO_IMPORT": "1",
             "GQT_MUTATION_WORKER": "0",
-        }
-        template.g5_globals_baseline = dict(_G5_BASELINE)
+        })
         # X1 裁决 B：yield 之前还原——模块夹具不跨用例持有 GQT_* 键
         restore_gqt_env(env_snapshot)
         request.addfinalizer(template.release)
@@ -198,7 +176,7 @@ def _see1691_case_gqt_env(see1691_template):
     from tests.support.real_godot import restore_gqt_env, snapshot_gqt_env, \
         set_gqt_env
 
-    keys = see1691_template.gqt_case_keys
+    keys = _CASE_GQT_KEYS
     pre = snapshot_gqt_env()
     set_gqt_env(keys)
     yield
@@ -207,10 +185,12 @@ def _see1691_case_gqt_env(see1691_template):
 
 @pytest.fixture(autouse=True)
 def _restore_registered_globals(_see1691_case_gqt_env, see1691_template):
-    """G5（登记全局通道）：逐用例还原到模块 cli 前基线（随模板下发）。"""
+    """G5（登记全局通道）：逐用例还原到模块 cli 前基线（_G5_BASELINE，
+    由 see1691_template 在建图 cli 前捕获；GQT_* 通道由依赖的
+    _see1691_case_gqt_env 逐条设/撤）。"""
     import importlib
 
-    baseline = see1691_template.g5_globals_baseline
+    baseline = _G5_BASELINE
     for (mod_name, attr), value in baseline.items():
         setattr(importlib.import_module(mod_name), attr, value)
     yield
@@ -326,19 +306,9 @@ def test_lines_caliper_matches_default_and_reuses(real_proj):
     首跑一致。
 
     SEE-1695 §SPEC-017（CI order 门 G5 探针实证）：进程内 run_mutation
-    会写登记的产品模块全局（runner._FACE_SCRIPT_BY_BASENAME）——用例
-    结束前按 GLOBALS_REGISTRY 登记面快照还原（协议窗 before/after 闭合）。"""
-    import importlib
-
-    from tests.ci.isolation_probe import GLOBALS_REGISTRY
-
-    globals_baseline = {}
-    for mod_name, attr in GLOBALS_REGISTRY:
-        mod = importlib.import_module(mod_name)
-        try:
-            globals_baseline[(mod_name, attr)] = getattr(mod, attr)
-        except AttributeError:
-            globals_baseline[(mod_name, attr)] = None
+    会写登记的产品模块全局（runner._FACE_SCRIPT_BY_BASENAME）——协议窗
+    before/after 由 autouse 夹具 _restore_registered_globals 逐用例闭合
+    （原用例体内的手动快照/还原与之重复，已收敛）。"""
     proj = real_proj
     by_line = _continuation_ids(proj["target"])
     continuation_ids = set(
@@ -370,9 +340,6 @@ def test_lines_caliper_matches_default_and_reuses(real_proj):
     for sid in (s2.get("diff_skipped") or []):
         assert verdicts2[sid] == caliper_verdicts[sid], \
             f"reused verdict must match: {sid}"
-    # G5 闭合：登记全局回到用例前基线（快照还原，见函数头注）
-    for (mod_name, attr), value in globals_baseline.items():
-        setattr(importlib.import_module(mod_name), attr, value)
 
 
 @pytest.mark.real_godot

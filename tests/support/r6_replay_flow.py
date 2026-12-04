@@ -97,7 +97,15 @@ class CaseEnv:
     with 体内生效、退出**全量 environ 快照还原**（SEE-1695 §SPEC-017：
     进程内 cli.main 会写产品侧 GQT_* 开关且不止已知键——CI order 门
     G5 逐用例 env 探针实证 14 条泄漏；已知键表还原挡不住，必须快照）。
-    快车道与驱动脚本共用同一保护。"""
+    快车道与驱动脚本共用同一保护。
+
+    §SPEC-028（M5 hardener）：隔离目录建齐（home/tmp/xdg 三族）——
+    此前只设 env 不建目录，隔离只在子进程层成立。**已披露残留（本轮
+    实证）**：进程内 tempfile 跟随进程级缓存而非本 env（tempfile 首调
+    后缓存不再随 env 变化），且把缓存重算到本 env 会改变产品调用序
+    ——case_d 回放从 51 条接缝条目掉到 25 条（全消费守卫实证），录制
+    件按缓存回落行为冻结、重录不在本轮范围——故进程内残留维持披露，
+    子进程层（引擎腿）由目录建齐补全。"""
 
     def __init__(self, home_root: Path, godot_bin: str | None):
         self._home = home_root
@@ -113,7 +121,9 @@ class CaseEnv:
         for key, value in CASE_ENV_KEYS.items():
             self._set(key, value)
         self._set("GQT_AUTO_IMPORT", "0")
-        (self._home / "xdg" / "data").mkdir(parents=True, exist_ok=True)
+        for sub in (("home",), ("tmp",), ("xdg", "data"), ("xdg", "config"),
+                    ("xdg", "cache")):
+            (self._home.joinpath(*sub)).mkdir(parents=True, exist_ok=True)
         self._set("HOME", str(self._home / "home"))
         self._set("XDG_DATA_HOME", str(self._home / "xdg" / "data"))
         self._set("XDG_CONFIG_HOME", str(self._home / "xdg" / "config"))

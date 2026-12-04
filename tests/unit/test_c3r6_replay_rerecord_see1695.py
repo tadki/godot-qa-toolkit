@@ -51,9 +51,14 @@ def test_replay_tampered_template_snapshot_rejected():
 def test_replay_template_fingerprint_only_tamper_rejected():
     """判红规则②b（指纹分支独立咬合，M5 hardener）：改快照内容**并同步
     内容摘要**（内部自洽）时，语义指纹仍必须具名拒绝——只钉内容分支
-    会漏掉「改内容+改摘要、指纹未动」的自洽篡改形态。"""
+    会漏掉「改内容+改摘要、指纹未动」的自洽篡改形态。选点必须取参与
+    指纹的键（.godot 与 resume 台账、prewarm 证明被指纹跳过面豁免）。"""
     template = copy.deepcopy(flow.load_template_checked())
-    target_rel = sorted(template["template_snapshot"])[0]
+    skip_prefixes = (".godot/", ".qa-cache/gqt-mutation-resume-v2/")
+    skip_files = (".qa-cache/gqt-prewarm/proof.json",)
+    target_rel = next(
+        r for r in sorted(template["template_snapshot"])
+        if not r.startswith(skip_prefixes) and r not in skip_files)
     template["template_snapshot"][target_rel] += "\n-- injected --\n"
     template["snapshot_content_sha256"] = rs.snapshot_content_digest(
         template["template_snapshot"])

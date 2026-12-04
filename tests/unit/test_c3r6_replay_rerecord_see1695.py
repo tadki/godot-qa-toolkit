@@ -48,6 +48,20 @@ def test_replay_tampered_template_snapshot_rejected():
         rs.verify_template_state(template, "shared-template")
 
 
+def test_replay_template_fingerprint_only_tamper_rejected():
+    """判红规则②b（指纹分支独立咬合，M5 hardener）：改快照内容**并同步
+    内容摘要**（内部自洽）时，语义指纹仍必须具名拒绝——只钉内容分支
+    会漏掉「改内容+改摘要、指纹未动」的自洽篡改形态。"""
+    template = copy.deepcopy(flow.load_template_checked())
+    target_rel = sorted(template["template_snapshot"])[0]
+    template["template_snapshot"][target_rel] += "\n-- injected --\n"
+    template["snapshot_content_sha256"] = rs.snapshot_content_digest(
+        template["template_snapshot"])
+    with pytest.raises(RuntimeError,
+                       match="template_fingerprint mismatch"):
+        rs.verify_template_state(template, "shared-template")
+
+
 def test_replay_expired_provenance_named_by_comparison():
     """判红规则③（过期）：录制件 provenance 的引擎栈版本与重录不一致 →
     compare_recordings 必须具名点出漂移字段。注入：把存储侧 godot 版本

@@ -167,6 +167,32 @@ def test_registered_globals_baseline_survives_inplace_before_restore():
     runner._BASELINE_RED_MAP.discard("pin-baseline-dirty")
 
 
+def test_registered_globals_shared_baseline_not_aliased_across_contexts():
+    """共享基线不别名（M5 hardener）：重录夹具的多条用例共享同一
+    globals_baseline 字典、在同一进程里顺序进出上下文——还原端深拷贝
+    保证模块全局永不与基线持有同一对象；按引用回填时 case1 退出把基线
+    副本别名进全局，case2 体内原地修改即弄脏基线、还原恒写回脏态。"""
+    from godot_qa_toolkit.mutation import runner
+
+    from tests.support.r6_replay_flow import RegisteredGlobalsEnv
+
+    red_key = ("godot_qa_toolkit.mutation.runner", "_BASELINE_RED_MAP")
+    baseline = {red_key: set()}
+    red_before = set(runner._BASELINE_RED_MAP)
+    try:
+        with RegisteredGlobalsEnv(baseline):
+            runner._BASELINE_RED_MAP.add("pin-c1")
+        assert "pin-c1" not in baseline[red_key], baseline[red_key]
+        with RegisteredGlobalsEnv(baseline):
+            runner._BASELINE_RED_MAP.add("pin-c2")
+        assert runner._BASELINE_RED_MAP == red_before, \
+            runner._BASELINE_RED_MAP
+        assert "pin-c2" not in baseline[red_key], baseline[red_key]
+    finally:
+        runner._BASELINE_RED_MAP.clear()
+        runner._BASELINE_RED_MAP.update(red_before)
+
+
 def test_version_stub_answers_version_and_refuses_other_args(tmp_path):
     """回放版本 stub 契约（M5 hardener 加强面）：`--version` 保真回答
     录制身份；其余参数非零退出并 stderr 具名漏接缝——exit 0 空输出

@@ -6,14 +6,16 @@
 
     python3 tests/integration/record_c3r6_replay.py --case all
 
-逐 case 独立工作区（/tmp 下真拷贝、隔离 HOME/XDG/TMPDIR）；产出
-tests/unit/recordings/c3r6/<case>/manifest.json（含 provenance：Godot
-版本、GUT 版本、gqt 提交、生成命令）。生成过程零 commit、零 push。
+模板流程只走一次、三条用例共享（R4）；模板快照仓内只存一份
+（R5：`tests/unit/recordings/c3r6/template.json`）；每 case 产出
+`case_X/manifest.json`（不携带快照，语义摘要绑定模板指纹）。生成过程
+零 commit、零 push。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -25,9 +27,16 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO))
 
 from tests.support import r6_replay_flow as flow  # noqa: E402
+from tests.support import replay_seam as rs  # noqa: E402
 from tests.support.real_godot import engine_subprocess_env, require_real_godot  # noqa: E402
 
 CASES = ("case_b", "case_d", "case_e")
+
+
+def _write_json(path: Path, doc: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1),
+                    encoding="utf-8")
 
 
 def main() -> int:
@@ -40,31 +49,47 @@ def main() -> int:
     cases = list(CASES) if args.case == "all" else [args.case]
     out_root = Path(args.out)
 
-    for case in cases:
-        workspace = Path(tempfile.mkdtemp(
-            prefix=f"gqt-record-{case}-", dir=os.environ.get(
-                "GQT_REALMACHINE_TMP", tempfile.gettempdir())))
+    workspace = Path(tempfile.mkdtemp(
+        prefix="gqt-record-c3r6-",
+        dir=os.environ.get("GQT_REALMACHINE_TMP", tempfile.gettempdir())))
+    try:
+        env = engine_subprocess_env(
+            extra={"PYTHONPATH": str(REPO / "src"),
+                   "GQT_GODOT_BIN": godot},
+            home_root=workspace / "tpl-home")
+        proj, base, snapshot, tpl = flow.build_serial_template_state(
+            workspace, godot, env)
+        template_manifest = flow.build_template_manifest(
+            snapshot, str(proj), str(workspace))
+        template_manifest["provenance"] = {
+            **rs.capture_provenance(godot, flow.gut_addon_src()),
+            "generated_by": "python3 tests/integration/"
+                            "record_c3r6_replay.py --case all",
+        }
+        template_manifest = flow.finalize_template_manifest(template_manifest)
         try:
-            env = engine_subprocess_env(
-                extra={"PYTHONPATH": str(REPO / "src"),
-                       "GQT_GODOT_BIN": godot},
-                home_root=workspace / "tpl-home")
-            manifest = flow.build_case_recording(
-                case, workspace, godot, env,
-                generated_by=("python3 tests/integration/"
-                              "record_c3r6_replay.py "
-                              f"--case {case}"))
-            manifest = flow.finalize_manifest(manifest)
-            dest = flow.rs.write_recording(out_root / case, manifest)
-            data = manifest["case_data"]
-            print(f"[record] {case}: entries="
-                  f"{len(manifest['entries'])} digest="
-                  f"{manifest['semantic_digest'][:12]} base="
-                  f"{manifest['base_counts']} -> {dest}")
-            print(f"[record] {case} case_data={data}")
+            for case in cases:
+                manifest = flow.record_case_on_template(
+                    case, workspace, godot, proj, snapshot, base, tpl,
+                    generated_by="python3 tests/integration/"
+                                 "record_c3r6_replay.py "
+                                 f"--case {args.case}")
+                manifest = flow.finalize_manifest(manifest)
+                _write_json(out_root / case / "manifest.json", manifest)
+                print(f"[record] {case}: entries="
+                      f"{len(manifest['entries'])} digest="
+                      f"{manifest['semantic_digest'][:12]} base="
+                      f"{manifest['base_counts']}")
+                print(f"[record] {case} case_data={manifest['case_data']}")
         finally:
-            shutil.rmtree(workspace, ignore_errors=True)
-    return 0
+            tpl.release()
+        _write_json(out_root / "template.json", template_manifest)
+        print(f"[record] template: fingerprint entries="
+              f"{len(template_manifest['template_fingerprint'])} "
+              f"snapshot files={len(template_manifest['template_snapshot'])}")
+        return 0
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
 
 
 if __name__ == "__main__":

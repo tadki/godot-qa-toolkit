@@ -44,10 +44,13 @@ PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
               "addons/gut/gut.gd")
 
 _SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
-_SHADOW_ROOT_RE = re.compile(r"gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
-# 逐 run 随机命名的临时根：增量/分片 XDG（mkdtemp：run_uuid 前缀 + 随机
-# 后缀）与 per-process user:// 隔离根（make_user_dir）。
-_GQT_TMP_RE = re.compile(r"gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
+# 影子根/临时根是 mkdtemp 在**进程 TMPDIR**下随机命名的目录——录制机与
+# 回放机的 TMPDIR 前缀不同（R1 返修），归一化必须连同任意前置路径一起
+# 吞掉（仅替换随机名段会把录制机的临时目录前缀留在签名里）。
+_SHADOW_ROOT_RE = re.compile(
+    r"(?:[A-Za-z0-9_./~-]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
+_GQT_TMP_RE = re.compile(
+    r"(?:[A-Za-z0-9_./~-]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
@@ -58,9 +61,10 @@ def _sha256_text(text: str) -> str:
 
 
 def normalize_text(text: str, root: str, home: str) -> str:
-    """路径/时间归一：项目根/HOME 根换占位符；影子槽、影子根、增量与
-    分片临时根（逐 run 随机命名）、uuid4、GUT Run Summary 的墙钟行各自
-    换占位符——录制件与语义摘要因此跨机器、跨 run 稳定。"""
+    """路径/时间归一：项目根/HOME 根换占位符；影子槽、影子根、增量/
+    分片/user 隔离临时根（连同各自的临时目录前缀）换占位符；uuid4 与
+    GUT Run Summary 墙钟行各自换占位符——录制件与语义摘要因此跨机器、
+    跨临时目录、跨 HOME 稳定。"""
     text = text.replace(root, "{ROOT}").replace(home, "{HOME}")
     text = _SLOT_RE.sub("{SLOT}", text)
     text = _SHADOW_ROOT_RE.sub("{SHADOW}", text)
@@ -572,9 +576,46 @@ def load_recording(case_dir: Path) -> dict:
         encoding="utf-8"))
 
 
+def snapshot_content_digest(snapshot: dict) -> str:
+    """快照全文内容摘要（R3）：逐 (相对路径, 内容) 对的 sha256——快照里
+    任一文件任何字节被改都会具名暴露，与语义指纹（跨 run 可比面）互补。"""
+    payload = json.dumps(sorted(snapshot.items()), ensure_ascii=False,
+                         sort_keys=True)
+    return _sha256_text(payload)
+
+
+def verify_template_state(template: dict, name: str) -> None:
+    """模板态自检（R3，§SPEC-008）：从 template_snapshot 重算全文内容
+    摘要与语义指纹，两者都必须与声明一致——只改指纹或只改快照任一文件
+    都具名拒绝。"""
+    if template.get("schema") != REPLAY_SCHEMA:
+        raise RuntimeError(
+            f"replay template {name}: schema {template.get('schema')!r}"
+            f" != {REPLAY_SCHEMA!r}")
+    snapshot = template.get("template_snapshot") or {}
+    content = snapshot_content_digest(snapshot)
+    if content != template.get("snapshot_content_sha256"):
+        raise RuntimeError(
+            f"replay template {name}: snapshot_content_sha256 mismatch "
+            f"(declared={template.get('snapshot_content_sha256')!r} "
+            f"recomputed={content!r}) — 模板快照被篡改")
+    roots = template.get("normalize_roots") or {}
+    fingerprint = template_fingerprint(snapshot, roots.get("root", ""),
+                                       roots.get("home", ""))
+    if fingerprint != template.get("template_fingerprint"):
+        diff = [r for r in sorted(set(fingerprint) | set(
+                    template.get("template_fingerprint") or {}))
+                if fingerprint.get(r) != (template.get(
+                    "template_fingerprint") or {}).get(r)]
+        raise RuntimeError(
+            f"replay template {name}: template_fingerprint mismatch "
+            f"(recomputed vs declared differ at: {diff[:8]}) — 模板快照"
+            f"与语义指纹不一致（篡改或指纹过期）")
+
+
 def verify_manifest(manifest: dict, name: str) -> None:
-    """防篡改自检（§SPEC-008）：schema 与语义摘要逐项核对——内容被改而
-    摘要未同步（篡改）或跨 schema 携带即具名拒绝。"""
+    """用例件防篡改自检（§SPEC-008）：schema 与语义摘要逐项核对——内容
+    被改而摘要未同步（篡改）或跨 schema 携带即具名拒绝。"""
     if manifest.get("schema") != REPLAY_SCHEMA:
         raise RuntimeError(
             f"replay recording {name}: schema {manifest.get('schema')!r}"

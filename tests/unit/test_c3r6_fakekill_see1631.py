@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,10 +21,10 @@ from pathlib import Path
 import pytest
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
-    gut_addon_src as _find_gut,
     require_real_godot,
 )
-from tests.support.r6_replay_flow import load_recording_checked
+from tests.support.r6_replay_flow import build_case_project, \
+    load_recording_checked
 
 
 def _r6_replay_recording(case: str) -> dict:
@@ -105,51 +104,6 @@ def test_r8_child_env_isolated_from_leaked_switches():
     assert env2["GQT_GODOT_BIN"] == "/real/godot"
 
 
-def _build_project_files(proj: Path) -> None:
-    """Leader 式小夹具文件组装：目录型白名单（src/ + data/），单测试
-    目录 = 绿测脚本 + 恒红脚本 + 填充脚本。（不含引擎导入与基线
-    mutation；两者由模板工厂按 SEE-1684 A2/A5 单点执行。）"""
-    (proj / "src").mkdir(parents=True)
-    (proj / "data").mkdir()
-    (proj / "tests").mkdir()
-    (proj / "project.godot").write_text(
-        'config_version=5\n\n[application]\n\nconfig/name="r6"\n'
-        'config/features=PackedStringArray("4.6")\n')
-    (proj / "src" / "calc_sign.gd").write_text(
-        "extends RefCounted\nfunc sign(x: int) -> int:\n\tif x > 0:\n"
-        "\t\treturn 1\n\tif x < 0:\n\t\treturn -1\n\treturn 0\n\n"
-        "func gate(v: int) -> bool:\n\tif v >= 10:\n\t\treturn true\n"
-        "\treturn false\n")
-    (proj / "data" / "table.csv").write_text("k,v\n")
-    (proj / ".gqt-scope.json").write_text(json.dumps({
-        "production": {"include": [{"kind": "dir", "value": "src"},
-                                   {"kind": "dir", "value": "data"}]}}))
-    (proj / ".gutconfig.json").write_text(json.dumps(
-        {"dirs": ["res://tests"], "include_subdirs": True,
-         "prefix": "test_"}))
-    (proj / "tests" / "test_green.gd").write_text(
-        'extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
-        "func test_pos():\n\tassert_eq(C.new().sign(5), 1)\n"
-        "func test_neg():\n\tassert_eq(C.new().sign(-3), -1)\n"
-        "func test_zero():\n\tassert_eq(C.new().sign(0), 0)\n")
-    (proj / "tests" / "test_red_always.gd").write_text(
-        'extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
-        "func test_red_always():\n\tassert_eq(C.new().sign(7), 1)\n"
-        '\tfail_test("always red")\n')
-    for i in range(3):
-        (proj / "tests" / f"test_fill_{i:02d}.gd").write_text(
-            "extends GutTest\nfunc test_fill():\n\tassert_eq(1, 1)\n")
-    gut = _find_gut()
-    if gut is None:
-        raise RuntimeError(
-            "real GUT addon unavailable — 设 GQT_FORMS_GUT_DIR")
-    shutil.copytree(gut, proj / "addons" / "gut")
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
-    install_recipe(proj)
-    ensure_addon_metadata(proj)
-
-
 def _retarget_map_root(proj: Path) -> None:
     """克隆落点迁移（SEE-1684 原子化）：基线 map 记录的 project_root
     是模板路径，克隆后改写为克隆路径——纯路径迁移，不改任何判定
@@ -177,7 +131,7 @@ def r6_template(tmp_path_factory):
     if _here not in sys.path:
         sys.path.insert(0, _here)
     root = tmp_path_factory.mktemp("r6proj_tpl") / "proj"
-    _build_project_files(root)
+    build_case_project(root)
     from tests.support.real_godot import RealProjectTemplate, \
         engine_import_project
     tpl_home = tmp_path_factory.mktemp("r6home_tpl")

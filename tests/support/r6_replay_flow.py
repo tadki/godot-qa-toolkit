@@ -160,9 +160,9 @@ def _marked_of(err: str) -> str:
 # ────────────────────────── 项目小夹具（与 r6 模板同内容） ──────────────────────────
 
 def build_case_project(proj: Path) -> None:
-    """r6 Leader 式小夹具组装（与 test_c3r6_fakekill_see1631._build_project_files
-    同内容：目录型白名单 src/ + data/，绿测 + 恒红 + 填充脚本；引擎导入与
-    基线 mutation 不在此，由模板流程单点执行）。"""
+    """r6 Leader 式小夹具组装（单一出处：test_c3r6_fakekill_see1631 的
+    模板夹具与本录制流共用；目录型白名单 src/ + data/，绿测 + 恒红 +
+    填充脚本；引擎导入与基线 mutation 不在此，由模板流程单点执行）。"""
     gut = gut_addon_src()
     if gut is None:
         raise RuntimeError(

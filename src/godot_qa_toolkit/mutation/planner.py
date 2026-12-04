@@ -26,14 +26,20 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
                       project_root, tests_glob, binary_kind, resume2_store,
                       mutate_all, header_hash, scope_hashes,
                       attention: str | None = None,
-                      identity: dict | None = None):
+                      identity: dict | None = None,
+                      select_ids: "list[str] | None" = None,
+                      select_lines: "list[int] | None" = None):
     """SPEC-009 清点模式（零 GUT/零落盘）+ §SPEC-1420-18 差分计数预估
-    （manifest 在场时按 D4 矩阵估 retry 面，只读）。"""
+    （manifest 在场时按 D4 矩阵估 retry 面，只读）。
+
+    Doc 复核（§SPEC-004）：寻址口径与实跑 `_plan_selection` 同门——
+    `--mutation`（select_ids，含与 `--lines` 同传）强制重跑，估算不查差
+    分复用；`--lines` 行寻址在无失效因素时按 D4 矩阵复用。"""
     est_store = resume2_store if resume2_store is not None else \
         ResumeStoreV2(project_root, file_label, tests_glob,
                       binary_kind=binary_kind, identity=identity)
     old = est_store.load_manifest()
-    if old is not None and not mutate_all:
+    if old is not None and not mutate_all and select_ids is None:
         # 返修（Atlas Code Review MEDIUM-2）：dry-run 与实跑共用同一 killer
         # 证书校验口径——证书失效的重跑面必须进 retry_estimate，不得按
         # "零执行"误报（§SPEC-004 dry-run 与实跑一致）。

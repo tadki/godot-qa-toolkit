@@ -484,3 +484,53 @@ def test_summary_injects_site_fold_disclosure():
                                  "requested_jobs": 4,
                                  "test_selection": {}})
     assert "site_fold" not in s2
+
+
+# ------------------------------------------- 卡尺 CLI 报告投影（Doc 复核）
+
+
+def test_caliper_cli_report_discloses_folded_lines(tmp_path, monkeypatch):
+    """Doc 复核 §SPEC-001：卡尺 CLI（--lines 串行路径）经 `_core_caliper`
+    重建 selection_meta 后，实际报告的 test_selection 必须保留折叠映射
+    （不能只存在 Python API 返回值）；no_mapped_tests（不可归属负例具名）
+    披露保持。"""
+    from godot_qa_toolkit.mutation import runner as mutation_runner
+
+    proj, target = _project(tmp_path)
+    _write_map(proj, _map_doc(proj, target, {
+        4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"], 10: ["test_b.gd::t2"],
+    }))
+
+    def rec(root, timeout_s=60, tests_glob=None):
+        return (0, "pass [passed]")
+
+    monkeypatch.setattr(mutation_runner, "_run_gut_on_project", rec)
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    # 行 11：有位点（return 1 的 boundary）但映射无该行事实 → 不可归属
+    # 负例经 no_mapped_tests 具名；行 99 无位点 → skipped_no_site 披露
+    r = mutation_runner.run_mutation(
+        str(target), str(proj), budget=10, select_lines=[5, 6, 9, 11, 99],
+        reuse_coverage=False, select_mode="line")
+    sel = r["summary"]["test_selection"]
+    # 折叠映射随 CLI 报告透出（续行位点 → 语句起始行）
+    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel
+    # 不可归属负例（行 11：有位点、语句起始无行事实）保持具名
+    assert 11 in sel.get("no_mapped_tests", []), sel
+    assert r["summary"]["lines_selection"]["skipped_no_site"] == [99]
+
+
+def test_caliper_dry_run_report_discloses_folded_lines(tmp_path, monkeypatch):
+    """dry-run 预览与实跑同一 selection_meta 投影——折叠映射在 dry-run
+    报告同样在场（SEE-1691 §SPEC-002 dry-run 语义一致）。"""
+    from godot_qa_toolkit.mutation import runner as mutation_runner
+
+    proj, target = _project(tmp_path)
+    _write_map(proj, _map_doc(proj, target, {
+        4: ["test_a.gd::t1"], 8: ["test_a.gd::t1"], 10: ["test_b.gd::t2"],
+    }))
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    r = mutation_runner.run_mutation(
+        str(target), str(proj), budget=10, dry_run=True,
+        select_lines=[5, 6, 9], reuse_coverage=False, select_mode="line")
+    sel = r["summary"]["test_selection"]
+    assert sel.get("folded_lines") == {"5": 4, "6": 4, "9": 8}, sel

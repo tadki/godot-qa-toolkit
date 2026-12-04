@@ -16,7 +16,7 @@
 | L4 | 沙盒目录克隆 + 多进程 worker 池 | 隔离变异副作用 + 并行执行 | **SEE-1420 拒绝沙盒（内存注入）；SEE-1550 反转为 per-worker 隔离磁盘影子槽**（hardlink COW，无硬链接 FS 退真拷贝；`.godot` 整树实拷贝） | take_over_path 内存注入存在可达性缺口：启动前完成的 autoload / preload / 组合根装配继续持有旧 Script（KOL 23 autoload 实证，假 survived）；hardlink COW 把拷贝税压到被改写文件本身，槽归还断言保留「中断无残骸」性质 |
 | L5 | baseline 动态超时熔断 | 超时判定要随基线耗时自适应 | **采纳（小改）**：自适应上限 = `max(timeout, baseline×F+1)`，`--timeout-factor` 默认 2.0 只放大不收紧；**拒绝 UB 默认 10**（JVM 抖动所迫，gqt 域无此噪声） | 倍数是环境参数不是语义 |
 | L6 | Babashka 快启动 / no-mutate / 常驻热 worker | 削启动税 + 跳过不可变区域 | **no-mutate 采纳**（`# gqt: no-mutate` 函数级 + 行级）；**Babashka 不适用**（gqt 是 Python 常驻 CLI，无冷启动问题）；**常驻热 worker 拒绝本轮降 backlog**（Godot 引擎级状态泄漏风险，重启条件量化见定案 §五） | 快启动语义在 gqt 域不存在；热 worker 的假 verdict 代价不对称 |
-| L7 | `--mutation` / `--lines` 单点重跑 | 秒级复核单个位点 | **采纳并扩展**：稳定 id 或行号规格（单行/区间/多段）选中位点，使用选中行的测试集合并集；1 baseline + N selected，绕过差分复用与 coverage 前置过滤（防假阴性的公平抽查通道） | 卡尺只收窄位点与测试面，不改变 kill 判定 |
+| L7 | `--mutation` / `--lines` 单点重跑 | 秒级复核单个位点 | **采纳并扩展**：稳定 id 或行号规格（单行/区间/多段）选中位点，使用选中行的测试集合并集；1 baseline + N selected，绕过 coverage 前置过滤。与差分复用的关系分两种（SEE-1691，§14）：`--mutation` 单 id 强制新执行，是防假阴性的公平抽查通道；`--lines` / `file#lines` 行寻址在无失效因素时复用 v2 条目 | 卡尺只收窄位点与测试面，不改变 kill 判定 |
 
 ## 2. gqt Mutation 架构：五阶段流水线
 
@@ -37,11 +37,11 @@
 ### ② 差分引擎 — `diffengine.py`（读 `resume2.py` 落盘）
 
 - manifest 在场即差分（默认开启），跳过规则：未改 scope 且上次 killed/suspect/invalid_mutant → 复用；survived / timeout / timeout_pinned / run_error → **永远重跑**；scope hash 变更 → 该 scope 全跑；header hash 变更 → 全文件全跑；hash 全同 → 零执行速断。
-- `--mutate-all` 是唯一显式退路；被跳过位点逐条 id 披露 `diff_skipped`。
+- `--mutate-all` 是唯一显式退路；被跳过位点逐条 id 披露 `diff_skipped`。寻址面与差分的关系分两种（SEE-1691，§14）：`--mutation` 单 id 强制新执行；`--lines` / `file#lines` 行寻址与串行路径共用同一判定面与 killer 证书校验，无失效因素即复用。
 
 ### ③ 预算规划与行级选面 — `planner.py` / `truth_select.py`（+ timing store 协商）
 
-- 默认 `--select line`：从 `/6` map 的 `line_to_tests` 与 `script_to_lines` 取得每个位点所在行的测试脚本集，按 `frozenset(line→tests)` 签名分组；同签名位点共享一个内容寻址选择目录与 baseline。`fn` / `file` 只作显式校准和回退视图，`full` 只作显式全脸审计。
+- 默认 `--select line`：从 `/6` map 的 `line_to_tests` 与 `script_to_lines` 取得每个位点所在行的测试脚本集（续行位点先折叠到其语句起始行，见 §14），按 `frozenset(line→tests)` 签名分组；同签名位点共享一个内容寻址选择目录与 baseline。冷通道的同签名组内再按 mutant 分片，`worker-reset/1` 目标不拆分（§14）。`fn` / `file` 只作显式校准和回退视图，`full` 只作显式全脸审计。
 - 显式 `--lines` 支持单行、连续区间与多段，先与实际位点求交并披露 `requested / hit / skipped_no_site`；`--mutation` 与 `--lines` 都使用选中行的测试并集，无映射位点在卡尺通道披露后公平执行。
 - budget 按**差分后 retry 数**计（截断保序，拒轮转）；位点数 > budget 强制披露 `total_sites`。
 - 自适应 timeout：baseline 永远实测（判定语义），timing store 历史 p90 只喂预算锚（缓存锚只抬下限）；`--timeout-factor` 可覆盖放大系数。
@@ -65,7 +65,7 @@
 
 1. **哈希换算力**：用 SHA（scope 级 + header 级）把"要不要跑"变成 O(1) 判定——算力买断执行力。差分的正确性不在哈希本身而在**跳过规则的白名单**：只有"可证明不受影响"的位点才允许跳过。
 2. **差分保真（宁重跑不假绿）**：加速必须以不产生假绿为前提。survived / timeout / timeout_pinned / run_error 永不缓存信任——缓存只加速"已证明的杀死"，从不加速"未证明的存活"。红线优先于任何性能收益。
-3. **卡尺闭环**：稳定 id 与行规格是差分体系的"卡尺"——补测迭代里 survivor → 补断言 → `--mutation <id>` 复核，或用 `--lines 10-20,30` 一次覆盖多个改动段；选中位点使用对应行的测试并集，把验证成本收敛到实际改动面。它同时是差分与覆盖率过滤的防假阴性抽查通道（无映射位点也可公平执行）。
+3. **卡尺闭环**：稳定 id 与行规格是差分体系的"卡尺"——补测迭代里 survivor → 补断言 → `--mutation <id>` 复核，或用 `--lines 10-20,30` 一次覆盖多个改动段；选中位点使用对应行的测试并集，把验证成本收敛到实际改动面。两种卡尺都是覆盖率过滤的防假阴性抽查通道（无映射位点也可公平执行）；对差分复用只有 `--mutation <id>` 仍是抽查通道——它恒强制新执行，而 `--lines` 行寻址在无失效因素时复用已判定的 v2 条目（§14）。
 4. **质量不降的显式化**：每一次跳过都必须留下机器可查的痕迹——`diff_skipped` 逐条 id、`untouched_ranges` 行号区间、`uncovered` 独立 verdict、verdict 全签名五元组防 id 漂移、timeout_pinned 永不洗白进 killed。**信息不披露 = 优化不合法**。
 5. **机制适配性（语义 vs 机制分离）**：UB 的沙盒克隆、Babashka 启动器、JVM timeout×10 都是各自生态约束的产物；gqt 的磁盘影子注入（SEE-1550 起；更早的内存注入被可达性缺口证伪）、常驻 CLI、自适应 ×2 是 GDScript/GUT 域的同语义重造。跨体系移植时先问"这是问题还是解法"——问题可移植，解法未必。
 6. **预算协商与负面清单**：配置参数（警告阈值、超时系数）是每 run 的执行策略，不是 verdict 的身份成分——凡不改变"这个 mutant 是否已死"判断的东西绝不进缓存 key，否则调一次配置全库重跑。
@@ -251,3 +251,16 @@ Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，�
 | 常驻接缝命名空间 | `mutation/worker_channel.py` 导入时经 `bind_channel_namespace` 主动注册自己；`gutexec.resident` 读 `time` / `subprocess` / `GlobalGodotGate` 时经它解析，钉在 `worker_channel.*` 上的补丁继续生效。没有注册方时回落叶包自己的权威对象 |
 
 `mutation.inject` 与 `mutation.godot_gate` 合一是已知兼容面（Code Review 复核登记：当前没有消费者依赖两者相互独立），后续不要新增依赖这层别名关系的交叉补丁。
+
+## 14. SEE-1691 增量：续行位点归属、冷通道同组分片与行寻址复用
+
+本节记录三项只改可达性与吞吐、不改判定语义的增量，以及一条测量范围的边界。接口契约见 [contract.md](contract.md) §4.3 与 §13.9。被取代的说法（§1 L7、§2 ② 与 §3.3 的「卡尺绕过差分复用」）已在原处改正；§7「行级只改变 chunk 的测试集合签名」自此不再完整——冷通道的行级分组还改变 chunk 的粒度。提速幅度随目标形态与位点规模而变，本文不给估算。
+
+- **续行位点在消费侧折叠**：行级覆盖按语句起始行记录，变异位点却可以落在多行语句的续行上（多行字典、调用参数、跨行布尔条件）。这类位点按自己的行号在 `line_to_tests` / `script_to_lines` 里查不到，默认路径于是恒判 `uncovered`——不是测试没覆盖，而是比对的两侧不在同一个行号空间。定案是折叠消费侧、不展开语句覆盖：默认行级分组、coverage 前置过滤与卡尺的行级测试面三处，取行事实之前先把位点行折叠到所在语句的起始行。重建地图解决不了这件事——全量与增量建图用的是同一份插桩，行事实的键不会变。原则同 §11「身份口径统一」：按行比对的两侧必须取自同一命名空间。
+- **折叠目标与插桩同源**：只有插桩会为其产出行事实的语句才参与折叠（`registry.lines` 的可执行语句面），嵌套时取最内层包含该行的语句，保证折叠后的行在地图里可查。插桩、地图 schema、行事实与 CRAP 覆盖口径都不变；stable id 与全签名五元组保留原位点行列，resume key 不随之改变。取舍同 §5「身份的每一维只在它真实影响该事实时才进入键」：折叠是查表手段，不是新的身份维度。
+- **归属不了就具名**：不在任何可执行语句 span 内的行保持既有的无映射语义——默认路径按 `uncovered` 标记、不执行，卡尺照常执行并披露 `no_mapped_tests`——不静默判 covered，也不静默丢弃。默认行级编排路径以 `summary.site_fold = {folded_lines, unattributable_lines}` 披露折叠映射（只列非恒等项）与不可归属行；读不到源文件时折叠退化为恒等并在 stderr 具名。卡尺路径的 CLI summary 不带 `site_fold`，折叠映射只出现在 `truth_select.resolve_line_group_selection` 的返回值里。
+- **冷通道同组按 mutant 分片**：行级选面按测试集签名分组，一组一个 chunk，有效并发因此被签名组数钳住——单签名组的目标恒串行。SEE-1691 起冷通道（`cold-shadow/1`；身份包未解析时按冷语义处理）的组内按 mutant 均分切片，片数 = `min(有效 jobs, 组内位点数)`；分片继承组的 glob、allowlist、store 键与身份包，位点零重叠，per-id 条目写无竞态（§2 ⑤）。`worker-reset/1` 目标不拆分：常驻会话在一个进程内逐腿执行，拆组只会改变它的调度。autoload / 场景链目标恒走冷通道是 SEE-1550 的安全门（§8「路由判据域」），分片只让冷通道内部并行，不放宽路由与 worker 资格。卡尺路径仍是串行单任务，不受 `--jobs` 影响。
+- **只动吞吐，不动判定**：分片不改变 kill 判定（失败名差集）、判定基线与复用规则；同一批位点在不同 jobs 下 verdict 逐 id 一致。原则同 §3.2——加速以不产生假绿为前提，这里更进一步：调度变了，任何位点的 verdict 都不能变。
+- **`jobs` 与 `chunk_slices` 分列**：`jobs` 是真实有效并发（`min(请求 jobs, chunk 数)`，多文件信封与逐文件 summary 同口径）；`chunk_slices` 是组内分片后的总片数，可以超过进程池的 worker 数，多出的片排队。`jobs_limit_reason` 只在可调度单元数小于请求 jobs 时披露：单元数等于签名组数时为 `selection_groups`，组内分片后按位点数钳制时为 `mutation_sites`。这是 §3.4「信息不披露 = 优化不合法」在调度上的落点——不拿片数冒充并发。
+- **行寻址走差分，单 id 强制重跑**：`--lines` 与紧凑地址 `<file>.gd#<lines>` 在 v2 manifest 在场且未带 `--mutate-all` 时，与串行路径共用同一 `plan_diff` 和同一 killer 证书校验；复用位点逐条 id 披露 `diff_skipped`，header / scope / 完整签名 / killer 证书任一失效即重跑。`--mutation <id>` 保持强制新执行，与 `--lines` 同传时同样重跑。两种卡尺都仍绕过 coverage 前置过滤。取舍同 §3 的「哈希换算力」与「差分保真」：已有结论的位点不重跑，未证明的存活永不缓存；单 id 复核的意义就是重新执行，所以它不进差分。dry-run 的差分预估与实跑共用同一证书校验，`--lines` 的预估重跑面与实跑一致；`--mutation` 的 dry-run 仍按差分口径计数，不反映实跑的强制新执行（该 id 留有证书有效的 killed 条目时 `executed_estimate` 可为 0）。
+- **生产范围门不是插桩耐受问题**：`measure risk` 的测量宇宙是范围规则判定的生产 `.gd`。项目的 Gherkin 验收适配层（`addons/gqt_gherkin/` 下的 harness、validator 等）是验收规格与测试适配代码，不是生产代码，不进生产 CRAP；传入即被范围预检拒绝（契约见 [contract.md](contract.md) §13.9）。`--intolerant-tests` 处理的是测试身份的插桩失败门控与覆盖盲点披露，不是源文件范围排除，不能用来绕过这道门。原则同 §12「不可定位的变更具名失败，不猜失效面」：目标选错了就让调用方改目标，不给工具加绕路。

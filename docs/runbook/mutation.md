@@ -114,7 +114,9 @@ gqt mutation src/save/save_manager.gd --project-root . --select fn
 # Explicit test subset (user takes over; disclosed as explicit_tests)
 gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
 
-# Count sites only; caliper reruns bypass diff reuse and the prefilter.
+# Count sites only. Calipers keep the coverage prefilter off: a stable-id
+# caliper (--mutation) always executes fresh, a line caliper (--lines)
+# reuses settled verdicts just like the default path.
 # --lines accepts one line, a range, or comma-separated segments.
 gqt mutation src/save/save_manager.gd --project-root . --dry-run
 gqt mutation src/save/save_manager.gd --project-root . \
@@ -136,10 +138,48 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
 ## Selection semantics
 
 - `line` (default): each mutant is associated with the tests that executed its
-  source line. Sites whose `frozenset(line→tests)` signatures match share one
-  materialized test glob and one baseline; grouping is by distinct test set, not
-  mechanically by line. Sites with no mapped tests are disclosed as `uncovered`
-  and do not execute on this default path.
+  source line — a site on a continuation line uses its statement's first line
+  (see the next bullet). Sites whose `frozenset(line→tests)` signatures match
+  share one materialized test glob and one baseline; grouping is by distinct
+  test set, not mechanically by line. Sites with no mapped tests are disclosed
+  as `uncovered` and do not execute on this default path.
+- Continuation-line folding (SEE-1691): instrumentation records line facts at
+  **statement start lines**, while a mutation site can sit inside a multi-line
+  statement (a multi-line dict, a call's argument list, a boolean condition).
+  The default line selection, the coverage prefilter and the caliper test face
+  all fold the site's line to its statement's first line before reading line
+  facts — without the fold those sites were permanently judged `uncovered` and
+  never executed, and rebuilding the map cannot help because both build paths
+  use the same instrumentation. The fold target is the same executable statement
+  surface the instrumentation uses (innermost enclosing statement). Stable ids
+  and the original line/column signature are unchanged, as are the map schema,
+  the line facts and the CRAP coverage semantics. The default orchestration path
+  discloses `summary.site_fold = {folded_lines, unattributable_lines}`:
+  `folded_lines` maps the site's own line to the statement start line and lists
+  only non-identity entries, `unattributable_lines` names lines inside no
+  executable statement. Such lines keep the no-mapped semantics (`uncovered` on
+  the default path, executed and disclosed as `no_mapped_tests` on calipers) —
+  never silently treated as covered, never silently dropped. An unreadable
+  source file degrades the fold to identity with a named stderr note. Caliper
+  reports do not carry `site_fold`: on that path the fold mapping is only
+  returned by `truth_select.resolve_line_group_selection` as `folded_lines`.
+- Cold-channel in-group slicing (SEE-1691): line selection groups one chunk per
+  test-set signature, so effective concurrency used to be capped by the number of
+  signature groups. Cold-channel targets (`cold-shadow/1`; an unresolved identity
+  counts as cold) now split each group by mutant into
+  `min(effective jobs, sites in group)` slices that inherit the group's glob,
+  allowlist, store key and identity, with non-overlapping site sets.
+  `worker-reset/1` targets keep one chunk per group — the resident worker's
+  per-leg scheduling is untouched, and autoload / scene-held routing and worker
+  eligibility are unchanged. Verdicts are identical per id across `--jobs`
+  values; the kill difference set, the verdict baseline and the reuse rules do
+  not move. Calipers stay serial single-task runs and ignore `--jobs`.
+  Disclosure: `chunk_slices` is the file's total slice count (slices may exceed
+  the pool size and queue), `jobs` is the effective concurrency
+  (`min(requested jobs, chunk count)`); `jobs_limit_reason` appears only when the
+  schedulable unit count is below the requested jobs — `selection_groups` when
+  that count equals the signature groups, `mutation_sites` when in-group slicing
+  makes the site count the cap.
 - Test-level filtering is ON by default for controlled line faces: `tests_allow`
   contains only exact `line_to_tests` identities plus whole-script entries for
   `script_to_lines` lanes. Sparse lines do **not** widen to function/file test
@@ -151,9 +191,19 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   fallback when the function is absent; `file` uses the file's derived test set.
 - Calipers: `--lines` intersects requested lines with actual sites and reports
   `requested / hit / skipped_no_site`; an entirely site-less request fails loud.
-  `--lines` and `--mutation` use the union of the selected lines' test sets.
-  A selected site with no mapped tests still executes and discloses
-  `no_mapped_tests`, preserving the fair rerun channel.
+  `--lines` and `--mutation` use the union of the selected lines' test sets
+  (statement-start-line folding included). A selected site with no mapped tests
+  still executes and discloses `no_mapped_tests`, preserving the fair rerun
+  channel. Both calipers skip the coverage prefilter. They differ on diff
+  reuse (SEE-1691): `--mutation <stable-id>` always executes its site fresh,
+  even when `--lines` is passed alongside; `--lines` (and the compact
+  `<file>.gd#<lines>` address) reuses settled v2 entries through the same
+  `plan_diff` and killer-certificate validation as the default path whenever a
+  v2 manifest exists and `--mutate-all` is not set — reused ids are listed in
+  `diff_skipped` (present, possibly empty, whenever reuse is evaluated; absent
+  without a manifest or with `--mutate-all`) and `executed` counts the sites
+  actually rerun. A changed header, scope, full signature or killer certificate
+  reruns that site.
 - Freshness: the map must match the current recipe, target-file sha256 and test
   face, and contain execution-integrity evidence. Zero tests or no probe
   evidence is not a valid empty map. Preparation renews a missing, stale, or
@@ -173,9 +223,11 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   leg.
 - `summary.selection_mode` is the **effective** face, one of `line` / `fn` /
   `file` / `full` / `lines` / `mutation` / `explicit_tests` (caliper beats
-  explicit `--tests`, which beats `--select`). When line/fn slicing is capped
-  by the signature-group count, the report sets `jobs_limit_reason=
-  selection_groups` and `jobs=selection_groups`.
+  explicit `--tests`, which beats `--select`). When the schedulable unit count
+  of line/fn slicing is below the requested jobs, the report sets
+  `jobs_limit_reason` and `jobs` to that count: `selection_groups` when the
+  units are the signature groups, `mutation_sites` when cold-channel in-group
+  slicing makes the site count the cap (SEE-1691).
 - Zero references: a fresh mapping that says no test touches the target is a
   terminal short-circuit (`summary.zero_ref_short_circuit=true`, zero
   execution, `ok=true` disclosure) — not a full-suite fallback. The no-sites
@@ -285,7 +337,16 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   `untouched_ranges`, `diff_skipped`, `total_sites`, `attention`,
   `coverage_prefilter`, `lines_selection`, `selection_mode`, `selection_groups`,
   `jobs_limit_reason`, `test_selection`, `attribution`,
-  `zero_ref_short_circuit`, `short_circuit_reason`.
+  `zero_ref_short_circuit`, `short_circuit_reason`, `site_fold`,
+  `chunk_slices`.
+- Scheduling and fold keys (SEE-1691): `jobs` is the effective concurrency —
+  `min(requested jobs, chunk count)` for a file, `min(requested jobs, total
+  chunks)` on the multi-file envelope — while `chunk_slices` is the file's
+  total slice count after cold-channel in-group splitting (present on the
+  default line orchestration path; it can exceed the pool size). `site_fold`
+  carries `folded_lines` and `unattributable_lines` for continuation-line
+  folding on the same path. In a `--lines` run, reused ids show up in the
+  existing `diff_skipped` key.
 - Differential-reuse certificate keys (SEE-1667 R-BUG-3): `resumed` is the
   number of reused entries; `killed_by_certificates` is a list of
   `{id, killed_by}` and includes certificates brought back by reused killed
@@ -485,9 +546,15 @@ Without the flag, `summary.intolerant_tests` and the stderr line are absent.
   `killed_cert_omitted` exposes killed records still lacking a certificate.
 - `# gqt: no-mutate` filters sites (on or directly above a top-level `func` =
   function-level, anywhere else = line-level).
-- Caliper reruns (`--mutation` / `--lines`) bypass diff reuse and the prefilter
-  — the fair spot-check channel against false negatives. They still use the
-  selected lines' runtime test sets unless `--tests` explicitly takes over.
+- Caliper reruns (`--mutation` / `--lines`) bypass the coverage prefilter. They
+  differ on diff reuse (SEE-1691): a stable-id rerun (`--mutation`) also
+  bypasses it and always executes fresh — the fair spot-check channel against
+  false negatives, even when `--lines` is passed alongside. A line rerun
+  (`--lines`, or the compact `<file>.gd#<lines>` address) goes through the same
+  differential resume as the default path and discloses reused ids as
+  `diff_skipped`; `--mutate-all` still forces full execution there. Both still
+  use the selected lines' runtime test sets unless `--tests` explicitly takes
+  over.
 
 ## Opt-in acceleration and host waits
 
@@ -529,13 +596,13 @@ Without the flag, `summary.intolerant_tests` and the stderr line are absent.
 | `--project-root <root>` | discover from target/CWD | Project root containing `addons/gut/`; explicit value wins and invalid values fail loud |
 | `--budget <n>` | 50 | Max mutants (must be ≥1); with diff reuse present, counted on the post-diff retry set (order-preserving truncation). Zero or negative values are usage errors: exit `2`, readable stderr, no stdout JSON |
 | `--timeout <s>` | 600 | Single GUT wall-clock limit (must be ≥1); default equals the budget cap so autoload-scale file-union faces (~77s measured on KOL) no longer trip the cold-source baseline-snapshot timeout and its documented serial downgrade (the default map source runs no baseline). Zero or negative values are usage errors: exit `2`, no stdout JSON. The value also sets the resident worker's directory-face host cap: cap = `leg timeout − max(5s, 10%)`, leg timeout = `max(60, adaptive_timeout_s)` (540s by default); a leg over that cap is a named `timeout` (SEE-1674 §SPEC-021) |
-| `--dry-run` | off | Run the static plan only; zero GUT, map renewal, import or census unless `--check-baseline` explicitly requests the one read-only baseline leg. The plan response carries `problems[]` (severity/code/evidence/fix per finding) and `estimated_costs`, plus the diff-estimate, `execution_plan` / `execution_plan_meta` views. A missing or stale attribution map does not block the dry-run: the response is `ok=true` with `selection_mode=plan_only` and the plan's `problems[]` records `attribution_map_missing_or_stale` as a warning. A missing explicit single-file target is rejected before the plan-only early return with the same named `mutation target not found` and exit `1` as a real run. No derived target still returns the plan as `ok=false` / exit `1` with `summary.error="plan_blocked"` and the named cause in `summary.plan.problems[]` / `failures[]`. Error-class problems abort as `plan_blocked`. Existing selection fail-loud semantics still apply when a usable map is present and `--dry-run` is asked to enumerate sites. Caliper addressing is applied before estimation, so `mutants` / `executed_estimate` equal the selected site count; an entirely site-less `--lines` request or stale `--mutation` id fails with the same named error as a real run |
+| `--dry-run` | off | Run the static plan only; zero GUT, map renewal, import or census unless `--check-baseline` explicitly requests the one read-only baseline leg. The plan response carries `problems[]` (severity/code/evidence/fix per finding) and `estimated_costs`, plus the diff-estimate, `execution_plan` / `execution_plan_meta` views. A missing or stale attribution map does not block the dry-run: the response is `ok=true` with `selection_mode=plan_only` and the plan's `problems[]` records `attribution_map_missing_or_stale` as a warning. A missing explicit single-file target is rejected before the plan-only early return with the same named `mutation target not found` and exit `1` as a real run. No derived target still returns the plan as `ok=false` / exit `1` with `summary.error="plan_blocked"` and the named cause in `summary.plan.problems[]` / `failures[]`. Error-class problems abort as `plan_blocked`. Existing selection fail-loud semantics still apply when a usable map is present and `--dry-run` is asked to enumerate sites. Caliper addressing is applied before estimation, so `mutants` equals the selected site count. The diff estimate uses the same killer-certificate validation as a real run: `retry_estimate` equals the sites the shared diff rules would rerun and `executed_estimate` caps that count at the budget, so for `--lines` the estimated retry face matches a real run. A `--mutation` dry-run still counts by diff while the real run always executes its site fresh — with a valid killed entry stored for that id the estimate can read `executed_estimate: 0`. An entirely site-less `--lines` request or stale `--mutation` id fails with the same named error as a real run |
 | `--check-baseline` | off (`not_checked`) | In dry-run/plan-only form, run one uninstrumented baseline GUT and disclose `summary.static_preconditions.baseline_health`; without this flag no baseline leg runs |
 | `--auto-prepare` | off | Automatically prepare the P1 prepare-blockers the tool can build itself (the import cache). The attribution map is renewed by preparation regardless of this flag; without it a remaining blocker stops the run as `prepare_required` |
 | `--intolerant-tests <path>` | omitted | JSON declaring instrumentation-intolerant tests and coverage limitations; auto-build interruption reports provide a ready-to-save object-form draft. Also readable from `GQT_MEASUREMENT_INTOLERANT_TESTS`. Validated at entry in every form, including dry-run; stdout adds `summary.intolerant_tests={declared, effective, reason}` and stderr repeats the same disclosure |
 | `--fail-on-red-baseline` | off | Fail fast on a red baseline; shares the same abort channel as `--break-on-baseline-failure`. Under the default map source the red set is the map's red entries and no baseline run is spent; only `GQT_MUTATION_BASELINE_SOURCE=cold` measures an uninstrumented baseline |
 | `--tests <res://glob>` | omitted = line-primary truth-map selection | Explicit test subset; takes over from the mapping, discloses `explicit_tests`, and bypasses the P1 prepare gate. Under the default map source the verdict baseline still comes from the map, so preparation renews it first; only `GQT_MUTATION_BASELINE_SOURCE=cold` leaves the map alone. A missing glob is rejected during plan as `tests_glob_target_missing`, before any GUT leg |
-| `--jobs <n>` | `max(2, cpu//2)` | Worker pool size (must be ≥1) for per-file AND per-mutant slicing; `--jobs 1` forces the serial file-union boundary; sites ≤ jobs falls back to serial automatically. Single-file output stays flat for every `--jobs` value. Zero or negative values are usage errors: exit `2`, no stdout JSON |
+| `--jobs <n>` | `max(2, cpu//2)` | Worker pool size (must be ≥1) for per-file AND per-mutant slicing; `--jobs 1` forces the serial file-union boundary; sites ≤ jobs falls back to serial automatically. Cold-channel line groups are sliced by mutant (`min(effective jobs, sites in group)`), `worker-reset/1` targets keep one chunk per group (SEE-1691). The report's `jobs` is the effective concurrency and `chunk_slices` the total slice count. Single-file output stays flat for every `--jobs` value. Zero or negative values are usage errors: exit `2`, no stdout JSON |
 | `--resume` | **retired** (SEE-1594 A13) | Removed: differential reuse is automatic whenever a v2 manifest exists |
 | `--select {line,fn,file,full}` | `line` | line = test-set signature groups; fn/file = explicit calibration/fallback views; full = explicit full-face audit. The reported `selection_mode` also uses `lines` / `mutation` for calipers and `explicit_tests` when `--tests` takes over |
 | `--attribution-map <path>` | **retired** | Removed: the map is unique per project at `.qa-cache/attribution-map.json` and no flag selects another file; passing it is an argparse usage error (exit `2`, no stdout JSON) |
@@ -544,9 +611,9 @@ Without the flag, `summary.intolerant_tests` and the stderr line are absent.
 | `--timeout-factor <f>` | 2.0 | Adaptive per-mutant timeout = `max(timeout, baseline×f+1)`; only widened, never tightened. With a map-sourced baseline the snapshot's elapsed is `0.0`, so the anchor falls back to `--timeout` (`adaptive_timeout_s = timeout`) |
 | `--no-kill-bail` | off (bail ON) | SEE-1606 P3, aligns with Stryker `disableBail`: with bail on, a mutant's selection face runs the selection face in script order inside ONE engine process in chunks of 32 scripts (cold one-shot direct-drive host for materialized selection dirs / single-script faces; in-session sequencing for the resident worker) and stops after the first chunk containing a failure NEW vs baseline — killing legs save the remaining chunks (≤31-script overshoot bound; chunking chosen by measurement: per-script calls made a 286-script survivor leg 2.69× slower, C=32 gives 0.81×) (`GQT_KILL_BAIL scripts=k/n new_fail=<test>`); verdicts unchanged (difference-set semantics). Unsupported faces (explicit `--tests` dir / `--select full`), missing real `gut.gd`, flag or env `GQT_MUTATION_KILL_BAIL=0` disable bail with named `kill_bail_face` / `kill_bail_disabled_by` disclosure — never a silent fallback |
 | `--break-on-baseline-failure` | off | SEE-1606 P2 + P2-R1: when off (default) baseline-red tests are **physically skipped** from every mutant execution face at test granularity (removed from the GUT collector inside controlled hosts, matched by script identity + test name (same-named green tests in other scripts keep running and keep killing — no false survivors); marker `GQT_SKIP_RED marked=k requested=n names=…`, `summary.baseline_skip`, per-verdict `skip_red`; red names absent from the run stream = machine evidence of not-called). With skip active an empty diff is a genuine survive (suspect suppressed). Cold-legacy faces (explicit `--tests` dir / `--select full` / missing real `gut.gd`) cannot per-test filter: a dirty baseline aborts fail-loud (`baseline_skip_unsupported` + suggested action). When on, a dirty baseline aborts before any mutant GUT. Under the default map source the dirty baseline and its failing names come from the map's `test_verdicts` (red entries), so the abort spends no baseline run |
-| `--mutate-all` | off | Force full execution (the only escape from diff reuse) |
-| `--mutation <file>#<scope_id>#<n>` | omitted | Single-site caliper (single file): fresh execution using that site's line-level tests; bypasses diff reuse and prefilter |
-| `--lines <spec>` | omitted | Single line `42`, range `10-20`, or multi-segment `10-20,30,35-40`; intersects actual sites, discloses no-site lines, and uses the selected lines' test union. A malformed spec is a usage error (exit `2`, no stdout JSON); a valid spec with zero sites fails with exit `1`, including dry-run |
+| `--mutate-all` | off | Force full execution of every selected site — the escape from diff reuse for a whole selection, on default, `--lines` and `file#lines` runs alike (`--mutation <id>` forces fresh execution for its single site by itself) |
+| `--mutation <file>#<scope_id>#<n>` | omitted | Single-site caliper (single file): always fresh execution using that site's line-level tests; bypasses diff reuse and the prefilter, also when `--lines` is passed alongside |
+| `--lines <spec>` | omitted | Single line `42`, range `10-20`, or multi-segment `10-20,30,35-40`; intersects actual sites, discloses no-site lines, and uses the selected lines' test union (statement-start-line folding included). Reuses settled v2 entries through the same `plan_diff` and killer-certificate validation as the default path and lists them in `diff_skipped`; the coverage prefilter stays off; `--mutate-all` forces a full rerun. The compact `<file>.gd#<lines>` positional address is the same channel. A malformed spec is a usage error (exit `2`, no stdout JSON); a valid spec with zero sites fails with exit `1`, including dry-run |
 | `--reuse-coverage` | **retired** (SEE-1594 A13) | Removed: prefilter is on by default; use `--no-reuse-coverage` to disable |
 | `--no-reuse-coverage` | off | Explicitly disable the coverage prefilter, including store and live-projection layers |
 | `--worker-channel` | on by routing | Force the resident worker; static routing sends autoload/GUT-domain/scene-held targets cold and the refusal is disclosed as `worker_channel.override_refused=true` with named route reasons; `GQT_MUTATION_WORKER=0` opts out everywhere |

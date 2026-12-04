@@ -1,0 +1,587 @@
+"""SEE-1695 §SPEC-002/007/008：c3r6 门槛用例录制回放接缝单源。
+
+case_b / case_d / case_e 改录制回放：场景步内的引擎调用（mutation 冷通道
+GUT、measurement 建图 GUT、命中合并读回）经本模块统一包装——record 模式
+包真引擎落录制件，replay 模式按 (site, 序) 消费录制件、零引擎返回。录制件
+由真实引擎生成并带来源（manifest.provenance），重录比对按 semantic_digest
+判一致，篡改与过期均具名失败。
+
+约束映射：
+- 录制件真实性：record 只包真引擎（GQT_GODOT_BIN 解析的 real godot），
+  录制入口要求调用方先行 `require_real_godot()`（marker 用例/驱动脚本侧）。
+- 非空壳：replay 按序消费、签名不符即抛 ReplayMismatch；漏接缝落到
+  conftest 的 stub 引擎（空输出）→ 断言失败显式暴露，不静默空过。
+- 快车道零引擎：replay 不解析、不拉起任何引擎二进制。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+REPLAY_SCHEMA = "gqt-replay/1"
+
+# 挥发态剪除：影子槽/池/引擎槽位锁按 PID+时间戳命名，逐 run 不同；
+# 逐 run 自行重建，不在录制快照内（重录比对也不比它们）。
+# addons/gut 主体是引擎侧资源——回放零引擎、产品路径只消费项目文件与
+# map。例外（PRUNE_KEEP）：plugin.cfg / version.cfg 进入 recipe 工具链
+# 面哈希（_probe_toolchain 按文件字节哈希）；gut.gd 是直驱宿主可用性
+# 检查位。.godot 必须保留：prewarm 证明的 input/output digest 覆盖导入
+# 缓存树，剪掉会把回放侧的 fresh_skip 打成 re-import 双导入腿（实证）。
+PRUNE_GLOBS = (
+    "addons/gut",
+    ".qa-cache/mutation-pool",
+    ".qa-cache/gqt-godot-slots",
+    ".qa-cache/gqt-mutation-progress",
+    ".qa-cache/probe-rw.lock",
+    ".qa-cache/attribution-map.json.lock",
+    ".qa-cache/gqt-prewarm/prewarm.lock",
+)
+PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
+              "addons/gut/gut.gd")
+
+_SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
+_SHADOW_ROOT_RE = re.compile(r"gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
+# 逐 run 随机命名的临时根：增量/分片 XDG（mkdtemp：run_uuid 前缀 + 随机
+# 后缀）与 per-process user:// 隔离根（make_user_dir）。
+_GQT_TMP_RE = re.compile(r"gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
+_UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def normalize_text(text: str, root: str, home: str) -> str:
+    """路径/时间归一：项目根/HOME 根换占位符；影子槽、影子根、增量与
+    分片临时根（逐 run 随机命名）、uuid4、GUT Run Summary 的墙钟行各自
+    换占位符——录制件与语义摘要因此跨机器、跨 run 稳定。"""
+    text = text.replace(root, "{ROOT}").replace(home, "{HOME}")
+    text = _SLOT_RE.sub("{SLOT}", text)
+    text = _SHADOW_ROOT_RE.sub("{SHADOW}", text)
+    text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
+    text = _UUID_RE.sub("{UUID}", text)
+    return _GUT_TIME_RE.sub("Time {T}s", text)
+
+
+def denormalize_text(text: str, root: str, home: str) -> str:
+    return text.replace("{ROOT}", root).replace("{HOME}", home)
+
+
+def _pid_rank_normalize(v):
+    """pid 键的 dict（JSON 编码为 __pairs__）→ 按 pid 升序秩重键——引擎
+    进程号逐 run 不同，载荷的归属结构按秩对齐后才可跨 run 比对。"""
+
+    def walk(x):
+        if isinstance(x, dict):
+            if "__pairs__" in x:
+                pairs = x["__pairs__"]
+                keys = [p[0] for p in pairs]
+                order = sorted(range(len(pairs)),
+                               key=lambda i: json.dumps(keys[i],
+                                                        sort_keys=True))
+                return {"__pidmap__": [
+                    [f"PID-{rank}", walk(pairs[i][1])]
+                    for rank, i in enumerate(order)]}
+            return {k: walk(v2) for k, v2 in x.items()}
+        if isinstance(x, list):
+            return [walk(i) for i in x]
+        return x
+
+    return walk(v)
+
+
+def _digest_normalized_entries(manifest: dict) -> list:
+    """语义摘要的 entries 归一面（worker 腿墙钟剔除、attr/registries
+    pid 秩归一）——semantic_digest 与重录逐条 diff 共用。"""
+    normalized = []
+    for e in manifest.get("entries", []):
+        if e.get("site") == "worker_leg":
+            e = {k: v for k, v in e.items() if k not in ("timings",
+                                                         "dir_wait_ms")}
+            res = dict(e.get("result") or {})
+            res.pop("timings", None)
+            res.pop("dir_wait_ms", None)
+            e = {**e, "result": res}
+        elif e.get("site") in ("attr_merged", "registries"):
+            e = {**e, "payload": _pid_rank_normalize(e.get("payload"))}
+        normalized.append(e)
+    return normalized
+
+
+def semantic_digest(manifest: dict) -> str:
+    """重录比对基准：entries（归一化后）+ 基线判定面 + 模板语义指纹。"""
+    payload = json.dumps({
+        "entries": _digest_normalized_entries(manifest),
+        "base_counts": manifest.get("base_counts"),
+        "template_fingerprint": manifest.get("template_fingerprint"),
+    }, ensure_ascii=False, sort_keys=True)
+    return _sha256_text(payload)
+
+
+# ────────────────────────────── 接缝登记 ──────────────────────────────
+
+# (site 名, 模块点, 属性)——同 site 多绑定点全补（晚绑定/导入期绑定并存）。
+# worker_leg 打在 WorkerSession.run_leg 类方法上：常驻直驱会话的逐腿
+# 引擎结果（WorkerLegResult 全字段）录制/回放；会话状态机（parity、
+# canary、致命处置、冷降级）仍由产品代码真实运行。
+SEAM_TARGETS: list[tuple[str, str, str]] = [
+    ("mutation_cold_gut", "godot_qa_toolkit.mutation.runner",
+     "_run_gut_on_project"),
+    ("measurement_gut", "godot_qa_toolkit.measurement.orchestrator",
+     "_run_one_gut"),
+    ("measurement_gut", "godot_qa_toolkit.measurement.increment_runner",
+     "_run_one_gut"),
+    ("measurement_gut", "godot_qa_toolkit.measurement.diagnose",
+     "_run_one_gut"),
+    ("measurement_gut", "godot_qa_toolkit.measurement.shadowio",
+     "_run_one_gut"),
+    ("hits_merged", "godot_qa_toolkit.measurement.shadowio",
+     "_read_hits_merged"),
+    ("hits_merged", "godot_qa_toolkit.measurement.orchestrator",
+     "_read_hits_merged"),
+    # 探针 sink 读取（引擎内 pre-run hook 写 user:// 命中文件，回放无
+    # 引擎则文件不存在——命中集必须随录制件回放，否则行事实缺失把
+    # 通过测试挤出判定表宇宙（case_d 实证）。
+    ("probe_hits", "godot_qa_toolkit.coverage.runner", "_read_hits"),
+    ("probe_hits", "godot_qa_toolkit.measurement.orchestrator",
+     "_read_hits"),
+    ("probe_hits", "godot_qa_toolkit.measurement.diagnose", "_read_hits"),
+    # 归属证据/注册表 sink 读取（增量臂行事实与身份表的真正来源；
+    # case_d 实证：缺这条接缝时 mixed_pass 的行事实丢失、不进判定表）。
+    ("attr_merged", "godot_qa_toolkit.measurement.shadowio",
+     "_read_attr_merged"),
+    ("attr_merged", "godot_qa_toolkit.measurement.attribution",
+     "_read_attr_merged"),
+    ("attr_merged", "godot_qa_toolkit.measurement.orchestrator",
+     "_read_attr_merged"),
+    ("attr_merged", "godot_qa_toolkit.measurement.increment",
+     "_read_attr_merged"),
+    ("registries", "godot_qa_toolkit.measurement.shadowio",
+     "_read_registries"),
+    ("registries", "godot_qa_toolkit.measurement.attribution",
+     "_read_registries"),
+    ("registries", "godot_qa_toolkit.measurement.orchestrator",
+     "_read_registries"),
+    ("registries", "godot_qa_toolkit.measurement.increment",
+     "_read_registries"),
+    ("worker_leg", "godot_qa_toolkit.gutexec.resident", "WorkerSession"),
+]
+
+
+def _import_attr(module_name: str, attr: str):
+    import importlib
+
+    mod = importlib.import_module(module_name)
+    return mod, getattr(mod, attr)
+
+
+def _sig_mutation_cold_gut(args, kwargs, root: str, home: str) -> dict:
+    proj = args[0] if args else kwargs.get("project_root", "")
+    tests_glob = args[2] if len(args) > 2 else kwargs.get("tests_glob")
+    return {"root": normalize_text(str(proj), root, home),
+            "tests_glob": tests_glob}
+
+
+def _sig_measurement_gut(args, kwargs, root: str, home: str) -> dict:
+    proj = args[0] if args else kwargs.get("project_root", "")
+    gut_args = args[1] if len(args) > 1 else kwargs.get("gut_args", [])
+    return {"root": normalize_text(str(proj), root, home),
+            "gut_args": [normalize_text(str(a), root, home)
+                         for a in (gut_args or [])]}
+
+
+def _sig_hits_merged(args, kwargs, root: str, home: str) -> dict:
+    rel = args[2] if len(args) > 2 else kwargs.get("rel")
+    return {"rel": rel}
+
+
+def _sig_worker_leg(args, kwargs, root: str, home: str) -> dict:
+    # run_leg(self, leg, target_res, mutant_sha256, closure, tests_glob, ...)
+    return {"leg": args[1] if len(args) > 1 else kwargs.get("leg"),
+            "target_res": args[2] if len(args) > 2 else kwargs.get(
+                "target_res"),
+            "mutant_sha": args[3] if len(args) > 3 else kwargs.get(
+                "mutant_sha256"),
+            "closure": list(args[4] or []) if len(args) > 4 else None}
+
+
+def _sig_probe_hits(args, kwargs, root: str, home: str) -> dict:
+    # _read_hits(project_root, sink_name, manifest)
+    proj = args[0] if args else kwargs.get("project_root", "")
+    sink = args[1] if len(args) > 1 else kwargs.get("sink_name")
+    return {"root": normalize_text(str(proj), root, home),
+            "sink": sink}
+
+
+def _sig_attr_merged(args, kwargs, root: str, home: str) -> dict:
+    # _read_attr_merged(root, run_uuid, rel, xdg_homes, consume)
+    rel = args[2] if len(args) > 2 else kwargs.get("rel")
+    return {"rel": rel}
+
+
+def _sig_registries(args, kwargs, root: str, home: str) -> dict:
+    return {}
+
+
+_SIG_BY_SITE = {
+    "mutation_cold_gut": _sig_mutation_cold_gut,
+    "measurement_gut": _sig_measurement_gut,
+    "hits_merged": _sig_hits_merged,
+    "worker_leg": _sig_worker_leg,
+    "probe_hits": _sig_probe_hits,
+    "attr_merged": _sig_attr_merged,
+    "registries": _sig_registries,
+}
+
+
+def _to_jsonable(v):
+    """递归 JSON 化：set/tuple 与非字符串键 dict 全部带标签编码（pid /
+    slot 的 int 键与 (probe, slot) 元组必须保形，消费方按原类型 join）。"""
+    if isinstance(v, (set, frozenset)):
+        return {"__set__": sorted((_to_jsonable(x) for x in v),
+                                  key=lambda x: json.dumps(x,
+                                                           sort_keys=True))}
+    if isinstance(v, tuple):
+        return {"__tuple__": [_to_jsonable(x) for x in v]}
+    if isinstance(v, dict):
+        if all(isinstance(k, str) for k in v):
+            return {k: _to_jsonable(x) for k, x in v.items()}
+        return {"__pairs__": [[_to_jsonable(k), _to_jsonable(x)]
+                              for k, x in v.items()]}
+    if isinstance(v, (list, int, float, str, bool)) or v is None:
+        return v
+    return str(v)
+
+
+def _from_jsonable(v):
+    if isinstance(v, dict):
+        if "__set__" in v:
+            return {_from_jsonable(x) for x in v["__set__"]}
+        if "__tuple__" in v:
+            return tuple(_from_jsonable(x) for x in v["__tuple__"])
+        if "__pairs__" in v:
+            return {_from_jsonable(k): _from_jsonable(x)
+                    for k, x in v["__pairs__"]}
+        return {k: _from_jsonable(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_from_jsonable(x) for x in v]
+    return v
+
+
+def _serialize_leg(r) -> dict:
+    """WorkerLegResult → JSON 面载荷（set/tuple 保形）。"""
+    out = {}
+    for f in r.__dataclass_fields__:
+        v = getattr(r, f)
+        if f == "failing_tests":
+            v = sorted(v)
+        elif f == "failing_scripts":
+            v = sorted([list(x) for x in v])
+        out[f] = v
+    return out
+
+
+def _deserialize_leg(d: dict):
+    from godot_qa_toolkit.gutexec.resident import WorkerLegResult
+
+    kw = dict(d)
+    kw["failing_tests"] = set(d.get("failing_tests") or [])
+    kw["failing_scripts"] = {tuple(x)
+                             for x in (d.get("failing_scripts") or [])}
+    return WorkerLegResult(**kw)
+
+
+class _SeamRecorder:
+    """record 模式包装器：调真引擎、按 site 落一条 entry。"""
+
+    def __init__(self, entries: list, root: str, home: str):
+        self.entries = entries
+        self.root = root
+        self.home = home
+
+    def wrap(self, site: str, real):
+        sig_fn = _SIG_BY_SITE[site]
+
+        def wrapper(*args, **kwargs):
+            sig = sig_fn(args, kwargs, self.root, self.home)
+            result = real(*args, **kwargs)
+            if site == "mutation_cold_gut":
+                rc, tail = result
+                self.entries.append({
+                    "site": site, "sig": sig, "rc": int(rc),
+                    "out": normalize_text(tail or "", self.root, self.home)})
+            elif site == "measurement_gut":
+                completed, _wall = result
+                self.entries.append({
+                    "site": site, "sig": sig,
+                    "rc": int(completed.returncode),
+                    "out": normalize_text(completed.stdout or "",
+                                          self.root, self.home),
+                    "err": normalize_text(getattr(completed, "stderr", "")
+                                          or "", self.root, self.home)})
+            elif site == "worker_leg":
+                self.entries.append({
+                    "site": site, "sig": sig,
+                    "result": _serialize_leg(result)})
+            elif site == "attr_merged":
+                self.entries.append({
+                    "site": site, "sig": sig,
+                    "payload": _to_jsonable(result)})
+            elif site == "registries":
+                self.entries.append({
+                    "site": site, "sig": sig,
+                    "payload": [_to_jsonable(x) for x in result]})
+            else:  # hits_merged / probe_hits（命中集 + 探针点火数）
+                hits, probes = result
+                self.entries.append({
+                    "site": site, "sig": sig,
+                    "hits": sorted(int(h) for h in hits),
+                    "probes_fired": int(probes)})
+            return result
+
+        return wrapper
+
+
+class ReplayMismatch(AssertionError):
+    """回放签名/序不匹配——具名失败（非空壳底线）。"""
+
+
+class _SeamPlayer:
+    """replay 模式包装器：按录制序（单一全局游标）消费、逐条验站点与
+    签名，零引擎返回。"""
+
+    def __init__(self, manifest: dict, root: str, home: str):
+        self.entries = manifest["entries"]
+        self.root = root
+        self.home = home
+        self.cursor = 0
+
+    def wrap(self, site: str, _real):
+        sig_fn = _SIG_BY_SITE[site]
+
+        def wrapper(*args, **kwargs):
+            idx = self.cursor
+            if idx >= len(self.entries):
+                raise ReplayMismatch(
+                    f"replay entries exhausted at site={site} "
+                    f"(recorded {len(self.entries)}); "
+                    f"sig={sig_fn(args, kwargs, self.root, self.home)}")
+            entry = self.entries[idx]
+            if entry["site"] != site:
+                raise ReplayMismatch(
+                    f"replay site drift at entry {idx}: "
+                    f"recorded {entry['site']}, wrapping {site} "
+                    f"sig={sig_fn(args, kwargs, self.root, self.home)}")
+            expected = sig_fn(args, kwargs, self.root, self.home)
+            if entry["sig"] != expected:
+                raise ReplayMismatch(
+                    f"replay signature mismatch at {site}[{idx}]:\n"
+                    f"  recorded: {entry['sig']}\n  replayed: {expected}")
+            self.cursor = idx + 1
+            if site == "mutation_cold_gut":
+                return (entry["rc"],
+                        denormalize_text(entry["out"], self.root, self.home))
+            if site == "measurement_gut":
+                return (SimpleNamespace(
+                    returncode=entry["rc"],
+                    stdout=denormalize_text(entry["out"],
+                                            self.root, self.home),
+                    stderr=denormalize_text(entry.get("err", ""),
+                                            self.root, self.home)), 0.0)
+            if site == "worker_leg":
+                return _deserialize_leg(entry["result"])
+            if site == "attr_merged":
+                return _from_jsonable(entry["payload"])
+            if site == "registries":
+                return tuple(_from_jsonable(x) for x in entry["payload"])
+            return set(entry["hits"]), entry["probes_fired"]
+
+        return wrapper
+
+
+class _SeamHarness:
+    """安装/卸载全部接缝包装器。record 与 replay 共用安装面。"""
+
+    def __init__(self, mode: str, entries: list, root: str, home: str):
+        self.mode = mode
+        self._backup: list = []
+        self._entries = entries
+        self._root = root
+        self._home = home
+        impl = _SeamRecorder(entries, root, home) if mode == "record" \
+            else _SeamPlayer({"entries": entries}, root, home)
+        self._impl = impl
+
+    def __enter__(self):
+        seen = set()
+        for site, module_name, attr in SEAM_TARGETS:
+            mod, target = _import_attr(module_name, attr)
+            if site == "worker_leg":
+                # 类方法补丁：attr 是类，接缝打在其 run_leg 方法上
+                if site in seen:
+                    continue
+                seen.add(site)
+                real = getattr(target, "run_leg")
+                self._backup.append((target, "run_leg", real))
+                setattr(target, "run_leg", self._impl.wrap(site, real))
+                continue
+            key = (id(mod), attr)
+            if key in seen:
+                continue
+            seen.add(key)
+            self._backup.append((mod, attr, target))
+            setattr(mod, attr, self._impl.wrap(site, target))
+        return self
+
+    def __exit__(self, *exc):
+        for owner, attr, real in reversed(self._backup):
+            setattr(owner, attr, real)
+        return False
+
+
+def record_seams(entries: list, root: str, home: str) -> _SeamHarness:
+    return _SeamHarness("record", entries, root, home)
+
+
+def replay_seams(manifest: dict, root: str, home: str) -> _SeamHarness:
+    return _SeamHarness("replay", manifest["entries"], root, home)
+
+
+# ────────────────────────────── 录制件 IO ──────────────────────────────
+
+def capture_provenance(godot_bin: str, gut_src: Path) -> dict:
+    """来源三件：Godot 版本、GUT 版本（addon plugin.cfg）、gqt 提交
+    （生成时间/命令调用方补）。"""
+    import subprocess as sp
+
+    r = sp.run([godot_bin, "--version"], capture_output=True, text=True,
+               timeout=60)
+    gut_ver = "?"
+    plugin_cfg = gut_src / "plugin.cfg"
+    if plugin_cfg.is_file():
+        m = re.search(r'version\s*=\s*"([^"]+)"',
+                      plugin_cfg.read_text(encoding="utf-8",
+                                           errors="replace"))
+        if m:
+            gut_ver = m.group(1)
+    commit = sp.run(["git", "rev-parse", "--short", "HEAD"],
+                    capture_output=True, text=True, timeout=30)
+    return {
+        "godot_version": (r.stdout or "").strip(),
+        "gut_version": gut_ver,
+        "gqt_commit": (commit.stdout or "").strip() or "unknown",
+    }
+
+
+def snapshot_template(root: Path, prune: bool = True) -> dict:
+    """模板态快照：prune 掉挥发态后的逐文件内容（相对路径 → 文本）。"""
+    snap: dict = {}
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root).as_posix()
+        if prune and (rel not in PRUNE_KEEP
+                      and any(rel.startswith(g) for g in PRUNE_GLOBS)):
+            continue
+        try:
+            snap[rel] = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            snap[rel] = "___B64___" + __import__("base64").b64encode(
+                p.read_bytes()).decode("ascii")
+    return snap
+
+
+def materialize_template(root: Path, snapshot: dict) -> None:
+    """快照物化（真拷贝，无硬链接；二进制按 b64 前缀还原）。"""
+    import base64
+
+    root.mkdir(parents=True, exist_ok=True)
+    for rel, content in snapshot.items():
+        dest = root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if content.startswith("___B64___"):
+            dest.write_bytes(base64.b64decode(content[len("___B64___"):]))
+        else:
+            dest.write_text(content, encoding="utf-8")
+
+
+# 模板语义指纹的挥发键（逐 run 墙钟/计时字段）——进快照但不进指纹。
+_FINGERPRINT_VOLATILE_KEYS = {
+    "wall_s", "arm_exec_s", "gherkin_leg_exec_s", "import_wall_s",
+    "probe_s", "timings", "dir_wait_ms", "leg_exec_s", "probe_wall_s",
+}
+# 指纹跳过的文件：引擎二进制缓存（.godot，prewarm 证明以自身 digest
+# 钉它）、prewarm 证明（含逐 run digest）与 mutation resume-v2 台账
+# （文件名嵌项目路径、内容含逐 run 计时）——语义面之外。
+_FINGERPRINT_SKIP_PREFIXES = (".godot/",
+                              ".qa-cache/gqt-mutation-resume-v2/")
+_FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",)
+
+
+def _normalize_map_json(text: str, root: str, home: str) -> str:
+    """map JSON 指纹归一：递归剔除挥发键 + 字符串路径归一。"""
+
+    def walk(v):
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()
+                    if k not in _FINGERPRINT_VOLATILE_KEYS}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, str):
+            return normalize_text(v, root, home)
+        return v
+
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError:
+        return normalize_text(text, root, home)
+    return json.dumps(walk(doc), ensure_ascii=False, sort_keys=True)
+
+
+def template_fingerprint(snapshot: dict, root: str, home: str) -> dict:
+    """语义指纹：逐文件归一化 sha256（挥发态已剪除；.godot 与 prewarm
+    证明不进指纹，map 走 JSON 挥发键剔除）。"""
+    out = {}
+    for rel, text in sorted(snapshot.items()):
+        if rel.startswith(_FINGERPRINT_SKIP_PREFIXES) \
+                or rel in _FINGERPRINT_SKIP_FILES:
+            continue
+        if rel.endswith("attribution-map.json"):
+            out[rel] = _sha256_text(_normalize_map_json(text, root, home))
+        else:
+            out[rel] = _sha256_text(normalize_text(text, root, home))
+    return out
+
+
+def write_recording(out_dir: Path, manifest: dict) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dest = out_dir / "manifest.json"
+    dest.write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
+                    encoding="utf-8")
+    return dest
+
+
+def load_recording(case_dir: Path) -> dict:
+    return json.loads((case_dir / "manifest.json").read_text(
+        encoding="utf-8"))
+
+
+def verify_manifest(manifest: dict, name: str) -> None:
+    """防篡改自检（§SPEC-008）：schema 与语义摘要逐项核对——内容被改而
+    摘要未同步（篡改）或跨 schema 携带即具名拒绝。"""
+    if manifest.get("schema") != REPLAY_SCHEMA:
+        raise RuntimeError(
+            f"replay recording {name}: schema {manifest.get('schema')!r}"
+            f" != {REPLAY_SCHEMA!r}")
+    digest = semantic_digest(manifest)
+    if digest != manifest.get("semantic_digest"):
+        raise RuntimeError(
+            f"replay recording {name}: semantic_digest mismatch "
+            f"(manifest={manifest.get('semantic_digest')!r} "
+            f"recomputed={digest!r}) — 录制件被篡改或跨 schema 携带")

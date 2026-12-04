@@ -409,14 +409,12 @@ def record_case_on_template(case: str, workspace: Path, godot_bin: str,
     逐用例闭合）；缺省还原到进入时快照（本地直跑形态）。"""
     from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
-    with CaseEnv(workspace / "home-build", godot_bin), \
+    with CaseEnv(workspace / f"home-{case}", godot_bin), \
             RegisteredGlobalsEnv(globals_baseline):
         clone = template_obj.clone(workspace / f"rec-{case}")
         retarget_map_root(clone)
         entries: list = []
-        with rs.record_seams(entries, str(clone), str(workspace)), \
-                CaseEnv(workspace / f"home-{case}", godot_bin), \
-                RegisteredGlobalsEnv(globals_baseline):
+        with rs.record_seams(entries, str(clone), str(workspace)):
             data = STEPS[case](clone, lambda a: _cli_inproc(a, clone))
         return {
             "schema": rs.REPLAY_SCHEMA,
@@ -433,22 +431,6 @@ def record_case_on_template(case: str, workspace: Path, godot_bin: str,
             "case_data": data,
             "semantic_digest": None,
         }
-
-
-def build_case_recording(case: str, workspace: Path, godot_bin: str,
-                         env: dict, generated_by: str) -> dict:
-    """独立构建一条用例的完整录制件（驱动单 case 模式；多条共享模板走
-    build_serial_template_state + record_case_on_template）。"""
-    proj, base, snapshot, template_obj = build_serial_template_state(
-        workspace, godot_bin, env)
-    try:
-        manifest = record_case_on_template(
-            case, workspace, godot_bin, proj, snapshot, base,
-            template_obj, generated_by)
-        manifest["template_snapshot"] = snapshot
-        return manifest
-    finally:
-        template_obj.release()
 
 
 def finalize_manifest(manifest: dict) -> dict:
@@ -539,7 +521,11 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
 
 def compare_recordings(stored: dict, fresh: dict) -> None:
     """重录比对（§SPEC-008）：引擎栈版本与语义摘要逐项相等，任一漂移
-    具名指出差异面；篡改/过期录制件都在此判红。"""
+    具名指出差异面；篡改/过期录制件都在此判红。
+
+    base_counts 与 template_fingerprint 是 semantic_digest 的载荷字段
+    （见 replay_seam.semantic_digest）——摘要相等时两者必相等，无条件
+    比对在摘要相等分支恒为空集：收敛不改变判定，只改变报错明细。"""
     problems: list = []
     for key in ("godot_version", "gut_version"):
         if stored["provenance"].get(key) != fresh["provenance"].get(key):
@@ -566,16 +552,16 @@ def compare_recordings(stored: dict, fresh: dict) -> None:
                         f"sig={a.get('sig')} vs site={b.get('site')} "
                         f"sig={b.get('sig')}")
                     break
-        for key in ("base_counts", "template_fingerprint"):
-            if stored.get(key) != fresh.get(key) and key == "template_fingerprint":
-                sf, ff = stored.get(key) or {}, fresh.get(key) or {}
-                diff_rels = [r for r in sorted(set(sf) | set(ff))
-                             if sf.get(r) != ff.get(r)]
-                problems.append(
-                    f"{key} drift in: {diff_rels[:8]}"
-                    f"（共 {len(diff_rels)} 个文件）")
-            elif stored.get(key) != fresh.get(key):
-                problems.append(f"{key} drift")
+    if stored.get("base_counts") != fresh.get("base_counts"):
+        problems.append("base_counts drift")
+    stored_fp, fresh_fp = (stored.get("template_fingerprint") or {},
+                           fresh.get("template_fingerprint") or {})
+    diff_rels = [r for r in sorted(set(stored_fp) | set(fresh_fp))
+                 if stored_fp.get(r) != fresh_fp.get(r)]
+    if diff_rels:
+        problems.append(
+            f"template_fingerprint drift in: {diff_rels[:8]}"
+            f"（共 {len(diff_rels)} 个文件）")
     if problems:
         raise AssertionError(
             f"re-record comparison failed for case={stored.get('case')}:\n"

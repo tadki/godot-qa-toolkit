@@ -231,8 +231,19 @@ def test_concurrency_disclosure_not_clamped_by_groups_with_slices():
     assert concurrency_disclosure("full", 1, 8, slices=5) == {}
 
 
-def test_summary_discloses_slice_count(tmp_path, monkeypatch):
-    """编排 summary 透出 chunk_slices 披露（组内分片数）。"""
+@pytest.mark.parametrize("jobs_cap_env", [None, "2", "64"])
+def test_summary_discloses_slice_count(tmp_path, monkeypatch, jobs_cap_env):
+    """编排 summary 透出 chunk_slices 披露（组内分片数）。
+
+    返修（CI 缺陷，Revy 01a23e01 §4）：期望值不得硬编码请求 jobs——编排
+    层经 `default_jobs` 按 `jobs_cap()`（缺省 max(2, cpu//2)，
+    GQT_MUTATION_JOBS_CAP 可覆写）钳制，标准 CI runner（低核）与本地高核
+    机的有效 jobs 不同。期望与产品同源：按钳制后的 effective jobs 计算
+    chunk_slices = min(有效 jobs, 组内位点数)、jobs = min(有效 jobs,
+    片数)；低 cap（2）与高 cap（64）两臂显式钉环境，三臂在任意核数
+    机器上结论一致。"""
+    from godot_qa_toolkit.mutation.executor import default_jobs
+
     proj, target = _project(tmp_path)
     map_path = proj / ".qa-cache" / "attribution-map.json"
     map_path.parent.mkdir(parents=True, exist_ok=True)
@@ -262,14 +273,24 @@ def test_summary_discloses_slice_count(tmp_path, monkeypatch):
                         lambda root, timeout_s=60, tests_glob=None:
                         (0, "pass [passed]"))
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    if jobs_cap_env is not None:
+        monkeypatch.setenv("GQT_MUTATION_JOBS_CAP", jobs_cap_env)
+    else:
+        monkeypatch.delenv("GQT_MUTATION_JOBS_CAP", raising=False)
+    # 与产品同源钳制（default_jobs 读同一 env）——不硬编码请求 jobs
+    effective_jobs_expected = default_jobs(8)
     r = executor.run_mutation_files(
         [str(target)], str(proj), budget=50, timeout_s=60, jobs=8,
         reuse_coverage=False, select_mode="line")
     s = r["results"][0]["summary"]
     failures = r["results"][0].get("failures", [])
     executed = {f["id"] for f in failures if f["verdict"] != "uncovered"}
-    # 组内分片数 = min(jobs=8, 组内位点数)；分片数随 summary 披露
-    assert s.get("chunk_slices") == min(8, len(executed)), s
+    # 组内分片数 = min(有效 jobs, 组内位点数)；分片数随 summary 披露
+    expected_slices = min(effective_jobs_expected, len(executed))
+    assert s.get("chunk_slices") == expected_slices, s
+    # jobs 披露真实有效并发（min(有效 jobs, 片数)），与 chunk_slices 独立
+    assert s.get("jobs") == min(effective_jobs_expected, expected_slices), s
+    assert r.get("jobs") == min(effective_jobs_expected, expected_slices), s
 
 
 # ------------------------------------------------------- A-EQUIV 对拍

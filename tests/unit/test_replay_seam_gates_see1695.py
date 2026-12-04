@@ -132,3 +132,36 @@ def test_caseenv_restores_environ_exactly(tmp_path):
         os.environ["GQT_CASEENV_PIN_EXTRA"] = "x"
         os.environ["HOME"] = "/nowhere"
     assert dict(os.environ) == before
+
+
+def test_registered_globals_restore_survives_inplace_mutation():
+    """登记全局还原（M5 hardener 加强面）：with 体内对登记全局**原地**
+    修改（set.add / dict 下标写，不重新绑定）退出后必须还原到捕获时的
+    干净内容——按引用回填时对象是同一个、写回即写回脏态。"""
+    from godot_qa_toolkit.mutation import runner
+
+    from tests.support.r6_replay_flow import RegisteredGlobalsEnv
+
+    red_before = set(runner._BASELINE_RED_MAP)
+    face_before = dict(runner._FACE_SCRIPT_BY_BASENAME)
+    with RegisteredGlobalsEnv():
+        runner._BASELINE_RED_MAP.add("pin-inplace-mutant")
+        runner._FACE_SCRIPT_BY_BASENAME["pin-inplace-key"] = "v"
+    assert runner._BASELINE_RED_MAP == red_before, \
+        runner._BASELINE_RED_MAP
+    assert runner._FACE_SCRIPT_BY_BASENAME == face_before, \
+        runner._FACE_SCRIPT_BY_BASENAME
+
+
+def test_registered_globals_baseline_survives_inplace_before_restore():
+    """基线捕获即深拷贝：捕获后、还原前发生的原地修改不得弄脏基线——
+    否则还原恒写回脏态（see1691 的 _G5_BASELINE 同源路径）。"""
+    from godot_qa_toolkit.mutation import runner
+
+    from tests.support.r6_replay_flow import _registered_globals_raw
+
+    baseline = _registered_globals_raw()
+    runner._BASELINE_RED_MAP.add("pin-baseline-dirty")
+    key = ("godot_qa_toolkit.mutation.runner", "_BASELINE_RED_MAP")
+    assert "pin-baseline-dirty" not in baseline[key]
+    runner._BASELINE_RED_MAP.discard("pin-baseline-dirty")

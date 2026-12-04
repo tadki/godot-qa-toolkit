@@ -71,22 +71,32 @@ class RegisteredGlobalsEnv:
     def __exit__(self, *exc):
         if self._snapshot is None:
             return False
+        import copy
         import importlib
 
         for (mod_name, attr), value in self._snapshot.items():
-            setattr(importlib.import_module(mod_name), attr, value)
+            # §SPEC-028（M5 hardener）：回填深拷贝——按原始对象引用回填
+            # 挡不住「原地修改登记全局而不重新绑定」的产品路径（对象
+            # 还是同一个，写回即写回脏态）；深拷贝让还原永远落到捕获
+            # 时的干净内容。
+            setattr(importlib.import_module(mod_name), attr,
+                    copy.deepcopy(value))
         return False
 
 
 def _registered_globals_raw() -> dict:
     from tests.ci.isolation_probe import GLOBALS_REGISTRY
+    import copy
     import importlib
 
     out = {}
     for mod_name, attr in GLOBALS_REGISTRY:
         mod = importlib.import_module(mod_name)
         try:
-            out[(mod_name, attr)] = getattr(mod, attr)
+            # 捕获即深拷贝：基线持有引用时，产品 cli 原地修改会连基线
+            # 一起弄脏（还原恒写回脏态）——see1691 的 _G5_BASELINE 与
+            # RegisteredGlobalsEnv 缺省基线同源，此处置一处两头生效。
+            out[(mod_name, attr)] = copy.deepcopy(getattr(mod, attr))
         except AttributeError:
             out[(mod_name, attr)] = None  # 登记面缺席——回填 None 同态
     return out

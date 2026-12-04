@@ -188,14 +188,17 @@ def _restore_registered_globals(_see1691_case_gqt_env, see1691_template):
     """G5（登记全局通道）：逐用例还原到模块 cli 前基线（_G5_BASELINE，
     由 see1691_template 在建图 cli 前捕获；GQT_* 通道由依赖的
     _see1691_case_gqt_env 逐条设/撤）。"""
+    import copy
     import importlib
 
     baseline = _G5_BASELINE
     for (mod_name, attr), value in baseline.items():
-        setattr(importlib.import_module(mod_name), attr, value)
+        # §SPEC-028（M5 hardener）：回填深拷贝——原地修改登记全局后按
+        # 引用写回等于写回脏态；深拷贝保证还原落到捕获时的干净内容。
+        setattr(importlib.import_module(mod_name), attr, copy.deepcopy(value))
     yield
     for (mod_name, attr), value in baseline.items():
-        setattr(importlib.import_module(mod_name), attr, value)
+        setattr(importlib.import_module(mod_name), attr, copy.deepcopy(value))
 
 
 @pytest.fixture()

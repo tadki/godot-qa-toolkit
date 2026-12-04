@@ -78,6 +78,23 @@ def require_gut_addon_src() -> Path:
     return src
 
 
+def snapshot_gqt_env() -> dict:
+    """GQT_* 环境键快照（SEE-1695 §SPEC-017 G5 探针同口径：仅 GQT_*
+    前缀）——供逐用例还原，S7 单源出口（测试文件内禁止裸 os.environ
+    整表操作）。"""
+    return {k: v for k, v in os.environ.items() if k.startswith("GQT_")}
+
+
+def restore_gqt_env(snapshot: dict) -> None:
+    """还原 snapshot 里的 GQT_* 键，并清掉快照之后新增的 GQT_* 键
+    （非 GQT_ 键不动——HOME/PATH 等进程级键不属于本契约）。"""
+    for key in list(os.environ):
+        if key.startswith("GQT_") and key not in snapshot:
+            del os.environ[key]
+    for key, value in snapshot.items():
+        os.environ[key] = value
+
+
 def engine_subprocess_env(extra: "dict[str, str] | None" = None,
                           home_root: "str | Path | None" = None,
                           keep_gqt_switches: bool = False,

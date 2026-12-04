@@ -6,10 +6,11 @@
 # 显式失败：preflight（tests/ci/ci_preflight.sh）在缺引擎或缺 GUT 来源时
 # 具名拒绝；negative-probes 作业对两条拒绝路径各演示一次（期望非零退出，
 # 若静默 0 退出则本作业失败——静默绿被抓住）。
-# 触发：§SPEC-017 三档归档结论（第十轮实测墙钟 1457s ≈ 24.3 min > 20 min）
-# → 每周两次定时档（周三/周日 02:00 UTC，与既有实验档先例对齐）+ 手动；
-# 先不做门。分片注意：--slice i:count 的 i 从 0 起（build_slice 取
-# items[idx*batch:(idx+1)*batch]）——第五至十轮的 1:14… 首批漏跑即此因。
+# 触发：§SPEC-017 三档归档结论（第十五轮全覆盖实测 RUN WALL ≈ 2000s ≈
+# 33.3 min > 20 min）→ 每周两次定时档（周三/周日 02:00 UTC，与既有实验
+# 档先例对齐）+ 手动；先不做门。分片注意：--slice i:count 的 i 从 0 起
+# （build_slice 取 items[idx*batch:(idx+1)*batch]）——1:14… 形态会漏跑
+# 首批。
 name: ci-realmachine-experiment
 
 concurrency:

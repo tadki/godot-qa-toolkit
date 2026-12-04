@@ -48,6 +48,45 @@ CASE_ENV_KEYS = {
 }
 
 
+class RegisteredGlobalsEnv:
+    """W2（SEE-1695 §SPEC-017，CI order 门 G5 探针实证）：进程内
+    cli.main 会改写**登记的产品模块全局**（runner._BASELINE_RED_MAP 等
+    ——tests.ci.isolation_probe.GLOBALS_REGISTRY 登记面），已知键表
+    env 还原挡不住。with 体内生效、退出按**原始对象引用**精确回填
+    （同进程同对象，无需有损序列化；探针的 _canonical 只用于比对，
+    对 set[tuple] 有 str() 有损形态，不可作还原源）。"""
+
+    def __init__(self):
+        self._snapshot: dict | None = None
+
+    def __enter__(self):
+        self._snapshot = _registered_globals_raw()
+        return self
+
+    def __exit__(self, *exc):
+        if self._snapshot is None:
+            return False
+        import importlib
+
+        for (mod_name, attr), value in self._snapshot.items():
+            setattr(importlib.import_module(mod_name), attr, value)
+        return False
+
+
+def _registered_globals_raw() -> dict:
+    from tests.ci.isolation_probe import GLOBALS_REGISTRY
+    import importlib
+
+    out = {}
+    for mod_name, attr in GLOBALS_REGISTRY:
+        mod = importlib.import_module(mod_name)
+        try:
+            out[(mod_name, attr)] = getattr(mod, attr)
+        except AttributeError:
+            out[(mod_name, attr)] = None  # 登记面缺席——回填 None 同态
+    return out
+
+
 class CaseEnv:
     """场景步进程内 env 面：CASE_ENV_KEYS + 隔离 HOME/XDG/TMPDIR，
     with 体内生效、退出**全量 environ 快照还原**（SEE-1695 §SPEC-017：
@@ -361,12 +400,14 @@ def record_case_on_template(case: str, workspace: Path, godot_bin: str,
     （模板构建的 proj/workspace）——快照内容归一是同一口径才能绑定。"""
     from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
-    with CaseEnv(workspace / "home-build", godot_bin):
+    with CaseEnv(workspace / "home-build", godot_bin), \
+            RegisteredGlobalsEnv():
         clone = template_obj.clone(workspace / f"rec-{case}")
         retarget_map_root(clone)
         entries: list = []
         with rs.record_seams(entries, str(clone), str(workspace)), \
-                CaseEnv(workspace / f"home-{case}", godot_bin):
+                CaseEnv(workspace / f"home-{case}", godot_bin), \
+                RegisteredGlobalsEnv():
             data = STEPS[case](clone, lambda a: _cli_inproc(a, clone))
         return {
             "schema": rs.REPLAY_SCHEMA,
@@ -480,7 +521,8 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
     _engine._BINARY_KIND_CACHE = manifest["provenance"]["binary_kind"]
     try:
         with rs.replay_seams(manifest, str(proj), str(home_root)), \
-                CaseEnv(home_root, godot_bin or stub):
+                CaseEnv(home_root, godot_bin or stub), \
+                RegisteredGlobalsEnv():
             return STEPS[case](proj, lambda a: _cli_inproc(a, proj))
     finally:
         _engine._BINARY_KIND_CACHE = saved_kind

@@ -161,8 +161,10 @@ def build_case_project(proj: Path) -> None:
 def build_serial_template(workspace: Path, godot_bin: str,
                           env: dict) -> tuple[Path, dict]:
     """模板流程（真机）：组装 + 引擎导入 + 串行基线 mutation；返回
-    （冻结模板项目根, base_counts）。基线取串行 --jobs 1——场景步的
-    mutation 同为串行，断言面（counts == base）同构对齐。"""
+    （模板项目根, base_counts）。基线取串行 --jobs 1——场景步的
+    mutation 同为串行，断言面（counts == base）同构对齐。
+    冻结（RealProjectTemplate 工厂）不在此步——由调用方执行，S3 白名单
+    要求工厂调用在消费夹具可见。"""
     proj = workspace / "proj"
     build_case_project(proj)
     engine_import_project(proj, godot_bin=godot_bin, env=env, timeout=600)
@@ -172,7 +174,6 @@ def build_serial_template(workspace: Path, godot_bin: str,
     assert rc in (0, 1), (rc, err[-500:])
     base = _counts(out)
     assert base["killed"] and base["survived"], (base, err[-300:])
-    RealProjectTemplate(proj, godot_bin)
     return proj, base
 
 
@@ -295,47 +296,117 @@ STEPS = {"case_b": steps_case_b, "case_d": steps_case_d,
 
 # ────────────────────────── 录制 / 回放 / 重录比对 ──────────────────────────
 
-def build_case_recording(case: str, workspace: Path, godot_bin: str,
-                         env: dict, generated_by: str) -> dict:
-    """真机录制：模板流程 + 冻结快照 + 克隆上接缝 record 跑场景步。
-
-    全程自包裹 CaseEnv——调用方（pytest 真机用例）的进程默认（conftest
-    的 cold/off 反选面）不得渗入模板基线与场景步。"""
-    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
-
+def build_serial_template_files(workspace: Path, godot_bin: str,
+                                env: dict) -> tuple:
+    """模板文件态（未冻结）：组装 + 引擎导入 + 串行基线 mutation + 快照。
+    返回 (模板项目根, base_counts, snapshot)；冻结由调用方以
+    RealProjectTemplate 工厂执行（S3 白名单要求工厂调用可见）。"""
     with CaseEnv(workspace / "home-build", godot_bin):
         proj, base = build_serial_template(workspace, godot_bin, env)
         snapshot = rs.snapshot_template(proj)
-        template = RealProjectTemplate(proj, godot_bin)
-        try:
-            clone = template.clone(workspace / f"rec-{case}")
-            retarget_map_root(clone)
-            entries: list = []
-            with rs.record_seams(entries, str(clone), str(workspace)), \
-                    CaseEnv(workspace / f"home-{case}", godot_bin):
-                data = STEPS[case](clone, lambda a: _cli_inproc(a, clone))
-            return {
-                "schema": rs.REPLAY_SCHEMA,
-                "case": case,
-                "provenance": {**rs.capture_provenance(
-                    godot_bin, gut_addon_src()),
-                    "binary_kind": detect_binary_kind(),
-                    "generated_by": generated_by},
-                "base_counts": base,
-                "template_fingerprint": rs.template_fingerprint(
-                    snapshot, str(clone), str(workspace)),
-                "template_snapshot": snapshot,
-                "entries": entries,
-                "case_data": data,
-                "semantic_digest": None,
-            }
-        finally:
-            template.release()
+        return proj, base, snapshot
+
+
+def build_serial_template_state(workspace: Path, godot_bin: str,
+                                env: dict) -> tuple:
+    """模板态构建（R4/R5：模板流程一次、多条用例共享）：文件态 + 工厂
+    冻结。返回 (冻结模板项目根, base_counts, snapshot,
+    RealProjectTemplate)。"""
+    proj, base, snapshot = build_serial_template_files(
+        workspace, godot_bin, env)
+    template = RealProjectTemplate(proj, godot_bin)
+    return proj, base, snapshot, template
+
+
+def build_template_manifest(snapshot: dict, clone_root: str,
+                            workspace: str) -> dict:
+    """模板件（R5：仓内只存一份快照）。`content_classes` 逐类写明该内容
+    被回放的哪一步消费（§SPEC-008 R5）。"""
+    return {
+        "schema": rs.REPLAY_SCHEMA,
+        "role": "template",
+        "normalize_roots": {"root": clone_root, "home": workspace},
+        "template_snapshot": snapshot,
+        "snapshot_content_sha256": rs.snapshot_content_digest(snapshot),
+        "template_fingerprint": rs.template_fingerprint(
+            snapshot, clone_root, workspace),
+        "content_classes": {
+            ".godot/": "prewarm 证明 digest 比对的核对对象——回放 renew/"
+                       "mutation 腿的 fresh_skip 判定消费",
+            ".qa-cache/gqt-prewarm/proof.json":
+                "prewarm fresh_skip 判据（与 .godot 树 digest 对账）",
+            ".qa-cache/attribution-map.json":
+                "map 新鲜判定（recipe/toolchain 哈希）、verdict 表、"
+                "arms 行事实与增量台账——续新与 mutation 判定面消费",
+            ".qa-cache/gqt-mutation-cost-priors.json":
+                "自适应超时锚（mutation 腿 timeout 计划）",
+            "src/ data/ tests/ project.godot .gutconfig.json "
+            ".gqt-scope.json":
+                "产品文件读取面（契约解析、faces、测试面列举）",
+            "addons/gut/{plugin.cfg,version.cfg,gut.gd}":
+                "recipe 工具链面哈希与直驱宿主可用性检查",
+            ".gqt-attr-select/": "选择面目录（增量续新的归属选面复用）",
+        },
+    }
+
+
+def record_case_on_template(case: str, workspace: Path, godot_bin: str,
+                            template_proj: Path, snapshot: dict, base: dict,
+                            template_obj, generated_by: str) -> dict:
+    """在共享模板的克隆上录制单条用例（R4：模板流程不重复）；用例件不
+    携带快照（R5），语义摘要绑定模板语义指纹。指纹的归一根与模板件同组
+    （模板构建的 proj/workspace）——快照内容归一是同一口径才能绑定。"""
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
+
+    with CaseEnv(workspace / "home-build", godot_bin):
+        clone = template_obj.clone(workspace / f"rec-{case}")
+        retarget_map_root(clone)
+        entries: list = []
+        with rs.record_seams(entries, str(clone), str(workspace)), \
+                CaseEnv(workspace / f"home-{case}", godot_bin):
+            data = STEPS[case](clone, lambda a: _cli_inproc(a, clone))
+        return {
+            "schema": rs.REPLAY_SCHEMA,
+            "role": "case",
+            "case": case,
+            "provenance": {**rs.capture_provenance(
+                godot_bin, gut_addon_src()),
+                "binary_kind": detect_binary_kind(),
+                "generated_by": generated_by},
+            "base_counts": base,
+            "template_fingerprint": rs.template_fingerprint(
+                snapshot, str(template_proj), str(workspace)),
+            "entries": entries,
+            "case_data": data,
+            "semantic_digest": None,
+        }
+
+
+def build_case_recording(case: str, workspace: Path, godot_bin: str,
+                         env: dict, generated_by: str) -> dict:
+    """独立构建一条用例的完整录制件（驱动单 case 模式；多条共享模板走
+    build_serial_template_state + record_case_on_template）。"""
+    proj, base, snapshot, template_obj = build_serial_template_state(
+        workspace, godot_bin, env)
+    try:
+        manifest = record_case_on_template(
+            case, workspace, godot_bin, proj, snapshot, base,
+            template_obj, generated_by)
+        manifest["template_snapshot"] = snapshot
+        return manifest
+    finally:
+        template_obj.release()
 
 
 def finalize_manifest(manifest: dict) -> dict:
     manifest["semantic_digest"] = rs.semantic_digest(manifest)
     return manifest
+
+
+def finalize_template_manifest(template: dict) -> dict:
+    """模板件落盘前自检（写入时即校验自洽，防坏件入库）。"""
+    rs.verify_template_state(template, "template@write-time")
+    return template
 
 
 def _version_stub(home_root: Path, godot_version: str) -> str:
@@ -357,11 +428,34 @@ def _version_stub(home_root: Path, godot_version: str) -> str:
     return str(stub)
 
 
+TEMPLATE_PATH = RECORDINGS_DIR / "template.json"
+
+
+def load_template_checked() -> dict:
+    """模板件加载与自检（R3，§SPEC-008）：从快照全文重算内容摘要与语义
+    指纹并逐项核对——只改指纹或只改快照任一文件都具名拒绝。"""
+    template = json.loads(TEMPLATE_PATH.read_text(encoding="utf-8"))
+    if template.get("role") != "template":
+        raise RuntimeError(
+            f"replay template: unexpected role {template.get('role')!r}")
+    rs.verify_template_state(template, "shared-template")
+    return template
+
+
 def load_recording_checked(case: str) -> dict:
-    """录制件加载与防篡改自检（§SPEC-008，判据实现在 replay_seam 单源）。"""
+    """用例件加载与自检（§SPEC-008）：用例语义摘要自检 + 模板件自检 +
+    case↔template 指纹绑定核对；返回合并了 template_snapshot 的视图
+    （run_case_replay 消费面不变）。"""
     manifest = rs.load_recording(RECORDINGS_DIR / case)
     rs.verify_manifest(manifest, case)
-    return manifest
+    template = load_template_checked()
+    if manifest.get("template_fingerprint") \
+            != template.get("template_fingerprint"):
+        raise RuntimeError(
+            f"replay recording {case}: template_fingerprint does not "
+            f"bind to the shared template — 用例与模板不配套（各自被改动"
+            f"或跨版本携带）")
+    return {**manifest, "template_snapshot": template["template_snapshot"]}
 
 
 def run_case_replay(case: str, manifest: dict, proj: Path,

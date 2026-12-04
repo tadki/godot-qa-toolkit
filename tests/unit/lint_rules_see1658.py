@@ -266,6 +266,9 @@ _S3_ALLOW_NONFUNCTION_FIXTURES = {
     # SEE-1691 真机 e2e：模块级只读模板（经 build_real_project_template
     # 工厂建好并冻结，含建好的归属映射；每用例真拷贝克隆）
     "see1691_template",
+    # SEE-1695 M5：重录比对共享模板态（build_serial_template_state 建好
+    # 并冻结；三条重录用例在模块内共享，每用例真拷贝克隆）
+    "rerecord_state",
 }
 
 

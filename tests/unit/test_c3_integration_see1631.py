@@ -507,21 +507,22 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     # 歧义**具名 fail-loud**（`_tests_for_target` 按 basename 反查后
     # 检测到同名多路径）——同名歧义 face 下**具名拒跑**，绝不静默跳过
     # 绿测或以红测假 kill。具名出口两种形态等价：MutationSelectionError
-    # （ambiguous_test_names，CLI 层归一为具名 JSON）或
-    # summary/stderr 里的 ambiguous / no-test / 零 mutant。
+    # （ambiguous_test_names，CLI 层归一为具名 JSON）或 stderr 具名
+    # reason。SEE-1695 §SPEC-002（断言收紧，R2）：两个出口都只认完整
+    # 具名串 `ambiguous_test_names`——产品其他含 "ambiguous" 字样的
+    # 文案（ambiguous attribution、ambiguous=[…]）不构成合格出口；
+    # 0-mutant / no-test 出口降为诊断，不判合格。
     from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
     try:
-        r = run_mutation(str(target), str(root), budget=20, timeout_s=300,
-                         select_mode="line", select_lines=[3, 4],
-                         reuse_coverage=False, worker_channel=True)
-        s = r.get("summary") or {}
+        run_mutation(str(target), str(root), budget=20, timeout_s=300,
+                     select_mode="line", select_lines=[3, 4],
+                     reuse_coverage=False, worker_channel=True)
         err = capsys.readouterr().err
-        # SEE-1695 §SPEC-002（断言收紧）：只认具名歧义出口；0-mutant 出口
-        # 降为诊断（夹具修复后歧义可被真产物触达，静默零 mutant 不再合格）
-        if "ambiguous" not in err:
+        if "ambiguous_test_names" not in err:
             raise AssertionError(
-                "行选面须具名拒跑（ambiguous_test_names）；0-mutant 出口"
-                "仅为诊断不判合格: " + err[-800:])
+                "行选面须以 ambiguous_test_names 具名拒跑（其余含 "
+                "'ambiguous' 字样的文案不判合格，0-mutant/no-test 出口"
+                "仅为诊断）: " + err[-800:])
     except MutationSelectionError as ei:
         assert "ambiguous_test_names" in str(ei), str(ei)
 

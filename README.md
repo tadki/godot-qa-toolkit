@@ -33,11 +33,14 @@ the target path or CWD, and fail loudly if none exists.
   full-matrix mutation proves the assertions actually bite. No steps registry;
   tests call your project's `addons/gqt_gherkin/harness.gd` adapter.
 - **Mutation testing that picks the right tests.** Line-level runtime facts are
-  the primary truth: each mutant uses the tests that executed its source line,
-  and sites with identical test sets share one generated test glob and baseline.
-  Explicit line ranges and stable-id reruns use the same line-level mapping;
-  function/file views remain explicit calibration and fallback options. An
-  unusable map fails loudly, while the full face runs only under `--select
+  the primary truth: each mutant uses the tests that executed its source line
+  (a site on a continuation line counts as its statement's first line), and
+  sites with identical test sets share one generated test glob and baseline.
+  Explicit line ranges and stable-id reruns use the same line-level mapping —
+  a line-range rerun reuses settled verdicts like the default path, while a
+  stable-id rerun always executes fresh. Function/file views remain explicit
+  calibration and fallback options. An unusable map fails loudly, while the
+  full face runs only under `--select
   full`. Each project keeps exactly one attribution map at
   `.qa-cache/attribution-map.json`; preparation renews it whenever it is
   missing or stale, and `gqt measure map-update` refreshes it on demand. Mutants execute in disk shadow slots (your real repo is never written),
@@ -60,7 +63,10 @@ the target path or CWD, and fail loudly if none exists.
   `.gutconfig.json` and the gherkin features directory instead of a second
   configuration. `gqt measure scope` prints the resolved production /
   non-production / test / non-test classes, and the rules file is bound into
-  the attribution map's freshness.
+  the attribution map's freshness. CRAP risk (`measure risk`) scores production
+  `.gd` targets only: a non-production target — test adapters such as a
+  project's `addons/gqt_gherkin/` included — is rejected by name
+  (`target_not_in_map_universe`) before any GUT run.
 
 ## The CLI
 

@@ -1,0 +1,89 @@
+"""SEE-1695 §SPEC-028（M5 hardener）：回放接缝玩家判定逻辑的负对照钉。
+
+覆盖面（合成件直驱 _SeamPlayer/_SeamHarness，不依赖仓内录制件）：
+- 签名不符必须具名 ReplayMismatch（不是静默按序喂回）；
+- 游标推进：同签名重复调用必须命中 exhausted，不得反复消费同一条；
+- 站点漂移：录制站点与包装站点不符必须具名（同形签名的站点对
+  hits_merged/attr_merged 尤其）；
+- 全消费：with 退出时游标必须恰好走完条目（漏调/早退具名）。
+每条钉对应一个变异点（§SPEC-028 变异矩阵 M5-S 系列），缺失即空壳。
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.support import replay_seam as rs
+
+
+def _cold_gut_entry(sig: dict, rc: int = 1, out: str = "{ROOT}/tail\n") -> dict:
+    return {"site": "mutation_cold_gut", "sig": sig, "rc": rc, "out": out}
+
+
+def _player(entries: list, root: str, home: str):
+    return rs._SeamPlayer({"entries": entries}, root, home)
+
+
+def test_player_signature_mismatch_named():
+    """签名不符必须具名：录制的 tests_glob 与回放调用不同 → ReplayMismatch。"""
+    player = _player([_cold_gut_entry({"root": "{ROOT}", "tests_glob":
+                                       "res://tests"})], "/proj", "/home")
+    wrapped = player.wrap("mutation_cold_gut", None)
+    with pytest.raises(rs.ReplayMismatch, match="signature mismatch"):
+        wrapped("/proj", None, "res://other")
+
+
+def test_player_cursor_advances_and_exhaustion_named():
+    """游标推进：唯一条目被消费一次后，同签名第二次调用必须 exhausted
+    具名（游标不动会让尾部条目永不消费、重复喂首条）。"""
+    entry = _cold_gut_entry({"root": "{ROOT}", "tests_glob": "res://tests"})
+    player = _player([entry], "/proj", "/home")
+    wrapped = player.wrap("mutation_cold_gut", None)
+    rc, out = wrapped("/proj", None, "res://tests")
+    assert rc == 1 and out == "/proj/tail\n"
+    with pytest.raises(rs.ReplayMismatch, match="exhausted"):
+        wrapped("/proj", None, "res://tests")
+
+
+def test_player_site_drift_named_for_same_shape_sigs():
+    """站点漂移具名：attr_merged 条目被 hits_merged 包装消费——两站点
+    签名同形（都是 {"rel": …}），仅签名比对挡不住，必须由站点检查拦截。"""
+    entry = {"site": "attr_merged", "sig": {"rel": "x.json"},
+             "payload": {"k": 1}}
+    player = _player([entry], "/proj", "/home")
+    wrapped = player.wrap("hits_merged", None)
+    with pytest.raises(rs.ReplayMismatch, match="site drift"):
+        wrapped("/proj", "sink", "x.json")
+
+
+def test_harness_exit_requires_full_consumption():
+    """全消费（M5 hardener）：回放 with 退出时条目未走完必须具名——
+    产品少调一个接缝（漏调/分支早退）时尾部条目不被消费、断言照常绿。"""
+    entries = [_cold_gut_entry({"root": "{ROOT}", "tests_glob":
+                                "res://tests"}),
+               _cold_gut_entry({"root": "{ROOT}", "tests_glob":
+                                "res://tests2"})]
+    with pytest.raises(rs.ReplayMismatch, match="not fully consumed"):
+        with rs.replay_seams({"entries": entries}, "/proj", "/home") as h:
+            wrapped = h._impl.wrap("mutation_cold_gut", None)
+            wrapped("/proj", None, "res://tests")  # 只消费第一条
+
+
+def test_harness_exit_full_consumption_positive():
+    """正向对照：恰好走完全部条目时 with 退出不抛（判据不误伤）。"""
+    entries = [_cold_gut_entry({"root": "{ROOT}", "tests_glob":
+                                "res://tests"})]
+    with rs.replay_seams({"entries": entries}, "/proj", "/home") as h:
+        wrapped = h._impl.wrap("mutation_cold_gut", None)
+        rc, _out = wrapped("/proj", None, "res://tests")
+        assert rc == 1
+
+
+def test_player_body_exception_keeps_original_error():
+    """body 异常优先：with 体内已抛错时退出不再用全消费检查覆盖原异常
+    （主错误不得被判据自身的守卫吞掉）。"""
+    entries = [_cold_gut_entry({"root": "{ROOT}", "tests_glob":
+                                "res://tests"})]
+    with pytest.raises(ValueError, match="body boom"):
+        with rs.replay_seams({"entries": entries}, "/proj", "/home"):
+            raise ValueError("body boom")

@@ -64,7 +64,7 @@ jobs:
         run: |
           curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
           mkdir -p /opt/gut
-          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
           echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
       - name: Preflight (engine + GUT, explicit refusal)
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
@@ -131,7 +131,7 @@ jobs:
         run: |
           curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
           mkdir -p /opt/gut
-          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
           echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
@@ -265,7 +265,7 @@ jobs:
         run: |
           curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
           mkdir -p /opt/gut
-          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
           echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
@@ -395,7 +395,7 @@ jobs:
         run: |
           curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
           mkdir -p /opt/gut
-          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
           echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"

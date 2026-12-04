@@ -474,19 +474,25 @@ def replay_seams(manifest: dict, root: str, home: str) -> _SeamHarness:
 
 def capture_provenance(godot_bin: str, gut_src: Path) -> dict:
     """来源三件：Godot 版本、GUT 版本（addon plugin.cfg）、gqt 提交
-    （生成时间/命令调用方补）。"""
+    （生成时间/命令调用方补）。§SPEC-028（M5 hardener）：GUT 来源缺
+    plugin.cfg 或缺 version 时具名拒绝——原「写成 '?'」形态会让缺来源
+    的录制件带着残缺 provenance 通过落盘自检。"""
     import subprocess as sp
 
     r = sp.run([godot_bin, "--version"], capture_output=True, text=True,
                timeout=60)
-    gut_ver = "?"
     plugin_cfg = gut_src / "plugin.cfg"
-    if plugin_cfg.is_file():
-        m = re.search(r'version\s*=\s*"([^"]+)"',
-                      plugin_cfg.read_text(encoding="utf-8",
-                                           errors="replace"))
-        if m:
-            gut_ver = m.group(1)
+    if not plugin_cfg.is_file():
+        raise RuntimeError(
+            f"gut addon provenance unavailable: plugin.cfg not found "
+            f"under {gut_src} — 缺来源录制件不得生成")
+    m = re.search(r'version\s*=\s*"([^"]+)"',
+                  plugin_cfg.read_text(encoding="utf-8", errors="replace"))
+    if not m:
+        raise RuntimeError(
+            f"gut addon provenance unavailable: no version= in "
+            f"{plugin_cfg} — 缺来源录制件不得生成")
+    gut_ver = m.group(1)
     commit = sp.run(["git", "rev-parse", "--short", "HEAD"],
                     capture_output=True, text=True, timeout=30)
     return {

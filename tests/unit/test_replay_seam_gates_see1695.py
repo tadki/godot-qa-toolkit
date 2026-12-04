@@ -183,3 +183,32 @@ def test_version_stub_answers_version_and_refuses_other_args(tmp_path):
     assert bad.returncode != 0, bad
     assert "replay-stub" in bad.stderr and "missed seam" in bad.stderr, \
         bad.stderr
+
+
+def test_capture_provenance_rejects_missing_gut_version(tmp_path):
+    """缺来源录制件不得生成（M5 hardener 加强面）：plugin.cfg 缺失或缺
+    version= 时 capture_provenance 必须具名拒绝——原「写成 '?'」形态让
+    缺来源件带残缺 provenance 通过落盘自检（比对层由判红规则④兜）。"""
+    from tests.support.replay_seam import capture_provenance
+
+    fake_godot = tmp_path / "godot"
+    fake_godot.write_text('#!/bin/sh\necho "4.6.2-fake"\n', encoding="utf-8")
+    fake_godot.chmod(0o755)
+    gut_nocfg = tmp_path / "gut-none"
+    gut_nocfg.mkdir()
+    with pytest.raises(RuntimeError, match="provenance unavailable"):
+        capture_provenance(str(fake_godot), gut_nocfg)
+    gut_nover = tmp_path / "gut-nover"
+    gut_nover.mkdir()
+    (gut_nover / "plugin.cfg").write_text('[plugin]\nname="GUT"\n',
+                                          encoding="utf-8")
+    with pytest.raises(RuntimeError, match="provenance unavailable"):
+        capture_provenance(str(fake_godot), gut_nover)
+    # 正向对照：来源齐备时正常取版本（判据不误伤）
+    gut_ok = tmp_path / "gut-ok"
+    gut_ok.mkdir()
+    (gut_ok / "plugin.cfg").write_text('[plugin]\nversion="9.6.0"\n',
+                                       encoding="utf-8")
+    prov = capture_provenance(str(fake_godot), gut_ok)
+    assert prov["gut_version"] == "9.6.0"
+    assert prov["godot_version"] == "4.6.2-fake"

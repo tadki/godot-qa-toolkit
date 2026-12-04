@@ -14,7 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 on:
-  push:
+  # §SPEC-017 三档归档结论（第十轮实测墙钟 1457s ≈ 24.3 min > 20 min）：
+  # 每周两次定时档；先不做门。保留 workflow_dispatch 供按需手动触发。
+  schedule:
+    - cron: '0 2 * * 3'
+    - cron: '0 2 * * 6'
   workflow_dispatch:
 
 permissions:

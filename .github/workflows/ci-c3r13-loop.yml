@@ -5,6 +5,8 @@ name: ci-c3r13-loop
 
 on:
   workflow_dispatch:
+  push:  # 临时：新工作流首触发（默认分支无此文件时 dispatch 注册不到），钉因后撤除
+    branches: ['*']
 
 permissions:
   contents: read

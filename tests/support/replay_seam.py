@@ -46,11 +46,15 @@ PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
 _SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
 # 影子根/临时根是 mkdtemp 在**进程 TMPDIR**下随机命名的目录——录制机与
 # 回放机的 TMPDIR 前缀不同（R1 返修），归一化必须连同任意前置路径一起
-# 吞掉（仅替换随机名段会把录制机的临时目录前缀留在签名里）。
+# 吞掉（仅替换随机名段会把录制机的临时目录前缀留在签名里）。§SPEC-028
+# （M5 hardener）：前缀字符类放宽为「除换行外任意」——原类
+# [A-Za-z0-9_./~-] 漏掉空格等字符时前缀残留、异机回放恒红（R1 同族）；
+# 放宽对仓内存量模板指纹零影响（逐文件重算比对实证），行界由 [^\n]
+# 保证（不跨行归一）。
 _SHADOW_ROOT_RE = re.compile(
-    r"(?:[A-Za-z0-9_./~-]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
+    r"(?:[^\n]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
 _GQT_TMP_RE = re.compile(
-    r"(?:[A-Za-z0-9_./~-]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
+    r"(?:[^\n]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")

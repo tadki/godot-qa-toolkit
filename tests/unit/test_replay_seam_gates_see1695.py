@@ -227,3 +227,16 @@ def test_materialize_template_rejects_escaping_snapshot_keys(tmp_path):
     out = tmp_path / "ok"
     materialize_template(out, {"a/b.txt": "payload"})
     assert (out / "a" / "b.txt").read_text(encoding="utf-8") == "payload"
+
+
+def test_normalize_paths_with_unusual_tmpdir_prefix():
+    """归一化前缀放宽（M5 hardener 加强面）：带空格等非常规字符的临时
+    目录前缀必须连同前缀一起归一——原字符类 [A-Za-z0-9_./~-] 漏掉空格
+    时录制机前缀残留在签名里，异机回放恒红（R1 同族）。"""
+    text = "/tmp/we ird dir/gqt-shadow-abc-12-def/x out"
+    assert rs.normalize_text(text, "/proj", "/home") == "{SHADOW}/x out"
+    text2 = "/tmp/oth er/gqt-user-abc123/bin"
+    assert rs.normalize_text(text2, "/proj", "/home") == "{GQT-TMP}/bin"
+    # 常规前缀行为不变（正向对照）
+    assert rs.normalize_text("/tmp/w/gqt-shadow-abc-12-def/x",
+                             "/proj", "/home") == "{SHADOW}/x"

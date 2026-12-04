@@ -521,12 +521,20 @@ def snapshot_template(root: Path, prune: bool = True) -> dict:
 
 
 def materialize_template(root: Path, snapshot: dict) -> None:
-    """快照物化（真拷贝，无硬链接；二进制按 b64 前缀还原）。"""
+    """快照物化（真拷贝，无硬链接；二进制按 b64 前缀还原）。
+    §SPEC-028（M5 hardener）：快照键必须是项目内相对路径——绝对路径或
+    带 `..` 的键会写出目标目录之外，具名拒绝。"""
     import base64
 
     root.mkdir(parents=True, exist_ok=True)
     for rel, content in snapshot.items():
-        dest = root / rel
+        rel_path = Path(rel)
+        if (not rel_path.parts) or rel_path.is_absolute() \
+                or ".." in rel_path.parts:
+            raise RuntimeError(
+                f"template snapshot key escapes project root: {rel!r} "
+                f"— 拒绝物化（绝对路径、空键或路径穿越）")
+        dest = root / rel_path
         dest.parent.mkdir(parents=True, exist_ok=True)
         if content.startswith("___B64___"):
             dest.write_bytes(base64.b64decode(content[len("___B64___"):]))

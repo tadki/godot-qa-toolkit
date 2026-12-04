@@ -212,3 +212,18 @@ def test_capture_provenance_rejects_missing_gut_version(tmp_path):
     prov = capture_provenance(str(fake_godot), gut_ok)
     assert prov["gut_version"] == "9.6.0"
     assert prov["godot_version"] == "4.6.2-fake"
+
+
+def test_materialize_template_rejects_escaping_snapshot_keys(tmp_path):
+    """快照键路径校验（M5 hardener 加强面）：绝对路径、空键与含 `..` 的
+    键一律具名拒绝——按键直拼写盘会让越界键写出目标目录之外。正常相对
+    键照常物化（正向对照）。"""
+    from tests.support.replay_seam import materialize_template
+
+    for bad in ("/abs/escape.txt", "../escape.txt", "a/../../escape.txt",
+                ""):
+        with pytest.raises(RuntimeError, match="escapes project root"):
+            materialize_template(tmp_path / "m", {bad: "x"})
+    out = tmp_path / "ok"
+    materialize_template(out, {"a/b.txt": "payload"})
+    assert (out / "a" / "b.txt").read_text(encoding="utf-8") == "payload"

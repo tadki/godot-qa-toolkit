@@ -239,7 +239,22 @@ def test_default_path_executes_continuation_sites(real_proj):
 def test_lines_caliper_matches_default_and_reuses(real_proj):
     """§SPEC-002/§SPEC-004：--lines 卡尺实跑续行位点（零 uncovered）；
     同寻址第二次运行 diff_skipped > 0（v2 条目复用）且复用 verdict 与
-    首跑一致。"""
+    首跑一致。
+
+    SEE-1695 §SPEC-017（CI order 门 G5 探针实证）：进程内 run_mutation
+    会写登记的产品模块全局（runner._FACE_SCRIPT_BY_BASENAME）——用例
+    结束前按 GLOBALS_REGISTRY 登记面快照还原（协议窗 before/after 闭合）。"""
+    import importlib
+
+    from tests.ci.isolation_probe import GLOBALS_REGISTRY
+
+    globals_baseline = {}
+    for mod_name, attr in GLOBALS_REGISTRY:
+        mod = importlib.import_module(mod_name)
+        try:
+            globals_baseline[(mod_name, attr)] = getattr(mod, attr)
+        except AttributeError:
+            globals_baseline[(mod_name, attr)] = None
     proj = real_proj
     by_line = _continuation_ids(proj["target"])
     continuation_ids = set(
@@ -271,6 +286,9 @@ def test_lines_caliper_matches_default_and_reuses(real_proj):
     for sid in (s2.get("diff_skipped") or []):
         assert verdicts2[sid] == caliper_verdicts[sid], \
             f"reused verdict must match: {sid}"
+    # G5 闭合：登记全局回到用例前基线（快照还原，见函数头注）
+    for (mod_name, attr), value in globals_baseline.items():
+        setattr(importlib.import_module(mod_name), attr, value)
 
 
 @pytest.mark.real_godot

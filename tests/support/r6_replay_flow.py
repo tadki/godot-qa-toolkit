@@ -54,13 +54,18 @@ class RegisteredGlobalsEnv:
     ——tests.ci.isolation_probe.GLOBALS_REGISTRY 登记面），已知键表
     env 还原挡不住。with 体内生效、退出按**原始对象引用**精确回填
     （同进程同对象，无需有损序列化；探针的 _canonical 只用于比对，
-    对 set[tuple] 有 str() 有损形态，不可作还原源）。"""
+    对 set[tuple] 有 str() 有损形态，不可作还原源）。
+    baseline：可选外部基线（如夹具 cli 前捕获）——给出时还原到它而非
+    进入时快照（模块夹具在首个用例协议窗内弄脏全局时，必须还原到
+    窗外基线才能闭合探针的 before/after 口径）。"""
 
-    def __init__(self):
+    def __init__(self, baseline: "dict | None" = None):
+        self._baseline = baseline
         self._snapshot: dict | None = None
 
     def __enter__(self):
-        self._snapshot = _registered_globals_raw()
+        self._snapshot = self._baseline \
+            if self._baseline is not None else _registered_globals_raw()
         return self
 
     def __exit__(self, *exc):
@@ -394,20 +399,24 @@ def build_template_manifest(snapshot: dict, clone_root: str,
 
 def record_case_on_template(case: str, workspace: Path, godot_bin: str,
                             template_proj: Path, snapshot: dict, base: dict,
-                            template_obj, generated_by: str) -> dict:
+                            template_obj, generated_by: str,
+                            globals_baseline: "dict | None" = None) -> dict:
     """在共享模板的克隆上录制单条用例（R4：模板流程不重复）；用例件不
     携带快照（R5），语义摘要绑定模板语义指纹。指纹的归一根与模板件同组
-    （模板构建的 proj/workspace）——快照内容归一是同一口径才能绑定。"""
+    （模板构建的 proj/workspace）——快照内容归一是同一口径才能绑定。
+    globals_baseline（W2/G5）：登记全局的还原基线——传夹具 cli 前捕获
+    的快照时，协议窗结束的还原落在窗外干净态（CI 探针 before/after
+    逐用例闭合）；缺省还原到进入时快照（本地直跑形态）。"""
     from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
     with CaseEnv(workspace / "home-build", godot_bin), \
-            RegisteredGlobalsEnv():
+            RegisteredGlobalsEnv(globals_baseline):
         clone = template_obj.clone(workspace / f"rec-{case}")
         retarget_map_root(clone)
         entries: list = []
         with rs.record_seams(entries, str(clone), str(workspace)), \
                 CaseEnv(workspace / f"home-{case}", godot_bin), \
-                RegisteredGlobalsEnv():
+                RegisteredGlobalsEnv(globals_baseline):
             data = STEPS[case](clone, lambda a: _cli_inproc(a, clone))
         return {
             "schema": rs.REPLAY_SCHEMA,

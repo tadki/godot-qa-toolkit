@@ -69,9 +69,17 @@ def test_replay_expired_provenance_named_by_comparison():
 def rerecord_state(tmp_path_factory):
     """共享模板态（R4）：模板流程（拷 GUT + 引擎导入 + 串行基线
     mutation）整个模块只走一次，三条重录用例在其克隆上各自录制——与被
-    替换原三条共用模块级模板的形态同构。"""
+    替换原三条共用模块级模板的形态同构。
+
+    G5（SEE-1695 §SPEC-017 CI order 门实证）：夹具 setup 内的 cli.main
+    会写登记的产品模块全局（runner._BASELINE_RED_MAP 等）——基线在
+    cli 前捕获并随 state 下发，逐用例在协议窗结束前还原到**该基线**
+    （探针 before/after 口径按用例闭合）。"""
     godot = require_real_godot()
     workspace = tmp_path_factory.mktemp("rerecord-tpl")
+    from tests.support.r6_replay_flow import _registered_globals_raw
+
+    globals_baseline = _registered_globals_raw()
     env = engine_subprocess_env(
         extra={"PYTHONPATH": str(flow.TESTS_DIR.parent / "src"),
                "GQT_GODOT_BIN": godot},
@@ -82,7 +90,8 @@ def rerecord_state(tmp_path_factory):
     # 每用例真拷贝克隆。
     tpl = RealProjectTemplate(proj, godot)
     state = {"workspace": workspace, "godot": godot, "proj": proj,
-             "base": base, "snapshot": snapshot, "tpl": tpl}
+             "base": base, "snapshot": snapshot, "tpl": tpl,
+             "globals_baseline": globals_baseline}
     yield state
     tpl.release()
 
@@ -92,13 +101,22 @@ def rerecord_state(tmp_path_factory):
 def test_c3r6_replay_rerecord_matches_stored(case, rerecord_state):
     """§SPEC-008 重录比对：在共享模板的克隆上真机重走同一场景，语义
     摘要与仓内录制件逐项对照——引擎栈版本漂移、行为漂移、条目漂移都
-    具名失败。"""
+    具名失败。G5：用例协议窗结束前把登记全局还原到**夹具 cli 前基线**
+    （探针 after 快照在 teardown 取，body 内还原即闭窗口）。"""
+    import importlib
+
+    from tests.ci.isolation_probe import GLOBALS_REGISTRY
+
     manifest = flow.record_case_on_template(
         case, rerecord_state["workspace"], rerecord_state["godot"],
         rerecord_state["proj"], rerecord_state["snapshot"],
         rerecord_state["base"], rerecord_state["tpl"],
         generated_by=(f"pytest {__name__}::"
-                      "test_c3r6_replay_rerecord_matches_stored"))
+                      "test_c3r6_replay_rerecord_matches_stored"),
+        globals_baseline=rerecord_state["globals_baseline"])
     manifest = flow.finalize_manifest(manifest)
+    baseline = rerecord_state["globals_baseline"]
+    for (mod_name, attr), value in baseline.items():
+        setattr(importlib.import_module(mod_name), attr, value)
     stored = flow.load_recording_checked(case)
     flow.compare_recordings(stored, manifest)

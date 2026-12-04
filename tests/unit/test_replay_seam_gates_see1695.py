@@ -87,3 +87,48 @@ def test_player_body_exception_keeps_original_error():
     with pytest.raises(ValueError, match="body boom"):
         with rs.replay_seams({"entries": entries}, "/proj", "/home"):
             raise ValueError("body boom")
+
+
+# ─────────────── §SPEC-028（M5 hardener）隔离面契约钉 ───────────────
+
+
+def test_caseenv_isolation_dirs_exist(tmp_path):
+    """CaseEnv 隔离收口（子进程层）：HOME/TMPDIR/XDG 目录建齐且 env
+    精确指向——此前只设 env 不建目录，隔离只在子进程层成立。进程内
+    tempfile 残留（跟随进程缓存）为已披露面：把缓存重算进本 env 会改
+    变产品调用序（case_d 回放 51→25 条接缝条目，全消费守卫实证），
+    录制件按缓存回落行为冻结——该残留不得在本类内私自收口。"""
+    import os
+
+    from tests.support.r6_replay_flow import CaseEnv
+
+    home_root = tmp_path / "home-root"
+    with CaseEnv(home_root, None):
+        for sub in (("home",), ("tmp",), ("xdg", "data"), ("xdg", "config"),
+                    ("xdg", "cache")):
+            assert home_root.joinpath(*sub).is_dir(), sub
+        assert os.environ["HOME"] == str(home_root / "home")
+        assert os.environ["TMPDIR"] == str(home_root / "tmp")
+        assert os.environ["XDG_DATA_HOME"] == str(home_root / "xdg" / "data")
+        assert os.environ["XDG_CONFIG_HOME"] == str(
+            home_root / "xdg" / "config")
+        assert os.environ["XDG_CACHE_HOME"] == str(
+            home_root / "xdg" / "cache")
+        assert os.environ["GQT_AUTO_IMPORT"] == "0"
+    for sub in (("home",), ("tmp",), ("xdg", "data"), ("xdg", "config"),
+                ("xdg", "cache")):
+        assert home_root.joinpath(*sub).is_dir(), sub
+
+
+def test_caseenv_restores_environ_exactly(tmp_path):
+    """全量快照还原：with 体内任意 env 写入（含非 GQT 键）退出后精确
+    回到进入前（G5 全量口径的行为面）。"""
+    import os
+
+    from tests.support.r6_replay_flow import CaseEnv
+
+    before = dict(os.environ)
+    with CaseEnv(tmp_path / "home-root2", None):
+        os.environ["GQT_CASEENV_PIN_EXTRA"] = "x"
+        os.environ["HOME"] = "/nowhere"
+    assert dict(os.environ) == before

@@ -1,0 +1,83 @@
+# SEE-1695 §SPEC-017 X2 定向复现（临时调试工作流）：c3r13 两条真机用例
+# 在 CI 连续循环 N 次，保留每次迭代的 basetemp 现场（失败时含数据副本与
+# 归属映射，可对 table.en.translation 做字节差定位）。复现钉因后撤除。
+name: ci-c3r13-loop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: '4.6.2'
+
+jobs:
+  c3r13-loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+      LOOP_COUNT: '10'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      - name: Checkout KOL repo (same-source GUT addon)
+        uses: actions/checkout@v4
+        with:
+          repository: tadki/KingOfLikes-Godot
+          ref: master
+          path: KingOfLikes-Godot
+          token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+      - name: Export GQT_FORMS_GUT_DIR
+        run: echo "GQT_FORMS_GUT_DIR=$PWD/KingOfLikes-Godot/addons/gut" >> "$GITHUB_ENV"
+      - name: Directed loop (10 iterations, basetemp preserved)
+        run: |
+          mkdir -p /tmp/loopkeep build/loop
+          overall=0
+          for i in $(seq 1 "$LOOP_COUNT"); do
+            echo "== iteration $i"
+            python -m pytest \
+              "tests/unit/test_c3r13_map_source_entries.py::test_full_entry_map_source_first_mutation_after_csv_change" \
+              "tests/unit/test_c3r13_map_source_entries.py::test_tests_entry_map_source_first_mutation_after_csv_change" \
+              -m real_godot -q -p no:cacheprovider \
+              --basetemp="/tmp/loopkeep/iter$i" || overall=1
+            # 侧车现场：数据目录与归属映射快照（失败迭代可做字节差）
+            pj=$(find "/tmp/loopkeep/iter$i" -type d -name proj 2>/dev/null | head -1)
+            if [ -n "$pj" ] && [ -d "$pj/data" ]; then
+              mkdir -p "build/loop/iter$i"
+              cp "$pj"/data/*.translation "build/loop/iter$i/" 2>/dev/null || true
+              cp "$pj/.qa-cache/attribution-map.json" "build/loop/iter$i/map.json" 2>/dev/null || true
+              (cd "$pj" && sha256sum data/*.translation data/*.csv) \
+                > "build/loop/iter$i/hashes.txt" 2>/dev/null || true
+            fi
+          done
+          echo "overall=$overall"
+          exit "$overall"
+      - name: Upload loop artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c3r13-loop-keep
+          path: |
+            build/loop/
+            /tmp/loopkeep/
+          if-no-files-found: warn
+          retention-days: 14

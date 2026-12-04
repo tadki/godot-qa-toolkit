@@ -381,6 +381,13 @@ def _order_targets(nodeids: list, files: list, round_name: str) -> list:
 
 def _run_order_unit(args, run_root: Path, round_name: str, targets: list,
                     head: str) -> int:
+    if not targets:
+        # SEE-1695 §SPEC-017：空轮 = 收集面与文件位置窗错位（覆盖缺口），
+        # 与 standalone 空切片同款 fail-loud（第七至十轮 CI 实证的静默
+        # 降级家族）。
+        print(f"EMPTY-SLICE: order round {round_name} slice {args.slice} "
+              f"got no targets (collection/slice mismatch)", file=sys.stderr)
+        return 2
     slice_tag = (args.slice or "all").replace(":", "-")
     dirs = GateDirs(f"ord-{round_name}-{slice_tag}", real_godot=args.godot)
     name = f"ord-{round_name}"

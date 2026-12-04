@@ -1,12 +1,15 @@
 # SEE-1695 §SPEC-017 CI 实验档（不拦截）：装 Godot（docs/godot-binary-cache-design.md
-# §2 缓存方案）+ 显式注入 GQT_FORMS_GUT_DIR（上游 bitwes/gut v9.6.0，与 dev 栈
-# 同版本），跑真机组与运行态门三模式（standalone / order / selftest，分片 +
+# §2 缓存方案）+ 显式注入 GQT_FORMS_GUT_DIR（KOL 检出 addons/gut，与 dev 栈
+# 同源同份），跑真机组与运行态门三模式（standalone / order / selftest，分片 +
 # --aggregate），各段与总耗时可量，按三档规则归档。
 # 非拦截：独立 workflow，不在必需检查内；分支保护不受它影响。
 # 显式失败：preflight（tests/ci/ci_preflight.sh）在缺引擎或缺 GUT 来源时
 # 具名拒绝；negative-probes 作业对两条拒绝路径各演示一次（期望非零退出，
 # 若静默 0 退出则本作业失败——静默绿被抓住）。
-# 触发：push（任意分支，含 shared/SEE-1695——合并前即可从本分支实跑）+ 手动。
+# 触发：§SPEC-017 三档归档结论（第十轮实测墙钟 1457s ≈ 24.3 min > 20 min）
+# → 每周两次定时档（周三/周日 02:00 UTC，与既有实验档先例对齐）+ 手动；
+# 先不做门。分片注意：--slice i:count 的 i 从 0 起（build_slice 取
+# items[idx*batch:(idx+1)*batch]）——第五至十轮的 1:14… 首批漏跑即此因。
 name: ci-realmachine-experiment
 
 concurrency:
@@ -14,11 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 on:
-  # §SPEC-017 三档归档结论（第十轮实测墙钟 1457s ≈ 24.3 min > 20 min）：
-  # 每周两次定时档；先不做门。保留 workflow_dispatch 供按需手动触发。
   schedule:
     - cron: '0 2 * * 3'
-    - cron: '0 2 * * 6'
+    - cron: '0 2 * * 0'
   workflow_dispatch:
 
 permissions:
@@ -26,16 +27,13 @@ permissions:
 
 env:
   GODOT_VERSION: '4.6.2'
-  GUT_VERSION: '9.6.0'
 
 jobs:
-  # ─────────────────────────── 公共安装锚 ───────────────────────────
-  # 每个作业重复的安装段（checkout/python/pip/godot/gut/preflight）保持
-  # 直排——GitHub Actions 无可复用本地 step；安装段本身计时，算进各段墙钟。
-
   real-group:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,24 +62,20 @@ jobs:
           sudo chmod +x /usr/local/bin/godot
       - name: Godot health check (cache-hit fail fast)
         run: godot --version
-      - name: Provide GUT addon (explicit GQT_FORMS_GUT_DIR)
-        run: |
-          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
-          mkdir -p /opt/gut
-          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
-          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      # GUT 来源与 dev 栈同源同份（W3）：KOL 检出 addons/gut。token 缺失
+      # 时检出被跳过、preflight 将具名拒绝（不静默绿）。
+      - name: Checkout KOL repo (same-source GUT addon)
+        if: env.KOL_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: tadki/KingOfLikes-Godot
+          ref: master
+          path: KingOfLikes-Godot
+          token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+      - name: Export GQT_FORMS_GUT_DIR (KOL addons/gut)
+        run: echo "GQT_FORMS_GUT_DIR=$PWD/KingOfLikes-Godot/addons/gut" >> "$GITHUB_ENV"
       - name: Preflight (engine + GUT, explicit refusal)
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
-      # §SPEC-017 诊断（R6/R7 实证：CI 上 marked 收集 42/55，缺的 13 条
-      # 恰为 gherkin/bdd 车道）——收集全貌落盘工件供根因定位。
-      - name: Collect diagnostic (marked collection inventory)
-        if: always()
-        run: |
-          mkdir -p build/gate
-          python -m pytest tests/ -m real_godot --collect-only \
-            -p no:cacheprovider -rxX > build/gate/collect-inventory.txt 2>&1 || true
-          grep -c "::" build/gate/collect-inventory.txt || true
-          tail -20 build/gate/collect-inventory.txt
       - name: Segment real-group (timed)
         run: |
           start=$(date +%s)
@@ -100,25 +94,25 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gate-real-group
-          path: |
-            build/gate/
-            segment.txt
+          path: build/gate/
           if-no-files-found: warn
           retention-days: 30
 
   standalone-shards:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # --slice i:count 的 count 是每片条数（位置切片）：batch=14 时
-          # 4 片恰好覆盖 55 条真机用例（末片 13 条）。
+          # --slice i:count 的 i 从 0 起（位置切片）：batch=14 时 4 片
+          # 恰好覆盖 55 条真机用例（末片 13 条）。
+          - { id: '0-of-4', slice: '0:14' }
           - { id: '1-of-4', slice: '1:14' }
           - { id: '2-of-4', slice: '2:14' }
           - { id: '3-of-4', slice: '3:14' }
-          - { id: '4-of-4', slice: '4:14' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -147,12 +141,16 @@ jobs:
           sudo chmod +x /usr/local/bin/godot
       - name: Godot health check
         run: godot --version
-      - name: Provide GUT addon
-        run: |
-          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
-          mkdir -p /opt/gut
-          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
-          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      - name: Checkout KOL repo (same-source GUT addon)
+        if: env.KOL_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: tadki/KingOfLikes-Godot
+          ref: master
+          path: KingOfLikes-Godot
+          token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+      - name: Export GQT_FORMS_GUT_DIR (KOL addons/gut)
+        run: echo "GQT_FORMS_GUT_DIR=$PWD/KingOfLikes-Godot/addons/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
       - name: Segment standalone shard ${{ matrix.id }} (timed)
@@ -200,19 +198,8 @@ jobs:
           restore-keys: pip-${{ runner.os }}-py3.12-
       - name: Install
         run: pip install -e '.[test]'
-      - name: Cache Godot binary
-        id: godot-cache
-        uses: actions/cache@v4
-        with:
-          path: /usr/local/bin/godot
-          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
-      - name: Install Godot (cache miss path)
-        if: steps.godot-cache.outputs.cache-hit != 'true'
-        run: |
-          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
+      # 聚合不拉引擎（collect + JSON 合并），不装 Godot；--godot 仅满足
+      # 运行器 CLI 必填契约。
       - name: Download standalone shards
         uses: actions/download-artifact@v4
         with:
@@ -221,6 +208,7 @@ jobs:
           path: build/gate/
       - name: Segment standalone aggregate (timed)
         run: |
+          mkdir -p build/gate
           ls build/gate/
           start=$(date +%s)
           set +e
@@ -240,23 +228,24 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gate-sa-aggregate
-          path: |
-            build/gate/
-            segment.txt
+          path: build/gate/
           if-no-files-found: warn
           retention-days: 30
 
   order-shards:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    env:
+      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # order 按文件切片：batch=9 时 2 片覆盖全部 18 个标记文件
-          #（每片 4 轮 × 9 文件）。
-          - { id: '1-of-2', slice: '1:9' }
-          - { id: '2-of-2', slice: '2:9' }
+          # order 按文件切片（i 从 0 起）：batch=7 时 3 片覆盖全部
+          # 19 个标记文件（7/7/5），每片 4 轮 × 本片文件。
+          - { id: '0-of-3', slice: '0:7' }
+          - { id: '1-of-3', slice: '1:7' }
+          - { id: '2-of-3', slice: '2:7' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -285,12 +274,16 @@ jobs:
           sudo chmod +x /usr/local/bin/godot
       - name: Godot health check
         run: godot --version
-      - name: Provide GUT addon
-        run: |
-          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
-          mkdir -p /opt/gut
-          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
-          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      - name: Checkout KOL repo (same-source GUT addon)
+        if: env.KOL_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: tadki/KingOfLikes-Godot
+          ref: master
+          path: KingOfLikes-Godot
+          token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+      - name: Export GQT_FORMS_GUT_DIR (KOL addons/gut)
+        run: echo "GQT_FORMS_GUT_DIR=$PWD/KingOfLikes-Godot/addons/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
       - name: Segment order shard ${{ matrix.id }} (timed)
@@ -338,19 +331,7 @@ jobs:
           restore-keys: pip-${{ runner.os }}-py3.12-
       - name: Install
         run: pip install -e '.[test]'
-      - name: Cache Godot binary
-        id: godot-cache
-        uses: actions/cache@v4
-        with:
-          path: /usr/local/bin/godot
-          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
-      - name: Install Godot (cache miss path)
-        if: steps.godot-cache.outputs.cache-hit != 'true'
-        run: |
-          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
+      # 聚合不拉引擎，不装 Godot（同 standalone-aggregate）。
       - name: Download order shards
         uses: actions/download-artifact@v4
         with:
@@ -359,6 +340,7 @@ jobs:
           path: build/gate/
       - name: Segment order aggregate (timed)
         run: |
+          mkdir -p build/gate
           ls build/gate/
           start=$(date +%s)
           set +e
@@ -378,15 +360,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gate-ord-aggregate
-          path: |
-            build/gate/
-            segment.txt
+          path: build/gate/
           if-no-files-found: warn
           retention-days: 30
 
   selftest:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -415,12 +397,16 @@ jobs:
           sudo chmod +x /usr/local/bin/godot
       - name: Godot health check
         run: godot --version
-      - name: Provide GUT addon
-        run: |
-          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
-          mkdir -p /opt/gut
-          mv "Gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
-          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      - name: Checkout KOL repo (same-source GUT addon)
+        if: env.KOL_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: tadki/KingOfLikes-Godot
+          ref: master
+          path: KingOfLikes-Godot
+          token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
+      - name: Export GQT_FORMS_GUT_DIR (KOL addons/gut)
+        run: echo "GQT_FORMS_GUT_DIR=$PWD/KingOfLikes-Godot/addons/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
       - name: Segment selftest (timed)
@@ -444,9 +430,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gate-selftest
-          path: |
-            build/gate/
-            segment.txt
+          path: build/gate/
           if-no-files-found: warn
           retention-days: 30
 

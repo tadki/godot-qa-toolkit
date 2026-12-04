@@ -446,6 +446,19 @@ class _SeamHarness:
     def __exit__(self, *exc):
         for owner, attr, real in reversed(self._backup):
             setattr(owner, attr, real)
+        # §SPEC-028（M5 hardener）：replay 结束时游标必须恰好走完录制
+        # 条目——产品少调一个接缝（漏调/条件分支早退）会让尾部条目不被
+        # 消费而断言照常绿（空壳残留通道）；注册表类空签名挡不住换参，
+        # 全消费是对齐底线。body 异常时保持原异常优先，不做本检查。
+        if exc[0] is None and isinstance(self._impl, _SeamPlayer) \
+                and self._impl.cursor < len(self._impl.entries):
+            nxt = self._impl.entries[self._impl.cursor].get("site")
+            raise ReplayMismatch(
+                f"replay entries not fully consumed: "
+                f"cursor={self._impl.cursor} "
+                f"recorded={len(self._impl.entries)} "
+                f"first_unconsumed={nxt} "
+                f"— 回放未触达全部接缝条目（漏调或早退）")
         return False
 
 

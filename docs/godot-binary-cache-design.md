@@ -2,6 +2,8 @@
 
 > 依据 Owner 07:59Z 指令：「严格意义上 kol、qa toolkit、godot mcp 三个库都要想一想 ci 的缓存需要哪些」。本文是设计文档；qa-toolkit 本库 CI 只需 pip 缓存（`.github/workflows/ci-pytest.yml`），Godot 二进制缓存按方案在 KOL 的 ci-gut-tests.yml 与 godot-mcp 的 headless Godot 层落地（②c / ②a 后续）。
 
+> 2026-12-05 更正与补记（SEE-1695）：§2 模板 `mv` 的源路径漏了 `godot/` 一级（zip 解压进 `/tmp/godot/`），按本库 CI 实验档首轮实跑（run 47303289630）更正。本库的 `.github/workflows/ci-realmachine-experiment.yml`（不拦截）自 SEE-1695 起也沿用 §2 模板装 Godot，跑法见 [`testing.md`](testing.md)。
+
 ## 1. 现状问题
 
 KOL `ci-gut-tests.yml` 当前每次 run 用 `wget` 下载 Godot 4.6.2（~50MB zip）→ unzip → /usr/local/bin。实测该 run 总耗时 ~39s，下载安装段约占 8-15s 且受 GitHub release CDN 波动影响。godot-mcp 的 `launch/tests/hooks/see1273/test_see1273_t1_import.sh` 类 editor 可用测试需要 Godot 二进制，尚无 CI 层缓存方案。
@@ -25,7 +27,7 @@ KOL `ci-gut-tests.yml` 当前每次 run 用 `wget` 下载 Godot 4.6.2（~50MB zi
     GODOT_VERSION=4.6.2
     wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
     unzip -q /tmp/godot.zip -d /tmp/godot
-    sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+    sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
     sudo chmod +x /usr/local/bin/godot
     godot --version
 ```

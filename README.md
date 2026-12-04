@@ -209,8 +209,10 @@ as a verdict fail.
   to the toolchain.
 - **[`docs/testing.md`](docs/testing.md)** — the toolkit's own test suite:
   fast lane vs. `real_godot` lane, strict markers, the static lint gate,
-  read-only project templates with per-test real-copy clones, and the
-  standalone / order / selftest runtime isolation gates (QA-only, not CI).
+  read-only project templates with per-test real-copy clones, recorded
+  replay backed by a real-machine re-record comparison, the standalone /
+  order / selftest runtime isolation gates, and the non-blocking CI
+  experiment lane that runs the real-Godot suite on a schedule.
 
 Upgrading from v0.2.x? v0.3.0 collapsed the CLI into the four entries above
 with **no compatibility layer** — old top-level commands exit `2`. The rename
@@ -246,8 +248,9 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 ```
 
 Strict markers, the static lint gate, the read-only-template / real-copy-clone
-pattern for real-Godot tests, and the QA-only runtime isolation gates are
-covered in [`docs/testing.md`](docs/testing.md).
+pattern for real-Godot tests, the recorded-replay cases, and the standalone /
+order / selftest runtime isolation gates (plus the non-blocking CI experiment
+lane) are covered in [`docs/testing.md`](docs/testing.md).
 
 ## Design principles
 

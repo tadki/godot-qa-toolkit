@@ -98,7 +98,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1:4', '2:4', '3:4', '4:4']
+        include:
+          - { id: '1-of-4', slice: '1:4' }
+          - { id: '2-of-4', slice: '2:4' }
+          - { id: '3-of-4', slice: '3:4' }
+          - { id: '4-of-4', slice: '4:4' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -135,21 +139,22 @@ jobs:
           echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
-      - name: Segment standalone shard ${{ matrix.shard }} (timed)
+      - name: Segment standalone shard ${{ matrix.id }} (timed)
         env:
-          SHARD: ${{ matrix.shard }}
+          SLICE: ${{ matrix.slice }}
+          SHARD: ${{ matrix.id }}
         run: |
           mkdir -p build/gate
           start=$(date +%s)
           set +e
           python -m tests.ci.isolation_runner standalone \
             --project-root . --godot /usr/local/bin/godot \
-            --run-root "/tmp/see1695-gate-sa-${SHARD/:/-}" \
-            --out "build/gate/standalone.json" --slice "$SHARD"
+            --run-root "/tmp/see1695-gate-sa-$SHARD" \
+            --out "build/gate/standalone.json" --slice "$SLICE"
           rc=$?
           set -e
           end=$(date +%s)
-          echo "SEGMENT standalone shard $SHARD wall=$((end-start))s rc=$rc" | tee segment.txt
+          echo "SEGMENT standalone shard $SHARD ($SLICE) wall=$((end-start))s rc=$rc" | tee segment.txt
           printf '{"segment": "standalone-%s", "wall_s": %s, "rc": %s}\n' \
             "$SHARD" "$((end-start))" "$rc" > "build/gate/timings-sa-$SHARD.json"
           exit "$rc"
@@ -157,7 +162,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gate-sa-shard-${{ matrix.shard }}
+          name: gate-sa-shard-${{ matrix.id }}
           path: |
             build/gate/
             segment.txt
@@ -233,7 +238,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1:2', '2:2']
+        include:
+          - { id: '1-of-2', slice: '1:2' }
+          - { id: '2-of-2', slice: '2:2' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -270,21 +277,22 @@ jobs:
           echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
       - name: Preflight
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
-      - name: Segment order shard ${{ matrix.shard }} (timed)
+      - name: Segment order shard ${{ matrix.id }} (timed)
         env:
-          SHARD: ${{ matrix.shard }}
+          SLICE: ${{ matrix.slice }}
+          SHARD: ${{ matrix.id }}
         run: |
           mkdir -p build/gate
           start=$(date +%s)
           set +e
           python -m tests.ci.isolation_runner order \
             --project-root . --godot /usr/local/bin/godot \
-            --run-root "/tmp/see1695-gate-ord-${SHARD/:/-}" \
-            --out "build/gate/order.json" --slice "$SHARD"
+            --run-root "/tmp/see1695-gate-ord-$SHARD" \
+            --out "build/gate/order.json" --slice "$SLICE"
           rc=$?
           set -e
           end=$(date +%s)
-          echo "SEGMENT order shard $SHARD wall=$((end-start))s rc=$rc" | tee segment.txt
+          echo "SEGMENT order shard $SHARD ($SLICE) wall=$((end-start))s rc=$rc" | tee segment.txt
           printf '{"segment": "order-%s", "wall_s": %s, "rc": %s}\n' \
             "$SHARD" "$((end-start))" "$rc" > "build/gate/timings-ord-$SHARD.json"
           exit "$rc"
@@ -292,7 +300,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gate-ord-shard-${{ matrix.shard }}
+          name: gate-ord-shard-${{ matrix.id }}
           path: |
             build/gate/
             segment.txt

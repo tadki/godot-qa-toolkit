@@ -1,0 +1,434 @@
+"""SEE-1695 §SPEC-002/007/008：c3r6 case_b / case_d / case_e 录制回放共享流程。
+
+驱动脚本（tests/integration/record_c3r6_replay.py）、真机重录比对用例与
+快车道回放用例的单一出处：项目小夹具组装、模板基线（串行 --jobs 1）、
+场景步（in-process CLI + 接缝）、录制件组装与重录比对。场景步与
+test_c3r6_fakekill_see1631.py 的原断言逐字对应（断言不减、不放宽）。
+
+执行形态（断言映射表登记项）：mutation 显式 --jobs 1——录制回放要求
+entry 序确定（executor 并行是 ProcessPool 进程级并发，进程内接缝只在
+串行进程内生效）；并行路径判定语义由 test_default_parallel_see1413 等
+专属用例覆盖，本模块三个场景的断言对象（判定面、skip-red marked、
+增量/全量一致性）与并行度无关。
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from tests.support import replay_seam as rs
+from tests.support.real_godot import (
+    RealProjectTemplate,
+    engine_import_project,
+    gut_addon_src,
+)
+
+TESTS_DIR = Path(__file__).resolve().parents[1]
+if str(TESTS_DIR / "unit") not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR / "unit"))
+
+RECORDINGS_DIR = TESTS_DIR / "unit" / "recordings" / "c3r6"
+
+# 与 test_c3r6_fakekill_see1631._MODULE_ENV_KEYS 同契约（本模块为录制
+# 回放侧单一出处；原模块的子进程面继续使用其自己的拷贝）。执行路由
+# 保持产品默认（常驻 worker 默认启用，R-DW6）：录制侧录真实常驻腿
+# （WorkerSession.run_leg 接缝），回放侧逐腿喂回录制结果、会话状态机
+# 由产品代码真实运行。
+CASE_ENV_KEYS = {
+    "GQT_MEASUREMENT_GHERKIN_DISABLED": "1",
+    "GQT_MUTATION_BASELINE_SOURCE": "map",
+    "GQT_ATTRIBUTION_MAP_MODE": "auto",
+    "GQT_ATTRIBUTION_MAP": "",
+}
+
+
+class CaseEnv:
+    """场景步进程内 env 面：CASE_ENV_KEYS + 隔离 HOME/XDG/TMPDIR，
+    with 体内生效、退出精确还原（快车道与驱动脚本共用同一保护）。"""
+
+    def __init__(self, home_root: Path, godot_bin: str | None):
+        self._home = home_root
+        self._godot = godot_bin
+        self._backup: dict = {}
+
+    def _set(self, key: str, value: str) -> None:
+        self._backup.setdefault(key, os.environ.get(key))
+        os.environ[key] = value
+
+    def __enter__(self):
+        for key in CASE_ENV_KEYS:
+            self._set(key, CASE_ENV_KEYS[key])
+        self._set("GQT_AUTO_IMPORT", "0")
+        (self._home / "xdg" / "data").mkdir(parents=True, exist_ok=True)
+        self._set("HOME", str(self._home / "home"))
+        self._set("XDG_DATA_HOME", str(self._home / "xdg" / "data"))
+        self._set("XDG_CONFIG_HOME", str(self._home / "xdg" / "config"))
+        self._set("XDG_CACHE_HOME", str(self._home / "xdg" / "cache"))
+        self._set("TMPDIR", str(self._home / "tmp"))
+        if self._godot:
+            self._set("GQT_GODOT_BIN", self._godot)
+        return self
+
+    def __exit__(self, *exc):
+        for key, old in self._backup.items():
+            if old is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old
+        return False
+
+
+def _cli_inproc(argv: list, project_root: Path) -> tuple:
+    """进程内 CLI（c3r13 `_run_entry` 同形态）；接缝在进程内生效的前提。"""
+    import godot_qa_toolkit.cli as cli_mod
+
+    saved = cli_mod._bootstrap_import_or_contract
+    cli_mod._bootstrap_import_or_contract = lambda *a, **k: None
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = cli_mod.main([*argv, "--project-root", str(project_root)])
+    finally:
+        cli_mod._bootstrap_import_or_contract = saved
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _counts(out: str) -> dict:
+    d = json.loads(out)
+    s = d.get("summary") or {}
+    return {k: s.get(k) for k in ("mutants", "killed", "survived", "suspect")}
+
+
+def _marked_of(err: str) -> str:
+    m = __import__("re").search(r"skip-red marked=(\d+)/(\d+)", err)
+    return f"{m.group(1)}/{m.group(2)}" if m else "none"
+
+
+# ────────────────────────── 项目小夹具（与 r6 模板同内容） ──────────────────────────
+
+def build_case_project(proj: Path) -> None:
+    """r6 Leader 式小夹具组装（与 test_c3r6_fakekill_see1631._build_project_files
+    同内容：目录型白名单 src/ + data/，绿测 + 恒红 + 填充脚本；引擎导入与
+    基线 mutation 不在此，由模板流程单点执行）。"""
+    gut = gut_addon_src()
+    if gut is None:
+        raise RuntimeError(
+            "real GUT addon unavailable — 设 GQT_FORMS_GUT_DIR")
+    (proj / "src").mkdir(parents=True)
+    (proj / "data").mkdir()
+    (proj / "tests").mkdir()
+    (proj / "project.godot").write_text(
+        'config_version=5\n\n[application]\n\nconfig/name="r6"\n'
+        'config/features=PackedStringArray("4.6")\n')
+    (proj / "src" / "calc_sign.gd").write_text(
+        "extends RefCounted\nfunc sign(x: int) -> int:\n\tif x > 0:\n"
+        "\t\treturn 1\n\tif x < 0:\n\t\treturn -1\n\treturn 0\n\n"
+        "func gate(v: int) -> bool:\n\tif v >= 10:\n\t\treturn true\n"
+        "\treturn false\n")
+    (proj / "data" / "table.csv").write_text("k,v\n")
+    (proj / ".gqt-scope.json").write_text(json.dumps({
+        "production": {"include": [{"kind": "dir", "value": "src"},
+                                   {"kind": "dir", "value": "data"}]}}))
+    (proj / ".gutconfig.json").write_text(json.dumps(
+        {"dirs": ["res://tests"], "include_subdirs": True,
+         "prefix": "test_"}))
+    (proj / "tests" / "test_green.gd").write_text(
+        'extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
+        "func test_pos():\n\tassert_eq(C.new().sign(5), 1)\n"
+        "func test_neg():\n\tassert_eq(C.new().sign(-3), -1)\n"
+        "func test_zero():\n\tassert_eq(C.new().sign(0), 0)\n")
+    (proj / "tests" / "test_red_always.gd").write_text(
+        'extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
+        "func test_red_always():\n\tassert_eq(C.new().sign(7), 1)\n"
+        '\tfail_test("always red")\n')
+    for i in range(3):
+        (proj / "tests" / f"test_fill_{i:02d}.gd").write_text(
+            "extends GutTest\nfunc test_fill():\n\tassert_eq(1, 1)\n")
+    shutil.copytree(gut, proj / "addons" / "gut")
+    from attribution_fixtures import install_recipe
+    from gherkin_fixtures import ensure_addon_metadata
+
+    install_recipe(proj)
+    ensure_addon_metadata(proj)
+
+
+def build_serial_template(workspace: Path, godot_bin: str,
+                          env: dict) -> tuple[Path, dict]:
+    """模板流程（真机）：组装 + 引擎导入 + 串行基线 mutation；返回
+    （冻结模板项目根, base_counts）。基线取串行 --jobs 1——场景步的
+    mutation 同为串行，断言面（counts == base）同构对齐。"""
+    proj = workspace / "proj"
+    build_case_project(proj)
+    engine_import_project(proj, godot_bin=godot_bin, env=env, timeout=600)
+    rc, out, err = _cli_inproc(
+        ["mutation", "src/calc_sign.gd", "--select", "full",
+         "--auto-prepare", "--jobs", "1"], proj)
+    assert rc in (0, 1), (rc, err[-500:])
+    base = _counts(out)
+    assert base["killed"] and base["survived"], (base, err[-300:])
+    RealProjectTemplate(proj, godot_bin)
+    return proj, base
+
+
+def retarget_map_root(proj: Path) -> None:
+    """克隆落点迁移（SEE-1684 原子化同款）：map 的 project_root 改写为
+    克隆路径——纯路径迁移，不改任何判定字段。"""
+    p = proj / ".qa-cache" / "attribution-map.json"
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    if doc.get("project_root") != str(proj):
+        doc["project_root"] = str(proj)
+        p.write_text(json.dumps(doc, ensure_ascii=False),
+                     encoding="utf-8")
+
+
+# ────────────────────────── 场景步（断言数据采集面） ──────────────────────────
+
+_GD_NOCOV = ('extends GutTest\nfunc test_new_red_nocov():\n'
+             '\tfail_test("no production touch")\n')
+_GD_COV = ('extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
+           "func test_new_red_cov():\n\tassert_eq(C.new().gate(11), true)\n"
+           '\tfail_test("touches production")\n')
+_GD_MIXED = ('extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
+             "func test_mixed_pass():\n\tassert_eq(C.new().gate(11), true)\n"
+             'func test_mixed_fail():\n\tfail_test("mixed fail")\n')
+
+
+def _renew(proj: Path, run_cli) -> None:
+    rc, out, err = run_cli(
+        ["measure", "coverage", "src/calc_sign.gd", "--min-percent", "10"])
+    assert rc == 0, (rc, err[-400:], out[:200])
+
+
+def _verdict_entry(proj: Path, needle: str) -> "dict | None":
+    doc = json.loads(
+        (proj / ".qa-cache" / "attribution-map.json").read_text(
+            encoding="utf-8"))
+    for k, v in (doc.get("test_verdicts") or {}).items():
+        if needle in k:
+            return v
+    return None
+
+
+def _tv_get(tv: dict, basename_key: str) -> "dict | None":
+    script, _, name = basename_key.partition("::")
+    for k, v in tv.items():
+        ks, _, kn = k.partition("::")
+        if Path(ks).name == script and kn == name:
+            return v
+    return None
+
+
+def _mutation_and_marked(proj: Path, run_cli) -> tuple[dict, str]:
+    rc, out, err = run_cli(
+        ["mutation", "src/calc_sign.gd", "--select", "full",
+         "--auto-prepare", "--jobs", "1"])
+    return _counts(out), _marked_of(err)
+
+
+def steps_case_b(proj: Path, run_cli) -> dict:
+    """情况 B（原 case_b 断言数据采集）：触达产品代码的新失败测试——
+    补表条目 script 为完整 res:// 路径，判定数字与基线一致，marked=3/3。"""
+    (proj / "tests" / "test_new_red_nocov.gd").write_text(_GD_NOCOV)
+    (proj / "tests" / "test_new_red_cov.gd").write_text(_GD_COV)
+    _renew(proj, run_cli)
+    entry = _verdict_entry(proj, "test_new_red_cov")
+    counts, marked = _mutation_and_marked(proj, run_cli)
+    return {"entry": entry, "counts": counts, "marked": marked}
+
+
+def steps_case_d(proj: Path, run_cli) -> dict:
+    """C3-R8 退回2（原 case_d）：新增脚本通过与失败并存逐测试落表；
+    增量 map 与全量重建 map 的 mutation 判定一致且 killed/survived 双侧
+    在场。"""
+    (proj / "tests" / "test_r8_mixed.gd").write_text(_GD_MIXED)
+    _renew(proj, run_cli)
+    doc = json.loads(
+        (proj / ".qa-cache" / "attribution-map.json").read_text(
+            encoding="utf-8"))
+    tv = doc.get("test_verdicts") or {}
+    mixed_pass = _tv_get(tv, "test_r8_mixed.gd::test_mixed_pass")
+    mixed_fail = _tv_get(tv, "test_r8_mixed.gd::test_mixed_fail") or {}
+
+    def _run_counts() -> dict:
+        rc, out, err = run_cli(
+            ["mutation", "src/calc_sign.gd", "--select", "full",
+             "--auto-prepare", "--mutate-all", "--budget", "60",
+             "--timeout", "120", "--jobs", "1"])
+        assert rc in (0, 1), err[-400:]
+        return _counts(out)
+
+    inc_counts = _run_counts()
+    (proj / ".qa-cache" / "attribution-map.json").unlink()
+    full_counts = _run_counts()
+    return {"mixed_pass": mixed_pass, "mixed_fail": mixed_fail,
+            "inc_counts": inc_counts, "full_counts": full_counts}
+
+
+def steps_case_e(proj: Path, run_cli) -> dict:
+    """C3-R9 退回2（原 case_e）：默认行选面无 baseline_map_mismatch 整批
+    作废；可杀判定与 --select full 一致、killed > 0。"""
+
+    def _run(extra: list) -> tuple:
+        rc, out, err = run_cli(
+            ["mutation", "src/calc_sign.gd", "--mutate-all", "--budget",
+             "60", "--timeout", "120", "--jobs", "1", *extra])
+        assert rc in (0, 1), (rc, err[-300:])
+        assert "baseline_map_mismatch" not in err, err[-300:]
+        return _counts(out), err
+
+    line_counts, line_err = _run([])
+    full_counts, full_err = _run(["--select", "full", "--auto-prepare"])
+    return {"line_counts": line_counts, "full_counts": full_counts,
+            "line_err_mismatch": "baseline_map_mismatch" in line_err,
+            "full_err_mismatch": "baseline_map_mismatch" in full_err}
+
+
+STEPS = {"case_b": steps_case_b, "case_d": steps_case_d,
+         "case_e": steps_case_e}
+
+
+# ────────────────────────── 录制 / 回放 / 重录比对 ──────────────────────────
+
+def build_case_recording(case: str, workspace: Path, godot_bin: str,
+                         env: dict, generated_by: str) -> dict:
+    """真机录制：模板流程 + 冻结快照 + 克隆上接缝 record 跑场景步。
+
+    全程自包裹 CaseEnv——调用方（pytest 真机用例）的进程默认（conftest
+    的 cold/off 反选面）不得渗入模板基线与场景步。"""
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
+
+    with CaseEnv(workspace / "home-build", godot_bin):
+        proj, base = build_serial_template(workspace, godot_bin, env)
+        snapshot = rs.snapshot_template(proj)
+        template = RealProjectTemplate(proj, godot_bin)
+        try:
+            clone = template.clone(workspace / f"rec-{case}")
+            retarget_map_root(clone)
+            entries: list = []
+            with rs.record_seams(entries, str(clone), str(workspace)), \
+                    CaseEnv(workspace / f"home-{case}", godot_bin):
+                data = STEPS[case](clone, lambda a: _cli_inproc(a, clone))
+            return {
+                "schema": rs.REPLAY_SCHEMA,
+                "case": case,
+                "provenance": {**rs.capture_provenance(
+                    godot_bin, gut_addon_src()),
+                    "binary_kind": detect_binary_kind(),
+                    "generated_by": generated_by},
+                "base_counts": base,
+                "template_fingerprint": rs.template_fingerprint(
+                    snapshot, str(clone), str(workspace)),
+                "template_snapshot": snapshot,
+                "entries": entries,
+                "case_data": data,
+                "semantic_digest": None,
+            }
+        finally:
+            template.release()
+
+
+def finalize_manifest(manifest: dict) -> dict:
+    manifest["semantic_digest"] = rs.semantic_digest(manifest)
+    return manifest
+
+
+def _version_stub(home_root: Path, godot_version: str) -> str:
+    """版本保真 stub：`--version` 回答录制时的引擎身份字符串——recipe
+    工具链面哈希覆盖 godot --version 的首行输出，回放必须保真以维持
+    fresh 判定语义；其余参数 exit 0（漏接缝的调用落在这里会拿到空
+    输出并在断言处显式失败，不静默空过）。"""
+    bin_dir = home_root / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    stub = bin_dir / "godot"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then\n'
+        f'  echo "{godot_version}"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
+    return str(stub)
+
+
+def load_recording_checked(case: str) -> dict:
+    """录制件加载与防篡改自检（§SPEC-008，判据实现在 replay_seam 单源）。"""
+    manifest = rs.load_recording(RECORDINGS_DIR / case)
+    rs.verify_manifest(manifest, case)
+    return manifest
+
+
+def run_case_replay(case: str, manifest: dict, proj: Path,
+                    home_root: Path, godot_bin: str | None = None) -> dict:
+    """快车道回放：物化模板快照 → 接缝 replay → 同一场景步函数。
+
+    引擎身份两项保真（_probe_toolchain / detect_binary_kind 消费）：
+    - `--version` 由版本 stub 回答录制时的引擎身份字符串；
+    - binary_kind 预置录制值（engine 模块级缓存，全部导入点共用）——
+      stub 脚本会被 `_kind_of_executable` 判成 win64 回落，平台分支
+      语义（user:// / sink 路径处理）必须与录制侧同通道。"""
+    rs.materialize_template(proj, manifest["template_snapshot"])
+    retarget_map_root(proj)
+    stub = _version_stub(home_root,
+                         manifest["provenance"]["godot_version"])
+    from godot_qa_toolkit.gutexec import engine as _engine
+
+    saved_kind = _engine._BINARY_KIND_CACHE
+    _engine._BINARY_KIND_CACHE = manifest["provenance"]["binary_kind"]
+    try:
+        with rs.replay_seams(manifest, str(proj), str(home_root)), \
+                CaseEnv(home_root, godot_bin or stub):
+            return STEPS[case](proj, lambda a: _cli_inproc(a, proj))
+    finally:
+        _engine._BINARY_KIND_CACHE = saved_kind
+
+
+def compare_recordings(stored: dict, fresh: dict) -> None:
+    """重录比对（§SPEC-008）：引擎栈版本与语义摘要逐项相等，任一漂移
+    具名指出差异面；篡改/过期录制件都在此判红。"""
+    problems: list = []
+    for key in ("godot_version", "gut_version"):
+        if stored["provenance"].get(key) != fresh["provenance"].get(key):
+            problems.append(
+                f"provenance.{key}: stored="
+                f"{stored['provenance'].get(key)!r} fresh="
+                f"{fresh['provenance'].get(key)!r}")
+    if stored.get("semantic_digest") != fresh.get("semantic_digest"):
+        problems.append(
+            "semantic_digest drift: stored="
+            f"{stored.get('semantic_digest')!r} "
+            f"fresh={fresh.get('semantic_digest')!r}")
+        stored_entries = rs._digest_normalized_entries(stored)
+        fresh_entries = rs._digest_normalized_entries(fresh)
+        if len(stored_entries) != len(fresh_entries):
+            problems.append(
+                f"entry count: stored={len(stored_entries)} "
+                f"fresh={len(fresh_entries)}")
+        else:
+            for i, (a, b) in enumerate(zip(stored_entries, fresh_entries)):
+                if a != b:
+                    problems.append(
+                        f"first differing entry #{i}: site={a.get('site')} "
+                        f"sig={a.get('sig')} vs site={b.get('site')} "
+                        f"sig={b.get('sig')}")
+                    break
+        for key in ("base_counts", "template_fingerprint"):
+            if stored.get(key) != fresh.get(key) and key == "template_fingerprint":
+                sf, ff = stored.get(key) or {}, fresh.get(key) or {}
+                diff_rels = [r for r in sorted(set(sf) | set(ff))
+                             if sf.get(r) != ff.get(r)]
+                problems.append(
+                    f"{key} drift in: {diff_rels[:8]}"
+                    f"（共 {len(diff_rels)} 个文件）")
+            elif stored.get(key) != fresh.get(key):
+                problems.append(f"{key} drift")
+    if problems:
+        raise AssertionError(
+            f"re-record comparison failed for case={stored.get('case')}:\n"
+            + "\n".join(f"- {p}" for p in problems))

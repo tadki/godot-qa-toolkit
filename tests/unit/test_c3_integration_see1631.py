@@ -400,18 +400,20 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     install_recipe(root)
     ensure_addon_metadata(root)
     target = root / "calc_sign.gd"
+    # SEE-1695 §SPEC-002（D10 夹具修复）：字面 `\n` 序列改为真换行——
+    # 修复前脚本本体是非法 GDScript，歧义检测建立在坏产物上。
     target.write_text(
-        "extends RefCounted\\nfunc sign(x: int) -> int:\\n"
-        "\\tif x > 0:\\n\\t\\treturn 1\\n\\treturn -1\\n")
+        "extends RefCounted\nfunc sign(x: int) -> int:\n"
+        "\tif x > 0:\n\t\treturn 1\n\treturn -1\n")
     (root / "tests" / "unit").mkdir(parents=True, exist_ok=True)
     (root / "tests" / "nested").mkdir(parents=True)
     unit_dup = root / "tests" / "unit" / "test_dup.gd"
     unit_dup.write_text(
-        'extends GutTest\\nconst C = preload("res://calc_sign.gd")\\n'
-        'func test_same():\\n\\tassert_eq(C.new().sign(5), 1)\\n')
+        'extends GutTest\nconst C = preload("res://calc_sign.gd")\n'
+        'func test_same():\n\tassert_eq(C.new().sign(5), 1)\n')
     nested_dup = root / "tests" / "nested" / "test_dup.gd"
     nested_dup.write_text(
-        'extends GutTest\\nfunc test_same():\\n\\tfail_test("red")\\n')
+        'extends GutTest\nfunc test_same():\n\tfail_test("red")\n')
     (root / ".gqt-scope.json").write_text(json.dumps({
         "production": {"include": [{"kind": "file", "value": "calc_sign.gd"}]}}))
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
@@ -514,9 +516,12 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
                          reuse_coverage=False, worker_channel=True)
         s = r.get("summary") or {}
         err = capsys.readouterr().err
-        assert ("ambiguous" in err or "no test touches" in err
-                or s.get("mutants", 0) == 0), \
-            "行选面须具名拒跑: " + err[-800:]
+        # SEE-1695 §SPEC-002（断言收紧）：只认具名歧义出口；0-mutant 出口
+        # 降为诊断（夹具修复后歧义可被真产物触达，静默零 mutant 不再合格）
+        if "ambiguous" not in err:
+            raise AssertionError(
+                "行选面须具名拒跑（ambiguous_test_names）；0-mutant 出口"
+                "仅为诊断不判合格: " + err[-800:])
     except MutationSelectionError as ei:
         assert "ambiguous_test_names" in str(ei), str(ei)
 

@@ -37,7 +37,7 @@ from tests.unit.lint_rules_see1658 import (
 )
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 55  # SEE-1674 §SPEC-021 +2（cap60 目录面真机两例）；SEE-1691 +3（真机 e2e：默认路径续行位点 / 卡尺复用 / A-EQUIV 对拍）；改数须同 PR 改本行
+MARKED_COUNT_PIN = 55  # SEE-1674 §SPEC-021 +2（cap60 目录面真机两例）；SEE-1691 +3（真机 e2e：默认路径续行位点 / 卡尺复用 / A-EQUIV 对拍）；SEE-1695 M5：c3r6 case_b/case_d/case_e 改录制回放（-3）与 c3r6 重录比对三例（+3）相抵，钉死值不变；改数须同 PR 改本行
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}

@@ -251,6 +251,17 @@ def test_tests_entry_map_source_first_mutation_after_csv_change(
                "--jobs", "16"],
         monkeypatch)
     _assert_first_mutation_ok(rc, out, err, n, "tests")
+    # 分支级判别（SEE-1695 §SPEC-007，M4 QA O2）：内容检测链三点齐断时
+    # refresh 锁内复检 fresh 即合并返回，用例对断言集空过——台账必须
+    # 证明续新真的发生、走的是增量分支，且由本次 csv 内容漂移触发。
+    doc = json.loads(
+        (proj / ".qa-cache" / "attribution-map.json").read_text(
+            encoding="utf-8"))
+    inc = doc.get("increment") or {}
+    assert inc.get("mode") == "incremental", inc
+    changed = (inc.get("changed_files") or {}).get("content_changed") or []
+    assert "data/table.csv" in changed and "data/i18n.csv" in changed, \
+        changed
 
 
 # ---------------------------------------------------------------- 钉子组

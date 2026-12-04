@@ -41,12 +41,15 @@ def _write_json(path: Path, doc: dict) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--case", choices=(*CASES, "all"), default="all")
+    # 只允许全量重录：三条用例件共享同一模板件，逐条模式会产出与其余
+    # 用例件/仓内模板不配套的半套录制件（加载侧按 case↔template 指纹
+    # 具名拒绝）。
+    ap.add_argument("--case", choices=("all",), default="all")
     ap.add_argument("--out", default=str(flow.RECORDINGS_DIR))
     args = ap.parse_args()
 
     godot = require_real_godot()
-    cases = list(CASES) if args.case == "all" else [args.case]
+    cases = list(CASES)
     out_root = Path(args.out)
 
     workspace = Path(tempfile.mkdtemp(
@@ -72,8 +75,7 @@ def main() -> int:
                 manifest = flow.record_case_on_template(
                     case, workspace, godot, proj, snapshot, base, tpl,
                     generated_by="python3 tests/integration/"
-                                 "record_c3r6_replay.py "
-                                 f"--case {args.case}")
+                                 "record_c3r6_replay.py --case all")
                 manifest = flow.finalize_manifest(manifest)
                 _write_json(out_root / case / "manifest.json", manifest)
                 print(f"[record] {case}: entries="

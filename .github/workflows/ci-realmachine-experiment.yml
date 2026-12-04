@@ -99,10 +99,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: '1-of-4', slice: '1:4' }
-          - { id: '2-of-4', slice: '2:4' }
-          - { id: '3-of-4', slice: '3:4' }
-          - { id: '4-of-4', slice: '4:4' }
+          # --slice i:count 的 count 是每片条数（位置切片）：batch=14 时
+          # 4 片恰好覆盖 55 条真机用例（末片 13 条）。
+          - { id: '1-of-4', slice: '1:14' }
+          - { id: '2-of-4', slice: '2:14' }
+          - { id: '3-of-4', slice: '3:14' }
+          - { id: '4-of-4', slice: '4:14' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -237,8 +239,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: '1-of-2', slice: '1:2' }
-          - { id: '2-of-2', slice: '2:2' }
+          # order 按文件切片：batch=9 时 2 片覆盖全部 18 个标记文件
+          #（每片 4 轮 × 9 文件）。
+          - { id: '1-of-2', slice: '1:9' }
+          - { id: '2-of-2', slice: '2:9' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

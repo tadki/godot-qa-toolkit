@@ -1,0 +1,485 @@
+# SEE-1695 §SPEC-017 CI 实验档（不拦截）：装 Godot（docs/godot-binary-cache-design.md
+# §2 缓存方案）+ 显式注入 GQT_FORMS_GUT_DIR（上游 bitwes/gut v9.6.0，与 dev 栈
+# 同版本），跑真机组与运行态门三模式（standalone / order / selftest，分片 +
+# --aggregate），各段与总耗时可量，按三档规则归档。
+# 非拦截：独立 workflow，不在必需检查内；分支保护不受它影响。
+# 显式失败：preflight（tests/ci/ci_preflight.sh）在缺引擎或缺 GUT 来源时
+# 具名拒绝；negative-probes 作业对两条拒绝路径各演示一次（期望非零退出，
+# 若静默 0 退出则本作业失败——静默绿被抓住）。
+# 触发：push（任意分支，含 shared/SEE-1695——合并前即可从本分支实跑）+ 手动。
+name: ci-realmachine-experiment
+
+concurrency:
+  group: ci-realmachine-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: '4.6.2'
+  GUT_VERSION: '9.6.0'
+
+jobs:
+  # ─────────────────────────── 公共安装锚 ───────────────────────────
+  # 每个作业重复的安装段（checkout/python/pip/godot/gut/preflight）保持
+  # 直排——GitHub Actions 无可复用本地 step；安装段本身计时，算进各段墙钟。
+
+  real-group:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.12-
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      - name: Godot health check (cache-hit fail fast)
+        run: godot --version
+      - name: Provide GUT addon (explicit GQT_FORMS_GUT_DIR)
+        run: |
+          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
+          mkdir -p /opt/gut
+          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      - name: Preflight (engine + GUT, explicit refusal)
+        run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
+      - name: Segment real-group (timed)
+        run: |
+          start=$(date +%s)
+          set +e
+          python -m pytest tests/ -m real_godot -q -p no:cacheprovider
+          rc=$?
+          set -e
+          end=$(date +%s)
+          echo "SEGMENT real-group wall=$((end-start))s rc=$rc" | tee segment.txt
+          mkdir -p build/gate
+          printf '{"segment": "real-group", "wall_s": %s, "rc": %s}\n' \
+            "$((end-start))" "$rc" > build/gate/timings-real-group.json
+          exit "$rc"
+      - name: Upload gate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-real-group
+          path: |
+            build/gate/
+            segment.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  standalone-shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1:4', '2:4', '3:4', '4:4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.12-
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      - name: Godot health check
+        run: godot --version
+      - name: Provide GUT addon
+        run: |
+          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
+          mkdir -p /opt/gut
+          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      - name: Preflight
+        run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
+      - name: Segment standalone shard ${{ matrix.shard }} (timed)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          start=$(date +%s)
+          set +e
+          python -m tests.ci.isolation_runner standalone \
+            --project-root . --godot /usr/local/bin/godot \
+            --run-root "/tmp/see1695-gate-sa-${SHARD/:/-}" \
+            --out "build/gate/standalone.json" --slice "$SHARD"
+          rc=$?
+          set -e
+          end=$(date +%s)
+          echo "SEGMENT standalone shard $SHARD wall=$((end-start))s rc=$rc" | tee segment.txt
+          printf '{"segment": "standalone-%s", "wall_s": %s, "rc": %s}\n' \
+            "$SHARD" "$((end-start))" "$rc" > "build/gate/timings-sa-$SHARD.json"
+          exit "$rc"
+      - name: Upload standalone shard artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-sa-shard-${{ matrix.shard }}
+          path: |
+            build/gate/
+            segment.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  standalone-aggregate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: standalone-shards
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.12-
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      - name: Download standalone shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gate-sa-shard-*
+          merge-multiple: true
+          path: build/gate/
+      - name: Segment standalone aggregate (timed)
+        run: |
+          ls build/gate/
+          start=$(date +%s)
+          set +e
+          python -m tests.ci.isolation_runner standalone \
+            --project-root . --godot /usr/local/bin/godot \
+            --run-root /tmp/see1695-gate-sa-agg \
+            --out build/gate/standalone.json --aggregate
+          rc=$?
+          set -e
+          end=$(date +%s)
+          echo "SEGMENT standalone aggregate wall=$((end-start))s rc=$rc" | tee segment.txt
+          printf '{"segment": "standalone-aggregate", "wall_s": %s, "rc": %s}\n' \
+            "$((end-start))" "$rc" > build/gate/timings-sa-agg.json
+          exit "$rc"
+      - name: Upload aggregate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-sa-aggregate
+          path: |
+            build/gate/
+            segment.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  order-shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1:2', '2:2']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.12-
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      - name: Godot health check
+        run: godot --version
+      - name: Provide GUT addon
+        run: |
+          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
+          mkdir -p /opt/gut
+          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      - name: Preflight
+        run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
+      - name: Segment order shard ${{ matrix.shard }} (timed)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          start=$(date +%s)
+          set +e
+          python -m tests.ci.isolation_runner order \
+            --project-root . --godot /usr/local/bin/godot \
+            --run-root "/tmp/see1695-gate-ord-${SHARD/:/-}" \
+            --out "build/gate/order.json" --slice "$SHARD"
+          rc=$?
+          set -e
+          end=$(date +%s)
+          echo "SEGMENT order shard $SHARD wall=$((end-start))s rc=$rc" | tee segment.txt
+          printf '{"segment": "order-%s", "wall_s": %s, "rc": %s}\n' \
+            "$SHARD" "$((end-start))" "$rc" > "build/gate/timings-ord-$SHARD.json"
+          exit "$rc"
+      - name: Upload order shard artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-ord-shard-${{ matrix.shard }}
+          path: |
+            build/gate/
+            segment.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  order-aggregate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: order-shards
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.12-
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      - name: Download order shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gate-ord-shard-*
+          merge-multiple: true
+          path: build/gate/
+      - name: Segment order aggregate (timed)
+        run: |
+          ls build/gate/
+          start=$(date +%s)
+          set +e
+          python -m tests.ci.isolation_runner order \
+            --project-root . --godot /usr/local/bin/godot \
+            --run-root /tmp/see1695-gate-ord-agg \
+            --out build/gate/order.json --aggregate
+          rc=$?
+          set -e
+          end=$(date +%s)
+          echo "SEGMENT order aggregate wall=$((end-start))s rc=$rc" | tee segment.txt
+          printf '{"segment": "order-aggregate", "wall_s": %s, "rc": %s}\n' \
+            "$((end-start))" "$rc" > build/gate/timings-ord-agg.json
+          exit "$rc"
+      - name: Upload aggregate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-ord-aggregate
+          path: |
+            build/gate/
+            segment.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.12-
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      - name: Godot health check
+        run: godot --version
+      - name: Provide GUT addon
+        run: |
+          curl -sL "https://github.com/bitwes/gut/archive/refs/tags/v${GUT_VERSION}.tar.gz" | tar xz
+          mkdir -p /opt/gut
+          mv "gut-${GUT_VERSION}/addons/gut" /opt/gut/gut
+          echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
+      - name: Preflight
+        run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
+      - name: Segment selftest (timed)
+        run: |
+          start=$(date +%s)
+          set +e
+          python -m tests.ci.isolation_runner selftest \
+            --project-root . --godot /usr/local/bin/godot \
+            --run-root /tmp/see1695-gate-selftest \
+            --out build/gate/selftest.json
+          rc=$?
+          set -e
+          end=$(date +%s)
+          echo "SEGMENT selftest wall=$((end-start))s rc=$rc" | tee segment.txt
+          mkdir -p build/gate
+          printf '{"segment": "selftest", "wall_s": %s, "rc": %s}\n' \
+            "$((end-start))" "$rc" > build/gate/timings-selftest.json
+          exit "$rc"
+      - name: Upload selftest artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-selftest
+          path: |
+            build/gate/
+            segment.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+  negative-probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-py3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-${{ runner.os }}-py3.12-
+      - name: Install
+        run: pip install -e '.[test]'
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/godot
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
+      - name: Install Godot (cache miss path)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo mv "/tmp/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+      # 演示①（缺引擎）：不传 --godot 且剥掉 GQT_GODOT_BIN——运行器必须
+      # 具名拒绝（rc=2）。rc=0 = 静默绿被抓住，本作业失败。
+      - name: Negative demo 1 — missing engine must fail explicitly
+        run: |
+          set +e
+          env -u GQT_GODOT_BIN python -m tests.ci.isolation_runner standalone \
+            --project-root . \
+            --run-root /tmp/see1695-gate-neg-engine \
+            --out /tmp/neg-engine.json
+          rc=$?
+          set -e
+          echo "runner rc=$rc (expect 2 = named refusal)"
+          test "$rc" -eq 2 || {
+            echo "FAIL: missing engine did not fail explicitly (rc=$rc)"
+            exit 1
+          }
+      # 演示②（缺 GUT 来源）：preflight 指向空目录——必须具名拒绝（rc=1）。
+      - name: Negative demo 2 — missing GUT source must fail explicitly
+        run: |
+          set +e
+          sh tests/ci/ci_preflight.sh /usr/local/bin/godot /tmp/definitely-no-gut
+          rc=$?
+          set -e
+          echo "preflight rc=$rc (expect 1 = named refusal)"
+          test "$rc" -eq 1 || {
+            echo "FAIL: missing GUT source did not fail explicitly (rc=$rc)"
+            exit 1
+          }

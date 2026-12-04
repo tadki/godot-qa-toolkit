@@ -317,6 +317,9 @@ def _core_caliper(project_root, path, mutants, select_ids, select_lines,
         "tests": sel.get("tests") or [],
         "lines": sel.get("lines") or sorted(caliper_lines),
         "no_mapped_tests": sel.get("no_mapped_tests") or [],
+        # SEE-1691 §SPEC-001（Doc 复核）：折叠映射随 selection_meta 透传
+        # ——test_selection 是 CLI 报告的披露面，重建时不得丢弃。
+        "folded_lines": sel.get("folded_lines") or {},
         # SEE-1610 §SPEC-IMPL：组内 allowlist 透传（resolve 侧已组装）。
         "tests_allow": sel.get("tests_allow"),
     }
@@ -464,7 +467,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
             str(path), mutants, budget, scoped, total_sites,
             project_root, tests_glob, binary_kind, resume2_store,
             mutate_all, header_hash, scope_hashes, attention=attention,
-            identity=identity)
+            identity=identity, select_ids=select_ids,
+            select_lines=select_lines)
     from .testscan import resolve_selection_mode, selection_disclosure
     with clock.stage("route_scan"):
         estimate["summary"].update(selection_disclosure(selection_meta))

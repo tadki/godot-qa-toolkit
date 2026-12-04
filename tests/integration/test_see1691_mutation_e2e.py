@@ -74,25 +74,29 @@ def _continuation_ids(target: Path) -> dict[int, list[str]]:
     return by_line
 
 
+# G5 基线（模块夹具 cli 前捕获）：see1691_template 的建图 cli 在首个
+# 用例的协议窗内运行并写脏登记全局——逐用例还原必须落到窗外干净基线
+# （SEE-1695 §SPEC-017 第十三轮 CI 实证：还原到夹具内快照仍报 g5=8）。
+_G5_BASELINE: dict = {}
+
+
 @pytest.fixture(autouse=True)
 def _restore_registered_globals():
     """SEE-1695 §SPEC-017（CI order 门 G5 探针实证）：本文件的用例经
     进程内 run_mutation 会写登记的产品模块全局（runner._BASELINE_RED_MAP
-    / _FACE_SCRIPT_BY_BASENAME——同族泄漏此前只在 dev box 隐形，首次
-    全覆盖 order 轮被逐用例探针点名）。逐用例快照/还原，协议窗闭合。"""
+    / _FACE_SCRIPT_BY_BASENAME）。逐用例还原到模块 cli 前基线
+    （see1691_template 入口捕获）；基线缺席时退化为进入快照自还原。"""
     import importlib
 
-    from tests.ci.isolation_probe import GLOBALS_REGISTRY
-
-    snapshot = {}
-    for mod_name, attr in GLOBALS_REGISTRY:
-        mod = importlib.import_module(mod_name)
-        try:
-            snapshot[(mod_name, attr)] = getattr(mod, attr)
-        except AttributeError:
-            snapshot[(mod_name, attr)] = None
     yield
-    for (mod_name, attr), value in snapshot.items():
+    baseline = _G5_BASELINE or {}
+    if not baseline:
+        from tests.ci.isolation_probe import GLOBALS_REGISTRY
+
+        for mod_name, attr in GLOBALS_REGISTRY:
+            mod = importlib.import_module(mod_name)
+            baseline[(mod_name, attr)] = getattr(mod, attr, None)
+    for (mod_name, attr), value in baseline.items():
         setattr(importlib.import_module(mod_name), attr, value)
 
 
@@ -100,7 +104,14 @@ def _restore_registered_globals():
 def see1691_template(tmp_path_factory):
     """模块级只读模板：组装 → 真实建图（expensive 腿，一次）→ 工厂冻结。
 
-    GQT_* 开关经 MonkeyPatch 作用域收口（模块结束恢复，不泄漏快车道）。"""
+    GQT_* 开关经 MonkeyPatch 作用域收口（模块结束恢复，不泄漏快车道）。
+    G5：入口处（任何 cli 前）捕获登记全局基线供逐用例还原（见
+    _restore_registered_globals）。"""
+    global _G5_BASELINE
+    from tests.support.r6_replay_flow import _registered_globals_raw
+
+    if not _G5_BASELINE:
+        _G5_BASELINE.update(_registered_globals_raw())
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
     import sys

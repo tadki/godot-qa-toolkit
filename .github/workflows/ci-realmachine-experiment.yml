@@ -68,6 +68,16 @@ jobs:
           echo "GQT_FORMS_GUT_DIR=/opt/gut/gut" >> "$GITHUB_ENV"
       - name: Preflight (engine + GUT, explicit refusal)
         run: sh tests/ci/ci_preflight.sh /usr/local/bin/godot "$GQT_FORMS_GUT_DIR"
+      # §SPEC-017 诊断（R6/R7 实证：CI 上 marked 收集 42/55，缺的 13 条
+      # 恰为 gherkin/bdd 车道）——收集全貌落盘工件供根因定位。
+      - name: Collect diagnostic (marked collection inventory)
+        if: always()
+        run: |
+          mkdir -p build/gate
+          python -m pytest tests/ -m real_godot --collect-only \
+            -p no:cacheprovider -rxX > build/gate/collect-inventory.txt 2>&1 || true
+          grep -c "::" build/gate/collect-inventory.txt || true
+          tail -20 build/gate/collect-inventory.txt
       - name: Segment real-group (timed)
         run: |
           start=$(date +%s)

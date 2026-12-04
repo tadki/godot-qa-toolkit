@@ -139,6 +139,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
+          mkdir -p build/gate
           start=$(date +%s)
           set +e
           python -m tests.ci.isolation_runner standalone \
@@ -273,6 +274,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
+          mkdir -p build/gate
           start=$(date +%s)
           set +e
           python -m tests.ci.isolation_runner order \

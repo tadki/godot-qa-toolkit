@@ -467,8 +467,10 @@ def finalize_template_manifest(template: dict) -> dict:
 def _version_stub(home_root: Path, godot_version: str) -> str:
     """版本保真 stub：`--version` 回答录制时的引擎身份字符串——recipe
     工具链面哈希覆盖 godot --version 的首行输出，回放必须保真以维持
-    fresh 判定语义；其余参数 exit 0（漏接缝的调用落在这里会拿到空
-    输出并在断言处显式失败，不静默空过）。"""
+    fresh 判定语义。§SPEC-028（M5 hardener）：其余参数一律非零退出并
+    在 stderr 具名——回放零引擎，stub 被以其它参数调用即漏接缝；原
+    「exit 0 空输出」形态下，把 rc=0 空输出当成功的调用（如导入腿）
+    会静默假绿。"""
     bin_dir = home_root / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     stub = bin_dir / "godot"
@@ -478,7 +480,9 @@ def _version_stub(home_root: Path, godot_version: str) -> str:
         f'  echo "{godot_version}"\n'
         "  exit 0\n"
         "fi\n"
-        "exit 0\n", encoding="utf-8")
+        'echo "replay-stub: unexpected engine invocation (missed seam):'
+        ' $*" >&2\n'
+        "exit 127\n", encoding="utf-8")
     stub.chmod(0o755)
     return str(stub)
 

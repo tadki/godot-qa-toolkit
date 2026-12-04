@@ -95,6 +95,13 @@ def restore_gqt_env(snapshot: dict) -> None:
         os.environ[key] = value
 
 
+def set_gqt_env(keys: dict) -> None:
+    """设置 GQT_* 键（S7 单源出口；与 snapshot_gqt_env/restore_gqt_env
+    配对使用：设前 snapshot、撤时 restore）。"""
+    for key, value in keys.items():
+        os.environ[key] = value
+
+
 def engine_subprocess_env(extra: "dict[str, str] | None" = None,
                           home_root: "str | Path | None" = None,
                           keep_gqt_switches: bool = False,

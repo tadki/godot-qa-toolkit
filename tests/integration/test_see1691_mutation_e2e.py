@@ -110,14 +110,18 @@ def _restore_registered_globals():
 
 
 @pytest.fixture(scope="module")
-def see1691_template(tmp_path_factory):
+def see1691_template(tmp_path_factory, request):
     """模块级只读模板：组装 → 真实建图（expensive 腿，一次）→ 工厂冻结。
 
-    GQT_* 开关经 MonkeyPatch 作用域收口（模块结束恢复，不泄漏快车道）。
-    G5：入口处（任何 cli 前）捕获登记全局基线供逐用例还原（见
-    _restore_registered_globals）。"""
+    X1（SEE-1695 §SPEC-017 G5 裁决 B）：建图所需的 GQT_* 开关在本夹具
+    内**临时设置、yield 之前还原**——模块夹具不得跨用例持有 GQT_* 键；
+    用例体的开关由 function 级 autouse 夹具（_see1691_case_gqt_env）逐
+    条设、逐条撤。登记的产品模块全局基线在 cli 前捕获，随模板下发供逐
+    用例还原。"""
     global _G5_BASELINE
     from tests.support.r6_replay_flow import _registered_globals_raw
+    from tests.support.real_godot import restore_gqt_env, snapshot_gqt_env, \
+        set_gqt_env
 
     if not _G5_BASELINE:
         _G5_BASELINE.update(_registered_globals_raw())
@@ -128,7 +132,6 @@ def see1691_template(tmp_path_factory):
     from attribution_fixtures import install_recipe
     from gherkin_fixtures import ensure_addon_metadata
 
-    mp = pytest.MonkeyPatch()
     root = tmp_path_factory.mktemp("see1691-real") / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)
     shutil.copytree(gut_src, root / "addons" / "gut")
@@ -142,14 +145,18 @@ def see1691_template(tmp_path_factory):
     (root / ".gqt-scope.json").write_text(json.dumps({
         "production": {"include": [{"kind": "file", "value": "calc.gd"}]}}),
         encoding="utf-8")
-    mp.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    mp.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
-    mp.setenv("GQT_GODOT_BIN", real_godot)
-    mp.setenv("GQT_AUTO_IMPORT", "1")
-    # 返修（HIGH-1）后组内分片只授权冷通道（D-003② 边界）——本 e2e 锚定
-    # §SPEC-003 的冷通道判据：显式关 worker（既有逃生门旋钮，冷路由在
-    # worker 披露块如实具名 cold_worker_disabled）
-    mp.setenv("GQT_MUTATION_WORKER", "0")
+    # 建图开关：临时设置（cli 前 snapshot，yield 前 restore——X1 裁决 B）
+    env_snapshot = snapshot_gqt_env()
+    set_gqt_env({
+        "GQT_ATTRIBUTION_MAP_MODE": "auto",
+        "GQT_MUTATION_BASELINE_SOURCE": "map",
+        "GQT_GODOT_BIN": real_godot,
+        "GQT_AUTO_IMPORT": "1",
+        # 返修（HIGH-1）后组内分片只授权冷通道（D-003② 边界）——本 e2e
+        # 锚定 §SPEC-003 的冷通道判据：显式关 worker（既有逃生门旋钮，
+        # 冷路由在 worker 披露块如实具名 cold_worker_disabled）
+        "GQT_MUTATION_WORKER": "0",
+    })
     try:
         from godot_qa_toolkit.mutation.verdict_source import (
             prepare_map_for_baseline,
@@ -166,14 +173,49 @@ def see1691_template(tmp_path_factory):
         template = build_real_project_template(
             root, godot_bin=real_godot,
             env=engine_subprocess_env(godot_bin=real_godot, home_root=root))
-        yield template
-    finally:
-        mp.undo()
-        # 会话收尾解冻，允许 tmp 目录清理（工厂契约）
-        try:
-            template.release()
-        except (NameError, UnboundLocalError):
-            pass
+        # X1：用例体开关契约随模板下发（autouse 逐条设/撤）
+        template.gqt_case_keys = {
+            "GQT_ATTRIBUTION_MAP_MODE": "auto",
+            "GQT_MUTATION_BASELINE_SOURCE": "map",
+            "GQT_GODOT_BIN": real_godot,
+            "GQT_AUTO_IMPORT": "1",
+            "GQT_MUTATION_WORKER": "0",
+        }
+        template.g5_globals_baseline = dict(_G5_BASELINE)
+        # X1 裁决 B：yield 之前还原——模块夹具不跨用例持有 GQT_* 键
+        restore_gqt_env(env_snapshot)
+        request.addfinalizer(template.release)
+        return template
+    except Exception:
+        restore_gqt_env(env_snapshot)
+        raise
+
+
+@pytest.fixture()
+def _see1691_case_gqt_env(see1691_template):
+    """function 级 autouse（X1 裁决 B）：逐用例设置本模块契约开关，
+    用例结束撤除（GQT_* 按进入时值还原）——协议窗 before/after 闭合。"""
+    from tests.support.real_godot import restore_gqt_env, snapshot_gqt_env, \
+        set_gqt_env
+
+    keys = see1691_template.gqt_case_keys
+    pre = snapshot_gqt_env()
+    set_gqt_env(keys)
+    yield
+    restore_gqt_env(pre)
+
+
+@pytest.fixture(autouse=True)
+def _restore_registered_globals(_see1691_case_gqt_env, see1691_template):
+    """G5（登记全局通道）：逐用例还原到模块 cli 前基线（随模板下发）。"""
+    import importlib
+
+    baseline = see1691_template.g5_globals_baseline
+    for (mod_name, attr), value in baseline.items():
+        setattr(importlib.import_module(mod_name), attr, value)
+    yield
+    for (mod_name, attr), value in baseline.items():
+        setattr(importlib.import_module(mod_name), attr, value)
 
 
 @pytest.fixture()

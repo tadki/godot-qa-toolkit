@@ -316,3 +316,41 @@ jobs:
             /tmp/loopkeep/
           if-no-files-found: warn
           retention-days: 14
+
+  notify-red:
+    # §SPEC-033 红源通知：门变红时经 autopilot webhook 通知 Atlas。
+    # secret 为空则跳过；通知失败不改变门的结论（continue-on-error）。
+    if: failure()
+    needs:
+      - standalone-shards
+      - standalone-aggregate
+      - negative-probes
+      - c3r13-loop
+    runs-on: ubuntu-latest
+    env:
+      WEBHOOK_URL: ${{ secrets.MULTICA_AUTOPILOT_WEBHOOK_URL }}
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Notify autopilot (red run)
+        continue-on-error: true
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "webhook skipped: MULTICA_AUTOPILOT_WEBHOOK_URL empty"
+            exit 0
+          fi
+          failed=$(printf '%s' "$NEEDS_JSON" | jq -r 'to_entries
+            | map(select(.value.result != "success"
+                         and .value.result != "skipped") | .key)
+            | join(",")')
+          [ -n "$failed" ] || failed="unknown"
+          payload=$(jq -n --arg repo "$GITHUB_REPOSITORY" \
+            --arg run_url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg jobs "$failed" \
+            '{repository:$repo, run_url:$run_url, run_id:$run_id, failed_jobs:$jobs}')
+          # URL 不回显（stderr 丢弃）；失败不阻塞
+          curl -sS -o /dev/null -X POST \
+            -H 'Content-Type: application/json' \
+            -d "$payload" "$WEBHOOK_URL" 2>/dev/null \
+            || echo "webhook notify failed (non-blocking)"
+

@@ -10,7 +10,8 @@ SEE-1684 M4 §SPEC-017：S3 / S5 新增，S7 改 AST 语义等价变体并扩到
 文案与扫描域零变化；本文件保留测试函数与规则字面量，该两模块落在
 `_iter_test_py` 扫描域内，S2 文本面 / S4 / S6 对其生效）。
 §SPEC-028 rev15 加强用例在 `test_atomization_lint_rev15_see1658.py`
-（本文件 + 该文件 = 全部 23 条 lint 门用例）。
+（本文件 + 那两个文件 = 全部 30 条 lint 门用例；SEE-1704 M6 起 S8 用例在
+`test_atomization_lint_s8_see1704.py`）。
 """
 
 from __future__ import annotations

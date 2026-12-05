@@ -3,9 +3,11 @@
 本库自测（`tests/`）分两条车道：**快车道**不拉真引擎，默认命令只跑它；**真机组**
 拉真实 Godot，必须显式选择。车道的实现是 `pyproject.toml`、`tests/conftest.py` 与
 `tests/support/real_godot.py`；静态 lint 门的用例在
-`tests/unit/test_atomization_lint_see1658.py` 与
-`tests/unit/test_atomization_lint_rev15_see1658.py`（规则实现于
-`tests/unit/lint_rules_see1658.py` 与 `tests/unit/lint_rules_see1658_s5_s7.py`），
+`tests/unit/test_atomization_lint_see1658.py`、
+`tests/unit/test_atomization_lint_rev15_see1658.py` 与
+`tests/unit/test_atomization_lint_s8_see1704.py`（规则实现于
+`tests/unit/lint_rules_see1658.py`、`tests/unit/lint_rules_see1658_s5_s7.py` 与
+`tests/unit/lint_rules_see1658_s8.py`），
 运行态门在 `tests/ci/isolation_runner.py`，它同时是本机跑真机组与真机 CI 门
 （`.github/workflows/ci-realmachine.yml`）的入口。真机用例从 SEE-1684（M4）起统一采用
 **只读模板 + 每条用例真拷贝**；SEE-1695（M5）起，原先要拉引擎的三条门槛用例改为
@@ -63,9 +65,10 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 
-# 静态 lint 门单独跑（23 条，分两个文件）
+# 静态 lint 门单独跑（30 条，分三个文件）
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py \
-  tests/unit/test_atomization_lint_rev15_see1658.py
+  tests/unit/test_atomization_lint_rev15_see1658.py \
+  tests/unit/test_atomization_lint_s8_see1704.py
 
 # 录制回放三条，以及录制件的判红规则：快车道，不需要 Godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_c3r6_fakekill_see1631.py \
@@ -85,10 +88,12 @@ GQT_GODOT_BIN=/nonexistent/godot PYTHONPATH="$PWD/src" \
 
 ## 静态 lint 门
 
-位置是 `tests/unit/test_atomization_lint_see1658.py`（17 条）与
-`tests/unit/test_atomization_lint_rev15_see1658.py`（6 条），合计 23 个 pytest
-用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–S4、S6 与 AST 标记面
-识别）和 `tests/unit/lint_rules_see1658_s5_s7.py`（S5、S7）。它做纯 AST 与文本扫描，
+位置是 `tests/unit/test_atomization_lint_see1658.py`（17 条）、
+`tests/unit/test_atomization_lint_rev15_see1658.py`（6 条）与
+`tests/unit/test_atomization_lint_s8_see1704.py`（7 条，SEE-1704 M6），合计 30 个
+pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–S4、S6 与 AST 标记面
+识别）、`tests/unit/lint_rules_see1658_s5_s7.py`（S5、S7）和
+`tests/unit/lint_rules_see1658_s8.py`（S8）。它做纯 AST 与文本扫描，
 不需要 Godot，随默认的 `pytest tests/` 一起跑；CI（`.github/workflows/ci-pytest.yml`，
 Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这道门。
 
@@ -102,6 +107,7 @@ Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这
 | S5 | 标记文件不得直接用 `subprocess` 拉引擎；识别模块/成员别名与多轮赋值别名、`run` / `Popen` / `call` / `check_call` / `check_output` / `getoutput` / `getstatusoutput`、探测调用绑定的引擎变量和字面量引擎 argv。只拦引擎调用，`python -m` CLI、`cp`、Python 假宿主等非引擎子进程不误报 |
 | S6 | 不得写死本机路径（`/mnt/d/GodotProjects`、`/home/jerry`，含同一位置的用户名、挂载点、Windows 盘符等别种拼法） |
 | S7 | 全部标记文件（当前 19 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不再按几个字面量匹配 |
+| S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件+类限定函数名）：`gutexec/resident.py` 的 `WorkerSession.start`（M7 迁常驻会话时摘除）与 `gherkin/mutate_runner.py` 的 `_spawn_worker`（Gherkin 不迁不改）；每条恰好命中一次，零命中/多命中判红 |
 
 S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
 同文件或同一 conftest 内的同名定义以后定义为准；多层 conftest 取消费者目录链上

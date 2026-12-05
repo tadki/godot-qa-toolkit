@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import subprocess
+
 import pytest
 
 from tests.ci.isolation_runner import (
@@ -254,8 +256,6 @@ def test_main_guard_refusals_wire_before_dispatch(monkeypatch, tmp_path,
                                                   capsys):
     """main 守卫接线：缺引擎、run_root 不在 /tmp、run_root 与 project
     重叠三类 REFUSAL（exit 2）都在分派前；有效参数走对应子命令。"""
-    import types
-
     from tests.ci import isolation_runner as runner
 
     called = []
@@ -356,7 +356,7 @@ def test_cmd_standalone_aggregate_exit_gates(monkeypatch, tmp_path):
     args = types.SimpleNamespace(project_root=str(tmp_path), godot="/bin/g",
                                  run_root="/tmp/see1684-ut-sa",
                                  out=str(out_dir / "agg.json"), timeout=300,
-                                 slice=None, aggregate=True,
+                                 plan_file=None, aggregate=True,
                                  shard_id=0)
 
     _standalone_shard(out_dir, "0", [_clean_rec(nid)])
@@ -395,7 +395,7 @@ def test_cmd_standalone_aggregate_exit_gates(monkeypatch, tmp_path):
     args2 = types.SimpleNamespace(project_root=str(tmp_path),
                                   godot="/bin/g", run_root="/tmp/see1684-ut-sa",
                                   out=str(empty_dir / "agg.json"), timeout=300,
-                                  slice=None, aggregate=True, shard_id=0)
+                                  aggregate=True, shard_id=0)
     assert runner.cmd_standalone(args2) == 2
 
 
@@ -415,4 +415,163 @@ def test_run_root_refusal_run_inside_project_named():
 
 
 
-# ────────────── SEE-1695 §SPEC-030/031：代码拷贝检查与均衡分片 ──────────────
+# ────────────── SEE-1695 §SPEC-031：耗时均衡分片计划（常驻单测） ──────────────
+
+
+def test_duration_balanced_plan_covers_exactly_once():
+    """§SPEC-031：计划拼接 = 收集面全集，每条恰好一次、无重复。"""
+    from tests.ci.isolation_contracts import duration_balanced_plan
+
+    nodeids = [f"tests/m{i}.py::test_x" for i in range(55)]
+    durations = {n: (i % 7) * 10.0 + 5 for i, n in enumerate(nodeids)}
+    plan = duration_balanced_plan(nodeids, durations, 8)
+    flat = [n for shard in plan for n in shard]
+    assert sorted(flat) == sorted(nodeids)
+    assert len(flat) == len(set(flat)) == 55
+
+
+def test_duration_balanced_plan_balances_load():
+    """§SPEC-031：重用例互不挤同片——各片负载最大差受最重单条约束。"""
+    from tests.ci.isolation_contracts import duration_balanced_plan
+
+    nodeids = ([f"heavy{i}" for i in range(4)]
+               + [f"light{i}" for i in range(4)])
+    durations = {f"heavy{i}": 100.0 for i in range(4)}
+    durations.update({f"light{i}": 10.0 for i in range(4)})
+    plan = duration_balanced_plan(nodeids, durations, 4)
+    loads = [sum(durations[n] for n in shard) for shard in plan]
+    assert max(loads) - min(loads) <= 100.0, loads
+
+
+def test_duration_balanced_plan_missing_and_bad_weights_use_default():
+    """缺权重与坏权重（非数值）都走 30s 缺省——计划仍全覆盖且确定。"""
+    from tests.ci.isolation_contracts import duration_balanced_plan
+
+    nodeids = ["a", "b", "c"]
+    durations = {"a": 10.0, "b": "not-a-number"}  # c 缺失、b 坏值
+    p1 = duration_balanced_plan(nodeids, durations, 2)
+    p2 = duration_balanced_plan(nodeids, durations, 2)
+    assert p1 == p2
+    flat = [n for shard in p1 for n in shard]
+    assert sorted(flat) == sorted(nodeids)
+
+
+def test_select_shard_from_plan_named_range_error():
+    """越界分片号具名 ValueError（空片由运行器 EMPTY-SLICE 接住）。"""
+    import pytest
+
+    from tests.ci.isolation_contracts import select_shard_from_plan
+
+    with pytest.raises(ValueError, match="out of range"):
+        select_shard_from_plan([["a"], ["b"]], 5)
+    with pytest.raises(ValueError, match="out of range"):
+        select_shard_from_plan([["a"], ["b"]], -1)
+
+
+def test_cmd_standalone_plan_file_wiring(tmp_path, monkeypatch, capsys):
+    """--plan-file/--shards/--shard-id 接线：命令按计划分片执行对应
+    用例（计划文件里的 nodeid → 本片恰跑这批）。provision/collect 以
+    mock 收口，探针报告以干净桩替换——只钉接线本身。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    nid_a, nid_b = "tests/x.py::ta", "tests/x.py::tb"
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps({nid_a: 10.0, nid_b: 20.0}),
+                         encoding="utf-8")
+    run_root = tmp_path / "rr"
+    run_root.mkdir()
+    seen = []
+
+    def fake_run_pytest(run_root, env, targets, junit, timeout, extra):
+        seen.extend(targets)
+        name = targets[0].split("::")[-1]
+        junit.write_text(
+            f'<testsuites><testsuite name="pytest" tests="1" failures="0"'
+            f' errors="0" skipped="0"><testcase classname="tests.x"'
+            f' name="{name}"/></testsuite></testsuites>', encoding="utf-8")
+        return subprocess.CompletedProcess(args=[], returncode=0,
+                                           stdout="", stderr="")
+
+    monkeypatch.setattr(runner, "_run_pytest", fake_run_pytest)
+    monkeypatch.setattr(runner, "provision_run_root",
+                        lambda project, run: "head")
+    monkeypatch.setattr(runner, "collect_marked_nodeids",
+                        lambda run_root, env, timeout: [nid_a, nid_b])
+    monkeypatch.setattr(
+        runner, "read_probe_report",
+        lambda p: {"g5_violations": [], "g4_violations": [],
+                   "cases_observed": 1, "template_wrapped": True})
+    monkeypatch.setattr(
+        runner, "engine_account_classify",
+        lambda entries: {"total": 3, "real": 2, "version_only": False})
+    args = types.SimpleNamespace(
+        project_root=str(tmp_path / "proj"), godot="/bin/godot",
+        run_root=str(run_root), out=str(tmp_path / "agg.json"),
+        timeout=300, plan_file=str(plan_file), shards=2, shard_id=0,
+        aggregate=False)
+    rc = runner.cmd_standalone(args)
+    # LPT：耗时降序放置——b(20) 先入 shard 0，a(10) 入 shard 1
+    assert rc == 0 and seen == [nid_b], (rc, seen)
+
+
+def test_duration_balanced_plan_default_weight_is_30():
+    """m5 杀变异：缺权重项必须按 30s 参与——缺省表与显式写 30 的表
+    逐片相等；缺省权重被改成 0 时本测试红。"""
+    from tests.ci.isolation_contracts import duration_balanced_plan
+
+    nodeids = ["has1", "has2", "missing1", "missing2"]
+    explicit = {"has1": 100.0, "has2": 10.0,
+                "missing1": 30.0, "missing2": 30.0}
+    partial = {"has1": 100.0, "has2": 10.0}
+    p_explicit = duration_balanced_plan(nodeids, explicit, 2)
+    p_partial = duration_balanced_plan(nodeids, partial, 2)
+    assert p_explicit == p_partial
+
+
+def test_cmd_standalone_plan_file_wiring_shard_1(tmp_path, monkeypatch,
+                                                 capsys):
+    """m12 杀变异：--shard-id 1 必须取第 1 片——片号被忽略恒取第 0 片
+    时本测试红（LPT：b(20) 在 shard 0，a(10) 在 shard 1）。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    nid_a, nid_b = "tests/x.py::ta", "tests/x.py::tb"
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps({nid_a: 10.0, nid_b: 20.0}),
+                         encoding="utf-8")
+    run_root = tmp_path / "rr"
+    run_root.mkdir()
+    seen = []
+
+    def fake_run_pytest(run_root, env, targets, junit, timeout, extra):
+        seen.extend(targets)
+        name = targets[0].split("::")[-1]
+        junit.write_text(
+            f'<testsuites><testsuite name="pytest" tests="1" failures="0"'
+            f' errors="0" skipped="0"><testcase classname="tests.x"'
+            f' name="{name}"/></testsuite></testsuites>', encoding="utf-8")
+        return subprocess.CompletedProcess(args=[], returncode=0,
+                                           stdout="", stderr="")
+
+    monkeypatch.setattr(runner, "_run_pytest", fake_run_pytest)
+    monkeypatch.setattr(runner, "provision_run_root",
+                        lambda project, run: "head")
+    monkeypatch.setattr(runner, "collect_marked_nodeids",
+                        lambda run_root, env, timeout: [nid_a, nid_b])
+    monkeypatch.setattr(
+        runner, "read_probe_report",
+        lambda p: {"g5_violations": [], "g4_violations": [],
+                   "cases_observed": 1, "template_wrapped": True})
+    monkeypatch.setattr(
+        runner, "engine_account_classify",
+        lambda entries: {"total": 3, "real": 2, "version_only": False})
+    args = types.SimpleNamespace(
+        project_root=str(tmp_path / "proj"), godot="/bin/godot",
+        run_root=str(run_root), out=str(tmp_path / "agg.json"),
+        timeout=300, plan_file=str(plan_file), shards=2, shard_id=1,
+        aggregate=False)
+    rc = runner.cmd_standalone(args)
+    assert rc == 0 and seen == [nid_a], (rc, seen)

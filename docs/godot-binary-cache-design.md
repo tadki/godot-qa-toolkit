@@ -1,8 +1,8 @@
 # Godot 二进制缓存方案设计（SEE-1292 ②b 产出，供 ②c 在 KOL / godot-mcp 落地同一方案）
 
-> 依据 Owner 07:59Z 指令：「严格意义上 kol、qa toolkit、godot mcp 三个库都要想一想 ci 的缓存需要哪些」。本文是设计文档；qa-toolkit 本库 CI 只需 pip 缓存（`.github/workflows/ci-pytest.yml`），Godot 二进制缓存按方案在 KOL 的 ci-gut-tests.yml 与 godot-mcp 的 headless Godot 层落地（②c / ②a 后续）。
+> 依据 Owner 07:59Z 指令：「严格意义上 kol、qa toolkit、godot mcp 三个库都要想一想 ci 的缓存需要哪些」。本文是设计文档；qa-toolkit 本库的必需检查只需 pip 缓存（`.github/workflows/ci-pytest.yml`），真机 CI 门（`.github/workflows/ci-realmachine.yml`，SEE-1695 起）另按下文 §2 缓存 Godot 二进制；同一方案在 KOL 的 ci-gut-tests.yml 与 godot-mcp 的 headless Godot 层落地（②c / ②a 后续）。
 
-> 2026-12-05 更正与补记（SEE-1695）：§2 模板 `mv` 的源路径漏了 `godot/` 一级（zip 解压进 `/tmp/godot/`），按本库 CI 实验档首轮实跑（run 47303289630）更正。本库的 `.github/workflows/ci-realmachine-experiment.yml`（不拦截）自 SEE-1695 起也沿用 §2 模板装 Godot，跑法见 [`testing.md`](testing.md)。
+> 2026-12-05 更正与补记（SEE-1695）：§2 模板 `mv` 的源路径漏了 `godot/` 一级（zip 解压进 `/tmp/godot/`），按本库真机 CI 门首轮实跑（run 47303289630）更正。本库的 `.github/workflows/ci-realmachine.yml`（不拦截 PR）自 SEE-1695 起沿用 §2 模板装 Godot，跑法见 [`testing.md`](testing.md)。
 
 ## 1. 现状问题
 

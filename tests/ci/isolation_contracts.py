@@ -7,10 +7,13 @@
 - junit 红集解析与 nodeid 重构（参数化/类/bdd；红集身份 = nodeid）；
 - run_error 判定（rc>0 而 junit 无红 = run_error，退出码与红集矛盾
   不得静默绿）；
-- order 正逆序 diff 与 A/A 稳定性、standalone / order 分片汇总的
-  恰好一次覆盖；
-- `--slice` 切片、引擎账分类（--version 探测 vs 真实拉起）、记账
-  shim 文本（#exec 行 + 烘焙路径）。
+- standalone 分片汇总的恰好一次覆盖、代码拷贝只读检查（前后索引差
+  → 新增/修改/删除逐条具名）与按耗时均衡的分片计划（LPT）；
+- 引擎账分类（--version 探测 vs 真实拉起）、记账 shim 文本（#exec
+  行 + 烘焙路径）。
+
+SEE-1695 §SPEC-017（2026-12-05 Owner 裁决）：运行态门只保留 standalone
+（order 正逆序模式整段删除，不留死代码）。
 """
 from __future__ import annotations
 
@@ -65,23 +68,6 @@ def classify_run_error(rc, timed_out, red, junit_err) -> "str | None":
     if isinstance(rc, int) and rc > 0 and not red:
         return f"unattributed rc={rc}: junit reports no reds"
     return None
-
-
-def order_diff_summary(rounds: dict) -> tuple[list, int]:
-    """正逆序 diff = 前两轮红集并集与后两轮并集的对称差；
-    A/A 不稳定 = 同向两轮红集不等的次数（纯函数）。
-
-    `red_pairs` 条目经 `tuple(p)` 归一后比较：运行器分片落盘的值是
-    nodeid 字符串的逐字符元组编码（无损、集合语义与字符串等价），
-    单测夹具则直接给字符串 1 元组——两种形态在 tuple() 下同判。"""
-    def _pairs(r):
-        return {tuple(p) for p in (r.get("red_pairs") or [])}
-    fwd = _pairs(rounds["forward1"]) | _pairs(rounds["forward2"])
-    rev = _pairs(rounds["reverse1"]) | _pairs(rounds["reverse2"])
-    diff = sorted(fwd ^ rev)
-    aa_unstable = (_pairs(rounds["forward1"]) != _pairs(rounds["forward2"])) \
-        + (_pairs(rounds["reverse1"]) != _pairs(rounds["reverse2"]))
-    return diff, aa_unstable
 
 
 def _load_shard_records(shards: list, key: str):
@@ -146,19 +132,6 @@ def aggregate_standalone(all_nodeids: list, shard_paths: list):
     return doc, None
 
 
-def build_slice(items: list, spec: "str | None") -> list:
-    """`<idx>:<count>` 切片；count<=0 = 全量；坏 spec 具名 ValueError。"""
-    if not spec:
-        return list(items)
-    try:
-        idx, batch = (int(x) for x in spec.split(":"))
-    except ValueError as exc:
-        raise ValueError(f"bad --slice spec: {spec!r}") from exc
-    if batch <= 0:
-        return list(items)
-    return list(items[idx * batch:(idx + 1) * batch])
-
-
 def engine_account_classify(entries: list) -> dict:
     """引擎账：total=账本条数；real=非 --version 拉起；version_only=
     有账但全为 --version 探测（具名披露面）。"""
@@ -177,3 +150,37 @@ def shim_script_text(real_godot: str, ledger_path: str) -> str:
             'printf \'%s\\t%s\\t%s\\n\' "$(date +%s%N)" "$$" "$*" '
             f'>> {json.dumps(ledger_path)}\n'
             f'exec {json.dumps(real_godot)} "$@"\n')
+
+
+def duration_balanced_plan(nodeids: list, durations: dict,
+                           shards: int) -> list:
+    """按耗时均衡的分片计划（§SPEC-031，LPT 贪心）：nodeid 按耗时降序
+    （缺失项用 30.0s 缺省权重，同权重按 nodeid 字典序定稳定序）逐个放入
+    当前累计耗时最小的片；返回 shards 个列表，拼接恰为 nodeids 全集
+    （每条恰好一次）。"""
+    if shards <= 0:
+        raise ValueError(f"shards must be >= 1, got {shards}")
+    load = [0.0] * shards
+    plan: list = [[] for _ in range(shards)]
+
+    def dur(nid):
+        try:
+            return float(durations.get(nid, 30.0))
+        except (TypeError, ValueError):
+            return 30.0
+
+    ordered = sorted(nodeids, key=lambda n: (-dur(n), n))
+    for nid in ordered:
+        i = min(range(shards), key=lambda k: load[k])
+        plan[i].append(nid)
+        load[i] += dur(nid)
+    return plan
+
+
+def select_shard_from_plan(plan: list, shard_id: int) -> list:
+    """取计划中的第 shard_id 片；越界具名（空片由 standalone 的
+    EMPTY-SLICE 分支接住——计划与收集面不一致时不得静默）。"""
+    if shard_id < 0 or shard_id >= len(plan):
+        raise ValueError(f"shard id {shard_id} out of range "
+                         f"(plan has {len(plan)} shards)")
+    return list(plan[shard_id])

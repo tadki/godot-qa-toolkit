@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""SEE-1684 M4 §SPEC-016 运行态门（G1–G5）：standalone / order / selftest。
+"""SEE-1695 §SPEC-017 运行态门（2026-12-05 Owner 裁决后仅 standalone）：
+逐条独立进程、一遍、分片加聚合；代码拷贝只读检查与 selftest 已随裁决
+移除（§SPEC-030/032 obsolete，不留死代码）。order 模式此前已删。
 
 结构照 `KingOfLikes-Godot/tests/ci/see1613_isolation_runner.py`（只读
 参考），红集身份换成 pytest nodeid；只进 QA/交付头，不进现有 CI。
 
-- standalone（G1/G4/G5）：每条标记用例（`-m real_godot` 收集面）独进程
-  冷跑——全新 HOME/XDG/TMPDIR + 记账 shim 引擎（每进程一份引擎账）。
-  每条用例引擎账 > 0（只有 `--version` 探测的具名披露）；模板冻结后
-  快照一致；克隆与模板无同 inode 文件；用例前后 GQT_* 键与登记全局
-  零差异（探针 `-p tests.ci.isolation_probe`）。
-- order（G2/G4/G5）：标记面正/逆序各 2 轮；每轮按文件分片（--slice
-  i:n），片内单 pytest 进程按轮方向执行——同进程顺序依赖由红集跨轮
-  一致性（红集按 nodeid）与 G5 进程内泄漏观察兜住。
-- selftest（G3）：负对照四向咬合——污染对（os.environ 直写 / 断言
-  清洁）由运行器写进 run 副本（交付树零注入）：受害单跑绿 → 合跑红
-  且具名受害 → 中性化回绿 → 污染单跑绿。
+- standalone（唯一模式，SEE-1695 §SPEC-017 2026-12-05 裁决）：每条
+  标记用例（`-m real_godot` 收集面）独进程冷跑——全新 HOME/XDG/TMPDIR
+  + 记账 shim 引擎（每进程一份引擎账）。每条用例引擎账 > 0（只有
+  `--version` 探测的具名披露）；模板冻结后快照一致；克隆与模板无同
+  inode 文件；用例前后 GQT_* 键与登记全局零差异（探针
+  `-p tests.ci.isolation_probe`）。
 - rc>0 而 junit 无红 = run_error（退出码与红集矛盾，不得静默绿）。
-- 长跑分片：--slice <i>:<n> + --aggregate（每条用例每轮恰好一次覆盖，
-  重复/缺口 exit 2）；run-root 强制 /tmp 下且不与 project root 重叠。
+- 分片（§SPEC-031）：`--plan-file`（nodeid→耗时秒表）+ `--shards N` +
+  `--shard-id i`（i 从 0 起）按耗时 LPT 均衡，每条用例恰好一片；
+  `--aggregate` 校验并集恰好一次；run-root 强制 /tmp 下且不与 project
+  root 重叠。代码拷贝只读检查与 selftest 已随 2026-12-05 裁决移除
+  （§SPEC-030/032 obsolete，不留死代码）；order 模式此前已删。
 
 纯函数合同面（junit 红集 / 分片汇总 / 切片 / 引擎账分类 / shim 文本）
 在 `tests/ci/isolation_contracts.py`（tidy 拆分，判定语义零变化）；
@@ -37,11 +37,11 @@ from pathlib import Path
 
 from tests.ci.isolation_contracts import (
     aggregate_standalone,
-    build_slice,
     classify_run_error,
+    duration_balanced_plan,
     engine_account_classify,
-    order_diff_summary,
     parse_junit_red_set,
+    select_shard_from_plan,
     shim_script_text,
 )
 # junit_nodeid 仅作再导出（isolation_runner 单测的导入面；运行器自身经
@@ -49,7 +49,6 @@ from tests.ci.isolation_contracts import (
 # 再导出约定，标注意图、避免被静态扫描当成未使用 import。
 from tests.ci.isolation_contracts import junit_nodeid as junit_nodeid
 
-ROUNDS = ("forward1", "forward2", "reverse1", "reverse2")
 IGNORE_COPY = {".git", ".pytest_cache", "task-ctx", ".githooks", ".github",
                ".claude", ".grepai", ".vscode", "__pycache__"}
 _GATE_DIR_PREFIX = "see1684-gate-"
@@ -270,13 +269,12 @@ def _standalone_record(nodeid, proc, junit, ledger, report, wall, timed_out):
 def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
                           shard_path: Path):
     if not nodeids:
-        # SEE-1695 §SPEC-017：空切片 = 收集面与位置窗错位（覆盖缺口），
+        # SEE-1695 §SPEC-017：空切片 = 收集面与分片计划错位（覆盖缺口），
         # 静默 rc=0 会让覆盖缺口被吞（第七轮 CI 实证）——fail-loud。
-        print(f"EMPTY-SLICE: shard {args.slice} got no cases to run "
+        print(f"EMPTY-SLICE: shard {args.shard_id} got no cases to run "
               f"(collection/slice mismatch)", file=sys.stderr)
         return 2
-    dirs = GateDirs(f"sa{(args.slice or 'all').replace(':', '-')}",
-                    real_godot=args.godot)
+    dirs = GateDirs(f"sa{args.shard_id}", real_godot=args.godot)
     records = []
     for i, nodeid in enumerate(nodeids, 1):
         name = f"sa-{i:02d}"
@@ -308,21 +306,35 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
               flush=True)
         records.append(rec)
     shard_path.write_text(json.dumps(
-        {"doc": "see1684-standalone-shard/1", "slice": args.slice,
+        {"doc": "see1695-standalone-shard/1", "shard_id": args.shard_id,
          "head_sha": head, "records": records}, ensure_ascii=False,
         indent=1), encoding="utf-8")
     print(f"shard written: {shard_path.name}")
     bad = [r for r in records if r["red"] or r["timeout"] or r["run_error"]
            or not r["collected"] or r["engine"]["total"] == 0]
     for r in bad:
-        print(f"BATCH_FAIL: {r['nodeid']} reds={len(r['red'])} "
-              f"err={r['run_error']}", file=sys.stderr)
+        why = f" reds={len(r['red'])}" if r["red"] else ""
+        if r["run_error"]:
+            why += f" err={r['run_error']}"
+        print(f"BATCH_FAIL: {r['nodeid']}{why}", file=sys.stderr)
     return 1 if bad else 0
 
 
 def _standalone_shard_path(args) -> Path:
-    tag = (args.slice or "all").replace(":", "-")
-    return Path(f"{args.out}.sa-{tag}.json")
+    return Path(f"{args.out}.sa-{args.shard_id}.json")
+
+
+def _load_shard_plan(plan_file: str, nodeids: list, shards: int,
+                     shard_id: int) -> tuple[list, dict]:
+    """均衡分片计划（§SPEC-031）：plan-file 缺省时用缺省权重（每条
+    30s）；返回（本片 nodeids, 全量 nodeid→耗时表）。"""
+    durations: dict = {}
+    if plan_file:
+        pf = Path(plan_file)
+        if pf.is_file():
+            durations = json.loads(pf.read_text(encoding="utf-8"))
+    plan = duration_balanced_plan(nodeids, durations, shards)
+    return select_shard_from_plan(plan, shard_id), durations
 
 
 def cmd_standalone(args) -> int:
@@ -364,315 +376,11 @@ def cmd_standalone(args) -> int:
                      and s["not_collected"] == 0
                      and s["g5_violations"] == 0
                      and s["g4_violations"] == 0) else 1
-    sliced = build_slice(nodeids, args.slice)
-    return _run_standalone_slice(args, run_root, sliced, head, shard_path)
-
-
-# ────────────────────────────────── order ──────────────────────────────────
-
-
-def _order_targets(nodeids: list, files: list, round_name: str) -> list:
-    """片内轮序：正序 = 收集序，逆序 = 全链倒置（文件与用例一并倒序）。"""
-    ordered = [nid for f in files for nid in nodeids
-               if nid.split("::", 1)[0] == f]
-    return list(reversed(ordered)) if round_name.startswith("reverse") \
-        else ordered
-
-
-def _run_order_unit(args, run_root: Path, round_name: str, targets: list,
-                    head: str) -> int:
-    if not targets:
-        # SEE-1695 §SPEC-017：空轮 = 收集面与文件位置窗错位（覆盖缺口），
-        # 与 standalone 空切片同款 fail-loud（第七至十轮 CI 实证的静默
-        # 降级家族）。
-        print(f"EMPTY-SLICE: order round {round_name} slice {args.slice} "
-              f"got no targets (collection/slice mismatch)", file=sys.stderr)
-        return 2
-    slice_tag = (args.slice or "all").replace(":", "-")
-    dirs = GateDirs(f"ord-{round_name}-{slice_tag}", real_godot=args.godot)
-    name = f"ord-{round_name}"
-    junit, report = dirs.junit(name), dirs.probe_report(name)
-    env = _pytest_env(run_root, dirs, name, args.godot)
-    t0 = time.monotonic()
-    timed_out = False
-    proc = None
-    try:
-        proc = _run_pytest(run_root, env, targets, junit, args.timeout, [])
-    except subprocess.TimeoutExpired:
-        timed_out = True
-    wall = round(time.monotonic() - t0, 1)
-    red, executed, junit_err = parse_junit_red_set(junit)
-    err = classify_run_error(proc.returncode, timed_out, red, junit_err)
-    probe = read_probe_report(report)
-    probe_err = _probe_missing_err(probe, executed)
-    errs = ([err] if err else []) + ([probe_err] if probe_err else [])
-    records = [{"round": round_name, "nodeid": n, "red": (n in red),
-                "collected": n in executed} for n in targets]
-    shard = Path(f"{args.out}.ord-{round_name}-{slice_tag}.json")
-    shard.write_text(json.dumps(
-        {"doc": "see1684-order-shard/1", "round": round_name,
-         "slice": args.slice, "head_sha": head, "records": records,
-         # red_pairs = 红集的逐字符元组编码（nodeid 字符串无损、集合语义
-         # 等价；汇总侧经 tuple() 归一比较）。字段名与编码是分片产物
-         # schema，`red` 字段已含同一红集的字符串形态——保持不动。
-         "red_pairs": [tuple(r) for r in red],
-         "executed": sorted(executed), "run_errors": errs,
-         "g5_violations": probe["g5_violations"],
-         "g4_violations": probe["g4_violations"],
-         "wall_s": wall}, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"[{round_name}/{slice_tag}] red={len(red)} "
-          f"executed={len(executed)} errors={len(errs)} wall={wall} "
-          f"shard={shard.name}", flush=True)
-    return 1 if (errs or red or any(not r["collected"] for r in records)) \
-        else 0
-
-
-def cmd_order(args) -> int:
-    run_root = Path(args.run_root).resolve()
-    head = provision_run_root(Path(args.project_root).resolve(), run_root)
-    env = _collect_env(run_root)
-    nodeids = collect_marked_nodeids(run_root, env, max(args.timeout, 300))
-    if args.aggregate:
-        return _aggregate_order(args, run_root, nodeids)
-    files = build_slice(sorted({n.split("::", 1)[0] for n in nodeids}),
-                        args.slice)
-    if args.round == "all":
-        rc = 0
-        for round_name in ROUNDS:
-            targets = _order_targets(nodeids, files, round_name)
-            rc = max(rc, _run_order_unit(args, run_root, round_name,
-                                         targets, head))
-        return rc
-    targets = _order_targets(nodeids, files, args.round)
-    return _run_order_unit(args, run_root, args.round, targets, head)
-
-
-def _merge_order_shards(shard_docs: list, by_round: dict, seen_pairs: dict):
-    """跨分片合并进 by_round/seen_pairs（就地累积）：run_errors/G5/G4
-    汇总 + 每轮记录收集（恰好一次）。返回 (shard_names, run_errors,
-    g5, g4, err|None)——未知轮次或重复 (round, nodeid) 具名拒绝。"""
-    run_errors, g5, g4 = [], [], []
-    shard_names = []
-    for doc in shard_docs:
-        shard_names.append(doc.get("shard_name", "?"))
-        rname = doc["round"]
-        if rname not in by_round:
-            return None, None, None, None, f"unknown round {rname}"
-        run_errors += [f"{rname}: {e}" for e in doc["run_errors"]]
-        g5 += [f"{rname}: {v['nodeid']}" for v in doc["g5_violations"]]
-        g4 += [f"{rname}: {json.dumps(v, ensure_ascii=False)}"
-               for v in doc["g4_violations"]]
-        by_round[rname]["red_pairs"] += doc["red_pairs"]
-        for rec in doc["records"]:
-            k = (rec["round"], rec["nodeid"])
-            if k in seen_pairs:
-                return None, None, None, None, f"duplicate {k} across shards"
-            seen_pairs[k] = True
-            by_round[rname]["records"].append(rec)
-    return shard_names, run_errors, g5, g4, None
-
-
-def aggregate_order_docs(shard_docs: list, nodeids: list):
-    """order 分片汇总（纯函数）：每轮每 nodeid 恰好一次；collected=false
-    计入 not_collected（复核 F2）。返回 (doc, err|None)。"""
-    by_round: dict = {r: {"red_pairs": [], "records": []} for r in ROUNDS}
-    seen_pairs: dict = {}
-    shard_names, run_errors, g5, g4, err = _merge_order_shards(
-        shard_docs, by_round, seen_pairs)
-    if err:
-        return None, err
-    missing_rounds = [r for r in ROUNDS if not by_round[r]["records"]]
-    if missing_rounds:
-        return None, f"rounds missing: {missing_rounds}"
-    by_round_nodeid: dict = {}
-    for r in ROUNDS:
-        for rec in by_round[r]["records"]:
-            by_round_nodeid.setdefault(rec["nodeid"], {})[r] = rec
-    missing = sorted(
-        nid for nid in nodeids
-        if len(by_round_nodeid.get(nid, {})) != len(ROUNDS))
-    not_collected = sorted(
-        f"{rec['round']}: {rec['nodeid']}"
-        for r in ROUNDS for rec in by_round[r]["records"]
-        if not rec["collected"])
-    diff, aa_unstable = order_diff_summary(by_round)
-    red_face = sorted({tuple(p) for r in ROUNDS
-                       for p in by_round[r]["red_pairs"]})
-    out = {"doc": "see1684-order/1", "rounds": list(ROUNDS),
-           "shards": shard_names,
-           "summary": {"nodeids": len(nodeids),
-                       "missing": len(missing),
-                       "forward_reverse_diff": len(diff),
-                       "aa_unstable": aa_unstable,
-                       "run_error": len(run_errors),
-                       "red_face": len(red_face),
-                       "not_collected": len(not_collected),
-                       "g5_violations": len(g5), "g4_violations": len(g4)},
-           "missing_list": missing[:40],
-           "not_collected_list": not_collected[:40],
-           "diff_list": [list(d) for d in diff[:60]],
-           "red_face_list": [list(p) for p in red_face[:20]],
-           "run_error_list": run_errors[:20], "g5_violation_list": g5[:20],
-           "g4_violation_list": g4[:20]}
-    return out, None
-
-
-def _aggregate_order(args, run_root: Path, nodeids: list) -> int:
-    out_path = Path(args.out)
-    shards = sorted(out_path.parent.glob(out_path.name + ".ord-*.json"))
-    if not shards:
-        print("AGG_FAIL: no order shard files found", file=sys.stderr)
-        return 2
-    shard_docs = []
-    for sp in shards:
-        doc = json.loads(sp.read_text(encoding="utf-8"))
-        doc["shard_name"] = sp.name
-        shard_docs.append(doc)
-    doc, err = aggregate_order_docs(shard_docs, nodeids)
-    if err:
-        print(f"AGG_FAIL: {err}", file=sys.stderr)
-        return 2
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1),
-                        encoding="utf-8")
-    s = doc["summary"]
-    print(f"nodeids={s['nodeids']}, missing={s['missing']}, "
-          f"forward_reverse_diff={s['forward_reverse_diff']}, "
-          f"aa_unstable={s['aa_unstable']}, run_error={s['run_error']}, "
-          f"red_face={s['red_face']}, not_collected={s['not_collected']}, "
-          f"g5={s['g5_violations']}, g4={s['g4_violations']}")
-    for d in doc["diff_list"][:10]:
-        print("DIFF:", d, file=sys.stderr)
-    for m in doc["missing_list"][:10]:
-        print("MISSING:", m, file=sys.stderr)
-    for nc in doc["not_collected_list"][:10]:
-        print("NOT_COLLECTED:", nc, file=sys.stderr)
-    return 0 if (s["missing"] == 0 and s["forward_reverse_diff"] == 0
-                 and s["aa_unstable"] == 0 and s["run_error"] == 0
-                 and s["red_face"] == 0 and s["not_collected"] == 0
-                 and s["g5_violations"] == 0
-                 and s["g4_violations"] == 0) else 1
-
-
-# ────────────────────────────────── selftest ──────────────────────────────────
-
-SELFTEST_POLLUTER = '''"""SEE-1684 G3 负对照污染侧（运行器写入 run 副本，不进交付树）。"""
-import os
-
-import pytest
-
-pytestmark = pytest.mark.real_godot
-
-
-def test_see1684_g3_pollute():
-    os.environ["GQT_SEE1684_G3"] = "polluted"
-'''
-
-SELFTEST_POLLUTER_NEUTRAL = '''"""SEE-1684 G3 负对照污染侧（中性化：monkeypatch 自动还原）。"""
-import pytest
-
-pytestmark = pytest.mark.real_godot
-
-
-def test_see1684_g3_pollute(monkeypatch):
-    monkeypatch.setenv("GQT_SEE1684_G3", "polluted")
-'''
-
-SELFTEST_VICTIM = '''"""SEE-1684 G3 负对照受害侧（运行器写入 run 副本，不进交付树）。"""
-import os
-
-import pytest
-
-pytestmark = pytest.mark.real_godot
-
-
-def test_see1684_g3_victim():
-    assert os.environ.get("GQT_SEE1684_G3") is None, (
-        "顺序泄漏：GQT_SEE1684_G3 在受害用例中可见")
-'''
-
-
-def _selftest_pytest(run_root: Path, targets: list, junit: Path,
-                     real_godot: str, timeout: int):
-    env = _base_gate_env()
-    _iso_home(env, "selftest")
-    usersite = _user_site_dir()
-    env["PYTHONPATH"] = os.pathsep.join([str(run_root / "src")]
-                                        + ([usersite] if usersite else []))
-    if os.environ.get("GQT_FORMS_GUT_DIR"):
-        env["GQT_FORMS_GUT_DIR"] = os.environ["GQT_FORMS_GUT_DIR"]
-    env["GQT_GODOT_BIN"] = real_godot
-    argv = [sys.executable, "-m", "pytest", "-m", "real_godot", "-q",
-            "-p", "no:cacheprovider", "--junitxml", str(junit),
-            "-o", "junit_family=xunit1"] + targets
-    return subprocess.run(argv, capture_output=True, text=True,
-                          cwd=str(run_root), env=env, timeout=timeout)
-
-
-def _selftest_legs(run_root: Path, dirs: "GateDirs", args, polluter: Path,
-                   victim: Path, victim_nid: str) -> dict:
-    """G3 四向 legs：受害单跑 → 合跑（污染）→ 中性化合跑 → 污染单跑。
-    在合跑与中性化之间把污染侧改写为 monkeypatch 形态；返回各腿退出码
-    与合跑红集面。"""
-    report = {}
-    r1 = _selftest_pytest(run_root, [str(victim.relative_to(run_root))],
-                          dirs.junit("v1"), args.godot, args.timeout)
-    report["victim_standalone_exit"] = r1.returncode
-    r2 = _selftest_pytest(
-        run_root, [str(polluter.relative_to(run_root)),
-                   str(victim.relative_to(run_root))],
-        dirs.junit("pair"), args.godot, args.timeout)
-    red, _exec, perr = parse_junit_red_set(dirs.junit("pair"))
-    report["order_polluted_exit"] = r2.returncode
-    report["order_polluted_victim_named"] = victim_nid in red
-    report["order_polluted_red"] = red
-    polluter.write_text(SELFTEST_POLLUTER_NEUTRAL, encoding="utf-8")
-    r3 = _selftest_pytest(
-        run_root, [str(polluter.relative_to(run_root)),
-                   str(victim.relative_to(run_root))],
-        dirs.junit("pair-clean"), args.godot, args.timeout)
-    report["order_clean_exit"] = r3.returncode
-    r4 = _selftest_pytest(run_root, [str(polluter.relative_to(run_root))],
-                          dirs.junit("p1"), args.godot, args.timeout)
-    report["polluter_standalone_exit"] = r4.returncode
-    return report
-
-
-def cmd_selftest(args) -> int:
-    """G3 四向：受害单跑绿 → 合跑红且具名受害 → 中性化回绿 → 污染单跑绿。"""
-    project_root = Path(args.project_root).resolve()
-    run_root = Path(str(args.run_root).rstrip("/") + "-selftest").resolve()
-    provision_run_root(project_root, run_root)
-    pair_dir = run_root / "tests" / "unit"
-    polluter = pair_dir / "test_see1684_g3_polluter_tmp.py"
-    victim = pair_dir / "test_see1684_g3_victim_tmp.py"
-    victim.write_text(SELFTEST_VICTIM, encoding="utf-8")
-    polluter.write_text(SELFTEST_POLLUTER, encoding="utf-8")
-    victim_nid = "tests/unit/test_see1684_g3_victim_tmp.py" \
-        "::test_see1684_g3_victim"
-    report = {"doc": "see1684-isolation-selftest/1"}
-    try:
-        dirs = GateDirs("selftest")
-        report.update(_selftest_legs(run_root, dirs, args, polluter,
-                                     victim, victim_nid))
-    finally:
-        polluter.unlink(missing_ok=True)
-        victim.unlink(missing_ok=True)
-    report["ok"] = (report["victim_standalone_exit"] == 0
-                    and report["order_polluted_exit"] != 0
-                    and report["order_polluted_victim_named"]
-                    and report["order_clean_exit"] == 0
-                    and report["polluter_standalone_exit"] == 0)
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=1),
-                        encoding="utf-8")
-    print("selftest: victim_sa={victim_standalone_exit} "
-          "order_polluted={order_polluted_exit} "
-          "victim_named={order_polluted_victim_named} "
-          "order_clean={order_clean_exit} "
-          "polluter_sa={polluter_standalone_exit} ok={ok}".format(**report))
-    return 0 if report["ok"] else 1
+    shard_cases, durations = _load_shard_plan(
+        getattr(args, "plan_file", None), nodeids,
+        args.shards, args.shard_id)
+    return _run_standalone_slice(args, run_root, shard_cases, head,
+                                 shard_path)
 
 
 def run_root_refusal(run_root: Path, project_root: Path) -> "str | None":
@@ -704,16 +412,13 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     ps = sub.add_parser("standalone")
     _add_common(ps)
-    ps.add_argument("--slice", default=None, help="<idx>:<count>")
+    ps.add_argument("--plan-file", default=None,
+                    help="nodeid→耗时秒 JSON（缺省全按 30s 缺省权重）")
+    ps.add_argument("--shards", type=int, default=8,
+                    help="分片总数（与 --shard-id 配合取本片）")
+    ps.add_argument("--shard-id", type=int, default=0,
+                    help="本作业分片序号（从 0 起）")
     ps.add_argument("--aggregate", action="store_true")
-    po = sub.add_parser("order")
-    _add_common(po)
-    po.add_argument("--round", default="all",
-                    choices=list(ROUNDS) + ["all"])
-    po.add_argument("--slice", default=None, help="<idx>:<count>")
-    po.add_argument("--aggregate", action="store_true")
-    pf = sub.add_parser("selftest")
-    _add_common(pf)
     args = ap.parse_args(argv)
     if not args.godot:
         print("REFUSAL: engine path required (--godot or GQT_GODOT_BIN)",
@@ -730,9 +435,7 @@ def main(argv=None) -> int:
         return 2
     if args.cmd == "standalone":
         return cmd_standalone(args)
-    if args.cmd == "order":
-        return cmd_order(args)
-    return cmd_selftest(args)
+
 
 
 if __name__ == "__main__":

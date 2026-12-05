@@ -15,13 +15,10 @@ from pathlib import Path
 import pytest
 
 from tests.ci.isolation_runner import (
-    aggregate_order_docs,
     aggregate_standalone,
-    build_slice,
     classify_run_error,
     engine_account_classify,
     junit_nodeid,
-    order_diff_summary,
     parse_junit_red_set,
     run_root_refusal,
     shim_script_text,
@@ -105,22 +102,6 @@ def test_classify_run_error_rc_positive_without_red(tmp_path):
                               junit_err=None) == "signal 9"
 
 
-def test_order_diff_summary_and_aa_unstable():
-    """正逆序 diff = 前两轮并集与后两轮并集的对称差；A/A 不稳定计数。"""
-    def _round(reds):
-        return {"red_pairs": [(r,) for r in reds]}
-    rounds = {
-        "forward1": _round([]), "forward2": _round([]),
-        "reverse1": _round(["tests/a.py::t1"]),
-        "reverse2": _round(["tests/a.py::t1"]),
-    }
-    diff, aa = order_diff_summary(rounds)
-    assert diff == [("tests/a.py::t1",)] and aa == 0
-    rounds["forward1"] = _round(["tests/a.py::t1"])
-    diff, aa = order_diff_summary(rounds)
-    assert diff == [] and aa == 1
-
-
 def test_aggregate_standalone_exact_once_coverage(tmp_path):
     """汇总：nodeid 恰好出现一次——重复或缺口都 fail-loud。"""
     all_nodeids = ["tests/a.py::t1", "tests/a.py::t2", "tests/b.py::t3"]
@@ -154,15 +135,6 @@ def test_aggregate_standalone_exact_once_coverage(tmp_path):
     doc, err = aggregate_standalone(all_nodeids,
                                     sorted(tmp_path.glob("shard*.json")))
     assert err is not None and "missing" in err
-
-
-def test_build_slice_semantics():
-    items = list(range(7))
-    assert build_slice(items, "0:3") == [0, 1, 2]
-    assert build_slice(items, "2:3") == [6]
-    assert build_slice(items, "0:0") == items
-    with pytest.raises(ValueError):
-        build_slice(items, "bogus")
 
 
 def test_engine_account_classifies_version_only():
@@ -226,35 +198,6 @@ def test_aggregate_standalone_counts_not_collected(tmp_path):
     assert doc["not_collected_list"] == ["tests/a.py::t1"]
 
 
-def test_aggregate_order_counts_not_collected():
-    """复核 F2：order 汇总必须把 collected=false 计入 not_collected 并
-    覆盖四轮；全收集时为 0。"""
-    nid_a = "tests/a.py::t1"
-    nid_b = "tests/a.py::t2"
-    shards = []
-    for round_name in ("forward1", "forward2", "reverse1", "reverse2"):
-        shards.append({"round": round_name, "red": [], "red_pairs": [],
-                       "executed": [nid_a],
-                       "run_errors": [], "g5_violations": [],
-                       "g4_violations": [],
-                       "records": [
-                           {"round": round_name, "nodeid": nid_a,
-                            "red": False, "collected": True},
-                           {"round": round_name, "nodeid": nid_b,
-                            "red": False, "collected": round_name
-                            == "forward1"}]})
-    doc, err = aggregate_order_docs(shards, [nid_a, nid_b])
-    assert err is None
-    assert doc["summary"]["not_collected"] == 3, doc["summary"]
-    doc2, err2 = aggregate_order_docs(
-        [dict(s, records=[dict(r, collected=True) for r in s["records"]])
-         for s in shards], [nid_a, nid_b])
-    assert err2 is None and doc2["summary"]["not_collected"] == 0
-
-
-# ────────── §SPEC-028 hardener：探针读面 / 守卫接线 / 汇总退出门 ──────────
-
-
 def test_read_probe_report_collects_violations(tmp_path):
     """探针账本 → 判定面：G5（env/globals diff）、G4（template/clone-inode
     不 ok）、cases_observed 与 template_wrapped 各自归位；干净用例不进
@@ -307,20 +250,6 @@ def test_probe_missing_err_flags_unwrapped_and_mismatch(tmp_path):
                                "cases_observed": 3}, executed) is None
 
 
-def test_order_targets_forward_and_reverse():
-    """order 轮序：正序 = 收集序；逆序 = 文件与用例全链倒置。"""
-    from tests.ci.isolation_runner import _order_targets
-
-    nodeids = ["tests/a.py::t1", "tests/a.py::t2", "tests/b.py::t3"]
-    files = ["tests/a.py", "tests/b.py"]
-    fwd = _order_targets(nodeids, files, "forward1")
-    assert fwd == nodeids
-    rev = _order_targets(nodeids, files, "reverse1")
-    assert rev == list(reversed(nodeids))
-    only_b = _order_targets(nodeids, ["tests/b.py"], "forward2")
-    assert only_b == ["tests/b.py::t3"]
-
-
 def test_main_guard_refusals_wire_before_dispatch(monkeypatch, tmp_path,
                                                   capsys):
     """main 守卫接线：缺引擎、run_root 不在 /tmp、run_root 与 project
@@ -330,7 +259,7 @@ def test_main_guard_refusals_wire_before_dispatch(monkeypatch, tmp_path,
     from tests.ci import isolation_runner as runner
 
     called = []
-    for name in ("cmd_standalone", "cmd_order", "cmd_selftest"):
+    for name in ("cmd_standalone",):
         monkeypatch.setattr(runner, name,
                             lambda args, _n=name: called.append(_n) or 0)
     common = ["--project-root", str(tmp_path / "proj"),
@@ -344,27 +273,15 @@ def test_main_guard_refusals_wire_before_dispatch(monkeypatch, tmp_path,
     assert rc == 2 and not called
     assert "not under /tmp" in capsys.readouterr().err
 
-    rc = runner.main(["order", "--godot", "/bin/godot",
-                      "--run-root", str(tmp_path / "proj-run"),
-                      "--project-root", str(tmp_path / "proj-run" / "proj")]
-                     + ["--out", str(tmp_path / "out.json")])
-    assert rc == 2 and not called
-    assert "REFUSAL" in capsys.readouterr().err
-
-    rc = runner.main(["selftest", "--godot", "/bin/godot",
-                      "--run-root", "/tmp/see1684-ut-gate"] + common)
-    assert rc == 0 and called == ["cmd_selftest"]
 
     # §SPEC-028 变异钉（r06）：三种子命令各自路由到对应处理函数
     called.clear()
     rc = runner.main(["standalone", "--godot", "/bin/godot",
                       "--run-root", "/tmp/see1684-ut-gate"] + common
-                     + ["--slice", "0:1"])
+                     + ["--plan-file", str(tmp_path / "durations.json"), "--shards", "8",
+                          "--shard-id", "0"])
     assert rc == 0 and called == ["cmd_standalone"]
     called.clear()
-    rc = runner.main(["order", "--godot", "/bin/godot",
-                      "--run-root", "/tmp/see1684-ut-gate"] + common)
-    assert rc == 0 and called == ["cmd_order"]
 
 
 def test_provision_run_root_rebuilds_and_writes_manifest(tmp_path):
@@ -439,7 +356,8 @@ def test_cmd_standalone_aggregate_exit_gates(monkeypatch, tmp_path):
     args = types.SimpleNamespace(project_root=str(tmp_path), godot="/bin/g",
                                  run_root="/tmp/see1684-ut-sa",
                                  out=str(out_dir / "agg.json"), timeout=300,
-                                 slice=None, aggregate=True)
+                                 slice=None, aggregate=True,
+                                 shard_id=0)
 
     _standalone_shard(out_dir, "0", [_clean_rec(nid)])
     assert runner.cmd_standalone(args) == 0
@@ -477,187 +395,8 @@ def test_cmd_standalone_aggregate_exit_gates(monkeypatch, tmp_path):
     args2 = types.SimpleNamespace(project_root=str(tmp_path),
                                   godot="/bin/g", run_root="/tmp/see1684-ut-sa",
                                   out=str(empty_dir / "agg.json"), timeout=300,
-                                  slice=None, aggregate=True)
+                                  slice=None, aggregate=True, shard_id=0)
     assert runner.cmd_standalone(args2) == 2
-
-
-def _order_shard(out_dir: Path, name: str, round_name: str, nodeids: list,
-                 red_pairs=None, collected=True, run_errors=None,
-                 g5=None, g4=None) -> Path:
-    sp = out_dir / f"agg.json.ord-{round_name}-{name}.json"
-    sp.write_text(json.dumps({
-        "round": round_name, "red_pairs": red_pairs or [],
-        "run_errors": run_errors or [], "g5_violations": g5 or [],
-        "g4_violations": g4 or [],
-        "records": [{"round": round_name, "nodeid": n, "red": bool(red_pairs),
-                     "collected": collected} for n in nodeids],
-    }, ensure_ascii=False), encoding="utf-8")
-    return sp
-
-
-def test_cmd_order_aggregate_exit_gates(tmp_path):
-    """order 汇总退出门逐项咬合：全洁 exit 0；正逆序 diff / A/A 不稳 /
-    run_error / 红面 / not_collected / g5 / g4 任一非零 exit 1；重复
-    (round,nodeid) 与未知轮次 exit 2。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    nids = ["tests/a.py::t1", "tests/a.py::t2"]
-    out_dir = tmp_path / "ord"
-    out_dir.mkdir()
-    args = types.SimpleNamespace(out=str(out_dir / "agg.json"))
-
-    def _write_all(**kw):
-        for i, r in enumerate(("forward1", "forward2", "reverse1",
-                               "reverse2")):
-            _order_shard(out_dir, f"0{i}", r, nids, **kw)
-
-    _write_all()
-    assert runner._aggregate_order(args, tmp_path, nids) == 0
-
-    # 正逆序红集不一致（reverse 两轮各红一条）→ diff=1 → exit 1
-    out_a = tmp_path / "ord-diff"
-    out_a.mkdir()
-    args_a = types.SimpleNamespace(out=str(out_a / "agg.json"))
-    for i, r in enumerate(("forward1", "forward2")):
-        _order_shard(out_a, f"0{i}", r, nids)
-    for i, r in enumerate(("reverse1", "reverse2")):
-        _order_shard(out_a, f"1{i}", r, nids,
-                     red_pairs=[(nids[0],)])
-    assert runner._aggregate_order(args_a, tmp_path, nids) == 1
-
-    # A/A 不稳定（forward1 红、forward2 绿同向）→ exit 1
-    out_b = tmp_path / "ord-aa"
-    out_b.mkdir()
-    args_b = types.SimpleNamespace(out=str(out_b / "agg.json"))
-    _order_shard(out_b, "00", "forward1", nids, red_pairs=[(nids[1],)])
-    _order_shard(out_b, "01", "forward2", nids)
-    _order_shard(out_b, "10", "reverse1", nids)
-    _order_shard(out_b, "11", "reverse2", nids)
-    assert runner._aggregate_order(args_b, tmp_path, nids) == 1
-
-    # run_error / g5 / g4 / not_collected 各自 → exit 1
-    out_c = tmp_path / "ord-err"
-    out_c.mkdir()
-    args_c = types.SimpleNamespace(out=str(out_c / "agg.json"))
-    for i, r in enumerate(("forward1", "forward2", "reverse1", "reverse2")):
-        _order_shard(out_c, f"0{i}", r, nids,
-                     run_errors=[f"{r}: unattributed rc=3"])
-    assert runner._aggregate_order(args_c, tmp_path, nids) == 1
-
-    out_d = tmp_path / "ord-g5"
-    out_d.mkdir()
-    args_d = types.SimpleNamespace(out=str(out_d / "agg.json"))
-    for i, r in enumerate(("forward1", "forward2", "reverse1", "reverse2")):
-        _order_shard(out_d, f"0{i}", r, nids,
-                     g5=[{"nodeid": nids[0], "env": {"K": ["1", "2"]},
-                          "globals": []}])
-    assert runner._aggregate_order(args_d, tmp_path, nids) == 1
-
-    out_e = tmp_path / "ord-nc"
-    out_e.mkdir()
-    args_e = types.SimpleNamespace(out=str(out_e / "agg.json"))
-    for i, r in enumerate(("forward1", "forward2", "reverse1", "reverse2")):
-        _order_shard(out_e, f"0{i}", r, nids, collected=(r != "forward1"))
-    assert runner._aggregate_order(args_e, tmp_path, nids) == 1
-
-    # 重复 (round,nodeid) → exit 2
-    out_f = tmp_path / "ord-dup"
-    out_f.mkdir()
-    args_f = types.SimpleNamespace(out=str(out_f / "agg.json"))
-    _order_shard(out_f, "00", "forward1", nids)
-    _order_shard(out_f, "01", "forward1", nids)
-    _order_shard(out_f, "10", "reverse1", nids)
-    _order_shard(out_f, "11", "reverse2", nids)
-    _order_shard(out_f, "20", "forward2", nids)
-    assert runner._aggregate_order(args_f, tmp_path, nids) == 2
-
-    # 未知轮次 → exit 2
-    out_g = tmp_path / "ord-bad"
-    out_g.mkdir()
-    args_g = types.SimpleNamespace(out=str(out_g / "agg.json"))
-    _order_shard(out_g, "00", "forward3", nids)
-    assert runner._aggregate_order(args_g, tmp_path, nids) == 2
-
-
-def test_cmd_selftest_ok_chain_gates(monkeypatch, tmp_path):
-    """selftest ok 链逐腿咬合：四向全过 exit 0；受害单跑红/合跑不红/
-    未具名受害/中和不绿/污染单跑红任一 → exit 1。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    monkeypatch.setattr(runner, "provision_run_root",
-                        lambda project, run: "head")
-
-    def _legs(**kw):
-        base = {"victim_standalone_exit": 0, "order_polluted_exit": 1,
-                "order_polluted_victim_named": True, "order_clean_exit": 0,
-                "order_polluted_red": ["v"], "polluter_standalone_exit": 0}
-        base.update(kw)
-        return base
-
-    args = types.SimpleNamespace(project_root=str(tmp_path), godot="/bin/g",
-                                 run_root="/tmp/see1684-ut-st",
-                                 out=str(tmp_path / "st.json"), timeout=300)
-    (Path("/tmp/see1684-ut-st-selftest") / "tests" / "unit").mkdir(
-        parents=True, exist_ok=True)
-    for label, kw in {
-        "all_pass": {},
-        "victim_sa_red": {"victim_standalone_exit": 1},
-        "polluted_not_red": {"order_polluted_exit": 0},
-        "victim_not_named": {"order_polluted_victim_named": False},
-        "clean_not_green": {"order_clean_exit": 1},
-        "polluter_sa_red": {"polluter_standalone_exit": 1},
-    }.items():
-        monkeypatch.setattr(runner, "_selftest_legs",
-                            lambda run_root, dirs, a, p, v, n, _kw=kw:
-                            _legs(**_kw))
-        expect = 0 if label == "all_pass" else 1
-        rc = runner.cmd_selftest(args)
-        assert rc == expect, f"selftest ok 链未咬合: {label} rc={rc}"
-    import shutil
-    shutil.rmtree("/tmp/see1684-ut-st-selftest", ignore_errors=True)
-
-
-def test_cmd_order_aggregate_red_face_and_g4_solo_gates(tmp_path):
-    """order 汇总门独立咬合：四轮同红（diff=0、A/A=0）仅红面非零 →
-    exit 1；仅 g4 非零 → exit 1。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    nids = ["tests/a.py::t1"]
-    out_h = tmp_path / "ord-redface"
-    out_h.mkdir()
-    args_h = types.SimpleNamespace(out=str(out_h / "agg.json"))
-    for i, r in enumerate(("forward1", "forward2", "reverse1", "reverse2")):
-        _order_shard(out_h, f"0{i}", r, nids, red_pairs=[(nids[0],)])
-    assert runner._aggregate_order(args_h, tmp_path, nids) == 1
-
-    out_i = tmp_path / "ord-g4"
-    out_i.mkdir()
-    args_i = types.SimpleNamespace(out=str(out_i / "agg.json"))
-    for i, r in enumerate(("forward1", "forward2", "reverse1", "reverse2")):
-        _order_shard(out_i, f"0{i}", r, nids,
-                     g4=[{"clone": "/c", "shared_inodes": ["(1, 2)"]}])
-    assert runner._aggregate_order(args_i, tmp_path, nids) == 1
-
-
-def test_cmd_order_aggregate_missing_coverage_gate(tmp_path):
-    """order 汇总门：nodeid 未被四轮覆盖（missing）→ exit 1 具名。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    nids = ["tests/a.py::t1", "tests/a.py::t2"]
-    out_j = tmp_path / "ord-miss"
-    out_j.mkdir()
-    args_j = types.SimpleNamespace(out=str(out_j / "agg.json"))
-    for i, r in enumerate(("forward1", "forward2", "reverse1", "reverse2")):
-        _order_shard(out_j, f"0{i}", r, [nids[0]])
-    assert runner._aggregate_order(args_j, tmp_path, nids) == 1
 
 
 def test_run_root_refusal_run_inside_project_named():
@@ -674,49 +413,6 @@ def test_run_root_refusal_run_inside_project_named():
                             Path("/tmp/gate-run-other")) is None
 
 
-def test_cmd_order_aggregate_aa_unstable_solo_gate(tmp_path):
-    """§SPEC-028 变异钉（r27）：四轮红集跨向一致（diff=0）但同向两轮
-    不等（A/A 不稳）——仅 aa_unstable 非零也必须 exit 1。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    nids = ["tests/a.py::t1"]
-    out_k = tmp_path / "ord-aa-solo"
-    out_k.mkdir()
-    args_k = types.SimpleNamespace(out=str(out_k / "agg.json"))
-    _order_shard(out_k, "00", "forward1", nids, red_pairs=[(nids[0],)])
-    _order_shard(out_k, "01", "forward2", nids)
-    _order_shard(out_k, "10", "reverse1", nids, red_pairs=[(nids[0],)])
-    _order_shard(out_k, "11", "reverse2", nids, red_pairs=[(nids[0],)])
-    assert runner._aggregate_order(args_k, tmp_path, nids) == 1
 
 
-def test_cmd_order_aggregate_aa_reverse_solo_gate(tmp_path):
-    """§SPEC-028 变异钉（r27 邻位）：A/A 不稳仅在 reverse 向（forward
-    两轮一致、diff=0）——aggregate 必须因 aa_unstable=1 exit 1。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    nids = ["tests/a.py::t1"]
-    out_m = tmp_path / "ord-aa-rev"
-    out_m.mkdir()
-    args_m = types.SimpleNamespace(out=str(out_m / "agg.json"))
-    _order_shard(out_m, "00", "forward1", nids, red_pairs=[(nids[0],)])
-    _order_shard(out_m, "01", "forward2", nids, red_pairs=[(nids[0],)])
-    _order_shard(out_m, "10", "reverse1", nids, red_pairs=[(nids[0],)])
-    _order_shard(out_m, "11", "reverse2", nids)
-    assert runner._aggregate_order(args_m, tmp_path, nids) == 1
-    # §SPEC-028 变异钉（r27 邻位）：aa 判定面必须独立进汇总 JSON——
-    # diff=0 且仅 reverse 向不稳时 summary.aa_unstable == 1
-    shard_docs = []
-    for name, r in (("00", "forward1"), ("01", "forward2"),
-                    ("10", "reverse1"), ("11", "reverse2")):
-        shard_docs.append(json.loads(
-            (out_m / f"agg.json.ord-{r}-{name}.json").read_text(
-                encoding="utf-8")))
-    doc, err = aggregate_order_docs(shard_docs, nids)
-    assert err is None
-    assert doc["summary"]["aa_unstable"] == 1, doc["summary"]
-    assert doc["summary"]["forward_reverse_diff"] == 0
+# ────────────── SEE-1695 §SPEC-030/031：代码拷贝检查与均衡分片 ──────────────

@@ -18,6 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
+from godot_qa_toolkit.gutexec import engine as meng
 from godot_qa_toolkit.mutation import prewarm_proof as pp
 
 STUB_IDENTITY = {
@@ -252,7 +253,9 @@ class TestEngineIdentity:
                 raise proc_or_exc
             return proc_or_exc
 
-        monkeypatch.setattr(pp, "subprocess", types.SimpleNamespace(
+        # SEE-1704 M6：查版本拉起并入 engine（run_godot 原语），patch 面
+        # 随迁到 engine 命名空间（pp.subprocess 旧 seam 不再命中拉起点）。
+        monkeypatch.setattr(meng, "subprocess", types.SimpleNamespace(
             run=run, TimeoutExpired=sp.TimeoutExpired))
         return calls
 

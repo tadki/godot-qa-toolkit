@@ -155,11 +155,12 @@ class TestPrewarmWiring:
         root.mkdir()
         (root / "project.godot").write_text("config/name=\"t\"\n")
         seen: dict = {}
-        # SEE-1571 A5 §SPEC-506 seam 重锚：patch 面落在 prewarm_proof 自身
-        # 命名空间。A2 后预热已委托 prewarm_proof，旧 seam（mexec.subprocess）
-        # 只是「executor 恰好还 import 着同一 stdlib 模块对象」的巧合依赖；
-        # 本钉子不得因 executor 侧该 import 的去留而失效。
-        monkeypatch.setattr(mproof, "subprocess", SimpleNamespace(
+        # SEE-1571 A5 §SPEC-506 seam 重锚 → SEE-1704 M6 再锚：预热拉起已
+        # 并入 gutexec/engine（run_godot 原语），patch 面落在 engine 自身
+        # 命名空间（inject 是经 sys.modules 指向 engine 的同一模块对象）。
+        # 旧 seam（mproof.subprocess / mexec.subprocess）不再命中拉起点；
+        # 本钉子不得因 prewarm 侧该 import 的去留而失效。
+        monkeypatch.setattr(inject, "subprocess", SimpleNamespace(
             run=_fake_gut_run(seen),
             TimeoutExpired=stdlib_subprocess.TimeoutExpired))
         mexec.prewarm_import(str(root))
@@ -167,15 +168,15 @@ class TestPrewarmWiring:
 
     def test_seam_does_not_depend_on_executor_subprocess_import(
             self, tmp_path, monkeypatch):
-        """重锚实证 + LOW-1 收口（Final Review）：假替身只存在于
-        prewarm_proof 命名空间，executor 不再携带 subprocess 导入。"""
+        """重锚实证 + LOW-1 收口（Final Review）：假替身只存在于 engine
+        命名空间，executor 不再携带 subprocess 导入。"""
         seen = self._prewarm(tmp_path, monkeypatch)
         assert seen["argv"][1:] == ["--headless", "--import", "--path",
                                     str(tmp_path / "proj")]
-        assert mproof.subprocess.run.__name__ == "fake_run"
+        assert inject.subprocess.run.__name__ == "fake_run"
         assert not hasattr(mexec, "subprocess"), (
             "executor 不得再携带 subprocess 导入——LOW-1 死 seam 已删除，"
-            "测试 patch 面唯一落在 prewarm_proof 命名空间")
+            "测试 patch 面唯一落在 engine 命名空间")
 
     def test_env_set_uses_resolved_binary(self, tmp_path, monkeypatch):
         elf = _mk_binary(tmp_path / "bin", "godot_lin")

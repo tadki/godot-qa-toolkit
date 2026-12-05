@@ -100,14 +100,13 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     except Exception as needs:  # noqa: BLE001 — 缓存不全 → 进入自动导入
         needs_reason = str(needs)
 
-    from .mutation.inject import godot_command
+    from .gutexec.engine import godot_command, run_godot
 
     cmd = godot_bin or godot_command()
     try:
-        proc = subprocess.run(
+        proc = run_godot(
             [cmd, "--headless", "--import", "--path", str(root)],
-            cwd=str(root), env=dict(os.environ), capture_output=True,
-            text=True, timeout=timeout)
+            timeout=timeout, cwd=str(root), env=dict(os.environ))
     except (OSError, subprocess.TimeoutExpired) as e:
         # 缺二进制等无法导入的形态：保留 O-1 判据原文（含修复指令），
         # 让用户仍能读到「import cache missing … godot --headless --import」。

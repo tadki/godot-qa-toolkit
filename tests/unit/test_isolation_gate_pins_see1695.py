@@ -22,7 +22,7 @@ from tests.ci import isolation_runner as runner
 
 def test_standalone_empty_slice_named_fail(capsys):
     """standalone 空切片：必须 EMPTY-SLICE 具名 + rc=2（不得静默 rc=0）。"""
-    args = types.SimpleNamespace(slice="3:4", shard_id=3)
+    args = types.SimpleNamespace(shard_id=3)
     rc = runner._run_standalone_slice(args, None, [], "head", None)
     assert rc == 2, rc
     assert "EMPTY-SLICE" in capsys.readouterr().err

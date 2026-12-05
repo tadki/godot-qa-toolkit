@@ -256,8 +256,6 @@ def test_main_guard_refusals_wire_before_dispatch(monkeypatch, tmp_path,
                                                   capsys):
     """main 守卫接线：缺引擎、run_root 不在 /tmp、run_root 与 project
     重叠三类 REFUSAL（exit 2）都在分派前；有效参数走对应子命令。"""
-    import types
-
     from tests.ci import isolation_runner as runner
 
     called = []

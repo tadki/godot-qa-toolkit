@@ -401,12 +401,54 @@ def _write_slow_boot_host(tmp_path: Path) -> str:
     return str(helper)
 
 
+def _sample_and_assert_holding(sess, proj, deadline_s: float = 20.0) -> None:
+    """采样持槽窗口并断言（持槽硬化钉与 §SPEC-038 负对照共用体）。
+
+    持槽窗口的真实边界是**腿工作完成**（`_run_leg_gated` 内 `_interpret`
+    完成、`state.legs_run` 递增），此后 `run_leg` 在 finally 放槽——放槽
+    到调用方观测到返回之间是生产合法尾窗（D-006 实测 0.7–19.8ms，与
+    20ms 采样周期同量级），不计违规。判红条件：`legs_run == 0`（腿工作
+    未完成）期间探到空槽——boot 窗口在内；腿返回后槽必须立即让出。"""
+    outcome: dict = {}
+
+    def runner():
+        try:
+            outcome["leg"] = sess.run_leg(0, "res://calc.gd", "sha", [],
+                                          "res://tests/")
+        except BaseException as e:  # noqa: BLE001 — 线程边界如实转达
+            outcome["err"] = e
+
+    th = threading.Thread(target=runner)
+    th.start()
+    free_samples = 0
+    held_samples = 0
+    deadline = time.monotonic() + deadline_s
+    while th.is_alive() and time.monotonic() < deadline:
+        if sess.state.proc is not None:
+            if _slot_lock_probe(str(proj)):
+                if sess.state.legs_run == 0:
+                    free_samples += 1
+            else:
+                held_samples += 1
+        time.sleep(0.02)
+    th.join(timeout=30.0)
+    assert "err" not in outcome, f"run_leg 异常: {outcome.get('err')}"
+    assert outcome["leg"].gut_ran is True
+    # 契约断言在前：负对照注入早放槽时 held 也会失真，先报违规本体
+    assert free_samples == 0, \
+        f"腿工作未完成期间探到空槽 {free_samples} 次"
+    assert held_samples >= 20, \
+        f"采样窗口过短（held={held_samples}）——夹具失真"
+    assert _slot_lock_probe(str(proj)), "腿返回后槽必须立即让出"
+
+
 class TestGateHeldThroughLegInclBoot:
     def test_slot_held_from_engine_spawn_until_leg_completes(
             self, tmp_path, monkeypatch):
-        """§SPEC-018 持槽窗口硬化钉：引擎 spawn（boot 窗口在内）到腿返回
-        的全程，真实仓根槽必须被本腿持有（ boot 计入持槽窗口，过闸先于
-        start()）；腿返回后槽立即让出。"""
+        """§SPEC-018 持槽窗口硬化钉：引擎 spawn（boot 窗口在内）到腿工作
+        完成的全程，真实仓根槽必须被本腿持有（boot 计入持槽窗口，过闸先于
+        start()）；腿返回后槽立即让出。判红定界到腿工作完成
+        （`legs_run == 0`），不放槽→返回的生产合法尾窗计入（D-006 根因）。"""
         monkeypatch.setenv(ENV_GLOBAL_SLOTS, "1")
         proj = _build_project(tmp_path / "proj")
         slot_root = _build_project(tmp_path / "slot")
@@ -423,36 +465,52 @@ class TestGateHeldThroughLegInclBoot:
                             lambda cfg_fs, user_dir: ({}, cfg_fs))
         sess = WorkerSession(str(slot_root), str(proj), "linux",
                              leg_timeout_s=30)
-        outcome: dict = {}
-
-        def runner():
-            try:
-                outcome["leg"] = sess.run_leg(0, "res://calc.gd", "sha", [],
-                                              "res://tests/")
-            except BaseException as e:  # noqa: BLE001 — 线程边界如实转达
-                outcome["err"] = e
-
-        th = threading.Thread(target=runner)
-        th.start()
-        free_samples = 0
-        held_samples = 0
-        deadline = time.monotonic() + 20.0
-        while th.is_alive() and time.monotonic() < deadline:
-            if sess.state.proc is not None:
-                if _slot_lock_probe(str(proj)):
-                    free_samples += 1
-                else:
-                    held_samples += 1
-            time.sleep(0.02)
-        th.join(timeout=30.0)
         try:
-            assert "err" not in outcome, f"run_leg 异常: {outcome.get('err')}"
-            assert outcome["leg"].gut_ran is True
-            assert held_samples >= 20, \
-                f"采样窗口过短（held={held_samples}）——夹具失真"
-            assert free_samples == 0, \
-                f"spawn 到腿返回的全程槽必须被持有，探到空槽 {free_samples} 次"
-            assert _slot_lock_probe(str(proj)), "腿返回后槽必须立即让出"
+            _sample_and_assert_holding(sess, proj)
+        finally:
+            sess.close()
+
+
+class TestPrematureReleaseMustFail:
+    """§SPEC-038 负对照：注入「腿返回前放槽」——腿工作未完成的 boot 窗口
+    内提前调闸的 `__exit__` 放槽（引擎仍在跑、`legs_run == 0`），采样必须
+    抓到空槽、用例判红；证明修复后的判据仍抓得住「槽提前释放」。"""
+
+    def test_early_release_while_leg_incomplete_goes_red(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setenv(ENV_GLOBAL_SLOTS, "1")
+        proj = _build_project(tmp_path / "proj")
+        slot_root = _build_project(tmp_path / "slot")
+        helper = _write_slow_boot_host(tmp_path)
+        real_popen = subprocess.Popen
+
+        def fake_popen(argv, **k):
+            return real_popen([sys.executable, helper, k["cwd"]],
+                              stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL)
+
+        monkeypatch.setattr(worker_channel.subprocess, "Popen", fake_popen)
+        monkeypatch.setattr(inject_mod, "mutant_env",
+                            lambda cfg_fs, user_dir: ({}, cfg_fs))
+
+        real_gate = godot_gate.GlobalGodotGate
+
+        class EarlyReleaseGate(real_gate):
+            # 进闸 0.3s 后（boot 1.2s 睡眠内 = 腿工作未完成）提前放槽；
+            # run_leg 的 finally 再调 __exit__ 幂等（fd 已 None 零操作）。
+            def __enter__(self):
+                entered = super().__enter__()
+                threading.Timer(
+                    0.3, lambda: self.__exit__(None, None, None)).start()
+                return entered
+
+        monkeypatch.setattr(worker_channel, "GlobalGodotGate",
+                            EarlyReleaseGate)
+        sess = WorkerSession(str(slot_root), str(proj), "linux",
+                             leg_timeout_s=30)
+        try:
+            with pytest.raises(AssertionError, match="空槽"):
+                _sample_and_assert_holding(sess, proj)
         finally:
             sess.close()
 

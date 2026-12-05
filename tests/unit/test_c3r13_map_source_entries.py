@@ -116,6 +116,12 @@ def _build_project_files(proj: Path) -> None:
         "func gate(v: int) -> bool:\n\tif v >= 10:\n\t\treturn true\n"
         "\treturn false\n")
     (proj / "data" / "table.csv").write_text("k,v\n")
+    # KOL 约定（2026-11-13）：数据表 csv 显式声明 importer="keep"。没有
+    # 声明的裸 csv 会被 Godot 套缺省的翻译表导入器，改动后的首次导入以
+    # `Condition "bucket_table_size == 0"` 中途失败并使派生文件落定时间
+    # 不定（SEE-1702 D-003 闪红的触发源；KOL 仓 29 张数据表全部声明
+    # keep，无裸 csv，该错误在真实项目里不会出现）。
+    (proj / "data" / "table.csv.import").write_text('[remap]\n\nimporter="keep"\n')
     # KOL 形态：csv_translation 导入器 → Godot 生成 .translation 侧车，
     # 侧车纳入 map 内容指纹（R10 退回2 的漂移来源）。
     (proj / "data" / "i18n.csv").write_text("KEY,text\nHELLO,Hello\n")

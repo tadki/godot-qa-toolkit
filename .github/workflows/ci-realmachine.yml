@@ -48,6 +48,13 @@ on:
         description: '通路自检：仅跑 webhook-probe（POST 测试负载）'
         type: boolean
         default: false
+      # SEE-1702 证据专用（临时）：true 时加跑 review-chaos-timeout
+      # 人为超时作业（timeout-minutes=1、sleep 180），制造「被依赖作业
+      # 超时被取消」的红以验证通知覆盖；证据取毕撤除本输入与作业。
+      chaos_red:
+        description: '临时：人为超时作业制造 cancelled 红验证通知'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -356,12 +363,16 @@ jobs:
             --arg run_url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --arg run_id "$GITHUB_RUN_ID" \
             '{repository:$repo, run_url:$run_url, run_id:$run_id, probe:true}')
-          # 地址不回显（stderr 丢弃），只打印状态码；非 2xx 作业红
+          # 地址不回显（stderr 丢弃），只打印状态码；非 2xx 作业红。
+          # 赋值加保护：curl 失败（TLS/传输错）也走到状态行，不被
+          # bash -e 在赋值处吞掉；--connect-timeout/--max-time 不再只靠
+          # 作业超时兜底。
+          rc=0
           code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            --connect-timeout 10 --max-time 20 \
             --cacert "$ca_file" -X POST \
             -H 'Content-Type: application/json' \
-            -d "$payload" "$WEBHOOK_URL" 2>/dev/null)
-          rc=$?
+            -d "$payload" "$WEBHOOK_URL" 2>/dev/null) || rc=$?
           echo "webhook probe: curl rc=$rc, HTTP status=$code"
           case "$code" in
             2*) echo "webhook probe OK" ;;
@@ -369,16 +380,23 @@ jobs:
           esac
 
   notify-red:
-    # §SPEC-033 红源通知：门变红时经 autopilot webhook 通知 Atlas。
-    # 入口自签：证书必须用仓库 secret MULTICA_AUTOPILOT_WEBHOOK_CA 校验，
-    # 打印 HTTP 状态码（不打印地址），2xx 才算成功；步骤 continue-on-error，
-    # 通知失败不改变门的结论。URL secret 为空则跳过。
-    if: failure()
+    # §SPEC-033 红源通知：门以任何方式变红时经 autopilot webhook 通知
+    # Atlas。触发按 needs 结果判断（审查中项返修）：任一依赖作业结果为
+    # failure 或 cancelled（含作业撞 timeout-minutes 被 GitHub 取消的
+    # 超时红——failure() 对 cancelled 不为真，漏这种红）即通知；整个
+    # 运行被取消（cancelled() 为真）时不通知。入口自签：证书必须用仓库
+    # secret MULTICA_AUTOPILOT_WEBHOOK_CA 校验，打印 HTTP 状态码（不打印
+    # 地址），2xx 才算成功；步骤 continue-on-error，通知失败不改变门的
+    # 结论。URL secret 为空则跳过。curl 失败也留下状态行（赋值加保护，
+    # 不被 bash -e 吞掉），并带连接与总超时（--connect-timeout 10 /
+    # --max-time 20），不再只靠作业超时兜底。
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     needs:
       - standalone-shards
       - standalone-aggregate
       - negative-probes
       - c3r13-loop
+      - review-chaos-timeout
     runs-on: ubuntu-latest
     env:
       WEBHOOK_URL: ${{ secrets.MULTICA_AUTOPILOT_WEBHOOK_URL }}
@@ -408,15 +426,32 @@ jobs:
             '{repository:$repo, run_url:$run_url, run_id:$run_id, failed_jobs:$jobs}')
           ca_file="$RUNNER_TEMP/webhook-ca.pem"
           printf '%s\n' "$WEBHOOK_CA" > "$ca_file"
-          # 地址不回显（stderr 丢弃），只打印状态码；2xx 才算成功；
-          # 步骤红不改变门的结论（continue-on-error）
+          # 地址不回显（stderr 丢弃），只打印状态码；2xx 才算成功。
+          # 赋值加保护：curl 失败（TLS/传输错）也走到状态行，不被
+          # bash -e 在赋值处吞掉；--connect-timeout 10 / --max-time 20
+          # 不再只靠作业超时兜底；步骤红不改变门的结论（continue-on-error）
+          rc=0
           code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            --connect-timeout 10 --max-time 20 \
             --cacert "$ca_file" -X POST \
             -H 'Content-Type: application/json' \
-            -d "$payload" "$WEBHOOK_URL" 2>/dev/null)
-          rc=$?
+            -d "$payload" "$WEBHOOK_URL" 2>/dev/null) || rc=$?
           echo "webhook notify: curl rc=$rc, HTTP status=$code"
           case "$code" in
             2*) echo "webhook notify delivered" ;;
             *) echo "webhook notify NOT delivered (HTTP $code)"; exit 1 ;;
           esac
+
+  # SEE-1702 第二轮返修证据专用（临时，用完即撤）：人为制造「被依赖
+  # 作业超时被取消」这种红——timeout-minutes=1、sleep 180，作业在 60s
+  # 被 GitHub 取消（needs 结果 cancelled、运行红），验证 notify-red 的
+  # needs 结果条件真的触发并送达（通知步骤在 CI 上的第一次真实跑通）。
+  # 仅手动 dispatch 输入 chaos_red=true 时运行（schedule/push 不会带上
+  # 该输入）；证据取毕由下一提交撤除，最终头不含本作业。
+  review-chaos-timeout:
+    if: ${{ github.event.inputs.chaos_red == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Artificial timeout (temporary review evidence)
+        run: sleep 180

@@ -1,7 +1,7 @@
 """SEE-1695 §SPEC-028（M5 hardener）：运行态门 fail-loud 决策逻辑与 G5
 探针写侧的负对照钉。
 
-- 空切片（standalone / order 两分支）必须具名 EMPTY-SLICE 且 rc=2——
+- 空切片（standalone）必须具名 EMPTY-SLICE 且 rc=2——
   静默 rc=0 是第七轮 CI 实证的覆盖缺口吞没通道；
 - 收集进程 rc≠0 与空收集都必须具名 SystemExit（消息区分两分支）；
 - G5 探针协议钩子必须把「用例内 env 直写」与「登记全局**原地**修改」
@@ -22,19 +22,10 @@ from tests.ci import isolation_runner as runner
 
 def test_standalone_empty_slice_named_fail(capsys):
     """standalone 空切片：必须 EMPTY-SLICE 具名 + rc=2（不得静默 rc=0）。"""
-    args = types.SimpleNamespace(slice="3:4")
+    args = types.SimpleNamespace(slice="3:4", shard_id=3)
     rc = runner._run_standalone_slice(args, None, [], "head", None)
     assert rc == 2, rc
     assert "EMPTY-SLICE" in capsys.readouterr().err
-
-
-def test_order_empty_targets_named_fail(capsys):
-    """order 空轮：与 standalone 同款 fail-loud——EMPTY-SLICE 具名 + rc=2。"""
-    args = types.SimpleNamespace(slice="2:3")
-    rc = runner._run_order_unit(args, None, "forward1", [], "head")
-    assert rc == 2, rc
-    err = capsys.readouterr().err
-    assert "EMPTY-SLICE" in err and "forward1" in err
 
 
 def test_collect_collection_error_named_with_stderr_tail(monkeypatch):

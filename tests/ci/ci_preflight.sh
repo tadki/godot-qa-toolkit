@@ -1,5 +1,5 @@
 #!/bin/sh
-# SEE-1695 §SPEC-017：CI 实验档预检——缺引擎或缺 GUT 来源时显式失败，
+# SEE-1695 §SPEC-033：CI 真机门预检——缺引擎或缺 GUT 来源时显式失败，
 # 不静默绿（fail fast 在烧时长之前）。用法：
 #   ci_preflight.sh [GODOT_BIN] [GUT_DIR]   # 缺省取 GQT_GODOT_BIN / GQT_FORMS_GUT_DIR
 set -u

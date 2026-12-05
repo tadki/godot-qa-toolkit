@@ -51,14 +51,15 @@ jobs:
         # §SPEC-031：分片按耗时均衡（duration_balanced_plan，LPT 贪心，
         # 权重表 tests/ci/standalone-durations.json 由 CI 实测逐用例
         # 墙钟生成；缺权重项用 30s 缺省）——8 片全覆盖 55 条真机用例。
-        - { id: '0' }
-        - { id: '1' }
-        - { id: '2' }
-        - { id: '3' }
-        - { id: '4' }
-        - { id: '5' }
-        - { id: '6' }
-        - { id: '7' }
+        include:
+          - { id: 0 }
+          - { id: 1 }
+          - { id: 2 }
+          - { id: 3 }
+          - { id: 4 }
+          - { id: 5 }
+          - { id: 6 }
+          - { id: 7 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

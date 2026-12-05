@@ -4,7 +4,7 @@
 移除（§SPEC-030/032 obsolete，不留死代码）。order 模式此前已删。
 
 结构沿 `KingOfLikes-Godot/tests/ci/see1613_isolation_runner.py`（只读
-参考），红集身份为 pytest nodeid；进 CI 实验档（§SPEC-017）。
+参考），红集身份为 pytest nodeid；进 CI 真机门（§SPEC-033）。
 
 - standalone（唯一模式，SEE-1695 §SPEC-017 2026-12-05 裁决）：每条
   标记用例（`-m real_godot` 收集面）独进程冷跑——全新 HOME/XDG/TMPDIR
@@ -96,7 +96,7 @@ def provision_run_root(project_root: Path, run_root: Path) -> str:
 
 def collect_marked_nodeids(run_root: Path, env: dict, timeout: int) -> list:
     """`pytest tests/ -m real_godot --collect-only` 的 nodeid 收集面
-    （非 -q 模式输出 nodeid 行）。SEE-1695 §SPEC-017（CI 实验档）：
+    （非 -q 模式输出 nodeid 行）。SEE-1695 §SPEC-017（CI 真机门）：
     收集进程 rc≠0 时具名失败并携带 stderr 尾迹——静默短收集会让位置
     分片切片为空、覆盖缺口被吞（第七轮 CI 实证）。"""
     argv = [sys.executable, "-m", "pytest", "tests/", "-m", "real_godot",

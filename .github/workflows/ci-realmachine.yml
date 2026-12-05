@@ -1,20 +1,22 @@
-# SEE-1695 §SPEC-017 CI 实验档（不拦截；2026-12-05 Owner 裁决后仅保留
-# standalone 运行态门，order 模式与同进程真机组作业已删除）：装 Godot
+# SEE-1695 §SPEC-033 真机 CI 门（standalone-only，2026-12-05 Owner
+# 裁决后 order 模式与同进程真机组作业已删除）：装 Godot
 # （docs/godot-binary-cache-design.md §2 缓存方案）+ 显式注入
 # GQT_FORMS_GUT_DIR（KOL 检出 addons/gut，与 dev 栈同源同份），跑
 # standalone（逐条独立进程，一遍，分片按耗时均衡 + --aggregate）与
-# 显式失败演示，各段与总耗时可量，按三档规则归档。
+# 显式失败演示，各段与总耗时可量。
+# 定时（§SPEC-033）：真机面每天检查两次，北京时间 12:00 与 20:00
+# （cron 用 UTC 即 04:00 与 12:00）+ 手动；PR 合入只检查快车道（必需
+# 检查不变）。改版后实测：8 分片全覆盖全绿，RUN WALL = 219s ≤ 240s
+# （run 47478043469）。
 # 非拦截：独立 workflow，不在必需检查内；分支保护不受它影响。
 # 显式失败：preflight（tests/ci/ci_preflight.sh）在缺引擎或缺 GUT 来源时
 # 具名拒绝；negative-probes 作业对两条拒绝路径各演示一次（期望非零退出，
 # 若静默 0 退出则本作业失败——静默绿被抓住）。
-# 触发（§SPEC-033，2026-12-05 Owner 裁决）：PR 合入只检查快车道（保持
-# 不变）；真机面每天在 CI 检查两次——北京时间 12:00 与 20:00（cron 用
-# UTC 即 04:00 与 12:00）+ 手动。改版后实测（最终头 8 分片全覆盖全绿，
-# RUN WALL = 219s ≤ 240s，run 47478043469）；升必需检查（做门）待
-# D-003 闭合后另行请示。分片（§SPEC-031）：8 片按耗时 LPT 均衡
+# 红源通知（§SPEC-033）：门变红时经 MULTICA_AUTOPILOT_WEBHOOK_URL 调
+# autopilot「真机 CI 红源处理」通知 Atlas；secret 为空则跳过，通知失败
+# 不改变门的结论。分片（§SPEC-031）：8 片按耗时 LPT 均衡
 # （--plan-file tests/ci/standalone-durations.json + --shard-id）。
-name: ci-realmachine-experiment
+name: ci-realmachine
 
 concurrency:
   group: ci-realmachine-${{ github.ref }}

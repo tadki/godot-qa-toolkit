@@ -13,8 +13,12 @@
 # 具名拒绝；negative-probes 作业对两条拒绝路径各演示一次（期望非零退出，
 # 若静默 0 退出则本作业失败——静默绿被抓住）。
 # 红源通知（§SPEC-033）：门变红时经 MULTICA_AUTOPILOT_WEBHOOK_URL 调
-# autopilot「真机 CI 红源处理」通知 Atlas；secret 为空则跳过，通知失败
-# 不改变门的结论。分片（§SPEC-031）：8 片按耗时 LPT 均衡
+# autopilot「真机 CI 红源处理」通知 Atlas；证书用仓库 secret
+# MULTICA_AUTOPILOT_WEBHOOK_CA 校验（入口自签），打印 HTTP 状态码（不
+# 打印地址），2xx 才算成功；通知失败不改变门的结论。通路自检
+# （§SPEC-033）：手动触发输入 probe_webhook=true 时仅跑 webhook-probe
+# 作业（其余全跳过），向同一地址 POST 测试负载——从 GitHub 一侧验证
+# 外网入口的唯一手段。分片（§SPEC-031）：8 片按耗时 LPT 均衡
 # （--plan-file tests/ci/standalone-durations.json + --shard-id）。
 name: ci-realmachine
 
@@ -37,6 +41,19 @@ on:
         description: 'X2 定向复现：仅跑 c3r13 两用例循环 10 次'
         type: boolean
         default: false
+      # 通路自检（§SPEC-033）：true 时仅跑 webhook-probe 作业，其余全部
+      # 跳过——从 GitHub 一侧对外网入口做一次真实 POST（证书校验与红源
+      # 通知同一套），打印 HTTP 状态码；非 2xx 自检作业红。
+      probe_webhook:
+        description: '通路自检：仅跑 webhook-probe（POST 测试负载）'
+        type: boolean
+        default: false
+  # SEE-1702 临时注册触发（用完即撤，见返修项5）：GitHub 不注册非默认
+  # 分支上的新工作流文件，靠一次 push 首跑完成注册（1e58b3b 同法），
+  # 注册成功后撤除——最终头触发器只有定时与手动两种。
+  push:
+    branches:
+      - shared/SEE-1695
 
 permissions:
   contents: read
@@ -46,7 +63,7 @@ env:
 
 jobs:
   standalone-shards:
-    if: ${{ github.event.inputs.loop != 'true' }}
+    if: ${{ github.event.inputs.loop != 'true' && github.event.inputs.probe_webhook != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -137,7 +154,7 @@ jobs:
           retention-days: 30
 
   standalone-aggregate:
-    if: ${{ github.event.inputs.loop != 'true' }}
+    if: ${{ github.event.inputs.loop != 'true' && github.event.inputs.probe_webhook != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: standalone-shards
@@ -190,7 +207,7 @@ jobs:
 
 
   negative-probes:
-    if: ${{ github.event.inputs.loop != 'true' }}
+    if: ${{ github.event.inputs.loop != 'true' && github.event.inputs.probe_webhook != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -317,9 +334,51 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  webhook-probe:
+    # §SPEC-033 通路自检：probe_webhook=true 时仅跑本作业（其余作业全部
+    # 跳过）——从 GitHub 一侧对外网入口 POST 一份测试负载；证书校验与
+    # 红源通知同一套（仓库 secret 里的 CA）；打印 HTTP 状态码（不打印
+    # 地址）；非 2xx 本作业红——自检的意义就是给出明确的红/绿信号。
+    if: ${{ github.event.inputs.probe_webhook == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WEBHOOK_URL: ${{ secrets.MULTICA_AUTOPILOT_WEBHOOK_URL }}
+      WEBHOOK_CA: ${{ secrets.MULTICA_AUTOPILOT_WEBHOOK_CA }}
+    steps:
+      - name: Probe webhook entry (prints HTTP status code only)
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "probe failed: MULTICA_AUTOPILOT_WEBHOOK_URL empty"
+            exit 1
+          fi
+          if [ -z "$WEBHOOK_CA" ]; then
+            echo "probe failed: MULTICA_AUTOPILOT_WEBHOOK_CA empty"
+            exit 1
+          fi
+          ca_file="$RUNNER_TEMP/webhook-ca.pem"
+          printf '%s\n' "$WEBHOOK_CA" > "$ca_file"
+          payload=$(jq -n --arg repo "$GITHUB_REPOSITORY" \
+            --arg run_url "https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            '{repository:$repo, run_url:$run_url, run_id:$run_id, probe:true}')
+          # 地址不回显（stderr 丢弃），只打印状态码；非 2xx 作业红
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            --cacert "$ca_file" -X POST \
+            -H 'Content-Type: application/json' \
+            -d "$payload" "$WEBHOOK_URL" 2>/dev/null)
+          rc=$?
+          echo "webhook probe: curl rc=$rc, HTTP status=$code"
+          case "$code" in
+            2*) echo "webhook probe OK" ;;
+            *) echo "webhook probe FAILED (HTTP $code)"; exit 1 ;;
+          esac
+
   notify-red:
     # §SPEC-033 红源通知：门变红时经 autopilot webhook 通知 Atlas。
-    # secret 为空则跳过；通知失败不改变门的结论（continue-on-error）。
+    # 入口自签：证书必须用仓库 secret MULTICA_AUTOPILOT_WEBHOOK_CA 校验，
+    # 打印 HTTP 状态码（不打印地址），2xx 才算成功；步骤 continue-on-error，
+    # 通知失败不改变门的结论。URL secret 为空则跳过。
     if: failure()
     needs:
       - standalone-shards
@@ -329,6 +388,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       WEBHOOK_URL: ${{ secrets.MULTICA_AUTOPILOT_WEBHOOK_URL }}
+      WEBHOOK_CA: ${{ secrets.MULTICA_AUTOPILOT_WEBHOOK_CA }}
       NEEDS_JSON: ${{ toJSON(needs) }}
     steps:
       - name: Notify autopilot (red run)
@@ -337,6 +397,10 @@ jobs:
           if [ -z "$WEBHOOK_URL" ]; then
             echo "webhook skipped: MULTICA_AUTOPILOT_WEBHOOK_URL empty"
             exit 0
+          fi
+          if [ -z "$WEBHOOK_CA" ]; then
+            echo "webhook notify failed: MULTICA_AUTOPILOT_WEBHOOK_CA empty"
+            exit 1
           fi
           failed=$(printf '%s' "$NEEDS_JSON" | jq -r 'to_entries
             | map(select(.value.result != "success"
@@ -348,9 +412,17 @@ jobs:
             --arg run_id "$GITHUB_RUN_ID" \
             --arg jobs "$failed" \
             '{repository:$repo, run_url:$run_url, run_id:$run_id, failed_jobs:$jobs}')
-          # URL 不回显（stderr 丢弃）；失败不阻塞
-          curl -sS -o /dev/null -X POST \
+          ca_file="$RUNNER_TEMP/webhook-ca.pem"
+          printf '%s\n' "$WEBHOOK_CA" > "$ca_file"
+          # 地址不回显（stderr 丢弃），只打印状态码；2xx 才算成功；
+          # 步骤红不改变门的结论（continue-on-error）
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            --cacert "$ca_file" -X POST \
             -H 'Content-Type: application/json' \
-            -d "$payload" "$WEBHOOK_URL" 2>/dev/null \
-            || echo "webhook notify failed (non-blocking)"
-
+            -d "$payload" "$WEBHOOK_URL" 2>/dev/null)
+          rc=$?
+          echo "webhook notify: curl rc=$rc, HTTP status=$code"
+          case "$code" in
+            2*) echo "webhook notify delivered" ;;
+            *) echo "webhook notify NOT delivered (HTTP $code)"; exit 1 ;;
+          esac

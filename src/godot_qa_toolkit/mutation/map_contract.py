@@ -38,9 +38,6 @@ from .verdict_source import (
     assert_map_fresh,
 )
 from .truth_select import map_path
-# D-003 导入收敛的底层原语（模块级绑定：测试钉与 _settle_engine_import
-# 同一 seam 名；prewarm_proof 是 gutexec._prewarm 的同对象别名）。
-from .prewarm_proof import _run_import as _engine_import
 
 
 def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
@@ -341,50 +338,6 @@ def view(project_root: str) -> MapView:
             "— treating as stale; prepare will rebuild")
 
 
-_SETTLE_IMPORT_TRIES = 5
-
-
-def _production_face_fingerprint(root: str) -> "tuple | None":
-    """地图将要指纹的生产内容面的现算指纹（与
-    `verdict_source._assert_no_new_production` 同一文件集合源）——
-    收敛判据的比对对象。范围不可闭合（无 scope）→ None（调用方只按
-    import ok 收敛）。"""
-    import hashlib
-
-    from ..measurement.classify import ScopeError, production_content_files
-
-    try:
-        files = production_content_files(root)
-    except ScopeError:
-        return None
-    out = []
-    for rel in sorted(files):
-        p = Path(root) / rel
-        out.append(hashlib.sha256(p.read_bytes()).hexdigest()
-                   if p.is_file() else "-")
-    return tuple(out)
-
-
-def _settle_engine_import(root: str) -> None:
-    """D-003 根因收敛：csv_translation 源变更后的首次 `--import` 会以
-    Godot 内部错误（4.6.2 实测 `Condition "bucket_table_size == 0"`）
-    中途失败，且 `.import` md5 更新与侧车落盘的先后不确定——地图指纹若
-    在其落定前捕获，落定写入会在 run 期以 production content drift 具名
-    失败（CI 低频闪红；D-006 同轮实证 1/31）。
-
-    收敛判据是**生产内容面指纹连续两次 import 稳定**（与地图将要指纹的
-    文件集合同源），不是 import 的 ok/错误计数——ok 可经「md5 已更新
-    跳过写」达成而派生文件仍未落定（v1 的缺口）。有界重试；始终不收敛
-    则原样放行续新（与 prewarm 同档降级，不掩盖），真实漂移仍由
-    assert_map_fresh 具名。"""
-    prev = None
-    for _ in range(_SETTLE_IMPORT_TRIES):
-        prev = _production_face_fingerprint(root)
-        ok, _reason = _engine_import(root)
-        if ok and _production_face_fingerprint(root) == prev:
-            return
-
-
 def refresh(project_root: str, files: "list[str] | None" = None,
             timeout_s: int = 600) -> dict:
     """prepare 专用维护动作：内部决定 create/increment/full。
@@ -464,10 +417,6 @@ def _refresh_locked(root: str, files: "list[str]",
         return {"fresh": True, "already_fresh": True,
                 "view": MapView(root, doc,
                                 map_path=map_path(Path(root)))}
-    # D-003：续新前先收敛引擎导入态——csv_translation 源变更后的首次
-    # --import 可能中途出错且派生文件（.import/侧车）落定先后不确定，
-    # 地图指纹在落定前捕获会把落定写入变成 run 期内容漂移（具名失败）。
-    _settle_engine_import(root)
     # C3-R19（要点②）+ C3-R20（F1）：status 的预言即本函数的实际动作。
     # 直接全量重建只留给结构性缺失（无可续新内容：缺判定表 / 视图构造
     # 失败 / schema/arms 失配 / 缺 feature_sha256 键）与 pristine 失配；

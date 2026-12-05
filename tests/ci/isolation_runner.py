@@ -331,8 +331,21 @@ def _load_shard_plan(plan_file: str, nodeids: list, shards: int,
     durations: dict = {}
     if plan_file:
         pf = Path(plan_file)
-        if pf.is_file():
+        if not pf.is_file():
+            print(f"REFUSAL: plan file missing: {plan_file}",
+                  file=sys.stderr)
+            raise SystemExit(2)
+        try:
             durations = json.loads(pf.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            print(f"REFUSAL: plan file is not valid JSON: {plan_file} "
+                  f"({exc})", file=sys.stderr)
+            raise SystemExit(2) from exc
+        missing_weights = [n for n in nodeids if n not in durations]
+        if missing_weights:
+            print(f"PLAN: missing durations for {len(missing_weights)} "
+                  f"nodeid(s), using default 30s: "
+                  f"{missing_weights[:5]}", file=sys.stderr)
     plan = duration_balanced_plan(nodeids, durations, shards)
     return select_shard_from_plan(plan, shard_id), durations
 

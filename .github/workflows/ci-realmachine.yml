@@ -54,6 +54,11 @@ permissions:
 
 env:
   GODOT_VERSION: '4.6.2'
+  # §SPEC-035：官方发布 sha512（与 Godot 官方 SHA512-SUMS.txt 的
+  # Godot_v4.6.2-stable_linux.x86_64.zip 条目同源，核对输出随 SEE-1702
+  # code A 交付；官方不发布 SHA256-SUMS，4.6.2-stable 实测 404）。版本
+  # 或校验值一变，三处缓存 key 随之失效。
+  GODOT_SHA512: 'b6e4d5a716085e9649905be2afe77f723f97853544fb33392ce3d32594c730a95d9eb4d1042ed51508904c9e1d996bd36b7c7a2bf4f93f5b1885e98d81b792e7'
 
 jobs:
   standalone-shards:
@@ -95,14 +100,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /usr/local/bin/godot
-          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
-      - name: Install Godot (cache miss path)
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable-${{ env.GODOT_SHA512 }}
+      - name: Install Godot (cache miss path, checksum verified)
         if: steps.godot-cache.outputs.cache-hit != 'true'
         run: |
-          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
+          # §SPEC-035：单一校验安装脚本（tests/ci/install_godot.sh）被三处
+          # 装 Godot 的作业段共用——下载后先 sha512 校验（钉值与官方
+          # SHA512-SUMS.txt 同源）再安装；校验不过显式失败、不安装。
+          sh tests/ci/install_godot.sh "$GODOT_VERSION" "$GODOT_SHA512" /usr/local/bin
       - name: Godot health check
         run: godot --version
       - name: Checkout KOL repo (same-source GUT addon)
@@ -222,14 +227,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /usr/local/bin/godot
-          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
-      - name: Install Godot (cache miss path)
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable-${{ env.GODOT_SHA512 }}
+      - name: Install Godot (cache miss path, checksum verified)
         if: steps.godot-cache.outputs.cache-hit != 'true'
         run: |
-          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
+          # §SPEC-035：单一校验安装脚本（tests/ci/install_godot.sh）被三处
+          # 装 Godot 的作业段共用——下载后先 sha512 校验（钉值与官方
+          # SHA512-SUMS.txt 同源）再安装；校验不过显式失败、不安装。
+          sh tests/ci/install_godot.sh "$GODOT_VERSION" "$GODOT_SHA512" /usr/local/bin
       # 演示①（缺引擎）：不传 --godot 且剥掉 GQT_GODOT_BIN——运行器必须
       # 具名拒绝（rc=2）。rc=0 = 静默绿被抓住，本作业失败。
       - name: Negative demo 1 — missing engine must fail explicitly
@@ -258,6 +263,26 @@ jobs:
             echo "FAIL: missing GUT source did not fail explicitly (rc=$rc)"
             exit 1
           }
+      # 演示③（§SPEC-035 校验值不对必须失败）：把钉值换成一个错误
+      # sha512——校验安装脚本必须在校验处非零退出且不安装（目标路径
+      # 不出现二进制）。rc=0 或目标路径出现 godot = 校验被绕过，本作业失败。
+      - name: Negative demo 3 — wrong checksum must fail before install
+        run: |
+          set +e
+          sh tests/ci/install_godot.sh "$GODOT_VERSION" \
+            00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 \
+            /tmp/see1702-neg-godot
+          rc=$?
+          set -e
+          echo "install rc=$rc (expect non-zero = refused at checksum)"
+          test "$rc" -ne 0 || {
+            echo "FAIL: wrong checksum was accepted (install not refused)"
+            exit 1
+          }
+          test ! -e /tmp/see1702-neg-godot/godot || {
+            echo "FAIL: godot binary appeared despite checksum refusal"
+            exit 1
+          }
 
   c3r13-loop:
     if: ${{ github.event.inputs.loop == 'true' }}
@@ -278,14 +303,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /usr/local/bin/godot
-          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable
-      - name: Install Godot (cache miss path)
+          key: godot-${{ runner.os }}-${{ env.GODOT_VERSION }}-stable-${{ env.GODOT_SHA512 }}
+      - name: Install Godot (cache miss path, checksum verified)
         if: steps.godot-cache.outputs.cache-hit != 'true'
         run: |
-          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O /tmp/godot.zip
-          unzip -q /tmp/godot.zip -d /tmp/godot
-          sudo mv "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
+          # §SPEC-035：单一校验安装脚本（tests/ci/install_godot.sh）被三处
+          # 装 Godot 的作业段共用——下载后先 sha512 校验（钉值与官方
+          # SHA512-SUMS.txt 同源）再安装；校验不过显式失败、不安装。
+          sh tests/ci/install_godot.sh "$GODOT_VERSION" "$GODOT_SHA512" /usr/local/bin
       - name: Checkout KOL repo (same-source GUT addon)
         uses: actions/checkout@v4
         with:

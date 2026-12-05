@@ -48,13 +48,6 @@ on:
         description: '通路自检：仅跑 webhook-probe（POST 测试负载）'
         type: boolean
         default: false
-      # SEE-1702 证据专用（临时）：true 时加跑 review-chaos-timeout
-      # 人为超时作业（timeout-minutes=1、sleep 180），制造「被依赖作业
-      # 超时被取消」的红以验证通知覆盖；证据取毕撤除本输入与作业。
-      chaos_red:
-        description: '临时：人为超时作业制造 cancelled 红验证通知'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -396,7 +389,6 @@ jobs:
       - standalone-aggregate
       - negative-probes
       - c3r13-loop
-      - review-chaos-timeout
     runs-on: ubuntu-latest
     env:
       WEBHOOK_URL: ${{ secrets.MULTICA_AUTOPILOT_WEBHOOK_URL }}
@@ -441,17 +433,3 @@ jobs:
             2*) echo "webhook notify delivered" ;;
             *) echo "webhook notify NOT delivered (HTTP $code)"; exit 1 ;;
           esac
-
-  # SEE-1702 第二轮返修证据专用（临时，用完即撤）：人为制造「被依赖
-  # 作业超时被取消」这种红——timeout-minutes=1、sleep 180，作业在 60s
-  # 被 GitHub 取消（needs 结果 cancelled、运行红），验证 notify-red 的
-  # needs 结果条件真的触发并送达（通知步骤在 CI 上的第一次真实跑通）。
-  # 仅手动 dispatch 输入 chaos_red=true 时运行（schedule/push 不会带上
-  # 该输入）；证据取毕由下一提交撤除，最终头不含本作业。
-  review-chaos-timeout:
-    if: ${{ github.event.inputs.chaos_red == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    steps:
-      - name: Artificial timeout (temporary review evidence)
-        run: sleep 180

@@ -305,6 +305,10 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
               f"wall={wall} engine={rec['engine']['total']}{flag}",
               flush=True)
         records.append(rec)
+    # SEE-1702 返修①：输出文件父目录（含多层）不存在时先建——否则全部
+    # 用例跑完才在写分片文件时 FileNotFoundError 白跑（CI 的 mkdir 只保
+    # 障 CI 用法，本机一条命令用法没有这一步）。
+    shard_path.parent.mkdir(parents=True, exist_ok=True)
     shard_path.write_text(json.dumps(
         {"doc": "see1695-standalone-shard/1", "shard_id": args.shard_id,
          "head_sha": head, "records": records}, ensure_ascii=False,

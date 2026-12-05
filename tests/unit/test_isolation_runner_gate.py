@@ -762,6 +762,37 @@ def test_cmd_standalone_parallel_all_no_shard_id(tmp_path, monkeypatch,
     assert agg["doc"] == "see1684-standalone/1"
 
 
+def test_cmd_standalone_parallel_out_parent_dirs_auto_created(
+        tmp_path, monkeypatch, capsys):
+    """SEE-1702 返修①：输出文件的多层父目录不存在时，并行跑完整遍不再
+    在写分片文件这一步崩（此前 55 条全部跑完才 FileNotFoundError 白跑）
+    ——写分片前自动建父目录，聚合与分片文件落在同一新建目录。"""
+    import types
+
+    runner = _parallel_common_mocks(monkeypatch)
+    nids = [f"tests/x.py::t{i}" for i in range(2)]
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps({n: 5.0 for n in nids}),
+                         encoding="utf-8")
+    rr_base = tmp_path / "rrbase"
+    rr_base.mkdir()
+    monkeypatch.setattr(runner, "collect_marked_nodeids",
+                        lambda run_root, env, timeout: nids)
+    out = tmp_path / "build" / "gate" / "standalone.json"
+    assert not out.parent.exists()
+    args = types.SimpleNamespace(
+        project_root=str(tmp_path / "proj"), godot="/bin/godot",
+        run_root=str(rr_base / "src"), out=str(out),
+        timeout=300, plan_file=str(plan_file), shards=2, jobs=2,
+        shard_id=None, aggregate=False)
+    rc = runner.cmd_standalone(args)
+    assert rc == 0, rc
+    assert out.parent.is_dir() and out.is_file(), out
+    assert out.parent.joinpath("standalone.json.sa-0.json").is_file()
+    assert out.parent.joinpath("standalone.json.sa-1.json").is_file()
+    assert "nodeids=2, failed=0" in capsys.readouterr().out
+
+
 def test_cmd_standalone_parallel_jobs_default_is_min_shards_cpu(
         tmp_path, monkeypatch):
     """§SPEC-034：--jobs 缺省 = min(shards, CPU 核数)。"""

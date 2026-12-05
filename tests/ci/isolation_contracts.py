@@ -7,8 +7,7 @@
 - junit 红集解析与 nodeid 重构（参数化/类/bdd；红集身份 = nodeid）；
 - run_error 判定（rc>0 而 junit 无红 = run_error，退出码与红集矛盾
   不得静默绿）；
-- standalone 分片汇总的恰好一次覆盖、代码拷贝只读检查（前后索引差
-  → 新增/修改/删除逐条具名）与按耗时均衡的分片计划（LPT）；
+- standalone 分片汇总的恰好一次覆盖与按耗时均衡的分片计划（LPT）；
 - 引擎账分类（--version 探测 vs 真实拉起）、记账 shim 文本（#exec
   行 + 烘焙路径）。
 
@@ -70,15 +69,14 @@ def classify_run_error(rc, timed_out, red, junit_err) -> "str | None":
     return None
 
 
-def _load_shard_records(shards: list, key: str):
-    """跨分片按 key（nodeid 或 (round,nodeid)）恰好一次；违规返回 None。"""
+def _load_shard_records(shards: list):
+    """跨分片按 nodeid 恰好一次；违规返回 None。"""
     recs = []
     seen: dict = {}
     for sp in shards:
         doc = json.loads(Path(sp).read_text(encoding="utf-8"))
         for r in doc["records"]:
-            k = (r["round"], r["nodeid"]) if key == "round-nodeid" \
-                else r[key]
+            k = r["nodeid"]
             if k in seen:
                 print(f"AGG_FAIL: duplicate {k} across shards: "
                       f"{seen[k]} and {sp.name}", file=sys.stderr)
@@ -92,7 +90,7 @@ def aggregate_standalone(all_nodeids: list, shard_paths: list):
     """standalone 分片汇总：nodeid 恰好出现一次（重复/缺口 → 具名错）；
     collected=false（未出现在 junit 执行面）计入 not_collected——理论
     假绿通道必须具名（复核 F2）。"""
-    loaded = _load_shard_records(shard_paths, "nodeid")
+    loaded = _load_shard_records(shard_paths)
     if loaded is None:
         return None, "duplicate nodeid across shards"
     recs, seen = loaded

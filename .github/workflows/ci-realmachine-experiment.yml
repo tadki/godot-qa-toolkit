@@ -8,10 +8,11 @@
 # 显式失败：preflight（tests/ci/ci_preflight.sh）在缺引擎或缺 GUT 来源时
 # 具名拒绝；negative-probes 作业对两条拒绝路径各演示一次（期望非零退出，
 # 若静默 0 退出则本作业失败——静默绿被抓住）。
-# 触发：§SPEC-017 三档归档结论（第十六轮全覆盖实测 RUN WALL = 1698s ≈
-# 28.3 min > 20 min，run 47368385340）→ 每周两次定时档（周三/周日
-# 02:00 UTC）+ 手动；先不做门。分片（§SPEC-031）：8 片按耗时 LPT 均衡
-# （--plan-file tests/ci/standalone-durations.json + --shard-id）。
+# 触发：§SPEC-031 改版后实测（第十七轮 8 分片全覆盖全绿，RUN WALL =
+# 225s ≤ 240s，run 47472135635）→ 每周两次定时档（周三/周日 02:00 UTC）
+# + 手动；升必需检查（做门）待 D-003 闭合后另行请示。分片（§SPEC-031）：
+# 8 片按耗时 LPT 均衡（--plan-file tests/ci/standalone-durations.json +
+# --shard-id）。
 name: ci-realmachine-experiment
 
 concurrency:

@@ -7,6 +7,10 @@ Godot 引擎「找到并拉起」的全部通用原语，一个文件一个出�
   ``godot_launch_issue()``——GQT_GODOT_BIN 全局默认、命令级覆盖同语义
   （原 ``mutation/inject.py``，逐字节搬移）；
 - 真实拉起点 ``spawn_godot()``（内核级启动失败 → BinaryConfigError）；
+- 查版本与导入用的同步拉起原语 ``run_godot()``（SEE-1704 M6：只统一「创建
+  Godot 进程」这一动作与 capture/text 形态，超时、cwd、env 与异常语义由调用方
+  给定；``src/`` 内直接创建 Godot 进程的代码只允许出现在本文件，由静态 lint
+  S8 守住，豁免清单见 ``tests/unit/lint_rules_see1658_s8.py``）；
 - per-process ``user://`` 隔离与临时文件登记表（原 inject）；
 - 跨进程并发闸 ``GlobalGodotGate``（原 ``mutation/godot_gate.py``）；
 - 一次性 HOME/XDG/TMPDIR 隔离环境 ``isolated_godot_env()``（原

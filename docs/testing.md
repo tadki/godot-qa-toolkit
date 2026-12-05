@@ -39,8 +39,8 @@
   并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
   `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
 
-截至 SEE-1702 第二轮（代码头 `17ea94c`），隔离 HOME / XDG / TMPDIR 的干净副本上
-全量收集为 **4330 条**（实测）：快车道 **4275 条**，真机组 **55 条**、分布在
+截至 SEE-1704 M6（代码头 `e0a040b`），隔离 HOME / XDG / TMPDIR 的干净副本上
+全量收集为 **4335 条**（实测）：快车道 **4280 条**，真机组 **55 条**、分布在
 **19 个文件**。真机组的构成：M4 头是 52 条 / 17 个文件，其中 49 条 / 15 个文件是
 M1 之前带引擎可用性门槛的用例；1 条 / 1 个文件（`test_c3r14_qa_defects.py`）
 原先没有门槛却会触引擎，M1 给它补了 marker；2 条 / 1 个文件
@@ -107,7 +107,7 @@ Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这
 | S5 | 标记文件不得直接用 `subprocess` 拉引擎；识别模块/成员别名与多轮赋值别名、`run` / `Popen` / `call` / `check_call` / `check_output` / `getoutput` / `getstatusoutput`、探测调用绑定的引擎变量和字面量引擎 argv。只拦引擎调用，`python -m` CLI、`cp`、Python 假宿主等非引擎子进程不误报 |
 | S6 | 不得写死本机路径（`/mnt/d/GodotProjects`、`/home/jerry`，含同一位置的用户名、挂载点、Windows 盘符等别种拼法） |
 | S7 | 全部标记文件（当前 19 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不再按几个字面量匹配 |
-| S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件+类限定函数名）：`gutexec/resident.py` 的 `WorkerSession.start`（M7 迁常驻会话时摘除）与 `gherkin/mutate_runner.py` 的 `_spawn_worker`（Gherkin 不迁不改）；每条恰好命中一次，零命中/多命中判红 |
+| S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件+类限定函数名）：`gutexec/resident.py` 的 `WorkerSession.start`（M7 迁常驻会话时摘除）与 `gherkin/mutate_runner.py` 的 `_spawn_worker`（Gherkin 不迁不改）；每条恰好命中一次，零命中/多命中判红 |
 
 S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
 同文件或同一 conftest 内的同名定义以后定义为准；多层 conftest 取消费者目录链上
@@ -354,8 +354,9 @@ python3 -m tests.ci.isolation_runner standalone \
   `shard rc != 0: [...]`。分片数不要多于用例数：多出的片是空片，具名拒绝
   （`EMPTY-SLICE`），但这一片的非零退出码不改变整条命令的结果。
 - 耗时因机器与负载而异。在一台 16 核机器上按缺省并发实测，一遍在 249 到 312 秒
-  之间（三次）；最近一次同一轮 8 片的用例墙钟相加是 2151 秒（代码头 `17ea94c`
-  的无 `.git` 副本）。
+  之间（三次）；CI 上最终头一轮 8 片的用例墙钟相加是 1130 秒
+  （[run 47550810011](https://github.com/tadki/godot-qa-toolkit/actions/runs/47550810011)，
+  代码头 `65e822e`）。
 
 **带片号：只跑一片（CI 矩阵的用法）。** 带 `--shard-id` 时只跑一片，CI 的分片矩阵
 就是每个片号起一个作业；本机要单独复现某一片时同此。片号从 0 起，结果写进
@@ -605,20 +606,21 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
 （[run 47512881633](https://github.com/tadki/godot-qa-toolkit/actions/runs/47512881633)），
 分支上 217 秒
 （[run 47516747000](https://github.com/tadki/godot-qa-toolkit/actions/runs/47516747000)，
-走的是缓存未命中路径）与 268 秒
-（[run 47531693110](https://github.com/tadki/godot-qa-toolkit/actions/runs/47531693110)，
-代码头 `17ea94c`）。运行之间有波动。代码头 `17ea94c` 这一轮的分段：
+走的是缓存未命中路径）与 227 秒
+（[run 47550810011](https://github.com/tadki/godot-qa-toolkit/actions/runs/47550810011)，
+代码头 `65e822e`；受测头 `74cb4df` 与它内容一致）。运行之间有波动。代码头
+`65e822e` 这一轮的分段：
 
 | 段 | 墙钟（秒） |
 |---|---|
-| `standalone-shards` 八片，片号 0 到 7（门内计时） | 181 / 173 / 220 / 147 / 218 / 151 / 181 / 149 |
-| `standalone-shards` 八片（作业起止，含装环境） | 205 / 195 / 240 / 175 / 233 / 179 / 201 / 165 |
-| `standalone-aggregate` | 9（门内计时）/ 22（作业起止） |
-| `negative-probes` | 26（作业起止） |
-| 整轮 | 268 |
-| 各作业墙钟之和 | 1641（约 27.4 分钟，按作业起止时间戳） |
+| `standalone-shards` 八片，片号 0 到 7（门内计时） | 131 / 131 / 146 / 147 / 169 / 165 / 176 / 130 |
+| `standalone-shards` 八片（作业起止，含装环境） | 147 / 144 / 170 / 162 / 190 / 187 / 196 / 150 |
+| `standalone-aggregate` | 8（门内计时）/ 25（作业起止） |
+| `negative-probes` | 21（作业起止） |
+| 整轮 | 227 |
+| 各作业墙钟之和 | 1392（约 23.2 分钟，按作业起止时间戳） |
 
-按合并后三次运行推算，每天两次大约 45 到 55 个 runner 分钟（估计）。
+按合并后三次运行推算，每天两次大约 45 到 46 个 runner 分钟（估计）。
 
 缓存的两条路径都在 CI 上走过。缓存未命中时，每个作业的日志是
 `Cache not found for input keys: godot-Linux-4.6.2-stable-<校验值>` →
@@ -635,7 +637,7 @@ CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 
 ## D-003 到 D-006：裁决与处置结果
 
 Owner 2026-12-05 裁决：剩下的四件都按建议处理，要修的在本 issue 里修，不单开
-issue。四件都已修完，代码头 `17ea94c`。
+issue。四件都已修完，代码头 `65e822e`。
 
 - **Godot 官方 zip 下载先校验再安装（D-004 之一）。** 做法见上文「装 Godot 先校验
   再安装」。钉的校验值与 Godot 官方 `SHA512-SUMS.txt` 里

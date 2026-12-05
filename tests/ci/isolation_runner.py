@@ -120,8 +120,17 @@ def _base_gate_env() -> dict:
     return {k: v for k, v in os.environ.items() if not k.startswith("GQT_")}
 
 
+def _gate_tmp_root() -> str:
+    """门目录根（§SPEC-037 可注入）：缺省 /tmp——固定落 /tmp 是有意的
+    （宿主会清自己的 warm TMPDIR，中途被删会让 shim 探测与账本写入
+    失败）；快车道单测经 GQT_GATE_TMP_ROOT 注入 pytest tmp_path，不再
+    往 /tmp 留 see1684-gate-* 目录；真机 CLI（不设该键）行为不变。"""
+    return os.environ.get("GQT_GATE_TMP_ROOT") or "/tmp"
+
+
 def _iso_home(env: dict, tag: str) -> None:
-    home = tempfile.mkdtemp(prefix=f"{_GATE_DIR_PREFIX}{tag}-", dir="/tmp")
+    home = tempfile.mkdtemp(prefix=f"{_GATE_DIR_PREFIX}{tag}-",
+                            dir=_gate_tmp_root())
     env["HOME"] = home
     env["XDG_DATA_HOME"] = os.path.join(home, ".xdg", "data")
     env["XDG_CONFIG_HOME"] = os.path.join(home, ".xdg", "config")
@@ -152,7 +161,7 @@ class GateDirs:
         self.tag = tag
         self.real_godot = real_godot
         self.root = Path(tempfile.mkdtemp(prefix=_GATE_DIR_PREFIX + tag,
-                                          dir="/tmp"))
+                                          dir=_gate_tmp_root()))
 
     def shim(self, name: str, ledger: Path) -> Path:
         shim = self.root / f"godot-accounting-{name}"

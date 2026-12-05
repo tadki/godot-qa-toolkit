@@ -309,6 +309,8 @@ def _probe_toolchain(project_root: Path) -> "dict[str, str]":
     import shutil as _shutil
     import subprocess
 
+    from ..gutexec.engine import run_godot
+
     global _TOOLCHAIN_CACHE
     if _TOOLCHAIN_CACHE is not None:
         return dict(_TOOLCHAIN_CACHE)
@@ -316,8 +318,7 @@ def _probe_toolchain(project_root: Path) -> "dict[str, str]":
     godot = os.environ.get("GQT_GODOT_BIN") or _shutil.which("godot")
     if godot:
         try:
-            r = subprocess.run([str(godot), "--version"], capture_output=True,
-                               text=True, timeout=30)
+            r = run_godot([str(godot), "--version"], timeout=30)
             out["godot_version"] = (r.stdout or r.stderr).strip().splitlines()[
                 0].strip() if (r.stdout or r.stderr).strip() else "unknown"
         except (OSError, subprocess.SubprocessError):

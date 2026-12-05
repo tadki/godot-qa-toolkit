@@ -30,6 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ..gutexec.engine import run_godot
 from .ops import OPS_VERSION
 from .testscan import _RES_REF_PATTERN
 
@@ -75,8 +76,7 @@ def godot_version_probe(godot_bin: str,
     if cached is not None:
         return cached
     try:
-        r = subprocess.run([godot_bin, "--version"], capture_output=True,
-                           text=True, timeout=timeout_s)
+        r = run_godot([godot_bin, "--version"], timeout=timeout_s)
     except (OSError, subprocess.SubprocessError):
         return None
     result = (r.returncode, r.stdout or "", r.stderr or "")

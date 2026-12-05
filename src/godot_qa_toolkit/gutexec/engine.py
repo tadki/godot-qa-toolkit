@@ -366,6 +366,19 @@ def spawn_godot(argv: list, **kwargs):
             f"(set GQT_GODOT_BIN or --godot-bin)") from e
 
 
+def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
+              env: dict | None = None) -> subprocess.CompletedProcess:
+    """SEE-1704 M6 启动层归一：查版本 / 导入这类轻量 Godot 子进程的统一
+    执行原语。argv 首元由调用方按既有解析链给出（godot_command() 或各
+    站点自己的探测路径——探测失败语义各异，不在此收口），本原语只统一
+    「创建 Godot 进程」这一动作与 capture/text 形态；超时、cwd、env 按
+    调用方既有契约原样透传，异常语义与 subprocess.run 一致（各站点按
+    自己的 except 集接住）。src/ 内直接创建 Godot 进程的代码只允许出现
+    在本文件（lint S8，豁免清单见 tests/unit/lint_rules_see1658_s8.py）。"""
+    return subprocess.run(argv, capture_output=True, text=True,
+                          timeout=timeout, cwd=cwd, env=env)
+
+
 def _win_env(cfg_fs: str, user_dir: str | None) -> tuple[dict, str]:
     """win64 通道（既有语义逐字节保留）：UNC/wslpath + APPDATA + WSLENV。"""
     env: dict[str, str] = {}

@@ -349,7 +349,7 @@ def _resolve_chain(launcher: Path) -> list[Path]:
 
 def _engine_identity(check_version: bool) -> dict:
     """引擎身份：启动器 + 实际目标二进制当前内容哈希（+签证期版本串）。"""
-    from .engine import detect_binary_kind, godot_command
+    from .engine import detect_binary_kind, godot_command, run_godot
     command = godot_command()
     launcher = Path(command).resolve() if "/" in command else None
     identity: dict = {"command": command, "kind": detect_binary_kind()}
@@ -363,8 +363,7 @@ def _engine_identity(check_version: bool) -> dict:
     identity["chain_sha256"] = [_sha256_file(link) for link in chain[1:]]
     if check_version:
         try:
-            r = subprocess.run([command, "--version"], capture_output=True,
-                               text=True, timeout=60)
+            r = run_godot([command, "--version"], timeout=60)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise TreeAmbiguity(f"godot --version failed: {e}") from e
         if r.returncode != 0 or not r.stdout.strip():
@@ -490,13 +489,12 @@ def _timed_import(project_root: str) -> tuple[bool, str, float]:
 
 def _run_import(project_root: str) -> tuple[bool, str]:
     """同源 measurement 导入（godot_command 同源）；rc/输出/OSError 三重门。"""
-    from .engine import godot_command
+    from .engine import godot_command, run_godot
     command = godot_command()
     try:
-        r = subprocess.run(
+        r = run_godot(
             [command, "--headless", "--import", "--path", project_root],
-            capture_output=True, text=True, timeout=_IMPORT_TIMEOUT_S,
-            cwd=project_root)
+            timeout=_IMPORT_TIMEOUT_S, cwd=project_root)
     except subprocess.TimeoutExpired:
         return False, f"import timed out after {_IMPORT_TIMEOUT_S}s"
     except OSError as e:

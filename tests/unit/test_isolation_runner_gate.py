@@ -669,6 +669,46 @@ def test_cmd_standalone_plan_file_wiring_shard_1(tmp_path, monkeypatch,
     assert rc == 0 and seen == [nid_a], (rc, seen)
 
 
+# ────────────── SEE-1702 §SPEC-037：门目录根可注入 ──────────────
+
+
+@pytest.fixture(autouse=True)
+def _gate_tmp_root_to_pytest_tmp(tmp_path, monkeypatch):
+    """§SPEC-037：本模块全部用例把门目录根注入 pytest tmp——运行器的
+    隔离目录与账本目录不再落 /tmp，快车道跑完 /tmp 不新增
+    see1684-gate-* 目录；真机 CLI 不设 GQT_GATE_TMP_ROOT，行为不变。"""
+    root = tmp_path / "gate-root"
+    root.mkdir()
+    monkeypatch.setenv("GQT_GATE_TMP_ROOT", str(root))
+    yield
+
+
+def test_gate_tmp_root_default_is_tmp(monkeypatch):
+    """§SPEC-037 钉：缺省根是 /tmp（真机跑法的目录位置不变）。"""
+    from tests.ci import isolation_runner as runner
+
+    monkeypatch.delenv("GQT_GATE_TMP_ROOT", raising=False)
+    assert runner._gate_tmp_root() == "/tmp"
+
+
+def test_gate_dirs_and_iso_home_follow_injected_root(tmp_path, monkeypatch):
+    """§SPEC-037 钉：注入后账本目录（GateDirs）与隔离 HOME（_iso_home）
+    都落在注入的根下，不写 /tmp。"""
+    import os
+
+    from tests.ci import isolation_runner as runner
+
+    root = tmp_path / "injected"
+    root.mkdir()
+    monkeypatch.setenv("GQT_GATE_TMP_ROOT", str(root))
+    dirs = runner.GateDirs("probe")
+    assert Path(dirs.root).is_relative_to(root)
+    env = {}
+    runner._iso_home(env, "probe-home")
+    assert os.path.isdir(env["HOME"])
+    assert Path(env["HOME"]).is_relative_to(root)
+
+
 # ────────────── SEE-1695 §SPEC-034：本机分片并行跑 ──────────────
 
 

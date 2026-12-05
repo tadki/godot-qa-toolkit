@@ -210,9 +210,11 @@ as a verdict fail.
 - **[`docs/testing.md`](docs/testing.md)** — the toolkit's own test suite:
   fast lane vs. `real_godot` lane, strict markers, the static lint gate,
   read-only project templates with per-test real-copy clones, recorded
-  replay backed by a real-machine re-record comparison, the standalone /
-  order / selftest runtime isolation gates, and the non-blocking CI
-  experiment lane that runs the real-Godot suite on a schedule.
+  replay backed by a real-machine re-record comparison, the standalone
+  runtime isolation gate (one local command runs the real-Godot suite in
+  parallel shards and aggregates), and the non-blocking real-machine CI
+  gate (`ci-realmachine`) that runs it twice a day on a schedule and
+  notifies on red.
 
 Upgrading from v0.2.x? v0.3.0 collapsed the CLI into the four entries above
 with **no compatibility layer** — old top-level commands exit `2`. The rename
@@ -241,16 +243,19 @@ The suite has two lanes. The default command runs the **fast lane** only: tests
 marked `real_godot` are deselected, and every unmarked test gets a stub Godot
 binary, so the result is the same whether or not Godot is installed. Tests that
 launch a real engine must be selected explicitly, on a machine that has Godot
-and a GUT addon:
+and a GUT addon. The command below is the quick developer path; it is not the
+acceptance basis. The official path for the real-Godot lane is the standalone
+runtime isolation gate, which runs every case in its own process and ends with
+one aggregate verdict — locally one command runs all shards in parallel:
 
 ```bash
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 ```
 
 Strict markers, the static lint gate, the read-only-template / real-copy-clone
-pattern for real-Godot tests, the recorded-replay cases, and the standalone /
-order / selftest runtime isolation gates (plus the non-blocking CI experiment
-lane) are covered in [`docs/testing.md`](docs/testing.md).
+pattern for real-Godot tests, the recorded-replay cases, the standalone runtime
+isolation gate, and the non-blocking real-machine CI gate that runs it on a
+schedule are covered in [`docs/testing.md`](docs/testing.md).
 
 ## Design principles
 

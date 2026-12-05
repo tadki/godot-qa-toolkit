@@ -6,7 +6,8 @@
 `tests/unit/test_atomization_lint_see1658.py` 与
 `tests/unit/test_atomization_lint_rev15_see1658.py`（规则实现于
 `tests/unit/lint_rules_see1658.py` 与 `tests/unit/lint_rules_see1658_s5_s7.py`），
-运行态门在 `tests/ci/isolation_runner.py`。真机用例从 SEE-1684（M4）起统一采用
+运行态门在 `tests/ci/isolation_runner.py`，它同时是本机跑真机组与真机 CI 门
+（`.github/workflows/ci-realmachine.yml`）的入口。真机用例从 SEE-1684（M4）起统一采用
 **只读模板 + 每条用例真拷贝**；SEE-1695（M5）起，原先要拉引擎的三条门槛用例改为
 **录制回放**并归入快车道，录制件由真机上的重录比对背书。规则变了就同一 PR 改
 代码和本文，两者不一致时以代码为准。
@@ -16,10 +17,12 @@
 | 车道 | 怎么选 | 用例 | 引擎 | 进 CI |
 |---|---|---|---|---|
 | 快车道 | 默认，`pytest tests/` | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | 是，必需检查 |
-| 真机组 | 显式，`pytest tests/ -m real_godot` | 带 `real_godot` marker 的用例，含重录比对 | 真实 Godot | 必需检查不跑；实验档跑，不拦截 |
+| 真机组 | 显式选 `real_godot`；正式跑法经运行器（见下文「运行态门」） | 带 `real_godot` marker 的用例，含重录比对 | 真实 Godot | 必需检查不跑；真机 CI 门每天两次跑，不拦截 PR |
 
 - **默认只跑快车道。** 未传 `-m` 时选择式是 `not real_godot`；命令行传了 `-m`
   就以传入的为准。两组不相交，并集是全部用例。
+- **真机组的正式跑法是经运行器逐条独立进程跑，以聚合为准**（Owner 2026-12-05
+  裁决）。`pytest tests/ -m real_godot` 保留为开发者顺手的跑法，不作验收依据。
 - **归属看用例自己拉不拉引擎。** 录制回放用例回放的是真引擎的产物，自身零引擎，
   所以在快车道；给录制件背书的重录比对要在真机上重走场景，所以在真机组。
 - **未标记用例强制走 stub。** conftest 的 autouse fixture 把 `GQT_GODOT_BIN` 钉到
@@ -34,8 +37,8 @@
   并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
   `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
 
-截至 SEE-1695（M5，代码头 `cece5ad`），隔离 HOME / XDG / TMPDIR 的干净副本上
-全量收集为 **4316 条**（实测）：快车道 **4261 条**，真机组 **55 条**、分布在
+截至 SEE-1702（代码头 `215c68b`），隔离 HOME / XDG / TMPDIR 的干净副本上
+全量收集为 **4322 条**（实测）：快车道 **4267 条**，真机组 **55 条**、分布在
 **19 个文件**。真机组的构成：M4 头是 52 条 / 17 个文件，其中 49 条 / 15 个文件是
 M1 之前带引擎可用性门槛的用例；1 条 / 1 个文件（`test_c3r14_qa_defects.py`）
 原先没有门槛却会触引擎，M1 给它补了 marker；2 条 / 1 个文件
@@ -56,7 +59,7 @@ M1 之前带引擎可用性门槛的用例；1 条 / 1 个文件（`test_c3r14_q
 # 快车道（默认）：不需要 Godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/
 
-# 真机组：单个文件，或整组
+# 真机组：开发者顺手的跑法，不作验收依据。正式跑法见下文「运行态门」。
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 
@@ -116,8 +119,8 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 
 已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 19 个标记文件没有
 类级夹具定义，新增这种结构前必须先补规则与负对照。S2 的 env 直读检查只作用于
-带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例顺序与
-进程内状态泄漏由下文运行态门判定，不由静态 lint 代替。
+带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
+`GQT_*` 环境键与登记全局是否零差异，由下文运行态门判定，不由静态 lint 代替。
 
 ## 新增真机用例
 
@@ -145,7 +148,8 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
    顺序补状态。每条真机子进程传独立的 `home_root`；不传也会新建独立根，但测试
    用 `tmp_path` 能更清楚地表达所有权与清理边界。
 5. 引擎拉起收进 `tests/support`；测试文件不要直接用 `subprocess` 拉 Godot。
-6. 同一 PR 把 `MARKED_COUNT_PIN` 改成新的条数，并跑 lint 门和三向收集对账。
+6. 同一 PR 把 `MARKED_COUNT_PIN` 改成新的条数，跑 lint 门和三向收集对账，并按
+   下文「耗时表」更新 `tests/ci/standalone-durations.json`。
 7. 进程内调用 CLI（`cli.main`）的用例，`GQT_*` 开关按逐用例口径管理：运行态门的
    G5 探针比对每条用例前后的 `GQT_*` 键与登记的产品模块全局
    （`tests/ci/isolation_probe.py` 的 `GLOBALS_REGISTRY`），模块级夹具不得跨用例
@@ -297,175 +301,321 @@ python3 tests/integration/record_c3r6_replay.py --case all
 - 录制件里的是引擎导入产物，不是字体源文件。本仓是否为它们补一份许可声明、
   或把这部分排除出录制件，待裁决（SEE-1695 D-004）。
 
-## 运行态门：standalone / order / selftest
+## 运行态门：standalone
 
-入口是 `tests/ci/isolation_runner.py`，判定覆盖 G1–G5：
+入口是 `tests/ci/isolation_runner.py`，只有 `standalone` 一个模式（Owner 2026-12-05
+裁决）：真机组的 55 条用例**逐条独立进程冷跑一遍**，每条用例配全新的 HOME / XDG /
+TMPDIR 和一份引擎账。每条用例查四件事：
 
-| 模式 | 跑法与判据 |
+| 查什么 | 判据 |
 |---|---|
-| `standalone` | 55 条标记用例逐条独立进程冷跑，独立 HOME / XDG / TMPDIR；检查 G1 引擎账大于 0（仅 `--version` 的用例具名披露）、G4 模板快照与克隆 inode、G5 环境和登记全局零泄漏 |
-| `order` | 全部 19 个标记文件按正序、逆序各两轮（`forward1` / `forward2` / `reverse1` / `reverse2`）；比较各轮 nodeid 红集、同序 A/A 稳定性与收集完整性，同时检查 G4 / G5 |
-| `selftest` | 运行器只在 run 副本写入环境污染对，验证 G3 四向：受害单跑绿 → 合跑红且点名受害 → 中和后合跑回绿 → 污染单跑绿；交付树不注入 |
+| 通过且可归因 | 用例没有红、没有超时；进程退出码大于 0 而 JUnit 里没有红，记 `run_error`；用例必须出现在 JUnit 的执行面里 |
+| 引擎账 | 大于 0。只有 `--version` 探测的用例具名披露（`version_only`），不算失败 |
+| 模板与克隆 | 只读模板冻结后快照一致；克隆树与模板树没有同一 inode 的文件 |
+| 环境与登记全局 | 用例前后的 `GQT_*` 环境键与登记的产品模块全局零差异（探针 `tests/ci/isolation_probe.py`；探针账本缺会话起点、或观察到的用例数与 JUnit 对不上，同样记 `run_error`） |
 
-**挂载位置：有真实 Godot 与 GUT addon 的宿主上，于 QA 最终头执行；CI 里另有一个
-不拦截的实验档跑同一套（见下文「CI 实验档」）。** 运行器每次从 `--project-root`
-按内容供给一个无 `.git`、无硬链接的 `--run-root` 真副本。`--run-root` 必须位于
-`/tmp` 下，且与项目根互不包含；不要把它指向交付树或任一项目目录的祖先。调用前
-显式设置引擎和 GUT 来源：
+**挂载位置：有真实 Godot 与 GUT addon 的宿主上，于 QA 最终头执行；CI 里由真机 CI 门
+每天跑同一套（见下文）。** 运行器每次从 `--project-root` 按内容供给一个无 `.git`、
+无硬链接的 `--run-root` 真副本，用例都在副本里跑，不在交付树里跑。`--run-root`
+必须位于 `/tmp` 下，且与项目根互不包含；不要把它指向交付树或任一项目目录的祖先。
+命令在仓库根目录执行，用模块形式调用（与 CI 相同，不需要另设 `PYTHONPATH`）。
+调用前显式设置引擎和 GUT 来源：
 
 ```bash
 export GQT_GODOT_BIN=/path/to/godot
 export GQT_FORMS_GUT_DIR=/path/to/KingOfLikes-Godot/addons/gut
+# HOME 被隔离时保住用户级的 site-packages（pytest 装在那里）；平时是空操作。
 export PYTHONUSERBASE="${PYTHONUSERBASE:-$HOME/.local}"
-export PYTHONPATH="$PWD:$PWD/src"
 
-# 输出目录必须为本轮新建的空目录，避免旧分片混入 aggregate。
-test ! -e /tmp/see1684-gate && mkdir /tmp/see1684-gate
+# 每轮用一个新的工作目录。聚合读的是输出目录里同前缀的全部分片文件，
+# 留着上一轮的分片会把结果凑错。
+test ! -e /tmp/realmachine-gate && mkdir /tmp/realmachine-gate
 
-# 预检：引擎与 GUT 来源齐备才继续（CI 实验档各真机作业的第一步）。
+# 预检：引擎与 GUT 来源齐备才继续（CI 分片作业的第一步）。
 sh tests/ci/ci_preflight.sh "$GQT_GODOT_BIN" "$GQT_FORMS_GUT_DIR"
 ```
 
-长跑用 `--slice <idx>:<count>` 分片：`idx` 从 0 开始，`count` 是每批数量，不是
-批数。standalone 按**用例**切片；order 按**文件**切片，验收口径要求每片至少 2 个
-文件、全部 19 文件和四轮都跑到。每个分片命令都会重新供给 run 副本；同一模式的
-所有分片使用同一个 `--out` 前缀，最后以 `--aggregate` 的结果为准。汇总要求每条
-用例（order 则是每轮每条用例）恰好出现一次，重复、缺口或缺轮退出 2。
+**本机一条命令，分片并行。** 不带片号参数时，运行器按耗时表把 55 条分片，在本机并行
+起多个进程各跑一片（每片一份新的 run 副本），跑完自动聚合。分片文件、聚合与退出门
+和 CI 用的是同一段代码：
 
 ```bash
-# standalone：每片 14 条，四片覆盖 55 条（末片 13 条）。
-for s in 0:14 1:14 2:14 3:14; do
-  python3 tests/ci/isolation_runner.py standalone \
-    --project-root . --godot "$GQT_GODOT_BIN" \
-    --run-root /tmp/see1684-gate/standalone-run \
-    --out /tmp/see1684-gate/standalone.json --slice "$s"
-done
-
-# 四片全部完成后汇总；验收以这一步的退出码和判定行为准。
-python3 tests/ci/isolation_runner.py standalone \
+python3 -m tests.ci.isolation_runner standalone \
   --project-root . --godot "$GQT_GODOT_BIN" \
-  --run-root /tmp/see1684-gate/standalone-run \
-  --out /tmp/see1684-gate/standalone.json --aggregate
-
-# order：每片 7 个文件，三片覆盖 19 个标记文件（7 / 7 / 5）；每片内四轮依次跑完。
-for s in 0:7 1:7 2:7; do
-  python3 tests/ci/isolation_runner.py order \
-    --project-root . --godot "$GQT_GODOT_BIN" \
-    --run-root /tmp/see1684-gate/order-run \
-    --out /tmp/see1684-gate/order.json --slice "$s"
-done
-
-# 三片全部完成后汇总；缺任一片或任一轮都不能判绿。
-python3 tests/ci/isolation_runner.py order \
-  --project-root . --godot "$GQT_GODOT_BIN" \
-  --run-root /tmp/see1684-gate/order-run \
-  --out /tmp/see1684-gate/order.json --aggregate
-
-# selftest：负对照只写入 <run-root>-selftest，结束后删除注入的两个测试文件。
-python3 tests/ci/isolation_runner.py selftest \
-  --project-root . --godot "$GQT_GODOT_BIN" \
-  --run-root /tmp/see1684-gate/selftest-run \
-  --out /tmp/see1684-gate/selftest.json
+  --run-root /tmp/realmachine-gate/run \
+  --plan-file tests/ci/standalone-durations.json \
+  --out /tmp/realmachine-gate/out/standalone.json
 ```
 
-**分片的退出码不含 g5 与 g4。** standalone 分片只在出现红、超时、`run_error`、
-未收集或引擎账为零时返回非 0；order 的单轮分片只在出现红、`run_error`、探针缺失
-或未收集时返回非 0。G5 / G4 的违规照常写进分片 JSON，但只在 `--aggregate` 的
-退出门里判定：分片全绿不等于门绿，验收以 `--aggregate` 的退出码和判定行为准。
+- 开头一行 `parallel: 8 shards, jobs=<并发数>` 给出分片数与并发数：`--shards` 缺省
+  8；并发数 `--jobs` 缺省取 `min(分片数, CPU 核数)`（16 核机器上是 8），要指定就
+  给一个正整数。
+- 输出目录事先不存在会自动建，但建目录发生在跑完、写分片文件的时候；本轮产物是
+  8 个分片文件 `standalone.json.sa-<片号>.json` 和聚合文件 `standalone.json`。
+- 退出码只由聚合决定。分片的非零退出码只在 stderr 里列成一行
+  `shard rc != 0: [...]`。分片数不要多于用例数：多出的片是空片，具名拒绝
+  （`EMPTY-SLICE`），但这一片的非零退出码不改变整条命令的结果。
+- 耗时因机器而异。在一台 16 核机器上按缺省并发实测，一遍 251 秒；同一轮 8 片的
+  用例墙钟相加是 1868.7 秒（代码头 `215c68b` 的无 `.git` 副本）。
 
-显式失败的三种形态（至多调一次引擎 `--version`，不跑任何用例）：
+**带片号：只跑一片（CI 矩阵的用法）。** 带 `--shard-id` 时只跑一片，CI 的分片矩阵
+就是每个片号起一个作业；本机要单独复现某一片时同此。片号从 0 起，结果写进
+`<out>.sa-<片号>.json`，退出码只反映这一片：
+
+```bash
+python3 -m tests.ci.isolation_runner standalone \
+  --project-root . --godot "$GQT_GODOT_BIN" \
+  --run-root /tmp/realmachine-gate/sa-3 \
+  --plan-file tests/ci/standalone-durations.json \
+  --shards 8 --shard-id 3 \
+  --out /tmp/realmachine-gate/out/standalone.json
+```
+
+八片齐了之后聚合；验收以这一步的退出码和判定行为准：
+
+```bash
+python3 -m tests.ci.isolation_runner standalone \
+  --project-root . --godot "$GQT_GODOT_BIN" \
+  --run-root /tmp/realmachine-gate/agg \
+  --out /tmp/realmachine-gate/out/standalone.json --aggregate
+```
+
+聚合不拉引擎，但要收集一遍用例面来对账：输出目录里同前缀的分片文件必须让每条用例
+恰好出现一次，缺片、重复都具名拒绝（退出码 2）。聚合不核对分片文件是不是同一轮
+产生的，所以每轮用新的输出目录。
+
+**看结论。** 聚合绿时打印一行判定，退出码 0：
+
+```text
+nodeids=55, failed=0, timeout=0, run_error=0, engine_ledger_zero=0, not_collected=0, version_only=1, g5=0, g4=0
+```
+
+`failed`、`timeout`、`run_error`、`engine_ledger_zero`、`not_collected`、`g5`、`g4`
+七项全为 0 才算门绿，任一非 0 退出码为 1。`version_only` 是披露计数，不是失败项：
+引擎账只有 `--version` 的用例逐条列在 stderr 的 `VERSION_ONLY:` 行里。
+
+**分片的退出码不含 g5 与 g4。** 分片只在出现红、超时、`run_error`、未收集或引擎账
+为零时返回非 0；G5 / G4 的违规照常写进分片 JSON，但只在聚合的退出门里判定。分片全绿
+不等于门绿，验收以聚合的退出码和判定行为准。
+
+**显式失败。** 缺前置、坏参数、聚合对不上都是具名拒绝，退出码 2，不静默绿；预检的
+拒绝退出码 1。下面每条至多调一次引擎 `--version`，不跑任何用例：
 
 ```bash
 # 缺引擎：运行器具名拒绝，退出码 2。
-env -u GQT_GODOT_BIN python3 tests/ci/isolation_runner.py standalone \
-  --project-root . --run-root /tmp/see1684-gate/neg-engine \
-  --out /tmp/see1684-gate/neg-engine.json
+env -u GQT_GODOT_BIN python3 -m tests.ci.isolation_runner standalone \
+  --project-root . --run-root /tmp/realmachine-gate/neg-engine \
+  --out /tmp/realmachine-gate/neg-engine.json
 
 # 缺 GUT 来源：预检具名拒绝，退出码 1。
 sh tests/ci/ci_preflight.sh "$GQT_GODOT_BIN" /tmp/definitely-no-gut
 
-# 分片越界：空切片具名失败，退出码 2（收集面与位置窗错位，不得静默绿）。
-python3 tests/ci/isolation_runner.py standalone \
+# run 副本不在 /tmp 下：具名拒绝，退出码 2。
+python3 -m tests.ci.isolation_runner standalone \
   --project-root . --godot "$GQT_GODOT_BIN" \
-  --run-root /tmp/see1684-gate/neg-slice-run \
-  --out /tmp/see1684-gate/neg-slice.json --slice 9:14
+  --run-root "$PWD/neg-runroot" --shard-id 0 \
+  --out /tmp/realmachine-gate/neg-runroot.json
+
+# 片号越界：具名拒绝，退出码 2。
+python3 -m tests.ci.isolation_runner standalone \
+  --project-root . --godot "$GQT_GODOT_BIN" \
+  --run-root /tmp/realmachine-gate/neg-shard-id \
+  --plan-file tests/ci/standalone-durations.json \
+  --shards 8 --shard-id 8 \
+  --out /tmp/realmachine-gate/neg-shard-id.json
+
+# 分片数多于用例数：多出的空片具名拒绝，退出码 2。
+python3 -m tests.ci.isolation_runner standalone \
+  --project-root . --godot "$GQT_GODOT_BIN" \
+  --run-root /tmp/realmachine-gate/neg-empty-slice \
+  --plan-file tests/ci/standalone-durations.json \
+  --shards 64 --shard-id 63 \
+  --out /tmp/realmachine-gate/neg-empty-slice.json
+
+# 显式给的耗时表不存在：具名拒绝，退出码 2，不退回缺省权重。
+python3 -m tests.ci.isolation_runner standalone \
+  --project-root . --godot "$GQT_GODOT_BIN" \
+  --run-root /tmp/realmachine-gate/neg-plan \
+  --plan-file tests/ci/no-such-durations.json \
+  --shards 8 --shard-id 0 \
+  --out /tmp/realmachine-gate/neg-plan.json
+
+# 缺分片：聚合具名拒绝，退出码 2。输出目录里只放一片，就来试聚合。
+mkdir /tmp/realmachine-gate/partial
+cp /tmp/realmachine-gate/out/standalone.json.sa-0.json /tmp/realmachine-gate/partial/
+python3 -m tests.ci.isolation_runner standalone \
+  --project-root . --godot "$GQT_GODOT_BIN" \
+  --run-root /tmp/realmachine-gate/agg-partial \
+  --out /tmp/realmachine-gate/partial/standalone.json --aggregate
 ```
 
-standalone 聚合绿的判据行是 `failed=0`、`timeout=0`、`run_error=0`、
-`engine_ledger_zero=0`、`not_collected=0`、`g5=0`、`g4=0`；order 还要求
-`missing=0`、`forward_reverse_diff=0`、`aa_unstable=0`、`red_face=0`。
-`version_only` 是引擎账只有 `--version` 的用例的披露计数，不是失败项。
-`rc>0` 而 JUnit 无红会记为 `run_error`，不得把进程异常当成无失败。运行器及其探针
-在 `/tmp` 创建的隔离目录由调用方在验收结束后清理。
+**清理。** 运行器不自动清理：每条用例的隔离目录留在 `/tmp/see1684-gate-*`，run 副本
+留在 `--run-root` 下，都由调用方在验收结束后删除。本机一条命令跑一遍，实测留下
+63 个隔离目录和 184 MB 的 run 副本。
 
-## CI 实验档（不拦截）
+**耗时表。** `tests/ci/standalone-durations.json` 是「用例 nodeid → 墙钟秒」的表，
+现值 55 条，等于真机组的收集面（实测）。分片按它做均衡：用例按耗时降序逐个放进当前
+累计耗时最小的一片，每条恰好落一片；耗时相同的按 nodeid 字典序定稳定序。按仓内的
+表，8 片的计划负载在 133.7 到 139.7 秒之间，合计 1085.3 秒（实测，按表逐片求和）。
+最重的三条重录比对（52.1 / 69.6 / 78.0 秒）因此分散在不同片里。
 
-`.github/workflows/ci-realmachine-experiment.yml` 是独立 workflow，**不在必需检查
-内**：必需检查只有 `ci-pytest.yml` 的快车道三档（Python 3.10 / 3.11 / 3.12），不装
-Godot。实验档在 GitHub 的 ubuntu runner 上装 Godot（沿用
-`docs/godot-binary-cache-design.md` §2 的缓存方案）、检出 KOL 取 `addons/gut`，
-把真机组与运行态门整套跑一遍，并量出各段耗时。
+- 表里没有的用例按 30 秒的缺省权重入片，并在 stderr 具名列出（`PLAN: missing
+  durations for N nodeid(s), using default 30s: [...]`），不致命；不带 `--plan-file`
+  时全部用缺省权重。真机用例有增减时更新这张表。
+- 显式给了 `--plan-file` 而文件不存在、不是合法 JSON 或不是对象，一律具名拒绝
+  （退出码 2），不静默退回缺省权重。
+- 表里的值是某一次 CI 运行的实测，运行之间有波动。它只决定怎么分片，不参与判定；
+  收集面之外的条目不参与分片。
 
-| 作业 | 做什么 | 分片 |
+再生成：取一次全覆盖全绿的真机 CI 门运行，从它的聚合工件里读每条用例的 `wall_s`。
+本机聚合文件的形态相同，但分片均衡要匹配 CI runner 的耗时，所以用 CI 的工件：
+
+```bash
+gh run download <run-id> --repo tadki/godot-qa-toolkit \
+  -n gate-sa-aggregate -D /tmp/realmachine-gate/durations
+jq -j -S --indent 1 'reduce .nodeids[] as $r ({}; .[$r.nodeid] = $r.wall_s)' \
+  /tmp/realmachine-gate/durations/standalone.json \
+  > /tmp/realmachine-gate/durations/standalone-durations.json
+diff <(jq -S 'keys[]' tests/ci/standalone-durations.json) \
+     <(jq -S 'keys[]' /tmp/realmachine-gate/durations/standalone-durations.json)
+cp /tmp/realmachine-gate/durations/standalone-durations.json \
+  tests/ci/standalone-durations.json
+jq length tests/ci/standalone-durations.json
+```
+
+`diff` 没有输出说明键集合没变；有输出说明真机组的收集面变了，逐条核对后同样覆盖。
+最后一行的条数应等于真机组的条数（现值 55）。
+
+## 真机 CI 门（不拦截 PR）
+
+`.github/workflows/ci-realmachine.yml`（`name: ci-realmachine`）在 GitHub 的 ubuntu
+runner 上把运行态门整套跑一遍：装 Godot（沿用
+`docs/godot-binary-cache-design.md` §2 的缓存方案）、检出 KOL 取 `addons/gut`、过
+预检，然后 8 片并行加聚合，另配显式失败演示、定向循环、通路自检与红源通知。它
+**不在必需检查内**：PR 合入只看 `ci-pytest.yml` 的快车道三档（Python 3.10 / 3.11 /
+3.12），真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
+
+| 作业 | 做什么 | 何时跑 |
 |---|---|---|
-| `real-group` | 真机组全量，`pytest tests/ -m real_godot` | 单作业 |
-| `standalone-shards` | 运行态门 standalone | `0:14` / `1:14` / `2:14` / `3:14` |
-| `standalone-aggregate` | 汇总四片，退出码即门结论 | — |
-| `order-shards` | 运行态门 order，每片内四轮依次跑完 | `0:7` / `1:7` / `2:7` |
-| `order-aggregate` | 汇总三片，退出码即门结论 | — |
-| `selftest` | G3 四向负对照 | 单作业 |
-| `negative-probes` | 两条显式失败演示 | 单作业 |
-| `c3r13-loop` | 仅 `loop=true` 时运行的定向循环 | 单作业 |
+| `standalone-shards` | 运行态门的 8 个分片，矩阵并行，片号 0–7 | 常规轮 |
+| `standalone-aggregate` | 聚合 8 片，退出码即门结论 | 常规轮 |
+| `negative-probes` | 两条显式失败演示 | 常规轮 |
+| `c3r13-loop` | c3r13 两条用例的定向循环 | 手动，`loop=true` |
+| `webhook-probe` | 向红源通知的入口 POST 一份测试负载 | 手动，`probe_webhook=true` |
+| `notify-red` | 门变红时经 webhook 通知 | 任一门作业失败或被取消；整轮被取消时不跑 |
 
-- **触发**：每周两次定时（周三、周日 02:00 UTC）加手动 `workflow_dispatch`；
-  不随 push 或 PR 触发。
-- **前置显式失败**：除 `negative-probes` 与 `c3r13-loop` 外，每个作业先过预检
-  `tests/ci/ci_preflight.sh`。缺引擎、引擎版本不是 4.6.x、缺 GUT 来源
-  （`KOL_CHECKOUT_TOKEN` 不可用时 KOL 检出被跳过）都具名拒绝，不静默绿。
-  `negative-probes` 把两条拒绝路径各演示一次：运行器缺引擎退出 2、预检缺 GUT
-  退出 1；哪一条静默退出 0，该作业就失败。
-- **看结论**：两个聚合作业的退出码，以及日志里 `--aggregate` 的汇总行（字段同
-  上文本地输出）；分片作业全绿不等于门绿。聚合 JSON 与各段耗时作为工件上传。
-  分片矩阵的批号从 0 起，写成 `1:14…` 会漏跑首批，由空切片具名失败和聚合的
-  `missing` 保险丝抓住。
+- **触发**：定时每天两次，加手动 `workflow_dispatch`；不随 push 或 PR 触发。定时是
+  北京时间 12:00 与 20:00（cron `0 4 * * *` 与 `0 12 * * *`，UTC）。
+- **定时只在默认分支上生效。** GitHub 的 `schedule` 只触发 master 上的工作流文件，
+  所以每天两次从合并进 master 之后开始，此前只有手动触发。
+- **定时可能延迟。** GitHub 文档写明：高负载时定时会延迟，负载足够高时排队的运行
+  会被丢弃，并建议避开整点；现在的 cron 落在整点。延迟多久没有实测（合并前没有
+  定时运行）。公共仓库 60 天没有活动时，定时工作流会被自动停用。
+
+**手动触发**有两个布尔输入 `loop` 与 `probe_webhook`，缺省都是 `false`。都不勾是
+完整的一轮；勾了哪个，就只跑对应的那一个作业，其余全部跳过。走 Actions 页面
+（`ci-realmachine` → Run workflow），或用命令：
+
+```bash
+# 完整的一轮
+gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master
+# 只跑通路自检
+gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
+  -f probe_webhook=true
+# 只跑定向循环
+gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
+  -f loop=true
+```
+
+- **前置显式失败**：`standalone-shards` 先过预检 `tests/ci/ci_preflight.sh`。缺引擎、
+  引擎版本不是 4.6.x、缺 GUT 来源（`KOL_CHECKOUT_TOKEN` 不可用时 KOL 检出被跳过）
+  都具名拒绝，不静默绿。`negative-probes` 把两条拒绝路径各演示一次：运行器缺引擎
+  退出 2、预检缺 GUT 退出 1；哪一条静默退出 0，该作业就失败。
+- **看结论**：`standalone-aggregate` 的退出码，以及日志里聚合的判定行（字段同上
+  文）。分片作业全绿不等于门绿。聚合 JSON、分片 JSON 与各段耗时
+  （`timings-sa-*.json`）作为工件上传：`gate-sa-shard-<片号>` 与
+  `gate-sa-aggregate`，保留 30 天。
+- **同一分支同时只跑一轮。** `concurrency` 组按分支，新的一轮会取消进行中的一轮。
+  要手动跑定向循环或自检，先等正在进行的那一轮结束。
+- **取消也算没过。** 作业撞上 `timeout-minutes`（分片 25 分钟、聚合 10 分钟）被
+  GitHub 取消时，运行的结论是 `cancelled`，在 GitHub 上显示为灰色而不是红色。它
+  仍然是一次没过的门，红源通知会为它发。整个运行被取消（被新一轮顶掉，或有人手动
+  取消）时不发通知。
 - **定向循环**：手动触发时把输入 `loop` 设为 `true`，常规作业全部跳过，只跑
   `c3r13-loop`：把 `test_c3r13_map_source_entries.py` 的两条真机用例连续跑 10 次，
-  保留每轮现场工件，用来复现下文的侧车闪红。它在检出目录里直接跑真机用例，
-  与「真机命令在 `/tmp` 下无 `.git` 的副本上跑」的约定不符，是有意的例外；
-  根因钉住后随输入一起撤除。
+  保留每轮现场工件（`c3r13-loop-keep`，保留 14 天），用来复现下文的侧车闪红。
+  它在检出目录里直接跑真机用例，与「真机命令在 `/tmp` 下无 `.git` 的副本上跑」
+  的约定不符，是有意的例外。工作流头注写明它是临时手段，根因钉住后随输入一起
+  撤除。
+- **红源通知**：`notify-red` 在 `standalone-shards`、`standalone-aggregate`、
+  `negative-probes`、`c3r13-loop` 任一结果为 `failure` 或 `cancelled` 时运行，经
+  webhook 通知 Multica 里负责处理红源的 Atlas（接收端是一个只由 webhook 触发的
+  autopilot）。负载带仓库、运行链接、运行号和出错的作业名。
+  - 入口是自签证书的 HTTPS 入口。地址与证书放在仓库 secret
+    `MULTICA_AUTOPILOT_WEBHOOK_URL` 与 `MULTICA_AUTOPILOT_WEBHOOK_CA`，不写进
+    仓库、日志或工作流输出；CI 的请求必须带这张证书做校验。
+  - 日志只打印状态行 `webhook notify: curl rc=<rc>, HTTP status=<code>`，2xx 才接着
+    打印 `webhook notify delivered`。通知步骤是 `continue-on-error`：通知失败不改变
+    门的结论，`notify-red` 作业本身也仍显示成功，所以送达与否要看这两行日志。
+  - 地址的 secret 为空时跳过（`webhook skipped`）；证书的 secret 为空时具名失败。
+  - 通路的搭建与撤掉办法记在 issue 里（SEE-1695、SEE-1702 的网络改动说明），不写进
+    仓库。
+  - 送达在 CI 上验证过一次，用的是人为制造的红
+    （[run 47497726347](https://github.com/tadki/godot-qa-toolkit/actions/runs/47497726347)，
+    被依赖的作业超时被取消，通知返回 200）；整轮被取消的一次
+    （[run 47498192275](https://github.com/tadki/godot-qa-toolkit/actions/runs/47498192275)）
+    没有发通知。自然变红下的送达还没有实测，合并后第一次真红时确认。
+- **通路自检**：手动触发时把输入 `probe_webhook` 设为 `true`，只跑 `webhook-probe`：
+  向同一个入口、用同一张证书 POST 一份测试负载（带 `probe: true`），打印
+  `webhook probe: curl rc=<rc>, HTTP status=<code>`，2xx 才算自检通过，否则该作业
+  红；两个 secret 任一为空时自检作业也红。这是从 GitHub 一侧验证入口可达的唯一
+  手段。每跑一次自检，接收端的 autopilot 就会起一次 run，属预期，不要拿它做例行
+  检查。自检在代码头 `215c68b` 上返回过 200
+  （[run 47498360407](https://github.com/tadki/godot-qa-toolkit/actions/runs/47498360407)）。
 
-**耗时实测与归档现状**（实测，run 47368385340，2026-12-04，受测头 `d30b28e`，
-全覆盖全绿：13 个作业里 12 个成功，`c3r13-loop` 按设计跳过）：
+**耗时实测**（实测；整轮墙钟取 GitHub 计时接口的 `run_duration_ms`）。截至代码头
+`215c68b`，8 片形态整轮全绿的共 6 次，217 到 226 秒：改名前 5 次（头 `9a35227`
+两次，`54668cd`、`5242626`、`6c2d89a` 各一次），改名后 1 次
+（[run 47492006879](https://github.com/tadki/godot-qa-toolkit/actions/runs/47492006879)，
+头 `5a5d21f`；门体四个作业到 `215c68b` 逐字未变，聚合工件是
+`nodeids=55, missing=0, failed=0, g5=0, g4=0`）。改名后这一轮的分段：
 
 | 段 | 墙钟（秒） |
 |---|---|
-| `real-group` | 751 |
-| `standalone-shards` 四片 | 317 / 264 / 485 / 174 |
-| `standalone-aggregate` | 20 |
-| `order-shards` 三片（每片四轮） | 1082 / 1664 / 274 |
-| `order-aggregate` | 30 |
-| `selftest` | 18 |
-| `negative-probes` | 14 |
-| 整轮 | 1698（交付自报；按 run 起止时间戳复算为 1701） |
-| runner 分钟合计 | 84.9 |
+| `standalone-shards` 八片，片号 0 到 7（门内计时） | 136 / 159 / 174 / 148 / 134 / 169 / 148 / 131 |
+| `standalone-shards` 八片（作业起止，含装环境） | 160 / 179 / 190 / 168 / 155 / 186 / 165 / 148 |
+| `standalone-aggregate` | 7（门内计时）/ 23（作业起止） |
+| `negative-probes` | 14（作业起止） |
+| 整轮 | 217 |
+| 各作业墙钟之和 | 1388（约 23.1 分钟，按作业起止时间戳） |
 
-按 M5 的三档规则（不到 10 分钟做门，10–20 分钟每天定时，超过 20 分钟每周
-两次），整轮墙钟 28.3 分钟落在「每周两次」一档，触发已按此配置，先不做门。
-归档按单轮墙钟还是按总机器时间、分片是否专门调优，待 Owner 裁决
-（SEE-1695 D-002）；裁决前不调分片。运行态门从实验档转为正式 CI 门的时机
-由耗时实测决定，不预设。
+按这一轮推算，每天两次约 46 个 runner 分钟（估计）。
 
-实验档上还挂着三件待裁决的事，这里只记已测事实与现状：
+Owner 2026-12-05 裁决后的定位：PR 合入只检查快车道，这一点不变；真机面每天两次在
+CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 GitHub CI 这一侧。
 
-- **c3r13 侧车闪红**：`test_c3r13_map_source_entries.py` 的两条用例在 CI 上低频
-  闪红（第六、十轮各红一条，报
+真机 CI 门上还挂着四件待 Owner 裁决的事（账本见 SEE-1702），这里只记已测事实与
+现状：
+
+- **c3r13 侧车闪红**（D-003）：`test_c3r13_map_source_entries.py` 的两条用例在 CI 上
+  低频闪红（第六、十轮各红一条，报
   `production content drift — ['changed:data/table.en.translation']`），dev 机
   未复现，定向循环 10 次也未复现。已测的机制：Godot 4.6 会自动导入夹具里的
   裸 csv，生成 `table.csv.import` 与侧车 `table.en.translation`；侧车内容随 csv
-  变更重编译，重导入落在指纹检查之前则绿、之后则红。根因在产品侧还是夹具侧、
-  如何路由，待 Owner 裁决（SEE-1695 D-003）；裁决前按已披露红源处理，实验档
-  偶发红、具名可判。
-- **CI 级负对照**：往一次性分支推一条带污染用例的提交、让实验档变红再去掉
-  复绿，这一条尚未执行，待 Owner 授权（SEE-1695 D-001）。
-- **Godot 官方 zip 下载**目前没有 sha256 校验（沿用缓存方案，版本进缓存
-  key）；是否补上待裁决（SEE-1695 D-004）。
+  变更重编译，重导入落在指纹检查之前则绿、之后则红。产品侧根因怎么路由，待 Owner
+  裁决；裁决前按已披露红源处理：真机 CI 门偶发红、具名可判，跑红会触发一次红源
+  通知。
+- **两处安全与合规的小项**（D-004）：CI 里 Godot 官方 zip 下载目前没有 sha256
+  校验（沿用缓存方案，版本进缓存 key）；录制件 `template.json` 内嵌的 GUT 字体与
+  图标导入数据（见上文）是否补来源与许可声明、或把这部分排除出录制件。两项是否
+  补上，待 Owner 裁决。
+- **快车道在 `/tmp` 留目录**（D-005）：门单测 `tests/unit/test_isolation_runner_gate.py`
+  直接驱动运行器的分片函数，运行器把每条用例的隔离目录和账本目录建在写死的
+  `/tmp` 下（`_iso_home` 与 `GateDirs`），快车道每跑一次全量会留下 19 个
+  `see1684-gate-*` 目录（实测，代码头 `215c68b`）。是在本 PR 里顺手修，还是留到
+  后续，待 Owner 裁决。
+- **必需检查上的低频时序偶发**（D-006）：
+  `tests/unit/test_see1674_gate_perleg.py::TestGateHeldThroughLegInclBoot::test_slot_held_from_engine_spawn_until_leg_completes`
+  在 `f9423ca` 的首跑里判红一次（「探到空槽 1 次」），同一头只复跑失败作业后三档
+  全绿（run 47454905376）。该用例来自 M2，M5 没有改它。查清时序窗口并修根因，还是
+  另开 issue，待 Owner 裁决。

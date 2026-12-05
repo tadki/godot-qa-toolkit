@@ -256,6 +256,8 @@ def test_main_guard_refusals_wire_before_dispatch(monkeypatch, tmp_path,
                                                   capsys):
     """main 守卫接线：缺引擎、run_root 不在 /tmp、run_root 与 project
     重叠三类 REFUSAL（exit 2）都在分派前；有效参数走对应子命令。"""
+    import types
+
     from tests.ci import isolation_runner as runner
 
     called = []
@@ -516,6 +518,98 @@ def test_cmd_standalone_plan_file_wiring(tmp_path, monkeypatch, capsys):
     assert rc == 0 and seen == [nid_b], (rc, seen)
 
 
+def test_load_shard_plan_missing_file_named(tmp_path, capsys):
+    """X2：显式 --plan-file 不存在——具名拒绝（SystemExit rc=2，不得
+    静默退缺省权重：写错路径不会有任何信号）。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    args = types.SimpleNamespace(plan_file=str(tmp_path / "nope.json"),
+                                 shards=8, shard_id=0)
+    with pytest.raises(SystemExit) as ei:
+        runner._load_shard_plan(args.plan_file, ["a", "b"], 8, 0)
+    assert ei.value.code == 2
+    assert "REFUSAL" in capsys.readouterr().err
+
+
+def test_load_shard_plan_bad_json_named(tmp_path, capsys):
+    """X2：--plan-file 不是合法 JSON——具名拒绝（SystemExit rc=2）。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    bad = tmp_path / "broken.json"
+    bad.write_text("{ not json", encoding="utf-8")
+    args = types.SimpleNamespace(plan_file=str(bad), shards=8, shard_id=0)
+    with pytest.raises(SystemExit) as ei:
+        runner._load_shard_plan(args.plan_file, ["a", "b"], 8, 0)
+    assert ei.value.code == 2
+    assert "REFUSAL" in capsys.readouterr().err
+
+
+def test_load_shard_plan_missing_entries_named_nonfatal(tmp_path, capsys):
+    """X2：耗时表缺项——具名列出缺项（非致命，缺项走 30s 缺省权重），
+    计划仍全覆盖。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    partial = tmp_path / "partial.json"
+    partial.write_text('{"tests/a.py::ta": 10.0}', encoding="utf-8")
+    args = types.SimpleNamespace(plan_file=str(partial), shards=1,
+                                 shard_id=0)
+    cases, durations = runner._load_shard_plan(
+        args.plan_file, ["tests/a.py::ta", "tests/a.py::tb"], 1, 0)
+    err = capsys.readouterr().err
+    assert "missing durations" in err, err
+    assert sorted(durations) == ["tests/a.py::ta"]
+    assert sorted(cases) == ["tests/a.py::ta", "tests/a.py::tb"]
+
+
+def test_load_shard_plan_not_object_json_named(tmp_path, capsys):
+    """X3：plan-file 是合法 JSON 但不是对象（如数组）——具名拒绝
+    （SystemExit rc=2，不得裸 AttributeError）。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    arr = tmp_path / "array.json"
+    arr.write_text("[1, 2]", encoding="utf-8")
+    args = types.SimpleNamespace(plan_file=str(arr), shards=8, shard_id=0)
+    with pytest.raises(SystemExit) as ei:
+        runner._load_shard_plan(args.plan_file, ["a", "b"], 8, 0)
+    assert ei.value.code == 2
+    err = capsys.readouterr().err
+    assert "REFUSAL" in err and "not a JSON object" in err, err
+
+
+def test_load_shard_plan_shards_below_one_named(capsys):
+    """m6 杀变异：分片数 < 1 必须具名拒绝（rc=2）——删掉 shards<=0
+    校验会让本测试红。"""
+    from tests.ci import isolation_runner as runner
+
+    with pytest.raises(SystemExit) as ei:
+        runner._load_shard_plan(None, ["a", "b"], 0, 0)
+    assert ei.value.code == 2
+    err = capsys.readouterr().err
+    # 具名消息断言杀 m6：删掉 shards<=0 校验后错误会变成 min() 空序列
+    # 的泛化 ValueError——消息变化即测试红。
+    assert "REFUSAL" in err and "shards must be >= 1" in err, err
+
+
+def test_load_shard_plan_shard_id_equals_shards_named(capsys):
+    """m10 杀变异：片号恰好等于分片数必须拒绝——边界 >= 被改成 > 时
+    本测试红（越界从 8/8 起算，不含合法最大片号 7）。"""
+    from tests.ci import isolation_runner as runner
+
+    with pytest.raises(SystemExit) as ei:
+        runner._load_shard_plan(None, ["a", "b"], 8, 8)
+    assert ei.value.code == 2
+    err = capsys.readouterr().err
+    assert "REFUSAL" in err and "out of range" in err, err
+
+
 def test_duration_balanced_plan_default_weight_is_30():
     """m5 杀变异：缺权重项必须按 30s 参与——缺省表与显式写 30 的表
     逐片相等；缺省权重被改成 0 时本测试红。"""
@@ -575,52 +669,3 @@ def test_cmd_standalone_plan_file_wiring_shard_1(tmp_path, monkeypatch,
         aggregate=False)
     rc = runner.cmd_standalone(args)
     assert rc == 0 and seen == [nid_a], (rc, seen)
-
-
-def test_load_shard_plan_missing_file_named(tmp_path, capsys):
-    """X2：显式 --plan-file 不存在——具名拒绝（SystemExit rc=2，不得
-    静默退缺省权重：写错路径不会有任何信号）。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    args = types.SimpleNamespace(plan_file=str(tmp_path / "nope.json"),
-                                 shards=8, shard_id=0)
-    with pytest.raises(SystemExit) as ei:
-        runner._load_shard_plan(args.plan_file, ["a", "b"], 8, 0)
-    assert ei.value.code == 2
-    assert "REFUSAL" in capsys.readouterr().err
-
-
-def test_load_shard_plan_bad_json_named(tmp_path, capsys):
-    """X2：--plan-file 不是合法 JSON——具名拒绝（SystemExit rc=2）。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    bad = tmp_path / "broken.json"
-    bad.write_text("{ not json", encoding="utf-8")
-    args = types.SimpleNamespace(plan_file=str(bad), shards=8, shard_id=0)
-    with pytest.raises(SystemExit) as ei:
-        runner._load_shard_plan(args.plan_file, ["a", "b"], 8, 0)
-    assert ei.value.code == 2
-    assert "REFUSAL" in capsys.readouterr().err
-
-
-def test_load_shard_plan_missing_entries_named_nonfatal(tmp_path, capsys):
-    """X2：耗时表缺项——具名列出缺项（非致命，缺项走 30s 缺省权重），
-    计划仍全覆盖。"""
-    import types
-
-    from tests.ci import isolation_runner as runner
-
-    partial = tmp_path / "partial.json"
-    partial.write_text('{"tests/a.py::ta": 10.0}', encoding="utf-8")
-    args = types.SimpleNamespace(plan_file=str(partial), shards=1,
-                                 shard_id=0)
-    cases, durations = runner._load_shard_plan(
-        args.plan_file, ["tests/a.py::ta", "tests/a.py::tb"], 1, 0)
-    err = capsys.readouterr().err
-    assert "missing durations" in err, err
-    assert sorted(durations) == ["tests/a.py::ta"]
-    assert sorted(cases) == ["tests/a.py::ta", "tests/a.py::tb"]

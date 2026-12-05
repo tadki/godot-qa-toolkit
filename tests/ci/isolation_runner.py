@@ -3,8 +3,8 @@
 逐条独立进程、一遍、分片加聚合；代码拷贝只读检查与 selftest 已随裁决
 移除（§SPEC-030/032 obsolete，不留死代码）。order 模式此前已删。
 
-结构照 `KingOfLikes-Godot/tests/ci/see1613_isolation_runner.py`（只读
-参考），红集身份换成 pytest nodeid；只进 QA/交付头，不进现有 CI。
+结构沿 `KingOfLikes-Godot/tests/ci/see1613_isolation_runner.py`（只读
+参考），红集身份为 pytest nodeid；进 CI 实验档（§SPEC-017）。
 
 - standalone（唯一模式，SEE-1695 §SPEC-017 2026-12-05 裁决）：每条
   标记用例（`-m real_godot` 收集面）独进程冷跑——全新 HOME/XDG/TMPDIR
@@ -19,7 +19,7 @@
   root 重叠。代码拷贝只读检查与 selftest 已随 2026-12-05 裁决移除
   （§SPEC-030/032 obsolete，不留死代码）；order 模式此前已删。
 
-纯函数合同面（junit 红集 / 分片汇总 / 切片 / 引擎账分类 / shim 文本）
+纯函数合同面（junit 红集 / 分片汇总 / 引擎账分类 / shim 文本）
 在 `tests/ci/isolation_contracts.py`（tidy 拆分，判定语义零变化）；
 本模块再导出其全部名字，导入面不变。
 """
@@ -272,7 +272,7 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
         # SEE-1695 §SPEC-017：空切片 = 收集面与分片计划错位（覆盖缺口），
         # 静默 rc=0 会让覆盖缺口被吞（第七轮 CI 实证）——fail-loud。
         print(f"EMPTY-SLICE: shard {args.shard_id} got no cases to run "
-              f"(collection/slice mismatch)", file=sys.stderr)
+              f"(collection/plan mismatch)", file=sys.stderr)
         return 2
     dirs = GateDirs(f"sa{args.shard_id}", real_godot=args.godot)
     records = []
@@ -326,8 +326,12 @@ def _standalone_shard_path(args) -> Path:
 
 def _load_shard_plan(plan_file: str, nodeids: list, shards: int,
                      shard_id: int) -> tuple[list, dict]:
-    """均衡分片计划（§SPEC-031）：plan-file 缺省时用缺省权重（每条
-    30s）；返回（本片 nodeids, 全量 nodeid→耗时表）。"""
+    """均衡分片计划（§SPEC-031）：plan-file 显式给出时**必须存在且为
+    合法 JSON 的 nodeid→耗时表对象**——缺文件、坏 JSON 或非对象（如
+    数组）均具名拒绝（rc=2，与运行器 REFUSAL 同形态，不得静默退缺省
+    权重）；耗时表缺项具名列出（非致命，缺项走 30s 缺省权重）。
+    分片数 < 1 与片号越界同样具名拒绝（不裸 traceback）。plan-file
+    缺省（None/空）时全部用缺省权重。返回 (本片 nodeids, 耗时表)。"""
     durations: dict = {}
     if plan_file:
         pf = Path(plan_file)
@@ -341,13 +345,22 @@ def _load_shard_plan(plan_file: str, nodeids: list, shards: int,
             print(f"REFUSAL: plan file is not valid JSON: {plan_file} "
                   f"({exc})", file=sys.stderr)
             raise SystemExit(2) from exc
+        if not isinstance(durations, dict):
+            print(f"REFUSAL: plan file is not a JSON object "
+                  f"(nodeid→duration table): {plan_file}",
+                  file=sys.stderr)
+            raise SystemExit(2)
         missing_weights = [n for n in nodeids if n not in durations]
         if missing_weights:
             print(f"PLAN: missing durations for {len(missing_weights)} "
                   f"nodeid(s), using default 30s: "
                   f"{missing_weights[:5]}", file=sys.stderr)
-    plan = duration_balanced_plan(nodeids, durations, shards)
-    return select_shard_from_plan(plan, shard_id), durations
+    try:
+        plan = duration_balanced_plan(nodeids, durations, shards)
+        return select_shard_from_plan(plan, shard_id), durations
+    except ValueError as exc:
+        print(f"REFUSAL: shard plan invalid: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
 
 
 def cmd_standalone(args) -> int:
@@ -446,9 +459,7 @@ def main(argv=None) -> int:
     if overlap:
         print(f"REFUSAL: {overlap}", file=sys.stderr)
         return 2
-    if args.cmd == "standalone":
-        return cmd_standalone(args)
-
+    return cmd_standalone(args)
 
 
 if __name__ == "__main__":

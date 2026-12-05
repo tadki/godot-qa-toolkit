@@ -575,3 +575,52 @@ def test_cmd_standalone_plan_file_wiring_shard_1(tmp_path, monkeypatch,
         aggregate=False)
     rc = runner.cmd_standalone(args)
     assert rc == 0 and seen == [nid_a], (rc, seen)
+
+
+def test_load_shard_plan_missing_file_named(tmp_path, capsys):
+    """X2：显式 --plan-file 不存在——具名拒绝（SystemExit rc=2，不得
+    静默退缺省权重：写错路径不会有任何信号）。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    args = types.SimpleNamespace(plan_file=str(tmp_path / "nope.json"),
+                                 shards=8, shard_id=0)
+    with pytest.raises(SystemExit) as ei:
+        runner._load_shard_plan(args.plan_file, ["a", "b"], 8, 0)
+    assert ei.value.code == 2
+    assert "REFUSAL" in capsys.readouterr().err
+
+
+def test_load_shard_plan_bad_json_named(tmp_path, capsys):
+    """X2：--plan-file 不是合法 JSON——具名拒绝（SystemExit rc=2）。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    bad = tmp_path / "broken.json"
+    bad.write_text("{ not json", encoding="utf-8")
+    args = types.SimpleNamespace(plan_file=str(bad), shards=8, shard_id=0)
+    with pytest.raises(SystemExit) as ei:
+        runner._load_shard_plan(args.plan_file, ["a", "b"], 8, 0)
+    assert ei.value.code == 2
+    assert "REFUSAL" in capsys.readouterr().err
+
+
+def test_load_shard_plan_missing_entries_named_nonfatal(tmp_path, capsys):
+    """X2：耗时表缺项——具名列出缺项（非致命，缺项走 30s 缺省权重），
+    计划仍全覆盖。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    partial = tmp_path / "partial.json"
+    partial.write_text('{"tests/a.py::ta": 10.0}', encoding="utf-8")
+    args = types.SimpleNamespace(plan_file=str(partial), shards=1,
+                                 shard_id=0)
+    cases, durations = runner._load_shard_plan(
+        args.plan_file, ["tests/a.py::ta", "tests/a.py::tb"], 1, 0)
+    err = capsys.readouterr().err
+    assert "missing durations" in err, err
+    assert sorted(durations) == ["tests/a.py::ta"]
+    assert sorted(cases) == ["tests/a.py::ta", "tests/a.py::tb"]

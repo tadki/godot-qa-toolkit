@@ -17,7 +17,7 @@
 | 车道 | 怎么选 | 用例 | 引擎 | 进 CI |
 |---|---|---|---|---|
 | 快车道 | 默认，`pytest tests/` | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | 是，必需检查 |
-| 真机组 | 显式选 `real_godot`；正式跑法经运行器（见下文「运行态门」） | 带 `real_godot` marker 的用例，含重录比对 | 真实 Godot | 必需检查不跑；真机 CI 门每天两次跑，不拦截 PR |
+| 真机组 | 显式选 `real_godot`；正式跑法经运行器（见下文「运行态门」） | 带 `real_godot` marker 的用例，含重录比对 | 真实 Godot | 必需检查不跑；真机 CI 门配了每天两次的定时，不拦截 PR |
 
 - **默认只跑快车道。** 未传 `-m` 时选择式是 `not real_godot`；命令行传了 `-m`
   就以传入的为准。两组不相交，并集是全部用例。
@@ -37,8 +37,8 @@
   并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
   `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
 
-截至 SEE-1702（代码头 `215c68b`），隔离 HOME / XDG / TMPDIR 的干净副本上
-全量收集为 **4322 条**（实测）：快车道 **4267 条**，真机组 **55 条**、分布在
+截至 SEE-1702 第二轮（代码头 `17ea94c`），隔离 HOME / XDG / TMPDIR 的干净副本上
+全量收集为 **4330 条**（实测）：快车道 **4275 条**，真机组 **55 条**、分布在
 **19 个文件**。真机组的构成：M4 头是 52 条 / 17 个文件，其中 49 条 / 15 个文件是
 M1 之前带引擎可用性门槛的用例；1 条 / 1 个文件（`test_c3r14_qa_defects.py`）
 原先没有门槛却会触引擎，M1 给它补了 marker；2 条 / 1 个文件
@@ -281,25 +281,17 @@ python3 tests/integration/record_c3r6_replay.py --case all
 **模板件里内嵌的 GUT 字体与图标数据。** `build_case_project()` 把 GUT addon
 整个拷进测试项目，引擎 `--import` 后 `.godot/imported/` 下留下导入产物。
 快照保留 `.godot/` 是因为 prewarm 证明的 digest 覆盖整棵导入缓存树（录制件的
-`content_classes` 逐类写明了消费方）。截至代码头 `cece5ad`，其中来自 GUT 的
-字体与图标共 28 个文件、解码后 996,587 字节（实测）：13 个 `.fontdata`
-（Anonymous Pro、Courier Prime、Lobster Two 各 4 个字重样式，另加位图字体
-`source_code_pro.fnt` 的产物）和 15 个 `.ctex`。来源与许可以 GUT addon 自带的
-许可文件为准：
+`content_classes` 逐类写明了消费方）。其中来自 GUT 的字体与图标共 28 个文件、
+解码后 996,587 字节（实测，两轮独立解码一致）：13 个 `.fontdata`（Anonymous Pro、
+Courier Prime、Lobster Two 各 4 个字重样式，另加位图字体 `source_code_pro.fnt`
+的产物）和 15 个 `.ctex`。
 
-- 来源是 KOL 仓 `KingOfLikes-Godot` 的 `addons/gut`（录制时 GUT 9.6.0，经
-  `GQT_FORMS_GUT_DIR` 指定）。源文件在 `addons/gut/fonts/`（12 个 TTF）、
-  `addons/gut/images/`、`addons/gut/gui/`，以及 `addons/gut/icon.png` 和
-  `addons/gut/source_code_pro.fnt`。
-- GUT addon 的许可见 `addons/gut/LICENSE.md`（MIT，Copyright (c) 2018
-  Tom "Butch" Wesley）；随附图标没有另外的声明文件。
-- 字体的许可见 `addons/gut/fonts/OFL.txt`（SIL Open Font License 1.1）。该文件
-  的版权声明只写了 Anonymous Pro（Mark Simonson，保留字体名 Anonymous Pro）。
-  Courier Prime 与 Lobster Two 在 addon 内没有各自的声明文件，两款 TTF 的
-  name 表写明 OFL 1.1 与各自版权人（实测）；`source_code_pro.fnt` 是内嵌 PNG
-  纹理的 Godot 位图字体资源，文件内没有许可信息。
-- 录制件里的是引擎导入产物，不是字体源文件。本仓是否为它们补一份许可声明、
-  或把这部分排除出录制件，待裁决（SEE-1695 D-004）。
+来源、许可与版权人逐项记在录制件旁边的声明
+`tests/unit/recordings/c3r6/PROVENANCE.md`：内嵌的全部来自 KOL 仓
+`KingOfLikes-Godot` 的 `addons/gut`（录制时 GUT 9.6.0）；GUT 本体是 MIT，四款字体
+都是 SIL Open Font License 1.1；声明里还有内嵌产物到 KOL 检出里源文件的对照表，
+每一条都能在 KOL 检出里指到实际文件。录制件里的是引擎导入产物，不是字体源文件；
+声明只做记录，不改录制件、不重录。
 
 ## 运行态门：standalone
 
@@ -315,7 +307,7 @@ TMPDIR 和一份引擎账。每条用例查四件事：
 | 环境与登记全局 | 用例前后的 `GQT_*` 环境键与登记的产品模块全局零差异（探针 `tests/ci/isolation_probe.py`；探针账本缺会话起点、或观察到的用例数与 JUnit 对不上，同样记 `run_error`） |
 
 **挂载位置：有真实 Godot 与 GUT addon 的宿主上，于 QA 最终头执行；CI 里由真机 CI 门
-每天跑同一套（见下文）。** 运行器每次从 `--project-root` 按内容供给一个无 `.git`、
+跑同一套（配了每天两次的定时，触发情况见下文）。** 运行器每次从 `--project-root` 按内容供给一个无 `.git`、
 无硬链接的 `--run-root` 真副本，用例都在副本里跑，不在交付树里跑。`--run-root`
 必须位于 `/tmp` 下，且与项目根互不包含；不要把它指向交付树或任一项目目录的祖先。
 命令在仓库根目录执行，用模块形式调用（与 CI 相同，不需要另设 `PYTHONPATH`）。
@@ -355,8 +347,9 @@ python3 -m tests.ci.isolation_runner standalone \
 - 退出码只由聚合决定。分片的非零退出码只在 stderr 里列成一行
   `shard rc != 0: [...]`。分片数不要多于用例数：多出的片是空片，具名拒绝
   （`EMPTY-SLICE`），但这一片的非零退出码不改变整条命令的结果。
-- 耗时因机器而异。在一台 16 核机器上按缺省并发实测，一遍 251 秒；同一轮 8 片的
-  用例墙钟相加是 1868.7 秒（代码头 `215c68b` 的无 `.git` 副本）。
+- 耗时因机器与负载而异。在一台 16 核机器上按缺省并发实测，一遍在 249 到 312 秒
+  之间（三次）；最近一次同一轮 8 片的用例墙钟相加是 2151 秒（代码头 `17ea94c`
+  的无 `.git` 副本）。
 
 **带片号：只跑一片（CI 矩阵的用法）。** 带 `--shard-id` 时只跑一片，CI 的分片矩阵
 就是每个片号起一个作业；本机要单独复现某一片时同此。片号从 0 起，结果写进
@@ -449,9 +442,14 @@ python3 -m tests.ci.isolation_runner standalone \
   --out /tmp/realmachine-gate/partial/standalone.json --aggregate
 ```
 
-**清理。** 运行器不自动清理：每条用例的隔离目录留在 `/tmp/see1684-gate-*`，run 副本
-留在 `--run-root` 下，都由调用方在验收结束后删除。本机一条命令跑一遍，实测留下
-63 个隔离目录和 184 MB 的 run 副本。
+**清理。** 运行器不自动清理：每条用例的隔离目录和账本目录留在门目录根下的
+`see1684-gate-*`，run 副本留在 `--run-root` 下，都由调用方在验收结束后删除。本机
+一条命令跑一遍，实测留下 63 个目录和 184 MB 的 run 副本。
+
+门目录根缺省是 `/tmp`，可以用环境变量 `GQT_GATE_TMP_ROOT` 指到别的目录，主要给
+单测用：门单测把它指到 pytest 的 `tmp_path`，所以快车道跑完不再往 `/tmp` 留目录。
+真机跑法不要设它。根固定在 `/tmp` 是有意的：宿主会清自己的临时目录，根中途被删
+会让探针和账本写入失败。
 
 **耗时表。** `tests/ci/standalone-durations.json` 是「用例 nodeid → 墙钟秒」的表，
 现值 55 条，等于真机组的收集面（实测）。分片按它做均衡：用例按耗时降序逐个放进当前
@@ -489,28 +487,37 @@ jq length tests/ci/standalone-durations.json
 ## 真机 CI 门（不拦截 PR）
 
 `.github/workflows/ci-realmachine.yml`（`name: ci-realmachine`）在 GitHub 的 ubuntu
-runner 上把运行态门整套跑一遍：装 Godot（沿用
-`docs/godot-binary-cache-design.md` §2 的缓存方案）、检出 KOL 取 `addons/gut`、过
-预检，然后 8 片并行加聚合，另配显式失败演示、定向循环、通路自检与红源通知。它
-**不在必需检查内**：PR 合入只看 `ci-pytest.yml` 的快车道三档（Python 3.10 / 3.11 /
-3.12），真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
+runner 上把运行态门整套跑一遍：装 Godot（沿用 `docs/godot-binary-cache-design.md`
+§2 的缓存方案，缓存未命中时下载官方 zip，先校验 sha512 再安装）、检出 KOL 取
+`addons/gut`、过预检，然后 8 片并行加聚合，另配显式失败演示、定向循环、通路自检与
+红源通知。它**不在必需检查内**：PR 合入只看 `ci-pytest.yml` 的快车道三档
+（Python 3.10 / 3.11 / 3.12），真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
 
 | 作业 | 做什么 | 何时跑 |
 |---|---|---|
 | `standalone-shards` | 运行态门的 8 个分片，矩阵并行，片号 0–7 | 常规轮 |
 | `standalone-aggregate` | 聚合 8 片，退出码即门结论 | 常规轮 |
-| `negative-probes` | 两条显式失败演示 | 常规轮 |
+| `negative-probes` | 三条显式失败演示 | 常规轮 |
 | `c3r13-loop` | c3r13 两条用例的定向循环 | 手动，`loop=true` |
 | `webhook-probe` | 向红源通知的入口 POST 一份测试负载 | 手动，`probe_webhook=true` |
 | `notify-red` | 门变红时经 webhook 通知 | 任一门作业失败或被取消；整轮被取消时不跑 |
 
 - **触发**：定时每天两次，加手动 `workflow_dispatch`；不随 push 或 PR 触发。定时是
   北京时间 12:00 与 20:00（cron `0 4 * * *` 与 `0 12 * * *`，UTC）。
-- **定时只在默认分支上生效。** GitHub 的 `schedule` 只触发 master 上的工作流文件，
-  所以每天两次从合并进 master 之后开始，此前只有手动触发。
-- **定时可能延迟。** GitHub 文档写明：高负载时定时会延迟，负载足够高时排队的运行
-  会被丢弃，并建议避开整点；现在的 cron 落在整点。延迟多久没有实测（合并前没有
-  定时运行）。公共仓库 60 天没有活动时，定时工作流会被自动停用。
+- **定时只在默认分支上生效。** GitHub 的 `schedule` 只触发 master 上的工作流文件。
+  工作流随 PR #107 在 2026-12-05 11:07 UTC 合进 master，每天两次从那时起才具备
+  触发条件。
+- **定时触发还没有被验证到。** 截至 2026-12-05 15:30 UTC：合并后 12:00 UTC 的那一次
+  没有出现，master 上没有事件类型为 `schedule` 的运行；04:00 UTC 的那一次还没到
+  时间。是延迟、被丢弃，还是新加的定时第一次就不触发，现在分不清。GitHub 文档
+  写明：高负载时定时会延迟，负载足够高时排队的运行会被丢弃，并建议避开整点，而
+  cron 落在整点。公共仓库 60 天没有活动时，定时工作流会被自动停用。
+
+查有没有定时运行（没有输出就是还没有）：
+
+```bash
+gh run list --repo tadki/godot-qa-toolkit --workflow ci-realmachine.yml --event schedule
+```
 
 **手动触发**有两个布尔输入 `loop` 与 `probe_webhook`，缺省都是 `false`。都不勾是
 完整的一轮；勾了哪个，就只跑对应的那一个作业，其余全部跳过。走 Actions 页面
@@ -527,10 +534,21 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
   -f loop=true
 ```
 
+`--ref` 指向哪个分支，就跑那个分支上的工作流文件。工作流有改动的 PR 合并之前，把
+`master` 换成分支名，跑的才是新版本。
+
+- **装 Godot 先校验再安装。** 缓存未命中时，三个装 Godot 的作业（分片、显式失败
+  演示、定向循环）都调 `tests/ci/install_godot.sh`：下载官方 zip，先按 sha512
+  校验，校验不过就非零退出、不安装；校验通过才解压安装。期望的校验值与版本钉在
+  工作流 `env` 的同一处（`GODOT_SHA512` 与 `GODOT_VERSION`）；校验值取自 Godot
+  官方发布的 `SHA512-SUMS.txt`（官方不发布 sha256 的清单）。缓存 key 带上校验值，
+  版本或校验值一变缓存就失效；缓存命中时跳过下载与安装，复用的是校验过的二进制。
+  升级 Godot 时改 `GODOT_VERSION` 与 `GODOT_SHA512` 两处。
 - **前置显式失败**：`standalone-shards` 先过预检 `tests/ci/ci_preflight.sh`。缺引擎、
   引擎版本不是 4.6.x、缺 GUT 来源（`KOL_CHECKOUT_TOKEN` 不可用时 KOL 检出被跳过）
-  都具名拒绝，不静默绿。`negative-probes` 把两条拒绝路径各演示一次：运行器缺引擎
-  退出 2、预检缺 GUT 退出 1；哪一条静默退出 0，该作业就失败。
+  都具名拒绝，不静默绿。`negative-probes` 把三条拒绝路径各演示一次：运行器缺引擎
+  退出 2、预检缺 GUT 退出 1、校验值不对时安装脚本非零退出且目标位置不出现二进制；
+  哪一条没有按预期拒绝，该作业就失败。演示第三条要再下载一次官方 zip。
 - **看结论**：`standalone-aggregate` 的退出码，以及日志里聚合的判定行（字段同上
   文）。分片作业全绿不等于门绿。聚合 JSON、分片 JSON 与各段耗时
   （`timings-sa-*.json`）作为工件上传：`gate-sa-shard-<片号>` 与
@@ -543,10 +561,10 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
   取消）时不发通知。
 - **定向循环**：手动触发时把输入 `loop` 设为 `true`，常规作业全部跳过，只跑
   `c3r13-loop`：把 `test_c3r13_map_source_entries.py` 的两条真机用例连续跑 10 次，
-  保留每轮现场工件（`c3r13-loop-keep`，保留 14 天），用来复现下文的侧车闪红。
+  保留每轮现场工件（`c3r13-loop-keep`，保留 14 天）。它最初是为复现 c3r13 的侧车
+  闪红加的；闪红的根因已查明并修复（见下文 D-003），作业目前保留，一轮约 10 分钟。
   它在检出目录里直接跑真机用例，与「真机命令在 `/tmp` 下无 `.git` 的副本上跑」
-  的约定不符，是有意的例外。工作流头注写明它是临时手段，根因钉住后随输入一起
-  撤除。
+  的约定不符，是有意的例外。
 - **红源通知**：`notify-red` 在 `standalone-shards`、`standalone-aggregate`、
   `negative-probes`、`c3r13-loop` 任一结果为 `failure` 或 `cancelled` 时运行，经
   webhook 通知 Multica 里负责处理红源的 Atlas（接收端是一个只由 webhook 触发的
@@ -564,58 +582,92 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
     （[run 47497726347](https://github.com/tadki/godot-qa-toolkit/actions/runs/47497726347)，
     被依赖的作业超时被取消，通知返回 200）；整轮被取消的一次
     （[run 47498192275](https://github.com/tadki/godot-qa-toolkit/actions/runs/47498192275)）
-    没有发通知。自然变红下的送达还没有实测，合并后第一次真红时确认。
+    没有发通知。通知在自然的红下的送达至今没有发生过，也就没有验证到：合并后的
+    真机门运行都是绿的。
 - **通路自检**：手动触发时把输入 `probe_webhook` 设为 `true`，只跑 `webhook-probe`：
   向同一个入口、用同一张证书 POST 一份测试负载（带 `probe: true`），打印
   `webhook probe: curl rc=<rc>, HTTP status=<code>`，2xx 才算自检通过，否则该作业
   红；两个 secret 任一为空时自检作业也红。这是从 GitHub 一侧验证入口可达的唯一
   手段。每跑一次自检，接收端的 autopilot 就会起一次 run，属预期，不要拿它做例行
-  检查。自检在代码头 `215c68b` 上返回过 200
-  （[run 47498360407](https://github.com/tadki/godot-qa-toolkit/actions/runs/47498360407)）。
+  检查。自检返回过 200 两次：代码头 `215c68b` 上一次
+  （[run 47498360407](https://github.com/tadki/godot-qa-toolkit/actions/runs/47498360407)），
+  合并后从 master 发出一次
+  （[run 47513269144](https://github.com/tadki/godot-qa-toolkit/actions/runs/47513269144)）。
 
-**耗时实测**（实测；整轮墙钟取 GitHub 计时接口的 `run_duration_ms`）。截至代码头
-`215c68b`，8 片形态整轮全绿的共 6 次，217 到 226 秒：改名前 5 次（头 `9a35227`
-两次，`54668cd`、`5242626`、`6c2d89a` 各一次），改名后 1 次
-（[run 47492006879](https://github.com/tadki/godot-qa-toolkit/actions/runs/47492006879)，
-头 `5a5d21f`；门体四个作业到 `215c68b` 逐字未变，聚合工件是
-`nodeids=55, missing=0, failed=0, g5=0, g4=0`）。改名后这一轮的分段：
+**耗时实测**（实测；整轮墙钟取 GitHub 计时接口的 `run_duration_ms`）。8 片形态
+整轮全绿的运行，合并前 6 次在 217 到 226 秒之间；合并后 3 次：master 上 198 秒
+（[run 47512881633](https://github.com/tadki/godot-qa-toolkit/actions/runs/47512881633)），
+分支上 217 秒
+（[run 47516747000](https://github.com/tadki/godot-qa-toolkit/actions/runs/47516747000)，
+走的是缓存未命中路径）与 268 秒
+（[run 47531693110](https://github.com/tadki/godot-qa-toolkit/actions/runs/47531693110)，
+代码头 `17ea94c`）。运行之间有波动。代码头 `17ea94c` 这一轮的分段：
 
 | 段 | 墙钟（秒） |
 |---|---|
-| `standalone-shards` 八片，片号 0 到 7（门内计时） | 136 / 159 / 174 / 148 / 134 / 169 / 148 / 131 |
-| `standalone-shards` 八片（作业起止，含装环境） | 160 / 179 / 190 / 168 / 155 / 186 / 165 / 148 |
-| `standalone-aggregate` | 7（门内计时）/ 23（作业起止） |
-| `negative-probes` | 14（作业起止） |
-| 整轮 | 217 |
-| 各作业墙钟之和 | 1388（约 23.1 分钟，按作业起止时间戳） |
+| `standalone-shards` 八片，片号 0 到 7（门内计时） | 181 / 173 / 220 / 147 / 218 / 151 / 181 / 149 |
+| `standalone-shards` 八片（作业起止，含装环境） | 205 / 195 / 240 / 175 / 233 / 179 / 201 / 165 |
+| `standalone-aggregate` | 9（门内计时）/ 22（作业起止） |
+| `negative-probes` | 26（作业起止） |
+| 整轮 | 268 |
+| 各作业墙钟之和 | 1641（约 27.4 分钟，按作业起止时间戳） |
 
-按这一轮推算，每天两次约 46 个 runner 分钟（估计）。
+按合并后三次运行推算，每天两次大约 45 到 55 个 runner 分钟（估计）。
+
+缓存的两条路径都在 CI 上走过。缓存未命中时，每个作业的日志是
+`Cache not found for input keys: godot-Linux-4.6.2-stable-<校验值>` →
+`install_godot: verifying sha512` → `godot.zip: OK` →
+`install_godot: checksum OK, installing`；缓存命中时是
+`Cache restored from key: godot-Linux-4.6.2-stable-<校验值>`，安装步骤跳过。显式
+失败演示里校验值不对的那一条是
+`sha512sum: WARNING: 1 computed checksum did NOT match` → `godot.zip: FAILED` →
+`install rc=1 (expect non-zero = refused at checksum)`。
 
 Owner 2026-12-05 裁决后的定位：PR 合入只检查快车道，这一点不变；真机面每天两次在
 CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 GitHub CI 这一侧。
 
-真机 CI 门上还挂着四件待 Owner 裁决的事（账本见 SEE-1702），这里只记已测事实与
-现状：
+## D-003 到 D-006：裁决与处置结果
 
-- **c3r13 侧车闪红**（D-003）：`test_c3r13_map_source_entries.py` 的两条用例在 CI 上
-  低频闪红（第六、十轮各红一条，报
-  `production content drift — ['changed:data/table.en.translation']`），dev 机
-  未复现，定向循环 10 次也未复现。已测的机制：Godot 4.6 会自动导入夹具里的
-  裸 csv，生成 `table.csv.import` 与侧车 `table.en.translation`；侧车内容随 csv
-  变更重编译，重导入落在指纹检查之前则绿、之后则红。产品侧根因怎么路由，待 Owner
-  裁决；裁决前按已披露红源处理：真机 CI 门偶发红、具名可判，跑红会触发一次红源
-  通知。
-- **两处安全与合规的小项**（D-004）：CI 里 Godot 官方 zip 下载目前没有 sha256
-  校验（沿用缓存方案，版本进缓存 key）；录制件 `template.json` 内嵌的 GUT 字体与
-  图标导入数据（见上文）是否补来源与许可声明、或把这部分排除出录制件。两项是否
-  补上，待 Owner 裁决。
-- **快车道在 `/tmp` 留目录**（D-005）：门单测 `tests/unit/test_isolation_runner_gate.py`
-  直接驱动运行器的分片函数，运行器把每条用例的隔离目录和账本目录建在写死的
-  `/tmp` 下（`_iso_home` 与 `GateDirs`），快车道每跑一次全量会留下 19 个
-  `see1684-gate-*` 目录（实测，代码头 `215c68b`）。是在本 PR 里顺手修，还是留到
-  后续，待 Owner 裁决。
-- **必需检查上的低频时序偶发**（D-006）：
+Owner 2026-12-05 裁决：剩下的四件都按建议处理，要修的在本 issue 里修，不单开
+issue。四件都已修完，代码头 `17ea94c`。
+
+- **Godot 官方 zip 下载先校验再安装（D-004 之一）。** 做法见上文「装 Godot 先校验
+  再安装」。钉的校验值与 Godot 官方 `SHA512-SUMS.txt` 里
+  `Godot_v4.6.2-stable_linux.x86_64.zip` 的条目逐字一致。
+- **录制件内嵌 GUT 字体与图标的来源与许可声明（D-004 之二）。** 声明在
+  `tests/unit/recordings/c3r6/PROVENANCE.md`，见上文「模板件里内嵌的 GUT 字体与
+  图标数据」。录制件本身没有改，也没有重录。
+- **快车道不再往 `/tmp` 留目录（D-005）。** 门目录根可以注入（`GQT_GATE_TMP_ROOT`），
+  缺省仍是 `/tmp`，真机跑法的行为不变；门单测把根指到 pytest 的 `tmp_path`。实测
+  快车道全量跑前跑后 `/tmp/see1684-gate-*` 的目录名集合不变。此前一次全量会留 19
+  个目录：10 个隔离目录、9 个账本目录，都出自
+  `tests/unit/test_isolation_runner_gate.py`。
+- **持槽窗口用例的时序偶发（D-006）。** 必需检查上
   `tests/unit/test_see1674_gate_perleg.py::TestGateHeldThroughLegInclBoot::test_slot_held_from_engine_spawn_until_leg_completes`
-  在 `f9423ca` 的首跑里判红一次（「探到空槽 1 次」），同一头只复跑失败作业后三档
-  全绿（run 47454905376）。该用例来自 M2，M5 没有改它。查清时序窗口并修根因，还是
-  另开 issue，待 Owner 裁决。
+  偶发判红（「探到空槽 1 次」）。根因在用例的采样判据，产品没有问题：产品在腿
+  工作完成之后、`run_leg` 返回之前就在 `finally` 里放槽，这段合法尾窗实测 0.7 到
+  19.8 毫秒，与用例 20 毫秒的采样周期同量级，用例却拿「跑腿的线程还活着」当「腿
+  还在进行」。修复（`7217e4b`，只改测试）：判红定界改成「腿工作还没完成」
+  （`state.legs_run == 0`）期间探到空槽才算违规，三条断言都没有放宽；另加一条
+  负对照，在腿工作没完成时注入提前放槽，用例必须变红。修复后该用例本机连续 300
+  次加 CPU 受压 100 次 0 失败，QA 复跑 75 次全绿、负对照 20 次全部变红。
+- **c3r13 的 csv 侧车闪红（D-003）。** `test_c3r13_map_source_entries.py` 的两条
+  用例在 CI 上低频闪红，报
+  `production content drift — ['changed:data/table.en.translation']`。根因在产品
+  侧：csv 改过之后第一次引擎导入会以 Godot 内部错误中途失败，派生文件（`.import`
+  与翻译侧车）什么时候落定不确定；地图指纹如果在落定之前取，落定的写入就成了
+  run 期的内容漂移。修复（`17ea94c`，只动
+  `src/godot_qa_toolkit/mutation/map_contract.py`）：`refresh` 走续新路径时，在算
+  漂移和续新之前先让引擎导入收敛。`gqt measure map-update` 走的是同一个
+  `refresh`，行为相同。
+  - 收敛的判据是生产内容面的指纹连续两次导入不变，最多 5 次；一直不收敛就照旧
+    放行续新，真实的漂移仍由 `assert_map_fresh` 具名报出，run 期零续新的约束
+    不变。放行不掩盖真实漂移：prepare 之后、腿执行之前发生的未声明内容变更，腿期
+    照样具名报出 `production content drift`（QA 的对抗探针实测）。
+  - 代价：地图本来就新鲜时不付导入；地图不新鲜时多两次导入，QA 在 c3r13 的夹具
+    项目上量到约 6.3 秒（2.82 秒加 3.00 秒）。大项目上没有量过。
+  - 最坏上界：导入持续失败或超时时，每次导入上限 300 秒、最多 5 次，最坏先耗 25
+    分钟才回到原来的续新路径。这是代码上的上界，没有端到端实跑过。
+  - 证据：修复前本机 31 轮红 1 轮，修复后本机 30 轮全绿；CI 定向循环 10 轮全绿
+    （[run 47528801771](https://github.com/tadki/godot-qa-toolkit/actions/runs/47528801771)）；
+    QA 独立复跑 10 轮全绿。两条用例的断言没有放宽。

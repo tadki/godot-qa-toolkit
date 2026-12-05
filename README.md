@@ -213,7 +213,7 @@ as a verdict fail.
   replay backed by a real-machine re-record comparison, the standalone
   runtime isolation gate (one local command runs the real-Godot suite in
   parallel shards and aggregates), and the non-blocking real-machine CI
-  gate (`ci-realmachine`) that runs it twice a day on a schedule and
+  gate (`ci-realmachine`) that is scheduled to run it twice a day and
   notifies on red.
 
 Upgrading from v0.2.x? v0.3.0 collapsed the CLI into the four entries above

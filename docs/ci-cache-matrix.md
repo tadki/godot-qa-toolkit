@@ -56,6 +56,6 @@
 - godot-mcp：`gh workflow list` 6 条（CI / Claude Code / Docs live / Launch CI fast / Launch Special / Release）；fast tier 4m39s、special 43s 实测 run 全绿（SEE-1291）；②c drift 收敛 -2（ws4/t16 毕业，launch-ci.yml +2 项 / launch-special.yml -2 项），快层 run 34689443552 @ 872bb9f 全绿。
 - KOL：`.github/workflows/` 3 条；ci-gut-tests ②c 前最近 run 39s success（push master，run 34665814505）；②c 缓存落地见 `ci-gut-tests.yml` Godot 段，缓存证据 run 34688009654（cache not found，写入）→ 34688072659（cache hit，`Cache restored from key: godot-Linux-4.6.2-stable`）双 run success。
 - qa-toolkit：②b 新增 `ci-pytest.yml` 1 条（pip 缓存 run 34685325408 冷 22s / 34685485739 命中 19s）。
-- qa-toolkit（2026-12-05 回改，SEE-1695 / SEE-1702）：本库行按现状更新——新增 `ci-realmachine.yml`（不拦截 PR，每天两次定时 UTC 04:00 / 12:00 + 手动；定时触发尚未被验证到），Godot 二进制缓存按 `docs/godot-binary-cache-design.md` §2 落地，SEE-1702 起下载先校验 sha512 再安装、缓存 key 带校验值，GUT 取 KOL 检出的 `addons/gut`；耗时表重生成后（代码头 `24a9c0c`）全覆盖全绿的四轮是 237、249、251、244 秒，只有一轮不超过 240 秒；其中 237 秒的一轮是 run 47544662205（实测：整轮墙钟取 GitHub 计时接口；各作业墙钟之和 1553 秒，按作业起止时间戳；公共仓库的计费接口返回 0），跑法与现状见 `docs/testing.md`。用例条数不再写进本表。
+- qa-toolkit（2026-12-05 回改，SEE-1695 / SEE-1702）：本库行按现状更新——新增 `ci-realmachine.yml`（不拦截 PR，每天两次定时 UTC 04:00 / 12:00 + 手动；定时触发尚未被验证到），Godot 二进制缓存按 `docs/godot-binary-cache-design.md` §2 落地，SEE-1702 起下载先校验 sha512 再安装、缓存 key 带校验值，GUT 取 KOL 检出的 `addons/gut`；代码头 `17ea94c` 上全覆盖全绿的一轮是 run 47531693110（实测：整轮墙钟 268 秒，取 GitHub 计时接口；各作业墙钟之和 1641 秒，按作业起止时间戳；公共仓库的计费接口返回 0），跑法与现状见 `docs/testing.md`。用例条数不再写进本表。
 
 godot-mcp 侧 Godot 二进制层落地后须回改本表「godot-mcp 已落地」列。文档与 workflow 实际不一致时，以 workflow 为准并回改本文档。

@@ -176,13 +176,13 @@ B 轮的目标不是「再优化一次」，而是解释并消除**机制在真�
 Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，自 SEE-1679 起物理迁到独立叶包 `src/godot_qa_toolkit/gutexec/`：只搬代码，不改行为。§2 ④ 的标题与图保留原模块名作谱系，其中 `gutrun.py` / `inject.py` / `godot_gate.py` 已只剩同名转发；执行层的现位置以本节为准。执行语义不变：冷通道仍是权威结果，worker 通道的路由与等价门、kill 判定取失败名差集都照旧。变异体的生成、判定、击杀即停、跳红、断点续跑，以及路由与等价门的语义仍留在 `mutation/`。
 
 - **依赖方向只有一个**：叶包不 import `mutation` / `measurement` / `gherkin` / `coverage`，运行时也不回指它们，只依赖标准库与 `godot_qa_toolkit.digest`。业务包消费叶包，叶包不回指业务包。
-- **只搬代码，调用点未迁**：产品代码里直接调用新入口的只有 Mutation 的冷通道外壳（`mutation/runner.py` 的 `_run_gut_on_project` → `gutexec.cold.run_once`）。常驻通道仍用同一个 `WorkerSession` 类，只是经 `mutation.worker_session` 这个旧名字拿到。`cli.py`、`projectroot.py`、`timing.py`、`fsprobe.py` 与 `measurement` / `gherkin` / `coverage` 各模块照旧从旧位置导入，各自的引擎拉起点没有动；调用点统一不在本次范围。
+- **只搬代码，调用点未迁**：产品代码里直接调用新入口的只有 Mutation 的冷通道外壳（`mutation/runner.py` 的 `_run_gut_on_project` → `gutexec.cold.run_once`）。常驻通道仍用同一个 `WorkerSession` 类，只是经 `mutation.worker_session` 这个旧名字拿到。`cli.py`、`projectroot.py`、`timing.py`、`fsprobe.py` 与 `measurement` / `gherkin` / `coverage` 各模块照旧从旧位置导入，各自的引擎拉起点在 M3 没有动；调用点统一不在本次范围。M3 之后有一处跟进：SEE-1704 M6 把查版本 3 处与导入 2 处的直接拉起改为调用 `engine.run_godot`，其余调用点归 M7。
 
 ### 模块落点
 
 | 模块 | 承载 | 原位置 |
 | --- | --- | --- |
-| `engine.py` | 启动层：二进制解析链（`godot_command` / `detect_binary_kind` / `godot_project_path` 等）、真实拉起原语 `spawn_godot`、per-process `user://` 隔离与临时文件登记、跨进程并发闸 `GlobalGodotGate`、一次性 HOME/XDG/TMPDIR 隔离 `isolated_godot_env` | `mutation/inject.py`、`mutation/godot_gate.py`、`gherkin/isolation.py` |
+| `engine.py` | 启动层：二进制解析链（`godot_command` / `detect_binary_kind` / `godot_project_path` 等）、真实拉起原语 `spawn_godot`、查版本与导入用的同步拉起原语 `run_godot`（SEE-1704 M6 新增；`src/` 内直接创建 Godot 进程的代码只允许出现在这个文件，另有两处具名豁免，由静态 lint S8 守住）、per-process `user://` 隔离与临时文件登记、跨进程并发闸 `GlobalGodotGate`、一次性 HOME/XDG/TMPDIR 隔离 `isolated_godot_env` | `mutation/inject.py`、`mutation/godot_gate.py`、`gherkin/isolation.py`；`run_godot` 取代的直接拉起原在 `gutexec/_prewarm.py`（2 处）、`measurement/recipe.py`、`mutation/identity.py`、`projectroot.py` |
 | `workspace.py` | 影子槽克隆原语（`create_slot`，hardlink COW，`.godot` 整树实拷贝）、导入缓存判据 `require_import_cache`、`.godot` 新鲜度哨兵、执行工作区 `Workspace`（`real` / `slot`） | `mutation/shadow.py` 的建槽段 |
 | `_prewarm.py`（私有，经 `workspace` 再导出） | 导入预热与新鲜度证明（`prewarm_with_proof` / `reissue_after_drift` / `guard_baseline_root`） | `mutation/prewarm_proof.py` |
 | `cold.py` | 冷通道：`Selection` → GUT argv、`run_once`、tail 组帧 | `mutation/runner.py` 的 `_gut_extra_args` 与 `_run_gut_on_project` 本体 |

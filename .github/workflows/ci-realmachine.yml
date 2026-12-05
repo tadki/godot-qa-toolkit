@@ -48,12 +48,6 @@ on:
         description: '通路自检：仅跑 webhook-probe（POST 测试负载）'
         type: boolean
         default: false
-  # SEE-1702 临时注册触发（用完即撤，见返修项5）：GitHub 不注册非默认
-  # 分支上的新工作流文件，靠一次 push 首跑完成注册（1e58b3b 同法），
-  # 注册成功后撤除——最终头触发器只有定时与手动两种。
-  push:
-    branches:
-      - shared/SEE-1695
 
 permissions:
   contents: read

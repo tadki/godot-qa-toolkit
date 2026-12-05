@@ -667,3 +667,166 @@ def test_cmd_standalone_plan_file_wiring_shard_1(tmp_path, monkeypatch,
         aggregate=False)
     rc = runner.cmd_standalone(args)
     assert rc == 0 and seen == [nid_a], (rc, seen)
+
+
+# ────────────── SEE-1695 §SPEC-034：本机分片并行跑 ──────────────
+
+
+def _parallel_common_mocks(monkeypatch):
+    """并行跑测试的公共桩：pytest/探针/引擎账全收口，只钉编排。"""
+    from tests.ci import isolation_runner as runner
+
+    def fake_run_pytest(run_root, env, targets, junit, timeout, extra):
+        name = targets[0].split("::")[-1]
+        junit.write_text(
+            f'<testsuites><testsuite name="pytest" tests="1" failures="0"'
+            f' errors="0" skipped="0"><testcase classname="tests.x"'
+            f' name="{name}"/></testsuite></testsuites>', encoding="utf-8")
+        import subprocess
+        return subprocess.CompletedProcess(args=[], returncode=0,
+                                           stdout="", stderr="")
+
+    monkeypatch.setattr(runner, "_run_pytest", fake_run_pytest)
+    monkeypatch.setattr(runner, "read_probe_report",
+                        lambda p: {"g5_violations": [], "g4_violations": [],
+                                   "cases_observed": 1,
+                                   "template_wrapped": True})
+    monkeypatch.setattr(runner, "engine_account_classify",
+                        lambda entries: {"total": 3, "real": 2,
+                                         "version_only": False})
+
+    def fake_provision(project, run):
+        from pathlib import Path as _P
+        _P(run).mkdir(parents=True, exist_ok=True)
+        return "head"
+
+    monkeypatch.setattr(runner, "provision_run_root", fake_provision)
+    return runner
+
+
+def test_cmd_standalone_parallel_all_no_shard_id(tmp_path, monkeypatch,
+                                                 capsys):
+    """§SPEC-034：不带片号 = 一条命令分片并行跑完整遍 + 自动聚合——
+    分片文件与 CI 同形态（{out}.sa-{i}.json），聚合退出门同一实现。"""
+    import types
+
+    runner = _parallel_common_mocks(monkeypatch)
+    nids = [f"tests/x.py::t{i}" for i in range(4)]
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps(
+        {n: 10.0 + i for i, n in enumerate(nids)}), encoding="utf-8")
+    rr_base = tmp_path / "rrbase"
+    rr_base.mkdir()
+    ran = []
+
+    real_slice = runner._run_standalone_slice
+
+    def spying_slice(args, run_root, nodeids, head, shard_path,
+                     prefix=""):
+        ran.append((args.shard_id, tuple(nodeids), str(run_root)))
+        # 每片独立 run-root：并行编排必须给每片提供存在且隔离的目录
+        assert Path(run_root).is_dir(), run_root
+        for nid in nodeids:
+            name = nid.split("::")[-1]
+            (Path(run_root) / "junit" / f"{name}.xml").parent.mkdir(
+                parents=True, exist_ok=True)
+            (Path(run_root) / "junit" / f"{name}.xml").write_text(
+                f'<testsuite name="pytest" tests="1" failures="0"'
+                f' errors="0" skipped="0"><testcase classname="tests.x"'
+                f' name="{name}"/></testsuite>', encoding="utf-8")
+        return real_slice(args, run_root, nodeids, head, shard_path,
+                          prefix)
+
+    monkeypatch.setattr(runner, "_run_standalone_slice", spying_slice)
+    monkeypatch.setattr(runner, "collect_marked_nodeids",
+                        lambda run_root, env, timeout: nids)
+    args = types.SimpleNamespace(
+        project_root=str(tmp_path / "proj"), godot="/bin/godot",
+        run_root=str(rr_base / "src"), out=str(tmp_path / "agg.json"),
+        timeout=300, plan_file=str(plan_file), shards=2, jobs=2,
+        shard_id=None, aggregate=False)
+    rc = runner.cmd_standalone(args)
+    assert rc == 0, rc
+    assert sorted(i for i, _, _ in ran) == [0, 1]
+    shard0 = (tmp_path / "agg.json.sa-0.json")
+    shard1 = (tmp_path / "agg.json.sa-1.json")
+    assert shard0.is_file() and shard1.is_file()
+    d0 = json.loads(shard0.read_text(encoding="utf-8"))
+    d1 = json.loads(shard1.read_text(encoding="utf-8"))
+    assert d0["doc"] == "see1695-standalone-shard/1"
+    all_ran = sorted(n for _, nodes, _ in ran for n in nodes)
+    assert all_ran == sorted(nids), all_ran  # 每条恰好一次
+    out = capsys.readouterr().out
+    assert "nodeids=4, failed=0" in out, out
+    agg = json.loads((tmp_path / "agg.json").read_text(encoding="utf-8"))
+    assert agg["doc"] == "see1684-standalone/1"
+
+
+def test_cmd_standalone_parallel_jobs_default_is_min_shards_cpu(
+        tmp_path, monkeypatch):
+    """§SPEC-034：--jobs 缺省 = min(shards, CPU 核数)。"""
+    import os
+    import types
+
+    runner = _parallel_common_mocks(monkeypatch)
+    nids = ["tests/x.py::ta", "tests/x.py::tb"]
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps({n: 10.0 for n in nids}),
+                         encoding="utf-8")
+    rr_base = tmp_path / "rrbase"
+    (rr_base / "src").mkdir(parents=True)
+    seen_jobs = []
+    real_plan = runner._plan_shards
+
+    class FakeEx:
+        def __init__(self, max_workers):
+            seen_jobs.append(max_workers)
+            import concurrent.futures
+            self._ex = concurrent.futures.ThreadPoolExecutor(
+                max_workers=max_workers)
+
+        def __enter__(self):
+            return self._ex.__enter__()
+
+        def __exit__(self, *a):
+            return self._ex.__exit__(*a)
+
+        def submit(self, fn, *a):
+            return self._ex.submit(fn, *a)
+
+    monkeypatch.setattr(runner, "collect_marked_nodeids",
+                        lambda run_root, env, timeout: nids)
+    args = types.SimpleNamespace(
+        project_root=str(tmp_path / "proj"), godot="/bin/godot",
+        run_root=str(rr_base / "src"), out=str(tmp_path / "agg.json"),
+        timeout=300, plan_file=str(plan_file), shards=3, jobs=None,
+        shard_id=None, aggregate=False)
+    import concurrent.futures as cf
+    orig_init = cf.ThreadPoolExecutor.__init__
+    captured = []
+
+    def spy_init(self, *a, **k):
+        captured.append(k.get("max_workers", a[0] if a else None))
+        return orig_init(self, *a, **k)
+
+    monkeypatch.setattr(cf.ThreadPoolExecutor, "__init__", spy_init)
+    rc = runner.cmd_standalone(args)
+    assert rc == 0
+    assert captured and captured[0] == min(3, os.cpu_count() or 4), captured
+
+
+def test_cmd_standalone_shard_id_single_path_unchanged(tmp_path,
+                                                       monkeypatch):
+    """§SPEC-034：带片号时仍只跑一片（CI 矩阵用法行为不变）——既有
+    wiring 测试已钉 shard 0/1；此处钉缺省 argparse 形态（--shard-id
+    缺省 None 走并行、给了片号走单片）。"""
+    import types
+
+    from tests.ci import isolation_runner as runner
+
+    ps_args = runner._build_parser().parse_args(
+        ["standalone", "--out", "x.json"])
+    assert ps_args.shard_id is None and ps_args.jobs is None
+    ps_args2 = runner._build_parser().parse_args(
+        ["standalone", "--out", "x.json", "--shard-id", "1"])
+    assert ps_args2.shard_id == 1

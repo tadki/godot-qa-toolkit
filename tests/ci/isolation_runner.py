@@ -267,7 +267,7 @@ def _standalone_record(nodeid, proc, junit, ledger, report, wall, timed_out):
 
 
 def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
-                          shard_path: Path):
+                          shard_path: Path, prefix: str = ""):
     if not nodeids:
         # SEE-1695 §SPEC-017：空切片 = 收集面与分片计划错位（覆盖缺口），
         # 静默 rc=0 会让覆盖缺口被吞（第七轮 CI 实证）——fail-loud。
@@ -301,7 +301,7 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
             flag = " engine_ledger_zero"
         elif rec["engine"]["version_only"]:
             flag = " engine_version_only"
-        print(f"[{i}/{len(nodeids)}] {nodeid} rc={rec['rc']} "
+        print(f"{prefix}[{i}/{len(nodeids)}] {nodeid} rc={rec['rc']} "
               f"wall={wall} engine={rec['engine']['total']}{flag}",
               flush=True)
         records.append(rec)
@@ -309,14 +309,14 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
         {"doc": "see1695-standalone-shard/1", "shard_id": args.shard_id,
          "head_sha": head, "records": records}, ensure_ascii=False,
         indent=1), encoding="utf-8")
-    print(f"shard written: {shard_path.name}")
+    print(f"{prefix}shard written: {shard_path.name}")
     bad = [r for r in records if r["red"] or r["timeout"] or r["run_error"]
            or not r["collected"] or r["engine"]["total"] == 0]
     for r in bad:
         why = f" reds={len(r['red'])}" if r["red"] else ""
         if r["run_error"]:
             why += f" err={r['run_error']}"
-        print(f"BATCH_FAIL: {r['nodeid']}{why}", file=sys.stderr)
+        print(f"{prefix}BATCH_FAIL: {r['nodeid']}{why}", file=sys.stderr)
     return 1 if bad else 0
 
 
@@ -324,14 +324,14 @@ def _standalone_shard_path(args) -> Path:
     return Path(f"{args.out}.sa-{args.shard_id}.json")
 
 
-def _load_shard_plan(plan_file: str, nodeids: list, shards: int,
-                     shard_id: int) -> tuple[list, dict]:
+def _plan_shards(plan_file: str, nodeids: list, shards: int) -> \
+        tuple[list, dict]:
     """均衡分片计划（§SPEC-031）：plan-file 显式给出时**必须存在且为
     合法 JSON 的 nodeid→耗时表对象**——缺文件、坏 JSON 或非对象（如
     数组）均具名拒绝（rc=2，与运行器 REFUSAL 同形态，不得静默退缺省
     权重）；耗时表缺项具名列出（非致命，缺项走 30s 缺省权重）。
-    分片数 < 1 与片号越界同样具名拒绝（不裸 traceback）。plan-file
-    缺省（None/空）时全部用缺省权重。返回 (本片 nodeids, 耗时表)。"""
+    分片数 < 1 具名拒绝（不裸 traceback）。plan-file 缺省（None/空）
+    时全部用缺省权重。返回（全量分片计划, 耗时表）。"""
     durations: dict = {}
     if plan_file:
         pf = Path(plan_file)
@@ -356,11 +356,90 @@ def _load_shard_plan(plan_file: str, nodeids: list, shards: int,
                   f"nodeid(s), using default 30s: "
                   f"{missing_weights[:5]}", file=sys.stderr)
     try:
-        plan = duration_balanced_plan(nodeids, durations, shards)
+        return duration_balanced_plan(nodeids, durations, shards), durations
+    except ValueError as exc:
+        print(f"REFUSAL: shard plan invalid: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+
+
+def _load_shard_plan(plan_file: str, nodeids: list, shards: int,
+                     shard_id: int) -> tuple[list, dict]:
+    """取一片（§SPEC-031/034）：按 _plan_shards 计划后选 shard_id；
+    片号越界具名拒绝（rc=2，不裸 traceback）。"""
+    plan, durations = _plan_shards(plan_file, nodeids, shards)
+    try:
         return select_shard_from_plan(plan, shard_id), durations
     except ValueError as exc:
         print(f"REFUSAL: shard plan invalid: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
+
+
+def _finish_aggregate(args, nodeids: list) -> int:
+    """聚合既有分片文件（§SPEC-031/034 同一退出门）：缺分片/重复/缺口
+    具名拒绝；输出行与 CI 完全一致。"""
+    out_path = Path(args.out)
+    shards = sorted(out_path.parent.glob(out_path.name + ".sa-*.json"))
+    if not shards:
+        print("AGG_FAIL: no standalone shard files found", file=sys.stderr)
+        return 2
+    doc, err = aggregate_standalone(nodeids, shards)
+    if err:
+        print(f"AGG_FAIL: {err}", file=sys.stderr)
+        return 2
+    doc["shards"] = [sp.name for sp in shards]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1),
+                        encoding="utf-8")
+    s = doc["summary"]
+    print(f"nodeids={s['nodeids']}, failed={s['failed']}, "
+          f"timeout={s['timeout']}, run_error={s['run_error']}, "
+          f"engine_ledger_zero={s['engine_ledger_zero']}, "
+          f"not_collected={s['not_collected']}, "
+          f"version_only={s['version_only_named']}, "
+          f"g5={s['g5_violations']}, g4={s['g4_violations']}")
+    for v in doc["version_only_named_list"][:10]:
+        print("VERSION_ONLY:", v, file=sys.stderr)
+    return 0 if (s["failed"] == 0 and s["timeout"] == 0
+                 and s["run_error"] == 0
+                 and s["engine_ledger_zero"] == 0
+                 and s["not_collected"] == 0
+                 and s["g5_violations"] == 0
+                 and s["g4_violations"] == 0) else 1
+
+
+def _run_all_parallel(args, source_run_root: Path, nodeids: list,
+                      head: str) -> int:
+    """§SPEC-034 本机并行跑：不带片号参数时按耗时表分片，线程池并行
+    起独立进程各跑一片（每片独立 run-root 冷拷贝），跑完自动聚合——
+    分片文件、聚合与退出门和 CI 完全一致。并发数缺省
+    min(shards, CPU 核数)，可由 --jobs 指定。"""
+    import types
+    from concurrent.futures import ThreadPoolExecutor
+
+    plan, _durations = _plan_shards(getattr(args, "plan_file", None),
+                                    nodeids, args.shards)
+    jobs = getattr(args, "jobs", None) or min(args.shards,
+                                              os.cpu_count() or 4)
+    print(f"parallel: {args.shards} shards, jobs={jobs}")
+    base = Path(args.run_root).resolve()
+    project_root = Path(args.project_root).resolve()
+
+    def run_shard(i: int, cases: list) -> int:
+        rr = base / f"shard-{i:02d}"
+        provision_run_root(project_root, rr)
+        ns = types.SimpleNamespace(**{**vars(args), "shard_id": i})
+        return _run_standalone_slice(ns, rr, cases, head,
+                                     _standalone_shard_path(ns),
+                                     prefix=f"[sa{i}] ")
+
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        futures = [ex.submit(run_shard, i, cases)
+                   for i, cases in enumerate(plan)]
+        shard_rcs = [f.result() for f in futures]
+    bad = [i for i, rc in enumerate(shard_rcs) if rc != 0]
+    if bad:
+        print(f"shard rc != 0: {bad}", file=sys.stderr)
+    return _finish_aggregate(args, nodeids)
 
 
 def cmd_standalone(args) -> int:
@@ -368,40 +447,12 @@ def cmd_standalone(args) -> int:
     head = provision_run_root(Path(args.project_root).resolve(), run_root)
     nodeids = collect_marked_nodeids(run_root, _collect_env(run_root),
                                      max(args.timeout, 300))
-    shard_path = _standalone_shard_path(args)
     if args.aggregate:
-        out_path = Path(args.out)
-        shards = sorted(out_path.parent.glob(
-            out_path.name + ".sa-*.json"))
-        if not shards:
-            print("AGG_FAIL: no standalone shard files found",
-                  file=sys.stderr)
-            return 2
-        doc, err = aggregate_standalone(
-            collect_marked_nodeids(run_root, _collect_env(run_root),
-                                   max(args.timeout, 300)), shards)
-        if err:
-            print(f"AGG_FAIL: {err}", file=sys.stderr)
-            return 2
-        doc["shards"] = [sp.name for sp in shards]
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1),
-                            encoding="utf-8")
-        s = doc["summary"]
-        print(f"nodeids={s['nodeids']}, failed={s['failed']}, "
-              f"timeout={s['timeout']}, run_error={s['run_error']}, "
-              f"engine_ledger_zero={s['engine_ledger_zero']}, "
-              f"not_collected={s['not_collected']}, "
-              f"version_only={s['version_only_named']}, "
-              f"g5={s['g5_violations']}, g4={s['g4_violations']}")
-        for v in doc["version_only_named_list"][:10]:
-            print("VERSION_ONLY:", v, file=sys.stderr)
-        return 0 if (s["failed"] == 0 and s["timeout"] == 0
-                     and s["run_error"] == 0
-                     and s["engine_ledger_zero"] == 0
-                     and s["not_collected"] == 0
-                     and s["g5_violations"] == 0
-                     and s["g4_violations"] == 0) else 1
+        return _finish_aggregate(args, nodeids)
+    if getattr(args, "shard_id", None) is None:
+        # §SPEC-034：不带片号 = 本机一条命令并行跑完整遍
+        return _run_all_parallel(args, run_root, nodeids, head)
+    shard_path = _standalone_shard_path(args)
     shard_cases, durations = _load_shard_plan(
         getattr(args, "plan_file", None), nodeids,
         args.shards, args.shard_id)
@@ -433,7 +484,7 @@ def _add_common(ap):
     ap.add_argument("--timeout", type=int, default=600)
 
 
-def main(argv=None) -> int:
+def _build_parser() -> "argparse.ArgumentParser":
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     ps = sub.add_parser("standalone")
@@ -442,10 +493,17 @@ def main(argv=None) -> int:
                     help="nodeid→耗时秒 JSON（缺省全按 30s 缺省权重）")
     ps.add_argument("--shards", type=int, default=8,
                     help="分片总数（与 --shard-id 配合取本片）")
-    ps.add_argument("--shard-id", type=int, default=0,
-                    help="本作业分片序号（从 0 起）")
+    ps.add_argument("--shard-id", type=int, default=None,
+                    help="本作业分片序号（从 0 起；缺省 = 不带片号，"
+                         "§SPEC-034 本机并行跑完整遍）")
+    ps.add_argument("--jobs", type=int, default=None,
+                    help="并行跑的并发数（缺省 min(shards, CPU 核数)）")
     ps.add_argument("--aggregate", action="store_true")
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None) -> int:
+    args = _build_parser().parse_args(argv)
     if not args.godot:
         print("REFUSAL: engine path required (--godot or GQT_GODOT_BIN)",
               file=sys.stderr)

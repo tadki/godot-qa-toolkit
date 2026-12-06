@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .cold import _frame_tail
-from .parse import GUT_SCRIPT_RES_PATH, _GUT_RUN_EVIDENCE
+from .parse import GUT_SCRIPT_RES_PATH, has_run_evidence
 from .types import (InstrumentedLegColdOnlyError,
                     ResidentSlotRequiredError,
                     ResidentUnsupportedRequestError, RunRequest, RunResult,
@@ -212,7 +212,7 @@ class ResidentSession:
         """
         if self._session._leg_executed_scripts(leg.leg):
             return False
-        if _GUT_RUN_EVIDENCE.search(leg_out or ""):
+        if has_run_evidence(leg_out):
             return False
         counts = (leg.test_ran_count, leg.tests_ran,
                   leg.pass_count, leg.fail_count)

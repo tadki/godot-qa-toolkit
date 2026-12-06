@@ -190,19 +190,24 @@ def reconcile_g6(engine_records: list, unified_records: list) -> list:
             attempts[doc.get("id")] = doc
         elif doc.get("event") == "result":
             results[doc.get("id")] = bool(doc.get("launched"))
-    pending = {}
+    pending_counts: dict = {}
+    pending_meta: dict = {}
     for aid, rec in attempts.items():
         if results.get(aid, True):  # result 缺席（硬杀）按已启动处理
             # shim 记的 `$*` 不含 argv[0]（shim 脚本自身）——统一层扣掉
-            # argv[0] 后按空格连接串与引擎账逐字相等匹配
-            pending[(str(rec.get("pid")),
-                     " ".join(rec.get("argv", [])[1:]))] = rec
+            # argv[0] 后按空格连接串与引擎账逐字相等匹配。同 (pid, argv)
+            # 的多次拉起（如逐 mutant 同面 beacon 腿）按计数多重集匹配，
+            # 不得互相覆盖。
+            key = (str(rec.get("pid")),
+                   " ".join(rec.get("argv", [])[1:]))
+            pending_counts[key] = pending_counts.get(key, 0) + 1
+            pending_meta.setdefault(key, rec)
     violations: list = []
     unmatched_engine = []
     for rec in engine:
         key = (str(rec["pid"]), rec["argv"])
-        if key in pending:
-            del pending[key]
+        if pending_counts.get(key, 0) > 0:
+            pending_counts[key] -= 1
         else:
             unmatched_engine.append(rec)
     for rec in unmatched_engine:
@@ -210,11 +215,13 @@ def reconcile_g6(engine_records: list, unified_records: list) -> list:
             "engine launch without unified-layer record: "
             f"engine pid={rec.get('engine_pid')} "
             f"launcher pid={rec['pid']} argv={rec['argv']}")
-    for key, rec in sorted(pending.items(), key=lambda kv: kv[1].get("id")):
-        violations.append(
-            "unified-layer launch without engine account: "
-            f"pid={rec.get('pid')} module={rec.get('module')} "
-            f"argv={rec.get('argv')}")
+    for key, n in sorted(pending_counts.items()):
+        for _ in range(n):
+            rec = pending_meta[key]
+            violations.append(
+                "unified-layer launch without engine account: "
+                f"pid={rec.get('pid')} module={rec.get('module')} "
+                f"argv={rec.get('argv')}")
     return violations
 
 

@@ -37,18 +37,21 @@ from godot_qa_toolkit.gutexec import (LegSpec, RunResult, Selection,
 # ---------------------------------------------------------------- fixtures
 
 def make_proj(tmp_path, scripts=("a", "b", "c"), subdir="unit",
-              gutconfig=None):
+              gutconfig=None, files=None):
     """替身工程：addons/gut + tests/<subdir>/test_*.gd（无 project.godot
-    → 零配置导入引导与导入缓存门均不触发，快车道零引擎）。"""
+    → 零配置导入引导与导入缓存门均不触发，快车道零引擎）。
+
+    ``files`` 给定时按原文件名落盘（前缀/排除判据钉用），``scripts``
+    忽略。"""
     p = tmp_path / "proj"
     (p / "addons" / "gut").mkdir(parents=True)
     (p / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
                                                        encoding="utf-8")
     t = p / "tests" / subdir
     t.mkdir(parents=True)
-    for name in scripts:
-        (t / f"test_{name}.gd").write_text(f"# test {name}\n",
-                                           encoding="utf-8")
+    for name in (files if files is not None else
+                 (f"test_{s}.gd" for s in scripts)):
+        (t / name).write_text(f"# {name}\n", encoding="utf-8")
     if gutconfig is not None:
         (p / ".gutconfig.json").write_text(json.dumps(gutconfig),
                                            encoding="utf-8")
@@ -411,6 +414,152 @@ class TestSpec002Envelope:
             assert spawn["channel"] == "resident"
             assert spawn["kind"] == "session"
             assert spawn["boot_s"] == 0.5
+
+
+# ------------------------------------------ 返修：枚举判据（§SPEC-002 ①）
+
+def _write_scope_rules(proj, excluded_dirs):
+    """`.gqt-scope.json`：tests.exclude 的 dir 条目真正生效（排除即最终
+    判定，与 recipe 的 gut_face 减除同语义）。"""
+    (proj / "src").mkdir(exist_ok=True)
+    (proj / ".gqt-scope.json").write_text(json.dumps({
+        "production": {"include": [{"kind": "dir", "value": "src"}]},
+        "tests": {"exclude": [{"kind": "dir", "value": d, "reason": "r"}
+                              for d in excluded_dirs]},
+    }), encoding="utf-8")
+
+
+class TestSpec002ReworkEnumeration:
+    """枚举判据复用既有 GUT 选面单源（前缀 + 递归 + 排除目录）——枚举
+    出来的清单 = GUT 对同一选面会收集的清单（mock/helper 不进面）。"""
+
+    def test_enumeration_applies_test_prefix(self, tmp_path, fakes):
+        # 缺省前缀 test_：helper/mock 不进面（KOL 实测 318 个 .gd 里
+        # 304 个带前缀，其余 14 个是 mock/helper）。
+        proj = make_proj(tmp_path, files=("test_a.gd", "helper.gd",
+                                          "mock_b.gd"))
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 0
+        assert out["summary"]["plan"]["shards"][0]["scripts"] == \
+            ["res://tests/unit/test_a.gd"]
+
+    def test_enumeration_honors_configured_prefix(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, files=("spec_x.gd", "test_y.gd"),
+                         gutconfig={"prefix": "spec_"})
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 0
+        assert out["summary"]["plan"]["shards"][0]["scripts"] == \
+            ["res://tests/unit/spec_x.gd"]
+
+    def test_enumeration_honors_tests_exclude_dir(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, files=("test_a.gd",))
+        perf = proj / "tests" / "perf"
+        perf.mkdir()
+        (perf / "test_p.gd").write_text("# p\n", encoding="utf-8")
+        _write_scope_rules(proj, ["tests/perf"])
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/,res://tests/perf/"))
+        assert rc == 0
+        assert out["summary"]["plan"]["shards"][0]["scripts"] == \
+            ["res://tests/unit/test_a.gd"]
+
+    def test_excluded_dir_face_is_empty_selection(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, files=("test_a.gd",))
+        perf = proj / "tests" / "perf"
+        perf.mkdir()
+        (perf / "test_p.gd").write_text("# p\n", encoding="utf-8")
+        _write_scope_rules(proj, ["tests/perf"])
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/perf/"))
+        assert rc == 1
+        assert out["ok"] is False
+        assert "error" in out["summary"]
+
+
+# -------------------------------------- 返修：冷通道可表达性（目标 2 ③）
+
+class TestSpec001ColdExpressibility:
+    def test_single_script_outside_tests_routes_resident(self, tmp_path,
+                                                         fakes):
+        # 冷通道单脚本面按 -gdir=res://tests/ + -gselect 词干选取——
+        # res://tests/ 之外的 .gd 冷通道表达不了（会误报零测试）→
+        # 常驻 add_script 精确面。
+        proj = make_proj(tmp_path, scripts=("a",))
+        spec = proj / "spec" / "helpers"
+        spec.mkdir(parents=True)
+        (spec / "test_x.gd").write_text("# x\n", encoding="utf-8")
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://spec/helpers/test_x.gd"))
+        assert rc == 0
+        assert out["summary"]["shards"][0]["channel"] == "resident"
+        assert out["summary"]["plan"]["shards"][0]["scripts"] == \
+            ["res://spec/helpers/test_x.gd"]
+
+    def test_single_script_inside_tests_stays_cold(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a",))
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 0
+        assert out["summary"]["shards"][0]["channel"] == "cold"
+
+    def test_non_prefix_script_face_routes_resident(self, tmp_path, fakes):
+        # 前缀不匹配的脚本冷通道收集不到（GUT 按 -gprefix 过滤收集）→
+        # 常驻 add_script 精确面。
+        proj = make_proj(tmp_path, files=("helper.gd",))
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/helper.gd"))
+        assert rc == 0
+        assert out["summary"]["shards"][0]["channel"] == "resident"
+
+
+# ---------------------------------- 返修：校验顺序与原因码（目标 2 ①②）
+
+class TestSpec001ReworkOrderAndReasons:
+    def test_selection_validation_precedes_import_bootstrap(self, tmp_path,
+                                                            monkeypatch):
+        # 选面不合法时不得先跑一次导入（--tests 校验排在导入引导之前）。
+        import godot_qa_toolkit.projectroot as projectroot
+
+        calls = []
+        monkeypatch.setattr(
+            projectroot, "ensure_import_cache",
+            lambda *a, **k: calls.append(a))
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
+                                                               encoding="utf-8")
+        (proj / "project.godot").write_text("config_version=5\n",
+                                            encoding="utf-8")
+        rc, out = _run(_argv(proj, "--tests", "/outside/root.gd"))
+        assert rc == 1
+        assert out["ok"] is False
+        assert calls == []  # 导入引导未被触发
+
+    def test_shard_gut_missing_reason_named(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            FileNotFoundError(
+                "GUT runner not found: /p/addons/gut/gut_cmdln.gd")]
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 1
+        assert out["summary"]["shards"][0]["reason"] == "gut_missing"
+
+    def test_shard_engine_spawn_failure_reason_named(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            FileNotFoundError("godot: No such file or directory")]
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 1
+        assert out["summary"]["shards"][0]["reason"] == "engine_unavailable"
+
+    def test_shard_generic_runtime_error_not_boot_reason(self, tmp_path,
+                                                          fakes):
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            RuntimeError("leg 0 response timeout after 600s")]
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 1
+        assert out["summary"]["shards"][0]["reason"] == "run_error"
 
 
 # ------------------------------------------------------- §SPEC-004 失败形态

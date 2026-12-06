@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 
 
@@ -46,8 +47,11 @@ def _emit(doc: dict) -> None:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(doc, ensure_ascii=False,
                                 separators=(",", ":")) + "\n")
-    except OSError:
-        pass  # 账本写失败不得改变拉起行为
+    except OSError as e:
+        # 写失败不得改变拉起行为；stderr 点名不静默（静默会把 G6 假违规
+        # 的真因盖住——SEE-1705 Code Review LOW）。
+        print(f"gqt: G6 launch ledger write failed ({path}): {e}",
+              file=sys.stderr)
 
 
 def begin(argv: list) -> "dict | None":

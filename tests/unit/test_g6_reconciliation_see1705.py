@@ -78,6 +78,24 @@ def test_reconcile_launch_failure_attempt_exempt():
     assert reconcile_g6([], unified) == []
 
 
+def test_reconcile_same_argv_launches_match_by_count_not_dedupe():
+    # 同 (pid, argv) 的多次拉起（逐 mutant 同面 beacon 腿）按计数匹配：
+    # 三条同面腿对三条引擎账 → 零违规；少一条引擎账 → 恰一条统一层违规
+    shim = "/tmp/gate/godot-accounting-sa"
+    argv = [shim, "--headless", "--path", "/p", "-s", "res://b.gd"]
+    unified = []
+    for i in range(3):
+        unified.append(_attempt(pid=20000, argv=argv, id_=f"1-{i}"))
+        unified.append(_result(id_=f"1-{i}"))
+    engine = ["\t".join(["1700000000000000000", "30001", "20000",
+                          "/tmp/runroot",
+                          " ".join(argv[1:])]) for _ in range(3)]
+    assert reconcile_g6(engine, unified) == []
+    assert len(reconcile_g6(engine[:2], unified)) == 1
+    assert "unified-layer launch without engine account" in \
+        reconcile_g6(engine[:2], unified)[0]
+
+
 def test_reconcile_timeout_launch_counts_as_launched():
     unified = [_attempt(pid=20000), _result(launched=True)]
     assert reconcile_g6([ENGINE_RECORD], unified) == []

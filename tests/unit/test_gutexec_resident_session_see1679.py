@@ -335,6 +335,13 @@ class TestFailLoudChain:
             s.run(_request(slot_ws, raw_gut_args=("-gdir=res://tests/",)))
         assert "raw_gut_args" in str(ei.value)
         assert "cold channel" in str(ei.value)
+        # 空元组也是「非 None」的原样形态：拒绝判据是 is not None，
+        # 真值判断会把空参数通道漏成缺省选面（QA P2 反例钉）。
+        s2 = open_session(slot_ws)
+        with pytest.raises(ResidentUnsupportedRequestError) as ei2:
+            s2.run(_request(slot_ws, raw_gut_args=()))
+        assert "raw_gut_args" in str(ei2.value)
+        assert "cold channel" in str(ei2.value)
         assert FakePopen.instances == [], "拒绝路径必须零拉起"
 
     def test_instrumented_checked_before_workspace(self, slot_ws, tmp_path,

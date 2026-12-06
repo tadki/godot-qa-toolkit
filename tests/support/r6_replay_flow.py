@@ -110,24 +110,27 @@ class CaseEnv:
     快车道与驱动脚本共用同一保护。
 
     §SPEC-028（M5 hardener）：隔离目录建齐（home/tmp/xdg 三族）——
-    此前只设 env 不建目录，隔离只在子进程层成立。**已披露残留（本轮
-    实证）**：进程内 tempfile 跟随进程级缓存而非本 env（tempfile 首调
-    后缓存不再随 env 变化），且把缓存重算到本 env 会改变产品调用序
-    ——case_d 回放从 51 条接缝条目掉到 25 条（全消费守卫实证），录制
-    件按缓存回落行为冻结、重录不在本轮范围——故进程内残留维持披露，
-    子进程层（引擎腿）由目录建齐补全。"""
+    此前只设 env 不建目录，隔离只在子进程层成立。
+    SEE-1705 收口二（§SPEC-005④）：进程内 tempfile 跟随隔离的 TMPDIR
+    （进入时把 tempfile 进程级缓存指到隔离 tmp，退出复原到进入前值）；
+    录制与回放两侧同行为（原「已披露残留」的缓存回落差异随本轮重录
+    闭合）。"""
 
     def __init__(self, home_root: Path, godot_bin: str | None):
         self._home = home_root
         self._godot = godot_bin
         self._snapshot: dict | None = None
+        self._tempfile_prev = None
 
     def _set(self, key: str, value: str) -> None:
         os.environ[key] = value
 
     def __enter__(self):
+        import tempfile as _tempfile
+
         # 全量快照（G5 探针口径）：退出时 os.environ 精确回到进入前
         self._snapshot = dict(os.environ)
+        self._tempfile_prev = _tempfile.tempdir
         for key, value in CASE_ENV_KEYS.items():
             self._set(key, value)
         self._set("GQT_AUTO_IMPORT", "0")
@@ -141,6 +144,7 @@ class CaseEnv:
         self._set("TMPDIR", str(self._home / "tmp"))
         if self._godot:
             self._set("GQT_GODOT_BIN", self._godot)
+        _tempfile.tempdir = str(self._home / "tmp")
         return self
 
     def __exit__(self, *exc):
@@ -148,6 +152,9 @@ class CaseEnv:
             os.environ.clear()
             os.environ.update(self._snapshot)
             self._snapshot = None
+        import tempfile as _tempfile
+
+        _tempfile.tempdir = self._tempfile_prev
         return False
 
 

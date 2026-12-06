@@ -93,12 +93,22 @@ class FakeSession:
 
 
 class FakeLegs:
-    """run_legs 替身：记录 (workspace, selection, legs, kw)，按调用次序
-    弹出脚本化结果（None / 耗尽 → 缺省绿结果）。"""
+    """run_legs 替身：记录 (workspace, selection, legs, kw)，派发脚本化结果。
+
+    派发语义（两种）：
+
+    - ``results`` 是 **list** → 按调用次序弹出（单片场景用；多片场景下
+      调用次序由线程调度决定，故多片用例不得用 list）；
+    - ``results`` 是 **dict** → 按腿标签取（``legs[0].label``，形如
+      ``shard-<i>``），缺席键 → 缺省绿结果。
+
+    多片用例一律用 dict 键控：结果与分片**确定绑定**，不依赖线程调度
+    次序（CI 上 ``--jobs 2`` 的两个片谁先取到脚本化结果本无保证）。
+    """
 
     def __init__(self):
         self.calls = []
-        self.results = []          # 按调用次序弹出的 RunResult / 异常
+        self.results = []          # list（次序语义）或 dict（腿标签键控语义）
         self.default = lambda ws, sel, legs: RunResult(
             status="passed", rc=0, tail="", transport="resident",
             source="structured", tests_ran=1, pass_count=1, fail_count=0)
@@ -107,10 +117,18 @@ class FakeLegs:
         return type("L", (), {"legs": [r], "transports": [r.transport],
                               "gate_events": []})()
 
+    def _scripted(self, legs):
+        """取本腿的脚本化结果（dict 按腿标签键控；list 按调用次序）。"""
+        results = self.results
+        if isinstance(results, dict):
+            label = getattr(legs[0], "label", None) if legs else None
+            return results.get(label)
+        return results.pop(0) if results else None
+
     def __call__(self, workspace, selection, legs, **kw):
         self.calls.append({"workspace": workspace, "selection": selection,
                            "legs": legs, "kw": kw})
-        r = self.results.pop(0) if self.results else None
+        r = self._scripted(legs)
         if isinstance(r, Exception):
             raise r
         if r is None:
@@ -427,13 +445,14 @@ class TestSpec002Envelope:
     def test_shard_record_surfaces_pending_count(self, tmp_path, fakes):
         # 常驻片的测试级 pending 档（GUT 汇总口径的差额来源）随分片记录披露。
         proj = make_proj(tmp_path, scripts=("a", "b"))
-        fakes["legs"].results = [
-            RunResult(status="passed", rc=0, tail="", transport="resident",
-                      source="structured", tests_ran=10, pass_count=9,
-                      fail_count=0,
-                      evidence={"test_counts": {"ran": 10, "pass": 9,
-                                                "fail": 0, "pending": 1}}),
-            None]
+        # 键控（按腿标签）：结果与分片确定绑定，不依赖线程调度次序
+        fakes["legs"].results = {
+            "shard-0": RunResult(
+                status="passed", rc=0, tail="", transport="resident",
+                source="structured", tests_ran=10, pass_count=9,
+                fail_count=0,
+                evidence={"test_counts": {"ran": 10, "pass": 9,
+                                          "fail": 0, "pending": 1}})}
         rc, out = _run(_argv(proj, "--jobs", "2"))
         assert rc == 0
         assert out["summary"]["shards"][0]["pending_count"] == 1
@@ -637,13 +656,13 @@ class TestSpec004FailureShapes:
     def test_one_shard_failure_others_still_disclosed(self, tmp_path,
                                                       fakes):
         proj = make_proj(tmp_path, scripts=("a", "b", "c"))
-        fakes["legs"].results = [
-            RunResult(status="failed", rc=1, tail="", transport="resident",
-                      source="structured", tests_ran=2, pass_count=1,
-                      fail_count=1,
-                      failing_pairs=[("res://tests/unit/test_a.gd",
-                                      "test_x")]),
-            None, None]
+        # 键控（按腿标签）：失败片固定是 shard-0，其余片缺省绿
+        fakes["legs"].results = {
+            "shard-0": RunResult(
+                status="failed", rc=1, tail="", transport="resident",
+                source="structured", tests_ran=2, pass_count=1,
+                fail_count=1,
+                failing_pairs=[("res://tests/unit/test_a.gd", "test_x")])}
         rc, out = _run(_argv(proj, "--jobs", "3"))
         assert rc == 1
         assert out["ok"] is False
@@ -663,9 +682,9 @@ class TestSpec004FailureShapes:
 
     def test_shard_spawn_exception_named_run_error(self, tmp_path, fakes):
         proj = make_proj(tmp_path, scripts=("a", "b"))
-        fakes["legs"].results = [
-            RuntimeError("worker exited before boot (rc=1)"),
-            None]
+        # 键控（按腿标签）：异常固定落在 shard-0，不受调度次序影响
+        fakes["legs"].results = {
+            "shard-0": RuntimeError("worker exited before boot (rc=1)")}
         rc, out = _run(_argv(proj, "--jobs", "2"))
         assert rc == 1
         assert out["ok"] is False

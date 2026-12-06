@@ -178,3 +178,55 @@ def test_other_fatal_still_run_error(tmp_path):
     assert result.rc == 1
     assert result.evidence["timeout"] is False
     assert result.evidence["timeout_kind"] is None
+
+
+# -------------------- 硬化补充钉（§SPEC-009 变异对照，只增断言）
+
+def test_projection_prefers_test_level_fail_count(tmp_path):
+    """测试级 fail_count 与断言级 fail_count 不同值时，投影取测试级；
+    断言级只在测试级缺席时回落（A3 变异点：删掉测试级优先会改变失败数）。"""
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          pass_count=321, fail_count=7, tests_ran=328,
+                          test_ran_count=322, test_pass_count=320,
+                          test_fail_count=2)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.fail_count == 2
+    assert result.pass_count == 320
+    assert result.tests_ran == 322
+
+
+def test_zero_test_uses_test_level_counts(tmp_path):
+    """零测试判定以测试级计数为准：测试级 tests_ran > 0（即使断言级计数
+    缺席、无执行账、无运行证据）→ 不是零测试片（C4 变异点：把测试级计数
+    从零测试判据里剔掉会把真实跑过的腿误判成 not_run）。"""
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    _stub_leg_view(session, executed=(), segment_lines=[])
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          test_ran_count=5, test_pass_count=5,
+                          test_fail_count=0)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.status == "passed"
+
+
+def test_leg_response_timeout_sets_timeout_flag(tmp_path, monkeypatch):
+    """会话等不到 resp（腿级响应超时）→ 返回的腿带 timeout=True，与其它
+    会话致命（哈希门失配 / 状态漂移）区分（B2 变异点：不置 timeout 会被
+    投影成 run_error）。"""
+    ws = _slot_workspace(tmp_path)
+    worker = WorkerSession(ws.slot_root, ws.project_root, ws.kind)
+    worker.dead = False
+    monkeypatch.setattr(worker, "start", lambda: None)
+    monkeypatch.setattr(worker, "_leg_request",
+                        lambda *a, **k: tmp_path / "resp.json")
+    monkeypatch.setattr(worker, "_await_resp", lambda *a, **k: None)
+    monkeypatch.setattr(worker, "_stop_engine", lambda: None)
+    leg = worker._run_leg_gated(
+        0, "", "", [], None, tests_scripts=None,
+        baseline_failures=None, skip_red_tests=None, allow_tests=None)
+    assert leg.fatal is True
+    assert leg.timeout is True

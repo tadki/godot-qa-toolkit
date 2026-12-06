@@ -117,3 +117,14 @@ def test_launch_failure_classification_unchanged(tmp_path, monkeypatch):
             "file not found\n")
     result = _run_once(proj, monkeypatch, blob, returncode=1)
     assert result.status == "launch_error"
+
+
+def test_ansi_test_line_without_fate_token_is_passed(tmp_path, monkeypatch):
+    """运行证据也先剥 ANSI：只有 ANSI 前缀的 test 行、没有 ``[Passed]`` 类
+    fate token 的真实冷腿 → passed（D1 变异点：has_run_evidence 不剥色时，
+    行首被颜色前缀挡住，真实跑过的面会误判成 not_run）。"""
+    proj = _project(tmp_path)
+    blob = (f"{ANSI}res://tests/unit/test_fast.gd\n"
+            f"{ANSI}* test_fast\n")
+    result = _run_once(proj, monkeypatch, blob)
+    assert result.status == "passed"

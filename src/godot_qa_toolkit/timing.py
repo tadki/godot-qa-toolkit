@@ -131,7 +131,7 @@ def project_relative(project_root: str, file_path: str) -> str:
 def binary_kind_tag(binary_kind: str | None = None) -> str:
     """key 二进制成分（§SPEC-012 发现二）：None 时按目标二进制实时解析。"""
     if binary_kind is None:
-        from .mutation.inject import detect_binary_kind
+        from .gutexec.engine import detect_binary_kind
         binary_kind = detect_binary_kind()
     return binary_kind
 

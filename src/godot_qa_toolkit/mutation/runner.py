@@ -44,11 +44,17 @@ from .ops import (  # noqa: F401
     mk_guard_not,
 )
 
-from .inject import (forget_temp, godot_command,
-                     detect_binary_kind,
-                     godot_project_path as _unified_godot_project_path,
-                     IsolationProvisionError,
-                     make_user_dir, mutant_env, register_temp, spawn_godot)
+from ..gutexec.engine import (
+    forget_temp,
+    godot_command,
+    detect_binary_kind,
+    godot_project_path as _unified_godot_project_path,
+    IsolationProvisionError,
+    make_user_dir,
+    mutant_env,
+    register_temp,
+    spawn_godot,
+)
 from . import beacon
 from . import shadow
 from . import shadowpool
@@ -73,7 +79,7 @@ from .reporting import (
     _mutation_report,
     _valid_mutants,
     classify_worker_leg, line_text_of,)
-from .godot_gate import GlobalGodotGate
+from ..gutexec.engine import GlobalGodotGate
 from .diffengine import apply_timeout_streaks, make_entry, streak_for
 from .coverlink import selection_map_path
 from .planner import dry_run_estimate, plan_execution
@@ -110,7 +116,7 @@ from .runhelp import (  # noqa: F401
     adaptive_timeout_for,
 )
 from . import killbail
-from .gutrun import (  # noqa: F401,E402
+from ..gutexec.parse import (
     GUT_SCRIPT_RES_PATH,
     _GUT_RUN_EVIDENCE,
     _looks_like_godot_launch_failure,
@@ -394,7 +400,7 @@ def _godot_binary_precondition(project_root: str, godot_ok: bool,
     因「非原生 ELF」判不可用；binary kind（detect_binary_kind 同源）与
     godot_launch_issue 静态诊断只如实落 evidence，供 dry-run 读者区分
     原生二进制与 wrapper。"""
-    from .inject import detect_binary_kind, godot_launch_issue
+    from ..gutexec.engine import detect_binary_kind, godot_launch_issue
 
     _, issue = godot_launch_issue(str(project_root))
     kind = detect_binary_kind()
@@ -496,7 +502,7 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
                       if not (godot_dir / n).exists()]
     gut_cmdln = Path(project_root) / "addons" / "gut" / "gut_cmdln.gd"
     try:
-        from .inject import godot_command
+        from ..gutexec.engine import godot_command
         godot_bin = godot_command()
         godot_ok, godot_evidence = Path(godot_bin).is_file(), str(godot_bin)
     except Exception as e:  # noqa: BLE001 — 解析失败具名落块（只读探测）
@@ -522,7 +528,7 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
     # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
     from .truth_select import map_preview_state
-    from .prewarm_proof import _proof_paths
+    from ..gutexec._prewarm import _proof_paths
     _meta = _plan_meta(
         estimate["summary"]["execution_plan"], estimate["summary"],
         extra=derived_extra,
@@ -969,7 +975,7 @@ def _loop_baseline(workdir, path, project_root, tests_glob, timeout_s,
     # §SPEC-P2-R1-D2：红测试身份 = 脚本归属 + 测试名（裸名跨脚本删除是
     # D2 缺陷根因）。脚本限定集供跳过与同名列 kill 判定使用。
     global _BASELINE_RED_MAP
-    from .gutrun import parse_failures_with_scripts
+    from ..gutexec.parse import parse_failures_with_scripts
     qualified = parse_failures_with_scripts(baseline_tail)
     _BASELINE_RED_MAP = {(scr, name) for scr, name in qualified
                          if scr and scr != "*"}

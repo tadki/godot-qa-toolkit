@@ -112,7 +112,7 @@ def test_core_dry_run_rebuilds_plan_after_selection_disclosure(
     (root / "src_game" / "cell.gd").write_text(src, encoding="utf-8")
 
     spawn_calls = []
-    from godot_qa_toolkit.mutation import inject as inject_mod
+    from godot_qa_toolkit.gutexec import engine as inject_mod
     real_spawn = inject_mod.spawn_godot
 
     def counting_spawn(*a, **k):

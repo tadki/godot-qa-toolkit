@@ -147,7 +147,7 @@ def test_stdout_contract_frozen_against_011b87d(tmp_path: Path, monkeypatch):
     (proj / "tests" / "test_x.gd").write_text("extends Node\n")
     fx.write_map(proj, {"utils/calc.gd": ["test_x.gd::test_a"]})
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",

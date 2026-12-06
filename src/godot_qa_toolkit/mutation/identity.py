@@ -212,7 +212,7 @@ def identity_pack(project_root: str, binary_kind: str | None,
     scheme 参与下游漂移比对；解析权在 planning/core（首次解析即权威）。
     """
     if godot_bin is None:
-        from .inject import godot_command
+        from ..gutexec.engine import godot_command
         godot_bin = godot_command()
     return {
         "inject_scheme": INJECT_SCHEME,

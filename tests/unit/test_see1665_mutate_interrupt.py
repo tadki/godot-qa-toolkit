@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit.gherkin import mutate_runner
-from godot_qa_toolkit.gherkin.isolation import isolated_godot_env
+from godot_qa_toolkit.gutexec.engine import isolated_godot_env
 from godot_qa_toolkit.gherkin.mutate import Mutant
 
 IR_ORIGINAL = {

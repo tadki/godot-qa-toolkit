@@ -291,7 +291,7 @@ def _set_farm(slot: MutationSlot, decision: str, reason: str,
 def _farm_after_rebuild(slot: MutationSlot, project_root: str,
                         reason: str) -> None:
     """重建后同样做 proof 双绑定并披露——旧实现重建枝不回填 proof_binding。"""
-    from . import prewarm_proof
+    from ..gutexec import _prewarm as prewarm_proof
     ok, why = prewarm_proof.guard_baseline_root(slot.root, project_root)
     slot.freshness.append("proof-bound" if ok
                           else f"proof-drift-persists:{why}")
@@ -333,7 +333,7 @@ def _acquire_fresh(project_root: str, kind: str, targets: list[str],
               proof_binding="pending")
     # B2a §4.2：fresh 农场 proof-aware 制备——复制后重算双摘要，失配
     # 废弃重建一次（MUST_REBUILD；baseline 计数在复核通过前为 0）。
-    from . import prewarm_proof
+    from ..gutexec import _prewarm as prewarm_proof
 
     def _rebuild_once() -> None:
         nonlocal root, provision
@@ -431,7 +431,7 @@ def _proof_guard_or_rebuild(project_root: str, pool: dict, slot: MutationSlot,
                             gen: dict) -> None:
     """B2a §4.2：win64 warm 复用枝 proof 双绑定——失配整槽重建一次
     （既有歧义整槽重建纪律不变，本守卫只加不改）。"""
-    from . import prewarm_proof
+    from ..gutexec import _prewarm as prewarm_proof
 
     ok, reason = prewarm_proof.guard_baseline_root(slot.root, project_root)
     if not ok:
@@ -534,7 +534,7 @@ def _create_warm_slot(project_root: str, pool: dict, targets: list[str],
     slot.freshness.append(
         f"warm:created(linked={provision['linked']},"
         f"copied={provision['copied']})")
-    from . import prewarm_proof
+    from ..gutexec import _prewarm as prewarm_proof
 
     ok, reason = prewarm_proof.guard_baseline_root(slot.root, project_root)
     if not ok:

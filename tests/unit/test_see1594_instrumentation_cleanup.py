@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 import attribution_fixtures as fx
-import godot_qa_toolkit.mutation.inject as inject
+import godot_qa_toolkit.gutexec.engine as inject
 from godot_qa_toolkit.coverage.runner import run_coverage
 
 SRC = ("extends RefCounted\n\n"
@@ -35,7 +35,7 @@ def _proj(tmp_path):
 
 def _no_godot(monkeypatch):
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",

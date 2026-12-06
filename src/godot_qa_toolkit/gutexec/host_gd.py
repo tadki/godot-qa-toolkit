@@ -467,6 +467,26 @@ func _run_leg(req: Dictionary) -> void:
 			# SEE-1623 H1：0 收集（-gdir 不递归等形态）时 end_run 照常
 			# 发射、pass/fail 恒 0——必须以 ran 数区分「全绿」与「没跑」。
 			resp["tests_ran"] = int(gut.get_test_count())
+		# 测试级计数（SEE-1706 §SPEC-003 对拍口径）：与 GUT Run Summary 的
+		# Tests / Passing Tests / Failing Tests 同源——逐脚本的
+		# get_ran_test_count / get_passing_test_count /
+		# get_failing_test_count 求和（pending 单列，故 tests_ran 可能比
+		# pass+fail 大一个 pending/risky 档）。既有 pass / fail /
+		# tests_ran 的语义**逐位不变**（mutation 消费断言级字段），本段
+		# 只**新增**字段，不改任何既有值。
+		var t_ran := 0
+		var t_pass := 0
+		var t_fail := 0
+		var t_pending := 0
+		for s in gut.get_test_collector().scripts:
+			t_ran += int(s.get_ran_test_count())
+			t_pass += int(s.get_passing_test_count())
+			t_fail += int(s.get_failing_test_count())
+			t_pending += int(s.get_pending_count())
+		resp["test_ran_count"] = t_ran
+		resp["test_pass_count"] = t_pass
+		resp["test_fail_count"] = t_fail
+		resp["test_pending_count"] = t_pending
 		get_root().remove_child(gut)
 		gut.free()
 	resp["timings"]["gut_ms"] = Time.get_ticks_msec() - t_gut

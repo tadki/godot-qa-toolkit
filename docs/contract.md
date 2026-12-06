@@ -29,17 +29,18 @@ gqt <command> [args]           # console script（pyproject [project.scripts]）
 python -m godot_qa_toolkit.cli <command> [args]      # 等价入口
 ```
 
-**四个一级入口（SEE-1583，v0.3.0 起）**：
+**五个一级入口（SEE-1583 v0.3.0 起为四入口；SEE-1706 M8 起新增 `gut`）**：
 
 ```text
 gqt
 ├─ gherkin compile / run / mutate
 ├─ mutation
 ├─ measure suite / scope / run / diagnose / map-update / coverage / complexity / arch / parity / registry-diff / risk
+├─ gut run
 └─ doctor
 ```
 
-改名映射（无兼容）：`accept` → `gherkin`；`canonical` → `measure run`；`canonical-diagnose` → `measure diagnose`；`recipe` → `measure suite`；`attr-update` → `measure map-update`；`registry diff`（子命令组）→ `measure registry-diff`（扁平化，清理后除 `gherkin` 三叶子外无三级命令）；`mutation` / `doctor` 保留原名；`complexity` / `coverage` / `arch` / `parity` / `risk` 归入 `measure`。**旧一级入口全部删除，调用即 exit 2（argparse invalid choice，stdout 无 JSON）；不保留别名、argv 重写、隐藏 parser 或弃用警告。** stdout `tool` 值同步为 `gherkin` / `mutation` / `measure.<leaf>`；版本化标识同步为 `measurement-suite/3` 与 `measurement-report/3`。attribution 当前 schema 为 `test-attribution/7`（行级主真值 + 逐测试 verdict 表，SEE-1631 起；此前为 `/6`）；旧 schema 产物一次性失效，无迁移无脏合并。
+改名映射（无兼容）：`accept` → `gherkin`；`canonical` → `measure run`；`canonical-diagnose` → `measure diagnose`；`recipe` → `measure suite`；`attr-update` → `measure map-update`；`registry diff`（子命令组）→ `measure registry-diff`（扁平化，清理后除 `gherkin` 三叶子外无三级命令）；`mutation` / `doctor` 保留原名；`complexity` / `coverage` / `arch` / `parity` / `risk` 归入 `measure`。**旧一级入口全部删除，调用即 exit 2（argparse invalid choice，stdout 无 JSON）；不保留别名、argv 重写、隐藏 parser 或弃用警告。** stdout `tool` 值同步为 `gherkin` / `mutation` / `measure.<leaf>` / `gut.run`（新增一级入口 `gut` 的 `tool` 值恒为 `gut.run`，见 §4.6）；版本化标识同步为 `measurement-suite/3` 与 `measurement-report/3`。attribution 当前 schema 为 `test-attribution/7`（行级主真值 + 逐测试 verdict 表，SEE-1631 起；此前为 `/6`）；旧 schema 产物一次性失效，无迁移无脏合并。
 
 ## 3. 统一输出 JSON 契约
 
@@ -49,14 +50,14 @@ gqt
 
 ```json
 {
-  "tool": "<gherkin|mutation|measure.<leaf>>",
+  "tool": "<gherkin|mutation|measure.<leaf>|gut.run>",
   "ok": true,
   "summary": { },
   "failures": [ ]
 }
 ```
 
-- `tool`：命令路径（`gherkin` / `mutation` / `measure.<leaf>`，如 `measure.coverage`；`doctor` 例外见上），恒定。
+- `tool`：命令路径（`gherkin` / `mutation` / `measure.<leaf>`，如 `measure.coverage`；新增一级入口 `gut` 的 `tool` 恒为 `gut.run`，见 §4.6；`doctor` 例外见上），恒定。
 - `ok`：机器判定总结论（P0' 原则——结论确定可判，工具内不做启发式打分）。
 - `summary`：各工具专属度量（见 §4），结构随工具不同。
 - `failures`：失败明细数组，`ok=true` 时为 `[]`。每项至少含 `reason` 字符串。**killed verdict 永不进 failures**（含差分复用重建的记录——与常规路径同一过滤，见 mutation 差分条）。`measure scope` 的三种形态均带本键（SEE-1666 补齐）：成功为 `[]`，失败明细在 `failures[].reason`，与 `summary.error` 同文案。
@@ -67,6 +68,7 @@ gqt
 |---|---|---|
 | complexity | `config`、`warnings` | 生效阈值 `{warn_complexity, max_complexity}`；仅告警项（不进 failures） |
 | mutation | `jobs`、`results`（仅多文件信封）、`stage_timings`、`stage_reconciliation`、`rss_peak_mb`、`disk_delta_bytes`、`knobs` | 见 §4.3「测量仪表」条；测量字段只加不改。单文件恒为 flat 契约（含显式 `--jobs 1` 与 `--jobs > 1`），信封键投影进 `summary`；`results[]` 只属于多文件编排层。dry-run 零测量字段 |
+| gut.run | 无额外顶层字段 | 全部度量在 `summary`：`selection` / `plan` / `concurrency` / `totals` / `shards` / `spawns`，见 §4.6 |
 
 错误兜底：stdout 无 JSON（JSON 解析失败）= 工具实现 bug 或进程级崩溃，消费方按「不可信」处理，而非按 fail。
 
@@ -297,13 +299,30 @@ PYTHONPATH=src python -m godot_qa_toolkit.cli mutation <file>.gd --project-root 
   3. **不需要重跑**的情况：同一检出里 HEAD 普通前进（提交、pull、rebase 合并、repo-sync 把远端 master 同步进主检出）——editable 安装读的就是当前树的源码，`gitlink_head` 只是该树 HEAD 的记录，HEAD 变化本身不要求重装。
 - 错配处置：按 `fix_hint` 在目标检出根重跑 `scripts/install.sh`，不要手改 site-packages。
 
+### 4.6 `gqt gut run --project-root <root> [--tests DIR_OR_GD ...] [--jobs N] [--timeout S] [--godot-bin <path>]`（SEE-1706 M8）
+
+一级入口 `gut` 下只有 `run`；`tool` 恒为 `gut.run`，信封仍是四键（`{tool, ok, summary, failures}`）。它是在统一执行入口（叶包 `gutexec`）外包出的第一个「跑 GUT 真机」的命令，默认按脚本分片并行；`gut.run` 是 `run_legs` 与 `open_session` 在 `src/` 里的第一个消费者。实现见 `gutrun.py`，执行层接口见 [runbook/gut.md](runbook/gut.md)。
+
+- **选面（`--tests`）**：可重复、可用逗号分隔；接受 `res://` 路径或项目内文件系统路径，条目须是目录或 `.gd` 脚本。省略 `--tests` = **full 审计面**（`res://tests/` 递归）。面形态 `full` / `dir` / `script` / `scripts` 在 `summary.selection.face` 披露；`summary.selection.tests` 是归一条目，`summary.selection.recursion` 为 full 恒 `true`、显式目录随项目 `.gutconfig.json#include_subdirs`、单脚本/多脚本为 `null`。项目根之外的条目具名拒绝（exit 1，见下）。
+- **枚举判据单源**：脚本清单复用既有 GUT 选面判据（`gutexec.face`，自 `measurement.classify` 零行为搬移）——文件名前缀匹配（`.gutconfig.json` 的 `prefix`，缺省 `test_`）、递归规则（full 面恒递归；显式目录随 `include_subdirs`）、`tests.exclude` 排除目录。**不读 `suffix`**（与既有 `measurement.classify` 判据一致）。mock/helper 之类非测试脚本不进面；枚举与引擎实际收集的等价性由真机对拍背书。
+- **分片计划**：脚本排序后均衡切 `min(jobs, 脚本数)` 片，每脚本恰好落在一片、并集等于选面；计划在 `summary.plan.shards[]`（`{shard, scripts}`）确定披露。`--jobs` 省略取 `max(2, cpu//2)`（与并发闸容量同源公式，`summary.plan.jobs_requested` 如实为 `null`）；`--jobs 1` 是单片串行；`--jobs < 1` 是用例错（exit 2，stdout 无 JSON）。片数在 `summary.concurrency.shard_count`，闸容量在 `summary.concurrency.gate_capacity`。
+- **冷/常驻通道路由**：只有**一片**且冷通道可表达该选面（full / 显式目录 / `res://tests/` 内且前缀匹配的单脚本）时走**冷通道**——真实根工作区 + 一次性隔离 `user://`，argv 与原生 `gut_cmdln` 直跑同形（`summary.shards[].channel = "cold"`，对拍锚）。其余每片各建一个影子槽并开常驻会话（`summary.shards[].channel = "resident"`）。多脚本精确面只有常驻能表达，冷通道遇多脚本会具名拒绝；通道与原因逐片披露，不静默换道。
+- **执行与隔离**：每片经统一入口 `gutexec.run_legs` 执行（常驻片注入 `open_session` 的会话，冷片一次进程）。冷腿一次性 `HOME` / `XDG_*` / `TMPDIR`；常驻会话自带 per-process `user://` 隔离。引擎并发峰值由跨进程闸钳制，不超过闸容量。片结束（正常、超时、异常、SIGINT/SIGTERM）停引擎并回收槽与一次性目录。
+- **`summary` 键**：`selection` / `plan` / `concurrency` / `totals` / `shards` / `spawns`。
+  - `totals`：`tests_ran` / `pass_count` / `fail_count` 为逐片权威计数之和；无任何权威源的片缺席，总计相应为 `null`（不猜）。
+  - `shards[]`：`shard`、`scripts`、`channel`、`status`、`reason`、`tests_ran`、`pass_count`、`fail_count`、`elapsed_s`、`executed_scripts`（引擎实际执行的脚本，排序）、`pending_count`（常驻测试级字段在场时披露，冷腿缺席）；常驻片另带 `boot_s`。`status` ∈ `passed` / `failed` / `timeout` / `launch_error` / `not_run` / `run_error`；`reason` ∈ `ok` / `tests_failed` / `timeout` / `launch_error` / `no_tests_ran` / `run_error`，片内异常转具名原因码（如 `engine_unavailable` / `gut_missing` / `selection_invalid` / `slot_provision_failed` / `cold_selection_unsupported` / `session_boot_failed`）。
+  - `spawns[]`：`{shard, channel, kind: process|session, elapsed_s}`；常驻片另带 `boot_s`，片内异常时带 `error: <原因码>`。
+- **`failures[]` 形态**：`ok=true` 时 `[]`。`failed` 片逐条带片号 + 脚本 + 用例名（`{shard, script, test}`）；运行流的通配归属（`*`）在具体脚本归属在场时让位，同名去重；无任何归属时回退 `{shard, reason: "tests_failed"}`。`timeout` / `launch_error` / `not_run` / `run_error` 片给 `{shard, reason, detail?}`（`detail` 为 tail，截 400 字）。片内异常给 `{shard, reason: <原因码>, detail}`。
+- **退出码**：全部片 `passed` → 0。任一测试失败 / 超时 / 拉起失败 / 零测试片（`not_run`）/ 引擎或 GUT 或项目根不可用 / 空选面 / 选面条目非法或越界 / 被 SIGINT 中断 → 1（具名 JSON，零 traceback）。用法错（`--jobs` < 1、`gqt gut` 不带子命令、未知旗标、缺 `--project-root`）→ 2（stdout 无 JSON）。引擎原始输出不进 stdout。
+- **不污染**：每条腿跑在隔离 `user://` 下，真实用户目录零写入；真实项目树只在 §6 白名单内写入（影子槽）。冷腿直接在项目根上跑引擎与手动 `gut_cmdln` 一致；槽的硬链接语义见 §6。
+
 ## 5. exit code 语义
 
 | exit | 语义 | 触发 |
 |---|---|---|
 | 0 | 判定通过（`ok=true`） | 任意子命令 |
-| 1 | 判定失败（`ok=false`，stdout 有 JSON） | verdict fail / run_error 中止 / 目标文件或 GUT runner 不存在 / 输出路径写失败 / 外部 JSON 输入非法（后两类见 §3「运行期失败信封」） |
-| 2 | 用法/装载错误，**stdout 无 JSON** | argparse 参数错误；`doctor` 的 `mismatch` / `not_installed`（自检 JSON 打 stderr、stdout 恒空） |
+| 1 | 判定失败（`ok=false`，stdout 有 JSON） | verdict fail / run_error 中止 / 目标文件或 GUT runner 不存在 / 输出路径写失败 / 外部 JSON 输入非法（后两类见 §3「运行期失败信封」）；`gqt gut run` 另含：任一测试失败 / 超时 / 拉起失败 / 零测试片（`not_run`）/ 空选面 / 选面条目非法或越界 / 引擎或 GUT 或项目根不可用 / 被 SIGINT 中断（见 §4.6） |
+| 2 | 用法/装载错误，**stdout 无 JSON** | argparse 参数错误（含 `gqt gut` 不带子命令、`gut run --jobs < 1`、缺 `--project-root`、未知旗标）；`doctor` 的 `mismatch` / `not_installed`（自检 JSON 打 stderr、stdout 恒空） |
 
 约定：exit 2 是「调用方自己错了」，exit 1 是「被测对象判为失败」。消费方自动化只应区分 0 与非 0，并解析 stdout JSON 细分 1 的形态。
 
@@ -316,6 +335,8 @@ PYTHONPATH=src python -m godot_qa_toolkit.cli mutation <file>.gd --project-root 
 - **生成类持久写入档（SEE-1426，Owner 批准的 §6 首次扩张；SEE-1624 补齐私有/临时面；SEE-1665 清理范围与原子化收口）**：positional `gqt gherkin compile --write` 可写 `<root>/gherkin/ir/` 与 `<root>/gherkin/generated/` 两目录（gitignored 一次性产物；写入 opt-in，`summary.wrote` 逐文件披露；写入前置校验 `<root>/addons/gut/gut_cmdln.gd` 在场）。**清理范围（SEE-1665 §SPEC-001）**：默认 clean 只删除能按内容标识确认归属的**顶层**产物——ir 下带 `ops_version` 标识的 JSON、generated 下带 `# generated by gqt gherkin compile` 生成头的文件（`test_*.gd`/`gherkin_worker.gd`）、可解析 manifest；归属看内容不看文件名，带同样标识的调用方顶层文件同样清理并在 `summary.clean.removed` 具名披露，无归属标识的调用方文件与嵌套目录零触碰并在 `summary.clean.kept_unowned` 具名披露；工具自有待运行套件（`.gqt-run-*` 归属标记）保留并在 `summary.clean.kept_owned_suites` 披露（不静默清掉）；完整输出契约见 §4.2a。**写入原子性（§SPEC-002）**：逐目录可写性探测先行——任一不可写即具名 `ok=false`、上一次产物逐字节不变（`先清空再生成` 退役）；写入经临时文件 + `os.replace`，失败按快照回滚；成功后才执行陈旧产物删除。`--keys` 始终写盘：缺省创建 `<root>/gherkin/generated/.gqt-run-<uuid>/{ir,generated}`；显式 `--out-dir` 则写 `<out-dir>/{ir,generated}`，必须位于项目内，非空 caller-owned 目录具名拒绝且绝不清空/删除。**迁移/变异临时面（SEE-1665）**：batch 变异通道每轮写 `<root>/.qa-cache/gqt-gherkin-mutate-<pid>-<token>/mutant_<n>.json` 临时副本，经环境变量 `GQT_GHERKIN_IR_OVERRIDE` 投喂生成的 GUT 进程（磁盘 IR 全程零改写——被 SIGTERM/SIGKILL 终止不留变异态；**该变量默认剥离、仅 mutate 显式投喂**：`isolated_godot_env()` 从父环境剥离它，普通 `gherkin run` / 私有套件 / validator / measure gherkin 臂不受父环境影响，三件哈希绑定不可被环境变量绕过）；resident worker 另写每轮独立的 `<root>/.qa-cache/gqt-gherkin-worker-<uuid>/`，退出及配置/启动失败均回收。**启动清扫只覆盖 pid 标记的两处**：batch 变异 scratch `gqt-gherkin-mutate-<pid>-<token>` 由同一项目下次 `gherkin mutate` 启动时清扫；Godot 隔离根 `gqt-godot-iso-<pid>-<token>` 由 gherkin 管线下次拉起 Godot 时清扫（`gherkin run` / `mutate` / validator / 私有套件执行，含 measure 的 gherkin 臂），只扫当前进程的系统临时目录。两者都只回收 pid 已死的条目，pid 仍活的并发进程条目不动。`--worker` 通道的 `gqt-gherkin-worker-<uuid>/` 不带 pid 标记、不在清扫范围，被外部终止后会滞留（既有行为）。真实 Godot 的隔离根仅落系统临时目录 `gqt-godot-iso-<pid>-<token>`，进程上下文退出即销毁，不写入交付树或真实用户目录。
 - timeout 语义：单次 GUT 全套测试的 wall-clock 上限（`--timeout` 默认 600s，SEE-1606 P1；`BUDGET_CAP_S` 同值）；cold 源下被测项目基线超过 timeout 时 mutation 返回 run_error 中止（数据不可信优于慢数据；map 源没有基线运行）。SEE-1312 起 mutation per-mutant 上限自适应 = max(显式 timeout, baseline 实测耗时 × F)（SEE-1420 起 F 可由 `--timeout-factor` 覆盖，默认 2.0 不变；只放大不收紧，`summary.adaptive_timeout_s` 可查；map 源基线快照 elapsed=0，上限即显式 timeout）。SEE-1400 起全部 godot 子进程（mutation baseline/per-mutant 与 coverage）经跨进程 flock 槽位闸（容量 env `GQT_GLOBAL_GODOT_SLOTS`，缺省 max(2,cpu//2)；等槽时间不计入 timeout；fcntl 缺失平台告警一次后放行不阻塞）。**持槽窗口（SEE-1674 §SPEC-018）**：mutation 侧按腿持槽——常驻 worker 会话只在一条腿执行期间占槽（含会话的惰性启动与 boot），空闲让出，放槽前先确保这条腿的引擎已停；mutant 冷腿、canary 冷腿与冷重跑腿锚真实仓根，与常驻会话共用同一项目的名额，同一会话任一时刻至多占 1 槽。两处必须同改：只改冷腿锚而会话仍整会话占槽时，`jobs` 等于容量会让冷对照腿等不到槽（已实测卡死）。`--timeout` 同时是常驻目录面宿主上限的来源（见 §4.3「常驻目录面上限与会话超时同源」条）。
 
+- **`gqt gut run` 的写入边界与槽硬链接语义（SEE-1706 M8）**：`gut run` 复用影子槽克隆原语（`gutexec.workspace.create_slot`，与 mutation 池同机制）。它可能写入的路径只有：`<root>/.qa-cache/.gitignore`（建槽前置，内容 `*`，已存在且内容不符才覆写）与槽树本身——Linux 槽落系统临时目录 `gqt-mutation-farm/<slug>/gqt-slot-*`，win64 落 `<root>/.qa-cache/mutation-pool/slots/`，每片结束即删。真实项目树其余部分零写入。**冷通道单片（`--jobs 1` 或单脚本/单目录单片）直接在项目根上跑引擎**，与手动 `gut_cmdln` 直跑一致，不经槽；工具自身不改写真实仓文件。**槽的硬链接语义（Owner 2026-12-06 裁决 A，披露；修复归 SEE-1708）**：槽是项目的硬链接 COW 克隆（文件同设备硬链接、`.godot` 整树实拷贝）。**新建文件与删除不穿透**——槽内新建只落在槽、槽内删除只移除槽的目录项；**原地改写一个真实仓已有的文件会穿透**——两处 inode 相同，槽内对既有文件原地截断/写入会改到真实仓同名文件。`gut run` 自身不做这种原地改写，但依赖该克隆的腿若原地改写既有文件即会穿透，使用者须知此边界。
+
 ## 7. 契约增量分类（SEE-1312 plan-debate 定案：四类归并）
 
 本 issue 的全部契约变更按四类归并，**均为加法、向后兼容**（消费方只解析已声明字段则零破坏）：
@@ -326,6 +347,13 @@ PYTHONPATH=src python -m godot_qa_toolkit.cli mutation <file>.gd --project-root 
 | **classification**（分类） | mutant `kind` 开放枚举扩展（TERNARY/GUARD_NOT/LOGICAL/MEMBERSHIP/IS_NOT）；`summary.suspect` / `summary.invalid_mutants` 计数 |
 | **capability**（能力） | coverage AST 语句级插桩 + ID-keyed 数据面 + user:// run 唯一 sink；`probes_fired` / `vacuous` 哨兵；mutation `--dry-run` / `--tests` / 自适应 timeout（`adaptive_timeout_s`） |
 | **comparability**（可比性） | coverage `branch_total` / `branch_covered` / `branch_coverage_percent`（v1 推导层，observational——不进 ok 判定；语义=「分支被执行」非「被断言守护」） |
+
+**SEE-1706 M8（新增 `gqt gut run`）的增量，同按四类归并、均为加法**：
+
+| 类别 | 内容 |
+|---|---|
+| **capability**（能力） | 新增一级入口 `gut` + `run`；分片并行执行、冷/常驻通道路由、统一入口 `gutexec.run_legs` 消费；`summary` 的 `selection` / `plan` / `concurrency` / `totals` / `shards` / `spawns` 与逐片 `channel` / `status` / `reason`；`failures[]` 逐条片号归因 |
+| **validity**（有效性） | 空选面 / 零测试片 / 超时 / 拉起失败 / 引擎或 GUT 或项目根不可用 / 选面越界 → `ok=false` 具名 JSON、exit 1；用法错（`--jobs < 1`、`gqt gut` 无子命令）→ exit 2、stdout 无 JSON |
 
 ## 8. deferred 登记（SEE-1463 §SPEC-004）
 

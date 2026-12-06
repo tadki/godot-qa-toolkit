@@ -20,7 +20,7 @@ from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.coverlink import save_coverage
 from godot_qa_toolkit.mutation.executor import run_mutation_files
 from godot_qa_toolkit.mutation.identity import identity_pack
-from godot_qa_toolkit.mutation.inject import detect_binary_kind
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 from godot_qa_toolkit.mutation.worker_channel import WORKER_SCHEME
 import godot_qa_toolkit.mutation.runner as runner_mod
 import godot_qa_toolkit.mutation.worker_channel as worker_channel_mod

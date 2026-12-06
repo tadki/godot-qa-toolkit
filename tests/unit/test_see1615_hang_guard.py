@@ -46,7 +46,8 @@ def test_host_wait_is_bounded_and_named():
 
 
 def test_both_hosts_share_sequential_guard():
-    from godot_qa_toolkit.mutation import directdrive, worker_session
+    from godot_qa_toolkit.mutation import directdrive
+    from godot_qa_toolkit.gutexec import resident as worker_session
 
     assert directdrive.SEQUENTIAL_RUNNER_GD in worker_session.WORKER_HOST_GD
     assert killbail.SCRIPTS_FAIL_MARKER in _norm(worker_session.WORKER_HOST_GD)
@@ -187,7 +188,8 @@ def test_host_hung_boundary_is_not_end():
     """MEDIUM-1 同帧边界回归：hung 判定必须为 `not settled["end"]`
     （end 与 cap 同帧先后触发时二者均已置位——end 优先，不得误报 hung），
     且不得残留 `settled["cap"]` 判定形态。"""
-    from godot_qa_toolkit.mutation import directdrive, worker_session
+    from godot_qa_toolkit.mutation import directdrive
+    from godot_qa_toolkit.gutexec import resident as worker_session
 
     seq = _norm(directdrive.SEQUENTIAL_RUNNER_GD)
     assert 'if not settled["end"]:' in seq
@@ -200,7 +202,8 @@ def test_host_hung_boundary_is_not_end():
 def test_host_no_never_connected_disconnects():
     """MEDIUM-2 回归：_chunk_settled/_leg_settled 不得 disconnect on_cap
     （on_cap 只连接 cap.timeout——disconnect 不存在的连接产生引擎错误日志）。"""
-    from godot_qa_toolkit.mutation import directdrive, worker_session
+    from godot_qa_toolkit.mutation import directdrive
+    from godot_qa_toolkit.gutexec import resident as worker_session
 
     seq = _norm(directdrive.SEQUENTIAL_RUNNER_GD)
     assert "_chunk_settled.disconnect(on_cap)" not in seq

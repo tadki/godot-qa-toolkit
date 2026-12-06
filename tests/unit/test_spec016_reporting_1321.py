@@ -117,8 +117,8 @@ class TestLow4WslenvAppend:
         其走 _linux_env（不设 WSLENV），用例结论遂随宿主二进制类型翻转
         （SEE-1463 §SPEC-001 测试环境敏感修复）。
         """
-        from godot_qa_toolkit.mutation import inject
-        from godot_qa_toolkit.mutation.inject import mutant_env
+        from godot_qa_toolkit.gutexec import engine as inject
+        from godot_qa_toolkit.gutexec.engine import mutant_env
         monkeypatch.setattr(inject, "detect_binary_kind", lambda: "win64")
         monkeypatch.setenv("WSLENV", "USER_FLAG/w")
         env, _cfg = mutant_env(str(tmp_path / "cfg.json"), None)
@@ -127,8 +127,8 @@ class TestLow4WslenvAppend:
 
     def test_linux_channel_omits_wslenv(self, tmp_path, monkeypatch):
         """linux 原生通道不设 WSLENV（Linux godot 原生继承 env，无需放行）。"""
-        from godot_qa_toolkit.mutation import inject
-        from godot_qa_toolkit.mutation.inject import mutant_env
+        from godot_qa_toolkit.gutexec import engine as inject
+        from godot_qa_toolkit.gutexec.engine import mutant_env
         monkeypatch.setattr(inject, "detect_binary_kind", lambda: "linux")
         monkeypatch.setenv("WSLENV", "USER_FLAG/w")
         env, _cfg = mutant_env(str(tmp_path / "cfg.json"), None)

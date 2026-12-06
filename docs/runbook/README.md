@@ -7,6 +7,7 @@ front and a full command reference at the end.
 |---|---|---|
 | `gherkin` | `.feature` → versioned IR → generated GUT tests → run / contract-mutate | [gherkin.md](gherkin.md) |
 | `mutation` | Mutation-test `.gd` files (selection, kill verdicts, diff resume, single-site reruns) | [mutation.md](mutation.md) |
+| `gut` | Run a GUT test selection through the unified execution entry — full audit face by default, sharded parallel; cold vs resident routing | [gut.md](gut.md) |
 | `measure` chain | Build a measurement suite, print scope classes, run dual-arm coverage (GUT + gherkin by default), diagnose features, refresh the attribution map | [measure.md](measure.md) |
 | CRAP risk | Rank functions by CRAP score; coverage and complexity as inputs | [crap.md](crap.md) |
 | Guards & doctor | Architecture guard, CC parity, registry diffs, install self-check | [guards.md](guards.md) |
@@ -18,6 +19,7 @@ gqt
 ├─ gherkin compile / run / mutate
 ├─ mutation
 ├─ measure suite / scope / run / diagnose / map-update / coverage / complexity / arch / parity / registry-diff / risk
+├─ gut run
 └─ doctor
 ```
 
@@ -36,7 +38,7 @@ Every command prints exactly one JSON object on **stdout**
 (`ensure_ascii=False`, indent 2):
 
 ```json
-{"tool": "<gherkin|mutation|measure.<leaf>>", "ok": true, "summary": {}, "failures": []}
+{"tool": "<gherkin|mutation|measure.<leaf>|gut.run>", "ok": true, "summary": {}, "failures": []}
 ```
 
 | exit | meaning | trigger |

@@ -1,7 +1,8 @@
 """SEE-1583 §SPEC-001/003/004 — CLI 命令层级、输出契约与 SEE-1581 能力判据。
 
 判据面：
-- §SPEC-001：一级恰好 gherkin / mutation / measure / doctor；gherkin 下
+- §SPEC-001：一级恰好 gherkin / mutation / measure / doctor / gut
+  （SEE-1706 M8：gut 为第五个一级入口，Owner 2026-11-30 裁定）；gherkin 下
   compile/run/mutate；measure 下 suite/run/diagnose/map-update/coverage/
   complexity/arch/parity/registry-diff/risk；measure 叶子无三级残留；
   全部旧一级命令调用即 exit 2（argparse invalid choice，无别名）。
@@ -26,7 +27,8 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 FIXTURES = REPO / "tests" / "fixtures"
 
-TOP_LEVEL = ("gherkin", "mutation", "measure", "doctor")
+TOP_LEVEL = ("gherkin", "mutation", "measure", "doctor", "gut")
+GUT_LEAVES = ("run",)
 GHERKIN_LEAVES = ("compile", "run", "mutate")
 MEASURE_LEAVES = ("suite", "run", "diagnose", "map-update", "coverage",
                   "complexity", "arch", "parity", "registry-diff", "risk",
@@ -38,7 +40,7 @@ OLD_TOP_LEVEL = ("accept", "arch", "attr-update", "canonical",
 NEW_TOOLS = {"gherkin", "mutation", "measure.suite", "measure.run",
              "measure.diagnose", "measure.map-update", "measure.coverage",
              "measure.complexity", "measure.arch", "measure.parity",
-             "measure.registry-diff", "measure.risk"}
+             "measure.registry-diff", "measure.risk", "gut.run"}
 
 # §SPEC-004 全参数面共用的 argv：拆两个断言组（attribution / shard+output）
 # 以守住复杂度阈值，两组解析同一 argv，断言覆盖范围与拆分前完全一致。
@@ -94,8 +96,15 @@ def _leaf_parser(command: str, leaf: str | None = None):
 
 
 class TestSpec001Hierarchy:
-    def test_top_level_exactly_four(self):
+    def test_top_level_exactly_five(self):
         assert set(_command_choices(_parser())) == set(TOP_LEVEL)
+
+    def test_gut_leaves(self):
+        g = _leaf_parser("gut")
+        subs = [sp for sp in g._actions
+                if isinstance(getattr(sp, "choices", None), dict)]
+        assert subs, "gut must have a sub-choices action"
+        assert set(subs[0].choices) == set(GUT_LEAVES)
 
     def test_gherkin_leaves(self):
         gh = _leaf_parser("gherkin")

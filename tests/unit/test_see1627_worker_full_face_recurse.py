@@ -20,7 +20,7 @@
 import json
 import uuid
 
-from godot_qa_toolkit.mutation import worker_session as ws
+from godot_qa_toolkit.gutexec import resident as ws
 
 
 def _captured_request(tmp_path, monkeypatch, tests_glob, project_root=None):

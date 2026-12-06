@@ -130,6 +130,10 @@ class WorkerLegResult:
     state_drift: bool = False
     fatal: bool = False
     fatal_reason: str = ""
+    # 腿级响应超时（会话等不到 resp → 会话致命，SEE-1706 §SPEC-004 ①）：
+    # 与其它致命（哈希门失配 / 编译拒绝 / 状态漂移）区分——超时报
+    # ``timeout``，其余仍报 ``run_error``。
+    timeout: bool = False
     hash_ok: bool = False
     reload: dict[str, int] = field(default_factory=dict)
     source_sha: dict[str, str] = field(default_factory=dict)
@@ -140,6 +144,14 @@ class WorkerLegResult:
     pass_count: int = 0
     fail_count: int = 0
     tests_ran: int | None = None
+    # 测试级计数（SEE-1706 §SPEC-003）：宿主新增字段——与 GUT Run Summary
+    # 的 Tests / Passing Tests / Failing Tests 同源（pass_count /
+    # fail_count / tests_ran 三个既有字段仍是断言级，语义逐位不变，
+    # mutation 照旧消费它们）。缺席（宿主未回传）时为 None。
+    test_ran_count: int | None = None
+    test_pass_count: int | None = None
+    test_fail_count: int | None = None
+    test_pending_count: int | None = None
     failing_tests: set[str] = field(default_factory=set)
     failing_scripts: set[tuple[str, str]] = field(default_factory=set)
     user_files: list[str] = field(default_factory=list)
@@ -435,7 +447,7 @@ class WorkerSession:
             # §SPEC-018：超时腿的引擎仍挂着本腿——必须先停再放槽（与
             # close 同序），否则引擎在闸外继续跑。
             self._stop_engine()
-            return WorkerLegResult(leg=leg, fatal=True,
+            return WorkerLegResult(leg=leg, fatal=True, timeout=True,
                                    fatal_reason=self.dead_reason)
         result = self._interpret(leg, resp)
         self.state.legs_run += 1
@@ -482,6 +494,10 @@ class WorkerSession:
             pass_count=int(resp.get("pass", 0)),
             fail_count=int(resp.get("fail", 0)),
             tests_ran=_int_or_none(resp.get("tests_ran")),
+            test_ran_count=_int_or_none(resp.get("test_ran_count")),
+            test_pass_count=_int_or_none(resp.get("test_pass_count")),
+            test_fail_count=_int_or_none(resp.get("test_fail_count")),
+            test_pending_count=_int_or_none(resp.get("test_pending_count")),
             user_files=list(resp.get("user_files") or []),
             connections=list(resp.get("connections") or []),
             timings=dict(resp.get("timings") or {}),

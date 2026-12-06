@@ -47,7 +47,7 @@ class TestSpec006XdgIsolation:
     def test_xdg_env_injected_per_process(self, tmp_path, monkeypatch, fake_gut):
         """SPEC-006：每个 Godot 子进程注入 per-process XDG_DATA_HOME。"""
         proj, files = _write_project(tmp_path)
-        import godot_qa_toolkit.mutation.inject as inject_mod
+        import godot_qa_toolkit.gutexec.engine as inject_mod
         # 本测试中断言 WSL 侧绝对路径；win64 转换在真机 subprocess 层生效
         monkeypatch.setattr(inject_mod, "_win_path", lambda p: p)
         run_mutation(files[0], proj, budget=2)
@@ -69,7 +69,7 @@ class TestSpec006XdgIsolation:
         「本次注册过的 cfg 已摘除登记、已从磁盘删除」。
         """
         proj, files = _write_project(tmp_path)
-        import godot_qa_toolkit.mutation.inject as inject_mod
+        import godot_qa_toolkit.gutexec.engine as inject_mod
         from godot_qa_toolkit.mutation import runhelp as runhelp_mod
         real_mkdtemp = inject_mod.tempfile.mkdtemp
 
@@ -115,7 +115,7 @@ class TestSpec006XdgIsolation:
         """§SPEC-019：linux 与 win64 两个 env 分支都不产出缺 XDG_DATA_HOME
         的子进程 env——具名失败先于 env 装配发生。"""
         proj, files = _write_project(tmp_path)
-        import godot_qa_toolkit.mutation.inject as inject_mod
+        import godot_qa_toolkit.gutexec.engine as inject_mod
         real_mkdtemp = inject_mod.tempfile.mkdtemp
 
         def boom(prefix=None, *a, **k):
@@ -190,7 +190,7 @@ class TestSpec007MemoryInjection:
         proj, files = _write_project(tmp_path)
         original = Path(files[0]).read_text()
         seen = []
-        import godot_qa_toolkit.mutation.inject as inject_mod
+        import godot_qa_toolkit.gutexec.engine as inject_mod
         # cfg 路径关掉 wslpath 转换（真机才需要 win64 形式，本测试用 Linux 侧读回）
         monkeypatch.setattr(inject_mod, "_win_path", lambda p: p)
 

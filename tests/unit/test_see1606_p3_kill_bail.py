@@ -24,7 +24,7 @@ from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import directdrive, killbail
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel as wc
-from godot_qa_toolkit.mutation import worker_session
+from godot_qa_toolkit.gutexec import resident as worker_session
 
 TARGET_SRC = (
     "func add(a, b):\n"

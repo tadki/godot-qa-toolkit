@@ -166,7 +166,7 @@ def rec(monkeypatch) -> _Recorder:
     from godot_qa_toolkit import cli as cli_mod
     from godot_qa_toolkit import projectroot as pr_mod
     from godot_qa_toolkit.mutation import coverlink as cl_mod
-    from godot_qa_toolkit.mutation import inject as inject_mod
+    from godot_qa_toolkit.gutexec import engine as inject_mod
 
     r = _Recorder()
     monkeypatch.setattr(pr_mod, "ensure_import_cache",

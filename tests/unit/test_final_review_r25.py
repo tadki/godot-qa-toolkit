@@ -68,7 +68,7 @@ def _reset_mutation_process_state():
     _ACTIVE_ENV/_ACTIVE_SCRIPT/_ACTIVE_GATE_ROOT 全局。每个测试后
     复位，避免同 pytest 进程内的跨文件状态泄漏。"""
     yield
-    from godot_qa_toolkit.mutation import inject as _inject
+    from godot_qa_toolkit.gutexec import engine as _inject
     from godot_qa_toolkit.mutation import runner as _runner
     _inject.reset_binary_kind_cache()
     _runner._ACTIVE_ENV = None

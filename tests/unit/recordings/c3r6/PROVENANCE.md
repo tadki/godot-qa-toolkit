@@ -89,3 +89,22 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
 - 模板件 `gqt-prewarm/proof.json` 的引擎命令字段，由上一版的符号链接路径变成
   解析后的路径；是同一个二进制（`launcher_sha256` 相同，QA 复核的结论），属
   来源身份，不是内容漂移。
+
+- 2026-12-06，SEE-1706 M8（QA 返修 D1）：`template.json` 与三份
+  `case_<x>/manifest.json` 在宿主 GDScript 新增测试级计数段（`47342d3`）
+  与腿级 `timeout` 字段（本轮返修）之后重录，四个文件同一提交入库。生成命令
+  `python3 tests/integration/record_c3r6_replay.py --case all`，Godot
+  `4.6.2.stable.official.71f334935`（Linux 原生引擎），GUT 9.6.0。
+- 差异账（相对 M7 的 `6baee95` 重录件）：
+  - 三份用例件的条目数与站点序不变（27 / 51 / 37 条）；
+  - 每条腿记录的 `result` 新增 `timeout` 字段（本轮返修的
+    `WorkerLegResult.timeout`）与四个宿主计数字段
+    `test_ran_count` / `test_pass_count` / `test_fail_count` /
+    `test_pending_count`（`47342d3` 的宿主计数段）——旧件零命中，新件逐条
+    命中，是本次重录的可归因差异；
+  - 其余差异（payload 里的对象实例 ID 类键值、模板快照的导入产物
+    sha256）是**运行期非确定值**：同一代码连续录两次，21 / 41 / 23 条与
+    模板件同样互不相同；比较侧由回放接缝归一化（重录后
+    `test_c3r6_replay_rerecord_matches_stored` 三例本地真机通过）。
+  - `semantic_digest` 与 `provenance`（来源提交号）随重录更新。
+- 接缝清单 `SEAM_TARGETS` 未改（只改录制内容）。

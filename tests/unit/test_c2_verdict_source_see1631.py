@@ -152,8 +152,10 @@ def _map_doc(tmp_path: Path, files: dict[str, str]) -> dict:
 
 def test_map_source_synthesizes_snapshot_with_red_tail(
         tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.gutrun import (
-        _parse_failing_tests, parse_failures_with_scripts)
+    from godot_qa_toolkit.gutexec.parse import (
+        _parse_failing_tests,
+        parse_failures_with_scripts,
+    )
     from godot_qa_toolkit.mutation.verdict_source import (
         map_baseline_snapshots,
     )
@@ -178,7 +180,7 @@ def test_map_source_synthesizes_snapshot_with_red_tail(
 
 
 def test_map_source_green_face_rc0_no_failures(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.gutrun import _parse_failing_tests
+    from godot_qa_toolkit.gutexec.parse import _parse_failing_tests
     from godot_qa_toolkit.mutation.verdict_source import (
         map_baseline_snapshots,
     )

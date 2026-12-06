@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import shadow, shadowpool
 from godot_qa_toolkit.mutation.identity import identity_pack
-from godot_qa_toolkit.mutation.inject import detect_binary_kind
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.runner import run_mutation
 

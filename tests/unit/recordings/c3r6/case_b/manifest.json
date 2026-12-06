@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "fdb5004",
+  "gqt_commit": "47342d3",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -87,7 +87,7 @@
    "payload": {
     "__pairs__": [
      [
-      3494888,
+      692361,
       {
        "seen": {
         "__set__": [
@@ -145,7 +145,7 @@
     {
      "__pairs__": [
       [
-       3494888,
+       692361,
        {
         "__pairs__": [
          [
@@ -156,7 +156,7 @@
        }
       ],
       [
-       3494914,
+       692387,
        {
         "__pairs__": [
          [
@@ -171,7 +171,7 @@
     {
      "__pairs__": [
       [
-       3494888,
+       692361,
        {
         "__pairs__": [
          [
@@ -182,7 +182,7 @@
        }
       ],
       [
-       3494914,
+       692387,
        {
         "__pairs__": [
          [
@@ -246,6 +246,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -266,6 +267,10 @@
     "pass_count": 8,
     "fail_count": 3,
     "tests_ran": 9,
+    "test_ran_count": 9,
+    "test_pass_count": 6,
+    "test_fail_count": 3,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_new_red_cov",
      "test_new_red_nocov",
@@ -316,8 +321,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 518,
-     "reload_ms": 136
+     "gut_ms": 543,
+     "reload_ms": 149
     },
     "bail_info": null,
     "skip_red_info": {
@@ -364,6 +369,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -384,6 +390,426 @@
     "pass_count": 5,
     "fail_count": 1,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 493,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 1,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "588582d78b19820cc280ee25e3cd6043c659b971c9a009206f1964541c798e92",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 1,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "9c2a2c717c0f347a0cc08e416a9801e4060a2644",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 4,
+    "fail_count": 2,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 4,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_pos",
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_pos"
+     ],
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_pos"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 507,
+     "reload_ms": 2
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 2,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "c65ba0cc3b13a2d0172847bc2a8eee4cbcc475bb10313000e3f17907a26ac41c",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 2,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "f16c5afde44cf9006e1dac0ac8f0d0ab144efe2c",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 3,
+    "fail_count": 3,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 3,
+    "test_fail_count": 3,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_neg",
+     "test_pos",
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_neg"
+     ],
+     [
+      "*",
+      "test_pos"
+     ],
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_neg"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_pos"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 494,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 3,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "1017244dab67869801aeef7aa216490a59a0707b9eded71b3f5ac34d1d76c970",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 3,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "5f00a15cc56bc720891dabacd6c0c04daa0b43c4",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 0,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 6,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
+    "failing_tests": [],
+    "failing_scripts": [],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 505,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 4,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "59451353c78e19c4a276431fbc9cf3f713bb9d70b6301a333befb155250ce537",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 4,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "7a633cc9e06f5f52fa66f1c16ccfcd80e3835725",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 5,
+    "fail_count": 1,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -442,9 +868,9 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 1,
+    "leg": 5,
     "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "588582d78b19820cc280ee25e3cd6043c659b971c9a009206f1964541c798e92",
+    "mutant_sha": "0b98a706e3f1c27ade92b7ab90fecd7725ef7d799811edf40bde10f545a1b004",
     "closure": [
      "res://src/calc_sign.gd",
      "res://tests/test_green.gd",
@@ -453,12 +879,13 @@
     ]
    },
    "result": {
-    "leg": 1,
+    "leg": 5,
     "ok": true,
     "target_compile_invalid": false,
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -467,7 +894,7 @@
      "res://tests/test_red_always.gd": 0
     },
     "source_sha": {
-     "res://src/calc_sign.gd": "9c2a2c717c0f347a0cc08e416a9801e4060a2644",
+     "res://src/calc_sign.gd": "137e7bef073fba6b4b34cff479d6a395346bc85a",
      "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
      "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
      "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
@@ -476,12 +903,15 @@
     "gut_ran": true,
     "dir_capped": false,
     "dir_wait_ms": null,
-    "pass_count": 4,
-    "fail_count": 2,
+    "pass_count": 5,
+    "fail_count": 1,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
-     "test_pos",
-     "test_zero"
+     "test_pos"
     ],
     "failing_scripts": [
      [
@@ -489,16 +919,8 @@
       "test_pos"
      ],
      [
-      "*",
-      "test_zero"
-     ],
-     [
       "res://tests/test_green.gd",
       "test_pos"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
      ]
     ],
     "user_files": [],
@@ -520,7 +942,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
+     "gut_ms": 503,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -546,9 +968,9 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 2,
+    "leg": 6,
     "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "c65ba0cc3b13a2d0172847bc2a8eee4cbcc475bb10313000e3f17907a26ac41c",
+    "mutant_sha": "ceaba9e7c1d3340531645fdf0295cfba48ed233165423947a53c2de7f5d5d9fa",
     "closure": [
      "res://src/calc_sign.gd",
      "res://tests/test_green.gd",
@@ -557,12 +979,13 @@
     ]
    },
    "result": {
-    "leg": 2,
+    "leg": 6,
     "ok": true,
     "target_compile_invalid": false,
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -571,7 +994,7 @@
      "res://tests/test_red_always.gd": 0
     },
     "source_sha": {
-     "res://src/calc_sign.gd": "f16c5afde44cf9006e1dac0ac8f0d0ab144efe2c",
+     "res://src/calc_sign.gd": "cf2f222f858e27a12c87adbfcbc3dc778427d157",
      "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
      "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
      "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
@@ -580,34 +1003,120 @@
     "gut_ran": true,
     "dir_capped": false,
     "dir_wait_ms": null,
-    "pass_count": 3,
-    "fail_count": 3,
+    "pass_count": 5,
+    "fail_count": 1,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
-     "test_neg",
-     "test_pos",
+     "test_pos"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_pos"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_pos"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 489,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 7,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "9f29e9c38b24c9f5217383525edd823af8eb7485bb54ab01307dfa45655fe2f9",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 7,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "55e4b1d0ea86a3ec683ea64c5baade47553922b9",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 5,
+    "fail_count": 1,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
      "test_zero"
     ],
     "failing_scripts": [
      [
       "*",
-      "test_neg"
-     ],
-     [
-      "*",
-      "test_pos"
-     ],
-     [
-      "*",
       "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_neg"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_pos"
      ],
      [
       "res://tests/test_green.gd",
@@ -633,7 +1142,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
+     "gut_ms": 507,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -659,9 +1168,9 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 3,
+    "leg": 8,
     "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "1017244dab67869801aeef7aa216490a59a0707b9eded71b3f5ac34d1d76c970",
+    "mutant_sha": "f7a3a9c268f856060e4ef091610932f67e80ad1c6e9ca0dd9e40a018cc13c62f",
     "closure": [
      "res://src/calc_sign.gd",
      "res://tests/test_green.gd",
@@ -670,12 +1179,13 @@
     ]
    },
    "result": {
-    "leg": 3,
+    "leg": 8,
     "ok": true,
     "target_compile_invalid": false,
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -684,7 +1194,7 @@
      "res://tests/test_red_always.gd": 0
     },
     "source_sha": {
-     "res://src/calc_sign.gd": "5f00a15cc56bc720891dabacd6c0c04daa0b43c4",
+     "res://src/calc_sign.gd": "9bc820c75880d2cdb4ed392675320ab041521597",
      "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
      "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
      "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
@@ -693,11 +1203,35 @@
     "gut_ran": true,
     "dir_capped": false,
     "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 0,
+    "pass_count": 4,
+    "fail_count": 2,
     "tests_ran": 6,
-    "failing_tests": [],
-    "failing_scripts": [],
+    "test_ran_count": 6,
+    "test_pass_count": 4,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_neg",
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_neg"
+     ],
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_neg"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
     "user_files": [],
     "connections": [
      [
@@ -717,7 +1251,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
+     "gut_ms": 503,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -743,9 +1277,9 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 4,
+    "leg": 9,
     "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "59451353c78e19c4a276431fbc9cf3f713bb9d70b6301a333befb155250ce537",
+    "mutant_sha": "6e611f996140a008da1d883061ab1f40d4426a1b08073f1d3fad6d2c123a1471",
     "closure": [
      "res://src/calc_sign.gd",
      "res://tests/test_green.gd",
@@ -754,12 +1288,13 @@
     ]
    },
    "result": {
-    "leg": 4,
+    "leg": 9,
     "ok": true,
     "target_compile_invalid": false,
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -768,7 +1303,116 @@
      "res://tests/test_red_always.gd": 0
     },
     "source_sha": {
-     "res://src/calc_sign.gd": "7a633cc9e06f5f52fa66f1c16ccfcd80e3835725",
+     "res://src/calc_sign.gd": "44c55ef4a89f3590aa9386b5dd401d7b079c9fbd",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 4,
+    "fail_count": 2,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 4,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_neg",
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_neg"
+     ],
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_neg"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 496,
+     "reload_ms": 4
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 10,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "d320ea89558ba4dd1750e7aeed57d4a8dbe553415536bb30f4e63d2782a05a0c",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 10,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "edf13e9f64f801e724a961d80ec7472bdd8172c3",
      "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
      "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
      "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
@@ -780,6 +1424,10 @@
     "pass_count": 5,
     "fail_count": 1,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -791,101 +1439,6 @@
      [
       "res://tests/test_green.gd",
       "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 5,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "0b98a706e3f1c27ade92b7ab90fecd7725ef7d799811edf40bde10f545a1b004",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 5,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "137e7bef073fba6b4b34cff479d6a395346bc85a",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 5,
-    "fail_count": 1,
-    "tests_ran": 6,
-    "failing_tests": [
-     "test_pos"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_pos"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_pos"
      ]
     ],
     "user_files": [],
@@ -933,499 +1486,6 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 6,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "ceaba9e7c1d3340531645fdf0295cfba48ed233165423947a53c2de7f5d5d9fa",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 6,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "cf2f222f858e27a12c87adbfcbc3dc778427d157",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 5,
-    "fail_count": 1,
-    "tests_ran": 6,
-    "failing_tests": [
-     "test_pos"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_pos"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_pos"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 505,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 7,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "9f29e9c38b24c9f5217383525edd823af8eb7485bb54ab01307dfa45655fe2f9",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 7,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "55e4b1d0ea86a3ec683ea64c5baade47553922b9",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 5,
-    "fail_count": 1,
-    "tests_ran": 6,
-    "failing_tests": [
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 492,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 8,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "f7a3a9c268f856060e4ef091610932f67e80ad1c6e9ca0dd9e40a018cc13c62f",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 8,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "9bc820c75880d2cdb4ed392675320ab041521597",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 4,
-    "fail_count": 2,
-    "tests_ran": 6,
-    "failing_tests": [
-     "test_neg",
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_neg"
-     ],
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_neg"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 508,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 9,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "6e611f996140a008da1d883061ab1f40d4426a1b08073f1d3fad6d2c123a1471",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 9,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "44c55ef4a89f3590aa9386b5dd401d7b079c9fbd",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 4,
-    "fail_count": 2,
-    "tests_ran": 6,
-    "failing_tests": [
-     "test_neg",
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_neg"
-     ],
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_neg"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 489,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 10,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "d320ea89558ba4dd1750e7aeed57d4a8dbe553415536bb30f4e63d2782a05a0c",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 10,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "edf13e9f64f801e724a961d80ec7472bdd8172c3",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 5,
-    "fail_count": 1,
-    "tests_ran": 6,
-    "failing_tests": [
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
     "leg": 11,
     "target_res": "res://src/calc_sign.gd",
     "mutant_sha": "0ded414aad69a31a1c7dccb88541dbc3a8557f186373aed84e29d119f557c63f",
@@ -1443,6 +1503,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1463,6 +1524,10 @@
     "pass_count": 6,
     "fail_count": 0,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 6,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -1484,8 +1549,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 2
+     "gut_ms": 508,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1527,6 +1592,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1547,6 +1613,10 @@
     "pass_count": 5,
     "fail_count": 1,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -1560,6 +1630,373 @@
       "test_zero"
      ]
     ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 499,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 13,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "f46f6a49193488973a1ac4b861f5af035728d2eaa2dd4acafa09fc6b3ac9876e",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 13,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "c14d980ce441a3c5602fa24d6c3a656bb260cc56",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 5,
+    "fail_count": 1,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 5,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 492,
+     "reload_ms": 2
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 14,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "02871e08f94469d1612f5a4c36e71b832da6129e9c346c82ef35f3909889a3e1",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 14,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "aeec313089f53c8d138e738b742f12b38e2ba41b",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 0,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 6,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
+    "failing_tests": [],
+    "failing_scripts": [],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 507,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 15,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "27663d4ed812bed0e9953177535216e72f5153f42e84aa3bd02ec0660810cce3",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 15,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "1dd545a218a90fbb9c531f904673354532eb1642",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 0,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 6,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
+    "failing_tests": [],
+    "failing_scripts": [],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 504,
+     "reload_ms": 2
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 3,
+     "names": [
+      "test_new_red_cov.gd::test_new_red_cov",
+      "test_new_red_nocov.gd::test_new_red_nocov",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 3
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 16,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "db645557f395b7ff1f529ad97f65a29c45ad5335225a81c0cfac09833bfab917",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_new_red_cov.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 16,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_new_red_cov.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "739e77b3e427af8fc1fb94478a6c680269e18cca",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 0,
+    "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 6,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
+    "failing_tests": [],
+    "failing_scripts": [],
     "user_files": [],
     "connections": [
      [
@@ -1605,353 +2042,6 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 13,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "f46f6a49193488973a1ac4b861f5af035728d2eaa2dd4acafa09fc6b3ac9876e",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 13,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "c14d980ce441a3c5602fa24d6c3a656bb260cc56",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 5,
-    "fail_count": 1,
-    "tests_ran": 6,
-    "failing_tests": [
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 14,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "02871e08f94469d1612f5a4c36e71b832da6129e9c346c82ef35f3909889a3e1",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 14,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "aeec313089f53c8d138e738b742f12b38e2ba41b",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 0,
-    "tests_ran": 6,
-    "failing_tests": [],
-    "failing_scripts": [],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 489,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 15,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "27663d4ed812bed0e9953177535216e72f5153f42e84aa3bd02ec0660810cce3",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 15,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "1dd545a218a90fbb9c531f904673354532eb1642",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 0,
-    "tests_ran": 6,
-    "failing_tests": [],
-    "failing_scripts": [],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 506,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 16,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "db645557f395b7ff1f529ad97f65a29c45ad5335225a81c0cfac09833bfab917",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_new_red_cov.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 16,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_new_red_cov.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "739e77b3e427af8fc1fb94478a6c680269e18cca",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_new_red_cov.gd": "c9c63604351f56ebc1c4b834a645dd5959cfa564",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 0,
-    "tests_ran": 6,
-    "failing_tests": [],
-    "failing_scripts": [],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 493,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 3,
-     "names": [
-      "test_new_red_cov.gd::test_new_red_cov",
-      "test_new_red_nocov.gd::test_new_red_nocov",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 3
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
     "leg": 17,
     "target_res": "res://src/calc_sign.gd",
     "mutant_sha": "02d69f042d56355bdc602c26c2e3b9caeaea499c5934aebf7d4fc9b34091bbb6",
@@ -1969,6 +2059,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1989,6 +2080,10 @@
     "pass_count": 6,
     "fail_count": 0,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 6,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -2010,8 +2105,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 505,
-     "reload_ms": 2
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2053,6 +2148,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2073,6 +2169,10 @@
     "pass_count": 6,
     "fail_count": 0,
     "tests_ran": 6,
+    "test_ran_count": 6,
+    "test_pass_count": 6,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -2094,8 +2194,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 3
+     "gut_ms": 503,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2132,5 +2232,5 @@
   },
   "marked": "3/3"
  },
- "semantic_digest": "460879e798aa5abae4c6df8a5d3c63d95a15de163790e3ee453949b90cc1b3e8"
+ "semantic_digest": "babda6bb02837d0368c33d62289aa8b5559b79ac3f930055744bb7d9e4dea9d8"
 }

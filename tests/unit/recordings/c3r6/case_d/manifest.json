@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "fdb5004",
+  "gqt_commit": "47342d3",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -72,7 +72,7 @@
    "payload": {
     "__pairs__": [
      [
-      3495756,
+      693306,
       {
        "seen": {
         "__set__": [
@@ -130,7 +130,7 @@
     {
      "__pairs__": [
       [
-       3495756,
+       693306,
        {
         "__pairs__": [
          [
@@ -149,7 +149,7 @@
     {
      "__pairs__": [
       [
-       3495756,
+       693306,
        {
         "__pairs__": [
          [
@@ -198,6 +198,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -218,6 +219,10 @@
     "pass_count": 8,
     "fail_count": 2,
     "tests_ran": 9,
+    "test_ran_count": 9,
+    "test_pass_count": 7,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_mixed_fail",
      "test_red_always"
@@ -259,8 +264,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 508,
-     "reload_ms": 125
+     "gut_ms": 517,
+     "reload_ms": 143
     },
     "bail_info": null,
     "skip_red_info": {
@@ -307,6 +312,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -327,6 +333,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -359,8 +369,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 2
+     "gut_ms": 498,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -401,6 +411,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -421,6 +432,10 @@
     "pass_count": 5,
     "fail_count": 2,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 5,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_pos",
      "test_zero"
@@ -462,7 +477,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 497,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -504,6 +519,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -524,6 +540,10 @@
     "pass_count": 4,
     "fail_count": 3,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 4,
+    "test_fail_count": 3,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_neg",
      "test_pos",
@@ -574,7 +594,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 507,
+     "gut_ms": 496,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -616,6 +636,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -636,6 +657,10 @@
     "pass_count": 7,
     "fail_count": 0,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -699,6 +724,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -719,6 +745,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -726,391 +756,6 @@
      [
       "*",
       "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 5,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "0b98a706e3f1c27ade92b7ab90fecd7725ef7d799811edf40bde10f545a1b004",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 5,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "137e7bef073fba6b4b34cff479d6a395346bc85a",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 1,
-    "tests_ran": 7,
-    "failing_tests": [
-     "test_pos"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_pos"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_pos"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 6,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "ceaba9e7c1d3340531645fdf0295cfba48ed233165423947a53c2de7f5d5d9fa",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 6,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "cf2f222f858e27a12c87adbfcbc3dc778427d157",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 1,
-    "tests_ran": 7,
-    "failing_tests": [
-     "test_pos"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_pos"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_pos"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 504,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 7,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "9f29e9c38b24c9f5217383525edd823af8eb7485bb54ab01307dfa45655fe2f9",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 7,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "55e4b1d0ea86a3ec683ea64c5baade47553922b9",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 1,
-    "tests_ran": 7,
-    "failing_tests": [
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 8,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "f7a3a9c268f856060e4ef091610932f67e80ad1c6e9ca0dd9e40a018cc13c62f",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 8,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "9bc820c75880d2cdb4ed392675320ab041521597",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 5,
-    "fail_count": 2,
-    "tests_ran": 7,
-    "failing_tests": [
-     "test_neg",
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_neg"
-     ],
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_neg"
      ],
      [
       "res://tests/test_green.gd",
@@ -1161,9 +806,9 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 9,
+    "leg": 5,
     "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "6e611f996140a008da1d883061ab1f40d4426a1b08073f1d3fad6d2c123a1471",
+    "mutant_sha": "0b98a706e3f1c27ade92b7ab90fecd7725ef7d799811edf40bde10f545a1b004",
     "closure": [
      "res://src/calc_sign.gd",
      "res://tests/test_green.gd",
@@ -1172,12 +817,13 @@
     ]
    },
    "result": {
-    "leg": 9,
+    "leg": 5,
     "ok": true,
     "target_compile_invalid": false,
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1186,7 +832,304 @@
      "res://tests/test_red_always.gd": 0
     },
     "source_sha": {
-     "res://src/calc_sign.gd": "44c55ef4a89f3590aa9386b5dd401d7b079c9fbd",
+     "res://src/calc_sign.gd": "137e7bef073fba6b4b34cff479d6a395346bc85a",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 1,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_pos"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_pos"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_pos"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 500,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 6,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "ceaba9e7c1d3340531645fdf0295cfba48ed233165423947a53c2de7f5d5d9fa",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 6,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "cf2f222f858e27a12c87adbfcbc3dc778427d157",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 1,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_pos"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_pos"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_pos"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 502,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 7,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "9f29e9c38b24c9f5217383525edd823af8eb7485bb54ab01307dfa45655fe2f9",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 7,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "55e4b1d0ea86a3ec683ea64c5baade47553922b9",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 1,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 504,
+     "reload_ms": 2
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 8,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "f7a3a9c268f856060e4ef091610932f67e80ad1c6e9ca0dd9e40a018cc13c62f",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 8,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "9bc820c75880d2cdb4ed392675320ab041521597",
      "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
      "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
      "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
@@ -1198,6 +1141,10 @@
     "pass_count": 5,
     "fail_count": 2,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 5,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_neg",
      "test_zero"
@@ -1239,8 +1186,116 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 2
+     "gut_ms": 495,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 9,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "6e611f996140a008da1d883061ab1f40d4426a1b08073f1d3fad6d2c123a1471",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 9,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "44c55ef4a89f3590aa9386b5dd401d7b079c9fbd",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 5,
+    "fail_count": 2,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 5,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_neg",
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_neg"
+     ],
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_neg"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1281,6 +1336,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1301,6 +1357,197 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_zero"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_zero"
+     ],
+     [
+      "res://tests/test_green.gd",
+      "test_zero"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 498,
+     "reload_ms": 2
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 11,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "0ded414aad69a31a1c7dccb88541dbc3a8557f186373aed84e29d119f557c63f",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 11,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "35bec0d0bc87f4d1c06c1b04d66549af5e49c780",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 7,
+    "fail_count": 0,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
+    "failing_tests": [],
+    "failing_scripts": [],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 495,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 12,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "299879091114f2712e2c014288768cdabfd55c96bd9069d37d5a7dde421ef46a",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 12,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "07cee6bdce3fc2a20d4584db6935fb1e2c5bb173",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 1,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -1358,183 +1605,6 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 11,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "0ded414aad69a31a1c7dccb88541dbc3a8557f186373aed84e29d119f557c63f",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 11,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "35bec0d0bc87f4d1c06c1b04d66549af5e49c780",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 7,
-    "fail_count": 0,
-    "tests_ran": 7,
-    "failing_tests": [],
-    "failing_scripts": [],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 489,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 12,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "299879091114f2712e2c014288768cdabfd55c96bd9069d37d5a7dde421ef46a",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 12,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "07cee6bdce3fc2a20d4584db6935fb1e2c5bb173",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 1,
-    "tests_ran": 7,
-    "failing_tests": [
-     "test_zero"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_zero"
-     ],
-     [
-      "res://tests/test_green.gd",
-      "test_zero"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
     "leg": 13,
     "target_res": "res://src/calc_sign.gd",
     "mutant_sha": "f46f6a49193488973a1ac4b861f5af035728d2eaa2dd4acafa09fc6b3ac9876e",
@@ -1552,6 +1622,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1572,6 +1643,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -1604,7 +1679,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 497,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1646,6 +1721,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1666,6 +1742,10 @@
     "pass_count": 7,
     "fail_count": 0,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -1687,8 +1767,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 2
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1729,6 +1809,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -1749,6 +1830,208 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_mixed_pass"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_mixed_pass"
+     ],
+     [
+      "res://tests/test_r8_mixed.gd",
+      "test_mixed_pass"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 496,
+     "reload_ms": 3
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 16,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "db645557f395b7ff1f529ad97f65a29c45ad5335225a81c0cfac09833bfab917",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 16,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "739e77b3e427af8fc1fb94478a6c680269e18cca",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 1,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
+    "failing_tests": [
+     "test_mixed_pass"
+    ],
+    "failing_scripts": [
+     [
+      "*",
+      "test_mixed_pass"
+     ],
+     [
+      "res://tests/test_r8_mixed.gd",
+      "test_mixed_pass"
+     ]
+    ],
+    "user_files": [],
+    "connections": [
+     [
+      "Window",
+      "close_requested",
+      "SceneTree::_main_window_close"
+     ],
+     [
+      "Window",
+      "focus_entered",
+      "SceneTree::_main_window_focus_in"
+     ],
+     [
+      "Window",
+      "go_back_requested",
+      "SceneTree::_main_window_go_back"
+     ]
+    ],
+    "timings": {
+     "gut_ms": 501,
+     "reload_ms": 2
+    },
+    "bail_info": null,
+    "skip_red_info": {
+     "marked": 2,
+     "names": [
+      "test_r8_mixed.gd::test_mixed_fail",
+      "test_red_always.gd::test_red_always"
+     ],
+     "requested": 2
+    },
+    "allow_info": {
+     "kept": 0,
+     "matched_pairs": 0,
+     "overlap_red": 0,
+     "removed": 0,
+     "requested": 0,
+     "whole": 0
+    }
+   }
+  },
+  {
+   "site": "worker_leg",
+   "sig": {
+    "leg": 17,
+    "target_res": "res://src/calc_sign.gd",
+    "mutant_sha": "02d69f042d56355bdc602c26c2e3b9caeaea499c5934aebf7d4fc9b34091bbb6",
+    "closure": [
+     "res://src/calc_sign.gd",
+     "res://tests/test_green.gd",
+     "res://tests/test_r8_mixed.gd",
+     "res://tests/test_red_always.gd"
+    ]
+   },
+   "result": {
+    "leg": 17,
+    "ok": true,
+    "target_compile_invalid": false,
+    "state_drift": false,
+    "fatal": false,
+    "fatal_reason": "",
+    "timeout": false,
+    "hash_ok": true,
+    "reload": {
+     "res://src/calc_sign.gd": 0,
+     "res://tests/test_green.gd": 0,
+     "res://tests/test_r8_mixed.gd": 0,
+     "res://tests/test_red_always.gd": 0
+    },
+    "source_sha": {
+     "res://src/calc_sign.gd": "6c021617d74de5be4a516200c426b8c0898e40a4",
+     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
+     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
+     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
+    },
+    "autoload_in_closure": [],
+    "gut_ran": true,
+    "dir_capped": false,
+    "dir_wait_ms": null,
+    "pass_count": 6,
+    "fail_count": 1,
+    "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_mixed_pass"
     ],
@@ -1806,194 +2089,6 @@
   {
    "site": "worker_leg",
    "sig": {
-    "leg": 16,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "db645557f395b7ff1f529ad97f65a29c45ad5335225a81c0cfac09833bfab917",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 16,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "739e77b3e427af8fc1fb94478a6c680269e18cca",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 1,
-    "tests_ran": 7,
-    "failing_tests": [
-     "test_mixed_pass"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_mixed_pass"
-     ],
-     [
-      "res://tests/test_r8_mixed.gd",
-      "test_mixed_pass"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
-    "leg": 17,
-    "target_res": "res://src/calc_sign.gd",
-    "mutant_sha": "02d69f042d56355bdc602c26c2e3b9caeaea499c5934aebf7d4fc9b34091bbb6",
-    "closure": [
-     "res://src/calc_sign.gd",
-     "res://tests/test_green.gd",
-     "res://tests/test_r8_mixed.gd",
-     "res://tests/test_red_always.gd"
-    ]
-   },
-   "result": {
-    "leg": 17,
-    "ok": true,
-    "target_compile_invalid": false,
-    "state_drift": false,
-    "fatal": false,
-    "fatal_reason": "",
-    "hash_ok": true,
-    "reload": {
-     "res://src/calc_sign.gd": 0,
-     "res://tests/test_green.gd": 0,
-     "res://tests/test_r8_mixed.gd": 0,
-     "res://tests/test_red_always.gd": 0
-    },
-    "source_sha": {
-     "res://src/calc_sign.gd": "6c021617d74de5be4a516200c426b8c0898e40a4",
-     "res://tests/test_green.gd": "74955d92add138e7b8a99a6c7cdd8019b4bac5c2",
-     "res://tests/test_r8_mixed.gd": "874a5d4daf116d0d6002aefb82c3d66132c03184",
-     "res://tests/test_red_always.gd": "d052aeb1c2ed8e3d883f3031957b302bb16b134b"
-    },
-    "autoload_in_closure": [],
-    "gut_ran": true,
-    "dir_capped": false,
-    "dir_wait_ms": null,
-    "pass_count": 6,
-    "fail_count": 1,
-    "tests_ran": 7,
-    "failing_tests": [
-     "test_mixed_pass"
-    ],
-    "failing_scripts": [
-     [
-      "*",
-      "test_mixed_pass"
-     ],
-     [
-      "res://tests/test_r8_mixed.gd",
-      "test_mixed_pass"
-     ]
-    ],
-    "user_files": [],
-    "connections": [
-     [
-      "Window",
-      "close_requested",
-      "SceneTree::_main_window_close"
-     ],
-     [
-      "Window",
-      "focus_entered",
-      "SceneTree::_main_window_focus_in"
-     ],
-     [
-      "Window",
-      "go_back_requested",
-      "SceneTree::_main_window_go_back"
-     ]
-    ],
-    "timings": {
-     "gut_ms": 489,
-     "reload_ms": 2
-    },
-    "bail_info": null,
-    "skip_red_info": {
-     "marked": 2,
-     "names": [
-      "test_r8_mixed.gd::test_mixed_fail",
-      "test_red_always.gd::test_red_always"
-     ],
-     "requested": 2
-    },
-    "allow_info": {
-     "kept": 0,
-     "matched_pairs": 0,
-     "overlap_red": 0,
-     "removed": 0,
-     "requested": 0,
-     "whole": 0
-    }
-   }
-  },
-  {
-   "site": "worker_leg",
-   "sig": {
     "leg": 18,
     "target_res": "res://src/calc_sign.gd",
     "mutant_sha": "a75e53a51189e73c9179123f4f62bbe278601018e69801a5ddaf059992a6486e",
@@ -2011,6 +2106,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2031,6 +2127,10 @@
     "pass_count": 7,
     "fail_count": 0,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -2052,8 +2152,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 509,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2123,7 +2223,7 @@
    "payload": {
     "__pairs__": [
      [
-      3496685,
+      694318,
       {
        "seen": {
         "__set__": [
@@ -2246,7 +2346,7 @@
     {
      "__pairs__": [
       [
-       3496685,
+       694318,
        {
         "__pairs__": [
          [
@@ -2293,7 +2393,7 @@
     {
      "__pairs__": [
       [
-       3496685,
+       694318,
        {
         "__pairs__": [
          [
@@ -2347,6 +2447,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2367,6 +2468,10 @@
     "pass_count": 8,
     "fail_count": 2,
     "tests_ran": 9,
+    "test_ran_count": 9,
+    "test_pass_count": 7,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_mixed_fail",
      "test_red_always"
@@ -2408,8 +2513,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 506,
-     "reload_ms": 123
+     "gut_ms": 525,
+     "reload_ms": 133
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2456,6 +2561,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2476,6 +2582,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -2508,7 +2618,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
+     "gut_ms": 501,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -2550,6 +2660,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2570,6 +2681,10 @@
     "pass_count": 5,
     "fail_count": 2,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 5,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_pos",
      "test_zero"
@@ -2611,8 +2726,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
+     "gut_ms": 488,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2653,6 +2768,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2673,6 +2789,10 @@
     "pass_count": 4,
     "fail_count": 3,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 4,
+    "test_fail_count": 3,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_neg",
      "test_pos",
@@ -2723,8 +2843,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 3
+     "gut_ms": 510,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2765,6 +2885,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2785,6 +2906,10 @@
     "pass_count": 7,
     "fail_count": 0,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -2806,7 +2931,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
+     "gut_ms": 497,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -2848,6 +2973,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2868,6 +2994,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -2900,7 +3030,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
+     "gut_ms": 500,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -2942,6 +3072,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -2962,6 +3093,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_pos"
     ],
@@ -2994,8 +3129,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3036,6 +3171,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3056,6 +3192,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_pos"
     ],
@@ -3130,6 +3270,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3150,6 +3291,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -3182,7 +3327,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
+     "gut_ms": 502,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -3224,6 +3369,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3244,6 +3390,10 @@
     "pass_count": 5,
     "fail_count": 2,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 5,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_neg",
      "test_zero"
@@ -3285,8 +3435,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 503,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3327,6 +3477,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3347,6 +3498,10 @@
     "pass_count": 5,
     "fail_count": 2,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 5,
+    "test_fail_count": 2,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_neg",
      "test_zero"
@@ -3388,8 +3543,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 488,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3430,6 +3585,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3450,6 +3606,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -3482,7 +3642,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
+     "gut_ms": 498,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -3524,6 +3684,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3544,6 +3705,10 @@
     "pass_count": 7,
     "fail_count": 0,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -3565,8 +3730,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 2
+     "gut_ms": 519,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3607,6 +3772,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3627,6 +3793,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -3659,8 +3829,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 492,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3701,6 +3871,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3721,6 +3892,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_zero"
     ],
@@ -3753,8 +3928,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 498,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3795,6 +3970,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3815,6 +3991,10 @@
     "pass_count": 7,
     "fail_count": 0,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -3836,7 +4016,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 501,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -3878,6 +4058,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3898,6 +4079,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_mixed_pass"
     ],
@@ -3930,7 +4115,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
+     "gut_ms": 501,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -3972,6 +4157,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -3992,6 +4178,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_mixed_pass"
     ],
@@ -4024,7 +4214,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
+     "gut_ms": 503,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -4066,6 +4256,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -4086,6 +4277,10 @@
     "pass_count": 6,
     "fail_count": 1,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 6,
+    "test_fail_count": 1,
+    "test_pending_count": 0,
     "failing_tests": [
      "test_mixed_pass"
     ],
@@ -4118,8 +4313,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
-     "reload_ms": 2
+     "gut_ms": 502,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4160,6 +4355,7 @@
     "state_drift": false,
     "fatal": false,
     "fatal_reason": "",
+    "timeout": false,
     "hash_ok": true,
     "reload": {
      "res://src/calc_sign.gd": 0,
@@ -4180,6 +4376,10 @@
     "pass_count": 7,
     "fail_count": 0,
     "tests_ran": 7,
+    "test_ran_count": 7,
+    "test_pass_count": 7,
+    "test_fail_count": 0,
+    "test_pending_count": 0,
     "failing_tests": [],
     "failing_scripts": [],
     "user_files": [],
@@ -4201,8 +4401,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 504,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4246,5 +4446,5 @@
    "suspect": 0
   }
  },
- "semantic_digest": "bc13b145f380f87d6b5bf532efa46ce94ca6ca4f8d223fc51de40827d4ef45b5"
+ "semantic_digest": "9cf8753d517ac59a05861cfe13a231180578c6f67e3dc38875117a763dc0c0be"
 }

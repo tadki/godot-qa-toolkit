@@ -91,3 +91,38 @@ def test_pending_gap_preserved_in_evidence(tmp_path):
     assert result.tests_ran == 10
     assert result.pass_count + result.fail_count == 9
     assert result.evidence["test_counts"]["pending"] == 1
+
+
+# -------------------------------- §SPEC-004 ① 腿级响应超时（QA D2）
+
+def test_leg_response_timeout_maps_to_timeout(tmp_path):
+    """腿级 response timeout → status="timeout"（与冷通道同义）、计数如实
+    缺席（None，不填 0）、evidence 带超时语义；不是 run_error。"""
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    leg = WorkerLegResult(leg=0, fatal=True, timeout=True,
+                          fatal_reason="leg 0 response timeout after 2s "
+                                       "(worker hang unrecoverable)")
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.status == "timeout"
+    assert result.rc is None
+    assert result.tests_ran is None
+    assert result.pass_count is None
+    assert result.fail_count is None
+    assert result.evidence["timeout"] is True
+    assert result.evidence["timeout_kind"] == "leg_response_timeout"
+
+
+def test_other_fatal_still_run_error(tmp_path):
+    """非超时的会话致命（哈希门失配 / 状态漂移等）仍报 run_error。"""
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    leg = WorkerLegResult(leg=0, fatal=True, hash_ok=True,
+                          fatal_reason="user:// tree drift at leg 0")
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.status == "run_error"
+    assert result.rc == 1
+    assert result.evidence["timeout"] is False
+    assert result.evidence["timeout_kind"] is None

@@ -265,6 +265,24 @@ class TestSpec002Plan:
             "res://tests/unit/test_a.gd", "res://tests/unit/test_b.gd")
         assert out["summary"]["shards"][0]["channel"] == "resident"
 
+    def test_resident_slot_reclaimed_when_open_session_fails(
+            self, tmp_path, monkeypatch, fakes):
+        # 建槽之后、开会话失败时槽也要回收（回收 try 覆盖 create_slot 之后
+        # 的全部退出路径）。
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+
+        def _boom(*a, **k):
+            raise RuntimeError("worker boot failed: simulated")
+
+        monkeypatch.setattr(gutrun, "open_session", _boom)
+        rc, out = _run(_argv(proj, "--jobs", "2"))
+        assert rc == 1
+        assert out["summary"]["shards"][0]["status"] == "run_error"
+        assert all(s["removed"] for s in fakes["slots"]), \
+            "slot must be reclaimed when open_session raises"
+        assert all(s["status"] == "run_error"
+                   for s in out["summary"]["shards"])
+
     def test_parallel_shards_resident_slot_sessions(self, tmp_path, fakes):
         proj = make_proj(tmp_path, scripts=("a", "b", "c"))
         rc, out = _run(_argv(proj, "--jobs", "3"))

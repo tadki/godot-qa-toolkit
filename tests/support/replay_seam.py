@@ -47,10 +47,13 @@ _SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
 # 影子根/临时根是 mkdtemp 在**进程 TMPDIR**下随机命名的目录——录制机与
 # 回放机的 TMPDIR 前缀不同（R1 返修），归一化必须连同任意前置路径一起
 # 吞掉（仅替换随机名段会把录制机的临时目录前缀留在签名里）。
+# SEE-1705 收口一（§SPEC-005④）：前缀字符类放宽到「非引号非换行」——
+# 临时根带空格、@、+ 时同样整体归占位符；JSON 引号（相邻的非路径字符）
+# 不被吞（引号外的锚定边界）。
 _SHADOW_ROOT_RE = re.compile(
-    r"(?:[A-Za-z0-9_./~-]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
+    r"(?:[^\"\n]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
 _GQT_TMP_RE = re.compile(
-    r"(?:[A-Za-z0-9_./~-]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
+    r"(?:[^\"\n]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
@@ -230,7 +233,15 @@ def _sig_attr_merged(args, kwargs, root: str, home: str) -> dict:
 
 
 def _sig_registries(args, kwargs, root: str, home: str) -> dict:
-    return {}
+    # _read_registries(root, run_uuid, xdg_homes, consume=True)——SEE-1705
+    # 收口三（§SPEC-005④）：真实签名（root 归一 + run_uuid 归一 +
+    # consume 口径），换参回放具名失败，不再是无差别空签名。
+    proj = args[0] if args else kwargs.get("project_root", "")
+    run_uuid = args[1] if len(args) > 1 else kwargs.get("run_uuid", "")
+    consume = args[3] if len(args) > 3 else kwargs.get("consume", True)
+    return {"root": normalize_text(str(proj), root, home),
+            "run_uuid": normalize_text(str(run_uuid), root, home),
+            "consume": bool(consume)}
 
 
 _SIG_BY_SITE = {
@@ -476,11 +487,13 @@ def capture_provenance(godot_bin: str, gut_src: Path) -> dict:
     """来源三件：Godot 版本、GUT 版本（addon plugin.cfg）、gqt 提交
     （生成时间/命令调用方补）。§SPEC-028（M5 hardener）：GUT 来源缺
     plugin.cfg 或缺 version 时具名拒绝——原「写成 '?'」形态会让缺来源
-    的录制件带着残缺 provenance 通过落盘自检。"""
+    的录制件带着残缺 provenance 通过落盘自检。SEE-1705 §SPEC-004⑤：
+    拉起经统一层 `engine.run_godot`（G6 门开启时可对账）。"""
+    from godot_qa_toolkit.gutexec.engine import run_godot
+
+    r = run_godot([godot_bin, "--version"], timeout=60)
     import subprocess as sp
 
-    r = sp.run([godot_bin, "--version"], capture_output=True, text=True,
-               timeout=60)
     plugin_cfg = gut_src / "plugin.cfg"
     if not plugin_cfg.is_file():
         raise RuntimeError(

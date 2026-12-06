@@ -112,6 +112,8 @@ def aggregate_standalone(all_nodeids: list, shard_paths: list):
           r.get("g5_violations", [])]
     g4 = [f"{r['nodeid']}: {v}" for r in results for v in
           r.get("g4_violations", [])]
+    g6 = [f"{r['nodeid']}: {v}" for r in results for v in
+          r.get("g6_violations", [])]
     doc = {"doc": "see1684-standalone/1",
            "summary": {"nodeids": len(all_nodeids),
                        "missing": 0, "failed": len(failed),
@@ -120,13 +122,15 @@ def aggregate_standalone(all_nodeids: list, shard_paths: list):
                        "engine_ledger_zero": len(zero_engine),
                        "not_collected": len(not_collected),
                        "version_only_named": len(version_only),
-                       "g5_violations": len(g5), "g4_violations": len(g4)},
+                       "g5_violations": len(g5), "g4_violations": len(g4),
+                       "g6_violations": len(g6)},
            "nodeids": results,
            "failed_list": failed[:40], "run_error_list": run_errors[:20],
            "engine_ledger_zero_list": zero_engine[:40],
            "not_collected_list": not_collected[:40],
            "version_only_named_list": version_only[:40],
-           "g5_violation_list": g5[:20], "g4_violation_list": g4[:20]}
+           "g5_violation_list": g5[:20], "g4_violation_list": g4[:20],
+           "g6_violation_list": g6[:20]}
     return doc, None
 
 
@@ -142,12 +146,76 @@ def shim_script_text(real_godot: str, ledger_path: str) -> str:
     """记账 shim：`#exec` 行（防 inject._kind_of_executable 判 win64）、
     引擎账逐条落账本、末行 exec 真引擎。真引擎与账本路径**烘焙进脚本**——
     产品内部以净化 env 拉引擎（isolated_godot_env），靠环境变量传递会在
-    子进程里丢路径（G1 引擎账会全空）。"""
+    子进程里丢路径（G1 引擎账会全空）。
+
+    账行五列（tab 分隔）：时间戳、进程号、父进程号、cwd、argv（空格连
+    接；G6 对账按 ppid+argv 串与统一层记录匹配，§SPEC-004）。"""
     return ("#!/bin/sh\n"
             "#exec\n"
-            'printf \'%s\\t%s\\t%s\\n\' "$(date +%s%N)" "$$" "$*" '
+            'printf \'%s\\t%s\\t%s\\t%s\\t%s\\n\' "$(date +%s%N)" "$$" '
+            '"$PPID" "$(pwd)" "$*" '
             f'>> {json.dumps(ledger_path)}\n'
             f'exec {json.dumps(real_godot)} "$@"\n')
+
+
+def reconcile_g6(engine_records: list, unified_records: list) -> list:
+    """G6 账本对账（§SPEC-004②）：引擎账（shim 五列行）与统一层拉起账
+    （engine 原语的 JSON 行）逐条对上——发起进程号（引擎账 ppid ==
+    统一层 pid）与 argv 相同，一对一消费；统一层多余的 launched=true
+    attempt 与引擎账多余的条目都具名违规；launched=false（拉起失败、
+    进程没起来）的 attempt 豁免，不留「统一层多一条」假违规。返回违规
+    文案列表。"""
+    engine: list = []
+    for ln in engine_records:
+        if not ln.strip():
+            continue
+        parts = ln.split("\t", 4)
+        if len(parts) != 5:
+            engine.append({"pid": None, "argv": ln})
+            continue
+        # 发起进程号 = shim 的 PPID 列（shim 自己的 pid 是引擎进程）
+        engine.append({"pid": parts[2], "engine_pid": parts[1],
+                       "argv": parts[4]})
+    attempts: dict = {}
+    results: dict = {}
+    for ln in unified_records:
+        if not ln.strip():
+            continue
+        try:
+            doc = json.loads(ln)
+        except json.JSONDecodeError:
+            attempts[f"bad-{len(attempts)}"] = {"argv": ln, "pid": None}
+            continue
+        if doc.get("event") == "attempt":
+            attempts[doc.get("id")] = doc
+        elif doc.get("event") == "result":
+            results[doc.get("id")] = bool(doc.get("launched"))
+    pending = {}
+    for aid, rec in attempts.items():
+        if results.get(aid, True):  # result 缺席（硬杀）按已启动处理
+            # shim 记的 `$*` 不含 argv[0]（shim 脚本自身）——统一层扣掉
+            # argv[0] 后按空格连接串与引擎账逐字相等匹配
+            pending[(str(rec.get("pid")),
+                     " ".join(rec.get("argv", [])[1:]))] = rec
+    violations: list = []
+    unmatched_engine = []
+    for rec in engine:
+        key = (str(rec["pid"]), rec["argv"])
+        if key in pending:
+            del pending[key]
+        else:
+            unmatched_engine.append(rec)
+    for rec in unmatched_engine:
+        violations.append(
+            "engine launch without unified-layer record: "
+            f"engine pid={rec.get('engine_pid')} "
+            f"launcher pid={rec['pid']} argv={rec['argv']}")
+    for key, rec in sorted(pending.items(), key=lambda kv: kv[1].get("id")):
+        violations.append(
+            "unified-layer launch without engine account: "
+            f"pid={rec.get('pid')} module={rec.get('module')} "
+            f"argv={rec.get('argv')}")
+    return violations
 
 
 def duration_balanced_plan(nodeids: list, durations: dict,

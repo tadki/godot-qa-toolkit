@@ -41,6 +41,7 @@ from tests.ci.isolation_contracts import (
     duration_balanced_plan,
     engine_account_classify,
     parse_junit_red_set,
+    reconcile_g6,
     select_shard_from_plan,
     shim_script_text,
 )
@@ -173,6 +174,12 @@ class GateDirs:
     def ledger(self, name: str) -> Path:
         return self.root / f"engine-ledger-{name}.jsonl"
 
+    def g6_ledger(self, name: str) -> Path:
+        """统一层拉起账（§SPEC-004）：本条用例进程内 engine 原语的
+        attempt/result JSON 行。开关（GQT_G6_LEDGER）只在本门环境注入，
+        常规运行零写入。"""
+        return self.root / f"g6-unified-{name}.jsonl"
+
     def probe_report(self, name: str) -> Path:
         return self.root / f"probe-{name}.jsonl"
 
@@ -190,6 +197,7 @@ def _pytest_env(run_root: Path, dirs: GateDirs, name: str, real_godot: str,
         pythonpath.append(usersite)
     env["PYTHONPATH"] = os.pathsep.join(pythonpath)
     env["GQT_GODOT_BIN"] = str(dirs.shim(name, dirs.ledger(name)))
+    env["GQT_G6_LEDGER"] = str(dirs.g6_ledger(name))
     if os.environ.get("GQT_FORMS_GUT_DIR"):
         env["GQT_FORMS_GUT_DIR"] = os.environ["GQT_FORMS_GUT_DIR"]
     if probe:
@@ -256,14 +264,18 @@ def _engine_ledger(path: Path) -> list:
 # ──────────────────────────────── standalone ────────────────────────────────
 
 
-def _standalone_record(nodeid, proc, junit, ledger, report, wall, timed_out):
+def _standalone_record(nodeid, proc, junit, ledger, report, wall, timed_out,
+                       g6_unified=None):
     red, executed, junit_err = parse_junit_red_set(junit)
     err = classify_run_error(proc.returncode, timed_out, red, junit_err)
     probe = read_probe_report(report)
     probe_err = _probe_missing_err(probe, executed)
     if probe_err and not err:
         err = probe_err
-    account = engine_account_classify(_engine_ledger(ledger))
+    engine_lines = _engine_ledger(ledger)
+    account = engine_account_classify(engine_lines)
+    g6_violations = reconcile_g6(
+        engine_lines, _engine_ledger(g6_unified) if g6_unified else [])
     tail = ""
     if (red or err) and proc is not None:
         tail = ((proc.stderr or "") + (proc.stdout or ""))[-600:]
@@ -271,7 +283,8 @@ def _standalone_record(nodeid, proc, junit, ledger, report, wall, timed_out):
            "wall_s": wall, "timeout": timed_out, "run_error": err,
            "collected": nodeid in executed, "engine": account,
            "g5_violations": probe["g5_violations"],
-           "g4_violations": probe["g4_violations"], "output_tail": tail}
+           "g4_violations": probe["g4_violations"],
+           "g6_violations": g6_violations, "output_tail": tail}
     return rec
 
 
@@ -300,7 +313,8 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
             timed_out = True
         wall = round(time.monotonic() - t0, 1)
         rec = _standalone_record(nodeid, proc, junit, ledger, report, wall,
-                                 timed_out)
+                                 timed_out,
+                                 g6_unified=dirs.g6_ledger(name))
         flag = ""
         if rec["run_error"]:
             flag = f" run_error={rec['run_error']}"
@@ -310,6 +324,8 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
             flag = " engine_ledger_zero"
         elif rec["engine"]["version_only"]:
             flag = " engine_version_only"
+        elif rec["g6_violations"]:
+            flag = f" g6={len(rec['g6_violations'])}"
         print(f"{prefix}[{i}/{len(nodeids)}] {nodeid} rc={rec['rc']} "
               f"wall={wall} engine={rec['engine']['total']}{flag}",
               flush=True)
@@ -324,11 +340,14 @@ def _run_standalone_slice(args, run_root: Path, nodeids: list, head: str,
         indent=1), encoding="utf-8")
     print(f"{prefix}shard written: {shard_path.name}")
     bad = [r for r in records if r["red"] or r["timeout"] or r["run_error"]
-           or not r["collected"] or r["engine"]["total"] == 0]
+           or not r["collected"] or r["engine"]["total"] == 0
+           or r["g6_violations"]]
     for r in bad:
         why = f" reds={len(r['red'])}" if r["red"] else ""
         if r["run_error"]:
             why += f" err={r['run_error']}"
+        if r["g6_violations"]:
+            why += f" g6={r['g6_violations']}"
         print(f"{prefix}BATCH_FAIL: {r['nodeid']}{why}", file=sys.stderr)
     return 1 if bad else 0
 
@@ -409,15 +428,19 @@ def _finish_aggregate(args, nodeids: list) -> int:
           f"engine_ledger_zero={s['engine_ledger_zero']}, "
           f"not_collected={s['not_collected']}, "
           f"version_only={s['version_only_named']}, "
-          f"g5={s['g5_violations']}, g4={s['g4_violations']}")
+          f"g5={s['g5_violations']}, g4={s['g4_violations']}, "
+          f"g6={s['g6_violations']}")
     for v in doc["version_only_named_list"][:10]:
         print("VERSION_ONLY:", v, file=sys.stderr)
+    for v in doc["g6_violation_list"][:10]:
+        print("G6_VIOLATION:", v, file=sys.stderr)
     return 0 if (s["failed"] == 0 and s["timeout"] == 0
                  and s["run_error"] == 0
                  and s["engine_ledger_zero"] == 0
                  and s["not_collected"] == 0
                  and s["g5_violations"] == 0
-                 and s["g4_violations"] == 0) else 1
+                 and s["g4_violations"] == 0
+                 and s["g6_violations"] == 0) else 1
 
 
 def _run_all_parallel(args, source_run_root: Path, nodeids: list,

@@ -31,13 +31,15 @@ def real_godot_bin() -> "str | None":
     """真 Godot 二进制解析：GQT_GODOT_BIN 优先、其次 PATH。
 
     `--version` 输出含 "stub" 的假二进制（conftest 注入的快车道
-    stub）不算真引擎——真机组探测唯一入口。"""
+    stub）不算真引擎——真机组探测唯一入口。SEE-1705 §SPEC-004⑤：
+    拉起经统一层 `engine.run_godot`（G6 门开启时可对账）。"""
     cand = os.environ.get("GQT_GODOT_BIN") or shutil.which("godot")
     if not cand or not Path(cand).is_file():
         return None
     try:
-        r = subprocess.run([str(cand), "--version"], capture_output=True,
-                           text=True, timeout=60)
+        from godot_qa_toolkit.gutexec.engine import run_godot
+
+        r = run_godot([str(cand), "--version"], timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if "stub" in (r.stdout or ""):
@@ -114,10 +116,14 @@ def engine_subprocess_env(extra: "dict[str, str] | None" = None,
       新建**本次调用独立**的根（原子化 A4/③：不再共用固定根，
       SEE-1684），调用方负责清理或声明保留；
     - `godot_bin` 非空时注入 GQT_GODOT_BIN；
-    - `extra` 最后合并（调用方专用键）。
+    - `extra` 最后合并（调用方专用键）；
+    - G6 门开关（GQT_G6_LEDGER）在场时显式放行（SEE-1705 §SPEC-004：
+      子进程 CLI 的统一层拉起也要落账）——开关不在时 env 零变化。
     """
     env = {k: v for k, v in os.environ.items()
            if keep_gqt_switches or not k.startswith("GQT_")}
+    if not keep_gqt_switches and os.environ.get("GQT_G6_LEDGER"):
+        env["GQT_G6_LEDGER"] = os.environ["GQT_G6_LEDGER"]
     root = Path(home_root) if home_root else Path(
         os.environ.get("GQT_REALMACHINE_TMP", tempfile.gettempdir())
     ) / f"gqt-real-godot-home-{uuid.uuid4().hex[:12]}"
@@ -148,14 +154,18 @@ def engine_import_project(project_root: "str | Path", *,
 
     `env` 缺省走 `engine_subprocess_env(godot_bin=…)`——每次调用
     独立 HOME / XDG / TMPDIR 根；传入 env 时必须已含隔离面。
-    返回 CompletedProcess（rc 语义由调用方决定，与原各调用点一致）。"""
+    返回 CompletedProcess（rc 语义由调用方决定，与原各调用点一致）。
+    SEE-1705 §SPEC-004⑤：拉起经统一层 `engine.run_godot`（G6 门开启时
+    可对账）。"""
     if env is None:
         env = engine_subprocess_env(godot_bin=godot_bin)
-    return subprocess.run(
+    from godot_qa_toolkit.gutexec.engine import run_godot
+
+    return run_godot(
         [str(godot_bin), "--headless", "--import", "--path",
          str(project_root)],
-        capture_output=True, text=True, timeout=timeout,
-        cwd=str(cwd) if cwd is not None else None, env=env, check=False)
+        timeout=timeout,
+        cwd=str(cwd) if cwd is not None else None, env=env)
 
 
 def _freeze_tree(root: Path) -> None:

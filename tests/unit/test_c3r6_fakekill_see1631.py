@@ -74,8 +74,12 @@ def _child_env(base: "dict[str, str]", home: Path,
     调用会把 GQT_* 开关写进 os.environ 不恢复（同批先跑的测试泄漏，如
     cli._run_mutation_serial 的 FAIL_ON_RED），继承会让本模块结果依赖
     批内顺序。godot 二进制由调用方以已解析路径显式注入（标准隔离环境
-    PATH 无 godot，需 GQT_GODOT_BIN 指向真引擎）。"""
+    PATH 无 godot，需 GQT_GODOT_BIN 指向真引擎）。
+    SEE-1705 §SPEC-004：G6 门开关（GQT_G6_LEDGER）在场时显式放行——
+    子进程 CLI 的统一层拉起也要落账；开关不在时 env 零变化。"""
     env = {k: v for k, v in base.items() if not k.startswith("GQT_")}
+    if base.get("GQT_G6_LEDGER"):
+        env["GQT_G6_LEDGER"] = base["GQT_G6_LEDGER"]
     env.update({"HOME": str(home), "XDG_DATA_HOME": str(home / ".xdg"),
                 "TMPDIR": str(home), "PYTHONPATH": "src"})
     env.update(_MODULE_ENV_KEYS)

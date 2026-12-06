@@ -176,18 +176,18 @@ B 轮的目标不是「再优化一次」，而是解释并消除**机制在真�
 Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，自 SEE-1679 起物理迁到独立叶包 `src/godot_qa_toolkit/gutexec/`：只搬代码，不改行为。§2 ④ 的标题与图保留原模块名作谱系，其中 `gutrun.py` / `inject.py` / `godot_gate.py` 已只剩同名转发；执行层的现位置以本节为准。执行语义不变：冷通道仍是权威结果，worker 通道的路由与等价门、kill 判定取失败名差集都照旧。变异体的生成、判定、击杀即停、跳红、断点续跑，以及路由与等价门的语义仍留在 `mutation/`。
 
 - **依赖方向只有一个**：叶包不 import `mutation` / `measurement` / `gherkin` / `coverage`，运行时也不回指它们，只依赖标准库与 `godot_qa_toolkit.digest`。业务包消费叶包，叶包不回指业务包。
-- **只搬代码，调用点未迁**：产品代码里直接调用新入口的只有 Mutation 的冷通道外壳（`mutation/runner.py` 的 `_run_gut_on_project` → `gutexec.cold.run_once`）。常驻通道仍用同一个 `WorkerSession` 类，只是经 `mutation.worker_session` 这个旧名字拿到。`cli.py`、`projectroot.py`、`timing.py`、`fsprobe.py` 与 `measurement` / `gherkin` / `coverage` 各模块照旧从旧位置导入，各自的引擎拉起点在 M3 没有动；调用点统一不在本次范围。M3 之后有一处跟进：SEE-1704 M6 把查版本 3 处与导入 2 处的直接拉起改为调用 `engine.run_godot`，其余调用点归 M7。
+- **只搬代码，调用点随后分批迁**：M3 只搬代码，不改调用点。SEE-1704 M6 把查版本 3 处与导入 2 处的直接拉起改为调用 `engine.run_godot`；SEE-1705 M7 迁建图原语与常驻 worker 的拉起，Gherkin 的 4 处不迁，结果见本节末「M7：调用点迁移结果」。Mutation 的冷通道外壳（`mutation/runner.py` 的 `_run_gut_on_project`）与常驻通道（同一个 `WorkerSession` 类，经 `mutation.worker_session` 这个旧名字拿到）照旧。`cli.py`、`projectroot.py`、`timing.py`、`fsprobe.py` 仍从旧位置导入。
 
 ### 模块落点
 
 | 模块 | 承载 | 原位置 |
 | --- | --- | --- |
-| `engine.py` | 启动层：二进制解析链（`godot_command` / `detect_binary_kind` / `godot_project_path` 等）、真实拉起原语 `spawn_godot`、查版本与导入用的同步拉起原语 `run_godot`（SEE-1704 M6 新增；`src/` 内直接创建 Godot 进程的代码只允许出现在这个文件，另有两处具名豁免，由静态 lint S8 守住）、per-process `user://` 隔离与临时文件登记、跨进程并发闸 `GlobalGodotGate`、一次性 HOME/XDG/TMPDIR 隔离 `isolated_godot_env` | `mutation/inject.py`、`mutation/godot_gate.py`、`gherkin/isolation.py`；`run_godot` 取代的直接拉起原在 `gutexec/_prewarm.py`（2 处）、`measurement/recipe.py`、`mutation/identity.py`、`projectroot.py` |
+| `engine.py` | 启动层：二进制解析链（`godot_command` / `detect_binary_kind` / `godot_project_path` 等）、真实拉起原语 `spawn_godot`、查版本与导入用的同步拉起原语 `run_godot`（SEE-1704 M6 新增）、常驻 worker 的拉起原语 `spawn_resident_worker`（SEE-1705 M7 从 `resident.py` 并入；三个拉起原语各挂一条统一层拉起账记录，实现与开关在私有模块 `_launch_ledger.py`，开关 `GQT_G6_LEDGER` 不在时零写入）（`src/` 内直接创建 Godot 进程的代码只允许出现在这个文件，另有一处具名豁免，由静态 lint S8 守住）、per-process `user://` 隔离与临时文件登记、跨进程并发闸 `GlobalGodotGate`、一次性 HOME/XDG/TMPDIR 隔离 `isolated_godot_env` | `mutation/inject.py`、`mutation/godot_gate.py`、`gherkin/isolation.py`；`run_godot` 取代的直接拉起原在 `gutexec/_prewarm.py`（2 处）、`measurement/recipe.py`、`mutation/identity.py`、`projectroot.py` |
 | `workspace.py` | 影子槽克隆原语（`create_slot`，hardlink COW，`.godot` 整树实拷贝）、导入缓存判据 `require_import_cache`、`.godot` 新鲜度哨兵、执行工作区 `Workspace`（`real` / `slot`） | `mutation/shadow.py` 的建槽段 |
 | `_prewarm.py`（私有，经 `workspace` 再导出） | 导入预热与新鲜度证明（`prewarm_with_proof` / `reissue_after_drift` / `guard_baseline_root`） | `mutation/prewarm_proof.py` |
-| `cold.py` | 冷通道：`Selection` → GUT argv、`run_once`、tail 组帧 | `mutation/runner.py` 的 `_gut_extra_args` 与 `_run_gut_on_project` 本体 |
+| `cold.py` | 冷通道：`Selection` → GUT argv、`run_once`、tail 组帧；建图腿的原样参数通道（`raw_gut_args`，SEE-1705 M7） | `mutation/runner.py` 的 `_gut_extra_args` 与 `_run_gut_on_project` 本体 |
 | `parse.py` | GUT 输出判定原语：launch-failure 甄别、失败名与脚本限定失败对的解析、执行账 `script_evidence`、Run Summary `Totals` 计数 | `mutation/gutrun.py` |
-| `resident.py` | 常驻会话 `WorkerSession`（spawn 一次、逐腿 run、致命即死）；标准会话形态 `ResidentSession` 的定义体在私有 `_resident_std.py`，经本模块再导出 | `mutation/worker_session.py` |
+| `resident.py` | 常驻会话 `WorkerSession`（spawn 一次、逐腿 run、致命即死；SEE-1705 M7 起拉起调 `engine.spawn_resident_worker`，本模块不再创建 Godot 进程）；标准会话形态 `ResidentSession` 的定义体在私有 `_resident_std.py`，经本模块再导出 | `mutation/worker_session.py` |
 | `host_gd.py` | 引擎侧宿主 GDScript 常量 `WORKER_HOST_GD` / `SEQUENTIAL_RUNNER_GD`、宿主与 Python 之间的 marker 协议、顺序执行旋钮 | `mutation/worker_session.py`、`mutation/directdrive.py`、`mutation/killbail.py` 的协议面 |
 | `types.py` | `Selection` / `RunRequest` / `RunResult` / `LegSpec` / `RoutePolicy` / `EquivalenceGate` / `LegsResult`、仅落位尚无消费者的 `LegResult`，以及错误族 | 新增 |
 
@@ -197,11 +197,11 @@ Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，�
 
 | 入口 | 做什么 | 约束 |
 | --- | --- | --- |
-| `run_once(request)` | 冷通道：一次进程跑一批 GUT，结果是权威的 | argv、env、闸锚与 tail 组帧与搬移前一致。缺省把腿超时映射为 `RunResult(status="timeout", rc=None)`，rc=0 且没有 GUT 测试流证据映射为 `not_run`；`raise_on_timeout=True` 时 `TimeoutExpired` 原样上抛，Mutation 的旧外壳走这一档 |
+| `run_once(request)` | 冷通道：一次进程跑一批 GUT，结果是权威的 | argv、env、闸锚与 tail 组帧与搬移前一致。缺省把腿超时映射为 `RunResult(status="timeout", rc=None)`，rc=0 且没有 GUT 测试流证据映射为 `not_run`；`raise_on_timeout=True` 时 `TimeoutExpired` 原样上抛，Mutation 的旧外壳走这一档。SEE-1705 M7 起带 `raw_gut_args` 的请求走原样参数通道，见本节末 |
 | `open_session(workspace, leg_timeout_s=600, env_extra=None, godot_bin=None)` | 在槽工作区上开常驻会话，返回 `ResidentSession`：`run(request)` 逐腿执行，`close()` 收尾，支持 `with` | 只接受 `Workspace.slot`，在真实根上开会话抛 `ResidentSlotRequiredError`；带插桩钩子的请求拒绝常驻 |
 | `run_legs(workspace, selection, legs, policy=None, equivalence=None, timeout_s=600, env_extra=None, session=None)` | 统一入口：逐腿按能力路由、过等价门，被拒的腿回退冷通道；返回 `LegsResult`（`legs` / `transports` / `gate_events`） | 路由权威与等价门都经回调注入，叶包自己没有路由语义 |
 
-输入 `RunRequest` 的主要字段：`project_root`、`selection`、`timeout_s`、`env_extra`、`pre_run_scripts`（spawn 前按顺序调用的插桩钩子）、`extra_argv`（追加在 `-gexit` 之后）、`isolation`（`None` 继承宿主 env；`"fresh"` 为一次性 HOME/XDG/TMPDIR，退出即毁；其余取值抛 `UnknownIsolationModeError`）、`gate_root`、`label`。`spawn` / `command` / `project_path` / `gate` 是接缝注入口，缺省取 `engine` 的权威对象，Mutation 外壳靠它们让旧命名空间上的补丁继续生效。
+输入 `RunRequest` 的主要字段：`project_root`、`selection`、`timeout_s`、`env_extra`、`pre_run_scripts`（spawn 前按顺序调用的插桩钩子）、`extra_argv`（追加在 `-gexit` 之后）、`isolation`（`None` 继承宿主 env；`"fresh"` 为一次性 HOME/XDG/TMPDIR，退出即毁；其余取值抛 `UnknownIsolationModeError`）、`gate_root`、`label`、`raw_gut_args`（原样 GUT 参数，SEE-1705 M7；非 `None` 时走原样参数通道，见本节末）。`spawn` / `command` / `project_path` / `gate` 是接缝注入口，缺省取 `engine` 的权威对象，Mutation 外壳靠它们让旧命名空间上的补丁继续生效。
 
 输出 `RunResult` 的主要字段：`status`、`rc`、`tail`、`stdout`、`stderr`、`elapsed_s`、`transport`（`cold` / `resident`）、`source`（`text` / `structured`）、`tests_ran` / `pass_count` / `fail_count`、`failing_tests`、`failing_pairs`、`executed_scripts`、`evidence`。字段全集以 `gutexec/types.py` 为准。
 
@@ -237,7 +237,7 @@ Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，�
 - **会话生命周期**：缺省在首条常驻腿上惰性开会话，会话级 env 取公共 `env_extra`；任何退出路径（含腿异常）都保证 `close()`。注入 `session` 时由调用方持有生命周期，它必须开在同一个 `Workspace` 上，否则抛 `WorkspaceMismatchError`；这时公共 `env_extra` 只对冷腿生效。
 - **闸锚**：冷腿锚 `workspace.gate_anchor`，即显式 `gate_root`，否则真实仓根。
 
-常驻会话对承载不了的请求字段同样具名拒绝，不静默降级。带插桩钩子（`pre_run_scripts` / `extra_argv`）抛 `InstrumentedLegColdOnlyError`；`isolation`、逐腿 `env_extra`、与 `open_session` 不一致的 `timeout_s` / `gate_root` / `project_root`、非缺省宿主脚本抛 `ResidentUnsupportedRequestError`。出路写在异常消息里：`open_session` 会话级注入，或改走冷通道。
+常驻会话对承载不了的请求字段同样具名拒绝，不静默降级。带插桩钩子（`pre_run_scripts` / `extra_argv`）抛 `InstrumentedLegColdOnlyError`；`isolation`、逐腿 `env_extra`、与 `open_session` 不一致的 `timeout_s` / `gate_root` / `project_root`、非缺省宿主脚本、原样参数 `raw_gut_args`（SEE-1705 M7，出路是冷通道）抛 `ResidentUnsupportedRequestError`。出路写在异常消息里：`open_session` 会话级注入，或改走冷通道。
 
 ### 旧位置兼容面
 
@@ -248,9 +248,25 @@ Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，�
 | `mutation/inject.py`、`mutation/godot_gate.py`、`mutation/prewarm_proof.py` | 经 `sys.modules` 指向叶包的定义模块，是同一个模块对象，`mutation.inject` 与 `mutation.godot_gate` 因此彼此也是同一个模块。旧命名空间上的模块全局补丁落在同一个字典上 |
 | `mutation/gutrun.py`、`mutation/worker_session.py`、`mutation/shadow.py`、`mutation/killbail.py`、`mutation/directdrive.py`、`gherkin/isolation.py` | 按名再导出叶包成员；`SlotProvisionError` 这类异常是同一个类对象 |
 | `mutation/runner.py` 的 `_run_gut_on_project` | 3 参外壳留在原处。它调用时读取本模块的 `spawn_godot` / `GlobalGodotGate` / `godot_command` / `_godot_project_path` 与模块级 `_ACTIVE_*`，经 `RunRequest` 注入 `gutexec.cold.run_once`。`runner._gut_extra_args` 是同名转发 |
-| 常驻接缝命名空间 | `mutation/worker_channel.py` 导入时经 `bind_channel_namespace` 主动注册自己；`gutexec.resident` 读 `time` / `subprocess` / `GlobalGodotGate` 时经它解析，钉在 `worker_channel.*` 上的补丁继续生效。没有注册方时回落叶包自己的权威对象 |
+| 常驻接缝命名空间 | `mutation/worker_channel.py` 导入时经 `bind_channel_namespace` 主动注册自己；`gutexec.resident` 读 `time` / `subprocess` / `GlobalGodotGate` 时经它解析，钉在 `worker_channel.*` 上的补丁继续生效。SEE-1705 M7 起 `WorkerSession.start` 的 `Popen` 在 `engine.spawn_resident_worker`，接缝命名空间的 `subprocess` 只剩 `_stop_engine` 取 `TimeoutExpired` 用；原先换掉接缝命名空间 `subprocess` 的三处测试补丁点已迁到补丁 `engine.spawn_resident_worker`。没有注册方时回落叶包自己的权威对象 |
 
 `mutation.inject` 与 `mutation.godot_gate` 合一是已知兼容面（Code Review 复核登记：当前没有消费者依赖两者相互独立），后续不要新增依赖这层别名关系的交叉补丁。
+
+### M7：调用点迁移结果（SEE-1705）
+
+| 调用点 | 结果 |
+| --- | --- |
+| 建图原语 `measurement/shadowio.py` 的 `_run_one_gut` | 保留名字、签名与返回形态，做适配器：内部调 `gutexec.cold.run_once`，经 `RunRequest.raw_gut_args` 走**原样参数通道**。8 处调用点（`diagnose.py` 2 处、`arms.py` 2 处、`increment_runner.py` 3 处、`orchestrator.py` 1 处）的调用表达式一行不改。带插桩钩子的建图腿照旧不走常驻 |
+| 常驻 worker 的拉起（原在 `gutexec/resident.py` 的 `WorkerSession.start`） | 并入 `engine.spawn_resident_worker`，是 `engine.py` 里的具名原语。`Popen` 收到的 argv、cwd、环境变量、stdout、stderr、text 与拉起时机不变；`Popen` 抛出的异常原样上抛，不转成 `BinaryConfigError` |
+| Gherkin 的 4 处（`run.py`、`suite.py`、`addon.py`、`mutate_runner.py`） | 不迁，总计划定案。`spawn_godot` 仍直接从 `mutation.inject` 这个旧名字拿到；静态 lint S8 的豁免清单只剩 `gherkin/mutate_runner.py` 的 `_spawn_worker` 一条 |
+
+- **原样参数通道只给建图腿。** `raw_gut_args` 非 `None` 时，`run_once` 跳过标准入口的两样东西：导入缓存前置 `require_import_cache`，以及把 `Selection` 投影成 GUT 参数。调用方给的 GUT 参数原样透传，`--path` 仍是原始路径，参数里自带 `-gexit` 的形态也照旧；`env_extra=None` 继承进程环境。输出不做执行账与 Run Summary 计数解析，适配器只消费 rc、stdout、stderr。标准入口（`raw_gut_args` 为 `None`）对既有消费者的契约不变。
+- **适配器保住旧命名空间的补丁点。** `_run_one_gut` 调用时读取本命名空间的 `spawn_godot` / `godot_command` / `GlobalGodotGate`，经 `RunRequest` 的接缝注入口交给执行层；钉在 `measurement.shadowio.*` 上的补丁继续生效。
+- **常驻会话不承载原样参数。** 带 `raw_gut_args` 的请求进常驻会话具名拒绝，零拉起。
+- **每次拉起都有账。** `engine.py` 的三个拉起原语每次拉起留一条带发起模块的记录，供运行态门 G6 对账；测试侧 `tests/support/real_godot.py` 与 `tests/support/replay_seam.py` 原先直拉引擎的 3 处改经 `engine.run_godot`。门与聚合行见 `docs/testing.md`「运行态门：standalone」。
+- **旧位置转发模块还在。** Gherkin 仍从 `mutation.inject` 导入 `spawn_godot`，上一小节的转发模块这一轮删不掉；删除与形状扫描器的复查留给 M8。
+
+迁移前后的等价证据：拉起面钉 `tests/unit/test_see1705_launch_surface_pins.py`（同一份在基点 `ff8623f` 与交付头上都通过，钉 argv、`--path`、cwd、环境变量、超时、闸根与拉起次数）；KOL 副本上冷、常驻两通道的拉起次数与逐变异体判定集前后一致。
 
 ## 14. SEE-1691 增量：续行位点归属、冷通道同组分片与行寻址复用
 

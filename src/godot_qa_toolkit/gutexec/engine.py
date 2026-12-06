@@ -9,12 +9,21 @@ Godot 引擎「找到并拉起」的全部通用原语，一个文件一个出�
 - 真实拉起点 ``spawn_godot()``（内核级启动失败 → BinaryConfigError）；
 - 查版本与导入用的同步拉起原语 ``run_godot()``（SEE-1704 M6：只统一「创建
   Godot 进程」这一动作与 capture/text 形态，超时、cwd、env 与异常语义由调用方
-  给定；``src/`` 内直接创建 Godot 进程的代码只允许出现在本文件，由静态 lint
-  S8 守住，豁免清单见 ``tests/unit/lint_rules_see1658_s8.py``）；
+  给定）；
+- 常驻 worker 的拉起原语 ``spawn_resident_worker()``（SEE-1705 M7：从
+  ``gutexec/resident.py`` 的 ``WorkerSession.start`` 并入；薄 Popen，argv、
+  cwd、env、stdout、stderr、text 与并入前一致，Popen 抛出的异常原样上抛）；
+- 统一层拉起账接缝（SEE-1705 M7，运行态门 G6）：上面三个拉起原语每次拉起
+  各留一条带发起模块的记录，实现与开关在私有模块 ``_launch_ledger.py``
+  （``GQT_G6_LEDGER`` 不在时零写入、零行为差异）；
 - per-process ``user://`` 隔离与临时文件登记表（原 inject）；
 - 跨进程并发闸 ``GlobalGodotGate``（原 ``mutation/godot_gate.py``）；
 - 一次性 HOME/XDG/TMPDIR 隔离环境 ``isolated_godot_env()``（原
   ``gherkin/isolation.py``）。
+
+``src/`` 内直接创建 Godot 进程的代码只允许出现在本文件，由静态 lint S8 守住；
+豁免只剩 ``gherkin/mutate_runner.py`` 的 ``_spawn_worker``（Gherkin 不迁），
+清单见 ``tests/unit/lint_rules_see1658_s8.py``。
 
 叶包纪律：本包不 import mutation / measurement / gherkin / coverage。
 旧命名空间 ``mutation.inject`` / ``mutation.godot_gate`` 经 sys.modules

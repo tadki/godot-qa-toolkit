@@ -1,7 +1,7 @@
 # 来源与许可声明 — c3r6 录制件内嵌的 GUT 字体与图标导入数据
 
-SEE-1702 §SPEC-036（D-004 之二）。本声明只做记录，不改录制件、不重录；
-相对基点本目录只新增本文件。
+SEE-1702 §SPEC-036（D-004 之二）。本声明只做记录，不改录制件、不重录。
+录制件其后在 SEE-1705 M7 重录过一次，见文末「重录记录」。
 
 ## 内嵌的是什么
 
@@ -71,3 +71,21 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
 
 说明：`.editor.*` 派生条目计入上面 15 个 `.ctex` 的口径内（imported 目录
 下 15 个 `.ctex` 后缀条目逐一对账）。
+
+## 重录记录
+
+- 2026-12-06，SEE-1705 M7：`template.json` 与三份 `case_<x>/manifest.json` 在回放
+  接缝三项收口之后重录，四个文件同一提交 `6baee95` 入库。来源提交 `fdb5004`，
+  Godot `4.6.2.stable.official.71f334935`（Linux 原生引擎，用例件的 `binary_kind`
+  为 `linux`），GUT 9.6.0，生成命令
+  `python3 tests/integration/record_c3r6_replay.py --case all`。
+- 相对基点 `ff8623f` 的旧件：三份用例件的条目数与站点序不变（27 / 51 / 37 条），
+  `out` / `err` 文本零差异；差异只有 `registries` 站点的签名（空 `{}` 换成真实
+  签名）与来源提交号（`25e6e13` → `fdb5004`）。
+- 内嵌产物按新件重量（实测，2026-12-06：解码 `template_snapshot` 里全部
+  `___B64___` 条目后按后缀归类）：`.godot/imported/` 下 `.fontdata` 13 个、
+  875,323 字节，`.ctex` 15 个、121,264 字节，合计 28 个文件、996,587 字节，与
+  旧件逐项相同；上面两张对照表的条目名（去掉哈希段）逐条对得上。
+- 模板件 `gqt-prewarm/proof.json` 的引擎命令字段，由上一版的符号链接路径变成
+  解析后的路径；是同一个二进制（`launcher_sha256` 相同，QA 复核的结论），属
+  来源身份，不是内容漂移。

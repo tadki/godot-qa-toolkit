@@ -39,11 +39,11 @@
   并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
   `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
 
-截至 SEE-1704 M6（代码头 `e0a040b`），隔离 HOME / XDG / TMPDIR 的干净副本上
-全量收集为 **4332 条**（实测）：快车道 **4277 条**，真机组 **55 条**、分布在
+截至 SEE-1705 M7（代码头 `7c187dd`），隔离 HOME / XDG / TMPDIR 的干净副本上
+全量收集为 **4375 条**（实测）：快车道 **4320 条**，真机组 **55 条**、分布在
 **19 个文件**。副本找得到 KOL 树时（环境变量 `KOL_ROOT` 或 `SEE1288_REPO`，或
 并排的 `KingOfLikes-Godot` 目录），`tests/bdd/test_see1546_wp1a_kol.py` 另收集
-3 条真实 KOL 树用例，合计 4335 条（实测）。
+3 条真实 KOL 树用例，合计 4378 条（实测）。
 
 真机组的构成：M4 头是 52 条 / 17 个文件，其中 49 条 / 15 个文件是
 M1 之前带引擎可用性门槛的用例；1 条 / 1 个文件（`test_c3r14_qa_defects.py`）
@@ -111,7 +111,7 @@ Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这
 | S5 | 标记文件不得直接用 `subprocess` 拉引擎；识别模块/成员别名与多轮赋值别名、`run` / `Popen` / `call` / `check_call` / `check_output` / `getoutput` / `getstatusoutput`、探测调用绑定的引擎变量和字面量引擎 argv。只拦引擎调用，`python -m` CLI、`cp`、Python 假宿主等非引擎子进程不误报 |
 | S6 | 不得写死本机路径（`/mnt/d/GodotProjects`、`/home/jerry`，含同一位置的用户名、挂载点、Windows 盘符等别种拼法） |
 | S7 | 全部标记文件（当前 19 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不再按几个字面量匹配 |
-| S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件+类限定函数名）：`gutexec/resident.py` 的 `WorkerSession.start`（M7 迁常驻会话时摘除）与 `gherkin/mutate_runner.py` 的 `_spawn_worker`（Gherkin 不迁不改）；每条恰好命中一次，零命中/多命中判红 |
+| S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot / spawn_resident_worker 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件+类限定函数名），现只剩一条：`gherkin/mutate_runner.py` 的 `_spawn_worker`（Gherkin 不迁不改）；`gutexec/resident.py` 的 `WorkerSession.start` 那一条已随 SEE-1705 M7 摘除，负对照是往 `resident.py` 放回一处拉起，判红并点名文件与行；每条恰好命中一次，零命中/多命中判红 |
 
 S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
 同文件或同一 conftest 内的同名定义以后定义为准；多层 conftest 取消费者目录链上
@@ -250,7 +250,7 @@ Godot 版本、GUT 版本（addon `plugin.cfg` 的 `version`）、gqt 提交、�
 | 生成录制件时 GUT 来源缺 `plugin.cfg` 或缺 `version` | `gut addon provenance unavailable` |
 
 **回放怎么做到零引擎。** 场景步内的引擎调用都经 `tests/support/replay_seam.py`
-的接缝：`SEAM_TARGETS` 逐条列出站点、产品模块和属性名，截至代码头 `cece5ad` 是
+的接缝：`SEAM_TARGETS` 逐条列出站点、产品模块和属性名，截至代码头 `7c187dd` 仍是
 7 个站点、19 条绑定点（mutation 冷通道 GUT、measurement 建图 GUT、命中合并与
 探针 sink 读回、归属证据与注册表读回、常驻 worker 的逐腿结果）。record 模式包住
 真引擎并逐条落账；replay 模式用单一游标按录制序消费，站点或签名对不上就抛
@@ -272,6 +272,10 @@ python3 tests/integration/record_c3r6_replay.py --case all
 检出里跑。重录后同一 PR 提交四个文件，并跑一遍上面的回放命令和真机组里的重录
 比对三条。
 
+最近一次重录是 SEE-1705 M7（提交 `6baee95`，来源提交 `fdb5004`，Linux 原生引擎，
+接缝三项收口之后）：相对基点 `ff8623f` 的旧件，三份用例件的条目数与站点序不变，
+`out` / `err` 文本零差异；差异只有 `registries` 站点的签名与来源提交号。
+
 **受录制件冻结约束的项。** 下面几处的行为已被仓内录制件固定，改动必须连同重录
 一起做，单独改会让回放或重录比对变红：
 
@@ -279,10 +283,15 @@ python3 tests/integration/record_c3r6_replay.py --case all
   具名失败。
 - 归一化规则 `normalize_text`（项目根、HOME、影子根、临时根、槽位名、uuid 与
   GUT 墙钟行换成占位符）：录制件与语义摘要都按它归一，改规则等于改已存条目。
-- `registries` 站点的签名（现为空 `{}`，只按顺序消费）：收紧后已存条目全部
-  签名不符。
-- `CaseEnv` 的进程内临时目录：`TMPDIR` 只对子进程生效，进程内 `tempfile` 跟随
-  进程级缓存、不随本 env 变化；把缓存重算进隔离目录会改变产品的接缝调用序。
+  SEE-1705 M7 收口后，临时根与影子根占位符的前缀字符类排除引号、方括号与换行：
+  带空格、`@`、`+` 的临时根整段归成占位符，日志行 `using [<路径>]` 里路径之前的
+  文字保留。已登记的弱点（未修）：路径之前既没有引号也没有方括号的自由文本行，
+  会一路吞到上一个分隔符；现有录制件里没有这种形态。
+- `registries` 站点的签名：SEE-1705 M7 起不再是空 `{}`，而是真实签名（根归一、
+  `run_uuid`、`consume`），回放换参即具名失败；已存条目按这套签名落账。
+- `CaseEnv` 的进程内临时目录：SEE-1705 M7 起 `CaseEnv` 体内进程内 `tempfile`
+  跟随隔离的 `TMPDIR`，退出后进程级缓存复原。录制与回放两侧同改，三份用例件的
+  条数与站点序不变（27 / 51 / 37 条）。
 
 三个场景在录制与回放时都显式 `--jobs 1` 并走进程内 CLI，因为接缝只在串行的单个
 进程内生效；并行与子进程形态由 `test_default_parallel_see1413.py` 等并行专属
@@ -307,7 +316,7 @@ Courier Prime、Lobster Two 各 4 个字重样式，另加位图字体 `source_c
 
 入口是 `tests/ci/isolation_runner.py`，只有 `standalone` 一个模式（Owner 2026-12-05
 裁决）：真机组的 55 条用例**逐条独立进程冷跑一遍**，每条用例配全新的 HOME / XDG /
-TMPDIR 和一份引擎账。每条用例查四件事：
+TMPDIR、一份引擎账和一份统一层拉起账。每条用例查五件事：
 
 | 查什么 | 判据 |
 |---|---|
@@ -315,6 +324,7 @@ TMPDIR 和一份引擎账。每条用例查四件事：
 | 引擎账 | 大于 0。只有 `--version` 探测的用例具名披露（`version_only`），不算失败 |
 | 模板与克隆 | 只读模板冻结后快照一致；克隆树与模板树没有同一 inode 的文件 |
 | 环境与登记全局 | 用例前后的 `GQT_*` 环境键与登记的产品模块全局零差异（探针 `tests/ci/isolation_probe.py`；探针账本缺会话起点、或观察到的用例数与 JUnit 对不上，同样记 `run_error`） |
+| 账本对账（G6，SEE-1705 M7） | 引擎账里的每一条都对得上统一层的拉起记录（发起进程号与 argv 相同，同一对发起进程号加 argv 多次拉起按计数对账），统一层也没有多余的记录；拉起失败的尝试豁免。对不上的条目具名进分片记录（`g6_violations`，带 argv、进程号、发起模块） |
 
 **挂载位置：有真实 Godot 与 GUT addon 的宿主上，于 QA 最终头执行；CI 里由真机 CI 门
 跑同一套（配了每天两次的定时，触发情况见下文）。** 运行器每次从 `--project-root` 按内容供给一个无 `.git`、
@@ -391,16 +401,25 @@ python3 -m tests.ci.isolation_runner standalone \
 **看结论。** 聚合绿时打印一行判定，退出码 0：
 
 ```text
-nodeids=55, failed=0, timeout=0, run_error=0, engine_ledger_zero=0, not_collected=0, version_only=1, g5=0, g4=0
+nodeids=55, failed=0, timeout=0, run_error=0, engine_ledger_zero=0, not_collected=0, version_only=1, g5=0, g4=0, g6=0
 ```
 
-`failed`、`timeout`、`run_error`、`engine_ledger_zero`、`not_collected`、`g5`、`g4`
-七项全为 0 才算门绿，任一非 0 退出码为 1。`version_only` 是披露计数，不是失败项：
+`failed`、`timeout`、`run_error`、`engine_ledger_zero`、`not_collected`、`g5`、`g4`、`g6`
+八项全为 0 才算门绿，任一非 0 退出码为 1。`version_only` 是披露计数，不是失败项：
 引擎账只有 `--version` 的用例逐条列在 stderr 的 `VERSION_ONLY:` 行里。
 
-**分片的退出码不含 g5 与 g4。** 分片只在出现红、超时、`run_error`、未收集或引擎账
-为零时返回非 0；G5 / G4 的违规照常写进分片 JSON，但只在聚合的退出门里判定。分片全绿
-不等于门绿，验收以聚合的退出码和判定行为准。
+**分片的退出码不含 g5 与 g4。** 分片只在出现红、超时、`run_error`、未收集、引擎账
+为零或 G6 违规时返回非 0；G5 / G4 的违规照常写进分片 JSON，但只在聚合的退出门里判定。
+分片全绿不等于门绿，验收以聚合的退出码和判定行为准。
+
+**G6：账本对账（SEE-1705 M7）。** 统一层是 `gutexec/engine.py` 的三个拉起原语
+（`spawn_godot` / `run_godot` / `spawn_resident_worker`），每次拉起留一条带发起模块的
+记录。开关是 `GQT_G6_LEDGER`，运行器逐用例注入，指向该用例的统一层账
+`g6-unified-<用例>.jsonl`；开关不在时统一层不写任何账，引擎子进程的环境变量不变。
+对账用两份账：引擎账（记账转发器每次引擎调用记一行，五列：时间戳、进程号、发起
+进程号、cwd、参数串）与统一层账。负对照是在副本里加一条绕过统一层直拉引擎的标记
+用例，跑一轮后聚合 `g6=1`、退出码 1，stderr 的 `G6_VIOLATION:` 行点名这条用例。对账
+规则的正反两面钉在 `tests/unit/test_g6_reconciliation_see1705.py`。
 
 **显式失败。** 缺前置、坏参数、聚合对不上都是具名拒绝，退出码 2，不静默绿；预检的
 拒绝退出码 1。下面每条至多调一次引擎 `--version`，不跑任何用例：
@@ -518,13 +537,17 @@ runner 上把运行态门整套跑一遍：装 Godot（沿用 `docs/godot-binary
 - **定时只在默认分支上生效。** GitHub 的 `schedule` 只触发 master 上的工作流文件。
   工作流随 PR #107 在 2026-12-05 11:07 UTC 合进 master，每天两次从那时起才具备
   触发条件。
-- **定时触发还没有被验证到。** 截至 2026-12-05 15:30 UTC：合并后 12:00 UTC 的那一次
-  没有出现，master 上没有事件类型为 `schedule` 的运行；04:00 UTC 的那一次还没到
-  时间。是延迟、被丢弃，还是新加的定时第一次就不触发，现在分不清。GitHub 文档
-  写明：高负载时定时会延迟，负载足够高时排队的运行会被丢弃，并建议避开整点，而
-  cron 落在整点。公共仓库 60 天没有活动时，定时工作流会被自动停用。
+- **定时运行出现过一次，时刻与 cron 对不上，原因未查。** 文档轮实查（2026-12-06
+  07:45 UTC，命令见下）：master 上事件类型为 `schedule` 的运行只有一条，run
+  47562946235，创建于 2026-12-05 20:01:36 UTC，头 `65e822e`，结论 success，墙钟
+  3 分 58 秒（实测，取 GitHub 的运行计时）。20:01 UTC 是北京时间的 04:01，恰好是
+  `0 4 * * *` 这条按北京时间读的时刻，与 cron 写明的 UTC 时刻对不上。合并后的
+  2026-12-05 12:00 UTC 与 2026-12-06 04:00 UTC 两个时刻，截至实查时都没有对应的
+  运行。定时会触发，但不按 cron 写的时刻，原因未查。GitHub 文档写明：高负载时
+  定时会延迟，负载足够高时排队的运行会被丢弃，并建议避开整点，而 cron 落在整点。
+  公共仓库 60 天没有活动时，定时工作流会被自动停用。
 
-查有没有定时运行（没有输出就是还没有）：
+查定时运行（上面那一条是目前唯一的一次）：
 
 ```bash
 gh run list --repo tadki/godot-qa-toolkit --workflow ci-realmachine.yml --event schedule
@@ -648,7 +671,8 @@ issue。四件都已修完，代码头 `65e822e`。
   `Godot_v4.6.2-stable_linux.x86_64.zip` 的条目逐字一致。
 - **录制件内嵌 GUT 字体与图标的来源与许可声明（D-004 之二）。** 声明在
   `tests/unit/recordings/c3r6/PROVENANCE.md`，见上文「模板件里内嵌的 GUT 字体与
-  图标数据」。录制件本身没有改，也没有重录。
+  图标数据」。立声明时录制件没有改、没有重录；SEE-1705 M7 重录后声明按新件复核，见
+  声明末尾「重录记录」。
 - **快车道不再往 `/tmp` 留目录（D-005）。** 门目录根可以注入（`GQT_GATE_TMP_ROOT`），
   缺省仍是 `/tmp`，真机跑法的行为不变；门单测把根指到 pytest 的 `tmp_path`。实测
   快车道全量跑前跑后 `/tmp/see1684-gate-*` 的目录名集合不变。此前一次全量会留 19

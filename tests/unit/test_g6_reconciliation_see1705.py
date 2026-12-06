@@ -152,6 +152,8 @@ def test_engine_ledger_records_attempt_and_result(tmp_path, monkeypatch):
     assert [d["event"] for d in lines] == ["attempt", "result"]
     assert lines[0]["argv"] == ["shim", "godot", "--headless"]
     assert lines[0]["module"] == "tests.unit.pin"
+    assert lines[0]["pid"] == os.getpid()
+    assert lines[0]["ppid"] == os.getppid()
     assert lines[1]["launched"] is True
 
 
@@ -184,6 +186,111 @@ def test_engine_ledger_timeout_counts_as_launched(tmp_path, monkeypatch):
         gengine.run_godot(["godot", "--version"], timeout=1)
     lines = [json.loads(x) for x in led.read_text().splitlines()]
     assert lines[-1]["launched"] is True
+
+
+def test_reconcile_missing_result_counts_as_launched():
+    """result 缺席（进程被硬杀、结果账丢失）按已启动处理：attempt 必须
+    对上引擎账；对不上即统一层多一条违规。"""
+    assert reconcile_g6([ENGINE_RECORD], [_attempt()]) == []
+    violations = reconcile_g6([], [_attempt()])
+    assert len(violations) == 1
+    assert "unified-layer launch without engine account" in violations[0]
+
+
+def test_spawn_godot_timeout_ledger_counts_as_launched(tmp_path,
+                                                       monkeypatch):
+    """spawn_godot 腿：超时是「进程已起、被杀」——launched=true。"""
+    led = tmp_path / "g6.jsonl"
+    monkeypatch.setenv("GQT_G6_LEDGER", str(led))
+
+    def timeout(argv, **kw):
+        raise subprocess.TimeoutExpired(cmd=argv, timeout=1)
+
+    monkeypatch.setattr(gengine.subprocess, "run", timeout)
+    with pytest.raises(subprocess.TimeoutExpired):
+        gengine.spawn_godot(["godot", "--headless"])
+    lines = [json.loads(x) for x in led.read_text().splitlines()]
+    assert [d["event"] for d in lines] == ["attempt", "result"]
+    assert lines[-1]["launched"] is True
+
+
+def test_run_godot_oserror_ledger_not_launched(tmp_path, monkeypatch):
+    """run_godot 腿：OSError（进程没起来）launched=false，异常原样上抛。"""
+    led = tmp_path / "g6.jsonl"
+    monkeypatch.setenv("GQT_G6_LEDGER", str(led))
+
+    def boom(argv, **kw):
+        raise FileNotFoundError(2, "no such file")
+
+    monkeypatch.setattr(gengine.subprocess, "run", boom)
+    with pytest.raises(FileNotFoundError):
+        gengine.run_godot(["godot", "--version"], timeout=1)
+    lines = [json.loads(x) for x in led.read_text().splitlines()]
+    assert [d["event"] for d in lines] == ["attempt", "result"]
+    assert lines[-1]["launched"] is False
+
+
+def test_resident_worker_ledger_attempt_and_result(tmp_path, monkeypatch):
+    """spawn_resident_worker 成功腿：attempt + result(launched=true)。"""
+    led = tmp_path / "g6.jsonl"
+    monkeypatch.setenv("GQT_G6_LEDGER", str(led))
+    from godot_qa_toolkit.gutexec import _launch_ledger
+
+    monkeypatch.setattr(_launch_ledger, "_caller_module",
+                        lambda: "tests.unit.pin")
+
+    class FakeProc:
+        pid = 4242
+
+    def fake_popen(argv, **kw):
+        return FakeProc()
+
+    monkeypatch.setattr(gengine.subprocess, "Popen", fake_popen)
+    proc = gengine.spawn_resident_worker(
+        ["godot", "--headless", "--path", "p"], cwd=str(tmp_path),
+        env={"K": "V"}, stdout_fh=None)
+    assert isinstance(proc, FakeProc)
+    lines = [json.loads(x) for x in led.read_text().splitlines()]
+    assert [d["event"] for d in lines] == ["attempt", "result"]
+    assert lines[0]["argv"] == ["godot", "--headless", "--path", "p"]
+    assert lines[0]["module"] == "tests.unit.pin"
+    assert lines[1]["launched"] is True
+
+
+def test_resident_worker_ledger_failed_launch(tmp_path, monkeypatch):
+    """spawn_resident_worker 失败腿：Popen 异常原样上抛，且 attempt 不留
+    「已启动」假账（result(launched=false)，对账豁免）。"""
+    led = tmp_path / "g6.jsonl"
+    monkeypatch.setenv("GQT_G6_LEDGER", str(led))
+
+    def boom(argv, **kw):
+        raise RuntimeError("popen boom")
+
+    monkeypatch.setattr(gengine.subprocess, "Popen", boom)
+    with pytest.raises(RuntimeError, match="popen boom"):
+        gengine.spawn_resident_worker(
+            ["godot", "--headless"], cwd=str(tmp_path),
+            env={"K": "V"}, stdout_fh=None)
+    lines = [json.loads(x) for x in led.read_text().splitlines()]
+    assert [d["event"] for d in lines] == ["attempt", "result"]
+    assert lines[1]["launched"] is False
+
+
+def test_ledger_write_failure_discloses_on_stderr(tmp_path, monkeypatch,
+                                                  capsys):
+    """账本写失败：stderr 点名路径与原因、不上抛、拉起行为不变（tidy
+    收口的披露面）。"""
+    led = tmp_path / "g6.jsonl"
+    led.mkdir()  # 目录路径：open() 必然 OSError
+    monkeypatch.setenv("GQT_G6_LEDGER", str(led))
+    calls = []
+    monkeypatch.setattr(gengine.subprocess, "run",
+                        lambda argv, **kw: calls.append(argv) or
+                        subprocess.CompletedProcess(argv, 0))
+    gengine.spawn_godot(["godot", "--version"])
+    assert calls, "写失败不得改变拉起行为"
+    err = capsys.readouterr().err
+    assert f"gqt: G6 launch ledger write failed ({led})" in err
 
 
 def test_env_builders_forward_g6_switch_only_when_present(tmp_path,

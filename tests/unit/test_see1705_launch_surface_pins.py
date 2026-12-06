@@ -203,6 +203,64 @@ def test_map_leg_runs_without_import_cache(seam, gut_project):
 
 # ------------------------------------------------- 建图腿失败语义（§SPEC-001③）
 
+def test_map_leg_raw_channel_skips_output_parsing(gut_project, monkeypatch):
+    """SEE-1705 M7 原样通道（tidy 收口的行为面）：执行账与 Run Summary
+    计数解析跳过——带可解析汇总块的输出也不进账面（消费方只取
+    rc/stdout/stderr，结果账面不带解析字段）。"""
+    root = gut_project
+    summary_out = ("pin-out\n"
+                   "Totals\n"
+                   "------\n"
+                   "Tests                 7\n"
+                   "Passing Tests         5\n"
+                   "Failing Tests         2\n")
+
+    def spawn_with_summary(argv, **kwargs):
+        SpawnRec.calls.append((list(argv), kwargs))
+        return subprocess.CompletedProcess(list(argv), 1, stdout=summary_out,
+                                           stderr="")
+
+    monkeypatch.setattr(shadowio, "spawn_godot", spawn_with_summary)
+    monkeypatch.setattr(shadowio, "godot_command", lambda: "/fake/godot")
+    SpawnRec.calls.clear()
+    from godot_qa_toolkit.gutexec.cold import run_once
+    from godot_qa_toolkit.gutexec.types import RunRequest
+
+    result = run_once(RunRequest(
+        project_root=str(root), timeout_s=5,
+        raw_gut_args=("-gdir=res://tests/",), env_extra=None,
+        raise_on_timeout=True, spawn=spawn_with_summary,
+        command=lambda: "/fake/godot", project_path=lambda p: p,
+        gate=RecordingGate))
+    assert result.rc == 1
+    assert result.stdout == summary_out
+    assert result.tests_ran is None
+    assert result.pass_count is None
+    assert result.fail_count is None
+    assert result.executed_scripts == []
+    assert result.failing_tests == []
+    assert result.evidence["summary_present"] is False
+    assert len(SpawnRec.calls) == 1
+
+
+def test_std_channel_missing_gut_message_unchanged(gut_project):
+    """标准通道前置（tidy 拆入 ``_require_std_preconditions``）的消息面：
+    GUT 入口脚本缺失 → ``FileNotFoundError`` 消息逐字不变、零拉起。"""
+    from godot_qa_toolkit.gutexec.cold import run_once
+    from godot_qa_toolkit.gutexec.types import RunRequest
+
+    root = gut_project
+    (root / "addons" / "gut" / "gut_cmdln.gd").unlink()
+    SpawnRec.calls.clear()
+    with pytest.raises(FileNotFoundError) as ei:
+        run_once(RunRequest(project_root=str(root), timeout_s=5,
+                            spawn=_fake_spawn, command=lambda: "/fake/godot",
+                            project_path=lambda p: p, gate=RecordingGate))
+    assert str(ei.value) == (f"GUT runner not found: "
+                             f"{root}/addons/gut/gut_cmdln.gd")
+    assert SpawnRec.calls == []
+
+
 def test_map_leg_missing_gut_error_is_unchanged(seam, tmp_path):
     root = tmp_path / "nogut"
     root.mkdir()

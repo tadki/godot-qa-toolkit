@@ -390,9 +390,57 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                                 "detail": str(exc)}]
 
 
+def _failed_pairs(result) -> tuple[list[tuple], set[str]]:
+    """failed 片的 (脚本, 用例名) 对（丢弃无用例名者）与具体脚本用例名集
+    （通配 ``*`` 不计入具体集）。"""
+    pairs = [p for p in (result.failing_pairs or []) if p[1]]
+    concrete = {name for script, name in pairs if script != "*"}
+    return pairs, concrete
+
+
+def _pair_entries(index: int, pairs: list[tuple],
+                  concrete: set[str]) -> tuple[list[dict], set[str]]:
+    """运行流归属条目：通配归属在具体归属在场时让位，同名去重。"""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for script, name in pairs:
+        if script == "*" and name in concrete:
+            continue
+        if name in seen:
+            continue
+        out.append({"shard": index, "script": script, "test": name})
+        seen.add(name)
+    return out, seen
+
+
+def _failed_shard_entries(index: int, result) -> list[dict]:
+    """failed 片 → failures[] 条目：具体脚本归属 + Run Summary 通配归属
+    （D2 去重）；无任何归属时回退为具名 ``tests_failed`` 条目。"""
+    pairs, concrete = _failed_pairs(result)
+    out, seen = _pair_entries(index, pairs, concrete)
+    for name in result.failing_tests or []:
+        if name not in seen:
+            out.append({"shard": index, "test": name})
+            seen.add(name)
+    if not out:
+        out.append({"shard": index, "reason": "tests_failed"})
+    return out
+
+
+def _failure_detail_entry(index: int, result) -> list[dict]:
+    """非 passed / failed 片（timeout / launch_error / not_run / run_error）
+    → 带片号 + 原因码的条目；尾部 detail 截 400 字。"""
+    detail = (result.tail or "").strip()[-400:]
+    entry = {"shard": index,
+             "reason": _STATUS_REASONS.get(result.status, "run_error")}
+    if detail:
+        entry["detail"] = detail
+    return [entry]
+
+
 def _shard_failures(index: int, result) -> list[dict]:
-    """单片结果 → failures[] 条目：测试失败逐条带片号 + 脚本 + 用例名；
-    其余失败形态带片号 + 原因码。
+    """单片结果 → failures[] 条目：passed 无条目；failed 逐条带片号 + 脚本
+    + 用例名；其余失败形态带片号 + 原因码。
 
     D2 归属去重：运行流归属（具体脚本）与 Run Summary 通配归属（``*``）
     是同一失败的两条账——同一用例名两者并在场时保留具体脚本条目；通配
@@ -400,30 +448,8 @@ def _shard_failures(index: int, result) -> list[dict]:
     if result.status == "passed":
         return []
     if result.status == "failed":
-        pairs = [p for p in (result.failing_pairs or []) if p[1]]
-        concrete = {name for script, name in pairs if script != "*"}
-        out: list[dict] = []
-        seen: set[str] = set()
-        for script, name in pairs:
-            if script == "*" and name in concrete:
-                continue
-            if name in seen:
-                continue
-            out.append({"shard": index, "script": script, "test": name})
-            seen.add(name)
-        for name in result.failing_tests or []:
-            if name not in seen:
-                out.append({"shard": index, "test": name})
-                seen.add(name)
-        if not out:
-            out.append({"shard": index, "reason": "tests_failed"})
-        return out
-    detail = (result.tail or "").strip()[-400:]
-    entry = {"shard": index,
-             "reason": _STATUS_REASONS.get(result.status, "run_error")}
-    if detail:
-        entry["detail"] = detail
-    return [entry]
+        return _failed_shard_entries(index, result)
+    return _failure_detail_entry(index, result)
 
 
 def _sum_counts(records: list[dict], key: str) -> int | None:

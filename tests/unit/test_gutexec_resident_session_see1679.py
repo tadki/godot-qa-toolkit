@@ -147,9 +147,16 @@ def _protocol_state_guard():
 
 @pytest.fixture
 def channel(monkeypatch):
-    """注入 stub 接缝命名空间（time/subprocess/gate 可控）。"""
+    """注入 stub 接缝命名空间（time/gate 可控）。SEE-1705 M7 起 worker
+    拉起居 ``engine.spawn_resident_worker``，假进程经该原语补丁接住
+    （``_wc.subprocess`` 仍供 ``_stop_engine`` 的 ``TimeoutExpired`` 解析）。"""
     ns = stub_namespace()
     monkeypatch.setattr(resident, "_channel_ns", ns)
+    monkeypatch.setattr(
+        gengine, "spawn_resident_worker",
+        lambda argv, *, cwd, env, stdout_fh: FakePopen(
+            argv, cwd=cwd, env=env, stdout=stdout_fh,
+            stderr=subprocess.STDOUT, text=True))
     return ns
 
 
@@ -508,7 +515,8 @@ class TestWorkerSessionProtocol:
                              env_extra={"E": "1"})
 
     def test_start_spawns_host_with_env_and_clears_stale(self, tmp_path,
-                                                         channel):
+                                                         channel,
+                                                         monkeypatch):
         s = self._session(tmp_path)
         work = Path(s.slot_root) / ".gqt-worker"
         work.mkdir(parents=True)
@@ -516,9 +524,11 @@ class TestWorkerSessionProtocol:
             (work / stale).write_text("stale", encoding="utf-8")
         sim = HostSimTime(s.slot_root, boot_pending=True)
         channel.time = sim
-        channel.subprocess = FakeSubprocessModule("subprocess")
-        channel.subprocess.Popen = (
-            lambda argv, **kw: FakePopen(argv, **{**kw, "write_boot": False}))
+        monkeypatch.setattr(
+            gengine, "spawn_resident_worker",
+            lambda argv, *, cwd, env, stdout_fh: FakePopen(
+                argv, cwd=cwd, env=env, stdout=stdout_fh,
+                stderr=subprocess.STDOUT, text=True, write_boot=False))
         s.start()
         proc = FakePopen.instances[-1]
         assert "--headless" in proc.argv
@@ -533,7 +543,7 @@ class TestWorkerSessionProtocol:
         assert s.state.proc is None
 
     def test_worker_exit_before_boot_raises_and_leg_stops_engine(
-            self, tmp_path, channel):
+            self, tmp_path, channel, monkeypatch):
         """worker 启动即退：boot 等待期发现进程已死 → RuntimeError；
         异常发生在 gated 腿体内 → 放槽前必须停引擎（§SPEC-018）。"""
         s = self._session(tmp_path)
@@ -541,21 +551,25 @@ class TestWorkerSessionProtocol:
         work.mkdir(parents=True)
         (work / "worker-log.txt").write_text("Godot v4.6 crashed\n",
                                              encoding="utf-8")
-        channel.subprocess = FakeSubprocessModule("subprocess")
-        channel.subprocess.Popen = (
-            lambda argv, **kw: FakePopen(argv, **{**kw, "write_boot": False,
-                                                  "exit_immediately": True}))
+        monkeypatch.setattr(
+            gengine, "spawn_resident_worker",
+            lambda argv, *, cwd, env, stdout_fh: FakePopen(
+                argv, cwd=cwd, env=env, stdout=stdout_fh,
+                stderr=subprocess.STDOUT, text=True, write_boot=False,
+                exit_immediately=True))
         with pytest.raises(RuntimeError, match="exited before boot"):
             s.run_leg(0, "res://t.gd", "sha", [], "res://tests/")
         assert (work / "stop").exists(), "腿异常路径必须先停引擎再放槽"
         s.close()
 
-    def test_boot_timeout_raises(self, tmp_path, channel):
+    def test_boot_timeout_raises(self, tmp_path, channel, monkeypatch):
         s = self._session(tmp_path)
         channel.time = HostSimTime(s.slot_root)  # 永不落 boot
-        channel.subprocess = FakeSubprocessModule("subprocess")
-        channel.subprocess.Popen = (
-            lambda argv, **kw: FakePopen(argv, **{**kw, "write_boot": False}))
+        monkeypatch.setattr(
+            gengine, "spawn_resident_worker",
+            lambda argv, *, cwd, env, stdout_fh: FakePopen(
+                argv, cwd=cwd, env=env, stdout=stdout_fh,
+                stderr=subprocess.STDOUT, text=True, write_boot=False))
         try:
             with pytest.raises(RuntimeError, match="boot timeout"):
                 s.start()

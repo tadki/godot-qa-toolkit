@@ -383,6 +383,18 @@ def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
                           timeout=timeout, cwd=cwd, env=env)
 
 
+def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
+                          stdout_fh) -> subprocess.Popen:
+    """常驻 worker 引擎进程的唯一拉起原语（SEE-1705 M7 自
+    ``gutexec/resident.py`` 并入：``src/`` 内 Godot 进程创建只在本文件，
+    S8 豁免清单随之只剩 Gherkin 一条）。argv/cwd/env/stdout/stderr/text
+    形态与并入前逐字节一致；``Popen`` 抛出的异常原样上抛（不转
+    ``BinaryConfigError``）。stdout 由调用方持有（worker-log.txt 诊断落
+    盘），stderr 合流 STDOUT。"""
+    return subprocess.Popen(argv, cwd=cwd, env=env, stdout=stdout_fh,
+                            stderr=subprocess.STDOUT, text=True)
+
+
 def _win_env(cfg_fs: str, user_dir: str | None) -> tuple[dict, str]:
     """win64 通道（既有语义逐字节保留）：UNC/wslpath + APPDATA + WSLENV。"""
     env: dict[str, str] = {}

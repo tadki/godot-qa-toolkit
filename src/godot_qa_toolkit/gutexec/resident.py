@@ -12,6 +12,8 @@
 - 未注册（纯叶包消费者）→ 回落叶包自身权威对象（``engine.GlobalGodotGate``
   与 stdlib ``time`` / ``subprocess``——stdlib 补丁是全局属性变更，语义
   与经 worker_channel 解析逐位一致）。
+SEE-1705 M7：worker 的 ``Popen`` 拉起并入 ``engine.spawn_resident_worker``
+（``_wc.subprocess`` 仍供 ``_stop_engine`` 的 ``TimeoutExpired`` 解析）。
 不做顶层直接绑定短路。另提供定案的标准常驻会话形态
 ``ResidentSession``（``open_session`` 工厂 → ``run(request)`` / ``close()``）：
 包装权威 ``WorkerSession``，投影 ``RunResult``，带插桩钩子的腿 fail-loud
@@ -208,7 +210,8 @@ class WorkerSession:
         env = dict(os.environ)
         # per-process user:// 隔离（与 M0 同款）；win64/WSLENV 语义复用
         # inject.mutant_env 的通道判定
-        from .engine import detect_binary_kind, make_user_dir, mutant_env
+        from .engine import (detect_binary_kind, make_user_dir, mutant_env,
+                             spawn_resident_worker)
         user_dir = make_user_dir()
         env_extra, _ = mutant_env(str(work / "placeholder.json"), user_dir)
         env.update(env_extra or {})
@@ -220,12 +223,14 @@ class WorkerSession:
         argv = [self.godot_bin or self._godot_command(), "--headless",
                 "--path", self._project_path(), "-s",
                 "res://" + HOST_SCRIPT_NAME]
-        # stdout 落盘（诊断面）：崩溃时 boot 失败错误带回尾段
+        # stdout 落盘（诊断面）：崩溃时 boot 失败错误带回尾段。
+        # SEE-1705 M7：Popen 本体并入 engine.spawn_resident_worker——
+        # src/ 内 Godot 进程创建只在 engine.py（lint S8 豁免随之摘除）；
+        # argv/cwd/env/stdout/stderr/text 与拉起时机逐字节不变。
         self._log_path = work / "worker-log.txt"
         log_fh = open(self._log_path, "w", encoding="utf-8")
-        self.state.proc = _wc.subprocess.Popen(
-            argv, cwd=self.slot_root, env=env,
-            stdout=log_fh, stderr=_wc.subprocess.STDOUT, text=True)
+        self.state.proc = spawn_resident_worker(
+            argv, cwd=self.slot_root, env=env, stdout_fh=log_fh)
         self.state.log_fh = log_fh
         self._await_boot()
         self.boot_s += _wc.time.monotonic() - t_boot

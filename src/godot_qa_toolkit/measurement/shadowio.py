@@ -14,9 +14,17 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
+from ..gutexec.cold import run_once as _gutexec_run_once
+from ..gutexec.types import RunRequest
 from ..mutation.godot_gate import GlobalGodotGate
 from ..mutation.inject import BinaryConfigError, godot_command, spawn_godot
 from .backup import GutTimeoutError, MeasurementError, file_key8
+
+
+def _raw_project_path(root: str) -> str:
+    """建图腿 ``--path`` 原样通道：不进 win64 通道的路径转换（现状行为，
+    SEE-1705 不收口）。"""
+    return root
 
 
 def _run_one_gut(project_root: Path, gut_args: list[str],
@@ -24,25 +32,42 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
                  env: dict | None = None,
                  gate_root: Path | None = None
                  ) -> tuple[subprocess.CompletedProcess, float]:
+    """建图 GUT 原语（SEE-1705 M7：执行本体经统一入口冷通道
+    ``gutexec.cold.run_once`` 的原样参数通道——``raw_gut_args`` 跳过导入
+    缓存前置与选面投影，``--path``/cwd/env/超时经接缝注入逐字节保持调用
+    方原样）。名字、签名与 ``CompletedProcess`` 返回形态不变，8 处调用
+    点调用表达式零改动；本命名空间的 ``spawn_godot`` / ``godot_command``
+    / ``GlobalGodotGate`` 绑定在调用时读取并注入执行层，动态补丁语义与
+    迁移前一致。
+
+    失败语义逐位同迁移前：GUT 缺失 → ``MeasurementError``（本层前置）；
+    超时 → ``GutTimeoutError``（``__cause__`` = ``TimeoutExpired``）；
+    二进制不可用 → ``MeasurementError``（``__cause__`` =
+    ``BinaryConfigError``，§SPEC-079 C 双防线兜底）。"""
     t0 = time.monotonic()
     gut = project_root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut.is_file():
         raise MeasurementError(f"GUT runner not found: {gut}")
     argv = [godot_command(), "--headless", "--path", str(project_root),
             "-s", "res://addons/gut/gut_cmdln.gd", *gut_args, "-gexit"]
-    with GlobalGodotGate(str(gate_root or project_root)):
-        try:
-            r = spawn_godot(argv, capture_output=True, text=True,
-                            timeout=timeout_s, cwd=str(project_root),
-                            env=env)
-        except subprocess.TimeoutExpired as e:
-            raise GutTimeoutError(
-                f"GUT timed out after {timeout_s}s "
-                f"(args: {' '.join(gut_args)})") from e
-        except BinaryConfigError as e:
-            # §SPEC-079 C：静态前置漏判时的拉起点兜底（双防线）——
-            # 归一为 measurement 领域错误，cli 既有 MeasurementError 出口转 JSON。
-            raise MeasurementError(str(e)) from e
+    try:
+        result = _gutexec_run_once(RunRequest(
+            project_root=str(project_root), timeout_s=timeout_s,
+            raw_gut_args=tuple(gut_args), env_extra=env,
+            gate_root=(str(gate_root) if gate_root is not None else None),
+            raise_on_timeout=True,
+            spawn=spawn_godot, command=godot_command,
+            project_path=_raw_project_path, gate=GlobalGodotGate))
+    except subprocess.TimeoutExpired as e:
+        raise GutTimeoutError(
+            f"GUT timed out after {timeout_s}s "
+            f"(args: {' '.join(gut_args)})") from e
+    except BinaryConfigError as e:
+        # §SPEC-079 C：静态前置漏判时的拉起点兜底（双防线）——
+        # 归一为 measurement 领域错误，cli 既有 MeasurementError 出口转 JSON。
+        raise MeasurementError(str(e)) from e
+    r = subprocess.CompletedProcess(argv, result.rc, stdout=result.stdout,
+                                    stderr=result.stderr)
     return r, time.monotonic() - t0
 
 

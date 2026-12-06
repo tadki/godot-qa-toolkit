@@ -123,6 +123,12 @@ class RunRequest:
     env_extra: dict | None = None
     pre_run_scripts: tuple[Callable, ...] = ()
     extra_argv: tuple[str, ...] = ()
+    # 原样 GUT 参数通道（SEE-1705 M7 建图腿）：非 None 时 selection 不消费，
+    # 该参数列表按调用方给定的次序原样落在 `-gexit` 之前；同时跳过标准入口
+    # 的导入缓存前置与 GUT 入口脚本存在性前置（原样语义——前置归调用方：
+    # 建图原语 _run_one_gut 自带 GUT 缺失的领域错误，且不新增导入缓存前置）。
+    # env 同样原样透传（None = 继承进程 env，与 spawn 的 env 形态逐字节一致）。
+    raw_gut_args: tuple[str, ...] | None = None
     isolation: str | None = None
     gate_root: str | None = None
     label: str | None = None

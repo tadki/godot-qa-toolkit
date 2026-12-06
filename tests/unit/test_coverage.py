@@ -65,7 +65,7 @@ class TestRunCoverage:
 
     def _no_godot(self, monkeypatch):
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+            "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
             lambda *a, **k: "linux")
         monkeypatch.setattr(
             "godot_qa_toolkit.mutation.identity.identity_pack",

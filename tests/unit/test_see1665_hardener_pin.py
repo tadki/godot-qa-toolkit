@@ -27,7 +27,7 @@ import pytest
 from gherkin_fixtures import FEATURE, SECOND_FEATURE, make_addon_project
 
 from godot_qa_toolkit.gherkin.compile import compile_feature
-from godot_qa_toolkit.gherkin.isolation import _sweep_pid_tagged_dirs
+from godot_qa_toolkit.gutexec.engine import _sweep_pid_tagged_dirs
 from godot_qa_toolkit.gherkin import mutate_runner
 from godot_qa_toolkit.measurement import increment_runner, orchestrator
 from godot_qa_toolkit.measurement.backup import (

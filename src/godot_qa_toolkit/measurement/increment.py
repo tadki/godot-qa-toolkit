@@ -1720,8 +1720,9 @@ def _rerun_evidence(r: dict) -> "tuple[set, set, set]":
         return ({str(x) for x in ev.get("failing") or []},
                 {(str(s), str(n)) for s, n in (ev.get("pairs") or [])},
                 {str(x) for x in ev.get("executed") or []})
-    from ..mutation.gutrun import (
-        _parse_failing_tests, executed_script_headers,
+    from ..gutexec.parse import (
+        _parse_failing_tests,
+        executed_script_headers,
         parse_failures_with_scripts,
     )
 
@@ -1821,8 +1822,9 @@ def _verdict_per_script(executions: list[dict]) -> dict:
     §SPEC-047 前置条件：入参只含「跑成了」的账（没跑成/超时已在
     `_partition_rerun_executions` 分离——超时按名排除继承、没跑成整轮
     作废；不再把 rc 缺失/异常折成 1 保守记红）。"""
-    from ..mutation.gutrun import (
-        _parse_failing_tests, executed_script_headers,
+    from ..gutexec.parse import (
+        _parse_failing_tests,
+        executed_script_headers,
         parse_failures_with_scripts,
     )
 

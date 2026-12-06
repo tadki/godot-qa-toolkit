@@ -40,7 +40,7 @@ def _godot_bin_ready(project_root: Path,
     - 「有执行位但内容不可执行」及「#! 头解释器不可用」→ 拒绝
       （R32-M 形态 2 + §SPEC-078 M1——OS exec 会抛裸 traceback）。
     返回 (cmd, ok, reason)；reason 仅供诊断消息。cmd 参数供测试注入。"""
-    from .mutation.inject import godot_command, godot_launch_issue
+    from .gutexec.engine import godot_command, godot_launch_issue
 
     if cmd is None:
         cmd = godot_command()
@@ -92,8 +92,12 @@ def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | N
     校验（不得被掩盖、不得裸 traceback，与 mutation 同形态）；(b) 同进程切换
     二进制后 binary kind 必须重钉，--path 形态与 timing 键成分取覆盖后真实
     类型（与 mutation 既有 refresh 语义对齐）。"""
-    from .mutation.inject import BinaryConfigError, apply_godot_bin_override, \
-        detect_binary_kind, resolve_env_godot_bin_relative
+    from .gutexec.engine import (
+        BinaryConfigError,
+        apply_godot_bin_override,
+        detect_binary_kind,
+        resolve_env_godot_bin_relative,
+    )
 
     try:
         # §SPEC-078 M2：flag/env 显式相对路径统一在入口按子进程 cwd
@@ -531,7 +535,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     # §SPEC-079 B：启动校验不在入口静态拦截（无 godot CI 形态的 mocked
     # 用例不得在 mock 生效前被打回），真实拉起点的 spawn_godot 统一把
     # 内核级启动失败转 BinaryConfigError，由下方领域 JSON 出口收口。
-    from .mutation.inject import BinaryConfigError
+    from .gutexec.engine import BinaryConfigError
     probe_keys = getattr(args, "gherkin_probe_keys", None)
     suite_dir_arg = getattr(args, "suite_dir", None)
     if args.gherkin_command == "run" and (probe_keys or suite_dir_arg):
@@ -1042,7 +1046,7 @@ def _mutation_intolerant_disclosure(result: dict, led: dict,
 
 
 def cmd_mutation(args: argparse.Namespace) -> int:
-    from .mutation.inject import detect_binary_kind
+    from .gutexec.engine import detect_binary_kind
     from .mutation.map_contract import MapContractError
 
     rc = _mutation_entry_gates(args)
@@ -1074,7 +1078,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # §SPEC-079 B：入口不做静态启动拦截（mocked 用例/--dry-run 离线路径
     # 均不受影响）；真实拉起点 spawn_godot 的 BinaryConfigError 由下方
     # 领域 JSON 出口收口。
-    from .mutation.inject import BinaryConfigError
+    from .gutexec.engine import BinaryConfigError
     from .mutation.truth_select import MutationSelectionError, \
         SelectionError
     from .mutation.verdict_source import BaselineSourceError
@@ -1881,7 +1885,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
                         retention_days=getattr(args, "retain_days", 7))
         result.update({"tool": "measure.coverage", "ok": True})
         return _emit(result)
-    from .mutation.inject import BinaryConfigError
+    from .gutexec.engine import BinaryConfigError
     # 缺 godot 时不预导入（新鲜投影不需要）；映射缺失/失效时构建阶段会
     # fail-loud（BinaryConfigError 由下方领域 JSON 出口收口）。
     _gcmd, _gok, _greason = _godot_bin_ready(_P(args.project_root))
@@ -2467,7 +2471,10 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
 
     from pathlib import Path as _P
 
-    from .measurement.diagnose import MeasurementError, run_measurement_diagnose
+    from .measurement.diagnose import (
+        MeasurementError,
+        run_measurement_diagnose,
+    )
     from .measurement.recipe import verify_recipe
 
     rc = _resolve_project_root_or_contract(

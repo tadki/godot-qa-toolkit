@@ -27,7 +27,7 @@ from godot_qa_toolkit.mutation.identity import (
     identity_pack,
     identity_sha1,
 )
-from godot_qa_toolkit.mutation.inject import detect_binary_kind
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
 _SRC = ("extends RefCounted\n\nfunc add(a, b):\n\treturn a + b\n")
 

@@ -78,7 +78,7 @@ def _real_cert(proj):
 
 def _seed_store(proj, target):
     from godot_qa_toolkit.mutation.identity import identity_pack
-    from godot_qa_toolkit.mutation.inject import detect_binary_kind
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
     ident = identity_pack(str(proj), detect_binary_kind())
     return ResumeStoreV2(proj, target, "res://tests/unit/save/",
                          binary_kind=detect_binary_kind(), identity=ident)
@@ -195,7 +195,7 @@ def test_r5_coverage_relative_target_anchored(tmp_path, monkeypatch):
     proj, target = _write_project(tmp_path)
     fx.write_map(Path(proj), {"calc.gd": ["test_save.gd::test_a"]})
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",
@@ -213,7 +213,7 @@ def test_r5_coverage_absolute_target_unaffected(tmp_path, monkeypatch):
     proj, target = _write_project(tmp_path)
     fx.write_map(Path(proj), {"calc.gd": ["test_save.gd::test_a"]})
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",

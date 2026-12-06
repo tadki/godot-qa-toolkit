@@ -17,9 +17,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import godot_gate
+from godot_qa_toolkit.gutexec import engine as godot_gate
 from godot_qa_toolkit.mutation import runner as mrunner
-from godot_qa_toolkit.mutation.godot_gate import (
+from godot_qa_toolkit.gutexec.engine import (
     ENV_GLOBAL_SLOTS,
     GlobalGodotGate,
     reset_warn_state,
@@ -283,7 +283,7 @@ class TestSlotStarvationHardening:
         child_src = (
             "import os, sys, time\n"
             f"sys.path.insert(0, {str(Path(__file__).parent.parent.parent / 'src')!r})\n"
-            "from godot_qa_toolkit.mutation.godot_gate import GlobalGodotGate\n"
+            "from godot_qa_toolkit.gutexec.engine import GlobalGodotGate\n"
             "with GlobalGodotGate(os.environ['PROBE_ROOT'], capacity=1):\n"
             f"    open({str(ready)!r}, 'a').close()\n"
             "    time.sleep(0.8)\n"

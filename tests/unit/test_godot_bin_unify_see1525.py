@@ -23,7 +23,7 @@ import pytest
 
 from godot_qa_toolkit.coverage import runner as cov_runner
 from godot_qa_toolkit.mutation import executor as mexec
-from godot_qa_toolkit.mutation import inject
+from godot_qa_toolkit.gutexec import engine as inject
 from godot_qa_toolkit.mutation import runner as mrunner
 
 ELF_MAGIC = b"\x7fELF" + b"\x00" * 8

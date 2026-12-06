@@ -125,7 +125,7 @@ def _dry_run_list(files, project_root, budget, timeout_s, tests_glob,
             "jobs": 1, "results": results}
 
 def _detect_binary_kind() -> str:
-    from .inject import detect_binary_kind
+    from ..gutexec.engine import detect_binary_kind
     return detect_binary_kind()
 
 def jobs_cap() -> int:
@@ -199,13 +199,13 @@ def prewarm_import(project_root: str) -> dict:
     if not os.path.isfile(os.path.join(project_root, "project.godot")):
         return {"decision": "skipped_non_project", "import_calls": 0,
                 "reason": "no_project_godot"}
-    from . import prewarm_proof
+    from ..gutexec import _prewarm as prewarm_proof
     return prewarm_proof.prewarm_with_proof(project_root)
 
 def _guard_baseline(root: str, project_root: str) -> tuple[bool, str]:
     """SEE-1571 §SPEC-507 §4：baseline 执行根双绑定（缺证 = 守卫不激活
     并披露；失配时调用方必须保持 baseline 计数 0 并走 MUST_REBUILD）。"""
-    from . import prewarm_proof
+    from ..gutexec import _prewarm as prewarm_proof
     ok, reason = prewarm_proof.guard_baseline_root(root, project_root)
     if ok and reason.startswith("guard inactive"):
         print(f"mutation: baseline double-binding inactive ({reason})",
@@ -696,7 +696,7 @@ def _settled_all_uncovered(file: str, records: list[dict],
 
 def _red_map_from_snapshots(baselines: dict) -> "set[tuple[str, str]]":
     """map 源 chunk 基线 → 脚本限定红集合（零行为拆分）。"""
-    from .gutrun import parse_failures_with_scripts
+    from ..gutexec.parse import parse_failures_with_scripts
 
     out: set[tuple[str, str]] = set()
     for snap in baselines.values():

@@ -21,12 +21,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-import godot_qa_toolkit.mutation.inject as inject_mod
+import godot_qa_toolkit.gutexec.engine as inject_mod
 import godot_qa_toolkit.mutation.runner as runner_mod
-from godot_qa_toolkit.mutation.inject import (
-    cleanup_temp_files,
-    register_temp,
-)
+from godot_qa_toolkit.gutexec.engine import cleanup_temp_files, register_temp
 
 
 def _write_project(tmp_path):

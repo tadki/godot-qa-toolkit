@@ -127,12 +127,16 @@ def main(argv: list[str] | None = None) -> int:
             "functions_over_limit": len(area_funcs_over),
         }
 
+    counts: dict[str, int] = {}
+    for v in violations:
+        counts[v["kind"]] = counts.get(v["kind"], 0) + 1
     result = {
         "tool": "check_see1594_shape",
         "ok": not violations,
         "areas": areas,
         "max_file_lines": args.max_file_lines,
         "max_function_lines": args.max_function_lines,
+        "counts": counts,
         "per_area": per_area,
         "violations": violations,
     }
@@ -141,6 +145,13 @@ def main(argv: list[str] | None = None) -> int:
             json.dumps(result, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8")
     for v in violations:
+        # facade_module 条目没有 lines/limit 键（打印处曾以此 KeyError 崩掉、
+        # 违规反而报不出来）——按 kind 取键，任何形态都能打印。
+        if v["kind"] == "facade_module":
+            print(f"VIOLATION facade_module: {v['path']} "
+                  f"(top_imports={v['top_imports']}, "
+                  f"reexport_assigns={v['reexport_assigns']})")
+            continue
         label = v.get("name") or ""
         print(f"VIOLATION {v['kind']}: {v['path']} {label} "
               f"lines={v['lines']} > {v['limit']}")

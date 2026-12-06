@@ -118,7 +118,7 @@ def _execution_record(name: str, rc, full_out: str,
     失败对、失败名）在**截断之前**从完整输出提取并随执行账保存；out
     保留 4000 字符截断只作披露——部分截断不得把本轮转红的同名前脚本
     记成绿（假 kill 方向）。"""
-    from ..mutation.gutrun import script_evidence
+    from ..gutexec.parse import script_evidence
 
     return {"script": name, "rc": rc, "out": full_out[-4000:],
             "error": error, "evidence": script_evidence(full_out)}
@@ -363,8 +363,10 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
         # `from .gutrun` 是错误相对导入，GUT 一跑完即 ModuleNotFoundError。
         # C3-R26（D2）：执行脚本头同在截断前提取——rc=0 且零执行证据
         # （空收集/解析失败零测试执行）的第五形态判定依据。
-        from ..mutation.gutrun import _parse_failing_tests, \
-            executed_script_headers
+        from ..gutexec.parse import (
+            _parse_failing_tests,
+            executed_script_headers,
+        )
         executions.append({"shard": gen_res, "rc": r.returncode,
                            "out": full_out[-4000:],
                            "failing_tests": sorted(
@@ -393,7 +395,7 @@ def _failing_scenarios_backfill(executions: list[dict],
     # C3-R25（N5）：同 `_gherkin_leg_execute`——必须指向 mutation 包的
     # gutrun（C2-R4 起这条错误相对导入只被「scenario_of_test 非空」
     # 掩盖：任何 feature 重跑腿的成功路径都必崩）
-    from ..mutation.gutrun import _parse_failing_tests
+    from ..gutexec.parse import _parse_failing_tests
 
     for ex in executions:
         failing = ex.get("failing_tests")
@@ -542,8 +544,7 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
     import tempfile
 
     from .orchestrator import _run_one_gut
-    from ..mutation.gutrun import _parse_failing_tests, \
-        executed_script_headers
+    from ..gutexec.parse import _parse_failing_tests, executed_script_headers
 
     out: dict = {}
     args_head = ([("-gdir=" + ",".join(gut_dirs))] if gut_dirs else [])

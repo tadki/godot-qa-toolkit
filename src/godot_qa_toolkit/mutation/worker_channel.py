@@ -38,20 +38,20 @@ from pathlib import Path
 
 from . import shadow
 from .channel_router import CHANNEL_WORKER, route_target
-from .godot_gate import GlobalGodotGate
+from ..gutexec.engine import GlobalGodotGate
 from .identity import COLD_SCHEME, WORKER_SCHEME
 
 ENV_WORKER = "GQT_MUTATION_WORKER"
 ENV_CANARY_EVERY = "GQT_WORKER_CANARY_EVERY"
 DEFAULT_CANARY_EVERY = 25
 from .shadow import SlotProvisionError
-from .worker_session import (
+from ..gutexec.resident import (
     HOST_SCRIPT_NAME,
     WORKER_DIRNAME,
     WORKER_HOST_GD,
     WorkerLegResult,
     WorkerSession,
-    _SessionState,  # noqa: F401 — WorkerSession 补丁钉在 wc_mod 命名空间
+    _SessionState,
 )
 
 # SEE-1679 M3 r2：常驻会话物理迁至叶包 gutexec.resident 后，本命名空间

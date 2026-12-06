@@ -119,7 +119,7 @@ def _assert_no_half_product(project: Path) -> None:
 def cli_seams(monkeypatch, tmp_path):
     """CLI 侧接缝：godot 二进制预检放行（engine seam 已替换，非本判据）。"""
     from godot_qa_toolkit import cli as cli_mod
-    from godot_qa_toolkit.mutation import inject as inject_mod
+    from godot_qa_toolkit.gutexec import engine as inject_mod
 
     monkeypatch.setattr(cli_mod, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)

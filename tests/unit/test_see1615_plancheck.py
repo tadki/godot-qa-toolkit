@@ -96,7 +96,7 @@ def test_run_blocks_on_plan_error_without_spawning(tmp_path, monkeypatch):
     """默认 run：plan error（preload 断裂）即停并列问题——不进入任何
     GUT/映射重活（GitHub 克隆 10s 级具名拒绝形态）。"""
     from godot_qa_toolkit.mutation import executor as ex
-    from godot_qa_toolkit.mutation import inject
+    from godot_qa_toolkit.gutexec import engine as inject
 
     root = _healthy_project(tmp_path, monkeypatch)
     _write(root, "tests/unit/test_lease.gd",

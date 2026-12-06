@@ -13,7 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import prewarm_proof, shadow
+from godot_qa_toolkit.mutation import shadow
+from godot_qa_toolkit.gutexec import _prewarm as prewarm_proof
 from godot_qa_toolkit.mutation.channel_router import (
     CHANNEL_COLD,
     CHANNEL_WORKER,

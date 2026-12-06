@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from godot_qa_toolkit.mutation import godot_gate
+from godot_qa_toolkit.gutexec import engine as godot_gate
 from godot_qa_toolkit.mutation import runner as mrunner
 
 from ._support import fail_step as _fail

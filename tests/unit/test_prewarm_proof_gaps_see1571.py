@@ -27,7 +27,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.gutexec import engine as meng
-from godot_qa_toolkit.mutation import prewarm_proof as pp
+from godot_qa_toolkit.gutexec import _prewarm as pp
 
 STUB_IDENTITY = {
     "command": "/fake/godot", "kind": "linux",

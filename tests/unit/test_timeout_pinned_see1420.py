@@ -21,7 +21,7 @@ from godot_qa_toolkit.mutation.diffengine import (
 from godot_qa_toolkit.mutation.ops import Mutant
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
 from godot_qa_toolkit.mutation.identity import identity_pack
-from godot_qa_toolkit.mutation.inject import detect_binary_kind
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
 
 def _reading_store(proj, target):

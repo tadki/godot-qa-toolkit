@@ -18,7 +18,10 @@ if TYPE_CHECKING:
 
 from ..timing import explicit_timing_meta
 from .ops import _split_invalid_mutants
-from .gutrun import _looks_like_godot_launch_failure, _parse_failing_tests
+from ..gutexec.parse import (
+    _looks_like_godot_launch_failure,
+    _parse_failing_tests,
+)
 from .identity import INJECT_SCHEME
 
 # summary.survivors 精简投影键（§SPEC-1416-1）——切片 .summary 也自足：
@@ -485,7 +488,7 @@ def _script_qualified_new(tail: str, bare: "set[str]",
     red_map = lazy if lazy else None
     if not red_map:
         return bare - baseline_failures
-    from .gutrun import parse_failures_with_scripts
+    from ..gutexec.parse import parse_failures_with_scripts
     # §SPEC-032/D13（Leader 修正）：观测脚本 wrapper→original 经 runner
     # face 映射还原完整路径后与基线红集合（完整路径）精确比较
     try:

@@ -18,7 +18,7 @@ from godot_qa_toolkit.mutation import coverlink
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.mutation.identity import identity_pack
-from godot_qa_toolkit.mutation.inject import detect_binary_kind
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
 IDENT = "test_x.gd::t1"  # 运行时注册表裸名形态（选面侧按名查表）
 GLOB = "res://tests/"

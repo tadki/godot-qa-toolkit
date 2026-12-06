@@ -63,7 +63,10 @@ def test_marker_naming_own_dir_outside_managed_root_is_kept(
 
 def test_tool_private_suite_still_cleaned(project: Path) -> None:
     """工具自建私有套件（受管形态 + 绑定 marker）成功路径仍零残留。"""
-    from godot_qa_toolkit.gherkin.suite import _cleanup_suite_dir, create_suite_dir
+    from godot_qa_toolkit.gherkin.suite import (
+        _cleanup_suite_dir,
+        create_suite_dir,
+    )
 
     d = create_suite_dir(project)
     assert d.is_dir()
@@ -366,7 +369,7 @@ def test_normal_addon_root_still_accepted(project: Path) -> None:
 # ============ R5-8 win64 通道 WSLENV 传播（HIGH-3 补漏） ============
 
 def _iso_env_wsl(monkeypatch) -> dict:
-    import godot_qa_toolkit.gherkin.isolation as iso_mod
+    import godot_qa_toolkit.gutexec.engine as iso_mod
 
     monkeypatch.setenv("WSL_DISTRO_NAME", "TestDistro")
     with iso_mod.isolated_godot_env() as env:
@@ -420,7 +423,7 @@ def test_wsl_wslenv_appends_existing(monkeypatch) -> None:
 
 def test_linux_isolation_leaves_wslenv_untouched(monkeypatch) -> None:
     """Linux 原生通道不引入 WSLENV 副作用（不清空、不追加）。"""
-    import godot_qa_toolkit.gherkin.isolation as iso_mod
+    import godot_qa_toolkit.gutexec.engine as iso_mod
 
     monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
     monkeypatch.setenv("WSLENV", "FOO/p")

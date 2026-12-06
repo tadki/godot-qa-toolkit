@@ -19,7 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.gutexec import engine as meng
-from godot_qa_toolkit.mutation import prewarm_proof as pp
+from godot_qa_toolkit.gutexec import _prewarm as pp
 
 STUB_IDENTITY = {
     "command": "/fake/godot", "kind": "linux",
@@ -227,7 +227,7 @@ class TestEngineIdentity:
         return path
 
     def test_launcher_unresolvable(self, monkeypatch):
-        from godot_qa_toolkit.mutation import inject
+        from godot_qa_toolkit.gutexec import engine as inject
 
         monkeypatch.setattr(inject, "godot_command",
                             lambda: "/no/such/godot")
@@ -235,7 +235,7 @@ class TestEngineIdentity:
             pp._engine_identity(check_version=False)
 
     def test_binary_launcher_has_empty_chain(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.mutation import inject
+        from godot_qa_toolkit.gutexec import engine as inject
 
         elf = self._binary(tmp_path)
         monkeypatch.setattr(inject, "godot_command", lambda: str(elf))
@@ -260,7 +260,7 @@ class TestEngineIdentity:
         return calls
 
     def test_version_gate_records_version(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.mutation import inject
+        from godot_qa_toolkit.gutexec import engine as inject
 
         elf = self._binary(tmp_path)
         monkeypatch.setattr(inject, "godot_command", lambda: str(elf))
@@ -271,7 +271,7 @@ class TestEngineIdentity:
         assert calls[0][0] == str(elf) and calls[0][1] == "--version"
 
     def test_version_gate_nonzero_rc(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.mutation import inject
+        from godot_qa_toolkit.gutexec import engine as inject
 
         monkeypatch.setattr(inject, "godot_command",
                             lambda: str(self._binary(tmp_path)))
@@ -282,7 +282,7 @@ class TestEngineIdentity:
             pp._engine_identity(check_version=True)
 
     def test_version_gate_empty_stdout(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.mutation import inject
+        from godot_qa_toolkit.gutexec import engine as inject
 
         monkeypatch.setattr(inject, "godot_command",
                             lambda: str(self._binary(tmp_path)))
@@ -293,7 +293,7 @@ class TestEngineIdentity:
             pp._engine_identity(check_version=True)
 
     def test_version_gate_oserror(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.mutation import inject
+        from godot_qa_toolkit.gutexec import engine as inject
 
         monkeypatch.setattr(inject, "godot_command",
                             lambda: str(self._binary(tmp_path)))

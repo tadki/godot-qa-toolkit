@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 import attribution_fixtures as fx
-import godot_qa_toolkit.mutation.inject as inject
+import godot_qa_toolkit.gutexec.engine as inject
 from godot_qa_toolkit.coverage.mapping import (CoverageMappingError,
                                                 project_file_coverage)
 from godot_qa_toolkit.coverage.runner import run_coverage
@@ -31,10 +31,10 @@ SRC = "extends RefCounted\n\nfunc f(a):\n\tif a > 0:\n\t\treturn 1\n\treturn 0\n
 
 def _no_godot(monkeypatch):
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.godot_command",
+        "godot_qa_toolkit.gutexec.engine.godot_command",
         lambda: "godot")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",

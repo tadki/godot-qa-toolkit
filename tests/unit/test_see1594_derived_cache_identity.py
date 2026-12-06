@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-import godot_qa_toolkit.mutation.inject as inject
+import godot_qa_toolkit.gutexec.engine as inject
 import attribution_fixtures as fx
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit.mutation import coverlink
@@ -482,7 +482,7 @@ class TestS3UnifiedPrefilter:
     def _seeded(self, tmp_path):
         import attribution_fixtures as fx
         from godot_qa_toolkit.mutation.identity import identity_pack
-        from godot_qa_toolkit.mutation.inject import detect_binary_kind
+        from godot_qa_toolkit.gutexec.engine import detect_binary_kind
         proj = _proj(tmp_path)
         fx.install_recipe(proj)
         (proj / "tests" / "unit" / "test_a.gd").write_text(

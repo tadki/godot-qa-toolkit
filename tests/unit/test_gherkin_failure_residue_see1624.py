@@ -137,7 +137,7 @@ def test_probe_validator_red_json_contract_zero_residue(
         raise AssertionError(f"unexpected spawn: {joined}")
 
     monkeypatch.setattr(sp, "run", fake_run)
-    import godot_qa_toolkit.mutation.inject as inject
+    import godot_qa_toolkit.gutexec.engine as inject
     monkeypatch.setattr(inject.subprocess, "run", fake_run)
     code, out = _run_cli(["gherkin", "run",
                           "--project-root", str(project),

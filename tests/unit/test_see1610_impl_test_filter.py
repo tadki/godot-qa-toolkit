@@ -131,7 +131,7 @@ def test_cold_verdict_discloses_test_face():
 
 
 def test_worker_leg_allow_info_becomes_test_face():
-    from godot_qa_toolkit.mutation.worker_session import WorkerLegResult
+    from godot_qa_toolkit.gutexec.resident import WorkerLegResult
     from godot_qa_toolkit.mutation.reporting import classify_worker_leg
 
     class _M:
@@ -330,7 +330,7 @@ def test_write_direct_cfg_carries_allow_tests(tmp_path):
 def test_worker_session_sends_and_reads_allow_tests(tmp_path, monkeypatch):
     """worker 腿 req 下发 allow_tests 且 resp.allow → allow_info 回读。"""
     import json
-    from godot_qa_toolkit.mutation import worker_session as ws
+    from godot_qa_toolkit.gutexec import resident as ws
 
     slot = tmp_path / "slot"
     (slot / ws.WORKER_DIRNAME).mkdir(parents=True)
@@ -435,7 +435,7 @@ class _Mut:
 def test_worker_leg_marker_missing_fallback_when_allow_active(monkeypatch):
     """D2：过滤启用但 worker 腿无 allow_info → test_face marker_missing 兜底。"""
     import godot_qa_toolkit.mutation.runner as runner
-    from godot_qa_toolkit.mutation.worker_session import WorkerLegResult
+    from godot_qa_toolkit.gutexec.resident import WorkerLegResult
     from godot_qa_toolkit.mutation.reporting import classify_worker_leg
 
     monkeypatch.setattr(runner, "_ACTIVE_ALLOW_TESTS", [["a.gd", "t1"]])

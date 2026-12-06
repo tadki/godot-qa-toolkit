@@ -220,7 +220,7 @@ def test_new_feature_identities_added_from_leg_universe():
     名派生；`failing_tests` 用真实解析器 `_parse_failing_tests` 从 GUT
     运行流提取（D3 根因形态——手写第二段 + 手写失败名——不得复现）。"""
     from godot_qa_toolkit.measurement.increment import _merged_test_verdicts
-    from godot_qa_toolkit.mutation.gutrun import _parse_failing_tests
+    from godot_qa_toolkit.gutexec.parse import _parse_failing_tests
     from tests.unit.gherkin_verdict_fixtures import (
         FAIL_SCENARIO,
         PASS_SCENARIO,

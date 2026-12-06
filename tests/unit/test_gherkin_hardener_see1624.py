@@ -94,7 +94,7 @@ def _install_fake_godot(monkeypatch, calls: list) -> None:
         return _G()
 
     monkeypatch.setattr(sp, "run", fake_run)
-    import godot_qa_toolkit.mutation.inject as inject
+    import godot_qa_toolkit.gutexec.engine as inject
     monkeypatch.setattr(inject.subprocess, "run", fake_run)
 
 
@@ -157,7 +157,7 @@ def test_replay_rejects_tampered_worker_bytes(project: Path,
         raise AssertionError("business/preflight spawn must not happen")
 
     monkeypatch.setattr(sp, "run", _must_not_spawn)
-    import godot_qa_toolkit.mutation.inject as inject
+    import godot_qa_toolkit.gutexec.engine as inject
     monkeypatch.setattr(inject.subprocess, "run", _must_not_spawn)
     with pytest.raises(GherkinRunError, match="worker hash mismatch"):
         run_suite(project, "demo")
@@ -183,7 +183,7 @@ def test_mutate_domain_error_precedes_validator_spawn(
         raise AssertionError("business/preflight spawn must not happen")
 
     monkeypatch.setattr(sp, "run", _must_not_spawn)
-    import godot_qa_toolkit.mutation.inject as inject
+    import godot_qa_toolkit.gutexec.engine as inject
     monkeypatch.setattr(inject.subprocess, "run", _must_not_spawn)
     with pytest.raises(GherkinRunError,
                        match="generated test hash mismatch"):
@@ -217,7 +217,7 @@ def test_measure_arm_validator_precedes_business_fanout(
         raise AssertionError(f"unexpected spawn in arm flow: {argv_s}")
 
     monkeypatch.setattr(sp, "run", fake_run)
-    import godot_qa_toolkit.mutation.inject as inject
+    import godot_qa_toolkit.gutexec.engine as inject
     monkeypatch.setattr(inject.subprocess, "run", fake_run)
 
     write_feature(project, "demo")

@@ -24,7 +24,7 @@
 from __future__ import annotations
 
 from godot_qa_toolkit.gherkin.compile import _ident
-from godot_qa_toolkit.mutation.gutrun import (
+from godot_qa_toolkit.gutexec.parse import (
     _parse_failing_tests,
     executed_script_headers,
 )

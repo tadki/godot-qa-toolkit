@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from godot_qa_toolkit.mutation import inject
+from godot_qa_toolkit.gutexec import engine as inject
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
 

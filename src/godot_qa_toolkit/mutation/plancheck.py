@@ -112,7 +112,7 @@ def _test_interpreter_problems(root: Path, tests_glob: str | None,
 def _env_problems(root: Path) -> list[dict]:
     problems: list[dict] = []
     try:
-        from .inject import godot_command
+        from ..gutexec.engine import godot_command
         binary = godot_command()
         if not Path(binary).is_file():
             problems.append(_problem(

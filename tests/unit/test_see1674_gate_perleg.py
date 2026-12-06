@@ -24,13 +24,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import godot_gate
-from godot_qa_toolkit.mutation import inject as inject_mod
+from godot_qa_toolkit.gutexec import engine as godot_gate
+from godot_qa_toolkit.gutexec import engine as inject_mod
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel
-from godot_qa_toolkit.mutation.godot_gate import ENV_GLOBAL_SLOTS, slots_dir
+from godot_qa_toolkit.gutexec.engine import ENV_GLOBAL_SLOTS, slots_dir
 from godot_qa_toolkit.mutation.ops import Mutant
-from godot_qa_toolkit.mutation.worker_session import WorkerSession
+from godot_qa_toolkit.gutexec.resident import WorkerSession
 
 SRC = str(Path(__file__).parent.parent.parent / "src")
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
@@ -134,11 +134,11 @@ CHILD_SRC = textwrap.dedent("""
     sys.path.insert(0, os.environ["GQT_L1_SRC"])
     import subprocess as _sp
     real_popen = _sp.Popen
-    from godot_qa_toolkit.mutation import inject as inject_mod
+    from godot_qa_toolkit.gutexec import engine as inject_mod
     from godot_qa_toolkit.mutation import runner as mrunner
     from godot_qa_toolkit.mutation import worker_channel as wc
     from godot_qa_toolkit.mutation import runhelp as runhelp_mod
-    from godot_qa_toolkit.mutation.godot_gate import GlobalGodotGate
+    from godot_qa_toolkit.gutexec.engine import GlobalGodotGate
     from godot_qa_toolkit.mutation.ops import Mutant
 
     cfg = json.loads(os.environ["GQT_L1_CFG"])

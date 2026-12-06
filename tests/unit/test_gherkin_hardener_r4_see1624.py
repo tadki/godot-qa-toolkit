@@ -63,7 +63,7 @@ def _fake_godot(monkeypatch, *, verdict_lines: list[str]) -> None:
         return _R(0, "")
     import subprocess as sp
     monkeypatch.setattr(sp, "run", fake_run)
-    import godot_qa_toolkit.mutation.inject as inject
+    import godot_qa_toolkit.gutexec.engine as inject
     monkeypatch.setattr(inject.subprocess, "run", fake_run)
 
 

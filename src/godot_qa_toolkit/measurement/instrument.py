@@ -13,7 +13,7 @@ from ..coverage.runner import (
     _rewrite_call_sites,
 )
 from ..digest import sha256_text
-from ..mutation.inject import godot_command
+from ..gutexec.engine import godot_command
 from .attribution import ATTRIBUTION_ALGO_TAG
 from .backup import file_key8
 from .probe_templates import (

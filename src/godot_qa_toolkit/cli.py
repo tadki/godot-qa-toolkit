@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 from .doctor import cmd_doctor
+from .gutrun import cmd_gut_run, gutrun_jobs_type
 # complexity/coverage/mutation are imported lazily inside their cmd_* handlers:
 # they pull in gdtoolkit, so a gdtoolkit-less environment (e.g. a minimal CI
 # runner) must still start the CLI (§SPEC-114, SEE-1367).
@@ -2953,6 +2954,28 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("doctor", help="self-check that the editable gqt install points at the checkout "
                                       "you expect; reports that checkout and its HEAD")
     d.set_defaults(func=cmd_doctor)
+
+    # --- gut（SEE-1706 M8：第五个一级入口，下面只有 run；tool 值 gut.run）---
+    g = sub.add_parser("gut", help="run GUT tests on a Godot project via the unified execution entry")
+    gsub = g.add_subparsers(dest="gut_command", required=True)
+    gr = gsub.add_parser("run", help="run a GUT test selection — full audit face by default, "
+                                     "default sharded parallel over the enumerated scripts")
+    gr.add_argument("--project-root", required=True,
+                    help="target Godot project root containing addons/gut/")
+    gr.add_argument("--tests", action="append", default=None,
+                    metavar="DIR_OR_GD",
+                    help="selection entries: res:// path or in-project filesystem path, "
+                         "a directory or a .gd script; repeatable and comma-separated; "
+                         "omitted = the full audit face (res://tests/ recursive); "
+                         "paths outside the project root are named-rejected")
+    gr.add_argument("--jobs", type=gutrun_jobs_type, default=None,
+                    help="shard count upper bound; default = max(2, cpu//2) (same formula "
+                         "as the engine concurrency gate); --jobs 1 is a single serial "
+                         "shard; values below 1 are a usage error")
+    gr.add_argument("--timeout", type=int, default=600,
+                    help="per-shard GUT timeout seconds (default 600, same as gqt mutation)")
+    _add_godot_bin_arg(gr)
+    gr.set_defaults(func=cmd_gut_run)
 
     return parser
 

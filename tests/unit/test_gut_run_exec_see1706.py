@@ -1,0 +1,538 @@
+"""SEE-1706 M8 code-a——``gqt gut run`` 分片并行与失败形态钉（§SPEC-002 / §SPEC-004）。
+
+判据面（快车道，假统一入口 / 假会话 / 假冷通道；§SPEC-002 ③ 的冷 argv
+同形钉走真 ``run_legs`` → 真 ``run_once``，仅接缝注入 stub 引擎）：
+
+- §SPEC-002 ① 选面按脚本枚举、排序后均衡切 ``min(jobs, 脚本数)`` 片，
+  每脚本恰好一片、并集等于选面，计划披露；
+- §SPEC-002 ② ``--jobs`` 缺省 ``max(2, cpu//2)``；``--jobs 1`` 单片串行；
+- §SPEC-002 ③ 每片经 ``gutexec.run_legs`` 执行；只有一片且冷通道可表达
+  （full / 显式目录 / 单脚本面）走冷通道（``Workspace.real`` +
+  ``isolation="fresh"``）；其余每片经 ``open_session`` 槽工作区 +
+  ``run_legs(session=...)`` 常驻执行；通道逐片披露不静默换道；
+- §SPEC-002 ③ 冷 argv 与冷通道外壳逐字节同形（对拍锚）；
+- §SPEC-004 ① 超时片 timeout + exit 1 具名；② 引擎缺失 exit 1 具名零
+  拉起；③ 零测试片 not_run + exit 1 不记成通过；④ 单片失败其余片照常
+  披露。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SRC = REPO / "src"
+
+sys.path.insert(0, str(SRC))
+
+import godot_qa_toolkit.gutrun as gutrun
+from godot_qa_toolkit.gutexec import (LegSpec, RunResult, Selection,
+                                      Workspace)
+
+
+# ---------------------------------------------------------------- fixtures
+
+def make_proj(tmp_path, scripts=("a", "b", "c"), subdir="unit",
+              gutconfig=None):
+    """替身工程：addons/gut + tests/<subdir>/test_*.gd（无 project.godot
+    → 零配置导入引导与导入缓存门均不触发，快车道零引擎）。"""
+    p = tmp_path / "proj"
+    (p / "addons" / "gut").mkdir(parents=True)
+    (p / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
+                                                       encoding="utf-8")
+    t = p / "tests" / subdir
+    t.mkdir(parents=True)
+    for name in scripts:
+        (t / f"test_{name}.gd").write_text(f"# test {name}\n",
+                                           encoding="utf-8")
+    if gutconfig is not None:
+        (p / ".gutconfig.json").write_text(json.dumps(gutconfig),
+                                           encoding="utf-8")
+    return p
+
+
+@pytest.fixture
+def no_engine(monkeypatch):
+    """引擎前置校验替身（不依赖宿主机 godot）；slot 制备与常驻/冷通道由
+    各测试按需换假。"""
+    from godot_qa_toolkit import cli
+
+    monkeypatch.setattr(
+        cli, "_godot_bin_ready",
+        lambda root, cmd=None: ("stub-godot", True, ""))
+
+
+class FakeSession:
+    """open_session 替身：记录构造与 run/close，逐会话脚本化结果。"""
+
+    instances = []
+
+    def __init__(self, workspace, leg_timeout_s=600, env_extra=None,
+                 godot_bin=None):
+        self.workspace = workspace
+        self.leg_timeout_s = leg_timeout_s
+        self.requests = []
+        self.close_count = 0
+        self.boot_s = 0.5
+        self.next_result = None
+        FakeSession.instances.append(self)
+
+    def run(self, request):
+        self.requests.append(request)
+        return self.next_result
+
+    def close(self):
+        self.close_count += 1
+
+
+class FakeLegs:
+    """run_legs 替身：记录 (workspace, selection, legs, kw)，按调用次序
+    弹出脚本化结果（None / 耗尽 → 缺省绿结果）。"""
+
+    def __init__(self):
+        self.calls = []
+        self.results = []          # 按调用次序弹出的 RunResult / 异常
+        self.default = lambda ws, sel, legs: RunResult(
+            status="passed", rc=0, tail="", transport="resident",
+            source="structured", tests_ran=1, pass_count=1, fail_count=0)
+
+    def _wrap(self, r):
+        return type("L", (), {"legs": [r], "transports": [r.transport],
+                              "gate_events": []})()
+
+    def __call__(self, workspace, selection, legs, **kw):
+        self.calls.append({"workspace": workspace, "selection": selection,
+                           "legs": legs, "kw": kw})
+        r = self.results.pop(0) if self.results else None
+        if isinstance(r, Exception):
+            raise r
+        if r is None:
+            r = self.default(workspace, selection, legs)
+        return self._wrap(r)
+
+
+@pytest.fixture
+def fakes(monkeypatch, no_engine):
+    """统一入口接缝整体换假：open_session / run_legs / create_slot。"""
+    FakeSession.instances = []
+    legs = FakeLegs()
+    slots = []
+
+    def _fake_create_slot(project_root, kind, slot_dir=None):
+        import tempfile
+
+        d = Path(tempfile.mkdtemp(prefix="gqt-fake-slot-"))
+        slots.append({"root": project_root, "kind": kind, "dir": d,
+                      "removed": False})
+        return d, {"linked": 0, "copied": 0, "slot_id": d.name,
+                   "root": str(d)}
+
+    monkeypatch.setattr(gutrun, "run_legs", legs)
+    monkeypatch.setattr(gutrun, "open_session", FakeSession)
+    monkeypatch.setattr(gutrun, "create_slot", _fake_create_slot)
+    import shutil
+    orig_rm = shutil.rmtree
+
+    def _tracking_rmtree(path, *a, **k):
+        for s in slots:
+            if str(s["dir"]) == str(path):
+                s["removed"] = True
+        return orig_rm(path, *a, **k)
+
+    monkeypatch.setattr(shutil, "rmtree", _tracking_rmtree)
+    return {"legs": legs, "sessions": FakeSession, "slots": slots}
+
+
+def _argv(proj, *extra):
+    return ["gut", "run", "--project-root", str(proj), *extra]
+
+
+def _run(argv):
+    from godot_qa_toolkit.cli import main
+
+    class Cap:
+        pass
+
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(argv)
+    return rc, json.loads(buf.getvalue())
+
+
+def _res_scripts(proj, names, subdir="unit"):
+    return [f"res://tests/{subdir}/test_{n}.gd" for n in names]
+
+
+# ------------------------------------------------- §SPEC-002 选面与分片
+
+class TestSpec002Plan:
+    def test_full_face_jobs1_single_cold_leg(self, tmp_path, fakes):
+        proj = make_proj(tmp_path)
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 0 and out["ok"] is True
+        calls = fakes["legs"].calls
+        assert len(calls) == 1
+        c = calls[0]
+        assert isinstance(c["workspace"], Workspace)
+        assert c["workspace"].slot_root is None  # 真实根工作区
+        assert c["selection"].tests_glob is None  # full 审计面
+        assert c["selection"].scripts == ()
+        leg = c["legs"][0]
+        assert isinstance(leg, LegSpec)
+        assert leg.isolation == "fresh"  # 冷腿一次性 user:// 隔离
+        assert c["kw"]["session"] is None  # 无常驻会话
+        assert out["summary"]["shards"][0]["channel"] == "cold"
+
+    def test_dir_face_jobs1_cold(self, tmp_path, fakes):
+        proj = make_proj(tmp_path)
+        rc, out = _run(_argv(proj, "--jobs", "1",
+                             "--tests", "res://tests/unit/"))
+        assert rc == 0
+        c = fakes["legs"].calls[0]
+        assert c["selection"].tests_glob == "res://tests/unit/"
+        assert c["workspace"].slot_root is None
+        assert out["summary"]["shards"][0]["channel"] == "cold"
+
+    def test_script_face_jobs1_cold(self, tmp_path, fakes):
+        proj = make_proj(tmp_path)
+        rc, out = _run(_argv(proj, "--jobs", "1",
+                             "--tests", "res://tests/unit/test_a.gd"))
+        assert rc == 0
+        c = fakes["legs"].calls[0]
+        assert c["selection"].tests_glob == "res://tests/unit/test_a.gd"
+        assert out["summary"]["shards"][0]["scripts"] == \
+            ["res://tests/unit/test_a.gd"]
+
+    def test_default_jobs_max2_cpu_half(self, tmp_path, fakes,
+                                        monkeypatch):
+        proj = make_proj(tmp_path, scripts=("a", "b", "c", "d", "e"))
+        monkeypatch.setattr(gutrun.os, "cpu_count", lambda: 8)
+        rc, out = _run(_argv(proj))
+        assert rc == 0
+        # 缺省 = max(2, cpu//2) = 4；5 脚本切 4 片：[2,1,1,1]
+        shards = out["summary"]["plan"]["shards"]
+        assert len(shards) == 4
+        assert [len(s["scripts"]) for s in shards] == [2, 1, 1, 1]
+
+    def test_shards_sorted_balanced_disjoint_union(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("c", "a", "e", "b", "d"))
+        rc, out = _run(_argv(proj, "--jobs", "2"))
+        assert rc == 0
+        shards = out["summary"]["plan"]["shards"]
+        assert len(shards) == 2
+        merged = [s for sh in shards for s in sh["scripts"]]
+        expect = sorted(_res_scripts(proj, ("a", "b", "c", "d", "e")))
+        assert merged == expect  # 并集等于选面且整体有序
+        assert len(set(merged)) == len(merged)  # 互斥
+        for sh in shards:
+            assert sh["scripts"] == sorted(sh["scripts"])
+
+    def test_per_shard_dispatch_exact_scripts(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b", "c"))
+        rc, out = _run(_argv(proj, "--jobs", "2"))
+        assert rc == 0
+        dispatched = [c["selection"].scripts for c in fakes["legs"].calls]
+        planned = [tuple(s["scripts"])
+                   for s in out["summary"]["plan"]["shards"]]
+        assert sorted(dispatched) == sorted(planned)
+        for c in fakes["legs"].calls:
+            assert isinstance(c["selection"], Selection)
+            assert c["selection"].tests_glob is None
+            assert len(c["selection"].scripts) >= 1
+
+    def test_jobs1_multi_script_selection_resident(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_b.gd,"
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 0
+        calls = fakes["legs"].calls
+        assert len(calls) == 1  # 单片
+        c = calls[0]
+        # 多脚本精确面冷通道不可表达 → 常驻槽工作区
+        assert c["workspace"].slot_root is not None
+        assert c["kw"]["session"] is not None
+        assert c["selection"].scripts == (
+            "res://tests/unit/test_a.gd", "res://tests/unit/test_b.gd")
+        assert out["summary"]["shards"][0]["channel"] == "resident"
+
+    def test_parallel_shards_resident_slot_sessions(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b", "c"))
+        rc, out = _run(_argv(proj, "--jobs", "3"))
+        assert rc == 0
+        assert len(fakes["slots"]) == 3
+        assert len(FakeSession.instances) == 3  # 每片各自会话
+        assert all(s.close_count == 1 for s in FakeSession.instances)
+        for c in fakes["legs"].calls:
+            assert c["workspace"].slot_root is not None
+            assert c["kw"]["session"] is not None
+        assert all(s["removed"] for s in fakes["slots"])  # 槽已回收
+        assert all(rec["channel"] == "resident"
+                   for rec in out["summary"]["shards"])
+
+    def test_dir_face_recursion_follows_project_config(self, tmp_path,
+                                                       fakes):
+        # 显式目录面枚举复刻既有判据：.gutconfig.json#include_subdirs
+        proj = make_proj(tmp_path, scripts=("a",), subdir="unit")
+        nested = proj / "tests" / "unit" / "nested"
+        nested.mkdir()
+        (nested / "test_n.gd").write_text("# n\n", encoding="utf-8")
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/"))
+        assert rc == 0
+        # 配置缺省 false → 枚举不递归，nested 不入面
+        assert out["summary"]["plan"]["shards"][0]["scripts"] == \
+            ["res://tests/unit/test_a.gd"]
+
+    def test_empty_dir_config_recurses_when_configured(self, tmp_path,
+                                                       fakes):
+        proj = make_proj(tmp_path, scripts=("a",), subdir="unit",
+                         gutconfig={"include_subdirs": True})
+        nested = proj / "tests" / "unit" / "nested"
+        nested.mkdir()
+        (nested / "test_n.gd").write_text("# n\n", encoding="utf-8")
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/"))
+        assert rc == 0
+        assert out["summary"]["plan"]["shards"][0]["scripts"] == [
+            "res://tests/unit/nested/test_n.gd",
+            "res://tests/unit/test_a.gd"]
+
+
+# -------------------------------------------------- §SPEC-002 ③ 冷 argv 锚
+
+class TestSpec002ColdAnchorArgv:
+    def test_jobs1_full_face_argv_matches_cold_shell(self, tmp_path,
+                                                     monkeypatch):
+        """``--jobs 1`` full 面冷 argv 与冷通道外壳逐字节同形（对拍锚）。"""
+        import godot_qa_toolkit.gutexec.engine as gengine
+        from godot_qa_toolkit import cli
+
+        proj = make_proj(tmp_path, scripts=("a",))
+        monkeypatch.setattr(
+            cli, "_godot_bin_ready",
+            lambda root, cmd=None: ("stub-godot", True, ""))
+        argvs = []
+
+        def _spawn(argv, **k):
+            argvs.append(list(argv))
+            from godot_qa_toolkit.gutexec.cold import _frame_tail
+            return type("C", (), {"stdout": "* test_x\n[Passed]\n",
+                                  "stderr": "", "returncode": 0})()
+
+        monkeypatch.setattr(gengine, "spawn_godot", _spawn)
+        monkeypatch.setattr(gengine, "godot_command", lambda: "stub-godot")
+        monkeypatch.setattr(gengine, "godot_project_path", lambda p, k=None: p)
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 0
+        assert argvs == [[
+            "stub-godot", "--headless", "--path", str(proj),
+            "-s", "res://addons/gut/gut_cmdln.gd",
+            "-gdir=res://tests/", "-ginclude_subdirs", "-gexit"]]
+
+    def test_jobs1_cold_gate_anchors_real_root(self, tmp_path,
+                                               monkeypatch):
+        import godot_qa_toolkit.gutexec.engine as gengine
+        from godot_qa_toolkit import cli
+
+        proj = make_proj(tmp_path, scripts=("a",))
+        monkeypatch.setattr(
+            cli, "_godot_bin_ready",
+            lambda root, cmd=None: ("stub-godot", True, ""))
+        anchors = []
+
+        class RecGate:
+            def __init__(self, root):
+                self.root = root
+
+            def __enter__(self):
+                anchors.append(self.root)
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        monkeypatch.setattr(gengine, "spawn_godot",
+                            lambda argv, **k: type(
+                                "C", (), {"stdout": "* t\n[Passed]\n",
+                                          "stderr": "",
+                                          "returncode": 0})())
+        monkeypatch.setattr(gengine, "godot_command", lambda: "stub-godot")
+        monkeypatch.setattr(gengine, "godot_project_path", lambda p, k=None: p)
+        monkeypatch.setattr(gengine, "GlobalGodotGate", RecGate)
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 0
+        assert anchors == [str(proj)]  # 闸锚真实仓根
+
+
+# ------------------------------------------------ §SPEC-002 信封与拉起账
+
+class TestSpec002Envelope:
+    def test_envelope_summary_keys(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        rc, out = _run(_argv(proj, "--jobs", "2"))
+        assert rc == 0
+        s = out["summary"]
+        for key in ("selection", "plan", "concurrency", "totals",
+                    "shards", "spawns"):
+            assert key in s, key
+        rec = s["shards"][0]
+        for key in ("shard", "scripts", "channel", "status", "reason",
+                    "tests_ran", "pass_count", "fail_count", "elapsed_s"):
+            assert key in rec, key
+        assert s["totals"] == {"tests_ran": 2, "pass_count": 2,
+                               "fail_count": 0}
+        assert len(s["spawns"]) == 2
+        assert s["spawns"][0]["shard"] in (0, 1)
+        assert s["plan"]["jobs_requested"] == 2
+
+    def test_spawn_account_cold_vs_resident(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a",))
+        rc, out = _run(_argv(proj, "--jobs", "1"))
+        assert rc == 0
+        spawn = out["summary"]["spawns"][0]
+        assert set(spawn.keys()) == {"shard", "channel", "kind",
+                                     "elapsed_s"}
+        assert spawn["shard"] == 0
+        assert spawn["channel"] == "cold"
+        assert spawn["kind"] == "process"
+
+    def test_spawn_account_resident_boot(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        rc, out = _run(_argv(proj, "--jobs", "2"))
+        assert rc == 0
+        for spawn in out["summary"]["spawns"]:
+            assert spawn["channel"] == "resident"
+            assert spawn["kind"] == "session"
+            assert spawn["boot_s"] == 0.5
+
+
+# ------------------------------------------------------- §SPEC-004 失败形态
+
+class TestSpec004FailureShapes:
+    def test_timeout_shard_named_exit1(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        fakes["legs"].results = [
+            RunResult(status="timeout", rc=None, tail="", transport="cold",
+                      source="text"),
+            RunResult(status="passed", rc=0, tail="", transport="cold",
+                      source="text", tests_ran=1, pass_count=1,
+                      fail_count=0)]
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 1
+        assert out["ok"] is False
+        shard0 = out["summary"]["shards"][0]
+        assert shard0["status"] == "timeout"
+        assert shard0["reason"] == "timeout"
+        assert any(f.get("shard") == 0 and f.get("reason") == "timeout"
+                   for f in out["failures"])
+
+    def test_zero_test_shard_not_run_exit1_never_pass(self, tmp_path,
+                                                      fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        fakes["legs"].results = [
+            RunResult(status="not_run", rc=0, tail="", transport="cold",
+                      source="text"),
+            RunResult(status="passed", rc=0, tail="", transport="cold",
+                      source="text", tests_ran=1, pass_count=1,
+                      fail_count=0)]
+        rc, out = _run(_argv(proj, "--jobs", "1",
+                             "--tests", "res://tests/unit/test_a.gd"))
+        assert rc == 1
+        assert out["ok"] is False  # not_run 片不记成通过
+        assert out["summary"]["shards"][0]["status"] == "not_run"
+        assert any(f.get("shard") == 0 and f.get("reason") == "no_tests_ran"
+                   for f in out["failures"])
+
+    def test_one_shard_failure_others_still_disclosed(self, tmp_path,
+                                                      fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b", "c"))
+        fakes["legs"].results = [
+            RunResult(status="failed", rc=1, tail="", transport="resident",
+                      source="structured", tests_ran=2, pass_count=1,
+                      fail_count=1,
+                      failing_pairs=[("res://tests/unit/test_a.gd",
+                                      "test_x")]),
+            None, None]
+        rc, out = _run(_argv(proj, "--jobs", "3"))
+        assert rc == 1
+        assert out["ok"] is False
+        assert len(out["summary"]["shards"]) == 3  # 其余片照常披露
+        statuses = {s["shard"]: s["status"]
+                    for s in out["summary"]["shards"]}
+        assert statuses == {0: "failed", 1: "passed", 2: "passed"}
+        failing = [f for f in out["failures"]
+                   if f.get("shard") == 0 and "test" in f]
+        assert failing == [{"shard": 0, "script":
+                            "res://tests/unit/test_a.gd",
+                            "test": "test_x"}]
+        # 总计：三片的权威计数求和（失败片 2/1/1 + 两片 1/1/0）
+        assert out["summary"]["totals"] == {"tests_ran": 4,
+                                            "pass_count": 3,
+                                            "fail_count": 1}
+
+    def test_shard_spawn_exception_named_run_error(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        fakes["legs"].results = [
+            RuntimeError("worker exited before boot (rc=1)"),
+            None]
+        rc, out = _run(_argv(proj, "--jobs", "2"))
+        assert rc == 1
+        assert out["ok"] is False
+        bad = out["summary"]["shards"][0]
+        assert bad["status"] == "run_error"
+        assert bad["reason"] == "session_boot_failed"
+        assert any(f.get("shard") == 0 and f.get("reason") ==
+                   "session_boot_failed" for f in out["failures"])
+        assert out["summary"]["shards"][1]["status"] == "passed"
+
+    def test_wildcard_pair_deduped_by_concrete_script(self, tmp_path,
+                                                      fakes):
+        # D2 语义：运行流归属（具体脚本）与 Run Summary 通配归属（"*"）
+        # 是同一失败的两条账——failures[] 去重保留具体脚本条目，通配仅在
+        # 无具体归属时保留（fail-close 回退不丢）。
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            RunResult(status="failed", rc=1, tail="", transport="cold",
+                      source="text", tests_ran=2, pass_count=1, fail_count=1,
+                      failing_pairs=[("res://tests/unit/test_a.gd",
+                                      "test_dup"), ("*", "test_dup")],
+                      failing_tests=["test_dup"])]
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 1
+        dup_entries = [f for f in out["failures"] if f.get("test") ==
+                       "test_dup"]
+        assert dup_entries == [{"shard": 0,
+                                "script": "res://tests/unit/test_a.gd",
+                                "test": "test_dup"}]
+
+    def test_wildcard_only_pair_kept(self, tmp_path, fakes):
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            RunResult(status="failed", rc=1, tail="", transport="cold",
+                      source="text", tests_ran=1, pass_count=0, fail_count=1,
+                      failing_pairs=[("*", "test_summary_only")])]
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 1
+        assert out["failures"] == [{"shard": 0, "script": "*",
+                                    "test": "test_summary_only"}]
+
+    def test_totals_none_when_no_authoritative_counts(self, tmp_path,
+                                                      fakes):
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            RunResult(status="timeout", rc=None, tail="", transport="cold",
+                      source="text")]
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 1
+        assert out["summary"]["totals"]["tests_ran"] is None

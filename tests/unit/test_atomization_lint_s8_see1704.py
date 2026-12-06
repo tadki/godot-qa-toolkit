@@ -1,14 +1,15 @@
 """SEE-1704 M6 lint S8 用例（7 条）：src/ 内引擎拉起单点门。
 
 正门：交付树上 src/ 的直接 Godot 拉起只在 `gutexec/engine.py`（放行文
-件）与两条具名豁免（`WorkerSession.start` / `_spawn_worker`），每条豁
-免恰好命中一次。负对照 a–f（issue §SPEC-002②）各一遍并点名文件与行：
-a. engine.py 之外新增 `--version` 拉起；b. `--headless --import` 拉起
-（字面量 argv[0] 变体走导入模式特征分支）；c. `Popen` / `check_output`
-形态（含 `<expr>.subprocess` 接缝链）；d. `import subprocess as sp` 与
+件）与一条具名豁免（Gherkin `_spawn_worker`；SEE-1705 M7 起常驻 worker
+的拉起已并入 engine，resident 条目摘除），每条豁免恰好命中一次。负对
+照 a–f（issue §SPEC-002②）各一遍并点名文件与行：a. engine.py 之外新增
+`--version` 拉起；b. `--headless --import` 拉起（字面量 argv[0] 变体走
+导入模式特征分支）；c. `Popen` / `check_output` 形态（含
+`<expr>.subprocess` 接缝链）；d. `import subprocess as sp` 与
 `from subprocess import run` 别名写法；e. Gherkin 目录内豁免之外新增
-一处直接拉起（豁免按文件+函数具名，不按目录放行）；f. 摘除豁免条目后
-对应既有拉起判红、陈旧条目判红。
+一处直接拉起（豁免按文件+函数具名，不按目录放行）；f. 往 resident.py
+放回一处直接拉起判红并点名文件与行（SEE-1705 M7）、陈旧条目照旧判红。
 """
 from __future__ import annotations
 
@@ -142,20 +143,23 @@ def test_s8_negative_e_gherkin_new_launch_named():
     assert allowed == []
 
 
-def test_s8_negative_f_exemption_removal_turns_red():
-    files = src_files()
-    # 交付树上 resident 条目在豁免内 → 不判拉起违规
-    resident_hits = [o for o in launch_offenders(files)
-                     if "gutexec/resident.py" in o]
-    assert not resident_hits, resident_hits
-    # 摘除该条目 → 同一处既有拉起判红并点名文件与行
-    reduced = _S8_ALLOW_FUNCS - {
-        ("src/godot_qa_toolkit/gutexec/resident.py", "WorkerSession.start")}
-    hits = [o for o in launch_offenders(files, reduced)
-            if "gutexec/resident.py" in o]
+def test_s8_negative_f_resident_relapse_turns_red():
+    # SEE-1705 M7：resident.py 内放回一处直接拉起（原豁免宿主同名形态）
+    # → 判红并点名文件、行与宿主
+    body = (
+        "import subprocess\n"
+        "\n"
+        "\n"
+        "class WorkerSession:\n"
+        "    def start(self, godot, root):\n"
+        "        return subprocess.Popen([godot, '--headless',\n"
+        "                                 '--path', root])\n")
+    hits = _off("src/godot_qa_toolkit/gutexec/resident.py", body)
     assert len(hits) == 1, hits
-    assert "宿主 WorkerSession.start" in hits[0] and "L226" in hits[0], hits
+    assert "src/godot_qa_toolkit/gutexec/resident.py" in hits[0], hits
+    assert "宿主 WorkerSession.start" in hits[0] and "L6" in hits[0], hits
     # 陈旧条目（对应拉起已不存在）判红
+    files = src_files()
     stale = _S8_ALLOW_FUNCS | {
         ("src/godot_qa_toolkit/gherkin/mutate_runner.py",
          "_spawn_worker_gone")}

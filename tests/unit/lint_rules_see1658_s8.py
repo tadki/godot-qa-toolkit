@@ -17,9 +17,10 @@ argv 引擎拉起判定（三类任一命中）：
 且无导入特征）不误报。
 
 唯一放行文件：``src/godot_qa_toolkit/gutexec/engine.py``（启动层归一
-落点：spawn_godot + run_godot 原语 + wslpath）。豁免清单是固定具名条
-目（文件 + 类限定函数名），不按目录放行；每条在交付树上恰好命中一次
-（零命中=条目陈旧须摘除、多命中=条目不精确，都判红）。
+落点：spawn_godot + run_godot + spawn_resident_worker 原语 + wslpath）。
+豁免清单是固定具名条目（文件 + 类限定函数名），不按目录放行；每条在
+交付树上恰好命中一次（零命中=条目陈旧须摘除、多命中=条目不精确，都
+判红）。
 """
 from __future__ import annotations
 
@@ -38,13 +39,12 @@ _SRC_DIR = _REPO_ROOT / "src"
 
 _S8_ALLOWED_FILE = "src/godot_qa_toolkit/gutexec/engine.py"
 
-# 具名豁免（文件, 类限定函数名）：M6 落地时保留不迁的直接拉起。
-# - gutexec/resident.py WorkerSession.start：常驻 worker 的 Popen（经
-#   _wc.subprocess 接缝链）；M7 迁常驻会话时并入 engine 并摘除本条；
+# 具名豁免（文件, 类限定函数名）：保留不迁的直接拉起。
 # - gherkin/mutate_runner.py _spawn_worker：Gherkin 自己的常驻 worker
 #   Popen（总计划明确 Gherkin 不迁不改），豁免长期保留。
+# - gutexec/resident.py 的 Popen 已随 SEE-1705 M7 并入 engine（条目摘除，
+#   放回照旧判红）。
 _S8_ALLOW_FUNCS = {
-    ("src/godot_qa_toolkit/gutexec/resident.py", "WorkerSession.start"),
     ("src/godot_qa_toolkit/gherkin/mutate_runner.py", "_spawn_worker"),
 }
 

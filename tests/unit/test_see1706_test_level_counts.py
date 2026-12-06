@@ -1,0 +1,93 @@
+"""SEE-1706 §SPEC-003 返修——常驻分片计数改测试级口径的钉。
+
+宿主 GDScript 新增 `test_ran_count` / `test_pass_count` / `test_fail_count`
+/ `test_pending_count`（与 GUT Run Summary 的 Tests / Passing Tests /
+Failing Tests 同源）；既有 `pass` / `fail` / `tests_ran` 仍是断言级、
+语义逐位不变（mutation 消费它们）。本文件钉住：
+
+- `WorkerLegResult._interpret` 读取新字段；
+- 标准会话 `RunResult` 投影优先取测试级字段；
+- 新字段缺席时回落既有断言级字段（既有消费者零变化）；
+- pending 档在 evidence `test_counts` 如实披露。
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+from godot_qa_toolkit.gutexec import (ResidentSession, RunRequest,
+                                      WorkerLegResult, WorkerSession,
+                                      Workspace)
+
+
+def _slot_workspace(tmp_path):
+    proj = tmp_path / "proj"
+    slot = tmp_path / "slot"
+    proj.mkdir()
+    slot.mkdir()
+    return Workspace.slot(project_root=str(proj), slot_root=str(slot))
+
+
+def test_interpret_reads_test_level_fields(tmp_path):
+    ws = _slot_workspace(tmp_path)
+    worker = WorkerSession(ws.slot_root, ws.project_root, ws.kind)
+    worker._target_res = ""  # 与 _run_leg_gated 的腿内赋值同形态
+    resp = {
+        "pass": 321, "fail": 1, "tests_ran": 322,
+        "test_ran_count": 57, "test_pass_count": 56,
+        "test_fail_count": 1, "test_pending_count": 0,
+        "gut_ran": True, "hash_ok": True,
+    }
+    leg = worker._interpret(0, resp)
+    assert leg.test_ran_count == 57
+    assert leg.test_pass_count == 56
+    assert leg.test_fail_count == 1
+    assert leg.test_pending_count == 0
+    # 既有断言级字段逐位不变（mutation 消费面）
+    assert leg.pass_count == 321 and leg.fail_count == 1
+    assert leg.tests_ran == 322
+
+
+def test_projection_prefers_test_level_counts(tmp_path):
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          pass_count=321, fail_count=1, tests_ran=322,
+                          test_ran_count=57, test_pass_count=56,
+                          test_fail_count=1, test_pending_count=0)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.tests_ran == 57
+    assert result.pass_count == 56
+    assert result.fail_count == 1
+    assert result.evidence["test_counts"] == {
+        "ran": 57, "pass": 56, "fail": 1, "pending": 0}
+
+
+def test_projection_falls_back_to_legacy_counts(tmp_path):
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          pass_count=321, fail_count=1, tests_ran=322)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.tests_ran == 322
+    assert result.pass_count == 321
+    assert result.fail_count == 1
+
+
+def test_pending_gap_preserved_in_evidence(tmp_path):
+    # GUT 汇总口径：tests_ran 可能比 pass+fail 大一个 pending/risky 档。
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          test_ran_count=10, test_pass_count=9,
+                          test_fail_count=0, test_pending_count=1)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.tests_ran == 10
+    assert result.pass_count + result.fail_count == 9
+    assert result.evidence["test_counts"]["pending"] == 1

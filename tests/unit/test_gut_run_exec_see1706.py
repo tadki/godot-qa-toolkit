@@ -424,6 +424,22 @@ class TestSpec002Envelope:
         assert spawn["channel"] == "cold"
         assert spawn["kind"] == "process"
 
+    def test_shard_record_surfaces_pending_count(self, tmp_path, fakes):
+        # 常驻片的测试级 pending 档（GUT 汇总口径的差额来源）随分片记录披露。
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        fakes["legs"].results = [
+            RunResult(status="passed", rc=0, tail="", transport="resident",
+                      source="structured", tests_ran=10, pass_count=9,
+                      fail_count=0,
+                      evidence={"test_counts": {"ran": 10, "pass": 9,
+                                                "fail": 0, "pending": 1}}),
+            None]
+        rc, out = _run(_argv(proj, "--jobs", "2"))
+        assert rc == 0
+        assert out["summary"]["shards"][0]["pending_count"] == 1
+        # 冷腿/无证据源时如实缺席（None）
+        assert out["summary"]["shards"][1]["pending_count"] is None
+
     def test_spawn_account_resident_boot(self, tmp_path, fakes):
         proj = make_proj(tmp_path, scripts=("a", "b"))
         rc, out = _run(_argv(proj, "--jobs", "2"))

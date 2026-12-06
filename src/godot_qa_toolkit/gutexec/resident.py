@@ -140,6 +140,14 @@ class WorkerLegResult:
     pass_count: int = 0
     fail_count: int = 0
     tests_ran: int | None = None
+    # 测试级计数（SEE-1706 §SPEC-003）：宿主新增字段——与 GUT Run Summary
+    # 的 Tests / Passing Tests / Failing Tests 同源（pass_count /
+    # fail_count / tests_ran 三个既有字段仍是断言级，语义逐位不变，
+    # mutation 照旧消费它们）。缺席（宿主未回传）时为 None。
+    test_ran_count: int | None = None
+    test_pass_count: int | None = None
+    test_fail_count: int | None = None
+    test_pending_count: int | None = None
     failing_tests: set[str] = field(default_factory=set)
     failing_scripts: set[tuple[str, str]] = field(default_factory=set)
     user_files: list[str] = field(default_factory=list)
@@ -482,6 +490,10 @@ class WorkerSession:
             pass_count=int(resp.get("pass", 0)),
             fail_count=int(resp.get("fail", 0)),
             tests_ran=_int_or_none(resp.get("tests_ran")),
+            test_ran_count=_int_or_none(resp.get("test_ran_count")),
+            test_pass_count=_int_or_none(resp.get("test_pass_count")),
+            test_fail_count=_int_or_none(resp.get("test_fail_count")),
+            test_pending_count=_int_or_none(resp.get("test_pending_count")),
             user_files=list(resp.get("user_files") or []),
             connections=list(resp.get("connections") or []),
             timings=dict(resp.get("timings") or {}),

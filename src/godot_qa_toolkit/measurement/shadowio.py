@@ -48,7 +48,10 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
     gut = project_root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut.is_file():
         raise MeasurementError(f"GUT runner not found: {gut}")
-    argv = [godot_command(), "--headless", "--path", str(project_root),
+    # ``godot_command`` 求值一次复用：argv 元数据与拉起 argv 同值（幂等，
+    # Code Review LOW——去重复求值）；本命名空间绑定仍在调用时读取。
+    cmd = godot_command()
+    argv = [cmd, "--headless", "--path", str(project_root),
             "-s", "res://addons/gut/gut_cmdln.gd", *gut_args, "-gexit"]
     try:
         result = _gutexec_run_once(RunRequest(
@@ -56,7 +59,7 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
             raw_gut_args=tuple(gut_args), env_extra=env,
             gate_root=(str(gate_root) if gate_root is not None else None),
             raise_on_timeout=True,
-            spawn=spawn_godot, command=godot_command,
+            spawn=spawn_godot, command=lambda: cmd,
             project_path=_raw_project_path, gate=GlobalGodotGate))
     except subprocess.TimeoutExpired as e:
         raise GutTimeoutError(

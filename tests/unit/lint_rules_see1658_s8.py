@@ -25,7 +25,6 @@ argv 引擎拉起判定（三类任一命中）：
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 from tests.unit.lint_rules_see1658 import TESTS_DIR
 from tests.unit.lint_rules_see1658_s5_s7 import (
@@ -64,8 +63,9 @@ def src_files():
 
 
 def _host_functions(tree):
-    """[(节点, 限定名|None)]：模块级函数（名字）与类级方法（类限定名）。
-    嵌套定义各自成宿主，命中取位置最内层。"""
+    """[(节点, 限定名|None)]：模块级函数（名字）与类级方法（类限定名，
+    类可嵌套）。函数体内的嵌套定义不是宿主（不下探函数体）；命中取
+    位置最内层（``_innermost_host``）。"""
     out = []
 
     def collect(stmts, prefix):
@@ -153,10 +153,10 @@ def _is_subprocess_proc_call(node, mods, members) -> bool:
     return isinstance(f, ast.Name) and f.id in members
 
 
-def launch_offenders(files, allow_funcs=_S8_ALLOW_FUNCS) -> list:
-    """[(rel, tree)] 内的引擎拉起违规文案（文件、行号、宿主名点名）。
-    engine.py 内不判；具名豁免条目内的命中计 1 次并放行。"""
-    offenders = []
+def _engine_launch_hits(files):
+    """yield (rel, node, host)：src/ 全树引擎拉起命中（subprocess 过程
+    创建 + 引擎 argv 判定）。``launch_offenders`` 与 ``exemption_hygiene``
+    共用同一扫描，遍历次序与判定拆分前后逐项一致。"""
     for rel, tree in files:
         mods, members = _subprocess_bindings(tree)
         hosts = _host_functions(tree)
@@ -167,16 +167,23 @@ def launch_offenders(files, allow_funcs=_S8_ALLOW_FUNCS) -> list:
                 continue
             if not node.args or not _is_engine_launch(node):
                 continue
-            if rel == _S8_ALLOWED_FILE:
-                continue
-            host = _innermost_host(hosts, node)
-            entry = (rel, host) if host is not None else None
-            if entry is not None and entry in allow_funcs:
-                continue
-            offenders.append(
-                f"{rel}: src/ 内直接拉起 Godot 进程"
-                f"（L{node.lineno}，宿主 {host or '模块级'}）——"
-                "启动层归一：引擎拉起只允许出现在 gutexec/engine.py（S8）")
+            yield rel, node, _innermost_host(hosts, node)
+
+
+def launch_offenders(files, allow_funcs=_S8_ALLOW_FUNCS) -> list:
+    """[(rel, tree)] 内的引擎拉起违规文案（文件、行号、宿主名点名）。
+    engine.py 内不判；具名豁免条目内的命中计 1 次并放行。"""
+    offenders = []
+    for rel, node, host in _engine_launch_hits(files):
+        if rel == _S8_ALLOWED_FILE:
+            continue
+        entry = (rel, host) if host is not None else None
+        if entry is not None and entry in allow_funcs:
+            continue
+        offenders.append(
+            f"{rel}: src/ 内直接拉起 Godot 进程"
+            f"（L{node.lineno}，宿主 {host or '模块级'}）——"
+            "启动层归一：引擎拉起只允许出现在 gutexec/engine.py（S8）")
     return offenders
 
 
@@ -184,20 +191,10 @@ def exemption_hygiene(files, allow_funcs=_S8_ALLOW_FUNCS) -> list:
     """豁免条目恰好命中一次的自检：零命中=条目陈旧（对应拉起已不在，
     摘除条目）；多命中=条目不精确（一个具名函数只应含一处拉起）。"""
     hit_counts = {entry: 0 for entry in allow_funcs}
-    for rel, tree in files:
-        mods, members = _subprocess_bindings(tree)
-        hosts = _host_functions(tree)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            if not _is_subprocess_proc_call(node, mods, members):
-                continue
-            if not node.args or not _is_engine_launch(node):
-                continue
-            host = _innermost_host(hosts, node)
-            entry = (rel, host) if host is not None else None
-            if entry is not None and entry in hit_counts:
-                hit_counts[entry] += 1
+    for rel, _node, host in _engine_launch_hits(files):
+        entry = (rel, host) if host is not None else None
+        if entry is not None and entry in hit_counts:
+            hit_counts[entry] += 1
     out = []
     for entry, n in hit_counts.items():
         if n == 0:

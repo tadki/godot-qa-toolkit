@@ -201,17 +201,33 @@ def _status_for(returncode: int, blob: str) -> str:
     return "failed"
 
 
-def _final_result(request: RunRequest, r, t0: float) -> RunResult:
+def _parse_account(blob: str) -> "tuple[dict, dict]":
+    """执行账 + GUT Run Summary 权威计数（``parse_gut_totals`` 单源）：
+    汇总块缺席 → 三键 None，evidence 带 ``summary_present`` 供机器对账。"""
+    account = (script_evidence(blob) if blob.strip()
+               else {"executed": [], "pairs": [], "failing": []})
+    return account, parse_gut_totals(blob)
+
+
+def _empty_evidence_fields() -> "tuple[dict, dict]":
+    """原样通道（建图腿）的空证据账面：执行账与 Run Summary 计数解析
+    跳过——消费方只取 rc/stdout/stderr，解析被丢弃（Code Review LOW）。"""
+    return ({"executed": [], "pairs": [], "failing": []},
+            {"tests_ran": None, "pass_count": None, "fail_count": None})
+
+
+def _final_result(request: RunRequest, r, t0: float,
+                  parse_evidence: bool = True) -> RunResult:
     """跑完形态的结果组装：tail 组帧 + 截断前全量输出判定 + 执行账 +
     GUT Run Summary 权威计数（``parse_gut_totals`` 单源；汇总块缺席 →
-    三键 None，evidence 带 ``summary_present`` 供机器对账）。"""
+    三键 None，evidence 带 ``summary_present`` 供机器对账）。
+    ``parse_evidence=False``（原样通道）不做多余解析。"""
     tail = _frame_tail(r.stdout, r.stderr)
     blob = (r.stdout or "") + "\n" + (r.stderr or "")
     elapsed = round(time.monotonic() - t0, 6)
     status = _status_for(r.returncode, blob)
-    account = (script_evidence(blob) if blob.strip()
-               else {"executed": [], "pairs": [], "failing": []})
-    totals = parse_gut_totals(blob)
+    account, totals = (_parse_account(blob) if parse_evidence
+                       else _empty_evidence_fields())
     summary_present = totals["tests_ran"] is not None
     return RunResult(
         status=status, rc=r.returncode, tail=tail,
@@ -228,6 +244,19 @@ def _final_result(request: RunRequest, r, t0: float) -> RunResult:
                   **account},
         label=request.label,
     )
+
+
+def _require_std_preconditions(request: RunRequest) -> None:
+    """标准入口前置；原样通道（``raw_gut_args``，建图腿）整体跳过：导入
+    缓存前置与 GUT 入口脚本存在性归调用方（建图原语自带领域错误，且不
+    新增导入缓存前置——SEE-1705 §SPEC-001④）。检查项与消息同拆分前。"""
+    if request.raw_gut_args is not None:
+        return
+    root = request.project_root
+    require_import_cache(root)
+    gut_fs = os.path.join(root, "addons", "gut", "gut_cmdln.gd")
+    if not os.path.isfile(gut_fs):
+        raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
 
 
 def run_once(request: RunRequest) -> RunResult:
@@ -255,7 +284,9 @@ def run_once(request: RunRequest) -> RunResult:
       ``selection`` 不消费，参数列表按调用方次序原样落在 ``-gexit`` 之前；
       同时跳过导入缓存前置与 GUT 入口脚本存在性前置（前置归调用方），
       ``env_extra`` 原样透传（``None`` = 继承进程 env）——``--path``/cwd/
-      env/超时经调用方注入的接缝值逐字节保持调用方原样。
+      env/超时经调用方注入的接缝值逐字节保持调用方原样；执行账与 Run
+      Summary 计数解析同样跳过（消费方只取 rc/stdout/stderr，结果账面
+      不带解析字段）。
     """
     if request.isolation is not None and request.isolation != "fresh":
         # 具名校验先于任何副作用（含 require_import_cache 与插桩钩子）。
@@ -263,15 +294,8 @@ def run_once(request: RunRequest) -> RunResult:
             f"unknown isolation mode: {request.isolation!r} — expected "
             f"None (inherit host env) or 'fresh' (one-shot HOME/XDG/TMPDIR)")
     root = request.project_root
+    _require_std_preconditions(request)
     raw = request.raw_gut_args is not None
-    if not raw:
-        # 原样通道（建图腿）不做标准入口前置：导入缓存前置与 GUT 入口
-        # 脚本存在性归调用方（建图原语自带领域错误，且不新增导入缓存
-        # 前置——SEE-1705 §SPEC-001④）。
-        require_import_cache(root)
-        gut_fs = os.path.join(root, "addons", "gut", "gut_cmdln.gd")
-        if not os.path.isfile(gut_fs):
-            raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
     extra = (list(request.raw_gut_args) if raw
              else _cold_face_argv(request.selection))
     for hook in request.pre_run_scripts:
@@ -298,4 +322,4 @@ def run_once(request: RunRequest) -> RunResult:
         if request.raise_on_timeout:
             raise  # 旧外壳契约：TimeoutExpired 原样上抛（调用方按超时分类）
         return _timeout_result(request, e, t0)
-    return _final_result(request, r, t0)
+    return _final_result(request, r, t0, parse_evidence=not raw)

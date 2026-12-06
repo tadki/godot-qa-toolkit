@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+import godot_qa_toolkit.gutexec.engine as gengine
 from tests.support import real_godot as rg
 
 
@@ -106,16 +107,19 @@ def test_engine_subprocess_env_independent_root_and_strips_gqt(
 
 def test_engine_import_project_argv_contract(monkeypatch):
     """引擎拉起单点 argv：真引擎 --headless --import --path 顺序固定，
-    env 缺省走工厂（含 GQT_GODOT_BIN 注入与隔离 HOME）。"""
+    env 缺省走工厂（含 GQT_GODOT_BIN 注入与隔离 HOME）。
+    SEE-1705 §SPEC-004⑤：拉起改经统一层 engine.run_godot，补丁点随之
+    迁到 gengine.subprocess.run（check=False 由 run_godot 不传 check 的
+    缺省语义保持）。"""
     seen = {}
 
-    def _fake_run(argv, capture_output, text, timeout, cwd, env, check):
+    def _fake_run(argv, **kwargs):
         seen["argv"] = list(argv)
-        seen["env"] = dict(env)
-        seen["check"] = check
+        seen["env"] = dict(kwargs.get("env") or {})
+        seen["check"] = kwargs.get("check", False)
         return None
 
-    monkeypatch.setattr(rg.subprocess, "run", _fake_run)
+    monkeypatch.setattr(gengine.subprocess, "run", _fake_run)
     rg.engine_import_project("/p", godot_bin="/bin/godot")
     assert seen["argv"] == ["/bin/godot", "--headless", "--import",
                             "--path", "/p"]

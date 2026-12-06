@@ -65,6 +65,52 @@ _STATUS_REASONS = {
 }
 
 
+# 中断收尾（SIGINT / SIGTERM，§SPEC-004 ⑤）：登记在跑的常驻会话——信号
+# 处理器先停引擎，主线程展开后各片的 finally 回收槽与一次性目录。默认
+# 的 SIGTERM 会立刻杀进程、把引擎留成孤儿，故在此接管。
+_LIVE_SESSIONS: set = set()
+
+
+def _abort_running_sessions() -> None:
+    """信号收尾：关闭全部在跑的常驻会话（停引擎）。幂等、吞异常。"""
+    for session in list(_LIVE_SESSIONS):
+        try:
+            session.close()
+        except Exception:  # noqa: BLE001 — 中断路径不掩盖原始信号
+            pass
+        finally:
+            _LIVE_SESSIONS.discard(session)
+
+
+def _install_interrupt_handlers() -> dict:
+    """安装 SIGINT / SIGTERM 处理器；返回原处理器供 finally 还原。"""
+    import signal
+
+    def _on_signal(signum, frame):
+        _abort_running_sessions()
+        if signum == signal.SIGTERM:
+            raise SystemExit(128 + int(signum))
+        raise KeyboardInterrupt()
+
+    previous: dict = {}
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            previous[signum] = signal.signal(signum, _on_signal)
+        except (ValueError, OSError):
+            pass  # 非主线程等不可安装环境：保留默认行为
+    return previous
+
+
+def _restore_interrupt_handlers(previous: dict) -> None:
+    import signal
+
+    for signum, handler in previous.items():
+        try:
+            signal.signal(signum, handler)
+        except (ValueError, OSError):
+            pass
+
+
 class SelectionError(ValueError):
     """``--tests`` 选面条目不可用（越界 / 不存在 / 非目录或 .gd 形态）。
 
@@ -258,14 +304,18 @@ def _run_cold_shard(index: int, root: Path, timeout: int, face: str,
 def _run_resident_shard(index: int, shard: dict, root: Path, kind: str,
                         timeout: int) -> tuple:
     """常驻通道片：每片独立影子槽 + ``open_session`` 注入
-    ``run_legs(session=...)``；任何退出路径停引擎并回收槽。"""
+    ``run_legs(session=...)``；**任何退出路径**（含建槽之后开会话失败）
+    停引擎并回收槽。"""
     scripts = tuple(shard["scripts"])
-    slot_dir, _stats = create_slot(str(root), kind)
-    ws = Workspace.slot(project_root=str(root), slot_root=str(slot_dir),
-                        kind=kind)
-    session = open_session(ws, leg_timeout_s=timeout)
     extras: dict = {}
+    slot_dir = None
+    session = None
     try:
+        slot_dir, _stats = create_slot(str(root), kind)
+        ws = Workspace.slot(project_root=str(root), slot_root=str(slot_dir),
+                            kind=kind)
+        session = open_session(ws, leg_timeout_s=timeout)
+        _LIVE_SESSIONS.add(session)
         try:
             led = run_legs(
                 ws, Selection(scripts=scripts, recurse=None),
@@ -280,8 +330,11 @@ def _run_resident_shard(index: int, shard: dict, root: Path, kind: str,
                 session.close()
             except Exception as e:  # noqa: BLE001 — 收尾失败不吞腿结果
                 extras["cleanup_error"] = f"session close failed: {e}"
+            finally:
+                _LIVE_SESSIONS.discard(session)
     finally:
-        shutil.rmtree(slot_dir, ignore_errors=True)
+        if slot_dir is not None:
+            shutil.rmtree(slot_dir, ignore_errors=True)
     extras["boot_s"] = round(getattr(session, "boot_s", 0.0), 6)
     return result, "resident", extras
 
@@ -309,6 +362,9 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
             "pass_count": result.pass_count,
             "fail_count": result.fail_count,
             "elapsed_s": result.elapsed_s,
+            # 引擎实际执行的脚本（执行账权威源）——§SPEC-003 的「执行脚本
+            # 并集」对拍用；缺权威源时为空列表（如实缺席，不猜）。
+            "executed_scripts": sorted(result.executed_scripts or []),
         }
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
@@ -427,15 +483,19 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
     failures: list[dict] = []
-    with ThreadPoolExecutor(max_workers=len(shards)) as pool:
-        futures = [
-            pool.submit(_run_shard, shard["shard"], shard, root=root,
-                        kind=kind, timeout=args.timeout, face=face,
-                        entry_res=entry_res, cold=cold_single)
-            for shard in shards]
-        for idx, fut in enumerate(futures):
-            records[idx], spawns[idx], shard_failures = fut.result()
-            failures.extend(shard_failures)
+    previous_handlers = _install_interrupt_handlers()
+    try:
+        with ThreadPoolExecutor(max_workers=len(shards)) as pool:
+            futures = [
+                pool.submit(_run_shard, shard["shard"], shard, root=root,
+                            kind=kind, timeout=args.timeout, face=face,
+                            entry_res=entry_res, cold=cold_single)
+                for shard in shards]
+            for idx, fut in enumerate(futures):
+                records[idx], spawns[idx], shard_failures = fut.result()
+                failures.extend(shard_failures)
+    finally:
+        _restore_interrupt_handlers(previous_handlers)
 
     ok = all(r["status"] == "passed" for r in records)
     summary = {

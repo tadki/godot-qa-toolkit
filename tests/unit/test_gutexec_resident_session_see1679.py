@@ -326,6 +326,17 @@ class TestFailLoudChain:
             s.run(_request(slot_ws, script="res://other_entry.gd"))
         assert "script" in str(ei.value)
 
+    def test_raw_gut_args_rejected_zero_launch(self, slot_ws, fake_worker):
+        """SEE-1705 §SPEC-001④（Code Review MEDIUM）：原样 GUT 参数是建
+        图冷通道形态，常驻腿必须具名拒绝（ResidentUnsupportedRequestError）
+        且零拉起——静默丢弃会按缺省 Selection 跑成全量审计面。"""
+        s = open_session(slot_ws)
+        with pytest.raises(ResidentUnsupportedRequestError) as ei:
+            s.run(_request(slot_ws, raw_gut_args=("-gdir=res://tests/",)))
+        assert "raw_gut_args" in str(ei.value)
+        assert "cold channel" in str(ei.value)
+        assert FakePopen.instances == [], "拒绝路径必须零拉起"
+
     def test_instrumented_checked_before_workspace(self, slot_ws, tmp_path,
                                                    fake_worker):
         """校验次序：插桩拒绝最先（硬性路由规则优先于一致性校验）。"""

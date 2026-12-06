@@ -89,6 +89,15 @@ class ResidentSession:
                 "(engine env is fixed at spawn) — open_session with the "
                 "session-level env_extra or route this leg to the cold "
                 "channel")
+        if request.raw_gut_args is not None:
+            # SEE-1705 §SPEC-001④（Code Review MEDIUM）：原样 GUT 参数是
+            # 建图冷通道形态，常驻腿的 GUT 参数由 Selection 投影——静默
+            # 丢弃会按缺省选面跑成全量审计面。
+            raise ResidentUnsupportedRequestError(
+                "raw_gut_args cannot apply to a resident leg (its GUT args "
+                "are projected from Selection; verbatim args are the "
+                "cold-channel map-leg form) — route this leg to the cold "
+                "channel")
 
     def _reject_timeout_mismatch(self, request: RunRequest) -> None:
         """腿超时必须与会话 ``leg_timeout_s`` 一致（宿主目录面上限与之

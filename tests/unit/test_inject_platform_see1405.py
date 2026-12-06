@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.mutation import inject
+from godot_qa_toolkit.gutexec import engine as inject
 
 
 def _fake_binary(tmp_path: Path, name: str, content: bytes) -> Path:

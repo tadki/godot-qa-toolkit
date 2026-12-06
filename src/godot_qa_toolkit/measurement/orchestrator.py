@@ -60,8 +60,8 @@ from ..coverage.runner import (
     _rewrite_call_sites,
 )
 from ..coverage.union import arm_record_from_bundle, union_file
-from ..mutation.godot_gate import GlobalGodotGate
-from ..mutation.inject import BinaryConfigError, godot_command, spawn_godot
+from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.engine import BinaryConfigError, godot_command, spawn_godot
 from .recipe import verify_recipe
 from .shadowio import (
     _run_one_gut,

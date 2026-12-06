@@ -153,7 +153,8 @@ def test_write_direct_cfg_carries_bail_chunk(tmp_path, monkeypatch):
 
 def test_worker_host_declares_chunk_param_contract():
     """宿主 GDScript 顺序执行原语必须接 chunk 形参（两宿主同源文本）。"""
-    from godot_qa_toolkit.mutation import directdrive, worker_session
+    from godot_qa_toolkit.mutation import directdrive
+    from godot_qa_toolkit.gutexec import resident as worker_session
 
     def _norm(text: str) -> str:
         return " ".join(text.split())

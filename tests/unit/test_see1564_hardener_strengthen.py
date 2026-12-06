@@ -29,7 +29,7 @@ from godot_qa_toolkit.mutation.executor import (ENV_BASELINE_IN_FARM,
                                                 ENV_JOBS_CAP,
                                                 run_mutation_files)
 from godot_qa_toolkit.mutation.identity import WORKER_SCHEME, identity_pack
-from godot_qa_toolkit.mutation.inject import detect_binary_kind
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 from godot_qa_toolkit.mutation.runner import _rebuild_reused_records
 from godot_qa_toolkit.mutation.stagetiming import (STAGE_KEYS, StageClock,
                                                    merge_execution_stages)
@@ -671,7 +671,7 @@ def test_worker_session_start_accumulates_boot(monkeypatch, tmp_path):
     """WorkerSession.start 真体：spawn 前后单调钟差入 boot_s（收割源头）。
     mutant_env 钉死空 env——真实实现按二进制探测走 win64 分支时会经
     wslpath 拉真子进程（环境敏感，不属本钉子对象）。"""
-    import godot_qa_toolkit.mutation.inject as inject_mod
+    import godot_qa_toolkit.gutexec.engine as inject_mod
     slot_root = tmp_path / "slot"
     slot_root.mkdir()
     (slot_root / "project.godot").write_text("[application]\n")

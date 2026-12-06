@@ -96,7 +96,7 @@ def _run_round(project_root: str, target_fs: str, channel: str,
 def _instrumented_leg(project_root: str, target_fs: str,
                       tests_glob: str | None) -> dict:
     """单条 instrumented worker 腿：写探针 mutant → 腿内分段计时。"""
-    from godot_qa_toolkit.mutation.inject import detect_binary_kind
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
     import hashlib
     rel = Path(target_fs).resolve()
     proj = Path(project_root).resolve()

@@ -729,7 +729,7 @@ def _prepare_baseline_root(project_root: str, knob_state: dict | None,
                 print(f"mutation: real-repo baseline drift ({reason}) — "
                       f"reissuing prewarm proof before baseline",
                       file=sys.stderr)
-                from . import prewarm_proof
+                from ..gutexec import _prewarm as prewarm_proof
                 prewarm_proof.reissue_after_drift(project_root)
                 ok, reason = _x("_guard_baseline")(farm_root, project_root)
                 if not ok:

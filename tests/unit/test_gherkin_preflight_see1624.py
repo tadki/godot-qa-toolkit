@@ -62,7 +62,7 @@ def _install_fake_godot(monkeypatch, calls: list,
         return _FakeCompleted(gut_rc, gut_output)
 
     monkeypatch.setattr(sp, "run", fake_run)
-    import godot_qa_toolkit.mutation.inject as inject
+    import godot_qa_toolkit.gutexec.engine as inject
     monkeypatch.setattr(inject.subprocess, "run", fake_run)
 
 

@@ -51,15 +51,17 @@ from pathlib import Path
 
 from . import OPS_VERSION
 from .addon import AddonError, run_validator_preflight
-from .isolation import _sweep_pid_tagged_dirs, isolated_godot_env
-from .isolation import IR_OVERRIDE_ENV  # 单一定义：隔离层默认剥离，batch 经 env_extra 加回
+from ..gutexec.engine import _sweep_pid_tagged_dirs, isolated_godot_env
+from ..gutexec.engine import IR_OVERRIDE_ENV  # 单一定义：隔离层默认剥离，batch 经 env_extra 加回
 from .compile import GENERATED_DIR, WORKER_FILENAME
 from .mutate import Mutant, mutate_ir
 from .run import GherkinRunError, _strip_ansi, replay_check
-from ..mutation.gutrun import (_looks_like_godot_launch_failure,
-                               _parse_failing_tests)
-from ..mutation.inject import godot_command, register_temp, spawn_godot
-from ..mutation.godot_gate import GlobalGodotGate
+from ..gutexec.parse import (
+    _looks_like_godot_launch_failure,
+    _parse_failing_tests,
+)
+from ..gutexec.engine import godot_command, register_temp, spawn_godot
+from ..gutexec.engine import GlobalGodotGate
 
 
 def _mutated_ir(ir: dict, mutant: Mutant) -> dict:

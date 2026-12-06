@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import inject as inject_mod
+from godot_qa_toolkit.gutexec import engine as inject_mod
 from godot_qa_toolkit.mutation import worker_channel
 from godot_qa_toolkit.mutation.killbail import (
     resolve_bail_chunk,
@@ -29,7 +29,7 @@ from godot_qa_toolkit.mutation.killbail import (
 )
 from godot_qa_toolkit.mutation.ops import Mutant
 from godot_qa_toolkit.mutation.reporting import classify_worker_leg
-from godot_qa_toolkit.mutation.worker_session import (
+from godot_qa_toolkit.gutexec.resident import (
     WORKER_HOST_GD,
     WorkerLegResult,
     WorkerSession,

@@ -71,7 +71,10 @@ class TestH2ArmSwapAdversarial:
     """H2: arm 含 ' if '/' else ' 字符串字面量时 arm_swap 正则误切（反例实证）。"""
 
     def test_arm_swap_with_if_else_in_string_arm(self):
-        from godot_qa_toolkit.mutation.runner import _apply_mutation, _collect_mutations
+        from godot_qa_toolkit.mutation.runner import (
+            _apply_mutation,
+            _collect_mutations,
+        )
         src = 'func f(x):\n\treturn "gold if rich else poor" if x else "plain"\n'
         ms = _collect_mutations(src, "x.gd")
         swaps = [m for m in ms if m.kind == "TERNARY" and m.operator == "arm_swap"]
@@ -81,7 +84,10 @@ class TestH2ArmSwapAdversarial:
         _collect_mutations(out, "x.gd")
 
     def test_arm_swap_with_else_in_arm2_string(self):
-        from godot_qa_toolkit.mutation.runner import _apply_mutation, _collect_mutations
+        from godot_qa_toolkit.mutation.runner import (
+            _apply_mutation,
+            _collect_mutations,
+        )
         src = 'func f(x):\n\tvar y = 1 if x else "nope else never"\n'
         ms = _collect_mutations(src, "x.gd")
         swaps = [m for m in ms if m.operator == "arm_swap"]
@@ -168,7 +174,7 @@ class TestH3BranchLineMapping:
             json.dumps(doc, ensure_ascii=False), encoding="utf-8")
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+            "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
             lambda *a, **k: "linux")
         monkeypatch.setattr(
             "godot_qa_toolkit.mutation.identity.identity_pack",
@@ -397,7 +403,7 @@ class TestH10CoverageGodotPathFix:
         # kind→convert 链；SEE-1602 后缺省 PATH 解析恒 linux，本测试不得
         # 依赖缺省通道的巧合）。
         import godot_qa_toolkit.coverage.runner as c
-        from godot_qa_toolkit.mutation import inject
+        from godot_qa_toolkit.gutexec import engine as inject
 
         fake_exe = tmp_path / "godot-win64-fixture.exe"
         fake_exe.write_bytes(b"MZ")

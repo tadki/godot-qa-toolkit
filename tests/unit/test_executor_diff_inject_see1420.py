@@ -77,7 +77,7 @@ def _seed_store(proj, target):
     """SEE-1550：store key 含身份包成分——预置侧必须用与 executor 同源的
     identity 创建（同进程内 godot --version 缓存稳定，key 确定性一致）。"""
     from godot_qa_toolkit.mutation.identity import identity_pack
-    from godot_qa_toolkit.mutation.inject import detect_binary_kind
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
     ident = identity_pack(str(proj), detect_binary_kind())
     return ResumeStoreV2(proj, target, "res://tests/unit/save/",
                          binary_kind=detect_binary_kind(), identity=ident)

@@ -16,8 +16,8 @@ from pathlib import Path
 
 from ..gutexec.cold import run_once as _gutexec_run_once
 from ..gutexec.types import RunRequest
-from ..mutation.godot_gate import GlobalGodotGate
-from ..mutation.inject import BinaryConfigError, godot_command, spawn_godot
+from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.engine import BinaryConfigError, godot_command, spawn_godot
 from .backup import GutTimeoutError, MeasurementError, file_key8
 
 

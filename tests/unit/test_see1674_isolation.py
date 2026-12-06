@@ -15,10 +15,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import inject as inject_mod
+from godot_qa_toolkit.gutexec import engine as inject_mod
 from godot_qa_toolkit.mutation import worker_channel
-from godot_qa_toolkit.mutation.inject import IsolationProvisionError
-from godot_qa_toolkit.mutation.worker_session import WorkerSession
+from godot_qa_toolkit.gutexec.engine import IsolationProvisionError
+from godot_qa_toolkit.gutexec.resident import WorkerSession
 
 
 class TestWorkerStartNamedFailure:

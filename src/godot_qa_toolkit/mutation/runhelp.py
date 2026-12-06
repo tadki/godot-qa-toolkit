@@ -22,20 +22,28 @@ from . import beacon
 from . import shadow
 from . import shadowpool
 from .diffengine import apply_timeout_streaks, make_entry, streak_for
-from .godot_gate import GlobalGodotGate
+from ..gutexec.engine import GlobalGodotGate
 from .identity import INJECT_SCHEME, identity_pack
 from .identity import identity_pack
-from .inject import detect_binary_kind
+from ..gutexec.engine import detect_binary_kind
 from .ops import Mutant
-from .inject import forget_temp, godot_command, make_user_dir, mutant_env
-from .gutrun import (_looks_like_godot_launch_failure, _parse_failing_tests)
+from ..gutexec.engine import (
+    forget_temp,
+    godot_command,
+    make_user_dir,
+    mutant_env,
+)
+from ..gutexec.parse import (
+    _looks_like_godot_launch_failure,
+    _parse_failing_tests,
+)
 from .ops import _apply_mutation, _collect_mutations
 from .reporting import (_mutation_report, _record_invalid_mutants,
                         _run_error_result, _valid_mutants)
 from .planner import dry_run_estimate
 from .progress import make_reporter
-from .inject import register_temp
-from .gutrun import GUT_SCRIPT_RES_PATH
+from ..gutexec.engine import register_temp
+from ..gutexec.parse import GUT_SCRIPT_RES_PATH
 from ..timing import suggested_action, suggested_action_kind
 from .shadow import SlotProvisionError
 from .reporting import _mutant_record

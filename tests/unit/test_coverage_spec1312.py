@@ -127,7 +127,7 @@ def _mapped_project(tmp_path, gd_text="func add(a, b):\n\tvar c = a + b\n\tretur
 
 def _no_godot(monkeypatch):
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",

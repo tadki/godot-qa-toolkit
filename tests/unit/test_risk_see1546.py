@@ -331,7 +331,10 @@ def test_zero_hit_file_stays_unknown_not_true_zero():
 
 
 def test_shadow_report_performance_fields():
-    from godot_qa_toolkit.risk.shadow import PERFORMANCE_FIELDS, build_performance_block
+    from godot_qa_toolkit.risk.shadow import (
+        PERFORMANCE_FIELDS,
+        build_performance_block,
+    )
 
     perf = build_performance_block(
         complexity_runs={"baseline_median_s": 1.0, "head_median_s": 1.1},
@@ -727,7 +730,7 @@ def test_default_measure_consumes_real_bundle_by_snapshot_diff(
     (proj / "tests" / "test_x.gd").write_text("extends Node\n")
     fx.write_map(proj, {"utils/calc.gd": ["test_x.gd::test_a"]})
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",

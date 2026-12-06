@@ -37,12 +37,12 @@ from pathlib import Path
 from .addon import (SUITE_OWNER_MARKER, AddonError, compile_preflight,
                     features_root, is_owned_suite_dir, normalize_feature_key,
                     resolve_feature, run_validator_preflight)
-from .isolation import isolated_godot_env
+from ..gutexec.engine import isolated_godot_env
 from .compile import compile_feature, out_dir_error
 from .run import GherkinRunError, _strip_ansi, replay_check
-from ..mutation.godot_gate import GlobalGodotGate
-from ..mutation.gutrun import _looks_like_godot_launch_failure
-from ..mutation.inject import godot_command, spawn_godot
+from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.parse import _looks_like_godot_launch_failure
+from ..gutexec.engine import godot_command, spawn_godot
 
 SUITES_VERSION = "gherkin-suite/1"
 PROBE_VERSION = "gherkin-probe/1"

@@ -31,7 +31,7 @@ import godot_qa_toolkit.measurement.shadowio as shadowio
 from godot_qa_toolkit.gutexec.resident import WorkerSession
 from godot_qa_toolkit.measurement.backup import (GutTimeoutError,
                                                  MeasurementError)
-from godot_qa_toolkit.mutation.inject import BinaryConfigError
+from godot_qa_toolkit.gutexec.engine import BinaryConfigError
 
 _GUT_SCRIPT = "res://addons/gut/gut_cmdln.gd"
 

@@ -194,7 +194,7 @@ def _coverage_via_cli(tmp_path, monkeypatch, gd_text, evidence_out,
     ev.mkdir(exist_ok=True)
 
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",
@@ -277,7 +277,7 @@ def test_evidence_lifecycle_vacuous_file_lands_bundle_without_gut(tmp_path, monk
     (proj / "tests").mkdir()
     (proj / "tests" / "test_x.gd").write_text("extends Node\n", encoding="utf-8")
     monkeypatch.setattr(
-        "godot_qa_toolkit.mutation.inject.detect_binary_kind",
+        "godot_qa_toolkit.gutexec.engine.detect_binary_kind",
         lambda *a, **k: "linux")
     monkeypatch.setattr(
         "godot_qa_toolkit.mutation.identity.identity_pack",

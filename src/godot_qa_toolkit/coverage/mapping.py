@@ -36,7 +36,7 @@ def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None) -> No
     """映射自动构建（mutation 同款路径；mode=off 只读跳过）。裸名二进制
     不在 PATH → 具名 fail-loud；构建失败转 CoverageMappingError（CLI 恒出
     可解析 JSON，绝不静默回退旧 direct GUT）。"""
-    from ..mutation.inject import godot_command
+    from ..gutexec.engine import godot_command
     import shutil as _shutil
 
     root = Path(project_root).resolve()

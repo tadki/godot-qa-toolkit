@@ -94,8 +94,11 @@ def _fixture_project(tmp_path, with_map=None):
 
 def _spy_all(monkeypatch):
     """spawn/renew/import/census 四 spy（预览期必须全 0）。"""
-    from godot_qa_toolkit.mutation import (channel_router, inject,
-                                           prewarm_proof, truth_select)
+    from godot_qa_toolkit.mutation import channel_router, truth_select
+    from godot_qa_toolkit.gutexec import (
+        engine as inject,
+        _prewarm as prewarm_proof,
+    )
     calls = {"spawn": [], "renew": [], "import": [], "census": []}
     real_spawn = inject.spawn_godot
 

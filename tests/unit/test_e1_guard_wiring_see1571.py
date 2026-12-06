@@ -19,7 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
-from godot_qa_toolkit.mutation import prewarm_proof as pp
+from godot_qa_toolkit.gutexec import _prewarm as pp
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation import shadowpool
 from godot_qa_toolkit.mutation.stagetiming import StageClock

@@ -26,12 +26,17 @@ from pathlib import Path
 
 from gdtoolkit.parser import parser as gdtoolkit_parser
 
-from ..timing import BUDGET_CAP_S, explicit_timing_meta, resolve_budget, suggested_action
+from ..timing import (
+    BUDGET_CAP_S,
+    explicit_timing_meta,
+    resolve_budget,
+    suggested_action,
+)
 # §SPEC-1525-001/002：coverage 启动点与 --path 形态接入 mutation.inject
 # 单一解析源（godot_command / godot_project_path）——原硬编码 "godot" 使
 # GQT_GODOT_BIN 对 coverage 无效，且路径转换与二进制类型脱钩。
-from ..mutation.inject import godot_command, spawn_godot
-from ..mutation.inject import godot_project_path as _unified_godot_project_path
+from ..gutexec.engine import godot_command, spawn_godot
+from ..gutexec.engine import godot_project_path as _unified_godot_project_path
 from ..registry.lines import (
     EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES,
     IF_BRANCH_NODES as _IF_BRANCH_NODES,

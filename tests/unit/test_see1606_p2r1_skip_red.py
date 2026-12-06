@@ -21,7 +21,7 @@ from godot_qa_toolkit.mutation import directdrive, killbail
 from godot_qa_toolkit.mutation import merging
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel as wc
-from godot_qa_toolkit.mutation import worker_session
+from godot_qa_toolkit.gutexec import resident as worker_session
 from godot_qa_toolkit.mutation import runhelp
 
 TARGET_SRC = (

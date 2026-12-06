@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from godot_qa_toolkit.mutation import inject
+from godot_qa_toolkit.gutexec import engine as inject
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2, file_key
 from godot_qa_toolkit.timing import TimingStore, store_key
 
@@ -45,10 +45,10 @@ class TestKeyBinaryComponent:
                                                   monkeypatch):
         root = _mk_checkout(tmp_path)
         target = root / "calc.gd"
-        monkeypatch.setattr("godot_qa_toolkit.mutation.inject."
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.engine."
                             "_BINARY_KIND_CACHE", "win64")
         k_win = file_key(str(root), str(target), None, binary_kind="win64")
-        monkeypatch.setattr("godot_qa_toolkit.mutation.inject."
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.engine."
                             "_BINARY_KIND_CACHE", "linux")
         k_linux = file_key(str(root), str(target), None, binary_kind="linux")
         assert k_win != k_linux
@@ -56,10 +56,10 @@ class TestKeyBinaryComponent:
     def test_timing_key_discriminates_binary_kind(self, tmp_path,
                                                   monkeypatch):
         root = _mk_checkout(tmp_path)
-        monkeypatch.setattr("godot_qa_toolkit.mutation.inject."
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.engine."
                             "_BINARY_KIND_CACHE", "win64")
         k_win = store_key(str(root), str(root / "calc.gd"), "mutation", None)
-        monkeypatch.setattr("godot_qa_toolkit.mutation.inject."
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.engine."
                             "_BINARY_KIND_CACHE", "linux")
         k_linux = store_key(str(root), str(root / "calc.gd"), "mutation", None)
         assert k_win != k_linux
@@ -124,7 +124,7 @@ class TestStoreCtorWiring:
         """不显式传 binary_kind 时按 inject.detect_binary_kind 解析——
         生产调用点（cli 层钉死后）语义自动一致。"""
         root = _mk_checkout(tmp_path)
-        monkeypatch.setattr("godot_qa_toolkit.mutation.inject."
+        monkeypatch.setattr("godot_qa_toolkit.gutexec.engine."
                             "_BINARY_KIND_CACHE", "linux")
         s = ResumeStoreV2(str(root), str(root / "calc.gd"), None)
         assert s.binary_kind == "linux"

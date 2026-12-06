@@ -22,9 +22,9 @@ import json
 import re
 from pathlib import Path
 
-from ..mutation.godot_gate import GlobalGodotGate
-from .isolation import isolated_godot_env
-from ..mutation.inject import godot_command, spawn_godot
+from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.engine import isolated_godot_env
+from ..gutexec.engine import godot_command, spawn_godot
 
 SCHEMA_VERSION = "gqt-gherkin-addon/1"
 # 本 GQT 理解的 addon schema major 集：漂移（多/少/不同）一律拒绝——

@@ -114,6 +114,58 @@ def test_leg_response_timeout_maps_to_timeout(tmp_path):
     assert result.evidence["timeout_kind"] == "leg_response_timeout"
 
 
+# ------------------------ §SPEC-004 ③ 常驻零测试片（QA 复验 D4）
+
+def _stub_leg_view(session, executed, segment_lines):
+    """替身腿视图：执行账与腿日志分段（不启引擎）。"""
+    session._session._leg_executed_scripts = lambda leg: set(executed)
+    session._session._leg_log_segment = lambda leg: list(segment_lines)
+
+
+def test_zero_test_resident_leg_is_not_run(tmp_path):
+    """常驻零测试片 → not_run（与冷通道同义）：GUT 跑过但零测试、无执行
+    账、无测试流证据 → 不得记成 passed（QA D4 假绿回归钉）。"""
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    _stub_leg_view(session, executed=(), segment_lines=[])
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          pass_count=0, fail_count=0, tests_ran=None,
+                          test_ran_count=0, test_pass_count=0,
+                          test_fail_count=0, test_pending_count=0)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.status == "not_run"
+    assert result.rc == 0
+
+
+def test_passing_resident_leg_still_passed(tmp_path):
+    """正常通过的片（有执行账 + 测试流证据 + 计数 > 0）仍 passed。"""
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    _stub_leg_view(session, executed={"res://tests/unit/x.gd"},
+                   segment_lines=["GQT_WORKER_LEG_BEGIN 0", "* test_x\n"
+                                  "[Passed]\nScripts 1\nTotals"])
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          test_ran_count=3, test_pass_count=3,
+                          test_fail_count=0)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.status == "passed"
+
+
+def test_execution_account_without_counts_not_zero_test(tmp_path):
+    """有执行账、只是计数缺席的形态不误伤（不得判 not_run）。"""
+    ws = _slot_workspace(tmp_path)
+    session = ResidentSession(ws)
+    _stub_leg_view(session, executed={"res://tests/unit/x.gd"},
+                   segment_lines=["GQT_WORKER_LEG_BEGIN 0"])
+    leg = WorkerLegResult(leg=0, gut_ran=True, hash_ok=True,
+                          pass_count=0, fail_count=0, tests_ran=None)
+    result = session._project(leg, RunRequest(
+        project_root=ws.project_root, workspace=ws))
+    assert result.status == "passed"
+
+
 def test_other_fatal_still_run_error(tmp_path):
     """非超时的会话致命（哈希门失配 / 状态漂移等）仍报 run_error。"""
     ws = _slot_workspace(tmp_path)

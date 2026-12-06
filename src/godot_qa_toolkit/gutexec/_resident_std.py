@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .cold import _frame_tail
-from .parse import GUT_SCRIPT_RES_PATH
+from .parse import GUT_SCRIPT_RES_PATH, _GUT_RUN_EVIDENCE
 from .types import (InstrumentedLegColdOnlyError,
                     ResidentSlotRequiredError,
                     ResidentUnsupportedRequestError, RunRequest, RunResult,
@@ -199,22 +199,43 @@ class ResidentSession:
             return "timeout", None
         return None
 
-    def _terminal_status(self, leg: WorkerLegResult) -> tuple:
-        """跑完面状态：未跑 GUT → ``not_run``；跑且有失败 → ``failed``；
-        否则 ``passed``。"""
+    def _zero_test_leg(self, leg: WorkerLegResult, leg_out: str) -> bool:
+        """零测试片判定（§SPEC-004 ③，与冷通道同义）。
+
+        冷通道用 GUT 运行证据正则判「没跑到测试」（``cold._status_for``）；
+        常驻侧此前只看 ``leg.gut_ran``（宿主「GUT 跑过」布尔）——零测试
+        脚本的腿 ``gut_ran=True`` 于是落成 ``passed``（假绿）。此处按
+        冷通道同源判据：**腿输出里没有测试流证据**且**执行账为空**、且
+        计数全为缺席/0 → 零测试 → ``not_run``。
+
+        有执行账但计数缺席的形态**不误伤**（执行账非空即不是零测试）。
+        """
+        if self._session._leg_executed_scripts(leg.leg):
+            return False
+        if _GUT_RUN_EVIDENCE.search(leg_out or ""):
+            return False
+        counts = (leg.test_ran_count, leg.tests_ran,
+                  leg.pass_count, leg.fail_count)
+        return all(c in (None, 0) for c in counts)
+
+    def _terminal_status(self, leg: WorkerLegResult, leg_out: str) -> tuple:
+        """跑完面状态：未跑 GUT → ``not_run``；零测试片（同冷通道语义）
+        → ``not_run``；跑且有失败 → ``failed``；否则 ``passed``。"""
         if not leg.gut_ran:
+            return "not_run", 0
+        if self._zero_test_leg(leg, leg_out):
             return "not_run", 0
         if leg.fail_count > 0:
             return "failed", 1
         return "passed", 0
 
-    def _project_status(self, leg: WorkerLegResult) -> tuple:
+    def _project_status(self, leg: WorkerLegResult, leg_out: str) -> tuple:
         """状态映射优先级（定案失败语义表）：fatal > 哈希/编译拒绝 >
         timeout > not_run > failed > passed。"""
         rejected = self._rejection_status(leg)
         if rejected is not None:
             return rejected
-        return self._terminal_status(leg)
+        return self._terminal_status(leg, leg_out)
 
     def _counts_of(self, leg: WorkerLegResult) -> tuple:
         """``RunResult`` 的三项计数（SEE-1706 §SPEC-003/§SPEC-004 ①）。
@@ -275,9 +296,9 @@ class ResidentSession:
         （腿日志 = 引擎 stdout+stderr 合流面——worker-log 经 STDOUT 重定向，
         不可拆分，``stderr`` 固定空串是如实形态），定案要求完整输出不得
         固定空串。"""
-        status, rc = self._project_status(leg)
         segment = self._session._leg_log_segment(leg.leg)
         leg_out = "\n".join(segment[1:]) if segment else ""
+        status, rc = self._project_status(leg, leg_out)
         tests_ran, pass_count, fail_count = self._counts_of(leg)
         return RunResult(
             status=status, rc=rc,

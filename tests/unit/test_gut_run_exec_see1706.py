@@ -719,3 +719,148 @@ class TestSpec004FailureShapes:
                              "res://tests/unit/test_a.gd"))
         assert rc == 1
         assert out["summary"]["totals"]["tests_ran"] is None
+
+
+# ------------------- 硬化补充钉（§SPEC-009 变异对照，只增断言）
+
+class TestSpec002PlanHarden:
+    def test_jobs_exceeds_scripts_no_empty_shards(self, tmp_path, fakes):
+        # --jobs 大于脚本数 → 片数 = 脚本数（不出空片；E3 变异点：
+        # min(jobs, n+1) 会多切出空片）。
+        proj = make_proj(tmp_path, scripts=("a", "b"))
+        rc, out = _run(_argv(proj, "--jobs", "8"))
+        assert rc == 0
+        shards = out["summary"]["plan"]["shards"]
+        assert len(shards) == 2
+        assert all(s["scripts"] for s in shards)
+
+
+class TestSpec004FailureDedupHarden:
+    def test_wildcard_before_concrete_keeps_concrete(self, tmp_path, fakes):
+        # 通配归属排在具体归属之前时，具体脚本条目仍胜出（G1 变异点：
+        # 不跳过通配会把具体归属挤出）。
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            RunResult(status="failed", rc=1, tail="", transport="cold",
+                      source="text", tests_ran=1, pass_count=0, fail_count=1,
+                      failing_pairs=[("*", "test_dup"),
+                                     ("res://tests/unit/test_a.gd",
+                                      "test_dup")])]
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 1
+        dup = [f for f in out["failures"] if f.get("test") == "test_dup"]
+        assert dup == [{"shard": 0,
+                        "script": "res://tests/unit/test_a.gd",
+                        "test": "test_dup"}]
+
+    def test_empty_named_pair_dropped(self, tmp_path, fakes):
+        # 无用例名的 (脚本, "") 对丢弃，只保留具名对（G3 变异点：不滤空名
+        # 会往 failures[] 塞一条空用例名条目）。
+        proj = make_proj(tmp_path, scripts=("a",))
+        fakes["legs"].results = [
+            RunResult(status="failed", rc=1, tail="", transport="cold",
+                      source="text", tests_ran=1, pass_count=0, fail_count=1,
+                      failing_pairs=[("res://tests/unit/test_a.gd", ""),
+                                     ("res://tests/unit/test_a.gd",
+                                      "test_real")])]
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/test_a.gd"))
+        assert rc == 1
+        tests = [f.get("test") for f in out["failures"]]
+        assert "" not in tests
+        assert {"shard": 0, "script": "res://tests/unit/test_a.gd",
+                "test": "test_real"} in out["failures"]
+
+
+class TestSpec004InterruptHarden:
+    """§SPEC-004 ⑤ 中断出口（SIGINT）。"""
+
+    def test_execute_shards_sigint_named_json_exit1(self, tmp_path,
+                                                    monkeypatch, capsys):
+        # 片内 KeyboardInterrupt → 收尾后给具名 JSON、退出码 1，不外溢
+        # traceback（I1 变异点：直接 raise 会让中断变成未具名崩溃）。
+        def _boom(*a, **k):
+            raise KeyboardInterrupt()
+
+        monkeypatch.setattr(gutrun, "_run_shard", _boom)
+        monkeypatch.setattr(gutrun, "_abort_running_sessions", lambda: None)
+        try:
+            rc = gutrun._execute_shards(
+                [{"shard": 0, "scripts": ["res://tests/unit/test_a.gd"]}],
+                root=tmp_path, kind="linux", timeout=10, face="full",
+                entry_res=[], cold=True)
+        except KeyboardInterrupt:
+            pytest.fail("SIGINT must not propagate out of _execute_shards "
+                        "(must be a named JSON exit, not a crash)")
+        out = json.loads(capsys.readouterr().out)
+        assert rc == 1
+        assert out["tool"] == "gut.run"
+        assert out["ok"] is False
+        assert out["failures"] == [{"reason": "interrupted"}]
+
+    def test_abort_running_sessions_closes_and_clears(self):
+        # 信号收尾关闭所有在跑的会话并清空登记表（I2 变异点：不 close 则
+        # 引擎留成孤儿）。
+        class _S:
+            def __init__(self):
+                self.closed = 0
+
+            def close(self):
+                self.closed += 1
+
+        a, b = _S(), _S()
+        gutrun._LIVE_SESSIONS.update({a, b})
+        try:
+            gutrun._abort_running_sessions()
+            assert a.closed == 1 and b.closed == 1
+            assert gutrun._LIVE_SESSIONS == set()
+        finally:
+            gutrun._LIVE_SESSIONS.clear()
+
+    def test_interrupt_handlers_cover_sigint_and_sigterm(self):
+        # SIGINT 与 SIGTERM 都装；还原后恢复原处理器（I3/I4 变异点）。
+        import signal
+
+        before_int = signal.getsignal(signal.SIGINT)
+        before_term = signal.getsignal(signal.SIGTERM)
+        prev = gutrun._install_interrupt_handlers()
+        try:
+            assert signal.getsignal(signal.SIGINT) is not before_int
+            assert signal.getsignal(signal.SIGTERM) is not before_term
+            assert signal.SIGINT in prev and signal.SIGTERM in prev
+        finally:
+            gutrun._restore_interrupt_handlers(prev)
+        assert signal.getsignal(signal.SIGINT) is before_int
+        assert signal.getsignal(signal.SIGTERM) is before_term
+
+
+class TestSpec001SelectionBoundaryHarden:
+    """--tests 边界：存在但越界 / 存在但非目录非 .gd。"""
+
+    def test_existing_path_outside_root_named_exit1(self, tmp_path, no_engine):
+        # 路径存在但不属于项目根 → 具名拒绝（K5 变异点：删越界检查会放行
+        # 或崩成 traceback）。
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text(
+            "# gut\n", encoding="utf-8")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "test_x.gd").write_text("# x\n", encoding="utf-8")
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests", str(outside)))
+        assert rc == 1
+        assert out["ok"] is False
+        assert "outside the project root" in json.dumps(out)
+
+    def test_existing_non_gd_file_named_exit1(self, tmp_path, fakes):
+        # 存在但不是目录也不是 .gd → 具名拒绝（K6 变异点：把非目录一律当
+        # 单脚本放行会绕过形态校验）。
+        proj = make_proj(tmp_path, scripts=("a",))
+        (proj / "tests" / "unit" / "notes.txt").write_text(
+            "x\n", encoding="utf-8")
+        rc, out = _run(_argv(proj, "--jobs", "1", "--tests",
+                             "res://tests/unit/notes.txt"))
+        assert rc == 1
+        assert out["ok"] is False
+        assert "must be a directory or a .gd script" in json.dumps(out)

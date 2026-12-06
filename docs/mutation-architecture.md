@@ -176,7 +176,7 @@ B 轮的目标不是「再优化一次」，而是解释并消除**机制在真�
 Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，自 SEE-1679 起物理迁到独立叶包 `src/godot_qa_toolkit/gutexec/`：只搬代码，不改行为。§2 ④ 的标题与图保留原模块名作谱系，其中 `mutation/{inject,godot_gate,gutrun,prewarm_proof,worker_session}.py` 与 `gherkin/isolation.py` 这些纯转发模块已随 SEE-1706 M8 删除（见本节末「M8」）；执行层的现位置以本节为准。执行语义不变：冷通道仍是权威结果，worker 通道的路由与等价门、kill 判定取失败名差集都照旧。变异体的生成、判定、击杀即停、跳红、断点续跑，以及路由与等价门的语义仍留在 `mutation/`。
 
 - **依赖方向只有一个**：叶包不 import `mutation` / `measurement` / `gherkin` / `coverage`，运行时也不回指它们，只依赖标准库与 `godot_qa_toolkit.digest`。业务包消费叶包，叶包不回指业务包。
-- **只搬代码，调用点随后分批迁**：M3 只搬代码，不改调用点。SEE-1704 M6 把查版本 3 处与导入 2 处的直接拉起改为调用 `engine.run_godot`；SEE-1705 M7 迁建图原语与常驻 worker 的拉起，Gherkin 的 4 处不迁，结果见本节末「M7：调用点迁移结果」。Mutation 的冷通道外壳（`mutation/runner.py` 的 `_run_gut_on_project`）与常驻通道（同一个 `WorkerSession` 类，经 `mutation.worker_session` 这个旧名字拿到）照旧。`cli.py`、`projectroot.py`、`timing.py`、`fsprobe.py` 仍从旧位置导入。
+- **只搬代码，调用点随后分批迁**：M3 只搬代码，不改调用点。SEE-1704 M6 把查版本 3 处与导入 2 处的直接拉起改为调用 `engine.run_godot`；SEE-1705 M7 迁建图原语与常驻 worker 的拉起，Gherkin 的 4 处不迁，结果见本节末「M7：调用点迁移结果」。Mutation 的冷通道外壳（`mutation/runner.py` 的 `_run_gut_on_project`）与常驻通道（同一个 `WorkerSession` 类，经叶包取得）照旧。M3 时 `cli.py`、`projectroot.py`、`timing.py`、`fsprobe.py` 仍从旧位置导入；SEE-1706 M8 后 `cli.py` / `timing.py` / `fsprobe.py` 改从 `gutexec` 导入，`projectroot.py` 经保留的 `mutation.shadow` 再导出取 `require_import_cache`。
 
 ### 模块落点
 

@@ -26,13 +26,29 @@ HOME = "/rec/home"
 @pytest.mark.parametrize("prefix", [
     "/tmp/my root@2+",
     "/tmp/see+1705 @host",
-    "/tmp/a'b",  # 单引号同样是非引号类内字符（不吞 JSON 双引号）
 ])
 def test_normalize_special_char_temp_root_becomes_placeholder(prefix):
     text = f"{prefix}/gqt-shadow-ab12cd34-7-xy09zz/gut.log"
     assert normalize_of(text) == "{SHADOW}/gut.log"
     text2 = f"{prefix}/gqt-user-ab12cd34xyz/sink.txt"
     assert normalize_of(text2) == "{GQT-TMP}/sink.txt"
+
+
+def test_normalize_log_line_prefix_text_is_preserved():
+    """返修钉（§SPEC-005④）：日志行形态——`[INFO]:`/`using [` 等路径
+    之前的同行文字原样保留（`[` 是文字与路径的分界；空格/@/+ 在临时根
+    段内仍整体归占位符）。ANSI 转义与换行后行首路径两种形态都钉。"""
+    text = (f"Godot Engine v4.6.2\n\n---  GUT  ---\n"
+            f"\x1b[1m[INFO]:  \x1b[0musing [{HOME}/tmp/w x@2+/"
+            f"gqt-user-u1/sink.txt] for temporary output")
+    out = rs.normalize_text(text, ROOT, HOME)
+    assert "using [" in out and "] for temporary output" in out
+    assert "[INFO]:  " in out
+    assert "{GQT-TMP}/sink.txt]" in out
+    # 换行后行首路径（无 `[` 包裹）也整体吞
+    text2 = f"---  GUT  ---\n{HOME}/tmp/w x@2+/gqt-shadow-ab12cd34-7-carol/x"
+    out2 = rs.normalize_text(text2, ROOT, HOME)
+    assert out2 == "---  GUT  ---\n{SHADOW}/x"
 
 
 def test_normalize_adjacent_json_quotes_not_swallowed():

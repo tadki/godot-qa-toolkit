@@ -28,7 +28,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from . import engine
-from .parse import (_GUT_RUN_EVIDENCE, _looks_like_godot_launch_failure,
+from .parse import (_looks_like_godot_launch_failure, has_run_evidence,
                     parse_gut_totals, script_evidence)
 from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
                     UnknownIsolationModeError)
@@ -195,7 +195,9 @@ def _status_for(returncode: int, blob: str) -> str:
     单源）；rc≠0 且引擎拉起失败证据 → ``launch_error``；其余 →
     ``failed``。"""
     if returncode == 0:
-        return "passed" if _GUT_RUN_EVIDENCE.search(blob) else "not_run"
+        # 先剥 ANSI 再匹配（与 parse_gut_totals 同源）：GUT 的测试行带
+        # 颜色前缀，未剥色时行首匹配失效会把真实跑过的面误判成 not_run。
+        return "passed" if has_run_evidence(blob) else "not_run"
     if _looks_like_godot_launch_failure(blob):
         return "launch_error"
     return "failed"

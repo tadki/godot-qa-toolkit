@@ -33,6 +33,27 @@ _GUT_RUN_EVIDENCE = re.compile(
     r"(?mi)^[*-]\s+test_\S+|\[(?:passed|failed|pending|risky)\]")
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def strip_ansi(text: str) -> str:
+    """剥除 ANSI 颜色转义（GUT 运行流带色）——单源出口。
+
+    四个解析面（失败名、脚本头、证据计数、Totals）此前各自编译一份同样
+    的正则；此处抽成单函数，调用点只保留各自的 ``\r`` 归一与 strip
+    （行为逐位不变）。"""
+    return _ANSI_RE.sub("", text)
+
+
+def has_run_evidence(text: str) -> bool:
+    """GUT 运行证据（测试流在场）——与 ``parse_gut_totals`` 同源：**先剥
+    ANSI 再匹配**（GUT 的测试行带颜色前缀，如 ``\x1b[0m* test_fast``，
+    未剥色时行首匹配失效会把真实跑过的面误判成 ``not_run``）。
+
+    ``_GUT_RUN_EVIDENCE`` 正则本体不变；mutation 等既有调用点不动。"""
+    return _GUT_RUN_EVIDENCE.search(strip_ansi(text or "")) is not None
+
+
 def _looks_like_godot_launch_failure(output: str) -> bool:
     """true 仅当：启动失败特征在场 ∧ 输出中无任何 GUT 测试流证据。
 
@@ -55,13 +76,12 @@ def parse_failures_with_scripts(gut_output: str) -> set[tuple[str, str]]:
     Run Summary 段（`- test` 无脚本上下文）时归属降级为通配 `*`——
     通配仅用于「同名绿测豁免」的保守回退，绝不用于跨脚本误删。
     无任何脚本标题时返回空集（调用方回退裸名语义）。"""
-    ansi = re.compile(r"\x1b\[[0-9;]*m")
     out: set[tuple[str, str]] = set()
     current_script = ""
     current_test = None
     in_summary = False
     for raw in gut_output.splitlines():
-        line = ansi.sub("", raw).replace("\r", "")
+        line = strip_ansi(raw).replace("\r", "")
         stripped = line.strip()
         if stripped.startswith("res://") and ".gd" in stripped:
             current_script = stripped
@@ -90,11 +110,10 @@ def _parse_failing_tests(gut_output: str) -> set[str]:
     用测试名集合做 kill 判定——exit code 只能说明"有没有失败"，无法区分
     pre-existing 失败与 mutant 引入的新失败（SEE-1268 Revy QA 实证）。
     """
-    ansi = re.compile(r"\x1b\[[0-9;]*m")
     failing: set[str] = set()
     current = None
     for raw in gut_output.splitlines():
-        line = ansi.sub("", raw).replace("\r", "")
+        line = strip_ansi(raw).replace("\r", "")
         m = re.match(r"^[*-]\s+(test_\S+)", line)
         if m:
             current = m.group(1)
@@ -110,10 +129,9 @@ def executed_script_headers(gut_output: str) -> set[str]:
     「谁真的跑了」证据——同名碰撞下 `-gselect` 按 basename 可能选中
     多个物理脚本，只有头集能区分；无头（旧形态/截断只剩摘要）→ 空集
     （调用方按保守并集回退，不放宽既有方向）。"""
-    ansi = re.compile(r"\x1b\[[0-9;]*m")
     out: set[str] = set()
     for raw in gut_output.splitlines():
-        stripped = ansi.sub("", raw).replace("\r", "").strip()
+        stripped = strip_ansi(raw).replace("\r", "").strip()
         if stripped.startswith("res://") and ".gd" in stripped:
             out.add(stripped)
     return out
@@ -145,8 +163,7 @@ def parse_gut_totals(gut_output: str) -> dict:
     - 块缺席（拉起失败/超时/输出截断/没跑）→ 三键 ``None``——无权威源，
       如实缺席（调用方在 evidence 里披露 ``summary_present``）。
     """
-    ansi = re.compile(r"\x1b\[[0-9;]*m")
-    lines = [ansi.sub("", raw).replace("\r", "").strip()
+    lines = [strip_ansi(raw).replace("\r", "").strip()
              for raw in gut_output.splitlines()]
     out = {"tests_ran": None, "pass_count": None, "fail_count": None}
     start = None

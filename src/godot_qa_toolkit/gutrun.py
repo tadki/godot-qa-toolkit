@@ -499,6 +499,13 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
             for idx, fut in enumerate(futures):
                 records[idx], spawns[idx], shard_failures = fut.result()
                 failures.extend(shard_failures)
+    except KeyboardInterrupt:
+        # SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON 出口——不吐
+        # traceback（stderr 噪声），退出码走契约的 1（域失败）。
+        _abort_running_sessions()
+        return _emit(_named_failure(
+            "run interrupted by SIGINT (engines stopped, slots reclaimed)",
+            "interrupted"))
     finally:
         _restore_interrupt_handlers(previous_handlers)
 

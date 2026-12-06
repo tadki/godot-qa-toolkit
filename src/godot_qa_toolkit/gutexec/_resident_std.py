@@ -185,9 +185,12 @@ class ResidentSession:
         self._session.note_canary()
 
     def _rejection_status(self, leg: WorkerLegResult) -> tuple | None:
-        """拒绝面状态（定案失败语义表前两级）：会话致命 / 哈希门失配 /
-        位点级编译拒绝 → ``run_error``；目录面上限证据（``dir_capped``，
-        宿主具名超线）→ ``timeout``（``rc=None``：超时无权威退出码）。"""
+        """拒绝面状态（定案失败语义表前两级）：腿级响应超时 → ``timeout``
+        （``rc=None``：超时无权威退出码，与冷通道同义）；其余会话致命 /
+        哈希门失配 / 位点级编译拒绝 → ``run_error``；目录面上限证据
+        （``dir_capped``，宿主具名超线）→ ``timeout``。"""
+        if leg.timeout:
+            return "timeout", None
         if leg.fatal:
             return "run_error", 1
         if leg.target_compile_invalid or not leg.hash_ok:
@@ -213,11 +216,60 @@ class ResidentSession:
             return rejected
         return self._terminal_status(leg)
 
+    def _counts_of(self, leg: WorkerLegResult) -> tuple:
+        """``RunResult`` 的三项计数（SEE-1706 §SPEC-003/§SPEC-004 ①）。
+
+        - 腿级超时：计数**如实缺席**（None，不填 0——超时腿的计数无权威
+          源，填 0 会被读成「跑了 0 个测试且通过」）；
+        - 其余：取**测试级**字段（宿主新增，与 GUT Run Summary 的 Tests /
+          Passing Tests / Failing Tests 同源）；宿主未回传新字段时回落既有
+          断言级字段（语义不变）。tests_ran 可能比 pass+fail 大一个
+          pending/risky 档（GUT 汇总口径），差额在 evidence.test_counts 披露。
+        """
+        if leg.timeout:
+            return None, None, None
+        tests_ran = (leg.test_ran_count if leg.test_ran_count is not None
+                     else leg.tests_ran)
+        pass_count = (leg.test_pass_count if leg.test_pass_count is not None
+                      else leg.pass_count)
+        fail_count = (leg.test_fail_count if leg.test_fail_count is not None
+                      else leg.fail_count)
+        return tests_ran, pass_count, fail_count
+
+    def _evidence_of(self, leg: WorkerLegResult) -> dict:
+        """腿级证据面（含超时语义：``timeout`` 布尔 + ``timeout_kind``）。"""
+        return {
+            "hash_ok": leg.hash_ok,
+            "target_compile_invalid": leg.target_compile_invalid,
+            "state_drift": leg.state_drift,
+            "fatal": leg.fatal, "fatal_reason": leg.fatal_reason,
+            "timeout": bool(leg.timeout),
+            "timeout_kind": ("leg_response_timeout" if leg.timeout
+                             else ("dir_capped" if leg.dir_capped else None)),
+            "reload": dict(leg.reload),
+            "source_sha": dict(leg.source_sha),
+            "autoload_in_closure": list(leg.autoload_in_closure),
+            "user_files": list(leg.user_files),
+            "connections": [list(c) for c in leg.connections],
+            "timings": dict(leg.timings),
+            "bail": leg.bail_info, "skip_red": leg.skip_red_info,
+            "allow": leg.allow_info,
+            "dir_capped": leg.dir_capped,
+            "dir_wait_ms": leg.dir_wait_ms,
+            "test_counts": {
+                "ran": leg.test_ran_count,
+                "pass": leg.test_pass_count,
+                "fail": leg.test_fail_count,
+                "pending": leg.test_pending_count,
+            },
+        }
+
     def _project(self, leg: WorkerLegResult,
                  request: RunRequest) -> RunResult:
         """``WorkerLegResult`` → ``RunResult``（M7 统一入口的投影契约面）。
 
-        状态映射（定案失败语义表）见 ``_project_status``；
+        状态映射（定案失败语义表）见 ``_project_status``；计数口径见
+        ``_counts_of``、证据面见 ``_evidence_of``；
         ``executed_scripts`` 来自腿日志分段的 res:// 头集（执行账权威），
         失败脚本只是其子集；``stdout`` / ``tail`` 回填**同分段的引擎输出**
         （腿日志 = 引擎 stdout+stderr 合流面——worker-log 经 STDOUT 重定向，
@@ -226,17 +278,7 @@ class ResidentSession:
         status, rc = self._project_status(leg)
         segment = self._session._leg_log_segment(leg.leg)
         leg_out = "\n".join(segment[1:]) if segment else ""
-        # 计数口径（SEE-1706 §SPEC-003）：标准会话的 RunResult 取**测试级**
-        # 字段（宿主新增，与 GUT Run Summary 的 Tests / Passing Tests /
-        # Failing Tests 同源）；宿主未回传新字段时回落既有字段（断言级，
-        # 语义不变）。tests_ran 可能比 pass+fail 大一个 pending/risky 档
-        # （GUT 汇总口径），差额在 evidence.test_counts 如实披露。
-        tests_ran = (leg.test_ran_count if leg.test_ran_count is not None
-                     else leg.tests_ran)
-        pass_count = (leg.test_pass_count if leg.test_pass_count is not None
-                      else leg.pass_count)
-        fail_count = (leg.test_fail_count if leg.test_fail_count is not None
-                      else leg.fail_count)
+        tests_ran, pass_count, fail_count = self._counts_of(leg)
         return RunResult(
             status=status, rc=rc,
             tail=_frame_tail(leg_out, ""),
@@ -249,27 +291,6 @@ class ResidentSession:
             failing_tests=sorted(leg.failing_tests),
             failing_pairs=sorted(leg.failing_scripts),
             executed_scripts=sorted(self._session._leg_executed_scripts(leg.leg)),
-            evidence={
-                "hash_ok": leg.hash_ok,
-                "target_compile_invalid": leg.target_compile_invalid,
-                "state_drift": leg.state_drift,
-                "fatal": leg.fatal, "fatal_reason": leg.fatal_reason,
-                "reload": dict(leg.reload),
-                "source_sha": dict(leg.source_sha),
-                "autoload_in_closure": list(leg.autoload_in_closure),
-                "user_files": list(leg.user_files),
-                "connections": [list(c) for c in leg.connections],
-                "timings": dict(leg.timings),
-                "bail": leg.bail_info, "skip_red": leg.skip_red_info,
-                "allow": leg.allow_info,
-                "dir_capped": leg.dir_capped,
-                "dir_wait_ms": leg.dir_wait_ms,
-                "test_counts": {
-                    "ran": leg.test_ran_count,
-                    "pass": leg.test_pass_count,
-                    "fail": leg.test_fail_count,
-                    "pending": leg.test_pending_count,
-                },
-            },
+            evidence=self._evidence_of(leg),
             label=request.label,
         )

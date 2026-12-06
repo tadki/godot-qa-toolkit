@@ -130,6 +130,10 @@ class WorkerLegResult:
     state_drift: bool = False
     fatal: bool = False
     fatal_reason: str = ""
+    # 腿级响应超时（会话等不到 resp → 会话致命，SEE-1706 §SPEC-004 ①）：
+    # 与其它致命（哈希门失配 / 编译拒绝 / 状态漂移）区分——超时报
+    # ``timeout``，其余仍报 ``run_error``。
+    timeout: bool = False
     hash_ok: bool = False
     reload: dict[str, int] = field(default_factory=dict)
     source_sha: dict[str, str] = field(default_factory=dict)
@@ -443,7 +447,7 @@ class WorkerSession:
             # §SPEC-018：超时腿的引擎仍挂着本腿——必须先停再放槽（与
             # close 同序），否则引擎在闸外继续跑。
             self._stop_engine()
-            return WorkerLegResult(leg=leg, fatal=True,
+            return WorkerLegResult(leg=leg, fatal=True, timeout=True,
                                    fatal_reason=self.dead_reason)
         result = self._interpret(leg, resp)
         self.state.legs_run += 1

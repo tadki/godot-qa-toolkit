@@ -30,6 +30,13 @@ import hashlib
 import json
 from pathlib import Path
 
+# 选面判据单源已下沉到叶包（SEE-1706 M8 code-a 返修）：`_norm` /
+# `_gutconfig_face` / `_classify_in_gut_dir` 零行为搬移至
+# `godot_qa_toolkit.gutexec.face`，此处按原私有名委托（既有引用面不变）。
+from ..gutexec.face import (classify_in_gut_dir as _classify_in_gut_dir,
+                             gutconfig_face as _gutconfig_face,
+                             norm as _norm)
+
 
 class ScopeError(Exception):
     """范围规则无法闭合（路径拼错 / 白名单为空 / 规则文件不可解析）。"""
@@ -44,36 +51,9 @@ _DEFAULT_EXTS: "tuple[str, ...]" = (
 )
 
 
-def _norm(rel: str) -> str:
-    rel = str(rel).strip().replace("\\", "/")
-    if rel.startswith("res://"):
-        rel = rel[len("res://"):]
-    return rel.strip("/")
-
-
 def _is_hidden(rel: str) -> bool:
     return any(part.startswith(".") and part not in (".", "..")
                for part in rel.split("/"))
-
-
-def _gutconfig_face(root: Path) -> dict:
-    """`.gutconfig.json` → 测试面判据 {dirs, include_subdirs, prefix}。"""
-    cfg = root / ".gutconfig.json"
-    data: dict = {}
-    if cfg.is_file():
-        try:
-            loaded = json.loads(cfg.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                data = loaded
-        except (ValueError, OSError):
-            pass
-    dirs = [_norm(d) for d in data.get("dirs") or []
-            if isinstance(d, str) and d.strip()]
-    return {
-        "dirs": dirs,
-        "include_subdirs": bool(data.get("include_subdirs")),
-        "prefix": str(data.get("prefix") or "test_"),
-    }
 
 
 def _features_dir(root: Path) -> str:
@@ -331,39 +311,6 @@ def _classify_test_file(rel: str, face: dict, excluded_dirs:
             return "non_test"
         return "test"
     if _under_test_area(rel, face["dirs"]):
-        return "non_test"
-    return None
-
-
-def _classify_in_gut_dir(rel: str, face: dict,
-                         excluded_dirs: "list[dict]") -> "str | None":
-    """GUT 目录内判定（prefix/include_subdirs；被排除目录归非测试）。
-    不在任何 gut dir → None。"""
-    matched_gut = False
-    for d in face["dirs"]:
-        if rel != d and not rel.startswith(d + "/"):
-            continue
-        matched_gut = True
-        if any(_norm(str(e.get("value") or "")) == d
-               for e in excluded_dirs):
-            # 被 tests.exclude 显式排除的目录 → 非测试（排除语义与顺序
-            # 无关：排除即最终判定）
-            return "non_test"
-        matches = rel.rsplit("/", 1)[-1].startswith(face["prefix"])
-        # C3-R1 F2：直属子级判定——d 之后的剩余路径不含 "/" 才是直接
-        # 放置（rel.count("/") == d.count("/") 少算一层，直属 test_*.gd
-        # 被漏归类）
-        remainder = rel[len(d) + 1:] if rel.startswith(d + "/") else ""
-        direct_child = remainder != "" and "/" not in remainder
-        if face["include_subdirs"] or direct_child:
-            return "test" if matches else "non_test"
-        # C3-R2 项4：是本目录前缀但非直属（include_subdirs=false）→
-        # **继续看下一个 gut 目录**（GUT 语义与 gutconfig 列举顺序无关；
-        # 父目录在前不得把子目录文件短路成非生产）
-        continue
-    if matched_gut:
-        # 在某 gut 目录树内但不在任何"直属/递归命中"的目录 → 非测试侧
-        # 文件（mock/辅助）——**不落生产**（测试侧目录内的文件保持测试侧）
         return "non_test"
     return None
 

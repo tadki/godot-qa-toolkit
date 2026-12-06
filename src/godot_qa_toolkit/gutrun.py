@@ -10,10 +10,11 @@
   条目接受 ``res://`` 路径或项目内文件系统路径（目录或 ``.gd``），可
   重复、可逗号分隔；项目根之外的路径具名拒绝。选面定义单源
   ``gutexec.Selection``，不另造一套按 ``.gutconfig.json`` 目录的选面。
-- 脚本枚举复用既有选面递归判据（不另写收集语义）：full 面恒递归
-  （res://tests/ 单源契约，SEE-1623 H1）；显式目录面的递归随项目
-  ``.gutconfig.json#include_subdirs``（``gutexec.resident`` 的单源
-  ``_project_include_subdirs``——GUT 目录收集在引擎侧按同一配置执行）。
+- 脚本枚举复用既有 GUT 选面判据单源（``gutexec.face``，自
+  ``measurement.classify`` 零行为搬移）：前缀（``.gutconfig.json`` 的
+  ``prefix``，缺省 ``test_``）+ 递归规则（full 面恒递归/显式目录随
+  ``include_subdirs``）+ ``tests.exclude`` 排除目录——mock/helper 之类
+  非测试脚本不进面（§SPEC-002 ①）。
 - 分片：脚本排序后均衡切 ``min(jobs, 脚本数)`` 片，计划确定并披露；
   ``--jobs`` 缺省 ``max(2, cpu//2)``（与并发闸容量同源公式）；
   ``--jobs 1`` 是单片串行。
@@ -41,11 +42,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
-                      EquivalenceGate, LegSpec, RoutePolicy, Selection,
-                      SlotProvisionError, Workspace, create_slot,
-                      open_session, run_legs)
+                      EquivalenceGate, InstrumentedLegColdOnlyError, LegSpec,
+                      ResidentSlotRequiredError,
+                      ResidentUnsupportedRequestError, RoutePolicy,
+                      Selection, SlotProvisionError, Workspace,
+                      WorkspaceMismatchError, create_slot, open_session,
+                      run_legs)
 from .gutexec.engine import detect_binary_kind, slot_capacity
-from .gutexec.resident import _project_include_subdirs
+from .gutexec.face import collect_test_scripts, gutconfig_face
 
 TOOL = "gut.run"
 DEFAULT_TIMEOUT_S = 600
@@ -144,37 +148,46 @@ def _normalize_selection(args: argparse.Namespace) -> tuple[
     return "scripts", entries
 
 
-def _res_of(root: Path, path: Path) -> str:
-    return "res://" + path.resolve().relative_to(
-        root.resolve()).as_posix()
-
-
 def _enumerate_scripts(root: Path, face: str,
-                       entries: list[tuple[str, Path]]) -> list[str]:
+                       entries: list[tuple[str, Path]],
+                       face_cfg: dict, excluded_dirs: list) -> list[str]:
     """选面 → 排序后的 res:// 脚本清单（分片与披露的唯一枚举源）。
 
-    递归判据与既有选面单源一致：full 面恒递归（res://tests/）；显式
-    目录面随项目 ``.gutconfig.json#include_subdirs``；``.gd`` 精确条目
-    即其自身。引擎侧 GUT 收集按同一配置执行。"""
-    found: set[str] = set()
-
-    def _scan(base: Path, recurse: bool) -> None:
-        it = base.rglob("*.gd") if recurse else base.glob("*.gd")
-        for path in it:
-            if path.is_file():
-                found.add(_res_of(root, path))
-
+    判据复用既有 GUT 选面单源（``gutexec.face``，自 ``measurement.classify``
+    零行为搬移）：前缀匹配（``.gutconfig.json`` 的 ``prefix``，缺省
+    ``test_``）+ 递归规则 + ``tests.exclude`` 排除目录——mock/helper 之类
+    非测试脚本不进面。full 面恒递归（``res://tests/`` 单源契约，与冷通道
+    ``-ginclude_subdirs`` 同形）；显式目录面随项目 ``include_subdirs``；
+    ``.gd`` 精确条目按名收（用户显式点名）。"""
     if face == "full":
-        tests_dir = root / "tests"
-        if tests_dir.is_dir():
-            _scan(tests_dir, True)
-    else:
-        for _res, fs in entries:
-            if fs.is_file():
-                found.add(_res_of(root, fs))
-            else:
-                _scan(fs, _project_include_subdirs(str(root)))
-    return sorted(found)
+        forced = {**face_cfg, "include_subdirs": True}
+        return collect_test_scripts(root, ["tests"], forced, excluded_dirs)
+    if face == "script":
+        return [entries[0][0]]
+    if face == "dir":
+        return collect_test_scripts(root, [entries[0][0]], face_cfg,
+                                    excluded_dirs)
+    dirs = [res for res, fs in entries if not fs.is_file()]
+    named = [res for res, fs in entries if fs.is_file()]
+    return sorted(set(named) | set(
+        collect_test_scripts(root, dirs, face_cfg, excluded_dirs)))
+
+
+def _cold_expressible(face: str, entries: list[tuple[str, Path]],
+                      face_cfg: dict) -> bool:
+    """单片冷通道是否可表达该选面（对拍锚）。
+
+    full / 显式目录面可表达；单脚本面只有 ``res://tests/`` 内且前缀
+    匹配的脚本可表达——冷通道按 ``-gdir=res://tests/`` + ``-gselect``
+    词干选取（GUT 收集先按 ``-gprefix`` 过滤，见 gut_config/gut.gd），
+    其余位置的脚本会误报零测试 → 改走常驻 ``add_script`` 精确面。"""
+    if face in ("full", "dir"):
+        return True
+    if face != "script":
+        return False
+    res = entries[0][0]
+    return (res.startswith("res://tests/")
+            and Path(res).name.startswith(face_cfg["prefix"]))
 
 
 def _plan_shards(scripts: list[str], jobs: int) -> list[dict]:
@@ -193,17 +206,36 @@ def _plan_shards(scripts: list[str], jobs: int) -> list[dict]:
 
 
 def _classify_failure(exc: Exception) -> str:
-    """片内异常 → 具名原因码（信封零 traceback 的分类出口）。"""
-    if isinstance(exc, FileNotFoundError):
-        return "gut_missing"
+    """片内异常 → 具名原因码（信封零 traceback 的分类出口）。
+
+    按精确类型分类，不张冠李戴：具名 RuntimeError 子类逐个落位；
+    ``FileNotFoundError`` 按语义分（GUT 入口脚本缺失 = ``gut_missing``，
+    拉起期二进制消失 = ``engine_unavailable``）；一般 ``RuntimeError``
+    只有 boot 语义才记 ``session_boot_failed``，其余如实 ``run_error``。
+    """
+    if isinstance(exc, InstrumentedLegColdOnlyError):
+        return "instrumented_leg_cold_only"
+    if isinstance(exc, ResidentSlotRequiredError):
+        return "resident_slot_required"
+    if isinstance(exc, ResidentUnsupportedRequestError):
+        return "resident_request_unsupported"
+    if isinstance(exc, WorkspaceMismatchError):
+        return "workspace_mismatch"
     if isinstance(exc, BinaryConfigError):
         return "engine_unavailable"
     if isinstance(exc, SlotProvisionError):
         return "slot_provision_failed"
     if isinstance(exc, ColdSelectionUnsupportedError):
         return "cold_selection_unsupported"
+    if isinstance(exc, FileNotFoundError):
+        if "GUT runner not found" in str(exc):
+            return "gut_missing"
+        return "engine_unavailable"
+    if isinstance(exc, PermissionError):
+        return "engine_unavailable"
     if isinstance(exc, RuntimeError):
-        return "session_boot_failed"
+        return ("session_boot_failed" if "boot" in str(exc)
+                else "run_error")
     return "run_error"
 
 
@@ -358,6 +390,12 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
         return _emit(_named_failure(
             f"godot binary not found or not executable: {issue or _cmd}",
             "engine_unavailable", issue))
+    # 选面校验排在导入引导之前：选面不合法时不得先跑一次导入。
+    try:
+        face, entries = _normalize_selection(args)
+    except SelectionError as exc:
+        return _emit(_named_failure(str(exc), "selection_invalid",
+                                    str(exc)))
     rc = _bootstrap_import_or_contract(TOOL, args)
     if rc is not None:
         return rc
@@ -365,23 +403,25 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     if not gut_fs.is_file():
         return _emit(_named_failure(
             f"GUT runner not found: {gut_fs}", "gut_missing", str(gut_fs)))
-    try:
-        face, entries = _normalize_selection(args)
-    except SelectionError as exc:
-        return _emit(_named_failure(str(exc), "selection_invalid",
-                                    str(exc)))
-    scripts = _enumerate_scripts(root, face, entries)
+    from .measurement.classify import tests_exclude_entries
+    face_cfg = gutconfig_face(root)
+    excluded_dirs, _excluded_features = tests_exclude_entries(str(root))
+    scripts = _enumerate_scripts(root, face, entries, face_cfg,
+                                 excluded_dirs)
     if not scripts:
         return _emit(_named_failure(
             "empty selection: no test scripts matched the requested face "
-            "(the full audit face scans res://tests/ recursively)",
+            "(the full audit face scans res://tests/ recursively; "
+            "mock/helper files without the configured test prefix and "
+            "tests.exclude dirs do not enter the face)",
             "empty_selection", None,
             {"selection": {"face": face,
                            "tests": [res for res, _ in entries]}}))
     jobs = args.jobs if args.jobs is not None else _default_jobs()
     shards = _plan_shards(scripts, jobs)
     kind = detect_binary_kind()
-    cold_single = len(shards) == 1 and face != "scripts"
+    cold_single = (len(shards) == 1
+                   and _cold_expressible(face, entries, face_cfg))
     entry_res = [res for res, _ in entries]
 
     records: list[dict | None] = [None] * len(shards)
@@ -403,7 +443,7 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
             "face": face,
             "tests": [res for res, _ in entries],
             "recursion": (True if face == "full" else
-                          _project_include_subdirs(str(root))
+                          face_cfg["include_subdirs"]
                           if face == "dir" else None),
         },
         "plan": {"jobs_requested": args.jobs,

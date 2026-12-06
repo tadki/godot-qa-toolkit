@@ -432,9 +432,11 @@ def _sum_counts(records: list[dict], key: str) -> int | None:
     return sum(known) if known else None
 
 
-def cmd_gut_run(args: argparse.Namespace) -> int:
-    """`gqt gut run` 处理器：前置校验（全部零拉起出口）→ 选面归一 →
-    枚举与分片 → 通道路由并行执行 → 统一信封。"""
+def _gut_run_preflight(args: argparse.Namespace) -> tuple[
+        Path, str, list[tuple[str, Path]]] | int:
+    """前置校验（项目根 / 引擎二进制 / 选面归一 / 导入引导）——全部零拉起
+    出口。失败直接 emit 具名信封并返回退出码；成功返回 (root, face,
+    entries)。选面校验排在导入引导之前：选面不合法时不得先跑一次导入。"""
     from .cli import (_apply_godot_bin_or_contract,
                       _bootstrap_import_or_contract, _emit,
                       _godot_bin_ready, _resolve_project_root_or_contract)
@@ -451,7 +453,6 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
         return _emit(_named_failure(
             f"godot binary not found or not executable: {issue or _cmd}",
             "engine_unavailable", issue))
-    # 选面校验排在导入引导之前：选面不合法时不得先跑一次导入。
     try:
         face, entries = _normalize_selection(args)
     except SelectionError as exc:
@@ -460,6 +461,17 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     rc = _bootstrap_import_or_contract(TOOL, args)
     if rc is not None:
         return rc
+    return root, face, entries
+
+
+def _gut_run_plan(args: argparse.Namespace, root: Path, face: str,
+                  entries: list[tuple[str, Path]]) -> tuple[
+                      list[dict], str, bool, list[str], dict] | int:
+    """GUT 入口检查 → 选面枚举 → 分片计划 → 通道路由判据。空选面 / GUT
+    缺失具名拒绝并返回退出码；成功返回 (shards, kind, cold_single,
+    entry_res, face_cfg)。"""
+    from .cli import _emit
+
     gut_fs = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut_fs.is_file():
         return _emit(_named_failure(
@@ -484,6 +496,15 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     cold_single = (len(shards) == 1
                    and _cold_expressible(face, entries, face_cfg))
     entry_res = [res for res, _ in entries]
+    return shards, kind, cold_single, entry_res, face_cfg
+
+
+def _execute_shards(shards: list[dict], *, root: Path, kind: str,
+                    timeout: int, face: str, entry_res: list[str],
+                    cold: bool) -> tuple[list, list, list] | int:
+    """线程池并行执行各片。SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON
+    出口——不吐 traceback（stderr 噪声），退出码走契约的 1（域失败）。"""
+    from .cli import _emit
 
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
@@ -493,24 +514,29 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
         with ThreadPoolExecutor(max_workers=len(shards)) as pool:
             futures = [
                 pool.submit(_run_shard, shard["shard"], shard, root=root,
-                            kind=kind, timeout=args.timeout, face=face,
-                            entry_res=entry_res, cold=cold_single)
+                            kind=kind, timeout=timeout, face=face,
+                            entry_res=entry_res, cold=cold)
                 for shard in shards]
             for idx, fut in enumerate(futures):
                 records[idx], spawns[idx], shard_failures = fut.result()
                 failures.extend(shard_failures)
     except KeyboardInterrupt:
-        # SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON 出口——不吐
-        # traceback（stderr 噪声），退出码走契约的 1（域失败）。
         _abort_running_sessions()
         return _emit(_named_failure(
             "run interrupted by SIGINT (engines stopped, slots reclaimed)",
             "interrupted"))
     finally:
         _restore_interrupt_handlers(previous_handlers)
+    return records, spawns, failures
 
-    ok = all(r["status"] == "passed" for r in records)
-    summary = {
+
+def _run_summary(args: argparse.Namespace, face: str,
+                 entries: list[tuple[str, Path]], face_cfg: dict,
+                 shards: list[dict], records: list[dict],
+                 spawns: list[dict]) -> dict:
+    """统一信封的 summary：selection / plan / concurrency / totals /
+    shards / spawns。"""
+    return {
         "selection": {
             "face": face,
             "tests": [res for res, _ in entries],
@@ -530,5 +556,29 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
         "shards": records,
         "spawns": spawns,
     }
+
+
+def cmd_gut_run(args: argparse.Namespace) -> int:
+    """`gqt gut run` 处理器：前置校验（全部零拉起出口）→ 选面归一 →
+    枚举与分片 → 通道路由并行执行 → 统一信封。"""
+    from .cli import _emit
+
+    pre = _gut_run_preflight(args)
+    if isinstance(pre, int):
+        return pre
+    root, face, entries = pre
+    plan = _gut_run_plan(args, root, face, entries)
+    if isinstance(plan, int):
+        return plan
+    shards, kind, cold_single, entry_res, face_cfg = plan
+    executed = _execute_shards(
+        shards, root=root, kind=kind, timeout=args.timeout, face=face,
+        entry_res=entry_res, cold=cold_single)
+    if isinstance(executed, int):
+        return executed
+    records, spawns, failures = executed
+    ok = all(r["status"] == "passed" for r in records)
+    summary = _run_summary(args, face, entries, face_cfg, shards, records,
+                           spawns)
     return _emit({"tool": TOOL, "ok": ok, "summary": summary,
                   "failures": failures})

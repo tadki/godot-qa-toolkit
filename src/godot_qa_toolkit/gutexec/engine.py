@@ -36,6 +36,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from ._launch_ledger import begin as _g6_begin  # noqa: F401 — 测试补丁位
+from ._launch_ledger import end as _g6_end
+
 try:
     import fcntl
 except ImportError:  # pragma: no cover - 原生 Windows 等：降级放行
@@ -352,22 +355,32 @@ def spawn_godot(argv: list, **kwargs):
     测试 mock（subprocess.run 替换）不触及本层，因此无 godot CI 形态
     的既有 mocked 用例不再被入口预检拦截（B：延迟到实际拉起点）。
     超时等其余异常原样上抛（与 subprocess 语义一致）。"""
+    token = _g6_begin(argv)
+    launched = False
     try:
-        return subprocess.run(argv, **kwargs)
-    except FileNotFoundError as e:
-        cmd = str(argv[0]) if argv else ""
-        if not os.path.isabs(cmd) and not _is_path_form(cmd):
+        try:
+            r = subprocess.run(argv, **kwargs)
+            launched = True
+            return r
+        except subprocess.TimeoutExpired:
+            launched = True  # 进程已起、超时被杀——引擎账会有对应条目
+            raise
+        except FileNotFoundError as e:
+            cmd = str(argv[0]) if argv else ""
+            if not os.path.isabs(cmd) and not _is_path_form(cmd):
+                raise BinaryConfigError(
+                    f"godot binary not found in PATH: {cmd} "
+                    f"(set GQT_GODOT_BIN or --godot-bin)") from e
             raise BinaryConfigError(
-                f"godot binary not found in PATH: {cmd} "
+                f"godot binary not found or not executable: {cmd} "
                 f"(set GQT_GODOT_BIN or --godot-bin)") from e
-        raise BinaryConfigError(
-            f"godot binary not found or not executable: {cmd} "
-            f"(set GQT_GODOT_BIN or --godot-bin)") from e
-    except OSError as e:
-        cmd = str(argv[0]) if argv else ""
-        raise BinaryConfigError(
-            f"godot binary not executable (exec format error): {cmd}: {e} "
-            f"(set GQT_GODOT_BIN or --godot-bin)") from e
+        except OSError as e:
+            cmd = str(argv[0]) if argv else ""
+            raise BinaryConfigError(
+                f"godot binary not executable (exec format error): {cmd}: "
+                f"{e} (set GQT_GODOT_BIN or --godot-bin)") from e
+    finally:
+        _g6_end(token, launched)
 
 
 def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
@@ -379,8 +392,21 @@ def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
     调用方既有契约原样透传，异常语义与 subprocess.run 一致（各站点按
     自己的 except 集接住）。src/ 内直接创建 Godot 进程的代码只允许出现
     在本文件（lint S8，豁免清单见 tests/unit/lint_rules_see1658_s8.py）。"""
-    return subprocess.run(argv, capture_output=True, text=True,
-                          timeout=timeout, cwd=cwd, env=env)
+    token = _g6_begin(argv)
+    launched = False
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True,
+                           timeout=timeout, cwd=cwd, env=env)
+        launched = True
+        return r
+    except subprocess.TimeoutExpired:
+        launched = True
+        raise
+    except OSError:
+        launched = False
+        raise
+    finally:
+        _g6_end(token, launched)
 
 
 def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
@@ -391,8 +417,15 @@ def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
     形态与并入前逐字节一致；``Popen`` 抛出的异常原样上抛（不转
     ``BinaryConfigError``）。stdout 由调用方持有（worker-log.txt 诊断落
     盘），stderr 合流 STDOUT。"""
-    return subprocess.Popen(argv, cwd=cwd, env=env, stdout=stdout_fh,
-                            stderr=subprocess.STDOUT, text=True)
+    token = _g6_begin(argv)
+    try:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=stdout_fh,
+                                stderr=subprocess.STDOUT, text=True)
+    except BaseException:
+        _g6_end(token, False)
+        raise
+    _g6_end(token, True)
+    return proc
 
 
 def _win_env(cfg_fs: str, user_dir: str | None) -> tuple[dict, str]:

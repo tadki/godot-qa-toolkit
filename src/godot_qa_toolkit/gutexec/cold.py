@@ -145,9 +145,13 @@ def _isolation_cm(request: RunRequest):
             else nullcontext(None))
 
 
-def _spawn_env(request: RunRequest, iso_env: dict | None) -> dict:
+def _spawn_env(request: RunRequest, iso_env: dict | None) -> dict | None:
     """引擎子进程 env：隔离形态基底（一次性环境或宿主 env）叠加
-    ``env_extra``（键覆盖语义与搬移前一致）。"""
+    ``env_extra``（键覆盖语义与搬移前一致）。原样通道（``raw_gut_args``）
+    且无隔离时 ``env_extra`` 原样透传（含 None = 继承进程 env——建图腿的
+    spawn env 形态与迁移前逐字节一致）。"""
+    if iso_env is None and request.raw_gut_args is not None:
+        return request.env_extra
     env = dict(iso_env) if iso_env is not None else dict(os.environ)
     if request.env_extra:
         env.update(request.env_extra)
@@ -247,6 +251,11 @@ def run_once(request: RunRequest) -> RunResult:
       ``RunResult(status="timeout", rc=None)``；``True`` = ``TimeoutExpired``
       原样上抛——``runner._run_gut_on_project`` 旧外壳经此保持既有异常
       语义（调用方按超时分类，行为逐位不变）。
+    - ``raw_gut_args``（SEE-1705 M7 建图腿的原样通道）：非 ``None`` 时
+      ``selection`` 不消费，参数列表按调用方次序原样落在 ``-gexit`` 之前；
+      同时跳过导入缓存前置与 GUT 入口脚本存在性前置（前置归调用方），
+      ``env_extra`` 原样透传（``None`` = 继承进程 env）——``--path``/cwd/
+      env/超时经调用方注入的接缝值逐字节保持调用方原样。
     """
     if request.isolation is not None and request.isolation != "fresh":
         # 具名校验先于任何副作用（含 require_import_cache 与插桩钩子）。
@@ -254,11 +263,17 @@ def run_once(request: RunRequest) -> RunResult:
             f"unknown isolation mode: {request.isolation!r} — expected "
             f"None (inherit host env) or 'fresh' (one-shot HOME/XDG/TMPDIR)")
     root = request.project_root
-    require_import_cache(root)
-    gut_fs = os.path.join(root, "addons", "gut", "gut_cmdln.gd")
-    if not os.path.isfile(gut_fs):
-        raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
-    extra = _cold_face_argv(request.selection)
+    raw = request.raw_gut_args is not None
+    if not raw:
+        # 原样通道（建图腿）不做标准入口前置：导入缓存前置与 GUT 入口
+        # 脚本存在性归调用方（建图原语自带领域错误，且不新增导入缓存
+        # 前置——SEE-1705 §SPEC-001④）。
+        require_import_cache(root)
+        gut_fs = os.path.join(root, "addons", "gut", "gut_cmdln.gd")
+        if not os.path.isfile(gut_fs):
+            raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
+    extra = (list(request.raw_gut_args) if raw
+             else _cold_face_argv(request.selection))
     for hook in request.pre_run_scripts:
         hook()
     spawn, command, project_path, gate_cls = _seam_chain(request)

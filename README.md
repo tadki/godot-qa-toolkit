@@ -70,7 +70,7 @@ the target path or CWD, and fail loudly if none exists.
 
 ## The CLI
 
-Four top-level entries — the whole surface fits on one screen:
+Five top-level entries — the whole surface fits on one screen:
 
 ```text
 gqt
@@ -79,6 +79,7 @@ gqt
 ├─ measure suite / scope / run / diagnose / map-update
 │           coverage / complexity / arch
 │           parity / registry-diff / risk  # measurement & diagnostic lanes
+├─ gut run                                 # run a GUT selection (sharded, unified entry)
 └─ doctor                                  # editable-install self-check
 ```
 
@@ -88,7 +89,7 @@ Install from a release tag (no PyPI channel):
 
 ```bash
 pip install "git+https://github.com/tadki/godot-qa-toolkit.git@v0.4.4"
-gqt --help     # sanity-check: exactly four top-level entries
+gqt --help     # sanity-check the installed entry points
 ```
 
 For a development checkout: `bash scripts/install.sh` installs that tree as the
@@ -102,7 +103,7 @@ and whether they match the checkout you are in (`ok`, `ok_multi_checkout`,
 tree in sight is skipped gracefully, not reported as an error).
 
 **Prerequisites for the GUT-driven commands** (`mutation`, `measure coverage`,
-`measure run`, `gherkin run|mutate`):
+`measure run`, `gherkin run|mutate`, `gut run`):
 
 - The project root contains `addons/gut/gut_cmdln.gd`. Pass `--project-root`
   explicitly for an unambiguous target; otherwise mutation and measurement
@@ -129,6 +130,12 @@ Typical calls:
 gqt gherkin compile addons/gqt_gherkin/features/foo.feature --project-root . --write
 gqt gherkin run    --project-root . --key foo
 gqt gherkin mutate --project-root . --key foo
+
+# Run the project's GUT suite (full audit face by default, sharded parallel;
+# --jobs 1 is a single serial shard)
+gqt gut run --project-root .
+gqt gut run --project-root . --jobs 1
+gqt gut run --project-root . --tests res://tests/unit/
 
 # Mutation testing (default: line-level truth-map selection)
 gqt mutation src/save/save_manager.gd --project-root . --budget 50
@@ -193,16 +200,16 @@ as a verdict fail.
 ## Documentation
 
 - **[Runbook](docs/runbook/README.md)** — per-face usage guides with typical
-  examples and full command references (gherkin / mutation / measure / CRAP /
-  guards & doctor).
+  examples and full command references (gherkin / mutation / gut / measure /
+  CRAP / guards & doctor).
 - **[`docs/contract.md`](docs/contract.md)** — machine contract source of
   truth: per-command flags, JSON fields, sentinel shapes, cache and write
   boundaries, schema versions.
 - **[`docs/mutation-architecture.md`](docs/mutation-architecture.md)** —
   mutation design rationale: disk shadow slots, differential resume, worker
   channel, freshness proofs; §13 covers the shared GUT execution layer
-  (`gutexec`): its entry points, test-face projection and the old-location
-  forwarding shims.
+  (`gutexec`): its entry points, test-face projection, the M8 `gqt gut run`
+  command, and the removal of the old-location forwarding modules.
 - **[`docs/templates/`](docs/templates/)** — adoption spec, Gherkin gauntlet
   script, `testing_api.gd` adapter and probe library templates.
 - **[`docs/new-checker.md`](docs/new-checker.md)** — how to add a new checker
@@ -216,9 +223,10 @@ as a verdict fail.
   gate (`ci-realmachine`) that is scheduled to run it twice a day and
   notifies on red.
 
-Upgrading from v0.2.x? v0.3.0 collapsed the CLI into the four entries above
-with **no compatibility layer** — old top-level commands exit `2`. The rename
-map is in [`docs/contract.md`](docs/contract.md) §2.
+Upgrading from v0.2.x? v0.3.0 collapsed the CLI into four entries
+(gherkin / mutation / measure / doctor); a fifth, `gut`, was added later
+(SEE-1706). Old top-level commands exit `2` with **no compatibility layer**.
+The rename map is in [`docs/contract.md`](docs/contract.md) §2.
 
 ## Versioning
 

@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "25528ad",
+  "gqt_commit": "fdb5004",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -61,7 +61,7 @@
     ]
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             1/2\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_cov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             1/2\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_cov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
    "err": ""
   },
   {
@@ -76,7 +76,7 @@
     ]
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             0/1\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_nocov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             0/1\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_nocov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
    "err": ""
   },
   {
@@ -87,7 +87,7 @@
    "payload": {
     "__pairs__": [
      [
-      3332904,
+      3494888,
       {
        "seen": {
         "__set__": [
@@ -145,7 +145,7 @@
     {
      "__pairs__": [
       [
-       3332904,
+       3494888,
        {
         "__pairs__": [
          [
@@ -156,7 +156,7 @@
        }
       ],
       [
-       3332977,
+       3494914,
        {
         "__pairs__": [
          [
@@ -171,7 +171,7 @@
     {
      "__pairs__": [
       [
-       3332904,
+       3494888,
        {
         "__pairs__": [
          [
@@ -182,7 +182,7 @@
        }
       ],
       [
-       3332977,
+       3494914,
        {
         "__pairs__": [
          [
@@ -208,7 +208,7 @@
     ]
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             1/2\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_cov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             1/2\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_cov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
    "err": ""
   },
   {
@@ -223,7 +223,7 @@
     ]
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             0/1\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_nocov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\nTotals\n------\nScripts               1\nTests                 1\nPassing Tests      none\nFailing Tests         1\nAsserts             0/1\nTime {T}s\n\n\nRan Scripts matching \"test_new_red_nocov.gd\"\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\n",
    "err": ""
   },
   {
@@ -316,8 +316,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 520,
-     "reload_ms": 137
+     "gut_ms": 518,
+     "reload_ms": 136
     },
     "bail_info": null,
     "skip_red_info": {
@@ -342,7 +342,7 @@
     "tests_glob": null
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_fill_00.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_01.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_02.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_green.gd\n\u001b[0m* test_pos\n* test_neg\n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_red_always.gd\n\u001b[0m* test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\u001b[4m\nres://tests/test_red_always.gd\n\u001b[0m- test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n          at line 5\n\nTotals\n------\nScripts               7\nTests                 9\nPassing Tests         5\nFailing Tests         4\nAsserts            7/11\nTime {T}s\n\n\n\u001b[31m---- 4 failing tests ----\n\u001b[0m\n\n--- gqt: stderr ---\n"
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_fill_00.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_01.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_02.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_green.gd\n\u001b[0m* test_pos\n* test_neg\n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_new_red_cov.gd\n\u001b[0m* test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_new_red_nocov.gd\n\u001b[0m* test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n      at line 3\n\u001b[1m0/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_red_always.gd\n\u001b[0m* test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\u001b[4m\nres://tests/test_new_red_cov.gd\n\u001b[0m- test_new_red_cov\n\u001b[31m    [Failed]:  \u001b[0mtouches production\n          at line 5\n\u001b[4m\nres://tests/test_new_red_nocov.gd\n\u001b[0m- test_new_red_nocov\n\u001b[31m    [Failed]:  \u001b[0mno production touch\n          at line 3\n\u001b[4m\nres://tests/test_red_always.gd\n\u001b[0m- test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n          at line 5\n\nTotals\n------\nScripts               7\nTests                 9\nPassing Tests         5\nFailing Tests         4\nAsserts            7/11\nTime {T}s\n\n\n\u001b[31m---- 4 failing tests ----\n\u001b[0m\n\n--- gqt: stderr ---\n"
   },
   {
    "site": "worker_leg",
@@ -416,8 +416,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 2
+     "gut_ms": 492,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -520,8 +520,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 2
+     "gut_ms": 504,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -633,7 +633,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 505,
+     "gut_ms": 504,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -717,8 +717,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 498,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -812,8 +812,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 2
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -907,8 +907,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 4
+     "gut_ms": 491,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1002,8 +1002,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 505,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1097,7 +1097,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
+     "gut_ms": 492,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1201,7 +1201,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 505,
+     "gut_ms": 508,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -1305,8 +1305,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 489,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1400,7 +1400,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 488,
+     "gut_ms": 502,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1484,7 +1484,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 509,
+     "gut_ms": 499,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -1579,7 +1579,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
+     "gut_ms": 498,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1674,7 +1674,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
+     "gut_ms": 503,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -1758,8 +1758,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 3
+     "gut_ms": 489,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1842,8 +1842,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
-     "reload_ms": 2
+     "gut_ms": 506,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1926,7 +1926,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 493,
      "reload_ms": 2
     },
     "bail_info": null,
@@ -2010,8 +2010,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 3
+     "gut_ms": 505,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2094,8 +2094,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 2
+     "gut_ms": 500,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2132,5 +2132,5 @@
   },
   "marked": "3/3"
  },
- "semantic_digest": "af4459cef26246636592daaf5786d97a9c22dced39ac8b02e55cd13256e60318"
+ "semantic_digest": "460879e798aa5abae4c6df8a5d3c63d95a15de163790e3ee453949b90cc1b3e8"
 }

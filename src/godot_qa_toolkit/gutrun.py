@@ -365,6 +365,11 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
             # 引擎实际执行的脚本（执行账权威源）——§SPEC-003 的「执行脚本
             # 并集」对拍用；缺权威源时为空列表（如实缺席，不猜）。
             "executed_scripts": sorted(result.executed_scripts or []),
+            # pending/risky 档（GUT 汇总口径：tests_ran 可能比 pass+fail
+            # 大一个 pending 档）——常驻片有测试级字段时披露，冷腿缺席。
+            "pending_count": (
+                ((result.evidence or {}).get("test_counts") or {})
+                .get("pending")),
         }
         record.update(extras)
         spawn = {"shard": index, "channel": ch,

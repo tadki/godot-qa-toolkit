@@ -226,6 +226,17 @@ class ResidentSession:
         status, rc = self._project_status(leg)
         segment = self._session._leg_log_segment(leg.leg)
         leg_out = "\n".join(segment[1:]) if segment else ""
+        # 计数口径（SEE-1706 §SPEC-003）：标准会话的 RunResult 取**测试级**
+        # 字段（宿主新增，与 GUT Run Summary 的 Tests / Passing Tests /
+        # Failing Tests 同源）；宿主未回传新字段时回落既有字段（断言级，
+        # 语义不变）。tests_ran 可能比 pass+fail 大一个 pending/risky 档
+        # （GUT 汇总口径），差额在 evidence.test_counts 如实披露。
+        tests_ran = (leg.test_ran_count if leg.test_ran_count is not None
+                     else leg.tests_ran)
+        pass_count = (leg.test_pass_count if leg.test_pass_count is not None
+                      else leg.pass_count)
+        fail_count = (leg.test_fail_count if leg.test_fail_count is not None
+                      else leg.fail_count)
         return RunResult(
             status=status, rc=rc,
             tail=_frame_tail(leg_out, ""),
@@ -233,8 +244,8 @@ class ResidentSession:
             stderr="",
             elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
             transport="resident", source="structured",
-            tests_ran=leg.tests_ran,
-            pass_count=leg.pass_count, fail_count=leg.fail_count,
+            tests_ran=tests_ran,
+            pass_count=pass_count, fail_count=fail_count,
             failing_tests=sorted(leg.failing_tests),
             failing_pairs=sorted(leg.failing_scripts),
             executed_scripts=sorted(self._session._leg_executed_scripts(leg.leg)),
@@ -253,6 +264,12 @@ class ResidentSession:
                 "allow": leg.allow_info,
                 "dir_capped": leg.dir_capped,
                 "dir_wait_ms": leg.dir_wait_ms,
+                "test_counts": {
+                    "ran": leg.test_ran_count,
+                    "pass": leg.test_pass_count,
+                    "fail": leg.test_fail_count,
+                    "pending": leg.test_pending_count,
+                },
             },
             label=request.label,
         )

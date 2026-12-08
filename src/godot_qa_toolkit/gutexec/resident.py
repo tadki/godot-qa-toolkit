@@ -29,7 +29,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .engine import _kill_process_group
+from .engine import (_kill_process_group, gate_accepts_wait,
+                     resolve_gate_wait_s)
 from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     SCRIPTS_FAIL_MARKER,
     SEQUENTIAL_RUNNER_GD,
@@ -355,7 +356,11 @@ class WorkerSession:
         都先 stop/kill 再放槽，引擎不得在闸外继续跑。同一执行上下文
         （会话）任一时刻至多一条腿在跑，即至多占 1 槽。
         """
-        gate = _wc.GlobalGodotGate(self.project_root)
+        gate_cls = _wc.GlobalGodotGate
+        gate_kwargs = ({"wait_timeout_s": resolve_gate_wait_s(
+            self.leg_timeout_s)[0]}
+            if gate_accepts_wait(gate_cls) else {})
+        gate = gate_cls(self.project_root, **gate_kwargs)
         gate.__enter__()
         try:
             return self._run_leg_gated(

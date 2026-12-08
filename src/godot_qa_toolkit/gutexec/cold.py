@@ -21,7 +21,6 @@
 
 from __future__ import annotations
 
-import inspect
 import os
 import subprocess
 import time
@@ -123,18 +122,6 @@ def _cold_face_argv(selection) -> list[str]:
         if is_dir and selection.recurse:
             extra = [*extra, "-ginclude_subdirs"]
     return extra
-
-
-def _gate_accepts_wait(gate_cls) -> bool:
-    """闸类是否声明 ``wait_timeout_s`` 形参（或缺省吞 ``**kwargs``）。"""
-    try:
-        params = inspect.signature(gate_cls.__init__).parameters
-    except (TypeError, ValueError):
-        return False
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD
-           for p in params.values()):
-        return True
-    return "wait_timeout_s" in params
 
 
 def _seam_chain(request: RunRequest) -> tuple:
@@ -342,7 +329,7 @@ def run_once(request: RunRequest) -> RunResult:
             # 「类声明接受该形参」——旧测试假闸不受影响，真闸必得上限。
             gate_kwargs = ({"wait_timeout_s": engine.resolve_gate_wait_s(
                 request.timeout_s)[0]}
-                if _gate_accepts_wait(gate_cls) else {})
+                if engine.gate_accepts_wait(gate_cls) else {})
             with gate_cls(request.gate_root or root, **gate_kwargs):
                 r = spawn(
                     [command(), "--headless", "--path",

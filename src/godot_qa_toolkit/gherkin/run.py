@@ -27,7 +27,7 @@ from ..gutexec.parse import (
     _parse_failing_tests,
 )
 from ..gutexec.engine import godot_command, spawn_godot
-from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
 
 
 class GherkinRunError(Exception):
@@ -288,7 +288,7 @@ def run_suite(project_root: str | Path, feature_key: str,
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
         with isolated_godot_env() as iso_env:
-            with GlobalGodotGate(str(root)):
+            with GlobalGodotGate(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
                 r = spawn_godot(
                     [godot_command(), "--headless", "--path", str(root),
                      "-s", "res://addons/gut/gut_cmdln.gd", *sel_args],

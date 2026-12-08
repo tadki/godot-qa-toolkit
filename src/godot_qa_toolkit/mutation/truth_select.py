@@ -591,7 +591,8 @@ def _ensure_map_locked(root, files, timeout_s, force):
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     _ensure_map_dir_self_ignored(out)
     t0 = time.monotonic()
-    with _refresh_lock(out):
+    with _refresh_lock(out, wait_timeout_s=resolve_map_lock_wait_s(
+            timeout_s if timeout_s else 600)[0]):
         existing, reason = (None, "forced_rebuild") if force else \
             _default_map_reuse(map_path(root))
         if existing and not force:
@@ -660,7 +661,8 @@ def _auto_increment(project_root: str, path: str, doc: dict,
     MutationSelectionError（不静默交付，fail-loud 拒跑）。"""
     root = str(Path(project_root).resolve())
     t0 = time.monotonic()
-    with _refresh_lock(path):
+    with _refresh_lock(path, wait_timeout_s=resolve_map_lock_wait_s(
+            timeout_s if timeout_s else 600)[0]):
         current = load_map(path)            # 锁内重读（并发写者可能已更新）
         # §SPEC-032/D1 锁内新鲜度复检：并发对端已把 map 刷到新鲜 → 直接
         # 合并返回（后到者不重复增量腿——多余增量腿消除）

@@ -40,7 +40,7 @@ from .addon import (SUITE_OWNER_MARKER, AddonError, compile_preflight,
 from ..gutexec.engine import isolated_godot_env
 from .compile import compile_feature, out_dir_error
 from .run import GherkinRunError, _strip_ansi, replay_check
-from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
 from ..gutexec.parse import _looks_like_godot_launch_failure
 from ..gutexec.engine import godot_command, spawn_godot
 
@@ -339,7 +339,7 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行不得写真实用户目录。
         with isolated_godot_env() as iso_env:
-            with GlobalGodotGate(str(root)):
+            with GlobalGodotGate(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
                 r = spawn_godot(
                     [godot_command(), "--headless", "--path", str(root),
                      "-s", "res://addons/gut/gut_cmdln.gd",

@@ -119,6 +119,7 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
             out = str(e) + "\n" + _cause_tail(te)
             rc = None
             rep_timed_out = True
+            r = None  # 超时腿无 CompletedProcess——gqt_status 置缺
         if shard_log_dir:
             log_dir = Path(shard_log_dir)
             log_path = log_dir / f"{name}-shard{idx}-rep{rep}.log"
@@ -133,7 +134,9 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
                     f"shard log write failed: {log_path}: {e}") from e
         rep_records.append(
             {"xdg": xdg, "rc": rc, "out": out,
-             "timed_out": rep_timed_out})
+             "timed_out": rep_timed_out,
+             # SEE-1720 M-2 余量：具名状态随 rep 进问题分类
+             "gqt_status": getattr(r, "gqt_status", None)})
         if adaptive_reps:
             shard_union: set[int] = set(prev_union or ())
             for rel in sink_by_rel:
@@ -761,6 +764,7 @@ def _scan_shard_problems(results, timeout_s: int, timeout_source: str):
     unattributed: list[dict] = []
     timeouts: list[dict] = []
     launch: list[dict] = []
+    capped: list[dict] = []
     for r in results or []:
         ident = (r.get("plan") or {}).get("keys") or \
             (r.get("plan") or {}).get("suite_dir") or \
@@ -772,15 +776,23 @@ def _scan_shard_problems(results, timeout_s: int, timeout_source: str):
                 continue
             kind, rec = problem
             {"timeout": timeouts, "launch": launch,
-             "unattributed": unattributed}[kind].append(rec)
-    return launch, timeouts, unattributed
+             "unattributed": unattributed,
+             "capped": capped}[kind].append(rec)
+    return launch, timeouts, unattributed, capped
 
 
 def _classify_rep_problem(rep, ident, timeout_s: int, timeout_source: str):
-    """单 rep 问题归类：None=正常；("timeout"/"launch"/"unattributed", 记录)。"""
+    """单 rep 问题归类：None=正常；("timeout"/"launch"/"unattributed"/"capped", 记录)。"""
     from .orchestrator import _parse_failing_pairs
 
     ident = str(ident)[:120]
+    # SEE-1720 M-2 余量：被上限拦下的 rep 具名归类（先于 rc 形态判定——
+    # gate_wait 的 rc=None 修前会被当「正常」计数，方向最危险）
+    status = rep.get("gqt_status")
+    if status in ("mem_capped", "gate_wait_timeout"):
+        tail = (rep.get("out") or "").strip().splitlines()[-3:]
+        return "capped", {"shard": ident, "reason": status,
+                          "rc": rep.get("rc"), "tail": tail}
     if rep.get("timed_out"):
         return "timeout", {"shard": ident, "timeout_s": timeout_s,
                            "timeout_source": timeout_source}
@@ -805,10 +817,14 @@ def _classify_invalid(name: str, *, results, timed_out: bool,
     通用文案）。优先级：launch_failure > shard_timeout >
     unattributed_failures > new_failures > reconciliation_failed；
     证据块带全部命中类的明细。"""
-    launch, timeouts, unattributed = _scan_shard_problems(
+    launch, timeouts, unattributed, capped = _scan_shard_problems(
         results, timeout_s, timeout_source)
     hits: list[str] = []
     evidence: dict = {}
+    if capped:
+        # SEE-1720 M-2 余量：被内存/等槽上限拦下的分片——具名、不计通过
+        hits.append("resource_capped")
+        evidence["resource_capped_shards"] = capped
     if launch:
         hits.append("launch_failure")
         evidence["launch_failures"] = launch

@@ -205,10 +205,21 @@ def check_install(cwd: Path | None = None) -> tuple[bool, dict]:
 
 
 def cmd_doctor(_args) -> int:
-    """gqt doctor 入口：stderr 打印诊断，错配时 exit 2（不污染 stdout JSON）。"""
+    """gqt doctor 入口：stderr 打印诊断，错配时 exit 2（不污染 stdout JSON）。
+
+    收尾行按状态说出真实原因（LP-2，Leader 复核）：install 类形态
+    （mismatch / not_installed）维持既有「install mismatch」文案；环境
+    变量误用的具名形态（SEE-1668 A-BUG-10）不得自称 install mismatch。"""
     ok, detail = check_install()
     print(json.dumps(detail, ensure_ascii=False, indent=2), file=sys.stderr)
     if ok:
         return 0
-    print(f"gqt doctor: install mismatch ({detail['status']})", file=sys.stderr)
+    status = str(detail.get("status", ""))
+    footers = {
+        "toolkit_root_not_gqt_checkout":
+            "GQT_TOOLKIT_ROOT points to a directory that is not a gqt "
+            "checkout (toolkit_root_not_gqt_checkout)",
+    }
+    footer = footers.get(status, f"install mismatch ({status})")
+    print(f"gqt doctor: {footer}", file=sys.stderr)
     return 2

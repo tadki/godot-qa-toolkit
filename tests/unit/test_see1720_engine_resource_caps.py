@@ -68,6 +68,26 @@ HOG_SCRIPT = textwrap.dedent("""
         sys.exit(3)
 """)
 
+MMAP_VA_SCRIPT = textwrap.dedent("""
+    import mmap, os, sys, tempfile
+    # H-1 口径判别：文件后端 mmap 撑大虚拟地址空间、匿名内存很小。
+    # AS 口径把 VA 计入 → 256MiB 上限下 mmap 直接失败；DATA 口径只算
+    # 私有匿名 → 放行（正常引擎的 VA 峰值大头正是这类映射）。
+    path = sys.argv[1]
+    target = int(sys.argv[2]) * 1024 * 1024
+    with open(path, "w+b") as f:
+        f.truncate(target)
+        try:
+            m = mmap.mmap(f.fileno(), 0)
+        except (OSError, ValueError) as e:
+            print("MMAP_REFUSED", flush=True)
+            sys.exit(4)
+        m[0:1024] = b"x" * 1024
+    print("MMAP_OK", flush=True)
+    sys.exit(0)
+""")
+
+
 STUCK_PARENT_SCRIPT = textwrap.dedent("""
     import subprocess, sys, time
     marker = sys.argv[1]
@@ -93,6 +113,22 @@ def test_mem_cap_bounds_runaway_process(mem_cap_env):
             capture_output=True, text=True, timeout=25)
     assert r.returncode == 3, f"hog exit={r.returncode} out={r.stdout!r}"
     assert "HOG_MEMORY_ERROR" in (r.stdout or "")
+
+
+def test_mem_cap_counts_anonymous_not_virtual(mem_cap_env):
+    """H-1 口径：上限 = 匿名内存（RLIMIT_DATA）。文件后端 1.5GiB mmap
+    在 256MiB 上限下必须放行（AS 口径计入 VA → 红）。"""
+    with tempfile.TemporaryDirectory() as td:
+        script = Path(td) / "va_hog.py"
+        script.write_text(MMAP_VA_SCRIPT, encoding="utf-8")
+        backing = Path(td) / "backing.bin"
+        r = engine.spawn_godot(
+            [sys.executable, str(script), str(backing), "1536"],
+            capture_output=True, text=True, timeout=25)
+    assert r.returncode == 0, (
+        f"VA-only mapping must not trip the anonymous-memory cap: "
+        f"rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+    assert "MMAP_OK" in (r.stdout or "")
 
 
 def test_mem_cap_env_zero_disables_cap(monkeypatch):

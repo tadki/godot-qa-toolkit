@@ -1296,7 +1296,12 @@ def test_accept_run_probe_missing_godot_clean_env(project, tmp_path):
         ["gherkin", "run", "--gherkin-probe-keys", "demo"],
         project, tmp_path)
     assert payload["tool"] == "gherkin"
-    assert "godot binary not found in PATH" in payload["summary"]["error"]
+    # SEE-1668 A-BUG-06：run/mutate 接上导入引导（与 mutation 家族同源）
+    # ——缺 godot 时引导在拉起前具名失败，报 auto import failed +
+    # auto import needs godot（仍是具名失败，不再落到启动层文案）。
+    error = payload["summary"]["error"]
+    assert "auto import failed" in error and "auto import needs godot" \
+        in error, error
 
 
 def test_accept_mutate_missing_godot_clean_env(project, tmp_path):
@@ -1304,7 +1309,10 @@ def test_accept_mutate_missing_godot_clean_env(project, tmp_path):
     payload = _spawn_clean_env(
         ["gherkin", "mutate", "--key", "demo"], project, tmp_path)
     assert payload["tool"] == "gherkin"
-    assert "godot binary not found in PATH" in payload["summary"]["error"]
+    # SEE-1668 A-BUG-06：mutate 同叶——导入引导先于启动层（同 run）。
+    error = payload["summary"]["error"]
+    assert "auto import failed" in error and "auto import needs godot" \
+        in error, error
 
 
 def test_mutation_missing_godot_clean_env(project, tmp_path):

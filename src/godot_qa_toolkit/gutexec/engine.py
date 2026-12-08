@@ -57,11 +57,11 @@ from ._launch_ledger import end as _g6_end
 # （拉起前具名拒绝）并终止在途腿（单腿 timeout 收口到剩余预算）；旧图
 # 字节不变由续新管线的唯一 tmp + 原子装填承担。
 # 实现取舍（LP-1，Leader 复核）：预算窗经 ContextVar 上下文承载，不用
-# 模块级可变全局——本 issue 移除 `_BASELINE_BREAK_TRIGGER` 的理由
-# （SEE-1660 原 #8：命令启动时写入、调用链深处读取的模块级全局是顺序
-# 依赖缺陷的根因）同样适用于这里。ContextVar 不跨线程自动可见，续新
+# 模块级可变全局——基线脏中止触发旗标的模块级全局（SEE-1660 原 #8：
+# 命令启动时写入、调用链深处读取，是顺序依赖缺陷的根因）被本 issue
+# 移除，同一理由适用于这里。ContextVar 不跨线程自动可见，续新
 # 路径上的三处线程池提交点（arms.py 分片扇出与双臂并行、gutrun.py 分片
-# 池）经 `run_with_copied_context` 在提交线程逐任务复制上下文（不得共用
+# 池）经 `bind_copied_context` 在提交线程逐任务复制上下文（不得共用
 # 同一个 context 对象——并发任务各自 set 会写进同一对象互相覆盖）；
 # refresh 进入时登记、finally 按令牌还原，嵌套与并发互不覆盖。
 _BUDGET_DEADLINE: "contextvars.ContextVar[float | None]" = contextvars \

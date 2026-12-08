@@ -12,6 +12,7 @@ import json
 
 from .reporting import SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP
 from .coverlink import coverage_prefilter_summary
+from .runner import DEFAULT_BASELINE_DIRTY_TRIGGER
 
 
 def _x(name: str):
@@ -59,6 +60,8 @@ def _chunk_worker(payload: dict) -> dict:
     select_mode = payload.get("selection_mode") or "full"
     break_on_baseline_failure = bool(
         payload.get("break_on_baseline_failure", False))
+    baseline_break_trigger = payload.get(
+        "baseline_break_trigger") or DEFAULT_BASELINE_DIRTY_TRIGGER
     kill_bail = payload.get("kill_bail")
     if payload.get("serial"):
         return _x("run_mutation")(
@@ -73,6 +76,7 @@ def _chunk_worker(payload: dict) -> dict:
             select_mode=select_mode,
             selection_meta=payload.get("selection_meta"),
             break_on_baseline_failure=break_on_baseline_failure,
+            baseline_break_trigger=baseline_break_trigger,
             kill_bail=kill_bail)
     return _x("run_mutation")(
         payload["file"], payload["project_root"], budget=payload["budget"],
@@ -88,6 +92,7 @@ def _chunk_worker(payload: dict) -> dict:
         select_mode=select_mode,
         selection_meta=payload.get("selection_meta"),
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail,
     )
 def _merge_prefilter_disclosure(cur, pf) -> object:

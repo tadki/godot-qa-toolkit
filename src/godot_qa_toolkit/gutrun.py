@@ -62,6 +62,9 @@ _STATUS_REASONS = {
     "launch_error": "launch_error",
     "not_run": "no_tests_ran",
     "run_error": "run_error",
+    # SEE-1720 M-2：资源上限具名状态透传（缺项会落 run_error）
+    "mem_capped": "mem_capped",
+    "gate_wait_timeout": "gate_wait_timeout",
 }
 
 

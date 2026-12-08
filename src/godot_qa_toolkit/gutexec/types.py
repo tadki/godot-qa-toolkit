@@ -150,7 +150,7 @@ class RunResult:
 
     ``rc`` / ``tail`` 与旧 ``_run_gut_on_project`` 的 ``(rc, tail)`` 逐位
     一致；``status`` ∈ {passed, failed, launch_error, not_run, timeout,
-    run_error}——``not_run`` = rc=0 且无 GUT 测试流证据（判定面 fail-close
+    run_error, mem_capped, gate_wait_timeout}——``not_run`` = rc=0 且无 GUT 测试流证据（判定面 fail-close
     同一证据判据）；``timeout`` = 腿超时（``rc=None``：超时无权威退出码；
     旧外壳经 ``raise_on_timeout=True`` 保持 ``TimeoutExpired`` 上抛语义）；
     ``run_error`` = 常驻腿致命/哈希门/位点级编译拒绝。

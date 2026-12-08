@@ -59,6 +59,19 @@ try:
 except ImportError:  # pragma: no cover - 原生 Windows 等：上限不可用
     _resource = None
 
+# SEE-1720 M-5：PDEATHSIG 句柄在**模块导入期**预备——preexec 里禁止
+# import（Python 文档明令：多线程父进程下 fork+import 可能死锁，表现为
+# 引擎拉不起来等到超时）；非 glibc（musl 等）取不到句柄时降级放行并
+# 一次性披露（M-4 的孤儿兜底在该平台不可用，如实可见）。
+try:
+    import ctypes as _ctypes
+    _LIBC = _ctypes.CDLL("libc.so.6", use_errno=True)
+    _PDEATHSIG_READY = True
+except Exception:  # noqa: BLE001 — 非 glibc / 无 ctypes：降级放行
+    _LIBC = None
+    _PDEATHSIG_READY = False
+_PDEATHSIG_DISCLOSED = False
+
 # ======================================================================
 # §1 二进制解析链 + spawn + user:// 隔离（原 mutation/inject.py 整体搬移，
 # 函数体逐字节一致；旧模块名经 sys.modules 别名继续可用）
@@ -179,6 +192,15 @@ def _mem_cap_bytes() -> "int | None":
     return mib * 1024 * 1024 if mib > 0 else None
 
 
+def _disclose_pdeathsig_once() -> None:
+    global _PDEATHSIG_DISCLOSED
+    if _PDEATHSIG_DISCLOSED or _PDEATHSIG_READY or os.name != "posix":
+        return
+    _PDEATHSIG_DISCLOSED = True
+    print("gqt engine pdeathsig: libc handle unavailable — engines will "
+          "outlive the gqt process on this platform", file=sys.stderr)
+
+
 def _disclose_mem_cap_once() -> None:
     """每进程一次 stderr 披露：上限值与来源（win64 interop 不受
     Linux rlimit 约束，同处披露该限制）。"""
@@ -245,19 +267,18 @@ def _engine_spawn_preexec(cap_bytes: "int | None") -> "tuple | None":
                     resource.setrlimit(resource.RLIMIT_DATA, (cap, cap))
                 except Exception:  # noqa: BLE001 — 上限失败不阻断拉起
                     pass
-            # SEE-1720 M-4：PR_SET_PDEATHSIG(SIGKILL)——引擎随 gqt 进程
-            # 消亡（独立 session 之后，调用方按进程组杀不再连带引擎；
-            # gqt 自身被 SIGKILL 时引擎曾残留为孤儿）。fork 与 prctl 之间
-            # 父进程先死的竞态用 getppid 复查兜底（已被过继即自尽）。
-            try:
-                import ctypes
-
-                libc = ctypes.CDLL("libc.so.6", use_errno=True)
-                libc.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG = 1
-                if os.getppid() == 1:
-                    os._exit(0)
-            except Exception:  # noqa: BLE001 — 兜底失败不阻断拉起
-                pass
+            # SEE-1720 M-4/M-5：PR_SET_PDEATHSIG(SIGKILL)——引擎随 gqt
+            # 进程消亡（独立 session 之后，调用方按进程组杀不再连带引擎；
+            # gqt 自身被 SIGKILL 时引擎曾残留为孤儿）。句柄已在模块导入期
+            # 预备（preexec 不 import）；fork 与 prctl 之间父进程先死的
+            # 竞态用 getppid 复查兜底（已被过继即自尽）。
+            if _LIBC is not None:
+                try:
+                    _LIBC.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG = 1
+                    if os.getppid() == 1:
+                        os._exit(0)
+                except Exception:  # noqa: BLE001 — 兜底失败不阻断拉起
+                    pass
 
         def _read_pid() -> "int | None":
             try:
@@ -637,6 +658,7 @@ def spawn_godot(argv: list, **kwargs):
         try:
             timeout = kwargs.get("timeout")
             _disclose_mem_cap_once()
+            _disclose_pdeathsig_once()
             r = _run_godot_process(argv, kwargs, timeout)
             launched = True
             return r
@@ -718,6 +740,7 @@ def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
                                 stderr=subprocess.STDOUT, text=True,
                                 **worker_kwargs)
         _disclose_mem_cap_once()
+        _disclose_pdeathsig_once()
     except BaseException:
         _g6_end(token, False)
         raise

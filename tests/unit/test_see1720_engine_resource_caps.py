@@ -412,3 +412,14 @@ def test_resident_worker_runs_in_own_process_group(tmp_path):
             proc.wait(timeout=10)
     finally:
         out_fh.close()
+
+
+def test_pdeathsig_handle_prepared_outside_preexec():
+    """M-5：prctl 句柄必须在模块导入期预备（preexec 里 import 在多线程
+    父进程下可能死锁）；glibc 环境该位必须就绪，且 preexec 源内不再 import。"""
+    import inspect
+    assert engine._PDEATHSIG_READY is True
+    assert engine._LIBC is not None
+    src = inspect.getsource(engine._engine_spawn_preexec)
+    assert "import ctypes" not in src and "CDLL" not in src, (
+        "preexec 内不得 import/取句柄（fork 安全，SEE-1720 M-5）")

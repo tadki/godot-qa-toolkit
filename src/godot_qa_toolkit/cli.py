@@ -1171,17 +1171,19 @@ def _kill_bail_flag(args: argparse.Namespace) -> bool | None:
     return None if not getattr(args, "no_kill_bail", False) else False
 
 
-def _baseline_break_flag(args: argparse.Namespace) -> bool:
+def _baseline_break_config(args: argparse.Namespace) -> "tuple[bool, str]":
     """SEE-1623 M3：`--fail-on-red-baseline` 与 break-on-baseline-failure
     通道合流（红基线快速失败）——编排与串行两条路径的单一出处。
-    C3-R29（D7）：登记实际触发的旗标，中止文案指向真实触发者。"""
-    flag = (getattr(args, "break_on_baseline_failure", False)
-            or getattr(args, "fail_on_red_baseline", False))
-    if flag and getattr(args, "fail_on_red_baseline", False) \
-            and not getattr(args, "break_on_baseline_failure", False):
-        from .mutation.runner import set_baseline_break_trigger
-        set_baseline_break_trigger("--fail-on-red-baseline")
-    return flag
+    C3-R29（D7）：返回 (开关, 实际触发旗标名)；SEE-1668 SEE-1660 原 #8
+    改显式返回（不再写 runner 模块级全局），中止文案由调用链显式穿线
+    指向真实触发者。"""
+    break_flag = getattr(args, "break_on_baseline_failure", False)
+    fail_red = getattr(args, "fail_on_red_baseline", False)
+    flag = break_flag or fail_red
+    trigger = ("--fail-on-red-baseline"
+               if (flag and fail_red and not break_flag)
+               else "--break-on-baseline-failure")
+    return flag, trigger
 
 
 def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
@@ -1225,6 +1227,7 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
         timing_store = TimingStore(args.project_root, files[0],
                                    "mutation", args.tests,
                                    binary_kind=binary_kind)
+    _break_flag, _break_trigger = _baseline_break_config(args)
     result = run_mutation_files(
         files, args.project_root,
         precomputed_plan=getattr(args, "_mutation_plan", None),
@@ -1238,7 +1241,8 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
         reuse_coverage=_reuse_coverage_flag(args),
         worker_channel=True if getattr(args, "worker_channel", False) else None,
         select_mode=getattr(args, "select_mode", "line"),
-        break_on_baseline_failure=_baseline_break_flag(args),
+        break_on_baseline_failure=_break_flag,
+        baseline_break_trigger=_break_trigger,
         kill_bail=_kill_bail_flag(args))
     if len(files) == 1:
         # SEE-1589 A-M3：单文件对外恒为 flat CLI 契约（--jobs 1 不得套用
@@ -1305,6 +1309,7 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         timing_store = TimingStore(args.project_root, args.files[0],
                                    "mutation", args.tests,
                                    binary_kind=binary_kind)
+    _break_flag, _break_trigger = _baseline_break_config(args)
     result = run_mutation(
         file_path=args.files[0],
         project_root=args.project_root,
@@ -1325,7 +1330,8 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         # §SPEC-012：串行/卡尺与编排路径同源遵守 --select（SEE-1587 默认
         # line），不可静默退化全脸（HIGH-1 修复点）。
         select_mode=getattr(args, "select_mode", "line"),
-        break_on_baseline_failure=_baseline_break_flag(args),
+        break_on_baseline_failure=_break_flag,
+        baseline_break_trigger=_break_trigger,
         kill_bail=_kill_bail_flag(args),
     )
     result["summary"].setdefault("jobs", 1)

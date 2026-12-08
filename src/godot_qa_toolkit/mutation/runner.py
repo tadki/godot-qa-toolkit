@@ -89,6 +89,12 @@ from .scopemanifest import build_manifest
 from ..timing import (explicit_timing_meta, project_relative,
                       resolve_budget, suggested_action, suggested_action_kind)
 
+# C3-R29（D7）：基线脏中止的实际触发旗标——显式参数默认值（SEE-1668
+# SEE-1660 原 #8：不再用模块级可变全局承载；CLI 派发按真实旗标显式
+# 传参，库内直调保持此默认文案）。具名常量放 import 块后（run_mutation
+# 签名在模块装配期引用它）。
+DEFAULT_BASELINE_DIRTY_TRIGGER = "--break-on-baseline-failure"
+
 # GUT 执行域判定原语在 gutrun.py（SEE-1420 <800 行纪律拆分）；re-export
 # 保持既有 import / monkeypatch 名称空间稳定。
 
@@ -221,6 +227,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
     identity: dict | None = None, worker_channel: bool | None = None,
     select_mode: str = "full", selection_meta: dict | None = None,
     break_on_baseline_failure: bool = False,
+    baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
     jobs: int | None = None,
 ) -> dict:
@@ -244,6 +251,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         progress=progress, identity=identity, worker_channel=worker_channel,
         select_mode=select_mode, selection_meta=selection_meta,
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail,
         jobs=jobs
     )
@@ -675,6 +683,7 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
     identity: dict | None = None, worker_channel: bool | None = None,
     select_mode: str = "full", selection_meta: dict | None = None,
     break_on_baseline_failure: bool = False,
+    baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
     jobs: int | None = None) -> dict:
     """对单个 .gd 文件做变异测试并出统一 JSON 契约。分解见 _core_setup/
@@ -737,6 +746,7 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         targeted_only=bool(select_ids or select_lines),
         worker_channel=worker_channel, clock=clock,
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
 def _execute_planned(path, project_root, original_src, backup, mutants,
                      executed_list, reused, results_uncovered, prior_entries,
@@ -747,6 +757,8 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
                      targeted_only=False, worker_channel=None,
                      clock: StageClock | None = None,
                      break_on_baseline_failure: bool = False,
+                     baseline_break_trigger: str =
+                     DEFAULT_BASELINE_DIRTY_TRIGGER,
                      kill_bail: bool | None = None):
     """执行规划面 → D5 streak 落定 → 统一 JSON 报告（run_mutation 的执行尾）。"""
     clock = clock or StageClock()
@@ -775,6 +787,7 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
         reporter=reporter, identity=identity, targeted_only=targeted_only,
         worker_channel=worker_channel, clock=clock,
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
     if isinstance(outcome, dict):
         return outcome  # baseline 中止契约（timeout / launch failure）
@@ -806,16 +819,6 @@ _FACE_SCRIPT_BY_BASENAME: dict[str, str] = {}
 _ACTIVE_ALLOW_TESTS: list | None = None
 # 闭包形态（"line"|"file"；None=未启用）。file = 归因有损文件的整文件面。
 _ACTIVE_ALLOW_SCOPE: str | None = None
-# C3-R29（D7）：基线脏中止的实际触发旗标（--fail-on-red-baseline 与
-# --break-on-baseline-failure 通道合流共用一出口；CLI 派发时按真实旗标
-# 设置，库内直调保持旧默认文案）。
-_BASELINE_BREAK_TRIGGER: str = "--break-on-baseline-failure"
-
-
-def set_baseline_break_trigger(flag: str) -> None:
-    """CLI 派发单点：登记实际触发的基线脏中止旗标（D7 文案指向真实者）。"""
-    global _BASELINE_BREAK_TRIGGER
-    _BASELINE_BREAK_TRIGGER = flag
 
 def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
                        backup: str, tests_glob: str | None, seq: int,
@@ -1399,6 +1402,8 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
                                  worker_channel=None,
                                  clock: StageClock | None = None,
                                  break_on_baseline_failure: bool = False,
+                                 baseline_break_trigger: str =
+                                 DEFAULT_BASELINE_DIRTY_TRIGGER,
                                  kill_bail: bool | None = None):
     """baseline 中止形态转统一 JSON（timeout / godot 启动失败）；否则返回 raw。"""
     try:
@@ -1429,10 +1434,11 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
         # SEE-1606 P2：显式 --break-on-baseline-failure 下的基线脏中止。
         # 默认路径不走这里（继续跑 + 失败测试退出 kill 判定）。
         # C3-R29（D7）：文案指向实际触发的旗标（--fail-on-red-baseline
-        # 与本旗标通道合流后共用此出口）。
+        # 与本旗标通道合流后共用此出口；SEE-1668 SEE-1660 原 #8 改显式
+        # 传参——不再读模块级全局）。
         from .reporting import _break_on_baseline_result
         return _break_on_baseline_result(str(path), e.names,
-                                         trigger=_BASELINE_BREAK_TRIGGER)
+                                         trigger=baseline_break_trigger)
     except _BaselineSkipUnsupportedFace as e:
         # §SPEC-P2-R1：基线脏 ∧ 冷通道面无法物理跳过 → 具名拒绝（结构性
         # 限制的最小可执行方案：拒绝，不退回「跑了但不算」）。

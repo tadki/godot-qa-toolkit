@@ -186,3 +186,76 @@ def parse_gut_totals(gut_output: str) -> dict:
     if out["tests_ran"] is not None and out["fail_count"] is None:
         out["fail_count"] = 0
     return out
+
+
+_DETAIL_CAP = 400
+_ENGINE_BLOCK_CAP = 200
+
+
+def extract_failure_details(stdout: str, stderr: str = "") -> dict[str, str]:
+    """SEE-1717 §SPEC-015（GQT-001）：失败测试名 → 有界诊断 detail。
+
+    组成：正文段该测试名下的 `[Failed]:` 断言消息（含 `at line N` 与
+    `Unexpected Errors` 的 `[N] <engine…>` 续行）+ 引擎 stderr 中
+    backtrace 首帧归属到该测试名的 `ERROR:` 块首行。总长截 400 字。
+    stdout 为空 / 无归属 → 空表。"""
+    details = _body_failure_lines(stdout)
+    for name, err in _engine_error_lines(stderr or "").items():
+        details.setdefault(name, []).append(err)
+    return {k: _cap_detail("\n".join(v)) for k, v in details.items() if v}
+
+
+def _body_failure_lines(stdout: str) -> dict[str, list[str]]:
+    """正文段（Run Summary 前）逐测试名收集 `[Failed]` / `at line` /
+    `[N] <engine…>` 明细行。"""
+    details: dict[str, list[str]] = {}
+    current: str | None = None
+    for raw in (stdout or "").splitlines():
+        line = strip_ansi(raw).replace("\r", "").rstrip()
+        stripped = line.strip()
+        if "Run Summary" in stripped:
+            break
+        if stripped.startswith("res://") and ".gd" in stripped:
+            current = None
+            continue
+        if stripped.startswith("* ") and stripped[2:].strip():
+            current = stripped[2:].strip()
+            details.setdefault(current, [])
+            continue
+        if current is None or not stripped:
+            continue
+        low = stripped.lower()
+        if low.startswith("[failed]") or stripped.startswith("at line") \
+                or low.startswith("[") and "] <" in stripped:
+            details[current].append(stripped)
+    return details
+
+
+def _cap_detail(text: str) -> str:
+    return text if len(text) <= _DETAIL_CAP else text[:_DETAIL_CAP - 3] + "…"
+
+
+def _engine_error_lines(stderr: str) -> dict[str, str]:
+    """引擎 stderr 的 `ERROR:` 块 → {backtrace 首帧测试名: 块首行}（有界）。
+    无 backtrace 归属的块丢弃（不归属的引擎噪声不强行挂在某个测试上）。"""
+    import re as _re
+
+    out: dict[str, list[str]] = {}
+    current_line: str | None = None
+    current_test: str | None = None
+    for raw in stderr.splitlines():
+        line = strip_ansi(raw).replace("\r", "").strip()
+        if line.startswith("ERROR:"):
+            if current_line is not None and current_test:
+                out.setdefault(current_test, []).append(current_line)
+            current_line = line
+            current_test = None
+            continue
+        if current_line is not None and not current_test:
+            m = _re.match(r"\[0\]\s+(\S+)\s+\(", line)
+            if m:
+                current_test = m.group(1)
+    if current_line is not None and current_test:
+        out.setdefault(current_test, []).append(current_line)
+    return {k: _cap_detail(" | ".join(v)[:_ENGINE_BLOCK_CAP])
+            for k, v in out.items()}

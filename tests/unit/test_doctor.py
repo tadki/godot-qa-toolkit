@@ -406,7 +406,7 @@ class TestStandaloneInstallMode:
     def test_env_override_points_doctor_at_standalone_checkout(self, tmp_path, monkeypatch):
         from godot_qa_toolkit import doctor
         checkout = tmp_path / "tools" / "godot-qa-toolkit"
-        checkout.mkdir(parents=True)
+        _as_gqt_checkout(checkout)
         monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(checkout))
         monkeypatch.setattr(doctor, "resolve_editable_location", lambda: str(checkout))
         ok, detail = doctor.check_install(cwd=tmp_path)
@@ -417,7 +417,7 @@ class TestStandaloneInstallMode:
     def test_env_override_with_mismatched_editable_reports_mismatch(self, tmp_path, monkeypatch):
         from godot_qa_toolkit import doctor
         checkout = tmp_path / "tools" / "godot-qa-toolkit"
-        checkout.mkdir(parents=True)
+        _as_gqt_checkout(checkout)
         stale = tmp_path / "old-worktree" / "qa-toolkit"
         stale.mkdir(parents=True)
         monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(checkout))
@@ -441,9 +441,20 @@ class TestStandaloneInstallMode:
         walkup_root = tmp_path / "wt" / "KingOfLikes-Godot" / ".dev" / "qa-toolkit"
         walkup_root.mkdir(parents=True)
         env_root = tmp_path / "tools" / "gqt"
-        env_root.mkdir(parents=True)
+        _as_gqt_checkout(env_root)
         monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(env_root))
         assert doctor.locate_toolkit_root(walkup_root / "src") == env_root
+
+
+def _as_gqt_checkout(path: Path) -> Path:
+    """gqt 形态夹具（SEE-1668 §SPEC-002）：pyproject.toml +
+    src/godot_qa_toolkit/——GQT_TOOLKIT_ROOT 指向的目录必须是真实
+    gqt 检出形态，不再拿空目录充当检出。"""
+    path.mkdir(parents=True)
+    (path / "pyproject.toml").write_text("[project]\n")
+    (path / "src" / "godot_qa_toolkit").mkdir(parents=True)
+    (path / "src" / "godot_qa_toolkit" / "__init__.py").write_text("")
+    return path
 
 
 class TestStandaloneInstallModeHardening:
@@ -480,7 +491,7 @@ class TestStandaloneInstallModeHardening:
         # （mutation: resolve()→absolute() 或 ==→字符串比较会被杀死）。
         from godot_qa_toolkit import doctor
         root = tmp_path / "wt" / "tools" / "godot-qa-toolkit"
-        root.mkdir(parents=True)
+        _as_gqt_checkout(root)
         for odd_form in (f"{root}/", f"{root}/src/.."):
             monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(root))
             monkeypatch.setattr(doctor, "resolve_editable_location",
@@ -495,7 +506,7 @@ class TestStandaloneInstallModeHardening:
         # （修复指引的机器判据；仅断言 status/toolkit_root 不够）。
         from godot_qa_toolkit import doctor
         checkout = tmp_path / "tools" / "godot-qa-toolkit"
-        checkout.mkdir(parents=True)
+        _as_gqt_checkout(checkout)
         stale = tmp_path / "old-worktree" / "qa-toolkit"
         stale.mkdir(parents=True)
         monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(checkout))

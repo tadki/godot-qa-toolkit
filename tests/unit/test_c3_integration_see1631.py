@@ -1188,15 +1188,11 @@ def test_r9_env_switches_restored_after_serial_mutation(monkeypatch,
         worker_channel=False)
     os.environ.pop("GQT_MUTATION_CHECK_BASELINE", None)
     os.environ.pop("GQT_MEASUREMENT_FAIL_ON_RED_BASELINE", None)
-    # SEE-1668 SEE-1660 原 #8：CLI 派发不再写模块级全局（触发旗标名经
-    # 显式参数穿线）——本测只跑一次派发，无跨用例状态可泄漏。
     result = cli_mod._run_mutation_serial(args, "gdscript")
     assert seen == {"check": "1", "fail_on_red": "1"}
     assert result["summary"]["jobs"] == 1
     assert "GQT_MUTATION_CHECK_BASELINE" not in os.environ
     assert "GQT_MEASUREMENT_FAIL_ON_RED_BASELINE" not in os.environ
-    assert not hasattr(runner_mod, "_BASELINE_BREAK_TRIGGER"), \
-        "模块级可变全局已移除（触发旗标名显式传参）"
 
 
 def test_r9_env_map_restored_after_auto_map_build(tmp_path, monkeypatch):

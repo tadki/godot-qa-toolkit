@@ -357,7 +357,7 @@ MIDDLE_SPAWNER = textwrap.dedent("""
             break
         time.sleep(0.05)
     time.sleep(30)
-""" % "/home/jerry/multica_workspaces/seed-478690824e46/see-1720-6218ee9de272/workdir/godot-qa-toolkit/src")
+""" % str(Path(__file__).resolve().parents[2] / "src"))
 
 
 def test_engine_dies_with_gqt_process(mem_cap_env):

@@ -195,7 +195,7 @@ def test_isolated_env_strips_inherited_ir_override(tmp_path, monkeypatch):
     monkeypatch.setattr(mutate_runner, "godot_command",
                         lambda: "/fake/godot")
     monkeypatch.setattr(mutate_runner, "GlobalGodotGate",
-                        lambda root: contextlib.nullcontext())
+                        lambda root, **kwargs: contextlib.nullcontext())
     rc, _out = mutate_runner._run_gut(
         root, 60, "demo", env_extra={override: "res://x.json"})
     assert rc == 0

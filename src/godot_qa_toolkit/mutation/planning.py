@@ -261,8 +261,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
             reuse = None
             if getattr(ctx.get("plan"), "reused", None) \
                     and ctx.get("store2") is not None:
-                reuse = reuse_disclosure_from_plan(
-                    ctx["plan"], ctx["store2"].load_entries())
+                reuse = reuse_disclosure_from_plan(ctx["plan"])
             return [], None, _x("_settled_all_uncovered")(
                 f, [_mutant_record(
                     m, "uncovered",
@@ -284,7 +283,6 @@ def _plan_make_ctx(plan, executed_list, untouched, header_hash, scope_hashes,
                    store2, src, mutants, uncovered_mutants, selection_meta,
                    select_mode, jobs, prefilter_disclosures,
                    equivalent_pruned=None, requested_jobs: int | None = None,
-                   jobs_cap: int | None = None,
                    budget_truncated: bool = False,
                    total_sites: int | None = None) -> dict:
     """v2ctx 组装（差分收尾注入与合并层的共享上下文）。"""
@@ -295,11 +293,10 @@ def _plan_make_ctx(plan, executed_list, untouched, header_hash, scope_hashes,
         "uncovered": uncovered_mutants, "test_selection": selection_meta,
         "selection_mode": select_mode,
         # SEE-1717 §SPEC-012：requested_jobs = 用户显式请求值（钳制前），
-        # effective_jobs = 钳后生效值；cap 随 ctx 供披露层判定 jobs_cap。
+        # effective_jobs = 钳后生效值。
         "requested_jobs": requested_jobs if requested_jobs is not None
         else jobs,
         "effective_jobs": jobs,
-        "jobs_cap": jobs_cap,
         "coverage_prefilter_source": prefilter_disclosures.get(
             "coverage_prefilter"),
         # SEE-1615 §SPEC-PERF2：等价剪枝披露（父层合并层注入 summary）
@@ -363,12 +360,9 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                       baseline_break_trigger: str =
                       DEFAULT_BASELINE_DIRTY_TRIGGER,
                       kill_bail: bool | None = None,
-                      requested_jobs: int | None = None,
-                      jobs_cap: int | None = None):
+                      requested_jobs: int | None = None):
     """单文件规划（收集→差分→prefilter→budget→分片）。
-    HB-1（SEE-1668）：触发旗标名随零执行串行收尾路径透传（不回退缺省）。
-    SEE-1717 §SPEC-012：requested_jobs/jobs_cap 随规划上下文透传（并发
-    披露单源）。"""
+    HB-1（SEE-1668）：触发旗标名随零执行串行收尾路径透传（不回退缺省）。"""
     clock = clock or StageClock()
     src, collected, raw_total, settled = _plan_collect(f)
     if settled is not None:
@@ -389,7 +383,7 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
     if not executed_list:
         reuse = None
         if getattr(plan, "reused", None):
-            reuse = reuse_disclosure_from_plan(plan, store2.load_entries())
+            reuse = reuse_disclosure_from_plan(plan)
         return [], None, _plan_serial_finish(
             f, project_root, budget, timeout_s, glob, binary_kind,
             timeout_factor, mutate_all, baseline, run_id, reuse_coverage,
@@ -408,7 +402,6 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                          jobs, prefilter_disclosures,
                          equivalent_pruned=equivalent_pruned,
                          requested_jobs=requested_jobs,
-                         jobs_cap=jobs_cap,
                          budget_truncated=budget_truncated,
                          total_sites=raw_total)
     return _plan_dispatch(f, project_root, select_mode, glob, binary_kind,

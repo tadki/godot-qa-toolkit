@@ -24,10 +24,10 @@ from .stagetiming import StageClock
 __all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
 
 
-def reuse_disclosure_from_plan(plan, entries: dict) -> dict:
+def reuse_disclosure_from_plan(plan) -> dict:
     """SEE-1717 §SPEC-014：差分复用被评估时的恒在场披露键——
     resumed / diff_skipped / killed_by_certificates（含缺证书计数）。
-    entries 为文件级 store 条目（killed_by 证书来源，与实时通道同口径）。"""
+    证书取自 plan.reused 条目自身（与实时通道同口径）。"""
     certs = []
     omitted = 0
     for sid, entry in (plan.reused or {}).items():

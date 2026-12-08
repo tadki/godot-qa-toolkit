@@ -13,7 +13,7 @@ from godot_qa_toolkit.mutation import testscan
 
 def test_cap_clamp_discloses_requested_and_reason():
     out = testscan.concurrency_disclosure(
-        "line", groups=6, jobs=8, slices=12, requested_jobs=16, cap=8)
+        "line", groups=6, jobs=8, slices=12, requested_jobs=16)
     assert out.get("requested_jobs") == 16
     assert out.get("jobs_limit_reason") == "jobs_cap"
     # 有效并发披露不变（真实并发面由 chunk_slices 承载）
@@ -63,7 +63,6 @@ def test_inject_selection_block_threads_requested_jobs():
         "effective_jobs": 8,
         "chunk_slices": 12,
         "test_selection": {"source": "runtime_mapping"},
-        "jobs_cap": 8,
     }
     executor._inject_selection_block(r["summary"], ctx)
     s = r["summary"]

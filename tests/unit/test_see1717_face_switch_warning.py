@@ -3,6 +3,9 @@
 显式 `--tests` 窄于目标位点的归因测试面时，selection meta 携带
 `explicit_tests_narrower` 精简警示并由调用方打一行 stderr；覆盖全部归因
 测试面时不警示；不扩大用户的显式选择。
+
+H-1（Leader 复核）：地图身份是 `script.gd::test` 测试身份——夹具必须用
+真实身份形态，归一面按 `::` 截到脚本路径后再与选中面同口径求差。
 """
 
 from __future__ import annotations
@@ -15,10 +18,13 @@ from godot_qa_toolkit.mutation.runhelp import _resolve_auto_glob
 
 
 def _write_map(root: Path, rel: str, lines_to_tests: dict) -> None:
-    """lines_to_tests: {行号: [脚本相对路径（不含 res:// 与 .gd 后缀）]}。"""
+    """lines_to_tests: {行号: [测试脚本相对路径（不含 res:// 与 .gd）]}。
+
+    身份形态与真实地图一致：`res://<脚本路径>.gd::<测试名>`。"""
     cache = root / ".qa-cache"
     cache.mkdir(parents=True, exist_ok=True)
-    l2t = {str(ln): [f"res://tests/unit/{t}.gd" for t in tests]
+    l2t = {str(ln): [f"res://tests/unit/{t}.gd::test_{t.split('/')[-1]}"
+                     for t in tests]
            for ln, tests in lines_to_tests.items()}
     doc = {
         "schema_version": "test-attribution/7",
@@ -47,7 +53,8 @@ def _project(tmp_path: Path) -> Path:
 
 def test_narrower_explicit_face_sets_warning(tmp_path, capsys):
     root = _project(tmp_path)
-    _write_map(root, "utils/tiny.gd", {12: ["keeper/test_a", "excluded/test_b"]})
+    _write_map(root, "utils/tiny.gd",
+               {12: ["keeper/test_a", "excluded/test_b"]})
     meta = {"source": "explicit_tests", "tests": [], "zero_ref": False,
             "mapping": None, "ambiguous_names": []}
     glob, meta = _resolve_auto_glob(
@@ -64,8 +71,10 @@ def test_narrower_explicit_face_sets_warning(tmp_path, capsys):
 
 
 def test_full_coverage_explicit_face_warns_nothing(tmp_path, capsys):
+    """H-1 判据：显式面覆盖全部归因脚本（真实身份形态）→ 不警示、零键。"""
     root = _project(tmp_path)
-    _write_map(root, "utils/tiny.gd", {12: ["keeper/test_a", "excluded/test_b"]})
+    _write_map(root, "utils/tiny.gd",
+               {12: ["keeper/test_a", "excluded/test_b"]})
     meta = {"source": "explicit_tests", "tests": [], "zero_ref": False,
             "mapping": None, "ambiguous_names": []}
     _resolve_auto_glob("res://tests/unit", "res://utils/tiny.gd", str(root),

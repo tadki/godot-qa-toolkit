@@ -80,7 +80,7 @@ def test_plan_serial_finish_injects_reuse_keys():
     entries = {"k1": {"verdict": "killed",
                       "killed_by": [{"test_name": "t"}]},
                "k2": {"verdict": "killed", "killed_by": None}}
-    disc = planning.reuse_disclosure_from_plan(plan, entries)
+    disc = planning.reuse_disclosure_from_plan(plan)
     assert disc["resumed"] == 2
     assert sorted(disc["diff_skipped"]) == ["k1", "k2"]
     assert disc["killed_by_certificates"] == [

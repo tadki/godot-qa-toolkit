@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from godot_qa_toolkit.mutation import runner
 from godot_qa_toolkit.mutation.reporting import _mutation_report
@@ -87,3 +88,53 @@ def test_classify_intolerance_writes_draft_file(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "{" not in err, "declaration draft must not be inlined in stderr"
     assert str(draft_path) in err
+
+
+# ── M-1（Leader 复核）：首次触达项目中断不污染 git 状态 ────────────
+
+def _git_init_project(tmp_path: Path) -> Path:
+    import subprocess
+    root = tmp_path / "proj"
+    (root / "addons" / "gut").mkdir(parents=True)
+    (root / "project.godot").write_text(
+        'config_version=5\n[application]\nconfig/name="see1717-m1"\n')
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-qm", "base"],
+                   check=True)
+    return root
+
+
+def _git_porcelain(root: Path) -> str:
+    import subprocess
+    return subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
+                          capture_output=True, text=True).stdout
+
+
+def test_arms_draft_on_first_touch_keeps_git_clean(tmp_path):
+    import subprocess
+
+    root = _git_init_project(tmp_path)
+    pairs = {("res://tests/unit/a.gd", "test_x")}
+    arms._classify_suspected_intolerance(
+        pairs, draft_path=root / ".qa-cache" / "gqt-intolerance-draft.json")
+    assert (root / ".qa-cache" / "gqt-intolerance-draft.json").is_file()
+    assert (root / ".qa-cache" / ".gitignore").read_text() == "*\n"
+    assert _git_porcelain(root) == ""
+
+
+def test_refresh_draft_persist_on_first_touch_keeps_git_clean(tmp_path):
+    from godot_qa_toolkit.mutation.truth_select import (
+        _persist_intolerance_draft)
+
+    root = _git_init_project(tmp_path)
+    after = {"arms": {"gut_full": {"test_failures": {"new_pairs": [
+        "res://tests/unit/a.gd::test_x",
+        "res://tests/unit/b.gd::test_y",
+    ]}}}}
+    dp = _persist_intolerance_draft(str(root), after)
+    assert dp is not None and Path(dp).is_file()
+    doc = json.loads(Path(dp).read_text(encoding="utf-8"))
+    assert isinstance(doc.get("tests"), list) and len(doc["tests"]) == 2
+    assert (root / ".qa-cache" / ".gitignore").read_text() == "*\n"
+    assert _git_porcelain(root) == ""

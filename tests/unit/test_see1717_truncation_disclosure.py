@@ -76,3 +76,27 @@ def test_budget_on_retry_truncation_flag_surfaces(tmp_path):
     executed_full, _ = diffengine.budget_on_retry(retry, 50)
     assert len(executed_full) == 5
     assert diffengine.budget_truncation_flag(len(retry), 50) is False
+
+
+def test_real_run_truncation_summary_carries_executed():
+    """M-2（Leader 复核）：正式跑无 manifest 首跑（差分不披露）时，截断
+    summary 仍须同场 budget_truncated / total_sites / executed。"""
+    from types import SimpleNamespace
+
+    from godot_qa_toolkit.mutation import executor
+
+    plan = SimpleNamespace(diff_active=False, reused={}, executed=[],
+                           mutate_all=False)
+    header, spans, mutants, scopes = _mutants_for(SRC, "trunc-real.gd")
+    ctx = {
+        "plan": plan, "executed": list(mutants[:2]), "untouched": [],
+        "header_hash": "h", "scope_hashes": {}, "store2": None,
+        "src": SRC, "mutants": [], "uncovered": [], "test_selection": None,
+        "selection_mode": "line", "requested_jobs": None,
+        "budget_truncated": True, "total_sites": 133,
+    }
+    s: dict = {"file": "x.gd"}
+    executor._inject_selection_block(s, ctx)
+    assert s.get("budget_truncated") is True
+    assert s.get("total_sites") == 133
+    assert s.get("executed") == 2

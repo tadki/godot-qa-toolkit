@@ -213,6 +213,24 @@ def _exec_prep_results(path, project_root, original_src, mutants, executed_list,
     return results, invalid_count
 
 
+def _reuse_presence_disclosure(disclosures: "dict | None",
+                               reused: dict) -> "dict | None":
+    """SEE-1717 §SPEC-014：差分被评估时 resumed / killed_by_certificates
+    恒在场（零复用 = 0/空列）；缺证书复用条数一并披露。返回需要并入
+    disclosures 的增量片；未被评估返回 None。"""
+    if not ((disclosures or {}).get("diff_skipped") is not None):
+        return None
+    out: dict = {"resumed": len(reused) if reused else 0}
+    certs = [{"id": sid, "killed_by": e.get("killed_by")}
+             for sid, e in (reused or {}).items()
+             if isinstance(e, dict) and e.get("killed_by") is not None]
+    out["killed_by_certificates"] = certs
+    omitted = len(reused or {}) - len(certs)
+    if omitted:
+        out["killed_cert_omitted"] = omitted
+    return out
+
+
 def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
                    store2, timing_store, baseline_reused, baseline_elapsed,
                    timing_meta, reused, invalid_count, budget, scoped,
@@ -234,17 +252,10 @@ def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
                           timing_meta)
     # SEE-1717 §SPEC-014：差分复用被评估（diff_skipped 在场）时 resumed
     # 恒在场——零复用形态不再缺席；killed 证书随复用条目一并入披露。
-    diff_evaluated = bool((disclosures or {}).get("diff_skipped") is not None)
-    if diff_evaluated:
-        disclosures.setdefault("resumed", len(reused) if reused else 0)
-        if "killed_by_certificates" not in disclosures:
-            certs = [{"id": sid, "killed_by": e.get("killed_by")}
-                     for sid, e in (reused or {}).items()
-                     if isinstance(e, dict) and e.get("killed_by") is not None]
-            disclosures["killed_by_certificates"] = certs
-            omitted = len(reused or {}) - len(certs)
-            if omitted:
-                disclosures["killed_cert_omitted"] = omitted
+    presence = _reuse_presence_disclosure(disclosures, reused)
+    if presence is not None:
+        disclosures.update(presence)
+    diff_evaluated = presence is not None
     return _mutation_report(str(path), *_tally(results), invalid_count,
                             budget, results, scoped, baseline_reused,
                             timing_meta,

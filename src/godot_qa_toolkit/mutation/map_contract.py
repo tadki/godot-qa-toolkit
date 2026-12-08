@@ -387,10 +387,11 @@ def refresh(project_root: str, files: "list[str] | None" = None,
 
     budget_s, budget_source = resolve_renew_budget_s(
         timeout_s, explicit=renew_budget_s)
-    lock_wait_s, _lock_wait_source = resolve_map_lock_wait_s(timeout_s)
+    lock_wait_s, lock_wait_source = resolve_map_lock_wait_s(timeout_s)
     lock_path = map_path(Path(root)) or str(
         Path(root) / ".qa-cache" / "attribution-map.json")
-    with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s):
+    with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s,
+                       wait_source=lock_wait_source):
         return _refresh_locked(root, files, timeout_s,
                                renew_budget_s=budget_s,
                                renew_budget_source=budget_source)

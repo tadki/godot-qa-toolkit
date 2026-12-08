@@ -92,7 +92,8 @@ class MutationSelectionError(SelectionError):
 _REFRESH_LOCK_DEPTH: "dict[tuple[str, int], int]" = {}
 
 
-def _refresh_lock(path: str, wait_timeout_s: "float | None" = None):
+def _refresh_lock(path: str, wait_timeout_s: "float | None" = None,
+                  wait_source: str = ""):
     """映射刷新串行化：同目录 `<map>.lock` 上的 flock（进程死自动释放）。
 
     C3-R14：进程内可重入——refresh 全程持锁后，其续新腿（ensure_map 的
@@ -138,7 +139,7 @@ def _refresh_lock(path: str, wait_timeout_s: "float | None" = None):
             if wait_timeout_s is None:
                 fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
             else:
-                _flock_with_deadline(lf, wait_timeout_s)
+                _flock_with_deadline(lf, wait_timeout_s, wait_source)
             _REFRESH_LOCK_DEPTH[key] = 1
             yield True
         finally:
@@ -150,7 +151,8 @@ def _refresh_lock(path: str, wait_timeout_s: "float | None" = None):
     return _cm()
 
 
-def _flock_with_deadline(lf, wait_timeout_s: float) -> None:
+def _flock_with_deadline(lf, wait_timeout_s: float,
+                         wait_source: str = "") -> None:
     """LOCK_EX 的有界等待：LOCK_NB 轮询（间隔与槽位闸一致），超限具名
     MapLockWaitTimeoutError（fd 由调用方 finally 关闭）。"""
     deadline = time.monotonic() + wait_timeout_s
@@ -165,7 +167,9 @@ def _flock_with_deadline(lf, wait_timeout_s: float) -> None:
                     f"{lf.name} — another renewal holds the lock "
                     f"(named failure, never proceeding without the lock)",
                     cap_s=wait_timeout_s,
-                    source=f"parameter wait_timeout_s={wait_timeout_s}") \
+                    # L-1：来源如实透传（推导值不得谎报为显式参数）
+                    source=wait_source
+                    or f"parameter wait_timeout_s={wait_timeout_s}") \
                     from None
             time.sleep(0.05)
 
@@ -591,8 +595,10 @@ def _ensure_map_locked(root, files, timeout_s, force):
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     _ensure_map_dir_self_ignored(out)
     t0 = time.monotonic()
-    with _refresh_lock(out, wait_timeout_s=resolve_map_lock_wait_s(
-            timeout_s if timeout_s else 600)[0]):
+    _lock_wait, _lock_src = resolve_map_lock_wait_s(
+        timeout_s if timeout_s else 600)
+    with _refresh_lock(out, wait_timeout_s=_lock_wait,
+                       wait_source=_lock_src):
         existing, reason = (None, "forced_rebuild") if force else \
             _default_map_reuse(map_path(root))
         if existing and not force:
@@ -661,8 +667,10 @@ def _auto_increment(project_root: str, path: str, doc: dict,
     MutationSelectionError（不静默交付，fail-loud 拒跑）。"""
     root = str(Path(project_root).resolve())
     t0 = time.monotonic()
-    with _refresh_lock(path, wait_timeout_s=resolve_map_lock_wait_s(
-            timeout_s if timeout_s else 600)[0]):
+    _lock_wait, _lock_src = resolve_map_lock_wait_s(
+        timeout_s if timeout_s else 600)
+    with _refresh_lock(path, wait_timeout_s=_lock_wait,
+                       wait_source=_lock_src):
         current = load_map(path)            # 锁内重读（并发写者可能已更新）
         # §SPEC-032/D1 锁内新鲜度复检：并发对端已把 map 刷到新鲜 → 直接
         # 合并返回（后到者不重复增量腿——多余增量腿消除）

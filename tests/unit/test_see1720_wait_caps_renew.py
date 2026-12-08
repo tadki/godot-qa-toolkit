@@ -73,6 +73,23 @@ def test_map_lock_wait_derivation_dynamic():
         monkey.undo()
 
 
+def test_map_lock_timeout_carries_real_source(tmp_path):
+    """L-1：超限异常的 source 如实透传（推导值不得谎报为显式参数）。"""
+    lock_path = tmp_path / "m.json.lock"
+    holder = _hold_flock(lock_path)
+    try:
+        with pytest.raises(truth_select.MapLockWaitTimeoutError) as ei:
+            with truth_select._refresh_lock(str(tmp_path / "m.json"),
+                                            wait_timeout_s=0.3,
+                                            wait_source="derived: max(60, 4×timeout_s=600)"):
+                pass
+        assert "derived" in ei.value.source
+        assert "parameter" not in ei.value.source
+    finally:
+        holder.kill()
+        holder.wait(timeout=5)
+
+
 def test_map_lock_no_wait_keeps_blocking_contract(tmp_path):
     """``wait_timeout_s=None`` 保持既有无限等待语义（锁空闲时即刻取得）。"""
     with truth_select._refresh_lock(str(tmp_path / "map.json")):

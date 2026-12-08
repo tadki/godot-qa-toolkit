@@ -2593,7 +2593,11 @@ def build_parser() -> argparse.ArgumentParser:
                      help="opt-in: write ir/generated into the project (contract §6 "
                           "whitelist dirs; omitted = dry compile, summary only)")
     acc.add_argument("--no-clean", action="store_true",
-                     help="keep existing generated artifacts instead of clean-then-generate")
+                     help="keep existing generated artifacts (skip the "
+                          "default cleanup, which removes only tool-owned "
+                          "top-level gherkin artifacts — gherkin/ir + "
+                          "gherkin/generated items gqt can attribute to "
+                          "itself)")
     acc.add_argument("--keys", default=None,
                      help="comma-separated feature keys — compile the selected set into a "
                           "private suite dir (dir = selection set); pairs with --out-dir, or "

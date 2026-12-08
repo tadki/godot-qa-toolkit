@@ -437,21 +437,37 @@ def _new_pairs_after_absorption(arm_fail_pairs: set, declared_scoped: set,
     return {p for p in arm_fail_pairs if not _covered(p)}
 
 
-def _classify_suspected_intolerance(new_pairs: set) -> set:
+def _classify_suspected_intolerance(new_pairs: set,
+                                    draft_path: "Path | str | None" = None
+                                    ) -> set:
     """SEE-1623 H5：懒基线实测证明「未插桩通过、插桩失败」的失败 → 疑似
     插桩不耐受车道（自 _lazy_baseline_merge 原样搬移）。身份规范化复用
     M8 单一出处 canonical_failure_pairs（同一失败的双形态只保留归因形态，
-    车道计数不翻倍），并随 stderr 披露 --intolerant-tests 声明草稿。"""
+    车道计数不翻倍）。
+    SEE-1717 §SPEC-017：声明草稿走证据文件（draft_path），stderr 只留
+    精简一行（不再内联 JSON）。"""
     from .orchestrator import canonical_failure_pairs
 
     suspected = canonical_failure_pairs(new_pairs)
     draft = _suspected_draft(suspected)
-    print(f"measure: {len(suspected)} failing pair(s) classified "
-          f"suspected_instrumentation_intolerance (pass "
-          f"uninstrumented baseline, fail instrumented) — routed "
-          f"out of new_failures; declaration draft for "
-          f"--intolerant-tests: {json.dumps(draft, ensure_ascii=False)}",
-          file=sys.stderr)
+    if draft_path is not None:
+        draft_path = Path(draft_path)
+        draft_path.parent.mkdir(parents=True, exist_ok=True)
+        draft_path.write_text(
+            json.dumps({"tests": draft, "coverage_limitations": []},
+                       ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"measure: {len(suspected)} failing pair(s) classified "
+              f"suspected_instrumentation_intolerance (pass "
+              f"uninstrumented baseline, fail instrumented) — routed "
+              f"out of new_failures; declaration draft written to "
+              f"{draft_path} — rerun with --intolerant-tests {draft_path}",
+              file=sys.stderr)
+    else:
+        print(f"measure: {len(suspected)} failing pair(s) classified "
+              f"suspected_instrumentation_intolerance (pass "
+              f"uninstrumented baseline, fail instrumented) — routed "
+              f"out of new_failures",
+              file=sys.stderr)
     return suspected
 
 
@@ -497,7 +513,9 @@ def _lazy_baseline_merge(name: str, root: Path, recipe: dict,
               f"({baseline_meta['wall_s']}s) — only NEW failures "
               f"gate the arm", file=sys.stderr)
         if new_pairs:
-            suspected = _classify_suspected_intolerance(new_pairs)
+            suspected = _classify_suspected_intolerance(
+                new_pairs,
+                draft_path=root / ".qa-cache" / "gqt-intolerance-draft.json")
             new_pairs = set()
     return effective_baseline, baseline_meta, new_pairs, suspected
 

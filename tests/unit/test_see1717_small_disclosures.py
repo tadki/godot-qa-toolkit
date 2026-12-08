@@ -1,0 +1,89 @@
+"""SEE-1717 §SPEC-017 — 三项小披露（GQT-012/014/015）。
+
+1. 显式 `--timeout` 低于默认值 → 一行 stderr 提示 + summary 标记；
+2. `invalid_by_kind` 聚合且合计等于 `invalid_mutants`；
+3. 插桩不耐受中断文案首行精简、声明草稿不内联在 stderr（走证据文件）。
+"""
+
+from __future__ import annotations
+
+import json
+
+from godot_qa_toolkit.mutation import runner
+from godot_qa_toolkit.mutation.reporting import _mutation_report
+from godot_qa_toolkit.mutation.truth_select import _intolerance_draft_annex
+from godot_qa_toolkit.measurement import arms
+
+
+# ── 1. timeout 低于默认 ─────────────────────────────────────
+
+def test_timeout_below_default_flag_and_stderr(capsys):
+    assert runner.timeout_below_default_disclosure(3, 600) is True
+    runner.warn_timeout_below_default(3, 600)
+    err = capsys.readouterr().err
+    assert "--timeout 3" in err and "600" in err
+
+
+def test_timeout_at_default_is_silent(capsys):
+    assert runner.timeout_below_default_disclosure(600, 600) is False
+    assert runner.timeout_below_default_disclosure(900, 600) is False
+    runner.warn_timeout_below_default(600, 600)
+    assert capsys.readouterr().err == ""
+
+
+# ── 2. invalid_by_kind 聚合 ────────────────────────────────
+
+def _result(verdict: str, kind: str) -> dict:
+    return {"file": "x.gd", "line": 3, "column": 1, "kind": kind,
+            "operator": "+", "original": "+", "mutated": "-",
+            "verdict": verdict, "reason": "r", "id": "x#f#1"}
+
+
+def test_invalid_by_kind_aggregates_and_sums():
+    results = [_result("invalid_mutant", "AOR"),
+               _result("invalid_mutant", "AOR"),
+               _result("invalid_mutant", "ROR"),
+               _result("killed", "AOR")]
+    rep = _mutation_report(
+        "x.gd", killed=1, survived=0, timeout_count=0, run_error_count=0,
+        suspect_count=0, invalid_count=3, budget=50, results=results)
+    s = rep["summary"]
+    assert s.get("invalid_by_kind") == {"AOR": 2, "ROR": 1}
+    assert sum(s["invalid_by_kind"].values()) == s["invalid_mutants"] == 3
+
+
+def test_no_invalid_mutants_no_key():
+    results = [_result("killed", "AOR")]
+    rep = _mutation_report(
+        "x.gd", killed=1, survived=0, timeout_count=0, run_error_count=0,
+        suspect_count=0, invalid_count=0, budget=50, results=results)
+    assert "invalid_by_kind" not in rep["summary"]
+
+
+# ── 3. 插桩不耐受文案精简 ──────────────────────────────────
+
+PAIRS = ["res://tests/unit/a.gd::test_x", "res://tests/unit/b.gd::test_y"]
+
+
+def test_intolerance_annex_concise_no_inline_json():
+    msg = _intolerance_draft_annex(PAIRS)
+    assert "{" not in msg, "declaration draft must not be inlined"
+    assert '"tests"' not in msg
+    assert "suspected_instrumentation_intolerance" in msg
+    assert "declaration draft: not inlined" in msg
+    assert len(msg) < 800
+
+
+def test_classify_intolerance_writes_draft_file(tmp_path, capsys):
+    draft_path = tmp_path / "gqt-intolerance-draft.json"
+    pairs = {("res://tests/unit/a.gd", "test_x"),
+             ("res://tests/unit/b.gd", "test_y")}
+    out = arms._classify_suspected_intolerance(pairs, draft_path=draft_path)
+    assert out == pairs
+    assert draft_path.is_file()
+    doc = json.loads(draft_path.read_text(encoding="utf-8"))
+    assert isinstance(doc, dict) and isinstance(doc.get("tests"), list)
+    assert all("name" in t for t in doc["tests"])
+    err = capsys.readouterr().err
+    assert "{" not in err, "declaration draft must not be inlined in stderr"
+    assert str(draft_path) in err

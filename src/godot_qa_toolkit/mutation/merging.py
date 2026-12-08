@@ -220,6 +220,9 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
     passthrough_keys = _PASSTHROUGH_KEYS
     per_file: dict[str, dict] = {}
     resumed_present = any("resumed" in cr["summary"] for cr in chunk_results)
+    timeout_lowered = any(
+        isinstance(c.get("timeout_s"), int) and c["timeout_s"] < 600
+        for c in chunks)
     for chunk, cr in zip(chunks, chunk_results):
         agg = per_file.setdefault(chunk["file"], _new_file_agg(chunk["file"]))
         _accumulate_chunk(agg, cr, passthrough_keys)
@@ -228,7 +231,8 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
             agg["total_sites"] = chunk.get("total_sites")
         if agg.get("attention") is None:
             agg["attention"] = chunk.get("attention")
-    results = [_file_summary(agg, passthrough_keys, resumed_present, jobs)
+    results = [_file_summary(agg, passthrough_keys, resumed_present, jobs,
+                             timeout_lowered=timeout_lowered)
                for agg in per_file.values()]
     # C3-R29（D7）：顶层 failures 跨文件同因去重（基线为跨文件共享面，
     # 多文件同批中止的 reason 逐字相同——重复条目零信息量）。
@@ -274,7 +278,8 @@ def _see1550_disclosures(agg: dict) -> dict:
 
 
 def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
-                  resumed_present: bool, jobs: int) -> dict:
+                  resumed_present: bool, jobs: int,
+                  timeout_lowered: bool = False) -> dict:
     """聚合态 → 单文件 result（summary 形态唯一出处，<800/复杂度纪律拆分）。
 
     返修（Atlas Code Review MEDIUM-1）：jobs 反映真实有效并发
@@ -308,6 +313,8 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         **({"resumed": agg["resumed"]} if resumed_present else {}),
         **({"killed_cert_omitted": agg["killed_cert_omitted"]}
            if agg["killed_cert_omitted"] else {}),
+        # SEE-1717 §SPEC-017：显式低超时标记（分片超时参数 <600 默认）。
+        **({"timeout_below_default": True} if timeout_lowered else {}),
         "stage_timings": {k: round(v, 3)
                           for k, v in sorted(agg["stage_timings"].items())},
         "rss_peak_mb": round(agg["rss_peak_mb"], 1),

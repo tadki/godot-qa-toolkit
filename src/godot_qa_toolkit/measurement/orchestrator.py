@@ -237,7 +237,13 @@ def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
     cache_hits = 0
     cache_misses = 0
     causal_sites: list[dict] = []
+    from ..gutexec.engine import enforce_renewal_budget
     for path_str in target_files:
+        # R-BUG-8（SEE-1668 §SPEC-003）：全程预算窗内插桩制备逐文件收口
+        # ——到期不再开始下一个目标文件的制备（非引擎重段同样受预算
+        # 约束，否则 --timeout 小值时 60s+ 都耗在插桩段）；未登记预算时
+        # 零变化。
+        enforce_renewal_budget("instrument prepare of next target file")
         p = Path(path_str)
         if not p.is_file():
             unmeasured.append({"file": path_str, "reason": "target_missing"})

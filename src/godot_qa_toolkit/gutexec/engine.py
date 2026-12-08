@@ -35,7 +35,6 @@ subprocess、_BINARY_KIND_CACHE、wslpath_win 等）落在同一字典上，逐�
 from __future__ import annotations
 
 import atexit
-import contextvars
 import os
 import re
 import shutil
@@ -51,15 +50,17 @@ from ._launch_ledger import end as _g6_end
 
 
 # ── R-BUG-8（SEE-1668 §SPEC-003）：map-update 续新的全程墙钟预算 ─────────
-# 经 ContextVar 只在显式传入 deadline 的 refresh 调用窗内生效——其余
-# 命令（mutation / measure / gherkin 等）的引擎拉起零变化（未登记预算时
-# timeout 原样透传）。全程预算由 --timeout 推导（腿槽数放大 + margin），
-# 到期不再拉起新腿（拉起前具名拒绝）并终止在途腿（单腿 timeout 收口到
-# 剩余预算）；旧图字节不变由续新管线的唯一 tmp + 原子装填承担。
-_BUDGET_DEADLINE: "contextvars.ContextVar[float | None]" = contextvars \
-    .ContextVar("gqt_renewal_budget_deadline", default=None)
-_BUDGET_TOTAL: "contextvars.ContextVar[float | None]" = contextvars \
-    .ContextVar("gqt_renewal_budget_total", default=None)
+# 只在显式传入 deadline 的 refresh 调用窗内生效——其余命令（mutation /
+# measure / gherkin 等）的引擎拉起零变化（未登记预算时 timeout 原样透传）。
+# 全程预算由 --timeout 推导（腿槽数放大 + margin），到期不再拉起新腿
+# （拉起前具名拒绝）并终止在途腿（单腿 timeout 收口到剩余预算）；旧图
+# 字节不变由续新管线的唯一 tmp + 原子装填承担。
+# 实现取舍（WHY）：用模块级窗口状态而非 ContextVar——测量臂的分片扇出与
+# 双臂并行都在 ThreadPoolExecutor 里（arms.py），ContextVar 不跨线程传播，
+# 线程里的引擎拉起会看不到预算窗；进程模型是一命令一进程、refresh 是
+# 唯一写者并在 finally 清除，模块级变量 + 窗口纪律即安全且全线程可见。
+_BUDGET_DEADLINE: "float | None" = None
+_BUDGET_TOTAL: "float | None" = None
 
 
 class EngineBudgetExceeded(RuntimeError):
@@ -76,27 +77,28 @@ class EngineBudgetExceeded(RuntimeError):
 
 def set_renewal_budget(deadline: float, budget_s: float) -> None:
     """登记全程预算（仅 map-update 的 refresh 调用窗使用）。"""
-    _BUDGET_DEADLINE.set(deadline)
-    _BUDGET_TOTAL.set(budget_s)
+    global _BUDGET_DEADLINE, _BUDGET_TOTAL
+    _BUDGET_DEADLINE = deadline
+    _BUDGET_TOTAL = budget_s
 
 
 def clear_renewal_budget() -> None:
     """清除全程预算登记（refresh 退出 finally 单点）。"""
-    _BUDGET_DEADLINE.set(None)
-    _BUDGET_TOTAL.set(None)
+    global _BUDGET_DEADLINE, _BUDGET_TOTAL
+    _BUDGET_DEADLINE = None
+    _BUDGET_TOTAL = None
 
 
 def renewal_budget_remaining() -> "float | None":
     """剩余全程预算秒数；未登记全程预算时 None（既有路径零变化）。"""
-    deadline = _BUDGET_DEADLINE.get()
-    if deadline is None:
+    if _BUDGET_DEADLINE is None:
         return None
-    return deadline - time.monotonic()
+    return _BUDGET_DEADLINE - time.monotonic()
 
 
 def renewal_budget_total() -> "float | None":
     """已登记的全程预算总秒数；未登记时 None。"""
-    return _BUDGET_TOTAL.get()
+    return _BUDGET_TOTAL
 
 
 def _enforce_budget_before_spawn(argv: list) -> None:
@@ -121,6 +123,25 @@ def _budget_capped_timeout(timeout):
     if remaining is None or timeout is None:
         return timeout
     return min(timeout, max(remaining, 0.0))
+
+
+def enforce_renewal_budget(stage: str = "") -> None:
+    """重段（非引擎）开始前的预算检查：到期不再开始下一个重段。
+
+    R-BUG-8：插桩制备等非引擎重段不在引擎拉起原语的收口面内——map-update
+    的全程预算要覆盖「时限加余量」窗口，重段同样受预算约束。未登记预算
+    时零变化。"""
+    remaining = renewal_budget_remaining()
+    if remaining is None:
+        return
+    budget = float(renewal_budget_total() or 0.0)
+    if remaining <= 0:
+        elapsed = max(0.0, budget - remaining)
+        what = stage or "the next renewal stage"
+        raise EngineBudgetExceeded(
+            f"map renewal budget exhausted before {what}; "
+            f"whole-process budget {budget:.0f}s, elapsed {elapsed:.1f}s",
+            budget_s=budget, elapsed_s=elapsed)
 
 try:
     import fcntl

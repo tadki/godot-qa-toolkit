@@ -99,6 +99,30 @@ def _tmp_project(tmp_path) -> str:
     return str(root)
 
 
+class TestBudgetThreadVisibility:
+    def test_budget_visible_from_worker_threads(self, monkeypatch):
+        """测量臂分片扇出在 ThreadPoolExecutor 里：线程内的引擎拉起同样
+        受预算窗约束（窗口状态必须跨线程可见，先拒后收在线程内咬合）。"""
+        def must_not_spawn(*a, **k):
+            raise AssertionError("预算耗尽后线程内不得拉起引擎进程")
+
+        monkeypatch.setattr(engine_mod.subprocess, "run", must_not_spawn)
+        set_renewal_budget(time.monotonic() - 1.0, budget_s=19.0)
+        raised = []
+
+        def worker():
+            try:
+                spawn_godot(["godot", "--headless"], timeout=10)
+            except EngineBudgetExceeded as e:
+                raised.append(e)
+
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join(5.0)
+        assert raised, "线程内必须同样收到具名预算拒绝"
+        assert raised[0].budget_s == pytest.approx(19.0)
+
+
 class TestBudgetDerivation:
     def test_formula_scales_leg_slots_plus_margin(self):
         """全程预算 = timeout × 腿槽数 + margin（不把单腿超时当全程）。"""

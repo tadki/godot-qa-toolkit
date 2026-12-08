@@ -38,6 +38,20 @@ class MapContractError(Exception):
     """map 契约违反（视图构造期断言失败 / refresh 失败不装半成品）。"""
 
 
+class MapLockWaitTimeoutError(MapContractError):
+    """地图锁等待超限（SEE-1720 §SPEC-003：地图锁等待有上限）。
+
+    具名失败、绝不无锁继续（既有纪律：要么等，要么具名失败）；
+    ``cap_s``/``source`` 随异常携带供披露。MapContractError 子类——
+    CLI 的 map-update 既有具名 JSON 出口直接兜住。"""
+
+    def __init__(self, message: str, cap_s: "float | None" = None,
+                 source: str = ""):
+        super().__init__(message)
+        self.cap_s = cap_s
+        self.source = source
+
+
 def _assert_table_present(doc: dict) -> None:
     """§SPEC-025：verdict 表在场（缺表 = 表不守恒，拒装）。"""
     if "test_verdicts" not in (doc or {}):

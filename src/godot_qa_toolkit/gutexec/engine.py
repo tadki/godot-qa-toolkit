@@ -38,6 +38,7 @@ import atexit
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -52,6 +53,11 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - 原生 Windows 等：降级放行
     fcntl = None
+
+try:
+    import resource as _resource
+except ImportError:  # pragma: no cover - 原生 Windows 等：上限不可用
+    _resource = None
 
 # ======================================================================
 # §1 二进制解析链 + spawn + user:// 隔离（原 mutation/inject.py 整体搬移，
@@ -83,6 +89,230 @@ def _win_path(p: str) -> str:
 
 ENV_GODOT_BIN = "GQT_GODOT_BIN"
 ENV_MUTATION_CFG = "GQT_MUTATION_CFG"
+
+# SEE-1720 §SPEC-003 引擎资源硬上限（D-001/D-002 裁决）：
+# 单引擎内存上限缺省 4096 MiB（12-09 受控实测单引擎峰值 2.48 GB），
+# env 可调、0 为显式关闭；等槽等待上限动态推导（4×腿超时，地板 60s），
+# env 显式值优先（口径与 resolve_arm_timeout 一致）。
+ENV_ENGINE_MEM_CAP_MIB = "GQT_ENGINE_MEM_CAP_MIB"
+ENV_GATE_WAIT_TIMEOUT_S = "GQT_GATE_WAIT_TIMEOUT_S"
+DEFAULT_ENGINE_MEM_CAP_MIB = 4096
+_GATE_WAIT_FLOOR_S = 60
+_GATE_WAIT_SCALE = 4
+
+_MEM_CAP_DISCLOSED = False
+_MEM_CAP_UNENFORCEABLE = False
+
+
+def mem_cap_mib() -> "tuple[int, str]":
+    """单引擎内存上限 (MiB, 来源)：显式 env > 缺省 4096；0 = 显式关闭；
+    非法 env 回落缺省（上限是兜底，回落方向必须保守——不可静默解除）。"""
+    raw = os.environ.get(ENV_ENGINE_MEM_CAP_MIB, "").strip()
+    if raw:
+        try:
+            v = int(raw)
+            return v, f"explicit env {ENV_ENGINE_MEM_CAP_MIB}={raw}"
+        except ValueError:
+            pass
+    return DEFAULT_ENGINE_MEM_CAP_MIB, (
+        f"default {DEFAULT_ENGINE_MEM_CAP_MIB} MiB "
+        f"(SEE-1720 D-001; override via {ENV_ENGINE_MEM_CAP_MIB}, 0=off)")
+
+
+def resolve_gate_wait_s(timeout_s: "int | float") -> "tuple[int, str]":
+    """等槽等待上限 (秒, 来源)：显式 env 优先，否则按规模推导
+    max(60, 4×腿超时)——腿自身有 T 秒预算时，为槽等超过量级不成立。"""
+    raw = os.environ.get(ENV_GATE_WAIT_TIMEOUT_S, "").strip()
+    if raw:
+        try:
+            v = int(raw)
+            return max(1, v), f"explicit env {ENV_GATE_WAIT_TIMEOUT_S}={raw}"
+        except ValueError:
+            pass
+    derived = max(_GATE_WAIT_FLOOR_S, _GATE_WAIT_SCALE * int(timeout_s))
+    return derived, (f"derived: max({_GATE_WAIT_FLOOR_S}, "
+                     f"{_GATE_WAIT_SCALE}×timeout_s={int(timeout_s)})")
+
+
+class GateWaitTimeoutError(RuntimeError):
+    """跨进程槽位闸等待超限（SEE-1720 §SPEC-003：等槽有上限）。
+
+    具名失败：不放宽为放行（闸缺资源时的告警放行仅限 flock 不可用等
+    环境坏档）；``cap_s``/``source`` 随异常携带，供冷通道转具名状态。"""
+
+    def __init__(self, message: str, cap_s: "float | None" = None,
+                 source: str = ""):
+        super().__init__(message)
+        self.cap_s = cap_s
+        self.source = source
+
+
+def _rlimit_as_preexec(cap_bytes: int):
+    def _apply() -> None:
+        import resource
+
+        # 软硬同限：引擎分配超限即在分配点失败（内核级兜底——12-09 受控
+        # 探测实证该形态 RSS 钉在上限后 SIGABRT，不进内核 OOM）。
+        resource.setrlimit(resource.RLIMIT_AS, (cap_bytes, cap_bytes))
+    return _apply
+
+
+def _mem_cap_bytes() -> "int | None":
+    mib, _source = mem_cap_mib()
+    return mib * 1024 * 1024 if mib > 0 else None
+
+
+def _disclose_mem_cap_once() -> None:
+    """每进程一次 stderr 披露：上限值与来源（win64 interop 不受
+    Linux rlimit 约束，同处披露该限制）。"""
+    global _MEM_CAP_DISCLOSED
+    if _MEM_CAP_DISCLOSED:
+        return
+    _MEM_CAP_DISCLOSED = True
+    mib, source = mem_cap_mib()
+    if mib <= 0:
+        print(f"gqt engine mem cap: disabled (0; source={source})",
+              file=sys.stderr)
+        return
+    note = ""
+    try:
+        if detect_binary_kind() == "win64":
+            note = " — NOT enforced on the win64 interop channel"
+    except Exception:  # noqa: BLE001 — 披露是尽力而为：解析失败不得反噬拉起
+        pass
+    print(f"gqt engine mem cap: {mib} MiB (RLIMIT_AS; source={source})"
+          f"{note}", file=sys.stderr)
+
+
+def _effective_mem_cap_bytes() -> "int | None":
+    """上限生效值：min(配置上限, 内核硬限)——soft>hard 的 setrlimit 必败，
+    父进程侧先钳到合法值（hard=无界时用配置值），preexec 不会因上限
+    非法而让引擎拉不起来。resource 缺失（原生 Windows）返回 None。"""
+    cap = _mem_cap_bytes()
+    if cap is None or _resource is None or os.name != "posix":
+        return None
+    try:
+        _soft, hard = _resource.getrlimit(_resource.RLIMIT_AS)
+    except (OSError, ValueError):
+        return None
+    if hard not in (_resource.RLIM_INFINITY, -1):
+        cap = min(cap, hard)
+    return cap
+
+
+def _engine_spawn_preexec(cap_bytes: "int | None") -> "tuple | None":
+    """构造引擎 preexec：(fn, pid_reader)。
+
+    preexec 在 fork 后 exec 前的**单线程**子进程内运行，只做两个无锁
+    系统调用（write 自身 pid 回父进程 / setrlimit）——不 import、不
+    取分配器之外的锁（fork 安全； Arms 扇出从线程池拉起）。pid 侧管道
+    让父进程在 run() 抛 TimeoutExpired 后仍能按**进程组**补杀（run()
+    只杀直接子进程，孙进程会残留）。无 POSIX / 上限关闭时返回 None
+    （无进程组语义平台按原行为）。"""
+    if os.name != "posix":
+        return None
+    r, w = os.pipe()
+    try:
+        cap = cap_bytes
+
+        def _apply() -> None:
+            # 子进程侧：先报 pid 再设限（两步都不可抛——preexec 异常会让
+            # 拉起整体失败，上限兜底不得反噬正常路径）。
+            try:
+                os.write(w, str(os.getpid()).encode())
+            except OSError:
+                pass
+            if cap is not None:
+                try:
+                    import resource
+                    resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+                except Exception:  # noqa: BLE001 — 上限失败不阻断拉起
+                    pass
+
+        def _read_pid() -> "int | None":
+            try:
+                os.close(w)
+            except OSError:
+                pass
+            try:
+                data = b""
+                while True:
+                    chunk = os.read(r, 16)
+                    if not chunk:
+                        break
+                    data += chunk
+                return int(data) if data else None
+            except (OSError, ValueError):
+                return None
+            finally:
+                try:
+                    os.close(r)
+                except OSError:
+                    pass
+
+        return _apply, _read_pid
+    except BaseException:
+        try:
+            os.close(r)
+            os.close(w)
+        except OSError:
+            pass
+        raise
+
+
+def _kill_process_group(proc: subprocess.Popen) -> None:
+    """整组回收：SIGKILL 打到进程组（孙进程一并）；组不可得（假进程/
+    已死/无组）退回单进程 kill（幂等，进程已死时静默）。"""
+    _kill_pid_group(getattr(proc, "pid", None), proc)
+
+
+def _kill_pid_group(pid: "int | None", fallback_proc=None) -> None:
+    if pid:
+        pgid = None
+        try:
+            pgid = os.getpgid(pid)  # 进程活着 → 精确 pgid（无复用风险）
+        except OSError:
+            # 组长已被收割（run() 超时路径先杀后抛）：start_new_session
+            # 下 pid 即 pgid，组内孙进程仍使组存活——直接按 pid 补杀。
+            pgid = pid
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+            return
+        except OSError:
+            pass
+    if fallback_proc is not None:
+        try:
+            fallback_proc.kill()
+        except (OSError, AttributeError):
+            pass
+
+
+def _run_godot_process(argv: list, kwargs: dict,
+                       timeout: "float | None") -> subprocess.CompletedProcess:
+    """引擎执行统一体：**保持 subprocess.run 为接缝面**（全仓测试以
+    gengine.subprocess.run 补丁观察 argv/env——不得改接缝），叠加
+    独立进程组 + 可选内存上限 + 超时按组补杀。正常完成的返回值与
+    异常语义逐位同 subprocess.run。"""
+    popen_kwargs = dict(kwargs)
+    kw_timeout = popen_kwargs.pop("timeout", None)
+    timeout = timeout if timeout is not None else kw_timeout
+    pre = None
+    pid_reader = None
+    if os.name == "posix":
+        popen_kwargs.setdefault("start_new_session", True)
+        pre = _engine_spawn_preexec(_effective_mem_cap_bytes())
+        if pre is not None:
+            popen_kwargs["preexec_fn"], pid_reader = pre
+    try:
+        return subprocess.run(argv, timeout=timeout, **popen_kwargs)
+    except subprocess.TimeoutExpired:
+        if pid_reader is not None:
+            # run() 只杀直接子进程：按组补杀残留孙进程后原样上抛。
+            _kill_pid_group(pid_reader())
+        raise
+    finally:
+        if pid_reader is not None:
+            pid_reader()  # 读尽并双关（timeout 路径重入为幂等 no-op）
 
 # 二进制类型判定结果缓存（per-process）：mutant 循环内每 mutant 调
 # mutant_env，PATH 扫描/子进程探测不该重复付；显式 env 变更经 detect
@@ -363,12 +593,19 @@ def spawn_godot(argv: list, **kwargs):
     traceback。静态前置校验只做轻量预判，最终语义以实际 exec 为准；
     测试 mock（subprocess.run 替换）不触及本层，因此无 godot CI 形态
     的既有 mocked 用例不再被入口预检拦截（B：延迟到实际拉起点）。
-    超时等其余异常原样上抛（与 subprocess 语义一致）。"""
+    超时等其余异常原样上抛（与 subprocess 语义一致）。
+
+    SEE-1720 §SPEC-003：引擎子进程一律独立进程组（POSIX）并在内存
+    上限激活时挂 RLIMIT_AS preexec；超时先整组回收（SIGKILL 打组）再
+    按原契约抛 TimeoutExpired——载荷与 subprocess.run 逐位一致，正常
+    完成返回 CompletedProcess 形态不变。接缝面仍是 subprocess.run。"""
     token = _g6_begin(argv)
     launched = False
     try:
         try:
-            r = subprocess.run(argv, **kwargs)
+            timeout = kwargs.get("timeout")
+            _disclose_mem_cap_once()
+            r = _run_godot_process(argv, kwargs, timeout)
             launched = True
             return r
         except subprocess.TimeoutExpired:
@@ -400,12 +637,19 @@ def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
     「创建 Godot 进程」这一动作与 capture/text 形态；超时、cwd、env 按
     调用方既有契约原样透传，异常语义与 subprocess.run 一致（各站点按
     自己的 except 集接住）。src/ 内直接创建 Godot 进程的代码只允许出现
-    在本文件（lint S8，豁免清单见 tests/unit/lint_rules_see1658_s8.py）。"""
+    在本文件（lint S8，豁免清单见 tests/unit/lint_rules_see1658_s8.py）。
+
+    SEE-1720 §SPEC-003：同样独立进程组 + 内存上限 + 超时整组回收；
+    OSError 保持原样上抛（本原语不转 BinaryConfigError——调用方按
+    OSError/TimeoutExpired 接住，契约不因上限机制改变）。接缝面仍是
+    subprocess.run。"""
     token = _g6_begin(argv)
     launched = False
     try:
-        r = subprocess.run(argv, capture_output=True, text=True,
-                           timeout=timeout, cwd=cwd, env=env)
+        _disclose_mem_cap_once()
+        r = _run_godot_process(
+            argv, {"capture_output": True, "text": True,
+                   "cwd": cwd, "env": env}, timeout)
         launched = True
         return r
     except subprocess.TimeoutExpired:
@@ -425,14 +669,29 @@ def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
     S8 豁免清单随之只剩 Gherkin 一条）。argv/cwd/env/stdout/stderr/text
     形态与并入前逐字节一致；``Popen`` 抛出的异常原样上抛（不转
     ``BinaryConfigError``）。stdout 由调用方持有（worker-log.txt 诊断落
-    盘），stderr 合流 STDOUT。"""
+    盘），stderr 合流 STDOUT。
+
+    SEE-1720 §SPEC-003：独立进程组 + 内存上限（worker 的整组回收由
+    ``resident.py`` 持 proc 句柄经 ``_kill_process_group`` 执行）。"""
     token = _g6_begin(argv)
+    worker_kwargs: dict = {}
+    pid_reader = None
+    if os.name == "posix":
+        worker_kwargs["start_new_session"] = True
+        pre = _engine_spawn_preexec(_effective_mem_cap_bytes())
+        if pre is not None:
+            worker_kwargs["preexec_fn"], pid_reader = pre
     try:
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=stdout_fh,
-                                stderr=subprocess.STDOUT, text=True)
+                                stderr=subprocess.STDOUT, text=True,
+                                **worker_kwargs)
+        _disclose_mem_cap_once()
     except BaseException:
         _g6_end(token, False)
         raise
+    finally:
+        if pid_reader is not None:
+            pid_reader()  # 读尽并双关 pid 侧管道（worker 持 proc 句柄回收）
     _g6_end(token, True)
     return proc
 
@@ -571,11 +830,17 @@ def slots_dir(project_root: str) -> Path:
 
 
 class GlobalGodotGate:
-    """with 语义的跨进程槽位闸：进入占一槽，退出释放；flock 缺失则透明放行。"""
+    """with 语义的跨进程槽位闸：进入占一槽，退出释放；flock 缺失则透明放行。
 
-    def __init__(self, project_root: str, capacity: int | None = None):
+    SEE-1720 §SPEC-003：``wait_timeout_s`` 给定时等待有上限，超限抛
+    具名 :class:`GateWaitTimeoutError`（fd 零残留，不放宽为放行）；
+    ``None``（缺省）保持既有无限等待语义。"""
+
+    def __init__(self, project_root: str, capacity: int | None = None,
+                 wait_timeout_s: float | None = None):
         self.project_root = project_root
         self.capacity = slot_capacity() if capacity is None else int(capacity)
+        self.wait_timeout_s = wait_timeout_s
         self._fd = None
         self._slot: int | None = None
 
@@ -590,6 +855,11 @@ class GlobalGodotGate:
             return self
         if self.capacity <= 0:
             return self
+        deadline = (time.monotonic() + self.wait_timeout_s
+                    if self.wait_timeout_s is not None else None)
+        # deadline 存实例不进 _acquire 签名：_acquire 的既有补丁面（测试
+        # lambda self 形态）不因上限机制改签名。
+        self._deadline = deadline
         try:
             self._fd, self._slot = self._acquire()
         except OSError as e:
@@ -616,6 +886,7 @@ class GlobalGodotGate:
         return self._slot
 
     def _acquire(self) -> tuple:
+        deadline = getattr(self, "_deadline", None)
         d = slots_dir(self.project_root)
         try:
             d.mkdir(parents=True, exist_ok=True)
@@ -627,6 +898,14 @@ class GlobalGodotGate:
         # 快速遍历：任一空槽非阻塞抢占。全部 open 失败 = 环境坏（如只读 fs），
         # 上抛给 __enter__ 降级放行——闸的职责是限流，绝不能变成无限阻塞点。
         while True:
+            if deadline is not None and time.monotonic() >= deadline:
+                # 等槽超限：具名失败，不放宽放行（§SPEC-003）；此刻不持有
+                # 任何 slot fd（快速遍历内失败即关），无泄漏。
+                raise GateWaitTimeoutError(
+                    f"godot gate wait exceeded {self.wait_timeout_s}s "
+                    f"(capacity={self.capacity}, slots_dir={d})",
+                    cap_s=self.wait_timeout_s,
+                    source=f"parameter wait_timeout_s={self.wait_timeout_s}")
             opened_any = False
             for i in range(self.capacity):
                 try:

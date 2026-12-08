@@ -709,6 +709,9 @@ def _shutdown_worker(proc) -> None:  # noqa: ANN001
     try:
         proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        # SEE-1720 §SPEC-003：整组回收（worker 自拉子进程一并）；假进程
+        # 经引擎层兜底退回单进程 kill。
+        from ..gutexec.engine import _kill_process_group
+        _kill_process_group(proc)
     except AttributeError:
         pass  # 测试假进程无 wait/kill 面

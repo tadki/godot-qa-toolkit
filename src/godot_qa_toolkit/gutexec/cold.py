@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import subprocess
 import time
@@ -28,8 +29,8 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from . import engine
-from .parse import (_looks_like_godot_launch_failure, has_run_evidence,
-                    parse_gut_totals, script_evidence)
+from .parse import (_looks_like_alloc_failure, _looks_like_godot_launch_failure,
+                    has_run_evidence, parse_gut_totals, script_evidence)
 from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
                     UnknownIsolationModeError)
 from .workspace import require_import_cache
@@ -124,6 +125,18 @@ def _cold_face_argv(selection) -> list[str]:
     return extra
 
 
+def _gate_accepts_wait(gate_cls) -> bool:
+    """闸类是否声明 ``wait_timeout_s`` 形参（或缺省吞 ``**kwargs``）。"""
+    try:
+        params = inspect.signature(gate_cls.__init__).parameters
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD
+           for p in params.values()):
+        return True
+    return "wait_timeout_s" in params
+
+
 def _seam_chain(request: RunRequest) -> tuple:
     """接缝注入链（调用时读取，不做顶层直接绑定短路）：``RunRequest``
     显式注入优先——runner 旧外壳命名空间在调用时读到的绑定经此进入执行
@@ -189,17 +202,25 @@ def _timeout_result(request: RunRequest, e: subprocess.TimeoutExpired,
         label=request.label)
 
 
-def _status_for(returncode: int, blob: str) -> str:
+def _status_for(returncode: int, blob: str,
+                mem_cap_mib: int = 0) -> str:
     """跑完形态的判定：rc=0 且无任何 GUT 测试流证据 = 选面收集为空/没跑
     → ``not_run``（判定面 fail-close 同一证据判据 ``_GUT_RUN_EVIDENCE``
     单源）；rc≠0 且引擎拉起失败证据 → ``launch_error``；其余 →
-    ``failed``。"""
+    ``failed``。
+
+    SEE-1720 §SPEC-003：上限激活（``mem_cap_mib > 0``）且信号死亡
+    （rc<0）且分配失败签名在场 → ``mem_capped``（具名上报，不计通过）；
+    上限关闭时同一崩面保持既有 ``failed``——不因机制改名误具名。"""
     if returncode == 0:
         # 先剥 ANSI 再匹配（与 parse_gut_totals 同源）：GUT 的测试行带
         # 颜色前缀，未剥色时行首匹配失效会把真实跑过的面误判成 not_run。
         return "passed" if has_run_evidence(blob) else "not_run"
     if _looks_like_godot_launch_failure(blob):
         return "launch_error"
+    if (mem_cap_mib > 0 and returncode < 0
+            and _looks_like_alloc_failure(blob)):
+        return "mem_capped"
     return "failed"
 
 
@@ -219,18 +240,27 @@ def _empty_evidence_fields() -> "tuple[dict, dict]":
 
 
 def _final_result(request: RunRequest, r, t0: float,
-                  parse_evidence: bool = True) -> RunResult:
+                  parse_evidence: bool = True,
+                  mem_cap_mib: int = 0) -> RunResult:
     """跑完形态的结果组装：tail 组帧 + 截断前全量输出判定 + 执行账 +
     GUT Run Summary 权威计数（``parse_gut_totals`` 单源；汇总块缺席 →
     三键 None，evidence 带 ``summary_present`` 供机器对账）。
-    ``parse_evidence=False``（原样通道）不做多余解析。"""
+    ``parse_evidence=False``（原样通道）不做多余解析。
+    ``mem_capped`` 时 evidence 追加 ``mem_capped``/``mem_cap_mib``
+    （正常路径 evidence 键集不变）。"""
     tail = _frame_tail(r.stdout, r.stderr)
     blob = (r.stdout or "") + "\n" + (r.stderr or "")
     elapsed = round(time.monotonic() - t0, 6)
-    status = _status_for(r.returncode, blob)
+    status = _status_for(r.returncode, blob, mem_cap_mib)
     account, totals = (_parse_account(blob) if parse_evidence
                        else _empty_evidence_fields())
     summary_present = totals["tests_ran"] is not None
+    evidence = {"transport": "cold", "rc": r.returncode,
+                "elapsed_s": elapsed, "summary_present": summary_present,
+                **account}
+    if status == "mem_capped":
+        evidence["mem_capped"] = True
+        evidence["mem_cap_mib"] = mem_cap_mib
     return RunResult(
         status=status, rc=r.returncode, tail=tail,
         stdout=r.stdout or "", stderr=r.stderr or "",
@@ -241,9 +271,7 @@ def _final_result(request: RunRequest, r, t0: float,
         failing_tests=list(account["failing"]),
         failing_pairs=[(s, n) for s, n in account["pairs"]],
         executed_scripts=list(account["executed"]),
-        evidence={"transport": "cold", "rc": r.returncode,
-                  "elapsed_s": elapsed, "summary_present": summary_present,
-                  **account},
+        evidence=evidence,
         label=request.label,
     )
 
@@ -303,12 +331,19 @@ def run_once(request: RunRequest) -> RunResult:
     for hook in request.pre_run_scripts:
         hook()
     spawn, command, project_path, gate_cls = _seam_chain(request)
+    mem_cap, _cap_source = engine.mem_cap_mib()
 
     t0 = time.monotonic()
     try:
         with _isolation_cm(request) as iso_env:
             env = _spawn_env(request, iso_env)
-            with gate_cls(request.gate_root or root):
+            # 等槽上限按签名探测下发：接缝补丁与缺省闸常是同一模块属性
+            # （恒等检查区分不了真闸与旧命名空间补丁），签名能收窄到
+            # 「类声明接受该形参」——旧测试假闸不受影响，真闸必得上限。
+            gate_kwargs = ({"wait_timeout_s": engine.resolve_gate_wait_s(
+                request.timeout_s)[0]}
+                if _gate_accepts_wait(gate_cls) else {})
+            with gate_cls(request.gate_root or root, **gate_kwargs):
                 r = spawn(
                     [command(), "--headless", "--path",
                      project_path(root),
@@ -320,8 +355,21 @@ def run_once(request: RunRequest) -> RunResult:
                     cwd=root,
                     env=env,
                 )
+    except engine.GateWaitTimeoutError as e:
+        # 等槽超限（§SPEC-003）：具名状态上报、不计通过；rc=None——
+        # 引擎未拉起，无权威退出码。
+        return RunResult(
+            status="gate_wait_timeout", rc=None,
+            tail=_frame_tail("", str(e)), stdout="", stderr=str(e),
+            elapsed_s=round(time.monotonic() - t0, 6),
+            transport="cold", source="text",
+            evidence={"transport": "cold",
+                      "gate_wait_timeout_s": e.cap_s,
+                      "gate_wait_source": e.source},
+            label=request.label)
     except subprocess.TimeoutExpired as e:
         if request.raise_on_timeout:
             raise  # 旧外壳契约：TimeoutExpired 原样上抛（调用方按超时分类）
         return _timeout_result(request, e, t0)
-    return _final_result(request, r, t0, parse_evidence=not raw)
+    return _final_result(request, r, t0, parse_evidence=not raw,
+                         mem_cap_mib=mem_cap)

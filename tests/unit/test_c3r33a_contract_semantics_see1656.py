@@ -509,7 +509,7 @@ def test_spec049_o6_map_update_reports_failure_on_invalid_feature_arm(
                         lambda root, files: {"would_refresh": "increment",
                                              "reason": None})
     monkeypatch.setattr(mc, "refresh",
-                        lambda root, files, timeout_s:
+                        lambda root, files, timeout_s, renew_budget_s=None:
                         {"fresh": True, "already_fresh": False,
                          "view": view})
     args = cli_mod.build_parser().parse_args(
@@ -539,7 +539,7 @@ def test_spec049_o6_already_fresh_output_unchanged(
                         lambda root, files: {"would_refresh": None,
                                              "reason": None})
     monkeypatch.setattr(mc, "refresh",
-                        lambda root, files, timeout_s:
+                        lambda root, files, timeout_s, renew_budget_s=None:
                         {"fresh": True, "already_fresh": True,
                          "view": view})
     args = cli_mod.build_parser().parse_args(
@@ -566,7 +566,7 @@ def test_spec049_o6_valid_feature_arm_output_unchanged(
                         lambda root, files: {"would_refresh": None,
                                              "reason": None})
     monkeypatch.setattr(mc, "refresh",
-                        lambda root, files, timeout_s:
+                        lambda root, files, timeout_s, renew_budget_s=None:
                         {"fresh": True, "already_fresh": True,
                          "view": view})
     args = cli_mod.build_parser().parse_args(

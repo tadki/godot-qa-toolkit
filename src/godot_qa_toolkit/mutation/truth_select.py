@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 from ..digest import sha256_file
+from .map_plan import MapLockWaitTimeoutError
 
 import hashlib
 import json
@@ -91,13 +92,18 @@ class MutationSelectionError(SelectionError):
 _REFRESH_LOCK_DEPTH: "dict[tuple[str, int], int]" = {}
 
 
-def _refresh_lock(path: str):
+def _refresh_lock(path: str, wait_timeout_s: "float | None" = None):
     """映射刷新串行化：同目录 `<map>.lock` 上的 flock（进程死自动释放）。
 
     C3-R14：进程内可重入——refresh 全程持锁后，其续新腿（ensure_map 的
     锁内段）在同进程再取同一把锁会自阻塞；flock 跨 fd 同进程也互斥，故
     以 resolved 键维护深度计数，重入直接放行（仍是同一把 OS 级锁串行化
     跨进程并发）。
+
+    SEE-1720 §SPEC-003：``wait_timeout_s`` 给定时等锁有上限（LOCK_NB 轮询，
+    超限抛具名 :class:`MapLockWaitTimeoutError`——要么等，要么具名失败，
+    绝不无锁继续）；``None``（缺省）保持既有无限等待语义（直接调用点
+    兼容；refresh 入口按动态推导传入）。
 
     fcntl 不可用平台（原生 Windows）降级为无锁（唯一 tmp + 原子 rename 仍
     防半写；并发合并语义由调用方双检 + 校验兜底并披露）。"""
@@ -129,7 +135,10 @@ def _refresh_lock(path: str):
             yield False
             return
         try:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            if wait_timeout_s is None:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            else:
+                _flock_with_deadline(lf, wait_timeout_s)
             _REFRESH_LOCK_DEPTH[key] = 1
             yield True
         finally:
@@ -139,6 +148,48 @@ def _refresh_lock(path: str):
             finally:
                 lf.close()
     return _cm()
+
+
+def _flock_with_deadline(lf, wait_timeout_s: float) -> None:
+    """LOCK_EX 的有界等待：LOCK_NB 轮询（间隔与槽位闸一致），超限具名
+    MapLockWaitTimeoutError（fd 由调用方 finally 关闭）。"""
+    deadline = time.monotonic() + wait_timeout_s
+    while True:
+        try:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise MapLockWaitTimeoutError(
+                    f"map lock wait exceeded {wait_timeout_s}s on "
+                    f"{lf.name} — another renewal holds the lock "
+                    f"(named failure, never proceeding without the lock)",
+                    cap_s=wait_timeout_s,
+                    source=f"parameter wait_timeout_s={wait_timeout_s}") \
+                    from None
+            time.sleep(0.05)
+
+
+ENV_MAP_LOCK_WAIT_TIMEOUT_S = "GQT_MAP_LOCK_WAIT_TIMEOUT_S"
+_MAP_LOCK_WAIT_FLOOR_S = 60
+_MAP_LOCK_WAIT_SCALE = 4
+
+
+def resolve_map_lock_wait_s(timeout_s: "int | float") -> "tuple[int, str]":
+    """地图锁等待上限 (秒, 来源)：显式 env 优先，否则按规模推导
+    max(60, 4×腿超时)——与等槽同一推导口径（D-002 动态值）。"""
+    raw = os.environ.get(ENV_MAP_LOCK_WAIT_TIMEOUT_S, "").strip()
+    if raw:
+        try:
+            v = int(raw)
+            return max(1, v), (
+                f"explicit env {ENV_MAP_LOCK_WAIT_TIMEOUT_S}={raw}")
+        except ValueError:
+            pass
+    derived = max(_MAP_LOCK_WAIT_FLOOR_S,
+                  _MAP_LOCK_WAIT_SCALE * int(timeout_s))
+    return derived, (f"derived: max({_MAP_LOCK_WAIT_FLOOR_S}, "
+                     f"{_MAP_LOCK_WAIT_SCALE}×timeout_s={int(timeout_s)})")
 
 
 try:

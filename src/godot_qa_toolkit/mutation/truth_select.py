@@ -301,6 +301,29 @@ def _gate_evidence_summary(gut: dict) -> str:
     return " — evidence: " + "; ".join(parts)
 
 
+def _persist_intolerance_draft(root: str, after: dict) -> "str | None":
+    """SEE-1717 M-1：续新/建图中断路径的可保存草稿——写入
+    `.qa-cache/gqt-intolerance-draft.json` 并补自含忽略（git status 保持
+    空，首次触达项目不污染）。无新增失败对返回 None。"""
+    arms = after.get("arms") or {}
+    newp = ((arms.get("gut_full") or {}).get("test_failures") or {}).get(
+        "new_pairs") or []
+    if not newp:
+        return None
+    try:
+        qa = Path(root) / ".qa-cache"
+        qa.mkdir(parents=True, exist_ok=True)
+        draft_path = qa / "gqt-intolerance-draft.json"
+        _ensure_map_dir_self_ignored(str(draft_path))
+        draft_path.write_text(
+            json.dumps(intolerance_declaration_draft(newp),
+                       ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        # 草稿落盘失败不阻断中断路径（伪 root/只读树）：回退精简行。
+        return None
+    return str(draft_path)
+
+
 def _build_gate_fail_reason(doc: dict, *, annex: bool = True) -> str | None:
     """S6.3 构建侧臂可用门（§SPEC-060a）：生成/增量的产物要求 gut_full
     臂 state==valid——方案 A 后基线吸收使 state 成为「既有失败已吸收、
@@ -639,7 +662,15 @@ def _increment_apply(root: str, path: str, changed: list[str],
         report = run_attribution_increment(
             root, targets, recipe, path, changed, tmp,
             timeout_s=int(timeout_s) if timeout_s is not None else 180)
-        validate_refresh(load_map(path), load_map(tmp))
+        try:
+            validate_refresh(load_map(path), load_map(tmp))
+        except MutationSelectionError as e:
+            if "suspected_instrumentation_intolerance" in str(e):
+                dp = _persist_intolerance_draft(root, load_map(tmp))
+                if dp:
+                    raise MutationSelectionError(
+                        f"{e} | declaration draft: {dp}") from e
+            raise
         os.replace(tmp, path)
         _ensure_map_dir_self_ignored(path)
     finally:
@@ -1015,7 +1046,15 @@ def _regenerate(project_root: str, path: str, rel: str,
                           attribution_out=tmp,
                           **({"timeout_s": int(timeout_s)}
                              if timeout_s is not None else {}))
-            validate_refresh(load_map(path), load_map(tmp))
+            try:
+                validate_refresh(load_map(path), load_map(tmp))
+            except MutationSelectionError as e:
+                if "suspected_instrumentation_intolerance" in str(e):
+                    dp = _persist_intolerance_draft(root, load_map(tmp))
+                    if dp:
+                        raise MutationSelectionError(
+                            f"{e} | declaration draft: {dp}") from e
+                raise
             os.replace(tmp, path)
         finally:
             Path(tmp).unlink(missing_ok=True)

@@ -1158,6 +1158,14 @@ def _baseline_break_flag(args: argparse.Namespace) -> bool:
     return flag
 
 
+def _warn_mutation_timeout(args: argparse.Namespace) -> None:
+    """SEE-1717 §SPEC-017：低超时一行提示（每次 mutation 调用恰一次）。"""
+    from .mutation.runner import (warn_timeout_below_default,
+                                  DEFAULT_TIMEOUT_S)
+    warn_timeout_below_default(
+        getattr(args, "timeout", None) or DEFAULT_TIMEOUT_S)
+
+
 def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
     """mutation 子命令派发（串行 / 并发编排两径，<800/复杂度纪律拆分）。"""
     from .timing import TimingStore
@@ -1180,8 +1188,7 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
     _ = _parsed_select_lines(args)
     # SEE-1413：--jobs 缺省时单文件同样走并发切片路径（默认并行）；显式
     # --jobs 1 在 executor 内强制串行。串行快路径仅留给显式串行请求。
-    from .mutation.runner import warn_timeout_below_default
-    warn_timeout_below_default(getattr(args, "timeout", 600) or 600)
+    _warn_mutation_timeout(args)
     multi_concurrency = (len(files) > 1 or args.jobs is None or args.jobs > 1)
     if selecting:
         multi_concurrency = False

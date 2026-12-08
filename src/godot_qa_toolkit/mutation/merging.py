@@ -213,6 +213,8 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
                    jobs: int) -> dict:
     """按文件合并分片契约：计数求和、failures 拼接、kill_rate 重算。
 
+    常量来源：`DEFAULT_TIMEOUT_S` 在模块尾部惰性导入（避免 runner↔merging 模块级环）。
+
     resumed（§SPEC-010）：各 chunk 的 resumed 求和进聚合 summary——resume
     语义下同文件多 chunk 各 skip 各的（分片不重叠），求和即该文件总跳过
     数，与单文件扁平路径口径一致。
@@ -221,7 +223,8 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
     per_file: dict[str, dict] = {}
     resumed_present = any("resumed" in cr["summary"] for cr in chunk_results)
     timeout_lowered = any(
-        isinstance(c.get("timeout_s"), int) and c["timeout_s"] < 600
+        isinstance(c.get("timeout_s"), int)
+        and c["timeout_s"] < DEFAULT_TIMEOUT_S
         for c in chunks)
     for chunk, cr in zip(chunks, chunk_results):
         agg = per_file.setdefault(chunk["file"], _new_file_agg(chunk["file"]))
@@ -348,3 +351,7 @@ def _order_results(files: list[str], merged: list[dict],
     for r in merged + settled:
         by_file[r["summary"]["file"]] = r
     return [by_file[f] for f in files if f in by_file]
+
+
+# SEE-1717 §SPEC-017：低超时判定基准（与 runner 同值；惰性导入规避环）。
+from .runner import DEFAULT_TIMEOUT_S  # noqa: E402

@@ -117,7 +117,6 @@ def concurrency_disclosure(select_mode: str, groups: int | None,
                            jobs: int | None,
                            slices: "int | None" = None,
                            requested_jobs: int | None = None,
-                           cap: int | None = None,
                            serial_reason: str | None = None) -> dict:
     """并发上限披露（M5 + SEE-1691 §SPEC-003）：行级/函数级分片的 jobs
     上限 = 可调度单元数——组内按 mutant 分片后为 chunk 分片总数（新增
@@ -130,33 +129,51 @@ def concurrency_disclosure(select_mode: str, groups: int | None,
     jobs_cap）、退串行（serial_reason="serial_fallback"/"cost_prior"）、
     卡尺串行（serial_reason="caliper_serial"）；单元钳制沿用既有
     selection_groups / mutation_sites 词表。实际并发上限语义不变。"""
-    out: dict = {}
     if serial_reason:
-        if requested_jobs is not None and requested_jobs > 1:
-            out = {"jobs": 1, "requested_jobs": int(requested_jobs),
-                   "jobs_limit_reason": serial_reason}
-        return out
+        return _serial_reason_disclosure(requested_jobs, serial_reason)
+    out = _units_clamp_disclosure(select_mode, groups, jobs, slices)
+    return _cap_clamp_tail(out, requested_jobs, jobs, slices)
+
+
+def _serial_reason_disclosure(requested_jobs: "int | None",
+                              serial_reason: str) -> dict:
+    """退串行/卡尺串行的披露片（请求值 > 1 才落键）。"""
+    if requested_jobs is not None and requested_jobs > 1:
+        return {"jobs": 1, "requested_jobs": int(requested_jobs),
+                "jobs_limit_reason": serial_reason}
+    return {}
+
+
+def _units_clamp_disclosure(select_mode: str, groups: "int | None",
+                            jobs: "int | None",
+                            slices: "int | None") -> dict:
+    """既有单元钳制片（行/函数级分片的 selection_groups / mutation_sites）。"""
     units = int(slices) if slices else groups
-    if str(select_mode).lower() in ("line", "fn"):
-        if units and jobs and units < jobs:
-            out = {"jobs": int(units), "selection_groups": int(groups),
-                   "jobs_limit_reason": "selection_groups"}
-            if slices:
-                out["chunk_slices"] = int(slices)
-                out["jobs_limit_reason"] = ("selection_groups"
-                                            if units == groups
-                                            else "mutation_sites")
-    # §SPEC-012：cap 钳制（生效 jobs < 显式请求）与单元钳制并存时以单元
-    # 钳制 reason 为准（有效并发由更小的一方决定）；仅 cap 生效时补
-    # jobs_cap 与生效 jobs。
-    if requested_jobs is not None and jobs is not None \
-            and jobs < requested_jobs:
-        out["requested_jobs"] = int(requested_jobs)
-        if out.get("jobs_limit_reason") is None:
-            out["jobs_limit_reason"] = "jobs_cap"
-            out.setdefault("jobs", int(jobs))
-        if slices:
-            out.setdefault("chunk_slices", int(slices))
+    if str(select_mode).lower() not in ("line", "fn"):
+        return {}
+    if not units or not jobs or units >= jobs:
+        return {}
+    out = {"jobs": int(units), "selection_groups": int(groups),
+           "jobs_limit_reason": "selection_groups"}
+    if slices:
+        out["chunk_slices"] = int(slices)
+        out["jobs_limit_reason"] = ("selection_groups" if units == groups
+                                    else "mutation_sites")
+    return out
+
+
+def _cap_clamp_tail(out: dict, requested_jobs: "int | None",
+                    jobs: "int | None", slices: "int | None") -> dict:
+    """§SPEC-012：cap 钳制（生效 jobs < 显式请求）追加片——与单元钳制
+    并存时以单元钳制 reason 为准（有效并发由更小的一方决定）。"""
+    if requested_jobs is None or jobs is None or jobs >= requested_jobs:
+        return out
+    out["requested_jobs"] = int(requested_jobs)
+    if out.get("jobs_limit_reason") is None:
+        out["jobs_limit_reason"] = "jobs_cap"
+        out.setdefault("jobs", int(jobs))
+    if slices:
+        out.setdefault("chunk_slices", int(slices))
     return out
 
 
@@ -175,19 +192,12 @@ def face_switch_warning(attribution_scripts: "set | None",
             "selected_scripts": len(selected_scripts)}
 
 
-def explicit_face_warning(project_root: str, file_res: str,
-                          tests_glob: str) -> "dict | None":
-    """§SPEC-013 判定面（只读、咨询性——不门禁、不改执行面）：显式
-    tests glob 实际覆盖的脚本集 vs 目标位点归因脚本集。映射不可读 →
-    None（无归因面可比，不警示）。"""
-    from pathlib import Path
-
-    root = Path(project_root)
+def _attribution_scripts_from_map(root: Path, file_res: str) -> "set | None":
+    """§SPEC-013：地图中该文件归属行集合覆盖的脚本集（身份按 `::` 截到
+    脚本路径，H-1 同口径）；映射不可读 → None。"""
     map_path = root / ".qa-cache" / "attribution-map.json"
     try:
         doc = json.loads(map_path.read_text(encoding="utf-8"))
-        # file_res 可能是 res:// 形态、根相对路径或绝对路径——归一到
-        # 项目根相对（与地图 line_to_tests 的键同口径）。
         rel = str(file_res)
         if rel.startswith("res://"):
             rel = rel[len("res://"):]
@@ -198,9 +208,15 @@ def explicit_face_warning(project_root: str, file_res: str,
         l2t = ((doc.get("arms") or {}).get("gut_full") or {}).get(
             "line_to_tests") or {}
         rows = l2t.get(rel) or {}
-        attribution = {t for tests in rows.values() for t in tests}
+        return {t.split("::", 1)[0]
+                for tests in rows.values() for t in tests}
     except (OSError, ValueError, AttributeError):
         return None
+
+
+def _selected_scripts_for_glob(root: Path, tests_glob: str) -> set:
+    """§SPEC-013：显式 glob（逗号分隔的 res:// 文件/目录）实际覆盖的
+    脚本集（rglob `*.gd`）。"""
     selected: set = set()
     for part in str(tests_glob).split(","):
         part = part.strip()
@@ -214,6 +230,25 @@ def explicit_face_warning(project_root: str, file_res: str,
         elif base.is_dir():
             for p in base.rglob("*.gd"):
                 selected.add(f"res://{p.relative_to(root).as_posix()}")
+    return selected
+
+
+def explicit_face_warning(project_root: str, file_res: str,
+                          tests_glob: str) -> "dict | None":
+    """§SPEC-013 判定面（只读、咨询性——不门禁、不改执行面）：显式
+    tests glob 实际覆盖的脚本集 vs 目标位点归因脚本集。映射不可读 →
+    None（无归因面可比，不警示）。
+
+    H-1（Leader 复核）：地图 line_to_tests 的值是 `res://…gd::test`
+    测试身份——归一面先按 `::` 截到脚本路径再与选中面（res:// 脚本
+    路径）同口径求差；否则差集恒非空、显式 `--tests` 必警示。"""
+    from pathlib import Path
+
+    root = Path(project_root)
+    attribution = _attribution_scripts_from_map(root, file_res)
+    if attribution is None:
+        return None
+    selected = _selected_scripts_for_glob(root, tests_glob)
     return face_switch_warning(attribution, selected)
 
 

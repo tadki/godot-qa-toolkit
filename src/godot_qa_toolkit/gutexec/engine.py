@@ -134,6 +134,23 @@ def resolve_gate_wait_s(timeout_s: "int | float") -> "tuple[int, str]":
                      f"{_GATE_WAIT_SCALE}×timeout_s={int(timeout_s)})")
 
 
+def gate_accepts_wait(gate_cls) -> bool:
+    """闸类是否声明 ``wait_timeout_s`` 形参（或缺省吞 ``**kwargs``）。
+
+    接缝补丁与缺省闸常是同一模块属性（恒等检查区分不了），签名探测
+    能收窄到「类声明接受该形参」——旧测试假闸不受影响，真闸必得上限。
+    """
+    import inspect
+    try:
+        params = inspect.signature(gate_cls.__init__).parameters
+    except (TypeError, ValueError):
+        return False
+    if any(pp.kind is inspect.Parameter.VAR_KEYWORD
+           for pp in params.values()):
+        return True
+    return "wait_timeout_s" in params
+
+
 class GateWaitTimeoutError(RuntimeError):
     """跨进程槽位闸等待超限（SEE-1720 §SPEC-003：等槽有上限）。
 

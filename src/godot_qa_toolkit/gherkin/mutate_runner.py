@@ -61,7 +61,7 @@ from ..gutexec.parse import (
     _parse_failing_tests,
 )
 from ..gutexec.engine import godot_command, register_temp, spawn_godot
-from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
 
 
 def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
@@ -103,7 +103,7 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
         with isolated_godot_env() as iso_env:
             if env_extra:
                 iso_env = {**iso_env, **env_extra}
-            with GlobalGodotGate(str(root)):
+            with GlobalGodotGate(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
                 r = spawn_godot(
                     [godot_command(), "--headless", "--path", str(root),
                      "-s", "res://addons/gut/gut_cmdln.gd", *sel_args],

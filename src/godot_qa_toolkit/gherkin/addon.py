@@ -22,7 +22,7 @@ import json
 import re
 from pathlib import Path
 
-from ..gutexec.engine import GlobalGodotGate
+from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
 from ..gutexec.engine import isolated_godot_env
 from ..gutexec.engine import godot_command, spawn_godot
 
@@ -288,7 +288,7 @@ def run_validator_preflight(project_root: str | Path,
         # 一次性隔离环境（§SPEC-019 HIGH-3）：validator 不得触碰真实用户
         # 目录——隔离由产品构造保证，不依赖调用方外部设置 HOME。
         with isolated_godot_env() as iso_env:
-            with GlobalGodotGate(str(project_root)):
+            with GlobalGodotGate(str(project_root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
                 r = spawn_godot(
                     [godot_command(), "--headless", "--path",
                      str(project_root), "-s", VALIDATOR_RES],

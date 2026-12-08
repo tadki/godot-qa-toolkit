@@ -164,15 +164,40 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
         raise_on_timeout=True,
         spawn=spawn_godot, command=godot_command,
         project_path=_godot_project_path, gate=GlobalGodotGate))
-    # SEE-1720 M-2：具名状态模块级记录（(rc, tail) 契约不变；判定面与
-    # 报告可经 _LAST_RUN_STATUS 具名披露 mem_capped/gate_wait_timeout）。
+    # SEE-1720 M-2：具名状态模块级记录（仅信息性披露——消费走下面的
+    # 具名异常通道，全局量不再承载判定，避免跨腿/跨测试泄漏）。
     global _LAST_RUN_STATUS
     _LAST_RUN_STATUS = result.status
+    if result.status in _RESOURCE_CAP_STATUSES:
+        raise _GutResourceCap(result.status, result.tail)
     return result.rc, result.tail
 
 # SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态（mem_capped /
 # gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
 _LAST_RUN_STATUS: str | None = None
+# SEE-1720 M-2 余量：被资源上限拦下的腿的具名消费——基线转具名
+# run_error、逐 mutant 记 run_error（不参与 killed/survive 判定）。
+_RESOURCE_CAP_STATUSES = ("mem_capped", "gate_wait_timeout")
+
+
+class _GutResourceCap(RuntimeError):
+    """SEE-1720 M-2 余量：GUT 腿被资源上限拦下（mem_capped/gate_wait_timeout）。
+
+    具名异常通道取代模块级全局量的跨腿消费（全局量会跨腿/跨测试泄漏）；
+    ``status``/``tail`` 随异常携带，消费点转具名 run_error（不计通过）。"""
+
+    def __init__(self, status: str, tail: str = ""):
+        super().__init__(f"{status} — resource cap (named, not counted)")
+        self.status = status
+        self.tail = tail
+
+
+def _resource_cap_result(status: str, path, tail: str = ""):
+    """被上限拦下的腿的具名 run_error 结果（不计通过/killed）。"""
+    return _run_error_result(
+        str(path), f"{status} — resource cap (named, not counted)",
+        f"{status}: engine hit a gqt resource cap; "
+        f"tail: {tail.strip()[-200:]}")
 # 子进程环境/入口脚本的活动状态（mutant 循环内动态切换，见 _run_single_mutant）
 _ACTIVE_ENV: dict | None = None
 _ACTIVE_SCRIPT: str = GUT_SCRIPT_RES_PATH
@@ -843,6 +868,14 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
             verdict = _mutant_record(m, "timeout",
                                      f"GUT timed out after {m.kind} {m.original}→{m.mutated}",
                                      src=original_src)
+        except _GutResourceCap as e:
+            # SEE-1720 M-2 余量：被上限拦下的 mutant 记具名 run_error，
+            # 不进 killed/survive 判定
+            verdict = _mutant_record(
+                m, "run_error",
+                f"{e.status} — resource cap (named, not counted); "
+                f"tail: {e.tail.strip()[-300:]}",
+                src=original_src)
             if _ACTIVE_ALLOW_TESTS:
                 verdict["test_face"] = {
                     "requested": None, "kept": None, "removed": None,
@@ -972,6 +1005,7 @@ def _loop_baseline(workdir, path, project_root, tests_glob, timeout_s,
         baseline_rc, baseline_tail, baseline_elapsed = _run_baseline(
             project_root, tests_glob, timeout_s)
         baseline_reused = False
+
     # SPEC-009 自适应 timeout：per-mutant 上限 = baseline 耗时 × F（只放大）。
     global _adaptive_timeout
     _adaptive_timeout = adaptive_timeout_for(baseline_elapsed, timeout_s,
@@ -1372,6 +1406,9 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
             break_on_baseline_failure=break_on_baseline_failure,
             kill_bail=kill_bail,
         )
+    except _GutResourceCap as e:
+        # SEE-1720 M-2 余量：基线被上限拦下 → 具名 run_error（不计通过）
+        return _resource_cap_result(e.status, str(path), e.tail)
     except subprocess.TimeoutExpired:
         # SEE-1356 L1 (§SPEC-L1-03)：预算超时附机器可执行的补救指令。
         return _run_error_result(

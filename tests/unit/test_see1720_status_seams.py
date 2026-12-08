@@ -77,6 +77,9 @@ def test_runner_shell_records_named_status(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "_ACTIVE_ENV", None)
     monkeypatch.setattr(runner, "_ACTIVE_SCRIPT", "res://addons/gut/gut_cmdln.gd")
     monkeypatch.setattr(runner, "_ACTIVE_GATE_ROOT", None)
-    rc, tail = runner._run_gut_on_project(str(root), timeout_s=600)
-    assert rc == -6
+    # M-2 余量：caps 走具名异常通道（全局量仅信息性记录，不承载判定）
+    import pytest as _pytest
+    with _pytest.raises(runner._GutResourceCap) as ei:
+        runner._run_gut_on_project(str(root), timeout_s=600)
+    assert ei.value.status == "mem_capped"
     assert runner._LAST_RUN_STATUS == "mem_capped"

@@ -59,9 +59,11 @@ from .run import GherkinRunError, _strip_ansi, replay_check
 from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
+    resource_cap_status,
 )
 from ..gutexec.engine import godot_command, register_temp, spawn_godot
-from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
+from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
+                              resolve_gate_wait_s)
 
 
 def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
@@ -112,7 +114,18 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on mutant round") from e
+    except GateWaitTimeoutError as e:
+        raise GherkinRunError(
+            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
+            f"{e.source}) on mutant round — engine never started "
+            f"(named, not a pass)") from e
     output = (r.stdout or "") + "\n" + (r.stderr or "")
+    # SEE-1720 M-2 余量：被内存上限拦下的轮具名（不落一般失败）
+    cap_status = resource_cap_status(r.returncode, output)
+    if cap_status:
+        raise GherkinRunError(
+            f"{cap_status}: engine hit a gqt resource cap on mutant round "
+            f"(named, not a pass)")
     # 复核返工目标6：精确形态下启动失败必然缺测试流（对账必失配）——
     # 真因先行，不得报成 key selection not honored。非精确形态保持既有
     # 管道：交 `_mutant_round_error` 落 per-mutant run_error 面（钉

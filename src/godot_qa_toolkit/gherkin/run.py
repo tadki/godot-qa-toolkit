@@ -25,9 +25,11 @@ from ..gutexec.engine import isolated_godot_env
 from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
+    resource_cap_status,
 )
 from ..gutexec.engine import godot_command, spawn_godot
-from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
+from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
+                              resolve_gate_wait_s)
 
 
 class GherkinRunError(Exception):
@@ -297,7 +299,18 @@ def run_suite(project_root: str | Path, feature_key: str,
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e
+    except GateWaitTimeoutError as e:
+        raise GherkinRunError(
+            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
+            f"{e.source}) on generated suite — engine never started "
+            f"(named, not a pass)") from e
     raw_output = (r.stdout or "") + "\n" + (r.stderr or "")
+    # SEE-1720 M-2 余量：被内存上限拦下的腿具名（不落一般失败）
+    cap_status = resource_cap_status(r.returncode, raw_output)
+    if cap_status:
+        raise GherkinRunError(
+            f"{cap_status}: engine hit a gqt resource cap on generated "
+            f"suite (named, not a pass)")
     output = _strip_ansi(raw_output)
     if _looks_like_godot_launch_failure(output):
         tail = "\n".join(output.splitlines()[-10:])

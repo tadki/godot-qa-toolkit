@@ -195,3 +195,19 @@ def parse_gut_totals(gut_output: str) -> dict:
     if out["tests_ran"] is not None and out["fail_count"] is None:
         out["fail_count"] = 0
     return out
+
+
+def resource_cap_status(returncode: int, output: str) -> "str | None":
+    """SEE-1720 M-2 余量：被内存上限拦下的腿的具名分类（单一出处）。
+
+    ``mem_capped`` 仅当上限激活 ∧ 信号死亡 ∧ alloc 失败双签名在场；
+    上限关闭时同一崩面返回 None（保持既有 failed 判定，不误具名）。
+    gherkin 直接 spawn 面（无 RunResult）与各消费方共用此判定。"""
+    from .engine import mem_cap_mib
+
+    if mem_cap_mib()[0] <= 0:
+        return None
+    if returncode is not None and returncode < 0 \
+            and _looks_like_alloc_failure(output):
+        return "mem_capped"
+    return None

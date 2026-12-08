@@ -147,13 +147,13 @@ class GateWaitTimeoutError(RuntimeError):
         self.source = source
 
 
-def _rlimit_as_preexec(cap_bytes: int):
+def _rlimit_data_preexec(cap_bytes: int):
     def _apply() -> None:
         import resource
 
         # 软硬同限：引擎分配超限即在分配点失败（内核级兜底——12-09 受控
         # 探测实证该形态 RSS 钉在上限后 SIGABRT，不进内核 OOM）。
-        resource.setrlimit(resource.RLIMIT_AS, (cap_bytes, cap_bytes))
+        resource.setrlimit(resource.RLIMIT_DATA, (cap_bytes, cap_bytes))
     return _apply
 
 
@@ -180,7 +180,7 @@ def _disclose_mem_cap_once() -> None:
             note = " — NOT enforced on the win64 interop channel"
     except Exception:  # noqa: BLE001 — 披露是尽力而为：解析失败不得反噬拉起
         pass
-    print(f"gqt engine mem cap: {mib} MiB (RLIMIT_AS; source={source})"
+    print(f"gqt engine mem cap: {mib} MiB (RLIMIT_DATA; source={source})"
           f"{note}", file=sys.stderr)
 
 
@@ -192,7 +192,7 @@ def _effective_mem_cap_bytes() -> "int | None":
     if cap is None or _resource is None or os.name != "posix":
         return None
     try:
-        _soft, hard = _resource.getrlimit(_resource.RLIMIT_AS)
+        _soft, hard = _resource.getrlimit(_resource.RLIMIT_DATA)
     except (OSError, ValueError):
         return None
     if hard not in (_resource.RLIM_INFINITY, -1):
@@ -225,7 +225,7 @@ def _engine_spawn_preexec(cap_bytes: "int | None") -> "tuple | None":
             if cap is not None:
                 try:
                     import resource
-                    resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+                    resource.setrlimit(resource.RLIMIT_DATA, (cap, cap))
                 except Exception:  # noqa: BLE001 — 上限失败不阻断拉起
                     pass
 
@@ -596,7 +596,9 @@ def spawn_godot(argv: list, **kwargs):
     超时等其余异常原样上抛（与 subprocess 语义一致）。
 
     SEE-1720 §SPEC-003：引擎子进程一律独立进程组（POSIX）并在内存
-    上限激活时挂 RLIMIT_AS preexec；超时先整组回收（SIGKILL 打组）再
+    上限激活时挂 RLIMIT_DATA preexec（匿名内存口径，SEE-1720 H-1 裁定：
+    正常最大引擎 VA 峰值 3814–3952 MiB，AS 口径只剩 3.5–7% 余量会误杀
+    正常建图；DATA 口径下 RSS 峰值 2478–2614 MiB，余量 ≥1 GiB）；超时先整组回收（SIGKILL 打组）再
     按原契约抛 TimeoutExpired——载荷与 subprocess.run 逐位一致，正常
     完成返回 CompletedProcess 形态不变。接缝面仍是 subprocess.run。"""
     token = _g6_begin(argv)

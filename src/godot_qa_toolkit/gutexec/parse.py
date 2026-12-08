@@ -69,7 +69,7 @@ def _looks_like_godot_launch_failure(output: str) -> bool:
 
 
 def _looks_like_alloc_failure(output: str) -> bool:
-    """引擎分配失败死亡特征（SEE-1720 §SPEC-002/003）：RLIMIT_AS 下的
+    """引擎分配失败死亡特征（SEE-1720 §SPEC-002/003）：RLIMIT_DATA 下的
     确定性签名——12-09 受控复现实证：上限内失控引擎以此签名 SIGABRT
     （``Parameter "mem" is null`` @ ``alloc_static``）。两处特征同时
     在场才算，单处不算（降低背景噪声误具名的方向）。"""

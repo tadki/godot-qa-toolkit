@@ -154,6 +154,21 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace) -> int | 
     return None
 
 
+def _gherkin_import_cache_gate(args: argparse.Namespace) -> int | None:
+    """A-BUG-06：导入缓存不全又没走成导入引导时（GQT_AUTO_IMPORT=0 显式
+    关断），失败原因指向导入缓存缺失本身——不再只有 validator 的
+    `V2: harness smoke_check red`（A-081 起点）。非 Godot 目录无此门。"""
+    from .mutation.shadow import require_import_cache
+
+    try:
+        require_import_cache(args.project_root)
+    except Exception as e:  # noqa: BLE001 — 缓存判据失败 = 具名预检拒绝
+        return _emit({"tool": "gherkin", "ok": False,
+                      "summary": {"error": str(e)},
+                      "failures": [{"reason": str(e)}]})
+    return None
+
+
 # `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
 _FILE_LINES_RE = re.compile(r"^(?P<file>.+\.gd)#(?P<spec>[0-9][0-9,\-]*)$")
 
@@ -532,6 +547,17 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     early = _apply_godot_bin_or_contract("gherkin", args)
     if early is not None:
         return early
+    # A-BUG-06（SEE-1668 §SPEC-001）：run / mutate 接上既有导入引导
+    # （与 mutation / coverage / measure run 同一处实现）——全新克隆缺
+    # `.godot` 时先自动导入一次，失败 fail-loud；compile 不引入引擎
+    # 调用，故只接这两叶。逃生门（GQT_AUTO_IMPORT=0）语义不变。
+    if args.gherkin_command in ("run", "mutate"):
+        rc = _bootstrap_import_or_contract("gherkin", args)
+        if rc is not None:
+            return rc
+        rc = _gherkin_import_cache_gate(args)
+        if rc is not None:
+            return rc
     # §SPEC-079 B：启动校验不在入口静态拦截（无 godot CI 形态的 mocked
     # 用例不得在 mock 生效前被打回），真实拉起点的 spawn_godot 统一把
     # 内核级启动失败转 BinaryConfigError，由下方领域 JSON 出口收口。

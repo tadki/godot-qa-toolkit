@@ -164,8 +164,15 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
         raise_on_timeout=True,
         spawn=spawn_godot, command=godot_command,
         project_path=_godot_project_path, gate=GlobalGodotGate))
+    # SEE-1720 M-2：具名状态模块级记录（(rc, tail) 契约不变；判定面与
+    # 报告可经 _LAST_RUN_STATUS 具名披露 mem_capped/gate_wait_timeout）。
+    global _LAST_RUN_STATUS
+    _LAST_RUN_STATUS = result.status
     return result.rc, result.tail
 
+# SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态（mem_capped /
+# gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
+_LAST_RUN_STATUS: str | None = None
 # 子进程环境/入口脚本的活动状态（mutant 循环内动态切换，见 _run_single_mutant）
 _ACTIVE_ENV: dict | None = None
 _ACTIVE_SCRIPT: str = GUT_SCRIPT_RES_PATH

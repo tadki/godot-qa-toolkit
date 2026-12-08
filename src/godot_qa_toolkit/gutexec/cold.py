@@ -10,7 +10,8 @@
 失败语义：``TimeoutExpired``（经 ``raise_on_timeout=True``，旧外壳契约）/
 ``FileNotFoundError`` / ``SlotProvisionError`` / ``BinaryConfigError`` 原样
 上抛；标准入口缺省把超时映射为 ``RunResult(status="timeout", rc=None)``。
-``RunResult.status`` ∈ {passed, failed, launch_error, not_run, timeout}——
+``RunResult.status`` ∈ {passed, failed, launch_error, not_run, timeout,
+mem_capped, gate_wait_timeout}——
 ``not_run`` = rc=0 且无 GUT 测试流证据（fail-close 判据单源）。
 带插桩钩子（``pre_run_scripts`` / ``extra_argv``）不影响冷通道——它只拒绝
 常驻 backend（见 ``resident.ResidentSession.run`` 的 fail-loud 与

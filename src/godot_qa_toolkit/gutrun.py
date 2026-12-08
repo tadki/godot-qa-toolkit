@@ -418,7 +418,9 @@ def _pair_entries(index: int, pairs: list[tuple],
 
 def _failed_shard_entries(index: int, result) -> list[dict]:
     """failed 片 → failures[] 条目：具体脚本归属 + Run Summary 通配归属
-    （D2 去重）；无任何归属时回退为具名 ``tests_failed`` 条目。"""
+    （D2 去重）；无任何归属时回退为具名 ``tests_failed`` 条目。
+    SEE-1717 §SPEC-015（GQT-001）：逐条附有界 detail（断言消息 + 引擎
+    错误片段）——detail 按测试名归属，无明细的条目零键增量。"""
     pairs, concrete = _failed_pairs(result)
     out, seen = _pair_entries(index, pairs, concrete)
     for name in result.failing_tests or []:
@@ -427,6 +429,14 @@ def _failed_shard_entries(index: int, result) -> list[dict]:
             seen.add(name)
     if not out:
         out.append({"shard": index, "reason": "tests_failed"})
+    from .gutexec.parse import extract_failure_details
+    details = extract_failure_details(getattr(result, "stdout", "") or "",
+                                      getattr(result, "stderr", "") or "")
+    for entry in out:
+        name = entry.get("test")
+        d = details.get(name) if name else None
+        if d:
+            entry["detail"] = d
     return out
 
 

@@ -62,12 +62,20 @@ SEVEN_VAR_DEF_FILES = [
     "autoload/shadowconsole_subsystem.gd",
 ]
 
+# §SPEC-013（SEE-1718，D-003 授权）：计数基线重锚到 KOL
+# `ae05b3e52f3465530f09d0630949493a849586f5`（2026-12-08T01:55Z）的真实
+# 源码清单。旧值 14/2/36/30/7/45/36=170 被 KOL SEE-1692 的源码改动推到
+# 22/2/38/32/10/45/36=185（effect_definition_factory +8、effect_manager
+# +2、hardware_manager +2、hardware_multi_driver +3，其余三个不变）。
+# 「源码变了而非扫描器坏了」的依据：同一 head 上 gdtoolkit 原生 AST 的
+# func_def 节点数逐文件等于 collect_file 的 radon Function 块数（合计
+# 同为 185），parity mismatch=0 且 lambda_gap 仍为 3。
 SEVEN_FILE_COUNTS = {
-    "systems/effect/effect_definition_factory.gd": 14,
+    "systems/effect/effect_definition_factory.gd": 22,
     "scenes/ui/sane/sane_effect_formatter.gd": 2,
-    "autoload/effect_manager.gd": 36,
-    "autoload/hardware_manager.gd": 30,
-    "autoload/hardware_multi_driver.gd": 7,
+    "autoload/effect_manager.gd": 38,
+    "autoload/hardware_manager.gd": 32,
+    "autoload/hardware_multi_driver.gd": 10,
     "autoload/sane_subsystem.gd": 45,
     "autoload/shadowconsole_subsystem.gd": 36,
 }
@@ -105,20 +113,20 @@ def then_rebaseline(bdd_state: dict) -> None:
         )
 
 
-@then("the seven var def files contribute exactly 170 recovered functions")
-def then_170(bdd_state: dict) -> None:
+@then("the seven var def files contribute exactly 185 recovered functions")
+def then_185(bdd_state: dict) -> None:
     recovered = 0
     for rel in SEVEN_VAR_DEF_FILES:
         funcs, error = collect_file(Path(KOL_ROOT) / rel)
         if error is not None:
             _fail(f"{rel} still unparseable", str(error))
         recovered += len(funcs)
-    if recovered != 170:
+    if recovered != 185:
         _fail("recovered function total mismatch", str(recovered))
 
 
 @then(
-    "mini parity over the 170 functions shows no mismatch beyond the disclosed lambda gaps"
+    "mini parity over the 185 functions shows no mismatch beyond the disclosed lambda gaps"
 )
 def then_mini_parity(bdd_state: dict) -> None:
     match = gap = mismatch = 0
@@ -133,7 +141,7 @@ def then_mini_parity(bdd_state: dict) -> None:
                 mismatch += 1
     if mismatch != 0:
         _fail("unexplained parity mismatches", str(mismatch))
-    if match != 167 or gap != 3:
+    if match != 182 or gap != 3:
         _fail(f"lane totals drifted: match={match} gap={gap}", "")
 
 
@@ -162,7 +170,7 @@ def then_single_file_ok(bdd_state: dict) -> None:
         _fail("some var def files still fail their own gate", str(bad))
 
 
-@then("the per-file function counts are exactly 14 2 36 30 7 45 36 totalling 170")
+@then("the per-file function counts are exactly 22 2 38 32 10 45 36 totalling 185")
 def then_per_file_counts(bdd_state: dict) -> None:
     drifted = {
         rel: result["summary"]["functions"]
@@ -172,8 +180,8 @@ def then_per_file_counts(bdd_state: dict) -> None:
     if drifted:
         _fail("per-file function counts drifted", str(drifted))
     total = sum(r["summary"]["functions"] for r in bdd_state["per_file_gate"].values())
-    if total != 170:
-        _fail("seven-file total is not 170", str(total))
+    if total != 185:
+        _fail("seven-file total is not 185", str(total))
 
 
 @then(

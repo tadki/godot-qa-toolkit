@@ -114,7 +114,9 @@ jobs:
         if: env.KOL_TOKEN != ''
         uses: actions/checkout@v4
         with:
-          repository: tadki/KingOfLikes-Godot
+          # SEE-1718 §SPEC-004：canonical slug（仓库已转移至 Popkit-Games，
+          # 不再依赖旧路径 redirect）；secret 名与检出语义不变。
+          repository: Popkit-Games/KingOfLikes-Godot
           ref: master
           path: KingOfLikes-Godot
           token: ${{ secrets.KOL_CHECKOUT_TOKEN }}
@@ -314,7 +316,9 @@ jobs:
       - name: Checkout KOL repo (same-source GUT addon)
         uses: actions/checkout@v4
         with:
-          repository: tadki/KingOfLikes-Godot
+          # SEE-1718 §SPEC-004：canonical slug（仓库已转移至 Popkit-Games，
+          # 不再依赖旧路径 redirect）；secret 名与检出语义不变。
+          repository: Popkit-Games/KingOfLikes-Godot
           ref: master
           path: KingOfLikes-Godot
           token: ${{ secrets.KOL_CHECKOUT_TOKEN }}

@@ -91,13 +91,19 @@ class MutationSelectionError(SelectionError):
 _REFRESH_LOCK_DEPTH: "dict[tuple[str, int], int]" = {}
 
 
-def _refresh_lock(path: str):
+def _refresh_lock(path: str, deadline_s: "float | None" = None,
+                  budget_s: "float | None" = None):
     """映射刷新串行化：同目录 `<map>.lock` 上的 flock（进程死自动释放）。
 
     C3-R14：进程内可重入——refresh 全程持锁后，其续新腿（ensure_map 的
     锁内段）在同进程再取同一把锁会自阻塞；flock 跨 fd 同进程也互斥，故
     以 resolved 键维护深度计数，重入直接放行（仍是同一把 OS 级锁串行化
     跨进程并发）。
+
+    R-BUG-8（SEE-1668 §SPEC-003）：显式传入 `deadline_s` 时等锁受全程
+    预算约束——LOCK_NB 轮询直到 deadline，耗尽即具名
+    `EngineBudgetExceeded`（不静默无限等）。不传时阻塞 flock 既有语义
+    不变。
 
     fcntl 不可用平台（原生 Windows）降级为无锁（唯一 tmp + 原子 rename 仍
     防半写；并发合并语义由调用方双检 + 校验兜底并披露）。"""
@@ -129,7 +135,27 @@ def _refresh_lock(path: str):
             yield False
             return
         try:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            if deadline_s is None:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            else:
+                # R-BUG-8：有界等锁（LOCK_NB 轮询到 deadline）。
+                budget = float(budget_s or 0.0)
+                from ..gutexec.engine import EngineBudgetExceeded
+                while True:
+                    remaining = deadline_s - time.monotonic()
+                    if remaining <= 0:
+                        elapsed = max(0.0, budget - remaining)
+                        raise EngineBudgetExceeded(
+                            f"map renewal budget exhausted waiting for the "
+                            f"map refresh lock ({lock_path}); whole-process "
+                            f"budget {budget:.0f}s, elapsed {elapsed:.1f}s",
+                            budget_s=budget, elapsed_s=elapsed)
+                    try:
+                        fcntl.flock(lf.fileno(), fcntl.LOCK_EX
+                                    | fcntl.LOCK_NB)
+                        break
+                    except OSError:
+                        time.sleep(min(0.05, max(remaining, 0.001)))
             _REFRESH_LOCK_DEPTH[key] = 1
             yield True
         finally:

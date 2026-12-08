@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .doctor import cmd_doctor
@@ -1997,7 +1998,9 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # 抛出的任何具名失败都转具名 JSON（零 traceback；旧图字节不变由
     # 契约 refresh 的原子装填承担）。C3-R32：`reason` 取计划对象的原因
     # （status 输出的 `reason` 键）——不再从因素前缀字符串反推。
-    from .mutation.map_contract import MapContractError, refresh, status
+    from .gutexec.engine import EngineBudgetExceeded
+    from .mutation.map_contract import (
+        MapContractError, refresh, renewal_budget_s, status)
     from .mutation.truth_select import (
         MutationSelectionError, SelectionError,
     )
@@ -2005,11 +2008,28 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     root = str(Path(args.project_root).resolve())
     mode = "unknown"
     reason = None
+    # R-BUG-8（SEE-1668 §SPEC-003）：--timeout 覆盖整个续新过程——全程
+    # 墙钟预算由旗标推导（腿槽数放大 + margin），等锁与导入引导同受该
+    # 预算约束；到期不再拉起新腿并终止在途腿，单个 ok=false JSON 收场
+    # （具名超时原因 + 预算 + 已耗时，exit 1，旧图字节不变）。图新鲜的
+    # 调用（R-027 对照）不进续新腿，mode=fresh 零变化。
+    timeout_s = int(args.timeout)
+    budget_s = renewal_budget_s(timeout_s)
+    deadline_s = time.monotonic() + budget_s
     try:
         st = status(root, [])
         mode = st.get("would_refresh") or "fresh"
         reason = st.get("reason")
-        outcome = refresh(root, [], timeout_s=int(args.timeout))
+        outcome = refresh(root, [], timeout_s=timeout_s,
+                          deadline_s=deadline_s, budget_s=budget_s)
+    except EngineBudgetExceeded as e:
+        return _emit({"tool": "measure.map-update", "ok": False,
+                      "summary": {"mode": mode,
+                                  "error": "map_update_budget_exceeded",
+                                  "reason": str(e),
+                                  "timeout_budget_s": float(e.budget_s),
+                                  "elapsed_s": round(float(e.elapsed_s), 3)},
+                      "failures": [{"reason": str(e)}]})
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError) as e:
         return _emit({"tool": "measure.map-update", "ok": False,

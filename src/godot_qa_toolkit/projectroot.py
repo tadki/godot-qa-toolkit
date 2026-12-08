@@ -85,6 +85,12 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
 
     非 Godot 目录（无 project.godot）直接返回（保持替身/玩具工程形态）。
     导入失败 / 超时 / 产物仍不全 → `ImportBootstrapError`（fail-loud）。
+
+    R-BUG-8（SEE-1668 §SPEC-003）：map-update 全程预算窗内（引擎预算
+    ContextVar 已登记）导入引导不再是预算外无界段——run_godot 的预算
+    原语把单腿超时收口到剩余预算、耗尽时拉起前具名拒绝；被收口的
+    TimeoutExpired 转 `EngineBudgetExceeded`（cmd 层转具名超时 JSON）。
+    其余调用方（无预算登记）零变化。
     """
     root = Path(project_root)
     if not (root / "project.godot").is_file():
@@ -100,14 +106,32 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     except Exception as needs:  # noqa: BLE001 — 缓存不全 → 进入自动导入
         needs_reason = str(needs)
 
-    from .gutexec.engine import godot_command, run_godot
+    from .gutexec.engine import (EngineBudgetExceeded, godot_command,
+                                 renewal_budget_remaining,
+                                 renewal_budget_total, run_godot)
 
     cmd = godot_bin or godot_command()
     try:
         proc = run_godot(
             [cmd, "--headless", "--import", "--path", str(root)],
             timeout=timeout, cwd=str(root), env=dict(os.environ))
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired as e:
+        # R-BUG-8：全程预算窗内的导入超时 = 预算耗尽（具名超时）；其余
+        # 形态保留 O-1 判据原文（含修复指令）。
+        if renewal_budget_remaining() is not None:
+            budget = float(renewal_budget_total() or 0.0)
+            elapsed = max(0.0, budget - max(
+                renewal_budget_remaining() or 0.0, 0.0))
+            raise EngineBudgetExceeded(
+                f"map renewal budget exhausted during auto import for "
+                f"{root} (import capped at remaining budget); "
+                f"whole-process budget {budget:.0f}s, "
+                f"elapsed {elapsed:.1f}s",
+                budget_s=budget, elapsed_s=elapsed) from e
+        raise ImportBootstrapError(
+            f"auto import failed for {root}: {type(e).__name__}: {e} "
+            f"(auto import needs godot); {needs_reason}") from e
+    except (OSError,) as e:
         # 缺二进制等无法导入的形态：保留 O-1 判据原文（含修复指令），
         # 让用户仍能读到「import cache missing … godot --headless --import」。
         raise ImportBootstrapError(

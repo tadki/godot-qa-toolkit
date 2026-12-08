@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..gutexec.engine import EngineBudgetExceeded
 from .map_plan import (
     MISSING_FINGERPRINT_FULL,
     MapContractError,
@@ -38,6 +39,19 @@ from .verdict_source import (
     assert_map_fresh,
 )
 from .truth_select import map_path
+
+# R-BUG-8（SEE-1668 §SPEC-003）：全程墙钟预算由 --timeout 推导——续新
+# 阶梯的顺序引擎腿（导入引导 + 基线腿 + gut 臂 + feature 臂）各有单腿
+# 超时，「腿数 × 单腿超时」是既有无界形态。全程预算按腿槽数放大、margin
+# 吸收等锁与收尾开销；不把单腿超时直接当全程预算（R-027b 判据窗口：
+# --timeout 1 的全程预算落在 timeout+60s 内）。
+RENEWAL_BUDGET_LEG_SLOTS = 4
+RENEWAL_BUDGET_MARGIN_S = 15.0
+
+
+def renewal_budget_s(timeout_s: int) -> float:
+    """map-update 全程墙钟预算（秒）：timeout × 腿槽数 + margin。"""
+    return float(timeout_s) * RENEWAL_BUDGET_LEG_SLOTS + RENEWAL_BUDGET_MARGIN_S
 
 
 def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
@@ -339,7 +353,8 @@ def view(project_root: str) -> MapView:
 
 
 def refresh(project_root: str, files: "list[str] | None" = None,
-            timeout_s: int = 600) -> dict:
+            timeout_s: int = 600, deadline_s: "float | None" = None,
+            budget_s: "float | None" = None) -> dict:
     """prepare 专用维护动作：内部决定 create/increment/full。
 
     C3-R14（§SPEC-032③）全程持 `<map>.lock`：锁内 status 复检 fresh 即
@@ -347,15 +362,34 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     条）；否则走既有续新管线（唯一 tmp 原子装填），装填后
     `assert_map_fresh` 校验——失败或复检仍 stale → 具名
     `MapContractError`，旧图字节不变。成功返回 {"fresh": True, "view":
-    MapView}。锁可重入（进程内续新腿复用同一把）。"""
+    MapView}。锁可重入（进程内续新腿复用同一把）。
+
+    R-BUG-8（SEE-1668 §SPEC-003）：显式传入 `deadline_s`/`budget_s`
+    （map-update 入口按 --timeout 推导）时，全程受墙钟预算约束——等锁
+    有上限、续新窗内引擎拉起先拒后收（到期不再拉起新腿并终止在途腿），
+    耗尽以 `EngineBudgetExceeded` 直通（调用方转具名超时 JSON）。不传
+    时与既有形态逐字一致（prepare_map_for_baseline 等其它调用方零变化）。
+    """
     files = files or []
     root = str(Path(project_root).resolve())
+    from ..gutexec.engine import (EngineBudgetExceeded, clear_renewal_budget,
+                                  set_renewal_budget)
     from .truth_select import _refresh_lock, map_path
 
     lock_path = map_path(Path(root)) or str(
         Path(root) / ".qa-cache" / "attribution-map.json")
-    with _refresh_lock(lock_path):
-        return _refresh_locked(root, files, timeout_s)
+    if deadline_s is not None:
+        lock_cm = _refresh_lock(lock_path, deadline_s=deadline_s,
+                                budget_s=float(budget_s or 0.0))
+        set_renewal_budget(deadline_s, float(budget_s or 0.0))
+    else:
+        lock_cm = _refresh_lock(lock_path)
+    try:
+        with lock_cm:
+            return _refresh_locked(root, files, timeout_s)
+    finally:
+        if deadline_s is not None:
+            clear_renewal_budget()
 
 
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
@@ -448,6 +482,10 @@ def _refresh_locked(root: str, files: "list[str]",
                                 timeout_s)
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError):
+        raise
+    except EngineBudgetExceeded:
+        # R-BUG-8：全程预算耗尽直通（cmd 层转具名超时信封；旧图字节
+        # 不变由「未执行装填」构造性成立）。
         raise
     except Exception as e:  # noqa: BLE001 — C3-R19（P7/要点⑤）：续新管线
         # 的任何失败（gherkin 增量腿的 GherkinRunError/SuiteError/

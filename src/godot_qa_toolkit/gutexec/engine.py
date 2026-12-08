@@ -35,6 +35,7 @@ subprocess、_BINARY_KIND_CACHE、wslpath_win 等）落在同一字典上，逐�
 from __future__ import annotations
 
 import atexit
+import contextvars
 import os
 import re
 import shutil
@@ -47,6 +48,79 @@ from pathlib import Path
 
 from ._launch_ledger import begin as _g6_begin  # noqa: F401 — 测试补丁位
 from ._launch_ledger import end as _g6_end
+
+
+# ── R-BUG-8（SEE-1668 §SPEC-003）：map-update 续新的全程墙钟预算 ─────────
+# 经 ContextVar 只在显式传入 deadline 的 refresh 调用窗内生效——其余
+# 命令（mutation / measure / gherkin 等）的引擎拉起零变化（未登记预算时
+# timeout 原样透传）。全程预算由 --timeout 推导（腿槽数放大 + margin），
+# 到期不再拉起新腿（拉起前具名拒绝）并终止在途腿（单腿 timeout 收口到
+# 剩余预算）；旧图字节不变由续新管线的唯一 tmp + 原子装填承担。
+_BUDGET_DEADLINE: "contextvars.ContextVar[float | None]" = contextvars \
+    .ContextVar("gqt_renewal_budget_deadline", default=None)
+_BUDGET_TOTAL: "contextvars.ContextVar[float | None]" = contextvars \
+    .ContextVar("gqt_renewal_budget_total", default=None)
+
+
+class EngineBudgetExceeded(RuntimeError):
+    """续新全程墙钟预算耗尽（R-BUG-8，map-update --timeout 推导）。
+
+    budget_s/elapsed_s 供 CLI 具名超时信封；消息含预算与已耗时——
+    不需要外杀即以单个 ok=false JSON 收场（exit 1）。"""
+
+    def __init__(self, message: str, *, budget_s: float, elapsed_s: float):
+        super().__init__(message)
+        self.budget_s = budget_s
+        self.elapsed_s = elapsed_s
+
+
+def set_renewal_budget(deadline: float, budget_s: float) -> None:
+    """登记全程预算（仅 map-update 的 refresh 调用窗使用）。"""
+    _BUDGET_DEADLINE.set(deadline)
+    _BUDGET_TOTAL.set(budget_s)
+
+
+def clear_renewal_budget() -> None:
+    """清除全程预算登记（refresh 退出 finally 单点）。"""
+    _BUDGET_DEADLINE.set(None)
+    _BUDGET_TOTAL.set(None)
+
+
+def renewal_budget_remaining() -> "float | None":
+    """剩余全程预算秒数；未登记全程预算时 None（既有路径零变化）。"""
+    deadline = _BUDGET_DEADLINE.get()
+    if deadline is None:
+        return None
+    return deadline - time.monotonic()
+
+
+def renewal_budget_total() -> "float | None":
+    """已登记的全程预算总秒数；未登记时 None。"""
+    return _BUDGET_TOTAL.get()
+
+
+def _enforce_budget_before_spawn(argv: list) -> None:
+    """拉起前预算检查：耗尽即具名拒绝（不再拉起新腿）。"""
+    remaining = renewal_budget_remaining()
+    if remaining is None:
+        return
+    budget = float(renewal_budget_total() or 0.0)
+    if remaining <= 0:
+        elapsed = max(0.0, budget - remaining)
+        head = str(argv[0]) if argv else "engine"
+        raise EngineBudgetExceeded(
+            f"map renewal budget exhausted before launching a new engine "
+            f"leg ({head}); whole-process budget {budget:.0f}s, "
+            f"elapsed {elapsed:.1f}s",
+            budget_s=budget, elapsed_s=elapsed)
+
+
+def _budget_capped_timeout(timeout):
+    """终止在途腿：单腿 timeout 收口到剩余全程预算（到期被杀）。"""
+    remaining = renewal_budget_remaining()
+    if remaining is None or timeout is None:
+        return timeout
+    return min(timeout, max(remaining, 0.0))
 
 try:
     import fcntl
@@ -365,6 +439,11 @@ def spawn_godot(argv: list, **kwargs):
     的既有 mocked 用例不再被入口预检拦截（B：延迟到实际拉起点）。
     超时等其余异常原样上抛（与 subprocess 语义一致）。"""
     token = _g6_begin(argv)
+    # R-BUG-8：全程预算窗内先拒后收——到期不再拉起新腿；在途腿 timeout
+    # 收口到剩余预算（未登记预算时零变化）。
+    _enforce_budget_before_spawn(argv)
+    if kwargs.get("timeout") is not None:
+        kwargs = {**kwargs, "timeout": _budget_capped_timeout(kwargs["timeout"])}
     launched = False
     try:
         try:
@@ -402,6 +481,9 @@ def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
     自己的 except 集接住）。src/ 内直接创建 Godot 进程的代码只允许出现
     在本文件（lint S8，豁免清单见 tests/unit/lint_rules_see1658_s8.py）。"""
     token = _g6_begin(argv)
+    # R-BUG-8：同 spawn_godot——全程预算窗内先拒后收。
+    _enforce_budget_before_spawn(argv)
+    timeout = _budget_capped_timeout(timeout)
     launched = False
     try:
         r = subprocess.run(argv, capture_output=True, text=True,

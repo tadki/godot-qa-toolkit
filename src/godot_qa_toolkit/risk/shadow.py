@@ -526,7 +526,7 @@ def validate_performance_input(perf_in) -> None:
     if not isinstance(perf_in, dict):
         raise PerformanceInputError(
             "performance input must be a JSON object — pass the "
-            "`performance` block of a prior `measure run` report "
+            "`performance` block of a prior `measure risk` report "
             f"(got {type(perf_in).__name__})")
     if "acceptance_cost" in perf_in:
         raise PerformanceInputError(
@@ -543,7 +543,7 @@ def validate_performance_input(perf_in) -> None:
             raise PerformanceInputError(
                 "performance input 'complexity' must be a JSON object "
                 f"(got {_json_type_label(complexity)}) — "
-                "expected the complexity block of a prior `measure run` "
+                "expected the complexity block of a prior `measure risk` "
                 "performance output")
         _require_number(complexity, "baseline_median_s", "complexity")
         _require_number(complexity, "head_median_s", "complexity")
@@ -554,7 +554,7 @@ def validate_performance_input(perf_in) -> None:
                 "performance input 'coverage' must be a JSON array of "
                 f"objects (got {_json_type_label(coverage)}) — "
                 "expected the per-lane coverage rows of a prior "
-                "`measure run` performance output")
+                "`measure risk` performance output")
         for i, row in enumerate(coverage):
             if not isinstance(row, dict):
                 raise PerformanceInputError(

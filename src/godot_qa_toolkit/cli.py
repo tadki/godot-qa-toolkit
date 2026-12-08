@@ -1411,8 +1411,8 @@ def _load_performance_input(args: argparse.Namespace) -> tuple:
                 "reason": "performance_file_unparseable",
                 "reason_detail": f"{type(e).__name__}: {e}",
                 "suggested_action": (
-                    "pass a JSON file written by a prior measure run "
-                    "(performance block); check the path is readable"),
+                    "pass a JSON file written by a prior measure risk "
+                    "report (performance block); check the path is readable"),
             },
             "failures": [{"reason": "performance_file_unparseable: "
                                     f"{type(e).__name__}: {e}"}],
@@ -2994,8 +2994,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--performance-file",
         default=None,
-        help="optional JSON carrying the `performance` block of a prior `measure "
-             "run` report (complexity / coverage medians, gherkin_cost)",
+        help="optional JSON carrying the `performance` block of a prior "
+             "`measure risk` report (complexity / coverage medians, "
+             "gherkin_cost)",
     )
     r.add_argument(
         "--skip-measure",

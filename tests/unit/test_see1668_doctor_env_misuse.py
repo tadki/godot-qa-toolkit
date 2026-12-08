@@ -71,8 +71,10 @@ class TestEnvRootNotGqtCheckout:
         assert git_calls == []  # 没有任何 gitlink_head 读取
         assert "gitlink_head" not in detail
 
-    def test_new_status_exits_2_via_cmd_doctor(self, tmp_path, monkeypatch):
-        """exit 2 不变：新 status 走既有 mismatch 档退出码映射。"""
+    def test_new_status_exits_2_via_cmd_doctor(self, tmp_path, monkeypatch,
+                                               capsys):
+        """exit 2 不变：新 status 走既有 mismatch 档退出码映射；收尾行按
+        状态说出真实原因（LP-2），不再自称 install mismatch。"""
         wrong_dir = tmp_path / "not-a-checkout"
         wrong_dir.mkdir()
         monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(wrong_dir))
@@ -82,6 +84,10 @@ class TestEnvRootNotGqtCheckout:
         assert ok is False
         # cmd_doctor 的映射契约：ok=False → exit 2
         assert doctor.cmd_doctor(None) == 2
+        captured = capsys.readouterr()
+        assert "not a gqt checkout (toolkit_root_not_gqt_checkout)" \
+            in captured.err
+        assert "install mismatch" not in captured.err
 
 
 class TestEnvRootMissingPath:
@@ -166,6 +172,10 @@ class TestCliEndToEnd:
         )
         assert proc.returncode == 2
         assert proc.stdout == ""
-        # stderr = 诊断 JSON + 既有 mismatch 摘要行；取第一个 JSON 对象
+        # stderr = 诊断 JSON + 收尾行；取第一个 JSON 对象
         payload, _ = json.JSONDecoder().raw_decode(proc.stderr)
         assert payload["status"] == "toolkit_root_not_gqt_checkout"
+        # LP-2：收尾行按状态具名，不再自称 install mismatch
+        assert "not a gqt checkout (toolkit_root_not_gqt_checkout)" \
+            in proc.stderr
+        assert "install mismatch" not in proc.stderr

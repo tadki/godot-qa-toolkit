@@ -9,6 +9,10 @@
 # （requires-python >=3.10）必须真的被测到；装包 + compileall + 各叶子
 # 命令 --help 为每版本必需门（v0.4.3 曾因 3.12-only f-string 在 3.11
 # 导入即崩漏进发布）。
+# SEE-1718 §SPEC-004～006：KOL 检出改用 canonical slug（仓库已转移至
+# Popkit-Games，不再依赖 GitHub 的旧路径 redirect）；删除 master push
+# 触发（PR 合入只跑一遍快速门禁，定时/手动由 ci-realmachine 承担）；
+# 三条矩阵检查的显示名直接写出测试内容与 Python 版本。
 name: ci-pytest
 
 concurrency:
@@ -17,8 +21,6 @@ concurrency:
 
 on:
   pull_request:
-  push:
-    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +28,8 @@ permissions:
 
 jobs:
   pytest-unit:
+    # §SPEC-006：check 显示名即内容说明+版本（workflow 名 / job id / 矩阵值不变）。
+    name: Fast pytest (unit + BDD, Python ${{ matrix.python-version }})
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +49,9 @@ jobs:
         if: env.KOL_TOKEN != ''
         uses: actions/checkout@v4
         with:
-          repository: tadki/KingOfLikes-Godot
+          # SEE-1718 §SPEC-004：canonical slug——仓库转移后旧 owner 路径只剩
+          # redirect，凭据授权按新 owner 资源判定，不再依赖 redirect。
+          repository: Popkit-Games/KingOfLikes-Godot
           ref: master
           path: KingOfLikes-Godot
           submodules: recursive

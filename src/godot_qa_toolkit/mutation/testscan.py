@@ -12,6 +12,7 @@ GUT glob。扫描零命中返回 None——由 runner 自动退回全量。
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -114,25 +115,106 @@ def resolve_selection_mode(select_mode: str,
 
 def concurrency_disclosure(select_mode: str, groups: int | None,
                            jobs: int | None,
-                           slices: "int | None" = None) -> dict:
+                           slices: "int | None" = None,
+                           requested_jobs: int | None = None,
+                           cap: int | None = None,
+                           serial_reason: str | None = None) -> dict:
     """并发上限披露（M5 + SEE-1691 §SPEC-003）：行级/函数级分片的 jobs
     上限 = 可调度单元数——组内按 mutant 分片后为 chunk 分片总数（新增
     chunk_slices / mutation_sites 披露），否则回退签名组数（旧调用面
     契约形状不变）。仅当单元数小于请求并发（确被钳制）时披露；未钳制
     或非分组模式返回空片。
-    """
-    if str(select_mode).lower() not in ("line", "fn"):
-        return {}
+
+    SEE-1717 §SPEC-012：用户显式 requested_jobs（钳制前）高于生效值时
+    追加 `requested_jobs` 与 `jobs_limit_reason`——cap 钳制（reason=
+    jobs_cap）、退串行（serial_reason="serial_fallback"/"cost_prior"）、
+    卡尺串行（serial_reason="caliper_serial"）；单元钳制沿用既有
+    selection_groups / mutation_sites 词表。实际并发上限语义不变。"""
+    out: dict = {}
+    if serial_reason:
+        if requested_jobs is not None and requested_jobs > 1:
+            out = {"jobs": 1, "requested_jobs": int(requested_jobs),
+                   "jobs_limit_reason": serial_reason}
+        return out
     units = int(slices) if slices else groups
-    if not units or not jobs or units >= jobs:
-        return {}
-    out = {"jobs": int(units), "selection_groups": int(groups),
-           "jobs_limit_reason": "selection_groups"}
-    if slices:
-        out["chunk_slices"] = int(slices)
-        out["jobs_limit_reason"] = ("selection_groups" if units == groups
-                                    else "mutation_sites")
+    if str(select_mode).lower() in ("line", "fn"):
+        if units and jobs and units < jobs:
+            out = {"jobs": int(units), "selection_groups": int(groups),
+                   "jobs_limit_reason": "selection_groups"}
+            if slices:
+                out["chunk_slices"] = int(slices)
+                out["jobs_limit_reason"] = ("selection_groups"
+                                            if units == groups
+                                            else "mutation_sites")
+    # §SPEC-012：cap 钳制（生效 jobs < 显式请求）与单元钳制并存时以单元
+    # 钳制 reason 为准（有效并发由更小的一方决定）；仅 cap 生效时补
+    # jobs_cap 与生效 jobs。
+    if requested_jobs is not None and jobs is not None \
+            and jobs < requested_jobs:
+        out["requested_jobs"] = int(requested_jobs)
+        if out.get("jobs_limit_reason") is None:
+            out["jobs_limit_reason"] = "jobs_cap"
+            out.setdefault("jobs", int(jobs))
+        if slices:
+            out.setdefault("chunk_slices", int(slices))
     return out
+
+
+def face_switch_warning(attribution_scripts: "set | None",
+                        selected_scripts: "set | None") -> "dict | None":
+    """SEE-1717 §SPEC-013：显式测试面是否窄于目标位点的归因测试面。
+
+    归因面为空（无映射）或显式面覆盖全部归因脚本 → None（不警示、零键
+    增量）；严格子集 → 精简计数警示。"""
+    if not attribution_scripts or not selected_scripts:
+        return None
+    missing = set(attribution_scripts) - set(selected_scripts)
+    if not missing:
+        return None
+    return {"attribution_scripts": len(attribution_scripts),
+            "selected_scripts": len(selected_scripts)}
+
+
+def explicit_face_warning(project_root: str, file_res: str,
+                          tests_glob: str) -> "dict | None":
+    """§SPEC-013 判定面（只读、咨询性——不门禁、不改执行面）：显式
+    tests glob 实际覆盖的脚本集 vs 目标位点归因脚本集。映射不可读 →
+    None（无归因面可比，不警示）。"""
+    from pathlib import Path
+
+    root = Path(project_root)
+    map_path = root / ".qa-cache" / "attribution-map.json"
+    try:
+        doc = json.loads(map_path.read_text(encoding="utf-8"))
+        # file_res 可能是 res:// 形态、根相对路径或绝对路径——归一到
+        # 项目根相对（与地图 line_to_tests 的键同口径）。
+        rel = str(file_res)
+        if rel.startswith("res://"):
+            rel = rel[len("res://"):]
+        else:
+            rootp = str(root.resolve())
+            if rel.startswith(rootp):
+                rel = rel[len(rootp):].lstrip("/")
+        l2t = ((doc.get("arms") or {}).get("gut_full") or {}).get(
+            "line_to_tests") or {}
+        rows = l2t.get(rel) or {}
+        attribution = {t for tests in rows.values() for t in tests}
+    except (OSError, ValueError, AttributeError):
+        return None
+    selected: set = set()
+    for part in str(tests_glob).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        rel_glob = part.removeprefix("res://")
+        base = root / rel_glob
+        if base.is_file():
+            selected.add(part if part.startswith("res://") else
+                         f"res://{rel_glob}")
+        elif base.is_dir():
+            for p in base.rglob("*.gd"):
+                selected.add(f"res://{p.relative_to(root).as_posix()}")
+    return face_switch_warning(attribution, selected)
 
 
 def selection_disclosure(selection_meta: dict | None) -> dict:

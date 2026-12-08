@@ -208,6 +208,28 @@ _ACTIVE_GATE_ROOT: str | None = None
 # 自适应 timeout 倍数：per-mutant 上限 = baseline 实测耗时 × 该倍数。
 _TIMEOUT_SCALE = 2.0
 
+DEFAULT_TIMEOUT_S = 600
+
+
+def timeout_below_default_disclosure(timeout_s: int,
+                                     default: int = DEFAULT_TIMEOUT_S
+                                     ) -> bool:
+    """SEE-1717 §SPEC-017：显式 --timeout 低于默认值时是否披露。"""
+    return int(timeout_s) < int(default)
+
+
+def warn_timeout_below_default(timeout_s: int,
+                               default: int = DEFAULT_TIMEOUT_S) -> None:
+    """§SPEC-017：低于默认值打一行 stderr 提示；等于/高于默认零输出
+    （stdout/stderr 相对基点逐字节不变）。"""
+    if not timeout_below_default_disclosure(timeout_s, default):
+        return
+    print(f"mutation: --timeout {timeout_s} is below the {default}s "
+          "default — timeouts are raised as their own verdict and block "
+          "the ok gate (slow survivors surface as timeout, not killed)",
+          file=sys.stderr)
+
+
 def run_mutation(file_path: str, project_root: str, budget: int = 50,
     timeout_s: int = 600, dry_run: bool = False,
     tests_glob: str | None = None,
@@ -253,6 +275,18 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         from .testscan import resolve_selection_mode
         s.setdefault("selection_mode", resolve_selection_mode(
             select_mode, selection_meta or {}, select_ids, select_lines))
+        # SEE-1717 §SPEC-017：低超时标记仅在用户显式压低时落键。
+        if timeout_below_default_disclosure(timeout_s):
+            s.setdefault("timeout_below_default", True)
+        # SEE-1717 §SPEC-012：卡尺恒为串行单任务——用户显式 --jobs > 1
+        # 时具名披露 caliper_serial（未传或 1 时零键增量）。
+        if (select_ids or select_lines) and jobs is not None and jobs > 1:
+            from .testscan import concurrency_disclosure
+            cap_disc = concurrency_disclosure(
+                "lines", None, 1, requested_jobs=int(jobs),
+                serial_reason="caliper_serial")
+            if cap_disc:
+                s.update(cap_disc)
     if isinstance(s, dict) and "stage_timings" in s:
         wall_s = time.monotonic() - t0
         s["stage_timings"]["total"] = round(wall_s, 3)

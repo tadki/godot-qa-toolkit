@@ -163,6 +163,12 @@ def budget_on_retry(executed: list, budget: int) -> tuple[list, list]:
     return executed[:budget], executed[budget:]
 
 
+def budget_truncation_flag(retry_total: int, budget: int) -> bool:
+    """SEE-1717 §SPEC-011：budget 截断是否发生（截断前 retry 面数 >
+    budget）。披露键由调用方按旗标条件落 summary——未截断零键增量。"""
+    return retry_total > budget
+
+
 def untouched_ranges(untouched: list) -> list[list[int]]:
     """未触达位点的行号区间（连续行合并）——D6 强制披露的 untouched 面。"""
     if not untouched:

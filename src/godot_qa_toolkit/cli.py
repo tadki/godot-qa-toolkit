@@ -1180,6 +1180,8 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
     _ = _parsed_select_lines(args)
     # SEE-1413：--jobs 缺省时单文件同样走并发切片路径（默认并行）；显式
     # --jobs 1 在 executor 内强制串行。串行快路径仅留给显式串行请求。
+    from .mutation.runner import warn_timeout_below_default
+    warn_timeout_below_default(getattr(args, "timeout", 600) or 600)
     multi_concurrency = (len(files) > 1 or args.jobs is None or args.jobs > 1)
     if selecting:
         multi_concurrency = False
@@ -2620,12 +2622,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="project root containing addons/gut/; omitted = "
                         "discover the nearest project.godot walking up from "
                         "the target (or CWD)")
-    m.add_argument("--budget", type=int, default=50, help="max mutants (default 50)")
+    m.add_argument("--budget", type=int, default=50, help="max mutants (default 50); exceeding sites are disclosed as summary.budget_truncated with total_sites")
     # SEE-1606 P1（Owner 2026-11-19 已决）：默认值 = BUDGET_CAP_S。旧 60s
     # 短于 autoload 项目的文件级并集面（KOL 159 脚本实测 ~77s），必然触发
     # baseline 快照超时→串行降级；600s 给全量面 4-8 倍余量。
     m.add_argument("--timeout", type=int, default=600,
-                   help="GUT timeout seconds (default 600)")
+                   help="GUT timeout seconds (default 600); values below the default are disclosed (stderr line + summary.timeout_below_default)")
     m.add_argument("--dry-run", action="store_true",
                    help="plan only — list mutation sites and the static plan's problems "
                         "without running GUT; a missing or stale attribution map is a "
@@ -2650,7 +2652,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "and the run continues; under the default map source the red set "
                         "comes from the map and no baseline run is spent)")
     m.add_argument("--tests", default=None,
-                   help="scoped GUT dir override, e.g. res://tests/save/; omitted = "
+                   help="scoped GUT dir override, e.g. res://tests/save/; a face narrower than the target's attribution face is disclosed (test_selection.explicit_tests_narrower); omitted = "
                         "line-level attribution-map selection (a fresh map picks the "
                         "touching test set; zero-ref is a terminal short-circuit, no "
                         "fallback; an unusable map fails the run). Under the default map "
@@ -2658,7 +2660,8 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--jobs", type=int, default=None,
                    help="worker pool size for per-file AND per-mutant slicing (a single "
                         "file is sliced per-mutant too); default = max(2, cpu//2); --jobs 1 "
-                        "forces serial")
+                        "forces serial; values above the effective concurrency are disclosed "
+                        "(requested_jobs + jobs_limit_reason)")
     m.add_argument("--select", dest="select_mode", default="line",
                    choices=["line", "fn", "file", "full"],
                    help="test-selection granularity: line (default — mutants grouped by "

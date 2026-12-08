@@ -405,7 +405,9 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
                           worker_channel, select_mode,
                           selection_meta,
                           break_on_baseline_failure: bool = False,
-                          kill_bail: bool | None = None) -> dict | None:
+                          kill_bail: bool | None = None,
+                          requested_jobs: int | None = None,
+                          jobs_cap: int | None = None) -> dict | None:
     """E6-5（§SPEC-502）：成本感知仲裁，仍锚定在 prewarm/baseline 之前
     （退串行判定前置纪律不回退）。total > jobs 才需仲裁；无先验/先验
     不可用 = 并行缺省（KOL 量级不误降级）。"""
@@ -431,6 +433,12 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
         r["summary"].setdefault("jobs", 1)
         from .testscan import selection_disclosure
         r["summary"].update(selection_disclosure(selection_meta))
+        # SEE-1717 §SPEC-012：退串行形态具名披露（位点数≤jobs 或成本
+        # 先验触发；用户显式请求 > 1 时才披露——--jobs 1 即请求本身）。
+        if requested_jobs is not None and requested_jobs > 1:
+            reason = "cost_prior" if cost_serial else "serial_fallback"
+            r["summary"]["requested_jobs"] = requested_jobs
+            r["summary"]["jobs_limit_reason"] = reason
         return {"tool": "mutation", "ok": r["ok"], "jobs": 1,
                 "results": [r]}
     return None
@@ -446,7 +454,9 @@ def _single_file_serial_gate(files: list[str], project_root: str, *,
                              worker_channel: bool | None,
                              select_mode: str = "full",
                              break_on_baseline_failure: bool = False,
-                             kill_bail: bool | None = None) -> tuple[
+                             kill_bail: bool | None = None,
+                             requested_jobs: int | None = None,
+                             jobs_cap: int | None = None) -> tuple[
         dict | None, str | None, dict]:
     """单文件门（判定先于任何 GUT 调用的前置纪律在调用方保持）。
 
@@ -474,7 +484,8 @@ def _single_file_serial_gate(files: list[str], project_root: str, *,
         mutate_all=mutate_all, worker_channel=worker_channel,
         select_mode=select_mode, selection_meta=selection_meta,
         break_on_baseline_failure=break_on_baseline_failure,
-        kill_bail=kill_bail)
+        kill_bail=kill_bail, requested_jobs=requested_jobs,
+        jobs_cap=jobs_cap)
     if ret is not None:
         return ret, tests_glob, selection_meta
     return None, tests_glob, selection_meta
@@ -512,7 +523,9 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
                       mutation_warning, timeout_factor, mutate_all,
                       worker_channel, select_mode, clock,
                       break_on_baseline_failure: bool = False,
-                      kill_bail: bool | None = None) -> tuple:
+                      kill_bail: bool | None = None,
+                      requested_jobs: int | None = None,
+                      jobs_cap: int | None = None) -> tuple:
     """SEE-1413 退串行判定：必须在任何 GUT 调用（prewarm / 共享 baseline
     预跑）之前——变异点太少时走并发路径反而比纯串行慢。判定对缺省与
     显式 jobs 一体生效（§SPEC-002：总数 ≤ jobs 即退）；--jobs 1 在快路径
@@ -528,7 +541,8 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
                 timeout_factor=timeout_factor, mutate_all=mutate_all,
                 worker_channel=worker_channel, select_mode=select_mode,
                 break_on_baseline_failure=break_on_baseline_failure,
-                kill_bail=kill_bail)
+                kill_bail=kill_bail, requested_jobs=requested_jobs,
+                jobs_cap=jobs_cap)
         if ret is not None:
             return ret, tests_glob, selection_meta
     return None, tests_glob, selection_meta
@@ -540,7 +554,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             knob_state, selection_meta, select_mode,
                             prewarm_info, pool_factory,
                             break_on_baseline_failure: bool = False,
-                            kill_bail: bool | None = None) -> dict:
+                            kill_bail: bool | None = None,
+                            requested_jobs: int | None = None,
+                            jobs_cap: int | None = None) -> dict:
     """并行分片执行与多文件信封组装（P1 差分父层单点注入 + settled 留痕
     + SEE-1416 attention 投影）。"""
     chunks, settled, v2ctx = _build_chunks(files, project_root, budget,
@@ -558,7 +574,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                                            select_mode=select_mode,
                                            break_on_baseline_failure=
                                            break_on_baseline_failure,
-                                           kill_bail=kill_bail)
+                                           kill_bail=kill_bail,
+                                           requested_jobs=requested_jobs,
+                                           jobs_cap=jobs_cap)
     chunk_results = []
     if chunks:
         # pool_factory = 模块变量 `_worker_pool` seam（可被替身注入）
@@ -630,6 +648,9 @@ def _run_mutation_files_impl(
                            break_on_baseline_failure, kill_bail, mutate_all)
     if fast is not None:
         return fast
+    # SEE-1717 §SPEC-012：raw 请求值在钳制前留档——并发披露区分用户请求
+    # 与生效值（jobs_cap 钳制不再静默）。
+    requested_jobs_raw = jobs
     jobs = default_jobs(jobs)
     ret, tests_glob, selection_meta = _impl_serial_gate(
         files, project_root, budget=budget, timeout_s=timeout_s,
@@ -639,7 +660,8 @@ def _run_mutation_files_impl(
         mutate_all=mutate_all, worker_channel=worker_channel,
         select_mode=select_mode, clock=clock,
         break_on_baseline_failure=break_on_baseline_failure,
-        kill_bail=kill_bail)
+        kill_bail=kill_bail, requested_jobs=requested_jobs_raw,
+        jobs_cap=jobs_cap())
     if ret is not None:
         return ret
     with clock.stage("prewarm"):
@@ -651,7 +673,8 @@ def _run_mutation_files_impl(
         selection_meta, select_mode, prewarm_info,
         pool_factory=lambda max_workers: _worker_pool(max_workers=max_workers),
         break_on_baseline_failure=break_on_baseline_failure,
-        kill_bail=kill_bail)
+        kill_bail=kill_bail, requested_jobs=requested_jobs_raw,
+        jobs_cap=jobs_cap())
 
 def _settled_error(file: str, err) -> dict:
     """收集异常（如不可解析 GDScript）的定终态 error 契约——
@@ -676,21 +699,31 @@ def _settled_no_sites(file: str, scoped: bool) -> dict:
     }
 
 def _settled_all_uncovered(file: str, records: list[dict],
-                           total_sites: int) -> dict:
+                           total_sites: int,
+                           reuse: dict | None = None) -> dict:
     """SEE-1587：全部位点落在无映射测试行 → 定终态（零执行、uncovered 全
-    披露、不进 ok 门禁）——零 chunk 也不得让文件从报告中消失。"""
+    披露、不进 ok 门禁）——零 chunk 也不得让文件从报告中消失。
+    SEE-1717 §SPEC-014：差分复用在场时并入恒在场复用披露，note 如实反映
+    「N 位点已复用 + M 位点未覆盖」形态（原 note 在复用在场时误导）。"""
+    summary = {
+        "file": file, "mutants": 0, "jobs": 0,
+        "killed": 0, "survived": 0, "timeout": 0, "run_errors": 0,
+        "suspect": 0, "invalid_mutants": 0, "kill_rate": 0.0,
+        "scoped": True, "total_sites": total_sites,
+        "uncovered": len(records),
+        "note": ("all mutation sites fall on lines without mapped tests "
+                 "(line-level selection; uncovered, not executed)"),
+    }
+    if reuse:
+        summary.update(reuse)
+        summary["note"] = (
+            f"{reuse.get('resumed', 0)} covered site(s) diff-skipped "
+            f"(reused); {len(records)} uncovered site(s) not executed "
+            "(line-level selection)")
     return {
         "tool": "mutation",
         "ok": True,
-        "summary": {
-            "file": file, "mutants": 0, "jobs": 0,
-            "killed": 0, "survived": 0, "timeout": 0, "run_errors": 0,
-            "suspect": 0, "invalid_mutants": 0, "kill_rate": 0.0,
-            "scoped": True, "total_sites": total_sites,
-            "uncovered": len(records),
-            "note": ("all mutation sites fall on lines without mapped tests "
-                     "(line-level selection; uncovered, not executed)"),
-        },
+        "summary": summary,
         "failures": records,
     }
 
@@ -720,6 +753,8 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
                   select_mode: str = "full",
                   break_on_baseline_failure: bool = False,
                   kill_bail: bool | None = None,
+                  requested_jobs: int | None = None,
+                  jobs_cap: int | None = None,
                   ) -> tuple[list[dict], list[dict], dict]:
     """父层：per-file 收集 → 差分规划 → 分片；同样 glob 共享一份 baseline。
 
@@ -797,7 +832,8 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
             identity=identity, worker_channel=worker_channel, clock=clock,
             auto_selection=selection_meta, select_mode=select_mode,
             break_on_baseline_failure=break_on_baseline_failure,
-            kill_bail=kill_bail)
+            kill_bail=kill_bail, requested_jobs=requested_jobs,
+            jobs_cap=jobs_cap)
         chunks.extend(file_chunks)
         if file_ctx is not None:
             v2ctx[f] = file_ctx
@@ -872,7 +908,9 @@ def _inject_reused(r: dict, ctx: dict) -> None:
 
 def _inject_selection_block(s: dict, ctx: dict) -> None:
     """§SPEC-613：自动选测披露随报告透出（显式 --tests 时缺省缺席）；
-    selection_mode / 并发上限披露按组数修正。"""
+    selection_mode / 并发上限披露按组数修正。SEE-1717 §SPEC-012：ctx 携带
+    用户显式 requested_jobs（钳制前）与生效值/cap 时，cap 钳制具名披露
+    （requested_jobs + jobs_limit_reason=jobs_cap），不再静默。"""
     from .testscan import (concurrency_disclosure, resolve_selection_mode,
                            selection_disclosure)
     s.update(selection_disclosure(ctx["test_selection"]))
@@ -880,9 +918,13 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
         s["selection_mode"] = resolve_selection_mode(
             ctx["selection_mode"], ctx.get("test_selection"))
         groups = len(ctx.get("selection_groups") or []) or None
-        cap = concurrency_disclosure(ctx["selection_mode"], groups,
-                                     ctx.get("requested_jobs"),
-                                     slices=ctx.get("chunk_slices"))
+        effective = ctx.get("effective_jobs")
+        cap = concurrency_disclosure(
+            ctx["selection_mode"], groups,
+            effective if effective is not None else ctx.get("requested_jobs"),
+            slices=ctx.get("chunk_slices"),
+            requested_jobs=ctx.get("requested_jobs"),
+            cap=ctx.get("jobs_cap"))
         if cap:
             s.update(cap)
         elif ctx.get("selection_groups"):
@@ -893,6 +935,12 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
     # SEE-1691 §SPEC-001：折叠映射与不可归属负例具名披露（无折叠不落键）
     if ctx.get("site_fold"):
         s["site_fold"] = ctx["site_fold"]
+    # SEE-1717 §SPEC-011：实跑 budget 截断（父层规划判定）具名落 summary；
+    # 未截断时 ctx 无键，stdout 相对基点逐字节不变。
+    if ctx.get("budget_truncated"):
+        s["budget_truncated"] = True
+        if ctx.get("total_sites") is not None:
+            s["total_sites"] = ctx["total_sites"]
 
 def _inject_uncovered(r: dict, s: dict, ctx: dict) -> None:
     """§SPEC-1420-12（P2）：uncovered 位点不执行、不进 ok 门禁，failures
@@ -919,7 +967,8 @@ def _inject_uncovered(r: dict, s: dict, ctx: dict) -> None:
 def _inject_diff_disclosure(s: dict, ctx: dict) -> None:
     """§SPEC-1420-07（D6）+ O3 键集对齐：差分在场与 --mutate-all 两径披露
     同一键集（--mutate-all 全量面也可见：executed == retry_total、
-    diff_skipped 空）。"""
+    diff_skipped 空）。SEE-1717 §SPEC-014：复用被评估时 resumed 与
+    killed_by_certificates 恒在场（零复用 = 空列/0，不缺席）。"""
     plan = ctx["plan"]
     if plan.diff_active or plan.mutate_all:
         s["diff_skipped"] = sorted(plan.reused)
@@ -927,6 +976,10 @@ def _inject_diff_disclosure(s: dict, ctx: dict) -> None:
         s.setdefault("executed",
                      len(_valid_mutants(ctx["src"], ctx["executed"])))
         s["untouched_ranges"] = untouched_ranges(ctx["untouched"])
+        # §SPEC-014：_inject_reused 只在 reused 非空时落键——零复用形态
+        # 由这里补 0/空列，保证「被评估即恒在场」。
+        s.setdefault("resumed", 0)
+        s.setdefault("killed_by_certificates", [])
 
 def _inject_one(r: dict, ctx: dict) -> None:
     """单文件收尾注入：reused/uncovered 记录 + 差分与覆盖披露 + gate 重算。"""

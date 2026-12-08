@@ -81,19 +81,18 @@ def test_abort_failure_text_points_to_actual_flag():
 
 
 def test_trigger_registration_from_cli_flag():
-    """CLI 派发单点：`--fail-on-red-baseline` 登记后，中止出口文案指向
-    它；复位后回默认。"""
-    from godot_qa_toolkit.cli import _baseline_break_flag
+    """CLI 派发单点：`--fail-on-red-baseline` 的触发名由配置函数显式返回
+    （SEE-1668 SEE-1660 原 #8：不再写模块级全局），中止出口文案指向它。"""
+    from godot_qa_toolkit.cli import _baseline_break_config
     import argparse
-    from godot_qa_toolkit.mutation import runner as r
 
     args = argparse.Namespace(break_on_baseline_failure=False,
                               fail_on_red_baseline=True)
-    assert _baseline_break_flag(args) is True
-    out = _break_on_baseline_result("f", ["t"],
-                                    trigger=r._BASELINE_BREAK_TRIGGER)
+    flag, trigger = _baseline_break_config(args)
+    assert flag is True
+    assert trigger == "--fail-on-red-baseline"
+    out = _break_on_baseline_result("f", ["t"], trigger=trigger)
     assert "--fail-on-red-baseline" in out["failures"][0]["reason"]
-    r.set_baseline_break_trigger("--break-on-baseline-failure")
 
 
 # ---------------------------------------------------------------------------

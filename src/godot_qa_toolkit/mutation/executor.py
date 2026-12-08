@@ -40,7 +40,8 @@ from .stagetiming import (StageClock, merge_execution_stages, qa_disk_bytes,
                           reconcile,
                           self_rss_peak_mb)
 from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
-                     _res_path_of, run_mutation)
+                     _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
+                     run_mutation)
 
 # SEE-1594 BTIDY：规划/合并簇物理迁移至 planning/merging 模块（零行为拆分）；
 # 再导出保持既有 executor.* 引用面与 monkeypatch seam（替身钉死契约）。
@@ -85,6 +86,8 @@ def _serial_fast_path(f, project_root, budget, timeout_s, dry_run,
                       identity, worker_channel=None,
                       select_mode: str = "full",
                       break_on_baseline_failure: bool = False,
+                      baseline_break_trigger: str =
+                      DEFAULT_BASELINE_DIRTY_TRIGGER,
                       kill_bail: bool | None = None,
                       mutate_all: bool = False,
                       jobs: int | None = None) -> dict:
@@ -98,6 +101,7 @@ def _serial_fast_path(f, project_root, budget, timeout_s, dry_run,
                      reuse_coverage=reuse_coverage, identity=identity,
                      worker_channel=worker_channel, select_mode=select_mode,
                      break_on_baseline_failure=break_on_baseline_failure,
+                     baseline_break_trigger=baseline_break_trigger,
                      kill_bail=kill_bail, mutate_all=mutate_all, jobs=jobs)
     r["summary"].setdefault("jobs", 1)
     return {"tool": "mutation", "ok": r["ok"], "jobs": 1, "results": [r]}
@@ -230,6 +234,7 @@ def run_mutation_files(
     worker_channel: bool | None = None,
     select_mode: str = "full",
     break_on_baseline_failure: bool = False,
+    baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
 ) -> dict:
     """多文件 / 多 mutant 编排入口（§SPEC-202 运行级测量面挂载点）。
@@ -276,6 +281,7 @@ def run_mutation_files(
             reuse_coverage=reuse_coverage, worker_channel=worker_channel,
             select_mode=select_mode,
             break_on_baseline_failure=break_on_baseline_failure,
+            baseline_break_trigger=baseline_break_trigger,
             kill_bail=kill_bail)
     # §SPEC-PLANFIRST：prepare 启动披露（缺失前置将由既有惰性路径补齐，
     # 每步具名失败/独立超时保留）
@@ -295,6 +301,7 @@ def run_mutation_files(
         worker_channel=worker_channel, clock=clock, knob_state=knob_state,
         select_mode=select_mode,
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
     return _finalize_run_envelope(envelope, files, project_root, clock,
                                   knob_state, t0, disk_before)
@@ -405,6 +412,8 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
                           worker_channel, select_mode,
                           selection_meta,
                           break_on_baseline_failure: bool = False,
+                          baseline_break_trigger: str =
+                          DEFAULT_BASELINE_DIRTY_TRIGGER,
                           kill_bail: bool | None = None) -> dict | None:
     """E6-5（§SPEC-502）：成本感知仲裁，仍锚定在 prewarm/baseline 之前
     （退串行判定前置纪律不回退）。total > jobs 才需仲裁；无先验/先验
@@ -427,6 +436,7 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
                          # 在改用例路径上丢失（SEE-1589 A-L2 实测）。
                          selection_meta=selection_meta,
                          break_on_baseline_failure=break_on_baseline_failure,
+                         baseline_break_trigger=baseline_break_trigger,
                          kill_bail=kill_bail)
         r["summary"].setdefault("jobs", 1)
         from .testscan import selection_disclosure
@@ -446,6 +456,8 @@ def _single_file_serial_gate(files: list[str], project_root: str, *,
                              worker_channel: bool | None,
                              select_mode: str = "full",
                              break_on_baseline_failure: bool = False,
+                             baseline_break_trigger: str =
+                             DEFAULT_BASELINE_DIRTY_TRIGGER,
                              kill_bail: bool | None = None) -> tuple[
         dict | None, str | None, dict]:
     """单文件门（判定先于任何 GUT 调用的前置纪律在调用方保持）。
@@ -474,6 +486,7 @@ def _single_file_serial_gate(files: list[str], project_root: str, *,
         mutate_all=mutate_all, worker_channel=worker_channel,
         select_mode=select_mode, selection_meta=selection_meta,
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
     if ret is not None:
         return ret, tests_glob, selection_meta
@@ -484,6 +497,8 @@ def _impl_fast_path(files, project_root, budget, timeout_s, dry_run,
                     timeout_factor, reuse_coverage, identity,
                     worker_channel, select_mode, jobs,
                     break_on_baseline_failure: bool = False,
+                    baseline_break_trigger: str =
+                    DEFAULT_BASELINE_DIRTY_TRIGGER,
                     kill_bail: bool | None = None,
                     mutate_all: bool = False) -> dict | None:
     """显式串行（--jobs 1）与 dry_run 快路径（判定先于 prewarm/baseline）。"""
@@ -496,6 +511,8 @@ def _impl_fast_path(files, project_root, budget, timeout_s, dry_run,
                                  select_mode=select_mode,
                                  break_on_baseline_failure=
                                  break_on_baseline_failure,
+                                 baseline_break_trigger=
+                                 baseline_break_trigger,
                                  kill_bail=kill_bail,
                                  mutate_all=mutate_all,
                                  jobs=jobs)
@@ -512,6 +529,8 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
                       mutation_warning, timeout_factor, mutate_all,
                       worker_channel, select_mode, clock,
                       break_on_baseline_failure: bool = False,
+                      baseline_break_trigger: str =
+                      DEFAULT_BASELINE_DIRTY_TRIGGER,
                       kill_bail: bool | None = None) -> tuple:
     """SEE-1413 退串行判定：必须在任何 GUT 调用（prewarm / 共享 baseline
     预跑）之前——变异点太少时走并发路径反而比纯串行慢。判定对缺省与
@@ -528,6 +547,7 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
                 timeout_factor=timeout_factor, mutate_all=mutate_all,
                 worker_channel=worker_channel, select_mode=select_mode,
                 break_on_baseline_failure=break_on_baseline_failure,
+                baseline_break_trigger=baseline_break_trigger,
                 kill_bail=kill_bail)
         if ret is not None:
             return ret, tests_glob, selection_meta
@@ -540,6 +560,8 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             knob_state, selection_meta, select_mode,
                             prewarm_info, pool_factory,
                             break_on_baseline_failure: bool = False,
+                            baseline_break_trigger: str =
+                            DEFAULT_BASELINE_DIRTY_TRIGGER,
                             kill_bail: bool | None = None) -> dict:
     """并行分片执行与多文件信封组装（P1 差分父层单点注入 + settled 留痕
     + SEE-1416 attention 投影）。"""
@@ -558,6 +580,8 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                                            select_mode=select_mode,
                                            break_on_baseline_failure=
                                            break_on_baseline_failure,
+                                           baseline_break_trigger=
+                                           baseline_break_trigger,
                                            kill_bail=kill_bail)
     chunk_results = []
     if chunks:
@@ -614,6 +638,7 @@ def _run_mutation_files_impl(
     knob_state: dict | None = None,
     select_mode: str = "full",
     break_on_baseline_failure: bool = False,
+    baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
 ) -> dict:
     """多文件 / 多 mutant 编排：统一 JSON 契约摘要输出。
@@ -627,7 +652,8 @@ def _run_mutation_files_impl(
                            tests_glob, binary_kind, timing_store,
                            mutation_warning, timeout_factor, reuse_coverage,
                            identity, worker_channel, select_mode, jobs,
-                           break_on_baseline_failure, kill_bail, mutate_all)
+                           break_on_baseline_failure, baseline_break_trigger,
+                           kill_bail, mutate_all)
     if fast is not None:
         return fast
     jobs = default_jobs(jobs)
@@ -639,6 +665,7 @@ def _run_mutation_files_impl(
         mutate_all=mutate_all, worker_channel=worker_channel,
         select_mode=select_mode, clock=clock,
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
     if ret is not None:
         return ret
@@ -651,6 +678,7 @@ def _run_mutation_files_impl(
         selection_meta, select_mode, prewarm_info,
         pool_factory=lambda max_workers: _worker_pool(max_workers=max_workers),
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
 
 def _settled_error(file: str, err) -> dict:
@@ -719,6 +747,8 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
                   selection_meta: dict | None = None,
                   select_mode: str = "full",
                   break_on_baseline_failure: bool = False,
+                  baseline_break_trigger: str =
+                  DEFAULT_BASELINE_DIRTY_TRIGGER,
                   kill_bail: bool | None = None,
                   ) -> tuple[list[dict], list[dict], dict]:
     """父层：per-file 收集 → 差分规划 → 分片；同样 glob 共享一份 baseline。
@@ -804,9 +834,11 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
         if file_settled is not None:
             settled.append(file_settled)
     # SEE-1606 P2/P3：开关随每个分片穿透到 worker（单点盖章，避免各分片
-    # 构造函数各写一遍）。
+    # 构造函数各写一遍）。SEE-1668 SEE-1660 原 #8：触发旗标名同批穿透
+    # （显式传参，worker 不再依赖父进程模块全局）。
     for chunk in chunks:
         chunk["break_on_baseline_failure"] = break_on_baseline_failure
+        chunk["baseline_break_trigger"] = baseline_break_trigger
         chunk["kill_bail"] = kill_bail
     return chunks, settled, v2ctx
 

@@ -252,21 +252,22 @@ def intolerance_declaration_draft(new_pairs: list) -> dict:
 
 
 def _intolerance_draft_annex(new_pairs: list) -> str:
-    """共用的「分类 + 证据 + 声明草稿 + 三处置选项」中断消息后缀
-    （SEE-1667 §SPEC-016(4)，复核第四批目标1）：全量建图腿（经
-    `_intolerance_annex`）与增量刷新腿（`validate_refresh` 直用
-    `_build_gate_fail_reason`）两条中断路径各带恰一份——修前刷新路径
-    既无草稿也无处置选项。"""
-    draft = intolerance_declaration_draft(new_pairs)
+    """共用的「分类 + 证据 + 三处置选项」中断消息后缀（SEE-1667
+    §SPEC-016(4)：全量建图腿经 `_intolerance_annex`、增量刷新腿
+    `validate_refresh` 直用 `_build_gate_fail_reason`，两条路径各恰一份）。
+    SEE-1717 §SPEC-017：文案首行精简（只报计数与首对），声明草稿不再
+    内联 JSON——草稿经 `intolerance_declaration_draft(new_pairs)` 程序化
+    构造或 arms 侧证据文件获得，内容与装载器形态不变。"""
+    top1 = new_pairs[0] if new_pairs else ""
     return (" | classification=suspected_instrumentation_intolerance "
-            f"({len(new_pairs)} pair(s)): " + "; ".join(new_pairs)
-            + " | evidence: passes uninstrumented baseline, fails "
-            "instrumented run | declaration draft for --intolerant-tests: "
-            + json.dumps(draft, ensure_ascii=False)
-            + " | options: (a) confirm intolerance — save draft and rerun "
-            "with --intolerant-tests; (b) investigate instrumentation "
-            "defect; (c) explicit partial continue — "
-            "GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE=1")
+            f"({len(new_pairs)} pair(s); top-1: {top1})"
+            " | evidence: passes uninstrumented baseline, fails "
+            "instrumented run | declaration draft: not inlined — build via "
+            "truth_select.intolerance_declaration_draft(pairs) or the "
+            "arms-side draft file | options: (a) confirm intolerance — "
+            "save draft and rerun with --intolerant-tests; (b) "
+            "investigate instrumentation defect; (c) explicit partial "
+            "continue — GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE=1")
 
 
 def _intolerance_annex(gate: str, report_data: dict) -> str:

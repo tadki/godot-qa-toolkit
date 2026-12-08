@@ -323,6 +323,69 @@ class _TimedOutGate:
 # 常驻 worker 拉起：独立进程组（可整组回收）
 # ----------------------------------------------------------------------
 
+MIDDLE_SPAWNER = textwrap.dedent("""
+    import sys, threading, time
+    sys.path.insert(0, %r)
+    from godot_qa_toolkit.gutexec import engine
+    marker = sys.argv[1]
+
+    def _run():
+        try:
+            engine.spawn_godot(
+                [sys.executable, "-c",
+                 "import time; time.sleep(15); #%%s" %% marker],
+                capture_output=True, text=True, timeout=60)
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        hits = []
+        for e in __import__("pathlib").Path("/proc").iterdir():
+            if not e.name.isdigit():
+                continue
+            try:
+                if any(marker.encode() in a for a in
+                       (e / "cmdline").read_bytes().split(b"\\x00")):
+                    hits.append(e.name)
+            except OSError:
+                pass
+        if len(hits) >= 1:
+            print("ENGINE_UP", flush=True)
+            break
+        time.sleep(0.05)
+    time.sleep(30)
+""" % "/home/jerry/multica_workspaces/seed-478690824e46/see-1720-6218ee9de272/workdir/godot-qa-toolkit/src")
+
+
+def test_engine_dies_with_gqt_process(mem_cap_env):
+    """M-4：gqt 进程被 SIGKILL 后引擎不得残留（独立 session 反而使
+    调用方按组杀不再连带引擎 → 引擎挂 PR_SET_PDEATHSIG 随父消亡）。"""
+    marker = "see1720-m4-pdeath-red"
+    _kill_marker(marker)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            middle = Path(td) / "middle.py"
+            middle.write_text(MIDDLE_SPAWNER, encoding="utf-8")
+            proc = subprocess.Popen(
+                [sys.executable, str(middle), marker],
+                stdout=subprocess.PIPE, text=True)
+            line = proc.stdout.readline().strip()
+            assert line == "ENGINE_UP", line
+            time.sleep(0.3)
+            os.kill(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline and _marker_pid(marker):
+                time.sleep(0.1)
+        assert _marker_pid(marker) == [], (
+            f"engine survived gqt SIGKILL: {_marker_pid(marker)}")
+    finally:
+        _kill_marker(marker)
+
+
 def test_resident_worker_runs_in_own_process_group(tmp_path):
     """spawn_resident_worker 的引擎在自己会话/进程组（可 killpg 整组回收）。"""
     out_fh = open(tmp_path / "worker-log.txt", "w", encoding="utf-8")

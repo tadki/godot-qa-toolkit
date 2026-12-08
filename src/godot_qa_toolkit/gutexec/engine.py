@@ -220,8 +220,8 @@ def _effective_mem_cap_bytes() -> "int | None":
 def _engine_spawn_preexec(cap_bytes: "int | None") -> "tuple | None":
     """构造引擎 preexec：(fn, pid_reader)。
 
-    preexec 在 fork 后 exec 前的**单线程**子进程内运行，只做两个无锁
-    系统调用（write 自身 pid 回父进程 / setrlimit）——不 import、不
+    preexec 在 fork 后 exec 前的**单线程**子进程内运行，只做无锁
+    系统调用（write 自身 pid 回父进程 / setrlimit / prctl PDEATHSIG）——不 import、不
     取分配器之外的锁（fork 安全； Arms 扇出从线程池拉起）。pid 侧管道
     让父进程在 run() 抛 TimeoutExpired 后仍能按**进程组**补杀（run()
     只杀直接子进程，孙进程会残留）。无 POSIX / 上限关闭时返回 None
@@ -245,6 +245,19 @@ def _engine_spawn_preexec(cap_bytes: "int | None") -> "tuple | None":
                     resource.setrlimit(resource.RLIMIT_DATA, (cap, cap))
                 except Exception:  # noqa: BLE001 — 上限失败不阻断拉起
                     pass
+            # SEE-1720 M-4：PR_SET_PDEATHSIG(SIGKILL)——引擎随 gqt 进程
+            # 消亡（独立 session 之后，调用方按进程组杀不再连带引擎；
+            # gqt 自身被 SIGKILL 时引擎曾残留为孤儿）。fork 与 prctl 之间
+            # 父进程先死的竞态用 getppid 复查兜底（已被过继即自尽）。
+            try:
+                import ctypes
+
+                libc = ctypes.CDLL("libc.so.6", use_errno=True)
+                libc.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG = 1
+                if os.getppid() == 1:
+                    os._exit(0)
+            except Exception:  # noqa: BLE001 — 兜底失败不阻断拉起
+                pass
 
         def _read_pid() -> "int | None":
             try:

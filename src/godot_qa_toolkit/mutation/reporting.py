@@ -577,6 +577,16 @@ def _classify_mutant_run(m: Mutant, rc: int, tail: str,
                           src=None)
 
 
+def _invalid_by_kind(results: list[dict]) -> dict:
+    """SEE-1717 §SPEC-017：invalid 按算子 kind 聚合（零 invalid → 空表）。"""
+    kinds: dict = {}
+    for r in results:
+        if r["verdict"] == "invalid_mutant":
+            k = r.get("kind") or "unknown"
+            kinds[k] = kinds.get(k, 0) + 1
+    return kinds
+
+
 def _report_base_summary(file: str, killed: int, survived: int,
                          timeout_count: int, run_error_count: int,
                          suspect_count: int, invalid_count: int, budget: int,
@@ -640,11 +650,7 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
         1 for r in results if r["verdict"] == "invalid_mutant")
     # SEE-1717 §SPEC-017：invalid 按算子 kind 聚合（合计恒等于
     # invalid_mutants）；零 invalid 零键增量。
-    invalid_kinds: dict = {}
-    for r in results:
-        if r["verdict"] == "invalid_mutant":
-            k = r.get("kind") or "unknown"
-            invalid_kinds[k] = invalid_kinds.get(k, 0) + 1
+    invalid_kinds = _invalid_by_kind(results)
     if invalid_kinds:
         summary["invalid_by_kind"] = invalid_kinds
     # SEE-1667 R-BUG-3：未签发证书的 killed 条数具名披露（差分复用的

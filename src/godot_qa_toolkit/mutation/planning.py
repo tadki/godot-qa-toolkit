@@ -18,7 +18,8 @@ from pathlib import Path
 from .stagetiming import StageClock
 from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
-from .diffengine import plan_diff
+from .diffengine import budget_truncation_flag, plan_diff
+from .planner import reuse_disclosure_from_plan
 from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .coverlink import MAP_PATH_UNRESOLVED, apply_coverage_prefilter
@@ -145,10 +146,11 @@ def _plan_budget_phase(plan, f, project_root, glob, binary_kind,
             disclosures=prefilter_disclosures,
             map_path=selection_map_path(selection_meta))
     executed_list, untouched = _x("budget_on_retry")(retry_pool, budget)
+    budget_truncated = budget_truncation_flag(len(retry_pool), budget)
     baseline = _ensure_shared_baseline(project_root, glob, jobs, timeout_s,
                                        baselines)
     return (uncovered_mutants, executed_list, untouched, baseline,
-            prefilter_disclosures)
+            prefilter_disclosures, budget_truncated)
 
 
 def _plan_serial_finish(f, project_root, budget, timeout_s, glob,
@@ -158,12 +160,15 @@ def _plan_serial_finish(f, project_root, budget, timeout_s, glob,
                         break_on_baseline_failure: bool = False,
                         kill_bail: bool | None = None,
                         baseline_break_trigger: str =
-                        DEFAULT_BASELINE_DIRTY_TRIGGER):
+                        DEFAULT_BASELINE_DIRTY_TRIGGER,
+                        reuse: dict | None = None):
     """差分后零执行（全 reused / budget=0）：串行路径收尾（零 mutant
     GUT + 1 baseline 锚）。父层已预跑的共享 baseline 快照必须注入
     （SEE-1420 QA 实证：不注入则 run_mutation「永远实测」再跑一轮）。
     HB-1（SEE-1668）：显式透传实际触发旗标名（SEE-1660 原 #8 移除模块级
-    全局后，本路径不得回退缺省名）；缺省值与旧行为逐字一致。"""
+    全局后，本路径不得回退缺省名）；缺省值与旧行为逐字一致。
+    SEE-1717 §SPEC-014：reuse 在场时把父层差分复用披露并入收尾 summary
+    （全复用形态不得丢失 resumed/diff_skipped/证书键）。"""
     r = _x("run_mutation")(
         f, project_root, budget=budget,
         timeout_s=timeout_s, tests_glob=glob,
@@ -183,6 +188,8 @@ def _plan_serial_finish(f, project_root, budget, timeout_s, glob,
     r["summary"].setdefault("jobs", 1)
     from .testscan import selection_disclosure
     r["summary"].update(selection_disclosure(selection_meta))
+    if reuse:
+        r["summary"].update(reuse)
     return r
 
 
@@ -249,14 +256,19 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
         ctx["selection_groups"] = groups
         if not chunks:
             # 全部位点落在无映射行：零 chunk 也必须留文件痕迹（报告
-            # 完备性——任何输入文件都不得从报告中消失）；ctx 不落盘
-            # （零执行面无 reused/披露可注入，原语义返回 None）。
+            # 完备性——任何输入文件都不得从报告中消失）。SEE-1717
+            # §SPEC-014：plan 仍有复用条目时并入恒在场复用披露并如实 note。
+            reuse = None
+            if getattr(ctx.get("plan"), "reused", None) \
+                    and ctx.get("store2") is not None:
+                reuse = reuse_disclosure_from_plan(
+                    ctx["plan"], ctx["store2"].load_entries())
             return [], None, _x("_settled_all_uncovered")(
                 f, [_mutant_record(
                     m, "uncovered",
                     f"line {m.line} has no mapped tests (line-level "
                     f"selection; site not executed)", src=src)
-                    for m in no_mapped], raw_total)
+                    for m in no_mapped], raw_total, reuse=reuse)
         return chunks, ctx, None
     chunks, groups = _fn_group_chunks(
         f, project_root, glob, binary_kind, executed_list, src,
@@ -271,19 +283,35 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
 def _plan_make_ctx(plan, executed_list, untouched, header_hash, scope_hashes,
                    store2, src, mutants, uncovered_mutants, selection_meta,
                    select_mode, jobs, prefilter_disclosures,
-                   equivalent_pruned=None) -> dict:
+                   equivalent_pruned=None, requested_jobs: int | None = None,
+                   jobs_cap: int | None = None,
+                   budget_truncated: bool = False,
+                   total_sites: int | None = None) -> dict:
     """v2ctx 组装（差分收尾注入与合并层的共享上下文）。"""
-    return {
+    ctx = {
         "plan": plan, "executed": executed_list, "untouched": untouched,
         "header_hash": header_hash, "scope_hashes": scope_hashes,
         "store2": store2, "src": src, "mutants": mutants,
         "uncovered": uncovered_mutants, "test_selection": selection_meta,
-        "selection_mode": select_mode, "requested_jobs": jobs,
+        "selection_mode": select_mode,
+        # SEE-1717 §SPEC-012：requested_jobs = 用户显式请求值（钳制前），
+        # effective_jobs = 钳后生效值；cap 随 ctx 供披露层判定 jobs_cap。
+        "requested_jobs": requested_jobs if requested_jobs is not None
+        else jobs,
+        "effective_jobs": jobs,
+        "jobs_cap": jobs_cap,
         "coverage_prefilter_source": prefilter_disclosures.get(
             "coverage_prefilter"),
         # SEE-1615 §SPEC-PERF2：等价剪枝披露（父层合并层注入 summary）
         "equivalent_pruned": equivalent_pruned,
     }
+    if budget_truncated:
+        # SEE-1717 §SPEC-011：实跑截断具名披露（executor 合并层注入
+        # summary；未截断零键增量）。
+        ctx["budget_truncated"] = True
+        if total_sites is not None:
+            ctx["total_sites"] = total_sites
+    return ctx
 
 
 def _plan_serial_fallback(f, project_root, budget, timeout_s, glob,
@@ -334,9 +362,13 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                       break_on_baseline_failure: bool = False,
                       baseline_break_trigger: str =
                       DEFAULT_BASELINE_DIRTY_TRIGGER,
-                      kill_bail: bool | None = None):
+                      kill_bail: bool | None = None,
+                      requested_jobs: int | None = None,
+                      jobs_cap: int | None = None):
     """单文件规划（收集→差分→prefilter→budget→分片）。
-    HB-1（SEE-1668）：触发旗标名随零执行串行收尾路径透传（不回退缺省）。"""
+    HB-1（SEE-1668）：触发旗标名随零执行串行收尾路径透传（不回退缺省）。
+    SEE-1717 §SPEC-012：requested_jobs/jobs_cap 随规划上下文透传（并发
+    披露单源）。"""
     clock = clock or StageClock()
     src, collected, raw_total, settled = _plan_collect(f)
     if settled is not None:
@@ -351,16 +383,19 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
         src, collected, f, project_root, identity, worker_channel,
         mutate_all, glob, binary_kind)
     (uncovered_mutants, executed_list, untouched, baseline,
-     prefilter_disclosures) = _plan_budget_phase(
+     prefilter_disclosures, budget_truncated) = _plan_budget_phase(
         plan, f, project_root, glob, binary_kind, reuse_coverage, identity,
         selection_meta, clock, timeout_s, budget, jobs, baselines)
     if not executed_list:
+        reuse = None
+        if getattr(plan, "reused", None):
+            reuse = reuse_disclosure_from_plan(plan, store2.load_entries())
         return [], None, _plan_serial_finish(
             f, project_root, budget, timeout_s, glob, binary_kind,
             timeout_factor, mutate_all, baseline, run_id, reuse_coverage,
             identity, worker_channel, select_mode, selection_meta,
             break_on_baseline_failure, kill_bail,
-            baseline_break_trigger=baseline_break_trigger)
+            baseline_break_trigger=baseline_break_trigger, reuse=reuse)
     if baseline is None:
         return _plan_serial_fallback(
             f, project_root, budget, timeout_s, glob, binary_kind,
@@ -371,7 +406,11 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                          scope_hashes, store2, src, mutants,
                          uncovered_mutants, selection_meta, select_mode,
                          jobs, prefilter_disclosures,
-                         equivalent_pruned=equivalent_pruned)
+                         equivalent_pruned=equivalent_pruned,
+                         requested_jobs=requested_jobs,
+                         jobs_cap=jobs_cap,
+                         budget_truncated=budget_truncated,
+                         total_sites=raw_total)
     return _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
                           executed_list, src, baseline, timeout_factor,
                           timeout_s, budget, mutate_all, attention, jobs,

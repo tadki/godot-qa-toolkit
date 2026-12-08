@@ -121,6 +121,21 @@ def _resolve_auto_glob(tests_glob: str | None, file_path: str,
                 "tests": [], "zero_ref": False, "mapping": None,
                 "ambiguous_names": [],
             }
+        # SEE-1717 §SPEC-013：显式测试面窄于目标位点的归因面时给精简
+        # 警示（summary meta + 一行 stderr）；覆盖全部归因面/无映射时
+        # 零键增量。不扩大用户的显式选择，纯咨询披露。
+        if selection_meta.get("source") == "explicit_tests" \
+                and str(select_mode).lower() in ("line", "fn"):
+            from .testscan import explicit_face_warning
+            warn = explicit_face_warning(str(project_root), file_path,
+                                         str(tests_glob))
+            if warn is not None:
+                selection_meta["explicit_tests_narrower"] = warn
+                print(
+                    "mutation: explicit --tests face is narrower than the "
+                    f"target's attribution face ({warn['selected_scripts']}"
+                    f"/{warn['attribution_scripts']} scripts) — verdicts may "
+                    "under-report kills", file=sys.stderr)
         return tests_glob, selection_meta
     from godot_qa_toolkit.mutation import runner as _r
 
@@ -217,10 +232,23 @@ def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
               file=sys.stderr)
     _record_timing_sample(timing_store, baseline_reused, baseline_elapsed,
                           timing_meta)
+    # SEE-1717 §SPEC-014：差分复用被评估（diff_skipped 在场）时 resumed
+    # 恒在场——零复用形态不再缺席；killed 证书随复用条目一并入披露。
+    diff_evaluated = bool((disclosures or {}).get("diff_skipped") is not None)
+    if diff_evaluated:
+        disclosures.setdefault("resumed", len(reused) if reused else 0)
+        if "killed_by_certificates" not in disclosures:
+            certs = [{"id": sid, "killed_by": e.get("killed_by")}
+                     for sid, e in (reused or {}).items()
+                     if isinstance(e, dict) and e.get("killed_by") is not None]
+            disclosures["killed_by_certificates"] = certs
+            omitted = len(reused or {}) - len(certs)
+            if omitted:
+                disclosures["killed_cert_omitted"] = omitted
     return _mutation_report(str(path), *_tally(results), invalid_count,
                             budget, results, scoped, baseline_reused,
                             timing_meta,
-                            len(reused) if reused else None,
+                            len(reused) if (reused or diff_evaluated) else None,
                             disclosures=disclosures or None,
                             pinned_count=len(streaks.pinned_ids),
                             slot_info=slot_info, original_src=original_src,

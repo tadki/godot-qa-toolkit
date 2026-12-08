@@ -48,7 +48,8 @@ from .gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
                       Selection, SlotProvisionError, Workspace,
                       WorkspaceMismatchError, create_slot, open_session,
                       run_legs)
-from .gutexec.engine import detect_binary_kind, slot_capacity
+from .gutexec.engine import (bind_copied_context, detect_binary_kind,
+                             slot_capacity)
 from .gutexec.face import collect_test_scripts, gutconfig_face
 
 TOOL = "gut.run"
@@ -538,10 +539,12 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
     previous_handlers = _install_interrupt_handlers()
     try:
         with ThreadPoolExecutor(max_workers=len(shards)) as pool:
+            # LP-1：分片池在提交线程逐任务复制上下文（预算窗随任务进线程）。
             futures = [
-                pool.submit(_run_shard, shard["shard"], shard, root=root,
-                            kind=kind, timeout=timeout, face=face,
-                            entry_res=entry_res, cold=cold)
+                pool.submit(bind_copied_context(
+                    _run_shard, shard["shard"], shard, root=root,
+                    kind=kind, timeout=timeout, face=face,
+                    entry_res=entry_res, cold=cold))
                 for shard in shards]
             for idx, fut in enumerate(futures):
                 records[idx], spawns[idx], shard_failures = fut.result()

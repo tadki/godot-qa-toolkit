@@ -688,25 +688,30 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
     XDG 立即清理；with-block 退出已等待全部在飞分片，闭包注册表在此刻
     已完整。"""
     results: list[dict] = []
+    # LP-1：预算窗（ContextVar）随任务进线程池——在提交线程逐任务复制
+    # 上下文并绑定（不共用 context 对象）。
+    from ..gutexec.engine import bind_copied_context
     try:
         # concurrency（gherkin per-feature 进程上限）；缺省全并行
         workers = (max(1, min(int(concurrency), len(plans)))
                    if concurrency else max(1, len(plans)))
+        tasks = [
+            bind_copied_context(
+                _run_shard_leg,
+                ip, name=name, plans=plans,
+                root=root, run_uuid=run_uuid,
+                reps=reps, timeout_s=timeout_s,
+                adaptive_reps=adaptive_reps, prev_union=None,
+                sink_by_rel=sink_by_rel,
+                manifest_by_rel=manifest_by_rel,
+                shadow_instrument=shadow_instrument,
+                inst_by_rel=inst_by_rel,
+                shadow_hook_files=shadow_hook_files,
+                shard_log_dir=shard_log_dir,
+                xdg_homes=xdg_homes)
+            for ip in enumerate(plans)]
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            results = list(ex.map(
-                lambda ip: _run_shard_leg(
-                    ip, name=name, plans=plans,
-                    root=root, run_uuid=run_uuid,
-                    reps=reps, timeout_s=timeout_s,
-                    adaptive_reps=adaptive_reps, prev_union=None,
-                    sink_by_rel=sink_by_rel,
-                    manifest_by_rel=manifest_by_rel,
-                    shadow_instrument=shadow_instrument,
-                    inst_by_rel=inst_by_rel,
-                    shadow_hook_files=shadow_hook_files,
-                    shard_log_dir=shard_log_dir,
-                    xdg_homes=xdg_homes),
-                enumerate(plans)))
+            results = list(ex.map(lambda run_task: run_task(), tasks))
     except BaseException:
         from .shadowio import force_rmtree
 
@@ -1511,16 +1516,19 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
     gut 臂触碰），否则串行。"""
     guard_gut_face_not_fully_excluded(recipe)
     if arms_parallel:
+        # LP-1：双臂并行同样在提交线程逐任务复制上下文（预算窗进线程）。
+        from ..gutexec.engine import bind_copied_context
         with ThreadPoolExecutor(max_workers=2) as pex:
-            fut_a = pex.submit(run_arm, "gut_full", root=root,
-                               recipe=recipe, **arm_kwargs)
-            fut_b = pex.submit(run_gherkin_flow, root=root,
-                               recipe=recipe,
-                               gherkin_keys=gherkin_keys,
-                               gherkin_shards=gherkin_shards,
-                               arms_parallel=arms_parallel,
-                               gherkin_adaptive=gherkin_adaptive,
-                               arm_kwargs=arm_kwargs)
+            fut_a = pex.submit(bind_copied_context(
+                run_arm, "gut_full", root=root, recipe=recipe, **arm_kwargs))
+            fut_b = pex.submit(bind_copied_context(
+                run_gherkin_flow, root=root,
+                recipe=recipe,
+                gherkin_keys=gherkin_keys,
+                gherkin_shards=gherkin_shards,
+                arms_parallel=arms_parallel,
+                gherkin_adaptive=gherkin_adaptive,
+                arm_kwargs=arm_kwargs))
             arm_a = fut_a.result()
             arm_b = fut_b.result()
     else:

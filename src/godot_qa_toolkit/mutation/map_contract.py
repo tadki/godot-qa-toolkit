@@ -378,18 +378,20 @@ def refresh(project_root: str, files: "list[str] | None" = None,
 
     lock_path = map_path(Path(root)) or str(
         Path(root) / ".qa-cache" / "attribution-map.json")
-    if deadline_s is not None:
-        lock_cm = _refresh_lock(lock_path, deadline_s=deadline_s,
-                                budget_s=float(budget_s or 0.0))
-        set_renewal_budget(deadline_s, float(budget_s or 0.0))
-    else:
-        lock_cm = _refresh_lock(lock_path)
+    tokens = None
     try:
+        if deadline_s is not None:
+            lock_cm = _refresh_lock(lock_path, deadline_s=deadline_s,
+                                    budget_s=float(budget_s or 0.0))
+            # LP-1：令牌登记——finally 按嵌套还原，并发/嵌套互不覆盖。
+            tokens = set_renewal_budget(deadline_s, float(budget_s or 0.0))
+        else:
+            lock_cm = _refresh_lock(lock_path)
         with lock_cm:
             return _refresh_locked(root, files, timeout_s)
     finally:
-        if deadline_s is not None:
-            clear_renewal_budget()
+        if tokens is not None:
+            clear_renewal_budget(tokens)
 
 
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",

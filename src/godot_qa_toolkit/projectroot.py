@@ -87,10 +87,11 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     导入失败 / 超时 / 产物仍不全 → `ImportBootstrapError`（fail-loud）。
 
     R-BUG-8（SEE-1668 §SPEC-003）：map-update 全程预算窗内（引擎预算
-    ContextVar 已登记）导入引导不再是预算外无界段——run_godot 的预算
-    原语把单腿超时收口到剩余预算、耗尽时拉起前具名拒绝；被收口的
-    TimeoutExpired 转 `EngineBudgetExceeded`（cmd 层转具名超时 JSON）。
-    其余调用方（无预算登记）零变化。
+    ContextVar 经 refresh 登记，线程池提交点逐任务复制上下文带入）导入
+    引导不再是预算外无界段——run_godot 的预算原语把单腿超时收口到剩余
+    预算、耗尽时拉起前具名拒绝；被收口的 TimeoutExpired 转
+    `EngineBudgetExceeded`（cmd 层转具名超时 JSON）。其余调用方（无
+    预算登记）零变化。
     """
     root = Path(project_root)
     if not (root / "project.godot").is_file():

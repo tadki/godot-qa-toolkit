@@ -35,6 +35,7 @@ subprocess、_BINARY_KIND_CACHE、wslpath_win 等）落在同一字典上，逐�
 from __future__ import annotations
 
 import atexit
+import contextvars
 import os
 import re
 import shutil
@@ -55,12 +56,18 @@ from ._launch_ledger import end as _g6_end
 # 全程预算由 --timeout 推导（腿槽数放大 + margin），到期不再拉起新腿
 # （拉起前具名拒绝）并终止在途腿（单腿 timeout 收口到剩余预算）；旧图
 # 字节不变由续新管线的唯一 tmp + 原子装填承担。
-# 实现取舍（WHY）：用模块级窗口状态而非 ContextVar——测量臂的分片扇出与
-# 双臂并行都在 ThreadPoolExecutor 里（arms.py），ContextVar 不跨线程传播，
-# 线程里的引擎拉起会看不到预算窗；进程模型是一命令一进程、refresh 是
-# 唯一写者并在 finally 清除，模块级变量 + 窗口纪律即安全且全线程可见。
-_BUDGET_DEADLINE: "float | None" = None
-_BUDGET_TOTAL: "float | None" = None
+# 实现取舍（LP-1，Leader 复核）：预算窗经 ContextVar 上下文承载，不用
+# 模块级可变全局——本 issue 移除 `_BASELINE_BREAK_TRIGGER` 的理由
+# （SEE-1660 原 #8：命令启动时写入、调用链深处读取的模块级全局是顺序
+# 依赖缺陷的根因）同样适用于这里。ContextVar 不跨线程自动可见，续新
+# 路径上的三处线程池提交点（arms.py 分片扇出与双臂并行、gutrun.py 分片
+# 池）经 `run_with_copied_context` 在提交线程逐任务复制上下文（不得共用
+# 同一个 context 对象——并发任务各自 set 会写进同一对象互相覆盖）；
+# refresh 进入时登记、finally 按令牌还原，嵌套与并发互不覆盖。
+_BUDGET_DEADLINE: "contextvars.ContextVar[float | None]" = contextvars \
+    .ContextVar("gqt_renewal_budget_deadline", default=None)
+_BUDGET_TOTAL: "contextvars.ContextVar[float | None]" = contextvars \
+    .ContextVar("gqt_renewal_budget_total", default=None)
 
 
 class EngineBudgetExceeded(RuntimeError):
@@ -75,30 +82,49 @@ class EngineBudgetExceeded(RuntimeError):
         self.elapsed_s = elapsed_s
 
 
-def set_renewal_budget(deadline: float, budget_s: float) -> None:
-    """登记全程预算（仅 map-update 的 refresh 调用窗使用）。"""
-    global _BUDGET_DEADLINE, _BUDGET_TOTAL
-    _BUDGET_DEADLINE = deadline
-    _BUDGET_TOTAL = budget_s
+def set_renewal_budget(deadline: float, budget_s: float) -> tuple:
+    """登记全程预算，返回还原令牌对（嵌套登记互不覆盖，LP-1）。
+
+    仅 map-update 的 refresh 调用窗使用；令牌必须由同一线程/上下文在
+    finally 经 `clear_renewal_budget` 还原。"""
+    return (_BUDGET_DEADLINE.set(deadline), _BUDGET_TOTAL.set(budget_s))
 
 
-def clear_renewal_budget() -> None:
-    """清除全程预算登记（refresh 退出 finally 单点）。"""
-    global _BUDGET_DEADLINE, _BUDGET_TOTAL
-    _BUDGET_DEADLINE = None
-    _BUDGET_TOTAL = None
+def clear_renewal_budget(tokens: "tuple | None" = None) -> None:
+    """复位全程预算：带令牌按嵌套还原（reset），无令牌显式清空（测试
+    夹具的兜底用法）。"""
+    if tokens is None:
+        _BUDGET_DEADLINE.set(None)
+        _BUDGET_TOTAL.set(None)
+    else:
+        _BUDGET_DEADLINE.reset(tokens[0])
+        _BUDGET_TOTAL.reset(tokens[1])
+
+
+def bind_copied_context(fn, /, *args, **kwargs):
+    """线程池提交点专用：在提交线程逐任务复制当前上下文并绑定为零参
+    可执行对象（LP-1）。
+
+    预算窗经 ContextVar 承载后不跨线程自动可见——分片扇出、双臂并行、
+    分片池等提交点必须在**提交线程**里逐任务 `copy_context()`（不得
+    共用同一个 context 对象：并发任务在共享对象上各自 set 会互相覆盖），
+    返回的闭包在 worker 线程执行时运行于提交时复制出的上下文。未登记
+    预算的调用方零变化（复制的是无预算的普通上下文，语义等价直调）。"""
+    ctx = contextvars.copy_context()
+    return lambda: ctx.run(fn, *args, **kwargs)
 
 
 def renewal_budget_remaining() -> "float | None":
     """剩余全程预算秒数；未登记全程预算时 None（既有路径零变化）。"""
-    if _BUDGET_DEADLINE is None:
+    deadline = _BUDGET_DEADLINE.get()
+    if deadline is None:
         return None
-    return _BUDGET_DEADLINE - time.monotonic()
+    return deadline - time.monotonic()
 
 
 def renewal_budget_total() -> "float | None":
     """已登记的全程预算总秒数；未登记时 None。"""
-    return _BUDGET_TOTAL
+    return _BUDGET_TOTAL.get()
 
 
 def _enforce_budget_before_spawn(argv: list) -> None:

@@ -101,18 +101,22 @@ def _tmp_project(tmp_path) -> str:
 
 class TestBudgetThreadVisibility:
     def test_budget_visible_from_worker_threads(self, monkeypatch):
-        """测量臂分片扇出在 ThreadPoolExecutor 里：线程内的引擎拉起同样
-        受预算窗约束（窗口状态必须跨线程可见，先拒后收在线程内咬合）。"""
+        """线程池提交点逐任务复制上下文（LP-1）：bind_copied_context 在
+        提交线程捕获预算窗，闭包在 worker 线程执行时先拒后收咬合（测量
+        臂分片扇出与双臂并行、gutrun 分片池同此路径）。"""
         def must_not_spawn(*a, **k):
             raise AssertionError("预算耗尽后线程内不得拉起引擎进程")
 
         monkeypatch.setattr(engine_mod.subprocess, "run", must_not_spawn)
         set_renewal_budget(time.monotonic() - 1.0, budget_s=19.0)
         raised = []
+        # 提交线程绑定（此刻复制上下文——预算窗已登记）
+        task = engine_mod.bind_copied_context(
+            spawn_godot, ["godot", "--headless"], timeout=10)
 
         def worker():
             try:
-                spawn_godot(["godot", "--headless"], timeout=10)
+                task()
             except EngineBudgetExceeded as e:
                 raised.append(e)
 
@@ -121,6 +125,42 @@ class TestBudgetThreadVisibility:
         t.join(5.0)
         assert raised, "线程内必须同样收到具名预算拒绝"
         assert raised[0].budget_s == pytest.approx(19.0)
+
+
+class TestBudgetNesting:
+    def test_nested_registration_restores_by_token(self):
+        """LP-1：嵌套登记按令牌还原——内层复位后外层登记仍生效，互不
+        覆盖（refresh 进入登记、finally 还原的机制判据）。"""
+        outer = set_renewal_budget(time.monotonic() + 100.0, budget_s=100.0)
+        inner = set_renewal_budget(time.monotonic() - 1.0, budget_s=19.0)
+        clear_renewal_budget(inner)
+        remaining = engine_mod.renewal_budget_remaining()
+        assert remaining is not None and remaining > 90.0  # 外层重新生效
+        assert engine_mod.renewal_budget_total() == pytest.approx(100.0)
+        clear_renewal_budget(outer)
+        assert engine_mod.renewal_budget_remaining() is None
+
+    def test_copied_context_tasks_isolated_from_caller(self):
+        """LP-1：逐任务 copy_context（提交线程绑定）——任务在复制上下文
+        内的改动不得泄漏回提交线程；提交线程的登记对每个任务都可见
+        （不共用 context 对象的判据）。"""
+        set_renewal_budget(time.monotonic() + 50.0, budget_s=50.0)
+        seen = {}
+        task = engine_mod.bind_copied_context(_isolated_probe, seen)
+        t = threading.Thread(target=task)
+        t.start()
+        t.join(5.0)
+        assert seen["remaining"] is not None  # 登记对任务可见
+        assert seen["after_clear"] is None  # 任务内清空生效
+        assert engine_mod.renewal_budget_remaining() is not None  # 不泄漏回提交线程
+        clear_renewal_budget()
+
+
+def _isolated_probe(seen):
+    seen["remaining"] = engine_mod.renewal_budget_remaining()
+    # 任务内显式清空（只作用于本任务复制出的上下文）
+    clear_renewal_budget(None)
+    seen["after_clear"] = engine_mod.renewal_budget_remaining()
 
 
 class TestBudgetDerivation:

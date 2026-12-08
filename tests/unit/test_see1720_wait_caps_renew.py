@@ -101,9 +101,14 @@ def test_renew_budget_derivation_dynamic():
     assert b4 == 90 and "renew" in s4.lower()
 
 
-def test_refresh_budget_breach_named_and_map_untouched(tmp_path, monkeypatch):
-    """续新阶段超总时限 → 具名 MapContractError（含预算与来源），
-    地图文件不产生半成品。"""
+def test_renew_budget_clamps_stage_and_never_flips_success(
+        tmp_path, monkeypatch):
+    """H-2：预算是**开工前**的约束——
+    1) 阶段执行器收到的 timeout 被钳到剩余预算（预算内启动、超时语义
+       归阶段自身的 per-leg timeout）；
+    2) 续新一旦完成，超预算不得翻成 MapContractError（修后为绿：
+       修后版本不再有完成后检查；修前版本在此红——超过预算的成功续新
+       被翻成「old map bytes unchanged」的假失败）。"""
     root = tmp_path / "proj"
     root.mkdir()
     map_path = root / ".qa-cache" / "attribution-map.json"
@@ -112,21 +117,57 @@ def test_refresh_budget_breach_named_and_map_untouched(tmp_path, monkeypatch):
                         lambda root_, files: {"fresh": False})
     monkeypatch.setattr(truth_select, "map_path", lambda p: None)
 
+    seen = {}
+
     def _slow_build(root_, files, timeout_s, reason=None):
+        seen["timeout_s"] = timeout_s
         time.sleep(0.3)
         return None
 
     from godot_qa_toolkit.mutation import verdict_source
     monkeypatch.setattr(verdict_source, "_prepare_build_missing", _slow_build)
+    # 装填后校验桩：假阶段不产出真地图，校验面用最小桩放行（H-2 的
+    # 被测对象是预算语义，不是装填校验）。
+    monkeypatch.setattr(map_contract, "_load_map_doc",
+                        lambda root_: {"test_verdicts": {}})
+    monkeypatch.setattr(map_contract, "assert_map_fresh",
+                        lambda root_, doc, files: None)
+
+    outcome = map_contract._refresh_locked(str(root), [], 600,
+                                           renew_budget_s=0.25,
+                                           renew_budget_source="test-fixed")
+    assert 0.2 <= seen["timeout_s"] <= 0.26, (
+        f"stage timeout must be clamped to remaining budget (~0.25), got "
+        f"{seen['timeout_s']}")
+    renewal = outcome.get("renewal") or {}
+    assert renewal.get("budget_s") == 0.25
+    assert renewal.get("source") == "test-fixed"
+
+
+def test_renew_budget_preflight_trips_before_work(tmp_path, monkeypatch):
+    """预算在开工前耗尽（status 复检就超时）→ 阶段未启动即具名拒绝，
+    阶段执行器零调用。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+
+    def _slow_status(root_, files):
+        time.sleep(0.08)
+        return {"fresh": False}
+
+    monkeypatch.setattr(map_contract, "status", _slow_status)
+    monkeypatch.setattr(truth_select, "map_path", lambda p: None)
+
+    from godot_qa_toolkit.mutation import verdict_source
+    calls = []
+    monkeypatch.setattr(verdict_source, "_prepare_build_missing",
+                        lambda *a, **k: calls.append(a))
 
     with pytest.raises(map_contract.MapContractError) as ei:
         map_contract._refresh_locked(str(root), [], 600,
-                                     renew_budget_s=0.15,
+                                     renew_budget_s=0.02,
                                      renew_budget_source="test-fixed")
-    msg = str(ei.value)
-    assert "renewal budget exceeded" in msg
-    assert "0.15" in msg or "test-fixed" in msg
-    assert not map_path.exists()
+    assert "renewal budget exceeded" in str(ei.value)
+    assert calls == [], "预算耗尽后不得再启动阶段执行器"
 
 
 # ----------------------------------------------------------------------

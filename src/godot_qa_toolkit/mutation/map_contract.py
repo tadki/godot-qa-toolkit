@@ -438,10 +438,12 @@ def _refresh_locked(root: str, files: "list[str]",
                     renew_budget_source: str = "") -> dict:
     """锁内段：复检 + 续新阶梯 + 装填后校验（调用方持 `<map>.lock`）。
 
-    SEE-1720 §SPEC-003：``renew_budget_s`` 给定时在阶段边界检查续新总
-    时限（进阶梯前、阶梯返回后各一次）——超限具名 ``MapContractError``，
-    预算与来源随消息披露，旧图字节不变；阶段内逐腿由 per-leg timeout
-    兜住，故预算越界上限 = 一个阶段。"""
+    SEE-1720 §SPEC-003/H-2：``renew_budget_s`` 是**开工前**的约束——
+    入口已耗尽 → 具名 ``MapContractError``（preflight，零阶段启动）；
+    否则阶段执行器的 per-leg timeout 钳到剩余预算（超预算由阶段自身
+    超时语义兜住，披露 ``renewal.effective_timeout_s``）。续新一旦完成
+    不再检查预算——完成后翻脸会把成功续新翻成 exit 1 + 虚假的
+    「old map bytes unchanged」（H-2 复核实证）。"""
     # C3-R19（P1）：import 收敛到函数头——旧写法在分支之后再 import
     # `map_path`，使它在整个函数域成为局部名，锁内复检 fresh 的早退
     # 分支触发 UnboundLocalError（已有新鲜地图时四个入口全坏）。
@@ -487,8 +489,17 @@ def _refresh_locked(root: str, files: "list[str]",
     path = map_path(Path(root))
     try:
         _check_budget("preflight")
+        # SEE-1720 H-2：预算是开工前的约束——阶段执行器的 per-leg timeout
+        # 钳到剩余预算（超预算由阶段自身的超时语义兜住）；续新一旦完成
+        # 不再翻脸（完成后检查会把成功续新翻成 exit 1 + 虚假的
+        # 「old map bytes unchanged」，复核 H-2 实证）。
+        effective_timeout = timeout_s
+        if renew_budget_s is not None:
+            remaining = deadline - _time.monotonic()
+            effective_timeout = min(timeout_s, max(remaining, 1e-6))
+            effective_timeout_s = round(effective_timeout, 6)
         if not path or not Path(path).is_file():
-            _prepare_build_missing(root, files, timeout_s)
+            _prepare_build_missing(root, files, effective_timeout)
         else:
             try:
                 doc = load_map(path)
@@ -499,16 +510,17 @@ def _refresh_locked(root: str, files: "list[str]",
                 # 与 create 阶梯的语义重复且把坏图留给下一次继续撞）。
                 # L-Q：stderr 写明实际原因（不可装载），不误报缺失。
                 _prepare_build_missing(
-                    root, files, timeout_s,
+                    root, files, effective_timeout,
                     reason=f"attribution map unreadable ({e}) — rebuilding")
             else:
                 changed, drift, _pristine_ok = _prepare_drift_state(
                     doc, root, files)
                 _renewal_ladder(doc, root, path, files, changed, drift,
-                                timeout_s)
-        _check_budget("renewal")
+                                effective_timeout)
         renewal_meta = ({"budget_s": renew_budget_s,
-                         "source": renew_budget_source}
+                         "source": renew_budget_source,
+                         "effective_timeout_s":
+                             effective_timeout_s}
                         if renew_budget_s is not None else None)
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError):

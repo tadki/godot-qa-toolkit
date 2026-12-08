@@ -56,6 +56,21 @@ M1 之前带引擎可用性门槛的用例；1 条 / 1 个文件（`test_c3r14_q
 钉死的只有真机组条数（见下文 S1）。快车道条数随宿主的收集条件略有出入，
 两组数字都以三向收集对账为准。
 
+## CI 触发与必需检查
+
+- `.github/workflows/ci-pytest.yml`（workflow 名 `ci-pytest`）只保留
+  `pull_request` 与 `workflow_dispatch`，不配置 `push`；PR 合入只跑一遍快速门禁。
+  job ID `pytest-unit` 与 Python 3.10 / 3.11 / 3.12 矩阵不变，展开为以下三条
+  required checks，且与 master ruleset `25349180` 的 required contexts 逐字一致：
+  - `Fast pytest (unit + BDD, Python 3.10)`
+  - `Fast pytest (unit + BDD, Python 3.11)`
+  - `Fast pytest (unit + BDD, Python 3.12)`
+- `.github/workflows/ci-realmachine.yml` 只保留两条 `schedule`（UTC 04:00 / 12:00）
+  与 `workflow_dispatch`，不在 required checks 内，也不拦截 PR。
+- 两个 workflow 中所有 KOL checkout 的 `repository` 均为 canonical slug
+  `Popkit-Games/KingOfLikes-Godot`；本地目录 `KingOfLikes-Godot`、secret 名
+  `KOL_CHECKOUT_TOKEN`、真机分片与聚合语义不变。
+
 ## 常用命令
 
 以下命令都在仓库根目录执行，`PYTHONPATH="$PWD/src"` 保证测的是当前这棵树。

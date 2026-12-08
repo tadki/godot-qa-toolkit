@@ -338,8 +338,34 @@ def view(project_root: str) -> MapView:
             "— treating as stale; prepare will rebuild")
 
 
+ENV_MAP_RENEW_BUDGET_S = "GQT_MAP_RENEW_BUDGET_S"
+_RENEW_BUDGET_FLOOR_S = 60
+_RENEW_BUDGET_SCALE = 4
+
+
+def resolve_renew_budget_s(timeout_s: "int | float",
+                           explicit: "int | None" = None) -> "tuple[int, str]":
+    """续新总时限 (秒, 来源)：显式参数 > 显式 env > 规模推导
+    max(60, 4×腿超时)——D-002 动态值（项目间/同期前后差异大，不写死），
+    口径与 ``resolve_arm_timeout`` 的「显式优先、来源披露」一致。"""
+    if explicit is not None:
+        return int(explicit), f"parameter renew_budget_s={int(explicit)}"
+    import os as _os
+    raw = _os.environ.get(ENV_MAP_RENEW_BUDGET_S, "").strip()
+    if raw:
+        try:
+            v = int(raw)
+            return max(1, v), f"explicit env {ENV_MAP_RENEW_BUDGET_S}={raw}"
+        except ValueError:
+            pass
+    derived = max(_RENEW_BUDGET_FLOOR_S, _RENEW_BUDGET_SCALE * int(timeout_s))
+    return derived, (f"derived: max({_RENEW_BUDGET_FLOOR_S}, "
+                     f"{_RENEW_BUDGET_SCALE}×timeout_s={int(timeout_s)})")
+
+
 def refresh(project_root: str, files: "list[str] | None" = None,
-            timeout_s: int = 600) -> dict:
+            timeout_s: int = 600,
+            renew_budget_s: "int | None" = None) -> dict:
     """prepare 专用维护动作：内部决定 create/increment/full。
 
     C3-R14（§SPEC-032③）全程持 `<map>.lock`：锁内 status 复检 fresh 即
@@ -347,15 +373,27 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     条）；否则走既有续新管线（唯一 tmp 原子装填），装填后
     `assert_map_fresh` 校验——失败或复检仍 stale → 具名
     `MapContractError`，旧图字节不变。成功返回 {"fresh": True, "view":
-    MapView}。锁可重入（进程内续新腿复用同一把）。"""
+    MapView}。锁可重入（进程内续新腿复用同一把）。
+
+    SEE-1720 §SPEC-003：等锁与续新各有动态总时限——等锁超限抛
+    ``MapLockWaitTimeoutError``（MapContractError 子类）；续新超总时限
+    在阶段边界具名 ``MapContractError``（预算与来源随消息披露，
+    outcome 带 ``renewal.budget_s/renewal.source``）。阶段内逐腿仍由
+    per-leg timeout 兜住（预算检查在阶段边界，越界上限 = 一个阶段）。"""
     files = files or []
     root = str(Path(project_root).resolve())
-    from .truth_select import _refresh_lock, map_path
+    from .truth_select import (_refresh_lock, map_path,
+                               resolve_map_lock_wait_s)
 
+    budget_s, budget_source = resolve_renew_budget_s(
+        timeout_s, explicit=renew_budget_s)
+    lock_wait_s, _lock_wait_source = resolve_map_lock_wait_s(timeout_s)
     lock_path = map_path(Path(root)) or str(
         Path(root) / ".qa-cache" / "attribution-map.json")
-    with _refresh_lock(lock_path):
-        return _refresh_locked(root, files, timeout_s)
+    with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s):
+        return _refresh_locked(root, files, timeout_s,
+                               renew_budget_s=budget_s,
+                               renew_budget_source=budget_source)
 
 
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
@@ -395,11 +433,19 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
 
 
 def _refresh_locked(root: str, files: "list[str]",
-                    timeout_s: int) -> dict:
-    """锁内段：复检 + 续新阶梯 + 装填后校验（调用方持 `<map>.lock`）。"""
+                    timeout_s: int,
+                    renew_budget_s: "int | float | None" = None,
+                    renew_budget_source: str = "") -> dict:
+    """锁内段：复检 + 续新阶梯 + 装填后校验（调用方持 `<map>.lock`）。
+
+    SEE-1720 §SPEC-003：``renew_budget_s`` 给定时在阶段边界检查续新总
+    时限（进阶梯前、阶梯返回后各一次）——超限具名 ``MapContractError``，
+    预算与来源随消息披露，旧图字节不变；阶段内逐腿由 per-leg timeout
+    兜住，故预算越界上限 = 一个阶段。"""
     # C3-R19（P1）：import 收敛到函数头——旧写法在分支之后再 import
     # `map_path`，使它在整个函数域成为局部名，锁内复检 fresh 的早退
     # 分支触发 UnboundLocalError（已有新鲜地图时四个入口全坏）。
+    import time as _time
     from .truth_select import (
         MutationSelectionError, SelectionError, load_map, map_path,
     )
@@ -407,6 +453,19 @@ def _refresh_locked(root: str, files: "list[str]",
         _prepare_build_missing,
         _prepare_drift_state,
     )
+
+    def _budget_deadline() -> "float | None":
+        return (_time.monotonic() + renew_budget_s
+                if renew_budget_s is not None else None)
+
+    def _check_budget(stage: str) -> None:
+        if renew_budget_s is not None and _time.monotonic() >= deadline:
+            raise MapContractError(
+                f"renewal budget exceeded after stage '{stage}': "
+                f"budget={renew_budget_s}s (source: {renew_budget_source}) "
+                f"— refusing to continue; old map bytes unchanged")
+
+    deadline = _budget_deadline()
 
     # 锁内复检（D1 并发修复：后到者不重复增量）——status 只读探测；
     # fresh 时 status 已按要点①验证视图可构造（构造失败按不新鲜处理），
@@ -427,6 +486,7 @@ def _refresh_locked(root: str, files: "list[str]",
     # （`_increment_decision`），预言与实际动作保持一致。
     path = map_path(Path(root))
     try:
+        _check_budget("preflight")
         if not path or not Path(path).is_file():
             _prepare_build_missing(root, files, timeout_s)
         else:
@@ -446,6 +506,10 @@ def _refresh_locked(root: str, files: "list[str]",
                     doc, root, files)
                 _renewal_ladder(doc, root, path, files, changed, drift,
                                 timeout_s)
+        _check_budget("renewal")
+        renewal_meta = ({"budget_s": renew_budget_s,
+                         "source": renew_budget_source}
+                        if renew_budget_s is not None else None)
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError):
         raise
@@ -472,8 +536,11 @@ def _refresh_locked(root: str, files: "list[str]",
     # C3-R19：create 分支的 path 在建图前解析为 None——装填后按默认位置
     # 重解析，视图披露不再带 null 路径。
     path = map_path(Path(root)) or path
-    return {"fresh": True, "already_fresh": False,
-            "view": MapView(root, doc, map_path=path)}
+    outcome = {"fresh": True, "already_fresh": False,
+               "view": MapView(root, doc, map_path=path)}
+    if renewal_meta is not None:
+        outcome["renewal"] = renewal_meta
+    return outcome
 
 @dataclass
 class MapView:

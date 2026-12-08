@@ -66,13 +66,16 @@ class FakeWorkerProc:
     instances = []
 
     def __init__(self, argv, cwd=None, env=None, stdout=None, stderr=None,
-                 text=True):
+                 text=True, start_new_session=None, preexec_fn=None):
         self.argv = list(argv)
         self.cwd = cwd
         self.env = dict(env or {})
         self.stdout = stdout
         self.stderr = stderr
         self.text = text
+        # SEE-1720 §SPEC-003 新拉起面：独立进程组 + 内存上限 preexec。
+        self.start_new_session = start_new_session
+        self.preexec_fn = preexec_fn
         self.returncode = None
         work = Path(cwd) / ".gqt-worker"
         work.mkdir(parents=True, exist_ok=True)
@@ -325,6 +328,10 @@ def test_resident_worker_popen_surface_pins(tmp_path, monkeypatch):
     assert proc.text is True
     assert proc.stderr is subprocess.STDOUT
     assert str(getattr(proc.stdout, "name", "")).endswith("worker-log.txt")
+    # SEE-1720 §SPEC-003：worker 引擎独立进程组 + 内存上限 preexec（上限
+    # 缺省 4096 MiB 激活 → preexec 在场）。
+    assert proc.start_new_session is True
+    assert callable(proc.preexec_fn)
     env = proc.env
     assert env["PIN_KEY"] == "V"
     assert env["GQT_MUTATION_CFG"] == str(

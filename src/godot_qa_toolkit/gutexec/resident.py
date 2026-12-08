@@ -29,6 +29,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .engine import _kill_process_group
 from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     SCRIPTS_FAIL_MARKER,
     SEQUENTIAL_RUNNER_GD,
@@ -276,8 +277,9 @@ class WorkerSession:
         raise RuntimeError(f"worker boot timeout after {timeout_s}s")
 
     def _stop_engine(self) -> None:
-        """引擎停止序列（stop → wait(10s) → kill）：close 与腿超时路径
-        共用同一顺序（§SPEC-018：放槽前引擎必须已停）。"""
+        """引擎停止序列（stop → wait(10s) → 整组 kill）：close 与腿超时
+        路径共用同一顺序（§SPEC-018：放槽前引擎必须已停）。SEE-1720
+        §SPEC-003：kill 走进程组——worker 自拉的子进程一并回收。"""
         work = Path(self.slot_root) / WORKER_DIRNAME
         if work.is_dir():
             (work / "stop").write_text("1", encoding="utf-8")
@@ -285,7 +287,7 @@ class WorkerSession:
             try:
                 self.state.proc.wait(timeout=10)
             except _wc.subprocess.TimeoutExpired:
-                self.state.proc.kill()
+                _kill_process_group(self.state.proc)
                 self.state.proc.wait(timeout=5)
 
     def close(self) -> None:

@@ -1977,7 +1977,8 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         st = status(root, [])
         mode = st.get("would_refresh") or "fresh"
         reason = st.get("reason")
-        outcome = refresh(root, [], timeout_s=int(args.timeout))
+        outcome = refresh(root, [], timeout_s=int(args.timeout),
+                          renew_budget_s=getattr(args, "renew_budget", None))
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError) as e:
         return _emit({"tool": "measure.map-update", "ok": False,
@@ -2033,6 +2034,12 @@ def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
                "map_path": getattr(view, "map_path", None),
                "already_fresh": outcome.get("already_fresh", False),
                "fresh": outcome.get("fresh")}
+    # SEE-1720 §SPEC-003：续新总时限与来源随本次实际续新披露（already_
+    # fresh 响应保持既有契约逐字节相同，不加键）。
+    renewal = outcome.get("renewal") or {}
+    if renewal and not outcome.get("already_fresh", False):
+        summary["renewal_budget_s"] = renewal.get("budget_s")
+        summary["renewal_budget_source"] = renewal.get("source")
     if not reason and not outcome.get("already_fresh", False):
         reason = (doc.get("increment") or {}).get("reason")
     if reason:
@@ -2831,6 +2838,11 @@ def build_parser() -> argparse.ArgumentParser:
                      help="project root (defaults to CWD discovery)")
     inc.add_argument("--timeout", type=int, default=600,
                      help="refresh timeout in seconds")
+    inc.add_argument("--renew-budget", type=int, default=None,
+                     help="total renewal wall-clock budget in seconds "
+                          "(default: derived max(60, 4×--timeout); env "
+                          "GQT_MAP_RENEW_BUDGET_S overrides the derivation; "
+                          "checked at stage boundaries)")
     inc.add_argument("--godot-bin", default=None,
                      help="explicit godot binary for the toolchain probe")
     inc.set_defaults(func=cmd_measure_map_update)

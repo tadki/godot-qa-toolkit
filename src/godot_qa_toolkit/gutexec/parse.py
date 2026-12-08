@@ -68,6 +68,15 @@ def _looks_like_godot_launch_failure(output: str) -> bool:
     return _GUT_RUN_EVIDENCE.search(output) is None
 
 
+def _looks_like_alloc_failure(output: str) -> bool:
+    """引擎分配失败死亡特征（SEE-1720 §SPEC-002/003）：RLIMIT_AS 下的
+    确定性签名——12-09 受控复现实证：上限内失控引擎以此签名 SIGABRT
+    （``Parameter "mem" is null`` @ ``alloc_static``）。两处特征同时
+    在场才算，单处不算（降低背景噪声误具名的方向）。"""
+    text = output or ""
+    return 'Parameter "mem" is null' in text and "alloc_static" in text
+
+
 def parse_failures_with_scripts(gut_output: str) -> set[tuple[str, str]]:
     """§SPEC-P2-R1-D2：脚本限定的失败集合 {(script, test_name)}。
 

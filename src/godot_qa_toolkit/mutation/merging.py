@@ -13,6 +13,9 @@ import json
 from .reporting import SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP
 from .coverlink import coverage_prefilter_summary
 from .runner import DEFAULT_BASELINE_DIRTY_TRIGGER
+# SEE-1717 T-2：默认超时常量改从中性模块 mutation/constants.py 取（原为
+# 模块尾部自 runner 惰性导入规避环——环已由中性模块解除，尾部导入退役）。
+from .constants import DEFAULT_TIMEOUT_S
 
 
 def _x(name: str):
@@ -218,7 +221,7 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
                    jobs: int) -> dict:
     """按文件合并分片契约：计数求和、failures 拼接、kill_rate 重算。
 
-    常量来源：`DEFAULT_TIMEOUT_S` 在模块尾部惰性导入（避免 runner↔merging 模块级环）。
+    常量来源：`DEFAULT_TIMEOUT_S`（中性模块 `mutation/constants.py`，T-2）。
 
     resumed（§SPEC-010）：各 chunk 的 resumed 求和进聚合 summary——resume
     语义下同文件多 chunk 各 skip 各的（分片不重叠），求和即该文件总跳过
@@ -356,7 +359,3 @@ def _order_results(files: list[str], merged: list[dict],
     for r in merged + settled:
         by_file[r["summary"]["file"]] = r
     return [by_file[f] for f in files if f in by_file]
-
-
-# SEE-1717 §SPEC-017：低超时判定基准（与 runner 同值；惰性导入规避环）。
-from .runner import DEFAULT_TIMEOUT_S  # noqa: E402

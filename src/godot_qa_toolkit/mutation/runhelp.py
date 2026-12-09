@@ -39,7 +39,8 @@ from ..gutexec.parse import (
 )
 from .ops import _apply_mutation, _collect_mutations
 from .reporting import (_mutation_report, _record_invalid_mutants,
-                        _run_error_result, _valid_mutants)
+                        _run_error_result, _valid_mutants,
+                        killed_by_certificate_rows)
 from .planner import dry_run_estimate
 from .progress import make_reporter
 from ..gutexec.engine import register_temp
@@ -217,15 +218,13 @@ def _reuse_presence_disclosure(disclosures: "dict | None",
                                reused: dict) -> "dict | None":
     """SEE-1717 §SPEC-014：差分被评估时 resumed / killed_by_certificates
     恒在场（零复用 = 0/空列）；缺证书复用条数一并披露。返回需要并入
-    disclosures 的增量片；未被评估返回 None。"""
+    disclosures 的增量片；未被评估返回 None。证书行与缺证书计数由
+    reporting.killed_by_certificate_rows 单源拼装（T-3 合一）。"""
     if not ((disclosures or {}).get("diff_skipped") is not None):
         return None
+    certs, omitted = killed_by_certificate_rows(reused)
     out: dict = {"resumed": len(reused) if reused else 0}
-    certs = [{"id": sid, "killed_by": e.get("killed_by")}
-             for sid, e in (reused or {}).items()
-             if isinstance(e, dict) and e.get("killed_by") is not None]
     out["killed_by_certificates"] = certs
-    omitted = len(reused or {}) - len(certs)
     if omitted:
         out["killed_cert_omitted"] = omitted
     return out

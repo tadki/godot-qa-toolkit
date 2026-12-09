@@ -64,6 +64,9 @@ from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        suspected_orphan)
 from .channel_router import CHANNEL_WORKER, route_target
 from .stagetiming import StageClock, reconcile, self_rss_peak_mb
+# SEE-1717 T-2：默认超时常量迁中性模块 mutation/constants.py（runner↔
+# merging 模块级环的解法）；runner 命名空间保持 DEFAULT_TIMEOUT_S 可用。
+from .constants import DEFAULT_TIMEOUT_S
 from .worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,
                              resolve_exec_scheme,
@@ -213,8 +216,6 @@ _ACTIVE_GATE_ROOT: str | None = None
 
 # 自适应 timeout 倍数：per-mutant 上限 = baseline 实测耗时 × 该倍数。
 _TIMEOUT_SCALE = 2.0
-
-DEFAULT_TIMEOUT_S = 600
 
 
 def timeout_below_default_disclosure(timeout_s: int,

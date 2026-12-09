@@ -31,6 +31,23 @@ SURVIVOR_DETAIL_KEYS = ("file", "line", "column", "kind", "original",
 SURVIVORS_CAP = 5
 
 
+def killed_by_certificate_rows(reused) -> "tuple[list, int]":
+    """SEE-1717 §SPEC-014（T-3 合一）：复用条目映射 → (killer 证书行,
+    缺证书计数)——planner.reuse_disclosure_from_plan 与
+    runhelp._reuse_presence_disclosure 两套复用披露拼装的唯一出处。
+    非 dict 条目与缺 killed_by 的条目都计入缺证书（两处原口径逐位一致，
+    各自的键序与键集由调用方保持）。"""
+    certs = []
+    omitted = 0
+    for sid, entry in (reused or {}).items():
+        kb = entry.get("killed_by") if isinstance(entry, dict) else None
+        if kb is not None:
+            certs.append({"id": sid, "killed_by": kb})
+        else:
+            omitted += 1
+    return certs, omitted
+
+
 def _setup_error_result(file: str, err) -> dict:
     return {
         "tool": "mutation",

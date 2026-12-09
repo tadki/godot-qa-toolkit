@@ -17,7 +17,8 @@ from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
 from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
                          untouched_ranges)
 from .identity import certificate_valid
-from .reporting import _dry_run_result, _mutant_record
+from .reporting import (_dry_run_result, _mutant_record,
+                        killed_by_certificate_rows)
 from .resume2 import ResumeStoreV2
 from .stagetiming import StageClock
 
@@ -27,15 +28,10 @@ __all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
 def reuse_disclosure_from_plan(plan) -> dict:
     """SEE-1717 §SPEC-014：差分复用被评估时的恒在场披露键——
     resumed / diff_skipped / killed_by_certificates（含缺证书计数）。
-    证书取自 plan.reused 条目自身（与实时通道同口径）。"""
-    certs = []
-    omitted = 0
-    for sid, entry in (plan.reused or {}).items():
-        kb = entry.get("killed_by") if isinstance(entry, dict) else None
-        if kb is not None:
-            certs.append({"id": sid, "killed_by": kb})
-        else:
-            omitted += 1
+    证书取自 plan.reused 条目自身（与实时通道同口径）；证书行与缺证书
+    计数由 reporting.killed_by_certificate_rows 单源拼装（T-3 合一，
+    与 runhelp._reuse_presence_disclosure 同出处）。"""
+    certs, omitted = killed_by_certificate_rows(plan.reused)
     out = {
         "resumed": len(plan.reused or {}),
         "diff_skipped": sorted(plan.reused or {}),

@@ -932,6 +932,9 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
             s["total_sites"] = ctx["total_sites"]
         s.setdefault("executed",
                      len(_valid_mutants(ctx["src"], ctx["executed"])))
+    # SEE-1717 §SPEC-022：类型感知过滤计数（未过滤零键增量）。
+    if ctx.get("operator_filter"):
+        s["operator_type_filter"] = ctx["operator_filter"]
 
 def _inject_uncovered(r: dict, s: dict, ctx: dict) -> None:
     """§SPEC-1420-12（P2）：uncovered 位点不执行、不进 ok 门禁，failures

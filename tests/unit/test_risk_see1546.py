@@ -540,10 +540,10 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
     from godot_qa_toolkit.mutation import coverlink as cl_mod
 
     def fake_projection(root, doc, target_file, scripts, tests_glob, **kw):
-        script_set = set(scripts)
+        script_set = {s.split("::", 1)[0] for s in scripts}
         covered = set()
         for ln, tests in map_rows["good.gd"].items():
-            if any(t in script_set for t in tests):
+            if any(t.split("::", 1)[0] in script_set for t in tests):
                 covered.add(int(ln))
         return covered, None
 

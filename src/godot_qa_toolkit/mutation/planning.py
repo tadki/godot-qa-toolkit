@@ -66,13 +66,14 @@ def _ensure_shared_baseline(project_root: str, glob: str | None, jobs: int,
     return baseline
 def _plan_collect(f: str) -> tuple:
     """收集变异位点；异常按 error 契约定终态。返回
-    (src, collected, raw_total, settled_or_None)。"""
+    (src, collected, raw_total, settled_or_None, operator_filter)。"""
     try:
         src = open(f, encoding="utf-8").read()
-        collected = _x("_collect_mutations")(src, f)
-        return src, collected, len(collected), None
+        op_filter: dict = {}
+        collected = _x("_collect_mutations")(src, f, stats=op_filter)
+        return src, collected, len(collected), None, op_filter or None
     except Exception as e:
-        return None, None, None, _x("_settled_error")(f, e)
+        return None, None, None, _x("_settled_error")(f, e), None
 
 
 def _plan_resolve_gate(tests_glob, f, project_root, selection_meta,
@@ -278,7 +279,8 @@ def _plan_make_ctx(plan, executed_list, untouched, header_hash, scope_hashes,
                    select_mode, jobs, prefilter_disclosures,
                    equivalent_pruned=None, requested_jobs: int | None = None,
                    budget_truncated: bool = False,
-                   total_sites: int | None = None) -> dict:
+                   total_sites: int | None = None,
+                   operator_filter: dict | None = None) -> dict:
     """v2ctx 组装（差分收尾注入与合并层的共享上下文）。"""
     ctx = {
         "plan": plan, "executed": executed_list, "untouched": untouched,
@@ -296,6 +298,9 @@ def _plan_make_ctx(plan, executed_list, untouched, header_hash, scope_hashes,
         # SEE-1615 §SPEC-PERF2：等价剪枝披露（父层合并层注入 summary）
         "equivalent_pruned": equivalent_pruned,
     }
+    if operator_filter:
+        # SEE-1717 §SPEC-022：类型感知过滤计数（未过滤零键）。
+        ctx["operator_filter"] = operator_filter
     if budget_truncated:
         # SEE-1717 §SPEC-011：实跑截断具名披露（executor 合并层注入
         # summary；未截断零键增量）。
@@ -355,7 +360,7 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                       requested_jobs: int | None = None):
     """单文件规划（收集→差分→prefilter→budget→分片）。"""
     clock = clock or StageClock()
-    src, collected, raw_total, settled = _plan_collect(f)
+    src, collected, raw_total, settled, op_filter = _plan_collect(f)
     if settled is not None:
         return [], None, settled
     glob, selection_meta, attention, gate_settled = _plan_resolve_gate(
@@ -393,7 +398,8 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                          equivalent_pruned=equivalent_pruned,
                          requested_jobs=requested_jobs,
                          budget_truncated=budget_truncated,
-                         total_sites=raw_total)
+                         total_sites=raw_total,
+                         operator_filter=op_filter)
     return _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
                           executed_list, src, baseline, timeout_factor,
                           timeout_s, budget, mutate_all, attention, jobs,

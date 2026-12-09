@@ -585,7 +585,9 @@ def run_shadow_from_paths(
     validate_performance_input(performance_input)
     perf_in = performance_input or {}
     eligible, negatives = partition_sources(paths, project_root)
-    measure_fn = measure or default_measure(project_root)
+    # SEE-1717 GQT-017/§SPEC-023：动态面默认走单次装载闭包（图一次读入，
+    # 逐文件查询 O(1)）；注入的 measure 供测试替身与既有契约不受影响。
+    measure_fn = measure or map_scan_measure(project_root)
 
     def _skip(_label: str, _source: str, _tests: str | None) -> dict:
         return {
@@ -675,6 +677,70 @@ def default_measure(project_root: str, evidence_out=None):
         return _measure_once(label, source, tests_glob, project_root,
                              evidence_dir,
                              str(evidence_dir) if evidence_dir else None)
+
+    return measure
+
+
+def _read_latest_map_doc(map_path: Path) -> "tuple":
+    """一次读入最新地图 doc（SEE-1717 GQT-017 单次装载点；测试以此为
+    装载计数锚）。不可读返回 (None, 0.0)——调用方如实出 0% 覆盖。"""
+    import json as _json
+    import time as _time
+
+    t0 = _time.monotonic()
+    try:
+        doc = _json.loads(map_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = None
+    return doc, round(_time.monotonic() - t0, 3)
+
+
+def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
+    """SEE-1717 GQT-017/§SPEC-023（Owner 2026-12-09 定向）：单次装载的
+    覆盖查找闭包——`measure risk` 不再对每个（文件 × 测试面）各自走一轮
+    `run_coverage`（其内含图的契约校验/选面/证据编排，目标数增长时线性
+    放大）；改为读一次最新地图，从 `arms.gut_full.line_to_tests` 行事实
+    一次性派生全量面与 unit 面的逐文件覆盖行集。gut_full 单源口径不变；
+    同一闭包内地图只装载一次（装载与校验次数不随目标数增长）。
+    地图不可读 → 闭包对任何查询返回空覆盖（由 no-coverage 车道如实
+    出 0%，不伪造分数）。"""
+    from pathlib import Path as _P
+
+    map_path = _P(project_root) / ".qa-cache" / "attribution-map.json"
+    doc, scan_wall = _read_latest_map_doc(map_path)
+    rows_all = {}
+    if isinstance(doc, dict):
+        rows_all = ((doc.get("arms") or {}).get("gut_full") or {}).get(
+            "line_to_tests") or {}
+    hits_full: dict = {}
+    hits_core: dict = {}
+    for rel, rows in rows_all.items():
+        full_lines: set = set()
+        core_lines: set = set()
+        for ln, tests in rows.items():
+            try:
+                ln_i = int(ln)
+            except (TypeError, ValueError):
+                continue
+            if not tests:
+                # 空测试行 = 无测试触及（投影口径不计覆盖）。
+                continue
+            full_lines.add(ln_i)
+            if any(str(t).startswith(core_tests) for t in tests):
+                core_lines.add(ln_i)
+        hits_full[rel] = full_lines
+        hits_core[rel] = core_lines
+
+    def measure(label: str, source: str, tests_glob: str | None) -> dict:
+        face = hits_core if (tests_glob or "").startswith(core_tests) \
+            else hits_full
+        rel = str(label)
+        if rel.startswith("res://"):
+            rel = rel[len("res://"):]
+        hits = face.get(rel) or face.get(Path(label).name, set())
+        return {"ok": True,
+                "summary": {"hits_lines": set(hits),
+                            "wall_s": scan_wall}}
 
     return measure
 

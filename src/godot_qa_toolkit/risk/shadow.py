@@ -722,7 +722,8 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     from pathlib import Path as _P
 
     from ..coverage.mapping import filter_selection_face
-    from ..mutation.coverlink import project_coverage_from_map
+    from ..mutation.coverlink import (map_fp_for_doc,
+                                      project_coverage_from_map)
 
     root = _P(project_root)
     map_path = root / ".qa-cache" / "attribution-map.json"
@@ -731,6 +732,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     tests_face_all: dict = {}
     probes_fired = 0
     probes_error: "str | None" = None
+    map_fp: "dict | None" = None
     if isinstance(doc, dict):
         rows_all = ((doc.get("arms") or {}).get("gut_full") or {}).get(
             "line_to_tests") or {}
@@ -744,6 +746,9 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
             # _cov_probes_evidence 的失败语义一致），不抛裸 ValueError。
             probes_error = ("attribution map execution evidence malformed "
                             "(probes_fired not numeric)")
+        # SEE-1717 S-10：地图级指纹一次算齐（地图内容/执行证据/测试面
+        # 三族摘要），逐文件投影复用——不再逐文件复算整图摘要。
+        map_fp = map_fp_for_doc(str(root), doc, tests_face_all)
 
     def measure(label: str, source: str, tests_glob: str | None) -> dict:
         if doc is None:
@@ -780,7 +785,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
         covered, why = project_coverage_from_map(
             str(root), doc, str(root / rel), sel, tests_glob,
             current_recipe_pristine=doc.get("recipe_hash_pristine"),
-            tests_face=doc.get("tests_face"))
+            tests_face=doc.get("tests_face"), map_fp=map_fp)
         if covered is None:
             return {"ok": False,
                     "summary": {"run_error": True,

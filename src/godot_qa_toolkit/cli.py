@@ -2958,7 +2958,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--full-tests",
         default=None,
-        help="GUT dir for the full recipe (default: res://tests/ via .gutconfig dirs)",
+        help="GUT dir the score lane's GUT arm is filtered to (default: "
+             "whole gut_full arm); the score is the two-arm union "
+             "(gut_full + gherkin, union_file verdict) either way",
     )
     r.add_argument(
         "--report",

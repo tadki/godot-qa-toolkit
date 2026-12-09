@@ -391,7 +391,7 @@ def test_retired_acceptance_arm_name_fails_loud() -> None:
 def test_shadow_schema_version_bumped() -> None:
     from godot_qa_toolkit.risk import shadow
     doc = shadow._report_document(
-        ranking=[], unknown=[], core_full=[], noise=[], negatives=[],
+        ranking=[], unknown=[], coverage_diagnostic=[], negatives=[],
         per_file=[], sample_files=0, negative_files=0)
     assert doc["version"] == "shadow/2"
 

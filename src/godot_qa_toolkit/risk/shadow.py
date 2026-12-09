@@ -2,9 +2,12 @@
 
 Diagnostic-only by construction: no CI wiring, no thresholds, no average
 score, no dynamic cache. The measurement layer is injected so unit/BDD tests
-stay Godot-free while the real run (§SPEC-009) uses the coverage runner on
-the real KOL tree. Extra GUT rounds are limited to what §SPEC-009 prescribes
-(core, full, one same-recipe re-run) plus one gherkin cost probe.
+stay Godot-free while the real run uses the single-load map closure
+(§SPEC-023). Per eligible file exactly two map queries are made: the unit
+face (diagnostic block only) and the score lane = two-arm union
+(§SPEC-023 D-013: coverage caliber aligned with `measure run` via
+`coverage/union.py::union_file`; no same-recipe re-run, no `noise` block,
+no coverage cache writes).
 """
 
 from __future__ import annotations
@@ -172,56 +175,77 @@ def _derive_per_entry(
 
 def _measure_measurements(label: str, source: str, measure,
                           core_tests: str, full_tests: "str | None") -> tuple:
-    """§SPEC-009 配方三连测：core / full / 同配方复跑。返回 (profile,
-    core, full, rerun)。"""
+    """§SPEC-023（D-013）两车道：core（unit 面，只出诊断）+ score（两臂
+    并集出分）。同配方复跑删除（D-012 默认）。返回 (profile, core, score)。"""
     profile = file_profile(source, file_label=label)
-    core = measure(label, source, core_tests)
-    full = measure(label, source, full_tests)
-    rerun = measure(label, source, full_tests)
-    return profile, core, full, rerun
+    core = measure(label, source, core_tests, lane="core")
+    score = measure(label, source, full_tests, lane="score")
+    return profile, core, score
 
-def _measure_records_lane(profile: dict, full, state: str,
+def _measure_records_lane(profile: dict, score, state: str,
                           source: str) -> list[dict]:
     """记录车道（§SPEC-027 PR-C）：bundle 在场消费 per-entry T/I/C 并派生
     score_status（stale/cc_unmeasured，见 _derive_per_entry），否则
-    hits_lines 聚合回退。"""
-    full_hits = set(full["summary"].get("hits_lines", ()))
-    bundle = full.get("bundle")
+    hits_lines 聚合回退。cov_source 如实标注两臂并集（D-013）。"""
+    score_hits = set(score["summary"].get("hits_lines", ()))
+    bundle = score.get("bundle")
     if bundle is not None:
         per_entry, _ = _derive_per_entry(
             bundle, profile["functions"], source
         )
         return _records_for_file(
-            profile, full_hits, cov_source="gut_full", state=state,
+            profile, score_hits, cov_source="two_arm_union", state=state,
             per_entry=per_entry,
         )
     return _records_for_file(
-        profile, full_hits, cov_source="gut_full", state=state
+        profile, score_hits, cov_source="two_arm_union", state=state
     )
 
-def _measure_core_full_block(profile: dict, label: str, core, full) -> dict:
-    """core_full 报告块（覆盖行数/墙钟/逐函数 core−full 差）。"""
-    core_hits = set(core["summary"].get("hits_lines", ()))
-    full_hits = set(full["summary"].get("hits_lines", ()))
-    per_block = _function_stats(profile, full_hits)
-    core_block = {s["function_id"]: s
-                  for s in _function_stats(profile, core_hits)}
+def _measure_coverage_diagnostic_block(profile: dict, label: str, core,
+                                       score) -> dict:
+    """§SPEC-023（Owner 2026-12-10 01:30 D 项）四组数诊断块——逐文件、
+    逐函数都给：unit 面（`--core-tests` 目录）/ GUT 全量臂（`--full-tests`
+    非默认时按给定目录取）/ Gherkin 臂 / 两臂并集。只有并集那组进 CRAP；
+    各组都能从两臂行事实复算（行集随 score 车道 summary 的 union.arms
+    披露）。默认面下恒有 unit ⊆ gut_full ⊆ union（非默认面各取各目录，
+    子集关系不保证）。"""
+    unit_hits = set(core["summary"].get("hits_lines", ()))
+    score_summary = score.get("summary", {})
+    union_meta = score_summary.get("union") or {}
+    arms = {a["arm"]: set(a.get("lines") or ())
+            for a in union_meta.get("arms", [])}
+    gut_hits = arms.get("gut_full", set())
+    gh_hits = arms.get("gherkin", set())
+    union_hits = set(score_summary.get("hits_lines", ()))
+    by_lane = {
+        "unit": {s["function_id"]: s["covered"]
+                 for s in _function_stats(profile, unit_hits)},
+        "gut_full": {s["function_id"]: s["covered"]
+                     for s in _function_stats(profile, gut_hits)},
+        "gherkin": {s["function_id"]: s["covered"]
+                    for s in _function_stats(profile, gh_hits)},
+        "union": {s["function_id"]: s["covered"]
+                  for s in _function_stats(profile, union_hits)},
+    }
+    per_function = [
+        {
+            "function_id": fid,
+            "unit_covered": by_lane["unit"].get(fid, 0),
+            "gut_full_covered": by_lane["gut_full"].get(fid, 0),
+            "gherkin_covered": by_lane["gherkin"].get(fid, 0),
+            "union_covered": by_lane["union"].get(fid, 0),
+        }
+        for fid in (f["function_id"] for f in profile["functions"])
+    ]
     return {
         "file": label,
-        "core_covered_lines": len(core_hits),
-        "full_covered_lines": len(full_hits),
-        "core_wall_s": core["summary"].get("wall_s"),
-        "full_wall_s": full["summary"].get("wall_s"),
-        "per_function_core_minus_full": [
-            {
-                "function_id": s["function_id"],
-                "core_covered": core_block.get(s["function_id"], {}).get(
-                    "covered", 0
-                ),
-                "full_covered": s["covered"],
-            }
-            for s in per_block
-        ],
+        "unit_covered_lines": len(unit_hits),
+        "gut_full_covered_lines": len(gut_hits),
+        "gherkin_covered_lines": len(gh_hits),
+        "union_covered_lines": len(union_hits),
+        "unit_wall_s": core["summary"].get("wall_s"),
+        "union_wall_s": score_summary.get("wall_s"),
+        "per_function": per_function,
     }
 
 def _measure_eligible_file(
@@ -231,19 +255,16 @@ def _measure_eligible_file(
     core_tests: str,
     full_tests: str | None,
 ) -> dict:
-    """Run one eligible file through the §SPEC-009 recipe (core, full, one
-    same-recipe re-run) and produce its records plus every report block it
-    contributes. The caller owns all report accumulators."""
+    """Run one eligible file through the §SPEC-023 two-lane recipe (unit
+    diagnostic + two-arm union score) and produce its records plus every
+    report block it contributes. The caller owns all report accumulators."""
     static_t0 = time.monotonic()
-    profile, core, full, rerun = _measure_measurements(
+    profile, core, score = _measure_measurements(
         label, source, measure, core_tests, full_tests)
     static_seconds = time.monotonic() - static_t0
 
-    full_hits = set(full["summary"].get("hits_lines", ()))
-    rerun_hits = set(rerun["summary"].get("hits_lines", ()))
-    state = _file_state(full)
-    records = _measure_records_lane(profile, full, state, source)
-    rerun_identical = full_hits == rerun_hits
+    state = _file_state(score)
+    records = _measure_records_lane(profile, score, state, source)
     return {
         "records": records,
         "unknown": (
@@ -251,14 +272,8 @@ def _measure_eligible_file(
             if state != "scored"
             else None
         ),
-        "core_full": _measure_core_full_block(profile, label, core, full),
-        "noise": {
-            "file": label,
-            "rerun_identical": rerun_identical,
-            "status": (
-                "no_instability_observed" if rerun_identical else "unstable"
-            ),
-        },
+        "coverage_diagnostic": _measure_coverage_diagnostic_block(
+            profile, label, core, score),
         "file": {
             "file": label,
             "profile": profile,
@@ -325,18 +340,32 @@ def _report_confidence(sample_files: int, negative_files: int) -> dict:
     }
 
 
+def _coverage_caliber_block() -> dict:
+    """§SPEC-023（D-013）出分口径披露：两臂并集，判定复用 union_file。"""
+    return {
+        "source": "two_arm_union",
+        "arms": ["gut_full", "gherkin"],
+        "verdict": "coverage-union/1",
+        "invalid_semantics": ("arm invalid or missing (disabled) -> no "
+                              "score, named union_invalid in records"),
+        "unit_face": ("diagnostic only (coverage_diagnostic block; not "
+                      "scored)"),
+    }
+
 def _report_document(
     *,
     ranking: list[dict],
     unknown: list[dict],
-    core_full: list[dict],
-    noise: list[dict],
+    coverage_diagnostic: list[dict],
     negatives: list[dict],
     per_file: list[dict],
     sample_files: int,
     negative_files: int,
 ) -> dict:
-    """Freeze the §SPEC-010 report document (key order = JSON contract)."""
+    """Freeze the §SPEC-010 report document (key order = JSON contract).
+
+    §SPEC-023（D-013/D 项）：`noise` 块随同配方复跑一起删除；出分口径由
+    `coverage_caliber` 披露，逐文件四组数诊断块为 `coverage_diagnostic`。"""
     scored, total_records, unknown_count = _report_ranking_blocks(ranking)
     return {
         "report": "shadow-report",
@@ -353,8 +382,8 @@ def _report_document(
             "reasons": unknown,
         },
         "ranking": _report_ranking_block(scored),
-        "core_full": core_full,
-        "noise": noise,
+        "coverage_caliber": _coverage_caliber_block(),
+        "coverage_diagnostic": coverage_diagnostic,
         "gherkin_cost": _report_gherkin_cost(),
         "routing": _report_routing(scored, negatives, unknown_count),
         "confidence": _report_confidence(sample_files, negative_files),
@@ -365,11 +394,10 @@ def _report_document(
 def _shadow_collect(eligible_sources: dict[str, str], measure,
                     core_tests: str,
                     full_tests: "str | None") -> tuple:
-    """逐 eligible 文件跑 §SPEC-009 配方并聚合各报告块。"""
+    """逐 eligible 文件跑 §SPEC-023 两车道配方并聚合各报告块。"""
     ranking: list[dict] = []
     unknown: list[dict] = []
-    core_full: list[dict] = []
-    noise: list[dict] = []
+    coverage_diagnostic: list[dict] = []
     per_file: list[dict] = []
     for label, source in eligible_sources.items():
         outcome = _measure_eligible_file(
@@ -378,10 +406,9 @@ def _shadow_collect(eligible_sources: dict[str, str], measure,
         ranking.extend(outcome["records"])
         if outcome["unknown"] is not None:
             unknown.append(outcome["unknown"])
-        core_full.append(outcome["core_full"])
-        noise.append(outcome["noise"])
+        coverage_diagnostic.append(outcome["coverage_diagnostic"])
         per_file.append(outcome["file"])
-    return ranking, unknown, core_full, noise, per_file
+    return ranking, unknown, coverage_diagnostic, per_file
 
 def _shadow_negatives(negative_sources: dict[str, str]) -> list[dict]:
     """负例 → 测量缺口车道行（gap_lane/eligible/reason 披露）。
@@ -419,14 +446,17 @@ def run_shadow(
 ) -> dict:
     """Assemble the exploratory shadow report.
 
-    `measure(file_label, source, tests_glob) -> dict` returns the coverage
-    runner contract plus a "hits_lines" set under summary (see
-    `default_measure`); tests inject deterministic fakes. """
-    ranking, unknown, core_full, noise, per_file = _shadow_collect(
+    `measure(file_label, source, tests_glob, lane="core") -> dict` returns
+    the coverage runner contract plus a "hits_lines" set under summary (see
+    `default_measure`); the map closure also returns the two-arm union
+    disclosure under "union" for lane="score". Tests inject deterministic
+    fakes."""
+    ranking, unknown, coverage_diagnostic, per_file = _shadow_collect(
         eligible_sources, measure, core_tests, full_tests)
     negatives = _shadow_negatives(negative_sources)
     return _report_document(
-        ranking=ranking, unknown=unknown, core_full=core_full, noise=noise,
+        ranking=ranking, unknown=unknown,
+        coverage_diagnostic=coverage_diagnostic,
         negatives=negatives, per_file=per_file,
         sample_files=len(eligible_sources),
         negative_files=len(negative_sources))
@@ -476,14 +506,17 @@ def partition_sources(
 
 def _risk_static_block(report: dict) -> dict:
     """§SPEC-014 static-layer budget: per-file static seconds vs the measured
-    (core+full) wall clock, both read from the assembled report's own rows."""
+    (unit + union lanes) wall clock, read from the assembled report's own
+    rows."""
     static_max = max(
         (float(f.get("static_seconds", 0.0)) for f in report["files"]), default=0.0
     )
     measured_wall = sum(
-        float(entry.get("full_wall_s") or 0.0) for entry in report["core_full"]
+        float(entry.get("union_wall_s") or 0.0)
+        for entry in report["coverage_diagnostic"]
     ) + sum(
-        float(entry.get("core_wall_s") or 0.0) for entry in report["core_full"]
+        float(entry.get("unit_wall_s") or 0.0)
+        for entry in report["coverage_diagnostic"]
     )
     return {
         "max_seconds_per_file": round(static_max, 4),
@@ -599,7 +632,8 @@ def run_shadow_from_paths(
     measure_fn = measure or map_scan_measure(project_root,
                                              core_tests=core_tests)
 
-    def _skip(_label: str, _source: str, _tests: str | None) -> dict:
+    def _skip(_label: str, _source: str, _tests: "str | None",
+              lane: str = "core") -> dict:
         return {
             "ok": False,
             "summary": {
@@ -683,7 +717,8 @@ def default_measure(project_root: str, evidence_out=None):
     if evidence_dir is not None:
         evidence_dir.mkdir(parents=True, exist_ok=True)
 
-    def measure(label: str, source: str, tests_glob: str | None) -> dict:
+    def measure(label: str, source: str, tests_glob: str | None,
+                lane: str = "core") -> dict:
         return _measure_once(label, source, tests_glob, project_root,
                              evidence_dir,
                              str(evidence_dir) if evidence_dir else None)
@@ -706,22 +741,41 @@ def _read_latest_map_doc(map_path: Path) -> "tuple":
 
 
 def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
-    """SEE-1717 GQT-017/§SPEC-023（Owner 2026-12-09 定向）：单次装载的
-    覆盖查找闭包——`measure risk` 不再对每个（文件 × 测试面）各自走一轮
-    `run_coverage`（其内含图的契约校验/选面/证据编排，目标数增长时线性
-    放大）。
+    """SEE-1717 GQT-017/§SPEC-023：单次装载的覆盖查找闭包——`measure
+    risk` 不再对每个（文件 × 测试面）各自走一轮 `run_coverage`（其内含图
+    的契约校验/选面/证据编排，目标数增长时线性放大）。
+
+    两车道（`measure(label, source, tests_glob, lane=...)`）：
+
+    - `lane="core"`：unit 面诊断（GUT 臂 face 过滤投影；不含 gherkin 边），
+      只进 `coverage_diagnostic`，不出分；
+    - `lane="score"`：出分车道 = GUT 臂（`tests_glob` 为 `--full-tests`
+      非默认面时按该目录取，None = 全臂）∪ Gherkin 臂行事实，二者各与
+      可执行行取交后由 `coverage/union.py::union_file` 判定并集（复用
+      `measure run` 的既有实现，不另写一套）；臂无效/缺席（disabled
+      占位）→ 具名 `union_invalid:` 不出分——与 `measure run` 的无分
+      口径一致（D-013 Owner 裁决）。
+
+    §SPEC-023（D-012 默认）：两车道都 `write_cache=False`——`measure
+    risk` 不写覆盖缓存条目；mutation 预筛不受影响（仍带身份包先读缓存、
+    未命中再从图投影）。同配方复跑已删除（每文件恰好两次查询）。
 
     S-1（Leader 复核）：覆盖行集仍由 coverage 模块的既有投影给出（单源
     ——`coverlink.project_coverage_from_map` 承接身份归属、拒绝门、
     instrumentable 交集、face 过滤等全部既有行为），本闭包只把**图的
     装载降为一次**（doc 一次读入，逐文件查询零二次装载）。
 
-    S-4：`arms_state.probes_fired` 非数字时按 0 处理（具名不抛），与旧
-    路径的失败语义一致。地图不可读 → 闭包返回具名 run_error（不伪造
-    覆盖）。"""
+    并集判定的身份替身：地图不存 run_uuid / probe manifest 摘要，故以
+    「臂名 + 行事实」摘要作 run_uuid 替身（同图两臂必异，保留
+    run_uuid_reuse 判定）、以图级探针面摘要作 probe manifest 替身（同图
+    两臂必同；跨图拼接必失配）。S-4：`arms_state.probes_fired` 非数字时
+    按 0 处理（具名不抛）。地图不可读 → 具名 run_error（不伪造覆盖）。"""
     from pathlib import Path as _P
 
-    from ..coverage.mapping import filter_selection_face
+    from ..coverage.mapping import (filter_selection_face,
+                                    _gherkin_projection_lines)
+    from ..coverage.union import UNION_VERSION, union_file
+    from ..digest import canonical_json
     from ..mutation.coverlink import (map_fp_for_doc,
                                       project_coverage_from_map)
 
@@ -733,34 +787,35 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     probes_fired = 0
     probes_error: "str | None" = None
     map_fp: "dict | None" = None
+    garm: dict = {}
+    gherkin_state: dict = {}
+    arm_states: dict = {}
+    manifest_sha = ""
     if isinstance(doc, dict):
-        rows_all = ((doc.get("arms") or {}).get("gut_full") or {}).get(
-            "line_to_tests") or {}
+        arms = doc.get("arms") or {}
+        rows_all = (arms.get("gut_full") or {}).get("line_to_tests") or {}
+        garm = arms.get("gherkin") or {}
         tests_face_all = doc.get("tests_face") or {}
+        arm_states = doc.get("arms_state") or {}
+        gherkin_state = arm_states.get("gherkin") or {}
         try:
             probes_fired = int(
-                ((doc.get("arms_state") or {}).get("gut_full") or {}).get(
-                    "probes_fired") or 0)
+                (arm_states.get("gut_full") or {}).get("probes_fired") or 0)
         except (TypeError, ValueError):
             # S-4：非数字执行证据 = 具名 malformed（与旧路径
             # _cov_probes_evidence 的失败语义一致），不抛裸 ValueError。
             probes_error = ("attribution map execution evidence malformed "
                             "(probes_fired not numeric)")
+        # 图级探针面摘要（union 臂记录的 probe manifest 替身；同图两臂
+        # 必同，跨图拼接必失配）。
+        manifest_sha = sha256_text(canonical_json(
+            doc.get("instrumentable_lines") or {}))
         # SEE-1717 S-10：地图级指纹一次算齐（地图内容/执行证据/测试面
         # 三族摘要），逐文件投影复用——不再逐文件复算整图摘要。
         map_fp = map_fp_for_doc(str(root), doc, tests_face_all)
 
-    def measure(label: str, source: str, tests_glob: str | None) -> dict:
-        if doc is None:
-            return {"ok": False,
-                    "summary": {"run_error": True,
-                                "error": "attribution map unavailable"}}
-        if probes_error is not None:
-            return {"ok": False,
-                    "summary": {"run_error": True, "error": probes_error}}
-        rel = str(label)
-        if rel.startswith("res://"):
-            rel = rel[len("res://"):]
+    def _gut_projection(rel: str, tests_glob: "str | None") -> tuple:
+        """GUT 臂 face 过滤投影（两车道共用；write_cache=False）。"""
         rows = rows_all.get(rel) or {}
         # 行事实身份是 `script.gd::test`——投影缝按脚本段归属（见
         # _projection_matcher），这里归一到脚本路径。
@@ -779,32 +834,114 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
                    if tests_glob else identities)
         except Exception as e:  # noqa: BLE001 — 旧 _cov_fail 形态：单文件
             # 具名 run_error（如 empty selection face 哨兵），不炸整批。
-            return {"ok": False,
-                    "summary": {"run_error": True,
-                                "error": f"projection_failed: {e}"}}
+            return None, None, f"projection_failed: {e}"
         covered, why = project_coverage_from_map(
             str(root), doc, str(root / rel), sel, tests_glob,
             current_recipe_pristine=doc.get("recipe_hash_pristine"),
-            tests_face=doc.get("tests_face"), map_fp=map_fp)
+            tests_face=doc.get("tests_face"), map_fp=map_fp,
+            write_cache=False)
         if covered is None:
-            return {"ok": False,
-                    "summary": {"run_error": True,
-                                "error": f"projection_failed: {why}"}}
+            return None, None, f"projection_failed: {why}"
         try:
             inst = {int(x) for x in
                     ((doc.get("instrumentable_lines") or {}).get(rel) or [])}
         except (TypeError, ValueError):
             inst = set()
-        covered = covered & inst if inst else covered
+        return (covered & inst if inst else covered), inst, None
+
+    def _arm_record(arm: str, rel: str, lines: set, inst: set,
+                    state_rec: dict) -> dict:
+        """地图事实 → union_file 臂记录（run_uuid/probe manifest 为
+        图内确定性替身，见函数 docstring）。"""
+        state = state_rec.get("state") or "disabled"
+        reason = state_rec.get("invalid_reason")
+        if reason is None and state != "valid":
+            reason = state
+        facts = canonical_json({"arm": arm, "file": rel,
+                                "lines": sorted(lines)})
+        return {
+            "arm": arm,
+            "run_uuid": sha256_text(facts),
+            "file": rel,
+            "target_sha256": (doc.get("file_sha256") or {}).get(rel, ""),
+            "probe_manifest_sha256": manifest_sha,
+            "recipe_hash": doc.get("recipe_hash_pristine"),
+            "state": state,
+            "state_reason": reason,
+            "C": {rel: sorted(lines)},
+            "I": {rel: len(inst)},
+            "probes_total": len(inst),
+            "wall_s": 0.0,
+        }
+
+    def measure(label: str, source: str, tests_glob: "str | None",
+                lane: str = "core") -> dict:
+        if doc is None:
+            return {"ok": False,
+                    "summary": {"run_error": True,
+                                "error": "attribution map unavailable"}}
+        if probes_error is not None:
+            return {"ok": False,
+                    "summary": {"run_error": True, "error": probes_error}}
+        rel = str(label)
+        if rel.startswith("res://"):
+            rel = rel[len("res://"):]
+        gut_covered, inst, why = _gut_projection(rel, tests_glob)
+        if why is not None:
+            return {"ok": False,
+                    "summary": {"run_error": True, "error": why}}
+        inst = inst or set()
+        base_summary = {
+            "total_lines": len(inst) if inst else len(gut_covered),
+            # 执行证据哨兵：来自地图 arms_state（建图时探针确实点火）
+            # ——投影的执行证据单源。
+            "probes_fired": probes_fired,
+            "probes_source": "map_arms_state",
+            "wall_s": scan_wall,
+        }
+        if lane != "score":
+            return {"ok": True,
+                    "summary": {**base_summary,
+                                "hits_lines": sorted(gut_covered),
+                                "covered_lines": len(gut_covered)}}
+        gh_lines = _gherkin_projection_lines(garm, rel)
+        gh_lines = gh_lines & inst if inst else gh_lines
+        gut_rec = _arm_record("gut_full", rel, gut_covered, inst,
+                              arm_states.get("gut_full") or {})
+        gh_rec = _arm_record("gherkin", rel, gh_lines, inst, gherkin_state)
+        verdict = union_file(gut_rec, gh_rec)
+        if not verdict.get("valid"):
+            return {"ok": False,
+                    "summary": {"run_error": True,
+                                "error": ("union_invalid: "
+                                          f"{verdict.get('invalid_reason')}")}}
+        union_hits: set[int] = set()
+        for row in verdict["union"]["per_fid"]:
+            union_hits |= set(row["covered_line_ids"])
         return {"ok": True,
-                "summary": {"hits_lines": sorted(covered),
-                            "total_lines": len(inst) if inst else len(covered),
-                            "covered_lines": len(covered),
-                            # 执行证据哨兵：来自地图 arms_state（建图时
-                            # 探针确实点火）——投影的执行证据单源。
-                            "probes_fired": probes_fired,
-                            "probes_source": "map_arms_state",
-                            "wall_s": scan_wall}}
+                "summary": {
+                    **base_summary,
+                    "hits_lines": sorted(union_hits),
+                    "covered_lines": len(union_hits),
+                    "coverage_caliber": "two_arm_union",
+                    "union": {
+                        "verdict": UNION_VERSION,
+                        "valid": True,
+                        "invalid_reason": None,
+                        "arms": [
+                            {"arm": "gut_full",
+                             "covered": len(gut_covered),
+                             "lines": sorted(gut_covered),
+                             "state": gut_rec["state"]},
+                            {"arm": "gherkin",
+                             "covered": len(gh_lines),
+                             "lines": sorted(gh_lines),
+                             "state": gh_rec["state"]},
+                        ],
+                        "gherkin_contribution_lines": sorted(
+                            gh_lines - gut_covered),
+                    },
+                }}
 
     return measure
 

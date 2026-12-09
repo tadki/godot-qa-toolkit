@@ -62,8 +62,9 @@ VAR_DEF_SRC = "func f() -> void:\n\tvar def := 1\n\tprint(def)\n"
 
 
 def _fake_measure(hits_by_line: list[int]):
-    def measure(label: str, source: str, tests_glob: str | None) -> dict:
-        del source, tests_glob
+    def measure(label: str, source: str, tests_glob: str | None,
+                lane: str = "core") -> dict:
+        del source, tests_glob, lane
         hits = hits_by_line
         total_lines = len(TWO_FUNCS.splitlines())
         return {

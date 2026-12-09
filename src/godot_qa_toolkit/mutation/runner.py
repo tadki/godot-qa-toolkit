@@ -346,7 +346,9 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     if identity is None:
         identity = identity_pack(project_root, kind, exec_scheme=exec_scheme)
     try:
-        raw_mutants = _collect_mutations(original_src, str(path))
+        op_stats: dict = {}
+        raw_mutants = _collect_mutations(original_src, str(path),
+                                         stats=op_stats)
     except Exception as e:
         return _setup_error_result(str(path), e), {}
     # P1 manifest 标定（定案 D1/D2/D3 + L6）：scope 提取 → no-mutate 过滤
@@ -364,6 +366,8 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
         "attention": _attention_note(mutation_warning, len(mutants),
                                      str(path)),
         "equivalent_pruned": eq_prune_out.get("equivalent_pruned"),
+        # SEE-1717 §SPEC-022：类型感知过滤计数（串行/卡尺路径）。
+        "operator_filter": op_stats or None,
     }
     return None, ctx
 
@@ -648,13 +652,18 @@ def _core_caliper_and_early(c: dict, project_root: str, path: Path, *,
         selection_meta=selection_meta, tests_glob=tests_glob)
     scoped = tests_glob is not None
     if dry_run:
-        return (_core_dry_run(
+        early = (_core_dry_run(
             path, c["mutants"], budget, scoped, c["total_sites"],
             project_root, tests_glob, binary_kind, resume2_store, mutate_all,
             c["header_hash"], c["scope_hashes"], c["attention"], identity,
             selection_meta, select_ids, select_lines, select_mode,
             timeout_s=timeout_s, jobs=jobs, clock=clock,
             t0=t0), tests_glob, selection_meta)
+        # SEE-1717 §SPEC-022：类型感知过滤计数随 dry-run summary 透出。
+        if c.get("operator_filter") and early[0].get("summary") is not None:
+            early[0]["summary"]["operator_type_filter"] = \
+                c["operator_filter"]
+        return early
     if not c["mutants"]:
         return (_no_sites_result(str(path), scoped,
                                  zero_ref=bool(selection_meta.get("zero_ref"))),
@@ -690,6 +699,9 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     from .testscan import selection_disclosure
     # §SPEC-613：自动选测披露（弱选测时 weak=true 随 summary 透出）。
     disclosures.update(selection_disclosure(selection_meta))
+    # SEE-1717 §SPEC-022：类型感知过滤计数（ctx 收集期累计；未过滤零键）。
+    if c.get("operator_filter"):
+        disclosures["operator_type_filter"] = c["operator_filter"]
     # SEE-1615 §SPEC-PERF2：等价剪枝披露（enabled=false 时不落键——既有
     # 消费方零扰动）
     eq_disc = c.get("equivalent_pruned")

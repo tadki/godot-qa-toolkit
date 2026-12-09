@@ -386,17 +386,25 @@ def _shadow_collect(eligible_sources: dict[str, str], measure,
 def _shadow_negatives(negative_sources: dict[str, str]) -> list[dict]:
     """负例 → 测量缺口车道行（gap_lane/eligible/reason 披露）。
     SEE-1667 B-BUG-012：车道与原因按形态识别写明（属性 setter/纯数据/
-    信号类等 GDScript 4 惯用法修前 gap_lane=null、reason=null 零静默）。"""
+    信号类等 GDScript 4 惯用法修前 gap_lane=null、reason=null 零静默）。
+    SEE-1717 §SPEC-025（GQT-002，D-006）：每行附连坐范围——
+    `affected_functions`（因此整文件没出分的函数数）与
+    `lambda_host_functions`（其中的 lambda 宿主数）；无负例零键增量。"""
     negatives = []
     for label, source in negative_sources.items():
         profile = file_profile(source, file_label=label)
         lane, reason = negative_disclosure(profile, source)
+        functions = profile.get("functions") or []
+        hosts = {e.get("host_fid") or e.get("fid")
+                 for e in (profile.get("lambda_entries") or [])}
         negatives.append(
             {
                 "file": label,
                 "gap_lane": lane,
                 "eligible": profile["eligible"],
                 "reason": reason,
+                "affected_functions": len(functions),
+                "lambda_host_functions": len(hosts),
             }
         )
     return negatives

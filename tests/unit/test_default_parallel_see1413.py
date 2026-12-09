@@ -280,7 +280,8 @@ class TestAutoSerialFallback:
         proj, target = _write_project(tmp_path)
         monkeypatch.setattr(
             executor, "_collect_mutations",
-            lambda src, path: (_ for _ in ()).throw(ValueError("ops boom")))
+            lambda src, path, **kw: (_ for _ in ()).throw(
+            ValueError("ops boom")))
         monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
         # total=-1 落到 _build_chunks 后会先 _precompute_baselines——不 fake
         # 会拉起真实 GUT 吃满 timeout（rev7 运行注记：单用例 ~2×60s 假挂起）。

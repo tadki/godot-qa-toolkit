@@ -94,7 +94,7 @@ def test_reconciliation_failed_reason():
     assert reason == "reconciliation_failed"
 
 
-def test_gate_message_carries_reason_and_evidence():
+def test_gate_message_points_to_draft_channel():
     """map 构建拒绝时细分原因 + 证据摘要一并带出（truth_select 侧）。
 
     SEE-1667 §SPEC-016(4)（复核第五批目标2）：钉改驱动**生产调用点**——
@@ -142,7 +142,7 @@ def test_gate_message_carries_reason_and_evidence():
     assert "intolerance_declaration_draft" in msg
 
 
-def test_generate_path_annex_carries_exactly_one_draft(tmp_path,
+def test_generate_path_persists_draft_file(tmp_path,
                                                        monkeypatch):
     """全量建图路径：替身 run_measurement 返回带 new_pairs 的 invalid
     报告 → `_ensure_generate` 抛错且中断消息恰一份文档形态草稿。"""

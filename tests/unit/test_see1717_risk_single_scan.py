@@ -1,8 +1,9 @@
 """SEE-1717 §SPEC-023 — `measure risk` 单次装载重构（GQT-017）。
 
 - 同图上 N 个目标的地图装载次数不随 N 增长（一次读入，闭包查询）；
-- 单次扫描派生的 full/unit 覆盖行集与逐文件 run_coverage 投影一致
-  （CRAP 是 (cc, coverage) 的纯函数——行集一致即逐函数分数一致）。
+- 覆盖行集由 coverlink.project_coverage_from_map 既有投影给出（单一
+  真源——S-1），闭包只做一次装载与 face 过滤（S-1 探针场景：非默认
+  `--core-tests` 按给定目录取面，不回落全量面）。
 """
 
 from __future__ import annotations
@@ -20,24 +21,24 @@ func work(n: int) -> int:
 \tfor i in range(n):
 \t\tacc += i
 \treturn acc
-
-
-func other() -> str:
-\treturn "x"
 """
 
+# S-1 探针场景：第 1 行归 unit 测试、第 2 行归另一目录的测试。
 MAP_DOC = {
     "schema_version": "test-attribution/7",
+    "target_files": ["systems/calc.gd"],
+    "file_sha256": {"systems/calc.gd": "x"},
+    "recipe_hash_pristine": "pristine",
+    "tests_face": {"res://tests/unit/test_a.gd": "x",
+                   "res://tests/other/test_b.gd": "x"},
+    "instrumentable_lines": {"systems/calc.gd": [5, 6, 7]},
+    "arms_state": {"gut_full": {"bundles": 1, "pairs": 2,
+                                "probes_fired": 3, "state": "valid"}},
     "arms": {"gut_full": {"line_to_tests": {
         "systems/calc.gd": {
             "5": ["res://tests/unit/test_a.gd::t1"],
-            "6": ["res://tests/unit/test_a.gd::t1",
-                  "res://tests/integration/test_b.gd::t2"],
-            "7": ["res://tests/integration/test_b.gd::t2"],
-            "12": [],
-        },
-        "systems/other.gd": {
-            "3": ["res://tests/integration/test_b.gd::t2"],
+            "6": ["res://tests/other/test_b.gd::t2"],
+            "7": ["res://tests/other/test_b.gd::t2"],
         },
     }}},
 }
@@ -48,12 +49,29 @@ def _project(tmp_path: Path) -> Path:
     (root / "systems").mkdir(parents=True)
     (root / ".qa-cache").mkdir(parents=True)
     (root / "systems" / "calc.gd").write_text(SRC, encoding="utf-8")
-    (root / "systems" / "other.gd").write_text(
-        'extends RefCounted\n\n\nfunc other() -> str:\n\treturn "x"\n',
-        encoding="utf-8")
     (root / ".qa-cache" / "attribution-map.json").write_text(
         json.dumps(MAP_DOC), encoding="utf-8")
     return root
+
+
+def _stub_projection(monkeypatch):
+    """桩 project_coverage_from_map：按 scripts 与行事实求交（模拟身份
+    归属投影），记录每次调用的 scripts 参数。"""
+    from godot_qa_toolkit.mutation import coverlink as cl
+    calls: list[list] = []
+
+    def fake(root, doc, target_file, scripts, tests_glob, **kw):
+        calls.append(list(scripts))
+        rows = MAP_DOC["arms"]["gut_full"]["line_to_tests"][
+            "systems/calc.gd"]
+        covered: set = set()
+        for ln, tests in rows.items():
+            if any(t in set(scripts) for t in tests):
+                covered.add(int(ln))
+        return covered, None
+
+    monkeypatch.setattr(cl, "project_coverage_from_map", fake)
+    return calls
 
 
 def test_map_load_count_constant_across_targets(tmp_path, monkeypatch):
@@ -72,39 +90,53 @@ def test_map_load_count_constant_across_targets(tmp_path, monkeypatch):
     assert loads["n"] == 1
     m("systems/calc.gd", SRC, "res://tests/unit/")
     m("systems/calc.gd", SRC, None)
-    m("systems/other.gd", SRC, None)
+    m("systems/calc.gd", SRC, None)
     assert loads["n"] == 1, "同图查询不得重复装载"
 
 
-def test_single_scan_matches_per_file_projection(tmp_path, monkeypatch):
-    """full/unit 两个面的逐文件覆盖行集 == 逐文件 run_coverage 投影
-    （gut_full 单源；行集一致 ⇒ CRAP 逐函数一致）。"""
+def test_custom_core_tests_take_its_own_face(tmp_path, monkeypatch):
+    """S-1 探针场景：core_tests=res://tests/other/ 时该面按给定目录取
+    （covered={7}），不回落全量面（full={5,6,7}）。"""
     root = _project(tmp_path)
-    m = shadow.map_scan_measure(str(root))
-    full = m("systems/calc.gd", SRC, None)["summary"]["hits_lines"]
-    unit = m("systems/calc.gd", SRC, "res://tests/unit/")["summary"][
-        "hits_lines"]
-    # 全量面：凡有行事实的行全覆盖（5/6/7）；空集行（12）不在 covered。
-    assert full == [5, 6, 7]
-    # unit 面：行测试集与 unit 目录有交集的行（5/6），仅集成测试的行不在。
-    assert unit == [5, 6]
-    other_full = m("systems/other.gd", SRC, None)["summary"]["hits_lines"]
-    assert other_full == [3]
-    assert m("systems/missing.gd", SRC, None)["summary"]["hits_lines"] == []
+    calls = _stub_projection(monkeypatch)
+    m = shadow.map_scan_measure(str(root), core_tests="res://tests/other/")
+    core = m("systems/calc.gd", SRC, "res://tests/other/")["summary"]
+    assert sorted(core["hits_lines"]) == [6, 7]
+    assert calls[-1] == ["res://tests/other/test_b.gd::t2"], \
+        "core 面选脚本须只含 other 目录身份"
+    full = m("systems/calc.gd", SRC, None)["summary"]
+    assert sorted(full["hits_lines"]) == [5, 6, 7]
 
 
-def test_rerun_lookup_is_identical(tmp_path):
-    """同配方复跑（noise 车道）与首次查询返回同一行集——字典查找恒等。"""
+def test_default_core_tests_uses_unit_dir(tmp_path, monkeypatch):
     root = _project(tmp_path)
+    calls = _stub_projection(monkeypatch)
     m = shadow.map_scan_measure(str(root))
-    a = m("systems/calc.gd", SRC, None)["summary"]["hits_lines"]
-    b = m("systems/calc.gd", SRC, None)["summary"]["hits_lines"]
-    assert a is b or a == b
+    unit = m("systems/calc.gd", SRC, "res://tests/unit/")["summary"]
+    assert sorted(unit["hits_lines"]) == [5]
+    assert calls[-1] == ["res://tests/unit/test_a.gd::t1"]
 
 
-def test_unreadable_map_yields_empty_coverage(tmp_path):
+def test_probes_fired_non_numeric_guarded(tmp_path):
+    """S-4：arms_state.probes_fired 非数字 → 按 0 处理，不抛 ValueError。"""
+    root = _project(tmp_path)
+    doc = dict(MAP_DOC)
+    doc["arms_state"] = {"gut_full": {"probes_fired": "three",
+                                      "state": "valid"}}
+    (root / ".qa-cache" / "attribution-map.json").write_text(
+        json.dumps(doc), encoding="utf-8")
+    m = shadow.map_scan_measure(str(root))
+    out = m("systems/calc.gd", SRC, None)
+    assert out["ok"] is False
+    assert out["summary"].get("run_error") is True
+    assert "probes_fired" in out["summary"].get("error", "")
+
+
+def test_unreadable_map_yields_named_run_error(tmp_path):
     root = tmp_path / "proj"
     (root / ".qa-cache").mkdir(parents=True)
     (root / ".qa-cache" / "attribution-map.json").write_text("not-json")
     m = shadow.map_scan_measure(str(root))
-    assert m("systems/calc.gd", SRC, None)["summary"]["hits_lines"] == []
+    out = m("systems/calc.gd", SRC, None)
+    assert out["ok"] is False
+    assert out["summary"].get("run_error") is True

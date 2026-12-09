@@ -586,8 +586,10 @@ def run_shadow_from_paths(
     perf_in = performance_input or {}
     eligible, negatives = partition_sources(paths, project_root)
     # SEE-1717 GQT-017/§SPEC-023：动态面默认走单次装载闭包（图一次读入，
-    # 逐文件查询 O(1)）；注入的 measure 供测试替身与既有契约不受影响。
-    measure_fn = measure or map_scan_measure(project_root)
+    # 逐文件查询 O(1)）；S-1：core_tests/full_tests 透传闭包（非默认
+    # 目录按给定目录取面）。注入的 measure 供测试替身与既有契约不受影响。
+    measure_fn = measure or map_scan_measure(project_root,
+                                             core_tests=core_tests)
 
     def _skip(_label: str, _source: str, _tests: str | None) -> dict:
         return {
@@ -699,59 +701,81 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     """SEE-1717 GQT-017/§SPEC-023（Owner 2026-12-09 定向）：单次装载的
     覆盖查找闭包——`measure risk` 不再对每个（文件 × 测试面）各自走一轮
     `run_coverage`（其内含图的契约校验/选面/证据编排，目标数增长时线性
-    放大）；改为读一次最新地图，从 `arms.gut_full.line_to_tests` 行事实
-    一次性派生全量面与 unit 面的逐文件覆盖行集。gut_full 单源口径不变；
-    同一闭包内地图只装载一次（装载与校验次数不随目标数增长）。
-    地图不可读 → 闭包对任何查询返回空覆盖（由 no-coverage 车道如实
-    出 0%，不伪造分数）。"""
+    放大）。
+
+    S-1（Leader 复核）：覆盖行集仍由 coverage 模块的既有投影给出（单源
+    ——`coverlink.project_coverage_from_map` 承接身份归属、拒绝门、
+    instrumentable 交集、face 过滤等全部既有行为），本闭包只把**图的
+    装载降为一次**（doc 一次读入，逐文件查询零二次装载）。
+
+    S-4：`arms_state.probes_fired` 非数字时按 0 处理（具名不抛），与旧
+    路径的失败语义一致。地图不可读 → 闭包返回具名 run_error（不伪造
+    覆盖）。"""
     from pathlib import Path as _P
 
-    map_path = _P(project_root) / ".qa-cache" / "attribution-map.json"
+    from ..coverage.mapping import filter_selection_face
+    from ..mutation.coverlink import project_coverage_from_map
+
+    root = _P(project_root)
+    map_path = root / ".qa-cache" / "attribution-map.json"
     doc, scan_wall = _read_latest_map_doc(map_path)
     rows_all = {}
-    instrumentable: dict = {}
+    tests_face_all: dict = {}
     probes_fired = 0
+    probes_error: "str | None" = None
     if isinstance(doc, dict):
         rows_all = ((doc.get("arms") or {}).get("gut_full") or {}).get(
             "line_to_tests") or {}
-        instrumentable = doc.get("instrumentable_lines") or {}
-        probes_fired = int(
-            ((doc.get("arms_state") or {}).get("gut_full") or {}).get(
-                "probes_fired") or 0)
-    hits_full: dict = {}
-    hits_core: dict = {}
-    for rel, rows in rows_all.items():
-        full_lines: set = set()
-        core_lines: set = set()
-        for ln, tests in rows.items():
-            try:
-                ln_i = int(ln)
-            except (TypeError, ValueError):
-                continue
-            if not tests:
-                # 空测试行 = 无测试触及（投影口径不计覆盖）。
-                continue
-            full_lines.add(ln_i)
-            if any(str(t).startswith(core_tests) for t in tests):
-                core_lines.add(ln_i)
-        hits_full[rel] = full_lines
-        hits_core[rel] = core_lines
+        tests_face_all = doc.get("tests_face") or {}
+        try:
+            probes_fired = int(
+                ((doc.get("arms_state") or {}).get("gut_full") or {}).get(
+                    "probes_fired") or 0)
+        except (TypeError, ValueError):
+            # S-4：非数字执行证据 = 具名 malformed（与旧路径
+            # _cov_probes_evidence 的失败语义一致），不抛裸 ValueError。
+            probes_error = ("attribution map execution evidence malformed "
+                            "(probes_fired not numeric)")
 
     def measure(label: str, source: str, tests_glob: str | None) -> dict:
-        face = hits_core if (tests_glob or "").startswith(core_tests) \
-            else hits_full
+        if doc is None:
+            return {"ok": False,
+                    "summary": {"run_error": True,
+                                "error": "attribution map unavailable"}}
+        if probes_error is not None:
+            return {"ok": False,
+                    "summary": {"run_error": True, "error": probes_error}}
         rel = str(label)
         if rel.startswith("res://"):
             rel = rel[len("res://"):]
-        hits = face.get(rel) or face.get(Path(label).name, set())
+        rows = rows_all.get(rel) or {}
+        identities = sorted({t for tests in rows.values() for t in tests},
+                            key=str)
+        if not identities:
+            # 无行事实的合成/新图（virgin 首触等）——候选身份回落地图
+            # tests_face（selection 面 = 映射中的测试脚本集；键为仓内相对
+            # 路径，补 res:// 前缀与行事实身份同口径）。
+            identities = sorted(
+                {(k if k.startswith("res://") else f"res://{k}")
+                 for k in tests_face_all.keys()}, key=str)
+        sel = (list(filter_selection_face(identities, tests_glob))
+               if tests_glob else identities)
+        covered, why = project_coverage_from_map(
+            str(root), doc, str(root / rel), sel, tests_glob,
+            tests_face=doc.get("tests_face"))
+        if covered is None:
+            return {"ok": False,
+                    "summary": {"run_error": True,
+                                "error": why or "projection unavailable"}}
         try:
-            inst = {int(x) for x in (instrumentable.get(rel) or [])}
+            inst = {int(x) for x in
+                    ((doc.get("instrumentable_lines") or {}).get(rel) or [])}
         except (TypeError, ValueError):
             inst = set()
-        covered = hits & inst if inst else hits
+        covered = covered & inst if inst else covered
         return {"ok": True,
                 "summary": {"hits_lines": sorted(covered),
-                            "total_lines": len(inst) if inst else len(hits),
+                            "total_lines": len(inst) if inst else len(covered),
                             "covered_lines": len(covered),
                             # 执行证据哨兵：来自地图 arms_state（建图时
                             # 探针确实点火）——投影的执行证据单源。

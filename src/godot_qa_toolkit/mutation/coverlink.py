@@ -382,7 +382,8 @@ def project_coverage_from_map(
         binary_kind=None, identity: dict | None = None,
         current_recipe_pristine: str | None = None,
         tests_face: "dict[str, str] | None" = None,
-        map_fp: "dict | None" = None) -> "tuple[set[int] | None, str | None]":
+        map_fp: "dict | None" = None,
+        write_cache: bool = True) -> "tuple[set[int] | None, str | None]":
     """新鲜行级映射 → 目标文件投影覆盖行集（A05；消费面 = mutation prefilter）。
 
     覆盖行 = 选中测试身份行事实的并集；行集来自同一轮插桩的行事实，
@@ -390,7 +391,10 @@ def project_coverage_from_map(
     一律回退不过滤（宁多跑不假过滤）。
     SEE-1717 S-10：`map_fp`（`projection_map_fingerprints` 一次算齐的
     地图级指纹）在场时逐文件查询复用之——整图摘要不在逐文件查询里
-    复算；缺席时按原路径现算（行为不变）。"""
+    复算；缺席时按原路径现算（行为不变）。
+    SEE-1717 §SPEC-023（D-013）：`write_cache=False` 只投影不落覆盖缓存
+    （`measure risk` 的车道：缓存对它无用、条目还会与 mutation 预筛的
+    身份包互相覆盖）；默认 True，mutation 预筛行为不变。"""
     root = Path(project_root).resolve()
     rel = project_relative(str(root), str(Path(target_file).resolve()))
     reason = _projection_map_reject(root, doc, rel, current_recipe_pristine,
@@ -424,14 +428,27 @@ def project_coverage_from_map(
     binding = _projection_binding(doc, rel)
     if binding is None:
         return None, "attribution map lacks line-primary bindings"
+    _projection_cache_write(write_cache, covered, inst_set, root,
+                            str(root / rel), tests_glob, binary_kind,
+                            identity, binding)
+    return covered, None
+
+
+def _projection_cache_write(write_cache: bool, covered: set, inst_set: set,
+                            root: Path, target: str, tests_glob: str | None,
+                            binary_kind, identity, binding) -> None:
+    """§SPEC-023（D-012 默认）：覆盖缓存条目落盘。`write_cache=False` 时
+    跳过——`measure risk` 车道不写缓存（条目无身份包、会与 mutation 预筛
+    的身份包互相覆盖）；默认写，mutation 预筛行为不变。"""
+    if not write_cache:
+        return
     covered_pct = (100.0 * len(covered) / len(inst_set)
                    if inst_set else 100.0)
-    save_coverage(covered, len(inst_set), str(root), str(root / rel),
+    save_coverage(covered, len(inst_set), str(root), target,
                   tests_glob, binary_kind=binary_kind,
                   coverage_percent=round(covered_pct, 2),
                   instrumentable_lines=inst_set, identity=identity,
                   projection=binding)
-    return covered, None
 
 def _projection_cache_basic_reject(
         raw: dict, project_root: str, file_path: str, tests_glob: str,

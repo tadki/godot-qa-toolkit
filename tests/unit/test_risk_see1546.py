@@ -534,7 +534,17 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
     (root / ".qa-cache" / "attribution-map.json").write_text(
         json.dumps({
             "schema_version": "test-attribution/7",
-            "arms": {"gut_full": {"line_to_tests": map_rows}},
+            "arms_state": {
+                "gut_full": {"bundles": 1, "pairs": 3, "probes_fired": 3,
+                             "state": "valid"},
+                "gherkin": {"bundles": 1, "pairs": 1, "probes_fired": 1,
+                            "state": "valid"},
+            },
+            "arms": {
+                "gut_full": {"line_to_tests": map_rows},
+                "gherkin": {"test_to_lines": {
+                    "gherkin://features/g.feature::s1": {"good.gd": [7]}}},
+            },
             "instrumentable_lines": {"good.gd": [4, 5, 7]},
         }), encoding="utf-8")
     from godot_qa_toolkit.mutation import coverlink as cl_mod
@@ -555,9 +565,11 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
     assert calls == []
     assert report["performance"]["extra_gut_rounds"] == 0
     assert report["records"]
-    core_full = report["core_full"][0]
-    assert core_full["full_covered_lines"] == 3, "行集来自单次地图扫描"
-    assert core_full["core_covered_lines"] == 2, "unit 面交集过滤"
+    diag = report["coverage_diagnostic"][0]
+    assert diag["unit_covered_lines"] == 2, "unit 面交集过滤"
+    assert diag["gut_full_covered_lines"] == 3, "GUT 全量臂行集来自单次地图扫描"
+    assert diag["gherkin_covered_lines"] == 1, "gherkin 臂边入诊断组"
+    assert diag["union_covered_lines"] == 3, "并集行集来自单次地图扫描"
 
 
 @pytest.mark.skipif(not KOL_ROOT, reason="KOL_ROOT not set")
@@ -630,7 +642,7 @@ def test_evidence_bundle_consumed_for_records(monkeypatch):
     src_sha = hashlib.sha256(source.encode("utf-8")).hexdigest()
     captured = {}
 
-    def fake_measure(label, src, tests_glob):
+    def fake_measure(label, src, tests_glob, lane="core"):
         bundle = _bundle_for(src, hits=[4, 7, 8, 9], sha=src_sha)
         captured["bundle"] = bundle
         covered_lines = sorted(
@@ -651,7 +663,7 @@ def test_evidence_bundle_consumed_for_records(monkeypatch):
     by_name = {r["name"]: r for r in rows}
     assert by_name["one"]["covered"] == 1 and by_name["one"]["total"] == 1
     assert by_name["two"]["covered"] == 3 and by_name["two"]["total"] == 3
-    assert all(r["cov_source"] == "gut_full" for r in rows)
+    assert all(r["cov_source"] == "two_arm_union" for r in rows)
 
 
 def test_evidence_stale_sha_derives_stale_status():

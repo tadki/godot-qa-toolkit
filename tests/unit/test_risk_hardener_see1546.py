@@ -71,8 +71,7 @@ def test_report_document_key_order_is_frozen():
     doc = _report_document(
         ranking=[],
         unknown=[],
-        core_full=[],
-        noise=[],
+        coverage_diagnostic=[],
         negatives=[],
         per_file=[],
         sample_files=0,
@@ -88,8 +87,8 @@ def test_report_document_key_order_is_frozen():
         "metric_version",
         "unknown",
         "ranking",
-        "core_full",
-        "noise",
+        "coverage_caliber",
+        "coverage_diagnostic",
         "gherkin_cost",
         "routing",
         "confidence",
@@ -105,6 +104,10 @@ def test_report_document_key_order_is_frozen():
     assert doc["diagnostic_only"] is True and doc["dynamic_cache"] is False
     assert doc["unknown"]["share"] == 0.0
     assert "never extrapolate" in doc["ranking"]["note"]
+    # SEE-1717 §SPEC-023（D-013）：noise 块删除，出分口径由 coverage_caliber
+    # 披露（两臂并集，union_file 判定）
+    assert doc["coverage_caliber"]["source"] == "two_arm_union"
+    assert doc["coverage_caliber"]["arms"] == ["gut_full", "gherkin"]
 
 
 def test_risk_static_block_computes_per_file_max_and_share():
@@ -112,12 +115,12 @@ def test_risk_static_block_computes_per_file_max_and_share():
 
     report = {
         "files": [{"static_seconds": 0.02}, {"static_seconds": 0.01}],
-        "core_full": [{"core_wall_s": 1.0, "full_wall_s": 3.0}],
+        "coverage_diagnostic": [{"unit_wall_s": 1.0, "union_wall_s": 3.0}],
     }
     block = _risk_static_block(report)
     assert block["max_seconds_per_file"] == 0.02
     assert block["max_share_of_total"] == pytest.approx(0.02 / 4.0, abs=1e-4)
-    assert _risk_static_block({"files": [], "core_full": []}) == {
+    assert _risk_static_block({"files": [], "coverage_diagnostic": []}) == {
         "max_seconds_per_file": 0.0,
         "max_share_of_total": 0.0,
     }
@@ -137,8 +140,7 @@ def test_report_ranking_sorts_by_score_descending():
     doc = _report_document(
         ranking=[cold, hot],
         unknown=[],
-        core_full=[],
-        noise=[],
+        coverage_diagnostic=[],
         negatives=[],
         per_file=[],
         sample_files=1,
@@ -329,33 +331,34 @@ def test_report_routing_thresholds():
     mid = record("mid", 2, 3, 5)             # c=0.6 in [0.5, 0.8): neither lane
     low = record("low", 1, 1, 4)             # c=0.25 < 0.5
     empty = _report_document(
-        ranking=[], unknown=[], core_full=[], noise=[], negatives=[],
+        ranking=[], unknown=[], coverage_diagnostic=[], negatives=[],
         per_file=[], sample_files=0, negative_files=0,
     )
     assert empty["routing"] == {"tidy": 0, "harti_safety_net": 0, "tool_chain_gap": 0}
     doc = _report_document(
-        ranking=[tidy, mid, low], unknown=[], core_full=[], noise=[],
+        ranking=[tidy, mid, low], unknown=[], coverage_diagnostic=[],
         negatives=[], per_file=[], sample_files=1, negative_files=0,
     )
     assert doc["routing"]["tidy"] == 1
     assert doc["routing"]["harti_safety_net"] == 1
 
 
-def test_run_shadow_flags_unstable_rerun():
+def test_run_shadow_no_rerun_lane_and_no_noise_block():
+    """SEE-1717 §SPEC-023（D-012/D-013）：同配方复跑与 noise 块均退役——
+    每文件恰好 core+score 两次查询，报告无 `noise` 键。"""
     from godot_qa_toolkit.risk.shadow import run_shadow
 
-    calls = {"n": 0}
+    lanes: list[str] = []
 
-    def measure(label, source, tests):
-        calls["n"] += 1
-        hits = [2] if calls["n"] != 3 else []
+    def measure(label, source, tests, lane="core"):
+        lanes.append(lane)
         return {
             "ok": True,
             "summary": {
                 "total_lines": 1,
-                "covered_lines": len(hits),
+                "covered_lines": 1,
                 "probes_fired": 1,
-                "hits_lines": hits,
+                "hits_lines": [2],
             },
         }
 
@@ -364,8 +367,10 @@ def test_run_shadow_flags_unstable_rerun():
         negative_sources={},
         measure=measure,
     )
-    assert report["noise"][0]["rerun_identical"] is False
-    assert report["noise"][0]["status"] == "unstable"
+    assert lanes == ["core", "score"]
+    assert "noise" not in report
+    assert "core_full" not in report
+    assert report["coverage_diagnostic"][0]["file"] == "a.gd"
 
 
 # --------------------------------------------------------------------------

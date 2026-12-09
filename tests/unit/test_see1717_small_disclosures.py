@@ -100,7 +100,10 @@ def _git_init_project(tmp_path: Path) -> Path:
         'config_version=5\n[application]\nconfig/name="see1717-m1"\n')
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(root), "commit", "-qm", "base"],
+    # S-13：提交身份用仓库级 -c 传入，不读环境/全局 gitconfig——干净
+    # 隔离 HOME 与 CI 上没有 user.name/user.email，裸 commit 会 exit 128。
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t",
+                    "-c", "user.email=t@l", "commit", "-qm", "base"],
                    check=True)
     return root
 

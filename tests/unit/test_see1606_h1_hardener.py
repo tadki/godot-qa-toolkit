@@ -603,7 +603,8 @@ class TestPlanChunksFlagChain:
         import godot_qa_toolkit.mutation.planning as pl
         captured: dict = {}
 
-        monkeypatch.setattr(pl, "_plan_collect", lambda f: ("SRC", [], 0, None))
+        monkeypatch.setattr(pl, "_plan_collect",
+                            lambda f: ("SRC", [], 0, None, None))
         monkeypatch.setattr(pl, "_plan_resolve_gate",
                             lambda *a, **k: ("res://tests/", {}, [], None))
         monkeypatch.setattr(pl, "_plan_diff_phase",

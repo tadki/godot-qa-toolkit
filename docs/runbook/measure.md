@@ -243,12 +243,20 @@ gqt measure scope --project-root .
   `summary.renewal_budget_s` and `summary.renewal_budget_source`
   (`parameter renew_budget_s=<s>`, `explicit env GQT_MAP_RENEW_BUDGET_S=<s>`,
   or `derived: max(60, 4×timeout_s=<s>)`); an `already_fresh` response keeps
-  its key set unchanged. Two bounded-wait failures, both `ok=false` / exit `1`
-  with the old map's bytes untouched: the map lock was not obtained within its
-  wait cap (`map lock wait exceeded <s>s on <lock file> — another renewal
-  holds the lock …`), and the renewal budget was already spent at entry
-  (`renewal budget exceeded after stage 'preflight': budget=<s>s (source: …)
-  — refusing to continue; old map bytes unchanged`). Caps and overrides:
+  its key set unchanged. The renewal budget covers the preflight, every
+  execution leg's clamped timeout, and the CPU/IO instrumentation-preparation
+  stage: before preparing each target file, the stage checks the remaining
+  budget and, once exhausted, returns `ok=false` / exit `1` without starting
+  another file. A completed renewal is never turned into a failure.
+- Three bounded-wait failures leave the old map's bytes untouched and return
+  `ok=false` / exit `1`: the map lock was not obtained within its wait cap
+  (`map lock wait exceeded <s>s on <lock file> — another renewal holds the
+  lock …`); the renewal budget was already spent at entry (`renewal budget
+  exceeded after stage 'preflight': budget=<s>s (source: …) — refusing to
+  continue; old map bytes unchanged`); or instrumentation preparation exhausted
+  it (`renewal budget exceeded during stage 'instrument prepare' (boundary:
+  before next target file): budget=<s>s (source: …) — refusing to start the
+  next target file's preparation; old map bytes unchanged`). Caps and overrides:
   [README.md](README.md) "Wait caps and `gate_wait_timeout`".
 - The refreshed artifact is `test-attribution/7`. Its `test_verdicts` table
   holds one entry per test identity — green entries are `{"verdict": "green"}`,
@@ -810,8 +818,8 @@ For per-shard raw GUT logs, pass `--shard-log-dir <dir>` and follow the files:
 | Argument | Default | Meaning |
 |---|---|---|
 | `--project-root <root>` | discover from CWD | Target Godot project root; explicit value wins |
-| `--timeout <s>` | 600 | Refresh timeout in seconds |
-| `--renew-budget <s>` | derived: `max(60, 4×--timeout)` | Total renewal wall-clock budget in seconds. This flag wins over `GQT_MAP_RENEW_BUDGET_S`; either beats the derived value |
+| `--timeout <s>` | 600 | Per-leg GUT timeout in seconds; also derives the total renewal budget when `--renew-budget` and `GQT_MAP_RENEW_BUDGET_S` are absent |
+| `--renew-budget <s>` | derived: `max(60, 4×--timeout)` | Total renewal wall-clock budget in seconds. It is checked at preflight and before each target file's instrumentation preparation, and each execution leg's timeout is clamped to the remaining budget. Exhaustion returns a named `ok=false` / exit `1` without changing the old map's bytes; a completed renewal is not turned into a failure. This flag wins over `GQT_MAP_RENEW_BUDGET_S`; either beats the derived value |
 | `--godot-bin <path>` | omitted | Godot binary for the toolchain probe |
 
 A thin adapter over the map contract's refresh: one call creates, increments,

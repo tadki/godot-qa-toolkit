@@ -11,6 +11,15 @@ contract mutation over the IR to prove the assertions actually bite.
 - The target project root contains `addons/gut/gut_cmdln.gd` for every write
   path (`compile --write` or `--keys`) and for `run` / `mutate` (a dry
   positional `compile` does not need it).
+- For `run` / `mutate`, `directory` is the actual project root when supplied;
+  otherwise the command uses `--project-root`. After domain prechecks and binary
+  configuration, an incomplete Godot import cache is bootstrapped once on that
+  same root with `godot --headless --import --path <root>` before the validator
+  and business GUT legs. Bootstrap failures return `ok=false` / exit `1`.
+  `GQT_AUTO_IMPORT=0` disables the bootstrap; a still-incomplete cache then
+  fails by naming the cache and the manual import command, rather than
+  surfacing only a harness `smoke_check` failure. `compile` never launches Godot
+  and never bootstraps imports.
 - Strict single root: `.feature` sources must be direct children of
   `addons/gqt_gherkin/features/`, and the harness loads only from
   `res://addons/gqt_gherkin/harness.gd`. Implement the interface in
@@ -111,6 +120,11 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
   unchanged slots and zero exemptions → `run_error`; any failing unmutated
   baseline case → fail-fast skip of the mutant round
   (`summary.exempt_baseline_failed: true`).
+- Import bootstrap failure, or an incomplete import cache after bootstrap has
+  been disabled with `GQT_AUTO_IMPORT=0` → `ok=false`, exit `1`, one JSON whose
+  `summary.error` and `failures[0].reason` name the target's import cache and
+  the manual `godot --headless --import --path <root>` command. This is an
+  import-cache failure, not a harness verdict.
 - Missing harness or failed `smoke_check` → explicit failure, no silent skip.
 - `compile --write` write-stage failure (an output dir that cannot be created
   or written, an artifact that cannot be read for the pre-write snapshot, a
@@ -217,7 +231,7 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `directory` (positional, optional) | `--project-root` | Alternative project root (another checkout containing `addons/gut/`) |
+| `directory` (positional, optional) | `--project-root` | Alternative project root used for both import bootstrap and engine execution (another checkout containing `addons/gut/`) |
 | `--project-root <root>` | required | Project root containing `addons/gut/` |
 | `--key <feature-key>` | see note | Feature key the suite was compiled under; required without `--suite-dir` / `--gherkin-probe-keys`. With several keys present, precisely selects this key's script, bypasses the project `.gutconfig.json` as a whole, and discloses `summary.key_selection`; a single-key directory keeps whole-directory execution and adds no such key |
 | `--suite-dir <dir>` | omitted | Run the whole project-internal private suite dir (gherkin-suite/1 reconciliation); external paths fail before replay/validator/Godot |
@@ -231,7 +245,7 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `directory` (positional, optional) | `--project-root` | Alternative project root |
+| `directory` (positional, optional) | `--project-root` | Alternative project root used for both import bootstrap and engine execution |
 | `--project-root <root>` | required | Project root containing `addons/gut/` |
 | `--key <feature-key>` | required | Feature key the suite was compiled under; uses the same precise-selection and `summary.key_selection` disclosure as `run --key`, and the single-key `whole_dir` form adds no such key |
 | `--timeout <s>` | 120 | GUT timeout seconds per mutant round |

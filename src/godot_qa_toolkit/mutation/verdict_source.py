@@ -628,10 +628,14 @@ def _production_universe(project_root: str, files: list[str]) -> list[str]:
 
 def _prepare_build_missing(project_root: str, files: list[str],
                            timeout_s: int, *,
-                           reason: str = "attribution map missing") -> str:
+                           reason: str = "attribution map missing",
+                           renew_deadline: "float | None" = None,
+                           renew_budget_s: "int | float | None" = None,
+                           renew_budget_source: str = "") -> str:
     """阶梯第一级：map 缺失 → `ensure_map` 全脸自动建图（measure run
     同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
-    调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。"""
+    调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。
+    SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
     from .truth_select import MutationSelectionError, ensure_map
 
     build_files = _production_universe(project_root, files)
@@ -639,7 +643,10 @@ def _prepare_build_missing(project_root: str, files: list[str],
           f"(universe={len(build_files)} production .gd, §SPEC-021/029)",
           file=sys.stderr)
     try:
-        ensure_map(project_root, build_files, timeout_s=timeout_s)
+        ensure_map(project_root, build_files, timeout_s=timeout_s,
+                   renew_deadline=renew_deadline,
+                   renew_budget_s=renew_budget_s,
+                   renew_budget_source=renew_budget_source)
     except MutationSelectionError as e:
         raise BaselineSourceError(
             f"prepare renewal failed (map build): {e}") from e
@@ -668,13 +675,18 @@ def _prepare_drift_state(doc: dict, project_root: str,
 
 def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
                                changed: list[str], timeout_s: int, *,
-                               plan: "object" = None) -> None:
+                               plan: "object" = None,
+                               renew_deadline: "float | None" = None,
+                               renew_budget_s: "int | float | None" = None,
+                               renew_budget_source: str = "") -> None:
     """增量管线执行器（C3-R32：只执行计划，不再决策）。`plan` 是
     `map_plan.RefreshPlan`——GUT 臂按 `plan.gut`、feature 臂按
     `plan.feature` 执行；GUT 侧回退全量（face=content）在腿内直达
     `_fallback_full_face`（保留台账 `increment.reason` 回写与新增生产
     文件并入目标面）。§SPEC-029 表 #5 的不可定位变更已由计划在探测期
-    判成 A-14（不再用异常做控制流）。"""
+    判成 A-14（不再用异常做控制流）。
+    SEE-1668 §SPEC-003：renew_deadline 三元组透传到回退全量的插桩制备
+    段边界（Owner 2-b）。"""
     from .truth_select import load_map
     from ..measurement.increment import (
         IncrementError, run_attribution_increment,
@@ -718,7 +730,10 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
 
             _fallback_full_face(root, targets, dict(recipe), tmp,
                                 plan.inputs.classes, plan.gut.reason,
-                                False, timeout_s, _t0clock.monotonic())
+                                False, timeout_s, _t0clock.monotonic(),
+                                renew_deadline=renew_deadline,
+                                renew_budget_s=renew_budget_s,
+                                renew_budget_source=renew_budget_source)
         else:
             run_attribution_increment(
                 project_root, targets, recipe, path, changed, tmp,
@@ -746,18 +761,25 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
 
 
 def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
-                          timeout_s: int) -> None:
+                          timeout_s: int, *,
+                          renew_deadline: "float | None" = None,
+                          renew_budget_s: "int | float | None" = None,
+                          renew_budget_source: str = "") -> None:
     """全脸重建（measure run 同形态；recipe pristine 失配/结构性漂移
     不可增量）——宇宙 = §SPEC-031 清单 production 全集（§SPEC-029）。
 
     C3-R3 项2：**不删旧 map**——ensure_map(force=True) 直接原子替换
-    默认位置目标路径；生成/校验失败时旧 map 字节不变。"""
+    默认位置目标路径；生成/校验失败时旧 map 字节不变。
+    SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
     from .truth_select import MutationSelectionError, ensure_map
 
     build_files = _production_universe(project_root, files)
     try:
         ensure_map(project_root, build_files, timeout_s=timeout_s,
-                   force=True)
+                   force=True,
+                   renew_deadline=renew_deadline,
+                   renew_budget_s=renew_budget_s,
+                   renew_budget_source=renew_budget_source)
     except MutationSelectionError as e:
         raise BaselineSourceError(
             f"prepare renewal failed (rebuild): {e}") from e

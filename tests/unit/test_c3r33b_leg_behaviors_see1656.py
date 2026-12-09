@@ -404,7 +404,8 @@ def test_lq_unreadable_map_rebuild_stderr_names_reason(tmp_path, monkeypatch,
     map_file.write_text("{not json", encoding="utf-8")
     calls = {}
 
-    def _fake_build_missing(root, files, timeout_s, *, reason=None):
+    def _fake_build_missing(root, files, timeout_s, *, reason=None,
+                            **kwargs):
         calls["reason"] = reason
         from tests.unit.map_contract_fixtures import _write_map
         _write_map(proj, doc)

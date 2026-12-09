@@ -228,16 +228,35 @@ def _parse_intolerant_config(cfg: dict) -> tuple:
 def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
                      base_algo: str, algo_used: str, block_compress: bool,
                      test_attribution: bool,
-                     attribution_causal: bool) -> dict:
+                     attribution_causal: bool,
+                     renew_deadline: "float | None" = None,
+                     renew_budget_s: "int | float | None" = None,
+                     renew_budget_source: str = "") -> dict:
     """目标全集：registry + probe manifest + 插桩模板由 _prepare_target_file
     逐文件准备（§SPEC-030 单次 parse 纪律 / §SPEC-054 静态缓存 /
-    方向②③ 两臂分离模板）；parse 失败逐文件隔离进 unmeasured。"""
+    方向②③ 两臂分离模板）；parse 失败逐文件隔离进 unmeasured。
+
+    SEE-1668 §SPEC-003（Owner 2-b）：插桩制备是纯 CPU/IO 段，没有引擎腿
+    也没有自身超时——续新预算（开工前约束 + 各腿钳制）在这段内收不了口，
+    KOL 规模下单段即超过小额预算。段内最细边界 = 逐目标文件：预算耗尽
+    即具名失败（与 `_refresh_locked._check_budget` 同型 / 同文案口径），
+    不再开始下一个目标文件的制备；旧图字节不变由续新管线的唯一 tmp +
+    原子装填承担。未传预算（None）时行为与改前逐字一致。"""
     prepared: dict[str, dict] = {}
     unmeasured: list[dict] = []
     cache_hits = 0
     cache_misses = 0
     causal_sites: list[dict] = []
     for path_str in target_files:
+        if renew_deadline is not None and time.monotonic() >= renew_deadline:
+            from ..mutation.map_contract import MapContractError
+
+            raise MapContractError(
+                f"renewal budget exceeded during stage 'instrument "
+                f"prepare' (boundary: before next target file): "
+                f"budget={renew_budget_s}s "
+                f"(source: {renew_budget_source}) — refusing to start the "
+                f"next target file's preparation; old map bytes unchanged")
         p = Path(path_str)
         if not p.is_file():
             unmeasured.append({"file": path_str, "reason": "target_missing"})
@@ -537,10 +556,15 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
 
 def _measure_stage(root, target_files, recipe_hash, block_compress,
                    test_attribution, attribution_causal, evidence_out,
-                   scope_roots) -> dict:
+                   scope_roots,
+                   renew_deadline: "float | None" = None,
+                   renew_budget_s: "int | float | None" = None,
+                   renew_budget_source: str = "") -> dict:
     """测量舞台：evidence dir / algo / 陈旧恢复 / 残留守卫 / 目标准备 /
     scope 完整性。SEE-1665：恢复与残留守卫置于目标准备（prepcache 构建，
-    残留树上空转的发生点）之前——带残留的树具名失败，零重活、有界返回。"""
+    残留树上空转的发生点）之前——带残留的树具名失败，零重活、有界返回。
+    SEE-1668 §SPEC-003：renew_deadline 三元组透传到 _prepare_targets 的
+    逐文件边界（插桩制备段的预算收口）；未传时行为与改前一致。"""
     t_gated = time.monotonic()
     evidence_dir = evidence_dir_for(evidence_out) if evidence_out else None
     if evidence_dir is not None:
@@ -572,7 +596,9 @@ def _measure_stage(root, target_files, recipe_hash, block_compress,
         root, target_files, recipe_hash=recipe_hash, base_algo=base_algo,
         algo_used=algo_used, block_compress=block_compress,
         test_attribution=test_attribution,
-        attribution_causal=attribution_causal)
+        attribution_causal=attribution_causal,
+        renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+        renew_budget_source=renew_budget_source)
     return {
         "t_gated": t_gated, "evidence_dir": evidence_dir,
         "base_algo": base_algo, "algo_used": algo_used, "targets": targets,
@@ -766,7 +792,10 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
                             gherkin_repeats: int = 3, test_attribution: bool = False,
                             attribution_out: str | None = None,
                             attribution_causal: bool = False, arms_parallel: bool = False,
-                            gherkin_adaptive: bool = False) -> dict:
+                            gherkin_adaptive: bool = False,
+                            renew_deadline: "float | None" = None,
+                            renew_budget_s: "int | float | None" = None,
+                            renew_budget_source: str = "") -> dict:
     """measurement 双源批式编排，产出 measurement-report/3（分解见
     _measure_inputs/_measure_stage/_measure_arms/_measure_crap/_measure_emit）。"""
     from ..mutation.stagetiming import StageClock
@@ -784,7 +813,9 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
     with clock.stage("instrument_prepare"):
         st = _measure_stage(
             root, target_files, inp["recipe_hash"], block_compress,
-            test_attribution, attribution_causal, evidence_out, scope_roots)
+            test_attribution, attribution_causal, evidence_out, scope_roots,
+            renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+            renew_budget_source=renew_budget_source)
     with clock.stage("gut_full_arm"):
         if gherkin_arm_disabled():
             # SEE-1631：显式诊断暂停（GQT_MEASUREMENT_GHERKIN_DISABLED=1）

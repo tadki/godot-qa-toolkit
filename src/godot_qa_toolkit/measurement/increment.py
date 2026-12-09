@@ -2568,7 +2568,10 @@ def _merged_instrumentable_lines(root: Path, baseline: dict,
 
 def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
                         out_path: str | Path, classes: dict, reason: str,
-                        causal: bool, timeout_s: int, t0: float) -> dict:
+                        causal: bool, timeout_s: int, t0: float, *,
+                        renew_deadline: "float | None" = None,
+                        renew_budget_s: "int | float | None" = None,
+                        renew_budget_source: str = "") -> dict:
     # D1：新增生产文件必须并入重建 target 面——否则 brand_new.gd 永远
     # 不进图（回退仅重建基线 targets 时新文件被静默漏测）。
     # SEE-1610 §SPEC-N1：已删除文件从重建 target 面剔除（基线继承的
@@ -2581,7 +2584,10 @@ def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
     report = run_measurement(root, targets, recipe,
                            timeout_s=timeout_s, test_attribution=True,
                            attribution_causal=causal,
-                           attribution_out=str(out_path))
+                           attribution_out=str(out_path),
+                           renew_deadline=renew_deadline,
+                           renew_budget_s=renew_budget_s,
+                           renew_budget_source=renew_budget_source)
     # L-A2：失败全量重建（坏脚本 / 超时分片等）→ 具名错误指向臂门原因，
     # 不再落成下游 `attribution map missing arms.gut_full` 的文案错位
     # （report ok=False 或产物缺有效臂 = 重建没成立，fail-loud、旧图不变）。

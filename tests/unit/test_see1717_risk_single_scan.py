@@ -66,7 +66,7 @@ def _stub_projection(monkeypatch):
             "systems/calc.gd"]
         covered: set = set()
         for ln, tests in rows.items():
-            if any(t in set(scripts) for t in tests):
+            if any(t.split("::")[0] in set(scripts) for t in tests):
                 covered.add(int(ln))
         return covered, None
 
@@ -102,8 +102,8 @@ def test_custom_core_tests_take_its_own_face(tmp_path, monkeypatch):
     m = shadow.map_scan_measure(str(root), core_tests="res://tests/other/")
     core = m("systems/calc.gd", SRC, "res://tests/other/")["summary"]
     assert sorted(core["hits_lines"]) == [6, 7]
-    assert calls[-1] == ["res://tests/other/test_b.gd::t2"], \
-        "core 面选脚本须只含 other 目录身份"
+    assert calls[-1] == ["res://tests/other/test_b.gd"], \
+        "core 面选脚本须只含 other 目录脚本"
     full = m("systems/calc.gd", SRC, None)["summary"]
     assert sorted(full["hits_lines"]) == [5, 6, 7]
 
@@ -114,7 +114,7 @@ def test_default_core_tests_uses_unit_dir(tmp_path, monkeypatch):
     m = shadow.map_scan_measure(str(root))
     unit = m("systems/calc.gd", SRC, "res://tests/unit/")["summary"]
     assert sorted(unit["hits_lines"]) == [5]
-    assert calls[-1] == ["res://tests/unit/test_a.gd::t1"]
+    assert calls[-1] == ["res://tests/unit/test_a.gd"]
 
 
 def test_probes_fired_non_numeric_guarded(tmp_path):

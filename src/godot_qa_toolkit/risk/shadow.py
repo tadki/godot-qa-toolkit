@@ -749,7 +749,10 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
         if rel.startswith("res://"):
             rel = rel[len("res://"):]
         rows = rows_all.get(rel) or {}
-        identities = sorted({t for tests in rows.values() for t in tests},
+        # 行事实身份是 `script.gd::test`——投影缝按脚本段归属（见
+        # _projection_matcher），这里归一到脚本路径。
+        identities = sorted({str(t).split("::", 1)[0]
+                             for tests in rows.values() for t in tests},
                             key=str)
         if not identities:
             # 无行事实的合成/新图（virgin 首触等）——候选身份回落地图
@@ -758,15 +761,22 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
             identities = sorted(
                 {(k if k.startswith("res://") else f"res://{k}")
                  for k in tests_face_all.keys()}, key=str)
-        sel = (list(filter_selection_face(identities, tests_glob))
-               if tests_glob else identities)
+        try:
+            sel = (list(filter_selection_face(identities, tests_glob))
+                   if tests_glob else identities)
+        except Exception as e:  # noqa: BLE001 — 旧 _cov_fail 形态：单文件
+            # 具名 run_error（如 empty selection face 哨兵），不炸整批。
+            return {"ok": False,
+                    "summary": {"run_error": True,
+                                "error": f"projection_failed: {e}"}}
         covered, why = project_coverage_from_map(
             str(root), doc, str(root / rel), sel, tests_glob,
+            current_recipe_pristine=doc.get("recipe_hash_pristine"),
             tests_face=doc.get("tests_face"))
         if covered is None:
             return {"ok": False,
                     "summary": {"run_error": True,
-                                "error": why or "projection unavailable"}}
+                                "error": f"projection_failed: {why}"}}
         try:
             inst = {int(x) for x in
                     ((doc.get("instrumentable_lines") or {}).get(rel) or [])}
@@ -784,6 +794,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
                             "wall_s": scan_wall}}
 
     return measure
+
 
 def _evidence_bundle_names(evidence_dir: Path | None) -> set[str]:
     """Names of bundle files (coverage-evidence/2) in the evidence dir —

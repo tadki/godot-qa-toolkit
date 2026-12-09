@@ -376,10 +376,12 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     MapView}。锁可重入（进程内续新腿复用同一把）。
 
     SEE-1720 §SPEC-003：等锁与续新各有动态总时限——等锁超限抛
-    ``MapLockWaitTimeoutError``（MapContractError 子类）；续新超总时限
-    在阶段边界具名 ``MapContractError``（预算与来源随消息披露，
-    outcome 带 ``renewal.budget_s/renewal.source``）。阶段内逐腿仍由
-    per-leg timeout 兜住（预算检查在阶段边界，越界上限 = 一个阶段）。"""
+    ``MapLockWaitTimeoutError``（MapContractError 子类）；续新总时限是
+    开工前的约束：入口已耗尽 → 具名 ``MapContractError``（预算与来源
+    随消息披露，零阶段启动）；否则各阶段执行器的 per-leg timeout 钳到
+    剩余预算，超预算由阶段自身的超时语义兜住（成功 outcome 带
+    ``renewal.budget_s/renewal.source/renewal.effective_timeout_s``），
+    已完成的续新不再检查预算。"""
     files = files or []
     root = str(Path(project_root).resolve())
     from .truth_select import (_refresh_lock, map_path,

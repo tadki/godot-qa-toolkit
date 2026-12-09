@@ -101,6 +101,12 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
   `key selection not honored: executed scripts … != [<this key's script>] —
   refusing to attribute this run to the requested key alone` and produces no
   verdict. A Godot launch failure is classified before this reconciliation.
+- Engine slots stay full longer than the wait cap (`run`, and `mutate` on both
+  channels): the engine is never started; `ok=false`, exit `1`,
+  `failures[].reason` starts with `run_error: gate_wait_timeout:` and
+  `summary.error` carries the same text. The cap is derived from `--timeout`
+  unless `GQT_GATE_WAIT_TIMEOUT_S` is set — see
+  [README.md](README.md) "Wait caps and `gate_wait_timeout`".
 - `mutate`: any survived mutant rejects the run; zero Then bindings with zero
   unchanged slots and zero exemptions → `run_error`; any failing unmutated
   baseline case → fail-fast skip of the mutant round

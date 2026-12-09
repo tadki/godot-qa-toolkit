@@ -449,6 +449,15 @@ GQT_MUTATION_WORKER=0 gqt mutation <file> --project-root .
   `worker leg directory-face wait exceeded the configured host cap (<N> ms, derived from the session leg timeout) …`.
   A worker leg with `gut_ran=false` and no cap evidence is still `run_error`
   (`worker leg: no GUT run stream …`).
+- **Engine slot wait cap (SEE-1720)**: an engine leg that cannot take a slot
+  within the wait cap is never launched — never a pass, never a kill. Cold
+  channel: the mutant's verdict is `run_error` with
+  `gate_wait_timeout — resource cap (named, not counted)`; a stopped baseline
+  leg aborts the run with the same named text. Worker channel: the session
+  turns fatal (`gate_wait_timeout: …`), the open window is re-run cold, and the
+  worker disclosure reports `decision: "worker_degraded_cold"` with the event
+  in `fatal_events`. The map lock and the map renewal budget are capped the
+  same way — see [README.md](README.md) "Wait caps and `gate_wait_timeout`".
 - **Kill = newly-failing test-name set relative to the baseline failure set**
   (taken from the map's `test_verdicts` by default, or from a measured cold
   baseline with `GQT_MUTATION_BASELINE_SOURCE=cold`), never the GUT

@@ -264,8 +264,8 @@ def _run_godot_process(argv: list, kwargs: dict,
                        timeout: "float | None") -> subprocess.CompletedProcess:
     """引擎执行统一体：**保持 subprocess.run 为接缝面**（全仓测试以
     gengine.subprocess.run 补丁观察 argv/env——不得改接缝），叠加
-    独立进程组 + 可选内存上限 + 超时按组补杀。正常完成的返回值与
-    异常语义逐位同 subprocess.run。"""
+    独立进程组 + 引擎随 gqt 进程消亡（PDEATHSIG）+ 超时按组补杀。
+    正常完成的返回值与异常语义逐位同 subprocess.run。"""
     popen_kwargs = dict(kwargs)
     kw_timeout = popen_kwargs.pop("timeout", None)
     timeout = timeout if timeout is not None else kw_timeout
@@ -612,9 +612,9 @@ def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
     自己的 except 集接住）。src/ 内直接创建 Godot 进程的代码只允许出现
     在本文件（lint S8，豁免清单见 tests/unit/lint_rules_see1658_s8.py）。
 
-    SEE-1720 §SPEC-003：同样独立进程组 + 内存上限 + 超时整组回收；
+    SEE-1720 §SPEC-003：同样独立进程组 + 超时整组回收；
     OSError 保持原样上抛（本原语不转 BinaryConfigError——调用方按
-    OSError/TimeoutExpired 接住，契约不因上限机制改变）。接缝面仍是
+    OSError/TimeoutExpired 接住，契约不因进程组回收改变）。接缝面仍是
     subprocess.run。"""
     token = _g6_begin(argv)
     launched = False
@@ -638,12 +638,12 @@ def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
                           stdout_fh) -> subprocess.Popen:
     """常驻 worker 引擎进程的唯一拉起原语（SEE-1705 M7 自
     ``gutexec/resident.py`` 并入：``src/`` 内 Godot 进程创建只在本文件，
-    S8 豁免清单随之只剩 Gherkin 一条）。argv/cwd/env/stdout/stderr/text
+    S8 豁免清单已无条目）。argv/cwd/env/stdout/stderr/text
     形态与并入前逐字节一致；``Popen`` 抛出的异常原样上抛（不转
     ``BinaryConfigError``）。stdout 由调用方持有（worker-log.txt 诊断落
     盘），stderr 合流 STDOUT。
 
-    SEE-1720 §SPEC-003：独立进程组 + 内存上限（worker 的整组回收由
+    SEE-1720 §SPEC-003：独立进程组（worker 的整组回收由
     ``resident.py`` 持 proc 句柄经 ``_kill_process_group`` 执行）。"""
     token = _g6_begin(argv)
     worker_kwargs: dict = {}

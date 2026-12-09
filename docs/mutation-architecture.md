@@ -205,7 +205,7 @@ Mutation 里「找引擎、拉引擎、跑 GUT、读结果」的通用能力，�
 
 输出 `RunResult` 的主要字段：`status`、`rc`、`tail`、`stdout`、`stderr`、`elapsed_s`、`transport`（`cold` / `resident`）、`source`（`text` / `structured`）、`tests_ran` / `pass_count` / `fail_count`、`failing_tests`、`failing_pairs`、`executed_scripts`、`evidence`。字段全集以 `gutexec/types.py` 为准。
 
-- **`status` 六态**：`passed` / `failed` / `timeout` / `launch_error` / `run_error` / `not_run`。
+- **`status` 七态**：`passed` / `failed` / `timeout` / `launch_error` / `run_error` / `not_run` / `gate_wait_timeout`（冷通道等槽超限：引擎未拉起、`rc=None`，不计通过，SEE-1720）。
 - **计数只认权威源**：冷通道取 GUT Run Summary 的 `Totals` 块，常驻腿取结构化回报。冷通道的汇总块缺席时 `tests_ran` / `pass_count` / `fail_count` 为 `None`，`evidence.summary_present` 为 false，不用文本猜数。
 
 入口与投影的行为钉在 `tests/unit/test_gutexec_*_see1679.py`。

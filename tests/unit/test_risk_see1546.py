@@ -520,20 +520,34 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
         fake_run_coverage
     )
     # SEE-1717 §SPEC-023 改钉：动态面默认单次装载闭包——不再逐文件
-    # （文件 × 测试面）各跑一轮 run_coverage（基点三连测）。
+    # （文件 × 测试面）各跑一轮 run_coverage（基点三连测）。投影缝打桩
+    # （与 see1605/单扫用例同一手法），行事实按全路径身份归属。
     (root / ".qa-cache").mkdir(parents=True, exist_ok=True)
+    map_rows = {
+        "good.gd": {
+            "4": ["res://tests/unit/test_a.gd::t1"],
+            "5": ["res://tests/unit/test_a.gd::t1",
+                  "res://tests/integration/test_b.gd::t2"],
+            "7": ["res://tests/integration/test_b.gd::t2"],
+        },
+    }
     (root / ".qa-cache" / "attribution-map.json").write_text(
         json.dumps({
             "schema_version": "test-attribution/7",
-            "arms": {"gut_full": {"line_to_tests": {
-                "good.gd": {
-                    "4": ["res://tests/unit/test_a.gd::t1"],
-                    "5": ["res://tests/unit/test_a.gd::t1",
-                          "res://tests/integration/test_b.gd::t2"],
-                    "7": ["res://tests/integration/test_b.gd::t2"],
-                },
-            }}},
+            "arms": {"gut_full": {"line_to_tests": map_rows}},
+            "instrumentable_lines": {"good.gd": [4, 5, 7]},
         }), encoding="utf-8")
+    from godot_qa_toolkit.mutation import coverlink as cl_mod
+
+    def fake_projection(root, doc, target_file, scripts, tests_glob, **kw):
+        script_set = set(scripts)
+        covered = set()
+        for ln, tests in map_rows["good.gd"].items():
+            if any(t in script_set for t in tests):
+                covered.add(int(ln))
+        return covered, None
+
+    monkeypatch.setattr(cl_mod, "project_coverage_from_map", fake_projection)
     report = shadow_mod.run_shadow_from_paths(
         paths=[good], project_root=str(root), skip_measure=False
     )
@@ -541,11 +555,9 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
     assert calls == []
     assert report["performance"]["extra_gut_rounds"] == 0
     assert report["records"]
-    rec = report["records"][0]
     core_full = report["core_full"][0]
     assert core_full["full_covered_lines"] == 3, "行集来自单次地图扫描"
     assert core_full["core_covered_lines"] == 2, "unit 面交集过滤"
-    assert rec.get("covered") is not None or report["records"]
 
 
 @pytest.mark.skipif(not KOL_ROOT, reason="KOL_ROOT not set")

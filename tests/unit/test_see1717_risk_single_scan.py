@@ -85,12 +85,12 @@ def test_single_scan_matches_per_file_projection(tmp_path, monkeypatch):
     unit = m("systems/calc.gd", SRC, "res://tests/unit/")["summary"][
         "hits_lines"]
     # 全量面：凡有行事实的行全覆盖（5/6/7）；空集行（12）不在 covered。
-    assert full == {5, 6, 7}
+    assert full == [5, 6, 7]
     # unit 面：行测试集与 unit 目录有交集的行（5/6），仅集成测试的行不在。
-    assert unit == {5, 6}
+    assert unit == [5, 6]
     other_full = m("systems/other.gd", SRC, None)["summary"]["hits_lines"]
-    assert other_full == {3}
-    assert m("systems/missing.gd", SRC, None)["summary"]["hits_lines"] == set()
+    assert other_full == [3]
+    assert m("systems/missing.gd", SRC, None)["summary"]["hits_lines"] == []
 
 
 def test_rerun_lookup_is_identical(tmp_path):
@@ -107,4 +107,4 @@ def test_unreadable_map_yields_empty_coverage(tmp_path):
     (root / ".qa-cache").mkdir(parents=True)
     (root / ".qa-cache" / "attribution-map.json").write_text("not-json")
     m = shadow.map_scan_measure(str(root))
-    assert m("systems/calc.gd", SRC, None)["summary"]["hits_lines"] == set()
+    assert m("systems/calc.gd", SRC, None)["summary"]["hits_lines"] == []

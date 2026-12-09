@@ -11,7 +11,7 @@
 ``FileNotFoundError`` / ``SlotProvisionError`` / ``BinaryConfigError`` 原样
 上抛；标准入口缺省把超时映射为 ``RunResult(status="timeout", rc=None)``。
 ``RunResult.status`` ∈ {passed, failed, launch_error, not_run, timeout,
-mem_capped, gate_wait_timeout}——
+gate_wait_timeout}——
 ``not_run`` = rc=0 且无 GUT 测试流证据（fail-close 判据单源）。
 带插桩钩子（``pre_run_scripts`` / ``extra_argv``）不影响冷通道——它只拒绝
 常驻 backend（见 ``resident.ResidentSession.run`` 的 fail-loud 与
@@ -29,7 +29,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from . import engine
-from .parse import (_looks_like_alloc_failure, _looks_like_godot_launch_failure,
+from .parse import (_looks_like_godot_launch_failure,
                     has_run_evidence, parse_gut_totals, script_evidence)
 from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
                     UnknownIsolationModeError)
@@ -190,25 +190,17 @@ def _timeout_result(request: RunRequest, e: subprocess.TimeoutExpired,
         label=request.label)
 
 
-def _status_for(returncode: int, blob: str,
-                mem_cap_mib: int = 0) -> str:
+def _status_for(returncode: int, blob: str) -> str:
     """跑完形态的判定：rc=0 且无任何 GUT 测试流证据 = 选面收集为空/没跑
     → ``not_run``（判定面 fail-close 同一证据判据 ``_GUT_RUN_EVIDENCE``
     单源）；rc≠0 且引擎拉起失败证据 → ``launch_error``；其余 →
-    ``failed``。
-
-    SEE-1720 §SPEC-003：上限激活（``mem_cap_mib > 0``）且信号死亡
-    （rc<0）且分配失败签名在场 → ``mem_capped``（具名上报，不计通过）；
-    上限关闭时同一崩面保持既有 ``failed``——不因机制改名误具名。"""
+    ``failed``。"""
     if returncode == 0:
         # 先剥 ANSI 再匹配（与 parse_gut_totals 同源）：GUT 的测试行带
         # 颜色前缀，未剥色时行首匹配失效会把真实跑过的面误判成 not_run。
         return "passed" if has_run_evidence(blob) else "not_run"
     if _looks_like_godot_launch_failure(blob):
         return "launch_error"
-    if (mem_cap_mib > 0 and returncode < 0
-            and _looks_like_alloc_failure(blob)):
-        return "mem_capped"
     return "failed"
 
 
@@ -228,27 +220,21 @@ def _empty_evidence_fields() -> "tuple[dict, dict]":
 
 
 def _final_result(request: RunRequest, r, t0: float,
-                  parse_evidence: bool = True,
-                  mem_cap_mib: int = 0) -> RunResult:
+                  parse_evidence: bool = True) -> RunResult:
     """跑完形态的结果组装：tail 组帧 + 截断前全量输出判定 + 执行账 +
     GUT Run Summary 权威计数（``parse_gut_totals`` 单源；汇总块缺席 →
     三键 None，evidence 带 ``summary_present`` 供机器对账）。
-    ``parse_evidence=False``（原样通道）不做多余解析。
-    ``mem_capped`` 时 evidence 追加 ``mem_capped``/``mem_cap_mib``
-    （正常路径 evidence 键集不变）。"""
+    ``parse_evidence=False``（原样通道）不做多余解析。"""
     tail = _frame_tail(r.stdout, r.stderr)
     blob = (r.stdout or "") + "\n" + (r.stderr or "")
     elapsed = round(time.monotonic() - t0, 6)
-    status = _status_for(r.returncode, blob, mem_cap_mib)
+    status = _status_for(r.returncode, blob)
     account, totals = (_parse_account(blob) if parse_evidence
                        else _empty_evidence_fields())
     summary_present = totals["tests_ran"] is not None
     evidence = {"transport": "cold", "rc": r.returncode,
                 "elapsed_s": elapsed, "summary_present": summary_present,
                 **account}
-    if status == "mem_capped":
-        evidence["mem_capped"] = True
-        evidence["mem_cap_mib"] = mem_cap_mib
     return RunResult(
         status=status, rc=r.returncode, tail=tail,
         stdout=r.stdout or "", stderr=r.stderr or "",
@@ -259,7 +245,9 @@ def _final_result(request: RunRequest, r, t0: float,
         failing_tests=list(account["failing"]),
         failing_pairs=[(s, n) for s, n in account["pairs"]],
         executed_scripts=list(account["executed"]),
-        evidence=evidence,
+        evidence={"transport": "cold", "rc": r.returncode,
+                  "elapsed_s": elapsed, "summary_present": summary_present,
+                  **account},
         label=request.label,
     )
 
@@ -319,7 +307,6 @@ def run_once(request: RunRequest) -> RunResult:
     for hook in request.pre_run_scripts:
         hook()
     spawn, command, project_path, gate_cls = _seam_chain(request)
-    mem_cap, _cap_source = engine.mem_cap_mib()
 
     t0 = time.monotonic()
     try:
@@ -359,5 +346,4 @@ def run_once(request: RunRequest) -> RunResult:
         if request.raise_on_timeout:
             raise  # 旧外壳契约：TimeoutExpired 原样上抛（调用方按超时分类）
         return _timeout_result(request, e, t0)
-    return _final_result(request, r, t0, parse_evidence=not raw,
-                         mem_cap_mib=mem_cap)
+    return _final_result(request, r, t0, parse_evidence=not raw)

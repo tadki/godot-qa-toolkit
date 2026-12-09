@@ -48,45 +48,6 @@ def _kill_marker(cmdline_marker: str) -> None:
             pass
 
 
-HOG_SCRIPT = textwrap.dedent("""
-    import sys, time
-    ceiling = int(sys.argv[1])
-    chunks = []
-    # 自带 1.5 GiB 自保顶：无 gqt 上限时红而不危机器（不重演 OOM 事故）。
-    safe_top = min(ceiling, 1536)
-    deadline = time.monotonic() + 12
-    try:
-        while time.monotonic() < deadline:
-            if sum(len(c) for c in chunks) >= safe_top * 1024 * 1024:
-                print("HOG_SELF_CAPPED")
-                sys.exit(0)
-            chunks.append(b"x" * (8 * 1024 * 1024))
-        print("HOG_TIMEOUT")
-        sys.exit(0)
-    except MemoryError:
-        print("HOG_MEMORY_ERROR")
-        sys.exit(3)
-""")
-
-MMAP_VA_SCRIPT = textwrap.dedent("""
-    import mmap, os, sys, tempfile
-    # H-1 口径判别：文件后端 mmap 撑大虚拟地址空间、匿名内存很小。
-    # AS 口径把 VA 计入 → 256MiB 上限下 mmap 直接失败；DATA 口径只算
-    # 私有匿名 → 放行（正常引擎的 VA 峰值大头正是这类映射）。
-    path = sys.argv[1]
-    target = int(sys.argv[2]) * 1024 * 1024
-    with open(path, "w+b") as f:
-        f.truncate(target)
-        try:
-            m = mmap.mmap(f.fileno(), 0)
-        except (OSError, ValueError) as e:
-            print("MMAP_REFUSED", flush=True)
-            sys.exit(4)
-        m[0:1024] = b"x" * 1024
-    print("MMAP_OK", flush=True)
-    sys.exit(0)
-""")
-
 
 STUCK_PARENT_SCRIPT = textwrap.dedent("""
     import subprocess, sys, time
@@ -100,48 +61,9 @@ STUCK_PARENT_SCRIPT = textwrap.dedent("""
 
 @pytest.fixture
 def mem_cap_env(monkeypatch):
-    monkeypatch.setenv(engine.ENV_ENGINE_MEM_CAP_MIB, "256")
-
-
-def test_mem_cap_bounds_runaway_process(mem_cap_env):
-    """失控进程在上限内被拦（非 Godot 证明）：MemoryError 退出而非吃满。"""
-    with tempfile.TemporaryDirectory() as td:
-        hog = Path(td) / "hog.py"
-        hog.write_text(HOG_SCRIPT, encoding="utf-8")
-        r = engine.spawn_godot(
-            [sys.executable, str(hog), "256"],
-            capture_output=True, text=True, timeout=25)
-    assert r.returncode == 3, f"hog exit={r.returncode} out={r.stdout!r}"
-    assert "HOG_MEMORY_ERROR" in (r.stdout or "")
-
-
-def test_mem_cap_counts_anonymous_not_virtual(mem_cap_env):
-    """H-1 口径：上限 = 匿名内存（RLIMIT_DATA）。文件后端 1.5GiB mmap
-    在 256MiB 上限下必须放行（AS 口径计入 VA → 红）。"""
-    with tempfile.TemporaryDirectory() as td:
-        script = Path(td) / "va_hog.py"
-        script.write_text(MMAP_VA_SCRIPT, encoding="utf-8")
-        backing = Path(td) / "backing.bin"
-        r = engine.spawn_godot(
-            [sys.executable, str(script), str(backing), "1536"],
-            capture_output=True, text=True, timeout=25)
-    assert r.returncode == 0, (
-        f"VA-only mapping must not trip the anonymous-memory cap: "
-        f"rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
-    assert "MMAP_OK" in (r.stdout or "")
-
-
-def test_mem_cap_env_zero_disables_cap(monkeypatch):
-    """0 = 显式关闭上限（D-001 契约）：进程按自身顶自停，退出 0。"""
-    monkeypatch.setenv(engine.ENV_ENGINE_MEM_CAP_MIB, "0")
-    with tempfile.TemporaryDirectory() as td:
-        hog = Path(td) / "hog.py"
-        hog.write_text(HOG_SCRIPT, encoding="utf-8")
-        r = engine.spawn_godot(
-            [sys.executable, str(hog), "32"],
-            capture_output=True, text=True, timeout=25)
-    assert r.returncode == 0
-    assert "HOG_SELF_CAPPED" in (r.stdout or "")
+    # SEE-1720：内存上限已撤销（Owner 2026-12-09 09:05）——保留空 fixture
+    # 以维持其余用例签名；引擎不设内存上限。
+    yield
 
 
 def test_timeout_reclaims_whole_process_group():
@@ -242,13 +164,6 @@ ALLOC_FAILURE_STDERR = (
 )
 
 
-def test_alloc_failure_signature_detection():
-    assert parse._looks_like_alloc_failure(ALLOC_FAILURE_STDERR)
-    assert not parse._looks_like_alloc_failure("normal godot output")
-    assert not parse._looks_like_alloc_failure("alloc_static alone")
-    assert not parse._looks_like_alloc_failure("")
-
-
 def _run_once_with(rc: int, stderr: str) -> "cold.RunResult":
     req = cold.RunRequest(
         project_root="/tmp/see1720-nonexistent", timeout_s=600,
@@ -258,29 +173,6 @@ def _run_once_with(rc: int, stderr: str) -> "cold.RunResult":
         command=lambda: "godot", project_path=lambda root: root,
         gate=engine.GlobalGodotGate)
     return cold.run_once(req)
-
-
-def test_run_once_reports_mem_capped_not_passed(mem_cap_env):
-    """上限内击杀：具名 mem_capped、evidence 带上限值、绝不计通过。"""
-    monkey = pytest.MonkeyPatch()
-    monkey.setattr(cold, "_require_std_preconditions", lambda req: None)
-    try:
-        res = _run_once_with(rc=-6, stderr=ALLOC_FAILURE_STDERR)
-    finally:
-        monkey.undo()
-    assert res.status == "mem_capped", f"got {res.status}"
-    assert res.rc == -6
-    assert res.evidence.get("mem_capped") is True
-    assert res.evidence.get("mem_cap_mib") == 256
-    assert res.status != "passed"
-
-
-def test_alloc_failure_without_cap_stays_failed(monkeypatch):
-    """上限关闭（0）时同一崩面保持既有 failed 判定，不误具名。"""
-    monkeypatch.setenv(engine.ENV_ENGINE_MEM_CAP_MIB, "0")
-    monkeypatch.setattr(cold, "_require_std_preconditions", lambda req: None)
-    res = _run_once_with(rc=-6, stderr=ALLOC_FAILURE_STDERR)
-    assert res.status == "failed"
 
 
 def test_run_once_maps_gate_wait_timeout(mem_cap_env):
@@ -360,7 +252,7 @@ MIDDLE_SPAWNER = textwrap.dedent("""
 """ % str(Path(__file__).resolve().parents[2] / "src"))
 
 
-def test_engine_dies_with_gqt_process(mem_cap_env):
+def test_engine_dies_with_gqt_process():
     """M-4：gqt 进程被 SIGKILL 后引擎不得残留（独立 session 反而使
     调用方按组杀不再连带引擎 → 引擎挂 PR_SET_PDEATHSIG 随父消亡）。"""
     marker = "see1720-m4-pdeath-red"

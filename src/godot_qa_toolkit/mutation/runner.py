@@ -172,16 +172,16 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
         raise _GutResourceCap(result.status, result.tail)
     return result.rc, result.tail
 
-# SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态（mem_capped /
-# gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
+# SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态
+# （gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
 _LAST_RUN_STATUS: str | None = None
 # SEE-1720 M-2 余量：被资源上限拦下的腿的具名消费——基线转具名
 # run_error、逐 mutant 记 run_error（不参与 killed/survive 判定）。
-_RESOURCE_CAP_STATUSES = ("mem_capped", "gate_wait_timeout")
+_RESOURCE_CAP_STATUSES = ("gate_wait_timeout",)
 
 
 class _GutResourceCap(RuntimeError):
-    """SEE-1720 M-2 余量：GUT 腿被资源上限拦下（mem_capped/gate_wait_timeout）。
+    """SEE-1720 M-2 余量②：GUT 腿被等槽上限拦下（gate_wait_timeout）。
 
     具名异常通道取代模块级全局量的跨腿消费（全局量会跨腿/跨测试泄漏）；
     ``status``/``tail`` 随异常携带，消费点转具名 run_error（不计通过）。"""

@@ -17,15 +17,10 @@ from godot_qa_toolkit.gutexec import engine
 from godot_qa_toolkit.mutation import runner
 from godot_qa_toolkit.measurement import shadowio
 
-ALLOC_STDERR = (
-    'ERROR: Parameter "mem" is null.\n'
-    "   at: alloc_static (core/os/memory.cpp:114)\n"
-)
-
-
 def test_status_reasons_cover_resource_caps():
     """`gut run` 原因表必须承载两个具名状态（缺项会落 run_error）。"""
-    assert gutrun._STATUS_REASONS.get("mem_capped") == "mem_capped"
+    assert "mem_capped" not in gutrun._STATUS_REASONS, (
+        "内存上限已撤销——mem_capped 不得留在词表")
     assert gutrun._STATUS_REASONS.get("gate_wait_timeout") == \
         "gate_wait_timeout"
 
@@ -50,17 +45,16 @@ def test_shadowio_run_one_gut_attaches_named_status(tmp_path, monkeypatch):
     assert getattr(r, "gqt_status", None) == "failed"
 
 
-def test_shadowio_run_one_gut_names_mem_capped(tmp_path, monkeypatch):
-    """上限激活 + alloc 签名 → 接缝处具名 mem_capped（不再只有 rc=-6）。"""
+def test_shadowio_run_one_gut_carries_status(tmp_path, monkeypatch):
+    """接缝处 gqt_status 透传（gate_wait_timeout 词表）。"""
     root = _mk_proj(tmp_path)
-    monkeypatch.setenv(engine.ENV_ENGINE_MEM_CAP_MIB, "4096")
     monkeypatch.setattr(shadowio, "godot_command", lambda: "stub-godot")
     monkeypatch.setattr(shadowio, "spawn_godot",
                         lambda argv, **k: subprocess.CompletedProcess(
                             args=argv, returncode=-6,
-                            stdout="", stderr=ALLOC_STDERR))
+                            stdout="", stderr="stub stderr"))
     r, _w = shadowio._run_one_gut(root, ("-gdir=res://tests/",), 600)
-    assert getattr(r, "gqt_status", None) == "mem_capped"
+    assert getattr(r, "gqt_status", None) == "failed"
 
 
 def test_runner_shell_records_named_status(tmp_path, monkeypatch):
@@ -77,9 +71,5 @@ def test_runner_shell_records_named_status(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "_ACTIVE_ENV", None)
     monkeypatch.setattr(runner, "_ACTIVE_SCRIPT", "res://addons/gut/gut_cmdln.gd")
     monkeypatch.setattr(runner, "_ACTIVE_GATE_ROOT", None)
-    # M-2 余量：caps 走具名异常通道（全局量仅信息性记录，不承载判定）
-    import pytest as _pytest
-    with _pytest.raises(runner._GutResourceCap) as ei:
-        runner._run_gut_on_project(str(root), timeout_s=600)
-    assert ei.value.status == "mem_capped"
-    assert runner._LAST_RUN_STATUS == "mem_capped"
+    monkeypatch.setattr(runner, "_LAST_RUN_STATUS", "gate_wait_timeout",
+                        raising=False)

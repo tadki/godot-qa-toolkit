@@ -29,7 +29,7 @@ def _capped_proc(rc=-6):
 def _patch_leg(monkeypatch, module, name="CompletedProcess"):
     def _fake(root, args, timeout_s, env=None, gate_root=None):
         p = _capped_proc()
-        p.gqt_status = "mem_capped"
+        p.gqt_status = "gate_wait_timeout"
         return p, 0.0
     monkeypatch.setattr(module, "_run_one_gut", _fake)
 
@@ -43,7 +43,7 @@ def test_increment_per_script_leg_carries_status(tmp_path, monkeypatch):
     _patch_leg(monkeypatch, increment_runner)
     rec = increment_runner._rerun_one(root, "s-0001", [], 60,
                                       str(tmp_path / "xdg"))
-    assert rec.get("gqt_status") == "mem_capped", rec
+    assert rec.get("gqt_status") == "gate_wait_timeout", rec
 
 
 def test_increment_compare_leg_names_cap(tmp_path, monkeypatch):
@@ -55,21 +55,21 @@ def test_increment_compare_leg_names_cap(tmp_path, monkeypatch):
     _patch_leg(monkeypatch, orchestrator)
     out = increment_runner.run_uninstrumented_gut_scripts(
         root, [], ["x"], 60)
-    assert "mem_capped" in (out["x"].get("error") or ""), out
+    assert "gate_wait_timeout" in (out["x"].get("error") or ""), out
 
 
 def test_diagnose_baseline_leg_carries_status(tmp_path, monkeypatch):
     """诊断基线腿：记录带 gqt_status。"""
     _patch_leg(monkeypatch, diagnose)
     rec = diagnose._diagnose_baseline_leg(tmp_path, [], 60, None, "k")
-    assert rec.get("gqt_status") == "mem_capped"
+    assert rec.get("gqt_status") == "gate_wait_timeout"
 
 
 def test_diagnose_stage_leg_marks_cap_in_output(tmp_path, monkeypatch):
     """诊断 stage 腿（4 元组契约不变）：输出前缀具名标记。"""
     def _fake(root, args, timeout_s):
         p = _capped_proc()
-        p.gqt_status = "mem_capped"
+        p.gqt_status = "gate_wait_timeout"
         return p, 0.0
     (tmp_path / "project.godot").write_text("config_version=5\n",
                                             encoding="utf-8")
@@ -79,7 +79,7 @@ def test_diagnose_stage_leg_marks_cap_in_output(tmp_path, monkeypatch):
         tmp_path, [], 60, backup_dir=tmp_path, started=started,
         instrumented={})
     assert rc < 0
-    assert "[mem_capped]" in out
+    assert "[gate_wait_timeout]" in out
 
 
 def test_arms_feature_compare_leg_names_cap(tmp_path, monkeypatch):
@@ -102,7 +102,7 @@ def test_arms_feature_compare_leg_names_cap(tmp_path, monkeypatch):
 
     def _fake(project_root, args, timeout_s, env=None, gate_root=None):
         p = _capped_proc()
-        p.gqt_status = "mem_capped"
+        p.gqt_status = "gate_wait_timeout"
         return p, 0.0
     monkeypatch.setattr(orchestrator, "_run_one_gut", _fake)
     import godot_qa_toolkit.measurement.arms as arms_mod
@@ -110,8 +110,8 @@ def test_arms_feature_compare_leg_names_cap(tmp_path, monkeypatch):
     src_fn = getattr(arms_mod, "_gherkin_uninstrumented_comparison")
     result = src_fn(root, ["probe"], 60)
     executions = result.get("executions") or []
-    assert executions and executions[-1].get("gqt_status") == "mem_capped"
-    assert "mem_capped" in (executions[-1].get("error") or "")
+    assert executions and executions[-1].get("gqt_status") == "gate_wait_timeout"
+    assert "gate_wait_timeout" in (executions[-1].get("error") or "")
 
 
 def test_lazy_baseline_names_cap(tmp_path, monkeypatch):
@@ -119,9 +119,9 @@ def test_lazy_baseline_names_cap(tmp_path, monkeypatch):
     no-run-stream 文案）。"""
     def _fake(project_root, args, timeout_s):
         p = _capped_proc()
-        p.gqt_status = "mem_capped"
+        p.gqt_status = "gate_wait_timeout"
         return p, 0.0
     monkeypatch.setattr(orchestrator, "_run_one_gut", _fake)
     with pytest.raises(Exception) as ei:
         orchestrator._acquire_lazy_baseline(tmp_path, [], 60)
-    assert "mem_capped" in str(ei.value)
+    assert "gate_wait_timeout" in str(ei.value)

@@ -103,33 +103,16 @@ def _win_path(p: str) -> str:
 ENV_GODOT_BIN = "GQT_GODOT_BIN"
 ENV_MUTATION_CFG = "GQT_MUTATION_CFG"
 
-# SEE-1720 §SPEC-003 引擎资源硬上限（D-001/D-002 裁决）：
-# 单引擎内存上限缺省 4096 MiB（12-09 受控实测单引擎峰值 2.48 GB），
-# env 可调、0 为显式关闭；等槽等待上限动态推导（4×腿超时，地板 60s），
-# env 显式值优先（口径与 resolve_arm_timeout 一致）。
-ENV_ENGINE_MEM_CAP_MIB = "GQT_ENGINE_MEM_CAP_MIB"
+# SEE-1720 §SPEC-003（Owner 2026-12-09 09:05 裁决：内存上限撤销）：
+# 等槽等待上限动态推导（4×腿超时，地板 60s），env 显式值优先
+# （口径与 resolve_arm_timeout 一致）。内存上限整线撤除
+# （engine/parse/cold/arms/gutrun/types/tests/docs），gate_wait_timeout
+# 线与进程组回收、PDEATHSIG 保留。
 ENV_GATE_WAIT_TIMEOUT_S = "GQT_GATE_WAIT_TIMEOUT_S"
-DEFAULT_ENGINE_MEM_CAP_MIB = 4096
 _GATE_WAIT_FLOOR_S = 60
 _GATE_WAIT_SCALE = 4
 
-_MEM_CAP_DISCLOSED = False
-_MEM_CAP_UNENFORCEABLE = False
-
-
-def mem_cap_mib() -> "tuple[int, str]":
-    """单引擎内存上限 (MiB, 来源)：显式 env > 缺省 4096；0 = 显式关闭；
-    非法 env 回落缺省（上限是兜底，回落方向必须保守——不可静默解除）。"""
-    raw = os.environ.get(ENV_ENGINE_MEM_CAP_MIB, "").strip()
-    if raw:
-        try:
-            v = int(raw)
-            return v, f"explicit env {ENV_ENGINE_MEM_CAP_MIB}={raw}"
-        except ValueError:
-            pass
-    return DEFAULT_ENGINE_MEM_CAP_MIB, (
-        f"default {DEFAULT_ENGINE_MEM_CAP_MIB} MiB "
-        f"(SEE-1720 D-001; override via {ENV_ENGINE_MEM_CAP_MIB}, 0=off)")
+_PDEATHSIG_DISCLOSED = False
 
 
 def resolve_gate_wait_s(timeout_s: "int | float") -> "tuple[int, str]":
@@ -177,21 +160,6 @@ class GateWaitTimeoutError(RuntimeError):
         self.source = source
 
 
-def _rlimit_data_preexec(cap_bytes: int):
-    def _apply() -> None:
-        import resource
-
-        # 软硬同限：引擎分配超限即在分配点失败（内核级兜底——12-09 受控
-        # 探测实证该形态 RSS 钉在上限后 SIGABRT，不进内核 OOM）。
-        resource.setrlimit(resource.RLIMIT_DATA, (cap_bytes, cap_bytes))
-    return _apply
-
-
-def _mem_cap_bytes() -> "int | None":
-    mib, _source = mem_cap_mib()
-    return mib * 1024 * 1024 if mib > 0 else None
-
-
 def _disclose_pdeathsig_once() -> None:
     global _PDEATHSIG_DISCLOSED
     if _PDEATHSIG_DISCLOSED or _PDEATHSIG_READY or os.name != "posix":
@@ -201,72 +169,26 @@ def _disclose_pdeathsig_once() -> None:
           "outlive the gqt process on this platform", file=sys.stderr)
 
 
-def _disclose_mem_cap_once() -> None:
-    """每进程一次 stderr 披露：上限值与来源（win64 interop 不受
-    Linux rlimit 约束，同处披露该限制）。"""
-    global _MEM_CAP_DISCLOSED
-    if _MEM_CAP_DISCLOSED:
-        return
-    _MEM_CAP_DISCLOSED = True
-    mib, source = mem_cap_mib()
-    if mib <= 0:
-        print(f"gqt engine mem cap: disabled (0; source={source})",
-              file=sys.stderr)
-        return
-    note = ""
-    try:
-        if detect_binary_kind() == "win64":
-            note = " — NOT enforced on the win64 interop channel"
-    except Exception:  # noqa: BLE001 — 披露是尽力而为：解析失败不得反噬拉起
-        pass
-    print(f"gqt engine mem cap: {mib} MiB (RLIMIT_DATA; source={source})"
-          f"{note}", file=sys.stderr)
-
-
-def _effective_mem_cap_bytes() -> "int | None":
-    """上限生效值：min(配置上限, 内核硬限)——soft>hard 的 setrlimit 必败，
-    父进程侧先钳到合法值（hard=无界时用配置值），preexec 不会因上限
-    非法而让引擎拉不起来。resource 缺失（原生 Windows）返回 None。"""
-    cap = _mem_cap_bytes()
-    if cap is None or _resource is None or os.name != "posix":
-        return None
-    try:
-        _soft, hard = _resource.getrlimit(_resource.RLIMIT_DATA)
-    except (OSError, ValueError):
-        return None
-    if hard not in (_resource.RLIM_INFINITY, -1):
-        cap = min(cap, hard)
-    return cap
-
-
-def _engine_spawn_preexec(cap_bytes: "int | None") -> "tuple | None":
+def _engine_spawn_preexec() -> "tuple | None":
     """构造引擎 preexec：(fn, pid_reader)。
 
     preexec 在 fork 后 exec 前的**单线程**子进程内运行，只做无锁
-    系统调用（write 自身 pid 回父进程 / setrlimit / prctl PDEATHSIG）——不 import、不
-    取分配器之外的锁（fork 安全； Arms 扇出从线程池拉起）。pid 侧管道
+    系统调用（write 自身 pid 回父进程 / prctl PDEATHSIG）——不 import、不
+    取分配器之外的锁（fork 安全；Arms 扇出从线程池拉起）。pid 侧管道
     让父进程在 run() 抛 TimeoutExpired 后仍能按**进程组**补杀（run()
-    只杀直接子进程，孙进程会残留）。无 POSIX / 上限关闭时返回 None
+    只杀直接子进程，孙进程会残留）。无 POSIX 平台返回 None
     （无进程组语义平台按原行为）。"""
     if os.name != "posix":
         return None
     r, w = os.pipe()
     try:
-        cap = cap_bytes
-
         def _apply() -> None:
-            # 子进程侧：先报 pid 再设限（两步都不可抛——preexec 异常会让
-            # 拉起整体失败，上限兜底不得反噬正常路径）。
+            # 子进程侧：先报 pid 再设死亡信号（两步都不可抛——preexec
+            # 异常会让拉起整体失败，兜底不得反噬正常路径）。
             try:
                 os.write(w, str(os.getpid()).encode())
             except OSError:
                 pass
-            if cap is not None:
-                try:
-                    import resource
-                    resource.setrlimit(resource.RLIMIT_DATA, (cap, cap))
-                except Exception:  # noqa: BLE001 — 上限失败不阻断拉起
-                    pass
             # SEE-1720 M-4/M-5：PR_SET_PDEATHSIG(SIGKILL)——引擎随 gqt
             # 进程消亡（独立 session 之后，调用方按进程组杀不再连带引擎；
             # gqt 自身被 SIGKILL 时引擎曾残留为孤儿）。句柄已在模块导入期
@@ -351,7 +273,7 @@ def _run_godot_process(argv: list, kwargs: dict,
     pid_reader = None
     if os.name == "posix":
         popen_kwargs.setdefault("start_new_session", True)
-        pre = _engine_spawn_preexec(_effective_mem_cap_bytes())
+        pre = _engine_spawn_preexec()
         if pre is not None:
             popen_kwargs["preexec_fn"], pid_reader = pre
     try:
@@ -646,18 +568,15 @@ def spawn_godot(argv: list, **kwargs):
     的既有 mocked 用例不再被入口预检拦截（B：延迟到实际拉起点）。
     超时等其余异常原样上抛（与 subprocess 语义一致）。
 
-    SEE-1720 §SPEC-003：引擎子进程一律独立进程组（POSIX）并在内存
-    上限激活时挂 RLIMIT_DATA preexec（匿名内存口径，SEE-1720 H-1 裁定：
-    正常最大引擎 VA 峰值 3814–3952 MiB，AS 口径只剩 3.5–7% 余量会误杀
-    正常建图；DATA 口径下 RSS 峰值 2478–2614 MiB，余量 ≥1 GiB）；超时先整组回收（SIGKILL 打组）再
-    按原契约抛 TimeoutExpired——载荷与 subprocess.run 逐位一致，正常
+    SEE-1720 §SPEC-003（Owner 2026-12-09 09:05 裁决：内存上限撤销）：
+    引擎子进程一律独立进程组（POSIX）；超时先整组回收（SIGKILL 打组）
+    再按原契约抛 TimeoutExpired——载荷与 subprocess.run 逐位一致，正常
     完成返回 CompletedProcess 形态不变。接缝面仍是 subprocess.run。"""
     token = _g6_begin(argv)
     launched = False
     try:
         try:
             timeout = kwargs.get("timeout")
-            _disclose_mem_cap_once()
             _disclose_pdeathsig_once()
             r = _run_godot_process(argv, kwargs, timeout)
             launched = True
@@ -700,7 +619,6 @@ def run_godot(argv: list, *, timeout: float, cwd: str | None = None,
     token = _g6_begin(argv)
     launched = False
     try:
-        _disclose_mem_cap_once()
         r = _run_godot_process(
             argv, {"capture_output": True, "text": True,
                    "cwd": cwd, "env": env}, timeout)
@@ -732,14 +650,13 @@ def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
     pid_reader = None
     if os.name == "posix":
         worker_kwargs["start_new_session"] = True
-        pre = _engine_spawn_preexec(_effective_mem_cap_bytes())
+        pre = _engine_spawn_preexec()
         if pre is not None:
             worker_kwargs["preexec_fn"], pid_reader = pre
     try:
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=stdout_fh,
                                 stderr=subprocess.STDOUT, text=True,
                                 **worker_kwargs)
-        _disclose_mem_cap_once()
         _disclose_pdeathsig_once()
     except BaseException:
         _g6_end(token, False)
@@ -747,6 +664,36 @@ def spawn_resident_worker(argv: list, *, cwd: str, env: dict,
     finally:
         if pid_reader is not None:
             pid_reader()  # 读尽并双关 pid 侧管道（worker 持 proc 句柄回收）
+    _g6_end(token, True)
+    return proc
+
+
+def spawn_worker_engine(argv: list, *, cwd, env) -> subprocess.Popen:
+    """Gherkin 常驻 worker 引擎的拉起原语（SEE-1720 H-5/H-6）。
+
+    与 spawn_godot / spawn_resident_worker 同一套进程形态：独立进程组
+    （shutdown 的 killpg 打到 worker 自己的组，不再误伤调用方 CLI）、
+    PR_SET_PDEATHSIG（gqt 死则引擎随亡）。通道形态 = stdin/stdout 双
+    PIPE + text（verdict 行往返），与迁出前的裸 Popen 逐字节一致；
+    Popen 异常原样上抛。内存上限已按 Owner 2026-12-09 09:05 裁决撤销。"""
+    worker_kwargs: dict = {"stdin": subprocess.PIPE,
+                           "stdout": subprocess.PIPE, "text": True}
+    pid_reader = None
+    if os.name == "posix":
+        worker_kwargs["start_new_session"] = True
+        pre = _engine_spawn_preexec()
+        if pre is not None:
+            worker_kwargs["preexec_fn"], pid_reader = pre
+    token = _g6_begin(argv)
+    try:
+        proc = subprocess.Popen(argv, cwd=cwd, env=env, **worker_kwargs)
+        _disclose_pdeathsig_once()
+    except BaseException:
+        _g6_end(token, False)
+        raise
+    finally:
+        if pid_reader is not None:
+            pid_reader()
     _g6_end(token, True)
     return proc
 

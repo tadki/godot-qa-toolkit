@@ -516,15 +516,36 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
         return out
 
     monkeypatch.setattr(
-        "godot_qa_toolkit.coverage.runner.run_coverage", fake_run_coverage
+        "godot_qa_toolkit.coverage.runner.run_coverage",
+        fake_run_coverage
     )
+    # SEE-1717 §SPEC-023 改钉：动态面默认单次装载闭包——不再逐文件
+    # （文件 × 测试面）各跑一轮 run_coverage（基点三连测）。
+    (root / ".qa-cache").mkdir(parents=True, exist_ok=True)
+    (root / ".qa-cache" / "attribution-map.json").write_text(
+        json.dumps({
+            "schema_version": "test-attribution/7",
+            "arms": {"gut_full": {"line_to_tests": {
+                "good.gd": {
+                    "4": ["res://tests/unit/test_a.gd::t1"],
+                    "5": ["res://tests/unit/test_a.gd::t1",
+                          "res://tests/integration/test_b.gd::t2"],
+                    "7": ["res://tests/integration/test_b.gd::t2"],
+                },
+            }}},
+        }), encoding="utf-8")
     report = shadow_mod.run_shadow_from_paths(
         paths=[good], project_root=str(root), skip_measure=False
     )
-    # core + full + one same-recipe re-run = exactly three GUT rounds per file
-    assert len(calls) == 3
+    # 单次装载：run_coverage 零调用；覆盖行集来自地图一次扫描。
+    assert calls == []
     assert report["performance"]["extra_gut_rounds"] == 0
     assert report["records"]
+    rec = report["records"][0]
+    core_full = report["core_full"][0]
+    assert core_full["full_covered_lines"] == 3, "行集来自单次地图扫描"
+    assert core_full["core_covered_lines"] == 2, "unit 面交集过滤"
+    assert rec.get("covered") is not None or report["records"]
 
 
 @pytest.mark.skipif(not KOL_ROOT, reason="KOL_ROOT not set")

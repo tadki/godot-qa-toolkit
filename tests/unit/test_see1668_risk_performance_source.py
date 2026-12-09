@@ -52,17 +52,17 @@ class TestHelpTextSourceSaysRiskReport:
 class TestValidationMessagesSayRiskReport:
     def test_non_object_rejection_names_risk_report(self):
         """合法 JSON 非对象输入的具名拒绝：来源说法指向 measure risk 报告。"""
-        with pytest_message("measure risk"):
+        with assert_rejection_message("measure risk"):
             _validate(["not", "an", "object"])
 
     def test_complexity_type_rejection_names_risk_report(self):
         """complexity 形态不符的具名拒绝：来源说法指向 measure risk 报告。"""
-        with pytest_message("measure risk"):
+        with assert_rejection_message("measure risk"):
             _validate({"complexity": [1, 2, 3]})
 
     def test_coverage_type_rejection_names_risk_report(self):
         """coverage 形态不符的具名拒绝：来源说法指向 measure risk 报告。"""
-        with pytest_message("measure risk"):
+        with assert_rejection_message("measure risk"):
             _validate({"coverage": {"rows": True}})
 
 
@@ -72,7 +72,7 @@ def _validate(perf_in):
     validate_performance_input(perf_in)
 
 
-def pytest_message(fragment: str):
+def assert_rejection_message(fragment: str):
     """捕获 PerformanceInputError 并断言消息含 fragment 的上下文管理器。"""
     import contextlib
     import re as _re

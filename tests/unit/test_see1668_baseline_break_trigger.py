@@ -112,3 +112,94 @@ class TestCliConfigSingleSource:
         flag, trigger = _baseline_break_config(args)
         assert flag is False
         assert trigger == "--break-on-baseline-failure"
+
+
+class TestSerialFinishThreading:
+    """HB-1（SEE-1668，硬化登记项）：差分后零执行的串行收尾路径
+    （`_plan_file_chunks` → `_plan_serial_finish` → `run_mutation`）也要
+    拿到用户实际给出的触发旗标名——SEE-1660 原 #8 移除模块级全局后，该
+    路径缺省回退到 `DEFAULT_BASELINE_DIRTY_TRIGGER`，与 `--fail-on-red-
+    baseline` 的中止文案不同文。修前：该路径收到缺省名（红）；修后：
+    收到 `--fail-on-red-baseline`（绿）。零执行路径走 budget=0，零引擎。
+    """
+
+    SRC = ("func add(a, b):\n"
+           "\treturn a + b\n"
+           "\n"
+           "func sub(a, b):\n"
+           "\treturn a - b\n")
+
+    def _drive_serial_finish(self, tmp_path, monkeypatch, trigger_name):
+        from godot_qa_toolkit.mutation import executor as ex_mod
+        from godot_qa_toolkit.mutation import planning as planning_mod
+
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        target = proj / "calc.gd"
+        target.write_text(self.SRC)
+
+        captured = {}
+
+        def fake_run_mutation(f, project_root, **kwargs):
+            captured.update(kwargs)
+            return {"tool": "mutation", "ok": True, "summary": {},
+                    "failures": []}
+
+        monkeypatch.setattr(ex_mod, "run_mutation", fake_run_mutation)
+        # 差分后零执行（全 reused）：budget 用正值过 no_sites 门，
+        # budget_on_retry 缝桩返回空执行面——串行收尾路径的真实触发条件。
+        monkeypatch.setattr(ex_mod, "budget_on_retry", lambda pool, b: ([], []))
+        chunks, ctx, settled = planning_mod._plan_file_chunks(
+            str(target), str(proj), 10, 60, None, 1,
+            None, None, None, False, False, {}, None, run_id="r",
+            identity=None, worker_channel=None, clock=None,
+            auto_selection=None, select_mode="full",
+            break_on_baseline_failure=True,
+            baseline_break_trigger=trigger_name, kill_bail=None)
+        return captured, chunks, ctx, settled
+
+    def test_serial_finish_receives_explicit_trigger_name(
+            self, tmp_path, monkeypatch):
+        """HB-1 判据：零执行串行收尾把 `--fail-on-red-baseline` 原名穿到
+        run_mutation，不再回退缺省旗标名（修前红：收到的是
+        `--break-on-baseline-failure`）。"""
+        captured, chunks, ctx, settled = self._drive_serial_finish(
+            tmp_path, monkeypatch, "--fail-on-red-baseline")
+        assert captured.get("break_on_baseline_failure") is True
+        assert captured.get("baseline_break_trigger") == \
+            "--fail-on-red-baseline"
+        assert settled is not None
+        assert settled["summary"]["jobs"] == 1
+        assert chunks == []
+
+    def test_serial_finish_default_name_unchanged_without_explicit(
+            self, tmp_path, monkeypatch):
+        """缺省调用（不传触发名）：保持既有行为逐字不变——run_mutation
+        收到缺省名 `--break-on-baseline-failure`（参数缺省值语义）。"""
+        from godot_qa_toolkit.mutation import executor as ex_mod
+        from godot_qa_toolkit.mutation import planning as planning_mod
+
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        target = proj / "calc.gd"
+        target.write_text(self.SRC)
+
+        captured = {}
+
+        def fake_run_mutation(f, project_root, **kwargs):
+            captured.update(kwargs)
+            return {"tool": "mutation", "ok": True, "summary": {},
+                    "failures": []}
+
+        monkeypatch.setattr(ex_mod, "run_mutation", fake_run_mutation)
+        monkeypatch.setattr(ex_mod, "budget_on_retry", lambda pool, b: ([], []))
+        chunks, ctx, settled = planning_mod._plan_file_chunks(
+            str(target), str(proj), 10, 60, None, 1,
+            None, None, None, False, False, {}, None, run_id="r",
+            identity=None, worker_channel=None, clock=None,
+            auto_selection=None, select_mode="full",
+            break_on_baseline_failure=True, kill_bail=None)
+        assert captured.get("baseline_break_trigger") == \
+            "--break-on-baseline-failure"

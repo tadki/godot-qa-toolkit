@@ -827,6 +827,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
             identity=identity, worker_channel=worker_channel, clock=clock,
             auto_selection=selection_meta, select_mode=select_mode,
             break_on_baseline_failure=break_on_baseline_failure,
+            baseline_break_trigger=baseline_break_trigger,
             kill_bail=kill_bail)
         chunks.extend(file_chunks)
         if file_ctx is not None:

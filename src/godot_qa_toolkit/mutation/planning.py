@@ -22,7 +22,8 @@ from .diffengine import plan_diff
 from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .coverlink import MAP_PATH_UNRESOLVED, apply_coverage_prefilter
-from .runner import _resolve_auto_glob, _res_path_of
+from .runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
+                     _res_path_of)
 from .coverlink import selection_map_path
 
 
@@ -155,10 +156,14 @@ def _plan_serial_finish(f, project_root, budget, timeout_s, glob,
                         run_id, reuse_coverage, identity, worker_channel,
                         select_mode, selection_meta,
                         break_on_baseline_failure: bool = False,
-                        kill_bail: bool | None = None):
+                        kill_bail: bool | None = None,
+                        baseline_break_trigger: str =
+                        DEFAULT_BASELINE_DIRTY_TRIGGER):
     """差分后零执行（全 reused / budget=0）：串行路径收尾（零 mutant
     GUT + 1 baseline 锚）。父层已预跑的共享 baseline 快照必须注入
-    （SEE-1420 QA 实证：不注入则 run_mutation「永远实测」再跑一轮）。"""
+    （SEE-1420 QA 实证：不注入则 run_mutation「永远实测」再跑一轮）。
+    HB-1（SEE-1668）：显式透传实际触发旗标名（SEE-1660 原 #8 移除模块级
+    全局后，本路径不得回退缺省名）；缺省值与旧行为逐字一致。"""
     r = _x("run_mutation")(
         f, project_root, budget=budget,
         timeout_s=timeout_s, tests_glob=glob,
@@ -173,6 +178,7 @@ def _plan_serial_finish(f, project_root, budget, timeout_s, glob,
         worker_channel=worker_channel,
         select_mode=select_mode,
         break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
     r["summary"].setdefault("jobs", 1)
     from .testscan import selection_disclosure
@@ -326,8 +332,11 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                       auto_selection: dict | None = None,
                       select_mode: str = "full",
                       break_on_baseline_failure: bool = False,
+                      baseline_break_trigger: str =
+                      DEFAULT_BASELINE_DIRTY_TRIGGER,
                       kill_bail: bool | None = None):
-    """单文件规划（收集→差分→prefilter→budget→分片）。"""
+    """单文件规划（收集→差分→prefilter→budget→分片）。
+    HB-1（SEE-1668）：触发旗标名随零执行串行收尾路径透传（不回退缺省）。"""
     clock = clock or StageClock()
     src, collected, raw_total, settled = _plan_collect(f)
     if settled is not None:
@@ -350,7 +359,8 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
             f, project_root, budget, timeout_s, glob, binary_kind,
             timeout_factor, mutate_all, baseline, run_id, reuse_coverage,
             identity, worker_channel, select_mode, selection_meta,
-            break_on_baseline_failure, kill_bail)
+            break_on_baseline_failure, kill_bail,
+            baseline_break_trigger=baseline_break_trigger)
     if baseline is None:
         return _plan_serial_fallback(
             f, project_root, budget, timeout_s, glob, binary_kind,

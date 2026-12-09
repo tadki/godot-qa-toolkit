@@ -31,7 +31,7 @@ from .probe_templates import (
     _patch_autoload,
 )
 from .recipe import verify_recipe
-from .shadowio import _run_one_gut
+from .shadowio import _run_one_gut, leg_cap_status
 
 
 def _safe_log_label(label: str) -> str:
@@ -143,7 +143,9 @@ def _diagnose_baseline_leg(root: Path, gut_args: list[str],
     wall = time.monotonic() - t0
     out = (r.stdout or "") + "\n" + (r.stderr or "")
     _write_leg_log(progress_out, key, "baseline", out)
+    # SEE-1720 M-2②：被上限拦下的基线腿具名（rc≠0 已 fail-closed）
     return {"wall_s": round(wall, 3), "rc": r.returncode,
+            "gqt_status": leg_cap_status(r),
             "tests": _parse_gut_summary(out)}
 
 
@@ -234,6 +236,9 @@ def _diagnose_run_flags_leg(root: Path, gut_args: list[str],
             timed_out = True
             wall = time.monotonic() - t0
             out = str(e) + "\n" + _cause_tail(getattr(e, "__cause__", None))
+        cap = leg_cap_status(r)
+        if cap:
+            out = f"[{cap}] resource cap (named, not counted)\n" + out
     finally:
         for abs_path, original in started["files"].items():
             Path(abs_path).write_text(original, encoding="utf-8")

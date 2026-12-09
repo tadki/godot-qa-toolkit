@@ -17,6 +17,7 @@ from pathlib import Path
 from . import prepcache
 from .instrument import _instrument_pair
 from .orchestrator import _run_one_gut
+from .shadowio import leg_cap_status as _leg_cap_status
 from .probe_templates import (
     _ATTR_CTX_GD,
     _ATTR_CTX_RELPATH,
@@ -138,8 +139,12 @@ def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
     try:
         r, _w = _run_one_gut(root, argv_gut, timeout_s,
                              env=env, gate_root=root)
-        return _execution_record(
+        rec = _execution_record(
             name, r.returncode, (r.stdout or "") + "\n" + (r.stderr or ""))
+        cap = _leg_cap_status(r)
+        if cap:
+            rec["gqt_status"] = cap   # SEE-1720 M-2②：具名上限状态
+        return rec
     except GutTimeoutError as e:
         return {"script": name, "rc": None, "out": "", "error": str(e),
                 "error_kind": "timeout"}
@@ -171,7 +176,7 @@ def _increment_backup_stage(root: Path, started_files: "dict[str, str]",
         (backup_dir / "started.json").write_text(
             _json.dumps(record, ensure_ascii=False), encoding="utf-8")
     except BaseException:
-        from .shadowio import force_rmtree
+        from .shadowio import force_rmtree, leg_cap_status as _leg_cap_status
 
         force_rmtree(backup_dir, "increment backup")
         raise
@@ -356,6 +361,9 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
         r, _w = _run_one_gut(root, argv, timeout_s, env=env,
                              gate_root=root)
         full_out = (r.stdout or "") + "\n" + (r.stderr or "")
+        _cap = _leg_cap_status(r)
+        if _cap:
+            full_out += f"\n[{_cap}] resource cap (named, not counted)"
         # C3-R24（N2）：失败名在截断之前从完整输出提取——截断尾部可能
         # 把失败名切掉，判定将因失败名缺失退到 N6 保守整键红（C3-R27/D3：
         # 判定证据是同命名空间的 failing_tests）。
@@ -368,6 +376,7 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
             executed_script_headers,
         )
         executions.append({"shard": gen_res, "rc": r.returncode,
+                           "gqt_status": _leg_cap_status(r),
                            "out": full_out[-4000:],
                            "failing_tests": sorted(
                                _parse_failing_tests(full_out)),
@@ -558,12 +567,15 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
             r, _w = _run_one_gut(root, argv_gut, timeout_s, env=env,
                                  gate_root=root)
             full_out = (r.stdout or "") + "\n" + (r.stderr or "")
+            _cap = _leg_cap_status(r)
             # §SPEC-056（L-AA）：执行证据随对照账保存——「对照判绿必须
             # 确实执行了该脚本」，零执行的 rc=0 由调用方保持红。
             out[name] = {"rc": r.returncode,
                          "failing": sorted(_parse_failing_tests(full_out)),
                          "executed": sorted(executed_script_headers(full_out)),
-                         "error": None}
+                         "gqt_status": _cap,
+                         "error": (f"[{_cap}] resource cap (named, "
+                                   f"not counted)" if _cap else None)}
         except Exception as e:  # noqa: BLE001 — 对照跑不出来 → 具名披露
             out[name] = {"rc": None, "failing": [], "error": str(e)}
         finally:

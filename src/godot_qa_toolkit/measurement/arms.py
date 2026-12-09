@@ -63,6 +63,7 @@ from .shadowio import (
     _cleanup_shadow,
     _prepare_shadow,
     _shard_groups,
+    leg_cap_status,
 )
 
 def _orch(name: str):
@@ -1299,8 +1300,12 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
                                  gate_root=root)
             out = (r.stdout or "") + "\n" + (r.stderr or "")
             pairs = _parse_failing_pairs(out)
+            _cap = leg_cap_status(r)
             executions.append({"key": key, "rc": r.returncode,
-                               "pairs": len(pairs), "error": None})
+                               "pairs": len(pairs),
+                               "error": (f"[{_cap}] resource cap (named, "
+                                         f"not counted)" if _cap else None),
+                               "gqt_status": _cap})
             if r.returncode == 0:
                 green.add(key)
             elif pairs:

@@ -27,6 +27,19 @@ def _raw_project_path(root: str) -> str:
     return root
 
 
+RESOURCE_CAP_STATUSES = ("mem_capped", "gate_wait_timeout")
+
+
+def leg_cap_status(r) -> "str | None":
+    """SEE-1720 M-2 余量②：引擎腿的具名上限状态（无则 None）。
+
+    全部 measure 引擎腿经 ``_run_one_gut`` 的 ``CompletedProcess.gqt_status``
+    透传；消费点用它把「被上限拦下」与一般失败区分开（fail-closed 不变，
+    输出里多一条具名原因）。"""
+    status = getattr(r, "gqt_status", None)
+    return status if status in RESOURCE_CAP_STATUSES else None
+
+
 def _run_one_gut(project_root: Path, gut_args: list[str],
                  timeout_s: int,
                  env: dict | None = None,

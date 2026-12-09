@@ -97,26 +97,24 @@ class TestFreshGraphDryRunDisclosure:
 class TestNotRequestedZeroBaseline:
     def test_without_flag_not_checked_no_baseline_leg(self, tmp_path,
                                                       monkeypatch):
-        """不带 --check-baseline：仍是零基线运行——请求判定为 False 时
-        not_checked 先于任何基线探测返回，探测体不被调用。"""
+        """不带 --check-baseline：仍是零基线运行——请求门由产品代码判定，
+        替身只打在更底层的探测体（`_acquire_lazy_baseline`）上：未请求
+        时 not_checked 且探测体零调用（CR-6：不测替身自己重写的请求
+        判定）。"""
         proj, target = _write_project(tmp_path)
         probe_calls = []
 
-        def probe_body(root, timeout_s):
+        def sentinel(root, face_args, timeout_s):
             probe_calls.append(1)
-            return dict(_FAKE_GREEN)
+            return set(), {}
 
-        def patched(root, timeout_s):
-            if not mrunner._check_baseline_requested():
-                return {"status": "not_checked",
-                        "reason": "check_baseline_not_requested"}
-            return probe_body(root, timeout_s)
-
-        monkeypatch.setattr(mrunner, "_baseline_health_precondition", patched)
+        monkeypatch.setattr(
+            "godot_qa_toolkit.measurement.orchestrator._acquire_lazy_baseline",
+            sentinel)
         monkeypatch.delenv("GQT_MUTATION_CHECK_BASELINE", raising=False)
-        r2 = mrunner.run_mutation(str(target), str(proj), budget=5,
-                                  dry_run=True)
-        s = r2["summary"]
+        r = mrunner.run_mutation(str(target), str(proj), budget=5,
+                                 dry_run=True)
+        s = r["summary"]
         assert s["static_preconditions"]["baseline_health"] == {
             "status": "not_checked",
             "reason": "check_baseline_not_requested"}

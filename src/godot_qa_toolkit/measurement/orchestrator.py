@@ -926,6 +926,13 @@ def _acquire_lazy_baseline(project_root: Path, gut_args: list[str],
     t0 = time.monotonic()
     r, _w = _run_one_gut(project_root, list(gut_args), timeout_s)
     out = (r.stdout or "") + "\n" + (r.stderr or "")
+    # SEE-1720 M-2②：被上限拦下的懒基线腿具名失败（不计通过）
+    from .shadowio import leg_cap_status
+    cap = leg_cap_status(r)
+    if cap:
+        raise MeasurementError(
+            f"{cap}: lazy baseline GUT run hit a gqt resource cap "
+            f"(named, not counted)")
     if _looks_like_godot_launch_failure(out) or (
             "Run Summary" not in out and "[Failed]" not in out
             and "[Passed]" not in out):

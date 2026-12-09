@@ -136,12 +136,13 @@ def check_install(cwd: Path | None = None) -> tuple[bool, dict]:
     if env_root:
         cand = Path(env_root)
         if not cand.is_dir():
-            # 形态②（A-193）：指向不存在的路径 → exit 0 与 skipped 不变，
-            # reason 具名环境变量与它指向的路径。
+            # 形态②（A-193 / CR-5）：指向不存在的路径或已存在的普通文件
+            # → exit 0 与 skipped 不变，reason 具名环境变量与它指向的
+            # 路径（文案覆盖两种形态，不得把存在的文件说成不存在）。
             return True, {
                 "status": "skipped",
                 "reason": f"{_TOOLKIT_ROOT_ENV} points to a non-existent "
-                          f"path: {env_root}",
+                          f"path or a non-directory: {env_root}",
                 "fix_hint": f"set {_TOOLKIT_ROOT_ENV} to an existing gqt "
                             "checkout root, or unset it to fall back to "
                             "cwd discovery",

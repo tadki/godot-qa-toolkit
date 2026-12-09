@@ -146,7 +146,8 @@ class TestOtherFormsUnchanged:
         assert detail["status"] == "not_installed"
 
     def test_env_to_existing_file_still_skipped(self, tmp_path, monkeypatch):
-        """环境变量指向普通文件：仍降级 skipped（既有用例语义保持）。"""
+        """环境变量指向普通文件：仍降级 skipped（既有用例语义保持）；
+        reason 覆盖「非目录」形态（CR-5：不得把存在的文件说成不存在）。"""
         env_file = tmp_path / "a-file"
         env_file.write_text("x")
         monkeypatch.setenv("GQT_TOOLKIT_ROOT", str(env_file))
@@ -155,6 +156,8 @@ class TestOtherFormsUnchanged:
         ok, detail = check_install(cwd=tmp_path)
         assert ok is True
         assert detail["status"] == "skipped"
+        assert "non-existent path or a non-directory" in detail["reason"]
+        assert str(env_file) in detail["reason"]
 
 
 class TestCliEndToEnd:

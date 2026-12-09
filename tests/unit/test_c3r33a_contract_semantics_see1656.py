@@ -459,7 +459,8 @@ def test_spec049_o1_unreadable_map_rebuilds_as_create(tmp_path,
     map_file.write_text("{not json", encoding="utf-8")
     calls = {"build": 0}
 
-    def _fake_build_missing(root, files, timeout_s, *, reason=None):
+    def _fake_build_missing(root, files, timeout_s, *, reason=None,
+                            **kwargs):
         calls["build"] += 1
         calls["reason"] = reason
         _write_map(proj, doc)

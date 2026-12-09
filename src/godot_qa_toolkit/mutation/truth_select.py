@@ -475,8 +475,13 @@ def _ensure_targets_exact(files: "list[str]") -> "list[str]":
 
 def _ensure_generate(root: str, out: str, files: list[str],
                      timeout_s: int | None, action: str,
-                     rebuild_reason: str | None, t0: float) -> str:
-    """`measure run --test-attribution` 一次（原子写）；台账披露。"""
+                     rebuild_reason: str | None, t0: float,
+                     renew_deadline: "float | None" = None,
+                     renew_budget_s: "int | float | None" = None,
+                     renew_budget_source: str = "") -> str:
+    """`measure run --test-attribution` 一次（原子写）；台账披露。
+    SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段的逐文件
+    边界（Owner 2-b）；未传时行为与改前一致。"""
     from ..measurement.orchestrator import run_measurement
     from ..measurement.recipe import build_recipe
     from ..projectroot import ensure_import_cache
@@ -508,6 +513,8 @@ def _ensure_generate(root: str, out: str, files: list[str],
             root, targets, recipe, test_attribution=True,
             attribution_out=tmp,
             intolerant_config=it_cfg,
+            renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+            renew_budget_source=renew_budget_source,
             **({"timeout_s": int(timeout_s)}
                if timeout_s is not None else {}))
         doc = load_map(tmp)
@@ -562,7 +569,10 @@ def _ensure_map_dir_self_ignored(map_path_str: str) -> None:
 
 def ensure_map(project_root: str | Path, files: list[str],
                timeout_s: int | None = None, *,
-               force: bool = False) -> str | None:
+               force: bool = False,
+               renew_deadline: "float | None" = None,
+               renew_budget_s: "int | float | None" = None,
+               renew_budget_source: str = "") -> str | None:
     """map 建图/重建阶梯的内部入口（§SPEC-029：每个项目唯一一份 map，
     不设显式只读例外——过期同样原地重建，原子写 + `<map>.lock` 串行化）。
     新鲜度判定与"要不要刷"的决策已单点收口 map 契约 `status`/`refresh`
@@ -571,15 +581,25 @@ def ensure_map(project_root: str | Path, files: list[str],
     开关）。
 
     force=True = 续新全量重建——**不删旧 map**，直接原子替换目标路径
-    （失败路径旧 map 字节不变）。"""
+    （失败路径旧 map 字节不变）。
+    SEE-1668 §SPEC-003（Owner 2-b）：renew_deadline 三元组透传到插桩
+    制备段的逐文件预算边界；未传（mutation 等其它调用方）时行为与改前
+    一致。"""
     root = str(Path(project_root).resolve())
     if mode() == "off":
         return map_path(root)
-    return _ensure_map_locked(root, files, timeout_s, force)
+    return _ensure_map_locked(root, files, timeout_s, force,
+                              renew_deadline=renew_deadline,
+                              renew_budget_s=renew_budget_s,
+                              renew_budget_source=renew_budget_source)
 
 
-def _ensure_map_locked(root, files, timeout_s, force):
+def _ensure_map_locked(root, files, timeout_s, force,
+                       renew_deadline=None, renew_budget_s=None,
+                       renew_budget_source=""):
     """ensure_map 主体（定案 20：项目唯一一份 map 在默认位置）。"""
+    from .map_contract import MapContractError
+
     existing, rebuild_reason = (None, "forced_rebuild") if force else \
         _default_map_reuse(map_path(root))
     if existing and not force:
@@ -607,9 +627,19 @@ def _ensure_map_locked(root, files, timeout_s, force):
         action = "rebuild" if rebuild_reason else "generate"
         try:
             out = _ensure_generate(root, out, files, timeout_s, action,
-                                   rebuild_reason, t0)
+                                   rebuild_reason, t0,
+                                   renew_deadline=renew_deadline,
+                                   renew_budget_s=renew_budget_s,
+                                   renew_budget_source=renew_budget_source)
             return out
         except MutationSelectionError as e:
+            _record({"action": action, "ok": False, "error": str(e),
+                     "wall_s": round(time.monotonic() - t0, 3)})
+            raise
+        except MapContractError as e:
+            # SEE-1668 §SPEC-003（Owner 2-b）：插桩制备段预算耗尽的具名
+            # 失败直通——CLI 层出同型具名超时信封；生成台账保留，旧图
+            # 字节不变（未装填构造性成立）。
             _record({"action": action, "ok": False, "error": str(e),
                      "wall_s": round(time.monotonic() - t0, 3)})
             raise

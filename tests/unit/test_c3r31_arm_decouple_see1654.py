@@ -71,10 +71,11 @@ def _ladder(monkeypatch: pytest.MonkeyPatch, proj: Path, doc: dict,
 
     calls: dict = {"full": 0, "increment": 0, "increment_kwargs": {}}
 
-    def fake_full(root, files_, path, timeout_s):
+    def fake_full(root, files_, path, timeout_s, **kwargs):
         calls["full"] += 1
 
-    def fake_inc(doc_, root, path, changed, timeout_s, plan=None):
+    def fake_inc(doc_, root, path, changed, timeout_s, plan=None,
+                 **kwargs):
         calls["increment"] += 1
         feature = getattr(plan, "feature", None)
         calls["increment_kwargs"] = {"changed": list(changed),

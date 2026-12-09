@@ -401,7 +401,10 @@ def refresh(project_root: str, files: "list[str] | None" = None,
 
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
                     changed: "list[str]", drift: "list[str]",
-                    timeout_s: int) -> None:
+                    timeout_s: int, *,
+                    renew_deadline: "float | None" = None,
+                    renew_budget_s: "int | float | None" = None,
+                    renew_budget_source: str = "") -> None:
     """续新阶梯（C3-R32/决策表定稿）：预言 = 计划（`_build_plan`——与
     status 同一来源），动作 = 按二维计划分派执行器（腿不再决策）：
 
@@ -411,7 +414,9 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
     - 其余（GUT 侧回退 face=content、增量、继承、feature 臂级）→
       `_prepare_increment_renewal(..., plan=plan)`——增量管线按计划
       执行 GUT 臂与 feature 臂各自的动作
-    （规则表末条为新鲜——阶梯只在 stale 时进入，表是全函数，无兜底。）"""
+    （规则表末条为新鲜——阶梯只在 stale 时进入，表是全函数，无兜底。）
+    SEE-1668 §SPEC-003（Owner 2-b）：renew_deadline 三元组透传到插桩
+    制备段的逐文件预算边界；未传时行为与改前一致。"""
     from .verdict_source import (
         _prepare_build_missing,
         _prepare_full_rebuild,
@@ -420,7 +425,10 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
 
     plan = _build_plan(root, doc, files)
     if not plan.present:
-        _prepare_build_missing(root, files, timeout_s)
+        _prepare_build_missing(root, files, timeout_s,
+                               renew_deadline=renew_deadline,
+                               renew_budget_s=renew_budget_s,
+                               renew_budget_source=renew_budget_source)
         return
     if plan.would_refresh == "error":
         # §SPEC-046d：真·归不了类的变更 → 具名失败（零 Godot 进程、
@@ -429,10 +437,16 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
             f"refresh refused (unclassifiable changed paths, "
             f"§SPEC-046d): {plan.reason}")
     if plan.face == "universe":
-        _prepare_full_rebuild(root, files, path, timeout_s)
+        _prepare_full_rebuild(root, files, path, timeout_s,
+                              renew_deadline=renew_deadline,
+                              renew_budget_s=renew_budget_s,
+                              renew_budget_source=renew_budget_source)
         return
     _prepare_increment_renewal(doc, root, path, sorted(changed), timeout_s,
-                               plan=plan)
+                               plan=plan,
+                               renew_deadline=renew_deadline,
+                               renew_budget_s=renew_budget_s,
+                               renew_budget_source=renew_budget_source)
 
 
 def _refresh_locked(root: str, files: "list[str]",
@@ -502,7 +516,10 @@ def _refresh_locked(root: str, files: "list[str]",
             effective_timeout = min(timeout_s, max(remaining, 1e-6))
             effective_timeout_s = round(effective_timeout, 6)
         if not path or not Path(path).is_file():
-            _prepare_build_missing(root, files, effective_timeout)
+            _prepare_build_missing(root, files, effective_timeout,
+                                   renew_deadline=deadline,
+                                   renew_budget_s=renew_budget_s,
+                                   renew_budget_source=renew_budget_source)
         else:
             try:
                 doc = load_map(path)
@@ -514,12 +531,18 @@ def _refresh_locked(root: str, files: "list[str]",
                 # L-Q：stderr 写明实际原因（不可装载），不误报缺失。
                 _prepare_build_missing(
                     root, files, effective_timeout,
-                    reason=f"attribution map unreadable ({e}) — rebuilding")
+                    reason=f"attribution map unreadable ({e}) — rebuilding",
+                    renew_deadline=deadline,
+                    renew_budget_s=renew_budget_s,
+                    renew_budget_source=renew_budget_source)
             else:
                 changed, drift, _pristine_ok = _prepare_drift_state(
                     doc, root, files)
                 _renewal_ladder(doc, root, path, files, changed, drift,
-                                effective_timeout)
+                                effective_timeout,
+                                renew_deadline=deadline,
+                                renew_budget_s=renew_budget_s,
+                                renew_budget_source=renew_budget_source)
         renewal_meta = ({"budget_s": renew_budget_s,
                          "source": renew_budget_source,
                          "effective_timeout_s":

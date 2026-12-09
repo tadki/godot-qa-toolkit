@@ -136,7 +136,7 @@ def test_renew_budget_clamps_stage_and_never_flips_success(
 
     seen = {}
 
-    def _slow_build(root_, files, timeout_s, reason=None):
+    def _slow_build(root_, files, timeout_s, reason=None, **kwargs):
         seen["timeout_s"] = timeout_s
         time.sleep(0.3)
         return None

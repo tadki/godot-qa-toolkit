@@ -27,7 +27,9 @@ def _raw_project_path(root: str) -> str:
     return root
 
 
-RESOURCE_CAP_STATUSES = ("mem_capped", "gate_wait_timeout")
+# SEE-1720 M-2 余量②（Owner 2026-12-09 09:05 裁决后缩减）：
+# 内存上限撤除，仅等槽超限仍在具名上报。
+RESOURCE_CAP_STATUSES = ("gate_wait_timeout",)
 
 
 def leg_cap_status(r) -> "str | None":
@@ -85,7 +87,7 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
     r = subprocess.CompletedProcess(argv, result.rc, stdout=result.stdout,
                                     stderr=result.stderr)
     # SEE-1720 M-2：具名状态透传——消费方只取 rc/stdout/stderr 不受影响，
-    # 新消费方可经 r.gqt_status 具名（mem_capped/gate_wait_timeout 等）。
+    # 新消费方可经 r.gqt_status 具名（gate_wait_timeout）。
     r.gqt_status = result.status
     return r, time.monotonic() - t0
 

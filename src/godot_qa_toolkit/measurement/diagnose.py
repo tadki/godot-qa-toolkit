@@ -233,7 +233,10 @@ def _diagnose_run_flags_leg(root: Path, gut_args: list[str],
             rc = r.returncode
             out = (r.stdout or "") + "\n" + (r.stderr or "")
         except MeasurementError as e:
+            # SEE-1720 H-7：异常路径 r 置缺——cap 归因读 None 安全，
+            # stage 腿恢复 master 契约（timed_out=True 不上抛）
             timed_out = True
+            r = None
             wall = time.monotonic() - t0
             out = str(e) + "\n" + _cause_tail(getattr(e, "__cause__", None))
         cap = leg_cap_status(r)

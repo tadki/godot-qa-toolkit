@@ -68,15 +68,6 @@ def _looks_like_godot_launch_failure(output: str) -> bool:
     return _GUT_RUN_EVIDENCE.search(output) is None
 
 
-def _looks_like_alloc_failure(output: str) -> bool:
-    """引擎分配失败死亡特征（SEE-1720 §SPEC-002/003）：RLIMIT_DATA 下的
-    确定性签名——12-09 受控复现实证：上限内失控引擎以此签名 SIGABRT
-    （``Parameter "mem" is null`` @ ``alloc_static``）。两处特征同时
-    在场才算，单处不算（降低背景噪声误具名的方向）。"""
-    text = output or ""
-    return 'Parameter "mem" is null' in text and "alloc_static" in text
-
-
 def parse_failures_with_scripts(gut_output: str) -> set[tuple[str, str]]:
     """§SPEC-P2-R1-D2：脚本限定的失败集合 {(script, test_name)}。
 
@@ -195,19 +186,3 @@ def parse_gut_totals(gut_output: str) -> dict:
     if out["tests_ran"] is not None and out["fail_count"] is None:
         out["fail_count"] = 0
     return out
-
-
-def resource_cap_status(returncode: int, output: str) -> "str | None":
-    """SEE-1720 M-2 余量：被内存上限拦下的腿的具名分类（单一出处）。
-
-    ``mem_capped`` 仅当上限激活 ∧ 信号死亡 ∧ alloc 失败双签名在场；
-    上限关闭时同一崩面返回 None（保持既有 failed 判定，不误具名）。
-    gherkin 直接 spawn 面（无 RunResult）与各消费方共用此判定。"""
-    from .engine import mem_cap_mib
-
-    if mem_cap_mib()[0] <= 0:
-        return None
-    if returncode is not None and returncode < 0 \
-            and _looks_like_alloc_failure(output):
-        return "mem_capped"
-    return None

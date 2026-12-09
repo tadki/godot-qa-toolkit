@@ -790,7 +790,7 @@ def _classify_rep_problem(rep, ident, timeout_s: int, timeout_source: str):
     # SEE-1720 M-2 余量：被上限拦下的 rep 具名归类（先于 rc 形态判定——
     # gate_wait 的 rc=None 修前会被当「正常」计数，方向最危险）
     status = rep.get("gqt_status")
-    if status in ("mem_capped", "gate_wait_timeout"):
+    if status in ("gate_wait_timeout",):
         tail = (rep.get("out") or "").strip().splitlines()[-3:]
         return "capped", {"shard": ident, "reason": status,
                           "rc": rep.get("rc"), "tail": tail}

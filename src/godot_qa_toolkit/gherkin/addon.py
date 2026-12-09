@@ -25,7 +25,6 @@ from pathlib import Path
 from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
 from ..gutexec.engine import isolated_godot_env
 from ..gutexec.engine import godot_command, spawn_godot
-from ..gutexec.parse import resource_cap_status
 
 SCHEMA_VERSION = "gqt-gherkin-addon/1"
 # 本 GQT 理解的 addon schema major 集：漂移（多/少/不同）一律拒绝——
@@ -299,11 +298,6 @@ def run_validator_preflight(project_root: str | Path,
         raise AddonError(
             f"addon validator launch failed ({type(e).__name__}): {e}") from e
     output = (r.stdout or "") + "\n" + (r.stderr or "")
-    _cap_status = resource_cap_status(r.returncode, output)
-    if r.returncode != 0 and _cap_status:
-        raise AddonError(
-            f"{_cap_status}: addon validator hit a gqt resource cap "
-            f"(named, not a pass)")
     if r.returncode != 0:
         raise AddonError(
             f"addon validator process failed (exit={r.returncode}) — a "

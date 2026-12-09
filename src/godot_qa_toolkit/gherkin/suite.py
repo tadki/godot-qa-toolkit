@@ -42,8 +42,7 @@ from .compile import compile_feature, out_dir_error
 from .run import GherkinRunError, _strip_ansi, replay_check
 from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
-from ..gutexec.parse import (_looks_like_godot_launch_failure,
-                             resource_cap_status)
+from ..gutexec.parse import _looks_like_godot_launch_failure
 from ..gutexec.engine import godot_command, spawn_godot
 
 SUITES_VERSION = "gherkin-suite/1"
@@ -356,12 +355,6 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
             f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
             f"{e.source}) on private suite dir — engine never started "
             f"(named, not a pass)") from e
-    _cap_status = resource_cap_status(r.returncode,
-                                      (r.stdout or "") + "\n" + (r.stderr or ""))
-    if _cap_status:
-        raise GherkinRunError(
-            f"{_cap_status}: engine hit a gqt resource cap on private "
-            f"suite dir (named, not a pass)")
     output = _strip_ansi((r.stdout or "") + "\n" + (r.stderr or ""))
     if _looks_like_godot_launch_failure(output):
         tail = "\n".join(output.splitlines()[-10:])

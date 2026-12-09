@@ -211,3 +211,38 @@ class TestCompileNoBootstrap:
             extra=["addons/gqt_gherkin/features/mini.feature", "--write"]))
         assert rc == 0
         assert calls == []
+
+
+class TestDirectoryPositionalForm:
+    def test_directory_positional_form_bootstraps_actual_root(self, tmp_path,
+                                                              monkeypatch):
+        """CR-2：`directory` 位置参数是「alternative project root」，引擎
+        在它里面跑——引导与门作用于它，不再恒用 --project-root（该形态下
+        全新克隆此前拿不到导入引导）。"""
+        (tmp_path / "main").mkdir()
+        (tmp_path / "alt").mkdir()
+        main = _write_project(tmp_path / "main")
+        alt = _write_project(tmp_path / "alt")  # 无 .godot（缺缓存形态）
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        calls = []
+
+        def fake_bootstrap(root, **kwargs):
+            calls.append(str(root))
+
+        monkeypatch.setattr("godot_qa_toolkit.projectroot.ensure_import_cache",
+                            fake_bootstrap)
+        engine_calls = []
+        monkeypatch.setattr("godot_qa_toolkit.gherkin.run.run_suite",
+                            lambda *a, **k: engine_calls.append(1))
+        from godot_qa_toolkit import cli
+
+        argv = ["gherkin", "run", str(alt), "--project-root", str(main),
+                "--key", "hotkey_h_toggle"]
+        rc = cli.cmd_gherkin(build_parser().parse_args(argv))
+        assert calls == [str(alt)]  # 引导作用于 directory 根
+        assert rc == 1
+        assert engine_calls == []
+        assert _LAST_EMIT is not None
+        # 门也在同一根上：失败原因指向 alt 的导入缓存缺失
+        assert "import cache" in _LAST_EMIT["summary"]["error"]
+        assert str(alt) in _LAST_EMIT["summary"]["error"]

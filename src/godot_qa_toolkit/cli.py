@@ -140,12 +140,16 @@ def _resolve_project_root_or_contract(tool: str, args: argparse.Namespace,
     return None
 
 
-def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace) -> int | None:
-    """零配置：新鲜检出缺 `.godot` 时自动导入一次（失败 fail-loud）。"""
+def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace,
+                                  root: str | None = None) -> int | None:
+    """零配置：新鲜检出缺 `.godot` 时自动导入一次（失败 fail-loud）。
+
+    `root` 缺省用 `args.project_root`；gherkin 的 `directory` 位置参数
+    形态传入实际项目根（CR-2：引导作用的根与引擎运行的根一致）。"""
     from .projectroot import ImportBootstrapError, ensure_import_cache
 
     try:
-        ensure_import_cache(args.project_root,
+        ensure_import_cache(root if root is not None else args.project_root,
                             godot_bin=getattr(args, "godot_bin", None))
     except ImportBootstrapError as e:
         return _emit({"tool": tool, "ok": False,
@@ -154,15 +158,18 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace) -> int | 
     return None
 
 
-def _gherkin_import_cache_gate(args: argparse.Namespace) -> int | None:
+def _gherkin_import_cache_gate(args: argparse.Namespace,
+                               root: str | None = None) -> int | None:
     """A-BUG-06：导入缓存不全又没走成导入引导时（GQT_AUTO_IMPORT=0 显式
     关断），失败原因指向导入缓存缺失本身——不再只有 validator 的
-    `V2: harness smoke_check red`（A-081 起点）。非 Godot 目录无此门。"""
-    from .mutation.shadow import require_import_cache
+    `V2: harness smoke_check red`（A-081 起点）。非 Godot 目录无此门。
+    `root` 缺省用 `args.project_root`（CR-2：directory 形态传实际根）。"""
+    from .mutation.shadow import SlotProvisionError, require_import_cache
 
     try:
-        require_import_cache(args.project_root)
-    except Exception as e:  # noqa: BLE001 — 缓存判据失败 = 具名预检拒绝
+        require_import_cache(
+            root if root is not None else args.project_root)
+    except SlotProvisionError as e:  # CR-4：只收缓存判据失败，不吞意外
         return _emit({"tool": "gherkin", "ok": False,
                       "summary": {"error": str(e)},
                       "failures": [{"reason": str(e)}]})
@@ -551,13 +558,18 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     # （与 mutation / coverage / measure run 同一处实现）——全新克隆缺
     # `.godot` 时先自动导入一次，失败 fail-loud；compile 不引入引擎
     # 调用，故只接这两叶。逃生门（GQT_AUTO_IMPORT=0）语义不变。
-    if args.gherkin_command in ("run", "mutate"):
-        rc = _bootstrap_import_or_contract("gherkin", args)
-        if rc is not None:
-            return rc
-        rc = _gherkin_import_cache_gate(args)
-        if rc is not None:
-            return rc
+    # CR-2（SEE-1668）：`directory` 位置参数是「alternative project
+    # root」，引擎在它里面跑——引导与门必须作用同一根，不能恒用
+    # `--project-root`（该形态下全新克隆此前拿不到导入引导）。
+    # CR-10（SEE-1668）：compile 已在入口早退，此处 gherkin_command 恒为
+    # run / mutate，恒真条件删除。
+    root_for_gate = (getattr(args, "directory", None) or args.project_root)
+    rc = _bootstrap_import_or_contract("gherkin", args, root=root_for_gate)
+    if rc is not None:
+        return rc
+    rc = _gherkin_import_cache_gate(args, root=root_for_gate)
+    if rc is not None:
+        return rc
     # §SPEC-079 B：启动校验不在入口静态拦截（无 godot CI 形态的 mocked
     # 用例不得在 mock 生效前被打回），真实拉起点的 spawn_godot 统一把
     # 内核级启动失败转 BinaryConfigError，由下方领域 JSON 出口收口。

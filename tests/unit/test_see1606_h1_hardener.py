@@ -610,7 +610,8 @@ class TestPlanChunksFlagChain:
                             lambda *a, **k: ("h", [], {}, None, None, None,
                                              None))
         monkeypatch.setattr(pl, "_plan_budget_phase",
-                            lambda *a, **k: ([], [], [], {"elapsed": 1.0}, []))
+                            lambda *a, **k: ([], [], [], {"elapsed": 1.0},
+                                             [], False))
 
         def fake_finish(*args, **kwargs):
             captured["positional"] = args

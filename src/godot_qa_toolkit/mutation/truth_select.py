@@ -306,7 +306,11 @@ def _persist_intolerance_draft(root: str, after: dict) -> "str | None":
     `.qa-cache/gqt-intolerance-draft.json` 并补自含忽略（git status 保持
     空，首次触达项目不污染）。无新增失败对返回 None。"""
     arms = after.get("arms") or {}
-    newp = ((arms.get("gut_full") or {}).get("test_failures") or {}).get(
+    if isinstance(arms, list):
+        # orchestrator 报告形（arms 为 list）：取 gut_full 臂投影。
+        arms = next((a for a in arms if isinstance(a, dict)
+                     and a.get("arm") == "gut_full"), {})
+    newp = ((arms.get("gut_full") or arms).get("test_failures") or {}).get(
         "new_pairs") or []
     if not newp:
         return None
@@ -549,9 +553,14 @@ def _ensure_generate(root: str, out: str, files: list[str],
         if gate is not None:
             # §SPEC-PREFLIGHT×PLANFIRST steer：新增失败的中断报告从
             # measurement 返回的原始臂结果提取（映射 doc 的 arms 投影
-            # 不含 test_failures）——annex 单点附加分类/草稿/选项
+            # 不含 test_failures）——annex 单点附加分类/选项。SEE-1717
+            # M-1/R-2：草稿落证据文件（可保存），消息不再内联 JSON。
             gate = _intolerance_annex(
                 gate, measurement if isinstance(measurement, dict) else {})
+            dp = (_persist_intolerance_draft(root, measurement)
+                  if isinstance(measurement, dict) else None)
+            if dp:
+                gate += f" | declaration draft: {dp}"
             raise MutationSelectionError(
                 "generated mapping has invalid arms "
                 f"({gate})")

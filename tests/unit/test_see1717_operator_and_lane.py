@@ -58,6 +58,17 @@ def test_null_equality_ordered_variants_filtered():
     assert stats.get("ror_null_order") == 2
 
 
+def test_null_inequality_ordered_variants_filtered():
+    """S-9：`x != null` 的 `<`/`>` 变体与 `==` 的大小关系变体同属必然
+    无效——null 比较只保 `==` 变体。"""
+    src = ("extends RefCounted\n\n\nfunc f(x) -> void:\n"
+           "\tif x != null:\n\t\tpass\n")
+    mutants, stats = _arith_mutants(src)
+    ne_variants = sorted(m.mutated for m in mutants if m.operator == "!=")
+    assert ne_variants == ["=="], "null 比较只保 == 变体"
+    assert stats.get("ror_null_order") == 2
+
+
 def test_lane_negatives_carry_collateral_counts():
     lam = ("extends RefCounted\n\n\nfunc host() -> void:\n"
            "\tvar cb := func() -> void:\n\t\tpass\n\tcb.call()\n"

@@ -239,6 +239,17 @@ gqt measure scope --project-root .
   Other failures return `ok=false` with `summary.mode` plus `summary.error`
   (exit `1`) and leave the old map's bytes untouched — that includes the
   `error` mode predicted for unclassifiable changes.
+- A call that actually renewed the map (any mode but `fresh`) also carries
+  `summary.renewal_budget_s` and `summary.renewal_budget_source`
+  (`parameter renew_budget_s=<s>`, `explicit env GQT_MAP_RENEW_BUDGET_S=<s>`,
+  or `derived: max(60, 4×timeout_s=<s>)`); an `already_fresh` response keeps
+  its key set unchanged. Two bounded-wait failures, both `ok=false` / exit `1`
+  with the old map's bytes untouched: the map lock was not obtained within its
+  wait cap (`map lock wait exceeded <s>s on <lock file> — another renewal
+  holds the lock …`), and the renewal budget was already spent at entry
+  (`renewal budget exceeded after stage 'preflight': budget=<s>s (source: …)
+  — refusing to continue; old map bytes unchanged`). Caps and overrides:
+  [README.md](README.md) "Wait caps and `gate_wait_timeout`".
 - The refreshed artifact is `test-attribution/7`. Its `test_verdicts` table
   holds one entry per test identity — green entries are `{"verdict": "green"}`,
   red entries are `{"verdict": "red", "classification":
@@ -794,12 +805,13 @@ For per-shard raw GUT logs, pass `--shard-log-dir <dir>` and follow the files:
 
 ### measure map-update
 
-`gqt measure map-update [--project-root <root>] [--timeout 600] [--godot-bin <path>]`
+`gqt measure map-update [--project-root <root>] [--timeout 600] [--renew-budget N] [--godot-bin <path>]`
 
 | Argument | Default | Meaning |
 |---|---|---|
 | `--project-root <root>` | discover from CWD | Target Godot project root; explicit value wins |
 | `--timeout <s>` | 600 | Refresh timeout in seconds |
+| `--renew-budget <s>` | derived: `max(60, 4×--timeout)` | Total renewal wall-clock budget in seconds. This flag wins over `GQT_MAP_RENEW_BUDGET_S`; either beats the derived value |
 | `--godot-bin <path>` | omitted | Godot binary for the toolchain probe |
 
 A thin adapter over the map contract's refresh: one call creates, increments,

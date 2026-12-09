@@ -36,7 +36,7 @@ stdout 恰好一个 JSON，`tool` 恒 `gut.run`，四键 `{tool, ok, summary, fa
 | exit | 含义 | 触发 |
 |---|---|---|
 | `0` | 全部片 `passed`（`ok=true`） | — |
-| `1` | 判定失败（`ok=false`，stdout 有 JSON） | 任一测试失败 / 超时 / 拉起失败 / 零测试片（`not_run`）/ 空选面 / 选面非法或越界 / 引擎或 GUT 或项目根不可用 / 被 SIGINT 中断 |
+| `1` | 判定失败（`ok=false`，stdout 有 JSON） | 任一测试失败 / 超时 / 拉起失败 / 零测试片（`not_run`）/ 等槽超限（`gate_wait_timeout`，引擎未拉起）/ 空选面 / 选面非法或越界 / 引擎或 GUT 或项目根不可用 / 被 SIGINT 中断 |
 | `2` | 用法错（stdout 无 JSON） | `--jobs < 1`、`gqt gut` 不带子命令、缺 `--project-root`、未知旗标 |
 
 每片的状态与原因码在 `summary.shards[].status` / `.reason` 逐片披露；失败明细在 `failures[]`，逐条带片号。
@@ -56,7 +56,7 @@ stdout 恰好一个 JSON，`tool` 恒 `gut.run`，四键 `{tool, ok, summary, fa
 **`RunRequest`（输入）主要字段**：`project_root`、`timeout_s`、`selection`（`Selection`）、`env_extra`、`pre_run_scripts`（spawn 前调用的插桩钩子）、`extra_argv`、`isolation`（`None` 继承宿主 env；`"fresh"` 为一次性 HOME/XDG/TMPDIR，退出即毁）、`gate_root`、`label`、`workspace`、`raw_gut_args`（原样参数通道，建图腿用）。
 
 **`RunResult`（输出）主要字段**：`status`、`rc`、`tail`、`stdout`、`stderr`、`elapsed_s`、`transport`（`cold` / `resident`）、`source`、`tests_ran` / `pass_count` / `fail_count`、`failing_tests`、`failing_pairs`、`executed_scripts`、`evidence`。
-`status` 六态：`passed` / `failed` / `timeout` / `launch_error` / `run_error` / `not_run`。计数只认权威源：冷通道取 GUT Run Summary 的 `Totals` 块，常驻腿取结构化回报；汇总块缺席时三键为 `None`，不用文本猜数。
+`status` 七态：`passed` / `failed` / `timeout` / `launch_error` / `run_error` / `not_run` / `gate_wait_timeout`（冷片等槽超限：引擎未拉起、`rc=None`、不计通过；上限与各命令的上报形态见 [README.md](README.md)「Wait caps and `gate_wait_timeout`」）。计数只认权威源：冷通道取 GUT Run Summary 的 `Totals` 块，常驻腿取结构化回报；汇总块缺席时三键为 `None`，不用文本猜数。
 
 **`Selection` 与路由规则**：`Selection(tests_glob, scripts, recurse)` 是冷 argv 与常驻请求的共同投影源——两侧要么跑同一集合，要么冷通道具名拒绝（`ColdSelectionUnsupportedError`），不留静默分歧。`run_legs` 的路由：带 `pre_run_scripts` / `extra_argv` / 腿级 `env_extra` / `isolation` 的腿恒冷；`RoutePolicy.allow_resident` 未注入或未放行即冷（fail-closed）；等价门 `before_resident` 拒绝即本腿回退冷。逐格投影（27 格）见 [mutation-architecture.md](../mutation-architecture.md) §13「选面投影」。
 

@@ -709,9 +709,15 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     map_path = _P(project_root) / ".qa-cache" / "attribution-map.json"
     doc, scan_wall = _read_latest_map_doc(map_path)
     rows_all = {}
+    instrumentable: dict = {}
+    probes_fired = 0
     if isinstance(doc, dict):
         rows_all = ((doc.get("arms") or {}).get("gut_full") or {}).get(
             "line_to_tests") or {}
+        instrumentable = doc.get("instrumentable_lines") or {}
+        probes_fired = int(
+            ((doc.get("arms_state") or {}).get("gut_full") or {}).get(
+                "probes_fired") or 0)
     hits_full: dict = {}
     hits_core: dict = {}
     for rel, rows in rows_all.items():
@@ -738,8 +744,19 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
         if rel.startswith("res://"):
             rel = rel[len("res://"):]
         hits = face.get(rel) or face.get(Path(label).name, set())
+        try:
+            inst = {int(x) for x in (instrumentable.get(rel) or [])}
+        except (TypeError, ValueError):
+            inst = set()
+        covered = hits & inst if inst else hits
         return {"ok": True,
-                "summary": {"hits_lines": set(hits),
+                "summary": {"hits_lines": sorted(covered),
+                            "total_lines": len(inst) if inst else len(hits),
+                            "covered_lines": len(covered),
+                            # 执行证据哨兵：来自地图 arms_state（建图时
+                            # 探针确实点火）——投影的执行证据单源。
+                            "probes_fired": probes_fired,
+                            "probes_source": "map_arms_state",
                             "wall_s": scan_wall}}
 
     return measure

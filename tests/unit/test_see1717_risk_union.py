@@ -251,7 +251,16 @@ def test_coverage_diagnostic_four_groups_per_file_and_function():
     assert rows and all(set(r) >= {
         "function_id", "unit_covered", "gut_full_covered",
         "gherkin_covered", "union_covered"} for r in rows)
-    assert sum(r["union_covered"] for r in rows) > 0
+    # S-12：逐函数四列钉具体数值（work 探针行 {5,6,7,8}）
+    assert rows[0] == {
+        "function_id": "a.gd::work",
+        "unit_covered": 1,
+        "gut_full_covered": 2,
+        "gherkin_covered": 2,
+        "union_covered": 3,
+    }
+    assert rows[0]["unit_covered"] <= rows[0]["gut_full_covered"] <= \
+        rows[0]["union_covered"]
     # 只有并集那组进 records（CRAP）
     assert report["records"][0]["recipe"]["cov_source"] == "two_arm_union"
 
@@ -299,6 +308,73 @@ def test_union_file_verdict_reused(tmp_path, monkeypatch):
     m = shadow.map_scan_measure(str(root))
     m("systems/calc.gd", SRC, None, lane="score")
     assert seen == [("gut_full", "gherkin")]
+
+
+def test_write_cache_off_skips_binding_computation(tmp_path, monkeypatch):
+    """S-11（§SPEC-023）：`write_cache=False`（measure risk 两车道）不得为
+    绑定包做整图摘要计算——`_projection_binding` 零调用；默认写缓存路径
+    （mutation 预筛）绑定包照算（正对照）。"""
+    from godot_qa_toolkit.mutation import coverlink as cl
+
+    root = _project(tmp_path)
+    calls = {"n": 0}
+    real_binding = cl._projection_binding
+
+    def counting_binding(doc, rel):
+        calls["n"] += 1
+        return real_binding(doc, rel)
+
+    monkeypatch.setattr(cl, "_projection_binding", counting_binding)
+    m = shadow.map_scan_measure(str(root))
+    m("systems/calc.gd", SRC, "res://tests/unit/", lane="core")
+    m("systems/calc.gd", SRC, None, lane="score")
+    assert calls["n"] == 0, (
+        "write_cache=False 的投影查询不得计算绑定包（整图摘要与图大小"
+        "成正比，逐文件路径零计算）")
+
+    # 正对照：默认 write_cache=True（mutation 预筛）绑定包仍计算并落盘。
+    doc = json.loads((root / ".qa-cache" / "attribution-map.json").read_text(
+        encoding="utf-8"))
+    covered, why = cl.project_coverage_from_map(
+        str(root), doc, str(root / "systems" / "calc.gd"),
+        ["res://tests/unit/test_a.gd", "res://tests/other/test_b.gd"], None,
+        current_recipe_pristine=doc.get("recipe_hash_pristine"),
+        tests_face=doc.get("tests_face"))
+    assert covered is not None and why is None
+    assert calls["n"] >= 1, "默认写缓存路径绑定包必须照算（拒绝门保留）"
+    assert (root / ".qa-cache" / "gqt-coverage").is_dir()
+
+
+def test_diagnostic_four_groups_hand_calc_real_seam(tmp_path):
+    """S-12：真投影缝（无桩）出四组数——逐文件与逐函数四列都等于按两臂
+    行事实的手算，且恒有 unit ≤ gut_full ≤ union。手算：GUT 臂 {5,6}、
+    Gherkin 臂 {7,99}∩可执行行={7}、并集 {5,6,7}、unit 面（test_a）
+    {5}；函数 work 探针行 {5,6,7,8}。"""
+    root = _project(tmp_path)
+    report = shadow.run_shadow_from_paths(
+        paths=[root / "systems" / "calc.gd"], project_root=str(root))
+    diag = report["coverage_diagnostic"][0]
+    assert diag["unit_covered_lines"] == 1
+    assert diag["gut_full_covered_lines"] == 2
+    assert diag["gherkin_covered_lines"] == 1
+    assert diag["union_covered_lines"] == 3
+    rows = {r["function_id"]: r for r in diag["per_function"]}
+    row = rows["systems/calc.gd::work"]
+    assert row == {
+        "function_id": "systems/calc.gd::work",
+        "unit_covered": 1,
+        "gut_full_covered": 2,
+        "gherkin_covered": 1,
+        "union_covered": 3,
+    }
+    assert row["unit_covered"] <= row["gut_full_covered"] <= \
+        row["union_covered"]
+    assert diag["unit_covered_lines"] <= diag["gut_full_covered_lines"] <= \
+        diag["union_covered_lines"]
+    # 出分车道（records）确实消费并集那组
+    rec = report["records"][0]
+    assert rec["covered"] == 3 and rec["total"] == 4
+    assert rec["recipe"]["cov_source"] == "two_arm_union"
 
 
 def test_lanes_share_single_map_load(tmp_path, monkeypatch):

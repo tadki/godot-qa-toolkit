@@ -425,23 +425,27 @@ def project_coverage_from_map(
             "script identity required (ambiguous attribution)")
     inst_set = {int(l) for l in instrumentable}
     covered &= inst_set
+    if not write_cache:
+        # S-11（§SPEC-023）：measure risk 车道不写缓存——绑定包的整图规范
+        # 摘要（map_content / execution_evidence）与图大小成正比，逐文件
+        # 路径零计算。拒绝门在上面的 _projection_map_reject /
+        # _projection_reject_recipe 已判完，绑定包的 None 门只服务写缓存
+        # 路径（mutation 预筛 / measure coverage 投影，默认 True）。
+        return covered, None
     binding = _projection_binding(doc, rel)
     if binding is None:
         return None, "attribution map lacks line-primary bindings"
-    _projection_cache_write(write_cache, covered, inst_set, root,
-                            str(root / rel), tests_glob, binary_kind,
-                            identity, binding)
+    _projection_cache_write(covered, inst_set, root, str(root / rel),
+                            tests_glob, binary_kind, identity, binding)
     return covered, None
 
 
-def _projection_cache_write(write_cache: bool, covered: set, inst_set: set,
+def _projection_cache_write(covered: set, inst_set: set,
                             root: Path, target: str, tests_glob: str | None,
                             binary_kind, identity, binding) -> None:
-    """§SPEC-023（D-012 默认）：覆盖缓存条目落盘。`write_cache=False` 时
-    跳过——`measure risk` 车道不写缓存（条目无身份包、会与 mutation 预筛
-    的身份包互相覆盖）；默认写，mutation 预筛行为不变。"""
-    if not write_cache:
-        return
+    """§SPEC-023（D-012）：覆盖缓存条目落盘——只有 write_cache=True
+    （mutation 预筛 / measure coverage 投影）到达；绑定包已由调用方算好
+    并过 None 门。"""
     covered_pct = (100.0 * len(covered) / len(inst_set)
                    if inst_set else 100.0)
     save_coverage(covered, len(inst_set), str(root), target,

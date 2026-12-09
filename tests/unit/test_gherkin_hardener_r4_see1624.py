@@ -162,7 +162,7 @@ def test_worker_popen_env_isolated_and_failure_cleans_up(
         captured.update(kwargs)
         raise OSError("stop-after-capture")
 
-    monkeypatch.setattr(mr.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(mr, "spawn_worker_engine", fake_popen)
     with pytest.raises(GherkinRunError, match="worker process spawn failed"):
         mr._spawn_worker(project)
     env = captured["env"]

@@ -336,7 +336,7 @@ def test_worker_scratch_is_per_run_unique(project: Path,
     monkeypatch.setattr(Path, "mkdir", spy_mkdir)
     # 两次 spawn 前奏（不真正拉起进程）：Popen 立即失败即可，
     # 关键是 scratch 目录名每次不同且处于项目 .qa-cache 下。
-    monkeypatch.setattr(mr.subprocess, "Popen",
+    monkeypatch.setattr(mr, "spawn_worker_engine",
                         lambda *a, **k: (_ for _ in ()).throw(
                             OSError("stop-after-scratch")))
     suite, error = _compile(project)

@@ -137,10 +137,13 @@ def test_s8_negative_e_gherkin_new_launch_named():
     assert len(hits) == 1, hits
     assert "src/godot_qa_toolkit/gherkin/newrunner.py" in hits[0], hits
     assert "宿主 _spawn_other" in hits[0], hits
-    # 同款代码落在具名豁免条目（文件+函数恰同名）→ 放行
-    allowed = _off("src/godot_qa_toolkit/gherkin/mutate_runner.py",
-                   body.format(fn="_spawn_worker"))
-    assert allowed == []
+    # SEE-1720 H-5：mutate_runner._spawn_worker 改经
+    # engine.spawn_worker_engine 拉起，豁免条目摘除——同款裸 Popen 放回
+    # 具名宿主即判红（接缝迁移由测试与 S8 共同钉住）
+    hits_now = _off("src/godot_qa_toolkit/gherkin/mutate_runner.py",
+                    body.format(fn="_spawn_worker"))
+    assert len(hits_now) == 1, hits_now
+    assert "宿主 _spawn_worker" in hits_now[0], hits_now
 
 
 def test_s8_negative_f_resident_relapse_turns_red():

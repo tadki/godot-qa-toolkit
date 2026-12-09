@@ -49,7 +49,7 @@ def _restore_subprocess():
     orig_run, orig_popen = sp.run, sp.Popen
     yield
     sp.run, sp.Popen = orig_run, orig_popen
-    mr.subprocess.run, mr.subprocess.Popen = orig_run, orig_popen
+    mr.subprocess.run, mr.spawn_worker_engine = orig_run, orig_popen
 
 
 @pytest.fixture(autouse=True)
@@ -348,7 +348,7 @@ def test_worker_channel_differential_verdicts(project: Path, tmp_path: Path) -> 
               baseline=(0, _CASE_PASS_OUTPUT))
     batch = run_mutate(project, "demo", use_worker=False)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO(
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO(
         1, ["test_s_000_00", "test_s_000_01"])
     worker = run_mutate(project, "demo", use_worker=True)
     assert batch["ok"] == worker["ok"]
@@ -360,7 +360,7 @@ def test_worker_channel_differential_verdicts(project: Path, tmp_path: Path) -> 
 def test_worker_flag_in_contract(project: Path, tmp_path: Path) -> None:
     _compile(project, tmp_path)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO(
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO(
         1, ["test_s_000_00", "test_s_000_01"])
     result = run_mutate(project, "demo", use_worker=True)
     assert result["summary"]["worker"] is True

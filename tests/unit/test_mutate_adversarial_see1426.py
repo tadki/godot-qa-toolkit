@@ -250,7 +250,7 @@ class _FakeWorkerIO:
 
 def _fake_worker(rc: int, case_names: list[str]) -> None:
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO(rc, case_names)
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO(rc, case_names)
 
 
 FEATURE = """Feature: F

@@ -577,7 +577,7 @@ class _FakeBaselineWorkerIO:
 def _arm_worker_baseline(monkeypatch, verdict: dict) -> None:
     import godot_qa_toolkit.gherkin.mutate_runner as mr
     monkeypatch.setattr(
-        mr.subprocess, "Popen",
+        mr, "spawn_worker_engine",
         lambda *a, **k: _FakeBaselineWorkerIO(verdict))
 
 
@@ -727,7 +727,7 @@ class _NoisyBaselineWorkerIO(_FakeBaselineWorkerIO):
 
 def _arm_worker_baseline_io(monkeypatch, fake) -> None:
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    monkeypatch.setattr(mr.subprocess, "Popen", lambda *a, **k: fake)
+    monkeypatch.setattr(mr, "spawn_worker_engine", lambda *a, **k: fake)
 
 
 def test_worker_exempt_baseline_skips_multi_noise_lines(
@@ -815,7 +815,7 @@ def test_worker_real_popen_shape_resolves_ir_file_against_root(
     (case_name,) = _manifest_test_names(project, suite.feature_key)
     fake = _RealPopenShapeWorkerIO(case_name)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    monkeypatch.setattr(mr.subprocess, "Popen", lambda *a, **k: fake)
+    monkeypatch.setattr(mr, "spawn_worker_engine", lambda *a, **k: fake)
     result = run_mutate(project, suite.feature_key, use_worker=True)
     assert result["ok"] is True, "全 kill 判定链不应有 run_error"
     assert result["summary"]["run_errors"] == 0

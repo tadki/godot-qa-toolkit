@@ -38,7 +38,7 @@ def _restore_subprocess():
     orig_run, orig_popen = sp.run, sp.Popen
     yield
     sp.run, sp.Popen = orig_run, orig_popen
-    mr.subprocess.run, mr.subprocess.Popen = orig_run, orig_popen
+    mr.subprocess.run, mr.spawn_worker_engine = orig_run, orig_popen
 
 
 @pytest.fixture(autouse=True)
@@ -249,7 +249,7 @@ def test_def2_worker_kill_attribution_same_guard(project: Path,
       | 7    |
 """)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO({
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO({
         "rc": 1, "executed": 1, "failing": ["test_poison"],
         "ops_version": OPS_VERSION})
     result = run_mutate(project, "demo", use_worker=True)
@@ -263,7 +263,7 @@ def test_def2_worker_probe_reset_failure_is_run_error(project: Path,
     """worker 硬纪律：自检探针断言复位失败 = run_error verdict。"""
     _compile(project, tmp_path)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO({
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO({
         "rc": 0, "executed": 1, "failing": [],
         "run_error": "harness unavailable or smoke_check failed after "
                      "instance release/rebuild",
@@ -431,7 +431,7 @@ def test_worker_exits_early_channel_run_errors(project: Path,
       | 7    |
 """)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _DeadWorkerIO(die_on=1)
+    mr.spawn_worker_engine = lambda *a, **k: _DeadWorkerIO(die_on=1)
     result = run_mutate(project, "demo", use_worker=True)
     assert result["ok"] is False
     assert result["summary"]["run_errors"] >= 1
@@ -445,7 +445,7 @@ def test_worker_zero_executed_is_sentinel_error(project: Path,
     """worker executed=0 = 执行链失真 → run_error（哨兵②worker 侧）。"""
     _compile(project, tmp_path)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO({
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO({
         "rc": 0, "executed": 0, "failing": [],
         "ops_version": OPS_VERSION})
     # 基线请求由 _FakeWorkerIO 回绿（executed=1 单 case 合规），零执行
@@ -459,7 +459,7 @@ def test_worker_ops_version_mismatch_is_run_error(project: Path,
                                                   tmp_path: Path) -> None:
     _compile(project, tmp_path)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO({
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO({
         "rc": 0, "executed": 1, "failing": [], "ops_version": "bogus/9"})
     result = run_mutate(project, "demo", use_worker=True)
     assert result["ok"] is False
@@ -473,7 +473,7 @@ def test_worker_spawn_oserror_is_run_error(project: Path,
     def boom(*a, **k):
         raise OSError("no exec")
     _compile(project, tmp_path)
-    mr.subprocess.Popen = boom
+    mr.spawn_worker_engine = boom
     with pytest.raises(GherkinRunError, match="worker process spawn failed"):
         run_mutate(project, "demo", use_worker=True)
 
@@ -557,7 +557,7 @@ def test_qa1_worker_request_carries_no_inline_ir(project: Path,
             pass
 
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _CaptureWorkerIO()
+    mr.spawn_worker_engine = lambda *a, **k: _CaptureWorkerIO()
     run_mutate(project, "demo", use_worker=True)
     assert captured, "worker 通道必须发出请求"
     for line in captured:
@@ -571,7 +571,7 @@ def test_qa1_worker_scratch_dir_cleaned(project: Path, tmp_path: Path) -> None:
     不留残留。"""
     _compile(project, tmp_path)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _FakeWorkerIO({
+    mr.spawn_worker_engine = lambda *a, **k: _FakeWorkerIO({
         "rc": 1, "executed": 1,
         "failing": ["test_s_000_00", "test_s_000_01"],
         "ops_version": OPS_VERSION})
@@ -646,7 +646,7 @@ def test_medium1_hung_worker_times_out_into_run_errors(project: Path,
       | 7    |
 """)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _HungWorkerIO()
+    mr.spawn_worker_engine = lambda *a, **k: _HungWorkerIO()
     import time
     t0 = time.monotonic()
     result = run_mutate(project, "demo", use_worker=True, timeout_s=1)
@@ -704,7 +704,7 @@ def test_medium1_no_fileno_fake_degrades_to_blocking_read(
       | 7    |
 """)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _NoFilenoWorkerIO({
+    mr.spawn_worker_engine = lambda *a, **k: _NoFilenoWorkerIO({
         "rc": 1, "executed": 1,
         "failing": ["test_s_000_00", "test_s_000_01"],
         "ops_version": OPS_VERSION})
@@ -731,7 +731,7 @@ def test_medium1_fileno_raising_fake_degrades(project: Path,
       | 7    |
 """)
     import godot_qa_toolkit.gherkin.mutate_runner as mr
-    mr.subprocess.Popen = lambda *a, **k: _RaisingFilenoWorkerIO({
+    mr.spawn_worker_engine = lambda *a, **k: _RaisingFilenoWorkerIO({
         "rc": 1, "executed": 1,
         "failing": ["test_s_000_00", "test_s_000_01"],
         "ops_version": OPS_VERSION})

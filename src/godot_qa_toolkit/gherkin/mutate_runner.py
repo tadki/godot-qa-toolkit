@@ -60,7 +60,8 @@ from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
 )
-from ..gutexec.engine import godot_command, register_temp, spawn_godot
+from ..gutexec.engine import (godot_command, register_temp, spawn_godot,
+                              spawn_worker_engine)
 from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
 
@@ -292,11 +293,13 @@ def _spawn_worker(root: Path) -> tuple[subprocess.Popen, Path]:
         shutil.rmtree(scratch, ignore_errors=True)
         raise
     try:
-        proc = subprocess.Popen(
+        # SEE-1720 H-5/H-6：经统一拉起原语——独立进程组（shutdown 的
+        # killpg 只回收 worker 自己的组，不再误伤调用方 CLI）、
+        # PR_SET_PDEATHSIG（gqt 死则引擎随亡）。
+        proc = spawn_worker_engine(
             [godot_command(), "--headless", "--path", str(root),
              "-s", worker_res],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            text=True, cwd=str(root), env=env)
+            cwd=str(root), env=env)
     except BaseException as e:
         # 任意失败（OSError / BinaryConfigError 等）→ 零残留
         try:
@@ -329,7 +332,22 @@ def _worker_exempt_baseline(root: Path, ir: dict, exempt: list[dict],
     """worker 通道未变异基线轮：短命常驻进程送一请求（mutant_id=
     exempt_baseline，IR 为未变异原文），判完即弃——与 mutant 轮长驻通道
     分离，保持差分对照路径互不干扰。返回 (failing, executed)。"""
-    proc, scratch, env_dirs = _spawn_worker(root)
+    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
+    # gate_wait_timeout，不计通过）
+    gate = GlobalGodotGate(
+        str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
+    try:
+        gate.__enter__()
+    except GateWaitTimeoutError as e:
+        raise GherkinRunError(
+            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
+            f"{e.source}) for exempt baseline worker — engine never "
+            f"started (named, not a pass)") from e
+    try:
+        proc, scratch, env_dirs = _spawn_worker(root)
+    except BaseException:
+        gate.__exit__(None, None, None)
+        raise
     try:
         ir_file = scratch / "exempt_baseline.json"
         ir_file.write_text(json.dumps(ir, ensure_ascii=False),
@@ -352,6 +370,7 @@ def _worker_exempt_baseline(root: Path, ir: dict, exempt: list[dict],
         shutil.rmtree(scratch, ignore_errors=True)
         for iso in env_dirs:
             iso.__exit__(None, None, None)
+        gate.__exit__(None, None, None)
     total = len(ir.get("cases", []))
     err = verdict.get("run_error")
     executed_n = int(verdict.get("executed", 0))
@@ -594,7 +613,22 @@ def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
     `--timeout` 语义：每轮 verdict 等待上限 = timeout_s，超时即
     _WorkerDead → 剩余 mutant 记 run_error。
     """
-    proc, scratch, env_dirs = _spawn_worker(root)
+    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
+    # gate_wait_timeout，不计通过）
+    gate = GlobalGodotGate(
+        str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
+    try:
+        gate.__enter__()
+    except GateWaitTimeoutError as e:
+        raise GherkinRunError(
+            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
+            f"{e.source}) for mutant-round worker — engine never started "
+            f"(named, not a pass)") from e
+    try:
+        proc, scratch, env_dirs = _spawn_worker(root)
+    except BaseException:
+        gate.__exit__(None, None, None)
+        raise
     verdicts: list[tuple[Mutant, str, str]] = []
     try:
         for idx, mutant in enumerate(mutants):
@@ -619,6 +653,7 @@ def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
         shutil.rmtree(scratch, ignore_errors=True)
         for iso in env_dirs:
             iso.__exit__(None, None, None)
+        gate.__exit__(None, None, None)
     return verdicts
 
 
@@ -715,8 +750,10 @@ def _shutdown_worker(proc) -> None:  # noqa: ANN001
     try:
         proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
-        # SEE-1720 §SPEC-003：整组回收（worker 自拉子进程一并）；假进程
-        # 经引擎层兜底退回单进程 kill。
+        # SEE-1720 H-6：worker 经 spawn_worker_engine 在**自己的**进程组
+        # 里（start_new_session），killpg 只回收 worker 组与它自拉的
+        # 子进程；CLI 与调用方不在组内，不会被连带击杀（修前与 CLI 同组，
+        # killpg 打的是 CLI 自己）。假进程经引擎层兜底退回单进程 kill。
         from ..gutexec.engine import _kill_process_group
         _kill_process_group(proc)
     except AttributeError:

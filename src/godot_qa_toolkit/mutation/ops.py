@@ -297,11 +297,12 @@ def _operator_variants(node, tok: str, kind: str, table: dict,
                 stats[category] = stats.get(category, 0) + len(table[tok])
             return None
         return table[tok]
-    if tok == "==":
+    if tok in ("==", "!="):
         kids = [getattr(k, "value", None) for k in node.children]
         if "null" in kids:
-            ordered = [m for m in table[tok]
-                       if m in ("<", "<=", ">", ">=")]
+            # S-9：`!=` 的两个变体 `<`/`>` 与 `==` 的大小关系变体同属
+            # 必然无效——null 比较只保对称变体（`==`↔`!=`）。
+            ordered = [m for m in table[tok] if m in ("<", "<=", ">", ">=")]
             if ordered:
                 if stats is not None:
                     stats["ror_null_order"] = stats.get(

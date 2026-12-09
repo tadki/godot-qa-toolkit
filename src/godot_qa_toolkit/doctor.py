@@ -124,42 +124,51 @@ def _same_head_multi_checkout(editable: str, toolkit_root: Path,
     }
 
 
+def _toolkit_root_env_misuse(env_root: str | None) -> tuple[bool, dict] | None:
+    """A-BUG-10（SEE-1668 §SPEC-002）：`GQT_TOOLKIT_ROOT` 显式设置时的两
+    类误用在比对之前先具名——真实原因是环境变量指错目录/路径失效，不是
+    安装错配；两种情况都不静默回退到 cwd 向上探测。指向合法 gqt 检出
+    返回 None，保持既有比对形态（与 locate_toolkit_root 的 env 优先一致）。"""
+    if not env_root:
+        return None
+    cand = Path(env_root)
+    if not cand.is_dir():
+        # 形态②（A-193 / CR-5）：指向不存在的路径或已存在的普通文件
+        # → exit 0 与 skipped 不变，reason 具名环境变量与它指向的
+        # 路径（文案覆盖两种形态，不得把存在的文件说成不存在）。
+        return True, {
+            "status": "skipped",
+            "reason": f"{_TOOLKIT_ROOT_ENV} points to a non-existent "
+                      f"path or a non-directory: {env_root}",
+            "fix_hint": f"set {_TOOLKIT_ROOT_ENV} to an existing gqt "
+                        "checkout root, or unset it to fall back to "
+                        "cwd discovery",
+        }
+    if not _is_gqt_checkout(cand):
+        # 形态①（A-196）：指向存在但非 gqt 检出的目录 → 具名新
+        # status、exit 2 不变；不从该目录取 gitlink_head、不指引重装。
+        return False, {
+            "status": "toolkit_root_not_gqt_checkout",
+            "toolkit_root": env_root,
+            "reason": f"{_TOOLKIT_ROOT_ENV} points to a directory that "
+                      "is not a gqt checkout (missing pyproject.toml + "
+                      f"src/godot_qa_toolkit): {env_root}",
+            "fix_hint": f"set {_TOOLKIT_ROOT_ENV} to the gqt checkout "
+                        "root (pyproject.toml + src/godot_qa_toolkit) "
+                        "and rerun",
+        }
+    return None
+
+
 def check_install(cwd: Path | None = None) -> tuple[bool, dict]:
     """执行一致性检查；返回 (ok, detail)。ok=False 时 detail 带修复指引。"""
     cwd = Path(cwd) if cwd else Path.cwd()
     editable = resolve_editable_location()
-    # A-BUG-10（SEE-1668 §SPEC-002）：环境变量被显式设置时，两类误用
-    # 在比对之前先具名——真实原因是环境变量指错目录/路径失效，不是
-    # 安装错配；两种情况都不静默回退到 cwd 向上探测。指向合法 gqt
-    # 检出的路径保持既有比对形态（与 locate_toolkit_root 的 env 优先一致）。
-    env_root = os.environ.get(_TOOLKIT_ROOT_ENV)
-    if env_root:
-        cand = Path(env_root)
-        if not cand.is_dir():
-            # 形态②（A-193 / CR-5）：指向不存在的路径或已存在的普通文件
-            # → exit 0 与 skipped 不变，reason 具名环境变量与它指向的
-            # 路径（文案覆盖两种形态，不得把存在的文件说成不存在）。
-            return True, {
-                "status": "skipped",
-                "reason": f"{_TOOLKIT_ROOT_ENV} points to a non-existent "
-                          f"path or a non-directory: {env_root}",
-                "fix_hint": f"set {_TOOLKIT_ROOT_ENV} to an existing gqt "
-                            "checkout root, or unset it to fall back to "
-                            "cwd discovery",
-            }
-        if not _is_gqt_checkout(cand):
-            # 形态①（A-196）：指向存在但非 gqt 检出的目录 → 具名新
-            # status、exit 2 不变；不从该目录取 gitlink_head、不指引重装。
-            return False, {
-                "status": "toolkit_root_not_gqt_checkout",
-                "toolkit_root": env_root,
-                "reason": f"{_TOOLKIT_ROOT_ENV} points to a directory that "
-                          "is not a gqt checkout (missing pyproject.toml + "
-                          f"src/godot_qa_toolkit): {env_root}",
-                "fix_hint": f"set {_TOOLKIT_ROOT_ENV} to the gqt checkout "
-                            "root (pyproject.toml + src/godot_qa_toolkit) "
-                            "and rerun",
-            }
+    # A-BUG-10（SEE-1668 §SPEC-002）：环境变量误用先具名再比对，必须
+    # 先于 locate_toolkit_root——否则会静默回退 cwd 向上探测。
+    misuse = _toolkit_root_env_misuse(os.environ.get(_TOOLKIT_ROOT_ENV))
+    if misuse is not None:
+        return misuse
     toolkit_root = locate_toolkit_root(cwd)
 
     if editable is None and toolkit_root is None:

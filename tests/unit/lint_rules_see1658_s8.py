@@ -39,13 +39,11 @@ _SRC_DIR = _REPO_ROOT / "src"
 _S8_ALLOWED_FILE = "src/godot_qa_toolkit/gutexec/engine.py"
 
 # 具名豁免（文件, 类限定函数名）：保留不迁的直接拉起。
-# - gherkin/mutate_runner.py _spawn_worker：Gherkin 自己的常驻 worker
-#   Popen（总计划明确 Gherkin 不迁不改），豁免长期保留。
+# - gherkin/mutate_runner.py _spawn_worker：SEE-1720 H-5 起经
+#   engine.spawn_worker_engine 拉起（豁免条目摘除，放回照旧判红）。
 # - gutexec/resident.py 的 Popen 已随 SEE-1705 M7 并入 engine（条目摘除，
 #   放回照旧判红）。
-_S8_ALLOW_FUNCS = {
-    ("src/godot_qa_toolkit/gherkin/mutate_runner.py", "_spawn_worker"),
-}
+_S8_ALLOW_FUNCS = set()
 
 _GODOT_IMPORT_SIGNATURE = ("--headless", "--import")
 

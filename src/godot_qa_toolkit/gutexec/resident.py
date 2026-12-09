@@ -29,7 +29,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .engine import (_kill_process_group, gate_accepts_wait,
+from .engine import (GateWaitTimeoutError, _kill_process_group,
+                     gate_accepts_wait,
                      resolve_gate_wait_s)
 from .host_gd import (  # marker/宿主 GD/顺序执行旋钮的唯一定义点
     SCRIPTS_FAIL_MARKER,
@@ -361,7 +362,14 @@ class WorkerSession:
             self.leg_timeout_s)[0]}
             if gate_accepts_wait(gate_cls) else {})
         gate = gate_cls(self.project_root, **gate_kwargs)
-        gate.__enter__()
+        try:
+            gate.__enter__()
+        except GateWaitTimeoutError as e:
+            # SEE-1720 M-6（缩减版）：等槽超限 → 具名 fatal（不裸穿透，
+            # 会话按既有 fatal 语义收口，剩余腿 run_error）
+            self._mark_dead(f"gate_wait_timeout: {e}")
+            return WorkerLegResult(leg=leg, fatal=True,
+                                   fatal_reason=self.dead_reason)
         try:
             return self._run_leg_gated(
                 leg, target_res, mutant_sha256, closure, tests_glob,

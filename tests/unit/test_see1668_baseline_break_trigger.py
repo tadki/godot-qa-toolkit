@@ -203,3 +203,83 @@ class TestSerialFinishThreading:
             break_on_baseline_failure=True, kill_bail=None)
         assert captured.get("baseline_break_trigger") == \
             "--break-on-baseline-failure"
+
+
+class TestBuildChunksSerialAbortText:
+    """HB-1-R1（SEE-1668，Atlas 三层转发删除对照）：从 `_build_chunks`
+    入口驱动、经**真实的** `_plan_file_chunks` → `_plan_serial_finish` →
+    `run_mutation`（只打桩引擎 GUT：红基线 tail）——红基线中止时
+    `summary.error` 与 `failures[].reason` 必须指向显式给出的触发旗标
+    （`--fail-on-red-baseline`）、不含缺省旗标名；不给触发名时文案是
+    缺省旗标名。修前（44b1ad6）红：executor 调用点没把触发名穿进
+    `_plan_file_chunks`，文案退回缺省旗标名（或签名缺失 TypeError）。
+    零引擎：GUT 全走桩，mutant 腿在基线中止前不会启动。"""
+
+    SRC = ("func add(a, b):\n"
+           "\treturn a + b\n"
+           "\n"
+           "func sub(a, b):\n"
+           "\treturn a - b\n")
+
+    RED_TAIL = "* test_x\n\t\ttest_x [Failed]"
+
+    def _build(self, tmp_path, monkeypatch, trigger_name):
+        """从 `_build_chunks` 入口驱动的红基线中止信封。"""
+        from godot_qa_toolkit.mutation import executor as ex_mod
+        from godot_qa_toolkit.mutation import runner as runner_mod
+
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        target = proj / "calc.gd"
+        target.write_text(self.SRC)
+
+        # 引擎 GUT 桩：基线红（test_x 失败）——串行收尾路径的 run_mutation
+        # 实测基线即中止，mutant 腿不会启动。
+        monkeypatch.setattr(
+            runner_mod, "_run_gut_on_project",
+            lambda root_, timeout_s=600, tests_glob=None: (1, self.RED_TAIL))
+        # 差分后零执行（budget_on_retry 缝桩返回空执行面）——到达
+        # `_plan_serial_finish`（HB-1 修的路径）。
+        monkeypatch.setattr(ex_mod, "budget_on_retry",
+                            lambda pool, b: ([], []))
+        monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
+
+        kwargs = dict(break_on_baseline_failure=True)
+        if trigger_name is not None:
+            kwargs["baseline_break_trigger"] = trigger_name
+        chunks, settled, v2ctx = ex_mod._build_chunks(
+            [str(target)], str(proj), 10, 60, None, 1,
+            binary_kind=None, mutation_warning=None, timeout_factor=None,
+            mutate_all=False, reuse_coverage=False, identity=None,
+            worker_channel=None, clock=None, knob_state=None,
+            selection_meta=None, select_mode="full", **kwargs)
+        return chunks, settled, v2ctx
+
+    def test_explicit_trigger_names_the_abort_text(self, tmp_path,
+                                                   monkeypatch):
+        """显式触发名：中止文案（summary.error 与 failures[].reason）指向
+        `--fail-on-red-baseline`，不含缺省旗标名。"""
+        chunks, settled, _v2ctx = self._build(
+            tmp_path, monkeypatch, "--fail-on-red-baseline")
+        assert chunks == []
+        assert settled, "红基线中止信封应落在 settled（零执行收尾）"
+        env = settled[0]
+        assert env["ok"] is False
+        assert env["summary"]["run_error"] is True
+        err = env["summary"]["error"]
+        reason = env["failures"][0]["reason"]
+        assert "--fail-on-red-baseline" in err
+        assert "--break-on-baseline-failure" not in err
+        assert "--fail-on-red-baseline" in reason
+        assert "--break-on-baseline-failure" not in reason
+
+    def test_default_trigger_text_without_explicit_name(self, tmp_path,
+                                                        monkeypatch):
+        """不给触发名：中止文案是缺省旗标名（既有行为逐字不变）。"""
+        chunks, settled, _v2ctx = self._build(tmp_path, monkeypatch, None)
+        assert settled, "红基线中止信封应落在 settled（零执行收尾）"
+        env = settled[0]
+        err = env["summary"]["error"]
+        assert "--break-on-baseline-failure" in err
+        assert "--fail-on-red-baseline" not in err

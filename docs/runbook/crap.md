@@ -141,8 +141,9 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
     scanned, and dot-prefixed files are not filtered out.
 - Results from 2–3 files must not be extrapolated into whole-repo conclusions;
   CRAP ranks candidates, and the final refactor decision stays with a human.
-- `measure risk --performance-file` takes a JSON document whose optional
-  `complexity` / `coverage` / `gherkin_cost` fields feed the shadow report.
+- `measure risk --performance-file` takes the `performance` block from a prior
+  **`measure risk`** report. Its optional `complexity` / `coverage` /
+  `gherkin_cost` fields feed the shadow report.
   Everything consumed is validated up front, and any JSON value gets a named
   result:
   - `complexity`, when present, must be an object; `coverage`, when present,
@@ -172,7 +173,7 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
 | `--core-tests <dir>` | `res://tests/unit/` | GUT dir for the core recipe |
 | `--full-tests <dir>` | `res://tests/` (via `.gutconfig` dirs) | GUT dir for the full recipe |
 | `--report <path>` | `./shadow-report.json` | Shadow JSON output path |
-| `--performance-file <path>` | omitted | Optional JSON carrying the `performance` block of a prior `measure run` report (complexity/coverage medians); Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped. Validated before any measurement lane — see Failure semantics |
+| `--performance-file <path>` | omitted | Optional JSON carrying the `performance` block of a prior **`measure risk`** report (complexity/coverage medians); Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped. Validated before any measurement lane — see Failure semantics |
 | `--skip-measure` | off | Static-only dry run: no GUT rounds executed; keeps its disclosure and exit code even when every candidate is ineligible, and bypasses the map-universe precheck |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override |
 

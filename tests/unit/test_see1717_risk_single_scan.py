@@ -94,6 +94,27 @@ def test_map_load_count_constant_across_targets(tmp_path, monkeypatch):
     assert loads["n"] == 1, "同图查询不得重复装载"
 
 
+def test_map_level_fingerprints_computed_once(tmp_path, monkeypatch):
+    """S-10：地图级三族摘要（测试面摘要/执行证据/工具链对照）一次装载时
+    算一次——逐文件查询零复算（指纹计数不随 N 增长）。"""
+    root = _project(tmp_path)
+    calls = {"n": 0}
+
+    from godot_qa_toolkit.mutation import coverlink as cl
+    real_fp = cl.projection_map_fingerprints
+
+    def counting_fp(root_p, doc, tests_face=None):
+        calls["n"] += 1
+        return real_fp(root_p, doc, tests_face)
+
+    monkeypatch.setattr(cl, "projection_map_fingerprints", counting_fp)
+    m = shadow.map_scan_measure(str(root))
+    m("systems/calc.gd", SRC, "res://tests/unit/")
+    m("systems/calc.gd", SRC, None)
+    m("systems/other.gd", SRC, None)
+    assert calls["n"] == 1, "地图级指纹必须一次装载算一次，逐文件零复算"
+
+
 def test_custom_core_tests_take_its_own_face(tmp_path, monkeypatch):
     """S-1 探针场景：core_tests=res://tests/other/ 时该面按给定目录取
     （covered={7}），不回落全量面（full={5,6,7}）。"""

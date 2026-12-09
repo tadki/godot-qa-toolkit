@@ -152,8 +152,9 @@ class TestRunMutateBootstrap:
         proj = _write_project(tmp_path)
         monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
         engine_calls = []
-        monkeypatch.setattr("godot_qa_toolkit.gherkin.run.run_suite",
-                            lambda *a, **k: engine_calls.append(1))
+        monkeypatch.setattr(
+            "godot_qa_toolkit.gherkin.run.run_suite",
+            lambda *a, **k: engine_calls.append(1) or _stub_ok())
         from godot_qa_toolkit import cli
 
         rc = cli.cmd_gherkin(_run_args(proj, "run"))

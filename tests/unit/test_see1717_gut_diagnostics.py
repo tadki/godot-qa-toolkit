@@ -90,9 +90,9 @@ def test_godot_error_lines_passed_with_godot_source():
 
 
 def test_engine_error_block_attributed_to_tests_not_passed():
-    """归属规则（修订 66 细则 3）：调用栈帧落在测试面（res://tests/）的
-    引擎错误块不重复列——测试失败时 §SPEC-015 已在 failures[].detail，
-    全绿的跑不列被断言为预期的 push_error。"""
+    """归属规则（修订 67 S-20 收紧）：调用栈帧落在测试面且函数名以
+    `test` 开头的引擎错误块不重复列——测试失败时 §SPEC-015 已在
+    failures[].detail，全绿的跑不列被断言为预期的 push_error。"""
     stderr = (
         "SCRIPT ERROR: assert_always: expected push_error\n"
         "          at: GDScript::push_error (res://tests/unit/test_ok.gd:6)\n"
@@ -100,6 +100,26 @@ def test_engine_error_block_attributed_to_tests_not_passed():
         "              [0] test_pushes (res://tests/unit/test_ok.gd:7)\n"
     )
     assert extract_gut_diagnostics("", stderr) == []
+
+
+def test_engine_error_in_test_file_non_test_func_passes_through():
+    """S-20：帧行在测试文件里但函数名不以 `test` 开头（装载期 `_init`）
+    的引擎错误块不算归属到测试——必须透传（此前实现整块跳过会静默
+    丢掉装载测试脚本时的引擎错误）。"""
+    stderr = (
+        "SCRIPT ERROR: Parse Error: bad init\n"
+        "          at: GDScript::reload "
+        "(res://tests/unit/test_widget.gd:3)\n"
+        "          GDScript backtrace (most recent call first):\n"
+        "              [0] _init (res://tests/unit/test_widget.gd:5)\n"
+    )
+    diags = extract_gut_diagnostics("", stderr)
+    assert len(diags) == 2, diags
+    assert all(d["source"] == "godot" and d["level"] == "error"
+               for d in diags)
+    assert diags[0]["text"].startswith("SCRIPT ERROR: Parse Error: bad init")
+    assert diags[0]["script"] == "res://tests/unit/test_widget.gd"
+    assert "at: GDScript::reload" in diags[1]["text"]
 
 
 def test_user_error_variants_are_godot_source():

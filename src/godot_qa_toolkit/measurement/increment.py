@@ -1431,6 +1431,15 @@ def _run_attribution_increment_locked(
                         invalidation["dropped"], fid_by_line_by_rel,
                         removed_rels=removed,
                         legacy_families=legacy_families)
+    # §SPEC-018（工作项 J-R8）：报错面按测试合并——重跑的测试换新、
+    # 没重跑的保留、被删/被丢的清掉（与 test_verdicts 同口径）；残缺
+    # （fresh 无记录且 baseline 也无）= 不可得 → 退回由变异侧披露。
+    from ..mutation.error_diff import merge_gut_error_map
+    merged["gut_errors"] = merge_gut_error_map(
+        baseline.get("arms", {}).get("gut_full", {}).get("gut_errors"),
+        fresh.get("gut_errors_records"),
+        dropped_scripts=set(invalidation["dropped"]),
+        removed_scripts=removed)
     # SEE-1631 §SPEC-016：gherkin 臂增量腿——只重跑失效 feature（与
     # gut_full 同粒度），其余 feature 原样继承；templates 为 attr 模板
     # （与 gut 重跑同一插桩文本单源）。
@@ -1504,6 +1513,12 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
         rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
         for rel in templates}
     registries = _read_registries(root, run_uuid, xdg_homes)
+    # §SPEC-018（工作项 J-R8）：续新腿的报错记录（重跑测试的报错面增量；
+    # attr/registry 已消费各自文件，error sink 不同名不受影响；xdg 将被
+    # 本函数清理，必须在此读）。
+    from .shadowio import _read_error_sinks
+    gut_err_recs = _read_error_sinks(root, run_uuid, xdg_homes,
+                                     consume=False)
     fid_by_line_by_rel = {rel: _fid_by_line_from_registry(it["registry"])
                           for rel, it in templates.items()}
     arm_map = build_attribution_map(
@@ -1517,6 +1532,7 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
 
     for xdg in xdg_homes:
         force_rmtree(Path(xdg), "increment gut xdg")
+    arm_map["gut_errors_records"] = gut_err_recs
     return (round(time.monotonic() - t0, 3), _group_fresh_edges(arm_map),
             results, fid_by_line_by_rel)
 

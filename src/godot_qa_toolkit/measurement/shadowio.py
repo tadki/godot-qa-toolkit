@@ -510,7 +510,8 @@ def _accumulate_registry_lines(tables: tuple[dict, dict], text: str) -> None:
 
 
 def _read_error_sinks(root: Path, run_uuid: str,
-                      xdg_homes: list[str]) -> "list[dict]":
+                      xdg_homes: list[str],
+                      consume: bool = True) -> "list[dict]":
     """§SPEC-018（工作项 J-R1）：读回报错面 sink
     `qa-cov-attr-errors-<uuid>-<pid>.txt`（JSON 数组，钩子 end_run 写）
     → 记录列表；读后即消费（同 registry 口径）。"""
@@ -518,7 +519,7 @@ def _read_error_sinks(root: Path, run_uuid: str,
     name = f"qa-cov-attr-errors-{run_uuid}-*.txt"
     recs: list[dict] = []
     for _pid, text in _iter_attr_sinks(root, run_uuid, name, xdg_homes,
-                                       consume=True):
+                                       consume=consume):
         try:
             arr = json.loads(text)
         except ValueError:

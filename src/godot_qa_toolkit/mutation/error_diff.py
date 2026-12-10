@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 _LINE_NO = re.compile(r":\d+")
 _HEX_ADDR = re.compile(r"0x[0-9a-fA-F]+")
@@ -66,11 +67,68 @@ def owner_test_of(rec: dict) -> "str | None":
 
 
 def owner_script_of(rec: dict) -> "str | None":
-    """报错记录 test_id 的脚本段 → res:// 路径（重名归属的脚本头）。"""
+    """报错记录 test_id 的脚本段 → res:// 路径（重名归属的脚本头）。
+
+    两种 test_id 形态：钩子注册身份 `res://x.gd::test_y` 与 tracker 形态
+    `res://x.gd:test_y`——都取最后一个冒号前的脚本段（去尾冒号）。"""
     test = str((rec or {}).get("test") or "")
     if ":" not in test:
         return None
-    script = test.rsplit(":", 1)[0]
+    script = test.rsplit(":", 1)[0].rstrip(":")
     if script.startswith("res://"):
         return script
     return f"res://{script}"
+
+
+def error_identity(rec: dict) -> "str | None":
+    """报错记录的合并身份（脚本::测试名）——增量合并的分组键。"""
+    script = owner_script_of(rec)
+    name = owner_test_of(rec)
+    if not script or not name:
+        return None
+    return f"{script}::{name}"
+
+
+def merge_gut_error_map(old_map: "dict[str, list[str]] | None",
+                        fresh_records: "list[dict] | None",
+                        dropped_scripts: "set[str] | None" = None,
+                        removed_scripts: "set[str] | None" = None
+                        ) -> "dict[str, list[str]] | None":
+    """§SPEC-018（J-R8）：增量续新的报错面按测试合并——重跑的测试换新、
+    没重跑的保留、被删/被丢的测试清掉（与 test_verdicts 合并同口径）。
+
+    old_map：图里已有的 {身份: [归一化键]}；fresh_records：本次续新读的
+    记录。None → 不可得（调用方按判据 (c) 退回披露，不默认空）。"""
+    if old_map is None and not fresh_records:
+        return None
+    merged = _drop_dead_tests(dict(old_map or {}), dropped_scripts,
+                              removed_scripts)
+    for ident, keys in _group_fresh(fresh_records).items():
+        merged[ident] = sorted(keys)
+    return merged
+
+
+def _drop_dead_tests(mapping: dict, dropped_scripts, removed_scripts
+                     ) -> dict:
+    """被删/被丢脚本的测试身份清掉（basename 对齐）。"""
+    dropped = {Path(s).name for s in (dropped_scripts or ())}
+    removed = {Path(s).name for s in (removed_scripts or ())}
+    for ident in list(mapping):
+        script = ident.rsplit("::", 1)[0]
+        if Path(script).name in dropped or Path(script).name in removed:
+            mapping.pop(ident, None)
+    return mapping
+
+
+def _group_fresh(fresh_records) -> "dict[str, list[str]]":
+    """fresh 记录按合并身份分组（去重保序）。"""
+    groups: dict[str, list[str]] = {}
+    for rec in (fresh_records or []):
+        ident = error_identity(rec)
+        key = normalize_gut_error(rec)
+        if not ident or not key:
+            continue
+        groups.setdefault(ident, [])
+        if key not in groups[ident]:
+            groups[ident].append(key)
+    return groups

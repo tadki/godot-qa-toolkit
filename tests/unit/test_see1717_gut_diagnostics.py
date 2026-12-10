@@ -136,6 +136,24 @@ def test_sub_error_gut_tags_not_passed():
     assert diags == [], "低于 error 的 GUT 标签不透传"
 
 
+def test_gut_error_lines_deduplicated_by_text():
+    """S-21：GUT `[ERROR]:` 行按文本去重——同一行出现两次只出一条
+    （恢复 a2d55cf 的语义；拆分时曾丢失）。"""
+    line = "\x1b[31m[ERROR]:\x1b[0m duplicate boom\n"
+    diags = extract_gut_diagnostics(line + line, "")
+    assert len(diags) == 1, diags
+    assert diags[0]["level"] == "error" and diags[0]["source"] == "GUT"
+    assert diags[0]["text"] == "[ERROR]: duplicate boom"
+
+
+def test_engine_block_lines_deduplicated_by_text():
+    """引擎块的头行文本去重同样在场（两处同口径）。"""
+    stderr = "ERROR: same load failure\nERROR: same load failure\n"
+    diags = extract_gut_diagnostics("", stderr)
+    assert len(diags) == 1, diags
+    assert diags[0]["text"] == "ERROR: same load failure"
+
+
 def test_result_lines_do_not_enter_diagnostics():
     """测试结果类行（`* test_x`、`[Failed]`、Totals）不进 gut_diagnostics。"""
     src = ("res://tests/unit/test_ok.gd\n* test_passes\n"

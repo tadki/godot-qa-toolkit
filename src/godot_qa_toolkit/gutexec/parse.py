@@ -311,11 +311,15 @@ def extract_gut_diagnostics(stdout: str, stderr: str = "") -> list[dict]:
 
 
 def _gut_error_entries_from_stdout(stdout: str) -> list[dict]:
-    """stdout 的 GUT ``[ERROR]:`` 行 → 诊断条目（source=GUT）。"""
+    """stdout 的 GUT ``[ERROR]:`` 行 → 诊断条目（source=GUT）。
+    按文本去重（S-21：恢复 a2d55cf 的语义——同一行重复出现只出一条，
+    与引擎块条目的 text 去重同口径）。"""
     out: list[dict] = []
+    seen: set[str] = set()
     for raw in (stdout or "").splitlines():
         line = strip_ansi(raw).replace("\r", "").rstrip()
-        if line.startswith("[ERROR]:"):
+        if line.startswith("[ERROR]:") and line not in seen:
+            seen.add(line)
             out.append(_gut_diag("error", line))
     return out
 

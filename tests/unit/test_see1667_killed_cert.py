@@ -45,7 +45,7 @@ def test_certificate_issued_for_real_map_identity(tmp_path):
     assert cert is not None
     assert cert[0]["test_name"] == "test_add"
     assert cert[0]["script_path"] == "res://tests/test_calc.gd"
-    assert cert[0]["killer_sha1"] and cert[0]["deps_sha1"] and cert[0]["schema"] == "killer-cert/2"  # SEE-1728 H 改钉
+    assert cert[0]["killer_sha1"] and cert[0]["deps_sha1"] and cert[0]["schema"] == "killer-cert/3"  # SEE-1728 H 改钉
 
 
 def test_owner_of_basename_identity_unchanged(tmp_path):

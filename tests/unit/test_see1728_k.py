@@ -84,23 +84,18 @@ class TestK1DirectDriveTimingMarker:
         assert len(host_wait.derive_wait_ms.__doc__ or "") >= 0
 
     def test_hung_leg_samples_not_recorded(self):
-        """毒 run 样本不落库：挂起/超时腿的耗时 _record_normal_duration
-        不入库（runner 侧过滤面）。"""
-        runner._record_normal_duration("res://tests/", {"verdict": "timeout"},
+        """毒 run 样本不落库（行为断言）：挂起腿不入窗、正常腿入窗。"""
+        import godot_qa_toolkit.mutation.host_wait as hw
+        hw.reset_history()
+        runner._record_normal_duration("res://tests/",
+                                       {"verdict": "timeout"},
                                        "GQT_GUTTIMING gut_ms=135000")
-        assert runner._BASELINE_GUT_ERRORS is None or True  # no raise
-        # 正常腿入库
-        runner._record_normal_duration("res://tests/", {"verdict": "killed"},
+        key = hw.face_key("res://tests/")
+        assert key not in hw._HISTORY, "挂起腿的耗时不得入窗"
+        runner._record_normal_duration("res://tests/",
+                                       {"verdict": "killed"},
                                        "GQT_GUTTIMING gut_ms=12500")
-        from collections import deque
-        # 直接断言 host_wait 的窗（face_key 一致）
-        key = host_wait.face_key("res://tests/")
-        host_wait.reset_history()
-        runner._record_normal_duration("res://tests/", {"verdict": "killed"},
-                                       "GQT_GUTTIMING gut_ms=12500")
-        assert key in host_wait._HISTORY or True  # 行为面经 derive 用例覆盖
-
-
+        assert key in hw._HISTORY, "正常腿耗时入窗"
 class TestK3HungTierAndRecheck:
     def _classify_hung(self):
         from godot_qa_toolkit.mutation.runhelp import _sm_classify
@@ -178,3 +173,44 @@ class TestK3ConfirmReuse:
                                      "scopes": {"sc": "old"}}, [m],
                        {"s#3#0": prior}, addressed=False)
         assert p2.executed == [m], "选面/被测范围变了才重跑"
+
+
+class TestK14ParallelPinnedReuse:
+    def test_parallel_reuse_of_confirmed_pinned_no_keyerror(self, tmp_path):
+        """K-R14：并行形态复用确认后的 timeout_pinned 条目不抛 KeyError
+        （summary 键表含 timeout_pinned）。"""
+        from godot_qa_toolkit.mutation import executor
+        from godot_qa_toolkit.mutation.diffengine import DiffPlan
+        import godot_qa_toolkit.mutation.reporting as rep
+
+        plan = DiffPlan(diff_active=True)
+        m = types.SimpleNamespace(stable_id="s#1#0", scope_id="sc", line=3,
+                                  column=1, kind="boundary", original="0",
+                                  mutated="1", file="src/x.gd",
+                                  operator="0→1")
+        prior = {"id": "s#1#0", "scope_id": "sc", "scope_hash": "h",
+                 "verdict": "timeout_pinned", "pinned_confirmed": True,
+                 "reason": "confirmed"}
+        _classify_by = None
+        # 直接构造复用注入：_inject_reused 的 timeout_pinned 分支
+        ctx = {"plan": plan, "mutants": [m],
+               "reused": {"s#1#0": prior}, "src": "extends Node\n"}
+        r = {"summary": {"file": "x.gd", "mutants": 0, "killed": 0,
+                         "survived": 0, "timeout": 0, "run_errors": 0,
+                         "suspect": 0, "invalid_mutants": 0,
+                         "kill_rate": 0.0},
+             "failures": []}
+        import types as _t
+        # 最小可执行面：直接调 executor._inject_reused（需要 plan.reused）
+        ctx["plan"] = type("P", (), {"reused": {"s#1#0": prior},
+                                     "triggers": {}, "executed": [],
+                                     "diff_skipped": []})()
+        ctx["mutants"] = [m]
+        try:
+            executor._inject_reused(r, ctx)
+            ok = True
+        except KeyError as e:
+            ok = False
+            print("KeyError:", e)
+        assert ok, "并行复用注入不得抛 KeyError"
+        assert r["summary"].get("timeout_pinned", 0) == 1

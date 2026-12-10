@@ -107,6 +107,18 @@ def test_stringname_inequality_ordered_variants_filtered():
     assert stats.get("ror_stringname_order") == 2
 
 
+def test_stringname_in_parens_filtered():
+    """L-13：括号包裹的 StringName 字面量（`( &'ref' ) == x`）同样过滤
+    关系变体——字面量落在 par_expr 节点里也曾照旧生成（E15a 不可靠
+    评分在这一种写法上还在）。"""
+    src = ("extends RefCounted\n\n\nfunc f(x) -> bool:\n"
+           "\tif ( &'ref' ) == x:\n\t\treturn true\n\treturn false\n")
+    mutants, stats = _arith_mutants(src)
+    eq_variants = sorted(m.mutated for m in mutants if m.operator == "==")
+    assert eq_variants == ["!="], "括号包裹的 StringName 同样只保对称变体"
+    assert stats.get("ror_stringname_order") == 2
+
+
 def test_string_and_unknown_sites_keep_candidates():
     """§SPEC-026：String 字面量与类型未知位点的候选不变——过滤不外溢，
     关系变体照旧生成，无 StringName 过滤计数。"""

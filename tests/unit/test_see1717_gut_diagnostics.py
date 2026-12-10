@@ -47,6 +47,34 @@ RAW_STDERR = (
 )
 
 
+def test_resident_merged_log_diagnostics_extracted():
+    """S-23：常驻片腿日志合流（stdout=引擎+GUT 合流面、stderr 恒空）——
+    resident 通道下引擎 error 块从 stdout 提取，条目集合与冷通道形态
+    一致；诊断缺失即 RED（2902c91 只扫 stderr）。"""
+    result = types.SimpleNamespace(status="passed",
+                                   stdout=RAW_STDOUT + RAW_STDERR,
+                                   stderr="")
+    record = {"shard": 2, "status": "passed"}
+    _attach_gut_diagnostics(record, result, channel="resident")
+    diags = record["gut_diagnostics"]
+    sources = {d["source"] for d in diags}
+    # 与冷通道形态一致：同一组原文，Godot 条目集合一致（合流文本里无
+    # GUT [ERROR] 行，故只有 godot 来源）
+    assert sources == {"godot"}, sources
+    assert all(d["level"] == "error" for d in diags)
+
+
+def test_cold_channel_ignores_engine_blocks_in_stdout():
+    """冷通道保持既有口径：引擎块只从 stderr 提取——同一份合流文本放
+    在 stdout、stderr 留空时零诊断（对 2902c91 逐字节一致的前提）。"""
+    result = types.SimpleNamespace(status="passed",
+                                   stdout=RAW_STDOUT + RAW_STDERR,
+                                   stderr="")
+    record = {"shard": 0, "status": "passed"}
+    _attach_gut_diagnostics(record, result, channel="cold")
+    assert "gut_diagnostics" not in record
+
+
 def test_gut_error_tag_line_is_error_level():
     """GUT 自己打 `[ERROR]:` 标签的行 → error，source=GUT。"""
     diags = extract_gut_diagnostics(
@@ -268,3 +296,60 @@ def test_gut_run_load_failure_diagnostics_passthrough_real_godot(
         "低于 error 的 GUT [WARNING] 行不透传"
     # 壳侧失败与诊断可区分：ok=true 时 failures=[]（壳无失败）
     assert out["failures"] == []
+
+
+@pytest.mark.real_godot
+def test_gut_run_resident_load_failure_diagnostics_real_godot(
+        tmp_path, capsys, monkeypatch):
+    """S-23 真机端到端（常驻通道）：jobs=4 两份脚本（绿测 + 解析坏测）
+    → 坏测片被宿主预检拒片（ok=false），Godot 的 Parse Error 原话经
+    gut_diagnostics（source=godot）透传；绿测片照常 passed。"""
+    from tests.support.real_godot import (require_gut_addon_src,
+                                          require_real_godot)
+
+    godot_bin = require_real_godot()
+    monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "project.godot").write_text("config_version=5\n",
+                                        encoding="utf-8")
+    shutil.copytree(require_gut_addon_src(), root / "addons" / "gut")
+    (root / "tests" / "unit").mkdir(parents=True)
+    (root / "tests" / "unit" / "test_ok.gd").write_text(
+        "extends GutTest\n\n\nfunc test_passes() -> void:\n"
+        "\tassert_true(true)\n", encoding="utf-8")
+    (root / "tests" / "unit" / "test_broken.gd").write_text(
+        "extends GutTest\n\n\nfunc test_broken(:\n"
+        "\tthis line is not valid gdscript +++\n", encoding="utf-8")
+    monkey_env = {"GQT_GODOT_BIN": godot_bin}
+    old = {k: os.environ.get(k) for k in monkey_env}
+    os.environ.update(monkey_env)
+    from godot_qa_toolkit.cli import build_parser
+
+    try:
+        args = build_parser().parse_args(
+            ["gut", "run", "--project-root", str(root),
+             "--jobs", "4", "--timeout", "120"])
+        rc = cmd_gut_run(args)
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    captured = capsys.readouterr()
+    out = json.loads(captured.out)
+    # 修前（2902c91）：该形态 ok=false 但 Godot 原话零透传；修后：
+    # ok 仍 false（宿主拒片，壳行为不动），诊断里带 Godot 的原话。
+    assert rc == 1 and out["ok"] is False, out
+    failed = [f for f in out["failures"]]
+    assert failed, "拒片片应有具名失败"
+    diags = out["summary"].get("gut_diagnostics") or []
+    godot_diags = [d for d in diags if d["source"] == "godot"]
+    assert godot_diags, "Godot 的 error 原话应经合流腿日志透传"
+    assert all(d["level"] == "error" for d in godot_diags)
+    texts = "\n".join(d["text"] for d in godot_diags)
+    assert "Parse Error" in texts
+    assert "res://tests/unit/test_broken.gd" in texts
+    # GUT 的 [WARNING]/[INFO] 不透传（低于 error）
+    assert not any("does not extend GutTest" in d["text"] for d in diags)

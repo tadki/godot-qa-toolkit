@@ -267,7 +267,6 @@ _ERROR_LINE = re.compile(
 _AT_LOCATION = re.compile(r"^\s+at: ")
 _BACKTRACE_MARK = "GDScript backtrace"
 _FRAME_LINE = re.compile(r"^\s+\[\d+\] ")
-_TESTS_FACE_PREFIX = "res://tests/"
 # S-20：归属到「测试函数」= 帧在 res://tests/ 下且函数名以 test 开头
 # （装载期 _init / _static_init / helper 帧不算归属，照常透传）。
 _TEST_FRAME = re.compile(r"^\s+\[\d+\]\s+test\w*\s+\(res://tests/")
@@ -281,7 +280,9 @@ def _gut_diag(level: str, text: str, source: str = "GUT",
     return entry
 
 
-def extract_gut_diagnostics(stdout: str, stderr: str = "") -> list[dict]:
+def extract_gut_diagnostics(stdout: str, stderr: str = "",
+                            engine_blocks_from_stdout: bool = False
+                            ) -> list[dict]:
     """§SPEC-027（Owner 终裁只传 error 级；修订 66 四细则）：诊断原样
     透传，每条带自己的来源与级别（恒 error）。
 
@@ -305,8 +306,12 @@ def extract_gut_diagnostics(stdout: str, stderr: str = "") -> list[dict]:
     failures[]，两类可区分。"""
     entries = _gut_error_entries_from_stdout(stdout)
     seen = {e["text"] for e in entries}
-    for block in _iter_engine_blocks(stderr):
-        entries.extend(_engine_block_entries(block, seen))
+    streams = [stderr]
+    if engine_blocks_from_stdout:
+        streams.append(stdout)
+    for stream in streams:
+        for block in _engine_blocks(stream):
+            entries.extend(_engine_block_entries(block, seen))
     return entries
 
 
@@ -324,7 +329,7 @@ def _gut_error_entries_from_stdout(stdout: str) -> list[dict]:
     return out
 
 
-def _iter_engine_blocks(stderr: str) -> "list[list[str]]":
+def _engine_blocks(stderr: str) -> "list[list[str]]":
     """stderr → 引擎错误块列表（头行 + at: 位置行 + backtrace 帧段）。"""
     blocks: list[list[str]] = []
     block: list[str] = []

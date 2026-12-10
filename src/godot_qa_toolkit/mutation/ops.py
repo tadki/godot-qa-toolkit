@@ -295,6 +295,18 @@ def _symmetric_only_variants(tok: str, table: dict, stats,
     return [m for m in table[tok] if m not in ordered]
 
 
+def _operand_is_string_name_literal(child) -> bool:
+    """§SPEC-026/L-13：操作数子树是否为 StringName 字面量。括号包裹
+    （gdtoolkit `par_expr` 单子节点）逐层解包后再判——`( &'ref' ) == x`
+    的字面量落在 par_expr 里，不 解包则看不到（L-13）。"""
+    data = getattr(child, "data", None)
+    if data == "par_expr":
+        kids = getattr(child, "children", None) or []
+        return (len(kids) == 1
+                and _operand_is_string_name_literal(kids[0]))
+    return data == "string_name"
+
+
 def _comparison_filtered_variants(node, tok: str, table: dict,
                                   stats) -> "list[str] | None":
     """§SPEC-022/026：`==`/`!=` 的类型感知过滤。命中返回变体列表；
@@ -306,7 +318,7 @@ def _comparison_filtered_variants(node, tok: str, table: dict,
         # S-9：`!=` 的两个变体 `<`/`>` 与 `==` 的大小关系变体同属
         # 必然无效——null 比较只保对称变体（`==`↔`!=`）。
         return _symmetric_only_variants(tok, table, stats, "ror_null_order")
-    if any(getattr(k, "data", None) == "string_name" for k in node.children):
+    if any(_operand_is_string_name_literal(k) for k in node.children):
         # §SPEC-026（E15a）：StringName 字面量操作数的关系比较按内部
         # 驻留序而非内容序（Godot 4.6.2 实证，变异后行为逐会话不同、
         # 无法可靠评分）——只保对称变体（`==`↔`!=`）。

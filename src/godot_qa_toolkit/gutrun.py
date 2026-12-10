@@ -374,7 +374,7 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                 ((result.evidence or {}).get("test_counts") or {})
                 .get("pending")),
         }
-        _attach_gut_diagnostics(record, result)
+        _attach_gut_diagnostics(record, result, channel=ch)
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
                  "kind": "process" if ch == "cold" else "session",
@@ -394,17 +394,22 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                                 "detail": str(exc)}]
 
 
-def _attach_gut_diagnostics(record: dict, result) -> None:
+def _attach_gut_diagnostics(record: dict, result, channel: str = "cold"
+                            ) -> None:
     """§SPEC-027（Owner 终裁只传 error 级）：诊断原样透传——GUT 自己的
     ``[ERROR]:`` 行 source=GUT，Godot 引擎 error 行 source=godot，级别
     恒 error；``[WARNING]``/``[INFO]`` 低于 error 不传；gqt 不改级别。
-    ``ok`` 与退出码跟 GUT 走（装载失败 GUT 9.6 不中断、rc=0，故不变）。
+    常驻通道（``channel="resident"``）的腿日志是合流面（stderr 恒空），
+    引擎 error 块从 stdout 提取，条目集合与冷通道形态一致。``ok`` 与
+    退出码跟 GUT 走（装载失败 GUT 9.6 冷通道不中断、rc=0，故不变）。
     壳侧失败（分片/槽位/拉起/超时/聚合）不进此处，由 failures[] 的 gqt
     具名 reason 承载，两类可区分。无诊断零键增量。"""
     from .gutexec.parse import extract_gut_diagnostics
 
-    diags = extract_gut_diagnostics(getattr(result, "stdout", "") or "",
-                                    getattr(result, "stderr", "") or "")
+    diags = extract_gut_diagnostics(
+        getattr(result, "stdout", "") or "",
+        getattr(result, "stderr", "") or "",
+        engine_blocks_from_stdout=(channel == "resident"))
     if diags:
         record["gut_diagnostics"] = diags
 

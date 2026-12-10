@@ -166,6 +166,9 @@ class WorkerLegResult:
     # SEE-1728 工作项 A：宿主预检剔除的脚本清单（gut run 常驻请求；
     # mutation 腿恒空）——片记录与执行账对账源。
     scripts_dropped: list[str] = field(default_factory=list)
+    # SEE-1728 工作项 B：无 resp 的腿（宿主未回写响应就退出 / 真等满上限）
+    # 的实际等待秒数——投影面 elapsed_s 如实取它（不再恒 0）。
+    wait_s: float | None = None
 
 
 @dataclass
@@ -471,22 +474,42 @@ class WorkerSession:
             skip_red_tests=skip_red_tests, allow_tests=allow_tests,
             tests_recurse=tests_recurse,
             drop_unloadable=drop_unloadable)
-        resp = self._await_resp(resp_path, leg)
+        t_wait = _wc.time.monotonic()
+        resp, wait_outcome = self._await_resp(resp_path, leg)
+        wait_s = round(_wc.time.monotonic() - t_wait, 6)
         if resp is None:
+            if wait_outcome == "host_exit":
+                # SEE-1728 工作项 B（GQT-021）：宿主未回写响应就退出（预检
+                # quit(5)、会话致命等）——具名 run_error，不得投影成
+                # timeout；只有真等满上限的腿级超时才走下面的 timeout 分支。
+                rc = (self.state.proc.returncode
+                      if self.state.proc is not None else None)
+                self._mark_dead(f"leg {leg} host exited without response "
+                                f"(rc={rc}) — host_exit_no_response")
+                # §SPEC-018：引擎已不在但保险起见同序停一次再放槽。
+                self._stop_engine()
+                return WorkerLegResult(leg=leg, fatal=True,
+                                       fatal_reason=self.dead_reason,
+                                       wait_s=wait_s)
             self._mark_dead(f"leg {leg} response timeout after "
                             f"{self.leg_timeout_s}s (worker hang unrecoverable)")
             # §SPEC-018：超时腿的引擎仍挂着本腿——必须先停再放槽（与
             # close 同序），否则引擎在闸外继续跑。
             self._stop_engine()
             return WorkerLegResult(leg=leg, fatal=True, timeout=True,
-                                   fatal_reason=self.dead_reason)
+                                   fatal_reason=self.dead_reason,
+                                   wait_s=wait_s)
         result = self._interpret(leg, resp)
         self.state.legs_run += 1
         if result.fatal:
             self._mark_dead(result.fatal_reason)
         return result
 
-    def _await_resp(self, resp_path: Path, leg: int) -> dict | None:
+    def _await_resp(self, resp_path: Path,
+                    leg: int) -> "tuple[dict | None, str]":
+        """等本腿响应：``(resp, "")`` 正常；``(None, "host_exit")`` 宿主
+        进程已退出且未回写响应（SEE-1728 B 具名 run_error）；``(None,
+        "timeout")`` 真等满 leg_timeout_s（腿级超时语义不变）。"""
         deadline = _wc.time.monotonic() + self.leg_timeout_s
         while _wc.time.monotonic() < deadline:
             if resp_path.exists():
@@ -496,11 +519,11 @@ class WorkerSession:
                     doc = None
                 if isinstance(doc, dict) and int(doc.get("leg", -1)) == leg:
                     resp_path.unlink(missing_ok=True)
-                    return doc
+                    return doc, ""
             if self.state.proc is not None and self.state.proc.poll() is not None:
-                return None
+                return None, "host_exit"
             _wc.time.sleep(0.01)
-        return None
+        return None, "timeout"
 
     # -- 结果解释与门消费 ------------------------------------------------
 

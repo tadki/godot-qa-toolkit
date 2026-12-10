@@ -452,7 +452,7 @@ class WorkerSession:
                                                   resolve_for_face)
                 req["host_wait_ms"] = resolve_for_face(
                     face_key(tests_glob),
-                    env_ms=resolve_host_wait_ms())[0]
+                    env_ms=host_wait_env_ms())[0]
             except Exception:  # noqa: BLE001 — 推导面不可用时沿用缺省
                 req["host_wait_ms"] = resolve_host_wait_ms()
         # §SPEC-021：目录面上限与会话超时同源（--timeout / 自适应派生经

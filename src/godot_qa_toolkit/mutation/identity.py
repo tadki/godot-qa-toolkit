@@ -332,6 +332,8 @@ def killer_body_sha1(project_root: str, script_res: str,
     try:
         text = fs.read_text(encoding="utf-8", errors="replace")
     except OSError:
+        global _last_body_reason
+        _last_body_reason = "killer script unreadable (I/O error)"
         return None
     test = normalize_test_name(test_name)
     segs = _parse_gd_top_segments(text)

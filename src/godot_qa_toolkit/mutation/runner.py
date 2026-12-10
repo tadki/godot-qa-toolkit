@@ -1152,6 +1152,7 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
     """冷通道（M0）逐 mutant 执行循环（默认路径，行为与既有逐位不变）。"""
     raw_pairs: list[tuple] = []
     recorded: "dict[str, int]" = {}
+    pending_entries: list = []
     for seq, m in enumerate(mutants):
         t_mutant = time.monotonic()
         verdict = _run_single_mutant_with_recheck(
@@ -1171,15 +1172,23 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # 中断安全增量落盘：乐观 streak（毒窗口收尾修正）。
         # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
         # （启动失败类 run_error 拒收——verdict 零信息量）。
-        if store2 is not None:
-            prior = prior_entries.get(m.stable_id)
-            streak, v2_verdict = streak_for(prior, verdict["verdict"])
-            store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
-                                           scopes or {}, time.time()))
+        # §SPEC-020（K-R12）：落盘延后到归档判定之后——库里的确认标记
+        # 必须与选面级判定一致（归档可能把 timeout_pinned 回退 timeout）；
+        # 落盘延后的中断窗口按保守口径处理（未落盘 = 下轮重跑，fail-safe）。
+        pending_entries.append(
+            (m, verdict))
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
         _recheck_and_archive(verdict, tests_glob, direct_scripts,
                              recorded)
     _archive_pinned_confirmed(raw_pairs)
+    # §SPEC-020（K-R12）：归档判定后的最终 verdicts 统一落盘（库与报告
+    # 一致；streak 用归档后的 verdict 重算）。
+    if store2 is not None:
+        for m, verdict in pending_entries:
+            prior = prior_entries.get(m.stable_id)
+            streak, v2_verdict = streak_for(prior, verdict["verdict"])
+            store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
+                                           scopes or {}, time.time()))
     return raw_pairs
 
 def _synthesized_map_baseline(path, project_root, tests_glob):

@@ -19,7 +19,8 @@ import uuid
 from pathlib import Path
 
 from .killbail import (BAIL_MARKER, DIRECT_SCRIPTS_MARKER, HOST_HUNG_MARKER,
-                        SCRIPTS_FAIL_MARKER, SKIP_RED_MARKER,
+                        GUT_ERRORS_MARKER, SCRIPTS_FAIL_MARKER,
+                        SKIP_RED_MARKER,
                         TEST_FACE_MARKER)
 
 DIRECT_HOST_NAME = ".gqt_direct_host_{pid}.gd"
@@ -124,8 +125,13 @@ func _init() -> void:
 	seq["allow"] = allow
 	get_root().remove_child(gut)
 	gut.free()
+	# SEE-1728 §SPEC-018（工作项 J）：报错记录随单行 marker 导出
+	# （Python 侧解析；不看 handled）。
+	print("@GUTERRS@ " + JSON.stringify(_gqt_export_gut_errors()))
 	quit(1 if int(seq["fail"]) > 0 else 0)
-""".replace("@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER) + SEQUENTIAL_RUNNER_GD
+""".replace(
+    "@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER).replace(
+    "@GUTERRS@", GUT_ERRORS_MARKER) + SEQUENTIAL_RUNNER_GD
 
 
 def direct_host_name() -> str:

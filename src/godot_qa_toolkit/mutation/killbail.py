@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import os
+import json
 import re
 from pathlib import Path
 
@@ -35,12 +36,28 @@ from ..gutexec.host_gd import (  # noqa: E402,F401 — 协议单源再导出
     ENV_HOST_WAIT,
     HOST_HUNG_MARKER,
     KILL_BAIL_CHUNK,
+    GUT_ERRORS_MARKER,
     SCRIPTS_FAIL_MARKER,
     SKIP_RED_MARKER,
     TEST_FACE_MARKER,
     resolve_bail_chunk,
     resolve_host_wait_ms,
 )
+
+GUT_ERRORS_MARKER = "GQT_GUT_ERRORS"
+_GUT_ERRORS_RE = re.compile(rf"{GUT_ERRORS_MARKER} (\[.*)")
+
+def parse_gut_errors_marker(tail: str):
+    """§SPEC-018（工作项 J）：直驱宿主的报错记录 marker → JSON 数组
+    （缺席 = None，调用方按「基线报错集不可得」语义处理）。"""
+    m = _GUT_ERRORS_RE.search(tail or "")
+    if m is None:
+        return None
+    try:
+        arr = json.loads(m.group(1))
+    except ValueError:
+        return None
+    return arr if isinstance(arr, list) else None
 
 _SCRIPTS_FAIL_RE = re.compile(rf"{SCRIPTS_FAIL_MARKER} path=(\S+)")
 _HOST_HUNG_RE = re.compile(

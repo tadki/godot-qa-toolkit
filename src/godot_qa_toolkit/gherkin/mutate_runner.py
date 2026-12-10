@@ -97,6 +97,9 @@ _LAST_GUT_DIAGNOSTICS: "list[dict]" = []
 # §SPEC-010（工作项 G-R3）：worker 通道里被 verdict 读取跳过的 stdout 行
 # ——引擎输出就在这些行里，缓冲后过公用入口（drain 时合流单流提取）。
 _WORKER_DIAG_LINES: "list[str]" = []
+# G-R11：stderr 泵线程引用——worker 关停后收场（join），最后一轮的
+# stderr 行在 drain 前一定已进缓冲，不丢尾巴。
+_WORKER_DIAG_THREAD = None
 
 
 def _drain_worker_diagnostics() -> None:
@@ -348,7 +351,10 @@ def _spawn_worker(root: Path) -> tuple[subprocess.Popen, Path]:
             except (OSError, ValueError, TypeError, AttributeError):
                 return
 
-        _threading.Thread(target=_pump_stderr, daemon=True).start()
+        global _WORKER_DIAG_THREAD
+        _WORKER_DIAG_THREAD = _threading.Thread(target=_pump_stderr,
+                                                daemon=True)
+        _WORKER_DIAG_THREAD.start()
     except BaseException as e:
         # 任意失败（OSError / BinaryConfigError 等）→ 零残留
         try:
@@ -815,3 +821,10 @@ def _shutdown_worker(proc) -> None:  # noqa: ANN001
         _kill_process_group(proc)
     except AttributeError:
         pass  # 测试假进程无 wait/kill 面
+    # §SPEC-010（工作项 G-R11）：泵线程收场——进程已退（stdin 关闭 →
+    # stderr EOF），join 后最后一轮的 stderr 行必然已进缓冲，drain 不丢
+    # 尾巴；线程不可等（假形态）时按既有缓冲内容收场。
+    thread = globals().get("_WORKER_DIAG_THREAD")
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=5)
+    globals()["_WORKER_DIAG_THREAD"] = None

@@ -1176,10 +1176,25 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
         _cmd, _ok, _launch = _godot_bin_ready(Path(args.project_root))
         if not _ok and _launch:
             reason = f"godot binary unusable: {_launch}"
+    # §SPEC-010（工作项 G-R12）：回退全量重建失败抛 MutationSelectionError
+    # 走本出口——腿已跑时诊断在两个累积面之一（建图函数内抛错在
+    # measurement 面；吸收点之后在 mutation 面），两处都带上。
+    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    summary = {"error": reason,
+               "selection_error": True,
+               "selection_reason": getattr(e, "reason", None)}
+    if GUT_DIAGNOSTICS_LEDGER:
+        summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+        GUT_DIAGNOSTICS_LEDGER.clear()
+    from .mutation.runner import _LAST_GUT_DIAGNOSTICS
+    if _LAST_GUT_DIAGNOSTICS:
+        summary.setdefault("gut_diagnostics", [])
+        for _d in _LAST_GUT_DIAGNOSTICS:
+            if _d not in summary["gut_diagnostics"]:
+                summary["gut_diagnostics"].append(_d)
+        _LAST_GUT_DIAGNOSTICS.clear()
     return _emit({"tool": "mutation", "ok": False,
-                  "summary": {"error": reason,
-                              "selection_error": True,
-                              "selection_reason": getattr(e, "reason", None)},
+                  "summary": summary,
                   "failures": [{"reason": reason}]})
 
 

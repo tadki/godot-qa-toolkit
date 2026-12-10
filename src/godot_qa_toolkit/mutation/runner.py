@@ -205,6 +205,18 @@ def note_leg_diagnostics(leg) -> None:
     for d in getattr(leg, "gut_diagnostics", None) or []:
         if d not in _LAST_GUT_DIAGNOSTICS:
             _LAST_GUT_DIAGNOSTICS.append(d)
+
+
+def note_shadowio_leg_diagnostics() -> None:
+    """§SPEC-010（工作项 G-R9）：变异内部触发的建图/续新（truth_select
+    经 run_measurement）的诊断吸收点——measurement 累积面在
+    run_measurement 出口留存（G-R8），此处并入当次 mutation 累积面并
+    清空（吸收语义，防重复计入）。"""
+    from ..measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    for d in GUT_DIAGNOSTICS_LEDGER:
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
+    GUT_DIAGNOSTICS_LEDGER.clear()
 # SEE-1720 M-2 余量：被资源上限拦下的腿的具名消费——基线转具名
 # run_error、逐 mutant 记 run_error（不参与 killed/survive 判定）。
 _RESOURCE_CAP_STATUSES = ("gate_wait_timeout",)

@@ -83,6 +83,7 @@ func run():
 \tEngine.set_meta("gqt_cov_ctx_registry", _gqt_ctx)
 \tEngine.set_meta("gqt_cov_attr_registry_sink",
 \t\t\t"qa-cov-attr-tests-__GQT_RUN_UUID__-" + str(OS.get_process_id()) + ".txt")
+\t_gqt_error_sink_name = ("qa-cov-attr-errors-__GQT_RUN_UUID__-" + str(OS.get_process_id()) + ".txt")
 \tEngine.set_meta("gqt_cov_slot", 0)
 \tEngine.set_meta("gqt_cov_slot_max", 0)
 \t# 方向③：无主命中的阶段桶（探针仅在 slot==0 时读）
@@ -97,7 +98,38 @@ func run():
 \t\tgut.end_run.connect(_on_end_run)
 
 func _on_end_run() -> void:
+\t_gqt_dump_gut_errors()
 \tEngine.set_meta("gqt_cov_phase", 2)
+
+# SEE-1728 §SPEC-018（J-R1）：建图腿的报错面——tracker 全量记录
+# （含 handled）在 end_run 一次性写 sink；Python 建图读回后写进图。
+var _gqt_error_sink_name: String = ""
+
+func _gqt_dump_gut_errors() -> void:
+\tif _gqt_error_sink_name == "":
+\t\treturn
+\tvar GutUtils := load("res://addons/gut/utils.gd")
+\tvar et = GutUtils.get_error_tracker()
+\tif et == null:
+\t\treturn
+\tvar out: Array = []
+\tvar items: Dictionary = et.errors.items
+\tfor test_id in items.keys():
+\t\tfor err in items[test_id]:
+\t\t\tout.append({
+\t\t\t\t"test": String(test_id),
+\t\t\t\t"type": int(err.error_type),
+\t\t\t\t"msg": String(err.rationale if err.rationale != "" else err.code),
+\t\t\t\t"loc": String(err.file) + ":" + str(err.line),
+\t\t\t})
+\tvar f = FileAccess.open("user://" + _gqt_error_sink_name,
+\t\t\tFileAccess.WRITE)
+\tif f == null:
+\t\tpush_error("gqt attribution error sink open failed: "
+\t\t\t+ _gqt_error_sink_name)
+\t\treturn
+\tf.store_string(JSON.stringify(out))
+\tf = null
 
 func _gqt_register(kind: String, identity: String) -> int:
 \tvar key: String = kind + "\\t" + identity

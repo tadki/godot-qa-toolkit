@@ -509,6 +509,27 @@ def _accumulate_registry_lines(tables: tuple[dict, dict], text: str) -> None:
             tables[1][idx] = identity
 
 
+def _read_error_sinks(root: Path, run_uuid: str,
+                      xdg_homes: list[str]) -> "list[dict]":
+    """§SPEC-018（工作项 J-R1）：读回报错面 sink
+    `qa-cov-attr-errors-<uuid>-<pid>.txt`（JSON 数组，钩子 end_run 写）
+    → 记录列表；读后即消费（同 registry 口径）。"""
+    from ..mutation.error_diff import normalized_keys
+    name = f"qa-cov-attr-errors-{run_uuid}-*.txt"
+    recs: list[dict] = []
+    for _pid, text in _iter_attr_sinks(root, run_uuid, name, xdg_homes,
+                                       consume=True):
+        try:
+            arr = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(arr, list):
+            recs.extend(r for r in arr if isinstance(r, dict))
+    # 归一化在调用方（写图时按键集落盘）；此处只回原始记录。
+    normalized_keys  # noqa: B018 — 保持模块引用面（契约归一化单源）
+    return recs
+
+
 def _read_registries(root: Path, run_uuid: str, xdg_homes: list[str],
                      consume: bool = True
                      ) -> tuple[dict[int, dict[int, str]], dict[int, dict[int, str]]]:

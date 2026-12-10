@@ -40,7 +40,9 @@ def _write_project(tmp_path):
     (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
     save = proj / "tests" / "unit" / "save"
     save.mkdir(parents=True, exist_ok=True)
-    (save / "test_save.gd").write_text('preload("res://calc.gd")\n')
+    (save / "test_save.gd").write_text(
+        'extends GutTest\nfunc test_x() -> void:\n\tpass\n'
+        'preload("res://calc.gd")\n')
     target = proj / "calc.gd"
     target.write_text(GD_TARGET)
     return str(proj), str(target)
@@ -66,13 +68,22 @@ def _mutants_of(target):
 
 
 def _real_cert(proj):
-    from godot_qa_toolkit.mutation.identity import deps_closure_sha1
+    # SEE-1728 H 改钉：证书按击杀函数级哈希（不再是整脚本 sha）
+    from godot_qa_toolkit.mutation.identity import (CERT_SCHEMA,
+                                                    killer_body_sha1)
     script_res = "res://tests/unit/save/test_save.gd"
+    import re as _re
     fs = Path(proj) / "tests/unit/save/test_save.gd"
+    _names = _re.findall(r"^func\s+(test_\w+)", fs.read_text(),
+                         flags=_re.M)
     return [{
-        "test_name": "test_x", "script_path": script_res,
-        "script_sha1": hashlib.sha1(fs.read_bytes()).hexdigest(),
-        "deps_sha1": deps_closure_sha1(str(proj), script_res),
+        "test_name": _names[0] if _names else "test_x",
+        "script_path": script_res, "schema": CERT_SCHEMA,
+        "killer_sha1": killer_body_sha1(
+            str(proj), script_res, _names[0] if _names else "test_x"),
+        "deps_sha1": __import__(
+            "godot_qa_toolkit.mutation.identity", fromlist=["x"]
+        ).deps_closure_sha1(str(proj), script_res),
     }]
 
 

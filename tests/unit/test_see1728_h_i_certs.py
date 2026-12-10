@@ -1,0 +1,249 @@
+"""SEE-1728 ①c —— 击杀证书函数级粒度（H）、归一化归属（I）、失败出口
+（G-R12）、mutate summary 落键（G-R4 尾巴）。
+
+行为断言：哈希是内容哈希（新增/修改**别的**函数不变化；击杀函数、其
+辅助、脚本级状态变化才变化）；归一化只在证书归属路径；fail-safe 不变。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SRC = REPO / "src"
+
+sys.path.insert(0, str(SRC))
+
+from godot_qa_toolkit.mutation.identity import (  # noqa: E402
+    CERT_SCHEMA, killer_body_sha1, killer_certificate,
+    normalize_test_name)
+from godot_qa_toolkit.mutation import runner as mut_runner  # noqa: E402
+from godot_qa_toolkit.measurement import shadowio  # noqa: E402
+
+SCRIPT_V1 = '''extends GutTest
+const TOL := 0.01
+var _probe := 1
+
+
+func before_each() -> void:
+\t_warm = 1
+
+
+func test_kills_mutation() -> void:
+\tvar v := _compute(3)
+\tassert_eq(v, 3.0)
+
+
+func _compute(x: int) -> float:
+\treturn float(_scale(x))
+
+
+func _scale(x: int) -> int:
+\treturn x
+
+
+func test_other_scenario() -> void:
+\tassert_true(true)
+'''
+
+SCRIPT_ADD_OTHER = SCRIPT_V1.replace(
+    "func test_other_scenario() -> void:",
+    "func test_newcomer() -> void:\n\tassert_true(true)\n\n\n"
+    "func test_other_scenario() -> void:")
+
+SCRIPT_KILLER_CHANGED = SCRIPT_V1.replace(
+    "\tvar v := _compute(3)\n\tassert_eq(v, 3.0)",
+    "\tvar v := _compute(4)\n\tassert_eq(v, 4.0)")
+
+SCRIPT_HELPER_CHANGED = SCRIPT_V1.replace(
+    "func _scale(x: int) -> int:\n\treturn x",
+    "func _scale(x: int) -> int:\n\treturn x + 0")
+
+SCRIPT_STATE_CHANGED = SCRIPT_V1.replace("const TOL := 0.01",
+                                         "const TOL := 0.02")
+
+
+def _write(tmp_path, text):
+    (tmp_path / "tests").mkdir(parents=True, exist_ok=True)
+    f = tmp_path / "tests" / "test_killer.gd"
+    f.write_text(text, encoding="utf-8")
+    return "res://tests/test_killer.gd"
+
+
+class TestHFunctionLevelHash:
+    def test_other_test_added_does_not_change_hash(self, tmp_path):
+        r1 = _write(tmp_path, SCRIPT_V1)
+        h1 = killer_body_sha1(str(tmp_path), r1, "test_kills_mutation")
+        (tmp_path / "tests" / "test_killer.gd").write_text(
+            SCRIPT_ADD_OTHER, encoding="utf-8")
+        h2 = killer_body_sha1(str(tmp_path), r1, "test_kills_mutation")
+        assert h1 == h2, "同脚本新增别的测试函数不得使证书失效"
+        assert h1 is not None
+
+    def test_killer_body_or_helper_or_state_change_changes_hash(
+            self, tmp_path):
+        r1 = _write(tmp_path, SCRIPT_V1)
+        h1 = killer_body_sha1(str(tmp_path), r1, "test_kills_mutation")
+        variants = {
+            "killer body": SCRIPT_KILLER_CHANGED,
+            "called helper": SCRIPT_HELPER_CHANGED,
+            "script state (const)": SCRIPT_STATE_CHANGED,
+        }
+        for label, text in variants.items():
+            (tmp_path / "tests" / "test_killer.gd").write_text(
+                text, encoding="utf-8")
+            h = killer_body_sha1(str(tmp_path), r1, "test_kills_mutation")
+            assert h != h1, f"{label} 变化必须使函数级哈希变化"
+
+    def test_missing_function_is_uncertain(self, tmp_path):
+        r1 = _write(tmp_path, SCRIPT_V1)
+        assert killer_body_sha1(str(tmp_path), r1,
+                                "test_not_there") is None
+
+
+class TestINormalizeAndDisambiguate:
+    def test_normalize_strips_parameterized_suffix(self):
+        assert normalize_test_name(
+            "test_purchase_rejects_non_finite_price_zero_side_effect<p0>") \
+            == "test_purchase_rejects_non_finite_price_zero_side_effect"
+
+    def test_certificate_normalizes_and_records_normalized_name(
+            self, tmp_path):
+        r1 = _write(tmp_path, SCRIPT_V1)
+        owner = types.SimpleNamespace(
+            _by_name={"test_kills_mutation": [r1]},
+            owner_of=lambda n: r1 if n == "test_kills_mutation" else None)
+        cert = killer_certificate(
+            {"test_kills_mutation<p0>"}, owner, str(tmp_path))
+        assert cert is not None, "参数化后缀必须归一化后签得出证书"
+        assert cert[0]["test_name"] == "test_kills_mutation"
+        assert cert[0]["schema"] == CERT_SCHEMA
+        assert "killer_sha1" in cert[0] and "script_sha1" not in cert[0]
+
+    def test_duplicate_name_resolved_by_runtime_script_header(
+            self, tmp_path):
+        _write(tmp_path, SCRIPT_V1)
+        dup = {"test_kills_mutation": [r1 := "res://tests/test_killer.gd",
+                                       "res://tests/test_killer2.gd"]}
+        owner = types.SimpleNamespace(_by_name=dup,
+                                      owner_of=lambda n: None)
+        cert = killer_certificate(
+            {"test_kills_mutation"}, owner, str(tmp_path),
+            script_by_name={"test_kills_mutation": r1})
+        assert cert is not None, "重名时有运行流脚本头必须按脚本归属签发"
+        assert cert[0]["ownership_source"] == "runtime_script_header"
+        assert cert[0]["script_path"] == r1
+
+    def test_duplicate_without_header_unsigned_with_disclosure(
+            self, tmp_path):
+        dup = {"test_kills_mutation": ["res://a.gd", "res://b.gd"]}
+        owner = types.SimpleNamespace(_by_name=dup,
+                                      owner_of=lambda n: None)
+        disclose: list = []
+        cert = killer_certificate({"test_kills_mutation"}, owner,
+                                  str(tmp_path), disclose=disclose)
+        assert cert is None, "拿不到脚本头维持不签发"
+        assert disclose and "ambiguous" in disclose[0][1]
+
+    def test_owner_not_found_disclosed(self, tmp_path):
+        owner = types.SimpleNamespace(_by_name={}, owner_of=lambda n: None)
+        disclose: list = []
+        cert = killer_certificate({"test_absent"}, owner, str(tmp_path),
+                                  disclose=disclose)
+        assert cert is None
+        assert disclose == [("test_absent", "owner not found")]
+
+    def test_old_schema_certificate_fails_validation(self, tmp_path):
+        from godot_qa_toolkit.mutation.identity import certificate_valid
+        _write(tmp_path, SCRIPT_V1)
+        old = [{"test_name": "test_kills_mutation",
+                "script_path": "res://tests/test_killer.gd",
+                "script_sha1": "deadbeef", "deps_sha1": "x"}]
+        assert certificate_valid(old, str(tmp_path)) is False, (
+            "旧粒度证书（script_sha1 键）升级后一次性失效")
+
+
+class TestGR12SelectionErrorCarriesDiagnostics:
+    def test_selection_error_payload_carries_both_ledgers(
+            self, tmp_path, monkeypatch, capsys):
+        from godot_qa_toolkit import cli
+        diag = {"source": "godot", "level": "error",
+                "text": "ERROR: Parse Error on rebuild leg",
+                "script": "res://tests/unit/test_bad.gd"}
+        monkeypatch.setattr(cli, "_godot_bin_ready",
+                            lambda root, cmd=None: ("stub", True, ""))
+        monkeypatch.setattr("godot_qa_toolkit.mutation.shadow"
+                            ".require_import_cache", lambda root: None)
+        shadowio.GUT_DIAGNOSTICS_LEDGER.clear()
+        shadowio.GUT_DIAGNOSTICS_LEDGER.append(dict(diag))
+        mut_runner._LAST_GUT_DIAGNOSTICS.clear()
+        mut_runner._LAST_GUT_DIAGNOSTICS.append(
+            {"source": "godot", "level": "error",
+             "text": "ERROR: Parse Error on later leg",
+             "script": "res://tests/unit/test_bad.gd"})
+        args = types.SimpleNamespace(project_root=str(tmp_path),
+                                     reason=None)
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cli._selection_error_payload(
+                args, _SelectionErr("full rebuild failed"))
+        out = json.loads(buf.getvalue())
+        texts = json.dumps(out["summary"].get("gut_diagnostics"))
+        assert "rebuild leg" in texts and "later leg" in texts, out["summary"]
+        assert out["summary"]["selection_error"] is True
+        shadowio.GUT_DIAGNOSTICS_LEDGER.clear()
+        mut_runner._LAST_GUT_DIAGNOSTICS.clear()
+
+    def test_landing_absent_when_no_diagnostics(self, tmp_path,
+                                                monkeypatch, capsys):
+        from godot_qa_toolkit import cli
+        monkeypatch.setattr(cli, "_godot_bin_ready",
+                            lambda root, cmd=None: ("stub", True, ""))
+        monkeypatch.setattr("godot_qa_toolkit.mutation.shadow"
+                            ".require_import_cache", lambda root: None)
+        shadowio.GUT_DIAGNOSTICS_LEDGER.clear()
+        mut_runner._LAST_GUT_DIAGNOSTICS.clear()
+        args = types.SimpleNamespace(project_root=str(tmp_path))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cli._selection_error_payload(
+                args, _SelectionErr("selection failed"))
+        out = json.loads(buf.getvalue())
+        assert "gut_diagnostics" not in out["summary"]
+
+
+class _SelectionErr(Exception):
+    pass
+
+
+class TestMutateLandingHelper:
+    def test_lands_when_present_and_clears(self):
+        from godot_qa_toolkit.gherkin import mutate_runner as mr
+        diag = {"source": "godot", "level": "error", "text": "x"}
+        mr._LAST_GUT_DIAGNOSTICS.clear()
+        mr._LAST_GUT_DIAGNOSTICS.append(dict(diag))
+        summary = {"feature": "demo"}
+        mr._land_mutate_diagnostics(summary)
+        assert summary["gut_diagnostics"] == [dict(diag)]
+        assert mr._LAST_GUT_DIAGNOSTICS == []
+
+    def test_zero_key_increment_when_empty(self):
+        from godot_qa_toolkit.gherkin import mutate_runner as mr
+        mr._LAST_GUT_DIAGNOSTICS.clear()
+        summary = {"feature": "demo"}
+        mr._land_mutate_diagnostics(summary)
+        assert "gut_diagnostics" not in summary
+
+    def test_run_mutate_calls_landing(self):
+        """落点函数是 run_mutate 的落键段（检索钉：删掉调用用例会红）。"""
+        src = (REPO / "src" / "godot_qa_toolkit" / "gherkin"
+               / "mutate_runner.py").read_text()
+        assert "_land_mutate_diagnostics(summary)" in src

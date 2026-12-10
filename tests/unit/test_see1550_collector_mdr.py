@@ -92,5 +92,5 @@ class TestOpsVersionBump:
         """§SPEC-014/§SPEC-020：收集语义变更（mdr_expr 扫描面）与身份包
         变更（exec_scheme）都必须随 OPS_VERSION bump——旧缓存一次性失效
         并披露（identity.disclose_superseded 消费该值）。当前档位
-        see1550/3（see1550/2 = 收集面，see1550/3 = exec_scheme 身份包）。"""
-        assert OPS_VERSION == "see1550/3"
+        see1550/4（see1550/2 = 收集面，see1550/3 = exec_scheme 身份包，see1550/4 = SEE-1728 H/I killer 证书 killer-cert/2）。"""
+        assert OPS_VERSION == "see1550/4"

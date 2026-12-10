@@ -197,8 +197,12 @@ class TestKillCertificate:
         c = cert[0]
         assert c["test_name"] == "test_x"
         assert c["script_path"] == "res://tests/test_x.gd"
-        assert c["script_sha1"] == hashlib.sha1(
-            (proj / "tests" / "test_x.gd").read_bytes()).hexdigest()
+        # SEE-1728 H 改钉：函数级粒度（旧断言 script_sha1 == 整文件 sha）
+        from godot_qa_toolkit.mutation.identity import (CERT_SCHEMA,
+                                                        killer_body_sha1)
+        assert c["schema"] == CERT_SCHEMA
+        assert c["killer_sha1"] == killer_body_sha1(
+            str(proj), "res://tests/test_x.gd", "test_x")
         assert c["deps_sha1"] == deps_closure_sha1(
             str(proj), "res://tests/test_x.gd")
 

@@ -48,6 +48,7 @@ from .gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
                       Selection, SlotProvisionError, Workspace,
                       WorkspaceMismatchError, create_slot, open_session,
                       run_legs)
+from .gutexec import diagnostics as _diag
 from .gutexec.engine import detect_binary_kind, slot_capacity
 from .gutexec.face import collect_test_scripts, gutconfig_face
 
@@ -405,7 +406,14 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
         dropped = list((result.evidence or {}).get("scripts_dropped") or [])
         if dropped:
             record["scripts_dropped"] = dropped
-        _attach_gut_diagnostics(record, result, channel=ch)
+        # §SPEC-009（工作项 G）：诊断经 gutexec 公用入口透传（gutrun 的
+        # 适配器已并入）；通道形态 = 冷通道分离两路 / 常驻合流腿日志。
+        diags = _diag.gut_diagnostics(
+            getattr(result, "stdout", "") or "",
+            getattr(result, "stderr", "") or "",
+            merged_output=(ch == "resident"))
+        if diags:
+            record["gut_diagnostics"] = diags
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
                  "kind": "process" if ch == "cold" else "session",
@@ -425,26 +433,6 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                  "kind": "process" if cold else "session", "error": code}
         return record, spawn, [{"shard": index, "reason": code,
                                 "detail": str(exc)}]
-
-
-def _attach_gut_diagnostics(record: dict, result, channel: str = "cold"
-                            ) -> None:
-    """§SPEC-027（Owner 终裁只传 error 级）：诊断原样透传——GUT 自己的
-    ``[ERROR]:`` 行 source=GUT，Godot 引擎 error 行 source=godot，级别
-    恒 error；``[WARNING]``/``[INFO]`` 低于 error 不传；gqt 不改级别。
-    常驻通道（``channel="resident"``）的腿日志是合流面（stderr 恒空），
-    引擎 error 块从 stdout 提取，条目集合与冷通道形态一致。``ok`` 与
-    退出码跟 GUT 走（装载失败 GUT 9.6 冷通道不中断、rc=0，故不变）。
-    壳侧失败（分片/槽位/拉起/超时/聚合）不进此处，由 failures[] 的 gqt
-    具名 reason 承载，两类可区分。无诊断零键增量。"""
-    from .gutexec.parse import extract_gut_diagnostics
-
-    diags = extract_gut_diagnostics(
-        getattr(result, "stdout", "") or "",
-        getattr(result, "stderr", "") or "",
-        engine_blocks_from_stdout=(channel == "resident"))
-    if diags:
-        record["gut_diagnostics"] = diags
 
 
 def _failed_pairs(result) -> tuple[list[tuple], set[str]]:

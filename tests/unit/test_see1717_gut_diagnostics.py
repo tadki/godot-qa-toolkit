@@ -22,9 +22,19 @@ import types
 
 import pytest
 
-from godot_qa_toolkit.gutrun import (_attach_gut_diagnostics,
-                                     _run_summary, cmd_gut_run)
+from godot_qa_toolkit.gutrun import _run_summary, cmd_gut_run
+from godot_qa_toolkit.gutexec import diagnostics
 from godot_qa_toolkit.gutexec.parse import extract_gut_diagnostics
+
+
+def _attach(record, result, channel="cold"):
+    """gutrun._run_shard 的落点形态（§SPEC-009 并入后就地写键）。"""
+    d = diagnostics.gut_diagnostics(
+        getattr(result, "stdout", "") or "",
+        getattr(result, "stderr", "") or "",
+        merged_output=(channel == "resident"))
+    if d:
+        record["gut_diagnostics"] = d
 
 # 取证原文（evidence/r13/s27-raw-gut.{stdout,stderr}.txt 逐字摘录，
 # ANSI 色码保留以验证剥除）
@@ -57,7 +67,7 @@ def test_resident_merged_log_diagnostics_extracted():
                                    stdout=RAW_STDOUT + RAW_STDERR,
                                    stderr="")
     record = {"shard": 2, "status": "passed"}
-    _attach_gut_diagnostics(record, result, channel="resident")
+    _attach(record, result, channel="resident")
     diags = record["gut_diagnostics"]
     # 冷通道参照形态：同一组取证原文按冷通道分离流（GUT→stdout、
     # 引擎→stderr）提取——合流提取不得改变条目集合。
@@ -73,7 +83,7 @@ def test_cold_channel_ignores_engine_blocks_in_stdout():
                                    stdout=RAW_STDOUT + RAW_STDERR,
                                    stderr="")
     record = {"shard": 0, "status": "passed"}
-    _attach_gut_diagnostics(record, result, channel="cold")
+    _attach(record, result, channel="cold")
     assert "gut_diagnostics" not in record
 
 
@@ -196,7 +206,7 @@ def test_record_carries_diagnostics_with_sources():
     result = types.SimpleNamespace(status="passed", stdout=RAW_STDOUT,
                                    stderr=RAW_STDERR)
     record = {"shard": 3, "status": "passed"}
-    _attach_gut_diagnostics(record, result)
+    _attach(record, result)
     sources = {d["source"] for d in record["gut_diagnostics"]}
     assert sources == {"godot"}
 
@@ -206,7 +216,7 @@ def test_shell_failure_not_wrapped_as_gut():
     gut_diagnostics 键，壳的具名原因走 failures[]（既有路径）。"""
     result = types.SimpleNamespace(status="run_error", stdout="", stderr="")
     record = {"shard": 1, "status": "run_error"}
-    _attach_gut_diagnostics(record, result)
+    _attach(record, result)
     assert "gut_diagnostics" not in record
 
 

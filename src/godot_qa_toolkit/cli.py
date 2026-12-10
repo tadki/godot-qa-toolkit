@@ -2023,6 +2023,8 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         MutationSelectionError, SelectionError,
     )
     from .mutation.verdict_source import BaselineSourceError
+    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    GUT_DIAGNOSTICS_LEDGER.clear()  # §SPEC-010（G-R1）：当次 run 从零累积
     root = str(Path(args.project_root).resolve())
     mode = "unknown"
     reason = None
@@ -2050,6 +2052,13 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         return _emit(_map_update_invalid_payload(mode, reason, view,
                                                  outcome, gh_state))
     summary = _map_update_success_summary(mode, reason, view, outcome, doc)
+    # §SPEC-010（工作项 G-R1）：本次 run 真跑了腿时诊断落到命令输出；
+    # already_fresh（本次什么都没做）保持既有契约逐字节相同（不落键）。
+    if not outcome.get("already_fresh", False):
+        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        if GUT_DIAGNOSTICS_LEDGER:
+            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+            GUT_DIAGNOSTICS_LEDGER.clear()
     return _emit({"tool": "measure.map-update", "ok": True,
                   "summary": summary,
                   "failures": []})
@@ -2628,7 +2637,7 @@ def build_parser() -> argparse.ArgumentParser:
                           "gherkin/ir + gherkin/generated")
     acc.set_defaults(func=cmd_gherkin)
 
-    acr = ghsub.add_parser("run", help="replay-check + headless-run the generated suite")
+    acr = ghsub.add_parser("run", help="replay-check + headless-run the generated suite; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it)")
     acr.add_argument("directory", nargs="?", default=None,
                      help="alternative project root (default: --project-root)")
     acr.add_argument("--project-root", required=True,
@@ -2649,7 +2658,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_godot_bin_arg(acr)
     acr.set_defaults(func=cmd_gherkin)
 
-    acm = ghsub.add_parser("mutate", help="full-matrix contract mutation over the compiled IR")
+    acm = ghsub.add_parser("mutate", help="full-matrix contract mutation over the compiled IR; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it)")
     acm.add_argument("directory", nargs="?", default=None,
                      help="alternative project root (default: --project-root)")
     acm.add_argument("--project-root", required=True,
@@ -2668,7 +2677,8 @@ def build_parser() -> argparse.ArgumentParser:
     acm.set_defaults(func=cmd_gherkin)
 
     # --- mutation（名称与语义准确，保持一级）---
-    m = sub.add_parser("mutation", help="mutation test one or more .gd files")
+    m = sub.add_parser("mutation", help="mutation test one or more .gd files; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it) "
+                                        "(diagnostics land in the single-file output only)")
     m.add_argument("files", nargs="*",
                    help="the .gd file(s) to mutate, or '<file>.gd#<lines>' "
                         "line-level address; omitted = derive targets from "
@@ -2803,7 +2813,7 @@ def build_parser() -> argparse.ArgumentParser:
     scp.set_defaults(func=cmd_measure_scope)
 
     can = mssub.add_parser("run", help="dual-arm batch coverage orchestration: full GUT face + gherkin "
-                                       "suite over the roots, line sets unioned")
+                                       "suite over the roots, line sets unioned; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it)")
     can.add_argument("roots", nargs="+",
                      help="target .gd roots (recursive glob); arms run the "
                           "full gutconfig face + gherkin suite over them")
@@ -2891,7 +2901,8 @@ def build_parser() -> argparse.ArgumentParser:
         "map-update",
         help="refresh the project's unique test-attribution map (create / "
              "increment / full, or report already-fresh; the map location is "
-             "decided by code)")
+             "decided by code); error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it) "
+             "when this run actually ran legs (already-fresh output unchanged)")
     inc.add_argument("--project-root", default=None,
                      help="project root (defaults to CWD discovery)")
     inc.add_argument("--timeout", type=int, default=600,

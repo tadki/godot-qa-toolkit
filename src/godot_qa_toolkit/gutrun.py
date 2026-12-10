@@ -406,14 +406,7 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
         dropped = list((result.evidence or {}).get("scripts_dropped") or [])
         if dropped:
             record["scripts_dropped"] = dropped
-        # §SPEC-009（工作项 G）：诊断经 gutexec 公用入口透传（gutrun 的
-        # 适配器已并入）；通道形态 = 冷通道分离两路 / 常驻合流腿日志。
-        diags = _diag.gut_diagnostics(
-            getattr(result, "stdout", "") or "",
-            getattr(result, "stderr", "") or "",
-            merged_output=(ch == "resident"))
-        if diags:
-            record["gut_diagnostics"] = diags
+        _land_shard_diagnostics(record, result, ch)
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
                  "kind": "process" if ch == "cold" else "session",
@@ -433,6 +426,18 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                  "kind": "process" if cold else "session", "error": code}
         return record, spawn, [{"shard": index, "reason": code,
                                 "detail": str(exc)}]
+
+
+def _land_shard_diagnostics(record: dict, result, channel: str) -> None:
+    """§SPEC-009（工作项 G）：片记录的诊断落点（gutrun 适配器已并入——
+    本 helper 只做落点与零键增量，解析与通道形态全在 gutexec 公用入口）。
+    通道形态 = 冷通道分离两路 / 常驻合流腿日志。"""
+    diags = _diag.gut_diagnostics(
+        getattr(result, "stdout", "") or "",
+        getattr(result, "stderr", "") or "",
+        merged_output=(channel == "resident"))
+    if diags:
+        record["gut_diagnostics"] = diags
 
 
 def _failed_pairs(result) -> tuple[list[tuple], set[str]]:

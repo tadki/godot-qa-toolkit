@@ -177,6 +177,9 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
     # 具名异常通道，全局量不再承载判定，避免跨腿/跨测试泄漏）。
     global _LAST_RUN_STATUS
     _LAST_RUN_STATUS = result.status
+    # §SPEC-010（工作项 G）：诊断在 tail 截断**之前**从完整引擎输出取
+    # （冷腿与冷直驱宿主同经本外壳）；判定不消费，投影面披露。
+    note_shell_diagnostics(result)
     if result.status in _RESOURCE_CAP_STATUSES:
         raise _GutResourceCap(result.status, result.tail)
     return result.rc, result.tail
@@ -184,6 +187,24 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
 # SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态
 # （gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
 _LAST_RUN_STATUS: str | None = None
+# §SPEC-010（工作项 G）：当次 mutation run 的工况诊断（冷腿/冷直驱经本外壳、
+# 常驻腿经 worker_channel 收集，跨腿同文本去重）；投影面披露后清空。
+_LAST_GUT_DIAGNOSTICS: "list[dict]" = []
+
+
+def note_shell_diagnostics(result) -> None:
+    """冷腿/冷直驱腿的诊断收集（截断前取，公用入口单源）。"""
+    from ..gutexec import diagnostics as _diag
+    for d in _diag.gut_diagnostics(result.stdout or "", result.stderr or ""):
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
+
+
+def note_leg_diagnostics(leg) -> None:
+    """常驻腿（worker 会话合流日志）的诊断收集落点。"""
+    for d in getattr(leg, "gut_diagnostics", None) or []:
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
 # SEE-1720 M-2 余量：被资源上限拦下的腿的具名消费——基线转具名
 # run_error、逐 mutant 记 run_error（不参与 killed/survive 判定）。
 _RESOURCE_CAP_STATUSES = ("gate_wait_timeout",)

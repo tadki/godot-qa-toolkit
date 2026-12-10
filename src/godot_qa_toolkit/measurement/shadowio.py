@@ -89,7 +89,25 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
     # SEE-1720 M-2：具名状态透传——消费方只取 rc/stdout/stderr 不受影响，
     # 新消费方可经 r.gqt_status 具名（gate_wait_timeout）。
     r.gqt_status = result.status
+    # §SPEC-010（工作项 G）：建图/量测腿的诊断数据源（分离两路输出，公用
+    # 入口单源）；消费方聚合落键，判定不消费。
+    from ..gutexec import diagnostics as _diag
+    r.gqt_gut_diagnostics = _diag.gut_diagnostics(result.stdout or "",
+                                                  result.stderr or "")
+    note_leg_diagnostics(r)
     return r, time.monotonic() - t0
+
+
+# §SPEC-010（工作项 G）：当次 measure run 的腿诊断累积面（建图/两臂/续新
+# 各腿共用；跨腿同文本去重由投影面完成）。run_measurement 入口清零。
+GUT_DIAGNOSTICS_LEDGER: "list[dict]" = []
+
+
+def note_leg_diagnostics(r) -> None:
+    """把一条引擎腿的诊断并入当次累积面（无属性/空列表零操作）。"""
+    for d in getattr(r, "gqt_gut_diagnostics", None) or []:
+        if d not in GUT_DIAGNOSTICS_LEDGER:
+            GUT_DIAGNOSTICS_LEDGER.append(d)
 
 
 def _project_name(root: Path) -> str:

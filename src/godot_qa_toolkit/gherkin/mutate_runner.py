@@ -91,6 +91,11 @@ def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
     return m
 
 
+# §SPEC-010（工作项 G）：当次 mutate 的工况诊断（逐轮累积、跨轮同文本
+# 去重）；由 mutate() 投影进 summary 后清空，避免跨调用泄漏。
+_LAST_GUT_DIAGNOSTICS: "list[dict]" = []
+
+
 def _run_gut(root: Path, timeout_s: int, feature_key: str,
              env_extra: "dict[str, str] | None" = None
              ) -> tuple[int, str]:
@@ -123,6 +128,14 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
     # 真因先行，不得报成 key selection not honored。非精确形态保持既有
     # 管道：交 `_mutant_round_error` 落 per-mutant run_error 面（钉
     # test_mutant_round_launch_failure_sentinel 的会计语义）。
+    # §SPEC-010（工作项 G）：引擎输出在手先取诊断（判定不消费；跨轮同文本
+    # 去重由投影面完成）。
+    from ..gutexec import diagnostics as _diag
+    global _LAST_GUT_DIAGNOSTICS
+    for _d in _diag.gut_diagnostics(getattr(r, "stdout", "") or "",
+                                    getattr(r, "stderr", "") or ""):
+        if _d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(_d)
     output = (r.stdout or "") + "\n" + (r.stderr or "")
     if precise and _looks_like_godot_launch_failure(output):
         raise GherkinRunError(
@@ -558,6 +571,10 @@ def _aggregate_verdicts(manifest: dict, mutants: list[Mutant],
     }
     if key_selection is not None and key_selection.get("mode") == "precise":
         summary["key_selection"] = key_selection
+    # §SPEC-010：mutate 轮的引擎诊断（多轮同文本去重；无诊断零键增量）。
+    if _LAST_GUT_DIAGNOSTICS:
+        summary["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+        _LAST_GUT_DIAGNOSTICS.clear()
     return {
         "tool": "gherkin",
         "ok": ok,

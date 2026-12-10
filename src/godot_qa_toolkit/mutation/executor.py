@@ -244,6 +244,8 @@ def run_mutation_files(
     时挂 knobs——单文件 flat CLI 契约的信封键随 unwrap 丢失，单文件时
     投影进 summary（多文件语义归 run，逐文件不投影）。
     """
+    from .runner import _LAST_GUT_DIAGNOSTICS as _ld
+    _ld.clear()  # §SPEC-010：当次 run 的诊断累积面从零开始（跨 run 零泄漏）
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）
@@ -351,6 +353,11 @@ def _project_single_file(envelope: dict, files: list[str],
     if envelope.get("stage_reconciliation"):
         results[0]["summary"]["stage_reconciliation"] = \
             envelope["stage_reconciliation"]
+    # §SPEC-010（工作项 G）：当次 run 的引擎诊断（冷腿/冷直驱/常驻腿累积，
+    # 跨腿同文本去重）投影进单文件 summary；判定不消费，无诊断零键增量。
+    from .runner import _LAST_GUT_DIAGNOSTICS
+    if _LAST_GUT_DIAGNOSTICS:
+        results[0]["summary"]["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
     summary = results[0].get("summary") or {}
     cost_priors.record(project_root, envelope.get("stage_timings") or {},
                        envelope.get("jobs") or 0,

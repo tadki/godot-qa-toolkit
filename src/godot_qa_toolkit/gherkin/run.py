@@ -449,9 +449,13 @@ def _failure_details(gut_output: str, engine_stderr: str = "") -> dict[str, str]
         if fm and current and current not in details:
             details[current] = fm.group(1).strip()
     if engine_stderr:
-        from ..gutexec.parse import extract_failure_details
+        from ..gutexec.parse import _DETAIL_CAP, extract_failure_details
         full = extract_failure_details(gut_output, engine_stderr)
         for name, d in full.items():
             if name in details:
-                details[name] = f"{details[name]} || engine: {d}"
+                joined = f"{details[name]} || engine: {d}"
+                # SEE-1728 CR-L2：拼接后整体有界（契约 §4.3 的 400 字上限），
+                # 断言消息在前、引擎片段在后。
+                details[name] = (joined if len(joined) <= _DETAIL_CAP
+                                 else joined[:_DETAIL_CAP - 1] + "…")
     return details

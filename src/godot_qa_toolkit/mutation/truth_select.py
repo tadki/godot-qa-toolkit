@@ -545,6 +545,10 @@ def _ensure_generate(root: str, out: str, files: list[str],
             renew_budget_source=renew_budget_source,
             **({"timeout_s": int(timeout_s)}
                if timeout_s is not None else {}))
+        # §SPEC-010（工作项 G-R9）：变异内部触发的建图腿诊断吸收进当次
+        # mutation 累积面（随 mutation 输出披露；判定不消费）。
+        from .runner import note_shadowio_leg_diagnostics
+        note_shadowio_leg_diagnostics()
         doc = load_map(tmp)
         # §SPEC-019：显式 fail-on-red = 拒绝安装该 map 的 fail-loud
         # （默认路径：红在臂门控内被既有失败吸收/车道化并标 partial，
@@ -1085,6 +1089,8 @@ def _regenerate(project_root: str, path: str, rel: str,
                           attribution_out=tmp,
                           **({"timeout_s": int(timeout_s)}
                              if timeout_s is not None else {}))
+            from .runner import note_shadowio_leg_diagnostics
+            note_shadowio_leg_diagnostics()  # §SPEC-010（G-R9）同上
             try:
                 validate_refresh(load_map(path), load_map(tmp))
             except MutationSelectionError as e:

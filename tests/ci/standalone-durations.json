@@ -55,5 +55,8 @@
  "tests/unit/test_see1674_cap60.py::TestDirFaceCapRealEngine::test_leg_over_cap_is_named_timeout": 7.7,
  "tests/unit/test_see1674_cap60.py::TestDirFaceCapRealEngine::test_leg_within_cap_completes_like_cold": 8.7,
  "tests/unit/test_spec052_test_lane_see1656.py::test_spec052_modified_mock_end_to_end_real_godot": 10.3,
- "tests/unit/test_spec053_gut_dirs_res_form_see1656.py::test_spec053_bare_dirs_end_to_end_real_godot": 22.2
+ "tests/unit/test_spec053_gut_dirs_res_form_see1656.py::test_spec053_bare_dirs_end_to_end_real_godot": 22.2,
+ "tests/unit/test_see1717_gut_diagnostics.py::test_gut_run_channels_agree_on_load_failure_real_godot": 22.0,
+ "tests/unit/test_see1717_gut_diagnostics.py::test_gut_run_only_bad_scripts_fail_close_real_godot": 15.0,
+ "tests/unit/test_see1717_gut_diagnostics.py::test_gut_run_wrapper_script_dropped_not_timeout_real_godot": 7.0
 }

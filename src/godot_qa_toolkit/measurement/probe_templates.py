@@ -104,32 +104,23 @@ func _on_end_run() -> void:
 # SEE-1728 §SPEC-018（J-R1）：建图腿的报错面——tracker 全量记录
 # （含 handled）在 end_run 一次性写 sink；Python 建图读回后写进图。
 var _gqt_error_sink_name: String = ""
+\t# 按测试收集的报错记录（身份 script::name；end_run 写 sink）
+var _gqt_err_recs: Array = []
+\t# 当前测试名（start_test 给出；报错归属到测试而非出错函数）
+var _gqt_cur_test_name: String = ""
 
 func _gqt_dump_gut_errors() -> void:
-\tif _gqt_error_sink_name == "":
+\tif _gqt_error_sink_name == "" or _gqt_err_recs.is_empty():
 \t\treturn
-\tvar GutUtils := load("res://addons/gut/utils.gd")
-\tvar et = GutUtils.get_error_tracker()
-\tif et == null:
-\t\treturn
-\tvar out: Array = []
-\tvar items: Dictionary = et.errors.items
-\tfor test_id in items.keys():
-\t\tfor err in items[test_id]:
-\t\t\tout.append({
-\t\t\t\t"test": String(test_id),
-\t\t\t\t"type": int(err.error_type),
-\t\t\t\t"msg": String(err.rationale if err.rationale != "" else err.code),
-\t\t\t\t"loc": String(err.file) + ":" + str(err.line),
-\t\t\t})
 \tvar f = FileAccess.open("user://" + _gqt_error_sink_name,
 \t\t\tFileAccess.WRITE)
 \tif f == null:
 \t\tpush_error("gqt attribution error sink open failed: "
 \t\t\t+ _gqt_error_sink_name)
 \t\treturn
-\tf.store_string(JSON.stringify(out))
+\tf.store_string(JSON.stringify(_gqt_err_recs))
 \tf = null
+
 
 func _gqt_register(kind: String, identity: String) -> int:
 \tvar key: String = kind + "\\t" + identity
@@ -163,6 +154,7 @@ func _on_start_script(coll_script) -> void:
 \tEngine.set_meta("gqt_cov_slot", idx + 1)
 
 func _on_start_test(test_name) -> void:
+\t_gqt_cur_test_name = str(test_name)
 \tvar base: String = ""
 \tif _gqt_cur_script_slot > 0:
 \t\tvar sk: String = str(_gqt_ctx[_gqt_cur_script_slot - 1])
@@ -171,6 +163,25 @@ func _on_start_test(test_name) -> void:
 \tvar idx: int = _gqt_register("test", base + str(test_name))
 \tEngine.set_meta("gqt_cov_slot", idx + 1)
 
+func _on_end_test() -> void:
+\tEngine.set_meta("gqt_cov_slot", _gqt_cur_script_slot)
+\t# SEE-1728 §SPEC-018（J-R1/J-R8）：按测试收集报错记录，身份用
+\t# 注册表的 script::name（与 test_verdicts 合并同口径）。
+\tvar GutUtils := load("res://addons/gut/utils.gd")
+\tvar et = GutUtils.get_error_tracker()
+\tif et == null:
+\t\treturn
+\tvar base := ""
+\tif _gqt_cur_script_slot > 0:
+\t\tvar sk: String = str(_gqt_ctx[_gqt_cur_script_slot - 1])
+\t\tbase = sk.substr(sk.find("\t") + 1) + "::"
+\tfor err in et.get_current_test_errors():
+\t\t_gqt_err_recs.append({
+\t\t\t"test": base + _gqt_cur_test_name,
+\t\t\t"type": int(err.error_type),
+\t\t\t"msg": String(err.rationale if err.rationale != "" else err.code),
+\t\t\t"loc": String(err.file) + ":" + str(err.line),
+\t\t})
 func _on_end_test() -> void:
 \tEngine.set_meta("gqt_cov_slot", _gqt_cur_script_slot)
 

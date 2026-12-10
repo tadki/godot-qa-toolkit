@@ -561,6 +561,12 @@ def _collect_attribution(enabled: bool, root: Path, run_uuid: str, arm: str,
         rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
         for rel in sink_by_rel}
     registries = _read_registries(root, run_uuid, xdg_homes)
+    # SEE-1728 J-R1：报错面只属于 GUT 臂（gherkin 臂无 tracker 语义）。
+    gut_error_records = None
+    if arm == "gut_full":
+        from .shadowio import _read_error_sinks
+        gut_error_records = _read_error_sinks(root, run_uuid, xdg_homes)
+    gut_err_map = _gut_error_map(gut_error_records)
     probe_lines_by_rel: dict[str, list[int]] = {}
     block_map_by_rel: dict[str, dict] = {}
     fid_by_line_by_rel: dict[str, dict[int, str]] = {}
@@ -569,11 +575,16 @@ def _collect_attribution(enabled: bool, root: Path, run_uuid: str, arm: str,
         block_map_by_rel[rel] = dict(item.get("block_map") or {})
         fid_by_line_by_rel[rel] = _fid_by_line_from_registry(
             item.get("registry") or {})
-    return build_attribution_map(arm, attr_by_rel, registries,
-                                 probe_lines_by_rel=probe_lines_by_rel,
-                                 block_map_by_rel=block_map_by_rel,
-                                 fid_by_line_by_rel=fid_by_line_by_rel,
-                                 identity_rewrite=identity_rewrite)
+    result = build_attribution_map(
+        arm, attr_by_rel, registries,
+        probe_lines_by_rel=probe_lines_by_rel,
+        block_map_by_rel=block_map_by_rel,
+        fid_by_line_by_rel=fid_by_line_by_rel,
+        identity_rewrite=identity_rewrite)
+    # §SPEC-018（J-R1/J-R3）：报错面 map 随臂级结果上行到 section（doc
+    # 键 arms.gut_full.gut_errors 由 section 落）。
+    result["gut_errors_map"] = gut_err_map
+    return result
 
 
 def _tests_face_map(root: Path) -> dict[str, str]:
@@ -1038,6 +1049,24 @@ def _production_content_fingerprint(root: Path) -> "dict[str, str]":
     return out
 
 
+def _gut_error_map(records: "list[dict] | None"
+                   ) -> "dict[str, list[str]] | None":
+    """§SPEC-018（J-R1）：报错记录 → {身份: [归一化键]}（按测试分组）。"""
+    if not records:
+        return None
+    from ..mutation.error_diff import (error_identity, normalize_gut_error)
+    out: dict[str, list[str]] = {}
+    for rec in records:
+        ident = error_identity(rec)
+        key = normalize_gut_error(rec)
+        if not ident or not key:
+            continue
+        out.setdefault(ident, [])
+        if key not in out[ident]:
+            out[ident].append(key)
+    return {k: sorted(v) for k, v in out.items()}
+
+
 def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
                           project_root: Path, causal_meta: dict,
                           file_sha256: "dict[str, str] | None",
@@ -1045,6 +1074,7 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
                           tests_face: "dict[str, str] | None",
                           arms: tuple[dict, ...], arms_attr: dict,
                           notes: list[str],
+                          gut_error_map: "dict[str, list[str]] | None" = None,
                           instrumentable_lines: "dict[str, list[int]] | None" = None,
                           baseline_meta: "dict | None" = None,
                           feature_sha256: "dict | None" = None,
@@ -1092,6 +1122,10 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
         "instrumentable_lines": dict(instrumentable_lines or {}),
         "arms": arms_attr,
         "arms_state": _arms_state(arms),
+        # SEE-1728 §SPEC-018（J-R1/J-R8）：报错面按测试分组（身份
+        # script::测试名 → 归一化键列表）——增量续新按同一口径合并；
+        # 旧图无此键 = 不可得（变异侧按判据 (c) 退回并披露）。
+        **({"gut_errors": gut_error_map} if gut_error_map else {}),
         # SEE-1631 §SPEC-020：逐测试 verdict 表（mutation 判定原图）
         "test_verdicts": _test_verdict_table(edge_arms),
         # §SPEC-030：同名碰撞/空 script 红键具名披露（空列表常态键在场）
@@ -1210,9 +1244,14 @@ def _attribution_section(enabled: bool, arms: tuple[dict, ...],
                  for arm in arms
                  if arm.get("attribution") is not None
                  and arm.get("state") != "invalid"}
+    # §SPEC-018（J-R1）：GUT 臂上行来的报错面 map（无 = 不可得退回）。
+    gut_err_map = next(
+        (a.get("gut_errors_map") for a in arms
+         if isinstance(a, dict) and a.get("gut_errors_map")), None)
     artifact = _attribution_artifact(
         recipe_hash, recipe_pristine_hash, project_root, causal_meta,
         file_sha256, target_files, tests_face, arms, arms_attr, notes,
+        gut_error_map=gut_err_map,
         instrumentable_lines=_instrumentable_lines_from_prepared(prepared),
         baseline_meta=baseline_meta,
         feature_sha256=feature_sha256,

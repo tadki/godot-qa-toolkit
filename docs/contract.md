@@ -336,6 +336,9 @@ PYTHONPATH=src python -m godot_qa_toolkit.cli mutation <file>.gd --project-root 
 
 - **击杀证书 killer-cert/2 与归一化归属（§SPEC-015/016/017，SEE-1728 H/I；OPS_VERSION see1550/3 → see1550/4，升级后既有差分结果一次性失效、全部重跑一次）**：证书键从整脚本 `script_sha1` 换为**函数级** `killer_sha1`（组成 = **整个脚本减去其它测试函数的函数体**（killer-cert/3，H-R1：声明、enum、内部类、static func、注解、引擎回调等一切其余顶层内容零枚举保留；守卫 = 击杀名找不到、保留内容出现动态调用形态 `Callable(` / `call(` / `callv(` / `call_deferred(` / `has_method(`、或裸词引用被剔除的测试名 → None 不签发）），`deps_sha1`（res:// 字面量闭包）保留；证书条目带 `schema: "killer-cert/2"`，旧键证书校验不过 → 一次性重跑。同一脚本新增或修改**其它**测试函数不再使既有击杀证书失效；击杀函数、其辅助、脚本级状态（钩子/成员/常量/preload）或闭包变了才失效，只重跑被它杀的位点。归属前**归一化**：GUT 参数化用例的失败名去 `<…>` 后缀再查归属，证书 `test_name` 记归一化后的函数名（归一化只做在证书归属路径，判定 / `failures[]` / 执行账不变）；重名时按运行流脚本头（`parse_failures_with_scripts` 的 res:// 头）「脚本 + 测试名」归属（`ownership_source=runtime_script_header`），拿不到脚本头维持不签发。签不出的失败逐名披露（stderr：`mutation: killer certificate unsigned for <归一化名>: <owner not found | ambiguous ownership … | killer function body not readable | dependency closure uncertain>`），只披露不改判定。
 
+
+- **报错差集击杀（§SPEC-018，工作项 J，SEE-1728）**：两个变异宿主把本次运行的 GUT error tracker 记录导出（测试名/类型/消息/位置/`handled` 全量；直驱宿主单行 marker `GQT_GUT_ERRORS <json>`，常驻 worker 走腿响应 `gut_errors`）——判定侧**不看 `handled`**。归一化规则（`mutation/error_diff.py` 单源）：`type|msg|loc|test` 键，行号 `:N`、十六进制地址 `0xX`、路径随机段（8+ 位十六进制连字符段）`-UID` 抹平、消息截 200 字。差集 = 变异体报错 − 基线报错；差集非空且能归属到测试 → `killed`（与失败测试名差集**并列**的击杀来源；survived 改判，断言击杀不动），verdict 带 `killed_by_error_diff: true`，证书以报错记录的测试名签发（killer-cert/3 同校验，`ownership_source=runtime_error_diff`）；差集非空但归属不到测试 → 只披露 `handled_errors`、不计击杀（存活的位点因此可看出「本次出现、基线没有、被用例标成已处理」的报错）。**基线报错集来源与基线失败集同口径**：cold 源在基线腿捕获（直驱宿主 marker）；地图源暂无图的报错面 → `error_diff: "unavailable"` + stderr 一次具名披露并**退回现行判定**（不默认基线无报错）。本轮无地图 schema / OPS_VERSION 变更——地图源基线报错面未实现，按上述退回口径披露（见交付评论的口径说明）。
+
 ## 5. exit code 语义
 
 | exit | 语义 | 触发 |

@@ -888,7 +888,10 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
     from .shadowio import GUT_DIAGNOSTICS_LEDGER
     if GUT_DIAGNOSTICS_LEDGER:
         report["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-        GUT_DIAGNOSTICS_LEDGER.clear()
+        # SEE-1728 G-R8：出口只复制不清空——map-update 的回退重建与变异
+        # 内部建图（truth_select）经本函数，命令面在它们各自的入口清零
+        # （run_measurement 入口 / map-update 入口 / mutation 吸收点），
+        # 出口吞掉会让那些命令面读到空表。
     # §SPEC-PLANFIRST B：映射构建全链分段落盘（消灭 prepare 盲区）
     clock.add("total", time.monotonic() - t_total)
     report["stage_timings"] = clock.disclosure()

@@ -65,6 +65,17 @@ def _function_stats(profile: dict, hits: set[int]) -> list[dict]:
         for fid, b in by_function.items()
     ]
 
+def _unknown_entry(label: str, state: str, count: int, score: dict) -> dict:
+    """unknown.reasons[] 条目（SEE-1728 LOW-1）：非出分文件带车道层的具名
+    原因（`score.summary.error`，如投影前置拒绝的各形态），读报告的人能看
+    到原因；无具名原因时零键增量。"""
+    entry = {"file": label, "reason": state, "count": count}
+    err = (score.get("summary") or {}).get("error")
+    if err:
+        entry["detail"] = err
+    return entry
+
+
 def _file_state(run: dict) -> str:
     summary = run.get("summary", {})
     return classify_file_state(
@@ -271,7 +282,7 @@ def _measure_eligible_file(
     return {
         "records": records,
         "unknown": (
-            {"file": label, "reason": state, "count": len(records)}
+            _unknown_entry(label, state, len(records), score)
             if state != "scored"
             else None
         ),
@@ -349,8 +360,12 @@ def _coverage_caliber_block() -> dict:
         "source": "two_arm_union",
         "arms": ["gut_full", "gherkin"],
         "verdict": "coverage-union/1",
+        # SEE-1728 D-3（与 LOW-1 同源）：records 里没有 union_invalid 字样
+        # ——实际可读面是 score_status 与 unknown.reasons[].detail。
         "invalid_semantics": ("arm invalid or missing (disabled) -> no "
-                              "score, named union_invalid in records"),
+                              "score; records mark score_status=run_error, "
+                              "the named reason is in unknown.reasons[]"
+                              ".detail"),
         "unit_face": ("diagnostic only (coverage_diagnostic block; not "
                       "scored)"),
     }

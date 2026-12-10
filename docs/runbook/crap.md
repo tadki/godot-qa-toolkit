@@ -100,11 +100,13 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
   and the file is not scored. Projection refusals (`projection_failed: …`,
   e.g. `attribution map file binding stale (target changed since
   measurement)`) and an unreadable map (`attribution map unavailable`)
-  abort that file's scoring the same way. **Those named reasons currently
-  stop at the lane level (LOW-1, disclosed, not fixed)**: the report shows
+  abort that file's scoring the same way. **The named reasons surface in the
+  report (SEE-1728 LOW-1)**: `unknown.reasons[]` entries carry the lane-level
+  reason verbatim in a `detail` key (e.g. `projection_failed: attribution map
+  file binding stale (target changed since measurement)`; absent when the
+  lane produced no named error), while records still show
   `score_status="run_error"` with `covered` / `total` / `coverage` /
-  `score` all `null`, and `unknown.reasons[]` carries only
-  `{file, reason: "run_error", count}`. In that file's
+  `score` all `null`. In that file's
   `coverage_diagnostic` row the GUT-arm / Gherkin-arm / union groups read 0
   and `union_wall_s` is `null` — "not computed", not zero coverage.
 - Unmeasurable files (lambda / inner-class / var-def shapes, property

@@ -468,6 +468,9 @@ def _legs_one(c: dict, seq, m, target_res: str, closure,
                                skip_red_tests=(c["red_pairs"] or []),
                                allow_tests=(c["allow_tests"] or None))
     leg_elapsed = time.monotonic() - t_leg
+    # §SPEC-010（工作项 G）：常驻腿诊断并入当次 run 累积面（落点在 runner）。
+    from . import runner as _runner
+    _runner.note_leg_diagnostics(leg)
     if leg.fatal and leg.state_drift:
         _legs_drift_disqualify(c, seq, leg)
         verdict, elapsed = _legs_run_cold(c, m, seq)

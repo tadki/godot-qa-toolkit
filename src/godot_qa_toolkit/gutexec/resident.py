@@ -175,6 +175,10 @@ class WorkerLegResult:
     # SEE-1728 工作项 B：无 resp 的腿（宿主未回写响应就退出 / 真等满上限）
     # 的实际等待秒数——投影面 elapsed_s 如实取它（不再恒 0）。
     wait_s: float | None = None
+    # §SPEC-010（工作项 G）：本腿合流日志的 error 级诊断（公用入口单源）；
+    # 消费方各自决定落点，判定不消费。gut run 走 ResidentSession._project
+    # 自己的取面，本字段零影响。
+    gut_diagnostics: "list[dict]" = field(default_factory=list)
 
 
 @dataclass
@@ -506,6 +510,13 @@ class WorkerSession:
                                    fatal_reason=self.dead_reason,
                                    wait_s=wait_s)
         result = self._interpret(leg, resp)
+        # §SPEC-010（工作项 G）：合流腿日志经公用入口取诊断（与 gut run
+        # 常驻片同源同形）；空日志零条目。
+        from . import diagnostics as _diag
+        segment = self._leg_log_segment(leg)
+        result.gut_diagnostics = _diag.gut_diagnostics(
+            "\n".join(segment[1:]) if segment else "", "",
+            merged_output=True)
         self.state.legs_run += 1
         if result.fatal:
             self._mark_dead(result.fatal_reason)

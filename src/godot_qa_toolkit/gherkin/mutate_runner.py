@@ -94,6 +94,22 @@ def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
 # §SPEC-010（工作项 G）：当次 mutate 的工况诊断（逐轮累积、跨轮同文本
 # 去重）；由 mutate() 投影进 summary 后清空，避免跨调用泄漏。
 _LAST_GUT_DIAGNOSTICS: "list[dict]" = []
+# §SPEC-010（工作项 G-R3）：worker 通道里被 verdict 读取跳过的 stdout 行
+# ——引擎输出就在这些行里，缓冲后过公用入口（drain 时合流单流提取）。
+_WORKER_DIAG_LINES: "list[str]" = []
+
+
+def _drain_worker_diagnostics() -> None:
+    """把 worker 通道缓冲的引擎行过公用入口并入当次累积面（跨轮同文本
+    去重）；无缓冲行零操作。"""
+    if not _WORKER_DIAG_LINES:
+        return
+    from ..gutexec import diagnostics as _diag
+    for d in _diag.gut_diagnostics("\n".join(_WORKER_DIAG_LINES), "",
+                                   merged_output=True):
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
+    _WORKER_DIAG_LINES.clear()
 
 
 def _run_gut(root: Path, timeout_s: int, feature_key: str,
@@ -192,6 +208,10 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
     # SEE-1665 §SPEC-005：启动清扫——上次被杀进程的 mutate scratch
     # （pid 已死）回收后再进业务面。
     _sweep_stale_mutate_scratch(root)
+    # §SPEC-010（工作项 G-R6）：当次 run 从零累积——异常中止的上一 run
+    # 不得把工况诊断带进本次输出。
+    _LAST_GUT_DIAGNOSTICS.clear()
+    _WORKER_DIAG_LINES.clear()
     # SEE-1624 §SPEC-003/016 次序：重放（含纯解析握手）先行——域错误不
     # 被缺 Godot 的环境错误抢占；validator 拉起随后、业务变异轮之前。
     manifest = replay_check(project_root, feature_key)
@@ -336,6 +356,9 @@ def _exchange_verdict_line(proc, request: str,  # noqa: ANN001 — Popen/fake �
     proc.stdin.flush()
     line = _readline_with_timeout(proc, timeout_s)
     while line and not line.lstrip().startswith("{"):
+        # §SPEC-010（工作项 G-R3）：跳过的非 verdict 行是引擎输出——缓冲
+        # 后由 _drain_worker_diagnostics 过公用入口，不丢弃。
+        _WORKER_DIAG_LINES.append(line.rstrip("\n"))
         line = _readline_with_timeout(proc, timeout_s)
     return line
 
@@ -572,6 +595,7 @@ def _aggregate_verdicts(manifest: dict, mutants: list[Mutant],
     if key_selection is not None and key_selection.get("mode") == "precise":
         summary["key_selection"] = key_selection
     # §SPEC-010：mutate 轮的引擎诊断（多轮同文本去重；无诊断零键增量）。
+    _drain_worker_diagnostics()
     if _LAST_GUT_DIAGNOSTICS:
         summary["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
         _LAST_GUT_DIAGNOSTICS.clear()

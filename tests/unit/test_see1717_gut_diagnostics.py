@@ -1,17 +1,22 @@
-"""SEE-1717 §SPEC-027（GQT-018，Owner 2026-12-10 定向 + 10:55 补充）——
-`gqt gut run` 的 GUT 诊断透传：gqt 不自定级别、不擅自中断，GUT 怎么处理
-就怎么透传；壳侧失败由 gqt 具名 fail loud，两类可区分。
+"""SEE-1717 §SPEC-027（GQT-018，Owner 终裁：只传 error 级）—— `gqt gut
+run` 的诊断透传：
 
-取证依据（GUT 9.6.0，Godot 4.6.2，最小项目实测，evidence/r13/）：
-GUT 对解析失败的测试脚本不中断、rc=0、`All tests passed!`，且 Run
-Summary 的 `Warnings` 桶 +1；stdout 打 `[WARNING]: Ignoring script …
-does not extend GutTest`，stderr 报引擎 `SCRIPT ERROR: Parse Error` 与
-`ERROR: Failed to load script … "Parse error"`。级别随之定为 warning。
+- GUT 自己的 ``[ERROR]:`` 行：source=GUT、level=error，原样透传；
+- Godot 引擎 stderr 的 error 行（``SCRIPT ERROR: …`` / ``ERROR: …``）：
+  source=Godot、level=error，原样透传——GUT 的 tracker 跟踪不到的
+  错误，Godot 的原话（含 ``at: … (res://…:行号)`` 位置行）必须传出来；
+- 低于 error 的 GUT 标签（``[WARNING]:`` / ``[INFO]:``）暂不传；
+- 测试结果类行（``Failed`` 等）走 ``failures[]``，不进诊断；
+- ``ok`` 与退出码跟 GUT 走：GUT 9.6.0 实测（evidence/r13/）对装载
+  失败不中断、rc=0，故 ``ok`` 不变；
+- 壳侧失败（分片/槽位/拉起/超时/聚合）不进诊断，由 gqt 具名 reason
+  走 ``failures[]``——两类可区分。
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import types
 
@@ -42,44 +47,73 @@ RAW_STDERR = (
 )
 
 
-def test_gut_logger_lines_use_own_tag_level():
-    """通用透传（Owner 11:33 获批）：GUT logger 行按自身标签定级——
-    `[WARNING]:` → warning、`[INFO]:` → info、`[ERROR]:` → error；
-    测试结果行不走此键。引擎 stderr 两行维持现状（S-18 暂缓：warning，
-    不再加工，最终形态待 Owner 确认）。"""
-    diags = extract_gut_diagnostics(RAW_STDOUT, RAW_STDERR)
-    assert diags, "GUT 的装载失败与 logger 行都应入账"
-    assert all(d["source"] == "GUT" for d in diags)
-    by_mark = {}
-    for d in diags:
-        if "does not extend GutTest" in d["text"]:
-            by_mark["gut_warning"] = d
-        elif "Failed to load script" in d["text"]:
-            by_mark["engine_error"] = d
-        elif "Parse Error" in d["text"]:
-            by_mark["engine_parse"] = d
-        elif "for temporary output" in d["text"]:
-            by_mark["gut_info"] = d
-    assert by_mark["gut_warning"]["level"] == "warning"
-    assert by_mark["gut_info"]["level"] == "info"
-    # S-18 暂缓：引擎两行保持 c1860d1 现状（warning），不加工
-    assert by_mark["engine_error"]["level"] == "warning"
-    assert by_mark["engine_parse"]["level"] == "warning"
-    scripts = {d.get("script") for d in diags}
-    assert "res://tests/unit/test_broken.gd" in scripts
-    joined = "\n".join(d["text"] for d in diags)
-    assert 'Failed to load script "res://tests/unit/test_broken.gd"' in joined
-    assert "Parse Error: Expected parameter name." in joined
-
-
 def test_gut_error_tag_line_is_error_level():
-    """GUT 自己打 `[ERROR]:` 标签的行 → error（标签即级别）。"""
+    """GUT 自己打 `[ERROR]:` 标签的行 → error，source=GUT。"""
     diags = extract_gut_diagnostics(
         "\x1b[31m[ERROR]:\x1b[0m something failed loudly\n", "")
     assert len(diags) == 1
     assert diags[0]["level"] == "error"
     assert diags[0]["source"] == "GUT"
     assert diags[0]["text"] == "[ERROR]: something failed loudly"
+
+
+def test_godot_error_lines_passed_with_godot_source():
+    """Godot 引擎 stderr 的 error 块（头行 + at: 位置行）→ source=godot、
+    level=error、带脚本路径——GUT tracker 跟踪不到的错误原话传出；
+    backtrace 帧行不逐条透传。"""
+    stderr = (
+        "SCRIPT ERROR: Parse Error: Expected parameter name.\n"
+        "          at: GDScript::reload (res://tests/unit/test_broken.gd:4)\n"
+        "          GDScript backtrace (most recent call first):\n"
+        "              [0] _parse_script "
+        "(res://addons/gut/test_collector.gd:76)\n"
+        "              [1] add_script (res://addons/gut/gut.gd:1053)\n"
+        'ERROR: Failed to load script "res://tests/unit/test_broken.gd" '
+        'with error "Parse error".\n'
+    )
+    diags = extract_gut_diagnostics("", stderr)
+    assert len(diags) == 3, diags
+    assert all(d["source"] == "godot" for d in diags)
+    assert all(d["level"] == "error" for d in diags)
+    texts = [d["text"] for d in diags]
+    assert texts[0] == ("SCRIPT ERROR: Parse Error: "
+                        "Expected parameter name.")
+    assert texts[1] == ("          at: GDScript::reload "
+                        "(res://tests/unit/test_broken.gd:4)")
+    assert texts[2] == ('ERROR: Failed to load script '
+                        '"res://tests/unit/test_broken.gd" with error '
+                        '"Parse error".')
+    scripts = {d.get("script") for d in diags}
+    assert "res://tests/unit/test_broken.gd" in scripts
+    assert not any("test_collector" in d["text"] for d in diags), \
+        "backtrace 帧行不逐条透传"
+
+
+def test_engine_error_block_attributed_to_tests_not_passed():
+    """归属规则（修订 66 细则 3）：调用栈帧落在测试面（res://tests/）的
+    引擎错误块不重复列——测试失败时 §SPEC-015 已在 failures[].detail，
+    全绿的跑不列被断言为预期的 push_error。"""
+    stderr = (
+        "SCRIPT ERROR: assert_always: expected push_error\n"
+        "          at: GDScript::push_error (res://tests/unit/test_ok.gd:6)\n"
+        "          GDScript backtrace (most recent call first):\n"
+        "              [0] test_pushes (res://tests/unit/test_ok.gd:7)\n"
+    )
+    assert extract_gut_diagnostics("", stderr) == []
+
+
+def test_user_error_variants_are_godot_source():
+    """`USER ERROR:` / `USER SCRIPT ERROR:` 同走 godot 来源。"""
+    diags = extract_gut_diagnostics(
+        "", "USER ERROR: boom\nUSER SCRIPT ERROR: boom again\n")
+    assert [d["source"] for d in diags] == ["godot", "godot"]
+    assert all(d["level"] == "error" for d in diags)
+
+
+def test_sub_error_gut_tags_not_passed():
+    """GUT 的 `[WARNING]:` / `[INFO]:` 行（低于 error）暂不传。"""
+    diags = extract_gut_diagnostics(RAW_STDOUT, "")
+    assert diags == [], "低于 error 的 GUT 标签不透传"
 
 
 def test_result_lines_do_not_enter_diagnostics():
@@ -89,25 +123,19 @@ def test_result_lines_do_not_enter_diagnostics():
     assert extract_gut_diagnostics(src, "") == []
 
 
-def test_clean_output_zero_diagnostics():
-    """干净输出零诊断——零键增量基线。"""
-    assert extract_gut_diagnostics("All tests passed!\n", "") == []
-
-
-def test_record_carries_diagnostics_and_summary_flattens():
-    """片记录带 gut_diagnostics；summary 拍平并带 shard 号；ok 判定不受
-    影响（状态仍 passed 时 ok 的既有推导不动）。"""
+def test_record_carries_diagnostics_with_sources():
+    """片记录带 gut_diagnostics（引擎来源在场），summary 拍平带 shard。"""
     result = types.SimpleNamespace(status="passed", stdout=RAW_STDOUT,
                                    stderr=RAW_STDERR)
     record = {"shard": 3, "status": "passed"}
     _attach_gut_diagnostics(record, result)
-    assert record["gut_diagnostics"]
-    assert all(d["source"] == "GUT" for d in record["gut_diagnostics"])
+    sources = {d["source"] for d in record["gut_diagnostics"]}
+    assert sources == {"godot"}
 
 
 def test_shell_failure_not_wrapped_as_gut():
-    """壳侧失败（无输出文本的 run_error）不得被包装成 GUT 诊断——
-    记录零 gut_diagnostics 键，壳的具名原因走 failures[]（既有路径）。"""
+    """壳侧失败（无输出文本的 run_error）不得被包装成诊断——记录零
+    gut_diagnostics 键，壳的具名原因走 failures[]（既有路径）。"""
     result = types.SimpleNamespace(status="run_error", stdout="", stderr="")
     record = {"shard": 1, "status": "run_error"}
     _attach_gut_diagnostics(record, result)
@@ -124,10 +152,8 @@ def test_summary_flattens_with_shard_and_zero_key_increment():
     records = [
         {"shard": 0, "status": "passed",
          "tests_ran": 1, "pass_count": 1, "fail_count": 0,
-         "gut_diagnostics": [{"source": "GUT", "level": "warning",
-                              "text": "[WARNING]:  Ignoring script "
-                                      "res://tests/unit/test_broken.gd "
-                                      "because it does not extend GutTest",
+         "gut_diagnostics": [{"source": "godot", "level": "error",
+                              "text": "SCRIPT ERROR: Parse Error: x",
                               "script": "res://tests/unit/test_broken.gd"}]},
     ]
     face_cfg = {"include_subdirs": True}
@@ -135,7 +161,7 @@ def test_summary_flattens_with_shard_and_zero_key_increment():
                            records, [])
     flat = summary["gut_diagnostics"]
     assert flat and flat[0]["shard"] == 0
-    assert flat[0]["source"] == "GUT" and flat[0]["level"] == "warning"
+    assert flat[0]["source"] == "godot" and flat[0]["level"] == "error"
 
     clean_records = [{"shard": 0, "status": "passed",
                       "tests_ran": 1, "pass_count": 1, "fail_count": 0}]
@@ -147,17 +173,15 @@ def test_summary_flattens_with_shard_and_zero_key_increment():
 @pytest.mark.real_godot
 def test_gut_run_load_failure_diagnostics_passthrough_real_godot(
         tmp_path, capsys, monkeypatch):
-    """§SPEC-027 真机端到端：解析失败脚本在场时 `gut run` 的 ok 跟着
-    GUT 走（GUT 9.6 不中断、记 Warnings 桶 → ok 不变），GUT 的诊断行
-    原样透传（source=GUT、级别 warning、带脚本路径）。"""
-    import os
-
+    """§SPEC-027 真机端到端（Owner 终裁只传 error 级）：解析失败脚本在
+    场时 `gut run` 的 ok 与退出码跟 GUT 走（GUT 9.6 不中断 → ok=true、
+    rc=0）；GUT 的 [WARNING] 行不透传；Godot 的两条 error 原话（含
+    at: 位置行）以 source=Godot 透传；壳侧失败（failures=[]）与 GUT/
+    Godot 诊断可区分。"""
     from tests.support.real_godot import (require_gut_addon_src,
                                           require_real_godot)
 
     godot_bin = require_real_godot()
-    # conftest 全局 GQT_AUTO_IMPORT=0；真机夹具是全新项目，显式开回
-    # （首触导入引导跑一次）。
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
     root = tmp_path / "proj"
     root.mkdir()
@@ -189,18 +213,20 @@ def test_gut_run_load_failure_diagnostics_passthrough_real_godot(
                 os.environ[k] = v
     captured = capsys.readouterr()
     out = json.loads(captured.out)
+    # ok 与退出码跟 GUT 走：不中断 → ok=true、rc=0
     assert rc == 0 and out["ok"] is True, out
     diags = out["summary"]["gut_diagnostics"]
-    assert diags, "GUT 的装载失败与 logger 诊断应透传出场"
-    assert all(d["source"] == "GUT" for d in diags)
-    levels = {d["level"] for d in diags}
-    assert "warning" in levels, "GUT 的 [WARNING] 行应按标签定级"
-    assert "info" in levels, "GUT 的 [INFO] 行应按标签定级"
-    assert levels <= {"warning", "info"}, (
-        f"本轮纳入的级别只有 GUT logger 的 warning/info（S-18 暂缓）: {levels}")
+    assert diags, "Godot 的 error 原话应透传出场"
+    assert all(d["level"] == "error" for d in diags)
+    sources = {d["source"] for d in diags}
+    assert sources == {"godot"}, sources
+    texts = "\n".join(d["text"] for d in diags)
+    assert "Parse Error: Expected parameter name." in texts
+    assert "at: GDScript::reload" in texts
+    assert 'Failed to load script "res://tests/unit/test_broken.gd"' in texts
     scripts = {d.get("script") for d in diags}
     assert "res://tests/unit/test_broken.gd" in scripts
-    assert any("does not extend GutTest" in d["text"] for d in diags)
-    assert any("Failed to load script" in d["text"] for d in diags)
-    # 壳侧失败与 GUT 诊断可区分：ok=true 时 failures 仍为空（壳无失败）
+    assert not any("does not extend GutTest" in d["text"] for d in diags), \
+        "低于 error 的 GUT [WARNING] 行不透传"
+    # 壳侧失败与诊断可区分：ok=true 时 failures=[]（壳无失败）
     assert out["failures"] == []

@@ -262,81 +262,96 @@ def _engine_error_lines(stderr: str) -> dict[str, str]:
 
 
 _DIAG_TEXT_CAP = 400
+_ERROR_LINE = re.compile(
+    r"^(SCRIPT ERROR:|USER SCRIPT ERROR:|ERROR:|USER ERROR:)")
+_AT_LOCATION = re.compile(r"^\s+at: ")
+_BACKTRACE_MARK = "GDScript backtrace"
+_FRAME_LINE = re.compile(r"^\s+\[\d+\] ")
+_TESTS_FACE_PREFIX = "res://tests/"
 
 
-def _gut_diag(level: str, text: str,
+def _gut_diag(level: str, text: str, source: str = "GUT",
               script: "str | None" = None) -> dict:
-    entry = {"source": "GUT", "level": level, "text": text[:_DIAG_TEXT_CAP]}
+    entry = {"source": source, "level": level, "text": text[:_DIAG_TEXT_CAP]}
     if script:
         entry["script"] = script
     return entry
 
 
 def extract_gut_diagnostics(stdout: str, stderr: str = "") -> list[dict]:
-    """§SPEC-027：GUT 侧诊断透传（Owner 口径：gqt 不自定级别、不擅自
-    中断——级别跟 GUT 一致，`ok` 跟着 GUT 走）。
+    """§SPEC-027（Owner 终裁只传 error 级；修订 66 四细则）：诊断原样
+    透传，每条带自己的来源与级别（恒 error）。
 
-    三类行逐行入账（ANSI 剥除、原文保留、单行截 400 字）：
-    - stdout 的 ``[WARNING]: Ignoring script <路径> because it does not
-      extend GutTest``（GUT 对装载失败的自记法，自带 WARNING 标）；
-    - stderr 的 ``ERROR: Failed to load script "<路径>" ...``（引擎装载
-      失败行）；
-    - stderr 的 ``SCRIPT ERROR: Parse Error: ...``（引擎解析错误行）。
+    - GUT 的 ``[ERROR]:`` 行 → source=GUT（``[WARNING]:`` / ``[INFO]:``
+      低于 error，暂不传；测试结果行走 failures[]；其余标签本轮不纳入）；
+    - Godot 引擎 stderr 的 error 行（``SCRIPT ERROR:`` /
+      ``USER SCRIPT ERROR:`` / ``ERROR:`` / ``USER ERROR:``）及其紧随的
+      ``at: … (res://…:行号)`` 位置行 → source=godot——GUT tracker 跟踪
+      不到的错误，Godot 的原话必须传出来；
+    - **归属规则（修订 66 细则 3）**：块内帧/位置落在测试面
+      （``res://tests/``）里的引擎错误块不重复列——测试失败时 §SPEC-015
+      已把引擎片段放进 ``failures[].detail``，测试通过的是被断言为预期
+      的 push_error；归属不到任何测试的（装载期、测试之外）必须透传。
+      backtrace 帧行本身不逐条透传。
 
-    级别依据（S-18 暂缓 + 通用透传获批，Owner 2026-12-10 11:33）：
-    - **GUT logger 行**（stdout，GUT 自带 ``[ERROR]:`` / ``[WARNING]:`` /
-      ``[INFO]:`` 标签）：原样透传，级别用 GUT 自己的标签。测试结果类
-      行（``Failed`` 等）不走此键（归 ``failures[]``）；其余标签
-      （DEPRECATED/ExpectedError/Orphans/Risky/Pending/DEBUG）本轮不纳
-      入。
-    - **引擎 stderr 行**（``SCRIPT ERROR: Parse Error`` /
-      ``ERROR: Failed to load script …``）：保持 c1860d1 现状（S-18
-      暂缓——不删、不改级别、不再加工，最终形态待 Owner 确认）。
-    ``ok`` 与退出码跟着 GUT 走：GUT 9.6.0 + Godot 4.6.2 最小项目实测
-    取证（evidence/r13/）对装载失败不中断、rc=0，故 ``ok`` 不变；GUT
-    自身中断/判错的形态走既有 failed/run_error 路径（测试失败逐条已在
-    failures[] 透传）。壳侧（分片/槽位/拉起/超时/聚合）的失败不进本
-    函数，由 gqt 具名 reason 走 failures[]，两类可区分。"""
+    ``ok`` 与退出码跟 GUT 走：GUT 9.6.0 + Godot 4.6.2 最小项目实测
+    （evidence/r13/）对装载失败不中断、rc=0，故 ``ok`` 不变。壳侧失败
+    （分片/槽位/拉起/超时/聚合）不进本函数，由 gqt 具名 reason 走
+    failures[]，两类可区分。"""
     entries: list[dict] = []
     seen: set[str] = set()
-    for raw in ((stdout or "") + "\n" + (stderr or "")).splitlines():
+    for raw in (stdout or "").splitlines():
         line = strip_ansi(raw).replace("\r", "").rstrip()
-        if not line.strip():
-            continue
-        entry = _gut_diag_match(line)
-        if entry is not None:
-            key = entry["text"]
+        if line.startswith("[ERROR]:"):
+            key = line
             if key not in seen:
                 seen.add(key)
-                entries.append(entry)
+                entries.append(_gut_diag("error", line))
+    block: list[str] = []
+    for raw in ((stderr or "") + "\n").splitlines():
+        line = strip_ansi(raw).replace("\r", "").rstrip()
+        is_head = bool(_ERROR_LINE.match(line))
+        is_tail = bool(_AT_LOCATION.match(line)) or block and (
+            _BACKTRACE_MARK in line or _FRAME_LINE.match(line))
+        if is_head:
+            if block:
+                entries.extend(_engine_block_entries(block, seen))
+            block = [line]
+        elif block and is_tail:
+            block.append(line)
+        else:
+            if block:
+                entries.extend(_engine_block_entries(block, seen))
+            block = []
+    if block:
+        entries.extend(_engine_block_entries(block, seen))
     return entries
 
 
-_GUT_LOGGER_LEVELS = (("ERROR", "error"), ("WARNING", "warning"),
-                      ("INFO", "info"))
-
-
-def _gut_diag_match(line: str) -> "dict | None":
-    """单行 → 诊断条目：
-    - GUT logger 行（``[ERROR]:`` / ``[WARNING]:`` / ``[INFO]:``）：
-      级别用 GUT 自己的标签（通用透传，Owner 11:33 获批）；
-    - 引擎 stderr 行（``SCRIPT ERROR: Parse Error`` /
-      ``ERROR: Failed to load script …``）：保持 c1860d1 现状
-      （warning，S-18 暂缓，见 extract_gut_diagnostics 说明）。
-    未命中返回 None。"""
-    if line.startswith("SCRIPT ERROR:") \
-            or line.startswith("ERROR: Failed to load script "):
-        m = re.search(r'"(res://[^"]+)"', line)
-        if m is None:
-            m = re.search(r"\((res://[^):]+)(?::\d+)?\)", line)
-        return _gut_diag("warning", line, m.group(1) if m else None)
-    for tag, level in _GUT_LOGGER_LEVELS:
-        prefix = f"[{tag}]:"
-        if prefix in line:
-            script = None
-            if "Ignoring script" in line and "does not extend GutTest" \
-                    in line:
-                script = line.split("Ignoring script", 1)[1].split(
-                    "because", 1)[0].strip() or None
-            return _gut_diag(level, line, script)
-    return None
+def _engine_block_entries(block: list[str], seen: set[str]) -> list[dict]:
+    """一个引擎错误块（头行 + at: 位置行 + backtrace 帧）→ 0 或 1 条
+    诊断。归属规则：块内任一行落在测试面 → 归属测试上下文，跳过
+    （§SPEC-015 的 failures[].detail 已承载）；透传时只取头行与 at:
+    位置行，backtrace 帧行不逐条透传；text 去重。"""
+    # 归属只看调用栈的帧行（backtrace）；at: 位置行是错误发生处（装载期
+    # 场景就是坏脚本本身），不算栈帧。
+    if any(_FRAME_LINE.match(line) and _TESTS_FACE_PREFIX in line
+           for line in block[1:]):
+        return []
+    head = block[0]
+    m = re.search(r'"(res://[^"]+)"', head)
+    if m is None:
+        for line in block[1:]:
+            if _AT_LOCATION.match(line):
+                m = re.search(r"\((res://[^):]+)(?::\d+)?\)", line)
+                break
+    entry = _gut_diag("error", head, source="godot",
+                      script=m.group(1) if m else None)
+    if entry["text"] in seen:
+        return []
+    seen.add(entry["text"])
+    out = [entry]
+    for line in block[1:]:
+        if _AT_LOCATION.match(line):
+            out.append(_gut_diag("error", line, source="godot"))
+    return out

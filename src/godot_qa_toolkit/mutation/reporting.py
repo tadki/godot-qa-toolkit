@@ -644,6 +644,11 @@ def _report_conditional_keys(summary: dict, stage_timings, resumed, pinned_count
     summary.update(timing_meta or explicit_timing_meta())
 
 
+def _error_diff_killed_count(results: "list[dict]") -> int:
+    """§SPEC-018（工作项 J-R6）：报错差集击杀条数（0 = 键缺席零增量）。"""
+    return sum(1 for r in results if r.get("killed_by_error_diff"))
+
+
 def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
                      run_error_count: int, suspect_count: int, invalid_count: int,
                      budget: int, results: list[dict], scoped: bool = False,
@@ -665,6 +670,7 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
     # 与扫描会双计数，改为扫描唯一口径。
     summary["invalid_mutants"] = sum(
         1 for r in results if r["verdict"] == "invalid_mutant")
+    summary["error_diff_killed"] = _error_diff_killed_count(results)
     # SEE-1717 §SPEC-017：invalid 按算子 kind 聚合（合计恒等于
     # invalid_mutants）；零 invalid 零键增量。
     invalid_kinds = _invalid_by_kind(results)

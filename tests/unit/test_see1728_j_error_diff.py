@@ -115,6 +115,48 @@ class TestGR12ParallelKill:
         assert verdict["verdict"] == "survived"
         assert "killed_by_error_diff" not in verdict
 
+    def test_instance_id_renormalized_no_false_kill(self):
+        """(b)+J-R5：基线声明为预期的报错带着每次不同的实例编号（
+        节点名#数字）重现 → 归一化抹平 → 不算击杀。"""
+        base = {**REC, "msg": "Node#1001: something expected"}
+        mutant = {**REC, "msg": "Node#8823: something expected"}
+        tail = self._tail([mutant])
+        verdict = self._classify(tail, [base])
+        assert verdict["verdict"] == "survived", verdict.get("verdict")
+        assert "killed_by_error_diff" not in verdict
+
+    def test_chunk_worker_sets_baseline_from_payload(self, monkeypatch,
+                                                     tmp_path):
+        """J-R3：默认并行的子进程经 payload 拿到基线报错集（进程内存的
+        全局量回不来，随预计算基线一起下发）。"""
+        from godot_qa_toolkit.mutation import merging, runner
+
+        runner._BASELINE_GUT_ERRORS = None
+        payload = {"project_root": str(tmp_path), "file": "res://x.gd",
+                   "budget": 1, "timeout_s": 10, "tests_glob": None,
+                   "baseline_gut_errors": [dict(REC)],
+                   "baseline": None, "retry_ids": [], "serial": False}
+        # _chunk_worker 会真跑 run_mutation——只测「设全局」段：直接调
+        # 内部前段不可行，改以 payload 键存在 + worker 读取行为钉
+        monkeypatch.setattr(merging, "_x",
+                            lambda name: (lambda *a, **k: {"ok": True,
+                                                           "mutants": 0}))
+        out = merging._chunk_worker(payload)
+        assert runner._BASELINE_GUT_ERRORS == [dict(REC)]
+        assert "_gut_diag_transfer" not in out
+
+    def test_run_entry_resets_baseline(self, tmp_path):
+        """J-R3：run 入口清零（同一进程上一次 cold 源的基线不沿用）。"""
+        from godot_qa_toolkit.mutation import runner
+        runner._BASELINE_GUT_ERRORS = [dict(REC)]
+        # 入口清零与 diagnostics 清零同一落点（executor.run_mutation_files
+        # 开头）——以源码顺序钉住（行为面：并行用例已在 transfer 用例钉）。
+        src = (REPO / "src" / "godot_qa_toolkit" / "mutation"
+               / "executor.py").read_text()
+        i_ld = src.index("_ld.clear()")
+        i_bl = src.index("_rr._BASELINE_GUT_ERRORS = None", i_ld)
+        assert 0 < i_ld < i_bl, "基线清零必须紧跟诊断清零（run 入口）"
+
     def test_baseline_unavailable_falls_back_with_disclosure(
             self, capsys):
         """(c)：基线报错集不可得 → 退回现行判定 + verdict 具名披露

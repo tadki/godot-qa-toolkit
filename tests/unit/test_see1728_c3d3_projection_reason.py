@@ -48,3 +48,47 @@ class TestSpec007ProjectionReasonVisible:
         assert "score_status" in text and "unknown.reasons" in text
 
 
+
+
+class TestSpec007RealProjectionRejectPath:
+    """R-5（复核返修）：具名原因必须从**真实投影拒绝路径**（地图 schema
+    失配 → project_coverage_from_map 的 _projection_map_reject）走到报告
+    消费面的 unknown.reasons[].detail，而不是手拼 score 喂给 _unknown_entry。"""
+
+    GD_SOURCE = ("extends Node\n\n\nfunc foo() -> void:\n"
+                 "\tpass\n")
+
+    def test_real_projection_reject_reason_reaches_unknown_detail(
+            self, tmp_path):
+        import json as _json
+        from godot_qa_toolkit.risk.map_measure import map_scan_measure
+        from godot_qa_toolkit.risk.shadow import _measure_eligible_file
+
+        from godot_qa_toolkit.measurement.attribution import (
+            ATTRIBUTION_SCHEMA)
+
+        root = tmp_path / "proj"
+        (root / "tests" / "unit").mkdir(parents=True)
+        (root / "tests" / "unit" / "test_a.gd").write_text("# t\n",
+                                                            encoding="utf-8")
+        (root / ".qa-cache").mkdir(parents=True)
+        # schema 合法但臂缺失的地图 → 命中 _projection_map_reject 的
+        # 「arms invalid」拒绝门（真实拒绝门链，而非选面哨兵）
+        (root / ".qa-cache" / "attribution-map.json").write_text(
+            _json.dumps({"schema_version": ATTRIBUTION_SCHEMA, "arms": {},
+                         "tests_face": {"tests/unit/test_a.gd": {}},
+                         "instrumentable_lines": {}, "file_sha256": {},
+                         "recipe_hash_pristine": None}),
+            encoding="utf-8")
+        measure = map_scan_measure(str(root))
+        score = measure("res://src/f.gd", self.GD_SOURCE,
+                        "res://tests/unit/", lane="score")
+        assert score["ok"] is False
+        assert score["summary"]["error"] == (
+            "projection_failed: attribution map arms invalid")
+        outcome = _measure_eligible_file(
+            "res://src/f.gd", self.GD_SOURCE, measure,
+            "res://tests/unit/", None)
+        assert outcome["unknown"]["detail"] == score["summary"]["error"] == (
+            "projection_failed: attribution map arms invalid"), (
+            "车道层的具名拒绝原因必须原样到达报告消费面")

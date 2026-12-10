@@ -233,7 +233,8 @@ def test_second_addressing_run_diff_skips_via_real_store(tmp_path,
     from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
     proj = tmp_path / "proj"
     (proj / "tests").mkdir(parents=True)
-    (proj / "tests" / "t.gd").write_text("extends GutTest\n",
+    (proj / "tests" / "t.gd").write_text(
+        "extends GutTest\nfunc t1() -> void:\n\tpass\n",
                                          encoding="utf-8")
     target = proj / "calc.gd"
     target.write_text(SRC)
@@ -243,9 +244,14 @@ def test_second_addressing_run_diff_skips_via_real_store(tmp_path,
     import hashlib
     from godot_qa_toolkit.mutation.identity import deps_closure_sha1
     script = proj / "tests" / "t.gd"
+    # SEE-1728 H 改钉：函数级粒度
+    from godot_qa_toolkit.mutation.identity import CERT_SCHEMA, \
+        killer_body_sha1
     cert = [{"test_name": "t1",
              "script_path": "res://tests/t.gd",
-             "script_sha1": hashlib.sha1(script.read_bytes()).hexdigest(),
+             "schema": CERT_SCHEMA,
+             "killer_sha1": killer_body_sha1(str(proj),
+                                             "res://tests/t.gd", "t1"),
              "deps_sha1": deps_closure_sha1(str(proj),
                                             "res://tests/t.gd")}]
     store = ResumeStoreV2(str(proj), str(target), "res://tests/",
@@ -443,9 +449,14 @@ def test_mutation_dry_run_cli_estimates_forced_rerun(tmp_path, monkeypatch):
 
     # 段二：同参数重建 store 播种（header/scope 与 runner 现算同源）
     seed_store = ResumeStoreV2(*recorded["args"], **recorded["kwargs"])
+    # SEE-1728 H 改钉：函数级证书（t1 在 t.gd 里真实存在）
+    from godot_qa_toolkit.mutation.identity import (CERT_SCHEMA,
+                                                    killer_body_sha1)
     cert = [{"test_name": "t1",
              "script_path": "res://tests/t.gd",
-             "script_sha1": hashlib.sha1(script.read_bytes()).hexdigest(),
+             "schema": CERT_SCHEMA,
+             "killer_sha1": killer_body_sha1(
+                 str(proj), "res://tests/t.gd", "t1"),
              "deps_sha1": __import__(
                  "godot_qa_toolkit.mutation.identity",
                  fromlist=["deps_closure_sha1"]).deps_closure_sha1(

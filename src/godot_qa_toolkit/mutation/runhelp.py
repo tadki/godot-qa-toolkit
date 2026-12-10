@@ -514,9 +514,28 @@ def _attach_killed_certificate(verdict: dict, tail: str,
     if owner is None:
         return
     new_failures = _parse_failing_tests(tail) - baseline_failures
+    # SEE-1728 I：运行流脚本头 → 归一化名映射（重名时按「脚本+测试名」
+    # 归属；只剩 Run Summary、拿不到脚本头时维持不签发）。
+    from .identity import normalize_test_name
+    try:
+        from ..gutexec.parse import parse_failures_with_scripts
+        pairs = parse_failures_with_scripts(tail)
+    except Exception:  # noqa: BLE001 — 解析失败即无脚本头（fail-safe 不变）
+        pairs = set()
+    script_by_name: dict[str, str] = {}
+    for script, name in pairs:
+        if script and script != "*":
+            script_by_name[normalize_test_name(name)] = script
+    disclose: "list[tuple[str, str]]" = []
     cert = killer_certificate(
         new_failures, owner, project_root,
-        ownership_source=getattr(owner, "source", "runtime_mapping"))
+        ownership_source=getattr(owner, "source", "runtime_mapping"),
+        script_by_name=script_by_name, disclose=disclose)
+    # 顺手披露（SEE-1728 I）：签不出来时点名哪个测试、卡在哪一步；
+    # 只披露、不改判定。
+    for _name, _step in disclose:
+        print(f"mutation: killer certificate unsigned for {_name}: {_step}",
+              file=sys.stderr)
     if cert is not None:
         verdict["killed_by"] = cert
 

@@ -52,6 +52,17 @@ TIMING_MARKER = "GQT_GUTTIMING"
 HOST_HUNG_MARKER = "GQT_HOST_HUNG"
 
 
+def host_wait_env_ms() -> "int | None":
+    """§SPEC-019（K-R11）：环境变量原始值——未设/非法 → None（调用方可
+    与缺省 120000 区分，让按选面推导有机会生效）；显式参数仍优先。"""
+    raw = os.environ.get(ENV_HOST_WAIT, "").strip()
+    try:
+        v = int(raw)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def resolve_host_wait_ms(flag: int | None = None) -> int:
     """直驱宿主 chunk 等待上限：显式 > env 正整数 > 默认 120s。"""
     if flag is not None and int(flag) > 0:

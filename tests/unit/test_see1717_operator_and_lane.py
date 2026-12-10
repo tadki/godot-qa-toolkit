@@ -82,3 +82,40 @@ def test_lane_negatives_carry_collateral_counts():
 
 def test_no_gap_files_zero_key_increment():
     assert _shadow_negatives({}) == []
+
+
+def test_stringname_equality_ordered_variants_filtered():
+    """§SPEC-026（E15a，Owner 2026-12-10 裁决并入）：`==` 一侧是
+    StringName 字面量（`&"x"`）时不生成关系变体——StringName 关系比较
+    按内部驻留序而非内容序（Godot 4.6.2 实证），变异后行为逐会话不同，
+    只保对称变体。"""
+    src = ("extends RefCounted\n\n\nfunc f(x) -> bool:\n"
+           '\tif x == &"roll":\n\t\treturn true\n\treturn false\n')
+    mutants, stats = _arith_mutants(src)
+    eq_variants = sorted(m.mutated for m in mutants if m.operator == "==")
+    assert eq_variants == ["!="], "StringName == 只保对称变体"
+    assert stats.get("ror_stringname_order") == 2
+
+
+def test_stringname_inequality_ordered_variants_filtered():
+    """§SPEC-026：`!=` 与 StringName 字面量比较同样只保 `==` 变体。"""
+    src = ("extends RefCounted\n\n\nfunc f(x) -> bool:\n"
+           "\tif x != &'ref':\n\t\treturn true\n\treturn false\n")
+    mutants, stats = _arith_mutants(src)
+    ne_variants = sorted(m.mutated for m in mutants if m.operator == "!=")
+    assert ne_variants == ["=="]
+    assert stats.get("ror_stringname_order") == 2
+
+
+def test_string_and_unknown_sites_keep_candidates():
+    """§SPEC-026：String 字面量与类型未知位点的候选不变——过滤不外溢，
+    关系变体照旧生成，无 StringName 过滤计数。"""
+    src = ("extends RefCounted\n\n\nfunc f(x, y) -> bool:\n"
+           '\tif x == "plain":\n\t\treturn true\n'
+           "\tif y == 1:\n\t\treturn false\n\treturn true\n")
+    mutants, stats = _arith_mutants(src)
+    eq_variants = sorted(m.mutated for m in mutants if m.operator == "==")
+    assert "!=" in eq_variants
+    assert "<=" in eq_variants
+    assert ">=" in eq_variants
+    assert stats.get("ror_stringname_order") is None

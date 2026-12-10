@@ -308,6 +308,17 @@ def _operator_variants(node, tok: str, kind: str, table: dict,
                     stats["ror_null_order"] = stats.get(
                         "ror_null_order", 0) + len(ordered)
                 return [m for m in table[tok] if m not in ordered]
+        if any(getattr(k, "data", None) == "string_name"
+               for k in node.children):
+            # §SPEC-026（E15a）：StringName 字面量操作数的关系比较按内部
+            # 驻留序而非内容序（Godot 4.6.2 实证，变异后行为逐会话
+            # 不同、无法可靠评分）——只保对称变体（`==`↔`!=`）。
+            ordered = [m for m in table[tok] if m in ("<", "<=", ">", ">=")]
+            if ordered:
+                if stats is not None:
+                    stats["ror_stringname_order"] = stats.get(
+                        "ror_stringname_order", 0) + len(ordered)
+                return [m for m in table[tok] if m not in ordered]
     return table[tok]
 
 

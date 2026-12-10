@@ -333,6 +333,22 @@ def _spawn_worker(root: Path) -> tuple[subprocess.Popen, Path]:
             [godot_command(), "--headless", "--path", str(root),
              "-s", worker_res],
             cwd=str(root), env=env)
+        # §SPEC-010（工作项 G-R7）：worker stderr 已接 PIPE（引擎 Parse
+        # Error 走 stderr）——后台线程逐行并入诊断缓冲，随 verdict 读取
+        # 的 drain 过公用入口；EOF（进程退出）即线程自然结束。
+        import threading as _threading
+
+        def _pump_stderr():
+            # 真实通道 stderr 恒为 PIPE 文本流；fake 双形态（Popen/fake）
+            # 的 stderr 可为 None/关闭流——读失败按「本进程无 stderr 可读」
+            # 收场（诊断是披露面非判定面，不静默吞判定相关错误）。
+            try:
+                for raw in proc.stderr:
+                    _WORKER_DIAG_LINES.append(raw.rstrip("\n"))
+            except (OSError, ValueError, TypeError, AttributeError):
+                return
+
+        _threading.Thread(target=_pump_stderr, daemon=True).start()
     except BaseException as e:
         # 任意失败（OSError / BinaryConfigError 等）→ 零残留
         try:

@@ -285,11 +285,41 @@ def _type_filtered_aor(node, tok: str, stats) -> "str | None":
     return None
 
 
+def _symmetric_only_variants(tok: str, table: dict, stats,
+                             category: str) -> "list[str]":
+    """摘除有序变体（`<`/`<=`/`>`/`>=`），只保对称变体（`==`↔`!=`）；
+    计数入 stats。"""
+    ordered = [m for m in table[tok] if m in ("<", "<=", ">", ">=")]
+    if ordered and stats is not None:
+        stats[category] = stats.get(category, 0) + len(ordered)
+    return [m for m in table[tok] if m not in ordered]
+
+
+def _comparison_filtered_variants(node, tok: str, table: dict,
+                                  stats) -> "list[str] | None":
+    """§SPEC-022/026：`==`/`!=` 的类型感知过滤。命中返回变体列表；
+    未命中返回 None（调用方用全表）。"""
+    if tok not in ("==", "!="):
+        return None
+    kids = [getattr(k, "value", None) for k in node.children]
+    if "null" in kids:
+        # S-9：`!=` 的两个变体 `<`/`>` 与 `==` 的大小关系变体同属
+        # 必然无效——null 比较只保对称变体（`==`↔`!=`）。
+        return _symmetric_only_variants(tok, table, stats, "ror_null_order")
+    if any(getattr(k, "data", None) == "string_name" for k in node.children):
+        # §SPEC-026（E15a）：StringName 字面量操作数的关系比较按内部
+        # 驻留序而非内容序（Godot 4.6.2 实证，变异后行为逐会话不同、
+        # 无法可靠评分）——只保对称变体（`==`↔`!=`）。
+        return _symmetric_only_variants(tok, table, stats,
+                                        "ror_stringname_order")
+    return None
+
+
 def _operator_variants(node, tok: str, kind: str, table: dict,
                        stats: "dict | None") -> "list[str] | None":
     """§SPEC-022 类型感知过滤：返回该运算符应生成的变体列表（None =
-    整类被过滤）。两类来源：String 拼接 `+`、格式串 `%`（AOR）；
-    `==` 对 null 的大小关系变体（ROR）。计数计入 stats。"""
+    整类被过滤）。AOR 走操作数类型判定；ROR 的 `==`/`!=` 走比较过滤
+    （null / StringName）。计数计入 stats。"""
     if kind == "AOR":
         category = _type_filtered_aor(node, tok, stats)
         if category is not None:
@@ -297,29 +327,8 @@ def _operator_variants(node, tok: str, kind: str, table: dict,
                 stats[category] = stats.get(category, 0) + len(table[tok])
             return None
         return table[tok]
-    if tok in ("==", "!="):
-        kids = [getattr(k, "value", None) for k in node.children]
-        if "null" in kids:
-            # S-9：`!=` 的两个变体 `<`/`>` 与 `==` 的大小关系变体同属
-            # 必然无效——null 比较只保对称变体（`==`↔`!=`）。
-            ordered = [m for m in table[tok] if m in ("<", "<=", ">", ">=")]
-            if ordered:
-                if stats is not None:
-                    stats["ror_null_order"] = stats.get(
-                        "ror_null_order", 0) + len(ordered)
-                return [m for m in table[tok] if m not in ordered]
-        if any(getattr(k, "data", None) == "string_name"
-               for k in node.children):
-            # §SPEC-026（E15a）：StringName 字面量操作数的关系比较按内部
-            # 驻留序而非内容序（Godot 4.6.2 实证，变异后行为逐会话
-            # 不同、无法可靠评分）——只保对称变体（`==`↔`!=`）。
-            ordered = [m for m in table[tok] if m in ("<", "<=", ">", ">=")]
-            if ordered:
-                if stats is not None:
-                    stats["ror_stringname_order"] = stats.get(
-                        "ror_stringname_order", 0) + len(ordered)
-                return [m for m in table[tok] if m not in ordered]
-    return table[tok]
+    filtered = _comparison_filtered_variants(node, tok, table, stats)
+    return table[tok] if filtered is None else filtered
 
 
 def _token_mutants_for(src: str, offs: list[int], node, data: str,

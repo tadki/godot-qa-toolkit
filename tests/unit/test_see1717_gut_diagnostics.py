@@ -24,6 +24,9 @@ from godot_qa_toolkit.gutexec.parse import extract_gut_diagnostics
 # 取证原文（evidence/r13/s27-raw-gut.{stdout,stderr}.txt 逐字摘录，
 # ANSI 色码保留以验证剥除）
 RAW_STDOUT = (
+    "---  GUT  ---\n"
+    "\x1b[1m[INFO]:  \x1b[0musing [/home/iso/xdg/godot/app_userdata/"
+    "[unnamed project]] for temporary output.\n"
     "\x1b[33m[WARNING]:  \x1b[0mIgnoring script "
     "res://tests/unit/test_broken.gd because it does not extend GutTest\n"
     "res://tests/unit/test_ok.gd\n"
@@ -39,19 +42,51 @@ RAW_STDERR = (
 )
 
 
-def test_load_failure_lines_become_gut_warnings():
-    """三类装载失败诊断全部入账：source=GUT、级别 warning（GUT 自记
-    Warnings 桶）、text 原样（剥 ANSI）、script 可解析。"""
+def test_gut_logger_lines_use_own_tag_level():
+    """通用透传（Owner 11:33 获批）：GUT logger 行按自身标签定级——
+    `[WARNING]:` → warning、`[INFO]:` → info、`[ERROR]:` → error；
+    测试结果行不走此键。引擎 stderr 两行维持现状（S-18 暂缓：warning，
+    不再加工，最终形态待 Owner 确认）。"""
     diags = extract_gut_diagnostics(RAW_STDOUT, RAW_STDERR)
-    assert diags, "GUT 的三类装载失败行都应入账"
+    assert diags, "GUT 的装载失败与 logger 行都应入账"
     assert all(d["source"] == "GUT" for d in diags)
-    assert all(d["level"] == "warning" for d in diags)
+    by_mark = {}
+    for d in diags:
+        if "does not extend GutTest" in d["text"]:
+            by_mark["gut_warning"] = d
+        elif "Failed to load script" in d["text"]:
+            by_mark["engine_error"] = d
+        elif "Parse Error" in d["text"]:
+            by_mark["engine_parse"] = d
+        elif "for temporary output" in d["text"]:
+            by_mark["gut_info"] = d
+    assert by_mark["gut_warning"]["level"] == "warning"
+    assert by_mark["gut_info"]["level"] == "info"
+    # S-18 暂缓：引擎两行保持 c1860d1 现状（warning），不加工
+    assert by_mark["engine_error"]["level"] == "warning"
+    assert by_mark["engine_parse"]["level"] == "warning"
     scripts = {d.get("script") for d in diags}
     assert "res://tests/unit/test_broken.gd" in scripts
     joined = "\n".join(d["text"] for d in diags)
-    assert "does not extend GutTest" in joined
     assert 'Failed to load script "res://tests/unit/test_broken.gd"' in joined
     assert "Parse Error: Expected parameter name." in joined
+
+
+def test_gut_error_tag_line_is_error_level():
+    """GUT 自己打 `[ERROR]:` 标签的行 → error（标签即级别）。"""
+    diags = extract_gut_diagnostics(
+        "\x1b[31m[ERROR]:\x1b[0m something failed loudly\n", "")
+    assert len(diags) == 1
+    assert diags[0]["level"] == "error"
+    assert diags[0]["source"] == "GUT"
+    assert diags[0]["text"] == "[ERROR]: something failed loudly"
+
+
+def test_result_lines_do_not_enter_diagnostics():
+    """测试结果类行（`* test_x`、`[Failed]`、Totals）不进 gut_diagnostics。"""
+    src = ("res://tests/unit/test_ok.gd\n* test_passes\n"
+           "  - test_passes\n[Failed]\nTotals\n------\nTests 1\n")
+    assert extract_gut_diagnostics(src, "") == []
 
 
 def test_clean_output_zero_diagnostics():
@@ -156,9 +191,13 @@ def test_gut_run_load_failure_diagnostics_passthrough_real_godot(
     out = json.loads(captured.out)
     assert rc == 0 and out["ok"] is True, out
     diags = out["summary"]["gut_diagnostics"]
-    assert diags, "GUT 的装载失败诊断应透传出场"
+    assert diags, "GUT 的装载失败与 logger 诊断应透传出场"
     assert all(d["source"] == "GUT" for d in diags)
-    assert all(d["level"] == "warning" for d in diags)
+    levels = {d["level"] for d in diags}
+    assert "warning" in levels, "GUT 的 [WARNING] 行应按标签定级"
+    assert "info" in levels, "GUT 的 [INFO] 行应按标签定级"
+    assert levels <= {"warning", "info"}, (
+        f"本轮纳入的级别只有 GUT logger 的 warning/info（S-18 暂缓）: {levels}")
     scripts = {d.get("script") for d in diags}
     assert "res://tests/unit/test_broken.gd" in scripts
     assert any("does not extend GutTest" in d["text"] for d in diags)

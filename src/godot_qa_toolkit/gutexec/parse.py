@@ -283,13 +283,20 @@ def extract_gut_diagnostics(stdout: str, stderr: str = "") -> list[dict]:
       失败行）；
     - stderr 的 ``SCRIPT ERROR: Parse Error: ...``（引擎解析错误行）。
 
-    级别依据（GUT 9.6.0 + Godot 4.6.2 最小项目实测取证，evidence/r13/）：
-    GUT 对装载失败**不中断**、rc=0、`All tests passed!`，且 Run Summary
-    把该事件记在 **Warnings 桶**（Warnings +1）——GUT 自身定级 warning，
-    gqt 顺着标 warning，`ok` 不变。GUT 自身中断/判错的形态走既有
-    failed/run_error 路径（测试失败逐条已在 failures[] 透传）。壳侧
-    （分片/槽位/拉起/超时/聚合）的失败不进本函数，由 gqt 具名 reason
-    走 failures[]，两类可区分。"""
+    级别依据（S-18 暂缓 + 通用透传获批，Owner 2026-12-10 11:33）：
+    - **GUT logger 行**（stdout，GUT 自带 ``[ERROR]:`` / ``[WARNING]:`` /
+      ``[INFO]:`` 标签）：原样透传，级别用 GUT 自己的标签。测试结果类
+      行（``Failed`` 等）不走此键（归 ``failures[]``）；其余标签
+      （DEPRECATED/ExpectedError/Orphans/Risky/Pending/DEBUG）本轮不纳
+      入。
+    - **引擎 stderr 行**（``SCRIPT ERROR: Parse Error`` /
+      ``ERROR: Failed to load script …``）：保持 c1860d1 现状（S-18
+      暂缓——不删、不改级别、不再加工，最终形态待 Owner 确认）。
+    ``ok`` 与退出码跟着 GUT 走：GUT 9.6.0 + Godot 4.6.2 最小项目实测
+    取证（evidence/r13/）对装载失败不中断、rc=0，故 ``ok`` 不变；GUT
+    自身中断/判错的形态走既有 failed/run_error 路径（测试失败逐条已在
+    failures[] 透传）。壳侧（分片/槽位/拉起/超时/聚合）的失败不进本
+    函数，由 gqt 具名 reason 走 failures[]，两类可区分。"""
     entries: list[dict] = []
     seen: set[str] = set()
     for raw in ((stdout or "") + "\n" + (stderr or "")).splitlines():
@@ -305,18 +312,31 @@ def extract_gut_diagnostics(stdout: str, stderr: str = "") -> list[dict]:
     return entries
 
 
+_GUT_LOGGER_LEVELS = (("ERROR", "error"), ("WARNING", "warning"),
+                      ("INFO", "info"))
+
+
 def _gut_diag_match(line: str) -> "dict | None":
-    """单行 → GUT 诊断条目（三类，见 extract_gut_diagnostics 级别依据）；
+    """单行 → 诊断条目：
+    - GUT logger 行（``[ERROR]:`` / ``[WARNING]:`` / ``[INFO]:``）：
+      级别用 GUT 自己的标签（通用透传，Owner 11:33 获批）；
+    - 引擎 stderr 行（``SCRIPT ERROR: Parse Error`` /
+      ``ERROR: Failed to load script …``）：保持 c1860d1 现状
+      （warning，S-18 暂缓，见 extract_gut_diagnostics 说明）。
     未命中返回 None。"""
-    if "Ignoring script" in line and "does not extend GutTest" in line:
-        script = line.split("Ignoring script", 1)[1].split(
-            "because", 1)[0].strip() or None
-        return _gut_diag("warning", line, script)
-    if line.startswith("ERROR: Failed to load script "):
+    if line.startswith("SCRIPT ERROR:") \
+            or line.startswith("ERROR: Failed to load script "):
         m = re.search(r'"(res://[^"]+)"', line)
+        if m is None:
+            m = re.search(r"\((res://[^):]+)(?::\d+)?\)", line)
         return _gut_diag("warning", line, m.group(1) if m else None)
-    if ("SCRIPT ERROR: Parse Error" in line
-            or line.startswith("ERROR: Parse Error")):
-        m = re.search(r"\((res://[^):]+)(?::\d+)?\)", line)
-        return _gut_diag("warning", line, m.group(1) if m else None)
+    for tag, level in _GUT_LOGGER_LEVELS:
+        prefix = f"[{tag}]:"
+        if prefix in line:
+            script = None
+            if "Ignoring script" in line and "does not extend GutTest" \
+                    in line:
+                script = line.split("Ignoring script", 1)[1].split(
+                    "because", 1)[0].strip() or None
+            return _gut_diag(level, line, script)
     return None

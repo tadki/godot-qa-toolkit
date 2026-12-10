@@ -569,6 +569,16 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
             return ret, tests_glob, selection_meta
     return None, tests_glob, selection_meta
 
+def _merge_chunk_diagnostics(chunk_results: list) -> None:
+    """§SPEC-010（工作项 G-R2）的父层合并落点：子进程分片带回的诊断
+    并入当次累积面（跨片同文本去重）并剥离传输键。"""
+    from .runner import _LAST_GUT_DIAGNOSTICS
+    for _cr in chunk_results:
+        for _d in _cr.pop("_gut_diag_transfer", None) or []:
+            if _d not in _LAST_GUT_DIAGNOSTICS:
+                _LAST_GUT_DIAGNOSTICS.append(_d)
+
+
 def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             tests_glob, jobs, binary_kind,
                             mutation_warning, timeout_factor, mutate_all,
@@ -608,11 +618,7 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
             chunk_results = list(pool.map(_chunk_worker, chunks))
     # §SPEC-010（工作项 G-R2）：子进程分片的诊断随结果回传，父层合并去重
     # 并剥离传输键（不进输出契约）；父进程自有腿已直接进累积面。
-    from .runner import _LAST_GUT_DIAGNOSTICS
-    for _cr in chunk_results:
-        for _d in _cr.pop("_gut_diag_transfer", None) or []:
-            if _d not in _LAST_GUT_DIAGNOSTICS:
-                _LAST_GUT_DIAGNOSTICS.append(_d)
+    _merge_chunk_diagnostics(chunk_results)
     merged = _merge_results(chunks, chunk_results, jobs)
     results_merged = merged.pop("results")
     # P1 差分（SEE-1420）：父层单点注入 reused 记录与差分披露，并写

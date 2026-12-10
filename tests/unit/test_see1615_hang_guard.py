@@ -128,9 +128,10 @@ def test_cold_classify_names_host_hung():
 
     tail = ("GUT preamble\nGQT_HOST_HUNG waited_ms=120000 scripts_run=8/24\n"
             "GQT_DIRECT_SCRIPTS=8/24 bail=false")
+    # SEE-1728 K-3 改钉：宿主不终止从 run_error 改归 timeout 档
     v = _sm_classify(_M(), 1, tail, set(), False, "extends RefCounted\n", None,
                      ".")
-    assert v["verdict"] == "run_error"
+    assert v["verdict"] == "timeout"
     assert "host_hung" in v["reason"]
 
 

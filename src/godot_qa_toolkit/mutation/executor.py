@@ -250,6 +250,9 @@ def run_mutation_files(
     # 重捕获、map 源由 ownership 随图取；同进程上一次 run 的不得沿用。
     import godot_qa_toolkit.mutation.runner as _rr
     _rr._BASELINE_GUT_ERRORS = None
+    # §SPEC-019（K-1）：timing history 每次 run 从零（跨 run 不沿用）。
+    from .host_wait import reset_history as _reset_hw
+    _reset_hw()
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）
@@ -362,6 +365,11 @@ def _project_single_file(envelope: dict, files: list[str],
     from .runner import _LAST_GUT_DIAGNOSTICS
     if _LAST_GUT_DIAGNOSTICS:
         results[0]["summary"]["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+    # §SPEC-019（K-1）：等待上限来源与样本数在报告里看得到。
+    from .host_wait import last_resolution as _last_hw
+    _hw = _last_hw()
+    if _hw:
+        results[0]["summary"]["host_wait"] = dict(_hw)
     summary = results[0].get("summary") or {}
     cost_priors.record(project_root, envelope.get("stage_timings") or {},
                        envelope.get("jobs") or 0,

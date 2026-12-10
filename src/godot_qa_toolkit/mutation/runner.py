@@ -962,6 +962,8 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
                 timeout_s=(_leg_timeout if _leg_timeout > 0
                            else _LEG_TIMEOUT_FLOOR),
                 tests_glob=tests_glob)
+            global _LAST_LEG_TAIL
+            _LAST_LEG_TAIL = tail
             verdict = _sm_classify(m, rc, tail, baseline_failures,
                                    baseline_dirty, original_src, ownership_fn,
                                    project_root)
@@ -1008,6 +1010,96 @@ def _run_baseline(project_root: str, tests_glob: str | None, timeout_s: int
     _BASELINE_GUT_ERRORS = recs
     return rc, tail, time.monotonic() - t0
 
+
+_LAST_LEG_TAIL: "str | None" = None
+
+
+def _record_normal_duration(tests_glob: "str | None", verdict: dict,
+                            tail: "str | None") -> None:
+    """§SPEC-019（K-1）：正常跑完的腿耗时入 timing history（按选面键）。
+
+    挂起/超时腿的耗时**不采信**（毒 run 样本不落库）；样本不足时推导
+    不可得 → 等待上限沿用 120 秒缺省。"""
+    if tail is None:
+        return
+    if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
+                                          "run_error"):
+        return
+    from .killbail import parse_gut_timing_marker
+    from .host_wait import face_key, record_normal_run
+    ms = parse_gut_timing_marker(tail)
+    if ms:
+        record_normal_run(face_key(tests_glob), ms)
+
+
+
+def _run_single_mutant_with_recheck(m, path, project_root: str,
+                                    original_src: str, backup: str,
+                                    tests_glob: "str | None", seq: int,
+                                    baseline_failures: "set[str]",
+                                    baseline_dirty: bool, slot=None,
+                                    auto_name: str = "",
+                                    ownership_fn=None, target_rel: str = "",
+                                    target_res: str = "",
+                                    direct_scripts=None,
+                                    bail_enabled: bool = True,
+                                    red_pairs=None) -> dict:
+    """§SPEC-020（K-3）：跑一腿；timeout 时同轮复核一次、只复核一次。"""
+    verdict = _run_single_mutant(
+        m, path, project_root, original_src, backup, tests_glob, seq,
+        baseline_failures, baseline_dirty, slot=slot, auto_name=auto_name,
+        ownership_fn=ownership_fn, target_rel=target_rel,
+        target_res=target_res, direct_scripts=direct_scripts,
+        bail_enabled=bail_enabled, red_pairs=red_pairs)
+    if verdict.get("verdict") == "timeout":
+        recheck = _run_single_mutant(
+            m, path, project_root, original_src, backup, tests_glob, seq,
+            baseline_failures, baseline_dirty, slot=slot, auto_name=auto_name,
+            ownership_fn=ownership_fn, target_rel=target_rel,
+            target_res=target_res, direct_scripts=direct_scripts,
+            bail_enabled=bail_enabled, red_pairs=red_pairs)
+        if recheck.get("verdict") != "timeout":
+            return {**recheck,
+                    "reason": ("transient hang: first attempt timed out, "
+                               "same-round recheck completed — "
+                               + str(recheck.get("reason") or ""))}
+        return {**recheck, "verdict": "timeout_pinned",
+                "pinned_confirmed": True,
+                "reason": ("mutation-induced non-termination confirmed: "
+                           "timed out twice in the same round — "
+                           + str(recheck.get("reason") or ""))}
+    return verdict
+
+
+def _recheck_and_archive(verdict: dict, tests_glob: "str | None") -> None:
+    """§SPEC-020（K-3）：正常耗时入窗（单腿；归档在选面级）。"""
+    _record_normal_duration(tests_glob, verdict, _LAST_LEG_TAIL)
+
+
+def _archive_pinned_confirmed(raw_pairs: "list[tuple]") -> None:
+    """§SPEC-020（K-3）：确认归档（选面级视角）——确认后的不终止需要
+    「同选面其它位点正常跑完」；同选面大面积卡住（过半且不少于 5 个）
+    = 机器问题，不归因给变异体（回退 timeout 并披露）。"""
+    confirmed = [v for (_m, v) in raw_pairs
+                 if v.get("verdict") == "timeout_pinned"]
+    normal = [v for (_m, v) in raw_pairs
+              if v.get("verdict") in ("killed", "survived", "failed")]
+    timeout_total = sum(1 for (_m, v) in raw_pairs
+                        if v.get("verdict") in ("timeout", "timeout_pinned"))
+    machine_issue = (timeout_total >= 5
+                     and timeout_total * 2 > len(raw_pairs))
+    for v in confirmed:
+        if machine_issue or not normal:
+            v["verdict"] = "timeout"
+            v["pinned_confirmed"] = False
+            v["reason"] = ("machine-issue suspected (wide-spread hang in "
+                           "the same face): not attributed to the mutant "
+                           "— " + str(v.get("reason") or ""))
+            if machine_issue:
+                v["machine_issue_suspected"] = True
+
+
+
 def _run_cold_legs(path, project_root, original_src, backup, mutants,
                    tests_glob, baseline_failures, baseline_dirty, slot,
                    auto_name, target_rel, target_res, ownership_fn, reporter,
@@ -1024,6 +1116,10 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
             target_rel=target_rel, target_res=target_res,
             direct_scripts=direct_scripts, bail_enabled=kill_bail,
             red_pairs=red_pairs)
+        _recheck_and_archive(verdict, tests_glob)
+        # §SPEC-019（K-1）：正常跑完的耗时入 timing history（挂起腿不采信
+        # ——毒 run 样本不落库，样本不足一律沿用 120 秒缺省）。
+        _record_normal_duration(tests_glob, verdict, _LAST_LEG_TAIL)
         raw_pairs.append((m, verdict))
         # SEE-1525 进度面唯一计数点：人眼进度行 + 机器可读分片。
         if reporter is not None:
@@ -1036,6 +1132,7 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
             streak, v2_verdict = streak_for(prior, verdict["verdict"])
             store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
                                            scopes or {}, time.time()))
+    _archive_pinned_confirmed(raw_pairs)
     return raw_pairs
 
 def _synthesized_map_baseline(path, project_root, tests_glob):

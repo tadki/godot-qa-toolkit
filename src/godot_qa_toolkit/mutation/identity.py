@@ -300,6 +300,10 @@ _UNSAFE_DYNAMIC_CALL_RE = re.compile(
     r"\b(?:Callable\s*\(|callv\s*\(|call_deferred\s*\("
     r"|has_method\s*\(|call\s*\()")
 
+# H-R3：最近一次 killer_body_sha1 返回 None 的原因（单线程逐腿语义；
+# 供 killer_certificate 逐名披露区分「卡在哪一步」，I 的披露口径）。
+_last_body_reason: str | None = None
+
 
 def _kept_script_text(segs, test: str) -> "tuple[str, list[str]]":
     """整脚本减其它测试函数体（H-R1 的组成式，独立成原语控复杂度）。"""
@@ -419,7 +423,8 @@ def killer_certificate(failures: set[str], ownership, project_root: str,
         killer_sha = killer_body_sha1(project_root, owner_res, norm)
         if killer_sha is None:
             if disclose is not None:
-                disclose.append((norm, "killer function body not readable"))
+                disclose.append((norm, _last_body_reason
+                                 or "killer function body not readable"))
             return None
         deps_sha = deps_closure_sha1(project_root, owner_res)
         if deps_sha is None:

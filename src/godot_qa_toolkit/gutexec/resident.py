@@ -445,7 +445,16 @@ class WorkerSession:
             from .host_gd import resolve_bail_chunk, resolve_host_wait_ms
             req["bail_chunk"] = resolve_bail_chunk()
             # SEE-1615 §SPEC-HANG：宿主 chunk 等待上限（有界，默认 120s）
-            req["host_wait_ms"] = resolve_host_wait_ms()
+            # §SPEC-019（K-1）：按选面推导等待上限（显式 > env > 推导 >
+            # 缺省；样本不足沿用 120 秒缺省）。
+            try:
+                from ..mutation.host_wait import (face_key,
+                                                  resolve_for_face)
+                req["host_wait_ms"] = resolve_for_face(
+                    face_key(tests_glob),
+                    env_ms=resolve_host_wait_ms())[0]
+            except Exception:  # noqa: BLE001 — 推导面不可用时沿用缺省
+                req["host_wait_ms"] = resolve_host_wait_ms()
         # §SPEC-021：目录面上限与会话超时同源（--timeout / 自适应派生经
         # leg_timeout_s 下发，不新增旗标）；脚本清单面的 host_wait_ms 通道
         # 不动（宿主脚本面分支忽略本键）。

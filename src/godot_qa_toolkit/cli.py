@@ -3040,10 +3040,12 @@ def build_parser() -> argparse.ArgumentParser:
     gsub = g.add_subparsers(dest="gut_command", required=True)
     gr = gsub.add_parser("run", help="run a GUT test selection — full audit face by default, "
                                      "default sharded parallel over the enumerated scripts; "
-                                     "GUT-side diagnostics (script load failures, parse "
-                                     "errors) are passed through verbatim with source=GUT "
-                                     "and GUT's own level (§SPEC-027: gqt neither re-levels "
-                                     "nor interrupts on them)")
+                                     "error-level diagnostics are passed through verbatim "
+                                     "(§SPEC-027): GUT's own [ERROR]: lines with "
+                                     "source=GUT, Godot engine error lines with "
+                                     "source=godot; [WARNING]/[INFO] are not passed; "
+                                     "gqt neither re-levels nor interrupts — ok and exit "
+                                     "follow GUT")
     gr.add_argument("--project-root", required=True,
                     help="target Godot project root containing addons/gut/")
     gr.add_argument("--tests", action="append", default=None,

@@ -395,10 +395,12 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
 
 
 def _attach_gut_diagnostics(record: dict, result) -> None:
-    """§SPEC-027：GUT 侧诊断原样透传（source=GUT、级别随 GUT——装载
-    失败 GUT 9.6 记 warning、不中断、rc=0，故 `ok` 不变）。壳侧失败
-    （分片/槽位/拉起/超时/聚合）不进此处，由 failures[] 的 gqt 具名
-    reason 承载，两类可区分。无诊断零键增量。"""
+    """§SPEC-027（Owner 终裁只传 error 级）：诊断原样透传——GUT 自己的
+    ``[ERROR]:`` 行 source=GUT，Godot 引擎 error 行 source=godot，级别
+    恒 error；``[WARNING]``/``[INFO]`` 低于 error 不传；gqt 不改级别。
+    ``ok`` 与退出码跟 GUT 走（装载失败 GUT 9.6 不中断、rc=0，故不变）。
+    壳侧失败（分片/槽位/拉起/超时/聚合）不进此处，由 failures[] 的 gqt
+    具名 reason 承载，两类可区分。无诊断零键增量。"""
     from .gutexec.parse import extract_gut_diagnostics
 
     diags = extract_gut_diagnostics(getattr(result, "stdout", "") or "",

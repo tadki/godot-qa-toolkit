@@ -42,8 +42,8 @@ class TestSpec004NamedHostExit:
             def exists(self):
                 return False
 
-        resp, outcome = s._await_resp(_Path(), 0)
-        assert resp is None and outcome == "host_exit"
+        assert s._await_resp(_Path(), 0) is None
+        assert s._host_exit_without_resp(_Path()) is True
 
         monkeypatch.setattr(s, "_leg_request",
                             lambda *a, **k: tmp_path / "no-resp.json")

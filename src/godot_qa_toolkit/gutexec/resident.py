@@ -481,10 +481,10 @@ class WorkerSession:
             tests_recurse=tests_recurse,
             drop_unloadable=drop_unloadable)
         t_wait = _wc.time.monotonic()
-        resp, wait_outcome = self._await_resp(resp_path, leg)
+        resp = self._await_resp(resp_path, leg)
         wait_s = round(_wc.time.monotonic() - t_wait, 6)
         if resp is None:
-            if wait_outcome == "host_exit":
+            if self._host_exit_without_resp(resp_path):
                 # SEE-1728 工作项 B（GQT-021）：宿主未回写响应就退出（预检
                 # quit(5)、会话致命等）——具名 run_error，不得投影成
                 # timeout；只有真等满上限的腿级超时才走下面的 timeout 分支。
@@ -511,11 +511,16 @@ class WorkerSession:
             self._mark_dead(result.fatal_reason)
         return result
 
-    def _await_resp(self, resp_path: Path,
-                    leg: int) -> "tuple[dict | None, str]":
-        """等本腿响应：``(resp, "")`` 正常；``(None, "host_exit")`` 宿主
-        进程已退出且未回写响应（SEE-1728 B 具名 run_error）；``(None,
-        "timeout")`` 真等满 leg_timeout_s（腿级超时语义不变）。"""
+    def _host_exit_without_resp(self, resp_path: Path) -> bool:
+        """SEE-1728 工作项 B：None 响应的形态分类——宿主进程已退出且会合
+        盘上仍无本腿响应 = 宿主未回写响应就退出（具名 run_error）；
+        否则 = 真等满 leg_timeout_s（腿级 timeout 语义不变）。``_await_resp``
+        是既有测试接缝（返回契约 dict | None 不得改动），故分类独立于此。"""
+        return (self.state.proc is not None
+                and self.state.proc.poll() is not None
+                and not resp_path.exists())
+
+    def _await_resp(self, resp_path: Path, leg: int) -> dict | None:
         deadline = _wc.time.monotonic() + self.leg_timeout_s
         while _wc.time.monotonic() < deadline:
             if resp_path.exists():
@@ -525,11 +530,11 @@ class WorkerSession:
                     doc = None
                 if isinstance(doc, dict) and int(doc.get("leg", -1)) == leg:
                     resp_path.unlink(missing_ok=True)
-                    return doc, ""
+                    return doc
             if self.state.proc is not None and self.state.proc.poll() is not None:
-                return None, "host_exit"
+                return None
             _wc.time.sleep(0.01)
-        return None, "timeout"
+        return None
 
     # -- 结果解释与门消费 ------------------------------------------------
 

@@ -327,6 +327,7 @@ def killer_body_sha1(project_root: str, script_res: str,
     保留内容出现动态调用形态、或裸词引用被剔除的测试函数名 → None
     （不确定不签发，fail-safe 重跑，不扩大复用）。
     """
+    global _last_body_reason
     fs = _res_to_fs(project_root, script_res)
     try:
         text = fs.read_text(encoding="utf-8", errors="replace")
@@ -336,12 +337,19 @@ def killer_body_sha1(project_root: str, script_res: str,
     segs = _parse_gd_top_segments(text)
     kept_text, other_tests = _kept_script_text(segs, test)
     if _UNSAFE_DYNAMIC_CALL_RE.search(kept_text):
+        _last_body_reason = ("dynamic call form (Callable/call/callv/"
+                             "call_deferred/has_method) — independence "
+                             "not provable")
         return None
     for n in other_tests:
         if re.search(r"\b" + re.escape(n) + r"\b", kept_text):
+            _last_body_reason = (f"references removed sibling test "
+                                 f"{n!r} by bare name")
             return None
     if not any(k == "func" and n == test for k, n, _ in segs):
+        _last_body_reason = f"killer function {test!r} not found in script"
         return None
+    _last_body_reason = None
     return _sha1_text(kept_text)
 
 

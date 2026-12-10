@@ -80,6 +80,8 @@ def _chunk_worker(payload: dict) -> dict:
     # （进程内存的全局量回不来）；每次 run 由父层从零下发。
     from . import runner as _runner_mod
     _runner_mod._BASELINE_GUT_ERRORS = payload.get("baseline_gut_errors")
+    # §SPEC-019（K-R4）：子进程的等待上限解析结果回传父进程
+    from .host_wait import transfer_resolution
     if payload.get("serial"):
         return _with_diag_transfer(_x("run_mutation")(
             payload["file"], payload["project_root"], budget=payload["budget"],

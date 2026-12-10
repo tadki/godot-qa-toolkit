@@ -931,7 +931,9 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
 
 _VERDICT_SUMMARY_KEY = {"killed": "killed", "survived": "survived",
                         "timeout": "timeout", "run_error": "run_errors",
-                        "suspect": "suspect"}
+                        "suspect": "suspect",
+                        # §SPEC-020（K-3）：确认后的不终止条目计入独立档
+                        "timeout_pinned": "timeout_pinned"}
 
 def _inject_reused(r: dict, ctx: dict) -> None:
     """reused 条目 → 报告记录重建 + 计数并入（全签名已在 plan 阶段验证）。

@@ -175,3 +175,29 @@ class TestGR12ParallelKill:
         assert verdict["verdict"] == "survived"
         assert verdict.get("handled_errors"), "只披露 handled_errors"
         assert "killed_by_error_diff" not in verdict
+
+
+class TestJR8IncrementMerge:
+    """J-R8：续新报错面按测试合并——重跑的测试换新、没重跑的保留、
+    被删的清掉；残缺面不得当基线（None 退回）。"""
+
+    def test_rerun_test_replaced_others_kept(self):
+        from godot_qa_toolkit.mutation.error_diff import merge_gut_error_map
+        old = {"res://tests/a.gd::test_old": ["old-key"],
+               "res://tests/b.gd::test_keep": ["keep-key"]}
+        fresh = [{"test": "res://tests/a.gd::test_old", "type": 1,
+                  "msg": "new error", "loc": "res://a.gd:9"}]
+        out = merge_gut_error_map(old, fresh)
+        assert "res://tests/a.gd::test_old" in out and (
+            "old-key" not in out["res://tests/a.gd::test_old"])
+        assert out["res://tests/b.gd::test_keep"] == ["keep-key"]
+
+    def test_dropped_script_cleared(self):
+        from godot_qa_toolkit.mutation.error_diff import merge_gut_error_map
+        old = {"res://tests/gone.gd::test_x": ["gone-key"]}
+        out = merge_gut_error_map(old, [], dropped_scripts={"res://tests/gone.gd"})
+        assert out == {}
+
+    def test_no_baseline_and_no_fresh_is_unavailable(self):
+        from godot_qa_toolkit.mutation.error_diff import merge_gut_error_map
+        assert merge_gut_error_map(None, None) is None

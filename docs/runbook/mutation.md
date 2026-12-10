@@ -759,3 +759,7 @@ Without the flag, `summary.intolerant_tests` and the stderr line are absent.
 | `--no-reuse-coverage` | off | Explicitly disable the coverage prefilter, including store and live-projection layers |
 | `--worker-channel` | on by routing | Force the resident worker; static routing sends autoload/GUT-domain/scene-held targets cold and the refusal is disclosed as `worker_channel.override_refused=true` with named route reasons; `GQT_MUTATION_WORKER=0` opts out everywhere |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override; priority flag > env > PATH |
+
+## 击杀证书（killer-cert/2，SEE-1728 H/I）
+
+证书按**击杀测试函数级**内容哈希（函数体 + 本脚本辅助函数 + 脚本级状态 + 闭包）签发与校验：同脚本新增/修改其它测试函数不失效；击杀函数、其依赖或脚本级状态变了只重跑被它杀的位点。失败名先去 GUT 参数化 `<…>` 后缀再查归属（证书里记归一化后的函数名）；重名按运行流脚本头归属。签不出时逐名披露到 stderr（`mutation: killer certificate unsigned for <名>: <原因>`），仍按 fail-safe 重跑。OPS_VERSION see1550/4：升级后既有差分结果一次性失效。

@@ -670,7 +670,8 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
     # 与扫描会双计数，改为扫描唯一口径。
     summary["invalid_mutants"] = sum(
         1 for r in results if r["verdict"] == "invalid_mutant")
-    summary["error_diff_killed"] = _error_diff_killed_count(results)
+    if _error_diff_killed_count(results):
+        summary["error_diff_killed"] = _error_diff_killed_count(results)
     # SEE-1717 §SPEC-017：invalid 按算子 kind 聚合（合计恒等于
     # invalid_mutants）；零 invalid 零键增量。
     invalid_kinds = _invalid_by_kind(results)
@@ -923,9 +924,19 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
                 f"baseline_skip applied (physically skipped {removed} red "
                 f"test(s)) after {tag} (worker leg) — real survival",
                 src=src)
+    # §SPEC-018（工作项 J-R2/J-R3）：报错差集并列判定在 survived 早退
+    # **之前**（否则 fail_count==0 的 survived 会短路掉报错击杀来源）；
+    # 基线报错集 = runner 全局（parity 腿捕获的原实现记录）。
+    from godot_qa_toolkit.mutation.runhelp import \
+        apply_error_diff_kill_for_leg
+    verdict = apply_error_diff_kill_for_leg(
+        {"verdict": "survived"}, m, leg, ownership_fn, project_root)
+    if verdict["verdict"] == "killed":
+        return verdict
     if leg.fail_count == 0:
         return _mutant_record(
-            m, "survived", f"tests passed after {tag} (worker leg)", src=src)
+            m, "survived", f"tests passed after {tag} (worker leg)",
+            src=src)
     new_failures = _script_aware_new(leg.failing_tests,
                                      leg.failing_scripts,
                                      baseline_failures,

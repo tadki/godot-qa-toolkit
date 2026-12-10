@@ -3001,7 +3001,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--core-tests",
         default="res://tests/unit/",
-        help="GUT dir for the core recipe (default res://tests/unit/)",
+        help="unit-face GUT dir feeding the coverage_diagnostic block only "
+             "(diagnostic, not scored; default res://tests/unit/)",
     )
     r.add_argument(
         "--full-tests",
@@ -3041,11 +3042,13 @@ def build_parser() -> argparse.ArgumentParser:
     gr = gsub.add_parser("run", help="run a GUT test selection — full audit face by default, "
                                      "default sharded parallel over the enumerated scripts; "
                                      "error-level diagnostics are passed through verbatim "
-                                     "(§SPEC-027): GUT's own [ERROR]: lines with "
+                                     "on every channel: GUT's own [ERROR]: lines with "
                                      "source=GUT, Godot engine error lines with "
                                      "source=godot; [WARNING]/[INFO] are not passed; "
                                      "gqt neither re-levels nor interrupts — ok and exit "
-                                     "follow GUT")
+                                     "follow GUT; load-failed test scripts are dropped "
+                                     "from the run and named in gut_diagnostics while the "
+                                     "remaining tests still run and count")
     gr.add_argument("--project-root", required=True,
                     help="target Godot project root containing addons/gut/")
     gr.add_argument("--tests", action="append", default=None,

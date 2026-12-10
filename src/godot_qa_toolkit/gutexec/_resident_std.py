@@ -309,7 +309,11 @@ class ResidentSession:
             tail=_frame_tail(leg_out, ""),
             stdout=leg_out,
             stderr="",
-            elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
+            # SEE-1728 工作项 B：无 resp 的腿（宿主退出 / 腿级超时）如实取
+            # 等待时长；正常腿仍取宿主回报的 GUT 执行耗时（语义不变）。
+            elapsed_s=(float(leg.timings["gut_ms"]) / 1000.0
+                       if leg.timings and "gut_ms" in leg.timings
+                       else (leg.wait_s if leg.wait_s is not None else 0.0)),
             transport="resident", source="structured",
             tests_ran=tests_ran,
             pass_count=pass_count, fail_count=fail_count,

@@ -908,9 +908,16 @@ def _map_source_prepare_early(args: argparse.Namespace,
     except (MutationSelectionError, SelectionError) as e:
         return _selection_error_payload(args, e)
     except (MapContractError, BaselineSourceError) as e:
-        # §SPEC-032/C3-R3 项1：MapView 断言/refresh/续新失败 → 具名 JSON
+        # §SPEC-032/C3-R3 项1：MapView 断言/refresh/续新失败 → 具名 JSON。
+        # §SPEC-010（工作项 G-R10）：建图/续新失败时腿可能已跑——失败出口
+        # 带诊断（回退重建抛错正是脚本坏掉最需要点名的形态）。
+        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        summary = {"error": str(e)}
+        if GUT_DIAGNOSTICS_LEDGER:
+            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+            GUT_DIAGNOSTICS_LEDGER.clear()
         return _emit({"tool": "mutation", "ok": False,
-                      "summary": {"error": str(e)},
+                      "summary": summary,
                       "failures": [{"reason": str(e)}]})
     return None
 
@@ -2036,8 +2043,15 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
                           renew_budget_s=getattr(args, "renew_budget", None))
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError) as e:
+        # §SPEC-010（工作项 G-R10）：续新/回退重建抛异常时腿可能已经跑了
+        # （恰恰是脚本坏掉最需要点名的形态）——失败出口带诊断。
+        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        summary = {"mode": mode, "error": str(e)}
+        if GUT_DIAGNOSTICS_LEDGER:
+            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+            GUT_DIAGNOSTICS_LEDGER.clear()
         return _emit({"tool": "measure.map-update", "ok": False,
-                      "summary": {"mode": mode, "error": str(e)},
+                      "summary": summary,
                       "failures": [{"reason": str(e)}]})
     view = outcome.get("view")
     doc = getattr(view, "doc", None) or {}
@@ -2070,6 +2084,9 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
     地图已更新、GUT 臂结果保留。"""
     inv_reason = str(gh_state.get("invalid_reason")
                      or "feature arm invalid")
+    # §SPEC-010（工作项 G-R10）：invalid 臂出口（本次 run 真跑了腿——
+    # 地图已更新）同样带诊断；already_fresh 不进本分支（上层条件排除）。
+    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
     summary = {"mode": mode,
                "map_path": getattr(view, "map_path", None),
                "already_fresh": outcome.get("already_fresh", False),
@@ -2080,6 +2097,9 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                "detail": ("feature arm invalid — map updated with the "
                           "arm marked invalid; GUT arm results kept "
                           "(decision 25 arms decoupled, O-6)")}
+    if GUT_DIAGNOSTICS_LEDGER:
+        summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+        GUT_DIAGNOSTICS_LEDGER.clear()
     if reason:
         summary["reason"] = reason
     return {"tool": "measure.map-update", "ok": False,

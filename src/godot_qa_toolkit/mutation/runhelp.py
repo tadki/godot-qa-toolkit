@@ -510,8 +510,31 @@ def _orphan_disclosure(project_root: str, target_res: str) -> bool:
 _ERROR_DIFF_DISCLOSED = False
 
 
+def _resolve_owner(ownership_fn, m=None):
+    """归属函数解析（两态）：冷通道 `ownership_fn()`；worker 通道
+    `ownership_fn(m)`——形态差异由本原语吸收，调用方零分支。"""
+    if ownership_fn is None:
+        return None
+    try:
+        return ownership_fn()
+    except TypeError:
+        return ownership_fn(m)
+
+
+def apply_error_diff_kill_for_leg(verdict, m, leg, ownership_fn,
+                                  project_root) -> dict:
+    """§SPEC-018（J-R2）：worker 腿形态的并列判定入口（记录来自
+    leg.gut_errors；基线集= runner 全局/ownership 随图，见
+    _apply_error_diff_kill 的解析链）。"""
+    return _apply_error_diff_kill(
+        verdict, m, "", ownership_fn, project_root,
+        mutant_recs=[e for e in (getattr(leg, "gut_errors", None) or [])
+                     if e is not None])
+
+
 def _apply_error_diff_kill(verdict: dict, m, tail: str, ownership_fn,
-                           project_root: str) -> dict:
+                           project_root: str,
+                           mutant_recs: "list[dict] | None" = None) -> dict:
     """§SPEC-018（工作项 J）：报错差集并列判定（只增击杀来源，不放宽
     任何现有判定）。基线报错集不可得 → 退回现行判定并具名披露（一次）；
     差集非空且能归属到测试 → survived 改判 killed（killed 断言击杀不动）；
@@ -525,14 +548,16 @@ def _apply_error_diff_kill(verdict: dict, m, tail: str, ownership_fn,
 
     if verdict["verdict"] not in ("survived", "killed"):
         return verdict
-    mutant_recs = [r for r in (parse_gut_errors_marker(tail) or [])
-                   if r is not None]
+    if mutant_recs is None:
+        # 冷通道：宿主单行 marker（tail）；worker 通道直接传 leg 记录。
+        mutant_recs = [r for r in (parse_gut_errors_marker(tail) or [])
+                       if r is not None]
     # 基线报错集解析链（§SPEC-018）：cold 源实测（runner 全局）→
     # 地图源随图（ownership 的 gut_errors 键集，随图新鲜度校验）→
     # 都不可得 → 退回现行判定并具名披露。
     baseline = getattr(_runner, "_BASELINE_GUT_ERRORS", None)
     if baseline is None and ownership_fn is not None:
-        _owner = ownership_fn()
+        _owner = _resolve_owner(ownership_fn, m)
         baseline = getattr(_owner, "baseline_gut_error_keys", None)
     diff = error_diff_keys(mutant_recs, baseline)
     if diff is None:
@@ -545,7 +570,7 @@ def _apply_error_diff_kill(verdict: dict, m, tail: str, ownership_fn,
         return verdict
     verdict = _apply_survived_error_kill(verdict, mutant_recs, diff)
     verdict = _certify_error_diff_kills(verdict, mutant_recs, diff,
-                                        ownership_fn, project_root)
+                                        ownership_fn, project_root, m)
     return verdict
 
 
@@ -564,12 +589,12 @@ def _apply_survived_error_kill(verdict, mutant_recs, diff) -> dict:
 
 
 def _certify_error_diff_kills(verdict, mutant_recs, diff, ownership_fn,
-                              project_root) -> dict:
+                              project_root, m=None) -> dict:
     """报错差集击杀的证书附挂（killer-cert/3 同校验）。"""
     attributable = _attributable_error_diff(mutant_recs, diff)
     if not (verdict.get("killed_by_error_diff") and ownership_fn is not None):
         return verdict
-    owner = ownership_fn()
+    owner = _resolve_owner(ownership_fn, m)
     if owner is None:
         return verdict
     names = {t for (_rk, t) in attributable}

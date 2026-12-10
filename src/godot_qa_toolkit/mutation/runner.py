@@ -187,9 +187,18 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
 # SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态
 # （gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
 _LAST_RUN_STATUS: str | None = None
-# §SPEC-018（工作项 J）：本次 run 的基线报错集（归一化键集合；None =
-# 不可得——地图源未跑基线腿或通道无 marker，退回现行判定并具名披露）。
-_BASELINE_GUT_ERRORS: "set[str] | None" = None
+# §SPEC-018（工作项 J）：本次 run 的基线报错集（原始记录列表；None =
+# 不可得——地图源未跑基线腿时由 ownership 随图取报错面，两者皆无则
+# 退回现行判定并具名披露）。J-R3：随预计算基线下发分片、run 入口清零。
+_BASELINE_GUT_ERRORS: "list[dict] | None" = None
+
+
+def capture_parity_baseline_errors(pleg) -> None:
+    """§SPEC-018（J-R2/R3）：worker 通道 parity 腿（原实现直驱）的报错
+    记录 = 本通道基线报错集（单点捕获；拿不到 = None 退回披露）。"""
+    global _BASELINE_GUT_ERRORS
+    _BASELINE_GUT_ERRORS = list(
+        getattr(pleg, "gut_errors", None) or []) or None
 # §SPEC-010（工作项 G）：当次 mutation run 的工况诊断（冷腿/冷直驱经本外壳、
 # 常驻腿经 worker_channel 收集，跨腿同文本去重）；投影面披露后清空。
 _LAST_GUT_DIAGNOSTICS: "list[dict]" = []

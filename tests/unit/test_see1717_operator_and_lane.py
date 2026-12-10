@@ -26,6 +26,16 @@ def test_string_concat_aor_filtered():
     assert stats.get("aor_string_concat") == 3
 
 
+def test_string_concat_one_sided_filtered():
+    """单侧 String 字面量的拼接（`"n=" + str(n)`）同样过滤——`or`
+    语义的负对照（Harden §SPEC-009：只判双侧都为字面量的实现在此必红）。"""
+    src = ('extends RefCounted\n\n\nfunc f(n: int) -> String:\n'
+           '\treturn "n=" + str(n)\n')
+    mutants, stats = _arith_mutants(src)
+    assert [m for m in mutants if m.operator == "+"] == []
+    assert stats.get("aor_string_concat") == 3
+
+
 def test_format_percent_aor_filtered():
     src = ('extends RefCounted\n\n\nfunc f(n: int) -> String:\n'
            '\treturn "%d" % n\n')

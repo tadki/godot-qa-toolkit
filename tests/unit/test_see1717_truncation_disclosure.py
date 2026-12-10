@@ -78,6 +78,16 @@ def test_budget_on_retry_truncation_flag_surfaces(tmp_path):
     assert diffengine.budget_truncation_flag(len(retry), 50) is False
 
 
+def test_budget_equal_to_sites_is_not_truncation():
+    """边界（Harden §SPEC-009 补钉）：位点数恰好等于 budget 不算截断
+    ——`>` 与 `>=` 的负对照；恰好放行全部位点时也不留下 untouched。"""
+    assert diffengine.budget_truncation_flag(5, 5) is False
+    executed, untouched = diffengine.budget_on_retry(
+        [f"id-{i}" for i in range(5)], 5)
+    assert len(executed) == 5
+    assert untouched == []
+
+
 def test_real_run_truncation_summary_carries_executed():
     """M-2（Leader 复核）：正式跑无 manifest 首跑（差分不披露）时，截断
     summary 仍须同场 budget_truncated / total_sites / executed。"""

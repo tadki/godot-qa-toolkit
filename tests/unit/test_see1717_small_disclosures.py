@@ -25,6 +25,17 @@ def test_timeout_below_default_flag_and_stderr(capsys):
     assert "--timeout 3" in err and "600" in err
 
 
+def test_timeout_default_constant_is_six_hundred():
+    """Harden（§SPEC-009 补强）：默认超时常量迁移（T-2）后值恒 600——
+    显式 default 形参的既有用例测不到常量漂移，这里钉绑定缺省。"""
+    from godot_qa_toolkit.mutation.constants import DEFAULT_TIMEOUT_S
+
+    assert DEFAULT_TIMEOUT_S == 600
+    assert runner.DEFAULT_TIMEOUT_S == 600
+    assert runner.timeout_below_default_disclosure(600) is False
+    assert runner.timeout_below_default_disclosure(599) is True
+
+
 def test_timeout_at_default_is_silent(capsys):
     assert runner.timeout_below_default_disclosure(600, 600) is False
     assert runner.timeout_below_default_disclosure(900, 600) is False
@@ -73,6 +84,10 @@ def test_intolerance_annex_concise_no_inline_json():
     assert "suspected_instrumentation_intolerance" in msg
     assert "declaration draft: not inlined" in msg
     assert len(msg) < 800
+    # Harden（§SPEC-009 补强）：首行只报计数与 top-1——top-1 必须是
+    # 输入对之一（`top1 = ""` 的实现在此必红）。
+    assert "top-1: " in msg
+    assert any(str(p) in msg for p in PAIRS), msg
 
 
 def test_classify_intolerance_writes_draft_file(tmp_path, capsys):
@@ -84,6 +99,8 @@ def test_classify_intolerance_writes_draft_file(tmp_path, capsys):
     assert draft_path.is_file()
     doc = json.loads(draft_path.read_text(encoding="utf-8"))
     assert isinstance(doc, dict) and isinstance(doc.get("tests"), list)
+    assert len(doc["tests"]) == len(pairs), \
+        "draft 必须携带全部疑似不耐受对（Harden §SPEC-009 补强）"
     assert all("name" in t for t in doc["tests"])
     err = capsys.readouterr().err
     assert "{" not in err, "declaration draft must not be inlined in stderr"

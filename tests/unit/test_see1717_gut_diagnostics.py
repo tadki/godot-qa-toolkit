@@ -48,20 +48,22 @@ RAW_STDERR = (
 
 
 def test_resident_merged_log_diagnostics_extracted():
-    """S-23：常驻片腿日志合流（stdout=引擎+GUT 合流面、stderr 恒空）——
-    resident 通道下引擎 error 块从 stdout 提取，条目集合与冷通道形态
-    一致；诊断缺失即 RED（2902c91 只扫 stderr）。"""
+    """S-23 + H-1（Harden）：常驻片腿日志合流（stdout=引擎+GUT 合流面、
+    stderr 恒空）——resident 通道下引擎 error 块从 stdout 提取，条目
+    集合与冷通道形态**逐条一致**（顺序、文本、来源、脚本归属、级别
+    全等，不只是来源/级别）；诊断缺失或形态漂移即 RED（2902c91 只扫
+    stderr；e3194dc 首版只断言来源与级别）。"""
     result = types.SimpleNamespace(status="passed",
                                    stdout=RAW_STDOUT + RAW_STDERR,
                                    stderr="")
     record = {"shard": 2, "status": "passed"}
     _attach_gut_diagnostics(record, result, channel="resident")
     diags = record["gut_diagnostics"]
-    sources = {d["source"] for d in diags}
-    # 与冷通道形态一致：同一组原文，Godot 条目集合一致（合流文本里无
-    # GUT [ERROR] 行，故只有 godot 来源）
-    assert sources == {"godot"}, sources
-    assert all(d["level"] == "error" for d in diags)
+    # 冷通道参照形态：同一组取证原文按冷通道分离流（GUT→stdout、
+    # 引擎→stderr）提取——合流提取不得改变条目集合。
+    cold = extract_gut_diagnostics(RAW_STDOUT, RAW_STDERR)
+    assert cold, "冷通道参照本身必须产出诊断条目"
+    assert diags == cold, (diags, cold)
 
 
 def test_cold_channel_ignores_engine_blocks_in_stdout():
@@ -342,7 +344,7 @@ def test_gut_run_resident_load_failure_diagnostics_real_godot(
     # 修前（2902c91）：该形态 ok=false 但 Godot 原话零透传；修后：
     # ok 仍 false（宿主拒片，壳行为不动），诊断里带 Godot 的原话。
     assert rc == 1 and out["ok"] is False, out
-    failed = [f for f in out["failures"]]
+    failed = out["failures"]
     assert failed, "拒片片应有具名失败"
     diags = out["summary"].get("gut_diagnostics") or []
     godot_diags = [d for d in diags if d["source"] == "godot"]

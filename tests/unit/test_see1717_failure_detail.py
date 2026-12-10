@@ -8,6 +8,8 @@ probe-gut-stream.out）。gherkin run 的 `Unexpected Errors:` 形态补引擎
 
 from __future__ import annotations
 
+import types
+
 from godot_qa_toolkit.gutexec.parse import extract_failure_details
 from godot_qa_toolkit.gherkin.run import _failure_details
 
@@ -81,3 +83,28 @@ def test_clean_stream_yields_no_details():
     assert extract_failure_details("", "") == {}
     green = "res://tests/unit/ok.gd\n* test_ok\n0/1 passed.\n"
     assert extract_failure_details(green, "") == {}
+
+
+def test_gut_run_failed_shard_entries_attach_bounded_detail():
+    """Harden（§SPEC-009 缺口补钉）：gutrun._failed_shard_entries 按测试名
+    把 extract_failure_details 的明细挂到 failures[].detail——断言消息
+    在场，backtrace 归属的引擎片段只挂到失败测试、不串到别的条目。"""
+    from godot_qa_toolkit.gutrun import _failed_shard_entries
+
+    probe = "res://tests/unit/see1717probe4/test_failing_probe.gd"
+    result = types.SimpleNamespace(
+        status="failed", stdout=STDOUT_SAMPLE, stderr=STDERR_SAMPLE,
+        failing_pairs=[(probe, "test_plain_assert_failure"),
+                       (probe, "test_runtime_error_failure")],
+        failing_tests=["test_plain_assert_failure",
+                       "test_runtime_error_failure"],
+        evidence={})
+    entries = _failed_shard_entries(1, result)
+    by_test = {e.get("test"): e for e in entries}
+    runtime = by_test["test_runtime_error_failure"].get("detail")
+    assert runtime is not None
+    assert "unreachable: get_node null check" in runtime
+    assert "Node not found" in runtime
+    plain = by_test["test_plain_assert_failure"].get("detail")
+    assert plain is not None
+    assert "Node not found" not in plain

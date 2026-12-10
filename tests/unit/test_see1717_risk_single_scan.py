@@ -153,6 +153,22 @@ def test_probes_fired_non_numeric_guarded(tmp_path):
     assert "probes_fired" in out["summary"].get("error", "")
 
 
+def test_probes_fired_type_error_guarded(tmp_path):
+    """Harden（§SPEC-009 补强）：probes_fired 为非数标量（list → int()
+    抛 TypeError 而非 ValueError）同样具名 malformed，不裸抛。"""
+    root = _project(tmp_path)
+    doc = dict(MAP_DOC)
+    doc["arms_state"] = {"gut_full": {"probes_fired": [1, 2],
+                                      "state": "valid"}}
+    (root / ".qa-cache" / "attribution-map.json").write_text(
+        json.dumps(doc), encoding="utf-8")
+    m = shadow.map_scan_measure(str(root))
+    out = m("systems/calc.gd", SRC, None)
+    assert out["ok"] is False
+    assert out["summary"].get("run_error") is True
+    assert "probes_fired" in out["summary"].get("error", "")
+
+
 def test_unreadable_map_yields_named_run_error(tmp_path):
     root = tmp_path / "proj"
     (root / ".qa-cache").mkdir(parents=True)

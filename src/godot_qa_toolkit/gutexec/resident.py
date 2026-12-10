@@ -179,6 +179,9 @@ class WorkerLegResult:
     # 消费方各自决定落点，判定不消费。gut run 走 ResidentSession._project
     # 自己的取面，本字段零影响。
     gut_diagnostics: "list[dict]" = field(default_factory=list)
+    # §SPEC-018（工作项 J）：本腿的 GUT error tracker 记录（测试名/类型/
+    # 消息/位置/handled 全量；判定侧归一化差集用，不看 handled）。
+    gut_errors: "list[dict]" = field(default_factory=list)
 
 
 @dataclass

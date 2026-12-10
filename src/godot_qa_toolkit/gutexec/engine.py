@@ -676,8 +676,12 @@ def spawn_worker_engine(argv: list, *, cwd, env) -> subprocess.Popen:
     PR_SET_PDEATHSIG（gqt 死则引擎随亡）。通道形态 = stdin/stdout 双
     PIPE + text（verdict 行往返），与迁出前的裸 Popen 逐字节一致；
     Popen 异常原样上抛。内存上限已按 Owner 2026-12-09 09:05 裁决撤销。"""
+    # SEE-1728 §SPEC-010（G-R7）：stderr 也接 PIPE——引擎的 Parse Error
+    # 走 stderr，先前继承父进程直打终端，诊断透传拿不到它（可见性变化
+    # 已在契约写明）。
     worker_kwargs: dict = {"stdin": subprocess.PIPE,
-                           "stdout": subprocess.PIPE, "text": True}
+                           "stdout": subprocess.PIPE,
+                           "stderr": subprocess.PIPE, "text": True}
     pid_reader = None
     if os.name == "posix":
         worker_kwargs["start_new_session"] = True

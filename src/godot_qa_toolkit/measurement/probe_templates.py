@@ -115,7 +115,9 @@ func _gqt_dump_gut_errors() -> void:
 \tvar f = FileAccess.open("user://" + _gqt_error_sink_name,
 \t\t\tFileAccess.WRITE)
 \tif f == null:
-\t\tpush_error("gqt attribution error sink open failed: "
+\t\t# 降级不记 error（SEE-1728 J-R11）：push_error 会把无关的 IO 失败
+\t\t# 算进测试的未处理错误、可能把正常测试判成失败——只打印降级说明。
+\t\tprint("gqt attribution error sink unavailable (degraded): "
 \t\t\t+ _gqt_error_sink_name)
 \t\treturn
 \tf.store_string(JSON.stringify(_gqt_err_recs))
@@ -164,6 +166,7 @@ func _on_start_test(test_name) -> void:
 \tEngine.set_meta("gqt_cov_slot", idx + 1)
 
 func _on_end_test() -> void:
+	Engine.set_meta("gqt_cov_slot", _gqt_cur_script_slot)
 \tEngine.set_meta("gqt_cov_slot", _gqt_cur_script_slot)
 \t# SEE-1728 §SPEC-018（J-R1/J-R8）：按测试收集报错记录，身份用
 \t# 注册表的 script::name（与 test_verdicts 合并同口径）。
@@ -182,9 +185,6 @@ func _on_end_test() -> void:
 \t\t\t"msg": String(err.rationale if err.rationale != "" else err.code),
 \t\t\t"loc": String(err.file) + ":" + str(err.line),
 \t\t})
-func _on_end_test() -> void:
-\tEngine.set_meta("gqt_cov_slot", _gqt_cur_script_slot)
-
 func _on_end_script() -> void:
 \t_gqt_cur_script_slot = 0
 \tEngine.set_meta("gqt_cov_slot", 0)

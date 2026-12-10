@@ -57,7 +57,29 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
   `crap_line{score, …}`; `crap.summary` carries `functions`, `scored`, `lanes`.
 - risk report: `shadow/2` + `crap-line/1`, a score-descending ranking signal.
   Negative rows disclose `eligible`, `gap_lane`, and `reason`; the reason is
-  never null when a file is routed to a gap lane.
+  never null when a file is routed to a gap lane. Each negative row also
+  carries `affected_functions` (how many functions lose their score to the
+  whole-file gap lane) and `lambda_host_functions` (how many of those host a
+  lambda); a report with no gap-lane file adds neither key.
+- The report discloses its coverage caliber as `coverage_caliber`
+  (`source: "two_arm_union"`, `arms: ["gut_full", "gherkin"]`,
+  `verdict: "coverage-union/1"`, `invalid_semantics`, `unit_face`), and a
+  per-file `coverage_diagnostic` block with four coverage line counts:
+  `unit_covered_lines` (the `--core-tests` face), `gut_full_covered_lines`
+  (the GUT arm), `gherkin_covered_lines` (the Gherkin arm), and
+  `union_covered_lines` (the two-arm union — the only group that feeds
+  CRAP). It also carries `unit_wall_s` / `union_wall_s` (both hold the single
+  map-load wall clock, not per-query timings; `union_wall_s` is `null` when
+  the score lane produced no union) and a `per_function` array with the same
+  four counts per function (`function_id` plus `unit_covered` /
+  `gut_full_covered` / `gherkin_covered` / `union_covered`). Each arm's line
+  set rides along the score lane's `union.arms[].lines`, so the four counts
+  can be recomputed. Under the default faces `unit ⊆ gut_full ⊆ union`
+  always holds; non-default `--core-tests` / `--full-tests` faces take their
+  own directories and do not promise that subset relation. Records label
+  their coverage `cov_source: "two_arm_union"`. There is no `noise` block
+  (the same-recipe re-run it reported has been removed), and the former
+  `core_full` block is replaced by `coverage_diagnostic`.
 - `coverage_semantics`: `statement_start_line` = exact per-statement start
   lines; `block_entry_approximation` = block-entry hits expanded to in-block
   statements — never treat the approximation as exact per-statement data.
@@ -69,8 +91,22 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
 
 ## Failure semantics
 
-- `score_status` other than `scored` (no denominator / unstable lane /
-  unmeasured) → `score=None`: excluded from ranking, never back-filled with 0.
+- `score_status` other than `scored` (no denominator / unmeasured / the
+  score lane produced no union) → `score=None`: excluded from ranking,
+  never back-filled with 0.
+- Union validity follows `measure run`: when either arm is invalid or
+  missing (a disabled placeholder arm), the score lane names
+  `union_invalid: arm_invalid:<arm>:<reason>` in its own `summary.error`
+  and the file is not scored. Projection refusals (`projection_failed: …`,
+  e.g. `attribution map file binding stale (target changed since
+  measurement)`) and an unreadable map (`attribution map unavailable`)
+  abort that file's scoring the same way. **Those named reasons currently
+  stop at the lane level (LOW-1, disclosed, not fixed)**: the report shows
+  `score_status="run_error"` with `covered` / `total` / `coverage` /
+  `score` all `null`, and `unknown.reasons[]` carries only
+  `{file, reason: "run_error", count}`. In that file's
+  `coverage_diagnostic` row the GUT-arm / Gherkin-arm / union groups read 0
+  and `union_wall_s` is `null` — "not computed", not zero coverage.
 - Unmeasurable files (lambda / inner-class / var-def shapes, property
   accessors, signal-only and pure-data files) route to measurement-gap lanes,
   disclosed as such, with no fabricated scores. Every negative row carries a
@@ -141,6 +177,29 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
     scanned, and dot-prefixed files are not filtered out.
 - Results from 2–3 files must not be extrapolated into whole-repo conclusions;
   CRAP ranks candidates, and the final refactor decision stays with a human.
+- `measure risk` measures dynamically from a **single map load**: the
+  attribution map is read once per command and its map-level fingerprints
+  (content / execution evidence / test face) are computed once, however many
+  targets you pass — only the target-file sha and its instrumentable-line
+  face are checked per file. Each
+  eligible file costs exactly two map queries: the unit face (diagnostic
+  only) and the score lane; there is no same-recipe re-run. The score is the
+  same two-arm union as `measure run`: the GUT arm and Gherkin arm line
+  facts (each intersected with the instrumentable lines) are unioned by
+  `coverage/union.py::union_file`. A non-default `--full-tests` filters the
+  GUT arm to that directory instead of falling back to the whole arm; the
+  Gherkin arm has no GUT-directory dimension and always joins whole.
+  Projection pre-checks stay on (schema / arm validity / target sha / recipe
+  pristine / toolchain / test face / probe face) — they refuse a stored map
+  that no longer matches the current code. `measure run` does not need them:
+  it measures both arms itself, and its checks guard the two arms not being
+  the same measurement; the two do not substitute for each other.
+  `measure risk` writes no coverage-cache entries under
+  `.qa-cache/gqt-coverage` (`mutation`'s prefilter still writes its entries
+  with a full identity pack and `measure coverage` keeps its own write path),
+  so it no longer clobbers the prefilter's cache entries. Renewing a missing
+  or stale map during preparation is where the GUT cost sits; the per-file
+  queries after a fresh map exists start no engine.
 - `measure risk --performance-file` takes the `performance` block from a prior
   **`measure risk`** report. Its optional `complexity` / `coverage` /
   `gherkin_cost` fields feed the shadow report.
@@ -170,8 +229,8 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
 |---|---|---|
 | `<files...>` (positional) | required | Candidate `.gd` files (eligible ones are measured; lambda / inner-class / var-def / property-accessor / signal-only / pure-data files route to measurement-gap lanes with a non-empty `gap_lane` and `reason`) |
 | `--project-root <root>` | discover from candidate files/CWD | Target Godot project root; explicit value wins and invalid values fail loud |
-| `--core-tests <dir>` | `res://tests/unit/` | GUT dir for the core recipe |
-| `--full-tests <dir>` | `res://tests/` (via `.gutconfig` dirs) | GUT dir for the full recipe |
+| `--core-tests <dir>` | `res://tests/unit/` | GUT dir for the unit face, which feeds only the `coverage_diagnostic` block (never the score) |
+| `--full-tests <dir>` | whole `gut_full` arm | GUT dir the score lane's GUT arm is filtered to (it never falls back to the whole arm); the score is the two-arm union (gut_full + gherkin, `union_file` verdict) either way |
 | `--report <path>` | `./shadow-report.json` | Shadow JSON output path |
 | `--performance-file <path>` | omitted | Optional JSON carrying the `performance` block of a prior **`measure risk`** report (complexity/coverage medians); Gherkin timing uses `gherkin_cost`, while retired `acceptance_cost` is rejected rather than silently dropped. Validated before any measurement lane — see Failure semantics |
 | `--skip-measure` | off | Static-only dry run: no GUT rounds executed; keeps its disclosure and exit code even when every candidate is ineligible, and bypasses the map-universe precheck |

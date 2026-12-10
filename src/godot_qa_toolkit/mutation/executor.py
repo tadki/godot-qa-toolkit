@@ -246,6 +246,10 @@ def run_mutation_files(
     """
     from .runner import _LAST_GUT_DIAGNOSTICS as _ld
     _ld.clear()  # §SPEC-010：当次 run 的诊断累积面从零开始（跨 run 零泄漏）
+    # §SPEC-018（工作项 J-R3）：基线报错集每次 run 从零——cold 由基线腿
+    # 重捕获、map 源由 ownership 随图取；同进程上一次 run 的不得沿用。
+    import godot_qa_toolkit.mutation.runner as _rr
+    _rr._BASELINE_GUT_ERRORS = None
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）
@@ -885,6 +889,10 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
         chunk["break_on_baseline_failure"] = break_on_baseline_failure
         chunk["baseline_break_trigger"] = baseline_break_trigger
         chunk["kill_bail"] = kill_bail
+        # §SPEC-018（工作项 J-R3）：基线报错集随分片下发（子进程全局由
+        # _chunk_worker 设回；父进程自有腿读同一全局）。
+        from .runner import _BASELINE_GUT_ERRORS
+        chunk["baseline_gut_errors"] = _BASELINE_GUT_ERRORS
     return chunks, settled, v2ctx
 
 def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:

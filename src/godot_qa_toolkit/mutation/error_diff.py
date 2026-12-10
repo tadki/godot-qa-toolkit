@@ -15,6 +15,8 @@ import re
 _LINE_NO = re.compile(r":\d+")
 _HEX_ADDR = re.compile(r"0x[0-9a-fA-F]+")
 _UID_SEG = re.compile(r"-[0-9a-fA-F]{8,}(?=[./\\]|$)")
+# J-R5：Godot 实例编号（「节点名#数字」）每次运行不同——抹平防假击杀。
+_INSTANCE_ID = re.compile(r"#\d+")
 _MSG_CAP = 200
 
 
@@ -23,10 +25,10 @@ def normalize_gut_error(rec: dict) -> "str | None":
     if not isinstance(rec, dict):
         return None
     kind = str(rec.get("type", ""))
-    msg = _UID_SEG.sub("-UID", _HEX_ADDR.sub(
-        "0xX", _LINE_NO.sub(":N", str(rec.get("msg") or ""))))
-    loc = _UID_SEG.sub("-UID", _LINE_NO.sub(":N",
-                                            str(rec.get("loc") or "")))
+    msg = _INSTANCE_ID.sub("#N", _UID_SEG.sub("-UID", _HEX_ADDR.sub(
+        "0xX", _LINE_NO.sub(":N", str(rec.get("msg") or "")))))
+    loc = _INSTANCE_ID.sub("#N", _UID_SEG.sub("-UID", _LINE_NO.sub(
+        ":N", str(rec.get("loc") or ""))))
     test = str(rec.get("test") or "")
     return f"{kind}|{msg[:_MSG_CAP]}|{loc}|{test}"
 

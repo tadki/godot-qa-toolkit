@@ -76,6 +76,10 @@ def _chunk_worker(payload: dict) -> dict:
     baseline_break_trigger = payload.get(
         "baseline_break_trigger") or DEFAULT_BASELINE_DIRTY_TRIGGER
     kill_bail = payload.get("kill_bail")
+    # §SPEC-018（工作项 J-R3）：基线报错集随预计算基线一起下发到子进程
+    # （进程内存的全局量回不来）；每次 run 由父层从零下发。
+    from . import runner as _runner_mod
+    _runner_mod._BASELINE_GUT_ERRORS = payload.get("baseline_gut_errors")
     if payload.get("serial"):
         return _with_diag_transfer(_x("run_mutation")(
             payload["file"], payload["project_root"], budget=payload["budget"],

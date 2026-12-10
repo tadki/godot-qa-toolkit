@@ -575,7 +575,11 @@ stderr (`[done/total] verdict L<line> <id> <elapsed>s`) and under
   `measure: N failing pair(s) classified suspected_instrumentation_intolerance
   (pass uninstrumented baseline, fail instrumented) — routed out of
   new_failures; declaration draft written to <path> — rerun with
-  --intolerant-tests <path>`, and the full map-build and incremental-refresh
+  --intolerant-tests <path>`; when the draft cannot be written (read-only
+  tree), the line honestly says so without a path — `declaration draft not
+  written (draft path unwritable) — rerun with --intolerant-tests once the
+  draft path is writable` (SEE-1728 CR-L1) — and the full map-build and
+  incremental-refresh
   interruptions append ` | declaration draft: <path>` to the error. The static
   gate message itself points to the programmatic form instead:
   `declaration draft: not inlined — build via

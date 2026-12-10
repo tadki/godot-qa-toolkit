@@ -67,6 +67,24 @@ _STATUS_REASONS = {
     "gate_wait_timeout": "gate_wait_timeout",
 }
 
+# SEE-1728 R-4（§SPEC-004）：run_error 形态下从腿 evidence 的 fatal_reason
+# 提升到输出面（shards[].reason 与 failures[].reason）的具名词表——命中即
+# 取代泛化 run_error，其余形态保持泛化词。
+_RUN_ERROR_NAMED_TOKENS = ("host_exit_no_response",)
+
+
+def _named_fatal_reason(result) -> "str | None":
+    """§SPEC-004（R-4）：run_error 片的具名原因提升——evidence 的
+    fatal_reason 命中具名词表时返回该词（输出里读得到），否则 None。"""
+    if getattr(result, "status", None) != "run_error":
+        return None
+    fatal_reason = ((getattr(result, "evidence", None) or {})
+                    .get("fatal_reason") or "")
+    for token in _RUN_ERROR_NAMED_TOKENS:
+        if token in fatal_reason:
+            return token
+    return None
+
 
 # 中断收尾（SIGINT / SIGTERM，§SPEC-004 ⑤）：登记在跑的常驻会话——信号
 # 处理器先停引擎，主线程展开后各片的 finally 回收槽与一次性目录。默认
@@ -368,7 +386,8 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
             "scripts": list(shard["scripts"]),
             "channel": ch,
             "status": result.status,
-            "reason": _STATUS_REASONS.get(result.status, "run_error"),
+            "reason": (_named_fatal_reason(result)
+                       or _STATUS_REASONS.get(result.status, "run_error")),
             "tests_ran": result.tests_ran,
             "pass_count": result.pass_count,
             "fail_count": result.fail_count,
@@ -477,10 +496,12 @@ def _failed_shard_entries(index: int, result) -> list[dict]:
 
 def _failure_detail_entry(index: int, result) -> list[dict]:
     """非 passed / failed 片（timeout / launch_error / not_run / run_error）
-    → 带片号 + 原因码的条目；尾部 detail 截 400 字。"""
+    → 带片号 + 原因码的条目；尾部 detail 截 400 字。run_error 片的具名
+    原因（§SPEC-004 / R-4）与 shards[].reason 同源提升。"""
     detail = (result.tail or "").strip()[-400:]
     entry = {"shard": index,
-             "reason": _STATUS_REASONS.get(result.status, "run_error")}
+             "reason": (_named_fatal_reason(result)
+                        or _STATUS_REASONS.get(result.status, "run_error"))}
     if detail:
         entry["detail"] = detail
     return [entry]
@@ -662,6 +683,12 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     # ok 判定；整次运行一个测试都没跑（无有效片）才是 not_run fail-close。
     active = [r for r in records if not _shard_record_fully_dropped(r)]
     ok = bool(active) and all(r["status"] == "passed" for r in active)
+    if not active:
+        # SEE-1728 R-3：整次运行零测试（所有片被剔空）→ ok=false 时
+        # failures[] 逐片给 not_run 条目，读输出的人看得到原因（与冷通道
+        # 同形态 no_tests_ran）；部分片被剔、其余通过时仍为 []。
+        failures = [{"shard": r["shard"], "reason": "no_tests_ran"}
+                    for r in records]
     summary = _run_summary(args, face, entries, face_cfg, shards, records,
                            spawns)
     return _emit({"tool": TOOL, "ok": ok, "summary": summary,

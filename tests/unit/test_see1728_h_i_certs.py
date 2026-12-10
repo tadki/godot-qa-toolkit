@@ -247,3 +247,60 @@ class TestMutateLandingHelper:
         src = (REPO / "src" / "godot_qa_toolkit" / "gherkin"
                / "mutate_runner.py").read_text()
         assert "_land_mutate_diagnostics(summary)" in src
+
+
+class TestHR1SevenGapsCovered:
+    """H-R1（Atlas 探针七洞）：凡证明不了「与击杀测试无关」的内容要么进
+    哈希、要么判不确定不签发；两条对照保留。"""
+
+    BASE = ('extends GutTest\nconst T = [1,\n  2]\nenum E {A = 1}\n'
+            'class Inner:\n\tfunc m():\n\t\tpass\nstatic func sh(x):\n'
+            '\treturn x\nfunc _ready():\n\tpass\n@onready var r = 5\n\n'
+            'func test_kills():\n\tassert_true(true)\n\n'
+            'func test_brother():\n\tassert_true(sh(1) == 1)\n')
+
+    def _hash(self, tmp_path, text, victim="test_kills"):
+        (tmp_path / "t.gd").write_text(text, encoding="utf-8")
+        return killer_body_sha1(str(tmp_path), "res://t.gd", victim)
+
+    def _cases(self, base):
+        return [
+            ("multi-line const value", base.replace("2]", "9]"), "changed"),
+            ("enum member value", base.replace("A = 1", "A = 7"), "changed"),
+            ("inner-class method body",
+             base.replace("\t\tpass\n", '\t\tpush_error("x")\n'),
+             "changed"),
+            ("static func helper body",
+             base.replace("return x", "return x + 0"), "changed"),
+            ("Callable dynamic call",
+             base.replace("assert_true(true)",
+                          'assert_true(Callable(self, "sh").call(1) == 1)'),
+             "unsigned"),
+            ("@onready var initializer",
+             base.replace("var r = 5", "var r = 6"), "changed"),
+            ("engine callback _ready body",
+             base.replace("\tpass\n", '\tpush_error("cb")\n'),
+             "changed"),
+        ]
+
+    def test_seven_gaps_change_hash_or_go_unsigned(self, tmp_path):
+        base_hash = self._hash(tmp_path, self.BASE)
+        assert base_hash is not None
+        for label, text, expect in self._cases(self.BASE):
+            h = self._hash(tmp_path, text)
+            if expect == "changed":
+                assert h != base_hash, f"{label} 后哈希必须变化"
+            else:
+                assert h is None, f"{label}（动态调用形态）必须不签发"
+
+    def test_controls_brother_add_and_killer_body(self, tmp_path):
+        base_hash = self._hash(tmp_path, self.BASE)
+        # 对照一：新增兄弟测试 → 哈希不变（证书照旧有效）
+        assert self._hash(tmp_path, self.BASE
+                          + "\nfunc test_newcomer():\n\tpass\n") == \
+            base_hash
+        # 对照二：击杀函数体变化 → 哈希变化
+        assert self._hash(
+            tmp_path,
+            self.BASE.replace("assert_true(true)",
+                              "assert_true(true)  # c")) != base_hash

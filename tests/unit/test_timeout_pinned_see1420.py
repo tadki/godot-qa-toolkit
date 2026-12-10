@@ -130,19 +130,14 @@ class TestPinnedEndToEnd:
 
         state = {"n": 0}
 
-        def baseline_ok(root, timeout_s=60, tests_glob=None):
-            return (0, "baseline ok")
+        def timeout_fake(root, timeout_s=60, tests_glob=None):
+            # 每轮调用映射（3 位点）：baseline ∈ {1,5,9} 恒 ok；mutant 轮恒超时
+            state["n"] += 1
+            if state["n"] in (1, 5, 9):
+                return (0, "baseline ok")
+            raise subprocess.TimeoutExpired(cmd="godot", timeout=timeout_s)
 
-        # SEE-1728 K-3 改钉：单腿 patch 上移到 recheck 包装层（复核语义在
-        # 产品代码内、替身恒超时不消耗调用序列）——streak/pinned 口径不变
-        def timeout_leg(m, *a, **k):
-            from godot_qa_toolkit.mutation.reporting import _mutant_record
-            return _mutant_record(m, "timeout", "GUT timed out (fake)",
-                                  src="")
-
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", baseline_ok)
-        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
-                            timeout_leg)
+        monkeypatch.setattr(mrunner, "_run_gut_on_project", timeout_fake)
         # 3 位点：首轮 3 条 timeout < 5——毒 run 守卫不触发，构建跨 run 链
         r0 = mrunner.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
@@ -182,27 +177,17 @@ class TestPinnedEndToEnd:
 
         state = {"n": 0}
 
-        def baseline_ok(root, timeout_s=60, tests_glob=None):
-            return (0, "baseline ok")
+        def fake(root, timeout_s=60, tests_glob=None):
+            state["n"] += 1
+            # 调用映射：每轮 baseline + 3 mutant。baseline 轮恒 ok（轮首
+            # n ∈ {1,5,9}）；n ∈ {2,3,4,6,7,8} 的 mutant 轮超时；之后 kill。
+            if state["n"] in (2, 3, 4, 6, 7, 8):
+                raise subprocess.TimeoutExpired(cmd="godot", timeout=timeout_s)
+            if state["n"] in (1, 5, 9):
+                return (0, "baseline ok")
+            return (1, "* test_x\n\t\ttest_x [Failed]")
 
-        # SEE-1728 K-3 改钉：单腿层 patch；mutant 腿前 6 次（两轮）超时、
-        # 之后真实失败（解除路径 killed，streak 清零）
-        calls = {"mutant": 0}
-
-        def timeout_then_fail(m, *a, **k):
-            from godot_qa_toolkit.mutation.reporting import _mutant_record
-            calls["mutant"] += 1
-            if calls["mutant"] <= 6:
-                return _mutant_record(m, "timeout", "GUT timed out (fake)",
-                                      src="")
-            return _mutant_record(
-                m, "killed",
-                "new failures after %s %s→%s: ['test_x']"
-                % (m.kind, m.original, m.mutated), src="")
-
-        monkeypatch.setattr(mrunner, "_run_gut_on_project", baseline_ok)
-        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
-                            timeout_then_fail)
+        monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
         mrunner.run_mutation(str(target), str(proj), budget=3,
                              tests_glob="res://tests/")
         r2 = mrunner.run_mutation(str(target), str(proj), budget=3,

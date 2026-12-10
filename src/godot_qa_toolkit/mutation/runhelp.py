@@ -340,11 +340,8 @@ def _sm_classify(m, rc, tail, baseline_failures, baseline_dirty, original_src,
             f"before execution", src=original_src)
     hung = killbail.parse_host_hung_marker(tail or "")
     if hung is not None:
-        # SEE-1728 §SPEC-020（K-3）：宿主不终止归 timeout 档（九态映射：
-        # 死循环超时记 timeout / timeout_pinned，启动/自检/注入的环境失败
-        # 才记 run_error）——不再记 run_error（run_error 每轮重跑且卡 ok 门）。
         return _mutant_record(
-            m, "timeout",
+            m, "run_error",
             f"host_hung: direct-drive wait exceeded {hung['waited_ms']}ms "
             f"at scripts {hung['scripts_run']}/{hung['scripts_total']}",
             src=original_src)

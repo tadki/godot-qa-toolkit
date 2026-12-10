@@ -45,9 +45,6 @@ class DiffPlan:
     header_changed: bool = False
     diff_active: bool = False                      # 旧 manifest 在场 ∧ 未 --mutate-all
     mutate_all: bool = False                       # --mutate-all 退路标记（披露口径 O3 对齐）
-    # §SPEC-020（K-3）：单点寻址（--mutation/--lines）强制重跑——确认后的
-    # 不终止条目也不在此面复用。
-    forced_addressing: bool = False
 
 
 def signature_matches(entry: dict, mutant) -> bool:
@@ -56,7 +53,7 @@ def signature_matches(entry: dict, mutant) -> bool:
 
 def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
               mutants: list, entries: dict, mutate_all: bool = False,
-              cert_validator=None, addressed: bool = False) -> DiffPlan:
+              cert_validator=None) -> DiffPlan:
     """D4 矩阵：逐位点判 skip/retry。mutants 须已标 stable_id/scope_id。
 
     cert_validator（SEE-1550 §SPEC-007）：killed 条目的 killed_by 证书校验
@@ -67,7 +64,6 @@ def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
     if mutate_all or old_manifest is None:
         return _fresh_plan(mutants, mutate_all)
     plan = DiffPlan(diff_active=True)
-    plan.forced_addressing = bool(addressed)
     plan.header_changed = old_manifest.get("header_hash") != header_hash
     old_scopes = old_manifest.get("scopes") or {}
     for m in mutants:
@@ -135,15 +131,6 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
                 return
         plan.reused[sid] = prior
         plan.triggers[sid] = f"reused:{verdict}"
-        return
-    # §SPEC-020（K-3）：**确认后的**不终止条目（timeout_pinned 且带
-    # pinned_confirmed）进复用集合——不再每轮重跑、不白付等待；选面/被测
-    # 范围变化的漂移在上面的 scope/signature 门已先行重跑。未确认的
-    # timeout_pinned（D5 跨轮 streak 口径）与 timeout 仍每轮重跑。
-    if verdict == "timeout_pinned" and prior.get("pinned_confirmed") \
-            and not plan.forced_addressing:
-        plan.reused[sid] = prior
-        plan.triggers[sid] = "reused:timeout_pinned_confirmed"
         return
     if verdict in RETRY_VERDICTS:
         plan.executed.append(m)
@@ -235,10 +222,6 @@ def make_entry(m, record: dict, verdict: str, streak: int,
         "timeout_streak": streak,
         "executed_at": now,
     }
-    # §SPEC-020（K-3）：同轮复核确认的不终止标记随条目存取（差分复用门
-    # 只对**确认后的**不终止生效）。
-    if record.get("pinned_confirmed"):
-        entry["pinned_confirmed"] = True
     if record.get("killed_by") is not None:
         entry["killed_by"] = record["killed_by"]
     # SEE-1610 D2：test_face 随条目落盘（killed 场景机器面）。

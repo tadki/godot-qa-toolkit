@@ -351,22 +351,6 @@ def _legs_harvest_boot(c: dict, s) -> None:
     s.boot_s = 0.0
 
 
-
-def _record_leg_duration(c: dict, leg) -> None:
-    """§SPEC-019（K-1）：常驻腿正常跑完的耗时入 timing history（挂起腿
-    不采信——毒 run 样本不落库；计时披露面不阻断判定）。"""
-    if getattr(leg, "timeout", False) or not leg.gut_ran:
-        return
-    try:
-        from .host_wait import face_key, record_normal_run
-        gut_ms = int((getattr(leg, "timings", None) or {}).get(
-            "gut_ms", 0) or 0)
-        if gut_ms:
-            record_normal_run(face_key(c.get("tests_glob")), gut_ms)
-    except Exception:  # noqa: BLE001 — 计时披露面不阻断判定
-        pass
-
-
 def _legs_record(c: dict, m, verdict, elapsed_s=0.0) -> None:
     c["raw_pairs"].append((m, verdict))
     c["record_fn"](m, verdict, elapsed_s)
@@ -488,8 +472,6 @@ def _legs_one(c: dict, seq, m, target_res: str, closure,
                                skip_red_tests=(c["red_pairs"] or []),
                                allow_tests=(c["allow_tests"] or None))
     leg_elapsed = time.monotonic() - t_leg
-    # §SPEC-019（K-1）：常驻腿正常跑完的耗时入 timing history。
-    _record_leg_duration(c, leg)
     # §SPEC-010（工作项 G）：常驻腿诊断并入当次 run 累积面（落点在 runner）。
     from . import runner as _runner
     _runner.note_leg_diagnostics(leg)

@@ -606,6 +606,13 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
         # pool_factory = 模块变量 `_worker_pool` seam（可被替身注入）
         with pool_factory(max_workers=jobs) as pool:
             chunk_results = list(pool.map(_chunk_worker, chunks))
+    # §SPEC-010（工作项 G-R2）：子进程分片的诊断随结果回传，父层合并去重
+    # 并剥离传输键（不进输出契约）；父进程自有腿已直接进累积面。
+    from .runner import _LAST_GUT_DIAGNOSTICS
+    for _cr in chunk_results:
+        for _d in _cr.pop("_gut_diag_transfer", None) or []:
+            if _d not in _LAST_GUT_DIAGNOSTICS:
+                _LAST_GUT_DIAGNOSTICS.append(_d)
     merged = _merge_results(chunks, chunk_results, jobs)
     results_merged = merged.pop("results")
     # P1 差分（SEE-1420）：父层单点注入 reused 记录与差分披露，并写

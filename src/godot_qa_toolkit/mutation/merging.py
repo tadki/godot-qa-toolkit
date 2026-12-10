@@ -45,6 +45,16 @@ def _worker_store(payload: dict, binary_kind, identity):
                          identity=identity)
 
 
+def _with_diag_transfer(result: dict) -> dict:
+    """§SPEC-010（工作项 G-R2）：分片在子进程跑，进程内存的累积面回不到
+    父进程——诊断随分片结果传输（父层合并去重后剥离该键，不进输出契约）。"""
+    from . import runner as _runner
+    if _runner._LAST_GUT_DIAGNOSTICS:
+        result["_gut_diag_transfer"] = list(_runner._LAST_GUT_DIAGNOSTICS)
+        _runner._LAST_GUT_DIAGNOSTICS.clear()
+    return result
+
+
 def _chunk_worker(payload: dict) -> dict:
     """worker 进程入口：消费共享 baseline 与父层差分规划的 retry_ids 分片。
 
@@ -67,7 +77,7 @@ def _chunk_worker(payload: dict) -> dict:
         "baseline_break_trigger") or DEFAULT_BASELINE_DIRTY_TRIGGER
     kill_bail = payload.get("kill_bail")
     if payload.get("serial"):
-        return _x("run_mutation")(
+        return _with_diag_transfer(_x("run_mutation")(
             payload["file"], payload["project_root"], budget=payload["budget"],
             timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
             binary_kind=binary_kind,
@@ -80,8 +90,8 @@ def _chunk_worker(payload: dict) -> dict:
             selection_meta=payload.get("selection_meta"),
             break_on_baseline_failure=break_on_baseline_failure,
             baseline_break_trigger=baseline_break_trigger,
-            kill_bail=kill_bail)
-    return _x("run_mutation")(
+            kill_bail=kill_bail))
+    return _with_diag_transfer(_x("run_mutation")(
         payload["file"], payload["project_root"], budget=payload["budget"],
         timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
         precomputed_baseline=payload["baseline"],
@@ -97,7 +107,7 @@ def _chunk_worker(payload: dict) -> dict:
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail,
-    )
+    ))
 def _merge_prefilter_disclosure(cur, pf) -> object:
     """SEE-1587：prefilter 披露跨分片合并——dict 计数求和、source 取首个
     非空；字符串态（store_miss 等）最后写入者为准。"""

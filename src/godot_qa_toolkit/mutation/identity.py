@@ -248,15 +248,7 @@ _DEPS_MAX_DEPTH = 8
 # SEE-1728 工作项 H：证书 schema 版本——killer 粒度从整脚本细化到
 # 「击杀测试函数体 + 本脚本辅助函数 + 脚本级状态」；旧键（script_sha1）
 # 校验不过 → 既有差分结果一次性失效、全部重跑（fail-safe 不弱化）。
-CERT_SCHEMA = "killer-cert/2"
-
-# GUT 生命周期钩子：脚本级状态，任一变化都会影响本脚本全部测试的判定
-# （Owner 2026-12-10 补的判据：钩子/成员/常量/preload 变了证书必须失效）。
-_GUT_LIFECYCLE_HOOKS = ("before_all", "before_each", "after_each",
-                        "after_all")
-
-_FUNC_RE = re.compile(r"^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
-_CALL_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+CERT_SCHEMA = "killer-cert/3"  # /3：哈希组成 = 整脚本减其它测试函数体 + 不可分析调用形态不签发（SEE-1728 H-R1）
 
 
 def normalize_test_name(name: str) -> str:
@@ -266,76 +258,93 @@ def normalize_test_name(name: str) -> str:
     return name.split("<", 1)[0] if "<" in name else name
 
 
-def _parse_gd_top_blocks(text: str):
-    """GDScript 顶层块切分（tab 缩进 0 为顶层）：返回 (funcs, decls)。
+_FUNC_RE = re.compile(r"^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 
-    funcs = {name: block_lines}；decls = 顶层 extends / var / const /
-    @export 声明行（含 preload 值）——脚本级状态判据的哈希输入。"""
-    funcs: dict[str, list[str]] = {}
-    decls: list[str] = []
-    cur_name: str | None = None
+
+def _parse_gd_top_segments(text: str):
+    """GDScript 顶层段切分（tab/空格缩进非零 = 隶属上一顶层行）：返回
+    [(kind, name, lines)]，kind ∈ {"func", "top"}——top 段吞掉声明、
+    enum、内部类、注解、引擎回调之间的一切顶层行，零枚举、零丢弃
+    （H-R1）。段保持源码顺序（移动位置也算内容变化）。"""
+
+    segs: list[tuple[str, str, list[str]]] = []
+    kind: str | None = None
+    name = ""
     cur: list[str] = []
     for ln in text.splitlines():
         stripped = ln.strip()
-        if ln.startswith(("\t", " ")) or not stripped:
-            if cur_name is not None:
+        indented = (ln.startswith(("\t", " "))) and bool(stripped)
+        if indented and kind is not None:
+            cur.append(ln)
+            continue
+        if not stripped:
+            if kind is not None:
                 cur.append(ln)
             continue
-        if cur_name is not None:
-            funcs[cur_name] = cur
-            cur_name, cur = None, []
+        if kind is not None:
+            segs.append((kind, name, cur))
+            kind, cur = None, []
         m = _FUNC_RE.match(stripped)
         if m:
-            cur_name = m.group(1)
-            cur = [ln]
+            kind, name, cur = "func", m.group(1), [ln]
+        else:
+            kind, name, cur = "top", "", [ln]
+    if kind is not None:
+        segs.append((kind, name, cur))
+    return segs
+
+
+# H-R1：分析不了的动态调用形态——出现即无法证明「与击杀测试无关」，
+# 判不确定、不签发（fail-safe 重跑）。
+_UNSAFE_DYNAMIC_CALL_RE = re.compile(
+    r"\b(?:Callable\s*\(|callv\s*\(|call_deferred\s*\("
+    r"|has_method\s*\(|call\s*\()")
+
+
+def _kept_script_text(segs, test: str) -> "tuple[str, list[str]]":
+    """整脚本减其它测试函数体（H-R1 的组成式，独立成原语控复杂度）。"""
+    other = [n for k, n, _ in segs
+             if k == "func" and n.startswith("test_") and n != test]
+    kept: list[str] = []
+    for k, n, seg_lines in segs:
+        if k == "func" and n.startswith("test_") and n != test:
             continue
-        if stripped.startswith(("extends ", "var ", "const ", "static var ",
-                                "@export", "preload(", "signal ")):
-            decls.append(stripped)
-    if cur_name is not None:
-        funcs[cur_name] = cur
-    return funcs, decls
+        kept.extend(seg_lines)
+    return "\n".join(kept), other
 
 
 def killer_body_sha1(project_root: str, script_res: str,
                      test_name: str) -> str | None:
-    """SEE-1728 工作项 H：击杀测试的函数级内容哈希。
+    """SEE-1728 工作项 H（H-R1 修订）：击杀测试的函数级内容哈希。
 
-    组成 = extends 声明 + 顶层 var/const/preload 声明 + 生命周期钩子块
-    + 击杀测试函数块 + 它（传递）调用的本脚本内辅助函数块。任一块缺失
-    （测试函数在脚本里找不到等）→ None（不确定不签发，fail-safe 重跑）。
+    组成 = **整个脚本减去其它测试函数的函数体**（``func test_*`` 且非本
+    函数的顶层块整体剔除；声明、enum、内部类、static func、注解、引擎
+    回调、钩子等一切其余顶层内容原样保留）。守卫：击杀测试名找不到、
+    保留内容出现动态调用形态、或裸词引用被剔除的测试函数名 → None
+    （不确定不签发，fail-safe 重跑，不扩大复用）。
     """
     fs = _res_to_fs(project_root, script_res)
     try:
         text = fs.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    funcs, decls = _parse_gd_top_blocks(text)
     test = normalize_test_name(test_name)
-    if test not in funcs:
+    segs = _parse_gd_top_segments(text)
+    kept_text, other_tests = _kept_script_text(segs, test)
+    if _UNSAFE_DYNAMIC_CALL_RE.search(kept_text):
         return None
-    # 传递闭包：测试函数体调用的本脚本内顶层函数（辅助函数），逐层展开。
-    needed: set[str] = {test}
-    frontier = [test]
-    while frontier:
-        body = "\n".join(funcs[frontier.pop()])
-        for callee in _CALL_RE.findall(body):
-            if callee in funcs and callee not in needed and \
-                    callee not in _GUT_LIFECYCLE_HOOKS:
-                needed.add(callee)
-                frontier.append(callee)
-    parts = list(decls)
-    for hook in _GUT_LIFECYCLE_HOOKS:
-        if hook in funcs:
-            parts.append("\n".join(funcs[hook]))
-    for fn in sorted(needed):
-        parts.append("\n".join(funcs[fn]))
-    return _sha1_text("\n\x00\n".join(parts))
-
+    for n in other_tests:
+        if re.search(r"\b" + re.escape(n) + r"\b", kept_text):
+            return None
+    if not any(k == "func" and n == test for k, n, _ in segs):
+        return None
+    return _sha1_text(kept_text)
 
 
 def _res_to_fs(project_root: str, res_path: str) -> Path:
     return Path(project_root) / res_path.removeprefix("res://")
+
+
 
 
 def deps_closure_sha1(project_root: str, script_res: str,
@@ -374,6 +383,7 @@ def deps_closure_sha1(project_root: str, script_res: str,
     if not walk(script_res, depth):
         return None
     return _sha1_text("\n".join(sorted(lines)))
+
 
 
 def killer_certificate(failures: set[str], ownership, project_root: str,

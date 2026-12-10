@@ -105,6 +105,12 @@ def _bail_info_of(resp: dict) -> dict | None:
     return _dict_or_none(resp, "bail")
 
 
+def _str_list(resp: dict, key: str) -> list[str]:
+    """可选字符串列表原语（``_dict_or_none`` 同族拆分，SEE-1728）：缺席/
+    空归一空表；解析分支移出 ``_interpret``（radon 棘轮面）。"""
+    return [str(s) for s in (resp.get(key) or [])]
+
+
 def _project_include_subdirs(project_root: str) -> bool:
     """项目 `.gutconfig.json#include_subdirs`（GUT 缺省配置面
     `res://.gutconfig.json`，见 gut_config.gd:20/36）。
@@ -558,8 +564,7 @@ class WorkerSession:
             bail_info=_bail_info_of(resp),
             skip_red_info=_dict_or_none(resp, "skip_red"),
             allow_info=_dict_or_none(resp, "allow"),
-            scripts_dropped=[str(s) for s in
-                             (resp.get("scripts_dropped") or [])],
+            scripts_dropped=_str_list(resp, "scripts_dropped"),
         )
         r.target_compile_invalid = self._target_compile_invalid(leg, r.reload)
         r.failing_tests = self._leg_failing_names(leg)

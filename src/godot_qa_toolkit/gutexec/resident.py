@@ -163,6 +163,9 @@ class WorkerLegResult:
     bail_info: dict | None = None
     skip_red_info: dict | None = None
     allow_info: dict | None = None
+    # SEE-1728 工作项 A：宿主预检剔除的脚本清单（gut run 常驻请求；
+    # mutation 腿恒空）——片记录与执行账对账源。
+    scripts_dropped: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -346,11 +349,16 @@ class WorkerSession:
                 skip_red_tests: list[tuple[str, str]] | None = None,
                 allow_tests: list | None = None,
                 tests_recurse: bool | None = None,
-                ) -> WorkerLegResult:
+                drop_unloadable: bool = False) -> WorkerLegResult:
         """执行一条 R-C 腿；任何致命形态标记 self.dead 并如实返回。
 
         tests_scripts 在场（SEE-1606 §SPEC-P3 路线 A）= 脚本顺序执行 +
         新增失败早停；缺席 = 既有单次 add_directory/test_scripts 形态。
+
+        drop_unloadable（SEE-1728 工作项 A，gut run 常驻请求专用）：宿主
+        预检命中装载不了的脚本时剔出执行清单继续跑其余脚本（resp 带回
+        scripts_dropped）；缺省 False = mutation 腿的具名 fail-fast 拒片
+        语义不变。
 
         §SPEC-018：本条腿执行期间持真实仓根槽（含惰性 spawn 与 boot），
         空闲让出；释放前确保这条腿的引擎已停——超时路径与任何异常路径
@@ -376,7 +384,8 @@ class WorkerSession:
                 tests_scripts=tests_scripts,
                 baseline_failures=baseline_failures,
                 skip_red_tests=skip_red_tests, allow_tests=allow_tests,
-                tests_recurse=tests_recurse)
+                tests_recurse=tests_recurse,
+                drop_unloadable=drop_unloadable)
         except BaseException:
             # 放槽前先停引擎（启动失败/腿中异常等非常规路径——常规超时
             # 路径在 _run_leg_gated 内自停）。拆异常不得掩盖原始异常。
@@ -394,7 +403,8 @@ class WorkerSession:
                      baseline_failures: list[str] | None,
                      skip_red_tests: list[tuple[str, str]] | None,
                      allow_tests: list | None,
-                     tests_recurse: bool | None) -> Path:
+                     tests_recurse: bool | None,
+                     drop_unloadable: bool = False) -> Path:
         """组装并落盘单腿请求，返回会合响应路径（引擎侧只认固定名
         ``req.json``；单腿串行，无并发面）。"""
         work = Path(self.slot_root) / WORKER_DIRNAME
@@ -428,6 +438,10 @@ class WorkerSession:
         req["skip_red_tests"] = [list(p) for p in (skip_red_tests or [])]
         # SEE-1610 §SPEC-IMPL：test 级 allowlist（[script, name]/[script, "*"]）。
         req["allow_tests"] = [list(p) for p in (allow_tests or [])]
+        # SEE-1728 工作项 A：gut run 常驻请求的预检剔片键（宿主按键分流；
+        # mutation 腿不带键 → 具名 fail-fast 拒片语义不变）。
+        if drop_unloadable:
+            req["drop_unloadable"] = True
         req_name = f"req-{leg}-{uuid.uuid4().hex[:8]}.json"
         (work / req_name).write_text(json.dumps(req), encoding="utf-8")
         resp_path = work / "resp.json"
@@ -443,7 +457,8 @@ class WorkerSession:
                        baseline_failures: list[str] | None,
                        skip_red_tests: list[tuple[str, str]] | None,
                        allow_tests: list | None,
-                       tests_recurse: bool | None = None) -> WorkerLegResult:
+                       tests_recurse: bool | None = None,
+                       drop_unloadable: bool = False) -> WorkerLegResult:
         if not self.dead:
             self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
         if self.dead:
@@ -454,7 +469,8 @@ class WorkerSession:
             leg, target_res, mutant_sha256, closure, tests_glob,
             tests_scripts=tests_scripts, baseline_failures=baseline_failures,
             skip_red_tests=skip_red_tests, allow_tests=allow_tests,
-            tests_recurse=tests_recurse)
+            tests_recurse=tests_recurse,
+            drop_unloadable=drop_unloadable)
         resp = self._await_resp(resp_path, leg)
         if resp is None:
             self._mark_dead(f"leg {leg} response timeout after "
@@ -519,6 +535,8 @@ class WorkerSession:
             bail_info=_bail_info_of(resp),
             skip_red_info=_dict_or_none(resp, "skip_red"),
             allow_info=_dict_or_none(resp, "allow"),
+            scripts_dropped=[str(s) for s in
+                             (resp.get("scripts_dropped") or [])],
         )
         r.target_compile_invalid = self._target_compile_invalid(leg, r.reload)
         r.failing_tests = self._leg_failing_names(leg)

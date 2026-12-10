@@ -48,9 +48,7 @@ stdout 恰好一个 JSON，`tool` 恒 `gut.run`，四键 `{tool, ok, summary, fa
 - **来源**：GUT 自己的 `[ERROR]:` 行 → `source=GUT`；Godot 引擎的 error 行（`ERROR:` / `SCRIPT ERROR:` / `USER ERROR:` / `USER SCRIPT ERROR:`）及其紧随的 `at: … (res://…:行号)` 位置行 → `source=godot`。级别恒为 `error`，gqt 不改级别、不擅自中断——`ok` 与退出码跟着 GUT 走。
 - **不透传的**：GUT 的 `[WARNING]:` / `[INFO]:` 等低于 error 的行；测试结果类的行（`Failed` 等，走 `failures[]`）；GDScript backtrace 的帧行（只留错误原文与位置行）。单行截 400 字；同一片内同一文本只出一条（拍平的 `summary.gut_diagnostics[]` 按片保留，不做跨片去重）。
 - **归属规则**：backtrace 帧落在 `res://tests/` 下且函数名以 `test` 开头的引擎 error 块不重复列——测试因此失败的，失败片段已在 `failures[].detail`；测试通过的是被断言为预期的 `push_error`。帧在测试文件里但函数名不以 `test` 开头（装载期 `_init` / `_static_init` / helper），或归属不到任何测试的，必须透传。
-- **两种通道下的装载失败**（例如测试脚本有语法错误）：GUT 自己只打一行 `[WARNING]: Ignoring script …` 就跳过该脚本，不中断、rc=0。这条 warning 不透传；原因（`SCRIPT ERROR: Parse Error: …` 与位置行、`ERROR: Failed to load script …`）在 Godot 的 error 行里，两种通道下都经 `gut_diagnostics` 透传——冷通道取自 stderr，常驻通道取自合流的腿日志（常驻片的 stderr 恒为空）。
-  - **冷通道**（只有一个分片且冷通道可表达该选面，如 `--jobs 1`，或选面本身只成一片）：顺着 GUT，`ok=true`、exit 0；该脚本没有被执行，`executed_scripts` 里没有它。
-  - **常驻通道**（两片及以上，或单片但冷通道表达不了的选面）：装载不了的脚本在宿主预检即被拒片，`ok=false`、exit 1；该片 `status=timeout`、`reason=timeout` 而 `elapsed_s≈0`（立即结束，不是等满超时），`failures[]` 带该片条目，`detail` 尾部含 `GQT_DIRECT_SCRIPTS_FAIL path=<脚本>`。
+- **装载失败**（例如测试脚本有语法错误，SEE-1728 起两通道一致）：坏脚本被剔出执行清单并经 `gut_diagnostics` 点名（`SCRIPT ERROR: Parse Error: …` 与位置行、`ERROR: Failed to load script …`，source=godot——冷通道取自 stderr，常驻通道取自合流的腿日志，常驻片的 stderr 恒为空），其余测试照跑并计数；`ok` 与退出码同「这些脚本从不在选面里」的等价情形。冷通道顺着 GUT 自跳；常驻通道由宿主预检剔出（`shards[].scripts_dropped` 有剔除时披露），挂起守卫保留（`load()` 非 null 但 `can_instantiate()==false` 的包装脚本同样剔出，拦在收集期之前）。该片有其余脚本时其余照跑；整片全被剔除时不参与 `ok` 判定也不产 `failures[]` 条目；整次运行一个测试都没跑才是 `not_run`（`ok=false`、exit 1）。同一选面换通道、换分片数，`ok` / 退出码 / `summary.totals` 一致。
 - **壳侧失败不进这个键**：分片、槽位等待、引擎拉起、gqt 超时、聚合的失败由 gqt 自己的具名原因走 `failures[]`，两类在输出里可区分。
 
 ## 执行模块接口（`gutexec`）

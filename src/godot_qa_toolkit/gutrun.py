@@ -342,6 +342,14 @@ def _run_resident_shard(index: int, shard: dict, root: Path, kind: str,
     return result, "resident", extras
 
 
+def _shard_record_fully_dropped(record: dict) -> bool:
+    """§SPEC-003「等价情形」：预检把该片全部脚本剔除 = 这些脚本从不在选面
+    里——本片不参与 ``ok`` 与 ``failures``（整次运行零测试才 fail-close）。
+    只认稳健形态：剔除清单非空且覆盖该片全部脚本。"""
+    dropped = record.get("scripts_dropped") or []
+    return bool(dropped) and len(dropped) == len(record.get("scripts") or [])
+
+
 def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                timeout: int, face: str, entry_res: list[str],
                cold: bool) -> tuple:
@@ -374,6 +382,10 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                 ((result.evidence or {}).get("test_counts") or {})
                 .get("pending")),
         }
+        # SEE-1728 工作项 A：预检剔除清单只在有剔除时披露（全绿零键增量）。
+        dropped = list((result.evidence or {}).get("scripts_dropped") or [])
+        if dropped:
+            record["scripts_dropped"] = dropped
         _attach_gut_diagnostics(record, result, channel=ch)
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
@@ -381,7 +393,9 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                  "elapsed_s": result.elapsed_s}
         if ch == "resident":
             spawn["boot_s"] = extras.get("boot_s", 0.0)
-        return record, spawn, _shard_failures(index, result)
+        failures = ([] if _shard_record_fully_dropped(record)
+                    else _shard_failures(index, result))
+        return record, spawn, failures
     except Exception as exc:  # noqa: BLE001 — 具名分类出口（零 traceback）
         code = _classify_failure(exc)
         record = {"shard": index, "scripts": list(shard["scripts"]),
@@ -644,7 +658,10 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     if isinstance(executed, int):
         return executed
     records, spawns, failures = executed
-    ok = all(r["status"] == "passed" for r in records)
+    # SEE-1728 工作项 A「等价情形」：全剔片（预检把该片脚本全部剔出）不参与
+    # ok 判定；整次运行一个测试都没跑（无有效片）才是 not_run fail-close。
+    active = [r for r in records if not _shard_record_fully_dropped(r)]
+    ok = bool(active) and all(r["status"] == "passed" for r in active)
     summary = _run_summary(args, face, entries, face_cfg, shards, records,
                            spawns)
     return _emit({"tool": TOOL, "ok": ok, "summary": summary,

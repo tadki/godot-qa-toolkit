@@ -195,6 +195,14 @@ def _mutant_round_error(mutant: Mutant, output: str) -> str | None:
     return None
 
 
+def _land_mutate_diagnostics(summary: dict) -> None:
+    """§SPEC-010（G-R4）：mutate summary 的落键段——有诊断才落、落后清空
+    累积面（无诊断零键增量）；本函数是 run_mutate 的落点。"""
+    if _LAST_GUT_DIAGNOSTICS:
+        summary["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+        _LAST_GUT_DIAGNOSTICS.clear()
+
+
 def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 120,
                use_worker: bool = False) -> dict:
     """全量契约变异闭环。返回统一 JSON 契约（ok=false 即打回）。
@@ -618,9 +626,7 @@ def _aggregate_verdicts(manifest: dict, mutants: list[Mutant],
         summary["key_selection"] = key_selection
     # §SPEC-010：mutate 轮的引擎诊断（多轮同文本去重；无诊断零键增量）。
     _drain_worker_diagnostics()
-    if _LAST_GUT_DIAGNOSTICS:
-        summary["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
-        _LAST_GUT_DIAGNOSTICS.clear()
+    _land_mutate_diagnostics(summary)
     return {
         "tool": "gherkin",
         "ok": ok,

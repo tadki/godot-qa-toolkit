@@ -245,6 +245,93 @@ def identity_sha1(pack: dict) -> str:
 
 _DEPS_MAX_DEPTH = 8
 
+# SEE-1728 工作项 H：证书 schema 版本——killer 粒度从整脚本细化到
+# 「击杀测试函数体 + 本脚本辅助函数 + 脚本级状态」；旧键（script_sha1）
+# 校验不过 → 既有差分结果一次性失效、全部重跑（fail-safe 不弱化）。
+CERT_SCHEMA = "killer-cert/2"
+
+# GUT 生命周期钩子：脚本级状态，任一变化都会影响本脚本全部测试的判定
+# （Owner 2026-12-10 补的判据：钩子/成员/常量/preload 变了证书必须失效）。
+_GUT_LIFECYCLE_HOOKS = ("before_all", "before_each", "after_each",
+                        "after_all")
+
+_FUNC_RE = re.compile(r"^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+_CALL_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+
+def normalize_test_name(name: str) -> str:
+    """SEE-1728 工作项 I：GUT 参数化用例的输出名带 ``<…>`` 后缀（整词被
+    当成测试名）——归属前归一化到函数名；归一化只服务于证书归属路径，
+    判定 / failures[] / 执行账的失败名不变。"""
+    return name.split("<", 1)[0] if "<" in name else name
+
+
+def _parse_gd_top_blocks(text: str):
+    """GDScript 顶层块切分（tab 缩进 0 为顶层）：返回 (funcs, decls)。
+
+    funcs = {name: block_lines}；decls = 顶层 extends / var / const /
+    @export 声明行（含 preload 值）——脚本级状态判据的哈希输入。"""
+    funcs: dict[str, list[str]] = {}
+    decls: list[str] = []
+    cur_name: str | None = None
+    cur: list[str] = []
+    for ln in text.splitlines():
+        stripped = ln.strip()
+        if ln.startswith(("\t", " ")) or not stripped:
+            if cur_name is not None:
+                cur.append(ln)
+            continue
+        if cur_name is not None:
+            funcs[cur_name] = cur
+            cur_name, cur = None, []
+        m = _FUNC_RE.match(stripped)
+        if m:
+            cur_name = m.group(1)
+            cur = [ln]
+            continue
+        if stripped.startswith(("extends ", "var ", "const ", "static var ",
+                                "@export", "preload(", "signal ")):
+            decls.append(stripped)
+    if cur_name is not None:
+        funcs[cur_name] = cur
+    return funcs, decls
+
+
+def killer_body_sha1(project_root: str, script_res: str,
+                     test_name: str) -> str | None:
+    """SEE-1728 工作项 H：击杀测试的函数级内容哈希。
+
+    组成 = extends 声明 + 顶层 var/const/preload 声明 + 生命周期钩子块
+    + 击杀测试函数块 + 它（传递）调用的本脚本内辅助函数块。任一块缺失
+    （测试函数在脚本里找不到等）→ None（不确定不签发，fail-safe 重跑）。
+    """
+    fs = _res_to_fs(project_root, script_res)
+    try:
+        text = fs.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    funcs, decls = _parse_gd_top_blocks(text)
+    test = normalize_test_name(test_name)
+    if test not in funcs:
+        return None
+    # 传递闭包：测试函数体调用的本脚本内顶层函数（辅助函数），逐层展开。
+    needed: set[str] = {test}
+    frontier = [test]
+    while frontier:
+        body = "\n".join(funcs[frontier.pop()])
+        for callee in _CALL_RE.findall(body):
+            if callee in funcs and callee not in needed and \
+                    callee not in _GUT_LIFECYCLE_HOOKS:
+                needed.add(callee)
+                frontier.append(callee)
+    parts = list(decls)
+    for hook in _GUT_LIFECYCLE_HOOKS:
+        if hook in funcs:
+            parts.append("\n".join(funcs[hook]))
+    for fn in sorted(needed):
+        parts.append("\n".join(funcs[fn]))
+    return _sha1_text("\n\x00\n".join(parts))
+
 
 
 def _res_to_fs(project_root: str, res_path: str) -> Path:
@@ -291,26 +378,48 @@ def deps_closure_sha1(project_root: str, script_res: str,
 
 def killer_certificate(failures: set[str], ownership, project_root: str,
                        ownership_source: str = "runtime_mapping",
+                       script_by_name: "dict[str, str] | None" = None,
+                       disclose: "list[tuple[str, str]] | None" = None,
                        ) -> list[dict] | None:
     """完整失败集 → killed_by 证书；任一 killer 归属/闭包不确定 → None。
 
     None 语义（终案 §3.5）：fail-safe 只偏向重跑——该 entry 下轮差分重跑，
-    绝不静默复用。
+    绝不静默复用。SEE-1728 H/I：test_name 归一化后记入证书；重名时经
+    运行流脚本头（script_by_name）按「脚本 + 测试名」归属；不签发的原因
+    逐名进 disclose（(归一化名, 卡在哪一步)，仅披露、不改判定）。
     """
     cert: list[dict] = []
+    names = getattr(ownership, "_by_name", {}) or {}
     for name in sorted(failures):
-        owner_res = ownership.owner_of(name)
+        norm = normalize_test_name(name)
+        owner_res = ownership.owner_of(norm)
+        source = ownership_source
+        if owner_res is None and script_by_name:
+            header = script_by_name.get(norm)
+            if header:
+                owner_res = header
+                source = "runtime_script_header"
         if owner_res is None:
+            if disclose is not None:
+                step = ("ambiguous ownership (same test name in multiple "
+                        "scripts; no runtime script header)"
+                        if norm in names else "owner not found")
+                disclose.append((norm, step))
             return None
-        script_sha = _file_sha1(_res_to_fs(project_root, owner_res))
-        if script_sha is None:
+        killer_sha = killer_body_sha1(project_root, owner_res, norm)
+        if killer_sha is None:
+            if disclose is not None:
+                disclose.append((norm, "killer function body not readable"))
             return None
         deps_sha = deps_closure_sha1(project_root, owner_res)
         if deps_sha is None:
+            if disclose is not None:
+                disclose.append((norm, "dependency closure uncertain"))
             return None
-        cert.append({"test_name": name, "script_path": owner_res,
-                     "script_sha1": script_sha, "deps_sha1": deps_sha,
-                     "ownership_source": ownership_source})
+        cert.append({"test_name": norm, "script_path": owner_res,
+                     "schema": CERT_SCHEMA,
+                     "killer_sha1": killer_sha, "deps_sha1": deps_sha,
+                     "ownership_source": source})
     return cert
 
 
@@ -328,8 +437,15 @@ def certificate_valid(killed_by: list, project_root: str) -> bool:
         path = k.get("script_path")
         if not isinstance(path, str) or not path.startswith("res://"):
             return False
-        fs = _res_to_fs(project_root, path)
-        if _file_sha1(fs) != k.get("script_sha1"):
+        # SEE-1728 H：函数级粒度——旧证书（无 killer_sha1 / 旧 schema）
+        # 一律失效 → 一次性重跑；函数体、脚本级状态或闭包变了才失效。
+        killer_sha = k.get("killer_sha1")
+        if not isinstance(killer_sha, str) or not killer_sha:
+            return False
+        test_name = k.get("test_name")
+        if not isinstance(test_name, str) or not test_name:
+            return False
+        if killer_body_sha1(project_root, path, test_name) != killer_sha:
             return False
         if deps_closure_sha1(project_root, path) != k.get("deps_sha1"):
             return False

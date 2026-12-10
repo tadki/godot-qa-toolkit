@@ -3039,7 +3039,11 @@ def build_parser() -> argparse.ArgumentParser:
     g = sub.add_parser("gut", help="run GUT tests on a Godot project via the unified execution entry")
     gsub = g.add_subparsers(dest="gut_command", required=True)
     gr = gsub.add_parser("run", help="run a GUT test selection — full audit face by default, "
-                                     "default sharded parallel over the enumerated scripts")
+                                     "default sharded parallel over the enumerated scripts; "
+                                     "GUT-side diagnostics (script load failures, parse "
+                                     "errors) are passed through verbatim with source=GUT "
+                                     "and GUT's own level (§SPEC-027: gqt neither re-levels "
+                                     "nor interrupts on them)")
     gr.add_argument("--project-root", required=True,
                     help="target Godot project root containing addons/gut/")
     gr.add_argument("--tests", action="append", default=None,

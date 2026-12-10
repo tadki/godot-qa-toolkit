@@ -374,6 +374,7 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                 ((result.evidence or {}).get("test_counts") or {})
                 .get("pending")),
         }
+        _attach_gut_diagnostics(record, result)
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
                  "kind": "process" if ch == "cold" else "session",
@@ -391,6 +392,19 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                  "kind": "process" if cold else "session", "error": code}
         return record, spawn, [{"shard": index, "reason": code,
                                 "detail": str(exc)}]
+
+
+def _attach_gut_diagnostics(record: dict, result) -> None:
+    """§SPEC-027：GUT 侧诊断原样透传（source=GUT、级别随 GUT——装载
+    失败 GUT 9.6 记 warning、不中断、rc=0，故 `ok` 不变）。壳侧失败
+    （分片/槽位/拉起/超时/聚合）不进此处，由 failures[] 的 gqt 具名
+    reason 承载，两类可区分。无诊断零键增量。"""
+    from .gutexec.parse import extract_gut_diagnostics
+
+    diags = extract_gut_diagnostics(getattr(result, "stdout", "") or "",
+                                    getattr(result, "stderr", "") or "")
+    if diags:
+        record["gut_diagnostics"] = diags
 
 
 def _failed_pairs(result) -> tuple[list[tuple], set[str]]:
@@ -574,8 +588,8 @@ def _run_summary(args: argparse.Namespace, face: str,
                  shards: list[dict], records: list[dict],
                  spawns: list[dict]) -> dict:
     """统一信封的 summary：selection / plan / concurrency / totals /
-    shards / spawns。"""
-    return {
+    shards / spawns（+ §SPEC-027：GUT 诊断拍平透传，无诊断零键增量）。"""
+    summary = {
         "selection": {
             "face": face,
             "tests": [res for res, _ in entries],
@@ -595,6 +609,13 @@ def _run_summary(args: argparse.Namespace, face: str,
         "shards": records,
         "spawns": spawns,
     }
+    gut_diags = []
+    for record in records:
+        for diag in record.get("gut_diagnostics") or []:
+            gut_diags.append({"shard": record["shard"], **diag})
+    if gut_diags:
+        summary["gut_diagnostics"] = gut_diags
+    return summary
 
 
 def cmd_gut_run(args: argparse.Namespace) -> int:

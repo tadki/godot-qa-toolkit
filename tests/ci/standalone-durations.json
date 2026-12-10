@@ -1,4 +1,5 @@
 {
+ "tests/unit/test_see1717_gut_diagnostics.py::test_gut_run_load_failure_diagnostics_passthrough_real_godot": 6.6,
  "tests/bdd/test_see1550_forms.py::test_autoload_单例形态_mutant_被杀死": 11.2,
  "tests/bdd/test_see1550_forms.py::test_class_name_全局类形态_mutant_被杀死": 13.6,
  "tests/bdd/test_see1550_forms.py::test_orphan_负对照_survived_且披露疑似孤儿": 11.7,

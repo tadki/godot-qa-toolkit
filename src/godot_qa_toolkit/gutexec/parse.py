@@ -259,3 +259,64 @@ def _engine_error_lines(stderr: str) -> dict[str, str]:
         out.setdefault(current_test, []).append(current_line)
     return {k: _cap_detail(" | ".join(v)[:_ENGINE_BLOCK_CAP])
             for k, v in out.items()}
+
+
+_DIAG_TEXT_CAP = 400
+
+
+def _gut_diag(level: str, text: str,
+              script: "str | None" = None) -> dict:
+    entry = {"source": "GUT", "level": level, "text": text[:_DIAG_TEXT_CAP]}
+    if script:
+        entry["script"] = script
+    return entry
+
+
+def extract_gut_diagnostics(stdout: str, stderr: str = "") -> list[dict]:
+    """§SPEC-027：GUT 侧诊断透传（Owner 口径：gqt 不自定级别、不擅自
+    中断——级别跟 GUT 一致，`ok` 跟着 GUT 走）。
+
+    三类行逐行入账（ANSI 剥除、原文保留、单行截 400 字）：
+    - stdout 的 ``[WARNING]: Ignoring script <路径> because it does not
+      extend GutTest``（GUT 对装载失败的自记法，自带 WARNING 标）；
+    - stderr 的 ``ERROR: Failed to load script "<路径>" ...``（引擎装载
+      失败行）；
+    - stderr 的 ``SCRIPT ERROR: Parse Error: ...``（引擎解析错误行）。
+
+    级别依据（GUT 9.6.0 + Godot 4.6.2 最小项目实测取证，evidence/r13/）：
+    GUT 对装载失败**不中断**、rc=0、`All tests passed!`，且 Run Summary
+    把该事件记在 **Warnings 桶**（Warnings +1）——GUT 自身定级 warning，
+    gqt 顺着标 warning，`ok` 不变。GUT 自身中断/判错的形态走既有
+    failed/run_error 路径（测试失败逐条已在 failures[] 透传）。壳侧
+    （分片/槽位/拉起/超时/聚合）的失败不进本函数，由 gqt 具名 reason
+    走 failures[]，两类可区分。"""
+    entries: list[dict] = []
+    seen: set[str] = set()
+    for raw in ((stdout or "") + "\n" + (stderr or "")).splitlines():
+        line = strip_ansi(raw).replace("\r", "").rstrip()
+        if not line.strip():
+            continue
+        entry = _gut_diag_match(line)
+        if entry is not None:
+            key = entry["text"]
+            if key not in seen:
+                seen.add(key)
+                entries.append(entry)
+    return entries
+
+
+def _gut_diag_match(line: str) -> "dict | None":
+    """单行 → GUT 诊断条目（三类，见 extract_gut_diagnostics 级别依据）；
+    未命中返回 None。"""
+    if "Ignoring script" in line and "does not extend GutTest" in line:
+        script = line.split("Ignoring script", 1)[1].split(
+            "because", 1)[0].strip() or None
+        return _gut_diag("warning", line, script)
+    if line.startswith("ERROR: Failed to load script "):
+        m = re.search(r'"(res://[^"]+)"', line)
+        return _gut_diag("warning", line, m.group(1) if m else None)
+    if ("SCRIPT ERROR: Parse Error" in line
+            or line.startswith("ERROR: Parse Error")):
+        m = re.search(r"\((res://[^):]+)(?::\d+)?\)", line)
+        return _gut_diag("warning", line, m.group(1) if m else None)
+    return None

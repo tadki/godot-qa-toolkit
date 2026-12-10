@@ -252,21 +252,22 @@ def intolerance_declaration_draft(new_pairs: list) -> dict:
 
 
 def _intolerance_draft_annex(new_pairs: list) -> str:
-    """共用的「分类 + 证据 + 声明草稿 + 三处置选项」中断消息后缀
-    （SEE-1667 §SPEC-016(4)，复核第四批目标1）：全量建图腿（经
-    `_intolerance_annex`）与增量刷新腿（`validate_refresh` 直用
-    `_build_gate_fail_reason`）两条中断路径各带恰一份——修前刷新路径
-    既无草稿也无处置选项。"""
-    draft = intolerance_declaration_draft(new_pairs)
+    """共用的「分类 + 证据 + 三处置选项」中断消息后缀（SEE-1667
+    §SPEC-016(4)：全量建图腿经 `_intolerance_annex`、增量刷新腿
+    `validate_refresh` 直用 `_build_gate_fail_reason`，两条路径各恰一份）。
+    SEE-1717 §SPEC-017：文案首行精简（只报计数与首对），声明草稿不再
+    内联 JSON——草稿经 `intolerance_declaration_draft(new_pairs)` 程序化
+    构造或 arms 侧证据文件获得，内容与装载器形态不变。"""
+    top1 = new_pairs[0] if new_pairs else ""
     return (" | classification=suspected_instrumentation_intolerance "
-            f"({len(new_pairs)} pair(s)): " + "; ".join(new_pairs)
-            + " | evidence: passes uninstrumented baseline, fails "
-            "instrumented run | declaration draft for --intolerant-tests: "
-            + json.dumps(draft, ensure_ascii=False)
-            + " | options: (a) confirm intolerance — save draft and rerun "
-            "with --intolerant-tests; (b) investigate instrumentation "
-            "defect; (c) explicit partial continue — "
-            "GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE=1")
+            f"({len(new_pairs)} pair(s); top-1: {top1})"
+            " | evidence: passes uninstrumented baseline, fails "
+            "instrumented run | declaration draft: not inlined — build via "
+            "truth_select.intolerance_declaration_draft(pairs) or the "
+            "arms-side draft file | options: (a) confirm intolerance — "
+            "save draft and rerun with --intolerant-tests; (b) "
+            "investigate instrumentation defect; (c) explicit partial "
+            "continue — GQT_MEASUREMENT_EXPLICIT_PARTIAL_CONTINUE=1")
 
 
 def _intolerance_annex(gate: str, report_data: dict) -> str:
@@ -298,6 +299,33 @@ def _gate_evidence_summary(gut: dict) -> str:
     if not parts:
         return ""
     return " — evidence: " + "; ".join(parts)
+
+
+def _persist_intolerance_draft(root: str, after: dict) -> "str | None":
+    """SEE-1717 M-1：续新/建图中断路径的可保存草稿——写入
+    `.qa-cache/gqt-intolerance-draft.json` 并补自含忽略（git status 保持
+    空，首次触达项目不污染）。无新增失败对返回 None。"""
+    arms = after.get("arms") or {}
+    if isinstance(arms, list):
+        # orchestrator 报告形（arms 为 list）：取 gut_full 臂投影。
+        arms = next((a for a in arms if isinstance(a, dict)
+                     and a.get("arm") == "gut_full"), {})
+    newp = ((arms.get("gut_full") or arms).get("test_failures") or {}).get(
+        "new_pairs") or []
+    if not newp:
+        return None
+    try:
+        qa = Path(root) / ".qa-cache"
+        qa.mkdir(parents=True, exist_ok=True)
+        draft_path = qa / "gqt-intolerance-draft.json"
+        _ensure_map_dir_self_ignored(str(draft_path))
+        draft_path.write_text(
+            json.dumps(intolerance_declaration_draft(newp),
+                       ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        # 草稿落盘失败不阻断中断路径（伪 root/只读树）：回退精简行。
+        return None
+    return str(draft_path)
 
 
 def _build_gate_fail_reason(doc: dict, *, annex: bool = True) -> str | None:
@@ -532,9 +560,14 @@ def _ensure_generate(root: str, out: str, files: list[str],
         if gate is not None:
             # §SPEC-PREFLIGHT×PLANFIRST steer：新增失败的中断报告从
             # measurement 返回的原始臂结果提取（映射 doc 的 arms 投影
-            # 不含 test_failures）——annex 单点附加分类/草稿/选项
+            # 不含 test_failures）——annex 单点附加分类/选项。SEE-1717
+            # M-1/R-2：草稿落证据文件（可保存），消息不再内联 JSON。
             gate = _intolerance_annex(
                 gate, measurement if isinstance(measurement, dict) else {})
+            dp = (_persist_intolerance_draft(root, measurement)
+                  if isinstance(measurement, dict) else None)
+            if dp:
+                gate += f" | declaration draft: {dp}"
             raise MutationSelectionError(
                 "generated mapping has invalid arms "
                 f"({gate})")
@@ -668,7 +701,15 @@ def _increment_apply(root: str, path: str, changed: list[str],
         report = run_attribution_increment(
             root, targets, recipe, path, changed, tmp,
             timeout_s=int(timeout_s) if timeout_s is not None else 180)
-        validate_refresh(load_map(path), load_map(tmp))
+        try:
+            validate_refresh(load_map(path), load_map(tmp))
+        except MutationSelectionError as e:
+            if "suspected_instrumentation_intolerance" in str(e):
+                dp = _persist_intolerance_draft(root, load_map(tmp))
+                if dp:
+                    raise MutationSelectionError(
+                        f"{e} | declaration draft: {dp}") from e
+            raise
         os.replace(tmp, path)
         _ensure_map_dir_self_ignored(path)
     finally:
@@ -1044,7 +1085,15 @@ def _regenerate(project_root: str, path: str, rel: str,
                           attribution_out=tmp,
                           **({"timeout_s": int(timeout_s)}
                              if timeout_s is not None else {}))
-            validate_refresh(load_map(path), load_map(tmp))
+            try:
+                validate_refresh(load_map(path), load_map(tmp))
+            except MutationSelectionError as e:
+                if "suspected_instrumentation_intolerance" in str(e):
+                    dp = _persist_intolerance_draft(root, load_map(tmp))
+                    if dp:
+                        raise MutationSelectionError(
+                            f"{e} | declaration draft: {dp}") from e
+                raise
             os.replace(tmp, path)
         finally:
             Path(tmp).unlink(missing_ok=True)

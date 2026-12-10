@@ -64,6 +64,9 @@ from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        suspected_orphan)
 from .channel_router import CHANNEL_WORKER, route_target
 from .stagetiming import StageClock, reconcile, self_rss_peak_mb
+# SEE-1717 T-2：默认超时常量迁中性模块 mutation/constants.py（runner↔
+# merging 模块级环的解法）；runner 命名空间保持 DEFAULT_TIMEOUT_S 可用。
+from .constants import DEFAULT_TIMEOUT_S
 from .worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,
                              resolve_exec_scheme,
@@ -214,6 +217,26 @@ _ACTIVE_GATE_ROOT: str | None = None
 # 自适应 timeout 倍数：per-mutant 上限 = baseline 实测耗时 × 该倍数。
 _TIMEOUT_SCALE = 2.0
 
+
+def timeout_below_default_disclosure(timeout_s: int,
+                                     default: int = DEFAULT_TIMEOUT_S
+                                     ) -> bool:
+    """SEE-1717 §SPEC-017：显式 --timeout 低于默认值时是否披露。"""
+    return int(timeout_s) < int(default)
+
+
+def warn_timeout_below_default(timeout_s: int,
+                               default: int = DEFAULT_TIMEOUT_S) -> None:
+    """§SPEC-017：低于默认值打一行 stderr 提示；等于/高于默认零输出
+    （stdout/stderr 相对基点逐字节不变）。"""
+    if not timeout_below_default_disclosure(timeout_s, default):
+        return
+    print(f"mutation: --timeout {timeout_s} is below the {default}s "
+          "default — timeouts are raised as their own verdict and block "
+          "the ok gate (slow survivors surface as timeout, not killed)",
+          file=sys.stderr)
+
+
 def run_mutation(file_path: str, project_root: str, budget: int = 50,
     timeout_s: int = 600, dry_run: bool = False,
     tests_glob: str | None = None,
@@ -261,6 +284,18 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         from .testscan import resolve_selection_mode
         s.setdefault("selection_mode", resolve_selection_mode(
             select_mode, selection_meta or {}, select_ids, select_lines))
+        # SEE-1717 §SPEC-017：低超时标记仅在用户显式压低时落键。
+        if timeout_below_default_disclosure(timeout_s):
+            s.setdefault("timeout_below_default", True)
+        # SEE-1717 §SPEC-012：卡尺恒为串行单任务——用户显式 --jobs > 1
+        # 时具名披露 caliper_serial（未传或 1 时零键增量）。
+        if (select_ids or select_lines) and jobs is not None and jobs > 1:
+            from .testscan import concurrency_disclosure
+            cap_disc = concurrency_disclosure(
+                "lines", None, 1, requested_jobs=int(jobs),
+                serial_reason="caliper_serial")
+            if cap_disc:
+                s.update(cap_disc)
     if isinstance(s, dict) and "stage_timings" in s:
         wall_s = time.monotonic() - t0
         s["stage_timings"]["total"] = round(wall_s, 3)
@@ -312,7 +347,9 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     if identity is None:
         identity = identity_pack(project_root, kind, exec_scheme=exec_scheme)
     try:
-        raw_mutants = _collect_mutations(original_src, str(path))
+        op_stats: dict = {}
+        raw_mutants = _collect_mutations(original_src, str(path),
+                                         stats=op_stats)
     except Exception as e:
         return _setup_error_result(str(path), e), {}
     # P1 manifest 标定（定案 D1/D2/D3 + L6）：scope 提取 → no-mutate 过滤
@@ -330,6 +367,8 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
         "attention": _attention_note(mutation_warning, len(mutants),
                                      str(path)),
         "equivalent_pruned": eq_prune_out.get("equivalent_pruned"),
+        # SEE-1717 §SPEC-022：类型感知过滤计数（串行/卡尺路径）。
+        "operator_filter": op_stats or None,
     }
     return None, ctx
 
@@ -614,13 +653,18 @@ def _core_caliper_and_early(c: dict, project_root: str, path: Path, *,
         selection_meta=selection_meta, tests_glob=tests_glob)
     scoped = tests_glob is not None
     if dry_run:
-        return (_core_dry_run(
+        early = (_core_dry_run(
             path, c["mutants"], budget, scoped, c["total_sites"],
             project_root, tests_glob, binary_kind, resume2_store, mutate_all,
             c["header_hash"], c["scope_hashes"], c["attention"], identity,
             selection_meta, select_ids, select_lines, select_mode,
             timeout_s=timeout_s, jobs=jobs, clock=clock,
             t0=t0), tests_glob, selection_meta)
+        # SEE-1717 §SPEC-022：类型感知过滤计数随 dry-run summary 透出。
+        if c.get("operator_filter") and early[0].get("summary") is not None:
+            early[0]["summary"]["operator_type_filter"] = \
+                c["operator_filter"]
+        return early
     if not c["mutants"]:
         return (_no_sites_result(str(path), scoped,
                                  zero_ref=bool(selection_meta.get("zero_ref"))),
@@ -656,6 +700,9 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     from .testscan import selection_disclosure
     # §SPEC-613：自动选测披露（弱选测时 weak=true 随 summary 透出）。
     disclosures.update(selection_disclosure(selection_meta))
+    # SEE-1717 §SPEC-022：类型感知过滤计数（ctx 收集期累计；未过滤零键）。
+    if c.get("operator_filter"):
+        disclosures["operator_type_filter"] = c["operator_filter"]
     # SEE-1615 §SPEC-PERF2：等价剪枝披露（enabled=false 时不落键——既有
     # 消费方零扰动）
     eq_disc = c.get("equivalent_pruned")

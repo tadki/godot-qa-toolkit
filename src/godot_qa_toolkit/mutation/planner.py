@@ -14,13 +14,33 @@ from __future__ import annotations
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
                         coverage_prefilter_summary)
-from .diffengine import budget_on_retry, plan_diff, untouched_ranges
+from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
+                         untouched_ranges)
 from .identity import certificate_valid
-from .reporting import _dry_run_result, _mutant_record
+from .reporting import (_dry_run_result, _mutant_record,
+                        killed_by_certificate_rows)
 from .resume2 import ResumeStoreV2
 from .stagetiming import StageClock
 
-__all__ = ["dry_run_estimate", "plan_execution"]
+__all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
+
+
+def reuse_disclosure_from_plan(plan) -> dict:
+    """SEE-1717 §SPEC-014：差分复用被评估时的恒在场披露键——
+    resumed / diff_skipped / killed_by_certificates（含缺证书计数）。
+    证书取自 plan.reused 条目自身（与实时通道同口径）；证书行与缺证书
+    计数由 reporting.killed_by_certificate_rows 单源拼装（T-3 合一，
+    与 runhelp._reuse_presence_disclosure 同出处）。"""
+    certs, omitted = killed_by_certificate_rows(plan.reused)
+    out = {
+        "resumed": len(plan.reused or {}),
+        "diff_skipped": sorted(plan.reused or {}),
+        "killed_by_certificates": certs,
+        "retry_total": len(plan.executed or []),
+    }
+    if omitted:
+        out["killed_cert_omitted"] = omitted
+    return out
 
 def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
                       project_root, tests_glob, binary_kind, resume2_store,
@@ -50,9 +70,17 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
         retry = len(est_plan.executed)
         estimate = {"diff_available": True, "retry_estimate": retry,
                     "executed_estimate": min(retry, budget)}
+        if budget_truncation_flag(retry, budget):
+            # SEE-1717 §SPEC-011：截断具名披露（budget/total_sites 同场；
+            # 未截断零键增量，stdout 相对基点逐字节不变）。
+            estimate["budget_truncated"] = True
+            estimate["budget"] = budget
     else:
         estimate = {"diff_available": False, "retry_estimate": total_sites,
                     "executed_estimate": min(total_sites, budget)}
+        if budget_truncation_flag(total_sites, budget):
+            estimate["budget_truncated"] = True
+            estimate["budget"] = budget
     if attention is not None:
         estimate = {**estimate, "attention": attention}
     return _dry_run_result(file_label, mutants, budget, scoped,
@@ -200,6 +228,12 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
             reuse_coverage, disclosures, identity=identity,
             tests_scripts=tests_scripts, map_path=map_path)
     executed_list, untouched = budget_on_retry(retry_pool, budget)
+    if budget_truncation_flag(len(retry_pool), budget):
+        # SEE-1717 §SPEC-011：实跑侧截断具名披露（total_sites/executed
+        # 同场；未截断零键增量）。
+        disclosures["budget_truncated"] = True
+        disclosures.setdefault("total_sites", len(mutants))
+        disclosures.setdefault("executed", len(executed_list))
     reused = plan.reused
     if disclosures.get("coverage_prefilter") not in COVERAGE_PREFILTER_MISS_STATES \
             and reuse_coverage:

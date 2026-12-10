@@ -154,11 +154,13 @@ def _span_token_ops(src: str, offs: list[int], node, table: dict, kind: str) -> 
     return mutants
 
 
-def _collect_mutations(src: str, file_path: str) -> list[Mutant]:
+def _collect_mutations(src: str, file_path: str,
+                       stats: "dict | None" = None) -> list[Mutant]:
     """从 gdtoolkit lark AST（gather_metadata）收集全部变异点。
 
     span 定位：Tree.meta 提供 start_pos/end_pos（元数据模式），Token 用
     line/column 换算偏移。每 mutant 携带 span，_apply_mutation 做精确替换。
+    SEE-1717 §SPEC-022：`stats` 在场时累计类型感知过滤计数（按类别）。
     """
     tree = gdtoolkit_parser.parse(src, gather_metadata=True)
     offs = _line_offsets(src)
@@ -169,7 +171,8 @@ def _collect_mutations(src: str, file_path: str) -> list[Mutant]:
             return
         data = node.data
         mutants.extend(_span_mutants_for(src, offs, node, data))
-        mutants.extend(_token_mutants_for(src, offs, node, data))
+        mutants.extend(_token_mutants_for(src, offs, node, data,
+                                          stats=stats))
 
     _tree_depth_walk(tree, visit)
     # 填充 file 字段（_span/_token_mutants_for 无法感知 file_path）
@@ -252,7 +255,96 @@ def mk_guard_not(mk, cond, original: str, mutated: str) -> None:
        cond.meta.line, cond.meta.column, cond.meta.start_pos, cond.meta.end_pos)
 
 
-def _token_mutants_for(src: str, offs: list[int], node, data: str) -> list[Mutant]:
+def _operand_is_string_literal(child) -> bool:
+    """§SPEC-022：直接操作数是否 String 字面量（gdtoolkit 的 `string`
+    节点——Token/子树统一以 data=='string' 判）。类型判定不了的复合
+    操作数返回 False（照旧生成）。"""
+    if getattr(child, "data", None) == "string":
+        return True
+    kids = getattr(child, "children", None) or []
+    return bool(kids) and all(
+        getattr(k, "data", None) == "string" for k in kids)
+
+
+def _type_filtered_aor(node, tok: str, stats) -> "str | None":
+    """§SPEC-022（D-007）：操作数类型可判定时，滤掉必然无效的 AOR 变体。
+    返回过滤类别名（计入 stats）或 None（照旧生成）。两类来源：
+    - String 拼接的 `+` → `-`/`*`/`/` 必然 TypeError；
+    - 格式串左操作数的 `%` → `+`/`-`/`*` 必然 TypeError；
+    - （null 比较属 ROR，见 comparison 分支。）"""
+    kids = getattr(node, "children", [])
+    if len(kids) < 2:
+        return None
+    left, right = kids[0], kids[-1]
+    if tok == "+":
+        if _operand_is_string_literal(left) or \
+                _operand_is_string_literal(right):
+            return "aor_string_concat"
+    elif tok == "%" and _operand_is_string_literal(left):
+        return "aor_format_percent"
+    return None
+
+
+def _symmetric_only_variants(tok: str, table: dict, stats,
+                             category: str) -> "list[str]":
+    """摘除有序变体（`<`/`<=`/`>`/`>=`），只保对称变体（`==`↔`!=`）；
+    计数入 stats。"""
+    ordered = [m for m in table[tok] if m in ("<", "<=", ">", ">=")]
+    if ordered and stats is not None:
+        stats[category] = stats.get(category, 0) + len(ordered)
+    return [m for m in table[tok] if m not in ordered]
+
+
+def _operand_is_string_name_literal(child) -> bool:
+    """§SPEC-026/L-13：操作数子树是否为 StringName 字面量。括号包裹
+    （gdtoolkit `par_expr` 单子节点）逐层解包后再判——`( &'ref' ) == x`
+    的字面量落在 par_expr 里，不 解包则看不到（L-13）。"""
+    data = getattr(child, "data", None)
+    if data == "par_expr":
+        kids = getattr(child, "children", None) or []
+        return (len(kids) == 1
+                and _operand_is_string_name_literal(kids[0]))
+    return data == "string_name"
+
+
+def _comparison_filtered_variants(node, tok: str, table: dict,
+                                  stats) -> "list[str] | None":
+    """§SPEC-022/026：`==`/`!=` 的类型感知过滤。命中返回变体列表；
+    未命中返回 None（调用方用全表）。"""
+    if tok not in ("==", "!="):
+        return None
+    kids = [getattr(k, "value", None) for k in node.children]
+    if "null" in kids:
+        # S-9：`!=` 的两个变体 `<`/`>` 与 `==` 的大小关系变体同属
+        # 必然无效——null 比较只保对称变体（`==`↔`!=`）。
+        return _symmetric_only_variants(tok, table, stats, "ror_null_order")
+    if any(_operand_is_string_name_literal(k) for k in node.children):
+        # §SPEC-026（E15a）：StringName 字面量操作数的关系比较按内部
+        # 驻留序而非内容序（Godot 4.6.2 实证，变异后行为逐会话不同、
+        # 无法可靠评分）——只保对称变体（`==`↔`!=`）。
+        return _symmetric_only_variants(tok, table, stats,
+                                        "ror_stringname_order")
+    return None
+
+
+def _operator_variants(node, tok: str, kind: str, table: dict,
+                       stats: "dict | None") -> "list[str] | None":
+    """§SPEC-022 类型感知过滤：返回该运算符应生成的变体列表（None =
+    整类被过滤）。AOR 走操作数类型判定；ROR 的 `==`/`!=` 走比较过滤
+    （null / StringName）。计数计入 stats。"""
+    if kind == "AOR":
+        category = _type_filtered_aor(node, tok, stats)
+        if category is not None:
+            if stats is not None:
+                stats[category] = stats.get(category, 0) + len(table[tok])
+            return None
+        return table[tok]
+    filtered = _comparison_filtered_variants(node, tok, table, stats)
+    return table[tok] if filtered is None else filtered
+
+
+def _token_mutants_for(src: str, offs: list[int], node, data: str,
+                       stats: "dict | None" = None) -> list[Mutant]:
     """token 系变异点（算术/比较/常量/UOI——直接子 Token 值匹配）。"""
     out: list[Mutant] = []
 
@@ -272,9 +364,13 @@ def _token_mutants_for(src: str, offs: list[int], node, data: str) -> list[Mutan
             tok = getattr(child, "value", None)
             if tok not in table:
                 continue
+            variants = _operator_variants(node, tok, kind, table, stats)
+            if not variants:
+                continue
             pos = _token_pos(offs, child)
-            for m in table[tok]:
-                mk(tok, tok, m, kind, child.line, child.column, pos, pos + len(tok))
+            for m in variants:
+                mk(tok, tok, m, kind, child.line, child.column, pos,
+                   pos + len(tok))
     elif data == "asless_actual_not_test" and node.children:
         # UOI 经典删 not：第一个子 Token 是 'not'（值匹配确保不是 not in——
         # 'not in' 走 content_test/not_in_op 路径，不会到这）

@@ -87,11 +87,29 @@ def _fresh_doc(root: Path, targets: list[str]) -> dict:
         "file_sha256": {rel: _sha(root, rel) for rel in rels},
         "recipe_hash_pristine": ts._fresh_recipe_hash(str(root)),
         "tests_face": current_tests_face(str(root)),
-        "arms": {"gut_full": {"test_to_files": {
-            "res://tests/unit/test_game.gd::test_ok": rels,
-        }}},
-        "arms_state": {"gut_full": {
-            "bundles": 1, "pairs": 2, "probes_fired": 3, "state": "valid"}},
+        # §SPEC-023（D-013）：出分车道 = 两臂并集——合成产物同样要两臂
+        # 行事实与有效性证据（真实 auto 建图本就是双臂）。
+        "arms": {
+            "gut_full": {
+                "test_to_files": {
+                    "res://tests/unit/test_game.gd::test_ok": rels},
+                "test_to_lines": {
+                    "res://tests/unit/test_game.gd::test_ok":
+                        {rel: [2] for rel in rels}},
+                "line_to_tests": {
+                    rel: {"2": ["res://tests/unit/test_game.gd::test_ok"]}
+                    for rel in rels},
+            },
+            "gherkin": {"test_to_lines": {
+                "gherkin://features/demo.feature::scenario":
+                    {rel: [2] for rel in rels}}},
+        },
+        "arms_state": {
+            "gut_full": {"bundles": 1, "pairs": 2, "probes_fired": 3,
+                         "state": "valid"},
+            "gherkin": {"bundles": 1, "pairs": 1, "probes_fired": 2,
+                        "state": "valid"},
+        },
         "instrumentable_lines": {rel: [2] for rel in rels},
         # §SPEC-032（C3-R1）：契约 MapView 构造期断言要求 verdict 表在场
         "test_verdicts": {

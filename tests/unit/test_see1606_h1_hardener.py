@@ -603,14 +603,16 @@ class TestPlanChunksFlagChain:
         import godot_qa_toolkit.mutation.planning as pl
         captured: dict = {}
 
-        monkeypatch.setattr(pl, "_plan_collect", lambda f: ("SRC", [], 0, None))
+        monkeypatch.setattr(pl, "_plan_collect",
+                            lambda f: ("SRC", [], 0, None, None))
         monkeypatch.setattr(pl, "_plan_resolve_gate",
                             lambda *a, **k: ("res://tests/", {}, [], None))
         monkeypatch.setattr(pl, "_plan_diff_phase",
                             lambda *a, **k: ("h", [], {}, None, None, None,
                                              None))
         monkeypatch.setattr(pl, "_plan_budget_phase",
-                            lambda *a, **k: ([], [], [], {"elapsed": 1.0}, []))
+                            lambda *a, **k: ([], [], [], {"elapsed": 1.0},
+                                             [], False))
 
         def fake_finish(*args, **kwargs):
             captured["positional"] = args

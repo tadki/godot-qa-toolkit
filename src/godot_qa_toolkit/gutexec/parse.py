@@ -186,3 +186,196 @@ def parse_gut_totals(gut_output: str) -> dict:
     if out["tests_ran"] is not None and out["fail_count"] is None:
         out["fail_count"] = 0
     return out
+
+
+_DETAIL_CAP = 400
+_ENGINE_BLOCK_CAP = 200
+
+
+def extract_failure_details(stdout: str, stderr: str = "") -> dict[str, str]:
+    """SEE-1717 §SPEC-015（GQT-001）：失败测试名 → 有界诊断 detail。
+
+    组成：正文段该测试名下的 `[Failed]:` 断言消息（含 `at line N` 与
+    `Unexpected Errors` 的 `[N] <engine…>` 续行）+ 引擎 stderr 中
+    backtrace 首帧归属到该测试名的 `ERROR:` 块首行。总长截 400 字。
+    stdout 为空 / 无归属 → 空表。"""
+    details = _body_failure_lines(stdout)
+    for name, err in _engine_error_lines(stderr or "").items():
+        details.setdefault(name, []).append(err)
+    return {k: _cap_detail("\n".join(v)) for k, v in details.items() if v}
+
+
+def _body_failure_lines(stdout: str) -> dict[str, list[str]]:
+    """正文段（Run Summary 前）逐测试名收集 `[Failed]` / `at line` /
+    `[N] <engine…>` 明细行。"""
+    details: dict[str, list[str]] = {}
+    current: str | None = None
+    for raw in (stdout or "").splitlines():
+        line = strip_ansi(raw).replace("\r", "").rstrip()
+        stripped = line.strip()
+        if "Run Summary" in stripped:
+            break
+        if stripped.startswith("res://") and ".gd" in stripped:
+            current = None
+            continue
+        if stripped.startswith("* ") and stripped[2:].strip():
+            current = stripped[2:].strip()
+            details.setdefault(current, [])
+            continue
+        if current is None or not stripped:
+            continue
+        low = stripped.lower()
+        if low.startswith("[failed]") or stripped.startswith("at line") \
+                or low.startswith("[") and "] <" in stripped:
+            details[current].append(stripped)
+    return details
+
+
+def _cap_detail(text: str) -> str:
+    return text if len(text) <= _DETAIL_CAP else text[:_DETAIL_CAP - 3] + "…"
+
+
+def _engine_error_lines(stderr: str) -> dict[str, str]:
+    """引擎 stderr 的 `ERROR:` 块 → {backtrace 首帧测试名: 块首行}（有界）。
+    无 backtrace 归属的块丢弃（不归属的引擎噪声不强行挂在某个测试上）。"""
+    import re as _re
+
+    out: dict[str, list[str]] = {}
+    current_line: str | None = None
+    current_test: str | None = None
+    for raw in stderr.splitlines():
+        line = strip_ansi(raw).replace("\r", "").strip()
+        if line.startswith("ERROR:"):
+            if current_line is not None and current_test:
+                out.setdefault(current_test, []).append(current_line)
+            current_line = line
+            current_test = None
+            continue
+        if current_line is not None and not current_test:
+            m = _re.match(r"\[0\]\s+(\S+)\s+\(", line)
+            if m:
+                current_test = m.group(1)
+    if current_line is not None and current_test:
+        out.setdefault(current_test, []).append(current_line)
+    return {k: _cap_detail(" | ".join(v)[:_ENGINE_BLOCK_CAP])
+            for k, v in out.items()}
+
+
+_DIAG_TEXT_CAP = 400
+_ERROR_LINE = re.compile(
+    r"^(SCRIPT ERROR:|USER SCRIPT ERROR:|ERROR:|USER ERROR:)")
+_AT_LOCATION = re.compile(r"^\s+at: ")
+_BACKTRACE_MARK = "GDScript backtrace"
+_FRAME_LINE = re.compile(r"^\s+\[\d+\] ")
+# S-20：归属到「测试函数」= 帧在 res://tests/ 下且函数名以 test 开头
+# （装载期 _init / _static_init / helper 帧不算归属，照常透传）。
+_TEST_FRAME = re.compile(r"^\s+\[\d+\]\s+test\w*\s+\(res://tests/")
+
+
+def _gut_diag(level: str, text: str, source: str = "GUT",
+              script: "str | None" = None) -> dict:
+    entry = {"source": source, "level": level, "text": text[:_DIAG_TEXT_CAP]}
+    if script:
+        entry["script"] = script
+    return entry
+
+
+def extract_gut_diagnostics(stdout: str, stderr: str = "",
+                            engine_blocks_from_stdout: bool = False
+                            ) -> list[dict]:
+    """§SPEC-027（Owner 终裁只传 error 级；修订 66 四细则）：诊断原样
+    透传，每条带自己的来源与级别（恒 error）。
+
+    - GUT 的 ``[ERROR]:`` 行 → source=GUT（``[WARNING]:`` / ``[INFO]:``
+      低于 error，暂不传；测试结果行走 failures[]；其余标签本轮不纳入）；
+    - Godot 引擎 stderr 的 error 行（``SCRIPT ERROR:`` /
+      ``USER SCRIPT ERROR:`` / ``ERROR:`` / ``USER ERROR:``）及其紧随的
+      ``at: … (res://…:行号)`` 位置行 → source=godot——GUT tracker 跟踪
+      不到的错误，Godot 的原话必须传出来；
+    - **归属规则（修订 67 收紧，S-20）**：块的 backtrace 帧落在测试面
+      （``res://tests/``）**且函数名以 ``test`` 开头** → 归属到该测试，
+      不重复列——测试失败时 §SPEC-015 已把引擎片段放进
+      ``failures[].detail``，测试通过的是被断言为预期的 push_error；
+      帧在测试文件里但函数名不以 ``test`` 开头（装载期 ``_init`` /
+      ``_static_init`` / helper），或归属不到任何测试的，必须透传。
+      backtrace 帧行本身不逐条透传。
+
+    ``ok`` 与退出码跟 GUT 走：GUT 9.6.0 + Godot 4.6.2 最小项目实测
+    （evidence/r13/）对装载失败不中断、rc=0，故 ``ok`` 不变。壳侧失败
+    （分片/槽位/拉起/超时/聚合）不进本函数，由 gqt 具名 reason 走
+    failures[]，两类可区分。"""
+    entries = _gut_error_entries_from_stdout(stdout)
+    seen = {e["text"] for e in entries}
+    streams = [stderr]
+    if engine_blocks_from_stdout:
+        streams.append(stdout)
+    for stream in streams:
+        for block in _engine_blocks(stream):
+            entries.extend(_engine_block_entries(block, seen))
+    return entries
+
+
+def _gut_error_entries_from_stdout(stdout: str) -> list[dict]:
+    """stdout 的 GUT ``[ERROR]:`` 行 → 诊断条目（source=GUT）。
+    按文本去重（S-21：恢复 a2d55cf 的语义——同一行重复出现只出一条，
+    与引擎块条目的 text 去重同口径）。"""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for raw in (stdout or "").splitlines():
+        line = strip_ansi(raw).replace("\r", "").rstrip()
+        if line.startswith("[ERROR]:") and line not in seen:
+            seen.add(line)
+            out.append(_gut_diag("error", line))
+    return out
+
+
+def _engine_blocks(stderr: str) -> "list[list[str]]":
+    """stderr → 引擎错误块列表（头行 + at: 位置行 + backtrace 帧段）。"""
+    blocks: list[list[str]] = []
+    block: list[str] = []
+    for raw in ((stderr or "") + "\n").splitlines():
+        line = strip_ansi(raw).replace("\r", "").rstrip()
+        is_head = bool(_ERROR_LINE.match(line))
+        is_tail = bool(_AT_LOCATION.match(line)) or block and (
+            _BACKTRACE_MARK in line or _FRAME_LINE.match(line))
+        if is_head:
+            if block:
+                blocks.append(block)
+            block = [line]
+        elif block and is_tail:
+            block.append(line)
+        else:
+            if block:
+                blocks.append(block)
+            block = []
+    if block:
+        blocks.append(block)
+    return blocks
+
+
+def _engine_block_entries(block: list[str], seen: set[str]) -> list[dict]:
+    """一个引擎错误块（头行 + at: 位置行 + backtrace 帧）→ 0 或多条
+    诊断。归属规则（S-20 收紧）：块的 backtrace 帧在 ``res://tests/``
+    下且函数名以 ``test`` 开头 → 归属到该测试，跳过（§SPEC-015 的
+    failures[].detail 已承载）；帧在测试文件里但函数不是测试函数
+    （装载期 ``_init`` 等）→ 不算归属，照常透传。透传时只取头行与
+    at: 位置行，backtrace 帧行不逐条透传；text 去重。"""
+    if any(_TEST_FRAME.match(line) for line in block[1:]):
+        return []
+    head = block[0]
+    m = re.search(r'"(res://[^"]+)"', head)
+    if m is None:
+        for line in block[1:]:
+            if _AT_LOCATION.match(line):
+                m = re.search(r"\((res://[^):]+)(?::\d+)?\)", line)
+                break
+    entry = _gut_diag("error", head, source="godot",
+                      script=m.group(1) if m else None)
+    if entry["text"] in seen:
+        return []
+    seen.add(entry["text"])
+    out = [entry]
+    for line in block[1:]:
+        if _AT_LOCATION.match(line):
+            out.append(_gut_diag("error", line, source="godot"))
+    return out

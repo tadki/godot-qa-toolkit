@@ -94,7 +94,7 @@ def test_reconciliation_failed_reason():
     assert reason == "reconciliation_failed"
 
 
-def test_gate_message_carries_reason_and_evidence():
+def test_gate_message_points_to_draft_channel():
     """map 构建拒绝时细分原因 + 证据摘要一并带出（truth_select 侧）。
 
     SEE-1667 §SPEC-016(4)（复核第五批目标2）：钉改驱动**生产调用点**——
@@ -133,15 +133,16 @@ def test_gate_message_carries_reason_and_evidence():
     assert "new_failures" in msg
     assert "new_pairs=['a.gd::t1']" in msg
     assert "baseline_absorbed=3" in msg
-    assert "--intolerant-tests" in msg  # 声明草稿仍在（融合不回退）
-    # 恰一份文档形态草稿（declaration draft 字样在草稿标签+选项 (a) 各
-    # 出现一次属同一份；以 name 行计数为准）
-    assert msg.count('"name": "t1"') == 1
-    assert '"coverage_limitations": []' in msg
-    assert "(a) confirm intolerance" in msg
+    assert "--intolerant-tests" in msg  # 处置选项仍在
+    # SEE-1717 M-1/R-2 改钉：草稿不再内联消息——走证据文件
+    # （`.qa-cache/gqt-intolerance-draft.json`，由续新包装层落盘），
+    # 消息精简为「不在内联 + 构造入口」指引。
+    assert '"name": "t1"' not in msg
+    assert "declaration draft: not inlined" in msg
+    assert "intolerance_declaration_draft" in msg
 
 
-def test_generate_path_annex_carries_exactly_one_draft(tmp_path,
+def test_generate_path_persists_draft_file(tmp_path,
                                                        monkeypatch):
     """全量建图路径：替身 run_measurement 返回带 new_pairs 的 invalid
     报告 → `_ensure_generate` 抛错且中断消息恰一份文档形态草稿。"""
@@ -200,9 +201,16 @@ def test_generate_path_annex_carries_exactly_one_draft(tmp_path,
                             rebuild_reason=None, t0=0.0)
     msg = str(ei.value)
     assert "generated mapping has invalid arms" in msg
-    assert msg.count('"name": "t1"') == 1  # 恰一份文档形态草稿
-    assert '"coverage_limitations": []' in msg
-    assert "(a) confirm intolerance" in msg
+    # SEE-1717 M-1/R-2 改钉：全量建图路径的可保存草稿 = 证据文件
+    # （`.qa-cache/gqt-intolerance-draft.json`，arms 报告的 list 形也
+    # 归一提取），消息不再内联 JSON。
+    assert '"name": "t1"' not in msg
+    draft_file = root / ".qa-cache" / "gqt-intolerance-draft.json"
+    assert draft_file.is_file(), "可保存草稿落盘"
+    draft = json.loads(draft_file.read_text(encoding="utf-8"))
+    assert [t["name"] for t in draft["tests"]] == ["t1"]
+    assert draft["coverage_limitations"] == []
+    assert "declaration draft" in msg
 
 
 def test_stage_keys_carry_prepare_phases():

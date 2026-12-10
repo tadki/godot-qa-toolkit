@@ -143,7 +143,10 @@ class TestDiffDefaultOn:
                                   tests_glob=_materialize_selection(proj, ["test_a.gd"]), mutate_all=True)
         # --mutate-all：全部位点重跑（executed == retry_total == 3）
         assert r2["summary"]["executed"] == 3
-        assert "resumed" not in r2["summary"]
+        # SEE-1717 §SPEC-014：mutate-all 也评估差分 → 复用键恒在场
+        # （零复用 = resumed 0 / diff_skipped 空列），语义未变。
+        assert r2["summary"]["resumed"] == 0
+        assert r2["summary"]["diff_skipped"] == []
         assert calls2["n"] == 4  # baseline + 3
 
     def test_diff_skipped_lists_ids(self, tmp_path, monkeypatch):

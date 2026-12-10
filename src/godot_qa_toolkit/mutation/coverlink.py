@@ -213,8 +213,45 @@ def _projection_toolchain_drift(root: Path, doc: dict) -> "str | None":
             f"computed {str(computed)[:12]})")
 
 
+def projection_map_fingerprints(root, doc: dict,
+                                tests_face: "dict | None" = None) -> dict:
+    """SEE-1717 §SPEC-023 S-10：地图级指纹一次算齐，逐文件投影复用。
+
+    含三族地图级摘要（S-10 点名的「地图内容 / 执行证据 / 测试面」）：
+    - 地图内容面：schema、recipe pristine 存量、report_recipe_hash 现算
+      对照（工具链漂移原因）；
+    - 执行证据面：arms_state 有效性；
+    - 测试面：stored vs now 摘要；
+    外加裸名→目录索引（归属一致性校验输入）。
+    逐文件段（目标 sha 对账、instrumentable 面）仍逐文件计算。
+    """
+    from .truth_select import arms_valid
+
+    root_p = Path(root)
+    face_now = tests_face if tests_face is not None else current_tests_face(
+        str(root))
+    return {
+        "schema_version": doc.get("schema_version"),
+        "arms_valid": bool(arms_valid(doc.get("arms_state") or {})),
+        "recipe_pristine_stored": doc.get("recipe_hash_pristine"),
+        "toolchain_drift_reason": _projection_toolchain_drift(root_p, doc),
+        "tests_face_digest_stored": tests_face_digest(
+            doc.get("tests_face") or {}),
+        "tests_face_digest_now": tests_face_digest(face_now or {}),
+        "face_dirs": _projection_face_dirs(doc),
+    }
+
+
+def map_fp_for_doc(project_root: str, doc: dict,
+                   tests_face: "dict | None" = None) -> dict:
+    """SEE-1717 S-10：doc-only 形态的地图级指纹（单次装载点调用）。
+    root 仅用于 now 面回退现算（tests_face 在场时不触树）。"""
+    return projection_map_fingerprints(Path(project_root), doc, tests_face)
+
+
 def _projection_reject_recipe(root: Path, doc: dict, rel: str,
-                              current_recipe_pristine: "str | None"
+                              current_recipe_pristine: "str | None",
+                              map_fp: "dict | None" = None
                               ) -> "str | None":
     """投影前置校验链的 recipe 段（目标文件 sha / pristine / 工具链面）。
     任一失配返回拒绝原因；通过返回 None。"""
@@ -227,38 +264,46 @@ def _projection_reject_recipe(root: Path, doc: dict, rel: str,
                 "(target changed since measurement)")
     if not current_recipe_pristine:
         return "current recipe hash unavailable"
-    if doc.get("recipe_hash_pristine") != current_recipe_pristine:
+    stored_pristine = (map_fp.get("recipe_pristine_stored")
+                       if map_fp is not None
+                       else doc.get("recipe_hash_pristine"))
+    if stored_pristine != current_recipe_pristine:
         return "attribution map recipe drift"
     # C3-R23（R1）：工具链面与新鲜度入口同口径——漂移即拒绝投影
-    # （消费侧回退不过滤，宁多跑不假过滤）。
+    # （消费侧回退不过滤，宁多跑不假过滤）。S-10：地图级现算摘要取自
+    # 一次算齐的 map_fp（逐文件查询不复算整图指纹）。
+    if map_fp is not None:
+        return map_fp.get("toolchain_drift_reason")
     return _projection_toolchain_drift(root, doc)
 
 
 def _projection_map_reject(
         root: Path, doc: dict, rel: str,
         current_recipe_pristine: "str | None",
-        tests_face: "dict | None") -> "str | None":
+        tests_face: "dict | None",
+        map_fp: "dict | None" = None) -> "str | None":
     """行事实投影的前置校验链（写侧，逐项顺序与原因文案保持稳定）：
     map schema / 臂有效性 / 目标文件 sha / recipe pristine / 工具链面 /
     测试面摘要 / 探针面。任一失配返回拒绝原因——消费侧回退不过滤；
-    通过返回 None。"""
+    通过返回 None。S-10：map_fp 在场时地图级三族摘要直接用一次装载时
+    算齐的缓存值（逐文件查询不再复算整图摘要），逐文件 sha 仍逐文件。"""
     from ..measurement.attribution import ATTRIBUTION_SCHEMA
     from .truth_select import arms_valid
 
+    if map_fp is None:
+        map_fp = projection_map_fingerprints(root, doc, tests_face)
     if doc.get("schema_version") != ATTRIBUTION_SCHEMA:
         return (f"attribution map schema "
                 f"{doc.get('schema_version')!r} != "
                 f"{ATTRIBUTION_SCHEMA!r}")
-    if not arms_valid(doc.get("arms_state") or {}):
+    if not map_fp["arms_valid"]:
         return "attribution map arms invalid"
     recipe_reason = _projection_reject_recipe(root, doc, rel,
-                                              current_recipe_pristine)
+                                              current_recipe_pristine,
+                                              map_fp=map_fp)
     if recipe_reason is not None:
         return recipe_reason
-    face_now = tests_face if tests_face is not None else current_tests_face(
-        str(root))
-    if tests_face_digest(doc.get("tests_face") or {}) != tests_face_digest(
-            face_now):
+    if map_fp["tests_face_digest_stored"] != map_fp["tests_face_digest_now"]:
         return "tests face drift since measurement"
     instrumentable = (doc.get("instrumentable_lines") or {}).get(rel)
     if not isinstance(instrumentable, list) or not instrumentable:
@@ -336,16 +381,24 @@ def project_coverage_from_map(
         project_root: str, doc: dict, target_file: str, scripts, tests_glob,
         binary_kind=None, identity: dict | None = None,
         current_recipe_pristine: str | None = None,
-        tests_face: "dict[str, str] | None" = None) -> "tuple[set[int] | None, str | None]":
+        tests_face: "dict[str, str] | None" = None,
+        map_fp: "dict | None" = None,
+        write_cache: bool = True) -> "tuple[set[int] | None, str | None]":
     """新鲜行级映射 → 目标文件投影覆盖行集（A05；消费面 = mutation prefilter）。
 
     覆盖行 = 选中测试身份行事实的并集；行集来自同一轮插桩的行事实，
     零第二次插桩、零 GUT 轮次。任一前置不满足 → (None, 原因)——消费侧
-    一律回退不过滤（宁多跑不假过滤）。"""
+    一律回退不过滤（宁多跑不假过滤）。
+    SEE-1717 S-10：`map_fp`（`projection_map_fingerprints` 一次算齐的
+    地图级指纹）在场时逐文件查询复用之——整图摘要不在逐文件查询里
+    复算；缺席时按原路径现算（行为不变）。
+    SEE-1717 §SPEC-023（D-013）：`write_cache=False` 只投影不落覆盖缓存
+    （`measure risk` 的车道：缓存对它无用、条目还会与 mutation 预筛的
+    身份包互相覆盖）；默认 True，mutation 预筛行为不变。"""
     root = Path(project_root).resolve()
     rel = project_relative(str(root), str(Path(target_file).resolve()))
     reason = _projection_map_reject(root, doc, rel, current_recipe_pristine,
-                                    tests_face)
+                                    tests_face, map_fp=map_fp)
     if reason is not None:
         return None, reason
     instrumentable = (doc.get("instrumentable_lines") or {}).get(rel)
@@ -362,7 +415,9 @@ def project_coverage_from_map(
             "line facts identity mismatch: selection scripts must be full "
             f"res:// paths, got {bare_sel} — full res:// script identity "
             "required (ambiguous attribution)")
-    _match = _projection_matcher(script_set, _projection_face_dirs(doc))
+    face_dirs = (map_fp.get("face_dirs") if isinstance(map_fp, dict)
+                 else None) or _projection_face_dirs(doc)
+    _match = _projection_matcher(script_set, face_dirs)
     covered, ambiguity = _projection_covered(arm, rel, _match)
     if ambiguity is not None:
         return None, (
@@ -370,17 +425,34 @@ def project_coverage_from_map(
             "script identity required (ambiguous attribution)")
     inst_set = {int(l) for l in instrumentable}
     covered &= inst_set
+    if not write_cache:
+        # S-11（§SPEC-023）：measure risk 车道不写缓存——绑定包的整图规范
+        # 摘要（map_content / execution_evidence）与图大小成正比，逐文件
+        # 路径零计算。拒绝门在上面的 _projection_map_reject /
+        # _projection_reject_recipe 已判完，绑定包的 None 门只服务写缓存
+        # 路径（mutation 预筛 / measure coverage 投影，默认 True）。
+        return covered, None
     binding = _projection_binding(doc, rel)
     if binding is None:
         return None, "attribution map lacks line-primary bindings"
+    _projection_cache_write(covered, inst_set, root, str(root / rel),
+                            tests_glob, binary_kind, identity, binding)
+    return covered, None
+
+
+def _projection_cache_write(covered: set, inst_set: set,
+                            root: Path, target: str, tests_glob: str | None,
+                            binary_kind, identity, binding) -> None:
+    """§SPEC-023（D-012）：覆盖缓存条目落盘——只有 write_cache=True
+    （mutation 预筛 / measure coverage 投影）到达；绑定包已由调用方算好
+    并过 None 门。"""
     covered_pct = (100.0 * len(covered) / len(inst_set)
                    if inst_set else 100.0)
-    save_coverage(covered, len(inst_set), str(root), str(root / rel),
+    save_coverage(covered, len(inst_set), str(root), target,
                   tests_glob, binary_kind=binary_kind,
                   coverage_percent=round(covered_pct, 2),
                   instrumentable_lines=inst_set, identity=identity,
                   projection=binding)
-    return covered, None
 
 def _projection_cache_basic_reject(
         raw: dict, project_root: str, file_path: str, tests_glob: str,

@@ -374,6 +374,7 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                 ((result.evidence or {}).get("test_counts") or {})
                 .get("pending")),
         }
+        _attach_gut_diagnostics(record, result, channel=ch)
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
                  "kind": "process" if ch == "cold" else "session",
@@ -391,6 +392,26 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                  "kind": "process" if cold else "session", "error": code}
         return record, spawn, [{"shard": index, "reason": code,
                                 "detail": str(exc)}]
+
+
+def _attach_gut_diagnostics(record: dict, result, channel: str = "cold"
+                            ) -> None:
+    """§SPEC-027（Owner 终裁只传 error 级）：诊断原样透传——GUT 自己的
+    ``[ERROR]:`` 行 source=GUT，Godot 引擎 error 行 source=godot，级别
+    恒 error；``[WARNING]``/``[INFO]`` 低于 error 不传；gqt 不改级别。
+    常驻通道（``channel="resident"``）的腿日志是合流面（stderr 恒空），
+    引擎 error 块从 stdout 提取，条目集合与冷通道形态一致。``ok`` 与
+    退出码跟 GUT 走（装载失败 GUT 9.6 冷通道不中断、rc=0，故不变）。
+    壳侧失败（分片/槽位/拉起/超时/聚合）不进此处，由 failures[] 的 gqt
+    具名 reason 承载，两类可区分。无诊断零键增量。"""
+    from .gutexec.parse import extract_gut_diagnostics
+
+    diags = extract_gut_diagnostics(
+        getattr(result, "stdout", "") or "",
+        getattr(result, "stderr", "") or "",
+        engine_blocks_from_stdout=(channel == "resident"))
+    if diags:
+        record["gut_diagnostics"] = diags
 
 
 def _failed_pairs(result) -> tuple[list[tuple], set[str]]:
@@ -418,7 +439,9 @@ def _pair_entries(index: int, pairs: list[tuple],
 
 def _failed_shard_entries(index: int, result) -> list[dict]:
     """failed 片 → failures[] 条目：具体脚本归属 + Run Summary 通配归属
-    （D2 去重）；无任何归属时回退为具名 ``tests_failed`` 条目。"""
+    （D2 去重）；无任何归属时回退为具名 ``tests_failed`` 条目。
+    SEE-1717 §SPEC-015（GQT-001）：逐条附有界 detail（断言消息 + 引擎
+    错误片段）——detail 按测试名归属，无明细的条目零键增量。"""
     pairs, concrete = _failed_pairs(result)
     out, seen = _pair_entries(index, pairs, concrete)
     for name in result.failing_tests or []:
@@ -427,6 +450,14 @@ def _failed_shard_entries(index: int, result) -> list[dict]:
             seen.add(name)
     if not out:
         out.append({"shard": index, "reason": "tests_failed"})
+    from .gutexec.parse import extract_failure_details
+    details = extract_failure_details(getattr(result, "stdout", "") or "",
+                                      getattr(result, "stderr", "") or "")
+    for entry in out:
+        name = entry.get("test")
+        d = details.get(name) if name else None
+        if d:
+            entry["detail"] = d
     return out
 
 
@@ -564,8 +595,8 @@ def _run_summary(args: argparse.Namespace, face: str,
                  shards: list[dict], records: list[dict],
                  spawns: list[dict]) -> dict:
     """统一信封的 summary：selection / plan / concurrency / totals /
-    shards / spawns。"""
-    return {
+    shards / spawns（+ §SPEC-027：GUT 诊断拍平透传，无诊断零键增量）。"""
+    summary = {
         "selection": {
             "face": face,
             "tests": [res for res, _ in entries],
@@ -585,6 +616,13 @@ def _run_summary(args: argparse.Namespace, face: str,
         "shards": records,
         "spawns": spawns,
     }
+    gut_diags = []
+    for record in records:
+        for diag in record.get("gut_diagnostics") or []:
+            gut_diags.append({"shard": record["shard"], **diag})
+    if gut_diags:
+        summary["gut_diagnostics"] = gut_diags
+    return summary
 
 
 def cmd_gut_run(args: argparse.Namespace) -> int:

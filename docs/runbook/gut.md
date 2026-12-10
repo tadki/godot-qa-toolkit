@@ -31,7 +31,7 @@ PYTHONPATH="$PWD/src" python3 -m godot_qa_toolkit.cli gut run --project-root .
 
 ## 信封与退出码
 
-stdout 恰好一个 JSON，`tool` 恒 `gut.run`，四键 `{tool, ok, summary, failures}`。`summary` 键：`selection` / `plan` / `concurrency` / `totals` / `shards` / `spawns`（逐键含义见 contract §4.6）。
+stdout 恰好一个 JSON，`tool` 恒 `gut.run`，四键 `{tool, ok, summary, failures}`。`summary` 键：`selection` / `plan` / `concurrency` / `totals` / `shards` / `spawns`，有 error 级诊断时另带 `gut_diagnostics`（逐键含义见 contract §4.6）。
 
 | exit | 含义 | 触发 |
 |---|---|---|
@@ -39,7 +39,19 @@ stdout 恰好一个 JSON，`tool` 恒 `gut.run`，四键 `{tool, ok, summary, fa
 | `1` | 判定失败（`ok=false`，stdout 有 JSON） | 任一测试失败 / 超时 / 拉起失败 / 零测试片（`not_run`）/ 等槽超限（`gate_wait_timeout`，引擎未拉起）/ 空选面 / 选面非法或越界 / 引擎或 GUT 或项目根不可用 / 被 SIGINT 中断 |
 | `2` | 用法错（stdout 无 JSON） | `--jobs < 1`、`gqt gut` 不带子命令、缺 `--project-root`、未知旗标 |
 
-每片的状态与原因码在 `summary.shards[].status` / `.reason` 逐片披露；失败明细在 `failures[]`，逐条带片号。
+每片的状态与原因码在 `summary.shards[].status` / `.reason` 逐片披露；失败明细在 `failures[]`，逐条带片号。测试失败的条目是 `{shard, script, test, detail?}`：`detail` 为有界 400 字的失败明细（`[Failed]:` 断言消息、`at line N`、`Unexpected Errors` 的引擎续行、归属到该测试的引擎 `ERROR:` 首行），没有明细的条目不带该键。
+
+## 诊断透传（error 级）与装载失败
+
+`gqt gut run` 把 **error 级**的诊断原样透传到 `gut_diagnostics`：片级 `summary.shards[].gut_diagnostics[]` 与拍平的 `summary.gut_diagnostics[]`（每条多一个 `shard` 号）两处同形，每条 `{source, level: "error", text, script?}`。没有诊断时两处键都缺席。
+
+- **来源**：GUT 自己的 `[ERROR]:` 行 → `source=GUT`；Godot 引擎的 error 行（`ERROR:` / `SCRIPT ERROR:` / `USER ERROR:` / `USER SCRIPT ERROR:`）及其紧随的 `at: … (res://…:行号)` 位置行 → `source=godot`。级别恒为 `error`，gqt 不改级别、不擅自中断——`ok` 与退出码跟着 GUT 走。
+- **不透传的**：GUT 的 `[WARNING]:` / `[INFO]:` 等低于 error 的行；测试结果类的行（`Failed` 等，走 `failures[]`）；GDScript backtrace 的帧行（只留错误原文与位置行）。单行截 400 字；同一片内同一文本只出一条（拍平的 `summary.gut_diagnostics[]` 按片保留，不做跨片去重）。
+- **归属规则**：backtrace 帧落在 `res://tests/` 下且函数名以 `test` 开头的引擎 error 块不重复列——测试因此失败的，失败片段已在 `failures[].detail`；测试通过的是被断言为预期的 `push_error`。帧在测试文件里但函数名不以 `test` 开头（装载期 `_init` / `_static_init` / helper），或归属不到任何测试的，必须透传。
+- **两种通道下的装载失败**（例如测试脚本有语法错误）：GUT 自己只打一行 `[WARNING]: Ignoring script …` 就跳过该脚本，不中断、rc=0。这条 warning 不透传；原因（`SCRIPT ERROR: Parse Error: …` 与位置行、`ERROR: Failed to load script …`）在 Godot 的 error 行里，两种通道下都经 `gut_diagnostics` 透传——冷通道取自 stderr，常驻通道取自合流的腿日志（常驻片的 stderr 恒为空）。
+  - **冷通道**（只有一个分片且冷通道可表达该选面，如 `--jobs 1`，或选面本身只成一片）：顺着 GUT，`ok=true`、exit 0；该脚本没有被执行，`executed_scripts` 里没有它。
+  - **常驻通道**（两片及以上，或单片但冷通道表达不了的选面）：装载不了的脚本在宿主预检即被拒片，`ok=false`、exit 1；该片 `status=timeout`、`reason=timeout` 而 `elapsed_s≈0`（立即结束，不是等满超时），`failures[]` 带该片条目，`detail` 尾部含 `GQT_DIRECT_SCRIPTS_FAIL path=<脚本>`。
+- **壳侧失败不进这个键**：分片、槽位等待、引擎拉起、gqt 超时、聚合的失败由 gqt 自己的具名原因走 `failures[]`，两类在输出里可区分。
 
 ## 执行模块接口（`gutexec`）
 
@@ -83,5 +95,6 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658
 1. **选面判据不读 `suffix`**：脚本枚举只读 `.gutconfig.json` 的 `dirs` / `prefix` / `include_subdirs` 与 `tests.exclude`（与既有 `measurement.classify` 判据一致），文件名后缀不是判据；full 面恒递归。枚举与引擎实际收集的等价性由真机对拍背书，不靠判据单方面断言。
 2. **KOL 全脸不是单进程车道**：KingOfLikes 的全脸混了 e2e / performance 等不按单进程设计的车道，不适合直接作 `gut run` 的默认对拍面；对拍锚点取 **unit 面**。要跑全脸须自己确认车道形态。
 3. **`executed_scripts` 把 GUT 标 `Risky` 的脚本算作已执行**：`executed_scripts` 是「引擎实际执行的脚本」的权威源，按 GUT 运行流里的脚本头集解析；GUT 标 `[Risky]` 的脚本同样计入（口径说明，与对拍同口径）。
+4. **超时片只留很窄的一截输出**（已知限制）：真实超时（等满 `--timeout`）的片，`summary.shards[]` 记录不带任何捕获输出；`failures[]` 里该片条目的 `detail` 只是捕获 tail 的末 400 字。冷通道的 tail 是「运行流 + `--- gqt: stderr ---` + stderr」，常驻片是合流的腿日志；stderr 非空时这 400 字往往只剩 stderr 末尾（例如此前一条引擎错误的 backtrace 帧行），运行流里非 error 级的进度行——哪个测试在挂——因此看不到。超时前打印的 error 级行仍经 `gut_diagnostics` 透传（有则有）。要定位挂死，按该片的脚本在本地复现（隔离 HOME，沿用或放宽 `--timeout`）。
 
 其他已登记观测：常驻超时片的 `elapsed_s=0.0`（超时腿耗时未如实回填），只观测、不修。

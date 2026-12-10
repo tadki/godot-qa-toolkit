@@ -331,7 +331,12 @@ def run_suite(project_root: str | Path, feature_key: str,
         "failures": [],
     }
     if r.returncode != 0:
-        result["failures"] = _attribute_failures(output, manifest, r.returncode)
+        # SEE-1717 §SPEC-015：引擎 stderr 并入明细面（backtrace 归属测试名）。
+        r_err = getattr(r, "stderr", "") or ""
+        if isinstance(r_err, bytes):
+            r_err = r_err.decode("utf-8", errors="replace")
+        result["failures"] = _attribute_failures(output, manifest,
+                                                 r.returncode, r_err)
     return result
 
 
@@ -378,7 +383,8 @@ def _count_executed_tests(gut_output: str) -> int:
     return len(seen)
 
 
-def _attribute_failures(output: str, manifest: dict, returncode: int) -> list[dict]:
+def _attribute_failures(output: str, manifest: dict, returncode: int,
+                        engine_stderr: str = "") -> list[dict]:
     """归因回译：失败测试名经 manifest 对回 scenario；无归因显式披露。
 
     §SPEC-1426-25（F3 修正）：GUT 输出里 unchanged slot / harness 冒烟
@@ -390,7 +396,7 @@ def _attribute_failures(output: str, manifest: dict, returncode: int) -> list[di
     failures: list[dict] = []
     failing = _parse_failing_tests(output)
     by_test = {a["test_name"]: a for a in manifest["attribution"]}
-    detail_by_test = _failure_details(output)
+    detail_by_test = _failure_details(output, engine_stderr)
     for t in sorted(failing):
         attr = by_test.get(t)
         detail = detail_by_test.get(t)
@@ -424,8 +430,13 @@ def _attribute_failures(output: str, manifest: dict, returncode: int) -> list[di
 _FAILED_MSG_RE = re.compile(r"(?m)^\s*\[Failed\]:\s+(.+)$")
 
 
-def _failure_details(gut_output: str) -> dict[str, str]:
-    """失败测试名 → 首条 [Failed] 断言消息（归因回译的明细面）。"""
+def _failure_details(gut_output: str, engine_stderr: str = "") -> dict[str, str]:
+    """失败测试名 → 首条 [Failed] 断言消息（归因回译的明细面）。
+
+    SEE-1717 §SPEC-015（GQT-001）：Refacty 上报的「detail 只有
+    Unexpected Errors:」形态在此补全——`Unexpected Errors` 的引擎续行
+    （`[N] <engine…>`）与 backtrace 归属的引擎 `ERROR:` 首行并入 detail
+    （有界）；reason 仍取首条断言消息（语义不变）。"""
     details: dict[str, str] = {}
     current: str | None = None
     for raw in gut_output.splitlines():
@@ -437,4 +448,10 @@ def _failure_details(gut_output: str) -> dict[str, str]:
         fm = _FAILED_MSG_RE.match(line)
         if fm and current and current not in details:
             details[current] = fm.group(1).strip()
+    if engine_stderr:
+        from ..gutexec.parse import extract_failure_details
+        full = extract_failure_details(gut_output, engine_stderr)
+        for name, d in full.items():
+            if name in details:
+                details[name] = f"{details[name]} || engine: {d}"
     return details

@@ -516,15 +516,60 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
         return out
 
     monkeypatch.setattr(
-        "godot_qa_toolkit.coverage.runner.run_coverage", fake_run_coverage
+        "godot_qa_toolkit.coverage.runner.run_coverage",
+        fake_run_coverage
     )
+    # SEE-1717 §SPEC-023 改钉：动态面默认单次装载闭包——不再逐文件
+    # （文件 × 测试面）各跑一轮 run_coverage（基点三连测）。投影缝打桩
+    # （与 see1605/单扫用例同一手法），行事实按全路径身份归属。
+    (root / ".qa-cache").mkdir(parents=True, exist_ok=True)
+    map_rows = {
+        "good.gd": {
+            "4": ["res://tests/unit/test_a.gd::t1"],
+            "5": ["res://tests/unit/test_a.gd::t1",
+                  "res://tests/integration/test_b.gd::t2"],
+            "7": ["res://tests/integration/test_b.gd::t2"],
+        },
+    }
+    (root / ".qa-cache" / "attribution-map.json").write_text(
+        json.dumps({
+            "schema_version": "test-attribution/7",
+            "arms_state": {
+                "gut_full": {"bundles": 1, "pairs": 3, "probes_fired": 3,
+                             "state": "valid"},
+                "gherkin": {"bundles": 1, "pairs": 1, "probes_fired": 1,
+                            "state": "valid"},
+            },
+            "arms": {
+                "gut_full": {"line_to_tests": map_rows},
+                "gherkin": {"test_to_lines": {
+                    "gherkin://features/g.feature::s1": {"good.gd": [7]}}},
+            },
+            "instrumentable_lines": {"good.gd": [4, 5, 7]},
+        }), encoding="utf-8")
+    from godot_qa_toolkit.mutation import coverlink as cl_mod
+
+    def fake_projection(root, doc, target_file, scripts, tests_glob, **kw):
+        script_set = {s.split("::", 1)[0] for s in scripts}
+        covered = set()
+        for ln, tests in map_rows["good.gd"].items():
+            if any(t.split("::", 1)[0] in script_set for t in tests):
+                covered.add(int(ln))
+        return covered, None
+
+    monkeypatch.setattr(cl_mod, "project_coverage_from_map", fake_projection)
     report = shadow_mod.run_shadow_from_paths(
         paths=[good], project_root=str(root), skip_measure=False
     )
-    # core + full + one same-recipe re-run = exactly three GUT rounds per file
-    assert len(calls) == 3
+    # 单次装载：run_coverage 零调用；覆盖行集来自地图一次扫描。
+    assert calls == []
     assert report["performance"]["extra_gut_rounds"] == 0
     assert report["records"]
+    diag = report["coverage_diagnostic"][0]
+    assert diag["unit_covered_lines"] == 2, "unit 面交集过滤"
+    assert diag["gut_full_covered_lines"] == 3, "GUT 全量臂行集来自单次地图扫描"
+    assert diag["gherkin_covered_lines"] == 1, "gherkin 臂边入诊断组"
+    assert diag["union_covered_lines"] == 3, "并集行集来自单次地图扫描"
 
 
 @pytest.mark.skipif(not KOL_ROOT, reason="KOL_ROOT not set")
@@ -597,7 +642,7 @@ def test_evidence_bundle_consumed_for_records(monkeypatch):
     src_sha = hashlib.sha256(source.encode("utf-8")).hexdigest()
     captured = {}
 
-    def fake_measure(label, src, tests_glob):
+    def fake_measure(label, src, tests_glob, lane="core"):
         bundle = _bundle_for(src, hits=[4, 7, 8, 9], sha=src_sha)
         captured["bundle"] = bundle
         covered_lines = sorted(
@@ -618,7 +663,7 @@ def test_evidence_bundle_consumed_for_records(monkeypatch):
     by_name = {r["name"]: r for r in rows}
     assert by_name["one"]["covered"] == 1 and by_name["one"]["total"] == 1
     assert by_name["two"]["covered"] == 3 and by_name["two"]["total"] == 3
-    assert all(r["cov_source"] == "gut_full" for r in rows)
+    assert all(r["cov_source"] == "two_arm_union" for r in rows)
 
 
 def test_evidence_stale_sha_derives_stale_status():

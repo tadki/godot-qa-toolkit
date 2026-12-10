@@ -298,8 +298,15 @@ class TestS63EnsureMapEntry:
         assert doc["arms_state"]["gut_full"]["state"] == "valid", \
             "疑似插桩不耐受车道：臂保持 valid"
         err = capsys.readouterr().err
-        assert "--intolerant-tests" in err, "声明草稿 stderr 披露"
-        assert "test_font_row" in err, "车道声明草稿具名红对"
+        assert "--intolerant-tests" in err, "处置选项 stderr 披露"
+        # SEE-1717 M-1：草稿不再内联 stderr——走证据文件（自含忽略），
+        # stderr 一行指向文件；车道名单在草稿文件与 report 具名车道里。
+        assert "declaration draft written to" in err, "草稿走证据文件"
+        gut = doc["arms"]["gut_full"] if isinstance(
+            doc.get("arms"), dict) else {}
+        draft_file = project / ".qa-cache" / "gqt-intolerance-draft.json"
+        assert draft_file.is_file(), "具名红对在草稿文件里（结构化通道）"
+        assert "test_font_row" in draft_file.read_text(encoding="utf-8")
 
 
 def test_report_version_pinned():

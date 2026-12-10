@@ -13,6 +13,9 @@ import json
 from .reporting import SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP
 from .coverlink import coverage_prefilter_summary
 from .runner import DEFAULT_BASELINE_DIRTY_TRIGGER
+# SEE-1717 T-2：默认超时常量改从中性模块 mutation/constants.py 取（原为
+# 模块尾部自 runner 惰性导入规避环——环已由中性模块解除，尾部导入退役）。
+from .constants import DEFAULT_TIMEOUT_S
 
 
 def _x(name: str):
@@ -218,6 +221,8 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
                    jobs: int) -> dict:
     """按文件合并分片契约：计数求和、failures 拼接、kill_rate 重算。
 
+    常量来源：`DEFAULT_TIMEOUT_S`（中性模块 `mutation/constants.py`，T-2）。
+
     resumed（§SPEC-010）：各 chunk 的 resumed 求和进聚合 summary——resume
     语义下同文件多 chunk 各 skip 各的（分片不重叠），求和即该文件总跳过
     数，与单文件扁平路径口径一致。
@@ -225,6 +230,10 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
     passthrough_keys = _PASSTHROUGH_KEYS
     per_file: dict[str, dict] = {}
     resumed_present = any("resumed" in cr["summary"] for cr in chunk_results)
+    timeout_lowered = any(
+        isinstance(c.get("timeout_s"), int)
+        and c["timeout_s"] < DEFAULT_TIMEOUT_S
+        for c in chunks)
     for chunk, cr in zip(chunks, chunk_results):
         agg = per_file.setdefault(chunk["file"], _new_file_agg(chunk["file"]))
         _accumulate_chunk(agg, cr, passthrough_keys)
@@ -233,7 +242,8 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
             agg["total_sites"] = chunk.get("total_sites")
         if agg.get("attention") is None:
             agg["attention"] = chunk.get("attention")
-    results = [_file_summary(agg, passthrough_keys, resumed_present, jobs)
+    results = [_file_summary(agg, passthrough_keys, resumed_present, jobs,
+                             timeout_lowered=timeout_lowered)
                for agg in per_file.values()]
     # C3-R29（D7）：顶层 failures 跨文件同因去重（基线为跨文件共享面，
     # 多文件同批中止的 reason 逐字相同——重复条目零信息量）。
@@ -279,7 +289,8 @@ def _see1550_disclosures(agg: dict) -> dict:
 
 
 def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
-                  resumed_present: bool, jobs: int) -> dict:
+                  resumed_present: bool, jobs: int,
+                  timeout_lowered: bool = False) -> dict:
     """聚合态 → 单文件 result（summary 形态唯一出处，<800/复杂度纪律拆分）。
 
     返修（Atlas Code Review MEDIUM-1）：jobs 反映真实有效并发
@@ -313,6 +324,8 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         **({"resumed": agg["resumed"]} if resumed_present else {}),
         **({"killed_cert_omitted": agg["killed_cert_omitted"]}
            if agg["killed_cert_omitted"] else {}),
+        # SEE-1717 §SPEC-017：显式低超时标记（分片超时参数 <600 默认）。
+        **({"timeout_below_default": True} if timeout_lowered else {}),
         "stage_timings": {k: round(v, 3)
                           for k, v in sorted(agg["stage_timings"].items())},
         "rss_peak_mb": round(agg["rss_peak_mb"], 1),

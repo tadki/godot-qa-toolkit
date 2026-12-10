@@ -11,8 +11,8 @@ from godot_qa_toolkit.risk.shadow import _report_document
 KEYS = [
     "report", "version", "evidence_level", "diagnostic_only",
     "dynamic_cache", "metric", "metric_version", "unknown", "ranking",
-    "core_full", "noise", "gherkin_cost", "routing", "confidence",
-    "negatives", "files", "records",
+    "coverage_caliber", "coverage_diagnostic", "gherkin_cost", "routing",
+    "confidence", "negatives", "files", "records",
 ]
 
 
@@ -27,7 +27,7 @@ def test_report_document_contract():
     ]
     doc = _report_document(
         ranking=ranking, unknown=[{"file": "x", "reason": "stale"}],
-        core_full=[{"file": "a"}], noise=[{"file": "b"}],
+        coverage_diagnostic=[{"file": "a"}],
         negatives=[{"file": "neg"}], per_file=[{"file": "a"}],
         sample_files=2, negative_files=1)
 
@@ -61,7 +61,7 @@ def test_report_document_contract():
 
 
 def test_report_document_empty_ranking():
-    doc = _report_document(ranking=[], unknown=[], core_full=[], noise=[],
+    doc = _report_document(ranking=[], unknown=[], coverage_diagnostic=[],
                            negatives=[], per_file=[], sample_files=0,
                            negative_files=0)
     assert doc["unknown"]["share"] == 0.0

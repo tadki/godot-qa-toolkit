@@ -155,7 +155,10 @@ class ResidentSession:
             target_res="", mutant_sha256="", closure=[],
             tests_glob=sel.tests_glob,
             tests_scripts=list(sel.scripts) or None,
-            tests_recurse=sel.recurse)
+            tests_recurse=sel.recurse,
+            # SEE-1728 工作项 A：gut run 常驻请求预检剔片（宿主把装载不了
+            # 的脚本剔出执行清单，与冷通道同口径；mutation 腿不带此键）。
+            drop_unloadable=True)
         return self._project(leg, request)
 
     def close(self) -> None:
@@ -275,6 +278,7 @@ class ResidentSession:
             "timings": dict(leg.timings),
             "bail": leg.bail_info, "skip_red": leg.skip_red_info,
             "allow": leg.allow_info,
+            "scripts_dropped": list(leg.scripts_dropped),
             "dir_capped": leg.dir_capped,
             "dir_wait_ms": leg.dir_wait_ms,
             "test_counts": {

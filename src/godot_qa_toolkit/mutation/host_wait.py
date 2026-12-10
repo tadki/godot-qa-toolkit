@@ -43,6 +43,18 @@ def record_normal_run(key: str, elapsed_ms: int) -> None:
     dq.append(int(elapsed_ms))
 
 
+def discard_recent(key: str, n: int) -> None:
+    """§SPEC-019（K-R5）：毒 run（挂起过半且 ≥5）的耗时不采信——本轮
+    入窗的样本从窗口尾部丢弃（deque maxlen 自动挤掉最旧，不丢历史）。"""
+    if n <= 0:
+        return
+    dq = _HISTORY.get(key)
+    if not dq:
+        return
+    for _ in range(min(n, len(dq))):
+        dq.pop()
+
+
 def derive_wait_ms(key: str) -> "tuple[int, int] | None":
     """(推导上限, 样本数)；样本不足 → None（调用方沿用缺省）。"""
     dq = _HISTORY.get(key)
@@ -78,8 +90,21 @@ def resolve_for_face(key: str, explicit_ms: "int | None" = None,
     return DEFAULT_HOST_WAIT_MS, "default", 0
 
 
+def adopt_resolution(res: "dict | None") -> None:
+    """§SPEC-019（K-R4）：父进程采纳并行分片回传的解析结果（summary 面）。"""
+    global _LAST_RESOLUTION
+    if res:
+        _LAST_RESOLUTION = dict(res)
+
+
 def last_resolution() -> "dict | None":
     """最近一次解析结果（summary 披露面：来源与样本数）。"""
+    return _LAST_RESOLUTION
+
+
+def transfer_resolution() -> "dict | None":
+    """§SPEC-019（K-R4）：并行分片的解析结果随结果回传父进程的传输键
+    （与 _gut_diag_transfer 同模式；父层取首个非空落 summary）。"""
     return _LAST_RESOLUTION
 
 

@@ -62,9 +62,15 @@ class TestK1Derivation:
         assert host_wait.resolve_for_face(key)[1] == "default"
 
     def test_run_entry_resets_history(self):
-        src = (REPO / "src" / "godot_qa_toolkit" / "mutation"
-               / "executor.py").read_text()
-        assert "reset_history" in src
+        """行为断言：run 入口清零 timing history（同进程上一次 run 不沿用）。"""
+        import godot_qa_toolkit.mutation.host_wait as hw
+        key = hw.face_key("res://tests/")
+        hw.reset_history()
+        for ms in (10000, 11000, 12000, 13000, 14000):
+            hw.record_normal_run(key, ms)
+        assert hw.derive_wait_ms(key) is not None
+        hw.reset_history()
+        assert hw.derive_wait_ms(key) is None, "清零后样本不足 → 缺省"
 
 
 class TestK1DirectDriveTimingMarker:

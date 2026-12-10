@@ -228,6 +228,11 @@ def ownership_for(project_root: str, target_file: str):
             doc = _mc_view(project_root).doc
             owner = RuntimeOwnership(project_root, doc)
             owner.source = "runtime_mapping"
+            # SEE-1728 J-R1：报错面随图走（arms.gut_full.gut_errors，归一
+            # 化键集）——随图新鲜度一起校验；旧图无此键 = 不可得（变异
+            # 侧按判据 (c) 退回并披露，不默认基线无报错）。
+            arm = ((doc.get("arms") or {}).get("gut_full") or {})
+            owner.baseline_gut_error_keys = set(arm.get("gut_errors") or ())
             return owner
         print(f"ownership: no fresh runtime mapping for {target_file} "
               "(no kill certificate — conservative rerun)", file=sys.stderr)

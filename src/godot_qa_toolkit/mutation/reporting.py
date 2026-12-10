@@ -890,6 +890,14 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
         return _mutant_record(
             m, "run_error", f"worker beacon: disk hash mismatch for {tag}",
             src=src)
+    if getattr(leg, "timeout", False):
+        # §SPEC-020（K-3）：常驻腿的宿主不终止/腿级响应超时归 timeout 档
+        # （与冷通道 host_hung 同口径，不再落 run_error）。
+        return _mutant_record(
+            m, "timeout",
+            f"worker leg timed out after {m.kind} {m.original}→{m.mutated} "
+            f"— host wait exceeded (same tier as cold host_hung)",
+            src=src)
     if not leg.gut_ran:
         # §SPEC-021：宿主目录面上限到点的具名证据在场 → 与冷通道腿超时
         # 同档的 timeout verdict（原因含配置上限值）；apply_timeout_streaks

@@ -275,7 +275,7 @@ class TestIncrementMergeRerunFace:
         assert merge_gut_error_map(None, None) is None
 
 
-class TestK3NarrowG2:
+class TestJErrorFaceThreeState:
     """DEF-5（QA 第四轮，HIGH）：增量续新把报错面写成 null 的根因——
     `_run_increment_arm` 把 `gut_errors_records` 挂在 arm_map 上，但
     `_group_fresh_edges` 只拷 `_FWD_KEYS + _LINE_KEYS`，报错记录被丢弃，

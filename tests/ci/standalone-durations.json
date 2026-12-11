@@ -68,5 +68,6 @@
  "tests/unit/test_see1733_j_real_forms.py::test_increment_renewal_keeps_error_surface_as_dict": 13.3,
  "tests/unit/test_see1738_renewal_real_forms.py::test_increment_renewal_keeps_expected_error_entries": 11.0,
  "tests/unit/test_see1738_worker_leg_error_isolation.py::test_worker_leg_handled_error_does_not_leak": 27.4,
- "tests/unit/test_see1738_worker_leg_error_isolation.py::test_worker_leg_unhandled_error_does_not_leak": 28.2
+ "tests/unit/test_see1738_worker_leg_error_isolation.py::test_worker_leg_unhandled_error_does_not_leak": 28.2,
+ "tests/unit/test_see1738_worker_leg_error_isolation.py::test_cold_dir_selection_all_green_sites_survive": 27.0
 }

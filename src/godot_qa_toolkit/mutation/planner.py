@@ -18,7 +18,8 @@ from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
                          untouched_ranges)
 from .identity import certificate_valid
 from .reporting import (_dry_run_result, _mutant_record,
-                        killed_by_certificate_rows)
+                        killed_by_certificate_rows,
+                        reused_error_diff_killed_ids)
 from .resume2 import ResumeStoreV2
 from .stagetiming import StageClock
 
@@ -40,6 +41,10 @@ def reuse_disclosure_from_plan(plan) -> dict:
     }
     if omitted:
         out["killed_cert_omitted"] = omitted
+    # R-11 余量：无证书的复用击杀条目在输出里分得出是不是报错差集击杀。
+    ed_ids = reused_error_diff_killed_ids(plan.reused)
+    if ed_ids:
+        out["reused_error_diff_killed"] = ed_ids
     return out
 
 def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,

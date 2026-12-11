@@ -48,6 +48,26 @@ def killed_by_certificate_rows(reused) -> "tuple[list, int]":
     return certs, omitted
 
 
+def reused_error_diff_killed_ids(reused) -> list:
+    """R-11 余量：无证书的复用击杀条目里、来源是报错差集的 id 列表（排序）。
+
+    有证书的复用条目由 `killed_by_certificates` 行的 `killed_by_error_diff`
+    承载；无证书的击杀条目此前只剩 `killed_cert_omitted` 计数，输出里分
+    不出击杀来源——本键补齐这一半。零条 → 调用方零键增量；
+    `summary.error_diff_killed` 仍只计本轮新判（复用条目不进本轮
+    results）。"""
+    ids = []
+    for sid, entry in (reused or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("verdict") != "killed" \
+                or entry.get("killed_by") is not None:
+            continue
+        if entry.get("killed_by_error_diff"):
+            ids.append(sid)
+    return sorted(ids)
+
+
 def _setup_error_result(file: str, err) -> dict:
     return {
         "tool": "mutation",

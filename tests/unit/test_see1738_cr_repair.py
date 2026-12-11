@@ -291,3 +291,64 @@ class TestColdLegsBookkeeping:
                    for p in raw_b), [p[1]["reason"] for p in raw_b]
         assert not any(p[1].get("machine_issue_suspected") for p in raw_b), \
             "证据不足形态不是机器问题，不得带 machine_issue 标记"
+
+
+class TestR11CertlessReuseSource:
+    """R-11 余量：无证书的复用击杀条目在命令输出里分得出是不是报错差集
+    击杀（`summary.reused_error_diff_killed`）；有证书的由证书行承载；
+    `summary.error_diff_killed` 仍只计本轮新判。"""
+
+    def test_helper_filters_certless_error_diff_kills(self):
+        from godot_qa_toolkit.mutation.reporting import (
+            reused_error_diff_killed_ids)
+        reused = {
+            "cert_ed": {"verdict": "killed",
+                        "killed_by": [{"ownership_source":
+                                       "runtime_error_diff"}],
+                        "killed_by_error_diff": True},
+            "nocert_ed": {"verdict": "killed",
+                          "killed_by_error_diff": True},
+            "nocert_plain": {"verdict": "killed"},
+            "survivor_ed": {"verdict": "survived",
+                            "killed_by_error_diff": True},
+        }
+        assert reused_error_diff_killed_ids(reused) == ["nocert_ed"]
+
+    def test_zero_key_increment(self):
+        from godot_qa_toolkit.mutation.reporting import (
+            reused_error_diff_killed_ids)
+        assert reused_error_diff_killed_ids({}) == []
+        assert reused_error_diff_killed_ids(
+            {"s": {"verdict": "killed"}}) == []
+
+    def test_inject_reused_surfaces_certless_source(self):
+        from godot_qa_toolkit.mutation import executor
+        m = SimpleNamespace(stable_id="s1", file="src/x.gd", line=5,
+                            column=1, kind="ROR", operator="==",
+                            original="==", mutated="!=")
+        plan = SimpleNamespace(reused={
+            "s1": {"verdict": "killed", "killed_by_error_diff": True}})
+        r = {"summary": {"mutants": 0}, "failures": []}
+        executor._inject_reused(r, {"plan": plan, "mutants": [m], "src": ""})
+        assert r["summary"]["reused_error_diff_killed"] == ["s1"]
+        assert r["summary"]["killed_cert_omitted"] == 1
+        assert "error_diff_killed" not in r["summary"], (
+            "summary.error_diff_killed 只计本轮新判，复用不计")
+
+    def test_serial_presence_disclosure_includes_key(self):
+        from godot_qa_toolkit.mutation.runhelp import (
+            _reuse_presence_disclosure)
+        out = _reuse_presence_disclosure(
+            {"diff_skipped": ["s1"]},
+            {"s1": {"verdict": "killed", "killed_by_error_diff": True}})
+        assert out["reused_error_diff_killed"] == ["s1"]
+        assert out["killed_cert_omitted"] == 1
+
+    def test_planner_disclosure_includes_key(self):
+        from godot_qa_toolkit.mutation.planner import (
+            reuse_disclosure_from_plan)
+        plan = SimpleNamespace(reused={
+            "s1": {"verdict": "killed", "killed_by_error_diff": True}},
+            executed=[])
+        out = reuse_disclosure_from_plan(plan)
+        assert out["reused_error_diff_killed"] == ["s1"]

@@ -116,7 +116,9 @@ def _apply_env(monkeypatch, env: dict) -> None:
             monkeypatch.setenv(key, env[key])
 
 
-def _run_worker_mutation(root: Path, monkeypatch, tmp_path: Path) -> tuple:
+def _run_worker_mutation(root: Path, monkeypatch, tmp_path: Path,
+                         tests_glob: str = "res://tests/test_pricing.gd",
+                         cold: bool = False) -> tuple:
     env = _isolated_env(tmp_path)
     engine_import_project(root, godot_bin=env["GQT_GODOT_BIN"], env=env)
     _apply_env(monkeypatch, env)
@@ -127,14 +129,18 @@ def _run_worker_mutation(root: Path, monkeypatch, tmp_path: Path) -> tuple:
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     monkeypatch.delenv("GQT_MUTATION_WORKER", raising=False)
+    if cold:
+        # CR-H3 冷通道形态：显式关断 worker 路由。
+        monkeypatch.setenv("GQT_MUTATION_WORKER", "0")
     from godot_qa_toolkit.cli import main
     buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
+    err = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
         rc = main(["mutation", "src/pricing.gd",
                    "--project-root", str(root),
-                   "--tests", "res://tests/test_pricing.gd",
+                   "--tests", tests_glob,
                    "--jobs", "1", "--timeout", "120"])
-    return rc, json.loads(buf.getvalue())
+    return rc, json.loads(buf.getvalue()), err.getvalue()
 
 
 def _assert_only_covered_sites_killed(payload: dict) -> None:
@@ -162,7 +168,7 @@ def _assert_only_covered_sites_killed(payload: dict) -> None:
 def test_worker_leg_handled_error_does_not_leak(tmp_path, monkeypatch):
     """CR-H1：前面腿的（handled）报错不得算到后面位点的报错差集上。"""
     root = _make_project(tmp_path, TEST_HANDLED)
-    _rc, payload = _run_worker_mutation(root, monkeypatch, tmp_path)
+    _rc, payload, _err = _run_worker_mutation(root, monkeypatch, tmp_path)
     _assert_only_covered_sites_killed(payload)
 
 
@@ -170,5 +176,28 @@ def test_worker_leg_handled_error_does_not_leak(tmp_path, monkeypatch):
 def test_worker_leg_unhandled_error_does_not_leak(tmp_path, monkeypatch):
     """CR-H2：前面腿未处理的报错不得让后面腿的同一条测试再判失败。"""
     root = _make_project(tmp_path, TEST_UNHANDLED)
-    _rc, payload = _run_worker_mutation(root, monkeypatch, tmp_path)
+    _rc, payload, _err = _run_worker_mutation(root, monkeypatch, tmp_path)
     _assert_only_covered_sites_killed(payload)
+
+
+@pytest.mark.real_godot
+def test_cold_dir_selection_all_green_sites_survive(tmp_path, monkeypatch):
+    """CR-H3（冷通道、目录选面）：测试全过的腿不得因 ANSI 色码被当成
+    「没有运行流」判 run_error——GUT 的测试行带颜色前缀、全绿时只打
+    「N/N passed.」。修前读数（基点/`3915663`/`a597efb` 同）：测试全过的
+    腿全 `run_error: no GUT run stream evidence`（本夹具 7 条位点里 5 条
+    run_error、2 条报错腿被杀）；修后 L10 五条测试执行不到位点的位点如实
+    survived、只有 L5 两条报错腿被杀。"""
+    root = _make_project(tmp_path, TEST_UNHANDLED)
+    _rc, payload, _err = _run_worker_mutation(
+        root, monkeypatch, tmp_path, tests_glob="res://tests/", cold=True)
+    s = payload.get("summary") or {}
+    assert s.get("run_errors", 0) == 0, (
+        "测试确实跑过的腿不得判 run_error（证据门必须先剥 ANSI 再匹配）："
+        f"run_errors={s.get('run_errors')}")
+    assert s.get("killed") == 2 and s.get("survived") == 5, s
+    survs = [f for f in (payload.get("failures") or [])
+             if f.get("verdict") == "survived"]
+    assert len(survs) == 5, payload.get("failures")
+    assert all(int(f.get("line") or 0) == 10 for f in survs), \
+        f"存活的必须是 L10 位点：{[f.get('line') for f in survs]}"

@@ -111,6 +111,44 @@ def _str_list(resp: dict, key: str) -> list[str]:
     return [str(s) for s in (resp.get(key) or [])]
 
 
+def _leg_result_from_resp(leg: int, resp: dict) -> "WorkerLegResult":
+    """腿响应 → ``WorkerLegResult``（``_interpret`` 的构造面拆分，
+    radon 棘轮面；SEE-1738 tidy）。取值语义与拆分前逐位一致：``or``
+    归一与可选整数字段走同族原语；报错面三态（键缺席 = None 不可得，
+    不折成空集，§SPEC-018 J-R15）。"""
+    return WorkerLegResult(
+        leg=leg,
+        hash_ok=bool(resp.get("hash_ok")),
+        reload={str(k): int(v) for k, v in
+                (resp.get("reload") or {}).items()},
+        source_sha={str(k): str(v) for k, v in
+                    (resp.get("source_sha") or {}).items()},
+        autoload_in_closure=list(resp.get("autoload_in_closure") or []),
+        gut_ran=bool(resp.get("gut_ran")),
+        dir_capped=bool(resp.get("dir_capped")),
+        dir_wait_ms=(_int_or_none(resp.get("dir_wait_ms"))),
+        pass_count=int(resp.get("pass", 0)),
+        fail_count=int(resp.get("fail", 0)),
+        tests_ran=_int_or_none(resp.get("tests_ran")),
+        test_ran_count=_int_or_none(resp.get("test_ran_count")),
+        test_pass_count=_int_or_none(resp.get("test_pass_count")),
+        test_fail_count=_int_or_none(resp.get("test_fail_count")),
+        test_pending_count=_int_or_none(resp.get("test_pending_count")),
+        user_files=list(resp.get("user_files") or []),
+        connections=list(resp.get("connections") or []),
+        timings=dict(resp.get("timings") or {}),
+        bail_info=_bail_info_of(resp),
+        skip_red_info=_dict_or_none(resp, "skip_red"),
+        allow_info=_dict_or_none(resp, "allow"),
+        scripts_dropped=_str_list(resp, "scripts_dropped"),
+        # §SPEC-018（工作项 J）：腿响应的报错记录读回（宿主
+        # `resp["gut_errors"]`）——判定侧归一化差集用；键缺席 =
+        # None（不可得，J-R15 三态，不折成空集）。
+        gut_errors=(list(resp["gut_errors"])
+                    if resp.get("gut_errors") is not None else None),
+    )
+
+
 def _project_include_subdirs(project_root: str) -> bool:
     """项目 `.gutconfig.json#include_subdirs`（GUT 缺省配置面
     `res://.gutconfig.json`，见 gut_config.gd:20/36）。
@@ -573,37 +611,7 @@ class WorkerSession:
         return leg >= 0 and reload_rcs.get(self._target_res, 0) != 0
 
     def _interpret(self, leg: int, resp: dict) -> WorkerLegResult:
-        r = WorkerLegResult(
-            leg=leg,
-            hash_ok=bool(resp.get("hash_ok")),
-            reload={str(k): int(v) for k, v in
-                    (resp.get("reload") or {}).items()},
-            source_sha={str(k): str(v) for k, v in
-                        (resp.get("source_sha") or {}).items()},
-            autoload_in_closure=list(resp.get("autoload_in_closure") or []),
-            gut_ran=bool(resp.get("gut_ran")),
-            dir_capped=bool(resp.get("dir_capped")),
-            dir_wait_ms=(_int_or_none(resp.get("dir_wait_ms"))),
-            pass_count=int(resp.get("pass", 0)),
-            fail_count=int(resp.get("fail", 0)),
-            tests_ran=_int_or_none(resp.get("tests_ran")),
-            test_ran_count=_int_or_none(resp.get("test_ran_count")),
-            test_pass_count=_int_or_none(resp.get("test_pass_count")),
-            test_fail_count=_int_or_none(resp.get("test_fail_count")),
-            test_pending_count=_int_or_none(resp.get("test_pending_count")),
-            user_files=list(resp.get("user_files") or []),
-            connections=list(resp.get("connections") or []),
-            timings=dict(resp.get("timings") or {}),
-            bail_info=_bail_info_of(resp),
-            skip_red_info=_dict_or_none(resp, "skip_red"),
-            allow_info=_dict_or_none(resp, "allow"),
-            scripts_dropped=_str_list(resp, "scripts_dropped"),
-            # §SPEC-018（工作项 J）：腿响应的报错记录读回（宿主
-            # `resp["gut_errors"]`）——判定侧归一化差集用；键缺席 =
-            # None（不可得，J-R15 三态，不折成空集）。
-            gut_errors=(list(resp["gut_errors"])
-                        if resp.get("gut_errors") is not None else None),
-        )
+        r = _leg_result_from_resp(leg, resp)
         r.target_compile_invalid = self._target_compile_invalid(leg, r.reload)
         r.failing_tests = self._leg_failing_names(leg)
         r.failing_scripts = self._leg_failing_scripts(leg)

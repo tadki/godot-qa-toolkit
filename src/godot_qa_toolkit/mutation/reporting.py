@@ -890,16 +890,14 @@ def classify_worker_leg(m, leg, baseline_failures, baseline_dirty,
     return verdict
 
 
-def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
-                              ownership_fn, project_root, original_src,
-                              baseline_red_map=None) -> dict:
-    """worker 腿 → verdict（与冷通道同一 kill 语义：失败名差集 + 同档分类）。
+def _worker_leg_preconditions(m, leg, tag: str, src: str) -> "dict | None":
+    """worker 腿的前置失守分类（``_classify_worker_leg_impl`` 的早退面
+    拆分，radon 棘轮面；SEE-1738 tidy）——命中即返回具名记录（判定与
+    文案与拆分前逐位一致），未命中返回 None，调用方继续正常判定。
 
-    worker 腿的 L1/L4 beacon 失败 → run_error（数据不可信，绝不 killed/
-    survived）；killed 走与冷通道相同的 killer 证书签发面。D-DVP：目标
-    编译失败 → invalid_mutant（与冷通道 beacon-invalid 同档同语义）。"""
-    src = original_src
-    tag = f"{m.kind} {m.original}→{m.mutated}"
+    D-DVP：目标编译失败 → invalid_mutant（与冷通道 beacon-invalid 同档
+    同语义）；L1/L4 beacon 失败 → run_error（数据不可信，绝不 killed/
+    survived）。"""
     if getattr(leg, "target_compile_invalid", False):
         return _mutant_record(
             m, "invalid_mutant",
@@ -941,6 +939,22 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
             m, "run_error",
             f"no GUT run stream evidence for {tag} — worker leg "
             f"ran 0 tests (face glob matched no test scripts)", src=src)
+    return None
+
+
+def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
+                              ownership_fn, project_root, original_src,
+                              baseline_red_map=None) -> dict:
+    """worker 腿 → verdict（与冷通道同一 kill 语义：失败名差集 + 同档分类）。
+
+    worker 腿的 L1/L4 beacon 失败 → run_error（数据不可信，绝不 killed/
+    survived）；killed 走与冷通道相同的 killer 证书签发面。D-DVP：目标
+    编译失败 → invalid_mutant（与冷通道 beacon-invalid 同档同语义）。"""
+    src = original_src
+    tag = f"{m.kind} {m.original}→{m.mutated}"
+    early = _worker_leg_preconditions(m, leg, tag, src)
+    if early is not None:
+        return early
     # SEE-1631 §SPEC-027：baseline_skip 物理跳过生效（结构化证据
     # removed/marked>=1）且 fail_count==0（红测已被物理移除）→ survived
     # 具名跳过原因；无跳过证据时维持既有 fail_count==0 早退语义。

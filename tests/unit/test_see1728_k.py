@@ -413,6 +413,20 @@ class TestK1NarrowFixG1:
                    if v["verdict"] == "timeout"]
         assert all(machine), "大面积卡住不归因给变异体"
 
+    def test_poison_latch_stops_later_legs(self, monkeypatch):
+        """K-R5：毒 run 一经成立**即时生效**——即使收尾时挂起已不过半
+        （transient poison），毒后腿也不得入窗；只靠归档点收尾丢弃的
+        修前口径会把毒后腿样本留在窗口。"""
+        plans = ([("timeout", 0, 0, 21)] * 5
+                 + [("survived", 10000, 21, 21)] * 5)
+        _pairs, _calls = self._run_legs(monkeypatch, plans,
+                                        seed_ms=[10000, 10000, 10000])
+        window = list(host_wait._HISTORY.get(self._scripts_key(), []))
+        assert window == [10000, 10000, 10000], \
+            f"毒 run 成立后后续腿不得入窗（窗口只剩毒前样本）：{window}"
+        assert host_wait.derive_wait_ms(self._scripts_key()) is None, \
+            "毒后腿不入窗 → 窗口 3 条（<5）→ 缺省"
+
     def test_resident_request_derives_wait_ms(self, tmp_path, monkeypatch):
         """K-R11：常驻腿请求侧经产品组装的推导器（worker_channel 组装 →
         真实 `WorkerSession._leg_request`）——修前 NameError 被宽泛 except
@@ -506,8 +520,9 @@ class TestK1NarrowFixG1:
         assert out.get("_hw_transfer") == {"ms": 40000, "source": "derived",
                                            "samples": 5}, \
             f"子进程必须回传等待上限解析结果：{out.get('_hw_transfer')}"
-        # 父层采纳
-        host_wait.adopt_resolution(None)
+        # 父层采纳（先清掉子进程模拟留在本进程的解析态——reset_history
+        # 连 _LAST_RESOLUTION 一起清，采纳只能来自回传键）
+        host_wait.reset_history()
         chunk_results = [{"_hw_transfer": out["_hw_transfer"],
                           "_gut_diag_transfer": [], "summary": {}}]
         _merge_chunk_diagnostics(chunk_results)

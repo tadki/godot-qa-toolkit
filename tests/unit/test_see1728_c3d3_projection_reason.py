@@ -43,8 +43,11 @@ class TestSpec007ProjectionReasonVisible:
         from godot_qa_toolkit.risk.shadow import _coverage_caliber_block
 
         text = _coverage_caliber_block()["invalid_semantics"]
-        assert "union_invalid in records" not in text, (
-            "records 里没有 union_invalid 字样——文案必须与实际一致")
+        assert "union_invalid" not in text, (
+            "records 里没有 union_invalid 字样——文案必须与实际一致"
+            f"（不得出现任何 union_invalid 变体）：{text!r}")
+        assert "arm invalid or missing" in text, (
+            f"文案必须如实描述真实拒绝面（arm invalid）：{text!r}")
         assert "score_status" in text and "unknown.reasons" in text
 
 

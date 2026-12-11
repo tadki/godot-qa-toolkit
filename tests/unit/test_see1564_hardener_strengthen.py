@@ -549,7 +549,7 @@ def _run_legs(monkeypatch, mutants, boots, timings_out, legs=None):
     leg_it = iter(legs or [])
 
     def fake_session(slot_root, project_root, kind, godot_bin=None,
-                     leg_timeout_s=60):
+                     leg_timeout_s=60, **_kwargs):
         boot = boots[len(sessions)] if len(sessions) < len(boots) else 0.0
         s = _FakeSession(boot)
         try:

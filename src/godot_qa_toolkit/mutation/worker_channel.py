@@ -353,18 +353,27 @@ def _legs_harvest_boot(c: dict, s) -> None:
 
 
 def _record_leg_duration(c: dict, leg) -> None:
-    """§SPEC-019（K-1）：常驻腿正常跑完的耗时入 timing history（挂起腿
-    不采信——毒 run 样本不落库；计时披露面不阻断判定）。"""
+    """§SPEC-019（K-1/K-R2）：常驻腿正常跑完的耗时入 timing history。
+
+    入窗条件与冷直驱同门（K-R2，两通道同一口径）：kill-bail 早停的腿
+    只跑了部分选面（bail_info 的已跑数 != 总数），当样本会把 P90 拉低、
+    上限偏紧——不入窗；单块选面上早停的腿已跑数==总数，正确放行。
+    挂起腿不采信（毒 run 样本不落库）。"""
     if getattr(leg, "timeout", False) or not leg.gut_ran:
         return
+    bail = getattr(leg, "bail_info", None) or {}
+    if bail.get("scripts_run") is not None \
+            and bail.get("scripts_total") is not None \
+            and bail.get("scripts_run") != bail.get("scripts_total"):
+        return  # kill-bail 早停：未跑完整选面，不当样本（K-R2）
+    from .host_wait import face_key, record_normal_run
+    raw_ms = (getattr(leg, "timings", None) or {}).get("gut_ms", 0)
     try:
-        from .host_wait import face_key, record_normal_run
-        gut_ms = int((getattr(leg, "timings", None) or {}).get(
-            "gut_ms", 0) or 0)
-        if gut_ms:
-            record_normal_run(face_key(c.get("tests_glob")), gut_ms)
-    except Exception:  # noqa: BLE001 — 计时披露面不阻断判定
-        pass
+        gut_ms = int(raw_ms or 0)
+    except (TypeError, ValueError):
+        gut_ms = 0  # 宿主回报脏值：当零处理（不入窗），不阻断判定
+    if gut_ms:
+        record_normal_run(face_key(c.get("tests_glob")), gut_ms)
 
 
 def _legs_record(c: dict, m, verdict, elapsed_s=0.0) -> None:
@@ -386,9 +395,25 @@ def _legs_recast_cold(c: dict, start: int) -> None:
         c["record_fn"](m, verdict, elapsed)
 
 
+def _host_wait_resolver():
+    """§SPEC-019（K-1/K-R11）：常驻腿请求的等待上限推导器（mutation 层
+    组装、注入 WorkerSession——gutexec 不反向导入 mutation）。优先级与
+    冷直驱请求侧同一实现：显式参数（无）> env > 推导 > 缺省；env 未设
+    时不得报成 env。"""
+    from .host_wait import face_key, resolve_for_face
+    from ..gutexec.host_gd import host_wait_env_ms
+
+    def _resolve(tests_glob: str) -> int:
+        return resolve_for_face(face_key(tests_glob),
+                                env_ms=host_wait_env_ms())[0]
+
+    return _resolve
+
+
 def _legs_new_session(c: dict) -> "WorkerSession":
     return WorkerSession(c["slot"].root, c["slot"].project_root, c["kind"],
-                         godot_bin=None, leg_timeout_s=c["leg_timeout_s"])
+                         godot_bin=None, leg_timeout_s=c["leg_timeout_s"],
+                         host_wait_resolver=_host_wait_resolver())
 
 
 def _legs_recover_fatal(c: dict, seq, leg, m) -> tuple:

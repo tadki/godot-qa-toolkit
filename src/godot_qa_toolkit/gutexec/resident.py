@@ -207,13 +207,19 @@ class WorkerSession:
 
     def __init__(self, slot_root: str, project_root: str, kind: str,
                  godot_bin: str | None = None, leg_timeout_s: int = 600,
-                 env_extra: dict | None = None):
+                 env_extra: dict | None = None,
+                 host_wait_resolver: "object | None" = None):
         self.slot_root = str(slot_root)
         self.project_root = project_root
         self.kind = kind
         self.godot_bin = godot_bin
         self.leg_timeout_s = leg_timeout_s
         self.env_extra = dict(env_extra or {})
+        # §SPEC-019（K-1/K-R11）：脚本清单面的等待上限推导器，由上层
+        # （mutation.worker_channel）组装注入——gutexec 不反向导入
+        # mutation（导入红线）；未注入（gut run 等非 mutation 会话）=
+        # 沿用 `resolve_host_wait_ms()` 缺省通道。签名 `(tests_glob) -> ms`。
+        self._host_wait_resolver = host_wait_resolver
         self.state = _SessionState()
         self.dead = False
         self.dead_reason = ""
@@ -447,16 +453,13 @@ class WorkerSession:
             from .host_gd import resolve_bail_chunk, resolve_host_wait_ms
             req["bail_chunk"] = resolve_bail_chunk()
             # SEE-1615 §SPEC-HANG：宿主 chunk 等待上限（有界，默认 120s）
-            # §SPEC-019（K-1）：按选面推导等待上限（显式 > env > 推导 >
-            # 缺省；样本不足沿用 120 秒缺省）。
-            try:
-                from ..mutation.host_wait import (face_key,
-                                                  resolve_for_face)
-                req["host_wait_ms"] = resolve_for_face(
-                    face_key(tests_glob),
-                    env_ms=host_wait_env_ms())[0]
-            except Exception:  # noqa: BLE001 — 推导面不可用时沿用缺省
-                req["host_wait_ms"] = resolve_host_wait_ms()
+            # §SPEC-019（K-1/K-R11）：按选面推导等待上限（显式 > env > 推导
+            # > 缺省；样本不足沿用 120 秒缺省）。推导器由上层注入（K-R11：
+            # 原实现在本层引用未导入的名字，NameError 被宽泛 except 吞掉
+            # 后回落缺省且无报错——推导永远到不了）。
+            req["host_wait_ms"] = (self._host_wait_resolver(tests_glob)
+                                   if self._host_wait_resolver is not None
+                                   else resolve_host_wait_ms())
         # §SPEC-021：目录面上限与会话超时同源（--timeout / 自适应派生经
         # leg_timeout_s 下发，不新增旗标）；脚本清单面的 host_wait_ms 通道
         # 不动（宿主脚本面分支忽略本键）。

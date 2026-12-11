@@ -645,6 +645,12 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
     # settled（异常/零变异文件）按输入顺序并入 results——任何输入文件都留痕
     results = _order_results(files, results_merged, settled)
     _attach_chunk_selection(results, chunks)
+    # §SPEC-019（K-1/K-R4）：并行形态的等待上限来源/样本数落到单文件
+    # summary（与串行同面）——采纳子进程回传的解析结果后统一投影。
+    from .host_wait import last_resolution as _last_hw
+    _hw = _last_hw()
+    if _hw and results:
+        results[0].setdefault("summary", {})["host_wait"] = dict(_hw)
     envelope = {**merged, "ok": all(r["ok"] for r in results),
                 "results": results, "prewarm": prewarm_info}
     # SEE-1416 §SPEC-1416-3：多文件信封顶层 summary.attention——跨文件

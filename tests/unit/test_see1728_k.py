@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import types
 from pathlib import Path
@@ -15,6 +16,10 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 
 sys.path.insert(0, str(SRC))
+
+_K_FACE = "res://.gqt-attr-select/f1/"
+
+_K_SCRIPTS = [_K_FACE + "w%02d.gd" % i for i in range(21)]
 
 from godot_qa_toolkit.mutation import (  # noqa: E402
     host_wait, killbail, runner)
@@ -214,3 +219,224 @@ class TestK14ParallelPinnedReuse:
             print("KeyError:", e)
         assert ok, "并行复用注入不得抛 KeyError"
         assert r["summary"].get("timeout_pinned", 0) == 1
+
+
+class TestK1NarrowFixG1:
+    """①g 第一轮（K-R2/K-R4/K-R5/K-R11/K-R9-K1）：Leader 探针读数改成
+    具名行为用例，替身只在单腿层（`_run_single_mutant`）与腿记录
+    （SimpleNamespace）——循环、入窗、毒守卫、归档走产品代码；常驻请求
+    侧经产品组装的推导器与真实 `WorkerSession._leg_request`。"""
+
+    FACE = _K_FACE
+    SCRIPTS = _K_SCRIPTS
+
+    class _M:
+        def __init__(self, i: int) -> None:
+            self.kind, self.original, self.mutated = "boundary", "0", "1"
+            self.line, self.column = i + 1, 1
+            self.stable_id, self.scope_id = f"s#{i}", "add"
+            self.file, self.operator = "calc.gd", "0→1"
+
+    class _Store:
+        def __init__(self) -> None:
+            self.entries: dict = {}
+
+        def record_entry(self, entry: dict) -> None:
+            self.entries[entry["id"]] = dict(entry)
+
+    @staticmethod
+    def _tail(run: int, total: int, ms: int) -> str:
+        bail = "true" if run != total else "false"
+        return (f"GQT_DIRECT_SCRIPTS={run}/{total} bail={bail}\n"
+                f"GQT_GUTTIMING gut_ms={ms}\n")
+
+    def _run_legs(self, monkeypatch, plans):
+        """plans: [(verdict, gut_ms, scripts_run, scripts_total)]——经产品
+        冷直驱循环 `_run_cold_legs`（入窗/毒守卫/归档全走产品代码）。"""
+        host_wait.reset_history()
+        calls: list = []
+        store = self._Store()
+
+        def fake_leg(m, *a, **k):
+            verdict, ms, run, total = plans[
+                int(m.stable_id.split("#")[1])]
+            calls.append(m.stable_id)
+            runner._LAST_LEG_TAIL = ("" if verdict == "timeout"
+                                     else self._tail(run, total, ms))
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            return _mutant_record(m, verdict, "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        pairs = runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak",
+            [self._M(i) for i in range(len(plans))],
+            self.FACE, set(), False, None, "", "", "", None, None, store, {},
+            {"add": "h"}, kill_bail=True, direct_scripts=self.SCRIPTS)
+        return pairs, calls
+
+    def _scripts_key(self) -> str:
+        return host_wait.face_key(None, self.SCRIPTS)
+
+    def test_direct_request_uses_derived_wait_after_full_legs(
+            self, tmp_path, monkeypatch):
+        """K-R1/K-1：选面键两侧一致；5 条完整腿入窗后，冷直驱 cfg 请求里
+        的 host_wait_ms = 推导值（4 × P90）。"""
+        from godot_qa_toolkit.mutation import directdrive
+        plans = [("survived", 10000, 21, 21)] * 5
+        self._run_legs(monkeypatch, plans)
+        key = self._scripts_key()
+        assert host_wait.face_key(self.FACE, self.SCRIPTS) == key, \
+            "记录侧与请求侧同键"
+        slot = tmp_path / "slot"
+        slot.mkdir(parents=True)
+        cfg = directdrive.write_direct_cfg(
+            str(slot), "res://calc.gd", "sha", "Auto", self.SCRIPTS, [],
+            bail_enabled=True)
+        requested = json.loads(cfg.read_text(encoding="utf-8"))["host_wait_ms"]
+        assert requested == 40000, requested
+        res = host_wait.last_resolution()
+        assert res["source"] == "derived" and res["samples"] == 5
+
+    def test_partial_bail_legs_do_not_enter_history(self, monkeypatch):
+        """K-R2：多块选面上第 k 块早停的腿（32/100，部分耗时）不得入窗
+        ——修前 5 个 5 秒样本把上限压到 30 秒（探针 §2 的缺陷读数）。"""
+        plans = [("killed", 5000, 32, 100)] * 5
+        self._run_legs(monkeypatch, plans)
+        assert host_wait.derive_wait_ms(self._scripts_key()) is None, \
+            "早停腿不得入窗（面残缺会把上限压低，跑完整选面的腿被判卡住）"
+
+    def test_worker_bail_legs_do_not_enter_history(self):
+        """K-R2 常驻侧同口径：bail 早停（32/100）的腿不入窗；单块早停
+        （已跑数==总数，确实跑完了全部脚本）与完整腿正常入窗。"""
+        host_wait.reset_history()
+        ctx = {"tests_glob": self.FACE}
+        bail_partial = types.SimpleNamespace(
+            timeout=False, gut_ran=True, timings={"gut_ms": 5000},
+            bail_info={"scripts_run": 32, "scripts_total": 100,
+                       "bail": True, "bail_at": 32, "new_failure": "x"})
+        from godot_qa_toolkit.mutation import worker_channel
+        for _ in range(5):
+            worker_channel._record_leg_duration(ctx, bail_partial)
+        assert host_wait.derive_wait_ms(
+            host_wait.face_key(self.FACE)) is None, "早停腿不得入窗"
+        bail_full = types.SimpleNamespace(
+            timeout=False, gut_ran=True, timings={"gut_ms": 10000},
+            bail_info={"scripts_run": 21, "scripts_total": 21,
+                       "bail": True, "bail_at": 21, "new_failure": "x"})
+        worker_channel._record_leg_duration(ctx, bail_full)
+        clean = types.SimpleNamespace(
+            timeout=False, gut_ran=True, timings={"gut_ms": 10000},
+            bail_info=None)
+        for _ in range(4):
+            worker_channel._record_leg_duration(ctx, clean)
+        ms, samples = host_wait.derive_wait_ms(host_wait.face_key(self.FACE))
+        assert ms == 40000 and samples == 5
+
+    def test_poison_run_discards_recorded_samples(self, monkeypatch):
+        """K-R5/c：毒 run（挂起过半且 ≥5）一经成立——本轮已入窗样本按
+        计数丢弃、后续腿不再入窗（修前守卫是死代码，毒样本留在窗口）。"""
+        plans = ([("survived", 10000, 21, 21)] * 2
+                 + [("timeout", 0, 0, 21)] * 5
+                 + [("survived", 10000, 21, 21)])
+        pairs, _calls = self._run_legs(monkeypatch, plans)
+        assert host_wait.derive_wait_ms(self._scripts_key()) is None, \
+            "毒 run 成立后本轮样本必须全部丢弃"
+        hung = [v["verdict"] for _m, v in pairs
+                if v["verdict"] in ("timeout", "timeout_pinned")]
+        assert len(hung) == 5
+        machine = [v.get("machine_issue_suspected") for _m, v in pairs
+                   if v["verdict"] == "timeout"]
+        assert all(machine), "大面积卡住不归因给变异体"
+
+    def test_resident_request_derives_wait_ms(self, tmp_path, monkeypatch):
+        """K-R11：常驻腿请求侧经产品组装的推导器（worker_channel 组装 →
+        真实 `WorkerSession._leg_request`）——修前 NameError 被宽泛 except
+        吞掉，请求恒 120000。"""
+        from godot_qa_toolkit.gutexec import resident
+        from godot_qa_toolkit.mutation import worker_channel
+        monkeypatch.delenv("GQT_MUTATION_HOST_WAIT_MS", raising=False)
+        key = host_wait.face_key(self.FACE)
+        host_wait.reset_history()
+        for _ in range(5):
+            host_wait.record_normal_run(key, 10000)
+        work = tmp_path / "slot-a" / resident.WORKER_DIRNAME
+        work.mkdir(parents=True)
+        session = resident.WorkerSession(
+            str(tmp_path / "slot-a"), str(tmp_path), "release", godot_bin=None,
+            leg_timeout_s=120,
+            host_wait_resolver=worker_channel._host_wait_resolver())
+        session._leg_request(1, "res://calc.gd", "sha", [], self.FACE,
+                             tests_scripts=self.SCRIPTS,
+                             baseline_failures=[], skip_red_tests=[],
+                             allow_tests=None, tests_recurse=None)
+        req = json.loads((work / "req.json").read_text(encoding="utf-8"))
+        assert req["host_wait_ms"] == 40000, req.get("host_wait_ms")
+        res = host_wait.last_resolution()
+        assert res == {"ms": 40000, "source": "derived", "samples": 5}
+        # 样本不足 → 缺省 120 秒、来源 default（env 未设不得报成 env）
+        host_wait.reset_history()
+        work_b = tmp_path / "slot-b" / resident.WORKER_DIRNAME
+        work_b.mkdir(parents=True)
+        session_b = resident.WorkerSession(
+            str(tmp_path / "slot-b"), str(tmp_path), "release", godot_bin=None,
+            leg_timeout_s=120,
+            host_wait_resolver=worker_channel._host_wait_resolver())
+        session_b._leg_request(1, "res://calc.gd", "sha", [], self.FACE,
+                               tests_scripts=self.SCRIPTS,
+                               baseline_failures=[], skip_red_tests=[],
+                               allow_tests=None, tests_recurse=None)
+        req_b = json.loads((work_b / "req.json").read_text(encoding="utf-8"))
+        assert req_b["host_wait_ms"] == 120000
+        assert host_wait.last_resolution()["source"] == "default"
+        # 环境变量优先于推导
+        host_wait.reset_history()
+        for _ in range(5):
+            host_wait.record_normal_run(key, 10000)
+        monkeypatch.setenv("GQT_MUTATION_HOST_WAIT_MS", "90000")
+        work_c = tmp_path / "slot-c" / resident.WORKER_DIRNAME
+        work_c.mkdir(parents=True)
+        session_c = resident.WorkerSession(
+            str(tmp_path / "slot-c"), str(tmp_path), "release", godot_bin=None,
+            leg_timeout_s=120,
+            host_wait_resolver=worker_channel._host_wait_resolver())
+        session_c._leg_request(1, "res://calc.gd", "sha", [], self.FACE,
+                               tests_scripts=self.SCRIPTS,
+                               baseline_failures=[], skip_red_tests=[],
+                               allow_tests=None, tests_recurse=None)
+        req_c = json.loads((work_c / "req.json").read_text(encoding="utf-8"))
+        assert req_c["host_wait_ms"] == 90000
+        assert host_wait.last_resolution()["source"] == "env"
+        monkeypatch.delenv("GQT_MUTATION_HOST_WAIT_MS", raising=False)
+
+    def test_chunk_worker_transfers_resolution_to_parent(
+            self, tmp_path, monkeypatch):
+        """K-R4：子进程把等待上限解析结果随返回回传（`_hw_transfer`），
+        父层 `_merge_chunk_diagnostics` 采纳——并行形态 summary.host_wait
+        与串行同面（修前子进程从不写回传键）。"""
+        from godot_qa_toolkit.mutation import merging
+        host_wait.reset_history()
+        key = host_wait.face_key(self.FACE)
+        for _ in range(5):
+            host_wait.record_normal_run(key, 10000)
+        # 子进程内请求侧已发生一次解析（真实的 _leg_request 落点）
+        host_wait.resolve_for_face(key, env_ms=None)
+        monkeypatch.setattr(
+            merging, "_x",
+            lambda name: (lambda *a, **k: {"ok": True, "mutants": 0}))
+        payload = {"project_root": str(tmp_path), "file": "res://x.gd",
+                   "budget": 1, "timeout_s": 10, "tests_glob": None,
+                   "baseline": None, "retry_ids": [], "serial": True,
+                   "binary_kind": None, "timeout_factor": 2.0,
+                   "identity": None, "select_mode": "line",
+                   "selection_meta": None, "kill_bail": None}
+        out = merging._chunk_worker(payload)
+        assert out.get("_hw_transfer") is not None, \
+            "子进程必须回传等待上限解析结果"
+        from godot_qa_toolkit.mutation.executor import \
+            _merge_chunk_diagnostics
+        host_wait.adopt_resolution(None)
+        chunk_results = [{"_hw_transfer": out["_hw_transfer"],
+                          "_gut_diag_transfer": [], "summary": {}}]
+        _merge_chunk_diagnostics(chunk_results)
+        assert host_wait.last_resolution() == out["_hw_transfer"], \
+            "父层必须采纳子进程回传的解析结果"

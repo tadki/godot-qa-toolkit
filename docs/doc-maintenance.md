@@ -233,7 +233,7 @@ grep -nE '此前|原来|后来|已随|修前|补记|反转|formerly|previously|u
 
 ## 8. 现行迁移：把现有文档搬到目标布局
 
-本节是第 1 节的方法在「重新规划组织 gqt 文档」这个需求上的实际应用，也是迁移期间的台账。完成一个工作包，就在第 8.5 节标掉一个；全部完成后删除本节。
+本节是第 1 节的方法在「重新规划组织 gqt 文档」这个需求上的实际应用，也是迁移期间的台账。完成一步，就在第 8.5 节标掉；三步完成后删除本节。
 
 ### 8.1 拆解七问在本需求上的答案
 
@@ -244,8 +244,8 @@ grep -nE '此前|原来|后来|已随|修前|补记|反转|formerly|previously|u
 | 3 事实的家 | 规划本身属于文档体系类，落在索引、本指引与 ADR-0001；被迁移的内容各自去它的归属类别（第 2.3 节）。 |
 | 4 受影响的文档 | 全部。逐篇处置见第 8.4 节。 |
 | 5 耦合 | 三个单测直接读 `README.md` 或 `docs/contract.md`；治理扫描的白名单有九条指向四篇文档；`src/` 有四处注释引用契约；两个 CI 工作流的注释引用两篇工程指南。 |
-| 6 历史的去向 | 仍会被问起的设计取舍补录成决策记录（WP2）；带日期的原件归档（WP7）；过程流水在各工作包里就地清除。 |
-| 7 怎么切 PR | 工作包 WP0–WP10，顺序与依赖见第 8.5 节。只改文档的与需要编码轮的已经分开。 |
+| 6 历史的去向 | 仍会被问起的设计取舍补录成决策记录（第 1 步）；带日期的原件归档（第 3 步）；过程流水在各步里就地清除。 |
+| 7 怎么切 PR | 迁移三步，在同一个 PR 里完成；每一步的测试同步范围见第 8.5 节。 |
 
 ### 8.2 现状诊断
 
@@ -253,7 +253,7 @@ grep -nE '此前|原来|后来|已随|修前|补记|反转|formerly|previously|u
 
 | 现象 | 实测 |
 |---|---|
-| 单文件过载 | `docs/contract.md` 628 行、230.8KB，单行最长 2,903 字节，出现 255 次 issue 编号 |
+| 单文件过载 | `docs/contract.md` 628 行、230.8KB，单行最长 2,903 字符（5,014 字节），出现 255 次 issue 编号 |
 | 现状与沿革混写 | `docs/mutation-architecture.md` 292 行、65.5KB，出现 55 次 issue 编号，有九节按 issue 编号罗列「增量」 |
 | 超出类别上限 | runbook 的 `mutation.md` 757 行、`measure.md` 830 行（上限 200 行）；`docs/testing.md` 716 行（上限 300 行）；`README.md` 281 行（上限 150 行） |
 | 同一规则多处重复 | 等待上限的原因码 `gate_wait_timeout` 出现在 7 篇文档；并发公式 `max(2, cpu//2)` 出现在 6 篇文档 |
@@ -271,10 +271,10 @@ godot-qa-toolkit/
     ├── README.md                  文档体系：索引
     ├── doc-maintenance.md         文档体系：指引
     ├── doc-specs/                 文档体系：规范
-    ├── architecture/              架构现状（WP1 新增）
-    ├── contracts/                 机器契约（WP4 拆入）
+    ├── architecture/              架构现状（第 1 步新增）
+    ├── contracts/                 机器契约（第 2 步拆入）
     ├── adr/                       决策记录
-    ├── archive/                   归档（WP7 新增）
+    ├── archive/                   归档（第 3 步新增）
     ├── runbook/                   操作指南（原位保留）
     ├── testing.md 等              工程指南（原位保留）
     └── templates/                 接入模板（原位保留）
@@ -282,117 +282,57 @@ godot-qa-toolkit/
 
 ### 8.4 逐篇处置
 
-| 现有文档 | 归类 | 去向 | 工作包 |
+| 现有文档 | 归类 | 去向 | 步 |
 |---|---|---|---|
-| `README.md` | 门面导航 | 原位瘦身到上限内 | WP6 |
-| `CLAUDE.md` | Agent 护栏 | 原位，补文档路由 | WP0 |
-| `docs/contract.md` | 机器契约 | 拆成 `docs/contracts/` 分册，原文件先留作入口 | WP4 |
-| `docs/mutation-architecture.md` | 架构现状、决策记录 | 流水线部分改写为 `docs/architecture/mutation-pipeline.md`；执行层部分独立成 `docs/architecture/gutexec.md`；取舍与沿革抽成决策记录 | WP1、WP2、WP3 |
-| `docs/runbook/*.md` | 操作指南 | 原位；超限的分册按任务拆分；`gut.md` 改英文并移出越界内容 | WP5 |
-| `docs/testing.md` | 工程指南 | 原位拆分 | WP8 |
+| `README.md` | 门面导航 | 原位瘦身到上限内 | 3 |
+| `CLAUDE.md` | Agent 护栏 | 已补文档路由 | 已完成 |
+| `docs/contract.md` | 机器契约 | 拆成 `docs/contracts/` 分册；原文件留作入口，不删 | 2 |
+| `docs/mutation-architecture.md` | 架构现状、决策记录 | 流水线部分改写为 `docs/architecture/mutation-pipeline.md`；执行层部分独立成 `docs/architecture/gutexec.md`；取舍与沿革抽成决策记录 | 1 |
+| `docs/runbook/*.md` | 操作指南 | 原位；超限的分册按任务拆分；`gut.md` 改英文并移出越界内容 | 3 |
+| `docs/testing.md` | 工程指南 | 原位拆分 | 3 |
 | `docs/new-checker.md` | 工程指南 | 不动 | 无 |
-| `docs/ci-cache-matrix.md` | 工程指南 | 原位；对账流水剥离 | WP9 |
-| `docs/godot-binary-cache-design.md` | 工程指南 | 原位；日期补记剥离 | WP9 |
+| `docs/ci-cache-matrix.md` | 工程指南 | 原位；对账流水剥离 | 3 |
+| `docs/godot-binary-cache-design.md` | 工程指南 | 原位；日期补记剥离 | 3 |
 | `docs/templates/*` | 接入模板 | 不动 | 无 |
-| `docs/see1268-qa-toolkit-design.md` | 归档 | 移入 `docs/archive/` | WP7 |
-| `docs/see14xx-hardener-evidence.json` | 归档 | 移入 `docs/archive/` | WP7 |
+| `docs/see1268-qa-toolkit-design.md` | 归档 | 移入 `docs/archive/` | 3 |
+| `docs/see14xx-hardener-evidence.json` | 归档 | 移入 `docs/archive/` | 3 |
 | `evidence/`、`.dev/acceptance/` | 归档 | 原位保留 | 无 |
 | `.dev/docs/repo-sync.md` | 操作指南 | 不动 | 无 |
 
-### 8.5 工作包
+### 8.5 迁移三步
 
-下表的顺序就是依赖顺序。类型一栏：**文档轮**指只改文档即可合入；**编码轮**指还要同时改 `tests/`、`src/` 或 `.github/`。状态一栏完成一项划掉一项。
+文档体系已经落地：索引、指引、各类别规范与 ADR-0001。下面的三步在同一个 PR 里完成，表的顺序就是依赖顺序。状态一栏完成一步划掉一步。
 
-| WP | 内容 | 类型 | 依赖 | 状态 |
-|---|---|---|---|---|
-| WP0 | 文档体系落地 | 文档轮 | 无 | 已完成 |
-| WP1 | 架构现状立骨架 | 文档轮 | WP0 | 待办 |
-| WP2 | 历史决策补录 | 文档轮 | WP0 | 待办 |
-| WP3 | mutation 文档收口 | 文档轮 + 编码轮 | WP1、WP2 | 待办 |
-| WP4 | 契约按域拆分 | 文档轮，然后编码轮 | WP1 | 待办 |
-| WP5 | runbook 拆分与归位 | 文档轮 + 编码轮 | WP4 | 待办 |
-| WP6 | README 瘦身 | 文档轮 | WP5 | 待办 |
-| WP7 | 历史件归位 | 文档轮 | WP0 | 待办 |
-| WP8 | testing 文档拆分 | 文档轮 | WP0 | 待办 |
-| WP9 | 工程指南去史 | 文档轮 | WP2、WP7 | 待办 |
-| WP10 | 守卫落地 | 编码轮 | WP1、WP4 | 待办，需 Owner 裁决 |
+| 步 | 内容 | 测试同步（Owner 授权的范围） | 状态 |
+|---|---|---|---|
+| 1 | 架构现状与决策记录 | 删治理扫描里指向 `docs/mutation-architecture.md` 的特许，1 条 | 待办 |
+| 2 | 契约按域拆分 | 两个读契约的单测只改读取路径，断言不动；删特许 4 条 | 待办 |
+| 3 | 使用侧文档与归档 | 删特许 4 条 | 待办 |
 
-每个工作包的说明如下。
+**测试同步的边界。** 文档轮原则上不碰 `tests/`（第 6 节）。本次迁移经 Owner 裁决（ADR-0001 的 D-003）允许两类改动，而且仅限这两类：单测只改读取路径，断言一字不动；治理扫描只删变成死条目的特许，不新增特许。三步删掉的特许合计 9 条。除此之外不改测试、源码与 CI 配置。
 
-**WP0 文档体系落地**
+每一步的说明如下。
 
-- 目标：索引、指引、各类别规范、`CLAUDE.md` 的文档路由、ADR-0001。
-- 验收：索引登记与 `docs/` 的实际文件一致；死链检查无输出；全量快车道通过。
+**第 1 步：架构现状与决策记录**
 
-**WP1 架构现状立骨架**
-
-- 目标：新增 `docs/architecture/` 四篇。`overview.md` 写全局分层与一级入口到源码包的映射；`module-map.md` 写依赖分层、红线与未接线模块登记；`artifacts-and-cache.md` 写 `.qa-cache/` 制品的读写矩阵；`gutexec.md` 写执行层的入口、选面投影与路由。
-- 做法：每篇按架构现状规范写。依赖方向用 import 扫描实测；制品读写矩阵逐行到源码里找写入点与读取点；执行层一篇的素材取自 `docs/mutation-architecture.md` 的执行层一节，并以 `gutexec/` 源码为准核对。
-- 注意：只新增，不改旧文，所以不受第 3 节的耦合约束。旧文与新增篇暂时并存，由 WP3 收口。
-- 验收：每条红线有依据；每个制品的写入方与读取方在源码里可指认；四篇都在索引登记。
-
-**WP2 历史决策补录**
-
-- 目标：把已经发生、以后仍会被问起的取舍，各写成一篇决策记录。
-- 做法：素材取自 `docs/mutation-architecture.md` 的体系对照与决策沉淀两节，以及契约与各 runbook 里的沿革叙述。「日期」写原裁决日期并注明补录日期；查不到裁决日期的写「日期未核实」。
+- 内容：新增 `docs/architecture/` 四篇。`overview.md` 写全局分层与一级入口到源码包的映射；`module-map.md` 写依赖分层、红线与未接线模块登记；`artifacts-and-cache.md` 写 `.qa-cache/` 制品的读写矩阵；`gutexec.md` 写执行层的入口、选面投影与路由。把以后仍会被问起的设计取舍各写成一篇决策记录。`docs/mutation-architecture.md` 退出，流水线部分改写为 `docs/architecture/mutation-pipeline.md`。
+- 做法：每篇按架构现状规范写。依赖方向用 import 扫描实测；制品读写矩阵逐行到源码里找写入点与读取点；执行层一篇的素材取自 `docs/mutation-architecture.md` 的执行层一节，并以 `gutexec/` 源码为准核对。补录的决策记录，「日期」写原裁决日期并注明补录日期；查不到的写「日期未核实」。
 - 候选素材（执行时逐条确认是否仍会被问起）：mutation 的体系对照与差分设计决策（`docs/mutation-architecture.md` 的体系对照、决策沉淀两节）；磁盘影子槽取代内存注入（同文的 worker 池执行一节）；命令面收敛与无兼容层（`docs/contract.md` 的调用形态一节）；测试地图与范围规则（同文的对应一节）；真机组以运行器为正式跑法（`docs/testing.md`）；CI 的 Godot 二进制下载先校验再安装（`docs/godot-binary-cache-design.md`）。
-- 验收：每篇符合决策记录规范；被放弃的方案留名；索引已登记。
+- 耦合：`README.md`、`docs/contract.md`、`docs/runbook/gut.md` 以「路径加章节号」引用 `docs/mutation-architecture.md`，`CLAUDE.md` 的文档路由与索引也指向它。旧文件退出时，这些引用在同一提交里改向。
+- 验收：架构现状各篇都在上限内，每条红线有依据；每篇决策记录都符合规范，被放弃的方案留名；全仓没有指向旧文件的引用；治理扫描通过。
 
-**WP3 mutation 文档收口**
+**第 2 步：契约按域拆分**
 
-- 目标：`docs/mutation-architecture.md` 退出。内容分别落在 WP1 的执行层篇、改写后的 `docs/architecture/mutation-pipeline.md` 和 WP2 的决策记录。
-- 耦合：`README.md`、`docs/contract.md`、`docs/runbook/gut.md` 以「路径加章节号」引用它，`CLAUDE.md` 的文档路由与索引也指向它；治理扫描的白名单有一条指向它。删掉退役声明会让白名单条目失配，改白名单进编码轮。
-- 验收：全仓没有指向旧文件的引用；治理扫描通过。
+- 内容：`docs/contracts/` 下按域分册：公共信封与边界、gherkin、mutation、measure（可以按子链路再分）、gut 与 doctor。`docs/contract.md` 留作入口，不删。
+- 做法：先新增分册，再让 `docs/contract.md` 缩成入口，最后把文档之间的引用与 `CLAUDE.md` 的文档路由改向新分册。搬运与改写分两次提交。
+- 耦合：两个单测直接读 `docs/contract.md` 并断言其中的短语，只改读取路径。`src/` 有四处注释引用它，其中两处指向「deferred 登记」一节；源码不在本次改动范围内，入口要保住这些指向仍然有效。
+- 验收：每个一级入口与叶命令都能在分册里找到契约；分册都在上限内；被钉扎的短语仍然在，契约相关单测通过；治理扫描通过。
+- 平台技能 `gqt-cli`、`gqt-mutation-guide` 的同步，按现行规则先出草案报 Owner 批。
 
-**WP4 契约按域拆分**
+**第 3 步：使用侧文档与归档**
 
-- 目标：`docs/contracts/` 下按域分册：公共信封与边界、gherkin、mutation、measure（可以按子链路再分）、gut 与 doctor。
-- 做法：先只新增分册，`docs/contract.md` 原样保留并加一句入口指引；分册内容齐备后，再让 `docs/contract.md` 缩成入口，并把引用改向新分册。
-- 耦合：两个单测直接读 `docs/contract.md` 并断言其中的短语；治理扫描的白名单有四条指向它；`src/` 有四处注释引用它；多篇文档与 `CLAUDE.md` 的文档路由以「路径加章节号」引用它。改断言、白名单与源码注释属于编码轮；改文档之间的引用与路由属于文档轮。
-- 验收：每个一级入口与叶命令都能在分册里找到契约；被钉扎的短语仍然在，或测试已在编码轮同步；契约相关单测通过。
+- 内容：runbook 超限的五册按任务或子命令拆到上限内；`gut.md` 改英文，其中执行层接口、原子化规则与运行态门的内容移到架构现状与工程指南；`docs/runbook/README.md` 里与契约重复的通用约定改成链接。`README.md` 瘦身到上限内：典型命令迁到 runbook，退出码细节与前置条件改成链接，沿革叙述删除。`docs/testing.md` 拆分，建议按「车道与常用命令」「静态 lint 门」「录制回放」「运行态门与 CI 门」切分，条数等数字以拆分时的实测为准。`docs/ci-cache-matrix.md` 的对账流水与 `docs/godot-binary-cache-design.md` 的日期补记，按第 4.2 节处置，仍然有效的规则留下。新建 `docs/archive/`，移入两库拆分设计稿与三份硬化证据数据，补登记表；`evidence/` 与 `.dev/acceptance/` 原位保留。
+- 耦合：一个单测断言 `README.md` 含某条示例命令，瘦身时保留那一行。两个 CI 工作流的注释引用两篇工程指南，文件不要改名。移入归档之前，确认设计稿里没有尚未完成的事项；有就先摘出来另行跟踪。
+- 验收：各篇符合对应类别的规范；示例命令实跑通过；全仓没有指向旧路径的引用；归档件内容逐字节未变；治理扫描通过。
 
-**WP5 runbook 拆分与归位**
-
-- 目标：超限的五册按任务或子命令拆到上限内。`gut.md` 改英文，其中执行层接口、原子化规则与运行态门的内容移到架构现状与工程指南。`docs/runbook/README.md` 里与契约重复的通用约定改成链接。
-- 耦合：治理扫描的白名单有四条指向 `mutation.md` 与 `measure.md`。拆分后退役声明落在哪个文件，要与白名单同步，这一步进编码轮。
-- 验收：每册结构一致；Command reference 与 `--help` 逐项一致；示例命令实跑通过；runbook 索引与文档索引已更新。
-
-**WP6 README 瘦身**
-
-- 目标：`README.md` 到 150 行以内。
-- 做法：典型命令迁到 runbook；退出码细节与前置条件改成链接；沿革叙述删除。
-- 耦合：一个单测断言 `README.md` 含某条示例命令，瘦身时保留那一行。
-- 验收：符合门面导航规范；示例命令实跑通过；该单测通过。
-
-**WP7 历史件归位**
-
-- 目标：新建 `docs/archive/`，移入两库拆分设计稿与三份硬化证据数据，补登记表。
-- 注意：移入之前确认设计稿里没有尚未完成的事项；有就先摘出来另行跟踪。
-- 验收：全仓没有指向旧路径的引用；归档件内容逐字节未变。
-
-**WP8 testing 文档拆分**
-
-- 目标：`docs/testing.md` 拆到每篇 300 行以内。建议按「车道与常用命令」「静态 lint 门」「录制回放」「运行态门与 CI 门」切分。
-- 做法：只搬运与重组；条数等数字以拆分时的实测为准。
-- 验收：每篇符合工程指南规范；文中命令实跑通过；索引已登记。
-
-**WP9 工程指南去史**
-
-- 目标：`docs/ci-cache-matrix.md` 的对账流水、`docs/godot-binary-cache-design.md` 的日期补记，按第 4.2 节处置。仍然有效的规则留下。
-- 注意：两个 CI 工作流的注释引用了这两个路径，文件不要改名。
-- 验收：两篇符合工程指南规范；CI 注释里的路径仍然有效。
-
-**WP10 守卫落地**
-
-- 目标：把本指引里的手工检查变成测试：文档死链与篇幅上限、索引登记一致性、契约分册对子命令的覆盖、依赖分层红线。
-- 验收：每条守卫有正反两个用例；全量快车道通过。
-
-### 8.6 待 Owner 裁决
-
-1. 文档体系本身：十个类别、各类篇幅上限与目标布局（见 ADR-0001）。
-2. 契约拆分的过渡形态：`docs/contract.md` 是长期保留为入口，还是拆完后删除。
-3. 零考古清理会删去契约与 runbook 里的退役声明，需要同步修改治理扫描的白名单与读文档的单测；是否授权这些编码轮。
-4. `docs/runbook/` 是否统一为英文。
-5. 是否落地 WP10 的守卫测试。
-6. 归档范围：`evidence/` 与 `.dev/acceptance/` 原位保留，是否同意。
-7. 契约拆分之后，平台技能 `gqt-cli`、`gqt-mutation-guide` 是否同步。
+裁决全文见 [ADR-0001](adr/0001-adopt-layered-documentation-system.md)。

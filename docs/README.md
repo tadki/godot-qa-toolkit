@@ -44,40 +44,40 @@
 
 | 文档 | 讲什么 | 状态 | 备注 |
 |---|---|---|---|
-| `README.md` | 项目门面：定位、能力、入口树、快速上手、文档导航 | 待迁移 | 超限，WP6 |
+| `README.md` | 项目门面：定位、能力、入口树、快速上手、文档导航 | 待迁移 | 超限，第 3 步 |
 | `CLAUDE.md` | 主仓保护、测试纪律、文档路由 | 就位 | |
 
 ### 3.2 架构现状、机器契约、决策记录
 
 | 文档 | 讲什么 | 状态 | 备注 |
 |---|---|---|---|
-| `docs/architecture/` | 模块依赖图、制品读写矩阵、执行层、各流水线 | 规划中 | WP1 |
-| `docs/mutation-architecture.md` | mutation 五阶段流水线与设计思想，含 GUT 执行层说明 | 待迁移 | 混有决策记录与沿革，WP1–WP3 |
-| `docs/contracts/` | 按域拆分的契约分册 | 规划中 | WP4 |
-| `docs/contract.md` | 对外行为的权威定义 | 待迁移 | 超限，WP4 |
-| `docs/adr/` | 决策记录 | 就位 | 现有 ADR-0001（待批）；历史决策补录见 WP2 |
+| `docs/architecture/` | 模块依赖图、制品读写矩阵、执行层、各流水线 | 规划中 | 第 1 步 |
+| `docs/mutation-architecture.md` | mutation 五阶段流水线与设计思想，含 GUT 执行层说明 | 待迁移 | 混有决策记录与沿革，第 1 步 |
+| `docs/contracts/` | 按域拆分的契约分册 | 规划中 | 第 2 步 |
+| `docs/contract.md` | 对外行为的权威定义 | 待迁移 | 超限，第 2 步拆分后留作入口 |
+| `docs/adr/` | 决策记录 | 就位 | 现有 ADR-0001（Accepted）；历史决策补录见第 1 步 |
 
 ### 3.3 操作指南
 
 | 文档 | 讲什么 | 状态 | 备注 |
 |---|---|---|---|
-| `docs/runbook/README.md` | runbook 索引、命令树、通用调用约定 | 待迁移 | 与契约重复的通用约定待去重，WP5 |
-| `docs/runbook/gherkin.md` | `gherkin` compile、run、mutate | 待迁移 | 超限，WP5 |
-| `docs/runbook/mutation.md` | mutation 流程、选面、判定、输出 | 待迁移 | 超限，WP5 |
-| `docs/runbook/measure.md` | measure 链各子命令与命令参考 | 待迁移 | 超限，WP5 |
-| `docs/runbook/crap.md` | CRAP 公式、阈值与 `measure risk` | 待迁移 | 超限，WP5 |
-| `docs/runbook/guards.md` | arch、parity、registry-diff、doctor | 待迁移 | 超限，WP5 |
-| `docs/runbook/gut.md` | `gut run` 用法、信封、诊断透传 | 待迁移 | 语言与越界内容待归位，WP5 |
+| `docs/runbook/README.md` | runbook 索引、命令树、通用调用约定 | 待迁移 | 与契约重复的通用约定待去重，第 3 步 |
+| `docs/runbook/gherkin.md` | `gherkin` compile、run、mutate | 待迁移 | 超限，第 3 步 |
+| `docs/runbook/mutation.md` | mutation 流程、选面、判定、输出 | 待迁移 | 超限，第 3 步 |
+| `docs/runbook/measure.md` | measure 链各子命令与命令参考 | 待迁移 | 超限，第 3 步 |
+| `docs/runbook/crap.md` | CRAP 公式、阈值与 `measure risk` | 待迁移 | 超限，第 3 步 |
+| `docs/runbook/guards.md` | arch、parity、registry-diff、doctor | 待迁移 | 超限，第 3 步 |
+| `docs/runbook/gut.md` | `gut run` 用法、信封、诊断透传 | 待迁移 | 语言与越界内容待归位，第 3 步 |
 | `.dev/docs/repo-sync.md` | repo-sync 守护的运行、配置与告警 | 就位 | |
 
 ### 3.4 工程指南
 
 | 文档 | 讲什么 | 状态 | 备注 |
 |---|---|---|---|
-| `docs/testing.md` | 本仓自测体系：车道、lint 门、录制回放、运行态门、CI 门 | 待迁移 | 超限，WP8 |
+| `docs/testing.md` | 本仓自测体系：车道、lint 门、录制回放、运行态门、CI 门 | 待迁移 | 超限，第 3 步 |
 | `docs/new-checker.md` | 新增检查器的三层结构与步骤 | 就位 | |
-| `docs/ci-cache-matrix.md` | 三个仓库的 CI 缓存矩阵、测试归属判据 | 待迁移 | 对账流水待剥离，WP9 |
-| `docs/godot-binary-cache-design.md` | CI 缓存 Godot 二进制的方案 | 待迁移 | 日期补记待剥离，WP9 |
+| `docs/ci-cache-matrix.md` | 三个仓库的 CI 缓存矩阵、测试归属判据 | 待迁移 | 对账流水待剥离，第 3 步 |
+| `docs/godot-binary-cache-design.md` | CI 缓存 Godot 二进制的方案 | 待迁移 | 日期补记待剥离，第 3 步 |
 
 ### 3.5 接入模板
 
@@ -93,9 +93,9 @@
 
 | 文档 | 讲什么 | 状态 | 备注 |
 |---|---|---|---|
-| `docs/archive/` | 历史设计稿与证据数据的归档目录 | 规划中 | WP7 |
-| `docs/see1268-qa-toolkit-design.md` | 两库拆分与同步的设计稿 | 待迁移 | 移入归档，WP7 |
-| `docs/see1405-hardener-evidence.json`、`docs/see1416-hardener-evidence.json`、`docs/see1463-hardener-evidence.json` | 硬化步骤的证据数据 | 待迁移 | 移入归档，WP7 |
+| `docs/archive/` | 历史设计稿与证据数据的归档目录 | 规划中 | 第 3 步 |
+| `docs/see1268-qa-toolkit-design.md` | 两库拆分与同步的设计稿 | 待迁移 | 移入归档，第 3 步 |
+| `docs/see1405-hardener-evidence.json`、`docs/see1416-hardener-evidence.json`、`docs/see1463-hardener-evidence.json` | 硬化步骤的证据数据 | 待迁移 | 移入归档，第 3 步 |
 | `evidence/` | SEE-1594 各步的证据数据 | 就位 | 原位保留 |
 | `.dev/acceptance/` | SEE-1394 各步的验收裁决 | 就位 | 原位保留 |
 

@@ -43,7 +43,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 )
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 70  # SEE-1738 CR-H1/H2 +2（真机：常驻宿主每腿报错独立——handled/未处理两变体）  # SEE-1738 +1（真机：增量续新后原预期报错条目仍在）  # SEE-1733 ①g QA 第三轮返修 +1（DEF-5 真机：增量续新后报错面仍为字典）  # SEE-1733 ①f +4（§SPEC-018(a)/§SPEC-005 真机三形态 ×3；J-R13 改真断言 +1：干净腿空数组 sink——原加载/降级两条改写为真断言，槽位不变）  # SEE-1728 J-R11 +1（归属钩子真机回归：加载/跑通/降级两态）  # SEE-1674 §SPEC-021 +2（cap60 目录面真机两例）；SEE-1691 +3（真机 e2e：默认路径续行位点 / 卡尺复用 / A-EQUIV 对拍）；SEE-1695 M5：c3r6 case_b/case_d/case_e 改录制回放（-3）与 c3r6 重录比对三例（+3）相抵，钉死值不变；SEE-1717 §SPEC-027 +2（gut run 装载失败诊断透传真机例 ×2：冷通道 jobs=1 与常驻通道 jobs=4）；SEE-1728 §SPEC-003(a) +3（两通道一致三形态 / 只有坏脚本 fail-close / wrapper 包装脚本剔除）；改数须同 PR 改本行
+MARKED_COUNT_PIN = 71  # SEE-1738 CR-H3 +1（真机：目录选面全绿腿如实 survived）  # SEE-1738 CR-H1/H2 +2（真机：常驻宿主每腿报错独立——handled/未处理两变体）  # SEE-1738 +1（真机：增量续新后原预期报错条目仍在）  # SEE-1733 ①g QA 第三轮返修 +1（DEF-5 真机：增量续新后报错面仍为字典）  # SEE-1733 ①f +4（§SPEC-018(a)/§SPEC-005 真机三形态 ×3；J-R13 改真断言 +1：干净腿空数组 sink——原加载/降级两条改写为真断言，槽位不变）  # SEE-1728 J-R11 +1（归属钩子真机回归：加载/跑通/降级两态）  # SEE-1674 §SPEC-021 +2（cap60 目录面真机两例）；SEE-1691 +3（真机 e2e：默认路径续行位点 / 卡尺复用 / A-EQUIV 对拍）；SEE-1695 M5：c3r6 case_b/case_d/case_e 改录制回放（-3）与 c3r6 重录比对三例（+3）相抵，钉死值不变；SEE-1717 §SPEC-027 +2（gut run 装载失败诊断透传真机例 ×2：冷通道 jobs=1 与常驻通道 jobs=4）；SEE-1728 §SPEC-003(a) +3（两通道一致三形态 / 只有坏脚本 fail-close / wrapper 包装脚本剔除）；改数须同 PR 改本行
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}

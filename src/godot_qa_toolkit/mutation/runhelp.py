@@ -36,11 +36,13 @@ from ..gutexec.engine import (
 from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
+    has_run_evidence,
 )
 from .ops import _apply_mutation, _collect_mutations
 from .reporting import (_mutation_report, _record_invalid_mutants,
                         _run_error_result, _valid_mutants,
-                        killed_by_certificate_rows)
+                        killed_by_certificate_rows,
+                        reused_error_diff_killed_ids)
 from .planner import dry_run_estimate
 from .progress import make_reporter
 from ..gutexec.engine import register_temp
@@ -227,6 +229,10 @@ def _reuse_presence_disclosure(disclosures: "dict | None",
     out["killed_by_certificates"] = certs
     if omitted:
         out["killed_cert_omitted"] = omitted
+    # R-11 余量：无证书的复用击杀条目在输出里分得出是不是报错差集击杀。
+    ed_ids = reused_error_diff_killed_ids(reused)
+    if ed_ids:
+        out["reused_error_diff_killed"] = ed_ids
     return out
 
 
@@ -374,8 +380,11 @@ def _sm_classify(m, rc, tail, baseline_failures, baseline_dirty, original_src,
                                       baseline_dirty)
     verdict = {**verdict, "line_text": _r.line_text_of(original_src, m.line)}
     # L4 GUT 运行证据门：无运行流不得 killed/survived（§SPEC-003）。
+    # CR-H3：匹配必须先剥 ANSI——GUT 的测试行带颜色前缀，全绿腿只打
+    # 「N/N passed.」，未剥色时真实跑过的腿会被当成没有运行流（与
+    # gutrun 侧 `has_run_evidence` 同一判据单源；证据判据本体不变）。
     if verdict["verdict"] in ("killed", "survived") \
-            and not _r._GUT_RUN_EVIDENCE.search(tail):
+            and not has_run_evidence(tail):
         return _mutant_record(
             m, "run_error",
             f"no GUT run stream evidence for "

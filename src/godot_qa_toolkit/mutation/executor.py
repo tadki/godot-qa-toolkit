@@ -24,7 +24,7 @@ from ..source_io import anchor_targets_to_project_root
 from . import cost_priors, shadow
 from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
-                        _valid_mutants)
+                        _valid_mutants, reused_error_diff_killed_ids)
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
@@ -995,6 +995,11 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             k = _VERDICT_SUMMARY_KEY[rec["verdict"]]
             s[k] = s.get(k, 0) + 1
         s["mutants"] += 1
+    # R-11 余量：无证书的复用击杀条目在输出里分得出是不是报错差集击杀
+    # （有证书的已随证书行携带来源）。
+    ed_ids = reused_error_diff_killed_ids(ctx["plan"].reused)
+    if ed_ids:
+        s["reused_error_diff_killed"] = ed_ids
     s["resumed"] = len(ctx["plan"].reused)
 
 def _inject_selection_block(s: dict, ctx: dict) -> None:

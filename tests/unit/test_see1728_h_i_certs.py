@@ -304,3 +304,119 @@ class TestHR1SevenGapsCovered:
             tmp_path,
             self.BASE.replace("assert_true(true)",
                               "assert_true(true)  # c")) != base_hash
+
+
+class TestDepsClosureExcludesKillerScript:
+    """DEF-4（QA 第三轮，HIGH）：依赖闭包不得把**击杀脚本自身**的文件
+    内容计入 `deps_sha1`——脚本自身的内容已由「整脚本减其它测试函数体」
+    的 `killer_body_sha1` 覆盖；计入自身会让追加一个无关测试就整体
+    失效，把工作项 H「只收紧失效范围」在端到端抵消掉（KOL 读数：
+    追加无关测试后重跑 114/124，与基点无差异）。
+
+    外部 `res://` 依赖照旧递归计入；函数体 / 本脚本内辅助函数 / 脚本级
+    生命周期钩子 / 成员变量 / 常量 / preload 目标 / 外部依赖任一变化，
+    证书仍须失效。断言走真实签发与校验函数（`killer_certificate` →
+    `certificate_valid`），不直算哈希冒充端到端。"""
+
+    KILLER = (
+        "extends GutTest\n"
+        "const TOL := 0.01\n"
+        "var _probe := 1\n"
+        "\n"
+        "\n"
+        "func before_each() -> void:\n"
+        "\t_warm = 1\n"
+        "\n"
+        "\n"
+        "func test_kills_mutation() -> void:\n"
+        "\tvar v := _compute(3)\n"
+        "\tassert_eq(v, 3.0)\n"
+        "\n"
+        "\n"
+        "func _compute(x: int) -> float:\n"
+        "\treturn float(_scale(x))\n"
+        "\n"
+        "\n"
+        "func _scale(x: int) -> int:\n"
+        "\treturn x\n")
+    DEP = "res://helpers/h.gd"
+
+    def _project(self, tmp_path):
+        from godot_qa_toolkit.mutation.truth_lines import \
+            RuntimeOwnership
+        proj = tmp_path / "proj"
+        (proj / "tests").mkdir(parents=True)
+        (proj / "helpers").mkdir(parents=True)
+        (proj / "helpers" / "h.gd").write_text(
+            "extends RefCounted\nconst V := 1\n", encoding="utf-8")
+        script = proj / "tests" / "test_killer.gd"
+        script.write_text(
+            self.KILLER + f'\nconst DEP := preload("{self.DEP}")\n',
+            encoding="utf-8")
+        arm = {"test_to_files": {"test_killer.gd::test_kills_mutation":
+                                 ["tests/test_killer.gd"]},
+               "script_to_files": {}}
+        doc = {"schema_version": "test-attribution/6",
+               "arms": {"gut_full": arm}}
+        return proj, RuntimeOwnership(str(proj), doc)
+
+    def _cert(self, proj, ownership):
+        from godot_qa_toolkit.mutation.identity import killer_certificate
+        cert = killer_certificate({"test_kills_mutation"}, ownership,
+                                  str(proj))
+        assert cert, "证书应签发"
+        return cert
+
+    def test_certificate_survives_unrelated_test_appended(self, tmp_path):
+        """追加无关测试函数后证书仍有效（DEF-4 核心判据）。"""
+        from godot_qa_toolkit.mutation.identity import certificate_valid
+        proj, ownership = self._project(tmp_path)
+        cert = self._cert(proj, ownership)
+        script = proj / "tests" / "test_killer.gd"
+        script.write_text(
+            script.read_text(encoding="utf-8")
+            + "\n\nfunc test_newcomer() -> void:\n\tassert_true(true)\n",
+            encoding="utf-8")
+        assert certificate_valid(cert, str(proj)) is True, \
+            "追加无关测试不得使证书失效（依赖闭包含了脚本自身）"
+
+    def test_certificate_invalidated_by_relevant_changes(self, tmp_path):
+        """该失效的仍然失效：函数体 / 辅助函数 / 生命周期钩子 / 成员变量 /
+        常量 / preload 目标 / 外部依赖。"""
+        from godot_qa_toolkit.mutation.identity import certificate_valid
+        base = self.KILLER
+        variants = {
+            "killer body": base.replace("assert_eq(v, 3.0)",
+                                        "assert_eq(v, 4.0)"),
+            "called helper": base.replace("func _scale(x: int) -> int:\n"
+                                          "\treturn x",
+                                          "func _scale(x: int) -> int:\n"
+                                          "\treturn x + 1"),
+            "lifecycle hook": base.replace("func before_each() -> void:\n"
+                                           "\t_warm = 1",
+                                           "func before_each() -> void:\n"
+                                           "\t_warm = 2"),
+            "member var": base.replace("var _probe := 1",
+                                       "var _probe := 2"),
+            "const": base.replace("const TOL := 0.01",
+                                  "const TOL := 0.02"),
+            "preload target": base + '\nconst DEP2 := preload("res://helpers/g2.gd")\n',
+        }
+        for label, text in variants.items():
+            proj, ownership = self._project(tmp_path / label.replace(" ", "_"))
+            cert = self._cert(proj, ownership)
+            script = proj / "tests" / "test_killer.gd"
+            script.write_text(text + f'\nconst DEP := preload("{self.DEP}")\n',
+                             encoding="utf-8")
+            assert certificate_valid(cert, str(proj)) is False, \
+                f"{label} 变化必须使证书失效"
+
+    def test_certificate_invalidated_by_external_dependency_change(
+            self, tmp_path):
+        """外部 res:// 依赖的内容变化仍使证书失效（依赖照旧递归计入）。"""
+        from godot_qa_toolkit.mutation.identity import certificate_valid
+        proj, ownership = self._project(tmp_path)
+        cert = self._cert(proj, ownership)
+        (proj / "helpers" / "h.gd").write_text(
+            "extends RefCounted\nconst V := 2\n", encoding="utf-8")
+        assert certificate_valid(cert, str(proj)) is False

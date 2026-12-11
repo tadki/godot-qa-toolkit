@@ -248,7 +248,7 @@ _DEPS_MAX_DEPTH = 8
 # SEE-1728 工作项 H：证书 schema 版本——killer 粒度从整脚本细化到
 # 「击杀测试函数体 + 本脚本辅助函数 + 脚本级状态」；旧键（script_sha1）
 # 校验不过 → 既有差分结果一次性失效、全部重跑（fail-safe 不弱化）。
-CERT_SCHEMA = "killer-cert/3"  # /3：哈希组成 = 整脚本减其它测试函数体 + 不可分析调用形态不签发（SEE-1728 H-R1）
+CERT_SCHEMA = "killer-cert/4"  # /4：哈希组成变更（DEF-4）——deps 闭包剔除击杀脚本自身、killer_body 前导空行随被剔测试段消失；旧证书一次性失效（重跑）
 
 
 def normalize_test_name(name: str) -> str:
@@ -271,6 +271,7 @@ def _parse_gd_top_segments(text: str):
     kind: str | None = None
     name = ""
     cur: list[str] = []
+    pending: list[str] = []
     for ln in text.splitlines():
         stripped = ln.strip()
         indented = (ln.startswith(("\t", " "))) and bool(stripped)
@@ -278,17 +279,23 @@ def _parse_gd_top_segments(text: str):
             cur.append(ln)
             continue
         if not stripped:
-            if kind is not None:
-                cur.append(ln)
+            # 空行缓冲：归属**下一个**顶层段（DEF-4）——被剔除的其它测试
+            # 函数段连同其前导空行一起消失，追加无关测试（自带分隔空行）
+            # 不得在保留文本里残留空白、把 killer_sha1 推着变。
+            pending.append(ln)
             continue
         if kind is not None:
             segs.append((kind, name, cur))
             kind, cur = None, []
+        cur.extend(pending)
+        pending = []
         m = _FUNC_RE.match(stripped)
         if m:
             kind, name, cur = "func", m.group(1), [ln]
         else:
             kind, name, cur = "top", "", [ln]
+    if pending and kind is not None:
+        cur.extend(pending)
     if kind is not None:
         segs.append((kind, name, cur))
     return segs
@@ -394,8 +401,18 @@ def deps_closure_sha1(project_root: str, script_res: str,
                     return False
         return True
 
-    if not walk(script_res, depth):
+    # DEF-4：击杀脚本自身不计入 deps 闭包——其内容已由 `killer_body_sha1`
+    # （整脚本减其它测试函数体）覆盖；计入自身会让追加无关测试整体失效，
+    # 把工作项 H「只收紧失效范围」在端到端抵消掉。闭包仍从自身的字面量
+    # res:// 引用起步（外部依赖照旧递归计入）。
+    root_fs = _res_to_fs(str(root), script_res)
+    try:
+        text = root_fs.read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return None
+    for ref in _RES_REF_PATTERN.findall(text):
+        if not walk(ref, depth + 1):
+            return None
     return _sha1_text("\n".join(sorted(lines)))
 
 

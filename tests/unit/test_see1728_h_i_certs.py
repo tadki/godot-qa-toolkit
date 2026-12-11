@@ -243,10 +243,18 @@ class TestMutateLandingHelper:
         assert "gut_diagnostics" not in summary
 
     def test_run_mutate_calls_landing(self):
-        """落点函数是 run_mutate 的落键段（检索钉：删掉调用用例会红）。"""
-        src = (REPO / "src" / "godot_qa_toolkit" / "gherkin"
-               / "mutate_runner.py").read_text()
-        assert "_land_mutate_diagnostics(summary)" in src
+        """落键段行为断言（H-R2）：`_aggregate_verdicts` 是 run_mutate 的
+        落键段——累积的诊断面必须写进它返回的 summary；删掉落点调用本
+        用例即红（不再靠源码文本检索）。"""
+        from godot_qa_toolkit.gherkin import mutate_runner as mr
+        diag = {"source": "godot", "level": "error", "text": "Parse Error"}
+        mr._LAST_GUT_DIAGNOSTICS.clear()
+        mr._LAST_GUT_DIAGNOSTICS.append(dict(diag))
+        out = mr._aggregate_verdicts(
+            {"feature": "demo", "feature_key": "demo"}, [], [], False)
+        assert out["summary"].get("gut_diagnostics") == [dict(diag)], \
+            "run_mutate 的落键段必须把诊断面写进 summary（删掉落点会红）"
+        assert mr._LAST_GUT_DIAGNOSTICS == [], "落键后累积面必须清空"
 
 
 class TestHR1SevenGapsCovered:

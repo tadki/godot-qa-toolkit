@@ -36,6 +36,15 @@ def _marker(recs):
 import json  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reset_j_run_globals():
+    """每条用例收尾还原触达的产品模块全局（基线报错集、差集披露旗标）。"""
+    yield
+    from godot_qa_toolkit.mutation import runhelp
+    runner._BASELINE_GUT_ERRORS = None
+    runhelp._ERROR_DIFF_DISCLOSED = False
+
+
 class TestNormalizer:
     def test_volatile_parts_are_normalized(self):
         a = normalize_gut_error({**REC, "loc": "res://src/calc.gd:108"})
@@ -76,9 +85,15 @@ class TestGR12ParallelKill:
         return ("* test_kills\n[Passed]\n" + killbail.GUT_ERRORS_MARKER
                 + " " + json.dumps(recs) + "\n")
 
-    def _classify(self, tail, baseline, ownership_fn=None):
+    def _classify(self, tail, baseline, ownership_fn=None, silence=True):
+        from godot_qa_toolkit.mutation import runhelp
         runner._BASELINE_GUT_ERRORS = baseline
-        runner._ERROR_DIFF_DISCLOSED = True  # 静音一次性行披露
+        # 旗标在 runhelp：True=静音一次性行披露；False=先复位（供 stderr
+        # 披露断言）；None=保持现状（一次性披露的第二次调用）。
+        if silence is True:
+            runhelp._ERROR_DIFF_DISCLOSED = True
+        elif silence is False:
+            runhelp.reset_error_diff_disclosure()
         try:
             return _sm_classify(_FakeMutant(), 0, tail, set(), False,
                                 "extends Node\n", ownership_fn, ".")
@@ -165,6 +180,23 @@ class TestGR12ParallelKill:
         verdict = self._classify(tail, None)
         assert verdict["verdict"] == "survived"
         assert verdict.get("error_diff") == "unavailable"
+
+    def test_stderr_disclosed_once_per_run(self, capsys):
+        """(c)：stderr 一次性具名披露在旗标所在模块 runhelp 上——首腿
+        披露、旗标置位、同进程第二条腿不再重复（修前旗标被设在 runner
+        上，披露从未被静音也从未被断言）。"""
+        from godot_qa_toolkit.mutation import runhelp
+        tail = self._tail([REC])
+        v1 = self._classify(tail, None, silence=False)
+        assert v1["verdict"] == "survived"
+        assert v1.get("error_diff") == "unavailable"
+        err1 = capsys.readouterr().err
+        assert "error-diff kill source unavailable" in err1, err1
+        assert runhelp._ERROR_DIFF_DISCLOSED is True, "披露后旗标必须置位"
+        self._classify(tail, None, silence=None)  # 保持旗标 → 不再披露
+        err2 = capsys.readouterr().err
+        assert "error-diff kill source unavailable" not in err2, \
+            f"同进程第二条腿不得重复披露：{err2}"
 
     def test_unattributable_diff_disclosed_not_killed(self):
         """(c)：归属不到测试的报错不计击杀、只披露。"""

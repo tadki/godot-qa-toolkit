@@ -286,9 +286,7 @@ class TestJErrorFaceThreeState:
     def test_group_fresh_edges_keeps_gut_error_records(self):
         from godot_qa_toolkit.measurement.increment import _group_fresh_edges
         from godot_qa_toolkit.mutation.error_diff import normalize_gut_error
-        from godot_qa_toolkit.measurement.shadowio import _read_error_sinks
 
-        assert _read_error_sinks is not None
         rec = {"test": "res://tests/test_a.gd:test_red", "type": 1,
                "msg": "appended-leg error", "loc": "res://a.gd:3"}
         rec_key = normalize_gut_error(rec)

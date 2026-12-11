@@ -29,6 +29,19 @@ from godot_qa_toolkit.mutation.error_diff import (  # noqa: E402
     merge_gut_error_map)
 
 
+@pytest.fixture(autouse=True)
+def _reset_mutation_run_globals():
+    """每条用例收尾还原触达的产品模块全局（timing history、腿尾输出、
+    基线报错集、差集披露旗标、诊断累积面）——不再留跨用例残留。"""
+    yield
+    from godot_qa_toolkit.mutation import runhelp
+    runner._LAST_LEG_TAIL = None
+    runner._BASELINE_GUT_ERRORS = None
+    runner._LAST_GUT_DIAGNOSTICS.clear()
+    runhelp._ERROR_DIFF_DISCLOSED = False
+    host_wait.reset_history()
+
+
 class TestK1Derivation:
     def test_derived_after_min_samples(self):
         host_wait.reset_history()
@@ -46,6 +59,21 @@ class TestK1Derivation:
         assert source == "derived" and samples == 8
         # P90（ceil(0.9×8)-1 = 7 → 17000）× 4 = 68000 → cap 内推导生效
         assert ms == 4 * 17000
+
+    def test_floor_30s_and_cap_120s(self):
+        """K-1：推导上下限钉住——4×P90 低于下限取 30 秒、高于上限取
+        120 秒；改这两个常量本用例即红。"""
+        host_wait.reset_history()
+        key = host_wait.face_key("res://tests/")
+        for _ in range(5):
+            host_wait.record_normal_run(key, 1000)
+        assert host_wait.derive_wait_ms(key) == (30000, 5), \
+            "4×1000ms 低于下限 → 30 秒下限"
+        host_wait.reset_history()
+        for _ in range(5):
+            host_wait.record_normal_run(key, 60000)
+        assert host_wait.derive_wait_ms(key) == (120000, 5), \
+            "4×60000ms 高于上限 → 120 秒上限"
 
     def test_insufficient_samples_falls_back_to_default(self):
         host_wait.reset_history()
@@ -66,16 +94,33 @@ class TestK1Derivation:
         assert host_wait.derive_wait_ms(key) is None  # 样本不足
         assert host_wait.resolve_for_face(key)[1] == "default"
 
-    def test_run_entry_resets_history(self):
-        """行为断言：run 入口清零 timing history（同进程上一次 run 不沿用）。"""
-        import godot_qa_toolkit.mutation.host_wait as hw
-        key = hw.face_key("res://tests/")
-        hw.reset_history()
+    def test_run_entry_resets_history(self, tmp_path):
+        """行为断言：并行 run 入口（executor.run_mutation_files）清零
+        timing history 与同族全局（同进程上一次 run 不沿用）。入口在 plan
+        之前清零——用一个 error 级预计算 plan 让入口在 plan 门提前返回，
+        清零段仍是真实产品代码（串行入口同族断言在 test_see1738_cr_
+        repair.py::test_run_state_resets_at_entry）。"""
+        from godot_qa_toolkit.mutation import executor, runhelp
+        key = host_wait.face_key("res://tests/")
+        host_wait.reset_history()
         for ms in (10000, 11000, 12000, 13000, 14000):
-            hw.record_normal_run(key, ms)
-        assert hw.derive_wait_ms(key) is not None
-        hw.reset_history()
-        assert hw.derive_wait_ms(key) is None, "清零后样本不足 → 缺省"
+            host_wait.record_normal_run(key, ms)
+        host_wait.resolve_for_face(key)
+        assert host_wait.derive_wait_ms(key) is not None
+        runner._BASELINE_GUT_ERRORS = [{"stale": True}]
+        runhelp._ERROR_DIFF_DISCLOSED = True
+        executor.run_mutation_files(
+            ["res://x.gd"], str(tmp_path),
+            precomputed_plan={"problems": [{"severity": "error",
+                                            "code": "probe",
+                                            "evidence": {}, "fix": ""}],
+                              "elapsed_s": 0.0},
+            tests_glob="res://tests/")
+        assert host_wait.derive_wait_ms(key) is None, \
+            "run 入口必须清零 timing history（清零后样本不足 → 缺省）"
+        assert host_wait.last_resolution() is None
+        assert runner._BASELINE_GUT_ERRORS is None
+        assert runhelp._ERROR_DIFF_DISCLOSED is False
 
 
 class TestK1DirectDriveTimingMarker:
@@ -86,7 +131,8 @@ class TestK1DirectDriveTimingMarker:
         recs = killbail.parse_gut_timing_marker(tail)
         assert recs == 12500
         host_wait.record_normal_run(key, recs)
-        assert len(host_wait.derive_wait_ms.__doc__ or "") >= 0
+        assert list(host_wait._HISTORY.get(key, []))[-1] == 12500, \
+            "timing marker 解析出的样本必须真正入窗（替身恒真断言改行为断言）"
 
     def test_hung_leg_samples_not_recorded(self):
         """毒 run 样本不落库（行为断言）：挂起腿不入窗、正常腿入窗。"""
@@ -116,6 +162,16 @@ class TestK3HungTierAndRecheck:
         v = self._classify_hung()
         assert v["verdict"] == "timeout", v["verdict"]
         assert "host_hung" in v["reason"]
+
+    def test_poison_trend_boundary(self):
+        """K-R5：毒 run 判据的边界——挂起**过半（严格多于一半）且不少于
+        5** 才成立；4 个、恰好一半的 5/10、不过半的 5/11 都不算。"""
+        from godot_qa_toolkit.mutation.runner import _is_poison_trend
+        assert _is_poison_trend(5, 9) is True, "过半（10>9）且 ≥5 → 毒 run"
+        assert _is_poison_trend(6, 10) is True, "过半（12>10）且 ≥5 → 毒 run"
+        assert _is_poison_trend(4, 10) is False, "不足 5 个不构成毒 run"
+        assert _is_poison_trend(5, 10) is False, "恰好一半不算过半"
+        assert _is_poison_trend(5, 11) is False, "不过半不构成毒 run"
 
     def test_worker_leg_timeout_is_timeout_tier(self):
         """K-3 同口径：常驻腿的宿主不终止归 timeout 档（不落 run_error）。"""
@@ -250,10 +306,13 @@ class TestK1NarrowFixG1:
         return (f"GQT_DIRECT_SCRIPTS={run}/{total} bail={bail}\n"
                 f"GQT_GUTTIMING gut_ms={ms}\n")
 
-    def _run_legs(self, monkeypatch, plans):
+    def _run_legs(self, monkeypatch, plans, seed_ms=None):
         """plans: [(verdict, gut_ms, scripts_run, scripts_total)]——经产品
-        冷直驱循环 `_run_cold_legs`（入窗/毒守卫/归档全走产品代码）。"""
+        冷直驱循环 `_run_cold_legs`（入窗/毒守卫/归档全走产品代码）。
+        seed_ms：复位后先入窗的历史样本（毒 run 丢弃的判别用）。"""
         host_wait.reset_history()
+        for ms in (seed_ms or []):
+            host_wait.record_normal_run(self._scripts_key(), ms)
         calls: list = []
         store = self._Store()
 
@@ -333,14 +392,20 @@ class TestK1NarrowFixG1:
         assert ms == 40000 and samples == 5
 
     def test_poison_run_discards_recorded_samples(self, monkeypatch):
-        """K-R5/c：毒 run（挂起过半且 ≥5）一经成立——本轮已入窗样本按
-        计数丢弃、后续腿不再入窗（修前守卫是死代码，毒样本留在窗口）。"""
+        """K-R5/c（强判别）：先入窗 3 条历史样本，正常腿再记 2 条即到
+        5 条（不丢则 derive 本可成立）；毒 run（挂起过半且 ≥5）一经成立，
+        本轮 2 条按计数丢弃、后续腿不再入窗 → 窗口只剩历史 3 条、derive
+        回落缺省。修前（守卫是死代码）窗口留 5 条 → derive 非空，本用例红。"""
         plans = ([("survived", 10000, 21, 21)] * 2
                  + [("timeout", 0, 0, 21)] * 5
                  + [("survived", 10000, 21, 21)])
-        pairs, _calls = self._run_legs(monkeypatch, plans)
+        pairs, _calls = self._run_legs(monkeypatch, plans,
+                                       seed_ms=[10000, 10000, 10000])
+        window = list(host_wait._HISTORY.get(self._scripts_key(), []))
+        assert window == [10000, 10000, 10000], \
+            f"毒 run 只丢本轮入窗的 2 条样本、历史 3 条留下：{window}"
         assert host_wait.derive_wait_ms(self._scripts_key()) is None, \
-            "毒 run 成立后本轮样本必须全部丢弃"
+            "毒 run 后窗口 3 条（<5）→ 缺省；修前 5 条会推导"
         hung = [v["verdict"] for _m, v in pairs
                 if v["verdict"] in ("timeout", "timeout_pinned")]
         assert len(hung) == 5
@@ -410,19 +475,27 @@ class TestK1NarrowFixG1:
 
     def test_chunk_worker_transfers_resolution_to_parent(
             self, tmp_path, monkeypatch):
-        """K-R4：子进程把等待上限解析结果随返回回传（`_hw_transfer`），
-        父层 `_merge_chunk_diagnostics` 采纳——并行形态 summary.host_wait
-        与串行同面（修前子进程从不写回传键）。"""
+        """K-R4（强判别）：子进程侧的请求解析发生在 run_mutation 内——
+        替身在 run_mutation 层（真调 resolve_for_face），父层基线态先清空，
+        返回时 `_chunk_worker` 用 `transfer_resolution()` 回传。回传键缺席
+        （删掉回传行）或读错时机（子进程解析前取值）都拿不到这份读数，
+        本用例红；父层 `_merge_chunk_diagnostics` 采纳。"""
         from godot_qa_toolkit.mutation import merging
+        from godot_qa_toolkit.mutation.executor import \
+            _merge_chunk_diagnostics
         host_wait.reset_history()
         key = host_wait.face_key(self.FACE)
         for _ in range(5):
             host_wait.record_normal_run(key, 10000)
-        # 子进程内请求侧已发生一次解析（真实的 _leg_request 落点）
-        host_wait.resolve_for_face(key, env_ms=None)
-        monkeypatch.setattr(
-            merging, "_x",
-            lambda name: (lambda *a, **k: {"ok": True, "mutants": 0}))
+        assert host_wait.last_resolution() is None, "父层基线：无解析结果"
+
+        def fake_run_mutation(file_, root_, **kw):
+            # 子进程内请求侧解析的真实落点（K-R11 的 _leg_request 同型）：
+            # 解析在 run 内发生，状态只存在于「子进程」里
+            host_wait.resolve_for_face(key)
+            return {"ok": True, "mutants": 0}
+
+        monkeypatch.setattr(merging, "_x", lambda name: fake_run_mutation)
         payload = {"project_root": str(tmp_path), "file": "res://x.gd",
                    "budget": 1, "timeout_s": 10, "tests_glob": None,
                    "baseline": None, "retry_ids": [], "serial": True,
@@ -430,10 +503,10 @@ class TestK1NarrowFixG1:
                    "identity": None, "select_mode": "line",
                    "selection_meta": None, "kill_bail": None}
         out = merging._chunk_worker(payload)
-        assert out.get("_hw_transfer") is not None, \
-            "子进程必须回传等待上限解析结果"
-        from godot_qa_toolkit.mutation.executor import \
-            _merge_chunk_diagnostics
+        assert out.get("_hw_transfer") == {"ms": 40000, "source": "derived",
+                                           "samples": 5}, \
+            f"子进程必须回传等待上限解析结果：{out.get('_hw_transfer')}"
+        # 父层采纳
         host_wait.adopt_resolution(None)
         chunk_results = [{"_hw_transfer": out["_hw_transfer"],
                           "_gut_diag_transfer": [], "summary": {}}]
@@ -685,6 +758,45 @@ class TestK3NarrowG2:
         executor._project_host_wait(results)
         assert all("host_wait" in r["summary"] for r in results), \
             [r.get("summary", {}).get("host_wait") for r in results]
+
+
+class TestK21ProgressRelabel:
+    """K-R21：`ProgressReporter.relabel` 的直接行为用例——真实 reporter
+    （分片落盘面同源），K-R15 的替身只钉「循环会调 relabel」。"""
+
+    @staticmethod
+    def _m(i):
+        return types.SimpleNamespace(line=i, stable_id=f"s#{i}")
+
+    def _reporter(self, tmp_path):
+        from godot_qa_toolkit.mutation.progress import ProgressReporter
+        return ProgressReporter(str(tmp_path), "res://src/x.gd", total=8)
+
+    def test_relabel_moves_counts_and_rewrites_shard(self, tmp_path):
+        rep = self._reporter(tmp_path)
+        for i in (1, 2):
+            rep.record(self._m(i), {"verdict": "timeout_pinned"}, 0.1)
+        rep.record(self._m(3), {"verdict": "killed"}, 0.1)
+        assert rep.counts["timeout_pinned"] == 2
+        done_before = rep.done
+        rep.relabel("timeout_pinned", "timeout", 2)
+        assert rep.counts["timeout_pinned"] == 0
+        assert rep.counts["timeout"] == 2
+        assert rep.done == done_before, "relabel 只改档位、不动 done/total"
+        payload = rep.payload()
+        assert payload["timeout"] == 2 and payload["timeout_pinned"] == 0
+        assert payload["killed"] == 1 and payload["done"] == done_before
+        shard = json.loads(rep._shard_path().read_text(encoding="utf-8"))
+        assert shard["timeout"] == 2 and shard["timeout_pinned"] == 0, \
+            "落盘分片必须与内存计数一致（进度面读侧同源）"
+
+    def test_relabel_ignores_unknown_label_and_nonpositive_n(self, tmp_path):
+        rep = self._reporter(tmp_path)
+        rep.record(self._m(1), {"verdict": "killed"}, 0.1)
+        before = dict(rep.counts)
+        rep.relabel("bogus_label", "timeout", 1)
+        rep.relabel("killed", "timeout", 0)
+        assert rep.counts == before, "未知档位 / 非正 n 不改计数（fail-safe）"
 
 
 def mrunner_run(target, proj, mutate_all=False):

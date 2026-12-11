@@ -15,9 +15,9 @@ from __future__ import annotations
 import math
 from collections import deque
 
-# 缺省等待（毫秒）——与 host_gd.DEFAULT_HOST_WAIT_MS 同值（单源在
-# host_gd，此处经函数引用避免环 import）。
-DEFAULT_HOST_WAIT_MS = 120000
+# 缺省等待（毫秒）——单源在 host_gd（gutexec 叶包不 import mutation，无环）。
+from ..gutexec.host_gd import DEFAULT_HOST_WAIT_MS
+
 MIN_WAIT_MS = 30000
 MAX_WAIT_MS = 120000
 COEFFICIENT = 4

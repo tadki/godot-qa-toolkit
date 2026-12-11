@@ -169,12 +169,14 @@ def write_direct_cfg(slot_root: str, target_res: str, mutant_sha256: str,
     allow_tests（§SPEC-IMPL，[script, name] 或 [script, "*"]）在 skip_red
     之后物理保留命中测试；bail_chunk（§SPEC-PERF1）缺省经单点解析取
     env/默认（顺序执行 chunk 大小）。"""
-    from .killbail import resolve_bail_chunk, resolve_host_wait_ms
+    from .killbail import resolve_bail_chunk
     from ..gutexec.host_gd import host_wait_env_ms
     from .host_wait import resolve_for_face, face_key as _face_key
-    host_wait_ms_for = lambda glob, script_list: resolve_for_face(
-        _face_key(glob, script_list),
-        env_ms=host_wait_env_ms())[0]
+
+    def host_wait_ms_for(glob, script_list):
+        return resolve_for_face(
+            _face_key(glob, script_list),
+            env_ms=host_wait_env_ms())[0]
     path = Path(slot_root) / f".gqt_beacon_cfg_{uuid.uuid4().hex[:12]}.json"
     payload = {"target_res": target_res, "mutant_sha256": mutant_sha256,
                "autoload": autoload_name,

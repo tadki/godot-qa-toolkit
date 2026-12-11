@@ -37,6 +37,7 @@ from ..gutexec.host_gd import (  # noqa: E402,F401 — 协议单源再导出
     HOST_HUNG_MARKER,
     KILL_BAIL_CHUNK,
     GUT_ERRORS_MARKER,
+    TIMING_MARKER,
     SCRIPTS_FAIL_MARKER,
     SKIP_RED_MARKER,
     TEST_FACE_MARKER,
@@ -46,6 +47,22 @@ from ..gutexec.host_gd import (  # noqa: E402,F401 — 协议单源再导出
 
 GUT_ERRORS_MARKER = "GQT_GUT_ERRORS"
 _GUT_ERRORS_RE = re.compile(rf"{GUT_ERRORS_MARKER} (\[.*)")
+
+def parse_scripts_progress(tail: str) -> "tuple[int, int] | None":
+    """§SPEC-019（K-R2）：直驱宿主的本组进度 marker（已跑/总数）。
+    缺席 = 非 marker 通道（不 gate）。"""
+    import re as _re
+    m = _re.search(rf"{DIRECT_SCRIPTS_MARKER}=(\d+)/(\d+)", tail or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def parse_gut_timing_marker(tail: str) -> "int | None":
+    """§SPEC-019（K-1）：直驱宿主的本组 GUT 实际耗时 marker（毫秒；
+    缺席 = None）。"""
+    import re as _re
+    m = _re.search(r"GQT_GUTTIMING gut_ms=(\d+)", tail or "")
+    return int(m.group(1)) if m else None
+
 
 def parse_gut_errors_marker(tail: str):
     """§SPEC-018（工作项 J）：直驱宿主的报错记录 marker → JSON 数组

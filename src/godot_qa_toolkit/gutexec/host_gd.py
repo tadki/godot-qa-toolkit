@@ -47,7 +47,20 @@ DEFAULT_HOST_WAIT_MS = 120000
 SCRIPTS_FAIL_MARKER = "GQT_DIRECT_SCRIPTS_FAIL"
 # SEE-1728 §SPEC-018（工作项 J）：直驱宿主的报错记录单行 marker。
 GUT_ERRORS_MARKER = "GQT_GUT_ERRORS"
+# §SPEC-019（K-1）：直驱宿主的本组 GUT 实际耗时单行 marker。
+TIMING_MARKER = "GQT_GUTTIMING"
 HOST_HUNG_MARKER = "GQT_HOST_HUNG"
+
+
+def host_wait_env_ms() -> "int | None":
+    """§SPEC-019（K-R11）：环境变量原始值——未设/非法 → None（调用方可
+    与缺省 120000 区分，让按选面推导有机会生效）；显式参数仍优先。"""
+    raw = os.environ.get(ENV_HOST_WAIT, "").strip()
+    try:
+        v = int(raw)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def resolve_host_wait_ms(flag: int | None = None) -> int:
@@ -155,6 +168,7 @@ func _gqt_chunk_fail_names(gut: Node, from_i: int, to_i: int) -> Array:
 func _gqt_run_scripts_sequential(gut: Node, scripts: Array,
 		baseline_failures: Array, per_script_timeout_ms: int,
 		chunk: int) -> Dictionary:
+	var _gut_ms_started := Time.get_ticks_msec()
 	var out := {"scripts_run": 0, "scripts_total": scripts.size(),
 		"bail": false, "bail_at": -1, "bail_new_failure": "",
 		"pass": 0, "fail": 0, "hung": false}
@@ -204,6 +218,7 @@ func _gqt_run_scripts_sequential(gut: Node, scripts: Array,
 				+ str(out["scripts_total"]) + " new_fail=" + new_failure)
 			break
 		start = stop
+	out["gut_ms"] = Time.get_ticks_msec() - _gut_ms_started
 	print("@SCRIPTS@=" + str(out["scripts_run"])
 		+ "/" + str(out["scripts_total"]) + " bail=" + str(out["bail"]))
 	return out
@@ -314,7 +329,7 @@ func _gqt_allow_tests(gut: Node, allow: Array,
 		+ str(out["matched_pairs"]) + " overlap_red="
 		+ str(out["overlap_red"]))
 	return out
-""".replace("@BAIL@", BAIL_MARKER).replace("@SCRIPTS@", DIRECT_SCRIPTS_MARKER).replace("@SKIPRED@", SKIP_RED_MARKER).replace("@TESTFACE@", TEST_FACE_MARKER).replace("@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER).replace("@HUNG@", HOST_HUNG_MARKER)
+""".replace("@BAIL@", BAIL_MARKER).replace("@SCRIPTS@", DIRECT_SCRIPTS_MARKER).replace("@SKIPRED@", SKIP_RED_MARKER).replace("@TESTFACE@", TEST_FACE_MARKER).replace("@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER).replace("@HUNG@", HOST_HUNG_MARKER).replace("@GUTTIMING@", TIMING_MARKER)
 
 
 # ---- 引擎侧常驻宿主（原 mutation/worker_session.py；R-C 硬序逐腿执行 +

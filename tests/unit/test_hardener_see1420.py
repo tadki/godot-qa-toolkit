@@ -501,16 +501,19 @@ class TestDiffVsAllWithPinnedPrior:
             return keyed
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", gut)
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
+        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
+                            mk_keyed())  # SEE-1728 K-3：patch 层上移
         r1 = mrunner.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         assert r1["summary"]["killed"] == 3
         assert r1["summary"]["timeout"] == 3  # streak 1，未毒（3 < 5）
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
+        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
+                            mk_keyed())  # SEE-1728 K-3：patch 层上移
         r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
         assert r2["summary"]["timeout_pinned"] == 3  # streak 2 → pinned
-        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
+        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
+                            mk_keyed())  # SEE-1728 K-3：patch 层上移
         r3 = mrunner.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/",
                                   mutate_all=True)

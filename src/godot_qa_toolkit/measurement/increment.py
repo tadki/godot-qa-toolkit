@@ -1431,15 +1431,17 @@ def _run_attribution_increment_locked(
                         invalidation["dropped"], fid_by_line_by_rel,
                         removed_rels=removed,
                         legacy_families=legacy_families)
-    # §SPEC-018（工作项 J-R8）：报错面按测试合并——重跑的测试换新、
-    # 没重跑的保留、被删/被丢的清掉（与 test_verdicts 同口径）；残缺
-    # （fresh 无记录且 baseline 也无）= 不可得 → 退回由变异侧披露。
+    # §SPEC-018（工作项 J-R8 / SEE-1733 §SPEC-004）：报错面按测试合并——
+    # 重跑的测试换新（跑干净的清掉）、没重跑的保留、被删/被丢的清掉
+    # （与 test_verdicts 同口径）；基线无报错面时续新只补上重跑部分、
+    # 面残缺 = 不可得（merge 原语侧返回 None → 变异侧退回披露）。
     from ..mutation.error_diff import merge_gut_error_map
     merged["gut_errors"] = merge_gut_error_map(
         baseline.get("arms", {}).get("gut_full", {}).get("gut_errors"),
         fresh.get("gut_errors_records"),
         dropped_scripts=set(invalidation["dropped"]),
-        removed_scripts=removed)
+        removed_scripts=removed,
+        rerun_scripts={e.get("script") for e in ran if e.get("script")})
     # SEE-1631 §SPEC-016：gherkin 臂增量腿——只重跑失效 feature（与
     # gut_full 同粒度），其余 feature 原样继承；templates 为 attr 模板
     # （与 gut 重跑同一插桩文本单源）。

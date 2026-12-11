@@ -1051,8 +1051,12 @@ def _production_content_fingerprint(root: Path) -> "dict[str, str]":
 
 def _gut_error_map(records: "list[dict] | None"
                    ) -> "dict[str, list[str]] | None":
-    """§SPEC-018（J-R1）：报错记录 → {身份: [归一化键]}（按测试分组）。"""
-    if not records:
+    """§SPEC-018（J-R1）：报错记录 → {身份: [归一化键]}（按测试分组）。
+
+    None = 报错面不可得（sink 缺席/读不出来，§SPEC-003）；[]（钩子跑过
+    且零记录）= 已知空集 → {}（键照写，否则「基线没有报错」与「拿不到
+    基线」分不开，没有报错的选面上差集击杀永不生效）。"""
+    if records is None:
         return None
     from ..mutation.error_diff import (error_identity, normalize_gut_error)
     out: dict[str, list[str]] = {}
@@ -1088,6 +1092,13 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
     # F-22（§SPEC-015）：判定表与碰撞披露只从有效臂派生——无效臂的行
     # 不得出场（`arms_state` 仍保留其 invalid 块，那是有效性披露）
     edge_arms = tuple(a for a in arms if a.get("state") != "invalid")
+    # §SPEC-018（J-R1/§SPEC-001）：报错面落在 GUT 臂内
+    # `arms.gut_full.gut_errors`（{身份: [归一化键]}）——与增量续新的
+    # 读写位置同一键（全量写顶层而续新读写臂内的旧错位已收口）；
+    # None（不可得）不写键，旧图缺键即按不可得退回。
+    if gut_error_map is not None and "gut_full" in arms_attr:
+        arms_attr = {**arms_attr, "gut_full": {**arms_attr["gut_full"],
+                                               "gut_errors": gut_error_map}}
     doc = {
         "schema_version": ATTRIBUTION_SCHEMA,
         "report_recipe_hash": recipe_hash,
@@ -1122,10 +1133,6 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
         "instrumentable_lines": dict(instrumentable_lines or {}),
         "arms": arms_attr,
         "arms_state": _arms_state(arms),
-        # SEE-1728 §SPEC-018（J-R1/J-R8）：报错面按测试分组（身份
-        # script::测试名 → 归一化键列表）——增量续新按同一口径合并；
-        # 旧图无此键 = 不可得（变异侧按判据 (c) 退回并披露）。
-        **({"gut_errors": gut_error_map} if gut_error_map else {}),
         # SEE-1631 §SPEC-020：逐测试 verdict 表（mutation 判定原图）
         "test_verdicts": _test_verdict_table(edge_arms),
         # §SPEC-030：同名碰撞/空 script 红键具名披露（空列表常态键在场）
@@ -1244,10 +1251,17 @@ def _attribution_section(enabled: bool, arms: tuple[dict, ...],
                  for arm in arms
                  if arm.get("attribution") is not None
                  and arm.get("state") != "invalid"}
-    # §SPEC-018（J-R1）：GUT 臂上行来的报错面 map（无 = 不可得退回）。
+    # §SPEC-018（J-R1）：GUT 臂上行来的报错面 map（None = 不可得退回；
+    # {} = 已知空集，同样要落键——「基线没有报错」与「拿不到基线」
+    # 分得开，§SPEC-003）。SEE-1733 ①f 真机实证：该 map 在臂记录的
+    # `attribution` 子块（`_collect_attribution` 的返回值，arms.py 装进
+    # record["attribution"]）——原读取读到记录顶层恒 None，地图源因此
+    # 永远不可得。
     gut_err_map = next(
-        (a.get("gut_errors_map") for a in arms
-         if isinstance(a, dict) and a.get("gut_errors_map")), None)
+        ((a.get("attribution") or {}).get("gut_errors_map") for a in arms
+         if isinstance(a, dict)
+         and (a.get("attribution") or {}).get("gut_errors_map") is not None),
+        None)
     artifact = _attribution_artifact(
         recipe_hash, recipe_pristine_hash, project_root, causal_meta,
         file_sha256, target_files, tests_face, arms, arms_attr, notes,

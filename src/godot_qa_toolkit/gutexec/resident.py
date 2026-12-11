@@ -584,6 +584,10 @@ class WorkerSession:
             skip_red_info=_dict_or_none(resp, "skip_red"),
             allow_info=_dict_or_none(resp, "allow"),
             scripts_dropped=_str_list(resp, "scripts_dropped"),
+            # §SPEC-018（工作项 J）：腿响应的报错记录读回（宿主
+            # `resp["gut_errors"]`）——判定侧归一化差集用；宿主未回传
+            # （旧响应）= 空列表（§SPEC-002 的赋值点，字段此前恒空）。
+            gut_errors=list(resp.get("gut_errors") or []),
         )
         r.target_compile_invalid = self._target_compile_invalid(leg, r.reload)
         r.failing_tests = self._leg_failing_names(leg)

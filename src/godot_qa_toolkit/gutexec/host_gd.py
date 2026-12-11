@@ -423,6 +423,14 @@ func _run_leg(req: Dictionary) -> void:
 		var GutUtils = load("res://addons/gut/utils.gd")
 		var GutErrorTracker = load("res://addons/gut/error_tracker.gd")
 		GutErrorTracker.register_logger(GutUtils.get_error_tracker())
+		# SEE-1738 CR-H1/H2：报错跟踪器是进程级单例（GutUtils.get_error_tracker()
+		# 恒返回同一实例）、GUT 从不清空。常驻宿主一个进程跑多条腿，不清空时
+		# 本腿导出（_gqt_export_gut_errors）与 GUT 自己的失败判定
+		# （should_test_fail_from_errors）读到的都是**全部累积记录**——前面位点
+		# 的报错会算到后面位点头上（报错差集与失败名差集都假击杀）。腿起点
+		# 清空：本腿导出与判定只看本腿产生的报错；腿内跨 chunk 仍累积（同腿
+		# 语义，同一测试在腿内只跑一次）。
+		GutUtils.get_error_tracker().errors.clear()
 		gut._ignore_pause_before_teardown = true
 		var scripts: Array = req.get("tests_scripts", [])
 		# SEE-1728 工作项 A：gut run 常驻请求（req.drop_unloadable）预检命中

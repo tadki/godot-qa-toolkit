@@ -1262,14 +1262,14 @@ def _attribution_section(enabled: bool, arms: tuple[dict, ...],
          if isinstance(a, dict)
          and (a.get("attribution") or {}).get("gut_errors_map") is not None),
         None)
-    if gut_err_map is not None:
-        # 中间键 `gut_errors_map` 只作臂级读侧来源，不进图产物：正式键
-        # `arms.gut_full.gut_errors` 已承载同一内容（空面写 {}、不可得不
-        # 写键）。留在臂块里会让图多带一个契约未描述的键，也会让 c3r6
-        # 录制件的地图指纹多出一条非预期漂移（DEF-1 键级对照的差异项）。
-        arms_attr = {name: {k: v for k, v in (attr or {}).items()
-                            if k != "gut_errors_map"}
-                     for name, attr in arms_attr.items()}
+    # 中间键 `gut_errors_map` 只作臂级读侧来源，不进图产物：正式键
+    # `arms.gut_full.gut_errors` 已承载同一内容（空面写 {}、不可得不写
+    # 键）。留在臂块里会让图多带一个契约未描述的键，也会让 c3r6 录制件
+    # 的地图指纹多出一条非预期漂移（DEF-1 键级对照的差异项）。CR-L：
+    # 剔除与报错面是否可得无关——不可得时同样不得在图里留下 null。
+    arms_attr = {name: {k: v for k, v in (attr or {}).items()
+                        if k != "gut_errors_map"}
+                 for name, attr in arms_attr.items()}
     artifact = _attribution_artifact(
         recipe_hash, recipe_pristine_hash, project_root, causal_meta,
         file_sha256, target_files, tests_face, arms, arms_attr, notes,

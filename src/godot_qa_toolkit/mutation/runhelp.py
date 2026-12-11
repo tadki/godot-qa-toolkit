@@ -527,6 +527,13 @@ def _orphan_disclosure(project_root: str, target_res: str) -> bool:
 _ERROR_DIFF_DISCLOSED = False
 
 
+def reset_error_diff_disclosure() -> None:
+    """每次 run 从零（CR-L：同进程多次 run 不得沿用上一次的已披露态——
+    第二个 run 的不可得披露会被上一 run 的旗标静默吞掉）。"""
+    global _ERROR_DIFF_DISCLOSED
+    _ERROR_DIFF_DISCLOSED = False
+
+
 def _resolve_owner(ownership_fn, m=None):
     """归属函数解析（两态）：冷通道 `ownership_fn()`；worker 通道
     `ownership_fn(m)`——形态差异由本原语吸收，调用方零分支。"""

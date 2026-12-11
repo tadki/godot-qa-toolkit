@@ -260,6 +260,34 @@ def normalize_test_name(name: str) -> str:
 
 _FUNC_RE = re.compile(r"^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 
+# CR-M2：跨行字符串字面量的定界符——内容里的列 0 行会被按列 0 切段的
+# 行解析器误当新顶层段起点，其后内容可能被剔出哈希（哈希漏掉会改变
+# 击杀判定的内容），行级分析器证明不了独立性 → 不签发。
+_MULTILINE_STRING_DELIMS = ('"""', "'''")
+
+
+def _has_multiline_string(text: str) -> bool:
+    """脚本里出现过跨行字符串字面量（定界符不成对出现在同一行）→ True。
+
+    不做完整词法分析：出现即判「分析不了的形态」——平衡闭合的跨行字符串
+    同样算（其内容行的列 0 形态行级解析器分不清），调用方按 fail-safe
+    不签发（重跑），只收紧失效范围、不扩大复用。"""
+    in_multi = False
+    saw_multi = False
+    delim = ""
+    for ln in text.splitlines():
+        if in_multi:
+            if ln.count(delim) % 2 == 1:
+                in_multi = False
+            continue
+        for d in _MULTILINE_STRING_DELIMS:
+            if d in ln and ln.count(d) % 2 == 1:
+                in_multi = True
+                saw_multi = True
+                delim = d
+                break
+    return saw_multi
+
 
 def _parse_gd_top_segments(text: str):
     """GDScript 顶层段切分（tab/空格缩进非零 = 隶属上一顶层行）：返回
@@ -343,6 +371,10 @@ def killer_body_sha1(project_root: str, script_res: str,
         _last_body_reason = "killer script unreadable (I/O error)"
         return None
     test = normalize_test_name(test_name)
+    if _has_multiline_string(text):
+        _last_body_reason = ("multi-line string literal (unanalyzable "
+                             "form) — independence not provable")
+        return None
     segs = _parse_gd_top_segments(text)
     kept_text, other_tests = _kept_script_text(segs, test)
     if _UNSAFE_DYNAMIC_CALL_RE.search(kept_text):

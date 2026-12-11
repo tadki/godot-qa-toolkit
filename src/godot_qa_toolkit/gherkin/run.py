@@ -459,6 +459,7 @@ def _failure_details(gut_output: str, engine_stderr: str = "") -> dict[str, str]
     （有界）；reason 仍取首条断言消息（语义不变）。"""
     details: dict[str, str] = {}
     current: str | None = None
+    from ..gutexec.parse import _DETAIL_CAP, extract_failure_details
     for raw in gut_output.splitlines():
         line = raw.replace("\r", "")
         m = re.match(r"^[*-]\s+(test_\S+)", line)
@@ -467,9 +468,12 @@ def _failure_details(gut_output: str, engine_stderr: str = "") -> dict[str, str]
             continue
         fm = _FAILED_MSG_RE.match(line)
         if fm and current and current not in details:
-            details[current] = fm.group(1).strip()
+            # SEE-1738 CR-M3：单独一条超长断言消息（引擎 stderr 为空的
+            # 常态）同样受 400 字上限约束——此前只在拼接形态截断。
+            msg = fm.group(1).strip()
+            details[current] = (msg if len(msg) <= _DETAIL_CAP
+                                else msg[:_DETAIL_CAP - 1] + "…")
     if engine_stderr:
-        from ..gutexec.parse import _DETAIL_CAP, extract_failure_details
         full = extract_failure_details(gut_output, engine_stderr)
         for name, d in full.items():
             if name in details:

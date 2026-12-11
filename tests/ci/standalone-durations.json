@@ -64,5 +64,6 @@
  "tests/unit/test_see1728_j_hook_real.py::test_clean_leg_writes_empty_sink_array": 16.7,
  "tests/unit/test_see1733_j_real_forms.py::test_serial_cold_direct_drive_kills_via_error_diff": 36.1,
  "tests/unit/test_see1733_j_real_forms.py::test_default_parallel_worker_channel_kills_via_error_diff": 37.9,
- "tests/unit/test_see1733_j_real_forms.py::test_lines_addressed_map_source_kills_via_error_diff": 37.7
+ "tests/unit/test_see1733_j_real_forms.py::test_lines_addressed_map_source_kills_via_error_diff": 37.7,
+ "tests/unit/test_see1733_j_real_forms.py::test_increment_renewal_keeps_error_surface_as_dict": 13.3
 }

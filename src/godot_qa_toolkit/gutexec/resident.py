@@ -111,6 +111,12 @@ def _str_list(resp: dict, key: str) -> list[str]:
     return [str(s) for s in (resp.get(key) or [])]
 
 
+def _str_keyed_map(resp: dict, key: str, conv) -> dict:
+    """``str`` 键映射字段原语（``_leg_result_from_resp`` 拆分，radon
+    棘轮面；SEE-1738 tidy）：缺席/空归一空表，键 str 化、值按 conv。"""
+    return {str(k): conv(v) for k, v in (resp.get(key) or {}).items()}
+
+
 def _leg_result_from_resp(leg: int, resp: dict) -> "WorkerLegResult":
     """腿响应 → ``WorkerLegResult``（``_interpret`` 的构造面拆分，
     radon 棘轮面；SEE-1738 tidy）。取值语义与拆分前逐位一致：``or``
@@ -119,10 +125,8 @@ def _leg_result_from_resp(leg: int, resp: dict) -> "WorkerLegResult":
     return WorkerLegResult(
         leg=leg,
         hash_ok=bool(resp.get("hash_ok")),
-        reload={str(k): int(v) for k, v in
-                (resp.get("reload") or {}).items()},
-        source_sha={str(k): str(v) for k, v in
-                    (resp.get("source_sha") or {}).items()},
+        reload=_str_keyed_map(resp, "reload", int),
+        source_sha=_str_keyed_map(resp, "source_sha", str),
         autoload_in_closure=list(resp.get("autoload_in_closure") or []),
         gut_ran=bool(resp.get("gut_ran")),
         dir_capped=bool(resp.get("dir_capped")),

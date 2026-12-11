@@ -597,12 +597,24 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                     })
                 probe = run_gherkin_probe(args.project_root, keys,
                                           timeout_s=args.timeout)
-                return _emit({"tool": "gherkin", "ok": probe["suite_ok"],
-                              "summary": probe, "failures": []})
+                # §SPEC-009/010（QA DEF-3 第四轮）：诊断键与默认 `--key`
+                # 形态同位——输出顶层，summary 里不重复。
+                from .gherkin.run import _with_gut_diagnostics
+                summary = {k: v for k, v in probe.items()
+                           if k != "gut_diagnostics"}
+                return _emit(_with_gut_diagnostics(
+                    {"tool": "gherkin", "ok": probe["suite_ok"],
+                     "summary": summary, "failures": []},
+                    probe.get("gut_diagnostics")))
             record = run_suite_dir(args.project_root, suite_dir_arg,
                                    timeout_s=args.timeout)
-            return _emit({"tool": "gherkin", "ok": record["ok"],
-                          "summary": record, "failures": []})
+            from .gherkin.run import _with_gut_diagnostics
+            summary = {k: v for k, v in record.items()
+                       if k != "gut_diagnostics"}
+            return _emit(_with_gut_diagnostics(
+                {"tool": "gherkin", "ok": record["ok"],
+                 "summary": summary, "failures": []},
+                record.get("gut_diagnostics")))
         except BinaryConfigError as e:
             return _emit({
                 "tool": "gherkin", "ok": False,

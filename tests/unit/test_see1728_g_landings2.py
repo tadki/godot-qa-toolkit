@@ -268,54 +268,66 @@ def _compile_private_suite(root):
     return rec["suite_dir"]
 
 
-def test_gherkin_suite_dir_output_lands_diagnostics(tmp_path, monkeypatch):
-    """DEF-3（§SPEC-009/010）：`gqt gherkin run --suite-dir` 私有套件
-    形态——坏脚本在场时命令输出顶层落同形 `gut_diagnostics` 并点名。
-    替身只在引擎输出层；路径经产品 `run_suite_dir` 全链。"""
-    from gherkin_fixtures import make_addon_project
+def _cli_gherkin(args: list[str], monkeypatch, root, fake) -> dict:
+    """经 `cli.main` 驱动 `gqt gherkin run`（命令输出 = JSON 顶层——
+    DEF-3 第四轮：断言的是命令输出里的键，不是函数返回记录）。"""
+    import contextlib
+    import io as _io
+    from godot_qa_toolkit.cli import main
     import godot_qa_toolkit.gherkin.addon as _addon
     import godot_qa_toolkit.gherkin.suite as gsuite
 
-    root = make_addon_project(tmp_path / "proj")
-    suite_dir = _compile_private_suite(root)
-    fake = _fake_engine_with_bad_script(True)
     monkeypatch.setattr(_addon, "spawn_godot", fake)
     monkeypatch.setattr(gsuite, "spawn_godot", fake)
-    record = gsuite.run_suite_dir(str(root), suite_dir, timeout_s=30)
-    assert record.get("gut_diagnostics"), record
+    buf = _io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        main(["gherkin", "run", "--project-root", str(root),
+              "--timeout", "30", *args])
+    return json.loads(buf.getvalue())
+
+
+def test_gherkin_suite_dir_output_lands_diagnostics(tmp_path, monkeypatch):
+    """DEF-3（§SPEC-009/010）：`gqt gherkin run --suite-dir` 私有套件
+    形态——坏脚本在场时命令输出顶层落同形 `gut_diagnostics` 并点名，
+    `summary` 里不重复（与默认形态一致）。替身只在引擎输出层；路径经
+    CLI 入口到落键。"""
+    from gherkin_fixtures import make_addon_project
+    fake = _fake_engine_with_bad_script(True)
+    root = make_addon_project(tmp_path / "proj")
+    suite_dir = _compile_private_suite(root)
+    out = _cli_gherkin(["--suite-dir", str(suite_dir)], monkeypatch, root,
+                       fake)
+    assert out.get("gut_diagnostics"), out
     assert any("test_bad.gd" in (d.get("script") or d["text"])
-               for d in record["gut_diagnostics"]), record["gut_diagnostics"]
+               for d in out["gut_diagnostics"]), out["gut_diagnostics"]
+    assert "gut_diagnostics" not in (out.get("summary") or {}), \
+        "顶层有键时 summary 不得重复"
 
 
 def test_gherkin_suite_dir_no_diagnostics_zero_key_increment(tmp_path,
                                                              monkeypatch):
-    """DEF-3 反向：干净引擎输出时私有套件形态输出不含 `gut_diagnostics`
-    键（零键增量，与修前一致）。"""
+    """DEF-3 反向：干净引擎输出时私有套件形态的输出顶层与 `summary`
+    都不含 `gut_diagnostics` 键（零键增量，与修前一致）。"""
     from gherkin_fixtures import make_addon_project
-    import godot_qa_toolkit.gherkin.addon as _addon
-    import godot_qa_toolkit.gherkin.suite as gsuite
-
+    fake = _fake_engine_with_bad_script(False)
     root = make_addon_project(tmp_path / "proj")
     suite_dir = _compile_private_suite(root)
-    fake = _fake_engine_with_bad_script(False)
-    monkeypatch.setattr(_addon, "spawn_godot", fake)
-    monkeypatch.setattr(gsuite, "spawn_godot", fake)
-    record = gsuite.run_suite_dir(str(root), suite_dir, timeout_s=30)
-    assert "gut_diagnostics" not in record, record.get("gut_diagnostics")
+    out = _cli_gherkin(["--suite-dir", str(suite_dir)], monkeypatch, root,
+                       fake)
+    assert "gut_diagnostics" not in out, out.get("gut_diagnostics")
+    assert "gut_diagnostics" not in (out.get("summary") or {})
 
 
 def test_gherkin_probe_keys_output_lands_diagnostics(tmp_path, monkeypatch):
-    """DEF-3（§SPEC-009/010）：`--gherkin-probe-keys` 形态经
-    `run_gherkin_probe` 跑 GUT——坏脚本在场时探针输出顶层落同形键。"""
+    """DEF-3（§SPEC-009/010）：`--gherkin-probe-keys` 形态经 CLI 入口
+    跑 GUT——坏脚本在场时命令输出顶层落同形键、`summary` 不重复。"""
     from gherkin_fixtures import make_addon_project
-    import godot_qa_toolkit.gherkin.addon as _addon
-    import godot_qa_toolkit.gherkin.suite as gsuite
-
-    root = make_addon_project(tmp_path / "proj")
     fake = _fake_engine_with_bad_script(True)
-    monkeypatch.setattr(_addon, "spawn_godot", fake)
-    monkeypatch.setattr(gsuite, "spawn_godot", fake)
-    probe = gsuite.run_gherkin_probe(str(root), ["demo"], timeout_s=30)
-    assert probe.get("gut_diagnostics"), probe
+    root = make_addon_project(tmp_path / "proj")
+    out = _cli_gherkin(["--gherkin-probe-keys", "demo"], monkeypatch, root,
+                       fake)
+    assert out.get("gut_diagnostics"), out
     assert any("test_bad.gd" in (d.get("script") or d["text"])
-               for d in probe["gut_diagnostics"]), probe["gut_diagnostics"]
+               for d in out["gut_diagnostics"]), out["gut_diagnostics"]
+    assert "gut_diagnostics" not in (out.get("summary") or {}), \
+        "顶层有键时 summary 不得重复"

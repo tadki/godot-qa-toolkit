@@ -35,8 +35,9 @@ SRC = REPO / "src"
 sys.path.insert(0, str(SRC))
 
 from tests.support.real_godot import (  # noqa: E402
-    engine_import_project, engine_subprocess_env, require_gut_addon_src,
-    require_real_godot)
+    engine_import_project, require_gut_addon_src)
+from tests.support.real_forms import (  # noqa: E402
+    apply_env as _apply_env, isolated_env as _isolated_env)
 
 PRICING_GD = (
     "extends RefCounted\n"
@@ -87,19 +88,6 @@ def _make_project(tmp_path: Path) -> Path:
     (root / "tests" / "test_pricing.gd").write_text(TEST_GD,
                                                     encoding="utf-8")
     return root
-
-
-def _isolated_env(tmp_path: Path) -> dict:
-    godot_bin = require_real_godot()
-    return engine_subprocess_env(home_root=str(tmp_path / "isol"),
-                                 godot_bin=godot_bin)
-
-
-def _apply_env(monkeypatch, env: dict) -> None:
-    for key in ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
-                "XDG_CACHE_HOME", "TMPDIR", "GQT_GODOT_BIN"):
-        if key in env:
-            monkeypatch.setenv(key, env[key])
 
 
 def _run_mutation(root: Path, extra: list[str], monkeypatch,

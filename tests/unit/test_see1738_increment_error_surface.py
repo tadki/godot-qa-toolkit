@@ -59,7 +59,7 @@ def _land_and_read(baseline: dict, fresh: dict, ran: list) -> tuple:
 
 
 class TestPipelineThreeStates:
-    """§SPEC-001：sink 缺席（None）→ 键缺席且读侧判不可得；空数组 →
+    """§SPEC-101：sink 缺席（None）→ 键缺席且读侧判不可得；空数组 →
     `{}`；有记录 → 记录进面。上行、合并、落键、读侧全部产品代码。"""
 
     def test_none_sink_lands_as_absent_and_reads_unavailable(self):

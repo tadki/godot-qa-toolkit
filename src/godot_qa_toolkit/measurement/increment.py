@@ -1536,13 +1536,14 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
     return (round(time.monotonic() - t0, 3), _group_fresh_edges(arm_map),
             results, fid_by_line_by_rel)
 
+
 def _group_fresh_edges(inc_arm: dict) -> dict:
     out = {}
     for key in _FWD_KEYS + _LINE_KEYS:
         out[key] = {k: {r: list(ls) for r, ls in v.items()}
                     if key in _LINE_KEYS else list(v)
                     for k, v in (inc_arm.get(key) or {}).items()}
-    # §SPEC-018（J-R8 / SEE-1733 ①g DEF-5 / SEE-1738）：续新腿的报错记录
+    # §SPEC-018（J-R8 / SEE-1733 DEF-5 / SEE-1738）：续新腿的报错记录
     # 随 fresh 边事实集上行，**三态原样**——None（sink 缺席/解析不出 =
     # 不可得）不得折成已知空集 []（J-R14 假击杀方向：缺掉的预期报错会被
     # 当成「跑干净」清掉）；[] = 已知空集；有记录 = 记录列表原样上行。

@@ -4,7 +4,7 @@
 
 配合使用三样东西：[文档索引](README.md)（类别表与逐篇登记）、[通用写作契约](doc-specs/_common.md)、各类别规范（`doc-specs/`，索引第 2 节有链接）。
 
-第 1–6 节是每次维护都走的方法，第 7 节是例行维护，第 8 节是现行迁移的拆解。
+第 1–6 节是每次维护都走的方法，第 7 节是例行维护。
 
 ## 0. 全流程
 
@@ -53,7 +53,7 @@ flowchart LR
 | # | 动作 | 目标文档 | 类别 | 事实源 | 耦合 | 验收判据 |
 |---|---|---|---|---|---|---|
 | 1 | 改写 | `docs/…` | 机器契约 | 源码、`--help` 输出 | 无 | 字面量逐项一致，契约测试通过 |
-| 2 | 新增 | `docs/adr/0002-…` | 决策记录 | 裁决记录 | 无 | 符合决策记录规范，索引已登记 |
+| 2 | 新增 | `docs/adr/00NN-…` | 决策记录 | 裁决记录 | 无 | 符合决策记录规范，索引已登记 |
 
 动作只有六种：新增、改写、拆分、移动、归档、删除。改索引不算独立的维护项，它是其它动作的收尾。
 
@@ -81,18 +81,19 @@ flowchart LR
 
 | 代码变更 | 必须同步的文档 | 决策记录 |
 |---|---|---|
-| 新增、删除、改名子命令或旗标 | 契约的对应域；对应 runbook 的 Command reference 与示例；一级入口变了还要改 `README.md` 的入口树 | 破坏性变更需要 |
-| 改 JSON 输出字段、失败原因码、退出码 | 契约的对应域；runbook 里复述过的部分 | 否 |
-| 新增、删除顶层包或共享叶模块；跨包 import 方向变化 | 架构现状的模块依赖图 | 否 |
-| 改 `.qa-cache/` 的读写、键结构、失效规则 | 架构现状的制品读写矩阵；契约的写入边界 | 改变缓存策略时需要 |
-| 引入未接线模块，或把未接线模块接线、删除 | 模块依赖图的登记表；契约的 deferred 登记 | 否 |
-| 执行层接口变化 | 执行层的架构现状篇；`gut` 的契约与 runbook | 需要 |
+| 新增、删除、改名子命令或旗标 | `docs/contracts/` 对应域的分册，以及入口 `docs/contract.md` 的导航表；对应 runbook 分册的 Command reference 与示例；一级入口变了还要改 `README.md` 的入口树与 `docs/runbook/README.md` 的命令树 | 破坏性变更需要 |
+| 改 JSON 输出字段、失败原因码、退出码 | 对应域的分册；runbook 里复述过的部分 | 否 |
+| 新增、删除顶层包或共享叶模块；跨包 import 方向变化 | `docs/architecture/module-map.md` | 否 |
+| 改 `.qa-cache/` 的读写、键结构、失效规则 | `docs/architecture/artifacts-and-cache.md`；`docs/contracts/envelope.md` 的写入边界 | 改变缓存策略时需要 |
+| 引入未接线模块，或把未接线模块接线、删除 | `docs/architecture/module-map.md` 的登记表；`docs/contract.md` 的 deferred 登记 | 否 |
+| 执行层接口变化 | `docs/architecture/gutexec.md`；`docs/contracts/gut-and-doctor.md` 与 `docs/runbook/gut.md` | 需要 |
+| mutation 流水线的阶段或机制变化 | `docs/architecture/mutation-pipeline.md`；`docs/contracts/mutation-*.md` | 需要 |
 | 重大取舍、推翻旧设计、引入外部依赖 | 对应的架构现状篇 | 必须新增 |
-| 测试车道、标记、lint 规则、CI 工作流变化 | `docs/testing.md`；CI 结构变了还要改 `docs/ci-cache-matrix.md` | 否 |
-| addon schema 或接入模板变化 | `docs/templates/` 的对应模板；gherkin 契约 | 破坏性变更需要 |
+| 测试车道、标记、lint 规则、CI 工作流变化 | `docs/testing*.md`（入口 `docs/testing.md`）；CI 结构变了还要改 `docs/ci-cache-matrix.md` | 否 |
+| addon schema 或接入模板变化 | `docs/templates/` 的对应模板；`docs/contracts/gherkin.md` | 破坏性变更需要 |
 | 纯内部重构，接口、依赖层级、契约都没变 | 无 | 否 |
 
-迁移期间，架构现状与契约分册还没落地（见第 8 节）。在那之前，表中的事实暂由 `docs/mutation-architecture.md` 与 `docs/contract.md` 承载。
+表里的分册都登记在[文档索引](README.md)第 3 节；拿不准某条事实归哪个域时，先看入口 `docs/contract.md` 的导航表。
 
 ### 2.3 一条事实该放哪
 
@@ -128,7 +129,7 @@ grep -rnE '(\.md"|"docs"|docs/)' tests --include='*.py'
 grep -rnE 'docs/[A-Za-z0-9_./-]+\.md' src
 ```
 
-改路径或章节号时要同步。改源码进编码轮，或者在原路径留一篇指路桩。
+改路径或章节号时要同步。改源码进编码轮，或者在原路径留一篇指路桩。源码与 `--help` 文本里按旧节号引用契约的写法（如「contract §6」），靠入口 `docs/contract.md` 的旧节号对照表找到内容；契约再拆分时记得更新那张表。
 
 **CI 工作流注释引用文档。** 移动或改名会让注释指向不存在的路径。
 
@@ -230,109 +231,3 @@ grep -nE '此前|原来|后来|已随|修前|补记|反转|formerly|previously|u
 3. 对全部现状类文档跑第 5 节的死链检查与历史句式扫描。
 4. 检查未接线模块的登记表：仍未接线的模块，逐条决定接线、继续搁置（写明重启条件）或删除。
 5. 核对索引：有没有孤儿文档，状态与备注是否仍然属实。
-
-## 8. 现行迁移：把现有文档搬到目标布局
-
-本节是第 1 节的方法在「重新规划组织 gqt 文档」这个需求上的实际应用，也是迁移期间的台账。完成一步，就在第 8.5 节标掉；三步完成后删除本节。
-
-### 8.1 拆解七问在本需求上的答案
-
-| 问 | 在本需求上的答案 |
-|---|---|
-| 1 触发源与事实源 | 触发源是用户诉求：文档越来越多，需要一套体系。事实源是现有文档本身，加上对源码与测试的实测（第 8.2 节）。 |
-| 2 牵涉的事实 | 每篇文档的归类与去向、每类的篇幅上限、历史内容的去向、文档与测试之间的钉扎。 |
-| 3 事实的家 | 规划本身属于文档体系类，落在索引、本指引与 ADR-0001；被迁移的内容各自去它的归属类别（第 2.3 节）。 |
-| 4 受影响的文档 | 全部。逐篇处置见第 8.4 节。 |
-| 5 耦合 | 三个单测直接读 `README.md` 或 `docs/contract.md`；治理扫描的白名单有九条指向四篇文档；`src/` 有四处注释引用契约；两个 CI 工作流的注释引用两篇工程指南。 |
-| 6 历史的去向 | 仍会被问起的设计取舍补录成决策记录（第 1 步）；带日期的原件归档（第 3 步）；过程流水在各步里就地清除。 |
-| 7 怎么切 PR | 迁移三步，在同一个 PR 里完成；每一步的测试同步范围见第 8.5 节。 |
-
-### 8.2 现状诊断
-
-2026-12-11 实测，源码 `6eee0fa`：
-
-| 现象 | 实测 |
-|---|---|
-| 单文件过载 | `docs/contract.md` 628 行、230.8KB，单行最长 2,903 字符（5,014 字节），出现 255 次 issue 编号 |
-| 现状与沿革混写 | `docs/mutation-architecture.md` 292 行、65.5KB，出现 55 次 issue 编号，有九节按 issue 编号罗列「增量」 |
-| 超出类别上限 | runbook 的 `mutation.md` 757 行、`measure.md` 830 行（上限 200 行）；`docs/testing.md` 716 行（上限 300 行）；`README.md` 281 行（上限 150 行） |
-| 同一规则多处重复 | 等待上限的原因码 `gate_wait_timeout` 出现在 7 篇文档；并发公式 `max(2, cpu//2)` 出现在 6 篇文档 |
-| 共享底座没有独立位置 | GUT 执行层的说明只是 `docs/mutation-architecture.md` 里的一节；全仓没有模块依赖与制品读写的总图 |
-| 历史件混在现行文档区 | `docs/` 顶层有一份历史设计稿与三份证据数据 |
-| 语言不一致 | `docs/runbook/` 七册中六册是英文；`gut.md` 是中文，还含有执行层接口等不属于操作指南的内容 |
-
-### 8.3 目标布局
-
-```text
-godot-qa-toolkit/
-├── README.md                      门面导航
-├── CLAUDE.md                      Agent 护栏
-└── docs/
-    ├── README.md                  文档体系：索引
-    ├── doc-maintenance.md         文档体系：指引
-    ├── doc-specs/                 文档体系：规范
-    ├── architecture/              架构现状（第 1 步新增）
-    ├── contracts/                 机器契约（第 2 步拆入）
-    ├── adr/                       决策记录
-    ├── archive/                   归档（第 3 步新增）
-    ├── runbook/                   操作指南（原位保留）
-    ├── testing.md 等              工程指南（原位保留）
-    └── templates/                 接入模板（原位保留）
-```
-
-### 8.4 逐篇处置
-
-| 现有文档 | 归类 | 去向 | 步 |
-|---|---|---|---|
-| `README.md` | 门面导航 | 原位瘦身到上限内 | 3 |
-| `CLAUDE.md` | Agent 护栏 | 已补文档路由 | 已完成 |
-| `docs/contract.md` | 机器契约 | 拆成 `docs/contracts/` 分册；原文件留作入口，不删 | 2 |
-| `docs/mutation-architecture.md` | 架构现状、决策记录 | 流水线部分改写为 `docs/architecture/mutation-pipeline.md`；执行层部分独立成 `docs/architecture/gutexec.md`；取舍与沿革抽成决策记录 | 1 |
-| `docs/runbook/*.md` | 操作指南 | 原位；超限的分册按任务拆分；`gut.md` 改英文并移出越界内容 | 3 |
-| `docs/testing.md` | 工程指南 | 原位拆分 | 3 |
-| `docs/new-checker.md` | 工程指南 | 不动 | 无 |
-| `docs/ci-cache-matrix.md` | 工程指南 | 原位；对账流水剥离 | 3 |
-| `docs/godot-binary-cache-design.md` | 工程指南 | 原位；日期补记剥离 | 3 |
-| `docs/templates/*` | 接入模板 | 不动 | 无 |
-| `docs/see1268-qa-toolkit-design.md` | 归档 | 移入 `docs/archive/` | 3 |
-| `docs/see14xx-hardener-evidence.json` | 归档 | 移入 `docs/archive/` | 3 |
-| `evidence/`、`.dev/acceptance/` | 归档 | 原位保留 | 无 |
-| `.dev/docs/repo-sync.md` | 操作指南 | 不动 | 无 |
-
-### 8.5 迁移三步
-
-文档体系已经落地：索引、指引、各类别规范与 ADR-0001。下面的三步在同一个 PR 里完成，表的顺序就是依赖顺序。状态一栏完成一步划掉一步。
-
-| 步 | 内容 | 测试同步（Owner 授权的范围） | 状态 |
-|---|---|---|---|
-| 1 | 架构现状与决策记录 | 删治理扫描里指向 `docs/mutation-architecture.md` 的特许，1 条 | 待办 |
-| 2 | 契约按域拆分 | 两个读契约的单测只改读取路径，断言不动；删特许 4 条 | 待办 |
-| 3 | 使用侧文档与归档 | 删特许 4 条 | 待办 |
-
-**测试同步的边界。** 文档轮原则上不碰 `tests/`（第 6 节）。本次迁移经 Owner 裁决（ADR-0001 的 D-003）允许两类改动，而且仅限这两类：单测只改读取路径，断言一字不动；治理扫描只删变成死条目的特许，不新增特许。三步删掉的特许合计 9 条。除此之外不改测试、源码与 CI 配置。
-
-每一步的说明如下。
-
-**第 1 步：架构现状与决策记录**
-
-- 内容：新增 `docs/architecture/` 四篇。`overview.md` 写全局分层与一级入口到源码包的映射；`module-map.md` 写依赖分层、红线与未接线模块登记；`artifacts-and-cache.md` 写 `.qa-cache/` 制品的读写矩阵；`gutexec.md` 写执行层的入口、选面投影与路由。把以后仍会被问起的设计取舍各写成一篇决策记录。`docs/mutation-architecture.md` 退出，流水线部分改写为 `docs/architecture/mutation-pipeline.md`。
-- 做法：每篇按架构现状规范写。依赖方向用 import 扫描实测；制品读写矩阵逐行到源码里找写入点与读取点；执行层一篇的素材取自 `docs/mutation-architecture.md` 的执行层一节，并以 `gutexec/` 源码为准核对。补录的决策记录，「日期」写原裁决日期并注明补录日期；查不到的写「日期未核实」。
-- 候选素材（执行时逐条确认是否仍会被问起）：mutation 的体系对照与差分设计决策（`docs/mutation-architecture.md` 的体系对照、决策沉淀两节）；磁盘影子槽取代内存注入（同文的 worker 池执行一节）；命令面收敛与无兼容层（`docs/contract.md` 的调用形态一节）；测试地图与范围规则（同文的对应一节）；真机组以运行器为正式跑法（`docs/testing.md`）；CI 的 Godot 二进制下载先校验再安装（`docs/godot-binary-cache-design.md`）。
-- 耦合：`README.md`、`docs/contract.md`、`docs/runbook/gut.md` 以「路径加章节号」引用 `docs/mutation-architecture.md`，`CLAUDE.md` 的文档路由与索引也指向它。旧文件退出时，这些引用在同一提交里改向。
-- 验收：架构现状各篇都在上限内，每条红线有依据；每篇决策记录都符合规范，被放弃的方案留名；全仓没有指向旧文件的引用；治理扫描通过。
-
-**第 2 步：契约按域拆分**
-
-- 内容：`docs/contracts/` 下按域分册：公共信封与边界、gherkin、mutation、measure（可以按子链路再分）、gut 与 doctor。`docs/contract.md` 留作入口，不删。
-- 做法：先新增分册，再让 `docs/contract.md` 缩成入口，最后把文档之间的引用与 `CLAUDE.md` 的文档路由改向新分册。搬运与改写分两次提交。
-- 耦合：两个单测直接读 `docs/contract.md` 并断言其中的短语，只改读取路径。`src/` 有四处注释引用它，其中两处指向「deferred 登记」一节；源码不在本次改动范围内，入口要保住这些指向仍然有效。
-- 验收：每个一级入口与叶命令都能在分册里找到契约；分册都在上限内；被钉扎的短语仍然在，契约相关单测通过；治理扫描通过。
-- 平台技能 `gqt-cli`、`gqt-mutation-guide` 的同步，按现行规则先出草案报 Owner 批。
-
-**第 3 步：使用侧文档与归档**
-
-- 内容：runbook 超限的五册按任务或子命令拆到上限内；`gut.md` 改英文，其中执行层接口、原子化规则与运行态门的内容移到架构现状与工程指南；`docs/runbook/README.md` 里与契约重复的通用约定改成链接。`README.md` 瘦身到上限内：典型命令迁到 runbook，退出码细节与前置条件改成链接，沿革叙述删除。`docs/testing.md` 拆分，建议按「车道与常用命令」「静态 lint 门」「录制回放」「运行态门与 CI 门」切分，条数等数字以拆分时的实测为准。`docs/ci-cache-matrix.md` 的对账流水与 `docs/godot-binary-cache-design.md` 的日期补记，按第 4.2 节处置，仍然有效的规则留下。新建 `docs/archive/`，移入两库拆分设计稿与三份硬化证据数据，补登记表；`evidence/` 与 `.dev/acceptance/` 原位保留。
-- 耦合：一个单测断言 `README.md` 含某条示例命令，瘦身时保留那一行。两个 CI 工作流的注释引用两篇工程指南，文件不要改名。移入归档之前，确认设计稿里没有尚未完成的事项；有就先摘出来另行跟踪。
-- 验收：各篇符合对应类别的规范；示例命令实跑通过；全仓没有指向旧路径的引用；归档件内容逐字节未变；治理扫描通过。
-
-裁决全文见 [ADR-0001](adr/0001-adopt-layered-documentation-system.md)。

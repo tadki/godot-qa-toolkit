@@ -1,6 +1,6 @@
 # gqt 文档索引
 
-本页是 gqt 仓库全部文档的入口：哪篇文档讲什么、归哪一类、按什么规范写、现在是什么状态。写或改文档之前先读[文档维护指引](doc-maintenance.md)；每一类的写作契约与格式模板在 `doc-specs/`。
+本页是 gqt 仓库全部文档的入口：哪篇文档讲什么、归哪一类、按什么规范写。写或改文档之前先读[文档维护指引](doc-maintenance.md)；每一类的写作契约与格式模板在 `doc-specs/`。
 
 ## 1. 按问题找文档
 
@@ -9,12 +9,12 @@
 | 了解项目是什么、怎么装 | [`README.md`](../README.md) |
 | 知道在本仓什么不能做、改之前读什么 | [`CLAUDE.md`](../CLAUDE.md) |
 | 跑某个命令，或排查报错 | [`docs/runbook/README.md`](runbook/README.md) 及其分册 |
-| 查旗标、JSON 字段、退出码、写入边界的精确定义 | [`docs/contract.md`](contract.md)（迁移目标 `docs/contracts/`） |
-| 理解模块分层、依赖红线、谁读写缓存 | `docs/architecture/`（规划中）；现有材料在 [`docs/mutation-architecture.md`](mutation-architecture.md) 与契约的边界章节 |
-| 知道为什么这样设计 | `docs/adr/`，从 [ADR-0001](adr/0001-adopt-layered-documentation-system.md) 开始 |
+| 查旗标、JSON 字段、退出码、写入边界的精确定义 | [`docs/contract.md`](contract.md)（入口）与 `docs/contracts/` 分册 |
+| 理解模块分层、依赖红线、谁读写缓存 | [`docs/architecture/overview.md`](architecture/overview.md) 与 `docs/architecture/` 各篇 |
+| 知道为什么这样设计 | `docs/adr/`，见第 3.4 节 |
 | 参与开发：跑测试、加检查器、看 CI 归属 | [`docs/testing.md`](testing.md)、[`docs/new-checker.md`](new-checker.md)、[`docs/ci-cache-matrix.md`](ci-cache-matrix.md) |
 | 给项目接入 gqt | [`docs/templates/`](templates/) |
-| 查历史设计稿与证据 | 归档类，见第 3.6 节 |
+| 查历史设计稿与证据 | [`docs/archive/`](archive/README.md) |
 | 写或改任何文档 | [`docs/doc-maintenance.md`](doc-maintenance.md) |
 
 ## 2. 文档类别
@@ -26,7 +26,7 @@
 | 门面导航 | 项目是什么、怎么装、从哪继续读 | `README.md` | 英文 | ≤150 行且 ≤12KB | [facade.md](doc-specs/facade.md) |
 | Agent 护栏 | 本仓禁令与文档路由 | `CLAUDE.md` | 中文 | ≤100 行且 ≤8KB | [guardrails.md](doc-specs/guardrails.md) |
 | 架构现状 | 现在的结构、依赖红线、读写权 | `docs/architecture/*.md` | 中文 | 单篇 ≤250 行且 ≤30KB | [architecture.md](doc-specs/architecture.md) |
-| 机器契约 | 旗标、JSON 字段、退出码、写入边界 | `docs/contracts/*.md` | 中文 | 单篇 ≤300 行且 ≤40KB | [machine-contract.md](doc-specs/machine-contract.md) |
+| 机器契约 | 旗标、JSON 字段、退出码、写入边界 | `docs/contracts/*.md`，入口 `docs/contract.md` | 中文 | 单篇 ≤300 行且 ≤40KB | [machine-contract.md](doc-specs/machine-contract.md) |
 | 决策记录 | 为什么这样设计、放弃了什么 | `docs/adr/NNNN-*.md` | 中文 | 单篇 ≤120 行且 ≤12KB | [adr.md](doc-specs/adr.md) |
 | 操作指南 | 任务怎么跑通、报错怎么排 | `docs/runbook/*.md`、`.dev/docs/` | 英文（`.dev/docs/` 为中文） | 单篇 ≤200 行且 ≤20KB | [runbook.md](doc-specs/runbook.md) |
 | 工程指南 | 怎么参与开发：测试、扩展、CI | `docs/*.md` | 中文 | 单篇 ≤300 行且 ≤30KB | [engineering-guide.md](doc-specs/engineering-guide.md) |
@@ -38,74 +38,132 @@
 
 ## 3. 逐篇登记
 
-状态有三种：**就位**（路径、篇幅、语言符合类别契约）；**待迁移**（需要拆分、改写、移动或去重，下一步见[指引第 8 节](doc-maintenance.md#8-现行迁移把现有文档搬到目标布局)）；**规划中**（位置已定，文件尚未创建）。
+状态有三种：**就位**（路径、篇幅、语言符合类别契约）、**待迁移**（需要拆分、改写、移动或去重）、**规划中**（位置已定，文件尚未创建）。本页登记的文档当前全部就位，所以表中省略状态列；出现不符合类别契约的文档时，补上状态列并写明下一步。
 
 ### 3.1 门面与护栏
 
-| 文档 | 讲什么 | 状态 | 备注 |
-|---|---|---|---|
-| `README.md` | 项目门面：定位、能力、入口树、快速上手、文档导航 | 待迁移 | 超限，第 3 步 |
-| `CLAUDE.md` | 主仓保护、测试纪律、文档路由 | 就位 | |
+| 文档 | 讲什么 |
+|---|---|
+| [`README.md`](../README.md) | 项目门面：定位、能力、入口树、快速上手、文档导航 |
+| [`CLAUDE.md`](../CLAUDE.md) | 主仓保护、测试纪律、文档路由 |
 
-### 3.2 架构现状、机器契约、决策记录
+### 3.2 架构现状
 
-| 文档 | 讲什么 | 状态 | 备注 |
-|---|---|---|---|
-| `docs/architecture/` | 模块依赖图、制品读写矩阵、执行层、各流水线 | 规划中 | 第 1 步 |
-| `docs/mutation-architecture.md` | mutation 五阶段流水线与设计思想，含 GUT 执行层说明 | 待迁移 | 混有决策记录与沿革，第 1 步 |
-| `docs/contracts/` | 按域拆分的契约分册 | 规划中 | 第 2 步 |
-| `docs/contract.md` | 对外行为的权威定义 | 待迁移 | 超限，第 2 步拆分后留作入口 |
-| `docs/adr/` | 决策记录 | 就位 | 现有 ADR-0001（Accepted）；历史决策补录见第 1 步 |
+| 文档 | 讲什么 |
+|---|---|
+| [`docs/architecture/overview.md`](architecture/overview.md) | 全局分层、五个一级入口到源码包的映射、主数据流、设计原则 |
+| [`docs/architecture/module-map.md`](architecture/module-map.md) | 实测依赖矩阵、依赖红线、共享叶模块、延迟导入、未接线模块登记 |
+| [`docs/architecture/artifacts-and-cache.md`](architecture/artifacts-and-cache.md) | `.qa-cache/` 与项目外制品的读写矩阵、写入纪律 |
+| [`docs/architecture/gutexec.md`](architecture/gutexec.md) | 执行层三个入口、选面投影、通道路由、隔离与槽位闸 |
+| [`docs/architecture/mutation-pipeline.md`](architecture/mutation-pipeline.md) | mutation 五阶段流水线当前态、数据流、关键状态 |
 
-### 3.3 操作指南
+### 3.3 机器契约
 
-| 文档 | 讲什么 | 状态 | 备注 |
-|---|---|---|---|
-| `docs/runbook/README.md` | runbook 索引、命令树、通用调用约定 | 待迁移 | 与契约重复的通用约定待去重，第 3 步 |
-| `docs/runbook/gherkin.md` | `gherkin` compile、run、mutate | 待迁移 | 超限，第 3 步 |
-| `docs/runbook/mutation.md` | mutation 流程、选面、判定、输出 | 待迁移 | 超限，第 3 步 |
-| `docs/runbook/measure.md` | measure 链各子命令与命令参考 | 待迁移 | 超限，第 3 步 |
-| `docs/runbook/crap.md` | CRAP 公式、阈值与 `measure risk` | 待迁移 | 超限，第 3 步 |
-| `docs/runbook/guards.md` | arch、parity、registry-diff、doctor | 待迁移 | 超限，第 3 步 |
-| `docs/runbook/gut.md` | `gut run` 用法、信封、诊断透传 | 待迁移 | 语言与越界内容待归位，第 3 步 |
-| `.dev/docs/repo-sync.md` | repo-sync 守护的运行、配置与告警 | 就位 | |
+入口是 [`docs/contract.md`](contract.md)：调用形态、分册导航、旧节号对照、deferred 登记。
 
-### 3.4 工程指南
+| 分册 | 管什么 |
+|---|---|
+| [`envelope.md`](contracts/envelope.md) | 定位与边界、统一输出 JSON 信封、退出码、`--project-root`、Godot 二进制定位、写入边界、等待上限 |
+| [`gherkin.md`](contracts/gherkin.md) | `gherkin` compile / run / mutate：握手与预检、输出与失败语义、变异矩阵、私有目录管线 |
+| [`mutation.md`](contracts/mutation.md) | `mutation` 入口、前置、旗标、plan-first、不耐受声明、集成判据 harness |
+| [`mutation-selection.md`](contracts/mutation-selection.md) | `mutation` 选面与判定基线：行级真值选面、卡尺寻址、prepare 续新 |
+| [`mutation-execution.md`](contracts/mutation-execution.md) | `mutation` 执行机制：W 通道、磁盘影子槽、缓存身份、warm 池、prefilter、差分与续跑 |
+| [`mutation-disclosures.md`](contracts/mutation-disclosures.md) | `mutation` 输出与披露：披露治理、测量仪表、进度面、中止契约、validity |
+| [`measure-static.md`](contracts/measure-static.md) | `measure` complexity / arch / parity / registry-diff |
+| [`measure-coverage.md`](contracts/measure-coverage.md) | `measure` coverage：行级映射投影、evidence bundle、遗留 sink 清理 |
+| [`measure-run.md`](contracts/measure-run.md) | `measure` suite / run / diagnose：套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
+| [`measure-map.md`](contracts/measure-map.md) | `measure` scope / map-update：测试地图与范围规则 |
+| [`measure-risk.md`](contracts/measure-risk.md) | `measure` risk：输入校验、资格披露、地图宇宙预检、单次装载 |
+| [`gut-and-doctor.md`](contracts/gut-and-doctor.md) | `gut run` 的选面、分片与通道路由、诊断透传；`doctor` 安装自检 |
 
-| 文档 | 讲什么 | 状态 | 备注 |
-|---|---|---|---|
-| `docs/testing.md` | 本仓自测体系：车道、lint 门、录制回放、运行态门、CI 门 | 待迁移 | 超限，第 3 步 |
-| `docs/new-checker.md` | 新增检查器的三层结构与步骤 | 就位 | |
-| `docs/ci-cache-matrix.md` | 三个仓库的 CI 缓存矩阵、测试归属判据 | 待迁移 | 对账流水待剥离，第 3 步 |
-| `docs/godot-binary-cache-design.md` | CI 缓存 Godot 二进制的方案 | 待迁移 | 日期补记待剥离，第 3 步 |
+### 3.4 决策记录
 
-### 3.5 接入模板
+| 编号 | 标题 |
+|---|---|
+| [ADR-0001](adr/0001-adopt-layered-documentation-system.md) | 采用分层文档体系（十类文档 + 索引 + 维护指引） |
+| [ADR-0002](adr/0002-semantic-adoption-of-ub-mutation-system.md) | 变异测试体系的取舍：语义采纳，机制按 gqt 的问题域重造 |
+| [ADR-0003](adr/0003-differential-reuse-trusts-proven-kills.md) | 差分复用只信任已证明的杀死 |
+| [ADR-0004](adr/0004-stable-id-and-scope-granularity.md) | 稳定 id 与 scope 粒度 |
+| [ADR-0005](adr/0005-disk-shadow-slots-replace-memory-injection.md) | 磁盘影子槽取代内存注入 |
+| [ADR-0006](adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md) | 常驻 worker 通道与冷通道并存 |
+| [ADR-0007](adr/0007-line-level-runtime-truth-as-primary-selection.md) | 以行级运行时真值作为选面主真值 |
+| [ADR-0008](adr/0008-unified-gutexec-execution-layer-and-gut-run.md) | 统一 GUT 执行层 gutexec 与 `gqt gut run` 入口 |
+| [ADR-0009](adr/0009-command-surface-converges-to-top-level-entries.md) | 命令面收敛为一级入口加 measure 叶命令，无兼容层 |
+| [ADR-0010](adr/0010-attribution-map-unique-per-project.md) | 归属地图项目唯一，位置由代码决定 |
+| [ADR-0011](adr/0011-standalone-runner-is-the-official-real-godot-lane.md) | 真机组以运行器为正式跑法 |
+| [ADR-0012](adr/0012-ci-godot-binary-verify-before-install.md) | CI 的 Godot 二进制下载先校验再安装 |
+| [ADR-0013](adr/0013-prewarm-freshness-proof.md) | prewarm 新鲜度证明 |
+| [ADR-0014](adr/0014-real-machine-ci-gate-does-not-block-prs.md) | 真机 CI 门不拦截 PR |
+| [ADR-0015](adr/0015-verdict-baseline-from-map-zero-validation-run.md) | mutation 的判定基线取自地图，跑 mutant 之前零验证运行 |
+| [ADR-0016](adr/0016-plan-prepare-run-three-stage-flow.md) | mutation 与 measure run 共用 plan → prepare → run 三段式 |
 
-| 文档 | 讲什么 | 状态 |
-|---|---|---|
-| `docs/templates/testing_api.gd.md` | 适配层接口模板 | 就位 |
-| `docs/templates/probe_library.gd.md` | 探针库参考模板 | 就位 |
-| `docs/templates/pure_core_skeleton.md` | Pure Core 目录骨架 | 就位 |
-| `docs/templates/adoption_spec.md` | 接入规范与验收清单 | 就位 |
-| `docs/templates/gherkin_gauntlet.sh` | gauntlet 脚本 | 就位 |
+### 3.5 操作指南
 
-### 3.6 归档
+`docs/runbook/` 每册七段固定，Command reference 与 `--help` 逐项一致；按面进入见 [`docs/runbook/README.md`](runbook/README.md)。
 
-| 文档 | 讲什么 | 状态 | 备注 |
-|---|---|---|---|
-| `docs/archive/` | 历史设计稿与证据数据的归档目录 | 规划中 | 第 3 步 |
-| `docs/see1268-qa-toolkit-design.md` | 两库拆分与同步的设计稿 | 待迁移 | 移入归档，第 3 步 |
-| `docs/see1405-hardener-evidence.json`、`docs/see1416-hardener-evidence.json`、`docs/see1463-hardener-evidence.json` | 硬化步骤的证据数据 | 待迁移 | 移入归档，第 3 步 |
-| `evidence/` | SEE-1594 各步的证据数据 | 就位 | 原位保留 |
-| `.dev/acceptance/` | SEE-1394 各步的验收裁决 | 就位 | 原位保留 |
+| 分册 | 讲什么 |
+|---|---|
+| [`runbook/README.md`](runbook/README.md) | runbook 索引、命令树、通用调用约定、手工起引擎的隔离写法、等待上限 |
+| [`runbook/gherkin.md`](runbook/gherkin.md) | `gherkin` compile / run / mutate 的用法、输出、命令参考 |
+| [`runbook/gherkin-failures.md`](runbook/gherkin-failures.md) | gherkin 失败语义与写入清理边界 |
+| [`runbook/mutation.md`](runbook/mutation.md) | mutation 的 plan-first 流程、示例、命令参考 |
+| [`runbook/mutation-selection.md`](runbook/mutation-selection.md) | 选面语义、卡尺、续行折叠 |
+| [`runbook/mutation-verdicts.md`](runbook/mutation-verdicts.md) | 判定基线与差分复用 |
+| [`runbook/mutation-parallelism.md`](runbook/mutation-parallelism.md) | 分片矩阵、生效并发、opt-in 加速开关 |
+| [`runbook/mutation-output.md`](runbook/mutation-output.md) | `summary` 与条件披露键 |
+| [`runbook/mutation-failures.md`](runbook/mutation-failures.md) | 中止形态、具名失败、写入边界 |
+| [`runbook/measure.md`](runbook/measure.md) | measure 总览、`suite`、`scope` |
+| [`runbook/measure-run.md`](runbook/measure-run.md) | `measure run` 的流程与输出 |
+| [`runbook/measure-run-failures.md`](runbook/measure-run-failures.md) | 测量链的失败语义、边界、进度行 |
+| [`runbook/measure-map.md`](runbook/measure-map.md) | `map-update` 的输出与增量台账 |
+| [`runbook/measure-map-failures.md`](runbook/measure-map-failures.md) | 插桩中断恢复、续新失败形态 |
+| [`runbook/measure-map-increment.md`](runbook/measure-map-increment.md) | 增量腿、状态因素、重跑面上限 |
+| [`runbook/measure-diagnose.md`](runbook/measure-diagnose.md) | `diagnose` 与验收性能 harness |
+| [`runbook/crap.md`](runbook/crap.md) | CRAP 公式、阈值、输出、输入面 |
+| [`runbook/crap-failures.md`](runbook/crap-failures.md) | 不得分情形与 `--performance-file` 规则 |
+| [`runbook/guards.md`](runbook/guards.md) | `measure` arch / parity / registry-diff |
+| [`runbook/doctor.md`](runbook/doctor.md) | 安装一致性自检 |
+| [`runbook/gut.md`](runbook/gut.md) | `gut run` 用法、信封、诊断透传、已知边界 |
+| [`.dev/docs/repo-sync.md`](../.dev/docs/repo-sync.md) | repo-sync 守护的运行、配置与告警 |
 
-### 3.7 文档体系
+### 3.6 工程指南
 
-| 文档 | 讲什么 | 状态 | 备注 |
-|---|---|---|---|
-| `docs/README.md` | 本索引 | 就位 | |
-| `docs/doc-maintenance.md` | 文档维护指引 | 就位 | |
-| `docs/doc-specs/*.md` | 各类文档的写作契约与格式模板 | 就位 | 通用契约一份，类别规范十份 |
+| 文档 | 讲什么 |
+|---|---|
+| [`docs/testing.md`](testing.md) | 入口：两条车道、CI 触发与必需检查、常用命令、分册导航 |
+| [`docs/testing-lint.md`](testing-lint.md) | 静态 lint 门 S1–S8 与新增真机用例的写法 |
+| [`docs/testing-replay.md`](testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
+| [`docs/testing-gate.md`](testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理 |
+| [`docs/testing-ci-gate.md`](testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 的校验、红源通知 |
+| [`docs/new-checker.md`](new-checker.md) | 新增检查器的三层结构与步骤 |
+| [`docs/ci-cache-matrix.md`](ci-cache-matrix.md) | 三个仓库的 CI 缓存矩阵、测试归属判据、headless 可跑性分级 |
+| [`docs/godot-binary-cache-design.md`](godot-binary-cache-design.md) | CI 缓存 Godot 二进制的方案与落地清单 |
+
+### 3.7 接入模板
+
+| 文档 | 讲什么 |
+|---|---|
+| [`docs/templates/testing_api.gd.md`](templates/testing_api.gd.md) | 适配层接口模板 |
+| [`docs/templates/probe_library.gd.md`](templates/probe_library.gd.md) | 探针库参考模板 |
+| [`docs/templates/pure_core_skeleton.md`](templates/pure_core_skeleton.md) | Pure Core 目录骨架 |
+| [`docs/templates/adoption_spec.md`](templates/adoption_spec.md) | 接入规范与验收清单 |
+| [`docs/templates/gherkin_gauntlet.sh`](templates/gherkin_gauntlet.sh) | gauntlet 脚本 |
+
+### 3.8 归档
+
+| 位置 | 讲什么 |
+|---|---|
+| [`docs/archive/`](archive/README.md) | 登记表加原件：两库拆分设计稿、三份硬化证据数据 |
+| `evidence/` | SEE-1594 各步的证据数据 |
+| `.dev/acceptance/` | SEE-1394 各步的验收裁决 |
+
+### 3.9 文档体系
+
+| 文档 | 讲什么 |
+|---|---|
+| [`docs/README.md`](README.md) | 本索引 |
+| [`docs/doc-maintenance.md`](doc-maintenance.md) | 文档维护指引 |
+| `docs/doc-specs/*.md` | 通用写作契约一份，类别规范十份；入口 [\_common.md](doc-specs/_common.md) |
 
 ## 4. 不属于本文档体系的文本资产
 
@@ -114,12 +172,12 @@
 | `features/*.feature` | pytest-bdd 规格，由 `tests/bdd/` 的用例消费 | 测试体系，见 [`docs/testing.md`](testing.md) |
 | `benchmarks/*.py` | 基准脚本，说明写在文件头注释 | 随代码走 |
 | `tests/unit/recordings/c3r6/PROVENANCE.md` | 随录制件的来源与许可声明 | 随资产走 |
-| 源码 docstring 与 `gqt --help` | 行为的事实源 | 机器契约与操作指南与它们对齐 |
+| 源码 docstring 与 `gqt --help` | 行为的事实源 | 机器契约与操作指南与它们对齐；源码里按旧节号引用契约的写法，从入口的旧节号对照找 |
 | 平台技能 `gqt-cli`、`gqt-mutation-guide` | 仓外的 gqt 用法文档 | 与本仓契约和 runbook 对应；修改须经 Owner 批准 |
 
 ## 5. 登记规则
 
 - 新增、移动、改名文档，或改变文档的类别，同一提交更新第 3 节。
 - `docs/` 下每篇文档都必须在登记表里。没登记的就是孤儿文档，发现即补登或归位。
-- 状态只取三种值之一；状态变化时在「备注」写明下一步。
+- 状态只取三种值之一；状态变化时写明下一步。
 - 登记表只写位置、类别、状态与一句话内容，不写正文。

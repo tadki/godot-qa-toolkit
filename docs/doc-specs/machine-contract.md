@@ -8,7 +8,7 @@
 |---|---|
 | 读者 | CLI 的消费方（agent、CI、脚本）与契约测试的作者 |
 | 回答的问题 | 给定输入，命令精确地输出什么、何时以哪个码退出、会写哪些路径 |
-| 存放路径 | `docs/contracts/*.md`（迁移期间的老入口是 `docs/contract.md`，见[文档维护指引](../doc-maintenance.md)第 8 节） |
+| 存放路径 | `docs/contracts/*.md`；入口是 `docs/contract.md` |
 | 语言 | 中文 |
 | 篇幅上限 | 单篇 ≤300 行且 ≤40KB |
 

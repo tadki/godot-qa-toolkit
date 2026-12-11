@@ -367,7 +367,6 @@ def killer_body_sha1(project_root: str, script_res: str,
     try:
         text = fs.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        global _last_body_reason
         _last_body_reason = "killer script unreadable (I/O error)"
         return None
     test = normalize_test_name(test_name)
@@ -396,8 +395,6 @@ def killer_body_sha1(project_root: str, script_res: str,
 
 def _res_to_fs(project_root: str, res_path: str) -> Path:
     return Path(project_root) / res_path.removeprefix("res://")
-
-
 
 
 def deps_closure_sha1(project_root: str, script_res: str,
@@ -446,7 +443,6 @@ def deps_closure_sha1(project_root: str, script_res: str,
         if not walk(ref, depth + 1):
             return None
     return _sha1_text("\n".join(sorted(lines)))
-
 
 
 def killer_certificate(failures: set[str], ownership, project_root: str,

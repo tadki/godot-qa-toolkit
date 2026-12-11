@@ -59,6 +59,10 @@
  "tests/unit/test_see1717_gut_diagnostics.py::test_gut_run_channels_agree_on_load_failure_real_godot": 12.66,
  "tests/unit/test_see1717_gut_diagnostics.py::test_gut_run_only_bad_scripts_fail_close_real_godot": 10.66,
  "tests/unit/test_see1717_gut_diagnostics.py::test_gut_run_wrapper_script_dropped_not_timeout_real_godot": 9.9,
- "tests/unit/test_see1728_j_hook_real.py::test_attribution_hook_loads_and_writes_error_sink": 14.0,
- "tests/unit/test_see1728_j_hook_real.py::test_sink_unavailable_degrades_without_error": 13.0
+ "tests/unit/test_see1728_j_hook_real.py::test_attribution_hook_loads_and_writes_error_sink": 17.2,
+ "tests/unit/test_see1728_j_hook_real.py::test_sink_unavailable_degrades_without_error": 17.3,
+ "tests/unit/test_see1728_j_hook_real.py::test_clean_leg_writes_empty_sink_array": 16.7,
+ "tests/unit/test_see1733_j_real_forms.py::test_serial_cold_direct_drive_kills_via_error_diff": 36.1,
+ "tests/unit/test_see1733_j_real_forms.py::test_default_parallel_worker_channel_kills_via_error_diff": 37.9,
+ "tests/unit/test_see1733_j_real_forms.py::test_lines_addressed_map_source_kills_via_error_diff": 37.7
 }

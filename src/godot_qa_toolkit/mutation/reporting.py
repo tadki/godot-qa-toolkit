@@ -931,40 +931,53 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
         apply_error_diff_kill_for_leg
     verdict = apply_error_diff_kill_for_leg(
         {"verdict": "survived"}, m, leg, ownership_fn, project_root)
+    # SEE-1733 ①f 真机形态修正：并列判定入口吃的是裸 verdict（{"verdict":
+    # "survived"}），返回值缺 id/file/line 等记录字段——报表的证书汇出
+    # 与 summary 消费它们（KeyError: 'id'）。落账必须走完整记录面；
+    # handled_errors / error_diff 披露键同样并入（冷通道经 _sm_classify
+    # 天然带全字段，worker 车道此前是死代码、端到端首炸才暴露）。
+    ed_extras = {k: v for k, v in verdict.items() if k != "verdict"}
+
+    def _with_ed(record: dict) -> dict:
+        return {**record, **ed_extras} if ed_extras else record
+
     if verdict["verdict"] == "killed":
-        return verdict
+        return _with_ed(_mutant_record(
+            m, "killed",
+            f"error-diff kill after {tag} (worker leg): attributable new "
+            f"error(s) vs the baseline error set", src=src))
     if leg.fail_count == 0:
-        return _mutant_record(
+        return _with_ed(_mutant_record(
             m, "survived", f"tests passed after {tag} (worker leg)",
-            src=src)
+            src=src))
     new_failures = _script_aware_new(leg.failing_tests,
                                      leg.failing_scripts,
                                      baseline_failures,
                                      baseline_red_map)
     if new_failures:
-        return _leg_killed_record(m, new_failures, ownership_fn,
-                                  project_root, src)
+        return _with_ed(_leg_killed_record(m, new_failures, ownership_fn,
+                                           project_root, src))
     if baseline_dirty:
         # SEE-1631 §SPEC-027：baseline_skip 物理跳过生效（结构化
         # skip_red/test_face 证据在场且 removed/marked>=1）→ 空差集 =
         # 真实存活（不落 suspect），worker 车道与冷车道同语义。
         removed = _worker_leg_skip_removed(leg)
         if removed >= 1:
-            return _mutant_record(
+            return _with_ed(_mutant_record(
                 m, "survived",
                 f"baseline_skip applied (physically skipped {removed} red "
                 f"test(s)) with empty diff after {tag} (worker leg) — "
-                f"real survival", src=src)
+                f"real survival", src=src))
         # §SPEC-027/D7（Leader 复核修正）：worker 腿拿不到整面执行完的
         # 结构化证据（无 tail/无选面规模）→ 失败 ⊆ 基线红保持 suspect
         # （Harti 语义：无法区分"没抓住"与"没跑到"）；跳过生效的升级走
         # 上方 skip_red_info 具名通道。
-        return _mutant_record(
+        return _with_ed(_mutant_record(
             m, "suspect",
-            f"dirty baseline ∧ empty diff after {tag} (worker leg)", src=src)
-    return _mutant_record(
+            f"dirty baseline ∧ empty diff after {tag} (worker leg)", src=src))
+    return _with_ed(_mutant_record(
         m, "survived",
-        f"only pre-existing failures after {tag} (worker leg)", src=src)
+        f"only pre-existing failures after {tag} (worker leg)", src=src))
 
 def _require_baseline_snapshot(mutant_slice, retry_ids,
                                precomputed_baseline) -> None:

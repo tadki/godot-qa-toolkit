@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -511,24 +512,30 @@ def _accumulate_registry_lines(tables: tuple[dict, dict], text: str) -> None:
 
 def _read_error_sinks(root: Path, run_uuid: str,
                       xdg_homes: list[str],
-                      consume: bool = True) -> "list[dict]":
-    """§SPEC-018（工作项 J-R1）：读回报错面 sink
+                      consume: bool = True) -> "list[dict] | None":
+    """§SPEC-018（工作项 J-R1 / SEE-1733 §SPEC-003）：读回报错面 sink
     `qa-cov-attr-errors-<uuid>-<pid>.txt`（JSON 数组，钩子 end_run 写）
-    → 记录列表；读后即消费（同 registry 口径）。"""
+    → 记录列表；读后即消费（同 registry 口径）。三态：sink 在场且可解析
+    = 记录列表（可能为空 = 钩子跑过且零报错的已知空集）；sink 缺席 =
+    None（钩子没跑/没写出 = 不可得）；sink 在场但解析不出 = None（残缺
+    的面不当基线，不猜）。"""
     from ..mutation.error_diff import normalized_keys
     name = f"qa-cov-attr-errors-{run_uuid}-*.txt"
     recs: list[dict] = []
+    saw_sink = False
     for _pid, text in _iter_attr_sinks(root, run_uuid, name, xdg_homes,
                                        consume=consume):
+        saw_sink = True
         try:
             arr = json.loads(text)
         except ValueError:
-            continue
-        if isinstance(arr, list):
-            recs.extend(r for r in arr if isinstance(r, dict))
+            return None
+        if not isinstance(arr, list):
+            return None
+        recs.extend(r for r in arr if isinstance(r, dict))
     # 归一化在调用方（写图时按键集落盘）；此处只回原始记录。
     normalized_keys  # noqa: B018 — 保持模块引用面（契约归一化单源）
-    return recs
+    return recs if saw_sink else None
 
 
 def _read_registries(root: Path, run_uuid: str, xdg_homes: list[str],

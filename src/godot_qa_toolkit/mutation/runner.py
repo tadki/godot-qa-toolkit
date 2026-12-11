@@ -194,11 +194,15 @@ _BASELINE_GUT_ERRORS: "list[dict] | None" = None
 
 
 def capture_parity_baseline_errors(pleg) -> None:
-    """§SPEC-018（J-R2/R3）：worker 通道 parity 腿（原实现直驱）的报错
-    记录 = 本通道基线报错集（单点捕获；拿不到 = None 退回披露）。"""
+    """§SPEC-018（J-R2/R3 / SEE-1733 §SPEC-003）：worker 通道 parity 腿
+    （原实现直驱）的报错记录 = 本通道基线报错集（单点捕获）。三态：
+    腿记录缺席（None）= 不可得 → None 退回披露；腿跑过 = 记录列表
+    （可能为空——已知空基线，不得折成 None，否则没有报错的选面上
+    差集击杀永不生效）。"""
     global _BASELINE_GUT_ERRORS
-    _BASELINE_GUT_ERRORS = list(
-        getattr(pleg, "gut_errors", None) or []) or None
+    recs = getattr(pleg, "gut_errors", None)
+    _BASELINE_GUT_ERRORS = (None if recs is None
+                            else [e for e in recs if e is not None])
 # §SPEC-010（工作项 G）：当次 mutation run 的工况诊断（冷腿/冷直驱经本外壳、
 # 常驻腿经 worker_channel 收集，跨腿同文本去重）；投影面披露后清空。
 _LAST_GUT_DIAGNOSTICS: "list[dict]" = []

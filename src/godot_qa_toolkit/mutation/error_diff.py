@@ -35,11 +35,21 @@ def normalize_gut_error(rec: dict) -> "str | None":
 
 
 def normalized_keys(records) -> "set[str] | None":
-    """记录列表 → 归一化键集合；None = 基线报错集不可得（不默认空）。"""
+    """记录列表 → 归一化键集合；None = 基线报错集不可得（不默认空）。
+
+    入参两形态：dict 记录列表（cold 源/parity 实测）逐条归一化；str
+    （或其集合/列表——地图源读回的**已归一化键**）原样直通。图里存的
+    是键不是记录，非 dict 一律丢弃的旧行为会把地图源基线悄悄折成空集
+    （假击杀方向），故 str 必须直通。"""
     if records is None:
         return None
+    if isinstance(records, (set, frozenset)):
+        return {k for k in records if isinstance(k, str)}
     keys: set[str] = set()
     for rec in records:
+        if isinstance(rec, str):
+            keys.add(rec)
+            continue
         key = normalize_gut_error(rec)
         if key is not None:
             keys.add(key)
@@ -92,18 +102,32 @@ def error_identity(rec: dict) -> "str | None":
 def merge_gut_error_map(old_map: "dict[str, list[str]] | None",
                         fresh_records: "list[dict] | None",
                         dropped_scripts: "set[str] | None" = None,
-                        removed_scripts: "set[str] | None" = None
+                        removed_scripts: "set[str] | None" = None,
+                        rerun_scripts: "set[str] | None" = None
                         ) -> "dict[str, list[str]] | None":
     """§SPEC-018（J-R8）：增量续新的报错面按测试合并——重跑的测试换新、
     没重跑的保留、被删/被丢的测试清掉（与 test_verdicts 合并同口径）。
 
     old_map：图里已有的 {身份: [归一化键]}；fresh_records：本次续新读的
-    记录。None → 不可得（调用方按判据 (c) 退回披露，不默认空）。"""
-    if old_map is None and not fresh_records:
+    记录（None/[] = 本腿没有可读报错记录）；rerun_scripts：本轮真正跑完
+    的重跑脚本——其中没在 fresh 记录里出现的测试 = 跑干净了，其预期报错
+    换新为空（否则旧条目残留会把真击杀当成「基线已有」漏杀）。None →
+    不可得（调用方按判据 (c) 退回披露，不默认空）：旧图无报错面时续新
+    只重跑部分测试、合并出的面残缺，不当基线。"""
+    if old_map is None:
         return None
-    merged = _drop_dead_tests(dict(old_map or {}), dropped_scripts,
+    merged = _drop_dead_tests(dict(old_map), dropped_scripts,
                               removed_scripts)
-    for ident, keys in _group_fresh(fresh_records).items():
+    fresh_groups = _group_fresh(fresh_records)
+    if rerun_scripts:
+        rerun = {Path(s).name for s in rerun_scripts}
+        for ident in list(merged):
+            if ident in fresh_groups:
+                continue
+            script = ident.rsplit("::", 1)[0]
+            if Path(script).name in rerun:
+                merged.pop(ident, None)
+    for ident, keys in fresh_groups.items():
         merged[ident] = sorted(keys)
     return merged
 

@@ -764,6 +764,6 @@ Without the flag, `summary.intolerant_tests` and the stderr line are absent.
 
 证书按**击杀测试函数级**内容哈希（killer-cert/3：整脚本减其它测试函数体；动态调用形态 `Callable(`/`call(`/`callv(`/`call_deferred(`/`has_method(` 或裸词引用被剔除测试名 → 不签发、fail-safe 重跑）签发与校验：同脚本新增/修改其它测试函数不失效；击杀函数、其依赖或脚本级状态变了只重跑被它杀的位点。失败名先去 GUT 参数化 `<…>` 后缀再查归属（证书里记归一化后的函数名）；重名按运行流脚本头归属。签不出时逐名披露到 stderr（`mutation: killer certificate unsigned for <名>: <原因>`），仍按 fail-safe 重跑。OPS_VERSION see1550/4：升级后既有差分结果一次性失效。
 
-## 报错差集击杀（§SPEC-018，SEE-1728 J）
+## 报错差集击杀（§SPEC-018，SEE-1728 J / SEE-1733 ①f）
 
-变异宿主导出 GUT error tracker 记录（含 `handled`，判定不看）；归一化（行号/地址/路径随机段抹平）后与基线报错集差集——非空且可归属测试即 `killed`（`killed_by_error_diff`，证书以报错测试名签发），归属不到只披露 `handled_errors`。cold 源基线腿实测捕获；地图源无图的报错面 → `error_diff: unavailable` + stderr 披露 + 退回现行判定。
+变异宿主导出 GUT error tracker 记录（含 `handled`，判定不看）；归一化（行号/地址/路径随机段/实例编号抹平）后与基线报错集差集——非空且可归属测试即 `killed`（`killed_by_error_diff`，证书以报错测试名签发、`ownership_source=runtime_error_diff` 可分辨），归属不到只披露 `handled_errors`。基线来源：cold 源基线腿实测（直驱宿主 marker）；地图源取图 `arms.gut_full.gut_errors`（建图腿钩子在 `end_run` 按 tracker `errors.items` 收集并写 sink——sink 在场即已知报错面，零报错写 `[]`，缺席/残缺才是不可得）；worker 通道取 parity 腿（原实现直驱）记录。「基线没有报错」与「拿不到基线」分得开：键缺席/残缺 → `error_diff: unavailable` + stderr 披露 + 退回现行判定；已知空集上任何可归属的新报错都算击杀。

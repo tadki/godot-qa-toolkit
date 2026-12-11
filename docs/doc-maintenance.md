@@ -210,7 +210,7 @@ done
 历史句式扫描：对本次改动的现状类文档逐篇执行。命中只是复核线索，不是自动违规。
 
 ```bash
-grep -nE '此前|原来|后来|已随|修前|补记|反转|formerly|previously|used to|no longer|since SEE-' <文件>
+grep -nE '此前|原来|后来|已随|修前|补记|反转|\bformerly\b|\bpreviously\b|\bused to\b|\bno longer\b|since SEE-' <文件>
 ```
 
 ## 6. 第 6 步：交付

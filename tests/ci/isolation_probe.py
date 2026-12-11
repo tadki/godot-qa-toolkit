@@ -21,10 +21,15 @@ from pathlib import Path
 import pytest
 
 # 登记的产品模块全局（有泄漏史的共享可变状态；conftest 的 autouse 已
-# 复位 truth_select 台账，此处不重复登记）。
+# 复位 truth_select 台账，此处不重复登记）。SEE-1738 Harden 补登：腿尾
+# 输出、timing history、变异/测量两条诊断账本。
 GLOBALS_REGISTRY = (
     ("godot_qa_toolkit.mutation.runner", "_BASELINE_RED_MAP"),
     ("godot_qa_toolkit.mutation.runner", "_FACE_SCRIPT_BY_BASENAME"),
+    ("godot_qa_toolkit.mutation.runner", "_LAST_LEG_TAIL"),
+    ("godot_qa_toolkit.mutation.host_wait", "_HISTORY"),
+    ("godot_qa_toolkit.mutation.runner", "_LAST_GUT_DIAGNOSTICS"),
+    ("godot_qa_toolkit.measurement.shadowio", "GUT_DIAGNOSTICS_LEDGER"),
 )
 
 probe = None  # type: "_Probe | None"

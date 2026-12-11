@@ -152,6 +152,18 @@ def test_increment_renewal_keeps_expected_error_entries(tmp_path,
     present2, value2 = _map_gut_errors(root)
     assert present2 and isinstance(value2, dict), \
         f"增量续新后报错面必须是字典（不得为 null/键缺席）：{value2!r}"
+    # R-9：钉住第二次 map-update 真的续新成功（修前没跑成时地图原样
+    # 不动、用例照样绿）。该夹具下 rc=1 来自 gherkin 桩臂的既定披露
+    # （invalid_arm=gherkin），要钉的是报告里的 mode/map_updated，
+    # 不是退出码。
+    payload2 = json.loads(buf.getvalue())
+    summary2 = payload2.get("summary") or {}
+    assert summary2.get("mode") == "increment", \
+        f"第二次 map-update 必须走增量续新（R-9，summary.mode）：{summary2}"
+    assert summary2.get("map_updated") is True, \
+        f"增量续新必须真的更新了地图（summary.map_updated）：{summary2}"
+    assert summary2.get("already_fresh") is False, \
+        f"本次必须有真实动作（already_fresh=false）：{summary2}"
     assert ident in value2, (
         "续新后原有的预期报错身份必须仍在："
         f"{ident} not in {sorted(value2)}")

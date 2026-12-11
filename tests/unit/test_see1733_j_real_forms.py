@@ -267,3 +267,13 @@ def test_increment_renewal_keeps_error_surface_as_dict(tmp_path,
     assert present2, "增量续新后报错面键必须仍在（可得）"
     assert isinstance(value2, dict), \
         f"增量续新后报错面必须是字典（修前为 null）：{value2!r}"
+    # R-8：第二次 map-update 确实走了增量续新并真的更新了地图（修前
+    # 只看地图形态、不验续新真的发生）。
+    payload2 = json.loads(buf.getvalue())
+    summary2 = payload2.get("summary") or {}
+    assert summary2.get("mode") == "increment", \
+        f"第二次 map-update 必须走增量续新（R-8）：{summary2}"
+    assert summary2.get("map_updated") is True, \
+        f"增量续新必须真的更新了地图：{summary2}"
+    assert summary2.get("already_fresh") is False, \
+        f"本次必须有真实动作（already_fresh=false）：{summary2}"

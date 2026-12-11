@@ -232,3 +232,90 @@ class TestGR4RemainingLandings:
         assert all("_gut_diag_transfer" not in r for r in chunk_results), (
             "传输键必须剥离（不进输出契约）")
         runner._LAST_GUT_DIAGNOSTICS.clear()
+
+
+def _fake_engine_with_bad_script(bad: bool):
+    """假引擎（引擎输出层替身）：validator 预检 + GUT 执行两类进程。
+    bad=True 时 GUT stderr 带 Parse Error 坏脚本诊断。"""
+    import json as _json
+
+    def _fake_spawn(argv, **k):
+        argv_s = " ".join(str(a) for a in argv)
+        if "validator.gd" in argv_s:
+            class _V:
+                returncode = 0
+                stdout = _json.dumps({"ok": True, "supported_majors": [1],
+                                      "reason": ""}) + "\n"
+                stderr = ""
+            return _V()
+
+        class _G:
+            returncode = 0
+            stdout = ("res://gherkin/generated/test_demo.gd\n"
+                      "* test_demo_000_00\n")
+            stderr = (('ERROR: Failed to load script '
+                       '"res://tests/unit/test_bad.gd" with error '
+                       '"Parse error".\n') if bad else "")
+        return _G()
+
+    return _fake_spawn
+
+
+def _compile_private_suite(root):
+    """私有套件目录（生成入口与 --gherkin-probe-keys 的产品路径同源）。"""
+    from godot_qa_toolkit.gherkin.suite import compile_keys_auto_suite
+    rec = compile_keys_auto_suite(root, ["demo"])
+    return rec["suite_dir"]
+
+
+def test_gherkin_suite_dir_output_lands_diagnostics(tmp_path, monkeypatch):
+    """DEF-3（§SPEC-009/010）：`gqt gherkin run --suite-dir` 私有套件
+    形态——坏脚本在场时命令输出顶层落同形 `gut_diagnostics` 并点名。
+    替身只在引擎输出层；路径经产品 `run_suite_dir` 全链。"""
+    from gherkin_fixtures import make_addon_project
+    import godot_qa_toolkit.gherkin.addon as _addon
+    import godot_qa_toolkit.gherkin.suite as gsuite
+
+    root = make_addon_project(tmp_path / "proj")
+    suite_dir = _compile_private_suite(root)
+    fake = _fake_engine_with_bad_script(True)
+    monkeypatch.setattr(_addon, "spawn_godot", fake)
+    monkeypatch.setattr(gsuite, "spawn_godot", fake)
+    record = gsuite.run_suite_dir(str(root), suite_dir, timeout_s=30)
+    assert record.get("gut_diagnostics"), record
+    assert any("test_bad.gd" in (d.get("script") or d["text"])
+               for d in record["gut_diagnostics"]), record["gut_diagnostics"]
+
+
+def test_gherkin_suite_dir_no_diagnostics_zero_key_increment(tmp_path,
+                                                             monkeypatch):
+    """DEF-3 反向：干净引擎输出时私有套件形态输出不含 `gut_diagnostics`
+    键（零键增量，与修前一致）。"""
+    from gherkin_fixtures import make_addon_project
+    import godot_qa_toolkit.gherkin.addon as _addon
+    import godot_qa_toolkit.gherkin.suite as gsuite
+
+    root = make_addon_project(tmp_path / "proj")
+    suite_dir = _compile_private_suite(root)
+    fake = _fake_engine_with_bad_script(False)
+    monkeypatch.setattr(_addon, "spawn_godot", fake)
+    monkeypatch.setattr(gsuite, "spawn_godot", fake)
+    record = gsuite.run_suite_dir(str(root), suite_dir, timeout_s=30)
+    assert "gut_diagnostics" not in record, record.get("gut_diagnostics")
+
+
+def test_gherkin_probe_keys_output_lands_diagnostics(tmp_path, monkeypatch):
+    """DEF-3（§SPEC-009/010）：`--gherkin-probe-keys` 形态经
+    `run_gherkin_probe` 跑 GUT——坏脚本在场时探针输出顶层落同形键。"""
+    from gherkin_fixtures import make_addon_project
+    import godot_qa_toolkit.gherkin.addon as _addon
+    import godot_qa_toolkit.gherkin.suite as gsuite
+
+    root = make_addon_project(tmp_path / "proj")
+    fake = _fake_engine_with_bad_script(True)
+    monkeypatch.setattr(_addon, "spawn_godot", fake)
+    monkeypatch.setattr(gsuite, "spawn_godot", fake)
+    probe = gsuite.run_gherkin_probe(str(root), ["demo"], timeout_s=30)
+    assert probe.get("gut_diagnostics"), probe
+    assert any("test_bad.gd" in (d.get("script") or d["text"])
+               for d in probe["gut_diagnostics"]), probe["gut_diagnostics"]

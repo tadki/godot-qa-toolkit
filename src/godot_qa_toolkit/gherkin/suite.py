@@ -366,7 +366,11 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
         record["cleanup"] = _cleanup_suite_dir(suite_dir, root)
     else:
         record["cleanup"] = "kept-on-failure"
-    return record
+    # §SPEC-009（工作项 G / QA DEF-3）：私有套件形态与默认路径同一落点
+    # ——公用入口取分离两路输出；成功/失败出口都落（有诊断才落键，零
+    # 诊断零键增量），判定与退出码不消费它。
+    from .run import _land_gherkin_diagnostics, _with_gut_diagnostics
+    return _with_gut_diagnostics(record, _land_gherkin_diagnostics(r))
 
 
 def run_gherkin_probe(project_root: str | Path, keys: list[str],
@@ -400,7 +404,7 @@ def run_gherkin_probe(project_root: str | Path, keys: list[str],
             pass
         raise
     run_s = time.monotonic() - t1
-    return {
+    out = {
         "probe_version": PROBE_VERSION,
         "keys": selected,
         "compile_s": round(compile_s, 3),
@@ -409,3 +413,9 @@ def run_gherkin_probe(project_root: str | Path, keys: list[str],
         "suite_ok": record["ok"],
         "reconciliation": record,
     }
+    # §SPEC-009（工作项 G / QA DEF-3）：`--gherkin-probe-keys` 形态经
+    # `run_suite_dir` 跑 GUT——诊断同样提到探针输出顶层（与 `gherkin
+    # run` 默认形态同形；零诊断零键增量）。
+    if record.get("gut_diagnostics"):
+        out["gut_diagnostics"] = record["gut_diagnostics"]
+    return out

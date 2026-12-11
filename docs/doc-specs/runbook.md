@@ -27,6 +27,8 @@
 7. Boundaries：使用者必须知道的边界。
 8. Command reference：与 `--help` 对齐的命令参考。
 
+`docs/runbook/README.md` 是索引页，登记分册并放跨分册的通用约定，不受七段结构约束。
+
 ### 不写什么
 
 - 底层原理：归架构现状，给链接。

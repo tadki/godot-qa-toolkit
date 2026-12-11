@@ -1,17 +1,17 @@
 # 测试侧约定：真机 CI 门
 
-本文讲 `.github/workflows/ci-realmachine.yml`：作业构成、触发、装 Godot 的校验、
+本文讲 `.github/workflows/ci-realmachine.yml`：作业构成、触发、装 Godot 与升版、
 红源通知与通路自检。门本身（运行态门 `standalone`）见
-[testing-gate.md](testing-gate.md)；必需检查见 [testing.md](testing.md)。
+[testing-gate.md](testing-gate.md)；必需检查见 [README.md](README.md)。
 
 ## 真机 CI 门（不拦截 PR）
 
 `.github/workflows/ci-realmachine.yml`（`name: ci-realmachine`）在 GitHub 的 ubuntu
-runner 上把运行态门整套跑一遍：装 Godot（缓存方案见 `docs/godot-binary-cache-design.md`
-的「方案」一节，缓存未命中时下载官方 zip，先校验 sha512 再安装）、检出 KOL 取
-`addons/gut`、过预检，然后 8 片并行加聚合，另配显式失败演示、定向循环、通路自检与
-红源通知。它**不在必需检查内**：PR 合入只看 `ci-pytest.yml` 的快车道三档
-（Python 3.10 / 3.11 / 3.12），真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
+runner 上把运行态门整套跑一遍：装 Godot（缓存未命中时下载官方 zip，先校验 sha512
+再安装，步骤见下文「装 Godot 与升版」）、检出 KOL 取 `addons/gut`、过预检，然后
+8 片并行加聚合，另配显式失败演示、定向循环、通路自检与红源通知。它**不在必需
+检查内**：PR 合入只看 `ci-pytest.yml` 的快车道三档（Python 3.10 / 3.11 / 3.12），
+真机 CI 门不拦 PR（Owner 2026-12-05 裁决）。
 
 | 作业 | 做什么 | 何时跑 |
 |---|---|---|
@@ -66,7 +66,8 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
   官方发布的 `SHA512-SUMS.txt`（官方不发布 sha256 的清单），钉住的校验值与其中
   `Godot_v4.6.2-stable_linux.x86_64.zip` 的条目逐字一致。缓存 key 带上校验值，
   版本或校验值一变缓存就失效；缓存命中时跳过下载与安装，复用的是校验过的二进制。
-  升级 Godot 时改 `GODOT_VERSION` 与 `GODOT_SHA512` 两处。
+  升级 Godot 时改 `GODOT_VERSION` 与 `GODOT_SHA512` 两处，步骤见下文「装 Godot
+  与升版」。
 - **前置显式失败**：`standalone-shards` 先过预检 `tests/ci/ci_preflight.sh`。缺引擎、
   引擎版本不是 4.6.x、缺 GUT 来源（`KOL_CHECKOUT_TOKEN` 不可用时 KOL 检出被跳过）
   都具名拒绝，不静默绿。`negative-probes` 把三条拒绝路径各演示一次：运行器缺引擎
@@ -136,14 +137,60 @@ gh workflow run ci-realmachine.yml --repo tadki/godot-qa-toolkit --ref master \
 
 按上面三次运行推算，每天两次大约 45 到 46 个 runner 分钟（估计）。
 
-缓存的两条路径都在 CI 上走过。缓存未命中时，每个作业的日志是
-`Cache not found for input keys: godot-Linux-4.6.2-stable-<校验值>` →
-`install_godot: verifying sha512` → `godot.zip: OK` →
-`install_godot: checksum OK, installing`；缓存命中时是
-`Cache restored from key: godot-Linux-4.6.2-stable-<校验值>`，安装步骤跳过。显式
-失败演示里校验值不对的那一条是
-`sha512sum: WARNING: 1 computed checksum did NOT match` → `godot.zip: FAILED` →
-`install rc=1 (expect non-zero = refused at checksum)`。
-
 定位（Owner 2026-12-05 裁决）：PR 合入只检查快车道；真机面每天两次在
 CI 上检查，跑红经 webhook 通知 Atlas 安排处理，通知机制做在 GitHub CI 这一侧。
+
+## 装 Godot 与升版
+
+要装 Godot 的三个作业段（`standalone-shards`、`negative-probes`、`c3r13-loop`）
+写法相同，每个作业段按下面的顺序走：
+
+| 步骤 | 做什么 | 何时跑 |
+|---|---|---|
+| `Cache Godot binary` | `actions/cache@v4` 按键取回 `/usr/local/bin/godot`；键是 `godot-<runner.os>-<GODOT_VERSION>-stable-<GODOT_SHA512>` | 总是 |
+| `Install Godot (cache miss path, checksum verified)` | 调 `tests/ci/install_godot.sh "$GODOT_VERSION" "$GODOT_SHA512" /usr/local/bin` | 缓存未命中 |
+| `Godot health check` | `godot --version` | 总是；只有 `standalone-shards` 有这一步 |
+
+- **缓存里存的是校验过的那一个可执行文件**，不是官方 zip。版本与校验值都在键里，
+  任一处改了，旧缓存就取不到。取舍见
+  [ADR-0012](../adr/0012-ci-godot-binary-verify-before-install.md) 与
+  [ADR-0018](../adr/0018-ci-godot-cache-stores-the-unpacked-executable.md)。
+- **`tests/ci/install_godot.sh <version> <sha512> <install-dir>` 是下载、校验、安装
+  三步的单一出处。** 它下载官方 zip（`Godot_v<version>-stable_linux.x86_64.zip`），
+  用 `sha512sum -c` 校验；校验不过就非零退出、不安装，校验通过才解压，把可执行
+  文件移到 `<install-dir>/godot` 并加上执行位。`<install-dir>` 不可写时才用
+  `sudo`。
+- **日志对照。** 两条路径都在 CI 上走过。缓存未命中时，每个作业的日志是
+  `Cache not found for input keys: godot-Linux-4.6.2-stable-<校验值>` →
+  `install_godot: verifying sha512` → `godot.zip: OK` →
+  `install_godot: checksum OK, installing`；缓存命中时是
+  `Cache restored from key: godot-Linux-4.6.2-stable-<校验值>`，安装步骤跳过。
+  显式失败演示里校验值不对的那一条是
+  `sha512sum: WARNING: 1 computed checksum did NOT match` → `godot.zip: FAILED` →
+  `install rc=1 (expect non-zero = refused at checksum)`。
+
+**升级 Godot 版本。** 版本与校验值钉在工作流 `env` 的两处（`GODOT_VERSION` 与
+`GODOT_SHA512`），必须一起改：
+
+1. 取新版本的校验值。把 `<版本>` 换成目标版本号，输出是官方清单里对应的那一行：
+
+   ```bash
+   curl -sL https://github.com/godotengine/godot/releases/download/<版本>-stable/SHA512-SUMS.txt \
+     | grep ' Godot_v<版本>-stable_linux.x86_64.zip'
+   ```
+
+   官方只发布 `SHA512-SUMS.txt`，所以钉的是 sha512。以 4.6.2 为例，取回的值与
+   工作流里钉的 `GODOT_SHA512` 逐字相同（2026-12-11 实测）。
+2. 把校验值逐字抄进 `GODOT_SHA512`，同时把 `GODOT_VERSION` 改成新版本号。
+3. 键随版本与校验值自动变化，下一轮走缓存未命中路径。工作流有改动的 PR 合并之前，
+   把触发命令里的 `master` 换成分支名，跑的才是新版本；看日志里是否出现上面
+   缓存未命中路径的那几行。
+
+已知边界：
+
+- 预检只接受 `4.6.x`（`tests/ci/ci_preflight.sh`）。升到 4.6 之外的版本，预检会
+  具名拒绝，要同时改预检的版本判定。
+- 键里只带 `runner.os`。缓存的二进制依赖 runner 镜像的 glibc，GitHub 升级镜像后
+  如果加载失败，把镜像也加进键并作废旧键。
+- CI 的 Godot 不替代本机的安装。两边用同一版本、同一校验值对账，避免 CI 绿而
+  本机行为不同的版本漂移。

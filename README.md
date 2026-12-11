@@ -128,4 +128,4 @@ pytest                      # fast lane only
 
 With several worktrees on one machine, run tests against the exact tree you
 mean: `PYTHONPATH="$PWD/src" python -m pytest tests/`. Lanes, lint gates and
-the real-Godot runtime gate: [`docs/testing.md`](docs/testing.md).
+the real-Godot runtime gate: [`docs/engineering/README.md`](docs/engineering/README.md).

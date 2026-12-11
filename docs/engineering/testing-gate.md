@@ -1,7 +1,7 @@
 # 测试侧约定：运行态门 standalone
 
 本文讲真机组的正式跑法：运行器逐条独立进程冷跑、本机一条命令分片并行、聚合退出
-门、显式失败与耗时表。车道归属见 [testing.md](testing.md)；在 CI 上跑同一套门的
+门、显式失败与耗时表。车道归属见 [README.md](README.md)；在 CI 上跑同一套门的
 真机 CI 门见 [testing-ci-gate.md](testing-ci-gate.md)。
 
 ## 运行态门：standalone

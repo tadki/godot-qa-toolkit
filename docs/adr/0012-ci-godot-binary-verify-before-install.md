@@ -30,4 +30,4 @@ Owner 裁决（2026-12-05）：Godot 官方 zip 下载先校验再安装。
 - **收益**：进 CI 的引擎可追溯到官方发布的校验值；缓存不会把问题文件放大到每一次运行。
 - **代价与约束**：升 Godot 版本要同时改版本号与校验值两处。缓存的是解压后的单个可执行文件，每条约 130MB。runner 的系统镜像升级可能让缓存的二进制加载失败，那时要把 runner 镜像也加进键里并作废旧键。同一方案要在 KOL 与 godot-mcp 的 CI 里各自落地。
 
-现行的方案见 [godot-binary-cache-design.md](../godot-binary-cache-design.md)。
+现行的方案见 [testing-ci-gate.md](../engineering/testing-ci-gate.md)。

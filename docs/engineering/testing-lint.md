@@ -1,7 +1,7 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
 本文讲两件事：静态 lint 门查什么（S1–S8），以及新增真机用例怎么写。车道归属、CI
-触发与常用命令见 [testing.md](testing.md)；真机组的正式跑法见
+触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
 
 ## 静态 lint 门

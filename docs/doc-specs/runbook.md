@@ -38,7 +38,7 @@
 
 ### 怎么写
 
-- 专题节放在 Typical examples 之后、Output & exit codes 之前，按任务或概念增减；其余各段顺序不变。
+- 专题节按任务或概念增减，放在 Typical examples 之后、Failure semantics 之前（Output & exit codes 的前后都可以）；其余各段顺序不变。
 - 命令可直接复制，并且实跑过；每条示例上方用一行注释说明场景。
 - Output & exit codes 只写使用者需要看的键和退出码，字段全表链接到机器契约。
 - Failure semantics 用「症状 → 原因 → 处置」表，处置给命令。
@@ -70,6 +70,8 @@
 ## Output & exit codes
 
 <使用者会看到什么；`0`、`1`、`2` 在本面各意味着什么。字段全表链接到机器契约。>
+
+<专题节：也可以放在这里，Failure semantics 之前。>
 
 ## Failure semantics
 

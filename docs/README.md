@@ -12,10 +12,10 @@
 | 查旗标、JSON 字段、退出码、写入边界的精确定义 | [`docs/contract.md`](contract.md)（入口）与 `docs/contracts/` 分册 |
 | 理解模块分层、依赖红线、谁读写缓存 | [`docs/architecture/overview.md`](architecture/overview.md) 与 `docs/architecture/` 各篇 |
 | 知道为什么这样设计 | `docs/adr/`，见第 3.4 节 |
-| 参与开发：跑测试、加检查器、看 CI 归属 | [`docs/testing.md`](testing.md)、[`docs/new-checker.md`](new-checker.md)、[`docs/ci-cache-matrix.md`](ci-cache-matrix.md) |
+| 参与开发：跑测试、加检查器、看 CI 作业与缓存 | [`docs/engineering/README.md`](engineering/README.md)（入口）、[`docs/engineering/add-checker.md`](engineering/add-checker.md) |
 | 给项目接入 gqt | [`docs/templates/`](templates/) |
 | 查历史设计稿与证据 | [`docs/archive/`](archive/README.md) |
-| 写或改任何文档 | [`docs/doc-maintenance.md`](doc-maintenance.md) |
+| 写或改任何文档 | [`docs/doc-maintenance.md`](doc-maintenance.md)（维护的单一入口：要写什么，读哪份规范，走哪条路径） |
 
 ## 2. 文档类别
 
@@ -29,7 +29,7 @@
 | 机器契约 | 旗标、JSON 字段、退出码、写入边界 | `docs/contracts/*.md`，入口 `docs/contract.md` | 中文 | 单篇 ≤300 行且 ≤40KB | [machine-contract.md](doc-specs/machine-contract.md) |
 | 决策记录 | 为什么这样设计、放弃了什么 | `docs/adr/NNNN-*.md` | 中文 | 单篇 ≤120 行且 ≤12KB | [adr.md](doc-specs/adr.md) |
 | 操作指南 | 任务怎么跑通、报错怎么排 | `docs/runbook/*.md`、`.dev/docs/` | 英文（`.dev/docs/` 为中文） | 单篇 ≤200 行且 ≤20KB | [runbook.md](doc-specs/runbook.md) |
-| 工程指南 | 怎么参与开发：测试、扩展、CI | `docs/*.md` | 中文 | 单篇 ≤300 行且 ≤30KB | [engineering-guide.md](doc-specs/engineering-guide.md) |
+| 工程指南 | 怎么参与开发：测试、扩展、CI | `docs/engineering/*.md` | 中文 | 单篇 ≤300 行且 ≤30KB | [engineering-guide.md](doc-specs/engineering-guide.md) |
 | 接入模板 | 给接入方拷贝的骨架 | `docs/templates/*` | 中文说明 | 不设 | [adoption-template.md](doc-specs/adoption-template.md) |
 | 归档 | 不再演进的原件 | `docs/archive/`、`evidence/`、`.dev/acceptance/` | 不限 | 不设 | [archive.md](doc-specs/archive.md) |
 | 文档体系 | 类别、登记、维护方法 | `docs/README.md`、`docs/doc-maintenance.md`、`docs/doc-specs/` | 中文 | 索引 ≤200 行；指引 ≤450 行且 ≤40KB；规范单份 ≤150 行 | [meta.md](doc-specs/meta.md) |
@@ -96,6 +96,8 @@
 | [ADR-0014](adr/0014-real-machine-ci-gate-does-not-block-prs.md) | 真机 CI 门不拦截 PR |
 | [ADR-0015](adr/0015-verdict-baseline-from-map-zero-validation-run.md) | mutation 的判定基线取自地图，跑 mutant 之前零验证运行 |
 | [ADR-0016](adr/0016-plan-prepare-run-three-stage-flow.md) | mutation 与 measure run 共用 plan → prepare → run 三段式 |
+| [ADR-0017](adr/0017-engineering-guides-move-under-docs-engineering.md) | 工程指南收进 `docs/engineering/`，跨库内容退出本仓文档 |
+| [ADR-0018](adr/0018-ci-godot-cache-stores-the-unpacked-executable.md) | CI 缓存的 Godot 是解压后的单个可执行文件 |
 
 ### 3.5 操作指南
 
@@ -130,14 +132,12 @@
 
 | 文档 | 讲什么 |
 |---|---|
-| [`docs/testing.md`](testing.md) | 入口：两条车道、CI 触发与必需检查、常用命令、分册导航 |
-| [`docs/testing-lint.md`](testing-lint.md) | 静态 lint 门 S1–S8 与新增真机用例的写法 |
-| [`docs/testing-replay.md`](testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
-| [`docs/testing-gate.md`](testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理 |
-| [`docs/testing-ci-gate.md`](testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 的校验、红源通知 |
-| [`docs/new-checker.md`](new-checker.md) | 新增检查器的三层结构与步骤 |
-| [`docs/ci-cache-matrix.md`](ci-cache-matrix.md) | 三个仓库的 CI 缓存矩阵、测试归属判据、headless 可跑性分级 |
-| [`docs/godot-binary-cache-design.md`](godot-binary-cache-design.md) | CI 缓存 Godot 二进制的方案与落地清单 |
+| [`docs/engineering/README.md`](engineering/README.md) | 入口：两条车道、本库的测试放哪、CI 触发与必需检查、常用命令、分册导航 |
+| [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8 与新增真机用例的写法 |
+| [`docs/engineering/testing-replay.md`](engineering/testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
+| [`docs/engineering/testing-gate.md`](engineering/testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理 |
+| [`docs/engineering/testing-ci-gate.md`](engineering/testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 与升版、红源通知 |
+| [`docs/engineering/add-checker.md`](engineering/add-checker.md) | 新增检查器的三层结构、步骤与通过判据 |
 
 ### 3.7 接入模板
 
@@ -162,14 +162,14 @@
 | 文档 | 讲什么 |
 |---|---|
 | [`docs/README.md`](README.md) | 本索引 |
-| [`docs/doc-maintenance.md`](doc-maintenance.md) | 文档维护指引 |
+| [`docs/doc-maintenance.md`](doc-maintenance.md) | 文档维护指引：维护者入口表、小改动的短路径、全流程六步、同步文档模块、例行维护 |
 | `docs/doc-specs/*.md` | 通用写作契约一份，类别规范十份；入口 [\_common.md](doc-specs/_common.md) |
 
 ## 4. 不属于本文档体系的文本资产
 
 | 资产 | 性质 | 归谁管 |
 |---|---|---|
-| `features/*.feature` | pytest-bdd 规格，由 `tests/bdd/` 的用例消费 | 测试体系，见 [`docs/testing.md`](testing.md) |
+| `features/*.feature` | pytest-bdd 规格，由 `tests/bdd/` 的用例消费 | 测试体系，见 [`docs/engineering/README.md`](engineering/README.md) |
 | `benchmarks/*.py` | 基准脚本，说明写在文件头注释 | 随代码走 |
 | `tests/unit/recordings/c3r6/PROVENANCE.md` | 随录制件的来源与许可声明 | 随资产走 |
 | 源码 docstring 与 `gqt --help` | 行为的事实源 | 机器契约与操作指南与它们对齐；源码里按旧节号引用契约的写法，从入口的旧节号对照找 |

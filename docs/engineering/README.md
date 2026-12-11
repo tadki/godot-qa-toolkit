@@ -6,14 +6,16 @@
 门槛用例是**录制回放**，归入快车道，录制件由真机上的重录比对背书。规则变了就同一
 PR 改代码和对应分册，两者不一致时以代码为准。
 
-本文是入口，讲车道归属、CI 触发与常用命令；专题内容在四篇分册里：
+本文是入口，讲车道归属、本库的测试放哪、CI 触发与常用命令；专题内容在四篇分册里：
 
 | 分册 | 讲什么 |
 |---|---|
 | [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8）与新增真机用例的写法 |
 | [testing-replay.md](testing-replay.md) | 录制回放、重录比对、受录制件冻结约束的项 |
 | [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表 |
-| [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、红源通知、通路自检 |
+| [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检 |
+
+本目录另有一篇 [add-checker.md](add-checker.md)，讲怎么新增检查器，不属于测试分册。
 
 ## 两条车道
 
@@ -49,6 +51,18 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 钉死的只有真机组条数（见 [testing-lint.md](testing-lint.md) 的 S1）。快车道条数随宿主的收集条件略有出入，
 两组数字都以三向收集对账为准。
 
+## 本库的测试放哪
+
+一条测试属于哪个库，看**被测对象**归谁，不按测试语言或目录名。测的是 gqt 自身的
+工具行为（parser、gate、mutation、coverage 的逻辑），就归本库，放 `tests/` 下对应
+的树，例如 `tests/unit/test_parser.py` 与 `tests/unit/test_mutation.py`。
+
+- **gqt 消费被测项目的 GUT，自己不带 GUT 资产。** 各入口跑的是 `--project-root`
+  指向的项目里的 `addons/gut/`，`src/` 下没有 Godot 文件。本库的用例需要 GUT 时，
+  自带 mock，或者按真机组的前置从被测项目的检出里取 `addons/gut`。被测项目自己的
+  测试归那个项目，不放本库，避免同一份资产在两棵测试树里各自漂移。
+- **归属即维护权。** 测试红了，由被测资产所在的库修。
+
 ## CI 触发与必需检查
 
 - `.github/workflows/ci-pytest.yml`（workflow 名 `ci-pytest`）的触发只有
@@ -64,6 +78,10 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 - 两个 workflow 中所有 KOL checkout 的 `repository` 均为 canonical slug
   `Popkit-Games/KingOfLikes-Godot`；本地目录 `KingOfLikes-Godot`、secret 名
   `KOL_CHECKOUT_TOKEN`。
+- 两条 workflow 都缓存 pip：`actions/cache@v4`，路径 `~/.cache/pip`，键是
+  `pip-<runner.os>-py<Python 版本>-<pyproject.toml 的哈希>`。必需检查不依赖
+  Godot：`ci-pytest.yml` 不装 Godot，mutation 与 coverage 的 GUT 路径在单测里全部
+  mock。真机 CI 门另缓存 Godot 二进制，见 [testing-ci-gate.md](testing-ci-gate.md)。
 
 ## 常用命令
 

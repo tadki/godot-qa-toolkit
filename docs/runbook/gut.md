@@ -158,7 +158,7 @@ timed-out leg's elapsed time is not written back).
   [gutexec.md](../architecture/gutexec.md).
 - The static lint rules that keep engine launches inside the execution layer
   (rule S8), and the real-Godot runtime gate, are described in
-  [testing.md](../testing.md).
+  [`docs/engineering/README.md`](../engineering/README.md).
 
 ## Command reference
 

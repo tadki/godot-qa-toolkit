@@ -199,6 +199,10 @@ as a verdict fail.
 
 ## Documentation
 
+Start from the **[documentation index](docs/README.md)**: every doc, what it
+is for, and which writing contract applies. To add or change a doc, follow
+[`docs/doc-maintenance.md`](docs/doc-maintenance.md).
+
 - **[Runbook](docs/runbook/README.md)** — per-face usage guides with typical
   examples and full command references (gherkin / mutation / gut / measure /
   CRAP / guards & doctor).

@@ -224,3 +224,58 @@ def test_lines_addressed_map_source_kills_via_error_diff(tmp_path,
     assert rc == 0 and payload.get("ok") is True, payload.get("failures")
     _assert_error_diff_killed(payload, err, map_baseline=True,
                               jobs_serial=True, lines_line=5)
+
+
+@pytest.mark.real_godot
+def test_increment_renewal_keeps_error_surface_as_dict(tmp_path,
+                                                        monkeypatch):
+    """DEF-5（QA 第四轮，HIGH）：全量建图 → 追加一个测试（改测试选面）→
+    增量续新——报错面两次都是**字典**：图里不得出现 `null`（契约只有
+    「字典（含已知空集 {}）/ 键缺席（不可得）」两态），且续新后仍可得
+    （键在场）——地图源的报错差集击杀才有基线。
+
+    修前读数（`436b85e`）：全量后 `{}`，增量续新后 `null`（续新腿的
+    报错记录未随 fresh 边事实集上行 → merge 判不可得 → 落键点写 null）。
+    """
+    root = _make_project(tmp_path)
+    env = _isolated_env(tmp_path)
+    godot_bin = env["GQT_GODOT_BIN"]
+    engine_import_project(root, godot_bin=godot_bin, env=env)
+    _apply_env(monkeypatch, env)
+    # conftest 快车道默认 → 恢复生产默认（归属映射 auto / 判定基线默认 /
+    # 自动导入开）。
+    from godot_qa_toolkit.mutation import truth_select
+    monkeypatch.delenv(truth_select.ENV_MODE, raising=False)
+    monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
+    monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
+    from godot_qa_toolkit.cli import main
+
+    def _map_gut_errors() -> tuple:
+        doc = json.loads((root / ".qa-cache" / "attribution-map.json")
+                         .read_text(encoding="utf-8"))
+        arm = (doc.get("arms") or {}).get("gut_full") or {}
+        return ("gut_errors" in arm, arm.get("gut_errors", "<absent>"))
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        main(["measure", "map-update", "--project-root", str(root),
+              "--timeout", "240"])
+    present, value = _map_gut_errors()
+    assert present and isinstance(value, dict), \
+        f"全量建图后的报错面必须是字典：present={present} value={value!r}"
+
+    # 追加一个测试脚本 → 测试选面变了 → 下一次 map-update 走增量续新
+    (root / "tests" / "test_appended.gd").write_text(
+        "extends GutTest\n"
+        "func test_appended_case() -> void:\n"
+        "\tvar p = load(\"res://src/pricing.gd\").new()\n"
+        "\tassert_eq(p.price({\"q3\": {\"mult\": 2.0}}), 2.0)\n",
+        encoding="utf-8")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        main(["measure", "map-update", "--project-root", str(root),
+              "--timeout", "240"])
+    present2, value2 = _map_gut_errors()
+    assert present2, "增量续新后报错面键必须仍在（可得）"
+    assert isinstance(value2, dict), \
+        f"增量续新后报错面必须是字典（修前为 null）：{value2!r}"

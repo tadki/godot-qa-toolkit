@@ -1436,12 +1436,19 @@ def _run_attribution_increment_locked(
     # （与 test_verdicts 同口径）；基线无报错面时续新只补上重跑部分、
     # 面残缺 = 不可得（merge 原语侧返回 None → 变异侧退回披露）。
     from ..mutation.error_diff import merge_gut_error_map
-    merged["gut_errors"] = merge_gut_error_map(
+    merged_gut_errors = merge_gut_error_map(
         baseline.get("arms", {}).get("gut_full", {}).get("gut_errors"),
         fresh.get("gut_errors_records"),
         dropped_scripts=set(invalidation["dropped"]),
         removed_scripts=removed,
         rerun_scripts={e.get("script") for e in ran if e.get("script")})
+    if merged_gut_errors is None:
+        # DEF-5：合并结果为空（不可得）时**不写键**——契约只有两种合法
+        # 形态（字典 / 键缺席），null 是未定义第三态；带 null 的旧图续新
+        # 后也清掉，读侧一律按「键缺席 = 不可得」退回。
+        merged.pop("gut_errors", None)
+    else:
+        merged["gut_errors"] = merged_gut_errors
     # SEE-1631 §SPEC-016：gherkin 臂增量腿——只重跑失效 feature（与
     # gut_full 同粒度），其余 feature 原样继承；templates 为 attr 模板
     # （与 gut 重跑同一插桩文本单源）。
@@ -1544,6 +1551,11 @@ def _group_fresh_edges(inc_arm: dict) -> dict:
         out[key] = {k: {r: list(ls) for r, ls in v.items()}
                     if key in _LINE_KEYS else list(v)
                     for k, v in (inc_arm.get(key) or {}).items()}
+    # §SPEC-018（J-R8 / SEE-1733 ①g DEF-5）：续新腿的报错记录必须随
+    # fresh 边事实集上行——挂在 arm_map 上的 `gut_errors_records` 只被
+    # 落键点消费，被本函数丢掉后 `fresh.get("gut_errors_records")` 恒
+    # None，增量续新把报错面写成 null（KOL 实测）。
+    out["gut_errors_records"] = list(inc_arm.get("gut_errors_records") or [])
     return out
 
 def _strip_lines_by_rel(by_ident: "dict | None",

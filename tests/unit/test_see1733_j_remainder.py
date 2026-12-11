@@ -273,3 +273,44 @@ class TestIncrementMergeRerunFace:
         assert merge_gut_error_map(None, [dict(REC)]) is None
         assert merge_gut_error_map(None, []) is None
         assert merge_gut_error_map(None, None) is None
+
+
+class TestK3NarrowG2:
+    """DEF-5（QA 第四轮，HIGH）：增量续新把报错面写成 null 的根因——
+    `_run_increment_arm` 把 `gut_errors_records` 挂在 arm_map 上，但
+    `_group_fresh_edges` 只拷 `_FWD_KEYS + _LINE_KEYS`，报错记录被丢弃，
+    `fresh.get("gut_errors_records")` 恒 None → merge 返回 None → 落键点
+    直接赋值把 `null` 写进图。契约只有两种合法形态：字典（含已知空集
+    `{}`）与键缺席（不可得）；`null` 是未定义第三态。"""
+
+    def test_group_fresh_edges_keeps_gut_error_records(self):
+        from godot_qa_toolkit.measurement.increment import _group_fresh_edges
+        from godot_qa_toolkit.mutation.error_diff import normalize_gut_error
+        from godot_qa_toolkit.measurement.shadowio import _read_error_sinks
+
+        assert _read_error_sinks is not None
+        rec = {"test": "res://tests/test_a.gd:test_red", "type": 1,
+               "msg": "appended-leg error", "loc": "res://a.gd:3"}
+        rec_key = normalize_gut_error(rec)
+        inc_arm = {"test_to_files": {"res://tests/test_a.gd::test_red":
+                                     ["src/a.gd"]},
+                   "gut_errors_records": [dict(rec)]}
+        out = _group_fresh_edges(inc_arm)
+        assert out.get("gut_errors_records") == [dict(rec)], \
+            "增量腿的报错记录必须随 fresh 边事实集上行（DEF-5 根因）"
+
+    def test_merge_consumes_increment_leg_records(self):
+        from godot_qa_toolkit.mutation.error_diff import merge_gut_error_map
+        from godot_qa_toolkit.measurement.increment import _group_fresh_edges
+        old = {"res://tests/test_a.gd::test_red": ["old-key"]}
+        fresh_records = [{"test": "res://tests/test_a.gd:test_red",
+                          "type": 1, "msg": "appended-leg error",
+                          "loc": "res://a.gd:3"}]
+        inc_arm = {"test_to_files": {}, "gut_errors_records": fresh_records}
+        fresh = _group_fresh_edges(inc_arm)
+        merged = merge_gut_error_map(
+            old, fresh.get("gut_errors_records"),
+            rerun_scripts={"res://tests/test_a.gd"})
+        assert merged and list(merged["res://tests/test_a.gd::test_red"]) \
+            and merged["res://tests/test_a.gd::test_red"] != ["old-key"], \
+            "merge 必须消费到增量腿的报错记录（修前恒 None）"

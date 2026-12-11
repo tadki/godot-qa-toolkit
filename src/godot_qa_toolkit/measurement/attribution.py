@@ -1216,6 +1216,42 @@ def _attribution_write_artifact(artifact: dict,
     return str(out_p)
 
 
+def _arms_attr_of(arms: tuple[dict, ...]) -> "tuple[dict, dict | None]":
+    """臂记录 → (归属边 map, GUT 报错面 map)（``_attribution_section``
+    的臂面拆分，radon 棘轮面；SEE-1738 tidy）——三段语义与拆分前逐位
+    一致，注释随原语搬移。
+
+    F-22（§SPEC-015）：无效臂的归属边不出场——跑过但被判 invalid 的
+    臂与增量侧同形（arms 块缺席、判定行不出场、arms_state 保留 invalid
+    块与具名原因）。
+
+    §SPEC-018（J-R1）：GUT 臂上行来的报错面 map（None = 不可得退回；
+    {} = 已知空集，同样要落键——「基线没有报错」与「拿不到基线」
+    分得开，§SPEC-003）。SEE-1733 ①f 真机实证：该 map 在臂记录的
+    `attribution` 子块（`_collect_attribution` 的返回值，arms.py 装进
+    record["attribution"]）——原读取读到记录顶层恒 None，地图源因此
+    永远不可得。
+    """
+    arms_attr = {arm["arm"]: arm.get("attribution")
+                 for arm in arms
+                 if arm.get("attribution") is not None
+                 and arm.get("state") != "invalid"}
+    gut_err_map = next(
+        ((a.get("attribution") or {}).get("gut_errors_map") for a in arms
+         if isinstance(a, dict)
+         and (a.get("attribution") or {}).get("gut_errors_map") is not None),
+        None)
+    # 中间键 `gut_errors_map` 只作臂级读侧来源，不进图产物：正式键
+    # `arms.gut_full.gut_errors` 已承载同一内容（空面写 {}、不可得不写
+    # 键）。留在臂块里会让图多带一个契约未描述的键，也会让 c3r6 录制件
+    # 的地图指纹多出一条非预期漂移（DEF-1 键级对照的差异项）。CR-L：
+    # 剔除与报错面是否可得无关——不可得时同样不得在图里留下 null。
+    arms_attr = {name: {k: v for k, v in (attr or {}).items()
+                        if k != "gut_errors_map"}
+                 for name, attr in arms_attr.items()}
+    return arms_attr, gut_err_map
+
+
 def _attribution_section(enabled: bool, arms: tuple[dict, ...],
                          recipe_hash: str, project_root: Path,
                          attribution_out: str | None,
@@ -1244,32 +1280,7 @@ def _attribution_section(enabled: bool, arms: tuple[dict, ...],
             "internals, uninstrumented code/addons, or after shutdown remain "
             "unattributed — coverage is bounded by those call sites only")
     causal_meta = _attribution_causal_meta(causal, causal_sites)
-    # F-22（§SPEC-015）：无效臂的归属边不出场——跑过但被判 invalid 的
-    # 臂与增量侧同形（arms 块缺席、判定行不出场、arms_state 保留 invalid
-    # 块与具名原因）
-    arms_attr = {arm["arm"]: arm.get("attribution")
-                 for arm in arms
-                 if arm.get("attribution") is not None
-                 and arm.get("state") != "invalid"}
-    # §SPEC-018（J-R1）：GUT 臂上行来的报错面 map（None = 不可得退回；
-    # {} = 已知空集，同样要落键——「基线没有报错」与「拿不到基线」
-    # 分得开，§SPEC-003）。SEE-1733 ①f 真机实证：该 map 在臂记录的
-    # `attribution` 子块（`_collect_attribution` 的返回值，arms.py 装进
-    # record["attribution"]）——原读取读到记录顶层恒 None，地图源因此
-    # 永远不可得。
-    gut_err_map = next(
-        ((a.get("attribution") or {}).get("gut_errors_map") for a in arms
-         if isinstance(a, dict)
-         and (a.get("attribution") or {}).get("gut_errors_map") is not None),
-        None)
-    # 中间键 `gut_errors_map` 只作臂级读侧来源，不进图产物：正式键
-    # `arms.gut_full.gut_errors` 已承载同一内容（空面写 {}、不可得不写
-    # 键）。留在臂块里会让图多带一个契约未描述的键，也会让 c3r6 录制件
-    # 的地图指纹多出一条非预期漂移（DEF-1 键级对照的差异项）。CR-L：
-    # 剔除与报错面是否可得无关——不可得时同样不得在图里留下 null。
-    arms_attr = {name: {k: v for k, v in (attr or {}).items()
-                        if k != "gut_errors_map"}
-                 for name, attr in arms_attr.items()}
+    arms_attr, gut_err_map = _arms_attr_of(arms)
     artifact = _attribution_artifact(
         recipe_hash, recipe_pristine_hash, project_root, causal_meta,
         file_sha256, target_files, tests_face, arms, arms_attr, notes,

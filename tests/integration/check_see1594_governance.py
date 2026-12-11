@@ -53,7 +53,6 @@ RETIRED_PATTERNS = {
 # 具名豁免——扫描器文本必然包含被扫字样，属定义而非残留。
 ALLOWLIST = {
     "flag_resume": [
-        ("docs/runbook/mutation.md", "退役标注行（retired SEE-1594 A13）"),
         ("src/godot_qa_toolkit/mutation/diffengine.py",
          "历史台账注释（v1 --resume 既有语义溯源）"),
         ("tests/unit/test_see1594_semantic_retirement.py",
@@ -66,7 +65,6 @@ ALLOWLIST = {
          "历史台账注释（差分默认开启语义描述）"),
     ],
     "flag_reuse_coverage": [
-        ("docs/runbook/mutation.md", "退役标注行（retired SEE-1594 A13）"),
         ("src/godot_qa_toolkit/cli.py",
          "A13 退役说明 docstring（_reuse_coverage_flag 契约描述）"),
         ("tests/unit/test_coverage_prefilter_reuse_see1420.py",
@@ -135,9 +133,6 @@ ALLOWLIST = {
     "coverage_store_v1": [
         ("src/godot_qa_toolkit/mutation/coverlink.py",
          "/1 拒绝守卫常量（盘上残留条目拒绝，零读写路径；A04）"),
-        ("docs/runbook/measure.md", "退役声明（manual /1 store retired A04）"),
-        ("docs/runbook/mutation.md",
-         "退役声明（manual /1 store layer retired）"),
         ("tests/unit/test_mechanism_audit_see1587.py",
          "拒绝守卫常量 pin（assert SCHEMA_COVERAGE == /1）"),
         ("tests/unit/test_see1594_derived_cache_identity.py",

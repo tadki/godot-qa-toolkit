@@ -1,0 +1,137 @@
+# 测试侧约定：静态 lint 门与新增真机用例
+
+本文讲两件事：静态 lint 门查什么（S1–S8），以及新增真机用例怎么写。车道归属、CI
+触发与常用命令见 [testing.md](testing.md)；真机组的正式跑法见
+[testing-gate.md](testing-gate.md)。
+
+## 静态 lint 门
+
+位置是 `tests/unit/test_atomization_lint_see1658.py`（17 条）、
+`tests/unit/test_atomization_lint_rev15_see1658.py`（6 条）与
+`tests/unit/test_atomization_lint_s8_see1704.py`（7 条），合计 30 个
+pytest 用例；规则实现集中在 `tests/unit/lint_rules_see1658.py`（S1–S4、S6 与 AST 标记面
+识别）、`tests/unit/lint_rules_see1658_s5_s7.py`（S5、S7）和
+`tests/unit/lint_rules_see1658_s8.py`（S8）。它做纯 AST 与文本扫描，
+不需要 Godot，随默认的 `pytest tests/` 一起跑；CI（`.github/workflows/ci-pytest.yml`，
+Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这道门。
+
+| 规则 | 查什么 |
+|---|---|
+| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（现值 55）。增删真机用例须同一 PR 改钉死值 |
+| S1b | `--strict-markers` 真生效：未注册的 marker 让收集报错 |
+| S2 | 不得有引擎可用性 skip（`pytest.skip` / `skipif` / `xfail`，含把理由放进变量的写法）；不得自带探测（`shutil.which("godot")`，真机用例里直读 `GQT_GODOT_BIN`）。`tests/support/` 不受限 |
+| S3 | 真机用例实际能拿到的非 function 夹具只能来自只读模板工厂白名单或已登记的 `tmp_path_factory`；覆盖签名、`usefixtures`、function 夹具转手与 autouse，识别位置参数、关键字和模块常量 scope。显式消费链上的白名单夹具按**实际生效定义是否引用模板工厂**判定，不是只认名字 |
+| S4 | 不得 import 其它 `test_*` 模块。跨文件共享的 helper 放 `tests/support/` |
+| S5 | 标记文件不得直接用 `subprocess` 拉引擎；识别模块/成员别名与多轮赋值别名、`run` / `Popen` / `call` / `check_call` / `check_output` / `getoutput` / `getstatusoutput`、探测调用绑定的引擎变量和字面量引擎 argv。只拦引擎调用，`python -m` CLI、`cp`、Python 假宿主等非引擎子进程不误报 |
+| S6 | 不得写死本机路径（`/mnt/d/GodotProjects`、`/home/jerry`，含同一位置的用户名、挂载点、Windows 盘符等别种拼法） |
+| S7 | 全部标记文件（当前 19 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
+| S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot / spawn_resident_worker 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件 + 类限定函数名），当前为空：`gherkin/mutate_runner.py` 的 `_spawn_worker` 经 `engine.spawn_worker_engine` 拉起，`gutexec/resident.py` 的进程创建已并入 `engine.py`；往这两处放回直接拉起的代码都会判红并点名文件与行。新增豁免时每条必须恰好命中一次，零命中或多命中判红 |
+
+S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
+同文件或同一 conftest 内的同名定义以后定义为准；多层 conftest 取消费者目录链上
+最近的一层。autouse 只对**存在标记消费者的文件**判定，且仅考虑该文件及其适用
+conftest 目录链；未标记文件自身的 autouse、无标记消费者目录中的 conftest autouse
+都不构成违规，同一 conftest 夹具被多个标记文件触达时只点名一次。autouse 的白名单
+名字直接放行；模板工厂引用核验作用于签名、`usefixtures` 与 function 转手的显式
+消费链。
+
+S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD 步骤与标记测试函数；
+未标记测试函数不扫描。`copy/items/keys/values()`、`dict(os.environ, …)`、
+`{**os.environ}`、`os.environ | {...}`、普通/标注/元组/海象别名、整表迭代与整表
+作实参都在检查内；单键读取允许。少数非引擎或已登记适配器按「文件 + 函数名」显式
+豁免（`_S7_ALLOW_FUNCS`），不靠缩小扫描面放行。
+
+已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 19 个标记文件没有
+类级夹具定义，新增这种结构前必须先补规则与负对照。S2 的 env 直读检查只作用于
+带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
+`GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
+判定，不由静态 lint 代替。
+
+## 新增真机用例
+
+引擎、GUT 来源、子进程 env 与引擎导入只从 `tests/support/real_godot.py` 取：
+
+| 入口 | 用途 | 缺失时 |
+|---|---|---|
+| `require_real_godot()` | 真引擎路径 | 具名失败 `real godot binary unavailable` |
+| `require_gut_addon_src()` | GUT addon 目录；`gut_addon_src()` 是返回 `None` 的版本 | 具名失败 `real GUT addon unavailable` |
+| `engine_subprocess_env(...)` | 真机子进程 env：默认剔除 `GQT_*` 开关，HOME / XDG / TMPDIR 指向**本次调用独立**的隔离根；`godot_bin` 非空时注入 `GQT_GODOT_BIN`，`extra` 最后合并 | — |
+| `build_real_project_template(...)` | 项目组装完成后做一次引擎 `--import`，再冻结为只读模板 | — |
+| `RealProjectTemplate.clone(...)` | 按内容 `copytree` 出每条用例自己的项目并恢复可写位；禁止硬链接 | — |
+
+写法约定：
+
+1. 标 marker：整文件用 `pytestmark = pytest.mark.real_godot`，单条用
+   `@pytest.mark.real_godot`。
+2. 非 function 夹具只负责**建只读模板**：项目文件与 GUT addon 在模板根组装好，
+   经 `build_real_project_template()` 导入一次并冻结；`yield` 后调用 `release()`，
+   让临时目录可以清理。不要在用例里写模板。
+3. 另建 **function 级克隆夹具**，每条用例调用 `template.clone(tmp_path / "proj")`。
+   所有原地写、缓存、CSV 覆写与测试前置都落在自己的克隆上；不得用 `os.link`、
+   `cp -al` 或其它硬链接方式复制模板。
+4. 用例需要前序用例的状态时，在该用例自己的克隆上显式重建前置，不能靠执行
+   顺序补状态。每条真机子进程传独立的 `home_root`；不传也会新建独立根，但测试
+   用 `tmp_path` 能更清楚地表达所有权与清理边界。
+5. 引擎拉起收进 `tests/support`；测试文件不要直接用 `subprocess` 拉 Godot。
+6. 同一 PR 把 `MARKED_COUNT_PIN` 改成新的条数，跑 lint 门和三向收集对账，并按
+   [testing-gate.md](testing-gate.md) 的「耗时表」更新
+   `tests/ci/standalone-durations.json`。
+7. 进程内调用 CLI（`cli.main`）的用例，`GQT_*` 开关按逐用例口径管理：运行态门的
+   G5 探针比对每条用例前后的 `GQT_*` 键与登记的产品模块全局
+   （`tests/ci/isolation_probe.py` 的 `GLOBALS_REGISTRY`），模块级夹具不得跨用例
+   持有 `GQT_*` 键。建图时临时要用的开关，在 `yield` 之前用 `snapshot_gqt_env` /
+   `restore_gqt_env` 还原；用例自己需要的开关由 function 级 autouse 夹具逐条设、
+   逐条撤（`set_gqt_env`）。
+8. 夹具里的数据表 csv 照 KOL 约定显式声明 `importer="keep"` 的 `.import`。不写
+   声明的裸 csv 会被 Godot 套上缺省的翻译表导入器：csv 改动后的第一次引擎导入
+   可能以 Godot 内部错误（`Condition "bucket_table_size == 0"`）中途失败，`.import`
+   更新与翻译侧车落盘的先后不确定；地图指纹若在落定前取，落定的写入就成了 run 期
+   的内容漂移。
+
+```python
+import pytest
+
+from tests.support.real_godot import (
+    build_real_project_template,
+    engine_subprocess_env,
+    require_real_godot,
+)
+
+pytestmark = pytest.mark.real_godot
+
+
+def _build_project_files(root):
+    ...  # 写 project.godot / 测试资源，并拷入 require_gut_addon_src()
+
+
+@pytest.fixture(scope="module")
+def demo_template(tmp_path_factory):
+    godot = require_real_godot()
+    root = tmp_path_factory.mktemp("demo-template") / "proj"
+    _build_project_files(root)
+    template = build_real_project_template(
+        root,
+        godot_bin=godot,
+        env=engine_subprocess_env(
+            home_root=tmp_path_factory.mktemp("demo-template-home"),
+            godot_bin=godot,
+        ),
+    )
+    yield template
+    template.release()
+
+
+@pytest.fixture
+def demo_project(demo_template, tmp_path):
+    project = demo_template.clone(tmp_path / "proj")
+    env = engine_subprocess_env(
+        home_root=tmp_path / "home", godot_bin=demo_template.godot_bin
+    )
+    return project, env
+
+
+def test_demo(demo_project):
+    project, env = demo_project
+    assert project.is_dir()
+    ...  # 在克隆上重建本例前置；用 env 调用被测 CLI，行为断言也只针对克隆
+```

@@ -14,7 +14,7 @@
 | 仅想跑验收 | gherkin only | compile + run + mutate；arch 跳过（gauntlet 模板已条件化） |
 
 接线动作（固定单根，接口人工实现）：
-1. 按 `docs/contract.md` §4.2a 准备 `addons/gqt_gherkin/schema.json` 与
+1. 按 `docs/contracts/gherkin.md` 的 `gqt gherkin compile` 一节准备 `addons/gqt_gherkin/schema.json` 与
    `validator.gd`：schema 最小形如
    `{"schema":"gqt-gherkin-addon/1.0","requires_gqt":"v0.4.4","testing_api":"see1468-gherkin/2"}`；
    validator 必须 exit 0，且最后一份含 `supported_majors` 的合法 verdict 为

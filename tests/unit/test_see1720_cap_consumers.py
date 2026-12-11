@@ -99,7 +99,7 @@ def test_gherkin_sites_catch_gate_timeout():
 # ---- contract 词表同步 ----
 
 def test_contract_names_gate_wait_vocabulary():
-    text = (REPO / "docs/contract.md").read_text(encoding="utf-8")
+    text = (REPO / "docs/contracts/envelope.md").read_text(encoding="utf-8")
     assert "被等槽上限拦下的腿有可区分的具名原因" in text, (
         "contract 词表需写明等槽上限的具名原因（M-2 余量②）")
     assert "gate_wait_timeout" in text

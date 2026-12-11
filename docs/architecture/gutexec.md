@@ -1,0 +1,161 @@
+# GUT 执行层 `gutexec`（架构现状）
+
+> **源码边界**：`src/godot_qa_toolkit/gutexec/`
+> **关联契约**：[gut-and-doctor.md](../contracts/gut-and-doctor.md)（`gqt gut run`），[mutation-execution.md](../contracts/mutation-execution.md)（变异的执行机制），[envelope.md](../contracts/envelope.md)（等待上限与写入边界）
+> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
+> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+
+## 1. 职责边界
+
+- **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明。
+- **不负责**：变异体的生成、判定、击杀即停与路由语义（在 `mutation/`）；测量与建图编排（在 `measurement/`）；输出键的精确定义（归关联契约）。
+
+## 2. 结构与数据流
+
+```mermaid
+flowchart TB
+    CALLER["业务包与 gutrun.py"] --> LEGS["run_legs：统一入口"]
+    CALLER --> COLD["run_once：冷通道"]
+    LEGS --> SESSION["open_session：常驻会话"]
+    LEGS --> COLD
+    SESSION --> WORKER["resident：WorkerSession 与 ResidentSession"]
+    COLD --> ENGINE["engine：二进制解析、进程创建、并发闸、隔离环境"]
+    WORKER --> ENGINE
+    COLD --> FACE["cold：选面到 argv 的投影"]
+    WORKER --> FACE
+    COLD --> PARSE["parse：GUT 输出判定"]
+    WORKER --> PARSE
+    COLD --> WS["workspace：导入缓存判据"]
+    SESSION --> WS
+    ENGINE --> DIGEST["digest.py"]
+```
+
+读图：业务包不直接拉引擎，全部经三个入口之一；三个入口最终都落到 `engine.py` 的进程创建原语。选面投影与输出判定是冷、常驻两侧共用的两块；`workspace` 的槽克隆原语由调用方在建工作区时使用，本图只画入口对它的依赖。
+
+| 模块 | 承载 |
+|---|---|
+| `engine.py` | 二进制解析链、四个进程创建原语（`spawn_godot`、`run_godot`、`spawn_resident_worker`、`spawn_worker_engine`）、`GlobalGodotGate`、`isolated_godot_env`、临时文件登记表 |
+| `cold.py` | 选面到 argv 的投影、`run_once`、输出尾部组帧 |
+| `resident.py` 与 `_resident_std.py` | `WorkerSession`（spawn 一次、逐腿执行、致命即停）与标准会话形态 `ResidentSession` |
+| `workspace.py` 与 `_prewarm.py` | `create_slot`、导入缓存判据、`Workspace`、导入预热证明 |
+| `parse.py` | 拉起失败甄别、失败名与失败对解析、执行账、Run Summary 计数 |
+| `types.py` | `Selection`、`RunRequest`、`RunResult`、`LegSpec`、`RoutePolicy`、`EquivalenceGate`、`LegsResult` 与错误族 |
+| `face.py` | GUT 选面判据与脚本枚举（`gqt gut run` 的分片枚举单源） |
+| `host_gd.py` | 引擎侧宿主 GDScript 常量与宿主和 Python 之间的 marker 协议 |
+
+### 2.1 三个入口
+
+| 入口 | 做什么 | 约束 |
+|---|---|---|
+| `run_once(request)` | 冷通道：一次进程跑一批 GUT，结果是权威的 | 标准入口把腿超时映射为 `RunResult(status="timeout", rc=None)`，rc 为 0 且没有 GUT 测试流证据映射为 `not_run`；`raise_on_timeout=True` 时 `TimeoutExpired` 原样上抛 |
+| `open_session(workspace, …)` | 在槽工作区上开常驻会话，返回 `ResidentSession`（`run(request)`、`close()`，支持 `with`） | 只接受 `Workspace.slot`；带插桩钩子的请求拒绝常驻 |
+| `run_legs(workspace, selection, legs, policy, equivalence, …)` | 统一入口：逐腿路由、过等价门，被拒的腿回退冷通道；返回 `LegsResult`（`legs`、`transports`、`gate_events`） | 路由权威与等价门都经回调注入，本包没有路由语义 |
+
+`RunResult.status` 有七个取值：`passed`、`failed`、`timeout`、`launch_error`、`run_error`、`not_run`、`gate_wait_timeout`。`run_once` 另有一条原样参数通道：`raw_gut_args` 非 `None` 时 `selection` 不消费，GUT 参数按调用方给的次序原样透传，导入缓存与 GUT 入口脚本两项前置归调用方。
+
+一次 `gqt gut run` 的常驻分片：
+
+```mermaid
+sequenceDiagram
+    participant C as gutrun.py
+    participant G as run_legs
+    participant R as ResidentSession
+    participant E as engine
+    C->>G: run_legs（槽工作区、选面、分片腿）
+    loop 每条腿
+        G->>G: 路由判定（硬路由冷、路由权威、等价门）
+        G->>R: 首条常驻腿时开会话
+        R->>E: 占一个闸槽并拉起引擎
+        R-->>G: RunResult
+        G->>G: 等价门回执
+    end
+    G-->>C: LegsResult，自建会话在任何退出路径都关闭
+```
+
+### 2.2 选面投影
+
+`Selection(tests_glob, scripts, recurse)` 是冷 argv 与常驻请求的共同投影源。约定是两侧要么跑同一集合，要么冷通道具名拒绝（`ColdSelectionUnsupportedError`），拒绝发生在 argv 投影期，先于插桩钩子与引擎拉起。
+
+| 选面 | 冷通道 | 常驻通道 | 结果 |
+|---|---|---|---|
+| `tests_glob=None`，`recurse` 为 `None` 或 `True` | `-gdir=res://tests/ -ginclude_subdirs` | 递归 | 等价 |
+| `tests_glob=None`，`recurse=False` | 具名拒绝：审计面恒递归 | 非递归 | 冷通道拒绝 |
+| 目录，`recurse=None` | `-gdir=<dir>`，是否递归随项目 `.gutconfig.json` | 读同一份配置、同一条规则 | 等价 |
+| 目录，`recurse=True` | `-gdir=<dir> -ginclude_subdirs` | 递归 | 等价 |
+| 目录，`recurse=False` | 具名拒绝：GUT 没有强制关闭递归的旗标 | 非递归 | 冷通道拒绝 |
+| `tests_glob` 以 `.gd` 结尾 | `-gdir=res://tests/ -gselect=<词干> -ginclude_subdirs` | `add_script` 精确执行 | 等价 |
+| `scripts` 恰有一个 `.gd` | 同上，`tests_glob` 不消费 | `tests_scripts=[…]` | 等价 |
+| `scripts` 有多个，或唯一的脚本不是 `.gd` | 具名拒绝：多脚本精确面冷通道表达不了 | `tests_scripts=[…]` | 冷通道拒绝 |
+
+依据：`gutexec/cold.py::_cold_face_argv` 与 `gutexec/types.py` 的 `Selection` 注释。
+
+### 2.3 `run_legs` 的路由规则
+
+1. 带 `pre_run_scripts`、`extra_argv`、腿级 `env_extra` 或 `isolation` 的腿恒走冷通道。这些字段在冷腿上原样生效，不被静默丢弃。
+2. `RoutePolicy.allow_resident(spec)` 未注入或未放行即冷，缺省 fail-closed。
+3. `EquivalenceGate.before_resident` 返回原因串，本腿回退冷通道，原因进 `gate_events`；`after_leg` 的否证事件如实回传，处置归调用方。
+4. 缺省在首条常驻腿上惰性开会话，任何退出路径（含腿异常）都保证关闭。注入 `session` 时由调用方持有生命周期，它必须开在同一个 `Workspace` 上，否则抛 `WorkspaceMismatchError`。
+5. 冷腿的闸锚是 `workspace.gate_anchor`：显式 `gate_root`，否则真实仓根。
+
+### 2.4 隔离、并发闸与等待上限
+
+- **一次性隔离环境**：`isolated_godot_env()` 为每次拉起建一个 `gqt-godot-iso-<pid>-<token>` 根，设 `HOME`、`XDG_*`、`TMPDIR`，退出即销毁；进入时清扫 pid 已死的陈旧根。继承父环境时默认剥离 `GQT_GHERKIN_IR_OVERRIDE`。
+- **`isolation` 取值**：`None` 继承宿主环境；`"fresh"` 用一次性环境；其余取值抛 `UnknownIsolationModeError`，校验先于任何副作用。
+- **常驻会话的隔离**：每个会话有私有的 `user://` 目录。会话承载不了的字段具名拒绝，不静默降级：`isolation`、逐腿 `env_extra`、与会话不一致的 `timeout_s`、`gate_root`、`project_root`、非缺省宿主脚本、原样参数。
+- **并发闸**：`GlobalGodotGate` 在 `<root>/.qa-cache/gqt-godot-slots/` 上以 flock 占槽，容量由 `GQT_GLOBAL_GODOT_SLOTS` 调整，缺省 `max(2, cpu//2)`。`fcntl` 缺失或槽目录建不出、加锁失败时告警一次后放行。
+- **等待上限**：等槽上限缺省推导为 `max(60, 4 × 腿超时)` 秒，`GQT_GATE_WAIT_TIMEOUT_S` 显式覆盖；超限抛 `GateWaitTimeoutError`，冷通道转成 `RunResult(status="gate_wait_timeout", rc=None)`，不计通过。
+- **进程形态**：引擎子进程一律独立进程组，超时整组回收；POSIX 上设置父进程死亡信号，gqt 进程被杀时引擎随之消亡。
+
+### 2.5 影子槽与导入预热证明
+
+- **影子槽**：`create_slot` 以硬链接克隆项目树，`.godot` 整树实拷贝，排除 `.git` 与 `.qa-cache`；建槽前先写 `.qa-cache/.gitignore`。
+- **导入缓存判据**：`require_import_cache` 要求 `.godot` 下三个导入产物俱在才放行，缺 `project.godot` 的工程不设这道门。
+- **导入预热证明**：`prewarm_with_proof` 只在「项目输入摘要与 `.godot` 输出封印都和证书逐位一致」时跳过导入；否则先让旧证失效，连续导入两次且两次摘要相同才签发新证。`GQT_PREWARM_SENTINEL` 是始终导入的逃生门。`guard_baseline_root` 在基线启动前对执行根重算两个摘要并与证书比较，`reissue_after_drift` 用于漂移后的重签。
+
+## 3. 依赖与红线
+
+| 红线 | 允许依赖 | 严禁依赖 | 依据 |
+|---|---|---|---|
+| Godot 进程只由 `gutexec/engine.py` 创建 | 标准库 | 其它任何文件里的进程创建 | `tests/unit/lint_rules_see1658_s8.py`（S8），放行文件只有 `engine.py`，豁免清单为空 |
+| `gutexec` 不 import 业务包 | 标准库与 `digest` | `mutation`、`measurement`、`gherkin`、`coverage` | 未守卫；实测包内唯一的包内 import 是 `_prewarm.py` 到 `digest` |
+| 选面在冷、常驻两侧同集合或具名拒绝 | — | 静默跑成另一个集合 | `tests/unit/test_gutexec_selection_contract_see1679.py`（27 格逐格断言） |
+| 带插桩钩子的腿只走冷通道 | — | 给常驻补钩子通道或静默改道 | `tests/unit/test_gutexec_run_legs_see1679.py`、`tests/unit/test_gutexec_resident_session_see1679.py` |
+| 自建会话的任何退出路径都关闭 | — | 引擎泄漏到调用方之外 | `tests/unit/test_gutexec_run_legs_see1679.py` |
+
+## 4. 关键状态与副作用
+
+| 读写目标 | 操作 | 生命周期与清理 |
+|---|---|---|
+| `<root>/.qa-cache/gqt-godot-slots/slot_<i>.lock` | 占槽与释放 | 进程退出即释放，文件不删 |
+| `<root>/.qa-cache/.gitignore` | 建槽前写 | 不存在或内容不是 `*` 时覆写，写失败即失败 |
+| 影子槽树（`mutation-pool/slots/` 或系统临时目录） | 建、填充、删除 | 由 `mutation/shadowpool.py` 与 `gutrun.py` 管理，见 [artifacts-and-cache.md](artifacts-and-cache.md) |
+| `<root>/.qa-cache/gqt-prewarm/` | 写证书与锁 | 输入或输出漂移即失效重签 |
+| 一次性隔离根、进程私有 `user://` 目录 | 建、销毁 | 退出即销毁或由调用方删除，逐项见 [artifacts-and-cache.md](artifacts-and-cache.md) |
+| 进程内临时文件登记表 | 登记与删除 | 正常路径 `finally` 删除，`atexit` 兜底 |
+
+## 5. 消费方清单
+
+依据：AST import 扫描，2026-12-11，`9e01671`；「入口」列写该消费方实际用到的本包成员。
+
+| 消费方 | 用到的入口或原语 |
+|---|---|
+| `gutrun.py`（`gqt gut run`） | `run_legs`、`open_session`、`create_slot`、`face`、`engine` |
+| `mutation/runner.py`、`runhelp.py` | 冷腿外壳 `_run_gut_on_project` 调 `cold.run_once`，经 `RunRequest` 的接缝注入口传入补丁面；另用 `parse` 与 `types` |
+| `mutation/worker_channel.py` | 常驻通道：`engine`、`resident`；导入时向 `resident` 注册自己的接缝命名空间 |
+| `mutation/shadowpool.py`、`planning.py`、`executor.py` | `create_slot`、导入预热证明、`engine` 与 `parse` 的延迟导入 |
+| `mutation/shadow.py`、`directdrive.py`、`killbail.py` | 再导出 `workspace` 与 `host_gd` 的成员 |
+| `mutation/identity.py`、`plancheck.py`、`reporting.py` | `engine` 或 `parse`（部分延迟） |
+| `measurement/shadowio.py` | 建图原语 `_run_one_gut`：经 `RunRequest.raw_gut_args` 走原样参数通道 |
+| `measurement/` 的 `orchestrator`、`instrument`、`recipe`、`classify`、`increment`、`increment_runner` | `engine`（二进制配置与拉起）、`face`（选面判据）、`parse`（延迟） |
+| `gherkin/` 的 `addon`、`run`、`suite`、`mutate_runner` | `engine`（拉起、常驻引擎、隔离环境）与 `parse` |
+| `coverage/runner.py`、`coverage/mapping.py` | `engine`（二进制配置） |
+| `cli.py` | `engine`（延迟：二进制配置与启动校验） |
+| `projectroot.py`、`timing.py`、`fsprobe.py` | 延迟导入 `engine`；`projectroot.py` 另经 `mutation.shadow` 取导入缓存判据 |
+
+## 6. 已知限制
+
+- 「`gutexec` 不 import 业务包」没有测试守卫（未守卫）。
+- 冷通道的单脚本面按词干经 `-gselect` 过滤；工程内同名词干不唯一时可能选中多个物理脚本，`RunResult.executed_scripts` 能区分这种情况。
+- 冷通道的计数只认 GUT Run Summary 的 `Totals` 块；汇总块缺席时 `tests_ran`、`pass_count`、`fail_count` 为 `None`，不用文本猜数。
+- 常驻会话启动时创建的私有 `user://` 目录，在 `WorkerSession.close()` 里没有显式删除。这是读码结论，未实跑验证。
+- 零反向依赖有一处运行时形态：业务侧可以把自己的模块对象注册为常驻会话的接缝命名空间，`RunRequest` 也留有 `spawn`、`command`、`project_path`、`gate` 四个接缝注入口。它们由调用方推入，本包不回指业务包。

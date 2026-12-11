@@ -1,0 +1,128 @@
+# gqt 整体架构（架构现状）
+
+> **源码边界**：`src/godot_qa_toolkit/`
+> **关联契约**：[契约入口](../contract.md)；公共信封与边界见 [envelope.md](../contracts/envelope.md)
+> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；其余决策记录见[文档索引](../README.md)
+> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+
+## 1. 职责边界
+
+- **负责**：把 Gherkin 验收、GUT 执行、覆盖与复杂度测量、CRAP 风险、变异测试和安装自检收敛到同一套 CLI、同一个 JSON 信封和同一组退出码；给出一眼可见的分层与数据流向。
+- **不负责**：旗标、JSON 字段与退出码的精确定义（归[契约](../contract.md)）；模块级依赖矩阵与红线（归 [module-map.md](module-map.md)）；制品读写权（归 [artifacts-and-cache.md](artifacts-and-cache.md)）；执行层接口（归 [gutexec.md](gutexec.md)）；变异流水线内部（归 [mutation-pipeline.md](mutation-pipeline.md)）。
+
+## 2. 结构与数据流
+
+```mermaid
+flowchart TB
+    subgraph L0["入口层"]
+        CLI["cli.py：一级入口注册与处理器"]
+        GUTRUN["gutrun.py：gut run 处理器"]
+        DOCTOR["doctor.py：doctor 处理器"]
+    end
+    subgraph L1["业务域"]
+        GHERKIN["gherkin/"]
+        MUTATION["mutation/"]
+        MEASUREMENT["measurement/"]
+        COVERAGE["coverage/"]
+        RISK["risk/"]
+        STATIC["complexity/ · registry/ · arch/"]
+    end
+    subgraph L2["共享执行引擎"]
+        GUTEXEC["gutexec/：唯一创建 Godot 进程的包"]
+    end
+    subgraph L3["中立叶模块：零内部依赖"]
+        LEAF["digest.py · fileops.py · gd_ast_utils.py · scanwalk.py · source_io.py"]
+    end
+    CLI --> GUTRUN
+    CLI --> DOCTOR
+    CLI --> GHERKIN
+    CLI --> MUTATION
+    CLI --> MEASUREMENT
+    CLI --> COVERAGE
+    CLI --> RISK
+    CLI --> STATIC
+    CLI -.-> GUTEXEC
+    GUTRUN --> GUTEXEC
+    GHERKIN --> GUTEXEC
+    MUTATION --> GUTEXEC
+    MEASUREMENT --> GUTEXEC
+    COVERAGE --> GUTEXEC
+    MEASUREMENT --> GHERKIN
+    MEASUREMENT --> COVERAGE
+    RISK --> MEASUREMENT
+    COVERAGE --> MUTATION
+    GUTEXEC --> LEAF
+    MUTATION --> LEAF
+    MEASUREMENT --> LEAF
+```
+
+读图：入口层只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（`cli.py` 对 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。
+
+### 2.1 一级入口到源码包
+
+| 入口 | 处理器 | 实现落点 |
+|---|---|---|
+| `gqt gherkin compile`、`run`、`mutate` | `cli.cmd_gherkin` | `gherkin/`：`addon`、`compile`、`suite`、`run`、`mutate_runner` |
+| `gqt mutation` | `cli.cmd_mutation` | `mutation/`：`executor`、`runner`、`planning`、`truth_select`、`map_contract`、`verdict_source` |
+| `gqt measure suite` | `cli.cmd_measure_suite` | `measurement/recipe.py` |
+| `gqt measure scope` | `cli.cmd_measure_scope` | `measurement/classify.py` |
+| `gqt measure run` | `cli.cmd_measure_run` | `measurement/orchestrator.py`，配 `arms`、`increment`、`attribution` |
+| `gqt measure diagnose` | `cli.cmd_measure_diagnose` | `measurement/diagnose.py` |
+| `gqt measure map-update` | `cli.cmd_measure_map_update` | `mutation/map_contract.py` |
+| `gqt measure coverage` | `cli.cmd_measure_coverage` | `coverage/runner.py`，投影经 `mutation/coverlink.py` |
+| `gqt measure complexity` | `cli.cmd_measure_complexity` | `complexity/gate.py` |
+| `gqt measure arch` | `cli.cmd_measure_arch` | `arch/gate.py` |
+| `gqt measure parity` | `cli.cmd_measure_parity` | `complexity/parity.py`，快照经 `registry/snapshot.py` |
+| `gqt measure registry-diff` | `cli.cmd_measure_registry_diff` | `registry/snapshot.py` |
+| `gqt measure risk` | `cli.cmd_measure_risk` | `risk/shadow.py` |
+| `gqt gut run` | `gutrun.cmd_gut_run` | `gutrun.py`，执行经 `gutexec/` |
+| `gqt doctor` | `doctor.cmd_doctor` | `doctor.py` |
+
+依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 内的延迟 import（实测，`9e01671`）。
+
+### 2.2 归属地图连接的主数据流
+
+归属地图（`.qa-cache/attribution-map.json`）是测量、变异与风险三个域的连接点：测量负责建图，其余域只读。
+
+```mermaid
+flowchart LR
+    BUILD["measurement：双臂插桩建图与增量续新"] --> MAP[(".qa-cache/attribution-map.json")]
+    MAP --> REFRESH["mutation/map_contract：status 与 refresh"]
+    REFRESH --> SELECT["mutation 选面：按位点行取测试集"]
+    REFRESH --> BASE["mutation 判定基线：逐测试 verdict 表"]
+    REFRESH --> PREFILTER["mutation coverage 前置过滤"]
+    REFRESH --> COVPROJ["coverage 投影：measure coverage"]
+    REFRESH --> RISKIN["risk：CRAP 的覆盖输入"]
+```
+
+读图：建图由 `measurement` 完成，写入经 `mutation/map_contract.py` 的 `refresh` 串行化；四个消费面都从契约模块的只读视图取数，不自行解析地图 JSON。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
+
+## 3. 依赖与红线
+
+全局只有三条，展开与逐条依据见 [module-map.md](module-map.md) 第 2 节。
+
+| 红线 | 守卫它的测试 | 依据 |
+|---|---|---|
+| Godot 进程只由 `gutexec/engine.py` 创建 | `tests/unit/lint_rules_see1658_s8.py`（S8） | `S8_ALLOWED_FILE`；豁免清单为空 |
+| `gutexec` 不 import 任何业务包 | 未守卫 | AST import 扫描，2026-12-11，`9e01671` |
+| 中立叶模块不依赖包内任何其它模块 | 未守卫 | AST import 扫描，2026-12-11，`9e01671` |
+
+## 4. 关键状态与副作用
+
+gqt 在被测项目里只写 `.qa-cache/` 与少数几个具名位置，真实源码树在变异与测量期间不落任何改动。全部读写目标、生命周期与清理方式登记在 [artifacts-and-cache.md](artifacts-and-cache.md)，对消费方的承诺写在[契约入口](../contract.md)的写入边界一节。
+
+## 5. 设计原则
+
+- **结论机器可判**：工具内不做启发式打分，每个判定都能由输入复现。
+- **一个 JSON 契约**：每条命令在 stdout 输出恰好一个 JSON，退出码只有 `0`、`1`、`2` 三种含义。
+- **未测量即失败**：不可转换、未扫描、被静默跳过的目标按失败处理。
+- **诚实降级**：缓存、锁与续跑存储失效时，降级成显式披露的行为，不给错误答案。
+- **有界发现**：显式 `--project-root` 优先；缺省时向上找最近的 `project.godot`，找不到就具名失败，不猜目录布局。
+- **具名失败优于静默兜底**：降级、回退、跳过都带具名原因；证明不了的不判为通过。
+- **加速不得产生假绿**：复用只加速已证明的结论，未证明的存活结论不进缓存。
+- **信息不披露，优化不合法**：每一次跳过、截断、换面都留下机器可查的痕迹。
+
+## 6. 已知限制
+
+- `cli.py` 对重依赖的延迟导入、`gutexec` 的零反向依赖、中立叶模块的零依赖，这三条都只靠约定维持，没有测试守卫（见 [module-map.md](module-map.md)）。
+- 业务域之间存在横向依赖，`measurement` 与 `mutation` 互相依赖；它们靠函数内延迟 import 避免加载期循环。

@@ -1,0 +1,111 @@
+# mutation — sharding, parallelism and opt-in acceleration
+
+## When to use
+
+Read this to know how one file is sliced across the worker pool, what the
+disclosed `jobs` / `chunk_slices` / `jobs_limit_reason` values mean, and which
+opt-in switches change scheduling.
+
+## Prerequisites
+
+Same as the main volume: [mutation.md](mutation.md) "Prerequisites".
+
+## Typical examples
+
+```bash
+# Parallelism (default jobs = max(2, cpu//2)); force serial with --jobs 1
+gqt mutation <file> --project-root . --jobs 8
+```
+
+## Intra-file sharding: support matrix
+
+Sharding inside one file is built in and on by default. What gets sliced —
+and what actually runs in parallel — depends on the selection, the target's
+execution scheme and the serial gates:
+
+| Form | How one file is divided | Runs in parallel? | Disclosed as |
+|---|---|---|---|
+| Default `line` selection, `cold-shadow/1` target | signature groups by line-test-set; each group with more than one site is split by mutant into `min(effective jobs, sites in group)` balanced slices | yes — `jobs = min(requested jobs, total slices)` | `chunk_slices` = total slices, `jobs`; `jobs_limit_reason` = `selection_groups` / `mutation_sites` when units < requested |
+| Default `line` selection, `worker-reset/1` target | one chunk per signature group (the resident session schedules its own legs; no in-group split) | yes, up to the group count | `chunk_slices` = group count, `jobs`; `jobs_limit_reason=selection_groups` when groups < requested |
+| `--select fn` | one chunk per enclosing-function group (no in-group split) | yes, up to the function-group count | `jobs`; `jobs_limit_reason=selection_groups` when groups < requested |
+| Explicit `--tests`, `--select file`, `--select full` | no signature groups: the file's retry sites are split in order into contiguous chunks of `ceil(sites / min(jobs, sites))` sites each (a trailing empty chunk is dropped) | yes, on the parallel path | `jobs`; no `chunk_slices` |
+| Calipers `--lines` / `--mutation` / `<file>.gd#<lines>` | never split: one serial task that ignores `--jobs` | no | `jobs=1`; `jobs_limit_reason=caliper_serial` when `--jobs > 1` was explicit |
+| `--jobs 1` | never split: the explicit serial path | no | `jobs=1`, no reason key |
+| Serial fallback gate (single file on the `file` / `full` selection, site total capped at the budget ≤ effective jobs) | never split: the serial path is chosen before any GUT | no | `jobs_limit_reason=serial_fallback` when `--jobs > 1` was explicit |
+| Cost prior prefers serial (single file on the `file` / `full` selection, fewer jobs than sites but at most 8 sites, a prior on record) | never split | no | `jobs_limit_reason=cost_prior` when `--jobs > 1` was explicit |
+| Baseline snapshot unavailable | the whole file falls back to one serial task | no | stderr `mutation: baseline snapshot failed for <file>: … — this file falls back to serial single-worker execution (continuing)` |
+| Multi-file run | each file by the row above | envelope `jobs = min(requested jobs, total chunks)` | per-file summary as above |
+
+An explicit `--jobs` above the effective concurrency adds `requested_jobs` and
+a `jobs_limit_reason` (see the concurrency bullet in
+[mutation-selection.md](mutation-selection.md)).
+There is no built-in ETA and no per-file progress estimate: a large file is slow because a serial form is multiplied by the per-leg
+cost, not because sharding is missing. Per-mutant progress is still visible on
+stderr (`[done/total] verdict L<line> <id> <elapsed>s`) and under
+`.qa-cache/gqt-mutation-progress/`.
+
+## Opt-in acceleration and host waits
+
+- History-killer ordering is **OFF by default**. Set
+  `GQT_MUTATION_TEST_ORDER=history` to order scripts by historical kill counts;
+  ties and missing history retain deterministic original order. The kill-bail
+  chunk remains **C=32** by default (`GQT_MUTATION_BAIL_CHUNK` overrides).
+  Interleaved measurements found no stable over-noise ordering gain; enabling it
+  may change the first killer, not the stable-id verdict.
+- Equivalent-mutant pruning is also **OFF by default**. Set
+  `GQT_MUTATION_EQUIV_PRUNE=1` to prune only the three constructively proven
+  forms: integer-literal `n+0` (`+→−`), `n−0` (`−→+`), and identical ternary
+  arms. Dynamic/non-literal/asymmetric forms are retained. Pruning happens
+  after stable-id assignment, so retained ids do not shift.
+- Direct-drive and worker `end_run` waits use signals plus a one-shot timeout,
+  with deferred coroutine resumption. On the script-list face (materialized
+  selection dirs / single scripts, kill-bail active) both hosts bound the
+  `end_run` wait with `host_wait_ms`: 120s by default, overridden by
+  `GQT_MUTATION_HOST_WAIT_MS`.
+  The worker's directory-face cap (`--select full`, an explicit
+  `--tests <dir>`, and any other leg sent without a script list) is derived
+  from the session leg timeout (`max(60, adaptive_timeout_s)`) as
+  `leg timeout − max(5s, 10% of it)` and sent to the host as `dir_wait_ms`:
+  540s at the default `--timeout 600`, 54s at `--timeout 60`. The host cap
+  sits strictly inside
+  the Python leg deadline, so an over-cap leg is reported by the host as a
+  named `timeout` instead of being taken by the session-fatal response
+  timeout (see [mutation-failures.md](mutation-failures.md)). Main-loop
+  guards use one 100ms timeout. The worker's 10ms req/STOP filesystem
+  rendezvous is the one host poll; it has no one-shot filesystem event API.
+
+## Output & exit codes
+
+`jobs`, `chunk_slices`, `requested_jobs`, `jobs_limit_reason`,
+`operator_type_filter` and `equivalent_pruned` are listed in
+[mutation-output.md](mutation-output.md).
+
+## Failure semantics
+
+The worker directory-face host cap and the engine slot wait cap are listed in
+[mutation-failures.md](mutation-failures.md) "Failure semantics".
+
+## Boundaries
+
+- Cross-process slot gate: mutation's GUT legs
+  (baseline, per-mutant cold legs, and every resident-worker leg) and
+  coverage take a flock slot from `.qa-cache/gqt-godot-slots/` under their
+  anchor root. Capacity is `GQT_GLOBAL_GODOT_SLOTS` (default `max(2, cpu//2)`),
+  and waiting for a slot is not counted against `--timeout`. The resident
+  worker session holds a slot only while a leg runs — spawn and boot included
+  — and yields it when idle; before releasing it stops that leg's engine, so a
+  timed-out or failed leg never keeps an engine running outside the gate.
+  Cold mutant legs, canary cold legs and cold reruns anchor on the real
+  project root, as does the worker session, so two gqt processes working on
+  the same project share one capacity. One session holds at most one slot.
+- `.qa-cache/` is self-ignored for git (the tool writes `.qa-cache/.gitignore`
+  as `*` before any slot is created), but it still sits inside the project
+  tree: `.qa-cache/mutation-pool/slots/` holds shadow-slot copies of the
+  project's `.gd` files. Prune `.qa-cache` from `find` / `grep` / gdlint file
+  sets or those copies get linted and searched too. The pool stays in the
+  project tree by design.
+
+## Command reference
+
+`--jobs`, `--no-kill-bail`, `--worker-channel` and `--timeout` are listed in
+[mutation.md](mutation.md) "Command reference".

@@ -23,8 +23,8 @@
 | 要做什么 | 先读 |
 |---|---|
 | 写或改任何文档 | `docs/doc-maintenance.md`（拆解、耦合、自检、交付）；类别规范在 `docs/doc-specs/` |
-| 改旗标、JSON 字段、退出码、写入边界 | `docs/contract.md` 与对应的 `docs/runbook/` 分册，同一提交更新 |
-| 改跨模块依赖、缓存读写、执行层 | `docs/mutation-architecture.md` 与 `docs/contract.md` 的边界章节 |
+| 改旗标、JSON 字段、退出码、写入边界 | `docs/contracts/` 对应域的分册（入口 `docs/contract.md`）与对应的 `docs/runbook/` 分册，同一提交更新 |
+| 改跨模块依赖、缓存读写、执行层 | `docs/architecture/` 的 `module-map.md`、`artifacts-and-cache.md`、`gutexec.md` |
 | 做重大取舍或推翻旧设计 | 新增 `docs/adr/NNNN-*.md`，现状文档只留链接 |
 
 - 现状类文档只写当前态；文档与代码不一致时以代码为准并回改文档。

@@ -180,8 +180,10 @@ class WorkerLegResult:
     # 自己的取面，本字段零影响。
     gut_diagnostics: "list[dict]" = field(default_factory=list)
     # §SPEC-018（工作项 J）：本腿的 GUT error tracker 记录（测试名/类型/
-    # 消息/位置/handled 全量；判定侧归一化差集用，不看 handled）。
-    gut_errors: "list[dict]" = field(default_factory=list)
+    # 消息/位置/handled 全量；判定侧归一化差集用，不看 handled）。None =
+    # 响应未带 `gut_errors` 键（不可得——parity 基线按退回披露，不折成
+    # 空集；J-R15 三态）。
+    gut_errors: "list[dict] | None" = None
 
 
 @dataclass
@@ -585,9 +587,10 @@ class WorkerSession:
             allow_info=_dict_or_none(resp, "allow"),
             scripts_dropped=_str_list(resp, "scripts_dropped"),
             # §SPEC-018（工作项 J）：腿响应的报错记录读回（宿主
-            # `resp["gut_errors"]`）——判定侧归一化差集用；宿主未回传
-            # （旧响应）= 空列表（§SPEC-002 的赋值点，字段此前恒空）。
-            gut_errors=list(resp.get("gut_errors") or []),
+            # `resp["gut_errors"]`）——判定侧归一化差集用；键缺席 =
+            # None（不可得，J-R15 三态，不折成空集）。
+            gut_errors=(list(resp["gut_errors"])
+                        if resp.get("gut_errors") is not None else None),
         )
         r.target_compile_invalid = self._target_compile_invalid(leg, r.reload)
         r.failing_tests = self._leg_failing_names(leg)

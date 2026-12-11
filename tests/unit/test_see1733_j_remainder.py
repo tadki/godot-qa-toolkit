@@ -122,9 +122,15 @@ class TestWorkerChannelAssignment:
         assert leg.gut_errors == [dict(REC)], \
             "§SPEC-002 根因收口：响应的 gut_errors 必须赋进腿结果"
 
-    def test_leg_result_defaults_to_empty_without_key(self, tmp_path):
+    def test_leg_result_three_states_for_response_key(self, tmp_path):
+        """J-R15 三态：响应无 `gut_errors` 键 = None（不可得，parity 基线
+        按退回披露，不折成空集）；键在场 = 记录列表（零记录 = [] 已知
+        空集）。"""
         leg = self._interpret({"hash_ok": True, "gut_ran": True}, tmp_path)
-        assert leg.gut_errors == [], "旧宿主响应无键 = 空列表（判定侧按退回走）"
+        assert leg.gut_errors is None, "响应无键 = 不可得"
+        leg2 = self._interpret({"hash_ok": True, "gut_ran": True,
+                                "gut_errors": []}, tmp_path)
+        assert leg2.gut_errors == [], "键在场的零记录 = 已知空集"
 
     def test_worker_leg_error_diff_kill_uses_leg_records(self, tmp_path,
                                                          monkeypatch):
@@ -236,9 +242,30 @@ class TestIncrementMergeRerunFace:
         assert out["res://tests/b.gd::test_keep"] == ["keep-key"]
 
     def test_not_rerun_kept_and_dropped_cleared(self):
-        out = merge_gut_error_map(dict(self.OLD), None,
+        # J-R14 分态后 fresh=None + rerun 非空 = 不可得；本用例钉「未重跑
+        # 保留 + 被删清掉」改用已知空集（语义钉点不变）。
+        out = merge_gut_error_map(dict(self.OLD), [],
                                   dropped_scripts={"res://tests/gone.gd"},
                                   rerun_scripts={"res://tests/other.gd"})
+        assert out == dict(self.OLD)
+
+    def test_unreadable_fresh_surface_is_unavailable_not_clean(self):
+        """J-R14：fresh=None（本腿报错面不可得——sink 缺席或解析不出）且
+        确实重跑了测试 = 面残缺，不得当成「跑干净」清掉旧条目，按不可得
+        处理（缺掉的预期报错在变异体下出现会被当成新报错假击杀）。同条件
+        下 fresh=[]（sink 在场、零记录 = 已知空集）的既有断言不变。"""
+        out = merge_gut_error_map(dict(self.OLD), None,
+                                  rerun_scripts={"res://tests/a.gd"})
+        assert out is None, \
+            f"面不可得必须按不可得退回，不得清成「跑干净」：{out}"
+        out2 = merge_gut_error_map(dict(self.OLD), [],
+                                   rerun_scripts={"res://tests/a.gd"})
+        assert out2 == {"res://tests/b.gd::test_keep": ["keep-key"]}
+
+    def test_fresh_none_without_rerun_keeps_old_face(self):
+        """J-R14 边界：fresh=None 但本轮没有重跑面（rerun_scripts 空）——
+        旧面未被本轮续新触碰，原样保留仍是合法基线。"""
+        out = merge_gut_error_map(dict(self.OLD), None)
         assert out == dict(self.OLD)
 
     def test_old_surface_missing_is_unavailable_even_with_fresh(self):

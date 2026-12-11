@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "0192846",
+  "gqt_commit": "140fb26",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -123,8 +123,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 641,
-     "reload_ms": 201
+     "gut_ms": 743,
+     "reload_ms": 278
     },
     "bail_info": {
      "bail": false,
@@ -159,7 +159,7 @@
     "tests_glob": "res://.gqt-attr-select/fe6e713f9358/"
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\nGQT_SKIP_RED marked=1 requested=1 names=test_red_always.gd::test_red_always\n\u001b[4m\n\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m* test_pos\n\u001b[32m    [Passed]:  \u001b[0m[1] expected to equal [1]:  \n* test_neg\n\u001b[32m    [Passed]:  \u001b[0m[-1] expected to equal [-1]:  \n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\nTotals\n------\nScripts               2\nTests                 3\nPassing Tests         2\nFailing Tests         1\nAsserts             2/3\nTime {T}s\n\n\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\nGQT_KILL_BAIL scripts=2/2 new_fail=test_zero\nGQT_DIRECT_SCRIPTS=2/2 bail=true\nGQT_GUT_ERRORS []\nGQT_GUTTIMING gut_ms=420\n\n--- gqt: stderr ---\n"
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\nGQT_SKIP_RED marked=1 requested=1 names=test_red_always.gd::test_red_always\n\u001b[4m\n\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m* test_pos\n\u001b[32m    [Passed]:  \u001b[0m[1] expected to equal [1]:  \n* test_neg\n\u001b[32m    [Passed]:  \u001b[0m[-1] expected to equal [-1]:  \n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\nTotals\n------\nScripts               2\nTests                 3\nPassing Tests         2\nFailing Tests         1\nAsserts             2/3\nTime {T}s\n\n\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\nGQT_KILL_BAIL scripts=2/2 new_fail=test_zero\nGQT_DIRECT_SCRIPTS=2/2 bail=true\nGQT_GUT_ERRORS []\nGQT_GUTTIMING gut_ms={GUT-MS}\n\n--- gqt: stderr ---\n"
   },
   {
    "site": "worker_leg",
@@ -244,8 +244,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -365,8 +365,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 488,
-     "reload_ms": 5
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -495,8 +495,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 5
+     "gut_ms": 495,
+     "reload_ms": 6
     },
     "bail_info": {
      "bail": true,
@@ -599,7 +599,7 @@
     ],
     "timings": {
      "gut_ms": 493,
-     "reload_ms": 4
+     "reload_ms": 6
     },
     "bail_info": {
      "bail": false,
@@ -710,8 +710,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 4
+     "gut_ms": 494,
+     "reload_ms": 5
     },
     "bail_info": {
      "bail": true,
@@ -822,8 +822,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 495,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -934,7 +934,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 499,
      "reload_ms": 4
     },
     "bail_info": {
@@ -1046,8 +1046,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 3
+     "gut_ms": 485,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -1167,7 +1167,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
+     "gut_ms": 496,
      "reload_ms": 3
     },
     "bail_info": {
@@ -1288,8 +1288,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 4
+     "gut_ms": 502,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -1400,7 +1400,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
+     "gut_ms": 488,
      "reload_ms": 4
     },
     "bail_info": {
@@ -1503,8 +1503,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 4
+     "gut_ms": 492,
+     "reload_ms": 5
     },
     "bail_info": {
      "bail": false,
@@ -1615,8 +1615,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": {
      "bail": true,
@@ -1727,8 +1727,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 494,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -1830,8 +1830,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 698,
-     "reload_ms": 247
+     "gut_ms": 747,
+     "reload_ms": 254
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1936,8 +1936,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 4
+     "gut_ms": 495,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2044,8 +2044,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 3
+     "gut_ms": 496,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2161,8 +2161,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 6
+     "gut_ms": 495,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2249,8 +2249,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 3
+     "gut_ms": 492,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2348,8 +2348,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 495,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2447,8 +2447,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 506,
-     "reload_ms": 2
+     "gut_ms": 489,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2546,8 +2546,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 486,
-     "reload_ms": 6
+     "gut_ms": 495,
+     "reload_ms": 8
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2645,8 +2645,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 4
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2753,8 +2753,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 4
+     "gut_ms": 483,
+     "reload_ms": 8
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2862,7 +2862,7 @@
     ],
     "timings": {
      "gut_ms": 491,
-     "reload_ms": 5
+     "reload_ms": 8
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2960,8 +2960,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 4
+     "gut_ms": 493,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3048,8 +3048,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 5
+     "gut_ms": 490,
+     "reload_ms": 9
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3147,8 +3147,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 4
+     "gut_ms": 489,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3246,8 +3246,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 3
+     "gut_ms": 501,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3334,8 +3334,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 4
+     "gut_ms": 492,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3510,8 +3510,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 5
+     "gut_ms": 496,
+     "reload_ms": 8
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3598,8 +3598,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
-     "reload_ms": 5
+     "gut_ms": 497,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3686,7 +3686,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
+     "gut_ms": 493,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -3728,5 +3728,5 @@
   "line_err_mismatch": false,
   "full_err_mismatch": false
  },
- "semantic_digest": "31df477df82966f6cab4d518618f51cbefb70c0f6821ff9efb3fdc7373a26f44"
+ "semantic_digest": "22047361b42a102efc531241df2a822411537ced1841802d3dab1418b8a7d1b0"
 }

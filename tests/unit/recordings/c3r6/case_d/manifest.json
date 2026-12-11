@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "0192846",
+  "gqt_commit": "140fb26",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -72,7 +72,7 @@
    "payload": {
     "__pairs__": [
      [
-      3073809,
+      3277590,
       {
        "seen": {
         "__set__": [
@@ -130,7 +130,7 @@
     {
      "__pairs__": [
       [
-       3073809,
+       3277590,
        {
         "__pairs__": [
          [
@@ -149,7 +149,7 @@
     {
      "__pairs__": [
       [
-       3073809,
+       3277590,
        {
         "__pairs__": [
          [
@@ -264,8 +264,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 737,
-     "reload_ms": 246
+     "gut_ms": 692,
+     "reload_ms": 220
     },
     "bail_info": null,
     "skip_red_info": {
@@ -373,8 +373,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 4
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -485,8 +485,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 4
+     "gut_ms": 496,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -606,7 +606,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
+     "gut_ms": 496,
      "reload_ms": 5
     },
     "bail_info": null,
@@ -698,7 +698,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
+     "gut_ms": 497,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -801,8 +801,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 6
+     "gut_ms": 497,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -904,8 +904,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1007,7 +1007,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
+     "gut_ms": 497,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1110,8 +1110,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 3
+     "gut_ms": 504,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1222,8 +1222,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 4
+     "gut_ms": 490,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1334,8 +1334,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 3
+     "gut_ms": 494,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1437,8 +1437,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 498,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1529,8 +1529,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 495,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1632,8 +1632,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 3
+     "gut_ms": 494,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1735,8 +1735,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 7
+     "gut_ms": 499,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1827,7 +1827,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 497,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -1930,8 +1930,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 4
+     "gut_ms": 490,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2136,7 +2136,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
+     "gut_ms": 495,
      "reload_ms": 5
     },
     "bail_info": null,
@@ -2228,8 +2228,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
+     "gut_ms": 491,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2303,7 +2303,7 @@
    "payload": {
     "__pairs__": [
      [
-      3079288,
+      3283075,
       {
        "seen": {
         "__set__": [
@@ -2426,7 +2426,7 @@
     {
      "__pairs__": [
       [
-       3079288,
+       3283075,
        {
         "__pairs__": [
          [
@@ -2473,7 +2473,7 @@
     {
      "__pairs__": [
       [
-       3079288,
+       3283075,
        {
         "__pairs__": [
          [
@@ -2593,8 +2593,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 644,
-     "reload_ms": 239
+     "gut_ms": 694,
+     "reload_ms": 274
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2702,8 +2702,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 6
+     "gut_ms": 487,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2814,8 +2814,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 488,
-     "reload_ms": 8
+     "gut_ms": 497,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2935,8 +2935,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 4
+     "gut_ms": 493,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3027,8 +3027,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 488,
-     "reload_ms": 6
+     "gut_ms": 491,
+     "reload_ms": 9
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3130,8 +3130,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
-     "reload_ms": 4
+     "gut_ms": 486,
+     "reload_ms": 9
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3233,8 +3233,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 486,
-     "reload_ms": 6
+     "gut_ms": 500,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3336,8 +3336,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 4
+     "gut_ms": 494,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3439,7 +3439,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
+     "gut_ms": 496,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -3551,7 +3551,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
+     "gut_ms": 494,
      "reload_ms": 5
     },
     "bail_info": null,
@@ -3663,8 +3663,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 7
+     "gut_ms": 490,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3766,8 +3766,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
-     "reload_ms": 6
+     "gut_ms": 499,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3858,8 +3858,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 4
+     "gut_ms": 496,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3961,7 +3961,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
+     "gut_ms": 493,
      "reload_ms": 7
     },
     "bail_info": null,
@@ -4064,8 +4064,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4156,8 +4156,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 5
+     "gut_ms": 491,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4259,8 +4259,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 4
+     "gut_ms": 495,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4363,7 +4363,7 @@
     ],
     "timings": {
      "gut_ms": 496,
-     "reload_ms": 6
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4466,7 +4466,7 @@
     ],
     "timings": {
      "gut_ms": 498,
-     "reload_ms": 4
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4557,8 +4557,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 487,
-     "reload_ms": 5
+     "gut_ms": 493,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {

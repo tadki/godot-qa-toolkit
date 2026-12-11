@@ -118,13 +118,21 @@ def _run_mutation(root: Path, extra: list[str], monkeypatch,
     for key, value in (extra_env or {}).items():
         monkeypatch.setenv(key, value)
     from godot_qa_toolkit.cli import main
+    from tests.support.r6_replay_flow import (
+        RegisteredGlobalsEnv, _registered_globals_raw)
 
+    # G5 协议：产品 mutation 运行会重绑登记全局
+    # `_FACE_SCRIPT_BY_BASENAME`（`_core_setup` 的基点既有行为）——
+    # 协议窗结束前按进窗基线还原，探针的 before/after 口径闭合。
+    baseline = _registered_globals_raw()
     buf = io.StringIO()
     err = io.StringIO()
     t0 = time.monotonic()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
-        rc = main(["mutation", "src/pricing.gd", "--project-root", str(root),
-                   "--timeout", "120", *extra])
+    with RegisteredGlobalsEnv(baseline):
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            rc = main(["mutation", "src/pricing.gd",
+                       "--project-root", str(root),
+                       "--timeout", "120", *extra])
     seconds = round(time.monotonic() - t0, 1)
     return rc, json.loads(buf.getvalue()), err.getvalue(), seconds
 

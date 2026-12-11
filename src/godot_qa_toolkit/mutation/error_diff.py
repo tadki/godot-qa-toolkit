@@ -109,12 +109,20 @@ def merge_gut_error_map(old_map: "dict[str, list[str]] | None",
     没重跑的保留、被删/被丢的测试清掉（与 test_verdicts 合并同口径）。
 
     old_map：图里已有的 {身份: [归一化键]}；fresh_records：本次续新读的
-    记录（None/[] = 本腿没有可读报错记录）；rerun_scripts：本轮真正跑完
-    的重跑脚本——其中没在 fresh 记录里出现的测试 = 跑干净了，其预期报错
-    换新为空（否则旧条目残留会把真击杀当成「基线已有」漏杀）。None →
-    不可得（调用方按判据 (c) 退回披露，不默认空）：旧图无报错面时续新
-    只重跑部分测试、合并出的面残缺，不当基线。"""
+    记录（None = 本腿报错面**不可得**——sink 缺席/解析不出；[] = 已知
+    空集）；rerun_scripts：本轮真正跑完的重跑脚本——其中没在 fresh 记录
+    里出现的测试 = 跑干净了，其预期报错换新为空（否则旧条目残留会把真
+    击杀当成「基线已有」漏杀）。None → 不可得（调用方按判据 (c) 退回披
+    露，不默认空）：旧图无报错面时续新只重跑部分测试、合并出的面残缺，
+    不当基线；fresh=None 且确实重跑了测试时同样面残缺 → 不可得（J-R14，
+    不清旧条目假装跑干净）。"""
     if old_map is None:
+        return None
+    # J-R14：本腿报错面不可得（fresh_records=None——sink 缺席或解析不出）
+    # 且确实重跑了测试 = 面残缺，按不可得处理（不得清掉旧条目假装「跑
+    # 干净」：缺掉的预期报错在变异体下出现会被当成新报错假击杀）；本轮
+    # 没有重跑面（rerun_scripts 空）时旧面未被触碰，原样保留仍合法。
+    if fresh_records is None and rerun_scripts:
         return None
     merged = _drop_dead_tests(dict(old_map), dropped_scripts,
                               removed_scripts)

@@ -53,7 +53,6 @@ RETIRED_PATTERNS = {
 # 具名豁免——扫描器文本必然包含被扫字样，属定义而非残留。
 ALLOWLIST = {
     "flag_resume": [
-        ("docs/contract.md", "历史台账/退役声明（A13 --resume retired 标注）"),
         ("docs/runbook/mutation.md", "退役标注行（retired SEE-1594 A13）"),
         ("src/godot_qa_toolkit/mutation/diffengine.py",
          "历史台账注释（v1 --resume 既有语义溯源）"),
@@ -67,7 +66,6 @@ ALLOWLIST = {
          "历史台账注释（差分默认开启语义描述）"),
     ],
     "flag_reuse_coverage": [
-        ("docs/contract.md", "历史台账/退役声明（A13 retired 标注）"),
         ("docs/runbook/mutation.md", "退役标注行（retired SEE-1594 A13）"),
         ("src/godot_qa_toolkit/cli.py",
          "A13 退役说明 docstring（_reuse_coverage_flag 契约描述）"),
@@ -119,7 +117,6 @@ ALLOWLIST = {
          "扫描器自身的 pattern 定义与最小测试"),
     ],
     "disclose_v1_superseded": [
-        ("docs/contract.md", "历史台账（A14 退役声明：该披露面已删除）"),
         ("tests/unit/test_see1594_semantic_retirement.py",
          "退役防复发 pin"),
         ("tests/integration/check_see1594_governance.py",
@@ -153,8 +150,6 @@ ALLOWLIST = {
     "sink_recovery_source": [
         ("src/godot_qa_toolkit/coverage/runner.py",
          "sink-recovery 已退役声明注释（非覆盖来源）"),
-        ("docs/contract.md",
-         "历史台账/退役声明（§4.4 旧 sink-recovery 入口退役标注）"),
         ("tests/unit/test_see1594_semantic_retirement.py",
          "退役防复发 pin"),
         ("tests/integration/check_see1594_governance.py",

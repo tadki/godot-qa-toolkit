@@ -671,7 +671,7 @@ def test_docs_and_negative_line_ids_aligned():
     assert _is_baseline_line_id("12") is True
     assert _is_baseline_line_id("abc") is False
     repo = Path(__file__).resolve().parents[2]
-    contract = (repo / "docs" / "contract.md").read_text(encoding="utf-8")
+    contract = (repo / "docs" / "contracts" / "measure-run.md").read_text(encoding="utf-8")
     assert "gqt-canonical-backups-<uid>" in contract
     assert "/tmp/gqt-canonical-backups/" not in contract
     mod_src = (repo / "src" / "godot_qa_toolkit" / "measurement"

@@ -250,6 +250,9 @@ def run_mutation_files(
     # 重捕获、map 源由 ownership 随图取；同进程上一次 run 的不得沿用。
     import godot_qa_toolkit.mutation.runner as _rr
     _rr._BASELINE_GUT_ERRORS = None
+    # §SPEC-019（K-1）：timing history 每次 run 从零（跨 run 不沿用）。
+    from .host_wait import reset_history as _reset_hw
+    _reset_hw()
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）
@@ -362,6 +365,11 @@ def _project_single_file(envelope: dict, files: list[str],
     from .runner import _LAST_GUT_DIAGNOSTICS
     if _LAST_GUT_DIAGNOSTICS:
         results[0]["summary"]["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+    # §SPEC-019（K-1）：等待上限来源与样本数在报告里看得到。
+    from .host_wait import last_resolution as _last_hw
+    _hw = _last_hw()
+    if _hw:
+        results[0]["summary"]["host_wait"] = dict(_hw)
     summary = results[0].get("summary") or {}
     cost_priors.record(project_root, envelope.get("stage_timings") or {},
                        envelope.get("jobs") or 0,
@@ -574,13 +582,19 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
     return None, tests_glob, selection_meta
 
 def _merge_chunk_diagnostics(chunk_results: list) -> None:
-    """§SPEC-010（工作项 G-R2）的父层合并落点：子进程分片带回的诊断
-    并入当次累积面（跨片同文本去重）并剥离传输键。"""
+    """父层合并落点：子进程分片带回的诊断并入当次累积面（跨片同文本
+    去重）并剥离传输键；等待上限解析结果（§SPEC-019 K-R4）一并采纳，
+    使并行形态的 summary.host_wait 与串行同面。"""
     from .runner import _LAST_GUT_DIAGNOSTICS
+    from .host_wait import adopt_resolution
+    hw_resolution = None
     for _cr in chunk_results:
         for _d in _cr.pop("_gut_diag_transfer", None) or []:
             if _d not in _LAST_GUT_DIAGNOSTICS:
                 _LAST_GUT_DIAGNOSTICS.append(_d)
+        if hw_resolution is None:
+            hw_resolution = _cr.pop("_hw_transfer", None)
+    adopt_resolution(hw_resolution)
 
 
 def _impl_parallel_envelope(files, project_root, budget, timeout_s,
@@ -923,7 +937,9 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
 
 _VERDICT_SUMMARY_KEY = {"killed": "killed", "survived": "survived",
                         "timeout": "timeout", "run_error": "run_errors",
-                        "suspect": "suspect"}
+                        "suspect": "suspect",
+                        # §SPEC-020（K-3）：确认后的不终止条目计入独立档
+                        "timeout_pinned": "timeout_pinned"}
 
 def _inject_reused(r: dict, ctx: dict) -> None:
     """reused 条目 → 报告记录重建 + 计数并入（全签名已在 plan 阶段验证）。
@@ -951,7 +967,8 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             else:
                 s["killed_cert_omitted"] = s.get("killed_cert_omitted", 0) + 1
         if rec["verdict"] in _VERDICT_SUMMARY_KEY:
-            s[_VERDICT_SUMMARY_KEY[rec["verdict"]]] += 1
+            k = _VERDICT_SUMMARY_KEY[rec["verdict"]]
+            s[k] = s.get(k, 0) + 1
         s["mutants"] += 1
     s["resumed"] = len(ctx["plan"].reused)
 

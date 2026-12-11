@@ -57,7 +57,7 @@ _MEMBERSHIP_MUTATIONS = {"in": ["not in"]}
 # 旧 store 条目不读不写不删并披露（identity.disclose_superseded）。
 # see1550/3（§SPEC-020）：身份包增 exec_scheme（cold-shadow/1 vs
 # worker-reset/1）——file_key 全量换域，旧 store 一次性失效并披露。
-OPS_VERSION = "see1550/4"  # SEE-1728 H/I：killer 证书 schema killer-cert/2（函数级粒度 + 归一化归属）——升级后既有差分结果一次性失效，全部重跑一次
+OPS_VERSION = "see1550/5"  # SEE-1733 ①g DEF-4：killer 证书哈希组成变更（killer-cert/4）——升级后既有差分结果一次性失效，全部重跑一次；复用范围不扩大
 
 # 边界常量翻转（Token 级精确匹配——值相等才算，杜绝 10 被当成 1 的子串误配）
 _CONSTANT_MUTATIONS = {

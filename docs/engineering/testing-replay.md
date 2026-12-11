@@ -1,7 +1,7 @@
 # 测试侧约定：录制回放与重录比对
 
 本文讲三条录制回放用例怎么做到零引擎、录制件怎么自检、什么时候要重录，以及哪些
-改动受录制件的冻结约束。车道归属与常用命令见 [testing.md](testing.md)。
+改动受录制件的冻结约束。车道归属与常用命令见 [README.md](README.md)。
 
 ## 录制回放与重录比对
 
@@ -57,7 +57,7 @@ python3 tests/integration/record_c3r6_replay.py --case all
 只支持全量重录：三份用例件共享同一模板件，单独重录一份会产出不配套的半套录制
 件。命令直接覆盖 `tests/unit/recordings/c3r6/` 下的四个文件；`gqt_commit` 取自
 当前检出的 HEAD，无 `.git` 的副本里会落成 `unknown`，所以要入库的重录在 git
-检出里跑。重录后同一 PR 提交四个文件，并跑一遍 [testing.md](testing.md)「常用命令」
+检出里跑。重录后同一 PR 提交四个文件，并跑一遍 [README.md](README.md)「常用命令」
 里的回放命令和真机组里的重录比对三条。录制件的来源信息（Godot 版本、GUT 版本、
 gqt 提交）在每份录制件的 `provenance` 里，不在本文维护。
 

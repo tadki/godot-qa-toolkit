@@ -1155,8 +1155,8 @@ def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
     timeout_total = sum(1 for (_m, v) in raw_pairs
                         if v.get("verdict") in ("timeout", "timeout_pinned"))
     hung_total = timeout_total
-    machine_issue = (hung_total >= 5 and hung_total * 2 > len(raw_pairs))
-    poison_run = hung_total >= 5 and hung_total * 2 > len(raw_pairs)
+    machine_issue = _is_poison_trend(hung_total, len(raw_pairs))
+    poison_run = machine_issue
     reverted = 0
     for v in confirmed:
         if machine_issue or not normal:

@@ -143,3 +143,20 @@ def test_registries_same_args_replay_consumes_entry(tmp_path):
         result = shadowio._read_registries(Path(tmp_path), "run-uuid-1",
                                            [home], True)
     assert result == ()
+
+
+def test_normalize_direct_host_gut_timing_marker_value():
+    """SEE-1733 ①g 返修二（case_e 漂移根因）：K-1 让直驱宿主上报本组
+    实际耗时，marker `GQT_GUTTIMING gut_ms=<数值>` 每次运行都不同——
+    归一化必须把数值换占位符（标记行本身保留，同 GUT 耗时行 `Time {T}s`
+    一类），否则冷直驱输出文本进不了跨 run 比对。"""
+    text = ("GQT_DIRECT_SCRIPTS=2/2 bail=false\n"
+            "GQT_GUTTIMING gut_ms=420\n")
+    out = rs.normalize_text(text, ROOT, HOME)
+    assert "GQT_GUTTIMING gut_ms={GUT-MS}" in out, out
+    assert "420" not in out
+    # 两次运行的同一 marker 归一后逐字相等
+    other = rs.normalize_text(
+        "GQT_DIRECT_SCRIPTS=2/2 bail=false\n"
+        "GQT_GUTTIMING gut_ms=1735\n", ROOT, HOME)
+    assert out == other

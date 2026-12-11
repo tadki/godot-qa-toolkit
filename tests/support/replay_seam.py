@@ -58,6 +58,10 @@ _GQT_TMP_RE = re.compile(
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
+# 直驱宿主回报本组实际耗时的 marker（§SPEC-019 K-1）——每次运行都不同，
+# 与 GUT 耗时行同类：数值换占位符、标记行保留，否则冷直驱输出文本
+# 无法跨 run 比对（c3r6 case_e 的 semantic_digest 漂移根因）。
+_GUT_TIMING_MARKER_RE = re.compile(r"(GQT_GUTTIMING gut_ms=)[0-9]+")
 
 
 def _sha256_text(text: str) -> str:
@@ -74,7 +78,8 @@ def normalize_text(text: str, root: str, home: str) -> str:
     text = _SHADOW_ROOT_RE.sub("{SHADOW}", text)
     text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
     text = _UUID_RE.sub("{UUID}", text)
-    return _GUT_TIME_RE.sub("Time {T}s", text)
+    text = _GUT_TIME_RE.sub("Time {T}s", text)
+    return _GUT_TIMING_MARKER_RE.sub(r"\1{GUT-MS}", text)
 
 
 def denormalize_text(text: str, root: str, home: str) -> str:

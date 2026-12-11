@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "47342d3",
+  "gqt_commit": "0192846",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -21,7 +21,7 @@
   ".gqt-scope.json": "684d03aff114aa20ee08f9795e3e458aa208ed7bb88e9b5f18b00469beb78bfd",
   ".gutconfig.json": "bec765d4d95d406260a1c8b3bbd678b3d735b1c09d81af28520f1d56c8c60abc",
   ".qa-cache/.gitignore": "cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b",
-  ".qa-cache/attribution-map.json": "23a85f7ad6a23d07b8e3ec14eee3da97c31af37fb346cb0f6d54407e107eda8e",
+  ".qa-cache/attribution-map.json": "f7265bd668cc8f0f92d3d242aa49e97c39c9db7cbc67e62c5a9ea92f4563040a",
   "addons/gqt_gherkin/features/demo.feature": "63142f358deb7daf06a820b69fedeecab6497d8376eccd62f97d1155df48e77a",
   "addons/gqt_gherkin/harness.gd": "ce8dbf92b6480a96592d11c0cc9ebe9104fa82c4f4a2803adb963452895c49bc",
   "addons/gqt_gherkin/harness.gd.uid": "0a8b760a08d04ca10824ed5b55c68750c201ea000983d79eb2daa1adb275c936",
@@ -72,7 +72,7 @@
    "payload": {
     "__pairs__": [
      [
-      693306,
+      3073809,
       {
        "seen": {
         "__set__": [
@@ -130,7 +130,7 @@
     {
      "__pairs__": [
       [
-       693306,
+       3073809,
        {
         "__pairs__": [
          [
@@ -149,7 +149,7 @@
     {
      "__pairs__": [
       [
-       693306,
+       3073809,
        {
         "__pairs__": [
          [
@@ -264,8 +264,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 517,
-     "reload_ms": 143
+     "gut_ms": 737,
+     "reload_ms": 246
     },
     "bail_info": null,
     "skip_red_info": {
@@ -280,7 +280,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -369,8 +373,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -388,7 +392,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -478,7 +486,7 @@
     ],
     "timings": {
      "gut_ms": 497,
-     "reload_ms": 3
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -496,7 +504,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -594,8 +606,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 490,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -613,7 +625,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -682,8 +698,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 499,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -701,7 +717,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -781,8 +801,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 496,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -800,7 +820,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -880,7 +904,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
+     "gut_ms": 491,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -899,7 +923,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -979,7 +1007,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
+     "gut_ms": 501,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -998,7 +1026,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1078,8 +1110,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
-     "reload_ms": 2
+     "gut_ms": 499,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1097,7 +1129,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1187,7 +1223,7 @@
     ],
     "timings": {
      "gut_ms": 495,
-     "reload_ms": 3
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1205,7 +1241,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1294,7 +1334,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
+     "gut_ms": 500,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1313,7 +1353,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1393,8 +1437,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 2
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1412,7 +1456,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1481,7 +1529,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
+     "gut_ms": 501,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1500,7 +1548,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1580,7 +1632,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
+     "gut_ms": 493,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -1599,7 +1651,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1679,8 +1735,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1698,7 +1754,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1767,8 +1827,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 496,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1786,7 +1846,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1866,8 +1930,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1885,7 +1949,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -1965,8 +2033,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1984,7 +2052,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -2064,8 +2136,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 3
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2083,7 +2155,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -2152,8 +2228,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 2
+     "gut_ms": 502,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2171,7 +2247,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -2223,7 +2303,7 @@
    "payload": {
     "__pairs__": [
      [
-      694318,
+      3079288,
       {
        "seen": {
         "__set__": [
@@ -2346,7 +2426,7 @@
     {
      "__pairs__": [
       [
-       694318,
+       3079288,
        {
         "__pairs__": [
          [
@@ -2393,7 +2473,7 @@
     {
      "__pairs__": [
       [
-       694318,
+       3079288,
        {
         "__pairs__": [
          [
@@ -2513,8 +2593,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 525,
-     "reload_ms": 133
+     "gut_ms": 644,
+     "reload_ms": 239
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2529,7 +2609,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -2618,8 +2702,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 494,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2637,7 +2721,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -2727,7 +2815,7 @@
     ],
     "timings": {
      "gut_ms": 488,
-     "reload_ms": 2
+     "reload_ms": 8
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2745,7 +2833,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -2843,8 +2935,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 510,
-     "reload_ms": 2
+     "gut_ms": 501,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2862,7 +2954,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -2931,8 +3027,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 2
+     "gut_ms": 488,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2950,7 +3046,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3030,8 +3130,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 2
+     "gut_ms": 502,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3049,7 +3149,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3129,8 +3233,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 3
+     "gut_ms": 486,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3148,7 +3252,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3228,8 +3336,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
+     "gut_ms": 500,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3247,7 +3355,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3327,7 +3439,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
+     "gut_ms": 495,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -3346,7 +3458,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3435,8 +3551,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
+     "gut_ms": 498,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3454,7 +3570,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3543,8 +3663,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 488,
-     "reload_ms": 2
+     "gut_ms": 496,
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3562,7 +3682,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3642,8 +3766,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 2
+     "gut_ms": 490,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3661,7 +3785,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3730,8 +3858,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 519,
-     "reload_ms": 3
+     "gut_ms": 499,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3749,7 +3877,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3830,7 +3962,7 @@
     ],
     "timings": {
      "gut_ms": 492,
-     "reload_ms": 3
+     "reload_ms": 7
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3848,7 +3980,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -3928,7 +4064,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
+     "gut_ms": 501,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -3947,7 +4083,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -4016,8 +4156,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 2
+     "gut_ms": 497,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4035,7 +4175,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -4115,8 +4259,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4134,7 +4278,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -4214,8 +4362,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 503,
-     "reload_ms": 2
+     "gut_ms": 496,
+     "reload_ms": 6
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4233,7 +4381,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -4313,8 +4465,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4332,7 +4484,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   },
   {
@@ -4401,8 +4557,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
-     "reload_ms": 3
+     "gut_ms": 487,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4420,7 +4576,11 @@
      "removed": 0,
      "requested": 0,
      "whole": 0
-    }
+    },
+    "scripts_dropped": [],
+    "wait_s": null,
+    "gut_diagnostics": [],
+    "gut_errors": []
    }
   }
  ],
@@ -4446,5 +4606,5 @@
    "suspect": 0
   }
  },
- "semantic_digest": "9cf8753d517ac59a05861cfe13a231180578c6f67e3dc38875117a763dc0c0be"
+ "semantic_digest": "5eb521fc821fb942a5695478ad09878129dd27afd327aadc16882f846240e10a"
 }

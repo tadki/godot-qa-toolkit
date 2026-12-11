@@ -250,6 +250,9 @@ def run_mutation_files(
     # 重捕获、map 源由 ownership 随图取；同进程上一次 run 的不得沿用。
     import godot_qa_toolkit.mutation.runner as _rr
     _rr._BASELINE_GUT_ERRORS = None
+    # SEE-1738 CR-L：报错差集不可得披露旗标同样每次 run 从零。
+    from .runhelp import reset_error_diff_disclosure as _reset_edd
+    _reset_edd()
     # §SPEC-019（K-1）：timing history 每次 run 从零（跨 run 不沿用）。
     from .host_wait import reset_history as _reset_hw
     _reset_hw()
@@ -969,6 +972,10 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             continue
         rec = _mutant_record(m, entry["verdict"],
                              entry.get("reason", ""), src=ctx["src"])
+        # SEE-1738 R-11：击杀来源随条目带回（v2 库已存 `killed_by_error_diff`）
+        # ——复用条目在报告里可分辨击杀来源，不再只有证书条能看来源。
+        if entry.get("killed_by_error_diff"):
+            rec["killed_by_error_diff"] = True
         if entry.get("killed_by") is not None:
             rec["killed_by"] = entry["killed_by"]
         # §SPEC-609（SEE-1576 R-4）：failures[] 与常规路径 reporting 口径一致
@@ -978,8 +985,10 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             r["failures"].append(rec)
         if rec["verdict"] == "killed":
             if rec.get("killed_by") is not None:
-                s.setdefault("killed_by_certificates", []).append(
-                    {"id": sid, "killed_by": rec["killed_by"]})
+                row = {"id": sid, "killed_by": rec["killed_by"]}
+                if rec.get("killed_by_error_diff"):
+                    row["killed_by_error_diff"] = True
+                s.setdefault("killed_by_certificates", []).append(row)
             else:
                 s["killed_cert_omitted"] = s.get("killed_cert_omitted", 0) + 1
         if rec["verdict"] in _VERDICT_SUMMARY_KEY:

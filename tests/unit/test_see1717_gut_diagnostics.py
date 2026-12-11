@@ -28,13 +28,10 @@ from godot_qa_toolkit.gutexec.parse import extract_gut_diagnostics
 
 
 def _attach(record, result, channel="cold"):
-    """gutrun._run_shard 的落点形态（§SPEC-009 并入后就地写键）。"""
-    d = diagnostics.gut_diagnostics(
-        getattr(result, "stdout", "") or "",
-        getattr(result, "stderr", "") or "",
-        merged_output=(channel == "resident"))
-    if d:
-        record["gut_diagnostics"] = d
+    """产品落点 `gutrun._land_shard_diagnostics` 本身（CR-M5：不得用测试
+    内复制品替身——落点语义（含无诊断零键增量）由产品代码自证）。"""
+    from godot_qa_toolkit.gutrun import _land_shard_diagnostics
+    _land_shard_diagnostics(record, result, channel)
 
 # 取证原文（evidence/r13/s27-raw-gut.{stdout,stderr}.txt 逐字摘录，
 # ANSI 色码保留以验证剥除）

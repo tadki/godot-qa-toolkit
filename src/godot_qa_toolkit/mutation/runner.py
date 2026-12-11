@@ -1162,11 +1162,19 @@ def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
         if machine_issue or not normal:
             v["verdict"] = "timeout"
             v["pinned_confirmed"] = False
-            v["reason"] = ("machine-issue suspected (wide-spread hang in "
-                           "the same face): not attributed to the mutant "
-                           "— " + str(v.get("reason") or ""))
+            # CR-L：两种回退的事由分开点名——大面积挂起是「机器问题」，
+            # 「选面里没有任何正常跑完的位点」是「证据不足以确认归因」，
+            # 不是同一句话。
             if machine_issue:
+                v["reason"] = ("machine-issue suspected (wide-spread hang "
+                               "in the same face): not attributed to the "
+                               "mutant — " + str(v.get("reason") or ""))
                 v["machine_issue_suspected"] = True
+            else:
+                v["reason"] = ("no normally-finished site in the same face "
+                               "to confirm the hang belongs to the mutant "
+                               "(confirmation lacks evidence) — not "
+                               "attributed — " + str(v.get("reason") or ""))
             reverted += 1
     # K-R5：毒 run（挂起过半且 ≥5）→ 本轮全部入窗样本不采信
     _discard_poison_samples(recorded, poison_run, hung_total, len(raw_pairs))
@@ -1227,8 +1235,11 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # §SPEC-020（K-R12）：落盘延后到归档判定之后——库里的确认标记
         # 必须与选面级判定一致（归档可能把 timeout_pinned 回退 timeout）；
         # 落盘延后的中断窗口按保守口径处理（未落盘 = 下轮重跑，fail-safe）。
-        pending_entries.append(
-            (m, verdict))
+        # CR-L：只延后挂起腿（timeout/timeout_pinned）——非挂起腿已在
+        # 循环内逐腿乐观落盘，全部腿进延后清单会让它们每轮双重入库。
+        if verdict.get("verdict") in ("timeout", "timeout_pinned"):
+            pending_entries.append(
+                (m, verdict))
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
         _recheck_and_archive(verdict, tests_glob, direct_scripts,
                              recorded, allow_record=not poison_latched)

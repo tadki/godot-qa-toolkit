@@ -1365,6 +1365,18 @@ def _run_mutation_serial_body(args: argparse.Namespace,
                                    "mutation", args.tests,
                                    binary_kind=binary_kind)
     _break_flag, _break_trigger = _baseline_break_config(args)
+    # SEE-1738 CR-L：串行入口与并行入口同口径的当次 run 从零——诊断累积
+    # 面 / 基线报错集 / 差集披露旗标 / timing history 都不得跨 run 沿用
+    # （并行入口在 executor.run_mutation_files 里清；此前串行入口只清
+    # 前三者之外的都不清，同进程多次 run 会互相污染）。
+    from .mutation.runner import _LAST_GUT_DIAGNOSTICS as _ld_serial
+    _ld_serial.clear()
+    import godot_qa_toolkit.mutation.runner as _rr_serial
+    _rr_serial._BASELINE_GUT_ERRORS = None
+    from .mutation import runhelp as _rh_serial
+    _rh_serial.reset_error_diff_disclosure()
+    from .mutation.host_wait import reset_history as _reset_hw_serial
+    _reset_hw_serial()
     result = run_mutation(
         file_path=args.files[0],
         project_root=args.project_root,
@@ -1390,6 +1402,16 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         kill_bail=_kill_bail_flag(args),
     )
     result["summary"].setdefault("jobs", 1)
+    # SEE-1738 CR-M1：串行入口的命令输出与并行入口同面——诊断累积面与
+    # 等待上限解析投影进单文件 summary（此前只在 executor 的并行投影落，
+    # `--jobs 1` / `--mutation` / `--lines` 走的串行入口收进累积面却从不
+    # 投影）。无诊断 / 无解析零键增量（与并行投影同口径）。
+    if _ld_serial:
+        result["summary"]["gut_diagnostics"] = list(_ld_serial)
+    from .mutation.host_wait import last_resolution as _last_hw_serial
+    _hw_serial = _last_hw_serial()
+    if _hw_serial:
+        result["summary"]["host_wait"] = dict(_hw_serial)
     return result
 
 

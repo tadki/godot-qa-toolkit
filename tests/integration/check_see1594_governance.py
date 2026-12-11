@@ -69,8 +69,6 @@ ALLOWLIST = {
     "flag_reuse_coverage": [
         ("docs/contract.md", "历史台账/退役声明（A13 retired 标注）"),
         ("docs/runbook/mutation.md", "退役标注行（retired SEE-1594 A13）"),
-        ("docs/mutation-architecture.md",
-         "退役标注（历史形态旗标已退役说明）"),
         ("src/godot_qa_toolkit/cli.py",
          "A13 退役说明 docstring（_reuse_coverage_flag 契约描述）"),
         ("tests/unit/test_coverage_prefilter_reuse_see1420.py",

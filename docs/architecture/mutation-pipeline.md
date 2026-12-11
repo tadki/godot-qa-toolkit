@@ -1,0 +1,112 @@
+# 变异流水线 `mutation`（架构现状）
+
+> **源码边界**：`src/godot_qa_toolkit/mutation/`；执行经 `src/godot_qa_toolkit/gutexec/`
+> **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)
+> **关联决策**：[ADR-0002](../adr/0002-semantic-adoption-of-ub-mutation-system.md)（变异体系取舍）、[ADR-0003](../adr/0003-differential-reuse-trusts-proven-kills.md)（差分复用信任规则）、[ADR-0004](../adr/0004-stable-id-and-scope-granularity.md)（稳定 id 与 scope 粒度）、[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0007](../adr/0007-line-level-runtime-truth-as-primary-selection.md)（行级真值选面）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0015](../adr/0015-verdict-baseline-from-map-zero-validation-run.md)（判定基线取自地图）、[ADR-0016](../adr/0016-plan-prepare-run-three-stage-flow.md)（三段式）；落点见[文档索引](../README.md)
+> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+
+## 1. 职责边界
+
+- **负责**：对 GDScript 源码做源码级变异：收集变异点、决定哪些位点要重跑、为每个位点选测试集、在影子槽里执行并判定 killed、survived 或 timeout，最后汇总成报告并持久化续跑状态。
+- **不负责**：拉起 Godot 进程（在 `gutexec`，见 [gutexec.md](gutexec.md)）；建图（在 `measurement`，地图契约在 `mutation/map_contract.py` 与 `map_plan.py`）；输出键的精确定义（归关联契约）。
+
+## 2. 结构与数据流
+
+```mermaid
+flowchart LR
+    SRC["目标 .gd 文件"] --> S1["① 位点收集与 scope manifest"]
+    S1 --> S2["② 差分：读续跑存储"]
+    S2 --> S3["③ 预算与行级选面"]
+    MAP[("归属地图")] --> S3
+    S3 --> S4["④ 执行：冷通道或常驻通道"]
+    S4 --> GUTEXEC["gutexec"]
+    S4 --> S5["⑤ 持久化与汇总"]
+    S5 --> STORE[("续跑存储与覆盖投影缓存")]
+    STORE -. 下一轮复用 .-> S2
+```
+
+读图：五个阶段顺序执行，归属地图在第 ③ 阶段进入（选面与判定基线都来自它），续跑存储在第 ② 阶段被读、在第 ⑤ 阶段被写，形成跨轮的复用环。第 ④ 阶段是唯一接触引擎的阶段。
+
+| 阶段 | 做什么 | 主要模块 |
+|---|---|---|
+| ① 位点收集与 scope manifest | 用 AST 定位变异点并做算子预剪枝；提取 scope 集与稳定 id；过滤 `# gqt: no-mutate` 标记；把续行位点折叠到所在语句的起始行 | `ops.py`、`scopemanifest.py`、`sitefold.py`、`equivalent.py`、`identity.py` |
+| ② 差分 | 读续跑存储的 manifest 与逐位点条目，按跳过规则决定复用还是重跑 | `diffengine.py`、`planner.py` |
+| ③ 预算与行级选面 | 从归属地图取位点所在行的测试集并按测试集签名分组；按覆盖率前置过滤；预算按差分后的重跑数计；把位点切成分片 | `truth_select.py`、`truth_lines.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
+| ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
+| ⑤ 持久化与汇总 | 写续跑条目与 manifest、覆盖投影缓存、进度分片与成本先验；汇总成报告 | `resume2.py`、`coverlink.py`、`progress.py`、`cost_priors.py`、`merging.py`、`reporting.py`、`stagetiming.py` |
+
+依据：`planning.py::_plan_file_chunks` 的阶段顺序（收集、选面、差分、预算、分片）与各模块的文件注释（实测，`9e01671`）。
+
+### 2.1 一次运行的三段式
+
+```mermaid
+sequenceDiagram
+    participant CLI as cli.cmd_mutation
+    participant PLAN as plancheck
+    participant PREP as map_contract 与 executor
+    participant RUN as executor 与 runner
+    CLI->>PLAN: static_plan（只读静态穷查）
+    PLAN-->>CLI: problems（按严重度分级）
+    CLI->>PREP: prepare（导入缓存、地图续新、基线快照、warm 槽）
+    PREP-->>CLI: 就绪，或具名失败且旧图字节不变
+    CLI->>RUN: run（逐文件规划、分片执行）
+    RUN-->>CLI: 逐文件的 verdict 记录
+```
+
+- **plan**：`plancheck.static_plan` 在硬预算内做只读检查，问题以 `problems[]` 列出；error 级问题阻断，warning 只披露。
+- **prepare**：执行 plan 报出的准备工作。地图缺失或过期时经 `map_contract.refresh` 续新；续新总时限在开工前生效。
+- **run**：单文件规划后，`executor.run_mutation_files` 用进程池把分片 map 到各 worker，每个 worker 调 `runner.run_mutation`；串行路径、卡尺寻址与自动退串行走 `runner.py` 的单文件循环。
+
+### 2.2 两条执行通道
+
+| 维度 | 冷通道 `cold-shadow/1` | 常驻通道 `worker-reset/1` |
+|---|---|---|
+| 进程 | 每个 mutant 一个新进程 | 每个影子槽一个常驻进程，逐腿执行 |
+| 可达性核验 | beacon 宿主四级核验：磁盘读回哈希、load 编译、autoload 同源、GUT 运行证据；direct-drive 宿主在进程内按脚本顺序执行，出现新增失败即停 | 每腿固定顺序：读回哈希、强制读盘刷码、落缓存、逐闭包 reload、autoload 交叠防御、直驱 GUT |
+| 路由条件 | 目标或 reload 闭包的成员在 autoload 表里、落在 GUT 域，或闭包里有被场景缓存的成员；任一命中即冷。常驻通道被关断时也走冷 | 其余目标；`GQT_MUTATION_WORKER` 缺省启用 |
+| 致命时 | 单腿按具名原因记 `run_error` | 会话致命后 respawn，自上次 canary 窗口整批作废并冷重跑 |
+
+路由在规划期静态判定，先于任何引擎调用（`channel_router.py::route_target`）。依据：`channel_router.py`、`worker_channel.py`、`beacon.py`、`directdrive.py` 的文件注释。
+
+### 2.3 判定
+
+- **kill 判定**：mutant 腿的失败测试名集合相对判定基线失败集的差集非空即 killed；不看退出码。
+- **判定基线**：缺省取归属地图的逐测试 verdict 表，由 `verdict_source.py` 合成与冷基线同形的快照；`GQT_MUTATION_BASELINE_SOURCE=cold` 切到实测的冷基线。
+- **等价证明**：常驻通道靠会话首腿的 parity 门、周期 re-canary 与失配整批作废来证明与冷通道等价；冷通道没有 parity 腿，见第 5 节。
+
+## 3. 依赖与红线
+
+| 红线 | 约束 | 依据 |
+|---|---|---|
+| 引擎调用只经 `gutexec` | `mutation/` 里没有直接创建 Godot 进程的代码 | `tests/unit/lint_rules_see1658_s8.py`（S8） |
+| 选面的唯一真源是归属地图 | 静态选面链不存在于源码树 | `tests/unit/test_see1594_semantic_retirement.py`（`test_symbols_absent_from_src_tree`、`test_testscan_trio_absent`） |
+| 地图只经 `map_contract` 维护 | `status` 只读；`refresh` 失败不装半成品 | `tests/unit/test_c3_map_contract_see1631.py` |
+| 差分只复用已证明的结论 | killed 可跳过；survived、timeout、run_error 永远重跑 | `tests/unit/test_diff_matrix_see1420.py`（跳过规则矩阵逐格断言） |
+| 通道路由的排除语义 | autoload、GUT 域与场景缓存持有的目标必判冷，原因码全量披露 | `tests/unit/test_see1550_channel_router.py` |
+| 常驻通道的重置门与致命处置 | 任一污染向量对应门必须触发；致命后整批作废 | `tests/unit/test_see1550_reset_gates.py`、`tests/unit/test_see1550_worker_channel.py` |
+| 冷通道同组内分片不改判定 | 同一批位点串行与并行的 verdict 逐 id 一致 | `tests/unit/test_see1691_cold_group_parallel.py` |
+| 续行位点折叠后取行事实 | 选面、预筛与 uncovered 判定用同一个折叠后的行 | `tests/unit/test_see1691_continuation_attribution.py` |
+| 地图消费链单点实现 | coverage、risk 与 mutation prefilter 经同一实现取覆盖 | `tests/integration/check_see1594_governance.py`（独立脚本，不在 pytest 快车道内） |
+
+`mutation` 对 `measurement` 的依赖（建图、续新管线、recipe）全部是函数内延迟 import，`measurement` 对 `mutation` 也是；两个包在加载期不形成循环（见 [module-map.md](module-map.md)）。
+
+## 4. 关键状态与副作用
+
+| 状态或副作用 | 持有者 | 作用与生命周期 |
+|---|---|---|
+| 身份包（注入机制标签、算子版本、Godot 版本、wiring 哈希、GUT 哈希） | `identity.py` | 进续跑 file-key；任一成分漂移，续跑与覆盖复用全部失效 |
+| 执行方案 `exec_scheme` | 身份包 | 冷通道或常驻通道；父层首次解析后是唯一权威，漂移在执行前中止 |
+| killed 证书 | 续跑条目 | killer 测试及其依赖哈希都还在才允许复用 |
+| `timeout_streak` | 续跑条目 | 连续两次超时转成独立的 `timeout_pinned`，不计入门禁 |
+| 判定基线快照 | `verdict_source.py` | 地图新鲜度与当前树一致才可用，否则具名失败 |
+| 影子槽 | `shadowpool.py` | 取槽、写入 mutant、归还时还原并断言等于原码 |
+
+续跑存储、覆盖投影缓存、进度分片与成本先验的读写方、失效锚点与清理方式登记在 [artifacts-and-cache.md](artifacts-and-cache.md)。
+
+## 5. 已知限制
+
+- 冷通道没有 parity 腿：地图说红而实跑绿时只会少杀，地图说绿而实跑红时会假杀；两种情况都不具名拒绝。为什么接受这个残余见 [ADR-0015](../adr/0015-verdict-baseline-from-map-zero-validation-run.md)。
+- 自适应超时在地图基线下没有实测锚，回落到 `--timeout`。
+- 显式 `--jobs 1` 的串行路径使用文件级并集 glob；它是行级所选测试的正确超集，但收敛弱于默认的行级分组。
+- 卡尺寻址（`--mutation`、`--lines`）恒为串行单任务，不受 `--jobs` 影响；`--lines` 在无失效因素时复用已判定的条目，`--mutation` 恒强制新执行。
+- 槽是硬链接克隆，原地改写真实仓已有的文件会穿透；常驻会话的私有 `user://` 目录没有显式删除。两条都见 [artifacts-and-cache.md](artifacts-and-cache.md) 与 [gutexec.md](gutexec.md)。

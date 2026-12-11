@@ -69,3 +69,28 @@ class TestWorkerZeroTestLegFailClosed:
         r = classify_worker_leg(_mutant(), _leg(tests_ran=5, fail=0),
                                 set(), False, None, "root", "src")
         assert r["verdict"] == "survived"
+
+
+class TestColdL4GateSmClassify:
+    """冷通道 L4 证据门（runhelp._sm_classify，CR-H3 修复点）：killed/
+    survived 一律要求运行流证据在先——证据匹配先剥 ANSI（GUT 测试行带
+    色前缀、全绿腿只打「N/N passed.」）。"""
+
+    @staticmethod
+    def _classify(rc, tail):
+        import types as _types
+        from godot_qa_toolkit.mutation.runhelp import _sm_classify
+        m = _types.SimpleNamespace(
+            kind="boundary", original="0", mutated="1", line=3, column=1,
+            file="src/calc.gd", stable_id="s#3#0", operator="0→1")
+        return _sm_classify(m, rc, tail, set(), False, "extends Node\n",
+                            None, ".")
+
+    def test_no_evidence_green_leg_is_run_error(self):
+        v = self._classify(0, "engine finished, nothing to show\n")
+        assert v["verdict"] == "run_error", v["verdict"]
+        assert "no GUT run stream evidence" in v["reason"]
+
+    def test_ansi_colored_test_line_counts_as_evidence(self):
+        v = self._classify(0, "\x1b[0m* test_fast\x1b[0m\n1/1 passed.\n")
+        assert v["verdict"] == "survived", v["verdict"]

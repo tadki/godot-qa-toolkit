@@ -301,6 +301,17 @@ class TestHR1SevenGapsCovered:
             else:
                 assert h is None, f"{label}（动态调用形态）必须不签发"
 
+    def test_sibling_bare_name_reference_goes_unsigned(self, tmp_path):
+        """H-R1：击杀体裸词引用被剔除的兄弟测试名 → 分析不了独立性，
+        不签发（fail-safe 重跑）。"""
+        text = ("extends GutTest\n"
+                "func test_kills():\n\tassert_true(test_brother())\n\n"
+                "func test_brother():\n\treturn true\n")
+        (tmp_path / "t.gd").write_text(text, encoding="utf-8")
+        assert killer_body_sha1(str(tmp_path), "res://t.gd",
+                                "test_kills") is None, \
+            "裸词引用被剔除的兄弟测试名必须不签发"
+
     def test_controls_brother_add_and_killer_body(self, tmp_path):
         base_hash = self._hash(tmp_path, self.BASE)
         # 对照一：新增兄弟测试 → 哈希不变（证书照旧有效）

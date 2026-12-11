@@ -1181,6 +1181,17 @@ def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
     return reverted
 
 
+def _flush_pending_entries(store2, pending_entries, prior_entries,
+                           scopes) -> None:
+    """挂起腿条目在归档判定后落盘（§SPEC-020 K-R12/K-R16 的落盘面拆分，
+    radon 棘轮面；SEE-1738 tidy）——库与报告一致：确认的带标记、回退的
+    以未确认 timeout 入库；streak 用归档后的 verdict 重算。"""
+    for m, verdict in pending_entries:
+        prior = prior_entries.get(m.stable_id)
+        streak, v2_verdict = streak_for(prior, verdict["verdict"])
+        store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
+                                       scopes or {}, time.time()))
+
 
 def _run_cold_legs(path, project_root, original_src, backup, mutants,
                    tests_glob, baseline_failures, baseline_dirty, slot,
@@ -1254,11 +1265,7 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
     # 一致；确认的带标记、回退的以未确认 timeout 入库；streak 用归档后
     # 的 verdict 重算）。非挂起腿已在循环内逐腿乐观落盘（中断安全）。
     if store2 is not None:
-        for m, verdict in pending_entries:
-            prior = prior_entries.get(m.stable_id)
-            streak, v2_verdict = streak_for(prior, verdict["verdict"])
-            store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
-                                           scopes or {}, time.time()))
+        _flush_pending_entries(store2, pending_entries, prior_entries, scopes)
     return raw_pairs
 
 def _synthesized_map_baseline(path, project_root, tests_glob):

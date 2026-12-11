@@ -519,7 +519,6 @@ def _read_error_sinks(root: Path, run_uuid: str,
     = 记录列表（可能为空 = 钩子跑过且零报错的已知空集）；sink 缺席 =
     None（钩子没跑/没写出 = 不可得）；sink 在场但解析不出 = None（残缺
     的面不当基线，不猜）。"""
-    from ..mutation.error_diff import normalized_keys
     name = f"qa-cov-attr-errors-{run_uuid}-*.txt"
     recs: list[dict] = []
     saw_sink = False
@@ -534,7 +533,6 @@ def _read_error_sinks(root: Path, run_uuid: str,
             return None
         recs.extend(r for r in arr if isinstance(r, dict))
     # 归一化在调用方（写图时按键集落盘）；此处只回原始记录。
-    normalized_keys  # noqa: B018 — 保持模块引用面（契约归一化单源）
     return recs if saw_sink else None
 
 

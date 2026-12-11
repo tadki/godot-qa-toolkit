@@ -36,8 +36,6 @@ from ..gutexec.host_gd import (  # noqa: E402,F401 — 协议单源再导出
     ENV_HOST_WAIT,
     HOST_HUNG_MARKER,
     KILL_BAIL_CHUNK,
-    GUT_ERRORS_MARKER,
-    TIMING_MARKER,
     SCRIPTS_FAIL_MARKER,
     SKIP_RED_MARKER,
     TEST_FACE_MARKER,

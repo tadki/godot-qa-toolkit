@@ -252,6 +252,12 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
             "untouched_ranges": untouched_ranges(untouched),
             "diff_skipped": sorted(reused),
         })
+        # §SPEC-020（K-3 e）：确认后复用条目的原因随披露面走——加法键，
+        # diff_skipped 的 id 列表形态不变。
+        reasons = {sid: trig for sid, trig in (plan.triggers or {}).items()
+                   if trig == "reused:timeout_pinned_confirmed"}
+        if reasons:
+            disclosures["diff_skipped_reasons"] = reasons
     if mutant_slice is not None:
         executed_list = list(executed_list[slice(*mutant_slice)])
     uncovered_records = [

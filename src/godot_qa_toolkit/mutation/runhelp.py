@@ -255,12 +255,22 @@ def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
     if presence is not None:
         disclosures.update(presence)
     diff_evaluated = presence is not None
-    return _mutation_report(str(path), *_tally(results), invalid_count,
-                            budget, results, scoped, baseline_reused,
-                            timing_meta,
-                            len(reused) if (reused or diff_evaluated) else None,
+    killed, survived, timeout_count, pinned_count, run_error_count, \
+        suspect_count = _tally(results)
+    return _mutation_report(str(path), killed, survived, timeout_count,
+                            run_error_count, suspect_count,
+                            pinned_count=pinned_count,
+                            invalid_count=invalid_count,
+                            budget=budget, results=results,
+                            scoped=scoped, baseline_reused=baseline_reused,
+                            timing_meta=timing_meta,
+                            resumed=len(reused) if (reused or diff_evaluated)
+                            else None,
                             disclosures=disclosures or None,
-                            pinned_count=len(streaks.pinned_ids),
+                            # §SPEC-020（K-R17）：pinned_count 取终态
+                            # timeout_pinned 记录总数（streak 转化 ⊆ results
+                            # 已被 _tally 计入；复用确认条目同样计入）——
+                            # 串行与并行 summary 同面。
                             slot_info=slot_info, original_src=original_src,
                             adaptive_timeout_s=_r._adaptive_timeout,
                             stage_timings=clock.disclosure())
@@ -440,15 +450,19 @@ def adaptive_timeout_for(baseline_elapsed: float, timeout_s: int,
     return max(timeout_s, int(baseline_elapsed * k) + 1)
 
 
-def _tally(results: list[dict]) -> tuple[int, int, int, int, int]:
-    """results（含复用/invalid/streak 终态记录）→ 五档计数。"""
-    tally = {"killed": 0, "survived": 0, "timeout": 0, "run_error": 0,
-             "suspect": 0}
+def _tally(results: list[dict]) -> tuple[int, int, int, int, int, int]:
+    """results（含复用/invalid/streak 终态记录）→ 六档计数。
+
+    timeout_pinned 档（K-R17）：串行直调路径的复用确认条目经
+    `_rebuild_reused_records` 进 results——必须计入（与并行分片路径
+    同面）；修前五档没有该键，串行 summary 的 timeout_pinned 恒缺席。"""
+    tally = {"killed": 0, "survived": 0, "timeout": 0, "timeout_pinned": 0,
+             "run_error": 0, "suspect": 0}
     for r in results:
         if r["verdict"] in tally:
             tally[r["verdict"]] += 1
     return (tally["killed"], tally["survived"], tally["timeout"],
-            tally["run_error"], tally["suspect"])
+            tally["timeout_pinned"], tally["run_error"], tally["suspect"])
 
 
 def _record_timing_sample(timing_store, baseline_reused: bool,

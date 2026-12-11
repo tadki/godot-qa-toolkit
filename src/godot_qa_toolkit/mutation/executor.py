@@ -581,6 +581,18 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
             return ret, tests_glob, selection_meta
     return None, tests_glob, selection_meta
 
+def _project_host_wait(results: list) -> None:
+    """§SPEC-019（K-1/K-R4/K-R20）：等待上限来源/样本数投影到**每个**
+    文件 summary（与串行同面；来源对同一 run 是全局一份，逐文件携带
+    同一读数）。"""
+    from .host_wait import last_resolution as _last_hw
+
+    _hw = _last_hw()
+    if _hw:
+        for r in results:
+            r.setdefault("summary", {})["host_wait"] = dict(_hw)
+
+
 def _merge_chunk_diagnostics(chunk_results: list) -> None:
     """父层合并落点：子进程分片带回的诊断并入当次累积面（跨片同文本
     去重）并剥离传输键；等待上限解析结果（§SPEC-019 K-R4）一并采纳，
@@ -645,12 +657,10 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
     # settled（异常/零变异文件）按输入顺序并入 results——任何输入文件都留痕
     results = _order_results(files, results_merged, settled)
     _attach_chunk_selection(results, chunks)
-    # §SPEC-019（K-1/K-R4）：并行形态的等待上限来源/样本数落到单文件
-    # summary（与串行同面）——采纳子进程回传的解析结果后统一投影。
-    from .host_wait import last_resolution as _last_hw
-    _hw = _last_hw()
-    if _hw and results:
-        results[0].setdefault("summary", {})["host_wait"] = dict(_hw)
+    # §SPEC-019（K-1/K-R4/K-R20）：并行形态的等待上限来源/样本数落到
+    # **每个文件**的 summary（与串行同面）——采纳子进程回传的解析结果
+    # 后统一投影；来源对同一 run 是全局一份，逐文件携带同一读数。
+    _project_host_wait(results)
     envelope = {**merged, "ok": all(r["ok"] for r in results),
                 "results": results, "prewarm": prewarm_info}
     # SEE-1416 §SPEC-1416-3：多文件信封顶层 summary.attention——跨文件

@@ -440,3 +440,256 @@ class TestK1NarrowFixG1:
         _merge_chunk_diagnostics(chunk_results)
         assert host_wait.last_resolution() == out["_hw_transfer"], \
             "父层必须采纳子进程回传的解析结果"
+
+
+class TestK3NarrowG2:
+    """①g 第二轮（K-R9 的 K-3 部分 / K-R15 / K-R16 / K-R19 / K-R20）：
+    探针 §4/§5、k3_store、serial_reuse 的读数改成具名行为用例；替身只在
+    单腿层与引擎输出层，复核包装层之下的循环、入窗、归档、复用走产品
+    代码（`run_mutation` 直调与 `_run_cold_legs` 均为产品循环）。"""
+
+    FACE = "res://.gqt-attr-select/f2/"
+    SCRIPTS = ["res://tests/unit/vendor/test_see1721_pricing_analytical.gd",
+               "res://tests/unit/vendor/test_see1721_pricing_rules_matrix.gd"]
+
+    class _M:
+        def __init__(self, i: int) -> None:
+            self.kind, self.original, self.mutated = "boundary", "0", "1"
+            self.line, self.column = i + 1, 1
+            self.stable_id, self.scope_id = f"s#{i}", "add"
+            self.file, self.operator = "calc.gd", "0→1"
+
+    class _Store:
+        def __init__(self) -> None:
+            self.entries: dict = {}
+
+        def record_entry(self, entry: dict) -> None:
+            self.entries[entry["id"]] = dict(entry)
+
+    def test_same_round_recheck_runs_once_and_takes_recheck(self, monkeypatch):
+        """§SPEC-020(b)：位点首次 timeout 后同轮复核一次、只复核一次；
+        复核正常跑完 → 取复核判定（transient）。替身在单腿层。"""
+        host_wait.reset_history()
+        calls: list = []
+
+        def fake_leg(m, *a, **k):
+            calls.append(m.stable_id)
+            runner._LAST_LEG_TAIL = None
+            if len(calls) == 1:
+                from godot_qa_toolkit.mutation.reporting import \
+                    _mutant_record
+                return _mutant_record(m, "timeout", "probe", src="")
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            return _mutant_record(m, "killed", "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        pairs = runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak", [self._M(0)], self.FACE, set(),
+            False, None, "", "", "", None, None, self._Store(), {},
+            {"add": "h"}, kill_bail=False)
+        assert len(calls) == 2, f"单腿复核一次：{calls}"
+        assert pairs[0][1]["verdict"] == "killed"
+        assert "transient hang" in (pairs[0][1].get("reason") or "")
+
+    def test_confirm_face_confirms_pinned(self, monkeypatch):
+        """§SPEC-020(c)（e2 探针 §5）：1 挂 + 3 正常 → timeout_pinned 且
+        确认；挂起腿同轮复核一次（单腿调用 5 次）。"""
+        host_wait.reset_history()
+        calls: list = []
+
+        def fake_leg(m, *a, **k):
+            calls.append(m.stable_id)
+            runner._LAST_LEG_TAIL = None
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            if int(m.stable_id.split("#")[1]) == 0:
+                return _mutant_record(m, "timeout", "probe", src="")
+            return _mutant_record(m, "killed", "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        pairs = runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak", [self._M(i) for i in range(4)],
+            self.FACE, set(), False, None, "", "", "", None, None,
+            self._Store(), {}, {"add": "h"}, kill_bail=False)
+        assert len(calls) == 5, f"挂起腿复核一次：{calls}"
+        assert pairs[0][1]["verdict"] == "timeout_pinned"
+        assert pairs[0][1].get("pinned_confirmed") is True
+
+    def test_serial_confirm_reuse_rounds(self, tmp_path, monkeypatch):
+        """§SPEC-020(e)（serial_reuse 探针）：第一轮 1 挂+3 正常 → 确认；
+        第二轮输入不变——确认条目不执行（列入 diff_skipped 并带原因）、
+        summary.timeout_pinned 计数在场（K-R17）；第三轮 --mutate-all
+        强制重跑（executed 回到全量）。替身在单腿层，循环走产品代码。"""
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        target = proj / "calc.gd"
+        target.write_text("func add(a, b):\n\treturn a + b\n")
+        host_wait.reset_history()
+
+        def leg(m, *a, **k):
+            verdict = "timeout" if m.stable_id.endswith("#1") else "killed"
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            return _mutant_record(m, verdict, "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", leg)
+        monkeypatch.setattr(runner, "_run_gut_on_project",
+                            lambda root, timeout_s=60, tests_glob=None:
+                            (0, "baseline ok"))
+        r1 = mrunner_run(target, proj)
+        s1 = r1.get("summary") or {}
+        # 确认在同一轮内完成（§SPEC-020 e）：第一轮即 timeout_pinned
+        assert s1.get("timeout_pinned") == 1, s1
+        r2 = mrunner_run(target, proj)
+        s2 = r2.get("summary") or {}
+        assert s2.get("executed") == 2, \
+            f"确认条目不得重跑（只跑 3 个里的其余 2 个）：{s2}"
+        assert s2.get("timeout_pinned") == 1, "K-R17：串行计数在场"
+        assert any("#func:add#1" in sid
+                  for sid in (s2.get("diff_skipped") or []))
+        reasons = (r2.get("summary") or {}).get("diff_skipped_reasons") or {}
+        assert any(v == "reused:timeout_pinned_confirmed"
+                   and k.endswith("#func:add#1")
+                   for k, v in reasons.items())
+        r3 = mrunner_run(target, proj, mutate_all=True)
+        s3 = r3.get("summary") or {}
+        assert s3.get("executed") == 3, s3
+
+    def test_no_normal_face_two_rounds_stay_unconfirmed(self, tmp_path,
+                                                        monkeypatch):
+        """§SPEC-020(f)（k3_store 探针）：选面内没有正常跑完的位点——
+        第一轮 timeout×3、ok=false、库条目未确认；第二轮照旧重跑、
+        streak 转 timeout_pinned 但仍未确认。"""
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        target = proj / "calc.gd"
+        target.write_text("func add(a, b):\n\treturn a + b\n")
+        host_wait.reset_history()
+
+        def leg(m, *a, **k):
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            return _mutant_record(m, "timeout", "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", leg)
+        monkeypatch.setattr(runner, "_run_gut_on_project",
+                            lambda root, timeout_s=60, tests_glob=None:
+                            (0, "baseline ok"))
+        r1 = mrunner_run(target, proj)
+        assert r1.get("ok") is False
+        assert (r1.get("summary") or {}).get("timeout") == 3
+        r2 = mrunner_run(target, proj)
+        s2 = r2.get("summary") or {}
+        assert s2.get("executed") == 3, "未确认 → 下一轮照旧重跑"
+        assert s2.get("timeout_pinned") == 3
+
+    def test_incremental_landing_survives_interruption(self, monkeypatch):
+        """K-R16：非挂起腿当场落库（中断后不重跑）。替身第二腿执行时，
+        断言第一腿的条目已在库里——时序断言走产品循环。"""
+        host_wait.reset_history()
+        store = self._Store()
+        seen: list = []
+
+        def fake_leg(m, *a, **k):
+            runner._LAST_LEG_TAIL = None
+            seen.append((m.stable_id, sorted(store.entries)))
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            verdict = "killed" if len(seen) == 1 else "timeout"
+            return _mutant_record(m, verdict, "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak", [self._M(0), self._M(1)],
+            self.FACE, set(), False, None, "", "", "", None, None, store,
+            {}, {"add": "h"}, kill_bail=False)
+        assert seen[0][1] == [], "第一腿前库为空"
+        assert seen[1][1] != [], "第二腿执行时第一腿已入库（中断安全）"
+
+    def test_archive_revert_relabels_progress(self, monkeypatch):
+        """K-R15：大面积卡住（5 挂+1 正常）归档回退 timeout_pinned →
+        timeout 时，进度面 relabel 与终态一致。"""
+        import json as _json
+
+        class _Reporter:
+            def __init__(self) -> None:
+                self.counts: dict = {}
+                self.relabels: list = []
+
+            def record(self, m, verdict, elapsed_s=0.0) -> None:
+                label = verdict.get("verdict")
+                key = {"timeout": "timeout", "timeout_pinned":
+                       "timeout_pinned", "survived": "survived"}.get(
+                           label, "other")
+                self.counts[key] = self.counts.get(key, 0) + 1
+
+            def relabel(self, old, new, n=1) -> None:
+                self.relabels.append((old, new, n))
+                self.counts[old] = self.counts.get(old, 0) - n
+                self.counts[new] = self.counts.get(new, 0) + n
+
+        reporter = _Reporter()
+        plans = ([("timeout", 0, 0, 16)] * 5
+                 + [("survived", 10000, 16, 16)])
+        host_wait.reset_history()
+        calls: list = []
+
+        def fake_leg(m, *a, **k):
+            calls.append(m.stable_id)
+            runner._LAST_LEG_TAIL = None
+            verdict, ms, run, total = plans[int(m.stable_id.split("#")[1])]
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            return _mutant_record(m, verdict, "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak", [self._M(i) for i in range(6)],
+            self.FACE, set(), False, None, "", "", "", None,
+            reporter=reporter, store2=self._Store(), prior_entries={},
+            scopes={"add": "h"}, kill_bail=False)
+        assert reporter.relabels == [("timeout_pinned", "timeout", 5)], \
+            "归档回退必须修正进度面"
+        assert reporter.counts.get("timeout") == 5
+        assert reporter.counts.get("timeout_pinned", 0) == 0
+
+    def test_directory_face_single_entry_per_leg(self, monkeypatch):
+        """K-R19：目录形态（无脚本清单）同一条腿只入窗一次（双计会让
+        P90 失真）——tail 带 marker 时也不得双计。"""
+        host_wait.reset_history()
+        runner._LAST_LEG_TAIL = (
+            "GQT_DIRECT_SCRIPTS=16/16 bail=false\n"
+            "GQT_GUTTIMING gut_ms=4800\n")
+        from godot_qa_toolkit.mutation.reporting import _mutant_record
+
+        def fake_leg(m, *a, **k):
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            return _mutant_record(m, "killed", "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak", [self._M(0)], self.FACE, set(),
+            False, None, "", "", "", None, None, self._Store(), {},
+            {"add": "h"}, kill_bail=False, direct_scripts=None)
+        key = host_wait.face_key(self.FACE)
+        history = host_wait._HISTORY.get(key, [])
+        assert len(history) == 1, \
+            f"目录形态同腿同键只记一次：{history}"
+
+    def test_project_host_wait_covers_every_file(self):
+        """K-R20：并行多文件的每个 summary 都携带 host_wait（修前只有
+        第一个文件有）。"""
+        from godot_qa_toolkit.mutation import executor
+        host_wait.reset_history()
+        host_wait.record_normal_run("glob:x", 10000)
+        host_wait.resolve_for_face("glob:x")
+        results = [{"summary": {"file": "a.gd"}},
+                   {"summary": {"file": "b.gd"}}]
+        executor._project_host_wait(results)
+        assert all("host_wait" in r["summary"] for r in results), \
+            [r.get("summary", {}).get("host_wait") for r in results]
+
+
+def mrunner_run(target, proj, mutate_all=False):
+    """run_mutation 直调（产品循环；替身已由调用方钉在单腿层）。"""
+    from godot_qa_toolkit.mutation import runner as mrunner
+    return mrunner.run_mutation(str(target), str(proj), budget=10,
+                                tests_glob="res://tests/",
+                                mutate_all=mutate_all)

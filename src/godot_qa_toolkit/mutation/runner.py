@@ -1098,6 +1098,11 @@ def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
     正确放行。allow_record=False = 毒 run 已成立（后续腿不再入窗）。"""
     if not allow_record:
         return
+    # K-R19：目录形态（direct_scripts=None）的入窗单点在
+    # `_record_normal_duration`（同键）——两处都记会让同一条腿在同一个
+    # 键上双计样本（不再依赖「目录形态宿主恰好不打 marker」不触发）。
+    if direct_scripts is None:
+        return
     from .killbail import (parse_gut_timing_marker, parse_scripts_progress)
     tail = _LAST_LEG_TAIL
     if tail is None:
@@ -1137,11 +1142,12 @@ def _discard_poison_samples(recorded: "dict[str, int] | None", poison_run: bool,
 
 def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
                               recorded: "dict[str, int] | None" = None
-                              ) -> None:
+                              ) -> int:
     """§SPEC-020（K-3/K-R5）：确认归档（选面级视角）——确认后的不终止
     需要「同选面其它位点正常跑完」；同选面大面积卡住（过半且不少于 5
     个）= 机器问题，不归因给变异体（回退 timeout 并披露），且**本轮
-    timing 样本不采信**（入窗的按计数丢弃）。"""
+    timing 样本不采信**（入窗的按计数丢弃）。返回回退条数（进度面
+    relabel 用，K-R15）。"""
     confirmed = [v for (_m, v) in raw_pairs
                  if v.get("verdict") == "timeout_pinned"]
     normal = [v for (_m, v) in raw_pairs
@@ -1151,6 +1157,7 @@ def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
     hung_total = timeout_total
     machine_issue = (hung_total >= 5 and hung_total * 2 > len(raw_pairs))
     poison_run = hung_total >= 5 and hung_total * 2 > len(raw_pairs)
+    reverted = 0
     for v in confirmed:
         if machine_issue or not normal:
             v["verdict"] = "timeout"
@@ -1160,8 +1167,10 @@ def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
                            "— " + str(v.get("reason") or ""))
             if machine_issue:
                 v["machine_issue_suspected"] = True
+            reverted += 1
     # K-R5：毒 run（挂起过半且 ≥5）→ 本轮全部入窗样本不采信
     _discard_poison_samples(recorded, poison_run, hung_total, len(raw_pairs))
+    return reverted
 
 
 
@@ -1201,6 +1210,17 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # SEE-1525 进度面唯一计数点：人眼进度行 + 机器可读分片。
         if reporter is not None:
             reporter.record(m, verdict, time.monotonic() - t_mutant)
+        # §SPEC-020（K-R16）：逐腿乐观落盘——非挂起腿当场入库（中断后已
+        # 跑完的位点不重跑）；挂起腿的条目等归档判定后写（选面级判定后
+        # 才带确认标记，且回退形态以未确认 timeout 入库——不违反「库里
+        # 的乐观落盘不得带确认标记」红线）。
+        if store2 is not None \
+                and verdict.get("verdict") not in ("timeout",
+                                                   "timeout_pinned"):
+            prior = prior_entries.get(m.stable_id)
+            streak, v2_verdict = streak_for(prior, verdict["verdict"])
+            store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
+                                           scopes or {}, time.time()))
         # 中断安全增量落盘：乐观 streak（毒窗口收尾修正）。
         # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
         # （启动失败类 run_error 拒收——verdict 零信息量）。
@@ -1212,9 +1232,16 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
         _recheck_and_archive(verdict, tests_glob, direct_scripts,
                              recorded, allow_record=not poison_latched)
-    _archive_pinned_confirmed(raw_pairs, recorded)
-    # §SPEC-020（K-R12）：归档判定后的最终 verdicts 统一落盘（库与报告
-    # 一致；streak 用归档后的 verdict 重算）。
+    reverted = _archive_pinned_confirmed(raw_pairs, recorded)
+    # §SPEC-019（K-R15）：归档回退（机器问题）的进度面修正——进度行在
+    # 归档前已写 timeout_pinned，终态是 timeout，此处改档保持一致。
+    if reverted and reporter is not None:
+        relabel = getattr(reporter, "relabel", None)
+        if relabel is not None:
+            relabel("timeout_pinned", "timeout", reverted)
+    # §SPEC-020（K-R12/K-R16）：挂起腿条目在归档判定后落盘（库与报告
+    # 一致；确认的带标记、回退的以未确认 timeout 入库；streak 用归档后
+    # 的 verdict 重算）。非挂起腿已在循环内逐腿乐观落盘（中断安全）。
     if store2 is not None:
         for m, verdict in pending_entries:
             prior = prior_entries.get(m.stable_id)

@@ -1,6 +1,6 @@
 # SEE-1695 §SPEC-033 真机 CI 门（standalone-only，2026-12-05 Owner
 # 裁决后 order 模式与同进程真机组作业已删除）：装 Godot
-# （docs/godot-binary-cache-design.md §2 缓存方案）+ 显式注入
+# （docs/engineering/testing-ci-gate.md「装 Godot 与升版」）+ 显式注入
 # GQT_FORMS_GUT_DIR（KOL 检出 addons/gut，与 dev 栈同源同份），跑
 # standalone（逐条独立进程，一遍，分片按耗时均衡 + --aggregate）与
 # 显式失败演示，各段与总耗时可量。

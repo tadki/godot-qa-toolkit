@@ -83,7 +83,7 @@ def _chunk_worker(payload: dict) -> dict:
     # §SPEC-019（K-R4）：子进程的等待上限解析结果回传父进程
     from .host_wait import transfer_resolution
     if payload.get("serial"):
-        return _with_diag_transfer(_x("run_mutation")(
+        out = _with_diag_transfer(_x("run_mutation")(
             payload["file"], payload["project_root"], budget=payload["budget"],
             timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
             binary_kind=binary_kind,
@@ -97,7 +97,9 @@ def _chunk_worker(payload: dict) -> dict:
             break_on_baseline_failure=break_on_baseline_failure,
             baseline_break_trigger=baseline_break_trigger,
             kill_bail=kill_bail))
-    return _with_diag_transfer(_x("run_mutation")(
+        out["_hw_transfer"] = transfer_resolution()
+        return out
+    out = _with_diag_transfer(_x("run_mutation")(
         payload["file"], payload["project_root"], budget=payload["budget"],
         timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
         precomputed_baseline=payload["baseline"],
@@ -114,6 +116,8 @@ def _chunk_worker(payload: dict) -> dict:
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail,
     ))
+    out["_hw_transfer"] = transfer_resolution()
+    return out
 def _merge_prefilter_disclosure(cur, pf) -> object:
     """SEE-1587：prefilter 披露跨分片合并——dict 计数求和、source 取首个
     非空；字符串态（store_miss 等）最后写入者为准。"""

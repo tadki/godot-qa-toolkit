@@ -1020,15 +1020,17 @@ _LAST_LEG_TAIL: "str | None" = None
 
 def _record_normal_duration(tests_glob: "str | None", verdict: dict,
                             tail: "str | None",
-                            direct_scripts: "list[str] | None" = None
-                            ) -> None:
+                            direct_scripts: "list[str] | None" = None,
+                            allow_record: bool = True) -> None:
     """§SPEC-019（K-1/K-R1/K-R2）：正常跑完的腿耗时入 timing history。
 
-    选面键 = face_key(tests_glob, direct_scripts)——记录与解析同键
-    （K-R1）。入窗条件 = **跑完整选面**（DIRECT_SCRIPTS marker 的
-    run==total；kill-bail 早停的腿只跑了一部分，当样本会把 P90 拉低、
-    上限偏紧——K-R2）。挂起/超时腿不采信（毒 run 样本不落库）。"""
-    if tail is None:
+    选面键 = face_key(tests_glob)（目录键——常驻腿请求键；脚本清单键由
+    `_recheck_and_archive` 记，两侧与各自请求侧同键）。入窗条件 =
+    **跑完整选面**（DIRECT_SCRIPTS marker 的 run==total；kill-bail 早停
+    的腿只跑了一部分，当样本会把 P90 拉低、上限偏紧——K-R2）。挂起/
+    超时腿不采信（毒 run 样本不落库）；allow_record=False = 毒 run 已
+    成立（后续腿不再入窗，K-R5）。"""
+    if tail is None or not allow_record:
         return
     if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
                                           "run_error"):
@@ -1085,21 +1087,30 @@ def _run_single_mutant_with_recheck(m, path, project_root: str,
 
 def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
                          direct_scripts: "list[str] | None" = None,
-                         recorded: "dict[str, int] | None" = None) -> None:
+                         recorded: "dict[str, int] | None" = None,
+                         allow_record: bool = True) -> None:
     """§SPEC-020（K-3）：正常耗时入窗（单腿；归档在选面级）。
 
     recorded：本次 run 各选面键的入窗样本计数（毒 run 判定触发时按计数
-    丢弃——K-R5）。"""
-    from .host_wait import face_key, record_normal_run
-    from .killbail import parse_gut_timing_marker
+    丢弃——K-R5）。入窗条件与 `_record_normal_duration` 同门（K-R2）：
+    直驱腿必须跑完整选面（marker 已跑==总数；kill-bail 早停只跑一部分，
+    当样本会把 P90 拉低、上限偏紧）；单块选面上早停的腿已跑数==总数，
+    正确放行。allow_record=False = 毒 run 已成立（后续腿不再入窗）。"""
+    if not allow_record:
+        return
+    from .killbail import (parse_gut_timing_marker, parse_scripts_progress)
     tail = _LAST_LEG_TAIL
     if tail is None:
         return
     if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
                                           "run_error"):
         return
+    progress = parse_scripts_progress(tail)
+    if progress is not None and progress[0] != progress[1]:
+        return  # kill-bail 早停：未跑完整选面，不当样本（K-R2）
     ms = parse_gut_timing_marker(tail)
     if ms:
+        from .host_wait import face_key, record_normal_run
         key = face_key(tests_glob, direct_scripts)
         record_normal_run(key, ms)
         if recorded is not None:
@@ -1107,11 +1118,17 @@ def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
 
 
 
+def _is_poison_trend(hung_total: int, processed: int) -> bool:
+    """§SPEC-019（K-R5/c）：毒 run 判据（与 D5 毒窗口同一出处）——挂起
+    **过半且不少于 5 个**；单腿/少量挂起不构成毒 run。"""
+    return hung_total >= 5 and hung_total * 2 > processed
+
+
 def _discard_poison_samples(recorded: "dict[str, int] | None", poison_run: bool,
                             hung_total: int, raw_total: int) -> None:
     """§SPEC-019（K-R5）：毒 run（挂起过半且 ≥5）→ 本轮全部入窗样本不采信
     （入窗的按计数丢弃；窗口 maxlen 自动挤掉最旧，不丢历史）。"""
-    if recorded and (poison_run or hung_total * 2 > raw_total):
+    if recorded and (poison_run or _is_poison_trend(hung_total, raw_total)):
         from .host_wait import discard_recent
         for key, n in recorded.items():
             discard_recent(key, n)
@@ -1157,6 +1174,8 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
     raw_pairs: list[tuple] = []
     recorded: "dict[str, int]" = {}
     pending_entries: list = []
+    hung_total = 0
+    poison_latched = False
     for seq, m in enumerate(mutants):
         t_mutant = time.monotonic()
         verdict = _run_single_mutant_with_recheck(
@@ -1166,9 +1185,18 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
             target_rel=target_rel, target_res=target_res,
             direct_scripts=direct_scripts, bail_enabled=kill_bail,
             red_pairs=red_pairs)
+        # §SPEC-019（c/K-R5）：毒 run 一经成立（挂起过半且 ≥5）即时生效
+        # ——本轮已入窗样本按计数丢弃，后续腿不再入窗（此前只有循环后的
+        # 归档判定，守卫是死代码）。
+        if verdict.get("verdict") in ("timeout", "timeout_pinned"):
+            hung_total += 1
+        if not poison_latched and _is_poison_trend(hung_total, seq + 1):
+            _discard_poison_samples(recorded, True, hung_total, seq + 1)
+            poison_latched = True
         # §SPEC-019（K-1）：正常跑完的耗时入 timing history（挂起腿不采信
         # ——毒 run 样本不落库，样本不足一律沿用 120 秒缺省）。
-        _record_normal_duration(tests_glob, verdict, _LAST_LEG_TAIL)
+        _record_normal_duration(tests_glob, verdict, _LAST_LEG_TAIL,
+                                allow_record=not poison_latched)
         raw_pairs.append((m, verdict))
         # SEE-1525 进度面唯一计数点：人眼进度行 + 机器可读分片。
         if reporter is not None:
@@ -1183,8 +1211,8 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
             (m, verdict))
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
         _recheck_and_archive(verdict, tests_glob, direct_scripts,
-                             recorded)
-    _archive_pinned_confirmed(raw_pairs)
+                             recorded, allow_record=not poison_latched)
+    _archive_pinned_confirmed(raw_pairs, recorded)
     # §SPEC-020（K-R12）：归档判定后的最终 verdicts 统一落盘（库与报告
     # 一致；streak 用归档后的 verdict 重算）。
     if store2 is not None:

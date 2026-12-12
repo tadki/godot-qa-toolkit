@@ -169,3 +169,22 @@ class TestGR3WorkerLinesDrain:
                    for d in mr._LAST_GUT_DIAGNOSTICS)
         assert mr._WORKER_DIAG_LINES == [], "drain 后行缓冲清空"
         mr._LAST_GUT_DIAGNOSTICS.clear()
+
+
+def test_run_measurement_entry_clears_ledger(monkeypatch, tmp_path):
+    """§SPEC-010（工作项 G）：run_measurement 入口清零测量累积面——
+    同进程上一次 run 的腿诊断不得带进本次报告（跨 run 零泄漏）。"""
+    from godot_qa_toolkit.measurement import orchestrator, shadowio
+    shadowio.GUT_DIAGNOSTICS_LEDGER.append(
+        {"source": "stale", "level": "error", "text": "previous run"})
+    seen = {}
+
+    def fake_locked(*a, **k):
+        seen["ledger"] = list(shadowio.GUT_DIAGNOSTICS_LEDGER)
+        return {}
+
+    monkeypatch.setattr(orchestrator, "_run_measurement_locked", fake_locked)
+    orchestrator.run_measurement(tmp_path, ["res://x.gd"],
+                                 {"recipe_version": "x"})
+    assert seen["ledger"] == [], \
+        "run_measurement 入口必须清零累积面（上一次 run 的不得沿用）"

@@ -1520,6 +1520,7 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
     return (round(time.monotonic() - t0, 3), _group_fresh_edges(arm_map),
             results, fid_by_line_by_rel)
 
+
 def _group_fresh_edges(inc_arm: dict) -> dict:
     out = {}
     for key in _FWD_KEYS + _LINE_KEYS:

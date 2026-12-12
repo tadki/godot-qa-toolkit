@@ -36,14 +36,17 @@ def killed_by_certificate_rows(reused) -> "tuple[list, int]":
     缺证书计数)——planner.reuse_disclosure_from_plan 与
     runhelp._reuse_presence_disclosure 两套复用披露拼装的唯一出处。
     非 dict 条目与缺 killed_by 的条目都计入缺证书（两处原口径逐位一致，
-    各自的键序与键集由调用方保持）。"""
+    各自的键序与键集由调用方保持）。§SPEC-023（§SPEC-030 L5）：带
+    `killed_by_nontermination` 的复用击杀没有证书是设计如此——不计入
+    缺证书（来源经 `reused_nontermination_killed` 单列披露）。"""
     certs = []
     omitted = 0
     for sid, entry in (reused or {}).items():
         kb = entry.get("killed_by") if isinstance(entry, dict) else None
         if kb is not None:
             certs.append({"id": sid, "killed_by": kb})
-        else:
+        elif not (isinstance(entry, dict)
+                  and entry.get("killed_by_nontermination")):
             omitted += 1
     return certs, omitted
 

@@ -143,3 +143,94 @@ class TestGR9AbsorptionIntoMutation:
         assert shadowio.GUT_DIAGNOSTICS_LEDGER == [], (
             "吸收语义：并 入后清空，防同一诊断重复计入")
         runner._LAST_GUT_DIAGNOSTICS.clear()
+
+
+class TestGR9TruthSelectCallSites:
+    """G-R9 调用点：truth_select 的两处 run_measurement 之后必须吸收
+    measurement 腿诊断（吸收原语已在上一类；这里补调用点接线的判定）。"""
+
+    def test_ensure_generate_absorbs_after_measurement(self, monkeypatch,
+                                                       tmp_path):
+        from godot_qa_toolkit.mutation import runner, truth_select as ts
+        from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
+        from godot_qa_toolkit import projectroot as pr
+        calls = []
+        monkeypatch.setattr(runner, "note_shadowio_leg_diagnostics",
+                            lambda: calls.append(1))
+        monkeypatch.setattr(pr, "ensure_import_cache", lambda root: None)
+        monkeypatch.setattr(rcp, "build_recipe",
+                            lambda root: ({"recipe_version": "x"}, None))
+        monkeypatch.setattr(orchestrator, "fail_on_red_baseline",
+                            lambda: False)
+        monkeypatch.setattr(ts, "_ensure_targets_exact",
+                            lambda files: list(files))
+        monkeypatch.setattr(ts, "_intolerant_tests_config", lambda: None)
+        monkeypatch.setattr(ts, "_build_gate_fail_reason",
+                            lambda doc, annex=False: None)
+        monkeypatch.setattr(ts, "_record", lambda e: None)
+        monkeypatch.setattr(ts, "load_map",
+                            lambda p: {"arms": {"gut_full": {}}})
+
+        def fake_run_measurement(root, targets, recipe, **kw):
+            Path(kw["attribution_out"]).write_text("{}", encoding="utf-8")
+            return {}
+
+        monkeypatch.setattr(orchestrator, "run_measurement",
+                            fake_run_measurement)
+        tgt = tmp_path / "a.gd"
+        tgt.write_text("extends Node\n", encoding="utf-8")
+        out = str(tmp_path / "map.json")
+        ts._ensure_generate(str(tmp_path), out, [str(tgt)], None, "create",
+                            None, time.monotonic())
+        assert calls == [1], \
+            "auto map build 之后必须吸收 measurement 腿诊断（G-R9 调用点）"
+
+    def test_regenerate_absorbs_after_measurement(self, monkeypatch,
+                                                  tmp_path):
+        from godot_qa_toolkit.mutation import runner, truth_select as ts
+        from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
+        calls = []
+        monkeypatch.setattr(runner, "note_shadowio_leg_diagnostics",
+                            lambda: calls.append(1))
+        monkeypatch.setattr(ts, "_REGENERATED", set())
+        monkeypatch.setattr(ts, "_record", lambda e: None)
+        monkeypatch.setattr(ts, "load_map",
+                            lambda p: {"target_files": ["a.gd"],
+                                       "arms": {"gut_full": {}}})
+        monkeypatch.setattr(ts, "validate_refresh",
+                            lambda before, after: None)
+        monkeypatch.setattr(rcp, "build_recipe",
+                            lambda root: ({"recipe_version": "x"}, None))
+
+        def fake_run_measurement(root, targets, recipe, **kw):
+            Path(kw["attribution_out"]).write_text("{}", encoding="utf-8")
+            return {}
+
+        monkeypatch.setattr(orchestrator, "run_measurement",
+                            fake_run_measurement)
+        path = tmp_path / "map.json"
+        path.write_text("{}", encoding="utf-8")
+        assert ts._regenerate(str(tmp_path), str(path),
+                              "res://src/a.gd") is True
+        assert calls == [1], \
+            "regenerate 之后必须吸收 measurement 腿诊断（G-R9 调用点）"
+
+
+class TestGR7SpawnWorkerEngineStderrPipe:
+    def test_worker_engine_stderr_wired_to_pipe(self, monkeypatch, tmp_path):
+        import subprocess as _sp
+        from godot_qa_toolkit.gutexec import engine
+        captured = {}
+
+        class _FakePopen:
+            def __init__(self, argv, **kw):
+                captured.update(kw)
+
+        monkeypatch.setattr(engine.subprocess, "Popen", _FakePopen)
+        monkeypatch.setattr(engine, "_engine_spawn_preexec", lambda: None)
+        engine.spawn_worker_engine(["godot", "--headless"],
+                                   cwd=str(tmp_path), env={})
+        assert captured.get("stderr") is _sp.PIPE, \
+            "worker 引擎 stderr 必须接 PIPE（G-R7 诊断透传数据源）"
+        assert captured.get("stdout") is _sp.PIPE
+        assert captured.get("stdin") is _sp.PIPE

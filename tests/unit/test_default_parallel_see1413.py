@@ -162,6 +162,50 @@ class TestDefaultParallelRouting:
         assert by_file["a.gd"]["summary"]["jobs"] == 2
         assert by_file["b.gd"]["summary"]["jobs"] == 1
 
+    def test_merge_results_aggregates_nontermination_face(self) -> None:
+        """§SPEC-032：并行路由的父层合并把 §SPEC-023(a) 的三键带到单文件
+        summary——位点取并集（同一文件跨分片重复出现的位点不双计）、计数
+        由并集大小求得、理由取首个非空（与串行面 `_mutation_report` 同
+        键同口径）。"""
+        chunks = [{"file": "a.gd"}, {"file": "a.gd"}]
+        chunk_results = [
+            {"summary": {
+                "mutants": 2, "killed": 1,
+                "nontermination_killed": 1,
+                "nontermination_sites": ["x.gd#f#2"],
+                "nontermination_reason": (
+                    "mutation-induced non-termination: hung twice — a"),
+            }, "failures": []},
+            {"summary": {
+                "mutants": 2, "killed": 1,
+                "nontermination_killed": 1,
+                "nontermination_sites": ["x.gd#f#1", "x.gd#f#2"],
+                "nontermination_reason": (
+                    "mutation-induced non-termination: hung twice — b"),
+            }, "failures": []},
+        ]
+        merged = executor._merge_results(chunks, chunk_results, jobs=2)
+        summary = merged["results"][0]["summary"]
+        assert summary["nontermination_killed"] == 2, (
+            "位点并集大小 = 2（x.gd#f#2 跨两片出现只计一次）")
+        assert summary["nontermination_sites"] == [
+            "x.gd#f#1", "x.gd#f#2"], summary["nontermination_sites"]
+        assert summary["nontermination_reason"] == (
+            "mutation-induced non-termination: hung twice — a"), (
+            "理由取首个非空")
+
+    def test_merge_results_no_nontermination_keys_when_zero(self) -> None:
+        """§SPEC-032：零条时三键零键增量（与串行面一致）。"""
+        chunks = [{"file": "a.gd"}]
+        chunk_results = [
+            {"summary": {"mutants": 2, "killed": 2}, "failures": []},
+        ]
+        merged = executor._merge_results(chunks, chunk_results, jobs=1)
+        summary = merged["results"][0]["summary"]
+        for k in ("nontermination_killed", "nontermination_sites",
+                  "nontermination_reason"):
+            assert k not in summary, (k, summary)
+
     def test_merge_results_preserves_abort_and_timing_metadata(self) -> None:
         """baseline 中止不得被零计数合并成 ok，已有 timing 字段不得丢失。"""
         chunks = [{"file": "a.gd"}]

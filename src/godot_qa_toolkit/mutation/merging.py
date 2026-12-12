@@ -172,6 +172,13 @@ def _accumulate_chunk(agg: dict, cr: dict,
     agg["freshness"] += list(s.get("freshness") or [])
     agg["killed_by_certificates"] += list(s.get("killed_by_certificates") or [])
     agg["suspected_orphans"] += list(s.get("suspected_orphans") or [])
+    # §SPEC-032：§SPEC-023(a) 的三键与串行面同口径——位点并集（同一文件
+    # 跨分片时不双计），计数由并集大小在 `_file_summary` 求得；理由取首个
+    # 非空（各分片的具名文案一致）。
+    agg["nontermination_sites"].update(
+        s.get("nontermination_sites") or [])
+    if s.get("nontermination_reason") and not agg["nontermination_reason"]:
+        agg["nontermination_reason"] = s["nontermination_reason"]
     # §SPEC-202（只加不改）：跨分片阶段耗时求和 + RSS 峰值取最大（分片级
     # VmHWM 是各 worker 进程自己的高水位——文件级取 max 为其诚实上界）。
     for k, v in (s.get("stage_timings") or {}).items():
@@ -239,6 +246,9 @@ def _new_file_agg(file: str) -> dict:
         "total_sites": None, "attention": None,
         "freshness": [], "killed_by_certificates": [],
         "suspected_orphans": [],
+        # §SPEC-032：不终止击杀的三键跨分片聚合——位点集合（并集，跨分片
+        # 同文件不双计）与具名理由（各分片同文案，取首个非空）。
+        "nontermination_sites": set(), "nontermination_reason": None,
         "stage_timings": {}, "rss_peak_mb": 0.0,
     }
 
@@ -350,6 +360,14 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         **({"resumed": agg["resumed"]} if resumed_present else {}),
         **({"killed_cert_omitted": agg["killed_cert_omitted"]}
            if agg["killed_cert_omitted"] else {}),
+        # §SPEC-032：不终止击杀的单列计数/位点清单/具名理由（与串行面
+        # `_mutation_report` 同键同值；零条零键增量）。
+        **({"nontermination_killed": len(agg["nontermination_sites"])}
+           if agg["nontermination_sites"] else {}),
+        **({"nontermination_sites": sorted(agg["nontermination_sites"])}
+           if agg["nontermination_sites"] else {}),
+        **({"nontermination_reason": agg["nontermination_reason"]}
+           if agg["nontermination_reason"] else {}),
         # SEE-1717 §SPEC-017：显式低超时标记（分片超时参数 <600 默认）。
         **({"timeout_below_default": True} if timeout_lowered else {}),
         "stage_timings": {k: round(v, 3)

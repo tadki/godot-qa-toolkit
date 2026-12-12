@@ -149,3 +149,70 @@ class TestHangRegistryKillRule:
         assert len(hang_registry.rows()) == 40, \
             "并发写不丢样本（锁内读改写）"
         hang_registry.reset_local()
+
+
+class TestHangRegistryRowSemantics:
+    """§SPEC-023(c)：登记行字段语义——「这是它第几次」按同域自增；
+    结局只把未被判成瞬时的行标为 confirmed。"""
+
+    def test_ordinal_increments_within_domain(self, tmp_path):
+        from godot_qa_toolkit.mutation import hang_registry
+        hang_registry.reset_local()
+        hang_registry.configure(str(tmp_path), "run-a")
+        m = _Site()
+        for _ in range(3):
+            hang_registry.record(m, **_hang_kwargs())
+        face = _hang_kwargs()["face"]
+        ords = [r["ordinal"] for r in hang_registry.rows()
+                if r["face"] == face]
+        assert ords == [1, 2, 3], f"同域第几次必须自增：{ords}"
+        hang_registry.record(m, **_hang_kwargs(face="glob:res://tests/other/"))
+        other = [r["ordinal"] for r in hang_registry.rows()
+                 if r["face"] == "glob:res://tests/other/"]
+        assert other == [1], f"不同选法域各自从 1 起：{other}"
+        hang_registry.reset_local()
+
+    def test_confirm_marks_only_non_transient(self, tmp_path):
+        from godot_qa_toolkit.mutation import hang_registry
+        hang_registry.reset_local()
+        hang_registry.configure(str(tmp_path), "run-a")
+        m = _Site()
+        r1 = hang_registry.record(m, **_hang_kwargs())
+        hang_registry.resolve_transient(r1)
+        r2 = hang_registry.record(m, **_hang_kwargs())
+        hang_registry.confirm(m.stable_id, face=_hang_kwargs()["face"],
+                              scope_hash="h1", target="res://src/calc.gd")
+        by_id = {r["row_id"]: r["outcome"] for r in hang_registry.rows()}
+        assert by_id[r1] == "transient", (
+            f"已判瞬时的行不得被 confirm 改成 confirmed：{by_id}")
+        assert by_id[r2] == "confirmed", by_id
+        hang_registry.reset_local()
+
+
+class TestReportingNonterminationKeys:
+    """§SPEC-023(a)：单列计数/位点清单/具名理由由逐位点 results 求得；
+    不终止击杀没有证书不计入 killed_cert_omitted（R2-返修 E）。"""
+
+    def test_summary_keys_and_cert_omitted_exclusion(self):
+        from godot_qa_toolkit.mutation.reporting import _mutation_report
+        nt = {"id": "s#2", "verdict": "killed",
+              "killed_by_nontermination": True,
+              "reason": "mutation-induced non-termination: hung twice — x"}
+        plain = {"id": "s#1", "verdict": "killed", "reason": "new failure"}
+        rep = _mutation_report("x.gd", killed=2, survived=0, timeout_count=0,
+                               run_error_count=0, suspect_count=0,
+                               invalid_count=0, budget=10,
+                               results=[nt, plain])
+        s = rep["summary"]
+        assert s["nontermination_killed"] == 1, s
+        assert s["nontermination_sites"] == ["s#2"], s
+        assert s["nontermination_reason"] == nt["reason"], (
+            f"理由取位点记录原文（具名「变异体导致不终止」）：{s}")
+        assert s.get("killed_cert_omitted") == 1, (
+            f"只有普通无证书击杀计入缺证书：{s}")
+        rep2 = _mutation_report("x.gd", killed=1, survived=0,
+                                timeout_count=0, run_error_count=0,
+                                suspect_count=0, invalid_count=0, budget=10,
+                                results=[nt])
+        assert "killed_cert_omitted" not in rep2["summary"], (
+            "只有不终止击杀时不得计入缺证书（R2-返修 E）")

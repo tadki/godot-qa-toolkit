@@ -34,6 +34,16 @@ D5_TIMEOUT_PINNED_N = 2
 D5_POISON_MIN_COUNT = 5
 D5_POISON_RATIO = 0.5
 
+
+def is_poison_window(hung_count: int, total: int) -> bool:
+    """§SPEC-019(c)：毒 run / D5 毒窗口的**同一判据**——挂起不少于 5 个
+    且占比不少于一半（含恰好一半，如 10 条挂 5 条）。冷腿循环的毒 run
+    判定（`runner._is_poison_trend`）与这里 `apply_timeout_streaks` 的
+    挂起结论共用本函数，保证同一读数两边一致（HR-1）。"""
+    return (hung_count >= D5_POISON_MIN_COUNT and total > 0
+            and hung_count / total >= D5_POISON_RATIO)
+
+
 FULL_SIGNATURE_KEYS = ("line", "column", "kind", "original", "mutated")
 
 
@@ -275,8 +285,7 @@ def apply_timeout_streaks(raw_pairs: list, prior_entries: dict,
     """
     timeout_count = sum(1 for _, r in raw_pairs if r["verdict"] == "timeout")
     executed_n = len(raw_pairs)
-    poison = (timeout_count >= D5_POISON_MIN_COUNT and executed_n > 0
-              and timeout_count / executed_n >= D5_POISON_RATIO)
+    poison = is_poison_window(timeout_count, executed_n)
     outcome = StreakOutcome(suspended=poison)
     for m, record in raw_pairs:
         prior = prior_entries.get(m.stable_id)

@@ -431,10 +431,11 @@ class TestK1NarrowFixG1:
 
     def test_poison_latch_stops_later_legs(self, monkeypatch):
         """K-R5：毒 run 一经成立**即时生效**——即使收尾时挂起已不过半
-        （transient poison），毒后腿也不得入窗；只靠归档点收尾丢弃的
-        修前口径会把毒后腿样本留在窗口。"""
+        （transient poison：5 挂 + 6 正常 = 5/11 < 一半，按 §SPEC-019(c)
+        与 D5 同源判据不算毒窗口），毒后腿也不得入窗；只靠归档点收尾
+        丢弃的修前口径会把毒后腿样本留在窗口。"""
         plans = ([("timeout", 0, 0, 21)] * 5
-                 + [("survived", 10000, 21, 21)] * 5)
+                 + [("survived", 10000, 21, 21)] * 6)
         _pairs, _calls = self._run_legs(monkeypatch, plans,
                                         seed_ms=[10000, 10000, 10000])
         window = list(host_wait._HISTORY.get(self._scripts_key(), []))

@@ -25,20 +25,15 @@ from godot_qa_toolkit.mutation import (  # noqa: E402
     hang_registry, host_wait, killbail, runner)
 from godot_qa_toolkit.mutation.diffengine import (  # noqa: E402
     DiffPlan, _classify_by_verdict, plan_diff)
-from godot_qa_toolkit.mutation.error_diff import (  # noqa: E402
-    merge_gut_error_map)
 
 
 @pytest.fixture(autouse=True)
 def _reset_mutation_run_globals():
     """每条用例收尾还原触达的产品模块全局（timing history、腿尾输出、
-    基线报错集、差集披露旗标、诊断累积面）——不再留跨用例残留。"""
+    诊断累积面）——不再留跨用例残留。"""
     yield
-    from godot_qa_toolkit.mutation import runhelp
     runner._LAST_LEG_TAIL = None
-    runner._BASELINE_GUT_ERRORS = None
     runner._LAST_GUT_DIAGNOSTICS.clear()
-    runhelp._ERROR_DIFF_DISCLOSED = False
     host_wait.reset_history()
 
 
@@ -107,8 +102,6 @@ class TestK1Derivation:
             host_wait.record_normal_run(key, ms)
         host_wait.resolve_for_face(key)
         assert host_wait.derive_wait_ms(key) is not None
-        runner._BASELINE_GUT_ERRORS = [{"stale": True}]
-        runhelp._ERROR_DIFF_DISCLOSED = True
         executor.run_mutation_files(
             ["res://x.gd"], str(tmp_path),
             precomputed_plan={"problems": [{"severity": "error",
@@ -119,8 +112,6 @@ class TestK1Derivation:
         assert host_wait.derive_wait_ms(key) is None, \
             "run 入口必须清零 timing history（清零后样本不足 → 缺省）"
         assert host_wait.last_resolution() is None
-        assert runner._BASELINE_GUT_ERRORS is None
-        assert runhelp._ERROR_DIFF_DISCLOSED is False
 
 
 class TestK1DirectDriveTimingMarker:
@@ -199,7 +190,7 @@ class TestK3HungTierAndRecheck:
         leg = types.SimpleNamespace(
             gut_ran=False, timeout=True, dir_capped=False,
             dir_wait_ms=None, fail_count=0, hash_ok=True,
-            gut_errors=[], failing_tests=[], failing_scripts=[],
+            failing_tests=[], failing_scripts=[],
             test_ran_count=None, tests_ran=None, timings={})
         v = _classify_worker_leg_impl(m, leg, set(), False, None, ".", "src")
         assert v["verdict"] == "timeout", v["verdict"]

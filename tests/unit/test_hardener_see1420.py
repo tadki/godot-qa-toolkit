@@ -480,10 +480,16 @@ class TestConcurrentShardWriteRace:
 
 
 class TestDiffVsAllWithPinnedPrior:
-    """§10 × §08 组合：pinned prior 在场时差分跑 vs --mutate-all 全量跑
-    verdict 完全一致（streak 连续性不被 --mutate-all 重置）。"""
+    """§10 × §08 组合：带确认标记的 prior 在场时差分跑 vs --mutate-all
+    全量跑 verdict 完全一致（确认/复用语义不被 --mutate-all 重置）。
 
-    def test_pinned_consistent_between_diff_and_mutate_all(
+    SEE-1738 §SPEC-023（Owner 2026-12-12 裁决）：冷腿循环不再产生
+    timeout/timeout_pinned 终态——同轮两次卡住判击杀（变异体导致不终止）；
+    D5 的 timeout_pinned 档只服务常驻通道与旧库条目。本用例改钉新口径：
+    引擎腿边界（`_run_single_mutant`）返回 timeout 的位点经真实复核判
+    击杀，差分与 --mutate-all 的终态仍须逐位一致。"""
+
+    def test_nontermination_consistent_between_diff_and_mutate_all(
             self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path, TWO_FUNCS)
 
@@ -501,27 +507,23 @@ class TestDiffVsAllWithPinnedPrior:
             return keyed
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", gut)
-        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
-                            mk_keyed())  # SEE-1728 K-3：patch 层上移
+        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         r1 = mrunner.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
-        assert r1["summary"]["killed"] == 3
-        assert r1["summary"]["timeout"] == 3  # streak 1，未毒（3 < 5）
-        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
-                            mk_keyed())  # SEE-1728 K-3：patch 层上移
+        assert r1["summary"]["killed"] == 6
+        assert r1["summary"]["nontermination_killed"] == 3
+        assert r1["summary"].get("timeout", 0) == 0
+        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/")
-        assert r2["summary"]["timeout_pinned"] == 3  # streak 2 → pinned
-        monkeypatch.setattr(mrunner, "_run_single_mutant_with_recheck",
-                            mk_keyed())  # SEE-1728 K-3：patch 层上移
+        monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         r3 = mrunner.run_mutation(str(target), str(proj), budget=10,
                                   tests_glob="res://tests/",
                                   mutate_all=True)
         fkey = lambda fs: sorted(  # noqa: E731
             (f["id"], f["verdict"]) for f in fs)
         assert fkey(r2["failures"]) == fkey(r3["failures"])
-        assert r3["summary"]["timeout_pinned"] == 3
-        assert r3["summary"]["killed"] == 3
+        assert r3["summary"]["killed"] == 6
         assert r2["ok"] is True and r3["ok"] is True
 
 

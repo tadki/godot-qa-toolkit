@@ -71,24 +71,21 @@ class TestSerialEntryFace:
 
     def test_run_state_resets_at_entry(self, monkeypatch, tmp_path):
         from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import host_wait, runner, runhelp
+        from godot_qa_toolkit.mutation import host_wait, runner
         runner._LAST_GUT_DIAGNOSTICS.append({"source": "stale"})
-        runner._BASELINE_GUT_ERRORS = [{"stale": True}]
-        runhelp._ERROR_DIFF_DISCLOSED = True
+
         host_wait.record_normal_run("glob:x", 1234)
         seen: dict = {}
 
         def fake_run(**kw):
             seen["diag"] = list(runner._LAST_GUT_DIAGNOSTICS)
-            seen["baseline"] = runner._BASELINE_GUT_ERRORS
-            seen["disclosed"] = runhelp._ERROR_DIFF_DISCLOSED
+
             seen["history"] = dict(host_wait._HISTORY)
             return {"file": "src/x.gd", "summary": {}}
 
         monkeypatch.setattr(runner, "run_mutation", fake_run)
         cli._run_mutation_serial_body(self._args(str(tmp_path)), "gd")
-        assert seen == {"diag": [], "baseline": None, "disclosed": False,
-                        "history": {}}
+        assert seen == {"diag": [], "history": {}}
 
 
 class TestKillCertMultilineString:
@@ -208,42 +205,6 @@ class TestWorkerStderrSurfaced:
         assert mutate_runner._WORKER_STDERR_LINES == []
 
 
-class TestR11KillSourceStoredAndSurfaced:
-    """R-11：报错差集击杀来源随 v2 条目存取；复用条目在报告里可分辨
-    来源；`summary.error_diff_killed` 仍只计本轮新判。"""
-
-    def test_make_entry_stores_flag(self):
-        from godot_qa_toolkit.mutation.diffengine import make_entry
-        m = SimpleNamespace(stable_id="s1", scope_id="sc1", line=5,
-                            column=1, kind="ROR", original="==",
-                            mutated="!=")
-        entry = make_entry(
-            m, {"killed_by_error_diff": True,
-                "killed_by": [{"ownership_source": "runtime_error_diff"}]},
-            "killed", 0, {}, 1.0)
-        assert entry.get("killed_by_error_diff") is True
-        plain = make_entry(m, {"killed_by": None}, "killed", 0, {}, 1.0)
-        assert "killed_by_error_diff" not in plain, "非差集击杀零键增量"
-
-    def test_reused_entry_surface_carries_source(self):
-        from godot_qa_toolkit.mutation import executor
-        m = SimpleNamespace(stable_id="s1", file="src/x.gd", line=5,
-                            column=1, kind="ROR", operator="==",
-                            original="==", mutated="!=")
-        plan = SimpleNamespace(reused={
-            "s1": {"verdict": "killed",
-                   "killed_by": [{"ownership_source":
-                                  "runtime_error_diff"}],
-                   "killed_by_error_diff": True}})
-        r = {"summary": {"mutants": 0}, "failures": []}
-        executor._inject_reused(r, {"plan": plan, "mutants": [m], "src": ""})
-        row = r["summary"]["killed_by_certificates"][0]
-        assert row["killed_by_error_diff"] is True, (
-            "复用条目的击杀来源必须可分辨")
-        assert "error_diff_killed" not in r["summary"], (
-            "summary.error_diff_killed 只计本轮新判，复用不计")
-
-
 class TestColdLegsBookkeeping:
     """CR-L：非挂起腿不再双重入库；§SPEC-023(d)：机器问题保护已移除。"""
 
@@ -293,64 +254,3 @@ class TestColdLegsBookkeeping:
         assert pairs[0][1].get("killed_by_nontermination") is True
         assert not pairs[0][1].get("machine_issue_suspected"), \
             "不得再出现 machine_issue 标记"
-
-
-class TestR11CertlessReuseSource:
-    """R-11 余量：无证书的复用击杀条目在命令输出里分得出是不是报错差集
-    击杀（`summary.reused_error_diff_killed`）；有证书的由证书行承载；
-    `summary.error_diff_killed` 仍只计本轮新判。"""
-
-    def test_helper_filters_certless_error_diff_kills(self):
-        from godot_qa_toolkit.mutation.reporting import (
-            reused_error_diff_killed_ids)
-        reused = {
-            "cert_ed": {"verdict": "killed",
-                        "killed_by": [{"ownership_source":
-                                       "runtime_error_diff"}],
-                        "killed_by_error_diff": True},
-            "nocert_ed": {"verdict": "killed",
-                          "killed_by_error_diff": True},
-            "nocert_plain": {"verdict": "killed"},
-            "survivor_ed": {"verdict": "survived",
-                            "killed_by_error_diff": True},
-        }
-        assert reused_error_diff_killed_ids(reused) == ["nocert_ed"]
-
-    def test_zero_key_increment(self):
-        from godot_qa_toolkit.mutation.reporting import (
-            reused_error_diff_killed_ids)
-        assert reused_error_diff_killed_ids({}) == []
-        assert reused_error_diff_killed_ids(
-            {"s": {"verdict": "killed"}}) == []
-
-    def test_inject_reused_surfaces_certless_source(self):
-        from godot_qa_toolkit.mutation import executor
-        m = SimpleNamespace(stable_id="s1", file="src/x.gd", line=5,
-                            column=1, kind="ROR", operator="==",
-                            original="==", mutated="!=")
-        plan = SimpleNamespace(reused={
-            "s1": {"verdict": "killed", "killed_by_error_diff": True}})
-        r = {"summary": {"mutants": 0}, "failures": []}
-        executor._inject_reused(r, {"plan": plan, "mutants": [m], "src": ""})
-        assert r["summary"]["reused_error_diff_killed"] == ["s1"]
-        assert r["summary"]["killed_cert_omitted"] == 1
-        assert "error_diff_killed" not in r["summary"], (
-            "summary.error_diff_killed 只计本轮新判，复用不计")
-
-    def test_serial_presence_disclosure_includes_key(self):
-        from godot_qa_toolkit.mutation.runhelp import (
-            _reuse_presence_disclosure)
-        out = _reuse_presence_disclosure(
-            {"diff_skipped": ["s1"]},
-            {"s1": {"verdict": "killed", "killed_by_error_diff": True}})
-        assert out["reused_error_diff_killed"] == ["s1"]
-        assert out["killed_cert_omitted"] == 1
-
-    def test_planner_disclosure_includes_key(self):
-        from godot_qa_toolkit.mutation.planner import (
-            reuse_disclosure_from_plan)
-        plan = SimpleNamespace(reused={
-            "s1": {"verdict": "killed", "killed_by_error_diff": True}},
-            executed=[])
-        out = reuse_disclosure_from_plan(plan)
-        assert out["reused_error_diff_killed"] == ["s1"]

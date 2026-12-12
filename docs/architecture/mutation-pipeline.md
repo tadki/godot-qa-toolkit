@@ -99,7 +99,7 @@ sequenceDiagram
 | 执行方案 `exec_scheme` | 身份包 | 冷通道或常驻通道；父层首次解析后是唯一权威，漂移在执行前中止 |
 | killed 证书 | 续跑条目 | killer 测试及其依赖哈希都还在才允许复用 |
 | 卡住登记表 | `hang_registry.py` | `<root>/.qa-cache/hang-registry.json`（带 `hang-registry.lock` 文件锁，冷热共用、跨进程跨次运行）：一行一次卡住；同一位点累计两次未被判成瞬时的卡住即判击杀（报告单列 `nontermination_killed` / `nontermination_sites` / `nontermination_reason`）；测试选法或被测范围变化即作废 |
-| 等待上限样本 | `host_wait.py` | `<root>/.qa-cache/host-wait-samples.json`：按选面键累积正常跑完耗时，推导脚本清单面的宿主等待上限（`min(120s, max(30s, 4×P90))`）；跨进程跨次运行共享，不进 resume key |
+| 等待上限样本 | `host_wait.py` | `<root>/.qa-cache/host-wait-samples.json`：按腿的选面键累积正常跑完耗时，推导宿主等待上限（`min(120s, max(30s, 4×P90))`）——冷直驱脚本清单面用 `scripts:` 键、目录面用 `glob:` 键，常驻脚本清单面按会话目录键 `glob:` 推导；跨进程跨次运行共享，不进 resume key |
 | `timeout_streak` | 续跑条目 | D5 跨 run 连续超时的独立 `timeout_pinned` 档，不计入门禁；`pinned_confirmed` 后复用，未确认每轮重跑 |
 | 判定基线快照 | `verdict_source.py` | 地图新鲜度与当前树一致才可用，否则具名失败 |
 | 影子槽 | `shadowpool.py` | 取槽、写入 mutant、归还时还原并断言等于原码 |
@@ -114,4 +114,4 @@ sequenceDiagram
 - 卡尺寻址（`--mutation`、`--lines`）恒为串行单任务，不受 `--jobs` 影响；`--lines` 在无失效因素时复用已判定的条目，`--mutation` 恒强制新执行。
 - 槽是硬链接克隆，原地改写真实仓已有的文件会穿透；常驻会话的私有 `user://` 目录没有显式删除。两条都见 [artifacts-and-cache.md](artifacts-and-cache.md) 与 [gutexec.md](gutexec.md)。
 - 多文件并行时各文件 `summary.host_wait` 携带同一份读数（首个分片解析的结果），不是各文件自己选面的；行级选面下各文件的选面可能不同（K-R22）。
-- 宿主等待上限推导只覆盖脚本清单面；目录面用会话超时派生的 `dir_wait_ms`（K-R8 / K-R13 的通道范围）。
+- 等待上限推导覆盖冷直驱的两种选面（脚本清单面用脚本键、目录面用目录键）与常驻腿的脚本清单面（推导窗口按会话目录键）；常驻目录面腿的宿主上限是会话超时派生的 `dir_wait_ms`，不走 `host_wait_ms`（K-R8 / K-R13 的通道范围）。

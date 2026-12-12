@@ -78,6 +78,7 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   as `killed_cert_omitted`; the key is absent when it is zero. Reused killed
   records still do not re-enter `failures`. A missing certificate makes the
   next run conservatively rerun that entry (`cert_missing`).
+- Non-termination keys: a site killed by two non-transient hangs sets `nontermination_killed` (count), `nontermination_sites` (sorted stable ids) and `nontermination_reason` (named reason); all three are absent when no such kill occurred. `hang_events` carries this run's hang-registry rows; `diff_skipped_reasons` maps a reused site id to its reason (`reused:nontermination_killed` / `reused:timeout_pinned_confirmed`) and is absent when empty. `host_wait {ms, source, samples}` reports the script-list face wait-limit source (`explicit` / `env` / `derived` / `default`) and sample count.
 - Kill-bail keys: `kill_bail`, `kill_bail_face`, `kill_bail_disabled_by`, `kill_bail_scripts` — always present on the normal path; killed details carry `kill_bail_info` (scripts_run / scripts_total / new_failure). Early bail is internal behaviour of the existing schemes: no `exec_scheme` token is added and the cache identity is unchanged.
 - Baseline-skip keys: `baseline_skip {applied, face, requested}`
   on the normal path when the baseline is dirty; `face` is the effective

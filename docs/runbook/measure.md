@@ -124,6 +124,10 @@ full description is in [measure-run.md](measure-run.md) "Plan-first flow".
 Field-level definitions: [measure-run contract](../contracts/measure-run.md)
 (suite) and [measure-map contract](../contracts/measure-map.md) (scope).
 
+## Error-level diagnostics
+
+`measure run` puts error-level diagnostics at the report top level and `measure map-update` in `summary.gut_diagnostics` (`{source, level, text, script?}`, absent when empty); bad scripts are named without changing `ok`, the exit code or any verdict. `measure coverage` and `measure risk` are map projections (zero GUT) and carry no key.
+
 ## Failure semantics
 
 - Exclusion without a reason → invalid recipe (`ok=false`).

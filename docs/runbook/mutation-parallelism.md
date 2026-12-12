@@ -60,8 +60,25 @@ stderr (`[done/total] verdict L<line> <id> <elapsed>s`) and under
 - Direct-drive and worker `end_run` waits use signals plus a one-shot timeout,
   with deferred coroutine resumption. On the script-list face (materialized
   selection dirs / single scripts, kill-bail active) both hosts bound the
-  `end_run` wait with `host_wait_ms`: 120s by default, overridden by
-  `GQT_MUTATION_HOST_WAIT_MS`.
+  `end_run` wait with a per-selection `host_wait_ms`: explicit value >
+  `GQT_MUTATION_HOST_WAIT_MS` > a derived value > the 120s default. The derived
+  value is `min(120s, max(30s, 4 × P90))`, where P90 is the 90th percentile of
+  that selection face's last 8 normal-completion GUT times; with fewer than 5
+  samples (or none) the 120s default stands. Both hosts report each group's GUT
+  time (`GQT_GUTTIMING gut_ms=` marker for direct-drive, `timings.gut_ms` in the
+  worker leg response); samples are keyed per selection face and persisted in
+  `<root>/.qa-cache/host-wait-samples.json`, shared across processes and runs
+  (missing or corrupt → 120s default; not part of any resume key). Early-stopped
+  legs (a partial face) are not sampled. `summary.host_wait = {ms, source,
+  samples}` reports the source (`explicit` / `env` / `derived` / `default`) and
+  the sample count.
+- Calibration (KOL, 2026-12-11): the vendor face (16 scripts) gave 10
+  full-completion legs with `gut_ms` P50 4705, P90 5205, max 5380 ms, so
+  `4 × P90 ≈ 20.8s` lands on the 30s floor; two early-stop legs (2259 / 2444 ms)
+  are excluded by the partial-face rule, and hang legs are excluded. The 30s
+  floor is the guard against small-sample under-tightening; the 120s cap is not
+  reached. Coefficient 4, floor 30s, window 8 and sample threshold 5 are
+  adopted.
   The worker's directory-face cap (`--select full`, an explicit
   `--tests <dir>`, and any other leg sent without a script list) is derived
   from the session leg timeout (`max(60, adaptive_timeout_s)`) as

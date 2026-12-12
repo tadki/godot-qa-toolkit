@@ -72,6 +72,7 @@ sequenceDiagram
 
 - **kill 判定**：mutant 腿的失败测试名集合相对判定基线失败集的差集非空即 killed；不看退出码。
 - **判定基线**：缺省取归属地图的逐测试 verdict 表，由 `verdict_source.py` 合成与冷基线同形的快照；`GQT_MUTATION_BASELINE_SOURCE=cold` 切到实测的冷基线。
+- **卡住判定**：同轮复核一次；同一位点在冷热共用的卡住登记表里累计两次未被判成瞬时的卡住即判 `killed`（`killed_by_nontermination`，单列 `nontermination_*`），瞬时的取复核结果。见 [mutation-execution.md](../contracts/mutation-execution.md)。
 - **等价证明**：常驻通道靠会话首腿的 parity 门、周期 re-canary 与失配整批作废来证明与冷通道等价；冷通道没有 parity 腿，见第 5 节。
 
 ## 3. 依赖与红线
@@ -97,7 +98,9 @@ sequenceDiagram
 | 身份包（注入机制标签、算子版本、Godot 版本、wiring 哈希、GUT 哈希） | `identity.py` | 进续跑 file-key；任一成分漂移，续跑与覆盖复用全部失效 |
 | 执行方案 `exec_scheme` | 身份包 | 冷通道或常驻通道；父层首次解析后是唯一权威，漂移在执行前中止 |
 | killed 证书 | 续跑条目 | killer 测试及其依赖哈希都还在才允许复用 |
-| `timeout_streak` | 续跑条目 | 连续两次超时转成独立的 `timeout_pinned`，不计入门禁 |
+| 卡住登记表 | `hang_registry.py` | `<root>/.qa-cache/hang-registry.json`（带 `hang-registry.lock` 文件锁，冷热共用、跨进程跨次运行）：一行一次卡住；同一位点累计两次未被判成瞬时的卡住即判击杀（报告单列 `nontermination_killed` / `nontermination_sites` / `nontermination_reason`）；测试选法或被测范围变化即作废 |
+| 等待上限样本 | `host_wait.py` | `<root>/.qa-cache/host-wait-samples.json`：按选面键累积正常跑完耗时，推导脚本清单面的宿主等待上限（`min(120s, max(30s, 4×P90))`）；跨进程跨次运行共享，不进 resume key |
+| `timeout_streak` | 续跑条目 | D5 跨 run 连续超时的独立 `timeout_pinned` 档，不计入门禁；`pinned_confirmed` 后复用，未确认每轮重跑 |
 | 判定基线快照 | `verdict_source.py` | 地图新鲜度与当前树一致才可用，否则具名失败 |
 | 影子槽 | `shadowpool.py` | 取槽、写入 mutant、归还时还原并断言等于原码 |
 
@@ -110,3 +113,5 @@ sequenceDiagram
 - 显式 `--jobs 1` 的串行路径使用文件级并集 glob；它是行级所选测试的正确超集，但收敛弱于默认的行级分组。
 - 卡尺寻址（`--mutation`、`--lines`）恒为串行单任务，不受 `--jobs` 影响；`--lines` 在无失效因素时复用已判定的条目，`--mutation` 恒强制新执行。
 - 槽是硬链接克隆，原地改写真实仓已有的文件会穿透；常驻会话的私有 `user://` 目录没有显式删除。两条都见 [artifacts-and-cache.md](artifacts-and-cache.md) 与 [gutexec.md](gutexec.md)。
+- 多文件并行时各文件 `summary.host_wait` 携带同一份读数（首个分片解析的结果），不是各文件自己选面的；行级选面下各文件的选面可能不同（K-R22）。
+- 宿主等待上限推导只覆盖脚本清单面；目录面用会话超时派生的 `dir_wait_ms`（K-R8 / K-R13 的通道范围）。

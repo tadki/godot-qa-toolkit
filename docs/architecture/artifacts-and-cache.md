@@ -40,6 +40,8 @@ flowchart LR
 | `gqt-coverage/<key>.json`（覆盖投影派生缓存） | `mutation/coverlink.py`，投影时写穿 | 同模块的 `load_projected_coverage`（coverage 前置过滤） | 绑定包逐项比对：map schema、recipe、目标文件 sha、测试面摘要、映射内容哈希、执行证据哈希 | 无自动清理 |
 | `gqt-timing/<key>.json`（耗时历史） | `timing.py::TimingStore`，由 `cli.py` 构造，mutation 的串行路径使用 | 同左 | 7 天有效期加 `git_rev`；键是文件真实路径、套件类型与 tests_glob 的 sha1 | 过期条目读作无历史，文件不删 |
 | `gqt-mutation-cost-priors.json`（成本先验） | `mutation/cost_priors.py::record`，`executor.py` 单文件收尾时写，单写者 | `cost_priors.prefers_serial`（`executor.py` 的串并行仲裁） | 不失效；跨轮合并，0 值不覆盖旧值 | 无 |
+| `hang-registry.json`（卡住登记表，配 `hang-registry.lock`） | `mutation/hang_registry.py::record` / `resolve_transient` / `confirm`，冷热两条腿结束时追加，持文件锁 | 同模块的 `rows_this_run`（报告面 `hang_events`）与 `non_transient_count`（判击杀） | 测试选法（face 键）或被测代码（scope hash / 目标）变化即作废该域记录 | 无自动清理；跨进程跨次运行保留 |
+| `host-wait-samples.json`（等待上限样本） | `mutation/host_wait.py::record_normal_run`：正常跑完的腿按选面键追加，落盘跨进程共享；写失败一次告警后回退进程内 | 同模块的 `derive_wait_ms`（推导上限）；不进 resume key | 文件缺失或损坏按空表处理（回落 120 秒） | 无自动清理；窗口按选面键保留最近 8 个 |
 | `gqt-mutation-progress/<run-id>/`（进度分片） | `mutation/progress.py::ProgressReporter`，每个执行进程写自己的分片 | `progress.read_progress`（读侧聚合；`src/` 内没有其它调用方） | 不适用，易失观测面 | run 目录保留 24 小时 |
 | `gqt-prewarm/proof.json`（导入预热证明，配 `prewarm.lock`） | `gutexec/_prewarm.py::prewarm_with_proof` | 同模块的新鲜判定与 `guard_baseline_root` | 输入摘要或 `.godot` 输出封印与证书不一致 | 失效时改名 `.json.stale`，随后重签 |
 | `gqt-godot-slots/slot_<i>.lock`（并发闸） | `gutexec/engine.py::GlobalGodotGate`（flock） | 同左 | 不适用 | 不删；进程退出即释放 |

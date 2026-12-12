@@ -561,12 +561,6 @@ def _collect_attribution(enabled: bool, root: Path, run_uuid: str, arm: str,
         rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
         for rel in sink_by_rel}
     registries = _read_registries(root, run_uuid, xdg_homes)
-    # SEE-1728 J-R1：报错面只属于 GUT 臂（gherkin 臂无 tracker 语义）。
-    gut_error_records = None
-    if arm == "gut_full":
-        from .shadowio import _read_error_sinks
-        gut_error_records = _read_error_sinks(root, run_uuid, xdg_homes)
-    gut_err_map = _gut_error_map(gut_error_records)
     probe_lines_by_rel: dict[str, list[int]] = {}
     block_map_by_rel: dict[str, dict] = {}
     fid_by_line_by_rel: dict[str, dict[int, str]] = {}
@@ -575,16 +569,11 @@ def _collect_attribution(enabled: bool, root: Path, run_uuid: str, arm: str,
         block_map_by_rel[rel] = dict(item.get("block_map") or {})
         fid_by_line_by_rel[rel] = _fid_by_line_from_registry(
             item.get("registry") or {})
-    result = build_attribution_map(
-        arm, attr_by_rel, registries,
-        probe_lines_by_rel=probe_lines_by_rel,
-        block_map_by_rel=block_map_by_rel,
-        fid_by_line_by_rel=fid_by_line_by_rel,
-        identity_rewrite=identity_rewrite)
-    # §SPEC-018（J-R1/J-R3）：报错面 map 随臂级结果上行到 section（doc
-    # 键 arms.gut_full.gut_errors 由 section 落）。
-    result["gut_errors_map"] = gut_err_map
-    return result
+    return build_attribution_map(arm, attr_by_rel, registries,
+                                 probe_lines_by_rel=probe_lines_by_rel,
+                                 block_map_by_rel=block_map_by_rel,
+                                 fid_by_line_by_rel=fid_by_line_by_rel,
+                                 identity_rewrite=identity_rewrite)
 
 
 def _tests_face_map(root: Path) -> dict[str, str]:
@@ -1049,28 +1038,6 @@ def _production_content_fingerprint(root: Path) -> "dict[str, str]":
     return out
 
 
-def _gut_error_map(records: "list[dict] | None"
-                   ) -> "dict[str, list[str]] | None":
-    """§SPEC-018（J-R1）：报错记录 → {身份: [归一化键]}（按测试分组）。
-
-    None = 报错面不可得（sink 缺席/读不出来，§SPEC-003）；[]（钩子跑过
-    且零记录）= 已知空集 → {}（键照写，否则「基线没有报错」与「拿不到
-    基线」分不开，没有报错的选面上差集击杀永不生效）。"""
-    if records is None:
-        return None
-    from ..mutation.error_diff import (error_identity, normalize_gut_error)
-    out: dict[str, list[str]] = {}
-    for rec in records:
-        ident = error_identity(rec)
-        key = normalize_gut_error(rec)
-        if not ident or not key:
-            continue
-        out.setdefault(ident, [])
-        if key not in out[ident]:
-            out[ident].append(key)
-    return {k: sorted(v) for k, v in out.items()}
-
-
 def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
                           project_root: Path, causal_meta: dict,
                           file_sha256: "dict[str, str] | None",
@@ -1078,7 +1045,6 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
                           tests_face: "dict[str, str] | None",
                           arms: tuple[dict, ...], arms_attr: dict,
                           notes: list[str],
-                          gut_error_map: "dict[str, list[str]] | None" = None,
                           instrumentable_lines: "dict[str, list[int]] | None" = None,
                           baseline_meta: "dict | None" = None,
                           feature_sha256: "dict | None" = None,
@@ -1092,13 +1058,6 @@ def _attribution_artifact(recipe_hash: str, recipe_pristine_hash: str | None,
     # F-22（§SPEC-015）：判定表与碰撞披露只从有效臂派生——无效臂的行
     # 不得出场（`arms_state` 仍保留其 invalid 块，那是有效性披露）
     edge_arms = tuple(a for a in arms if a.get("state") != "invalid")
-    # §SPEC-018（J-R1/§SPEC-001）：报错面落在 GUT 臂内
-    # `arms.gut_full.gut_errors`（{身份: [归一化键]}）——与增量续新的
-    # 读写位置同一键（全量写顶层而续新读写臂内的旧错位已收口）；
-    # None（不可得）不写键，旧图缺键即按不可得退回。
-    if gut_error_map is not None and "gut_full" in arms_attr:
-        arms_attr = {**arms_attr, "gut_full": {**arms_attr["gut_full"],
-                                               "gut_errors": gut_error_map}}
     doc = {
         "schema_version": ATTRIBUTION_SCHEMA,
         "report_recipe_hash": recipe_hash,
@@ -1229,44 +1188,6 @@ def _arms_attr_raw(arms: tuple[dict, ...]) -> dict:
             and arm.get("state") != "invalid"}
 
 
-def _gut_err_map_of(arms: tuple[dict, ...]) -> "dict | None":
-    """臂记录 → GUT 报错面 map（``_attribution_section`` 的臂面拆分，
-    radon 棘轮面；SEE-1738 tidy）。
-
-    §SPEC-018（J-R1）：GUT 臂上行来的报错面 map（None = 不可得退回；
-    {} = 已知空集，同样要落键——「基线没有报错」与「拿不到基线」
-    分得开，§SPEC-003）。SEE-1733 ①f 真机实证：该 map 在臂记录的
-    `attribution` 子块（`_collect_attribution` 的返回值，arms.py 装进
-    record["attribution"]）——原读取读到记录顶层恒 None，地图源因此
-    永远不可得。"""
-    return next(
-        ((a.get("attribution") or {}).get("gut_errors_map") for a in arms
-         if isinstance(a, dict)
-         and (a.get("attribution") or {}).get("gut_errors_map") is not None),
-        None)
-
-
-def _strip_gut_errors_map(arms_attr: dict) -> dict:
-    """归属边 map 剔中间键 ``gut_errors_map``（``_attribution_section``
-    的臂面拆分，radon 棘轮面；SEE-1738 tidy）。
-
-    中间键 `gut_errors_map` 只作臂级读侧来源，不进图产物：正式键
-    `arms.gut_full.gut_errors` 已承载同一内容（空面写 {}、不可得不写
-    键）。留在臂块里会让图多带一个契约未描述的键，也会让 c3r6 录制件
-    的地图指纹多出一条非预期漂移（DEF-1 键级对照的差异项）。CR-L：
-    剔除与报错面是否可得无关——不可得时同样不得在图里留下 null。"""
-    return {name: {k: v for k, v in (attr or {}).items()
-                   if k != "gut_errors_map"}
-            for name, attr in arms_attr.items()}
-
-
-def _arms_attr_of(arms: tuple[dict, ...]) -> "tuple[dict, dict | None]":
-    """臂记录 → (剔除中间键的归属边 map, GUT 报错面 map)——``_arms_attr_raw``
-    → ``_strip_gut_errors_map`` 与 ``_gut_err_map_of`` 的编排（语义与拆分前
-    逐位一致；SEE-1738 tidy）。"""
-    return _strip_gut_errors_map(_arms_attr_raw(arms)), _gut_err_map_of(arms)
-
-
 def _attribution_section(enabled: bool, arms: tuple[dict, ...],
                          recipe_hash: str, project_root: Path,
                          attribution_out: str | None,
@@ -1295,11 +1216,11 @@ def _attribution_section(enabled: bool, arms: tuple[dict, ...],
             "internals, uninstrumented code/addons, or after shutdown remain "
             "unattributed — coverage is bounded by those call sites only")
     causal_meta = _attribution_causal_meta(causal, causal_sites)
-    arms_attr, gut_err_map = _arms_attr_of(arms)
+    # F-22（§SPEC-015）：无效臂的归属边不出场（Tidy 拆分面保留）。
+    arms_attr = _arms_attr_raw(arms)
     artifact = _attribution_artifact(
         recipe_hash, recipe_pristine_hash, project_root, causal_meta,
         file_sha256, target_files, tests_face, arms, arms_attr, notes,
-        gut_error_map=gut_err_map,
         instrumentable_lines=_instrumentable_lines_from_prepared(prepared),
         baseline_meta=baseline_meta,
         feature_sha256=feature_sha256,

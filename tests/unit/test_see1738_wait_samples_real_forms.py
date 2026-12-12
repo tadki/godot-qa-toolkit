@@ -103,6 +103,12 @@ def test_wait_samples_shared_across_runs(tmp_path, monkeypatch):
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     monkeypatch.delenv("GQT_MUTATION_WORKER", raising=False)
     monkeypatch.delenv("GQT_MUTATION_HOST_WAIT_MS", raising=False)
+    # §SPEC-031 D-2：本用例经 CLI 走到 runner 的选面路径，产品代码会对
+    # 模块全局 `_FACE_SCRIPT_BY_BASENAME` 赋值——用既有 monkeypatch 复原
+    # 手法在收尾还原（§SPEC-002 的 g5 门要求用例前后全局零差异）。
+    from godot_qa_toolkit.mutation import runner as _runner_mod
+    monkeypatch.setattr(_runner_mod, "_FACE_SCRIPT_BY_BASENAME",
+                        dict(_runner_mod._FACE_SCRIPT_BY_BASENAME))
 
     first = _run_main(root)
     hw1 = (first.get("summary") or {}).get("host_wait") or {}

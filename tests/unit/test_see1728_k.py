@@ -841,6 +841,80 @@ class TestK21ProgressRelabel:
         assert rep.counts == before, "未知档位 / 非正 n 不改计数（fail-safe）"
 
 
+
+class TestSpec023ColdHangRegistry:
+    """§SPEC-023：冷腿卡住路径——瞬时卡住记 transient 不判击杀；每次卡住
+    的登记行带本次尝试的等待上限来源、实际等待与进度（R2-返修 C）。"""
+
+    FACE = "res://.gqt-attr-select/f1/"
+
+    def _mutant(self):
+        return types.SimpleNamespace(
+            kind="boundary", original="0", mutated="1", line=3, column=1,
+            stable_id="s#0", scope_id="sc", file="calc.gd", operator="0→1")
+
+    def _store(self):
+        class _S:
+            def __init__(self):
+                self.entries = {}
+
+            def record_entry(self, entry):
+                self.entries[entry["id"]] = dict(entry)
+        return _S()
+
+    def test_cold_transient_hang_not_killed(self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.mutation import hang_registry
+        host_wait.reset_history()
+        hang_registry.reset_local()
+        hang_registry.configure(str(tmp_path), "run-a")
+        seq = {"n": 0}
+
+        def fake_leg(m, *a, **k):
+            seq["n"] += 1
+            runner._LAST_LEG_TAIL = None
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            if seq["n"] == 1:
+                return _mutant_record(m, "timeout", "probe", src="")
+            return _mutant_record(m, "killed", "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        pairs = runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak", [self._mutant()], self.FACE, set(),
+            False, None, "", "", "", None, None, self._store(), {},
+            {"sc": "h"}, kill_bail=False)
+        v = pairs[0][1]
+        assert v["verdict"] == "killed", v
+        assert not v.get("killed_by_nontermination"), v
+        assert "transient hang" in (v.get("reason") or ""), v
+        rows = hang_registry.rows()
+        assert rows and rows[0]["outcome"] == "transient", rows
+        hang_registry.reset_local()
+
+    def test_hang_row_records_wait_and_progress(self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.mutation import hang_registry
+        host_wait.reset_history()
+        hang_registry.reset_local()
+        hang_registry.configure(str(tmp_path), "run-a")
+        tail = ("GQT_HOST_HUNG waited_ms=15000 scripts_run=0/4\n"
+                "GQT_DIRECT_SCRIPTS=0/4 bail=false\n")
+
+        def fake_leg(m, *a, **k):
+            runner._LAST_LEG_TAIL = tail
+            from godot_qa_toolkit.mutation.reporting import _mutant_record
+            return _mutant_record(m, "timeout", "probe", src="")
+
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak", [self._mutant()], self.FACE, set(),
+            False, None, "", "", "", None, None, self._store(), {},
+            {"sc": "h"}, kill_bail=False)
+        rows = hang_registry.rows()
+        assert rows, "每次卡住都要登记"
+        assert all(r.get("waited_ms") == 15000 for r in rows), rows
+        assert all(r.get("progress") == "0/4" for r in rows), rows
+        hang_registry.reset_local()
+
+
 def mrunner_run(target, proj, mutate_all=False):
     """run_mutation 直调（产品循环；替身已由调用方钉在单腿层）。"""
     from godot_qa_toolkit.mutation import runner as mrunner

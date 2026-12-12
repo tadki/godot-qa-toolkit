@@ -145,3 +145,26 @@ def test_hot_then_cold_hang_shares_face_domain(tmp_path, monkeypatch):
         "热行必须用冷重跑的选面键（脚本清单）："
         f"{hot_rows[0]['face']!r}")
     assert hot_rows[0]["selection"] == "scripts"
+
+
+def test_legs_resolve_transient_guard(tmp_path):
+    """§SPEC-023(b)/R2-返修 D：只有冷重跑正常跑完才把热卡住记瞬时；
+    run_error（通道失信）与不终止击杀都保持悬着。"""
+    from types import SimpleNamespace
+    from godot_qa_toolkit.mutation import hang_registry
+    hang_registry.reset_local()
+    hang_registry.configure(str(tmp_path), "run-a")
+    m = SimpleNamespace(stable_id="s#0", scope_id="sc")
+    row = hang_registry.record(
+        m, channel="worker_hot", selection="scripts",
+        face="scripts:a", scope_hash="h", target="res://x.gd")
+    worker_channel._legs_resolve_transient_if_clean(
+        row, {"verdict": "run_error"})
+    assert [r["outcome"] for r in hang_registry.rows()] == ["pending"]
+    worker_channel._legs_resolve_transient_if_clean(
+        row, {"verdict": "killed", "killed_by_nontermination": True})
+    assert [r["outcome"] for r in hang_registry.rows()] == ["pending"]
+    worker_channel._legs_resolve_transient_if_clean(
+        row, {"verdict": "killed"})
+    assert [r["outcome"] for r in hang_registry.rows()] == ["transient"]
+    hang_registry.reset_local()

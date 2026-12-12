@@ -63,8 +63,10 @@ class TestSpec009SingleDefinition:
             text = py.read_text(encoding="utf-8")
             if "engine_blocks_from_stdout" in text:
                 callers.append(py.relative_to(SRC).as_posix())
-        assert callers == ["godot_qa_toolkit/gutexec/parse.py",
-                           "godot_qa_toolkit/gutexec/diagnostics.py"], callers
+        # rglob 的自然顺序随文件系统而变（CI 上 diagnostics.py 可能先出
+        # 现）——集合口径断言「只有这两处」，与顺序无关。
+        assert sorted(callers) == ["godot_qa_toolkit/gutexec/diagnostics.py",
+                                   "godot_qa_toolkit/gutexec/parse.py"], callers
 
     def test_all_call_sites_go_through_common_entry(self):
         """透传的消费点统一经模块属性 `diagnostics.gut_diagnostics`（不许

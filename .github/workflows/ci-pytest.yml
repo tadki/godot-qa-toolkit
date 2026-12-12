@@ -52,7 +52,9 @@ jobs:
           # SEE-1718 §SPEC-004：canonical slug——仓库转移后旧 owner 路径只剩
           # redirect，凭据授权按新 owner 资源判定，不再依赖 redirect。
           repository: Popkit-Games/KingOfLikes-Godot
-          ref: master
+          # SEE-1546 真树基线（三条 wp1a BDD 钉的就是这棵树；fork_cli 与
+          # 该 revision 兼容）——不随 master 漂移，避免基线漂移造成的假红。
+          ref: ae05b3e52f3465530f09d0630949493a849586f5
           path: KingOfLikes-Godot
           submodules: recursive
           token: ${{ secrets.KOL_CHECKOUT_TOKEN }}

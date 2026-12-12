@@ -7,7 +7,8 @@ boot/wiring hash（规范化 project.godot + autoload/ 清单 + testscan 引用
 coverage 复用全失效并披露。
 
 killed 证书（per-entry）：``killed_by = [{test_name, script_path,
-script_sha1, deps_sha1}]`` 完整失败集（撤除旧 runner 的 [:3] 截断）。
+schema: "killer-cert/4", killer_sha1, deps_sha1, ownership_source}]``
+完整失败集（撤除旧 runner 的 [:3] 截断）。
 script 归属由 tests 树 func 定义扫描解析（非 GUT 输出解析——输出不含稳定
 脚本归属，且跨 GUT 版本漂移）；deps 为字面量 preload/load 闭包哈希；
 解析失败或闭包不确定 → None → 该 entry 保守重跑（fail-safe 只偏向重跑）。

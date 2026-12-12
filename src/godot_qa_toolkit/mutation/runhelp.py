@@ -42,7 +42,8 @@ from .ops import _apply_mutation, _collect_mutations
 from .reporting import (_mutation_report, _record_invalid_mutants,
                         _run_error_result, _valid_mutants,
                         killed_by_certificate_rows,
-                        reused_error_diff_killed_ids)
+                        reused_error_diff_killed_ids,
+                        reused_nontermination_killed_ids)
 from .planner import dry_run_estimate
 from .progress import make_reporter
 from ..gutexec.engine import register_temp
@@ -233,6 +234,10 @@ def _reuse_presence_disclosure(disclosures: "dict | None",
     ed_ids = reused_error_diff_killed_ids(reused)
     if ed_ids:
         out["reused_error_diff_killed"] = ed_ids
+    # §SPEC-023(f)：无证书的复用击杀条目里「变异体导致不终止」的来源同样可分辨。
+    nt_ids = reused_nontermination_killed_ids(reused)
+    if nt_ids:
+        out["reused_nontermination_killed"] = nt_ids
     return out
 
 

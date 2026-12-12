@@ -1373,6 +1373,11 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     _ld_serial.clear()
     import godot_qa_toolkit.mutation.runner as _rr_serial
     _rr_serial._BASELINE_GUT_ERRORS = None
+    # §SPEC-023(c)：卡住登记表（落盘带锁、跨次运行保留）绑定本轮项目根与
+    # 运行号——与并行入口同口径。
+    import uuid as _uuid_hang_serial
+    from godot_qa_toolkit.mutation import hang_registry as _hang_registry_serial
+    _hang_registry_serial.configure(args.project_root, _uuid_hang_serial.uuid4().hex)
     from .mutation import runhelp as _rh_serial
     _rh_serial.reset_error_diff_disclosure()
     from .mutation.host_wait import reset_history as _reset_hw_serial
@@ -1408,6 +1413,10 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # 投影）。无诊断 / 无解析零键增量（与并行投影同口径）。
     if _ld_serial:
         result["summary"]["gut_diagnostics"] = list(_ld_serial)
+    # §SPEC-023(c)：本轮卡住登记表投影（串行入口与并行入口同面）。
+    _hang_serial = _hang_registry_serial.rows_this_run()
+    if _hang_serial:
+        result["summary"]["hang_events"] = _hang_serial
     from .mutation.host_wait import last_resolution as _last_hw_serial
     _hw_serial = _last_hw_serial()
     if _hw_serial:

@@ -24,7 +24,8 @@ from ..source_io import anchor_targets_to_project_root
 from . import cost_priors, shadow
 from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
-                        _valid_mutants, reused_error_diff_killed_ids)
+                        _valid_mutants, reused_error_diff_killed_ids,
+                        reused_nontermination_killed_ids)
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
@@ -250,10 +251,17 @@ def run_mutation_files(
     # 重捕获、map 源由 ownership 随图取；同进程上一次 run 的不得沿用。
     import godot_qa_toolkit.mutation.runner as _rr
     _rr._BASELINE_GUT_ERRORS = None
+    # §SPEC-023：卡住登记表（冷热共用、落盘带锁、跨次运行保留）绑定本轮
+    # 项目根与运行号——并行分片在子进程里写同一张表。
+    import uuid as _uuid_hang
+    from . import hang_registry as _hang_registry
+    _hang_run_id = _uuid_hang.uuid4().hex
+    _hang_registry.configure(project_root, _hang_run_id)
     # SEE-1738 CR-L：报错差集不可得披露旗标同样每次 run 从零。
     from .runhelp import reset_error_diff_disclosure as _reset_edd
     _reset_edd()
-    # §SPEC-019（K-1）：timing history 每次 run 从零（跨 run 不沿用）。
+    # §SPEC-019（K-1）/§SPEC-024：进程内窗口每次 run 从零；样本表落盘、
+    # 跨进程与跨次运行共享——reset 之后装载本次项目根的落盘表。
     from .host_wait import reset_history as _reset_hw
     _reset_hw()
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
@@ -368,6 +376,11 @@ def _project_single_file(envelope: dict, files: list[str],
     from .runner import _LAST_GUT_DIAGNOSTICS
     if _LAST_GUT_DIAGNOSTICS:
         results[0]["summary"]["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+    # §SPEC-023(c)：本轮卡住登记表进报告（落盘表、跨进程同一张）。
+    from . import hang_registry as _hang_registry
+    _hrows = _hang_registry.rows_this_run()
+    if _hrows:
+        results[0]["summary"]["hang_events"] = _hrows
     # §SPEC-019（K-1）：等待上限来源与样本数在报告里看得到。
     from .host_wait import last_resolution as _last_hw
     _hw = _last_hw()
@@ -918,9 +931,12 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # SEE-1606 P2/P3：开关随每个分片穿透到 worker（单点盖章，避免各分片
     # 构造函数各写一遍）。SEE-1668 SEE-1660 原 #8：触发旗标名同批穿透
     # （显式传参，worker 不再依赖父进程模块全局）。
+    from . import hang_registry as _hang_reg
     for chunk in chunks:
         chunk["break_on_baseline_failure"] = break_on_baseline_failure
         chunk["baseline_break_trigger"] = baseline_break_trigger
+        # §SPEC-023(c)：分片子进程沿用父层的运行号写同一张卡住登记表。
+        chunk["hang_run_id"] = _hang_reg.run_id()
         chunk["kill_bail"] = kill_bail
         # §SPEC-018（工作项 J-R3）：基线报错集随分片下发（子进程全局由
         # _chunk_worker 设回；父进程自有腿读同一全局）。
@@ -976,6 +992,8 @@ def _inject_reused(r: dict, ctx: dict) -> None:
         # ——复用条目在报告里可分辨击杀来源，不再只有证书条能看来源。
         if entry.get("killed_by_error_diff"):
             rec["killed_by_error_diff"] = True
+        if entry.get("killed_by_nontermination"):
+            rec["killed_by_nontermination"] = True
         if entry.get("killed_by") is not None:
             rec["killed_by"] = entry["killed_by"]
         # §SPEC-609（SEE-1576 R-4）：failures[] 与常规路径 reporting 口径一致
@@ -988,6 +1006,8 @@ def _inject_reused(r: dict, ctx: dict) -> None:
                 row = {"id": sid, "killed_by": rec["killed_by"]}
                 if rec.get("killed_by_error_diff"):
                     row["killed_by_error_diff"] = True
+                if rec.get("killed_by_nontermination"):
+                    row["killed_by_nontermination"] = True
                 s.setdefault("killed_by_certificates", []).append(row)
             else:
                 s["killed_cert_omitted"] = s.get("killed_cert_omitted", 0) + 1
@@ -1000,6 +1020,9 @@ def _inject_reused(r: dict, ctx: dict) -> None:
     ed_ids = reused_error_diff_killed_ids(ctx["plan"].reused)
     if ed_ids:
         s["reused_error_diff_killed"] = ed_ids
+    nt_ids = reused_nontermination_killed_ids(ctx["plan"].reused)
+    if nt_ids:
+        s["reused_nontermination_killed"] = nt_ids
     s["resumed"] = len(ctx["plan"].reused)
 
 def _inject_selection_block(s: dict, ctx: dict) -> None:

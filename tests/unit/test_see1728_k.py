@@ -22,7 +22,7 @@ _K_FACE = "res://.gqt-attr-select/f1/"
 _K_SCRIPTS = [_K_FACE + "w%02d.gd" % i for i in range(21)]
 
 from godot_qa_toolkit.mutation import (  # noqa: E402
-    host_wait, killbail, runner)
+    hang_registry, host_wait, killbail, runner)
 from godot_qa_toolkit.mutation.diffengine import (  # noqa: E402
     DiffPlan, _classify_by_verdict, plan_diff)
 from godot_qa_toolkit.mutation.error_diff import (  # noqa: E402
@@ -408,41 +408,39 @@ class TestK1NarrowFixG1:
         assert ms == 40000 and samples == 5
 
     def test_poison_run_discards_recorded_samples(self, monkeypatch):
-        """K-R5/c（强判别）：先入窗 3 条历史样本，正常腿再记 2 条即到
-        5 条（不丢则 derive 本可成立）；毒 run（挂起过半且 ≥5）一经成立，
-        本轮 2 条按计数丢弃、后续腿不再入窗 → 窗口只剩历史 3 条、derive
-        回落缺省。修前（守卫是死代码）窗口留 5 条 → derive 非空，本用例红。"""
+        """§SPEC-023(d)（Owner 2026-12-12 裁决，取代旧 K-5/c）：「同批卡住
+        多就算机器问题」的保护移除——挂起数量不再改变样本与判定：5 个位点
+        两次都卡住 → 判击杀（变异体导致不终止），样本照常入窗。"""
+        hang_registry.reset_local()
         plans = ([("survived", 10000, 21, 21)] * 2
                  + [("timeout", 0, 0, 21)] * 5
                  + [("survived", 10000, 21, 21)])
         pairs, _calls = self._run_legs(monkeypatch, plans,
                                        seed_ms=[10000, 10000, 10000])
         window = list(host_wait._HISTORY.get(self._scripts_key(), []))
-        assert window == [10000, 10000, 10000], \
-            f"毒 run 只丢本轮入窗的 2 条样本、历史 3 条留下：{window}"
-        assert host_wait.derive_wait_ms(self._scripts_key()) is None, \
-            "毒 run 后窗口 3 条（<5）→ 缺省；修前 5 条会推导"
-        hung = [v["verdict"] for _m, v in pairs
-                if v["verdict"] in ("timeout", "timeout_pinned")]
-        assert len(hung) == 5
-        machine = [v.get("machine_issue_suspected") for _m, v in pairs
-                   if v["verdict"] == "timeout"]
-        assert all(machine), "大面积卡住不归因给变异体"
+        assert len(window) == 6, \
+            f"挂起数量不再丢弃样本（历史 3 + 本轮正常腿 3）：{window}"
+        derived = host_wait.derive_wait_ms(self._scripts_key())
+        assert derived is not None, \
+            "样本不再因挂起数量被丢弃 → 窗口 ≥5 条，推导成立"
+        killed = [v for _m, v in pairs if v.get("killed_by_nontermination")]
+        assert len(killed) == 5, "两次卡住的位点判击杀（变异体导致不终止）"
+        assert not any(v.get("machine_issue_suspected") for _m, v in pairs), \
+            "机器问题保护已移除——不得再出现该标记"
 
     def test_poison_latch_stops_later_legs(self, monkeypatch):
-        """K-R5：毒 run 一经成立**即时生效**——即使收尾时挂起已不过半
-        （transient poison：5 挂 + 6 正常 = 5/11 < 一半，按 §SPEC-019(c)
-        与 D5 同源判据不算毒窗口），毒后腿也不得入窗；只靠归档点收尾
-        丢弃的修前口径会把毒后腿样本留在窗口。"""
+        """§SPEC-023(d)：循环内的毒 run 即时生效 latch 也已移除——挂起
+        数量不再改变后续腿的样本入窗（5 挂 + 6 正常：后续腿照常入窗）。"""
+        hang_registry.reset_local()
         plans = ([("timeout", 0, 0, 21)] * 5
                  + [("survived", 10000, 21, 21)] * 6)
         _pairs, _calls = self._run_legs(monkeypatch, plans,
                                         seed_ms=[10000, 10000, 10000])
         window = list(host_wait._HISTORY.get(self._scripts_key(), []))
-        assert window == [10000, 10000, 10000], \
-            f"毒 run 成立后后续腿不得入窗（窗口只剩毒前样本）：{window}"
-        assert host_wait.derive_wait_ms(self._scripts_key()) is None, \
-            "毒后腿不入窗 → 窗口 3 条（<5）→ 缺省"
+        assert len(window) == 8, \
+            f"后续腿照常入窗（窗口上限 8）：{window}"
+        assert host_wait.derive_wait_ms(self._scripts_key()) is not None, \
+            "挂起数量不再让 derive 回落缺省"
 
     def test_resident_request_derives_wait_ms(self, tmp_path, monkeypatch):
         """K-R11：常驻腿请求侧经产品组装的推导器（worker_channel 组装 →
@@ -572,9 +570,11 @@ class TestK3NarrowG2:
             self.entries[entry["id"]] = dict(entry)
 
     def test_same_round_recheck_runs_once_and_takes_recheck(self, monkeypatch):
-        """§SPEC-020(b)：位点首次 timeout 后同轮复核一次、只复核一次；
-        复核正常跑完 → 取复核判定（transient）。替身在单腿层。"""
+        """§SPEC-023(b)：位点首次 timeout 后同轮复核一次、只复核一次；
+        复核正常跑完 → 取复核判定（transient，不计卡住次数、不算击杀）。
+        替身在单腿层。"""
         host_wait.reset_history()
+        hang_registry.reset_local()
         calls: list = []
 
         def fake_leg(m, *a, **k):
@@ -595,11 +595,15 @@ class TestK3NarrowG2:
         assert len(calls) == 2, f"单腿复核一次：{calls}"
         assert pairs[0][1]["verdict"] == "killed"
         assert "transient hang" in (pairs[0][1].get("reason") or "")
+        assert not pairs[0][1].get("killed_by_nontermination"), \
+            "复核正常跑完 → 取复核结果，不判变异体导致不终止"
 
     def test_confirm_face_confirms_pinned(self, monkeypatch):
-        """§SPEC-020(c)（e2 探针 §5）：1 挂 + 3 正常 → timeout_pinned 且
-        确认；挂起腿同轮复核一次（单腿调用 5 次）。"""
+        """§SPEC-023(a)（Owner 2026-12-12 裁决，取代旧 K-3 的 timeout_pinned
+        档）：同轮两次卡住 → 判击杀（killed_by_nontermination），理由具名
+        「变异体导致不终止」；挂起腿同轮复核一次（单腿调用 5 次）。"""
         host_wait.reset_history()
+        hang_registry.reset_local()
         calls: list = []
 
         def fake_leg(m, *a, **k):
@@ -616,20 +620,23 @@ class TestK3NarrowG2:
             self.FACE, set(), False, None, "", "", "", None, None,
             self._Store(), {}, {"add": "h"}, kill_bail=False)
         assert len(calls) == 5, f"挂起腿复核一次：{calls}"
-        assert pairs[0][1]["verdict"] == "timeout_pinned"
-        assert pairs[0][1].get("pinned_confirmed") is True
+        assert pairs[0][1]["verdict"] == "killed", \
+            "同轮两次卡住 → killed（不再落 timeout_pinned 档）"
+        assert pairs[0][1].get("killed_by_nontermination") is True
+        assert "non-termination" in (pairs[0][1].get("reason") or "")
 
     def test_serial_confirm_reuse_rounds(self, tmp_path, monkeypatch):
-        """§SPEC-020(e)（serial_reuse 探针）：第一轮 1 挂+3 正常 → 确认；
-        第二轮输入不变——确认条目不执行（列入 diff_skipped 并带原因）、
-        summary.timeout_pinned 计数在场（K-R17）；第三轮 --mutate-all
-        强制重跑（executed 回到全量）。替身在单腿层，循环走产品代码。"""
+        """§SPEC-023(f)：第一轮 1 挂两次 + 2 正常 → 判「变异体导致不终止」
+        的击杀；第二轮输入不变——该位点不执行（列入 diff_skipped 并带
+        原因）、其余无证书的击杀照旧重跑；第三轮 --mutate-all 强制重跑
+        （executed 回到全量）。替身在单腿层，循环走产品代码。"""
         proj = tmp_path / "proj"
         (proj / "addons" / "gut").mkdir(parents=True)
         (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
         target = proj / "calc.gd"
         target.write_text("func add(a, b):\n\treturn a + b\n")
         host_wait.reset_history()
+        hang_registry.reset_local()
 
         def leg(m, *a, **k):
             verdict = "timeout" if m.stable_id.endswith("#1") else "killed"
@@ -642,19 +649,22 @@ class TestK3NarrowG2:
                             (0, "baseline ok"))
         r1 = mrunner_run(target, proj)
         s1 = r1.get("summary") or {}
-        # 确认在同一轮内完成（§SPEC-020 e）：第一轮即 timeout_pinned
-        assert s1.get("timeout_pinned") == 1, s1
+        # 第一轮即判「变异体导致不终止」（不再是 timeout_pinned 档）
+        assert s1.get("nontermination_killed") == 1, s1
+        assert s1.get("timeout_pinned", 0) == 0, s1
         r2 = mrunner_run(target, proj)
         s2 = r2.get("summary") or {}
         assert s2.get("executed") == 2, \
-            f"确认条目不得重跑（只跑 3 个里的其余 2 个）：{s2}"
-        assert s2.get("timeout_pinned") == 1, "K-R17：串行计数在场"
+            f"不终止击杀条目不得重跑（只跑 3 个里的其余 2 个）：{s2}"
+        assert any("#func:add#1" in sid
+                  for sid in (s2.get("reused_nontermination_killed") or [])), \
+            "复用轮的无证书不终止击杀来源可分辨"
         assert any("#func:add#1" in sid
                   for sid in (s2.get("diff_skipped") or []))
         reasons = (r2.get("summary") or {}).get("diff_skipped_reasons") or {}
-        assert any(v == "reused:timeout_pinned_confirmed"
+        assert any(v == "reused:nontermination_killed"
                    and k.endswith("#func:add#1")
-                   for k, v in reasons.items())
+                   for k, v in reasons.items()), reasons
         r3 = mrunner_run(target, proj, mutate_all=True)
         s3 = r3.get("summary") or {}
         assert s3.get("executed") == 3, s3
@@ -680,12 +690,12 @@ class TestK3NarrowG2:
                             lambda root, timeout_s=60, tests_glob=None:
                             (0, "baseline ok"))
         r1 = mrunner_run(target, proj)
-        assert r1.get("ok") is False
-        assert (r1.get("summary") or {}).get("timeout") == 3
+        assert r1.get("ok") is True, "两次卡住判击杀 → 满足 ok 门"
+        assert (r1.get("summary") or {}).get("nontermination_killed") == 3
         r2 = mrunner_run(target, proj)
         s2 = r2.get("summary") or {}
-        assert s2.get("executed") == 3, "未确认 → 下一轮照旧重跑"
-        assert s2.get("timeout_pinned") == 3
+        assert s2.get("executed") == 0, "不终止击杀位点下一轮直接复用、不重跑"
+        assert len(s2.get("reused_nontermination_killed") or []) == 3, s2
 
     def test_incremental_landing_survives_interruption(self, monkeypatch):
         """K-R16：非挂起腿当场落库（中断后不重跑）。替身第二腿执行时，
@@ -710,8 +720,9 @@ class TestK3NarrowG2:
         assert seen[1][1] != [], "第二腿执行时第一腿已入库（中断安全）"
 
     def test_archive_revert_relabels_progress(self, monkeypatch):
-        """K-R15：大面积卡住（5 挂+1 正常）归档回退 timeout_pinned →
-        timeout 时，进度面 relabel 与终态一致。"""
+        """§SPEC-023(d)（取代旧 K-R15 归档回退）：大面积卡住（5 挂两次
+        +1 正常）不再被归档回退——5 个位点判击杀（变异体导致不终止），
+        进度面无 relabel。"""
         import json as _json
 
         class _Reporter:
@@ -722,8 +733,8 @@ class TestK3NarrowG2:
             def record(self, m, verdict, elapsed_s=0.0) -> None:
                 label = verdict.get("verdict")
                 key = {"timeout": "timeout", "timeout_pinned":
-                       "timeout_pinned", "survived": "survived"}.get(
-                           label, "other")
+                       "timeout_pinned", "survived": "survived",
+                       "killed": "killed"}.get(label, "other")
                 self.counts[key] = self.counts.get(key, 0) + 1
 
             def relabel(self, old, new, n=1) -> None:
@@ -735,6 +746,7 @@ class TestK3NarrowG2:
         plans = ([("timeout", 0, 0, 16)] * 5
                  + [("survived", 10000, 16, 16)])
         host_wait.reset_history()
+        hang_registry.reset_local()
         calls: list = []
 
         def fake_leg(m, *a, **k):
@@ -745,15 +757,17 @@ class TestK3NarrowG2:
             return _mutant_record(m, verdict, "probe", src="")
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
-        runner._run_cold_legs(
+        pairs = runner._run_cold_legs(
             "calc.gd", ".", "src", "bak", [self._M(i) for i in range(6)],
             self.FACE, set(), False, None, "", "", "", None,
             reporter=reporter, store2=self._Store(), prior_entries={},
             scopes={"add": "h"}, kill_bail=False)
-        assert reporter.relabels == [("timeout_pinned", "timeout", 5)], \
-            "归档回退必须修正进度面"
-        assert reporter.counts.get("timeout") == 5
+        assert reporter.relabels == [], \
+            "归档回退已移除——进度面不得再被改档"
+        assert reporter.counts.get("killed") == 5, reporter.counts
         assert reporter.counts.get("timeout_pinned", 0) == 0
+        assert sum(1 for _m, v in pairs
+                   if v.get("killed_by_nontermination")) == 5
 
     def test_directory_face_single_entry_per_leg(self, monkeypatch):
         """K-R19：目录形态（无脚本清单）同一条腿只入窗一次（双计会让

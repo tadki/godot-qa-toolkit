@@ -669,6 +669,26 @@ def _error_diff_killed_count(results: "list[dict]") -> int:
     return sum(1 for r in results if r.get("killed_by_error_diff"))
 
 
+def _nontermination_killed(results: "list[dict]") -> "list[dict]":
+    """§SPEC-023(a)：判为「变异体导致不终止」的击杀条目（同轮两次卡住）。"""
+    return [r for r in results if r.get("killed_by_nontermination")]
+
+
+def reused_nontermination_killed_ids(reused) -> list:
+    """§SPEC-023(f)/R-11 同款：无证书的复用击杀条目里、来源是「变异体导致
+    不终止」的 id 列表（排序；有证书的由证书行承载来源）。"""
+    ids = []
+    for sid, entry in (reused or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("verdict") != "killed" \
+                or entry.get("killed_by") is not None:
+            continue
+        if entry.get("killed_by_nontermination"):
+            ids.append(sid)
+    return sorted(ids)
+
+
 def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
                      run_error_count: int, suspect_count: int, invalid_count: int,
                      budget: int, results: list[dict], scoped: bool = False,
@@ -692,6 +712,16 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
         1 for r in results if r["verdict"] == "invalid_mutant")
     if _error_diff_killed_count(results):
         summary["error_diff_killed"] = _error_diff_killed_count(results)
+    # §SPEC-023(a)：判为「变异体导致不终止」的击杀单列计数与位点清单
+    # （零条零键增量）。
+    _nt = _nontermination_killed(results)
+    if _nt:
+        summary["nontermination_killed"] = len(_nt)
+        summary["nontermination_sites"] = sorted(
+            str(r.get("id") or "") for r in _nt)
+        # §SPEC-023(a)：理由具名「变异体导致不终止」（一次，供报告直接读）。
+        summary["nontermination_reason"] = str(
+            _nt[0].get("reason") or "mutation-induced non-termination")
     # SEE-1717 §SPEC-017：invalid 按算子 kind 聚合（合计恒等于
     # invalid_mutants）；零 invalid 零键增量。
     invalid_kinds = _invalid_by_kind(results)

@@ -329,7 +329,8 @@ def _apply_canary(canary_cold, verdict, seq, session):
 
 
 def _legs_ctx(*, slot, kind, tests_glob, leg_timeout_s, timings_out,
-              inject_fn, cold_runner, record_fn, classify_fn) -> dict:
+              inject_fn, cold_runner, record_fn, classify_fn,
+              scopes=None) -> dict:
     """逐腿编排的可变状态上下文（原闭包自由变量的显式化——零行为）。"""
     return {"raw_pairs": [], "fatal_events": [], "window_start": 0,
             "session_failures": 0, "degrade_all": False, "session": None,
@@ -338,7 +339,8 @@ def _legs_ctx(*, slot, kind, tests_glob, leg_timeout_s, timings_out,
             "inject_fn": inject_fn, "cold_runner": cold_runner,
             "record_fn": record_fn, "classify_fn": classify_fn,
             "kill_bail": False, "tests_scripts": None,
-            "red_pairs": None, "baseline_red_map": None}
+            "red_pairs": None, "baseline_red_map": None,
+            "scopes": scopes or {}}
 
 
 def _legs_harvest_boot(c: dict, s) -> None:
@@ -379,6 +381,19 @@ def _record_leg_duration(c: dict, leg) -> None:
 def _legs_record(c: dict, m, verdict, elapsed_s=0.0) -> None:
     c["raw_pairs"].append((m, verdict))
     c["record_fn"](m, verdict, elapsed_s)
+
+
+def _legs_resolve_transient_if_clean(hot_row, verdict) -> None:
+    """§SPEC-023(b)：热卡住之后的冷重跑正常跑完 → 该次卡住记为瞬时。"""
+    if hot_row is None:
+        return
+    v = verdict or {}
+    if v.get("verdict") in ("timeout", "timeout_pinned"):
+        return
+    if v.get("killed_by_nontermination"):
+        return
+    from . import hang_registry as _hang_reg
+    _hang_reg.resolve_transient(hot_row)
 
 
 def _legs_run_cold(c: dict, m, seq) -> tuple:
@@ -518,14 +533,38 @@ def _legs_one(c: dict, seq, m, target_res: str, closure,
     # §SPEC-010（工作项 G）：常驻腿诊断并入当次 run 累积面（落点在 runner）。
     from . import runner as _runner
     _runner.note_leg_diagnostics(leg)
+    # §SPEC-023(c)：热的常驻通道里的卡住也登记到冷热共用的落盘表；热一次
+    # + 冷一次即两次（后面的冷重跑经同一张表读到累计次数）。热通道自己
+    # 不留计数。
+    hot_row = None
+    if getattr(leg, "timeout", False):
+        from . import hang_registry as _hang_reg
+        from .host_wait import face_key as _face_key, \
+            last_resolution as _last_hw
+        _res = _last_hw() or {}
+        hot_row = _hang_reg.record(
+            m, channel="worker_hot",
+            selection=("scripts" if c.get("tests_scripts") else "dir"),
+            face=_face_key(c.get("tests_glob")),
+            scope_hash=(c.get("scopes") or {}).get(
+                getattr(m, "scope_id", "")),
+            target=str(target_res),
+            wait_cap_ms=_res.get("ms"), wait_source=_res.get("source"),
+            waited_ms=int((getattr(leg, "timings", None) or {})
+                          .get("gut_ms") or 0) or None,
+            progress=None)
     if leg.fatal and leg.state_drift:
         _legs_drift_disqualify(c, seq, leg)
         verdict, elapsed = _legs_run_cold(c, m, seq)
+        _legs_resolve_transient_if_clean(hot_row, verdict)
         _legs_record(c, m, verdict, elapsed)
         return prev_leg_gut_ran
     if leg.fatal:
         verdict, elapsed = _legs_recover_fatal(c, seq, leg, m)
         c["fatal_events"].append(leg.fatal_reason)
+        # §SPEC-023(b)：热卡住后冷重跑正常跑完 → 这次卡住记为瞬时；
+        # 冷重跑也卡住/被判不终止 → 两次未被判成瞬时（表里累计）→ 击杀。
+        _legs_resolve_transient_if_clean(hot_row, verdict)
         _legs_record(c, m, verdict, elapsed)
         return prev_leg_gut_ran
     c["session_failures"] = 0
@@ -562,7 +601,8 @@ def run_worker_legs(mutants, slot, target_rel, target_res, closure, kind,
                     tests_scripts: list[str] | None = None,
                     red_pairs: list[tuple[str, str]] | None = None,
                     baseline_red_map=None,
-                    allow_tests: list | None = None):
+                    allow_tests: list | None = None,
+                    scopes=None):
     """§SPEC-020 W 通道逐腿执行（R-C 硬序 + 门消费 + 会话致命处置）。
 
     会话致命（闭包任一 reload rc≠0 / loaded-source 哈希门 fire / autoload
@@ -580,7 +620,8 @@ def run_worker_legs(mutants, slot, target_rel, target_res, closure, kind,
     c = _legs_ctx(slot=slot, kind=kind, tests_glob=tests_glob,
                   leg_timeout_s=leg_timeout_s, timings_out=timings_out,
                   inject_fn=inject_fn, cold_runner=cold_runner,
-                  record_fn=record_fn, classify_fn=classify_fn)
+                  record_fn=record_fn, classify_fn=classify_fn,
+                  scopes=scopes)
     c["baseline_failures"] = baseline_failures
     c["kill_bail"] = kill_bail
     c["tests_scripts"] = tests_scripts
@@ -617,16 +658,22 @@ def _wb_cold(m, seq, *, path, project_root, original_src, tests_glob,
              baseline_failures, baseline_dirty, slot, auto_name,
              ownership_fn, target_rel, target_res,
              direct_scripts: list[str] | None = None,
-             red_pairs: list[tuple[str, str]] | None = None):
-    """冷通道单点重跑（runner 注入语义）；kill 即退与红测跳过随主腿生效。"""
+             red_pairs: list[tuple[str, str]] | None = None,
+             scope_hash: str | None = None):
+    """冷通道单点重跑（runner 注入语义）；kill 即退与红测跳过随主腿生效。
+
+    §SPEC-023：走与主冷通道相同的复核口径（首次卡住同轮重跑一次、两次
+    未被判成瞬时即击杀）——热通道的卡住由 `_legs_one` 先记入共用表，冷
+    重跑经同一张表累计（热一次 + 冷一次即两次）。"""
     from . import runner as _runner
 
-    return _runner._run_single_mutant(
+    return _runner._run_single_mutant_with_recheck(
         m, path, project_root, original_src, "", tests_glob, seq,
         baseline_failures, baseline_dirty, slot=slot,
         auto_name=auto_name, ownership_fn=ownership_fn,
         target_rel=target_rel, target_res=target_res,
-        direct_scripts=direct_scripts, red_pairs=red_pairs)
+        direct_scripts=direct_scripts, red_pairs=red_pairs,
+        scope_hash=scope_hash)
 
 
 def _wb_parity_inject(slot, target_rel, original_src, target_res):
@@ -690,7 +737,8 @@ def execute_worker_branch(path, project_root, original_src, mutants,
             target_rel=target_rel, target_res=target_res,
             direct_scripts=(tests_scripts if (kill_bail or
                                               baseline_failures) else None),
-            red_pairs=red_pairs),
+            red_pairs=red_pairs,
+            scope_hash=(scopes or {}).get(getattr(m, "scope_id", ""))),
         record_fn=_wb_record_factory(reporter, store2, prior_entries, scopes),
         classify_fn=lambda m, leg: classify_worker_leg(
             m, leg, baseline_failures, baseline_dirty, ownership_fn,
@@ -703,4 +751,5 @@ def execute_worker_branch(path, project_root, original_src, mutants,
                                                    original_src, target_res),
         timings_out=timings_out,
         kill_bail=kill_bail, tests_scripts=tests_scripts,
-        red_pairs=red_pairs, baseline_red_map=baseline_red_map)
+        red_pairs=red_pairs, baseline_red_map=baseline_red_map,
+        scopes=scopes)

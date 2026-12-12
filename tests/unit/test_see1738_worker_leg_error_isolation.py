@@ -1,22 +1,15 @@
-"""SEE-1738 CR-H1 / CR-H2 —— 常驻宿主里每腿的报错互相独立（真机用例）。
+"""SEE-1738 CR-H2 / CR-H3 —— 常驻宿主每腿独立与冷通道证据门（真机用例）。
 
-GUT 的报错跟踪器是进程级单例、GUT 从不清空；常驻宿主一个进程顺序跑多条腿
-（`--jobs 1` 默认 worker 路由 = 一个宿主跑完全部腿），前面位点产生的报错会算到
-后面位点的头上——报错差集（CR-H1）与 GUT 自己的失败判定 / 失败名差集（CR-H2）
-都假击杀。修法：腿起点清空跟踪器，本腿导出与判定只看本腿产生的报错。
+CR-H2：GUT 的报错跟踪器是进程级单例、GUT 从不清空；常驻宿主一个进程顺序跑
+多条腿，前面位点的报错会让后面位点的测试被 GUT 自己判失败
+（`should_test_fail_from_errors`），失败名差集因此假击杀。修法：腿起点清空
+跟踪器（§SPEC-029(c) 保留项），GUT 判定只看本腿产生的报错。
+
+CR-H3：冷通道目录选面的运行证据门必须先剥 ANSI 色码——GUT 的测试行带颜色
+前缀、全绿时只打「N/N passed.」，未剥色时真实跑过的腿会被当成没有运行流。
 
 夹具（最小工程，真 GUT）：`src/pricing.gd` 的 `price` 行（L5）变异后测试报错，
 `unused_flag` 行（L10）的变异测试**执行不到**该位点、本该存活。
-
-- `test_handled_error_does_not_leak`（CR-H1）：测试把报错全部置 handled——每条腿
-  的测试在 GUT 层都通过，唯一可能的假击杀来源是「导出里带前面腿的报错」这条差集。
-- `test_unhandled_error_does_not_leak`（CR-H2）：测试不处理报错——前面腿的测试因
-  报错失败，未修时累积记录让后面腿的同一条测试再判失败（GUT 的
-  `should_test_fail_from_errors` 读同一份单例）。
-
-修前读数（`3915663` 导出树，两变体一致）：`killed=7 survived=0 error_diff_killed=7`
-（L10 五条全被假杀）；交付头：`killed=2 survived=5 error_diff_killed=2`（只有 L5
-两条报错腿被杀，L10 五条全部「tests passed」存活）。
 
 真机取证纪律：项目真拷贝在 pytest tmp（/tmp）下、HOME/XDG/TMPDIR 经
 `engine_subprocess_env` 单源隔离、源仓只读；conftest 的快车道默认显式恢复生产默认。
@@ -64,21 +57,6 @@ TEST_UNHANDLED = (
     "\tvar pricer = load(\"res://src/pricing.gd\").new()\n"
     "\tvar v = pricer.price({\"q2\": {\"mult\": 2.0}})\n"
     "\tassert_eq(float(v), 0.0)\n")
-
-# 处理变体（CR-H1）：报错全部置 handled，每条腿的测试在 GUT 层都通过——只剩
-# 「导出里带前面腿的记录」这条差集能假杀。
-TEST_HANDLED = (
-    "extends GutTest\n"
-    "\n"
-    "func test_missing_q3_yields_zero() -> void:\n"
-    "\tvar pricer = load(\"res://src/pricing.gd\").new()\n"
-    "\tvar et = load(\"res://addons/gut/utils.gd\").get_error_tracker()\n"
-    "\tvar v = pricer.price({\"q2\": {\"mult\": 2.0}})\n"
-    "\tfor tid in et.errors.items.keys():\n"
-    "\t\tfor e in et.errors.items[tid]:\n"
-    "\t\t\te.handled = true\n"
-    "\tassert_eq(float(v), 0.0)\n")
-
 
 def _make_project(tmp_path: Path, test_src: str) -> Path:
     root = tmp_path / "proj"
@@ -140,25 +118,15 @@ def _assert_only_covered_sites_killed(payload: dict) -> None:
         f"实际 route={wc.get('route')!r}")
     assert s.get("mutants") == 7, s
     assert s.get("killed") == 2, (
-        f"只有 L5 的两条报错腿该被杀：{s.get('killed')} "
-        f"error_diff_killed={s.get('error_diff_killed')}")
+        f"只有 L5 的两条报错腿该被杀：{s.get('killed')}")
     assert s.get("survived") == 5, (
         "L10 五条「测试执行不到位点」的位点必须存活（修前被前面腿的报错假杀，"
         f"survived=0）：{s.get('survived')}")
-    assert s.get("error_diff_killed") == 2, s
     survs = [f for f in (payload.get("failures") or [])
              if f.get("verdict") == "survived"]
     assert len(survs) == 5, payload.get("failures")
     assert all(int(f.get("line") or 0) == 10 for f in survs), \
         f"存活的必须是 L10 位点，实际：{[f.get('line') for f in survs]}"
-
-
-@pytest.mark.real_godot
-def test_worker_leg_handled_error_does_not_leak(tmp_path, monkeypatch):
-    """CR-H1：前面腿的（handled）报错不得算到后面位点的报错差集上。"""
-    root = _make_project(tmp_path, TEST_HANDLED)
-    _rc, payload, _err = _run_worker_mutation(root, monkeypatch, tmp_path)
-    _assert_only_covered_sites_killed(payload)
 
 
 @pytest.mark.real_godot

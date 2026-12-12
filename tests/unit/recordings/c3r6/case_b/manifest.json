@@ -21,7 +21,7 @@
   ".gqt-scope.json": "684d03aff114aa20ee08f9795e3e458aa208ed7bb88e9b5f18b00469beb78bfd",
   ".gutconfig.json": "bec765d4d95d406260a1c8b3bbd678b3d735b1c09d81af28520f1d56c8c60abc",
   ".qa-cache/.gitignore": "cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b",
-  ".qa-cache/attribution-map.json": "f7265bd668cc8f0f92d3d242aa49e97c39c9db7cbc67e62c5a9ea92f4563040a",
+  ".qa-cache/attribution-map.json": "23a85f7ad6a23d07b8e3ec14eee3da97c31af37fb346cb0f6d54407e107eda8e",
   "addons/gqt_gherkin/features/demo.feature": "63142f358deb7daf06a820b69fedeecab6497d8376eccd62f97d1155df48e77a",
   "addons/gqt_gherkin/harness.gd": "ce8dbf92b6480a96592d11c0cc9ebe9104fa82c4f4a2803adb963452895c49bc",
   "addons/gqt_gherkin/harness.gd.uid": "0a8b760a08d04ca10824ed5b55c68750c201ea000983d79eb2daa1adb275c936",
@@ -340,8 +340,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -453,8 +452,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -566,8 +564,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -688,8 +685,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -781,8 +777,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -885,8 +880,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -989,8 +983,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1093,8 +1086,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1197,8 +1189,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1310,8 +1301,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1423,8 +1413,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1527,8 +1516,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1620,8 +1608,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1724,8 +1711,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1828,8 +1814,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -1921,8 +1906,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -2014,8 +1998,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -2107,8 +2090,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -2200,8 +2182,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   },
   {
@@ -2293,8 +2274,7 @@
     },
     "scripts_dropped": [],
     "wait_s": null,
-    "gut_diagnostics": [],
-    "gut_errors": []
+    "gut_diagnostics": []
    }
   }
  ],
@@ -2312,5 +2292,5 @@
   },
   "marked": "3/3"
  },
- "semantic_digest": "fa9203a2fae9bcf502df07e3756c66430a5581fa13c13b213bc3297e3f874fe5"
+ "semantic_digest": "0bfcd6e5dca261cedf16d39dc10a8b6ccd2ca007b3b68d9fa44f43b0a2a6cd37"
 }

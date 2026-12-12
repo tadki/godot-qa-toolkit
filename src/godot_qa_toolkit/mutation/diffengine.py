@@ -132,6 +132,15 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
                          cert_validator) -> None:
     sid = m.stable_id
     verdict = prior.get("verdict")
+    # §SPEC-023(f)：判为「变异体导致不终止」的击杀条目直接进复用集合——
+    # 下一轮不重跑（重跑只会再卡一次、白付等待；该位点的重跑无增益）。
+    # 无证书不再阻复用（它没有断言击杀证书可言）；选面/被测范围变化的
+    # 漂移在上面的 scope/signature 门已先行重跑。
+    if verdict == "killed" and prior.get("killed_by_nontermination") \
+            and not plan.forced_addressing:
+        plan.reused[sid] = prior
+        plan.triggers[sid] = "reused:nontermination_killed"
+        return
     # §SPEC-027/D7（R4）：无跳过原语车道升级的 survived（失败 ⊆ 基线红，
     # pre_existing_only 标记）与旧 suspect 同信息量——差分复用（重跑无
     # 增益）；普通 survived 仍重跑（RETRY 语义不变）。
@@ -256,6 +265,10 @@ def make_entry(m, record: dict, verdict: str, streak: int,
     # 本轮新判（复用条目不进本轮 results），契约文字归 Doc 轮。
     if record.get("killed_by_error_diff"):
         entry["killed_by_error_diff"] = True
+    # §SPEC-023(f)：判为「变异体导致不终止」的击杀来源随条目存取——复用
+    # 轮的报告分得出来源（与 R-11 同款）。
+    if record.get("killed_by_nontermination"):
+        entry["killed_by_nontermination"] = True
     # SEE-1610 D2：test_face 随条目落盘（killed 场景机器面）。
     if record.get("test_face") is not None:
         entry["test_face"] = record["test_face"]

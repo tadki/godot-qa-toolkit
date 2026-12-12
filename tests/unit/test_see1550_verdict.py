@@ -112,6 +112,9 @@ class TestVerdictSemanticsUnchanged:
         assert r["ok"] is False
 
     def test_timeout_keeps_existing_semantics(self, tmp_path, monkeypatch):
+        """§SPEC-023（Owner 2026-12-12 裁决，取代 2026-11-08 的「卡住不能
+        默认算击杀」）：同轮两次卡住（此处为两次 TimeoutExpired 的腿）→
+        判击杀（变异体导致不终止），不再留在 timeout 档。"""
         import subprocess
         proj, target = _write_project(tmp_path)
         calls = {"n": 0}
@@ -124,7 +127,9 @@ class TestVerdictSemanticsUnchanged:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
         r = run_mutation(str(target), str(proj), budget=2)
-        assert r["summary"]["timeout"] == 2
+        assert r["summary"]["killed"] == 2, r["summary"]
+        assert r["summary"]["nontermination_killed"] == 2, r["summary"]
+        assert r["summary"].get("timeout", 0) == 0, r["summary"]
 
     def test_launch_failure_still_run_error(self, tmp_path, monkeypatch):
         proj, target = _write_project(tmp_path)

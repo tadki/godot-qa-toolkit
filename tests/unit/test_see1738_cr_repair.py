@@ -27,9 +27,9 @@ class TestSerialEntryFace:
     两个入口的当次 run 累积面（诊断 / 基线报错集 / 差集披露旗标 / timing
     history）都从零开始。"""
 
-    def _args(self):
+    def _args(self, project_root: str = "."):
         return SimpleNamespace(
-            dry_run=True, files=["src/x.gd"], project_root=".",
+            dry_run=True, files=["src/x.gd"], project_root=project_root,
             budget=10, timeout=10, tests=None, mutation=None, lines=None,
             mutation_warning=None, timeout_factor=1.0, mutate_all=False,
             worker_channel=None, select_mode="line", no_kill_bail=False,
@@ -37,7 +37,7 @@ class TestSerialEntryFace:
             fail_on_red_baseline=False, intolerant_tests=None,
             auto_prepare=False, break_on_baseline_failure=False)
 
-    def test_projects_diagnostics_and_host_wait(self, monkeypatch):
+    def test_projects_diagnostics_and_host_wait(self, monkeypatch, tmp_path):
         from godot_qa_toolkit import cli
         from godot_qa_toolkit.mutation import host_wait, runner
 
@@ -52,7 +52,7 @@ class TestSerialEntryFace:
             return {"file": "src/x.gd", "summary": {}}
 
         monkeypatch.setattr(runner, "run_mutation", fake_run)
-        r = cli._run_mutation_serial_body(self._args(), "gd")
+        r = cli._run_mutation_serial_body(self._args(str(tmp_path)), "gd")
         assert r["summary"]["gut_diagnostics"] == [
             {"source": "godot", "level": "error", "text": "SCRIPT ERROR: x"}]
         assert r["summary"]["host_wait"]["ms"] == 120000
@@ -69,7 +69,7 @@ class TestSerialEntryFace:
         assert "gut_diagnostics" not in r["summary"], "无诊断零键增量"
         assert "host_wait" not in r["summary"], "无解析零键增量"
 
-    def test_run_state_resets_at_entry(self, monkeypatch):
+    def test_run_state_resets_at_entry(self, monkeypatch, tmp_path):
         from godot_qa_toolkit import cli
         from godot_qa_toolkit.mutation import host_wait, runner, runhelp
         runner._LAST_GUT_DIAGNOSTICS.append({"source": "stale"})
@@ -86,7 +86,7 @@ class TestSerialEntryFace:
             return {"file": "src/x.gd", "summary": {}}
 
         monkeypatch.setattr(runner, "run_mutation", fake_run)
-        cli._run_mutation_serial_body(self._args(), "gd")
+        cli._run_mutation_serial_body(self._args(str(tmp_path)), "gd")
         assert seen == {"diag": [], "baseline": None, "disclosed": False,
                         "history": {}}
 
@@ -245,11 +245,10 @@ class TestR11KillSourceStoredAndSurfaced:
 
 
 class TestColdLegsBookkeeping:
-    """CR-L：非挂起腿不再双重入库；`_archive_pinned_confirmed` 的两种回退
-    事由分开点名。"""
+    """CR-L：非挂起腿不再双重入库；§SPEC-023(d)：机器问题保护已移除。"""
 
     def test_non_suspended_legs_stored_once(self, monkeypatch):
-        from godot_qa_toolkit.mutation import runner
+        from godot_qa_toolkit.mutation import hang_registry, runner
 
         def _m(sid):
             return SimpleNamespace(stable_id=sid, scope_id="sc1", line=5,
@@ -268,29 +267,32 @@ class TestColdLegsBookkeeping:
         assert calls == ["s1", "s2"], (
             f"非挂起腿必须只入库一次（修前双重入库）：{calls}")
 
-    def test_archive_fallback_reasons_distinguished(self):
-        from godot_qa_toolkit.mutation import runner
+    def test_no_machine_issue_protection_remaining(self, monkeypatch):
+        """§SPEC-023(d)（Owner 2026-12-12 裁决）：按卡住数量改判的归档回退
+        已移除——同轮两次卡住的位点一律判击杀（变异体导致不终止），不再有
+        「大面积卡住不归因」的出口。"""
+        from godot_qa_toolkit.mutation import hang_registry, runner
+        assert not hasattr(runner, "_archive_pinned_confirmed"), \
+            "按卡住数量改判的归档回退必须已移除"
+        hang_registry.reset_local()
+        from godot_qa_toolkit.mutation.reporting import _mutant_record
 
-        def v(verdict):
-            return {"verdict": verdict}
+        def fake_leg(m, *a, **k):
+            return _mutant_record(m, "timeout", "probe", src="")
 
-        raw_a = [(None, v("timeout_pinned")) for _ in range(5)] \
-            + [(None, v("killed"))]
-        reverted = runner._archive_pinned_confirmed(list(raw_a), {})
-        assert reverted == 5
-        reasons_a = {p[1]["reason"] for p in raw_a
-                     if p[1]["verdict"] == "timeout"}
-        assert any("machine-issue suspected" in r for r in reasons_a), \
-            reasons_a
-        assert any(p[1].get("machine_issue_suspected") for p in raw_a)
-
-        raw_b = [(None, v("timeout_pinned")), (None, v("timeout_pinned"))]
-        reverted_b = runner._archive_pinned_confirmed(list(raw_b), {})
-        assert reverted_b == 2
-        assert all("no normally-finished site" in p[1]["reason"]
-                   for p in raw_b), [p[1]["reason"] for p in raw_b]
-        assert not any(p[1].get("machine_issue_suspected") for p in raw_b), \
-            "证据不足形态不是机器问题，不得带 machine_issue 标记"
+        monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        pairs = runner._run_cold_legs(
+            "calc.gd", ".", "src", "bak",
+            [SimpleNamespace(stable_id="s#0", scope_id="sc", line=1,
+                             column=1, kind="ROR", operator="==",
+                             original="==", mutated="!=", file="calc.gd")],
+            "res://tests/", set(), False, None, "", "", "", None, None,
+            SimpleNamespace(record_entry=lambda e: None), {}, {},
+            kill_bail=False)
+        assert pairs[0][1]["verdict"] == "killed", pairs[0][1]
+        assert pairs[0][1].get("killed_by_nontermination") is True
+        assert not pairs[0][1].get("machine_issue_suspected"), \
+            "不得再出现 machine_issue 标记"
 
 
 class TestR11CertlessReuseSource:

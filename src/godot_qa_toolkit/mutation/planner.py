@@ -19,7 +19,8 @@ from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
 from .identity import certificate_valid
 from .reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
-                        reused_error_diff_killed_ids)
+                        reused_error_diff_killed_ids,
+                        reused_nontermination_killed_ids)
 from .resume2 import ResumeStoreV2
 from .stagetiming import StageClock
 
@@ -45,6 +46,10 @@ def reuse_disclosure_from_plan(plan) -> dict:
     ed_ids = reused_error_diff_killed_ids(plan.reused)
     if ed_ids:
         out["reused_error_diff_killed"] = ed_ids
+    # §SPEC-023(f)：无证书的复用击杀条目里「变异体导致不终止」的来源同样可分辨。
+    nt_ids = reused_nontermination_killed_ids(plan.reused)
+    if nt_ids:
+        out["reused_nontermination_killed"] = nt_ids
     return out
 
 def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
@@ -257,10 +262,11 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
             "untouched_ranges": untouched_ranges(untouched),
             "diff_skipped": sorted(reused),
         })
-        # §SPEC-020（K-3 e）：确认后复用条目的原因随披露面走——加法键，
-        # diff_skipped 的 id 列表形态不变。
+        # §SPEC-020（K-3 e）/§SPEC-023(e)：确认后复用条目的原因随披露面走
+        # ——加法键，diff_skipped 的 id 列表形态不变。
         reasons = {sid: trig for sid, trig in (plan.triggers or {}).items()
-                   if trig == "reused:timeout_pinned_confirmed"}
+                   if trig in ("reused:timeout_pinned_confirmed",
+                               "reused:nontermination_killed")}
         if reasons:
             disclosures["diff_skipped_reasons"] = reasons
     if mutant_slice is not None:

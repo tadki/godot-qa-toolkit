@@ -47,7 +47,9 @@ def _worker_store(payload: dict, binary_kind, identity):
 
 def _with_diag_transfer(result: dict) -> dict:
     """§SPEC-010（工作项 G-R2）：分片在子进程跑，进程内存的累积面回不到
-    父进程——诊断随分片结果传输（父层合并去重后剥离该键，不进输出契约）。"""
+    父进程——诊断随分片结果传输（父层合并去重后剥离该键，不进输出契约）。
+    §SPEC-023：卡住登记走落盘表（`hang_registry`），跨进程同一张，不随
+    分片结果传输。"""
     from . import runner as _runner
     if _runner._LAST_GUT_DIAGNOSTICS:
         result["_gut_diag_transfer"] = list(_runner._LAST_GUT_DIAGNOSTICS)
@@ -68,6 +70,11 @@ def _chunk_worker(payload: dict) -> dict:
     binary_kind = payload.get("binary_kind")
     timeout_factor = payload.get("timeout_factor")
     identity = payload.get("identity")
+    # §SPEC-023(c)：卡住登记表在分片进程里绑定同一项目根与父层运行号——
+    # 热的进程、冷的进程、并行分片读写同一张落盘表。
+    from . import hang_registry as _hang_registry
+    _hang_registry.configure(payload.get("project_root"),
+                             payload.get("hang_run_id"))
     # §SPEC-012：worker 与父层同源遵守 select_mode（payload 携带父层
     # 派发值；tests_glob=None 的显式全脸 chunk 不得被 worker 侧重扫降级）。
     select_mode = payload.get("selection_mode") or "full"

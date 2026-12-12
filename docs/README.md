@@ -98,6 +98,8 @@
 | [ADR-0016](adr/0016-plan-prepare-run-three-stage-flow.md) | mutation 与 measure run 共用 plan → prepare → run 三段式 |
 | [ADR-0017](adr/0017-engineering-guides-move-under-docs-engineering.md) | 工程指南收进 `docs/engineering/`，跨库内容退出本仓文档 |
 | [ADR-0018](adr/0018-ci-godot-cache-stores-the-unpacked-executable.md) | CI 缓存的 Godot 是解压后的单个可执行文件 |
+| [ADR-0019](adr/0019-hangs-count-as-kills.md) | 卡住两次即击杀，卡住登记冷热共用（取代 ADR-0003 的 D5 口径） |
+| [ADR-0020](adr/0020-errors-are-not-kills.md) | 报错不算击杀，划清 gqt 与测试的边界 |
 
 ### 3.5 操作指南
 

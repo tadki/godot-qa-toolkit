@@ -997,16 +997,15 @@ _LAST_LEG_TAIL: "str | None" = None
 
 def _record_normal_duration(tests_glob: "str | None", verdict: dict,
                             tail: "str | None",
-                            direct_scripts: "list[str] | None" = None,
-                            allow_record: bool = True) -> None:
+                            direct_scripts: "list[str] | None" = None) -> None:
     """§SPEC-019（K-1/K-R1/K-R2）：正常跑完的腿耗时入 timing history。
 
     选面键 = face_key(tests_glob)（目录键——常驻腿请求键；脚本清单键由
     `_recheck_and_archive` 记，两侧与各自请求侧同键）。入窗条件 =
     **跑完整选面**（DIRECT_SCRIPTS marker 的 run==total；kill-bail 早停
     的腿只跑了一部分，当样本会把 P90 拉低、上限偏紧——K-R2）。挂起/
-    超时腿不采信；allow_record=False = 调用方判定本轮不再入窗。"""
-    if tail is None or not allow_record:
+    超时腿不采信。"""
+    if tail is None:
         return
     if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
                                           "run_error"):
@@ -1107,15 +1106,12 @@ def _run_single_mutant_with_recheck(m, path, project_root: str,
 
 
 def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
-                         direct_scripts: "list[str] | None" = None,
-                         allow_record: bool = True) -> None:
+                         direct_scripts: "list[str] | None" = None) -> None:
     """§SPEC-020（K-3）：正常耗时入窗（单腿；脚本清单面）。
 
     入窗条件与 `_record_normal_duration` 同门（K-R2）：直驱腿必须跑完整
     选面（marker 已跑==总数；kill-bail 早停只跑一部分，当样本会把 P90
     拉低、上限偏紧）；单块选面上早停的腿已跑数==总数，正确放行。"""
-    if not allow_record:
-        return
     # K-R19：目录形态（direct_scripts=None）的入窗单点在
     # `_record_normal_duration`（同键）——两处都记会让同一条腿在同一个
     # 键上双计样本（不再依赖「目录形态宿主恰好不打 marker」不触发）。
@@ -1181,8 +1177,9 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
             direct_scripts=direct_scripts, bail_enabled=kill_bail,
             red_pairs=red_pairs,
             scope_hash=(scopes or {}).get(getattr(m, "scope_id", "")))
-        # §SPEC-019（K-1）：正常跑完的耗时入 timing history（挂起腿不采信；
-        # D5 毒窗口的样本丢弃在 apply_timeout_streaks 内，本轮不动）。
+        # §SPEC-019（K-1）：正常跑完的耗时入 timing history（挂起腿不采信）；
+        # §SPEC-023：毒 run 的样本丢弃已随机器问题保护移除，判定不再按卡住
+        # 数量改变样本口径。
         _record_normal_duration(tests_glob, verdict, _LAST_LEG_TAIL)
         raw_pairs.append((m, verdict))
         # SEE-1525 进度面唯一计数点：人眼进度行 + 机器可读分片。

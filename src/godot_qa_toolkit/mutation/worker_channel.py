@@ -324,14 +324,18 @@ def _apply_canary(canary_cold, verdict, seq, session):
     return canary_cold, event, True  # 本腿已有冷权威判定
 
 
-def _cold_face_of(tests_glob, tests_scripts, kill_bail, baseline_failures):
-    """冷重跑的（选面键, 选法）——脚本清单选法（kill-bail 或基线红）用
-    脚本清单键，否则用目录键。
+def _cold_direct_of(tests_scripts, kill_bail, baseline_failures):
+    """冷重跑是否用脚本清单域（kill-bail 或基线红 → 脚本清单；否则 None
+    = 目录域）——「是否用脚本清单域」判据的**唯一出处**（§SPEC-030 L1）。"""
+    return tests_scripts if (kill_bail or baseline_failures) else None
+
+
+def _cold_face_of(tests_glob, direct):
+    """冷重跑的（选面键, 选法）。
 
     R2-返修 A：热腿的卡住登记必须与冷重跑**同域**，否则「热一次 + 冷
     一次即两次」在脚本清单选法下不成立（两条行分属不同域、不合并）。"""
     from .host_wait import face_key as _face_key
-    direct = tests_scripts if (kill_bail or baseline_failures) else None
     return (_face_key(tests_glob, direct),
             "scripts" if direct else "dir")
 
@@ -636,8 +640,9 @@ def run_worker_legs(mutants, slot, target_rel, target_res, closure, kind,
     （R-DW5）：门判定下沉 `_parity_gate_leg` / `_apply_canary`，编排循环
     只留状态迁移（分解函数族 `_legs_*`）。
     """
-    cold_face = _cold_face_of(tests_glob, tests_scripts, kill_bail,
-                              baseline_failures)
+    cold_face = _cold_face_of(
+        tests_glob, _cold_direct_of(tests_scripts, kill_bail,
+                                    baseline_failures))
     c = _legs_ctx(slot=slot, kind=kind, tests_glob=tests_glob,
                   leg_timeout_s=leg_timeout_s, timings_out=timings_out,
                   inject_fn=inject_fn, cold_runner=cold_runner,
@@ -745,9 +750,10 @@ def execute_worker_branch(path, project_root, original_src, mutants,
     if expected_scheme == WORKER_SCHEME and route.channel != CHANNEL_WORKER:
         raise RouteDriftError(target_res, WORKER_SCHEME, str(route.channel),
                               "worker_injection")
-    # R2-返修 A：冷重跑的选面域（脚本清单 / 目录）与热腿卡住登记同源——
-    # 二者用同一个表达式，热一次 + 冷一次才落在同一个位点的同一域里。
-    cold_direct = tests_scripts if (kill_bail or baseline_failures) else None
+    # R2-返修 A / §SPEC-030 L1：冷重跑的选面域与热腿卡住登记同源
+    # （`_cold_direct_of` 单源），冷跑回调直接复用这个结果。
+    cold_direct = _cold_direct_of(tests_scripts, kill_bail,
+                                  baseline_failures)
     return run_worker_legs(
         mutants, slot, target_rel, target_res, route.closure, kind,
         tests_glob,
@@ -759,8 +765,7 @@ def execute_worker_branch(path, project_root, original_src, mutants,
             baseline_failures=baseline_failures, baseline_dirty=baseline_dirty,
             slot=slot, auto_name=auto_name, ownership_fn=ownership_fn,
             target_rel=target_rel, target_res=target_res,
-            direct_scripts=(tests_scripts if (kill_bail or
-                                              baseline_failures) else None),
+            direct_scripts=cold_direct,
             red_pairs=red_pairs,
             scope_hash=(scopes or {}).get(getattr(m, "scope_id", ""))),
         record_fn=_wb_record_factory(reporter, store2, prior_entries, scopes),

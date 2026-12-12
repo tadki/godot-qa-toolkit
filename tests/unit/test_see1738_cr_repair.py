@@ -254,3 +254,40 @@ class TestColdLegsBookkeeping:
         assert pairs[0][1].get("killed_by_nontermination") is True
         assert not pairs[0][1].get("machine_issue_suspected"), \
             "不得再出现 machine_issue 标记"
+
+
+class TestCertlessReuseExcludesNontermination:
+    """§SPEC-030 L5：无证书的复用击杀里「变异体导致不终止」是设计如此，
+    不计入 killed_cert_omitted——单源 `killed_by_certificate_rows`，
+    planner 与 runhelp 两处复用披露同口径；来源仍经
+    `reused_nontermination_killed` 单列可见。"""
+
+    def test_nontermination_not_counted_as_cert_omitted(self):
+        from godot_qa_toolkit.mutation.reporting import (
+            killed_by_certificate_rows)
+        reused = {
+            "plain": {"verdict": "killed"},
+            "nt": {"verdict": "killed", "killed_by_nontermination": True},
+            "cert": {"verdict": "killed", "killed_by": [{"k": 1}]},
+            "junk": "not-a-dict",
+        }
+        certs, omitted = killed_by_certificate_rows(reused)
+        assert [c["id"] for c in certs] == ["cert"]
+        assert omitted == 2, (
+            "只有普通无证书击杀与非法条目计入缺证书（不终止击杀不计）")
+
+    def test_planner_and_runhelp_share_the_single_source(self):
+        from types import SimpleNamespace
+        from godot_qa_toolkit.mutation import runhelp
+        from godot_qa_toolkit.mutation.planner import (
+            reuse_disclosure_from_plan)
+        reused = {"nt": {"verdict": "killed",
+                         "killed_by_nontermination": True}}
+        out = reuse_disclosure_from_plan(
+            SimpleNamespace(reused=reused, executed=[]))
+        assert "killed_cert_omitted" not in out, out
+        assert out["reused_nontermination_killed"] == ["nt"], out
+        presence = runhelp._reuse_presence_disclosure(
+            {"diff_skipped": []}, reused)
+        assert "killed_cert_omitted" not in presence, presence
+        assert presence["reused_nontermination_killed"] == ["nt"], presence

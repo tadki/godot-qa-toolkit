@@ -12,8 +12,12 @@
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import uuid
 from collections import deque
+from pathlib import Path
 
 # 缺省等待（毫秒）——单源在 host_gd（gutexec 叶包不 import mutation，无环）。
 from ..gutexec.host_gd import DEFAULT_HOST_WAIT_MS
@@ -24,8 +28,85 @@ COEFFICIENT = 4
 MIN_SAMPLES = 5
 WINDOW = 8
 
+# §SPEC-024：样本跨进程保存——落盘在项目 `.qa-cache` 下、按选面键区分，
+# 跨进程与跨次运行共享；文件缺失或损坏按空表处理（回落 120 秒）。
+_SAMPLES_NAME = "host-wait-samples.json"
+_STORE_ROOT: "Path | None" = None
 _HISTORY: "dict[str, deque]" = {}
 _LAST_RESOLUTION: "dict | None" = None
+
+
+def configure(project_root: "str | Path | None") -> None:
+    """绑定样本存储根并从磁盘装载（两个入口在建 run 时调用，装载即共享）。
+
+    传 None = 仅解除绑定、不动进程内窗口（分片/测试的兜底形态）。"""
+    global _STORE_ROOT
+    if project_root is None:
+        _STORE_ROOT = None
+        return
+    _STORE_ROOT = Path(project_root).resolve()
+    _HISTORY.clear()
+    for key, vals in (_load_disk() or {}).items():
+        if not isinstance(vals, list):
+            continue
+        dq = _HISTORY.setdefault(str(key), deque(maxlen=WINDOW))
+        for v in vals[-WINDOW:]:
+            if isinstance(v, int) and v > 0:
+                dq.append(v)
+
+
+def _samples_path() -> "Path | None":
+    if _STORE_ROOT is None:
+        return None
+    return _STORE_ROOT / ".qa-cache" / _SAMPLES_NAME
+
+
+def _load_disk() -> dict:
+    path = _samples_path()
+    if path is None:
+        return {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}  # 缺失或损坏 → 空表（回落 120 秒，不崩、不猜）
+    return doc if isinstance(doc, dict) else {}
+
+
+def _persist_face(key: str, values: "list[int]") -> None:
+    """带锁读写整表、按选面键覆盖后原子落盘（并发写不丢样本、不写坏）。
+
+    落盘失败（只读项目根 / 磁盘不可写）→ 样本只留在进程内窗口（本轮推导
+    照常，跨进程共享失效）——不打断运行，也不猜。"""
+    path = _samples_path()
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock = path.parent / (_SAMPLES_NAME + ".lock")
+        fh = open(lock, "a+")
+    except OSError:
+        return
+    try:
+        try:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        except (ImportError, OSError):
+            pass
+        doc = _load_disk()
+        doc[key] = list(values)[-WINDOW:]
+        tmp = path.with_suffix(f".tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        return
+    finally:
+        try:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except (ImportError, OSError):
+            pass
+        fh.close()
 
 
 def face_key(tests_glob: "str | None", scripts: "list[str] | None" = None
@@ -37,11 +118,13 @@ def face_key(tests_glob: "str | None", scripts: "list[str] | None" = None
 
 
 def record_normal_run(key: str, elapsed_ms: int) -> None:
-    """正常跑完的耗时入窗（毒 run 由调用方守卫不落库）。"""
+    """正常跑完的耗时入窗（毒 run 由调用方守卫不落库）；§SPEC-024：入窗
+    即落盘，跨进程与跨次运行共享。"""
     if elapsed_ms is None or elapsed_ms <= 0:
         return
     dq = _HISTORY.setdefault(key, deque(maxlen=WINDOW))
     dq.append(int(elapsed_ms))
+    _persist_face(key, list(dq))
 
 
 def discard_recent(key: str, n: int) -> None:
@@ -55,6 +138,7 @@ def discard_recent(key: str, n: int) -> None:
         return
     for _ in range(min(n, len(dq))):
         dq.pop()
+    _persist_face(key, list(dq))
 
 
 def derive_wait_ms(key: str) -> "tuple[int, int] | None":
@@ -111,7 +195,9 @@ def transfer_resolution() -> "dict | None":
 
 
 def reset_history() -> None:
-    """每次 run 入口清零（J-R3 同款纪律：跨 run 不沿用）。"""
+    """进程内窗口清零并解除存储根绑定（J-R3 同款纪律；§SPEC-024：落盘
+    样本跨次运行保留，入口在 reset 之后用 `configure` 重新装载）。"""
+    global _LAST_RESOLUTION, _STORE_ROOT
     _HISTORY.clear()
-    global _LAST_RESOLUTION
     _LAST_RESOLUTION = None
+    _STORE_ROOT = None

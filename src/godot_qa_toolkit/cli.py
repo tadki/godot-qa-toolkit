@@ -1380,8 +1380,11 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     _hang_registry_serial.configure(args.project_root, _uuid_hang_serial.uuid4().hex)
     from .mutation import runhelp as _rh_serial
     _rh_serial.reset_error_diff_disclosure()
+    from .mutation.host_wait import configure as _configure_hw_serial
     from .mutation.host_wait import reset_history as _reset_hw_serial
     _reset_hw_serial()
+    # §SPEC-024：样本表落盘、跨进程与跨次运行共享。
+    _configure_hw_serial(args.project_root)
     result = run_mutation(
         file_path=args.files[0],
         project_root=args.project_root,

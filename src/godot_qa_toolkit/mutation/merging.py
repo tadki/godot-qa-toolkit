@@ -75,6 +75,9 @@ def _chunk_worker(payload: dict) -> dict:
     from . import hang_registry as _hang_registry
     _hang_registry.configure(payload.get("project_root"),
                              payload.get("hang_run_id"))
+    # §SPEC-024：分片进程的等待上限样本也落同一张盘表（跨进程共享）。
+    from .host_wait import configure as _configure_hw
+    _configure_hw(payload.get("project_root"))
     # §SPEC-012：worker 与父层同源遵守 select_mode（payload 携带父层
     # 派发值；tests_glob=None 的显式全脸 chunk 不得被 worker 侧重扫降级）。
     select_mode = payload.get("selection_mode") or "full"

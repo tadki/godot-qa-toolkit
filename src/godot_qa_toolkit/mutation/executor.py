@@ -262,8 +262,12 @@ def run_mutation_files(
     _reset_edd()
     # §SPEC-019（K-1）/§SPEC-024：进程内窗口每次 run 从零；样本表落盘、
     # 跨进程与跨次运行共享——reset 之后装载本次项目根的落盘表。
+    from .host_wait import configure as _configure_hw
     from .host_wait import reset_history as _reset_hw
     _reset_hw()
+    # §SPEC-024：样本表落盘、跨进程与跨次运行共享——reset 之后装载本次
+    # 项目根的落盘表。
+    _configure_hw(project_root)
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）

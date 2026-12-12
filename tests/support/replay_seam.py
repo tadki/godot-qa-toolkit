@@ -571,7 +571,12 @@ _FINGERPRINT_VOLATILE_KEYS = {
 # （文件名嵌项目路径、内容含逐 run 计时）——语义面之外。
 _FINGERPRINT_SKIP_PREFIXES = (".godot/",
                               ".qa-cache/gqt-mutation-resume-v2/")
-_FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",)
+_FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
+                           # §SPEC-023(c)/§SPEC-024：卡住登记表与等待上限
+                           # 样本表含逐 run 的时间与运行号（挥发面）——
+                           # 不进语义指纹，否则回放快照逐 run 抖动。
+                           ".qa-cache/hang-registry.json",
+                           ".qa-cache/host-wait-samples.json")
 
 
 def _normalize_map_json(text: str, root: str, home: str) -> str:

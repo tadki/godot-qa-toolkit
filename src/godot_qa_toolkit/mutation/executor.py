@@ -1013,7 +1013,8 @@ def _inject_reused(r: dict, ctx: dict) -> None:
                 if rec.get("killed_by_nontermination"):
                     row["killed_by_nontermination"] = True
                 s.setdefault("killed_by_certificates", []).append(row)
-            else:
+            elif not rec.get("killed_by_nontermination"):
+                # R2-返修 E：不终止击杀没有证书是设计如此 → 不算漏签。
                 s["killed_cert_omitted"] = s.get("killed_cert_omitted", 0) + 1
         if rec["verdict"] in _VERDICT_SUMMARY_KEY:
             k = _VERDICT_SUMMARY_KEY[rec["verdict"]]

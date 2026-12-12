@@ -1028,8 +1028,7 @@ def _record_normal_duration(tests_glob: "str | None", verdict: dict,
     `_recheck_and_archive` 记，两侧与各自请求侧同键）。入窗条件 =
     **跑完整选面**（DIRECT_SCRIPTS marker 的 run==total；kill-bail 早停
     的腿只跑了一部分，当样本会把 P90 拉低、上限偏紧——K-R2）。挂起/
-    超时腿不采信（毒 run 样本不落库）；allow_record=False = 毒 run 已
-    成立（后续腿不再入窗，K-R5）。"""
+    超时腿不采信；allow_record=False = 调用方判定本轮不再入窗。"""
     if tail is None or not allow_record:
         return
     if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
@@ -1045,6 +1044,21 @@ def _record_normal_duration(tests_glob: "str | None", verdict: dict,
     if ms:
         record_normal_run(face_key(tests_glob, direct_scripts), ms)
 
+
+
+def _hang_meta() -> "tuple[dict, int | None, str | None]":
+    """一次卡住腿的登记元数据：等待上限解析、宿主报的实际等待、分片进度。
+
+    R2-返修 C：每次尝试各取各的（`_LAST_LEG_TAIL` 与 `last_resolution`
+    在每次腿跑完时被刷新）。"""
+    from .host_wait import last_resolution as _last_hw
+    from .killbail import parse_scripts_progress
+    res = _last_hw() or {}
+    hung = killbail.parse_host_hung_marker(_LAST_LEG_TAIL or "")
+    waited = (int(hung.get("waited_ms") or 0) or None) if hung else None
+    prog = (parse_scripts_progress(_LAST_LEG_TAIL or "")
+            if _LAST_LEG_TAIL else None)
+    return res, waited, (f"{prog[0]}/{prog[1]}" if prog else None)
 
 
 def _run_single_mutant_with_recheck(m, path, project_root: str,
@@ -1066,7 +1080,6 @@ def _run_single_mutant_with_recheck(m, path, project_root: str,
     跨轮累计，登记表落在 `hang_registry`）→ 判击杀，理由具名「变异体
     导致不终止」。"""
     from . import hang_registry
-    from .killbail import parse_scripts_progress
     verdict = _run_single_mutant(
         m, path, project_root, original_src, backup, tests_glob, seq,
         baseline_failures, baseline_dirty, slot=slot, auto_name=auto_name,
@@ -1075,20 +1088,15 @@ def _run_single_mutant_with_recheck(m, path, project_root: str,
         bail_enabled=bail_enabled, red_pairs=red_pairs)
     if verdict.get("verdict") != "timeout":
         return verdict
-    # §SPEC-023(c)：每次卡住都登记到共用表（含等待上限来源与实际等待）。
+    # §SPEC-023(c)：每次卡住都登记到共用表（含等待上限来源与实际等待）；
+    # R2-返修 C：每条行取**本次尝试**的等待元数据（复核行不照抄首次）。
     face, selection = _hang_face_of(tests_glob, direct_scripts)
-    from .host_wait import last_resolution as _last_hw
-    res = _last_hw() or {}
-    hung = killbail.parse_host_hung_marker(_LAST_LEG_TAIL or "")
-    waited = int(hung.get("waited_ms") or 0) or None if hung else None
-    progress = (parse_scripts_progress(_LAST_LEG_TAIL or "")
-                if _LAST_LEG_TAIL else None)
+    res, waited, progress = _hang_meta()
     row = hang_registry.record(
         m, channel="cold", selection=selection, face=face,
         scope_hash=scope_hash, target=str(target_res),
         wait_cap_ms=res.get("ms"), wait_source=res.get("source"),
-        waited_ms=waited,
-        progress=(f"{progress[0]}/{progress[1]}" if progress else None))
+        waited_ms=waited, progress=progress)
     if hang_registry.is_confirmed(m, face=face, scope_hash=scope_hash,
                                   target=str(target_res)):
         hang_registry.confirm(getattr(m, "stable_id", "") or "", face=face,
@@ -1106,11 +1114,12 @@ def _run_single_mutant_with_recheck(m, path, project_root: str,
                 "reason": ("transient hang: first attempt timed out, "
                            "same-round recheck completed — "
                            + str(recheck.get("reason") or ""))}
+    res2, waited2, progress2 = _hang_meta()
     hang_registry.record(
         m, channel="cold", selection=selection, face=face,
         scope_hash=scope_hash, target=str(target_res),
-        wait_cap_ms=res.get("ms"), wait_source=res.get("source"),
-        waited_ms=waited, progress=None)
+        wait_cap_ms=res2.get("ms"), wait_source=res2.get("source"),
+        waited_ms=waited2, progress=progress2)
     if hang_registry.is_confirmed(m, face=face, scope_hash=scope_hash,
                                   target=str(target_res)):
         hang_registry.confirm(getattr(m, "stable_id", "") or "", face=face,
@@ -1122,11 +1131,9 @@ def _run_single_mutant_with_recheck(m, path, project_root: str,
 
 def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
                          direct_scripts: "list[str] | None" = None,
-                         recorded: "dict[str, int] | None" = None,
                          allow_record: bool = True) -> None:
-    """§SPEC-020（K-3）：正常耗时入窗（单腿；归档在选面级）。
+    """§SPEC-020（K-3）：正常耗时入窗（单腿；脚本清单面）。
 
-    recorded：本次 run 各选面键的入窗样本计数（供 D5 毒窗口的样本丢弃）。
     入窗条件与 `_record_normal_duration` 同门（K-R2）：直驱腿必须跑完整
     选面（marker 已跑==总数；kill-bail 早停只跑一部分，当样本会把 P90
     拉低、上限偏紧）；单块选面上早停的腿已跑数==总数，正确放行。"""
@@ -1152,19 +1159,7 @@ def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
         from .host_wait import face_key, record_normal_run
         key = face_key(tests_glob, direct_scripts)
         record_normal_run(key, ms)
-        if recorded is not None:
-            recorded[key] = recorded.get(key, 0) + 1
 
-
-
-def _is_poison_trend(hung_total: int, processed: int) -> bool:
-    """§SPEC-019（K-R5/c）：毒 run 判据——与 D5 毒窗口**同一判据单源**
-    （`diffengine.is_poison_window`）：挂起不少于 5 个且占比不少于一半
-    （含恰好一半，如 10 条里挂 5 条）；单腿/少量挂起不构成毒 run。
-    §SPEC-023(d)：K 的「同批卡住多就算机器问题」保护已移除，本函数只
-    服务 D5 侧的共用判据与边界用例（不再参与击杀判定）。"""
-    from .diffengine import is_poison_window
-    return is_poison_window(hung_total, processed)
 
 
 # §SPEC-023（Owner 2026-12-12 裁决）：卡住判定与击杀口径——冷热共用
@@ -1211,8 +1206,6 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
     归档回退不再因卡住数量改变判定；同轮两次卡住由
     `_run_single_mutant_with_recheck` 直接判击杀（§SPEC-023(a)）。"""
     raw_pairs: list[tuple] = []
-    recorded: "dict[str, int]" = {}
-    pending_entries: list = []
     for seq, m in enumerate(mutants):
         t_mutant = time.monotonic()
         verdict = _run_single_mutant_with_recheck(
@@ -1244,21 +1237,11 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # 中断安全增量落盘：乐观 streak（毒窗口收尾修正）。
         # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
         # （启动失败类 run_error 拒收——verdict 零信息量）。
-        # §SPEC-020（K-R12）：落盘延后到归档判定之后——库里的确认标记
-        # 必须与选面级判定一致（归档可能把 timeout_pinned 回退 timeout）；
-        # 落盘延后的中断窗口按保守口径处理（未落盘 = 下轮重跑，fail-safe）。
-        # CR-L：只延后挂起腿（timeout/timeout_pinned）——非挂起腿已在
-        # 循环内逐腿乐观落盘，全部腿进延后清单会让它们每轮双重入库。
-        if verdict.get("verdict") in ("timeout", "timeout_pinned"):
-            pending_entries.append(
-                (m, verdict))
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
-        _recheck_and_archive(verdict, tests_glob, direct_scripts, recorded)
-    # §SPEC-020（K-R12/K-R16）：挂起腿条目在归档判定后落盘（库与报告
-    # 一致；确认的带标记、回退的以未确认 timeout 入库；streak 用归档后
-    # 的 verdict 重算）。非挂起腿已在循环内逐腿乐观落盘（中断安全）。
-    if store2 is not None:
-        _flush_pending_entries(store2, pending_entries, prior_entries, scopes)
+        _recheck_and_archive(verdict, tests_glob, direct_scripts)
+    # §SPEC-023(a)：同轮两次卡住的位点已在上游判成击杀（非挂起腿逐腿
+    # 乐观落盘），此处不再有「挂起腿延后落盘」分支（挂起档在冷腿循环里
+    # 已不可达——R2-返修 G）。
     return raw_pairs
 
 def _synthesized_map_baseline(path, project_root, tests_glob):

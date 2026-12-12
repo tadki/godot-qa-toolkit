@@ -97,6 +97,15 @@ gqt gherkin run --project-root . --gherkin-probe-keys save
   `whole_dir` form adds no such key.
 - exit `0` = pass; `1` = verdict fail / abort; `2` = argument error.
 
+## Error-level diagnostics
+
+`gherkin run` passes error-level diagnostics through `gut_diagnostics` at the
+output top level; `gherkin mutate` puts them in `summary.gut_diagnostics`. Each
+entry is `{source, level, text, script?}` (same shape as `gut run`) and the key
+is absent when there are no diagnostics. A bad script is named (Parse Error +
+path) without changing the verdict or exit code. Details:
+[gherkin contract](../contracts/gherkin.md).
+
 ## Failure semantics
 
 Failures, aborts and wait-cap timeouts are listed in
@@ -107,6 +116,15 @@ definitions: [gherkin contract](../contracts/gherkin.md).
 
 Write, cleanup, isolation and scratch-directory rules are listed in
 [gherkin-failures.md](gherkin-failures.md) "Boundaries".
+
+- **`--gherkin-probe-keys` keeps a nested diagnostics copy**: with that flag,
+  `summary.reconciliation.gut_diagnostics` still carries one nested copy of the
+  diagnostics (the top-level key is unaffected; only the top level is stripped).
+- **Do not compile several features with `--write` and then `run --key` each**:
+  the default cleanup of `compile --write` deletes other keys' top-level
+  products under `gherkin/ir` and `gherkin/generated`, so only the last compiled
+  key's products survive. Compile several features together with `--keys` (a
+  private suite dir), or recompile each key immediately before running it.
 
 ## Command reference (aligned with v0.4.4 `--help`)
 

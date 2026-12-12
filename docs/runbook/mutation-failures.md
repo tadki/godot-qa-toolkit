@@ -68,10 +68,13 @@ An aborted run has `summary.run_error: true` and no killed keys; see
   baseline with `GQT_MUTATION_BASELINE_SOURCE=cold`), never the GUT
   exit code — a baseline with pre-existing failures would otherwise fake
   kills.
-- `suspect` = dirty baseline with an empty difference set; `timeout_pinned` =
-  timeout in 2+ consecutive runs (always re-run, visible, outside the gate);
-  `uncovered` = the coverage prefilter judged the line uncovered (a quality
-  signal: not executed, no budget consumed).
+- `suspect` = dirty baseline with an empty difference set; a site that hangs
+  twice without being transient is **killed** (`killed_by_nontermination`,
+  counted and reported as `nontermination_killed` / `nontermination_sites` with
+  a named reason `mutation-induced non-termination: …`); `timeout_pinned` = D5
+  cross-run timeout track (visible, outside the gate; unconfirmed entries
+  re-run); `uncovered` = the coverage prefilter judged the line uncovered (a
+  quality signal: not executed, no budget consumed).
 - Selection fail-loud (`MutationSelectionError`) → exit 1, stating why the
   mapping is unusable.
 - The first parent identity/file-key route is authoritative. Core setup,

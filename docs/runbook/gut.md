@@ -94,25 +94,29 @@ detail omits the key.
 
 ## Failure semantics
 
-- **Load failures on both channels** (a test script with a syntax error, for
-  example): GUT itself prints one `[WARNING]: Ignoring script …` line, skips
-  that script, does not interrupt, and returns rc=0. That warning is not
-  passed through; the cause (`SCRIPT ERROR: Parse Error: …` with its location
-  line, `ERROR: Failed to load script …`) is in Godot's error lines and is
-  passed through via `gut_diagnostics` on both channels — the cold channel
-  reads it from stderr, the resident channel from the merged leg log (a
-  resident shard's stderr is always empty).
-  - **Cold channel** (one shard and the cold channel can express the
-    selection, for example `--jobs 1`, or a selection that forms a single
-    shard by itself): as with GUT, `ok=true`, exit 0; the script is not
-    executed and is absent from `executed_scripts`.
-  - **Resident channel** (two or more shards, or a single shard whose
-    selection the cold channel cannot express): a script that cannot be
-    loaded is rejected by the host precheck — `ok=false`, exit 1; the shard
-    has `status=timeout`, `reason=timeout` and `elapsed_s≈0` (it ends
-    immediately, it does not wait for the timeout), `failures[]` carries that
-    shard's entry, and the `detail` tail contains
-    `GQT_DIRECT_SCRIPTS_FAIL path=<script>`.
+- **Load failures are consistent across both channels** (a test script with a
+  syntax error, for example): the script that cannot be loaded is dropped from
+  the execution list and named via `gut_diagnostics` (the `SCRIPT ERROR: Parse
+  Error: …` text with its location line, `ERROR: Failed to load script …`,
+  `source=godot` — the cold channel reads it from stderr, the resident channel
+  from the merged leg log, since a resident shard's stderr is always empty);
+  the remaining scripts run and are counted. `ok`, the exit code and
+  `summary.totals` match the equivalent case where those scripts were never in
+  the selection — the same selection under a different channel or shard count
+  gives the same three. The dropped scripts are named in `shards[].scripts_dropped`
+  (resident shards, absent when nothing was dropped) and are absent from
+  `executed_scripts`. A shard whose whole selection is dropped does not affect
+  `ok` and produces no `failures[]` entry; a run that executes zero tests in
+  total is `not_run` (`ok=false`, exit 1) with a `{shard, reason:
+  "no_tests_ran"}` entry per dropped shard. A wrapper script whose `load()` is
+  non-null but `can_instantiate()==false` is dropped the same way.
+- **Named host fatal exit**: a resident leg whose host exits without writing a
+  response (precheck `quit(5)`, session fatal, …) ends as `status=run_error`
+  with `shards[].reason` and the matching `failures[].reason` both the named
+  `host_exit_no_response` (the `detail` is the host log tail), and `elapsed_s`
+  is the real wait (< the wait cap) — it is not projected as `timeout`. A leg
+  that really waits the full cap, and a cold-channel `--timeout` expiry, stay
+  `timeout`.
 - **Shell-side failures do not enter `gut_diagnostics`**: shard, slot wait,
   engine launch, gqt timeout and aggregation failures go through gqt's own
   named reasons in `failures[]`; the two kinds are distinguishable in the
@@ -150,8 +154,8 @@ detail omits the key.
    (when present). To locate a hang, reproduce it locally with that shard's
    scripts (isolated HOME, reusing or widening `--timeout`).
 
-Known limitation: a resident timed-out shard reports `elapsed_s=0.0` (the
-timed-out leg's elapsed time is not written back).
+A resident unresponsive leg (host exit or leg-level timeout) writes back its
+actual wait as `elapsed_s`.
 
 - The execution layer's interface (`run_once` / `open_session` / `run_legs`,
   the `Selection` projection and the routing rules) is architecture material:

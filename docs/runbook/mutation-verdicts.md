@@ -125,6 +125,27 @@ gqt mutation src/save/save_manager.gd --project-root . --lines 10-20,30,35-40
   use the selected lines' runtime test sets unless `--tests` explicitly takes
   over.
 
+## Hangs and non-termination
+
+- A site whose baseline test passes but whose mutant hangs is rechecked once in
+  the same run. If the recheck completes, its verdict stands and the first hang
+  is recorded as `transient` (not a kill). If it hangs again, the shared hang
+  registry counts a non-transient hang; once a site reaches **two non-transient
+  hangs** (any channel combination, same or later run — the registry persists in
+  `<root>/.qa-cache/hang-registry.json` under a file lock) the site is
+  **killed**, counted in `killed` / `kill_rate` / the ok gate, and reported
+  separately as `nontermination_killed` / `nontermination_sites` /
+  `nontermination_reason`. A non-termination kill reuses on the next run
+  (`diff_skipped_reasons[sid] = reused:nontermination_killed`) until the
+  selection face or the target changes. Hang count never changes the verdict on
+  its own. D5 cross-run `timeout_pinned` is a separate track; unconfirmed
+  entries rerun each run.
+- Killed certificates use schema `killer-cert/4`: they bind the killer test
+  function body plus its in-script helpers, script-level state and the
+  dependency closure. Adding or editing an unrelated test in the same script
+  does not invalidate them. `OPS_VERSION` is the current `see1550/6`; an upgrade
+  invalidates prior differential results once (full rerun).
+
 ## Output & exit codes
 
 `baseline_reused`, `resumed`, `diff_skipped` and `killed_by_certificates` are

@@ -71,3 +71,7 @@
 `performance.gherkin_probe` 记录
 `{probe_version: "gherkin-probe/1", keys, compile_s, run_s, extrapolation_assumption: "linear-in-feature-count", suite_ok, reconciliation}`；
 `measure risk --performance-file` 外部喂入通道可用；Gherkin 时间输入/输出键为 `gherkin_cost`，旧 `acceptance_cost` 具名拒绝，不静默丢弃（拒绝点与输入校验口径见 [measure-risk.md](measure-risk.md)）。
+
+## 7. `gut_diagnostics`（诊断透传）
+
+`gqt gherkin run` 在输出顶层落 `gut_diagnostics[]`，`gqt gherkin mutate` 在 `summary.gut_diagnostics[]` 落同一形态 `{source, level: "error", text, script?}`（经 `gutexec/diagnostics.gut_diagnostics` 单源；worker 通道的引擎 error 行同样经公用入口）。坏脚本点名，无诊断时零键增量，不改变 verdict 与退出码。

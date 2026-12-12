@@ -1124,9 +1124,11 @@ def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
 
 
 def _is_poison_trend(hung_total: int, processed: int) -> bool:
-    """§SPEC-019（K-R5/c）：毒 run 判据（与 D5 毒窗口同一出处）——挂起
-    **过半且不少于 5 个**；单腿/少量挂起不构成毒 run。"""
-    return hung_total >= 5 and hung_total * 2 > processed
+    """§SPEC-019（K-R5/c）：毒 run 判据——与 D5 毒窗口**同一判据单源**
+    （`diffengine.is_poison_window`）：挂起不少于 5 个且占比不少于一半
+    （含恰好一半，如 10 条里挂 5 条）；单腿/少量挂起不构成毒 run。"""
+    from .diffengine import is_poison_window
+    return is_poison_window(hung_total, processed)
 
 
 def _discard_poison_samples(recorded: "dict[str, int] | None", poison_run: bool,

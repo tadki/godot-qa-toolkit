@@ -164,14 +164,30 @@ class TestK3HungTierAndRecheck:
         assert "host_hung" in v["reason"]
 
     def test_poison_trend_boundary(self):
-        """K-R5：毒 run 判据的边界——挂起**过半（严格多于一半）且不少于
-        5** 才成立；4 个、恰好一半的 5/10、不过半的 5/11 都不算。"""
+        """K-R5/c：毒 run 判据的边界——与 D5 毒窗口同一判据单源：挂起
+        **不少于 5 个且占比不少于一半（含恰好一半）** 即成立；4 个、
+        不过半的 5/11 不构成。恰好一半（5/10）按 §SPEC-019(c) 的边界
+        补判与 D5 毒窗口一致判成立（HR-1）。"""
         from godot_qa_toolkit.mutation.runner import _is_poison_trend
-        assert _is_poison_trend(5, 9) is True, "过半（10>9）且 ≥5 → 毒 run"
-        assert _is_poison_trend(6, 10) is True, "过半（12>10）且 ≥5 → 毒 run"
+        from godot_qa_toolkit.mutation.diffengine import apply_timeout_streaks
+        assert _is_poison_trend(5, 9) is True, "过半且 ≥5 → 毒 run"
+        assert _is_poison_trend(6, 10) is True, "过半且 ≥5 → 毒 run"
         assert _is_poison_trend(4, 10) is False, "不足 5 个不构成毒 run"
-        assert _is_poison_trend(5, 10) is False, "恰好一半不算过半"
+        assert _is_poison_trend(5, 10) is True, (
+            "恰好一半（含一半）即毒 run——与 D5 毒窗口同源")
         assert _is_poison_trend(5, 11) is False, "不过半不构成毒 run"
+        # 同源交叉判据：同一组只含 timeout 的读数，冷腿循环的毒 run 判定
+        # 与 apply_timeout_streaks 的挂起结论一致（恰好一半 = 5/10）。
+        pairs = [(types.SimpleNamespace(
+            stable_id=f"s{i}", scope_id="sc", scope_hash="h", line=i,
+            column=1, kind="ROR", original="==", mutated="!="),
+            {"verdict": "timeout" if i < 5 else "killed"})
+            for i in range(10)]
+        assert apply_timeout_streaks(pairs, {}, {}, 0.0).suspended is True, (
+            "D5 毒窗口在恰好一半（5/10）成立")
+        assert _is_poison_trend(5, 10) is (
+            apply_timeout_streaks(pairs, {}, {}, 0.0).suspended), (
+            "毒 run 判定必须与 D5 毒窗口同源")
 
     def test_worker_leg_timeout_is_timeout_tier(self):
         """K-3 同口径：常驻腿的宿主不终止归 timeout 档（不落 run_error）。"""

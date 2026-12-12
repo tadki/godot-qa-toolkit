@@ -86,10 +86,6 @@ def _chunk_worker(payload: dict) -> dict:
     baseline_break_trigger = payload.get(
         "baseline_break_trigger") or DEFAULT_BASELINE_DIRTY_TRIGGER
     kill_bail = payload.get("kill_bail")
-    # §SPEC-018（工作项 J-R3）：基线报错集随预计算基线一起下发到子进程
-    # （进程内存的全局量回不来）；每次 run 由父层从零下发。
-    from . import runner as _runner_mod
-    _runner_mod._BASELINE_GUT_ERRORS = payload.get("baseline_gut_errors")
     # §SPEC-019（K-R4）：子进程的等待上限解析结果回传父进程
     from .host_wait import transfer_resolution
     if payload.get("serial"):
@@ -165,10 +161,7 @@ def _accumulate_chunk(agg: dict, cr: dict,
               "timeout_pinned",
               # SEE-1667 R-BUG-3：未签发证书的 killed 条数随分片求和——
               # 复用条数（resumed）与未签发条数在文件级 summary 均可见。
-              "killed_cert_omitted",
-              # §SPEC-018（SEE-1733 ①f）：报错差集击杀条数随分片求和——
-              # 逐位点记录留在子进程，文件级条数只能从分片 summary 累加。
-              "error_diff_killed"):
+              "killed_cert_omitted"):
         agg[k] = agg.get(k, 0) + s.get(k, 0)
     # O2（SEE-1420 qa 复验）：executed = 实际执行语义——worker 层已按
     # invalid 预检覆写，逐分片求和（父层不得回填计划面值）。
@@ -357,10 +350,6 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         **({"resumed": agg["resumed"]} if resumed_present else {}),
         **({"killed_cert_omitted": agg["killed_cert_omitted"]}
            if agg["killed_cert_omitted"] else {}),
-        # §SPEC-018（SEE-1733 ①f）：报错差集击杀条数（0 零键增量，与
-        # 单文件扁平路径 reporting._mutation_report 的口径一致）。
-        **({"error_diff_killed": agg["error_diff_killed"]}
-           if agg.get("error_diff_killed") else {}),
         # SEE-1717 §SPEC-017：显式低超时标记（分片超时参数 <600 默认）。
         **({"timeout_below_default": True} if timeout_lowered else {}),
         "stage_timings": {k: round(v, 3)

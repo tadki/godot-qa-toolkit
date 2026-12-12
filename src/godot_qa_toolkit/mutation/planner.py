@@ -19,7 +19,6 @@ from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
 from .identity import certificate_valid
 from .reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
-                        reused_error_diff_killed_ids,
                         reused_nontermination_killed_ids)
 from .resume2 import ResumeStoreV2
 from .stagetiming import StageClock
@@ -42,10 +41,6 @@ def reuse_disclosure_from_plan(plan) -> dict:
     }
     if omitted:
         out["killed_cert_omitted"] = omitted
-    # R-11 余量：无证书的复用击杀条目在输出里分得出是不是报错差集击杀。
-    ed_ids = reused_error_diff_killed_ids(plan.reused)
-    if ed_ids:
-        out["reused_error_diff_killed"] = ed_ids
     # §SPEC-023(f)：无证书的复用击杀条目里「变异体导致不终止」的来源同样可分辨。
     nt_ids = reused_nontermination_killed_ids(plan.reused)
     if nt_ids:

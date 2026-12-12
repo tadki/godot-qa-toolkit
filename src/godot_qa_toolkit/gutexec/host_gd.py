@@ -45,8 +45,6 @@ ENV_BAIL_CHUNK = "GQT_MUTATION_BAIL_CHUNK"
 ENV_HOST_WAIT = "GQT_MUTATION_HOST_WAIT_MS"
 DEFAULT_HOST_WAIT_MS = 120000
 SCRIPTS_FAIL_MARKER = "GQT_DIRECT_SCRIPTS_FAIL"
-# SEE-1728 §SPEC-018（工作项 J）：直驱宿主的报错记录单行 marker。
-GUT_ERRORS_MARKER = "GQT_GUT_ERRORS"
 # §SPEC-019（K-1）：直驱宿主的本组 GUT 实际耗时单行 marker。
 TIMING_MARKER = "GQT_GUTTIMING"
 HOST_HUNG_MARKER = "GQT_HOST_HUNG"
@@ -102,27 +100,6 @@ signal _chunk_settled
 # call_deferred 成员，KOL 实测宿主解析失败）。
 func _finish_chunk(end_fired: bool) -> void:
 	_chunk_settled.emit()
-
-
-# SEE-1728 §SPEC-018（工作项 J）：error tracker 记录导出——测试名、类型、
-# 消息、位置、handled 全量导出（判定侧不看 handled）；两宿主共用。
-func _gqt_export_gut_errors() -> Array:
-	var out: Array = []
-	var GutUtils = load("res://addons/gut/utils.gd")
-	var et = GutUtils.get_error_tracker()
-	if et == null:
-		return out
-	var all_items = et.errors.items
-	for test_id in all_items.keys():
-		for err in all_items[test_id]:
-			out.append({
-				"test": String(test_id),
-				"type": int(err.error_type),
-				"msg": String(err.rationale if err.rationale != "" else err.code),
-				"loc": String(err.file) + ":" + str(err.line),
-				"handled": bool(err.handled),
-			})
-	return out
 
 
 func _gqt_verify_scripts(scripts: Array) -> String:
@@ -423,13 +400,11 @@ func _run_leg(req: Dictionary) -> void:
 		var GutUtils = load("res://addons/gut/utils.gd")
 		var GutErrorTracker = load("res://addons/gut/error_tracker.gd")
 		GutErrorTracker.register_logger(GutUtils.get_error_tracker())
-		# SEE-1738 CR-H1/H2：报错跟踪器是进程级单例（GutUtils.get_error_tracker()
-		# 恒返回同一实例）、GUT 从不清空。常驻宿主一个进程跑多条腿，不清空时
-		# 本腿导出（_gqt_export_gut_errors）与 GUT 自己的失败判定
-		# （should_test_fail_from_errors）读到的都是**全部累积记录**——前面位点
-		# 的报错会算到后面位点头上（报错差集与失败名差集都假击杀）。腿起点
-		# 清空：本腿导出与判定只看本腿产生的报错；腿内跨 chunk 仍累积（同腿
-		# 语义，同一测试在腿内只跑一次）。
+		# SEE-1738 CR-H2：报错跟踪器是进程级单例、GUT 从不清空——常驻宿主
+		# 一个进程跑多条腿，不清空时本腿的测试会被前面腿的报错判失败
+		# （GUT 自己的 should_test_fail_from_errors），失败名差集因此假击杀。
+		# 腿起点清空：GUT 判定只看本腿产生的报错；腿内跨 chunk 仍累积（同
+		# 腿语义，同一测试在腿内只跑一次）。
 		GutUtils.get_error_tracker().errors.clear()
 		gut._ignore_pause_before_teardown = true
 		var scripts: Array = req.get("tests_scripts", [])
@@ -558,9 +533,6 @@ func _run_leg(req: Dictionary) -> void:
 		resp["test_pass_count"] = t_pass
 		resp["test_fail_count"] = t_fail
 		resp["test_pending_count"] = t_pending
-		# SEE-1728 §SPEC-018（工作项 J）：腿响应携带本次运行的报错记录
-		# （Python 侧归一化后与基线报错集做差集；不看 handled）。
-		resp["gut_errors"] = _gqt_export_gut_errors()
 		get_root().remove_child(gut)
 		gut.free()
 	resp["timings"]["gut_ms"] = Time.get_ticks_msec() - t_gut

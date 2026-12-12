@@ -120,8 +120,7 @@ def _str_keyed_map(resp: dict, key: str, conv) -> dict:
 def _leg_result_from_resp(leg: int, resp: dict) -> "WorkerLegResult":
     """腿响应 → ``WorkerLegResult``（``_interpret`` 的构造面拆分，
     radon 棘轮面；SEE-1738 tidy）。取值语义与拆分前逐位一致：``or``
-    归一与可选整数字段走同族原语；报错面三态（键缺席 = None 不可得，
-    不折成空集，§SPEC-018 J-R15）。"""
+    归一与可选整数字段走同族原语。"""
     return WorkerLegResult(
         leg=leg,
         hash_ok=bool(resp.get("hash_ok")),
@@ -145,11 +144,6 @@ def _leg_result_from_resp(leg: int, resp: dict) -> "WorkerLegResult":
         skip_red_info=_dict_or_none(resp, "skip_red"),
         allow_info=_dict_or_none(resp, "allow"),
         scripts_dropped=_str_list(resp, "scripts_dropped"),
-        # §SPEC-018（工作项 J）：腿响应的报错记录读回（宿主
-        # `resp["gut_errors"]`）——判定侧归一化差集用；键缺席 =
-        # None（不可得，J-R15 三态，不折成空集）。
-        gut_errors=(list(resp["gut_errors"])
-                    if resp.get("gut_errors") is not None else None),
     )
 
 
@@ -221,11 +215,6 @@ class WorkerLegResult:
     # 消费方各自决定落点，判定不消费。gut run 走 ResidentSession._project
     # 自己的取面，本字段零影响。
     gut_diagnostics: "list[dict]" = field(default_factory=list)
-    # §SPEC-018（工作项 J）：本腿的 GUT error tracker 记录（测试名/类型/
-    # 消息/位置/handled 全量；判定侧归一化差集用，不看 handled）。None =
-    # 响应未带 `gut_errors` 键（不可得——parity 基线按退回披露，不折成
-    # 空集；J-R15 三态）。
-    gut_errors: "list[dict] | None" = None
 
 
 @dataclass

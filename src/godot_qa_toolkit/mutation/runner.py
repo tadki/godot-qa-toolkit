@@ -187,22 +187,6 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
 # SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态
 # （gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
 _LAST_RUN_STATUS: str | None = None
-# §SPEC-018（工作项 J）：本次 run 的基线报错集（原始记录列表；None =
-# 不可得——地图源未跑基线腿时由 ownership 随图取报错面，两者皆无则
-# 退回现行判定并具名披露）。J-R3：随预计算基线下发分片、run 入口清零。
-_BASELINE_GUT_ERRORS: "list[dict] | None" = None
-
-
-def capture_parity_baseline_errors(pleg) -> None:
-    """§SPEC-018（J-R2/R3 / SEE-1733 §SPEC-003）：worker 通道 parity 腿
-    （原实现直驱）的报错记录 = 本通道基线报错集（单点捕获）。三态：
-    腿记录缺席（None）= 不可得 → None 退回披露；腿跑过 = 记录列表
-    （可能为空——已知空基线，不得折成 None，否则没有报错的选面上
-    差集击杀永不生效）。"""
-    global _BASELINE_GUT_ERRORS
-    recs = getattr(pleg, "gut_errors", None)
-    _BASELINE_GUT_ERRORS = (None if recs is None
-                            else [e for e in recs if e is not None])
 # §SPEC-010（工作项 G）：当次 mutation run 的工况诊断（冷腿/冷直驱经本外壳、
 # 常驻腿经 worker_channel 收集，跨腿同文本去重）；投影面披露后清空。
 _LAST_GUT_DIAGNOSTICS: "list[dict]" = []
@@ -999,19 +983,12 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
 
 def _run_baseline(project_root: str, tests_glob: str | None, timeout_s: int
                   ) -> tuple[int, str, float]:
-    """跑 baseline 并计时；TimeoutExpired 由调用方按中止契约处理。
-    §SPEC-018（工作项 J）：cold 源基线腿的报错记录（直驱宿主 marker）
-    在此捕获为本 run 的基线报错集；marker 缺席（非直驱通道）= None =
-    报错差集击杀不可用（退回现行判定并具名披露，不默认基线无报错）。"""
+    """跑 baseline 并计时；TimeoutExpired 由调用方按中止契约处理。"""
     from godot_qa_toolkit.mutation import runner as _r
-    from .killbail import parse_gut_errors_marker
 
-    global _BASELINE_GUT_ERRORS
     t0 = time.monotonic()
     rc, tail = _r._run_gut_on_project(project_root, timeout_s=timeout_s,
                                       tests_glob=tests_glob)
-    recs = parse_gut_errors_marker(tail)
-    _BASELINE_GUT_ERRORS = recs
     return rc, tail, time.monotonic() - t0
 
 
@@ -1183,18 +1160,6 @@ def _hang_face_of(tests_glob, direct_scripts) -> tuple:
             "scripts" if direct_scripts is not None else "dir")
 
 
-def _flush_pending_entries(store2, pending_entries, prior_entries,
-                           scopes) -> None:
-    """挂起腿条目在归档判定后落盘（§SPEC-020 K-R12/K-R16 的落盘面拆分，
-    radon 棘轮面；SEE-1738 tidy）——库与报告一致：确认的带标记、回退的
-    以未确认 timeout 入库；streak 用归档后的 verdict 重算。"""
-    for m, verdict in pending_entries:
-        prior = prior_entries.get(m.stable_id)
-        streak, v2_verdict = streak_for(prior, verdict["verdict"])
-        store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
-                                       scopes or {}, time.time()))
-
-
 def _run_cold_legs(path, project_root, original_src, backup, mutants,
                    tests_glob, baseline_failures, baseline_dirty, slot,
                    auto_name, target_rel, target_res, ownership_fn, reporter,
@@ -1223,13 +1188,10 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # SEE-1525 进度面唯一计数点：人眼进度行 + 机器可读分片。
         if reporter is not None:
             reporter.record(m, verdict, time.monotonic() - t_mutant)
-        # §SPEC-020（K-R16）：逐腿乐观落盘——非挂起腿当场入库（中断后已
-        # 跑完的位点不重跑）；挂起腿的条目等归档判定后写（选面级判定后
-        # 才带确认标记，且回退形态以未确认 timeout 入库——不违反「库里
-        # 的乐观落盘不得带确认标记」红线）。
-        if store2 is not None \
-                and verdict.get("verdict") not in ("timeout",
-                                                   "timeout_pinned"):
+        # 逐腿乐观落盘（中断安全增量落盘：乐观 streak，毒窗口收尾修正）。
+        # §SPEC-023：冷腿循环的终态不再有挂起档（同轮两次卡住判击杀），
+        # 逐腿即时入库与库的乐观落盘语义一致（确认标记只在归档/确认点写）。
+        if store2 is not None:
             prior = prior_entries.get(m.stable_id)
             streak, v2_verdict = streak_for(prior, verdict["verdict"])
             store2.record_entry(make_entry(m, verdict, v2_verdict, streak,

@@ -1371,15 +1371,11 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # 前三者之外的都不清，同进程多次 run 会互相污染）。
     from .mutation.runner import _LAST_GUT_DIAGNOSTICS as _ld_serial
     _ld_serial.clear()
-    import godot_qa_toolkit.mutation.runner as _rr_serial
-    _rr_serial._BASELINE_GUT_ERRORS = None
     # §SPEC-023(c)：卡住登记表（落盘带锁、跨次运行保留）绑定本轮项目根与
     # 运行号——与并行入口同口径。
     import uuid as _uuid_hang_serial
     from godot_qa_toolkit.mutation import hang_registry as _hang_registry_serial
     _hang_registry_serial.configure(args.project_root, _uuid_hang_serial.uuid4().hex)
-    from .mutation import runhelp as _rh_serial
-    _rh_serial.reset_error_diff_disclosure()
     from .mutation.host_wait import configure as _configure_hw_serial
     from .mutation.host_wait import reset_history as _reset_hw_serial
     _reset_hw_serial()

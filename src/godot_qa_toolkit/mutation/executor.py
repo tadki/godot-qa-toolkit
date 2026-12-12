@@ -24,8 +24,7 @@ from ..source_io import anchor_targets_to_project_root
 from . import cost_priors, shadow
 from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
-                        _valid_mutants, reused_error_diff_killed_ids,
-                        reused_nontermination_killed_ids)
+                        _valid_mutants, reused_nontermination_killed_ids)
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
@@ -247,19 +246,12 @@ def run_mutation_files(
     """
     from .runner import _LAST_GUT_DIAGNOSTICS as _ld
     _ld.clear()  # §SPEC-010：当次 run 的诊断累积面从零开始（跨 run 零泄漏）
-    # §SPEC-018（工作项 J-R3）：基线报错集每次 run 从零——cold 由基线腿
-    # 重捕获、map 源由 ownership 随图取；同进程上一次 run 的不得沿用。
-    import godot_qa_toolkit.mutation.runner as _rr
-    _rr._BASELINE_GUT_ERRORS = None
     # §SPEC-023：卡住登记表（冷热共用、落盘带锁、跨次运行保留）绑定本轮
     # 项目根与运行号——并行分片在子进程里写同一张表。
     import uuid as _uuid_hang
     from . import hang_registry as _hang_registry
     _hang_run_id = _uuid_hang.uuid4().hex
     _hang_registry.configure(project_root, _hang_run_id)
-    # SEE-1738 CR-L：报错差集不可得披露旗标同样每次 run 从零。
-    from .runhelp import reset_error_diff_disclosure as _reset_edd
-    _reset_edd()
     # §SPEC-019（K-1）/§SPEC-024：进程内窗口每次 run 从零；样本表落盘、
     # 跨进程与跨次运行共享——reset 之后装载本次项目根的落盘表。
     from .host_wait import configure as _configure_hw
@@ -942,10 +934,6 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
         # §SPEC-023(c)：分片子进程沿用父层的运行号写同一张卡住登记表。
         chunk["hang_run_id"] = _hang_reg.run_id()
         chunk["kill_bail"] = kill_bail
-        # §SPEC-018（工作项 J-R3）：基线报错集随分片下发（子进程全局由
-        # _chunk_worker 设回；父进程自有腿读同一全局）。
-        from .runner import _BASELINE_GUT_ERRORS
-        chunk["baseline_gut_errors"] = _BASELINE_GUT_ERRORS
     return chunks, settled, v2ctx
 
 def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
@@ -992,10 +980,8 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             continue
         rec = _mutant_record(m, entry["verdict"],
                              entry.get("reason", ""), src=ctx["src"])
-        # SEE-1738 R-11：击杀来源随条目带回（v2 库已存 `killed_by_error_diff`）
-        # ——复用条目在报告里可分辨击杀来源，不再只有证书条能看来源。
-        if entry.get("killed_by_error_diff"):
-            rec["killed_by_error_diff"] = True
+        # §SPEC-023(f)：击杀来源随条目带回（v2 库存 `killed_by_nontermination`）
+        # ——复用条目在报告里分得出来源。
         if entry.get("killed_by_nontermination"):
             rec["killed_by_nontermination"] = True
         if entry.get("killed_by") is not None:
@@ -1008,8 +994,6 @@ def _inject_reused(r: dict, ctx: dict) -> None:
         if rec["verdict"] == "killed":
             if rec.get("killed_by") is not None:
                 row = {"id": sid, "killed_by": rec["killed_by"]}
-                if rec.get("killed_by_error_diff"):
-                    row["killed_by_error_diff"] = True
                 if rec.get("killed_by_nontermination"):
                     row["killed_by_nontermination"] = True
                 s.setdefault("killed_by_certificates", []).append(row)
@@ -1020,11 +1004,8 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             k = _VERDICT_SUMMARY_KEY[rec["verdict"]]
             s[k] = s.get(k, 0) + 1
         s["mutants"] += 1
-    # R-11 余量：无证书的复用击杀条目在输出里分得出是不是报错差集击杀
+    # §SPEC-023(f)：无证书的复用击杀条目里「变异体导致不终止」的来源可分辨
     # （有证书的已随证书行携带来源）。
-    ed_ids = reused_error_diff_killed_ids(ctx["plan"].reused)
-    if ed_ids:
-        s["reused_error_diff_killed"] = ed_ids
     nt_ids = reused_nontermination_killed_ids(ctx["plan"].reused)
     if nt_ids:
         s["reused_nontermination_killed"] = nt_ids

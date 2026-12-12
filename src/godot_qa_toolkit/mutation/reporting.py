@@ -48,26 +48,6 @@ def killed_by_certificate_rows(reused) -> "tuple[list, int]":
     return certs, omitted
 
 
-def reused_error_diff_killed_ids(reused) -> list:
-    """R-11 余量：无证书的复用击杀条目里、来源是报错差集的 id 列表（排序）。
-
-    有证书的复用条目由 `killed_by_certificates` 行的 `killed_by_error_diff`
-    承载；无证书的击杀条目此前只剩 `killed_cert_omitted` 计数，输出里分
-    不出击杀来源——本键补齐这一半。零条 → 调用方零键增量；
-    `summary.error_diff_killed` 仍只计本轮新判（复用条目不进本轮
-    results）。"""
-    ids = []
-    for sid, entry in (reused or {}).items():
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("verdict") != "killed" \
-                or entry.get("killed_by") is not None:
-            continue
-        if entry.get("killed_by_error_diff"):
-            ids.append(sid)
-    return sorted(ids)
-
-
 def _setup_error_result(file: str, err) -> dict:
     return {
         "tool": "mutation",
@@ -664,11 +644,6 @@ def _report_conditional_keys(summary: dict, stage_timings, resumed, pinned_count
     summary.update(timing_meta or explicit_timing_meta())
 
 
-def _error_diff_killed_count(results: "list[dict]") -> int:
-    """§SPEC-018（工作项 J-R6）：报错差集击杀条数（0 = 键缺席零增量）。"""
-    return sum(1 for r in results if r.get("killed_by_error_diff"))
-
-
 def _nontermination_killed(results: "list[dict]") -> "list[dict]":
     """§SPEC-023(a)：判为「变异体导致不终止」的击杀条目（同轮两次卡住）。"""
     return [r for r in results if r.get("killed_by_nontermination")]
@@ -710,8 +685,6 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
     # 与扫描会双计数，改为扫描唯一口径。
     summary["invalid_mutants"] = sum(
         1 for r in results if r["verdict"] == "invalid_mutant")
-    if _error_diff_killed_count(results):
-        summary["error_diff_killed"] = _error_diff_killed_count(results)
     # §SPEC-023(a)：判为「变异体导致不终止」的击杀单列计数与位点清单
     # （零条零键增量）。
     _nt = _nontermination_killed(results)
@@ -999,60 +972,37 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
                 f"baseline_skip applied (physically skipped {removed} red "
                 f"test(s)) after {tag} (worker leg) — real survival",
                 src=src)
-    # §SPEC-018（工作项 J-R2/J-R3）：报错差集并列判定在 survived 早退
-    # **之前**（否则 fail_count==0 的 survived 会短路掉报错击杀来源）；
-    # 基线报错集 = runner 全局（parity 腿捕获的原实现记录）。
-    from godot_qa_toolkit.mutation.runhelp import \
-        apply_error_diff_kill_for_leg
-    verdict = apply_error_diff_kill_for_leg(
-        {"verdict": "survived"}, m, leg, ownership_fn, project_root)
-    # SEE-1733 ①f 真机形态修正：并列判定入口吃的是裸 verdict（{"verdict":
-    # "survived"}），返回值缺 id/file/line 等记录字段——报表的证书汇出
-    # 与 summary 消费它们（KeyError: 'id'）。落账必须走完整记录面；
-    # handled_errors / error_diff 披露键同样并入（冷通道经 _sm_classify
-    # 天然带全字段，worker 车道此前是死代码、端到端首炸才暴露）。
-    ed_extras = {k: v for k, v in verdict.items() if k != "verdict"}
-
-    def _with_ed(record: dict) -> dict:
-        return {**record, **ed_extras} if ed_extras else record
-
-    if verdict["verdict"] == "killed":
-        return _with_ed(_mutant_record(
-            m, "killed",
-            f"error-diff kill after {tag} (worker leg): attributable new "
-            f"error(s) vs the baseline error set", src=src))
     if leg.fail_count == 0:
-        return _with_ed(_mutant_record(
-            m, "survived", f"tests passed after {tag} (worker leg)",
-            src=src))
+        return _mutant_record(
+            m, "survived", f"tests passed after {tag} (worker leg)", src=src)
     new_failures = _script_aware_new(leg.failing_tests,
                                      leg.failing_scripts,
                                      baseline_failures,
                                      baseline_red_map)
     if new_failures:
-        return _with_ed(_leg_killed_record(m, new_failures, ownership_fn,
-                                           project_root, src))
+        return _leg_killed_record(m, new_failures, ownership_fn,
+                                  project_root, src)
     if baseline_dirty:
         # SEE-1631 §SPEC-027：baseline_skip 物理跳过生效（结构化
         # skip_red/test_face 证据在场且 removed/marked>=1）→ 空差集 =
         # 真实存活（不落 suspect），worker 车道与冷车道同语义。
         removed = _worker_leg_skip_removed(leg)
         if removed >= 1:
-            return _with_ed(_mutant_record(
+            return _mutant_record(
                 m, "survived",
                 f"baseline_skip applied (physically skipped {removed} red "
                 f"test(s)) with empty diff after {tag} (worker leg) — "
-                f"real survival", src=src))
+                f"real survival", src=src)
         # §SPEC-027/D7（Leader 复核修正）：worker 腿拿不到整面执行完的
         # 结构化证据（无 tail/无选面规模）→ 失败 ⊆ 基线红保持 suspect
         # （Harti 语义：无法区分"没抓住"与"没跑到"）；跳过生效的升级走
         # 上方 skip_red_info 具名通道。
-        return _with_ed(_mutant_record(
+        return _mutant_record(
             m, "suspect",
-            f"dirty baseline ∧ empty diff after {tag} (worker leg)", src=src))
-    return _with_ed(_mutant_record(
+            f"dirty baseline ∧ empty diff after {tag} (worker leg)", src=src)
+    return _mutant_record(
         m, "survived",
-        f"only pre-existing failures after {tag} (worker leg)", src=src))
+        f"only pre-existing failures after {tag} (worker leg)", src=src)
 
 def _require_baseline_snapshot(mutant_slice, retry_ids,
                                precomputed_baseline) -> None:

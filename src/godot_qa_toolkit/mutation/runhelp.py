@@ -42,7 +42,6 @@ from .ops import _apply_mutation, _collect_mutations
 from .reporting import (_mutation_report, _record_invalid_mutants,
                         _run_error_result, _valid_mutants,
                         killed_by_certificate_rows,
-                        reused_error_diff_killed_ids,
                         reused_nontermination_killed_ids)
 from .planner import dry_run_estimate
 from .progress import make_reporter
@@ -230,10 +229,6 @@ def _reuse_presence_disclosure(disclosures: "dict | None",
     out["killed_by_certificates"] = certs
     if omitted:
         out["killed_cert_omitted"] = omitted
-    # R-11 余量：无证书的复用击杀条目在输出里分得出是不是报错差集击杀。
-    ed_ids = reused_error_diff_killed_ids(reused)
-    if ed_ids:
-        out["reused_error_diff_killed"] = ed_ids
     # §SPEC-023(f)：无证书的复用击杀条目里「变异体导致不终止」的来源同样可分辨。
     nt_ids = reused_nontermination_killed_ids(reused)
     if nt_ids:
@@ -396,12 +391,6 @@ def _sm_classify(m, rc, tail, baseline_failures, baseline_dirty, original_src,
             f"{m.kind} {m.original}→{m.mutated} — engine output "
             f"lacks test-run markers: {tail.strip()[:200]}",
             src=original_src)
-    # §SPEC-018（工作项 J）：报错差集击杀——与失败测试名差集**并列**的
-    # 击杀来源。基线报错集不可得 → 退回现行判定并具名披露（不默认基线
-    # 无报错）；差集非空且能归属到测试 → killed（survived 改判，killed
-    # 断言击杀不动）；归属不到测试的报错只披露、不计击杀。
-    verdict = _apply_error_diff_kill(verdict, m, tail, ownership_fn,
-                                     project_root)
     _attach_killed_certificate(verdict, tail, baseline_failures,
                                ownership_fn, project_root)
     # SEE-1606 §SPEC-P3：早停 marker → 机器可读披露（宿主在首个新增失败
@@ -538,143 +527,6 @@ def _orphan_disclosure(project_root: str, target_res: str) -> bool:
         return False
 
 
-_ERROR_DIFF_DISCLOSED = False
-
-
-def reset_error_diff_disclosure() -> None:
-    """每次 run 从零（CR-L：同进程多次 run 不得沿用上一次的已披露态——
-    第二个 run 的不可得披露会被上一 run 的旗标静默吞掉）。"""
-    global _ERROR_DIFF_DISCLOSED
-    _ERROR_DIFF_DISCLOSED = False
-
-
-def _resolve_owner(ownership_fn, m=None):
-    """归属函数解析（两态）：冷通道 `ownership_fn()`；worker 通道
-    `ownership_fn(m)`——形态差异由本原语吸收，调用方零分支。"""
-    if ownership_fn is None:
-        return None
-    try:
-        return ownership_fn()
-    except TypeError:
-        return ownership_fn(m)
-
-
-def apply_error_diff_kill_for_leg(verdict, m, leg, ownership_fn,
-                                  project_root) -> dict:
-    """§SPEC-018（J-R2）：worker 腿形态的并列判定入口（记录来自
-    leg.gut_errors；基线集= runner 全局/ownership 随图，见
-    _apply_error_diff_kill 的解析链）。"""
-    return _apply_error_diff_kill(
-        verdict, m, "", ownership_fn, project_root,
-        mutant_recs=[e for e in (getattr(leg, "gut_errors", None) or [])
-                     if e is not None])
-
-
-def _apply_error_diff_kill(verdict: dict, m, tail: str, ownership_fn,
-                           project_root: str,
-                           mutant_recs: "list[dict] | None" = None) -> dict:
-    """§SPEC-018（工作项 J）：报错差集并列判定（只增击杀来源，不放宽
-    任何现有判定）。基线报错集不可得 → 退回现行判定并具名披露（一次）；
-    差集非空且能归属到测试 → survived 改判 killed（killed 断言击杀不动）；
-    差集非空但归属不到测试 → 只披露 handled_errors、不计击杀。"""
-    global _ERROR_DIFF_DISCLOSED
-    from . import runner as _runner
-    from .error_diff import (error_diff_keys, normalize_gut_error,
-                             owner_script_of, owner_test_of)
-    from .identity import killer_certificate
-    from .killbail import parse_gut_errors_marker
-
-    if verdict["verdict"] not in ("survived", "killed"):
-        return verdict
-    if mutant_recs is None:
-        # 冷通道：宿主单行 marker（tail）；worker 通道直接传 leg 记录。
-        mutant_recs = [r for r in (parse_gut_errors_marker(tail) or [])
-                       if r is not None]
-    # 基线报错集解析链（§SPEC-018）：cold 源实测（runner 全局）→
-    # 地图源随图（ownership 的 gut_errors 键集，随图新鲜度校验）→
-    # 都不可得 → 退回现行判定并具名披露。
-    baseline = getattr(_runner, "_BASELINE_GUT_ERRORS", None)
-    if baseline is None and ownership_fn is not None:
-        _owner = _resolve_owner(ownership_fn, m)
-        baseline = getattr(_owner, "baseline_gut_error_keys", None)
-    diff = error_diff_keys(mutant_recs, baseline)
-    if diff is None:
-        verdict = {**verdict, "error_diff": "unavailable"}
-        if not _ERROR_DIFF_DISCLOSED:
-            print("mutation: error-diff kill source unavailable "
-                  "(no baseline error set for this source) — falling "
-                  "back to failure-name diff", file=sys.stderr)
-            _ERROR_DIFF_DISCLOSED = True
-        return verdict
-    verdict = _apply_survived_error_kill(verdict, mutant_recs, diff)
-    verdict = _certify_error_diff_kills(verdict, mutant_recs, diff,
-                                        ownership_fn, project_root, m)
-    return verdict
-
-
-def _apply_survived_error_kill(verdict, mutant_recs, diff) -> dict:
-    """survived → killed 改判（差集可归属测试）；否则披露 handled_errors。"""
-    attributable = _attributable_error_diff(mutant_recs, diff)
-    if verdict["verdict"] == "survived":
-        if attributable:
-            return {**verdict, "verdict": "killed",
-                    "killed_by_error_diff": True}
-        if diff:
-            return {**verdict,
-                    "handled_errors": _unattributable_errors(
-                        mutant_recs, diff)}
-    return verdict
-
-
-def _certify_error_diff_kills(verdict, mutant_recs, diff, ownership_fn,
-                              project_root, m=None) -> dict:
-    """报错差集击杀的证书附挂（killer-cert/3 同校验）。"""
-    attributable = _attributable_error_diff(mutant_recs, diff)
-    if not (verdict.get("killed_by_error_diff") and ownership_fn is not None):
-        return verdict
-    owner = _resolve_owner(ownership_fn, m)
-    if owner is None:
-        return verdict
-    names = {t for (_rk, t) in attributable}
-    cert = _certify_error_diff(names, mutant_recs, owner, project_root)
-    if cert:
-        verdict = {**verdict, "killed_by": cert}
-    return verdict
-
-
-def _attributable_error_diff(mutant_recs, diff) -> "set[tuple[str, str]]":
-    """差集中能归属到测试的 (键, 归一化测试名) 对。"""
-    from .error_diff import normalize_gut_error, owner_test_of
-    return {(rk, t) for r, t in ((r, owner_test_of(r))
-                                 for r in mutant_recs)
-            for rk in [normalize_gut_error(r)]
-            if t and rk and rk in diff}
-
-
-def _unattributable_errors(mutant_recs, diff) -> "list[dict]":
-    """差集中归属不到测试的原始记录（披露面，不计击杀）。"""
-    from .error_diff import normalize_gut_error
-    return [r for r, rk in ((r, normalize_gut_error(r))
-                            for r in mutant_recs) if rk in diff]
-
-
-def _certify_error_diff(names: "set[str]", mutant_recs, owner,
-                        project_root: str) -> "list[dict] | None":
-    """报错差集击杀的证书（killer-cert/3 同校验；None = 归属不确定，
-    fail-safe 重跑）。"""
-    from .error_diff import owner_script_of, owner_test_of
-    from .identity import killer_certificate
-    script_by_name = {t: sc
-                      for t, sc in ((owner_test_of(r),
-                                     owner_script_of(r))
-                                    for r in mutant_recs)
-                      if t and sc}
-    return killer_certificate(names, owner, project_root,
-                              ownership_source="runtime_error_diff",
-                              script_by_name=script_by_name)
-
-
-
 def _attach_killed_certificate(verdict: dict, tail: str,
                                baseline_failures: set[str], ownership_fn,
                                project_root: str) -> None:
@@ -710,10 +562,7 @@ def _attach_killed_certificate(verdict: dict, tail: str,
     for _name, _step in disclose:
         print(f"mutation: killer certificate unsigned for {_name}: {_step}",
               file=sys.stderr)
-    # §SPEC-018（J）：报错差集击杀时 killed_by 已由报错证书占用——失败名
-    # 差集为空的证书（[]）不得覆盖它；有失败名证书时以失败名为准（并列
-    # 来源里断言击杀的归因更具体）。
-    if cert:
+    if cert is not None:
         verdict["killed_by"] = cert
 
 

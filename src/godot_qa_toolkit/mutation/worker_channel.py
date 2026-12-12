@@ -278,10 +278,6 @@ def _parity_gate_leg(session, slot, target_res, closure, tests_glob,
     pleg = session.run_leg(-1, target_res, parity_sha, list(closure),
                            tests_glob, tests_scripts=tests_scripts,
                            baseline_failures=sorted(baseline_failures or ()))
-    # §SPEC-018（工作项 J）：parity 腿（原实现直驱）的报错记录 = 本通道的
-    # 基线报错集（capture helper 单点；拿不到 = None 退回披露）。
-    from . import runner as _runner_mod
-    _runner_mod.capture_parity_baseline_errors(pleg)
     if pleg.fatal:
         print(f"mutation worker: PARITY GATE fatal — "
               f"{pleg.fatal_reason}; degrading this file to the "

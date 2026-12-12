@@ -260,13 +260,8 @@ def make_entry(m, record: dict, verdict: str, streak: int,
         entry["pinned_confirmed"] = True
     if record.get("killed_by") is not None:
         entry["killed_by"] = record["killed_by"]
-    # SEE-1738 R-11：报错差集击杀来源随条目存取——落 v2 库后不再丢失；
-    # 复用条目在报告里可分辨击杀来源。`summary.error_diff_killed` 仍只计
-    # 本轮新判（复用条目不进本轮 results），契约文字归 Doc 轮。
-    if record.get("killed_by_error_diff"):
-        entry["killed_by_error_diff"] = True
     # §SPEC-023(f)：判为「变异体导致不终止」的击杀来源随条目存取——复用
-    # 轮的报告分得出来源（与 R-11 同款）。
+    # 轮的报告分得出来源。
     if record.get("killed_by_nontermination"):
         entry["killed_by_nontermination"] = True
     # SEE-1610 D2：test_face 随条目落盘（killed 场景机器面）。

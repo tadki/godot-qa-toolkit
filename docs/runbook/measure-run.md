@@ -113,6 +113,7 @@ disclosure belongs to mutation's git-diff target scoping (see
 
 ## Output & exit codes
 
+- `gut_diagnostics`: error-level GUT/engine diagnostics from the arms and map legs ride the report top level (`{source, level, text, script?}`); the key is absent when empty and diagnostics never change `ok`, exit codes or any verdict (see [measure.md](measure.md)).
 - run: `measurement-report/3`, with `crap` records (see crap.md) and
   active-arm coverage data; a dual-arm run carries the two-arm
   coverage union. Every report remains

@@ -25,6 +25,7 @@ gqt measure map-update --project-root .
 
 ## Output & exit codes
 
+- `gut_diagnostics`: error-level diagnostics from the map build/renewal legs ride the command's `summary.gut_diagnostics[]` (`{source, level, text, script?}`); the key is absent when empty and an `already_fresh` response is byte-identical (see [measure.md](measure.md)).
 - map-update: on success (`ok=true`, exit `0`) `summary.mode` is what the map's
   status predicted before the refresh — `create` / `increment` / `full` /
   `fresh` — with `map_path`, `already_fresh` and `fresh` alongside. `reason`

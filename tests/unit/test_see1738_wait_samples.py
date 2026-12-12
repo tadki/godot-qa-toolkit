@@ -115,3 +115,19 @@ def test_multiprocess_samples_not_lost(tmp_path):
         "两个进程各 3 条 → 6 条必须都在（修前整键覆盖只剩一个进程的）："
         f"{vals}")
     host_wait.reset_history()
+
+
+def test_corrupt_table_not_overwritten_on_append(tmp_path):
+    """R2-返修 H：写前读失败不是缺失——追加不得覆写整表，否则别的
+    选面的样本会被抹掉。"""
+    from godot_qa_toolkit.mutation import host_wait
+    samples = tmp_path / ".qa-cache" / "host-wait-samples.json"
+    samples.parent.mkdir(parents=True)
+    samples.write_text("not json", encoding="utf-8")
+    host_wait.reset_history()
+    host_wait.configure(str(tmp_path))
+    key = host_wait.face_key("res://tests/")
+    host_wait.record_normal_run(key, 10000)
+    assert samples.read_text(encoding="utf-8") == "not json", (
+        "读失败时不得覆写整表（别的选面的样本会被抹掉）")
+    host_wait.reset_history()

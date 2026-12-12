@@ -1,7 +1,7 @@
 # pytest unit CI — qa-toolkit 自测层（SEE-1292 AC-DECPL-005/006 前置）
 # 纯 Python 工具自测（用例数以 tests/ 目录为准），零 Godot 依赖（mutation/
-# coverage 的 GUT 路径在单测里全部 mock）。见 docs/ci-cache-matrix.md 的归属
-# 判据与缓存矩阵。
+# coverage 的 GUT 路径在单测里全部 mock）。测试归属与 CI 缓存见
+# docs/engineering/README.md。
 # SEE-1468 M5-a HIGH-1 修复：tests/bdd/test_see1288_fork_cli.py 的 4 场景
 # 断言 KOL launcher/proxy/doctor 面——CI 增 KOL 稳定检出（含 godot_mcp
 # submodule）+ node（build fallback / 真执行探针），无条件实跑非 skip。

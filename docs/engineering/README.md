@@ -1,0 +1,118 @@
+# 测试侧约定（入口）：两条车道、CI 触发与常用命令
+
+本库自测（`tests/`）分两条车道：**快车道**不拉真引擎，默认命令只跑它；**真机组**
+拉真实 Godot，必须显式选择。车道的实现是 `pyproject.toml`、`tests/conftest.py` 与
+`tests/support/real_godot.py`。真机用例统一采用**只读模板 + 每条用例真拷贝**；三条
+门槛用例是**录制回放**，归入快车道，录制件由真机上的重录比对背书。规则变了就同一
+PR 改代码和对应分册，两者不一致时以代码为准。
+
+本文是入口，讲车道归属、本库的测试放哪、CI 触发与常用命令；专题内容在四篇分册里：
+
+| 分册 | 讲什么 |
+|---|---|
+| [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8）与新增真机用例的写法 |
+| [testing-replay.md](testing-replay.md) | 录制回放、重录比对、受录制件冻结约束的项 |
+| [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表 |
+| [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检 |
+
+本目录另有一篇 [add-checker.md](add-checker.md)，讲怎么新增检查器，不属于测试分册。
+
+## 两条车道
+
+| 车道 | 怎么选 | 用例 | 引擎 | 进 CI |
+|---|---|---|---|---|
+| 快车道 | 默认，`pytest tests/` | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | 是，必需检查 |
+| 真机组 | 显式选 `real_godot`；正式跑法经运行器（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例，含重录比对 | 真实 Godot | 必需检查不跑；真机 CI 门配了每天两次的定时，不拦截 PR |
+
+- **默认只跑快车道。** 未传 `-m` 时选择式是 `not real_godot`；命令行传了 `-m`
+  就以传入的为准。两组不相交，并集是全部用例。
+- **真机组的正式跑法是经运行器逐条独立进程跑，以聚合为准**（Owner 2026-12-05
+  裁决）。`pytest tests/ -m real_godot` 保留为开发者顺手的跑法，不作验收依据。
+- **归属看用例自己拉不拉引擎。** 录制回放用例回放的是真引擎的产物，自身零引擎，
+  所以在快车道；给录制件背书的重录比对要在真机上重走场景，所以在真机组。
+- **未标记用例强制走 stub。** conftest 的 autouse fixture 把 `GQT_GODOT_BIN` 钉到
+  一个假二进制（`--version` 输出 `4.6.2-stable.official.stub`）。机器上装没装
+  Godot，快车道结果都相同；需要真引擎的用例必须标 marker，否则拿到的是 stub。
+- **marker 严格。** `addopts` 带 `--strict-markers`：未注册的 marker 让收集直接
+  报错，不是告警。新 marker 先在 `tests/conftest.py` 的 `pytest_configure` 里登记。
+- **真机组没有引擎是失败，不是 skip。** 用例经 `require_real_godot()` 取引擎，
+  机器上没有真引擎时具名失败（`real godot binary unavailable`）。`tests/` 里不许
+  写「引擎不可用就 skip」，也不许自带探测。
+- **真机组的前置。** 机器装有 Godot（`GQT_GODOT_BIN`，或 `PATH` 上的 `godot`），
+  并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
+  `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
+
+截至代码头 `7c187dd`，隔离 HOME / XDG / TMPDIR 的干净副本上
+全量收集为 **4375 条**（实测）：快车道 **4320 条**，真机组 **55 条**、分布在
+**19 个文件**。副本找得到 KOL 树时（环境变量 `KOL_ROOT` 或 `SEE1288_REPO`，或
+并排的 `KingOfLikes-Godot` 目录），`tests/bdd/test_see1546_wp1a_kol.py` 另收集
+3 条真实 KOL 树用例，合计 4378 条（实测）。
+
+钉死的只有真机组条数（见 [testing-lint.md](testing-lint.md) 的 S1）。快车道条数随宿主的收集条件略有出入，
+两组数字都以三向收集对账为准。
+
+## 本库的测试放哪
+
+一条测试属于哪个库，看**被测对象**归谁，不按测试语言或目录名。测的是 gqt 自身的
+工具行为（parser、gate、mutation、coverage 的逻辑），就归本库，放 `tests/` 下对应
+的树，例如 `tests/unit/test_parser.py` 与 `tests/unit/test_mutation.py`。
+
+- **gqt 消费被测项目的 GUT，自己不带 GUT 资产。** 各入口跑的是 `--project-root`
+  指向的项目里的 `addons/gut/`，`src/` 下没有 Godot 文件。本库的用例需要 GUT 时，
+  自带 mock，或者按真机组的前置从被测项目的检出里取 `addons/gut`。被测项目自己的
+  测试归那个项目，不放本库，避免同一份资产在两棵测试树里各自漂移。
+- **归属即维护权。** 测试红了，由被测资产所在的库修。
+
+## CI 触发与必需检查
+
+- `.github/workflows/ci-pytest.yml`（workflow 名 `ci-pytest`）的触发只有
+  `pull_request` 与 `workflow_dispatch`，不配置 `push`；PR 合入只跑一遍快速门禁。
+  job ID 是 `pytest-unit`，Python 3.10 / 3.11 / 3.12 矩阵展开为以下三条
+  required checks，且与 master ruleset `25349180` 的 required contexts 逐字一致：
+  - `Fast pytest (unit + BDD, Python 3.10)`
+  - `Fast pytest (unit + BDD, Python 3.11)`
+  - `Fast pytest (unit + BDD, Python 3.12)`
+- `.github/workflows/ci-realmachine.yml` 的触发是两条 `schedule`（UTC 04:00 / 12:00）
+  与 `workflow_dispatch`，不在 required checks 内，也不拦截 PR；作业、触发细节、
+  红源通知与通路自检见 [testing-ci-gate.md](testing-ci-gate.md)。
+- 两个 workflow 中所有 KOL checkout 的 `repository` 均为 canonical slug
+  `Popkit-Games/KingOfLikes-Godot`；本地目录 `KingOfLikes-Godot`、secret 名
+  `KOL_CHECKOUT_TOKEN`。
+- 两条 workflow 都缓存 pip：`actions/cache@v4`，路径 `~/.cache/pip`，键是
+  `pip-<runner.os>-py<Python 版本>-<pyproject.toml 的哈希>`。必需检查不依赖
+  Godot：`ci-pytest.yml` 不装 Godot，mutation 与 coverage 的 GUT 路径在单测里全部
+  mock。真机 CI 门另缓存 Godot 二进制，见 [testing-ci-gate.md](testing-ci-gate.md)。
+
+## 常用命令
+
+以下命令都在仓库根目录执行，`PYTHONPATH="$PWD/src"` 保证测的是当前这棵树。
+`addopts` 已带 `-q`，命令行再传 `-q` 会叠成 `-qq`，末尾的统计行就没了。
+
+```bash
+# 快车道（默认）：不需要 Godot
+PYTHONPATH="$PWD/src" python3 -m pytest tests/
+
+# 真机组：开发者顺手的跑法，不作验收依据。正式跑法见 testing-gate.md。
+PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
+
+# 静态 lint 门单独跑（30 条，分三个文件）
+PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py \
+  tests/unit/test_atomization_lint_rev15_see1658.py \
+  tests/unit/test_atomization_lint_s8_see1704.py
+
+# 录制回放三条，以及录制件的判红规则：快车道，不需要 Godot
+PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_c3r6_fakekill_see1631.py \
+  -k "case_b or case_d or case_e"
+PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_c3r6_replay_rerecord_see1695.py \
+  tests/unit/test_replay_seam_gates_see1695.py -m "not real_godot"
+
+# 三向收集对账：前两行相加等于全部用例；第一行与第三行应相同
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ --collect-only -v | tail -1
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot --collect-only -v | tail -1
+PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m "not real_godot" --collect-only -v | tail -1
+
+# 看没有引擎时的行为：预期全部 errors、退出码 1，报 real godot binary unavailable
+GQT_GODOT_BIN=/nonexistent/godot PYTHONPATH="$PWD/src" \
+  python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
+```

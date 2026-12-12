@@ -16,6 +16,19 @@
 - 测试脚本必须自包含：每个脚本自带 before_each/after_each 还原其触达的全部全局状态（autoload 单例、user:// 存档、场景树），不得依赖其他脚本的执行顺序或残留状态
 - 测试只写行为断言，禁止源码文本/结构等非行为断言。
 
+## 文档路由
+
+写代码或改文档之前，按下表只读需要的那一两篇；全量清单见 `docs/README.md`（索引）。
+
+| 要做什么 | 先读 |
+|---|---|
+| 写或改任何文档 | `docs/doc-maintenance.md`（拆解、耦合、自检、交付）；类别规范在 `docs/doc-specs/` |
+| 改旗标、JSON 字段、退出码、写入边界 | `docs/contracts/` 对应域的分册（入口 `docs/contract.md`）与对应的 `docs/runbook/` 分册，同一提交更新 |
+| 改跨模块依赖、缓存读写、执行层 | `docs/architecture/` 的 `module-map.md`、`artifacts-and-cache.md`、`gutexec.md` |
+| 做重大取舍或推翻旧设计 | 新增 `docs/adr/NNNN-*.md`，现状文档只留链接 |
+
+- 现状类文档只写当前态；文档与代码不一致时以代码为准并回改文档。
+
 ## 背景
 
 2026-10-15/16 SEE-1416 事故：agent 在本主检出上 checkout 共享分支，与 repo-sync 的分支守卫（stash+强切 master）互相拉锯，导致 4 个 commit 直接落在本地 master 并被同步器如实推上 origin/master，绕过 PR。本规则防止复发；架构级修复（受管 worktree 化、repo-sync 守卫改跳过）另行 issue 跟进。

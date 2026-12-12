@@ -1,0 +1,88 @@
+# 制品与缓存读写矩阵（架构现状）
+
+> **源码边界**：`src/godot_qa_toolkit/` 中写盘的模块；路径以被测项目根 `<root>` 为基准
+> **关联契约**：写入边界见 [envelope.md](../contracts/envelope.md)，归属地图见 [measure-map.md](../contracts/measure-map.md)，续跑与执行机制见 [mutation-execution.md](../contracts/mutation-execution.md)
+> **关联决策**：[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
+> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的读写关系，取舍与沿革见关联决策。
+
+## 1. 职责边界
+
+- **负责**：登记 gqt 在被测项目、系统临时目录与用户目录里写入的每个制品：谁写、谁读、何时失效、怎么清理。
+- **不负责**：对消费方的输出契约（归[契约入口](../contract.md)）；槽与预热的内部机制（归 [gutexec.md](gutexec.md)）；续跑与覆盖投影在流水线里的位置（归 [mutation-pipeline.md](mutation-pipeline.md)）。
+
+## 2. 结构与数据流
+
+```mermaid
+flowchart LR
+    MEAS["measurement：建图与续新"] --> MAP["attribution-map.json"]
+    MAP --> SELECT["mutation 选面"]
+    MAP --> BASE["mutation 判定基线"]
+    MAP --> CACHE["gqt-coverage：投影派生缓存"]
+    MAP --> COV["coverage 投影"]
+    BASE --> RUN["mutant 执行"]
+    SELECT --> RUN
+    CACHE --> RUN
+    RUN --> RESUME["gqt-mutation-resume-v2"]
+    RESUME --> DIFF["下一轮的差分跳过"]
+    PREWARM["gqt-prewarm：导入预热证明"] --> SLOT["影子槽"]
+    SLOT --> RUN
+```
+
+读图：归属地图是唯一的持久事实源；覆盖投影派生缓存与续跑存储都是它的下游，绑定地图内容与执行证据，漂移即失效不再命中。预热证明只服务影子槽的复用判定。
+
+## 3. 读写矩阵：`<root>/.qa-cache/` 内的制品
+
+| 制品 | 写入方 | 读取方 | 失效锚点 | 清理 |
+|---|---|---|---|---|
+| `attribution-map.json`（归属地图） | `mutation/map_contract.py::refresh`，持 `<map>.lock`，经 `truth_select.ensure_map` 与增量管线以唯一临时文件加 `os.replace` 落盘 | `map_contract.status` 与 `view`（消费入口）、`verdict_source`（判定基线与新鲜度断言）、`truth_select`（选面）、`coverlink`（覆盖投影）、`coverage/mapping.py`、`risk/map_measure.py`、`plancheck.py`、`testscan.py` | `map_plan.decide` 的因素报告：schema、臂状态、recipe、测试面、内容指纹、feature 哈希、工具链哈希、视图契约 | 不自动删除；装不出来的地图原子重建 |
+| `attribution-map.json.lock` | `truth_select._refresh_lock`（flock） | 同左 | 不适用 | 不删；进程死亡时由操作系统释放 |
+| `gqt-mutation-resume-v2/<file-key>/`（`manifest.json` 与逐位点条目） | `mutation/resume2.py::ResumeStoreV2`：manifest 由收尾方单点写，条目由各执行进程经 `runner.py`、`runhelp.py`、`worker_channel.py` 写 | `planning._plan_diff_phase`（经 `planner.py` 与 `diffengine.py` 的跳过规则与 killer 证书校验）、`merging.py`、`killbail.py` | file-key（相对路径、tests_glob、算子版本、二进制类型、身份包摘要），加 header 与 scope 哈希、全签名、killed 证书 | 无自动清理；身份漂移的旧条目不读不写不删 |
+| `gqt-coverage/<key>.json`（覆盖投影派生缓存） | `mutation/coverlink.py`，投影时写穿 | 同模块的 `load_projected_coverage`（coverage 前置过滤） | 绑定包逐项比对：map schema、recipe、目标文件 sha、测试面摘要、映射内容哈希、执行证据哈希 | 无自动清理 |
+| `gqt-timing/<key>.json`（耗时历史） | `timing.py::TimingStore`，由 `cli.py` 构造，mutation 的串行路径使用 | 同左 | 7 天有效期加 `git_rev`；键是文件真实路径、套件类型与 tests_glob 的 sha1 | 过期条目读作无历史，文件不删 |
+| `gqt-mutation-cost-priors.json`（成本先验） | `mutation/cost_priors.py::record`，`executor.py` 单文件收尾时写，单写者 | `cost_priors.prefers_serial`（`executor.py` 的串并行仲裁） | 不失效；跨轮合并，0 值不覆盖旧值 | 无 |
+| `gqt-mutation-progress/<run-id>/`（进度分片） | `mutation/progress.py::ProgressReporter`，每个执行进程写自己的分片 | `progress.read_progress`（读侧聚合；`src/` 内没有其它调用方） | 不适用，易失观测面 | run 目录保留 24 小时 |
+| `gqt-prewarm/proof.json`（导入预热证明，配 `prewarm.lock`） | `gutexec/_prewarm.py::prewarm_with_proof` | 同模块的新鲜判定与 `guard_baseline_root` | 输入摘要或 `.godot` 输出封印与证书不一致 | 失效时改名 `.json.stale`，随后重签 |
+| `gqt-godot-slots/slot_<i>.lock`（并发闸） | `gutexec/engine.py::GlobalGodotGate`（flock） | 同左 | 不适用 | 不删；进程退出即释放 |
+| `mutation-pool/`（`pool.json`、`pool.lock`、`slots/<id>.lock`、`slots/slot-…/`） | `mutation/shadowpool.py`（取槽与归还）、`mutation/shadow.py`（mutant 写入与还原），建槽经 `gutexec.workspace.create_slot` | 同左 | 分层新鲜度：repo 侧 git 变更、目标三向校验、`.godot` 哨兵、预热证明双绑定 | 按槽数上限与磁盘预算做 LRU 清理；归还时还原目标并断言等于原码 |
+| `probe-rw.lock`（插桩改写互斥） | `measurement/backup.py::probe_rw_lock`，供 `orchestrator.py` 与 `increment.py` 使用 | 同左 | 不适用 | 不删 |
+| `gqt-canonical-backups-<uid>/<run_uuid>/`（在树插桩备份） | `measurement/backup.py`：插桩前落 started 记录与逐文件原文 | 同模块的恢复走廊 | 不适用 | `finally` 原子恢复后删除；启动时回收同项目陈旧备份 |
+| `gqt-intolerance-draft.json`（不耐受声明草稿） | `truth_select._persist_intolerance_draft` 与 `measurement/arms.py`，建图或续新中断时写 | 使用者：保存为 `--intolerant-tests` 声明 | 不适用 | 无 |
+| `gqt-gherkin-mutate-<pid>-<token>/` | `gherkin/mutate_runner.py`（batch 变异通道的 IR 临时副本） | 同次运行内 | 不适用 | 用后即删；下次启动清扫 pid 已死的残留 |
+| `gqt-gherkin-worker-<uuid>/` 与 `gqt-gherkin-worker/` | `gherkin/mutate_runner.py`（常驻 worker 通道） | 同次运行内 | 不适用 | 退出与失败路径均回收；前者不带 pid 标记，被外部终止会滞留 |
+
+依据：对每个路径字面量在全仓 `grep`，再读写入点与读取点的函数体（实测，`9e01671`）。
+
+## 4. 读写矩阵：项目之外的制品
+
+| 制品 | 位置 | 写入方 | 读取方 | 清理 |
+|---|---|---|---|---|
+| fresh 农场槽 `gqt-mutation-farm/<slug>/gqt-slot-*` | 系统临时目录（linux 引擎） | `gutexec/workspace.py::create_slot`（未指定槽目录时：`gut run` 每片、池锁不可用时的回退） | 同次运行的引擎 | 用后即删；崩溃残留按 24 小时年龄清理（`mutation/shadow.py::prune_farm`）。win64 引擎的 fresh 槽落 `<root>/.qa-cache/mutation-pool/slots/` |
+| 一次性隔离根 `gqt-godot-iso-<pid>-<token>/` | 系统临时目录 | `gutexec/engine.py::isolated_godot_env` | 同次运行的引擎 | 退出即销毁；下次启动清扫 pid 已死的残留 |
+| 进程私有 `user://` 目录 `gqt-user-*` | 系统临时目录 | `gutexec/engine.py::make_user_dir` | 同次运行的引擎 | 冷腿由 `mutation/runner.py` 在 `finally` 删除；常驻会话的目录没有显式删除，见第 7 节 |
+| 会合目录 `.gqt-worker/` 与宿主脚本 `.gqt_worker_host.gd` | 影子槽内 | `gutexec/resident.py::WorkerSession` | 引擎侧宿主 GDScript | 会话启动前清场；随槽删除 |
+| 测量准备缓存 `gqt-canonical-prep/<root-hash12>/` | 用户目录 `.cache`，`GQT_CANONICAL_PREP_DIR` 可覆写 | `measurement/prepcache.py` | 同左 | 按源码 sha256、recipe 哈希与 probe 算法版本失效；校验失败即隔离并重建 |
+| 遗留 sink `qa-coverage-hits-*` | 隔离的 `user://` 与项目根 | 当前执行把 sink 写进一次性隔离的 `user://` | 不再是覆盖来源 | `coverage/evidence.py::prune_sinks`（`measure coverage --prune-sinks`，保留期缺省 7 天） |
+
+## 5. 项目树内其它的 gqt 写入面
+
+这两个位置不在 `.qa-cache/` 下，所以在影子槽里会被带走。
+
+| 位置 | 写入方 | 读取方 | 清理 |
+|---|---|---|---|
+| `<root>/.gqt-attr-select/<id>/`（选面物化目录） | `mutation/truth_lines.py::materialize_selection`，按脚本集内容哈希命名，已存在即复用 | GUT（`-gdir`）、`killbail.py`（枚举脚本）、`shadowpool._sync_generated_dirs`（同步进 warm 槽） | 项目侧未见自动清理，见第 7 节 |
+| `<root>/gherkin/generated/.gqt-run-<uuid>/`（私有套件目录） | `gherkin/suite.py`，带 `.gqt-owner` 标记 | 同次运行的 GUT | run 结束清理零残留 |
+
+## 6. 写入纪律
+
+- **真实源码树不落改动。** 变异只在影子槽内写目标（`mutation/shadow.py::inject_mutant`，临时文件加 `os.replace`）；测量在树插桩前先备份，`finally` 原子恢复（`measurement/backup.py`）。
+- **一个制品一个写入方。** 地图只由 `map_contract.refresh` 续新；续跑 manifest 只由收尾方写；成本先验只有 `cost_priors.record` 一个写者。
+- **原子写。** 地图、续跑条目、耗时历史与进度分片都是先写临时文件再 `os.replace`，读者不会读到半截文件。
+- **`.qa-cache/.gitignore` 有两种语义。** 建槽前置（`gutexec/workspace.py::ensure_qa_cache_ignored`）在文件不存在或内容不是 `*` 时覆写，写失败即失败；地图写入路径（`truth_select._ensure_map_dir_self_ignored`）只在文件不存在时写，写失败不报。两者是有意不同的。
+- **跨进程互斥靠 flock。** 地图锁、`probe-rw.lock`、池账本锁、每槽锁、并发闸槽位；持锁进程死亡时由操作系统释放。
+
+## 7. 已知限制
+
+- 槽是项目的硬链接克隆（`gutexec/workspace.py::_populate`）：槽内新建与删除不穿透，原地改写真实仓已有的文件会穿透到真实仓。
+- 常驻会话启动时创建的 `gqt-user-*` 目录，在 `WorkerSession.close()` 里没有显式删除；`worker_channel.py` 与 `killbail.py` 里也没有删除语句。这是读码结论，未实跑验证。
+- `.gqt-attr-select/` 与 `gqt-coverage/`、续跑条目都没有过期清理，只靠失效后不再命中。
+- `gqt-gherkin-worker-<uuid>/` 不带 pid 标记，不在启动清扫范围之内。

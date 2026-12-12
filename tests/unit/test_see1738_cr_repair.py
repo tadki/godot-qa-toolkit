@@ -57,6 +57,40 @@ class TestSerialEntryFace:
             {"source": "godot", "level": "error", "text": "SCRIPT ERROR: x"}]
         assert r["summary"]["host_wait"]["ms"] == 120000
 
+    def test_serial_entry_projects_hang_events_and_configures(
+            self, monkeypatch, tmp_path):
+        """§SPEC-023(c)/§SPEC-024：串行入口绑定登记表运行号、装载落盘
+        样本，并把本轮登记表投影进 summary.hang_events。"""
+        from godot_qa_toolkit import cli
+        from godot_qa_toolkit.mutation import host_wait, hang_registry, runner
+        key = host_wait.face_key("res://tests/")
+        hang_registry.reset_local()
+        host_wait.reset_history()
+        host_wait.configure(str(tmp_path))
+        for _ in range(5):
+            host_wait.record_normal_run(key, 10000)
+        host_wait.reset_history()
+        seen: dict = {}
+
+        def fake_run(**kw):
+            seen["run_id"] = hang_registry.run_id()
+            hang_registry.record(
+                SimpleNamespace(stable_id="s#0", scope_id="sc"),
+                channel="cold", selection="dir", face=key,
+                scope_hash="h", target="res://x.gd")
+            seen["derived"] = host_wait.derive_wait_ms(key)
+            return {"file": "src/x.gd", "summary": {}}
+
+        monkeypatch.setattr(runner, "run_mutation", fake_run)
+        r = cli._run_mutation_serial_body(self._args(str(tmp_path)), "gd")
+        assert seen["run_id"], "串行入口必须绑定登记表运行号（§SPEC-023(c)）"
+        events = r["summary"].get("hang_events")
+        assert events and events[0]["site"] == "s#0", r["summary"]
+        assert seen["derived"] == (40000, 5), (
+            f"串行入口必须装载落盘样本（§SPEC-024）：{seen['derived']}")
+        hang_registry.reset_local()
+        host_wait.reset_history()
+
     def test_no_face_when_accumulators_empty(self, monkeypatch):
         from godot_qa_toolkit import cli
         from godot_qa_toolkit.mutation import host_wait, runner

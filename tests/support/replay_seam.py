@@ -36,10 +36,16 @@ PRUNE_GLOBS = (
     ".qa-cache/mutation-pool",
     ".qa-cache/gqt-godot-slots",
     ".qa-cache/gqt-mutation-progress",
-    ".qa-cache/probe-rw.lock",
-    ".qa-cache/attribution-map.json.lock",
-    ".qa-cache/gqt-prewarm/prewarm.lock",
 )
+
+
+def _is_runtime_lock(rel: str) -> bool:
+    """`.qa-cache` 下运行时伴生的锁文件——按 `.lock` 后缀收口（不逐个
+    枚举）：§SPEC-023/024 的 `hang-registry.json.lock` /
+    `host-wait-samples.json.lock` 与旧的 `probe-rw.lock` /
+    `attribution-map.json.lock` / `gqt-prewarm/prewarm.lock` 同面，
+    逐 run 创建、不属于模板语义（§SPEC-031 D-1）。"""
+    return rel.startswith(".qa-cache/") and rel.endswith(".lock")
 PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
               "addons/gut/gut.gd")
 
@@ -529,7 +535,8 @@ def snapshot_template(root: Path, prune: bool = True) -> dict:
             continue
         rel = p.relative_to(root).as_posix()
         if prune and (rel not in PRUNE_KEEP
-                      and any(rel.startswith(g) for g in PRUNE_GLOBS)):
+                      and (any(rel.startswith(g) for g in PRUNE_GLOBS)
+                           or _is_runtime_lock(rel))):
             continue
         try:
             snap[rel] = p.read_text(encoding="utf-8")
@@ -605,7 +612,8 @@ def template_fingerprint(snapshot: dict, root: str, home: str) -> dict:
     out = {}
     for rel, text in sorted(snapshot.items()):
         if rel.startswith(_FINGERPRINT_SKIP_PREFIXES) \
-                or rel in _FINGERPRINT_SKIP_FILES:
+                or rel in _FINGERPRINT_SKIP_FILES \
+                or _is_runtime_lock(rel):
             continue
         if rel.endswith("attribution-map.json"):
             out[rel] = _sha256_text(_normalize_map_json(text, root, home))

@@ -168,8 +168,9 @@ class TestK3HungTierAndRecheck:
         **不少于 5 个且占比不少于一半（含恰好一半）** 即成立；4 个、
         不过半的 5/11 不构成。恰好一半（5/10）按 §SPEC-019(c) 的边界
         补判与 D5 毒窗口一致判成立（HR-1）。"""
-        from godot_qa_toolkit.mutation.runner import _is_poison_trend
-        from godot_qa_toolkit.mutation.diffengine import apply_timeout_streaks
+        from godot_qa_toolkit.mutation.diffengine import (
+            apply_timeout_streaks, is_poison_window)
+        _is_poison_trend = is_poison_window
         assert _is_poison_trend(5, 9) is True, "过半且 ≥5 → 毒 run"
         assert _is_poison_trend(6, 10) is True, "过半且 ≥5 → 毒 run"
         assert _is_poison_trend(4, 10) is False, "不足 5 个不构成毒 run"
@@ -407,7 +408,7 @@ class TestK1NarrowFixG1:
         ms, samples = host_wait.derive_wait_ms(host_wait.face_key(self.FACE))
         assert ms == 40000 and samples == 5
 
-    def test_poison_run_discards_recorded_samples(self, monkeypatch):
+    def test_hang_count_does_not_discard_samples(self, monkeypatch):
         """§SPEC-023(d)（Owner 2026-12-12 裁决，取代旧 K-5/c）：「同批卡住
         多就算机器问题」的保护移除——挂起数量不再改变样本与判定：5 个位点
         两次都卡住 → 判击杀（变异体导致不终止），样本照常入窗。"""
@@ -428,7 +429,7 @@ class TestK1NarrowFixG1:
         assert not any(v.get("machine_issue_suspected") for _m, v in pairs), \
             "机器问题保护已移除——不得再出现该标记"
 
-    def test_poison_latch_stops_later_legs(self, monkeypatch):
+    def test_hang_count_does_not_stop_later_legs(self, monkeypatch):
         """§SPEC-023(d)：循环内的毒 run 即时生效 latch 也已移除——挂起
         数量不再改变后续腿的样本入窗（5 挂 + 6 正常：后续腿照常入窗）。"""
         hang_registry.reset_local()
@@ -602,7 +603,7 @@ class TestK3NarrowG2:
         assert not pairs[0][1].get("killed_by_nontermination"), \
             "复核正常跑完 → 取复核结果，不判变异体导致不终止"
 
-    def test_confirm_face_confirms_pinned(self, monkeypatch):
+    def test_double_hang_kills_instead_of_pinned(self, monkeypatch):
         """§SPEC-023(a)（Owner 2026-12-12 裁决，取代旧 K-3 的 timeout_pinned
         档）：同轮两次卡住 → 判击杀（killed_by_nontermination），理由具名
         「变异体导致不终止」；挂起腿同轮复核一次（单腿调用 5 次）。"""
@@ -673,8 +674,8 @@ class TestK3NarrowG2:
         s3 = r3.get("summary") or {}
         assert s3.get("executed") == 3, s3
 
-    def test_no_normal_face_two_rounds_stay_unconfirmed(self, tmp_path,
-                                                        monkeypatch):
+    def test_double_hang_kills_and_rounds_reuse(self, tmp_path,
+                                            monkeypatch):
         """§SPEC-020(f)（k3_store 探针）：选面内没有正常跑完的位点——
         第一轮 timeout×3、ok=false、库条目未确认；第二轮照旧重跑、
         streak 转 timeout_pinned 但仍未确认。"""
@@ -723,7 +724,7 @@ class TestK3NarrowG2:
         assert seen[0][1] == [], "第一腿前库为空"
         assert seen[1][1] != [], "第二腿执行时第一腿已入库（中断安全）"
 
-    def test_archive_revert_relabels_progress(self, monkeypatch):
+    def test_no_archive_revert_relabels_progress(self, monkeypatch):
         """§SPEC-023(d)（取代旧 K-R15 归档回退）：大面积卡住（5 挂两次
         +1 正常）不再被归档回退——5 个位点判击杀（变异体导致不终止），
         进度面无 relabel。"""

@@ -729,8 +729,11 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
         summary["invalid_by_kind"] = invalid_kinds
     # SEE-1667 R-BUG-3：未签发证书的 killed 条数具名披露（差分复用的
     # 收益可见性——0 证书时下轮 cert_missing 全量重跑；§SPEC-008）。
+    # R2-返修 E：判为「变异体导致不终止」的击杀没有证书是设计如此（不是
+    # 漏签）→ 不计入 killed_cert_omitted。
     cert_omitted = sum(1 for r in results
-                       if r["verdict"] == "killed" and not r.get("killed_by"))
+                       if r["verdict"] == "killed" and not r.get("killed_by")
+                       and not r.get("killed_by_nontermination"))
     if cert_omitted:
         summary["killed_cert_omitted"] = cert_omitted
     _apply_mechanism_disclosures(summary, results, slot_info, original_src)

@@ -82,3 +82,36 @@ class TestHostWaitSamplePersistence:
         assert all(isinstance(v, int) and v > 0 for v in vals), \
             "落盘文件必须是合法 JSON 的整数值"
         host_wait.reset_history()
+
+
+def _mp_record_worker(root: str, key: str, n: int) -> None:
+    """真实子进程的写手：各自独立装载同一张盘表后追加 n 条样本。"""
+    from godot_qa_toolkit.mutation import host_wait
+    host_wait.configure(root)
+    for i in range(n):
+        host_wait.record_normal_run(key, 1000 + i)
+
+
+def test_multiprocess_samples_not_lost(tmp_path):
+    """R2-返修 B（强判别）：两个**真实进程**写同一选面——落盘是追加合并，
+    先写的进程的样本不会被后写的整键覆盖冲掉。修前整键覆盖只剩一个进程
+    的 3 条，本用例红。"""
+    import multiprocessing as mp
+    from godot_qa_toolkit.mutation import host_wait
+    host_wait.reset_history()
+    key = host_wait.face_key("res://tests/")
+    ctx = mp.get_context("fork")
+    procs = [ctx.Process(target=_mp_record_worker,
+                         args=(str(tmp_path), key, 3)) for _ in range(2)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(30)
+    assert all(p.exitcode == 0 for p in procs), [p.exitcode for p in procs]
+    doc = json.loads((tmp_path / ".qa-cache" / "host-wait-samples.json")
+                     .read_text(encoding="utf-8"))
+    vals = doc.get(key) or []
+    assert len(vals) == 6, (
+        "两个进程各 3 条 → 6 条必须都在（修前整键覆盖只剩一个进程的）："
+        f"{vals}")
+    host_wait.reset_history()

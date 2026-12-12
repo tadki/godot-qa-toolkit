@@ -36,10 +36,10 @@ D5_POISON_RATIO = 0.5
 
 
 def is_poison_window(hung_count: int, total: int) -> bool:
-    """§SPEC-019(c)：毒 run / D5 毒窗口的**同一判据**——挂起不少于 5 个
-    且占比不少于一半（含恰好一半，如 10 条挂 5 条）。冷腿循环的毒 run
-    判定（`runner._is_poison_trend`）与这里 `apply_timeout_streaks` 的
-    挂起结论共用本函数，保证同一读数两边一致（HR-1）。"""
+    """§SPEC-019(c)：D5 毒窗口的判据——挂起不少于 5 个且占比不少于一半
+    （含恰好一半，如 10 条挂 5 条）。§SPEC-023(d)：K 侧「同批卡住多就算
+    机器问题」的保护已移除，冷腿循环不再按卡住数量改判；本判据只服务
+    D5 的挂起 streak（HR-1 定的同源口径）。"""
     return (hung_count >= D5_POISON_MIN_COUNT and total > 0
             and hung_count / total >= D5_POISON_RATIO)
 

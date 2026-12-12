@@ -138,7 +138,7 @@ class TestRunMutation:
         run_mutation(str(target), str(proj), budget=3)
         assert target.read_text() == before
 
-    def test_timeout_counted_as_not_killed(self, tmp_path, monkeypatch):
+    def test_timeout_counted_as_nontermination_kill(self, tmp_path, monkeypatch):
         """§SPEC-023（Owner 2026-12-12 裁决，取代 2026-11-08 的「卡住不能
         默认算击杀」）：同一位点两次未被判成瞬时的卡住（此处为两次
         TimeoutExpired 的腿）→ 判击杀（变异体导致不终止），不再落 timeout

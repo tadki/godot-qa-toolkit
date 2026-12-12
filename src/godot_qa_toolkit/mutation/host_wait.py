@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
 import uuid
 from collections import deque
 from pathlib import Path
@@ -32,6 +33,7 @@ WINDOW = 8
 # 跨进程与跨次运行共享；文件缺失或损坏按空表处理（回落 120 秒）。
 _SAMPLES_NAME = "host-wait-samples.json"
 _STORE_ROOT: "Path | None" = None
+_PERSIST_WARNED = False
 _HISTORY: "dict[str, deque]" = {}
 _LAST_RESOLUTION: "dict | None" = None
 
@@ -67,24 +69,46 @@ def _load_disk() -> dict:
         return {}
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}  # 缺失或损坏 → 空表（回落 120 秒，不崩、不猜）
+    except FileNotFoundError:
+        return {}  # 缺失 → 空表（回落 120 秒）
+    except OSError:
+        return {}  # 读不到 → 空表（读失败不猜）
+    except ValueError:
+        return {}  # 损坏 → 空表（回落 120 秒，不崩、不猜）
     return doc if isinstance(doc, dict) else {}
 
 
-def _persist_face(key: str, values: "list[int]") -> None:
-    """带锁读写整表、按选面键覆盖后原子落盘（并发写不丢样本、不写坏）。
+def _read_doc_for_append() -> "dict | None":
+    """写前的整表读：None = 表不可用（读失败/损坏）——此时**不得覆写**
+    整表（R2-返修 H：读失败不是缺失，覆写会把别的选面的样本抹掉）。"""
+    path = _samples_path()
+    if path is None:
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
 
-    落盘失败（只读项目根 / 磁盘不可写）→ 样本只留在进程内窗口（本轮推导
-    照常，跨进程共享失效）——不打断运行，也不猜。"""
+
+def _persist_sample(key: str, elapsed_ms: int) -> None:
+    """锁内追加一条样本（跨进程同一张表）——**追加**而不是整键覆盖：
+    多个进程写同一选面时先写的不会被冲掉（R2-返修 B）。
+
+    写失败（只读项目根 / 磁盘不可写）→ 样本只留在进程内窗口（本轮推导
+    照常，跨进程共享失效）——具名披露一次，不静默、不打断运行。"""
     path = _samples_path()
     if path is None:
         return
+    tmp = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         lock = path.parent / (_SAMPLES_NAME + ".lock")
         fh = open(lock, "a+")
-    except OSError:
+    except OSError as e:
+        _disclose_persist_failure(e)
         return
     try:
         try:
@@ -92,14 +116,17 @@ def _persist_face(key: str, values: "list[int]") -> None:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         except (ImportError, OSError):
             pass
-        doc = _load_disk()
-        doc[key] = list(values)[-WINDOW:]
+        doc = _read_doc_for_append()
+        if doc is None:
+            return  # 读失败 → 不覆写整表
+        doc[key] = (list(doc.get(key) or []) + [int(elapsed_ms)])[-WINDOW:]
         tmp = path.with_suffix(f".tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
         tmp.write_text(json.dumps(doc, ensure_ascii=False),
                        encoding="utf-8")
         os.replace(tmp, path)
-    except OSError:
-        return
+        tmp = None
+    except OSError as e:
+        _disclose_persist_failure(e)
     finally:
         try:
             import fcntl
@@ -107,6 +134,22 @@ def _persist_face(key: str, values: "list[int]") -> None:
         except (ImportError, OSError):
             pass
         fh.close()
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _disclose_persist_failure(err) -> None:
+    """落盘失败具名披露一次（不静默）。"""
+    global _PERSIST_WARNED
+    if _PERSIST_WARNED:
+        return
+    _PERSIST_WARNED = True
+    print(f"mutation: host wait samples persist failed ({err}) — "
+          "samples stay in-process (cross-process sharing off)",
+          file=sys.stderr)
 
 
 def face_key(tests_glob: "str | None", scripts: "list[str] | None" = None
@@ -124,21 +167,7 @@ def record_normal_run(key: str, elapsed_ms: int) -> None:
         return
     dq = _HISTORY.setdefault(key, deque(maxlen=WINDOW))
     dq.append(int(elapsed_ms))
-    _persist_face(key, list(dq))
-
-
-def discard_recent(key: str, n: int) -> None:
-    """§SPEC-019（K-R5）：毒 run（挂起不少于 5 个且占比不少于一半，含
-    恰好一半）的耗时不采信——本轮入窗的样本从窗口尾部丢弃（deque maxlen
-    自动挤掉最旧，不丢历史）。"""
-    if n <= 0:
-        return
-    dq = _HISTORY.get(key)
-    if not dq:
-        return
-    for _ in range(min(n, len(dq))):
-        dq.pop()
-    _persist_face(key, list(dq))
+    _persist_sample(key, int(elapsed_ms))
 
 
 def derive_wait_ms(key: str) -> "tuple[int, int] | None":

@@ -187,24 +187,3 @@ See [mutation-failures.md](mutation-failures.md) "Boundaries",
 | `--no-reuse-coverage` | off | Explicitly disable the coverage prefilter, including store and live-projection layers |
 | `--worker-channel` | on by routing | Force the resident worker; static routing sends autoload/GUT-domain/scene-held targets cold and the refusal is disclosed as `worker_channel.override_refused=true` with named route reasons; `GQT_MUTATION_WORKER=0` opts out everywhere |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override; priority flag > env > PATH |
-
-## 击杀证书（killer-cert/2，SEE-1728 H/I）
-
-证书按**击杀测试函数级**内容哈希（killer-cert/3：整脚本减其它测试函数体；动态调用形态 `Callable(`/`call(`/`callv(`/`call_deferred(`/`has_method(` 或裸词引用被剔除测试名 → 不签发、fail-safe 重跑）签发与校验：同脚本新增/修改其它测试函数不失效；击杀函数、其依赖或脚本级状态变了只重跑被它杀的位点。失败名先去 GUT 参数化 `<…>` 后缀再查归属（证书里记归一化后的函数名）；重名按运行流脚本头归属。签不出时逐名披露到 stderr（`mutation: killer certificate unsigned for <名>: <原因>`），仍按 fail-safe 重跑。OPS_VERSION see1550/4：升级后既有差分结果一次性失效。
-
-## 报错差集击杀（§SPEC-018，SEE-1728 J / SEE-1733 ①f）
-
-变异宿主导出 GUT error tracker 记录（含 `handled`，判定不看）；归一化（行号/地址/路径随机段/实例编号抹平）后与基线报错集差集——非空且可归属测试即 `killed`（`killed_by_error_diff`，证书以报错测试名签发、`ownership_source=runtime_error_diff` 可分辨），归属不到只披露 `handled_errors`。基线来源：cold 源基线腿实测（直驱宿主 marker）；地图源取图 `arms.gut_full.gut_errors`（建图腿钩子在 `end_run` 按 tracker `errors.items` 收集并写 sink——sink 在场即已知报错面，零报错写 `[]`，缺席/残缺才是不可得）；worker 通道取 parity 腿（原实现直驱）记录。「基线没有报错」与「拿不到基线」分得开：键缺席/残缺 → `error_diff: unavailable` + stderr 披露 + 退回现行判定；已知空集上任何可归属的新报错都算击杀。
-
-## 宿主等待上限推导与不终止归类（§SPEC-019/§SPEC-020，SEE-1728 K）
-
-**K-1 推导**：上限 = `min(120s, max(30s, 4 × P90))`，P90 = 该选面最近 8 次**正常跑完**耗时的九成分位；样本 < 5 次或拿不到样本沿用 120 秒缺省；优先级 = 显式参数 > `GQT_MUTATION_HOST_WAIT_MS` > 推导 > 缺省。两个直驱宿主都回报本组耗时（直驱 marker `GQT_GUTTIMING gut_ms=`、常驻 worker 腿响应 `timings.gut_ms`），按选面键记入进程内 timing history（不进 resume key、每次 run 清零）；挂起腿的耗时不入窗（毒 run 样本不采信）。报告 `summary.host_wait = {ms, source, samples}`。
-
-**校准报告（KOL 实测 `gut_ms` 分布，SEE-1733 ①g 2026-12-11）**：样本 = 直驱宿主回报的 `GQT_GUTTIMING gut_ms`（与等待同一计时器、不含引擎启动），KOL 真副本（`3dc2c1d1`，vendor 面 16 脚本，`tests/unit/vendor/`，隔离 HOME/XDG/TMPDIR）。
-- **跑完整选面的腿**：10 条，P50 = 4705ms、P90 = 5205ms、最大 5380ms（全部 16/16 跑完）。
-- **早停腿（部分耗时）**：2 条（41 脚本多块面 + 注入失败置首，第一块 32/41 后 kill-bail），P50 = 2259ms、最大 2444ms。
-- **挂起腿**：不采（毒样本不采信，SEE-1721 的挂起形态 135–138 秒不进样本）。
-
-推导：4 × P90 = 4 × 5205ms ≈ 20.8 秒 → 落在下限 30 秒（`max(30s, 20.8s) = 30s`），cap 120 秒远未触及。早停腿 2.3–2.4 秒若入窗（K-R2 已禁止）4 倍也仅 ~10 秒——**30 秒下限正是防此类小样本/短腿过紧的兜底**，有实测依据。**系数 4、下限 30 秒、窗口 8、样本门槛 5 予以采用**；挂起分布不参与推导。另：KOL `affix` 面在隔离副本上有挂起形态（首脚本 120 秒未完成，`scripts_run=0`）——该样本按挂起口径排除，也印证「挂起不入窗」纪律的必要性。
-
-**K-3 归类**：宿主不终止记 `timeout`（不再 `run_error`）→ 同轮复核一次 → 复核仍卡且同选面其它位点正常 → 确认「不终止」，归 `timeout_pinned` 档（不并入 killed、不计 kill_rate、不卡 ok 门禁、持续可见）；同轮大面积卡住（过半且 ≥5）算机器问题不归因。确认后的条目进复用集合（`diff_skipped` 带原因），选面/被测范围变了才重跑，`--mutate-all` 与单点寻址仍强制重跑。

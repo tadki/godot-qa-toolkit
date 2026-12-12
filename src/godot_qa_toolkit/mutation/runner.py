@@ -1133,8 +1133,9 @@ def _is_poison_trend(hung_total: int, processed: int) -> bool:
 
 def _discard_poison_samples(recorded: "dict[str, int] | None", poison_run: bool,
                             hung_total: int, raw_total: int) -> None:
-    """§SPEC-019（K-R5）：毒 run（挂起过半且 ≥5）→ 本轮全部入窗样本不采信
-    （入窗的按计数丢弃；窗口 maxlen 自动挤掉最旧，不丢历史）。"""
+    """§SPEC-019（K-R5）：毒 run（挂起不少于 5 个且占比不少于一半，含
+    恰好一半）→ 本轮全部入窗样本不采信（入窗的按计数丢弃；窗口 maxlen
+    自动挤掉最旧，不丢历史）。"""
     if recorded and (poison_run or _is_poison_trend(hung_total, raw_total)):
         from .host_wait import discard_recent
         for key, n in recorded.items():
@@ -1146,10 +1147,10 @@ def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
                               recorded: "dict[str, int] | None" = None
                               ) -> int:
     """§SPEC-020（K-3/K-R5）：确认归档（选面级视角）——确认后的不终止
-    需要「同选面其它位点正常跑完」；同选面大面积卡住（过半且不少于 5
-    个）= 机器问题，不归因给变异体（回退 timeout 并披露），且**本轮
-    timing 样本不采信**（入窗的按计数丢弃）。返回回退条数（进度面
-    relabel 用，K-R15）。"""
+    需要「同选面其它位点正常跑完」；同选面大面积卡住（挂起不少于 5 个
+    且占比不少于一半，含恰好一半）= 机器问题，不归因给变异体（回退
+    timeout 并披露），且**本轮 timing 样本不采信**（入窗的按计数丢弃）。
+    返回回退条数（进度面 relabel 用，K-R15）。"""
     confirmed = [v for (_m, v) in raw_pairs
                  if v.get("verdict") == "timeout_pinned"]
     normal = [v for (_m, v) in raw_pairs
@@ -1178,7 +1179,8 @@ def _archive_pinned_confirmed(raw_pairs: "list[tuple]",
                                "(confirmation lacks evidence) — not "
                                "attributed — " + str(v.get("reason") or ""))
             reverted += 1
-    # K-R5：毒 run（挂起过半且 ≥5）→ 本轮全部入窗样本不采信
+    # K-R5：毒 run（挂起不少于 5 个且占比不少于一半，含恰好一半）→
+    # 本轮全部入窗样本不采信
     _discard_poison_samples(recorded, poison_run, hung_total, len(raw_pairs))
     return reverted
 
@@ -1215,9 +1217,9 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
             target_rel=target_rel, target_res=target_res,
             direct_scripts=direct_scripts, bail_enabled=kill_bail,
             red_pairs=red_pairs)
-        # §SPEC-019（c/K-R5）：毒 run 一经成立（挂起过半且 ≥5）即时生效
-        # ——本轮已入窗样本按计数丢弃，后续腿不再入窗（此前只有循环后的
-        # 归档判定，守卫是死代码）。
+        # §SPEC-019（c/K-R5）：毒 run 一经成立（挂起不少于 5 个且占比
+        # 不少于一半，含恰好一半）即时生效——本轮已入窗样本按计数丢弃，
+        # 后续腿不再入窗（此前只有循环后的归档判定，守卫是死代码）。
         if verdict.get("verdict") in ("timeout", "timeout_pinned"):
             hung_total += 1
         if not poison_latched and _is_poison_trend(hung_total, seq + 1):

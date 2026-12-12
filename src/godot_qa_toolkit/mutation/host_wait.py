@@ -45,8 +45,9 @@ def record_normal_run(key: str, elapsed_ms: int) -> None:
 
 
 def discard_recent(key: str, n: int) -> None:
-    """§SPEC-019（K-R5）：毒 run（挂起过半且 ≥5）的耗时不采信——本轮
-    入窗的样本从窗口尾部丢弃（deque maxlen 自动挤掉最旧，不丢历史）。"""
+    """§SPEC-019（K-R5）：毒 run（挂起不少于 5 个且占比不少于一半，含
+    恰好一半）的耗时不采信——本轮入窗的样本从窗口尾部丢弃（deque maxlen
+    自动挤掉最旧，不丢历史）。"""
     if n <= 0:
         return
     dq = _HISTORY.get(key)

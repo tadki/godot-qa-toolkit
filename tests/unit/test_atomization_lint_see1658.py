@@ -43,7 +43,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 )
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 57  # SEE-1674 §SPEC-021 +2（cap60 目录面真机两例）；SEE-1691 +3（真机 e2e：默认路径续行位点 / 卡尺复用 / A-EQUIV 对拍）；SEE-1695 M5：c3r6 case_b/case_d/case_e 改录制回放（-3）与 c3r6 重录比对三例（+3）相抵，钉死值不变；SEE-1717 §SPEC-027 +2（gut run 装载失败诊断透传真机例 ×2：冷通道 jobs=1 与常驻通道 jobs=4）；改数须同 PR 改本行
+MARKED_COUNT_PIN = 64  # SEE-1738 §SPEC-029 -9（删 6 个纯 J 文件 44 条/8 条真机 + 混合文件删 1 条真机）；此前 §SPEC-024 +1、§SPEC-023 +1
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}

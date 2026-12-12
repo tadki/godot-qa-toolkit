@@ -31,6 +31,7 @@ DIRECT_HOST_NAME = ".gqt_direct_host_{pid}.gd"
 # 与 ``directdrive.COLD_DIRECT_GD_TEMPLATE`` 旧命名空间与文本逐字节不变。
 from ..gutexec.host_gd import (  # noqa: E402,F401 — 宿主协议单源再导出
     SEQUENTIAL_RUNNER_GD,
+    TIMING_MARKER,
 )
 
 
@@ -124,8 +125,12 @@ func _init() -> void:
 	seq["allow"] = allow
 	get_root().remove_child(gut)
 	gut.free()
+	# §SPEC-019（工作项 K-1）：本组 GUT 实际耗时随单行 marker 上报
+	# （与等待同一计时器口径；Python 侧按选面键入 timing history）。
+	print("@GUTTIMING@ gut_ms=" + str(int(seq.get("gut_ms", 0))))
 	quit(1 if int(seq["fail"]) > 0 else 0)
-""".replace("@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER) + SEQUENTIAL_RUNNER_GD
+""".replace("@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER).replace(
+    "@GUTTIMING@", TIMING_MARKER) + SEQUENTIAL_RUNNER_GD
 
 
 def direct_host_name() -> str:
@@ -158,7 +163,14 @@ def write_direct_cfg(slot_root: str, target_res: str, mutant_sha256: str,
     allow_tests（§SPEC-IMPL，[script, name] 或 [script, "*"]）在 skip_red
     之后物理保留命中测试；bail_chunk（§SPEC-PERF1）缺省经单点解析取
     env/默认（顺序执行 chunk 大小）。"""
-    from .killbail import resolve_bail_chunk, resolve_host_wait_ms
+    from .killbail import resolve_bail_chunk
+    from ..gutexec.host_gd import host_wait_env_ms
+    from .host_wait import resolve_for_face, face_key as _face_key
+
+    def host_wait_ms_for(glob, script_list):
+        return resolve_for_face(
+            _face_key(glob, script_list),
+            env_ms=host_wait_env_ms())[0]
     path = Path(slot_root) / f".gqt_beacon_cfg_{uuid.uuid4().hex[:12]}.json"
     payload = {"target_res": target_res, "mutant_sha256": mutant_sha256,
                "autoload": autoload_name,
@@ -169,6 +181,6 @@ def write_direct_cfg(slot_root: str, target_res: str, mutant_sha256: str,
                "skip_red_tests": [list(p) for p in (skip_red_tests or [])],
                "allow_tests": [list(p) for p in (allow_tests or [])],
                "bail_chunk": resolve_bail_chunk(bail_chunk),
-               "host_wait_ms": resolve_host_wait_ms()}
+               "host_wait_ms": host_wait_ms_for(None, scripts)}
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path

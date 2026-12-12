@@ -177,6 +177,9 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
     # 具名异常通道，全局量不再承载判定，避免跨腿/跨测试泄漏）。
     global _LAST_RUN_STATUS
     _LAST_RUN_STATUS = result.status
+    # §SPEC-010（工作项 G）：诊断在 tail 截断**之前**从完整引擎输出取
+    # （冷腿与冷直驱宿主同经本外壳）；判定不消费，投影面披露。
+    note_shell_diagnostics(result)
     if result.status in _RESOURCE_CAP_STATUSES:
         raise _GutResourceCap(result.status, result.tail)
     return result.rc, result.tail
@@ -184,6 +187,36 @@ def _run_gut_on_project(project_root: str, timeout_s: int = 600,
 # SEE-1720 M-2：最近一次 _run_gut_on_project 的具名状态
 # （gate_wait_timeout / passed / …）；(rc, tail) 契约不变，供具名披露。
 _LAST_RUN_STATUS: str | None = None
+# §SPEC-010（工作项 G）：当次 mutation run 的工况诊断（冷腿/冷直驱经本外壳、
+# 常驻腿经 worker_channel 收集，跨腿同文本去重）；投影面披露后清空。
+_LAST_GUT_DIAGNOSTICS: "list[dict]" = []
+
+
+def note_shell_diagnostics(result) -> None:
+    """冷腿/冷直驱腿的诊断收集（截断前取，公用入口单源）。"""
+    from ..gutexec import diagnostics as _diag
+    for d in _diag.gut_diagnostics(result.stdout or "", result.stderr or ""):
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
+
+
+def note_leg_diagnostics(leg) -> None:
+    """常驻腿（worker 会话合流日志）的诊断收集落点。"""
+    for d in getattr(leg, "gut_diagnostics", None) or []:
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
+
+
+def note_shadowio_leg_diagnostics() -> None:
+    """§SPEC-010（工作项 G-R9）：变异内部触发的建图/续新（truth_select
+    经 run_measurement）的诊断吸收点——measurement 累积面在
+    run_measurement 出口留存（G-R8），此处并入当次 mutation 累积面并
+    清空（吸收语义，防重复计入）。"""
+    from ..measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    for d in GUT_DIAGNOSTICS_LEDGER:
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
+    GUT_DIAGNOSTICS_LEDGER.clear()
 # SEE-1720 M-2 余量：被资源上限拦下的腿的具名消费——基线转具名
 # run_error、逐 mutant 记 run_error（不参与 killed/survive 判定）。
 _RESOURCE_CAP_STATUSES = ("gate_wait_timeout",)
@@ -917,6 +950,8 @@ def _run_single_mutant(m: Mutant, path, project_root: str, original_src: str,
                 timeout_s=(_leg_timeout if _leg_timeout > 0
                            else _LEG_TIMEOUT_FLOOR),
                 tests_glob=tests_glob)
+            global _LAST_LEG_TAIL
+            _LAST_LEG_TAIL = tail
             verdict = _sm_classify(m, rc, tail, baseline_failures,
                                    baseline_dirty, original_src, ownership_fn,
                                    project_root)
@@ -956,34 +991,216 @@ def _run_baseline(project_root: str, tests_glob: str | None, timeout_s: int
                                       tests_glob=tests_glob)
     return rc, tail, time.monotonic() - t0
 
+
+_LAST_LEG_TAIL: "str | None" = None
+
+
+def _record_normal_duration(tests_glob: "str | None", verdict: dict,
+                            tail: "str | None",
+                            direct_scripts: "list[str] | None" = None) -> None:
+    """§SPEC-019（K-1/K-R1/K-R2）：正常跑完的腿耗时入 timing history。
+
+    选面键 = face_key(tests_glob)（目录键——常驻腿请求键；脚本清单键由
+    `_recheck_and_archive` 记，两侧与各自请求侧同键）。入窗条件 =
+    **跑完整选面**（DIRECT_SCRIPTS marker 的 run==total；kill-bail 早停
+    的腿只跑了一部分，当样本会把 P90 拉低、上限偏紧——K-R2）。挂起/
+    超时腿不采信。"""
+    if tail is None:
+        return
+    if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
+                                          "run_error"):
+        return
+    from .killbail import (parse_gut_timing_marker,
+                           parse_scripts_progress)
+    from .host_wait import face_key, record_normal_run
+    progress = parse_scripts_progress(tail)
+    if progress is not None and progress[0] != progress[1]:
+        return  # kill-bail 早停：未跑完整选面，不当样本
+    ms = parse_gut_timing_marker(tail)
+    if ms:
+        record_normal_run(face_key(tests_glob, direct_scripts), ms)
+
+
+
+def _hang_meta() -> "tuple[dict, int | None, str | None]":
+    """一次卡住腿的登记元数据：等待上限解析、宿主报的实际等待、分片进度。
+
+    R2-返修 C：每次尝试各取各的（`_LAST_LEG_TAIL` 与 `last_resolution`
+    在每次腿跑完时被刷新）。"""
+    from .host_wait import last_resolution as _last_hw
+    from .killbail import parse_scripts_progress
+    res = _last_hw() or {}
+    hung = killbail.parse_host_hung_marker(_LAST_LEG_TAIL or "")
+    waited = (int(hung.get("waited_ms") or 0) or None) if hung else None
+    prog = (parse_scripts_progress(_LAST_LEG_TAIL or "")
+            if _LAST_LEG_TAIL else None)
+    return res, waited, (f"{prog[0]}/{prog[1]}" if prog else None)
+
+
+def _run_single_mutant_with_recheck(m, path, project_root: str,
+                                    original_src: str, backup: str,
+                                    tests_glob: "str | None", seq: int,
+                                    baseline_failures: "set[str]",
+                                    baseline_dirty: bool, slot=None,
+                                    auto_name: str = "",
+                                    ownership_fn=None, target_rel: str = "",
+                                    target_res: str = "",
+                                    direct_scripts=None,
+                                    bail_enabled: bool = True,
+                                    red_pairs=None,
+                                    scope_hash: "str | None" = None) -> dict:
+    """§SPEC-020（K-3）/ §SPEC-023：跑一腿；timeout 时同轮复核一次。
+
+    §SPEC-023(b)：第一次卡住、同轮复核正常 → 取复核结果，这次卡住记为
+    瞬时。§SPEC-023(a)：两次未被判成瞬时的卡住（含热一次 + 冷一次、
+    跨轮累计，登记表落在 `hang_registry`）→ 判击杀，理由具名「变异体
+    导致不终止」。"""
+    from . import hang_registry
+    verdict = _run_single_mutant(
+        m, path, project_root, original_src, backup, tests_glob, seq,
+        baseline_failures, baseline_dirty, slot=slot, auto_name=auto_name,
+        ownership_fn=ownership_fn, target_rel=target_rel,
+        target_res=target_res, direct_scripts=direct_scripts,
+        bail_enabled=bail_enabled, red_pairs=red_pairs)
+    if verdict.get("verdict") != "timeout":
+        return verdict
+    # §SPEC-023(c)：每次卡住都登记到共用表（含等待上限来源与实际等待）；
+    # R2-返修 C：每条行取**本次尝试**的等待元数据（复核行不照抄首次）。
+    face, selection = _hang_face_of(tests_glob, direct_scripts)
+    res, waited, progress = _hang_meta()
+    row = hang_registry.record(
+        m, channel="cold", selection=selection, face=face,
+        scope_hash=scope_hash, target=str(target_res),
+        wait_cap_ms=res.get("ms"), wait_source=res.get("source"),
+        waited_ms=waited, progress=progress)
+    if hang_registry.is_confirmed(m, face=face, scope_hash=scope_hash,
+                                  target=str(target_res)):
+        hang_registry.confirm(getattr(m, "stable_id", "") or "", face=face,
+                              scope_hash=scope_hash, target=str(target_res))
+        return _nontermination_kill(m, verdict, original_src)
+    recheck = _run_single_mutant(
+        m, path, project_root, original_src, backup, tests_glob, seq,
+        baseline_failures, baseline_dirty, slot=slot, auto_name=auto_name,
+        ownership_fn=ownership_fn, target_rel=target_rel,
+        target_res=target_res, direct_scripts=direct_scripts,
+        bail_enabled=bail_enabled, red_pairs=red_pairs)
+    if recheck.get("verdict") != "timeout":
+        hang_registry.resolve_transient(row)
+        return {**recheck,
+                "reason": ("transient hang: first attempt timed out, "
+                           "same-round recheck completed — "
+                           + str(recheck.get("reason") or ""))}
+    res2, waited2, progress2 = _hang_meta()
+    hang_registry.record(
+        m, channel="cold", selection=selection, face=face,
+        scope_hash=scope_hash, target=str(target_res),
+        wait_cap_ms=res2.get("ms"), wait_source=res2.get("source"),
+        waited_ms=waited2, progress=progress2)
+    if hang_registry.is_confirmed(m, face=face, scope_hash=scope_hash,
+                                  target=str(target_res)):
+        hang_registry.confirm(getattr(m, "stable_id", "") or "", face=face,
+                              scope_hash=scope_hash, target=str(target_res))
+        return _nontermination_kill(m, recheck, original_src)
+    return {**recheck, "verdict": "timeout",
+            "reason": str(recheck.get("reason") or "")}
+
+
+def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
+                         direct_scripts: "list[str] | None" = None) -> None:
+    """§SPEC-020（K-3）：正常耗时入窗（单腿；脚本清单面）。
+
+    入窗条件与 `_record_normal_duration` 同门（K-R2）：直驱腿必须跑完整
+    选面（marker 已跑==总数；kill-bail 早停只跑一部分，当样本会把 P90
+    拉低、上限偏紧）；单块选面上早停的腿已跑数==总数，正确放行。"""
+    # K-R19：目录形态（direct_scripts=None）的入窗单点在
+    # `_record_normal_duration`（同键）——两处都记会让同一条腿在同一个
+    # 键上双计样本（不再依赖「目录形态宿主恰好不打 marker」不触发）。
+    if direct_scripts is None:
+        return
+    from .killbail import (parse_gut_timing_marker, parse_scripts_progress)
+    tail = _LAST_LEG_TAIL
+    if tail is None:
+        return
+    if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
+                                          "run_error"):
+        return
+    progress = parse_scripts_progress(tail)
+    if progress is not None and progress[0] != progress[1]:
+        return  # kill-bail 早停：未跑完整选面，不当样本（K-R2）
+    ms = parse_gut_timing_marker(tail)
+    if ms:
+        from .host_wait import face_key, record_normal_run
+        key = face_key(tests_glob, direct_scripts)
+        record_normal_run(key, ms)
+
+
+
+# §SPEC-023（Owner 2026-12-12 裁决）：卡住判定与击杀口径——冷热共用
+# `hang_registry` 这一张落盘带锁的表（位点/次数/时间与运行号/通道与选法/
+# 进度/等待上限来源与实际等待/结局），判击杀规则也在该模块内；
+# 本模块不再各写一套计数。
+
+
+def _nontermination_kill(m, base: dict, original_src: str) -> dict:
+    """§SPEC-023(a)：两次未被判成瞬时的卡住 → 击杀（具名理由 + 单列计数）。"""
+    return {**_mutant_record(
+        m, "killed",
+        "mutation-induced non-termination: hung twice — "
+        + str((base or {}).get("reason") or ""), src=original_src),
+        "killed_by_nontermination": True}
+
+
+def _hang_face_of(tests_glob, direct_scripts) -> tuple:
+    from .host_wait import face_key
+    return (face_key(tests_glob, direct_scripts),
+            "scripts" if direct_scripts is not None else "dir")
+
+
 def _run_cold_legs(path, project_root, original_src, backup, mutants,
                    tests_glob, baseline_failures, baseline_dirty, slot,
                    auto_name, target_rel, target_res, ownership_fn, reporter,
                    store2, prior_entries, scopes, kill_bail=False,
                    direct_scripts=None, red_pairs=None):
-    """冷通道（M0）逐 mutant 执行循环（默认路径，行为与既有逐位不变）。"""
+    """冷通道（M0）逐 mutant 执行循环（默认路径）。
+
+    §SPEC-023(d)：「同批卡住多就算机器问题」的保护已移除——样本丢弃与
+    归档回退不再因卡住数量改变判定；同轮两次卡住由
+    `_run_single_mutant_with_recheck` 直接判击杀（§SPEC-023(a)）。"""
     raw_pairs: list[tuple] = []
     for seq, m in enumerate(mutants):
         t_mutant = time.monotonic()
-        verdict = _run_single_mutant(
+        verdict = _run_single_mutant_with_recheck(
             m, path, project_root, original_src, backup, tests_glob, seq,
             baseline_failures, baseline_dirty, slot=slot,
             auto_name=auto_name, ownership_fn=ownership_fn,
             target_rel=target_rel, target_res=target_res,
             direct_scripts=direct_scripts, bail_enabled=kill_bail,
-            red_pairs=red_pairs)
+            red_pairs=red_pairs,
+            scope_hash=(scopes or {}).get(getattr(m, "scope_id", "")))
+        # §SPEC-019（K-1）：正常跑完的耗时入 timing history（挂起腿不采信）；
+        # §SPEC-023：毒 run 的样本丢弃已随机器问题保护移除，判定不再按卡住
+        # 数量改变样本口径。
+        _record_normal_duration(tests_glob, verdict, _LAST_LEG_TAIL)
         raw_pairs.append((m, verdict))
         # SEE-1525 进度面唯一计数点：人眼进度行 + 机器可读分片。
         if reporter is not None:
             reporter.record(m, verdict, time.monotonic() - t_mutant)
-        # 中断安全增量落盘：乐观 streak（毒窗口收尾修正）。
-        # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
-        # （启动失败类 run_error 拒收——verdict 零信息量）。
+        # 逐腿乐观落盘（中断安全增量落盘：乐观 streak，毒窗口收尾修正）。
+        # §SPEC-023：冷腿循环的终态不再有挂起档（同轮两次卡住判击杀），
+        # 逐腿即时入库与库的乐观落盘语义一致（确认标记只在归档/确认点写）。
         if store2 is not None:
             prior = prior_entries.get(m.stable_id)
             streak, v2_verdict = streak_for(prior, verdict["verdict"])
             store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
                                            scopes or {}, time.time()))
+        # 中断安全增量落盘：乐观 streak（毒窗口收尾修正）。
+        # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
+        # （启动失败类 run_error 拒收——verdict 零信息量）。
+        # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
+        _recheck_and_archive(verdict, tests_glob, direct_scripts)
+    # §SPEC-023(a)：同轮两次卡住的位点已在上游判成击杀（非挂起腿逐腿
+    # 乐观落盘），此处不再有「挂起腿延后落盘」分支（挂起档在冷腿循环里
+    # 已不可达——R2-返修 G）。
     return raw_pairs
 
 def _synthesized_map_baseline(path, project_root, tests_glob):

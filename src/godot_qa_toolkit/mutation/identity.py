@@ -7,7 +7,8 @@ boot/wiring hash（规范化 project.godot + autoload/ 清单 + testscan 引用
 coverage 复用全失效并披露。
 
 killed 证书（per-entry）：``killed_by = [{test_name, script_path,
-script_sha1, deps_sha1}]`` 完整失败集（撤除旧 runner 的 [:3] 截断）。
+schema: "killer-cert/4", killer_sha1, deps_sha1, ownership_source}]``
+完整失败集（撤除旧 runner 的 [:3] 截断）。
 script 归属由 tests 树 func 定义扫描解析（非 GUT 输出解析——输出不含稳定
 脚本归属，且跨 GUT 版本漂移）；deps 为字面量 preload/load 闭包哈希；
 解析失败或闭包不确定 → None → 该 entry 保守重跑（fail-safe 只偏向重跑）。
@@ -245,6 +246,152 @@ def identity_sha1(pack: dict) -> str:
 
 _DEPS_MAX_DEPTH = 8
 
+# SEE-1728 工作项 H：证书 schema 版本——killer 粒度从整脚本细化到
+# 「击杀测试函数体 + 本脚本辅助函数 + 脚本级状态」；旧键（script_sha1）
+# 校验不过 → 既有差分结果一次性失效、全部重跑（fail-safe 不弱化）。
+CERT_SCHEMA = "killer-cert/4"  # /4：哈希组成变更（DEF-4）——deps 闭包剔除击杀脚本自身、killer_body 前导空行随被剔测试段消失；旧证书一次性失效（重跑）
+
+
+def normalize_test_name(name: str) -> str:
+    """SEE-1728 工作项 I：GUT 参数化用例的输出名带 ``<…>`` 后缀（整词被
+    当成测试名）——归属前归一化到函数名；归一化只服务于证书归属路径，
+    判定 / failures[] / 执行账的失败名不变。"""
+    return name.split("<", 1)[0] if "<" in name else name
+
+
+_FUNC_RE = re.compile(r"^func\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+# CR-M2：跨行字符串字面量的定界符——内容里的列 0 行会被按列 0 切段的
+# 行解析器误当新顶层段起点，其后内容可能被剔出哈希（哈希漏掉会改变
+# 击杀判定的内容），行级分析器证明不了独立性 → 不签发。
+_MULTILINE_STRING_DELIMS = ('"""', "'''")
+
+
+def _has_multiline_string(text: str) -> bool:
+    """脚本里出现过跨行字符串字面量（定界符不成对出现在同一行）→ True。
+
+    不做完整词法分析：出现即判「分析不了的形态」——平衡闭合的跨行字符串
+    同样算（其内容行的列 0 形态行级解析器分不清），调用方按 fail-safe
+    不签发（重跑），只收紧失效范围、不扩大复用。"""
+    in_multi = False
+    saw_multi = False
+    delim = ""
+    for ln in text.splitlines():
+        if in_multi:
+            if ln.count(delim) % 2 == 1:
+                in_multi = False
+            continue
+        for d in _MULTILINE_STRING_DELIMS:
+            if d in ln and ln.count(d) % 2 == 1:
+                in_multi = True
+                saw_multi = True
+                delim = d
+                break
+    return saw_multi
+
+
+def _parse_gd_top_segments(text: str):
+    """GDScript 顶层段切分（tab/空格缩进非零 = 隶属上一顶层行）：返回
+    [(kind, name, lines)]，kind ∈ {"func", "top"}——top 段吞掉声明、
+    enum、内部类、注解、引擎回调之间的一切顶层行，零枚举、零丢弃
+    （H-R1）。段保持源码顺序（移动位置也算内容变化）。"""
+
+    segs: list[tuple[str, str, list[str]]] = []
+    kind: str | None = None
+    name = ""
+    cur: list[str] = []
+    pending: list[str] = []
+    for ln in text.splitlines():
+        stripped = ln.strip()
+        indented = (ln.startswith(("\t", " "))) and bool(stripped)
+        if indented and kind is not None:
+            cur.append(ln)
+            continue
+        if not stripped:
+            # 空行缓冲：归属**下一个**顶层段（DEF-4）——被剔除的其它测试
+            # 函数段连同其前导空行一起消失，追加无关测试（自带分隔空行）
+            # 不得在保留文本里残留空白、把 killer_sha1 推着变。
+            pending.append(ln)
+            continue
+        if kind is not None:
+            segs.append((kind, name, cur))
+            kind, cur = None, []
+        cur.extend(pending)
+        pending = []
+        m = _FUNC_RE.match(stripped)
+        if m:
+            kind, name, cur = "func", m.group(1), [ln]
+        else:
+            kind, name, cur = "top", "", [ln]
+    if pending and kind is not None:
+        cur.extend(pending)
+    if kind is not None:
+        segs.append((kind, name, cur))
+    return segs
+
+
+# H-R1：分析不了的动态调用形态——出现即无法证明「与击杀测试无关」，
+# 判不确定、不签发（fail-safe 重跑）。
+_UNSAFE_DYNAMIC_CALL_RE = re.compile(
+    r"\b(?:Callable\s*\(|callv\s*\(|call_deferred\s*\("
+    r"|has_method\s*\(|call\s*\()")
+
+# H-R3：最近一次 killer_body_sha1 返回 None 的原因（单线程逐腿语义；
+# 供 killer_certificate 逐名披露区分「卡在哪一步」，I 的披露口径）。
+_last_body_reason: str | None = None
+
+
+def _kept_script_text(segs, test: str) -> "tuple[str, list[str]]":
+    """整脚本减其它测试函数体（H-R1 的组成式，独立成原语控复杂度）。"""
+    other = [n for k, n, _ in segs
+             if k == "func" and n.startswith("test_") and n != test]
+    kept: list[str] = []
+    for k, n, seg_lines in segs:
+        if k == "func" and n.startswith("test_") and n != test:
+            continue
+        kept.extend(seg_lines)
+    return "\n".join(kept), other
+
+
+def killer_body_sha1(project_root: str, script_res: str,
+                     test_name: str) -> str | None:
+    """SEE-1728 工作项 H（H-R1 修订）：击杀测试的函数级内容哈希。
+
+    组成 = **整个脚本减去其它测试函数的函数体**（``func test_*`` 且非本
+    函数的顶层块整体剔除；声明、enum、内部类、static func、注解、引擎
+    回调、钩子等一切其余顶层内容原样保留）。守卫：击杀测试名找不到、
+    保留内容出现动态调用形态、或裸词引用被剔除的测试函数名 → None
+    （不确定不签发，fail-safe 重跑，不扩大复用）。
+    """
+    global _last_body_reason
+    fs = _res_to_fs(project_root, script_res)
+    try:
+        text = fs.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        _last_body_reason = "killer script unreadable (I/O error)"
+        return None
+    test = normalize_test_name(test_name)
+    if _has_multiline_string(text):
+        _last_body_reason = ("multi-line string literal (unanalyzable "
+                             "form) — independence not provable")
+        return None
+    segs = _parse_gd_top_segments(text)
+    kept_text, other_tests = _kept_script_text(segs, test)
+    if _UNSAFE_DYNAMIC_CALL_RE.search(kept_text):
+        _last_body_reason = ("dynamic call form (Callable/call/callv/"
+                             "call_deferred/has_method) — independence "
+                             "not provable")
+        return None
+    for n in other_tests:
+        if re.search(r"\b" + re.escape(n) + r"\b", kept_text):
+            _last_body_reason = (f"references removed sibling test "
+                                 f"{n!r} by bare name")
+            return None
+    if not any(k == "func" and n == test for k, n, _ in segs):
+        _last_body_reason = f"killer function {test!r} not found in script"
+        return None
+    _last_body_reason = None
+    return _sha1_text(kept_text)
 
 
 def _res_to_fs(project_root: str, res_path: str) -> Path:
@@ -284,33 +431,66 @@ def deps_closure_sha1(project_root: str, script_res: str,
                     return False
         return True
 
-    if not walk(script_res, depth):
+    # DEF-4：击杀脚本自身不计入 deps 闭包——其内容已由 `killer_body_sha1`
+    # （整脚本减其它测试函数体）覆盖；计入自身会让追加无关测试整体失效，
+    # 把工作项 H「只收紧失效范围」在端到端抵消掉。闭包仍从自身的字面量
+    # res:// 引用起步（外部依赖照旧递归计入）。
+    root_fs = _res_to_fs(str(root), script_res)
+    try:
+        text = root_fs.read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return None
+    for ref in _RES_REF_PATTERN.findall(text):
+        if not walk(ref, depth + 1):
+            return None
     return _sha1_text("\n".join(sorted(lines)))
 
 
 def killer_certificate(failures: set[str], ownership, project_root: str,
                        ownership_source: str = "runtime_mapping",
+                       script_by_name: "dict[str, str] | None" = None,
+                       disclose: "list[tuple[str, str]] | None" = None,
                        ) -> list[dict] | None:
     """完整失败集 → killed_by 证书；任一 killer 归属/闭包不确定 → None。
 
     None 语义（终案 §3.5）：fail-safe 只偏向重跑——该 entry 下轮差分重跑，
-    绝不静默复用。
+    绝不静默复用。SEE-1728 H/I：test_name 归一化后记入证书；重名时经
+    运行流脚本头（script_by_name）按「脚本 + 测试名」归属；不签发的原因
+    逐名进 disclose（(归一化名, 卡在哪一步)，仅披露、不改判定）。
     """
     cert: list[dict] = []
+    names = getattr(ownership, "_by_name", {}) or {}
     for name in sorted(failures):
-        owner_res = ownership.owner_of(name)
+        norm = normalize_test_name(name)
+        owner_res = ownership.owner_of(norm)
+        source = ownership_source
+        if owner_res is None and script_by_name:
+            header = script_by_name.get(norm)
+            if header:
+                owner_res = header
+                source = "runtime_script_header"
         if owner_res is None:
+            if disclose is not None:
+                step = ("ambiguous ownership (same test name in multiple "
+                        "scripts; no runtime script header)"
+                        if norm in names else "owner not found")
+                disclose.append((norm, step))
             return None
-        script_sha = _file_sha1(_res_to_fs(project_root, owner_res))
-        if script_sha is None:
+        killer_sha = killer_body_sha1(project_root, owner_res, norm)
+        if killer_sha is None:
+            if disclose is not None:
+                disclose.append((norm, _last_body_reason
+                                 or "killer function body not readable"))
             return None
         deps_sha = deps_closure_sha1(project_root, owner_res)
         if deps_sha is None:
+            if disclose is not None:
+                disclose.append((norm, "dependency closure uncertain"))
             return None
-        cert.append({"test_name": name, "script_path": owner_res,
-                     "script_sha1": script_sha, "deps_sha1": deps_sha,
-                     "ownership_source": ownership_source})
+        cert.append({"test_name": norm, "script_path": owner_res,
+                     "schema": CERT_SCHEMA,
+                     "killer_sha1": killer_sha, "deps_sha1": deps_sha,
+                     "ownership_source": source})
     return cert
 
 
@@ -328,8 +508,15 @@ def certificate_valid(killed_by: list, project_root: str) -> bool:
         path = k.get("script_path")
         if not isinstance(path, str) or not path.startswith("res://"):
             return False
-        fs = _res_to_fs(project_root, path)
-        if _file_sha1(fs) != k.get("script_sha1"):
+        # SEE-1728 H：函数级粒度——旧证书（无 killer_sha1 / 旧 schema）
+        # 一律失效 → 一次性重跑；函数体、脚本级状态或闭包变了才失效。
+        killer_sha = k.get("killer_sha1")
+        if not isinstance(killer_sha, str) or not killer_sha:
+            return False
+        test_name = k.get("test_name")
+        if not isinstance(test_name, str) or not test_name:
+            return False
+        if killer_body_sha1(project_root, path, test_name) != killer_sha:
             return False
         if deps_closure_sha1(project_root, path) != k.get("deps_sha1"):
             return False

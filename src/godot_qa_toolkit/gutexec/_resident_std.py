@@ -155,7 +155,10 @@ class ResidentSession:
             target_res="", mutant_sha256="", closure=[],
             tests_glob=sel.tests_glob,
             tests_scripts=list(sel.scripts) or None,
-            tests_recurse=sel.recurse)
+            tests_recurse=sel.recurse,
+            # SEE-1728 工作项 A：gut run 常驻请求预检剔片（宿主把装载不了
+            # 的脚本剔出执行清单，与冷通道同口径；mutation 腿不带此键）。
+            drop_unloadable=True)
         return self._project(leg, request)
 
     def close(self) -> None:
@@ -275,6 +278,7 @@ class ResidentSession:
             "timings": dict(leg.timings),
             "bail": leg.bail_info, "skip_red": leg.skip_red_info,
             "allow": leg.allow_info,
+            "scripts_dropped": list(leg.scripts_dropped),
             "dir_capped": leg.dir_capped,
             "dir_wait_ms": leg.dir_wait_ms,
             "test_counts": {
@@ -305,7 +309,11 @@ class ResidentSession:
             tail=_frame_tail(leg_out, ""),
             stdout=leg_out,
             stderr="",
-            elapsed_s=float(leg.timings.get("gut_ms", 0)) / 1000.0,
+            # SEE-1728 工作项 B：无 resp 的腿（宿主退出 / 腿级超时）如实取
+            # 等待时长；正常腿仍取宿主回报的 GUT 执行耗时（语义不变）。
+            elapsed_s=(float(leg.timings["gut_ms"]) / 1000.0
+                       if leg.timings and "gut_ms" in leg.timings
+                       else (leg.wait_s if leg.wait_s is not None else 0.0)),
             transport="resident", source="structured",
             tests_ran=tests_ran,
             pass_count=pass_count, fail_count=fail_count,

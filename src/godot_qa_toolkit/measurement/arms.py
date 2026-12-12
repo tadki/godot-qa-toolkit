@@ -463,8 +463,16 @@ def _classify_suspected_intolerance(new_pairs: set,
                 json.dumps({"tests": draft, "coverage_limitations": []},
                            ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError:
-            # 草稿落盘失败不阻断中断路径（伪 root/只读树）：回退精简行。
-            draft_path = None
+            # 草稿落盘失败不阻断中断路径（伪 root/只读树）：走不带路径的
+            # 精简行，如实说明草稿没有写出（SEE-1728 CR-L1，不再出现
+            # "written to None"）。
+            print(f"measure: {len(suspected)} failing pair(s) classified "
+                  f"suspected_instrumentation_intolerance (pass "
+                  f"uninstrumented baseline, fail instrumented) — routed "
+                  f"out of new_failures; declaration draft not written "
+                  f"(draft path unwritable) — rerun with --intolerant-tests "
+                  f"once the draft path is writable", file=sys.stderr)
+            return suspected
         print(f"measure: {len(suspected)} failing pair(s) classified "
               f"suspected_instrumentation_intolerance (pass "
               f"uninstrumented baseline, fail instrumented) — routed "

@@ -36,10 +36,16 @@ PRUNE_GLOBS = (
     ".qa-cache/mutation-pool",
     ".qa-cache/gqt-godot-slots",
     ".qa-cache/gqt-mutation-progress",
-    ".qa-cache/probe-rw.lock",
-    ".qa-cache/attribution-map.json.lock",
-    ".qa-cache/gqt-prewarm/prewarm.lock",
 )
+
+
+def _is_runtime_lock(rel: str) -> bool:
+    """`.qa-cache` 下运行时伴生的锁文件——按 `.lock` 后缀收口（不逐个
+    枚举）：§SPEC-023/024 的 `hang-registry.json.lock` /
+    `host-wait-samples.json.lock` 与旧的 `probe-rw.lock` /
+    `attribution-map.json.lock` / `gqt-prewarm/prewarm.lock` 同面，
+    逐 run 创建、不属于模板语义（§SPEC-031 D-1）。"""
+    return rel.startswith(".qa-cache/") and rel.endswith(".lock")
 PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
               "addons/gut/gut.gd")
 
@@ -58,6 +64,10 @@ _GQT_TMP_RE = re.compile(
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
+# 直驱宿主回报本组实际耗时的 marker（§SPEC-019 K-1）——每次运行都不同，
+# 与 GUT 耗时行同类：数值换占位符、标记行保留，否则冷直驱输出文本
+# 无法跨 run 比对（c3r6 case_e 的 semantic_digest 漂移根因）。
+_GUT_TIMING_MARKER_RE = re.compile(r"(GQT_GUTTIMING gut_ms=)[0-9]+")
 
 
 def _sha256_text(text: str) -> str:
@@ -74,7 +84,8 @@ def normalize_text(text: str, root: str, home: str) -> str:
     text = _SHADOW_ROOT_RE.sub("{SHADOW}", text)
     text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
     text = _UUID_RE.sub("{UUID}", text)
-    return _GUT_TIME_RE.sub("Time {T}s", text)
+    text = _GUT_TIME_RE.sub("Time {T}s", text)
+    return _GUT_TIMING_MARKER_RE.sub(r"\1{GUT-MS}", text)
 
 
 def denormalize_text(text: str, root: str, home: str) -> str:
@@ -524,7 +535,8 @@ def snapshot_template(root: Path, prune: bool = True) -> dict:
             continue
         rel = p.relative_to(root).as_posix()
         if prune and (rel not in PRUNE_KEEP
-                      and any(rel.startswith(g) for g in PRUNE_GLOBS)):
+                      and (any(rel.startswith(g) for g in PRUNE_GLOBS)
+                           or _is_runtime_lock(rel))):
             continue
         try:
             snap[rel] = p.read_text(encoding="utf-8")
@@ -566,7 +578,12 @@ _FINGERPRINT_VOLATILE_KEYS = {
 # （文件名嵌项目路径、内容含逐 run 计时）——语义面之外。
 _FINGERPRINT_SKIP_PREFIXES = (".godot/",
                               ".qa-cache/gqt-mutation-resume-v2/")
-_FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",)
+_FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
+                           # §SPEC-023(c)/§SPEC-024：卡住登记表与等待上限
+                           # 样本表含逐 run 的时间与运行号（挥发面）——
+                           # 不进语义指纹，否则回放快照逐 run 抖动。
+                           ".qa-cache/hang-registry.json",
+                           ".qa-cache/host-wait-samples.json")
 
 
 def _normalize_map_json(text: str, root: str, home: str) -> str:
@@ -595,7 +612,8 @@ def template_fingerprint(snapshot: dict, root: str, home: str) -> dict:
     out = {}
     for rel, text in sorted(snapshot.items()):
         if rel.startswith(_FINGERPRINT_SKIP_PREFIXES) \
-                or rel in _FINGERPRINT_SKIP_FILES:
+                or rel in _FINGERPRINT_SKIP_FILES \
+                or _is_runtime_lock(rel):
             continue
         if rel.endswith("attribution-map.json"):
             out[rel] = _sha256_text(_normalize_map_json(text, root, home))

@@ -597,12 +597,24 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                     })
                 probe = run_gherkin_probe(args.project_root, keys,
                                           timeout_s=args.timeout)
-                return _emit({"tool": "gherkin", "ok": probe["suite_ok"],
-                              "summary": probe, "failures": []})
+                # §SPEC-009/010（QA DEF-3 第四轮）：诊断键与默认 `--key`
+                # 形态同位——输出顶层，summary 里不重复。
+                from .gherkin.run import _with_gut_diagnostics
+                summary = {k: v for k, v in probe.items()
+                           if k != "gut_diagnostics"}
+                return _emit(_with_gut_diagnostics(
+                    {"tool": "gherkin", "ok": probe["suite_ok"],
+                     "summary": summary, "failures": []},
+                    probe.get("gut_diagnostics")))
             record = run_suite_dir(args.project_root, suite_dir_arg,
                                    timeout_s=args.timeout)
-            return _emit({"tool": "gherkin", "ok": record["ok"],
-                          "summary": record, "failures": []})
+            from .gherkin.run import _with_gut_diagnostics
+            summary = {k: v for k, v in record.items()
+                       if k != "gut_diagnostics"}
+            return _emit(_with_gut_diagnostics(
+                {"tool": "gherkin", "ok": record["ok"],
+                 "summary": summary, "failures": []},
+                record.get("gut_diagnostics")))
         except BinaryConfigError as e:
             return _emit({
                 "tool": "gherkin", "ok": False,
@@ -908,9 +920,16 @@ def _map_source_prepare_early(args: argparse.Namespace,
     except (MutationSelectionError, SelectionError) as e:
         return _selection_error_payload(args, e)
     except (MapContractError, BaselineSourceError) as e:
-        # §SPEC-032/C3-R3 项1：MapView 断言/refresh/续新失败 → 具名 JSON
+        # §SPEC-032/C3-R3 项1：MapView 断言/refresh/续新失败 → 具名 JSON。
+        # §SPEC-010（工作项 G-R10）：建图/续新失败时腿可能已跑——失败出口
+        # 带诊断（回退重建抛错正是脚本坏掉最需要点名的形态）。
+        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        summary = {"error": str(e)}
+        if GUT_DIAGNOSTICS_LEDGER:
+            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+            GUT_DIAGNOSTICS_LEDGER.clear()
         return _emit({"tool": "mutation", "ok": False,
-                      "summary": {"error": str(e)},
+                      "summary": summary,
                       "failures": [{"reason": str(e)}]})
     return None
 
@@ -1169,10 +1188,25 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
         _cmd, _ok, _launch = _godot_bin_ready(Path(args.project_root))
         if not _ok and _launch:
             reason = f"godot binary unusable: {_launch}"
+    # §SPEC-010（工作项 G-R12）：回退全量重建失败抛 MutationSelectionError
+    # 走本出口——腿已跑时诊断在两个累积面之一（建图函数内抛错在
+    # measurement 面；吸收点之后在 mutation 面），两处都带上。
+    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    summary = {"error": reason,
+               "selection_error": True,
+               "selection_reason": getattr(e, "reason", None)}
+    if GUT_DIAGNOSTICS_LEDGER:
+        summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+        GUT_DIAGNOSTICS_LEDGER.clear()
+    from .mutation.runner import _LAST_GUT_DIAGNOSTICS
+    if _LAST_GUT_DIAGNOSTICS:
+        summary.setdefault("gut_diagnostics", [])
+        for _d in _LAST_GUT_DIAGNOSTICS:
+            if _d not in summary["gut_diagnostics"]:
+                summary["gut_diagnostics"].append(_d)
+        _LAST_GUT_DIAGNOSTICS.clear()
     return _emit({"tool": "mutation", "ok": False,
-                  "summary": {"error": reason,
-                              "selection_error": True,
-                              "selection_reason": getattr(e, "reason", None)},
+                  "summary": summary,
                   "failures": [{"reason": reason}]})
 
 
@@ -1331,6 +1365,22 @@ def _run_mutation_serial_body(args: argparse.Namespace,
                                    "mutation", args.tests,
                                    binary_kind=binary_kind)
     _break_flag, _break_trigger = _baseline_break_config(args)
+    # SEE-1738 CR-L：串行入口与并行入口同口径的当次 run 从零——诊断累积
+    # 面 / 基线报错集 / 差集披露旗标 / timing history 都不得跨 run 沿用
+    # （并行入口在 executor.run_mutation_files 里清；此前串行入口只清
+    # 前三者之外的都不清，同进程多次 run 会互相污染）。
+    from .mutation.runner import _LAST_GUT_DIAGNOSTICS as _ld_serial
+    _ld_serial.clear()
+    # §SPEC-023(c)：卡住登记表（落盘带锁、跨次运行保留）绑定本轮项目根与
+    # 运行号——与并行入口同口径。
+    import uuid as _uuid_hang_serial
+    from godot_qa_toolkit.mutation import hang_registry as _hang_registry_serial
+    _hang_registry_serial.configure(args.project_root, _uuid_hang_serial.uuid4().hex)
+    from .mutation.host_wait import configure as _configure_hw_serial
+    from .mutation.host_wait import reset_history as _reset_hw_serial
+    _reset_hw_serial()
+    # §SPEC-024：样本表落盘、跨进程与跨次运行共享。
+    _configure_hw_serial(args.project_root)
     result = run_mutation(
         file_path=args.files[0],
         project_root=args.project_root,
@@ -1356,6 +1406,20 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         kill_bail=_kill_bail_flag(args),
     )
     result["summary"].setdefault("jobs", 1)
+    # SEE-1738 CR-M1：串行入口的命令输出与并行入口同面——诊断累积面与
+    # 等待上限解析投影进单文件 summary（此前只在 executor 的并行投影落，
+    # `--jobs 1` / `--mutation` / `--lines` 走的串行入口收进累积面却从不
+    # 投影）。无诊断 / 无解析零键增量（与并行投影同口径）。
+    if _ld_serial:
+        result["summary"]["gut_diagnostics"] = list(_ld_serial)
+    # §SPEC-023(c)：本轮卡住登记表投影（串行入口与并行入口同面）。
+    _hang_serial = _hang_registry_serial.rows_this_run()
+    if _hang_serial:
+        result["summary"]["hang_events"] = _hang_serial
+    from .mutation.host_wait import last_resolution as _last_hw_serial
+    _hw_serial = _last_hw_serial()
+    if _hw_serial:
+        result["summary"]["host_wait"] = dict(_hw_serial)
     return result
 
 
@@ -2023,6 +2087,8 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         MutationSelectionError, SelectionError,
     )
     from .mutation.verdict_source import BaselineSourceError
+    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    GUT_DIAGNOSTICS_LEDGER.clear()  # §SPEC-010（G-R1）：当次 run 从零累积
     root = str(Path(args.project_root).resolve())
     mode = "unknown"
     reason = None
@@ -2034,8 +2100,15 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
                           renew_budget_s=getattr(args, "renew_budget", None))
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError) as e:
+        # §SPEC-010（工作项 G-R10）：续新/回退重建抛异常时腿可能已经跑了
+        # （恰恰是脚本坏掉最需要点名的形态）——失败出口带诊断。
+        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        summary = {"mode": mode, "error": str(e)}
+        if GUT_DIAGNOSTICS_LEDGER:
+            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+            GUT_DIAGNOSTICS_LEDGER.clear()
         return _emit({"tool": "measure.map-update", "ok": False,
-                      "summary": {"mode": mode, "error": str(e)},
+                      "summary": summary,
                       "failures": [{"reason": str(e)}]})
     view = outcome.get("view")
     doc = getattr(view, "doc", None) or {}
@@ -2050,6 +2123,13 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         return _emit(_map_update_invalid_payload(mode, reason, view,
                                                  outcome, gh_state))
     summary = _map_update_success_summary(mode, reason, view, outcome, doc)
+    # §SPEC-010（工作项 G-R1）：本次 run 真跑了腿时诊断落到命令输出；
+    # already_fresh（本次什么都没做）保持既有契约逐字节相同（不落键）。
+    if not outcome.get("already_fresh", False):
+        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        if GUT_DIAGNOSTICS_LEDGER:
+            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+            GUT_DIAGNOSTICS_LEDGER.clear()
     return _emit({"tool": "measure.map-update", "ok": True,
                   "summary": summary,
                   "failures": []})
@@ -2061,6 +2141,9 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
     地图已更新、GUT 臂结果保留。"""
     inv_reason = str(gh_state.get("invalid_reason")
                      or "feature arm invalid")
+    # §SPEC-010（工作项 G-R10）：invalid 臂出口（本次 run 真跑了腿——
+    # 地图已更新）同样带诊断；already_fresh 不进本分支（上层条件排除）。
+    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
     summary = {"mode": mode,
                "map_path": getattr(view, "map_path", None),
                "already_fresh": outcome.get("already_fresh", False),
@@ -2071,6 +2154,9 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                "detail": ("feature arm invalid — map updated with the "
                           "arm marked invalid; GUT arm results kept "
                           "(decision 25 arms decoupled, O-6)")}
+    if GUT_DIAGNOSTICS_LEDGER:
+        summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+        GUT_DIAGNOSTICS_LEDGER.clear()
     if reason:
         summary["reason"] = reason
     return {"tool": "measure.map-update", "ok": False,
@@ -2628,7 +2714,7 @@ def build_parser() -> argparse.ArgumentParser:
                           "gherkin/ir + gherkin/generated")
     acc.set_defaults(func=cmd_gherkin)
 
-    acr = ghsub.add_parser("run", help="replay-check + headless-run the generated suite")
+    acr = ghsub.add_parser("run", help="replay-check + headless-run the generated suite; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it)")
     acr.add_argument("directory", nargs="?", default=None,
                      help="alternative project root (default: --project-root)")
     acr.add_argument("--project-root", required=True,
@@ -2649,7 +2735,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_godot_bin_arg(acr)
     acr.set_defaults(func=cmd_gherkin)
 
-    acm = ghsub.add_parser("mutate", help="full-matrix contract mutation over the compiled IR")
+    acm = ghsub.add_parser("mutate", help="full-matrix contract mutation over the compiled IR; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it)")
     acm.add_argument("directory", nargs="?", default=None,
                      help="alternative project root (default: --project-root)")
     acm.add_argument("--project-root", required=True,
@@ -2668,7 +2754,8 @@ def build_parser() -> argparse.ArgumentParser:
     acm.set_defaults(func=cmd_gherkin)
 
     # --- mutation（名称与语义准确，保持一级）---
-    m = sub.add_parser("mutation", help="mutation test one or more .gd files")
+    m = sub.add_parser("mutation", help="mutation test one or more .gd files; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it) "
+                                        "(diagnostics land in the single-file output only)")
     m.add_argument("files", nargs="*",
                    help="the .gd file(s) to mutate, or '<file>.gd#<lines>' "
                         "line-level address; omitted = derive targets from "
@@ -2803,7 +2890,7 @@ def build_parser() -> argparse.ArgumentParser:
     scp.set_defaults(func=cmd_measure_scope)
 
     can = mssub.add_parser("run", help="dual-arm batch coverage orchestration: full GUT face + gherkin "
-                                       "suite over the roots, line sets unioned")
+                                       "suite over the roots, line sets unioned; error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it)")
     can.add_argument("roots", nargs="+",
                      help="target .gd roots (recursive glob); arms run the "
                           "full gutconfig face + gherkin suite over them")
@@ -2891,7 +2978,8 @@ def build_parser() -> argparse.ArgumentParser:
         "map-update",
         help="refresh the project's unique test-attribution map (create / "
              "increment / full, or report already-fresh; the map location is "
-             "decided by code)")
+             "decided by code); error-level engine diagnostics from GUT legs are disclosed in the output's gut_diagnostics key (disclosure only; ok/exit/verdict never consume it) "
+             "when this run actually ran legs (already-fresh output unchanged)")
     inc.add_argument("--project-root", default=None,
                      help="project root (defaults to CWD discovery)")
     inc.add_argument("--timeout", type=int, default=600,
@@ -3001,7 +3089,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--core-tests",
         default="res://tests/unit/",
-        help="GUT dir for the core recipe (default res://tests/unit/)",
+        help="unit-face GUT dir feeding the coverage_diagnostic block only "
+             "(diagnostic, not scored; default res://tests/unit/)",
     )
     r.add_argument(
         "--full-tests",
@@ -3041,11 +3130,13 @@ def build_parser() -> argparse.ArgumentParser:
     gr = gsub.add_parser("run", help="run a GUT test selection — full audit face by default, "
                                      "default sharded parallel over the enumerated scripts; "
                                      "error-level diagnostics are passed through verbatim "
-                                     "(§SPEC-027): GUT's own [ERROR]: lines with "
+                                     "on every channel: GUT's own [ERROR]: lines with "
                                      "source=GUT, Godot engine error lines with "
                                      "source=godot; [WARNING]/[INFO] are not passed; "
                                      "gqt neither re-levels nor interrupts — ok and exit "
-                                     "follow GUT")
+                                     "follow GUT; load-failed test scripts are dropped "
+                                     "from the run and named in gut_diagnostics while the "
+                                     "remaining tests still run and count")
     gr.add_argument("--project-root", required=True,
                     help="target Godot project root containing addons/gut/")
     gr.add_argument("--tests", action="append", default=None,

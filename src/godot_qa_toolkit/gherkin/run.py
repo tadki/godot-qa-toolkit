@@ -264,6 +264,21 @@ def print_key_selection_notice(disc: dict) -> None:
           f".gutconfig.json is bypassed (-gconfig=)", file=sys.stderr)
 
 
+def _with_gut_diagnostics(out: dict, diags: "list[dict]") -> dict:
+    """§SPEC-010 落点：有诊断才落键（零键增量），判定不消费。"""
+    if diags:
+        out["gut_diagnostics"] = diags
+    return out
+
+
+def _land_gherkin_diagnostics(r) -> "list[dict]":
+    """§SPEC-009（工作项 G）：gherkin 落点取诊断（分离两路，公用入口单源；
+    本 helper 只做落点）。"""
+    from ..gutexec import diagnostics as _diag
+    return _diag.gut_diagnostics(getattr(r, "stdout", "") or "",
+                                 getattr(r, "stderr", "") or "")
+
+
 def run_suite(project_root: str | Path, feature_key: str,
               timeout_s: int = 120) -> dict:
     """重放校验 → validator 预检 → headless GUT 执行 + 统一契约回译。
@@ -314,8 +329,11 @@ def run_suite(project_root: str | Path, feature_key: str,
     tests_executed = _count_executed_tests(output)
     # §SPEC-1426-24 tests_executed 守卫：0 测试执行（如 GUT 目录扫描静默
     # 忽略生成文件、被测项目 .gutconfig 覆盖 dirs）= 判定失败，不是绿。
+    # §SPEC-010（工作项 G）：诊断从公用入口取（分离两路输出）；判定与
+    # 退出码不消费它（只披露，零诊断零键增量）。
+    leg_diags = _land_gherkin_diagnostics(r)
     if r.returncode == 0 and tests_executed == 0:
-        return {
+        zero = {
             "tool": "gherkin", "ok": False,
             "summary": _run_summary(manifest, feature_key, r.returncode,
                                     tests_executed, selection_disc),
@@ -323,6 +341,7 @@ def run_suite(project_root: str | Path, feature_key: str,
                           "reason": "tests_executed=0 — generated suite ran no "
                                     "tests (scan/config swallowed it); not a pass"}],
         }
+        return _with_gut_diagnostics(zero, leg_diags)
     result: dict = {
         "tool": "gherkin",
         "ok": r.returncode == 0,
@@ -330,6 +349,7 @@ def run_suite(project_root: str | Path, feature_key: str,
                                 tests_executed, selection_disc),
         "failures": [],
     }
+    result = _with_gut_diagnostics(result, leg_diags)
     if r.returncode != 0:
         # SEE-1717 §SPEC-015：引擎 stderr 并入明细面（backtrace 归属测试名）。
         r_err = getattr(r, "stderr", "") or ""
@@ -439,6 +459,7 @@ def _failure_details(gut_output: str, engine_stderr: str = "") -> dict[str, str]
     （有界）；reason 仍取首条断言消息（语义不变）。"""
     details: dict[str, str] = {}
     current: str | None = None
+    from ..gutexec.parse import _DETAIL_CAP, extract_failure_details
     for raw in gut_output.splitlines():
         line = raw.replace("\r", "")
         m = re.match(r"^[*-]\s+(test_\S+)", line)
@@ -447,11 +468,18 @@ def _failure_details(gut_output: str, engine_stderr: str = "") -> dict[str, str]
             continue
         fm = _FAILED_MSG_RE.match(line)
         if fm and current and current not in details:
-            details[current] = fm.group(1).strip()
+            # SEE-1738 CR-M3：单独一条超长断言消息（引擎 stderr 为空的
+            # 常态）同样受 400 字上限约束——此前只在拼接形态截断。
+            msg = fm.group(1).strip()
+            details[current] = (msg if len(msg) <= _DETAIL_CAP
+                                else msg[:_DETAIL_CAP - 1] + "…")
     if engine_stderr:
-        from ..gutexec.parse import extract_failure_details
         full = extract_failure_details(gut_output, engine_stderr)
         for name, d in full.items():
             if name in details:
-                details[name] = f"{details[name]} || engine: {d}"
+                joined = f"{details[name]} || engine: {d}"
+                # SEE-1728 CR-L2：拼接后整体有界（契约 §4.3 的 400 字上限），
+                # 断言消息在前、引擎片段在后。
+                details[name] = (joined if len(joined) <= _DETAIL_CAP
+                                 else joined[:_DETAIL_CAP - 1] + "…")
     return details

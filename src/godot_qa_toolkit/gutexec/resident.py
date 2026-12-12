@@ -105,6 +105,48 @@ def _bail_info_of(resp: dict) -> dict | None:
     return _dict_or_none(resp, "bail")
 
 
+def _str_list(resp: dict, key: str) -> list[str]:
+    """可选字符串列表原语（``_dict_or_none`` 同族拆分，SEE-1728）：缺席/
+    空归一空表；解析分支移出 ``_interpret``（radon 棘轮面）。"""
+    return [str(s) for s in (resp.get(key) or [])]
+
+
+def _str_keyed_map(resp: dict, key: str, conv) -> dict:
+    """``str`` 键映射字段原语（``_leg_result_from_resp`` 拆分，radon
+    棘轮面；SEE-1738 tidy）：缺席/空归一空表，键 str 化、值按 conv。"""
+    return {str(k): conv(v) for k, v in (resp.get(key) or {}).items()}
+
+
+def _leg_result_from_resp(leg: int, resp: dict) -> "WorkerLegResult":
+    """腿响应 → ``WorkerLegResult``（``_interpret`` 的构造面拆分，
+    radon 棘轮面；SEE-1738 tidy）。取值语义与拆分前逐位一致：``or``
+    归一与可选整数字段走同族原语。"""
+    return WorkerLegResult(
+        leg=leg,
+        hash_ok=bool(resp.get("hash_ok")),
+        reload=_str_keyed_map(resp, "reload", int),
+        source_sha=_str_keyed_map(resp, "source_sha", str),
+        autoload_in_closure=list(resp.get("autoload_in_closure") or []),
+        gut_ran=bool(resp.get("gut_ran")),
+        dir_capped=bool(resp.get("dir_capped")),
+        dir_wait_ms=(_int_or_none(resp.get("dir_wait_ms"))),
+        pass_count=int(resp.get("pass", 0)),
+        fail_count=int(resp.get("fail", 0)),
+        tests_ran=_int_or_none(resp.get("tests_ran")),
+        test_ran_count=_int_or_none(resp.get("test_ran_count")),
+        test_pass_count=_int_or_none(resp.get("test_pass_count")),
+        test_fail_count=_int_or_none(resp.get("test_fail_count")),
+        test_pending_count=_int_or_none(resp.get("test_pending_count")),
+        user_files=list(resp.get("user_files") or []),
+        connections=list(resp.get("connections") or []),
+        timings=dict(resp.get("timings") or {}),
+        bail_info=_bail_info_of(resp),
+        skip_red_info=_dict_or_none(resp, "skip_red"),
+        allow_info=_dict_or_none(resp, "allow"),
+        scripts_dropped=_str_list(resp, "scripts_dropped"),
+    )
+
+
 def _project_include_subdirs(project_root: str) -> bool:
     """项目 `.gutconfig.json#include_subdirs`（GUT 缺省配置面
     `res://.gutconfig.json`，见 gut_config.gd:20/36）。
@@ -163,6 +205,16 @@ class WorkerLegResult:
     bail_info: dict | None = None
     skip_red_info: dict | None = None
     allow_info: dict | None = None
+    # SEE-1728 工作项 A：宿主预检剔除的脚本清单（gut run 常驻请求；
+    # mutation 腿恒空）——片记录与执行账对账源。
+    scripts_dropped: list[str] = field(default_factory=list)
+    # SEE-1728 工作项 B：无 resp 的腿（宿主未回写响应就退出 / 真等满上限）
+    # 的实际等待秒数——投影面 elapsed_s 如实取它（不再恒 0）。
+    wait_s: float | None = None
+    # §SPEC-010（工作项 G）：本腿合流日志的 error 级诊断（公用入口单源）；
+    # 消费方各自决定落点，判定不消费。gut run 走 ResidentSession._project
+    # 自己的取面，本字段零影响。
+    gut_diagnostics: "list[dict]" = field(default_factory=list)
 
 
 @dataclass
@@ -186,13 +238,19 @@ class WorkerSession:
 
     def __init__(self, slot_root: str, project_root: str, kind: str,
                  godot_bin: str | None = None, leg_timeout_s: int = 600,
-                 env_extra: dict | None = None):
+                 env_extra: dict | None = None,
+                 host_wait_resolver: "object | None" = None):
         self.slot_root = str(slot_root)
         self.project_root = project_root
         self.kind = kind
         self.godot_bin = godot_bin
         self.leg_timeout_s = leg_timeout_s
         self.env_extra = dict(env_extra or {})
+        # §SPEC-019（K-1/K-R11）：脚本清单面的等待上限推导器，由上层
+        # （mutation.worker_channel）组装注入——gutexec 不反向导入
+        # mutation（导入红线）；未注入（gut run 等非 mutation 会话）=
+        # 沿用 `resolve_host_wait_ms()` 缺省通道。签名 `(tests_glob) -> ms`。
+        self._host_wait_resolver = host_wait_resolver
         self.state = _SessionState()
         self.dead = False
         self.dead_reason = ""
@@ -346,11 +404,16 @@ class WorkerSession:
                 skip_red_tests: list[tuple[str, str]] | None = None,
                 allow_tests: list | None = None,
                 tests_recurse: bool | None = None,
-                ) -> WorkerLegResult:
+                drop_unloadable: bool = False) -> WorkerLegResult:
         """执行一条 R-C 腿；任何致命形态标记 self.dead 并如实返回。
 
         tests_scripts 在场（SEE-1606 §SPEC-P3 路线 A）= 脚本顺序执行 +
         新增失败早停；缺席 = 既有单次 add_directory/test_scripts 形态。
+
+        drop_unloadable（SEE-1728 工作项 A，gut run 常驻请求专用）：宿主
+        预检命中装载不了的脚本时剔出执行清单继续跑其余脚本（resp 带回
+        scripts_dropped）；缺省 False = mutation 腿的具名 fail-fast 拒片
+        语义不变。
 
         §SPEC-018：本条腿执行期间持真实仓根槽（含惰性 spawn 与 boot），
         空闲让出；释放前确保这条腿的引擎已停——超时路径与任何异常路径
@@ -376,7 +439,8 @@ class WorkerSession:
                 tests_scripts=tests_scripts,
                 baseline_failures=baseline_failures,
                 skip_red_tests=skip_red_tests, allow_tests=allow_tests,
-                tests_recurse=tests_recurse)
+                tests_recurse=tests_recurse,
+                drop_unloadable=drop_unloadable)
         except BaseException:
             # 放槽前先停引擎（启动失败/腿中异常等非常规路径——常规超时
             # 路径在 _run_leg_gated 内自停）。拆异常不得掩盖原始异常。
@@ -394,7 +458,8 @@ class WorkerSession:
                      baseline_failures: list[str] | None,
                      skip_red_tests: list[tuple[str, str]] | None,
                      allow_tests: list | None,
-                     tests_recurse: bool | None) -> Path:
+                     tests_recurse: bool | None,
+                     drop_unloadable: bool = False) -> Path:
         """组装并落盘单腿请求，返回会合响应路径（引擎侧只认固定名
         ``req.json``；单腿串行，无并发面）。"""
         work = Path(self.slot_root) / WORKER_DIRNAME
@@ -419,7 +484,13 @@ class WorkerSession:
             from .host_gd import resolve_bail_chunk, resolve_host_wait_ms
             req["bail_chunk"] = resolve_bail_chunk()
             # SEE-1615 §SPEC-HANG：宿主 chunk 等待上限（有界，默认 120s）
-            req["host_wait_ms"] = resolve_host_wait_ms()
+            # §SPEC-019（K-1/K-R11）：按选面推导等待上限（显式 > env > 推导
+            # > 缺省；样本不足沿用 120 秒缺省）。推导器由上层注入（K-R11：
+            # 原实现在本层引用未导入的名字，NameError 被宽泛 except 吞掉
+            # 后回落缺省且无报错——推导永远到不了）。
+            req["host_wait_ms"] = (self._host_wait_resolver(tests_glob)
+                                   if self._host_wait_resolver is not None
+                                   else resolve_host_wait_ms())
         # §SPEC-021：目录面上限与会话超时同源（--timeout / 自适应派生经
         # leg_timeout_s 下发，不新增旗标）；脚本清单面的 host_wait_ms 通道
         # 不动（宿主脚本面分支忽略本键）。
@@ -428,6 +499,10 @@ class WorkerSession:
         req["skip_red_tests"] = [list(p) for p in (skip_red_tests or [])]
         # SEE-1610 §SPEC-IMPL：test 级 allowlist（[script, name]/[script, "*"]）。
         req["allow_tests"] = [list(p) for p in (allow_tests or [])]
+        # SEE-1728 工作项 A：gut run 常驻请求的预检剔片键（宿主按键分流；
+        # mutation 腿不带键 → 具名 fail-fast 拒片语义不变）。
+        if drop_unloadable:
+            req["drop_unloadable"] = True
         req_name = f"req-{leg}-{uuid.uuid4().hex[:8]}.json"
         (work / req_name).write_text(json.dumps(req), encoding="utf-8")
         resp_path = work / "resp.json"
@@ -443,7 +518,8 @@ class WorkerSession:
                        baseline_failures: list[str] | None,
                        skip_red_tests: list[tuple[str, str]] | None,
                        allow_tests: list | None,
-                       tests_recurse: bool | None = None) -> WorkerLegResult:
+                       tests_recurse: bool | None = None,
+                       drop_unloadable: bool = False) -> WorkerLegResult:
         if not self.dead:
             self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
         if self.dead:
@@ -454,21 +530,54 @@ class WorkerSession:
             leg, target_res, mutant_sha256, closure, tests_glob,
             tests_scripts=tests_scripts, baseline_failures=baseline_failures,
             skip_red_tests=skip_red_tests, allow_tests=allow_tests,
-            tests_recurse=tests_recurse)
+            tests_recurse=tests_recurse,
+            drop_unloadable=drop_unloadable)
+        t_wait = _wc.time.monotonic()
         resp = self._await_resp(resp_path, leg)
+        wait_s = round(_wc.time.monotonic() - t_wait, 6)
         if resp is None:
+            if self._host_exit_without_resp(resp_path):
+                # SEE-1728 工作项 B（GQT-021）：宿主未回写响应就退出（预检
+                # quit(5)、会话致命等）——具名 run_error，不得投影成
+                # timeout；只有真等满上限的腿级超时才走下面的 timeout 分支。
+                rc = (self.state.proc.returncode
+                      if self.state.proc is not None else None)
+                self._mark_dead(f"leg {leg} host exited without response "
+                                f"(rc={rc}) — host_exit_no_response")
+                # §SPEC-018：引擎已不在但保险起见同序停一次再放槽。
+                self._stop_engine()
+                return WorkerLegResult(leg=leg, fatal=True,
+                                       fatal_reason=self.dead_reason,
+                                       wait_s=wait_s)
             self._mark_dead(f"leg {leg} response timeout after "
                             f"{self.leg_timeout_s}s (worker hang unrecoverable)")
             # §SPEC-018：超时腿的引擎仍挂着本腿——必须先停再放槽（与
             # close 同序），否则引擎在闸外继续跑。
             self._stop_engine()
             return WorkerLegResult(leg=leg, fatal=True, timeout=True,
-                                   fatal_reason=self.dead_reason)
+                                   fatal_reason=self.dead_reason,
+                                   wait_s=wait_s)
         result = self._interpret(leg, resp)
+        # §SPEC-010（工作项 G）：合流腿日志经公用入口取诊断（与 gut run
+        # 常驻片同源同形）；空日志零条目。
+        from . import diagnostics as _diag
+        segment = self._leg_log_segment(leg)
+        result.gut_diagnostics = _diag.gut_diagnostics(
+            "\n".join(segment[1:]) if segment else "", "",
+            merged_output=True)
         self.state.legs_run += 1
         if result.fatal:
             self._mark_dead(result.fatal_reason)
         return result
+
+    def _host_exit_without_resp(self, resp_path: Path) -> bool:
+        """SEE-1728 工作项 B：None 响应的形态分类——宿主进程已退出且会合
+        盘上仍无本腿响应 = 宿主未回写响应就退出（具名 run_error）；
+        否则 = 真等满 leg_timeout_s（腿级 timeout 语义不变）。``_await_resp``
+        是既有测试接缝（返回契约 dict | None 不得改动），故分类独立于此。"""
+        return (self.state.proc is not None
+                and self.state.proc.poll() is not None
+                and not resp_path.exists())
 
     def _await_resp(self, resp_path: Path, leg: int) -> dict | None:
         deadline = _wc.time.monotonic() + self.leg_timeout_s
@@ -495,31 +604,7 @@ class WorkerSession:
         return leg >= 0 and reload_rcs.get(self._target_res, 0) != 0
 
     def _interpret(self, leg: int, resp: dict) -> WorkerLegResult:
-        r = WorkerLegResult(
-            leg=leg,
-            hash_ok=bool(resp.get("hash_ok")),
-            reload={str(k): int(v) for k, v in
-                    (resp.get("reload") or {}).items()},
-            source_sha={str(k): str(v) for k, v in
-                        (resp.get("source_sha") or {}).items()},
-            autoload_in_closure=list(resp.get("autoload_in_closure") or []),
-            gut_ran=bool(resp.get("gut_ran")),
-            dir_capped=bool(resp.get("dir_capped")),
-            dir_wait_ms=(_int_or_none(resp.get("dir_wait_ms"))),
-            pass_count=int(resp.get("pass", 0)),
-            fail_count=int(resp.get("fail", 0)),
-            tests_ran=_int_or_none(resp.get("tests_ran")),
-            test_ran_count=_int_or_none(resp.get("test_ran_count")),
-            test_pass_count=_int_or_none(resp.get("test_pass_count")),
-            test_fail_count=_int_or_none(resp.get("test_fail_count")),
-            test_pending_count=_int_or_none(resp.get("test_pending_count")),
-            user_files=list(resp.get("user_files") or []),
-            connections=list(resp.get("connections") or []),
-            timings=dict(resp.get("timings") or {}),
-            bail_info=_bail_info_of(resp),
-            skip_red_info=_dict_or_none(resp, "skip_red"),
-            allow_info=_dict_or_none(resp, "allow"),
-        )
+        r = _leg_result_from_resp(leg, resp)
         r.target_compile_invalid = self._target_compile_invalid(leg, r.reload)
         r.failing_tests = self._leg_failing_names(leg)
         r.failing_scripts = self._leg_failing_scripts(leg)

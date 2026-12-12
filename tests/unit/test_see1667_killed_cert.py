@@ -18,7 +18,8 @@ from godot_qa_toolkit.mutation.reporting import _mutant_record, \
     _mutation_report
 from godot_qa_toolkit.mutation.runhelp import _rebuild_reused_records
 from godot_qa_toolkit.mutation.truth_lines import RuntimeOwnership
-from godot_qa_toolkit.mutation.identity import killer_certificate
+from godot_qa_toolkit.mutation.identity import (CERT_SCHEMA,
+                                                  killer_certificate)
 
 
 def _ownership_fixture(tmp_path):
@@ -45,7 +46,7 @@ def test_certificate_issued_for_real_map_identity(tmp_path):
     assert cert is not None
     assert cert[0]["test_name"] == "test_add"
     assert cert[0]["script_path"] == "res://tests/test_calc.gd"
-    assert cert[0]["script_sha1"] and cert[0]["deps_sha1"]
+    assert cert[0]["killer_sha1"] and cert[0]["deps_sha1"] and cert[0]["schema"] == CERT_SCHEMA  # SEE-1728 H 改钉（/4：DEF-4 组成变更）
 
 
 def test_owner_of_basename_identity_unchanged(tmp_path):

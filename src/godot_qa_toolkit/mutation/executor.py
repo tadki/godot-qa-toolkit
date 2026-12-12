@@ -24,7 +24,7 @@ from ..source_io import anchor_targets_to_project_root
 from . import cost_priors, shadow
 from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
-                        _valid_mutants)
+                        _valid_mutants, reused_nontermination_killed_ids)
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
@@ -244,6 +244,22 @@ def run_mutation_files(
     时挂 knobs——单文件 flat CLI 契约的信封键随 unwrap 丢失，单文件时
     投影进 summary（多文件语义归 run，逐文件不投影）。
     """
+    from .runner import _LAST_GUT_DIAGNOSTICS as _ld
+    _ld.clear()  # §SPEC-010：当次 run 的诊断累积面从零开始（跨 run 零泄漏）
+    # §SPEC-023：卡住登记表（冷热共用、落盘带锁、跨次运行保留）绑定本轮
+    # 项目根与运行号——并行分片在子进程里写同一张表。
+    import uuid as _uuid_hang
+    from . import hang_registry as _hang_registry
+    _hang_run_id = _uuid_hang.uuid4().hex
+    _hang_registry.configure(project_root, _hang_run_id)
+    # §SPEC-019（K-1）/§SPEC-024：进程内窗口每次 run 从零；样本表落盘、
+    # 跨进程与跨次运行共享——reset 之后装载本次项目根的落盘表。
+    from .host_wait import configure as _configure_hw
+    from .host_wait import reset_history as _reset_hw
+    _reset_hw()
+    # §SPEC-024：样本表落盘、跨进程与跨次运行共享——reset 之后装载本次
+    # 项目根的落盘表。
+    _configure_hw(project_root)
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）
@@ -351,6 +367,21 @@ def _project_single_file(envelope: dict, files: list[str],
     if envelope.get("stage_reconciliation"):
         results[0]["summary"]["stage_reconciliation"] = \
             envelope["stage_reconciliation"]
+    # §SPEC-010（工作项 G）：当次 run 的引擎诊断（冷腿/冷直驱/常驻腿累积，
+    # 跨腿同文本去重）投影进单文件 summary；判定不消费，无诊断零键增量。
+    from .runner import _LAST_GUT_DIAGNOSTICS
+    if _LAST_GUT_DIAGNOSTICS:
+        results[0]["summary"]["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+    # §SPEC-023(c)：本轮卡住登记表进报告（落盘表、跨进程同一张）。
+    from . import hang_registry as _hang_registry
+    _hrows = _hang_registry.rows_this_run()
+    if _hrows:
+        results[0]["summary"]["hang_events"] = _hrows
+    # §SPEC-019（K-1）：等待上限来源与样本数在报告里看得到。
+    from .host_wait import last_resolution as _last_hw
+    _hw = _last_hw()
+    if _hw:
+        results[0]["summary"]["host_wait"] = dict(_hw)
     summary = results[0].get("summary") or {}
     cost_priors.record(project_root, envelope.get("stage_timings") or {},
                        envelope.get("jobs") or 0,
@@ -562,6 +593,34 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
             return ret, tests_glob, selection_meta
     return None, tests_glob, selection_meta
 
+def _project_host_wait(results: list) -> None:
+    """§SPEC-019（K-1/K-R4/K-R20）：等待上限来源/样本数投影到**每个**
+    文件 summary（与串行同面；来源对同一 run 是全局一份，逐文件携带
+    同一读数）。"""
+    from .host_wait import last_resolution as _last_hw
+
+    _hw = _last_hw()
+    if _hw:
+        for r in results:
+            r.setdefault("summary", {})["host_wait"] = dict(_hw)
+
+
+def _merge_chunk_diagnostics(chunk_results: list) -> None:
+    """父层合并落点：子进程分片带回的诊断并入当次累积面（跨片同文本
+    去重）并剥离传输键；等待上限解析结果（§SPEC-019 K-R4）一并采纳，
+    使并行形态的 summary.host_wait 与串行同面。"""
+    from .runner import _LAST_GUT_DIAGNOSTICS
+    from .host_wait import adopt_resolution
+    hw_resolution = None
+    for _cr in chunk_results:
+        for _d in _cr.pop("_gut_diag_transfer", None) or []:
+            if _d not in _LAST_GUT_DIAGNOSTICS:
+                _LAST_GUT_DIAGNOSTICS.append(_d)
+        if hw_resolution is None:
+            hw_resolution = _cr.pop("_hw_transfer", None)
+    adopt_resolution(hw_resolution)
+
+
 def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             tests_glob, jobs, binary_kind,
                             mutation_warning, timeout_factor, mutate_all,
@@ -599,6 +658,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
         # pool_factory = 模块变量 `_worker_pool` seam（可被替身注入）
         with pool_factory(max_workers=jobs) as pool:
             chunk_results = list(pool.map(_chunk_worker, chunks))
+    # §SPEC-010（工作项 G-R2）：子进程分片的诊断随结果回传，父层合并去重
+    # 并剥离传输键（不进输出契约）；父进程自有腿已直接进累积面。
+    _merge_chunk_diagnostics(chunk_results)
     merged = _merge_results(chunks, chunk_results, jobs)
     results_merged = merged.pop("results")
     # P1 差分（SEE-1420）：父层单点注入 reused 记录与差分披露，并写
@@ -607,6 +669,10 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
     # settled（异常/零变异文件）按输入顺序并入 results——任何输入文件都留痕
     results = _order_results(files, results_merged, settled)
     _attach_chunk_selection(results, chunks)
+    # §SPEC-019（K-1/K-R4/K-R20）：并行形态的等待上限来源/样本数落到
+    # **每个文件**的 summary（与串行同面）——采纳子进程回传的解析结果
+    # 后统一投影；来源对同一 run 是全局一份，逐文件携带同一读数。
+    _project_host_wait(results)
     envelope = {**merged, "ok": all(r["ok"] for r in results),
                 "results": results, "prewarm": prewarm_info}
     # SEE-1416 §SPEC-1416-3：多文件信封顶层 summary.attention——跨文件
@@ -861,9 +927,12 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # SEE-1606 P2/P3：开关随每个分片穿透到 worker（单点盖章，避免各分片
     # 构造函数各写一遍）。SEE-1668 SEE-1660 原 #8：触发旗标名同批穿透
     # （显式传参，worker 不再依赖父进程模块全局）。
+    from . import hang_registry as _hang_reg
     for chunk in chunks:
         chunk["break_on_baseline_failure"] = break_on_baseline_failure
         chunk["baseline_break_trigger"] = baseline_break_trigger
+        # §SPEC-023(c)：分片子进程沿用父层的运行号写同一张卡住登记表。
+        chunk["hang_run_id"] = _hang_reg.run_id()
         chunk["kill_bail"] = kill_bail
     return chunks, settled, v2ctx
 
@@ -895,7 +964,9 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
 
 _VERDICT_SUMMARY_KEY = {"killed": "killed", "survived": "survived",
                         "timeout": "timeout", "run_error": "run_errors",
-                        "suspect": "suspect"}
+                        "suspect": "suspect",
+                        # §SPEC-020（K-3）：确认后的不终止条目计入独立档
+                        "timeout_pinned": "timeout_pinned"}
 
 def _inject_reused(r: dict, ctx: dict) -> None:
     """reused 条目 → 报告记录重建 + 计数并入（全签名已在 plan 阶段验证）。
@@ -909,6 +980,10 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             continue
         rec = _mutant_record(m, entry["verdict"],
                              entry.get("reason", ""), src=ctx["src"])
+        # §SPEC-023(f)：击杀来源随条目带回（v2 库存 `killed_by_nontermination`）
+        # ——复用条目在报告里分得出来源。
+        if entry.get("killed_by_nontermination"):
+            rec["killed_by_nontermination"] = True
         if entry.get("killed_by") is not None:
             rec["killed_by"] = entry["killed_by"]
         # §SPEC-609（SEE-1576 R-4）：failures[] 与常规路径 reporting 口径一致
@@ -918,13 +993,22 @@ def _inject_reused(r: dict, ctx: dict) -> None:
             r["failures"].append(rec)
         if rec["verdict"] == "killed":
             if rec.get("killed_by") is not None:
-                s.setdefault("killed_by_certificates", []).append(
-                    {"id": sid, "killed_by": rec["killed_by"]})
-            else:
+                row = {"id": sid, "killed_by": rec["killed_by"]}
+                if rec.get("killed_by_nontermination"):
+                    row["killed_by_nontermination"] = True
+                s.setdefault("killed_by_certificates", []).append(row)
+            elif not rec.get("killed_by_nontermination"):
+                # R2-返修 E：不终止击杀没有证书是设计如此 → 不算漏签。
                 s["killed_cert_omitted"] = s.get("killed_cert_omitted", 0) + 1
         if rec["verdict"] in _VERDICT_SUMMARY_KEY:
-            s[_VERDICT_SUMMARY_KEY[rec["verdict"]]] += 1
+            k = _VERDICT_SUMMARY_KEY[rec["verdict"]]
+            s[k] = s.get(k, 0) + 1
         s["mutants"] += 1
+    # §SPEC-023(f)：无证书的复用击杀条目里「变异体导致不终止」的来源可分辨
+    # （有证书的已随证书行携带来源）。
+    nt_ids = reused_nontermination_killed_ids(ctx["plan"].reused)
+    if nt_ids:
+        s["reused_nontermination_killed"] = nt_ids
     s["resumed"] = len(ctx["plan"].reused)
 
 def _inject_selection_block(s: dict, ctx: dict) -> None:

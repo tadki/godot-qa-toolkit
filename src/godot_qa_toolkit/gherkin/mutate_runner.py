@@ -46,6 +46,7 @@ import re
 import select
 import shutil
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -91,6 +92,52 @@ def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
     return m
 
 
+# §SPEC-010（工作项 G）：当次 mutate 的工况诊断（逐轮累积、跨轮同文本
+# 去重）；由 mutate() 投影进 summary 后清空，避免跨调用泄漏。
+_LAST_GUT_DIAGNOSTICS: "list[dict]" = []
+# §SPEC-010（工作项 G-R3）：worker 通道里被 verdict 读取跳过的 stdout 行
+# ——引擎输出就在这些行里，缓冲后过公用入口（drain 时合流单流提取）。
+_WORKER_DIAG_LINES: "list[str]" = []
+# SEE-1738 CR-M4：worker 引擎自己的 stderr 行（泵线程收的）单独记账——
+# 这些行在基点是继承终端直打的，改成 PIPE 后成功路径也要回声、失败出口
+# 要随异常回显（不得只留在诊断缓冲里被丢掉）。
+_WORKER_STDERR_LINES: "list[str]" = []
+# G-R11：stderr 泵线程引用——worker 关停后收场（join），最后一轮的
+# stderr 行在 drain 前一定已进缓冲，不丢尾巴。
+_WORKER_DIAG_THREAD = None
+
+_WORKER_STDERR_TAIL_LINES = 20
+_WORKER_STDERR_TAIL_CHARS = 2000
+
+
+def _worker_stderr_tail() -> str:
+    """失败出口回显用的有界 stderr 尾部（CR-M4：worker 启动即死/通道
+    失败时，引擎的 Parse Error 等原话随异常出去，不得被吞）。"""
+    if not _WORKER_STDERR_LINES:
+        return ""
+    tail = "\n".join(_WORKER_STDERR_LINES[-_WORKER_STDERR_TAIL_LINES:])
+    if len(tail) > _WORKER_STDERR_TAIL_CHARS:
+        tail = "…" + tail[-_WORKER_STDERR_TAIL_CHARS:]
+    return tail
+
+
+def _drain_worker_diagnostics() -> None:
+    """把 worker 通道缓冲的引擎行过公用入口并入当次累积面（跨轮同文本
+    去重）；无缓冲行零操作。worker 引擎的 stderr 行原样回声到本进程
+    stderr（基点是继承终端直打——PIPE 化后成功路径不得丢可见性）。"""
+    if not _WORKER_DIAG_LINES:
+        return
+    from ..gutexec import diagnostics as _diag
+    for d in _diag.gut_diagnostics("\n".join(_WORKER_DIAG_LINES), "",
+                                   merged_output=True):
+        if d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(d)
+    _WORKER_DIAG_LINES.clear()
+    for ln in _WORKER_STDERR_LINES:
+        print(ln, file=sys.stderr)
+    _WORKER_STDERR_LINES.clear()
+
+
 def _run_gut(root: Path, timeout_s: int, feature_key: str,
              env_extra: "dict[str, str] | None" = None
              ) -> tuple[int, str]:
@@ -123,6 +170,14 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
     # 真因先行，不得报成 key selection not honored。非精确形态保持既有
     # 管道：交 `_mutant_round_error` 落 per-mutant run_error 面（钉
     # test_mutant_round_launch_failure_sentinel 的会计语义）。
+    # §SPEC-010（工作项 G）：引擎输出在手先取诊断（判定不消费；跨轮同文本
+    # 去重由投影面完成）。
+    from ..gutexec import diagnostics as _diag
+    global _LAST_GUT_DIAGNOSTICS
+    for _d in _diag.gut_diagnostics(getattr(r, "stdout", "") or "",
+                                    getattr(r, "stderr", "") or ""):
+        if _d not in _LAST_GUT_DIAGNOSTICS:
+            _LAST_GUT_DIAGNOSTICS.append(_d)
     output = (r.stdout or "") + "\n" + (r.stderr or "")
     if precise and _looks_like_godot_launch_failure(output):
         raise GherkinRunError(
@@ -163,6 +218,14 @@ def _mutant_round_error(mutant: Mutant, output: str) -> str | None:
     return None
 
 
+def _land_mutate_diagnostics(summary: dict) -> None:
+    """§SPEC-010（G-R4）：mutate summary 的落键段——有诊断才落、落后清空
+    累积面（无诊断零键增量）；本函数是 run_mutate 的落点。"""
+    if _LAST_GUT_DIAGNOSTICS:
+        summary["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+        _LAST_GUT_DIAGNOSTICS.clear()
+
+
 def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 120,
                use_worker: bool = False) -> dict:
     """全量契约变异闭环。返回统一 JSON 契约（ok=false 即打回）。
@@ -179,6 +242,11 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
     # SEE-1665 §SPEC-005：启动清扫——上次被杀进程的 mutate scratch
     # （pid 已死）回收后再进业务面。
     _sweep_stale_mutate_scratch(root)
+    # §SPEC-010（工作项 G-R6）：当次 run 从零累积——异常中止的上一 run
+    # 不得把工况诊断带进本次输出。
+    _LAST_GUT_DIAGNOSTICS.clear()
+    _WORKER_DIAG_LINES.clear()
+    _WORKER_STDERR_LINES.clear()
     # SEE-1624 §SPEC-003/016 次序：重放（含纯解析握手）先行——域错误不
     # 被缺 Godot 的环境错误抢占；validator 拉起随后、业务变异轮之前。
     manifest = replay_check(project_root, feature_key)
@@ -300,6 +368,27 @@ def _spawn_worker(root: Path) -> tuple[subprocess.Popen, Path]:
             [godot_command(), "--headless", "--path", str(root),
              "-s", worker_res],
             cwd=str(root), env=env)
+        # §SPEC-010（工作项 G-R7）：worker stderr 已接 PIPE（引擎 Parse
+        # Error 走 stderr）——后台线程逐行并入诊断缓冲，随 verdict 读取
+        # 的 drain 过公用入口；EOF（进程退出）即线程自然结束。
+        import threading as _threading
+
+        def _pump_stderr():
+            # 真实通道 stderr 恒为 PIPE 文本流；fake 双形态（Popen/fake）
+            # 的 stderr 可为 None/关闭流——读失败按「本进程无 stderr 可读」
+            # 收场（诊断是披露面非判定面，不静默吞判定相关错误）。
+            try:
+                for raw in proc.stderr:
+                    line = raw.rstrip("\n")
+                    _WORKER_DIAG_LINES.append(line)
+                    _WORKER_STDERR_LINES.append(line)
+            except (OSError, ValueError, TypeError, AttributeError):
+                return
+
+        global _WORKER_DIAG_THREAD
+        _WORKER_DIAG_THREAD = _threading.Thread(target=_pump_stderr,
+                                                daemon=True)
+        _WORKER_DIAG_THREAD.start()
     except BaseException as e:
         # 任意失败（OSError / BinaryConfigError 等）→ 零残留
         try:
@@ -323,6 +412,9 @@ def _exchange_verdict_line(proc, request: str,  # noqa: ANN001 — Popen/fake �
     proc.stdin.flush()
     line = _readline_with_timeout(proc, timeout_s)
     while line and not line.lstrip().startswith("{"):
+        # §SPEC-010（工作项 G-R3）：跳过的非 verdict 行是引擎输出——缓冲
+        # 后由 _drain_worker_diagnostics 过公用入口，不丢弃。
+        _WORKER_DIAG_LINES.append(line.rstrip("\n"))
         line = _readline_with_timeout(proc, timeout_s)
     return line
 
@@ -362,9 +454,12 @@ def _worker_exempt_baseline(root: Path, ir: dict, exempt: list[dict],
         verdict = json.loads(line)
     except (_WorkerDead, OSError, ValueError) as e:
         # 通道级失败 = 执行链不可信，与 batch 哨兵同档：raise（caller
-        # 错误面，不产 verdict 契约）。
+        # 错误面，不产 verdict 契约）。CR-M4：引擎 stderr 尾部随出口回显
+        # （worker 启动即死时用户能看到 Parse Error 原话，不只一句 exited）。
+        tail = _worker_stderr_tail()
         raise GherkinRunError(
-            f"exempt baseline worker channel failed: {e}") from e
+            f"exempt baseline worker channel failed: {e}"
+            + (f"; worker stderr:\n{tail}" if tail else "")) from e
     finally:
         _shutdown_worker(proc)
         shutil.rmtree(scratch, ignore_errors=True)
@@ -558,6 +653,9 @@ def _aggregate_verdicts(manifest: dict, mutants: list[Mutant],
     }
     if key_selection is not None and key_selection.get("mode") == "precise":
         summary["key_selection"] = key_selection
+    # §SPEC-010：mutate 轮的引擎诊断（多轮同文本去重；无诊断零键增量）。
+    _drain_worker_diagnostics()
+    _land_mutate_diagnostics(summary)
     return {
         "tool": "gherkin",
         "ok": ok,
@@ -645,9 +743,13 @@ def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
                 ir_file.unlink(missing_ok=True)
     except _WorkerDead as e:
         # 通道级失败：已判定轮保留，未判定轮全部记 run_error。
+        # CR-M4：引擎 stderr 尾部随 run_error 原话出去（不吞）。
+        tail = _worker_stderr_tail()
+        msg = f"worker channel failed: {e}" + (
+            f"\nworker stderr:\n{tail}" if tail else "")
         while len(verdicts) < len(mutants):
             m = mutants[len(verdicts)]
-            verdicts.append((m, "run_error", f"worker channel failed: {e}"))
+            verdicts.append((m, "run_error", msg))
     finally:
         _shutdown_worker(proc)
         shutil.rmtree(scratch, ignore_errors=True)
@@ -758,3 +860,10 @@ def _shutdown_worker(proc) -> None:  # noqa: ANN001
         _kill_process_group(proc)
     except AttributeError:
         pass  # 测试假进程无 wait/kill 面
+    # §SPEC-010（工作项 G-R11）：泵线程收场——进程已退（stdin 关闭 →
+    # stderr EOF），join 后最后一轮的 stderr 行必然已进缓冲，drain 不丢
+    # 尾巴；线程不可等（假形态）时按既有缓冲内容收场。
+    thread = globals().get("_WORKER_DIAG_THREAD")
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=5)
+    globals()["_WORKER_DIAG_THREAD"] = None

@@ -48,6 +48,7 @@ from .gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
                       Selection, SlotProvisionError, Workspace,
                       WorkspaceMismatchError, create_slot, open_session,
                       run_legs)
+from .gutexec import diagnostics as _diag
 from .gutexec.engine import detect_binary_kind, slot_capacity
 from .gutexec.face import collect_test_scripts, gutconfig_face
 
@@ -66,6 +67,24 @@ _STATUS_REASONS = {
     # 内存上限已按 Owner 2026-12-09 09:05 裁决撤除
     "gate_wait_timeout": "gate_wait_timeout",
 }
+
+# SEE-1728 R-4（§SPEC-004）：run_error 形态下从腿 evidence 的 fatal_reason
+# 提升到输出面（shards[].reason 与 failures[].reason）的具名词表——命中即
+# 取代泛化 run_error，其余形态保持泛化词。
+_RUN_ERROR_NAMED_TOKENS = ("host_exit_no_response",)
+
+
+def _named_fatal_reason(result) -> "str | None":
+    """§SPEC-004（R-4）：run_error 片的具名原因提升——evidence 的
+    fatal_reason 命中具名词表时返回该词（输出里读得到），否则 None。"""
+    if getattr(result, "status", None) != "run_error":
+        return None
+    fatal_reason = ((getattr(result, "evidence", None) or {})
+                    .get("fatal_reason") or "")
+    for token in _RUN_ERROR_NAMED_TOKENS:
+        if token in fatal_reason:
+            return token
+    return None
 
 
 # 中断收尾（SIGINT / SIGTERM，§SPEC-004 ⑤）：登记在跑的常驻会话——信号
@@ -342,6 +361,14 @@ def _run_resident_shard(index: int, shard: dict, root: Path, kind: str,
     return result, "resident", extras
 
 
+def _shard_record_fully_dropped(record: dict) -> bool:
+    """§SPEC-003「等价情形」：预检把该片全部脚本剔除 = 这些脚本从不在选面
+    里——本片不参与 ``ok`` 与 ``failures``（整次运行零测试才 fail-close）。
+    只认稳健形态：剔除清单非空且覆盖该片全部脚本。"""
+    dropped = record.get("scripts_dropped") or []
+    return bool(dropped) and len(dropped) == len(record.get("scripts") or [])
+
+
 def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                timeout: int, face: str, entry_res: list[str],
                cold: bool) -> tuple:
@@ -360,7 +387,8 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
             "scripts": list(shard["scripts"]),
             "channel": ch,
             "status": result.status,
-            "reason": _STATUS_REASONS.get(result.status, "run_error"),
+            "reason": (_named_fatal_reason(result)
+                       or _STATUS_REASONS.get(result.status, "run_error")),
             "tests_ran": result.tests_ran,
             "pass_count": result.pass_count,
             "fail_count": result.fail_count,
@@ -374,14 +402,20 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                 ((result.evidence or {}).get("test_counts") or {})
                 .get("pending")),
         }
-        _attach_gut_diagnostics(record, result, channel=ch)
+        # SEE-1728 工作项 A：预检剔除清单只在有剔除时披露（全绿零键增量）。
+        dropped = list((result.evidence or {}).get("scripts_dropped") or [])
+        if dropped:
+            record["scripts_dropped"] = dropped
+        _land_shard_diagnostics(record, result, ch)
         record.update(extras)
         spawn = {"shard": index, "channel": ch,
                  "kind": "process" if ch == "cold" else "session",
                  "elapsed_s": result.elapsed_s}
         if ch == "resident":
             spawn["boot_s"] = extras.get("boot_s", 0.0)
-        return record, spawn, _shard_failures(index, result)
+        failures = ([] if _shard_record_fully_dropped(record)
+                    else _shard_failures(index, result))
+        return record, spawn, failures
     except Exception as exc:  # noqa: BLE001 — 具名分类出口（零 traceback）
         code = _classify_failure(exc)
         record = {"shard": index, "scripts": list(shard["scripts"]),
@@ -394,22 +428,14 @@ def _run_shard(index: int, shard: dict, *, root: Path, kind: str,
                                 "detail": str(exc)}]
 
 
-def _attach_gut_diagnostics(record: dict, result, channel: str = "cold"
-                            ) -> None:
-    """§SPEC-027（Owner 终裁只传 error 级）：诊断原样透传——GUT 自己的
-    ``[ERROR]:`` 行 source=GUT，Godot 引擎 error 行 source=godot，级别
-    恒 error；``[WARNING]``/``[INFO]`` 低于 error 不传；gqt 不改级别。
-    常驻通道（``channel="resident"``）的腿日志是合流面（stderr 恒空），
-    引擎 error 块从 stdout 提取，条目集合与冷通道形态一致。``ok`` 与
-    退出码跟 GUT 走（装载失败 GUT 9.6 冷通道不中断、rc=0，故不变）。
-    壳侧失败（分片/槽位/拉起/超时/聚合）不进此处，由 failures[] 的 gqt
-    具名 reason 承载，两类可区分。无诊断零键增量。"""
-    from .gutexec.parse import extract_gut_diagnostics
-
-    diags = extract_gut_diagnostics(
+def _land_shard_diagnostics(record: dict, result, channel: str) -> None:
+    """§SPEC-009（工作项 G）：片记录的诊断落点（gutrun 适配器已并入——
+    本 helper 只做落点与零键增量，解析与通道形态全在 gutexec 公用入口）。
+    通道形态 = 冷通道分离两路 / 常驻合流腿日志。"""
+    diags = _diag.gut_diagnostics(
         getattr(result, "stdout", "") or "",
         getattr(result, "stderr", "") or "",
-        engine_blocks_from_stdout=(channel == "resident"))
+        merged_output=(channel == "resident"))
     if diags:
         record["gut_diagnostics"] = diags
 
@@ -463,10 +489,12 @@ def _failed_shard_entries(index: int, result) -> list[dict]:
 
 def _failure_detail_entry(index: int, result) -> list[dict]:
     """非 passed / failed 片（timeout / launch_error / not_run / run_error）
-    → 带片号 + 原因码的条目；尾部 detail 截 400 字。"""
+    → 带片号 + 原因码的条目；尾部 detail 截 400 字。run_error 片的具名
+    原因（§SPEC-004 / R-4）与 shards[].reason 同源提升。"""
     detail = (result.tail or "").strip()[-400:]
     entry = {"shard": index,
-             "reason": _STATUS_REASONS.get(result.status, "run_error")}
+             "reason": (_named_fatal_reason(result)
+                        or _STATUS_REASONS.get(result.status, "run_error"))}
     if detail:
         entry["detail"] = detail
     return [entry]
@@ -644,7 +672,16 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     if isinstance(executed, int):
         return executed
     records, spawns, failures = executed
-    ok = all(r["status"] == "passed" for r in records)
+    # SEE-1728 工作项 A「等价情形」：全剔片（预检把该片脚本全部剔出）不参与
+    # ok 判定；整次运行一个测试都没跑（无有效片）才是 not_run fail-close。
+    active = [r for r in records if not _shard_record_fully_dropped(r)]
+    ok = bool(active) and all(r["status"] == "passed" for r in active)
+    if not active:
+        # SEE-1728 R-3：整次运行零测试（所有片被剔空）→ ok=false 时
+        # failures[] 逐片给 not_run 条目，读输出的人看得到原因（与冷通道
+        # 同形态 no_tests_ran）；部分片被剔、其余通过时仍为 []。
+        failures = [{"shard": r["shard"], "reason": "no_tests_ran"}
+                    for r in records]
     summary = _run_summary(args, face, entries, face_cfg, shards, records,
                            spawns)
     return _emit({"tool": TOOL, "ok": ok, "summary": summary,

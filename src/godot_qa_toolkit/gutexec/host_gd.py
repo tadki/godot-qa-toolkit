@@ -45,7 +45,20 @@ ENV_BAIL_CHUNK = "GQT_MUTATION_BAIL_CHUNK"
 ENV_HOST_WAIT = "GQT_MUTATION_HOST_WAIT_MS"
 DEFAULT_HOST_WAIT_MS = 120000
 SCRIPTS_FAIL_MARKER = "GQT_DIRECT_SCRIPTS_FAIL"
+# §SPEC-019（K-1）：直驱宿主的本组 GUT 实际耗时单行 marker。
+TIMING_MARKER = "GQT_GUTTIMING"
 HOST_HUNG_MARKER = "GQT_HOST_HUNG"
+
+
+def host_wait_env_ms() -> "int | None":
+    """§SPEC-019（K-R11）：环境变量原始值——未设/非法 → None（调用方可
+    与缺省 120000 区分，让按选面推导有机会生效）；显式参数仍优先。"""
+    raw = os.environ.get(ENV_HOST_WAIT, "").strip()
+    try:
+        v = int(raw)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def resolve_host_wait_ms(flag: int | None = None) -> int:
@@ -132,6 +145,7 @@ func _gqt_chunk_fail_names(gut: Node, from_i: int, to_i: int) -> Array:
 func _gqt_run_scripts_sequential(gut: Node, scripts: Array,
 		baseline_failures: Array, per_script_timeout_ms: int,
 		chunk: int) -> Dictionary:
+	var _gut_ms_started := Time.get_ticks_msec()
 	var out := {"scripts_run": 0, "scripts_total": scripts.size(),
 		"bail": false, "bail_at": -1, "bail_new_failure": "",
 		"pass": 0, "fail": 0, "hung": false}
@@ -181,6 +195,7 @@ func _gqt_run_scripts_sequential(gut: Node, scripts: Array,
 				+ str(out["scripts_total"]) + " new_fail=" + new_failure)
 			break
 		start = stop
+	out["gut_ms"] = Time.get_ticks_msec() - _gut_ms_started
 	print("@SCRIPTS@=" + str(out["scripts_run"])
 		+ "/" + str(out["scripts_total"]) + " bail=" + str(out["bail"]))
 	return out
@@ -291,7 +306,7 @@ func _gqt_allow_tests(gut: Node, allow: Array,
 		+ str(out["matched_pairs"]) + " overlap_red="
 		+ str(out["overlap_red"]))
 	return out
-""".replace("@BAIL@", BAIL_MARKER).replace("@SCRIPTS@", DIRECT_SCRIPTS_MARKER).replace("@SKIPRED@", SKIP_RED_MARKER).replace("@TESTFACE@", TEST_FACE_MARKER).replace("@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER).replace("@HUNG@", HOST_HUNG_MARKER)
+""".replace("@BAIL@", BAIL_MARKER).replace("@SCRIPTS@", DIRECT_SCRIPTS_MARKER).replace("@SKIPRED@", SKIP_RED_MARKER).replace("@TESTFACE@", TEST_FACE_MARKER).replace("@SCRIPTSFAIL@", SCRIPTS_FAIL_MARKER).replace("@HUNG@", HOST_HUNG_MARKER).replace("@GUTTIMING@", TIMING_MARKER)
 
 
 # ---- 引擎侧常驻宿主（原 mutation/worker_session.py；R-C 硬序逐腿执行 +
@@ -385,46 +400,77 @@ func _run_leg(req: Dictionary) -> void:
 		var GutUtils = load("res://addons/gut/utils.gd")
 		var GutErrorTracker = load("res://addons/gut/error_tracker.gd")
 		GutErrorTracker.register_logger(GutUtils.get_error_tracker())
+		# SEE-1738 CR-H2：报错跟踪器是进程级单例、GUT 从不清空——常驻宿主
+		# 一个进程跑多条腿，不清空时本腿的测试会被前面腿的报错判失败
+		# （GUT 自己的 should_test_fail_from_errors），失败名差集因此假击杀。
+		# 腿起点清空：GUT 判定只看本腿产生的报错；腿内跨 chunk 仍累积（同
+		# 腿语义，同一测试在腿内只跑一次）。
+		GutUtils.get_error_tracker().errors.clear()
 		gut._ignore_pause_before_teardown = true
 		var scripts: Array = req.get("tests_scripts", [])
-		# SEE-1615 §SPEC-HANG：清单不可加载 → 具名 fail-fast（会话致命，
-		# 后续冷腿同源 fail-fast → 统一具名 run_error）
-		var bad_script: String = _gqt_verify_scripts(scripts)
-		if bad_script != "":
-			print("@SCRIPTSFAIL@ path=" + bad_script)
-			quit(5)
-			return
+		# SEE-1728 工作项 A：gut run 常驻请求（req.drop_unloadable）预检命中
+		# 时把装载不了的脚本剔出执行清单（resp.scripts_dropped 回传），其余
+		# 照常执行——与冷通道 GUT 自跳坏脚本同口径。剔出 ≠ 放行进 GUT 收集
+		# （挂起守卫保留：load() 非 null 但 can_instantiate()==false 的包装
+		# 脚本仍拦在收集期之前，SEE-1615 §SPEC-HANG 形态不回退）。mutation
+		# 腿（键缺省 false）保持具名 fail-fast 拒片语义不变。
+		var kept_scripts: Array = []
+		var drop_mode := bool(req.get("drop_unloadable", false))
+		var dropped_scripts: Array = []
+		if drop_mode:
+			for s in scripts:
+				var probe = load(String(s))
+				if probe == null or not probe.can_instantiate():
+					dropped_scripts.append(String(s))
+				else:
+					kept_scripts.append(String(s))
+			resp["scripts_dropped"] = dropped_scripts
+		else:
+			# SEE-1615 §SPEC-HANG：清单不可加载 → 具名 fail-fast（会话致命，
+			# 后续冷腿同源 fail-fast → 统一具名 run_error）
+			var bad_script: String = _gqt_verify_scripts(scripts)
+			if bad_script != "":
+				print("@SCRIPTSFAIL@ path=" + bad_script)
+				quit(5)
+				return
+			kept_scripts = scripts
 		var baseline_names: Array = req.get("baseline_failures", [])
 		var skip_tests: Array = req.get("skip_red_tests", [])
-		for s2 in scripts:
+		for s2 in kept_scripts:
 			# D1 根因修复：顺序分支此前从未 add_script——collector 为空，
 			# _test_the_scripts 越界中断且 end_run 永不发射 → 腿挂死。
 			gut.add_script(String(s2))
 		if scripts.size() > 0:
-			# SEE-1606 §SPEC-P3 路线 A：脚本顺序执行 + 新增失败早停
-			#（同一 Gut 实例，语义与一次跑全部一致，仅在 chunk 间插检查）。
-			var skip_out: Dictionary = await _gqt_skip_red_tests(
-				gut, skip_tests)
-			resp["skip_red"] = skip_out
-			# SEE-1610 §SPEC-IMPL：test 级 allowlist（skip_red 后、执行前）。
-			var allow_out: Dictionary = await _gqt_allow_tests(
-				gut, req.get("allow_tests", []),
-				req.get("skip_red_tests", []))
-			resp["allow"] = allow_out
-			var seq: Dictionary = await _gqt_run_scripts_sequential(
-				gut, scripts, baseline_names,
-				int(req.get("host_wait_ms", 120000)),
-				int(req.get("bail_chunk", 32)))
-			resp["gut_ran"] = not bool(seq["hung"])
-			resp["pass"] = int(seq["pass"])
-			resp["fail"] = int(seq["fail"])
-			# SEE-1623 H1：实际执行的测试数随腿回传——0 = 选面收集为空，
-			# 判定面按无运行流 fail-close（不得假 survived）。
-			resp["tests_ran"] = int(seq.get("pass", 0)) + int(seq.get("fail", 0))
-			resp["bail"] = {"scripts_run": int(seq["scripts_run"]),
-				"scripts_total": int(seq["scripts_total"]),
-				"bail": bool(seq["bail"]), "bail_at": int(seq["bail_at"]),
-				"new_failure": String(seq["bail_new_failure"])}
+			if kept_scripts.size() > 0:
+				# SEE-1606 §SPEC-P3 路线 A：脚本顺序执行 + 新增失败早停
+				#（同一 Gut 实例，语义与一次跑全部一致，仅在 chunk 间插检查）。
+				var skip_out: Dictionary = await _gqt_skip_red_tests(
+					gut, skip_tests)
+				resp["skip_red"] = skip_out
+				# SEE-1610 §SPEC-IMPL：test 级 allowlist（skip_red 后、执行前）。
+				var allow_out: Dictionary = await _gqt_allow_tests(
+					gut, req.get("allow_tests", []),
+					req.get("skip_red_tests", []))
+				resp["allow"] = allow_out
+				var seq: Dictionary = await _gqt_run_scripts_sequential(
+					gut, kept_scripts, baseline_names,
+					int(req.get("host_wait_ms", 120000)),
+					int(req.get("bail_chunk", 32)))
+				resp["gut_ran"] = not bool(seq["hung"])
+				resp["pass"] = int(seq["pass"])
+				resp["fail"] = int(seq["fail"])
+				# SEE-1623 H1：实际执行的测试数随腿回传——0 = 选面收集为空，
+				# 判定面按无运行流 fail-close（不得假 survived）。
+				resp["tests_ran"] = int(seq.get("pass", 0)) + int(seq.get("fail", 0))
+				resp["bail"] = {"scripts_run": int(seq["scripts_run"]),
+					"scripts_total": int(seq["scripts_total"]),
+					"bail": bool(seq["bail"]), "bail_at": int(seq["bail_at"]),
+					"new_failure": String(seq["bail_new_failure"])}
+			else:
+				# SEE-1728 工作项 A「等价情形」：执行清单剔空 = 这些脚本
+				# 从不在选面里——不进 GUT（零测试，冷通道同形态 fail-close）
+				resp["gut_ran"] = false
+				resp["tests_ran"] = 0
 		else:
 			_add_tests(gut, String(req.get("tests_glob", "res://tests/")),
 				bool(req.get("tests_recurse", false)))

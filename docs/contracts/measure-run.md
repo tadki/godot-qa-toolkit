@@ -82,3 +82,7 @@
 `--features` 的 recipe feature keys 与调用方输入（含 `a+b` 组合的子 key）统一经 `normalize_feature_key`：非 `[A-Za-z0-9_]` 字符折叠为 `_`，与 compile/group/reconcile/fallback 同口径。因此 recipe 键为 `my_demo` 时，`--features my-demo` 与 `my_demo` 均可解析；归一后仍未知的 key 以 `MeasurementError("unknown gherkin features: [...]")` 具名拒绝，不退化为 FileNotFoundError 或静默跳过。
 
 **`--out` 写失败**：`--out` 既是最终报告，也是执行期间的进度文件（每完成一个 feature 写一次）与两腿日志的落点（`<out>.<key>.baseline.log` / `<out>.<key>.instrumented.log`）。任一写不出去都是 exit 1、stdout 恰好一个 `ok=false` JSON、stderr 无 traceback，文案带目标路径与原因：进度 → `diagnostic progress write failed: <路径>: <原因>`；基线腿日志 → `diagnostic baseline log write failed: <路径>: <原因>`；插桩腿日志 → `diagnostic instrumented log write failed: <路径>: <原因>`；最终报告 → `diagnostic report write failed: <路径>: <原因>`。进度与腿日志在域层转 `MeasurementError`，信封为 `summary.error` = `failures[0].reason`，不带 `measurement_error` 键。私有套件目录建不出同样具名（见 [gherkin.md](gherkin.md)），在逐 feature 的 `attribution` 里以 `suite_error: …` 披露。
+
+## 8. `gut_diagnostics`（诊断透传）
+
+`gqt measure run`（跑 GUT 的路径：GUT 臂与建图/续新腿）在报告顶层落 `gut_diagnostics[]`，条目 `{source, level: "error", text, script?}`（与 `gut run` 同形；解析与通道适配是 `gutexec/diagnostics.gut_diagnostics` 单源）。坏脚本在场时点名（Parse Error + 脚本路径）；无诊断时键缺席（零键增量）；不改变 `ok`、退出码与任何 verdict。`measure coverage` 与 `measure risk` 是映射投影、零 GUT，不落此键。

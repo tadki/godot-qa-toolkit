@@ -34,6 +34,16 @@ D5_TIMEOUT_PINNED_N = 2
 D5_POISON_MIN_COUNT = 5
 D5_POISON_RATIO = 0.5
 
+
+def is_poison_window(hung_count: int, total: int) -> bool:
+    """§SPEC-019(c)：D5 毒窗口的判据——挂起不少于 5 个且占比不少于一半
+    （含恰好一半，如 10 条挂 5 条）。§SPEC-023(d)：K 侧「同批卡住多就算
+    机器问题」的保护已移除，冷腿循环不再按卡住数量改判；本判据只服务
+    D5 的挂起 streak（HR-1 定的同源口径）。"""
+    return (hung_count >= D5_POISON_MIN_COUNT and total > 0
+            and hung_count / total >= D5_POISON_RATIO)
+
+
 FULL_SIGNATURE_KEYS = ("line", "column", "kind", "original", "mutated")
 
 
@@ -45,6 +55,9 @@ class DiffPlan:
     header_changed: bool = False
     diff_active: bool = False                      # 旧 manifest 在场 ∧ 未 --mutate-all
     mutate_all: bool = False                       # --mutate-all 退路标记（披露口径 O3 对齐）
+    # §SPEC-020（K-3）：单点寻址（--mutation/--lines）强制重跑——确认后的
+    # 不终止条目也不在此面复用。
+    forced_addressing: bool = False
 
 
 def signature_matches(entry: dict, mutant) -> bool:
@@ -53,7 +66,7 @@ def signature_matches(entry: dict, mutant) -> bool:
 
 def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
               mutants: list, entries: dict, mutate_all: bool = False,
-              cert_validator=None) -> DiffPlan:
+              cert_validator=None, addressed: bool = False) -> DiffPlan:
     """D4 矩阵：逐位点判 skip/retry。mutants 须已标 stable_id/scope_id。
 
     cert_validator（SEE-1550 §SPEC-007）：killed 条目的 killed_by 证书校验
@@ -64,6 +77,7 @@ def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
     if mutate_all or old_manifest is None:
         return _fresh_plan(mutants, mutate_all)
     plan = DiffPlan(diff_active=True)
+    plan.forced_addressing = bool(addressed)
     plan.header_changed = old_manifest.get("header_hash") != header_hash
     old_scopes = old_manifest.get("scopes") or {}
     for m in mutants:
@@ -118,6 +132,15 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
                          cert_validator) -> None:
     sid = m.stable_id
     verdict = prior.get("verdict")
+    # §SPEC-023(f)：判为「变异体导致不终止」的击杀条目直接进复用集合——
+    # 下一轮不重跑（重跑只会再卡一次、白付等待；该位点的重跑无增益）。
+    # 无证书不再阻复用（它没有断言击杀证书可言）；选面/被测范围变化的
+    # 漂移在上面的 scope/signature 门已先行重跑。
+    if verdict == "killed" and prior.get("killed_by_nontermination") \
+            and not plan.forced_addressing:
+        plan.reused[sid] = prior
+        plan.triggers[sid] = "reused:nontermination_killed"
+        return
     # §SPEC-027/D7（R4）：无跳过原语车道升级的 survived（失败 ⊆ 基线红，
     # pre_existing_only 标记）与旧 suspect 同信息量——差分复用（重跑无
     # 增益）；普通 survived 仍重跑（RETRY 语义不变）。
@@ -131,6 +154,15 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
                 return
         plan.reused[sid] = prior
         plan.triggers[sid] = f"reused:{verdict}"
+        return
+    # §SPEC-020（K-3）：**确认后的**不终止条目（timeout_pinned 且带
+    # pinned_confirmed）进复用集合——不再每轮重跑、不白付等待；选面/被测
+    # 范围变化的漂移在上面的 scope/signature 门已先行重跑。未确认的
+    # timeout_pinned（D5 跨轮 streak 口径）与 timeout 仍每轮重跑。
+    if verdict == "timeout_pinned" and prior.get("pinned_confirmed") \
+            and not plan.forced_addressing:
+        plan.reused[sid] = prior
+        plan.triggers[sid] = "reused:timeout_pinned_confirmed"
         return
     if verdict in RETRY_VERDICTS:
         plan.executed.append(m)
@@ -222,8 +254,16 @@ def make_entry(m, record: dict, verdict: str, streak: int,
         "timeout_streak": streak,
         "executed_at": now,
     }
+    # §SPEC-020（K-3）：同轮复核确认的不终止标记随条目存取（差分复用门
+    # 只对**确认后的**不终止生效）。
+    if record.get("pinned_confirmed"):
+        entry["pinned_confirmed"] = True
     if record.get("killed_by") is not None:
         entry["killed_by"] = record["killed_by"]
+    # §SPEC-023(f)：判为「变异体导致不终止」的击杀来源随条目存取——复用
+    # 轮的报告分得出来源。
+    if record.get("killed_by_nontermination"):
+        entry["killed_by_nontermination"] = True
     # SEE-1610 D2：test_face 随条目落盘（killed 场景机器面）。
     if record.get("test_face") is not None:
         entry["test_face"] = record["test_face"]
@@ -253,8 +293,7 @@ def apply_timeout_streaks(raw_pairs: list, prior_entries: dict,
     """
     timeout_count = sum(1 for _, r in raw_pairs if r["verdict"] == "timeout")
     executed_n = len(raw_pairs)
-    poison = (timeout_count >= D5_POISON_MIN_COUNT and executed_n > 0
-              and timeout_count / executed_n >= D5_POISON_RATIO)
+    poison = is_poison_window(timeout_count, executed_n)
     outcome = StreakOutcome(suspended=poison)
     for m, record in raw_pairs:
         prior = prior_entries.get(m.stable_id)

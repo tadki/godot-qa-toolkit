@@ -38,11 +38,12 @@ SCHEMA = "see1525-progress/1"
 _RETENTION_S = 24 * 3600
 
 # verdict → 分片字段名（进度面字段集：done/total/killed/survived/timeout/
-# run_errors/suspect/invalid_mutants + elapsed_s/updated_at）。
+# timeout_pinned/run_errors/suspect/invalid_mutants + elapsed_s/updated_at）。
 _VERDICT_FIELD = {
     "killed": "killed",
     "survived": "survived",
     "timeout": "timeout",
+    "timeout_pinned": "timeout_pinned",
     "run_error": "run_errors",
     "suspect": "suspect",
     "invalid_mutant": "invalid_mutants",
@@ -146,6 +147,18 @@ class ProgressReporter:
         if field is not None:
             self.counts[field] += 1
         self._emit_line(mutant, label, elapsed_s)
+        self._write()
+
+    def relabel(self, old_label: str, new_label: str, n: int = 1) -> None:
+        """§SPEC-020（K-R15）：选面级归档回退（机器问题时 timeout_pinned
+        → timeout）的进度面修正——done/total 不变，只改档位计数并重写
+        分片，使进度面与终态报告一致。"""
+        old_field = _VERDICT_FIELD.get(old_label)
+        new_field = _VERDICT_FIELD.get(new_label)
+        if old_field is None or new_field is None or n <= 0:
+            return
+        self.counts[old_field] = max(0, self.counts.get(old_field, 0) - n)
+        self.counts[new_field] = self.counts.get(new_field, 0) + n
         self._write()
 
     def _emit_line(self, mutant, label: str, elapsed_s: float) -> None:

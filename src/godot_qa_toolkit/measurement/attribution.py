@@ -1175,6 +1175,19 @@ def _attribution_write_artifact(artifact: dict,
     return str(out_p)
 
 
+def _arms_attr_raw(arms: tuple[dict, ...]) -> dict:
+    """臂记录 → 原始归属边 map（``_attribution_section`` 的臂面拆分，
+    radon 棘轮面；SEE-1738 tidy）。
+
+    F-22（§SPEC-015）：无效臂的归属边不出场——跑过但被判 invalid 的
+    臂与增量侧同形（arms 块缺席、判定行不出场、arms_state 保留 invalid
+    块与具名原因）。"""
+    return {arm["arm"]: arm.get("attribution")
+            for arm in arms
+            if arm.get("attribution") is not None
+            and arm.get("state") != "invalid"}
+
+
 def _attribution_section(enabled: bool, arms: tuple[dict, ...],
                          recipe_hash: str, project_root: Path,
                          attribution_out: str | None,
@@ -1203,13 +1216,8 @@ def _attribution_section(enabled: bool, arms: tuple[dict, ...],
             "internals, uninstrumented code/addons, or after shutdown remain "
             "unattributed — coverage is bounded by those call sites only")
     causal_meta = _attribution_causal_meta(causal, causal_sites)
-    # F-22（§SPEC-015）：无效臂的归属边不出场——跑过但被判 invalid 的
-    # 臂与增量侧同形（arms 块缺席、判定行不出场、arms_state 保留 invalid
-    # 块与具名原因）
-    arms_attr = {arm["arm"]: arm.get("attribution")
-                 for arm in arms
-                 if arm.get("attribution") is not None
-                 and arm.get("state") != "invalid"}
+    # F-22（§SPEC-015）：无效臂的归属边不出场（Tidy 拆分面保留）。
+    arms_attr = _arms_attr_raw(arms)
     artifact = _attribution_artifact(
         recipe_hash, recipe_pristine_hash, project_root, causal_meta,
         file_sha256, target_files, tests_face, arms, arms_attr, notes,

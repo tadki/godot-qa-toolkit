@@ -57,7 +57,7 @@ _MEMBERSHIP_MUTATIONS = {"in": ["not in"]}
 # 旧 store 条目不读不写不删并披露（identity.disclose_superseded）。
 # see1550/3（§SPEC-020）：身份包增 exec_scheme（cold-shadow/1 vs
 # worker-reset/1）——file_key 全量换域，旧 store 一次性失效并披露。
-OPS_VERSION = "see1550/3"
+OPS_VERSION = "see1550/6"  # §SPEC-023（SEE-1738 Owner 2026-12-12 裁决）：卡住判定口径变更（同轮两次卡住由 timeout_pinned 档改为 killed）——库与报告形态变化，升级后既有差分结果一次性失效、全部重跑一次（旧库 timeout_pinned 条目随之「重跑一次」处置）；复用范围不扩大
 
 # 边界常量翻转（Token 级精确匹配——值相等才算，杜绝 10 被当成 1 的子串误配）
 _CONSTANT_MUTATIONS = {

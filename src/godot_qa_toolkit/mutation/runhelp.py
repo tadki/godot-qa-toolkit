@@ -36,11 +36,13 @@ from ..gutexec.engine import (
 from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
+    has_run_evidence,
 )
 from .ops import _apply_mutation, _collect_mutations
 from .reporting import (_mutation_report, _record_invalid_mutants,
                         _run_error_result, _valid_mutants,
-                        killed_by_certificate_rows)
+                        killed_by_certificate_rows,
+                        reused_nontermination_killed_ids)
 from .planner import dry_run_estimate
 from .progress import make_reporter
 from ..gutexec.engine import register_temp
@@ -227,6 +229,10 @@ def _reuse_presence_disclosure(disclosures: "dict | None",
     out["killed_by_certificates"] = certs
     if omitted:
         out["killed_cert_omitted"] = omitted
+    # §SPEC-023(f)：无证书的复用击杀条目里「变异体导致不终止」的来源同样可分辨。
+    nt_ids = reused_nontermination_killed_ids(reused)
+    if nt_ids:
+        out["reused_nontermination_killed"] = nt_ids
     return out
 
 
@@ -255,12 +261,22 @@ def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
     if presence is not None:
         disclosures.update(presence)
     diff_evaluated = presence is not None
-    return _mutation_report(str(path), *_tally(results), invalid_count,
-                            budget, results, scoped, baseline_reused,
-                            timing_meta,
-                            len(reused) if (reused or diff_evaluated) else None,
+    killed, survived, timeout_count, pinned_count, run_error_count, \
+        suspect_count = _tally(results)
+    return _mutation_report(str(path), killed, survived, timeout_count,
+                            run_error_count, suspect_count,
+                            pinned_count=pinned_count,
+                            invalid_count=invalid_count,
+                            budget=budget, results=results,
+                            scoped=scoped, baseline_reused=baseline_reused,
+                            timing_meta=timing_meta,
+                            resumed=len(reused) if (reused or diff_evaluated)
+                            else None,
                             disclosures=disclosures or None,
-                            pinned_count=len(streaks.pinned_ids),
+                            # §SPEC-020（K-R17）：pinned_count 取终态
+                            # timeout_pinned 记录总数（streak 转化 ⊆ results
+                            # 已被 _tally 计入；复用确认条目同样计入）——
+                            # 串行与并行 summary 同面。
                             slot_info=slot_info, original_src=original_src,
                             adaptive_timeout_s=_r._adaptive_timeout,
                             stage_timings=clock.disclosure())
@@ -340,8 +356,11 @@ def _sm_classify(m, rc, tail, baseline_failures, baseline_dirty, original_src,
             f"before execution", src=original_src)
     hung = killbail.parse_host_hung_marker(tail or "")
     if hung is not None:
+        # SEE-1728 §SPEC-020（K-3）：宿主不终止归 timeout 档（九态映射：
+        # 死循环超时记 timeout / timeout_pinned，启动/自检/注入的环境失败
+        # 才记 run_error）——不再记 run_error（run_error 每轮重跑且卡 ok 门）。
         return _mutant_record(
-            m, "run_error",
+            m, "timeout",
             f"host_hung: direct-drive wait exceeded {hung['waited_ms']}ms "
             f"at scripts {hung['scripts_run']}/{hung['scripts_total']}",
             src=original_src)
@@ -361,8 +380,11 @@ def _sm_classify(m, rc, tail, baseline_failures, baseline_dirty, original_src,
                                       baseline_dirty)
     verdict = {**verdict, "line_text": _r.line_text_of(original_src, m.line)}
     # L4 GUT 运行证据门：无运行流不得 killed/survived（§SPEC-003）。
+    # CR-H3：匹配必须先剥 ANSI——GUT 的测试行带颜色前缀，全绿腿只打
+    # 「N/N passed.」，未剥色时真实跑过的腿会被当成没有运行流（与
+    # gutrun 侧 `has_run_evidence` 同一判据单源；证据判据本体不变）。
     if verdict["verdict"] in ("killed", "survived") \
-            and not _r._GUT_RUN_EVIDENCE.search(tail):
+            and not has_run_evidence(tail):
         return _mutant_record(
             m, "run_error",
             f"no GUT run stream evidence for "
@@ -431,15 +453,19 @@ def adaptive_timeout_for(baseline_elapsed: float, timeout_s: int,
     return max(timeout_s, int(baseline_elapsed * k) + 1)
 
 
-def _tally(results: list[dict]) -> tuple[int, int, int, int, int]:
-    """results（含复用/invalid/streak 终态记录）→ 五档计数。"""
-    tally = {"killed": 0, "survived": 0, "timeout": 0, "run_error": 0,
-             "suspect": 0}
+def _tally(results: list[dict]) -> tuple[int, int, int, int, int, int]:
+    """results（含复用/invalid/streak 终态记录）→ 六档计数。
+
+    timeout_pinned 档（K-R17）：串行直调路径的复用确认条目经
+    `_rebuild_reused_records` 进 results——必须计入（与并行分片路径
+    同面）；修前五档没有该键，串行 summary 的 timeout_pinned 恒缺席。"""
+    tally = {"killed": 0, "survived": 0, "timeout": 0, "timeout_pinned": 0,
+             "run_error": 0, "suspect": 0}
     for r in results:
         if r["verdict"] in tally:
             tally[r["verdict"]] += 1
     return (tally["killed"], tally["survived"], tally["timeout"],
-            tally["run_error"], tally["suspect"])
+            tally["timeout_pinned"], tally["run_error"], tally["suspect"])
 
 
 def _record_timing_sample(timing_store, baseline_reused: bool,
@@ -514,9 +540,28 @@ def _attach_killed_certificate(verdict: dict, tail: str,
     if owner is None:
         return
     new_failures = _parse_failing_tests(tail) - baseline_failures
+    # SEE-1728 I：运行流脚本头 → 归一化名映射（重名时按「脚本+测试名」
+    # 归属；只剩 Run Summary、拿不到脚本头时维持不签发）。
+    from .identity import normalize_test_name
+    try:
+        from ..gutexec.parse import parse_failures_with_scripts
+        pairs = parse_failures_with_scripts(tail)
+    except Exception:  # noqa: BLE001 — 解析失败即无脚本头（fail-safe 不变）
+        pairs = set()
+    script_by_name: dict[str, str] = {}
+    for script, name in pairs:
+        if script and script != "*":
+            script_by_name[normalize_test_name(name)] = script
+    disclose: "list[tuple[str, str]]" = []
     cert = killer_certificate(
         new_failures, owner, project_root,
-        ownership_source=getattr(owner, "source", "runtime_mapping"))
+        ownership_source=getattr(owner, "source", "runtime_mapping"),
+        script_by_name=script_by_name, disclose=disclose)
+    # 顺手披露（SEE-1728 I）：签不出来时点名哪个测试、卡在哪一步；
+    # 只披露、不改判定。
+    for _name, _step in disclose:
+        print(f"mutation: killer certificate unsigned for {_name}: {_step}",
+              file=sys.stderr)
     if cert is not None:
         verdict["killed_by"] = cert
 

@@ -45,6 +45,18 @@ def _worker_store(payload: dict, binary_kind, identity):
                          identity=identity)
 
 
+def _with_diag_transfer(result: dict) -> dict:
+    """§SPEC-010（工作项 G-R2）：分片在子进程跑，进程内存的累积面回不到
+    父进程——诊断随分片结果传输（父层合并去重后剥离该键，不进输出契约）。
+    §SPEC-023：卡住登记走落盘表（`hang_registry`），跨进程同一张，不随
+    分片结果传输。"""
+    from . import runner as _runner
+    if _runner._LAST_GUT_DIAGNOSTICS:
+        result["_gut_diag_transfer"] = list(_runner._LAST_GUT_DIAGNOSTICS)
+        _runner._LAST_GUT_DIAGNOSTICS.clear()
+    return result
+
+
 def _chunk_worker(payload: dict) -> dict:
     """worker 进程入口：消费共享 baseline 与父层差分规划的 retry_ids 分片。
 
@@ -58,6 +70,14 @@ def _chunk_worker(payload: dict) -> dict:
     binary_kind = payload.get("binary_kind")
     timeout_factor = payload.get("timeout_factor")
     identity = payload.get("identity")
+    # §SPEC-023(c)：卡住登记表在分片进程里绑定同一项目根与父层运行号——
+    # 热的进程、冷的进程、并行分片读写同一张落盘表。
+    from . import hang_registry as _hang_registry
+    _hang_registry.configure(payload.get("project_root"),
+                             payload.get("hang_run_id"))
+    # §SPEC-024：分片进程的等待上限样本也落同一张盘表（跨进程共享）。
+    from .host_wait import configure as _configure_hw
+    _configure_hw(payload.get("project_root"))
     # §SPEC-012：worker 与父层同源遵守 select_mode（payload 携带父层
     # 派发值；tests_glob=None 的显式全脸 chunk 不得被 worker 侧重扫降级）。
     select_mode = payload.get("selection_mode") or "full"
@@ -66,8 +86,10 @@ def _chunk_worker(payload: dict) -> dict:
     baseline_break_trigger = payload.get(
         "baseline_break_trigger") or DEFAULT_BASELINE_DIRTY_TRIGGER
     kill_bail = payload.get("kill_bail")
+    # §SPEC-019（K-R4）：子进程的等待上限解析结果回传父进程
+    from .host_wait import transfer_resolution
     if payload.get("serial"):
-        return _x("run_mutation")(
+        out = _with_diag_transfer(_x("run_mutation")(
             payload["file"], payload["project_root"], budget=payload["budget"],
             timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
             binary_kind=binary_kind,
@@ -80,8 +102,10 @@ def _chunk_worker(payload: dict) -> dict:
             selection_meta=payload.get("selection_meta"),
             break_on_baseline_failure=break_on_baseline_failure,
             baseline_break_trigger=baseline_break_trigger,
-            kill_bail=kill_bail)
-    return _x("run_mutation")(
+            kill_bail=kill_bail))
+        out["_hw_transfer"] = transfer_resolution()
+        return out
+    out = _with_diag_transfer(_x("run_mutation")(
         payload["file"], payload["project_root"], budget=payload["budget"],
         timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
         precomputed_baseline=payload["baseline"],
@@ -97,7 +121,9 @@ def _chunk_worker(payload: dict) -> dict:
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail,
-    )
+    ))
+    out["_hw_transfer"] = transfer_resolution()
+    return out
 def _merge_prefilter_disclosure(cur, pf) -> object:
     """SEE-1587：prefilter 披露跨分片合并——dict 计数求和、source 取首个
     非空；字符串态（store_miss 等）最后写入者为准。"""
@@ -146,6 +172,13 @@ def _accumulate_chunk(agg: dict, cr: dict,
     agg["freshness"] += list(s.get("freshness") or [])
     agg["killed_by_certificates"] += list(s.get("killed_by_certificates") or [])
     agg["suspected_orphans"] += list(s.get("suspected_orphans") or [])
+    # §SPEC-032：§SPEC-023(a) 的三键与串行面同口径——位点并集（同一文件
+    # 跨分片时不双计），计数由并集大小在 `_file_summary` 求得；理由取首个
+    # 非空（各分片的具名文案一致）。
+    agg["nontermination_sites"].update(
+        s.get("nontermination_sites") or [])
+    if s.get("nontermination_reason") and not agg["nontermination_reason"]:
+        agg["nontermination_reason"] = s["nontermination_reason"]
     # §SPEC-202（只加不改）：跨分片阶段耗时求和 + RSS 峰值取最大（分片级
     # VmHWM 是各 worker 进程自己的高水位——文件级取 max 为其诚实上界）。
     for k, v in (s.get("stage_timings") or {}).items():
@@ -213,6 +246,9 @@ def _new_file_agg(file: str) -> dict:
         "total_sites": None, "attention": None,
         "freshness": [], "killed_by_certificates": [],
         "suspected_orphans": [],
+        # §SPEC-032：不终止击杀的三键跨分片聚合——位点集合（并集，跨分片
+        # 同文件不双计）与具名理由（各分片同文案，取首个非空）。
+        "nontermination_sites": set(), "nontermination_reason": None,
         "stage_timings": {}, "rss_peak_mb": 0.0,
     }
 
@@ -324,6 +360,14 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         **({"resumed": agg["resumed"]} if resumed_present else {}),
         **({"killed_cert_omitted": agg["killed_cert_omitted"]}
            if agg["killed_cert_omitted"] else {}),
+        # §SPEC-032：不终止击杀的单列计数/位点清单/具名理由（与串行面
+        # `_mutation_report` 同键同值；零条零键增量）。
+        **({"nontermination_killed": len(agg["nontermination_sites"])}
+           if agg["nontermination_sites"] else {}),
+        **({"nontermination_sites": sorted(agg["nontermination_sites"])}
+           if agg["nontermination_sites"] else {}),
+        **({"nontermination_reason": agg["nontermination_reason"]}
+           if agg["nontermination_reason"] else {}),
         # SEE-1717 §SPEC-017：显式低超时标记（分片超时参数 <600 默认）。
         **({"timeout_below_default": True} if timeout_lowered else {}),
         "stage_timings": {k: round(v, 3)

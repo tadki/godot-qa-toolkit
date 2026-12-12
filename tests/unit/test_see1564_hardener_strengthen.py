@@ -362,7 +362,10 @@ def test_accumulate_chunk_sums_stages_and_maxes_rss():
            "ok": True, "failures": [], "scoped": None, "budget": None,
            "baseline_reused": None, "total_sites": None, "attention": None,
            "freshness": [], "killed_by_certificates": [],
-           "suspected_orphans": [], "stage_timings": {}, "rss_peak_mb": 0.0}
+           "suspected_orphans": [],
+           # §SPEC-032：不终止击杀三键的聚合槽（与 _new_file_agg 同形）
+           "nontermination_sites": set(), "nontermination_reason": None,
+           "stage_timings": {}, "rss_peak_mb": 0.0}
     executor._accumulate_chunk(agg, {"summary": {
         "stage_timings": {"per_mutant": 1.0, "slot_sync": 0.5},
         "rss_peak_mb": 5.0}}, ())
@@ -549,7 +552,7 @@ def _run_legs(monkeypatch, mutants, boots, timings_out, legs=None):
     leg_it = iter(legs or [])
 
     def fake_session(slot_root, project_root, kind, godot_bin=None,
-                     leg_timeout_s=60):
+                     leg_timeout_s=60, **_kwargs):
         boot = boots[len(sessions)] if len(sessions) < len(boots) else 0.0
         s = _FakeSession(boot)
         try:

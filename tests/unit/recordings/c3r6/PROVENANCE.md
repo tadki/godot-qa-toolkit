@@ -108,3 +108,34 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
     `test_c3r6_replay_rerecord_matches_stored` 三例本地真机通过）。
   - `semantic_digest` 与 `provenance`（来源提交号）随重录更新。
 - 接缝清单 `SEAM_TARGETS` 未改（只改录制内容）。
+
+- 2026-12-11，SEE-1733 ①g 第二轮（QA 第一轮 DEF-1 返修）：`template.json` 与三份
+  `case_<x>/manifest.json` 在 J-R1 地图落键收口（报错面落键改到
+  `arms.gut_full.gut_errors`，空面写 `{}`）与臂级中间键 `gut_errors_map` 清理之后
+  （该两键已于 2026-12-12 §SPEC-029 随「报错也算击杀」整套恢复而删除，见下）
+  重录，四个文件同一提交入库。生成命令
+  `python3 tests/integration/record_c3r6_replay.py --case all`，Godot
+  `4.6.2.stable.official.71f334935`（Linux 原生引擎），GUT 9.6.0，来源提交
+  `0192846`。
+- 键级对照账（基点 `6eee0fa` vs 返修头，模板产物
+  `.qa-cache/attribution-map.json`）：顶层键零差异；`arms.gut_full` 差异两键——
+  `gut_errors`（J-R1 收口的正式报错面落键，空面写 `{}`；2026-12-12 已删除）与
+  `gut_errors_map`（J-R1 的臂级读侧中间键；2026-12-12 已删除）。
+- 差异账：三份用例件的条目数与站点序不变（27 / 51 / 37）；
+  `template_fingerprint` 的 `.qa-cache/attribution-map.json` 条目更新（旧
+  `23a85f7a…` → 新值，内容差异 = 上述两键）；`base_counts`（19 / 12 / 7 / 0）
+  三 case 不变。
+- **遗留（停手登记）**：case_e 重放比对仍剩 `semantic_digest` 漂移——首个差异
+  条目的差异字段为 `result.timings.gut_ms` / `reload_ms`（K-1 落地新增的运行期
+  计时字段，每次运行必然不同），未进回放接缝的归一化名单。按「重录不得改写
+  录制件的判红规则与比对逻辑」约束停手：修复方向是回放接缝归一化名单补
+  K 落地新增的运行期字段（或录制侧剥离计时字段），留待裁定后处理；
+  case_b / case_d 重放比对已转绿。
+
+- 2026-12-12，SEE-1738 §SPEC-029（Owner 裁定「报错也算击杀」整套拿掉、恢复原
+  实现）：三份 `case_<x>/manifest.json` 删除 worker_leg 记录的 `gut_errors` 键与
+  case_e 输出段的 `GQT_GUT_ERRORS []` 行，`template.json` 的
+  `.qa-cache/attribution-map.json` 快照删除 `arms.gut_full.gut_errors` 键；
+  `semantic_digest`、`snapshot_content_sha256`、`template_fingerprint` 按改后
+  内容重算（判红规则与比对逻辑未改）。G、A、K、H 带进来的字段
+  （`gut_diagnostics` / `scripts_dropped` / `wait_s` / resume-v2 条目）原样保留。

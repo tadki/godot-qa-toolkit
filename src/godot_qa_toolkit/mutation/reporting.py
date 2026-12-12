@@ -36,14 +36,17 @@ def killed_by_certificate_rows(reused) -> "tuple[list, int]":
     缺证书计数)——planner.reuse_disclosure_from_plan 与
     runhelp._reuse_presence_disclosure 两套复用披露拼装的唯一出处。
     非 dict 条目与缺 killed_by 的条目都计入缺证书（两处原口径逐位一致，
-    各自的键序与键集由调用方保持）。"""
+    各自的键序与键集由调用方保持）。§SPEC-023（§SPEC-030 L5）：带
+    `killed_by_nontermination` 的复用击杀没有证书是设计如此——不计入
+    缺证书（来源经 `reused_nontermination_killed` 单列披露）。"""
     certs = []
     omitted = 0
     for sid, entry in (reused or {}).items():
         kb = entry.get("killed_by") if isinstance(entry, dict) else None
         if kb is not None:
             certs.append({"id": sid, "killed_by": kb})
-        else:
+        elif not (isinstance(entry, dict)
+                  and entry.get("killed_by_nontermination")):
             omitted += 1
     return certs, omitted
 
@@ -644,6 +647,26 @@ def _report_conditional_keys(summary: dict, stage_timings, resumed, pinned_count
     summary.update(timing_meta or explicit_timing_meta())
 
 
+def _nontermination_killed(results: "list[dict]") -> "list[dict]":
+    """§SPEC-023(a)：判为「变异体导致不终止」的击杀条目（同轮两次卡住）。"""
+    return [r for r in results if r.get("killed_by_nontermination")]
+
+
+def reused_nontermination_killed_ids(reused) -> list:
+    """§SPEC-023(f)/R-11 同款：无证书的复用击杀条目里、来源是「变异体导致
+    不终止」的 id 列表（排序；有证书的由证书行承载来源）。"""
+    ids = []
+    for sid, entry in (reused or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("verdict") != "killed" \
+                or entry.get("killed_by") is not None:
+            continue
+        if entry.get("killed_by_nontermination"):
+            ids.append(sid)
+    return sorted(ids)
+
+
 def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
                      run_error_count: int, suspect_count: int, invalid_count: int,
                      budget: int, results: list[dict], scoped: bool = False,
@@ -665,6 +688,16 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
     # 与扫描会双计数，改为扫描唯一口径。
     summary["invalid_mutants"] = sum(
         1 for r in results if r["verdict"] == "invalid_mutant")
+    # §SPEC-023(a)：判为「变异体导致不终止」的击杀单列计数与位点清单
+    # （零条零键增量）。
+    _nt = _nontermination_killed(results)
+    if _nt:
+        summary["nontermination_killed"] = len(_nt)
+        summary["nontermination_sites"] = sorted(
+            str(r.get("id") or "") for r in _nt)
+        # §SPEC-023(a)：理由具名「变异体导致不终止」（一次，供报告直接读）。
+        summary["nontermination_reason"] = str(
+            _nt[0].get("reason") or "mutation-induced non-termination")
     # SEE-1717 §SPEC-017：invalid 按算子 kind 聚合（合计恒等于
     # invalid_mutants）；零 invalid 零键增量。
     invalid_kinds = _invalid_by_kind(results)
@@ -672,8 +705,11 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
         summary["invalid_by_kind"] = invalid_kinds
     # SEE-1667 R-BUG-3：未签发证书的 killed 条数具名披露（差分复用的
     # 收益可见性——0 证书时下轮 cert_missing 全量重跑；§SPEC-008）。
+    # R2-返修 E：判为「变异体导致不终止」的击杀没有证书是设计如此（不是
+    # 漏签）→ 不计入 killed_cert_omitted。
     cert_omitted = sum(1 for r in results
-                       if r["verdict"] == "killed" and not r.get("killed_by"))
+                       if r["verdict"] == "killed" and not r.get("killed_by")
+                       and not r.get("killed_by_nontermination"))
     if cert_omitted:
         summary["killed_cert_omitted"] = cert_omitted
     _apply_mechanism_disclosures(summary, results, slot_info, original_src)
@@ -863,16 +899,14 @@ def classify_worker_leg(m, leg, baseline_failures, baseline_dirty,
     return verdict
 
 
-def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
-                              ownership_fn, project_root, original_src,
-                              baseline_red_map=None) -> dict:
-    """worker 腿 → verdict（与冷通道同一 kill 语义：失败名差集 + 同档分类）。
+def _worker_leg_preconditions(m, leg, tag: str, src: str) -> "dict | None":
+    """worker 腿的前置失守分类（``_classify_worker_leg_impl`` 的早退面
+    拆分，radon 棘轮面；SEE-1738 tidy）——命中即返回具名记录（判定与
+    文案与拆分前逐位一致），未命中返回 None，调用方继续正常判定。
 
-    worker 腿的 L1/L4 beacon 失败 → run_error（数据不可信，绝不 killed/
-    survived）；killed 走与冷通道相同的 killer 证书签发面。D-DVP：目标
-    编译失败 → invalid_mutant（与冷通道 beacon-invalid 同档同语义）。"""
-    src = original_src
-    tag = f"{m.kind} {m.original}→{m.mutated}"
+    D-DVP：目标编译失败 → invalid_mutant（与冷通道 beacon-invalid 同档
+    同语义）；L1/L4 beacon 失败 → run_error（数据不可信，绝不 killed/
+    survived）。"""
     if getattr(leg, "target_compile_invalid", False):
         return _mutant_record(
             m, "invalid_mutant",
@@ -882,6 +916,14 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
     if not leg.hash_ok:
         return _mutant_record(
             m, "run_error", f"worker beacon: disk hash mismatch for {tag}",
+            src=src)
+    if getattr(leg, "timeout", False):
+        # §SPEC-020（K-3）：常驻腿的宿主不终止/腿级响应超时归 timeout 档
+        # （与冷通道 host_hung 同口径，不再落 run_error）。
+        return _mutant_record(
+            m, "timeout",
+            f"worker leg timed out after {m.kind} {m.original}→{m.mutated} "
+            f"— host wait exceeded (same tier as cold host_hung)",
             src=src)
     if not leg.gut_ran:
         # §SPEC-021：宿主目录面上限到点的具名证据在场 → 与冷通道腿超时
@@ -906,6 +948,22 @@ def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
             m, "run_error",
             f"no GUT run stream evidence for {tag} — worker leg "
             f"ran 0 tests (face glob matched no test scripts)", src=src)
+    return None
+
+
+def _classify_worker_leg_impl(m, leg, baseline_failures, baseline_dirty,
+                              ownership_fn, project_root, original_src,
+                              baseline_red_map=None) -> dict:
+    """worker 腿 → verdict（与冷通道同一 kill 语义：失败名差集 + 同档分类）。
+
+    worker 腿的 L1/L4 beacon 失败 → run_error（数据不可信，绝不 killed/
+    survived）；killed 走与冷通道相同的 killer 证书签发面。D-DVP：目标
+    编译失败 → invalid_mutant（与冷通道 beacon-invalid 同档同语义）。"""
+    src = original_src
+    tag = f"{m.kind} {m.original}→{m.mutated}"
+    early = _worker_leg_preconditions(m, leg, tag, src)
+    if early is not None:
+        return early
     # SEE-1631 §SPEC-027：baseline_skip 物理跳过生效（结构化证据
     # removed/marked>=1）且 fail_count==0（红测已被物理移除）→ survived
     # 具名跳过原因；无跳过证据时维持既有 fail_count==0 早退语义。

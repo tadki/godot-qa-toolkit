@@ -7,7 +7,7 @@
 
 ## 1. 职责边界
 
-- **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明。
+- **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明；诊断透传的解析与通道适配（单点 `diagnostics.gut_diagnostics`，见 §2 模块表）。
 - **不负责**：变异体的生成、判定、击杀即停与路由语义（在 `mutation/`）；测量与建图编排（在 `measurement/`）；输出键的精确定义（归关联契约）。
 
 ## 2. 结构与数据流
@@ -42,6 +42,7 @@ flowchart TB
 | `types.py` | `Selection`、`RunRequest`、`RunResult`、`LegSpec`、`RoutePolicy`、`EquivalenceGate`、`LegsResult` 与错误族 |
 | `face.py` | GUT 选面判据与脚本枚举（`gqt gut run` 的分片枚举单源） |
 | `host_gd.py` | 引擎侧宿主 GDScript 常量与宿主和 Python 之间的 marker 协议 |
+| `diagnostics.py` | 诊断透传的唯一公用入口 `gut_diagnostics(stdout, stderr, …)`：解析单源 `parse.extract_gut_diagnostics`；两种通道形态——分离两路（引擎块只从 stderr）与合流腿日志（引擎块从 stdout），条目同形 `{source, level, text, script?}`。所有跑 GUT 的路径都调它，不各自接一套 |
 
 ### 2.1 三个入口
 
@@ -102,6 +103,7 @@ sequenceDiagram
 - **一次性隔离环境**：`isolated_godot_env()` 为每次拉起建一个 `gqt-godot-iso-<pid>-<token>` 根，设 `HOME`、`XDG_*`、`TMPDIR`，退出即销毁；进入时清扫 pid 已死的陈旧根。继承父环境时默认剥离 `GQT_GHERKIN_IR_OVERRIDE`。
 - **`isolation` 取值**：`None` 继承宿主环境；`"fresh"` 用一次性环境；其余取值抛 `UnknownIsolationModeError`，校验先于任何副作用。
 - **常驻会话的隔离**：每个会话有私有的 `user://` 目录。会话承载不了的字段具名拒绝，不静默降级：`isolation`、逐腿 `env_extra`、与会话不一致的 `timeout_s`、`gate_root`、`project_root`、非缺省宿主脚本、原样参数。
+- **常驻宿主预检与装载失败**：`gut run` 的常驻请求在宿主侧逐个校验清单，把装载不了的脚本（`load()` 为 null 或 `can_instantiate()==false`）剔出执行清单并经腿响应 `scripts_dropped` 回传，其余照跑（冷通道由 GUT 自跳，两通道结果一致）；mutation 腿保持既有的具名 fail-fast 拒片语义（由请求的 `drop_unloadable` 形态区分）。宿主未回写响应就退出时该腿记 `run_error` 并具名 `host_exit_no_response`，`elapsed_s` 如实。
 - **并发闸**：`GlobalGodotGate` 在 `<root>/.qa-cache/gqt-godot-slots/` 上以 flock 占槽，容量由 `GQT_GLOBAL_GODOT_SLOTS` 调整，缺省 `max(2, cpu//2)`。`fcntl` 缺失或槽目录建不出、加锁失败时告警一次后放行。
 - **等待上限**：等槽上限缺省推导为 `max(60, 4 × 腿超时)` 秒，`GQT_GATE_WAIT_TIMEOUT_S` 显式覆盖；超限抛 `GateWaitTimeoutError`，冷通道转成 `RunResult(status="gate_wait_timeout", rc=None)`，不计通过。
 - **进程形态**：引擎子进程一律独立进程组，超时整组回收；POSIX 上设置父进程死亡信号，gqt 进程被杀时引擎随之消亡。
@@ -159,3 +161,4 @@ sequenceDiagram
 - 冷通道的计数只认 GUT Run Summary 的 `Totals` 块；汇总块缺席时 `tests_ran`、`pass_count`、`fail_count` 为 `None`，不用文本猜数。
 - 常驻会话启动时创建的私有 `user://` 目录，在 `WorkerSession.close()` 里没有显式删除。这是读码结论，未实跑验证。
 - 零反向依赖有一处运行时形态：业务侧可以把自己的模块对象注册为常驻会话的接缝命名空间，`RunRequest` 也留有 `spawn`、`command`、`project_path`、`gate` 四个接缝注入口。它们由调用方推入，本包不回指业务包。
+- 启动失败判定 `_looks_like_godot_launch_failure`（`gutexec/parse.py`，约十个调用点共用；`coverage/runner.py` 有同名实现）直接在带色输出上匹配运行证据，不剥 ANSI：GUT 全绿时只打「N/N passed.」且测试行带颜色前缀，原始匹配找不到证据；要触发还需叠加输出里带启动失败词或非零 rc。未发现现网触发，只登记。

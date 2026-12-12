@@ -514,8 +514,12 @@ class TestK1NarrowFixG1:
             _merge_chunk_diagnostics
         host_wait.reset_history()
         key = host_wait.face_key(self.FACE)
+        # §SPEC-024：样本落盘共享——父层写入磁盘（同一项目根），子进程按
+        # payload 的项目根装载后即可推导出上限（跨进程同一张表）。
+        host_wait.configure(str(tmp_path))
         for _ in range(5):
             host_wait.record_normal_run(key, 10000)
+        host_wait.reset_history()
         assert host_wait.last_resolution() is None, "父层基线：无解析结果"
 
         def fake_run_mutation(file_, root_, **kw):

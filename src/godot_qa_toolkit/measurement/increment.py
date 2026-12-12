@@ -1431,15 +1431,6 @@ def _run_attribution_increment_locked(
                         invalidation["dropped"], fid_by_line_by_rel,
                         removed_rels=removed,
                         legacy_families=legacy_families)
-    # §SPEC-018（工作项 J-R8 / SEE-1733 §SPEC-004）：报错面按测试合并——
-    # 重跑的测试换新（跑干净的清掉）、没重跑的保留、被删/被丢的清掉
-    # （与 test_verdicts 同口径）；基线无报错面时续新只补上重跑部分、
-    # 面残缺 = 不可得（merge 原语侧返回 None → 变异侧退回披露）。
-    # SEE-1738：落键块提取为 `_land_gut_error_map`（零行为搬动）——管线层
-    # 三态用例经同一产品函数真实执行落键，不在用例里重写。
-    _land_gut_error_map(merged, baseline, fresh,
-                        dropped_scripts=set(invalidation["dropped"]),
-                        removed_scripts=removed, ran=ran)
     # SEE-1631 §SPEC-016：gherkin 臂增量腿——只重跑失效 feature（与
     # gut_full 同粒度），其余 feature 原样继承；templates 为 attr 模板
     # （与 gut 重跑同一插桩文本单源）。
@@ -1513,12 +1504,6 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
         rel: _read_attr_merged(root, run_uuid, rel, xdg_homes)
         for rel in templates}
     registries = _read_registries(root, run_uuid, xdg_homes)
-    # §SPEC-018（工作项 J-R8）：续新腿的报错记录（重跑测试的报错面增量；
-    # attr/registry 已消费各自文件，error sink 不同名不受影响；xdg 将被
-    # 本函数清理，必须在此读）。
-    from .shadowio import _read_error_sinks
-    gut_err_recs = _read_error_sinks(root, run_uuid, xdg_homes,
-                                     consume=False)
     fid_by_line_by_rel = {rel: _fid_by_line_from_registry(it["registry"])
                           for rel, it in templates.items()}
     arm_map = build_attribution_map(
@@ -1532,10 +1517,8 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
 
     for xdg in xdg_homes:
         force_rmtree(Path(xdg), "increment gut xdg")
-    arm_map["gut_errors_records"] = gut_err_recs
     return (round(time.monotonic() - t0, 3), _group_fresh_edges(arm_map),
             results, fid_by_line_by_rel)
-
 
 def _group_fresh_edges(inc_arm: dict) -> dict:
     out = {}
@@ -1543,37 +1526,7 @@ def _group_fresh_edges(inc_arm: dict) -> dict:
         out[key] = {k: {r: list(ls) for r, ls in v.items()}
                     if key in _LINE_KEYS else list(v)
                     for k, v in (inc_arm.get(key) or {}).items()}
-    # §SPEC-018（J-R8 / SEE-1733 DEF-5 / SEE-1738）：续新腿的报错记录
-    # 随 fresh 边事实集上行，**三态原样**——None（sink 缺席/解析不出 =
-    # 不可得）不得折成已知空集 []（J-R14 假击杀方向：缺掉的预期报错会被
-    # 当成「跑干净」清掉）；[] = 已知空集；有记录 = 记录列表原样上行。
-    recs = inc_arm.get("gut_errors_records")
-    out["gut_errors_records"] = None if recs is None else list(recs)
     return out
-
-
-def _land_gut_error_map(merged: dict, baseline: dict, fresh: dict, *,
-                        dropped_scripts: "set[str]",
-                        removed_scripts: "set[str]",
-                        ran: "list[dict]") -> None:
-    """§SPEC-018（J-R8）/ DEF-5 / SEE-1738：合并后的报错面落到 gut_full
-    臂（增量续新的落键点单源）。
-
-    合并结果 None（不可得）时**不写键**并清掉旧键——契约只有两种合法
-    形态（字典（含已知空集 {}）/ 键缺席（不可得）），null 是未定义第三
-    态；带 null 的旧图续新后也清掉，读侧一律按「键缺席 = 不可得」退回。
-    其余情形写字典（含已知空集 {}）。"""
-    from ..mutation.error_diff import merge_gut_error_map
-    merged_gut_errors = merge_gut_error_map(
-        baseline.get("arms", {}).get("gut_full", {}).get("gut_errors"),
-        fresh.get("gut_errors_records"),
-        dropped_scripts=dropped_scripts,
-        removed_scripts=removed_scripts,
-        rerun_scripts={e.get("script") for e in ran if e.get("script")})
-    if merged_gut_errors is None:
-        merged.pop("gut_errors", None)
-    else:
-        merged["gut_errors"] = merged_gut_errors
 
 def _strip_lines_by_rel(by_ident: "dict | None",
                         removed_rels: set[str]) -> dict:

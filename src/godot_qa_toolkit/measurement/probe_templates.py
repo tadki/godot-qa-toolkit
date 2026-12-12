@@ -83,7 +83,6 @@ func run():
 \tEngine.set_meta("gqt_cov_ctx_registry", _gqt_ctx)
 \tEngine.set_meta("gqt_cov_attr_registry_sink",
 \t\t\t"qa-cov-attr-tests-__GQT_RUN_UUID__-" + str(OS.get_process_id()) + ".txt")
-\t_gqt_error_sink_name = ("qa-cov-attr-errors-__GQT_RUN_UUID__-" + str(OS.get_process_id()) + ".txt")
 \tEngine.set_meta("gqt_cov_slot", 0)
 \tEngine.set_meta("gqt_cov_slot_max", 0)
 \t# 方向③：无主命中的阶段桶（探针仅在 slot==0 时读）
@@ -98,58 +97,7 @@ func run():
 \t\tgut.end_run.connect(_on_end_run)
 
 func _on_end_run() -> void:
-\t_gqt_collect_gut_errors()
-\t_gqt_dump_gut_errors()
 \tEngine.set_meta("gqt_cov_phase", 2)
-
-# SEE-1728 §SPEC-018（J-R1）/ SEE-1733 ①f：建图腿的报错面——tracker
-# 全量记录（含 handled）在 end_run 按 errors.items 一次性收集后写 sink
-# （真机探针定性：GUT 在 end_test 信号之前已把 tracker 的
-# _current_test_id 重置，get_current_test_errors() 在 end_test 信号里
-# 恒为空；两个变异宿主导出用的就是 items 遍历，test_id 键形态两侧
-# 一致——基线键与变异键必须同形，否则同一报错会被当成新报错假击杀）。
-var _gqt_error_sink_name: String = ""
-\t# 按测试收集的报错记录（tracker test_id；end_run 写 sink）
-var _gqt_err_recs: Array = []
-\t# tracker 取到了（end_run 写 sink 的前提；GUT 不在场 = 不写 sink
-\t# = Python 侧按不可得退回披露，不得把「读不到」当成「零报错」）
-var _gqt_err_tracker_ok: bool = false
-
-func _gqt_collect_gut_errors() -> void:
-\tvar GutUtils := load("res://addons/gut/utils.gd")
-\tif GutUtils == null:
-\t\treturn
-\tvar et = GutUtils.get_error_tracker()
-\tif et == null:
-\t\treturn
-\t_gqt_err_tracker_ok = true
-\tvar all_items = et.errors.items
-\tfor test_id in all_items.keys():
-\t\tfor err in all_items[test_id]:
-\t\t\t_gqt_err_recs.append({
-\t\t\t\t"test": String(test_id),
-\t\t\t\t"type": int(err.error_type),
-\t\t\t\t"msg": String(err.rationale if err.rationale != "" else err.code),
-\t\t\t\t"loc": String(err.file) + ":" + str(err.line),
-\t\t\t})
-
-func _gqt_dump_gut_errors() -> void:
-\t# 钩子跑过且 tracker 可读就写 sink（零记录写 []）——sink 在场 =
-\t# 已知空集、sink 缺席才是不可得（§SPEC-003：「基线没有报错」与
-\t# 「拿不到基线」分得开；没有报错的选面上差集击杀才能生效）。
-\tif _gqt_error_sink_name == "" or not _gqt_err_tracker_ok:
-\t\treturn
-\tvar f = FileAccess.open("user://" + _gqt_error_sink_name,
-\t\t\tFileAccess.WRITE)
-\tif f == null:
-\t\t# 降级不记 error（SEE-1728 J-R11）：push_error 会把无关的 IO 失败
-\t\t# 算进测试的未处理错误、可能把正常测试判成失败——只打印降级说明。
-\t\tprint("gqt attribution error sink unavailable (degraded): "
-\t\t\t+ _gqt_error_sink_name)
-\t\treturn
-\tf.store_string(JSON.stringify(_gqt_err_recs))
-\tf = null
-
 
 func _gqt_register(kind: String, identity: String) -> int:
 \tvar key: String = kind + "\\t" + identity
@@ -193,6 +141,7 @@ func _on_start_test(test_name) -> void:
 
 func _on_end_test() -> void:
 \tEngine.set_meta("gqt_cov_slot", _gqt_cur_script_slot)
+
 func _on_end_script() -> void:
 \t_gqt_cur_script_slot = 0
 \tEngine.set_meta("gqt_cov_slot", 0)

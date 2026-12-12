@@ -206,25 +206,6 @@ class RuntimeOwnership:
             return None
         return paths[0]
 
-def _baseline_gut_error_keys_of(arm: dict) -> "set[str] | None":
-    """SEE-1733 ①f（§SPEC-001/§SPEC-003）：图的报错面 → 基线键集三态。
-
-    键缺席（旧图）= 不可得 → None（变异侧按判据 (c) 退回并披露，不默认
-    基线无报错）；键在场但形态残缺（非 dict / 值含非键项）→ None（残缺
-    的面不当基线）；键在场 = 展平 {身份: [键]} 的值成键集——空 dict 是
-    已知空集（不是 None），没有报错的选面上差集击杀才能生效。"""
-    surface = (arm or {}).get("gut_errors")
-    if not isinstance(surface, dict):
-        return None
-    keys: set[str] = set()
-    for key_list in surface.values():
-        for k in (key_list or ()):
-            if not isinstance(k, str):
-                return None
-            keys.add(k)
-    return keys
-
-
 def ownership_for(project_root: str, target_file: str):
     """新鲜映射 → RuntimeOwnership；无新鲜映射/解析异常 → None（A09）。
 
@@ -247,11 +228,6 @@ def ownership_for(project_root: str, target_file: str):
             doc = _mc_view(project_root).doc
             owner = RuntimeOwnership(project_root, doc)
             owner.source = "runtime_mapping"
-            # SEE-1728 J-R1 / SEE-1733 ①f：报错面随图走
-            # （arms.gut_full.gut_errors，{身份: [归一化键]}）——随图新鲜度
-            # 一起校验；三态见 _baseline_gut_error_keys_of。
-            arm = ((doc.get("arms") or {}).get("gut_full") or {})
-            owner.baseline_gut_error_keys = _baseline_gut_error_keys_of(arm)
             return owner
         print(f"ownership: no fresh runtime mapping for {target_file} "
               "(no kill certificate — conservative rerun)", file=sys.stderr)

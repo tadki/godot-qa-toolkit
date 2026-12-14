@@ -267,3 +267,21 @@ def test_capture_change_events_prefers_pre_capture_over_resnapshot(tmp_path):
         "res://tests/unit/test_a.gd", "res://tests/unit/test_new.gd"}
     assert changed_test_events_res({}) == set()
     assert changed_test_events_res(None) == set()
+
+
+def test_prepare_events_merge_keeps_earlier_evidence():
+    """同一 run 两段 prepare：后段空结果不得抹掉先到的真实变更证据。"""
+    from godot_qa_toolkit.mutation import face_events
+    face_events.reset_prepare_events()
+    try:
+        face_events.record_prepare_events(
+            {"test_changed": ["tests/unit/test_a.gd"]})
+        face_events.record_prepare_events({})
+        face_events.record_prepare_events(
+            {"test_new": ["tests/unit/test_b.gd"],
+             "test_changed": ["tests/unit/test_a.gd"]})
+        ev = face_events.current_events()
+        assert ev["test_changed"] == ["tests/unit/test_a.gd"]
+        assert ev["test_new"] == ["tests/unit/test_b.gd"]
+    finally:
+        face_events.reset_prepare_events()

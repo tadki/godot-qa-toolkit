@@ -140,9 +140,13 @@ class _PlanProxy:
 
 
 def _merge(reports: list[dict], payloads: list[dict], jobs_eff: int) -> dict:
-    """既有合并纪律复用（计数求和/失败去重/证书拼接）。"""
+    """既有合并纪律复用（计数求和/失败去重/证书拼接 + 诊断/等待上限聚合）。"""
+    from .executor import _merge_chunk_diagnostics
     from .merging import _merge_results
 
+    # SEE-1726 返修：与 executor 并行路径同面——子进程诊断随分片回传并
+    # 去重并入当次累积面，host_wait 解析结果由父层 adopted（剥离传输键）。
+    _merge_chunk_diagnostics(reports)
     merged = _merge_results(payloads, reports, jobs_eff)
     results = merged.pop("results")
     merged.pop("failures", None)
@@ -203,16 +207,18 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
                     total_sites, budget, len(slices))
     from .executor import _inject_diff_results
     _inject_diff_results([result], {str(path): ctx})
-    _apply_scheduling(result, len(slices), jobs_eff, requested_jobs,
-                      selection_meta, select_lines=selection_meta.get("lines"))
+    _apply_scheduling(result, len(slices), jobs_eff, requested_jobs)
     _apply_caliper_disclosures(result, disclosures, clock, baseline)
     return result
 
 
 def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
-                      requested_jobs: int, selection_meta: dict,
-                      select_lines=None) -> None:
-    """summary 的调度/选面披露（真实生效并发，不虚报）。"""
+                      requested_jobs: int) -> None:
+    """summary 的调度披露（真实生效并发，不虚报）。
+
+    `lines_selection` 契约对象由父层 `disclosures`（`_apply_caliper_disclosures`）
+    注入，与串行路径同形 `{requested, requested_count, hit, hit_count,
+    skipped_no_site}`——本函数不再用行号 list 覆盖。"""
     from .caliperchunks import scheduling_disclosure
 
     s = result.setdefault("summary", {})
@@ -225,8 +231,6 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
         if reason:
             s["jobs_limit_reason"] = reason
     s["selection_mode"] = "lines"
-    if select_lines is not None:
-        s["lines_selection"] = select_lines
 
 
 def _apply_caliper_disclosures(result: dict, disclosures: dict,
@@ -242,7 +246,9 @@ def _apply_caliper_disclosures(result: dict, disclosures: dict,
             continue
         else:
             s.setdefault(k, v)
-    s["baseline_reused"] = True
+    # 判定基线来自 map 合成快照（未实跑 GUT）才 reused=True；冷源父层实测
+    # baseline（elapsed>0 且无 map source）与串行面同值 False。
+    s["baseline_reused"] = bool(baseline.get("source") == "map")
     st = s.setdefault("stage_timings", {})
     elapsed = float(baseline.get("elapsed") or 0.0)
     # 父层共享 baseline 只执行一次；子片报告的 baseline 耗时是同一份快照

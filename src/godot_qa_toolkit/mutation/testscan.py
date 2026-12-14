@@ -147,12 +147,20 @@ def _serial_reason_disclosure(requested_jobs: "int | None",
 def _units_clamp_disclosure(select_mode: str, groups: "int | None",
                             jobs: "int | None",
                             slices: "int | None") -> dict:
-    """既有单元钳制片（行/函数级分片的 selection_groups / mutation_sites）。"""
+    """既有单元钳制片（行/函数级分片的 selection_groups / mutation_sites）。
+
+    groups=None（无签名组，如并行卡尺 ctx）：units 只看 slices，reason=
+    mutation_sites 且不落 selection_groups 键（禁止 int(None) 崩溃）。"""
     units = int(slices) if slices else groups
     if str(select_mode).lower() not in ("line", "fn"):
         return {}
     if not units or not jobs or units >= jobs:
         return {}
+    if groups is None:
+        out = {"jobs": int(units), "jobs_limit_reason": "mutation_sites"}
+        if slices:
+            out["chunk_slices"] = int(slices)
+        return out
     out = {"jobs": int(units), "selection_groups": int(groups),
            "jobs_limit_reason": "selection_groups"}
     if slices:

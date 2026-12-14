@@ -205,7 +205,15 @@ def test_jobs1_vs_jobs4_identical(proj):
     assert {Path(t).name for t in t4} == {"test_a.gd", "test_b.gd"}
     # 条目恰一次：无重复 id，executed 计数与首跑一致（并行不丢不重）
     assert s4["mutants"] == s1["mutants"] > 0
-    assert s4["killed"] == 0 or True
+    # 披露同形：lines_selection 契约对象逐字同形、baseline_reused 同值、
+    # gut_diagnostics/host_wait 键在场性与串行同面
+    assert isinstance(s4.get("lines_selection"), dict), s4.get("lines_selection")
+    assert s4["lines_selection"] == s1["lines_selection"]
+    assert set(s4["lines_selection"]) == {
+        "requested", "requested_count", "hit", "hit_count", "skipped_no_site"}
+    assert s4.get("baseline_reused") == s1.get("baseline_reused")
+    assert ("gut_diagnostics" in s4) == ("gut_diagnostics" in s1)
+    assert ("host_wait" in s4) == ("host_wait" in s1)
 
 
 @pytest.mark.real_godot
@@ -248,3 +256,30 @@ def test_mutation_single_site_stays_single_task(proj):
     assert s.get("requested_jobs") == 4
     assert s.get("jobs_limit_reason") == "caliper_serial"
     assert not (s.get("chunk_slices") or 0) > 1
+
+
+@pytest.mark.real_godot
+def test_few_retry_below_jobs_no_crash_units_clamp(proj):
+    """少 retry 位点（n_retry=3 < jobs=4）：不崩溃，披露 units 钳制具名。
+
+    QA 复验点名边界：`_inject_selection_block` 在 groups=None 时
+    int(groups) 的 TypeError 不得再现（stdout 恒 JSON、manifest 仍单写）。
+    """
+    p1, r1 = _run_cli(proj, "--lines", "4", "--mutate-all", "--auto-prepare")
+    m1 = _verdict_map(proj["root"])
+    p4, r4 = _run_cli(proj, "--lines", "4", "--mutate-all",
+                      "--auto-prepare", "--jobs", "4")
+    s4 = r4["summary"]
+    assert p1.returncode in (0, 1) and p4.returncode in (0, 1)
+    # n_retry=3 < 请求 4：真实并发 = 片数（≤3），请求/钳制原因具名披露
+    assert s4.get("requested_jobs") == 4
+    assert s4["jobs"] == s4.get("chunk_slices")
+    expected_jobs = min(3, s4["jobs"])
+    assert expected_jobs == s4["jobs"]
+    assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap")
+    # lines_selection 同形对象
+    assert isinstance(s4.get("lines_selection"), dict)
+    assert s4["lines_selection"] == r1["summary"]["lines_selection"]
+    # verdict 条目恰一次且与串行同图
+    assert _verdict_map(proj["root"]) == m1
+    assert len(m1) == 3

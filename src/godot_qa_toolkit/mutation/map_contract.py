@@ -373,13 +373,16 @@ def _load_map_doc_quiet(root: str) -> "dict | None":
 
 def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
     """SEE-1726 §SPEC-002：prepare 段登记 tests-face 变更事件（run-local、
-    仅进程内；不落盘、不写 resume verdict/cache）。"""
+    仅进程内；不落盘、不写 resume verdict/cache）。
+
+    同一 run 可能有两段 prepare（gate 早续新 + 主准备链）：第二次的空结果
+    不覆盖第一次的真实事件（record_prepare_events 并集合并语义）。"""
     from .face_events import capture_changed_test_events, \
         record_prepare_events
     try:
         record_prepare_events(capture_changed_test_events(root, doc, files))
     except Exception:  # noqa: BLE001 — 证据捕获失败不阻断 prepare（回退原序）
-        record_prepare_events({})
+        return
 
 
 def refresh(project_root: str, files: "list[str] | None" = None,

@@ -40,13 +40,56 @@ def test_chunk_boundaries_empty_and_single():
 # --------------------------------------------------------------- 调度披露面
 
 
-def test_scheduling_disclosure_multisite_parallel():
+@pytest.mark.parametrize("cap", [None, 2, 3, 8])
+def test_scheduling_disclosure_multisite_parallel(cap, monkeypatch):
+    if cap is not None:
+        monkeypatch.setenv("GQT_MUTATION_JOBS_CAP", str(cap))
+    else:
+        monkeypatch.delenv("GQT_MUTATION_JOBS_CAP", raising=False)
     out = caliperchunks.scheduling_disclosure(n_sites=10, requested_jobs=4,
                                               jobs=4)
-    assert out["chunk_slices"] == 4
-    assert out["jobs"] == 4  # 真实并发 = min(生效, 位点数)
+    eff = caliperchunks.effective_jobs(4)  # 产品有效 jobs（随 cap 钳制）
+    assert out["chunk_slices"] == min(eff, 10)
+    assert out["jobs"] == min(eff, 10)  # 真实并发 = min(生效, 位点数)
     assert out.get("requested_jobs") == 4
-    assert "jobs_limit_reason" not in out
+    if eff < 4:
+        assert out["jobs_limit_reason"] == "jobs_cap"
+    else:
+        assert "jobs_limit_reason" not in out
+
+
+@pytest.mark.parametrize("cap", [None, 2, 3, 8])
+def test_scheduling_disclosure_retry_below_jobs(cap, monkeypatch):
+    """少 retry 位点（2 <= n < jobs）：披露 jobs=片数、reason 具名。"""
+    if cap is not None:
+        monkeypatch.setenv("GQT_MUTATION_JOBS_CAP", str(cap))
+    else:
+        monkeypatch.delenv("GQT_MUTATION_JOBS_CAP", raising=False)
+    out = caliperchunks.scheduling_disclosure(n_sites=3, requested_jobs=4,
+                                              jobs=4)
+    eff = caliperchunks.effective_jobs(4)
+    slices = min(eff, 3)
+    assert out["chunk_slices"] == slices
+    assert out["jobs"] == slices
+    assert out["requested_jobs"] == 4
+    if eff < 4:
+        assert out["jobs_limit_reason"] == "jobs_cap"
+    else:
+        assert out["jobs_limit_reason"] == "mutation_sites"
+
+
+def test_units_clamp_none_groups_no_typeerror():
+    """QA 崩溃回归：groups=None + slices 时不得 int(None)。"""
+    from godot_qa_toolkit.mutation import testscan
+    out = testscan.concurrency_disclosure(
+        "line", groups=None, jobs=4, slices=3, requested_jobs=None)
+    assert out == {"jobs": 3, "jobs_limit_reason": "mutation_sites",
+                   "chunk_slices": 3}
+    # groups 在场时既有形态不变
+    out2 = testscan.concurrency_disclosure(
+        "line", groups=2, jobs=8, slices=2, requested_jobs=None)
+    assert out2["selection_groups"] == 2
+    assert out2["jobs_limit_reason"] == "selection_groups"
 
 
 def test_scheduling_disclosure_single_site_mutation_sites():
@@ -62,7 +105,7 @@ def test_scheduling_disclosure_no_request_zero_increment():
     out = caliperchunks.scheduling_disclosure(n_sites=10, requested_jobs=None,
                                               jobs=None)
     # 未显式请求：不落 requested 键，只披露片数（= 默认编排同一钳制口径）
-    assert out == {"chunk_slices": effective_jobs(None)}
+    assert out == {"chunk_slices": min(effective_jobs(None), 10)}
     assert "requested_jobs" not in out
     assert caliperchunks.scheduling_disclosure(n_sites=10, requested_jobs=1,
                                                jobs=1) == {}
@@ -236,3 +279,58 @@ def test_run_serial_when_jobs_one_or_mutation_only(tmp_path, monkeypatch):
                                 reuse_coverage=False, select_mode="full",
                                 **kwargs)
     assert calls == []
+
+
+# --------------------------------------------------------------- 披露同形面
+
+
+def test_parallel_lines_selection_stays_contract_object():
+    """并行 summary.lines_selection 必须与串行同形（对象，非行号 list）。"""
+    from godot_qa_toolkit.mutation import caliper_parallel
+    result = {"tool": "mutation", "ok": True, "summary": {}, "failures": []}
+    obj = {"requested": [4, 7], "requested_count": 2, "hit": [4, 7],
+           "hit_count": 2, "skipped_no_site": []}
+    caliper_parallel._apply_scheduling(result, n_slices=2, jobs_eff=4,
+                                       requested_jobs=4)
+    caliper_parallel._apply_caliper_disclosures(
+        result, {"lines_selection": obj}, caliper_parallel.StageClock(),
+        {"rc": 0, "tail": "", "elapsed": 0.0})
+    assert result["summary"]["lines_selection"] == obj
+    assert isinstance(result["summary"]["lines_selection"], dict)
+
+
+def test_parallel_baseline_reused_reflects_snapshot_source():
+    from godot_qa_toolkit.mutation import caliper_parallel
+    cold = {"summary": {}, "failures": []}
+    caliper_parallel._apply_caliper_disclosures(
+        cold, {}, caliper_parallel.StageClock(),
+        {"rc": 0, "tail": "", "elapsed": 1.2})
+    assert cold["summary"]["baseline_reused"] is False  # 父层实测 baseline
+    mapped = {"summary": {}, "failures": []}
+    caliper_parallel._apply_caliper_disclosures(
+        mapped, {}, caliper_parallel.StageClock(),
+        {"rc": 0, "tail": "", "elapsed": 0.0, "source": "map"})
+    assert mapped["summary"]["baseline_reused"] is True
+
+
+def test_parallel_merge_collects_chunk_diagnostics(monkeypatch):
+    """分片诊断聚合：传输键进 runner 累积面并被剥离（与 executor 同面）。"""
+    from godot_qa_toolkit.mutation import caliper_parallel, runner
+    runner._LAST_GUT_DIAGNOSTICS.clear()
+    base_summary = {
+        "file": "calc.gd", "jobs": 1, "mutants": 1, "killed": 1,
+        "survived": 0, "timeout": 0, "run_errors": 0, "suspect": 0,
+        "budget": 50, "scoped": True, "executed": 1,
+        "baseline_reused": True,
+    }
+    r1 = {"tool": "mutation", "ok": True, "summary": dict(base_summary),
+          "failures": [],
+          "_gut_diag_transfer": [{"source": "godot", "text": "SCRIPT ERROR: x"}]}
+    r2 = {"tool": "mutation", "ok": True, "summary": dict(base_summary),
+          "failures": []}
+    payloads = [{"file": "calc.gd", "timeout_s": 600, "total_sites": 2},
+                {"file": "calc.gd", "timeout_s": 600, "total_sites": 2}]
+    caliper_parallel._merge([r1, r2], payloads, 2)
+    assert {"source": "godot", "text": "SCRIPT ERROR: x"} in         runner._LAST_GUT_DIAGNOSTICS
+    assert "_gut_diag_transfer" not in r1
+    runner._LAST_GUT_DIAGNOSTICS.clear()

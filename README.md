@@ -54,7 +54,7 @@ exits `2`.
 ## Quick start
 
 ```bash
-pip install "git+https://github.com/tadki/godot-qa-toolkit.git@v0.4.4"
+pip install "git+https://github.com/tadki/godot-qa-toolkit.git@v0.4.5"
 gqt --help     # sanity-check the installed entry points
 
 # Run the project's GUT suite (full audit face, sharded parallel)
@@ -116,7 +116,7 @@ To add or change a doc, follow [`docs/doc-maintenance.md`](docs/doc-maintenance.
 ## Versioning
 
 Consumers pin by **git tag**; `pyproject.toml` `version` must equal the tag
-(currently `0.4.4` ↔ `v0.4.4`). Below `1.0` a minor bump may carry breaking
+(currently `0.4.5` ↔ `v0.4.5`). Below `1.0` a minor bump may carry breaking
 CLI or contract changes.
 
 ## Development

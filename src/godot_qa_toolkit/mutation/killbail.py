@@ -78,23 +78,59 @@ def parse_host_hung_marker(tail: str) -> "dict | None":
             "scripts_total": int(m.group(3))}
 
 
-# SEE-1606 §SPEC-PERF1：历史杀手排序开关。默认值由 A/A≥3 + 交错 A/B≥3
-# 实测落定（perf1-report.json：C∈{8,16,32,64} 收益 3.8%/-0.6%/3.6%/-0.85%
-# 均不超各自噪声带 5.4%/5.9%/40%/9.1%，verdict 零翻转）→ 无收益超噪声
-# 保留现默认（原序），机制经 env opt-in（GQT_MUTATION_TEST_ORDER=history）。
+# SEE-1606 §SPEC-PERF1 / SEE-1726 §SPEC-002：kill-bail 脚本排序。
+# 两段语义分开成两个开关值：
+# - 新/变更测试优先（`changed`）：SEE-1726 §SPEC-002 的默认调度面——本次
+#   prepare 记录的 GUT test_new/test_changed 脚本排最前，其余保原序；
+# - 历史杀手降序（`history`）：SEE-1606 §SPEC-PERF1 opt-in（A/A≥3 + 交错
+#   A/B≥3 实测收益未超噪声带），在优先组之后对剩余脚本按逐测试证书计数
+#   降序排列。
+# 显式 off 值 = 关闭两段排序（原序逃生门）。
 ENV_TEST_ORDER = "GQT_MUTATION_TEST_ORDER"
 _TEST_ORDER_DEFAULT = False
+_CERT_SCHEMA = "killer-cert/4"  # identity.CERT_SCHEMA（历史计数只认现行证书）
 
 
 def resolve_test_order(flag: bool | None = None) -> bool:
-    """排序开关：显式 flag 最高优先；env 在场即权威（off 值 False、其余
-    True）；未设置取默认（实测落定为 False——保留现状原序）。"""
+    """历史杀手降序开关（SEE-1606 §SPEC-PERF1 opt-in）：显式 flag 最高
+    优先；env `history` 即开、off 值关；未设置取默认（实测落定为 False）。"""
     if flag is not None:
         return bool(flag)
+    return _order_mode() == "history"
+
+
+def resolve_priority_order() -> bool:
+    """新/变更优先开关（SEE-1726 §SPEC-002 默认面）：仅显式 off 值关断。"""
+    return _order_mode() != "off"
+
+
+def _order_mode() -> str:
     raw = os.environ.get(ENV_TEST_ORDER, "").strip().lower()
-    if raw:
-        return raw not in (*_OFF_VALUES, "off")
-    return _TEST_ORDER_DEFAULT
+    if raw in (*_OFF_VALUES, "off"):
+        return "off"
+    return "history" if raw == "history" else "changed"
+
+
+def _canonical_script(script: str, by_basename: "dict[str, str]") -> str:
+    """选择目录 wrapper 路径 → 原脚本 res 路径（按 basename 归一）。
+
+    唯一命中才归一；同名歧义保持原样（不猜测归属）。"""
+    if ".gqt-attr-select/" not in str(script):
+        return script
+    cand = by_basename.get(Path(str(script)).name)
+    return cand or script
+
+
+def _basename_index(res_paths) -> dict[str, str]:
+    """res 路径集 → basename 索引（同名即剔除，歧义不归一）。"""
+    seen: dict[str, str] = {}
+    for p in res_paths or ():
+        name = Path(str(p)).name
+        if name in seen and seen[name] != p:
+            seen[name] = ""
+            continue
+        seen[name] = p
+    return {k: v for k, v in seen.items() if v}
 
 
 def order_scripts_by_history(scripts: list[str],
@@ -109,12 +145,65 @@ def order_scripts_by_history(scripts: list[str],
         key=lambda t: (-int(history.get(t[1]) or 0), t[0]))]
 
 
+def order_scripts_by_changed_and_history(
+        scripts: list[str], changed_res: "set[str] | None" = None,
+        history: "dict[str, int] | None" = None) -> list[str]:
+    """SEE-1726 §SPEC-002：新/变更优先 → 逐测试历史击杀降序 → 确定性原序。
+
+    - 优先组 = 命中本次 prepare 变更事件的脚本（按清单原序，集合成员不变）；
+    - 剩余脚本在 history 非空时按逐测试证书计数降序（同分/缺失保原序）；
+    - 两段证据都空 = 入参原序的副本（不原地改写）。
+    排序仅置换清单，绝不增删成员、不重排单脚本内的 GUT 测试函数。"""
+    changed = changed_res or set()
+    hist = history or {}
+    by_basename = _basename_index(changed)
+    hist_by_name = _basename_index(hist)
+    priority: list[str] = []
+    rest: list[tuple[int, str]] = []
+    for idx, script in enumerate(scripts):
+        canon = _canonical_script(script, by_basename)
+        if changed and canon in changed:
+            priority.append(script)
+        else:
+            rest.append((idx, script))
+
+    def _count(item: "tuple[int, str]") -> int:
+        idx, script = item
+        canon = _canonical_script(script, hist_by_name)
+        return int(hist.get(canon) or hist.get(script) or 0)
+
+    rest_sorted = [s for _, s in sorted(rest, key=lambda t: (-_count(t), t[0]))]
+    return priority + rest_sorted
+
+
+def _count_entry_certs(rec, counts: "dict[str, int]") -> None:
+    """单条目 killed_by 证书 → 脚本计数（每证 = 一个 killer test）。
+
+    非 dict 条目 / 非 list killed_by / 缺 script_path 一律跳过；显式携带
+    非现行 schema（killer-cert/4）的旧证书不参与调度（下轮必重跑）。"""
+    killed_by = rec.get("killed_by") if isinstance(rec, dict) else None
+    if not isinstance(killed_by, list):
+        return
+    for cert in killed_by:
+        if not isinstance(cert, dict):
+            continue
+        schema = cert.get("schema")
+        if schema is not None and schema != _CERT_SCHEMA:
+            continue
+        script = cert.get("script_path")
+        if script:
+            counts[script] = counts.get(script, 0) + 1
+
+
 def kill_history(project_root: str, target_file: str) -> "dict[str, int]":
     """resume v2 store → 每脚本历史击杀数（killed_by 证书聚合，只读）。
 
     扫描 `gqt-mutation-resume-v2/*/manifest.json`，rel 命中的 store 逐条目
-    聚合 `killed_by[].script_path` 计数。任何读失败/损坏/无条目 = 该数据
-    缺席（诚实降级 → 确定性原序），绝不抛出。"""
+    聚合 `killed_by[].script_path` 计数——**每条 certificate = 一个 killer
+    test**，同一脚本多证书即多杀手（SEE-1726 §SPEC-002 的「逐测试计数聚合
+    到脚本」）。显式携带非 `killer-cert/4` schema 的证书（旧版下轮必重跑）
+    不参与调度。任何读失败/损坏/无条目 = 该数据缺席（诚实降级 → 确定性
+    原序），绝不抛出。"""
     import json
     from ..timing import project_relative
     from .resume2 import RESUME_V2_DIRNAME
@@ -136,12 +225,7 @@ def kill_history(project_root: str, target_file: str) -> "dict[str, int]":
                     rec = json.loads(entry.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     continue
-                for cert in (rec.get("killed_by") or []) \
-                        if isinstance(rec, dict) else []:
-                    script = cert.get("script_path") \
-                        if isinstance(cert, dict) else None
-                    if script:
-                        counts[script] = counts.get(script, 0) + 1
+                _count_entry_certs(rec, counts)
         return counts
     except OSError:
         return {}

@@ -363,6 +363,25 @@ def resolve_renew_budget_s(timeout_s: "int | float",
                      f"{_RENEW_BUDGET_SCALE}×timeout_s={int(timeout_s)})")
 
 
+def _load_map_doc_quiet(root: str) -> "dict | None":
+    """续新前 map 文档只读装载；缺失/损坏 → None（事件面按无证据）。"""
+    try:
+        return _load_map_doc(root)
+    except Exception:  # noqa: BLE001 — 证据缺席即不推断变更
+        return None
+
+
+def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
+    """SEE-1726 §SPEC-002：prepare 段登记 tests-face 变更事件（run-local、
+    仅进程内；不落盘、不写 resume verdict/cache）。"""
+    from .face_events import capture_changed_test_events, \
+        record_prepare_events
+    try:
+        record_prepare_events(capture_changed_test_events(root, doc, files))
+    except Exception:  # noqa: BLE001 — 证据捕获失败不阻断 prepare（回退原序）
+        record_prepare_events({})
+
+
 def refresh(project_root: str, files: "list[str] | None" = None,
             timeout_s: int = 600,
             renew_budget_s: "int | None" = None) -> dict:
@@ -492,9 +511,13 @@ def _refresh_locked(root: str, files: "list[str]",
     st = status(root, files)
     if st["fresh"]:
         doc = _load_map_doc(root)
+        _capture_face_events(root, files, doc)
         return {"fresh": True, "already_fresh": True,
                 "view": MapView(root, doc,
                                 map_path=map_path(Path(root)))}
+    # SEE-1726 §SPEC-002：events 唯一来源 = prepare 续新前的 map 足迹
+    # （prepare 后 tests_face 已被续新覆写，届时再快照必为空）。
+    _capture_face_events(root, files, _load_map_doc_quiet(root))
     # C3-R19（要点②）+ C3-R20（F1）：status 的预言即本函数的实际动作。
     # 直接全量重建只留给结构性缺失（无可续新内容：缺判定表 / 视图构造
     # 失败 / schema/arms 失配 / 缺 feature_sha256 键）与 pristine 失配；

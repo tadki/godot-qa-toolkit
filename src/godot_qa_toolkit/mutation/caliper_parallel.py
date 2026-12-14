@@ -1,0 +1,250 @@
+"""SEE-1726 §SPEC-004/§SPEC-005 — 多位点 `--lines` 卡尺的并行执行编排。
+
+父层（本模块，单进程）：
+1. 取一份**共享判定基线**（map 合成快照优先；冷源才实测一次 baseline）；
+2. 按父层已完成的差分（reused 已排除）把 retry 位点均分成片；
+3. 每片交给独立子进程跑 `run_mutation(retry_ids=slice)`——子进程复用既有
+   冷/热通道路由、自适应 timeout、kill-bail 与 test 级过滤；
+4. 分片报告按既有合并纪律（`merging._merge_results`）拼成单文件 summary，
+   再由 `executor._inject_diff_results` 注入父层 reused / uncovered / 差分
+   披露并**单点**写 resume v2 manifest（并发子进程不写 manifest，条目按
+   stable-id 分片零重叠）。
+
+安全边界：
+- 只有显式 `--jobs > 1` 才进入本路径；`--jobs 1`、未请求并发、单点
+  `--mutation` 与基线脏/中止形态都退回既有串行面（零语义分叉）。
+- 每片继承**完全相同的 tests_glob / selection_meta**（卡尺行级测试面）——
+  不静默扩大测试面；片间只是位点不同。
+- 子进程复用同一 resume store key（tests_glob + 身份包），条目 disjoint；
+  manifest 只有一个写者（父层）。
+"""
+
+from __future__ import annotations
+
+import uuid
+from concurrent.futures import ProcessPoolExecutor
+
+from .caliperchunks import chunk_ids, effective_jobs
+from .stagetiming import StageClock
+
+# 进程池工厂（单测可注入替身）
+_pool_factory = ProcessPoolExecutor
+
+
+def _shared_baseline(path, project_root: str, tests_glob: str | None,
+                     timeout_s: int, precomputed_baseline):
+    """父层共享 baseline 快照（map 合成优先，冷源实测一次）。
+
+    失败/中止形态返回 None——调用方退回串行面，由既有中止契约统一出
+    named JSON（不在并行层复制第二套错误语义）。"""
+    if precomputed_baseline is not None:
+        return precomputed_baseline
+    from . import runner as _r
+    try:
+        snap = _r._synthesized_map_baseline(path, project_root, tests_glob)
+    except Exception:  # noqa: BLE001 — 合成失败退回串行（具名语义在串行面）
+        return None
+    if snap is not None:
+        return snap
+    try:
+        rc, tail, elapsed = _r._run_baseline(project_root, tests_glob,
+                                             timeout_s)
+    except Exception:  # noqa: BLE001 — 超时等中止交回串行面
+        return None
+    return {"rc": rc, "tail": tail, "elapsed": elapsed}
+
+
+def _baseline_parallel_safe(snapshot: dict) -> bool:
+    """基线脏 / 启动失败 / 中止开关 → 不并行（串行面语义更全）。"""
+    from ..gutexec.parse import _looks_like_godot_launch_failure, \
+        _parse_failing_tests
+    if int(snapshot.get("rc") or 0) != 0 \
+            and _looks_like_godot_launch_failure(str(snapshot.get("tail")
+                                                     or "")):
+        return False
+    return not _parse_failing_tests(str(snapshot.get("tail") or ""))
+
+
+def _chunk_payloads(*, path, project_root, slices, baseline,
+                    budget, timeout_s, tests_glob, binary_kind, timeout_factor,
+                    total_sites, identity, worker_channel, select_mode,
+                    selection_meta, break_on_baseline_failure,
+                    baseline_break_trigger, kill_bail, run_id, hang_run_id,
+                    n_retry: int) -> list[dict]:
+    """分片 payload（字段与既有 `merging._chunk_worker` 契约同形）。"""
+    payloads: list[dict] = []
+    for i, ids in enumerate(slices):
+        payloads.append({
+            "file": str(path), "project_root": project_root,
+            "budget": budget, "timeout_s": timeout_s,
+            "tests_glob": tests_glob,
+            # 条目与父层 manifest 同 key（组 glob 只承载测试面）。
+            "store_tests_glob": tests_glob,
+            "binary_kind": binary_kind,
+            "timeout_factor": timeout_factor,
+            "total_sites": total_sites,
+            "attention": None,
+            "mutate_all": False,
+            "retry_ids": list(ids),
+            "baseline": baseline,
+            "progress": {"run_id": run_id, "worker": f"caliper{i + 1}",
+                         "total": n_retry},
+            "identity": identity,
+            "worker_channel": worker_channel,
+            "select_mode": select_mode,
+            "selection_meta": selection_meta,
+            "break_on_baseline_failure": break_on_baseline_failure,
+            "baseline_break_trigger": baseline_break_trigger,
+            "kill_bail": kill_bail,
+            "hang_run_id": hang_run_id,
+        })
+    return payloads
+
+
+def _plan_ctx(disclosures, executed_list, reused, untouched, header_hash,
+              scope_hashes, store2, original_src, mutants, results_uncovered,
+              selection_meta, select_mode, jobs_eff, total_sites, budget,
+              n_slices: int) -> dict:
+    """父层收尾上下文（`_inject_one` / manifest 单写者所需）。"""
+    ctx = {
+        "plan": _PlanProxy(reused, executed_list, untouched, disclosures),
+        "executed": executed_list, "untouched": untouched,
+        "header_hash": header_hash, "scope_hashes": scope_hashes,
+        "store2": store2, "src": original_src, "mutants": mutants,
+        "uncovered": list(results_uncovered or []),
+        "test_selection": selection_meta, "selection_mode": select_mode,
+        "requested_jobs": None, "effective_jobs": jobs_eff,
+        "chunk_slices": n_slices,
+        "coverage_prefilter_source": (disclosures or {}).get(
+            "coverage_prefilter"),
+    }
+    if total_sites > budget:
+        ctx["budget_truncated"] = True
+        ctx["total_sites"] = total_sites
+    return ctx
+
+
+class _PlanProxy:
+    """差分计划的最小只读视图（`_inject_one` 消费 reused/executed/untouched）。
+
+    `diff_active` 由父层 disclosures 是否含 `diff_skipped` 决定（与串行
+    caliper 同门：无 manifest / mutate-all 时不评估差分、不落 diff 键）。"""
+
+    def __init__(self, reused, executed, untouched, disclosures=None):
+        self.reused = reused or {}
+        self.executed = executed or []
+        self.untouched = untouched or []
+        self.diff_active = bool((disclosures or {}).get("diff_skipped")
+                                is not None)
+        self.mutate_all = False
+
+
+def _merge(reports: list[dict], payloads: list[dict], jobs_eff: int) -> dict:
+    """既有合并纪律复用（计数求和/失败去重/证书拼接）。"""
+    from .merging import _merge_results
+
+    merged = _merge_results(payloads, reports, jobs_eff)
+    results = merged.pop("results")
+    merged.pop("failures", None)
+    return {**merged, "results": results}
+
+
+def run_parallel(*, path, project_root: str, original_src: str, mutants,
+                 executed_list, reused, results_uncovered, prior_entries,
+                 scope_hashes, disclosures, budget, tests_glob, timeout_s,
+                 precomputed_baseline, store2, timeout_factor, header_hash,
+                 scoped: bool, total_sites, identity, worker_channel,
+                 select_mode: str, selection_meta: dict, requested_jobs: int,
+                 break_on_baseline_failure: bool,
+                 baseline_break_trigger: str, kill_bail,
+                 clock: "StageClock | None" = None,
+                 binary_kind: str | None = None) -> "dict | None":
+    """并行执行卡尺 retry 位点并返回单文件 flat 报告；不可并行返回 None。"""
+    from . import runner as _r
+
+    clock = clock or StageClock()
+    if len(executed_list) <= 1:
+        return None
+    with clock.stage("baseline"):
+        baseline = _shared_baseline(path, project_root, tests_glob,
+                                    int(timeout_s), precomputed_baseline)
+    if baseline is None or not _baseline_parallel_safe(baseline):
+        return None
+    jobs_eff = effective_jobs(requested_jobs)
+    slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
+    if len(slices) <= 1:
+        return None
+    from .progress import new_run_id
+    run_id = new_run_id()
+    from . import hang_registry as _hang_reg
+    hang_run_id = _hang_reg.run_id() or uuid.uuid4().hex
+    if not _hang_reg.run_id():
+        _hang_reg.configure(project_root, hang_run_id)
+    payloads = _chunk_payloads(
+        path=path, project_root=project_root,
+        slices=slices, baseline=baseline, budget=budget, timeout_s=timeout_s,
+        tests_glob=tests_glob, binary_kind=binary_kind,
+        timeout_factor=timeout_factor, total_sites=total_sites,
+        identity=identity, worker_channel=worker_channel,
+        select_mode=select_mode, selection_meta=selection_meta,
+        break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
+        run_id=run_id, hang_run_id=hang_run_id,
+        n_retry=len(executed_list))
+    from .merging import _chunk_worker
+    with clock.stage("per_mutant"):
+        with _pool_factory(max_workers=min(jobs_eff, len(slices))) as pool:
+            reports = list(pool.map(_chunk_worker, payloads))
+    merged = _merge(reports, payloads, jobs_eff)
+    result = merged["results"][0]
+    ctx = _plan_ctx(disclosures, executed_list, reused, [], header_hash,
+                    scope_hashes, store2, original_src, mutants,
+                    results_uncovered, selection_meta, select_mode, jobs_eff,
+                    total_sites, budget, len(slices))
+    from .executor import _inject_diff_results
+    _inject_diff_results([result], {str(path): ctx})
+    _apply_scheduling(result, len(slices), jobs_eff, requested_jobs,
+                      selection_meta, select_lines=selection_meta.get("lines"))
+    _apply_caliper_disclosures(result, disclosures, clock, baseline)
+    return result
+
+
+def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
+                      requested_jobs: int, selection_meta: dict,
+                      select_lines=None) -> None:
+    """summary 的调度/选面披露（真实生效并发，不虚报）。"""
+    from .caliperchunks import scheduling_disclosure
+
+    s = result.setdefault("summary", {})
+    s["jobs"] = min(jobs_eff, n_slices)
+    s["chunk_slices"] = n_slices
+    if requested_jobs is not None and int(requested_jobs) > 1:
+        s["requested_jobs"] = int(requested_jobs)
+        reason = scheduling_disclosure(
+            n_slices, requested_jobs, requested_jobs).get("jobs_limit_reason")
+        if reason:
+            s["jobs_limit_reason"] = reason
+    s["selection_mode"] = "lines"
+    if select_lines is not None:
+        s["lines_selection"] = select_lines
+
+
+def _apply_caliper_disclosures(result: dict, disclosures: dict,
+                               clock: StageClock, baseline: dict) -> None:
+    """卡尺选面/差分披露与父层 baseline 计时并入 summary。"""
+    s = result.setdefault("summary", {})
+    for k, v in (disclosures or {}).items():
+        if k in ("lines_selection", "test_selection", "diff_skipped",
+                 "resumed", "killed_by_certificates", "executed",
+                 "coverage_prefilter"):
+            s.setdefault(k, v)
+        elif k == "selected":
+            continue
+        else:
+            s.setdefault(k, v)
+    s["baseline_reused"] = True
+    st = s.setdefault("stage_timings", {})
+    elapsed = float(baseline.get("elapsed") or 0.0)
+    # 父层共享 baseline 只执行一次；子片报告的 baseline 耗时是同一份快照
+    # 的 elapsed（合并会乘 N），此处以父层实测值覆盖（不虚报）。
+    st["baseline"] = round(elapsed, 3)

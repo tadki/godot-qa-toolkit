@@ -124,7 +124,7 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import killbail
+from . import caliperchunks, face_events, killbail
 from ..gutexec.parse import (
     GUT_SCRIPT_RES_PATH,
     _GUT_RUN_EVIDENCE,
@@ -258,6 +258,26 @@ def timeout_below_default_disclosure(timeout_s: int,
     return int(timeout_s) < int(default)
 
 
+def _caliper_serial_disclosure(s: dict, select_ids, select_lines,
+                               jobs: int | None) -> None:
+    """SEE-1717 §SPEC-012 + SEE-1726 §SPEC-004：卡尺串行披露守门。
+
+    多位点 `--lines` 在 `--jobs > 1` 时已由编排层并行（chunk_slices 在场）；
+    本披露只覆盖走到本函数仍未并行的形态（单点 `--mutation`、单 retry
+    位点、基线脏退回串行、顶层已分片的注入腿）——未传或 1 时零键增量。"""
+    caliper_parallel = (s.get("chunk_slices") or 0) > 1 \
+        and select_lines is not None and select_ids is None
+    if not ((select_ids or select_lines) and jobs is not None and jobs > 1
+            and not caliper_parallel):
+        return
+    from .testscan import concurrency_disclosure
+    cap_disc = concurrency_disclosure(
+        "lines", None, 1, requested_jobs=int(jobs),
+        serial_reason="caliper_serial")
+    if cap_disc:
+        s.update(cap_disc)
+
+
 def warn_timeout_below_default(timeout_s: int,
                                default: int = DEFAULT_TIMEOUT_S) -> None:
     """§SPEC-017：低于默认值打一行 stderr 提示；等于/高于默认零输出
@@ -320,15 +340,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         # SEE-1717 §SPEC-017：低超时标记仅在用户显式压低时落键。
         if timeout_below_default_disclosure(timeout_s):
             s.setdefault("timeout_below_default", True)
-        # SEE-1717 §SPEC-012：卡尺恒为串行单任务——用户显式 --jobs > 1
-        # 时具名披露 caliper_serial（未传或 1 时零键增量）。
-        if (select_ids or select_lines) and jobs is not None and jobs > 1:
-            from .testscan import concurrency_disclosure
-            cap_disc = concurrency_disclosure(
-                "lines", None, 1, requested_jobs=int(jobs),
-                serial_reason="caliper_serial")
-            if cap_disc:
-                s.update(cap_disc)
+        _caliper_serial_disclosure(s, select_ids, select_lines, jobs)
     if isinstance(s, dict) and "stage_timings" in s:
         wall_s = time.monotonic() - t0
         s["stage_timings"]["total"] = round(wall_s, 3)
@@ -789,21 +801,7 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
     # SEE-1610 §SPEC-IMPL：test 级筛选开关（默认开启，flag/env 可关断）。
     # 仅当 chunk 携带组内映射（tests_allow）且开关开启时下发宿主；
     # fn/file/full 选面与无映射组天然不含 tests_allow → 行为不变。
-    global _ACTIVE_ALLOW_TESTS
-    _ACTIVE_ALLOW_TESTS = None
-    _ta = (selection_meta or {}).get("tests_allow") or {}
-    if _ta and killbail.resolve_test_filter():
-        # C3-R21（D2）：宿主 face 过滤按收集脚本 basename 匹配（选择
-        # wrapper 与原件同名）——真建图身份的脚本段是 res:// 全路径，
-        # 统一归一为 basename 下发（合成夹具的裸 basename 不受影响）。
-        _ACTIVE_ALLOW_TESTS = (
-            [[Path(str(i).partition("::")[0]).name,
-              str(i).partition("::")[2]]
-             for i in (_ta.get("identities") or [])]
-            + [[Path(str(s2)).name, "*"]
-               for s2 in (_ta.get("script_lane") or [])])
-    global _ACTIVE_ALLOW_SCOPE
-    _ACTIVE_ALLOW_SCOPE = str(_ta.get("scope") or "line") if _ta else None
+    _activate_allow_tests(selection_meta)
     scoped = tests_glob is not None
     plan = _core_plan(
         c, path, project_root, original_src, tests_glob=tests_glob,
@@ -816,6 +814,25 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         return _no_sites_result(str(path), scoped)
     (store2, prior_entries, reused, untouched, disclosures, executed_list,
      results_uncovered) = plan
+    # SEE-1726 §SPEC-004：多位点 `--lines` 显式 `--jobs > 1` → 编排层并行
+    # （retry 位点 disjoint 分片；父层单点写 manifest）。基线脏/中止形态
+    # 由并行层返回 None 退回下方串行面，既有中止 JSON 契约不变。
+    parallel = _try_caliper_parallel(
+        c=c, path=path, project_root=project_root,
+        original_src=original_src, executed_list=executed_list,
+        reused=reused, results_uncovered=results_uncovered,
+        prior_entries=prior_entries, disclosures=disclosures,
+        budget=budget, tests_glob=tests_glob, timeout_s=timeout_s,
+        precomputed_baseline=precomputed_baseline, store2=store2,
+        timeout_factor=timeout_factor, scoped=scoped, identity=identity,
+        worker_channel=worker_channel, select_mode=select_mode,
+        selection_meta=selection_meta, retry_ids=retry_ids,
+        select_ids=select_ids, select_lines=select_lines, jobs=jobs,
+        break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
+        clock=clock, binary_kind=binary_kind)
+    if parallel is not None:
+        return parallel
     return _execute_planned(
         path, project_root, original_src, original_src, c["mutants"],
         executed_list, reused, results_uncovered, prior_entries,
@@ -828,6 +845,63 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
+def _activate_allow_tests(selection_meta: dict | None) -> None:
+    """宿主 test 级 allowlist 的 per-run 进程级上下文（SEE-1610 §SPEC-IMPL）。"""
+    global _ACTIVE_ALLOW_TESTS, _ACTIVE_ALLOW_SCOPE
+    _ta = (selection_meta or {}).get("tests_allow") or {}
+    active = bool(_ta) and killbail.resolve_test_filter()
+    _ACTIVE_ALLOW_TESTS = _allow_test_rows(_ta) if active else None
+    _ACTIVE_ALLOW_SCOPE = str(_ta.get("scope") or "line") if _ta else None
+
+
+def _allow_test_rows(ta: dict) -> list:
+    """tests_allow → 宿主 allowlist 行（C3-R21 D2：basename 归一）。
+
+    选择 wrapper 与原件同名；真建图身份脚本段是 res:// 全路径，统一归一
+    为 basename 下发（合成夹具的裸 basename 不受影响）。"""
+    rows = [[Path(str(i).partition("::")[0]).name,
+             str(i).partition("::")[2]]
+            for i in (ta.get("identities") or [])]
+    rows += [[Path(str(s)).name, "*"] for s in (ta.get("script_lane") or [])]
+    return rows
+
+
+def _try_caliper_parallel(*, c: dict, path, project_root: str,
+                          original_src: str, executed_list, reused,
+                          results_uncovered, prior_entries, disclosures,
+                          budget, tests_glob, timeout_s,
+                          precomputed_baseline, store2, timeout_factor,
+                          scoped: bool, identity, worker_channel,
+                          select_mode: str, selection_meta: dict, retry_ids,
+                          select_ids, select_lines, jobs,
+                          break_on_baseline_failure: bool,
+                          baseline_break_trigger: str, kill_bail,
+                          clock: StageClock, binary_kind: str | None):
+    """SEE-1726 §SPEC-004：多位点卡尺并行派发门（不可并行面返回 None）。
+
+    基线脏/中止形态由并行层返回 None，调用方退回串行面（既有中止 JSON
+    契约单源）。"""
+    if not caliperchunks.parallel_eligible(
+            select_lines=select_lines, select_ids=select_ids,
+            retry_ids=retry_ids, jobs=jobs, n_retry=len(executed_list)):
+        return None
+    from .caliper_parallel import run_parallel
+    return run_parallel(
+        path=path, project_root=project_root, original_src=original_src,
+        mutants=c["mutants"], executed_list=executed_list, reused=reused,
+        results_uncovered=results_uncovered, prior_entries=prior_entries,
+        scope_hashes=c["scope_hashes"], disclosures=disclosures,
+        budget=budget, tests_glob=tests_glob, timeout_s=timeout_s,
+        precomputed_baseline=precomputed_baseline, store2=store2,
+        timeout_factor=timeout_factor, header_hash=c["header_hash"],
+        scoped=scoped, total_sites=c["total_sites"], identity=identity,
+        worker_channel=worker_channel, select_mode=select_mode,
+        selection_meta=selection_meta, requested_jobs=int(jobs),
+        break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
+        clock=clock, binary_kind=binary_kind)
+
+
 def _execute_planned(path, project_root, original_src, backup, mutants,
                      executed_list, reused, results_uncovered, prior_entries,
                      scope_hashes, disclosures, budget, tests_glob,
@@ -1535,11 +1609,20 @@ def _run_mutant_loop(
     return raw_pairs, baseline_reused, baseline_elapsed, slot_info
 
 def _ordered_bail_scripts(project_root, path, bail_scripts):
-    """SEE-1606 §SPEC-PERF1：历史杀手优先（None / env 关断 → 原样返回）。"""
-    if bail_scripts is None or not killbail.resolve_test_order():
+    """SEE-1726 §SPEC-002 + SEE-1606 §SPEC-PERF1：kill-bail 脚本排序。
+
+    新/变更测试优先（默认面）→ 逐测试历史击杀降序（env opt-in）→ 原序。
+    None / 空清单 / 两段证据皆空 → 原样返回。只读 run-local 证据面与
+    resume 证书；不写任何持久 verdict/cache。"""
+    if not bail_scripts:
         return bail_scripts
-    return killbail.order_scripts_by_history(
-        bail_scripts, killbail.kill_history(str(project_root), str(path)))
+    changed = face_events.current_changed_res()
+    history = (killbail.kill_history(str(project_root), str(path))
+               if killbail.resolve_test_order() else {})
+    if not changed and not history:
+        return bail_scripts
+    return killbail.order_scripts_by_changed_and_history(
+        bail_scripts, changed_res=changed, history=history)
 
 
 def _baseline_skip_disclosure(*, dirty: bool, skip_applied: bool,

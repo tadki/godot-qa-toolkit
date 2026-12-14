@@ -126,7 +126,7 @@ Write, cleanup, isolation and scratch-directory rules are listed in
   key's products survive. Compile several features together with `--keys` (a
   private suite dir), or recompile each key immediately before running it.
 
-## Command reference (aligned with v0.4.4 `--help`)
+## Command reference (aligned with v0.4.5 `--help`)
 
 ### gherkin compile
 

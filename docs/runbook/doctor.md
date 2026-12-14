@@ -87,7 +87,7 @@ Field-level definitions: [gut-and-doctor contract](../contracts/gut-and-doctor.m
 
 ## Command reference
 
-Aligned with the `--help` output of gqt 0.4.4.
+Aligned with the `--help` output of gqt 0.4.5.
 
 ### doctor
 

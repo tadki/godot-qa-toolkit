@@ -166,7 +166,7 @@ actual wait as `elapsed_s`.
 
 ## Command reference
 
-Aligned with the `--help` output of gqt 0.4.4.
+Aligned with the `--help` output of gqt 0.4.5.
 
 ### gut run
 

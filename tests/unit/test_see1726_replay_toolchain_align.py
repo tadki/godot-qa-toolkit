@@ -102,6 +102,27 @@ def test_run_case_replay_realigns_inside_env_window(tmp_path, monkeypatch):
     assert order == ["realign", "steps"]  # 对齐先于场景步（env 窗口内）
 
 
+def test_template_fingerprint_ignores_toolchain_identity():
+    """SEE-1751 同型钉：嵌入 map 的 ``report_recipe_hash`` 含运行机工具链
+    身份（已安装 gqt 包版本 bump 即漂移）——模板语义指纹不钉该一字段，
+    否则每次版本 bump 后真机重录比对必红（录制件仓内字节零改动、
+    产品新鲜判定仍由回放体内现算对账）。其余语义字段漂移仍须咬合。"""
+    base = {".qa-cache/attribution-map.json": json.dumps(_map_doc()),
+            "project.godot": "config_version=5\n"}
+    bumped_doc = _map_doc()
+    bumped_doc["report_recipe_hash"] = "f" * 64
+    bumped = {**base,
+              ".qa-cache/attribution-map.json": json.dumps(bumped_doc)}
+    assert rs.template_fingerprint(base, "{ROOT}", "{HOME}") \
+        == rs.template_fingerprint(bumped, "{ROOT}", "{HOME}")
+    drifted_doc = _map_doc()
+    drifted_doc["arms"] = {"gut_full": {"line_to_tests": {"1": ["x"]}}}
+    drifted = {**base,
+               ".qa-cache/attribution-map.json": json.dumps(drifted_doc)}
+    assert rs.template_fingerprint(base, "{ROOT}", "{HOME}") \
+        != rs.template_fingerprint(drifted, "{ROOT}", "{HOME}")
+
+
 class _NullCtx:
     def __init__(self, tag):
         self.tag = tag

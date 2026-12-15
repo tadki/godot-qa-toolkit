@@ -615,9 +615,13 @@ def realign_template_map_toolchain(root: Path) -> None:
 
 
 # 模板语义指纹的挥发键（逐 run 墙钟/计时字段）——进快照但不进指纹。
+# SEE-1751：report_recipe_hash 同属运行机身份面——含已安装 gqt 包版本
+# （版本 bump 即漂移；真机重录探针实测三例唯一语义漂移即此字段），进
+# 快照但不进指纹；其产品新鲜即使回放体内现算对账，不由指纹把守。
 _FINGERPRINT_VOLATILE_KEYS = {
     "wall_s", "arm_exec_s", "gherkin_leg_exec_s", "import_wall_s",
     "probe_s", "timings", "dir_wait_ms", "leg_exec_s", "probe_wall_s",
+    "report_recipe_hash",
 }
 # 指纹跳过的文件：引擎二进制缓存（.godot，prewarm 证明以自身 digest
 # 钉它）、prewarm 证明（含逐 run digest）与 mutation resume-v2 台账

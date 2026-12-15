@@ -351,15 +351,15 @@ _DEFAULT_MAP_SHARD_WIDTH = 6
 _DEFAULT_MAP_GHERKIN_SHARDS = 4
 
 
-def _resolve_map_parallel(explicit, env_name: str, field: str,
-                          default: int) -> "tuple[int, str]":
+def _resolve_map_parallel(explicit: "int | str | None", env_name: str,
+                          field: str, default: int) -> "tuple[int, str]":
     """并行度单源解析：显式参数 > 显式 env > 代码缺省，来源随值披露
     （口径与 ``resolve_renew_budget_s`` 一致）。非法显式参数具名失败
     （MapContractError，含字段名与原值）；非法 env 忽略并回退下一级、
     来源串披露非法原值与回退去向（不静默吞掉）。值 1 = 串行。"""
     if explicit is not None:
         try:
-            value = int(explicit)  # type: ignore[arg-type]
+            value = int(explicit)
         except (TypeError, ValueError):
             value = -1
         if isinstance(explicit, bool) or value < 1:
@@ -408,13 +408,17 @@ def resolve_global_godot_slots() -> "tuple[int, str]":
 
 
 def resolve_map_shard_width(explicit=None) -> "tuple[int, str]":
-    """GUT 臂分片数 (值, 来源)：参数 > ``GQT_MAP_SHARD_WIDTH`` > 6。"""
+    """GUT 臂分片数 (值, 来源)：参数 > ``GQT_MAP_SHARD_WIDTH`` > 6。
+
+    ``explicit`` 可为 ``int``、``str`` 或 ``None``（CLI 入口按 ``str`` 传入）。"""
     return _resolve_map_parallel(explicit, ENV_MAP_SHARD_WIDTH,
                                  "shard_width", _DEFAULT_MAP_SHARD_WIDTH)
 
 
 def resolve_map_gherkin_shards(explicit=None) -> "tuple[int, str]":
-    """gherkin 臂分片数 (值, 来源)：参数 > ``GQT_MAP_GHERKIN_SHARDS`` > 4。"""
+    """gherkin 臂分片数 (值, 来源)：参数 > ``GQT_MAP_GHERKIN_SHARDS`` > 4。
+
+    ``explicit`` 可为 ``int``、``str`` 或 ``None``（CLI 入口按 ``str`` 传入）。"""
     return _resolve_map_parallel(explicit, ENV_MAP_GHERKIN_SHARDS,
                                  "gherkin_shards",
                                  _DEFAULT_MAP_GHERKIN_SHARDS)

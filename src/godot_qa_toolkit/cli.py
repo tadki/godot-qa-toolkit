@@ -871,7 +871,7 @@ def _usage_exit(message: str) -> int:
 
 def _prepare_map_fresh(project_root: str, files: list[str],
                        timeout_s: int,
-                       _outcome: "dict | list | None" = None) -> None:
+                       outcome_sink: "dict | list | None" = None) -> None:
     """map 续新单点（§SPEC-021）：先引擎导入（prewarm，重生成
     内容指纹内的侧车）、后续新。显式 off（单元面既定形态）不做任何
     map 维护（不 prewarm 不续新）。prewarm 失败不阻断（LOW-5：预热失败
@@ -887,11 +887,11 @@ def _prepare_map_fresh(project_root: str, files: list[str],
         prewarm_import(project_root)
     except Exception as e:  # noqa: BLE001 — LOW-5 预热失败不打破
         print(f"prewarm flow error (before refresh): {e}", file=sys.stderr)
-    _outcome_refresh = refresh(project_root, files, timeout_s=timeout_s)
+    outcome_refresh = refresh(project_root, files, timeout_s=timeout_s)
     # SEE-1753 §SPEC-008：mutation prepare 的续新并行度披露通道——outcome
     # 追加进调用方传入的列表（无列表沿用既有无返回语义，默认行为不变）。
-    if isinstance(_outcome, list):
-        _outcome.append(_outcome_refresh)
+    if isinstance(outcome_sink, list):
+        outcome_sink.append(outcome_refresh)
 
 
 def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
@@ -928,7 +928,7 @@ def _map_source_prepare_early(args: argparse.Namespace,
         _prepare_map_fresh(
             str(Path(args.project_root)), files_all,
             timeout_s=int(getattr(args, "timeout", 600) or 600),
-            _outcome=_MUTATION_PREPARE_OUTCOMES)
+            outcome_sink=_MUTATION_PREPARE_OUTCOMES)
     except (MutationSelectionError, SelectionError) as e:
         return _selection_error_payload(args, e)
     except (MapContractError, BaselineSourceError) as e:
@@ -1028,7 +1028,7 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
             str(Path(args.project_root)),
             [str(f) for f in (getattr(args, "files", None) or [])],
             timeout_s=int(getattr(args, "timeout", 600) or 600),
-            _outcome=_MUTATION_PREPARE_OUTCOMES)
+            outcome_sink=_MUTATION_PREPARE_OUTCOMES)
     except MutationSelectionError as e:
         return _selection_error_payload(args, e)
     except MapContractError as e:

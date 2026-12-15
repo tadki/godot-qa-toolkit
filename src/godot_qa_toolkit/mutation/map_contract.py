@@ -343,6 +343,83 @@ _RENEW_BUDGET_FLOOR_S = 60
 _RENEW_BUDGET_SCALE = 4
 
 
+ENV_MAP_SHARD_WIDTH = "GQT_MAP_SHARD_WIDTH"
+ENV_MAP_GHERKIN_SHARDS = "GQT_MAP_GHERKIN_SHARDS"
+# 缺省与 orchestrator 既有默认同值（measurement/orchestrator.py 的
+# shard_width=6 / gherkin_shards=4）——不传任何开关时行为与旧版一致。
+_DEFAULT_MAP_SHARD_WIDTH = 6
+_DEFAULT_MAP_GHERKIN_SHARDS = 4
+
+
+def _resolve_map_parallel(explicit, env_name: str, field: str,
+                          default: int) -> "tuple[int, str]":
+    """并行度单源解析：显式参数 > 显式 env > 代码缺省，来源随值披露
+    （口径与 ``resolve_renew_budget_s`` 一致）。非法显式参数具名失败
+    （MapContractError，含字段名与原值）；非法 env 忽略并回退下一级、
+    来源串披露非法原值与回退去向（不静默吞掉）。值 1 = 串行。"""
+    if explicit is not None:
+        try:
+            value = int(explicit)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            value = -1
+        if isinstance(explicit, bool) or value < 1:
+            raise MapContractError(
+                f"invalid {field}: {explicit!r} — must be an integer "
+                f">= 1 (1 = sequential)")
+        return value, f"parameter {field}={value}"
+    import os as _os
+
+    raw = _os.environ.get(env_name, "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            value = -1
+        if value >= 1:
+            return value, f"explicit env {env_name}={raw}"
+        return default, (f"explicit env {env_name}={raw} invalid, "
+                         f"fallback to default: {default}")
+    return default, f"default: {default}"
+
+
+def resolve_global_godot_slots() -> "tuple[int, str]":
+    """全局 Godot 槽容量 (值, 来源)：env ``GQT_GLOBAL_GODOT_SLOTS`` 优先、
+    缺省 ``max(2, cpu//2)``——与 ``gutexec.engine.slot_capacity`` 同值同
+    口径（容量计算单源在引擎侧，此处只做来源披露，不改既有闸语义）。两
+    道闸独立叠加：分片宽是「想开几路」，槽是「跨进程最多几路」，实际
+    并行 = 两者钳制后的较小面（SEE-1753 更正：闸已先行存在，新开关不
+    取代它、只在其上补正式参数与披露）。"""
+    import os as _os
+
+    from ..gutexec.engine import ENV_GLOBAL_SLOTS, slot_capacity
+
+    raw = _os.environ.get(ENV_GLOBAL_SLOTS, "").strip()
+    value = slot_capacity()
+    if raw:
+        try:
+            parsed = int(raw)
+        except ValueError:
+            parsed = -1
+        if parsed > 0:
+            return value, f"explicit env {ENV_GLOBAL_SLOTS}={raw}"
+        return value, (f"explicit env {ENV_GLOBAL_SLOTS}={raw} invalid, "
+                       f"fallback to default: max(2, cpu//2)={value}")
+    return value, f"default: max(2, cpu//2)={value}"
+
+
+def resolve_map_shard_width(explicit=None) -> "tuple[int, str]":
+    """GUT 臂分片数 (值, 来源)：参数 > ``GQT_MAP_SHARD_WIDTH`` > 6。"""
+    return _resolve_map_parallel(explicit, ENV_MAP_SHARD_WIDTH,
+                                 "shard_width", _DEFAULT_MAP_SHARD_WIDTH)
+
+
+def resolve_map_gherkin_shards(explicit=None) -> "tuple[int, str]":
+    """gherkin 臂分片数 (值, 来源)：参数 > ``GQT_MAP_GHERKIN_SHARDS`` > 4。"""
+    return _resolve_map_parallel(explicit, ENV_MAP_GHERKIN_SHARDS,
+                                 "gherkin_shards",
+                                 _DEFAULT_MAP_GHERKIN_SHARDS)
+
+
 def resolve_renew_budget_s(timeout_s: "int | float",
                            explicit: "int | None" = None) -> "tuple[int, str]":
     """续新总时限 (秒, 来源)：显式参数 > 显式 env > 规模推导
@@ -387,7 +464,8 @@ def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
 
 def refresh(project_root: str, files: "list[str] | None" = None,
             timeout_s: int = 600,
-            renew_budget_s: "int | None" = None) -> dict:
+            renew_budget_s: "int | None" = None, *,
+            shard_width=None, gherkin_shards=None) -> dict:
     """prepare 专用维护动作：内部决定 create/increment/full。
 
     C3-R14（§SPEC-032③）全程持 `<map>.lock`：锁内 status 复检 fresh 即
@@ -411,6 +489,13 @@ def refresh(project_root: str, files: "list[str] | None" = None,
 
     budget_s, budget_source = resolve_renew_budget_s(
         timeout_s, explicit=renew_budget_s)
+    # SEE-1753：并行度在锁内解析（与预算同口径由调用方取值、orchestrator
+    # 只收数值入参）——并发调用同一 root 时各自用各自的解析结果，锁内
+    # 复检不串参数。解析在取锁前 fail-loud（非法值零阶段启动）。
+    resolved_shard_width, shard_width_source = resolve_map_shard_width(
+        shard_width)
+    resolved_gherkin_shards, gherkin_shards_source = \
+        resolve_map_gherkin_shards(gherkin_shards)
     lock_wait_s, lock_wait_source = resolve_map_lock_wait_s(timeout_s)
     lock_path = map_path(Path(root)) or str(
         Path(root) / ".qa-cache" / "attribution-map.json")
@@ -418,7 +503,11 @@ def refresh(project_root: str, files: "list[str] | None" = None,
                        wait_source=lock_wait_source):
         return _refresh_locked(root, files, timeout_s,
                                renew_budget_s=budget_s,
-                               renew_budget_source=budget_source)
+                               renew_budget_source=budget_source,
+                               shard_width=resolved_shard_width,
+                               shard_width_source=shard_width_source,
+                               gherkin_shards=resolved_gherkin_shards,
+                               gherkin_shards_source=gherkin_shards_source)
 
 
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
@@ -426,7 +515,9 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
                     timeout_s: int, *,
                     renew_deadline: "float | None" = None,
                     renew_budget_s: "int | float | None" = None,
-                    renew_budget_source: str = "") -> None:
+                    renew_budget_source: str = "",
+                    shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
+                    gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS) -> None:
     """续新阶梯（C3-R32/决策表定稿）：预言 = 计划（`_build_plan`——与
     status 同一来源），动作 = 按二维计划分派执行器（腿不再决策）：
 
@@ -450,7 +541,9 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
         _prepare_build_missing(root, files, timeout_s,
                                renew_deadline=renew_deadline,
                                renew_budget_s=renew_budget_s,
-                               renew_budget_source=renew_budget_source)
+                               renew_budget_source=renew_budget_source,
+                               shard_width=shard_width,
+                               gherkin_shards=gherkin_shards)
         return
     if plan.would_refresh == "error":
         # §SPEC-046d：真·归不了类的变更 → 具名失败（零 Godot 进程、
@@ -462,19 +555,27 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
         _prepare_full_rebuild(root, files, path, timeout_s,
                               renew_deadline=renew_deadline,
                               renew_budget_s=renew_budget_s,
-                              renew_budget_source=renew_budget_source)
+                              renew_budget_source=renew_budget_source,
+                              shard_width=shard_width,
+                              gherkin_shards=gherkin_shards)
         return
     _prepare_increment_renewal(doc, root, path, sorted(changed), timeout_s,
                                plan=plan,
                                renew_deadline=renew_deadline,
                                renew_budget_s=renew_budget_s,
-                               renew_budget_source=renew_budget_source)
+                               renew_budget_source=renew_budget_source,
+                               shard_width=shard_width,
+                               gherkin_shards=gherkin_shards)
 
 
 def _refresh_locked(root: str, files: "list[str]",
                     timeout_s: int,
                     renew_budget_s: "int | float | None" = None,
-                    renew_budget_source: str = "") -> dict:
+                    renew_budget_source: str = "",
+                    shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
+                    shard_width_source: str = "",
+                    gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS,
+                    gherkin_shards_source: str = "") -> dict:
     """锁内段：复检 + 续新阶梯 + 装填后校验（调用方持 `<map>.lock`）。
 
     SEE-1720 §SPEC-003/H-2：``renew_budget_s`` 是**开工前**的约束——
@@ -511,11 +612,18 @@ def _refresh_locked(root: str, files: "list[str]",
     # 锁内复检（D1 并发修复：后到者不重复增量）——status 只读探测；
     # fresh 时 status 已按要点①验证视图可构造（构造失败按不新鲜处理），
     # 此处按同一 doc 重建视图（含 map_path 披露）。
+    # SEE-1753：生效并行度（含来源）成功 outcome 必披露——already_fresh
+    # 路径同样披露当前生效值（零阶段启动时这也是唯一可核对面）。
+    parallelism = {"shard_width": shard_width,
+                   "shard_width_source": shard_width_source,
+                   "gherkin_shards": gherkin_shards,
+                   "gherkin_shards_source": gherkin_shards_source}
     st = status(root, files)
     if st["fresh"]:
         doc = _load_map_doc(root)
         _capture_face_events(root, files, doc)
         return {"fresh": True, "already_fresh": True,
+                "parallelism": parallelism,
                 "view": MapView(root, doc,
                                 map_path=map_path(Path(root)))}
     # SEE-1726 §SPEC-002：events 唯一来源 = prepare 续新前的 map 足迹
@@ -545,7 +653,9 @@ def _refresh_locked(root: str, files: "list[str]",
             _prepare_build_missing(root, files, effective_timeout,
                                    renew_deadline=deadline,
                                    renew_budget_s=renew_budget_s,
-                                   renew_budget_source=renew_budget_source)
+                                   renew_budget_source=renew_budget_source,
+                                   shard_width=shard_width,
+                                   gherkin_shards=gherkin_shards)
         else:
             try:
                 doc = load_map(path)
@@ -560,7 +670,9 @@ def _refresh_locked(root: str, files: "list[str]",
                     reason=f"attribution map unreadable ({e}) — rebuilding",
                     renew_deadline=deadline,
                     renew_budget_s=renew_budget_s,
-                    renew_budget_source=renew_budget_source)
+                    renew_budget_source=renew_budget_source,
+                    shard_width=shard_width,
+                    gherkin_shards=gherkin_shards)
             else:
                 changed, drift, _pristine_ok = _prepare_drift_state(
                     doc, root, files)
@@ -568,7 +680,9 @@ def _refresh_locked(root: str, files: "list[str]",
                                 effective_timeout,
                                 renew_deadline=deadline,
                                 renew_budget_s=renew_budget_s,
-                                renew_budget_source=renew_budget_source)
+                                renew_budget_source=renew_budget_source,
+                                shard_width=shard_width,
+                                gherkin_shards=gherkin_shards)
         renewal_meta = ({"budget_s": renew_budget_s,
                          "source": renew_budget_source,
                          "effective_timeout_s":
@@ -601,6 +715,7 @@ def _refresh_locked(root: str, files: "list[str]",
     # 重解析，视图披露不再带 null 路径。
     path = map_path(Path(root)) or path
     outcome = {"fresh": True, "already_fresh": False,
+               "parallelism": parallelism,
                "view": MapView(root, doc, map_path=path)}
     if renewal_meta is not None:
         outcome["renewal"] = renewal_meta

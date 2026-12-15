@@ -38,7 +38,7 @@ def _fake_refresh(already_fresh=False):
     调用点同形——腿完成即 note）。"""
     from godot_qa_toolkit.measurement import shadowio
 
-    def _refresh(root, tests, timeout_s=600, renew_budget_s=None):
+    def _refresh(root, tests, timeout_s=600, renew_budget_s=None, **_kw):
         shadowio.note_leg_diagnostics(
             types.SimpleNamespace(gqt_gut_diagnostics=[dict(BAD_SCRIPT_DIAG)]))
         return {"view": types.SimpleNamespace(

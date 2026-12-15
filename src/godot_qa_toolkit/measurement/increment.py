@@ -1160,7 +1160,9 @@ def run_attribution_increment(project_root: "str | Path",
                               calibration_every: int = 5,
                               rerun_full_face_ratio: float
                               = DEFAULT_RERUN_FULL_FACE_RATIO,
-                              plan: "object" = None) -> dict:
+                              plan: "object" = None,
+                              shard_width: int = 6,
+                              gherkin_shards: int = 4) -> dict:
     """C3-R14（§SPEC-032③）插桩互斥外壳：增量腿同样把插桩文本写进源
     树，与测量臂共用 `<root>/.qa-cache/probe-rw.lock` 串行化。
     `plan`（C3-R32）：`map_plan.RefreshPlan`——两臂各自的动作与整份失效
@@ -1194,7 +1196,8 @@ def run_attribution_increment(project_root: "str | Path",
             attribution_causal=attribution_causal,
             calibration_every=calibration_every,
             rerun_full_face_ratio=rerun_full_face_ratio,
-            plan=plan)
+            plan=plan, shard_width=shard_width,
+            gherkin_shards=gherkin_shards)
 
 
 def _load_baseline_with_conservation(baseline_path: str | Path) -> dict:
@@ -1378,7 +1381,8 @@ def _run_attribution_increment_locked(
         calibration_every: int = 5,
         rerun_full_face_ratio: float
         = DEFAULT_RERUN_FULL_FACE_RATIO,
-        plan: "object" = None) -> dict:
+        plan: "object" = None, shard_width: int = 6,
+        gherkin_shards: int = 4) -> dict:
     """增量重建主入口（含产物落盘与 provenance）。C3-R14：插桩互斥
     外壳。C3-R32：两臂动作与失效面随计划传入（`plan.inputs`），本函数
     只执行——GUT 臂重跑 `plan.gut.rerun`，feature 臂按 `plan.feature`
@@ -1400,7 +1404,9 @@ def _run_attribution_increment_locked(
         # hash → 映射永久"不新鲜"自锁）
         return _fallback_full_face(root, target_files, raw_recipe, out_path,
                                    classes, plan.gut.reason,
-                                   attribution_causal, timeout_s, t0)
+                                   attribution_causal, timeout_s, t0,
+                                   shard_width=shard_width,
+                                   gherkin_shards=gherkin_shards)
     rerun = set(inputs.gut_rerun)
     removed = set(classes.get("prod_removed") or [])
     invalidation = {"rerun": rerun,
@@ -2572,7 +2578,9 @@ def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
                         causal: bool, timeout_s: int, t0: float, *,
                         renew_deadline: "float | None" = None,
                         renew_budget_s: "int | float | None" = None,
-                        renew_budget_source: str = "") -> dict:
+                        renew_budget_source: str = "",
+                        shard_width: int = 6,
+                        gherkin_shards: int = 4) -> dict:
     # D1：新增生产文件必须并入重建 target 面——否则 brand_new.gd 永远
     # 不进图（回退仅重建基线 targets 时新文件被静默漏测）。
     # SEE-1610 §SPEC-N1：已删除文件从重建 target 面剔除（基线继承的
@@ -2588,7 +2596,9 @@ def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
                            attribution_out=str(out_path),
                            renew_deadline=renew_deadline,
                            renew_budget_s=renew_budget_s,
-                           renew_budget_source=renew_budget_source)
+                           renew_budget_source=renew_budget_source,
+                           shard_width=shard_width,
+                           gherkin_shards=gherkin_shards)
     # L-A2：失败全量重建（坏脚本 / 超时分片等）→ 具名错误指向臂门原因，
     # 不再落成下游 `attribution map missing arms.gut_full` 的文案错位
     # （report ok=False 或产物缺有效臂 = 重建没成立，fail-loud、旧图不变）。

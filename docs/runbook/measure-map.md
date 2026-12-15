@@ -21,11 +21,18 @@ needs GUT plus a resolvable Godot binary.
 # the map lives at .qa-cache/attribution-map.json and the tool decides whether
 # to create, increment, or fully rebuild it (or reports it already fresh).
 gqt measure map-update --project-root .
+
+# Force serial renewal for both map-building arms.
+gqt measure map-update --project-root . --shard-width 1 --gherkin-shards 1
+
+# Apply the same serial settings to mutation's automatic prepare renewal.
+GQT_MAP_SHARD_WIDTH=1 GQT_MAP_GHERKIN_SHARDS=1 \
+  gqt mutation <file> --project-root .
 ```
 
 ## Output & exit codes
 
-- `gut_diagnostics`: error-level diagnostics from the map build/renewal legs ride the command's `summary.gut_diagnostics[]` (`{source, level, text, script?}`); the key is absent when empty and an `already_fresh` response is byte-identical (see [measure.md](measure.md)).
+- `gut_diagnostics`: error-level diagnostics from the map build/renewal legs ride the command's `summary.gut_diagnostics[]` (`{source, level, text, script?}`); the key is absent when empty, and an `already_fresh` response does not add it (see [measure.md](measure.md)).
 - map-update: on success (`ok=true`, exit `0`) `summary.mode` is what the map's
   status predicted before the refresh — `create` / `increment` / `full` /
   `fresh` — with `map_path`, `already_fresh` and `fresh` alongside. `reason`
@@ -60,6 +67,15 @@ gqt measure map-update --project-root .
   stage: before preparing each target file, the stage checks the remaining
   budget and, once exhausted, returns `ok=false` / exit `1` without starting
   another file. A completed renewal is never turned into a failure.
+- Successful responses disclose `shard_width`, `shard_width_source`,
+  `gherkin_shards`, `gherkin_shards_source`, `global_godot_slots`, and
+  `global_godot_slots_source`, including when `already_fresh=true`. The CLI
+  flag beats its `GQT_MAP_*` environment variable, which beats the default;
+  `1` means sequential. Shard width is the requested per-arm fan-out, while
+  `GQT_GLOBAL_GODOT_SLOTS` remains the independent cross-process engine cap;
+  the smaller side limits actual parallelism. See the
+  [measure-map contract](../contracts/measure-map.md) for source strings and
+  invalid-value handling.
 - Three bounded-wait failures leave the old map's bytes untouched and return
   `ok=false` / exit `1`: the map lock was not obtained within its wait cap
   (`map lock wait exceeded <s>s on <lock file> — another renewal holds the
@@ -153,13 +169,15 @@ surface caps are described in
 
 ### measure map-update
 
-`gqt measure map-update [--project-root <root>] [--timeout 600] [--renew-budget N] [--godot-bin <path>]`
+`gqt measure map-update [--project-root <root>] [--timeout 600] [--renew-budget N] [--shard-width N] [--gherkin-shards N] [--godot-bin <path>]`
 
 | Argument | Default | Meaning |
 |---|---|---|
 | `--project-root <root>` | discover from CWD | Target Godot project root; explicit value wins |
 | `--timeout <s>` | 600 | Per-leg GUT timeout in seconds; also derives the total renewal budget when `--renew-budget` and `GQT_MAP_RENEW_BUDGET_S` are absent |
 | `--renew-budget <s>` | derived: `max(60, 4×--timeout)` | Total renewal wall-clock budget in seconds. It is checked at preflight and before each target file's instrumentation preparation, and each execution leg's timeout is clamped to the remaining budget. Exhaustion returns a named `ok=false` / exit `1` without changing the old map's bytes; a completed renewal is not turned into a failure. This flag wins over `GQT_MAP_RENEW_BUDGET_S`; either beats the derived value |
+| `--shard-width <n>` | `GQT_MAP_SHARD_WIDTH`, then 6 | GUT-arm map-renewal shard count; `1` = sequential. Flag > env > default. Invalid CLI values fail by name; invalid env values fall back to 6 with the fallback disclosed in `shard_width_source` |
+| `--gherkin-shards <n>` | `GQT_MAP_GHERKIN_SHARDS`, then 4 | Gherkin-arm map-renewal shard count; `1` = sequential. Flag > env > default. Invalid CLI values fail by name; invalid env values fall back to 4 with the fallback disclosed in `gherkin_shards_source` |
 | `--godot-bin <path>` | omitted | Godot binary for the toolchain probe |
 
 A thin adapter over the map contract's refresh: one call creates, increments,

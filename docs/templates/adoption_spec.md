@@ -17,6 +17,7 @@
 1. 按 `docs/contracts/gherkin.md` 的 `gqt gherkin compile` 一节准备 `addons/gqt_gherkin/schema.json` 与
    `validator.gd`：schema 最小形如
    `{"schema":"gqt-gherkin-addon/1.0","requires_gqt":"v0.4.4","testing_api":"see1468-gherkin/2"}`；
+   这里 `v0.4.4` 是仍受支持的旧最低版本示例，不是当前发布 pin；保留理由与全部兼容样本见 `docs/contracts/gherkin.md`「旧版本样本的保留边界」。
    validator 必须 exit 0，且最后一份含 `supported_majors` 的合法 verdict 为
    `ok=true`、`supported_majors=[1]`。无需 enable addon 或配置 autoload。
 2. 复制 `testing_api.gd.md` 模板到 `res://addons/gqt_gherkin/harness.gd`，

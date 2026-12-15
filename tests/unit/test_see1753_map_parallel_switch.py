@@ -251,3 +251,348 @@ def test_map_update_cli_invalid_parallel_value_named(capsys, tmp_path,
     assert payload["ok"] is False
     assert field in json.dumps(payload, ensure_ascii=False)
     assert bad in json.dumps(payload, ensure_ascii=False)
+
+
+def test_resolve_map_parallel_rejects_bool_explicit():
+    """bool 是 int 子类，但真/假不是合法分片数：不得被 int() 截成 1/0
+    绕过校验。"""
+    for resolve in (map_contract.resolve_map_shard_width,
+                    map_contract.resolve_map_gherkin_shards):
+        for bad in (True, False):
+            with pytest.raises(MapContractError):
+                resolve(bad)
+
+
+# ----------------------------------------------------------------------
+# CLI 透传与来源披露、mutation summary 投影（§SPEC-007/008）
+# ----------------------------------------------------------------------
+
+def test_map_update_cli_forwards_parallel_flags_and_discloses_sources(
+        capsys, tmp_path, monkeypatch):
+    """CLI 两个开关传到 refresh，成功 summary 披露四键（值 + 来源）与
+    全局槽两键。"""
+    from godot_qa_toolkit.cli import main
+    from godot_qa_toolkit.mutation import map_contract as mc
+
+    (tmp_path / "project.godot").write_text("config_version=5\n")
+    monkeypatch.setattr(mc, "status",
+                        lambda root, tests: {"would_refresh": None})
+    seen = {}
+
+    def _fake_refresh(root, files, timeout_s=600, renew_budget_s=None,
+                      shard_width=None, gherkin_shards=None):
+        seen["shard_width"] = shard_width
+        seen["gherkin_shards"] = gherkin_shards
+        sw, sw_src = mc.resolve_map_shard_width(shard_width)
+        gs, gs_src = mc.resolve_map_gherkin_shards(gherkin_shards)
+        return {"fresh": True, "already_fresh": True,
+                "view": type("V", (), {"map_path": "x", "doc": {}})(),
+                "parallelism": {
+                    "shard_width": sw,
+                    "shard_width_source": sw_src,
+                    "gherkin_shards": gs,
+                    "gherkin_shards_source": gs_src}}
+
+    monkeypatch.setattr(mc, "refresh", _fake_refresh)
+    monkeypatch.delenv(mc.ENV_MAP_SHARD_WIDTH, raising=False)
+    monkeypatch.delenv(mc.ENV_MAP_GHERKIN_SHARDS, raising=False)
+    rc = main(["measure", "map-update", "--project-root", str(tmp_path),
+               "--shard-width", "1", "--gherkin-shards", "2"])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True
+    assert seen == {"shard_width": "1", "gherkin_shards": "2"}
+    s = payload["summary"]
+    assert s["shard_width"] == 1 and s["gherkin_shards"] == 2
+    assert s["shard_width_source"] == "parameter shard_width=1"
+    assert s["gherkin_shards_source"] == "parameter gherkin_shards=2"
+    assert "global_godot_slots" in s
+    assert "global_godot_slots_source" in s
+
+
+def test_map_update_summary_without_parallelism_keeps_global_slots_only(
+        capsys, tmp_path, monkeypatch):
+    """无 parallelism 块的 outcome（旧形态）零四键增量，全局槽两键
+    仍披露。"""
+    from godot_qa_toolkit.cli import main
+    from godot_qa_toolkit.gutexec import engine
+    from godot_qa_toolkit.mutation import map_contract as mc
+
+    (tmp_path / "project.godot").write_text("config_version=5\n")
+    monkeypatch.setattr(mc, "status",
+                        lambda root, tests: {"would_refresh": None})
+    monkeypatch.setattr(
+        mc, "refresh",
+        lambda *a, **k: {"fresh": True, "already_fresh": True,
+                         "view": type("V", (), {"map_path": "x",
+                                                 "doc": {}})()})
+    monkeypatch.setenv(engine.ENV_GLOBAL_SLOTS, "2")
+    rc = main(["measure", "map-update", "--project-root", str(tmp_path)])
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True
+    s = payload["summary"]
+    for key in ("shard_width", "shard_width_source",
+                "gherkin_shards", "gherkin_shards_source"):
+        assert key not in s
+    assert s["global_godot_slots"] == 2
+    assert s["global_godot_slots_source"] == \
+        "explicit env GQT_GLOBAL_GODOT_SLOTS=2"
+
+
+def test_prepare_map_fresh_appends_refresh_outcome_to_sink(
+        tmp_path, monkeypatch):
+    """_prepare_map_fresh 把 refresh outcome 追加进调用方 sink；不传
+    sink 时默认行为不变。"""
+    import godot_qa_toolkit.cli as cli
+    from godot_qa_toolkit.mutation import executor as mx
+    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.mutation import truth_select as ts
+
+    monkeypatch.setattr(ts, "mode", lambda: "auto")
+    monkeypatch.setattr(mx, "prewarm_import", lambda *a, **k: None)
+    sentinel = {"fresh": True, "parallelism": {"shard_width": 1}}
+    calls = []
+
+    def _fake_refresh(root, files, timeout_s=600, **kw):
+        calls.append((root, files, timeout_s))
+        return sentinel
+
+    monkeypatch.setattr(mc, "refresh", _fake_refresh)
+    root = str(tmp_path / "proj")
+    sink = []
+    cli._prepare_map_fresh(root, [], 17, outcome_sink=sink)
+    assert sink == [sentinel]
+    assert calls == [(root, [], 17)]
+    assert cli._prepare_map_fresh(root, [], 17) is None
+    assert sink == [sentinel]
+
+
+def test_project_last_outcome_uses_tail_parallelism_and_global_slots(
+        monkeypatch):
+    """mutation summary 投影取 outcomes 尾条（不是首条），四键值/来源与
+    全局槽两键并入 summary。"""
+    import godot_qa_toolkit.cli as cli
+    from godot_qa_toolkit.gutexec import engine
+
+    monkeypatch.setenv(engine.ENV_GLOBAL_SLOTS, "2")
+    first = {"parallelism": {
+        "shard_width": 1,
+        "shard_width_source": "parameter shard_width=1",
+        "gherkin_shards": 1,
+        "gherkin_shards_source": "parameter gherkin_shards=1"}}
+    last = {"parallelism": {
+        "shard_width": 3,
+        "shard_width_source": "explicit env GQT_MAP_SHARD_WIDTH=3",
+        "gherkin_shards": 2,
+        "gherkin_shards_source": "explicit env GQT_MAP_GHERKIN_SHARDS=2"}}
+    result = {"summary": {}}
+    cli._project_last_outcome(result, [first, last])
+    s = result["summary"]
+    assert s["shard_width"] == 3 and s["gherkin_shards"] == 2
+    assert s["shard_width_source"] == \
+        "explicit env GQT_MAP_SHARD_WIDTH=3"
+    assert s["gherkin_shards_source"] == \
+        "explicit env GQT_MAP_GHERKIN_SHARDS=2"
+    assert s["global_godot_slots"] == 2
+    assert s["global_godot_slots_source"] == \
+        "explicit env GQT_GLOBAL_GODOT_SLOTS=2"
+
+
+def test_project_last_outcome_empty_or_parallelismless_is_zero_key():
+    """outcomes 为空 / 尾条无 parallelism / 尾条非 dict → 零键增量。"""
+    import godot_qa_toolkit.cli as cli
+
+    result = {"summary": {}}
+    cli._project_last_outcome(result, [])
+    assert result == {"summary": {}}
+    cli._project_last_outcome(result, [{"fresh": True}, "not-a-dict"])
+    assert result == {"summary": {}}
+
+
+def _write_mutation_project(tmp_path):
+    root = tmp_path / "proj"
+    (root / "src").mkdir(parents=True)
+    (root / "tests" / "gut").mkdir(parents=True)
+    (root / "project.godot").write_text(
+        'config_version=5\n[application]\nconfig/name="see1753"\n')
+    (root / "src" / "calc.gd").write_text(
+        "extends RefCounted\n\nfunc add(a, b):\n\treturn a + b\n")
+    (root / "tests" / "gut" / "test_calc.gd").write_text(
+        "extends GutTest\nfunc test_a() -> void:\n\tassert_true(true)\n")
+    (root / "addons" / "gut").mkdir(parents=True)
+    (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub\n")
+    return root
+
+
+def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
+                      calls=None):
+    import godot_qa_toolkit.cli as cli
+    from godot_qa_toolkit.gutexec import engine
+    from godot_qa_toolkit.mutation import executor as mx
+    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.mutation import truth_select as ts
+
+    monkeypatch.setattr(ts, "mode", lambda: "auto")
+    monkeypatch.setattr(mx, "prewarm_import", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_bootstrap_import_or_contract",
+                        lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_plan_gate_mutation", lambda args: None)
+    monkeypatch.setattr(engine, "detect_binary_kind",
+                        lambda *a, **k: "linux")
+
+    def _fake_refresh(*a, **k):
+        if calls is not None:
+            calls.append(1)
+        return outcome if outcome is not None else {"fresh": True}
+
+    monkeypatch.setattr(mc, "refresh", _fake_refresh)
+    monkeypatch.setattr(
+        cli, "_dispatch_mutation",
+        lambda *a, **k: {"tool": "mutation", "ok": True,
+                         "summary": {}, "failures": []})
+    args = cli.build_parser().parse_args(
+        ["mutation", str(root / "src" / "calc.gd"),
+         "--project-root", str(root), "--budget", "1", *extra])
+    rc = cli.cmd_mutation(args)
+    return rc, json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("extra", [
+    ["--tests", "res://tests/gut"],
+    [],
+])
+def test_cmd_mutation_projects_prepare_parallelism(monkeypatch, capsys,
+                                                   tmp_path, extra):
+    """env 串行经 mutation prepare 的自动续新透传进 success summary——
+    显式 --tests 与默认两条入口都走同一 sink。"""
+    from godot_qa_toolkit.gutexec import engine
+
+    root = _write_mutation_project(tmp_path)
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    monkeypatch.setenv(engine.ENV_GLOBAL_SLOTS, "2")
+    outcome = {"fresh": True, "parallelism": {
+        "shard_width": 1,
+        "shard_width_source": "explicit env GQT_MAP_SHARD_WIDTH=1",
+        "gherkin_shards": 2,
+        "gherkin_shards_source": "explicit env GQT_MAP_GHERKIN_SHARDS=2"}}
+    rc, payload = _run_cmd_mutation(monkeypatch, capsys, root, extra,
+                                    outcome=outcome)
+    assert rc == 0 and payload["ok"] is True
+    s = payload["summary"]
+    assert s["shard_width"] == 1 and s["gherkin_shards"] == 2
+    assert s["shard_width_source"] == \
+        "explicit env GQT_MAP_SHARD_WIDTH=1"
+    assert s["gherkin_shards_source"] == \
+        "explicit env GQT_MAP_GHERKIN_SHARDS=2"
+    assert s["global_godot_slots"] == 2
+    assert s["global_godot_slots_source"] == \
+        "explicit env GQT_GLOBAL_GODOT_SLOTS=2"
+
+
+def test_cmd_mutation_clears_previous_prepare_outcomes(monkeypatch, capsys,
+                                                       tmp_path):
+    """cmd_mutation 入口清空当次 outcomes——第二次 run 不跑 prepare 时
+    不得把上一次 run 的并行度投影进本次 summary。"""
+    root = _write_mutation_project(tmp_path)
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+    outcome = {"fresh": True, "parallelism": {
+        "shard_width": 1,
+        "shard_width_source": "explicit env GQT_MAP_SHARD_WIDTH=1",
+        "gherkin_shards": 1,
+        "gherkin_shards_source": "explicit env GQT_MAP_GHERKIN_SHARDS=1"}}
+    calls = []
+    rc, payload = _run_cmd_mutation(
+        monkeypatch, capsys, root, ["--tests", "res://tests/gut"],
+        outcome=outcome, calls=calls)
+    assert rc == 0 and payload["summary"]["shard_width"] == 1
+    assert len(calls) == 1
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
+    rc2, payload2 = _run_cmd_mutation(
+        monkeypatch, capsys, root, ["--select", "full"], calls=calls)
+    assert rc2 == 0 and payload2["ok"] is True
+    assert len(calls) == 1
+    assert "shard_width" not in payload2["summary"]
+    assert "global_godot_slots" not in payload2["summary"]
+
+
+# ----------------------------------------------------------------------
+# 并发调用同一 root 各自解析、锁内复检不串参数（Revy QA LOW-2）
+# ----------------------------------------------------------------------
+
+def test_refresh_concurrent_same_root_each_keeps_own_parallelism(
+        tmp_path, monkeypatch):
+    """两个线程并发 refresh 同一 root：先到者（stale）用自身参数跑建图
+    腿并写回地图；后到者持锁复检为 fresh，只返回自身参数的 parallelism，
+    不复用先到者的解析值，也不重跑建图腿。"""
+    import threading
+    import time
+
+    from godot_qa_toolkit.mutation import truth_select
+    from godot_qa_toolkit.mutation import verdict_source
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    built = {"done": False}
+    leg_calls = []
+    in_leg = threading.Event()
+    allow_finish = threading.Event()
+    lock = threading.Lock()
+
+    monkeypatch.setattr(
+        map_contract, "status",
+        lambda root_, files: {"fresh": built["done"]})
+    monkeypatch.setattr(truth_select, "map_path", lambda p: None)
+    monkeypatch.setattr(map_contract, "_load_map_doc",
+                        lambda root_: {"test_verdicts": {}})
+    monkeypatch.setattr(map_contract, "assert_map_fresh",
+                        lambda root_, doc, files: None)
+    monkeypatch.setattr(map_contract, "MapView",
+                        lambda root_, doc, map_path="": {"doc": doc})
+
+    def _fake_build_missing(root_, files, timeout_s, **kwargs):
+        with lock:
+            leg_calls.append((threading.current_thread().name, kwargs))
+        in_leg.set()
+        allow_finish.wait(timeout=5)
+        built["done"] = True
+
+    monkeypatch.setattr(verdict_source, "_prepare_build_missing",
+                        _fake_build_missing)
+
+    outcomes = {}
+    errors = []
+
+    def _worker(name, shard_width, gherkin_shards):
+        try:
+            outcomes[name] = map_contract.refresh(
+                str(root), [], shard_width=shard_width,
+                gherkin_shards=gherkin_shards)
+        except Exception as e:  # pragma: no cover - failure diagnostics
+            errors.append((name, e))
+
+    t1 = threading.Thread(
+        target=_worker, args=("t1", 1, 1), name="t1")
+    t2 = threading.Thread(
+        target=_worker, args=("t2", 3, 2), name="t2")
+    t1.start()
+    assert in_leg.wait(timeout=5), "first worker never entered build leg"
+    t2.start()
+    # 给后到者时间抵达文件锁并阻塞等待（即使还未抵达，断言仍成立）。
+    time.sleep(0.2)
+    allow_finish.set()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert errors == []
+    assert len(leg_calls) == 1
+    assert leg_calls[0][1]["shard_width"] == 1
+    assert leg_calls[0][1]["gherkin_shards"] == 1
+    assert outcomes["t1"]["already_fresh"] is False
+    assert outcomes["t1"]["parallelism"]["shard_width"] == 1
+    assert outcomes["t1"]["parallelism"]["gherkin_shards"] == 1
+    assert outcomes["t2"]["already_fresh"] is True
+    assert outcomes["t2"]["parallelism"]["shard_width"] == 3
+    assert outcomes["t2"]["parallelism"]["gherkin_shards"] == 2
+    assert outcomes["t2"]["parallelism"]["shard_width_source"] == \
+        "parameter shard_width=3"
+    assert outcomes["t2"]["parallelism"]["gherkin_shards_source"] == \
+        "parameter gherkin_shards=2"

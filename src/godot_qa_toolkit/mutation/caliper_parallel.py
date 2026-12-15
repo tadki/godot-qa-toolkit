@@ -171,8 +171,6 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
                  clock: "StageClock | None" = None,
                  binary_kind: str | None = None) -> "dict | None":
     """并行执行卡尺 retry 位点并返回单文件 flat 报告；不可并行返回 None。"""
-    from . import runner as _r
-
     clock = clock or StageClock()
     if len(executed_list) <= 1:
         return None

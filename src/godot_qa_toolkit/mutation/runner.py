@@ -845,6 +845,8 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
+
+
 def _activate_allow_tests(selection_meta: dict | None) -> None:
     """宿主 test 级 allowlist 的 per-run 进程级上下文（SEE-1610 §SPEC-IMPL）。"""
     global _ACTIVE_ALLOW_TESTS, _ACTIVE_ALLOW_SCOPE

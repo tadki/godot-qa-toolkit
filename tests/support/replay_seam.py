@@ -546,6 +546,24 @@ def snapshot_template(root: Path, prune: bool = True) -> dict:
     return snap
 
 
+def _current_toolchain_report_hash(root: Path) -> "str | None":
+    """当前进程工具链身份的 report_recipe_hash（SEE-1726 CI 修复）。
+
+    录制件的 map 嵌有录制时工具链哈希（含**已安装 gqt 包元数据版本**，
+    `_inject_toolchain`）；pyproject 版本 bump 后安装元数据随之变化，
+    存面哈希与运行时计算必然漂移——物化时以当前身份重算对齐（仅替换
+    该一字段；不可得时保持存面，不伪造）。真机重录比对（real-godot）
+    两侧同函数对齐，不受影响。"""
+    try:
+        from godot_qa_toolkit.mutation.truth_select import \
+            _current_report_recipe_hash_cached
+
+        _current_report_recipe_hash_cached.cache_clear()
+        return _current_report_recipe_hash_cached(str(root), "")
+    except Exception:  # noqa: BLE001 — 不可得保持存面（不伪造身份）
+        return None
+
+
 def materialize_template(root: Path, snapshot: dict) -> None:
     """快照物化（真拷贝，无硬链接；二进制按 b64 前缀还原）。
     §SPEC-028（M5 hardener）：快照键必须是项目内相对路径——绝对路径或
@@ -566,6 +584,34 @@ def materialize_template(root: Path, snapshot: dict) -> None:
             dest.write_bytes(base64.b64decode(content[len("___B64___"):]))
         else:
             dest.write_text(content, encoding="utf-8")
+
+
+def realign_template_map_toolchain(root: Path) -> None:
+    """SEE-1726 CI 修复：物化后的嵌入 map ``report_recipe_hash`` 重算为
+    **当前进程工具链身份**（仅替换该一字段；不可得时保持存面）。
+
+    与 `_version_stub` 同一适配哲学：录制件回放的环境身份保真由
+    test-support 承担——stub 保 godot --version 身份（录制值），本函数
+    保 gqt 安装元数据身份（运行值）。必须在回放环境（CaseEnv，版本
+    stub 已生效）**之内**调用：godot/gut 面取录制值、gqt 包面取运行值，
+    与回放体内产品自算哈希同源；否则物化期与体内两算不一致，回放
+    开局即 stale → 走录制未覆盖的全量重建腿（PR #124 CI 三红根因）。
+    产品新鲜判定语义零改动；真机重录比对两侧同函数对齐。"""
+    if not (root / ".qa-cache" / "attribution-map.json").is_file():
+        return
+    current = _current_toolchain_report_hash(root)
+    if not current:
+        return
+    map_path = root / ".qa-cache" / "attribution-map.json"
+    try:
+        doc = json.loads(map_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(doc, dict) or not doc.get("report_recipe_hash"):
+        return
+    doc["report_recipe_hash"] = current
+    map_path.write_text(json.dumps(doc, ensure_ascii=False),
+                        encoding="utf-8")
 
 
 # 模板语义指纹的挥发键（逐 run 墙钟/计时字段）——进快照但不进指纹。

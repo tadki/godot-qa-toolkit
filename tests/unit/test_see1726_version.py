@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import re
-import tomllib
 from pathlib import Path
 
 from godot_qa_toolkit.gherkin.addon import GQT_VERSION
@@ -33,9 +32,19 @@ _CURRENT_FILES = (
 ) + tuple(str(p.relative_to(REPO)) for p in (REPO / "docs/runbook").glob("*.md"))
 
 
+_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.M)
+
+
+def _pyproject_version() -> str:
+    """pyproject 的 [project].version（regex 解析，3.10 无 stdlib tomllib）。"""
+    text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    m = _VERSION_RE.search(text)
+    assert m is not None, "pyproject.toml missing [project] version"
+    return m.group(1)
+
+
 def test_pyproject_and_gqt_version_agree_on_045():
-    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
-    assert data["project"]["version"] == CURRENT_VERSION
+    assert _pyproject_version() == CURRENT_VERSION
     assert GQT_VERSION == f"v{CURRENT_VERSION}"
 
 
@@ -67,3 +76,31 @@ def test_no_stale_version_outside_historical_allowlist():
             if "0.4.4" in line:
                 offenders.setdefault(rel, []).append(i)
     assert offenders == {}, f"陈旧版本声明残留: {offenders}"
+
+
+def test_test_tree_imports_stay_py310_compatible():
+    """CI 矩阵含 Python 3.10：测试树不得引入 3.11+ 的 stdlib 模块
+    （tomllib 首发于 3.11；本仓 requires-python >=3.10）。"""
+    import ast
+    new_in_311 = {"tomllib", "tomli_w", "contextlib.chdir", "asyncio.Timeout",
+                  "graphlib"}
+    forbidden = {"tomllib", "tomli_w", "graphlib"}
+    offenders = []
+    for p in (REPO / "tests").rglob("*.py"):
+        rel = str(p.relative_to(REPO))
+        if rel.startswith("tests/support/"):
+            continue  # 真机 support 可自带版本分支
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module.split(".")[0]]
+            for n in names:
+                if n in forbidden:
+                    offenders.append(f"{rel}: {n}")
+    assert not offenders, f"3.10 不可用 stdlib 引用: {offenders}"

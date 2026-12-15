@@ -553,7 +553,8 @@ def _current_toolchain_report_hash(root: Path) -> "str | None":
     `_inject_toolchain`）；pyproject 版本 bump 后安装元数据随之变化，
     存面哈希与运行时计算必然漂移——物化时以当前身份重算对齐（仅替换
     该一字段；不可得时保持存面，不伪造）。真机重录比对（real-godot）
-    两侧同函数对齐，不受影响。"""
+    不要求两侧该字段同值：跨 run 差异由模板指纹挥发键剔除
+    （SEE-1751），不进指纹。"""
     try:
         from godot_qa_toolkit.mutation.truth_select import \
             _current_report_recipe_hash_cached
@@ -596,7 +597,8 @@ def realign_template_map_toolchain(root: Path) -> None:
     stub 已生效）**之内**调用：godot/gut 面取录制值、gqt 包面取运行值，
     与回放体内产品自算哈希同源；否则物化期与体内两算不一致，回放
     开局即 stale → 走录制未覆盖的全量重建腿（PR #124 CI 三红根因）。
-    产品新鲜判定语义零改动；真机重录比对两侧同函数对齐。"""
+    产品新鲜判定语义零改动；真机重录比对的可比性来自模板指纹
+    挥发键剔除该字段（SEE-1751），不要求两侧同函数对齐。"""
     if not (root / ".qa-cache" / "attribution-map.json").is_file():
         return
     current = _current_toolchain_report_hash(root)
@@ -617,7 +619,7 @@ def realign_template_map_toolchain(root: Path) -> None:
 # 模板语义指纹的挥发键（逐 run 墙钟/计时字段）——进快照但不进指纹。
 # SEE-1751：report_recipe_hash 同属运行机身份面——含已安装 gqt 包版本
 # （版本 bump 即漂移；真机重录探针实测三例唯一语义漂移即此字段），进
-# 快照但不进指纹；其产品新鲜即使回放体内现算对账，不由指纹把守。
+# 快照但不进指纹；其产品新鲜判定仍由回放体内现算对账，不由指纹把守。
 _FINGERPRINT_VOLATILE_KEYS = {
     "wall_s", "arm_exec_s", "gherkin_leg_exec_s", "import_wall_s",
     "probe_s", "timings", "dir_wait_ms", "leg_exec_s", "probe_wall_s",

@@ -170,7 +170,7 @@ The instrumentation and restore boundaries of `measure run` are listed in
 
 ## Command reference
 
-Aligned with the `--help` output of gqt 0.4.4.
+Aligned with the `--help` output of gqt 0.4.5.
 
 ### measure suite
 

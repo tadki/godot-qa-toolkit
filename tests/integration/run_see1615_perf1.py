@@ -66,6 +66,11 @@ def _target_src() -> str:
     lines.append("func w01(a: int, b: int) -> int:")
     lines.append("\treturn a")
     lines.append("")
+    # v09：存活腿——测试只断言正数（|+|-|*| 变异后仍 >0），永不击杀；
+    # 把幸存腿成本与 chunk 粒度分开计量（§SPEC-003 killer/survivor 分账）。
+    lines.append("func v09(a: int, b: int) -> int:")
+    lines.append("\treturn a + b")
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -111,93 +116,106 @@ def build_fixture(root: Path, n_scripts: int = 24,
     (root / "addons" / "gqt_gherkin" / "features" / "perf1.feature").write_text(
         "Feature: perf1 fixture\n\n  Scenario: smoke\n    Given a project\n",
         encoding="utf-8")
+    # SEE-1726：单根 addon 布局（schema/harness/validator）——recipe 构建
+    # 现行口径要求齐套；复用 unit 共享夹具工厂（值内容不影响测量）。
+    sys.path.insert(0, str(REPO / "tests" / "unit"))
+    from gherkin_fixtures import ensure_addon_metadata
+    ensure_addon_metadata(root)
+    # 范围规则：生产面只含 calc.gd（content drift 对账闭合，map 判新鲜）
+    (root / ".gqt-scope.json").write_text(
+        json.dumps({"production": {"include": [
+            {"kind": "file", "value": "calc.gd"}]}}), encoding="utf-8")
     target = root / "calc.gd"
     target.write_text(_target_src(), encoding="utf-8")
-    (root / "tests" / "unit" / "t_hot.gd").write_text(
-        _test_script("t_hot", HOT_FUNCS), encoding="utf-8")
+    (root / "tests" / "unit" / "z_hot.gd").write_text(
+        _test_script("z_hot", HOT_FUNCS), encoding="utf-8")
     for i in range(n_scripts - 1):
         # single 只测无位点 w01（唯一历史杀手 = hot；test 名 test_ 前缀
         # 且跨脚本唯一——GUT 仅收集 test_ 前缀函数，证书归属按名消歧）
         (root / "tests" / "unit" / f"t_w{i:02d}.gd").write_text(
             _test_script(f"t_w{i:02d}", [("w01", "a")],
                          suffix=f"w{i:02d}_"), encoding="utf-8")
+    (root / "tests" / "unit" / "m_surv.gd").write_text(
+        "extends GutTest\n\nconst CALC = preload(\"res://calc.gd\")\n\n"
+        "func test_v09_positive() -> void:\n"
+        "\tvar s = CALC.new()\n"
+        "\tassert_gt(s.v09(6, 2), 0)\n", encoding="utf-8")
     _write_map(root, target, n_scripts)
     return target, "calc.gd"
 
 
-def _write_map(root: Path, target: Path, n_scripts: int) -> None:
-    from godot_qa_toolkit.measurement.recipe import build_recipe, recipe_hash
-    from godot_qa_toolkit.mutation.ops import _collect_mutations
+_WRITE_MAP_CODE = r"""
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, os.environ["SEE1615_SRC"])
+sys.path.insert(0, os.environ["SEE1615_UNIT"])
+import attribution_fixtures
+from godot_qa_toolkit.mutation.ops import _collect_mutations
+root = Path(os.environ["SEE1615_ROOT"])
+target = root / "calc.gd"
+lines = sorted({m.line for m in _collect_mutations(
+    target.read_text(encoding="utf-8"), "calc.gd")})
+idents = json.loads(os.environ["SEE1615_IDENTS"])
+facts = {ident: {"calc.gd": lines} for ident in idents}
+attribution_fixtures.line_facts_map(
+    root, facts, instrumentable={"calc.gd": list(range(1, 40))})
+"""
 
-    recipe, err = build_recipe(root)
-    if err is not None:
-        raise SystemExit(f"recipe error: {err}")
-    raw = recipe_hash({k: v for k, v in recipe.items() if k != "recipe_hash"})
-    src = target.read_text(encoding="utf-8")
-    lines = sorted({m.line for m in _collect_mutations(src, "calc.gd")})
-    tests = ["tests/unit/t_hot.gd"] + [f"tests/unit/t_w{i:02d}.gd"
-                                       for i in range(n_scripts - 1)]
-    # hot 脚本含 test_v01..test_v08（唯一杀手面），single 各含唯一名测试
-    # （test_wNN_w01——GUT 仅收集 test_ 前缀函数，归属按名消歧）
-    idents = [f"t_hot.gd::test_{fn}" for fn, _e in HOT_FUNCS]
+
+def _write_map(root: Path, target: Path, n_scripts: int) -> None:
+    """SEE-1726 现行 fresh /7 映射：在常规解释器子进程里构建（与 `_run`
+    的 CLI 同一 sys.path/元数据环境；`-I` 主进程的 metadata 可见性不同，
+    会让 toolchain 哈希与子进程不一致 → 判 stale）。"""
+    idents = [f"z_hot.gd::test_{fn}" for fn, _e in HOT_FUNCS]
     idents += [f"t_w{i:02d}.gd::test_w{i:02d}_w01"
                for i in range(n_scripts - 1)]
-    line_to_tests = {ln: sorted(set(idents)) for ln in lines}
-    test_to_lines: dict[str, dict[str, list[int]]] = {}
-    for ln, ids in line_to_tests.items():
-        for ident in ids:
-            test_to_lines.setdefault(ident, {}).setdefault("calc.gd",
-                                                           []).append(ln)
-    face = {t: hashlib.sha256((root / t).read_bytes()).hexdigest()
-            for t in tests}
-    arm = {
-        "test_to_files": {i: ["calc.gd"] for i in test_to_lines},
-        "test_to_functions": {}, "script_to_files": {},
-        "script_to_functions": {},
-        "file_to_tests": {"calc.gd": sorted(test_to_lines)},
-        "file_to_scripts": {},
-        "test_to_lines": {i: {"calc.gd": sorted(v["calc.gd"])}
-                          for i, v in test_to_lines.items()},
-        "script_to_lines": {},
-        "line_to_tests": {"calc.gd": {str(ln): sorted(ids)
-                                      for ln, ids in line_to_tests.items()}},
-        "unattributed_files": [],
-    }
-    doc = {"schema_version": "test-attribution/6",
-           "report_recipe_hash": raw, "recipe_hash_pristine": raw,
-           "project_root": str(root), "identity": "res://script::test_name",
-           "causal": {"enabled": False},
-           "file_sha256": {"calc.gd": hashlib.sha256(
-               target.read_bytes()).hexdigest()},
-           "target_files": ["calc.gd"], "tests_face": face,
-           "instrumentable_lines": {"calc.gd": list(range(1, 40))},
-           "arms": {"gut_full": arm},
-           "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
-                                       "pairs": len(line_to_tests) * len(idents),
-                                       "probes_fired": 1}},
-           "notes": []}
-    out = root / ".qa-cache" / "attribution-map.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    idents += ["m_surv.gd::test_v09_positive"]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(SRC)
+    env["SEE1615_SRC"] = str(SRC)
+    env["SEE1615_UNIT"] = str(REPO / "tests" / "unit")
+    env["SEE1615_ROOT"] = str(root)
+    env["SEE1615_IDENTS"] = json.dumps(idents)
+    subprocess.run([sys.executable, "-c", _WRITE_MAP_CODE], cwd=str(root),
+                   env=env, check=True)
 
 
-def _env(order_on: bool, chunk: int, godot: str) -> dict:
+def _order_name(order_on) -> str:
+    if order_on is True:
+        return "history"
+    if order_on is False:
+        return "off"
+    return str(order_on)
+
+
+def _env(order_on, chunk: int, godot: str) -> dict:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC) + (
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["GQT_GODOT_BIN"] = godot
     env["GQT_MUTATION_WORKER"] = "0"          # 冷 direct-drive 宿主（受控面）
-    env["GQT_MUTATION_TEST_ORDER"] = "history" if order_on else "off"
+    env["GQT_MUTATION_BASELINE_SOURCE"] = "map"  # 判定基线走 map（零冷启动）
+    env["GQT_MUTATION_TEST_ORDER"] = _order_name(order_on)
     env["GQT_MUTATION_BAIL_CHUNK"] = str(chunk)
+    if env["GQT_MUTATION_TEST_ORDER"] == "changed":
+        env["SEE1726_CHANGED_EVENTS"] = json.dumps(
+            {"test_new": ["tests/unit/z_hot.gd"]})
     return env
 
 
-def _run(root: Path, target: Path, order_on: bool, chunk: int, budget: int,
+def _run(root: Path, target: Path, order_on, chunk: int, budget: int,
          godot: str, timeout_s: int = 600, tests_glob: str | None = None,
-         verdict_rel: str = "calc.gd") -> dict:
-    cmd = [sys.executable, "-m", "godot_qa_toolkit.cli", "mutation",
+         verdict_rel: str = "calc.gd", lines: str | None = None) -> dict:
+    if _order_name(order_on) == "changed":
+        entry = [sys.executable, str(REPO / "tests" / "integration"
+                                     / "_see1726_order_arm.py")]
+    else:
+        entry = [sys.executable, "-m", "godot_qa_toolkit.cli"]
+    cmd = entry + ["mutation",
            str(target), "--project-root", str(root), "--budget", str(budget),
-           "--mutate-all", "--timeout", str(timeout_s // 4)]
+           "--mutate-all", "--auto-prepare", "--timeout", str(timeout_s // 4)]
+    if lines:
+        cmd += ["--lines", lines]
     if tests_glob:
         cmd += ["--tests", tests_glob]
     t0 = time.monotonic()
@@ -294,20 +312,20 @@ def _flips(a: dict[str, str], b: dict[str, str]) -> list[str]:
 
 def run_cell(root: Path, target: Path, chunk: int, *, aa: int, rounds: int,
              budget: int, godot: str, tests_glob: str | None = None,
-             verdict_rel: str = "calc.gd") -> dict:
+             verdict_rel: str = "calc.gd", order: str = "history") -> dict:
     kw = {"tests_glob": tests_glob, "verdict_rel": verdict_rel}
     aa_runs = [_run(root, target, False, chunk, budget, godot, **kw)
                for _ in range(aa)]
     pairs = []
     for i in range(rounds):
         if i % 2 == 0:      # 交错：奇偶轮换臂序控漂移
-            a = _run(root, target, True, chunk, budget, godot, **kw)
+            a = _run(root, target, order, chunk, budget, godot, **kw)
             b = _run(root, target, False, chunk, budget, godot, **kw)
         else:
             b = _run(root, target, False, chunk, budget, godot, **kw)
-            a = _run(root, target, True, chunk, budget, godot, **kw)
+            a = _run(root, target, order, chunk, budget, godot, **kw)
         pairs.append({"A": a, "B": b})
-    return {"chunk": chunk, "aa": aa_runs, "pairs": pairs}
+    return {"chunk": chunk, "order": order, "aa": aa_runs, "pairs": pairs}
 
 
 def summarize_cell(cell: dict) -> dict:
@@ -317,6 +335,7 @@ def summarize_cell(cell: dict) -> dict:
     noise = _spread(aa_s)
     cell_out = {
         "chunk": cell["chunk"],
+        "order": cell.get("order", "history"),
         "aa_s": aa_s, "a_s": a_s, "b_s": b_s,
         "aa_spread_pct": round(noise * 100, 2),
     }
@@ -358,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--aa", type=int, default=3)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--chunks", default="8,16,32,64")
-    ap.add_argument("--budget", type=int, default=24)
+    ap.add_argument("--budget", type=int, default=30)
     ap.add_argument("--report", default="perf1-report.json")
     ap.add_argument("--godot-bin", default=DEFAULT_GODOT)
     ap.add_argument("--kol-addons", default=None,
@@ -373,6 +392,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--kol-tests", default="",
                     help="comma 分隔的 res:// 既有测试脚本（物化选择面）")
     ap.add_argument("--kol-map-mode-off", action="store_true", default=True)
+    ap.add_argument("--orders", default="off,history,changed",
+                    help="排序面对照面（off=原序基线、history=历史证书降序、"
+                         "changed=新/变更优先；逗号分隔）")
     args = ap.parse_args(argv)
     if not Path(args.godot_bin).is_file():
         raise SystemExit(f"godot binary missing: {args.godot_bin}")
@@ -437,22 +459,45 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"stage": "warmup_failed", "run": err},
                          ensure_ascii=False, indent=2))
         return 2
-    results = []
+    # survivor 腿：只选 v09 所在行（永不击杀）× 每 chunk AA 次（off 序）
+    from godot_qa_toolkit.mutation.ops import _collect_mutations as _cm
+    _v09_lines = sorted({m.line for m in _cm(
+        target.read_text(encoding="utf-8"), "calc.gd") if m.line >= 29})
+    surv_lines = ",".join(map(str, _v09_lines)) or "31"
+    survivor_legs: dict = {}
     for chunk in [int(c) for c in args.chunks.split(",") if c.strip()]:
-        name = f"c{chunk:03d}"
-        cell = _cell(cells_dir, name)
-        if cell is None:
-            cell = run_cell(root, target, chunk, aa=args.aa,
-                            rounds=args.rounds, budget=args.budget,
-                            godot=args.godot_bin)
-            _save(cells_dir, name, cell)
-        results.append(summarize_cell(cell))
+        vals = []
+        for _ in range(args.aa):
+            rr = _run(root, target, False, chunk, args.budget,
+                      args.godot_bin, lines=surv_lines)
+            if rr.get("completed"):
+                vals.append(rr["wall_s"])
+        if vals:
+            survivor_legs[str(chunk)] = {
+                "lines": surv_lines, "wall_s": vals,
+                "median_s": round(statistics.median(vals), 3)}
+    results = []
+    orders = [o.strip() for o in args.orders.split(",") if o.strip()]
+    for chunk in [int(c) for c in args.chunks.split(",") if c.strip()]:
+        for order in orders:
+            if order == "off":
+                continue  # off 是 B 基线臂（A/A + 各 cell 的 B），不单独成 cell
+            name = f"c{chunk:03d}-{order}"
+            cell = _cell(cells_dir, name)
+            if cell is None:
+                cell = run_cell(root, target, chunk, aa=args.aa,
+                                rounds=args.rounds, budget=args.budget,
+                                godot=args.godot_bin, order=order)
+                _save(cells_dir, name, cell)
+            results.append(summarize_cell(cell))
     doc = {
         "tool": "see1615-perf1",
-        "fixture": str(root), "fixture_scripts": 24,
+        "fixture": str(root), "fixture_scripts": 25,
         "fixture_note": "合成真实 GUT 工程（KOL addons/gut 副本）",
         "aa": args.aa, "rounds": args.rounds, "budget": args.budget,
         "godot_bin": args.godot_bin,
+        "orders": [o.strip() for o in args.orders.split(",") if o.strip()],
+        "survivor_legs": survivor_legs,
         "cells": results,
         # 可复跑口径 = 本次实际 argv（不硬编码矩阵——证据须自证执行面）
         "reproduce": " ".join([sys.executable, str(Path(__file__).resolve())]

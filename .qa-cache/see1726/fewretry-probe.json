@@ -1,0 +1,76 @@
+{
+  "lines_4": {
+    "serial": {
+      "jobs": 1,
+      "chunk_slices": null,
+      "requested_jobs": null,
+      "jobs_limit_reason": null,
+      "selection_mode": "lines",
+      "mutants": 3,
+      "killed": 3,
+      "survived": 0,
+      "baseline_reused": true,
+      "lines_selection_type": "dict",
+      "gut_diag": false,
+      "host_wait": true
+    },
+    "jobs4": {
+      "jobs": 3,
+      "chunk_slices": 3,
+      "requested_jobs": 4,
+      "jobs_limit_reason": "mutation_sites",
+      "selection_mode": "lines",
+      "mutants": 3,
+      "killed": 3,
+      "survived": 0,
+      "baseline_reused": true,
+      "lines_selection_type": "dict",
+      "gut_diag": false,
+      "host_wait": true
+    },
+    "jobs4_cap2": {
+      "jobs": 2,
+      "chunk_slices": 2,
+      "requested_jobs": 4,
+      "jobs_limit_reason": "jobs_cap",
+      "selection_mode": "lines",
+      "mutants": 3,
+      "killed": 3,
+      "survived": 0,
+      "baseline_reused": true,
+      "lines_selection_type": "dict",
+      "gut_diag": false,
+      "host_wait": true
+    }
+  },
+  "lines_4_10": {
+    "serial": {
+      "jobs": 1,
+      "chunk_slices": null,
+      "requested_jobs": null,
+      "jobs_limit_reason": null,
+      "selection_mode": "lines",
+      "mutants": 6,
+      "killed": 6,
+      "survived": 0,
+      "baseline_reused": true,
+      "lines_selection_type": "dict",
+      "gut_diag": false,
+      "host_wait": true
+    },
+    "jobs4": {
+      "jobs": 4,
+      "chunk_slices": 4,
+      "requested_jobs": 4,
+      "jobs_limit_reason": null,
+      "selection_mode": "lines",
+      "mutants": 6,
+      "killed": 6,
+      "survived": 0,
+      "baseline_reused": true,
+      "lines_selection_type": "dict",
+      "gut_diag": false,
+      "host_wait": true
+    }
+  }
+}

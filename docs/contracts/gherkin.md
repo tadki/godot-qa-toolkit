@@ -12,6 +12,18 @@
 
 - **严格单根与物理边界**：只从 `<root>/addons/gqt_gherkin/features/` 的直接子文件发现 `.feature`，harness 只取 `res://addons/gqt_gherkin/harness.gd`；旧 addon/acceptance 根无回退、无自动复制，根外显式 feature 同样拒绝。addon 根本身以及 schema/validator/harness 文件均不得为 symlink，`addons/` 父路径不得把物理位置带出项目，feature/manifest 的解析结果不得逃出严格单根；addon、suite-dir 与 replay 路径的 symlink loop 归具名领域错误并保持单 JSON / no-traceback。feature key 全链统一将非 `[A-Za-z0-9_]` 字符归一为 `_`（`my-demo` → `my_demo`）。
 - **schema 纯解析握手（compile_preflight，零 Godot / 零 validator）**：`schema.json` 必须声明 `schema` / `requires_gqt` / `testing_api`。最小形态为 `{"schema":"gqt-gherkin-addon/1.0","requires_gqt":"v0.4.4","testing_api":"see1468-gherkin/2"}`；major 必须为 1，minor 加法版本可接受，未知键忽略，`requires_gqt` 不得高于当前 GQT，testing-api token 必须完全一致。
+- **旧版本样本的保留边界**：当前发布声明以 `pyproject.toml`、`GQT_VERSION` 与根 `README.md` 为准。以下 `v0.4.4` 均为兼容或历史样本，不是当前安装/发布 pin；版本扫描只允许这些登记项：
+
+  | 样本 | 保留理由 |
+  |---|---|
+  | `tests/unit/test_gherkin_preflight_see1624.py` | 用低于当前 GQT 的 `requires_gqt` 验证向后兼容握手仍被接受。 |
+  | `tests/unit/test_gherkin_review_r4_see1624.py` | 评审回归夹具继续覆盖旧最低版本可通过、未来版本被拒绝的边界。 |
+  | `tests/unit/gherkin_fixtures.py` | 共享有效 schema 夹具固定旧最低版本，避免各兼容用例隐式升到当前版本后失去判别力。 |
+  | `tests/unit/recordings/c3r6/template.json` | 冻结录播输入必须逐字节保留，旧 schema 文本是回放身份的一部分，不得随发布改写。 |
+  | `docs/templates/adoption_spec.md` | 接入示例刻意展示仍受支持的旧最低版本，证明 `requires_gqt` 不是必须等于当前发布版。 |
+  | `docs/contracts/gherkin.md` | 本契约示例与兼容样本登记本身需要引用旧值。 |
+  | `src/godot_qa_toolkit/gherkin/addon.py` | 仅注释记录常量承载起点与兼容示例；可执行声明 `GQT_VERSION` 仍为当前版本。 |
+  | `tests/unit/test_see1726_version.py` | 扫描器必须包含被搜索的旧值字面量与豁免清单，不是版本声明。 |
 - **run/mutate 的两级预检与次序**：已有产物的 run/mutate 先做 schema + 哈希 + source re-anchor 的纯域 replay，再于业务执行前恰好拉起一次 addon 自带 `validator.gd`；`--suite-dir` 额外先做项目 containment，早于任何 manifest 读取、replay、validator 或 Godot。validator 必须 exit 0、最后一份含 `supported_majors` 的可解析 JSON 满足 `ok=true` 且 `supported_majors=[1]`；非零退出、红 verdict、协议缺失或支持集漂移均拒绝。measure 直接 compile/replay/run/arms 核心路径复用同一实现，不在 CLI 单点守门。
 - **导入引导**：`run` / `mutate` 在域预检与二进制配置之后、validator 与业务 GUT 之前，对实际执行根复用 `ensure_import_cache`：真实 Godot 项目导入缓存不全时执行一次 `godot --headless --import --path <实际执行根>`；引导失败或 `GQT_AUTO_IMPORT=0` 关断后缓存仍不全 → 单个 `ok=false` JSON、exit 1，原因指向导入缓存缺失。实际执行根 = `directory` 位置参数（给出时）否则 `--project-root`，引导与引擎同根；`compile` 不引入引擎调用。
 

@@ -29,29 +29,42 @@ execution scheme and the serial gates:
 | Default `line` selection, `worker-reset/1` target | one chunk per signature group (the resident session schedules its own legs; no in-group split) | yes, up to the group count | `chunk_slices` = group count, `jobs`; `jobs_limit_reason=selection_groups` when groups < requested |
 | `--select fn` | one chunk per enclosing-function group (no in-group split) | yes, up to the function-group count | `jobs`; `jobs_limit_reason=selection_groups` when groups < requested |
 | Explicit `--tests`, `--select file`, `--select full` | no signature groups: the file's retry sites are split in order into contiguous chunks of `ceil(sites / min(jobs, sites))` sites each (a trailing empty chunk is dropped) | yes, on the parallel path | `jobs`; no `chunk_slices` |
-| Calipers `--lines` / `--mutation` / `<file>.gd#<lines>` | never split: one serial task that ignores `--jobs` | no | `jobs=1`; `jobs_limit_reason=caliper_serial` when `--jobs > 1` was explicit |
+| Multi-site `--lines` (including `<file>.gd#<lines>`), explicit `--jobs > 1`, at least two post-diff retry sites, safe shared baseline | balanced, non-overlapping slices of retry stable ids; reused entries do not execute and every slice keeps the same test face and cold/worker route | yes, up to `min(effective jobs, retry sites)` | `jobs`, `chunk_slices`; `requested_jobs` whenever explicit jobs > 1; `jobs_limit_reason=jobs_cap` / `mutation_sites` only for the corresponding clamp |
+| Serial calipers: `--mutation`; `--lines` without explicit `--jobs > 1`, with at most one retry site, or when the parallel baseline safety gate declines | one serial task; `--mutation` also forces fresh execution | no | `jobs=1`; `requested_jobs` + `jobs_limit_reason=caliper_serial` when `--jobs > 1` was explicit |
 | `--jobs 1` | never split: the explicit serial path | no | `jobs=1`, no reason key |
 | Serial fallback gate (single file on the `file` / `full` selection, site total capped at the budget ≤ effective jobs) | never split: the serial path is chosen before any GUT | no | `jobs_limit_reason=serial_fallback` when `--jobs > 1` was explicit |
 | Cost prior prefers serial (single file on the `file` / `full` selection, fewer jobs than sites but at most 8 sites, a prior on record) | never split | no | `jobs_limit_reason=cost_prior` when `--jobs > 1` was explicit |
 | Baseline snapshot unavailable | the whole file falls back to one serial task | no | stderr `mutation: baseline snapshot failed for <file>: … — this file falls back to serial single-worker execution (continuing)` |
 | Multi-file run | each file by the row above | envelope `jobs = min(requested jobs, total chunks)` | per-file summary as above |
 
-An explicit `--jobs` above the effective concurrency adds `requested_jobs` and
-a `jobs_limit_reason` (see the concurrency bullet in
-[mutation-selection.md](mutation-selection.md)).
+For parallel `--lines`, `requested_jobs` is present whenever explicit jobs > 1,
+even without a clamp. On other forms an explicit `--jobs` above the effective
+concurrency adds `requested_jobs` and a `jobs_limit_reason` (see the concurrency
+bullet in [mutation-selection.md](mutation-selection.md)).
 There is no built-in ETA and no per-file progress estimate: a large file is slow because a serial form is multiplied by the per-leg
 cost, not because sharding is missing. Per-mutant progress is still visible on
 stderr (`[done/total] verdict L<line> <id> <elapsed>s`) and under
 `.qa-cache/gqt-mutation-progress/`.
 
-## Opt-in acceleration and host waits
+## Scheduling and opt-in acceleration
 
+- New/changed GUT test scripts run first by default. Before map renewal,
+  preparation compares the old map's `tests_face` with the current tree. Only
+  `.gd` scripts containing `func test_` enter `test_new` / `test_changed`;
+  helper/mock drift and deletions do not. Missing or corrupt evidence yields
+  no priority group rather than guessing. Priority scripts keep their original
+  relative order, and functions inside each script are not reordered. These
+  events are run-local, are explicitly passed to parallel workers, and never
+  enter manifest/resume/cache state.
 - History-killer ordering is **OFF by default**. Set
-  `GQT_MUTATION_TEST_ORDER=history` to order scripts by historical kill counts;
+  `GQT_MUTATION_TEST_ORDER=history` to order the remaining scripts after the
+  changed-first group by per-test `killer-cert/4` counts aggregated per script;
   ties and missing history retain deterministic original order. The kill-bail
   chunk remains **C=32** by default (`GQT_MUTATION_BAIL_CHUNK` overrides).
-  Interleaved measurements found no stable over-noise ordering gain; enabling it
-  may change the first killer, not the stable-id verdict.
+  In the synthetic real-Godot/GUT A/A and interleaved A/B matrix, C≤16 killer
+  gains came with survivor-leg regressions, while C=32 ordering gains were not
+  stably above noise; the defaults therefore remain C=32 and history opt-in.
+  Scheduling may change the first killer, not the stable-id verdict.
 - Equivalent-mutant pruning is also **OFF by default**. Set
   `GQT_MUTATION_EQUIV_PRUNE=1` to prune only the three constructively proven
   forms: integer-literal `n+0` (`+→−`), `n−0` (`−→+`), and identical ternary

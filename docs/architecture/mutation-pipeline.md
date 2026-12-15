@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/mutation/`；执行经 `src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)
 > **关联决策**：[ADR-0002](../adr/0002-semantic-adoption-of-ub-mutation-system.md)（变异体系取舍）、[ADR-0003](../adr/0003-differential-reuse-trusts-proven-kills.md)（差分复用信任规则）、[ADR-0004](../adr/0004-stable-id-and-scope-granularity.md)（稳定 id 与 scope 粒度）、[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0007](../adr/0007-line-level-runtime-truth-as-primary-selection.md)（行级真值选面）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0015](../adr/0015-verdict-baseline-from-map-zero-validation-run.md)（判定基线取自地图）、[ADR-0016](../adr/0016-plan-prepare-run-three-stage-flow.md)（三段式）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-15，源码 `09a3785`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -32,10 +32,10 @@ flowchart LR
 | ① 位点收集与 scope manifest | 用 AST 定位变异点并做算子预剪枝；提取 scope 集与稳定 id；过滤 `# gqt: no-mutate` 标记；把续行位点折叠到所在语句的起始行 | `ops.py`、`scopemanifest.py`、`sitefold.py`、`equivalent.py`、`identity.py` |
 | ② 差分 | 读续跑存储的 manifest 与逐位点条目，按跳过规则决定复用还是重跑 | `diffengine.py`、`planner.py` |
 | ③ 预算与行级选面 | 从归属地图取位点所在行的测试集并按测试集签名分组；按覆盖率前置过滤；预算按差分后的重跑数计；把位点切成分片 | `truth_select.py`、`truth_lines.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
-| ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
+| ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`caliper_parallel.py`、`caliperchunks.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
 | ⑤ 持久化与汇总 | 写续跑条目与 manifest、覆盖投影缓存、进度分片与成本先验；汇总成报告 | `resume2.py`、`coverlink.py`、`progress.py`、`cost_priors.py`、`merging.py`、`reporting.py`、`stagetiming.py` |
 
-依据：`planning.py::_plan_file_chunks` 的阶段顺序（收集、选面、差分、预算、分片）与各模块的文件注释（实测，`9e01671`）。
+依据：`planning.py::_plan_file_chunks` 的阶段顺序（收集、选面、差分、预算、分片）与各模块的文件注释（实测，`09a3785`）。
 
 ### 2.1 一次运行的三段式
 
@@ -54,15 +54,15 @@ sequenceDiagram
 ```
 
 - **plan**：`plancheck.static_plan` 在硬预算内做只读检查，问题以 `problems[]` 列出；error 级问题阻断，warning 只披露。
-- **prepare**：执行 plan 报出的准备工作。地图缺失或过期时经 `map_contract.refresh` 续新；续新总时限在开工前生效。
-- **run**：单文件规划后，`executor.run_mutation_files` 用进程池把分片 map 到各 worker，每个 worker 调 `runner.run_mutation`；串行路径、卡尺寻址与自动退串行走 `runner.py` 的单文件循环。
+- **prepare**：执行 plan 报出的准备工作。地图缺失或过期时经 `map_contract.refresh` 续新；续新总时限在开工前生效。续新前由 `face_events.py` 对旧地图 `tests_face` 与当前树取差，只把含 `func test_` 的新增/变更 `.gd` 脚本记为优先调度证据；helper/mock 与删除事件不进入优先组。证据仅在本次 run 的进程内传递，并行时随 payload 显式装载和清理，不写入 manifest、resume 或 coverage cache。
+- **run**：单文件规划后，`executor.run_mutation_files` 用进程池把分片 map 到各 worker，每个 worker 调 `runner.run_mutation`。多位点 `--lines` 在显式 `--jobs > 1` 且差分后至少有两个 retry 位点时，由 `caliper_parallel.py` 把 retry 位点保序、不相交分片；各片继承同一测试面与冷/热路由，父层汇总并单点写 manifest。单点 `--mutation`、未显式请求并发、`--jobs 1` 或并行安全门不通过时走 `runner.py` 的串行面。
 
 ### 2.2 两条执行通道
 
 | 维度 | 冷通道 `cold-shadow/1` | 常驻通道 `worker-reset/1` |
 |---|---|---|
 | 进程 | 每个 mutant 一个新进程 | 每个影子槽一个常驻进程，逐腿执行 |
-| 可达性核验 | beacon 宿主四级核验：磁盘读回哈希、load 编译、autoload 同源、GUT 运行证据；direct-drive 宿主在进程内按脚本顺序执行，出现新增失败即停 | 每腿固定顺序：读回哈希、强制读盘刷码、落缓存、逐闭包 reload、autoload 交叠防御、直驱 GUT |
+| 可达性核验 | beacon 宿主四级核验：磁盘读回哈希、load 编译、autoload 同源、GUT 运行证据；direct-drive 宿主在进程内按脚本 chunk 顺序执行，在 chunk 末发现新增失败后不再执行后续 chunk | 每腿固定顺序：读回哈希、强制读盘刷码、落缓存、逐闭包 reload、autoload 交叠防御、直驱 GUT |
 | 路由条件 | 目标或 reload 闭包的成员在 autoload 表里、落在 GUT 域，或闭包里有被场景缓存的成员；任一命中即冷。常驻通道被关断时也走冷 | 其余目标；`GQT_MUTATION_WORKER` 缺省启用 |
 | 致命时 | 单腿按具名原因记 `run_error` | 会话致命后 respawn，自上次 canary 窗口整批作废并冷重跑 |
 
@@ -111,7 +111,7 @@ sequenceDiagram
 - 冷通道没有 parity 腿：地图说红而实跑绿时只会少杀，地图说绿而实跑红时会假杀；两种情况都不具名拒绝。为什么接受这个残余见 [ADR-0015](../adr/0015-verdict-baseline-from-map-zero-validation-run.md)。
 - 自适应超时在地图基线下没有实测锚，回落到 `--timeout`。
 - 显式 `--jobs 1` 的串行路径使用文件级并集 glob；它是行级所选测试的正确超集，但收敛弱于默认的行级分组。
-- 卡尺寻址（`--mutation`、`--lines`）恒为串行单任务，不受 `--jobs` 影响；`--lines` 在无失效因素时复用已判定的条目，`--mutation` 恒强制新执行。
+- 卡尺并发边界：多位点 `--lines` 只有显式 `--jobs > 1`、差分后至少两个 retry 位点且共享基线安全时才并行；未显式传 jobs、`--jobs 1`、单 retry 或安全门回退保持串行。单点 `--mutation` 恒为串行单任务并强制 fresh；`--lines` 的差分与 killer 证书复用规则不变，见 [mutation-selection.md](../contracts/mutation-selection.md) 与 [mutation-execution.md](../contracts/mutation-execution.md)。
 - 槽是硬链接克隆，原地改写真实仓已有的文件会穿透；常驻会话的私有 `user://` 目录没有显式删除。两条都见 [artifacts-and-cache.md](artifacts-and-cache.md) 与 [gutexec.md](gutexec.md)。
 - 多文件并行时各文件 `summary.host_wait` 携带同一份读数（首个分片解析的结果），不是各文件自己选面的；行级选面下各文件的选面可能不同（K-R22）。
 - 等待上限推导覆盖冷直驱的两种选面（脚本清单面用脚本键、目录面用目录键）与常驻腿的脚本清单面（推导窗口按会话目录键）；常驻目录面腿的宿主上限是会话超时派生的 `dir_wait_ms`，不走 `host_wait_ms`（K-R8 / K-R13 的通道范围）。

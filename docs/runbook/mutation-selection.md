@@ -59,7 +59,9 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
   per-leg scheduling is untouched, and autoload / scene-held routing and worker
   eligibility are not affected. Verdicts are identical per id across `--jobs`
   values; the kill difference set, the verdict baseline and the reuse rules are
-  the same. Calipers stay serial single-task runs and ignore `--jobs`.
+  the same. Multi-site `--lines` can instead shard its post-diff retry sites when
+  `--jobs > 1` is explicit; single-site `--mutation` stays serial. See
+  [mutation-parallelism.md](mutation-parallelism.md) for the caliper gates.
   Disclosure: `chunk_slices` is the file's total slice count (slices may exceed
   the pool size and queue), `jobs` is the effective concurrency
   (`min(requested jobs, chunk count)`); the unit clamp is named in
@@ -95,6 +97,13 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
   estimates a forced rerun for `--mutation` (never counting a reused entry,
   also when `--lines` is passed alongside) and the post-diff retry face for
   `--lines`.
+
+  Across follow-up rounds, keep the same selection mode and test face: update
+  `--lines` to the current diff without switching to explicit `--tests` or
+  another `--select`; new files keep the default whole-file command. Changing
+  the content-addressed `tests_glob` changes the resume key and can miss old
+  entries, forcing reruns. Use `--mutation` for a fresh single-site check,
+  then return to the same face for the next differential round.
 - Freshness: the map must match the current recipe, target-file sha256 and test
   face, and contain execution-integrity evidence. Zero tests or no probe
   evidence is not a valid empty map. Preparation renews a missing, stale, or
@@ -128,21 +137,20 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
   units are the signature groups, `mutation_sites` when cold-channel in-group
   slicing makes the site count the cap.
 - Concurrency disclosure: `jobs` is always the effective
-  concurrency. When an explicit `--jobs` is clamped below what you asked for,
-  the report adds `requested_jobs` (the value you passed, before any clamp)
-  and names the clamp in `jobs_limit_reason`: `jobs_cap` (the value exceeded
-  the `max(2, cpu//2)` cap), `serial_fallback` (a single file on the `file` or
-  `full` selection whose site total, capped at the budget, does not exceed
-  the effective jobs falls back to the serial path), `cost_prior` (on the
-  same selections, the cost prior preferred serial for a small target),
-  `caliper_serial` (`--lines` / `--mutation` always run serial), or the unit
-  clamps above (`selection_groups` / `mutation_sites`). The three serial
-  reasons are disclosed only for an explicit `--jobs` above 1: `--jobs 1` is
-  the request itself, and an omitted `--jobs` adds no key. `requested_jobs`
-  is present for the cap clamp and the three serial reasons; a unit clamp on
-  its own leaves it out. When a unit clamp and the cap clamp both apply, the
-  reason is the unit clamp's (the smaller bound decides). The disclosure does
-  not change the concurrency cap or any verdict.
+  concurrency. General clamp reasons are `jobs_cap`, `serial_fallback`,
+  `cost_prior`, and the unit clamps above. `caliper_serial` means an explicit
+  `--jobs > 1` caliper did not enter parallel execution: always true for
+  `--mutation`, and also for `--lines` forms that remain serial.
+  Parallel `--lines` reports `requested_jobs` whenever explicit jobs > 1,
+  together with `jobs` and `chunk_slices`; it adds `jobs_cap` when the cap
+  clamps effective jobs, otherwise `mutation_sites` when slices are fewer
+  than requested, and no reason when unclamped.
+  On other selections `requested_jobs` is present for the cap clamp and the
+  three serial reasons; a unit clamp on its own leaves it out. The three serial
+  reasons are disclosed only for explicit jobs above 1: `--jobs 1` is the
+  request itself, and an omitted `--jobs` adds no key. When a unit clamp and
+  the cap clamp both apply outside parallel calipers, the unit clamp wins.
+  The disclosure does not change the concurrency cap or any verdict.
 - Zero references: a fresh mapping that says no test touches the target is a
   terminal short-circuit (`summary.zero_ref_short_circuit=true`, zero
   execution, `ok=true` disclosure) — not a full-suite fallback. The no-sites

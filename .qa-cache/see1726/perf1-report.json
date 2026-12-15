@@ -1,0 +1,300 @@
+{
+  "tool": "see1615-perf1",
+  "fixture": "/home/jerry/multica_workspaces/seed-478690824e46/see-1726-ac7b846862e0/workdir/godot-qa-toolkit/../qa-evidence/see1726/perf-fixture",
+  "fixture_scripts": 25,
+  "fixture_note": "合成真实 GUT 工程（KOL addons/gut 副本）",
+  "aa": 3,
+  "rounds": 3,
+  "budget": 30,
+  "godot_bin": "/home/jerry/gqt-probe-bin/godot",
+  "orders": [
+    "off",
+    "history",
+    "changed"
+  ],
+  "survivor_legs": {
+    "8": {
+      "lines": "31",
+      "wall_s": [
+        12.672,
+        12.609,
+        12.637
+      ],
+      "median_s": 12.637
+    },
+    "16": {
+      "lines": "31",
+      "wall_s": [
+        9.836,
+        9.775,
+        9.762
+      ],
+      "median_s": 9.775
+    },
+    "32": {
+      "lines": "31",
+      "wall_s": [
+        8.292,
+        8.483,
+        8.292
+      ],
+      "median_s": 8.292
+    },
+    "64": {
+      "lines": "31",
+      "wall_s": [
+        8.128,
+        8.036,
+        8.615
+      ],
+      "median_s": 8.128
+    }
+  },
+  "cells": [
+    {
+      "chunk": 8,
+      "order": "history",
+      "aa_s": [
+        22.984,
+        24.0,
+        23.816
+      ],
+      "a_s": [
+        18.629,
+        18.649,
+        18.098
+      ],
+      "b_s": [
+        23.745,
+        24.144,
+        23.852
+      ],
+      "aa_spread_pct": 4.27,
+      "median_a_s": 18.629,
+      "median_b_s": 23.852,
+      "ratio_a_over_b": 0.781,
+      "improvement_off_over_on": 1.2804,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": 0.2176,
+      "status": "GAIN"
+    },
+    {
+      "chunk": 8,
+      "order": "changed",
+      "aa_s": [
+        23.972,
+        23.762,
+        24.085
+      ],
+      "a_s": [
+        18.432,
+        18.663,
+        18.532
+      ],
+      "b_s": [
+        23.908,
+        24.101,
+        24.391
+      ],
+      "aa_spread_pct": 1.35,
+      "median_a_s": 18.532,
+      "median_b_s": 24.101,
+      "ratio_a_over_b": 0.7689,
+      "improvement_off_over_on": 1.3005,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": 0.232,
+      "status": "GAIN"
+    },
+    {
+      "chunk": 16,
+      "order": "history",
+      "aa_s": [
+        19.873,
+        19.293,
+        19.823
+      ],
+      "a_s": [
+        18.2,
+        17.675,
+        18.558
+      ],
+      "b_s": [
+        19.954,
+        20.156,
+        20.512
+      ],
+      "aa_spread_pct": 2.93,
+      "median_a_s": 18.2,
+      "median_b_s": 20.156,
+      "ratio_a_over_b": 0.903,
+      "improvement_off_over_on": 1.1075,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": 0.0815,
+      "status": "GAIN"
+    },
+    {
+      "chunk": 16,
+      "order": "changed",
+      "aa_s": [
+        20.192,
+        20.424,
+        20.356
+      ],
+      "a_s": [
+        18.611,
+        18.419,
+        18.978
+      ],
+      "b_s": [
+        20.432,
+        20.647,
+        20.641
+      ],
+      "aa_spread_pct": 1.14,
+      "median_a_s": 18.611,
+      "median_b_s": 20.641,
+      "ratio_a_over_b": 0.9017,
+      "improvement_off_over_on": 1.1091,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": 0.0846,
+      "status": "GAIN"
+    },
+    {
+      "chunk": 32,
+      "order": "history",
+      "aa_s": [
+        19.31,
+        18.68,
+        17.873
+      ],
+      "a_s": [
+        18.006,
+        18.541,
+        18.128
+      ],
+      "b_s": [
+        18.408,
+        18.6,
+        18.633
+      ],
+      "aa_spread_pct": 7.69,
+      "median_a_s": 18.128,
+      "median_b_s": 18.6,
+      "ratio_a_over_b": 0.9746,
+      "improvement_off_over_on": 1.026,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": 0.0197,
+      "status": "NO_GAIN_OVER_NOISE"
+    },
+    {
+      "chunk": 32,
+      "order": "changed",
+      "aa_s": [
+        20.027,
+        18.771,
+        18.915
+      ],
+      "a_s": [
+        19.066,
+        19.568,
+        19.054
+      ],
+      "b_s": [
+        19.27,
+        18.997,
+        19.163
+      ],
+      "aa_spread_pct": 6.64,
+      "median_a_s": 19.066,
+      "median_b_s": 19.163,
+      "ratio_a_over_b": 0.9949,
+      "improvement_off_over_on": 1.0051,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": 0.004,
+      "status": "NO_GAIN_OVER_NOISE"
+    },
+    {
+      "chunk": 64,
+      "order": "history",
+      "aa_s": [
+        18.361,
+        17.518,
+        18.237
+      ],
+      "a_s": [
+        18.409,
+        18.338,
+        18.485
+      ],
+      "b_s": [
+        18.175,
+        18.011,
+        18.824
+      ],
+      "aa_spread_pct": 4.62,
+      "median_a_s": 18.409,
+      "median_b_s": 18.175,
+      "ratio_a_over_b": 1.0129,
+      "improvement_off_over_on": 0.9873,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": -0.0097,
+      "status": "NO_GAIN_OVER_NOISE"
+    },
+    {
+      "chunk": 64,
+      "order": "changed",
+      "aa_s": [
+        18.197,
+        18.72,
+        18.725
+      ],
+      "a_s": [
+        18.561,
+        18.896,
+        19.185
+      ],
+      "b_s": [
+        19.064,
+        18.976,
+        19.52
+      ],
+      "aa_spread_pct": 2.82,
+      "median_a_s": 18.896,
+      "median_b_s": 19.064,
+      "ratio_a_over_b": 0.9912,
+      "improvement_off_over_on": 1.0089,
+      "verdict_flips": [],
+      "killed_sample": 24,
+      "per_killed_leg_delta_s": 0.007,
+      "status": "NO_GAIN_OVER_NOISE"
+    }
+  ],
+  "reproduce": "/usr/bin/python3 /home/jerry/multica_workspaces/seed-478690824e46/see-1726-ac7b846862e0/workdir/godot-qa-toolkit/tests/integration/run_see1615_perf1.py --track synthetic --aa 3 --rounds 3 --chunks 8,16,32,64 --orders off,history,changed --kol-addons ../KingOfLikes-Godot/addons/gut --fixture-root /home/jerry/multica_workspaces/seed-478690824e46/see-1726-ac7b846862e0/workdir/godot-qa-toolkit/../qa-evidence/see1726/perf-fixture --keep --report .qa-cache/see1726/perf1-report.json",
+  "generated_at": "2026-12-14T15:47:49Z",
+  "verdict": {
+    "decision": "keep_default_C32_history_opt_in",
+    "rationale": "C=8/16 killer gains exceed A/A noise (28%/11%) but survivor-leg regression exceeds noise (+52%/+18% vs C=32), so per §SPEC-003 no smaller chunk is promoted; at C=32 ordering arms are within noise (history +2.6%/changed +0.5%), so history ordering stays opt-in. New/changed-first scheduling (§SPEC-002) stays default: cost-neutral and measured separately above.",
+    "survivor_regression_vs_C32": {
+      "8": 0.524,
+      "16": 0.1788,
+      "64": -0.0198
+    },
+    "killer_gain_vs_off": {
+      "8-history": 0.2804,
+      "8-changed": 0.3005,
+      "16-history": 0.1075,
+      "16-changed": 0.1091,
+      "32-history": 0.026,
+      "32-changed": 0.0051,
+      "64-history": -0.0127,
+      "64-changed": 0.0089
+    }
+  }
+}

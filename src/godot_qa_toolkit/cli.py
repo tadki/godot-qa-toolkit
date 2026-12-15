@@ -1141,6 +1141,10 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     from .mutation.verdict_source import BaselineSourceError
     from .mutation import truth_select as _truth
     _truth.reset_ledger()
+    # SEE-1726 §SPEC-002：变更测试优先信号是当次 run 的 run-local 证据——
+    # 入口从零，只由本次 prepare（map refresh）登记，绝不跨 run 沿用。
+    from .mutation import face_events as _face_events
+    _face_events.reset_prepare_events()
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s，先于
     # import/映射构建等任何贵操作）——error 级问题即停并列问题；dry-run
     # 永不要求 map：无/旧映射时成功返回 plan 全量（problems[] 含 warning）
@@ -1404,6 +1408,9 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         break_on_baseline_failure=_break_flag,
         baseline_break_trigger=_break_trigger,
         kill_bail=_kill_bail_flag(args),
+        # SEE-1726 §SPEC-004：多位点 `--lines` 的 `--jobs` 并行在 runner 内
+        # 编排（显式 >1 才并行；`--jobs 1`/单点 `--mutation` 保持串行面）。
+        jobs=getattr(args, "jobs", None),
     )
     result["summary"].setdefault("jobs", 1)
     # SEE-1738 CR-M1：串行入口的命令输出与并行入口同面——诊断累积面与

@@ -56,19 +56,21 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
 - Scheduling and fold keys: `jobs` is the effective concurrency —
   `min(requested jobs, chunk count)` for a file, `min(requested jobs, total
   chunks)` on the multi-file envelope — while `chunk_slices` is the file's
-  total slice count after cold-channel in-group splitting (present on the
-  default line orchestration path; it can exceed the pool size). `site_fold`
-  carries `folded_lines` and `unattributable_lines` for continuation-line
-  folding on the same path; caliper runs put the fold mapping under
-  `test_selection.folded_lines` instead. In a `--lines` run, reused ids show up
-  in the `diff_skipped` key.
+  total slice count after cold-channel in-group splitting or parallel
+  `--lines` retry-site splitting. Parallel `--lines` reports `requested_jobs`
+  whenever `--jobs > 1` is explicit, adds `jobs_limit_reason` only for `jobs_cap` or
+  `mutation_sites`, and lists reused ids in `diff_skipped`; a caliper that
+  remains serial uses `caliper_serial`. `site_fold` carries `folded_lines` and
+  `unattributable_lines` for continuation-line folding on the default line
+  orchestration path; caliper runs put the fold mapping under
+  `test_selection.folded_lines` instead.
 - Differential-reuse certificate keys: `resumed` is the
   number of reused entries; `killed_by_certificates` is a list of
   `{id, killed_by}` and includes certificates brought back by reused killed
   entries, on serial and worker-injection paths alike. Whenever reuse is
-  evaluated (a v2 manifest is diffed, or `--mutate-all` on the default or
-  serial path), `resumed`, `diff_skipped` and `killed_by_certificates` are
-  always present — zero reuse shows `resumed: 0` with an empty list, so a
+  evaluated (a v2 manifest is diffed on the default, serial, or parallel
+  `--lines` path, or `--mutate-all` is used), `resumed`, `diff_skipped` and
+  `killed_by_certificates` are always present — zero reuse shows `resumed: 0` with an empty list, so a
   `--mutate-all` run reports `executed == retry_total` with
   `diff_skipped == []`. When every site of a file ends up reused plus
   uncovered, the terminal record keeps those keys and its `note` reads

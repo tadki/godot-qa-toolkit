@@ -32,7 +32,9 @@ SCHEMA_VERSION = "gqt-gherkin-addon/1"
 SUPPORTED_ADDON_MAJORS = (1,)
 # 本工具自身版本（与 pyproject / 发布 tag 同步）：schema requires.gqt 的
 # 比较基准。发布 v0.4.4 起由本常量承载，不读元数据（可测试、零依赖）。
-GQT_VERSION = "v0.4.4"
+# SEE-1726 §SPEC-001：0.4.5 发布口径（既有 addon schema 示例仍接受
+# 兼容旧值 v0.4.4 ——requires_gqt 不得高于当前版本）。
+GQT_VERSION = "v0.4.5"
 
 ADDON_DIR_RELPATH = "addons/gqt_gherkin"
 FEATURES_DIR_RELPATH = f"{ADDON_DIR_RELPATH}/features"

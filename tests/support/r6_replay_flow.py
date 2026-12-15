@@ -545,6 +545,10 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
         with rs.replay_seams(manifest, str(proj), str(home_root)), \
                 CaseEnv(home_root, godot_bin or stub), \
                 RegisteredGlobalsEnv():
+            # SEE-1726 CI 修复：环境身份就位后（版本 stub = 录制值、gqt
+            # 安装元数据 = 运行值）对齐嵌入 map 的工具链哈希——必须在此
+            # 窗口内重算（物化期算会吃到 CaseEnv 之外的引擎身份）。
+            rs.realign_template_map_toolchain(proj)
             return STEPS[case](proj, lambda a: _cli_inproc(a, proj))
     finally:
         _engine._BINARY_KIND_CACHE = saved_kind

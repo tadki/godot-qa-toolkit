@@ -334,3 +334,159 @@ def test_parallel_merge_collects_chunk_diagnostics(monkeypatch):
     assert {"source": "godot", "text": "SCRIPT ERROR: x"} in         runner._LAST_GUT_DIAGNOSTICS
     assert "_gut_diag_transfer" not in r1
     runner._LAST_GUT_DIAGNOSTICS.clear()
+
+
+# --------------------------------------------------------------- MEDIUM-1 事件穿线
+
+
+def _worker_payload(tmp_path, **over):
+    payload = {
+        "file": str(tmp_path / "calc.gd"), "project_root": str(tmp_path),
+        "budget": 10, "timeout_s": 60, "tests_glob": "res://tests/unit/",
+        "store_tests_glob": "res://tests/unit/",
+        "binary_kind": "linux", "timeout_factor": 2.0,
+        "retry_ids": ["m1"], "baseline": {"rc": 0, "tail": "", "elapsed": 0.0},
+        "progress": {"run_id": "r", "worker": "caliper1", "total": 1},
+        "identity": None, "worker_channel": None,
+        "select_mode": "line", "selection_meta": None,
+        "break_on_baseline_failure": False,
+        "baseline_break_trigger": "--break-on-baseline-failure",
+        "kill_bail": None, "hang_run_id": "h",
+    }
+    payload.update(over)
+    return payload
+
+
+def test_chunk_payloads_carry_changed_events_snapshot():
+    from godot_qa_toolkit.mutation import caliper_parallel
+    events = {"test_changed": ["tests/unit/test_a.gd"]}
+    payloads = caliper_parallel._chunk_payloads(
+        path="/p/calc.gd", project_root="/p", slices=[["a"], ["b"]],
+        baseline={"rc": 0, "tail": "", "elapsed": 0.0}, budget=10,
+        timeout_s=60, tests_glob="res://tests/unit/", binary_kind="linux",
+        timeout_factor=2.0, total_sites=2, identity=None,
+        worker_channel=None, select_mode="line", selection_meta=None,
+        break_on_baseline_failure=False,
+        baseline_break_trigger="--break-on-baseline-failure", kill_bail=None,
+        run_id="r", hang_run_id="h", n_retry=2, changed_events=events)
+    events["test_changed"].append("tests/unit/test_z.gd")  # 父层改动不回写
+    assert payloads[0]["changed_events"] == {
+        "test_changed": ["tests/unit/test_a.gd"]}
+    import json as _json
+    _json.dumps(payloads)  # 可序列化（spawn 需 pickle/JSON 兼容的纯数据）
+
+
+def test_chunk_worker_loads_changed_events_and_cleans_up(tmp_path,
+                                                         monkeypatch):
+    from godot_qa_toolkit.mutation import executor, face_events, merging, runner
+    face_events.reset_prepare_events()
+    seen: dict = {}
+
+    def fake_run(file_path, project_root, **kw):
+        from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+        seen["events"] = face_events.current_events()
+        seen["order"] = runner._ordered_bail_scripts(
+            project_root, file_path,
+            ["res://tests/unit/test_b.gd", "res://tests/unit/test_a.gd"])
+        store = ResumeStoreV2(project_root, file_path,
+                              "res://tests/unit/", identity=None)
+        store.write_manifest("H", {}, "src-sha", "calc.gd")
+        store.record_entry({"id": "m1", "verdict": "survived",
+                            "reason": "survived", "timeout_streak": 0})
+        return {"ok": True, "mutants": 1, "summary": {}, "failures": []}
+
+    monkeypatch.setattr(executor, "run_mutation", fake_run)
+    target = tmp_path / "calc.gd"
+    target.write_text("extends RefCounted\n", encoding="utf-8")
+    payload = _worker_payload(tmp_path, file=str(target),
+                              changed_events={"test_changed": [
+                                  "tests/unit/test_a.gd"]})
+    merging._chunk_worker(payload)
+    assert seen["events"] == {"test_changed": ["tests/unit/test_a.gd"]}
+    assert seen["order"] == ["res://tests/unit/test_a.gd",
+                             "res://tests/unit/test_b.gd"]
+    # 任务后清理：本进程事件为空（不跨任务泄漏）
+    assert face_events.current_events() == {}
+    # 绝不持久化：manifest/条目文本不得含事件键或事件目标脚本名
+    for f in (tmp_path / ".qa-cache").rglob("*.json"):
+        text = f.read_text(encoding="utf-8")
+        assert "changed_events" not in text
+        assert "test_changed" not in text
+        assert "test_a.gd" not in text
+
+
+def test_chunk_worker_empty_events_do_not_inherit_prior_order(tmp_path,
+                                                              monkeypatch):
+    from godot_qa_toolkit.mutation import executor, face_events, merging, runner
+    face_events.reset_prepare_events()
+    seen: list = []
+
+    def fake_run(file_path, project_root, **kw):
+        seen.append((
+            face_events.current_events(),
+            runner._ordered_bail_scripts(
+                project_root, file_path,
+                ["res://tests/unit/test_b.gd", "res://tests/unit/test_a.gd"])))
+        return {"ok": True, "mutants": 1, "summary": {}, "failures": []}
+
+    monkeypatch.setattr(executor, "run_mutation", fake_run)
+    target = tmp_path / "calc.gd"
+    target.write_text("extends RefCounted\n", encoding="utf-8")
+    merging._chunk_worker(_worker_payload(
+        tmp_path, file=str(target),
+        changed_events={"test_changed": ["tests/unit/test_a.gd"]}))
+    merging._chunk_worker(_worker_payload(tmp_path, file=str(target)))
+    assert seen[0][1][0] == "res://tests/unit/test_a.gd"
+    # 第二任务（空事件）不得继承第一任务的排序
+    assert seen[1] == ({}, ["res://tests/unit/test_b.gd",
+                            "res://tests/unit/test_a.gd"])
+
+
+# ---- spawn 回归：子进程从空模块启动，事件只能经 payload 到达 ----
+
+_SPAWN_CAPTURE: dict = {}
+
+
+def _spawn_fake_run(file_path, project_root, **kw):
+    from godot_qa_toolkit.mutation import face_events, runner
+    _SPAWN_CAPTURE.clear()
+    _SPAWN_CAPTURE["events"] = face_events.current_events()
+    _SPAWN_CAPTURE["order"] = runner._ordered_bail_scripts(
+        project_root, file_path,
+        ["res://tests/unit/test_b.gd", "res://tests/unit/test_a.gd"])
+    return {"ok": True, "mutants": 1, "summary": {}, "failures": []}
+
+
+def _spawn_probe(payload, queue):
+    try:
+        from godot_qa_toolkit.mutation import executor, face_events, merging
+        executor.run_mutation = _spawn_fake_run
+        merging._chunk_worker(payload)
+        queue.put({"capture_events": dict(_SPAWN_CAPTURE.get("events") or {}),
+                   "order": list(_SPAWN_CAPTURE.get("order") or []),
+                   "after": face_events.current_events()})
+    except Exception as e:  # noqa: BLE001 — 回传诊断给父断言
+        queue.put({"error": f"{type(e).__name__}: {e}"})
+
+
+def test_spawn_worker_receives_changed_events(tmp_path):
+    """spawn 子进程模块全局为空：事件必须经 payload 显式到达并清理。"""
+    import multiprocessing
+    ctx = multiprocessing.get_context("spawn")
+    target = tmp_path / "calc.gd"
+    target.write_text("extends RefCounted\n", encoding="utf-8")
+    payload = _worker_payload(
+        tmp_path, file=str(target),
+        changed_events={"test_new": ["tests/unit/test_a.gd"]})
+    queue = ctx.Queue()
+    proc = ctx.Process(target=_spawn_probe, args=(payload, queue))
+    proc.start()
+    proc.join(120)
+    assert proc.exitcode == 0, f"spawn probe exit={proc.exitcode}"
+    result = queue.get(timeout=10)
+    assert "error" not in result, result
+    assert result["capture_events"] == {
+        "test_new": ["tests/unit/test_a.gd"]}
+    assert result["order"] == ["res://tests/unit/test_a.gd",
+                               "res://tests/unit/test_b.gd"]
+    assert result["after"] == {}

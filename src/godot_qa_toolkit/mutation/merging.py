@@ -88,13 +88,36 @@ def _chunk_worker(payload: dict) -> dict:
     kill_bail = payload.get("kill_bail")
     # §SPEC-019（K-R4）：子进程的等待上限解析结果回传父进程
     from .host_wait import transfer_resolution
-    if payload.get("serial"):
+    # SEE-1726 返修 MEDIUM-1：changed-first 事件快照显式从 payload 装载，
+    # 任务结束恢复调用前态——spawn/forkserver 子进程也能拿到父层 prepare
+    # 事件，且不跨任务/运行泄漏（仅内存，不落盘）。
+    from .face_events import use_prepare_events
+    with use_prepare_events(payload.get("changed_events")):
+        if payload.get("serial"):
+            out = _with_diag_transfer(_x("run_mutation")(
+                payload["file"], payload["project_root"],
+                budget=payload["budget"], timeout_s=payload["timeout_s"],
+                tests_glob=payload["tests_glob"], binary_kind=binary_kind,
+                timeout_factor=timeout_factor,
+                mutate_all=bool(payload.get("mutate_all")),
+                progress=payload.get("progress"),
+                identity=identity,
+                worker_channel=payload.get("worker_channel"),
+                select_mode=select_mode,
+                selection_meta=payload.get("selection_meta"),
+                break_on_baseline_failure=break_on_baseline_failure,
+                baseline_break_trigger=baseline_break_trigger,
+                kill_bail=kill_bail))
+            out["_hw_transfer"] = transfer_resolution()
+            return out
         out = _with_diag_transfer(_x("run_mutation")(
             payload["file"], payload["project_root"], budget=payload["budget"],
             timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
+            precomputed_baseline=payload["baseline"],
+            retry_ids=payload["retry_ids"],
+            resume2_store=_worker_store(payload, binary_kind, identity),
             binary_kind=binary_kind,
             timeout_factor=timeout_factor,
-            mutate_all=bool(payload.get("mutate_all")),
             progress=payload.get("progress"),
             identity=identity,
             worker_channel=payload.get("worker_channel"),
@@ -102,28 +125,10 @@ def _chunk_worker(payload: dict) -> dict:
             selection_meta=payload.get("selection_meta"),
             break_on_baseline_failure=break_on_baseline_failure,
             baseline_break_trigger=baseline_break_trigger,
-            kill_bail=kill_bail))
+            kill_bail=kill_bail,
+        ))
         out["_hw_transfer"] = transfer_resolution()
         return out
-    out = _with_diag_transfer(_x("run_mutation")(
-        payload["file"], payload["project_root"], budget=payload["budget"],
-        timeout_s=payload["timeout_s"], tests_glob=payload["tests_glob"],
-        precomputed_baseline=payload["baseline"],
-        retry_ids=payload["retry_ids"],
-        resume2_store=_worker_store(payload, binary_kind, identity),
-        binary_kind=binary_kind,
-        timeout_factor=timeout_factor,
-        progress=payload.get("progress"),
-        identity=identity,
-        worker_channel=payload.get("worker_channel"),
-        select_mode=select_mode,
-        selection_meta=payload.get("selection_meta"),
-        break_on_baseline_failure=break_on_baseline_failure,
-        baseline_break_trigger=baseline_break_trigger,
-        kill_bail=kill_bail,
-    ))
-    out["_hw_transfer"] = transfer_resolution()
-    return out
 def _merge_prefilter_disclosure(cur, pf) -> object:
     """SEE-1587：prefilter 披露跨分片合并——dict 计数求和、source 取首个
     非空；字符串态（store_miss 等）最后写入者为准。"""

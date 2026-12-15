@@ -236,6 +236,11 @@ def test_parallel_second_run_diff_reuses(proj):
     mans = list((proj["root"] / ".qa-cache" / RESUME_V2_DIRNAME)
                 .glob("*/manifest.json"))
     assert len(mans) == 1
+    # run-local 变更事件不得落进 manifest/resume（MEDIUM-1 泄漏守卫）
+    for jf in (proj["root"] / ".qa-cache" / RESUME_V2_DIRNAME).rglob("*.json"):
+        text = jf.read_text(encoding="utf-8")
+        assert "changed_events" not in text and "test_changed" not in text \
+            and "test_new" not in text, jf
 
 
 @pytest.mark.real_godot

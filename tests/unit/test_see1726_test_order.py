@@ -285,3 +285,40 @@ def test_prepare_events_merge_keeps_earlier_evidence():
         assert ev["test_new"] == ["tests/unit/test_b.gd"]
     finally:
         face_events.reset_prepare_events()
+
+
+def test_build_chunks_stamps_changed_events_snapshot(tmp_path, monkeypatch):
+    """executor 并行分片同样显式携带 run-local 变更事件快照。"""
+    from godot_qa_toolkit.mutation import executor, face_events
+
+    face_events.reset_prepare_events()
+    face_events.record_prepare_events(
+        {"test_changed": ["tests/unit/test_a.gd"]})
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
+    monkeypatch.setattr(
+        executor, "_plan_file_chunks",
+        lambda *a, **k: ([{"file": "res://x.gd"}], None, None))
+    monkeypatch.setattr(executor, "_precompute_baselines",
+                        lambda *a, **k: ({}, {}))
+    chunks, _settled, _ctx = executor._build_chunks(
+        ["res://x.gd"], str(tmp_path), budget=10, timeout_s=60,
+        tests_glob="res://tests/", jobs=2, select_mode="line")
+    assert chunks[0]["changed_events"] == {
+        "test_changed": ["tests/unit/test_a.gd"]}
+    face_events.reset_prepare_events()
+
+
+def test_build_chunks_empty_events_stamp_is_empty(tmp_path, monkeypatch):
+    from godot_qa_toolkit.mutation import executor, face_events
+
+    face_events.reset_prepare_events()
+    monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
+    monkeypatch.setattr(
+        executor, "_plan_file_chunks",
+        lambda *a, **k: ([{"file": "res://x.gd"}], None, None))
+    monkeypatch.setattr(executor, "_precompute_baselines",
+                        lambda *a, **k: ({}, {}))
+    chunks, _settled, _ctx = executor._build_chunks(
+        ["res://x.gd"], str(tmp_path), budget=10, timeout_s=60,
+        tests_glob="res://tests/", jobs=2, select_mode="line")
+    assert chunks[0]["changed_events"] == {}

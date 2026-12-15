@@ -928,12 +928,16 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # 构造函数各写一遍）。SEE-1668 SEE-1660 原 #8：触发旗标名同批穿透
     # （显式传参，worker 不再依赖父进程模块全局）。
     from . import hang_registry as _hang_reg
+    from .face_events import current_events
     for chunk in chunks:
         chunk["break_on_baseline_failure"] = break_on_baseline_failure
         chunk["baseline_break_trigger"] = baseline_break_trigger
         # §SPEC-023(c)：分片子进程沿用父层的运行号写同一张卡住登记表。
         chunk["hang_run_id"] = _hang_reg.run_id()
         chunk["kill_bail"] = kill_bail
+        # SEE-1726 MEDIUM-1：changed-first run-local 事件快照显式随分片穿线
+        # （spawn/forkserver 子进程模块全局为空，不能靠继承）。
+        chunk["changed_events"] = current_events()
     return chunks, settled, v2ctx
 
 def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:

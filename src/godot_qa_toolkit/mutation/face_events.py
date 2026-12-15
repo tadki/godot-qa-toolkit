@@ -111,8 +111,35 @@ def record_prepare_events(events: dict | None) -> None:
 
 
 def current_events() -> dict:
-    """当前 run 的 prepare 事件快照（副本，调度只读）。"""
-    return dict(_PREPARE_EVENTS)
+    """当前 run 的 prepare 事件快照（深副本，调度只读）。
+
+    列表复制：调用方/子进程装载方对快照的任何改动都不能回写本模块态。"""
+    return {k: list(v) for k, v in _PREPARE_EVENTS.items()}
+
+
+def load_prepare_events(events: dict | None) -> None:
+    """以给定快照整体替换本进程事件态（子进程 worker 装载 payload 用）。"""
+    global _PREPARE_EVENTS
+    _PREPARE_EVENTS = {k: list(v) for k, v in (events or {}).items()}
+
+
+def use_prepare_events(events: dict | None):
+    """上下文管理器：装载快照执行，退出恢复调用前态（worker 不跨任务泄漏）。
+
+    `events=None` 等价空快照——显式清空，保证上一段事件（fork 继承或
+    前一个任务）不会影响本次调度。"""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _cm():
+        prev = current_events()
+        load_prepare_events(events)
+        try:
+            yield
+        finally:
+            load_prepare_events(prev)
+
+    return _cm()
 
 
 def current_changed_res() -> set[str]:

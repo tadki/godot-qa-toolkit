@@ -869,6 +869,13 @@ def _usage_exit(message: str) -> int:
     return 2
 
 
+def _append_to_sink(sink, item) -> None:
+    """SEE-1753 §SPEC-008：仅当调用方传入列表 sink 时追加一项（无 sink
+    或非 list 沿用既有无返回语义，默认行为不变）。"""
+    if isinstance(sink, list):
+        sink.append(item)
+
+
 def _prepare_map_fresh(project_root: str, files: list[str],
                        timeout_s: int,
                        outcome_sink: "dict | list | None" = None) -> None:
@@ -890,8 +897,7 @@ def _prepare_map_fresh(project_root: str, files: list[str],
     outcome_refresh = refresh(project_root, files, timeout_s=timeout_s)
     # SEE-1753 §SPEC-008：mutation prepare 的续新并行度披露通道——outcome
     # 追加进调用方传入的列表（无列表沿用既有无返回语义，默认行为不变）。
-    if isinstance(outcome_sink, list):
-        outcome_sink.append(outcome_refresh)
+    _append_to_sink(outcome_sink, outcome_refresh)
 
 
 def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
@@ -1115,6 +1121,13 @@ def _mutation_intolerant_disclosure(result: dict, led: dict,
               f"effective={effective} ({reason})", file=sys.stderr)
 
 
+def _project_last_outcome(result: dict, outcomes: list) -> None:
+    """SEE-1753 §SPEC-008：当次 outcomes 非空时投影末条（空表零键
+    增量，dry-run/cold 形态）。"""
+    if outcomes:
+        _project_mutation_parallelism(result, outcomes)
+
+
 def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
     """SEE-1753 §SPEC-008：取当次 prepare 末条续新 outcome 的 parallelism
     四键与全局槽两键，并入 mutation success summary（零键增量当无
@@ -1214,8 +1227,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # env 串行（GQT_MAP_SHARD_WIDTH=1 等）时输出可直接核对来源；无
     # prepare 的形态（dry-run/cold）零键增量。全局槽同面投影（更正面：
     # prepare 的实际并行受分片宽与跨进程槽双重钳制）。
-    if _MUTATION_PREPARE_OUTCOMES:
-        _project_mutation_parallelism(result, _MUTATION_PREPARE_OUTCOMES)
+    _project_last_outcome(result, _MUTATION_PREPARE_OUTCOMES)
     _mutation_intolerant_disclosure(result, led, args)
     return _emit(result)
 
@@ -2230,6 +2242,24 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                                     f"{inv_reason}"}]}
 
 
+def _project_map_parallelism(summary: dict, outcome: dict) -> None:
+    """SEE-1753 §SPEC-007/更正：写入并行度四键（有且仅有 parallelism
+    时）与全局槽两键（恒写，与引擎闸同源只披露不改语义）——键集合与
+    写入顺序与内嵌版逐字相同。"""
+    parallelism = outcome.get("parallelism") or {}
+    if parallelism:
+        summary["shard_width"] = parallelism.get("shard_width")
+        summary["shard_width_source"] = parallelism.get(
+            "shard_width_source")
+        summary["gherkin_shards"] = parallelism.get("gherkin_shards")
+        summary["gherkin_shards_source"] = parallelism.get(
+            "gherkin_shards_source")
+    from .mutation.map_contract import resolve_global_godot_slots
+    _slots, _slots_source = resolve_global_godot_slots()
+    summary["global_godot_slots"] = _slots
+    summary["global_godot_slots_source"] = _slots_source
+
+
 def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
     """成功响应的 summary + 台账 reason 回填。C3-R28（L-A/B7）：reason
     只在本次涉及重建时在场——台账里的 `increment.reason` 是上一次重建
@@ -2244,23 +2274,7 @@ def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
     if renewal and not outcome.get("already_fresh", False):
         summary["renewal_budget_s"] = renewal.get("budget_s")
         summary["renewal_budget_source"] = renewal.get("source")
-    # SEE-1753 §SPEC-007：生效并行度与来源恒披露（含 already_fresh——
-    # 本次指定的串行与否是可核对的生效面，缺字段会让开关状态不可见）。
-    parallelism = outcome.get("parallelism") or {}
-    if parallelism:
-        summary["shard_width"] = parallelism.get("shard_width")
-        summary["shard_width_source"] = parallelism.get(
-            "shard_width_source")
-        summary["gherkin_shards"] = parallelism.get("gherkin_shards")
-        summary["gherkin_shards_source"] = parallelism.get(
-            "gherkin_shards_source")
-    # SEE-1753 更正：既有全局闸同面披露——分片宽与槽容量是两道独立的
-    # 并行约束（想开几路 × 跨进程最多几路），输出里同时在场才能核对
-    # 实际生效面（闸来源与容量同源解析，不改引擎既有语义）。
-    from .mutation.map_contract import resolve_global_godot_slots
-    _slots, _slots_source = resolve_global_godot_slots()
-    summary["global_godot_slots"] = _slots
-    summary["global_godot_slots_source"] = _slots_source
+    _project_map_parallelism(summary, outcome)
     if not reason and not outcome.get("already_fresh", False):
         reason = (doc.get("increment") or {}).get("reason")
     if reason:

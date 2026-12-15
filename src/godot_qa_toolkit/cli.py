@@ -1115,6 +1115,28 @@ def _mutation_intolerant_disclosure(result: dict, led: dict,
               f"effective={effective} ({reason})", file=sys.stderr)
 
 
+def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
+    """SEE-1753 §SPEC-008：取当次 prepare 末条续新 outcome 的 parallelism
+    四键与全局槽两键，并入 mutation success summary（零键增量当无
+    parallelism——dry-run/cold 形态）；来源解析走 ``resolve_global_
+    godot_slots``（与引擎闸同值同口径，只披露不改闸语义）。"""
+    _last = outcomes[-1]
+    _par = ((_last.get("parallelism") or {})
+            if isinstance(_last, dict) else {})
+    if not _par:
+        return
+    _sum = result.setdefault("summary", {})
+    _sum["shard_width"] = _par.get("shard_width")
+    _sum["shard_width_source"] = _par.get("shard_width_source")
+    _sum["gherkin_shards"] = _par.get("gherkin_shards")
+    _sum["gherkin_shards_source"] = _par.get(
+        "gherkin_shards_source")
+    from .mutation.map_contract import resolve_global_godot_slots
+    _slots, _slots_source = resolve_global_godot_slots()
+    _sum["global_godot_slots"] = _slots
+    _sum["global_godot_slots_source"] = _slots_source
+
+
 def cmd_mutation(args: argparse.Namespace) -> int:
     from .gutexec.engine import detect_binary_kind
     from .mutation.map_contract import MapContractError
@@ -1193,20 +1215,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # prepare 的形态（dry-run/cold）零键增量。全局槽同面投影（更正面：
     # prepare 的实际并行受分片宽与跨进程槽双重钳制）。
     if _MUTATION_PREPARE_OUTCOMES:
-        _last = _MUTATION_PREPARE_OUTCOMES[-1]
-        _par = ((_last.get("parallelism") or {})
-                if isinstance(_last, dict) else {})
-        if _par:
-            _sum = result.setdefault("summary", {})
-            _sum["shard_width"] = _par.get("shard_width")
-            _sum["shard_width_source"] = _par.get("shard_width_source")
-            _sum["gherkin_shards"] = _par.get("gherkin_shards")
-            _sum["gherkin_shards_source"] = _par.get(
-                "gherkin_shards_source")
-            from .mutation.map_contract import resolve_global_godot_slots
-            _slots, _slots_source = resolve_global_godot_slots()
-            _sum["global_godot_slots"] = _slots
-            _sum["global_godot_slots_source"] = _slots_source
+        _project_mutation_parallelism(result, _MUTATION_PREPARE_OUTCOMES)
     _mutation_intolerant_disclosure(result, led, args)
     return _emit(result)
 

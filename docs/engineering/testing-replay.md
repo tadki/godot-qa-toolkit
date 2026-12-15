@@ -26,6 +26,17 @@
 Godot 版本、GUT 版本（addon `plugin.cfg` 的 `version`）、gqt 提交、生成命令；
 用例件另有引擎二进制形态（`binary_kind`）。
 
+**模板指纹与工具链身份。** `template_fingerprint` 对
+`.qa-cache/attribution-map.json` 先递归剔除 `_FINGERPRINT_VOLATILE_KEYS`
+（逐 run 墙钟 / 计时字段与 `report_recipe_hash`），再做路径归一化与 SHA-256；
+这些键仍进 `template_snapshot` 并受 `snapshot_content_sha256` 的全文自检约束，
+但不进跨 run 语义指纹。回放物化后，`run_case_replay` 在 `CaseEnv` 环境窗口内
+调用 `realign_template_map_toolchain`，可计算时只把该 map 的
+`report_recipe_hash` 重算为当前进程工具链身份（含已安装 gqt 包版本），使它与
+回放体内产品的新鲜判定使用同一身份。因此，只有 gqt 包版本 bump 导致该字段变化时，
+录制件不过期、无需重录；`arms` 等其他语义字段仍参与指纹，Godot / GUT 版本漂移
+仍按下表判红。
+
 **加载即自检，下列情况具名失败：**
 
 | 情况 | 报错里的具名面 |

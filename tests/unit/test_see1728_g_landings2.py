@@ -48,7 +48,8 @@ class TestGR10FailureExitsCarryDiagnostics:
         monkeypatch.setattr(map_contract, "status",
                             lambda root, tests: {"would_refresh": "full"})
 
-        def _boom_refresh(root, tests, timeout_s=600, renew_budget_s=None):
+        def _boom_refresh(root, tests, timeout_s=600, renew_budget_s=None,
+                          **_kw):
             shadowio.note_leg_diagnostics(
                 types.SimpleNamespace(gqt_gut_diagnostics=[dict(BAD)]))
             raise map_contract.MapContractError(
@@ -74,7 +75,7 @@ class TestGR10FailureExitsCarryDiagnostics:
                             lambda root, tests: {"would_refresh": "inc"})
 
         def _invalid_refresh(root, tests, timeout_s=600,
-                             renew_budget_s=None):
+                             renew_budget_s=None, **_kw):
             shadowio.note_leg_diagnostics(
                 types.SimpleNamespace(gqt_gut_diagnostics=[dict(BAD)]))
             return {"view": types.SimpleNamespace(
@@ -103,7 +104,7 @@ class TestGR10FailureExitsCarryDiagnostics:
 
         (tmp_path / "project.godot").write_text("config_version=5\n")
 
-        def _boom_prepare(root, files, timeout_s=600):
+        def _boom_prepare(root, files, timeout_s=600, **_kw):
             shadowio.note_leg_diagnostics(
                 types.SimpleNamespace(gqt_gut_diagnostics=[dict(BAD)]))
             raise map_contract.MapContractError(

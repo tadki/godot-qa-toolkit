@@ -506,7 +506,8 @@ def _ensure_generate(root: str, out: str, files: list[str],
                      rebuild_reason: str | None, t0: float,
                      renew_deadline: "float | None" = None,
                      renew_budget_s: "int | float | None" = None,
-                     renew_budget_source: str = "") -> str:
+                     renew_budget_source: str = "",
+                     shard_width: int = 6, gherkin_shards: int = 4) -> str:
     """`measure run --test-attribution` 一次（原子写）；台账披露。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段的逐文件
     边界（Owner 2-b）；未传时行为与改前一致。"""
@@ -543,6 +544,7 @@ def _ensure_generate(root: str, out: str, files: list[str],
             intolerant_config=it_cfg,
             renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
             renew_budget_source=renew_budget_source,
+            shard_width=shard_width, gherkin_shards=gherkin_shards,
             **({"timeout_s": int(timeout_s)}
                if timeout_s is not None else {}))
         # §SPEC-010（工作项 G-R9）：变异内部触发的建图腿诊断吸收进当次
@@ -609,7 +611,8 @@ def ensure_map(project_root: str | Path, files: list[str],
                force: bool = False,
                renew_deadline: "float | None" = None,
                renew_budget_s: "int | float | None" = None,
-               renew_budget_source: str = "") -> str | None:
+               renew_budget_source: str = "",
+               shard_width: int = 6, gherkin_shards: int = 4) -> str | None:
     """map 建图/重建阶梯的内部入口（§SPEC-029：每个项目唯一一份 map，
     不设显式只读例外——过期同样原地重建，原子写 + `<map>.lock` 串行化）。
     新鲜度判定与"要不要刷"的决策已单点收口 map 契约 `status`/`refresh`
@@ -628,12 +631,15 @@ def ensure_map(project_root: str | Path, files: list[str],
     return _ensure_map_locked(root, files, timeout_s, force,
                               renew_deadline=renew_deadline,
                               renew_budget_s=renew_budget_s,
-                              renew_budget_source=renew_budget_source)
+                              renew_budget_source=renew_budget_source,
+                              shard_width=shard_width,
+                              gherkin_shards=gherkin_shards)
 
 
 def _ensure_map_locked(root, files, timeout_s, force,
                        renew_deadline=None, renew_budget_s=None,
-                       renew_budget_source=""):
+                       renew_budget_source="", shard_width=6,
+                       gherkin_shards=4):
     """ensure_map 主体（定案 20：项目唯一一份 map 在默认位置）。"""
     from .map_contract import MapContractError
 
@@ -667,7 +673,9 @@ def _ensure_map_locked(root, files, timeout_s, force,
                                    rebuild_reason, t0,
                                    renew_deadline=renew_deadline,
                                    renew_budget_s=renew_budget_s,
-                                   renew_budget_source=renew_budget_source)
+                                   renew_budget_source=renew_budget_source,
+                                   shard_width=shard_width,
+                                   gherkin_shards=gherkin_shards)
             return out
         except MutationSelectionError as e:
             _record({"action": action, "ok": False, "error": str(e),

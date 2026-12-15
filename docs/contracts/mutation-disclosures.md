@@ -22,6 +22,7 @@
 ## 2. summary 机制披露
 
 - **summary 机制披露**：`inject_scheme`（恒在场，含 dry-run）、`slot_mode`（`fresh`|`warm`；有槽执行语义时在场）、`freshness`（分层权威逐层结论，同上条件在场）、`worker_channel`（每轮通道决策与 reason，见 [mutation-execution.md](mutation-execution.md)「W 通道」条）、`farm`（槽位 mode/decision/reason/proof_binding，见 farm/prewarm 条）、`prewarm`（decision/reason/import_wall_s）。`killed_by_certificates`（有 killed 证书时）与 `suspected_orphans`（孤儿诊断 ∧ 存在 survived 时）为按语义在场的键，见「正常输出」。
+- **prepare 续新并行度**：当次 prepare 记录到带 `parallelism` 的 `refresh()` outcome 时，取末条 outcome 向 `summary` 投影 `shard_width` / `shard_width_source` / `gherkin_shards` / `gherkin_shards_source`，并附 `global_godot_slots` / `global_godot_slots_source`。解析优先级与两道并发闸的关系见 [measure-map.md](measure-map.md)「建图并行度」；dry-run、cold 等无 prepare 续新 outcome 的形态零键增量。
 
 ## 3. 测量仪表与机制披露
 

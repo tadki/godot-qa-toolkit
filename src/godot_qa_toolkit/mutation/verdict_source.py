@@ -631,7 +631,9 @@ def _prepare_build_missing(project_root: str, files: list[str],
                            reason: str = "attribution map missing",
                            renew_deadline: "float | None" = None,
                            renew_budget_s: "int | float | None" = None,
-                           renew_budget_source: str = "") -> str:
+                           renew_budget_source: str = "",
+                           shard_width: int = 6,
+                           gherkin_shards: int = 4) -> str:
     """阶梯第一级：map 缺失 → `ensure_map` 全脸自动建图（measure run
     同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
     调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。
@@ -646,7 +648,8 @@ def _prepare_build_missing(project_root: str, files: list[str],
         ensure_map(project_root, build_files, timeout_s=timeout_s,
                    renew_deadline=renew_deadline,
                    renew_budget_s=renew_budget_s,
-                   renew_budget_source=renew_budget_source)
+                   renew_budget_source=renew_budget_source,
+                   shard_width=shard_width, gherkin_shards=gherkin_shards)
     except MutationSelectionError as e:
         raise BaselineSourceError(
             f"prepare renewal failed (map build): {e}") from e
@@ -678,7 +681,9 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
                                plan: "object" = None,
                                renew_deadline: "float | None" = None,
                                renew_budget_s: "int | float | None" = None,
-                               renew_budget_source: str = "") -> None:
+                               renew_budget_source: str = "",
+                               shard_width: int = 6,
+                               gherkin_shards: int = 4) -> None:
     """增量管线执行器（C3-R32：只执行计划，不再决策）。`plan` 是
     `map_plan.RefreshPlan`——GUT 臂按 `plan.gut`、feature 臂按
     `plan.feature` 执行；GUT 侧回退全量（face=content）在腿内直达
@@ -733,11 +738,14 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
                                 False, timeout_s, _t0clock.monotonic(),
                                 renew_deadline=renew_deadline,
                                 renew_budget_s=renew_budget_s,
-                                renew_budget_source=renew_budget_source)
+                                renew_budget_source=renew_budget_source,
+                                shard_width=shard_width,
+                                gherkin_shards=gherkin_shards)
         else:
             run_attribution_increment(
                 project_root, targets, recipe, path, changed, tmp,
-                timeout_s=timeout_s, plan=plan)
+                timeout_s=timeout_s, plan=plan,
+                shard_width=shard_width, gherkin_shards=gherkin_shards)
         import os as _os
         tmp_doc = load_map(tmp)
         assert_map_fresh(project_root, tmp_doc, targets)
@@ -764,7 +772,9 @@ def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
                           timeout_s: int, *,
                           renew_deadline: "float | None" = None,
                           renew_budget_s: "int | float | None" = None,
-                          renew_budget_source: str = "") -> None:
+                          renew_budget_source: str = "",
+                          shard_width: int = 6,
+                          gherkin_shards: int = 4) -> None:
     """全脸重建（measure run 同形态；recipe pristine 失配/结构性漂移
     不可增量）——宇宙 = §SPEC-031 清单 production 全集（§SPEC-029）。
 
@@ -779,7 +789,8 @@ def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
                    force=True,
                    renew_deadline=renew_deadline,
                    renew_budget_s=renew_budget_s,
-                   renew_budget_source=renew_budget_source)
+                   renew_budget_source=renew_budget_source,
+                   shard_width=shard_width, gherkin_shards=gherkin_shards)
     except MutationSelectionError as e:
         raise BaselineSourceError(
             f"prepare renewal failed (rebuild): {e}") from e

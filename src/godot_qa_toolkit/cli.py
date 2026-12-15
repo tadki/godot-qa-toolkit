@@ -869,8 +869,16 @@ def _usage_exit(message: str) -> int:
     return 2
 
 
+def _append_to_sink(sink, item) -> None:
+    """SEE-1753 §SPEC-008：仅当调用方传入列表 sink 时追加一项（无 sink
+    或非 list 沿用既有无返回语义，默认行为不变）。"""
+    if isinstance(sink, list):
+        sink.append(item)
+
+
 def _prepare_map_fresh(project_root: str, files: list[str],
-                       timeout_s: int) -> None:
+                       timeout_s: int,
+                       outcome_sink: "dict | list | None" = None) -> None:
     """map 续新单点（§SPEC-021）：先引擎导入（prewarm，重生成
     内容指纹内的侧车）、后续新。显式 off（单元面既定形态）不做任何
     map 维护（不 prewarm 不续新）。prewarm 失败不阻断（LOW-5：预热失败
@@ -886,7 +894,10 @@ def _prepare_map_fresh(project_root: str, files: list[str],
         prewarm_import(project_root)
     except Exception as e:  # noqa: BLE001 — LOW-5 预热失败不打破
         print(f"prewarm flow error (before refresh): {e}", file=sys.stderr)
-    refresh(project_root, files, timeout_s=timeout_s)
+    outcome_refresh = refresh(project_root, files, timeout_s=timeout_s)
+    # SEE-1753 §SPEC-008：mutation prepare 的续新并行度披露通道——outcome
+    # 追加进调用方传入的列表（无列表沿用既有无返回语义，默认行为不变）。
+    _append_to_sink(outcome_sink, outcome_refresh)
 
 
 def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
@@ -900,6 +911,12 @@ def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
     from .mutation.map_contract import refresh
 
     refresh(project_root, files)
+
+
+# SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
+# prepare 段填充、cmd_mutation 尾投影进 success summary（env 设串行时
+# mutation 输出可直接核对来源）。run-local：cmd_mutation 入口从零。
+_MUTATION_PREPARE_OUTCOMES: list = []
 
 
 def _map_source_prepare_early(args: argparse.Namespace,
@@ -916,7 +933,8 @@ def _map_source_prepare_early(args: argparse.Namespace,
     try:
         _prepare_map_fresh(
             str(Path(args.project_root)), files_all,
-            timeout_s=int(getattr(args, "timeout", 600) or 600))
+            timeout_s=int(getattr(args, "timeout", 600) or 600),
+            outcome_sink=_MUTATION_PREPARE_OUTCOMES)
     except (MutationSelectionError, SelectionError) as e:
         return _selection_error_payload(args, e)
     except (MapContractError, BaselineSourceError) as e:
@@ -1015,7 +1033,8 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
         _prepare_map_fresh(
             str(Path(args.project_root)),
             [str(f) for f in (getattr(args, "files", None) or [])],
-            timeout_s=int(getattr(args, "timeout", 600) or 600))
+            timeout_s=int(getattr(args, "timeout", 600) or 600),
+            outcome_sink=_MUTATION_PREPARE_OUTCOMES)
     except MutationSelectionError as e:
         return _selection_error_payload(args, e)
     except MapContractError as e:
@@ -1102,6 +1121,35 @@ def _mutation_intolerant_disclosure(result: dict, led: dict,
               f"effective={effective} ({reason})", file=sys.stderr)
 
 
+def _project_last_outcome(result: dict, outcomes: list) -> None:
+    """SEE-1753 §SPEC-008：当次 outcomes 非空时投影末条（空表零键
+    增量，dry-run/cold 形态）。"""
+    if outcomes:
+        _project_mutation_parallelism(result, outcomes)
+
+
+def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
+    """SEE-1753 §SPEC-008：取当次 prepare 末条续新 outcome 的 parallelism
+    四键与全局槽两键，并入 mutation success summary（零键增量当无
+    parallelism——dry-run/cold 形态）；来源解析走 ``resolve_global_
+    godot_slots``（与引擎闸同值同口径，只披露不改闸语义）。"""
+    _last = outcomes[-1]
+    _par = ((_last.get("parallelism") or {})
+            if isinstance(_last, dict) else {})
+    if not _par:
+        return
+    _sum = result.setdefault("summary", {})
+    _sum["shard_width"] = _par.get("shard_width")
+    _sum["shard_width_source"] = _par.get("shard_width_source")
+    _sum["gherkin_shards"] = _par.get("gherkin_shards")
+    _sum["gherkin_shards_source"] = _par.get(
+        "gherkin_shards_source")
+    from .mutation.map_contract import resolve_global_godot_slots
+    _slots, _slots_source = resolve_global_godot_slots()
+    _sum["global_godot_slots"] = _slots
+    _sum["global_godot_slots_source"] = _slots_source
+
+
 def cmd_mutation(args: argparse.Namespace) -> int:
     from .gutexec.engine import detect_binary_kind
     from .mutation.map_contract import MapContractError
@@ -1145,6 +1193,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # 入口从零，只由本次 prepare（map refresh）登记，绝不跨 run 沿用。
     from .mutation import face_events as _face_events
     _face_events.reset_prepare_events()
+    _MUTATION_PREPARE_OUTCOMES.clear()
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s，先于
     # import/映射构建等任何贵操作）——error 级问题即停并列问题；dry-run
     # 永不要求 map：无/旧映射时成功返回 plan 全量（problems[] 含 warning）
@@ -1174,6 +1223,11 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     led = _truth.ledger()
     if led["events"]:
         result.setdefault("summary", {})["attribution"] = led
+    # SEE-1753 §SPEC-008：prepare 续新并行度投影进 mutation summary——
+    # env 串行（GQT_MAP_SHARD_WIDTH=1 等）时输出可直接核对来源；无
+    # prepare 的形态（dry-run/cold）零键增量。全局槽同面投影（更正面：
+    # prepare 的实际并行受分片宽与跨进程槽双重钳制）。
+    _project_last_outcome(result, _MUTATION_PREPARE_OUTCOMES)
     _mutation_intolerant_disclosure(result, led, args)
     return _emit(result)
 
@@ -2077,6 +2131,19 @@ def _attribution_args(args: argparse.Namespace
 def cmd_measure_map_update(args: argparse.Namespace) -> int:
     """§SPEC-036（定案 20）：契约 `refresh` 的薄适配——不带任何路径
     参数，一次创建 / 增量 / 全量（或报告已新鲜并说明本次是哪一种）。"""
+    # SEE-1753 §SPEC-003：并行度非法值在入口具名失败（exit 1、单条 JSON、
+    # 零 traceback）——校验走解析单源（refresh 内同函数再查一遍），错误
+    # 含字段名与非法原值。
+    from .mutation.map_contract import (MapContractError,
+                                       resolve_map_gherkin_shards,
+                                       resolve_map_shard_width)
+    try:
+        resolve_map_shard_width(getattr(args, "shard_width", None))
+        resolve_map_gherkin_shards(getattr(args, "gherkin_shards", None))
+    except MapContractError as e:
+        return _emit({"tool": "measure.map-update", "ok": False,
+                      "summary": {"error": str(e)},
+                      "failures": [{"reason": str(e)}]})
     rc = _resolve_project_root_or_contract("measure.map-update", args)
     if rc is not None:
         return rc
@@ -2104,7 +2171,10 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         mode = st.get("would_refresh") or "fresh"
         reason = st.get("reason")
         outcome = refresh(root, [], timeout_s=int(args.timeout),
-                          renew_budget_s=getattr(args, "renew_budget", None))
+                          renew_budget_s=getattr(args, "renew_budget", None),
+                          shard_width=getattr(args, "shard_width", None),
+                          gherkin_shards=getattr(args, "gherkin_shards",
+                                                 None))
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError) as e:
         # §SPEC-010（工作项 G-R10）：续新/回退重建抛异常时腿可能已经跑了
@@ -2172,6 +2242,24 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                                     f"{inv_reason}"}]}
 
 
+def _project_map_parallelism(summary: dict, outcome: dict) -> None:
+    """SEE-1753 §SPEC-007/更正：写入并行度四键（有且仅有 parallelism
+    时）与全局槽两键（恒写，与引擎闸同源只披露不改语义）——键集合与
+    写入顺序与内嵌版逐字相同。"""
+    parallelism = outcome.get("parallelism") or {}
+    if parallelism:
+        summary["shard_width"] = parallelism.get("shard_width")
+        summary["shard_width_source"] = parallelism.get(
+            "shard_width_source")
+        summary["gherkin_shards"] = parallelism.get("gherkin_shards")
+        summary["gherkin_shards_source"] = parallelism.get(
+            "gherkin_shards_source")
+    from .mutation.map_contract import resolve_global_godot_slots
+    _slots, _slots_source = resolve_global_godot_slots()
+    summary["global_godot_slots"] = _slots
+    summary["global_godot_slots_source"] = _slots_source
+
+
 def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
     """成功响应的 summary + 台账 reason 回填。C3-R28（L-A/B7）：reason
     只在本次涉及重建时在场——台账里的 `increment.reason` 是上一次重建
@@ -2186,6 +2274,7 @@ def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
     if renewal and not outcome.get("already_fresh", False):
         summary["renewal_budget_s"] = renewal.get("budget_s")
         summary["renewal_budget_source"] = renewal.get("source")
+    _project_map_parallelism(summary, outcome)
     if not reason and not outcome.get("already_fresh", False):
         reason = (doc.get("increment") or {}).get("reason")
     if reason:
@@ -2996,6 +3085,14 @@ def build_parser() -> argparse.ArgumentParser:
                           "(default: derived max(60, 4×--timeout); env "
                           "GQT_MAP_RENEW_BUDGET_S overrides the derivation; "
                           "checked at stage boundaries)")
+    inc.add_argument("--shard-width", type=str, default=None,
+                     help="gut_full parallel shard count for map renewal "
+                          "(1 = sequential; default 6; env "
+                          "GQT_MAP_SHARD_WIDTH overrides the default)")
+    inc.add_argument("--gherkin-shards", type=str, default=None,
+                     help="gherkin parallel shard count for map renewal "
+                          "(1 = sequential; default 4; env "
+                          "GQT_MAP_GHERKIN_SHARDS overrides the default)")
     inc.add_argument("--godot-bin", default=None,
                      help="explicit godot binary for the toolchain probe")
     inc.set_defaults(func=cmd_measure_map_update)

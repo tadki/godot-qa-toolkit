@@ -139,3 +139,18 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
   `semantic_digest`、`snapshot_content_sha256`、`template_fingerprint` 按改后
   内容重算（判红规则与比对逻辑未改）。G、A、K、H 带进来的字段
   （`gut_diagnostics` / `scripts_dropped` / `wait_s` / resume-v2 条目）原样保留。
+
+## 未重录的派生更新
+
+- 2026-12-15，SEE-1751：本次**未重录**。`template_fingerprint` 将
+  `.qa-cache/attribution-map.json` 的 `report_recipe_hash` 纳入挥发键后，
+  仅按新口径重算四个 JSON 中受影响的派生指纹与 `semantic_digest`，随修复提交
+  `cabb514` 入库；`template_snapshot` 内嵌 map 的 `report_recipe_hash` 字节未改。
+  - `template.json`：仅 `template_fingerprint` 的
+    `.qa-cache/attribution-map.json` 条目由 `23a85f7a…` 变为 `a8029a93…`。
+  - 三份用例件：同一地图指纹同步更新；`semantic_digest` 分别为 case_b
+    `0bfcd6e5…` → `f3dfc930…`、case_d `94d0492b…` → `7c9b81ff…`、case_e
+    `e122a6cc…` → `ce494bcd…`。
+  - `template_snapshot`、`snapshot_content_sha256`、`entries`、`base_counts` 与
+    `provenance` 均不变；场景步骤与接缝清单未改，`report_recipe_hash` 以外的
+    语义字段仍参与指纹，快照全文自检及 Godot / GUT 版本比对不变。

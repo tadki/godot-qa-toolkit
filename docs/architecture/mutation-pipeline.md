@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/mutation/`；执行经 `src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)
 > **关联决策**：[ADR-0002](../adr/0002-semantic-adoption-of-ub-mutation-system.md)（变异体系取舍）、[ADR-0003](../adr/0003-differential-reuse-trusts-proven-kills.md)（差分复用信任规则）、[ADR-0004](../adr/0004-stable-id-and-scope-granularity.md)（稳定 id 与 scope 粒度）、[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0007](../adr/0007-line-level-runtime-truth-as-primary-selection.md)（行级真值选面）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0015](../adr/0015-verdict-baseline-from-map-zero-validation-run.md)（判定基线取自地图）、[ADR-0016](../adr/0016-plan-prepare-run-three-stage-flow.md)（三段式）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-15，源码 `09a3785`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-16，源码 `shared/SEE-1756` 交付头（SEE-1756 差分复用收敛与等价账本落地）。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -29,9 +29,9 @@ flowchart LR
 
 | 阶段 | 做什么 | 主要模块 |
 |---|---|---|
-| ① 位点收集与 scope manifest | 用 AST 定位变异点并做算子预剪枝；提取 scope 集与稳定 id；过滤 `# gqt: no-mutate` 标记；把续行位点折叠到所在语句的起始行 | `ops.py`、`scopemanifest.py`、`sitefold.py`、`equivalent.py`、`identity.py` |
-| ② 差分 | 读续跑存储的 manifest 与逐位点条目，按跳过规则决定复用还是重跑 | `diffengine.py`、`planner.py` |
-| ③ 预算与行级选面 | 从归属地图取位点所在行的测试集并按测试集签名分组；按覆盖率前置过滤；预算按差分后的重跑数计；把位点切成分片 | `truth_select.py`、`truth_lines.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
+| ① 位点收集与 scope manifest | 用 AST 定位变异点（全量生成，不做算子过滤）；提取 scope 集与稳定 id；过滤 `# gqt: no-mutate` 标记；把续行位点折叠到所在语句的起始行 | `ops.py`、`scopemanifest.py`、`sitefold.py`、`identity.py` |
+| ② 等价账本询问 + 差分 | 每文件问一次等价账本（系统条目 + 项目条目）；读续跑存储的 manifest 与逐位点条目，按固定顺序决定跳过还是重跑 | `equivalent.py`、`gdstatic.py`、`diffengine.py`、`sitegate.py`、`planner.py` |
+| ③ 覆盖过滤、预算与行级选面 | 从归属地图取位点所在行的测试集并按测试集签名分组；按覆盖率前置过滤；预算按差分后的重跑数计；把位点切成分片 | `truth_select.py`、`truth_lines.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
 | ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`caliper_parallel.py`、`caliperchunks.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
 | ⑤ 持久化与汇总 | 写续跑条目与 manifest、覆盖投影缓存、进度分片与成本先验；汇总成报告 | `resume2.py`、`coverlink.py`、`progress.py`、`cost_priors.py`、`merging.py`、`reporting.py`、`stagetiming.py` |
 
@@ -115,3 +115,37 @@ sequenceDiagram
 - 槽是硬链接克隆，原地改写真实仓已有的文件会穿透；常驻会话的私有 `user://` 目录没有显式删除。两条都见 [artifacts-and-cache.md](artifacts-and-cache.md) 与 [gutexec.md](gutexec.md)。
 - 多文件并行时各文件 `summary.host_wait` 携带同一份读数（首个分片解析的结果），不是各文件自己选面的；行级选面下各文件的选面可能不同（K-R22）。
 - 等待上限推导覆盖冷直驱的两种选面（脚本清单面用脚本键、目录面用目录键）与常驻腿的脚本清单面（推导窗口按会话目录键）；常驻目录面腿的宿主上限是会话超时派生的 `dir_wait_ms`，不走 `host_wait_ms`（K-R8 / K-R13 的通道范围）。
+
+## 9. 「执行还是跳过」固定判定顺序（SEE-1756 A7）
+
+一个位点在一次运行里只经过一个判定函数（`sitegate.decide`），顺序固定、
+判过即停：**不可变异（扫描期，`scopemanifest.filter_no_mutate`）→ 等价
+（等价账本 `equivalent.query_file`，每文件恰一次）→ 无测试覆盖
+（`coverlink.apply_coverage_prefilter`）→ 上次结论可沿用
+（`diffengine.plan_diff`：header → scene → scope → 全签名 → scope hash →
+verdict/证书选面门/测试面摘要）→ 执行（预算截断
+`diffengine.budget_on_retry`）**。串行自规划、并发父层、卡尺寻址、
+dry-run 预估都调用它，各自不再单独判。
+
+### 9.1 每个因素对应唯一判定处（§SPEC-010 对照表）
+
+| 因素 | 唯一判定处（模块.函数） | 触发器 | 证明用例（nodeid） |
+|---|---|---|---|
+| 不可变异（`# gqt: no-mutate` / 扫描期无位点） | `scopemanifest.filter_no_mutate`（`build_manifest` 内，扫描期） | 位点不生成 | `tests/unit/test_no_mutate_see1420.py::TestNoMutate*` |
+| 等价——系统条目 | `equivalent._match_system`（`query_file` 每文件恰一次） | `equivalent(system:EQ_*)` | `tests/unit/test_see1756_system_entries.py::TestLegacyRules`、`::TestEmptyStringOrder`、`::TestStringNameOrderB8` |
+| 等价——项目条目 | `equivalent._project_effectiveness`（同上入口） | `equivalent(project:*)` | `tests/unit/test_see1756_project_entries.py::TestProjectEntryLifecycle::test_registered_site_is_matched_and_listed` |
+| 无测试覆盖（映射层） | `planning._line_partitions`（行级分组无映射行） | `uncovered:no_mapped_tests` | `tests/unit/test_line_attribution_see1587.py` |
+| 无测试覆盖（覆盖投影） | `coverlink.apply_coverage_prefilter`（串行/父层 gate 经 `sitegate.decide` 注入） | `uncovered:not_covered` | `tests/unit/test_see1564_d2_worker_prefilter.py::test_worker_route_prefilter_hits_cold_coverage` |
+| header 变更 | `diffengine._classify_site`（plan_diff） | `header_changed` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_header_change_runs_whole_file` |
+| 挂载场景内容变更 | `identity.scene_mount_hash` + `diffengine.plan_diff`（scene_hash 对比） | `scene_changed` | `tests/unit/test_see1756_scene_identity.py::TestSceneChangedTrigger::test_scene_change_reruns_all_sites` |
+| scope 变更/新增 | `diffengine._classify_site` | `scope_changed` / `scope_new` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_scope_change_runs_whole_scope` |
+| 位点签名漂移 | `diffengine._classify_site`（全签名五元组） | `signature_drift` | `tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift::test_signature_mismatch_refuses_reuse` |
+| scope hash 漂移 | `diffengine._classify_site` | `scope_hash_drift` | `tests/unit/test_see1728_h_i_certs.py::TestHFunctionLevelHash`（语义面）；`tests/unit/test_see1756_decision_order.py`（顺序面） |
+| killed 证书失效 | `identity.certificate_valid`（经 `diffengine._cert_check`） | `killer_changed` / `cert_missing` | `tests/unit/test_see1550_identity.py::TestKillCertificate::test_cert_dep_change_only_invalidates` |
+| 击杀测试不在本次选面 | `diffengine._killer_selected`（A2，选面脚本解析单源 `planner.selection_scripts_for_gate`） | `killer_not_selected` | `tests/unit/test_see1756_resume_key.py::TestKillerSelectionGate` |
+| 测试面摘要漂移（无证书沿用） | `diffengine._face_matches`（A3，摘要单源 `planner.store_face_digest`） | `face_changed` | `tests/unit/test_see1756_resume_key.py::TestFaceDigestReuse` |
+| 预算截断 | `diffengine.budget_on_retry`（gate 最后一段） | `budget_untouched` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder::test_budget_untouched_is_last_stage` |
+| 执行 | ——（以上全部未命中） | `executed` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder` |
+
+负对照（去掉任一判定处 → 对应场景失效）由 §SPEC-031（Harden）逐行执行；
+本表的每行判定处都是源码里该因素的唯一实现（SEE-1756 收敛后无第二处）。

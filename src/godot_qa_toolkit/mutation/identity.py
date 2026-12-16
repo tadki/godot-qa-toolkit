@@ -7,7 +7,7 @@ boot/wiring hash（规范化 project.godot + autoload/ 清单 + testscan 引用
 coverage 复用全失效并披露。
 
 killed 证书（per-entry）：``killed_by = [{test_name, script_path,
-schema: "killer-cert/4", killer_sha1, deps_sha1, ownership_source}]``
+schema: "killer-cert/5", killer_sha1, deps_sha1, ownership_source}]``
 完整失败集（撤除旧 runner 的 [:3] 截断）。
 script 归属由 tests 树 func 定义扫描解析（非 GUT 输出解析——输出不含稳定
 脚本归属，且跨 GUT 版本漂移）；deps 为字面量 preload/load 闭包哈希；
@@ -299,7 +299,7 @@ _DEPS_MAX_DEPTH = 8
 # SEE-1728 工作项 H：证书 schema 版本——killer 粒度从整脚本细化到
 # 「击杀测试函数体 + 本脚本辅助函数 + 脚本级状态」；旧键（script_sha1）
 # 校验不过 → 既有差分结果一次性失效、全部重跑（fail-safe 不弱化）。
-CERT_SCHEMA = "killer-cert/4"  # /4：哈希组成变更（DEF-4）——deps 闭包剔除击杀脚本自身、killer_body 前导空行随被剔测试段消失；旧证书一次性失效（重跑）
+CERT_SCHEMA = "killer-cert/5"  # /5（SEE-1756 C1/C2）：指纹收窄到击杀闭包（测试体+传递辅助/钩子+闭包 deps）、动态调用拒签细化——旧证书一次性失效（重跑）
 
 
 def normalize_test_name(name: str) -> str:

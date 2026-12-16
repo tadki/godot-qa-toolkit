@@ -1,6 +1,6 @@
 """SEE-1726 §SPEC-004 — 多位点 `--lines` 卡尺的并行分片面（纯计算）。
 
-父层在差分（`plan_diff` + killer-cert/4）之后把 **retry 位点** 均分成片：
+父层在差分（`plan_diff` + killer-cert/5）之后把 **retry 位点** 均分成片：
 保序、零重叠（每位点恰被一个 worker 执行），片数 = min(有效 jobs, 位点数)。
 差分复用条目不经本模块（由父层收尾 `_inject_diff_results` 单点注入）。
 

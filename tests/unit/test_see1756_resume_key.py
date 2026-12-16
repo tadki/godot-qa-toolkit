@@ -13,11 +13,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.mutation.resume2 as resume2_mod
+from godot_qa_toolkit.mutation.diffengine import plan_diff
+from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.resume2 import (
     SCHEMA_V2,
     ResumeStoreV2,
     file_key,
 )
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 
 SRC = "func add(a, b):\n\treturn a + b\n"
 
@@ -47,7 +50,7 @@ class TestFileKeyExcludesTestFace:
     def test_ops_version_change_changes_key(self, tmp_path, monkeypatch):
         proj = _proj(tmp_path)
         k1 = file_key(str(proj), str(proj / "calc.gd"), "res://tests/")
-        monkeypatch.setattr(resume2_mod, "OPS_VERSION", "see1756/7")
+        monkeypatch.setattr(resume2_mod, "OPS_VERSION", "see9999/0")
         k2 = file_key(str(proj), str(proj / "calc.gd"), "res://tests/")
         assert k1 != k2
 
@@ -104,3 +107,97 @@ class TestStoreLocationFollowsIdentityOnly:
                            identity=_identity())
         assert s2.load_manifest() is not None, "换测试面后账本仍按新键命中"
         assert "x.gd#func:add#1" in s2.load_entries()
+
+
+CERT = [{"test_name": "test_a", "script_path": "res://tests/test_a.gd",
+         "schema": "killer-cert/5", "killer_sha1": "k", "deps_sha1": "d"}]
+
+
+def _mutants():
+    _, _, tagged, _ = build_manifest(SRC, "x.gd",
+                                     _collect_mutations(SRC, "x.gd"))
+    return tagged
+
+
+def _first_mutant():
+    return _mutants()[0]
+
+
+MANIFEST = {"header_hash": "H", "scopes": {}}
+SCOPES = {"func:add": "S1"}
+
+
+def _prior(m, verdict="killed", **extra):
+    return {"verdict": verdict, "reason": "r",
+            "scope_hash": "S1", "line": m.line, "column": m.column,
+            "kind": m.kind, "original": m.original, "mutated": m.mutated,
+            **extra}
+
+
+class TestKillerSelectionGate:
+    """A2：证书里的每个击杀测试必须在本次选面，否则重跑。"""
+
+    def _plan(self, selection_scripts=None, face_complete=False, **extra):
+        m = _first_mutant()
+        prior = {m.stable_id: _prior(m, killed_by=CERT, **extra)}
+        manifest = {**MANIFEST, "scopes": SCOPES}
+        return plan_diff("H", SCOPES, manifest, _mutants(), prior,
+                         selection_scripts=selection_scripts,
+                         face_complete=face_complete)
+
+    def test_killer_not_in_selection_reruns(self):
+        plan = self._plan(selection_scripts=["res://tests/other.gd"])
+        sid = _first_mutant().stable_id
+        assert plan.triggers[sid] == "killer_not_selected"
+        assert sid not in plan.reused
+
+    def test_killer_in_selection_reuses(self):
+        plan = self._plan(selection_scripts=["res://tests/test_a.gd"])
+        sid = _first_mutant().stable_id
+        assert plan.triggers[sid] == "reused:killed"
+
+    def test_unknown_face_reruns_conservatively(self):
+        plan = self._plan(selection_scripts=None)
+        assert _first_mutant().stable_id not in plan.reused
+
+    def test_full_face_passes_gate(self):
+        plan = self._plan(face_complete=True)
+        assert _first_mutant().stable_id in plan.reused
+
+
+class TestFaceDigestReuse:
+    """A3：无证书沿用逐位点比较测试面摘要。"""
+
+    def _plan(self, current_face="face-1", verdict="killed", **extra):
+        m = _first_mutant()
+        prior = {m.stable_id: _prior(m, verdict,
+                                     killed_by_nontermination=True,
+                                     face_digest="face-1", **extra)}
+        manifest = {**MANIFEST, "scopes": SCOPES}
+        return plan_diff("H", SCOPES, manifest, _mutants(), prior,
+                         face_digest=current_face)
+
+    def test_matching_face_reuses_nontermination_kill(self):
+        plan = self._plan()
+        sid = _first_mutant().stable_id
+        assert plan.triggers[sid] == "reused:nontermination_killed"
+
+    def test_changed_face_reruns(self):
+        plan = self._plan(current_face="face-2")
+        sid = _first_mutant().stable_id
+        assert plan.triggers[sid] == "face_changed"
+
+    def test_unknown_current_face_reruns(self):
+        plan = self._plan(current_face=None)
+        assert _first_mutant().stable_id not in plan.reused
+
+    def test_suspect_reuse_also_compares_face(self):
+        plan = self._plan(verdict="suspect", current_face="face-2")
+        assert plan.triggers[_first_mutant().stable_id] == "face_changed"
+
+    def test_invalid_mutant_ignores_face(self):
+        m = _first_mutant()
+        prior = {m.stable_id: _prior(m, "invalid_mutant")}
+        plan = plan_diff("H", SCOPES, {**MANIFEST, "scopes": SCOPES},
+                         _mutants(), prior, face_digest="face-9")
+        assert plan.triggers[m.stable_id] == "reused:invalid_mutant"

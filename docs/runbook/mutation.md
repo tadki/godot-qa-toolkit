@@ -187,3 +187,8 @@ See [mutation-failures.md](mutation-failures.md) "Boundaries",
 | `--no-reuse-coverage` | off | Explicitly disable the coverage prefilter, including store and live-projection layers |
 | `--worker-channel` | on by routing | Force the resident worker; static routing sends autoload/GUT-domain/scene-held targets cold and the refusal is disclosed as `worker_channel.override_refused=true` with named route reasons; `GQT_MUTATION_WORKER=0` opts out everywhere |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override; priority flag > env > PATH |
+
+
+## Version-bump one-time cost (SEE-1756)
+
+The resume-store key and the kill certificate schema are versioned (`OPS_VERSION`, current `see1756/7`; certificate `killer-cert/5`). After a key or certificate version bump the first run is a full rerun (every prior differential verdict is invalidated once, with a named stderr disclosure per file). This switch can only be made between the two Harden rounds — alternating between the old and new versions flip-flops the resume ledger, so never run mixed versions across a Harden round.

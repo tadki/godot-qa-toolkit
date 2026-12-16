@@ -16,6 +16,7 @@ from godot_qa_toolkit.mutation import runner as runner_mod
 
 from ._support import fail_step as _fail
 from ._support import make_gut_project
+from tests.support.summary_keys import summary_keys_verdict
 
 scenarios("features/see1413_default_parallel.feature")
 
@@ -192,8 +193,13 @@ def then_summary_keys(bdd_state: dict) -> None:
         "kill_bail_disabled_by",
         "kill_bail_scripts",
     }
-    if set(summary) != expected:
-        _fail(f"summary keys changed: {sorted(summary)}")
+    # SEE-1756 落地契约第 7 条 + 契约 13：加法键感知——既有键一个不能少、
+    # 不能改名；多出来的键必须落在契约列的加法键集合内，集合之外照样判红。
+    missing, unknown = summary_keys_verdict(summary, expected)
+    if missing:
+        _fail(f"summary keys missing: {sorted(missing)}")
+    if unknown:
+        _fail(f"summary keys changed: {sorted(unknown)}")
     if summary["mutants"] != bdd_state["expected_mutants"]:
         _fail(f"merged mutants={summary['mutants']} != {bdd_state['expected_mutants']}")
 

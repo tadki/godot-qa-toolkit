@@ -20,6 +20,7 @@ from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import executor
 import godot_qa_toolkit.mutation.runner as runner_mod
+from tests.support.summary_keys import summary_keys_verdict
 
 REPO = Path(__file__).parent.parent.parent
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
@@ -116,7 +117,11 @@ class TestDefaultParallelRouting:
         # 恒在场；slot_mode/freshness 在影子槽执行轮在场）。
         # SEE-1564 §SPEC-202 只加不改：分段计时/RSS/磁盘增量三字段并入
         # 单文件 flat 契约（旋钮键仅 env 置位时在场，缺省形态不含 knobs）。
-        assert set(summary) == {
+        # SEE-1756 落地契约第 7 条 + 契约 13：加法键感知——既有的键一个
+        # 不能少、不能改名；多出来的键必须落在契约列的加法键集合内。
+        # （不把新加法键名直接补进 required 集，否则既钉不住加法键边界、
+        # 又混同「既有键」与「允许追加」两类。）
+        required = {
             "file", "mutants", "killed", "survived", "suspect", "timeout",
             "run_errors", "invalid_mutants", "kill_rate", "budget",
             "adaptive_timeout_s", "scoped", "baseline_reused",
@@ -136,11 +141,10 @@ class TestDefaultParallelRouting:
             # SEE-1606 P3：kill 即退披露（只加不改）
             "kill_bail", "kill_bail_face", "kill_bail_disabled_by",
             "kill_bail_scripts",
-            # SEE-1756 A7：逐位点判定披露（加法键，passthrough）
-            "site_decisions",
-            # SEE-1756 契约 13：项目条目登记桩（加法键，passthrough）
-            "registration_stubs",
         }
+        missing, unknown = summary_keys_verdict(summary, required)
+        assert not missing, f"summary missing keys: {sorted(missing)}"
+        assert not unknown, f"summary has unexpected keys: {sorted(unknown)}"
         collected = len(executor._collect_mutations(GD_PARALLEL_TARGET, target))
         assert summary["file"].endswith("calc.gd")
         assert summary["jobs"] == min(4, collected)

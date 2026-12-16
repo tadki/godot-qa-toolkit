@@ -47,6 +47,7 @@ EQ_AOR_STRING_CONCAT = "EQ_AOR_STRING_CONCAT"
 EQ_AOR_FORMAT_PERCENT = "EQ_AOR_FORMAT_PERCENT"
 EQ_ROR_NULL_ORDER = "EQ_ROR_NULL_ORDER"
 EQ_ROR_STRINGNAME_ORDER = "EQ_ROR_STRINGNAME_ORDER"
+EQ_ROR_OBJECT_ORDER = "EQ_ROR_OBJECT_ORDER"
 EQ_EMPTY_STRING_ORDER = "EQ_EMPTY_STRING_ORDER"
 
 _SYSTEM_ENTRY_DEFS = (
@@ -63,6 +64,10 @@ _SYSTEM_ENTRY_DEFS = (
                 "逐会话不同无法可靠评分（引擎文档 StringName 运算符；"
                 "B8 扩展：字面量之外，静态类型可判定为 StringName 的"
                 "变量/参数/属性与 Array[StringName] 元素同样只保对称变体）")},
+    {"id": EQ_ROR_OBJECT_ORDER, "category": "language_semantics",
+     "reason": ("Object（非值类型）操作数没有关系序：`<`/`<=`/`>`/`>=` "
+                "类型上必然无效，只保对称变体（B9/§SPEC-034 新增；两侧"
+                "静态类型可判定为非值类型时才剪，判不了照旧生成）")},
     {"id": EQ_ARITH_ZERO_ADD, "category": "language_semantics",
      "reason": ("INT n + 0 ≡ INT n − 0 ≡ n（64 位 int 两侧均不溢出；仅两侧"
                 "均为整数字面量时成立）——原预剪枝规则迁入")},
@@ -219,7 +224,26 @@ def _operand_info(node, src: str, project_root: "str | None" = None,
             return ("typed_sn", expr_text)
         if t == "String":
             return ("typed_string", expr_text)
+        # B9/§SPEC-034：静态类型可判定且不是值类型 → Object（类实例/
+        # 引擎对象）。值类型与判不了（None）一律照旧生成，不猜类型。
+        if t is not None and not _is_value_primitive(t):
+            return ("typed_object", expr_text)
     return ("other", None)
+
+
+# GDScript 值类型（非 Object 派生）：这些类型上的关系比较不归
+# EQ_ROR_OBJECT_ORDER 管（int/float 有序、String 走空串/StringName
+# 规则、容器/Callable 判不了不剪）。
+_VALUE_PRIMITIVES = frozenset({
+    "int", "float", "bool", "String", "StringName", "Array", "Dictionary",
+    "Callable", "Signal", "void", "Variant",
+})
+
+
+def _is_value_primitive(t: str) -> bool:
+    if t in _VALUE_PRIMITIVES:
+        return True
+    return t.startswith("Packed") or t.startswith("Array[")
 
 
 def _static_empty(expr_text: str, src: str,
@@ -281,8 +305,11 @@ def _match_system(m, sites: dict) -> "SystemEntry | None":
     rkind, rval = site.right
     if m.kind == "AOR":
         if site.op == "+":
-            # 字符串拼接：该 + 的全部算术变体必然无效（生成期过滤迁入）
-            if lkind == "string" or rkind == "string":
+            # 字符串拼接：该 + 的全部算术变体必然无效（生成期过滤迁入；
+            # B9/§SPEC-034 扩展——静态确定为 String 的标识符（如 String
+            # 常量名）与字面量同面；类型判不了的照旧生成）
+            if lkind in ("string", "typed_string") or \
+                    rkind in ("string", "typed_string"):
                 return _SYSTEM_BY_ID[EQ_AOR_STRING_CONCAT]
             if m.mutated == "-" and lkind == "int" and rval == 0 \
                     and rkind == "int":
@@ -303,6 +330,10 @@ def _match_system(m, sites: dict) -> "SystemEntry | None":
         if lkind in ("string_name", "typed_sn", "typed_sn_elem") or \
                 rkind in ("string_name", "typed_sn", "typed_sn_elem"):
             return _SYSTEM_BY_ID[EQ_ROR_STRINGNAME_ORDER]
+        # B9/§SPEC-034：Object（非值类型）操作数没有关系序——有序变体
+        # 类型上必然无效，只保对称变体；两侧类型判不了时照旧生成。
+        if lkind == "typed_object" or rkind == "typed_object":
+            return _SYSTEM_BY_ID[EQ_ROR_OBJECT_ORDER]
         # B2：与空串字面量比较、另一边静态确定为 String 时，
         # == → <= 与 != → > 恒等价（>= / < 仍生成）。
         equivalent_ordered = ((m.operator == "==" and m.mutated == "<=")

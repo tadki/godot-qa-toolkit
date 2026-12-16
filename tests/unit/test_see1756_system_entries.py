@@ -92,7 +92,7 @@ class TestSystemEntriesMeta:
             "EQ_ARITH_ZERO_ADD", "EQ_ARITH_ZERO_SUB", "EQ_ARMSWAP_SYMMETRIC",
             "EQ_AOR_STRING_CONCAT", "EQ_AOR_FORMAT_PERCENT",
             "EQ_ROR_NULL_ORDER", "EQ_ROR_STRINGNAME_ORDER",
-            "EQ_EMPTY_STRING_ORDER"}
+            "EQ_ROR_OBJECT_ORDER", "EQ_EMPTY_STRING_ORDER"}
         for e in SYSTEM_ENTRIES:
             d = e.disclosure()
             assert d["source"] == "system"
@@ -240,3 +240,107 @@ class TestInferredStringType:
                '\tif s == "":\n\t\treturn true\n\treturn false\n')
         tagged, result = _run(src)
         assert _ids_by_rule(result, "EQ_EMPTY_STRING_ORDER")
+
+
+# ---------------------------------------------------------------------------
+# B9/§SPEC-034：Object 关系序只保对称变体 + String 常量名拼接不产算术变体
+# ---------------------------------------------------------------------------
+
+SRC_B9 = '''class_name Box
+
+const AFFINITY_PREVIEW_PREFIX := "aff:"
+
+
+func _stack_takes(other: Box, item: Box) -> bool:
+\tif other == item:
+\t\treturn false
+\tif other != item:
+\t\treturn true
+\treturn false
+
+
+func preview(parts) -> String:
+\treturn AFFINITY_PREVIEW_PREFIX + str(parts)
+
+
+func unknown_cmp(a, b) -> bool:
+\tif a == b:
+\t\treturn true
+\tif a != b:
+\t\treturn false
+\treturn true
+
+
+func unknown_cat(a, b) -> String:
+\treturn a + b
+'''
+
+
+def _b9_line_of(fragment):
+    hits = [i for i, ln in enumerate(SRC_B9.splitlines(), start=1)
+            if fragment in ln]
+    assert len(hits) == 1, f"{fragment!r} 定位失败: {hits}"
+    return hits[0]
+
+
+class TestObjectOrderB9:
+    def test_eq_ror_object_order(self):
+        """`other == item`（两侧静态 Object，KOL `_stack_takes` 同形）：
+        只保对称变体 `==→!=`；`<=`/`>=` 剪为 EQ_ROR_OBJECT_ORDER。
+        `!=` 位点对称的 `==` 保留、有序 `<`/`>` 剪。"""
+        tagged, result = _run(src=SRC_B9)
+        eq_line = _b9_line_of("if other == item:")
+        ne_line = _b9_line_of("if other != item:")
+        checked = 0
+        for m in tagged:
+            if m.kind != "ROR":
+                continue
+            if m.line == eq_line:
+                checked += 1
+                if m.mutated == "!=":
+                    assert m.stable_id not in result.matches, m
+                else:
+                    assert m.stable_id in result.matches, m
+                    assert _rule_of(result.matches[m.stable_id]) == \
+                        "EQ_ROR_OBJECT_ORDER", m
+            if m.line == ne_line:
+                checked += 1
+                if m.mutated == "==":
+                    assert m.stable_id not in result.matches, m
+                else:
+                    assert m.stable_id in result.matches, m
+                    assert _rule_of(result.matches[m.stable_id]) == \
+                        "EQ_ROR_OBJECT_ORDER", m
+        assert checked >= 5, f"ROR 变体覆盖不足: {checked}"
+
+    def test_untyped_operands_still_generate_all(self):
+        """类型判不了 → 全表照旧生成（§SPEC-034 反例：不为多滤猜类型）。"""
+        tagged, result = _run(src=SRC_B9)
+        eq_line = _b9_line_of("if a == b:")
+        ne_line = _b9_line_of("if a != b:")
+        for m in tagged:
+            if m.kind == "ROR" and m.line in (eq_line, ne_line):
+                assert m.stable_id not in result.matches, m
+
+
+class TestStringConstConcatB9:
+    def test_const_string_name_concat_variants_pruned(self):
+        """String 常量名参与的拼接（KOL `AFFINITY_PREVIEW_PREFIX + …`
+        同形）：`+` 的 `-`/`*`/`/` 变体剪为 EQ_AOR_STRING_CONCAT。"""
+        tagged, result = _run(src=SRC_B9)
+        concat_line = _b9_line_of("AFFINITY_PREVIEW_PREFIX +")
+        aor = [m for m in tagged if m.line == concat_line and m.kind == "AOR"]
+        assert aor, "拼接位点必须有 AOR 变体"
+        for m in aor:
+            assert m.stable_id in result.matches, (m.stable_id, m.mutated)
+            assert _rule_of(result.matches[m.stable_id]) == \
+                "EQ_AOR_STRING_CONCAT", m
+
+    def test_untyped_concat_still_generates(self):
+        """类型判不了的 `+` → AOR 变体照旧生成（§SPEC-034 反例）。"""
+        tagged, result = _run(src=SRC_B9)
+        concat_line = _b9_line_of("return a + b")
+        aor = [m for m in tagged if m.line == concat_line and m.kind == "AOR"]
+        assert aor
+        for m in aor:
+            assert m.stable_id not in result.matches, (m.stable_id, m.mutated)

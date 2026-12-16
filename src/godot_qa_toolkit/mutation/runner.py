@@ -728,12 +728,13 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     `file#lines` 行寻址走差分复用（SEE-1691 §SPEC-004）。
     返回 (store2, prior_entries, reused, untouched, disclosures,
     executed_list, results_uncovered)；零执行且零复用 → None（零 GUT）。"""
-    from .planner import store_face_digest
+    from .planner import scene_hash_for, store_face_digest
     store2 = resume2_store if resume2_store is not None else ResumeStoreV2(
         project_root, str(path), tests_glob, binary_kind=binary_kind,
         identity=identity,
         face_digest=store_face_digest(tests_glob,
-                                      selection_meta.get("tests") or None))
+                                      selection_meta.get("tests") or None),
+        scene_hash=scene_hash_for(project_root, path))
     prior_entries, reused, untouched, disclosures, executed_list, \
         results_uncovered = plan_execution(
             path, project_root, c["mutants"], c["header_hash"],

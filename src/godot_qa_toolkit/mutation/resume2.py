@@ -67,7 +67,8 @@ class ResumeStoreV2:
     def __init__(self, project_root: str, file_path: str,
                  tests_glob: str | None, binary_kind: str | None = None,
                  now: float | None = None, identity: dict | None = None,
-                 face_digest: "str | None" = None):
+                 face_digest: "str | None" = None,
+                 scene_hash: "str | None" = None):
         self.project_root = str(Path(project_root).resolve())
         self.file_path = file_path
         self.tests_glob = tests_glob
@@ -77,6 +78,9 @@ class ResumeStoreV2:
         # 随条目落盘供下轮差分逐位点比较；None = 选面未知（条目不带摘要，
         # 下轮保守重跑）。
         self.face_digest = face_digest
+        # SEE-1756 C3：挂载场景内容哈希——manifest 索引层随写随记，差分
+        # 逐位点判 scene_changed。
+        self.scene_hash = scene_hash
         self.identity_sha = (identity_sha1(identity)
                              if identity is not None else "")
         self.key = file_key(project_root, file_path, tests_glob,
@@ -141,6 +145,7 @@ class ResumeStoreV2:
                 "identity_sha": self.identity_sha,
                 "source_sha1": source_sha1,
                 "header_hash": header_hash,
+                "scene_hash": self.scene_hash,
                 "scopes": dict(scopes),
                 "updated_at": self._now,
             }

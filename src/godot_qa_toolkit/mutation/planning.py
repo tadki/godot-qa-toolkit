@@ -19,8 +19,8 @@ from .stagetiming import StageClock
 from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
 from .diffengine import budget_truncation_flag, plan_diff
-from .planner import (reuse_disclosure_from_plan, selection_scripts_for_gate,
-                      store_face_digest)
+from .planner import (reuse_disclosure_from_plan, scene_hash_for,
+                      selection_scripts_for_gate, store_face_digest)
 from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .coverlink import MAP_PATH_UNRESOLVED, apply_coverage_prefilter
@@ -123,8 +123,10 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     identity, _route, _scheme = identity_for_target(
         identity, project_root, _res_path_of(f, project_root), worker_channel)
     face = store_face_digest(glob, tests_scripts)
+    scene = scene_hash_for(project_root, f)
     store2 = ResumeStoreV2(project_root, f, glob, binary_kind=binary_kind,
-                           identity=identity, face_digest=face)
+                           identity=identity, face_digest=face,
+                           scene_hash=scene)
     old_manifest = store2.load_manifest()
     entries = store2.load_entries()
     # killed 证书复用门（SEE-1550 §SPEC-007）：定向校验 killer 闭包
@@ -135,7 +137,8 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
                      face_digest=face,
                      selection_scripts=selection_scripts_for_gate(
                          project_root, glob, tests_scripts),
-                     face_complete=glob is None)
+                     face_complete=glob is None,
+                     scene_hash=scene)
     return header_hash, mutants, scope_hashes, identity, store2, plan, \
         eq_prune_out.get("equivalent_pruned"), face
 

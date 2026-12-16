@@ -36,6 +36,16 @@ def store_face_digest(tests_glob: "str | None",
     return _face_key(tests_glob, tests_scripts)
 
 
+def scene_hash_for(project_root: str, path) -> str:
+    """SEE-1756 C3：目标脚本挂载场景的内容哈希（identity.scene_mount_hash
+    单源；manifest 与差分判定同源同值）。"""
+    from ..timing import project_relative
+    from .identity import scene_mount_hash
+
+    rel = project_relative(project_root, str(path))
+    return scene_mount_hash(project_root, "res://" + rel)
+
+
 def selection_scripts_for_gate(project_root: str, tests_glob: "str | None",
                                tests_scripts: "list | None",
                                ) -> "list | None":
@@ -108,7 +118,8 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
     分复用；`--lines` 行寻址在无失效因素时按 D4 矩阵复用。"""
     est_store = resume2_store if resume2_store is not None else \
         ResumeStoreV2(project_root, file_label, tests_glob,
-                      binary_kind=binary_kind, identity=identity)
+                      binary_kind=binary_kind, identity=identity,
+                      scene_hash=scene_hash_for(project_root, file_label))
     old = est_store.load_manifest()
     if old is not None and not mutate_all and select_ids is None:
         # 返修（Atlas Code Review MEDIUM-2）：dry-run 与实跑共用同一 killer
@@ -124,7 +135,9 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
                                                            tests_scripts),
                              selection_scripts=selection_scripts_for_gate(
                                  project_root, tests_glob, tests_scripts),
-                             face_complete=tests_glob is None)
+                             face_complete=tests_glob is None,
+                             scene_hash=scene_hash_for(project_root,
+                                                       file_label))
         retry = len(est_plan.executed)
         estimate = {"diff_available": True, "retry_estimate": retry,
                     "executed_estimate": min(retry, budget)}
@@ -165,7 +178,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
     store2 = resume2_store if resume2_store is not None else ResumeStoreV2(
         project_root, str(path), tests_glob, binary_kind=binary_kind,
         identity=identity,
-        face_digest=store_face_digest(tests_glob, tests_scripts))
+        face_digest=store_face_digest(tests_glob, tests_scripts),
+        scene_hash=scene_hash_for(project_root, path))
     disclosures: dict = {}
     if attention is not None:
         disclosures["attention"] = attention
@@ -176,7 +190,9 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                                mutate_all=mutate_all,
                                project_root=project_root,
                                tests_glob=tests_glob,
-                               tests_scripts=tests_scripts)
+                               tests_scripts=tests_scripts,
+                               scene_hash=scene_hash_for(project_root,
+                                                         path))
     if retry_ids is not None:
         return _plan_worker(mutants, retry_ids, disclosures)
     return _plan_serial(store2, path, project_root, mutants, header_hash,
@@ -224,7 +240,7 @@ def selection_preview(mutants, select_ids, select_lines):
 def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
                     header_hash=None, scope_hashes=None, mutate_all=False,
                     project_root=None, tests_glob=None,
-                    tests_scripts=None):
+                    tests_scripts=None, scene_hash=None):
     """§SPEC-1420-11（D7 卡尺）+ SEE-1691 §SPEC-004：显式寻址 = 公平的
     重跑通道。
 
@@ -254,7 +270,8 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
                      face_digest=store_face_digest(tests_glob, tests_scripts),
                      selection_scripts=selection_scripts_for_gate(
                          project_root, tests_glob, tests_scripts),
-                     face_complete=tests_glob is None)
+                     face_complete=tests_glob is None,
+                     scene_hash=scene_hash)
     disclosures["diff_skipped"] = sorted(plan.reused)
     disclosures["executed"] = len(plan.executed)
     return (prior_entries, plan.reused, [], disclosures, plan.executed, [])
@@ -292,7 +309,8 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
                      face_digest=store_face_digest(tests_glob, tests_scripts),
                      selection_scripts=selection_scripts_for_gate(
                          project_root, tests_glob, tests_scripts),
-                     face_complete=tests_glob is None)
+                     face_complete=tests_glob is None,
+                     scene_hash=scene_hash_for(project_root, path))
     clock = clock or StageClock()
     with clock.stage("prefilter"):
         uncovered_mutants, retry_pool = _apply_coverage_prefilter(

@@ -68,6 +68,12 @@ def _entry(mutants, scopes, sid: str, verdict: str,
 
 
 def _store(manifest, entries) -> SimpleNamespace:
+    # SEE-1756 C3：假 manifest 补当前场景哈希（不存在根 = 空集哈希），
+    # 使复用语义判定不被一次性 scene_changed 窗口淹没。
+    from godot_qa_toolkit.mutation.identity import scene_mount_hash
+    if manifest is not None and "scene_hash" not in manifest:
+        manifest = {**manifest,
+                    "scene_hash": scene_mount_hash("/p", "res://calc.gd")}
     return SimpleNamespace(load_manifest=lambda: manifest,
                            load_entries=lambda: entries)
 
@@ -255,8 +261,11 @@ def test_second_addressing_run_diff_skips_via_real_store(tmp_path,
                                              "res://tests/t.gd", "t1"),
              "deps_sha1": deps_closure_sha1(str(proj),
                                             "res://tests/t.gd")}]
+    from godot_qa_toolkit.mutation.identity import scene_mount_hash
     store = ResumeStoreV2(str(proj), str(target), "res://tests/",
-                          binary_kind="linux", identity=None)
+                          binary_kind="linux", identity=None,
+                          scene_hash=scene_mount_hash(str(proj),
+                                                      "res://calc.gd"))
     assert store.write_manifest("H", scopes, "src-sha", "calc.gd")
     for sid in sids:
         assert store.record_entry(_entry(mutants, scopes, sid, "killed",

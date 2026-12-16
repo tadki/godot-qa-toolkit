@@ -171,6 +171,68 @@ def boot_wiring_hash(project_root: str) -> str:
     return _sha1_text("\n".join(parts))
 
 
+# SEE-1756 C3：场景挂载哈希的进程内缓存（scene_path → (mtime_ns, sha1)），
+# 内容经 mtime 失效；refs 集合与内容同缓存。
+_SCENE_REF_CACHE: "dict[tuple[str, str], tuple[int, str]]" = {}
+_SCENE_REF_MT: "dict[str, float]" = {}
+
+_EXT_RESOURCE_RES_RE = re.compile(
+    r"ext_resource\s+[^\]]*?path=\"([^\"]+)\"")
+
+
+def _scene_reference_set(root: Path, target_res: str) -> "list[str]":
+    """项目内 ext_resource 指向 target_res 的 .tscn/.tres 内容 sha1 排序集。
+
+    扫描域排除 .qa-cache/.godot/.git（影子槽副本与引擎缓存不是装配面）；
+    场景内容 sha1 按 mtime 失效缓存（同 run 内多位点零重复读盘）。"""
+    casefold_target = target_res.strip().casefold()
+    refs: list[str] = []
+    if not root.is_dir():
+        return refs
+    skip_parts = {".qa-cache", ".godot", ".git"}
+    scenes: list[Path] = []
+    for suffix in (".tscn", ".tres"):
+        scenes.extend(p for p in root.rglob(f"*{suffix}")
+                      if not (skip_parts & set(p.parts)))
+    key = f"{root}|{target_res}"
+    for p in sorted(scenes):
+        rel = p.relative_to(root).as_posix()
+        try:
+            mtime = p.stat().st_mtime_ns
+        except OSError:
+            continue
+        cached = _SCENE_REF_CACHE.get((str(p), rel))
+        sha = None
+        if cached is not None and cached[0] == mtime:
+            sha = cached[1]
+        else:
+            data = _file_sha1(p)
+            if data is None:
+                continue
+            sha = data
+            _SCENE_REF_CACHE[(str(p), rel)] = (mtime, sha)
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in _EXT_RESOURCE_RES_RE.finditer(text):
+            if m.group(1).strip().casefold() == casefold_target:
+                refs.append(f"{rel}:{sha}")
+                break
+    return sorted(refs)
+
+
+def scene_mount_hash(project_root: str, script_res: str) -> str:
+    """SEE-1756 C3：挂着该脚本的场景文件内容哈希（位点身份成分）。
+
+    项目内 .tscn/.tres 的 ext_resource 指向该脚本的文件，取内容 sha1 的
+    排序集做联合 sha1；场景内容一改 → 该脚本全部位点重跑一次（触发器
+    scene_changed）。无挂载场景 → 空集哈希（确定性键）。"""
+    root = Path(project_root).resolve()
+    refs = _scene_reference_set(root, script_res)
+    return _sha1_text("\n".join(refs))
+
+
 def gut_addon_hash(project_root: str) -> str:
     """GUT addon 内容哈希：addons/gut/** 的 (rel:content-sha1) 联合 sha1。
 

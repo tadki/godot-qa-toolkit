@@ -108,12 +108,19 @@ def _real_cert(proj):
     }]
 
 
+def _seed_scene_hash(proj):
+    """SEE-1756 C3：种子 manifest 的场景哈希与运行面同值（无场景 = 空集）。"""
+    from godot_qa_toolkit.mutation.identity import scene_mount_hash
+    return scene_mount_hash(str(proj), "res://calc.gd")
+
+
 def _seed_store(proj, target):
     from godot_qa_toolkit.mutation.identity import identity_pack
     from godot_qa_toolkit.gutexec.engine import detect_binary_kind
     ident = identity_pack(str(proj), detect_binary_kind())
     return ResumeStoreV2(proj, target, "res://tests/unit/save/",
-                         binary_kind=detect_binary_kind(), identity=ident)
+                         binary_kind=detect_binary_kind(), identity=ident,
+                         scene_hash=_seed_scene_hash(proj))
 
 
 def _seed_prior(proj, target, verdict, index=0):

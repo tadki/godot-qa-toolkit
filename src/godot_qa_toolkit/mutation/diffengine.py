@@ -40,6 +40,8 @@ class DiffPlan:
     reused: dict = field(default_factory=dict)     # stable_id → prior entry
     triggers: dict = field(default_factory=dict)   # stable_id → 判定理由
     header_changed: bool = False
+    # SEE-1756 C3：挂载场景内容漂移——该脚本全部位点重跑一次。
+    scene_changed: bool = False
     diff_active: bool = False                      # 旧 manifest 在场 ∧ 未 --mutate-all
     mutate_all: bool = False                       # --mutate-all 退路标记（披露口径 O3 对齐）
     # §SPEC-020（K-3）：单点寻址（--mutation/--lines）强制重跑——确认后的
@@ -56,7 +58,8 @@ def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
               cert_validator=None, addressed: bool = False,
               face_digest: "str | None" = None,
               selection_scripts: "list | None" = None,
-              face_complete: bool = False) -> DiffPlan:
+              face_complete: bool = False,
+              scene_hash: "str | None" = None) -> DiffPlan:
     """D4 矩阵：逐位点判 skip/retry。mutants 须已标 stable_id/scope_id。
 
     cert_validator（SEE-1550 §SPEC-007）：killed 条目的 killed_by 证书校验
@@ -76,6 +79,9 @@ def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
     plan = DiffPlan(diff_active=True)
     plan.forced_addressing = bool(addressed)
     plan.header_changed = old_manifest.get("header_hash") != header_hash
+    # SEE-1756 C3：挂载场景内容哈希并入位点身份——旧 manifest 无该键
+    # （旧 schema）也判漂移，一次性重跑（与版本 bump 同向的一次性窗口）。
+    plan.scene_changed = old_manifest.get("scene_hash") != scene_hash
     old_scopes = old_manifest.get("scopes") or {}
     for m in mutants:
         _classify_site(plan, m, scopes, old_scopes, entries, cert_validator,
@@ -104,6 +110,10 @@ def _classify_site(plan: DiffPlan, m, scopes: dict, old_scopes: dict,
     if plan.header_changed:
         plan.executed.append(m)
         plan.triggers[sid] = "header_changed"
+        return
+    if plan.scene_changed:
+        plan.executed.append(m)
+        plan.triggers[sid] = "scene_changed"
         return
     if old_scopes.get(m.scope_id) != scopes.get(m.scope_id):
         plan.executed.append(m)

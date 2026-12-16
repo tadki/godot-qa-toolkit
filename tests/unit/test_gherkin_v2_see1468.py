@@ -363,6 +363,15 @@ def test_worker_drive_has_first_frame_barrier(project: Path,
     assert first_stmt == "await process_frame", \
         f"_drive() 首语句必须是首帧屏障，实际: {first_stmt!r}"
 
+    # §SPEC-035（D1）：mutant 间必须泵帧——同步 harness 链路里 await 全部
+    # 透传时 NDJSON 循环永不交还主循环，UI 场景消息跨 mutant 积压 → 消息
+    # 队列溢出 → SIGSEGV（KOL vendor_pricing 24 run_errors 实证）。
+    assert "await process_frame" in drive_head.split(
+        "await _run_mutant(harness, req)", 1)[1], \
+        "_drive() 每个 mutant verdict 后必须 await process_frame 泵帧"
+    assert "\t\tawait process_frame" in worker, \
+        "_run_mutant 每个 case reset 后必须泵帧（同 §SPEC-035 论证）"
+
 
 # ---------- run：ops_version major bump 纪律 ----------
 

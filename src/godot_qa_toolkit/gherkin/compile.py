@@ -305,6 +305,12 @@ func _drive() -> void:
 \t\t\tcontinue
 \t\tvar verdict: Dictionary = await _run_mutant(harness, req)
 \t\tprint(JSON.stringify(verdict))
+\t\t# §SPEC-035（D1）：每个 mutant 后泵一帧排空消息队列——同步 harness
+\t\t# 链路里 await 全部透传时，本循环可以永不交还主循环，UI 场景的
+\t\t# redraw/size 警告消息跨 mutant 积压，队列溢出直接把引擎打死
+\t\t# （vendor_pricing 24 run_errors + SIGSEGV 实证）。协议零改动：
+\t\t# CLI 侧阻塞等本请求的 verdict 行，泵帧在 verdict 落行之后。
+\t\tawait process_frame
 \tquit(0)
 
 func _load_ir(req: Dictionary) -> Dictionary:
@@ -353,6 +359,9 @@ func _run_mutant(harness: Object, req: Dictionary) -> Dictionary:
 \t\t\trc = 1
 \t\t\tfailing.append(String(case.get("test_name", "?")))
 \t\tharness.reset()
+\t\t# §SPEC-035（D1）：case 间同样泵帧——单 case 的 UI 消息也可能在
+\t\t# 下一 case 前积压（同一队列溢出论证，见 _drive 主循环）。
+\t\tawait process_frame
 \treturn {{"mutant_id": mid, "rc": rc, "executed": executed,
 \t\t"failing": failing, "ops_version": String(ir.get("ops_version", ""))}}
 

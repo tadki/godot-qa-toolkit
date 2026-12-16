@@ -112,7 +112,10 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
                       select_ids: "list[str] | None" = None,
                       select_lines: "list[int] | None" = None,
                       tests_scripts: "list | None" = None,
-                      equivalent: "dict | None" = None):
+                      equivalent: "dict | None" = None,
+                      site_faces: "dict | None" = None,
+                      site_selections: "dict | None" = None,
+                      scene_hash_override: "str | None" = None):
     """SPEC-009 清点模式（零 GUT/零落盘）+ §SPEC-1420-18 差分计数预估
     （manifest 在场时按 D4 矩阵估 retry 面，只读）。
 
@@ -139,8 +142,11 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
             selection_scripts=selection_scripts_for_gate(
                 project_root, tests_glob, tests_scripts),
             face_complete=tests_glob is None,
-            scene_hash=scene_hash_for(project_root, file_label),
-            coverage=None, budget=None)
+            scene_hash=(scene_hash_override
+                        if scene_hash_override is not None
+                        else scene_hash_for(project_root, file_label)),
+            coverage=None, budget=None,
+            site_faces=site_faces, site_selections=site_selections)
         # retry_estimate 保持「差分后 retry 面」口径（预算前）；截断标记
         # 由 budget_truncation_flag 另行披露（既有契约不变）。
         retry = len(gate.executed)
@@ -160,7 +166,9 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
             mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
             old_manifest=None, entries={}, equivalent=equivalent,
             mutate_all=mutate_all, addressed=select_ids is not None,
-            cert_validator=None, coverage=None, budget=None)
+            cert_validator=None, coverage=None, budget=None,
+            site_faces=site_faces, site_selections=site_selections,
+            scene_hash=scene_hash_override)
         retry = len(gate.executed)
         estimate = {"diff_available": False, "retry_estimate": retry,
                     "executed_estimate": min(retry, budget),
@@ -182,7 +190,10 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                     identity: dict | None = None, clock=None,
                     tests_scripts: "list[str] | None" = None,
                     map_path: "str | None | object" = MAP_PATH_UNRESOLVED,
-                    equivalent: "dict | None" = None):
+                    equivalent: "dict | None" = None,
+                    site_faces: "dict | None" = None,
+                    site_selections: "dict | None" = None,
+                    mapped_lines: "dict | None" = None):
     """执行面规划（P1 差分 / P3 寻址 / P2 覆盖过滤三模式互斥落定）。
 
     返回 (prior_entries, reused, untouched, disclosures, executed_list,
@@ -211,7 +222,9 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                                tests_scripts=tests_scripts,
                                scene_hash=scene_hash_for(project_root,
                                                          path),
-                               equivalent=equivalent)
+                               equivalent=equivalent,
+                               site_faces=site_faces,
+                               site_selections=site_selections)
     if retry_ids is not None:
         return _plan_worker(mutants, retry_ids, disclosures)
     return _plan_serial(store2, path, project_root, mutants, header_hash,
@@ -219,7 +232,10 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                         mutate_all, reuse_coverage, mutant_slice,
                         original_src, disclosures, identity=identity,
                         clock=clock, tests_scripts=tests_scripts,
-                        map_path=map_path, equivalent=equivalent)
+                        map_path=map_path, equivalent=equivalent,
+                        site_faces=site_faces,
+                        site_selections=site_selections,
+                        mapped_lines=mapped_lines)
 
 
 def selection_preview(mutants, select_ids, select_lines):
@@ -260,7 +276,8 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
                     header_hash=None, scope_hashes=None, mutate_all=False,
                     project_root=None, tests_glob=None,
                     tests_scripts=None, scene_hash=None,
-                    equivalent=None):
+                    equivalent=None, site_faces=None,
+                    site_selections=None):
     """§SPEC-1420-11（D7 卡尺）+ SEE-1691 §SPEC-004：显式寻址 = 公平的
     重跑通道。
 
@@ -291,15 +308,17 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
     gate = gate_decide(
         mutants=executed_list, header_hash=header_hash, scopes=scope_hashes,
         old_manifest=old_manifest, entries=prior_entries,
-        equivalent=equivalent, mutate_all=mutate_all, addressed=True,
+        equivalent=equivalent, mutate_all=mutate_all, addressed=False,
         cert_validator=lambda kb: certificate_valid(kb, project_root),
         face_digest=store_face_digest(tests_glob, tests_scripts),
         selection_scripts=selection_scripts_for_gate(
             project_root, tests_glob, tests_scripts),
         face_complete=tests_glob is None, scene_hash=scene_hash,
-        coverage=None, budget=None)
+        coverage=None, budget=None,
+        site_faces=site_faces, site_selections=site_selections)
     plan = gate.diff_plan
     disclosures["diff_skipped"] = sorted(plan.reused)
+    disclosures["site_decisions"] = gate.triggers
     disclosures["executed"] = len(plan.executed)
     disclosures["site_decisions"] = gate.triggers
     return (prior_entries, plan.reused, [], disclosures, plan.executed, [])
@@ -323,20 +342,42 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
                  identity: dict | None = None, clock=None,
                  tests_scripts: "list[str] | None" = None,
                  map_path: "str | None | object" = MAP_PATH_UNRESOLVED,
-                 equivalent: "dict | None" = None):
+                 equivalent: "dict | None" = None,
+                 site_faces: "dict | None" = None,
+                 site_selections: "dict | None" = None,
+                 mapped_lines: "dict | None" = None):
     """串行自规划：sitegate 固定顺序（A7）——等价 → 覆盖 → 差分复用 →
-    预算。各因素判定单源：等价账本 / coverlink / diffengine。"""
+    预算。各因素判定单源：等价账本 / coverlink / diffengine。
+    R3：映射层无映射行在本入口的覆盖段同判（M6 四入口口径）；位点级
+    选面/摘要由调用方算好传入（契约 5 粒度，单源 site_granularity）。"""
     old_manifest = store2.load_manifest()
     prior_entries = store2.load_entries()
     clock = clock or StageClock()
 
     def _coverage(remaining):
-        # coverlink 判定单源；miss = 不过滤（宁多跑不假阴性）
-        with clock.stage("prefilter"):
-            uncovered, pool = apply_coverage_prefilter(
-                remaining, str(path), project_root, tests_glob, tests_scripts,
-                binary_kind, identity, reuse_coverage, disclosures, map_path)
-        reasons = {m.stable_id: "uncovered:not_covered" for m in uncovered}
+        reasons: dict = {}
+        pool = remaining
+        # 映射层：行级运行时映射下，可插桩行但无映射测试 → uncovered
+        # （M6）；不可插桩行（不在 mapped 集合）留在执行面（D3 锚）。
+        if mapped_lines is not None:
+            no_mapped = [m for m in remaining
+                         if getattr(m, "line", -1) in mapped_lines
+                         and not mapped_lines.get(getattr(m, "line", -1))]
+            reasons.update({m.stable_id: "uncovered:no_mapped_tests"
+                            for m in no_mapped})
+            pool = [m for m in remaining
+                    if not (getattr(m, "line", -1) in mapped_lines
+                            and not mapped_lines.get(getattr(m, "line", -1)))]
+        if reuse_coverage and pool:
+            # coverlink 判定单源；miss = 不过滤（宁多跑不假阴性）
+            with clock.stage("prefilter"):
+                uncovered, pool2 = apply_coverage_prefilter(
+                    pool, str(path), project_root, tests_glob, tests_scripts,
+                    binary_kind, identity, reuse_coverage, disclosures,
+                    map_path)
+            reasons.update({m.stable_id: "uncovered:not_covered"
+                            for m in uncovered})
+            pool = pool2
         return reasons, pool
 
     gate = gate_decide(
@@ -349,7 +390,8 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
             project_root, tests_glob, tests_scripts),
         face_complete=tests_glob is None,
         scene_hash=scene_hash_for(project_root, path),
-        coverage=_coverage, budget=budget)
+        coverage=_coverage, budget=budget,
+        site_faces=site_faces, site_selections=site_selections)
     plan = gate.diff_plan
     uncovered_mutants = gate.uncovered
     executed_list, untouched = gate.executed, gate.untouched
@@ -422,16 +464,22 @@ def _apply_coverage_prefilter(remaining, path, project_root, tests_glob,
         binary_kind, identity, reuse_coverage, disclosures, map_path)
 
 
-def line_site_faces(project_root: str, path, src: str, mutants: list,
-                    selection_meta: dict):
+def site_granularity(project_root: str, path, src: str, mutants: list,
+                     selection_meta: dict,
+                     select_mode: str = "line"):
     """契约 5 粒度（行级选面）：每位点的测试组。
 
     返回 (site_faces, site_selections, mapped_by_line)——faces[sid] =
     store_face_digest(None, 组脚本)（与 worker 分片落盘的组摘要同源）；
     selections[sid] = 组脚本 res:// 路径（证书选面门按组判）；mapped
-    按折叠行键的组脚本集（覆盖段的映射层判定复用）。非行级运行时映射
-    或映射不可得 → (None, None, None)（回退调用方标量/整面）。"""
-    if (selection_meta or {}).get("source") != "runtime_mapping":
+    按折叠行键的组脚本集（覆盖段的映射层判定复用）。非 line/fn 运行时
+    映射或映射不可得 → (None, None, None)（回退调用方标量/整面）。"""
+    mode = (select_mode or "line").lower()
+    if mode not in ("line", "fn"):
+        return None, None, None
+    if (selection_meta or {}).get("source") not in ("runtime_mapping",
+                                                   "line_mapping",
+                                                   "caliper_line_mapping"):
         return None, None, None
     mapping_path = ((selection_meta or {}).get("mapping") or {}).get("path")
     if not mapping_path:
@@ -449,14 +497,63 @@ def line_site_faces(project_root: str, path, src: str, mutants: list,
     except MapContractError:
         return None, None, None
     from . import truth_select as _ts
+    by_name = _ts._test_scripts_by_name(root)
+
+    if mode == "fn":
+        # 函数组：每个位点所在函数的选面（与 _fn_group_chunks 同源）
+        from ..registry.functions import build_file_registry
+        from . import truth_select as _tself
+        registry = build_file_registry(src, file_label=rel)
+        file_selection = {
+            "source": "runtime_mapping",
+            "tests": (selection_meta or {}).get("tests") or [],
+            "tests_glob": (selection_meta or {}).get("tests_glob"),
+            "mapping": (selection_meta or {}).get("mapping"),
+        }
+        faces: "dict[str, str]" = {}
+        selections: "dict[str, list]" = {}
+        fn_cache: "dict[str, tuple]" = {}
+        for m in mutants:
+            fid = None
+            for entry in (registry.get("entries") or []):
+                if not entry.get("instrumentable"):
+                    continue
+                if entry.get("start_line", -1) <= getattr(m, "line", -1) \
+                        <= entry.get("end_line", -1):
+                    fid = entry["fid"]
+                    break
+            key = fid or ""
+            if key not in fn_cache:
+                try:
+                    sel = _tself.resolve_function_selection(
+                        project_root, str(path), key,
+                        file_selection=file_selection)
+                    tests = sel.get("tests") or []
+                except _tself.MutationSelectionError:
+                    tests = []
+                fn_cache[key] = (store_face_digest(None, tests)
+                                 if tests else None, tests)
+            face, tests = fn_cache[key]
+            if face is None:
+                continue
+            faces[m.stable_id] = face
+            selections[m.stable_id] = tests
+        return (faces or None), (selections or None), None
+
+    # 行组：折叠行 → 组脚本；instrumentable 集供映射层 uncovered 判定
+    # 的 D3 锚（不可插桩行留在执行面，绝不 uncovered）。
+    instrumentable = set(_mc_view(root).projection_inputs(rel))
     from .sitefold import fold_for_file
     want = {getattr(m, "line", -1) for m in mutants}
     folded, _unattributed = fold_for_file(root, rel, want, src=src)
     lookup = {folded.get(ln, ln) for ln in want}
     by_line = _ts._line_script_sets(doc, rel, lookup)
-    by_name = _ts._test_scripts_by_name(root)
     mapped: "dict[int, list]" = {}
     for fl in lookup:
+        # D3 锚：只有可插桩行才进映射层判定集（不可插桩行留在执行面，
+        # 绝不 uncovered）；无映射测试的可插桩行记空表 → uncovered:no_mapped_tests
+        if instrumentable and fl not in instrumentable:
+            continue
         names = by_line.get(fl) or set()
         scripts, _ambiguous = _ts._resolve_script_paths(by_name, names)
         mapped[fl] = scripts
@@ -471,6 +568,9 @@ def line_site_faces(project_root: str, path, src: str, mutants: list,
         faces[m.stable_id] = store_face_digest(None, scripts)
         selections[m.stable_id] = scripts
     return (faces or None), (selections or None), mapped
+
+# 兼容别名（R2 引入的名字；R3 起统一用 site_granularity）
+line_site_faces = site_granularity
 
 
 def registration_stubs(mutants: list, scopes: dict, project_root: str,

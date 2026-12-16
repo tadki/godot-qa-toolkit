@@ -99,6 +99,69 @@ def test_dry_run_equivalent_sites_excluded_from_retry(monkeypatch):
                     if v.startswith("equivalent(")}
     assert eq_decisions == {sid: f"equivalent(system:{info['id']})"
                             for sid, info in result.matches.items()}
-    assert all(v == "executed"
+    # R3 词表：执行位点保留更具体触发器（无差分清单时为 no_prior_manifest），
+    # 等价判定单列不变
+    assert all(v in ("executed", "new_site", "no_prior_manifest")
                for sid, v in s["site_decisions"].items()
                if sid not in eq_decisions)
+
+
+class TestConstEmptyString:
+    """R3 顺手项：`const K := ""` 静态确定为空串字面量值的标识符与
+    `""` 同处理（EQ_EMPTY_STRING_ORDER）；非空 const / 可变 var /
+    shadow 一律不认（保守不剪）。"""
+
+    @staticmethod
+    def _pruned_ids(src):
+        _, _, tagged, scopes = build_manifest(
+            src, "x.gd", _collect_mutations(src, "x.gd"))
+        res = query_file("/p", src, tagged, scopes=scopes)
+        kept = [m for m in tagged
+                if m.kind == "ROR" and m.operator == "=="
+                and m.mutated == "<="]
+        pruned = [m.stable_id for m in kept
+                  if m.stable_id in res.matches]
+        return pruned, kept
+
+    def test_const_empty_prunes_ordered_variant(self):
+        src = ('const K := ""\n\n'
+               "func f(x: String) -> bool:\n"
+               "\tif x == K:\n"
+               "\t\treturn true\n"
+               "\tif K == x:\n"
+               "\t\treturn false\n"
+               "\treturn x != K\n")
+        pruned, kept = self._pruned_ids(src)
+        assert kept, "夹具应含 == → <= 位点"
+        assert len(pruned) == len(kept), \
+            f"const 空串标识符两侧都应剪 == → <=：pruned={pruned} kept={kept}"
+
+    def test_nonempty_const_not_pruned(self):
+        src = ('const K := "x"\n\n'
+               "func f(v: String) -> bool:\n"
+               "\tif v == K:\n"
+               "\t\treturn true\n"
+               "\treturn false\n")
+        pruned, kept = self._pruned_ids(src)
+        assert kept and not pruned, \
+            f"非空 const 不得剪：pruned={pruned}"
+
+    def test_mutable_var_not_pruned(self):
+        src = ("func f(v: String) -> bool:\n"
+               '\tvar K := ""\n'
+               "\tif v == K:\n"
+               "\t\treturn true\n"
+               "\treturn false\n")
+        pruned, kept = self._pruned_ids(src)
+        assert kept and not pruned, \
+            f"可变 var 不得按空串剪：pruned={pruned}"
+
+    def test_shadowed_const_not_pruned(self):
+        src = ('const K := ""\n\n'
+               "func f(K: String, v: String) -> bool:\n"
+               "\tif v == K:\n"
+               "\t\treturn true\n"
+               "\treturn false\n")
+        pruned, kept = self._pruned_ids(src)
+        assert kept and not pruned, \
+            f"参数 shadow 后不得剪：pruned={pruned}"

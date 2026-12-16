@@ -117,8 +117,11 @@ class TestFixedOrder:
         assert len(untouched_ids) == 1
         sid = next(iter(untouched_ids))
         assert gate.triggers[sid] == "budget_untouched"
-        assert sum(1 for v in gate.triggers.values() if v == "executed") \
-            == len(mutants) - 1
+        # R3：执行位点保留其差分触发器（new_site 等），非 budget_untouched
+        # 且非沿用/等价/未覆盖的位点全部进入执行面
+        run_intents = [v for sid, v in gate.triggers.items()
+                       if sid not in untouched_ids]
+        assert all(v == "new_site" for v in run_intents)
 
 
 class TestAddressing:
@@ -159,5 +162,8 @@ class TestUncoveredSingleStep:
         gate = _gate(mutants, scopes, budget=2)
         assert sum(1 for v in gate.triggers.values()
                    if v == "budget_untouched") == len(mutants) - 2
-        assert sum(1 for v in gate.triggers.values()
-                   if v == "executed") == 2
+        # R3：执行位点保留 new_site 等差分触发器（词表细化）
+        untouched = {sid for sid, v in gate.triggers.items()
+                     if v == "budget_untouched"}
+        assert all(gate.triggers[sid] == "new_site"
+                   for sid in gate.triggers if sid not in untouched)

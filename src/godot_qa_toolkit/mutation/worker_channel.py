@@ -710,17 +710,20 @@ def _wb_parity_inject(slot, target_rel, original_src, target_res):
         return None, f"parity injection failed for {target_res}: {e}"
 
 
-def _wb_record_factory(reporter, store2, prior_entries, scopes):
-    """记录回调：reporter 进度 + v2 条目增量落盘（SEE-1756 A5：无 streak
-    ——卡住计数唯一活在卡住登记表；A3：测试面摘要随条目落盘）。"""
+def _wb_record_factory(reporter, store2, prior_entries, scopes,
+                       site_faces=None):
+    """记录回调：reporter 进度 + v2 条目增量落盘（无 streak；位点落盘
+    摘要按位点组算——site_faces[sid] 优先，回退 store2.face_digest）。"""
     def _record(m, verdict, elapsed_s=0.0):
         if reporter is not None:
             reporter.record(m, verdict, elapsed_s)
         if store2 is not None:
             from .diffengine import make_entry
+            face = (site_faces or {}).get(getattr(m, "stable_id", "")) \
+                or getattr(store2, "face_digest", None)
             store2.record_entry(make_entry(
                 m, verdict, verdict["verdict"], scopes or {}, time.time(),
-                face_digest=getattr(store2, "face_digest", None)))
+                face_digest=face))
     return _record
 
 
@@ -734,7 +737,8 @@ def execute_worker_branch(path, project_root, original_src, mutants,
                           red_pairs: list[tuple[str, str]] | None = None,
                           baseline_red_map=None,
                           allow_tests: list | None = None,
-                          expected_scheme: str | None = None):
+                          expected_scheme: str | None = None,
+                          site_faces: "dict | None" = None):
     """§SPEC-020 W 通道接线（薄层）：注入/冷跑/记录/分类回调注入编排层。
 
     SEE-1606 §SPEC-P1：worker 注入路径的 route_target 重解析只做比对——
@@ -770,7 +774,7 @@ def execute_worker_branch(path, project_root, original_src, mutants,
                 red_pairs=red_pairs,
                 scope_hash=(scopes or {}).get(getattr(m, "scope_id", ""))),
             record_fn=_wb_record_factory(reporter, store2, prior_entries,
-                                         scopes),
+                                         scopes, site_faces=site_faces),
             classify_fn=lambda m, leg: classify_worker_leg(
                 m, leg, baseline_failures, baseline_dirty, ownership_fn,
                 project_root, original_src,

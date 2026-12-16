@@ -143,9 +143,9 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     prefilter_disclosures: dict = {}
     map_path = selection_map_path(selection_meta or {})
     # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
-    from .planner import line_site_faces
-    site_faces, site_selections, mapped_by_line = line_site_faces(
-        project_root, f, src, mutants, selection_meta or {})
+    from .planner import site_granularity
+    site_faces, site_selections, mapped_by_line = site_granularity(
+        project_root, f, src, mutants, selection_meta or {}, select_mode)
     rel_for_fold = None
     from pathlib import Path as _P
     root_abs = str(_P(str(project_root)).resolve())
@@ -165,13 +165,14 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
                 [getattr(m, "line", -1) for m in remaining], src=src)
             with_map: list = []
             for m in remaining:
-                fl = folded.get(getattr(m, "line", -1),
-                                getattr(m, "line", -1))
-                scripts = mapped_by_line.get(fl) or []
-                if not scripts:
+                line = getattr(m, "line", -1)
+                fl = folded.get(line, line)
+                # D3 锚：不可插桩行（不在 mapped 集合）留在执行面；
+                # 可插桩但无映射测试 → uncovered:no_mapped_tests。
+                if fl in mapped_by_line and not mapped_by_line.get(fl):
                     reasons[m.stable_id] = "uncovered:no_mapped_tests"
-                else:
-                    with_map.append(m)
+                    continue
+                with_map.append(m)
             pool = with_map
         if reuse_coverage and pool:
             with clock.stage("prefilter"):

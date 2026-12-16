@@ -209,8 +209,9 @@ class TestKillCertificate:
         assert c["schema"] == CERT_SCHEMA
         assert c["killer_sha1"] == killer_body_sha1(
             str(proj), "res://tests/test_x.gd", "test_x")
+        # SEE-1756 契约 10：deps 闭包按保留文本起步（与签发同参）
         assert c["deps_sha1"] == deps_closure_sha1(
-            str(proj), "res://tests/test_x.gd")
+            str(proj), "res://tests/test_x.gd", test_name="test_x")
 
     def test_ambiguous_owner_returns_none(self, tmp_path):
         proj = self._fixture(tmp_path)

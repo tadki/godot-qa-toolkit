@@ -37,6 +37,10 @@ _PARAM_TYPED_RE = re.compile(
 _FUNC_SIG_RE = re.compile(r"^\s*(?:static\s+)?func\s+\w+\s*\(([^)]*)\)")
 _FOR_RE = re.compile(r"^\s*for\s+([A-Za-z_]\w*)\s+in\s+(.+):\s*(#.*)?$")
 _CLASS_NAME_RE = re.compile(r"^\s*class_name\s+([A-Za-z_]\w*)", re.M)
+# const 空串：`const K := ""` / `const K = ''` / `const K: String = ""`
+_CONST_EMPTY_DECL_RE = re.compile(
+    r"^\s*const\s+([A-Za-z_]\w*)\s*(?::\s*[A-Za-z_][\w.\[\]]*)?\s*"
+    r"(?::=|=)\s*(['\"])\2\s*(?:#.*)?$")
 
 # 内建标量/引擎核心类型：成员查找不再进项目类解析。
 _BUILTIN_TYPES = frozenset({
@@ -295,6 +299,52 @@ def class_script_map(project_root: "str | None") -> "dict[str, str]":
             out.setdefault(m.group(1), str(p))
     _class_script_maps[key] = out
     return out
+
+
+def is_static_empty_string(src: str, name: str, line: int) -> bool:
+    """名字在使用行处是否静态确定为空串字面量值（B2 空串序的 const
+    窄面）：仅认 `const` 且初始化器恰为 `""`/`''`。同名任何其他声明
+    （var/参数/for/非空 const）存在即拒（shadow → 判不了，保守）；
+    函数局部 const 按作用域取使用行前最近的；类级 const 全文件可见。"""
+    const_events: "list[tuple[int, str | None]]" = []
+    other_decls = 0
+    cur_func: "str | None" = None
+    for ln, text in enumerate(src.splitlines(), 1):
+        sig = _FUNC_SIG_RE.match(text)
+        if sig:
+            cur_func = sig.group(0).split("(")[0].split()[-1]
+            for pm in _PARAM_TYPED_RE.finditer(sig.group(1)):
+                if pm.group(1) == name:
+                    other_decls += 1
+            residue = _PARAM_TYPED_RE.sub("", sig.group(1))
+            for seg in residue.split(","):
+                if seg.strip().split(":=")[0].split("=")[0].strip() == name:
+                    other_decls += 1
+            continue
+        m = _FOR_RE.match(text)
+        if m and m.group(1) == name:
+            other_decls += 1
+            continue
+        m = _CONST_EMPTY_DECL_RE.match(text)
+        if m and m.group(1) == name:
+            const_events.append((ln, cur_func))
+            continue
+        for var_re in (_TYPED_DECL_RE, _UNTYPED_DECL_RE, _BARE_DECL_RE):
+            vm = var_re.match(text)
+            if vm and vm.group(1) == name:
+                # 非空值的 const / 可变 var / 无初始化声明都算 shadow
+                other_decls += 1
+                break
+    if not const_events or other_decls:
+        return False
+    func_of_use: "str | None" = None
+    for text in src.splitlines()[:max(line - 1, 0)]:
+        sig = _FUNC_SIG_RE.match(text)
+        if sig:
+            func_of_use = sig.group(0).split("(")[0].split()[-1]
+    if any(f == func_of_use and ln <= line for ln, f in const_events):
+        return True
+    return any(f is None for ln, f in const_events)
 
 
 def disclose_env_value(env_name: str, raw: str, off_values: "frozenset",

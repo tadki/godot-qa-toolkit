@@ -145,10 +145,23 @@ dry-run 预估都调用它，各自不再单独判。
 | killed 证书失效 | `identity.certificate_valid`（`diffengine._cert_check`）→ `killer_changed` / `cert_missing` | `tests/unit/test_see1550_identity.py::TestKillCertificate::test_cert_dep_change_only_invalidates` |
 | 击杀测试不在位点测试组 | `diffengine._killer_selected`（位点组解析单源 `planner.line_site_faces` / `selection_scripts_for_gate`）→ `killer_not_selected` | `tests/unit/test_see1756_resume_key.py::TestPerSiteSelectionGate::test_killer_in_union_but_not_in_site_group_reruns` |
 | 测试面摘要漂移 | `diffengine._face_matches`（位点组摘要 `planner.store_face_digest` + `line_site_faces`）→ `face_changed` | `tests/unit/test_see1756_resume_key.py::TestPerSiteGranularity::test_face_change_only_when_site_group_changes` |
-| 强制寻址（`--mutation`/`--lines` 卡尺） | `planner._plan_selection`（强制通道，绕过差分复用与覆盖过滤）→ `executed` | `tests/unit/test_see1691_caliper_diff_reuse.py::test_mutation_id_still_forces_fresh_execution` |
+| 强制寻址（`--mutation` 卡尺单 id） | `planner._plan_selection` 早退（强制通道，绕过差分复用与覆盖过滤）→ `executed` | `tests/unit/test_see1691_caliper_diff_reuse.py::test_mutation_id_still_forces_fresh_execution` |
+| 行寻址（`--lines` 卡尺） | `planner._plan_selection` → 差分判定与串行同面（无失效因素时复用；`site_faces`/`site_selections` 同源） | `tests/unit/test_see1756_entry_granularity.py::TestFourEntriesSameDecisions` |
 | `--mutate-all` | `diffengine._fresh_plan` → `mutate_all`（全位点执行，零复用；等价账本不受影响） | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_mutate_all_executes_everything` |
 | 预算截断 | `diffengine.budget_on_retry`（gate 末段，budget_fn seam）→ `budget_untouched` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder::test_budget_untouched_is_last_stage` |
 | 执行 | ——（以上全部未命中）→ `executed` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder` |
 
 负对照（去掉任一判定处 → 对应场景失效）由 §SPEC-031（Harden）逐行执行；
 本表每行的判定处都是源码里该因素的唯一实现（SEE-1756 收敛后无第二处）。
+
+### 9.2 逐调用点形态清单（R3 硬要求：gate_decide 每个调用点 × 入口 × 选面模式）
+
+| 入口 | 调用点（模块.函数） | 选面模式 | face_digest | selection_scripts | site_faces / site_selections | mapped_lines（覆盖段映射层） | 位点落盘摘要 |
+|---|---|---|---|---|---|---|---|
+| 串行自规划 | `runner._core_plan` → `planner.plan_execution` → `_plan_serial` → `sitegate.decide` | line / fn（`select_mode`） | `store_face_digest(tests_glob, tests_scripts)`（文件级回退） | `selection_scripts_for_gate(...)`（文件并集回退） | `planner.site_granularity` 产物（`_core_setup` 每文件一次） | 同左 `mapped`（行组；fn 模式 None——fn 无映射层行判定） | `make_entry(face_digest=site_faces[sid] or store2.face_digest)`（`_run_cold_legs`） |
+| 卡尺寻址 | `runner._core_plan` → `planner.plan_execution` → `_plan_selection` → `sitegate.decide` | line / fn | 同上（文件级回退） | 同上（文件并集回退） | 同上（`_core_setup` 单源） | None（卡尺绕过覆盖过滤——既有契约） | 同串行（`site_faces[sid]` 优先） |
+| dry-run 预估 | `runner._core_dry_run` → `planner.dry_run_estimate` → `sitegate.decide` | line / fn / full | `store_face_digest(tests_glob, None)` | 同上 | 同上（`_core_setup` 单源） | None（零落盘，覆盖段不判） | 不落盘 |
+| 并发父层 | `planning._plan_diff_phase` → `sitegate.decide` | line / fn / full | `store_face_digest(glob, tests_scripts)` | `selection_scripts_for_gate(...)` | `planner.site_granularity` 产物（同出处） | 行组 `mapped`（覆盖段；D3 锚 = instrumentable） | 分片 `store_face_digest`：行组 = `store_face_digest(None, 组脚本)`；fn 组 = `store_face_digest(None, sel.tests)`（与父层位点级同值） |
+| worker 注入 | `planning._plan_file_chunks` → executor 重规划 | ——（父层已判定，worker 只执行 retry_ids） | —— | —— | —— | —— | 条目落盘 face = 分片 `store_face_digest`（= 组摘要） |
+
+位点落盘摘要的每一个来源：① 串行冷腿 `_run_cold_legs`（位点级 `site_faces[sid]` 回退 `store2.face_digest`）；② 常驻 worker `_wb_record_factory`（分片组摘要）；③ 冷通道回退 `_run_cold_legs`（同 ①）。三者都以 `site_faces[sid]` 优先、文件级回退兜底——同一站点在任何入口/选面模式下落盘的摘要同值。

@@ -108,8 +108,11 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
         gate.budget_truncated = len(plan.executed) > len(executed)
     else:
         executed, untouched = list(plan.executed), []
+    # R3：重跑位点保留其判定触发器（face_changed / killer_not_selected /
+    # retry:* / new_site…——它们蕴含执行）；"executed" 只标没有更具体
+    # 判定触发的位点（首次位点在无差分分支已有 new_site 等触发）。
     for m in executed:
-        gate.triggers[m.stable_id] = "executed"
+        gate.triggers.setdefault(m.stable_id, "executed")
     for m in untouched:
         gate.triggers[m.stable_id] = "budget_untouched"
     gate.executed = executed

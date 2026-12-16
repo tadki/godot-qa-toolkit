@@ -429,7 +429,22 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
         # 命中得出。
         "operator_filter": ledger.system_counts or None,
     }
+    # R3 契约 5 粒度单源：每文件每次运行算一次，四条入口共用同一份
+    # site_faces / site_selections / mapped_lines（planner.site_granularity
+    # 唯一出处；串行/卡尺/dry-run/父层不再各算各的）。
+    from .planner import site_granularity
+    try:
+        (ctx["site_faces"], ctx["site_selections"],
+         ctx["mapped_lines"]) = site_granularity(
+            project_root, path, original_src, mutants, selection_meta,
+            select_mode)
+    except Exception as e:  # noqa: BLE001 — 解析不可得 = 回退标量（保守）
+        print(f"site granularity unavailable ({type(e).__name__}: {e}) — "
+              "falling back to file-level face", file=sys.stderr)
+        ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"] = \
+            None, None, None
     return None, ctx
+
 
 def _core_caliper(project_root, path, mutants, select_ids, select_lines,
                   select_mode, selection_meta, tests_glob) -> tuple:
@@ -589,6 +604,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
                   header_hash, scope_hashes, attention, identity,
                   selection_meta, select_ids, select_lines, select_mode,
                   equivalent: "dict | None" = None,
+                  site_faces: "dict | None" = None,
+                  site_selections: "dict | None" = None,
                   timeout_s: int = 600,
                   jobs: int | None = None,
                   clock: "StageClock | None" = None,
@@ -615,7 +632,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
             identity=identity, select_ids=select_ids,
             select_lines=select_lines,
             tests_scripts=(selection_meta or {}).get("tests") or None,
-            equivalent=equivalent)
+            equivalent=equivalent,
+            site_faces=site_faces, site_selections=site_selections)
     from .testscan import resolve_selection_mode, selection_disclosure
     with clock.stage("route_scan"):
         estimate["summary"].update(selection_disclosure(selection_meta))
@@ -721,6 +739,8 @@ def _core_caliper_and_early(c: dict, project_root: str, path: Path, *,
             c["header_hash"], c["scope_hashes"], c["attention"], identity,
             selection_meta, select_ids, select_lines, select_mode,
             equivalent=c.get("equivalent"),
+            site_faces=c.get("site_faces"),
+            site_selections=c.get("site_selections"),
             timeout_s=timeout_s, jobs=jobs, clock=clock,
             t0=t0), tests_glob, selection_meta)
         # SEE-1717 §SPEC-022：类型感知过滤计数随 dry-run summary 透出。
@@ -751,6 +771,10 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
         face_digest=store_face_digest(tests_glob,
                                       selection_meta.get("tests") or None),
         scene_hash=scene_hash_for(project_root, path))
+    # R3 契约 5 粒度：串行腿逐位点落盘的摘要按位点组算（make_entry 经
+    # site_faces 解析；store2.face_digest 保留为文件级回退）。
+    site_faces = c.get("site_faces")
+    mapped_lines = c.get("mapped_lines")
     prior_entries, reused, untouched, disclosures, executed_list, \
         results_uncovered = plan_execution(
             path, project_root, c["mutants"], c["header_hash"],
@@ -760,7 +784,10 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
             clock=clock,
             tests_scripts=selection_meta.get("tests") or None,
             map_path=selection_map_path(selection_meta),
-            equivalent=c.get("equivalent"))
+            equivalent=c.get("equivalent"),
+            site_faces=site_faces,
+            site_selections=c.get("site_selections"),
+            mapped_lines=mapped_lines)
     # budget 吃光且无可报告复用——零 mutant 不得触发 baseline GUT（硬化
     # 反例实证：白付一轮 108s baseline）。
     if not executed_list and not reused:
@@ -871,7 +898,7 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         worker_channel=worker_channel, clock=clock,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
-        kill_bail=kill_bail)
+        kill_bail=kill_bail, site_faces=c.get("site_faces"))
 
 
 def _activate_allow_tests(selection_meta: dict | None) -> None:
@@ -942,8 +969,11 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
                      break_on_baseline_failure: bool = False,
                      baseline_break_trigger: str =
                      DEFAULT_BASELINE_DIRTY_TRIGGER,
-                     kill_bail: bool | None = None):
-    """执行规划面 → D5 streak 落定 → 统一 JSON 报告（run_mutation 的执行尾）。"""
+                     kill_bail: bool | None = None,
+                     site_faces: "dict | None" = None):
+    """执行规划面 → 统一 JSON 报告（run_mutation 的执行尾）。
+    R3：site_faces 随执行链下传——串行腿逐位点落盘的摘要按位点组算
+    （契约 5 粒度；store2.face_digest 为文件级回退）。"""
     clock = clock or StageClock()
     if not executed_list and not reused:
         return _no_sites_result(str(path), scoped)
@@ -971,7 +1001,7 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
         worker_channel=worker_channel, clock=clock,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
-        kill_bail=kill_bail)
+        kill_bail=kill_bail, site_faces=site_faces)
     if isinstance(outcome, dict):
         return outcome  # baseline 中止契约（timeout / launch failure）
     raw_pairs, baseline_reused, baseline_elapsed, slot_info = outcome
@@ -1261,7 +1291,8 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
                    tests_glob, baseline_failures, baseline_dirty, slot,
                    auto_name, target_rel, target_res, ownership_fn, reporter,
                    store2, prior_entries, scopes, kill_bail=False,
-                   direct_scripts=None, red_pairs=None):
+                   direct_scripts=None, red_pairs=None,
+                   site_faces: "dict | None" = None):
     """冷通道（M0）逐 mutant 执行循环（默认路径）。
 
     §SPEC-023(d)：「同批卡住多就算机器问题」的保护已移除——样本丢弃与
@@ -1289,9 +1320,13 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # 逐腿落盘（中断安全增量落盘；卡住计数唯一活在卡住登记表，
         # 条目无 streak——SEE-1756 A5；测试面摘要随条目——A3）。
         if store2 is not None:
+            # R3 契约 5 粒度：位点落盘摘要按位点组算（位点级缺省回退
+            # store2 的文件级摘要）。
+            face = (site_faces or {}).get(getattr(m, "stable_id", "")) \
+                or getattr(store2, "face_digest", None)
             store2.record_entry(make_entry(
                 m, verdict, verdict["verdict"], scopes or {}, time.time(),
-                face_digest=getattr(store2, "face_digest", None)))
+                face_digest=face))
         # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
         # （启动失败类 run_error 拒收——verdict 零信息量）。
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
@@ -1407,7 +1442,8 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
                target_res, kind, idpack, exec_scheme_resolved, worker_channel,
                reporter, store2, prior_entries, scopes, clock, slot_info,
                t_slot, kill_bail=False, direct_scripts=None,
-               red_pairs=None, baseline_snapshot: dict | None = None) -> list:
+               red_pairs=None, baseline_snapshot: dict | None = None,
+               site_faces: "dict | None" = None) -> list:
     """beacon 播种 → worker/冷腿执行 → 槽归还断言与 slot_sync 计时。"""
     ownership_holder: list = []
 
@@ -1439,7 +1475,7 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
                     path, project_root, original_src, mutants, tests_glob,
                     wf_baseline_failures, wf_dirty, slot, auto_name,
                     target_rel, target_res, kind, reporter, store2,
-                    prior_entries, scopes, _ownership,
+                    prior_entries, scopes, _ownership, site_faces=site_faces,
                     timings_out=timings_out, kill_bail=kill_bail,
                     tests_scripts=direct_scripts, red_pairs=wf_red_pairs,
                     baseline_red_map=_BASELINE_RED_MAP,
@@ -1458,7 +1494,8 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
                     tests_glob, baseline_failures, baseline_dirty, slot,
                     auto_name, target_rel, target_res, _ownership, reporter,
                     store2, prior_entries, scopes, kill_bail=kill_bail,
-                    direct_scripts=direct_scripts, red_pairs=red_pairs)
+                    direct_scripts=direct_scripts, red_pairs=red_pairs,
+                    site_faces=site_faces)
     finally:
         release_problems = shadowpool.release_slot(slot)
         # §SPEC-202 slot_sync = 槽获取→归还断言全程；槽位固定成本 = 其与
@@ -1567,6 +1604,7 @@ def _run_mutant_loop(
     worker_channel=None, clock: StageClock | None = None,
     break_on_baseline_failure: bool = False,
     kill_bail: bool | None = None,
+    site_faces: "dict | None" = None,
 ) -> tuple[list, bool, float, dict]:
     """逐 mutant 跑 GUT 并分类判定；返回 (raw_pairs, baseline_reused,
     baseline_elapsed, slot_info)。verdict 记录不在此处进 results——由调用方
@@ -1612,7 +1650,7 @@ def _run_mutant_loop(
             target_res, detect_binary_kind(), idpack, scheme, worker_channel,
             reporter, store2, prior_entries, scopes, clock, slot_info, t_slot,
             bail_effective, bail_scripts, red_pairs,
-            baseline_snapshot=precomputed_baseline)
+            baseline_snapshot=precomputed_baseline, site_faces=site_faces)
         _map_parity_gate(slot_info, precomputed_baseline)
         _mutant_slot_disclosures(
             slot_info, idpack, slot, baseline_dirty, baseline_failures,
@@ -1767,6 +1805,7 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
                                  timeout_factor: float | None = None,
                                  reporter=None, identity=None,
                                  targeted_only: bool = False,
+                                 site_faces: "dict | None" = None,
                                  worker_channel=None,
                                  clock: StageClock | None = None,
                                  break_on_baseline_failure: bool = False,
@@ -1783,7 +1822,7 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
             targeted_only=targeted_only, worker_channel=worker_channel,
             clock=clock,
             break_on_baseline_failure=break_on_baseline_failure,
-            kill_bail=kill_bail,
+            kill_bail=kill_bail, site_faces=site_faces,
         )
     except _GutResourceCap as e:
         # SEE-1720 M-2 余量：基线被上限拦下 → 具名 run_error（不计通过）

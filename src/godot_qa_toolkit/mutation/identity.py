@@ -649,14 +649,16 @@ def _res_to_fs(project_root: str, res_path: str) -> Path:
 
 
 def deps_closure_sha1(project_root: str, script_res: str,
+                      test_name: "str | None" = None,
                       depth: int = 0) -> "str | None":
     """字面量 preload/load 依赖闭包哈希；不确定 → None（保守重跑）。
 
     BFS：res:// 字面量 → 已存在文件入集（内容 sha1）；.gd 依赖递归展开
     （深度上限防环/防失控）；任何文件读不到（字面量指向运行时生成路径
-    等）→ None——闭包不确定即不签发证书。起步字面量取**整脚本**（含
-    顶层 preload——契约 10：依赖闭包与指纹同取「脚本减其它测试…」口径
-    的保守超集，脚本里任何 res:// 字面量都计入失效面）。
+    等）→ None——闭包不确定即不签发证书。起步字面量取**契约 10 的保留
+    文本**（脚本减其它 test_ 函数体、再减够不着的非测试函数——其它测试
+    里新加 preload 不失效证书；脚本级声明含顶层 preload 仍失效）。
+    ``test_name`` 缺省 = 整脚本口径（兼容面保留）。
     """
     if depth > _DEPS_MAX_DEPTH:
         return None
@@ -691,6 +693,10 @@ def deps_closure_sha1(project_root: str, script_res: str,
         text = root_fs.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+    if test_name is not None:
+        segs = _parse_gd_top_segments(text)
+        text, _other = _killer_closure_text(segs, normalize_test_name(
+            test_name))
     for ref in _RES_REF_PATTERN.findall(text):
         if not walk(ref, depth + 1):
             return None
@@ -733,7 +739,7 @@ def killer_certificate(failures: set[str], ownership, project_root: str,
                 disclose.append((norm, _last_body_reason
                                  or "killer function body not readable"))
             return None
-        deps_sha = deps_closure_sha1(project_root, owner_res)
+        deps_sha = deps_closure_sha1(project_root, owner_res, test_name=norm)
         if deps_sha is None:
             if disclose is not None:
                 disclose.append((norm, "dependency closure uncertain"))
@@ -769,7 +775,8 @@ def certificate_valid(killed_by: list, project_root: str) -> bool:
             return False
         if killer_body_sha1(project_root, path, test_name) != killer_sha:
             return False
-        if deps_closure_sha1(project_root, path) != k.get("deps_sha1"):
+        if deps_closure_sha1(project_root, path,
+                             test_name=test_name) != k.get("deps_sha1"):
             return False
     return True
 

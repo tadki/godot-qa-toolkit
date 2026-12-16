@@ -209,12 +209,26 @@ def _operand_info(node, src: str, project_root: "str | None" = None,
                          if getattr(k, "value", None)]
                 expr_text = ".".join(parts)
     if isinstance(expr_text, str) and expr_text:
+        # const K := "" —— 静态确定为空串字面量值的标识符与 "" 同处理
+        # （判不了 / 可变 var / 有 shadow 一律不认，保守不剪）
+        if ttype == "NAME" and re.fullmatch(r"[A-Za-z_]\w*", expr_text) \
+                and _static_empty(expr_text, src, project_root, line):
+            return ("string", "")
         t = static_expr_type(src, expr_text, project_root, line=line)
         if t == "StringName":
             return ("typed_sn", expr_text)
         if t == "String":
             return ("typed_string", expr_text)
     return ("other", None)
+
+
+def _static_empty(expr_text: str, src: str,
+                  project_root: "str | None", line: int) -> bool:
+    from godot_qa_toolkit.mutation.gdstatic import is_static_empty_string
+    try:
+        return is_static_empty_string(src, expr_text, line)
+    except Exception:
+        return False
 
 
 def _collect_site_map(src: str, project_root: "str | None" = None) -> dict:

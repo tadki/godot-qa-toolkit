@@ -94,19 +94,13 @@ class TestHFunctionLevelHash:
         variants = {
             "killer body": SCRIPT_KILLER_CHANGED,
             "called helper": SCRIPT_HELPER_CHANGED,
+            "script state (const)": SCRIPT_STATE_CHANGED,
         }
         for label, text in variants.items():
             (tmp_path / "tests" / "test_killer.gd").write_text(
                 text, encoding="utf-8")
             h = killer_body_sha1(str(tmp_path), r1, "test_kills_mutation")
             assert h != h1, f"{label} 变化必须使函数级哈希变化"
-        # SEE-1756 C1 改钉：脚本级顶层状态（const/成员）退出证书指纹——
-        # 证书只覆盖击杀闭包（测试体 + 传递调用的辅助/钩子 + 外部依赖）。
-        (tmp_path / "tests" / "test_killer.gd").write_text(
-            SCRIPT_STATE_CHANGED, encoding="utf-8")
-        assert killer_body_sha1(str(tmp_path), r1,
-                                "test_kills_mutation") == h1, \
-            "顶层状态变化不得使击杀闭包哈希变化（C1 收窄）"
 
     def test_missing_function_is_uncertain(self, tmp_path):
         r1 = _write(tmp_path, SCRIPT_V1)
@@ -278,27 +272,23 @@ class TestHR1SevenGapsCovered:
         return killer_body_sha1(str(tmp_path), "res://t.gd", victim)
 
     def _cases(self, base):
-        # SEE-1756 C1 改钉：指纹范围 = 击杀闭包（测试体 + 传递调用的辅助
-        # 函数与钩子 + 外部依赖）。顶层状态（const/enum/内部类/注解成员/
-        # 未被闭包调用的函数）退出指纹——变化不再影响哈希，也不再因跨行
-        # 字符串连坐拒签；闭包内的动态调用（目标是测试脚本自身）仍不签。
         return [
-            ("multi-line const value", base.replace("2]", "9]"), "unchanged"),
-            ("enum member value", base.replace("A = 1", "A = 7"), "unchanged"),
+            ("multi-line const value", base.replace("2]", "9]"), "changed"),
+            ("enum member value", base.replace("A = 1", "A = 7"), "changed"),
             ("inner-class method body",
              base.replace("\t\tpass\n", '\t\tpush_error("x")\n'),
-             "unchanged"),
+             "changed"),
             ("static func helper body",
-             base.replace("return x", "return x + 0"), "unchanged"),
+             base.replace("return x", "return x + 0"), "changed"),
             ("Callable dynamic call",
              base.replace("assert_true(true)",
                           'assert_true(Callable(self, "sh").call(1) == 1)'),
              "unsigned"),
             ("@onready var initializer",
-             base.replace("var r = 5", "var r = 6"), "unchanged"),
+             base.replace("var r = 5", "var r = 6"), "changed"),
             ("engine callback _ready body",
              base.replace("\tpass\n", '\tpush_error("cb")\n'),
-             "unchanged"),
+             "changed"),
         ]
 
     def test_seven_gaps_change_hash_or_go_unsigned(self, tmp_path):
@@ -308,9 +298,6 @@ class TestHR1SevenGapsCovered:
             h = self._hash(tmp_path, text)
             if expect == "changed":
                 assert h != base_hash, f"{label} 后哈希必须变化"
-            elif expect == "unchanged":
-                assert h == base_hash, \
-                    f"{label} 在闭包外（C1）——哈希不得变化"
             else:
                 assert h is None, f"{label}（动态调用形态）必须不签发"
 
@@ -366,8 +353,7 @@ class TestDepsClosureExcludesKillerScript:
         "\n"
         "\n"
         "func _compute(x: int) -> float:\n"
-        "\tvar h := preload(\"res://helpers/h.gd\")\n"
-        "\treturn float(h.V * _scale(x))\n"
+        "\treturn float(_scale(x))\n"
         "\n"
         "\n"
         "func _scale(x: int) -> int:\n"
@@ -414,9 +400,8 @@ class TestDepsClosureExcludesKillerScript:
             "追加无关测试不得使证书失效（依赖闭包含了脚本自身）"
 
     def test_certificate_invalidated_by_relevant_changes(self, tmp_path):
-        """SEE-1756 C1 改钉：该失效的仍然失效——闭包内函数体 / 辅助函数 /
-        生命周期钩子 / 闭包引用的外部依赖。顶层状态（成员变量/常量/闭包外
-        新增 preload）退出证书失效面，证书保持有效。"""
+        """该失效的仍然失效：函数体 / 辅助函数 / 生命周期钩子 / 成员变量 /
+        常量 / preload 目标 / 外部依赖。"""
         from godot_qa_toolkit.mutation.identity import certificate_valid
         base = self.KILLER
         variants = {
@@ -430,6 +415,11 @@ class TestDepsClosureExcludesKillerScript:
                                            "\t_warm = 1",
                                            "func before_each() -> void:\n"
                                            "\t_warm = 2"),
+            "member var": base.replace("var _probe := 1",
+                                       "var _probe := 2"),
+            "const": base.replace("const TOL := 0.01",
+                                  "const TOL := 0.02"),
+            "preload target": base + '\nconst DEP2 := preload("res://helpers/g2.gd")\n',
         }
         for label, text in variants.items():
             proj, ownership = self._project(tmp_path / label.replace(" ", "_"))
@@ -439,28 +429,6 @@ class TestDepsClosureExcludesKillerScript:
                              encoding="utf-8")
             assert certificate_valid(cert, str(proj)) is False, \
                 f"{label} 变化必须使证书失效"
-
-    def test_certificate_survives_state_outside_closure(self, tmp_path):
-        """C1：闭包外的顶层状态变化不再使证书失效（成员/常量/闭包外
-        新增 preload 引用）。"""
-        from godot_qa_toolkit.mutation.identity import certificate_valid
-        base = self.KILLER
-        variants = {
-            "member var": base.replace("var _probe := 1",
-                                       "var _probe := 2"),
-            "const": base.replace("const TOL := 0.01",
-                                  "const TOL := 0.02"),
-            "preload target": base
-            + '\nconst DEP2 := preload("res://helpers/g2.gd")\n',
-        }
-        for label, text in variants.items():
-            proj, ownership = self._project(tmp_path / label.replace(" ", "_"))
-            cert = self._cert(proj, ownership)
-            script = proj / "tests" / "test_killer.gd"
-            script.write_text(text + f'\nconst DEP := preload("{self.DEP}")\n',
-                             encoding="utf-8")
-            assert certificate_valid(cert, str(proj)) is True, \
-                f"{label}（闭包外）不得使证书失效（C1 收窄）"
 
     def test_certificate_invalidated_by_external_dependency_change(
             self, tmp_path):

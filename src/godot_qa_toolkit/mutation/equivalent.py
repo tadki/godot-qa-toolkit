@@ -28,7 +28,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .gdstatic import static_type_of
+from .gdstatic import static_expr_type, static_type_of
 from .ops import _line_offsets, _token_pos
 
 ENV_EQUIVALENCE = "GQT_MUTATION_EQUIVALENCE"
@@ -83,11 +83,29 @@ class EquivalenceLedgerError(Exception):
     """项目账本 schema 不合法 → 具名 fail-loud（零位点执行）。"""
 
 
+_ENV_OFF_VALUES = frozenset({"0", "false", "no"})
+_ENV_ON_VALUES = frozenset({"1", "true", "yes", "on"})
+_env_warned = False
+
+
 def resolve_enabled(flag: bool | None = None) -> bool:
-    """等价账本总开关：显式 flag 最高优先；env 缺省开，``0`` 关（审计）。"""
+    """等价账本总开关：显式 flag 最高优先；env 按既有约定——显式 off 值
+    （`0|false|no`）关，显式 on 值/未设开，非法取值 stderr 具名披露一次
+    并按缺省（开）处理。"""
+    global _env_warned
     if flag is not None:
         return bool(flag)
-    return os.environ.get(ENV_EQUIVALENCE, "").strip() != "0"
+    raw = os.environ.get(ENV_EQUIVALENCE, "").strip()
+    if raw in _ENV_OFF_VALUES:
+        return False
+    if raw == "" or raw in _ENV_ON_VALUES:
+        return True
+    if not _env_warned:
+        _env_warned = True
+        print(f"env {ENV_EQUIVALENCE}={raw!r} is not a recognized value "
+              "(0|false|no off; 1|true|yes|on on) — treating as default "
+              "(on)", file=sys.stderr)
+    return True
 
 
 @dataclass(frozen=True)
@@ -144,7 +162,8 @@ def _string_literal_value(node) -> "str | None":
     return None
 
 
-def _operand_info(node, src: str) -> tuple:
+def _operand_info(node, src: str, project_root: "str | None" = None,
+                  line: int = 0) -> tuple:
     """操作数 → (kind, value)：kind ∈ {int, string, string_name, null,
     typed_sn, typed_sn_elem, typed_string, other}。括号包裹（par_expr
     单子节点，L-13）逐层解包后再判。"""
@@ -175,16 +194,30 @@ def _operand_info(node, src: str) -> tuple:
         return ("int", int(value))
     if isinstance(value, str) and value == "null":
         return ("null", None)
-    if ttype == "NAME" and isinstance(value, str):
-        t = static_type_of(src, value)
+    # 点分访问（getattr 树或标识符链）：经 gdstatic 解析成员类型
+    expr_text = getattr(node, "value", None)
+    if ttype != "NAME" or not isinstance(expr_text, str):
+        data = getattr(node, "data", None)
+        if data == "getattr":
+            meta = getattr(node, "meta", None)
+            if meta is not None and getattr(meta, "start_pos",
+                                            -1) >= 0 and src:
+                expr_text = src[meta.start_pos:meta.end_pos]
+            else:
+                kids = getattr(node, "children", []) or []
+                parts = [getattr(k, "value", "") for k in kids
+                         if getattr(k, "value", None)]
+                expr_text = ".".join(parts)
+    if isinstance(expr_text, str) and expr_text:
+        t = static_expr_type(src, expr_text, project_root, line=line)
         if t == "StringName":
-            return ("typed_sn", value)
+            return ("typed_sn", expr_text)
         if t == "String":
-            return ("typed_string", value)
+            return ("typed_string", expr_text)
     return ("other", None)
 
 
-def _collect_site_map(src: str) -> dict:
+def _collect_site_map(src: str, project_root: "str | None" = None) -> dict:
     """单次 gdtoolkit 解析 → {算子 Token start_pos: _SiteInfo}。"""
     from gdtoolkit.parser import parser as gdtoolkit_parser
 
@@ -199,8 +232,10 @@ def _collect_site_map(src: str) -> dict:
                     "asless_comparison") and kids and len(kids) == 3:
             op_tok = kids[1]
             op = str(getattr(op_tok, "value", "") or "")
+            op_line = getattr(op_tok, "line", 0)
             sites[_token_pos(offs, op_tok)] = _SiteInfo(
-                op, _operand_info(kids[0], src), _operand_info(kids[2], src))
+                op, _operand_info(kids[0], src, project_root, op_line),
+                _operand_info(kids[2], src, project_root, op_line))
             return  # 操作数内部不再收集（嵌套表达式各自成位点）
         for c in kids or []:
             if getattr(c, "data", None) is not None or \
@@ -339,15 +374,22 @@ def _validate_project_entry(e, index: int) -> None:
             "guard_tests (B6)")
 
 
+def _file_forms(project_root: str, file_label: str) -> "set[str]":
+    """本文件的匹配形态集（绝对标签 / 项目内相对路径 / res:// 形态，
+    全部 casefold）。项目条目 match.file 必须命中其一才参与本文件评估
+    （契约 13：别的文件的条目不出现在本文件的报告里）。"""
+    from ..timing import project_relative
+    rel = project_relative(project_root, file_label) if file_label \
+        else ""
+    return {file_label.strip().casefold(), rel.strip().casefold(),
+            f"res://{rel}".strip().casefold()}
+
+
 def _project_effectiveness(entry: dict, project_root: str, mutants: list,
                            scopes: dict,
                            verdict_table: "dict | None") -> tuple:
     """项目条目 → (生效位点 stable_id 或 None, 失效原因或 None, 位点)。"""
     match = entry["match"]
-    if match.get("file") not in {getattr(m, "file", "") for m in mutants} \
-            and match.get("file") not in {getattr(m, "file", "") + ""}:
-        # file 由调用方保证为本文件（query 入口按文件问）——不再比对
-        pass
     site = next((m for m in mutants
                  if getattr(m, "line", None) == match.get("line")
                  and getattr(m, "column", None) == match.get("column")
@@ -378,11 +420,16 @@ def _project_effectiveness(entry: dict, project_root: str, mutants: list,
     return site.stable_id, None, site
 
 
+_verdict_table_warned = False
+
+
 def _fresh_verdict_table(project_root: str) -> "dict | None":
     """新鲜归属图的判定表（guard 校验用）：map 源基线快照的逐测试结局。
 
     返回 {script::test: 'passed'|'failed'}；拿不到新鲜映射 → None
-    （guard_test_unverified——登记不生效，位点照跑）。"""
+    （guard_test_unverified——登记不生效，位点照跑）。不可得的原因
+    stderr 具名披露一次（不静默吞）。"""
+    global _verdict_table_warned
     try:
         from . import truth_select as _ts
         from .map_contract import MapContractError, view as _mc_view
@@ -402,7 +449,13 @@ def _fresh_verdict_table(project_root: str) -> "dict | None":
             for sr, t in (snap or {}).get("failing", []) or []:
                 table[f"{sr}::{t}"] = "failed"
         return table
-    except Exception:  # noqa: BLE001 — 判定表不可得 = unverified（不生效）
+    except Exception as e:  # noqa: BLE001 — 判定表不可得 = unverified
+        global _verdict_table_warned
+        if not _verdict_table_warned:
+            _verdict_table_warned = True
+            print(f"equivalence ledger: fresh verdict table unavailable "
+                  f"({type(e).__name__}: {e}) — data_convention guard "
+                  "tests are guard_test_unverified this run", file=sys.stderr)
         return None
 
 
@@ -433,7 +486,8 @@ def query_file(project_root: str, src: str, mutants: list,
     """
     on = resolve_enabled(enabled)
     result = LedgerResult()
-    sites = _collect_site_map(src) if (on and mutants) else {}
+    sites = (_collect_site_map(src, project_root)
+            if (on and mutants) else {})
     rules: dict = {}
     items: list = []
     for m in mutants:
@@ -470,11 +524,14 @@ def query_file(project_root: str, src: str, mutants: list,
         },
     }
     if on and project_entries is None:
-        try:
-            project_entries = load_project_ledger(project_root)
-        except EquivalenceLedgerError:
-            raise
+        project_entries = load_project_ledger(project_root)
     if on and project_entries:
+        # 契约 13：只评估 match.file 是本文件的条目；别的文件的条目不进
+        # 本文件的报告（site_not_found 也不出现）。
+        forms = _file_forms(project_root, file_label)
+        project_entries = [e for e in project_entries
+                           if str(e.get("match", {}).get("file", ""))
+                           .strip().casefold() in forms]
         table = verdict_table if verdict_table is not None else \
             _fresh_verdict_table(project_root)
         scope_map = scopes or {}

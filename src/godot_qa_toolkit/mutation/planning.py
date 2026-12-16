@@ -114,7 +114,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
                      worker_channel, mutate_all, glob,
                      binary_kind, tests_scripts=None, budget=0,
                      reuse_coverage=True, selection_meta=None,
-                     clock=None) -> tuple:
+                     clock=None, select_mode="full") -> tuple:
     """manifest 构建 + 身份注入（D-1 同通道同键）+ resume store 载入 +
     等价账本询问（B1，每文件恰一次）+ sitegate 固定顺序（A7）。
 
@@ -138,19 +138,51 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     # 项目账本 schema 不合法 → 具名 fail-loud（零位点执行）。
     from . import equivalent as _equiv
     ledger = _equiv.query_file(project_root, src, mutants,
-                               scopes=scope_hashes)
+                               file_label=f, scopes=scope_hashes)
     clock = clock or StageClock()
     prefilter_disclosures: dict = {}
     map_path = selection_map_path(selection_meta or {})
+    # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
+    from .planner import line_site_faces
+    site_faces, site_selections, mapped_by_line = line_site_faces(
+        project_root, f, src, mutants, selection_meta or {})
+    rel_for_fold = None
+    from pathlib import Path as _P
+    root_abs = str(_P(str(project_root)).resolve())
+    f_abs = _P(str(f)).resolve().as_posix()
+    if f_abs.startswith(root_abs):
+        rel_for_fold = f_abs[len(root_abs):].lstrip("/")
 
     def _coverage(remaining):
-        with clock.stage("prefilter"):
-            uncovered, pool = _x("_apply_coverage_prefilter")(
-                remaining, f, project_root, glob, binary_kind,
-                reuse_coverage, identity=identity,
-                tests_scripts=tests_scripts,
-                disclosures=prefilter_disclosures, map_path=map_path)
-        reasons = {m.stable_id: "uncovered:not_covered" for m in uncovered}
+        reasons: dict = {}
+        pool = remaining
+        # 映射层：行级运行时映射下，位点所在行无映射测试 → uncovered
+        # （M6：与覆盖投影在判定函数的同一步判）。
+        if mapped_by_line is not None and rel_for_fold is not None:
+            from .sitefold import fold_for_file
+            folded, _unattributed = fold_for_file(
+                root_abs, rel_for_fold,
+                [getattr(m, "line", -1) for m in remaining], src=src)
+            with_map: list = []
+            for m in remaining:
+                fl = folded.get(getattr(m, "line", -1),
+                                getattr(m, "line", -1))
+                scripts = mapped_by_line.get(fl) or []
+                if not scripts:
+                    reasons[m.stable_id] = "uncovered:no_mapped_tests"
+                else:
+                    with_map.append(m)
+            pool = with_map
+        if reuse_coverage and pool:
+            with clock.stage("prefilter"):
+                uncovered, pool2 = _x("_apply_coverage_prefilter")(
+                    pool, f, project_root, glob, binary_kind,
+                    reuse_coverage, identity=identity,
+                    tests_scripts=tests_scripts,
+                    disclosures=prefilter_disclosures, map_path=map_path)
+            reasons.update({m.stable_id: "uncovered:not_covered"
+                            for m in uncovered})
+            pool = pool2
         return reasons, pool
 
     gate = gate_decide(
@@ -162,21 +194,11 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
         selection_scripts=selection_scripts_for_gate(
             project_root, glob, tests_scripts),
         face_complete=glob is None, scene_hash=scene,
-        coverage=_coverage, budget=None)
+        coverage=_coverage, budget=budget,
+        budget_fn=_x("budget_on_retry"),
+        site_faces=site_faces, site_selections=site_selections)
     # prefilter 披露随 gate 回传（ctx 注入 summary.coverage_prefilter 源）
     gate.prefilter_disclosures = prefilter_disclosures
-    # 预算保持既有 patch seam：经 executor 命名空间解析（测试缝桩不动）。
-    executed_list, untouched = _x("budget_on_retry")(gate.diff_plan.executed,
-                                                     budget)
-    budget_truncated = budget_truncation_flag(len(gate.diff_plan.executed),
-                                              budget)
-    # A7：budget 触发器补全（判过即停的最后一段）。
-    for m in executed_list:
-        gate.triggers[m.stable_id] = "executed"
-    for m in untouched:
-        gate.triggers[m.stable_id] = "budget_untouched"
-    gate.executed, gate.untouched = executed_list, untouched
-    gate.budget_truncated = budget_truncated
     return (header_hash, mutants, scope_hashes, identity, store2,
             gate.diff_plan, ledger.system_pruned, face, ledger, gate)
 
@@ -419,7 +441,8 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
             mutate_all, glob, binary_kind,
             tests_scripts=selection_meta.get("tests") or None,
             budget=budget, reuse_coverage=reuse_coverage,
-            selection_meta=selection_meta, clock=clock)
+            selection_meta=selection_meta, clock=clock,
+            select_mode=select_mode)
     except EquivalenceLedgerError as e:
         return [], None, _x("_settled_error")(f, e)
     uncovered_mutants = gate.uncovered
@@ -432,6 +455,32 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
         reuse = None
         if getattr(plan, "reused", None):
             reuse = reuse_disclosure_from_plan(plan)
+        # R2-M6：全位点被判定函数前段拦截（等价/无覆盖）且零复用时，文件
+        # 仍须留 uncovered 定终态痕迹（零执行、不进 ok 门禁）——不得落到
+        # 串行收尾再实测一轮 baseline。
+        if uncovered_mutants and not reuse:
+            reasons = getattr(gate, "uncovered_reasons", {}) or {}
+            texts = {
+                "uncovered:no_mapped_tests":
+                    "line {line} has no mapped tests (line-level selection; "
+                    "site not executed)",
+                "uncovered:not_covered":
+                    "line {line} not covered by tests (reused coverage "
+                    "prefilter; site never executed)",
+            }
+            def _reason_text(m):
+                why = reasons.get(m.stable_id, "uncovered:not_covered")
+                line = getattr(m, "line", -1)
+                if why == "uncovered:no_mapped_tests":
+                    return (f"line {line} has no mapped tests (line-level "
+                            "selection; site not executed)")
+                return (f"line {line} not covered by tests (reused coverage "
+                        "prefilter; site never executed)")
+            records = [_mutant_record(m, "uncovered", _reason_text(m),
+                                      src=src)
+                       for m in uncovered_mutants]
+            return [], None, _x("_settled_all_uncovered")(
+                f, records, raw_total, reuse=None)
         return [], None, _plan_serial_finish(
             f, project_root, budget, timeout_s, glob, binary_kind,
             timeout_factor, mutate_all, baseline, run_id, reuse_coverage,
@@ -459,6 +508,10 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
     ctx["equivalent_registered"] = ledger.registered
     ctx["equivalent_ineffective"] = ledger.ineffective
     ctx["site_decisions"] = gate.triggers
+    # 契约 13：执行过的位点给出登记桩（位点签名 + scope_id + scope_hash）
+    from .planner import registration_stubs as _reg_stubs
+    ctx["registration_stubs"] = _reg_stubs(executed_list, scope_hashes,
+                                           project_root, f)
     return _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
                           executed_list, src, baseline, timeout_factor,
                           timeout_s, budget, mutate_all, attention, jobs,
@@ -529,7 +582,8 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
             "attention": attention, "mutate_all": mutate_all,
             "retry_ids": [m.stable_id for m in mutants],
             "baseline": baseline,
-            "store_face_digest": face,
+            "store_face_digest": store_face_digest(None, sel.get("tests") or None)
+                                 if sel.get("tests") else face,
             "progress": {"run_id": run_id, "worker": f"fn:{fid or 'module'}",
                          "total": len(executed_list)},
             "identity": identity, "worker_channel": worker_channel,
@@ -625,9 +679,9 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
         "attention": attention, "mutate_all": mutate_all,
         "retry_ids": [m.stable_id for m in mutants],
         "baseline": baseline,
-        # SEE-1756 A3：worker 分片的条目落盘带文件级测试面摘要（判定面
-        # 同源——条目 face 与父层 manifest 同值）。
-        "store_face_digest": face,
+        # SEE-1756 A3+契约 5 粒度：worker 分片的条目落盘带**本组**测试
+        # 面摘要（与父层按位点算的组摘要同源同值）。
+        "store_face_digest": store_face_digest(None, scripts),
         # SEE-1587：worker 侧 prefilter 投影需要该 glob 实际承载的测试
         # 脚本集（组内签名），不用文件级并集冒充组面。
         "selection_meta": {**selection_meta, "tests": scripts,

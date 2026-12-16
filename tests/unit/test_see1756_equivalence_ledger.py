@@ -62,3 +62,43 @@ class TestSingleEntry:
         assert len(result.system_pruned["items"]) + \
             result.system_pruned["sites_after"] == \
             result.system_pruned["sites_before"]
+
+
+def test_registration_stubs_carry_site_signature_and_scope_hash():
+    """契约 13：报告为执行过的位点给出登记桩（位点签名 + scope_id +
+    scope_hash，file 为项目内相对路径）——没有它就没人能写项目条目。"""
+    from godot_qa_toolkit.mutation.planner import registration_stubs
+    _, _, tagged, _scopes = build_manifest(
+        SRC_ZERO, "proj/src/x.gd", _collect_mutations(SRC_ZERO, "x.gd"))
+    scopes = {"func:f": "sha-1"}
+    stubs = registration_stubs(tagged, scopes, "/p", "/p/src/x.gd")
+    assert stubs and len(stubs) == len(tagged)
+    st = stubs[0]
+    for key in ("file", "scope_id", "scope_hash", "line", "column", "kind",
+                "operator", "original", "mutated"):
+        assert key in st, key
+    assert st["file"] == "src/x.gd"
+    assert st["scope_hash"] == scopes.get(st["scope_id"])
+
+
+def test_dry_run_equivalent_sites_excluded_from_retry(monkeypatch):
+    """契约 12：--dry-run 过等价账本——等价位点带着判定单列、不计入
+    retry_estimate（M8 修复钉）。"""
+    from godot_qa_toolkit.mutation.planner import dry_run_estimate
+    _, _, tagged, scopes = build_manifest(SRC_ZERO, "x.gd",
+                                          _collect_mutations(SRC_ZERO, "x.gd"))
+    result = query_file("/p", SRC_ZERO, tagged, scopes=scopes)
+    assert result.matches, "夹具应含系统条目命中的位点"
+    est = dry_run_estimate(
+        "x.gd", tagged, 50, True, len(tagged), "/p", None, None, None,
+        False, "H", scopes, equivalent=result.matches)
+    s = est["summary"]
+    assert s["retry_estimate"] == len(tagged) - len(result.matches)
+    # 等价位点带着判定单列（equivalent(system:条目)），其余位点 executed
+    eq_decisions = {sid: v for sid, v in s["site_decisions"].items()
+                    if v.startswith("equivalent(")}
+    assert eq_decisions == {sid: f"equivalent(system:{info['id']})"
+                            for sid, info in result.matches.items()}
+    assert all(v == "executed"
+               for sid, v in s["site_decisions"].items()
+               if sid not in eq_decisions)

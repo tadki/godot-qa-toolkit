@@ -786,8 +786,8 @@ def execute_worker_branch(path, project_root, original_src, mutants,
             red_pairs=red_pairs, baseline_red_map=baseline_red_map,
             scopes=scopes)
     except BaselineRedUnskipped:
-        # SEE-1756 A6：中止路径同样撤除本轮分片已乐观落库的判定
-        # （零位点判定落库），随后上抛由 chunk 侧转 run_error。
+        # SEE-1756 A6 + R2-M11：中止撤到文件级（同文件其它分片本轮判定
+        # 一并撤除），随后上抛由 chunk 侧转 run_error。
         if store2 is not None:
-            store2.discard_written()
+            store2.purge_file_entries()
         raise

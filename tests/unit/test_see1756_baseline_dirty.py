@@ -150,3 +150,28 @@ class TestAbortPurgesThisRunsEntries:
         assert r["ok"] is False
         assert r["summary"]["run_error"] is True
         assert store.load_entries() == {}, "中止后本轮判定零落库"
+
+
+class TestFileLevelPurge:
+    def _store(self, tmp_path):
+        proj = tmp_path / "proj"
+        proj.mkdir(parents=True)
+        (proj / "calc.gd").write_text(SRC)
+        store = ResumeStoreV2(str(proj), str(proj / "calc.gd"),
+                              "res://tests/")
+        return proj, store
+
+    def test_purge_file_entries_removes_all_entries_keeps_manifest(self, tmp_path):
+        """R2-M11：中止撤到文件级——同文件其它分片（同键其它写入方）本轮
+        判定一并撤除；manifest 索引层不动。"""
+        proj, store = self._store(tmp_path)
+        store.ensure_store_dir()
+        store.write_manifest("H", {}, "sha", "calc.gd")
+        for sid in ("a", "b", "c"):
+            assert store.record_entry({"id": sid, "verdict": "survived",
+                                       "schema": SCHEMA_V2,
+                                       "file_key": store.key})
+        removed = store.purge_file_entries()
+        assert removed == 3
+        assert store.load_entries() == {}
+        assert store.load_manifest() is not None, "manifest 不动"

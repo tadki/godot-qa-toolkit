@@ -516,15 +516,18 @@ def _script_qualified_new(tail: str, bare: "set[str]",
     except Exception:
         face_map = {}
     qualified = parse_failures_with_scripts(tail)
-    # ''（无脚本上下文）与 '*'（Run Summary 段）同属「脚本归属不可信」，
-    # 不参与脚本限定豁免；整条流没有任何可信脚本头时按本函数契约回退
-    # 裸名差集（SEE-1756 A6 修复：无头腿的基线红不得因 red_map 在场被
-    # 误判为新失败，无头腿的新失败也不得被脚本豁免吞掉）。
-    scripted = [(s, n) for s, n in qualified if s not in ("*", "")]
-    if not scripted:
+    if not qualified:
         return bare - baseline_failures
-    return {n for s, n in scripted
-            if (_face_resolve(s, face_map), n) not in red_map}
+    # D-005（Owner 2026-12-16）：混有脚本头的腿上，无脚本头的失败行按
+    # 名字对基线红判——在基线红里不算新失败，不在仍算新失败（两个方向
+    # 都不丢）。''（无脚本上下文）与 '*'（Run Summary 段）同属「脚本归属
+    # 不可信」，不参与脚本限定豁免。
+    scripted = [(sc, n) for sc, n in qualified if sc not in ("*", "")]
+    headerless = {n for sc, n in qualified if sc in ("*", "")}
+    new_scripted = {n for sc, n in scripted
+                    if (_face_resolve(sc, face_map), n) not in red_map}
+    new_headerless = {n for n in headerless if n not in baseline_failures}
+    return new_scripted | new_headerless
 
 
 def _face_resolve(observed: str, face_map: "dict[str, str]") -> str:

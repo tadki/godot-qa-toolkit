@@ -134,3 +134,30 @@ class TestAddressing:
         mutants, _scopes = _mutants()
         executed, _extra = decide_forced(mutants[:1], {})
         assert len(executed) == 1
+
+
+class TestUncoveredSingleStep:
+    def test_no_mapped_and_not_covered_same_gate_step(self):
+        """M6：映射层的「无映射测试」与覆盖投影的「未覆盖」在判定函数的
+        同一步判——两种 uncovered 触发器都从 coverage 注入回调产出。"""
+        mutants, scopes = _mutants()
+        m0 = mutants[0]
+        reasons = {m0.stable_id: "uncovered:no_mapped_tests"}
+        covered = [m for m in mutants if m is not m0]
+        gate = decide(
+            mutants=mutants, header_hash="H", scopes=scopes,
+            old_manifest=None, entries={}, equivalent=None, mutate_all=False,
+            coverage=lambda remaining: (reasons, covered))
+        assert gate.triggers[m0.stable_id] == "uncovered:no_mapped_tests"
+        assert all(v != "uncovered:not_covered"
+                   for v in gate.triggers.values()), "无双重 uncovered 判定"
+
+    def test_budget_only_inside_gate(self):
+        """M7：预算段只在判定函数里落——budget_untouched / executed 由
+        gate 触发器承载，调用方不再补写。"""
+        mutants, scopes = _mutants()
+        gate = _gate(mutants, scopes, budget=2)
+        assert sum(1 for v in gate.triggers.values()
+                   if v == "budget_untouched") == len(mutants) - 2
+        assert sum(1 for v in gate.triggers.values()
+                   if v == "executed") == 2

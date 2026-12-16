@@ -43,7 +43,7 @@ from tests.unit.lint_rules_see1658_s5_s7 import (
 )
 
 SUPPORT = TESTS_DIR / "support"
-MARKED_COUNT_PIN = 68  # SEE-1726 返修 +4（原 +3 卡尺真机，再 +1 少 retry 位点真机边界）
+MARKED_COUNT_PIN = 69  # SEE-1756 §SPEC-028 真机夹具 +1（基线脏不可跳过面中止）
 
 # S2 白名单：探测/隔离单源只允许在 tests/support 下定义
 _S2_ALLOW_FILES = {"tests/support/real_godot.py"}

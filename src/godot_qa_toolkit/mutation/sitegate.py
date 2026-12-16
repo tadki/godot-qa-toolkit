@@ -41,7 +41,8 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
            equivalent=None, mutate_all=False, addressed=False,
            cert_validator=None, face_digest=None, selection_scripts=None,
            face_complete=False, scene_hash=None,
-           coverage=None, budget=None) -> GateOutcome:
+           coverage=None, budget=None, budget_fn=None,
+           site_faces=None, site_selections=None) -> GateOutcome:
     """单位点固定顺序判定（A7 唯一出处）。
 
     equivalent: {stable_id: {"source": "system"|"project", "entry": ...}}
@@ -63,7 +64,9 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
         sid = m.stable_id
         info = equivalent.get(sid)
         if info is not None:
-            gate.triggers[sid] = f"equivalent({info['source']}:{info['entry']})"
+            entry_id = info.get("entry") or info.get("id") or "?"
+            gate.triggers[sid] = (f"equivalent({info.get('source', 'system')}"
+                                  f":{entry_id})")
             continue
         remaining.append(m)
 
@@ -91,7 +94,8 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
                      cert_validator=cert_validator, addressed=addressed,
                      face_digest=face_digest,
                      selection_scripts=selection_scripts,
-                     face_complete=face_complete, scene_hash=scene_hash)
+                     face_complete=face_complete, scene_hash=scene_hash,
+                     site_faces=site_faces, site_selections=site_selections)
     gate.diff_plan = plan
     gate.reused = dict(plan.reused)
     for sid, trig in plan.triggers.items():
@@ -99,7 +103,8 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
 
     # ---- 5. 执行 / 预算截断 --------------------------------------------
     if budget is not None:
-        executed, untouched = budget_on_retry(plan.executed, budget)
+        apply_budget = budget_fn if budget_fn is not None else budget_on_retry
+        executed, untouched = apply_budget(plan.executed, budget)
         gate.budget_truncated = len(plan.executed) > len(executed)
     else:
         executed, untouched = list(plan.executed), []

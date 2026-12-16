@@ -256,18 +256,6 @@ def mk_guard_not(mk, cond, original: str, mutated: str) -> None:
        cond.meta.line, cond.meta.column, cond.meta.start_pos, cond.meta.end_pos)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def _token_mutants_for(src: str, offs: list[int], node,
                        data: str) -> list[Mutant]:
     """token 系变异点（算术/比较/常量/UOI——直接子 Token 值匹配）。"""

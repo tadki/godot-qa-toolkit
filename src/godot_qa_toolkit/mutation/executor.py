@@ -968,6 +968,8 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
                 ctx["equivalent_ineffective"]
         if ctx.get("site_decisions"):
             r["summary"]["site_decisions"] = ctx["site_decisions"]
+        if ctx.get("registration_stubs"):
+            r["summary"]["registration_stubs"] = ctx["registration_stubs"]
         # manifest 索引层单点写（收尾方唯一写者——并发竞态规避）
         ctx["store2"].write_manifest(
             ctx["header_hash"], ctx["scope_hashes"],

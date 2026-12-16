@@ -59,7 +59,9 @@ def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
               face_digest: "str | None" = None,
               selection_scripts: "list | None" = None,
               face_complete: bool = False,
-              scene_hash: "str | None" = None) -> DiffPlan:
+              scene_hash: "str | None" = None,
+              site_faces: "dict | None" = None,
+              site_selections: "dict | None" = None) -> DiffPlan:
     """D4 矩阵：逐位点判 skip/retry。mutants 须已标 stable_id/scope_id。
 
     cert_validator（SEE-1550 §SPEC-007）：killed 条目的 killed_by 证书校验
@@ -87,7 +89,9 @@ def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
         _classify_site(plan, m, scopes, old_scopes, entries, cert_validator,
                        face_digest=face_digest,
                        selection_scripts=selection_scripts,
-                       face_complete=face_complete)
+                       face_complete=face_complete,
+                       site_faces=site_faces,
+                       site_selections=site_selections)
     return plan
 
 
@@ -104,7 +108,9 @@ def _classify_site(plan: DiffPlan, m, scopes: dict, old_scopes: dict,
                    entries: dict, cert_validator,
                    face_digest: "str | None" = None,
                    selection_scripts: "list | None" = None,
-                   face_complete: bool = False) -> None:
+                   face_complete: bool = False,
+                   site_faces: "dict | None" = None,
+                   site_selections: "dict | None" = None) -> None:
     """单位点判定（判定序：header → scope → 签名 → scope_hash → verdict）。"""
     sid = m.stable_id
     if plan.header_changed:
@@ -141,7 +147,9 @@ def _classify_site(plan: DiffPlan, m, scopes: dict, old_scopes: dict,
     _classify_by_verdict(plan, m, prior, cert_validator,
                          face_digest=face_digest,
                          selection_scripts=selection_scripts,
-                         face_complete=face_complete)
+                         face_complete=face_complete,
+                         site_faces=site_faces,
+                         site_selections=site_selections)
 
 
 def _face_matches(prior: dict, face_digest: "str | None") -> bool:
@@ -173,15 +181,29 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
                          cert_validator,
                          face_digest: "str | None" = None,
                          selection_scripts: "list | None" = None,
-                         face_complete: bool = False) -> None:
+                         face_complete: bool = False,
+                         site_faces: "dict | None" = None,
+                         site_selections: "dict | None" = None) -> None:
     sid = m.stable_id
     verdict = prior.get("verdict")
+    # 契约 5 粒度：该位点的测试面按它真正会跑的测试组算（行级 = 所在行
+    # 的测试组；文件级/全量 = 整个面）。位点级缺省回退到调用方的标量。
+    site_face = (site_faces or {}).get(sid)
+    if site_face is None:
+        site_face = face_digest
+    site_sel = (site_selections or {}).get(sid)
+    if site_sel is None:
+        site_sel = selection_scripts
+        site_face_complete = face_complete
+    else:
+        site_face_complete = False
     # §SPEC-023(f) + SEE-1756 A3：判为「变异体导致不终止」的击杀条目在
     # 测试面摘要一致时进复用集合——下一轮不重跑（重跑只会再卡一次）；面
     # 变了（新增/删除测试脚本、换选面）逐位点重跑，触发器 face_changed。
     if verdict == "killed" and prior.get("killed_by_nontermination") \
+            and prior.get("killed_by") is None \
             and not plan.forced_addressing:
-        if _face_matches(prior, face_digest):
+        if _face_matches(prior, site_face):
             plan.reused[sid] = prior
             plan.triggers[sid] = "reused:nontermination_killed"
             return
@@ -198,13 +220,13 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
                 plan.triggers[sid] = cert_check
                 return
             # SEE-1756 A2：证书有效还不够——每个击杀测试必须在本次选面。
-            sel_check = _killer_selected(prior, selection_scripts,
-                                         face_complete)
+            sel_check = _killer_selected(prior, site_sel,
+                                         site_face_complete)
             if sel_check is not None:
                 plan.executed.append(m)
                 plan.triggers[sid] = sel_check
                 return
-        elif verdict == "suspect" and not _face_matches(prior, face_digest):
+        elif verdict == "suspect" and not _face_matches(prior, site_face):
             # A3：suspect 的沿用依赖测试面（结论与哪次选面有关）——面变
             # 即重跑；invalid_mutant 与测试无关，不比较。
             plan.executed.append(m)

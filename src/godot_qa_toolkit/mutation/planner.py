@@ -153,11 +153,22 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
             estimate["budget_truncated"] = True
             estimate["budget"] = budget
     else:
-        estimate = {"diff_available": False, "retry_estimate": total_sites,
-                    "executed_estimate": min(total_sites, budget)}
-        if budget_truncation_flag(total_sites, budget):
+        # SEE-1756 M8（契约 12）：dry-run 与四条入口同一判定面——无差分
+        # 分支同样过等价账本：等价位点带着判定单列（site_decisions），
+        # 不计入 retry_estimate。
+        gate = gate_decide(
+            mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
+            old_manifest=None, entries={}, equivalent=equivalent,
+            mutate_all=mutate_all, addressed=select_ids is not None,
+            cert_validator=None, coverage=None, budget=None)
+        retry = len(gate.executed)
+        estimate = {"diff_available": False, "retry_estimate": retry,
+                    "executed_estimate": min(retry, budget),
+                    "site_decisions": gate.triggers}
+        if budget_truncation_flag(retry, budget):
             estimate["budget_truncated"] = True
             estimate["budget"] = budget
+            estimate.setdefault("total_sites", total_sites)
     if attention is not None:
         estimate = {**estimate, "attention": attention}
     return _dry_run_result(file_label, mutants, budget, scoped,
@@ -350,6 +361,9 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
         disclosures.setdefault("executed", len(executed_list))
     reused = plan.reused
     disclosures["site_decisions"] = gate.triggers
+    # 契约 13：执行过的位点给出项目条目登记桩（加法键）
+    disclosures["registration_stubs"] = registration_stubs(
+        executed_list, scope_hashes, project_root, path)
     if disclosures.get("coverage_prefilter") not in COVERAGE_PREFILTER_MISS_STATES \
             and reuse_coverage:
         src = disclosures.get("coverage_prefilter")
@@ -408,3 +422,74 @@ def _apply_coverage_prefilter(remaining, path, project_root, tests_glob,
         binary_kind, identity, reuse_coverage, disclosures, map_path)
 
 
+def line_site_faces(project_root: str, path, src: str, mutants: list,
+                    selection_meta: dict):
+    """契约 5 粒度（行级选面）：每位点的测试组。
+
+    返回 (site_faces, site_selections, mapped_by_line)——faces[sid] =
+    store_face_digest(None, 组脚本)（与 worker 分片落盘的组摘要同源）；
+    selections[sid] = 组脚本 res:// 路径（证书选面门按组判）；mapped
+    按折叠行键的组脚本集（覆盖段的映射层判定复用）。非行级运行时映射
+    或映射不可得 → (None, None, None)（回退调用方标量/整面）。"""
+    if (selection_meta or {}).get("source") != "runtime_mapping":
+        return None, None, None
+    mapping_path = ((selection_meta or {}).get("mapping") or {}).get("path")
+    if not mapping_path:
+        return None, None, None
+    from pathlib import Path as _P
+    root = str(_P(str(project_root)).resolve())
+    rel = _P(str(path)).resolve().as_posix()
+    if rel.startswith(root):
+        rel = rel[len(root):].lstrip("/")
+    else:
+        return None, None, None
+    from .map_contract import MapContractError, view as _mc_view
+    try:
+        doc = _mc_view(root).doc
+    except MapContractError:
+        return None, None, None
+    from . import truth_select as _ts
+    from .sitefold import fold_for_file
+    want = {getattr(m, "line", -1) for m in mutants}
+    folded, _unattributed = fold_for_file(root, rel, want, src=src)
+    lookup = {folded.get(ln, ln) for ln in want}
+    by_line = _ts._line_script_sets(doc, rel, lookup)
+    by_name = _ts._test_scripts_by_name(root)
+    mapped: "dict[int, list]" = {}
+    for fl in lookup:
+        names = by_line.get(fl) or set()
+        scripts, _ambiguous = _ts._resolve_script_paths(by_name, names)
+        mapped[fl] = scripts
+    faces: "dict[str, str]" = {}
+    selections: "dict[str, list]" = {}
+    for m in mutants:
+        ln = getattr(m, "line", -1)
+        fl = folded.get(ln, ln)
+        scripts = mapped.get(fl) or []
+        if not scripts:
+            continue  # 无映射测试 → 覆盖段判 uncovered:no_mapped_tests
+        faces[m.stable_id] = store_face_digest(None, scripts)
+        selections[m.stable_id] = scripts
+    return (faces or None), (selections or None), mapped
+
+
+def registration_stubs(mutants: list, scopes: dict, project_root: str,
+                       path) -> "list[dict]":
+    """契约 13：为位点给出可直接粘贴的项目条目登记桩（位点签名 +
+    scope_id + scope_hash；file 为项目内相对路径，与项目账本 match.file
+    同形）。"""
+    from ..timing import project_relative
+    rel = project_relative(project_root, str(path))
+    out = []
+    for m in mutants:
+        out.append({
+            "file": rel, "scope_id": getattr(m, "scope_id", ""),
+            "scope_hash": (scopes or {}).get(getattr(m, "scope_id", "")),
+            "line": getattr(m, "line", None),
+            "column": getattr(m, "column", None),
+            "kind": getattr(m, "kind", None),
+            "operator": getattr(m, "operator", None),
+            "original": getattr(m, "original", None),
+            "mutated": getattr(m, "mutated", None),
+        })
+    return out

@@ -201,3 +201,108 @@ class TestFaceDigestReuse:
         plan = plan_diff("H", SCOPES, {**MANIFEST, "scopes": SCOPES},
                          _mutants(), prior, face_digest="face-9")
         assert plan.triggers[m.stable_id] == "reused:invalid_mutant"
+
+
+def _mutants_on(src, lines):
+    """指定行集上的位点（行级测试组粒度钉用）。"""
+    tagged = build_manifest(src, "x.gd", _collect_mutations(src, "x.gd"))[2]
+    return [m for m in tagged if m.line in set(lines)]
+
+
+class TestPerSiteGranularity:
+    """契约 5 粒度补强：选面门与测试面摘要按「该位点真正会跑的测试组」
+    算，不按文件并集算（2026-12-16 首轮复核补强）。"""
+
+    SRC2 = ("func add(a, b):\n"
+            "\treturn a + b\n"
+            "\n"
+            "func sub(a, b):\n"
+            "\treturn a - b\n")
+
+    def _tagged(self):
+        return build_manifest(self.SRC2, "x.gd",
+                              _collect_mutations(self.SRC2, "x.gd"))[2]
+
+    def _plan(self, site_faces=None, site_selections=None):
+        mutants = self._tagged()
+        add = _mutants()[0]
+        prior = {}
+        for m in mutants:
+            prior[m.stable_id] = _prior(
+                m, killed_by=CERT_KNOWN, killed_by_nontermination=True,
+                face_digest="face-add")
+        return plan_diff("H", {"func:add": "S1", "func:sub": "S2"},
+                         {"header_hash": "H", "scopes": {"func:add": "S1",
+                                                         "func:sub": "S2"},
+                          "scene_hash": "sc"},
+                         mutants, prior, face_digest="face-add",
+                         selection_scripts=UNION_SCRIPTS,
+                         face_complete=False, scene_hash="sc",
+                         site_faces=site_faces, site_selections=site_selections)
+
+
+CERT_KNOWN = [{"test_name": "test_a",
+               "script_path": "res://tests/test_a.gd",
+               "schema": "killer-cert/5", "killer_sha1": "k",
+               "deps_sha1": "d"}]
+UNION_SCRIPTS = ["res://tests/test_a.gd", "res://tests/test_b.gd"]
+
+
+class TestPerSiteSelectionGate:
+    def test_killer_in_union_but_not_in_site_group_reruns(self):
+        mutants = build_manifest(
+            "func add(a, b):\n\treturn a + b\n\nfunc sub(a, b):\n"
+            "\treturn a - b\n", "x.gd",
+            _collect_mutations("func add(a, b):\n\treturn a + b\n\n"
+                               "func sub(a, b):\n\treturn a - b\n",
+                               "x.gd"))[2]
+        prior = {m.stable_id: _prior(
+                m, killed_by=CERT_KNOWN, killed_by_nontermination=True,
+                face_digest="f-add",
+                scope_hash=("S1" if m.scope_id == "func:add" else "S2"))
+                 for m in mutants}
+        site_faces = {m.stable_id: "f-add" for m in mutants}
+        site_selections = {m.stable_id: ["res://tests/test_b.gd"]
+                           if m.scope_id == "func:sub"
+                           else ["res://tests/test_a.gd"] for m in mutants}
+        plan = plan_diff("H", {"func:add": "S1", "func:sub": "S2"},
+                         {"header_hash": "H",
+                          "scopes": {"func:add": "S1", "func:sub": "S2"},
+                          "scene_hash": "sc"},
+                         mutants, prior,
+                         selection_scripts=UNION_SCRIPTS,
+                         face_digest="f-add", scene_hash="sc",
+                         site_faces=site_faces,
+                         site_selections=site_selections)
+        sub_ids = [m.stable_id for m in mutants if m.scope_id == "func:sub"]
+        assert all(plan.triggers[s] == "killer_not_selected" for s in sub_ids)
+        add_ids = [m.stable_id for m in mutants if m.scope_id == "func:add"]
+        assert all(plan.triggers[s] == "reused:killed" for s in add_ids)
+
+    def test_face_change_only_when_site_group_changes(self):
+        mutants = build_manifest(
+            "func add(a, b):\n\treturn a + b\n\nfunc sub(a, b):\n"
+            "\treturn a - b\n", "x.gd",
+            _collect_mutations("func add(a, b):\n\treturn a + b\n\n"
+                               "func sub(a, b):\n\treturn a - b\n",
+                               "x.gd"))[2]
+        prior = {m.stable_id: _prior(m, killed_by_nontermination=True,
+                                     face_digest="face-add",
+                                     scope_hash=("S1" if m.scope_id
+                                                 == "func:add" else "S2"))
+                 for m in mutants}
+        site_faces = {m.stable_id: "face-add"
+                      if m.scope_id == "func:add" else "face-sub"
+                      for m in mutants}
+        plan = plan_diff("H", {"func:add": "S1", "func:sub": "S2"},
+                         {"header_hash": "H",
+                          "scopes": {"func:add": "S1", "func:sub": "S2"},
+                          "scene_hash": "sc"},
+                         mutants, prior, face_digest="face-add",
+                         scene_hash="sc", site_faces=site_faces)
+        add_ids = [m.stable_id for m in mutants if m.scope_id == "func:add"]
+        sub_ids = [m.stable_id for m in mutants if m.scope_id == "func:sub"]
+        assert all(plan.triggers[s] == "reused:nontermination_killed"
+                   for s in add_ids), "别的组加测试不影响本组沿用"
+        assert all(plan.triggers[s] == "face_changed" for s in sub_ids), \
+            "本组摘要变了才重跑"

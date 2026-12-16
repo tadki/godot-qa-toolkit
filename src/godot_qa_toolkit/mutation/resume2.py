@@ -8,7 +8,7 @@
 - ``<file-key>/<stable-id>.json``——per-mutant 条目（verdict + 全签名
   五元组），tmp+os.replace 原子写；同文件多 worker 各写各
   id，天然无跨 worker 竞态（v1 per-seq 同款结论）。
-- file-key = sha1(rel|tests_glob|OPS_VERSION|binary)——**无 budget**（D6：
+- file-key = sha1(rel|OPS_VERSION|binary|identity)（SEE-1756 A1：不含测试面）——**无 budget**（D6：
   budget 是每 run 差分后 retry 面的执行上限，不是 verdict 身份成分；进 key
   会让调预算的用户新建全空 manifest，差分收益归零）、**无 --mutation-warning
   / --timeout-factor**（D6 负面清单 + D5 黑名单条款）。
@@ -209,14 +209,34 @@ class ResumeStoreV2:
             return False
 
     def discard_written(self) -> int:
-        """撤除本轮经本实例写入的条目（run 中止时调用——没有位点判定落库）。
-
-        只删本实例写入过的 id；历史条目与 manifest 索引层不动。返回撤除数。
-        """
+        """撤除本实例写入过的条目 id（含覆盖过旧文件的同 id——旧判定已
+        被本轮改写，保留等于沿用本轮数据）。历史上未触碰的条目与 manifest
+        索引层不动。返回撤除数。"""
         removed = 0
         for sid in sorted(self._written_ids):
             try:
                 self.entry_path(sid).unlink()
+                removed += 1
+            except OSError:
+                continue
+        self._written_ids.clear()
+        return removed
+
+    def purge_file_entries(self) -> int:
+        """撤除该文件账本目录下的**全部**位点条目（run 中止时调用——
+        M11：并行分片中止只撤本分片不够，同文件其它分片本轮判定也要撤；
+        方向安全：只缩小复用，不扩大）。manifest 索引层不动。返回撤除数。
+        """
+        removed = 0
+        try:
+            paths = sorted(self.store_dir.glob("*.json"))
+        except OSError:
+            return 0
+        for p in paths:
+            if p.name == "manifest.json":
+                continue
+            try:
+                p.unlink()
                 removed += 1
             except OSError:
                 continue

@@ -49,8 +49,8 @@ def _proj(tmp_path, ledger=None):
 def _run(root, verdict_table=None):
     _, _, tagged, scopes = build_manifest(SRC, "x.gd",
                                           _collect_mutations(SRC, "x.gd"))
-    result = query_file(str(root), SRC, tagged, scopes=scopes,
-                        verdict_table=verdict_table)
+    result = query_file(str(root), SRC, tagged, file_label="x.gd",
+                        scopes=scopes, verdict_table=verdict_table)
     return tagged, result
 
 
@@ -121,7 +121,7 @@ class TestSchemaFailLoud:
         # schema 不合法 → 具名 fail-loud（零位点执行；串行/父层入口转
         # run_error 中止，见 runner._core_prepare 的捕获）。
         with pytest.raises(EquivalenceLedgerError):
-            load_project_ledger(str(root))
+            load_project_ledger(str(root))  # 全文件校验（schema 全局）
 
 
 class TestEffectiveness:
@@ -187,3 +187,14 @@ class TestGuardTests:
         tagged, result = _run(root, verdict_table=None)
         assert result.matches == {}
         assert result.ineffective[0]["why"] == "guard_test_unverified"
+
+
+def test_other_file_entries_not_reported_here(tmp_path):
+    """契约 13：只评估 match.file 是本文件的条目——别的文件的条目不出现在
+    本文件的报告里（site_not_found 也不出现）。"""
+    e = _entry(match={"file": "other.gd"})
+    root = _proj(tmp_path, e)
+    tagged, result = _run(root)
+    assert result.matches == {}
+    assert result.registered == []
+    assert result.ineffective == [], "别的文件的条目不得进本文件报告"

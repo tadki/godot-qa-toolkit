@@ -138,6 +138,8 @@ class TestDefaultParallelRouting:
             "kill_bail_scripts",
             # SEE-1756 A7：逐位点判定披露（加法键，passthrough）
             "site_decisions",
+            # SEE-1756 契约 13：项目条目登记桩（加法键，passthrough）
+            "registration_stubs",
         }
         collected = len(executor._collect_mutations(GD_PARALLEL_TARGET, target))
         assert summary["file"].endswith("calc.gd")

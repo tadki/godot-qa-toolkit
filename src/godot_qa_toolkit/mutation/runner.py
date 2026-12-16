@@ -406,6 +406,7 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     from . import equivalent as _equiv
     try:
         ledger = _equiv.query_file(project_root, original_src, mutants,
+                                   file_label=str(path),
                                    scopes=scope_hashes)
     except _equiv.EquivalenceLedgerError as e:
         return _run_error_result(
@@ -587,6 +588,7 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
                   tests_glob, binary_kind, resume2_store, mutate_all,
                   header_hash, scope_hashes, attention, identity,
                   selection_meta, select_ids, select_lines, select_mode,
+                  equivalent: "dict | None" = None,
                   timeout_s: int = 600,
                   jobs: int | None = None,
                   clock: "StageClock | None" = None,
@@ -612,7 +614,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
             mutate_all, header_hash, scope_hashes, attention=attention,
             identity=identity, select_ids=select_ids,
             select_lines=select_lines,
-            tests_scripts=(selection_meta or {}).get("tests") or None)
+            tests_scripts=(selection_meta or {}).get("tests") or None,
+            equivalent=equivalent)
     from .testscan import resolve_selection_mode, selection_disclosure
     with clock.stage("route_scan"):
         estimate["summary"].update(selection_disclosure(selection_meta))
@@ -717,6 +720,7 @@ def _core_caliper_and_early(c: dict, project_root: str, path: Path, *,
             project_root, tests_glob, binary_kind, resume2_store, mutate_all,
             c["header_hash"], c["scope_hashes"], c["attention"], identity,
             selection_meta, select_ids, select_lines, select_mode,
+            equivalent=c.get("equivalent"),
             timeout_s=timeout_s, jobs=jobs, clock=clock,
             t0=t0), tests_glob, selection_meta)
         # SEE-1717 §SPEC-022：类型感知过滤计数随 dry-run summary 透出。
@@ -1810,10 +1814,11 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
         return _baseline_skip_unsupported_result(str(path), e.names,
                                                  e.face_kind)
     except BaselineRedUnskipped as e:
-        # SEE-1756 A6：基线脏且红测试未被物理剔除 → 整个 run 具名中止
-        # （先修基线）；本轮已乐观落库的位点判定全部撤除（零判定落库）。
+        # SEE-1756 A6 + R2-M11：基线脏且红测试未被物理剔除 → 整个 run
+        # 具名中止（先修基线）；撤除撤到**文件级**——同文件其它分片本轮
+        # 的判定一并撤除（A1 后分片同键同目录，方向安全：只缩小复用）。
         if store2 is not None:
-            store2.discard_written()
+            store2.purge_file_entries()
         from .reporting import _baseline_dirty_unskipped_result
         return _baseline_dirty_unskipped_result(str(path), e.names)
     except _BaselineLaunchFailure as e:

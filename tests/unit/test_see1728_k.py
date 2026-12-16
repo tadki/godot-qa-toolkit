@@ -147,7 +147,7 @@ class TestK3HungTierAndRecheck:
         tail = ("GQT_DIRECT_SCRIPTS=2/4 bail=false\n"
                 "GQT_HOST_HUNG waited_ms=120000 scripts_run=0/4\n")
         return _sm_classify(m, 0, tail, set(), False, "extends Node\n",
-                            None, ".")
+                            None, "t.gd")
 
     def test_host_hung_is_timeout_tier(self):
         v = self._classify_hung()
@@ -299,7 +299,7 @@ class TestK1NarrowFixG1:
         return (f"GQT_DIRECT_SCRIPTS={run}/{total} bail={bail}\n"
                 f"GQT_GUTTIMING gut_ms={ms}\n")
 
-    def _run_legs(self, monkeypatch, plans, seed_ms=None):
+    def _run_legs(self, monkeypatch, plans, seed_ms=None, tmp_path=None):
         """plans: [(verdict, gut_ms, scripts_run, scripts_total)]——经产品
         冷直驱循环 `_run_cold_legs`（入窗/毒守卫/归档全走产品代码）。
         seed_ms：复位后先入窗的历史样本（毒 run 丢弃的判别用）。"""
@@ -319,8 +319,9 @@ class TestK1NarrowFixG1:
             return _mutant_record(m, verdict, "probe", src="")
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        root = str(tmp_path) if tmp_path is not None else "."
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak",
+            "calc.gd", root, "src", "bak",
             [self._M(i) for i in range(len(plans))],
             self.FACE, set(), False, None, "", "", "", None, None, store, {},
             {"add": "h"}, kill_bail=True, direct_scripts=self.SCRIPTS)
@@ -550,7 +551,7 @@ class TestK3NarrowG2:
         def record_entry(self, entry: dict) -> None:
             self.entries[entry["id"]] = dict(entry)
 
-    def test_same_round_recheck_runs_once_and_takes_recheck(self, monkeypatch):
+    def test_same_round_recheck_runs_once_and_takes_recheck(self, tmp_path, monkeypatch):
         """§SPEC-023(b)：位点首次 timeout 后同轮复核一次、只复核一次；
         复核正常跑完 → 取复核判定（transient，不计卡住次数、不算击杀）。
         替身在单腿层。"""
@@ -570,7 +571,7 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(0)], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(0)], self.FACE, set(),
             False, None, "", "", "", None, None, self._Store(), {},
             {"add": "h"}, kill_bail=False)
         assert len(calls) == 2, f"单腿复核一次：{calls}"
@@ -579,7 +580,7 @@ class TestK3NarrowG2:
         assert not pairs[0][1].get("killed_by_nontermination"), \
             "复核正常跑完 → 取复核结果，不判变异体导致不终止"
 
-    def test_double_hang_kills_instead_of_pinned(self, monkeypatch):
+    def test_double_hang_kills_instead_of_pinned(self, tmp_path, monkeypatch):
         """§SPEC-023(a)（Owner 2026-12-12 裁决，取代旧 K-3 的 timeout_pinned
         档）：同轮两次卡住 → 判击杀（killed_by_nontermination），理由具名
         「变异体导致不终止」；挂起腿同轮复核一次（单腿调用 5 次）。"""
@@ -597,7 +598,7 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(i) for i in range(4)],
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(i) for i in range(4)],
             self.FACE, set(), False, None, "", "", "", None, None,
             self._Store(), {}, {"add": "h"}, kill_bail=False)
         assert len(calls) == 5, f"挂起腿复核一次：{calls}"
@@ -678,7 +679,7 @@ class TestK3NarrowG2:
         assert s2.get("executed") == 0, "不终止击杀位点下一轮直接复用、不重跑"
         assert len(s2.get("reused_nontermination_killed") or []) == 3, s2
 
-    def test_incremental_landing_survives_interruption(self, monkeypatch):
+    def test_incremental_landing_survives_interruption(self, tmp_path, monkeypatch):
         """K-R16：非挂起腿当场落库（中断后不重跑）。替身第二腿执行时，
         断言第一腿的条目已在库里——时序断言走产品循环。"""
         host_wait.reset_history()
@@ -694,13 +695,13 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(0), self._M(1)],
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(0), self._M(1)],
             self.FACE, set(), False, None, "", "", "", None, None, store,
             {}, {"add": "h"}, kill_bail=False)
         assert seen[0][1] == [], "第一腿前库为空"
         assert seen[1][1] != [], "第二腿执行时第一腿已入库（中断安全）"
 
-    def test_no_archive_revert_relabels_progress(self, monkeypatch):
+    def test_no_archive_revert_relabels_progress(self, tmp_path, monkeypatch):
         """§SPEC-023(d)（取代旧 K-R15 归档回退）：大面积卡住（5 挂两次
         +1 正常）不再被归档回退——5 个位点判击杀（变异体导致不终止），
         进度面无改档。SEE-1756 A5：relabel 通道随超时钉死档一并退役。"""
@@ -736,7 +737,7 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(i) for i in range(6)],
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(i) for i in range(6)],
             self.FACE, set(), False, None, "", "", "", None,
             reporter=reporter, store2=self._Store(), prior_entries={},
             scopes={"add": "h"}, kill_bail=False)
@@ -746,7 +747,7 @@ class TestK3NarrowG2:
         assert sum(1 for _m, v in pairs
                    if v.get("killed_by_nontermination")) == 5
 
-    def test_directory_face_single_entry_per_leg(self, monkeypatch):
+    def test_directory_face_single_entry_per_leg(self, tmp_path, monkeypatch):
         """K-R19：目录形态（无脚本清单）同一条腿只入窗一次（双计会让
         P90 失真）——tail 带 marker 时也不得双计。"""
         host_wait.reset_history()
@@ -761,7 +762,7 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(0)], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(0)], self.FACE, set(),
             False, None, "", "", "", None, None, self._Store(), {},
             {"add": "h"}, kill_bail=False, direct_scripts=None)
         key = host_wait.face_key(self.FACE)
@@ -820,7 +821,7 @@ class TestSpec023ColdHangRegistry:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._mutant()], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._mutant()], self.FACE, set(),
             False, None, "", "", "", None, None, self._store(), {},
             {"sc": "h"}, kill_bail=False)
         v = pairs[0][1]
@@ -846,7 +847,7 @@ class TestSpec023ColdHangRegistry:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._mutant()], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._mutant()], self.FACE, set(),
             False, None, "", "", "", None, None, self._store(), {},
             {"sc": "h"}, kill_bail=False)
         rows = hang_registry.rows()

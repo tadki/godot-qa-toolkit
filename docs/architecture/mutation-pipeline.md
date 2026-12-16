@@ -127,25 +127,28 @@ verdict/证书选面门/测试面摘要）→ 执行（预算截断
 `diffengine.budget_on_retry`）**。串行自规划、并发父层、卡尺寻址、
 dry-run 预估都调用它，各自不再单独判。
 
-### 9.1 每个因素对应唯一判定处（§SPEC-010 对照表）
+### 9.1 每个因素对应唯一判定处（§SPEC-010 对照表，返修重交）
 
-| 因素 | 唯一判定处（模块.函数） | 触发器 | 证明用例（nodeid） |
-|---|---|---|---|
-| 不可变异（`# gqt: no-mutate` / 扫描期无位点） | `scopemanifest.filter_no_mutate`（`build_manifest` 内，扫描期） | 位点不生成 | `tests/unit/test_no_mutate_see1420.py::TestNoMutate*` |
-| 等价——系统条目 | `equivalent._match_system`（`query_file` 每文件恰一次） | `equivalent(system:EQ_*)` | `tests/unit/test_see1756_system_entries.py::TestLegacyRules`、`::TestEmptyStringOrder`、`::TestStringNameOrderB8` |
-| 等价——项目条目 | `equivalent._project_effectiveness`（同上入口） | `equivalent(project:*)` | `tests/unit/test_see1756_project_entries.py::TestProjectEntryLifecycle::test_registered_site_is_matched_and_listed` |
-| 无测试覆盖（映射层） | `planning._line_partitions`（行级分组无映射行） | `uncovered:no_mapped_tests` | `tests/unit/test_line_attribution_see1587.py` |
-| 无测试覆盖（覆盖投影） | `coverlink.apply_coverage_prefilter`（串行/父层 gate 经 `sitegate.decide` 注入） | `uncovered:not_covered` | `tests/unit/test_see1564_d2_worker_prefilter.py::test_worker_route_prefilter_hits_cold_coverage` |
-| header 变更 | `diffengine._classify_site`（plan_diff） | `header_changed` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_header_change_runs_whole_file` |
-| 挂载场景内容变更 | `identity.scene_mount_hash` + `diffengine.plan_diff`（scene_hash 对比） | `scene_changed` | `tests/unit/test_see1756_scene_identity.py::TestSceneChangedTrigger::test_scene_change_reruns_all_sites` |
-| scope 变更/新增 | `diffengine._classify_site` | `scope_changed` / `scope_new` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_scope_change_runs_whole_scope` |
-| 位点签名漂移 | `diffengine._classify_site`（全签名五元组） | `signature_drift` | `tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift::test_signature_mismatch_refuses_reuse` |
-| scope hash 漂移 | `diffengine._classify_site` | `scope_hash_drift` | `tests/unit/test_see1728_h_i_certs.py::TestHFunctionLevelHash`（语义面）；`tests/unit/test_see1756_decision_order.py`（顺序面） |
-| killed 证书失效 | `identity.certificate_valid`（经 `diffengine._cert_check`） | `killer_changed` / `cert_missing` | `tests/unit/test_see1550_identity.py::TestKillCertificate::test_cert_dep_change_only_invalidates` |
-| 击杀测试不在本次选面 | `diffengine._killer_selected`（A2，选面脚本解析单源 `planner.selection_scripts_for_gate`） | `killer_not_selected` | `tests/unit/test_see1756_resume_key.py::TestKillerSelectionGate` |
-| 测试面摘要漂移（无证书沿用） | `diffengine._face_matches`（A3，摘要单源 `planner.store_face_digest`） | `face_changed` | `tests/unit/test_see1756_resume_key.py::TestFaceDigestReuse` |
-| 预算截断 | `diffengine.budget_on_retry`（gate 最后一段） | `budget_untouched` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder::test_budget_untouched_is_last_stage` |
-| 执行 | ——（以上全部未命中） | `executed` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder` |
+| 因素 | 唯一判定处（模块.函数与触发器） | 证明用例（nodeid） |
+|---|---|---|
+| 不可变异（扫描期） | `scopemanifest.filter_no_mutate` → 位点不生成 | `tests/unit/test_no_mutate_see1420.py::TestNoMutate*` |
+| 等价——系统条目 | `equivalent._match_system`（`query_file` 每文件恰一次）→ `equivalent(system:EQ_*)` | `tests/unit/test_see1756_system_entries.py::TestLegacyRules` |
+| 等价——项目条目 | `equivalent._project_effectiveness`（同上入口；只评估 match.file 为本文件的条目）→ `equivalent(project:*)` | `tests/unit/test_see1756_project_entries.py::TestProjectEntryLifecycle` |
+| 等价总开关 | `equivalent.resolve_enabled`（off = 全部照常生成/执行，审计通道） | `tests/unit/test_see1756_system_entries.py::TestStableIdsAndSwitch::test_env_switch_gqt_mutation_equivalence` |
+| 无测试覆盖 | `sitegate.decide` 覆盖段（映射层 `truth_select._line_script_sets` 的 no_mapped_tests + 投影 `coverlink.apply_coverage_prefilter` 的 not_covered，经同一 coverage 注入）→ `uncovered:no_mapped_tests` / `uncovered:not_covered` | `tests/unit/test_see1756_decision_order.py::TestUncoveredSingleStep::test_no_mapped_and_not_covered_same_gate_step`、`tests/unit/test_see1564_d2_worker_prefilter.py::test_worker_route_prefilter_hits_cold_coverage` |
+| invalid_mutant 预检 | `ops._split_invalid_mutants` → `invalid_mutant`（不执行，计入但非 killed/survived） | `tests/unit/test_mutation_spec1312.py::TestValidityClassification` |
+| header 变更 | `diffengine._classify_site` → `header_changed` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_header_change_runs_whole_file` |
+| 挂载场景变更 | `identity.scene_mount_hash` + `diffengine.plan_diff`（scene_hash 对比）→ `scene_changed` | `tests/unit/test_see1756_scene_identity.py::TestSceneChangedTrigger` |
+| scope 变更/新增 | `diffengine._classify_site` → `scope_changed` / `scope_new` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_scope_change_runs_whole_scope` |
+| 位点签名漂移 | `diffengine._classify_site`（全签名五元组）→ `signature_drift` | `tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift` |
+| scope hash 漂移 | `diffengine._classify_site` → `scope_hash_drift` | `tests/unit/test_see1728_h_i_certs.py::TestHFunctionLevelHash`（语义面） |
+| killed 证书失效 | `identity.certificate_valid`（`diffengine._cert_check`）→ `killer_changed` / `cert_missing` | `tests/unit/test_see1550_identity.py::TestKillCertificate::test_cert_dep_change_only_invalidates` |
+| 击杀测试不在位点测试组 | `diffengine._killer_selected`（位点组解析单源 `planner.line_site_faces` / `selection_scripts_for_gate`）→ `killer_not_selected` | `tests/unit/test_see1756_resume_key.py::TestPerSiteSelectionGate::test_killer_in_union_but_not_in_site_group_reruns` |
+| 测试面摘要漂移 | `diffengine._face_matches`（位点组摘要 `planner.store_face_digest` + `line_site_faces`）→ `face_changed` | `tests/unit/test_see1756_resume_key.py::TestPerSiteGranularity::test_face_change_only_when_site_group_changes` |
+| 强制寻址（`--mutation`/`--lines` 卡尺） | `planner._plan_selection`（强制通道，绕过差分复用与覆盖过滤）→ `executed` | `tests/unit/test_see1691_caliper_diff_reuse.py::test_mutation_id_still_forces_fresh_execution` |
+| `--mutate-all` | `diffengine._fresh_plan` → `mutate_all`（全位点执行，零复用；等价账本不受影响） | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_mutate_all_executes_everything` |
+| 预算截断 | `diffengine.budget_on_retry`（gate 末段，budget_fn seam）→ `budget_untouched` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder::test_budget_untouched_is_last_stage` |
+| 执行 | ——（以上全部未命中）→ `executed` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder` |
 
 负对照（去掉任一判定处 → 对应场景失效）由 §SPEC-031（Harden）逐行执行；
-本表的每行判定处都是源码里该因素的唯一实现（SEE-1756 收敛后无第二处）。
+本表每行的判定处都是源码里该因素的唯一实现（SEE-1756 收敛后无第二处）。

@@ -88,3 +88,31 @@ def _mutation_baseline_default_cold(monkeypatch):
     专属覆盖（该文件显式改写本默认）。"""
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
     yield
+
+
+# SEE-1756 R2-L17：仓库根 .qa-cache 防线——任何用例把 hang-registry /
+# host-wait 样本写进真仓库根时，用例结束即清场（产物属于临时根）。
+import os as _os
+
+
+@pytest.fixture(autouse=True)
+def _guard_repo_root_qa_cache():
+    yield
+    root = _os.getcwd()
+    cache = _os.path.join(root, ".qa-cache")
+    if not _os.path.isdir(cache):
+        return
+    import shutil as _shutil
+    for name in ("hang-registry.lock", "host-wait-samples.json",
+                 "host-wait-samples.json.lock", "hang-registry.json"):
+        _p = _os.path.join(cache, name)
+        try:
+            _os.unlink(_p)
+        except OSError:
+            pass
+    _sub = _os.path.join(cache, "see1726")
+    if _os.path.isdir(_sub) and not any(_os.scandir(_sub)):
+        try:
+            _shutil.rmtree(_sub)
+        except OSError:
+            pass

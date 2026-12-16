@@ -220,3 +220,23 @@ class TestStableIdsAndSwitch:
             tagged, result = _run()
             assert result.matches, \
                 f"GQT_MUTATION_EQUIV_PRUNE={val} 不得改变行为（B7）"
+
+
+class TestInferredStringType:
+    def test_inferred_string_literal_variants_pruned(self):
+        """L18：`var s := "ab"` 由字符串字面量推断 String——与空串比较的
+        等价变体同样剪。"""
+        src = ('extends RefCounted\n\nfunc f() -> bool:\n'
+               '\tvar s := "ab"\n'
+               '\tif s == "":\n\t\treturn true\n\treturn false\n')
+        tagged, result = _run(src)
+        hits = _ids_by_rule(result, "EQ_EMPTY_STRING_ORDER")
+        assert hits, "推断 String 与空串比较应剪等价变体"
+
+    def test_ctor_inferred_string_variants_pruned(self):
+        """`var s := String()` / 显式 String() 构造推断同样成立。"""
+        src = ('extends RefCounted\n\nfunc f() -> bool:\n'
+               '\tvar s: String = String()\n'
+               '\tif s == "":\n\t\treturn true\n\treturn false\n')
+        tagged, result = _run(src)
+        assert _ids_by_rule(result, "EQ_EMPTY_STRING_ORDER")

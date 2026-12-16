@@ -24,6 +24,7 @@ from tests.support.real_godot import (  # noqa: E402 — S6/S7 单源
     require_real_godot,
 )
 
+from godot_qa_toolkit.mutation import runner as runner_mod  # noqa: E402
 from godot_qa_toolkit.mutation.runner import run_mutation  # noqa: E402
 
 TARGET_SRC = (
@@ -75,9 +76,14 @@ def d28_project(d28_template, tmp_path):
     return d28_template.clone(tmp_path / "proj")
 
 
-def test_dirty_baseline_unsupported_face_aborts_named(d28_project):
+def test_dirty_baseline_unsupported_face_aborts_named(d28_project,
+                                                      monkeypatch):
     """§SPEC-028：基线含红测试而宿主没有剔除 → ok=false、run_error=true、
     failures 里没有位点判定（中止在基线段，零 mutant GUT）。"""
+    # G5（登记全局零差异）：基线段写入进程级 runner._BASELINE_RED_MAP
+    # （per-run 全局，SEE-1610 同款）——快照恢复，避免用例进程残留登记
+    # 全局（隔离门 probe 实证：红基线进程内 run 不恢复即 g5 违规）。
+    monkeypatch.setattr(runner_mod, "_BASELINE_RED_MAP", set())
     target = str(d28_project / "calc_sign.gd")
     # 显式 `--tests` 目录面 + 冷通道（worker_channel=False 显式旗标，最高
     # 优先）= 无逐测试跳过原语：基线红无法物理剔除 → 具名中止。

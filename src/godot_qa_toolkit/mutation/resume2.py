@@ -48,11 +48,16 @@ _LAUNCH_FAILURE_MARKERS = (
 def file_key(project_root: str, file_path: str, tests_glob: str | None,
              binary_kind: str | None = None,
              identity_sha: str | None = None) -> str:
-    """file_key（SEE-1550）：增身份包成分——inject_scheme/godot 版本/wiring/
-    GUT 哈希任一漂移 = 旧 key 永不再命中（A14：旧条目不读不写不删）。"""
+    """file_key（SEE-1756 A1）：**不含测试面**——键只由「生产文件相对路径
+    + OPS_VERSION + 引擎二进制 + 身份包」算出。测试面（新增/删除测试脚本、
+    换选面目录）不再作废账本；位点级沿用由差分逐位点判定承接（证书选面
+    门 + 测试面摘要比较）。tests_glob 形参保留仅为 manifest 披露，不进键。
+
+    SEE-1550：身份包成分——inject_scheme/godot 版本/wiring/GUT 哈希任一
+    漂移 = 旧 key 永不再命中（旧条目不读不写不删）。"""
     kind = binary_kind if binary_kind is not None else binary_kind_tag(None)
     rel = project_relative(project_root, file_path)
-    payload = f"{rel}|{tests_glob or ''}|{OPS_VERSION}|{kind}|{identity_sha or ''}"
+    payload = f"{rel}|{OPS_VERSION}|{kind}|{identity_sha or ''}"
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
 
@@ -61,12 +66,17 @@ class ResumeStoreV2:
 
     def __init__(self, project_root: str, file_path: str,
                  tests_glob: str | None, binary_kind: str | None = None,
-                 now: float | None = None, identity: dict | None = None):
+                 now: float | None = None, identity: dict | None = None,
+                 face_digest: "str | None" = None):
         self.project_root = str(Path(project_root).resolve())
         self.file_path = file_path
         self.tests_glob = tests_glob
         self.binary_kind = binary_kind_tag(binary_kind)
         self.identity = identity
+        # SEE-1756 A3：本文件选面的测试面摘要（host_wait.face_key 同源），
+        # 随条目落盘供下轮差分逐位点比较；None = 选面未知（条目不带摘要，
+        # 下轮保守重跑）。
+        self.face_digest = face_digest
         self.identity_sha = (identity_sha1(identity)
                              if identity is not None else "")
         self.key = file_key(project_root, file_path, tests_glob,
@@ -75,6 +85,9 @@ class ResumeStoreV2:
         self._now = time.time() if now is None else now
         self._warned_write = False
         self._warned_manifest = False
+        # SEE-1756 A6：本轮经本实例写入的条目 id——中止路径据此撤除，
+        # 保证「中止 run 零位点判定落库」，历史条目不受影响。
+        self._written_ids: set[str] = set()
 
     # -- 路径面 ----------------------------------------------------------
 
@@ -182,10 +195,28 @@ class ResumeStoreV2:
                 "recorded_at": self._now,
                 **entry,
             }
-            return self._atomic_write(self.entry_path(entry["id"]), doc)
+            ok = self._atomic_write(self.entry_path(entry["id"]), doc)
+            if ok:
+                self._written_ids.add(entry["id"])
+            return ok
         except (OSError, KeyError) as e:
             self._warn_write_failure(e)
             return False
+
+    def discard_written(self) -> int:
+        """撤除本轮经本实例写入的条目（run 中止时调用——没有位点判定落库）。
+
+        只删本实例写入过的 id；历史条目与 manifest 索引层不动。返回撤除数。
+        """
+        removed = 0
+        for sid in sorted(self._written_ids):
+            try:
+                self.entry_path(sid).unlink()
+                removed += 1
+            except OSError:
+                continue
+        self._written_ids.clear()
+        return removed
 
     def load_entries(self) -> dict[str, dict]:
         """{stable_id: entry}；损坏/毒/信封漂移条目告警一次并按无数据处理。

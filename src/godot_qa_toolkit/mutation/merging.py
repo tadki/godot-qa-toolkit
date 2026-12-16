@@ -40,9 +40,12 @@ def _worker_store(payload: dict, binary_kind, identity):
         return None
     from .resume2 import ResumeStoreV2
 
+    # SEE-1756 A3：分片条目落盘带文件级测试面摘要（父层 payload 携带，
+    # 与父层 manifest 判定同值——组 glob 不参与摘要）。
     return ResumeStoreV2(payload["project_root"], payload["file"],
                          store_glob, binary_kind=binary_kind,
-                         identity=identity)
+                         identity=identity,
+                         face_digest=payload.get("store_face_digest"))
 
 
 def _with_diag_transfer(result: dict) -> dict:

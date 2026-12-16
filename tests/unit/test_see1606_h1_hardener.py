@@ -254,13 +254,19 @@ class TestClassifyScriptQualified:
     脚本限定 red map 精确豁免。"""
 
     def test_wildcard_summary_echo_not_new(self, monkeypatch):
+        """SEE-1756 A6 改钉：wildcard 回声差集 ⊆ 基线红且整面跑完 →
+        具名中止（不再判免跑幸存）。"""
         monkeypatch.setattr(mrunner, "_BASELINE_RED_MAP",
                             {("res://s/a.gd", "test_x")})
         tail = ("res://s/a.gd\n* test_x\n[Failed]\n"
                 "---- Run Summary ----\n- test_x\n  [Failed]: echo\n")
-        rec = reporting._classify_mutant_run(_mutant(), 1, tail,
-                                             {"test_x"}, True)
-        assert rec["verdict"] != "killed", rec
+        try:
+            reporting._classify_mutant_run(_mutant(), 1, tail,
+                                           {"test_x"}, True)
+        except reporting.BaselineRedUnskipped:
+            pass
+        else:
+            raise AssertionError("红测未剔除的整面差集必须具名中止")
 
     def test_same_name_other_script_still_kills(self, monkeypatch):
         monkeypatch.setattr(mrunner, "_BASELINE_RED_MAP",
@@ -609,7 +615,7 @@ class TestPlanChunksFlagChain:
                             lambda *a, **k: ("res://tests/", {}, [], None))
         monkeypatch.setattr(pl, "_plan_diff_phase",
                             lambda *a, **k: ("h", [], {}, None, None, None,
-                                             None))
+                                             None, None))
         monkeypatch.setattr(pl, "_plan_budget_phase",
                             lambda *a, **k: ([], [], [], {"elapsed": 1.0},
                                              [], False))

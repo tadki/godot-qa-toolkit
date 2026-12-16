@@ -550,10 +550,13 @@ class TestLaunchFailureGuard:
             (sel_dir / n).write_text(f'extends "res://tests/{n}"\n', encoding="utf-8")
         return "res://.gqt-attr-select/testsel/"
 
-    def test_dirty_baseline_with_noise_proceeds_not_aborts(
+    def test_dirty_baseline_with_noise_proceeds_not_launch_abort(
             self, tmp_path, monkeypatch):
         """baseline 侧一致性：baseline rc=1（既有失败）+ 告警噪声 + 测试流
-        在场 → 不得中止（diff 分类路径照常，无法区分者落 suspect）。"""
+        在场 → 不得走 godot-launch-failure 中止（噪声不冒充启动失败）。
+        SEE-1756 A6 改钉：失败 ⊆ 基线红且整面执行完且红测未被剔除 →
+        具名 baseline 中止（不再是免跑幸存）；中止原因是 baseline 脏，
+        不是启动失败。"""
         proj, target = self._write_project(tmp_path)
         glob = self._materialize_selection(proj, ["test_a.gd"])
 
@@ -566,11 +569,10 @@ class TestLaunchFailureGuard:
         result = run_mutation(str(target), str(proj), budget=3,
                               tests_glob=glob)
         s = result["summary"]
-        assert s.get("run_error") is not True, "脏 baseline + 告警不得中止"
-        # SEE-1631 §SPEC-027/D7（Leader 复核修正）：失败 ⊆ 基线红且整面
-        # 执行完（Run Summary 在场）→ survived（pre_existing_only）。
-        assert s["survived"] == s["mutants"] > 0
-        assert s["run_errors"] == 0
+        assert s.get("run_error") is True
+        # 中止归因基线脏（launch-failure 守卫未被噪声触发）
+        assert s.get("baseline_dirty") is True
+        assert "godot launch failed" not in str(s.get("error", ""))
 
     def test_dirty_baseline_no_summary_stays_suspect(
             self, tmp_path, monkeypatch):

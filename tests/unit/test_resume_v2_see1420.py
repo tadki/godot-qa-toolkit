@@ -48,16 +48,18 @@ class TestStoreLayout:
         assert store.manifest_path.name == "manifest.json"
         assert store.entry_path("calc.gd#add#1").name.endswith(".json")
 
-    def test_file_key_excludes_budget_and_negative_list(self, tmp_path):
+    def test_file_key_excludes_budget_and_test_face(self, tmp_path):
         """D6：budget 不进 v2 file-key（预算是执行上限不是身份）；D6 负面
-        清单：--mutation-warning / --timeout-factor 无从进入 key 签名。"""
+        清单：--mutation-warning / --timeout-factor 无从进入 key 签名。
+        SEE-1756 A1：tests_glob 也不再进键（测试面变化不作废账本）。"""
         proj, target = _write_project(tmp_path)
         k1 = file_key(str(proj), str(target), "res://tests/", "linux")
         k2 = file_key(str(proj), str(target), "res://tests/", "linux")
         assert k1 == k2
-        # glob / ops / binary 是身份成分
-        assert k1 != file_key(str(proj), str(target), "res://tests/x/", "linux")
+        # binary 是身份成分；glob / 预算无关
         assert k1 != file_key(str(proj), str(target), "res://tests/", "win64")
+        assert k1 == file_key(str(proj), str(target), "res://tests/x/",
+                              "linux")
 
     def test_manifest_roundtrip_and_schema_echo(self, tmp_path):
         proj, target = _write_project(tmp_path)

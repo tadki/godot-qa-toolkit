@@ -75,6 +75,7 @@ from .worker_channel import (RouteDriftError, build_worker_disclosure,
 # （SEE-1550 tidy 迁入）在 reporting.py（<800 行纪律拆分先例）；调用方留在
 # runner，by-value import 经本命名空间解析——既有 monkeypatch seam 零变化。
 from .reporting import (
+    BaselineRedUnskipped,
     _attention_note, _classify_mutant_run, _mutant_record,
     _no_sites_result, _record_invalid_mutants, _require_baseline_snapshot,
     _route_drift_result, _run_error_result,
@@ -598,7 +599,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
             project_root, tests_glob, binary_kind, resume2_store,
             mutate_all, header_hash, scope_hashes, attention=attention,
             identity=identity, select_ids=select_ids,
-            select_lines=select_lines)
+            select_lines=select_lines,
+            tests_scripts=(selection_meta or {}).get("tests") or None)
     from .testscan import resolve_selection_mode, selection_disclosure
     with clock.stage("route_scan"):
         estimate["summary"].update(selection_disclosure(selection_meta))
@@ -726,9 +728,12 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     `file#lines` 行寻址走差分复用（SEE-1691 §SPEC-004）。
     返回 (store2, prior_entries, reused, untouched, disclosures,
     executed_list, results_uncovered)；零执行且零复用 → None（零 GUT）。"""
+    from .planner import store_face_digest
     store2 = resume2_store if resume2_store is not None else ResumeStoreV2(
         project_root, str(path), tests_glob, binary_kind=binary_kind,
-        identity=identity)
+        identity=identity,
+        face_digest=store_face_digest(tests_glob,
+                                      selection_meta.get("tests") or None))
     prior_entries, reused, untouched, disclosures, executed_list, \
         results_uncovered = plan_execution(
             path, project_root, c["mutants"], c["header_hash"],
@@ -1260,10 +1265,11 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         if reporter is not None:
             reporter.record(m, verdict, time.monotonic() - t_mutant)
         # 逐腿落盘（中断安全增量落盘；卡住计数唯一活在卡住登记表，
-        # 条目无 streak——SEE-1756 A5）。
+        # 条目无 streak——SEE-1756 A5；测试面摘要随条目——A3）。
         if store2 is not None:
-            store2.record_entry(make_entry(m, verdict, verdict["verdict"],
-                                           scopes or {}, time.time()))
+            store2.record_entry(make_entry(
+                m, verdict, verdict["verdict"], scopes or {}, time.time(),
+                face_digest=getattr(store2, "face_digest", None)))
         # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
         # （启动失败类 run_error 拒收——verdict 零信息量）。
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
@@ -1785,6 +1791,13 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
         from .reporting import _baseline_skip_unsupported_result
         return _baseline_skip_unsupported_result(str(path), e.names,
                                                  e.face_kind)
+    except BaselineRedUnskipped as e:
+        # SEE-1756 A6：基线脏且红测试未被物理剔除 → 整个 run 具名中止
+        # （先修基线）；本轮已乐观落库的位点判定全部撤除（零判定落库）。
+        if store2 is not None:
+            store2.discard_written()
+        from .reporting import _baseline_dirty_unskipped_result
+        return _baseline_dirty_unskipped_result(str(path), e.names)
     except _BaselineLaunchFailure as e:
         return _run_error_result(
             str(path),

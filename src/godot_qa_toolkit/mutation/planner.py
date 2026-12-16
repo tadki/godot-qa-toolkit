@@ -16,6 +16,7 @@ from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         coverage_prefilter_summary)
 from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
                          untouched_ranges)
+from .host_wait import face_key as _face_key
 from .identity import certificate_valid
 from .reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
@@ -24,6 +25,50 @@ from .resume2 import ResumeStoreV2
 from .stagetiming import StageClock
 
 __all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
+
+
+def store_face_digest(tests_glob: "str | None",
+                      tests_scripts: "list | None") -> "str | None":
+    """SEE-1756 A3：测试面摘要的唯一出处（host_wait.face_key 同源键——
+    显式脚本集优先，否则目录 glob）。选面未知 → None（沿用保守重跑）。"""
+    if tests_glob is None and not tests_scripts:
+        return None
+    return _face_key(tests_glob, tests_scripts)
+
+
+def selection_scripts_for_gate(project_root: str, tests_glob: "str | None",
+                               tests_scripts: "list | None",
+                               ) -> "list | None":
+    """SEE-1756 A2：证书选面门的「本次选面脚本集」解析单源。
+
+    - 全脸审计面（glob None）：返回 None——门按 face_complete 直通；
+    - 运行时映射给了脚本集：原样用（原始 res:// 路径）；
+    - 选择目录 glob：wrapper 名 → 原始脚本路径反查（与 materialize 同源）；
+    - 单脚本 glob：清单即它本身；
+    - 其余（显式目录等 GUT 收集语义不可静态复制的面）：None = 选面未知
+      → 门按不在处理（fail-safe 只偏向重跑，不扩大复用）。"""
+    if tests_glob is None:
+        return None
+    if tests_scripts:
+        return list(tests_scripts)
+    g = str(tests_glob).replace("\\", "/")
+    if g.endswith(".gd"):
+        return [g]
+    from .truth_lines import SELECT_ROOT
+    if f"/{SELECT_ROOT}/" in g:
+        from pathlib import Path as _P
+        root = str(_P(str(project_root)).resolve())
+        sel_fs = _P(root) / g.removeprefix("res://")
+        if sel_fs.is_dir():
+            from . import truth_select as _ts
+            by_name = _ts._test_scripts_by_name(root)
+            out: list = []
+            for w in sorted(sel_fs.glob("*.gd")):
+                paths = by_name.get(w.name)
+                if paths and len(paths) == 1:
+                    out.append(paths[0])
+            return out or None
+    return None
 
 
 def reuse_disclosure_from_plan(plan) -> dict:
@@ -53,7 +98,8 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
                       attention: str | None = None,
                       identity: dict | None = None,
                       select_ids: "list[str] | None" = None,
-                      select_lines: "list[int] | None" = None):
+                      select_lines: "list[int] | None" = None,
+                      tests_scripts: "list | None" = None):
     """SPEC-009 清点模式（零 GUT/零落盘）+ §SPEC-1420-18 差分计数预估
     （manifest 在场时按 D4 矩阵估 retry 面，只读）。
 
@@ -68,10 +114,17 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
         # 返修（Atlas Code Review MEDIUM-2）：dry-run 与实跑共用同一 killer
         # 证书校验口径——证书失效的重跑面必须进 retry_estimate，不得按
         # "零执行"误报（§SPEC-004 dry-run 与实跑一致）。
+        # SEE-1756 A2/A3：dry-run 与实跑同一判定面——选面门与测试面摘要
+        # 用同一参数；选面未知时按保守重跑估（fail-safe 方向，不夸大复用）。
         est_plan = plan_diff(header_hash, scope_hashes, old, mutants,
                              est_store.load_entries(),
                              cert_validator=lambda kb: certificate_valid(
-                                 kb, project_root))
+                                 kb, project_root),
+                             face_digest=store_face_digest(tests_glob,
+                                                           tests_scripts),
+                             selection_scripts=selection_scripts_for_gate(
+                                 project_root, tests_glob, tests_scripts),
+                             face_complete=tests_glob is None)
         retry = len(est_plan.executed)
         estimate = {"diff_available": True, "retry_estimate": retry,
                     "executed_estimate": min(retry, budget)}
@@ -111,7 +164,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
     """
     store2 = resume2_store if resume2_store is not None else ResumeStoreV2(
         project_root, str(path), tests_glob, binary_kind=binary_kind,
-        identity=identity)
+        identity=identity,
+        face_digest=store_face_digest(tests_glob, tests_scripts))
     disclosures: dict = {}
     if attention is not None:
         disclosures["attention"] = attention
@@ -120,7 +174,9 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                                disclosures, header_hash=header_hash,
                                scope_hashes=scope_hashes,
                                mutate_all=mutate_all,
-                               project_root=project_root)
+                               project_root=project_root,
+                               tests_glob=tests_glob,
+                               tests_scripts=tests_scripts)
     if retry_ids is not None:
         return _plan_worker(mutants, retry_ids, disclosures)
     return _plan_serial(store2, path, project_root, mutants, header_hash,
@@ -167,7 +223,8 @@ def selection_preview(mutants, select_ids, select_lines):
 
 def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
                     header_hash=None, scope_hashes=None, mutate_all=False,
-                    project_root=None):
+                    project_root=None, tests_glob=None,
+                    tests_scripts=None):
     """§SPEC-1420-11（D7 卡尺）+ SEE-1691 §SPEC-004：显式寻址 = 公平的
     重跑通道。
 
@@ -177,7 +234,8 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
     SEE-1691：`--lines` / `file#lines` 行寻址在无失效因素时复用 v2 条目
     （`diff_skipped` 披露）——判定面与串行路径同一 `plan_diff`（D4 矩阵
     单源）：header / scope / 完整签名 / killer 证书任一失效即重跑；
-    `--mutate-all` 保留强制全量出口（零复用）。"""
+    `--mutate-all` 保留强制全量出口（零复用）。SEE-1756 A2/A3：复用门
+    同串行（证书选面门 + 测试面摘要比较）。"""
     executed_list, sel_disc = selection_preview(mutants, select_ids,
                                                 select_lines)
     disclosures.update(sel_disc)
@@ -192,7 +250,11 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
     plan = plan_diff(header_hash, scope_hashes, old_manifest, executed_list,
                      prior_entries, mutate_all=mutate_all,
                      cert_validator=lambda kb: certificate_valid(
-                         kb, project_root))
+                         kb, project_root),
+                     face_digest=store_face_digest(tests_glob, tests_scripts),
+                     selection_scripts=selection_scripts_for_gate(
+                         project_root, tests_glob, tests_scripts),
+                     face_complete=tests_glob is None)
     disclosures["diff_skipped"] = sorted(plan.reused)
     disclosures["executed"] = len(plan.executed)
     return (prior_entries, plan.reused, [], disclosures, plan.executed, [])
@@ -222,10 +284,15 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
     prior_entries = store2.load_entries()
     # killed 证书复用门（SEE-1550 §SPEC-007）：killer 改/删/依赖变 → 仅该
     # entry 重跑；证书缺失 → 保守重跑。校验是定向的（只碰 killer 闭包）。
+    # SEE-1756 A2/A3：证书选面门 + 测试面摘要比较用同一 store face。
     plan = plan_diff(header_hash, scope_hashes, old_manifest, mutants,
                      prior_entries, mutate_all=mutate_all,
                      cert_validator=lambda kb: certificate_valid(kb,
-                                                                 project_root))
+                                                                 project_root),
+                     face_digest=store_face_digest(tests_glob, tests_scripts),
+                     selection_scripts=selection_scripts_for_gate(
+                         project_root, tests_glob, tests_scripts),
+                     face_complete=tests_glob is None)
     clock = clock or StageClock()
     with clock.stage("prefilter"):
         uncovered_mutants, retry_pool = _apply_coverage_prefilter(

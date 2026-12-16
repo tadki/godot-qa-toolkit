@@ -141,9 +141,10 @@ class TestVerdictSemanticsUnchanged:
         r = run_mutation(str(target), str(proj), budget=2)
         assert r["summary"].get("run_error") is True
 
-    def test_preexisting_red_only_survived_on_dirty_baseline(self, tmp_path, monkeypatch):
-        """SEE-1631 §SPEC-027/D7（QA 裁决）：脏 baseline ∧ 失败 ⊆ 基线红
-        → survived（pre_existing_only）；非 kill 仍不给 ok。"""
+    def test_preexisting_red_only_aborts_named_on_dirty_baseline(
+            self, tmp_path, monkeypatch):
+        """SEE-1756 A6 改钉：脏 baseline ∧ 失败 ⊆ 基线红 ∧ 整面跑完
+        → 整轮具名中止（ok=false、run_error=true），不再发免跑幸存。"""
         proj, target = _write_project(tmp_path)
         glob = _materialize_selection(proj, ["test_a.gd"])
 
@@ -152,9 +153,11 @@ class TestVerdictSemanticsUnchanged:
                        "Run Summary\n")
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", fake)
+        monkeypatch.setenv("GQT_MUTATION_WORKER", "0")
         r = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
-        assert r["summary"]["survived"] == 2
         assert r["ok"] is False
+        assert r["summary"].get("run_error") is True
+        assert r["summary"].get("baseline_dirty") is True
 
     def test_no_summary_keeps_suspect(self, tmp_path, monkeypatch):
         """反例：无收尾汇总（腿中止）→ suspect（D7 证据门）。"""

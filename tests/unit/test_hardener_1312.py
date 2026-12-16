@@ -303,11 +303,12 @@ class TestH5SuspectGatesOk:
         )
         glob = _materialize_selection(proj, ["test_a.gd"])
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
-        # SEE-1631 §SPEC-027/D7（QA 裁决 + Leader 复核修正）：无跳过原语
-        # 车道失败 ⊆ 基线红且整面执行完（Run Summary 在场）→ survived；
-        # 非 kill 不给 ok=true。
-        assert result["summary"].get("survived", 0) > 0
-        assert result["ok"] is False, "survived still gates ok (not killed)"
+        # SEE-1756 A6 改钉：无跳过原语车道失败 ⊆ 基线红且整面执行完
+        # （Run Summary 在场）→ 整轮具名中止（run_error + baseline_dirty），
+        # 不再发免跑幸存；ok=false 不变。
+        assert result["ok"] is False
+        assert result["summary"].get("run_error") is True
+        assert result["summary"].get("baseline_dirty") is True
 
     def test_no_full_face_evidence_stays_suspect(self, tmp_path, monkeypatch):
         """反例：失败 ⊆ 基线红但无收尾汇总（腿中止）→ 保持 suspect

@@ -28,6 +28,13 @@ GD_TARGET = ("func add(a, b):\n"
              "\treturn a + b\n")
 
 
+def _sel_face(proj):
+    """SEE-1756 A2 改钉：运行面用物化选择目录（killer 可判在选面）。"""
+    from godot_qa_toolkit.mutation.truth_select import materialize_selection
+    return materialize_selection(str(proj),
+                                 ["res://tests/unit/save/test_save.gd"])
+
+
 def _write_project(tmp_path):
     proj = tmp_path / "proj"
     (proj / "addons" / "gut").mkdir(parents=True, exist_ok=True)
@@ -137,7 +144,7 @@ def test_parallel_diff_with_reuse_builds_report(tmp_path, monkeypatch,
                                          "elapsed": 5.0})
 
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
 
     r = result["results"][0]
     s = r["summary"]
@@ -162,7 +169,7 @@ def test_parallel_first_run_has_no_diff_disclosures(tmp_path, monkeypatch,
                                          "elapsed": 5.0})
 
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
 
     s = result["results"][0]["summary"]
     assert "diff_skipped" not in s
@@ -294,7 +301,7 @@ def test_zero_executed_reuses_precomputed_baseline(tmp_path, monkeypatch):
                                          "elapsed": 5.0})
 
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
 
     r = result["results"][0]
     assert r["ok"] is True

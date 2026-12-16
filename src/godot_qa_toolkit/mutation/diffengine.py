@@ -53,13 +53,23 @@ def signature_matches(entry: dict, mutant) -> bool:
 
 def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
               mutants: list, entries: dict, mutate_all: bool = False,
-              cert_validator=None, addressed: bool = False) -> DiffPlan:
+              cert_validator=None, addressed: bool = False,
+              face_digest: "str | None" = None,
+              selection_scripts: "list | None" = None,
+              face_complete: bool = False) -> DiffPlan:
     """D4 矩阵：逐位点判 skip/retry。mutants 须已标 stable_id/scope_id。
 
     cert_validator（SEE-1550 §SPEC-007）：killed 条目的 killed_by 证书校验
     回调（None = 跳过校验直接复用——无身份上下文的既有调用面）。killer 改/
     删/依赖变 → 仅该 entry 重跑；证书缺失 → 保守重跑（fail-safe 只偏向
     重跑）；新增测试不影响旧 killed（证书只看 killer 自身，非整树指纹）。
+
+    SEE-1756 A2：证书里的每个击杀测试还必须在本次选面里
+    （selection_scripts = 本次选中的测试脚本 res:// 路径集；face_complete
+    = 全脸审计面，击杀测试必在），否则重跑，触发器 killer_not_selected。
+    SEE-1756 A3：没有证书的沿用（两次卡住的击杀、suspect）逐位点比较
+    记录里存的测试面摘要（face_digest），不同则重跑，触发器 face_changed；
+    invalid_mutant 与测试无关，不比较。
     """
     if mutate_all or old_manifest is None:
         return _fresh_plan(mutants, mutate_all)
@@ -68,7 +78,10 @@ def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,
     plan.header_changed = old_manifest.get("header_hash") != header_hash
     old_scopes = old_manifest.get("scopes") or {}
     for m in mutants:
-        _classify_site(plan, m, scopes, old_scopes, entries, cert_validator)
+        _classify_site(plan, m, scopes, old_scopes, entries, cert_validator,
+                       face_digest=face_digest,
+                       selection_scripts=selection_scripts,
+                       face_complete=face_complete)
     return plan
 
 
@@ -82,7 +95,10 @@ def _fresh_plan(mutants: list, mutate_all: bool) -> DiffPlan:
 
 
 def _classify_site(plan: DiffPlan, m, scopes: dict, old_scopes: dict,
-                   entries: dict, cert_validator) -> None:
+                   entries: dict, cert_validator,
+                   face_digest: "str | None" = None,
+                   selection_scripts: "list | None" = None,
+                   face_complete: bool = False) -> None:
     """单位点判定（判定序：header → scope → 签名 → scope_hash → verdict）。"""
     sid = m.stable_id
     if plan.header_changed:
@@ -112,33 +128,78 @@ def _classify_site(plan: DiffPlan, m, scopes: dict, old_scopes: dict,
         plan.executed.append(m)
         plan.triggers[sid] = "scope_hash_drift"
         return
-    _classify_by_verdict(plan, m, prior, cert_validator)
+    _classify_by_verdict(plan, m, prior, cert_validator,
+                         face_digest=face_digest,
+                         selection_scripts=selection_scripts,
+                         face_complete=face_complete)
+
+
+def _face_matches(prior: dict, face_digest: "str | None") -> bool:
+    """A3：记录里存的测试面摘要与本次摘要一致才可沿用（任一侧未知 =
+    不能证明相同 = 保守重跑）。"""
+    stored = prior.get("face_digest")
+    return bool(stored) and bool(face_digest) and stored == face_digest
+
+
+def _killer_selected(prior: dict, selection_scripts: "list | None",
+                     face_complete: bool) -> "str | None":
+    """A2 证书选面门：None = 击杀测试都在本次选面（可复用）；字符串 =
+    重跑触发器。全脸审计面（face_complete）直接通过；选面未知也按不在
+    处理（fail-safe 只偏向重跑，不扩大复用）。"""
+    if face_complete:
+        return None
+    if selection_scripts is None:
+        return "killer_not_selected"
+    known = {str(s) for s in selection_scripts}
+    for k in prior.get("killed_by") or []:
+        if not isinstance(k, dict):
+            continue
+        if k.get("script_path") not in known:
+            return "killer_not_selected"
+    return None
 
 
 def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
-                         cert_validator) -> None:
+                         cert_validator,
+                         face_digest: "str | None" = None,
+                         selection_scripts: "list | None" = None,
+                         face_complete: bool = False) -> None:
     sid = m.stable_id
     verdict = prior.get("verdict")
-    # §SPEC-023(f)：判为「变异体导致不终止」的击杀条目直接进复用集合——
-    # 下一轮不重跑（重跑只会再卡一次、白付等待；该位点的重跑无增益）。
-    # 无证书不再阻复用（它没有断言击杀证书可言）；选面/被测范围变化的
-    # 漂移在上面的 scope/signature 门已先行重跑。
+    # §SPEC-023(f) + SEE-1756 A3：判为「变异体导致不终止」的击杀条目在
+    # 测试面摘要一致时进复用集合——下一轮不重跑（重跑只会再卡一次）；面
+    # 变了（新增/删除测试脚本、换选面）逐位点重跑，触发器 face_changed。
     if verdict == "killed" and prior.get("killed_by_nontermination") \
             and not plan.forced_addressing:
-        plan.reused[sid] = prior
-        plan.triggers[sid] = "reused:nontermination_killed"
+        if _face_matches(prior, face_digest):
+            plan.reused[sid] = prior
+            plan.triggers[sid] = "reused:nontermination_killed"
+            return
+        plan.executed.append(m)
+        plan.triggers[sid] = "face_changed"
         return
-    # §SPEC-027/D7（R4）：无跳过原语车道升级的 survived（失败 ⊆ 基线红，
-    # pre_existing_only 标记）与旧 suspect 同信息量——差分复用（重跑无
-    # 增益）；普通 survived 仍重跑（RETRY 语义不变）。
-    if verdict in SKIP_VERDICTS or (verdict == "survived"
-                                    and prior.get("pre_existing_only")):
+    # §SPEC-027/D7：基线红未剔除的降级车道已随 SEE-1756 A6 删除（该状态
+    # 现在具名中止整轮，不再产出位点判定）——幸存永远重跑（红线不变）。
+    if verdict in SKIP_VERDICTS:
         if verdict == "killed":
             cert_check = _cert_check(prior, cert_validator)
             if cert_check is not None:
                 plan.executed.append(m)
                 plan.triggers[sid] = cert_check
                 return
+            # SEE-1756 A2：证书有效还不够——每个击杀测试必须在本次选面。
+            sel_check = _killer_selected(prior, selection_scripts,
+                                         face_complete)
+            if sel_check is not None:
+                plan.executed.append(m)
+                plan.triggers[sid] = sel_check
+                return
+        elif verdict == "suspect" and not _face_matches(prior, face_digest):
+            # A3：suspect 的沿用依赖测试面（结论与哪次选面有关）——面变
+            # 即重跑；invalid_mutant 与测试无关，不比较。
+            plan.executed.append(m)
+            plan.triggers[sid] = "face_changed"
+            return
         plan.reused[sid] = prior
         plan.triggers[sid] = f"reused:{verdict}"
         return
@@ -195,9 +256,11 @@ def untouched_ranges(untouched: list) -> list[list[int]]:
 
 
 def make_entry(m, record: dict, verdict: str,
-               scopes: dict, now: float) -> dict:
-    """v2 per-mutant 条目（全签名五元组 + scope 锚 + killed 证书）。
-    SEE-1756 A5：streak 字段退役——卡住计数唯一活在卡住登记表。"""
+               scopes: dict, now: float,
+               face_digest: "str | None" = None) -> dict:
+    """v2 per-mutant 条目（全签名五元组 + scope 锚 + killed 证书 + 测试面
+    摘要）。SEE-1756 A5：streak 字段退役——卡住计数唯一活在卡住登记表；
+    A3：face_digest 是无证书沿用（不终止击杀 / suspect）的逐位点比较键。"""
     entry = {
         "id": m.stable_id,
         "scope_id": m.scope_id,
@@ -211,6 +274,8 @@ def make_entry(m, record: dict, verdict: str,
         "reason": record.get("reason", ""),
         "executed_at": now,
     }
+    if face_digest:
+        entry["face_digest"] = face_digest
     if record.get("killed_by") is not None:
         entry["killed_by"] = record["killed_by"]
     # §SPEC-023(f)：判为「变异体导致不终止」的击杀来源随条目存取——复用
@@ -220,8 +285,4 @@ def make_entry(m, record: dict, verdict: str,
     # SEE-1610 D2：test_face 随条目落盘（killed 场景机器面）。
     if record.get("test_face") is not None:
         entry["test_face"] = record["test_face"]
-    # §SPEC-027/D7（R4）：无跳过原语车道升级 survived 的复用标记
-    # （失败 ⊆ 基线红——与旧 suspect 同信息量，差分按 SKIP 语义复用）。
-    if record.get("pre_existing_only"):
-        entry["pre_existing_only"] = True
     return entry

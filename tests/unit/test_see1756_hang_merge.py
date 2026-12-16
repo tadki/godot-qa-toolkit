@@ -48,8 +48,10 @@ def _plan(prior_verdict: str, **extra):
     prior = {m.stable_id: {
         "verdict": prior_verdict, "reason": "r", "scope_hash": "S1",
         "line": m.line, "column": m.column, "kind": m.kind,
-        "original": m.original, "mutated": m.mutated, **extra}}
-    return plan_diff("H", {"func:add": "S1"}, MANIFEST, _mutants(), prior)
+        "original": m.original, "mutated": m.mutated,
+        "face_digest": "face-1", **extra}}
+    return plan_diff("H", {"func:add": "S1"}, MANIFEST, _mutants(), prior,
+                     face_digest="face-1", face_complete=True)
 
 
 class TestLegacyVocabularyRetired:

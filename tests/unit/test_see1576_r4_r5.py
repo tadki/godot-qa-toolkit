@@ -34,6 +34,19 @@ GD_TARGET = ("func add(a, b):\n"
              "\treturn a + b\n")
 
 
+def _sel_face(proj):
+    """SEE-1756 A2 改钉：运行面用物化选择目录（killer 可判在选面）。"""
+    from godot_qa_toolkit.mutation.truth_select import materialize_selection
+    return materialize_selection(str(proj),
+                                 ["res://tests/unit/save/test_save.gd"])
+
+
+def _face_of_run(proj):
+    """运行面的测试面摘要（与 planner.store_face_digest 同源同值）。"""
+    from godot_qa_toolkit.mutation.host_wait import face_key
+    return face_key(_sel_face(proj), None)
+
+
 def _write_project(tmp_path):
     proj = tmp_path / "proj"
     (proj / "addons" / "gut").mkdir(parents=True, exist_ok=True)
@@ -112,6 +125,8 @@ def _seed_prior(proj, target, verdict, index=0):
         "original": m0.original, "mutated": m0.mutated,
         "scope_hash": scope_hashes[m0.scope_id],
         "timeout_streak": 0,
+        # SEE-1756 A3：suspect/无证书沿用按测试面摘要比较——与运行面同源
+        "face_digest": _face_of_run(proj),
     }
     if verdict == "killed":
         entry["killed_by"] = _real_cert(proj)
@@ -133,7 +148,7 @@ def _run_parallel(proj, target, monkeypatch, budget=10):
                         lambda *a, **k: {"rc": 0, "tail": "pass",
                                          "elapsed": 5.0})
     return run_mutation_files([target], proj, budget=budget, timeout_s=60,
-                              tests_glob="res://tests/unit/save/", jobs=4)
+                              tests_glob=_sel_face(proj), jobs=4)
 
 
 # ---------------------------------------------------------------- R-4 pins
@@ -187,7 +202,7 @@ def test_r5_mutation_relative_target_anchored_to_project_root(
                         lambda *a, **k: {"rc": 0, "tail": "pass",
                                          "elapsed": 5.0})
     result = run_mutation_files(["calc.gd"], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
     assert result["results"][0]["summary"]["file"].endswith("calc.gd")
 
 

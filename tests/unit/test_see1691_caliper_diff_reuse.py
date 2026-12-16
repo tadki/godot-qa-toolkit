@@ -78,7 +78,8 @@ def _plan(store2, mutants, scopes, *, select_lines=None, select_ids=None,
         planner.plan_execution(
             Path("calc.gd"), project_root, mutants, header_hash, scopes, 50,
             "res://tests/", "linux", store2, mutate_all, None,
-            select_ids, select_lines, True, None, None, SRC)
+            select_ids, select_lines, True, None, None, SRC,
+            tests_scripts=["res://tests/t.gd"])
     return prior, reused, disc, executed
 
 
@@ -309,7 +310,8 @@ def test_dry_run_estimate_matches_real_run_on_cert_states(
     dry = planner.dry_run_estimate(
         "calc.gd", [m for m in mutants if m.line == 4], 50, True,
         len([m for m in mutants if m.line == 4]), "/p", "res://tests/",
-        "linux", store, False, "H", scopes)
+        "linux", store, False, "H", scopes,
+        tests_scripts=["res://tests/t.gd"])
     dry_retry = dry["summary"]["retry_estimate"]
     _prior, reused, disc, executed = _plan(
         store, mutants, scopes, select_lines=[4])
@@ -376,7 +378,8 @@ def test_dry_run_matches_real_run_on_addressing_face(
     dry = planner.dry_run_estimate(
         "calc.gd", selected, 50, True, len(selected), "/p",
         "res://tests/", "linux", store, False, "H", scopes,
-        select_ids=select_ids, select_lines=select_lines)
+        select_ids=select_ids, select_lines=select_lines,
+        tests_scripts=["res://tests/t.gd"])
     dry_retry = dry["summary"]["retry_estimate"]
     _prior, reused, disc, executed = _plan(store, mutants, scopes,
                                            select_ids=select_ids,
@@ -449,18 +452,19 @@ def test_mutation_dry_run_cli_estimates_forced_rerun(tmp_path, monkeypatch):
 
     # 段二：同参数重建 store 播种（header/scope 与 runner 现算同源）
     seed_store = ResumeStoreV2(*recorded["args"], **recorded["kwargs"])
-    # SEE-1728 H 改钉：函数级证书（t1 在 t.gd 里真实存在）
+    # SEE-1728 H 改钉：函数级证书（t1 在选面内的 test_a.gd 里真实存在——
+    # SEE-1756 A2：killer 必须在本次选面，证书指向选面脚本）
     from godot_qa_toolkit.mutation.identity import (CERT_SCHEMA,
                                                     killer_body_sha1)
     cert = [{"test_name": "t1",
-             "script_path": "res://tests/t.gd",
+             "script_path": "res://tests/unit/test_a.gd",
              "schema": CERT_SCHEMA,
              "killer_sha1": killer_body_sha1(
-                 str(proj), "res://tests/t.gd", "t1"),
+                 str(proj), "res://tests/unit/test_a.gd", "t1"),
              "deps_sha1": __import__(
                  "godot_qa_toolkit.mutation.identity",
                  fromlist=["deps_closure_sha1"]).deps_closure_sha1(
-                 str(proj), "res://tests/t.gd")}]
+                 str(proj), "res://tests/unit/test_a.gd")}]
     assert seed_store.write_manifest(header_hash, scopes, "src-sha",
                                      _res_rel(proj, target))
     assert seed_store.record_entry(_entry(mutants, scopes, sid, "killed",

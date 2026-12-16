@@ -54,16 +54,15 @@ def test_injected_store_shares_key_with_parent_store(tmp_path):
 
 
 def test_store_key_tracks_selection_face_change(tmp_path):
-    """组面/选测集合变化 → 文件级 glob 变化 → store key 变化：旧 verdict
-    按构造不可复用（新 store 为空 = 全量重跑，保守方向）。"""
+    """SEE-1756 A1 改钉：选测集合变化不再换 store key（键不含测试面）—
+    组面/选面变化的沿用判定下沉到逐位点（证书选面门 + 测试面摘要比较），
+    账本目录稳定（补测试不再整面重跑）。"""
     from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
 
     s1 = ResumeStoreV2(str(tmp_path), "calc.gd", "res://.gqt-attr-select/aaa/")
     s2 = ResumeStoreV2(str(tmp_path), "calc.gd", "res://.gqt-attr-select/ccc/")
-    assert s1.key != s2.key
-    assert s1.store_dir != s2.store_dir
-    assert s1.load_entries() == {}
-    assert s2.load_entries() == {}
+    assert s1.key == s2.key
+    assert s1.store_dir == s2.store_dir
 
 
 def test_merge_results_sums_killed_cert_omitted_and_resumed():

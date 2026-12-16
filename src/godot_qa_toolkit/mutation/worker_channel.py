@@ -712,14 +712,15 @@ def _wb_parity_inject(slot, target_rel, original_src, target_res):
 
 def _wb_record_factory(reporter, store2, prior_entries, scopes):
     """记录回调：reporter 进度 + v2 条目增量落盘（SEE-1756 A5：无 streak
-    ——卡住计数唯一活在卡住登记表）。"""
+    ——卡住计数唯一活在卡住登记表；A3：测试面摘要随条目落盘）。"""
     def _record(m, verdict, elapsed_s=0.0):
         if reporter is not None:
             reporter.record(m, verdict, elapsed_s)
         if store2 is not None:
             from .diffengine import make_entry
-            store2.record_entry(make_entry(m, verdict, verdict["verdict"],
-                                           scopes or {}, time.time()))
+            store2.record_entry(make_entry(
+                m, verdict, verdict["verdict"], scopes or {}, time.time(),
+                face_digest=getattr(store2, "face_digest", None)))
     return _record
 
 
@@ -742,7 +743,7 @@ def execute_worker_branch(path, project_root, original_src, mutants,
     runner 域符号在函数体内延迟 import（baseline.py 先例）——避免
     runner ↔ worker_channel 的模块级循环依赖。
     """
-    from .reporting import classify_worker_leg
+    from .reporting import BaselineRedUnskipped, classify_worker_leg
 
     route = route_target(project_root, target_res)
     if expected_scheme == WORKER_SCHEME and route.channel != CHANNEL_WORKER:
@@ -752,31 +753,41 @@ def execute_worker_branch(path, project_root, original_src, mutants,
     # （`_cold_direct_of` 单源），冷跑回调直接复用这个结果。
     cold_direct = _cold_direct_of(tests_scripts, kill_bail,
                                   baseline_failures)
-    return run_worker_legs(
-        mutants, slot, target_rel, target_res, route.closure, kind,
-        tests_glob,
-        inject_fn=lambda m: _wb_inject(m, slot, target_rel, original_src,
-                                       target_res),
-        cold_runner=lambda m, seq: _wb_cold(
-            m, seq, path=path, project_root=project_root,
-            original_src=original_src, tests_glob=tests_glob,
-            baseline_failures=baseline_failures, baseline_dirty=baseline_dirty,
-            slot=slot, auto_name=auto_name, ownership_fn=ownership_fn,
-            target_rel=target_rel, target_res=target_res,
-            direct_scripts=cold_direct,
-            red_pairs=red_pairs,
-            scope_hash=(scopes or {}).get(getattr(m, "scope_id", ""))),
-        record_fn=_wb_record_factory(reporter, store2, prior_entries, scopes),
-        classify_fn=lambda m, leg: classify_worker_leg(
-            m, leg, baseline_failures, baseline_dirty, ownership_fn,
-            project_root, original_src,
-            baseline_red_map=baseline_red_map),
-        leg_timeout_s=max(60, int(_adaptive_timeout_ref() or 60)),
-        allow_tests=allow_tests,
-        baseline_failures=set(baseline_failures or ()),
-        parity_inject_fn=lambda: _wb_parity_inject(slot, target_rel,
-                                                   original_src, target_res),
-        timings_out=timings_out,
-        kill_bail=kill_bail, tests_scripts=tests_scripts,
-        red_pairs=red_pairs, baseline_red_map=baseline_red_map,
-        scopes=scopes)
+    try:
+        return run_worker_legs(
+            mutants, slot, target_rel, target_res, route.closure, kind,
+            tests_glob,
+            inject_fn=lambda m: _wb_inject(m, slot, target_rel, original_src,
+                                           target_res),
+            cold_runner=lambda m, seq: _wb_cold(
+                m, seq, path=path, project_root=project_root,
+                original_src=original_src, tests_glob=tests_glob,
+                baseline_failures=baseline_failures,
+                baseline_dirty=baseline_dirty,
+                slot=slot, auto_name=auto_name, ownership_fn=ownership_fn,
+                target_rel=target_rel, target_res=target_res,
+                direct_scripts=cold_direct,
+                red_pairs=red_pairs,
+                scope_hash=(scopes or {}).get(getattr(m, "scope_id", ""))),
+            record_fn=_wb_record_factory(reporter, store2, prior_entries,
+                                         scopes),
+            classify_fn=lambda m, leg: classify_worker_leg(
+                m, leg, baseline_failures, baseline_dirty, ownership_fn,
+                project_root, original_src,
+                baseline_red_map=baseline_red_map),
+            leg_timeout_s=max(60, int(_adaptive_timeout_ref() or 60)),
+            allow_tests=allow_tests,
+            baseline_failures=set(baseline_failures or ()),
+            parity_inject_fn=lambda: _wb_parity_inject(slot, target_rel,
+                                                       original_src,
+                                                       target_res),
+            timings_out=timings_out,
+            kill_bail=kill_bail, tests_scripts=tests_scripts,
+            red_pairs=red_pairs, baseline_red_map=baseline_red_map,
+            scopes=scopes)
+    except BaselineRedUnskipped:
+        # SEE-1756 A6：中止路径同样撤除本轮分片已乐观落库的判定
+        # （零位点判定落库），随后上抛由 chunk 侧转 run_error。
+        if store2 is not None:
+            store2.discard_written()
+        raise

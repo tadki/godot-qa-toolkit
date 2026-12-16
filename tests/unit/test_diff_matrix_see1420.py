@@ -39,12 +39,12 @@ def _first(mutants):
 
 class TestDiffMatrix:
     def _plan(self, *, old=MANIFEST, scopes=None, header="H", prior=None,
-              mutate_all=False):
+              mutate_all=False, face_complete=True):
         mutants = _mutants()
         return plan_diff(header, scopes or {"func:add": "S1"}, old, mutants,
                          prior if prior is not None else
                          {_first(mutants).stable_id: dict(PRIOR)},
-                         mutate_all=mutate_all)
+                         mutate_all=mutate_all, face_complete=face_complete)
 
     def test_unchanged_killed_skips(self):
         plan = self._plan()

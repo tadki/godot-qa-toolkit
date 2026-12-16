@@ -317,7 +317,8 @@ class TestCertReuseDiff:
         plan = plan_diff("H", scope_map,
                          {"header_hash": "H", "scopes": scope_map},
                          mutants, prior,
-                         cert_validator=lambda kb, root=None: kb is good)
+                         cert_validator=lambda kb, root=None: kb is good,
+                         face_complete=True)  # A2 选面门单独钉，见 see1756_resume_key
         assert plan.triggers[mutants[0].stable_id] == "killer_changed"
         assert plan.triggers[mutants[-1].stable_id] == "reused:killed"
 
@@ -338,7 +339,8 @@ class TestCertReuseDiff:
             return kb is cert
         plan = plan_diff("H", {"func:add": "S"}, {"header_hash": "H",
                                                   "scopes": {"func:add": "S"}},
-                         mutants, prior, cert_validator=validator)
+                         mutants, prior, cert_validator=validator,
+                         face_complete=True)
         assert plan.triggers[sid] == "reused:killed"
         assert seen["called"] == 1
 

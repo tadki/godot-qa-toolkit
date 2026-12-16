@@ -516,11 +516,15 @@ def _script_qualified_new(tail: str, bare: "set[str]",
     except Exception:
         face_map = {}
     qualified = parse_failures_with_scripts(tail)
-    if qualified:
-        return {n for s, n in qualified
-                if s != "*" and (_face_resolve(s, face_map), n)
-                not in red_map}
-    return bare - baseline_failures
+    # ''（无脚本上下文）与 '*'（Run Summary 段）同属「脚本归属不可信」，
+    # 不参与脚本限定豁免；整条流没有任何可信脚本头时按本函数契约回退
+    # 裸名差集（SEE-1756 A6 修复：无头腿的基线红不得因 red_map 在场被
+    # 误判为新失败，无头腿的新失败也不得被脚本豁免吞掉）。
+    scripted = [(s, n) for s, n in qualified if s not in ("*", "")]
+    if not scripted:
+        return bare - baseline_failures
+    return {n for s, n in scripted
+            if (_face_resolve(s, face_map), n) not in red_map}
 
 
 def _face_resolve(observed: str, face_map: "dict[str, str]") -> str:
@@ -529,6 +533,49 @@ def _face_resolve(observed: str, face_map: "dict[str, str]") -> str:
     if not face_map:
         return observed
     return face_map.get(_P(observed).name, observed)
+
+
+class BaselineRedUnskipped(Exception):
+    """SEE-1756 A6：基线脏且红测试未被物理剔除（跳过原语缺失或 removed==0）
+    而差集只有基线红——不再发「免跑幸存」，整个 run 具名中止，先修基线。"""
+
+    def __init__(self, names: list[str]):
+        self.names = sorted(names)
+        super().__init__(
+            f"baseline has {len(self.names)} failing test(s) and they were "
+            f"NOT physically skipped on this leg (no skip primitive or "
+            f"removed=0): {self.names[:3]} — fix the baseline first")
+
+
+def _baseline_dirty_unskipped_result(file: str, names: list[str]) -> dict:
+    """SEE-1756 A6：基线不干净且红测试未被剔除 → 整个 run 具名中止契约。
+
+    ok=false、summary.run_error=true、failures 只带中止原因（零位点判定）、
+    提示先修基线。"""
+    failures = sorted(names)
+    return {
+        "tool": "mutation",
+        "ok": False,
+        "summary": {
+            "file": file,
+            "run_error": True,
+            "baseline_dirty": True,
+            "baseline_failures": len(failures),
+            "baseline_failure_names": failures,
+            "error": (f"baseline has {len(failures)} failing test(s) and "
+                      "they were not physically skipped on this run — "
+                      "mutation data untrustworthy, fix the baseline first"),
+            "suggested_action": ("make the baseline green or rerun with a "
+                                 "face that physically skips baseline red "
+                                 "tests (default line/fn selection, "
+                                 "--mutation/--lines caliper)"),
+        },
+        "failures": [{
+            "reason": ("run aborted: baseline red tests were not physically "
+                       f"skipped while failures ⊆ baseline reds: "
+                       f"{failures[:3]} — fix the baseline first"),
+        }],
+    }
 
 
 def _classify_mutant_run(m: Mutant, rc: int, tail: str,
@@ -570,21 +617,15 @@ def _classify_mutant_run(m: Mutant, rc: int, tail: str,
                 f"baseline_skip applied (physically skipped {removed} red "
                 f"test(s)) with empty diff after {m.kind} "
                 f"{m.original}→{m.mutated} — real survival", src=None)
-        # SEE-1631 §SPEC-027/D7（Leader 复核修正）：无跳过原语的车道
-        # （beacon 兜底腿/降级冷腿——宿主不下发 skip_red）失败集 ⊆ 基线
-        # 红 **且整面执行完**（GUT 收尾汇总在场）→ 真实存活；拿不到整面
-        # 证据（引擎崩溃/看门狗杀/提前退出——绿杀手可能根本没执行）保持
-        # suspect（Harti 加固语义不变）。新失败仍 killed（判定不削弱）。
+        # SEE-1631 §SPEC-027：跳过原语生效（红测已被物理移除）时，空差集
+        # = 真实存活——判 survived（不落 suspect），冷/worker 两个车道同
+        # 语义。SEE-1756 A6：**无跳过原语的车道**（beacon 兜底腿/降级冷腿
+        # ——宿主不下发 skip_red）失败集 ⊆ 基线红且整面执行完，不再发
+        # 「免跑幸存」——具名中止整个 run（fail-safe 只偏向重跑，先修
+        # 基线）。新失败仍 killed（判定不削弱）。
         if bare and bare.issubset(baseline_failures) \
                 and "Run Summary" in tail:
-            rec = _mutant_record(
-                m, "survived",
-                f"only pre-existing red failures after {m.kind} "
-                f"{m.original}→{m.mutated} (no skip primitive on this "
-                f"leg; full face completed) — real survival", src=None)
-            # 差分复用标记：与旧 suspect 同信息量（重跑无增益）
-            rec["pre_existing_only"] = True
-            return rec
+            raise BaselineRedUnskipped(bare)
         return _mutant_record(m, "suspect",
                               f"dirty baseline ∧ empty diff after {m.kind} "
                               f"{m.original}→{m.mutated} — cannot distinguish "

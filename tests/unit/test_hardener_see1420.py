@@ -51,6 +51,8 @@ MANIFEST = {"header_hash": "H", "scopes": {"func:add": "S1"}}
 PRIOR = {"verdict": "killed", "reason": "r", "scope_hash": "S1",
          "line": 2, "column": 11, "kind": "AOR", "original": "+",
          "mutated": "-", "timeout_streak": 0,
+         # SEE-1756 A3：无证书沿用（suspect/不终止击杀）要比对测试面摘要
+         "face_digest": "face-1",
          # SEE-1550：killed 复用必须携带证书（缺证书 = cert_missing 重跑）
          "killed_by": [{"test_name": "t", "script_path": "res://tests/t.gd",
                         "script_sha1": "a", "deps_sha1": "b"}]}
@@ -228,7 +230,10 @@ class TestMatrixCompletion:
         mutants = _mutants(TARGET_SRC)
         sid = mutants[0].stable_id
         prior = {sid: {**PRIOR, "verdict": verdict, **(prior_extra or {})}}
-        return plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants, prior), sid
+        # SEE-1756 A2/A3：矩阵语义按全脸 + 摘要一致钉（选面门/摘要门的
+        # 行为面钉在 test_see1756_resume_key.py）。
+        return plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants, prior,
+                         face_digest="face-1", face_complete=True), sid
 
     def test_suspect_reused(self):
         plan, sid = self._plan("suspect")
@@ -449,7 +454,8 @@ class TestStableIdCounterexamples:
         s2 = _state("# note\n" + TWO_FUNCS)
         assert [m.stable_id for m in s1[2]] == [m.stable_id for m in s2[2]]
         assert s1[3] == s2[3] and s1[4] == s2[4]
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         assert plan.reused == {}
         assert set(plan.triggers.values()) == {"signature_drift"}
         assert len(plan.executed) == len(s2[2])
@@ -459,7 +465,8 @@ class TestStableIdCounterexamples:
         s1 = _state(TWO_FUNCS)
         s2 = _state("\n\n" + TWO_FUNCS)
         assert [m.stable_id for m in s1[2]] == [m.stable_id for m in s2[2]]
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         assert plan.reused == {}
         assert set(plan.triggers.values()) == {"signature_drift"}
 
@@ -474,7 +481,8 @@ class TestStableIdCounterexamples:
         sub1 = sorted(m.stable_id for m in s1[2] if m.scope_id == "func:sub")
         sub2 = sorted(m.stable_id for m in s2[2] if m.scope_id == "func:sub")
         assert sub1 != sub2  # 新语句改变 sub 的位点集（n 序或签名）
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         reused_scopes = {sid.split("#")[1]
                          for sid in plan.reused}
         assert reused_scopes == {"func:add"}
@@ -489,7 +497,8 @@ class TestStableIdCounterexamples:
             "func mid(a):\n\treturn a * 3\n\nfunc sub(a, b):")
         s1 = _state(TWO_FUNCS)
         s2 = _state(src2)
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         for m in s2[2]:
             trigger = plan.triggers[m.stable_id]
             if m.scope_id == "func:add":
@@ -512,7 +521,8 @@ class TestStableIdCounterexamples:
         s2 = _state(src2)
         assert any(m.scope_id == "func:plus" for m in s2[2])
         assert all(m.scope_id != "func:add#2" for m in s2[2])
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         assert plan.reused == {}
         for m in s2[2]:
             expected = ("scope_new" if m.scope_id == "func:plus"
@@ -529,7 +539,8 @@ class TestStableIdCounterexamples:
         assert s1[3] == s2[3]
         assert [m.stable_id for m in s1[2]] == \
             [m.stable_id for m in s2[2]]
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         assert plan.header_changed is True
         assert set(plan.triggers.values()) == {"header_changed"}
         assert plan.reused == {}

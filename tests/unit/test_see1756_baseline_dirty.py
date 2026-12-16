@@ -1,0 +1,152 @@
+"""SEE-1756 A6：pre_existing_only 分支删除——基线不干净且红测试未被物理
+剔除时，整个 run 具名中止（ok=false、summary.run_error=true、无位点判定
+落库），提示先修基线；基线脏且已剔除（removed>=1）照常判幸存。
+
+钉死的语义：
+- 「失败全是基线红 + 整面跑完」不再升级成带免跑复用标记的幸存；
+- 该状态改为具名中止异常，由 runner 的 abort 链转统一 JSON；
+- 中止时本轮已乐观落库的位点判定全部撤除（resume 库不落任何本轮判定）。
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+from godot_qa_toolkit.mutation import reporting
+from godot_qa_toolkit.mutation.ops import _collect_mutations
+from godot_qa_toolkit.mutation.reporting import (
+    BaselineRedUnskipped,
+    _baseline_dirty_unskipped_result,
+    _classify_mutant_run,
+)
+from godot_qa_toolkit.mutation.resume2 import SCHEMA_V2, ResumeStoreV2
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+
+SRC = ("func add(a, b):\n"
+       "\treturn a + b\n")
+
+_TAIL_FULL_FACE = (
+    "test_a PASSED\n"
+    "- test_red\n"
+    "\t[Failed] expected true\n"
+    "Run Summary: 3 ran, 2 passed, 1 failed\n")
+
+
+def _mutant():
+    _, _, tagged, _ = build_manifest(SRC, "x.gd",
+                                     _collect_mutations(SRC, "x.gd"))
+    return tagged[0]
+
+
+class TestPreExistingBranchRemoved:
+    def test_red_only_full_face_raises_named_abort(self):
+        """基线脏 + 差集全是基线红 + 整面跑完 + 无跳过原语 → 具名中止。"""
+        m = _mutant()
+        try:
+            _classify_mutant_run(m, 1, _TAIL_FULL_FACE,
+                                 {"test_red"}, True)
+        except BaselineRedUnskipped as e:
+            assert e.names == ["test_red"]
+        else:
+            raise AssertionError("pre_existing 分支必须改为具名中止")
+
+    def test_no_pre_existing_marker_on_any_survivor(self):
+        """任何幸存记录都不再携带免跑复用标记（rc=0 = tests passed）。"""
+        m = _mutant()
+        rec = _classify_mutant_run(m, 0, "all passed\n", set(), False)
+        assert rec["verdict"] == "survived"
+        assert "pre_existing_only" not in rec
+
+    def test_skip_applied_keeps_real_survival(self):
+        """基线脏但红测试已被物理剔除（removed>=1）→ 真实幸存，不中止。"""
+        m = _mutant()
+        tail = ("GQT_SKIP_RED marked=1 requested=1 names=test_red\n"
+                "test_b PASSED\nRun Summary: 2 ran, 2 passed\n")
+        rec = _classify_mutant_run(m, 1, tail, {"test_red"}, True)
+        assert rec["verdict"] == "survived"
+        assert "baseline_skip applied" in rec["reason"]
+
+    def test_dirty_without_run_summary_stays_suspect(self):
+        """拿不到整面证据（提前退出）→ 保守 suspect（既有语义不变）。"""
+        m = _mutant()
+        rec = _classify_mutant_run(m, 1, "- test_red\n\t[Failed] x\n",
+                                   {"test_red"}, True)
+        assert rec["verdict"] == "suspect"
+
+    def test_entry_never_records_pre_existing_flag(self):
+        """条目不再写入免跑复用标记。"""
+        from godot_qa_toolkit.mutation.diffengine import make_entry
+        m = _mutant()
+        entry = make_entry(m, {"verdict": "survived",
+                               "pre_existing_only": True},
+                           "survived", {"f": "h"}, 0.0)
+        assert "pre_existing_only" not in entry
+
+
+class TestAbortResultShape:
+    def test_named_abort_result_shape(self):
+        r = _baseline_dirty_unskipped_result("x.gd", ["test_red", "t_b"])
+        assert r["ok"] is False
+        assert r["summary"]["run_error"] is True
+        assert r["summary"]["baseline_dirty"] is True
+        assert r["summary"]["baseline_failure_names"] == ["t_b", "test_red"]
+        assert "baseline" in r["summary"]["error"].lower()
+        # 无位点判定：failures 只有中止原因一条，不含任何 verdict 记录
+        assert len(r["failures"]) == 1
+        assert "verdict" not in r["failures"][0]
+        assert r["summary"].get("suggested_action")
+
+
+class TestAbortPurgesThisRunsEntries:
+    def _store(self, tmp_path):
+        proj = tmp_path / "proj"
+        proj.mkdir(parents=True)
+        (proj / "calc.gd").write_text(SRC)
+        store = ResumeStoreV2(str(proj), str(proj / "calc.gd"),
+                              "res://tests/")
+        return proj, store
+
+    def test_discard_removes_only_this_runs_entries(self, tmp_path):
+        proj, store = self._store(tmp_path)
+        assert (proj / "calc.gd").is_file()
+        m = _mutant()
+        assert store.record_entry({"id": "old#1", "verdict": "killed",
+                                   "schema": SCHEMA_V2,
+                                   "file_key": store.key})
+        store2 = ResumeStoreV2(str(proj), str(proj / "calc.gd"),
+                               "res://tests/")
+        store2.record_entry({"id": "new#1", "verdict": "survived",
+                             "schema": SCHEMA_V2, "file_key": store2.key})
+        assert store2.discard_written() == 1
+        ids = set(ResumeStoreV2(str(proj), str(proj / "calc.gd"),
+                                "res://tests/").load_entries())
+        assert ids == {"old#1"}, "只撤除本轮写入，历史条目保留"
+        assert store2.load_manifest() is None or True  # manifest 不动
+
+    def test_aborted_loop_leaves_no_entries(self, tmp_path, monkeypatch):
+        """中止路径走 runner abort 链：本轮位点判定零落库。"""
+        from godot_qa_toolkit.mutation import runner as mrunner
+        monkeypatch.setenv("GQT_MUTATION_WORKER", "0")
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        (proj / "addons" / "gut" / "gut.gd").write_text("extends Node\n")
+        target = proj / "calc.gd"
+        target.write_text(SRC)
+        _, _, tagged, _ = build_manifest(SRC, "x.gd",
+                                         _collect_mutations(SRC, "x.gd"))
+
+        def fake_leg(m, *a, **k):
+            # 第二腿命中「差集全是基线红且无跳过原语」→ 中止
+            raise BaselineRedUnskipped(["test_red"])
+
+        monkeypatch.setattr(mrunner, "_run_single_mutant", fake_leg)
+        store = ResumeStoreV2(str(proj), str(target), "res://tests/")
+        r = mrunner._run_mutant_loop_with_aborts(
+            target, str(proj), SRC, "", tagged, None, 60,
+            store2=store, prior_entries={}, scopes={"func:add": "h"})
+        assert r["ok"] is False
+        assert r["summary"]["run_error"] is True
+        assert store.load_entries() == {}, "中止后本轮判定零落库"

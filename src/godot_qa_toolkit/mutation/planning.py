@@ -19,7 +19,8 @@ from .stagetiming import StageClock
 from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
 from .diffengine import budget_truncation_flag, plan_diff
-from .planner import reuse_disclosure_from_plan
+from .planner import (reuse_disclosure_from_plan, selection_scripts_for_gate,
+                      store_face_digest)
 from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .coverlink import MAP_PATH_UNRESOLVED, apply_coverage_prefilter
@@ -110,27 +111,33 @@ def _plan_resolve_gate(tests_glob, f, project_root, selection_meta,
 
 def _plan_diff_phase(src, collected, f, project_root, identity,
                      worker_channel, mutate_all, glob,
-                     binary_kind) -> tuple:
+                     binary_kind, tests_scripts=None) -> tuple:
     """manifest 构建 + 身份注入（D-1 同通道同键）+ resume store 载入 +
     killed 证书差分门。返回 (header_hash, mutants, scope_hashes, identity,
-    store2, plan)。"""
+    store2, plan)。SEE-1756 A2/A3：复用门带证书选面门与测试面摘要
+    （store face 与父层判定同源——worker 分片经 payload 携带同值）。"""
     eq_prune_out: dict = {}
     header_hash, spans, mutants, scope_hashes = build_manifest(
         src, f, collected, prune_out=eq_prune_out)
     from .worker_channel import identity_for_target
     identity, _route, _scheme = identity_for_target(
         identity, project_root, _res_path_of(f, project_root), worker_channel)
+    face = store_face_digest(glob, tests_scripts)
     store2 = ResumeStoreV2(project_root, f, glob, binary_kind=binary_kind,
-                           identity=identity)
+                           identity=identity, face_digest=face)
     old_manifest = store2.load_manifest()
     entries = store2.load_entries()
     # killed 证书复用门（SEE-1550 §SPEC-007）：定向校验 killer 闭包
     plan = plan_diff(header_hash, scope_hashes, old_manifest, mutants,
                      entries, mutate_all=mutate_all,
                      cert_validator=lambda kb: certificate_valid(kb,
-                                                                 project_root))
+                                                                 project_root),
+                     face_digest=face,
+                     selection_scripts=selection_scripts_for_gate(
+                         project_root, glob, tests_scripts),
+                     face_complete=glob is None)
     return header_hash, mutants, scope_hashes, identity, store2, plan, \
-        eq_prune_out.get("equivalent_pruned")
+        eq_prune_out.get("equivalent_pruned"), face
 
 
 def _plan_budget_phase(plan, f, project_root, glob, binary_kind,
@@ -218,7 +225,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
                          executed_list, src, baseline, timeout_factor,
                          timeout_s, budget, mutate_all, attention, run_id,
                          identity, worker_channel, selection_meta,
-                         raw_total, ctx, jobs=None) -> tuple:
+                         raw_total, ctx, jobs=None, face=None) -> tuple:
     """SEE-1587：行级（默认）按实际位点的 frozenset(line→tests) 签名分组，
     同签名共享一个 glob；fn 为显式校准视图（按包围函数分组）。基线仍用
     文件级并集面——既有失败集是超集，killed 判定语义不变。
@@ -230,7 +237,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
             selection_meta, baseline, timeout_factor, timeout_s,
             budget, mutate_all, attention, run_id=run_id,
             identity=identity, worker_channel=worker_channel,
-            total_sites=raw_total, src=src, jobs=jobs)
+            total_sites=raw_total, src=src, jobs=jobs, face=face)
         # SEE-1691 §SPEC-003：分片数随编排上下文披露（父层 summary 注入
         # chunk_slices；并发钳制披露按分片数计算，不再仅由组数钳制）。
         ctx["chunk_slices"] = len(chunks)
@@ -275,7 +282,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
         baseline, timeout_factor, timeout_s, budget, mutate_all,
         attention, run_id=run_id, identity=identity,
         worker_channel=worker_channel, selection_meta=selection_meta,
-        total_sites=raw_total)
+        total_sites=raw_total, face=face)
     ctx["selection_groups"] = groups
     return chunks, ctx, None
 
@@ -334,7 +341,8 @@ def _plan_serial_fallback(f, project_root, budget, timeout_s, glob,
 def _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
                    executed_list, src, baseline, timeout_factor, timeout_s,
                    budget, mutate_all, attention, jobs, run_id, identity,
-                   worker_channel, selection_meta, raw_total, ctx) -> tuple:
+                   worker_channel, selection_meta, raw_total, ctx,
+                   face=None) -> tuple:
     """分片派发：line/fn 运行时映射 → 分组分片；否则 retry 位点保序分片。"""
     if select_mode in ("line", "fn") and glob is not None \
             and selection_meta.get("source") == "runtime_mapping":
@@ -342,13 +350,13 @@ def _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
             f, project_root, select_mode, glob, binary_kind, executed_list,
             src, baseline, timeout_factor, timeout_s, budget, mutate_all,
             attention, run_id, identity, worker_channel, selection_meta,
-            raw_total, ctx, jobs=jobs)
+            raw_total, ctx, jobs=jobs, face=face)
     chunks = _slice_retry_ids(f, project_root, budget, timeout_s, glob,
                               binary_kind, [m.stable_id for m in executed_list],
                               baseline, timeout_factor, raw_total, attention,
                               jobs, run_id=run_id, identity=identity,
                               worker_channel=worker_channel,
-                              select_mode=select_mode)
+                              select_mode=select_mode, face=face)
     return chunks, ctx, None
 
 
@@ -378,9 +386,10 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
     if gate_settled is not None:
         return [], None, gate_settled
     (header_hash, mutants, scope_hashes, identity, store2,
-     plan, equivalent_pruned) = _plan_diff_phase(
+     plan, equivalent_pruned, face) = _plan_diff_phase(
         src, collected, f, project_root, identity, worker_channel,
-        mutate_all, glob, binary_kind)
+        mutate_all, glob, binary_kind,
+        tests_scripts=selection_meta.get("tests") or None)
     (uncovered_mutants, executed_list, untouched, baseline,
      prefilter_disclosures, budget_truncated) = _plan_budget_phase(
         plan, f, project_root, glob, binary_kind, reuse_coverage, identity,
@@ -410,11 +419,12 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                          budget_truncated=budget_truncated,
                          total_sites=raw_total,
                          operator_filter=op_filter)
+    ctx["store_face_digest"] = face
     return _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
                           executed_list, src, baseline, timeout_factor,
                           timeout_s, budget, mutate_all, attention, jobs,
                           run_id, identity, worker_channel, selection_meta,
-                          raw_total, ctx)
+                          raw_total, ctx, face=face)
 
 
 def _fid_of_line(registry: dict, line: int) -> str | None:
@@ -431,7 +441,8 @@ def _fid_of_line(registry: dict, line: int) -> str | None:
 def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
                      src, baseline, timeout_factor, timeout_s, budget,
                      mutate_all, attention, *, run_id, identity,
-                     worker_channel, selection_meta, total_sites):
+                     worker_channel, selection_meta, total_sites,
+                     face=None):
     """按函数分组出 chunk：每 chunk 独立选择目录 glob，基线共享文件级面。
 
     函数不在映射（unknown/新函数）→ 文件级回退并披露（source=
@@ -479,6 +490,7 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
             "attention": attention, "mutate_all": mutate_all,
             "retry_ids": [m.stable_id for m in mutants],
             "baseline": baseline,
+            "store_face_digest": face,
             "progress": {"run_id": run_id, "worker": f"fn:{fid or 'module'}",
                          "total": len(executed_list)},
             "identity": identity, "worker_channel": worker_channel,
@@ -544,7 +556,7 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
                     mutate_all, attention, run_id, identity, worker_channel,
                     total_sites, selection_meta, by_name, seq,
                     executed_list, allow_identities=None,
-                    allow_lane=None) -> tuple:
+                    allow_lane=None, face=None) -> tuple:
     """单签名组 → 物化选择目录 glob → chunk。脚本漂移（行事实指向的脚本
     不在 tests 树）按 uncovered 口径返回（与无映射行同形态）。"""
     from . import truth_select
@@ -574,6 +586,9 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
         "attention": attention, "mutate_all": mutate_all,
         "retry_ids": [m.stable_id for m in mutants],
         "baseline": baseline,
+        # SEE-1756 A3：worker 分片的条目落盘带文件级测试面摘要（判定面
+        # 同源——条目 face 与父层 manifest 同值）。
+        "store_face_digest": face,
         # SEE-1587：worker 侧 prefilter 投影需要该 glob 实际承载的测试
         # 脚本集（组内签名），不用文件级并集冒充组面。
         "selection_meta": {**selection_meta, "tests": scripts,
@@ -630,7 +645,7 @@ def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
                        selection_meta, baseline, timeout_factor,
                        timeout_s, budget, mutate_all, attention, *, run_id,
                        identity, worker_channel, total_sites, src=None,
-                       jobs=None):
+                       jobs=None, face=None):
     """SEE-1587 行级分组：按位点所在行的测试集签名 `frozenset(line→tests)`
     分组，同签名共享一个物化选择目录 glob（组数 = 不同测试集合数）。
     SEE-1691 §SPEC-003：组内按 mutant 分片（jobs 驱动），判定语义零变化。
@@ -657,7 +672,8 @@ def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
             worker_channel=worker_channel, total_sites=total_sites,
             selection_meta=selection_meta, by_name=by_name,
             seq=len(meta) + 1, executed_list=executed_list,
-            allow_identities=sorted(group_idents), allow_lane=group_lane)
+            allow_identities=sorted(group_idents), allow_lane=group_lane,
+            face=face)
         if chunk is None:
             no_mapped.extend(extra)
             continue
@@ -716,7 +732,8 @@ def _apply_coverage_prefilter(plan, f, project_root, glob, binary_kind,
 def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,
                      ids, baseline, timeout_factor, raw_total,
                      attention, jobs, run_id=None, identity=None,
-                     worker_channel=None, select_mode: str = "full"):
+                     worker_channel=None, select_mode: str = "full",
+                     face=None):
     """retry 位点保序分片（拒轮转——分片间零重叠，per-id 条目写无竞态）。
 
     progress（SEE-1525）：各分片共用同一 run_id 与**全局分母** `len(ids)`，
@@ -742,6 +759,7 @@ def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,
             "retry_ids": slice_ids,
             "baseline": baseline,
             # resume 已退役（A13）：worker payload 不再携带
+            "store_face_digest": face,
 
             "timeout_factor": timeout_factor,
             "total_sites": raw_total,

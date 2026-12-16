@@ -8,3 +8,5 @@ dist/
 .coverage*
 __pycache__/
 .grepai/
+# SEE-1756 R4：运行产物（hang-registry、续跑库、perf 报告等）不入库
+.qa-cache/

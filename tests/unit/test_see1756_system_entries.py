@@ -243,18 +243,82 @@ class TestInferredStringType:
 
 
 # ---------------------------------------------------------------------------
-# B9/§SPEC-034：Object 关系序只保对称变体 + String 常量名拼接不产算术变体
+# B9/§SPEC-034（R7 口径修正）：Object 关系序只保对称变体——正向证明
+# （引擎 Object 派生内置类白名单 / class_name 项目类）才剪；内置值类型
+# （Vector/Rect/Transform/Color/RID/NodePath）、枚举与判不了的照旧生成。
 # ---------------------------------------------------------------------------
 
 SRC_B9 = '''class_name Box
 
 const AFFINITY_PREVIEW_PREFIX := "aff:"
 
+enum Mode { A, B }
+
 
 func _stack_takes(other: Box, item: Box) -> bool:
 \tif other == item:
 \t\treturn false
 \tif other != item:
+\t\treturn true
+\treturn false
+
+
+func node_cmp(a: Node, b: Node) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_v2(a: Vector2, b: Vector2) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_v2i(a: Vector2i, b: Vector2i) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_v3(a: Vector3, b: Vector3) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_r2(a: Rect2, b: Rect2) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_t2(a: Transform2D, b: Transform2D) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_color(a: Color, b: Color) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_rid(a: RID, b: RID) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_nodepath(a: NodePath, b: NodePath) -> bool:
+\tif a == b:
+\t\treturn true
+\treturn false
+
+
+func cmp_mode(mode: Mode) -> bool:
+\tif mode == Mode.A:
 \t\treturn true
 \treturn false
 
@@ -275,20 +339,51 @@ func unknown_cat(a, b) -> String:
 \treturn a + b
 '''
 
+# 不剪的内置值类型（R7 反例清单：有序分量比较合法 / 枚举=int / 拿不准
+# 的 RID 一律按「不剪」——不缩小算子面）
+_B9_VALUE_TYPES = (
+    ("cmp_v2", "Vector2"), ("cmp_v2i", "Vector2i"), ("cmp_v3", "Vector3"),
+    ("cmp_r2", "Rect2"), ("cmp_t2", "Transform2D"),
+    ("cmp_color", "Color"), ("cmp_rid", "RID"),
+    ("cmp_nodepath", "NodePath"),
+)
 
-def _b9_line_of(fragment):
-    hits = [i for i, ln in enumerate(SRC_B9.splitlines(), start=1)
-            if fragment in ln]
+
+def _b9_line_of(fragment, src_filter=None):
+    lines = SRC_B9.splitlines()
+    if src_filter is None:
+        hits = [i for i, ln in enumerate(lines, start=1) if fragment in ln]
+    else:
+        f0 = next(i for i, ln in enumerate(lines, start=1)
+                  if f"func {src_filter}(" in ln)
+        end = next((i for i in range(f0 + 1, len(lines) + 1)
+                    if lines[i - 1].startswith(("func ", "class "))),
+                   len(lines) + 1)
+        hits = [i for i in range(f0, end) if fragment in lines[i - 1]]
     assert len(hits) == 1, f"{fragment!r} 定位失败: {hits}"
     return hits[0]
 
 
+def _b9_run(tmp_path: Path, src: str = SRC_B9):
+    """B9 用例需要**真项目根**：Object 正向判定走 class_name 登记表
+    （project_root 扫描），"/p" 这类假根登记为空 → 正例无法成立。"""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "box.gd").write_text(
+        "class_name Box\nextends RefCounted\n", encoding="utf-8")
+    (root / "x.gd").write_text(src, encoding="utf-8")
+    _, _, tagged, scopes = build_manifest(src, "x.gd",
+                                          _collect_mutations(src, "x.gd"))
+    result = query_file(str(root), src, tagged, scopes=scopes)
+    return tagged, result
+
+
 class TestObjectOrderB9:
-    def test_eq_ror_object_order(self):
-        """`other == item`（两侧静态 Object，KOL `_stack_takes` 同形）：
-        只保对称变体 `==→!=`；`<=`/`>=` 剪为 EQ_ROR_OBJECT_ORDER。
-        `!=` 位点对称的 `==` 保留、有序 `<`/`>` 剪。"""
-        tagged, result = _run(src=SRC_B9)
+    def test_eq_ror_object_order(self, tmp_path: Path):
+        """`other == item`（两侧静态类型为 class_name 项目类 Box，KOL
+        `_stack_takes` 同形）：只保对称变体 `==→!=`；`<=`/`>=` 剪为
+        EQ_ROR_OBJECT_ORDER。`!=` 位点对称的 `==` 保留、有序 `<`/`>` 剪。"""
+        tagged, result = _b9_run(tmp_path)
         eq_line = _b9_line_of("if other == item:")
         ne_line = _b9_line_of("if other != item:")
         checked = 0
@@ -313,21 +408,45 @@ class TestObjectOrderB9:
                         "EQ_ROR_OBJECT_ORDER", m
         assert checked >= 5, f"ROR 变体覆盖不足: {checked}"
 
-    def test_untyped_operands_still_generate_all(self):
-        """类型判不了 → 全表照旧生成（§SPEC-034 反例：不为多滤猜类型）。"""
-        tagged, result = _run(src=SRC_B9)
-        eq_line = _b9_line_of("if a == b:")
-        ne_line = _b9_line_of("if a != b:")
+    def test_engine_object_class_pruned(self, tmp_path: Path):
+        """引擎 Object 派生内置类（Node）同规则：有序变体剪。"""
+        tagged, result = _b9_run(tmp_path)
+        line = _b9_line_of("if a == b:", src_filter="node_cmp")
+        for m in tagged:
+            if m.kind == "ROR" and m.line == line:
+                if m.mutated == "!=":
+                    assert m.stable_id not in result.matches, m
+                else:
+                    assert m.stable_id in result.matches, m
+
+    def test_value_types_and_enum_never_pruned(self, tmp_path: Path):
+        """R7 反例（不缩小算子面）：Vector2/2i/3、Rect2、Transform2D、
+        Color、RID、NodePath 的 `==` 位点三个变体全在；枚举（=int）
+        同样全在。RID/拿不准的内置类型按「不剪」——黑名单口径会把
+        它们误剪（R6 复核 HIGH 实证）。"""
+        tagged, result = _b9_run(tmp_path)
+        lines = [_b9_line_of(f"func {fn}(") + 1 for fn, _t in _B9_VALUE_TYPES]
+        lines.append(_b9_line_of("if mode == Mode.A:"))
+        for m in tagged:
+            if m.kind == "ROR" and m.line in lines:
+                assert m.stable_id not in result.matches, \
+                    f"L{m.line} {m.original}→{m.mutated} 不应剪"
+
+    def test_untyped_operands_still_generate_all(self, tmp_path: Path):
+        """类型判不了 → 全表照旧生成（§SPEC-034 反例）。"""
+        tagged, result = _b9_run(tmp_path)
+        eq_line = _b9_line_of("if a == b:", src_filter="unknown_cmp")
+        ne_line = _b9_line_of("if a != b:", src_filter="unknown_cmp")
         for m in tagged:
             if m.kind == "ROR" and m.line in (eq_line, ne_line):
                 assert m.stable_id not in result.matches, m
 
 
 class TestStringConstConcatB9:
-    def test_const_string_name_concat_variants_pruned(self):
+    def test_const_string_name_concat_variants_pruned(self, tmp_path: Path):
         """String 常量名参与的拼接（KOL `AFFINITY_PREVIEW_PREFIX + …`
         同形）：`+` 的 `-`/`*`/`/` 变体剪为 EQ_AOR_STRING_CONCAT。"""
-        tagged, result = _run(src=SRC_B9)
+        tagged, result = _b9_run(tmp_path)
         concat_line = _b9_line_of("AFFINITY_PREVIEW_PREFIX +")
         aor = [m for m in tagged if m.line == concat_line and m.kind == "AOR"]
         assert aor, "拼接位点必须有 AOR 变体"
@@ -336,9 +455,9 @@ class TestStringConstConcatB9:
             assert _rule_of(result.matches[m.stable_id]) == \
                 "EQ_AOR_STRING_CONCAT", m
 
-    def test_untyped_concat_still_generates(self):
+    def test_untyped_concat_still_generates(self, tmp_path: Path):
         """类型判不了的 `+` → AOR 变体照旧生成（§SPEC-034 反例）。"""
-        tagged, result = _run(src=SRC_B9)
+        tagged, result = _b9_run(tmp_path)
         concat_line = _b9_line_of("return a + b")
         aor = [m for m in tagged if m.line == concat_line and m.kind == "AOR"]
         assert aor

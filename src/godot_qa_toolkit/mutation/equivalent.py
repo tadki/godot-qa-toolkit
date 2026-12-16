@@ -65,9 +65,11 @@ _SYSTEM_ENTRY_DEFS = (
                 "B8 扩展：字面量之外，静态类型可判定为 StringName 的"
                 "变量/参数/属性与 Array[StringName] 元素同样只保对称变体）")},
     {"id": EQ_ROR_OBJECT_ORDER, "category": "language_semantics",
-     "reason": ("Object（非值类型）操作数没有关系序：`<`/`<=`/`>`/`>=` "
-                "类型上必然无效，只保对称变体（B9/§SPEC-034 新增；两侧"
-                "静态类型可判定为非值类型时才剪，判不了照旧生成）")},
+     "reason": ("Object 派生类操作数没有关系序：`<`/`<=`/`>`/`>=` 类型上"
+                "必然无效，只保对称变体（B9/§SPEC-034；R7 口径修正：静态"
+                "类型**证明**是 Object 派生类——引擎 Object 派生内置类或 "
+                "class_name 登记的项目类——才剪；内置值类型 Vector/Rect/"
+                "Transform/Color/RID/NodePath、枚举与判不了的照旧生成）")},
     {"id": EQ_ARITH_ZERO_ADD, "category": "language_semantics",
      "reason": ("INT n + 0 ≡ INT n − 0 ≡ n（64 位 int 两侧均不溢出；仅两侧"
                 "均为整数字面量时成立）——原预剪枝规则迁入")},
@@ -224,9 +226,11 @@ def _operand_info(node, src: str, project_root: "str | None" = None,
             return ("typed_sn", expr_text)
         if t == "String":
             return ("typed_string", expr_text)
-        # B9/§SPEC-034：静态类型可判定且不是值类型 → Object（类实例/
-        # 引擎对象）。值类型与判不了（None）一律照旧生成，不猜类型。
-        if t is not None and not _is_value_primitive(t):
+        # B9/§SPEC-034（R7 口径）：静态类型**证明**是 Object 派生类
+        # （引擎 Object 派生内置类白名单，或 class_name 登记的项目类）
+        # 才归 Object；内置值类型（Vector/Rect/Transform/Color/RID/
+        # NodePath 等）、枚举（=int）与判不了的一律照旧生成，不猜类型。
+        if t is not None and _is_object_derived(t, project_root):
             return ("typed_object", expr_text)
     return ("other", None)
 
@@ -234,16 +238,29 @@ def _operand_info(node, src: str, project_root: "str | None" = None,
 # GDScript 值类型（非 Object 派生）：这些类型上的关系比较不归
 # EQ_ROR_OBJECT_ORDER 管（int/float 有序、String 走空串/StringName
 # 规则、容器/Callable 判不了不剪）。
-_VALUE_PRIMITIVES = frozenset({
-    "int", "float", "bool", "String", "StringName", "Array", "Dictionary",
-    "Callable", "Signal", "void", "Variant",
+# B9/§SPEC-034（R7 口径修正）：Object 判定走**正向证明**——引擎 Object
+# 派生内置类白名单，或 class_name 登记的项目类。黑名单口径（R6 首版）
+# 会把 Vector2/2i/3、Rect2、Transform2D、Color、RID、NodePath 等内置
+# 值类型（有序分量比较合法）与枚举（=int）误当 Object 剪掉——缩小算
+# 子面；这些类型与判不了的一律照旧生成。
+_ENGINE_OBJECT_TYPES = frozenset({
+    "Object", "RefCounted", "Resource", "PackedScene", "SceneTree",
+    "Node", "Node2D", "Node3D", "CanvasItem", "Control", "Window",
+    "CharacterBody2D", "CharacterBody3D", "RigidBody2D", "RigidBody3D",
+    "StaticBody2D", "StaticBody3D", "Area2D", "Area3D",
+    "CollisionShape2D", "CollisionShape3D", "CollisionObject2D",
+    "CollisionObject3D", "AnimationPlayer", "AnimationTree",
+    "AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D",
+    "Camera2D", "Camera3D", "Sprite2D", "Sprite3D", "Label", "Button",
+    "TextureRect", "Timer", "Tween", "Thread", "Shader",
 })
 
 
-def _is_value_primitive(t: str) -> bool:
-    if t in _VALUE_PRIMITIVES:
+def _is_object_derived(t: str, project_root: "str | None") -> bool:
+    if t in _ENGINE_OBJECT_TYPES:
         return True
-    return t.startswith("Packed") or t.startswith("Array[")
+    from .gdstatic import class_script_map
+    return t in class_script_map(project_root)
 
 
 def _static_empty(expr_text: str, src: str,
@@ -330,8 +347,9 @@ def _match_system(m, sites: dict) -> "SystemEntry | None":
         if lkind in ("string_name", "typed_sn", "typed_sn_elem") or \
                 rkind in ("string_name", "typed_sn", "typed_sn_elem"):
             return _SYSTEM_BY_ID[EQ_ROR_STRINGNAME_ORDER]
-        # B9/§SPEC-034：Object（非值类型）操作数没有关系序——有序变体
-        # 类型上必然无效，只保对称变体；两侧类型判不了时照旧生成。
+        # B9/§SPEC-034（R7 口径）：Object 派生类操作数没有关系序——
+        # 有序变体类型上必然无效，只保对称变体；正向证明（引擎 Object
+        # 派生内置类白名单 / class_name 项目类）不成立时照旧生成。
         if lkind == "typed_object" or rkind == "typed_object":
             return _SYSTEM_BY_ID[EQ_ROR_OBJECT_ORDER]
         # B2：与空串字面量比较、另一边静态确定为 String 时，

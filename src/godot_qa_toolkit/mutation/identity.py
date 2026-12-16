@@ -318,38 +318,115 @@ def _parse_gd_top_segments(text: str):
     return segs
 
 
-# H-R1：分析不了的动态调用形态——出现即无法证明「与击杀测试无关」，
-# 判不确定、不签发（fail-safe 重跑）。
-_UNSAFE_DYNAMIC_CALL_RE = re.compile(
-    r"\b(?:Callable\s*\(|callv\s*\(|call_deferred\s*\("
-    r"|has_method\s*\(|call\s*\()")
+# SEE-1756 C2：动态调用的形态识别——只拒「目标是测试脚本自身」的形态；
+# 接收者静态可定为有类型产品对象且目标名是字面量时放行。
+_SELF_DYNAMIC_RE = re.compile(
+    r"(?:^|[^\w.])call\s*\(|\bself\s*\.\s*"
+    r"(?:call|callv|call_deferred|has_method)\s*\(")
+_CALLABLE_RECV_RE = re.compile(r"\bCallable\s*\(\s*([^,()]+?)\s*,")
+_METHOD_RECV_RE = re.compile(
+    r"([A-Za-z_][\w]*(?:\.[A-Za-z_]\w*)*)\."
+    r"(call|callv|call_deferred|has_method)\s*\(\s*([^,()]*)")
 
 # H-R3：最近一次 killer_body_sha1 返回 None 的原因（单线程逐腿语义；
 # 供 killer_certificate 逐名披露区分「卡在哪一步」，I 的披露口径）。
 _last_body_reason: str | None = None
 
 
-def _kept_script_text(segs, test: str) -> "tuple[str, list[str]]":
-    """整脚本减其它测试函数体（H-R1 的组成式，独立成原语控复杂度）。"""
-    other = [n for k, n, _ in segs
-             if k == "func" and n.startswith("test_") and n != test]
+def _call_targets(kept_text: str) -> "set[str]":
+    """kept 文本里的被调名集合（`name(` 形态；关键词排除）——供闭包
+    游走匹配同脚本辅助函数与钩子。"""
+    keywords = {"if", "for", "while", "return", "match", "elif", "else",
+                "and", "or", "not", "in", "is", "as", "assert", "await",
+                "breakpoint", "pass", "print", "print_rich", "push_error",
+                "push_warning", "range", "str", "len", "abs", "min", "max",
+                "clamp", "type_string", "loads", "load", "preload",
+                "Callable", "call", "callv", "call_deferred", "has_method"}
+    out: set[str] = set()
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", kept_text):
+        name = m.group(1)
+        if name not in keywords:
+            out.add(name)
+    return out
+
+
+def _receiver_ok(recv: str, script_text: str) -> bool:
+    """C2 接收者判定：`self` = 测试脚本自身（拒）；纯标识符且同文件类型
+    注解一致 → 有类型产品对象（放）；其余（无类型/成员链/表达式）判不了
+    （拒，fail-safe 只偏向重跑）。"""
+    from .gdstatic import static_type_of
+
+    recv = recv.strip()
+    if recv == "self":
+        return False
+    if not re.fullmatch(r"[A-Za-z_]\w*", recv):
+        return False
+    return static_type_of(script_text, recv) is not None
+
+
+def _dynamic_call_verdict(kept_text: str, script_text: str) -> "str | None":
+    """C2 拒签判定：None = 可签；字符串 = 拒签原因（进披露）。"""
+    if _SELF_DYNAMIC_RE.search(kept_text):
+        return ("dynamic call on the test script itself (bare call(...) "
+                "or self.call/callv/call_deferred/has_method)")
+    for m in _CALLABLE_RECV_RE.finditer(kept_text):
+        if not _receiver_ok(m.group(1), script_text):
+            return (f"Callable({m.group(1).strip()}, …) — receiver is self "
+                    "or statically untyped")
+    for m in _METHOD_RECV_RE.finditer(kept_text):
+        recv, _method, first = m.group(1), m.group(2), m.group(3).strip()
+        if not _receiver_ok(recv, script_text):
+            return (f".{m.group(2)} on {recv!r} — receiver is self or "
+                    "statically untyped")
+        if not (first.startswith("\"") or first.startswith("'")):
+            return (f".{m.group(2)} on {recv!r} — target name is not a "
+                    "literal (runtime-built)")
+    return None
+
+
+# GUT 生命周期钩子——由测试框架隐式调用（不在测试函数体的调用闭包里），
+# 对击杀测试的执行语境始终生效，无条件纳入证书指纹。
+_GUT_HOOKS = ("before_all", "before_each", "after_each", "after_all")
+
+
+def _killer_closure_text(segs, test: str) -> "tuple[str, list[str]]":
+    """C1 组成式：击杀测试函数体 + 它（传递）调到的本脚本辅助函数 + GUT
+    生命周期钩子，按源码顺序拼接。返回 (kept_text, 被剔除的其它测试名)。"""
+    func_segs = {n: lines for k, n, lines in segs
+                 if k == "func" and not n.startswith("test_")}
+    other_tests = [n for k, n, _ in segs
+                   if k == "func" and n.startswith("test_") and n != test]
+    body = next((lines for k, n, lines in segs
+                 if k == "func" and n == test), None)
+    if body is None:
+        return "", other_tests
+    kept_names = {test} | ({n for n in _GUT_HOOKS if n in func_segs})
+    worklist = [test]
+    bodies = {test: body}
+    while worklist:
+        cur = worklist.pop()
+        for callee in _call_targets("\n".join(bodies[cur])):
+            if callee in func_segs and callee not in kept_names:
+                kept_names.add(callee)
+                bodies[callee] = func_segs[callee]
+                worklist.append(callee)
     kept: list[str] = []
     for k, n, seg_lines in segs:
-        if k == "func" and n.startswith("test_") and n != test:
-            continue
-        kept.extend(seg_lines)
-    return "\n".join(kept), other
+        if n in kept_names:
+            kept.extend(seg_lines)
+    return "\n".join(kept), other_tests
 
 
 def killer_body_sha1(project_root: str, script_res: str,
                      test_name: str) -> str | None:
-    """SEE-1728 工作项 H（H-R1 修订）：击杀测试的函数级内容哈希。
+    """SEE-1756 C1（取代 SEE-1728 H 的「整脚本减其它测试」口径）：击杀
+    测试的闭包级内容哈希。
 
-    组成 = **整个脚本减去其它测试函数的函数体**（``func test_*`` 且非本
-    函数的顶层块整体剔除；声明、enum、内部类、static func、注解、引擎
-    回调、钩子等一切其余顶层内容原样保留）。守卫：击杀测试名找不到、
-    保留内容出现动态调用形态、或裸词引用被剔除的测试函数名 → None
-    （不确定不签发，fail-safe 重跑，不扩大复用）。
+    组成 = 击杀测试函数体 + 它（传递）调到的本脚本辅助函数与钩子 + 它们
+    的外部依赖（deps 闭包另行覆盖）；同脚本其它测试函数体彻底退出指纹。
+    守卫（不确定不签发，fail-safe 重跑）：击杀测试名找不到、kept 闭包
+    出现跨行字符串或目标为测试脚本自身的动态调用（接收者无类型/目标名
+    运行时拼的同判不签）、或裸词引用被剔除的测试函数名 → None。
     """
     global _last_body_reason
     fs = _res_to_fs(project_root, script_res)
@@ -359,16 +436,16 @@ def killer_body_sha1(project_root: str, script_res: str,
         _last_body_reason = "killer script unreadable (I/O error)"
         return None
     test = normalize_test_name(test_name)
-    if _has_multiline_string(text):
-        _last_body_reason = ("multi-line string literal (unanalyzable "
-                             "form) — independence not provable")
-        return None
     segs = _parse_gd_top_segments(text)
-    kept_text, other_tests = _kept_script_text(segs, test)
-    if _UNSAFE_DYNAMIC_CALL_RE.search(kept_text):
-        _last_body_reason = ("dynamic call form (Callable/call/callv/"
-                             "call_deferred/has_method) — independence "
+    kept_text, other_tests = _killer_closure_text(segs, test)
+    if _has_multiline_string(kept_text):
+        _last_body_reason = ("multi-line string literal in the killer "
+                             "closure (unanalyzable form) — independence "
                              "not provable")
+        return None
+    reason = _dynamic_call_verdict(kept_text, text)
+    if reason is not None:
+        _last_body_reason = reason
         return None
     for n in other_tests:
         if re.search(r"\b" + re.escape(n) + r"\b", kept_text):
@@ -387,12 +464,17 @@ def _res_to_fs(project_root: str, res_path: str) -> Path:
 
 
 def deps_closure_sha1(project_root: str, script_res: str,
-                      depth: int = 0) -> str | None:
+                      test_name: "str | None" = None,
+                      depth: int = 0) -> "str | None":
     """字面量 preload/load 依赖闭包哈希；不确定 → None（保守重跑）。
 
-    BFS：脚本内 res:// 字面量 → 已存在文件入集（内容 sha1）；.gd 依赖递归
-    展开（深度上限防环/防失控）；任何文件读不到（字面量指向运行时生成
-    路径等）→ None——闭包不确定即不签发证书。
+    BFS：res:// 字面量 → 已存在文件入集（内容 sha1）；.gd 依赖递归展开
+    （深度上限防环/防失控）；任何文件读不到（字面量指向运行时生成路径
+    等）→ None——闭包不确定即不签发证书。
+
+    SEE-1756 C1：``test_name`` 在场时字面量从**击杀闭包文本**（击杀测试
+    函数体 + 传递调用的辅助函数与钩子）起步——同脚本其它测试引用的文件
+    退出证书失效面；None = 既有整脚本起步口径（兼容面保留）。
     """
     if depth > _DEPS_MAX_DEPTH:
         return None
@@ -420,14 +502,18 @@ def deps_closure_sha1(project_root: str, script_res: str,
         return True
 
     # DEF-4：击杀脚本自身不计入 deps 闭包——其内容已由 `killer_body_sha1`
-    # （整脚本减其它测试函数体）覆盖；计入自身会让追加无关测试整体失效，
-    # 把工作项 H「只收紧失效范围」在端到端抵消掉。闭包仍从自身的字面量
-    # res:// 引用起步（外部依赖照旧递归计入）。
+    # 覆盖；计入自身会让追加无关测试整体失效。C1：起步文本默认整脚本
+    # （兼容面），给 test_name 时收窄到击杀闭包。
     root_fs = _res_to_fs(str(root), script_res)
     try:
         text = root_fs.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+    if test_name is not None:
+        segs = _parse_gd_top_segments(text)
+        closure, _other = _killer_closure_text(segs, normalize_test_name(
+            test_name))
+        text = closure
     for ref in _RES_REF_PATTERN.findall(text):
         if not walk(ref, depth + 1):
             return None
@@ -470,7 +556,7 @@ def killer_certificate(failures: set[str], ownership, project_root: str,
                 disclose.append((norm, _last_body_reason
                                  or "killer function body not readable"))
             return None
-        deps_sha = deps_closure_sha1(project_root, owner_res)
+        deps_sha = deps_closure_sha1(project_root, owner_res, test_name=norm)
         if deps_sha is None:
             if disclose is not None:
                 disclose.append((norm, "dependency closure uncertain"))
@@ -506,7 +592,8 @@ def certificate_valid(killed_by: list, project_root: str) -> bool:
             return False
         if killer_body_sha1(project_root, path, test_name) != killer_sha:
             return False
-        if deps_closure_sha1(project_root, path) != k.get("deps_sha1"):
+        if deps_closure_sha1(project_root, path,
+                             test_name=test_name) != k.get("deps_sha1"):
             return False
     return True
 

@@ -168,9 +168,12 @@ class TestKillCertificate:
         proj = _write_project(tmp_path, with_gut=False)
         tests = proj / "tests"
         tests.mkdir()
+        # SEE-1756 C1：deps 闭包从击杀闭包文本起步——preload 放进击杀测试
+        # 函数体，使「依赖变化失效证书」的钉子仍走闭包面。
         (tests / "test_x.gd").write_text(
             'extends GutTest\n\nconst H := preload("res://helpers/h.gd")\n\n'
-            "func test_x():\n\tpass\n")
+            "func test_x():\n\tvar h2 := preload(\"res://helpers/h.gd\")\n"
+            "\tpass\n")
         helpers = proj / "helpers"
         helpers.mkdir()
         (helpers / "h.gd").write_text("extends RefCounted\n")
@@ -206,8 +209,9 @@ class TestKillCertificate:
         assert c["schema"] == CERT_SCHEMA
         assert c["killer_sha1"] == killer_body_sha1(
             str(proj), "res://tests/test_x.gd", "test_x")
+        # SEE-1756 C1 改钉：deps 闭包从击杀闭包文本起步（与签发同参）
         assert c["deps_sha1"] == deps_closure_sha1(
-            str(proj), "res://tests/test_x.gd")
+            str(proj), "res://tests/test_x.gd", test_name="test_x")
 
     def test_ambiguous_owner_returns_none(self, tmp_path):
         proj = self._fixture(tmp_path)

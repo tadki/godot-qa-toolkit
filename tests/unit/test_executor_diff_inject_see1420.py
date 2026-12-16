@@ -68,6 +68,14 @@ def _mutants_of(target):
     return build_manifest(src, target, _collect_mutations(src, target))
 
 
+def _killer_name(proj):
+    """种子证书的击杀测试名（与 _real_cert 的 killer_sha1 同源）。"""
+    import re as _re
+    fs = Path(proj) / "tests/unit/save/test_save.gd"
+    names = _re.findall(r"^func\s+(test_\w+)", fs.read_text(), flags=_re.M)
+    return names[0] if names else "test_x"
+
+
 def _real_cert(proj):
     """SEE-1550 killed 证书门：预置条目必须携带可通过 certificate_valid 的
     证书（killer=fixture 测试脚本，script/deps sha1 对真实文件计算）。"""
@@ -87,7 +95,7 @@ def _real_cert(proj):
             str(proj), script_res, _names[0] if _names else "test_x"),
         "deps_sha1": __import__(
             "godot_qa_toolkit.mutation.identity", fromlist=["x"]
-        ).deps_closure_sha1(str(proj), script_res),
+        ).deps_closure_sha1(str(proj), script_res, test_name=_killer_name(proj)),
     }]
 
 

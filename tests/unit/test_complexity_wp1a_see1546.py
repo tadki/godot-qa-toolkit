@@ -3,7 +3,6 @@ and the raw-GDScript-AST decision-point parity oracle (§SPEC-001/002/004)."""
 
 from __future__ import annotations
 
-import os
 import tokenize
 from pathlib import Path
 
@@ -27,18 +26,22 @@ from godot_qa_toolkit.complexity.gd_ast_oracle import (
 from godot_qa_toolkit.complexity.sanitizer import (
     sanitize_python_ir_identifiers,
 )
+from tests.support.kol_snapshot import (
+    KOL_REPO,
+    PREEXISTING_VIOLATIONS,
+    SEVEN_FILE_COUNTS,
+    SEVEN_PARITY_LAMBDA_GAP,
+    SEVEN_PARITY_MATCH,
+    SEVEN_TOTAL_FUNCTIONS,
+    SEVEN_VAR_DEF_FILES,
+    kol_snapshot,
+)
 
-KOL_ROOT = os.environ.get("KOL_ROOT")
-
-SEVEN_VAR_DEF_FILES = [
-    "systems/effect/effect_definition_factory.gd",
-    "scenes/ui/sane/sane_effect_formatter.gd",
-    "autoload/effect_manager.gd",
-    "autoload/hardware_manager.gd",
-    "autoload/hardware_multi_driver.gd",
-    "autoload/sane_subsystem.gd",
-    "autoload/shadowconsole_subsystem.gd",
-]
+_SKIP_NO_KOL = pytest.mark.skipif(
+    KOL_REPO is None,
+    reason="KOL tree not found (set KOL_ROOT or SEE1288_REPO) — "
+           "real-tree reconciliation skipped",
+)
 
 
 # --------------------------------------------------------------------------
@@ -523,20 +526,21 @@ def test_collect_paths_reports_unparseable_without_crash(tmp_path: Path):
 
 
 # --------------------------------------------------------------------------
-# §SPEC-003: baseline re-anchor over the real KOL worktree (needs KOL_ROOT)
+# §SPEC-003: baseline re-anchor over the frozen KOL snapshot
+# (tests/support/kol_snapshot.py — SNAPSHOT_SHA 固定输入树，KOL 检出前进/回退
+#  都不影响读数；要更新覆盖就改那个 SHA 并按两条独立收集面重算计数钉)
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(
-    not KOL_ROOT, reason="KOL_ROOT not set — real-tree reconciliation skipped"
-)
-def test_seven_files_mini_parity_all_recovered():
-    """Mini parity over all 170 recovered functions of the 7 var-def files:
-    strict oracle==radon for lambda-free functions, disclosed lambda_gap for
-    branching-lambda hosts, zero unexplained mismatches."""
+@_SKIP_NO_KOL
+def test_seven_files_mini_parity_all_recovered(kol_snapshot: Path):
+    """Mini parity over all 186 recovered functions of the 7 var-def files on
+    the frozen snapshot: strict oracle==radon for lambda-free functions,
+    disclosed lambda_gap for branching-lambda hosts, zero unexplained
+    mismatches."""
     total = match = gap = mismatch = 0
     for rel in SEVEN_VAR_DEF_FILES:
-        path = Path(KOL_ROOT) / rel
+        path = kol_snapshot / rel
         funcs, error = collect_file(path)
         assert error is None, f"{rel} still unparseable: {error}"
         report = parity_report(path.read_text(encoding="utf-8"))
@@ -551,96 +555,74 @@ def test_seven_files_mini_parity_all_recovered():
                 gap += 1
             else:
                 mismatch += 1
-    assert total == 170
+    assert total == SEVEN_TOTAL_FUNCTIONS
     assert mismatch == 0
-    assert gap == 3
-    assert match == 167
+    assert gap == SEVEN_PARITY_LAMBDA_GAP
+    assert match == SEVEN_PARITY_MATCH
 
 
-@pytest.mark.skipif(
-    not KOL_ROOT, reason="KOL_ROOT not set — real-tree reconciliation skipped"
-)
-def test_seven_files_recover_170_functions_and_rebaseline():
+@_SKIP_NO_KOL
+def test_seven_files_recover_snapshot_functions_and_rebaseline(kol_snapshot: Path):
     """Baseline side-effects of §SPEC-003 (§SPEC-042 anti-regression): the 7
-    files contribute 170 functions, systems/scenes/autoload re-anchor to
-    >= 1561 functions / 0 unparseable — 1561 is the FLOOR (KOL master growth
-    is allowed, a drop below it is a regression) — the full-scan gate stays
-    ok=false ONLY because of the 5 pre-existing violations, and the lambda
-    decision gap stays visible (not written off) in the parity oracle."""
+    files contribute 186 functions on the frozen snapshot, systems/scenes/
+    autoload re-anchor to >= 1561 functions / 0 unparseable — 1561 is the
+    FLOOR (KOL master growth is allowed, a drop below it is a regression) —
+    the full-scan gate stays ok=false ONLY because of the 3 pre-existing
+    violations, and the lambda decision gap stays visible (not written off)
+    in the parity oracle."""
     from godot_qa_toolkit.complexity.gate import run_gate
 
-    dirs = [str(Path(KOL_ROOT) / d) for d in ("systems", "scenes", "autoload")]
+    dirs = [str(kol_snapshot / d) for d in ("systems", "scenes", "autoload")]
     result = run_gate(dirs)
     assert result["summary"]["functions"] >= 1561
     assert result["summary"]["unparseable"] == 0
-    assert result["summary"]["violations"] == 5
+    assert result["summary"]["violations"] == 3
     assert result["ok"] is False  # pre-existing violations only — never new ones
 
     recovered = 0
     for rel in SEVEN_VAR_DEF_FILES:
-        funcs, error = collect_file(Path(KOL_ROOT) / rel)
+        funcs, error = collect_file(kol_snapshot / rel)
         assert error is None, rel
         recovered += len(funcs)
-    assert recovered == 170
+    assert recovered == SEVEN_TOTAL_FUNCTIONS
 
     # the lambda gap lane survives the fix: branching-lambda hosts keep their
     # disclosed gap (cc_unmeasured for lambda hosts is NOT silently lifted)
-    sane = parity_report((Path(KOL_ROOT) / "autoload/sane_subsystem.gd").read_text(encoding="utf-8"))
+    sane = parity_report(
+        (kol_snapshot / "autoload/sane_subsystem.gd").read_text(encoding="utf-8"))
     gaps = [row for row in sane if row["kind"] == "lambda_gap"]
     assert gaps, "lambda decision gap must stay disclosed, not written off"
 
 
-PREEXISTING_VIOLATIONS = {
-    ("active_range_calculator.gd", "_compute", 19),
-    ("fair_absorption_solver.gd", "solve", 25),
-    ("debug_panel.gd", "_row_less", 19),
-    ("vendor_panel.gd", "_connect_signals", 16),
-    ("vendor_panel.gd", "_disconnect_signals", 16),
-}
-
-
-@pytest.mark.skipif(
-    not KOL_ROOT, reason="KOL_ROOT not set — real-tree reconciliation skipped"
-)
-def test_seven_files_each_pass_gate_individually():
+@_SKIP_NO_KOL
+def test_seven_files_each_pass_gate_individually(kol_snapshot: Path):
     """§SPEC-003 re-anchor: each of the 7 recovered files passes its own gate
     (ok=true — no violations, no unparseable), with the exact per-file
-    function counts Leader verified: 14/2/36/30/7/45/36 = 170."""
+    function counts on the frozen snapshot: 22/2/38/32/11/45/36 = 186."""
     from godot_qa_toolkit.complexity.gate import run_gate
 
-    expected_counts = {
-        "systems/effect/effect_definition_factory.gd": 14,
-        "scenes/ui/sane/sane_effect_formatter.gd": 2,
-        "autoload/effect_manager.gd": 36,
-        "autoload/hardware_manager.gd": 30,
-        "autoload/hardware_multi_driver.gd": 7,
-        "autoload/sane_subsystem.gd": 45,
-        "autoload/shadowconsole_subsystem.gd": 36,
-    }
-    for rel, expected_count in expected_counts.items():
-        result = run_gate([str(Path(KOL_ROOT) / rel)])
+    for rel, expected_count in SEVEN_FILE_COUNTS.items():
+        result = run_gate([str(kol_snapshot / rel)])
         assert result["ok"] is True, f"{rel}: {result['failures'][:2]}"
         assert result["summary"]["functions"] == expected_count, rel
         assert result["summary"]["unparseable"] == 0, rel
 
 
-@pytest.mark.skipif(
-    not KOL_ROOT, reason="KOL_ROOT not set — real-tree reconciliation skipped"
-)
-def test_full_scan_violations_pinned_to_preexisting_identity():
-    """The full scan keeps ok=false, but ONLY through the exact 5 pre-existing
-    violations — same file, same function, same CC as on origin/master. Any
-    addition or identity drift fails (§SPEC-003: 不得增加或变化)."""
+@_SKIP_NO_KOL
+def test_full_scan_violations_pinned_to_preexisting_identity(kol_snapshot: Path):
+    """The full scan keeps ok=false, but ONLY through the exact 3 pre-existing
+    violations — same file, same function, same CC as on the pinned snapshot.
+    Any addition or identity drift fails (§SPEC-003: 不得增加或变化)."""
     from godot_qa_toolkit.complexity.gate import run_gate
 
-    dirs = [str(Path(KOL_ROOT) / d) for d in ("systems", "scenes", "autoload")]
+    dirs = [str(kol_snapshot / d) for d in ("systems", "scenes", "autoload")]
     result = run_gate(dirs)
     violations = {
         (Path(v["file"]).name, v["name"], v["complexity"])
         for v in result["failures"]
         if "complexity" in v  # violations carry thresholds; unparseable do not
     }
-    assert len(result["failures"]) == 5
+    assert len(result["failures"]) == 3
     assert violations == PREEXISTING_VIOLATIONS
 
 

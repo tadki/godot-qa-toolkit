@@ -5,7 +5,6 @@ and the performance field contract (§SPEC-014)."""
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -22,7 +21,13 @@ from godot_qa_toolkit.risk.identity import (
     t_census,
 )
 
-KOL_ROOT = os.environ.get("KOL_ROOT")
+from tests.support.kol_snapshot import KOL_REPO, kol_snapshot
+
+_SKIP_NO_KOL = pytest.mark.skipif(
+    KOL_REPO is None,
+    reason="KOL tree not found (set KOL_ROOT or SEE1288_REPO) — "
+           "real-tree check skipped",
+)
 
 
 # --------------------------------------------------------------------------
@@ -572,8 +577,8 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
     assert diag["union_covered_lines"] == 3, "并集行集来自单次地图扫描"
 
 
-@pytest.mark.skipif(not KOL_ROOT, reason="KOL_ROOT not set")
-def test_real_kol_selected_eligible_files_are_eligible():
+@_SKIP_NO_KOL
+def test_real_kol_selected_eligible_files_are_eligible(kol_snapshot: Path):
     from godot_qa_toolkit.risk.identity import file_profile
 
     for rel in (
@@ -581,7 +586,7 @@ def test_real_kol_selected_eligible_files_are_eligible():
         "systems/item/item_factory.gd",
         "systems/container/cell/cell_factory.gd",
     ):
-        src = (Path(KOL_ROOT) / rel).read_text(encoding="utf-8")
+        src = (kol_snapshot / rel).read_text(encoding="utf-8")
         profile = file_profile(src, file_label=rel)
         assert profile["eligible"] is True, (rel, profile)
 

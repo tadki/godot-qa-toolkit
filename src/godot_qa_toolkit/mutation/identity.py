@@ -150,13 +150,13 @@ def normalize_project_godot(text: str) -> list[str]:
 
 
 def boot_wiring_hash(project_root: str) -> str:
-    """boot/wiring hash：规范化 project.godot + autoload/ 清单 + testscan
-    引用 .tscn 清单的联合 sha1。
+    """boot/wiring hash：规范化 project.godot + autoload/ 清单的联合 sha1。
 
     autoload 清单 = autoload/ 下 .gd 的相对路径排序集（接线面，不含内容——
-    内容变更由 killer 证书与差分 scope hash 承接）；.tscn 清单 = tests 树
-    res://*.tscn 字面量排序集（测试驱动场景的接线面）。
-    """
+    内容变更由 killer 证书与差分 scope hash 承接）。SEE-1756 A4：tests 树
+    的 .tscn 名字清单移出身份包——它不参与任何位点杀活判定，先前只造成
+    「新测试引用场景 → 全量账本更换」的隐性全量重跑；场景装配的变化由
+    位点身份的场景内容哈希（C3）承接。"""
     root = Path(project_root)
     parts: list[str] = []
     pg = root / "project.godot"
@@ -168,18 +168,6 @@ def boot_wiring_hash(project_root: str) -> str:
         parts.extend(sorted(
             str(p.relative_to(root)).replace("\\", "/")
             for p in autoload_dir.rglob("*.gd")))
-    tests_dir = root / "tests"
-    if tests_dir.is_dir():
-        scenes: set[str] = set()
-        for gd in tests_dir.rglob("*.gd"):
-            try:
-                text = gd.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            for ref in _RES_REF_PATTERN.findall(text):
-                if ref.casefold().endswith(".tscn"):
-                    scenes.add(ref.strip().casefold())
-        parts.extend(sorted(scenes))
     return _sha1_text("\n".join(parts))
 
 

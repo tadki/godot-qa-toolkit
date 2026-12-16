@@ -123,17 +123,20 @@ class TestIdentityPack:
                       'More="*res://autoload/events.gd"\n')
         assert boot_wiring_hash(str(proj)) != h1
 
-    def test_wiring_hash_sensitive_to_tscn_refs(self, tmp_path):
+    def test_wiring_hash_insensitive_to_tscn_refs(self, tmp_path):
+        """SEE-1756 A4 改钉：tests 树的 .tscn 名字清单移出身份包——增删
+        测试引用的场景文件不改变 boot_wiring_hash（不再触发全量账本更换；
+        场景内容变化由位点身份的场景哈希承接）。"""
         proj = _write_project(tmp_path)
         h1 = boot_wiring_hash(str(proj))
         tests = proj / "tests"
         tests.mkdir()
         (tests / "test_scene.gd").write_text(
             'const S := preload("res://scenes/main.tscn")\n')
-        assert boot_wiring_hash(str(proj)) != h1
+        assert boot_wiring_hash(str(proj)) == h1
 
     def test_wiring_hash_ignores_non_tscn_refs(self, tmp_path):
-        """wiring hash 只收 .tscn 字面量——.gd 字面量与普通字符串不触发
+        """wiring hash 不收 tests 树资源清单——.gd 字面量与普通字符串不触发
         接线失效（.gd 内容漂移由 killer 证书与差分 scope hash 承接）。"""
         proj = _write_project(tmp_path)
         h1 = boot_wiring_hash(str(proj))

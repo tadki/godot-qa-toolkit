@@ -5,13 +5,13 @@
 - ``<project>/.qa-cache/gqt-mutation-resume-v2/<file-key>/manifest.json``——
   per-file 索引层：schema/ops 版本/header hash/含位点 scope hash 表。由
   run 收尾方（串行 run 自身 / 并发父层）单点写入，规避并发 worker 竞态。
-- ``<file-key>/<stable-id>.json``——per-mutant 条目（verdict + timeout_
-  streak + 全签名五元组），tmp+os.replace 原子写；同文件多 worker 各写各
+- ``<file-key>/<stable-id>.json``——per-mutant 条目（verdict + 全签名
+  五元组），tmp+os.replace 原子写；同文件多 worker 各写各
   id，天然无跨 worker 竞态（v1 per-seq 同款结论）。
 - file-key = sha1(rel|tests_glob|OPS_VERSION|binary)——**无 budget**（D6：
   budget 是每 run 差分后 retry 面的执行上限，不是 verdict 身份成分；进 key
   会让调预算的用户新建全空 manifest，差分收益归零）、**无 --mutation-warning
-  / --timeout-factor / timeout_streak**（D6 负面清单 + D5 黑名单条款）。
+  / --timeout-factor**（D6 负面清单 + D5 黑名单条款）。
 - v1 目录（gqt-mutation-resume）**不读不写不删**；在场即 stderr 一次性
   显式披露（一次性失效窗口：首个 v2 run 全量重跑）。
 - 诚实降级：manifest/条目读失败、schema 不符、毒条目 = 无该数据（重跑），
@@ -171,10 +171,7 @@ class ResumeStoreV2:
     # -- per-mutant 条目 ---------------------------------------------------
 
     def record_entry(self, entry: dict) -> bool:
-        """单 mutant 条目原子落盘；毒条目（启动失败类 run_error）拒收。
-
-        timeout_streak 决不进任何 key/黑名单（D5 条款）——它只是条目字段。
-        """
+        """单 mutant 条目原子落盘；毒条目（启动失败类 run_error）拒收。"""
         if _is_poison_entry(entry):
             return False
         try:

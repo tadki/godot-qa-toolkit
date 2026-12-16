@@ -7,8 +7,8 @@
 - §06：矩阵补格——suspect/invalid_mutant 复用档、run_error/unknown 重跑档、
   判定序（header > scope > 全签名 > verdict）、budget<=0 零执行、untouched
   区间合并/切分；
-- §08：毒 run 守卫精确边界（5/10 毒、4/8 非毒）、空窗口、pinned×毒窗口、
-  缺 streak 字段降级、survived 清 streak、毒守卫按窗口口径；
+- §08（SEE-1756 A5 改钉退役）：毒 run 守卫与超时钉死档已随卡住登记表
+  单源化删除，其替代语义钉在 test_see1756_hang_merge.py；
 - §10：per-mutant 并发 worker 分片写竞态（manifest 索引层 + per-id 条目
   多线程并发 + 多 store 实例交错）后数据完整一致；pinned prior 下差分 vs
   --mutate-all verdict 一致；
@@ -26,11 +26,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.diffengine import (
-    apply_timeout_streaks,
     budget_on_retry,
     plan_diff,
-    prior_timeout_streak,
-    streak_for,
     untouched_ranges,
 )
 from godot_qa_toolkit.mutation.ops import Mutant, _collect_mutations
@@ -305,94 +302,6 @@ class TestBudgetAndRanges:
         items = [SimpleNamespace(line=i) for i in (3, 1, 7, 2, 10, 9)]
         assert untouched_ranges(items) == [[1, 3], [7, 7], [9, 10]]
         assert untouched_ranges([]) == []
-
-
-# ============================================================================
-# §08 timeout_pinned —— 毒守卫精确边界与固定组合
-# ============================================================================
-
-def _m(i=1):
-    return Mutant(file="x.gd", line=2, column=11, operator="+", original="+",
-                  mutated="-", kind="AOR", scope_id="add", n=i,
-                  stable_id=f"x.gd#func:add#{i}")
-
-
-def _rec(verdict="timeout"):
-    return {"file": "x.gd", "line": 2, "column": 11, "kind": "AOR",
-            "operator": "+", "original": "+", "mutated": "-",
-            "verdict": verdict, "reason": "GUT timed out", "line_text": "..."}
-
-
-class TestPoisonGuardBoundaries:
-    def _raw(self, n_timeout, n_killed, base=0):
-        pairs = [(_m(base + i + 1), _rec("timeout")) for i in range(n_timeout)]
-        pairs += [(_m(100 + base + j), _rec("killed"))
-                  for j in range(n_killed)]
-        return pairs
-
-    def test_exact_half_ratio_5_of_10_is_poison(self):
-        """边界精确定义：≥50% 且 ≥5 条——5/10 恰好落毒；毒窗口内 timeout
-        不落 streak（无 prior → 保持 0）且无人 pinned。"""
-        out = apply_timeout_streaks(self._raw(5, 5), {}, {"func:add": "S"}, 0.0)
-        assert out.suspended is True
-        assert out.pinned_ids == []
-        timeouts = [e for e in out.entries if e["verdict"] == "timeout"]
-        killed = [e for e in out.entries if e["verdict"] == "killed"]
-        assert len(timeouts) == 5 and len(killed) == 5
-        assert all(e["timeout_streak"] == 0 for e in timeouts)
-
-    def test_four_of_eight_not_poison(self):
-        """占比过半但条数不足 5 → 非毒（count 门在前）。"""
-        out = apply_timeout_streaks(self._raw(4, 4), {}, {"func:add": "S"}, 0.0)
-        assert out.suspended is False
-
-    def test_empty_window_no_crash_and_not_poison(self):
-        out = apply_timeout_streaks([], {}, {}, 0.0)
-        assert out.suspended is False
-        assert out.records == [] and out.entries == []
-        assert out.pinned_ids == []
-
-    def test_poison_window_keeps_pinned_pinned_with_held_streak(self):
-        """毒窗口内 prior pinned 重判 timeout：保留原 streak，仍 pinned
-        （毒窗口不提供任何解除证据）。"""
-        priors = {"x.gd#func:add#1": {"verdict": "timeout_pinned",
-                                 "timeout_streak": 2}}
-        # 非毒窗口（1/10）：prior pinned 重判 timeout → streak 增长 2→3
-        raw = [(_m(1), _rec("timeout"))]
-        raw += [(_m(10 + j), _rec("killed")) for j in range(9)]
-        out = apply_timeout_streaks(raw, priors, {"func:add": "S"}, 0.0)
-        e1 = next(e for e in out.entries if e["id"] == "x.gd#func:add#1")
-        assert (e1["verdict"], e1["timeout_streak"]) == ("timeout_pinned", 3)
-        poison_raw = [(_m(1), _rec("timeout"))]
-        poison_raw += [(_m(50 + j), _rec("killed")) for j in range(5)]
-        poison_raw += [(_m(60 + j), _rec("timeout")) for j in range(4)]
-        out2 = apply_timeout_streaks(poison_raw, priors, {"func:add": "S"}, 0.0)
-        assert out2.suspended is True
-        e1b = next(e for e in out2.entries if e["id"] == "x.gd#func:add#1")
-        assert (e1b["verdict"], e1b["timeout_streak"]) == \
-            ("timeout_pinned", 2)
-
-    def test_prior_missing_streak_field_degrades_to_fresh_count(self):
-        assert streak_for({"verdict": "timeout"}, "timeout") == \
-            (1, "timeout")
-        assert prior_timeout_streak({"verdict": "timeout"}) == 0
-
-    def test_survived_prior_clears_stale_streak(self):
-        prior = {"verdict": "survived", "timeout_streak": 9}
-        assert streak_for(prior, "survived") == (0, "survived")
-        assert prior_timeout_streak(prior) == 0
-
-    def test_poison_guard_is_per_window(self):
-        """毒守卫按调用窗口计（模块 docstring 披露口径）：两半窗口各自
-        非毒，合并不毒化历史——钉死契约口径防实现漂移。"""
-        wa = self._raw(3, 2)
-        wb = self._raw(3, 2, base=200)
-        assert apply_timeout_streaks(wa, {}, {"func:add": "S"}, 0.0).suspended \
-            is False
-        assert apply_timeout_streaks(wb, {}, {"func:add": "S"}, 0.0).suspended \
-            is False
-        assert apply_timeout_streaks(wa + wb, {}, {"func:add": "S"}, 0.0) \
-            .suspended is True
 
 
 # ============================================================================

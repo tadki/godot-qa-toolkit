@@ -221,7 +221,7 @@ _PLAN_GROUPS = {
     "preconditions": ("baseline_dirty", "baseline_failures",
                       "baseline_failure_names", "baseline_skip",
                       "kill_bail", "kill_bail_face", "kill_bail_scripts",
-                      "test_filter", "timeout_streak_suspended"),
+                      "test_filter"),
 }
 
 
@@ -265,7 +265,6 @@ _PLAN_FIELD_PARTITION = {
     "slot_mode": "runtime", "freshness": "runtime",
     "worker_channel": "runtime", "adaptive_timeout_s": "runtime",
     "timing_source": "runtime", "kill_bail_scripts": "runtime",
-    "timeout_streak_suspended": "runtime",
 }
 _PLAN_FAILURE_PATHS = (
     "route_drift", "selection_map_unusable", "no_mapped_tests",
@@ -633,15 +632,13 @@ def _report_base_summary(file: str, killed: int, survived: int,
     return summary, total
 
 
-def _report_conditional_keys(summary: dict, stage_timings, resumed, pinned_count,
+def _report_conditional_keys(summary: dict, stage_timings, resumed,
                              disclosures, timing_meta) -> None:
     """条件披露键（§SPEC-202 / SEE-1400 / §SPEC-1420-08/01/07 / SEE-1356）。"""
     if stage_timings is not None:
         summary["stage_timings"] = stage_timings
     if resumed is not None:
         summary["resumed"] = resumed
-    if pinned_count:
-        summary["timeout_pinned"] = pinned_count
     if disclosures:
         summary.update(disclosures)
     summary.update(timing_meta or explicit_timing_meta())
@@ -674,7 +671,6 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
                      timing_meta: dict | None = None,
                      resumed: int | None = None,
                      disclosures: dict | None = None,
-                     pinned_count: int = 0,
                      slot_info: dict | None = None,
                      original_src: str | None = None,
                      adaptive_timeout_s: int = 0,
@@ -715,7 +711,7 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
     _apply_mechanism_disclosures(summary, results, slot_info, original_src)
     # §SPEC-202 只加不改：完整报告路径恒携带 8 阶段全键（缺省阶段 0.0）；
     # dry-run / 零位点 / setup 错误契约不经本函数，形态零变化。
-    _report_conditional_keys(summary, stage_timings, resumed, pinned_count,
+    _report_conditional_keys(summary, stage_timings, resumed,
                              disclosures, timing_meta)
     # SEE-1416 §SPEC-1416-1：summary 自足——非 killed verdict 的 top 明细
     # 投影进场（键恒在场，`| jq '.summary'` 切片也不失明；零命中为空数组）。
@@ -927,7 +923,7 @@ def _worker_leg_preconditions(m, leg, tag: str, src: str) -> "dict | None":
             src=src)
     if not leg.gut_ran:
         # §SPEC-021：宿主目录面上限到点的具名证据在场 → 与冷通道腿超时
-        # 同档的 timeout verdict（原因含配置上限值）；apply_timeout_streaks
+        # 同档的 timeout verdict（原因含配置上限值）；卡住计数见 hang_registry
         # / executor ok 口径随冷通道 timeout 语义走。无超时证据的
         # gut_ran=false 仍是笼统 run_error（既有默认路径不动）。
         if getattr(leg, "dir_capped", False):

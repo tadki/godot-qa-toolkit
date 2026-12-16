@@ -47,7 +47,7 @@ _MEMBERSHIP_MUTATIONS = {"in": ["not in"]}
 # see1405/3（SEE-1405 §SPEC-012 发现二）：key 增二进制标识成分（win64/linux
 # verdict 互不复用，防跨二进制 store 互写）——又一次一次性失效窗口。
 # see1420/1（SEE-1420 Phase 1 一次 schema bump）：scope manifest + 稳定 id +
-# header hash + no-mutate + timeout_streak 并入同一次 v2 落地（定案 §三：
+# header hash + no-mutate 并入同一次 v2 落地（定案 §三：
 # 一次 bump 不拆三次失效窗口）——v1 store 不读不写不删，显式披露。
 # see1550/1（SEE-1550 M0 磁盘影子注入定案）：注入机制由内存注入改为磁盘影子
 # 注入（disk-farm/1）——旧 verdict 由假注入面产生，跨机制复用 = 脏合并；
@@ -57,7 +57,7 @@ _MEMBERSHIP_MUTATIONS = {"in": ["not in"]}
 # 旧 store 条目不读不写不删并披露（identity.disclose_superseded）。
 # see1550/3（§SPEC-020）：身份包增 exec_scheme（cold-shadow/1 vs
 # worker-reset/1）——file_key 全量换域，旧 store 一次性失效并披露。
-OPS_VERSION = "see1550/6"  # §SPEC-023（SEE-1738 Owner 2026-12-12 裁决）：卡住判定口径变更（同轮两次卡住由 timeout_pinned 档改为 killed）——库与报告形态变化，升级后既有差分结果一次性失效、全部重跑一次（旧库 timeout_pinned 条目随之「重跑一次」处置）；复用范围不扩大
+OPS_VERSION = "see1550/6"  # §SPEC-023（SEE-1738 Owner 2026-12-12 裁决）：卡住判定口径变更（同轮两次卡住判 killed）——库与报告形态变化，升级后既有差分结果一次性失效、全部重跑一次（旧库超时钉死档条目随之「重跑一次」处置）；复用范围不扩大
 
 # 边界常量翻转（Token 级精确匹配——值相等才算，杜绝 10 被当成 1 的子串误配）
 _CONSTANT_MUTATIONS = {

@@ -166,7 +166,6 @@ def _accumulate_chunk(agg: dict, cr: dict,
         agg["coverage_prefilter"] = merged_pf
     for k in ("mutants", "killed", "survived", "suspect",
               "timeout", "run_errors", "invalid_mutants", "resumed",
-              "timeout_pinned",
               # SEE-1667 R-BUG-3：未签发证书的 killed 条数随分片求和——
               # 复用条数（resumed）与未签发条数在文件级 summary 均可见。
               "killed_cert_omitted"):
@@ -246,7 +245,7 @@ def _new_file_agg(file: str) -> dict:
     return {
         "file": file, "mutants": 0, "killed": 0, "survived": 0,
         "suspect": 0, "timeout": 0, "run_errors": 0,
-        "invalid_mutants": 0, "resumed": 0, "timeout_pinned": 0,
+        "invalid_mutants": 0, "resumed": 0,
         "killed_cert_omitted": 0,
         "executed": None,
         "jobs": 0, "ok": True, "failures": [], "scoped": None,
@@ -358,8 +357,6 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         "budget": agg["budget"],
         "scoped": agg["scoped"],
         "baseline_reused": agg["baseline_reused"],
-        **({"timeout_pinned": agg["timeout_pinned"]}
-           if agg["timeout_pinned"] else {}),
         **(_truncation_disclosure(agg)),
         **({"attention": agg["attention"]}
            if agg.get("attention") else {}),

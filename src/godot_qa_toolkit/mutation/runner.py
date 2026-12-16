@@ -83,7 +83,7 @@ from .reporting import (
     _valid_mutants,
     classify_worker_leg, line_text_of,)
 from ..gutexec.engine import GlobalGodotGate
-from .diffengine import apply_timeout_streaks, make_entry, streak_for
+from .diffengine import make_entry
 from .coverlink import selection_map_path
 from .planner import dry_run_estimate, plan_execution
 from .progress import make_reporter
@@ -1083,8 +1083,7 @@ def _record_normal_duration(tests_glob: "str | None", verdict: dict,
     超时腿不采信。"""
     if tail is None:
         return
-    if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
-                                          "run_error"):
+    if (verdict or {}).get("verdict") in ("timeout", "run_error"):
         return
     from .killbail import (parse_gut_timing_marker,
                            parse_scripts_progress)
@@ -1197,8 +1196,7 @@ def _recheck_and_archive(verdict: dict, tests_glob: "str | None",
     tail = _LAST_LEG_TAIL
     if tail is None:
         return
-    if (verdict or {}).get("verdict") in ("timeout", "timeout_pinned",
-                                          "run_error"):
+    if (verdict or {}).get("verdict") in ("timeout", "run_error"):
         return
     progress = parse_scripts_progress(tail)
     if progress is not None and progress[0] != progress[1]:
@@ -1261,22 +1259,15 @@ def _run_cold_legs(path, project_root, original_src, backup, mutants,
         # SEE-1525 进度面唯一计数点：人眼进度行 + 机器可读分片。
         if reporter is not None:
             reporter.record(m, verdict, time.monotonic() - t_mutant)
-        # 逐腿乐观落盘（中断安全增量落盘：乐观 streak，毒窗口收尾修正）。
-        # §SPEC-023：冷腿循环的终态不再有挂起档（同轮两次卡住判击杀），
-        # 逐腿即时入库与库的乐观落盘语义一致（确认标记只在归档/确认点写）。
+        # 逐腿落盘（中断安全增量落盘；卡住计数唯一活在卡住登记表，
+        # 条目无 streak——SEE-1756 A5）。
         if store2 is not None:
-            prior = prior_entries.get(m.stable_id)
-            streak, v2_verdict = streak_for(prior, verdict["verdict"])
-            store2.record_entry(make_entry(m, verdict, v2_verdict, streak,
+            store2.record_entry(make_entry(m, verdict, verdict["verdict"],
                                            scopes or {}, time.time()))
-        # 中断安全增量落盘：乐观 streak（毒窗口收尾修正）。
         # SEE-1405 发现三毒条目防护由 resume2.record_entry 承接
         # （启动失败类 run_error 拒收——verdict 零信息量）。
         # SEE-1728（K-R6 单次记录）：本腿耗时入窗（K-R1 键 / K-R2 完整面门）
         _recheck_and_archive(verdict, tests_glob, direct_scripts)
-    # §SPEC-023(a)：同轮两次卡住的位点已在上游判成击杀（非挂起腿逐腿
-    # 乐观落盘），此处不再有「挂起腿延后落盘」分支（挂起档在冷腿循环里
-    # 已不可达——R2-返修 G）。
     return raw_pairs
 
 def _synthesized_map_baseline(path, project_root, tests_glob):
@@ -1550,8 +1541,8 @@ def _run_mutant_loop(
     kill_bail: bool | None = None,
 ) -> tuple[list, bool, float, dict]:
     """逐 mutant 跑 GUT 并分类判定；返回 (raw_pairs, baseline_reused,
-    baseline_elapsed, slot_info)。verdict 记录不在此处进 results——D5 streak
-    是窗口级判定，由调用方 apply_timeout_streaks 落定后统一扩展。"""
+    baseline_elapsed, slot_info)。verdict 记录不在此处进 results——由调用方
+    收尾统一扩展（SEE-1756 A5：streak 窗口落定已退役，逐腿终态即终态）。"""
     with tempfile.TemporaryDirectory() as workdir:
         # SEE-1606 §SPEC-P1：baseline 前权威比对门——setup 权威 scheme 与
         # 实跑重解析漂移即具名失败（零 baseline 支付、零槽写入）。

@@ -64,12 +64,14 @@ class TestDiffMatrix:
         plan = self._plan(prior={_first(_mutants()).stable_id: prior})
         assert plan.triggers[_first(_mutants()).stable_id] == "retry:timeout"
 
-    def test_timeout_pinned_always_retries(self):
-        """pinned 永远重跑——防解除路径失效变永久毒条目（Harti S2'）。"""
+    def test_legacy_pinned_verdict_reruns_as_unknown(self):
+        """SEE-1756 A5：退役档的旧库条目按未知 verdict 重跑一次
+        （不再有「确认后免跑」的第二套卡住计数）。"""
         prior = {**PRIOR, "verdict": "timeout_pinned", "timeout_streak": 2}
         plan = self._plan(prior={_first(_mutants()).stable_id: prior})
+        assert _first(_mutants()).stable_id not in plan.reused
         assert plan.triggers[_first(_mutants()).stable_id] == \
-            "retry:timeout_pinned"
+            "retry:unknown_verdict:timeout_pinned"
 
     def test_scope_change_runs_whole_scope(self):
         plan = self._plan(scopes={"func:add": "S2"})

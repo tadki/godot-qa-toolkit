@@ -406,8 +406,7 @@ def _legs_resolve_transient_if_clean(hot_row, verdict) -> None:
     if hot_row is None:
         return
     v = verdict or {}
-    if v.get("verdict") in ("timeout", "timeout_pinned", "run_error",
-                             "invalid_mutant"):
+    if v.get("verdict") in ("timeout", "run_error", "invalid_mutant"):
         return
     if v.get("killed_by_nontermination"):
         return
@@ -712,15 +711,14 @@ def _wb_parity_inject(slot, target_rel, original_src, target_res):
 
 
 def _wb_record_factory(reporter, store2, prior_entries, scopes):
-    """记录回调：reporter 进度 + v2 条目增量落盘（乐观 streak）。"""
+    """记录回调：reporter 进度 + v2 条目增量落盘（SEE-1756 A5：无 streak
+    ——卡住计数唯一活在卡住登记表）。"""
     def _record(m, verdict, elapsed_s=0.0):
         if reporter is not None:
             reporter.record(m, verdict, elapsed_s)
         if store2 is not None:
-            from .diffengine import make_entry, streak_for
-            prior = prior_entries.get(m.stable_id)
-            streak, v2 = streak_for(prior, verdict["verdict"])
-            store2.record_entry(make_entry(m, verdict, v2, streak,
+            from .diffengine import make_entry
+            store2.record_entry(make_entry(m, verdict, verdict["verdict"],
                                            scopes or {}, time.time()))
     return _record
 

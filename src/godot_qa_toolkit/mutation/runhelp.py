@@ -21,7 +21,7 @@ from ..timing import project_relative
 from . import beacon
 from . import shadow
 from . import shadowpool
-from .diffengine import apply_timeout_streaks, make_entry, streak_for
+from .diffengine import make_entry
 from ..gutexec.engine import GlobalGodotGate
 from .identity import INJECT_SCHEME, identity_pack
 from .identity import identity_pack
@@ -240,19 +240,12 @@ def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
                    store2, timing_store, baseline_reused, baseline_elapsed,
                    timing_meta, reused, invalid_count, budget, scoped,
                    disclosures, slot_info, original_src, clock) -> dict:
-    """D5 streak 落定（权威口径）：streak/pinned 转化 + 毒 run 修正——
-    循环内乐观落盘已保证中断安全，毒窗口时改写条目为未递增 streak。"""
+    """收尾：记录并报告（SEE-1756 A5：streak 窗口落定退役——逐腿终态即
+    终态，条目已在循环内落盘，此处不再改写）。"""
     from godot_qa_toolkit.mutation import runner as _r
 
     clock.add("baseline", baseline_elapsed)
-    streaks = apply_timeout_streaks(raw_pairs, prior_entries, scope_hashes,
-                                    time.time())
-    results.extend(streaks.records)
-    if streaks.suspended:
-        for e in streaks.entries:
-            store2.record_entry(e)
-        print("mutation: timeout streak suspended: suspected infra run",
-              file=sys.stderr)
+    results.extend(r for _, r in raw_pairs)
     _record_timing_sample(timing_store, baseline_reused, baseline_elapsed,
                           timing_meta)
     # SEE-1717 §SPEC-014：差分复用被评估（diff_skipped 在场）时 resumed
@@ -261,11 +254,10 @@ def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
     if presence is not None:
         disclosures.update(presence)
     diff_evaluated = presence is not None
-    killed, survived, timeout_count, pinned_count, run_error_count, \
+    killed, survived, timeout_count, run_error_count, \
         suspect_count = _tally(results)
     return _mutation_report(str(path), killed, survived, timeout_count,
                             run_error_count, suspect_count,
-                            pinned_count=pinned_count,
                             invalid_count=invalid_count,
                             budget=budget, results=results,
                             scoped=scoped, baseline_reused=baseline_reused,
@@ -273,10 +265,6 @@ def _exec_finalize(path, results, raw_pairs, prior_entries, scope_hashes,
                             resumed=len(reused) if (reused or diff_evaluated)
                             else None,
                             disclosures=disclosures or None,
-                            # §SPEC-020（K-R17）：pinned_count 取终态
-                            # timeout_pinned 记录总数（streak 转化 ⊆ results
-                            # 已被 _tally 计入；复用确认条目同样计入）——
-                            # 串行与并行 summary 同面。
                             slot_info=slot_info, original_src=original_src,
                             adaptive_timeout_s=_r._adaptive_timeout,
                             stage_timings=clock.disclosure())
@@ -356,9 +344,9 @@ def _sm_classify(m, rc, tail, baseline_failures, baseline_dirty, original_src,
             f"before execution", src=original_src)
     hung = killbail.parse_host_hung_marker(tail or "")
     if hung is not None:
-        # SEE-1728 §SPEC-020（K-3）：宿主不终止归 timeout 档（九态映射：
-        # 死循环超时记 timeout / timeout_pinned，启动/自检/注入的环境失败
-        # 才记 run_error）——不再记 run_error（run_error 每轮重跑且卡 ok 门）。
+        # SEE-1728 §SPEC-020（K-3）：宿主不终止归 timeout 档（启动/自检/
+        # 注入的环境失败才记 run_error）——不终止的击杀判定由卡住登记表
+        # 的两次口径承接（SEE-1756 A5 单源）。
         return _mutant_record(
             m, "timeout",
             f"host_hung: direct-drive wait exceeded {hung['waited_ms']}ms "
@@ -453,19 +441,16 @@ def adaptive_timeout_for(baseline_elapsed: float, timeout_s: int,
     return max(timeout_s, int(baseline_elapsed * k) + 1)
 
 
-def _tally(results: list[dict]) -> tuple[int, int, int, int, int, int]:
-    """results（含复用/invalid/streak 终态记录）→ 六档计数。
-
-    timeout_pinned 档（K-R17）：串行直调路径的复用确认条目经
-    `_rebuild_reused_records` 进 results——必须计入（与并行分片路径
-    同面）；修前五档没有该键，串行 summary 的 timeout_pinned 恒缺席。"""
-    tally = {"killed": 0, "survived": 0, "timeout": 0, "timeout_pinned": 0,
+def _tally(results: list[dict]) -> tuple[int, int, int, int, int]:
+    """results（含复用/invalid 终态记录）→ 五档计数（SEE-1756 A5：退役的
+    超时钉死档不再存在——卡住计数唯一活在卡住登记表）。"""
+    tally = {"killed": 0, "survived": 0, "timeout": 0,
              "run_error": 0, "suspect": 0}
     for r in results:
         if r["verdict"] in tally:
             tally[r["verdict"]] += 1
     return (tally["killed"], tally["survived"], tally["timeout"],
-            tally["timeout_pinned"], tally["run_error"], tally["suspect"])
+            tally["run_error"], tally["suspect"])
 
 
 def _record_timing_sample(timing_store, baseline_reused: bool,

@@ -39,9 +39,9 @@ class TestUnreachableNotAVerdict:
         assert "unreachable" not in SKIP_VERDICTS
         assert "unreachable" not in RETRY_VERDICTS
         all_verdicts = SKIP_VERDICTS | RETRY_VERDICTS
+        # SEE-1756 A5：超时钉死档退役，verdict 词表五档。
         assert all_verdicts == {"killed", "suspect", "invalid_mutant",
-                                "survived", "timeout", "timeout_pinned",
-                                "run_error"}
+                                "survived", "timeout", "run_error"}
 
     def test_unreachable_sites_are_not_skipped(self, tmp_path, monkeypatch):
         """零静态引用目标的位点照常执行（不 skip）——orphan 负对照行为面。"""

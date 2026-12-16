@@ -37,9 +37,12 @@ def _build_project_files(proj: Path) -> None:
     shutil.copytree(FORMS_TEMPLATE, proj)
     shutil.copytree(gut_addon_src(), proj / "addons" / "gut")
     (proj / "calc_sign.gd").write_text(TARGET_SRC, encoding="utf-8")
-    tests = proj / "tests" / "d28"
-    tests.mkdir(parents=True)
-    # 基线红（by design）；killer 在绿脚本（变异可被杀）
+    tests = proj / "tests"
+    tests.mkdir(parents=True, exist_ok=True)
+    # 基线红（by design）；killer 在绿脚本（变异可被杀）。
+    # 必须放 `res://tests/` 顶层：显式 --tests 目录面的 GUT `-gdir` 不递归
+    # （SEE-1623 H1），子目录里的红测试收集不到 → 判定表无红 → 中止门的
+    # 前提（基线脏）造不出来（R6 D-003 实证）。
     (tests / "test_red.gd").write_text(
         "extends GutTest\n\n\n"
         "func test_red_by_design() -> void:\n"
@@ -76,10 +79,13 @@ def test_dirty_baseline_unsupported_face_aborts_named(d28_project):
     """§SPEC-028：基线含红测试而宿主没有剔除 → ok=false、run_error=true、
     failures 里没有位点判定（中止在基线段，零 mutant GUT）。"""
     target = str(d28_project / "calc_sign.gd")
-    # 显式 `--tests` 目录面 = 冷通道无逐测试过滤原语（face_scripts None）
+    # 显式 `--tests` 目录面 + 冷通道（worker_channel=False 显式旗标，最高
+    # 优先）= 无逐测试跳过原语：基线红无法物理剔除 → 具名中止。
+    # （缺省常驻通道宿主会物理 skip_red——R6 D-003 实证 marked=1/1、
+    # 不触发中止，与本用例钉的前提不同面。）
     r = run_mutation(target, str(d28_project), budget=10, timeout_s=120,
                      tests_glob="res://tests/", kill_bail=False,
-                     mutate_all=True)
+                     mutate_all=True, worker_channel=False)
     assert r["ok"] is False
     s = r["summary"]
     assert s.get("run_error") is True

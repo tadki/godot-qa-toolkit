@@ -183,14 +183,15 @@ def test_jobs1_vs_jobs4_identical(proj):
     assert m4 == m1, f"verdict mismatch: {sorted(set(m1) ^ set(m4))[:5]}"
     assert len(m4) == s4["mutants"], \
         f"each retry site exactly once: entries={len(m4)} mutants={s4['mutants']}"
-    # killed 证书有效（每条 killed 带 killer-cert/4 证书）
+    # killed 证书有效（每条 killed 带 killer-cert/5 证书——SEE-1756 契约 8
+    # CERT_SCHEMA 升版 /4→/5，钉随版走）
     from godot_qa_toolkit.mutation.resume2 import RESUME_V2_DIRNAME
     for pth in (proj["root"] / ".qa-cache" / RESUME_V2_DIRNAME).glob(
             "*/[!m]*.json"):
         rec = json.loads(pth.read_text(encoding="utf-8"))
         if rec.get("verdict") == "killed":
             certs = rec.get("killed_by") or []
-            assert certs and all(c.get("schema") == "killer-cert/4"
+            assert certs and all(c.get("schema") == "killer-cert/5"
                                  for c in certs), rec.get("id")
     assert s1["selection_mode"] == s4["selection_mode"] == "lines"
     # jobs4 真并行：片数 > 1 且 jobs = min(请求, 片数)

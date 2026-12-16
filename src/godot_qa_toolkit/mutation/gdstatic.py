@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -55,6 +56,29 @@ _MAX_RESOLVE_DEPTH = 3
 
 _class_script_maps: "dict[str, dict[str, str]]" = {}
 _member_script_intros: "dict[str, dict]" = {}
+# R6：全文件扫描结果按内容哈希记忆化——账本对每个比较操作数都走
+# `type_at`/`static_type_of`，大文件（KOL item_container 700+ 行、323
+# 位点）上每次全量重扫 + 跨文件 FOR 元素级联 = 分钟级卡死（§SPEC-034
+# 判据文件 dry-run 实证）；key = 文本 sha1 + root + depth，深度参与
+# key（递归结果随深度不同）。上限防长驻进程无限增长。
+_scan_cache: "dict[tuple, object]" = {}
+_SCAN_CACHE_LIMIT = 512
+
+
+def _scan_key(src: str, project_root: "str | None", depth: int) -> tuple:
+    return (hashlib.sha1(src.encode("utf-8", errors="replace")).hexdigest(),
+            str(project_root), depth)
+
+
+def _scan_cached(key: tuple) -> "object | None":
+    return _scan_cache.get(key)
+
+
+def _scan_store(key: tuple, value: object) -> object:
+    if len(_scan_cache) >= _SCAN_CACHE_LIMIT:
+        _scan_cache.clear()
+    _scan_cache[key] = value
+    return value
 
 
 def decl_events(src: str, project_root: "str | None" = None,
@@ -62,7 +86,12 @@ def decl_events(src: str, project_root: "str | None" = None,
     """声明事件流：(行号, 名字, 类型, 所在函数名或 None=类级)。
 
     供作用域感知解析（`type_at`）：函数局部声明只在同函数内可见，
-    类级声明（函数外的 var/const）全文件可见。"""
+    类级声明（函数外的 var/const）全文件可见。结果按内容记忆化——
+    调用方不得改写返回列表。"""
+    key = _scan_key(src, project_root, depth)
+    cached = _scan_cached(key)
+    if cached is not None:
+        return cached  # type: ignore[return-value]
     out: "list[tuple[int, str, str, str | None]]" = []
     cur_func: "str | None" = None
     for line_no, line in enumerate(src.splitlines(), 1):
@@ -99,7 +128,7 @@ def decl_events(src: str, project_root: "str | None" = None,
                                                project_root, depth),
                         cur_func))
             continue
-    return out
+    return _scan_store(key, out)
 
 
 def type_at(src: str, name: str, line: int,
@@ -140,7 +169,12 @@ def type_at(src: str, name: str, line: int,
 
 def typed_introductions(src: str, project_root: "str | None" = None,
                         depth: int = 0) -> "dict[str, set[str]]":
-    """名字 → 该文件内全部引入的类型集合（""= 无注解引入）。"""
+    """名字 → 该文件内全部引入的类型集合（""= 无注解引入）。
+    结果按内容记忆化——调用方不得改写返回字典。"""
+    key = _scan_key(src, project_root, depth)
+    cached = _scan_cached(key)
+    if cached is not None:
+        return cached  # type: ignore[return-value]
     out: "dict[str, set[str]]" = {}
     for line in src.splitlines():
         m = _TYPED_DECL_RE.match(line)
@@ -174,7 +208,7 @@ def typed_introductions(src: str, project_root: "str | None" = None,
                 name = seg.strip().split(":=")[0].split("=")[0].strip()
                 if re.fullmatch(r"[A-Za-z_]\w*", name):
                     out.setdefault(name, set()).add("")
-    return out
+    return _scan_store(key, out)
 
 
 def _infer_init_type(init: str, src: str, project_root: "str | None",

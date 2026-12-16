@@ -955,10 +955,19 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
         if ctx is None:
             continue
         _inject_one(r, ctx)
-        # SEE-1615 §SPEC-PERF2：等价剪枝披露（父层单点注入 per-file summary）
+        # SEE-1756 B1：等价披露（父层单点注入 per-file summary）——系统条目
+        # 命中时出现；项目条目生效/未生效与逐位点判定为加法键。
         eq_disc = ctx.get("equivalent_pruned")
-        if eq_disc and eq_disc.get("enabled"):
+        if eq_disc and eq_disc.get("items"):
             r.setdefault("summary", {})["equivalent_pruned"] = eq_disc
+        if ctx.get("equivalent_registered"):
+            r["summary"]["equivalent_registered"] = \
+                ctx["equivalent_registered"]
+        if ctx.get("equivalent_ineffective"):
+            r["summary"]["equivalent_ineffective"] = \
+                ctx["equivalent_ineffective"]
+        if ctx.get("site_decisions"):
+            r["summary"]["site_decisions"] = ctx["site_decisions"]
         # manifest 索引层单点写（收尾方唯一写者——并发竞态规避）
         ctx["store2"].write_manifest(
             ctx["header_hash"], ctx["scope_hashes"],

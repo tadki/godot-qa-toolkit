@@ -120,7 +120,7 @@ def test_zero_execution_wrapup_passes_worker_channel(
         lambda *a, **k: ({"res://tests/": {"rc": 0, "tail": "",
                                            "elapsed": 1.0}}, {}))
     monkeypatch.setattr(executor, "_apply_coverage_prefilter",
-                        lambda plan, *a, **k: ([], list(plan.executed)))
+                        lambda remaining, *a, **k: ([], list(remaining)))
     monkeypatch.setattr(executor, "budget_on_retry",
                         lambda pool, budget: ([], list(pool)))
     run_mutation_files([target], proj, budget=10, jobs=4,

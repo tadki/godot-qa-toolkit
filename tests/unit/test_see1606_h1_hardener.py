@@ -613,12 +613,24 @@ class TestPlanChunksFlagChain:
                             lambda f: ("SRC", [], 0, None, None))
         monkeypatch.setattr(pl, "_plan_resolve_gate",
                             lambda *a, **k: ("res://tests/", {}, [], None))
+        import types as _t
         monkeypatch.setattr(pl, "_plan_diff_phase",
                             lambda *a, **k: ("h", [], {}, None, None, None,
-                                             None, None))
-        monkeypatch.setattr(pl, "_plan_budget_phase",
-                            lambda *a, **k: ([], [], [], {"elapsed": 1.0},
-                                             [], False))
+                                             None, None,
+                                             _t.SimpleNamespace(matches={},
+                                                                registered=[],
+                                                                ineffective=[],
+                                                                system_pruned={},
+                                                                system_counts={}),
+                                             _t.SimpleNamespace(
+                                                 executed=[], reused={},
+                                                 triggers={}, uncovered=[],
+                                                 uncovered_reasons={},
+                                                 untouched=[],
+                                                 budget_truncated=False,
+                                                 diff_plan=None)))
+        monkeypatch.setattr(pl, "_shared_baseline_phase",
+                            lambda *a, **k: {"elapsed": 1.0})
 
         def fake_finish(*args, **kwargs):
             captured["positional"] = args

@@ -1,0 +1,189 @@
+"""SEE-1756 B3–B6：项目等价条目（.gqt-equivalents.json）。
+
+钉死的语义：
+- 登记后位点跳过执行并单列 equivalent_registered；未登记照跑（B3）；
+- 字段统一与 schema 具名失败（缺必填/类别词表外/data_convention 无守护
+  测试 → EquivalenceLedgerError，零位点执行）（B4）；
+- 位点签名不符 site_not_found；scope_hash 变 function_changed（B5）；
+- data_convention 守护测试缺失/红/拿不到判定表 → 登记不生效、位点照跑、
+  报告具名（B6）。
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+import pytest
+
+from godot_qa_toolkit.mutation import equivalent as EQ
+from godot_qa_toolkit.mutation.equivalent import (
+    EquivalenceLedgerError,
+    load_project_ledger,
+    query_file,
+)
+from godot_qa_toolkit.mutation.ops import _collect_mutations
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+
+SRC = ("func add(a, b):\n"
+       "\treturn a + b\n")
+
+
+def _real_scope_hash() -> str:
+    _, _, _tagged, scopes = build_manifest(SRC, "x.gd",
+                                           _collect_mutations(SRC, "x.gd"))
+    return scopes["func:add"]
+
+
+def _proj(tmp_path, ledger=None):
+    root = tmp_path / "proj"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "calc.gd").write_text(SRC)
+    if ledger is not None:
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
+    return root
+
+
+def _run(root, verdict_table=None):
+    _, _, tagged, scopes = build_manifest(SRC, "x.gd",
+                                          _collect_mutations(SRC, "x.gd"))
+    result = query_file(str(root), SRC, tagged, scopes=scopes,
+                        verdict_table=verdict_table)
+    return tagged, result
+
+
+def _entry(**overrides):
+    match = {"file": "x.gd", "scope_id": "func:add",
+             "scope_hash": _real_scope_hash(),
+             "line": 2, "column": 11, "kind": "AOR", "operator": "+",
+             "original": "+", "mutated": "-"}
+    base = {"match": match, "category": "static_undecidable",
+            "reason": "防御性空值检查在该程序里恒走不到",
+            "premise": "b 恒非零；b 变零即失效",
+            "guard_tests": [], "registered_by": "harti",
+            "date": "2026-12-16", "review_status": "accepted"}
+    base["match"].update(overrides.pop("match", {}))
+    base.update(overrides)
+    return {"schema": EQ.PROJECT_LEDGER_SCHEMA, "entries": [base]}
+
+
+class TestProjectEntryLifecycle:
+    def test_registered_site_is_matched_and_listed(self, tmp_path):
+        root = _proj(tmp_path, _entry())
+        tagged, result = _run(root)
+        assert result.matches, "登记位点应命中账本"
+        assert all(info["source"] == "project"
+                   for info in result.matches.values())
+        assert result.registered and not result.ineffective
+        row = result.registered[0]
+        for key in ("category", "reason", "premise", "guard_tests",
+                    "registered_by", "date", "review_status"):
+            assert key in row
+        assert not EQ.disclose_summary(result).get("equivalent_ineffective")
+        assert EQ.disclose_summary(result)["equivalent_registered"]
+
+    def test_unregistered_sites_run_normal(self, tmp_path):
+        root = _proj(tmp_path)
+        tagged, result = _run(root)
+        assert result.matches == {}
+        assert result.registered == [] and result.ineffective == []
+
+
+class TestSchemaFailLoud:
+    def test_missing_required_field_named_error(self, tmp_path):
+        bad = _entry()
+        del bad["entries"][0]["reason"]
+        root = _proj(tmp_path, bad)
+        with pytest.raises(EquivalenceLedgerError) as ei:
+            load_project_ledger(str(root))
+        assert "reason" in str(ei.value)
+
+    def test_category_out_of_vocabulary_named_error(self, tmp_path):
+        bad = _entry(category="vibes")
+        root = _proj(tmp_path, bad)
+        with pytest.raises(EquivalenceLedgerError) as ei:
+            load_project_ledger(str(root))
+        assert "category" in str(ei.value)
+
+    def test_data_convention_requires_guard_tests(self, tmp_path):
+        bad = _entry(category="data_convention")
+        root = _proj(tmp_path, bad)
+        with pytest.raises(EquivalenceLedgerError) as ei:
+            load_project_ledger(str(root))
+        assert "guard_tests" in str(ei.value)
+
+    def test_query_surfaces_ledger_error_zero_sites(self, tmp_path):
+        bad = _entry()
+        del bad["entries"][0]["match"]
+        root = _proj(tmp_path, bad)
+        # schema 不合法 → 具名 fail-loud（零位点执行；串行/父层入口转
+        # run_error 中止，见 runner._core_prepare 的捕获）。
+        with pytest.raises(EquivalenceLedgerError):
+            load_project_ledger(str(root))
+
+
+class TestEffectiveness:
+    def test_site_not_found_when_signature_moves(self, tmp_path):
+        bad_match = _entry(match={"line": 2, "column": 99})
+        root = _proj(tmp_path, bad_match)
+        tagged, result = _run(root)
+        assert result.matches == {}
+        assert result.ineffective and \
+            result.ineffective[0]["why"] == "site_not_found"
+
+    def test_function_changed_when_scope_hash_drifts(self, tmp_path):
+        root = _proj(tmp_path, _entry(match={"scope_hash": "drifted-hash"}))
+        tagged, result = _run(root)
+        assert result.matches == {}
+        assert result.ineffective and \
+            result.ineffective[0]["why"] == "function_changed"
+
+    def test_site_runs_after_ineffective(self, tmp_path):
+        """登记不生效 → 位点照跑（不在 matches = 不被 gate 排除）。"""
+        root = _proj(tmp_path, _entry(match={"line": 2, "column": 99}))
+        tagged, result = _run(root)
+        assert all(m.stable_id not in result.matches for m in tagged)
+
+
+class TestGuardTests:
+    def test_guard_test_missing(self, tmp_path):
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_absent.gd::t_x"])
+        root = _proj(tmp_path, e)
+        tagged, result = _run(root)
+        assert result.matches == {}
+        assert result.ineffective[0]["why"] == "guard_test_missing"
+
+    def test_guard_test_red(self, tmp_path):
+        (tests := None)
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_g.gd::t_g"])
+        root = _proj(tmp_path, e)
+        (root / "tests").mkdir()
+        (root / "tests" / "test_g.gd").write_text("func t_g():\n\tpass\n")
+        tagged, result = _run(
+            root, verdict_table={"tests/test_g.gd::t_g": "failed"})
+        assert result.matches == {}
+        assert result.ineffective[0]["why"] == "guard_test_red"
+
+    def test_guard_test_green_is_effective(self, tmp_path):
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_g.gd::t_g"])
+        root = _proj(tmp_path, e)
+        (root / "tests").mkdir()
+        (root / "tests" / "test_g.gd").write_text("func t_g():\n\tpass\n")
+        tagged, result = _run(
+            root, verdict_table={"tests/test_g.gd::t_g": "passed"})
+        assert result.matches and not result.ineffective
+
+    def test_guard_test_unverified_without_table(self, tmp_path):
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_g.gd::t_g"])
+        root = _proj(tmp_path, e)
+        (root / "tests").mkdir()
+        (root / "tests" / "test_g.gd").write_text("func t_g():\n\tpass\n")
+        tagged, result = _run(root, verdict_table=None)
+        assert result.matches == {}
+        assert result.ineffective[0]["why"] == "guard_test_unverified"

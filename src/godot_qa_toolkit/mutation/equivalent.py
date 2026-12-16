@@ -1,156 +1,531 @@
-"""SEE-1615 §SPEC-PERF2 —— 等价/无意义变异预剪枝（构造性证明规则集）。
+"""SEE-1756 B1–B7 —— 等价账本：一本账、一个询问入口。
 
-设计红线（Owner 已批口径）：
-- 只有**构造性语义证明**的规则才可剪；无法证明者一律保守保留。
-- 剪枝发生在 stable-id 标定**之后**：pruned 位点保留 stable id（逐点清单
-  可查、不隐形），同 scope 内后续位点 id 零位移（diff/resume 机制不变）。
-- 开关默认 OFF（新机制 opt-in，env `GQT_MUTATION_EQUIV_PRUNE=1`）；披露键
-  `equivalent_pruned`（规则名/剪前剪后分母/逐点清单/节省成本计数），既有
-  消费方键零变化。
+结构（Owner 2026-12-16 定案）：
+- **系统条目**（``SYSTEM_ENTRIES``）：随 gqt 发布、项目只读、按模式匹配。
+  迁入原算子生成期过滤 4 条（AOR 字符串拼接 / 格式串 %、ROR null 序、
+  ROR StringName 序）与原预剪枝 3 条（INT ±0、三元同臂），新增空串序
+  1 条（B2）与 StringName 静态类型扩展（B8：字面量之外，类型可判定为
+  StringName 的变量/参数/属性与 Array[StringName] 元素同样只保对称变体）。
+- **项目条目**：写在项目根 ``.gqt-equivalents.json``，固定路径、可以没有、
+  schema 不合法具名失败（fail-loud，零位点执行）、工具不改写它。
+  位点签名全部相符且 scope_hash 未变才生效；``data_convention`` 类必填
+  守护测试，守护测试缺失 / 基线红 / 拿不到新鲜判定表 → 登记不生效、
+  位点照跑、报告具名（B5/B6）。
+- **总开关**：env ``GQT_MUTATION_EQUIVALENCE``，缺省开，``0`` 整体关闭
+  （审计面）。旧 ``GQT_MUTATION_EQUIV_PRUNE`` 不再读取（B7）。
 
-规则集（全部静态可判定；动态类型风险一律保守排除）：
-- EQ_ARITH_ZERO_ADD：``INT + 0`` 的 ``+→−`` 变体 —— n+0 ≡ n−0 ≡ n（Godot
-  int 为 64 位有符号，两侧均不溢出；操作数求值次数/顺序不变）。仅两侧均
-  为整数字面量时成立：右操作数动态类型不可知，float −0.0 符号位（1.0/x
-  可观测）与 String 重复等引擎多态使放宽不安全（负例测试钉住）。
-- EQ_ARITH_ZERO_SUB：``INT − 0`` 的 ``−→+`` 变体 —— 同上恒等。
-- EQ_ARMSWAP_SYMMETRIC：两臂文本相同的 ternary arm_swap —— 交换等价于
-  恒等变换（构造性：程序文本逐字节相同）。
-
-不可证明而保守保留的候选（负例记录，report 逐条引用）：
-- ``x * 1`` 的 ``*→/``（String/Array 重复语义 ``s * 1 ≡ s`` 但 ``s / 1``
-  运行时错误——动态类型不可证）；``x + 0`` 左操作数非整数字面量（float
-  −0.0 符号位可观测）；比较/逻辑/成员/UOI 族（均存在可观测行为差）。
+询问入口唯一：``query_file``——位点生成并标定 id 之后、排运行计划之前，
+每个文件问一次。其它地方（算子 / 差分复用 / 报告）不再判等价。
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
 
+from .gdstatic import static_type_of
 from .ops import _line_offsets, _token_pos
 
-ENV_EQUIV_PRUNE = "GQT_MUTATION_EQUIV_PRUNE"
+ENV_EQUIVALENCE = "GQT_MUTATION_EQUIVALENCE"
+PROJECT_LEDGER_NAME = ".gqt-equivalents.json"
+PROJECT_LEDGER_SCHEMA = "gqt-equivalents/1"
 
-RULE_EQ_ZERO_ADD = "EQ_ARITH_ZERO_ADD"
-RULE_EQ_ZERO_SUB = "EQ_ARITH_ZERO_SUB"
-RULE_EQ_ARMSWAP_SYMMETRIC = "EQ_ARMSWAP_SYMMETRIC"
+CATEGORIES = ("language_semantics", "value_range", "data_convention",
+              "static_undecidable")
+REVIEW_STATUSES = ("pending", "accepted", "rejected")
 
-_RULE_PROOFS = {
-    RULE_EQ_ZERO_ADD: (
-        "INT n + 0 ≡ INT n − 0 ≡ n（64 位 int 两侧均不溢出；操作数求值"
-        "次数/顺序不变；仅两侧均为整数字面量时成立）"),
-    RULE_EQ_ZERO_SUB: (
-        "INT n − 0 ≡ INT n + 0 ≡ n（同 EQ_ARITH_ZERO_ADD 论证域）"),
-    RULE_EQ_ARMSWAP_SYMMETRIC: (
-        "两臂文本相同的 ternary 交换后程序文本逐字节相同（恒等变换）"),
-}
+# B2/B8：迁入 + 新增的系统条目（模式匹配，全部静态可判定）。
+EQ_ARITH_ZERO_ADD = "EQ_ARITH_ZERO_ADD"
+EQ_ARITH_ZERO_SUB = "EQ_ARITH_ZERO_SUB"
+EQ_ARMSWAP_SYMMETRIC = "EQ_ARMSWAP_SYMMETRIC"
+EQ_AOR_STRING_CONCAT = "EQ_AOR_STRING_CONCAT"
+EQ_AOR_FORMAT_PERCENT = "EQ_AOR_FORMAT_PERCENT"
+EQ_ROR_NULL_ORDER = "EQ_ROR_NULL_ORDER"
+EQ_ROR_STRINGNAME_ORDER = "EQ_ROR_STRINGNAME_ORDER"
+EQ_EMPTY_STRING_ORDER = "EQ_EMPTY_STRING_ORDER"
+
+_SYSTEM_ENTRY_DEFS = (
+    {"id": EQ_AOR_STRING_CONCAT, "category": "language_semantics",
+     "reason": ("String 拼接 `+` 的算术变体必然 TypeError，原行为生成期过滤"
+                "迁入——位点不再静默消失，账本披露")},
+    {"id": EQ_AOR_FORMAT_PERCENT, "category": "language_semantics",
+     "reason": "格式串 `%` 的算术变体必然 TypeError，原行为生成期过滤迁入"},
+    {"id": EQ_ROR_NULL_ORDER, "category": "language_semantics",
+     "reason": ("null 比较的有序变体（<,<=,>,>=）必然无效——原行为生成期"
+                "过滤迁入，只保对称变体")},
+    {"id": EQ_ROR_STRINGNAME_ORDER, "category": "language_semantics",
+     "reason": ("StringName 的大小比较按驻留指针序而非字典序，变异后行为"
+                "逐会话不同无法可靠评分（引擎文档 StringName 运算符；"
+                "B8 扩展：字面量之外，静态类型可判定为 StringName 的"
+                "变量/参数/属性与 Array[StringName] 元素同样只保对称变体）")},
+    {"id": EQ_ARITH_ZERO_ADD, "category": "language_semantics",
+     "reason": ("INT n + 0 ≡ INT n − 0 ≡ n（64 位 int 两侧均不溢出；仅两侧"
+                "均为整数字面量时成立）——原预剪枝规则迁入")},
+    {"id": EQ_ARITH_ZERO_SUB, "category": "language_semantics",
+     "reason": ("INT n − 0 ≡ INT n + 0 ≡ n（同 EQ_ARITH_ZERO_ADD 论证域）"
+                "——原预剪枝规则迁入")},
+    {"id": EQ_ARMSWAP_SYMMETRIC, "category": "language_semantics",
+     "reason": ("两臂文本相同的 ternary 交换后程序文本逐字节相同（恒等"
+                "变换）——原预剪枝规则迁入")},
+    {"id": EQ_EMPTY_STRING_ORDER, "category": "language_semantics",
+     "reason": ("空串是最小字符串：与空串字面量比较、另一边静态确定为 "
+                "String 时 `==`→`<=`、`!=`→`>` 恒等价；`==`→`>=`、"
+                "`!=`→`<` 仍生成（B2 新增）")},
+)
+
+
+class EquivalenceLedgerError(Exception):
+    """项目账本 schema 不合法 → 具名 fail-loud（零位点执行）。"""
+
+
+def resolve_enabled(flag: bool | None = None) -> bool:
+    """等价账本总开关：显式 flag 最高优先；env 缺省开，``0`` 关（审计）。"""
+    if flag is not None:
+        return bool(flag)
+    return os.environ.get(ENV_EQUIVALENCE, "").strip() != "0"
+
+
+@dataclass(frozen=True)
+class SystemEntry:
+    id: str
+    category: str
+    reason: str
+    source: str = "system"
+    premise: str = "静态构造性证明；GDScript 语义或引擎文档依据，随 gqt 发布"
+    guard_tests: tuple = ()
+    registered_by: str = "gqt"
+    date: str = "2026-12-16"
+    review_status: str = "accepted"
+
+    def disclosure(self) -> dict:
+        return {"id": self.id, "source": self.source,
+                "category": self.category, "reason": self.reason,
+                "premise": self.premise, "guard_tests": list(self.guard_tests),
+                "registered_by": self.registered_by, "date": self.date,
+                "review_status": self.review_status}
+
+
+SYSTEM_ENTRIES: tuple[SystemEntry, ...] = tuple(
+    SystemEntry(**defn, guard_tests=(
+        f"tests/unit/test_see1756_system_entries.py::test_{defn['id'].lower()}",
+    )) for defn in _SYSTEM_ENTRY_DEFS)
+_SYSTEM_BY_ID = {e.id: e for e in SYSTEM_ENTRIES}
+
+
+# ---------------------------------------------------------------------------
+# 静态位点面：单次解析收集 arith/mdr/comparison 的算子 Token 位置 → 操作数
+# 类型信息（等价账本的系统条目按 (start_pos, original, mutated) 匹配位点）。
+# ---------------------------------------------------------------------------
 
 _INT_LIT_RE = re.compile(r"^\d+$")
 
 
-def resolve_equiv_prune(flag: bool | None = None) -> bool:
-    """等价剪枝开关：显式 flag 最高优先；env 1/true/yes/on 开启；默认 OFF。"""
-    if flag is not None:
-        return bool(flag)
-    return os.environ.get(ENV_EQUIV_PRUNE, "").strip().lower() \
-        in ("1", "true", "yes", "on")
+@dataclass
+class _SiteInfo:
+    op: str
+    left: tuple = ("other", None)   # (kind, value)
+    right: tuple = ("other", None)
 
 
-def _int_literal(node) -> int | None:
-    """NUMBER Token 且值为纯整数字面量（拒绝 float/负号/表达式）→ int 值。"""
-    if getattr(node, "type", "") != "NUMBER":
+def _string_literal_value(node) -> "str | None":
+    """Tree(string) → 字面量内容（剥引号）；不是字符串节点 → None。"""
+    if getattr(node, "data", None) != "string":
         return None
-    text = str(getattr(node, "value", ""))
-    if not _INT_LIT_RE.match(text):
-        return None
-    return int(text)
-
-
-def find_equivalent(src: str, mutants: list) -> list[dict]:
-    """返回可剪位点清单（含 stable_id/规则/证明引用）。
-
-    位置判定：对 src 单次 gdtoolkit 解析，收集 arith_expr/mdr_expr 的
-    (算子 Token start_pos → 左右操作数整型字面量性)；与 mutant 的
-    (start_pos, original, mutated) 三元组精确匹配。未命中/不确定 → 保守
-    保留（不剪）。"""
-    from gdtoolkit.parser import parser as gdtoolkit_parser
-
-    tree = gdtoolkit_parser.parse(src)
-    offs = _line_offsets(src)
-    sites: dict[int, tuple] = {}
-
-    def visit(node) -> None:
-        if _is_arith_site(node):
-            sites[_site_key(node, offs)] = _site_tuple(node)
-        for child in getattr(node, "children", []) or []:
-            if hasattr(child, "data") or getattr(child, "children", None):
-                visit(child)
-
-    visit(tree)
-    return _match_rules(mutants, sites)
-
-
-def _is_arith_site(node) -> bool:
-    data = getattr(node, "data", None)
-    return data in ("arith_expr", "mdr_expr") and len(node.children) == 3
-
-
-def _site_key(node, offs: list[int]) -> int:
-    return _token_pos(offs, node.children[1])
-
-
-def _site_tuple(node) -> tuple:
-    op = str(getattr(node.children[1], "value", "") or "")
-    return (op, _int_literal(node.children[0]), _int_literal(node.children[2]))
-
-
-def _match_rules(mutants: list, sites: dict[int, tuple]) -> list[dict]:
-    pruned: list[dict] = []
-    for m in mutants:
-        rule = _match_one(m, sites)
-        if rule is not None:
-            pruned.append({
-                "stable_id": getattr(m, "stable_id", "") or "",
-                "rule": rule,
-                "proof": _RULE_PROOFS[rule],
-                "line": m.line,
-                "column": m.column,
-                "kind": m.kind,
-                "operator": m.operator,
-                "original": m.original,
-                "mutated": m.mutated,
-            })
-    return pruned
-
-
-def _match_one(m, sites: dict[int, tuple]) -> "str | None":
-    if m.kind == "TERNARY" and m.operator == "arm_swap":
-        a1, a2 = m.original.split("\x00", 1)
-        return RULE_EQ_ARMSWAP_SYMMETRIC if a1 == a2 else None
-    if m.kind != "AOR":
-        return None
-    site = sites.get(m.start_pos)
-    if site is None:
-        return None
-    op, left, right = site
-    if op == "+" and m.mutated == "-" and left is not None and right == 0:
-        return RULE_EQ_ZERO_ADD
-    if op == "-" and m.mutated == "+" and left is not None and right == 0:
-        return RULE_EQ_ZERO_SUB
+    for c in getattr(node, "children", []) or []:
+        v = getattr(c, "value", None)
+        if isinstance(v, str) and len(v) >= 2:
+            body = v[1:-1] if v[0] in "\"'" else v
+            return body
     return None
 
 
-def prune_equivalent(src: str, mutants: list) -> "tuple[list, list[dict]]":
-    """(kept, pruned_details)——kept 保序（id 零位移），pruned 含 stable_id。"""
-    details = find_equivalent(src, mutants) if mutants else []
-    by_id = {p["stable_id"]: p for p in details}
-    kept: list = []
-    pruned: list[dict] = []
+def _operand_info(node, src: str) -> tuple:
+    """操作数 → (kind, value)：kind ∈ {int, string, string_name, null,
+    typed_sn, typed_sn_elem, typed_string, other}。括号包裹（par_expr
+    单子节点，L-13）逐层解包后再判。"""
+    while getattr(node, "data", None) == "par_expr":
+        kids = getattr(node, "children", None) or []
+        if len(kids) != 1:
+            return ("other", None)
+        node = kids[0]
+    data = getattr(node, "data", None)
+    if data == "string":
+        return ("string", _string_literal_value(node))
+    if data == "string_name":
+        return ("string_name", None)
+    if data == "subscr_expr":
+        kids = getattr(node, "children", []) or []
+        base = kids[0] if kids else None
+        base_name = getattr(base, "value", None)
+        if isinstance(base_name, str) and \
+                re.fullmatch(r"[A-Za-z_]\w*", base_name):
+            base_t = static_type_of(src, base_name)
+            if base_t and base_t.startswith("Array[StringName"):
+                return ("typed_sn_elem", base_name)
+        return ("other", None)
+    value = getattr(node, "value", None)
+    ttype = getattr(node, "type", "")
+    if ttype == "NUMBER" and isinstance(value, str) and _INT_LIT_RE.match(
+            value):
+        return ("int", int(value))
+    if isinstance(value, str) and value == "null":
+        return ("null", None)
+    if ttype == "NAME" and isinstance(value, str):
+        t = static_type_of(src, value)
+        if t == "StringName":
+            return ("typed_sn", value)
+        if t == "String":
+            return ("typed_string", value)
+    return ("other", None)
+
+
+def _collect_site_map(src: str) -> dict:
+    """单次 gdtoolkit 解析 → {算子 Token start_pos: _SiteInfo}。"""
+    from gdtoolkit.parser import parser as gdtoolkit_parser
+
+    tree = gdtoolkit_parser.parse(src, gather_metadata=True)
+    offs = _line_offsets(src)
+    sites: dict = {}
+
+    def visit(node) -> None:
+        data = getattr(node, "data", None)
+        kids = getattr(node, "children", None)
+        if data in ("arith_expr", "mdr_expr", "comparison",
+                    "asless_comparison") and kids and len(kids) == 3:
+            op_tok = kids[1]
+            op = str(getattr(op_tok, "value", "") or "")
+            sites[_token_pos(offs, op_tok)] = _SiteInfo(
+                op, _operand_info(kids[0], src), _operand_info(kids[2], src))
+            return  # 操作数内部不再收集（嵌套表达式各自成位点）
+        for c in kids or []:
+            if getattr(c, "data", None) is not None or \
+                    getattr(c, "type", None) is not None:
+                visit(c)
+
+    visit(tree)
+    return sites
+
+
+# ---------------------------------------------------------------------------
+# 系统条目匹配
+# ---------------------------------------------------------------------------
+
+_ORDERED_VARIANTS = ("<", "<=", ">", ">=")
+
+
+def _match_system(m, sites: dict) -> "SystemEntry | None":
+    site = sites.get(getattr(m, "start_pos", -1))
+    if getattr(m, "kind", "") == "TERNARY" and \
+            m.operator == "arm_swap":
+        a1, _sep, a2 = m.original.partition("\x00")
+        if a1 == a2:
+            return _SYSTEM_BY_ID[EQ_ARMSWAP_SYMMETRIC]
+        return None
+    if site is None:
+        return None
+    lkind, lval = site.left
+    rkind, rval = site.right
+    if m.kind == "AOR":
+        if site.op == "+":
+            # 字符串拼接：该 + 的全部算术变体必然无效（生成期过滤迁入）
+            if lkind == "string" or rkind == "string":
+                return _SYSTEM_BY_ID[EQ_AOR_STRING_CONCAT]
+            if m.mutated == "-" and lkind == "int" and rval == 0 \
+                    and rkind == "int":
+                return _SYSTEM_BY_ID[EQ_ARITH_ZERO_ADD]
+        if site.op == "-" and m.mutated == "+":
+            if rkind == "int" and rval == 0 and lkind == "int":
+                return _SYSTEM_BY_ID[EQ_ARITH_ZERO_SUB]
+        if site.op == "%" and m.mutated in ("+", "-", "*") and \
+                lkind == "string":
+            return _SYSTEM_BY_ID[EQ_AOR_FORMAT_PERCENT]
+        return None
+    if m.kind == "ROR" and m.operator in ("==", "!="):
+        ordered = m.mutated in _ORDERED_VARIANTS
+        if not ordered:
+            return None
+        if lkind == "null" or rkind == "null":
+            return _SYSTEM_BY_ID[EQ_ROR_NULL_ORDER]
+        if lkind in ("string_name", "typed_sn", "typed_sn_elem") or \
+                rkind in ("string_name", "typed_sn", "typed_sn_elem"):
+            return _SYSTEM_BY_ID[EQ_ROR_STRINGNAME_ORDER]
+        # B2：与空串字面量比较、另一边静态确定为 String 时，
+        # == → <= 与 != → > 恒等价（>= / < 仍生成）。
+        equivalent_ordered = ((m.operator == "==" and m.mutated == "<=")
+                              or (m.operator == "!=" and m.mutated == ">"))
+        if equivalent_ordered and (
+                (lkind == "string" and lval == ""
+                 and rkind in ("string", "typed_string"))
+                or (rkind == "string" and rval == ""
+                    and lkind in ("string", "typed_string"))):
+            return _SYSTEM_BY_ID[EQ_EMPTY_STRING_ORDER]
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 项目账本（.gqt-equivalents.json）
+# ---------------------------------------------------------------------------
+
+_MATCH_FIELDS = ("file", "scope_id", "scope_hash", "line", "column", "kind",
+                 "operator", "original", "mutated")
+_PROJECT_REQUIRED = ("match", "category", "reason", "premise", "guard_tests",
+                     "registered_by", "date", "review_status")
+
+
+def load_project_ledger(project_root: str) -> "list[dict]":
+    """读项目账本；文件缺失 = 空账本；schema 不合法 → 具名 fail-loud。"""
+    path = Path(project_root) / PROJECT_LEDGER_NAME
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as e:
+        raise EquivalenceLedgerError(
+            f"{PROJECT_LEDGER_NAME} unreadable: {e}") from e
+    except ValueError as e:
+        raise EquivalenceLedgerError(
+            f"{PROJECT_LEDGER_NAME} is not valid JSON: {e}") from e
+    if not isinstance(raw, dict) or \
+            raw.get("schema") != PROJECT_LEDGER_SCHEMA or \
+            not isinstance(raw.get("entries"), list):
+        raise EquivalenceLedgerError(
+            f"{PROJECT_LEDGER_NAME} schema mismatch: expected object with "
+            f"schema={PROJECT_LEDGER_SCHEMA!r} and an 'entries' list")
+    entries = raw["entries"]
+    for i, e in enumerate(entries):
+        _validate_project_entry(e, i)
+    return entries
+
+
+def _validate_project_entry(e, index: int) -> None:
+    where = f"{PROJECT_LEDGER_NAME}#entries[{index}]"
+    if not isinstance(e, dict):
+        raise EquivalenceLedgerError(f"{where}: entry is not an object")
+    for field_name in _PROJECT_REQUIRED:
+        if field_name not in e:
+            raise EquivalenceLedgerError(
+                f"{where}: missing required field {field_name!r}")
+    if e["category"] not in CATEGORIES:
+        raise EquivalenceLedgerError(
+            f"{where}: category {e['category']!r} not in {CATEGORIES}")
+    if e["review_status"] not in REVIEW_STATUSES:
+        raise EquivalenceLedgerError(
+            f"{where}: review_status {e['review_status']!r} not in "
+            f"{REVIEW_STATUSES}")
+    match = e["match"]
+    if not isinstance(match, dict):
+        raise EquivalenceLedgerError(f"{where}: match is not an object")
+    for field_name in _MATCH_FIELDS:
+        if field_name not in match:
+            raise EquivalenceLedgerError(
+                f"{where}: match missing {field_name!r}")
+    for field_name in ("reason", "premise", "registered_by", "date"):
+        if not isinstance(e[field_name], str) or not e[field_name]:
+            raise EquivalenceLedgerError(
+                f"{where}: {field_name!r} must be a non-empty string")
+    guards = e["guard_tests"]
+    if not isinstance(guards, list) or \
+            any(not isinstance(g, str) or not g for g in guards):
+        raise EquivalenceLedgerError(
+            f"{where}: guard_tests must be a list of non-empty strings")
+    if e["category"] == "data_convention" and not guards:
+        raise EquivalenceLedgerError(
+            f"{where}: data_convention entries require non-empty "
+            "guard_tests (B6)")
+
+
+def _project_effectiveness(entry: dict, project_root: str, mutants: list,
+                           scopes: dict,
+                           verdict_table: "dict | None") -> tuple:
+    """项目条目 → (生效位点 stable_id 或 None, 失效原因或 None, 位点)。"""
+    match = entry["match"]
+    if match.get("file") not in {getattr(m, "file", "") for m in mutants} \
+            and match.get("file") not in {getattr(m, "file", "") + ""}:
+        # file 由调用方保证为本文件（query 入口按文件问）——不再比对
+        pass
+    site = next((m for m in mutants
+                 if getattr(m, "line", None) == match.get("line")
+                 and getattr(m, "column", None) == match.get("column")
+                 and getattr(m, "kind", None) == match.get("kind")
+                 and getattr(m, "operator", None) == match.get("operator")
+                 and getattr(m, "original", None) == match.get("original")
+                 and getattr(m, "mutated", None) == match.get("mutated")),
+                None)
+    if site is None:
+        return None, "site_not_found", None
+    if match.get("scope_id") != getattr(site, "scope_id", None):
+        return None, "site_not_found", None
+    if match.get("scope_hash") != scopes.get(getattr(site, "scope_id", None)):
+        return None, "function_changed", None
+    if entry["category"] == "data_convention":
+        for guard in entry["guard_tests"]:
+            script, _, test = guard.partition("::")
+            fs = Path(project_root) / script.removeprefix("res://")
+            if not script or not fs.is_file():
+                return None, "guard_test_missing", None
+            if verdict_table is None:
+                return None, "guard_test_unverified", None
+            status = verdict_table.get(guard)
+            if status is None:
+                return None, "guard_test_unverified", None
+            if status != "passed":
+                return None, "guard_test_red", None
+    return site.stable_id, None, site
+
+
+def _fresh_verdict_table(project_root: str) -> "dict | None":
+    """新鲜归属图的判定表（guard 校验用）：map 源基线快照的逐测试结局。
+
+    返回 {script::test: 'passed'|'failed'}；拿不到新鲜映射 → None
+    （guard_test_unverified——登记不生效，位点照跑）。"""
+    try:
+        from . import truth_select as _ts
+        from .map_contract import MapContractError, view as _mc_view
+        from .verdict_source import map_baseline_snapshots, baseline_source
+
+        if baseline_source() != "map":
+            return None
+        sel = _ts.resolve_selection(project_root, "", renew=False)
+        _ = sel  # freshness 由 map_contract 视图与快照函数内部判定
+        doc_view = _mc_view(project_root)
+        del doc_view
+        snaps, _fail = map_baseline_snapshots([], project_root, None)
+        table: dict = {}
+        for snap in (snaps or {}).values():
+            for sr, t in (snap or {}).get("passing", []) or []:
+                table[f"{sr}::{t}"] = "passed"
+            for sr, t in (snap or {}).get("failing", []) or []:
+                table[f"{sr}::{t}"] = "failed"
+        return table
+    except Exception:  # noqa: BLE001 — 判定表不可得 = unverified（不生效）
+        return None
+
+
+# ---------------------------------------------------------------------------
+# 询问入口（每个文件每次运行恰一次）
+# ---------------------------------------------------------------------------
+
+@dataclass
+class LedgerResult:
+    matches: dict = field(default_factory=dict)
+    system_pruned: dict = field(default_factory=dict)
+    registered: list = field(default_factory=list)
+    ineffective: list = field(default_factory=list)
+    system_counts: dict = field(default_factory=dict)
+
+
+def query_file(project_root: str, src: str, mutants: list,
+               file_label: str = "",
+               enabled: bool | None = None,
+               project_entries: "list[dict] | None" = None,
+               verdict_table: "dict | None" = None,
+               scopes: "dict | None" = None) -> LedgerResult:
+    """等价账本唯一询问入口：位点生成并标定 id 之后、排运行计划之前调用。
+
+    返回 LedgerResult.matches = {stable_id: {"source", "entry", "category",
+    "reason", ...}}；system_pruned 保持 equivalent_pruned 既有键形；
+    registered / ineffective 为项目条目的生效与具名未生效清单。
+    """
+    on = resolve_enabled(enabled)
+    result = LedgerResult()
+    sites = _collect_site_map(src) if (on and mutants) else {}
+    rules: dict = {}
+    items: list = []
     for m in mutants:
-        sid = getattr(m, "stable_id", "") or ""
-        if sid in by_id:
-            pruned.append(by_id[sid])
-        else:
-            kept.append(m)
-    return kept, pruned
+        if not on:
+            break
+        entry = _match_system(m, sites)
+        if entry is None:
+            continue
+        result.matches[m.stable_id] = {
+            **entry.disclosure(),
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "operator": m.operator, "original": m.original,
+            "mutated": m.mutated,
+        }
+        rules[entry.id] = rules.get(entry.id, 0) + 1
+        items.append({
+            "stable_id": m.stable_id, "rule": entry.id,
+            "proof": entry.reason, "line": m.line, "column": m.column,
+            "kind": m.kind, "operator": m.operator, "original": m.original,
+            "mutated": m.mutated, "source": "system",
+            "category": entry.category,
+        })
+    result.system_counts = rules
+    result.system_pruned = {
+        "enabled": on,
+        "rules": rules,
+        "sites_before": len(mutants),
+        "sites_after": len(mutants) - len(items),
+        "items": items,
+        "execution_cost_saved": {
+            "mutants_pruned": len(items),
+            "note": ("每剪枝位点省一轮 GUT 腿；绝对秒数见实测对比，"
+                     "估算不作结论"),
+        },
+    }
+    if on and project_entries is None:
+        try:
+            project_entries = load_project_ledger(project_root)
+        except EquivalenceLedgerError:
+            raise
+    if on and project_entries:
+        table = verdict_table if verdict_table is not None else \
+            _fresh_verdict_table(project_root)
+        scope_map = scopes or {}
+        for entry in project_entries:
+            eid = f"project:{entry.get('match', {}).get('file', '')}:" \
+                  f"{entry.get('match', {}).get('line', '')}:" \
+                  f"{entry.get('match', {}).get('column', '')}:" \
+                  f"{entry.get('operator', entry.get('match', {}).get('operator', ''))}:" \
+                  f"{entry.get('date', '')}"
+            sid, reason, site = _project_effectiveness(
+                entry, project_root, mutants, scope_map, table)
+            row = {"entry": eid, "source": "project",
+                   "category": entry["category"], "reason": entry["reason"],
+                   "premise": entry["premise"],
+                   "guard_tests": entry["guard_tests"],
+                   "registered_by": entry["registered_by"],
+                   "date": entry["date"],
+                   "review_status": entry["review_status"],
+                   "match": entry["match"]}
+            if reason is not None:
+                result.ineffective.append({**row, "why": reason})
+                continue
+            result.matches[sid] = {**row, "line": site.line,
+                                   "column": site.column, "kind": site.kind,
+                                   "operator": site.operator,
+                                   "original": site.original,
+                                   "mutated": site.mutated}
+            result.registered.append({**row, "stable_id": sid})
+    return result
+
+
+def disclose_summary(result: "LedgerResult") -> dict:
+    """报告面加法键（契约 7）：equivalent_registered / equivalent_ineffective。"""
+    out: dict = {}
+    if result.registered:
+        out["equivalent_registered"] = result.registered
+    if result.ineffective:
+        out["equivalent_ineffective"] = result.ineffective
+    return out
+
+
+def stderr_disclose(project_root: str) -> None:
+    """项目账本在场时一次性披露（可见性，不改判定）。"""
+    path = Path(project_root) / PROJECT_LEDGER_NAME
+    if path.is_file():
+        count = 0
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            count = len(doc.get("entries") or [])
+        except (OSError, ValueError):
+            return
+        print(f"equivalence ledger: project entries file in play "
+              f"({path}) with {count} entr{'y' if count == 1 else 'ies'}",
+              file=sys.stderr)

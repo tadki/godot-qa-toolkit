@@ -18,6 +18,8 @@ from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
                          untouched_ranges)
 from .host_wait import face_key as _face_key
 from .identity import certificate_valid
+from .sitegate import (EquivalentAddressedError, decide as gate_decide,
+                       decide_forced as gate_decide_forced)
 from .reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
                         reused_nontermination_killed_ids)
@@ -109,7 +111,8 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
                       identity: dict | None = None,
                       select_ids: "list[str] | None" = None,
                       select_lines: "list[int] | None" = None,
-                      tests_scripts: "list | None" = None):
+                      tests_scripts: "list | None" = None,
+                      equivalent: "dict | None" = None):
     """SPEC-009 清点模式（零 GUT/零落盘）+ §SPEC-1420-18 差分计数预估
     （manifest 在场时按 D4 矩阵估 retry 面，只读）。
 
@@ -127,20 +130,23 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
         # "零执行"误报（§SPEC-004 dry-run 与实跑一致）。
         # SEE-1756 A2/A3：dry-run 与实跑同一判定面——选面门与测试面摘要
         # 用同一参数；选面未知时按保守重跑估（fail-safe 方向，不夸大复用）。
-        est_plan = plan_diff(header_hash, scope_hashes, old, mutants,
-                             est_store.load_entries(),
-                             cert_validator=lambda kb: certificate_valid(
-                                 kb, project_root),
-                             face_digest=store_face_digest(tests_glob,
-                                                           tests_scripts),
-                             selection_scripts=selection_scripts_for_gate(
-                                 project_root, tests_glob, tests_scripts),
-                             face_complete=tests_glob is None,
-                             scene_hash=scene_hash_for(project_root,
-                                                       file_label))
-        retry = len(est_plan.executed)
+        gate = gate_decide(
+            mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
+            old_manifest=old, entries=est_store.load_entries(),
+            equivalent=equivalent, mutate_all=mutate_all, addressed=False,
+            cert_validator=lambda kb: certificate_valid(kb, project_root),
+            face_digest=store_face_digest(tests_glob, tests_scripts),
+            selection_scripts=selection_scripts_for_gate(
+                project_root, tests_glob, tests_scripts),
+            face_complete=tests_glob is None,
+            scene_hash=scene_hash_for(project_root, file_label),
+            coverage=None, budget=None)
+        # retry_estimate 保持「差分后 retry 面」口径（预算前）；截断标记
+        # 由 budget_truncation_flag 另行披露（既有契约不变）。
+        retry = len(gate.executed)
         estimate = {"diff_available": True, "retry_estimate": retry,
-                    "executed_estimate": min(retry, budget)}
+                    "executed_estimate": min(retry, budget),
+                    "site_decisions": gate.triggers}
         if budget_truncation_flag(retry, budget):
             # SEE-1717 §SPEC-011：截断具名披露（budget/total_sites 同场；
             # 未截断零键增量，stdout 相对基点逐字节不变）。
@@ -164,7 +170,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                     reuse_coverage, attention, mutant_slice, original_src,
                     identity: dict | None = None, clock=None,
                     tests_scripts: "list[str] | None" = None,
-                    map_path: "str | None | object" = MAP_PATH_UNRESOLVED):
+                    map_path: "str | None | object" = MAP_PATH_UNRESOLVED,
+                    equivalent: "dict | None" = None):
     """执行面规划（P1 差分 / P3 寻址 / P2 覆盖过滤三模式互斥落定）。
 
     返回 (prior_entries, reused, untouched, disclosures, executed_list,
@@ -192,7 +199,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                                tests_glob=tests_glob,
                                tests_scripts=tests_scripts,
                                scene_hash=scene_hash_for(project_root,
-                                                         path))
+                                                         path),
+                               equivalent=equivalent)
     if retry_ids is not None:
         return _plan_worker(mutants, retry_ids, disclosures)
     return _plan_serial(store2, path, project_root, mutants, header_hash,
@@ -200,7 +208,7 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                         mutate_all, reuse_coverage, mutant_slice,
                         original_src, disclosures, identity=identity,
                         clock=clock, tests_scripts=tests_scripts,
-                        map_path=map_path)
+                        map_path=map_path, equivalent=equivalent)
 
 
 def selection_preview(mutants, select_ids, select_lines):
@@ -240,7 +248,8 @@ def selection_preview(mutants, select_ids, select_lines):
 def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
                     header_hash=None, scope_hashes=None, mutate_all=False,
                     project_root=None, tests_glob=None,
-                    tests_scripts=None, scene_hash=None):
+                    tests_scripts=None, scene_hash=None,
+                    equivalent=None):
     """§SPEC-1420-11（D7 卡尺）+ SEE-1691 §SPEC-004：显式寻址 = 公平的
     重跑通道。
 
@@ -258,22 +267,30 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
     prior_entries = store2.load_entries()  # streak 连续性（仅读）
     disclosures["executed"] = len(executed_list)
     disclosures["selected"] = True
-    if select_ids is not None or select_lines is None:
+    # SEE-1756 A7：卡尺走同一 sitegate；`--mutation` 指向等价位点具名失败
+    # （契约 6 寻址条款——提示关总开关），`--lines` 的等价位点照常不执行
+    # 并在 site_decisions 单列；显式寻址绕过覆盖过滤（既有契约不变）。
+    equivalent = equivalent or {}
+    if select_ids is not None:
+        gate_decide_forced(executed_list, equivalent)
         return (prior_entries, {}, [], disclosures, executed_list, [])
     old_manifest = store2.load_manifest()
     if old_manifest is None or mutate_all:
         return (prior_entries, {}, [], disclosures, executed_list, [])
-    plan = plan_diff(header_hash, scope_hashes, old_manifest, executed_list,
-                     prior_entries, mutate_all=mutate_all,
-                     cert_validator=lambda kb: certificate_valid(
-                         kb, project_root),
-                     face_digest=store_face_digest(tests_glob, tests_scripts),
-                     selection_scripts=selection_scripts_for_gate(
-                         project_root, tests_glob, tests_scripts),
-                     face_complete=tests_glob is None,
-                     scene_hash=scene_hash)
+    gate = gate_decide(
+        mutants=executed_list, header_hash=header_hash, scopes=scope_hashes,
+        old_manifest=old_manifest, entries=prior_entries,
+        equivalent=equivalent, mutate_all=mutate_all, addressed=True,
+        cert_validator=lambda kb: certificate_valid(kb, project_root),
+        face_digest=store_face_digest(tests_glob, tests_scripts),
+        selection_scripts=selection_scripts_for_gate(
+            project_root, tests_glob, tests_scripts),
+        face_complete=tests_glob is None, scene_hash=scene_hash,
+        coverage=None, budget=None)
+    plan = gate.diff_plan
     disclosures["diff_skipped"] = sorted(plan.reused)
     disclosures["executed"] = len(plan.executed)
+    disclosures["site_decisions"] = gate.triggers
     return (prior_entries, plan.reused, [], disclosures, plan.executed, [])
 
 
@@ -294,37 +311,45 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
                  reuse_coverage, mutant_slice, original_src, disclosures,
                  identity: dict | None = None, clock=None,
                  tests_scripts: "list[str] | None" = None,
-                 map_path: "str | None | object" = MAP_PATH_UNRESOLVED):
-    """串行自规划：D4 差分矩阵（killed 证书门）→ P2 覆盖前置过滤 →
-    D6 budget-on-retry。"""
+                 map_path: "str | None | object" = MAP_PATH_UNRESOLVED,
+                 equivalent: "dict | None" = None):
+    """串行自规划：sitegate 固定顺序（A7）——等价 → 覆盖 → 差分复用 →
+    预算。各因素判定单源：等价账本 / coverlink / diffengine。"""
     old_manifest = store2.load_manifest()
     prior_entries = store2.load_entries()
-    # killed 证书复用门（SEE-1550 §SPEC-007）：killer 改/删/依赖变 → 仅该
-    # entry 重跑；证书缺失 → 保守重跑。校验是定向的（只碰 killer 闭包）。
-    # SEE-1756 A2/A3：证书选面门 + 测试面摘要比较用同一 store face。
-    plan = plan_diff(header_hash, scope_hashes, old_manifest, mutants,
-                     prior_entries, mutate_all=mutate_all,
-                     cert_validator=lambda kb: certificate_valid(kb,
-                                                                 project_root),
-                     face_digest=store_face_digest(tests_glob, tests_scripts),
-                     selection_scripts=selection_scripts_for_gate(
-                         project_root, tests_glob, tests_scripts),
-                     face_complete=tests_glob is None,
-                     scene_hash=scene_hash_for(project_root, path))
     clock = clock or StageClock()
-    with clock.stage("prefilter"):
-        uncovered_mutants, retry_pool = _apply_coverage_prefilter(
-            plan, path, project_root, tests_glob, binary_kind,
-            reuse_coverage, disclosures, identity=identity,
-            tests_scripts=tests_scripts, map_path=map_path)
-    executed_list, untouched = budget_on_retry(retry_pool, budget)
-    if budget_truncation_flag(len(retry_pool), budget):
+
+    def _coverage(remaining):
+        # coverlink 判定单源；miss = 不过滤（宁多跑不假阴性）
+        with clock.stage("prefilter"):
+            uncovered, pool = apply_coverage_prefilter(
+                remaining, str(path), project_root, tests_glob, tests_scripts,
+                binary_kind, identity, reuse_coverage, disclosures, map_path)
+        reasons = {m.stable_id: "uncovered:not_covered" for m in uncovered}
+        return reasons, pool
+
+    gate = gate_decide(
+        mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
+        old_manifest=old_manifest, entries=prior_entries,
+        equivalent=equivalent, mutate_all=mutate_all, addressed=False,
+        cert_validator=lambda kb: certificate_valid(kb, project_root),
+        face_digest=store_face_digest(tests_glob, tests_scripts),
+        selection_scripts=selection_scripts_for_gate(
+            project_root, tests_glob, tests_scripts),
+        face_complete=tests_glob is None,
+        scene_hash=scene_hash_for(project_root, path),
+        coverage=_coverage, budget=budget)
+    plan = gate.diff_plan
+    uncovered_mutants = gate.uncovered
+    executed_list, untouched = gate.executed, gate.untouched
+    if budget_truncation_flag(len(plan.executed), budget):
         # SEE-1717 §SPEC-011：实跑侧截断具名披露（total_sites/executed
         # 同场；未截断零键增量）。
         disclosures["budget_truncated"] = True
         disclosures.setdefault("total_sites", len(mutants))
         disclosures.setdefault("executed", len(executed_list))
     reused = plan.reused
+    disclosures["site_decisions"] = gate.triggers
     if disclosures.get("coverage_prefilter") not in COVERAGE_PREFILTER_MISS_STATES \
             and reuse_coverage:
         src = disclosures.get("coverage_prefilter")
@@ -359,7 +384,7 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
             uncovered_records)
 
 
-def _apply_coverage_prefilter(plan, path, project_root, tests_glob,
+def _apply_coverage_prefilter(remaining, path, project_root, tests_glob,
                               binary_kind, reuse_coverage, disclosures,
                               identity: dict | None = None,
                               tests_scripts: "list[str] | None" = None,
@@ -379,7 +404,7 @@ def _apply_coverage_prefilter(plan, path, project_root, tests_glob,
     # A07（SEE-1594 S3）：应用逻辑单一 helper 在 coverlink，本函数只保留
     # 形参适配；D3 锚/miss 披露口径与 executor 路径同源。
     return apply_coverage_prefilter(
-        plan.executed, str(path), project_root, tests_glob, tests_scripts,
+        remaining, str(path), project_root, tests_glob, tests_scripts,
         binary_kind, identity, reuse_coverage, disclosures, map_path)
 
 

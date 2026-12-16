@@ -1,0 +1,136 @@
+"""SEE-1756 A7/§SPEC-009：「执行还是跳过」固定判定顺序（sitegate 单源）。
+
+钉死的语义：
+- 每个因素各有一条用例，断言该位点的判定只落在预期的那一步、
+  site_decisions 里只有一个值；
+- 等价位点即使上轮已杀也不进复用集合；
+- 预算截断判 budget_untouched（判过即停的最后一段）；
+- 卡尺 `--mutation` 指向等价位点 → 具名失败 + 提示关总开关。
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+from godot_qa_toolkit.mutation.sitegate import (
+    EquivalentAddressedError,
+    decide,
+    decide_forced,
+)
+
+SRC = "func add(a, b):\n\treturn a + b\n"
+
+
+def _mutants():
+    from godot_qa_toolkit.mutation.ops import _collect_mutations
+    from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+    _, _, tagged, scopes = build_manifest(SRC, "x.gd",
+                                          _collect_mutations(SRC, "x.gd"))
+    return tagged, scopes
+
+
+MANIFEST = {"header_hash": "H", "scopes": {}, "scene_hash": "sc"}
+
+
+def _gate(mutants, scopes, *, equivalent=None, uncovered=None, budget=None,
+          prior=None):
+    entries = prior or {}
+    def _coverage(remaining):
+        reasons = {m.stable_id: "uncovered:not_covered"
+                   for m in (uncovered or [])}
+        covered = [m for m in remaining
+                   if m.stable_id not in {u.stable_id for u in (uncovered or [])}]
+        return reasons, covered
+    gate = decide(
+        mutants=mutants, header_hash="H", scopes=scopes,
+        old_manifest=dict(MANIFEST, scopes=scopes), entries=entries,
+        equivalent=equivalent, mutate_all=False, addressed=False,
+        cert_validator=None, face_digest="f", selection_scripts=None,
+        face_complete=True, scene_hash="sc", coverage=_coverage,
+        budget=budget)
+    return gate
+
+
+class TestFixedOrder:
+    def test_equivalent_only_judged_there(self):
+        mutants, scopes = _mutants()
+        m0 = mutants[0]
+        gate = _gate(mutants, scopes,
+                     equivalent={m0.stable_id: {"source": "system",
+                                                "entry": "EQ_X"}})
+        assert gate.triggers[m0.stable_id] == "equivalent(system:EQ_X)"
+        assert all(m0.stable_id not in gate.executed
+                   for m in [0])  # noqa
+        assert m0.stable_id not in gate.reused
+        assert len([v for v in gate.triggers.values()
+                    if v.startswith("equivalent")]) == 1
+
+    def test_uncovered_judged_before_diff(self):
+        mutants, scopes = _mutants()
+        m0 = mutants[0]
+        gate = _gate(mutants, scopes, uncovered=[m0])
+        assert gate.triggers[m0.stable_id] == "uncovered:not_covered"
+        assert gate.uncovered == [m0]
+
+    def test_reuse_judged_after_coverage(self):
+        """无覆盖因素在场的位点不进差分（判过即停）；覆盖在场的进复用。"""
+        mutants, scopes = _mutants()
+        m0 = mutants[0]
+        prior = {m.stable_id: {
+            "verdict": "killed", "reason": "r", "scope_hash":
+            scopes.get(m.scope_id),
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "original": m.original, "mutated": m.mutated,
+            "killed_by_nontermination": True, "face_digest": "f"}
+            for m in mutants}
+        gate = _gate(mutants, scopes, uncovered=[m0], prior=prior)
+        assert gate.triggers[m0.stable_id] == "uncovered:not_covered"
+        others = [m for m in mutants if m is not m0]
+        assert all(gate.triggers[m.stable_id] == "reused:nontermination_killed"
+                   for m in others)
+
+    def test_equivalent_site_not_reused_even_if_prior_killed(self):
+        mutants, scopes = _mutants()
+        m0 = mutants[0]
+        prior = {m.stable_id: {
+            "verdict": "killed", "reason": "r",
+            "scope_hash": scopes.get(m.scope_id),
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "original": m.original, "mutated": m.mutated,
+            "killed_by_nontermination": True, "face_digest": "f"}
+            for m in mutants}
+        gate = _gate(mutants, scopes,
+                     equivalent={m0.stable_id: {"source": "system",
+                                                "entry": "EQ_X"}},
+                     prior=prior)
+        assert m0.stable_id not in gate.reused
+        assert gate.triggers[m0.stable_id].startswith("equivalent(")
+
+    def test_budget_untouched_is_last_stage(self):
+        mutants, scopes = _mutants()
+        gate = _gate(mutants, scopes, budget=len(mutants) - 1)
+        untouched_ids = {m.stable_id for m in gate.untouched}
+        assert len(untouched_ids) == 1
+        sid = next(iter(untouched_ids))
+        assert gate.triggers[sid] == "budget_untouched"
+        assert sum(1 for v in gate.triggers.values() if v == "executed") \
+            == len(mutants) - 1
+
+
+class TestAddressing:
+    def test_mutation_targeting_equivalent_site_fails_named(self):
+        mutants, _scopes = _mutants()
+        m0 = mutants[0]
+        with pytest.raises(EquivalentAddressedError) as ei:
+            decide_forced([m0], {m0.stable_id: {"source": "system",
+                                                "entry": "EQ_X"}})
+        assert "GQT_MUTATION_EQUIVALENCE=0" in str(ei.value)
+
+    def test_mutation_non_equivalent_passes(self):
+        mutants, _scopes = _mutants()
+        executed, _extra = decide_forced(mutants[:1], {})
+        assert len(executed) == 1

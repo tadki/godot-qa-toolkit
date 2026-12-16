@@ -244,26 +244,34 @@ def test_plan_collect_returns_op_filter(tmp_path):
         str(p))
     assert settled is None
     assert collected
-    assert op_filter == {"ror_null_order": 2}
+    # SEE-1756 B1 改钉：collect 不再产出过滤计数——系统条目命中由账本
+    # query_file 单点披露（键 = 条目 id）。
+    assert op_filter is None
+    from godot_qa_toolkit.mutation.equivalent import query_file
+    _, _, tagged, _ = _mutants_for(p.read_text(encoding="utf-8"), "pins_collect.gd")
+    result = query_file(str(tmp_path), p.read_text(encoding="utf-8"),
+                        tagged, scopes={})
+    assert result.system_counts.get("EQ_ROR_NULL_ORDER") == 2
 
 
 # ---- PJ2：预算相位的截断判定 ----
 
 def test_plan_budget_phase_flags_truncation(tmp_path, monkeypatch):
-    header, _spans, mutants, _scopes = _mutants_for(SRC, "pins-budget.gd")
+    """SEE-1756 A7 改钉：prefilter/budget 已并入 sitegate 固定顺序——
+    截断钉改到 gate 面（预算截断标志 + executed==budget）。"""
+    from godot_qa_toolkit.mutation.sitegate import decide as gate_decide
+    header, _spans, mutants, scopes = _mutants_for(SRC, "pins-budget.gd")
     monkeypatch.setattr(
         executor, "_apply_coverage_prefilter",
-        lambda plan, f, root, glob, bk, reuse, **kw: ([], list(mutants)))
-    monkeypatch.setattr(planning, "_ensure_shared_baseline",
-                        lambda *a, **k: None)
-    (_uncovered, executed, _untouched, baseline, _disc, truncated) = \
-        planning._plan_budget_phase(
-            types.SimpleNamespace(), "x.gd", str(tmp_path), None, None,
-            False, None, {}, StageClock(), 600, 1, 4, {})
-    assert truncated is True
-    assert len(executed) == 1
-    assert baseline is None
-    header  # noqa: B018 — fixture 已含 stable_id 标定
+        lambda remaining, f, root, glob, bk, reuse, **kw: ([],
+                                                           list(remaining)))
+    gate = gate_decide(
+        mutants=mutants, header_hash=header, scopes=scopes,
+        old_manifest=None, entries={}, equivalent=None, mutate_all=False,
+        coverage=lambda remaining: ([], list(remaining)), budget=1)
+    assert gate.budget_truncated is True
+    assert len(gate.executed) == 1
+    assert len(gate.untouched) == len(mutants) - 1
 
 
 # ---- PJ3：零执行串行收尾并入复用披露 ----
@@ -372,8 +380,10 @@ def test_run_mutation_dry_run_operator_filter(tmp_path, monkeypatch):
     r = mrunner.run_mutation(str(target), str(proj), budget=50,
                              tests_glob=glob, dry_run=True)
     s = r["summary"]
+    # SEE-1756 B1 改钉：operator_type_filter 形态保留（dict 计数），计数
+    # 由账本系统条目命中得出——键 = 条目 id。
     assert s.get("operator_type_filter"), s
-    assert s["operator_type_filter"].get("ror_null_order", 0) >= 1
+    assert s["operator_type_filter"].get("EQ_ROR_NULL_ORDER", 0) >= 1
 
 
 # ---- PR1：地图级指纹如实反映臂有效性 ----

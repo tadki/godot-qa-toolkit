@@ -393,18 +393,26 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     if identity is None:
         identity = identity_pack(project_root, kind, exec_scheme=exec_scheme)
     try:
-        op_stats: dict = {}
-        raw_mutants = _collect_mutations(original_src, str(path),
-                                         stats=op_stats)
+        raw_mutants = _collect_mutations(original_src, str(path))
     except Exception as e:
         return _setup_error_result(str(path), e), {}
     # P1 manifest 标定（定案 D1/D2/D3 + L6）：scope 提取 → no-mutate 过滤
     # → stable id。total_sites 按过滤后位点数计（无位点 scope 不进 manifest）。
-    # SEE-1615 §SPEC-PERF2：等价预剪枝（env 默认 OFF；prune_out 逐点披露
-    # 经 ctx → _core_plan disclosures → summary equivalent_pruned）
-    eq_prune_out: dict = {}
     header_hash, spans, mutants, scope_hashes = build_manifest(
-        original_src, str(path), raw_mutants, prune_out=eq_prune_out)
+        original_src, str(path), raw_mutants)
+    # SEE-1756 B1：等价账本唯一询问入口——位点标定后、排运行计划之前，
+    # 每个文件恰一次；算子/差分/报告不再判等价。schema 不合法 → 具名
+    # fail-loud（零位点执行）。
+    from . import equivalent as _equiv
+    try:
+        ledger = _equiv.query_file(project_root, original_src, mutants,
+                                   scopes=scope_hashes)
+    except _equiv.EquivalenceLedgerError as e:
+        return _run_error_result(
+            str(path),
+            f"equivalence ledger invalid — zero sites executed: {e}",
+            f"equivalence ledger schema error: {e}"),
+        {}
     ctx = {
         "path": path, "tests_glob": tests_glob, "selection_meta": selection_meta,
         "original_src": original_src, "kind": kind, "identity": identity,
@@ -412,9 +420,13 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
         "scope_hashes": scope_hashes, "total_sites": len(mutants),
         "attention": _attention_note(mutation_warning, len(mutants),
                                      str(path)),
-        "equivalent_pruned": eq_prune_out.get("equivalent_pruned"),
-        # SEE-1717 §SPEC-022：类型感知过滤计数（串行/卡尺路径）。
-        "operator_filter": op_stats or None,
+        "equivalent": ledger.matches,
+        "equivalent_pruned": ledger.system_pruned,
+        "equivalent_registered": ledger.registered,
+        "equivalent_ineffective": ledger.ineffective,
+        # 契约 7：summary.operator_filter 保留形态，计数改由账本系统条目
+        # 命中得出。
+        "operator_filter": ledger.system_counts or None,
     }
     return None, ctx
 
@@ -743,7 +755,8 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
             c["attention"], mutant_slice, original_src, identity=identity,
             clock=clock,
             tests_scripts=selection_meta.get("tests") or None,
-            map_path=selection_map_path(selection_meta))
+            map_path=selection_map_path(selection_meta),
+            equivalent=c.get("equivalent"))
     # budget 吃光且无可报告复用——零 mutant 不得触发 baseline GUT（硬化
     # 反例实证：白付一轮 108s baseline）。
     if not executed_list and not reused:
@@ -754,11 +767,15 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     # SEE-1717 §SPEC-022：类型感知过滤计数（ctx 收集期累计；未过滤零键）。
     if c.get("operator_filter"):
         disclosures["operator_type_filter"] = c["operator_filter"]
-    # SEE-1615 §SPEC-PERF2：等价剪枝披露（enabled=false 时不落键——既有
-    # 消费方零扰动）
+    # SEE-1756 B1：等价披露——系统条目命中时出现（enabled 表示总开关）；
+    # 项目条目生效/未生效清单与逐位点判定随同披露（加法键）。
     eq_disc = c.get("equivalent_pruned")
-    if eq_disc and eq_disc.get("enabled"):
+    if eq_disc and eq_disc.get("items"):
         disclosures["equivalent_pruned"] = eq_disc
+    if c.get("equivalent_registered"):
+        disclosures["equivalent_registered"] = c["equivalent_registered"]
+    if c.get("equivalent_ineffective"):
+        disclosures["equivalent_ineffective"] = c["equivalent_ineffective"]
     if c["total_sites"] > budget:
         disclosures["total_sites"] = c["total_sites"]
         # O2：此处 executed 仍为计划面预估——_execute_planned 在 invalid

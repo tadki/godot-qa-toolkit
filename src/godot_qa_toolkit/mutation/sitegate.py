@@ -1,0 +1,126 @@
+"""SEE-1756 A7 —— 「执行还是跳过」的固定判定顺序（单源）。
+
+顺序（判过即停，每个因素只由一处判）：
+  1. 不可变异（扫描期，scopemanifest.filter_no_mutate——不进本函数）
+  2. 等价（equivalent ledger 的查询结果——判定在本函数按序施加）
+  3. 无测试覆盖（coverlink 的判定结果，经 coverage 回调注入）
+  4. 上次结论可沿用（diffengine.plan_diff：header/scene/scope/签名/
+     证书选面门/测试面摘要/verdict）
+  5. 执行（budget 截断由 diffengine.budget_on_retry 承接 →
+     budget_untouched / executed）
+
+串行自规划、并发父层、卡尺寻址、dry-run 预估都调用 :func:`decide`，
+各自不再单独判。差分复用只答「这次要不要重跑」；等价账本只答
+「要不要一直跳过」；两者不重叠、互不读取。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .diffengine import budget_on_retry, plan_diff
+
+
+class EquivalentAddressedError(ValueError):
+    """`--mutation` 指向等价位点 → 具名失败 + 提示关总开关（契约 6）。"""
+
+
+@dataclass
+class GateOutcome:
+    executed: list = field(default_factory=list)
+    reused: dict = field(default_factory=dict)
+    triggers: dict = field(default_factory=dict)   # sid → 最终判定（site_decisions）
+    uncovered: list = field(default_factory=list)  # Mutant 对象（报告记录用）
+    uncovered_reasons: dict = field(default_factory=dict)
+    untouched: list = field(default_factory=list)
+    budget_truncated: bool = False
+    diff_plan: object = None                       # 底层 DiffPlan（披露复用）
+
+
+def decide(*, mutants, header_hash, scopes, old_manifest, entries,
+           equivalent=None, mutate_all=False, addressed=False,
+           cert_validator=None, face_digest=None, selection_scripts=None,
+           face_complete=False, scene_hash=None,
+           coverage=None, budget=None) -> GateOutcome:
+    """单位点固定顺序判定（A7 唯一出处）。
+
+    equivalent: {stable_id: {"source": "system"|"project", "entry": ...}}
+    （等价账本 query_file 的 matches；判定因子单源 = 账本）。
+    coverage: callable([mutants]) -> (uncovered: {sid: reason}, covered:
+    [mutant])——判定因子单源 = coverlink；None = 该入口不判覆盖
+    （卡尺寻址既有契约：显式寻址绕过覆盖过滤；dry-run 零落盘同理）。
+    """
+    gate = GateOutcome()
+    equivalent = equivalent or {}
+    population = list(mutants)
+
+    # ---- 2. 等价（账本判定，本函数只按序施加） --------------------------
+    if equivalent:
+        equivalent = {sid: info for sid, info in equivalent.items()
+                      if any(m.stable_id == sid for m in mutants)}
+    remaining = []
+    for m in population:
+        sid = m.stable_id
+        info = equivalent.get(sid)
+        if info is not None:
+            gate.triggers[sid] = f"equivalent({info['source']}:{info['entry']})"
+            continue
+        remaining.append(m)
+
+    # ---- 3. 无测试覆盖（coverlink 判定） -------------------------------
+    diff_population = remaining
+    if coverage is not None and remaining:
+        uncovered_map, covered = coverage(remaining)
+        covered_ids = {m.stable_id for m in covered}
+        for m in remaining:
+            if m.stable_id in covered_ids:
+                continue
+            gate.triggers[m.stable_id] = uncovered_map.get(
+                m.stable_id, "uncovered:not_covered")
+        uncovered_ids = {m.stable_id for m in remaining
+                         if m.stable_id not in covered_ids}
+        gate.uncovered = [m for m in remaining
+                          if m.stable_id in uncovered_ids]
+        gate.uncovered_reasons = {sid: gate.triggers[sid]
+                                  for sid in uncovered_ids}
+        diff_population = covered
+
+    # ---- 4. 上次结论可沿用（差分复用） ---------------------------------
+    plan = plan_diff(header_hash, scopes, old_manifest, diff_population,
+                     entries, mutate_all=mutate_all,
+                     cert_validator=cert_validator, addressed=addressed,
+                     face_digest=face_digest,
+                     selection_scripts=selection_scripts,
+                     face_complete=face_complete, scene_hash=scene_hash)
+    gate.diff_plan = plan
+    gate.reused = dict(plan.reused)
+    for sid, trig in plan.triggers.items():
+        gate.triggers[sid] = trig
+
+    # ---- 5. 执行 / 预算截断 --------------------------------------------
+    if budget is not None:
+        executed, untouched = budget_on_retry(plan.executed, budget)
+        gate.budget_truncated = len(plan.executed) > len(executed)
+    else:
+        executed, untouched = list(plan.executed), []
+    for m in executed:
+        gate.triggers[m.stable_id] = "executed"
+    for m in untouched:
+        gate.triggers[m.stable_id] = "budget_untouched"
+    gate.executed = executed
+    gate.untouched = untouched
+    return gate
+
+
+def decide_forced(mutants, equivalent) -> "tuple[list, dict]":
+    """卡尺 `--mutation` 强制重跑：等价位点具名失败（契约 6 寻址条款）。"""
+    hit = [m for m in mutants if m.stable_id in (equivalent or {})]
+    if hit:
+        info = equivalent[hit[0].stable_id]
+        raise EquivalentAddressedError(
+            f"--mutation targets an equivalent site "
+            f"({info['source']}:{info['entry']} at line "
+            f"{getattr(hit[0], 'line', '?')}): the site is pruned by the "
+            "equivalence ledger — rerun with GQT_MUTATION_EQUIVALENCE=0 "
+            "to force execution")
+    return list(mutants), {}

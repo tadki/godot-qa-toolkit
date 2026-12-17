@@ -151,6 +151,14 @@ def type_at(src: str, name: str, line: int,
         if sig:
             cur_func = sig.group(0).split("(")[0].split()[-1]
             func_of_use = cur_func
+    return _resolve_decl_type(events, func_of_use, line)
+
+
+def _resolve_decl_type(events, func_of_use: "str | None",
+                       line: int) -> "str | None":
+    """声明选型（type_at 机械抽取，回退顺序不变）：同函数作用域内
+    使用行前最近 → 类级声明 → 跨函数唯一声明（保守沿用旧口径）；
+    多个不一致声明 → None。"""
     local = [e for e in events if e[3] == func_of_use and e[0] <= line]
     if not local:
         class_level = [e for e in events if e[3] is None]

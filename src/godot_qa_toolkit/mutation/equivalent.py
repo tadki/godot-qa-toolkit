@@ -666,29 +666,7 @@ def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
         doc = _mc_view(project_root).doc
         arm = (doc.get("arms") or {}).get("gut_full") or {}
         snap = (snaps or {}).get(None) or {}
-        table: dict = {}
-        identities: set = set()
-        # MEDIUM-1（R9）：存在性数据源取**全集**——test_to_files 只含命中
-        # 生产文件探针行的测试；跑过且绿的守护测试（如只读数据表/断言约定
-        # 的典型形态）没有归属文件也会缺席，被误判 guard_test_missing。
-        # test_verdicts 是地图契约要求守恒的全集（§SPEC-025），键（跳过
-        # gherkin://）并入身份集。红对仍以快照 red_pairs 为准（表内红条
-        # 目经 red_pairs 同源派生）。
-        for ident in (doc.get("test_verdicts") or {}):
-            if str(ident).startswith("gherkin://"):
-                continue
-            for key in _guard_variants(str(ident)):
-                identities.add(key)
-        for ident in (arm.get("test_to_files") or {}):
-            for key in _guard_variants(str(ident)):
-                identities.add(key)
-                table.setdefault(key, "passed")
-        reds: set = set()
-        for sr, t in (snap.get("red_pairs") or []):
-            for key in _guard_variants(f"{sr}::{t}"):
-                reds.add(key)
-                table[key] = "failed"
-        return GuardVerdicts(table=table, identities=identities, reds=reds)
+        return _build_guard_verdicts(doc, arm, snap)
     except Exception as e:  # noqa: BLE001 — 判定表不可得 = unverified
         if not _verdict_table_warned:
             _verdict_table_warned = True
@@ -696,6 +674,37 @@ def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
                   f"({type(e).__name__}: {e}) — data_convention guard "
                   "tests are guard_test_unverified this run", file=sys.stderr)
         return None
+
+
+def _build_guard_verdicts(doc: dict, arm: dict, snap: dict) -> GuardVerdicts:
+    """守护判定面组装（_fresh_verdict_table 机械抽取，判定序与键形不变）。
+    红集 = map 源基线快照的 `red_pairs`（快照只产出 rc/tail/elapsed/
+    source/red_names/red_pairs——R6 首版读的 passing/failing 键不存在，
+    判定表恒空）；身份集 = 归属图 `arms.gut_full.test_to_files` 的身份
+    （存在性判定）。两种键形（`res://` 全路径 / 项目内相对）都进表。"""
+    table: dict = {}
+    identities: set = set()
+    # MEDIUM-1（R9）：存在性数据源取**全集**——test_to_files 只含命中
+    # 生产文件探针行的测试；跑过且绿的守护测试（如只读数据表/断言约定
+    # 的典型形态）没有归属文件也会缺席，被误判 guard_test_missing。
+    # test_verdicts 是地图契约要求守恒的全集（§SPEC-025），键（跳过
+    # gherkin://）并入身份集。红对仍以快照 red_pairs 为准（表内红条
+    # 目经 red_pairs 同源派生）。
+    for ident in (doc.get("test_verdicts") or {}):
+        if str(ident).startswith("gherkin://"):
+            continue
+        for key in _guard_variants(str(ident)):
+            identities.add(key)
+    for ident in (arm.get("test_to_files") or {}):
+        for key in _guard_variants(str(ident)):
+            identities.add(key)
+            table.setdefault(key, "passed")
+    reds: set = set()
+    for sr, t in (snap.get("red_pairs") or []):
+        for key in _guard_variants(f"{sr}::{t}"):
+            reds.add(key)
+            table[key] = "failed"
+    return GuardVerdicts(table=table, identities=identities, reds=reds)
 
 
 # ---------------------------------------------------------------------------

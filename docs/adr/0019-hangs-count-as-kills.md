@@ -1,6 +1,6 @@
 # ADR-0019：卡住两次即击杀，卡住登记冷热共用
 
-- **状态**：Accepted（Owner 2026-12-12 裁决）
+- **状态**：Accepted（Owner 2026-12-12 裁决）；「复用」一条由 ADR-0021 修订为测试面摘要一致才沿用、漂移按 `face_changed` 重跑；「旧库处置」一条里保留的 D5 跨轮 `timeout_pinned` 口径由 ADR-0021 退役，旧 `timeout_pinned` 条目按未知 verdict 执行一次
 - **日期**：2026-12-12
 - **关联**：SEE-1738（§SPEC-023）；取代 [ADR-0003](0003-differential-reuse-trusts-proven-kills.md) 的 D5 `timeout_pinned` 口径（D4 跳过白名单与 D6 预算规则仍有效）
 

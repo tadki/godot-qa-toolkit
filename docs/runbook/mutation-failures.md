@@ -47,10 +47,27 @@ An aborted run has `summary.run_error: true` and no killed keys; see
   `shadow slot provisioning failed`. Only mutant legs (cold and resident) get
   the one-off directory; the uninstrumented baseline leg and the prepare chain
   (import, map build) keep using the caller's `user://`.
+- **Dirty baseline, red tests not skipped**: when a leg shows the baseline
+  reds were not physically skipped and every failure is a baseline red, the
+  run aborts instead of reporting verdicts:
+  `summary.{file, run_error: true, baseline_dirty: true, baseline_failures,
+  baseline_failure_names, error, suggested_action}` with `failures[0].reason`
+  starting with `run aborted: baseline red tests were not physically skipped
+  while failures ⊆ baseline reds:`. No mutant verdicts, and this file's
+  entries for this run are purged. Fix the baseline first.
+- **Malformed project ledger**: when `.gqt-equivalents.json` is unreadable,
+  not JSON, has the wrong schema, or an entry lacks a required field, the run
+  returns `ok=false` with zero sites executed; `summary.error` starts with
+  `equivalence ledger invalid — zero sites executed` and names the entry and
+  field (`.gqt-equivalents.json#entries[i]: …`).
+- **Caliper targeting an equivalent site**: `--mutation` on an equivalent site
+  returns `ok=false` with `summary.error` = `--mutation targets an equivalent
+  site (<label> at line <n>): the site is pruned by the equivalence ledger —
+  rerun with GQT_MUTATION_EQUIVALENCE=0 to force execution`, the same text in
+  `failures[0].reason`, on real runs and dry-run alike.
 - **Worker directory-face host cap**: a directory-face
   worker leg that runs past the host cap is a `timeout` verdict — the same
-  tier as a cold-channel leg timeout, counted by the ok gate and by
-  `timeout_streak`. Its reason reads
+  tier as a cold-channel leg timeout, counted by the ok gate. Its reason reads
   `worker leg directory-face wait exceeded the configured host cap (<N> ms, derived from the session leg timeout) …`.
   A worker leg with `gut_ran=false` and no cap evidence is still `run_error`
   (`worker leg: no GUT run stream …`).
@@ -68,13 +85,15 @@ An aborted run has `summary.run_error: true` and no killed keys; see
   baseline with `GQT_MUTATION_BASELINE_SOURCE=cold`), never the GUT
   exit code — a baseline with pre-existing failures would otherwise fake
   kills.
-- `suspect` = dirty baseline with an empty difference set; a site that hangs
+- `suspect` = dirty baseline with an empty difference set and no physical skip
+  evidence; a site that hangs
   twice without being transient is **killed** (`killed_by_nontermination`,
   counted and reported as `nontermination_killed` / `nontermination_sites` with
-  a named reason `mutation-induced non-termination: …`); `timeout_pinned` = D5
-  cross-run timeout track (visible, outside the gate; unconfirmed entries
-  re-run); `uncovered` = the coverage prefilter judged the line uncovered (a
-  quality signal: not executed, no budget consumed).
+  a named reason `mutation-induced non-termination: …`); `uncovered` = the
+  coverage prefilter judged the line uncovered, or the mapping has no test for
+  it (a quality signal: not executed, no budget consumed, named
+  `uncovered:not_covered` / `uncovered:no_mapped_tests` in
+  `summary.site_decisions`).
 - Selection fail-loud (`MutationSelectionError`) → exit 1, stating why the
   mapping is unusable.
 - The first parent identity/file-key route is authoritative. Core setup,
@@ -157,18 +176,20 @@ Without the flag, `summary.intolerant_tests` and the stderr line are absent.
   falsely classified `uncovered` and skipped. Coverage means the condition was
   true and its branch body executed; a false-path evaluation alone is not
   counted. `else` header lines remain outside the instrumentable set.
-- Type-aware operators: when an operand's type is decidable, the
-  operators do not generate candidates that are certainly invalid or
-  unscorable. String concatenation `+` drops its `-` / `*` / `/` variants, a
-  format-string `%` with a string literal on the left drops `+` / `-` / `*`,
-  and `==` / `!=` against `null` keep only the symmetric variant (`==` loses
-  `<=` / `>=`, `!=` loses `<` / `>`). A comparison whose either side is a
-  StringName literal (`&"x"` / `&'x'`, including a parenthesized one) also
-  keeps only the symmetric variant: StringName ordering follows internal
-  interning order rather than content order, so ordered mutants cannot be
-  scored reliably. String literals and undecidable operand types keep their
-  candidates. Each class's count is disclosed in `operator_type_filter`.
-  Invalid mutants keep their own verdict and never count as kills.
+- The equivalence ledger prunes variants that are certainly invalid or
+  unscorable; the operators themselves only generate. String concatenation `+`
+  (either side a string literal or statically `String`) drops `-` / `*` / `/`,
+  a format-string `%` with a string literal on the left drops `+` / `-` / `*`,
+  and `==` / `!=` against `null`, against a StringName operand (literal or
+  statically typed) or against an Object-derived operand keep only the
+  symmetric variant; built-in value types, enums and undecidable operand
+  types keep every candidate. Each entry's count is disclosed in
+  `operator_type_filter` under the system entry ids. Invalid mutants keep
+  their own verdict and never count as kills. Rules and conditions:
+  [mutation-equivalence.md](mutation-equivalence.md).
+- gqt only reads `.gqt-equivalents.json` at the project root, never rewrites
+  it. Keep it in git and review entries like source. Entries for other files
+  are not evaluated and never appear in this file's report.
 
 ## Command reference
 

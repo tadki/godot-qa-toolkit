@@ -24,15 +24,17 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
 
 - `tool` is always `mutation`.
   `ok = survived==0 ∧ timeout==0 ∧ run_errors==0 ∧ suspect==0`;
-  `invalid_mutant`, `timeout_pinned` and `uncovered` never enter the ok gate.
+  `invalid_mutant` and `uncovered` never enter the ok gate; non-termination
+  kills count as kills.
 - Core `summary` keys: `{file, mutants, killed, survived, timeout, run_errors,
   kill_rate, budget, jobs, suspect, invalid_mutants, adaptive_timeout_s}`.
 - Diff / prefilter / selection keys: `retry_total`, `executed`,
   `untouched_ranges`, `diff_skipped`, `total_sites`, `attention`,
   `coverage_prefilter`, `lines_selection`, `selection_mode`, `selection_groups`,
-  `jobs_limit_reason`, `test_selection`, `attribution`,
-  `zero_ref_short_circuit`, `short_circuit_reason`, `site_fold`,
-  `chunk_slices`.
+  `jobs_limit_reason`, `test_selection`, `attribution`, `site_fold`,
+  `chunk_slices`, `site_decisions`, `registration_stubs`,
+  `reused_nontermination_killed`, `zero_ref_short_circuit`,
+  `short_circuit_reason`.
 - Disclosure keys (each appears only when its condition is met —
   an unaffected run adds no key):
   - `budget_truncated: true` whenever the site count exceeds the budget, on
@@ -45,12 +47,14 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
     `mutation: --timeout <N> is below the 600s default — timeouts are raised as their own verdict and block the ok gate (slow survivors surface as timeout, not killed)`.
   - `invalid_by_kind`: `invalid_mutant` aggregated by operator kind, summing
     to `invalid_mutants`; absent when there is no invalid mutant.
-  - `operator_type_filter`: how many candidates the type-aware operators did
-    not generate, per class — `aor_string_concat`, `aor_format_percent`,
-    `ror_null_order`, `ror_stringname_order` (see [mutation-failures.md](mutation-failures.md)
-    "Boundaries"). A class with
-    no hit leaves its key out; the sum equals the candidates not generated.
-    Dry-run and real run disclose the same key.
+  - `operator_type_filter`: how many candidates the equivalence ledger pruned,
+    per system entry id — `EQ_AOR_STRING_CONCAT`, `EQ_AOR_FORMAT_PERCENT`,
+    `EQ_ROR_NULL_ORDER`, `EQ_ROR_STRINGNAME_ORDER`, `EQ_ROR_OBJECT_ORDER`,
+    `EQ_ARITH_ZERO_ADD`, `EQ_ARITH_ZERO_SUB`, `EQ_ARMSWAP_SYMMETRIC`,
+    `EQ_EMPTY_STRING_ORDER`. An entry with
+    no hit leaves its key out; the sum equals the pruned candidates. Dry-run
+    and real run disclose the same key, on serial, parallel-parent and caliper
+    paths alike.
   - `test_selection.explicit_tests_narrower` and `requested_jobs` /
     `jobs_limit_reason`: see [mutation-selection.md](mutation-selection.md).
 - Scheduling and fold keys: `jobs` is the effective concurrency —
@@ -80,7 +84,7 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   as `killed_cert_omitted`; the key is absent when it is zero. Reused killed
   records still do not re-enter `failures`. A missing certificate makes the
   next run conservatively rerun that entry (`cert_missing`).
-- Non-termination keys: a site killed by two non-transient hangs sets `nontermination_killed` (count), `nontermination_sites` (sorted stable ids) and `nontermination_reason` (named reason); all three are absent when no such kill occurred. `hang_events` carries this run's hang-registry rows; `diff_skipped_reasons` maps a reused site id to its reason (`reused:nontermination_killed` / `reused:timeout_pinned_confirmed`) and is absent when empty. `host_wait {ms, source, samples}` reports the last resolution's wait-limit source (`explicit` / `env` / `derived` / `default`) and sample count; the source face follows the request face.
+- Non-termination keys: a site killed by two non-transient hangs sets `nontermination_killed` (count), `nontermination_sites` (sorted stable ids) and `nontermination_reason` (named reason); all three are absent when no such kill occurred. `hang_events` carries this run's hang-registry rows; `diff_skipped_reasons` maps a reused non-termination site id to `reused:nontermination_killed`, is emitted on serial paths only and is absent when empty; `reused_nontermination_killed` lists those ids on every path and is absent when empty. `host_wait {ms, source, samples}` reports the last resolution's wait-limit source (`explicit` / `env` / `derived` / `default`) and sample count; the source face follows the request face.
 - Kill-bail keys: `kill_bail`, `kill_bail_face`, `kill_bail_disabled_by`, `kill_bail_scripts` — always present on the normal path; killed details carry `kill_bail_info` (scripts_run / scripts_total / new_failure). Early bail is internal behaviour of the existing schemes: no `exec_scheme` token is added and the cache identity is unchanged.
 - Baseline-skip keys: `baseline_skip {applied, face, requested}`
   on the normal path when the baseline is dirty; `face` is the effective
@@ -88,7 +92,13 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   `degraded`, and `degrade_reason`; `applied=true` only when that effective
   face actually skipped red tests. Mutant details carry
   `skip_red {marked, requested, names}`. Suspect is suppressed on skip-enabled
-  batches (empty diff = genuine survive).
+  batches (empty diff = genuine survive). A dirty baseline whose red tests
+  were not physically skipped aborts the run instead of reporting verdicts:
+  `ok=false`, `summary.run_error=true`, `baseline_dirty`, `baseline_failures`,
+  `baseline_failure_names`, `error`, `suggested_action`, and `failures[0].reason`
+  starting with `run aborted: baseline red tests were not physically skipped
+  while failures ⊆ baseline reds:`. No site verdict is persisted and this
+  file's entries for this run are purged. Fix the baseline first.
 - Baseline-failure keys: `baseline_dirty`, `baseline_failures`,
   `baseline_failure_names`, `break_on_baseline_failure` — always present on the
   normal path; a dirty baseline adds its failing tests to this registry and
@@ -118,10 +128,14 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   dry-run returns the static plan only (no usable map), the top level carries
   `summary.plan` (the static plan, including `problems[]`) and
   `summary.selection_mode=plan_only`, and stops short of site enumeration.
-- `equivalent_pruned` appears only when `GQT_MUTATION_EQUIV_PRUNE` opts in. It
-  discloses rule counts, before/after denominators and every pruned stable id;
-  kept ids and their order are unchanged. KOL samples with no provable matches
-  report zero pruned items rather than a fabricated speedup.
+- `equivalent_pruned` appears whenever a system entry of the equivalence ledger
+  hits, with `{enabled, rules, sites_before, sites_after, items,
+  execution_cost_saved}`: rule counts, before/after denominators and every
+  pruned stable id with its rule and proof; kept ids and their order are
+  unchanged. Dry-run does not emit this key — read `site_decisions` instead.
+  Effective project entries are listed in `equivalent_registered`, ineffective
+  ones in `equivalent_ineffective` with `why`; see
+  [mutation-equivalence.md](mutation-equivalence.md).
 - Single-file runs always use the flat `{tool, ok, summary, failures}`
   envelope, including `--jobs 1`; `{tool, ok, jobs, results[]}` exists only for
   multi-file runs. Planning outcomes (`plan_only` / `prepare_required` /
@@ -135,8 +149,8 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   execution evidence) and `projection_live` (fresh line facts projected on
   demand).
 - `failures` lists only non-killed records (each with an `id`), verdicts in
-  survived / timeout / run_error / suspect / invalid_mutant / timeout_pinned /
-  uncovered. Verdict and kind are open enums.
+  survived / timeout / run_error / suspect / invalid_mutant / uncovered.
+  Verdict and kind are open enums.
 - exit `0` = pass; `1` = verdict fail / abort; `2` = argument error.
 
 ## Failure semantics

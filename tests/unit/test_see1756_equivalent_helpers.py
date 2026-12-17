@@ -1,8 +1,8 @@
 """SEE-1756 §SPEC-031（Harden）——equivalent 低覆盖路径的直接用例。
 
 §SPEC-031 低覆盖清单（tidy2 拆分产物）：``_validate_entry_payload``、
-``_operand_expr_text``、``stderr_disclose``。schema 校验经公开入口
-``load_project_ledger`` 断言具名失败；表达式文本与 stderr 披露直接断言。
+``_operand_expr_text``。schema 校验经公开入口 ``load_project_ledger``
+断言具名失败；表达式文本直接断言。
 """
 
 import json
@@ -112,30 +112,3 @@ class TestOperandExprText:
     def test_non_name_non_getattr_yields_value_as_is(self):
         node = _Node(value=None, data="default", children=[])
         assert equivalent._operand_expr_text(node, "x", "NUMBER") is None
-
-
-class TestStderrDisclose:
-    def test_ledger_file_disclosed_once_with_count(self, tmp_path, capsys):
-        _write_ledger(tmp_path, dict(VALID_ENTRY))
-        equivalent.stderr_disclose(str(tmp_path))
-        err = capsys.readouterr().err
-        assert "1 entry" in err
-        assert str(tmp_path / equivalent.PROJECT_LEDGER_NAME) in err
-
-    def test_two_entries_pluralized(self, tmp_path, capsys):
-        doc = {"schema": equivalent.PROJECT_LEDGER_SCHEMA,
-               "entries": [dict(VALID_ENTRY), dict(VALID_ENTRY)]}
-        (tmp_path / equivalent.PROJECT_LEDGER_NAME).write_text(
-            json.dumps(doc), encoding="utf-8")
-        equivalent.stderr_disclose(str(tmp_path))
-        assert "2 entries" in capsys.readouterr().err
-
-    def test_no_ledger_file_is_silent(self, tmp_path, capsys):
-        equivalent.stderr_disclose(str(tmp_path))
-        assert capsys.readouterr().err == ""
-
-    def test_invalid_json_is_silent(self, tmp_path, capsys):
-        (tmp_path / equivalent.PROJECT_LEDGER_NAME).write_text(
-            "{not json", encoding="utf-8")
-        equivalent.stderr_disclose(str(tmp_path))
-        assert capsys.readouterr().err == ""

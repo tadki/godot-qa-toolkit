@@ -276,19 +276,21 @@ def _red_entries(doc: dict) -> "dict[str, tuple[str, str]]":
     脚本 basename 两种形态；gherkin 身份不可执行、只披露不参与）。
 
     §SPEC-025：/7 产物缺 `test_verdicts` 键 = 表不守恒——具名 fail-loud，
-    不得当空红集静默放行（旧 /6 产物已被 schema 门拒绝）。"""
+    不得当空红集静默放行（旧 /6 产物已被 schema 门拒绝）。
+    SEE-1754 §SPEC-010：键形归一/脚本恢复/身份拆分与 equivalent 宽松侧
+    共用 test_identity 底座；守恒门与 gherkin 跳过只留在本侧。"""
     if "test_verdicts" not in doc:
         raise BaselineSourceError(
             "baseline_source=map: /7 attribution map is missing "
             "`test_verdicts` (verdict table not conserved; §SPEC-025) — "
             "rebuild the map")
+    from .test_identity import basename_registry, resolve_script, \
+        split_script_test
     out: dict[str, tuple[str, str, str]] = {}
     # C3-R10：测试面清单 basename → 完整路径反查（verdict 表绿测条目本
     # 无 script 键；毒化/增量补表的红测回退裸 basename 时经测试面恢复
     # 目录信息，否则 --tests 目录前缀过滤把红对误滤空）
-    registry: dict[str, str] = {}
-    for rel in (doc.get("tests_face") or {}):
-        registry.setdefault(Path(str(rel)).name, "res://" + str(rel))
+    registry = basename_registry(doc.get("tests_face"))
     for ident, entry in (doc.get("test_verdicts") or {}).items():
         if str(ident).startswith("gherkin://"):
             continue
@@ -297,17 +299,10 @@ def _red_entries(doc: dict) -> "dict[str, tuple[str, str]]":
             # 完整路径消歧——基线合成不得按 basename 把另一目录绿杀手
             # 误跳过）；表内无 script 回退归属注册表（裸 basename 宇宙）
             # 再回退身份段规范为 `res://` 形态。
-            script = str(entry.get("script") or "")
-            if not script:
-                script = registry.get(str(ident).split("::", 1)[0], "")
-            if not script:
-                script = str(ident).split("::", 1)[0]
-            if not script.startswith("res://"):
-                script = "res://" + script
+            script = resolve_script(entry.get("script"), ident, registry)
+            _head, test_name = split_script_test(ident)
             out[ident] = (entry.get("classification") or "new",
-                          script,
-                          str(ident).split("::", 1)[1]
-                          if "::" in str(ident) else "")
+                          script, test_name)
     return out
 
 

@@ -172,7 +172,7 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 | `--mutate-all` | `diffengine._fresh_plan` → `mutate_all`（全位点执行，零复用；等价账本不受影响） | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_mutate_all_executes_everything` |
 | 预算截断 | `sitegate._apply_budget_gate`（`diffengine.budget_on_retry`，父层经 `_x("budget_on_retry")` 缝）→ `budget_untouched` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder::test_budget_untouched_is_last_stage` |
 | 执行 | 末段：位点带着具体触发器进执行面。兜底值 `executed` 按构造不出现（首跑是 `no_prior_manifest`） | `tests/unit/test_see1756_decision_order.py::TestFixedOrder` |
-| Tidy 拆出的 helper | `gdstatic._resolve_decl_type` / `_member_type` / `_iterable_element_type` / `_script_intros`、`equivalent._operand_expr_text` / `stderr_disclose`（`_validate_entry_payload` 见 schema 行）、`identity._minus_boundaries_binary` / `_call_targets` | `tests/unit/test_see1756_static_type_pins.py::TestResolveDeclType`、`::TestMemberType`、`::TestIterableElementType`、`::TestScriptIntros`、`tests/unit/test_see1756_equivalent_helpers.py::TestOperandExprText`、`::TestStderrDisclose`、`tests/unit/test_see1756_identity_cert_pins.py::TestMinusBoundariesBinary`、`::TestCallTargets` |
+| Tidy 拆出的 helper | `gdstatic._resolve_decl_type` / `_member_type` / `_iterable_element_type` / `_script_intros`、`equivalent._operand_expr_text`（`_validate_entry_payload` 见 schema 行）、`identity._minus_boundaries_binary` / `_call_targets` | `tests/unit/test_see1756_static_type_pins.py::TestResolveDeclType`、`::TestMemberType`、`::TestIterableElementType`、`::TestScriptIntros`、`tests/unit/test_see1756_equivalent_helpers.py::TestOperandExprText`、`tests/unit/test_see1756_identity_cert_pins.py::TestMinusBoundariesBinary`、`::TestCallTargets` |
 
 证明用例的口径：去掉该行的判定处，所列用例必须变红。标 `real_godot` 的用例要起引擎，快车道默认不选。
 

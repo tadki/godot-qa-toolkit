@@ -555,15 +555,7 @@ def _site_fn_granularity(project_root: str, path, src: str, rel: str,
     selections: "dict[str, list]" = {}
     fn_cache: "dict[str, tuple]" = {}
     for m in mutants:
-        fid = None
-        for entry in (registry.get("entries") or []):
-            if not entry.get("instrumentable"):
-                continue
-            if entry.get("start_line", -1) <= getattr(m, "line", -1) \
-                    <= entry.get("end_line", -1):
-                fid = entry["fid"]
-                break
-        key = fid or ""
+        key = _fn_group_of(registry, m)
         if key not in fn_cache:
             try:
                 sel = _tself.resolve_function_selection(
@@ -580,6 +572,20 @@ def _site_fn_granularity(project_root: str, path, src: str, rel: str,
         faces[m.stable_id] = face
         selections[m.stable_id] = tests
     return (faces or None), (selections or None), None
+
+
+def _fn_group_of(registry: dict, m) -> str:
+    """位点所在函数的 fid（_site_fn_granularity 机械抽取，定位条件不变）：
+    取覆盖位点行的可插桩 entry；无 → 空串（调用方按文件级键回退）。"""
+    fid = None
+    for entry in (registry.get("entries") or []):
+        if not entry.get("instrumentable"):
+            continue
+        if entry.get("start_line", -1) <= getattr(m, "line", -1) \
+                <= entry.get("end_line", -1):
+            fid = entry["fid"]
+            break
+    return fid or ""
 
 
 def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,

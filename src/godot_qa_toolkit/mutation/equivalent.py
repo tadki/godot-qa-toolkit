@@ -502,6 +502,18 @@ def _validate_project_entry(e, index: int) -> None:
         raise EquivalenceLedgerError(
             f"{where}: review_status {e['review_status']!r} not in "
             f"{REVIEW_STATUSES}")
+    _validate_entry_payload(e, where)
+    guards = e["guard_tests"]
+    if e["category"] == "data_convention" and not guards:
+        raise EquivalenceLedgerError(
+            f"{where}: data_convention entries require non-empty "
+            "guard_tests (B6)")
+
+
+def _validate_entry_payload(e: dict, where: str) -> None:
+    """条目载荷校验（_validate_project_entry 机械抽取，错误文本与校验
+    顺序不变）：match 对象形状、reason/premise/registered_by/date 非空
+    字符串、guard_tests 非空字符串列表。"""
     match = e["match"]
     if not isinstance(match, dict):
         raise EquivalenceLedgerError(f"{where}: match is not an object")
@@ -518,10 +530,6 @@ def _validate_project_entry(e, index: int) -> None:
             any(not isinstance(g, str) or not g for g in guards):
         raise EquivalenceLedgerError(
             f"{where}: guard_tests must be a list of non-empty strings")
-    if e["category"] == "data_convention" and not guards:
-        raise EquivalenceLedgerError(
-            f"{where}: data_convention entries require non-empty "
-            "guard_tests (B6)")
 
 
 def _file_forms(project_root: str, file_label: str) -> "set[str]":

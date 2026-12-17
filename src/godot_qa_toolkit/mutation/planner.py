@@ -531,48 +531,63 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
     by_name = _ts._test_scripts_by_name(root)
 
     if mode == "fn":
-        # 函数组：每个位点所在函数的选面（与 _fn_group_chunks 同源）
-        from ..registry.functions import build_file_registry
-        from . import truth_select as _tself
-        registry = build_file_registry(src, file_label=rel)
-        file_selection = {
-            "source": "runtime_mapping",
-            "tests": (selection_meta or {}).get("tests") or [],
-            "tests_glob": (selection_meta or {}).get("tests_glob"),
-            "mapping": (selection_meta or {}).get("mapping"),
-        }
-        faces: "dict[str, str]" = {}
-        selections: "dict[str, list]" = {}
-        fn_cache: "dict[str, tuple]" = {}
-        for m in mutants:
-            fid = None
-            for entry in (registry.get("entries") or []):
-                if not entry.get("instrumentable"):
-                    continue
-                if entry.get("start_line", -1) <= getattr(m, "line", -1) \
-                        <= entry.get("end_line", -1):
-                    fid = entry["fid"]
-                    break
-            key = fid or ""
-            if key not in fn_cache:
-                try:
-                    sel = _tself.resolve_function_selection(
-                        project_root, str(path), key,
-                        file_selection=file_selection)
-                    tests = sel.get("tests") or []
-                except _tself.MutationSelectionError:
-                    tests = []
-                fn_cache[key] = (store_face_digest(None, tests)
-                                 if tests else None, tests)
-            face, tests = fn_cache[key]
-            if face is None:
-                continue
-            faces[m.stable_id] = face
-            selections[m.stable_id] = tests
-        return (faces or None), (selections or None), None
+        return _site_fn_granularity(project_root, path, src, rel,
+                                    selection_meta, mutants)
+    return _site_line_granularity(_mc_view, _ts, root, rel, src, doc,
+                                  mutants, by_name)
 
-    # 行组：折叠行 → 组脚本；instrumentable 集供映射层 uncovered 判定
-    # 的 D3 锚（不可插桩行留在执行面，绝不 uncovered）。
+
+def _site_fn_granularity(project_root: str, path, src: str, rel: str,
+                         selection_meta: dict,
+                         mutants: list) -> "tuple":
+    """函数组粒度（site_granularity 机械抽取，判定顺序与缓存键不变）：
+    每个位点所在函数的选面（与 _fn_group_chunks 同源）。"""
+    from ..registry.functions import build_file_registry
+    from . import truth_select as _tself
+    registry = build_file_registry(src, file_label=rel)
+    file_selection = {
+        "source": "runtime_mapping",
+        "tests": (selection_meta or {}).get("tests") or [],
+        "tests_glob": (selection_meta or {}).get("tests_glob"),
+        "mapping": (selection_meta or {}).get("mapping"),
+    }
+    faces: "dict[str, str]" = {}
+    selections: "dict[str, list]" = {}
+    fn_cache: "dict[str, tuple]" = {}
+    for m in mutants:
+        fid = None
+        for entry in (registry.get("entries") or []):
+            if not entry.get("instrumentable"):
+                continue
+            if entry.get("start_line", -1) <= getattr(m, "line", -1) \
+                    <= entry.get("end_line", -1):
+                fid = entry["fid"]
+                break
+        key = fid or ""
+        if key not in fn_cache:
+            try:
+                sel = _tself.resolve_function_selection(
+                    project_root, str(path), key,
+                    file_selection=file_selection)
+                tests = sel.get("tests") or []
+            except _tself.MutationSelectionError:
+                tests = []
+            fn_cache[key] = (store_face_digest(None, tests)
+                             if tests else None, tests)
+        face, tests = fn_cache[key]
+        if face is None:
+            continue
+        faces[m.stable_id] = face
+        selections[m.stable_id] = tests
+    return (faces or None), (selections or None), None
+
+
+def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,
+                           doc, mutants: list,
+                           by_name: dict) -> "tuple":
+    """行组粒度（site_granularity 机械抽取，D3 锚与判定顺序不变）：
+    折叠行 → 组脚本；instrumentable 集供映射层 uncovered 判定的 D3 锚
+    （不可插桩行留在执行面，绝不 uncovered）。"""
     instrumentable = set(_mc_view(root).projection_inputs(rel))
     from .sitefold import fold_for_file
     want = {getattr(m, "line", -1) for m in mutants}

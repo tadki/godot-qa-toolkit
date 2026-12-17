@@ -30,6 +30,11 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "real_godot: 用例拉起真实 Godot 引擎（真机组；默认快车道自动"
         "反选，未标记用例强制走 stub）")
+    config.addinivalue_line(
+        "markers",
+        "eta_diagnostic: 旧静态 ETA hold-out 判据的诊断面（SEE-1754 "
+        "§SPEC-021 起硬门由在线动态 §SPEC-021 承接；诊断可复现、随套件"
+        "执行并出报告，不作为通过门）")
     if not config.option.markexpr:
         config.option.markexpr = "not real_godot"
 

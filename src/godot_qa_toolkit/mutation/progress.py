@@ -114,7 +114,8 @@ class ProgressReporter:
 
     def __init__(self, project_root: str, file_path: str,
                  total: int | None = None, run_id: str | None = None,
-                 worker: str | None = None, resolved_before: int = 0):
+                 worker: str | None = None, resolved_before: int = 0,
+                 eta_ctx: "dict | None" = None):
         from ..timing import project_relative
 
         self.project_root = str(Path(project_root).resolve())
@@ -128,6 +129,21 @@ class ProgressReporter:
         # invalid_mutants 计数，保证恒等式 done == 各 verdict 计数之和。
         self.done = int(resolved_before)
         self.counts = {key: 0 for key in _COUNT_KEYS}
+        # SEE-1754 §SPEC-020：在线动态 ETA——每完成一个有效位点 O(1) 更新，
+        # 快照进分片 payload；eta_ctx = 父层注入的运行级事实（channel/jobs/
+        # prior）。建不起来（缺 channel 等）→ None，进度面照常。
+        self._eta = None
+        if eta_ctx:
+            try:
+                from .eta_online import OnlineEta
+                self._eta = OnlineEta(
+                    total=eta_ctx.get("total") or self.total,
+                    jobs=eta_ctx.get("jobs") or 1,
+                    channel=str(eta_ctx.get("channel") or "unknown"),
+                    prior_total_estimate_s=eta_ctx.get("prior_total_estimate_s"),
+                    started_monotonic=eta_ctx.get("started_monotonic"))
+            except (TypeError, ValueError):
+                self._eta = None
         self.counts["invalid_mutants"] = int(resolved_before)
         self.started_at = _now_iso()
         self.t0 = time.monotonic()
@@ -150,12 +166,26 @@ class ProgressReporter:
         self._emit_line(mutant, label, elapsed_s)
         self._write()
 
+    def _eta_note(self) -> str:
+        """§SPEC-022：人读 ETA 合并进当次进度行（不另刷行）；1 秒内多个
+        完成各自携带当时最新聚合值。"""
+        if self._eta is None:
+            return ""
+        snap = self._eta.snapshot()
+        if snap["status"] != "estimated" or snap["total_estimate_s"] is None:
+            return ""
+        lo, hi = snap["range_s"] or (None, None)
+        return f" eta=~{snap['total_estimate_s']:.0f}s [{lo:.0f}~{hi:.0f}]"
+
     def _emit_line(self, mutant, label: str, elapsed_s: float) -> None:
         line = (f"[{self.done}/{max(self.total, self.done)}] {label} "
                 f"L{getattr(mutant, 'line', 0)} "
                 f"{getattr(mutant, 'stable_id', '?')} {elapsed_s:.1f}s")
         if self.worker:
             line += f" worker={self.worker}"
+        if self._eta is not None:
+            self._eta.record()
+            line += self._eta_note()
         print(line, file=sys.stderr, flush=True)
 
     def _shard_path(self) -> Path:
@@ -163,7 +193,7 @@ class ProgressReporter:
         return progress_root(self.project_root) / self.run_id / name
 
     def payload(self) -> dict:
-        return {
+        payload = {
             "schema": SCHEMA,
             "run_id": self.run_id,
             "file": self.rel,
@@ -177,6 +207,18 @@ class ProgressReporter:
             "updated_at": _now_iso(),
             "updated_at_ts": time.time(),
         }
+        # §SPEC-020：机器可读在线 ETA 随分片落盘（每完成位点即更新）。
+        if self._eta is not None:
+            payload["eta"] = self._eta.snapshot()
+        return payload
+
+    def eta_disclosure(self) -> "dict | None":
+        """§SPEC-020/021：收尾判据快照——checkpoints（n12/p50/p75）+ 终态
+        快照，随 eta_actual 出报告；无跟踪器（eta_ctx 缺失）→ None。"""
+        if self._eta is None:
+            return None
+        return {"checkpoints": self._eta.checkpoints(),
+                "final": self._eta.snapshot()}
 
     def _write(self) -> None:
         """tmp + os.replace 原子替换本进程分片（非共享路径，无写竞争）。"""
@@ -203,24 +245,46 @@ class ProgressReporter:
 
 def make_reporter(project_root: str, file_path: str, progress: dict | None,
                   fallback_total: int | None = None,
-                  invalid_count: int = 0) -> ProgressReporter:
+                  invalid_count: int = 0, jobs: "int | None" = None,
+                  started_monotonic: "float | None" = None,
+                  prior_total_estimate_s: "float | None" = None,
+                  ) -> ProgressReporter:
     """按父层注入的 progress 上下文建 reporter（缺省自建 run_id/串行槽位）。
 
     invalid_count：本 worker 静态 invalid 预检剔除的位点数。父层注入全局
     分母（progress["total"] 在场，含这些位点）时 done 从它们起算，逐 worker
     才不会永远差一截；串行路径的分母自身已扣掉 invalid，故不计。
+    SEE-1754 §SPEC-020：jobs/started_monotonic/prior 驱动在线动态 ETA
+    （tracker 建在 ProgressReporter 内；channel 由 worker 标签推导）。
 
     建 reporter 失败（只读盘 / `.qa-cache` 被文件占位）→ None：进度是观测
     增强面，绝不能因其建不起来而中断判定主流程。
     """
     ctx = progress or {}
     worker_total = ctx.get("total")
+    worker_label = ctx.get("worker")
+    channel = "serial" if not worker_label or worker_label in ("main",
+                                                               "serial") \
+        else "parallel"
+    eta_ctx = {
+        "channel": channel,
+        "jobs": int(ctx.get("jobs") or jobs or 1),
+        "prior_total_estimate_s": prior_total_estimate_s,
+        "started_monotonic": started_monotonic,
+        # 分片在线 ETA 的分母 = 本分片位面（slice_total 在场时）——run 级
+        # 视图由读侧聚合（Σcompleted/Σremaining，SEE-1525 同口径）。
+        "total": (ctx.get("slice_total") if ctx.get("slice_total")
+                  is not None else
+                  (worker_total if worker_total is not None
+                   else fallback_total)),
+    }
     try:
         return ProgressReporter(
             project_root, file_path,
             total=worker_total if worker_total is not None else fallback_total,
-            run_id=ctx.get("run_id"), worker=ctx.get("worker"),
-            resolved_before=invalid_count if worker_total is not None else 0)
+            run_id=ctx.get("run_id"), worker=worker_label,
+            resolved_before=invalid_count if worker_total is not None else 0,
+            eta_ctx=eta_ctx)
     except OSError as e:
         print(f"mutation progress: disabled for {file_path}: {e} — continuing",
               file=sys.stderr)

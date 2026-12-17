@@ -387,6 +387,42 @@ def _project_single_file(envelope: dict, files: list[str],
                        envelope.get("jobs") or 0,
                        int(summary.get("executed")
                            or summary.get("mutants") or 0))
+    # SEE-1754 §SPEC-020/021：并行单文件——聚合各 shard 的在线动态 ETA
+    # 判据快照，eta_actual 以信封墙钟（整 run command_wall）为准重建
+    # （单 shard 的 eta_actual 墙钟只覆盖本分片）。
+    dyn = _merge_eta_dynamic([r.get("summary", {}).get("eta_dynamic")
+                              for r in results])
+    if dyn is not None:
+        results[0]["summary"]["eta_dynamic"] = dyn
+    wall = (envelope.get("stage_reconciliation") or {}).get("wall_s")
+    if wall:
+        ea = results[0]["summary"].get("eta_actual") or {}
+        ea["scope"] = "command_wall"
+        ea["wall_s"] = round(float(wall), 3)
+        if dyn is not None:
+            ea["dynamic"] = dyn
+        results[0]["summary"]["eta_actual"] = ea
+
+
+def _merge_eta_dynamic(candidates: list) -> "dict | None":
+    """各 shard 的 eta_dynamic 合并：checkpoints 按 key 取 sample_count
+    最大者，final 取 updated_at 最新；全空 → None。"""
+    picked = [c for c in candidates if isinstance(c, dict)]
+    if not picked:
+        return None
+    checkpoints: dict = {}
+    final = None
+    for c in picked:
+        for key, snap in (c.get("checkpoints") or {}).items():
+            cur = checkpoints.get(key)
+            if cur is None or (snap.get("sample_count") or 0) > \
+                    (cur.get("sample_count") or 0):
+                checkpoints[key] = snap
+        cand_final = c.get("final") or {}
+        if final is None or (cand_final.get("updated_at") or 0) > \
+                (final.get("updated_at") or 0):
+            final = cand_final
+    return {"checkpoints": checkpoints, "final": final}
 
 def _zero_ref_terminal(file: str, total: int,
                        selection_meta: dict) -> dict | None:

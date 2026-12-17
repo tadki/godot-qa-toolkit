@@ -119,6 +119,8 @@ def compute_eta(*, executed: "int | None",
                 map_reason: "str | None" = None,
                 import_missing: bool = False,
                 prewarm_required: bool = False,
+                farm_warm: bool = False,
+                baseline_warm: bool = False,
                 timeout_s: int = 600) -> dict:
     """静态 ETA（只读、常数级）：返回 §SPEC-001 契约对象。
 
@@ -168,16 +170,29 @@ def compute_eta(*, executed: "int | None",
         "cold-baseline degradation (red map baseline) is not statically "
         "knowable; it is covered by the conservative end of the range")
 
-    # ---- 腿时延先验（§SPEC-004：同文件历史 → 全局先验 → 缺省）--------
+    # ---- 腿时延先验（§SPEC-004：同文件同通道历史 → 全局先验 → 缺省）----
     leg_s: "float | None" = None
     history = load_file_leg(project_root, target_res) if target_res else []
-    if history:
+    # 同通道优先（串/并腿时延不可互换——SEE-1754 §SPEC-021 教训），无
+    # 同通道样本再回退最近样本。
+    same_channel = [s for s in history
+                    if s.get("channel") == ("serial" if serial else
+                                            "parallel")]
+    if same_channel:
+        leg_s = float(same_channel[-1]["leg_s"])
+        eta["calibration_source"] = "project_history"
+        eta["sample_count"] = len(same_channel)
+        eta["assumptions"].append(
+            f"per-site leg from this file's own last {channel} run "
+            f"({leg_s:.1f}s/leg); machine load varies between windows")
+    elif history:
         leg_s = float(history[-1]["leg_s"])
         eta["calibration_source"] = "project_history"
         eta["sample_count"] = len(history)
         eta["assumptions"].append(
             f"per-site leg from this file's own last run "
-            f"({leg_s:.1f}s/leg); machine load varies between windows")
+            f"({leg_s:.1f}s/leg, different channel); machine load varies "
+            "between windows")
     elif priors and float(priors.get("per_mutant_s") or 0) > 0:
         leg_s = float(priors["per_mutant_s"])
         eta["calibration_source"] = "project_history"
@@ -193,8 +208,22 @@ def compute_eta(*, executed: "int | None",
             f"versioned default priors ({DEFAULT_PRIORS_VERSION}); no "
             "project history available yet")
 
-    # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm 可静态判定）----
+    # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm / 基线可静态判定）----
     fixed_s = 0.0
+    # 基线阶段：cost-priors 有实测 baseline_s 时计入（暖基线复用轮没这条
+    # 先验记录为 0 → 自然不计）；冷热不可静态判定时如实进 assumptions。
+    priors_baseline = float((priors or {}).get("baseline_s") or 0.0)
+    if priors_baseline > 0:
+        fixed_s += priors_baseline
+        eta["dominant_factors"].append({
+            "factor": "baseline",
+            "detail": f"baseline GUT stage (measured prior "
+                      f"{priors_baseline:.1f}s; reused runs amortize it)",
+            "added_s": priors_baseline})
+    if not baseline_warm:
+        eta["assumptions"].append(
+            "baseline reuse vs cold not statically knowable — estimate "
+            "assumes the measured-prior baseline stage runs")
     if map_reason == "map_missing":
         fixed_s += DEFAULT_MAP_CREATE_S
         eta["dominant_factors"].append({
@@ -241,11 +270,15 @@ def compute_eta(*, executed: "int | None",
                       f"round(s) x {leg_s:.1f}s/leg (parallel, "
                       f"jobs={jobs_effective})",
             "added_s": work_s})
-        eta["dominant_factors"].append({
-            "factor": "slot_farm_provision",
-            "detail": "warm-slot farm provisioning (reused when warm)",
-            "added_s": DEFAULT_FARM_PROVISION_S})
-        fixed_s += DEFAULT_FARM_PROVISION_S
+        # farm 平板先验只在 slot 农场冷（无暖池证据）时计入——暖池在场
+        # （KOL 常态 / 合成工程二次 run）实测近平零开销，平板 95s 会把
+        # 初始估值打飞（§SPEC-021 教训）。
+        if not farm_warm:
+            eta["dominant_factors"].append({
+                "factor": "slot_farm_provision",
+                "detail": "warm-slot farm provisioning (cold farm)",
+                "added_s": DEFAULT_FARM_PROVISION_S})
+            fixed_s += DEFAULT_FARM_PROVISION_S
 
     estimate = fixed_s + work_s
     eta["status"] = "estimated"

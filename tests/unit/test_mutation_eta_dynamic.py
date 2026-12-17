@@ -1,0 +1,208 @@
+"""SEE-1754 §SPEC-020～022：在线动态 ETA 的行为 / tick / 低开销契约。
+
+- learning（<12 有效样本）不冒充收敛；满 12 用有界窗口（≤32）估算剩余。
+- 每完成位点立即重算，人读 ETA 合并进当次进度行（不另刷行）。
+- O(1) 滚动、内存有界；1000 次合成更新 <1s；零线程/零轮询。
+- 动态字段不触碰 plan_id（derived 分区）与 replay 指纹。
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+
+import pytest
+
+from godot_qa_toolkit.mutation.eta_online import LEARNING_SAMPLES, \
+    OnlineEta, WINDOW
+from godot_qa_toolkit.mutation import progress as progress_mod
+from godot_qa_toolkit.mutation import reporting
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-020：learning / 收敛 / 判据快照
+# ---------------------------------------------------------------------------
+
+class TestOnlineEtaContract:
+    def test_learning_before_twelve_samples(self):
+        eta = OnlineEta(total=100, jobs=1, channel="serial")
+        snap = eta.record(now=1.0)
+        assert snap["model"] == "gqt-online-eta/1"
+        assert snap["status"] == "learning"
+        assert snap["total_estimate_s"] is None
+        assert snap["remaining_s"] is None and snap["range_s"] is None
+        assert any("learning" in r for r in snap["reasons"])
+
+    def test_converged_at_twelve_samples_uses_real_rate(self):
+        eta = OnlineEta(total=20, jobs=1, channel="serial",
+                        started_monotonic=0.0)
+        for i in range(1, 13):
+            snap = eta.record(now=i * 10.0)  # 10s 一个位点
+        assert snap["status"] == "estimated"
+        assert snap["sample_count"] == 12
+        # 剩余 8 位点 × 10s = 80s；elapsed 120s → total ≈ 200s
+        assert snap["remaining_s"] == pytest.approx(80.0, rel=0.05)
+        assert snap["total_estimate_s"] == pytest.approx(200.0, rel=0.05)
+        lo, hi = snap["range_s"]
+        assert lo <= snap["total_estimate_s"] <= hi
+
+    def test_rate_shift_follows_recent_window(self):
+        """前段慢后段快：窗口（≤32）反映近期吞吐——剩余估计按近期速率
+        收紧，不被早期慢腿拖死。"""
+        eta = OnlineEta(total=64, jobs=1, channel="serial",
+                        started_monotonic=0.0)
+        now = 0.0
+        for i in range(32):          # 慢段：30s/位点
+            now += 30.0
+            eta.record(now=now)
+        for i in range(12):          # 快段：3s/位点
+            now += 3.0
+            snap = eta.record(now=now)
+        assert snap["status"] == "estimated"
+        # 窗口含慢段尾部与快段 → 估计介于两档之间且明显小于全程慢速率
+        assert snap["remaining_s"] < 32 * 30
+        lo, hi = snap["range_s"]
+        assert lo <= hi
+
+    def test_window_bounded_at_32(self):
+        eta = OnlineEta(total=1000, jobs=1, channel="serial",
+                        started_monotonic=0.0)
+        for i in range(200):
+            eta.record(now=1.0 + i)
+        assert len(eta._window) == WINDOW
+        assert isinstance(eta._window, deque) and eta._window.maxlen == WINDOW
+
+    def test_checkpoints_captured_once_each(self):
+        eta = OnlineEta(total=16, jobs=1, channel="serial",
+                        started_monotonic=0.0)
+        now = 0.0
+        for i in range(16):
+            now += 5.0
+            eta.record(now=now)
+        cps = eta.checkpoints()
+        assert set(cps) == {"n12", "p50", "p75"}
+        assert cps["n12"]["sample_count"] == 12
+        assert cps["p50"]["completed"] == 8      # 8/16 首次过半
+        assert cps["p75"]["completed"] == 12
+        assert all("checkpoint" in s and "completed_at_s" in s
+                   for s in cps.values())
+
+    def test_all_done_zero_remaining(self):
+        eta = OnlineEta(total=12, jobs=1, channel="serial",
+                        started_monotonic=0.0)
+        for i in range(1, 13):
+            snap = eta.record(now=i * 2.0)
+        assert snap["status"] == "estimated"
+        assert snap["remaining_s"] == 0.0
+
+    def test_fixed_stages_inside_elapsed_not_double_counted(self):
+        """已完成固定阶段（基线等）在 started_monotonic 起点的已耗墙钟内——
+        total = elapsed + remaining，不重复加先验固定项。"""
+        eta = OnlineEta(total=12, jobs=1, channel="serial",
+                        started_monotonic=0.0, prior_total_estimate_s=999.0)
+        for i in range(1, 13):
+            snap = eta.record(now=i * 2.0)
+        assert snap["total_estimate_s"] == pytest.approx(24.0)
+        assert 999.0 not in (snap["total_estimate_s"], snap["range_s"][1])
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-022：tick 与低开销
+# ---------------------------------------------------------------------------
+
+class TestTickAndOverhead:
+    def test_thousand_updates_under_one_second(self):
+        """1000 次合成 record+snapshot 总耗时 <1s（O(1) 滚动、有界内存）。"""
+        eta = OnlineEta(total=2000, jobs=4, channel="parallel",
+                        started_monotonic=0.0)
+        t0 = time.perf_counter()
+        now = 0.0
+        for i in range(1000):
+            now += 0.001
+            eta.record(now=now)
+            eta.snapshot(now=now)
+        elapsed = time.perf_counter() - t0
+        assert elapsed < 1.0, f"1000 次更新耗时 {elapsed:.3f}s ≥ 1s"
+
+    def test_eta_merged_into_progress_line_not_extra_line(self, tmp_path,
+                                                          capsys):
+        """人读 ETA 合并进当次进度行（同一行 eta=~ 后缀），不额外刷行。"""
+        rep = progress_mod.ProgressReporter(
+            str(tmp_path), str(tmp_path / "x.gd"), total=20,
+            eta_ctx={"channel": "serial", "jobs": 1, "total": 20,
+                     "started_monotonic": 0.0})
+        m = type("M", (), {"line": 3, "stable_id": "x#f#1"})()
+        for i in range(14):   # 推过 learning 阈值
+            rep.record(m, {"verdict": "killed"}, 0.5)
+        err = capsys.readouterr().err
+        eta_lines = [ln for ln in err.splitlines() if "eta=~" in ln]
+        assert eta_lines, "收敛后进度行应携带人读 ETA"
+        assert all(ln.startswith("[") for ln in eta_lines), \
+            "ETA 必须合并在进度行内，不得单独成行"
+        assert "eta=" in eta_lines[-1]
+
+    def test_progress_payload_carries_eta_object(self, tmp_path):
+        rep = progress_mod.ProgressReporter(
+            str(tmp_path), str(tmp_path / "x.gd"), total=20,
+            eta_ctx={"channel": "serial", "jobs": 1, "total": 20,
+                     "started_monotonic": 0.0})
+        m = type("M", (), {"line": 3, "stable_id": "x#f#1"})()
+        for i in range(13):
+            rep.record(m, {"verdict": "killed"}, 0.5)
+        payload = rep.payload()
+        eta = payload["eta"]
+        for key in ("model", "scope", "elapsed_s", "remaining_s",
+                    "total_estimate_s", "range_s", "sample_count",
+                    "completed", "total", "channel", "jobs", "reasons",
+                    "updated_at"):
+            assert key in eta, f"进度 eta 缺键 {key}"
+        assert eta["model"] == "gqt-online-eta/1"
+        assert eta["scope"] == "command_wall"
+        assert eta["channel"] == "serial" and eta["jobs"] == 1
+
+    def test_no_eta_ctx_is_none_safe(self, tmp_path):
+        rep = progress_mod.ProgressReporter(str(tmp_path),
+                                            str(tmp_path / "x.gd"), total=5)
+        m = type("M", (), {"line": 1, "stable_id": "x"})()
+        rep.record(m, {"verdict": "killed"}, 0.1)
+        assert "eta" not in rep.payload()
+        assert rep.eta_disclosure() is None
+
+    def test_no_threads_or_processes_spawned(self, tmp_path):
+        import threading
+        before = threading.active_count()
+        rep = progress_mod.ProgressReporter(
+            str(tmp_path), str(tmp_path / "x.gd"), total=15,
+            eta_ctx={"channel": "serial", "jobs": 1, "total": 15,
+                     "started_monotonic": 0.0})
+        m = type("M", (), {"line": 1, "stable_id": "x"})()
+        for _ in range(14):
+            rep.record(m, {"verdict": "killed"}, 0.2)
+        assert threading.active_count() == before
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-022：动态字段不触碰 plan_id / replay 指纹
+# ---------------------------------------------------------------------------
+
+class TestNeutrality:
+    def test_plan_id_untouched_by_dynamic_fields(self):
+        """plan_id 只 hash derived 分区——eta_dynamic/进度 eta 属观测面，
+        不得出现在 derived 分区（回归钉）。"""
+        import inspect
+        src = inspect.getsource(reporting._plan_id)
+        assert "eta_dynamic" not in src and "eta" not in src
+        # derived 分区键面（reporting.py 字段分区）不含 eta 动态键
+        from godot_qa_toolkit.mutation import reporting as rep_mod
+        derived_src = inspect.getsource(rep_mod)
+        assert '"eta_dynamic"' not in derived_src
+
+    def test_progress_shard_not_in_replay_fingerprint(self):
+        from tests.support import replay_seam as rs
+        snap = {"tests/x.gd": "extends GutTest\n",
+                ".qa-cache/gqt-mutation-progress/run1/w0.json":
+                    '{"eta": {"total_estimate_s": 42}}',
+                ".qa-cache/gqt-mutation-file-timing.json": "{}"}
+        fp = rs.template_fingerprint(snap, "/repo", "/home")
+        assert ".qa-cache/gqt-mutation-progress/run1/w0.json" not in fp
+        assert ".qa-cache/gqt-mutation-file-timing.json" not in fp

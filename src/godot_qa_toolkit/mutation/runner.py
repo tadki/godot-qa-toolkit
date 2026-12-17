@@ -389,6 +389,10 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         "baseline_source": "reused" if s.get("baseline_reused") else "cold",
         "calibration_recorded": bool(calibration_recorded),
     }
+    # §SPEC-020：在线动态 ETA 判据快照（checkpoints + 终态）随 eta_actual
+    # 出报告——只增键，不改变既有 eta_actual 语义。
+    if s.get("eta_dynamic"):
+        s["eta_actual"]["dynamic"] = s["eta_dynamic"]
 
 def _core_setup(file_path, project_root, tests_glob, binary_kind,
                 worker_channel, identity, selection_meta, select_mode, clock,
@@ -737,6 +741,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
     from .eta import compute_eta, stderr_line as _eta_stderr_line
     from ..timing import project_relative as _project_relative
+    from .shadowpool import _pool_dir as _farm_pool_dir
+    _farm_warm = any((_farm_pool_dir(str(project_root))).glob("slots/*"))
     _eta = compute_eta(
         executed=estimate["summary"].get("executed_estimate"),
         jobs_effective=jobs_eff,
@@ -744,7 +750,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
         target_res="res://" + _project_relative(str(project_root),
                                                 str(path)),
         map_reason=_map_state.get("reason"),
-        import_missing=not static_pc["import_cache"]["ok"])
+        import_missing=not static_pc["import_cache"]["ok"],
+        farm_warm=_farm_warm)
     estimate["summary"]["plan"]["eta"] = _eta
     print(_eta_stderr_line(_eta), file=sys.stderr)
     estimate["summary"]["stage_timings"] = clock.disclosure()
@@ -955,7 +962,8 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         select_ids=select_ids, select_lines=select_lines, jobs=jobs,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
-        clock=clock, binary_kind=binary_kind)
+        clock=clock, binary_kind=binary_kind,
+        eta_started_monotonic=t0)
     if parallel is not None:
         return parallel
     return _execute_planned(
@@ -969,7 +977,8 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         worker_channel=worker_channel, clock=clock,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
-        kill_bail=kill_bail, site_faces=c.get("site_faces"))
+        kill_bail=kill_bail, site_faces=c.get("site_faces"),
+        jobs=jobs, eta_started_monotonic=t0)
 
 
 def _activate_allow_tests(selection_meta: dict | None) -> None:
@@ -1003,7 +1012,8 @@ def _try_caliper_parallel(*, c: dict, path, project_root: str,
                           select_ids, select_lines, jobs,
                           break_on_baseline_failure: bool,
                           baseline_break_trigger: str, kill_bail,
-                          clock: StageClock, binary_kind: str | None):
+                          clock: StageClock, binary_kind: str | None,
+                          eta_started_monotonic: "float | None" = None):
     """SEE-1726 §SPEC-004：多位点卡尺并行派发门（不可并行面返回 None）。
 
     基线脏/中止形态由并行层返回 None，调用方退回串行面（既有中止 JSON
@@ -1026,7 +1036,8 @@ def _try_caliper_parallel(*, c: dict, path, project_root: str,
         selection_meta=selection_meta, requested_jobs=int(jobs),
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
-        clock=clock, binary_kind=binary_kind)
+        clock=clock, binary_kind=binary_kind, jobs=jobs,
+        eta_started_monotonic=eta_started_monotonic)
 
 
 def _execute_planned(path, project_root, original_src, backup, mutants,
@@ -1041,7 +1052,9 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
                      baseline_break_trigger: str =
                      DEFAULT_BASELINE_DIRTY_TRIGGER,
                      kill_bail: bool | None = None,
-                     site_faces: "dict | None" = None):
+                     site_faces: "dict | None" = None,
+                     jobs: int | None = None,
+                     eta_started_monotonic: "float | None" = None):
     """执行规划面 → 统一 JSON 报告（run_mutation 的执行尾）。
     R3：site_faces 随执行链下传——串行腿逐位点落盘的摘要按位点组算
     （契约 5 粒度；store2.face_digest 为文件级回退）。"""
@@ -1072,7 +1085,8 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
     # 并行分片由父层注入全局分母（progress["total"]，含 invalid 位点）。
     reporter = make_reporter(project_root, str(path), progress,
                              len(executed_list) - invalid_count,
-                             invalid_count)
+                             invalid_count, jobs=jobs,
+                             started_monotonic=eta_started_monotonic)
     # 磁盘影子注入（SEE-1550 M0）：目标文件写入全部发生在影子槽内，真实仓
     # 目标文件零写入。
     outcome = _run_mutant_loop_with_aborts(
@@ -1087,6 +1101,10 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
     if isinstance(outcome, dict):
         return outcome  # baseline 中止契约（timeout / launch failure）
     raw_pairs, baseline_reused, baseline_elapsed, slot_info = outcome
+    # SEE-1754 §SPEC-020：在线动态 ETA 判据快照（checkpoints + 终态）随
+    # disclosures 进 summary；零判定影响（纯观测面）。
+    if reporter is not None and reporter.eta_disclosure() is not None:
+        disclosures["eta_dynamic"] = reporter.eta_disclosure()
     return _exec_finalize(path, results, raw_pairs, prior_entries,
                           scope_hashes, store2, timing_store, baseline_reused,
                           baseline_elapsed, timing_meta, reused, invalid_count,

@@ -629,7 +629,11 @@ _FINGERPRINT_VOLATILE_KEYS = {
 # 钉它）、prewarm 证明（含逐 run digest）与 mutation resume-v2 台账
 # （文件名嵌项目路径、内容含逐 run 计时）——语义面之外。
 _FINGERPRINT_SKIP_PREFIXES = (".godot/",
-                              ".qa-cache/gqt-mutation-resume-v2/")
+                              ".qa-cache/gqt-mutation-resume-v2/",
+                              # SEE-1754 §SPEC-022：在线动态 ETA 随进度分片
+                              # 落盘（逐 run/逐位点更新）——进度面整体不进
+                              # 语义指纹（PRUNE_GLOBS 之外的双保险）。
+                              ".qa-cache/gqt-mutation-progress/")
 _FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
                            # §SPEC-023(c)/§SPEC-024：卡住登记表与等待上限
                            # 样本表含逐 run 的时间与运行号（挥发面）——

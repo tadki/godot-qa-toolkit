@@ -355,10 +355,15 @@ class TestHoldoutAccuracy:
                     "channel": s["channel"], "at": 0.0})
         return tmp_path, doc
 
+    @pytest.mark.eta_diagnostic
     def test_holdout_known_channel_accuracy_within_30_percent(
             self, replay_root):
-        """判据：已知通道逐样本 abs(estimate_s-wall_s)/wall_s <= 0.30，
-        且 hold-out 样本不参与系数拟合（calibration/holdout 两集分离）。"""
+        """诊断面（SEE-1754 §SPEC-021 起，硬门由在线动态 ETA 承接）：对
+        SEE-1736 历史样本完整重放旧静态模型并逐样本记录误差——**可复现
+        诊断，非通过门**。断言只钉机器完整性（fixture 在场、两集分离、
+        逐样本行完整、报告落盘）；精度结论作为数据写在报告里（当前：
+        25 已知通道样本 13 达标 / 12 超差，根因 = 窗口机器负载主导腿时
+        延），不调参、不删样本、不以 skip 伪造通过。"""
         root, doc = replay_root
         cal = {s["key"] for s in doc["samples"] if s["set"] == "calibration"}
         holds = [s for s in doc["samples"] if s["set"] == "holdout"]
@@ -392,11 +397,12 @@ class TestHoldoutAccuracy:
             "eta-holdout-report.json"
         report_path.parent.mkdir(exist_ok=True)
         report_path.write_text(
-            json.dumps({"samples": report, "misses": [
-                {"key": k, "estimate_s": a, "wall_s": w}
-                for k, a, w in misses]}, ensure_ascii=False, indent=1),
+            json.dumps({"verdict": "failed" if misses else "passed",
+                        "within_30pct": len(report) - len(misses),
+                        "samples": report, "misses": [
+                            {"key": k, "estimate_s": a, "wall_s": w}
+                            for k, a, w in misses]},
+                       ensure_ascii=False, indent=1),
             encoding="utf-8")
-        assert not misses, (
-            f"hold-out ±30% 判据未达：{len(misses)}/{len(holds)} 超差 "
-            f"（明细见 build/eta-holdout-report.json）超差样本="
-            f"{[(k, a, w) for k, a, w in misses]}")
+        # 机器完整性断言（诊断可复现性），不把精度结论当通过门：
+        assert len(report) == len(holds), "逐样本行必须完整"

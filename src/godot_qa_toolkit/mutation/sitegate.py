@@ -39,6 +39,9 @@ class GateOutcome:
     triggers: dict = field(default_factory=dict)   # sid → 最终判定（site_decisions）
     uncovered: list = field(default_factory=list)  # Mutant 对象（报告记录用）
     uncovered_reasons: dict = field(default_factory=dict)
+    # SEE-1754 §SPEC-007：不可插桩且无测试身份的位点（module-scope/
+    # declaration 行）——不计 uncovered、不进执行数、不卡 ok 门。
+    load_time: list = field(default_factory=list)
     untouched: list = field(default_factory=list)
     budget_truncated: bool = False
     diff_plan: object = None                       # 底层 DiffPlan（披露复用）
@@ -131,23 +134,36 @@ def _apply_equivalent_triggers(gate: GateOutcome, equivalent: dict,
 
 def _apply_coverage_gate(gate: GateOutcome, coverage, remaining: list) -> list:
     """覆盖段判定（decide 机械抽取，判定序不变）：映射/投影判出的
-    uncovered 位点具名并出执行面；返回进入差分复用的位点集
-    （coverage=None 或无剩余 → 原样返回）。"""
+    uncovered 位点具名并出执行面；load_time 标记（§SPEC-007）单独归档，
+    不进 uncovered；返回进入差分复用的位点集（coverage=None 或无剩余
+    → 原样返回）。"""
     diff_population = remaining
     if coverage is not None and remaining:
         uncovered_map, covered = coverage(remaining)
+        # 注入缝宽容：list 形（无逐位点原因）按空表处理——既有测试面
+        # 依赖该宽容（全 covered 时 .get 从不被调）。
+        if not isinstance(uncovered_map, dict):
+            uncovered_map = {}
         covered_ids = {m.stable_id for m in covered}
+        load_ids = {sid for sid, reason in uncovered_map.items()
+                    if reason == "load_time"}
         for m in remaining:
             if m.stable_id in covered_ids:
                 continue
+            if m.stable_id in load_ids:
+                gate.triggers[m.stable_id] = "load_time"
+                continue
             gate.triggers[m.stable_id] = uncovered_map.get(
                 m.stable_id, "uncovered:not_covered")
+        excluded_ids = covered_ids | load_ids
         uncovered_ids = {m.stable_id for m in remaining
-                         if m.stable_id not in covered_ids}
+                         if m.stable_id not in excluded_ids}
         gate.uncovered = [m for m in remaining
                           if m.stable_id in uncovered_ids]
         gate.uncovered_reasons = {sid: gate.triggers[sid]
                                   for sid in uncovered_ids}
+        gate.load_time = [m for m in remaining
+                          if m.stable_id in load_ids]
         diff_population = covered
     return diff_population
 

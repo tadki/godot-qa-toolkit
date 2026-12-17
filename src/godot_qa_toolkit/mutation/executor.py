@@ -784,11 +784,14 @@ def _settled_no_sites(file: str, scoped: bool) -> dict:
 
 def _settled_all_uncovered(file: str, records: list[dict],
                            total_sites: int,
-                           reuse: dict | None = None) -> dict:
+                           reuse: dict | None = None,
+                           load_time: "list | None" = None) -> dict:
     """SEE-1587：全部位点落在无映射测试行 → 定终态（零执行、uncovered 全
     披露、不进 ok 门禁）——零 chunk 也不得让文件从报告中消失。
     SEE-1717 §SPEC-014：差分复用在场时并入恒在场复用披露，note 如实反映
-    「N 位点已复用 + M 位点未覆盖」形态（原 note 在复用在场时误导）。"""
+    「N 位点已复用 + M 位点未覆盖」形态（原 note 在复用在场时误导）。
+    SEE-1754 §SPEC-007：load_time 位点（不可插桩且无测试身份）随 summary
+    具名单列，不占 uncovered 计数。"""
     summary = {
         "file": file, "mutants": 0, "jobs": 0,
         "killed": 0, "survived": 0, "timeout": 0, "run_errors": 0,
@@ -804,6 +807,12 @@ def _settled_all_uncovered(file: str, records: list[dict],
             f"{reuse.get('resumed', 0)} covered site(s) diff-skipped "
             f"(reused); {len(records)} uncovered site(s) not executed "
             "(line-level selection)")
+    from .planner import load_time_disclosure
+    disc = load_time_disclosure(load_time or [])
+    if disc:
+        summary["load_time"] = disc
+        summary["note"] += (f"; {disc['count']} load-time site(s) not "
+                            "executable (module-scope/declaration lines)")
     return {
         "tool": "mutation",
         "ok": True,
@@ -968,6 +977,12 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
                 ctx["equivalent_ineffective"]
         if ctx.get("site_decisions"):
             r["summary"]["site_decisions"] = ctx["site_decisions"]
+        # SEE-1754 §SPEC-007：load_time 位点具名随 summary 单列（零位点零键）
+        if ctx.get("load_time"):
+            from .planner import load_time_disclosure as _ltd
+            disc = _ltd(ctx["load_time"])
+            if disc:
+                r["summary"]["load_time"] = disc
         if ctx.get("registration_stubs"):
             r["summary"]["registration_stubs"] = ctx["registration_stubs"]
         # manifest 索引层单点写（收尾方唯一写者——并发竞态规避）

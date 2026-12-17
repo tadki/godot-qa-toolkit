@@ -77,10 +77,12 @@ INIT_SRC = ("extends Node\n"
 
 
 class TestD3NonInstrumentableNotUncovered:
-    def test_non_instrumentable_lines_stay_in_execution_face(self, tmp_path,
-                                                             monkeypatch):
-        """修复前红：行 3/4 位点被误标 uncovered 并跳过（item.gd 11/60
-        假阴性实证）；修复后：它们留在执行面、正常出 verdict。"""
+    def test_non_instrumentable_lines_classified_load_time(self, tmp_path,
+                                                           monkeypatch):
+        """SEE-1420 修复意图（不误标 uncovered）保留；SEE-1754 §SPEC-007
+        收紧归类：行 3/4（module 级 var 初始化器，不可插桩）现在标
+        load_time——不计 uncovered、不进执行数；行 7（可插桩且未覆盖）
+        仍是唯一合法 uncovered。"""
         proj, target = _write_project(tmp_path, INIT_SRC)
         # 可插桩面 = {7}（行 7 可插桩但未覆盖——它才是合法 uncovered 对象）
         _seed(proj, target, set(), {7})
@@ -89,19 +91,22 @@ class TestD3NonInstrumentableNotUncovered:
         r = mrunner.run_mutation(str(target), str(proj), budget=10,
                                  select_mode="line", reuse_coverage=True)
         s = r["summary"]
-        # 行 3/4（不可插桩）位点照常执行并被杀——绝不标 uncovered
+        # 行 3/4（不可插桩）位点绝不标 uncovered（原修复意图不变）
         uncovered = [f for f in r["failures"] if f["verdict"] == "uncovered"]
         assert not any(f["line"] in (3, 4) for f in uncovered), \
             "non-instrumentable lines must never enter the uncovered skip set"
-        # 行 7（可插桩且未覆盖）才是合法 uncovered
-        assert all(f["line"] == 7 for f in uncovered)
-        assert s["coverage_prefilter"]["uncovered"] == len(uncovered) > 0
-        # 行 3/4 的位点真实执行了（verdict 里有它们的记录）
-        executed_lines = {m["line"] for m in
-                          [f for f in r["failures"] + []]
-                          } | {7}
-        # 报告自洽：killed 含不可插桩行的位点
-        assert s["killed"] > 0
+        # 行 7（可插桩且未覆盖）才是合法 uncovered（该行 3 个变异位点全数）
+        assert uncovered and all(f["line"] == 7 for f in uncovered)
+        assert s["uncovered"] == len(uncovered) == \
+            sum(1 for f in r["failures"] if f["verdict"] == "uncovered")
+        # §SPEC-007：行 3/4 位点具名单列为 load_time（不占 uncovered，
+        # 不进执行数——site_decisions 可追踪）
+        disc = s.get("load_time") or {}
+        assert disc.get("count", 0) >= 2, (
+            f"declaration-line sites must be disclosed as load_time: {s}")
+        assert set(disc.get("sites", {}).values()) >= {3, 4}
+        assert s.get("site_decisions") and \
+            any(t == "load_time" for t in s["site_decisions"].values())
 
     def test_instrumentable_face_missing_falls_back_unfiltered(self, tmp_path,
                                                                monkeypatch,

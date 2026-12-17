@@ -70,7 +70,7 @@ class TestSiteGranularityFnGates:
     def test_non_mapping_source_yields_none(self, tmp_path):
         meta = {"source": "file_glob", "tests": [], "tests_glob": "res://t/",
                 "mapping": {"path": str(tmp_path / "map.json")}}
-        faces, selections, mapped = planner.site_granularity(
+        faces, selections, mapped, _instrumentable = planner.site_granularity(
             str(tmp_path), tmp_path / "calc.gd", SRC,
             [_mutant(4, "c.gd#func:alpha#1")], meta, select_mode="fn")
         assert faces is None and selections is None and mapped is None
@@ -78,7 +78,7 @@ class TestSiteGranularityFnGates:
     def test_missing_mapping_path_yields_none(self, tmp_path):
         meta = {"source": "runtime_mapping", "tests": [],
                 "tests_glob": None, "mapping": {}}
-        faces, selections, mapped = planner.site_granularity(
+        faces, selections, mapped, _instrumentable = planner.site_granularity(
             str(tmp_path), tmp_path / "calc.gd", SRC,
             [_mutant(4, "c.gd#func:alpha#1")], meta, select_mode="fn")
         assert faces is None and selections is None and mapped is None
@@ -86,7 +86,7 @@ class TestSiteGranularityFnGates:
     def test_unsupported_mode_yields_none(self, tmp_path):
         meta = {"source": "runtime_mapping", "tests": [],
                 "tests_glob": None, "mapping": {"path": "m"}}
-        faces, selections, mapped = planner.site_granularity(
+        faces, selections, mapped, _instrumentable = planner.site_granularity(
             str(tmp_path), tmp_path / "calc.gd", SRC,
             [_mutant(4, "c.gd#func:alpha#1")], meta, select_mode="full")
         assert faces is None and selections is None and mapped is None

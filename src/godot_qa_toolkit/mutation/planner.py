@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
@@ -29,12 +31,48 @@ __all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
 
 
 def store_face_digest(tests_glob: "str | None",
-                      tests_scripts: "list | None") -> "str | None":
+                      tests_scripts: "list | None",
+                      project_root: "str | None" = None) -> "str | None":
     """SEE-1756 A3：测试面摘要的唯一出处（host_wait.face_key 同源键——
-    显式脚本集优先，否则目录 glob）。选面未知 → None（沿用保守重跑）。"""
+    显式脚本集优先，否则目录 glob）。选面未知 → None（沿用保守重跑）。
+    SEE-1754 §SPEC-018：普通目录 glob 在给出 project_root 时枚举为排序
+    稳定脚本清单——与包含同一批脚本的显式 ``.gd`` 清单同键（跨形态
+    证书沿用前提）；枚举不出（空目录/不存在路径）回退 glob 键。"""
     if tests_glob is None and not tests_scripts:
         return None
+    if not tests_scripts and project_root is not None:
+        scripts = _enumerable_dir_scripts(project_root, tests_glob)
+        if scripts:
+            return _face_key(None, scripts)
     return _face_key(tests_glob, tests_scripts)
+
+
+def _enumerable_dir_scripts(project_root: str,
+                            tests_glob: "str | None") -> "list[str] | None":
+    """§SPEC-018：普通 ``res://`` 目录 glob → GUT 同语义的排序稳定脚本
+    清单（gutexec.face.collect_test_scripts 单源：test_ 前缀 +
+    include_subdirs + tests.exclude）。非目录形（``.gd`` 文件 / 选择
+    目录 / 不存在路径 / 非测试目录）→ None（沿用调用方既有路径）。"""
+    if not tests_glob:
+        return None
+    g = str(tests_glob).replace("\\", "/")
+    if not g.startswith("res://") or g.endswith(".gd"):
+        return None
+    rel = g[len("res://"):].rstrip("/")
+    if not rel:
+        return None
+    from .truth_lines import SELECT_ROOT
+    if f"/{SELECT_ROOT}/" in g:
+        return None  # 选择目录走既有 wrapper 名反查，不在此枚举
+    base = Path(project_root).resolve() / rel
+    if not base.is_dir():
+        return None
+    from ..gutexec.face import collect_test_scripts, gutconfig_face
+    from ..measurement.classify import tests_exclude_entries
+    excluded, _features = tests_exclude_entries(str(project_root))
+    scripts = collect_test_scripts(str(Path(project_root).resolve()), [g],
+                                   gutconfig_face(base), excluded)
+    return list(scripts)
 
 
 def scene_hash_for(project_root: str, path) -> str:
@@ -48,19 +86,22 @@ def scene_hash_for(project_root: str, path) -> str:
 
 
 def coverage_gate_callback(*, mapped_by_line=None, fold_fn=None,
-                           reuse_coverage, prefilter, clock=None):
+                           reuse_coverage, prefilter, clock=None,
+                           instrumentable=None):
     """steer-8：覆盖段判定（映射层无映射行 + 覆盖投影）的**共用实现**——
     串行自规划与并发父层同一出处；负对照（去掉判定处即失效）只需删这一处。
 
     mapped_by_line：行级运行时映射（None = 该入口无映射层判定）；
     fold_fn：callable([lines]) → {line: folded_line}（sitefold 折行，
     父层行组口径；None = 原行直查）；prefilter：可注入缝（planning 走
-    _x seam，串行走直连）。"""
+    _x seam，串行走直连）；instrumentable：折叠行的可插桩集（SEE-1754
+    §SPEC-007：不可插桩的 module-scope/declaration 位点在此标记
+    load_time——没有测试身份也测不到，不进执行数不计 uncovered）。"""
     def _coverage(remaining):
         reasons: dict = {}
         pool = remaining
-        # 映射层：可插桩行但无映射测试 → uncovered（M6/D3 锚：不可插桩
-        # 行留在执行面）。
+        # 映射层：可插桩行但无映射测试 → uncovered；不可插桩行（声明/
+        # module 级）→ load_time（§SPEC-007，与串行/并行同一判别点）。
         if mapped_by_line is not None:
             if fold_fn is not None:
                 folded, _unattributed = fold_fn(
@@ -71,6 +112,9 @@ def coverage_gate_callback(*, mapped_by_line=None, fold_fn=None,
             for m in remaining:
                 line = getattr(m, "line", -1)
                 fl = folded.get(line, line)
+                if instrumentable and fl not in instrumentable:
+                    reasons[m.stable_id] = "load_time"
+                    continue
                 if fl in mapped_by_line and not mapped_by_line.get(fl):
                     reasons[m.stable_id] = "uncovered:no_mapped_tests"
                     continue
@@ -89,6 +133,16 @@ def coverage_gate_callback(*, mapped_by_line=None, fold_fn=None,
     return _coverage
 
 
+def load_time_disclosure(load_time_sites: list) -> "dict | None":
+    """load_time 位点的 summary 披露形（§SPEC-007 具名可追踪）：无位点
+    返回 None（零键增量）。"""
+    if not load_time_sites:
+        return None
+    return {"count": len(load_time_sites),
+            "sites": {m.stable_id: getattr(m, "line", -1)
+                      for m in load_time_sites}}
+
+
 def selection_scripts_for_gate(project_root: str, tests_glob: "str | None",
                                tests_scripts: "list | None",
                                ) -> "list | None":
@@ -98,8 +152,9 @@ def selection_scripts_for_gate(project_root: str, tests_glob: "str | None",
     - 运行时映射给了脚本集：原样用（原始 res:// 路径）；
     - 选择目录 glob：wrapper 名 → 原始脚本路径反查（与 materialize 同源）；
     - 单脚本 glob：清单即它本身；
-    - 其余（显式目录等 GUT 收集语义不可静态复制的面）：None = 选面未知
-      → 门按不在处理（fail-safe 只偏向重跑，不扩大复用）。"""
+    - 普通 res:// 目录：GUT 同语义枚举（§SPEC-018，排序稳定）；
+    - 其余（枚举不出来的面）：None = 选面未知 → 门按不在处理（fail-safe
+      只偏向重跑，不扩大复用）。"""
     if tests_glob is None:
         return None
     if tests_scripts:
@@ -121,7 +176,10 @@ def selection_scripts_for_gate(project_root: str, tests_glob: "str | None",
                 if paths and len(paths) == 1:
                     out.append(paths[0])
             return out or None
-    return None
+        return None
+    # SEE-1754 §SPEC-018：普通目录面可枚举（GUT 收集语义单源）——证书
+    # 选面门拿得到本次选面脚本集，已杀位点不再因目录形态保守重跑。
+    return _enumerable_dir_scripts(project_root, tests_glob)
 
 
 def reuse_disclosure_from_plan(plan) -> dict:
@@ -185,7 +243,8 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
             old_manifest=old, entries=est_store.load_entries(),
             equivalent=equivalent, mutate_all=mutate_all, addressed=False,
             cert_validator=lambda kb: certificate_valid(kb, project_root),
-            face_digest=store_face_digest(tests_glob, tests_scripts),
+            face_digest=store_face_digest(tests_glob, tests_scripts,
+                                          project_root=project_root),
             selection_scripts=selection_scripts_for_gate(
                 project_root, tests_glob, tests_scripts),
             face_complete=tests_glob is None,
@@ -240,7 +299,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                     equivalent: "dict | None" = None,
                     site_faces: "dict | None" = None,
                     site_selections: "dict | None" = None,
-                    mapped_lines: "dict | None" = None):
+                    mapped_lines: "dict | None" = None,
+                    instrumentable_lines: "set | None" = None):
     """执行面规划（P1 差分 / P3 寻址 / P2 覆盖过滤三模式互斥落定）。
 
     返回 (prior_entries, reused, untouched, disclosures, executed_list,
@@ -254,7 +314,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
     store2 = resume2_store if resume2_store is not None else ResumeStoreV2(
         project_root, str(path), tests_glob, binary_kind=binary_kind,
         identity=identity,
-        face_digest=store_face_digest(tests_glob, tests_scripts),
+        face_digest=store_face_digest(tests_glob, tests_scripts,
+                                      project_root=project_root),
         scene_hash=scene_hash_for(project_root, path))
     disclosures: dict = {}
     if attention is not None:
@@ -282,7 +343,8 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                         map_path=map_path, equivalent=equivalent,
                         site_faces=site_faces,
                         site_selections=site_selections,
-                        mapped_lines=mapped_lines)
+                        mapped_lines=mapped_lines,
+                        instrumentable_lines=instrumentable_lines)
 
 
 def _norm_sid(sid: str, project_root: str) -> str:
@@ -389,7 +451,8 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
         old_manifest=old_manifest, entries=prior_entries,
         equivalent=equivalent, mutate_all=mutate_all, addressed=False,
         cert_validator=lambda kb: certificate_valid(kb, project_root),
-        face_digest=store_face_digest(tests_glob, tests_scripts),
+        face_digest=store_face_digest(tests_glob, tests_scripts,
+                                      project_root=project_root),
         selection_scripts=selection_scripts_for_gate(
             project_root, tests_glob, tests_scripts),
         face_complete=tests_glob is None, scene_hash=scene_hash,
@@ -423,7 +486,8 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
                  equivalent: "dict | None" = None,
                  site_faces: "dict | None" = None,
                  site_selections: "dict | None" = None,
-                 mapped_lines: "dict | None" = None):
+                 mapped_lines: "dict | None" = None,
+                 instrumentable_lines: "set | None" = None):
     """串行自规划：sitegate 固定顺序（A7）——等价 → 覆盖 → 差分复用 →
     预算。各因素判定单源：等价账本 / coverlink / diffengine。
     R3：映射层无映射行在本入口的覆盖段同判（M6 四入口口径）；位点级
@@ -439,14 +503,15 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
         prefilter=lambda pool: apply_coverage_prefilter(
             pool, str(path), project_root, tests_glob, tests_scripts,
             binary_kind, identity, reuse_coverage, disclosures, map_path),
-        clock=clock)
+        clock=clock, instrumentable=instrumentable_lines)
 
     gate = gate_decide(
         mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
         old_manifest=old_manifest, entries=prior_entries,
         equivalent=equivalent, mutate_all=mutate_all, addressed=False,
         cert_validator=lambda kb: certificate_valid(kb, project_root),
-        face_digest=store_face_digest(tests_glob, tests_scripts),
+        face_digest=store_face_digest(tests_glob, tests_scripts,
+                                      project_root=project_root),
         selection_scripts=selection_scripts_for_gate(
             project_root, tests_glob, tests_scripts),
         face_complete=tests_glob is None,
@@ -464,6 +529,10 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
         disclosures.setdefault("executed", len(executed_list))
     reused = plan.reused
     disclosures["site_decisions"] = gate.triggers
+    # SEE-1754 §SPEC-007：load_time 位点随 summary 具名单列（零位点零键）
+    lt_disc = load_time_disclosure(getattr(gate, "load_time", None) or [])
+    if lt_disc:
+        disclosures["load_time"] = lt_disc
     # 契约 13：执行过的位点给出项目条目登记桩（加法键）
     disclosures["registration_stubs"] = registration_stubs(
         executed_list, scope_hashes, project_root, path)
@@ -530,39 +599,42 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
                      select_mode: str = "line"):
     """契约 5 粒度（行级选面）：每位点的测试组。
 
-    返回 (site_faces, site_selections, mapped_by_line)——faces[sid] =
-    store_face_digest(None, 组脚本)（与 worker 分片落盘的组摘要同源）；
-    selections[sid] = 组脚本 res:// 路径（证书选面门按组判）；mapped
-    按折叠行键的组脚本集（覆盖段的映射层判定复用）。非 line/fn 运行时
-    映射或映射不可得 → (None, None, None)（回退调用方标量/整面）。"""
+    返回 (site_faces, site_selections, mapped_by_line, instrumentable)
+    ——faces[sid] = store_face_digest(None, 组脚本)（与 worker 分片落盘
+    的组摘要同源）；selections[sid] = 组脚本 res:// 路径（证书选面门按
+    组判）；mapped 按折叠行键的组脚本集（覆盖段的映射层判定复用）；
+    instrumentable = 折叠行可插桩集（§SPEC-007 load_time 判定输入）。
+    非 line/fn 运行时映射或映射不可得 → (None, None, None, None)
+    （回退调用方标量/整面）。"""
     mode = (select_mode or "line").lower()
     if mode not in ("line", "fn"):
-        return None, None, None
+        return None, None, None, None
     if (selection_meta or {}).get("source") not in ("runtime_mapping",
                                                    "line_mapping",
                                                    "caliper_line_mapping"):
-        return None, None, None
+        return None, None, None, None
     mapping_path = ((selection_meta or {}).get("mapping") or {}).get("path")
     if not mapping_path:
-        return None, None, None
+        return None, None, None, None
     from pathlib import Path as _P
     root = str(_P(str(project_root)).resolve())
     rel = _P(str(path)).resolve().as_posix()
     if rel.startswith(root):
         rel = rel[len(root):].lstrip("/")
     else:
-        return None, None, None
+        return None, None, None, None
     from .map_contract import MapContractError, view as _mc_view
     try:
         doc = _mc_view(root).doc
     except MapContractError:
-        return None, None, None
+        return None, None, None, None
     from . import truth_select as _ts
     by_name = _ts._test_scripts_by_name(root)
 
     if mode == "fn":
-        return _site_fn_granularity(project_root, path, src, rel,
-                                    selection_meta, mutants)
+        faces, selections, _fn_mapped = _site_fn_granularity(
+            project_root, path, src, rel, selection_meta, mutants)
+        return faces, selections, None, None
     return _site_line_granularity(_mc_view, _ts, root, rel, src, doc,
                                   mutants, by_name)
 
@@ -621,9 +693,9 @@ def _fn_group_of(registry: dict, m) -> str:
 def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,
                            doc, mutants: list,
                            by_name: dict) -> "tuple":
-    """行组粒度（site_granularity 机械抽取，D3 锚与判定顺序不变）：
-    折叠行 → 组脚本；instrumentable 集供映射层 uncovered 判定的 D3 锚
-    （不可插桩行留在执行面，绝不 uncovered）。"""
+    """行组粒度（site_granularity 机械抽取，判定顺序不变）：
+    折叠行 → 组脚本；instrumentable 集随映射返回（§SPEC-007 load_time
+    判定输入——不可插桩位点在覆盖段标记 load_time，不计 uncovered）。"""
     instrumentable = set(_mc_view(root).projection_inputs(rel))
     from .sitefold import fold_for_file
     want = {getattr(m, "line", -1) for m in mutants}
@@ -632,8 +704,9 @@ def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,
     by_line = _ts._line_script_sets(doc, rel, lookup)
     mapped: "dict[int, list]" = {}
     for fl in lookup:
-        # D3 锚：只有可插桩行才进映射层判定集（不可插桩行留在执行面，
-        # 绝不 uncovered）；无映射测试的可插桩行记空表 → uncovered:no_mapped_tests
+        # 只有可插桩行才进映射层判定集；无映射测试的可插桩行记空表 →
+        # uncovered:no_mapped_tests。不可插桩行由覆盖段按 instrumentable
+        # 集标记 load_time（§SPEC-007）。
         if instrumentable and fl not in instrumentable:
             continue
         names = by_line.get(fl) or set()
@@ -649,7 +722,7 @@ def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,
             continue  # 无映射测试 → 覆盖段判 uncovered:no_mapped_tests
         faces[m.stable_id] = store_face_digest(None, scripts)
         selections[m.stable_id] = scripts
-    return (faces or None), (selections or None), mapped
+    return (faces or None), (selections or None), mapped, instrumentable
 
 # 兼容别名（R2 引入的名字；R3 起统一用 site_granularity）
 line_site_faces = site_granularity

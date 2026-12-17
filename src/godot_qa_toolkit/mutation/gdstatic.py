@@ -144,13 +144,8 @@ def type_at(src: str, name: str, line: int,
               if e[1] == name]
     if not events:
         return None
-    func_of_use = None
     # 使用行所在函数：找 line 之前最近的 func 声明名
-    for ln in src.splitlines()[:max(line - 1, 0)]:
-        sig = _FUNC_SIG_RE.match(ln)
-        if sig:
-            cur_func = sig.group(0).split("(")[0].split()[-1]
-            func_of_use = cur_func
+    func_of_use = _func_of_use_before(src, line)
     return _resolve_decl_type(events, func_of_use, line)
 
 
@@ -351,14 +346,21 @@ def is_static_empty_string(src: str, name: str, line: int) -> bool:
     const_events, other_decls = _scan_empty_string_decls(src, name)
     if not const_events or other_decls:
         return False
-    func_of_use: "str | None" = None
-    for text in src.splitlines()[:max(line - 1, 0)]:
-        sig = _FUNC_SIG_RE.match(text)
-        if sig:
-            func_of_use = sig.group(0).split("(")[0].split()[-1]
+    func_of_use = _func_of_use_before(src, line)
     if any(f == func_of_use and ln <= line for ln, f in const_events):
         return True
     return any(f is None for ln, f in const_events)
+
+
+def _func_of_use_before(src: str, line: int) -> "str | None":
+    """使用行所在函数（type_at / is_static_empty_string 共用抽取）：
+    找 line 之前最近的 func 声明名（切片口径 `[:line-1]` 不变）。"""
+    func_of_use: "str | None" = None
+    for ln in src.splitlines()[:max(line - 1, 0)]:
+        sig = _FUNC_SIG_RE.match(ln)
+        if sig:
+            func_of_use = sig.group(0).split("(")[0].split()[-1]
+    return func_of_use
 
 
 def _scan_empty_string_decls(src: str,

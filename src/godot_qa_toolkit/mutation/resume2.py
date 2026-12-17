@@ -168,11 +168,7 @@ class ResumeStoreV2:
             # 于新键目录），披露一次性全量重跑（steer-3：不静默）。
             if not self.manifest_path.exists():
                 self._warn_stale_key_ledger_once()
-            elif True:
-                self._warn_manifest_once(
-                    f"manifest unreadable ({self.manifest_path.name}: {e})")
-            return None
-            if self.manifest_path.exists():
+            else:
                 self._warn_manifest_once(
                     f"manifest unreadable ({self.manifest_path.name}: {e})")
             return None

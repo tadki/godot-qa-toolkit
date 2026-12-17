@@ -568,51 +568,74 @@ def _project_effectiveness(entry: dict, project_root: str, mutants: list,
     if str(entry.get("review_status", "")) == "rejected":
         return None, "review_status_rejected", None
     match = entry["match"]
-    # steer（R8 第 2 条补充）：匹配键与差分同一套——match 带 site_index
-    # 时按 (scope_id, scope_hash, site_index, column, kind, operator,
-    # original, mutated) 匹配，line 只用于展示；无 site_index 的旧条目
-    # 退回六项全等（含 line），schema 不升。
-    if match.get("site_index") is not None:
-        site = next((m for m in mutants
-                     if getattr(m, "scope_id", None) == match.get("scope_id")
-                     and getattr(m, "n", None) == match.get("site_index")
-                     and getattr(m, "column", None) == match.get("column")
-                     and getattr(m, "kind", None) == match.get("kind")
-                     and getattr(m, "operator", None)
-                     == match.get("operator")
-                     and getattr(m, "original", None)
-                     == match.get("original")
-                     and getattr(m, "mutated", None) == match.get("mutated")),
-                    None)
-    else:
-        site = next((m for m in mutants
-                     if getattr(m, "line", None) == match.get("line")
-                     and getattr(m, "column", None) == match.get("column")
-                     and getattr(m, "kind", None) == match.get("kind")
-                     and getattr(m, "operator", None) == match.get("operator")
-                     and getattr(m, "original", None) == match.get("original")
-                     and getattr(m, "mutated", None) == match.get("mutated")),
-                    None)
+    site = _match_project_site(match, mutants)
     if site is None:
         return None, "site_not_found", None
     if match.get("scope_id") != getattr(site, "scope_id", None):
         return None, "site_not_found", None
     if match.get("scope_hash") != scopes.get(getattr(site, "scope_id", None)):
         return None, "function_changed", None
-    if entry["category"] == "data_convention":
-        # 守护判定（HIGH-1 修复）：红集来自 map 基线快照 `red_pairs`，
-        # 身份集来自归属图 `arms.gut_full`（R6 首版读 passing/failing
-        # 键——快照根本没有这两个键，判定表恒空）。判定序：红 → 缺失
-        # → 绿；红权威（快照知道它的真实结局），身份缺失次之。
-        if verdicts is None:
-            return None, "guard_test_unverified", None
-        for guard in entry["guard_tests"]:
-            variants = _guard_variants(guard)
-            if any(k in verdicts.reds for k in variants):
-                return None, "guard_test_red", None
-            if not any(k in verdicts.identities for k in variants):
-                return None, "guard_test_missing", None
+    guard_fail = _data_convention_guard_fail(entry, verdicts)
+    if guard_fail is not None:
+        return None, guard_fail, None
     return site.stable_id, None, site
+
+
+def _match_project_site(match: dict, mutants: list):
+    """匹配键定位位点（steer R8 第 2 条补充，机械抽取）：match 带
+    site_index 时按 (scope_id, scope_hash, site_index, column, kind,
+    operator, original, mutated) 匹配，line 只用于展示；无 site_index
+    的旧条目退回六项全等（含 line），schema 不升。"""
+    if match.get("site_index") is not None:
+        return _match_site_by_index(match, mutants)
+    return _match_site_by_six(match, mutants)
+
+
+def _match_site_by_index(match: dict, mutants: list):
+    """site_index 键匹配（_project_effectiveness 机械抽取）。"""
+    return next((m for m in mutants
+                 if getattr(m, "scope_id", None) == match.get("scope_id")
+                 and getattr(m, "n", None) == match.get("site_index")
+                 and getattr(m, "column", None) == match.get("column")
+                 and getattr(m, "kind", None) == match.get("kind")
+                 and getattr(m, "operator", None)
+                 == match.get("operator")
+                 and getattr(m, "original", None)
+                 == match.get("original")
+                 and getattr(m, "mutated", None) == match.get("mutated")),
+                None)
+
+
+def _match_site_by_six(match: dict, mutants: list):
+    """六项全等匹配（含 line；无 site_index 的旧条目，机械抽取）。"""
+    return next((m for m in mutants
+                 if getattr(m, "line", None) == match.get("line")
+                 and getattr(m, "column", None) == match.get("column")
+                 and getattr(m, "kind", None) == match.get("kind")
+                 and getattr(m, "operator", None) == match.get("operator")
+                 and getattr(m, "original", None) == match.get("original")
+                 and getattr(m, "mutated", None) == match.get("mutated")),
+                None)
+
+
+def _data_convention_guard_fail(entry: dict,
+                                verdicts: "GuardVerdicts | None") -> "str | None":
+    """data_convention 守护判定（HIGH-1 修复路径，机械抽取）：红集来自
+    map 基线快照 `red_pairs`，身份集来自归属图 `arms.gut_full`（R6 首版
+    读 passing/failing 键——快照根本没有这两个键，判定表恒空）。判定序：
+    红 → 缺失 → 绿；红权威（快照知道它的真实结局），身份缺失次之。
+    非 data_convention 条目不设防（None）。"""
+    if entry["category"] != "data_convention":
+        return None
+    if verdicts is None:
+        return "guard_test_unverified"
+    for guard in entry["guard_tests"]:
+        variants = _guard_variants(guard)
+        if any(k in verdicts.reds for k in variants):
+            return "guard_test_red"
+        if not any(k in verdicts.identities for k in variants):
+            return "guard_test_missing"
+    return None
 
 
 _verdict_table_warned = False

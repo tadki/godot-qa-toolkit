@@ -354,47 +354,72 @@ def _match_system(m, sites: dict) -> "SystemEntry | None":
     lkind, lval = site.left
     rkind, rval = site.right
     if m.kind == "AOR":
-        if site.op == "+":
-            # 字符串拼接：该 + 的全部算术变体必然无效（生成期过滤迁入；
-            # B9/§SPEC-034 扩展——静态确定为 String 的标识符（如 String
-            # 常量名）与字面量同面；类型判不了的照旧生成）
-            if lkind in ("string", "typed_string") or \
-                    rkind in ("string", "typed_string"):
-                return _SYSTEM_BY_ID[EQ_AOR_STRING_CONCAT]
-            if m.mutated == "-" and lkind == "int" and rval == 0 \
-                    and rkind == "int":
-                return _SYSTEM_BY_ID[EQ_ARITH_ZERO_ADD]
-        if site.op == "-" and m.mutated == "+":
-            if rkind == "int" and rval == 0 and lkind == "int":
-                return _SYSTEM_BY_ID[EQ_ARITH_ZERO_SUB]
-        if site.op == "%" and m.mutated in ("+", "-", "*") and \
-                lkind == "string":
-            return _SYSTEM_BY_ID[EQ_AOR_FORMAT_PERCENT]
-        return None
+        return _match_aor_system(m, site, lkind, lval, rkind, rval)
     if m.kind == "ROR" and m.operator in ("==", "!="):
         ordered = m.mutated in _ORDERED_VARIANTS
         if not ordered:
             return None
-        if lkind == "null" or rkind == "null":
-            return _SYSTEM_BY_ID[EQ_ROR_NULL_ORDER]
-        if lkind in ("string_name", "typed_sn", "typed_sn_elem") or \
-                rkind in ("string_name", "typed_sn", "typed_sn_elem"):
-            return _SYSTEM_BY_ID[EQ_ROR_STRINGNAME_ORDER]
-        # B9/§SPEC-034（R7 口径）：Object 派生类操作数没有关系序——
-        # 有序变体类型上必然无效，只保对称变体；正向证明（引擎 Object
-        # 派生内置类白名单 / class_name 项目类）不成立时照旧生成。
-        if lkind == "typed_object" or rkind == "typed_object":
-            return _SYSTEM_BY_ID[EQ_ROR_OBJECT_ORDER]
-        # B2：与空串字面量比较、另一边静态确定为 String 时，
-        # == → <= 与 != → > 恒等价（>= / < 仍生成）。
-        equivalent_ordered = ((m.operator == "==" and m.mutated == "<=")
-                              or (m.operator == "!=" and m.mutated == ">"))
-        if equivalent_ordered and (
-                (lkind == "string" and lval == ""
-                 and rkind in ("string", "typed_string"))
-                or (rkind == "string" and rval == ""
-                    and lkind in ("string", "typed_string"))):
-            return _SYSTEM_BY_ID[EQ_EMPTY_STRING_ORDER]
+        entry = _match_ror_order(lkind, rkind)
+        if entry is not None:
+            return entry
+        return _match_empty_string_order(m, lkind, lval, rkind, rval)
+    return None
+
+
+def _match_aor_system(m, site, lkind, lval, rkind, rval) -> "SystemEntry | None":
+    """AOR 档（_match_system 机械抽取，判定顺序与词表不变）。"""
+    if site.op == "+":
+        return _match_aor_plus(m, site, lkind, lval, rkind, rval)
+    if site.op == "-" and m.mutated == "+":
+        if rkind == "int" and rval == 0 and lkind == "int":
+            return _SYSTEM_BY_ID[EQ_ARITH_ZERO_SUB]
+    if site.op == "%" and m.mutated in ("+", "-", "*") and \
+            lkind == "string":
+        return _SYSTEM_BY_ID[EQ_AOR_FORMAT_PERCENT]
+    return None
+
+
+def _match_aor_plus(m, site, lkind, lval, rkind, rval) -> "SystemEntry | None":
+    """AOR `+` 档（机械抽取）：字符串拼接的全部算术变体必然无效（生成期
+    过滤迁入；B9/§SPEC-034 扩展——静态确定为 String 的标识符（如 String
+    常量名）与字面量同面；类型判不了的照旧生成）。"""
+    if lkind in ("string", "typed_string") or \
+            rkind in ("string", "typed_string"):
+        return _SYSTEM_BY_ID[EQ_AOR_STRING_CONCAT]
+    if m.mutated == "-" and lkind == "int" and rval == 0 \
+            and rkind == "int":
+        return _SYSTEM_BY_ID[EQ_ARITH_ZERO_ADD]
+    return None
+
+
+def _match_ror_order(lkind, rkind) -> "SystemEntry | None":
+    """ROR 有序变体档（机械抽取，判定顺序不变）：null 序 → StringName
+    序 → Object 派生序。"""
+    if lkind == "null" or rkind == "null":
+        return _SYSTEM_BY_ID[EQ_ROR_NULL_ORDER]
+    if lkind in ("string_name", "typed_sn", "typed_sn_elem") or \
+            rkind in ("string_name", "typed_sn", "typed_sn_elem"):
+        return _SYSTEM_BY_ID[EQ_ROR_STRINGNAME_ORDER]
+    # B9/§SPEC-034（R7 口径）：Object 派生类操作数没有关系序——
+    # 有序变体类型上必然无效，只保对称变体；正向证明（引擎 Object
+    # 派生内置类白名单 / class_name 项目类）不成立时照旧生成。
+    if lkind == "typed_object" or rkind == "typed_object":
+        return _SYSTEM_BY_ID[EQ_ROR_OBJECT_ORDER]
+    return None
+
+
+def _match_empty_string_order(m, lkind, lval, rkind,
+                              rval) -> "SystemEntry | None":
+    """ROR 空串序档（B2，机械抽取）：与空串字面量比较、另一边静态确定为
+    String 时，== → <= 与 != → > 恒等价（>= / < 仍生成）。"""
+    equivalent_ordered = ((m.operator == "==" and m.mutated == "<=")
+                          or (m.operator == "!=" and m.mutated == ">"))
+    if equivalent_ordered and (
+            (lkind == "string" and lval == ""
+             and rkind in ("string", "typed_string"))
+            or (rkind == "string" and rval == ""
+                and lkind in ("string", "typed_string"))):
+        return _SYSTEM_BY_ID[EQ_EMPTY_STRING_ORDER]
     return None
 
 

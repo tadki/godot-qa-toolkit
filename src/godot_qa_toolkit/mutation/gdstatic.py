@@ -348,6 +348,25 @@ def is_static_empty_string(src: str, name: str, line: int) -> bool:
     窄面）：仅认 `const` 且初始化器恰为 `""`/`''`。同名任何其他声明
     （var/参数/for/非空 const）存在即拒（shadow → 判不了，保守）；
     函数局部 const 按作用域取使用行前最近的；类级 const 全文件可见。"""
+    const_events, other_decls = _scan_empty_string_decls(src, name)
+    if not const_events or other_decls:
+        return False
+    func_of_use: "str | None" = None
+    for text in src.splitlines()[:max(line - 1, 0)]:
+        sig = _FUNC_SIG_RE.match(text)
+        if sig:
+            func_of_use = sig.group(0).split("(")[0].split()[-1]
+    if any(f == func_of_use and ln <= line for ln, f in const_events):
+        return True
+    return any(f is None for ln, f in const_events)
+
+
+def _scan_empty_string_decls(src: str,
+                             name: str) -> "tuple[list, int]":
+    """扫描（is_static_empty_string 机械抽取，判定条件不变）：收集同名
+    `const` 空串声明 (行号, 所在函数)；同名任何其他声明（类型化参数、
+    未类型化参数、for 循环变量、非空 const / 可变 var / 无初始化声明）
+    计入 shadow 数。"""
     const_events: "list[tuple[int, str | None]]" = []
     other_decls = 0
     cur_func: "str | None" = None
@@ -377,16 +396,7 @@ def is_static_empty_string(src: str, name: str, line: int) -> bool:
                 # 非空值的 const / 可变 var / 无初始化声明都算 shadow
                 other_decls += 1
                 break
-    if not const_events or other_decls:
-        return False
-    func_of_use: "str | None" = None
-    for text in src.splitlines()[:max(line - 1, 0)]:
-        sig = _FUNC_SIG_RE.match(text)
-        if sig:
-            func_of_use = sig.group(0).split("(")[0].split()[-1]
-    if any(f == func_of_use and ln <= line for ln, f in const_events):
-        return True
-    return any(f is None for ln, f in const_events)
+    return const_events, other_decls
 
 
 def disclose_env_value(env_name: str, raw: str, off_values: "frozenset",

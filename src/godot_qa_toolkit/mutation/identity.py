@@ -593,6 +593,21 @@ def _killer_closure_text(segs, test: str) -> "tuple[str, list[str]]":
         stage1_segs.append((k, n, seg_lines))
         stage1_lines.extend(seg_lines)
     # 阶段二：减去够不着的非测试函数（名字除自身段外零出现）
+    drop = _killer_drop_names(stage1_segs, stage1_lines, test)
+    kept: list[str] = []
+    for k, n, seg_lines in stage1_segs:
+        if n in drop:
+            continue
+        kept.extend(seg_lines)
+    return "\n".join(kept), other_tests
+
+
+def _killer_drop_names(stage1_segs, stage1_lines: "list[str]",
+                       test: str) -> set:
+    """阶段二（_killer_closure_text 机械抽取）：够不着的非测试函数名集——
+    脚本级声明/GUT 钩子/引擎回调/static 函数不减（红线：不确定不收窄）；
+    减去的充分条件：函数名在整个脚本里除自身段外零出现（裸名保守搜索，
+    含字符串）。"""
     drop: set[str] = set()
     for k, n, seg_lines in stage1_segs:
         if k != "func" or n == test or n in _GUT_HOOKS \
@@ -601,12 +616,7 @@ def _killer_closure_text(segs, test: str) -> "tuple[str, list[str]]":
         outside = [ln for ln in stage1_lines if ln not in set(seg_lines)]
         if not re.search(r"\b" + re.escape(n) + r"\b", "\n".join(outside)):
             drop.add(n)
-    kept: list[str] = []
-    for k, n, seg_lines in stage1_segs:
-        if n in drop:
-            continue
-        kept.extend(seg_lines)
-    return "\n".join(kept), other_tests
+    return drop
 
 
 def killer_body_sha1(project_root: str, script_res: str,

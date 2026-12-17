@@ -194,7 +194,6 @@ def _scene_reference_set(root: Path, target_res: str) -> "list[str]":
     for suffix in (".tscn", ".tres"):
         scenes.extend(p for p in root.rglob(f"*{suffix}")
                       if not (skip_parts & set(p.parts)))
-    key = f"{root}|{target_res}"
     for p in sorted(scenes):
         rel = p.relative_to(root).as_posix()
         try:

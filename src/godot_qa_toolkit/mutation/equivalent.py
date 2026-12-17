@@ -207,26 +207,16 @@ def _operand_info(node, src: str, project_root: "str | None" = None,
     """操作数 → (kind, value)：kind ∈ {int, string, string_name, null,
     typed_sn, typed_sn_elem, typed_string, other}。括号包裹（par_expr
     单子节点，L-13）逐层解包后再判。"""
-    while getattr(node, "data", None) == "par_expr":
-        kids = getattr(node, "children", None) or []
-        if len(kids) != 1:
-            return ("other", None)
-        node = kids[0]
+    node = _unwrap_par_expr(node)
+    if node is None:
+        return ("other", None)
     data = getattr(node, "data", None)
     if data == "string":
         return ("string", _string_literal_value(node))
     if data == "string_name":
         return ("string_name", None)
     if data == "subscr_expr":
-        kids = getattr(node, "children", []) or []
-        base = kids[0] if kids else None
-        base_name = getattr(base, "value", None)
-        if isinstance(base_name, str) and \
-                re.fullmatch(r"[A-Za-z_]\w*", base_name):
-            base_t = static_type_of(src, base_name)
-            if base_t and base_t.startswith("Array[StringName"):
-                return ("typed_sn_elem", base_name)
-        return ("other", None)
+        return _subscr_operand_info(node, src)
     value = getattr(node, "value", None)
     ttype = getattr(node, "type", "")
     if ttype == "NUMBER" and isinstance(value, str) and _INT_LIT_RE.match(
@@ -235,6 +225,38 @@ def _operand_info(node, src: str, project_root: "str | None" = None,
     if isinstance(value, str) and value == "null":
         return ("null", None)
     # 点分访问（getattr 树或标识符链）：经 gdstatic 解析成员类型
+    expr_text = _operand_expr_text(node, src, ttype)
+    return _typed_operand_kind(expr_text, src, ttype, project_root, line)
+
+
+def _unwrap_par_expr(node):
+    """括号包裹逐层解包（L-13，_operand_info 机械抽取）：单子节点 par_expr
+    取其子；子节点数不是 1 → None（调用方按 other 处理）。"""
+    while getattr(node, "data", None) == "par_expr":
+        kids = getattr(node, "children", None) or []
+        if len(kids) != 1:
+            return None
+        node = kids[0]
+    return node
+
+
+def _subscr_operand_info(node, src: str) -> tuple:
+    """下标操作数（_operand_info 机械抽取）：`Array[StringName]` 元素的
+    静态类型判定（B8）；其余不猜。"""
+    kids = getattr(node, "children", []) or []
+    base = kids[0] if kids else None
+    base_name = getattr(base, "value", None)
+    if isinstance(base_name, str) and \
+            re.fullmatch(r"[A-Za-z_]\w*", base_name):
+        base_t = static_type_of(src, base_name)
+        if base_t and base_t.startswith("Array[StringName"):
+            return ("typed_sn_elem", base_name)
+    return ("other", None)
+
+
+def _operand_expr_text(node, src: str, ttype) -> "str | None":
+    """操作数的表达式文本（_operand_info 机械抽取）：NAME 直接取 value；
+    getattr 树取源码片段或由子节点标识符链拼回。"""
     expr_text = getattr(node, "value", None)
     if ttype != "NAME" or not isinstance(expr_text, str):
         data = getattr(node, "data", None)
@@ -248,6 +270,13 @@ def _operand_info(node, src: str, project_root: "str | None" = None,
                 parts = [getattr(k, "value", "") for k in kids
                          if getattr(k, "value", None)]
                 expr_text = ".".join(parts)
+    return expr_text
+
+
+def _typed_operand_kind(expr_text, src: str, ttype,
+                        project_root: "str | None", line: int) -> tuple:
+    """经 gdstatic 静态类型归类（_operand_info 机械抽取，判定顺序与
+    保守口径不变）。"""
     if isinstance(expr_text, str) and expr_text:
         # const K := "" —— 静态确定为空串字面量值的标识符与 "" 同处理
         # （判不了 / 可变 var / 有 shadow 一律不认，保守不剪）

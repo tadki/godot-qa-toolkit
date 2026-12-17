@@ -652,31 +652,10 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     from .executor import effective_jobs
     from .identity import boot_wiring_hash
     from .reporting import _execution_plan, _plan_meta
-    from .shadow import _IMPORT_ARTIFACTS
     explicit_glob = tests_glob if (selection_meta or {}).get(
         "source") == "explicit_tests" else None
     jobs_eff = effective_jobs(jobs)
-    godot_dir = Path(project_root) / ".godot"
-    import_missing = [n for n in _IMPORT_ARTIFACTS
-                      if not (godot_dir / n).exists()]
-    gut_cmdln = Path(project_root) / "addons" / "gut" / "gut_cmdln.gd"
-    try:
-        from ..gutexec.engine import godot_command
-        godot_bin = godot_command()
-        godot_ok, godot_evidence = Path(godot_bin).is_file(), str(godot_bin)
-    except Exception as e:  # noqa: BLE001 — 解析失败具名落块（只读探测）
-        godot_ok, godot_evidence = False, f"{type(e).__name__}: {e}"
-    static_pc = {
-        "import_cache": {
-            "ok": not import_missing,
-            "evidence": (f"{godot_dir} missing={import_missing}"
-                         if import_missing else str(godot_dir))},
-        "gut_cmdln": {"ok": gut_cmdln.is_file(), "evidence": str(gut_cmdln)},
-        "godot_binary": _godot_binary_precondition(project_root, godot_ok,
-                                                   godot_evidence),
-        "baseline_health": _baseline_health_precondition(
-            project_root, int(timeout_s or 600)),
-    }
+    static_pc = _dry_run_static_preconditions(project_root, timeout_s)
     derived_extra = {"budget": budget, "explicit_timeout_s": timeout_s,
                      "boot_wiring_hash": boot_wiring_hash(str(project_root)),
                      "explicit_tests_glob": explicit_glob,
@@ -714,6 +693,34 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     estimate["summary"]["stage_timings"]["total"] = round(
         time.monotonic() - t0, 3)
     return estimate
+
+
+def _dry_run_static_preconditions(project_root, timeout_s) -> dict:
+    """dry-run 的只读静态前置探测（_core_dry_run 机械抽取，探测顺序与
+    证据文本不变）：import 缓存缺失清单、gut_cmdln 在场性、引擎二进制
+    可解析性（解析失败具名落块）、基线健康。"""
+    from .shadow import _IMPORT_ARTIFACTS
+    godot_dir = Path(project_root) / ".godot"
+    import_missing = [n for n in _IMPORT_ARTIFACTS
+                      if not (godot_dir / n).exists()]
+    gut_cmdln = Path(project_root) / "addons" / "gut" / "gut_cmdln.gd"
+    try:
+        from ..gutexec.engine import godot_command
+        godot_bin = godot_command()
+        godot_ok, godot_evidence = Path(godot_bin).is_file(), str(godot_bin)
+    except Exception as e:  # noqa: BLE001 — 解析失败具名落块（只读探测）
+        godot_ok, godot_evidence = False, f"{type(e).__name__}: {e}"
+    return {
+        "import_cache": {
+            "ok": not import_missing,
+            "evidence": (f"{godot_dir} missing={import_missing}"
+                         if import_missing else str(godot_dir))},
+        "gut_cmdln": {"ok": gut_cmdln.is_file(), "evidence": str(gut_cmdln)},
+        "godot_binary": _godot_binary_precondition(project_root, godot_ok,
+                                                   godot_evidence),
+        "baseline_health": _baseline_health_precondition(
+            project_root, int(timeout_s or 600)),
+    }
 
 def _core_caliper_and_early(c: dict, project_root: str, path: Path, *,
                             select_ids, select_lines, select_mode, dry_run,

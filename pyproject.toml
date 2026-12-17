@@ -21,6 +21,9 @@ test = [
     "pytest-bdd==9.0.0",
     "pytest-json-report>=1.5,<2",
     "pytest-timeout==2.4.0",
+    # SEE-1754 §SPEC-009：未定义名静态门（ruff F821）——CI 与本地同一把
+    # 尺子；钉当前可用版（Owner 依赖政策：沿用不升级）。
+    "ruff==0.17.7",
 ]
 
 [project.scripts]

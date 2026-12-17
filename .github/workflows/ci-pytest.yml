@@ -21,6 +21,9 @@ concurrency:
 
 on:
   pull_request:
+    # SEE-1754 §SPEC-009：types 显式四值——默认形态不含 ready_for_review，
+    # draft 转 ready 不触发检查；显式列出后「转 ready」恢复触发。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -81,6 +84,11 @@ jobs:
 
       - name: Install
         run: pip install -e '.[test]'
+
+      # SEE-1754 §SPEC-009：未定义名静态门（全树）——模块级标志未定义、
+      # sys 未 import 这类缺陷在 CI 拦下（SEE-1756 曾漏两处 F821）。
+      - name: f821-undefined-names-gate
+        run: ruff check --select F821 .
 
       # §SPEC-066(c)：整包可导入必需门——compileall + 各叶子命令 --help
       #（装包成功 ≠ 可导入；v0.4.3 的教训：3.11 上 import 即崩）。

@@ -201,3 +201,64 @@ def test_workflow_files_and_display_names_unchanged(workflow: str, expected_name
     """§SPEC-006：workflow 文件名与其显示名保持不变。"""
     doc = _load(workflow)
     assert doc.get("name") == expected_name
+
+
+PR_TYPES_SEE1754 = ["opened", "synchronize", "reopened", "ready_for_review"]
+F821_GATE_STEP_ID = "f821-undefined-names-gate"
+
+
+def test_ci_pytest_pull_request_types_explicit_for_ready_transition() -> None:
+    """SEE-1754 §SPEC-009：``on.pull_request.types`` 显式四值——默认形态
+    不含 ``ready_for_review``，draft 转 ready 不会触发检查；显式列出后
+    「转 ready」恢复触发。开/推/重开三个默认类型不得回退。"""
+    triggers = _triggers(_load(PYTEST_WORKFLOW))
+    pr = triggers.get("pull_request")
+    assert isinstance(pr, dict), (
+        f"{PYTEST_WORKFLOW} pull_request 触发器应有显式 types，实际 {pr!r}")
+    assert pr.get("types") == PR_TYPES_SEE1754, (
+        f"{PYTEST_WORKFLOW} pull_request.types 应为 {PR_TYPES_SEE1754}，"
+        f"实际 {pr.get('types')!r}")
+
+
+def test_ci_pytest_draft_skip_and_dispatch_survive() -> None:
+    """SEE-1754 §SPEC-009：draft 跳过（job 级 if）与 workflow_dispatch
+    保留；workflow 文件与显示名不变（既有契约不回退）。"""
+    doc = _load(PYTEST_WORKFLOW)
+    job = doc["jobs"][PYTEST_JOB_ID]
+    condition = str(job.get("if") or "")
+    assert "pull_request.draft" in condition and "github.event_name" in condition, (
+        f"{PYTEST_JOB_ID} 的 draft 跳过条件丢失：{condition!r}")
+    assert "workflow_dispatch" in _triggers(doc), "workflow_dispatch 触发器丢失"
+    assert doc.get("name") == "ci-pytest"
+
+
+def test_ci_pytest_runs_full_tree_f821_gate_after_install() -> None:
+    """SEE-1754 §SPEC-009：安装后跑全树 ``ruff check --select F821 .``
+    静态门——模块级标志未定义、``sys`` 未 import 这类缺陷在 CI 拦下。"""
+    doc = _load(PYTEST_WORKFLOW)
+    steps = doc["jobs"][PYTEST_JOB_ID]["steps"]
+    names = [s.get("name") or "" for s in steps]
+    gate_idx = [i for i, n in enumerate(names) if n == F821_GATE_STEP_ID]
+    assert gate_idx, f"缺 {F821_GATE_STEP_ID} 步骤：{names}"
+    install_idx = next(i for i, n in enumerate(names)
+                       if str(n).startswith("Install"))
+    assert gate_idx[0] > install_idx, "F821 门必须在 Install 之后执行"
+    script = str(steps[gate_idx[0]].get("run") or "")
+    assert "ruff check --select F821 ." in script, (
+        f"F821 门命令被改动：{script!r}")
+
+
+def test_test_extra_pins_ruff() -> None:
+    """SEE-1754 §SPEC-009：ruff 经 test extra 进入 CI 安装面
+    （pip install -e '.[test]' 是 CI 五处安装点的唯一入口）。
+    pyproject 解析走文本切片——tomllib 是 3.11+ stdlib，测试树禁用
+    （SEE-1726 py310 兼容门）。"""
+    text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    marker = "[project.optional-dependencies]"
+    start = text.index(marker)
+    section = text[start:text.index("\n[", start + len(marker))]
+    ruff_lines = [line.strip().strip('"') for line in section.splitlines()
+                  if line.strip().startswith('"ruff')]
+    assert ruff_lines, f"test extra 缺 ruff 钉版：{section!r}"
+    assert ruff_lines[0].startswith("ruff=="), (
+        f"ruff 必须钉版（Owner 依赖政策）：{ruff_lines[0]!r}")

@@ -28,6 +28,8 @@ permissions:
 
 jobs:
   pytest-unit:
+    # CI 省量（SEE-1736 §SPEC-030）：draft PR 不跑检查，转 ready 后及后续推送恢复。
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # §SPEC-006：check 显示名即内容说明+版本（workflow 名 / job id / 矩阵值不变）。
     name: Fast pytest (unit + BDD, Python ${{ matrix.python-version }})
     strategy:

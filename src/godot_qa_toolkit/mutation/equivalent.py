@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .gdstatic import static_expr_type, static_type_of
-from .ops import _line_offsets, _token_pos
+from .ops import _line_offsets, _token_pos, site_fields_equal
 
 ENV_EQUIVALENCE = "GQT_MUTATION_EQUIVALENCE"
 PROJECT_LEDGER_NAME = ".gqt-equivalents.json"
@@ -37,6 +37,10 @@ PROJECT_LEDGER_SCHEMA = "gqt-equivalents/1"
 CATEGORIES = ("language_semantics", "value_range", "data_convention",
               "static_undecidable")
 REVIEW_STATUSES = ("pending", "accepted", "rejected")
+
+# 位点身份签名五项（与差分复用 FULL_SIGNATURE_KEYS 四项的差别在
+# operator：账本匹配含 operator；比较实现共用 ops.site_fields_equal）。
+_SITE_MATCH_KEYS = ("column", "kind", "operator", "original", "mutated")
 
 # B2/B8：迁入 + 新增的系统条目（模式匹配，全部静态可判定）。
 EQ_ARITH_ZERO_ADD = "EQ_ARITH_ZERO_ADD"
@@ -600,29 +604,21 @@ def _match_project_site(match: dict, mutants: list):
 
 
 def _match_site_by_index(match: dict, mutants: list):
-    """site_index 键匹配（_project_effectiveness 机械抽取）。"""
+    """site_index 键匹配（_project_effectiveness 机械抽取；位点身份的
+    五项签名比较与差分复用共用 ops.site_fields_equal——tidy2 DRY）。"""
     return next((m for m in mutants
                  if getattr(m, "scope_id", None) == match.get("scope_id")
                  and getattr(m, "n", None) == match.get("site_index")
-                 and getattr(m, "column", None) == match.get("column")
-                 and getattr(m, "kind", None) == match.get("kind")
-                 and getattr(m, "operator", None)
-                 == match.get("operator")
-                 and getattr(m, "original", None)
-                 == match.get("original")
-                 and getattr(m, "mutated", None) == match.get("mutated")),
+                 and site_fields_equal(match, m, _SITE_MATCH_KEYS)),
                 None)
 
 
 def _match_site_by_six(match: dict, mutants: list):
-    """六项全等匹配（含 line；无 site_index 的旧条目，机械抽取）。"""
+    """六项全等匹配（含 line；无 site_index 的旧条目，机械抽取；五项
+    签名比较与差分复用共用 ops.site_fields_equal——tidy2 DRY）。"""
     return next((m for m in mutants
                  if getattr(m, "line", None) == match.get("line")
-                 and getattr(m, "column", None) == match.get("column")
-                 and getattr(m, "kind", None) == match.get("kind")
-                 and getattr(m, "operator", None) == match.get("operator")
-                 and getattr(m, "original", None) == match.get("original")
-                 and getattr(m, "mutated", None) == match.get("mutated")),
+                 and site_fields_equal(match, m, _SITE_MATCH_KEYS)),
                 None)
 
 

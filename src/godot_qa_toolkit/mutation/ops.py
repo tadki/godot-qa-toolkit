@@ -382,3 +382,12 @@ def _split_invalid_mutants(src: str, mutants: list["Mutant"]
         except Exception:
             invalid.append(m)
     return valid, invalid
+
+
+def site_fields_equal(mapping: dict, mutant, keys) -> bool:
+    """dict 键 ↔ 位点属性逐项全等（差分复用与项目账本共用的位点身份
+    比较，tidy2 DRY 抽取）：keys 由调用方给定——差分复用 =
+    diffengine.FULL_SIGNATURE_KEYS 四项（不含 line/operator）；项目
+    账本 = column/kind/operator/original/mutated 五项（operator 只进
+    账本侧）。short-circuit 顺序即 keys 顺序。"""
+    return all(mapping.get(k) == getattr(mutant, k, None) for k in keys)

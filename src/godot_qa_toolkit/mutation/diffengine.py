@@ -25,6 +25,8 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass, field
 
+from .ops import site_fields_equal
+
 # 复用档 / 重跑档——矩阵的唯一出处（tests/unit/test_diff_matrix_see1420.py 逐格断言）。
 # SEE-1756 A5：超时钉死档退役——旧库条目按未知 verdict 走
 # retry:unknown_verdict 分支执行一次，不再有第二套卡住计数。
@@ -56,7 +58,9 @@ class DiffPlan:
 
 
 def signature_matches(entry: dict, mutant) -> bool:
-    return all(entry.get(k) == getattr(mutant, k) for k in FULL_SIGNATURE_KEYS)
+    """完整签名（FULL_SIGNATURE_KEYS 四项）逐项全等；比较实现与项目
+    账本共用 ops.site_fields_equal（tidy2 DRY）。"""
+    return site_fields_equal(entry, mutant, FULL_SIGNATURE_KEYS)
 
 
 def plan_diff(header_hash: str, scopes: dict, old_manifest: dict | None,

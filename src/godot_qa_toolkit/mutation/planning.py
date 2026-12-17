@@ -144,7 +144,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     map_path = selection_map_path(selection_meta or {})
     # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
     from . import planner as _planner_mod
-    from .planner import site_granularity, coverage_gate_callback
+    from .planner import site_granularity
     site_faces, site_selections, mapped_by_line = site_granularity(
         project_root, f, src, mutants, selection_meta or {}, select_mode)
     rel_for_fold = None
@@ -168,10 +168,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
             reuse_coverage, identity=identity,
             tests_scripts=tests_scripts,
             disclosures=prefilter_disclosures, map_path=map_path),
-        clock=clock, target_path=f, project_root=project_root,
-        tests_glob=glob, tests_scripts=tests_scripts,
-        binary_kind=binary_kind, identity=identity,
-        disclosures=prefilter_disclosures, map_path=map_path)
+        clock=clock)
 
     gate = gate_decide(
         mutants=mutants, header_hash=header_hash, scopes=scope_hashes,

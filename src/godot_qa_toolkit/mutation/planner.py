@@ -14,11 +14,10 @@ from __future__ import annotations
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
                         coverage_prefilter_summary)
-from .diffengine import (budget_on_retry, budget_truncation_flag, plan_diff,
-                         untouched_ranges)
+from .diffengine import budget_truncation_flag, untouched_ranges
 from .host_wait import face_key as _face_key
 from .identity import certificate_valid
-from .sitegate import (EquivalentAddressedError, decide as gate_decide,
+from .sitegate import (decide as gate_decide,
                        decide_forced as gate_decide_forced)
 from .reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
@@ -49,10 +48,7 @@ def scene_hash_for(project_root: str, path) -> str:
 
 
 def coverage_gate_callback(*, mapped_by_line=None, fold_fn=None,
-                           reuse_coverage, prefilter, clock=None,
-                           target_path, project_root, tests_glob,
-                           tests_scripts, binary_kind, identity,
-                           disclosures, map_path):
+                           reuse_coverage, prefilter, clock=None):
     """steer-8：覆盖段判定（映射层无映射行 + 覆盖投影）的**共用实现**——
     串行自规划与并发父层同一出处；负对照（去掉判定处即失效）只需删这一处。
 
@@ -373,7 +369,6 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
     disclosures["diff_skipped"] = sorted(plan.reused)
     disclosures["site_decisions"] = gate.triggers
     disclosures["executed"] = len(plan.executed)
-    disclosures["site_decisions"] = gate.triggers
     return (prior_entries, plan.reused, [], disclosures, plan.executed, [])
 
 
@@ -414,10 +409,7 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
         prefilter=lambda pool: apply_coverage_prefilter(
             pool, str(path), project_root, tests_glob, tests_scripts,
             binary_kind, identity, reuse_coverage, disclosures, map_path),
-        clock=clock, target_path=str(path), project_root=project_root,
-        tests_glob=tests_glob, tests_scripts=tests_scripts,
-        binary_kind=binary_kind, identity=identity,
-        disclosures=disclosures, map_path=map_path)
+        clock=clock)
 
     gate = gate_decide(
         mutants=mutants, header_hash=header_hash, scopes=scope_hashes,

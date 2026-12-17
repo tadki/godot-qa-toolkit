@@ -592,6 +592,17 @@ def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
         snap = (snaps or {}).get(None) or {}
         table: dict = {}
         identities: set = set()
+        # MEDIUM-1（R9）：存在性数据源取**全集**——test_to_files 只含命中
+        # 生产文件探针行的测试；跑过且绿的守护测试（如只读数据表/断言约定
+        # 的典型形态）没有归属文件也会缺席，被误判 guard_test_missing。
+        # test_verdicts 是地图契约要求守恒的全集（§SPEC-025），键（跳过
+        # gherkin://）并入身份集。红对仍以快照 red_pairs 为准（表内红条
+        # 目经 red_pairs 同源派生）。
+        for ident in (doc.get("test_verdicts") or {}):
+            if str(ident).startswith("gherkin://"):
+                continue
+            for key in _guard_variants(str(ident)):
+                identities.add(key)
         for ident in (arm.get("test_to_files") or {}):
             for key in _guard_variants(str(ident)):
                 identities.add(key)

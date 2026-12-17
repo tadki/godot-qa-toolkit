@@ -256,3 +256,83 @@ def tmp_path_simple() -> Path:
     (root / "x.gd").write_text(
         "func dup(a):\n\treturn a * 2\n\nfunc dup(a):\n\treturn a * 2\n")
     return root
+
+
+class TestSteer7DisclosureThroughGate:
+    """HIGH-2 回归钉：steer-7 披露必须**真正走到**——经 `sitegate.decide`
+    （selection_scripts=None、非全脸、带证书已杀位点）不抛 NameError、
+    判定不变、stderr 恰好一次；措辞照实（选面枚举不出来 → 保守重跑，
+    并给出沿用方法）。R8 首版漏了模块级标志与 sys import，披露路径
+    NameError（现有选面门用例都直接调 plan_diff，没经过这段）。"""
+
+    @staticmethod
+    def _gate_with_killed_prior():
+        from godot_qa_toolkit.mutation.sitegate import decide
+        from godot_qa_toolkit.mutation.ops import _collect_mutations
+        from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+        src = "func add(a, b):\n\treturn a + b\n"
+        _, _, tagged, scopes = build_manifest(
+            src, "x.gd", _collect_mutations(src, "x.gd"))
+        prior = {m.stable_id: {
+            "verdict": "killed", "reason": "r",
+            "scope_hash": scopes[m.scope_id],
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "original": m.original, "mutated": m.mutated,
+            "killed_by": [{"test_name": "t", "script_path":
+                           "res://tests/t.gd", "schema": "killer-cert/5",
+                           "killer_sha1": "k", "deps_sha1": "d"}]}
+            for m in tagged}
+        return decide(
+            mutants=tagged, header_hash="H", scopes=scopes,
+            old_manifest={"header_hash": "H", "scopes": scopes,
+                          "scene_hash": "s"},
+            entries=prior, equivalent=None, mutate_all=False,
+            addressed=False, cert_validator=lambda kb: True,
+            face_digest="f", selection_scripts=None, face_complete=False,
+            scene_hash="s", coverage=None, budget=None)
+
+    def test_disclosure_fires_once_without_error(self, capsys):
+        gate = self._gate_with_killed_prior()
+        assert all(t == "killer_not_selected"
+                   for t in gate.triggers.values()), gate.triggers
+        err = capsys.readouterr().err
+        assert "killer selection face not enumerable" in err, err
+        # 措辞照实：不复用是复用无法证明，不是「复用没坏」
+        assert "cannot prove killed tests are in this run's selection" \
+            in err, err
+        assert "reuse is NOT broken" not in err
+        # 同进程第二次判定不再刷（一次性）
+        self._gate_with_killed_prior()
+        assert capsys.readouterr().err.count(
+            "killer selection face not enumerable") == 0
+
+    def test_face_complete_bypasses_disclosure(self, capsys):
+        """全脸审计面（face_complete=True）不经该披露（击杀测试必在）。"""
+        from godot_qa_toolkit.mutation.sitegate import decide
+        from godot_qa_toolkit.mutation.ops import _collect_mutations
+        from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+        src = "func add(a, b):\n\treturn a + b\n"
+        _, _, tagged, scopes = build_manifest(
+            src, "x.gd", _collect_mutations(src, "x.gd"))
+        prior = {m.stable_id: {
+            "verdict": "killed", "reason": "r",
+            "scope_hash": scopes[m.scope_id],
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "original": m.original, "mutated": m.mutated,
+            "killed_by": [{"test_name": "t", "script_path":
+                           "res://tests/t.gd", "schema": "killer-cert/5",
+                           "killer_sha1": "k", "deps_sha1": "d"}]}
+            for m in tagged}
+        gate = decide(
+            mutants=tagged, header_hash="H", scopes=scopes,
+            old_manifest={"header_hash": "H", "scopes": scopes,
+                          "scene_hash": "s"},
+            entries=prior, equivalent=None, mutate_all=False,
+            addressed=False, cert_validator=lambda kb: True,
+            face_digest="f", selection_scripts=None, face_complete=True,
+            scene_hash="s", coverage=None, budget=None)
+        assert gate.triggers, gate.triggers
+        assert all(not t.startswith("killer_not_selected")
+                   for t in gate.triggers.values()), gate.triggers
+        assert "killer selection face not enumerable" \
+            not in capsys.readouterr().err

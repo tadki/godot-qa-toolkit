@@ -16,9 +16,15 @@
 
 from __future__ import annotations
 
+import sys
+
 from dataclasses import dataclass, field
 
 from .diffengine import budget_on_retry, plan_diff
+
+# HIGH-2（R9）：steer-7 披露的一次性标志——R8 首版漏了模块级定义与
+# sys import，披露路径必然 NameError（带证书已杀位点 + 显式目录面必触发）。
+_killer_conservative_warned = False
 
 
 class EquivalentAddressedError(ValueError):
@@ -101,10 +107,11 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
     for sid, trig in plan.triggers.items():
         gate.triggers[sid] = trig
 
-    # steer-7：选面枚举不出来（显式 --tests 目录等 GUT 收集语义不可静态
-    # 复制的面——selection_scripts=None 且非全脸）时，已杀位点一律
-    # killer_not_selected——有意的保守方向，但要点明原因，别让使用方
-    # 以为差分复用失效。
+    # steer-7（R9 措辞照实）：选面枚举不出来（显式 --tests 目录等 GUT
+    # 收集语义不可静态复制的面——selection_scripts=None 且非全脸）时，
+    # 击杀测试在不在本次选面里证明不了 → 已杀位点一律按
+    # killer_not_selected 保守重跑（不是复用失效，是复用无法证明）。
+    # 想让已杀位点沿用：不传 --tests，或传 .gd 文件 / 自动选面目录。
     if selection_scripts is None and not face_complete \
             and any(t == "killer_not_selected"
                     for t in gate.triggers.values()):
@@ -112,9 +119,12 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
         if not _killer_conservative_warned:
             _killer_conservative_warned = True
             print("mutation: killer selection face not enumerable "
-                  "(explicit --tests dir face) — previously-killed sites "
-                  "rerun conservatively as killer_not_selected "
-                  "(diff reuse is NOT broken)", file=sys.stderr)
+                  "(explicit --tests dir face) — cannot prove killed "
+                  "tests are in this run's selection, so previously-"
+                  "killed sites rerun conservatively as "
+                  "killer_not_selected; to let them be reused, omit "
+                  "--tests or pass a .gd file / auto-selection dir",
+                  file=sys.stderr)
 
     # ---- 5. 执行 / 预算截断 --------------------------------------------
     if budget is not None:

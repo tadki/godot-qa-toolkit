@@ -231,6 +231,41 @@ class TestGuardVerdictsEndToEnd:
         assert result.matches == {}
         assert result.ineffective[0]["why"] == "guard_test_missing"
 
+    def test_guard_green_without_attribution_files_effective(
+            self, tmp_path, monkeypatch):
+        """MEDIUM-1（R9）：跑过且绿的守护测试但没有归属生产文件
+        （test_to_files 缺席，只读数据表/断言约定的典型形态）——存在性
+        以判定表 `test_verdicts` 全集为准，条目仍生效（不得误判
+        guard_test_missing）。"""
+        root, green_id, red_id = self._map_project(tmp_path, monkeypatch)
+        # guard_green2 在 verdicts 里（跑过、绿）但不在 test_to_files
+        green2 = "res://tests/test_guard.gd::test_guard_green2"
+        mp = root / ".qa-cache" / "attribution-map.json"
+        doc = json.loads(mp.read_text(encoding="utf-8"))
+        doc["test_verdicts"][green2] = {"verdict": "green"}
+        mp.write_text(json.dumps(doc, ensure_ascii=False),
+                      encoding="utf-8")
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_guard.gd::test_guard_green2"])
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        tagged, result = _run(root)
+        assert result.matches and not result.ineffective, \
+            f"绿守护无归属文件不得误判缺失: {result.ineffective}"
+
+    def test_guard_absent_everywhere_is_missing(self, tmp_path,
+                                                monkeypatch):
+        """MEDIUM-1 反例：身份在 test_verdicts 与 test_to_files 两边都不
+        在 → 才判 guard_test_missing。"""
+        root, _g, _r = self._map_project(tmp_path, monkeypatch)
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_absent.gd::t_x"])
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        tagged, result = _run(root)
+        assert result.matches == {}
+        assert result.ineffective[0]["why"] == "guard_test_missing"
+
     def test_stale_map_is_unverified(self, tmp_path, monkeypatch):
         """图不新鲜（tests_face 失配）→ 判定面 None → guard_test_unverified。"""
         root, _g, _r = self._map_project(tmp_path, monkeypatch)

@@ -140,7 +140,7 @@ dry-run 预估都调用它，各自不再单独判。
 | header 变更 | `diffengine._classify_site` → `header_changed` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_header_change_runs_whole_file` |
 | 挂载场景变更 | `identity.scene_mount_hash` + `diffengine.plan_diff`（scene_hash 对比）→ `scene_changed` | `tests/unit/test_see1756_scene_identity.py::TestSceneChangedTrigger` |
 | scope 变更/新增 | `diffengine._classify_site` → `scope_changed` / `scope_new` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_scope_change_runs_whole_scope` |
-| 位点签名漂移 | `diffengine._classify_site`（全签名五元组）→ `signature_drift` | `tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift` |
+| 位点签名漂移（内容签名，不含绝对行号） | `diffengine._classify_site`（内容签名 column/kind/original/mutated + scope 哈希为唯一内容锚）→ `signature_drift`；行号位移（插行/删行）不触发，未改动函数照常复用（steer-9） | `tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift`、`tests/unit/test_hardener_see1420.py::TestStableIdCounterexamples` |
 | scope hash 漂移 | `diffengine._classify_site` → `scope_hash_drift` | `tests/unit/test_see1728_h_i_certs.py::TestHFunctionLevelHash`（语义面） |
 | killed 证书失效 | `identity.certificate_valid`（`diffengine._cert_check`）→ `killer_changed` / `cert_missing` | `tests/unit/test_see1550_identity.py::TestKillCertificate::test_cert_dep_change_only_invalidates` |
 | 击杀测试不在位点测试组 | `diffengine._killer_selected`（位点组解析单源 `planner.line_site_faces` / `selection_scripts_for_gate`）→ `killer_not_selected` | `tests/unit/test_see1756_resume_key.py::TestPerSiteSelectionGate::test_killer_in_union_but_not_in_site_group_reruns` |

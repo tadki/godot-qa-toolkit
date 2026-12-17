@@ -13,6 +13,7 @@ front and a full command reference at the end.
 | mutation parallelism | Sharding, effective `jobs`, opt-in acceleration | [mutation-parallelism.md](mutation-parallelism.md) |
 | mutation output | `summary` keys and conditional disclosure keys | [mutation-output.md](mutation-output.md) |
 | mutation failures | Abort shapes, named failures, write boundaries | [mutation-failures.md](mutation-failures.md) |
+| mutation equivalence | Equivalent mutants: built-in rules, the project ledger `.gqt-equivalents.json`, the `GQT_MUTATION_EQUIVALENCE` switch | [mutation-equivalence.md](mutation-equivalence.md) |
 | `measure` chain | Overview, `measure suite`, `measure scope` | [measure.md](measure.md) |
 | `measure run` | Dual-arm coverage measurement | [measure-run.md](measure-run.md) |
 | measure failures | Named failures and boundaries of the measurement chain | [measure-run-failures.md](measure-run-failures.md) |

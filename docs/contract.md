@@ -34,6 +34,7 @@ gqt
 | `gqt mutation` 的选面与判定基线 | [mutation-selection.md](contracts/mutation-selection.md) | 行级真值选面、卡尺寻址、prepare 续新、判定基线 |
 | `gqt mutation` 的执行机制 | [mutation-execution.md](contracts/mutation-execution.md) | W 通道、磁盘影子槽、缓存身份、warm 池、prefilter、差分与 resume v2 |
 | `gqt mutation` 的输出与披露 | [mutation-disclosures.md](contracts/mutation-disclosures.md) | 披露治理、测量仪表、进度面、中止契约、正常输出与 validity |
+| `gqt mutation` 的等价账本 | [mutation-equivalence.md](contracts/mutation-equivalence.md) | 系统条目、项目账本 `.gqt-equivalents.json` 的字段与生效规则、守护判定、`site_decisions` 取值、寻址与具名失败 |
 | `gqt measure complexity` / `arch` / `parity` / `registry-diff` | [measure-static.md](contracts/measure-static.md) | 静态检查、CC parity、registry 快照与差分 |
 | `gqt measure coverage` | [measure-coverage.md](contracts/measure-coverage.md) | 行级映射投影、evidence bundle、遗留 sink 清理 |
 | `gqt measure suite` / `run` / `diagnose` | [measure-run.md](contracts/measure-run.md) | 套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
@@ -48,7 +49,7 @@ gqt
 | §1–§3、§5–§7 | `contracts/envelope.md` |
 | §4.2（complexity、arch）、§9 | `contracts/measure-static.md` |
 | §4.2a–§4.2c、§12 | `contracts/gherkin.md` |
-| §4.3 | `contracts/mutation.md` 及 `mutation-selection.md`、`mutation-execution.md`、`mutation-disclosures.md` |
+| §4.3 | `contracts/mutation.md` 及 `mutation-selection.md`、`mutation-execution.md`、`mutation-disclosures.md`、`mutation-equivalence.md` |
 | §4.4、§10 | `contracts/measure-coverage.md` |
 | §4.5、§4.6 | `contracts/gut-and-doctor.md` |
 | §8 | 本页「deferred 登记」 |

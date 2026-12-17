@@ -69,6 +69,7 @@
 | [`mutation-selection.md`](contracts/mutation-selection.md) | `mutation` 选面与判定基线：行级真值选面、卡尺寻址、prepare 续新 |
 | [`mutation-execution.md`](contracts/mutation-execution.md) | `mutation` 执行机制：W 通道、磁盘影子槽、缓存身份、warm 池、prefilter、差分与续跑 |
 | [`mutation-disclosures.md`](contracts/mutation-disclosures.md) | `mutation` 输出与披露：披露治理、测量仪表、进度面、中止契约、validity |
+| [`mutation-equivalence.md`](contracts/mutation-equivalence.md) | `mutation` 等价账本：系统条目、项目账本 `.gqt-equivalents.json` 的字段与生效规则、守护判定、`site_decisions` 取值、寻址与具名失败 |
 | [`measure-static.md`](contracts/measure-static.md) | `measure` complexity / arch / parity / registry-diff |
 | [`measure-coverage.md`](contracts/measure-coverage.md) | `measure` coverage：行级映射投影、evidence bundle、遗留 sink 清理 |
 | [`measure-run.md`](contracts/measure-run.md) | `measure` suite / run / diagnose：套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
@@ -100,6 +101,8 @@
 | [ADR-0018](adr/0018-ci-godot-cache-stores-the-unpacked-executable.md) | CI 缓存的 Godot 是解压后的单个可执行文件 |
 | [ADR-0019](adr/0019-hangs-count-as-kills.md) | 卡住两次即击杀，卡住登记冷热共用（取代 ADR-0003 的 D5 口径） |
 | [ADR-0020](adr/0020-errors-are-not-kills.md) | 报错不算击杀，划清 gqt 与测试的边界 |
+| [ADR-0021](adr/0021-differential-reuse-convergence-and-equivalence-ledger.md) | 差分复用收敛与等价账本：跳过判断单源化，身份只放影响杀活可信度的因素（收紧 ADR-0003 的 D4 并退役其 D5，修订 ADR-0019 的沿用条件） |
+| [ADR-0022](adr/0022-site-identity-content-signature-and-scope-hash.md) | 位点身份只用内容签名与 scope 哈希，不用绝对行号（修订 ADR-0004 的 D3） |
 
 ### 3.5 操作指南
 
@@ -116,6 +119,7 @@
 | [`runbook/mutation-parallelism.md`](runbook/mutation-parallelism.md) | 分片矩阵、生效并发、opt-in 加速开关 |
 | [`runbook/mutation-output.md`](runbook/mutation-output.md) | `summary` 与条件披露键 |
 | [`runbook/mutation-failures.md`](runbook/mutation-failures.md) | 中止形态、具名失败、写入边界 |
+| [`runbook/mutation-equivalence.md`](runbook/mutation-equivalence.md) | 等价账本：系统条目、项目条目的登记与失效、总开关、相关输出键 |
 | [`runbook/measure.md`](runbook/measure.md) | measure 总览、`suite`、`scope` |
 | [`runbook/measure-run.md`](runbook/measure-run.md) | `measure run` 的流程与输出 |
 | [`runbook/measure-run-failures.md`](runbook/measure-run-failures.md) | 测量链的失败语义、边界、进度行 |

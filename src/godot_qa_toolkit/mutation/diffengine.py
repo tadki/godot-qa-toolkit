@@ -16,7 +16,8 @@ SEE-1756 A5：连续超时计数（streak / 超时钉死档 / 毒窗口）已并
 
 id 语义（D3）：id 仅寻址提示。复用前必须过两道校验，任一失败 = 告警 +
 拒绝复用 + 降级重跑，绝不静默按 id 取条目：
-1. 全签名五元组 (line, column, kind, original, mutated) 与当前 mutant 一致；
+1. 内容签名 (column, kind, original, mutated) 与当前 mutant 一致——
+   不含绝对行号（FULL_SIGNATURE_KEYS 同源），行号只用于展示；
 2. 条目 scope_hash 与当前 scope hash 一致（防"同签名异语义"的域内漂移）。
 """
 
@@ -312,7 +313,8 @@ def untouched_ranges(untouched: list) -> list[list[int]]:
 def make_entry(m, record: dict, verdict: str,
                scopes: dict, now: float,
                face_digest: "str | None" = None) -> dict:
-    """v2 per-mutant 条目（全签名五元组 + scope 锚 + killed 证书 + 测试面
+    """v2 per-mutant 条目（内容签名四项 column/kind/original/mutated，
+    行号只用于展示 + scope 锚 + killed 证书 + 测试面
     摘要）。SEE-1756 A5：streak 字段退役——卡住计数唯一活在卡住登记表；
     A3：face_digest 是无证书沿用（不终止击杀 / suspect）的逐位点比较键。"""
     entry = {

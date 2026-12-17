@@ -22,7 +22,6 @@ from dataclasses import dataclass, field
 
 from .diffengine import budget_on_retry, plan_diff
 from .equivalent import equivalent_label
-from .equivalent import equivalent_label
 
 # HIGH-2（R9）：steer-7 披露的一次性标志——R8 首版漏了模块级定义与
 # sys import，披露路径必然 NameError（带证书已杀位点 + 显式目录面必触发）。

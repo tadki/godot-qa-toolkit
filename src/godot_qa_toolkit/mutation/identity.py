@@ -434,12 +434,18 @@ def _recv_expr_before(text: str, dot_pos: int) -> str:
             if ch == "-" and i > 0 and text[i - 1] not in ("\t", " ", "_",
                                                            "w", "e"):
                 # 粗判：减号前后都是标识符字符时是二元运算
-                if i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_") \
-                        and i + 1 < len(text) and (text[i + 1].isalnum()
-                                                   or text[i + 1] in "_"):
+                if _minus_boundaries_binary(text, i):
                     break
         i -= 1
     return text[i + 1:dot_pos].strip()
+
+
+def _minus_boundaries_binary(text: str, i: int) -> bool:
+    """减号两侧是否都是标识符字符（_recv_expr_before 机械抽取，
+    判定条件逐字符不变）。"""
+    return (i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_")
+            and i + 1 < len(text) and (text[i + 1].isalnum()
+                                       or text[i + 1] in "_"))
 
 
 def _first_arg(text: str, open_paren: int) -> str:

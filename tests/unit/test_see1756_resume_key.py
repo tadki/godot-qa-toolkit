@@ -225,7 +225,6 @@ class TestPerSiteGranularity:
 
     def _plan(self, site_faces=None, site_selections=None):
         mutants = self._tagged()
-        add = _mutants()[0]
         prior = {}
         for m in mutants:
             prior[m.stable_id] = _prior(

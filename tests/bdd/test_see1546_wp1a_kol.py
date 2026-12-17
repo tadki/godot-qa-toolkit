@@ -32,7 +32,7 @@ from tests.support.kol_snapshot import (
     SEVEN_PARITY_MATCH,
     SEVEN_TOTAL_FUNCTIONS,
     SEVEN_VAR_DEF_FILES,
-    kol_snapshot,
+    kol_snapshot,  # noqa: F401 — pytest fixture 注册缝（模块导入即注册）
 )
 
 from ._support import fail_step as _fail

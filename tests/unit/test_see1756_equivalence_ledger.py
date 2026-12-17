@@ -13,7 +13,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import equivalent as EQ
 from godot_qa_toolkit.mutation.equivalent import query_file
 from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest

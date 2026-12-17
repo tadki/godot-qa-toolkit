@@ -8,13 +8,11 @@
 - 中止时本轮已乐观落库的位点判定全部撤除（resume 库不落任何本轮判定）。
 """
 
-import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import reporting
 from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.reporting import (
     BaselineRedUnskipped,
@@ -111,7 +109,6 @@ class TestAbortPurgesThisRunsEntries:
     def test_discard_removes_only_this_runs_entries(self, tmp_path):
         proj, store = self._store(tmp_path)
         assert (proj / "calc.gd").is_file()
-        m = _mutant()
         assert store.record_entry({"id": "old#1", "verdict": "killed",
                                    "schema": SCHEMA_V2,
                                    "file_key": store.key})

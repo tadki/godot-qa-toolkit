@@ -30,7 +30,7 @@ from godot_qa_toolkit.mutation.diffengine import (
     plan_diff,
     untouched_ranges,
 )
-from godot_qa_toolkit.mutation.ops import Mutant, _collect_mutations
+from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.resume2 import SCHEMA_V2, ResumeStoreV2
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 

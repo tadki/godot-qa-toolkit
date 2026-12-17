@@ -1,6 +1,6 @@
 # ADR-0004：稳定 id 与 scope 粒度
 
-- **状态**：Superseded by ADR-0022（仅 D3 里全签名含绝对行号这一点：身份校验改为内容签名 column、kind、original、mutated 加 scope hash，行号位移不触发；D1、D2 与「绝不静默按 id 取条目」仍有效）
+- **状态**：Superseded by ADR-0022（部分取代，范围见该篇）
 - **日期**：2026-10-16（落地首日；定案日期未核实）；2026-12-11 补录
 - **关联**：SEE-1420（定案 D1、D2、D3；落地提交 `fafa08a`、`bba4100`）
 

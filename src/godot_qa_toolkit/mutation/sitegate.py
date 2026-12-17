@@ -62,37 +62,11 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
     population = list(mutants)
 
     # ---- 2. 等价（账本判定，本函数只按序施加） --------------------------
-    if equivalent:
-        equivalent = {sid: info for sid, info in equivalent.items()
-                      if any(m.stable_id == sid for m in mutants)}
-    remaining = []
-    for m in population:
-        sid = m.stable_id
-        info = equivalent.get(sid)
-        if info is not None:
-            entry_id = info.get("entry") or info.get("id") or "?"
-            gate.triggers[sid] = (f"equivalent({info.get('source', 'system')}"
-                                  f":{entry_id})")
-            continue
-        remaining.append(m)
+    equivalent = _gate_equivalent_filter(equivalent, mutants)
+    remaining = _apply_equivalent_triggers(gate, equivalent, population)
 
     # ---- 3. 无测试覆盖（coverlink 判定） -------------------------------
-    diff_population = remaining
-    if coverage is not None and remaining:
-        uncovered_map, covered = coverage(remaining)
-        covered_ids = {m.stable_id for m in covered}
-        for m in remaining:
-            if m.stable_id in covered_ids:
-                continue
-            gate.triggers[m.stable_id] = uncovered_map.get(
-                m.stable_id, "uncovered:not_covered")
-        uncovered_ids = {m.stable_id for m in remaining
-                         if m.stable_id not in covered_ids}
-        gate.uncovered = [m for m in remaining
-                          if m.stable_id in uncovered_ids]
-        gate.uncovered_reasons = {sid: gate.triggers[sid]
-                                  for sid in uncovered_ids}
-        diff_population = covered
+    diff_population = _apply_coverage_gate(gate, coverage, remaining)
 
     # ---- 4. 上次结论可沿用（差分复用） ---------------------------------
     plan = plan_diff(header_hash, scopes, old_manifest, diff_population,
@@ -112,6 +86,78 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
     # 击杀测试在不在本次选面里证明不了 → 已杀位点一律按
     # killer_not_selected 保守重跑（不是复用失效，是复用无法证明）。
     # 想让已杀位点沿用：不传 --tests，或传 .gd 文件 / 自动选面目录。
+    _warn_killer_selection(gate, selection_scripts, face_complete)
+
+    # ---- 5. 执行 / 预算截断 --------------------------------------------
+    executed, untouched, truncated = _apply_budget_gate(
+        plan, budget, budget_fn)
+    gate.budget_truncated = truncated
+    # R3：重跑位点保留其判定触发器（face_changed / killer_not_selected /
+    # retry:* / new_site…——它们蕴含执行）；"executed" 只标没有更具体
+    # 判定触发的位点（首次位点在无差分分支已有 new_site 等触发）。
+    for m in executed:
+        gate.triggers.setdefault(m.stable_id, "executed")
+    for m in untouched:
+        gate.triggers[m.stable_id] = "budget_untouched"
+    gate.executed = executed
+    gate.untouched = untouched
+    return gate
+
+
+def _gate_equivalent_filter(equivalent: dict, mutants: list) -> dict:
+    """等价账本过滤（decide 机械抽取）：只保留本次 mutants 里存在的
+    位点条目。"""
+    if equivalent:
+        return {sid: info for sid, info in equivalent.items()
+                if any(m.stable_id == sid for m in mutants)}
+    return {}
+
+
+def _apply_equivalent_triggers(gate: GateOutcome, equivalent: dict,
+                               population: list) -> list:
+    """等价触发器施加（decide 机械抽取，触发器词表不变）：命中账本的
+    位点具名单列且不进执行面；返回剩余位点。"""
+    remaining = []
+    for m in population:
+        sid = m.stable_id
+        info = equivalent.get(sid)
+        if info is not None:
+            entry_id = info.get("entry") or info.get("id") or "?"
+            gate.triggers[sid] = (f"equivalent({info.get('source', 'system')}"
+                                  f":{entry_id})")
+            continue
+        remaining.append(m)
+    return remaining
+
+
+def _apply_coverage_gate(gate: GateOutcome, coverage, remaining: list) -> list:
+    """覆盖段判定（decide 机械抽取，判定序不变）：映射/投影判出的
+    uncovered 位点具名并出执行面；返回进入差分复用的位点集
+    （coverage=None 或无剩余 → 原样返回）。"""
+    diff_population = remaining
+    if coverage is not None and remaining:
+        uncovered_map, covered = coverage(remaining)
+        covered_ids = {m.stable_id for m in covered}
+        for m in remaining:
+            if m.stable_id in covered_ids:
+                continue
+            gate.triggers[m.stable_id] = uncovered_map.get(
+                m.stable_id, "uncovered:not_covered")
+        uncovered_ids = {m.stable_id for m in remaining
+                         if m.stable_id not in covered_ids}
+        gate.uncovered = [m for m in remaining
+                          if m.stable_id in uncovered_ids]
+        gate.uncovered_reasons = {sid: gate.triggers[sid]
+                                  for sid in uncovered_ids}
+        diff_population = covered
+    return diff_population
+
+
+def _warn_killer_selection(gate: GateOutcome, selection_scripts,
+                           face_complete: bool) -> None:
+    """killer_not_selected 保守重跑的一次性 stderr 披露（decide 机械
+    抽取，触发条件与措辞不变）：选面枚举不出来且账本里有已杀位点时
+    具名说明沿用不可证明与沿用方法。"""
     if selection_scripts is None and not face_complete \
             and any(t == "killer_not_selected"
                     for t in gate.triggers.values()):
@@ -126,23 +172,15 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
                   "--tests or pass a .gd file / auto-selection dir",
                   file=sys.stderr)
 
-    # ---- 5. 执行 / 预算截断 --------------------------------------------
+
+def _apply_budget_gate(plan, budget, budget_fn) -> "tuple[list, list, bool]":
+    """执行 / 预算截断（decide 机械抽取，截断语义不变）：返回
+    (executed, untouched, 是否截断)。"""
     if budget is not None:
         apply_budget = budget_fn if budget_fn is not None else budget_on_retry
         executed, untouched = apply_budget(plan.executed, budget)
-        gate.budget_truncated = len(plan.executed) > len(executed)
-    else:
-        executed, untouched = list(plan.executed), []
-    # R3：重跑位点保留其判定触发器（face_changed / killer_not_selected /
-    # retry:* / new_site…——它们蕴含执行）；"executed" 只标没有更具体
-    # 判定触发的位点（首次位点在无差分分支已有 new_site 等触发）。
-    for m in executed:
-        gate.triggers.setdefault(m.stable_id, "executed")
-    for m in untouched:
-        gate.triggers[m.stable_id] = "budget_untouched"
-    gate.executed = executed
-    gate.untouched = untouched
-    return gate
+        return executed, untouched, len(plan.executed) > len(executed)
+    return list(plan.executed), [], False
 
 
 def decide_forced(mutants, equivalent) -> "tuple[list, dict]":

@@ -18,7 +18,6 @@ from pathlib import Path
 from .stagetiming import StageClock
 from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
-from .diffengine import budget_truncation_flag, plan_diff
 from .planner import (reuse_disclosure_from_plan, scene_hash_for,
                       selection_scripts_for_gate, store_face_digest)
 from .equivalent import EquivalenceLedgerError
@@ -445,14 +444,7 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
         # 串行收尾再实测一轮 baseline。
         if uncovered_mutants and not reuse:
             reasons = getattr(gate, "uncovered_reasons", {}) or {}
-            texts = {
-                "uncovered:no_mapped_tests":
-                    "line {line} has no mapped tests (line-level selection; "
-                    "site not executed)",
-                "uncovered:not_covered":
-                    "line {line} not covered by tests (reused coverage "
-                    "prefilter; site never executed)",
-            }
+
             def _reason_text(m):
                 why = reasons.get(m.stable_id, "uncovered:not_covered")
                 line = getattr(m, "line", -1)

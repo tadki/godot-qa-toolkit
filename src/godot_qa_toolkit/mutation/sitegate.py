@@ -21,6 +21,8 @@ import sys
 from dataclasses import dataclass, field
 
 from .diffengine import budget_on_retry, plan_diff
+from .equivalent import equivalent_label
+from .equivalent import equivalent_label
 
 # HIGH-2（R9）：steer-7 披露的一次性标志——R8 首版漏了模块级定义与
 # sys import，披露路径必然 NameError（带证书已杀位点 + 显式目录面必触发）。
@@ -122,9 +124,7 @@ def _apply_equivalent_triggers(gate: GateOutcome, equivalent: dict,
         sid = m.stable_id
         info = equivalent.get(sid)
         if info is not None:
-            entry_id = info.get("entry") or info.get("id") or "?"
-            gate.triggers[sid] = (f"equivalent({info.get('source', 'system')}"
-                                  f":{entry_id})")
+            gate.triggers[sid] = f"equivalent({equivalent_label(info)})"
             continue
         remaining.append(m)
     return remaining
@@ -190,7 +190,7 @@ def decide_forced(mutants, equivalent) -> "tuple[list, dict]":
         info = equivalent[hit[0].stable_id]
         raise EquivalentAddressedError(
             f"--mutation targets an equivalent site "
-            f"({info['source']}:{info['entry']} at line "
+            f"({equivalent_label(info)} at line "
             f"{getattr(hit[0], 'line', '?')}): the site is pruned by the "
             "equivalence ledger — rerun with GQT_MUTATION_EQUIVALENCE=0 "
             "to force execution")

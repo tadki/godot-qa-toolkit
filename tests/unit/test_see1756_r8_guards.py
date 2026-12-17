@@ -45,7 +45,7 @@ class TestSteer1LinesNoManifestThroughGate:
         tagged, scopes = _mutants()
         target = tagged[0]
         eq = {target.stable_id: {"source": "system",
-                                 "entry": "EQ_PROBE"}}
+                                 "id": "EQ_PROBE"}}
         store = P.ResumeStoreV2("/p", "x.gd", None, binary_kind="linux",
                                 identity={"k": "v"}, scene_hash="s")
         entries, reused, _untouched, disclosures, executed, _x = \
@@ -124,7 +124,7 @@ class TestSteer5DryRunMutationEquivalentNamed:
         错误（EquivalentAddressedError），不得给出绿结论。"""
         tagged, scopes = _mutants()
         target = tagged[0]
-        eq = {target.stable_id: {"source": "system", "entry": "EQ_PROBE"}}
+        eq = {target.stable_id: {"source": "system", "id": "EQ_PROBE"}}
         with pytest.raises(EquivalentAddressedError) as ei:
             P.dry_run_estimate(
                 "x.gd", tagged, 50, True, len(tagged), "/p", None, None,
@@ -336,3 +336,90 @@ class TestSteer7DisclosureThroughGate:
                    for t in gate.triggers.values()), gate.triggers
         assert "killer selection face not enumerable" \
             not in capsys.readouterr().err
+
+
+class TestR10AddressingFormInsensitive:
+    def test_mutation_id_abs_rel_same_outcome(self, tmp_path):
+        """R10 第 2 项：`--mutation` 的 id 文件标签段在绝对/相对两种形态
+        下寻址同一位点、结局一致（同命令两跑不再分叉）。匹配层归一，
+        产物侧 stable id 形态不变。"""
+        from godot_qa_toolkit.mutation.ops import _collect_mutations
+        from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+        from godot_qa_toolkit.mutation.planner import selection_preview
+        src = "func add(a, b):\n\treturn a + b\n"
+        d = tmp_path / "pkg"
+        d.mkdir()
+        f = d / "calc.gd"
+        f.write_text(src)
+        root = str(tmp_path)
+        _, _, tagged_abs, _ = build_manifest(
+            src, str(f), _collect_mutations(src, str(f)))
+        sid_abs = tagged_abs[0].stable_id
+        sid_rel = sid_abs.replace(root + "/", "")
+        got, _ = selection_preview(tagged_abs, [sid_rel], None,
+                                   project_root=root)
+        assert [m.stable_id for m in got] == [sid_abs]
+        rel_file = sid_rel.rsplit("#", 2)[0]
+        _, _, tagged_rel, _ = build_manifest(
+            src, rel_file, _collect_mutations(src, rel_file))
+        got2, _ = selection_preview(tagged_rel, [sid_abs], None,
+                                    project_root=root)
+        assert [m.stable_id for m in got2] == [sid_rel]
+
+    def test_stale_id_still_named(self, tmp_path):
+        """真正 stale 的 id（两边归一都对不上）保持原具名失败文本。"""
+        from godot_qa_toolkit.mutation.ops import _collect_mutations
+        from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+        from godot_qa_toolkit.mutation.planner import selection_preview
+        src = "func add(a, b):\n\treturn a + b\n"
+        _, _, tagged, _ = build_manifest(
+            src, "x.gd", _collect_mutations(src, "x.gd"))
+        with pytest.raises(ValueError) as ei:
+            selection_preview(tagged, ["nope#func:x#1"], None,
+                              project_root=str(tmp_path))
+        assert "stale id" in str(ei.value)
+
+    def test_system_record_forced_named_without_keyerror(self):
+        """HIGH-1（R10）：系统条目匹配记录只有 id——`--mutation` 指向
+        系统等价位点经真实取号入口具名失败，不 KeyError。"""
+        from godot_qa_toolkit.mutation.sitegate import decide_forced
+        from godot_qa_toolkit.mutation.ops import _collect_mutations
+        from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+        from godot_qa_toolkit.mutation import equivalent as EQ
+        src = "func calc(a, b):\n\treturn 5 + 0\n"
+        _, _, tagged, scopes = build_manifest(
+            src, "x.gd", _collect_mutations(src, "x.gd"))
+        result = EQ.query_file("/p", src, tagged, scopes=scopes)
+        assert result.matches, "系统规则应命中 5 + 0 位点"
+        sid = next(sid for sid, info in result.matches.items()
+                   if info.get("source") == "system")
+        target = next(m for m in tagged if m.stable_id == sid)
+        with pytest.raises(EquivalentAddressedError) as ei:
+            decide_forced([target], {sid: result.matches[sid]})
+        msg = str(ei.value)
+        assert "GQT_MUTATION_EQUIVALENCE=0" in msg
+        assert "KeyError" not in msg
+
+    def test_same_command_twice_same_outcome(self):
+        """HIGH-1（R10）续：同一命令（同 id、同状态）连跑两次结局一致
+        ——都具名失败（QA 第 5 轮 run1 崩溃/run2 no-match 的分叉消除）。"""
+        from godot_qa_toolkit.mutation.sitegate import decide_forced
+        from godot_qa_toolkit.mutation.ops import _collect_mutations
+        from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+        from godot_qa_toolkit.mutation import equivalent as EQ
+        src = "func calc(a, b):\n\treturn 5 + 0\n"
+        _, _, tagged, scopes = build_manifest(
+            src, "x.gd", _collect_mutations(src, "x.gd"))
+        result = EQ.query_file("/p", src, tagged, scopes=scopes)
+        sid = next(sid for sid, info in result.matches.items()
+                   if info.get("source") == "system")
+        target = next(m for m in tagged if m.stable_id == sid)
+        outs = []
+        for _ in range(2):
+            try:
+                decide_forced([target], {sid: result.matches[sid]})
+                outs.append("no-raise")
+            except EquivalentAddressedError as e:
+                outs.append(("named", str(e)))
+        assert outs[0] == outs[1]
+        assert isinstance(outs[0], tuple)

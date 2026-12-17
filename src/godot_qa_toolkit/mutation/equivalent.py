@@ -148,9 +148,11 @@ _SYSTEM_GUARD_NODEIDS = {
     "EQ_AOR_FORMAT_PERCENT":
         "tests/unit/test_see1756_system_entries.py::"
         "TestLegacyRules::test_string_concat_and_format_pruned",
-    "EQ_ROR_NULL_ORDER":
-        "tests/unit/test_see1756_system_entries.py::"
-        "TestLegacyRules::test_armswap_symmetric_pruned",
+    "EQ_ROR_NULL_ORDER": (
+        "tests/unit/test_see1717_operator_and_lane.py::"
+        "test_null_equality_ordered_variants_filtered",
+        "tests/unit/test_see1717_operator_and_lane.py::"
+        "test_null_inequality_ordered_variants_filtered"),
     "EQ_ROR_STRINGNAME_ORDER":
         "tests/unit/test_see1756_system_entries.py::"
         "TestStringNameOrderB8::test_literal_member_param_elem_only_ordered_pruned",
@@ -172,10 +174,14 @@ _SYSTEM_GUARD_NODEIDS = {
 }
 assert set(_SYSTEM_GUARD_NODEIDS) == {d["id"] for d in _SYSTEM_ENTRY_DEFS}
 
+
+def _guard_tuple(nodeids) -> tuple:
+    return ((nodeids,) if isinstance(nodeids, str) else tuple(nodeids))
+
+
 SYSTEM_ENTRIES: tuple[SystemEntry, ...] = tuple(
-    SystemEntry(**defn, guard_tests=(
-        _SYSTEM_GUARD_NODEIDS[defn["id"]],
-    )) for defn in _SYSTEM_ENTRY_DEFS)
+    SystemEntry(**defn, guard_tests=_guard_tuple(_SYSTEM_GUARD_NODEIDS[defn["id"]]))
+    for defn in _SYSTEM_ENTRY_DEFS)
 _SYSTEM_BY_ID = {e.id: e for e in SYSTEM_ENTRIES}
 
 
@@ -774,7 +780,7 @@ def query_file(project_root: str, src: str, mutants: list,
                   f"{entry.get('date', '')}"
             sid, reason, site = _project_effectiveness(
                 entry, project_root, mutants, scope_map, table)
-            row = {"entry": eid, "source": "project",
+            row = {"entry": eid, "id": eid, "source": "project",
                    "category": entry["category"], "reason": entry["reason"],
                    "premise": entry["premise"],
                    "guard_tests": entry["guard_tests"],
@@ -792,6 +798,17 @@ def query_file(project_root: str, src: str, mutants: list,
                                    "mutated": site.mutated}
             result.registered.append({**row, "stable_id": sid})
     return result
+
+
+def equivalent_label(info: dict) -> str:
+    """HIGH-1（R10）唯一取号入口：等价匹配记录 → 展示名。
+
+    query_file 的匹配记录形态统一：系统条目带 `id`，项目条目带
+    `entry` 与 `id`（同值）——消费方（sitegate 的 decide /
+    decide_forced、dry-run 与实跑的强制寻址路径）一律经本函数取号，
+    不得各自按键取值。"""
+    return (f"{info.get('source', 'system')}:"
+            f"{info.get('entry') or info.get('id') or '?'}")
 
 
 def _match_system_entries(on: bool, mutants: list, sites: dict,

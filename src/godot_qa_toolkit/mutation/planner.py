@@ -285,17 +285,46 @@ def plan_execution(path, project_root, mutants, header_hash, scope_hashes,
                         mapped_lines=mapped_lines)
 
 
-def selection_preview(mutants, select_ids, select_lines):
+def _norm_sid(sid: str, project_root: str) -> str:
+    """R10 第 2 项：把 stable id 的文件标签段归一为项目内相对路径。
+
+    文件标签随规划路径在原始参数形（单文件）与锚定绝对形（编排）之间
+    漂移——QA 第 5 轮「同一命令两跑结局不同」的根因。归一只发生在寻址
+    匹配层（本函数），不改产物侧 stable id 形态（零报告钉迁移）。"""
+    from ..source_io import anchor_to_project_root
+    from ..timing import project_relative
+    parts = sid.rsplit("#", 2)
+    if len(parts) != 3:
+        return sid
+    file_part, scope_id, n = parts
+    norm = project_relative(project_root,
+                            anchor_to_project_root(file_part, project_root))
+    return f"{norm}#{scope_id}#{n}"
+
+
+def selection_preview(mutants, select_ids, select_lines, project_root=None):
     """SEE-1623 M5：卡尺选择的纯判定面（真实执行与 dry-run 预览共用）。
 
     与 _plan_selection 同一谓词与同一错误文本（单一失败出处）：返回
     (executed_list, disclosures)；零命中/stale id 抛同文 ValueError。
+    R10：project_root 给出时，精确未命中先按文件标签归一再匹配——
+    同一位点的绝对/相对两种 id 形态寻址到同一结局（同命令两跑不再分叉）。
     """
     disclosures: dict = {}
     if select_ids is not None:
         wanted = set(select_ids)
         executed_list = [m for m in mutants if m.stable_id in wanted]
         missing = wanted - {m.stable_id for m in executed_list}
+        if missing and project_root is not None:
+            by_norm = {}
+            for m in mutants:
+                by_norm.setdefault(_norm_sid(m.stable_id, project_root), m)
+            remapped = [by_norm[_norm_sid(sid, project_root)]
+                        for sid in sorted(missing)
+                        if _norm_sid(sid, project_root) in by_norm]
+            if remapped and len(remapped) == len(missing):
+                executed_list = executed_list + remapped
+                missing = set()
         if missing:
             raise ValueError(
                 "selection matched no mutation sites (stale id after source "
@@ -337,7 +366,8 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
     `--mutate-all` 保留强制全量出口（零复用）。SEE-1756 A2/A3：复用门
     同串行（证书选面门 + 测试面摘要比较）。"""
     executed_list, sel_disc = selection_preview(mutants, select_ids,
-                                                select_lines)
+                                                select_lines,
+                                                project_root=project_root)
     disclosures.update(sel_disc)
     prior_entries = store2.load_entries()  # streak 连续性（仅读）
     disclosures["executed"] = len(executed_list)

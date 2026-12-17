@@ -579,7 +579,8 @@ def _dry_run_lines_disclosure(select_lines, mutants) -> "dict | None":
     }
 
 
-def _dry_run_selected_sites(path, mutants, select_ids, select_lines) -> tuple:
+def _dry_run_selected_sites(path, mutants, select_ids, select_lines,
+                            project_root=None) -> tuple:
     """SEE-1623 M5：dry-run 预览与真实执行同构（自 _core_dry_run 原样搬移）
     ——显式寻址（--mutation/--lines）先于估算应用（此前计数用全量位点，
     预览失真且掩盖数值校验）；全无位点抛与真实运行同文的显式错误（不再
@@ -593,7 +594,8 @@ def _dry_run_selected_sites(path, mutants, select_ids, select_lines) -> tuple:
     from .reporting import _setup_error_result
     try:
         selected, _sel_disc = selection_preview(mutants, select_ids,
-                                                select_lines)
+                                                select_lines,
+                                                project_root=project_root)
     except ValueError as e:
         return _setup_error_result(str(path), e), mutants, None
     return None, selected, len(selected)
@@ -619,7 +621,7 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     if t0 is None:
         t0 = time.monotonic()
     _sel_err, mutants, _sel_total = _dry_run_selected_sites(
-        path, mutants, select_ids, select_lines)
+        path, mutants, select_ids, select_lines, project_root=project_root)
     if _sel_err is not None:
         return _sel_err
     if _sel_total is not None:

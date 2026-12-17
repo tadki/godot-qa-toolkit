@@ -15,11 +15,26 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
+from godot_qa_toolkit.mutation import equivalent as EQ
 from godot_qa_toolkit.mutation.sitegate import (
     EquivalentAddressedError,
     decide,
     decide_forced,
 )
+
+
+def _real_system_record():
+    """真实 query_file 产物：在含系统规则位点的源上询问一次，取其匹配
+    记录（形态与产物一致：source + id，无 entry）。"""
+    from godot_qa_toolkit.mutation.ops import _collect_mutations
+    from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+    src = "func calc(a, b):\n\treturn 5 + 0\n"
+    _, _, tagged, scopes = build_manifest(
+        src, "x.gd", _collect_mutations(src, "x.gd"))
+    result = EQ.query_file("/p", src, tagged, scopes=scopes)
+    sid = next(sid for sid, info in result.matches.items()
+               if info.get("source") == "system")
+    return sid, result.matches[sid]
 
 SRC = "func add(a, b):\n\treturn a + b\n"
 
@@ -58,10 +73,9 @@ class TestFixedOrder:
     def test_equivalent_only_judged_there(self):
         mutants, scopes = _mutants()
         m0 = mutants[0]
-        gate = _gate(mutants, scopes,
-                     equivalent={m0.stable_id: {"source": "system",
-                                                "entry": "EQ_X"}})
-        assert gate.triggers[m0.stable_id] == "equivalent(system:EQ_X)"
+        _sid, rec = _real_system_record()
+        gate = _gate(mutants, scopes, equivalent={m0.stable_id: rec})
+        assert gate.triggers[m0.stable_id] == "equivalent(system:" + rec["id"] + ")"
         assert all(m0.stable_id not in gate.executed
                    for m in [0])  # noqa
         assert m0.stable_id not in gate.reused
@@ -102,9 +116,8 @@ class TestFixedOrder:
             "original": m.original, "mutated": m.mutated,
             "killed_by_nontermination": True, "face_digest": "f"}
             for m in mutants}
-        gate = _gate(mutants, scopes,
-                     equivalent={m0.stable_id: {"source": "system",
-                                                "entry": "EQ_X"}},
+        _sid, rec = _real_system_record()
+        gate = _gate(mutants, scopes, equivalent={m0.stable_id: rec},
                      prior=prior)
         assert m0.stable_id not in gate.reused
         assert gate.triggers[m0.stable_id].startswith("equivalent(")
@@ -128,8 +141,8 @@ class TestAddressing:
         mutants, _scopes = _mutants()
         m0 = mutants[0]
         with pytest.raises(EquivalentAddressedError) as ei:
-            decide_forced([m0], {m0.stable_id: {"source": "system",
-                                                "entry": "EQ_X"}})
+            _sid, rec = _real_system_record()
+            decide_forced([m0], {m0.stable_id: rec})
         assert "GQT_MUTATION_EQUIVALENCE=0" in str(ei.value)
 
     def test_mutation_non_equivalent_passes(self):

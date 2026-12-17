@@ -819,6 +819,14 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
             print(f"mutation: --intolerant-tests declared={declared} "
                   "effective=False (dry-run does not build the attribution "
                   "map — declaration not consumed this run)", file=sys.stderr)
+        # SEE-1754 §SPEC-019①（QA D-006）：plan-only 形态同样披露 ETA——
+        # 缺位点数（无映射不枚举位点）→ unavailable（null 时长 + 具名
+        # reasons）+ stderr 恰一行；诚实性边界对全部 dry-run 形态一致，
+        # 只读常数级、零引擎/GUT 调用。
+        from .mutation.eta import compute_eta, stderr_line as _eta_stderr
+        plan["eta"] = compute_eta(executed=None, jobs_effective=None,
+                                  project_root=str(args.project_root))
+        print(_eta_stderr(plan["eta"]), file=sys.stderr)
         return _emit({"tool": "mutation", "ok": True,
                       "summary": summary,
                       "failures": []})

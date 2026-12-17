@@ -635,7 +635,11 @@ _FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
                            # 样本表含逐 run 的时间与运行号（挥发面）——
                            # 不进语义指纹，否则回放快照逐 run 抖动。
                            ".qa-cache/hang-registry.json",
-                           ".qa-cache/host-wait-samples.json")
+                           ".qa-cache/host-wait-samples.json",
+                           # SEE-1754 §SPEC-019②：正式 run 回填的逐文件
+                           # ETA 腿样本（挥发计时缓存，逐 run 增长）——
+                           # 与上同面，不进语义指纹。
+                           ".qa-cache/gqt-mutation-file-timing.json")
 
 
 def _normalize_map_json(text: str, root: str, home: str) -> str:

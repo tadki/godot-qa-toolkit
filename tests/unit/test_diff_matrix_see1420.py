@@ -117,13 +117,24 @@ class TestDiffMatrix:
 
 class TestSignatureDrift:
     def test_signature_mismatch_refuses_reuse(self):
-        """D3：id 仅为寻址提示——全签名校验失败 = 拒绝复用 + 降级重跑。"""
+        """D3（steer-9 口径）：id 仅为寻址提示——**内容**签名（column/
+        kind/original/mutated）失配 = 拒绝复用 + 降级重跑；行号位移不算
+        失配（照常复用）。"""
         mutants = _mutants()
         m = _first(mutants)
-        prior = {**PRIOR, "line": m.line + 10}  # 行漂移但 id 相同
+        prior = {**PRIOR, "column": m.column + 3}  # 内容漂移但 id 相同
         plan = plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants, {m.stable_id: prior})
         assert plan.triggers[m.stable_id] == "signature_drift"
         assert m in plan.executed
+        # 行漂移（插行/删行）：内容签名不变 → 不因行号拒复用（全脸面下
+        # 证书选面直通，killed 照常复用；conservative 选面未知时仍是
+        # killer_not_selected 重跑——方向不变，不因行号额外惩罚）
+        prior_line = {**PRIOR, "line": m.line + 10}
+        plan_line = plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants,
+                              {m.stable_id: prior_line}, face_complete=True)
+        assert plan_line.triggers[m.stable_id].startswith("reused:"), \
+            plan_line.triggers[m.stable_id]
+        assert m not in plan_line.executed
 
     def test_scope_hash_drift_refuses_reuse(self):
         """同签名异语义（scope 内容变了但 5 元组未变）→ scope_hash 校验拒绝。"""

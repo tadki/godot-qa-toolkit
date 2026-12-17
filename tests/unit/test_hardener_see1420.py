@@ -281,10 +281,20 @@ class TestMatrixOrdering:
         """survived prior + 行漂移：降级重跑而非按 id 复用红档。"""
         mutants = _mutants(TARGET_SRC)
         sid = mutants[0].stable_id
+        # steer-9：行号不再参与内容签名——行漂移的 survived prior 照常
+        # 进入 verdict 档重跑（retry:survived）；内容漂移（column）仍
+        # signature_drift 拒复用。
         prior = {sid: {**PRIOR, "verdict": "survived", "line": 99}}
         plan = plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants, prior)
-        assert plan.triggers[sid] == "signature_drift"
+        assert plan.triggers[sid] == "retry:survived", \
+            plan.triggers[sid]
         assert plan.reused == {}
+        prior_col = {sid: {**PRIOR, "verdict": "survived",
+                           "column": PRIOR["column"] + 3}}
+        plan_col = plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants,
+                             prior_col)
+        assert plan_col.triggers[sid] == "signature_drift", \
+            plan_col.triggers[sid]
 
     def test_scope_absent_from_old_manifest_is_scope_new(self):
         mutants = _mutants(TARGET_SRC)
@@ -446,29 +456,80 @@ class TestDiffVsAllWithPinnedPrior:
 # ============================================================================
 
 class TestStableIdCounterexamples:
-    def test_comment_insertion_zero_id_shift_but_explicit_degradation(
-            self, capsys):
-        """注释行整体位移行号：id 零位移（D3 属性）——但全签名含行号，
-        差分必须显式降级重跑，绝不按 id 静默复用陈旧证据。"""
+    def test_comment_insertion_reuses_killed(self, capsys):
+        """steer-9①：注释行整体位移行号——id 零位移（D3 属性），内容签名
+        （不含绝对行号）逐字节相同 + scope 哈希不变 → 已杀位点照常
+        reused:killed（stderr 不再逐位点告警）。"""
         s1 = _state(TWO_FUNCS)
         s2 = _state("# note\n" + TWO_FUNCS)
         assert [m.stable_id for m in s1[2]] == [m.stable_id for m in s2[2]]
         assert s1[3] == s2[3] and s1[4] == s2[4]
         plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
                   face_complete=True)
-        assert plan.reused == {}
-        assert set(plan.triggers.values()) == {"signature_drift"}
-        assert len(plan.executed) == len(s2[2])
-        capsys.readouterr()  # 噪声吸收：逐位点 stderr 告警属既有契约
+        assert set(plan.triggers.values()) == {"reused:killed"}
+        assert not plan.executed
+        capsys.readouterr()  # 噪声吸收
 
-    def test_blank_line_insertion_same_property(self):
+    def test_blank_line_insertion_reuses_killed(self):
+        """steer-9① 同性质：空行插入只位移行号，内容签名不变 → 复用。"""
         s1 = _state(TWO_FUNCS)
         s2 = _state("\n\n" + TWO_FUNCS)
         assert [m.stable_id for m in s1[2]] == [m.stable_id for m in s2[2]]
         plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
                   face_complete=True)
-        assert plan.reused == {}
-        assert set(plan.triggers.values()) == {"signature_drift"}
+        assert set(plan.triggers.values()) == {"reused:killed"}
+        assert not plan.executed
+
+    def test_insert_lines_in_first_func_later_funcs_reuse(self):
+        """steer-9①/② 合钉：只在 add 里插两行——add 的 scope 哈希变 →
+        整段重跑；其后 sub 函数文本逐字节不变（行号整体位移）→ 已杀
+        位点 reused:killed，不整段重跑。"""
+        src2 = TWO_FUNCS.replace(
+            "func add(a, b):\n",
+            "func add(a, b):\n\tvar pad := a + b\n\tvar pad2 := pad * 1\n")
+        assert src2 != TWO_FUNCS
+        s1 = _state(TWO_FUNCS)
+        s2 = _state(src2)
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
+        for m in s2[2]:
+            if m.scope_id == "func:add":
+                # scope 文本变了 → scope_changed（差分显式降级重跑）
+                assert plan.triggers[m.stable_id] in (
+                    "scope_changed", "scope_hash_drift",
+                    "signature_drift"), \
+                    f"add 应重跑: {plan.triggers[m.stable_id]}"
+            else:
+                assert m.scope_id == "func:sub"
+                assert plan.triggers[m.stable_id] == "reused:killed", \
+                    f"sub 未改动应复用: {m.stable_id} " \
+                    f"{plan.triggers[m.stable_id]}"
+
+    def test_same_scope_identical_content_no_cross_match(self):
+        """steer-9③：同 scope 两个内容相同的位点（stable id 序号区分）
+        不会互相错认——各自条目只对各自 sid 生效；篡改其中一个条目的
+        内容签名只有该位点重跑。"""
+        src1 = ("func dup(a):\n\treturn a * 2\n\n"
+                "func dup(a):\n\treturn a * 2\n")
+        s1 = _state(src1)
+        ids = [m.stable_id for m in s1[2]]
+        assert len(set(ids)) == len(ids), "sid 必须互异"
+        entries = {m.stable_id: {
+            "verdict": "killed", "scope_hash": s1[3][m.scope_id],
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "original": m.original, "mutated": m.mutated,
+            "killed_by_nontermination": True,
+            "face_digest": "f"} for m in s1[2]}
+        tampered = dict(entries)
+        first = ids[0]
+        tampered[first] = {**entries[first], "mutated": "*"}
+        plan = plan_diff(s1[4], s1[3], s1[0], s1[2], tampered,
+                  face_complete=True, face_digest="f")
+        assert plan.triggers[first] in ("signature_drift",
+                                        "scope_hash_drift")
+        for sid in ids[1:]:
+            assert plan.triggers[sid].startswith("reused:"), \
+                f"{sid} 不得被别的位点条目错认: {plan.triggers[sid]}"
 
     def test_new_statement_shifts_only_host_scope(self):
         """在 sub 内插入新语句：add 全绿复用；sub 位点集变化且必重跑。"""
@@ -490,8 +551,8 @@ class TestStableIdCounterexamples:
                    for m in s2[2] if m.scope_id == "func:sub")
 
     def test_new_func_between_leaves_add_reused_sub_degrades(self):
-        """A 与 B 之间插新 func：A 复用；C scope_new；B 行号位移 → 全签名
-        显式降级（scope hash 不变但签名漂移）。"""
+        """A 与 B 之间插新 func：A 复用；C scope_new；B 行号位移但内容
+        签名与 scope 哈希不变 → 照常复用（steer-9：不整段重跑）。"""
         src2 = TWO_FUNCS.replace(
             "func sub(a, b):",
             "func mid(a):\n\treturn a * 3\n\nfunc sub(a, b):")
@@ -506,12 +567,15 @@ class TestStableIdCounterexamples:
             elif m.scope_id == "func:mid":
                 assert trigger == "scope_new"
             else:
-                assert trigger == "signature_drift", \
+                # steer-9：sub 行号位移但内容签名与 scope 哈希不变 → 复用
+                assert trigger == "reused:killed", \
                     f"sub site {m.stable_id}: {trigger}"
 
     def test_identical_text_rename_no_stale_reuse(self):
-        """同名同文本函数消歧漂移的最坏组合：改名后存活者的 scope_id/同名
-        hash 与死者条目完全同域——只有全签名行号校验能拒复用。"""
+        """同名同文本函数的最坏组合（steer-9 口径）：改名后存活者变成
+        唯一的 `func:add`（sid 与死者同形）——内容签名与 scope 哈希
+        逐字节相同的同文本函数，verdict 按内容锚转移有效（复用）；
+        新名 plus 为 scope_new。"""
         src1 = ("func add(a):\n\treturn a + 1\n\n"
                 "func add(a):\n\treturn a + 1\n")
         s1 = _state(src1)
@@ -523,10 +587,9 @@ class TestStableIdCounterexamples:
         assert all(m.scope_id != "func:add#2" for m in s2[2])
         plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
                   face_complete=True)
-        assert plan.reused == {}
         for m in s2[2]:
             expected = ("scope_new" if m.scope_id == "func:plus"
-                        else "signature_drift")
+                        else "reused:killed")
             assert plan.triggers[m.stable_id] == expected, \
                 f"{m.stable_id}: {plan.triggers[m.stable_id]}"
 

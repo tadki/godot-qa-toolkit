@@ -200,7 +200,11 @@ def test_mutate_all_reruns_all_selected():
     _prior, reused, disc, executed = _plan(
         store, mutants, scopes, select_lines=[4], mutate_all=True)
     assert not reused
-    assert "diff_skipped" not in disc
+    # steer-1：--mutate-all 也过判定函数——site_decisions 单列在场，
+    # diff_skipped 恒为空表（零复用语义不变，键形与统一闸一致）。
+    assert disc.get("diff_skipped", []) == []
+    assert all(not v.startswith("equivalent(")
+               for v in (disc.get("site_decisions") or {}).values())
     assert [m.stable_id for m in executed] == sorted(sids)
 
 
@@ -229,7 +233,10 @@ def test_no_prior_manifest_reruns_all():
     _prior, reused, disc, executed = _plan(
         store, mutants, scopes, select_lines=[4])
     assert not reused
-    assert "diff_skipped" not in disc
+    # steer-1：无 manifest（升版首跑）同样过判定函数——零复用语义不变，
+    # site_decisions 单列在场。
+    assert disc.get("diff_skipped", []) == []
+    assert len(disc.get("site_decisions") or {}) == 3
     assert len(executed) == 3
 
 

@@ -1,0 +1,258 @@
+"""SEE-1756 R8 返修钉（HIGH-1 + steer 1–9）。
+
+- HIGH-1 e2e：守护判定四结局经 `_fresh_verdict_table`（真实 /7 图形态，
+  红集 = 快照 `red_pairs`）——在 test_see1756_project_entries.py。
+- 本文件钉 steer 1/2/3/5：--lines 无 manifest 过闸、父层 operator_filter、
+  resume 升版披露、dry-run --mutation 具名错误、site_index 匹配。
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from godot_qa_toolkit.mutation import equivalent as EQ
+from godot_qa_toolkit.mutation import planner as P
+from godot_qa_toolkit.mutation import resume2 as R2
+from godot_qa_toolkit.mutation.equivalent import query_file
+from godot_qa_toolkit.mutation.sitegate import EquivalentAddressedError
+from godot_qa_toolkit.mutation.ops import _collect_mutations
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+
+SRC = "func add(a, b):\n\treturn a + b\n"
+
+
+def _mutants():
+    _, _, tagged, scopes = build_manifest(SRC, "x.gd",
+                                          _collect_mutations(SRC, "x.gd"))
+    return tagged, scopes
+
+
+def _stub_for(site, scopes=None) -> dict:
+    """registration_stubs 同形（含 site_index）的登记 match。"""
+    from godot_qa_toolkit.mutation.planner import registration_stubs
+    return registration_stubs([site], scopes or {}, "/p", "x.gd")[0]
+
+
+class TestSteer1LinesNoManifestThroughGate:
+    def test_lines_no_manifest_still_lists_equivalents(self):
+        """steer-1：升版首跑（无 manifest）的 `--lines` 也过判定函数——
+        等价位点不执行（executed 不含）并在 site_decisions 单列。"""
+        tagged, scopes = _mutants()
+        target = tagged[0]
+        eq = {target.stable_id: {"source": "system",
+                                 "entry": "EQ_PROBE"}}
+        store = P.ResumeStoreV2("/p", "x.gd", None, binary_kind="linux",
+                                identity={"k": "v"}, scene_hash="s")
+        entries, reused, _untouched, disclosures, executed, _x = \
+            P._plan_selection(
+                store, tagged, None, [2], {}, header_hash="H",
+                scope_hashes=scopes, mutate_all=False, project_root="/p",
+                tests_glob=None, tests_scripts=None, scene_hash="s",
+                equivalent=eq, site_faces=None, site_selections=None)
+        sd = disclosures.get("site_decisions") or {}
+        assert sd.get(target.stable_id, "").startswith("equivalent(")
+        assert all(m.stable_id != target.stable_id for m in executed)
+
+
+class TestSteer2ParentOperatorFilter:
+    def test_parent_ctx_carries_operator_filter(self, tmp_path, monkeypatch):
+        """steer-2：并发父层 ctx 的 operator_filter 与串行同口径（账本
+        命中计数；键名与形态不变）。"""
+        import godot_qa_toolkit.mutation.planning as planning
+        captured = {}
+
+        def fake_make_ctx(plan, executed_list, untouched, header_hash,
+                          scope_hashes, store2, src, mutants,
+                          uncovered_mutants, selection_meta, select_mode,
+                          jobs, prefilter_disclosures, **kw):
+            captured["operator_filter"] = kw.get("operator_filter")
+            return {"plan": plan}
+
+        monkeypatch.setattr(planning, "_plan_make_ctx", fake_make_ctx)
+        monkeypatch.setattr(planning, "_plan_dispatch",
+                            lambda *a, **k: ([], None, None))
+        # baseline 在场（否则父层走串行回退，_plan_make_ctx 不出场）
+        monkeypatch.setattr(planning, "_shared_baseline_phase",
+                            lambda *a, **k: object())
+        src = "func add(a, b):\n\treturn 5 + 0\n"
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / "x.gd").write_text(src)
+        monkeypatch.chdir(root)
+        planning._plan_file_chunks(
+            "x.gd", str(root), 50, 120, None, 1, "linux", None, None,
+            mutate_all=False, reuse_coverage=False, baselines={},
+            run_id="r", worker_channel=None, select_mode="full")
+        assert captured["operator_filter"], \
+            "父层 ctx 必须携带账本命中计数（None = 系统条目零命中才缺省）"
+
+
+class TestSteer3StaleKeyDisclosure:
+    def test_key_change_discloses_one_time(self, tmp_path, capsys):
+        """steer-3：升版/身份变更 = 键变 = 新键目录无 manifest——发现同
+        rel 的旧键账本时 stderr 点名一次（不静默整面重跑）。"""
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / "calc.gd").write_text(SRC)
+        ident_a = {"tests_glob": None, "ops": "v1", "boot": "x",
+                   "binary": "linux"}
+        old = R2.ResumeStoreV2(str(root), str(root / "calc.gd"), None,
+                               binary_kind="linux", identity=ident_a)
+        old.ensure_store_dir()
+        old.write_manifest("H1", {"func:add": "S1"}, "sha1", "calc.gd")
+        ident_b = {"tests_glob": None, "ops": "v2", "boot": "x",
+                   "binary": "linux"}
+        new = R2.ResumeStoreV2(str(root), str(root / "calc.gd"), None,
+                               binary_kind="linux", identity=ident_b)
+        assert new.load_manifest() is None
+        err = capsys.readouterr().err
+        assert "identity or key changed" in err, err
+        assert "calc.gd" in err
+        # 一次性：第二次 load 不再刷
+        new.load_manifest()
+        assert capsys.readouterr().err.count("identity or key changed") == 0
+
+
+class TestSteer5DryRunMutationEquivalentNamed:
+    def test_dry_run_mutation_on_equivalent_raises_named(self):
+        """steer-5：`--mutation` 指向等价位点 → dry-run 与实跑同一个具名
+        错误（EquivalentAddressedError），不得给出绿结论。"""
+        tagged, scopes = _mutants()
+        target = tagged[0]
+        eq = {target.stable_id: {"source": "system", "entry": "EQ_PROBE"}}
+        with pytest.raises(EquivalentAddressedError) as ei:
+            P.dry_run_estimate(
+                "x.gd", tagged, 50, True, len(tagged), "/p", None, None,
+                None, False, "H", scopes,
+                select_ids=[target.stable_id], equivalent=eq)
+        assert "GQT_MUTATION_EQUIVALENCE=0" in str(ei.value)
+
+    def test_dry_run_mutation_non_equivalent_still_estimates(self):
+        """非等价位点的 `--mutation` dry-run 照常估算（不误伤）。"""
+        tagged, scopes = _mutants()
+        est = P.dry_run_estimate(
+            "x.gd", tagged, 50, True, len(tagged), "/p", None, None,
+            None, False, "H", scopes,
+            select_ids=[tagged[0].stable_id], equivalent=None)
+        assert est["summary"]["retry_estimate"] >= 1
+
+
+class TestSteerSiteIndexMatch:
+    def test_registration_stub_carries_site_index(self):
+        """steer（R8 第 2 条补充）①：登记桩带 site_index（scope 内序号）。"""
+        tagged, scopes = _mutants()
+        stub = _stub_for(tagged[0])
+        assert stub["site_index"] == getattr(tagged[0], "n")
+        assert stub["scope_id"] == "func:add"
+
+    def test_site_index_match_ignores_line_shift(self, tmp_path,
+                                                 monkeypatch):
+        """steer ④：只在别的函数里插行（本函数 scope 哈希与 site_index
+        不变）→ 已登记条目仍生效（位点不执行）。"""
+        src1 = ("func a(x):\n"
+                "\treturn x + 1\n"
+                "\n"
+                "func b(y):\n"
+                "\treturn y + 2\n")
+        _, _, tagged, scopes = build_manifest(
+            src1, "x.gd", _collect_mutations(src1, "x.gd"))
+        site_b = next(m for m in tagged if m.scope_id == "func:b")
+        stub = _stub_for(site_b, scopes)
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / "x.gd").write_text(src1)
+        entry = {"schema": EQ.PROJECT_LEDGER_SCHEMA, "entries": [{
+            "match": stub, "category": "static_undecidable",
+            "reason": "r", "premise": "p", "guard_tests": [],
+            "registered_by": "h", "date": "2026-12-16",
+            "review_status": "accepted"}]}
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(entry, ensure_ascii=False), encoding="utf-8")
+        # 只在 a 里插两行：b 的行号整体位移，scope 哈希与 site_index 不变
+        src2 = src1.replace("func a(x):\n",
+                            "func a(x):\n\tvar p1 := x\n\tvar p2 := p1\n")
+        assert src2 != src1
+        _, _, tagged2, scopes2 = build_manifest(
+            src2, "x.gd", _collect_mutations(src2, "x.gd"))
+        result = query_file(str(root), src2, tagged2, file_label="x.gd",
+                            scopes=scopes2)
+        assert result.registered, "插行后条目必须仍生效"
+        assert not result.ineffective
+        assert all(m.stable_id not in result.matches for m in tagged2
+                   if m.scope_id == "func:a")
+
+    def test_site_index_shift_is_conservative(self, tmp_path):
+        """steer ②：scope 内序号后移（同 scope 新增位点）→ 不能证明是
+        同一位点 → 保守 site_not_found（位点照跑）。"""
+        src1 = ("func b(y):\n"
+                "\treturn y + 2\n")
+        _, _, tagged, scopes = build_manifest(
+            src1, "x.gd", _collect_mutations(src1, "x.gd"))
+        stub = _stub_for(tagged[0])
+        root = tmp_path / "proj"
+        root.mkdir()
+        (root / "x.gd").write_text(src1)
+        entry = {"schema": EQ.PROJECT_LEDGER_SCHEMA, "entries": [{
+            "match": stub, "category": "static_undecidable",
+            "reason": "r", "premise": "p", "guard_tests": [],
+            "registered_by": "h", "date": "2026-12-16",
+            "review_status": "accepted"}]}
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(entry, ensure_ascii=False), encoding="utf-8")
+        # b 内 return 之前新增一个算术位点 → 原位点 site_index 后移
+        src2 = src1.replace("func b(y):\n",
+                            "func b(y):\n\tvar pad := y * 1\n")
+        _, _, tagged2, scopes2 = build_manifest(
+            src2, "x.gd", _collect_mutations(src2, "x.gd"))
+        result = query_file(str(root), src2, tagged2, file_label="x.gd",
+                            scopes=scopes2)
+        assert result.matches == {}
+        assert result.ineffective[0]["why"] == "site_not_found"
+
+    def test_same_scope_identical_sites_distinguished_by_site_index(self):
+        """steer ③：同 scope 两处内容相同的位点靠 site_index 区分——各自
+        条目只对各自位点生效。"""
+        src1 = ("func dup(a):\n"
+                "\treturn a * 2\n"
+                "\n"
+                "func dup(a):\n"
+                "\treturn a * 2\n")
+        _, _, tagged, scopes = build_manifest(
+            src1, "x.gd", _collect_mutations(src1, "x.gd"))
+        s0 = tagged[0]
+        s1_ = next(m for m in tagged if m.scope_id == "func:dup#2")
+        assert s0.stable_id != s1_.stable_id
+        root = tmp_path_simple()
+        stubs = {m.stable_id: _stub_for(m, scopes)
+                 for m in tagged}
+        e = {"schema": EQ.PROJECT_LEDGER_SCHEMA, "entries": [
+            {"match": stubs[s0.stable_id],
+             "category": "static_undecidable",
+             "reason": "r", "premise": "p", "guard_tests": [],
+             "registered_by": "h", "date": "d",
+             "review_status": "accepted"},
+            {"match": stubs[s1_.stable_id],
+             "category": "static_undecidable",
+             "reason": "r", "premise": "p", "guard_tests": [],
+             "registered_by": "h", "date": "d",
+             "review_status": "accepted"}]}
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        result = query_file(str(root), src1, tagged, file_label="x.gd",
+                            scopes=scopes)
+        assert len(result.registered) == 2, "两条各自生效"
+        assert {r["match"]["site_index"] for r in result.registered} == {
+            getattr(s0, "n"), getattr(s1_, "n")}
+
+
+def tmp_path_simple() -> Path:
+    import tempfile
+    root = Path(tempfile.mkdtemp(prefix="see1756-siteidx-"))
+    (root / "x.gd").write_text(
+        "func dup(a):\n\treturn a * 2\n\nfunc dup(a):\n\treturn a * 2\n")
+    return root

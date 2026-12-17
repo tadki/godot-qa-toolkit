@@ -101,6 +101,21 @@ def decide(*, mutants, header_hash, scopes, old_manifest, entries,
     for sid, trig in plan.triggers.items():
         gate.triggers[sid] = trig
 
+    # steer-7：选面枚举不出来（显式 --tests 目录等 GUT 收集语义不可静态
+    # 复制的面——selection_scripts=None 且非全脸）时，已杀位点一律
+    # killer_not_selected——有意的保守方向，但要点明原因，别让使用方
+    # 以为差分复用失效。
+    if selection_scripts is None and not face_complete \
+            and any(t == "killer_not_selected"
+                    for t in gate.triggers.values()):
+        global _killer_conservative_warned
+        if not _killer_conservative_warned:
+            _killer_conservative_warned = True
+            print("mutation: killer selection face not enumerable "
+                  "(explicit --tests dir face) — previously-killed sites "
+                  "rerun conservatively as killer_not_selected "
+                  "(diff reuse is NOT broken)", file=sys.stderr)
+
     # ---- 5. 执行 / 预算截断 --------------------------------------------
     if budget is not None:
         apply_budget = budget_fn if budget_fn is not None else budget_on_retry

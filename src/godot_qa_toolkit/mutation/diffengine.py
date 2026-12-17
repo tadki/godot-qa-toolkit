@@ -31,7 +31,13 @@ from dataclasses import dataclass, field
 SKIP_VERDICTS = frozenset({"killed", "suspect", "invalid_mutant"})
 RETRY_VERDICTS = frozenset({"survived", "timeout", "run_error"})
 
-FULL_SIGNATURE_KEYS = ("line", "column", "kind", "original", "mutated")
+# steer-9：内容签名**不含绝对行号**——插行/删行后，其后未改动函数的
+# 位点行号整体平移，但 scope_hash（函数文本逐字节）与位点内容（column/
+# kind/original/mutated）相同 = 同一个变异体，必须照常复用。scope 哈希
+# 是唯一内容锚（_classify_site 在签名之后立即比 scope_hash）；scope 内
+# 序号（stable id 的 #n）区分同 scope 内内容相同的两个位点。OPS_VERSION
+# 不升：条目格式未变，旧条目按新口径只会多复用、不会少跑。
+FULL_SIGNATURE_KEYS = ("column", "kind", "original", "mutated")
 
 
 @dataclass

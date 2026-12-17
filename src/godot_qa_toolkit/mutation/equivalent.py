@@ -135,9 +135,43 @@ class SystemEntry:
                 "review_status": self.review_status}
 
 
+# steer-6：guard_tests 指针必须指向**真实存在的 nodeid**——8 个旧指针
+# 是 `test_{id.lower()}` 的推测名，文件里并不存在（只有
+# test_eq_ror_object_order 恰好同名）。逐条映射到文件里的实钉。
+_SYSTEM_GUARD_NODEIDS = {
+    "EQ_AOR_STRING_CONCAT":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestStringConstConcatB9::test_const_string_name_concat_variants_pruned",
+    "EQ_AOR_FORMAT_PERCENT":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestLegacyRules::test_string_concat_and_format_pruned",
+    "EQ_ROR_NULL_ORDER":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestLegacyRules::test_armswap_symmetric_pruned",
+    "EQ_ROR_STRINGNAME_ORDER":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestStringNameOrderB8::test_literal_member_param_elem_only_ordered_pruned",
+    "EQ_ROR_OBJECT_ORDER":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestObjectOrderB9::test_eq_ror_object_order",
+    "EQ_ARITH_ZERO_ADD":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestLegacyRules::test_zero_add_sub_pruned",
+    "EQ_ARITH_ZERO_SUB":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestLegacyRules::test_zero_add_sub_pruned",
+    "EQ_ARMSWAP_SYMMETRIC":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestLegacyRules::test_armswap_symmetric_pruned",
+    "EQ_EMPTY_STRING_ORDER":
+        "tests/unit/test_see1756_system_entries.py::"
+        "TestEmptyStringOrder::test_positive_typed_string_variants",
+}
+assert set(_SYSTEM_GUARD_NODEIDS) == {d["id"] for d in _SYSTEM_ENTRY_DEFS}
+
 SYSTEM_ENTRIES: tuple[SystemEntry, ...] = tuple(
     SystemEntry(**defn, guard_tests=(
-        f"tests/unit/test_see1756_system_entries.py::test_{defn['id'].lower()}",
+        _SYSTEM_GUARD_NODEIDS[defn["id"]],
     )) for defn in _SYSTEM_ENTRY_DEFS)
 _SYSTEM_BY_ID = {e.id: e for e in SYSTEM_ENTRIES}
 
@@ -448,19 +482,64 @@ def _file_forms(project_root: str, file_label: str) -> "set[str]":
             f"res://{rel}".strip().casefold()}
 
 
+def _guard_variants(guard: str) -> "list[str]":
+    """守护身份的写法归一：`res://` 全路径与项目内相对路径都归一到两种
+    键形（登记人两种写法都必须能命中归属图身份，不因写法失配）。"""
+    key = str(guard).strip()
+    base = key[6:] if key.startswith("res://") else key
+    base = base[2:] if base.startswith("./") else base
+    out = [f"res://{base}"]
+    if base:
+        out.append(base)
+    return out
+
+
+@dataclass
+class GuardVerdicts:
+    """新鲜归属图的守护判定面（`_fresh_verdict_table` 产物）。
+
+    table: 归一键 → 'passed' | 'failed'（红集覆盖绿集，红权威）；
+    identities: 归属图 `arms.gut_full` 的全部身份键（存在性判定）；
+    reds: map 基线快照 `red_pairs` 的红集。"""
+    table: dict
+    identities: set
+    reds: set
+
+
 def _project_effectiveness(entry: dict, project_root: str, mutants: list,
                            scopes: dict,
-                           verdict_table: "dict | None") -> tuple:
+                           verdicts: "GuardVerdicts | None") -> tuple:
     """项目条目 → (生效位点 stable_id 或 None, 失效原因或 None, 位点)。"""
+    # review_status 参与生效判定（steer-4）：rejected 一律不生效并具名；
+    # pending / accepted 生效。
+    if str(entry.get("review_status", "")) == "rejected":
+        return None, "review_status_rejected", None
     match = entry["match"]
-    site = next((m for m in mutants
-                 if getattr(m, "line", None) == match.get("line")
-                 and getattr(m, "column", None) == match.get("column")
-                 and getattr(m, "kind", None) == match.get("kind")
-                 and getattr(m, "operator", None) == match.get("operator")
-                 and getattr(m, "original", None) == match.get("original")
-                 and getattr(m, "mutated", None) == match.get("mutated")),
-                None)
+    # steer（R8 第 2 条补充）：匹配键与差分同一套——match 带 site_index
+    # 时按 (scope_id, scope_hash, site_index, column, kind, operator,
+    # original, mutated) 匹配，line 只用于展示；无 site_index 的旧条目
+    # 退回六项全等（含 line），schema 不升。
+    if match.get("site_index") is not None:
+        site = next((m for m in mutants
+                     if getattr(m, "scope_id", None) == match.get("scope_id")
+                     and getattr(m, "n", None) == match.get("site_index")
+                     and getattr(m, "column", None) == match.get("column")
+                     and getattr(m, "kind", None) == match.get("kind")
+                     and getattr(m, "operator", None)
+                     == match.get("operator")
+                     and getattr(m, "original", None)
+                     == match.get("original")
+                     and getattr(m, "mutated", None) == match.get("mutated")),
+                    None)
+    else:
+        site = next((m for m in mutants
+                     if getattr(m, "line", None) == match.get("line")
+                     and getattr(m, "column", None) == match.get("column")
+                     and getattr(m, "kind", None) == match.get("kind")
+                     and getattr(m, "operator", None) == match.get("operator")
+                     and getattr(m, "original", None) == match.get("original")
+                     and getattr(m, "mutated", None) == match.get("mutated")),
+                    None)
     if site is None:
         return None, "site_not_found", None
     if match.get("scope_id") != getattr(site, "scope_id", None):
@@ -468,52 +547,62 @@ def _project_effectiveness(entry: dict, project_root: str, mutants: list,
     if match.get("scope_hash") != scopes.get(getattr(site, "scope_id", None)):
         return None, "function_changed", None
     if entry["category"] == "data_convention":
+        # 守护判定（HIGH-1 修复）：红集来自 map 基线快照 `red_pairs`，
+        # 身份集来自归属图 `arms.gut_full`（R6 首版读 passing/failing
+        # 键——快照根本没有这两个键，判定表恒空）。判定序：红 → 缺失
+        # → 绿；红权威（快照知道它的真实结局），身份缺失次之。
+        if verdicts is None:
+            return None, "guard_test_unverified", None
         for guard in entry["guard_tests"]:
-            script, _, test = guard.partition("::")
-            fs = Path(project_root) / script.removeprefix("res://")
-            if not script or not fs.is_file():
-                return None, "guard_test_missing", None
-            if verdict_table is None:
-                return None, "guard_test_unverified", None
-            status = verdict_table.get(guard)
-            if status is None:
-                return None, "guard_test_unverified", None
-            if status != "passed":
+            variants = _guard_variants(guard)
+            if any(k in verdicts.reds for k in variants):
                 return None, "guard_test_red", None
+            if not any(k in verdicts.identities for k in variants):
+                return None, "guard_test_missing", None
     return site.stable_id, None, site
 
 
 _verdict_table_warned = False
 
 
-def _fresh_verdict_table(project_root: str) -> "dict | None":
-    """新鲜归属图的判定表（guard 校验用）：map 源基线快照的逐测试结局。
+def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
+    """新鲜归属图的守护判定面（guard 校验用，HIGH-1 修复后的真实路径）。
 
-    返回 {script::test: 'passed'|'failed'}；拿不到新鲜映射 → None
+    红集 = map 源基线快照的 `red_pairs`（快照只产出 rc/tail/elapsed/
+    source/red_names/red_pairs——R6 首版读的 passing/failing 键不存在，
+    判定表恒空）；身份集 = 归属图 `arms.gut_full.test_to_files` 的身份
+    （存在性判定）。两种键形（`res://` 全路径 / 项目内相对）都进表。
+
+    拿不到新鲜映射（map 缺失/不新鲜/快照不可得）→ None
     （guard_test_unverified——登记不生效，位点照跑）。不可得的原因
     stderr 具名披露一次（不静默吞）。"""
     global _verdict_table_warned
     try:
-        from . import truth_select as _ts
-        from .map_contract import MapContractError, view as _mc_view
+        from .map_contract import view as _mc_view
         from .verdict_source import map_baseline_snapshots, baseline_source
 
         if baseline_source() != "map":
             return None
-        sel = _ts.resolve_selection(project_root, "", renew=False)
-        _ = sel  # freshness 由 map_contract 视图与快照函数内部判定
-        doc_view = _mc_view(project_root)
-        del doc_view
+        # freshness 由 map_baseline_snapshots（五查门）与 map_contract 视图
+        # 内部判定——这里不再另发选面解析（空目标在严格模式必抛
+        # target_outside_project，只会把整条路径打成 unverified）。
         snaps, _fail = map_baseline_snapshots([], project_root, None)
+        doc = _mc_view(project_root).doc
+        arm = (doc.get("arms") or {}).get("gut_full") or {}
+        snap = (snaps or {}).get(None) or {}
         table: dict = {}
-        for snap in (snaps or {}).values():
-            for sr, t in (snap or {}).get("passing", []) or []:
-                table[f"{sr}::{t}"] = "passed"
-            for sr, t in (snap or {}).get("failing", []) or []:
-                table[f"{sr}::{t}"] = "failed"
-        return table
+        identities: set = set()
+        for ident in (arm.get("test_to_files") or {}):
+            for key in _guard_variants(str(ident)):
+                identities.add(key)
+                table.setdefault(key, "passed")
+        reds: set = set()
+        for sr, t in (snap.get("red_pairs") or []):
+            for key in _guard_variants(f"{sr}::{t}"):
+                reds.add(key)
+                table[key] = "failed"
+        return GuardVerdicts(table=table, identities=identities, reds=reds)
     except Exception as e:  # noqa: BLE001 — 判定表不可得 = unverified
-        global _verdict_table_warned
         if not _verdict_table_warned:
             _verdict_table_warned = True
             print(f"equivalence ledger: fresh verdict table unavailable "
@@ -539,13 +628,13 @@ def query_file(project_root: str, src: str, mutants: list,
                file_label: str = "",
                enabled: bool | None = None,
                project_entries: "list[dict] | None" = None,
-               verdict_table: "dict | None" = None,
+               verdict_table: "GuardVerdicts | None" = None,
                scopes: "dict | None" = None) -> LedgerResult:
     """等价账本唯一询问入口：位点生成并标定 id 之后、排运行计划之前调用。
 
-    返回 LedgerResult.matches = {stable_id: {"source", "entry", "category",
-    "reason", ...}}；system_pruned 保持 equivalent_pruned 既有键形；
-    registered / ineffective 为项目条目的生效与具名未生效清单。
+    verdict_table：预构的守护判定面（None = 现场经 _fresh_verdict_table
+    取）；其余返回形态同前。registered / ineffective 为项目条目的生效与
+    具名未生效清单。
     """
     on = resolve_enabled(enabled)
     result = LedgerResult()

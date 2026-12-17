@@ -89,6 +89,7 @@ class ResumeStoreV2:
         self._now = time.time() if now is None else now
         self._warned_write = False
         self._warned_manifest = False
+        self._warned_stale_key = False
         # SEE-1756 A6：本轮经本实例写入的条目 id——中止路径据此撤除，
         # 保证「中止 run 零位点判定落库」，历史条目不受影响。
         self._written_ids: set[str] = set()
@@ -162,7 +163,15 @@ class ResumeStoreV2:
         try:
             raw = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         except OSError as e:
-            # 读失败（缺失=正常首跑；权限/IO 异常=存疑）——缺失静默，异常告警
+            # 读失败（缺失=正常首跑；权限/IO 异常=存疑）——缺失时查同 rel
+            # 的其它键旧账本（升版/身份变更 = 键变 → manifest 根本不存在
+            # 于新键目录），披露一次性全量重跑（steer-3：不静默）。
+            if not self.manifest_path.exists():
+                self._warn_stale_key_ledger_once()
+            elif True:
+                self._warn_manifest_once(
+                    f"manifest unreadable ({self.manifest_path.name}: {e})")
+            return None
             if self.manifest_path.exists():
                 self._warn_manifest_once(
                     f"manifest unreadable ({self.manifest_path.name}: {e})")
@@ -311,6 +320,40 @@ class ResumeStoreV2:
             self._warned_manifest = True
             print(f"resume v2 store: {detail} — treating as no history "
                   f"(full rerun)", file=sys.stderr)
+
+    def _rel_of_file(self) -> str:
+        return project_relative(self.project_root, self.file_path)
+
+    def _warn_stale_key_ledger_once(self) -> None:
+        """steer-3：本键 manifest 不存在时，查同 rel 的其它键旧账本——
+        升版/身份变更 = 键变 = 静默整面重跑；stderr 点名一次（不静默）。"""
+        if self._warned_stale_key:
+            return
+        self._warned_stale_key = True
+        try:
+            root = (Path(self.project_root) / ".qa-cache"
+                    / RESUME_V2_DIRNAME)
+            if not root.is_dir():
+                return
+            for other in sorted(root.glob("*/manifest.json")):
+                if other.parent == self.store_dir:
+                    continue
+                try:
+                    doc = json.loads(
+                        other.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(doc, dict) and \
+                        doc.get("rel") == self._rel_of_file():
+                    print(f"resume v2 store: ledger for "
+                          f"{self._rel_of_file()} exists "
+                          f"under a previous key ({other.parent.name}) — "
+                          f"identity or key changed, this run reruns the "
+                          f"whole file (one-time invalidation)",
+                          file=sys.stderr)
+                    return
+        except OSError:
+            return
 
 
 def _is_poison_entry(entry: dict) -> bool:

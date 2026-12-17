@@ -147,46 +147,126 @@ class TestEffectiveness:
         assert all(m.stable_id not in result.matches for m in tagged)
 
 
-class TestGuardTests:
-    def test_guard_test_missing(self, tmp_path):
+class TestGuardVerdictsEndToEnd:
+    """B6 守护判定的**真实路径**（HIGH-1 回归钉，R8）：经
+    `_fresh_verdict_table` 消费真实 /7 归属图——红集 = 快照 `red_pairs`
+    （map `test_verdicts` 派生），身份集 = `arms.gut_full.test_to_files`。
+    不再喂自带 `{"…": "passed"}` 表（R6 首版读快照不存在的 passing/
+    failing 键、判定表恒空，自带表钉恰是这条断路没被发现的原因）。
+
+    守护路径写法归一：条目用项目内相对路径、身份是 `res://` 全路径，
+    两种写法都必须命中。"""
+
+    @staticmethod
+    def _map_project(tmp_path, monkeypatch):
+        monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
+        root = _proj(tmp_path)
+        (root / "tests").mkdir(exist_ok=True)
+        (root / "tests" / "test_guard.gd").write_text(
+            "extends RefCounted\n\nfunc t() -> void:\n\tpass\n")
+        from attribution_fixtures import write_map
+        green_id = "res://tests/test_guard.gd::test_guard_green"
+        red_id = "res://tests/test_guard.gd::test_guard_red"
+        write_map(root, {"calc.gd": [green_id, red_id]})
+        return root, green_id, red_id
+
+    @staticmethod
+    def _inject_red(root, red_id):
+        mp = root / ".qa-cache" / "attribution-map.json"
+        doc = json.loads(mp.read_text(encoding="utf-8"))
+        doc["test_verdicts"][red_id] = {"verdict": "red",
+                                        "classification": "new"}
+        mp.write_text(json.dumps(doc, ensure_ascii=False),
+                      encoding="utf-8")
+
+    def test_verdict_table_built_from_real_map(self, tmp_path, monkeypatch):
+        """`_fresh_verdict_table` 直接钉：绿守护 = passed（身份在归属图）、
+        红守护 = failed（快照 red_pairs）、缺失身份不在表。"""
+        root, green_id, red_id = self._map_project(tmp_path, monkeypatch)
+        self._inject_red(root, red_id)
+        gv = EQ._fresh_verdict_table(str(root))
+        assert gv is not None, "新鲜图在场时判定面不得为 None"
+        assert gv.table["res://tests/test_guard.gd::test_guard_green"] == \
+            "passed"
+        assert gv.table["res://tests/test_guard.gd::test_guard_red"] == \
+            "failed"
+        assert any(k.endswith("test_guard.gd::test_guard_green")
+                   for k in gv.identities)
+        assert "res://tests/test_absent.gd::t_x" not in gv.identities
+
+    def test_guard_red(self, tmp_path, monkeypatch):
+        """守护在 map 红集 → guard_test_red（e2e：经 _fresh_verdict_table）。"""
+        root, _g, red_id = self._map_project(tmp_path, monkeypatch)
+        self._inject_red(root, red_id)
+        e = _entry(category="data_convention",
+                   guard_tests=["res://tests/test_guard.gd::test_guard_red"])
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        tagged, result = _run(root)
+        assert result.matches == {}
+        assert result.ineffective[0]["why"] == "guard_test_red"
+
+    def test_guard_green_is_effective_with_relative_path(self, tmp_path,
+                                                         monkeypatch):
+        """守护绿（身份在归属图、不在红集）→ 条目生效；条目用**相对路径**
+        写法、身份是 res:// 全路径——归一后命中（写法不失配）。"""
+        root, _g, _r = self._map_project(tmp_path, monkeypatch)
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_guard.gd::test_guard_green"])
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        tagged, result = _run(root)
+        assert result.matches and not result.ineffective
+        assert result.registered[0]["guard_tests"] == [
+            "tests/test_guard.gd::test_guard_green"]
+
+    def test_guard_missing(self, tmp_path, monkeypatch):
+        """守护身份不在归属图 → guard_test_missing。"""
+        root, _g, _r = self._map_project(tmp_path, monkeypatch)
         e = _entry(category="data_convention",
                    guard_tests=["tests/test_absent.gd::t_x"])
-        root = _proj(tmp_path, e)
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
         tagged, result = _run(root)
         assert result.matches == {}
         assert result.ineffective[0]["why"] == "guard_test_missing"
 
-    def test_guard_test_red(self, tmp_path):
-        (tests := None)
+    def test_stale_map_is_unverified(self, tmp_path, monkeypatch):
+        """图不新鲜（tests_face 失配）→ 判定面 None → guard_test_unverified。"""
+        root, _g, _r = self._map_project(tmp_path, monkeypatch)
         e = _entry(category="data_convention",
-                   guard_tests=["tests/test_g.gd::t_g"])
-        root = _proj(tmp_path, e)
-        (root / "tests").mkdir()
-        (root / "tests" / "test_g.gd").write_text("func t_g():\n\tpass\n")
-        tagged, result = _run(
-            root, verdict_table={"tests/test_g.gd::t_g": "failed"})
-        assert result.matches == {}
-        assert result.ineffective[0]["why"] == "guard_test_red"
-
-    def test_guard_test_green_is_effective(self, tmp_path):
-        e = _entry(category="data_convention",
-                   guard_tests=["tests/test_g.gd::t_g"])
-        root = _proj(tmp_path, e)
-        (root / "tests").mkdir()
-        (root / "tests" / "test_g.gd").write_text("func t_g():\n\tpass\n")
-        tagged, result = _run(
-            root, verdict_table={"tests/test_g.gd::t_g": "passed"})
-        assert result.matches and not result.ineffective
-
-    def test_guard_test_unverified_without_table(self, tmp_path):
-        e = _entry(category="data_convention",
-                   guard_tests=["tests/test_g.gd::t_g"])
-        root = _proj(tmp_path, e)
-        (root / "tests").mkdir()
-        (root / "tests" / "test_g.gd").write_text("func t_g():\n\tpass\n")
-        tagged, result = _run(root, verdict_table=None)
+                   guard_tests=["tests/test_guard.gd::test_guard_green"])
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        # 图建好后改测试脚本内容 → tests_face 失配 → 图不新鲜
+        (root / "tests" / "test_guard.gd").write_text(
+            "extends RefCounted\n\nfunc t() -> void:\n\treturn 1\n")
+        tagged, result = _run(root)
         assert result.matches == {}
         assert result.ineffective[0]["why"] == "guard_test_unverified"
+
+    def test_review_status_rejected_never_effective(self, tmp_path,
+                                                    monkeypatch):
+        """steer-4：rejected 条目一律不生效并具名（pending/accepted 生效）。"""
+        root, _g, _r = self._map_project(tmp_path, monkeypatch)
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_guard.gd::test_guard_green"],
+                   review_status="rejected")
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        tagged, result = _run(root)
+        assert result.matches == {}
+        assert result.ineffective[0]["why"] == "review_status_rejected"
+
+    def test_review_status_pending_effective(self, tmp_path, monkeypatch):
+        root, _g, _r = self._map_project(tmp_path, monkeypatch)
+        e = _entry(category="data_convention",
+                   guard_tests=["tests/test_guard.gd::test_guard_green"],
+                   review_status="pending")
+        (root / EQ.PROJECT_LEDGER_NAME).write_text(
+            json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        tagged, result = _run(root)
+        assert result.matches and not result.ineffective
 
 
 def test_other_file_entries_not_reported_here(tmp_path):

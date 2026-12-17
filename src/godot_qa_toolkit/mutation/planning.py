@@ -143,7 +143,8 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     prefilter_disclosures: dict = {}
     map_path = selection_map_path(selection_meta or {})
     # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
-    from .planner import site_granularity
+    from . import planner as _planner_mod
+    from .planner import site_granularity, coverage_gate_callback
     site_faces, site_selections, mapped_by_line = site_granularity(
         project_root, f, src, mutants, selection_meta or {}, select_mode)
     rel_for_fold = None
@@ -153,38 +154,24 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     if f_abs.startswith(root_abs):
         rel_for_fold = f_abs[len(root_abs):].lstrip("/")
 
-    def _coverage(remaining):
-        reasons: dict = {}
-        pool = remaining
-        # 映射层：行级运行时映射下，位点所在行无映射测试 → uncovered
-        # （M6：与覆盖投影在判定函数的同一步判）。
-        if mapped_by_line is not None and rel_for_fold is not None:
-            from .sitefold import fold_for_file
-            folded, _unattributed = fold_for_file(
-                root_abs, rel_for_fold,
-                [getattr(m, "line", -1) for m in remaining], src=src)
-            with_map: list = []
-            for m in remaining:
-                line = getattr(m, "line", -1)
-                fl = folded.get(line, line)
-                # D3 锚：不可插桩行（不在 mapped 集合）留在执行面；
-                # 可插桩但无映射测试 → uncovered:no_mapped_tests。
-                if fl in mapped_by_line and not mapped_by_line.get(fl):
-                    reasons[m.stable_id] = "uncovered:no_mapped_tests"
-                    continue
-                with_map.append(m)
-            pool = with_map
-        if reuse_coverage and pool:
-            with clock.stage("prefilter"):
-                uncovered, pool2 = _x("_apply_coverage_prefilter")(
-                    pool, f, project_root, glob, binary_kind,
-                    reuse_coverage, identity=identity,
-                    tests_scripts=tests_scripts,
-                    disclosures=prefilter_disclosures, map_path=map_path)
-            reasons.update({m.stable_id: "uncovered:not_covered"
-                            for m in uncovered})
-            pool = pool2
-        return reasons, pool
+    # steer-8：覆盖段判定收敛到共用实现（与串行自规划同一出处；
+    # _x seam 保持 planning 侧可注入，行组折行走 sitefold）。
+    from .sitefold import fold_for_file as _fold_for_file
+    from functools import partial as _partial
+    _coverage = _planner_mod.coverage_gate_callback(
+        mapped_by_line=mapped_by_line,
+        fold_fn=(_partial(_fold_for_file, root_abs, rel_for_fold, src=src)
+                 if rel_for_fold is not None else None),
+        reuse_coverage=reuse_coverage,
+        prefilter=lambda pool: _x("_apply_coverage_prefilter")(
+            pool, f, project_root, glob, binary_kind,
+            reuse_coverage, identity=identity,
+            tests_scripts=tests_scripts,
+            disclosures=prefilter_disclosures, map_path=map_path),
+        clock=clock, target_path=f, project_root=project_root,
+        tests_glob=glob, tests_scripts=tests_scripts,
+        binary_kind=binary_kind, identity=identity,
+        disclosures=prefilter_disclosures, map_path=map_path)
 
     gate = gate_decide(
         mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
@@ -502,7 +489,7 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                          requested_jobs=requested_jobs,
                          budget_truncated=budget_truncated,
                          total_sites=raw_total,
-                         operator_filter=None)
+                         operator_filter=ledger.system_counts or None)
     ctx["store_face_digest"] = face
     # SEE-1756 B1/A7：等价披露与逐位点判定随 ctx 进父层合并（加法键）
     ctx["equivalent"] = ledger.matches

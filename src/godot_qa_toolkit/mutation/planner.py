@@ -48,6 +48,51 @@ def scene_hash_for(project_root: str, path) -> str:
     return scene_mount_hash(project_root, "res://" + rel)
 
 
+def coverage_gate_callback(*, mapped_by_line=None, fold_fn=None,
+                           reuse_coverage, prefilter, clock=None,
+                           target_path, project_root, tests_glob,
+                           tests_scripts, binary_kind, identity,
+                           disclosures, map_path):
+    """steer-8：覆盖段判定（映射层无映射行 + 覆盖投影）的**共用实现**——
+    串行自规划与并发父层同一出处；负对照（去掉判定处即失效）只需删这一处。
+
+    mapped_by_line：行级运行时映射（None = 该入口无映射层判定）；
+    fold_fn：callable([lines]) → {line: folded_line}（sitefold 折行，
+    父层行组口径；None = 原行直查）；prefilter：可注入缝（planning 走
+    _x seam，串行走直连）。"""
+    def _coverage(remaining):
+        reasons: dict = {}
+        pool = remaining
+        # 映射层：可插桩行但无映射测试 → uncovered（M6/D3 锚：不可插桩
+        # 行留在执行面）。
+        if mapped_by_line is not None:
+            if fold_fn is not None:
+                folded, _unattributed = fold_fn(
+                    [getattr(m, "line", -1) for m in remaining])
+            else:
+                folded = {}
+            with_map: list = []
+            for m in remaining:
+                line = getattr(m, "line", -1)
+                fl = folded.get(line, line)
+                if fl in mapped_by_line and not mapped_by_line.get(fl):
+                    reasons[m.stable_id] = "uncovered:no_mapped_tests"
+                    continue
+                with_map.append(m)
+            pool = with_map
+        if reuse_coverage and pool:
+            if clock is not None:
+                with clock.stage("prefilter"):
+                    uncovered, pool2 = prefilter(pool)
+            else:
+                uncovered, pool2 = prefilter(pool)
+            reasons.update({m.stable_id: "uncovered:not_covered"
+                            for m in uncovered})
+            pool = pool2
+        return reasons, pool
+    return _coverage
+
+
 def selection_scripts_for_gate(project_root: str, tests_glob: "str | None",
                                tests_scripts: "list | None",
                                ) -> "list | None":
@@ -122,6 +167,12 @@ def dry_run_estimate(file_label, mutants, budget, scoped, total_sites,
     Doc 复核（§SPEC-004）：寻址口径与实跑 `_plan_selection` 同门——
     `--mutation`（select_ids，含与 `--lines` 同传）强制重跑，估算不查差
     分复用；`--lines` 行寻址在无失效因素时按 D4 矩阵复用。"""
+    # steer-5：`--mutation` 指向等价位点 → dry-run 与实跑同一个具名错误
+    # （实跑在 _plan_selection 经 gate_decide_forced 具名失败；dry-run
+    # 不得给出「没事可做」的绿结论）。
+    if select_ids is not None:
+        addressed = [m for m in mutants if m.stable_id in set(select_ids)]
+        gate_decide_forced(addressed, equivalent or {})
     est_store = resume2_store if resume2_store is not None else \
         ResumeStoreV2(project_root, file_label, tests_glob,
                       binary_kind=binary_kind, identity=identity,
@@ -303,8 +354,10 @@ def _plan_selection(store2, mutants, select_ids, select_lines, disclosures,
         gate_decide_forced(executed_list, equivalent)
         return (prior_entries, {}, [], disclosures, executed_list, [])
     old_manifest = store2.load_manifest()
-    if old_manifest is None or mutate_all:
-        return (prior_entries, {}, [], disclosures, executed_list, [])
+    # steer-1：--lines 一律过判定函数（无 manifest / --mutate-all 也不例外
+    # ——升版首跑的等价位点必须不执行并在 site_decisions 单列；账本与
+    # mutate_all 无关）。plan_diff 对 None manifest / mutate_all 走 fresh
+    # 面，sitegate 的等价闸在 fresh 面同样生效。
     gate = gate_decide(
         mutants=executed_list, header_hash=header_hash, scopes=scope_hashes,
         old_manifest=old_manifest, entries=prior_entries,
@@ -354,31 +407,17 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
     prior_entries = store2.load_entries()
     clock = clock or StageClock()
 
-    def _coverage(remaining):
-        reasons: dict = {}
-        pool = remaining
-        # 映射层：行级运行时映射下，可插桩行但无映射测试 → uncovered
-        # （M6）；不可插桩行（不在 mapped 集合）留在执行面（D3 锚）。
-        if mapped_lines is not None:
-            no_mapped = [m for m in remaining
-                         if getattr(m, "line", -1) in mapped_lines
-                         and not mapped_lines.get(getattr(m, "line", -1))]
-            reasons.update({m.stable_id: "uncovered:no_mapped_tests"
-                            for m in no_mapped})
-            pool = [m for m in remaining
-                    if not (getattr(m, "line", -1) in mapped_lines
-                            and not mapped_lines.get(getattr(m, "line", -1)))]
-        if reuse_coverage and pool:
-            # coverlink 判定单源；miss = 不过滤（宁多跑不假阴性）
-            with clock.stage("prefilter"):
-                uncovered, pool2 = apply_coverage_prefilter(
-                    pool, str(path), project_root, tests_glob, tests_scripts,
-                    binary_kind, identity, reuse_coverage, disclosures,
-                    map_path)
-            reasons.update({m.stable_id: "uncovered:not_covered"
-                            for m in uncovered})
-            pool = pool2
-        return reasons, pool
+    # steer-8：覆盖段判定收敛到共用实现（与并发父层同一出处）。
+    _coverage = coverage_gate_callback(
+        mapped_by_line=mapped_lines, fold_fn=None,
+        reuse_coverage=reuse_coverage,
+        prefilter=lambda pool: apply_coverage_prefilter(
+            pool, str(path), project_root, tests_glob, tests_scripts,
+            binary_kind, identity, reuse_coverage, disclosures, map_path),
+        clock=clock, target_path=str(path), project_root=project_root,
+        tests_glob=tests_glob, tests_scripts=tests_scripts,
+        binary_kind=binary_kind, identity=identity,
+        disclosures=disclosures, map_path=map_path)
 
     gate = gate_decide(
         mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
@@ -585,6 +624,10 @@ def registration_stubs(mutants: list, scopes: dict, project_root: str,
         out.append({
             "file": rel, "scope_id": getattr(m, "scope_id", ""),
             "scope_hash": (scopes or {}).get(getattr(m, "scope_id", "")),
+            # steer（R8 第 2 条补充）：scope 内序号进桩——行号位移后位点
+            # 仍可按 (scope_id, scope_hash, site_index, 内容) 匹配，登记
+            # 不因插行/删行失效。
+            "site_index": getattr(m, "n", None),
             "line": getattr(m, "line", None),
             "column": getattr(m, "column", None),
             "kind": getattr(m, "kind", None),

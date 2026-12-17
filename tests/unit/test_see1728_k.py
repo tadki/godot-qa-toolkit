@@ -147,39 +147,19 @@ class TestK3HungTierAndRecheck:
         tail = ("GQT_DIRECT_SCRIPTS=2/4 bail=false\n"
                 "GQT_HOST_HUNG waited_ms=120000 scripts_run=0/4\n")
         return _sm_classify(m, 0, tail, set(), False, "extends Node\n",
-                            None, ".")
+                            None, "t.gd")
 
     def test_host_hung_is_timeout_tier(self):
         v = self._classify_hung()
         assert v["verdict"] == "timeout", v["verdict"]
         assert "host_hung" in v["reason"]
 
-    def test_poison_trend_boundary(self):
-        """K-R5/c：毒 run 判据的边界——与 D5 毒窗口同一判据单源：挂起
-        **不少于 5 个且占比不少于一半（含恰好一半）** 即成立；4 个、
-        不过半的 5/11 不构成。恰好一半（5/10）按 §SPEC-019(c) 的边界
-        补判与 D5 毒窗口一致判成立（HR-1）。"""
-        from godot_qa_toolkit.mutation.diffengine import (
-            apply_timeout_streaks, is_poison_window)
-        _is_poison_trend = is_poison_window
-        assert _is_poison_trend(5, 9) is True, "过半且 ≥5 → 毒 run"
-        assert _is_poison_trend(6, 10) is True, "过半且 ≥5 → 毒 run"
-        assert _is_poison_trend(4, 10) is False, "不足 5 个不构成毒 run"
-        assert _is_poison_trend(5, 10) is True, (
-            "恰好一半（含一半）即毒 run——与 D5 毒窗口同源")
-        assert _is_poison_trend(5, 11) is False, "不过半不构成毒 run"
-        # 同源交叉判据：同一组只含 timeout 的读数，冷腿循环的毒 run 判定
-        # 与 apply_timeout_streaks 的挂起结论一致（恰好一半 = 5/10）。
-        pairs = [(types.SimpleNamespace(
-            stable_id=f"s{i}", scope_id="sc", scope_hash="h", line=i,
-            column=1, kind="ROR", original="==", mutated="!="),
-            {"verdict": "timeout" if i < 5 else "killed"})
-            for i in range(10)]
-        assert apply_timeout_streaks(pairs, {}, {}, 0.0).suspended is True, (
-            "D5 毒窗口在恰好一半（5/10）成立")
-        assert _is_poison_trend(5, 10) is (
-            apply_timeout_streaks(pairs, {}, {}, 0.0).suspended), (
-            "毒 run 判定必须与 D5 毒窗口同源")
+    def test_poison_trend_boundary_retired_with_d5(self):
+        """SEE-1756 A5 改钉：D5 毒窗口判据随超时钉死档退役——毒窗口
+        判定不再存在于 diffengine；卡住判定唯一来源是卡住登记表。"""
+        import godot_qa_toolkit.mutation.diffengine as diffengine
+        assert getattr(diffengine, "is_poison_window", None) is None
+        assert getattr(diffengine, "apply_timeout_streaks", None) is None
 
     def test_worker_leg_timeout_is_timeout_tier(self):
         """K-3 同口径：常驻腿的宿主不终止归 timeout 档（不落 run_error）。"""
@@ -197,6 +177,10 @@ class TestK3HungTierAndRecheck:
 
 
 class TestK3ConfirmReuse:
+    """SEE-1756 A5 改钉：「确认后免跑」通道随超时钉死档退役——旧库条目
+    无论是否带确认标记都按未知 verdict 重跑一次；不终止击杀的唯一复用
+    通道是卡住登记表的 killed_by_nontermination 条目。"""
+
     def _prior(self, confirmed=True):
         return {"id": "s#3#0", "scope_id": "sc", "scope_hash": "h",
                 "verdict": "timeout_pinned",
@@ -212,11 +196,11 @@ class TestK3ConfirmReuse:
         _classify_by_verdict(plan, m, prior, None)
         return plan, m
 
-    def test_confirmed_pinned_is_reused(self):
+    def test_confirmed_pinned_is_rerun(self):
         plan, _m = self._plan_and_classify(self._prior(True))
-        assert "s#3#0" in plan.reused
-        assert plan.triggers["s#3#0"] == "reused:timeout_pinned_confirmed"
-        assert plan.executed == []
+        assert "s#3#0" not in plan.reused
+        assert plan.triggers["s#3#0"] == "retry:unknown_verdict:timeout_pinned"
+        assert len(plan.executed) == 1
 
     def test_addressing_forces_rerun(self):
         plan, m = self._plan_and_classify(self._prior(True), addressed=True)
@@ -245,9 +229,9 @@ class TestK3ConfirmReuse:
 
 
 class TestK14ParallelPinnedReuse:
-    def test_parallel_reuse_of_confirmed_pinned_no_keyerror(self, tmp_path):
-        """K-R14：并行形态复用确认后的 timeout_pinned 条目不抛 KeyError
-        （summary 键表含 timeout_pinned）。"""
+    def test_parallel_reuse_of_legacy_pinned_no_keyerror(self, tmp_path):
+        """K-R14（SEE-1756 A5 改钉）：退役档条目经并行复用注入不抛
+        KeyError；verdict 词表外档位不再落 summary 计数键。"""
         from godot_qa_toolkit.mutation import executor
         from godot_qa_toolkit.mutation.diffengine import DiffPlan
         import godot_qa_toolkit.mutation.reporting as rep
@@ -282,7 +266,8 @@ class TestK14ParallelPinnedReuse:
             ok = False
             print("KeyError:", e)
         assert ok, "并行复用注入不得抛 KeyError"
-        assert r["summary"].get("timeout_pinned", 0) == 1
+        assert r["summary"]["mutants"] == 1
+        assert "timeout_pinned" not in r["summary"]
 
 
 class TestK1NarrowFixG1:
@@ -314,7 +299,7 @@ class TestK1NarrowFixG1:
         return (f"GQT_DIRECT_SCRIPTS={run}/{total} bail={bail}\n"
                 f"GQT_GUTTIMING gut_ms={ms}\n")
 
-    def _run_legs(self, monkeypatch, plans, seed_ms=None):
+    def _run_legs(self, monkeypatch, plans, seed_ms=None, tmp_path=None):
         """plans: [(verdict, gut_ms, scripts_run, scripts_total)]——经产品
         冷直驱循环 `_run_cold_legs`（入窗/毒守卫/归档全走产品代码）。
         seed_ms：复位后先入窗的历史样本（毒 run 丢弃的判别用）。"""
@@ -334,8 +319,9 @@ class TestK1NarrowFixG1:
             return _mutant_record(m, verdict, "probe", src="")
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
+        root = str(tmp_path) if tmp_path is not None else "."
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak",
+            "calc.gd", root, "src", "bak",
             [self._M(i) for i in range(len(plans))],
             self.FACE, set(), False, None, "", "", "", None, None, store, {},
             {"add": "h"}, kill_bail=True, direct_scripts=self.SCRIPTS)
@@ -565,7 +551,7 @@ class TestK3NarrowG2:
         def record_entry(self, entry: dict) -> None:
             self.entries[entry["id"]] = dict(entry)
 
-    def test_same_round_recheck_runs_once_and_takes_recheck(self, monkeypatch):
+    def test_same_round_recheck_runs_once_and_takes_recheck(self, tmp_path, monkeypatch):
         """§SPEC-023(b)：位点首次 timeout 后同轮复核一次、只复核一次；
         复核正常跑完 → 取复核判定（transient，不计卡住次数、不算击杀）。
         替身在单腿层。"""
@@ -585,7 +571,7 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(0)], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(0)], self.FACE, set(),
             False, None, "", "", "", None, None, self._Store(), {},
             {"add": "h"}, kill_bail=False)
         assert len(calls) == 2, f"单腿复核一次：{calls}"
@@ -594,7 +580,7 @@ class TestK3NarrowG2:
         assert not pairs[0][1].get("killed_by_nontermination"), \
             "复核正常跑完 → 取复核结果，不判变异体导致不终止"
 
-    def test_double_hang_kills_instead_of_pinned(self, monkeypatch):
+    def test_double_hang_kills_instead_of_pinned(self, tmp_path, monkeypatch):
         """§SPEC-023(a)（Owner 2026-12-12 裁决，取代旧 K-3 的 timeout_pinned
         档）：同轮两次卡住 → 判击杀（killed_by_nontermination），理由具名
         「变异体导致不终止」；挂起腿同轮复核一次（单腿调用 5 次）。"""
@@ -612,7 +598,7 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(i) for i in range(4)],
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(i) for i in range(4)],
             self.FACE, set(), False, None, "", "", "", None, None,
             self._Store(), {}, {"add": "h"}, kill_bail=False)
         assert len(calls) == 5, f"挂起腿复核一次：{calls}"
@@ -693,7 +679,7 @@ class TestK3NarrowG2:
         assert s2.get("executed") == 0, "不终止击杀位点下一轮直接复用、不重跑"
         assert len(s2.get("reused_nontermination_killed") or []) == 3, s2
 
-    def test_incremental_landing_survives_interruption(self, monkeypatch):
+    def test_incremental_landing_survives_interruption(self, tmp_path, monkeypatch):
         """K-R16：非挂起腿当场落库（中断后不重跑）。替身第二腿执行时，
         断言第一腿的条目已在库里——时序断言走产品循环。"""
         host_wait.reset_history()
@@ -709,18 +695,16 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(0), self._M(1)],
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(0), self._M(1)],
             self.FACE, set(), False, None, "", "", "", None, None, store,
             {}, {"add": "h"}, kill_bail=False)
         assert seen[0][1] == [], "第一腿前库为空"
         assert seen[1][1] != [], "第二腿执行时第一腿已入库（中断安全）"
 
-    def test_no_archive_revert_relabels_progress(self, monkeypatch):
+    def test_no_archive_revert_relabels_progress(self, tmp_path, monkeypatch):
         """§SPEC-023(d)（取代旧 K-R15 归档回退）：大面积卡住（5 挂两次
         +1 正常）不再被归档回退——5 个位点判击杀（变异体导致不终止），
-        进度面无 relabel。"""
-        import json as _json
-
+        进度面无改档。SEE-1756 A5：relabel 通道随超时钉死档一并退役。"""
         class _Reporter:
             def __init__(self) -> None:
                 self.counts: dict = {}
@@ -728,8 +712,7 @@ class TestK3NarrowG2:
 
             def record(self, m, verdict, elapsed_s=0.0) -> None:
                 label = verdict.get("verdict")
-                key = {"timeout": "timeout", "timeout_pinned":
-                       "timeout_pinned", "survived": "survived",
+                key = {"timeout": "timeout", "survived": "survived",
                        "killed": "killed"}.get(label, "other")
                 self.counts[key] = self.counts.get(key, 0) + 1
 
@@ -754,18 +737,17 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(i) for i in range(6)],
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(i) for i in range(6)],
             self.FACE, set(), False, None, "", "", "", None,
             reporter=reporter, store2=self._Store(), prior_entries={},
             scopes={"add": "h"}, kill_bail=False)
         assert reporter.relabels == [], \
             "归档回退已移除——进度面不得再被改档"
         assert reporter.counts.get("killed") == 5, reporter.counts
-        assert reporter.counts.get("timeout_pinned", 0) == 0
         assert sum(1 for _m, v in pairs
                    if v.get("killed_by_nontermination")) == 5
 
-    def test_directory_face_single_entry_per_leg(self, monkeypatch):
+    def test_directory_face_single_entry_per_leg(self, tmp_path, monkeypatch):
         """K-R19：目录形态（无脚本清单）同一条腿只入窗一次（双计会让
         P90 失真）——tail 带 marker 时也不得双计。"""
         host_wait.reset_history()
@@ -780,7 +762,7 @@ class TestK3NarrowG2:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._M(0)], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._M(0)], self.FACE, set(),
             False, None, "", "", "", None, None, self._Store(), {},
             {"add": "h"}, kill_bail=False, direct_scripts=None)
         key = host_wait.face_key(self.FACE)
@@ -800,46 +782,6 @@ class TestK3NarrowG2:
         executor._project_host_wait(results)
         assert all("host_wait" in r["summary"] for r in results), \
             [r.get("summary", {}).get("host_wait") for r in results]
-
-
-class TestK21ProgressRelabel:
-    """K-R21：`ProgressReporter.relabel` 的直接行为用例——真实 reporter
-    （分片落盘面同源），K-R15 的替身只钉「循环会调 relabel」。"""
-
-    @staticmethod
-    def _m(i):
-        return types.SimpleNamespace(line=i, stable_id=f"s#{i}")
-
-    def _reporter(self, tmp_path):
-        from godot_qa_toolkit.mutation.progress import ProgressReporter
-        return ProgressReporter(str(tmp_path), "res://src/x.gd", total=8)
-
-    def test_relabel_moves_counts_and_rewrites_shard(self, tmp_path):
-        rep = self._reporter(tmp_path)
-        for i in (1, 2):
-            rep.record(self._m(i), {"verdict": "timeout_pinned"}, 0.1)
-        rep.record(self._m(3), {"verdict": "killed"}, 0.1)
-        assert rep.counts["timeout_pinned"] == 2
-        done_before = rep.done
-        rep.relabel("timeout_pinned", "timeout", 2)
-        assert rep.counts["timeout_pinned"] == 0
-        assert rep.counts["timeout"] == 2
-        assert rep.done == done_before, "relabel 只改档位、不动 done/total"
-        payload = rep.payload()
-        assert payload["timeout"] == 2 and payload["timeout_pinned"] == 0
-        assert payload["killed"] == 1 and payload["done"] == done_before
-        shard = json.loads(rep._shard_path().read_text(encoding="utf-8"))
-        assert shard["timeout"] == 2 and shard["timeout_pinned"] == 0, \
-            "落盘分片必须与内存计数一致（进度面读侧同源）"
-
-    def test_relabel_ignores_unknown_label_and_nonpositive_n(self, tmp_path):
-        rep = self._reporter(tmp_path)
-        rep.record(self._m(1), {"verdict": "killed"}, 0.1)
-        before = dict(rep.counts)
-        rep.relabel("bogus_label", "timeout", 1)
-        rep.relabel("killed", "timeout", 0)
-        assert rep.counts == before, "未知档位 / 非正 n 不改计数（fail-safe）"
-
 
 
 class TestSpec023ColdHangRegistry:
@@ -879,7 +821,7 @@ class TestSpec023ColdHangRegistry:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         pairs = runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._mutant()], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._mutant()], self.FACE, set(),
             False, None, "", "", "", None, None, self._store(), {},
             {"sc": "h"}, kill_bail=False)
         v = pairs[0][1]
@@ -905,7 +847,7 @@ class TestSpec023ColdHangRegistry:
 
         monkeypatch.setattr(runner, "_run_single_mutant", fake_leg)
         runner._run_cold_legs(
-            "calc.gd", ".", "src", "bak", [self._mutant()], self.FACE, set(),
+            "calc.gd", str(tmp_path), "src", "bak", [self._mutant()], self.FACE, set(),
             False, None, "", "", "", None, None, self._store(), {},
             {"sc": "h"}, kill_bail=False)
         rows = hang_registry.rows()

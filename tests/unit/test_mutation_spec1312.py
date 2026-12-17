@@ -241,10 +241,9 @@ class TestValidityClassification:
             "godot_qa_toolkit.mutation.runner.resolve_exec_scheme",
             lambda *a, **k: (COLD_SCHEME, None))
 
-    def test_suspect_when_mutant_run_matches_dirty_baseline(self, tmp_path, monkeypatch):
-        # SEE-1631 §SPEC-027/D7（QA 裁决）：baseline 已红 ∧ mutant run
-        # 失败集合 ⊆ baseline（差集空且失败名可解析）→ survived
-        # （pre_existing_only——基线红失败对 mutant 无信息量）。
+    def test_red_only_run_on_dirty_baseline_aborts_named(self, tmp_path, monkeypatch):
+        # SEE-1756 A6 改钉：baseline 已红 ∧ mutant run 失败集合 ⊆ baseline
+        # 且整面执行完 → 整轮具名中止（不再发免跑幸存）；killed 恒 0。
         proj, target = self._write_project(tmp_path)
         dirty = (1, "---- 1 failing tests ----\n* test_old_flaky\n"
                     "    [Failed]: boom\nRan 2 tests.\nRun Summary\n")
@@ -257,13 +256,12 @@ class TestValidityClassification:
         monkeypatch.setattr(
             "godot_qa_toolkit.mutation.runner._run_gut_on_project", fake_run
         )
-        # SEE-1631 §SPEC-027/D7：无 marker 的脏流，失败 ⊆ 基线红 →
-        # survived（pre_existing_only）；非 kill 仍不给 ok。
         glob = self._materialize_selection(proj, ["test_a.gd"])
         result = run_mutation(str(target), str(proj), budget=2, tests_glob=glob)
         s = result["summary"]
-        assert s.get("survived", 0) == s["mutants"], s
-        assert s["killed"] == 0
+        assert s.get("run_error") is True, s
+        assert s.get("baseline_dirty") is True, s
+        assert s.get("killed", 0) == 0
 
     def test_no_summary_keeps_suspect(self, tmp_path, monkeypatch):
         """反例：失败 ⊆ 基线红但无 Run Summary（腿中止）→ suspect。"""

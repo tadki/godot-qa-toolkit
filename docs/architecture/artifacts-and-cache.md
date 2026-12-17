@@ -1,7 +1,7 @@
 # 制品与缓存读写矩阵（架构现状）
 
 > **源码边界**：`src/godot_qa_toolkit/` 中写盘的模块；路径以被测项目根 `<root>` 为基准
-> **关联契约**：写入边界见 [envelope.md](../contracts/envelope.md)，归属地图见 [measure-map.md](../contracts/measure-map.md)，续跑与执行机制见 [mutation-execution.md](../contracts/mutation-execution.md)
+> **关联契约**：写入边界见 [envelope.md](../contracts/envelope.md)，归属地图见 [measure-map.md](../contracts/measure-map.md)，续跑与执行机制见 [mutation-execution.md](../contracts/mutation-execution.md)，等价账本见 [mutation-equivalence.md](../contracts/mutation-equivalence.md)
 > **关联决策**：[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
 > **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的读写关系，取舍与沿革见关联决策。
 
@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|---|---|
 | `attribution-map.json`（归属地图） | `mutation/map_contract.py::refresh`，持 `<map>.lock`，经 `truth_select.ensure_map` 与增量管线以唯一临时文件加 `os.replace` 落盘 | `map_contract.status` 与 `view`（消费入口）、`verdict_source`（判定基线与新鲜度断言）、`truth_select`（选面）、`coverlink`（覆盖投影）、`coverage/mapping.py`、`risk/map_measure.py`、`plancheck.py`、`testscan.py` | `map_plan.decide` 的因素报告：schema、臂状态、recipe、测试面、内容指纹、feature 哈希、工具链哈希、视图契约 | 不自动删除；装不出来的地图原子重建 |
 | `attribution-map.json.lock` | `truth_select._refresh_lock`（flock） | 同左 | 不适用 | 不删；进程死亡时由操作系统释放 |
-| `gqt-mutation-resume-v2/<file-key>/`（`manifest.json` 与逐位点条目） | `mutation/resume2.py::ResumeStoreV2`：manifest 由收尾方单点写，条目由各执行进程经 `runner.py`、`runhelp.py`、`worker_channel.py` 写 | `planning._plan_diff_phase`（经 `planner.py` 与 `diffengine.py` 的跳过规则与 killer 证书校验）、`merging.py`、`killbail.py` | file-key（相对路径、tests_glob、算子版本、二进制类型、身份包摘要），加 header 与 scope 哈希、全签名、killed 证书 | 无自动清理；身份漂移的旧条目不读不写不删 |
+| `gqt-mutation-resume-v2/<file-key>/`（`manifest.json` 与逐位点条目） | `mutation/resume2.py::ResumeStoreV2`：manifest 由收尾方单点写，条目由各执行进程经 `runner.py`、`runhelp.py`、`worker_channel.py` 写 | `planning._plan_diff_phase`（经 `planner.py` 与 `diffengine.py` 的跳过规则与 killer 证书校验）、`merging.py`、`killbail.py` | file-key（项目内相对路径、`OPS_VERSION`、二进制类型、身份包摘要，不含测试面），加 header 与 scope 哈希、内容签名（不含行号）、`scene_hash`、位点级 `face_digest`、killed 证书与击杀测试选面 | 无自动清理；身份漂移的旧条目不读不写不删；基线脏且红测试未被剔除的中止路径经 `purge_file_entries` 撤除该文件全部条目（manifest 不动） |
 | `gqt-coverage/<key>.json`（覆盖投影派生缓存） | `mutation/coverlink.py`，投影时写穿 | 同模块的 `load_projected_coverage`（coverage 前置过滤） | 绑定包逐项比对：map schema、recipe、目标文件 sha、测试面摘要、映射内容哈希、执行证据哈希 | 无自动清理 |
 | `gqt-timing/<key>.json`（耗时历史） | `timing.py::TimingStore`，由 `cli.py` 构造，mutation 的串行路径使用 | 同左 | 7 天有效期加 `git_rev`；键是文件真实路径、套件类型与 tests_glob 的 sha1 | 过期条目读作无历史，文件不删 |
 | `gqt-mutation-cost-priors.json`（成本先验） | `mutation/cost_priors.py::record`，`executor.py` 单文件收尾时写，单写者 | `cost_priors.prefers_serial`（`executor.py` 的串并行仲裁） | 不失效；跨轮合并，0 值不覆盖旧值 | 无 |
@@ -78,6 +78,7 @@ flowchart LR
 
 - **真实源码树不落改动。** 变异只在影子槽内写目标（`mutation/shadow.py::inject_mutant`，临时文件加 `os.replace`）；测量在树插桩前先备份，`finally` 原子恢复（`measurement/backup.py`）。
 - **一个制品一个写入方。** 地图只由 `map_contract.refresh` 续新；续跑 manifest 只由收尾方写；成本先验只有 `cost_priors.record` 一个写者。
+- **项目等价账本只读。** `<root>/.gqt-equivalents.json` 由调用方手工登记，gqt 只在规划期读取（`equivalent.load_project_ledger`），不写、不改名；字段与生效规则见 [mutation-equivalence.md](../contracts/mutation-equivalence.md)。
 - **原子写。** 地图、续跑条目、耗时历史与进度分片都是先写临时文件再 `os.replace`，读者不会读到半截文件。
 - **`.qa-cache/.gitignore` 有两种语义。** 建槽前置（`gutexec/workspace.py::ensure_qa_cache_ignored`）在文件不存在或内容不是 `*` 时覆写，写失败即失败；地图写入路径（`truth_select._ensure_map_dir_self_ignored`）只在文件不存在时写，写失败不报。两者是有意不同的。
 - **跨进程互斥靠 flock。** 地图锁、`probe-rw.lock`、池账本锁、每槽锁、并发闸槽位；持锁进程死亡时由操作系统释放。

@@ -239,7 +239,10 @@ class TestCoveredVerdictConsistency:
         full = mrunner.run_mutation(str(target), str(proj), budget=10,
                                     select_mode="line", mutate_all=True,
                                     reuse_coverage=False)
-        assert full["summary"]["killed"] == 6
+        # SEE-1756 R3-M6 改钉：四条入口的覆盖段同一判定——行级选面下，
+        # 可插桩但无映射测试的行（行 5）在全量腿同样 uncovered 跳过；
+        # covered 位点（行 2 × 3）两腿 verdict 集合逐位一致。
+        assert full["summary"]["killed"] == 3
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
         filtered = mrunner.run_mutation(str(target), str(proj), budget=10,
                                         select_mode="line", mutate_all=True,

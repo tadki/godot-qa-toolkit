@@ -28,6 +28,13 @@ GD_TARGET = ("func add(a, b):\n"
              "\treturn a + b\n")
 
 
+def _sel_face(proj):
+    """SEE-1756 A2 改钉：运行面用物化选择目录（killer 可判在选面）。"""
+    from godot_qa_toolkit.mutation.truth_select import materialize_selection
+    return materialize_selection(str(proj),
+                                 ["res://tests/unit/save/test_save.gd"])
+
+
 def _write_project(tmp_path):
     proj = tmp_path / "proj"
     (proj / "addons" / "gut").mkdir(parents=True, exist_ok=True)
@@ -61,6 +68,14 @@ def _mutants_of(target):
     return build_manifest(src, target, _collect_mutations(src, target))
 
 
+def _killer_name(proj):
+    """种子证书的击杀测试名（deps 闭包按契约 10 保留文本起步，与签发同参）。"""
+    import re as _re
+    fs = Path(proj) / "tests/unit/save/test_save.gd"
+    names = _re.findall(r"^func\s+(test_\w+)", fs.read_text(), flags=_re.M)
+    return names[0] if names else "test_x"
+
+
 def _real_cert(proj):
     """SEE-1550 killed 证书门：预置条目必须携带可通过 certificate_valid 的
     证书（killer=fixture 测试脚本，script/deps sha1 对真实文件计算）。"""
@@ -80,8 +95,15 @@ def _real_cert(proj):
             str(proj), script_res, _names[0] if _names else "test_x"),
         "deps_sha1": __import__(
             "godot_qa_toolkit.mutation.identity", fromlist=["x"]
-        ).deps_closure_sha1(str(proj), script_res),
+        ).deps_closure_sha1(str(proj), script_res,
+                                               test_name=_killer_name(proj)),
     }]
+
+
+def _seed_scene_hash(proj):
+    """SEE-1756 C3：种子 manifest 的场景哈希与运行面同值（无场景 = 空集）。"""
+    from godot_qa_toolkit.mutation.identity import scene_mount_hash
+    return scene_mount_hash(str(proj), "res://calc.gd")
 
 
 def _seed_store(proj, target):
@@ -91,7 +113,8 @@ def _seed_store(proj, target):
     from godot_qa_toolkit.gutexec.engine import detect_binary_kind
     ident = identity_pack(str(proj), detect_binary_kind())
     return ResumeStoreV2(proj, target, "res://tests/unit/save/",
-                         binary_kind=detect_binary_kind(), identity=ident)
+                         binary_kind=detect_binary_kind(), identity=ident,
+                         scene_hash=_seed_scene_hash(proj))
 
 
 def _seed_killed_prior(proj, target):
@@ -137,7 +160,7 @@ def test_parallel_diff_with_reuse_builds_report(tmp_path, monkeypatch,
                                          "elapsed": 5.0})
 
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
 
     r = result["results"][0]
     s = r["summary"]
@@ -162,7 +185,7 @@ def test_parallel_first_run_has_no_diff_disclosures(tmp_path, monkeypatch,
                                          "elapsed": 5.0})
 
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
 
     s = result["results"][0]["summary"]
     assert "diff_skipped" not in s
@@ -294,7 +317,7 @@ def test_zero_executed_reuses_precomputed_baseline(tmp_path, monkeypatch):
                                          "elapsed": 5.0})
 
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
 
     r = result["results"][0]
     assert r["ok"] is True

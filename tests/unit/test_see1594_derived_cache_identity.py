@@ -396,8 +396,8 @@ class TestS22SelectionMetadataConsistency:
         target = Path(proj) / TARGET
         disclosures: dict = {}
         uncovered, pool = planner._apply_coverage_prefilter(
-            plan, str(target), str(proj), "res://tests/unit/", None, True,
-            disclosures, identity=None, tests_scripts=[UNIT])
+            plan.executed, str(target), str(proj), "res://tests/unit/", None,
+            True, disclosures, identity=None, tests_scripts=[UNIT])
         err = capsys.readouterr().err
         # 缺省 = 未解析哨兵 → 通用回退（默认解析）正常命中，绝不误报显式
         # --tests；「不过滤」语义由显式 None 分支承担
@@ -512,10 +512,10 @@ class TestS3UnifiedPrefilter:
         for name, fn, path_arg in (
                 ("planner", planner._apply_coverage_prefilter, target),
                 ("executor", executor._apply_coverage_prefilter, str(target))):
-            plan = SimpleNamespace(executed=list(mutants))
             disclosures: dict = {}
-            unc, pool = fn(plan, path_arg, str(proj), "res://tests/unit/",
-                           None, True, disclosures=disclosures,
+            unc, pool = fn(list(mutants), path_arg, str(proj),
+                           "res://tests/unit/", None, True,
+                           disclosures=disclosures,
                            identity=None, tests_scripts=[UNIT])
             out[name] = ([u.stable_id for u in unc],
                          [p.stable_id for p in pool],
@@ -581,10 +581,10 @@ class TestS3UnifiedPrefilter:
         for name, fn, path_arg in (
                 ("planner", planner._apply_coverage_prefilter, target),
                 ("executor", executor._apply_coverage_prefilter, str(target))):
-            plan = SimpleNamespace(executed=list(mutants))
             disclosures: dict = {}
-            unc, pool = fn(plan, path_arg, str(proj), "res://tests/unit/",
-                           None, True, disclosures=disclosures,
+            unc, pool = fn(list(mutants), path_arg, str(proj),
+                           "res://tests/unit/", None, True,
+                           disclosures=disclosures,
                            identity=None, tests_scripts=[UNIT])
             err = capsys.readouterr().err
             out[name] = ([u.stable_id for u in unc],

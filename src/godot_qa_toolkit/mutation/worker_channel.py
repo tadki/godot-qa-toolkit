@@ -406,8 +406,7 @@ def _legs_resolve_transient_if_clean(hot_row, verdict) -> None:
     if hot_row is None:
         return
     v = verdict or {}
-    if v.get("verdict") in ("timeout", "timeout_pinned", "run_error",
-                             "invalid_mutant"):
+    if v.get("verdict") in ("timeout", "run_error", "invalid_mutant"):
         return
     if v.get("killed_by_nontermination"):
         return
@@ -711,17 +710,20 @@ def _wb_parity_inject(slot, target_rel, original_src, target_res):
         return None, f"parity injection failed for {target_res}: {e}"
 
 
-def _wb_record_factory(reporter, store2, prior_entries, scopes):
-    """记录回调：reporter 进度 + v2 条目增量落盘（乐观 streak）。"""
+def _wb_record_factory(reporter, store2, prior_entries, scopes,
+                       site_faces=None):
+    """记录回调：reporter 进度 + v2 条目增量落盘（无 streak；位点落盘
+    摘要按位点组算——site_faces[sid] 优先，回退 store2.face_digest）。"""
     def _record(m, verdict, elapsed_s=0.0):
         if reporter is not None:
             reporter.record(m, verdict, elapsed_s)
         if store2 is not None:
-            from .diffengine import make_entry, streak_for
-            prior = prior_entries.get(m.stable_id)
-            streak, v2 = streak_for(prior, verdict["verdict"])
-            store2.record_entry(make_entry(m, verdict, v2, streak,
-                                           scopes or {}, time.time()))
+            from .diffengine import make_entry
+            face = (site_faces or {}).get(getattr(m, "stable_id", "")) \
+                or getattr(store2, "face_digest", None)
+            store2.record_entry(make_entry(
+                m, verdict, verdict["verdict"], scopes or {}, time.time(),
+                face_digest=face))
     return _record
 
 
@@ -735,7 +737,8 @@ def execute_worker_branch(path, project_root, original_src, mutants,
                           red_pairs: list[tuple[str, str]] | None = None,
                           baseline_red_map=None,
                           allow_tests: list | None = None,
-                          expected_scheme: str | None = None):
+                          expected_scheme: str | None = None,
+                          site_faces: "dict | None" = None):
     """§SPEC-020 W 通道接线（薄层）：注入/冷跑/记录/分类回调注入编排层。
 
     SEE-1606 §SPEC-P1：worker 注入路径的 route_target 重解析只做比对——
@@ -744,7 +747,7 @@ def execute_worker_branch(path, project_root, original_src, mutants,
     runner 域符号在函数体内延迟 import（baseline.py 先例）——避免
     runner ↔ worker_channel 的模块级循环依赖。
     """
-    from .reporting import classify_worker_leg
+    from .reporting import BaselineRedUnskipped, classify_worker_leg
 
     route = route_target(project_root, target_res)
     if expected_scheme == WORKER_SCHEME and route.channel != CHANNEL_WORKER:
@@ -754,31 +757,41 @@ def execute_worker_branch(path, project_root, original_src, mutants,
     # （`_cold_direct_of` 单源），冷跑回调直接复用这个结果。
     cold_direct = _cold_direct_of(tests_scripts, kill_bail,
                                   baseline_failures)
-    return run_worker_legs(
-        mutants, slot, target_rel, target_res, route.closure, kind,
-        tests_glob,
-        inject_fn=lambda m: _wb_inject(m, slot, target_rel, original_src,
-                                       target_res),
-        cold_runner=lambda m, seq: _wb_cold(
-            m, seq, path=path, project_root=project_root,
-            original_src=original_src, tests_glob=tests_glob,
-            baseline_failures=baseline_failures, baseline_dirty=baseline_dirty,
-            slot=slot, auto_name=auto_name, ownership_fn=ownership_fn,
-            target_rel=target_rel, target_res=target_res,
-            direct_scripts=cold_direct,
-            red_pairs=red_pairs,
-            scope_hash=(scopes or {}).get(getattr(m, "scope_id", ""))),
-        record_fn=_wb_record_factory(reporter, store2, prior_entries, scopes),
-        classify_fn=lambda m, leg: classify_worker_leg(
-            m, leg, baseline_failures, baseline_dirty, ownership_fn,
-            project_root, original_src,
-            baseline_red_map=baseline_red_map),
-        leg_timeout_s=max(60, int(_adaptive_timeout_ref() or 60)),
-        allow_tests=allow_tests,
-        baseline_failures=set(baseline_failures or ()),
-        parity_inject_fn=lambda: _wb_parity_inject(slot, target_rel,
-                                                   original_src, target_res),
-        timings_out=timings_out,
-        kill_bail=kill_bail, tests_scripts=tests_scripts,
-        red_pairs=red_pairs, baseline_red_map=baseline_red_map,
-        scopes=scopes)
+    try:
+        return run_worker_legs(
+            mutants, slot, target_rel, target_res, route.closure, kind,
+            tests_glob,
+            inject_fn=lambda m: _wb_inject(m, slot, target_rel, original_src,
+                                           target_res),
+            cold_runner=lambda m, seq: _wb_cold(
+                m, seq, path=path, project_root=project_root,
+                original_src=original_src, tests_glob=tests_glob,
+                baseline_failures=baseline_failures,
+                baseline_dirty=baseline_dirty,
+                slot=slot, auto_name=auto_name, ownership_fn=ownership_fn,
+                target_rel=target_rel, target_res=target_res,
+                direct_scripts=cold_direct,
+                red_pairs=red_pairs,
+                scope_hash=(scopes or {}).get(getattr(m, "scope_id", ""))),
+            record_fn=_wb_record_factory(reporter, store2, prior_entries,
+                                         scopes, site_faces=site_faces),
+            classify_fn=lambda m, leg: classify_worker_leg(
+                m, leg, baseline_failures, baseline_dirty, ownership_fn,
+                project_root, original_src,
+                baseline_red_map=baseline_red_map),
+            leg_timeout_s=max(60, int(_adaptive_timeout_ref() or 60)),
+            allow_tests=allow_tests,
+            baseline_failures=set(baseline_failures or ()),
+            parity_inject_fn=lambda: _wb_parity_inject(slot, target_rel,
+                                                       original_src,
+                                                       target_res),
+            timings_out=timings_out,
+            kill_bail=kill_bail, tests_scripts=tests_scripts,
+            red_pairs=red_pairs, baseline_red_map=baseline_red_map,
+            scopes=scopes)
+    except BaselineRedUnskipped:
+        # SEE-1756 A6 + R2-M11：中止撤到文件级（同文件其它分片本轮判定
+        # 一并撤除），随后上抛由 chunk 侧转 run_error。
+        if store2 is not None:
+            store2.purge_file_entries()
+        raise

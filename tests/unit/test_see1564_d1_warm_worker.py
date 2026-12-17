@@ -72,7 +72,8 @@ def _install_worker_fakes(monkeypatch):
              prior_entries, scopes, ownership_fn, timings_out=None,
              kill_bail=False, tests_scripts=None,
              red_pairs=None, baseline_red_map=None, allow_tests=None,
-             expected_scheme=None):
+             expected_scheme=None,
+             site_faces=None):
         raw = runner_mod._run_cold_legs(
             path, project_root, original_src, "", mutants, tests_glob,
             baseline_failures, baseline_dirty, slot, auto_name, target_rel,
@@ -135,8 +136,12 @@ def test_warm_worker_second_round_full_reuse(tmp_path, monkeypatch):
         "store entries must carry runtime certificates (A09): "
         f"certs_seen={certs_seen}")
 
+    # SEE-1756 A2 改钉：运行面用物化选择目录（killer 可判在选面）
+    from godot_qa_toolkit.mutation.truth_select import materialize_selection
+    sel_face = materialize_selection(
+        proj, ["res://tests/unit/save/test_save.gd"])
     r2 = run_mutation_files([target], proj, budget=10, timeout_s=60,
-                            tests_glob="res://tests/unit/save/", jobs=2)
+                            tests_glob=sel_face, jobs=2)
     s2 = r2["results"][0]["summary"]
     assert s2["executed"] == 0, (
         f"second worker-channel round must fully reuse (D-1), got "

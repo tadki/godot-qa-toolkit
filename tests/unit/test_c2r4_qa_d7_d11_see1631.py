@@ -37,6 +37,7 @@ def _reset_runner_globals():
     _runner_mod._BASELINE_RED_MAP = set()
     _runner_mod._FACE_SCRIPT_BY_BASENAME = {}
 from godot_qa_toolkit.mutation.reporting import (
+    BaselineRedUnskipped,
     _classify_mutant_run,
     _classify_worker_leg_impl,
 )
@@ -143,18 +144,20 @@ def test_d9_dropped_purged_increment_shape():
 # D7：失败 ⊆ 基线红 → 真实存活（两车道；kill 判定不削弱）
 # --------------------------------------------------------------------------
 
-def test_d7_cold_no_skip_primitive_red_subset_survived():
-    """beacon/降级冷腿（无 skip 原语）：失败集 ⊆ 基线红 **且整面执行完**
-    （Run Summary 在场）→ survived。"""
+def test_d7_cold_no_skip_primitive_red_subset_aborts_named():
+    """SEE-1756 A6 改钉：beacon/降级冷腿（无 skip 原语）失败集 ⊆ 基线红
+    **且整面执行完**（Run Summary 在场）→ 具名中止，不再发免跑幸存。"""
     tail = ("res://tests/unit/test_red.gd\n* test_red_always_fails\n"
             "[Failed] test_red_always_fails\nRan 2 tests.\n"
             "Run Summary\n")
-    rec = _classify_mutant_run(
-        _mk_mutant(), rc=1, tail=tail,
-        baseline_failures={"test_red_always_fails"}, baseline_dirty=True)
-    assert rec["verdict"] == "survived"
-    assert "pre-existing red" in rec["reason"]
-    assert rec["pre_existing_only"] is True
+    try:
+        _classify_mutant_run(
+            _mk_mutant(), rc=1, tail=tail,
+            baseline_failures={"test_red_always_fails"}, baseline_dirty=True)
+    except BaselineRedUnskipped as e:
+        assert e.names == ["test_red_always_fails"]
+    else:
+        raise AssertionError("无跳过原语的整面红差集必须具名中止")
 
 
 def test_d7_cold_no_full_face_evidence_stays_suspect():

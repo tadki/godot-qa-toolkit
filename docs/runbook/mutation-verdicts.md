@@ -102,28 +102,42 @@ gqt mutation src/save/save_manager.gd --project-root . --lines 10-20,30,35-40
 ## Differential resume and caliper reruns
 
 - Differential resume is on by default: unchanged scopes with
-  killed/suspect/invalid verdicts are reused; survived/timeout/run_error sites
-  always re-run (red line); `--mutate-all` forces full execution. The
-  content-addressed line-group glob participates in the resume key, so upgraded
-  or changed groups naturally miss old entries and rerun once; no stale verdict
-  is reused across different test sets. Stored killed entries issue
-  `killed_by` certificates through the same ownership query as the live path,
-  and both the serial rebuild and worker injection bring those certificates
-  back into `killed_by_certificates`; file-level and per-group glob stores
-  both participate, so multi-group targets reuse settled killed / invalid /
-  suspect entries on later runs. `resumed` exposes the reused count and
-  `killed_cert_omitted` exposes killed records still lacking a certificate.
+  killed/suspect/invalid verdicts are reused, and so are non-termination kills
+  (two non-transient hangs). survived/timeout/run_error sites always re-run
+  (red line); `--mutate-all` forces full execution and does not affect the
+  equivalence ledger. A stored killed entry is reused only when its certificate
+  is valid **and** every killer test in it is in this site's current selection
+  (`killer_not_selected` otherwise); a `suspect` or non-termination entry only
+  while the site's face digest is unchanged (`face_changed` otherwise).
+- Selection and face digest are computed per site, from the test group that
+  site actually runs: its line group in line selection, its enclosing function
+  group in `fn` selection, the whole face in `file`/`full`. A face that cannot
+  be enumerated (an explicit `--tests` directory) makes killed entries rerun
+  conservatively, with one stderr disclosure explaining how to get reuse back
+  (omit `--tests`, or pass a `.gd` file / auto-selection dir).
+- The resume key is the file's project-relative path, `OPS_VERSION`, the
+  engine binary kind and the identity pack only — it does not contain the test
+  face, so adding or removing test scripts or moving between selections does
+  not rotate the ledger. All groups of one file share one store directory, and
+  each entry stores its own site's face digest.
+- Stored killed entries issue `killed_by` certificates through the same
+  ownership query as the live path; both the serial rebuild and worker
+  injection bring them back into `killed_by_certificates`. `resumed` exposes
+  the reused count, `reused_nontermination_killed` the reused non-termination
+  ids and `killed_cert_omitted` killed records still lacking a certificate.
 - `# gqt: no-mutate` filters sites (on or directly above a top-level `func` =
   function-level, anywhere else = line-level).
 - Caliper reruns (`--mutation` / `--lines`) bypass the coverage prefilter. They
-  differ on diff reuse: a stable-id rerun (`--mutation`) also
-  bypasses it and always executes fresh — the fair spot-check channel against
-  false negatives, even when `--lines` is passed alongside. A line rerun
+  differ on diff reuse: a stable-id rerun (`--mutation`) always executes fresh
+  — the fair spot-check channel against false negatives, even when `--lines`
+  is passed alongside — and fails by name on an equivalent site. A line rerun
   (`--lines`, or the compact `<file>.gd#<lines>` address) goes through the same
-  differential resume as the default path and discloses reused ids as
-  `diff_skipped`; `--mutate-all` still forces full execution there. Both still
-  use the selected lines' runtime test sets unless `--tests` explicitly takes
-  over.
+  decision function as the default path, with or without a manifest or
+  `--mutate-all`, and discloses reused ids as `diff_skipped` and every
+  selected site's trigger in `site_decisions`. Equivalent sites are not
+  executed on either caliper ([mutation-equivalence.md](mutation-equivalence.md)).
+  Both use the selected lines' runtime test sets unless `--tests` explicitly
+  takes over.
 
 ## Hangs and non-termination
 
@@ -136,15 +150,31 @@ gqt mutation src/save/save_manager.gd --project-root . --lines 10-20,30,35-40
   **killed**, counted in `killed` / `kill_rate` / the ok gate, and reported
   separately as `nontermination_killed` / `nontermination_sites` /
   `nontermination_reason`. A non-termination kill reuses on the next run
-  (`diff_skipped_reasons[sid] = reused:nontermination_killed`) until the
-  selection face or the target changes. Hang count never changes the verdict on
-  its own. D5 cross-run `timeout_pinned` is a separate track; unconfirmed
-  entries rerun each run.
-- Killed certificates use schema `killer-cert/4`: they bind the killer test
-  function body plus its in-script helpers, script-level state and the
-  dependency closure. Adding or editing an unrelated test in the same script
-  does not invalidate them. `OPS_VERSION` is the current `see1550/6`; an upgrade
-  invalidates prior differential results once (full rerun).
+  (`diff_skipped_reasons[sid] = reused:nontermination_killed`) **only while
+  the site's face digest is unchanged**, otherwise it reruns as `face_changed`.
+  The shared hang registry is the only place hangs are counted. An entry left
+  over from the older `timeout_pinned` scheme is executed once as
+  `retry:unknown_verdict:<value>`.
+- Killed certificates use schema `killer-cert/5`: the fingerprint is the
+  killer test's body, the in-script functions it reaches, script-level
+  declarations, GUT hooks, engine callbacks and `static` functions, and the
+  dependency closure from that text; sibling tests do not enter it. A dynamic
+  call in that text blocks the certificate unless positively classified.
+  `OPS_VERSION` is the current `see1756/7`; after a key or certificate version
+  bump the first run is a full rerun — make the switch only between two
+  Harden rounds.
+
+## Reading reuse and the ledger
+
+- `summary.site_decisions` maps every stable id to its trigger: `equivalent(…)`,
+  `uncovered:*`, `reused:*` and `budget_untouched` mean not executed; every
+  other value is a rerun reason. Dry-run carries the same map; a single-site
+  `--mutation` run does not. The vocabulary is in the
+  [machine contract](../contracts/mutation-equivalence.md).
+- A dirty baseline whose red tests were not physically skipped aborts the run
+  (`ok=false`, `summary.run_error=true`) without persisting site verdicts.
+  Fix the baseline first. Equivalent sites:
+  [mutation-equivalence.md](mutation-equivalence.md).
 
 ## Output & exit codes
 

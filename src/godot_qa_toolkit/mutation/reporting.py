@@ -221,7 +221,7 @@ _PLAN_GROUPS = {
     "preconditions": ("baseline_dirty", "baseline_failures",
                       "baseline_failure_names", "baseline_skip",
                       "kill_bail", "kill_bail_face", "kill_bail_scripts",
-                      "test_filter", "timeout_streak_suspended"),
+                      "test_filter"),
 }
 
 
@@ -265,7 +265,6 @@ _PLAN_FIELD_PARTITION = {
     "slot_mode": "runtime", "freshness": "runtime",
     "worker_channel": "runtime", "adaptive_timeout_s": "runtime",
     "timing_source": "runtime", "kill_bail_scripts": "runtime",
-    "timeout_streak_suspended": "runtime",
 }
 _PLAN_FAILURE_PATHS = (
     "route_drift", "selection_map_unusable", "no_mapped_tests",
@@ -517,11 +516,18 @@ def _script_qualified_new(tail: str, bare: "set[str]",
     except Exception:
         face_map = {}
     qualified = parse_failures_with_scripts(tail)
-    if qualified:
-        return {n for s, n in qualified
-                if s != "*" and (_face_resolve(s, face_map), n)
-                not in red_map}
-    return bare - baseline_failures
+    if not qualified:
+        return bare - baseline_failures
+    # D-005（Owner 2026-12-16）：混有脚本头的腿上，无脚本头的失败行按
+    # 名字对基线红判——在基线红里不算新失败，不在仍算新失败（两个方向
+    # 都不丢）。''（无脚本上下文）与 '*'（Run Summary 段）同属「脚本归属
+    # 不可信」，不参与脚本限定豁免。
+    scripted = [(sc, n) for sc, n in qualified if sc not in ("*", "")]
+    headerless = {n for sc, n in qualified if sc in ("*", "")}
+    new_scripted = {n for sc, n in scripted
+                    if (_face_resolve(sc, face_map), n) not in red_map}
+    new_headerless = {n for n in headerless if n not in baseline_failures}
+    return new_scripted | new_headerless
 
 
 def _face_resolve(observed: str, face_map: "dict[str, str]") -> str:
@@ -530,6 +536,49 @@ def _face_resolve(observed: str, face_map: "dict[str, str]") -> str:
     if not face_map:
         return observed
     return face_map.get(_P(observed).name, observed)
+
+
+class BaselineRedUnskipped(Exception):
+    """SEE-1756 A6：基线脏且红测试未被物理剔除（跳过原语缺失或 removed==0）
+    而差集只有基线红——不再发「免跑幸存」，整个 run 具名中止，先修基线。"""
+
+    def __init__(self, names: list[str]):
+        self.names = sorted(names)
+        super().__init__(
+            f"baseline has {len(self.names)} failing test(s) and they were "
+            f"NOT physically skipped on this leg (no skip primitive or "
+            f"removed=0): {self.names[:3]} — fix the baseline first")
+
+
+def _baseline_dirty_unskipped_result(file: str, names: list[str]) -> dict:
+    """SEE-1756 A6：基线不干净且红测试未被剔除 → 整个 run 具名中止契约。
+
+    ok=false、summary.run_error=true、failures 只带中止原因（零位点判定）、
+    提示先修基线。"""
+    failures = sorted(names)
+    return {
+        "tool": "mutation",
+        "ok": False,
+        "summary": {
+            "file": file,
+            "run_error": True,
+            "baseline_dirty": True,
+            "baseline_failures": len(failures),
+            "baseline_failure_names": failures,
+            "error": (f"baseline has {len(failures)} failing test(s) and "
+                      "they were not physically skipped on this run — "
+                      "mutation data untrustworthy, fix the baseline first"),
+            "suggested_action": ("make the baseline green or rerun with a "
+                                 "face that physically skips baseline red "
+                                 "tests (default line/fn selection, "
+                                 "--mutation/--lines caliper)"),
+        },
+        "failures": [{
+            "reason": ("run aborted: baseline red tests were not physically "
+                       f"skipped while failures ⊆ baseline reds: "
+                       f"{failures[:3]} — fix the baseline first"),
+        }],
+    }
 
 
 def _classify_mutant_run(m: Mutant, rc: int, tail: str,
@@ -571,21 +620,15 @@ def _classify_mutant_run(m: Mutant, rc: int, tail: str,
                 f"baseline_skip applied (physically skipped {removed} red "
                 f"test(s)) with empty diff after {m.kind} "
                 f"{m.original}→{m.mutated} — real survival", src=None)
-        # SEE-1631 §SPEC-027/D7（Leader 复核修正）：无跳过原语的车道
-        # （beacon 兜底腿/降级冷腿——宿主不下发 skip_red）失败集 ⊆ 基线
-        # 红 **且整面执行完**（GUT 收尾汇总在场）→ 真实存活；拿不到整面
-        # 证据（引擎崩溃/看门狗杀/提前退出——绿杀手可能根本没执行）保持
-        # suspect（Harti 加固语义不变）。新失败仍 killed（判定不削弱）。
+        # SEE-1631 §SPEC-027：跳过原语生效（红测已被物理移除）时，空差集
+        # = 真实存活——判 survived（不落 suspect），冷/worker 两个车道同
+        # 语义。SEE-1756 A6：**无跳过原语的车道**（beacon 兜底腿/降级冷腿
+        # ——宿主不下发 skip_red）失败集 ⊆ 基线红且整面执行完，不再发
+        # 「免跑幸存」——具名中止整个 run（fail-safe 只偏向重跑，先修
+        # 基线）。新失败仍 killed（判定不削弱）。
         if bare and bare.issubset(baseline_failures) \
                 and "Run Summary" in tail:
-            rec = _mutant_record(
-                m, "survived",
-                f"only pre-existing red failures after {m.kind} "
-                f"{m.original}→{m.mutated} (no skip primitive on this "
-                f"leg; full face completed) — real survival", src=None)
-            # 差分复用标记：与旧 suspect 同信息量（重跑无增益）
-            rec["pre_existing_only"] = True
-            return rec
+            raise BaselineRedUnskipped(bare)
         return _mutant_record(m, "suspect",
                               f"dirty baseline ∧ empty diff after {m.kind} "
                               f"{m.original}→{m.mutated} — cannot distinguish "
@@ -633,15 +676,13 @@ def _report_base_summary(file: str, killed: int, survived: int,
     return summary, total
 
 
-def _report_conditional_keys(summary: dict, stage_timings, resumed, pinned_count,
+def _report_conditional_keys(summary: dict, stage_timings, resumed,
                              disclosures, timing_meta) -> None:
     """条件披露键（§SPEC-202 / SEE-1400 / §SPEC-1420-08/01/07 / SEE-1356）。"""
     if stage_timings is not None:
         summary["stage_timings"] = stage_timings
     if resumed is not None:
         summary["resumed"] = resumed
-    if pinned_count:
-        summary["timeout_pinned"] = pinned_count
     if disclosures:
         summary.update(disclosures)
     summary.update(timing_meta or explicit_timing_meta())
@@ -674,7 +715,6 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
                      timing_meta: dict | None = None,
                      resumed: int | None = None,
                      disclosures: dict | None = None,
-                     pinned_count: int = 0,
                      slot_info: dict | None = None,
                      original_src: str | None = None,
                      adaptive_timeout_s: int = 0,
@@ -715,7 +755,7 @@ def _mutation_report(file: str, killed: int, survived: int, timeout_count: int,
     _apply_mechanism_disclosures(summary, results, slot_info, original_src)
     # §SPEC-202 只加不改：完整报告路径恒携带 8 阶段全键（缺省阶段 0.0）；
     # dry-run / 零位点 / setup 错误契约不经本函数，形态零变化。
-    _report_conditional_keys(summary, stage_timings, resumed, pinned_count,
+    _report_conditional_keys(summary, stage_timings, resumed,
                              disclosures, timing_meta)
     # SEE-1416 §SPEC-1416-1：summary 自足——非 killed verdict 的 top 明细
     # 投影进场（键恒在场，`| jq '.summary'` 切片也不失明；零命中为空数组）。
@@ -927,7 +967,7 @@ def _worker_leg_preconditions(m, leg, tag: str, src: str) -> "dict | None":
             src=src)
     if not leg.gut_ran:
         # §SPEC-021：宿主目录面上限到点的具名证据在场 → 与冷通道腿超时
-        # 同档的 timeout verdict（原因含配置上限值）；apply_timeout_streaks
+        # 同档的 timeout verdict（原因含配置上限值）；卡住计数见 hang_registry
         # / executor ok 口径随冷通道 timeout 语义走。无超时证据的
         # gut_ran=false 仍是笼统 run_error（既有默认路径不动）。
         if getattr(leg, "dir_capped", False):

@@ -123,17 +123,20 @@ class TestIdentityPack:
                       'More="*res://autoload/events.gd"\n')
         assert boot_wiring_hash(str(proj)) != h1
 
-    def test_wiring_hash_sensitive_to_tscn_refs(self, tmp_path):
+    def test_wiring_hash_insensitive_to_tscn_refs(self, tmp_path):
+        """SEE-1756 A4 改钉：tests 树的 .tscn 名字清单移出身份包——增删
+        测试引用的场景文件不改变 boot_wiring_hash（不再触发全量账本更换；
+        场景内容变化由位点身份的场景哈希承接）。"""
         proj = _write_project(tmp_path)
         h1 = boot_wiring_hash(str(proj))
         tests = proj / "tests"
         tests.mkdir()
         (tests / "test_scene.gd").write_text(
             'const S := preload("res://scenes/main.tscn")\n')
-        assert boot_wiring_hash(str(proj)) != h1
+        assert boot_wiring_hash(str(proj)) == h1
 
     def test_wiring_hash_ignores_non_tscn_refs(self, tmp_path):
-        """wiring hash 只收 .tscn 字面量——.gd 字面量与普通字符串不触发
+        """wiring hash 不收 tests 树资源清单——.gd 字面量与普通字符串不触发
         接线失效（.gd 内容漂移由 killer 证书与差分 scope hash 承接）。"""
         proj = _write_project(tmp_path)
         h1 = boot_wiring_hash(str(proj))
@@ -165,9 +168,12 @@ class TestKillCertificate:
         proj = _write_project(tmp_path, with_gut=False)
         tests = proj / "tests"
         tests.mkdir()
+        # SEE-1756 C1：deps 闭包从击杀闭包文本起步——preload 放进击杀测试
+        # 函数体，使「依赖变化失效证书」的钉子仍走闭包面。
         (tests / "test_x.gd").write_text(
             'extends GutTest\n\nconst H := preload("res://helpers/h.gd")\n\n'
-            "func test_x():\n\tpass\n")
+            "func test_x():\n\tvar h2 := preload(\"res://helpers/h.gd\")\n"
+            "\tpass\n")
         helpers = proj / "helpers"
         helpers.mkdir()
         (helpers / "h.gd").write_text("extends RefCounted\n")
@@ -203,8 +209,9 @@ class TestKillCertificate:
         assert c["schema"] == CERT_SCHEMA
         assert c["killer_sha1"] == killer_body_sha1(
             str(proj), "res://tests/test_x.gd", "test_x")
+        # SEE-1756 契约 10：deps 闭包按保留文本起步（与签发同参）
         assert c["deps_sha1"] == deps_closure_sha1(
-            str(proj), "res://tests/test_x.gd")
+            str(proj), "res://tests/test_x.gd", test_name="test_x")
 
     def test_ambiguous_owner_returns_none(self, tmp_path):
         proj = self._fixture(tmp_path)
@@ -317,7 +324,8 @@ class TestCertReuseDiff:
         plan = plan_diff("H", scope_map,
                          {"header_hash": "H", "scopes": scope_map},
                          mutants, prior,
-                         cert_validator=lambda kb, root=None: kb is good)
+                         cert_validator=lambda kb, root=None: kb is good,
+                         face_complete=True)  # A2 选面门单独钉，见 see1756_resume_key
         assert plan.triggers[mutants[0].stable_id] == "killer_changed"
         assert plan.triggers[mutants[-1].stable_id] == "reused:killed"
 
@@ -338,7 +346,8 @@ class TestCertReuseDiff:
             return kb is cert
         plan = plan_diff("H", {"func:add": "S"}, {"header_hash": "H",
                                                   "scopes": {"func:add": "S"}},
-                         mutants, prior, cert_validator=validator)
+                         mutants, prior, cert_validator=validator,
+                         face_complete=True)
         assert plan.triggers[sid] == "reused:killed"
         assert seen["called"] == 1
 

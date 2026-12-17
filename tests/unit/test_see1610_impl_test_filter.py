@@ -256,7 +256,7 @@ def test_killed_certificate_and_store_carry_test_face():
         kind = "K"; original = "x"; mutated = "y"
 
     entry = make_entry(_M(), {"verdict": "killed", "test_face": tf},
-                       "killed", 0, {}, 0.0)
+                       "killed", {}, 0.0)
     assert entry["test_face"] == tf
 
 

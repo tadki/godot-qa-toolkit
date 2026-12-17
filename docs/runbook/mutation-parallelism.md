@@ -58,18 +58,20 @@ stderr (`[done/total] verdict L<line> <id> <elapsed>s`) and under
   enter manifest/resume/cache state.
 - History-killer ordering is **OFF by default**. Set
   `GQT_MUTATION_TEST_ORDER=history` to order the remaining scripts after the
-  changed-first group by per-test `killer-cert/4` counts aggregated per script;
+  changed-first group by per-test `killer-cert/5` counts aggregated per script;
   ties and missing history retain deterministic original order. The kill-bail
   chunk remains **C=32** by default (`GQT_MUTATION_BAIL_CHUNK` overrides).
   In the synthetic real-Godot/GUT A/A and interleaved A/B matrix, C≤16 killer
   gains came with survivor-leg regressions, while C=32 ordering gains were not
   stably above noise; the defaults therefore remain C=32 and history opt-in.
   Scheduling may change the first killer, not the stable-id verdict.
-- Equivalent-mutant pruning is also **OFF by default**. Set
-  `GQT_MUTATION_EQUIV_PRUNE=1` to prune only the three constructively proven
-  forms: integer-literal `n+0` (`+→−`), `n−0` (`−→+`), and identical ternary
-  arms. Dynamic/non-literal/asymmetric forms are retained. Pruning happens
-  after stable-id assignment, so retained ids do not shift.
+- The equivalence ledger is **ON by default**: its system entries prune the
+  constructively proven equivalent variants, and project entries can be
+  registered in `.gqt-equivalents.json` — see
+  [mutation-equivalence.md](mutation-equivalence.md). Pruning happens after
+  stable-id assignment, so retained ids do not shift. Set
+  `GQT_MUTATION_EQUIVALENCE=0` (or `false` / `no`) to disable both entry kinds
+  for an audit; the old `GQT_MUTATION_EQUIV_PRUNE` variable is not read.
 - Direct-drive and worker `end_run` waits use signals plus a one-shot timeout,
   with deferred coroutine resumption. On the script-list face (materialized
   selection dirs / single scripts, kill-bail active) both hosts bound the

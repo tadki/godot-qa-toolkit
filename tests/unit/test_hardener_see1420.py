@@ -7,8 +7,8 @@
 - §06：矩阵补格——suspect/invalid_mutant 复用档、run_error/unknown 重跑档、
   判定序（header > scope > 全签名 > verdict）、budget<=0 零执行、untouched
   区间合并/切分；
-- §08：毒 run 守卫精确边界（5/10 毒、4/8 非毒）、空窗口、pinned×毒窗口、
-  缺 streak 字段降级、survived 清 streak、毒守卫按窗口口径；
+- §08（SEE-1756 A5 改钉退役）：毒 run 守卫与超时钉死档已随卡住登记表
+  单源化删除，其替代语义钉在 test_see1756_hang_merge.py；
 - §10：per-mutant 并发 worker 分片写竞态（manifest 索引层 + per-id 条目
   多线程并发 + 多 store 实例交错）后数据完整一致；pinned prior 下差分 vs
   --mutate-all verdict 一致；
@@ -26,14 +26,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.diffengine import (
-    apply_timeout_streaks,
     budget_on_retry,
     plan_diff,
-    prior_timeout_streak,
-    streak_for,
     untouched_ranges,
 )
-from godot_qa_toolkit.mutation.ops import Mutant, _collect_mutations
+from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.resume2 import SCHEMA_V2, ResumeStoreV2
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 
@@ -54,6 +51,8 @@ MANIFEST = {"header_hash": "H", "scopes": {"func:add": "S1"}}
 PRIOR = {"verdict": "killed", "reason": "r", "scope_hash": "S1",
          "line": 2, "column": 11, "kind": "AOR", "original": "+",
          "mutated": "-", "timeout_streak": 0,
+         # SEE-1756 A3：无证书沿用（suspect/不终止击杀）要比对测试面摘要
+         "face_digest": "face-1",
          # SEE-1550：killed 复用必须携带证书（缺证书 = cert_missing 重跑）
          "killed_by": [{"test_name": "t", "script_path": "res://tests/t.gd",
                         "script_sha1": "a", "deps_sha1": "b"}]}
@@ -231,7 +230,10 @@ class TestMatrixCompletion:
         mutants = _mutants(TARGET_SRC)
         sid = mutants[0].stable_id
         prior = {sid: {**PRIOR, "verdict": verdict, **(prior_extra or {})}}
-        return plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants, prior), sid
+        # SEE-1756 A2/A3：矩阵语义按全脸 + 摘要一致钉（选面门/摘要门的
+        # 行为面钉在 test_see1756_resume_key.py）。
+        return plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants, prior,
+                         face_digest="face-1", face_complete=True), sid
 
     def test_suspect_reused(self):
         plan, sid = self._plan("suspect")
@@ -279,10 +281,20 @@ class TestMatrixOrdering:
         """survived prior + 行漂移：降级重跑而非按 id 复用红档。"""
         mutants = _mutants(TARGET_SRC)
         sid = mutants[0].stable_id
+        # steer-9：行号不再参与内容签名——行漂移的 survived prior 照常
+        # 进入 verdict 档重跑（retry:survived）；内容漂移（column）仍
+        # signature_drift 拒复用。
         prior = {sid: {**PRIOR, "verdict": "survived", "line": 99}}
         plan = plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants, prior)
-        assert plan.triggers[sid] == "signature_drift"
+        assert plan.triggers[sid] == "retry:survived", \
+            plan.triggers[sid]
         assert plan.reused == {}
+        prior_col = {sid: {**PRIOR, "verdict": "survived",
+                           "column": PRIOR["column"] + 3}}
+        plan_col = plan_diff("H", {"func:add": "S1"}, MANIFEST, mutants,
+                             prior_col)
+        assert plan_col.triggers[sid] == "signature_drift", \
+            plan_col.triggers[sid]
 
     def test_scope_absent_from_old_manifest_is_scope_new(self):
         mutants = _mutants(TARGET_SRC)
@@ -305,94 +317,6 @@ class TestBudgetAndRanges:
         items = [SimpleNamespace(line=i) for i in (3, 1, 7, 2, 10, 9)]
         assert untouched_ranges(items) == [[1, 3], [7, 7], [9, 10]]
         assert untouched_ranges([]) == []
-
-
-# ============================================================================
-# §08 timeout_pinned —— 毒守卫精确边界与固定组合
-# ============================================================================
-
-def _m(i=1):
-    return Mutant(file="x.gd", line=2, column=11, operator="+", original="+",
-                  mutated="-", kind="AOR", scope_id="add", n=i,
-                  stable_id=f"x.gd#func:add#{i}")
-
-
-def _rec(verdict="timeout"):
-    return {"file": "x.gd", "line": 2, "column": 11, "kind": "AOR",
-            "operator": "+", "original": "+", "mutated": "-",
-            "verdict": verdict, "reason": "GUT timed out", "line_text": "..."}
-
-
-class TestPoisonGuardBoundaries:
-    def _raw(self, n_timeout, n_killed, base=0):
-        pairs = [(_m(base + i + 1), _rec("timeout")) for i in range(n_timeout)]
-        pairs += [(_m(100 + base + j), _rec("killed"))
-                  for j in range(n_killed)]
-        return pairs
-
-    def test_exact_half_ratio_5_of_10_is_poison(self):
-        """边界精确定义：≥50% 且 ≥5 条——5/10 恰好落毒；毒窗口内 timeout
-        不落 streak（无 prior → 保持 0）且无人 pinned。"""
-        out = apply_timeout_streaks(self._raw(5, 5), {}, {"func:add": "S"}, 0.0)
-        assert out.suspended is True
-        assert out.pinned_ids == []
-        timeouts = [e for e in out.entries if e["verdict"] == "timeout"]
-        killed = [e for e in out.entries if e["verdict"] == "killed"]
-        assert len(timeouts) == 5 and len(killed) == 5
-        assert all(e["timeout_streak"] == 0 for e in timeouts)
-
-    def test_four_of_eight_not_poison(self):
-        """占比过半但条数不足 5 → 非毒（count 门在前）。"""
-        out = apply_timeout_streaks(self._raw(4, 4), {}, {"func:add": "S"}, 0.0)
-        assert out.suspended is False
-
-    def test_empty_window_no_crash_and_not_poison(self):
-        out = apply_timeout_streaks([], {}, {}, 0.0)
-        assert out.suspended is False
-        assert out.records == [] and out.entries == []
-        assert out.pinned_ids == []
-
-    def test_poison_window_keeps_pinned_pinned_with_held_streak(self):
-        """毒窗口内 prior pinned 重判 timeout：保留原 streak，仍 pinned
-        （毒窗口不提供任何解除证据）。"""
-        priors = {"x.gd#func:add#1": {"verdict": "timeout_pinned",
-                                 "timeout_streak": 2}}
-        # 非毒窗口（1/10）：prior pinned 重判 timeout → streak 增长 2→3
-        raw = [(_m(1), _rec("timeout"))]
-        raw += [(_m(10 + j), _rec("killed")) for j in range(9)]
-        out = apply_timeout_streaks(raw, priors, {"func:add": "S"}, 0.0)
-        e1 = next(e for e in out.entries if e["id"] == "x.gd#func:add#1")
-        assert (e1["verdict"], e1["timeout_streak"]) == ("timeout_pinned", 3)
-        poison_raw = [(_m(1), _rec("timeout"))]
-        poison_raw += [(_m(50 + j), _rec("killed")) for j in range(5)]
-        poison_raw += [(_m(60 + j), _rec("timeout")) for j in range(4)]
-        out2 = apply_timeout_streaks(poison_raw, priors, {"func:add": "S"}, 0.0)
-        assert out2.suspended is True
-        e1b = next(e for e in out2.entries if e["id"] == "x.gd#func:add#1")
-        assert (e1b["verdict"], e1b["timeout_streak"]) == \
-            ("timeout_pinned", 2)
-
-    def test_prior_missing_streak_field_degrades_to_fresh_count(self):
-        assert streak_for({"verdict": "timeout"}, "timeout") == \
-            (1, "timeout")
-        assert prior_timeout_streak({"verdict": "timeout"}) == 0
-
-    def test_survived_prior_clears_stale_streak(self):
-        prior = {"verdict": "survived", "timeout_streak": 9}
-        assert streak_for(prior, "survived") == (0, "survived")
-        assert prior_timeout_streak(prior) == 0
-
-    def test_poison_guard_is_per_window(self):
-        """毒守卫按调用窗口计（模块 docstring 披露口径）：两半窗口各自
-        非毒，合并不毒化历史——钉死契约口径防实现漂移。"""
-        wa = self._raw(3, 2)
-        wb = self._raw(3, 2, base=200)
-        assert apply_timeout_streaks(wa, {}, {"func:add": "S"}, 0.0).suspended \
-            is False
-        assert apply_timeout_streaks(wb, {}, {"func:add": "S"}, 0.0).suspended \
-            is False
-        assert apply_timeout_streaks(wa + wb, {}, {"func:add": "S"}, 0.0) \
-            .suspended is True
 
 
 # ============================================================================
@@ -532,27 +456,80 @@ class TestDiffVsAllWithPinnedPrior:
 # ============================================================================
 
 class TestStableIdCounterexamples:
-    def test_comment_insertion_zero_id_shift_but_explicit_degradation(
-            self, capsys):
-        """注释行整体位移行号：id 零位移（D3 属性）——但全签名含行号，
-        差分必须显式降级重跑，绝不按 id 静默复用陈旧证据。"""
+    def test_comment_insertion_reuses_killed(self, capsys):
+        """steer-9①：注释行整体位移行号——id 零位移（D3 属性），内容签名
+        （不含绝对行号）逐字节相同 + scope 哈希不变 → 已杀位点照常
+        reused:killed（stderr 不再逐位点告警）。"""
         s1 = _state(TWO_FUNCS)
         s2 = _state("# note\n" + TWO_FUNCS)
         assert [m.stable_id for m in s1[2]] == [m.stable_id for m in s2[2]]
         assert s1[3] == s2[3] and s1[4] == s2[4]
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
-        assert plan.reused == {}
-        assert set(plan.triggers.values()) == {"signature_drift"}
-        assert len(plan.executed) == len(s2[2])
-        capsys.readouterr()  # 噪声吸收：逐位点 stderr 告警属既有契约
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
+        assert set(plan.triggers.values()) == {"reused:killed"}
+        assert not plan.executed
+        capsys.readouterr()  # 噪声吸收
 
-    def test_blank_line_insertion_same_property(self):
+    def test_blank_line_insertion_reuses_killed(self):
+        """steer-9① 同性质：空行插入只位移行号，内容签名不变 → 复用。"""
         s1 = _state(TWO_FUNCS)
         s2 = _state("\n\n" + TWO_FUNCS)
         assert [m.stable_id for m in s1[2]] == [m.stable_id for m in s2[2]]
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
-        assert plan.reused == {}
-        assert set(plan.triggers.values()) == {"signature_drift"}
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
+        assert set(plan.triggers.values()) == {"reused:killed"}
+        assert not plan.executed
+
+    def test_insert_lines_in_first_func_later_funcs_reuse(self):
+        """steer-9①/② 合钉：只在 add 里插两行——add 的 scope 哈希变 →
+        整段重跑；其后 sub 函数文本逐字节不变（行号整体位移）→ 已杀
+        位点 reused:killed，不整段重跑。"""
+        src2 = TWO_FUNCS.replace(
+            "func add(a, b):\n",
+            "func add(a, b):\n\tvar pad := a + b\n\tvar pad2 := pad * 1\n")
+        assert src2 != TWO_FUNCS
+        s1 = _state(TWO_FUNCS)
+        s2 = _state(src2)
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
+        for m in s2[2]:
+            if m.scope_id == "func:add":
+                # scope 文本变了 → scope_changed（差分显式降级重跑）
+                assert plan.triggers[m.stable_id] in (
+                    "scope_changed", "scope_hash_drift",
+                    "signature_drift"), \
+                    f"add 应重跑: {plan.triggers[m.stable_id]}"
+            else:
+                assert m.scope_id == "func:sub"
+                assert plan.triggers[m.stable_id] == "reused:killed", \
+                    f"sub 未改动应复用: {m.stable_id} " \
+                    f"{plan.triggers[m.stable_id]}"
+
+    def test_same_scope_identical_content_no_cross_match(self):
+        """steer-9③：同 scope 两个内容相同的位点（stable id 序号区分）
+        不会互相错认——各自条目只对各自 sid 生效；篡改其中一个条目的
+        内容签名只有该位点重跑。"""
+        src1 = ("func dup(a):\n\treturn a * 2\n\n"
+                "func dup(a):\n\treturn a * 2\n")
+        s1 = _state(src1)
+        ids = [m.stable_id for m in s1[2]]
+        assert len(set(ids)) == len(ids), "sid 必须互异"
+        entries = {m.stable_id: {
+            "verdict": "killed", "scope_hash": s1[3][m.scope_id],
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "original": m.original, "mutated": m.mutated,
+            "killed_by_nontermination": True,
+            "face_digest": "f"} for m in s1[2]}
+        tampered = dict(entries)
+        first = ids[0]
+        tampered[first] = {**entries[first], "mutated": "*"}
+        plan = plan_diff(s1[4], s1[3], s1[0], s1[2], tampered,
+                  face_complete=True, face_digest="f")
+        assert plan.triggers[first] in ("signature_drift",
+                                        "scope_hash_drift")
+        for sid in ids[1:]:
+            assert plan.triggers[sid].startswith("reused:"), \
+                f"{sid} 不得被别的位点条目错认: {plan.triggers[sid]}"
 
     def test_new_statement_shifts_only_host_scope(self):
         """在 sub 内插入新语句：add 全绿复用；sub 位点集变化且必重跑。"""
@@ -565,7 +542,8 @@ class TestStableIdCounterexamples:
         sub1 = sorted(m.stable_id for m in s1[2] if m.scope_id == "func:sub")
         sub2 = sorted(m.stable_id for m in s2[2] if m.scope_id == "func:sub")
         assert sub1 != sub2  # 新语句改变 sub 的位点集（n 序或签名）
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         reused_scopes = {sid.split("#")[1]
                          for sid in plan.reused}
         assert reused_scopes == {"func:add"}
@@ -573,14 +551,15 @@ class TestStableIdCounterexamples:
                    for m in s2[2] if m.scope_id == "func:sub")
 
     def test_new_func_between_leaves_add_reused_sub_degrades(self):
-        """A 与 B 之间插新 func：A 复用；C scope_new；B 行号位移 → 全签名
-        显式降级（scope hash 不变但签名漂移）。"""
+        """A 与 B 之间插新 func：A 复用；C scope_new；B 行号位移但内容
+        签名与 scope 哈希不变 → 照常复用（steer-9：不整段重跑）。"""
         src2 = TWO_FUNCS.replace(
             "func sub(a, b):",
             "func mid(a):\n\treturn a * 3\n\nfunc sub(a, b):")
         s1 = _state(TWO_FUNCS)
         s2 = _state(src2)
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         for m in s2[2]:
             trigger = plan.triggers[m.stable_id]
             if m.scope_id == "func:add":
@@ -588,12 +567,15 @@ class TestStableIdCounterexamples:
             elif m.scope_id == "func:mid":
                 assert trigger == "scope_new"
             else:
-                assert trigger == "signature_drift", \
+                # steer-9：sub 行号位移但内容签名与 scope 哈希不变 → 复用
+                assert trigger == "reused:killed", \
                     f"sub site {m.stable_id}: {trigger}"
 
     def test_identical_text_rename_no_stale_reuse(self):
-        """同名同文本函数消歧漂移的最坏组合：改名后存活者的 scope_id/同名
-        hash 与死者条目完全同域——只有全签名行号校验能拒复用。"""
+        """同名同文本函数的最坏组合（steer-9 口径）：改名后存活者变成
+        唯一的 `func:add`（sid 与死者同形）——内容签名与 scope 哈希
+        逐字节相同的同文本函数，verdict 按内容锚转移有效（复用）；
+        新名 plus 为 scope_new。"""
         src1 = ("func add(a):\n\treturn a + 1\n\n"
                 "func add(a):\n\treturn a + 1\n")
         s1 = _state(src1)
@@ -603,11 +585,11 @@ class TestStableIdCounterexamples:
         s2 = _state(src2)
         assert any(m.scope_id == "func:plus" for m in s2[2])
         assert all(m.scope_id != "func:add#2" for m in s2[2])
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
-        assert plan.reused == {}
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         for m in s2[2]:
             expected = ("scope_new" if m.scope_id == "func:plus"
-                        else "signature_drift")
+                        else "reused:killed")
             assert plan.triggers[m.stable_id] == expected, \
                 f"{m.stable_id}: {plan.triggers[m.stable_id]}"
 
@@ -620,7 +602,8 @@ class TestStableIdCounterexamples:
         assert s1[3] == s2[3]
         assert [m.stable_id for m in s1[2]] == \
             [m.stable_id for m in s2[2]]
-        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1])
+        plan = plan_diff(s2[4], s2[3], s1[0], s2[2], s1[1],
+                  face_complete=True)
         assert plan.header_changed is True
         assert set(plan.triggers.values()) == {"header_changed"}
         assert plan.reused == {}

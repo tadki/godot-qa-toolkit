@@ -28,7 +28,8 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
   (see the next bullet). Sites whose `frozenset(line→tests)` signatures match
   share one materialized test glob and one baseline; grouping is by distinct
   test set, not mechanically by line. Sites with no mapped tests are disclosed
-  as `uncovered` and do not execute on this default path.
+  as `uncovered` and do not execute on this default path
+  (`uncovered:no_mapped_tests` in `summary.site_decisions`).
 - Continuation-line folding: instrumentation records line facts at
   **statement start lines**, while a mutation site can sit inside a multi-line
   statement (a multi-line dict, a call's argument list, a boolean condition).
@@ -79,6 +80,9 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
 - `fn` / `file`: explicit calibration and fallback views, not parallel primary
   semantics. `fn` groups by enclosing function and discloses a bounded file
   fallback when the function is absent; `file` uses the file's derived test set.
+- Reuse is judged per site, from the test group that site actually runs: its
+  line group in `line`, its enclosing function group in `fn`, the whole face
+  in `file`/`full`.
 - Calipers: `--lines` intersects requested lines with actual sites and reports
   `requested / hit / skipped_no_site`; an entirely site-less request fails loud.
   `--lines` and `--mutation` use the union of the selected lines' test sets
@@ -86,24 +90,23 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
   still executes and discloses `no_mapped_tests`, preserving the fair rerun
   channel. Both calipers skip the coverage prefilter. They differ on diff
   reuse: `--mutation <stable-id>` always executes its site fresh,
-  even when `--lines` is passed alongside; `--lines` (and the compact
-  `<file>.gd#<lines>` address) reuses settled v2 entries through the same
-  `plan_diff` and killer-certificate validation as the default path whenever a
-  v2 manifest exists and `--mutate-all` is not set — reused ids are listed in
-  `diff_skipped` (present, possibly empty, whenever reuse is evaluated; absent
-  without a manifest or with `--mutate-all`) and `executed` counts the sites
-  actually rerun. A changed header, scope, full signature or killer certificate
-  reruns that site. The dry-run preview applies the same addressing gate: it
-  estimates a forced rerun for `--mutation` (never counting a reused entry,
-  also when `--lines` is passed alongside) and the post-diff retry face for
-  `--lines`.
-
-  Across follow-up rounds, keep the same selection mode and test face: update
-  `--lines` to the current diff without switching to explicit `--tests` or
-  another `--select`; new files keep the default whole-file command. Changing
-  the content-addressed `tests_glob` changes the resume key and can miss old
-  entries, forcing reruns. Use `--mutation` for a fresh single-site check,
-  then return to the same face for the next differential round.
+  even when `--lines` is passed alongside, and fails by name when it targets
+  an equivalent site. `--lines` (and the compact `<file>.gd#<lines>` address)
+  goes through the same decision function as the default path — also without
+  a manifest or with `--mutate-all`: equivalent sites are not executed and
+  are listed in `site_decisions`, reused ids are listed in `diff_skipped`
+  (present, possibly empty) and `executed` counts the sites actually rerun.
+  The dry-run preview applies the same addressing gate: it estimates a forced
+  rerun for `--mutation` (never counting a reused entry, also when `--lines`
+  is passed alongside) and the post-diff retry face for `--lines`. Absolute
+  and relative stable ids address the same site. What makes a site rerun is
+  listed in [mutation-verdicts.md](mutation-verdicts.md).
+  Across follow-up rounds the resume ledger does not rotate when the test
+  face changes: its key is the production file plus `OPS_VERSION`, the engine
+  binary kind and the identity pack. Keep the default line selection and
+  update `--lines` to the current diff; a different selection only changes
+  which entries can be reused. An explicit `--tests` directory cannot be
+  enumerated, so killed entries rerun there.
 - Freshness: the map must match the current recipe, target-file sha256 and test
   face, and contain execution-integrity evidence. Zero tests or no probe
   evidence is not a valid empty map. Preparation renews a missing, stale, or

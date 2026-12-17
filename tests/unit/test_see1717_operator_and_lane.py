@@ -10,38 +10,56 @@
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation.ops import _collect_mutations
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 from godot_qa_toolkit.risk.shadow import _shadow_negatives
 
 
 def _arith_mutants(src: str) -> "tuple[list, dict]":
-    stats: dict = {}
-    mutants = _collect_mutations(src, "t.gd", stats=stats)
-    return mutants, stats
+    # SEE-1756 B1：生成期过滤与 stats 计数退役——算子只管生成。
+    mutants = _collect_mutations(src, "t.gd")
+    return mutants, {}
+
+
+def _ledger_rule_hits(src, rule):
+    """B1 改钉：生成不再过滤——过滤语义由等价账本承接（同一批位点，
+    账本按系统条目剪并披露）。"""
+    from godot_qa_toolkit.mutation.equivalent import query_file
+    _, _, tagged, _ = build_manifest(src, "t.gd", _collect_mutations(src, "t.gd"))
+    result = query_file("/p", src, tagged)
+    hits = [m for m in tagged
+            if (result.matches.get(m.stable_id, {}).get("id")
+                or result.matches.get(m.stable_id, {}).get("entry")) == rule]
+    return tagged, result, hits
 
 
 def test_string_concat_aor_filtered():
     src = 'extends RefCounted\n\n\nfunc f() -> String:\n\treturn "a" + "b"\n'
     mutants, stats = _arith_mutants(src)
-    assert [m for m in mutants if m.operator == "+"] == []
-    assert stats.get("aor_string_concat") == 3
+    # SEE-1756 B1 改钉：算子只管生成——3 个变体照常产出
+    assert len([m for m in mutants if m.operator == "+"]) == 3
+    assert stats == {}
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_AOR_STRING_CONCAT")
+    assert len(hits) == 3, "拼接 + 的全部变体由账本剪（EQ_AOR_STRING_CONCAT）"
 
 
 def test_string_concat_one_sided_filtered():
-    """单侧 String 字面量的拼接（`"n=" + str(n)`）同样过滤——`or`
+    """单侧 String 字面量的拼接（`"n=" + str(n)`）同样剪——`or`
     语义的负对照（Harden §SPEC-009：只判双侧都为字面量的实现在此必红）。"""
     src = ('extends RefCounted\n\n\nfunc f(n: int) -> String:\n'
            '\treturn "n=" + str(n)\n')
     mutants, stats = _arith_mutants(src)
-    assert [m for m in mutants if m.operator == "+"] == []
-    assert stats.get("aor_string_concat") == 3
+    assert len([m for m in mutants if m.operator == "+"]) == 3
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_AOR_STRING_CONCAT")
+    assert len(hits) == 3
 
 
 def test_format_percent_aor_filtered():
     src = ('extends RefCounted\n\n\nfunc f(n: int) -> String:\n'
            '\treturn "%d" % n\n')
     mutants, stats = _arith_mutants(src)
-    assert [m for m in mutants if m.operator == "%"] == []
-    assert stats.get("aor_format_percent") == 3
+    assert len([m for m in mutants if m.operator == "%"]) == 3
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_AOR_FORMAT_PERCENT")
+    assert len(hits) == 3
 
 
 def test_numeric_arith_unchanged():
@@ -63,20 +81,23 @@ def test_null_equality_ordered_variants_filtered():
     src = ("extends RefCounted\n\n\nfunc f(x) -> void:\n"
            "\tif x == null:\n\t\tpass\n")
     mutants, stats = _arith_mutants(src)
+    # SEE-1756 B1 改钉：生成保全表，有序变体由账本剪
     eq_variants = sorted(m.mutated for m in mutants if m.operator == "==")
-    assert eq_variants == ["!="], "null 比较只保 != 变体"
-    assert stats.get("ror_null_order") == 2
+    assert eq_variants == ["!=", "<=", ">="]
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_ROR_NULL_ORDER")
+    assert len(hits) == 2, "null 比较的有序变体由账本剪（EQ_ROR_NULL_ORDER）"
 
 
 def test_null_inequality_ordered_variants_filtered():
     """S-9：`x != null` 的 `<`/`>` 变体与 `==` 的大小关系变体同属必然
-    无效——null 比较只保 `==` 变体。"""
+    无效——null 比较的有序变体由账本剪。"""
     src = ("extends RefCounted\n\n\nfunc f(x) -> void:\n"
            "\tif x != null:\n\t\tpass\n")
     mutants, stats = _arith_mutants(src)
     ne_variants = sorted(m.mutated for m in mutants if m.operator == "!=")
-    assert ne_variants == ["=="], "null 比较只保 == 变体"
-    assert stats.get("ror_null_order") == 2
+    assert ne_variants == ["<", "==", ">"]
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_ROR_NULL_ORDER")
+    assert len(hits) == 2
 
 
 def test_lane_negatives_carry_collateral_counts():
@@ -102,9 +123,11 @@ def test_stringname_equality_ordered_variants_filtered():
     src = ("extends RefCounted\n\n\nfunc f(x) -> bool:\n"
            '\tif x == &"roll":\n\t\treturn true\n\treturn false\n')
     mutants, stats = _arith_mutants(src)
+    # SEE-1756 B1/B8 改钉：生成保全表；StringName 字面量由账本剪有序变体
     eq_variants = sorted(m.mutated for m in mutants if m.operator == "==")
-    assert eq_variants == ["!="], "StringName == 只保对称变体"
-    assert stats.get("ror_stringname_order") == 2
+    assert eq_variants == ["!=", "<=", ">="]
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_ROR_STRINGNAME_ORDER")
+    assert len(hits) == 2, "StringName 字面量的有序变体由账本剪"
 
 
 def test_stringname_inequality_ordered_variants_filtered():
@@ -113,8 +136,9 @@ def test_stringname_inequality_ordered_variants_filtered():
            "\tif x != &'ref':\n\t\treturn true\n\treturn false\n")
     mutants, stats = _arith_mutants(src)
     ne_variants = sorted(m.mutated for m in mutants if m.operator == "!=")
-    assert ne_variants == ["=="]
-    assert stats.get("ror_stringname_order") == 2
+    assert ne_variants == ["<", "==", ">"]
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_ROR_STRINGNAME_ORDER")
+    assert len(hits) == 2
 
 
 def test_stringname_in_parens_filtered():
@@ -125,8 +149,9 @@ def test_stringname_in_parens_filtered():
            "\tif ( &'ref' ) == x:\n\t\treturn true\n\treturn false\n")
     mutants, stats = _arith_mutants(src)
     eq_variants = sorted(m.mutated for m in mutants if m.operator == "==")
-    assert eq_variants == ["!="], "括号包裹的 StringName 同样只保对称变体"
-    assert stats.get("ror_stringname_order") == 2
+    assert eq_variants == ["!=", "<=", ">="]
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_ROR_STRINGNAME_ORDER")
+    assert len(hits) == 2, "括号包裹的 StringName 同样由账本剪（L-13/B8）"
 
 
 def test_string_and_unknown_sites_keep_candidates():
@@ -140,4 +165,6 @@ def test_string_and_unknown_sites_keep_candidates():
     assert "!=" in eq_variants
     assert "<=" in eq_variants
     assert ">=" in eq_variants
-    assert stats.get("ror_stringname_order") is None
+    assert stats == {}
+    tagged, result, hits = _ledger_rule_hits(src, "EQ_ROR_STRINGNAME_ORDER")
+    assert hits == [], "String/未知类型位点的候选不外溢被剪（B8 反例）"

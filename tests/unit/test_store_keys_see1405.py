@@ -61,8 +61,10 @@ class TestCrossCheckoutKeyStability:
         root = _mk_checkout(tmp_path, "ck")
         target = root / "calc.gd"
         base = file_key(str(root), str(target), "res://tests/")
-        assert base != file_key(str(root), str(target), None)
-        assert base != file_key(str(root), str(target), "res://other/")
+        # SEE-1756 A1：tests_glob 不再进键（测试面变化不作废账本）
+        assert base == file_key(str(root), str(target), None)
+        # SEE-1756 A1：glob 不再是判别成分；判别成分 = 相对路径/OPS/binary/身份
+        assert base == file_key(str(root), str(target), "res://other/")
 
     def test_ops_version_bumped_invalidates_old_keys(self, tmp_path, monkeypatch):
         root = _mk_checkout(tmp_path, "ck")

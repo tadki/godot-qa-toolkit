@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import directdrive, killbail
 from godot_qa_toolkit.mutation import merging
+from godot_qa_toolkit.mutation.reporting import BaselineRedUnskipped
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import worker_channel as wc
 from godot_qa_toolkit.gutexec import resident as worker_session
@@ -96,14 +97,16 @@ class TestClassifyCleanBatch:
         assert rec["verdict"] == "killed"
         assert rec["skip_red"]["marked"] == 1
 
-    def test_no_marker_preexisting_red_survived(self):
-        # SEE-1631 §SPEC-027/D7（QA 裁决）：无 skip marker 但失败 ⊆ 基线红
-        # → survived（pre_existing_only）；skip_red 披露键仍缺席。
-        rec = self._classify("* test_red\n[Failed]\nRun Summary\n",
-                             ["test_red"])
-        assert rec["verdict"] == "survived"
-        assert rec.get("pre_existing_only") is True
-        assert "skip_red" not in rec
+    def test_no_marker_preexisting_red_aborts_named(self):
+        # SEE-1756 A6 改钉：无 skip marker 且失败 ⊆ 基线红、整面跑完
+        # → 具名中止（不再发免跑幸存，位点判定不落库）。
+        try:
+            self._classify("* test_red\n[Failed]\nRun Summary\n",
+                           ["test_red"])
+        except BaselineRedUnskipped:
+            pass
+        else:
+            raise AssertionError("无跳过原语的整面红差集必须具名中止")
 
 
 class TestColdAbortOnUnsupportedFace:

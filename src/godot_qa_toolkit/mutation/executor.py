@@ -955,10 +955,21 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
         if ctx is None:
             continue
         _inject_one(r, ctx)
-        # SEE-1615 §SPEC-PERF2：等价剪枝披露（父层单点注入 per-file summary）
+        # SEE-1756 B1：等价披露（父层单点注入 per-file summary）——系统条目
+        # 命中时出现；项目条目生效/未生效与逐位点判定为加法键。
         eq_disc = ctx.get("equivalent_pruned")
-        if eq_disc and eq_disc.get("enabled"):
+        if eq_disc and eq_disc.get("items"):
             r.setdefault("summary", {})["equivalent_pruned"] = eq_disc
+        if ctx.get("equivalent_registered"):
+            r["summary"]["equivalent_registered"] = \
+                ctx["equivalent_registered"]
+        if ctx.get("equivalent_ineffective"):
+            r["summary"]["equivalent_ineffective"] = \
+                ctx["equivalent_ineffective"]
+        if ctx.get("site_decisions"):
+            r["summary"]["site_decisions"] = ctx["site_decisions"]
+        if ctx.get("registration_stubs"):
+            r["summary"]["registration_stubs"] = ctx["registration_stubs"]
         # manifest 索引层单点写（收尾方唯一写者——并发竞态规避）
         ctx["store2"].write_manifest(
             ctx["header_hash"], ctx["scope_hashes"],
@@ -968,9 +979,7 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
 
 _VERDICT_SUMMARY_KEY = {"killed": "killed", "survived": "survived",
                         "timeout": "timeout", "run_error": "run_errors",
-                        "suspect": "suspect",
-                        # §SPEC-020（K-3）：确认后的不终止条目计入独立档
-                        "timeout_pinned": "timeout_pinned"}
+                        "suspect": "suspect"}
 
 def _inject_reused(r: dict, ctx: dict) -> None:
     """reused 条目 → 报告记录重建 + 计数并入（全签名已在 plan 阶段验证）。

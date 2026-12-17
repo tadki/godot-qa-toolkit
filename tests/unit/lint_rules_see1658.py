@@ -263,6 +263,7 @@ _S3_ALLOW_NONFUNCTION_FIXTURES = {
     "forms_template",
     "worker_battery_template",
     "d2_template",
+    "d28_template",  # SEE-1756 §SPEC-028 基线脏中止真机夹具
     "h1_template",
     "map_source_template",
     "r6_template",

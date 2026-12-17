@@ -2919,7 +2919,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="disable differential skipping for this run: diff is ON by default "
                         "when a v2 resume manifest exists (unchanged killed sites are "
                         "reused, survived/timeout always re-run); this flag forces full "
-                        "execution")
+                        "execution (only turns off differential reuse; the equivalence "
+                        "ledger is unaffected)")
     # SEE-1606 P2（对齐 Stryker break-on-initial-test-failure，默认 false）。
     m.add_argument("--break-on-baseline-failure", action="store_true",
                    help="abort when the baseline run has failing tests, "

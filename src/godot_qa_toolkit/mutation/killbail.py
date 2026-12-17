@@ -88,7 +88,7 @@ def parse_host_hung_marker(tail: str) -> "dict | None":
 # 显式 off 值 = 关闭两段排序（原序逃生门）。
 ENV_TEST_ORDER = "GQT_MUTATION_TEST_ORDER"
 _TEST_ORDER_DEFAULT = False
-_CERT_SCHEMA = "killer-cert/4"  # identity.CERT_SCHEMA（历史计数只认现行证书）
+_CERT_SCHEMA = "killer-cert/5"  # identity.CERT_SCHEMA（历史计数只认现行证书）
 
 
 def resolve_test_order(flag: bool | None = None) -> bool:
@@ -180,7 +180,7 @@ def _count_entry_certs(rec, counts: "dict[str, int]") -> None:
     """单条目 killed_by 证书 → 脚本计数（每证 = 一个 killer test）。
 
     非 dict 条目 / 非 list killed_by / 缺 script_path 一律跳过；显式携带
-    非现行 schema（killer-cert/4）的旧证书不参与调度（下轮必重跑）。"""
+    非现行 schema（killer-cert/5）的旧证书不参与调度（下轮必重跑）。"""
     killed_by = rec.get("killed_by") if isinstance(rec, dict) else None
     if not isinstance(killed_by, list):
         return
@@ -201,7 +201,7 @@ def kill_history(project_root: str, target_file: str) -> "dict[str, int]":
     扫描 `gqt-mutation-resume-v2/*/manifest.json`，rel 命中的 store 逐条目
     聚合 `killed_by[].script_path` 计数——**每条 certificate = 一个 killer
     test**，同一脚本多证书即多杀手（SEE-1726 §SPEC-002 的「逐测试计数聚合
-    到脚本」）。显式携带非 `killer-cert/4` schema 的证书（旧版下轮必重跑）
+    到脚本」）。显式携带非 `killer-cert/5` schema 的证书（旧版下轮必重跑）
     不参与调度。任何读失败/损坏/无条目 = 该数据缺席（诚实降级 → 确定性
     原序），绝不抛出。"""
     import json

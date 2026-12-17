@@ -9,6 +9,7 @@
 """
 
 import sys
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
@@ -150,6 +151,26 @@ class TestSerialFinishThreading:
         # 差分后零执行（全 reused）：budget 用正值过 no_sites 门，
         # budget_on_retry 缝桩返回空执行面——串行收尾路径的真实触发条件。
         monkeypatch.setattr(ex_mod, "budget_on_retry", lambda pool, b: ([], []))
+        # SEE-1756 A7：prefilter/budget 并入 sitegate（_plan_diff_phase
+        # 返回 gate）；baseline 相位独立成 _shared_baseline_phase。
+        monkeypatch.setattr(planning_mod, "_plan_diff_phase",
+                            lambda *a, **k: (
+                                "h", [], {}, None, None,
+                                type("P", (), {"reused": {}, "executed": [],
+                                               "triggers": {}})(),
+                                None, None,
+                                types.SimpleNamespace(matches={},
+                                                      registered=[],
+                                                      ineffective=[],
+                                                      system_pruned={},
+                                                      system_counts={}),
+                                types.SimpleNamespace(
+                                    executed=[], reused={}, triggers={},
+                                    uncovered=[], uncovered_reasons={},
+                                    untouched=[], budget_truncated=False,
+                                    diff_plan=None)))
+        monkeypatch.setattr(planning_mod, "_shared_baseline_phase",
+                            lambda *a, **k: None)
         chunks, ctx, settled = planning_mod._plan_file_chunks(
             str(target), str(proj), 10, 60, None, 1,
             None, None, None, False, False, {}, None, run_id="r",
@@ -195,6 +216,26 @@ class TestSerialFinishThreading:
 
         monkeypatch.setattr(ex_mod, "run_mutation", fake_run_mutation)
         monkeypatch.setattr(ex_mod, "budget_on_retry", lambda pool, b: ([], []))
+        # SEE-1756 A7：prefilter/budget 并入 sitegate（_plan_diff_phase
+        # 返回 gate）；baseline 相位独立成 _shared_baseline_phase。
+        monkeypatch.setattr(planning_mod, "_plan_diff_phase",
+                            lambda *a, **k: (
+                                "h", [], {}, None, None,
+                                type("P", (), {"reused": {}, "executed": [],
+                                               "triggers": {}})(),
+                                None, None,
+                                types.SimpleNamespace(matches={},
+                                                      registered=[],
+                                                      ineffective=[],
+                                                      system_pruned={},
+                                                      system_counts={}),
+                                types.SimpleNamespace(
+                                    executed=[], reused={}, triggers={},
+                                    uncovered=[], uncovered_reasons={},
+                                    untouched=[], budget_truncated=False,
+                                    diff_plan=None)))
+        monkeypatch.setattr(planning_mod, "_shared_baseline_phase",
+                            lambda *a, **k: None)
         chunks, ctx, settled = planning_mod._plan_file_chunks(
             str(target), str(proj), 10, 60, None, 1,
             None, None, None, False, False, {}, None, run_id="r",
@@ -240,9 +281,10 @@ class TestBuildChunksSerialAbortText:
             runner_mod, "_run_gut_on_project",
             lambda root_, timeout_s=600, tests_glob=None: (1, self.RED_TAIL))
         # 差分后零执行（budget_on_retry 缝桩返回空执行面）——到达
-        # `_plan_serial_finish`（HB-1 修的路径）。
+        # `_plan_serial_finish`（HB-1 修的路径）。SEE-1756 A7：父层预算
+        # 仍经 executor 命名空间解析（patch seam 不变）。
         monkeypatch.setattr(ex_mod, "budget_on_retry",
-                            lambda pool, b: ([], []))
+                            lambda pool, b: ([], list(pool)))
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
 
         kwargs = dict(break_on_baseline_failure=True)

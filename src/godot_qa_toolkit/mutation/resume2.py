@@ -5,13 +5,13 @@
 - ``<project>/.qa-cache/gqt-mutation-resume-v2/<file-key>/manifest.json``——
   per-file 索引层：schema/ops 版本/header hash/含位点 scope hash 表。由
   run 收尾方（串行 run 自身 / 并发父层）单点写入，规避并发 worker 竞态。
-- ``<file-key>/<stable-id>.json``——per-mutant 条目（verdict + timeout_
-  streak + 全签名五元组），tmp+os.replace 原子写；同文件多 worker 各写各
+- ``<file-key>/<stable-id>.json``——per-mutant 条目（verdict + 全签名
+  五元组），tmp+os.replace 原子写；同文件多 worker 各写各
   id，天然无跨 worker 竞态（v1 per-seq 同款结论）。
-- file-key = sha1(rel|tests_glob|OPS_VERSION|binary)——**无 budget**（D6：
+- file-key = sha1(rel|OPS_VERSION|binary|identity)（SEE-1756 A1：不含测试面）——**无 budget**（D6：
   budget 是每 run 差分后 retry 面的执行上限，不是 verdict 身份成分；进 key
   会让调预算的用户新建全空 manifest，差分收益归零）、**无 --mutation-warning
-  / --timeout-factor / timeout_streak**（D6 负面清单 + D5 黑名单条款）。
+  / --timeout-factor**（D6 负面清单 + D5 黑名单条款）。
 - v1 目录（gqt-mutation-resume）**不读不写不删**；在场即 stderr 一次性
   显式披露（一次性失效窗口：首个 v2 run 全量重跑）。
 - 诚实降级：manifest/条目读失败、schema 不符、毒条目 = 无该数据（重跑），
@@ -48,11 +48,16 @@ _LAUNCH_FAILURE_MARKERS = (
 def file_key(project_root: str, file_path: str, tests_glob: str | None,
              binary_kind: str | None = None,
              identity_sha: str | None = None) -> str:
-    """file_key（SEE-1550）：增身份包成分——inject_scheme/godot 版本/wiring/
-    GUT 哈希任一漂移 = 旧 key 永不再命中（A14：旧条目不读不写不删）。"""
+    """file_key（SEE-1756 A1）：**不含测试面**——键只由「生产文件相对路径
+    + OPS_VERSION + 引擎二进制 + 身份包」算出。测试面（新增/删除测试脚本、
+    换选面目录）不再作废账本；位点级沿用由差分逐位点判定承接（证书选面
+    门 + 测试面摘要比较）。tests_glob 形参保留仅为 manifest 披露，不进键。
+
+    SEE-1550：身份包成分——inject_scheme/godot 版本/wiring/GUT 哈希任一
+    漂移 = 旧 key 永不再命中（旧条目不读不写不删）。"""
     kind = binary_kind if binary_kind is not None else binary_kind_tag(None)
     rel = project_relative(project_root, file_path)
-    payload = f"{rel}|{tests_glob or ''}|{OPS_VERSION}|{kind}|{identity_sha or ''}"
+    payload = f"{rel}|{OPS_VERSION}|{kind}|{identity_sha or ''}"
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
 
@@ -61,12 +66,21 @@ class ResumeStoreV2:
 
     def __init__(self, project_root: str, file_path: str,
                  tests_glob: str | None, binary_kind: str | None = None,
-                 now: float | None = None, identity: dict | None = None):
+                 now: float | None = None, identity: dict | None = None,
+                 face_digest: "str | None" = None,
+                 scene_hash: "str | None" = None):
         self.project_root = str(Path(project_root).resolve())
         self.file_path = file_path
         self.tests_glob = tests_glob
         self.binary_kind = binary_kind_tag(binary_kind)
         self.identity = identity
+        # SEE-1756 A3：本文件选面的测试面摘要（host_wait.face_key 同源），
+        # 随条目落盘供下轮差分逐位点比较；None = 选面未知（条目不带摘要，
+        # 下轮保守重跑）。
+        self.face_digest = face_digest
+        # SEE-1756 C3：挂载场景内容哈希——manifest 索引层随写随记，差分
+        # 逐位点判 scene_changed。
+        self.scene_hash = scene_hash
         self.identity_sha = (identity_sha1(identity)
                              if identity is not None else "")
         self.key = file_key(project_root, file_path, tests_glob,
@@ -75,6 +89,10 @@ class ResumeStoreV2:
         self._now = time.time() if now is None else now
         self._warned_write = False
         self._warned_manifest = False
+        self._warned_stale_key = False
+        # SEE-1756 A6：本轮经本实例写入的条目 id——中止路径据此撤除，
+        # 保证「中止 run 零位点判定落库」，历史条目不受影响。
+        self._written_ids: set[str] = set()
 
     # -- 路径面 ----------------------------------------------------------
 
@@ -128,6 +146,7 @@ class ResumeStoreV2:
                 "identity_sha": self.identity_sha,
                 "source_sha1": source_sha1,
                 "header_hash": header_hash,
+                "scene_hash": self.scene_hash,
                 "scopes": dict(scopes),
                 "updated_at": self._now,
             }
@@ -144,8 +163,12 @@ class ResumeStoreV2:
         try:
             raw = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         except OSError as e:
-            # 读失败（缺失=正常首跑；权限/IO 异常=存疑）——缺失静默，异常告警
-            if self.manifest_path.exists():
+            # 读失败（缺失=正常首跑；权限/IO 异常=存疑）——缺失时查同 rel
+            # 的其它键旧账本（升版/身份变更 = 键变 → manifest 根本不存在
+            # 于新键目录），披露一次性全量重跑（steer-3：不静默）。
+            if not self.manifest_path.exists():
+                self._warn_stale_key_ledger_once()
+            else:
                 self._warn_manifest_once(
                     f"manifest unreadable ({self.manifest_path.name}: {e})")
             return None
@@ -171,10 +194,7 @@ class ResumeStoreV2:
     # -- per-mutant 条目 ---------------------------------------------------
 
     def record_entry(self, entry: dict) -> bool:
-        """单 mutant 条目原子落盘；毒条目（启动失败类 run_error）拒收。
-
-        timeout_streak 决不进任何 key/黑名单（D5 条款）——它只是条目字段。
-        """
+        """单 mutant 条目原子落盘；毒条目（启动失败类 run_error）拒收。"""
         if _is_poison_entry(entry):
             return False
         try:
@@ -185,10 +205,48 @@ class ResumeStoreV2:
                 "recorded_at": self._now,
                 **entry,
             }
-            return self._atomic_write(self.entry_path(entry["id"]), doc)
+            ok = self._atomic_write(self.entry_path(entry["id"]), doc)
+            if ok:
+                self._written_ids.add(entry["id"])
+            return ok
         except (OSError, KeyError) as e:
             self._warn_write_failure(e)
             return False
+
+    def discard_written(self) -> int:
+        """撤除本实例写入过的条目 id（含覆盖过旧文件的同 id——旧判定已
+        被本轮改写，保留等于沿用本轮数据）。历史上未触碰的条目与 manifest
+        索引层不动。返回撤除数。"""
+        removed = 0
+        for sid in sorted(self._written_ids):
+            try:
+                self.entry_path(sid).unlink()
+                removed += 1
+            except OSError:
+                continue
+        self._written_ids.clear()
+        return removed
+
+    def purge_file_entries(self) -> int:
+        """撤除该文件账本目录下的**全部**位点条目（run 中止时调用——
+        M11：并行分片中止只撤本分片不够，同文件其它分片本轮判定也要撤；
+        方向安全：只缩小复用，不扩大）。manifest 索引层不动。返回撤除数。
+        """
+        removed = 0
+        try:
+            paths = sorted(self.store_dir.glob("*.json"))
+        except OSError:
+            return 0
+        for p in paths:
+            if p.name == "manifest.json":
+                continue
+            try:
+                p.unlink()
+                removed += 1
+            except OSError:
+                continue
+        self._written_ids.clear()
+        return removed
 
     def load_entries(self) -> dict[str, dict]:
         """{stable_id: entry}；损坏/毒/信封漂移条目告警一次并按无数据处理。
@@ -258,6 +316,40 @@ class ResumeStoreV2:
             self._warned_manifest = True
             print(f"resume v2 store: {detail} — treating as no history "
                   f"(full rerun)", file=sys.stderr)
+
+    def _rel_of_file(self) -> str:
+        return project_relative(self.project_root, self.file_path)
+
+    def _warn_stale_key_ledger_once(self) -> None:
+        """steer-3：本键 manifest 不存在时，查同 rel 的其它键旧账本——
+        升版/身份变更 = 键变 = 静默整面重跑；stderr 点名一次（不静默）。"""
+        if self._warned_stale_key:
+            return
+        self._warned_stale_key = True
+        try:
+            root = (Path(self.project_root) / ".qa-cache"
+                    / RESUME_V2_DIRNAME)
+            if not root.is_dir():
+                return
+            for other in sorted(root.glob("*/manifest.json")):
+                if other.parent == self.store_dir:
+                    continue
+                try:
+                    doc = json.loads(
+                        other.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(doc, dict) and \
+                        doc.get("rel") == self._rel_of_file():
+                    print(f"resume v2 store: ledger for "
+                          f"{self._rel_of_file()} exists "
+                          f"under a previous key ({other.parent.name}) — "
+                          f"identity or key changed, this run reruns the "
+                          f"whole file (one-time invalidation)",
+                          file=sys.stderr)
+                    return
+        except OSError:
+            return
 
 
 def _is_poison_entry(entry: dict) -> bool:

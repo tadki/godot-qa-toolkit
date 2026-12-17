@@ -34,6 +34,19 @@ GD_TARGET = ("func add(a, b):\n"
              "\treturn a + b\n")
 
 
+def _sel_face(proj):
+    """SEE-1756 A2 改钉：运行面用物化选择目录（killer 可判在选面）。"""
+    from godot_qa_toolkit.mutation.truth_select import materialize_selection
+    return materialize_selection(str(proj),
+                                 ["res://tests/unit/save/test_save.gd"])
+
+
+def _face_of_run(proj):
+    """运行面的测试面摘要（与 planner.store_face_digest 同源同值）。"""
+    from godot_qa_toolkit.mutation.host_wait import face_key
+    return face_key(_sel_face(proj), None)
+
+
 def _write_project(tmp_path):
     proj = tmp_path / "proj"
     (proj / "addons" / "gut").mkdir(parents=True, exist_ok=True)
@@ -67,6 +80,14 @@ def _mutants_of(target):
     return build_manifest(src, target, _collect_mutations(src, target))
 
 
+def _killer_name(proj):
+    """种子证书的击杀测试名（deps 闭包按契约 10 保留文本起步，与签发同参）。"""
+    import re as _re
+    fs = Path(proj) / "tests/unit/save/test_save.gd"
+    names = _re.findall(r"^func\s+(test_\w+)", fs.read_text(), flags=_re.M)
+    return names[0] if names else "test_x"
+
+
 def _real_cert(proj):
     # SEE-1728 H 改钉：证书按击杀函数级哈希（不再是整脚本 sha）
     from godot_qa_toolkit.mutation.identity import (CERT_SCHEMA,
@@ -83,8 +104,15 @@ def _real_cert(proj):
             str(proj), script_res, _names[0] if _names else "test_x"),
         "deps_sha1": __import__(
             "godot_qa_toolkit.mutation.identity", fromlist=["x"]
-        ).deps_closure_sha1(str(proj), script_res),
+        ).deps_closure_sha1(str(proj), script_res,
+                                               test_name=_killer_name(proj)),
     }]
+
+
+def _seed_scene_hash(proj):
+    """SEE-1756 C3：种子 manifest 的场景哈希与运行面同值（无场景 = 空集）。"""
+    from godot_qa_toolkit.mutation.identity import scene_mount_hash
+    return scene_mount_hash(str(proj), "res://calc.gd")
 
 
 def _seed_store(proj, target):
@@ -92,7 +120,8 @@ def _seed_store(proj, target):
     from godot_qa_toolkit.gutexec.engine import detect_binary_kind
     ident = identity_pack(str(proj), detect_binary_kind())
     return ResumeStoreV2(proj, target, "res://tests/unit/save/",
-                         binary_kind=detect_binary_kind(), identity=ident)
+                         binary_kind=detect_binary_kind(), identity=ident,
+                         scene_hash=_seed_scene_hash(proj))
 
 
 def _seed_prior(proj, target, verdict, index=0):
@@ -112,6 +141,8 @@ def _seed_prior(proj, target, verdict, index=0):
         "original": m0.original, "mutated": m0.mutated,
         "scope_hash": scope_hashes[m0.scope_id],
         "timeout_streak": 0,
+        # SEE-1756 A3：suspect/无证书沿用按测试面摘要比较——与运行面同源
+        "face_digest": _face_of_run(proj),
     }
     if verdict == "killed":
         entry["killed_by"] = _real_cert(proj)
@@ -133,7 +164,7 @@ def _run_parallel(proj, target, monkeypatch, budget=10):
                         lambda *a, **k: {"rc": 0, "tail": "pass",
                                          "elapsed": 5.0})
     return run_mutation_files([target], proj, budget=budget, timeout_s=60,
-                              tests_glob="res://tests/unit/save/", jobs=4)
+                              tests_glob=_sel_face(proj), jobs=4)
 
 
 # ---------------------------------------------------------------- R-4 pins
@@ -187,7 +218,7 @@ def test_r5_mutation_relative_target_anchored_to_project_root(
                         lambda *a, **k: {"rc": 0, "tail": "pass",
                                          "elapsed": 5.0})
     result = run_mutation_files(["calc.gd"], proj, budget=10, timeout_s=60,
-                                tests_glob="res://tests/unit/save/", jobs=4)
+                                tests_glob=_sel_face(proj), jobs=4)
     assert result["results"][0]["summary"]["file"].endswith("calc.gd")
 
 

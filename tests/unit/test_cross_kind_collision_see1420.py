@@ -80,7 +80,8 @@ class TestCrossKindCollision:
             SRC_FUNC_CHANGED, str(target), muts_b)
         entries = store.load_entries()
         old_manifest = store.load_manifest()
-        plan = plan_diff("H", scopes_b, old_manifest, tagged_b, entries)
+        plan = plan_diff("H", scopes_b, old_manifest, tagged_b, entries,
+                         face_complete=True)  # A2 选面门另钉（see1756_resume_key）
         # func:foo scope 内容变了 → 该 scope 位点全部重跑（修复前碰撞时
         # site_scopes['foo'] 恒为 class hash → 全部被跨内容复用——漏跑）
         func_sites = [m for m in tagged_b if m.scope_id == "func:foo"]
@@ -125,7 +126,7 @@ class TestCrossKindCollision:
         _, _, tagged_b, scopes_b = build_manifest(
             src_class_changed, str(target), muts_b)
         plan = plan_diff("H", scopes_b, store.load_manifest(),
-                         tagged_b, store.load_entries())
+                         tagged_b, store.load_entries(), face_complete=True)
         class_sites = [m for m in tagged_b if m.scope_id == "class:foo"]
         assert class_sites
         assert all(m.stable_id not in plan.reused for m in class_sites), \

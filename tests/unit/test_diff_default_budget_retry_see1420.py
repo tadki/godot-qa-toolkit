@@ -108,7 +108,7 @@ class TestDiffDefaultOn:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
         mrunner.run_mutation(str(target), str(proj), budget=10,
-                             tests_glob=_materialize_selection(proj, ["test_a.gd"]))
+                             tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         calls2 = {"n": 0}
 
         def counting_kill_all(root, timeout_s=60, tests_glob=None):
@@ -117,7 +117,7 @@ class TestDiffDefaultOn:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", counting_kill_all)
         r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
-                                  tests_glob=_materialize_selection(proj, ["test_a.gd"]))
+                                  tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         # 差分默认开启（无 --mutate-all / --resume）：killed 全复用
         assert r2["summary"]["resumed"] == 3
         assert r2["summary"]["executed"] == 0
@@ -131,7 +131,7 @@ class TestDiffDefaultOn:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
         mrunner.run_mutation(str(target), str(proj), budget=10,
-                             tests_glob=_materialize_selection(proj, ["test_a.gd"]))
+                             tests_glob=_materialize_selection(proj, ["test_x.gd"]))
         calls2 = {"n": 0}
 
         def counting_kill_all(root, timeout_s=60, tests_glob=None):
@@ -140,7 +140,7 @@ class TestDiffDefaultOn:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", counting_kill_all)
         r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
-                                  tests_glob=_materialize_selection(proj, ["test_a.gd"]), mutate_all=True)
+                                  tests_glob=_materialize_selection(proj, ["test_x.gd"]), mutate_all=True)
         # --mutate-all：全部位点重跑（executed == retry_total == 3）
         assert r2["summary"]["executed"] == 3
         # SEE-1717 §SPEC-014：mutate-all 也评估差分 → 复用键恒在场
@@ -172,10 +172,10 @@ class TestDiffDefaultOn:
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
         mrunner.run_mutation(str(target), str(proj), budget=10,
-                             tests_glob=_materialize_selection(proj, ["test_a.gd"]),
+                             tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                              select_mode="line", reuse_coverage=False)
         r2 = mrunner.run_mutation(str(target), str(proj), budget=10,
-                                  tests_glob=_materialize_selection(proj, ["test_a.gd"]),
+                                  tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                                   select_mode="line", reuse_coverage=False)
         skipped = r2["summary"]["diff_skipped"]
         assert len(skipped) == 3
@@ -228,7 +228,7 @@ class TestBudgetOnRetryEndToEnd:
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
         _seed_map()
         full = mrunner.run_mutation(str(target), str(proj), budget=10,
-                                    tests_glob=_materialize_selection(proj, ["test_a.gd"]),
+                                    tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                                     reuse_coverage=False)
         # 位点数：one = AOR 3 + boundary 2 = 5；two = AOR 3 → 共 8
         assert full["summary"]["killed"] == 8
@@ -237,7 +237,7 @@ class TestBudgetOnRetryEndToEnd:
         _seed_map()
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
         r2 = mrunner.run_mutation(str(target), str(proj), budget=1,
-                                  tests_glob=_materialize_selection(proj, ["test_a.gd"]),
+                                  tests_glob=_materialize_selection(proj, ["test_x.gd"]),
                                   reuse_coverage=False)
         s = r2["summary"]
         assert s["resumed"] == 5  # one 的 killed 复用

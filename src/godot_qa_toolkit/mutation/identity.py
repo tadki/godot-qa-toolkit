@@ -7,7 +7,7 @@ boot/wiring hash（规范化 project.godot + autoload/ 清单 + testscan 引用
 coverage 复用全失效并披露。
 
 killed 证书（per-entry）：``killed_by = [{test_name, script_path,
-schema: "killer-cert/4", killer_sha1, deps_sha1, ownership_source}]``
+schema: "killer-cert/5", killer_sha1, deps_sha1, ownership_source}]``
 完整失败集（撤除旧 runner 的 [:3] 截断）。
 script 归属由 tests 树 func 定义扫描解析（非 GUT 输出解析——输出不含稳定
 脚本归属，且跨 GUT 版本漂移）；deps 为字面量 preload/load 闭包哈希；
@@ -150,13 +150,13 @@ def normalize_project_godot(text: str) -> list[str]:
 
 
 def boot_wiring_hash(project_root: str) -> str:
-    """boot/wiring hash：规范化 project.godot + autoload/ 清单 + testscan
-    引用 .tscn 清单的联合 sha1。
+    """boot/wiring hash：规范化 project.godot + autoload/ 清单的联合 sha1。
 
     autoload 清单 = autoload/ 下 .gd 的相对路径排序集（接线面，不含内容——
-    内容变更由 killer 证书与差分 scope hash 承接）；.tscn 清单 = tests 树
-    res://*.tscn 字面量排序集（测试驱动场景的接线面）。
-    """
+    内容变更由 killer 证书与差分 scope hash 承接）。SEE-1756 A4：tests 树
+    的 .tscn 名字清单移出身份包——它不参与任何位点杀活判定，先前只造成
+    「新测试引用场景 → 全量账本更换」的隐性全量重跑；场景装配的变化由
+    位点身份的场景内容哈希（C3）承接。"""
     root = Path(project_root)
     parts: list[str] = []
     pg = root / "project.godot"
@@ -168,19 +168,68 @@ def boot_wiring_hash(project_root: str) -> str:
         parts.extend(sorted(
             str(p.relative_to(root)).replace("\\", "/")
             for p in autoload_dir.rglob("*.gd")))
-    tests_dir = root / "tests"
-    if tests_dir.is_dir():
-        scenes: set[str] = set()
-        for gd in tests_dir.rglob("*.gd"):
-            try:
-                text = gd.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            for ref in _RES_REF_PATTERN.findall(text):
-                if ref.casefold().endswith(".tscn"):
-                    scenes.add(ref.strip().casefold())
-        parts.extend(sorted(scenes))
     return _sha1_text("\n".join(parts))
+
+
+# SEE-1756 C3：场景挂载哈希的进程内缓存（scene_path → (mtime_ns, sha1)），
+# 内容经 mtime 失效；refs 集合与内容同缓存。
+_SCENE_REF_CACHE: "dict[tuple[str, str], tuple[int, str]]" = {}
+_SCENE_REF_MT: "dict[str, float]" = {}
+
+_EXT_RESOURCE_RES_RE = re.compile(
+    r"ext_resource\s+[^\]]*?path=\"([^\"]+)\"")
+
+
+def _scene_reference_set(root: Path, target_res: str) -> "list[str]":
+    """项目内 ext_resource 指向 target_res 的 .tscn/.tres 内容 sha1 排序集。
+
+    扫描域排除 .qa-cache/.godot/.git（影子槽副本与引擎缓存不是装配面）；
+    场景内容 sha1 按 mtime 失效缓存（同 run 内多位点零重复读盘）。"""
+    casefold_target = target_res.strip().casefold()
+    refs: list[str] = []
+    if not root.is_dir():
+        return refs
+    skip_parts = {".qa-cache", ".godot", ".git"}
+    scenes: list[Path] = []
+    for suffix in (".tscn", ".tres"):
+        scenes.extend(p for p in root.rglob(f"*{suffix}")
+                      if not (skip_parts & set(p.parts)))
+    for p in sorted(scenes):
+        rel = p.relative_to(root).as_posix()
+        try:
+            mtime = p.stat().st_mtime_ns
+        except OSError:
+            continue
+        cached = _SCENE_REF_CACHE.get((str(p), rel))
+        sha = None
+        if cached is not None and cached[0] == mtime:
+            sha = cached[1]
+        else:
+            data = _file_sha1(p)
+            if data is None:
+                continue
+            sha = data
+            _SCENE_REF_CACHE[(str(p), rel)] = (mtime, sha)
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in _EXT_RESOURCE_RES_RE.finditer(text):
+            if m.group(1).strip().casefold() == casefold_target:
+                refs.append(f"{rel}:{sha}")
+                break
+    return sorted(refs)
+
+
+def scene_mount_hash(project_root: str, script_res: str) -> str:
+    """SEE-1756 C3：挂着该脚本的场景文件内容哈希（位点身份成分）。
+
+    项目内 .tscn/.tres 的 ext_resource 指向该脚本的文件，取内容 sha1 的
+    排序集做联合 sha1；场景内容一改 → 该脚本全部位点重跑一次（触发器
+    scene_changed）。无挂载场景 → 空集哈希（确定性键）。"""
+    root = Path(project_root).resolve()
+    refs = _scene_reference_set(root, script_res)
+    return _sha1_text("\n".join(refs))
 
 
 def gut_addon_hash(project_root: str) -> str:
@@ -249,7 +298,7 @@ _DEPS_MAX_DEPTH = 8
 # SEE-1728 工作项 H：证书 schema 版本——killer 粒度从整脚本细化到
 # 「击杀测试函数体 + 本脚本辅助函数 + 脚本级状态」；旧键（script_sha1）
 # 校验不过 → 既有差分结果一次性失效、全部重跑（fail-safe 不弱化）。
-CERT_SCHEMA = "killer-cert/4"  # /4：哈希组成变更（DEF-4）——deps 闭包剔除击杀脚本自身、killer_body 前导空行随被剔测试段消失；旧证书一次性失效（重跑）
+CERT_SCHEMA = "killer-cert/5"  # /5（SEE-1756 C1/C2）：指纹收窄到击杀闭包（测试体+传递辅助/钩子+闭包 deps）、动态调用拒签细化——旧证书一次性失效（重跑）
 
 
 def normalize_test_name(name: str) -> str:
@@ -330,38 +379,254 @@ def _parse_gd_top_segments(text: str):
     return segs
 
 
-# H-R1：分析不了的动态调用形态——出现即无法证明「与击杀测试无关」，
-# 判不确定、不签发（fail-safe 重跑）。
-_UNSAFE_DYNAMIC_CALL_RE = re.compile(
-    r"\b(?:Callable\s*\(|callv\s*\(|call_deferred\s*\("
-    r"|has_method\s*\(|call\s*\()")
+# SEE-1756 C2/契约 11：动态调用默认拒签——保留文本里每一处
+# call/callv/call_deferred/has_method/Callable 都要被**正面归类**才放行。
+# 放行条件（唯一）：接收者是同文件里唯一声明、带显式类型注解、不是测试
+# 脚本自身的对象（纯标识符），且目标名是字符串字面量。表达式接收者、
+# 裸的隐式 self 形态、单参数 Callable、运行时拼名 → 一律不签。
+_DYNAMIC_METHOD_RE = re.compile(
+    r"(\.|(?:^|[^\w.]))(call|callv|call_deferred|has_method)\s*\(")
+_CALLABLE_RE = re.compile(r"\bCallable\s*\(")
+_KNOWN_KEYWORDS = {
+    "if", "for", "while", "return", "match", "elif", "else", "and", "or",
+    "not", "in", "is", "as", "assert", "await", "breakpoint", "pass",
+    "print", "print_rich", "push_error", "push_warning", "range", "str",
+    "len", "abs", "min", "max", "clamp", "type_string", "loads", "load",
+    "preload", "Callable", "call", "callv", "call_deferred", "has_method",
+}
 
 # H-R3：最近一次 killer_body_sha1 返回 None 的原因（单线程逐腿语义；
 # 供 killer_certificate 逐名披露区分「卡在哪一步」，I 的披露口径）。
-_last_body_reason: str | None = None
+_last_body_reason: "str | None" = None
 
 
-def _kept_script_text(segs, test: str) -> "tuple[str, list[str]]":
-    """整脚本减其它测试函数体（H-R1 的组成式，独立成原语控复杂度）。"""
-    other = [n for k, n, _ in segs
-             if k == "func" and n.startswith("test_") and n != test]
-    kept: list[str] = []
+def _call_targets(kept_text: str) -> "set[str]":
+    """kept 文本里的被调名集合（`name(` 形态；关键词排除）——供闭包
+    游走匹配同脚本辅助函数与钩子。"""
+    out: set[str] = set()
+    for m in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", kept_text):
+        name = m.group(1)
+        if name not in _KNOWN_KEYWORDS:
+            out.add(name)
+    return out
+
+
+def _recv_expr_before(text: str, dot_pos: int) -> str:
+    """从 `.` 位置向前提取接收者表达式（括号/方括号配平、字符串感知），
+    停在语句边界（行首 / `;` / 常见二元运算符）。"""
+    depth = 0
+    i = dot_pos - 1
+    while i >= 0:
+        ch = text[i]
+        if ch in (")", "]"):
+            depth += 1
+        elif ch in ("(", "["):
+            if depth == 0:
+                break  # 接收者是括号表达式（调用结果/包裹）——到此为止
+            depth -= 1
+        elif depth == 0:
+            if ch in ("\n", ";", "=", "+", "*", "%", "<", ">", ",", "&",
+                      "|", "!", " ", "\t"):
+                if ch == "!" and i > 0 and text[i - 1] != " ":
+                    i -= 1
+                    continue
+                break
+            if ch == "-" and i > 0 and text[i - 1] not in ("\t", " ", "_",
+                                                           "w", "e"):
+                # 粗判：减号前后都是标识符字符时是二元运算
+                if _minus_boundaries_binary(text, i):
+                    break
+        i -= 1
+    return text[i + 1:dot_pos].strip()
+
+
+def _minus_boundaries_binary(text: str, i: int) -> bool:
+    """减号两侧是否都是标识符字符（_recv_expr_before 机械抽取，
+    判定条件逐字符不变）。"""
+    return (i > 0 and (text[i - 1].isalnum() or text[i - 1] in "_")
+            and i + 1 < len(text) and (text[i + 1].isalnum()
+                                       or text[i + 1] in "_"))
+
+
+def _first_arg(text: str, open_paren: int) -> str:
+    """动态调用开括号后的第一个实参文本（顶层逗号前，字符串感知）。"""
+    depth = 0
+    i = open_paren + 1
+    start = i
+    in_str = ""
+    while i < len(text):
+        ch = text[i]
+        if in_str:
+            if ch == in_str:
+                in_str = ""
+        elif ch in ("\'", '"'):
+            in_str = ch
+        elif ch in ("(", "["):
+            depth += 1
+        elif ch in (")", "]"):
+            if depth == 0:
+                break
+            depth -= 1
+        elif ch == "," and depth == 0:
+            break
+        i += 1
+    return text[start:i].strip()
+
+
+def _args_text(text: str, open_paren: int) -> str:
+    """开括号内的完整实参文本（到配对右括号为止，字符串感知）。"""
+    depth = 0
+    i = open_paren + 1
+    start = i
+    in_str = ""
+    while i < len(text):
+        ch = text[i]
+        if in_str:
+            if ch == in_str:
+                in_str = ""
+        elif ch in ("'", '"'):
+            in_str = ch
+        elif ch in ("(", "["):
+            depth += 1
+        elif ch in (")", "]"):
+            if depth == 0:
+                break
+            depth -= 1
+        i += 1
+    return text[start:i].strip()
+
+
+def _is_string_literal(expr: str) -> bool:
+    if len(expr) >= 2 and expr[0] in ("\'", '"') and expr[-1] == expr[0]:
+        return True
+    return False
+
+
+def _classify_dyn_call(recv_expr: str, first_arg: str, script_text: str
+                       ) -> "str | None":
+    """单处动态调用的正面归类：None = 放行；字符串 = 拒签原因。
+
+    唯一放行形态：接收者是纯标识符、同文件唯一声明、带显式类型注解、
+    不是 self；目标名是字符串字面量。"""
+    recv = recv_expr.strip()
+    if recv == "" or recv == "self":
+        return "implicit-self / self receiver (targets the test script)"
+    if not re.fullmatch(r"[A-Za-z_]\w*", recv):
+        return (f"receiver expression {recv[:40]!r} cannot be positively "
+                "classified")
+    from .gdstatic import static_type_of
+    if static_type_of(script_text, recv) is None:
+        return (f"receiver {recv!r} has no unique explicit type annotation")
+    if not _is_string_literal(first_arg):
+        return "target name is not a string literal (runtime-built)"
+    return None
+
+
+def _dynamic_call_verdict(kept_text: str, script_text: str) -> "str | None":
+    """契约 11：保留文本里每一处动态调用都要正面归类才放行。
+
+    None = 全部归类放行；字符串 = 首个拒签原因（进披露）。"""
+    for m in _DYNAMIC_METHOD_RE.finditer(kept_text):
+        name = m.group(2)
+        if m.group(1) == ".":  # 有接收者形态：`.call(`
+            dot_abs = m.start(1)  # group(1) 恰为该 `.`（仅此一个字符）
+            recv = _recv_expr_before(kept_text, dot_abs)
+            first = _first_arg(kept_text, m.end() - 1)
+            reason = _classify_dyn_call(recv, first, script_text)
+            if reason is not None:
+                return f".{name}(...): {reason}"
+        else:  # 裸形态（隐式 self）
+            return (f"bare {name}(...) — implicit self targets the test "
+                    "script")
+    for m in _CALLABLE_RE.finditer(kept_text):
+        args = _args_text(kept_text, m.end() - 1)
+        recv_part, _sep, name_part = args.partition(",")
+        if not _sep:
+            return ("single-argument Callable(...) — unclassifiable "
+                    "dynamic dispatch")
+        if not _is_string_literal(name_part.strip()):
+            return "Callable(...) target name is not a string literal"
+        reason = _classify_dyn_call(recv_part.strip(), "''", script_text)
+        if reason is not None:
+            return f"Callable(...): {reason}"
+    return None
+
+
+# GUT 生命周期钩子——由测试框架隐式调用，无条件纳入证书指纹。
+_GUT_HOOKS = frozenset({"before_all", "before_each", "after_each",
+                        "after_all"})
+
+# 引擎回调（Godot 虚方法，由引擎调用而非脚本内名字）——无条件纳入。
+_ENGINE_CALLBACKS = frozenset({
+    "_init", "_ready", "_enter_tree", "_exit_tree", "_process",
+    "_physics_process", "_input", "_shortcut_input", "_unhandled_input",
+    "_unhandled_key_input", "_notification", "_draw",
+    "_get_configuration_warnings", "_validate_property", "_get_property_list",
+    "_property_can_revert", "_property_get_revert", "_to_string", "_get",
+    "_set", "_has_point", "_clips_label", "_pressed", "_gui_input",
+})
+
+
+def _is_static_func(seg_lines: "list[str]") -> bool:
+    return seg_lines[0].strip().startswith("static ")
+
+
+def _killer_closure_text(segs, test: str) -> "tuple[str, list[str]]":
+    """契约 10 组成式：**脚本减去其它 `test_` 函数体，再减去击杀测试够不着
+    的非测试函数**，按源码顺序拼接。返回 (kept_text, 被剔除的其它测试名)。
+
+    够得着 = 被调用（`名字(`）或在保留文本里以裸名出现（回调、方法引用，
+    含字符串里的名字），并且传递成立。脚本级声明（top 段：extends、
+    class_name、成员、常量、preload、enum、signal、内部类、注解）、GUT
+    钩子、引擎回调无条件在内。**static 函数不减**——类级 API 可能被外部
+    调用，证明不了够不着就不减（红线：不确定不收窄）。减去的充分条件：
+    函数名在整个脚本里除自身段外零出现（裸名保守搜索，含字符串）。
+    """
+    other_tests = [n for k, n, _ in segs
+                   if k == "func" and n.startswith("test_") and n != test]
+    # 阶段一：脚本减其它测试
+    stage1_lines: list[str] = []
+    stage1_segs: list[tuple[str, str, list[str]]] = []
     for k, n, seg_lines in segs:
-        if k == "func" and n.startswith("test_") and n != test:
+        if k == "func" and n in other_tests:
+            continue
+        stage1_segs.append((k, n, seg_lines))
+        stage1_lines.extend(seg_lines)
+    # 阶段二：减去够不着的非测试函数（名字除自身段外零出现）
+    drop = _killer_drop_names(stage1_segs, stage1_lines, test)
+    kept: list[str] = []
+    for k, n, seg_lines in stage1_segs:
+        if n in drop:
             continue
         kept.extend(seg_lines)
-    return "\n".join(kept), other
+    return "\n".join(kept), other_tests
+
+
+def _killer_drop_names(stage1_segs, stage1_lines: "list[str]",
+                       test: str) -> set:
+    """阶段二（_killer_closure_text 机械抽取）：够不着的非测试函数名集——
+    脚本级声明/GUT 钩子/引擎回调/static 函数不减（红线：不确定不收窄）；
+    减去的充分条件：函数名在整个脚本里除自身段外零出现（裸名保守搜索，
+    含字符串）。"""
+    drop: set[str] = set()
+    for k, n, seg_lines in stage1_segs:
+        if k != "func" or n == test or n in _GUT_HOOKS \
+                or n in _ENGINE_CALLBACKS or _is_static_func(seg_lines):
+            continue
+        outside = [ln for ln in stage1_lines if ln not in set(seg_lines)]
+        if not re.search(r"\b" + re.escape(n) + r"\b", "\n".join(outside)):
+            drop.add(n)
+    return drop
 
 
 def killer_body_sha1(project_root: str, script_res: str,
                      test_name: str) -> str | None:
-    """SEE-1728 工作项 H（H-R1 修订）：击杀测试的函数级内容哈希。
+    """契约 10：击杀证书指纹 = 脚本减其它 `test_` 函数体，再减击杀测试
+    够不着的非测试函数（够得着含裸名出现；脚本级声明、GUT 钩子、引擎
+    回调、static 函数无条件在内——见 `_killer_closure_text`）。
 
-    组成 = **整个脚本减去其它测试函数的函数体**（``func test_*`` 且非本
-    函数的顶层块整体剔除；声明、enum、内部类、static func、注解、引擎
-    回调、钩子等一切其余顶层内容原样保留）。守卫：击杀测试名找不到、
-    保留内容出现动态调用形态、或裸词引用被剔除的测试函数名 → None
-    （不确定不签发，fail-safe 重跑，不扩大复用）。
+    三项守卫（跨行字符串、动态调用未正面归类、裸词引用被剔除的测试名）
+    只在同一份保留文本上判；不确定不签发，fail-safe 重跑。
     """
     global _last_body_reason
     fs = _res_to_fs(project_root, script_res)
@@ -371,16 +636,16 @@ def killer_body_sha1(project_root: str, script_res: str,
         _last_body_reason = "killer script unreadable (I/O error)"
         return None
     test = normalize_test_name(test_name)
-    if _has_multiline_string(text):
-        _last_body_reason = ("multi-line string literal (unanalyzable "
-                             "form) — independence not provable")
-        return None
     segs = _parse_gd_top_segments(text)
-    kept_text, other_tests = _kept_script_text(segs, test)
-    if _UNSAFE_DYNAMIC_CALL_RE.search(kept_text):
-        _last_body_reason = ("dynamic call form (Callable/call/callv/"
-                             "call_deferred/has_method) — independence "
+    kept_text, other_tests = _killer_closure_text(segs, test)
+    if _has_multiline_string(kept_text):
+        _last_body_reason = ("multi-line string literal in the killer "
+                             "closure (unanalyzable form) — independence "
                              "not provable")
+        return None
+    reason = _dynamic_call_verdict(kept_text, text)
+    if reason is not None:
+        _last_body_reason = reason
         return None
     for n in other_tests:
         if re.search(r"\b" + re.escape(n) + r"\b", kept_text):
@@ -399,12 +664,16 @@ def _res_to_fs(project_root: str, res_path: str) -> Path:
 
 
 def deps_closure_sha1(project_root: str, script_res: str,
-                      depth: int = 0) -> str | None:
+                      test_name: "str | None" = None,
+                      depth: int = 0) -> "str | None":
     """字面量 preload/load 依赖闭包哈希；不确定 → None（保守重跑）。
 
-    BFS：脚本内 res:// 字面量 → 已存在文件入集（内容 sha1）；.gd 依赖递归
-    展开（深度上限防环/防失控）；任何文件读不到（字面量指向运行时生成
-    路径等）→ None——闭包不确定即不签发证书。
+    BFS：res:// 字面量 → 已存在文件入集（内容 sha1）；.gd 依赖递归展开
+    （深度上限防环/防失控）；任何文件读不到（字面量指向运行时生成路径
+    等）→ None——闭包不确定即不签发证书。起步字面量取**契约 10 的保留
+    文本**（脚本减其它 test_ 函数体、再减够不着的非测试函数——其它测试
+    里新加 preload 不失效证书；脚本级声明含顶层 preload 仍失效）。
+    ``test_name`` 缺省 = 整脚本口径（兼容面保留）。
     """
     if depth > _DEPS_MAX_DEPTH:
         return None
@@ -432,14 +701,17 @@ def deps_closure_sha1(project_root: str, script_res: str,
         return True
 
     # DEF-4：击杀脚本自身不计入 deps 闭包——其内容已由 `killer_body_sha1`
-    # （整脚本减其它测试函数体）覆盖；计入自身会让追加无关测试整体失效，
-    # 把工作项 H「只收紧失效范围」在端到端抵消掉。闭包仍从自身的字面量
-    # res:// 引用起步（外部依赖照旧递归计入）。
+    # 覆盖；计入自身会让追加无关测试整体失效。C1：起步文本默认整脚本
+    # （兼容面），给 test_name 时收窄到击杀闭包。
     root_fs = _res_to_fs(str(root), script_res)
     try:
         text = root_fs.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+    if test_name is not None:
+        segs = _parse_gd_top_segments(text)
+        text, _other = _killer_closure_text(segs, normalize_test_name(
+            test_name))
     for ref in _RES_REF_PATTERN.findall(text):
         if not walk(ref, depth + 1):
             return None
@@ -482,7 +754,7 @@ def killer_certificate(failures: set[str], ownership, project_root: str,
                 disclose.append((norm, _last_body_reason
                                  or "killer function body not readable"))
             return None
-        deps_sha = deps_closure_sha1(project_root, owner_res)
+        deps_sha = deps_closure_sha1(project_root, owner_res, test_name=norm)
         if deps_sha is None:
             if disclose is not None:
                 disclose.append((norm, "dependency closure uncertain"))
@@ -518,7 +790,8 @@ def certificate_valid(killed_by: list, project_root: str) -> bool:
             return False
         if killer_body_sha1(project_root, path, test_name) != killer_sha:
             return False
-        if deps_closure_sha1(project_root, path) != k.get("deps_sha1"):
+        if deps_closure_sha1(project_root, path,
+                             test_name=test_name) != k.get("deps_sha1"):
             return False
     return True
 

@@ -168,7 +168,8 @@ def test_leg_spawn_timeout_floor(tmp_path, monkeypatch):
     monkeypatch.setattr(runner_mod, "_run_gut_on_project", fake_gut)
     monkeypatch.setattr(runner_mod, "_adaptive_timeout", 0)
     verdict = runner_mod._run_single_mutant(
-        _M(), __import__("pathlib").Path(__file__), ".", "extends RefCounted\n",
+        _M(), __import__("pathlib").Path(__file__), str(tmp_path),
+        "extends RefCounted\n",
         "", None, 1, set(), False,
         slot=types.SimpleNamespace(root=str(tmp_path)), direct_scripts=None)
     assert captured["timeout_s"] >= 120
@@ -176,7 +177,8 @@ def test_leg_spawn_timeout_floor(tmp_path, monkeypatch):
     # 既有语义不抬高：显式/自适应 60s 保留 60
     monkeypatch.setattr(runner_mod, "_adaptive_timeout", 60)
     runner_mod._run_single_mutant(
-        _M(), __import__("pathlib").Path(__file__), ".", "extends RefCounted\n",
+        _M(), __import__("pathlib").Path(__file__), str(tmp_path),
+        "extends RefCounted\n",
         "", None, 1, set(), False,
         slot=types.SimpleNamespace(root=str(tmp_path)), direct_scripts=None)
     assert captured["timeout_s"] == 60

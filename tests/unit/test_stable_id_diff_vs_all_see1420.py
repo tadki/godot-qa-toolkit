@@ -16,6 +16,13 @@ TARGET_SRC = ("func add(a, b):\n"
               "\treturn a - b\n")
 
 
+def _sel_face_killer(proj):
+    """SEE-1756 A2 改钉：运行面用物化选择目录且含 killer wrapper——
+    证书选面门按选面判 killer 在场。"""
+    from godot_qa_toolkit.mutation.truth_select import materialize_selection
+    return materialize_selection(str(proj), ["res://tests/test_x.gd"])
+
+
 def _write_project(tmp_path, src=TARGET_SRC):
     proj = tmp_path / "proj"
     proj.mkdir()
@@ -108,7 +115,7 @@ class TestDiffVsMutateAllConsistency:
         # 三轮 --mutate-all：全位点重跑
         monkeypatch.setattr(mrunner, "_run_single_mutant", mk_keyed())
         all_run = mrunner.run_mutation(str(target), str(proj), budget=10,
-                                       tests_glob="res://tests/",
+                                       tests_glob=_sel_face_killer(proj),
                                        mutate_all=True)
         # verdict 面：非 killed 明细逐一对照 + killed 计数对照
         fkey = lambda fs: sorted(  # noqa: E731
@@ -166,7 +173,7 @@ class TestDiffVsMutateAllConsistency:
         # 判定链——显式回退 cold 源（map 源行为有专属新测试）。
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
         full = mrunner.run_mutation(str(target), str(proj), budget=10,
-                                    tests_glob="res://tests/",
+                                    tests_glob=_sel_face_killer(proj),
                                     reuse_coverage=False)
         assert full["summary"]["killed"] == 8
         # 差分 + 预算截断：改 two 的函数体 → retry 3，budget=2 → untouched 1
@@ -177,7 +184,7 @@ class TestDiffVsMutateAllConsistency:
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())
         r2 = mrunner.run_mutation(str(target), str(proj), budget=2,
-                                  tests_glob="res://tests/",
+                                  tests_glob=_sel_face_killer(proj),
                                   reuse_coverage=False)
         s = r2["summary"]
         assert s["executed"] == 2 and s["retry_total"] == 3

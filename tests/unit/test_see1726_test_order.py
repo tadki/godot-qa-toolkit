@@ -85,8 +85,10 @@ def _store(tmp_path, rel: str, entries: dict[str, dict]) -> None:
 
 
 def _cert(path: str, name: str) -> dict:
+    # SEE-1756 版本 bump：现行证书 schema killer-cert/5（与 identity 一致）
+    from godot_qa_toolkit.mutation.identity import CERT_SCHEMA
     return {"test_name": name, "script_path": path,
-            "schema": "killer-cert/4", "killer_sha1": "x", "deps_sha1": "y",
+            "schema": CERT_SCHEMA, "killer_sha1": "x", "deps_sha1": "y",
             "ownership_source": "runtime_mapping"}
 
 
@@ -96,7 +98,7 @@ def test_history_excludes_explicitly_old_cert_schema(tmp_path):
     target.parent.mkdir()
     target.write_text("extends RefCounted\n")
     _store(tmp_path, rel, {"m1": {"id": "m1", "verdict": "killed", "killed_by": [
-        {**_cert("res://tests/t_old.gd", "test_a"), "schema": "killer-cert/3"},
+        {**_cert("res://tests/t_old.gd", "test_a"), "schema": "killer-cert/4"},
         _cert("res://tests/t_new.gd", "test_a")]}})
     hist = killbail.kill_history(str(tmp_path), str(target))
     assert "res://tests/t_old.gd" not in hist

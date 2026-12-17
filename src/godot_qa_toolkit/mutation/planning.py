@@ -18,8 +18,10 @@ from pathlib import Path
 from .stagetiming import StageClock
 from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
-from .diffengine import budget_truncation_flag, plan_diff
-from .planner import reuse_disclosure_from_plan
+from .planner import (reuse_disclosure_from_plan, scene_hash_for,
+                      selection_scripts_for_gate, store_face_digest)
+from .equivalent import EquivalenceLedgerError
+from .sitegate import decide as gate_decide
 from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .coverlink import MAP_PATH_UNRESOLVED, apply_coverage_prefilter
@@ -67,12 +69,11 @@ def _ensure_shared_baseline(project_root: str, glob: str | None, jobs: int,
     return baseline
 def _plan_collect(f: str) -> tuple:
     """收集变异位点；异常按 error 契约定终态。返回
-    (src, collected, raw_total, settled_or_None, operator_filter)。"""
+    (src, collected, raw_total, settled_or_None, None)。"""
     try:
         src = open(f, encoding="utf-8").read()
-        op_filter: dict = {}
-        collected = _x("_collect_mutations")(src, f, stats=op_filter)
-        return src, collected, len(collected), None, op_filter or None
+        collected = _x("_collect_mutations")(src, f)
+        return src, collected, len(collected), None, None
     except Exception as e:
         return None, None, None, _x("_settled_error")(f, e), None
 
@@ -110,48 +111,87 @@ def _plan_resolve_gate(tests_glob, f, project_root, selection_meta,
 
 def _plan_diff_phase(src, collected, f, project_root, identity,
                      worker_channel, mutate_all, glob,
-                     binary_kind) -> tuple:
+                     binary_kind, tests_scripts=None, budget=0,
+                     reuse_coverage=True, selection_meta=None,
+                     clock=None, select_mode="full") -> tuple:
     """manifest 构建 + 身份注入（D-1 同通道同键）+ resume store 载入 +
-    killed 证书差分门。返回 (header_hash, mutants, scope_hashes, identity,
-    store2, plan)。"""
-    eq_prune_out: dict = {}
+    等价账本询问（B1，每文件恰一次）+ sitegate 固定顺序（A7）。
+
+    返回 (header_hash, mutants, scope_hashes, identity, store2, plan,
+    eq_disclosure, face, ledger, gate)。SEE-1756 A2/A3：复用门带证书选面
+    门与测试面摘要（store face 与父层判定同源——worker 分片经 payload
+    携带同值）。"""
     header_hash, spans, mutants, scope_hashes = build_manifest(
-        src, f, collected, prune_out=eq_prune_out)
+        src, f, collected)
     from .worker_channel import identity_for_target
     identity, _route, _scheme = identity_for_target(
         identity, project_root, _res_path_of(f, project_root), worker_channel)
+    face = store_face_digest(glob, tests_scripts)
+    scene = scene_hash_for(project_root, f)
     store2 = ResumeStoreV2(project_root, f, glob, binary_kind=binary_kind,
-                           identity=identity)
+                           identity=identity, face_digest=face,
+                           scene_hash=scene)
     old_manifest = store2.load_manifest()
     entries = store2.load_entries()
-    # killed 证书复用门（SEE-1550 §SPEC-007）：定向校验 killer 闭包
-    plan = plan_diff(header_hash, scope_hashes, old_manifest, mutants,
-                     entries, mutate_all=mutate_all,
-                     cert_validator=lambda kb: certificate_valid(kb,
-                                                                 project_root))
-    return header_hash, mutants, scope_hashes, identity, store2, plan, \
-        eq_prune_out.get("equivalent_pruned")
-
-
-def _plan_budget_phase(plan, f, project_root, glob, binary_kind,
-                       reuse_coverage, identity, selection_meta, clock,
-                       timeout_s, budget, jobs, baselines) -> tuple:
-    """prefilter（P2）→ budget 截断 → 共享 baseline 取用。
-    返回 (uncovered, executed_list, untouched, baseline, disclosures)。"""
+    # SEE-1756 B1：等价账本唯一询问入口（位点标定后、排运行计划之前）；
+    # 项目账本 schema 不合法 → 具名 fail-loud（零位点执行）。
+    from . import equivalent as _equiv
+    ledger = _equiv.query_file(project_root, src, mutants,
+                               file_label=f, scopes=scope_hashes)
+    clock = clock or StageClock()
     prefilter_disclosures: dict = {}
-    with clock.stage("prefilter"):
-        uncovered_mutants, retry_pool = _x("_apply_coverage_prefilter")(
-            plan, f, project_root, glob, binary_kind, reuse_coverage,
-            identity=identity,
-            tests_scripts=selection_meta.get("tests") or None,
-            disclosures=prefilter_disclosures,
-            map_path=selection_map_path(selection_meta))
-    executed_list, untouched = _x("budget_on_retry")(retry_pool, budget)
-    budget_truncated = budget_truncation_flag(len(retry_pool), budget)
-    baseline = _ensure_shared_baseline(project_root, glob, jobs, timeout_s,
-                                       baselines)
-    return (uncovered_mutants, executed_list, untouched, baseline,
-            prefilter_disclosures, budget_truncated)
+    map_path = selection_map_path(selection_meta or {})
+    # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
+    from . import planner as _planner_mod
+    from .planner import site_granularity
+    site_faces, site_selections, mapped_by_line = site_granularity(
+        project_root, f, src, mutants, selection_meta or {}, select_mode)
+    rel_for_fold = None
+    from pathlib import Path as _P
+    root_abs = str(_P(str(project_root)).resolve())
+    f_abs = _P(str(f)).resolve().as_posix()
+    if f_abs.startswith(root_abs):
+        rel_for_fold = f_abs[len(root_abs):].lstrip("/")
+
+    # steer-8：覆盖段判定收敛到共用实现（与串行自规划同一出处；
+    # _x seam 保持 planning 侧可注入，行组折行走 sitefold）。
+    from .sitefold import fold_for_file as _fold_for_file
+    from functools import partial as _partial
+    _coverage = _planner_mod.coverage_gate_callback(
+        mapped_by_line=mapped_by_line,
+        fold_fn=(_partial(_fold_for_file, root_abs, rel_for_fold, src=src)
+                 if rel_for_fold is not None else None),
+        reuse_coverage=reuse_coverage,
+        prefilter=lambda pool: _x("_apply_coverage_prefilter")(
+            pool, f, project_root, glob, binary_kind,
+            reuse_coverage, identity=identity,
+            tests_scripts=tests_scripts,
+            disclosures=prefilter_disclosures, map_path=map_path),
+        clock=clock)
+
+    gate = gate_decide(
+        mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
+        old_manifest=old_manifest, entries=entries, equivalent=ledger.matches,
+        mutate_all=mutate_all, addressed=False,
+        cert_validator=lambda kb: certificate_valid(kb, project_root),
+        face_digest=face,
+        selection_scripts=selection_scripts_for_gate(
+            project_root, glob, tests_scripts),
+        face_complete=glob is None, scene_hash=scene,
+        coverage=_coverage, budget=budget,
+        budget_fn=_x("budget_on_retry"),
+        site_faces=site_faces, site_selections=site_selections)
+    # prefilter 披露随 gate 回传（ctx 注入 summary.coverage_prefilter 源）
+    gate.prefilter_disclosures = prefilter_disclosures
+    return (header_hash, mutants, scope_hashes, identity, store2,
+            gate.diff_plan, ledger.system_pruned, face, ledger, gate)
+
+
+def _shared_baseline_phase(f, project_root, glob, jobs, timeout_s,
+                           baselines) -> "object | None":
+    """共享 baseline 取用（prefilter/budget 已在 sitegate 内落定）。"""
+    return _ensure_shared_baseline(project_root, glob, jobs, timeout_s,
+                                   baselines)
 
 
 def _plan_serial_finish(f, project_root, budget, timeout_s, glob,
@@ -218,7 +258,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
                          executed_list, src, baseline, timeout_factor,
                          timeout_s, budget, mutate_all, attention, run_id,
                          identity, worker_channel, selection_meta,
-                         raw_total, ctx, jobs=None) -> tuple:
+                         raw_total, ctx, jobs=None, face=None) -> tuple:
     """SEE-1587：行级（默认）按实际位点的 frozenset(line→tests) 签名分组，
     同签名共享一个 glob；fn 为显式校准视图（按包围函数分组）。基线仍用
     文件级并集面——既有失败集是超集，killed 判定语义不变。
@@ -230,7 +270,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
             selection_meta, baseline, timeout_factor, timeout_s,
             budget, mutate_all, attention, run_id=run_id,
             identity=identity, worker_channel=worker_channel,
-            total_sites=raw_total, src=src, jobs=jobs)
+            total_sites=raw_total, src=src, jobs=jobs, face=face)
         # SEE-1691 §SPEC-003：分片数随编排上下文披露（父层 summary 注入
         # chunk_slices；并发钳制披露按分片数计算，不再仅由组数钳制）。
         ctx["chunk_slices"] = len(chunks)
@@ -275,7 +315,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
         baseline, timeout_factor, timeout_s, budget, mutate_all,
         attention, run_id=run_id, identity=identity,
         worker_channel=worker_channel, selection_meta=selection_meta,
-        total_sites=raw_total)
+        total_sites=raw_total, face=face)
     ctx["selection_groups"] = groups
     return chunks, ctx, None
 
@@ -334,7 +374,8 @@ def _plan_serial_fallback(f, project_root, budget, timeout_s, glob,
 def _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
                    executed_list, src, baseline, timeout_factor, timeout_s,
                    budget, mutate_all, attention, jobs, run_id, identity,
-                   worker_channel, selection_meta, raw_total, ctx) -> tuple:
+                   worker_channel, selection_meta, raw_total, ctx,
+                   face=None) -> tuple:
     """分片派发：line/fn 运行时映射 → 分组分片；否则 retry 位点保序分片。"""
     if select_mode in ("line", "fn") and glob is not None \
             and selection_meta.get("source") == "runtime_mapping":
@@ -342,13 +383,13 @@ def _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
             f, project_root, select_mode, glob, binary_kind, executed_list,
             src, baseline, timeout_factor, timeout_s, budget, mutate_all,
             attention, run_id, identity, worker_channel, selection_meta,
-            raw_total, ctx, jobs=jobs)
+            raw_total, ctx, jobs=jobs, face=face)
     chunks = _slice_retry_ids(f, project_root, budget, timeout_s, glob,
                               binary_kind, [m.stable_id for m in executed_list],
                               baseline, timeout_factor, raw_total, attention,
                               jobs, run_id=run_id, identity=identity,
                               worker_channel=worker_channel,
-                              select_mode=select_mode)
+                              select_mode=select_mode, face=face)
     return chunks, ctx, None
 
 
@@ -377,18 +418,46 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
         clock, raw_total, budget, mutation_warning)
     if gate_settled is not None:
         return [], None, gate_settled
-    (header_hash, mutants, scope_hashes, identity, store2,
-     plan, equivalent_pruned) = _plan_diff_phase(
-        src, collected, f, project_root, identity, worker_channel,
-        mutate_all, glob, binary_kind)
-    (uncovered_mutants, executed_list, untouched, baseline,
-     prefilter_disclosures, budget_truncated) = _plan_budget_phase(
-        plan, f, project_root, glob, binary_kind, reuse_coverage, identity,
-        selection_meta, clock, timeout_s, budget, jobs, baselines)
+    try:
+        (header_hash, mutants, scope_hashes, identity, store2,
+         plan, equivalent_pruned, face, ledger, gate) = _plan_diff_phase(
+            src, collected, f, project_root, identity, worker_channel,
+            mutate_all, glob, binary_kind,
+            tests_scripts=selection_meta.get("tests") or None,
+            budget=budget, reuse_coverage=reuse_coverage,
+            selection_meta=selection_meta, clock=clock,
+            select_mode=select_mode)
+    except EquivalenceLedgerError as e:
+        return [], None, _x("_settled_error")(f, e)
+    uncovered_mutants = gate.uncovered
+    executed_list, untouched = gate.executed, gate.untouched
+    budget_truncated = gate.budget_truncated
+    prefilter_disclosures = getattr(gate, "prefilter_disclosures", {})
+    baseline = _shared_baseline_phase(f, project_root, glob, jobs, timeout_s,
+                                      baselines)
     if not executed_list:
         reuse = None
         if getattr(plan, "reused", None):
             reuse = reuse_disclosure_from_plan(plan)
+        # R2-M6：全位点被判定函数前段拦截（等价/无覆盖）且零复用时，文件
+        # 仍须留 uncovered 定终态痕迹（零执行、不进 ok 门禁）——不得落到
+        # 串行收尾再实测一轮 baseline。
+        if uncovered_mutants and not reuse:
+            reasons = getattr(gate, "uncovered_reasons", {}) or {}
+
+            def _reason_text(m):
+                why = reasons.get(m.stable_id, "uncovered:not_covered")
+                line = getattr(m, "line", -1)
+                if why == "uncovered:no_mapped_tests":
+                    return (f"line {line} has no mapped tests (line-level "
+                            "selection; site not executed)")
+                return (f"line {line} not covered by tests (reused coverage "
+                        "prefilter; site never executed)")
+            records = [_mutant_record(m, "uncovered", _reason_text(m),
+                                      src=src)
+                       for m in uncovered_mutants]
+            return [], None, _x("_settled_all_uncovered")(
+                f, records, raw_total, reuse=None)
         return [], None, _plan_serial_finish(
             f, project_root, budget, timeout_s, glob, binary_kind,
             timeout_factor, mutate_all, baseline, run_id, reuse_coverage,
@@ -409,12 +478,22 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                          requested_jobs=requested_jobs,
                          budget_truncated=budget_truncated,
                          total_sites=raw_total,
-                         operator_filter=op_filter)
+                         operator_filter=ledger.system_counts or None)
+    ctx["store_face_digest"] = face
+    # SEE-1756 B1/A7：等价披露与逐位点判定随 ctx 进父层合并（加法键）
+    ctx["equivalent"] = ledger.matches
+    ctx["equivalent_registered"] = ledger.registered
+    ctx["equivalent_ineffective"] = ledger.ineffective
+    ctx["site_decisions"] = gate.triggers
+    # 契约 13：执行过的位点给出登记桩（位点签名 + scope_id + scope_hash）
+    from .planner import registration_stubs as _reg_stubs
+    ctx["registration_stubs"] = _reg_stubs(executed_list, scope_hashes,
+                                           project_root, f)
     return _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
                           executed_list, src, baseline, timeout_factor,
                           timeout_s, budget, mutate_all, attention, jobs,
                           run_id, identity, worker_channel, selection_meta,
-                          raw_total, ctx)
+                          raw_total, ctx, face=face)
 
 
 def _fid_of_line(registry: dict, line: int) -> str | None:
@@ -431,7 +510,8 @@ def _fid_of_line(registry: dict, line: int) -> str | None:
 def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
                      src, baseline, timeout_factor, timeout_s, budget,
                      mutate_all, attention, *, run_id, identity,
-                     worker_channel, selection_meta, total_sites):
+                     worker_channel, selection_meta, total_sites,
+                     face=None):
     """按函数分组出 chunk：每 chunk 独立选择目录 glob，基线共享文件级面。
 
     函数不在映射（unknown/新函数）→ 文件级回退并披露（source=
@@ -479,6 +559,8 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
             "attention": attention, "mutate_all": mutate_all,
             "retry_ids": [m.stable_id for m in mutants],
             "baseline": baseline,
+            "store_face_digest": store_face_digest(None, sel.get("tests") or None)
+                                 if sel.get("tests") else face,
             "progress": {"run_id": run_id, "worker": f"fn:{fid or 'module'}",
                          "total": len(executed_list)},
             "identity": identity, "worker_channel": worker_channel,
@@ -544,7 +626,7 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
                     mutate_all, attention, run_id, identity, worker_channel,
                     total_sites, selection_meta, by_name, seq,
                     executed_list, allow_identities=None,
-                    allow_lane=None) -> tuple:
+                    allow_lane=None, face=None) -> tuple:
     """单签名组 → 物化选择目录 glob → chunk。脚本漂移（行事实指向的脚本
     不在 tests 树）按 uncovered 口径返回（与无映射行同形态）。"""
     from . import truth_select
@@ -574,6 +656,9 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
         "attention": attention, "mutate_all": mutate_all,
         "retry_ids": [m.stable_id for m in mutants],
         "baseline": baseline,
+        # SEE-1756 A3+契约 5 粒度：worker 分片的条目落盘带**本组**测试
+        # 面摘要（与父层按位点算的组摘要同源同值）。
+        "store_face_digest": store_face_digest(None, scripts),
         # SEE-1587：worker 侧 prefilter 投影需要该 glob 实际承载的测试
         # 脚本集（组内签名），不用文件级并集冒充组面。
         "selection_meta": {**selection_meta, "tests": scripts,
@@ -630,7 +715,7 @@ def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
                        selection_meta, baseline, timeout_factor,
                        timeout_s, budget, mutate_all, attention, *, run_id,
                        identity, worker_channel, total_sites, src=None,
-                       jobs=None):
+                       jobs=None, face=None):
     """SEE-1587 行级分组：按位点所在行的测试集签名 `frozenset(line→tests)`
     分组，同签名共享一个物化选择目录 glob（组数 = 不同测试集合数）。
     SEE-1691 §SPEC-003：组内按 mutant 分片（jobs 驱动），判定语义零变化。
@@ -657,7 +742,8 @@ def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
             worker_channel=worker_channel, total_sites=total_sites,
             selection_meta=selection_meta, by_name=by_name,
             seq=len(meta) + 1, executed_list=executed_list,
-            allow_identities=sorted(group_idents), allow_lane=group_lane)
+            allow_identities=sorted(group_idents), allow_lane=group_lane,
+            face=face)
         if chunk is None:
             no_mapped.extend(extra)
             continue
@@ -691,8 +777,8 @@ def _warn_serial_fallback(file: str, reason: str | None) -> None:
           f"file falls back to serial single-worker execution (continuing)",
           file=sys.stderr)
 
-def _apply_coverage_prefilter(plan, f, project_root, glob, binary_kind,
-                              reuse_coverage, identity=None,
+def _apply_coverage_prefilter(remaining, f, project_root, glob,
+                              binary_kind, reuse_coverage, identity=None,
                               tests_scripts=None, disclosures=None,
                               map_path=MAP_PATH_UNRESOLVED):
     """§SPEC-1420-12（P2）+ SEE-1550 L1 + SEE-1587 + SEE-1594 S2：coverage
@@ -709,14 +795,15 @@ def _apply_coverage_prefilter(plan, f, project_root, glob, binary_kind,
     # 形参适配；D3 锚（执行面 = covered ∨ 不可插桩）/miss 披露口径与
     # planner 路径同源。
     return apply_coverage_prefilter(
-        plan.executed, f, project_root, glob, tests_scripts, binary_kind,
+        remaining, f, project_root, glob, tests_scripts, binary_kind,
         identity, reuse_coverage, disclosures, map_path)
 
 
 def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,
                      ids, baseline, timeout_factor, raw_total,
                      attention, jobs, run_id=None, identity=None,
-                     worker_channel=None, select_mode: str = "full"):
+                     worker_channel=None, select_mode: str = "full",
+                     face=None):
     """retry 位点保序分片（拒轮转——分片间零重叠，per-id 条目写无竞态）。
 
     progress（SEE-1525）：各分片共用同一 run_id 与**全局分母** `len(ids)`，
@@ -742,6 +829,7 @@ def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,
             "retry_ids": slice_ids,
             "baseline": baseline,
             # resume 已退役（A13）：worker payload 不再携带
+            "store_face_digest": face,
 
             "timeout_factor": timeout_factor,
             "total_sites": raw_total,

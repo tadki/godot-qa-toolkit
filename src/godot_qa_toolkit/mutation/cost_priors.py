@@ -67,6 +67,22 @@ def evaluate(priors: dict, total: int, jobs: int) -> tuple[bool, float, float] |
     return serial_est < parallel_est, serial_est, parallel_est
 
 
+def prefers_serial_quiet(priors: "dict | None", total: int,
+                         jobs: int) -> bool:
+    """仲裁判定（无 stderr 副作用，SEE-1754 §SPEC-003）：dry-run 的静态
+    ETA 与实跑仲裁共用同一判别面——先验不可用 / 越小规模域 / 模型判并行
+    → False（并行缺省，fail-safe）。"""
+    if not priors:
+        return False
+    if total > SMALL_SCALE_SITES:
+        return False
+    verdict = evaluate(priors, total, jobs)
+    if verdict is None:
+        return False
+    serial, _serial_est, _parallel_est = verdict
+    return serial
+
+
 def prefers_serial(project_root: str, total: int, jobs: int) -> bool:
     """仲裁入口：小规模域内有先验且模型判串行时 True（stderr 披露决策线）。
 

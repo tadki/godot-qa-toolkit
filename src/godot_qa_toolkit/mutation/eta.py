@@ -1,0 +1,289 @@
+"""静态 ETA（SEE-1754 §SPEC-001～006）：`gqt mutation --dry-run` 在
+``summary.plan.eta`` 给出命令墙钟的静态耗时估算——不拉引擎、不改任何
+执行行为；估算本身的计算量是常数级文件读取 + 算术（50 位点 <1s）。
+
+原则（Owner 2026-12-15 裁决，SEE-1736 评论 ``01a27998-cd60``）：
+第一准确、第二快、第三在合适的地点披露。
+
+诚实性边界（description 高风险通道 1 / §SPEC-006）：
+- 通道/工作量可判定 → ``status=estimated``（已知通道给 ``estimate_s``
+  数值 + ``range_s`` 区间；通道未知只给保守包络 → ``estimate_s=null`` +
+  宽 ``range_s``，不宣称三成精度）；
+- 缺位点数 / 先验损坏 / 证据不足 → ``status=unavailable``，两个时长字段
+  为 null、``reasons`` 具名；不伪造精确值。
+- 运行中不可预知的 cold 降级只进 ``assumptions`` / 扩宽区间，不假装
+  静态已知。
+
+校准（§SPEC-004）：优先同文件 ``project_history``（``.qa-cache/
+gqt-mutation-file-timing.json``，由正式 run 的 ``eta_actual`` 回填——
+单写者 = 单文件 run 收尾点，dry-run 不写）；缺历史回退全局 cost-priors
+的 ``per_mutant_s``；再缺用版本化缺省先验（``default_priors``）。
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+from pathlib import Path
+
+SCHEMA = "gqt-mutation-eta/1"
+SCOPE = "command_wall"
+
+FILE_TIMING_DIRNAME = ".qa-cache"
+FILE_TIMING_FILENAME = "gqt-mutation-file-timing.json"
+FILE_TIMING_MAX_SAMPLES = 8
+
+# 版本化缺省先验（标定来源：SEE-1736 只读调查实测——串行 cold 基线
+# 19–71s/位点、并行腿 ~50–100s、地图 create 4–5 分钟、increment 30–60s、
+# 惰性基线 ~7 分钟、导入秒级到 1 分钟；取区间中值偏保守）。
+DEFAULT_PRIORS_VERSION = "see1736-mid/1"
+DEFAULT_PER_MUTANT_S = 45.0
+DEFAULT_MAP_CREATE_S = 270.0
+DEFAULT_MAP_INCREMENT_S = 45.0
+DEFAULT_IMPORT_S = 60.0
+DEFAULT_FARM_PROVISION_S = 95.0
+
+# 区间系数（乐观/保守乘子 + 未知通道包络；固定项不确定性并进 hi）。
+RANGE_LO_KNOWN = 0.6
+RANGE_HI_KNOWN = 1.6
+RANGE_LO_ENVELOPE = 0.25
+RANGE_HI_ENVELOPE = 4.0
+
+
+def _file_timing_path(project_root: str) -> Path:
+    return (Path(project_root) / FILE_TIMING_DIRNAME
+            / FILE_TIMING_FILENAME)
+
+
+def load_file_leg(project_root: str, target_res: str) -> "list[dict]":
+    """同文件历史腿样本（旧→新）；缺失/损坏 = 空（调用方回退全局先验）。
+    dry-run 只读；正式 run 收尾单写者（``record_file_leg``）。"""
+    path = _file_timing_path(project_root)
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        entries = raw.get(target_res) if isinstance(raw, dict) else None
+        if not isinstance(entries, list):
+            return []
+        return [e for e in entries
+                if isinstance(e, dict) and float(e.get("leg_s") or 0) > 0]
+    except (OSError, ValueError):
+        return []
+
+
+def record_file_leg(project_root: str, target_res: str,
+                    sample: dict) -> bool:
+    """正式 run 收尾写同文件腿样本（单写者；最多保留 N 条旧→新）。
+    写失败仅告警一次后放弃（校准是优化面，不得打破统一 JSON 契约）。"""
+    leg_s = float(sample.get("leg_s") or 0)
+    if leg_s <= 0 or not target_res:
+        return False
+    path = _file_timing_path(project_root)
+    try:
+        raw = {}
+        if path.is_file():
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    raw = loaded
+            except (OSError, ValueError):
+                raw = {}
+        entries = [e for e in (raw.get(target_res) or [])
+                   if isinstance(e, dict)] if isinstance(
+                       raw.get(target_res), list) else []
+        entries.append(dict(sample))
+        raw[target_res] = entries[-FILE_TIMING_MAX_SAMPLES:]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".json.tmp-{os.getpid()}")
+        tmp.write_text(json.dumps(raw, ensure_ascii=False),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except OSError as e:
+        print(f"mutation: eta file-timing write failed for {path}: {e} — "
+              "continuing without per-file calibration", file=sys.stderr)
+        return False
+
+
+def _rounds(executed: int, jobs: int) -> int:
+    return max(1, math.ceil(executed / max(jobs, 1)))
+
+
+def compute_eta(*, executed: "int | None",
+                jobs_effective: "int | None",
+                project_root: str,
+                target_res: "str | None" = None,
+                map_reason: "str | None" = None,
+                import_missing: bool = False,
+                prewarm_required: bool = False,
+                timeout_s: int = 600) -> dict:
+    """静态 ETA（只读、常数级）：返回 §SPEC-001 契约对象。
+
+    map_reason：``map_preview_state`` 的 reason（``map_missing`` → create
+    固定项；``map_stale:<factor>`` → increment 固定项；``map_fresh``/其他
+    → 无地图固定项）。冷降级不可静态预知——只进 assumptions 并扩 hi。
+    """
+    eta: dict = {
+        "schema": SCHEMA,
+        "scope": SCOPE,
+        "status": "unavailable",
+        "estimate_s": None,
+        "range_s": None,
+        "channel": None,
+        "baseline_source": None,
+        "calibration_source": None,
+        "sample_count": None,
+        "dominant_factors": [],
+        "assumptions": [],
+        "reasons": [],
+    }
+    if executed is None:
+        eta["reasons"].append("missing_executed_estimate")
+        return eta
+    if executed <= 0:
+        eta["reasons"].append("zero_executable_sites")
+        return eta
+    if jobs_effective is None or jobs_effective <= 0:
+        # 通道都判不了：保守包络（位点数 × 缺省先验的串/并全跨度）。
+        _envelope(eta, executed)
+        return eta
+
+    # ---- 通道（§SPEC-003：与实跑串并仲裁同源同判，无 stderr 副作用）----
+    # 显式 jobs=1 = 用户请求串行（实跑单文件串行快路径）；仲裁只在
+    # total > jobs 且小规模域内可能改判串行（cost_priors 同一门）。
+    from . import cost_priors
+    priors = cost_priors.load(project_root)
+    serial = (jobs_effective == 1
+              or (executed > jobs_effective
+                  and cost_priors.prefers_serial_quiet(priors, executed,
+                                                       jobs_effective)))
+    channel = "serial" if serial else "parallel"
+    eta["channel"] = channel
+    eta["baseline_source"] = ("map" if map_reason == "map_fresh"
+                              else "unknown")
+    eta["assumptions"].append(
+        "cold-baseline degradation (red map baseline) is not statically "
+        "knowable; it is covered by the conservative end of the range")
+
+    # ---- 腿时延先验（§SPEC-004：同文件历史 → 全局先验 → 缺省）--------
+    leg_s: "float | None" = None
+    history = load_file_leg(project_root, target_res) if target_res else []
+    if history:
+        leg_s = float(history[-1]["leg_s"])
+        eta["calibration_source"] = "project_history"
+        eta["sample_count"] = len(history)
+        eta["assumptions"].append(
+            f"per-site leg from this file's own last run "
+            f"({leg_s:.1f}s/leg); machine load varies between windows")
+    elif priors and float(priors.get("per_mutant_s") or 0) > 0:
+        leg_s = float(priors["per_mutant_s"])
+        eta["calibration_source"] = "project_history"
+        eta["sample_count"] = None
+        eta["assumptions"].append(
+            "per-site leg from project-wide cost priors (not this file's "
+            "own face); per-file variance is high")
+    else:
+        leg_s = DEFAULT_PER_MUTANT_S
+        eta["calibration_source"] = "default_priors"
+        eta["sample_count"] = 0
+        eta["assumptions"].append(
+            f"versioned default priors ({DEFAULT_PRIORS_VERSION}); no "
+            "project history available yet")
+
+    # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm 可静态判定）----
+    fixed_s = 0.0
+    if map_reason == "map_missing":
+        fixed_s += DEFAULT_MAP_CREATE_S
+        eta["dominant_factors"].append({
+            "factor": "map_create",
+            "detail": "attribution map missing; prepare renews it "
+                      "(create path, minutes-scale)",
+            "added_s": DEFAULT_MAP_CREATE_S})
+    elif map_reason is not None and map_reason.startswith("map_stale"):
+        fixed_s += DEFAULT_MAP_INCREMENT_S
+        eta["dominant_factors"].append({
+            "factor": "map_increment",
+            "detail": f"attribution map stale ({map_reason.split(':', 1)[1]}"
+                      "); prepare renews it (increment path)",
+            "added_s": DEFAULT_MAP_INCREMENT_S})
+    if import_missing:
+        fixed_s += DEFAULT_IMPORT_S
+        eta["dominant_factors"].append({
+            "factor": "import",
+            "detail": "engine import cache missing; prepare imports "
+                      "(seconds to ~1 minute)",
+            "added_s": DEFAULT_IMPORT_S})
+    if prewarm_required:
+        eta["dominant_factors"].append({
+            "factor": "prewarm",
+            "detail": "prewarm proof absent; prepare warms slots",
+            "added_s": 0.0})
+
+    # ---- 工作量项（执行位数 = post-diff/budget 的 executed_estimate；
+    # 并行公式使用 effective_jobs，非 dry-run 对外占位的 jobs=1）--------
+    if channel == "serial":
+        work_s = executed * leg_s
+        eta["dominant_factors"].append({
+            "factor": "serial_vs_parallel",
+            "detail": f"serial channel (arbitration or jobs=1): "
+                      f"{executed} sites x {leg_s:.1f}s — serial legs are "
+                      "3-8x slower than parallel",
+            "added_s": work_s})
+    else:
+        rounds = _rounds(executed, jobs_effective)
+        work_s = rounds * leg_s
+        eta["dominant_factors"].append({
+            "factor": "sites_x_per_site",
+            "detail": f"ceil({executed}/{jobs_effective})={rounds} "
+                      f"round(s) x {leg_s:.1f}s/leg (parallel, "
+                      f"jobs={jobs_effective})",
+            "added_s": work_s})
+        eta["dominant_factors"].append({
+            "factor": "slot_farm_provision",
+            "detail": "warm-slot farm provisioning (reused when warm)",
+            "added_s": DEFAULT_FARM_PROVISION_S})
+        fixed_s += DEFAULT_FARM_PROVISION_S
+
+    estimate = fixed_s + work_s
+    eta["status"] = "estimated"
+    eta["estimate_s"] = round(estimate, 1)
+    lo = max(0.0, estimate * RANGE_LO_KNOWN)
+    hi = estimate * RANGE_HI_KNOWN
+    eta["range_s"] = [round(lo, 1), round(hi, 1)]
+    return eta
+
+
+def _envelope(eta: dict, executed: int) -> None:
+    """通道不可判定（jobs 缺失）：保守包络——串行上限到并行下限全跨度，
+    不给假精确的点估计。"""
+    eta["assumptions"].append(
+        "jobs unknown at planning time; envelope spans serial (slowest) "
+        "to fully parallel (fastest)")
+    lo = executed * DEFAULT_PER_MUTANT_S / 8.0 * RANGE_LO_ENVELOPE
+    hi = executed * DEFAULT_PER_MUTANT_S * RANGE_HI_ENVELOPE
+    eta["status"] = "estimated"
+    eta["range_s"] = [round(lo, 1), round(hi, 1)]
+    eta["dominant_factors"].append({
+        "factor": "serial_vs_parallel",
+        "detail": "channel unknown: serial vs parallel differs 3-8x",
+        "added_s": None})
+
+
+def stderr_line(eta: dict) -> str:
+    """§SPEC-005：每个单文件 dry-run 恰好一行 stderr ETA 摘要。"""
+    status = eta.get("status")
+    if status == "estimated" and eta.get("estimate_s") is not None:
+        lo, hi = eta.get("range_s") or (None, None)
+        return (f"mutation ETA: estimated channel={eta.get('channel')} "
+                f"est={eta['estimate_s']}s range=[{lo}s, {hi}s] "
+                f"(calibration={eta.get('calibration_source')}, "
+                f"samples={eta.get('sample_count')})")
+    if status == "estimated":
+        lo, hi = eta.get("range_s") or (None, None)
+        return (f"mutation ETA: envelope (channel unknown) "
+                f"range=[{lo}s, {hi}s] — no point estimate")
+    reason = "; ".join(eta.get("reasons") or ["unknown"])
+    return f"mutation ETA: unavailable reason={reason}"

@@ -347,7 +347,48 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         s["stage_timings"]["total"] = round(wall_s, 3)
         s["stage_reconciliation"] = reconcile(s["stage_timings"], wall_s)
         s["rss_peak_mb"] = self_rss_peak_mb()
+        # SEE-1754 §SPEC-004：正式单文件 run 回填 eta_actual（同命令墙钟
+        # 口径实测；dry-run 不回填）并经单写者落同文件腿样本供下次校准。
+        if not dry_run:
+            _record_eta_actual(s, wall_s, jobs, project_root, file_path)
     return result
+
+
+def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
+                       project_root: str, file_path: str) -> None:
+    """eta_actual 回填 + 同文件腿样本单写（run_mutation 收尾点机械抽取）。
+
+    wall_s = run_mutation 入口到统一 JSON 组装的墙钟（§SPEC-004 command_wall
+    口径，不经 stage_timings.total 冒充）；executed = 实际执行位点数；
+    腿样本 = 去固定项后按轮折算，供 dry-run 的 project_history 校准。"""
+    from ..timing import project_relative
+    from .executor import effective_jobs
+    jobs_eff = int(s.get("jobs") or effective_jobs(jobs) or 1)
+    executed = int(s.get("executed") or s.get("mutants") or 0)
+    if executed <= 0:
+        return
+    stages = s.get("stage_timings") or {}
+    fixed_s = sum(float(stages.get(k) or 0.0)
+                  for k in ("farm_provision", "baseline", "prewarm",
+                            "import_prepare", "gherkin_arm", "gut_full_arm"))
+    rounds = max(1, -(-executed // jobs_eff))
+    leg_s = max((wall_s - fixed_s) / rounds, 0.1)
+    target_res = "res://" + project_relative(project_root, file_path)
+    from .eta import record_file_leg
+    calibration_recorded = record_file_leg(project_root, target_res, {
+        "leg_s": round(leg_s, 3), "jobs": jobs_eff, "executed": executed,
+        "wall_s": round(wall_s, 3),
+        "channel": "serial" if jobs_eff == 1 else "parallel",
+        "at": round(time.time(), 3)})
+    s["eta_actual"] = {
+        "scope": "command_wall",
+        "wall_s": round(wall_s, 3),
+        "channel": "serial" if jobs_eff == 1 else "parallel",
+        "jobs": jobs_eff,
+        "executed": executed,
+        "baseline_source": "reused" if s.get("baseline_reused") else "cold",
+        "calibration_recorded": bool(calibration_recorded),
+    }
 
 def _core_setup(file_path, project_root, tests_glob, binary_kind,
                 worker_channel, identity, selection_meta, select_mode, clock,
@@ -434,15 +475,15 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     # 唯一出处；串行/卡尺/dry-run/父层不再各算各的）。
     from .planner import site_granularity
     try:
-        (ctx["site_faces"], ctx["site_selections"],
-         ctx["mapped_lines"]) = site_granularity(
+        (ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"],
+         ctx["instrumentable_lines"]) = site_granularity(
             project_root, path, original_src, mutants, selection_meta,
             select_mode)
     except Exception as e:  # noqa: BLE001 — 解析不可得 = 回退标量（保守）
         print(f"site granularity unavailable ({type(e).__name__}: {e}) — "
               "falling back to file-level face", file=sys.stderr)
-        ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"] = \
-            None, None, None
+        ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"], \
+            ctx["instrumentable_lines"] = None, None, None, None
     return None, ctx
 
 
@@ -669,10 +710,11 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
     from .truth_select import map_preview_state
     from ..gutexec._prewarm import _proof_paths
+    _map_state = map_preview_state(str(project_root), str(path))
     _meta = _plan_meta(
         estimate["summary"]["execution_plan"], estimate["summary"],
         extra=derived_extra,
-        map_state=map_preview_state(str(project_root), str(path)),
+        map_state=_map_state,
         import_proof_present=(
             _proof_paths(str(project_root))[1].is_file()),
         static_preconditions=static_pc,
@@ -691,6 +733,20 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     from .plancheck import static_plan
     estimate["summary"]["plan"] = static_plan(
         str(project_root), str(path), tests_glob)
+    # SEE-1754 §SPEC-001～005：静态 ETA——只读常数级计算（零引擎/GUT/
+    # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
+    from .eta import compute_eta, stderr_line as _eta_stderr_line
+    from ..timing import project_relative as _project_relative
+    _eta = compute_eta(
+        executed=estimate["summary"].get("executed_estimate"),
+        jobs_effective=jobs_eff,
+        project_root=str(project_root),
+        target_res="res://" + _project_relative(str(project_root),
+                                                str(path)),
+        map_reason=_map_state.get("reason"),
+        import_missing=not static_pc["import_cache"]["ok"])
+    estimate["summary"]["plan"]["eta"] = _eta
+    print(_eta_stderr_line(_eta), file=sys.stderr)
     estimate["summary"]["stage_timings"] = clock.disclosure()
     estimate["summary"]["stage_timings"]["total"] = round(
         time.monotonic() - t0, 3)
@@ -778,7 +834,8 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
         project_root, str(path), tests_glob, binary_kind=binary_kind,
         identity=identity,
         face_digest=store_face_digest(tests_glob,
-                                      selection_meta.get("tests") or None),
+                                      selection_meta.get("tests") or None,
+                                      project_root=project_root),
         scene_hash=scene_hash_for(project_root, path))
     # R3 契约 5 粒度：串行腿逐位点落盘的摘要按位点组算（make_entry 经
     # site_faces 解析；store2.face_digest 保留为文件级回退）。
@@ -796,11 +853,16 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
             equivalent=c.get("equivalent"),
             site_faces=site_faces,
             site_selections=c.get("site_selections"),
-            mapped_lines=mapped_lines)
+            mapped_lines=mapped_lines,
+            instrumentable_lines=c.get("instrumentable_lines"))
     # budget 吃光且无可报告复用——零 mutant 不得触发 baseline GUT（硬化
-    # 反例实证：白付一轮 108s baseline）。
+    # 反例实证：白付一轮 108s baseline）。有 uncovered/load_time 记录时
+    # 仍要回传（§SPEC-007/SEE-1587：文件不得从报告中静默消失）。
     if not executed_list and not reused:
-        return None
+        if not results_uncovered:
+            return None
+        return (store2, prior_entries, reused, untouched, disclosures,
+                executed_list, results_uncovered)
     from .testscan import selection_disclosure
     # §SPEC-613：自动选测披露（弱选测时 weak=true 随 summary 透出）。
     disclosures.update(selection_disclosure(selection_meta))
@@ -985,7 +1047,18 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
     （契约 5 粒度；store2.face_digest 为文件级回退）。"""
     clock = clock or StageClock()
     if not executed_list and not reused:
-        return _no_sites_result(str(path), scoped)
+        r = _no_sites_result(str(path), scoped)
+        if results_uncovered:
+            # 零执行但有未执行记录（uncovered/load_time）：报告留痕，
+            # 不静默消失（SEE-1587 精神；§SPEC-007 load_time 具名随披露）。
+            r["failures"] = list(results_uncovered)
+            r["summary"]["uncovered"] = len(results_uncovered)
+            r["summary"]["note"] = ("all mutation sites skipped before "
+                                    "execution (uncovered/load-time; not "
+                                    "executed)")
+        if disclosures:
+            r["summary"].update(disclosures)
+        return r
     if total_sites > budget:
         disclosures["total_sites"] = total_sites
         disclosures.setdefault("executed", len(executed_list))

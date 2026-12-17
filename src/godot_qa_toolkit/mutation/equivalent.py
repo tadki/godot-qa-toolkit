@@ -744,28 +744,7 @@ def query_file(project_root: str, src: str, mutants: list,
     result = LedgerResult()
     sites = (_collect_site_map(src, project_root)
             if (on and mutants) else {})
-    rules: dict = {}
-    items: list = []
-    for m in mutants:
-        if not on:
-            break
-        entry = _match_system(m, sites)
-        if entry is None:
-            continue
-        result.matches[m.stable_id] = {
-            **entry.disclosure(),
-            "line": m.line, "column": m.column, "kind": m.kind,
-            "operator": m.operator, "original": m.original,
-            "mutated": m.mutated,
-        }
-        rules[entry.id] = rules.get(entry.id, 0) + 1
-        items.append({
-            "stable_id": m.stable_id, "rule": entry.id,
-            "proof": entry.reason, "line": m.line, "column": m.column,
-            "kind": m.kind, "operator": m.operator, "original": m.original,
-            "mutated": m.mutated, "source": "system",
-            "category": entry.category,
-        })
+    rules, items = _match_system_entries(on, mutants, sites, result)
     result.system_counts = rules
     result.system_pruned = {
         "enabled": on,
@@ -817,6 +796,36 @@ def query_file(project_root: str, src: str, mutants: list,
                                    "mutated": site.mutated}
             result.registered.append({**row, "stable_id": sid})
     return result
+
+
+def _match_system_entries(on: bool, mutants: list, sites: dict,
+                          result: LedgerResult) -> "tuple[dict, list]":
+    """系统条目匹配循环（query_file 机械抽取，遍历顺序与披露键不变）：
+    每个命中的位点写 result.matches 并产出 items 行；返回 (规则计数,
+    items)。账本关闭（on=False）立即停。"""
+    rules: dict = {}
+    items: list = []
+    for m in mutants:
+        if not on:
+            break
+        entry = _match_system(m, sites)
+        if entry is None:
+            continue
+        result.matches[m.stable_id] = {
+            **entry.disclosure(),
+            "line": m.line, "column": m.column, "kind": m.kind,
+            "operator": m.operator, "original": m.original,
+            "mutated": m.mutated,
+        }
+        rules[entry.id] = rules.get(entry.id, 0) + 1
+        items.append({
+            "stable_id": m.stable_id, "rule": entry.id,
+            "proof": entry.reason, "line": m.line, "column": m.column,
+            "kind": m.kind, "operator": m.operator, "original": m.original,
+            "mutated": m.mutated, "source": "system",
+            "category": entry.category,
+        })
+    return rules, items
 
 
 def disclose_summary(result: "LedgerResult") -> dict:

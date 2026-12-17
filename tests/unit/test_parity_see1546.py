@@ -3,6 +3,8 @@ the closure invariant (§SPEC-019)."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from godot_qa_toolkit.complexity.parity import (

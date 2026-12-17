@@ -563,7 +563,7 @@ def _legs_one(c: dict, seq, m, target_res: str, closure,
         # R2-返修 A：与冷重跑同域（cold_face）；C：进度取宿主报的分片进度
         # 或腿级 bail 账，实际等待 = 本腿墙钟；等待上限取本腿请求的解析。
         _face, _sel = c.get("cold_face") or (
-            face_key(c.get("tests_glob")), "dir")
+            _face_key(c.get("tests_glob")), "dir")
         _bail = getattr(leg, "bail_info", None) or {}
         _prog = (f"{_bail.get('scripts_run')}/{_bail.get('scripts_total')}"
                  if _bail.get("scripts_total") is not None else None)

@@ -323,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
                             if Path(rel).name in set(affected)})
         sel_args = ([f"-gdir=" + ",".join(f"res://{d}" for d in face_dirs)]
                     if face_dirs else None)
+        # 段 2 的早退失败路径也引用 projection_s——空投影先于段 3 在场。
+        projection = {"files": [], "aggregate_s": 0.0}
         try:
             post_pairs, _post_meta = _verify_baseline(
                 kol_root, recipe, args.timeout, gut_args=sel_args)
@@ -347,7 +349,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
     # --- 段 3：projection（行级映射投影；per-file + 聚合）---
-    projection = {"files": [], "aggregate_s": 0.0}
     parity_rows: list[dict] = []
     t3 = time.monotonic()
     for sample in samples:

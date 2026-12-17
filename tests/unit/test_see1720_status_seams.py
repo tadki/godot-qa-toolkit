@@ -62,6 +62,8 @@ def test_runner_shell_records_named_status(tmp_path, monkeypatch):
     不变，新增 _LAST_RUN_STATUS 供判定面具名披露）。"""
     root = _mk_proj(tmp_path)
     GUT_EVIDENCE = "* test_x\n[Passed]\n"
+    # Godot 引擎侧内存分配失败的 stderr 尾巴（returncode -6 = SIGABRT）。
+    ALLOC_STDERR = "ERROR: Out of memory. Allocating 0 bytes."
     monkeypatch.setattr(runner, "spawn_godot",
                         lambda argv, **k: subprocess.CompletedProcess(
                             args=argv, returncode=-6,

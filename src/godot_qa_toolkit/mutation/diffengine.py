@@ -219,27 +219,8 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
     # §SPEC-027/D7：基线红未剔除的降级车道已随 SEE-1756 A6 删除（该状态
     # 现在具名中止整轮，不再产出位点判定）——幸存永远重跑（红线不变）。
     if verdict in SKIP_VERDICTS:
-        if verdict == "killed":
-            cert_check = _cert_check(prior, cert_validator)
-            if cert_check is not None:
-                plan.executed.append(m)
-                plan.triggers[sid] = cert_check
-                return
-            # SEE-1756 A2：证书有效还不够——每个击杀测试必须在本次选面。
-            sel_check = _killer_selected(prior, site_sel,
-                                         site_face_complete)
-            if sel_check is not None:
-                plan.executed.append(m)
-                plan.triggers[sid] = sel_check
-                return
-        elif verdict == "suspect" and not _face_matches(prior, site_face):
-            # A3：suspect 的沿用依赖测试面（结论与哪次选面有关）——面变
-            # 即重跑；invalid_mutant 与测试无关，不比较。
-            plan.executed.append(m)
-            plan.triggers[sid] = "face_changed"
-            return
-        plan.reused[sid] = prior
-        plan.triggers[sid] = f"reused:{verdict}"
+        _classify_skipped(plan, m, prior, verdict, cert_validator,
+                          site_face, site_sel, site_face_complete)
         return
     if verdict in RETRY_VERDICTS:
         plan.executed.append(m)
@@ -249,6 +230,37 @@ def _classify_by_verdict(plan: DiffPlan, m, prior: dict,
     # 处理，绝不复用
     plan.executed.append(m)
     plan.triggers[sid] = f"retry:unknown_verdict:{verdict}"
+
+
+def _classify_skipped(plan: DiffPlan, m, prior: dict, verdict: str,
+                      cert_validator, site_face,
+                      site_sel: "list | None",
+                      site_face_complete: bool) -> None:
+    """SKIP_VERDICTS 档的复用判定（_classify_by_verdict 机械抽取，
+    判定顺序与触发器词表不变）：killed 走证书门 + 击杀测试选面门，
+    suspect 比对测试面；invalid_mutant 与测试无关不比较。终局必是
+    复用或重跑之一，返回即该位点判定完成。"""
+    if verdict == "killed":
+        cert_check = _cert_check(prior, cert_validator)
+        if cert_check is not None:
+            plan.executed.append(m)
+            plan.triggers[m.stable_id] = cert_check
+            return
+        # SEE-1756 A2：证书有效还不够——每个击杀测试必须在本次选面。
+        sel_check = _killer_selected(prior, site_sel,
+                                     site_face_complete)
+        if sel_check is not None:
+            plan.executed.append(m)
+            plan.triggers[m.stable_id] = sel_check
+            return
+    elif verdict == "suspect" and not _face_matches(prior, site_face):
+        # A3：suspect 的沿用依赖测试面（结论与哪次选面有关）——面变
+        # 即重跑；invalid_mutant 与测试无关，不比较。
+        plan.executed.append(m)
+        plan.triggers[m.stable_id] = "face_changed"
+        return
+    plan.reused[m.stable_id] = prior
+    plan.triggers[m.stable_id] = f"reused:{verdict}"
 
 
 def _cert_check(prior: dict, cert_validator) -> str | None:

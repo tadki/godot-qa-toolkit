@@ -435,23 +435,47 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
     if dyn is not None:
         ea["dynamic"] = dyn
     results[0]["summary"]["eta_actual"] = ea
-    # SEE-1754 §SPEC-026 提交 B：尾段单点回填——post_run_s = wall_s −
-    # 各分片末次完成时刻最大值（同通道），供下次 dry-run 的尾段先验。
+    # §SPEC-027/029/032-M4：CLI 相位、稳态步长、尾段与 impl 固定开销
+    # 的直测样本——抽取为 ``_impl_calibration_numbers``；
+    # record_file_leg 的落盘形态见 ``_emit_leg_sample``。
+    last_done, _phase, _step, _tail, _overh = _impl_calibration_numbers(
+        envelope, results[0].get("summary") or {}, wall, _cands)
+    from ..timing import project_relative as _pr
+    _res = "res://" + _pr(project_root, files[0])
+    _emit_leg_sample(project_root, _res, last_done, _phase, _step,
+                     _tail, _overh)
+
+
+def _impl_calibration_numbers(envelope: dict, summary: dict, wall,
+                              _cands: list) -> tuple:
+    """尾段回填样本的直测数值：last_done（各分片末次完成时刻最大值）、
+    CLI 相位、step_s、post_run_s（尾段）与 impl_overhead_s。"""
+    last_done = _last_completion(_cands)
+    _phase, _step, _tail, _overh = _calibration_step_tail(
+        envelope, summary, wall, last_done)
+    return last_done, _phase, _step, _tail, _overh
+
+
+def _last_completion(_cands: list) -> "float | None":
+    """SEE-1754 §SPEC-026 提交 B：各分片末次完成时刻最大值（同通道）——
+    尾段 = run 结束 − 该时刻，供下次 dry-run 的尾段先验。"""
     last_done = None
     for c in _cands:
         for e in c.get("history") or []:
             le = float(e.get("elapsed_s") or 0.0)
             if last_done is None or le > last_done:
                 last_done = le
-    from .eta import record_file_leg as _rfl
-    from ..timing import project_relative as _pr
-    _res = "res://" + _pr(project_root, files[0])
+    return last_done
+
+
+def _calibration_step_tail(envelope: dict, summary: dict, wall,
+                           last_done: "float | None") -> tuple:
+    """§SPEC-027/029 修正页 B + §SPEC-032 M4：CLI 相位、稳态步长、尾段
+    与 impl 固定开销的直测值。"""
     # §SPEC-027：CLI 相位随同一条收尾样本入校准存储（可选字段）。
     _phase = envelope.get("pre_impl_s")
-    # §SPEC-029 修正页 B：稳态步长与 impl 固定开销直测入样本——
     # step_s = Σ per-site 执行 / 位点数；impl_overhead_s = wall −
     # 轮数×步长 − 尾段（worker/pool/slot 固定项，静态模型加回）。
-    summary = results[0].get("summary") or {}
     _executed = int(summary.get("executed")
                     or summary.get("mutants") or 0)
     _jobs_eff = max(int(envelope.get("jobs") or 1), 1)
@@ -469,29 +493,44 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
         _tail = round(_pre + float(wall) - last_done, 3)
     _overh = None
     if _step is not None:
-        import math as _math
-        # §SPEC-032 M4：一次性固定项（baseline/farm/prewarm/import
-        # 等）由静态模型经 priors/map 独立加回——overhead 样本先扣除
-        # 防双计；slot_sync/worker_boot 等经常性项留在 overhead。
-        _st = envelope.get("stage_timings") or {}
-        _one_shot = sum(float(_st.get(k) or 0.0) for k in
-                        ("baseline", "farm_provision", "prewarm",
-                         "import_prepare", "gherkin_arm",
-                         "gut_full_arm"))
-        _work = max(1, _math.ceil(_executed / _jobs_eff)) * _step
-        _overh = round(max(float(wall) - _work - _one_shot
-                           - (float(_tail) if _tail is not None
-                              else 0.0), 0.0), 3)
+        _overh = _impl_overhead(envelope, float(wall), _executed,
+                                _jobs_eff, _step, _tail)
+    return _phase, _step, _tail, _overh
+
+
+def _impl_overhead(envelope: dict, wall: float, executed: int,
+                   jobs_eff: int, step: float,
+                   tail: "float | None") -> float:
+    """§SPEC-032 M4：一次性固定项（baseline/farm/prewarm/import 等）由
+    静态模型经 priors/map 独立加回——overhead 样本先扣除防双计；
+    slot_sync/worker_boot 等经常性项留在 overhead。"""
+    import math as _math
+    _st = envelope.get("stage_timings") or {}
+    _one_shot = sum(float(_st.get(k) or 0.0) for k in
+                    ("baseline", "farm_provision", "prewarm",
+                     "import_prepare", "gherkin_arm",
+                     "gut_full_arm"))
+    _work = max(1, _math.ceil(executed / jobs_eff)) * step
+    return round(max(wall - _work - _one_shot
+                     - (float(tail) if tail is not None else 0.0), 0.0), 3)
+
+
+def _emit_leg_sample(project_root: str, res: str, last_done: "float | None",
+                     phase: "float | None", step: "float | None",
+                     tail: "float | None",
+                     overh: "float | None") -> None:
+    """record_file_leg 单写者落盘（有完成点带 post_run_s；否则仅相位/步长）。"""
+    from .eta import record_file_leg as _rfl
     if last_done is not None:
-        _rfl(project_root, _res, {
-            "leg_s": 0.0, "post_run_s": _tail,
-            "pre_impl_s": _phase, "step_s": _step,
-            "impl_overhead_s": _overh,
+        _rfl(project_root, res, {
+            "leg_s": 0.0, "post_run_s": tail,
+            "pre_impl_s": phase, "step_s": step,
+            "impl_overhead_s": overh,
             "channel": "parallel", "at": round(time.time(), 3)})
-    elif _phase is not None or _step is not None:
-        _rfl(project_root, _res, {
-            "leg_s": 0.0, "pre_impl_s": _phase, "step_s": _step,
-            "impl_overhead_s": _overh,
+    elif phase is not None or step is not None:
+        _rfl(project_root, res, {
+            "leg_s": 0.0, "pre_impl_s": phase, "step_s": step,
+            "impl_overhead_s": overh,
             "channel": "parallel", "at": round(time.time(), 3)})
 
 
@@ -781,5 +820,3 @@ def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:
             ResumeStoreV2._sha1_text(ctx["src"]),
             project_relative(ctx["store2"].project_root,
                              r["summary"]["file"]))
-
-

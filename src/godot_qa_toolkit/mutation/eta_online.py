@@ -230,13 +230,19 @@ def _collect_shard_histories(
         # total）——量计入 run_total，状态留空，checkpoint 时按非稳态
         # 回退处理（设计 §4.3「晚启动 worker」保险）。
         if not (c.get("history") or []):
-            final = c.get("final") or {}
-            ident = str(c.get("worker") or final.get("worker") or "")
-            if ident and ident != "?":
-                shard_totals.setdefault(
-                    ident, int(final.get("total") or 0))
-                per_shard.setdefault(ident, [])
+            _register_empty_shard(c, per_shard, shard_totals)
     return per_shard, shard_totals
+
+
+def _register_empty_shard(c: dict, per_shard: "dict[str, list[dict]]",
+                          shard_totals: "dict[str, int]") -> None:
+    """尚无完成点的分片：身份取 candidate 级（worker + final total），
+    量计入 run_total，状态留空（设计 §4.3「晚启动 worker」保险）。"""
+    final = c.get("final") or {}
+    ident = str(c.get("worker") or final.get("worker") or "")
+    if ident and ident != "?":
+        shard_totals.setdefault(ident, int(final.get("total") or 0))
+        per_shard.setdefault(ident, [])
 
 
 def _cross_records(state: "dict[str, dict]",
@@ -259,20 +265,10 @@ def _cross_records(state: "dict[str, dict]",
     q_work = (float(q["remaining_work_s"]) if q is not None else None)
     fit_work = (float(fit["total_estimate_s"]) - elapsed
                 if fit is not None else None)
-    if q_work is not None and q.get("steady"):
-        work = q_work
-        branch = "steady: queue-aware"
-    elif q_work is not None and fit_work is not None:
-        work = max(q_work, fit_work)
-        branch = "ramp-up: conservative max(queue, fit)"
-    elif q_work is not None:
-        work = q_work
-        branch = "ramp-up: queue-only (fit unavailable)"
-    elif fit_work is not None:
-        work = fit_work
-        branch = "ramp-up: least-squares only"
-    else:
+    picked = _pick_work_branch(q, q_work, fit_work)
+    if picked is None:
         return {}
+    work, branch = picked
     remaining_s = round(work + tail_s_v, 3)
     est = elapsed + remaining_s
     if q is not None:
@@ -300,6 +296,21 @@ def _cross_records(state: "dict[str, dict]",
         "reasons": [branch,
                     f"tail={tail_s_v}s source={tail_source_v}"],
     } for key in crossed}
+
+
+def _pick_work_branch(q: "dict | None", q_work: "float | None",
+                      fit_work: "float | None") -> "tuple[float, str] | None":
+    """稳态取队列感知排空；非稳态取队列感知与最小二乘的较大者（保守不
+    估短）；两侧皆不可用 → None（learning，不冒充收敛）。"""
+    if q_work is not None and q.get("steady"):
+        return q_work, "steady: queue-aware"
+    if q_work is not None and fit_work is not None:
+        return max(q_work, fit_work), "ramp-up: conservative max(queue, fit)"
+    if q_work is not None:
+        return q_work, "ramp-up: queue-only (fit unavailable)"
+    if fit_work is not None:
+        return fit_work, "ramp-up: least-squares only"
+    return None
 
 
 def run_level_checkpoints_from_histories(

@@ -107,7 +107,6 @@ from .runner_dryrun import (  # noqa: F401
     _expensive_operations,
     _godot_binary_precondition,
     _godot_project_path,
-    _record_eta_actual,
     _try_caliper_parallel,
 )
 from .runner_support import (  # noqa: F401
@@ -1282,3 +1281,73 @@ def _run_mutant_loop_with_aborts(path, project_root, original_src, backup,
         # SEE-1606 §SPEC-P1：route 漂移（pre_baseline 门 / _loop_slot /
         # worker 注入）→ 具名中止契约（零 baseline / 零错误 key 写入）。
         return _route_drift_result(str(path), e)
+
+
+# SEE-1754 Tidy：回填投影留驻 runner（该函数在基点即 cc>15 集内成员，
+# 搬移会让 (file,name) 棘轮出现同名新条目；移回保持棘轮集合不变）。
+
+def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
+                       project_root: str, file_path: str,
+                       pre_impl_s: "float | None" = None) -> None:
+    """eta_actual 回填 + 同文件腿样本单写（run_mutation 收尾点机械抽取）。
+
+    wall_s = run_mutation 入口到统一 JSON 组装的墙钟（§SPEC-004 command_wall
+    口径，不经 stage_timings.total 冒充）；executed = 实际执行位点数；
+    腿样本 = 去固定项后按轮折算，供 dry-run 的 project_history 校准。"""
+    from ..timing import project_relative
+    from .executor import effective_jobs
+    jobs_eff = int(s.get("jobs") or effective_jobs(jobs) or 1)
+    executed = int(s.get("executed") or s.get("mutants") or 0)
+    if executed <= 0:
+        return
+    stages = s.get("stage_timings") or {}
+    fixed_s = sum(float(stages.get(k) or 0.0)
+                  for k in ("farm_provision", "baseline", "prewarm",
+                            "import_prepare", "gherkin_arm", "gut_full_arm"))
+    # §SPEC-023：腿 = 每**执行位点**均摊（编排 chunk worker 串行跑自己
+    # 的分片；旧 rounds 折算在 worker 上高估 ~jobs 倍，实证 0.77→8.4）。
+    leg_s = max((wall_s - fixed_s) / max(executed, 1), 0.1)
+    # §SPEC-029 修正页 B：稳态步长与 impl 固定开销直测（静态模型同构）。
+    # step_s = Σ per-site 执行 / 位点数（不同分片大小天然按位点归一）；
+    # impl_overhead_s = wall − 轮数×步长（worker/pool/slot 启动固定项）。
+    _pm = float(stages.get("per_mutant") or 0.0)
+    step_s = (round(_pm / max(executed, 1), 3)
+              if _pm > 0 else None)
+    impl_overhead_s = None
+    if step_s is not None:
+        # 该样本的位点由同一 worker 队列串行执行（串行整跑或分片切片
+        # 同理）：work = executed × step——不是 ceil(executed/jobs) 轮
+        # （jobs 是槽位数，r10 实证 worker 样本误用轮数把 overhead 抬到
+        # 6.5–8.2s 污染中位数）。§SPEC-032 M4：再扣一次性固定项
+        # （baseline/farm/prewarm/import 等）——静态模型经 priors_
+        # baseline/map/import 独立加回，不扣即双计。
+        _work = executed * step_s + fixed_s
+        impl_overhead_s = round(max(wall_s - _work, 0.0), 3)
+    target_res = "res://" + project_relative(project_root, file_path)
+    from .eta import record_file_leg
+    sample = {
+        "leg_s": round(leg_s, 3), "jobs": jobs_eff, "executed": executed,
+        "wall_s": round(wall_s, 3),
+        "channel": "serial" if jobs_eff == 1 else "parallel",
+        "at": round(time.time(), 3)}
+    if step_s is not None:
+        sample["step_s"] = step_s
+        sample["impl_overhead_s"] = impl_overhead_s
+    # §SPEC-027：CLI 相位（pre_impl_s = t0 − command_started，同一单调
+    # 时钟直测）随既有腿样本入校准存储——可选字段，不读最终墙钟反推。
+    if pre_impl_s is not None:
+        sample["pre_impl_s"] = pre_impl_s
+    calibration_recorded = record_file_leg(project_root, target_res, sample)
+    s["eta_actual"] = {
+        "scope": "command_wall",
+        "wall_s": round(wall_s, 3),
+        "channel": "serial" if jobs_eff == 1 else "parallel",
+        "jobs": jobs_eff,
+        "executed": executed,
+        "baseline_source": "reused" if s.get("baseline_reused") else "cold",
+        "calibration_recorded": bool(calibration_recorded),
+    }
+    # §SPEC-020：在线动态 ETA 判据快照（checkpoints + 终态）随 eta_actual
+    # 出报告——只增键，不改变既有 eta_actual 语义。
+    if s.get("eta_dynamic"):
+        s["eta_actual"]["dynamic"] = s["eta_dynamic"]

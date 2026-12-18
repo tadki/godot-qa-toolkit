@@ -148,15 +148,24 @@ def record_file_leg(project_root: str, target_res: str,
         print(f"mutation: eta file-timing dir failed for {path}: {e} — "
               "continuing without per-file calibration", file=sys.stderr)
         return False
+    # 原子 acquire：pid 先写进本进程专属临时件，再以硬链接原子入位——
+    # 锁文件一旦出现即带完整 pid。旧 create-then-write 存在空窗：并发
+    # 竞争者读到空锁内容会误判持有者已死并回收活锁（两个进程同时持锁
+    # → 读改写互踩丢样本）。os.link 对已存在目标原子失败，杜绝空窗；
+    # 不支持硬链接的文件系统按既有 OSError 契约降级（放弃单条样本）。
+    tmp = path.with_suffix(f".json.lock-tmp-{os.getpid()}")
     try:
         import time as _t
+        fd = os.open(str(tmp), os.O_CREAT | os.O_TRUNC | os.O_WRONLY)
+        try:
+            os.write(fd, str(os.getpid()).encode("utf-8"))
+        finally:
+            os.close(fd)
         deadline = _t.monotonic() + _LOCK_TIMEOUT_S
         while True:
             try:
-                fd = os.open(str(lock),
-                             os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, str(os.getpid()).encode("utf-8"))
-                os.close(fd)
+                os.link(str(tmp), str(lock))
+                os.unlink(str(tmp))
                 break
             except FileExistsError:
                 # §SPEC-032（二轮 LOW）：陈旧锁可回收、活锁不抢——锁内
@@ -193,6 +202,12 @@ def record_file_leg(project_root: str, target_res: str,
         print(f"mutation: eta file-timing lock failed for {path}: {e} — "
               "continuing without per-file calibration", file=sys.stderr)
         return False
+    finally:
+        # 成功路径已在入位后删除本临时件；失败/超时路径在此兜底回收。
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
     try:
         raw = {}
         if path.is_file():

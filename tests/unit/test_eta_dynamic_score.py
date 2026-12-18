@@ -10,6 +10,9 @@ eta_dynamic_acceptance 采集证据，本文件用合成证据行钉评分判据
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from tests.integration.eta_dynamic_acceptance import dry_run_command, \
@@ -372,3 +375,95 @@ class TestSpec029CommandWall:
         result2 = score_evidence(ev2, require_runs=6,
                                  require_load_windows=False)
         assert any("code_head" in f for f in result2["failures"])
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-033 最小修复：_cli_score 命令级回归（tuple 键 → json.dumps
+# TypeError 曾使 score rc=1 且不产出 score 文件）
+# ---------------------------------------------------------------------------
+
+def test_cli_score_json_serializable_and_rc(tmp_path):
+    """齐套可通过证据 → _cli_score rc=0 且 score 文件实际产出、json.load
+    可读（单组摘要：tuple 键修复的确定性回归）。"""
+    import subprocess
+    import sys
+    ev_dir = tmp_path / "ev"
+    ev_dir.mkdir()
+    schema = "gqt-eta-dynamic-evidence/1"
+    for i in range(6):
+        (ev_dir / f"cal-{i}.json").write_text(json.dumps(
+            dict(_record(f"cal-{i}", "calibration"),
+                 schema=schema)), encoding="utf-8")
+    for i in range(3):
+        (ev_dir / f"hold-s-{i}.json").write_text(json.dumps(
+            dict(_record(f"hold-s-{i}", "holdout", channel="serial",
+                         load=0.5), schema=schema)), encoding="utf-8")
+        (ev_dir / f"hold-p-{i}.json").write_text(json.dumps(
+            dict(_record(f"hold-p-{i}", "holdout", channel="parallel",
+                         jobs=4, load=4.5), schema=schema)),
+            encoding="utf-8")
+    repo = Path(__file__).resolve().parents[2]
+    schema = "gqt-eta-dynamic-evidence/1"
+    proc = subprocess.run(
+        [sys.executable, "-m", "tests.integration.eta_dynamic_acceptance",
+         "score", "--evidence", str(ev_dir), "--require-runs", "6",
+         "--max-initial-error", "0.30", "--max-online-error", "0.10"],
+        capture_output=True, text=True,
+        env={"PYTHONPATH": str(repo / "src") + ":" + str(repo),
+             "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out_file = repo / "build" / "eta-dynamic-score.json"
+    assert out_file.is_file(), "score 文件未产出"
+    doc = json.loads(out_file.read_text(encoding="utf-8"))  # json.load 可读
+    assert doc["verdict"] == "passed"
+    keys = list(doc["calibration_snapshot_digests"])
+    assert keys and all("file-timing=" in k and "cost-priors=" in k
+                        for k in keys)  # 两类摘要可辨识
+
+
+def test_cli_score_multi_digest_groups_and_failure_rc(tmp_path):
+    """多组摘要（键可辨识、不合并）+ 失败证据 → rc=1；两组摘要键均可
+    JSON 序列化（多组回归）。"""
+    import subprocess
+    import sys
+    ev_dir = tmp_path / "ev"
+    ev_dir.mkdir()
+    schema = "gqt-eta-dynamic-evidence/1"
+    for i in range(6):
+        (ev_dir / f"cal-{i}.json").write_text(json.dumps(
+            dict(_record(f"cal-{i}", "calibration"),
+                 schema=schema)), encoding="utf-8")
+    # 多组摘要：3 条一组、3 条另一组（校准集单档 → 自然负载窗不触发）
+    for i, snap in enumerate(("aa" * 8, "aa" * 8, "aa" * 8,
+                              "bb" * 8, "bb" * 8, "bb" * 8)):
+        r = _record(f"hold-s-{i}", "holdout", channel="serial")
+        r["cal_snapshot_digest"] = snap
+        r["cal_priors_digest"] = "dd" * 8
+        r["schema"] = schema
+        (ev_dir / f"hold-s-{i}.json").write_text(json.dumps(r),
+                                                 encoding="utf-8")
+    for i in range(6):
+        r = _record(f"hold-p-{i}", "holdout", channel="parallel", jobs=4,
+                    initial=None)
+        r["dry_eta"] = {"status": "unavailable", "reasons": ["no hist"]}
+        r["schema"] = schema
+        (ev_dir / f"hold-p-{i}.json").write_text(json.dumps(r),
+                                                 encoding="utf-8")
+    repo = Path(__file__).resolve().parents[2]
+    proc = subprocess.run(
+        [sys.executable, "-m", "tests.integration.eta_dynamic_acceptance",
+         "score", "--evidence", str(ev_dir), "--require-runs", "6",
+         "--max-initial-error", "0.30", "--max-online-error", "0.10"],
+        capture_output=True, text=True,
+        env={"PYTHONPATH": str(repo / "src") + ":" + str(repo),
+             "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
+    # 初始并行数值覆盖 0 < 2 → failed rc=1；但 score 文件仍产出且可读
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    out_file = repo / "build" / "eta-dynamic-score.json"
+    assert out_file.is_file()
+    doc = json.loads(out_file.read_text(encoding="utf-8"))
+    assert doc["verdict"] == "failed"
+    keys = list(doc["calibration_snapshot_digests"])
+    # 三组摘要（aa/bb 来自 serial、cc 为 _record 默认）各自成键、可辨识
+    assert len(keys) == 3
+    assert all("file-timing=" in k and "cost-priors=" in k for k in keys)

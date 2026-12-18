@@ -559,12 +559,16 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
                 f"(file-timing={bool(snap)}, cost-priors={bool(priors)})"
                 " — 不得放行")
             continue
-        snap_digests.setdefault((snap, priors),
-                                []).append(r.get("name"))
+        # §SPEC-033 最小修复：对外键用稳定可读 JSON 字符串（tuple 键使
+        # json.dumps 确定性 TypeError，score rc=1 且不产出 score 文件）；
+        # file-timing / cost-priors 两类摘要保留可辨识。
+        snap_digests.setdefault(
+            f"file-timing={snap}; cost-priors={priors}",
+            []).append(r.get("name"))
     if len(snap_digests) > 1:
         failures.append(
             "hold-out runs consumed differing calibration snapshots "
-            f"{ {str(k)[:24]: v for k, v in snap_digests.items()} } "
+            f"{ {k: v for k, v in snap_digests.items()} } "
             "(冻结快照被破坏/未恢复)")
     # code_head（二轮 #3 修正）：校验**原始值**是非空字符串、非 unknown
     # 且全同——str() 包装会把缺失变 "None" 永远抓不到。

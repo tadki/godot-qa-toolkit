@@ -386,35 +386,48 @@ class TestFoldRunEta:
         assert hi2 - lo2 > hi - lo  # 非稳态区间更宽（canary 上界 3× 步频）
         assert CANARY_UPPER_FACTOR == 3.0 and SLOW_LEG_FACTOR == 1.8
 
-    def test_fold_no_io_no_threads(self, tmp_path, monkeypatch):
-        """读侧折叠纯内存——fold 调用期间零 I/O 入口、零新线程。
-        （I/O 探针只在 fold 调用窗口内生效且计数断言，不干扰 teardown
-        的无关清理——§SPEC-017 弱点加固的修正基础。）"""
+    def test_fold_no_io_no_threads(self):
+        """读侧折叠纯内存——fold 调用窗口内零 I/O 入口（builtins.open 与
+        os 全部落盘/目录入口全封，Harden 34c430f 同面）、零新线程。
+        替身在 **fold 调用窗口结束的 finally 中主动恢复**（不依赖
+        monkeypatch teardown 顺序）——窗口外的无关清理照常执行，
+        §034 修复前的 teardown 误触发不再发生且覆盖不削弱。"""
         import builtins
         import os as _os
         threads_before = threading.active_count()
-        io_calls: list = []
 
-        real_open = builtins.open
-        real_unlink = _os.unlink
+        def _boom(name):  # 读侧折叠纯内存——任何 I/O 入口即失败
+            def _f(*a, **k):
+                raise AssertionError(f"fold_run_eta 不允许 I/O（{name}）")
+            return _f
 
-        def _open(*a, **k):
-            io_calls.append(f"open {a[0] if a else ''}")
-            return real_open(*a, **k)
-
-        def _unlink(*a, **k):
-            io_calls.append(f"unlink {a[0] if a else ''}")
-            return real_unlink(*a, **k)
-
-        monkeypatch.chdir(tmp_path)  # 无关 teardown 清理不落本目录
-        monkeypatch.setattr(builtins, "open", _open)
-        monkeypatch.setattr(_os, "unlink", _unlink, raising=False)
-        shards = [self._shard("w0", 6, 4, 2.0, 100.0, 6.0),
-                  self._shard("w1", 6, 5, 2.0, 100.1, 6.1)]
-        out = fold_run_eta(shards, now_ts=101.0, tail_s=0.40)
-        assert out is not None
-        # fold 调用窗口内零 I/O（换 tmp_path 后窗口内本目录无清理可触发）
-        assert io_calls == [], f"fold_run_eta 触发 I/O：{io_calls}"
+        attrs = ("open", "write", "replace", "rename", "link",
+                 "unlink", "mkdir", "makedirs", "truncate", "fsync")
+        saved = [("builtins.open", builtins.open)]
+        saved += [(f"os.{a}", getattr(_os, a)) for a in attrs
+                  if hasattr(_os, a)]
+        try:
+            builtins.open = _boom("open")
+            for a in attrs:
+                if hasattr(_os, a):
+                    setattr(_os, a, _boom(f"os.{a}"))
+            # 替身武装判别：任一替身被调用必须立即引爆（覆盖有效性证明）
+            with pytest.raises(AssertionError):
+                builtins.open("x")
+            with pytest.raises(AssertionError):
+                _os.unlink("x")
+            shards = [self._shard("w0", 6, 4, 2.0, 100.0, 6.0),
+                      self._shard("w1", 6, 5, 2.0, 100.1, 6.1)]
+            out = fold_run_eta(shards, now_ts=101.0, tail_s=0.40)
+            assert out is not None
+        finally:
+            # 窗口结束即恢复替身——teardown 的无关清理（hang-registry
+            # 锁等）不再踩爆探针
+            for name, fn in reversed(saved):
+                if name == "builtins.open":
+                    builtins.open = fn
+                else:
+                    setattr(_os, name.split(".", 1)[1], fn)
         assert threading.active_count() == threads_before
 
     def test_per_event_cost_constant_across_jobs(self):

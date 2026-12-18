@@ -231,8 +231,12 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
                 eta = dict(eta)
                 eta["worker"] = doc.get("worker")
                 eta["done"] = doc.get("done")
+                # §SPEC-026 修正页 E：读侧折叠 F 需要分片文档的
+                # updated_at_ts（墙钟）与 elapsed_s 同基。
+                eta["updated_at_ts"] = doc.get("updated_at_ts")
                 samples.append({"observed_wall_s": round(
-                    time.monotonic() - t0, 3), "eta": eta})
+                    time.monotonic() - t0, 3),
+                    "observed_wall_ts": time.time(), "eta": eta})
     stdout_fh.close()
     proc.wait()
     out = Path(stdout_path).read_text(encoding="utf-8")
@@ -275,38 +279,43 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
 
 def run_level_timeline(record: dict) -> "list[dict]":
     """分片 eta → run 级时间线：completed/total 求和（分片位面互斥），
-    elapsed 用外部墙钟（含基线/地图等固定阶段）。§SPEC-024：total_estimate
-    从全局完成曲线（Σcompleted vs 外部墙钟）最小二乘外推——截距吸收启动
-    斜坡，斜率 = 当时稳定并行吞吐；不用单分片瞬时速率外推整批。"""
+    elapsed 用外部墙钟（含基线/地图等固定阶段）。§SPEC-026 修正页 E：
+    total_estimate 由读侧折叠 F 给出（与产品 read_progress 同式）——QA
+    可拿实时 run 级 ETA 与父层重建的 checkpoint 对账；评分口径不变
+    （评分仍走产品内部 checkpoint vs eta_actual.wall_s）。"""
     ticks: "dict[float, list[dict]]" = {}
+    tick_ts: "dict[float, float]" = {}
     for s in record.get("progress_samples") or []:
         ticks.setdefault(s["observed_wall_s"], []).append(s["eta"])
+        tick_ts[s["observed_wall_s"]] = s.get("observed_wall_ts") \
+            or time.time()
     timeline = []
-    curve: "list[tuple[float, int]]" = []
     for wall in sorted(ticks):
         etas = ticks[wall]
         # 并行编排路径父层会留一个 done=0 的 main 分片（恒 learning）——
         # 有 worker 分片在场时剔除，避免 completed 被重复计数污染。
         workers = [e for e in etas if e.get("worker")
-                   and str(e["worker"]).startswith(("w", "line:", "fn:"))]
+                   and str(e["worker"]).startswith(("w", "line:", "fn:",
+                                                    "caliper"))]
         if workers:
             etas = workers
         completed = sum(int(e.get("completed") or 0) for e in etas)
         total = sum(int(e.get("total") or 0) for e in etas)
-        curve.append((wall, completed))
         remaining_sum = None
-        pts = curve[-32:]
-        if len(pts) >= 3:
-            from godot_qa_toolkit.mutation.eta_online import \
-                fit_total_estimate as _fte
-            fit = _fte(pts, total)
-            if fit is not None:
-                remaining_sum = max(fit["total_estimate_s"] - wall, 0.0)
+        total_est = None
+        from godot_qa_toolkit.mutation.eta_online import fold_run_eta
+        f = fold_run_eta([dict(e) for e in etas],
+                         now_ts=tick_ts[wall])
+        if f is not None:
+            # F 的 total_estimate_s = run 起点以来时长（与产品
+            # eta_actual.wall_s 同基）；外部 observed_wall_s 另含 prepare
+            # 偏移，两者各自成轴，不作减法换算。
+            total_est = round(f["total_estimate_s"], 3)
+            remaining_sum = round(f["remaining_s"], 3)
         timeline.append({
             "observed_wall_s": wall, "completed": completed, "total": total,
             "remaining_sum_s": remaining_sum,
-            "total_estimate_s": (round(wall + remaining_sum, 3)
-                                 if remaining_sum is not None else None),
+            "total_estimate_s": total_est,
         })
     return timeline
 

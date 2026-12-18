@@ -123,12 +123,14 @@ class TestScoreFailures:
 
 class TestRunLevelTimeline:
     def test_parallel_shards_aggregate_completed_and_estimate(self):
-        """分片历史外推：run 级 completed = Σ分片；learning 分片用其窗口
-        实测速率外推剩余。"""
+        """分片 eta → run 级时间线：completed = Σ分片；total_estimate 由
+        读侧折叠 F 给出（§SPEC-026 修正页 E，与产品 read_progress 同式），
+        learning 期也用分片窗口实测速率外推剩余（learning 状态由 F 的
+        status 披露，不冒充收敛）。"""
         shard = lambda w, e, c, r: {
             "elapsed_s": e, "completed": c, "total": 5,
             "remaining_s": r, "rate_sites_per_s": round(1.0 / 2.0, 3),
-            "worker": w}
+            "channel": "parallel", "worker": w}
         record = {
             "executed": 16, "wall_external_s": 60.0,
             "progress_samples": [
@@ -148,7 +150,11 @@ class TestRunLevelTimeline:
         }
         tl = run_level_timeline(record)
         assert [p["completed"] for p in tl] == [4, 8, 16]
-        # §SPEC-024：全局完成曲线最小二乘外推（近半窗口，截距吸收斜坡）。
-        # 早期 tick 曲线点 <3 → 无拟合（None，如实）；末 tick 拟合在场。
-        assert tl[0]["total_estimate_s"] is None
-        assert tl[2]["total_estimate_s"] is not None
+        # F 每个采样 tick 都有值（learning 期用分片速率外推，如实披露）：
+        # 速率 0.5 sites/s → 步频 2s；每 shard 剩 4/3/1 位点，排空取
+        # 最大队列 + 尾段 0.4。
+        assert tl[0]["total_estimate_s"] == pytest.approx(
+            10.0 + 2.0 + 3 * 2.0 + 0.4, abs=0.3)
+        assert tl[2]["total_estimate_s"] == pytest.approx(
+            45.0 + 2.0 + 0.4, abs=0.3)
+        assert tl[2]["total_estimate_s"] > 45.0

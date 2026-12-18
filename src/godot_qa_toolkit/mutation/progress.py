@@ -31,6 +31,8 @@ import sys
 import time
 from pathlib import Path
 
+from .eta_online import fold_run_eta
+
 PROGRESS_DIRNAME = "gqt-mutation-progress"
 SCHEMA = "see1525-progress/1"
 
@@ -142,7 +144,11 @@ class ProgressReporter:
                     jobs=eta_ctx.get("jobs") or 1,
                     channel=str(eta_ctx.get("channel") or "unknown"),
                     prior_total_estimate_s=eta_ctx.get("prior_total_estimate_s"),
-                    started_monotonic=eta_ctx.get("started_monotonic"))
+                    started_monotonic=eta_ctx.get("started_monotonic"),
+                    tail_s=eta_ctx.get("tail_s"),
+                    tail_lo=eta_ctx.get("tail_lo"),
+                    tail_hi=eta_ctx.get("tail_hi"),
+                    tail_source=eta_ctx.get("tail_source"))
             except (TypeError, ValueError):
                 self._eta = None
         self.counts["invalid_mutants"] = int(resolved_before)
@@ -277,10 +283,21 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
         else "parallel"
     tail = None
     if channel == "parallel":
-        from .eta import tail_prior
-        _res = "res://" + str(Path(project_root).resolve().joinpath(
-            str(file_path)).relative_to(Path(project_root).resolve()))
-        tail = tail_prior(project_root, _res, channel)
+        # 尾段数值与来源由父层经分片 ctx 下发（修正页 B，读侧/写侧都不
+        # 再各自读史）；父层未下发时（旧编排 / 独立 reporter）就地读
+        # 校准史，缺史 → 版本化缺省先验。
+        if ctx.get("tail_s") is not None:
+            tail = (float(ctx["tail_s"]),
+                    float(ctx.get("tail_lo") if ctx.get("tail_lo")
+                          is not None else float(ctx["tail_s"]) - 0.25),
+                    float(ctx.get("tail_hi") if ctx.get("tail_hi")
+                          is not None else float(ctx["tail_s"]) + 0.25),
+                    str(ctx.get("tail_source") or "parent_ctx"))
+        else:
+            from .eta import tail_prior
+            _res = "res://" + str(Path(project_root).resolve().joinpath(
+                str(file_path)).relative_to(Path(project_root).resolve()))
+            tail = tail_prior(project_root, _res, channel)
     eta_ctx = {
         "channel": channel,
         "jobs": int(ctx.get("jobs") or jobs or 1),
@@ -416,10 +433,29 @@ def read_progress(project_root: str, file_path: str | None = None) -> dict | Non
     if run_id is None:
         return None
     buckets = _group_by_file(shards)
+    # SEE-1754 §SPEC-026：run 级在线 ETA 读侧折叠 F——只用分片既有键
+    # （eta 对象 + 分片文档的 updated_at_ts/worker；O(J)，每读 1 次），
+    # channel=parallel 分片参与、main 分片不参与。
+    eta_fold = fold_run_eta(
+        [dict(sh["eta"], updated_at_ts=sh.get("updated_at_ts"),
+              worker=sh.get("worker"))
+         for sh in shards
+         if isinstance(sh.get("eta"), dict)
+         and str(sh.get("worker") or "").startswith(("w", "line:", "fn:",
+                                                     "caliper"))],
+        now_ts=time.time())
     if file_path is None:
-        return _flatten(run_id, buckets)
+        out = _flatten(run_id, buckets)
+        if eta_fold is not None:
+            out["eta"] = eta_fold
+        return out
     from ..timing import project_relative
 
     rel = project_relative(str(Path(project_root).resolve()), str(file_path))
     bucket = buckets.get(rel)
-    return None if bucket is None else {"run_id": run_id, **bucket}
+    if bucket is None:
+        return None
+    out = {"run_id": run_id, **bucket}
+    if eta_fold is not None:
+        out["eta"] = eta_fold
+    return out

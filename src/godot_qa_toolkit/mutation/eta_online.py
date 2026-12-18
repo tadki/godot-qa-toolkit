@@ -100,7 +100,13 @@ class OnlineEta:
         now = now if now is not None else time.monotonic()
         elapsed = max(now - self.t0, 0.0)
         rate_lo, rate_hi = self._window_rate_bounds()
-        rate = ((rate_lo + rate_hi) / 2.0) if rate_lo is not None else None
+        # §SPEC-026（修正页 B）：rate_sites_per_s 换成剔除 canary 腿的
+        # 步频（同键，learning 期照常填充）——读侧折叠 F 直接把它当
+        # 分片步频用。
+        times = [t for t, _ in self._window]
+        intervals = [b - a for a, b in zip(times, times[1:])]
+        step = _credible_step_time(intervals, None)
+        rate = (1.0 / step) if step and step > 0 else None
         eta: dict = {
             "model": SCHEMA,
             "scope": SCOPE,
@@ -109,8 +115,8 @@ class OnlineEta:
             "remaining_s": None,
             "total_estimate_s": None,
             "range_s": None,
-            # 窗口实测吞吐（位点/秒）——learning 期也可读：run 级读侧
-            # 聚合用它把各分片的剩余位点外推成剩余时间（§SPEC-022）。
+            # 分片自身可信步频（位点/秒）——learning 期也可读：run 级
+            # 读侧聚合用它把各分片的剩余位点外推成剩余时间（§SPEC-026）。
             "rate_sites_per_s": round(rate, 3) if rate else None,
             "sample_count": self.completed,
             "completed": self.completed,
@@ -147,7 +153,7 @@ class OnlineEta:
             eta["range_s"] = [round(elapsed + tail_lo, 3),
                               round(elapsed + tail_hi, 3)]
             return eta
-        if rate_hi is None:
+        if step is None:
             eta["status"] = "learning"
             eta["reasons"].append(
                 "window has fewer than 2 completions yet — not enough to "
@@ -157,14 +163,28 @@ class OnlineEta:
                     f"initial prior {self.prior_total_estimate_s:.1f}s as "
                     "reference only")
             return eta
-        # 剩余工作时间 = 剩余位点 / 吞吐；区间由窗口吞吐波动 + 尾段区间。
-        work_s = remaining / ((rate_lo + rate_hi) / 2.0)
+        # 本队列在飞折抵剩余（修正页 B）：当前这条腿已跑掉 in_flight，
+        # 只补差值；其余 left−1 条按整步计。区间按窗口步频波动 + 尾段。
+        last_t = times[-1] if times else now
+        in_flight = max(now - last_t, 0.0)
+        work_s = max(0.0, step - in_flight) + (remaining - 1) * step
         remaining_s = work_s + tail_s
         eta["remaining_s"] = round(remaining_s, 3)
         eta["total_estimate_s"] = round(elapsed + remaining_s, 3)
-        eta["range_s"] = [
-            round(elapsed + remaining / rate_hi + tail_lo, 3),
-            round(elapsed + remaining / max(rate_lo, 1e-9) + tail_hi, 3)]
+        if rate_lo and rate_hi:
+            step_lo = 1.0 / rate_hi
+            step_hi = 1.0 / max(rate_lo, 1e-9)
+            work_lo = max(0.0, step_lo - in_flight) \
+                + (remaining - 1) * step_lo
+            work_hi = max(0.0, step_hi - in_flight) \
+                + (remaining - 1) * step_hi
+            eta["range_s"] = [
+                round(elapsed + work_lo + tail_lo, 3),
+                round(elapsed + work_hi + tail_hi, 3)]
+        else:
+            eta["range_s"] = [
+                round(elapsed + work_s + tail_lo, 3),
+                round(elapsed + work_s + tail_hi, 3)]
         return eta
 
     def _window_rate_bounds(self) -> "tuple[float | None, float | None]":
@@ -187,68 +207,139 @@ class OnlineEta:
         return overall, overall
 
 
-def run_level_checkpoints_from_histories(candidates: "list[dict]") -> "dict[str, dict]":
-    """§SPEC-023②：从各分片 eta_dynamic 的逐完成点历史重建 run 级首跨
-    checkpoint（n12/p50/p75）。分片位面互斥 → run 级已完成 = Σ分片已完成；
-    分片内 elapsed 单调（各 worker 近似同时启动，跨分片可比）。每个分片的
-    剩余：estimated 用其 remaining_s；learning 分片用剩余位点 ÷ 窗口实测
-    速率外推——全部实测，无先验。候选无历史 → {}（调用方回退分片级）。"""
+def run_level_checkpoints_from_histories(
+        candidates: "list[dict]", *, tail_s: "float | None" = None,
+        tail_lo: "float | None" = None, tail_hi: "float | None" = None,
+        tail_source: "str | None" = None) -> "dict[str, dict]":
+    """§SPEC-026（M 方案）：run 级首跨 checkpoint（n12/p50/p75）统一重建
+    （executor 与 merging 两条 run 级路径共用本函数，消除两套实现不一致）。
+
+    - 分片位面互斥 → run 级已完成 = Σ分片已完成（每事件 O(1) 增量维护，
+      修正页 A；各分片 elapsed 单调、同一 run 起点，跨分片可比）；
+    - 稳态：队列感知——剩余 = max(各在跑分片排空时间) + 尾段；
+    - 非稳态（有在跑分片缺可信步频）：取队列感知与全局曲线最小二乘的
+      较大者（保守不估短）；队列完全没有步频 → 仅最小二乘；两者都不可
+      用 → 不捕获（learning，不冒充收敛）。
+    - 区间按 §4.4 + 修正页 D：稳态按步频离散（−10%/+25%），每个非稳态/
+      在飞超 1.8× 步频的 worker 上界再加 3× 步频；尾段 ±0.25。"""
     events: "list[tuple[float, str, dict]]" = []
     shard_totals: "dict[str, int]" = {}
-    for c in candidates:
+    for c in candidates or []:
         if not isinstance(c, dict):
             continue
         default_worker = str(c.get("worker") or "?")
         for entry in c.get("history") or []:
+            if not isinstance(entry, dict):
+                continue
             shard = str(entry.get("worker") or default_worker)
             events.append((float(entry.get("elapsed_s") or 0.0), shard,
                            entry))
             shard_totals.setdefault(shard, int(entry.get("total") or 0))
+        # 尚无完成点的分片：身份只存在于 candidate 级（worker + final
+        # total）——量计入 run_total，状态留空，checkpoint 时按非稳态
+        # 回退处理（设计 §4.3「晚启动 worker」保险）。
+        if not (c.get("history") or []):
+            final = c.get("final") or {}
+            ident = str(c.get("worker") or final.get("worker") or "")
+            if ident and ident != "?":
+                shard_totals.setdefault(
+                    ident, int(final.get("total") or 0))
     if not events:
         return {}
-    events.sort(key=lambda e: (e[0], e[1]))
+    events.sort(key=lambda x: (x[0], x[1]))
     run_total = sum(shard_totals.values())
-    latest: "dict[str, dict]" = {}
-    out: "dict[str, dict]" = {}
-    thresholds = (("n12", 12), ("p50", run_total / 2.0),
-                  ("p75", run_total * 0.75))
     last_jobs = 0
-    for c in candidates:
+    for c in candidates or []:
         if isinstance(c, dict):
             last_jobs = int((c.get("final") or {}).get("jobs")
                             or last_jobs or 0)
+
+    # 总量是计划值（可预知，非未来信息）；状态只随事件流 O(1) 前进。
+    state: "dict[str, dict]" = {
+        s: {"total": t, "completed": 0, "first_t": None, "last_t": None,
+            "times": []} for s, t in shard_totals.items()}
+    latest: "dict[str, dict]" = {}
+    run_completed = 0
+    curve: "list[tuple[float, int]]" = []
+    out: "dict[str, dict]" = {}
+    thresholds = (("n12", 12), ("p50", run_total / 2.0),
+                  ("p75", run_total * 0.75))
+    tail_s_v = float(tail_s) if tail_s is not None else TAIL_DEFAULT_S_M
+    tail_lo_v = float(tail_lo) if tail_lo is not None else \
+        max(tail_s_v - 0.25, 0.05)
+    tail_hi_v = float(tail_hi) if tail_hi is not None else tail_s_v + 0.25
+    tail_source_v = tail_source or "default_priors"
     for elapsed, shard, entry in events:
+        st = state[shard]
+        prev = st["completed"]
+        st["completed"] = int(entry.get("completed") or prev)
+        run_completed += st["completed"] - prev
+        st["times"].append(elapsed)
+        if st["first_t"] is None:
+            st["first_t"] = elapsed
+        st["last_t"] = elapsed
         latest[shard] = entry
-        run_completed = sum(int((latest.get(s) or {}).get("completed")
-                                or 0) for s in shard_totals)
+        curve.append((elapsed, run_completed))
         crossed = [key for key, threshold in thresholds
                    if key not in out and run_completed >= threshold]
         if not crossed:
             continue
-        remaining_sum = 0.0
-        for s in shard_totals:
-            snap = latest.get(s) or {}
-            rem = snap.get("remaining_s")
-            if rem is None:
-                rate = snap.get("rate_sites_per_s")
-                left = (int(snap.get("total") or 0)
-                        - int(snap.get("completed") or 0))
-                rem = (left / rate) if rate and rate > 0 else 0.0
-            remaining_sum += float(rem or 0.0)
+        states = []
+        for s, sst in state.items():
+            times = sst["times"]
+            states.append({
+                "worker": s, "total": sst["total"],
+                "completed": sst["completed"], "last_t": sst["last_t"],
+                "first_t": sst["first_t"],
+                "intervals": [b - a for a, b in zip(times, times[1:])]})
+        q = queue_aware_remaining(states, now_elapsed=elapsed,
+                                  tail_s=tail_s_v)
+        fit = fit_total_estimate(curve, run_total)
+        q_work = (float(q["remaining_work_s"]) if q is not None else None)
+        fit_work = (float(fit["total_estimate_s"]) - elapsed
+                    if fit is not None else None)
+        if q_work is not None and q.get("steady"):
+            work = q_work
+            branch = "steady: queue-aware"
+        elif q_work is not None and fit_work is not None:
+            work = max(q_work, fit_work)
+            branch = "ramp-up: conservative max(queue, fit)"
+        elif q_work is not None:
+            work = q_work
+            branch = "ramp-up: queue-only (fit unavailable)"
+        elif fit_work is not None:
+            work = fit_work
+            branch = "ramp-up: least-squares only"
+        else:
+            continue
+        remaining_s = round(work + tail_s_v, 3)
+        est = elapsed + remaining_s
+        if q is not None:
+            step = q.get("step_pooled") or q.get("max_step") or 0.0
+            n_extra = (len(q.get("ramp_shards") or [])
+                       + int(q.get("inflight_slow") or 0))
+            work_hi = work * WORK_HI_FACTOR
+            if step > 0 and n_extra:
+                work_hi += CANARY_UPPER_FACTOR * step * n_extra
+            lo = round(elapsed + work * WORK_LO_FACTOR + tail_lo_v, 3)
+            hi = round(elapsed + work_hi + tail_hi_v, 3)
+        else:
+            lo, hi = fit["range_s"]
         for key in crossed:
             out[key] = {
                 "model": SCHEMA, "scope": SCOPE, "status": "estimated",
                 "checkpoint": key,
                 "elapsed_s": round(elapsed, 3),
                 "completed": run_completed, "total": run_total,
-                "remaining_s": round(remaining_sum, 3),
-                "total_estimate_s": round(elapsed + remaining_sum, 3),
+                "remaining_s": remaining_s,
+                "total_estimate_s": round(est, 3),
+                "range_s": [lo, hi],
                 "sample_count": run_completed,
-                "channel": "parallel", "jobs": last_jobs, "reasons": [],
+                "channel": "parallel", "jobs": last_jobs,
+                "reasons": [branch,
+                            f"tail={tail_s_v}s source={tail_source_v}"],
             }
     return out
-
-
 def fit_total_estimate(points: "list[tuple[float, int]]",
                        total: int,
                        max_points: int = 32) -> "dict | None":
@@ -292,3 +383,221 @@ def fit_total_estimate(points: "list[tuple[float, int]]",
             "range_s": [round(lo, 3), round(hi, 3)],
             "slope_sites_per_s": round(slope, 3),
             "stable": bool(stable)}
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-026 提交 M：稳态队列感知（Archi 设计 §4.3 + 修正 A/C/D）
+# ---------------------------------------------------------------------------
+
+# 预登记常数（实现前写死，看到 hold-out 后不再调）。
+SLOW_LEG_FACTOR = 1.8
+INTERVAL_WINDOW = 4
+TAIL_DEFAULT_S_M = 0.40
+CANARY_UPPER_FACTOR = 3.0
+WORK_LO_FACTOR = 0.90
+WORK_HI_FACTOR = 1.25
+
+
+def _credible_step_time(intervals: "list[float]",
+                        pooled: "float | None") -> "float | None":
+    """单个 worker 的步频（秒/位点，设计 §4.3）：窗口内以最快为基，剔除
+    超过 1.8× 的 canary 间隔，对保留的最近 2 个取均值；只有一个间隔且
+    明显偏慢（> 池化中位数 1.8×）判为 canary 改用池化值。无可信值 →
+    None。"""
+    if not intervals:
+        return None
+    win = intervals[-INTERVAL_WINDOW:]
+    if (len(win) == 1 and pooled is not None and pooled > 0
+            and win[0] > SLOW_LEG_FACTOR * pooled):
+        return pooled
+    fastest = min(win)
+    kept = [g for g in win if g <= fastest * SLOW_LEG_FACTOR]
+    return sum(kept[-2:]) / len(kept[-2:])
+
+
+def queue_aware_remaining(shard_states: "list[dict]",
+                          now_elapsed: "float | None" = None,
+                          tail_s: float = TAIL_DEFAULT_S_M,
+                          ) -> "dict | None":
+    """稳态队列感知：run 级剩余 = max(各在跑 worker 排空时间) + 尾段。
+
+    shard_states：每个 worker 一项 {total, completed, last_t, intervals,
+    first_t}（elapsed 单调、同一 run 起点；intervals 为相邻完成间隔，
+    首完成点是启动段、不成间隔）。返回
+    {remaining_work_s, steady, ramp_shards, tail_s, step_pooled,
+     max_step, inflight_slow} 或 None（无任何步频可用）。在飞超时的
+    worker 按「现在完成」计（修正页 C，不做在飞 canary 折抵）；非稳态
+    时调用方取本值与全局最小二乘的较大者（保守不估短）。"""
+    if not shard_states:
+        return None
+    active = [s for s in shard_states
+              if int(s.get("total") or 0) > int(s.get("completed") or 0)]
+    # 池化步频：有 ≥2 个间隔的 worker 的步频中位数；无 → 全部有间隔者。
+    multi = []
+    any_iv = []
+    for s in shard_states:
+        iv = [float(x) for x in (s.get("intervals") or [])]
+        if len(iv) >= 2:
+            multi.append(_credible_step_time(iv, None))
+        if iv:
+            any_iv.append(_credible_step_time(iv, None))
+    multi = [m for m in multi if m]
+    any_iv = [m for m in any_iv if m]
+    if multi:
+        srt = sorted(multi)
+        pooled = srt[len(srt) // 2]
+    elif any_iv:
+        srt = sorted(any_iv)
+        pooled = srt[len(srt) // 2]
+    else:
+        pooled = None
+    drain_times = []
+    unsettled = []
+    inflight_slow = 0
+    max_step = 0.0
+    for s in active:
+        n = int(s.get("total") or 0)
+        c = int(s.get("completed") or 0)
+        left = max(n - c, 0)
+        if left <= 0:
+            continue
+        intervals = [float(x) for x in (s.get("intervals") or [])]
+        step = _credible_step_time(intervals, pooled)
+        last_t = s.get("last_t")
+        if step is not None:
+            max_step = max(max_step, step)
+            in_flight = (float(now_elapsed) - float(last_t)
+                         if last_t is not None and now_elapsed is not None
+                         else 0.0)
+            if in_flight > SLOW_LEG_FACTOR * step:
+                inflight_slow += 1
+            drain = max(0.0, step - max(in_flight, 0.0)) + (left - 1) * step
+            drain_times.append(drain)
+            continue
+        if s.get("first_t") is not None or any(
+                x.get("first_t") is not None for x in shard_states):
+            # 非稳态 worker：首完成点未出（或只有无间隔的早期完成）——
+            # 按「最晚已观察首完成时刻」+ (剩余−1)×池化步频 计排空
+            # （设计 §4.3），不参与稳态判定。
+            unsettled.append(s.get("worker") or "?")
+            firsts = [float(x.get("first_t")) for x in shard_states
+                      if x.get("first_t") is not None]
+            latest_first = max(firsts) if firsts else 0.0
+            now_v = float(now_elapsed) if now_elapsed is not None else 0.0
+            drain = (max(0.0, latest_first - now_v)
+                     + (left - 1) * (pooled or 0.0))
+            drain_times.append(drain)
+            continue
+        return None  # 全场连首完成点都没有 → 交回调用方回退
+    if not drain_times:
+        return None
+    return {"remaining_work_s": round(max(drain_times), 3),
+            "steady": not unsettled, "ramp_shards": unsettled,
+            "tail_s": tail_s, "step_pooled": pooled, "max_step": max_step,
+            "inflight_slow": inflight_slow}
+
+
+def fold_run_eta(shard_etas: "list[dict]", now_ts: "float | None" = None,
+                 tail_s: "float | None" = None) -> "dict | None":
+    """§SPEC-026（M，修正页 B）：run 级 ETA 读侧折叠 F——输入只有各分片
+    ``eta`` 的既有键（completed/total/updated_at(_ts)/elapsed_s/
+    rate_sites_per_s/sample_count/worker/channel/reasons），零新增 I/O、
+    零线程。步频 = 分片自身 ``rate_sites_per_s``（写侧已是剔除 canary 的
+    步频）；只经历过单条偏慢间隔（判 canary）或尚无完成点的分片改用
+    池化步频（有 ≥2 个间隔分片的 1/rate 中位数）。区间按 §4.4 + 修正页
+    D（上界 3× 步频/非稳态 worker，尾段 ±0.25）。"""
+
+    now_ts = now_ts if now_ts is not None else time.time()
+    shards = [s for s in shard_etas if isinstance(s, dict)
+              and str(s.get("channel") or "parallel") == "parallel"]
+    if not shards:
+        return None
+    run_start = min(float(s.get("updated_at_ts") or now_ts)
+                    - float(s.get("elapsed_s") or 0.0) for s in shards)
+    elapsed = max(now_ts - run_start, 0.0)
+    completed = sum(int(s.get("completed") or 0) for s in shards)
+    total = sum(int(s.get("total") or 0) for s in shards)
+    reasons: "list[str]" = []
+    # 尾段数值与来源由父层经分片 ctx 下发、写进各分片 reasons（修正页
+    # B）：读侧解析该令牌，不额外读校准史；无令牌 → 版本化缺省 0.40。
+    tail_v = float(tail_s) if tail_s is not None else None
+    tail_seen = False
+    if tail_v is None:
+        for s in shards:
+            for tok in s.get("reasons") or []:
+                if isinstance(tok, str) and tok.startswith("tail="):
+                    try:
+                        tail_v = float(tok[5:].split("s")[0])
+                        tail_seen = True
+                        break
+                    except ValueError:
+                        continue
+            if tail_seen:
+                break
+    if tail_v is None:
+        tail_v = TAIL_DEFAULT_S_M
+    tail_lo = max(tail_v - 0.25, 0.05)
+    tail_hi = tail_v + 0.25
+    # 池化步频：有 ≥2 个间隔（completed ≥3）分片的可信步频中位数。
+    pool_steps = []
+    for s in shards:
+        if int(s.get("completed") or 0) >= 3:
+            rate = s.get("rate_sites_per_s")
+            if rate and float(rate) > 0:
+                pool_steps.append(1.0 / float(rate))
+    pool_steps.sort()
+    pooled = pool_steps[len(pool_steps) // 2] if pool_steps else None
+    drains = []
+    unsettled = []
+    max_step = 0.0
+    for s in shards:
+        left = (int(s.get("total") or 0) - int(s.get("completed") or 0))
+        if left <= 0:
+            continue
+        rate = s.get("rate_sites_per_s")
+        intervals_n = int(s.get("completed") or 0) - 1
+        step = (1.0 / float(rate)
+                if rate and float(rate) > 0 else None)
+        if step is not None and intervals_n <= 1 and pooled is not None \
+                and step > SLOW_LEG_FACTOR * pooled:
+            step = pooled  # 单间隔偏慢 → 判 canary 腿，改用池化步频
+        if step is None:
+            step = pooled
+        if step is None:
+            unsettled.append(str(s.get("worker") or "?"))
+            continue
+        max_step = max(max_step, step)
+        in_flight = max(now_ts - float(s.get("updated_at_ts") or now_ts),
+                        0.0)
+        drains.append(max(0.0, step - in_flight) + (left - 1) * step)
+    if not drains and total > completed:
+        return None
+    work = max(drains) if drains else 0.0
+    remaining = work + tail_v
+    total_est = elapsed + remaining
+    status = "estimated" if completed >= 12 else "learning"
+    if status == "learning":
+        reasons.append(
+            f"learning: {completed}/12 valid samples — not a converged "
+            "estimate")
+    else:
+        reasons.append("steady: queue-aware (read-side fold)")
+    if unsettled:
+        reasons.append("ramp-up: unsettled workers " + ",".join(unsettled))
+    tail_src = ("parent_ctx" if tail_s is not None
+                else ("shard_ctx" if tail_seen else "default_priors"))
+    reasons.append(f"tail={tail_v}s source={tail_src}")
+    work_hi = work * WORK_HI_FACTOR
+    if pooled and unsettled:
+        work_hi += CANARY_UPPER_FACTOR * pooled * len(unsettled)
+    range_lo = round(elapsed + work * WORK_LO_FACTOR + tail_lo, 3)
+    range_hi = round(elapsed + work_hi + tail_hi, 3)
+    return {"model": SCHEMA, "scope": SCOPE, "status": status,
+            "elapsed_s": round(elapsed, 3),
+            "remaining_s": round(remaining, 3),
+            "total_estimate_s": round(total_est, 3),
+            "range_s": [range_lo, range_hi],
+            "rate_sites_per_s": None,
+            "sample_count": completed, "completed": completed,
+            "total": total, "channel": "parallel", "jobs": len(shards),
+            "reasons": reasons, "updated_at": round(now_ts, 3)}

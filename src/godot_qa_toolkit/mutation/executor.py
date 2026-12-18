@@ -391,8 +391,12 @@ def _project_single_file(envelope: dict, files: list[str],
     # SEE-1754 §SPEC-020/021：并行单文件——聚合各 shard 的在线动态 ETA
     # 判据快照，eta_actual 以信封墙钟（整 run command_wall）为准重建
     # （单 shard 的 eta_actual 墙钟只覆盖本分片）。
+    from ..timing import project_relative as _pr_eta
     dyn = _merge_eta_dynamic([r.get("summary", {}).get("eta_dynamic")
-                              for r in results])
+                              for r in results],
+                             project_root=project_root,
+                             target_res="res://" + _pr_eta(project_root,
+                                                           files[0]))
     if dyn is not None:
         results[0]["summary"]["eta_dynamic"] = dyn
     wall = (envelope.get("stage_reconciliation") or {}).get("wall_s")
@@ -422,7 +426,8 @@ def _project_single_file(envelope: dict, files: list[str],
                 "channel": "parallel", "at": round(time.time(), 3)})
 
 
-def _merge_eta_dynamic(candidates: list) -> "dict | None":
+def _merge_eta_dynamic(candidates: list, project_root: str,
+                       target_res: str) -> "dict | None":
     """各 shard 的 eta_dynamic 合并：checkpoints 按 key 取 sample_count
     最大者，final 取 updated_at 最新；全空 → None。
     SEE-1754 §SPEC-023：run 级首跨 checkpoint（n12/p50/p75）从各分片
@@ -444,91 +449,44 @@ def _merge_eta_dynamic(candidates: list) -> "dict | None":
         if final is None or (cand_final.get("updated_at") or 0) > \
                 (final.get("updated_at") or 0):
             final = cand_final
-    run_checkpoints = _run_level_checkpoints(picked)
+    run_checkpoints = _run_level_checkpoints(picked, project_root,
+                                             target_res)
     if run_checkpoints:
         checkpoints = run_checkpoints
     return {"checkpoints": checkpoints, "final": final}
 
 
-def _run_level_checkpoints(candidates: list) -> "dict[str, dict]":
-    """从分片逐完成点历史重建 run 级首跨 checkpoint（§SPEC-023②）。
+def _run_level_checkpoints(candidates: list, project_root: str,
+                           target_res: str) -> "dict[str, dict]":
+    """§SPEC-026：run 级首跨 checkpoint 统一重建（M 方案）。尾段先验
+    （同通道近 ≤8 样本中位数 → 缺省 0.40s）在此并入；稳态队列感知，
+    非稳态取队列感知与全局曲线最小二乘的较大者。"""
+    from .eta import tail_prior
+    from .eta_online import run_level_checkpoints_from_histories
+    tail_s, tail_lo, tail_hi, tail_source = tail_prior(
+        project_root, target_res, "parallel")
+    return run_level_checkpoints_from_histories(
+        candidates, tail_s=tail_s, tail_lo=tail_lo, tail_hi=tail_hi,
+        tail_source=tail_source)
 
-    分片位面互斥（SEE-1525 分片契约）→ 任一时刻 run 级已完成 = 各分片
-    已完成之和；分片内 elapsed 单调（各 worker 进程近似同时启动，跨分片
-    可比）。事件按 elapsed 归并；每个分片保留其最新剩余；首次跨线时
-    total_estimate = 该时刻已耗 + Σ各分片剩余（全部实测，无先验）。"""
-    events: "list[tuple[float, str, dict]]" = []
-    shard_totals: "dict[str, int]" = {}
-    for c in candidates:
-        for entry in c.get("history") or []:
-            shard = str(entry.get("worker") or c.get("worker") or "?")
-            events.append((float(entry.get("elapsed_s") or 0.0), shard,
-                           entry))
-            shard_totals.setdefault(shard, int(entry.get("total") or 0))
-    if not events:
+
+def _tail_ctx(project_root: str, chunk: dict) -> dict:
+    """§SPEC-026 提交 M（修正页 B）：尾段先验经分片 progress ctx 下发
+    （数值 + 来源），worker 写进自己 eta reasons，读侧不额外读校准史。
+    尾段按本分片文件的同通道历史取（近 ≤8 中位数 → 缺省 0.40s）。"""
+    from ..timing import project_relative as _pr
+    from .eta import tail_prior
+    f = chunk.get("file")
+    if not f:
         return {}
-    events.sort(key=lambda e: (e[0], e[1]))
-    run_total = sum(shard_totals.values())
-    latest: "dict[str, dict]" = {}
-    out: "dict[str, dict]" = {}
-    thresholds = (("n12", 12), ("p50", run_total / 2.0), ("p75",
-                                                          run_total * 0.75))
-    curve: "list[tuple[float, int]]" = []
-    for elapsed, shard, entry in events:
-        latest[shard] = entry
-        run_completed = sum(int((latest.get(s) or {}).get("completed")
-                                or 0) for s in shard_totals)
-        curve.append((elapsed, run_completed))
-        crossed = [key for key, threshold in thresholds
-                   if key not in out and run_completed >= threshold]
-        if not crossed:
-            continue
-        # §SPEC-024：run 级剩余从**全局完成曲线**最小二乘外推——截距吸
-        # 收启动/预热斜坡，斜率 = 当时稳定并行吞吐；不用单分片/慢腿瞬
-        # 时速率外推整批（QA 第四轮 p50 +16~19% 根因）。拟合不可用（事
-        # 件不足）→ 回退 Σ分片剩余/速率。
-        from .eta_online import fit_total_estimate
-        fit = fit_total_estimate(curve, run_total)
-        if fit is not None:
-            est = fit["total_estimate_s"]
-            lo, hi = fit["range_s"]
-            remaining_s = round(max(est - elapsed, 0.0), 3)
-            stable = fit["stable"]
-        else:
-            remaining_sum = 0.0
-            for s in shard_totals:
-                snap = latest.get(s) or {}
-                rem = snap.get("remaining_s")
-                if rem is None:
-                    rate = snap.get("rate_sites_per_s")
-                    left = (int(snap.get("total") or 0)
-                            - int(snap.get("completed") or 0))
-                    rem = (left / rate) if rate and rate > 0 else 0.0
-                remaining_sum += float(rem or 0.0)
-            est = elapsed + remaining_sum
-            lo, hi = None, None
-            remaining_s = round(remaining_sum, 3)
-            stable = False
-        for key in crossed:
-            snap = {
-                "model": "gqt-online-eta/1", "scope": "command_wall",
-                "status": "estimated", "checkpoint": key,
-                "elapsed_s": round(elapsed, 3),
-                "completed": run_completed, "total": run_total,
-                "remaining_s": remaining_s,
-                "total_estimate_s": round(est, 3),
-                "sample_count": run_completed,
-                "channel": "parallel",
-                "jobs": next((int((c.get("final") or {}).get("jobs") or 0)
-                              for c in candidates
-                              if (c.get("final") or {}).get("jobs")), 0),
-                "reasons": [] if stable else ["ramp-up: window fit "
-                              "unstable — range widened"],
-            }
-            if lo is not None:
-                snap["range_s"] = [lo, hi]
-            out[key] = snap
-    return out
+    try:
+        tail_s, tail_lo, tail_hi, tail_source = tail_prior(
+            project_root, "res://" + _pr(project_root, f), "parallel")
+    except (OSError, ValueError):
+        return {}
+    return {"tail_s": tail_s, "tail_lo": tail_lo, "tail_hi": tail_hi,
+            "tail_source": tail_source}
+
 
 def _zero_ref_terminal(file: str, total: int,
                        selection_meta: dict) -> dict | None:
@@ -807,6 +765,10 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
             # （原为 t_impl_start，少记父层 prepare 偏移 H 0.545–2.10s）。
             _ch.setdefault("progress", {})["run_started_monotonic"] = \
                 run_t0 if run_t0 is not None else t_impl_start
+            # 提交 M（修正页 B）：尾段数值与来源由父层经分片 ctx 下发，
+            # 分片写进自己 reasons，读侧不额外读校准史。
+            _ch["progress"].update(_tail_ctx(project_root, _ch))
+
         # pool_factory = 模块变量 `_worker_pool` seam（可被替身注入）
         with pool_factory(max_workers=jobs) as pool:
             chunk_results = list(pool.map(_chunk_worker, chunks))

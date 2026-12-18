@@ -79,6 +79,19 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
     payload 穿线（spawn/forkserver 子进程模块全局为空也能拿到）；仅
     transport，不进 manifest/resume（§SPEC-002/005）。"""
     snapshot = {k: list(v) for k, v in (changed_events or {}).items()}
+    # §SPEC-026 提交 M（修正页 B）：尾段先验由父层下发（同 executor 的
+    # _tail_ctx），本函数在父进程构建 payload，读校准史只发生一次。
+    tail_ctx: dict = {}
+    try:
+        from ..timing import project_relative as _pr
+        from .eta import tail_prior
+        tail_s, tail_lo, tail_hi, tail_source = tail_prior(
+            project_root, "res://" + _pr(project_root, str(path)),
+            "parallel")
+        tail_ctx = {"tail_s": tail_s, "tail_lo": tail_lo,
+                    "tail_hi": tail_hi, "tail_source": tail_source}
+    except (OSError, ValueError):
+        tail_ctx = {}
     payloads: list[dict] = []
     for i, ids in enumerate(slices):
         payloads.append({
@@ -97,8 +110,9 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
             "progress": {"run_id": run_id, "worker": f"caliper{i + 1}",
                          "total": n_retry,
                          # SEE-1754 §SPEC-026：run 级单调起点（与
-                         # eta_actual.wall_s 同基）
-                         "run_started_monotonic": run_started_monotonic},
+                         # eta_actual.wall_s 同基）+ 尾段先验 ctx
+                         "run_started_monotonic": run_started_monotonic,
+                         **tail_ctx},
             "identity": identity,
             "worker_channel": worker_channel,
             "select_mode": select_mode,

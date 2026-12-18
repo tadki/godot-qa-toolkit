@@ -33,8 +33,12 @@ def _record(name: str, set_name: str, *, executed=20, wall=60.0,
             "initial_estimate_s": initial,
             "cal_snapshot_digest": "cc" * 8,
             "cal_priors_digest": "dd" * 8,
-            # §SPEC-031 M7：初始 None = 具名 unavailable（harness 只在
-            # status=unavailable 且 reasons 非空时置位）
+            # §SPEC-031 M7（二轮 #3）：初始 None = 原始具名 unavailable
+            # （dry_eta.status=unavailable 且 reasons 非空——score 只认
+            # 原始字段，派生标记不再豁免）
+            "dry_eta": ({"status": "unavailable",
+                         "reasons": ["no same-channel history"]}
+                        if initial is None else {"status": "estimated"}),
             "initial_unavailable_named": initial is None,
             "checkpoints_internal": _internal_checkpoints(cps),
             "eta_actual": {"wall_s": wall,
@@ -200,14 +204,15 @@ class TestSpec029CommandWall:
             assert cps[key] <= 0.10
 
     def test_initial_none_without_named_unavailable_fails(self):
-        """§SPEC-031 M7：初始估计缺失且非具名 unavailable（dry-run 失败/
-        eta 缺失）→ failed，不放行。"""
+        """§SPEC-031 M7（二轮 #3 修正）：豁免只认**原始 dry_eta**
+        （status=unavailable 且 reasons 非空）——派生标记不再作为依据。"""
         ev = []
         for i in range(6):
             ev.append(_record(f"cal-{i}", "calibration"))
         r = _record("hold-p-bad", "holdout", channel="parallel", jobs=4,
                     initial=None)
-        r["initial_unavailable_named"] = False  # 非具名缺失
+        r["initial_unavailable_named"] = True   # 派生标记 true
+        r.pop("dry_eta", None)                  # 但原始 dry_eta 缺失
         ev.append(r)
         for i in range(2):
             ev.append(_record(f"hold-s-{i}", "holdout",
@@ -220,6 +225,52 @@ class TestSpec029CommandWall:
         assert result["verdict"] == "failed"
         assert any("without named unavailable" in f
                    for f in result["failures"])
+
+    def test_initial_none_raw_dry_eta_not_named_fails(self):
+        """原始 dry_eta 在场但 status != unavailable（或 reasons 空）
+        → failed；派生标记 true 也不豁免。"""
+        ev = []
+        for i in range(6):
+            ev.append(_record(f"cal-{i}", "calibration"))
+        r = _record("hold-p-bad", "holdout", channel="parallel", jobs=4,
+                    initial=None)
+        r["initial_unavailable_named"] = True
+        r["dry_eta"] = {"status": "estimated", "reasons": []}
+        ev.append(r)
+        r2 = _record("hold-s-bad", "holdout", channel="serial",
+                     initial=None)
+        r2["dry_eta"] = {"status": "unavailable", "reasons": []}  # 空 reasons
+        ev.append(r2)
+        for i in range(3):
+            ev.append(_record(f"hold-p-x{i}", "holdout", channel="parallel",
+                              jobs=4))
+            ev.append(_record(f"hold-s-x{i}", "holdout", channel="serial"))
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert result["verdict"] == "failed"
+        named_failures = [f for f in result["failures"]
+                          if "without named unavailable" in f]
+        assert len(named_failures) == 2, named_failures
+
+    def test_initial_none_raw_named_passes_without_derived_flag(self):
+        """原始具名在场（派生标记缺失）→ 仍豁免（只认原始）。"""
+        ev = []
+        for i in range(6):
+            ev.append(_record(f"cal-{i}", "calibration"))
+        r = _record("hold-p-ok", "holdout", channel="parallel", jobs=4,
+                    initial=None)
+        r.pop("initial_unavailable_named", None)  # 派生标记缺失
+        ev.append(r)
+        for i in range(2):
+            ev.append(_record(f"hold-s-{i}", "holdout", channel="serial"))
+            ev.append(_record(f"hold-p-{i}", "holdout", channel="parallel",
+                              jobs=4))
+        ev.append(_record("hold-s-ok", "holdout", channel="serial",
+                          initial=None))
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert not any("without named unavailable" in f
+                       for f in result["failures"])
 
     def test_holdout_snapshot_digest_mismatch_fails(self):
         """§SPEC-031 H5：hold-out 各 run 消费的 calibration 快照摘要不一致
@@ -293,6 +344,15 @@ class TestSpec029CommandWall:
         r = _record("hold-p-0", "holdout", channel="parallel", jobs=4)
         r["code_head"] = "unknown"
         ev.append(r)
+        variants = [None, "", "missing-digest-case"]
+        for k, head in enumerate(variants):
+            rr = _record(f"hold-p-x{k}", "holdout", channel="parallel",
+                         jobs=4)
+            if head == "missing-digest-case":
+                rr.pop("code_head")
+            else:
+                rr["code_head"] = head
+            ev.append(rr)
         for i in range(2):
             ev.append(_record(f"hold-p-{i}", "holdout", channel="parallel",
                               jobs=4))

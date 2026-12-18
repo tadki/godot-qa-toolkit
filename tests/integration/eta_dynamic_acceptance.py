@@ -566,19 +566,30 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
             "hold-out runs consumed differing calibration snapshots "
             f"{ {str(k)[:24]: v for k, v in snap_digests.items()} } "
             "(冻结快照被破坏/未恢复)")
-    # code_head：全部证据非 unknown 且一致（换头混证 = failed）
-    heads = {str(r.get("code_head")) for r in evidence}
-    if len(heads) != 1 or "unknown" in heads or None in heads             or "" in heads:
+    # code_head（二轮 #3 修正）：校验**原始值**是非空字符串、非 unknown
+    # 且全同——str() 包装会把缺失变 "None" 永远抓不到。
+    heads = {r.get("code_head") for r in evidence}
+    heads_ok = (len(heads) == 1
+                and all(isinstance(h, str) and h and h != "unknown"
+                        for h in heads))
+    if not heads_ok:
         failures.append(
-            f"evidence code_head missing/non-uniform: {sorted(heads)} "
+            f"evidence code_head missing/non-uniform: {sorted(map(repr, heads))} "
             "— 证据必须绑定同一非空提交头")
-    # 初始估计缺失且非具名 unavailable → failed（M7）
+    # 初始估计缺失且非具名 unavailable → failed（M7，二轮 #3 修正）：
+    # 豁免**只认原始 dry_eta**——status == "unavailable" 且 reasons 为
+    # 非空列表；派生标记 initial_unavailable_named 不作为豁免依据。
     for r in holdout:
-        if r.get("initial_estimate_s") is None \
-                and not r.get("initial_unavailable_named"):
-            failures.append(
-                f"{r.get('name')}: missing initial ETA without named "
-                "unavailable (dry-run 失败或 eta 缺失不得放行)")
+        if r.get("initial_estimate_s") is None:
+            dry = r.get("dry_eta") or {}
+            named = (dry.get("status") == "unavailable"
+                     and isinstance(dry.get("reasons"), list)
+                     and len(dry["reasons"]) > 0)
+            if not named:
+                failures.append(
+                    f"{r.get('name')}: missing initial ETA without named "
+                    "unavailable (dry_eta.status != unavailable 或 "
+                    "reasons 空，不得放行)")
     windows = _load_windows(holdout)
     if require_load_windows and len(windows) < 2:
         failures.append(

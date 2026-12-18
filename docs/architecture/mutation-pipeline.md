@@ -1,9 +1,9 @@
 # 变异流水线 `mutation`（架构现状）
 
 > **源码边界**：`src/godot_qa_toolkit/mutation/`；执行经 `src/godot_qa_toolkit/gutexec/`
-> **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)
+> **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)；耗时估算见 [mutation-eta.md](mutation-eta.md)
 > **关联决策**：[ADR-0003](../adr/0003-differential-reuse-trusts-proven-kills.md)、[ADR-0004](../adr/0004-stable-id-and-scope-granularity.md)、[ADR-0019](../adr/0019-hangs-count-as-kills.md)、[ADR-0021](../adr/0021-differential-reuse-convergence-and-equivalence-ledger.md)、[ADR-0022](../adr/0022-site-identity-content-signature-and-scope-hash.md)；其余各篇见[文档索引](../README.md)
-> **核对基准**：2026-12-17，源码 `93b3ca8`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-19，源码 `34c430f`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -128,9 +128,9 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 → 执行（预算截断 `diffengine.budget_on_retry`）**。串行自规划、并发父层、
 卡尺寻址、dry-run 预估都调用它，各自不再单独判。
 
-### 9.1 每个因素对应唯一判定处（§SPEC-010 对照表，按 `93b3ca8` 同步）
+### 9.1 每个因素对应唯一判定处（§SPEC-010 对照表，按 `34c430f` 同步）
 
-判定处写「模块.函数」，括注触发器；helper 与判定函数同源（Tidy 拆分）。
+判定处写「模块.函数」，括注触发器。
 
 | 因素 | 唯一判定处（模块.函数与触发器） | 证明用例（nodeid） |
 |---|---|---|
@@ -146,8 +146,8 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 | 项目条目的复核状态 | `equivalent._project_effectiveness` 的前置拒：`rejected` → `review_status_rejected`；`pending` / `accepted` 生效 | `tests/unit/test_see1756_project_entries.py::TestGuardVerdictsEndToEnd::test_review_status_rejected_never_effective` |
 | 等价总开关 | `equivalent.resolve_enabled`（`0` / `false` / `no` 整体关，审计通道） | `tests/unit/test_see1756_system_entries.py::TestStableIdsAndSwitch::test_env_switch_gqt_mutation_equivalence` |
 | 项目账本 schema 具名失败 | `equivalent.load_project_ledger` → `_validate_project_entry`（`_validate_entry_payload`）：schema 不合法即具名失败、零位点执行 | `tests/unit/test_see1756_project_entries.py::TestSchemaFailLoud`、`tests/unit/test_see1756_equivalent_helpers.py::TestValidateEntryPayload` |
-| 无测试覆盖 | `sitegate._apply_coverage_gate`（回调由 `planner.coverage_gate_callback` 单源构造：映射层无映射行 + 覆盖投影 `coverlink.apply_coverage_prefilter`）→ `uncovered:no_mapped_tests` / `uncovered:not_covered` | `tests/unit/test_see1756_decision_order.py::TestUncoveredSingleStep`、`tests/unit/test_see1564_d2_worker_prefilter.py::test_worker_route_prefilter_hits_cold_coverage` |
-| 位点测试组解析——行级 | `planner._site_line_granularity`（折叠行 → 组脚本；D3 锚 = instrumentable，不可插桩行留在执行面） | `tests/unit/test_see1756_harden_gappins.py::TestLineGranularityConstructionPin` |
+| 无测试覆盖 | `sitegate._apply_coverage_gate`（回调由 `planner.coverage_gate_callback` 单源构造：映射层无映射行 + 覆盖投影 `coverlink.apply_coverage_prefilter`）→ `uncovered:no_mapped_tests` / `uncovered:not_covered`；不可插桩行归 `load_time`（[ADR-0024](../adr/0024-load-time-site-class.md)） | `tests/unit/test_see1756_decision_order.py::TestUncoveredSingleStep`、`tests/unit/test_see1564_d2_worker_prefilter.py::test_worker_route_prefilter_hits_cold_coverage` |
+| 位点测试组解析——行级 | `planner._site_line_granularity`（折叠行 → 组脚本；D3 锚 = instrumentable，不可插桩行归 `load_time`） | `tests/unit/test_see1756_harden_gappins.py::TestLineGranularityConstructionPin` |
 | 位点测试组解析——函数级 | `planner._site_fn_granularity`（`_fn_group_of` 定位函数 fid，与 `_fn_group_chunks` 同源） | `tests/unit/test_see1756_fn_granularity.py::TestSiteFnGranularity`、`::TestFnGroupOf` |
 | invalid_mutant 预检 | `ops._split_invalid_mutants` → `invalid_mutant`（不执行，计入但非 killed/survived） | `tests/unit/test_see1756_harden_gappins.py::TestSplitInvalidMutantsPin` |
 | header 变更 | `diffengine._classify_site` → `header_changed` | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_header_change_runs_whole_file` |
@@ -157,7 +157,7 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 | scope hash 漂移 | `diffengine._classify_site` → `scope_hash_drift` | `tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift::test_scope_hash_drift_refuses_reuse` |
 | killed 证书失效 | `identity.certificate_valid`（`diffengine._cert_check`）→ `killer_changed` / `cert_missing`；指纹取 `identity._killer_closure_text`（脚本减其它测试体、再减够不着的非测试函数） | `tests/unit/test_see1550_identity.py::TestKillCertificate::test_cert_dep_change_only_invalidates`、`tests/unit/test_see1756_harden_gappins.py::TestCertValidReusePathPin` |
 | 动态调用默认拒签 | `identity._dynamic_call_verdict`（每处动态调用都要正面归类；唯一放行 = 纯标识符接收者、非 `self`、同文件唯一显式类型注解、字面量目标名） | `tests/unit/test_see1756_cert_scope.py::TestDynamicCallRefusal`、`::TestDynamicCallShapesR2` |
-| 击杀测试不在位点测试组 | `diffengine._killer_selected`（位点组解析单源 `planner.site_granularity` / `selection_scripts_for_gate`）→ `killer_not_selected` | `tests/unit/test_see1756_resume_key.py::TestPerSiteSelectionGate::test_killer_in_union_but_not_in_site_group_reruns`、`::TestKillerSelectionGate` |
+| 击杀测试不在位点测试组 | `diffengine._killer_selected`（位点组解析单源 `planner.site_granularity` / `selection_scripts_for_gate`）→ `killer_not_selected`（普通 `res://` 目录可枚举，[ADR-0025](../adr/0025-enumerable-tests-directory.md)） | `tests/unit/test_see1756_resume_key.py::TestPerSiteSelectionGate::test_killer_in_union_but_not_in_site_group_reruns`、`::TestKillerSelectionGate` |
 | 选面枚举不出来时的一次性披露 | `sitegate._warn_killer_selection`（选面枚举不出且存在该触发时 stderr 一次：证明不了击杀测试在本次选面，已杀位点保守重跑） | `tests/unit/test_see1756_r8_guards.py::TestSteer7DisclosureThroughGate` |
 | 测试面摘要漂移 | `diffengine._face_matches`（位点组摘要 `planner.store_face_digest` + `site_granularity`）→ `face_changed` | `tests/unit/test_see1756_resume_key.py::TestFaceDigestReuse` |
 | 不终止击杀（两次卡住）沿用 | `diffengine._classify_by_verdict` 的不终止分支：摘要相同 → `reused:nontermination_killed`，不同 → `face_changed` | `tests/unit/test_see1756_resume_key.py::TestFaceDigestReuse::test_matching_face_reuses_nontermination_kill`、`::test_changed_face_reruns`、`tests/unit/test_see1756_hang_merge.py::TestLegacyEntriesExecuteOnce::test_nontermination_reuse_survives_merge` |
@@ -182,8 +182,8 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 |---|---|---|---|---|---|---|---|
 | 串行自规划 | `runner._core_plan` → `planner.plan_execution` → `_plan_serial` → `sitegate.decide`（覆盖段回调同出处 `planner.coverage_gate_callback`，串行不折行） | line / fn（`select_mode`） | `store_face_digest(tests_glob, tests_scripts)`（文件级回退） | `selection_scripts_for_gate(...)`（文件并集回退） | `planner.site_granularity` 产物（`_core_setup` 每文件一次） | 同左 `mapped`（行组；fn 模式 None——fn 无映射层行判定） | `make_entry(face_digest=site_faces[sid] or store2.face_digest)`（`_run_cold_legs`） |
 | 卡尺寻址 | `runner._core_plan` → `planner.plan_execution` → `_plan_selection` → `sitegate.decide`（一律过判定函数，无 manifest / `--mutate-all` 也不例外；`--mutation` 单 id 走 `sitegate.decide_forced`，等价位点具名失败） | line / fn | 同上（文件级回退） | 同上（文件并集回退） | 同上（`_core_setup` 单源） | None（卡尺绕过覆盖过滤——既有契约） | 同串行（`site_faces[sid]` 优先） |
-| dry-run 预估 | `runner._core_dry_run`（现居 `runner_dryrun` 模块，SEE-1754 Tidy 拆分；静态前置探测拆为 `_dry_run_static_preconditions`）→ `planner.dry_run_estimate` → `sitegate.decide` | line / fn / full | `store_face_digest(tests_glob, None)` | 同上 | 同上（`_core_setup` 单源） | None（零落盘，覆盖段不判） | 不落盘；dry-run 也过等价账本：等价位点在 `site_decisions` 单列、不计入 `retry_estimate`；`--mutation` 指向等价位点与实跑同具名失败（`sitegate.decide_forced`） |
-| 并发父层 | `planning._plan_diff_phase` → `sitegate.decide` | line / fn / full | `store_face_digest(glob, tests_scripts)` | `selection_scripts_for_gate(...)` | `planner.site_granularity` 产物（同出处） | 行组 `mapped`（覆盖段；D3 锚 = instrumentable） | 分片 `store_face_digest`：行组 = `store_face_digest(None, 组脚本)`；fn 组 = `store_face_digest(None, sel.tests)`（与父层位点级同值）。覆盖段回调同出处 `planner.coverage_gate_callback`；`operator_type_filter` = `ledger.system_counts`（与串行同口径） |
+| dry-run 预估 | `runner_dryrun._core_dry_run` → `planner.dry_run_estimate` → `sitegate.decide` | line / fn / full | `store_face_digest(tests_glob, None)` | 同上 | 同上（`_core_setup` 单源） | None（零落盘，覆盖段不判） | 不落盘；dry-run 也过等价账本：等价位点在 `site_decisions` 单列、不计入 `retry_estimate`；`--mutation` 指向等价位点与实跑同具名失败（`sitegate.decide_forced`） |
+| 并发父层 | `planning._plan_diff_phase` → `sitegate.decide` | line / fn / full | `store_face_digest(glob, tests_scripts)` | `selection_scripts_for_gate(...)` | `planner.site_granularity` 产物（同出处） | 行组 `mapped`（覆盖段） | 分片 `store_face_digest`：行组 = `store_face_digest(None, 组脚本)`；fn 组 = `store_face_digest(None, sel.tests)`（与父层位点级同值）。覆盖段回调同出处 `planner.coverage_gate_callback`；`operator_type_filter` = `ledger.system_counts`（与串行同口径） |
 | worker 注入 | `planning._plan_file_chunks` → executor 重规划 | ——（父层已判定，worker 只执行 retry_ids） | —— | —— | —— | —— | 条目落盘 face = 分片 `store_face_digest`（= 组摘要） |
 
 位点落盘摘要的每一个来源：① 串行冷腿 `_run_cold_legs`（位点级 `site_faces[sid]` 回退 `store2.face_digest`）；② 常驻 worker `_wb_record_factory`（分片组摘要）；③ 冷通道回退 `_run_cold_legs`（同 ①）。三者都以 `site_faces[sid]` 优先、文件级回退兜底——同一站点在任何入口/选面模式下落盘的摘要同值。

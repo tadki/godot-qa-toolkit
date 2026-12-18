@@ -1,6 +1,7 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
-本文讲两件事：静态 lint 门查什么（S1–S8），以及新增真机用例怎么写。车道归属、CI
+本文讲三件事：静态 lint 门查什么（S1–S8）、未定义名静态门怎么跑，以及新增真机
+用例怎么写。车道归属、CI
 触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
 
@@ -46,6 +47,28 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
 `GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
 判定，不由静态 lint 代替。
+
+## 未定义名静态门（F821）
+
+位置是 `ci-pytest.yml` 的 `pytest-unit` 作业：安装之后、导入检查之前跑下面这条
+命令。本地与 CI 是同一把尺子，Ruff 经 test extra 钉版带入（`ruff==0.17.7`），CI
+的五处安装点都走 `pip install -e '.[test]'`。
+
+```bash
+# 未定义名静态门：全树扫描；通过时输出 All checks passed!，退出码 0
+ruff check --select F821 .
+```
+
+- **查什么**：只查未定义名——`sys` 没 import 就用、模块级标志没定义这类缺陷。
+  全树扫描，不缩小扫描面、不加屏蔽注释来凑绿。
+- **排除面**：`pyproject.toml` 的 `[tool.ruff] extend-exclude` 只排除
+  `KingOfLikes-Godot`。`ci-pytest` 在这道门之前把 KOL 检出到这个目录，KOL 自身的
+  未定义名不属于本仓的门；gqt 自己的扫描面不变。
+- **契约测试**：`tests/unit/test_ci_workflow_contract.py` 钉住四件事——
+  `on.pull_request.types` 是显式四值 `[opened, synchronize, reopened, ready_for_review]`
+  （draft PR 不跑检查，转 ready 时由 `ready_for_review` 触发）；draft 跳过与
+  `workflow_dispatch` 保留；步骤 `f821-undefined-names-gate` 在 `Install` 之后，
+  命令逐字是 `ruff check --select F821 .`；test extra 钉了 `ruff==`。
 
 ## 新增真机用例
 

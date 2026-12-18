@@ -175,7 +175,9 @@ Without the flag, `summary.intolerant_tests` and the stderr line are absent.
 - `elif` condition lines participate in those coverage facts, so they are not
   falsely classified `uncovered` and skipped. Coverage means the condition was
   true and its branch body executed; a false-path evaluation alone is not
-  counted. `else` header lines remain outside the instrumentable set.
+  counted. `else` header lines remain outside the instrumentable set; sites on
+  non-instrumentable lines are classified `load_time` on the default line path
+  ([mutation-selection.md](mutation-selection.md)).
 - The equivalence ledger prunes variants that are certainly invalid or
   unscorable; the operators themselves only generate. String concatenation `+`
   (either side a string literal or statically `String`) drops `-` / `*` / `/`,

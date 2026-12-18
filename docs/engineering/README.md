@@ -6,14 +6,15 @@
 门槛用例是**录制回放**，归入快车道，录制件由真机上的重录比对背书。规则变了就同一
 PR 改代码和对应分册，两者不一致时以代码为准。
 
-本文是入口，讲车道归属、本库的测试放哪、CI 触发与常用命令；专题内容在四篇分册里：
+本文是入口，讲车道归属、本库的测试放哪、CI 触发与常用命令；专题内容在五篇分册里：
 
 | 分册 | 讲什么 |
 |---|---|
-| [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8）与新增真机用例的写法 |
+| [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8）、未定义名静态门（F821）与新增真机用例的写法 |
 | [testing-replay.md](testing-replay.md) | 录制回放、重录比对、受录制件冻结约束的项 |
 | [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表 |
 | [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检 |
+| [testing-eta-acceptance.md](testing-eta-acceptance.md) | ETA 准确率验收：冻结 calibration 快照、全新 hold-out、`score` 判据 |
 
 本目录另有一篇 [add-checker.md](add-checker.md)，讲怎么新增检查器，不属于测试分册。
 
@@ -67,6 +68,9 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 
 - `.github/workflows/ci-pytest.yml`（workflow 名 `ci-pytest`）的触发只有
   `pull_request` 与 `workflow_dispatch`，不配置 `push`；PR 合入只跑一遍快速门禁。
+  `pull_request` 的 `types` 显式为 `[opened, synchronize, reopened, ready_for_review]`：
+  draft PR 不跑检查（job 级 `if`），转 ready 时由 `ready_for_review` 触发。安装之后
+  先过未定义名静态门，见 [testing-lint.md](testing-lint.md)。
   job ID 是 `pytest-unit`，Python 3.10 / 3.11 / 3.12 矩阵展开为以下三条
   required checks，且与 master ruleset `25349180` 的 required contexts 逐字一致：
   - `Fast pytest (unit + BDD, Python 3.10)`
@@ -100,6 +104,9 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py \
   tests/unit/test_atomization_lint_rev15_see1658.py \
   tests/unit/test_atomization_lint_s8_see1704.py
+
+# 未定义名静态门（CI 同一条命令）：通过时输出 All checks passed!
+ruff check --select F821 .
 
 # 录制回放三条，以及录制件的判红规则：快车道，不需要 Godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_c3r6_fakekill_see1631.py \

@@ -41,10 +41,14 @@ For parallel `--lines`, `requested_jobs` is present whenever explicit jobs > 1,
 even without a clamp. On other forms an explicit `--jobs` above the effective
 concurrency adds `requested_jobs` and a `jobs_limit_reason` (see the concurrency
 bullet in [mutation-selection.md](mutation-selection.md)).
-There is no built-in ETA and no per-file progress estimate: a large file is slow because a serial form is multiplied by the per-leg
-cost, not because sharding is missing. Per-mutant progress is still visible on
-stderr (`[done/total] verdict L<line> <id> <elapsed>s`) and under
-`.qa-cache/gqt-mutation-progress/`.
+A slow file is usually a serial form multiplied by the per-leg cost, not
+missing sharding. `gqt mutation` reports an ETA: `--dry-run` prints a static
+estimate (`summary.plan.eta` plus one stderr line), and a real run prints an
+online ETA at the end of each progress line
+(`[done/total] verdict L<line> <id> <elapsed>s worker=wN eta=~<total>s [<lo>~<hi>]`)
+once that shard has 12 valid completions. Per-mutant progress stays visible on
+stderr and under `.qa-cache/gqt-mutation-progress/`. How to read the ETA keys:
+[mutation-output.md](mutation-output.md).
 
 ## Scheduling and opt-in acceleration
 

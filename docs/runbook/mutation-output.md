@@ -16,7 +16,7 @@ Same as the main volume: [mutation.md](mutation.md) "Prerequisites".
 # Default: line-level truth-map selection + differential resume +
 # coverage prefilter (all automatic)
 gqt mutation src/save/save_manager.gd --project-root . --budget 50
-# Dry-run: the static plan and the site estimate, zero GUT
+# Dry-run: the static plan, the site estimate and the static ETA, zero GUT
 gqt mutation src/save/save_manager.gd --project-root . --dry-run
 ```
 
@@ -35,6 +35,9 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   `chunk_slices`, `site_decisions`, `registration_stubs`,
   `reused_nontermination_killed`, `zero_ref_short_circuit`,
   `short_circuit_reason`.
+  `load_time` (`{count, sites}`) appears when sites sit on non-instrumentable
+  module-scope or declaration lines with no mapped tests: they are listed in
+  `site_decisions` as `load_time`, are not executed and do not count as `uncovered`.
 - Disclosure keys (each appears only when its condition is met —
   an unaffected run adds no key):
   - `budget_truncated: true` whenever the site count exceeds the budget, on
@@ -110,6 +113,28 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   `validation` / `generated_dirs`), `prewarm` (`decision` / `reason` /
   `import_calls` / `probe_s` / `import_wall_s`), `stage_reconciliation`
   (`wall_s` / `attributed_s` / `unexplained_s` / `over_attributed_s`).
+- ETA keys (observation only; never changes execution, verdicts, `ok` or
+  `plan_id`; field definitions: [mutation-disclosures.md](../contracts/mutation-disclosures.md) "耗时估算（ETA）"):
+  - `summary.plan.eta` on every dry-run (`plan_only` included): the static
+    estimate (`status`, `estimate_s`, `range_s`, `channel`, `calibration_source`,
+    `sample_count`, `dominant_factors[]`, `assumptions[]`, `reasons[]`),
+    repeated on stderr as exactly one `mutation ETA: ...` line. A numeric
+    estimate needs this file's own history for the same channel.
+  - `summary.eta_actual` on a real run: `scope` (`command_wall`), `wall_s` and
+    `dynamic` (the `n12` / `p50` / `p75` checkpoint snapshots and the final
+    online snapshot). `wall_s` covers the run body only, not the CLI start-up
+    and plan phase before it — time the command externally for the full wall
+    clock. Serial runs also carry `channel`, `jobs`, `executed`,
+    `baseline_source` and `calibration_recorded`; parallel orchestration
+    carries `scope`, `wall_s` and `dynamic` only. Same object: `summary.eta_dynamic`.
+  - Progress shards of a real run carry an online `eta`: `learning` until 12
+    valid completions, then `estimated` with `elapsed_s`, `remaining_s`,
+    `total_estimate_s` and `range_s`, counted from the command start;
+    progress lines end with `eta=~<total>s [<lo>~<hi>]`, and
+    `godot_qa_toolkit.mutation.progress.read_progress(root)` folds the shards
+    into one run-level `eta`.
+  - Real runs store timing samples in `<root>/.qa-cache/gqt-mutation-file-timing.json`;
+    the next dry-run reads them as `calibration_source=project_history`.
 - Map keys: `test_selection.source=runtime_mapping` names the project's
   attribution map actually used in `test_selection.mapping` (`path` —
   `<root>/.qa-cache/attribution-map.json` — plus `file_sha256_bound` and
@@ -157,6 +182,12 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
 
 The verdicts that can appear in `failures` and their abort shapes are listed
 in [mutation-failures.md](mutation-failures.md).
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| `mutation ETA: unavailable reason=missing_executed_estimate` | `plan_only` dry-run: no usable attribution map, so no site count | Preview with `--select full` or an explicit `--tests`, or build the map: `gqt measure map-update --project-root .` |
+| `mutation ETA: unavailable reason=no same-channel (...) per-file history for this face ...` | No earlier run of this file on that channel left timing samples | Run the file once (`gqt mutation <file> --project-root .`); the next dry-run gives a numeric estimate |
+| `eta` stays `learning` | Fewer than 12 valid completions so far; a short shard may never get there | Wait for more progress; run-level `eta` needs 12 completions across all parallel shards |
 
 ## Boundaries
 

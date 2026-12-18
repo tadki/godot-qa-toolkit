@@ -28,8 +28,8 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
   (see the next bullet). Sites whose `frozenset(line→tests)` signatures match
   share one materialized test glob and one baseline; grouping is by distinct
   test set, not mechanically by line. Sites with no mapped tests are disclosed
-  as `uncovered` and do not execute on this default path
-  (`uncovered:no_mapped_tests` in `summary.site_decisions`).
+  as `uncovered` and do not execute on this default path (`uncovered:no_mapped_tests` in
+  `summary.site_decisions`); non-instrumentable module-scope / declaration sites go to `load_time`.
 - Continuation-line folding: instrumentation records line facts at
   **statement start lines**, while a mutation site can sit inside a multi-line
   statement (a multi-line dict, a call's argument list, a boolean condition).
@@ -105,8 +105,9 @@ gqt mutation src/save/save_manager.gd --project-root . --tests res://tests/save/
   face changes: its key is the production file plus `OPS_VERSION`, the engine
   binary kind and the identity pack. Keep the default line selection and
   update `--lines` to the current diff; a different selection only changes
-  which entries can be reused. An explicit `--tests` directory cannot be
-  enumerated, so killed entries rerun there.
+  which entries can be reused. A plain `--tests` directory is enumerated
+  with GUT's collection rules, so kills are reused there as well
+  ([mutation-verdicts.md](mutation-verdicts.md)).
 - Freshness: the map must match the current recipe, target-file sha256 and test
   face, and contain execution-integrity evidence. Zero tests or no probe
   evidence is not a valid empty map. Preparation renews a missing, stale, or

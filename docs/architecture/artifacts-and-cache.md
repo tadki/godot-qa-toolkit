@@ -2,7 +2,7 @@
 
 > **源码边界**：`src/godot_qa_toolkit/` 中写盘的模块；路径以被测项目根 `<root>` 为基准
 > **关联契约**：写入边界见 [envelope.md](../contracts/envelope.md)，归属地图见 [measure-map.md](../contracts/measure-map.md)，续跑与执行机制见 [mutation-execution.md](../contracts/mutation-execution.md)，等价账本见 [mutation-equivalence.md](../contracts/mutation-equivalence.md)
-> **关联决策**：[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
+> **关联决策**：[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）、[ADR-0023](../adr/0023-mutation-eta-online-and-read-side-fold.md)（耗时估算的校准样本）；落点见[文档索引](../README.md)
 > **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的读写关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
@@ -39,10 +39,11 @@ flowchart LR
 | `gqt-mutation-resume-v2/<file-key>/`（`manifest.json` 与逐位点条目） | `mutation/resume2.py::ResumeStoreV2`：manifest 由收尾方单点写，条目由各执行进程经 `runner.py`、`runhelp.py`、`worker_channel.py` 写 | `planning._plan_diff_phase`（经 `planner.py` 与 `diffengine.py` 的跳过规则与 killer 证书校验）、`merging.py`、`killbail.py` | file-key（项目内相对路径、`OPS_VERSION`、二进制类型、身份包摘要，不含测试面），加 header 与 scope 哈希、内容签名（不含行号）、`scene_hash`、位点级 `face_digest`、killed 证书与击杀测试选面 | 无自动清理；身份漂移的旧条目不读不写不删；基线脏且红测试未被剔除的中止路径经 `purge_file_entries` 撤除该文件全部条目（manifest 不动） |
 | `gqt-coverage/<key>.json`（覆盖投影派生缓存） | `mutation/coverlink.py`，投影时写穿 | 同模块的 `load_projected_coverage`（coverage 前置过滤） | 绑定包逐项比对：map schema、recipe、目标文件 sha、测试面摘要、映射内容哈希、执行证据哈希 | 无自动清理 |
 | `gqt-timing/<key>.json`（耗时历史） | `timing.py::TimingStore`，由 `cli.py` 构造，mutation 的串行路径使用 | 同左 | 7 天有效期加 `git_rev`；键是文件真实路径、套件类型与 tests_glob 的 sha1 | 过期条目读作无历史，文件不删 |
-| `gqt-mutation-cost-priors.json`（成本先验） | `mutation/cost_priors.py::record`，`executor.py` 单文件收尾时写，单写者 | `cost_priors.prefers_serial`（`executor.py` 的串并行仲裁） | 不失效；跨轮合并，0 值不覆盖旧值 | 无 |
+| `gqt-mutation-cost-priors.json`（成本先验） | `mutation/cost_priors.py::record`，`executor.py` 单文件收尾时写，单写者 | `cost_priors.prefers_serial`（`executor.py` 的串并行仲裁）、`cost_priors.prefers_serial_quiet`（`eta.compute_eta` 的静态 ETA 通道判定） | 不失效；跨轮合并，0 值不覆盖旧值 | 无 |
+| `gqt-mutation-file-timing.json`（耗时估算的逐文件校准样本，配 `gqt-mutation-file-timing.json.lock`） | `mutation/eta.py::record_file_leg`：串行路径由 `runner._record_eta_actual` 在 `run_mutation` 收尾写，并行编排由 `executor.py` 的单文件投影收尾写；多个 worker 并发写同一文件，靠内容为持有者 pid 的锁文件串行化读改写 | `eta.load_file_leg`（静态 ETA 的同通道历史）、`eta.tail_prior`（尾段先验） | 不失效；每个目标文件保留最近 24 条；数值字段损坏的条目整条跳过 | 无自动清理；活锁最多等 5 秒后放弃本条样本，持有者已死的锁由下一个写者回收 |
 | `hang-registry.json`（卡住登记表，配 `hang-registry.lock`） | `mutation/hang_registry.py::record` / `resolve_transient` / `confirm`，冷热两条腿结束时追加，持文件锁 | 同模块的 `rows_this_run`（报告面 `hang_events`）与 `non_transient_count`（判击杀） | 测试选法（face 键）或被测代码（scope hash / 目标）变化即作废该域记录 | 无自动清理；跨进程跨次运行保留 |
 | `host-wait-samples.json`（等待上限样本） | `mutation/host_wait.py::record_normal_run`：正常跑完的腿按选面键追加，落盘跨进程共享；写失败一次告警后回退进程内 | 同模块的 `derive_wait_ms`（推导上限）；不进 resume key | 文件缺失或损坏按空表处理（回落 120 秒） | 无自动清理；窗口按选面键保留最近 8 个 |
-| `gqt-mutation-progress/<run-id>/`（进度分片） | `mutation/progress.py::ProgressReporter`，每个执行进程写自己的分片 | `progress.read_progress`（读侧聚合；`src/` 内没有其它调用方） | 不适用，易失观测面 | run 目录保留 24 小时 |
+| `gqt-mutation-progress/<run-id>/`（进度分片） | `mutation/progress.py::ProgressReporter`，每个执行进程写自己的分片，带在线 ETA 时每个完成点重写 | `progress.read_progress`（读侧聚合，分片带 ETA 时另折叠出 run 级 `eta`；`src/` 内没有其它调用方） | 不适用，易失观测面 | run 目录保留 24 小时 |
 | `gqt-prewarm/proof.json`（导入预热证明，配 `prewarm.lock`） | `gutexec/_prewarm.py::prewarm_with_proof` | 同模块的新鲜判定与 `guard_baseline_root` | 输入摘要或 `.godot` 输出封印与证书不一致 | 失效时改名 `.json.stale`，随后重签 |
 | `gqt-godot-slots/slot_<i>.lock`（并发闸） | `gutexec/engine.py::GlobalGodotGate`（flock） | 同左 | 不适用 | 不删；进程退出即释放 |
 | `mutation-pool/`（`pool.json`、`pool.lock`、`slots/<id>.lock`、`slots/slot-…/`） | `mutation/shadowpool.py`（取槽与归还）、`mutation/shadow.py`（mutant 写入与还原），建槽经 `gutexec.workspace.create_slot` | 同左 | 分层新鲜度：repo 侧 git 变更、目标三向校验、`.godot` 哨兵、预热证明双绑定 | 按槽数上限与磁盘预算做 LRU 清理；归还时还原目标并断言等于原码 |
@@ -52,7 +53,7 @@ flowchart LR
 | `gqt-gherkin-mutate-<pid>-<token>/` | `gherkin/mutate_runner.py`（batch 变异通道的 IR 临时副本） | 同次运行内 | 不适用 | 用后即删；下次启动清扫 pid 已死的残留 |
 | `gqt-gherkin-worker-<uuid>/` 与 `gqt-gherkin-worker/` | `gherkin/mutate_runner.py`（常驻 worker 通道） | 同次运行内 | 不适用 | 退出与失败路径均回收；前者不带 pid 标记，被外部终止会滞留 |
 
-依据：对每个路径字面量在全仓 `grep`，再读写入点与读取点的函数体（实测，`9e01671`）。
+依据：对每个路径字面量在全仓 `grep`，再读写入点与读取点的函数体（实测，`9e01671`；耗时估算校准样本、进度分片与成本先验三行按 `34c430f` 复核，2026-12-19）。
 
 ## 4. 读写矩阵：项目之外的制品
 
@@ -77,11 +78,11 @@ flowchart LR
 ## 6. 写入纪律
 
 - **真实源码树不落改动。** 变异只在影子槽内写目标（`mutation/shadow.py::inject_mutant`，临时文件加 `os.replace`）；测量在树插桩前先备份，`finally` 原子恢复（`measurement/backup.py`）。
-- **一个制品一个写入方。** 地图只由 `map_contract.refresh` 续新；续跑 manifest 只由收尾方写；成本先验只有 `cost_priors.record` 一个写者。
+- **一个制品一个写入方。** 地图只由 `map_contract.refresh` 续新；续跑 manifest 只由收尾方写；成本先验只有 `cost_priors.record` 一个写者；耗时估算的校准样本只有 `eta.record_file_leg` 一个写入口，多个进程并发调用时由锁文件串行化。
 - **项目等价账本只读。** `<root>/.gqt-equivalents.json` 由调用方手工登记，gqt 只在规划期读取（`equivalent.load_project_ledger`），不写、不改名；字段与生效规则见 [mutation-equivalence.md](../contracts/mutation-equivalence.md)。
-- **原子写。** 地图、续跑条目、耗时历史与进度分片都是先写临时文件再 `os.replace`，读者不会读到半截文件。
+- **原子写。** 地图、续跑条目、耗时历史、进度分片与 ETA 校准样本都是先写临时文件再 `os.replace`，读者不会读到半截文件。
 - **`.qa-cache/.gitignore` 有两种语义。** 建槽前置（`gutexec/workspace.py::ensure_qa_cache_ignored`）在文件不存在或内容不是 `*` 时覆写，写失败即失败；地图写入路径（`truth_select._ensure_map_dir_self_ignored`）只在文件不存在时写，写失败不报。两者是有意不同的。
-- **跨进程互斥靠 flock。** 地图锁、`probe-rw.lock`、池账本锁、每槽锁、并发闸槽位；持锁进程死亡时由操作系统释放。
+- **跨进程互斥靠 flock。** 地图锁、`probe-rw.lock`、池账本锁、每槽锁、并发闸槽位；持锁进程死亡时由操作系统释放。ETA 校准样本的锁是另一类：内容为持有者 pid 的锁文件，经硬链接原子入位，持有者进程死亡后由下一个写者回收（结构见 [mutation-eta.md](mutation-eta.md)）。
 
 ## 7. 已知限制
 

@@ -441,8 +441,14 @@ def _project_single_file(envelope: dict, files: list[str],
                     .get("per_mutant") or 0.0)
         _step = (round(_pm / _executed, 3)
                  if _pm > 0 and _executed > 0 else None)
-        _tail = (round(float(wall) - last_done, 3)
-                 if last_done is not None else None)
+        _tail = None
+        if last_done is not None:
+            # §SPEC-029：history elapsed 自本提交起为 command 基点（含
+            # CLI 相位），尾段必须与完成时刻同钟——run 总长（command 基
+            # 准）= pre_impl + wall(impl 段)；旧公式 wall − last_done 在
+            # 新基点下为负（r9 实证 −2.84s 污染尾段史）。
+            _pre = float(envelope.get("pre_impl_s") or 0.0)
+            _tail = round(_pre + float(wall) - last_done, 3)
         _overh = None
         if _step is not None:
             import math as _math

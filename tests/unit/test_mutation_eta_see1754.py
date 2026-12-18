@@ -431,6 +431,44 @@ class TestCliPhasePreImpl:
         assert e["estimate_s"] == pytest.approx(
             eta.CLI_PHASE_RECURRING_S + 2.0 + 5 * 1.2 + 0.4, abs=0.05)
 
+    def test_command_wall_tail_backfill_same_clock(self, tmp_path):
+        """r9 新根因回归：动态基点提前到命令入口后，尾段必须与完成时刻
+        同钟——run 总长（command 基准）= pre_impl + wall(impl 段)；旧公式
+        wall − last_done 在 command 基点 history 下为负，污染尾段史。"""
+        from godot_qa_toolkit.mutation import executor
+        from godot_qa_toolkit.mutation.eta import load_file_leg, \
+            record_file_leg, tail_prior
+        root = tmp_path
+        target_abs = root / "src" / "target.gd"
+        target_abs.parent.mkdir(parents=True)
+        target_abs.write_text("extends Node\n", encoding="utf-8")
+        res = "res://src/target.gd"
+        record_file_leg(str(root), res, {"leg_s": 0.5, "channel": "parallel",
+                                         "at": 1.0})
+        history = [{"elapsed_s": 10.79, "completed": 4, "total": 4,
+                    "worker": "w0"}]  # command 基点（含相位）
+        envelope = {
+            "results": [{"summary": {"eta_dynamic": {
+                "checkpoints": {}, "final": {"jobs": 4}, "worker": "w0",
+                "history": history}, "executed": 17}}],
+            "stage_timings": {"per_mutant": 20.4}, "jobs": 4,
+            "disk_delta_bytes": 0,
+            "stage_reconciliation": {"wall_s": 9.37},
+            "pre_impl_s": 3.44,
+        }
+        executor._project_single_file(envelope, [str(target_abs)], str(root))
+        entries = load_file_leg(str(root), res)
+        tails = [float(e["post_run_s"]) for e in entries
+                 if e.get("post_run_s") is not None]
+        # 3.44 + 9.37 − 10.79 = 2.02（正尾段，非 wall−last_done=−1.42）
+        assert tails[-1] == pytest.approx(2.02, abs=0.01)
+        # tail_prior 对历史里的负样本免疫（只取正尾段）
+        eta.record_file_leg(str(root), res,
+                            {"leg_s": 0.0, "post_run_s": -2.844,
+                             "channel": "parallel", "at": 2.0})
+        _t, _lo, _hi, _src = tail_prior(str(root), res, "parallel")
+        assert _t > 0
+
     def test_pre_impl_prior_is_recent_eight_median(self, tmp_path):
         for i in range(1, 11):
             eta.record_file_leg(str(tmp_path), "res://x.gd",
@@ -516,7 +554,9 @@ class TestCliPhasePreImpl:
         assert phases and phases[-1] == pytest.approx(3.79)
         tails = [float(e["post_run_s"]) for e in entries
                  if e.get("post_run_s") is not None]
-        assert tails and tails[-1] == pytest.approx(3.79, abs=0.01)
+        # §SPEC-029 同钟：tail = pre_impl + wall(impl) − last_done(command)
+        # = 3.79 + 12.39 − 8.6 = 7.58
+        assert tails and tails[-1] == pytest.approx(7.58, abs=0.01)
 
 
 class TestStderrDisclosure:

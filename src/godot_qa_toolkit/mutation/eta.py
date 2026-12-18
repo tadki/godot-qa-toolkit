@@ -74,9 +74,12 @@ def tail_prior(project_root: str, target_res: str,
     （source=project_history）；无样本 → 版本化缺省 0.40s ±0.25
     （source=default_priors）。返回 (tail_s, tail_lo, tail_hi, source)。"""
     history = load_file_leg(project_root, target_res)
+    # §SPEC-029：尾段语义 = 末次完成 → run 结束的正时长——忽略 ≤0 样本
+    # （r9 实证：跨基点差值可为负，负尾段会把估计拖短）。
     values = sorted(float(s["post_run_s"]) for s in history
                     if s.get("channel") == channel
-                    and s.get("post_run_s") is not None)[-8:]
+                    and s.get("post_run_s") is not None
+                    and float(s["post_run_s"]) > 0)[-8:]
     if values:
         med = values[len(values) // 2]
         return round(med, 3), round(min(values), 3), round(max(values), 3), \

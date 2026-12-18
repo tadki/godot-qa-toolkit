@@ -143,12 +143,17 @@ def prepare_set(workroot: Path, set_name: str, godot: str,
     if set_name == "holdout":
         cal_cache = workroot / "calibration-proj" / ".qa-cache"
         dst_cache = proj / ".qa-cache"
+        frozen = workroot / "holdout-frozen"
+        frozen.mkdir(parents=True, exist_ok=True)
         for fname in ("gqt-mutation-file-timing.json",
                       "gqt-mutation-cost-priors.json"):
             src_f = cal_cache / fname
             if src_f.is_file():
                 dst_cache.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src_f, dst_cache / fname)
+                # §SPEC-031 H5：同一份冻结快照——每条 hold-out run 前恢复，
+                # 后续 run 不得消费前序 hold-out 样本。
+                shutil.copy2(src_f, frozen / fname)
     return proj
 
 
@@ -171,6 +176,25 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
 
     resume_dir = proj / ".qa-cache" / "gqt-mutation-resume-v2"
     shutil.rmtree(resume_dir, ignore_errors=True)
+    # §SPEC-031 H5：每条 hold-out run 前恢复同一份冻结 calibration 快照
+    # （dry-run 与正式 run 都只消费冻结史，不消费前序 hold-out 样本）；
+    # 摘要随证据落盘，score 断言各 hold-out run 摘要一致。
+    cal_snapshot: dict = {}
+    if set_name == "holdout":
+        import hashlib
+        frozen = workroot / "holdout-frozen"
+        dst_cache = proj / ".qa-cache"
+        dst_cache.mkdir(parents=True, exist_ok=True)
+        for fname in ("gqt-mutation-file-timing.json",
+                      "gqt-mutation-cost-priors.json"):
+            src_f = frozen / fname
+            dst_f = dst_cache / fname
+            if src_f.is_file():
+                shutil.copy2(src_f, dst_f)
+            elif dst_f.exists():
+                dst_f.unlink()
+            if dst_f.exists():
+                cal_snapshot[fname.split("-", 2)[-1].replace(".json", "")] =                     hashlib.sha256(dst_f.read_bytes()).hexdigest()[:16]
     progress_dir = proj / ".qa-cache" / "gqt-mutation-progress"
     home = workroot / f"{set_name}-home"
     home.mkdir(parents=True, exist_ok=True)
@@ -192,6 +216,7 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
         capture_output=True, text=True, env=env, timeout=1800)
     initial = None
     dry_eta_meta = {}
+    initial_unavailable_named = False
     try:
         doc = json.loads(dry.stdout)
         dry_eta = (doc.get("summary", {}).get("plan", {}).get("eta") or {})
@@ -201,7 +226,13 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
                         "selection_mode": doc.get("summary", {}).get(
                             "selection_mode")}
     except ValueError:
-        pass
+        dry_eta_meta = {"status": "dry_run_unparseable", "reasons": []}
+    # §SPEC-031：只有 status=unavailable 且 reasons 非空才豁免数值初始；
+    # dry-run 失败 / eta 缺失一律 failed，不放行。
+    initial_unavailable_named = bool(
+        initial is None
+        and dry_eta_meta.get("status") == "unavailable"
+        and dry_eta_meta.get("reasons"))
 
     # ② 正式 run：外部墙钟 + 进度分片旁路采样（外部观察者，非产品轮询）。
     # 只采本 run 开始后写入的分片（mtime 过滤）——上一 run 的分片目录在
@@ -209,6 +240,9 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
     start_wall = time.time()
     samples: list[dict] = []
     t0 = time.monotonic()
+    # §SPEC-031：负载值在 run 前立即采样（run 后值在真实退出后立即
+    # 采样）；冷却值另记 cooldown_after_s，不再冒充窗口证据。
+    load_start = _loadavg()
     # stdout 落临时文件——JSON 报告（含 eta 动态历史）可超 64KB 管道缓冲，
     # 轮询期间不读管道会令子进程阻塞在 anon_pipe_write（本轮实证死锁）。
     stdout_path = workroot / f"{name}.stdout.json"
@@ -263,6 +297,13 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
                     "observed_wall_ts": time.time(), "eta": eta})
     # 真实退出时刻（pidfd 分支已精确；轮询分支在此处补测）+ 末次采样
     exit_monotonic = time.monotonic()
+    load_end = _loadavg()
+    if _pfd is not None:
+        try:
+            import os as _os
+            _os.close(_pfd)
+        except OSError:
+            pass
     proc.wait()
     exit_monotonic = time.monotonic() if _poll is None else exit_monotonic
     stdout_fh.close()
@@ -302,10 +343,9 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
     except ValueError:
         result = None
     summary = (result or {}).get("summary") or {}
-    executed = (summary.get("executed")
+    executed = (summary.get("executed") or summary.get("mutants")
                 or ((summary.get("eta_actual") or {}).get("dynamic") or {})
-                .get("final", {}).get("completed")
-                or summary.get("mutants"))
+                .get("final", {}).get("completed"))
     record = {
         "name": name, "set": set_name, "channel": channel, "jobs": jobs,
         "budget": budget, "rc": proc.returncode,
@@ -316,9 +356,13 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
         "checkpoints_internal": (summary.get("eta_actual") or {}).get(
             "dynamic", {}).get("checkpoints") or {},
         "progress_samples": samples,
-        "loadavg_start": _loadavg(),
-        "loadavg_end": _loadavg(),
+        "loadavg_start": round(load_start, 3),
+        "loadavg_end": round(load_end, 3),
+        "loadavg_after_cooldown": round(_loadavg(), 3),
         "cooldown_after_s": round(cooldown_s, 1),
+        "initial_unavailable_named": bool(initial_unavailable_named),
+        "cal_snapshot_digest": cal_snapshot.get("file_timing"),
+        "cal_priors_digest": cal_snapshot.get("cost_priors"),
         "eta_actual": summary.get("eta_actual") or {},
     }
     return record
@@ -475,6 +519,7 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
                     f"{r.get('name')}: checkpoint {key} error {ce:.3f} > "
                     f"{max_online_error}")
         rows.append({"name": r.get("name"), "channel": r.get("channel"),
+                     "code_head": r.get("code_head"),
                      "jobs": r.get("jobs"), "budget": r.get("budget"),
                      "wall_external_s": r.get("wall_external_s"),
                      "wall_s": (r.get("eta_actual") or {}).get("wall_s"),
@@ -490,11 +535,44 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
             failures.append(
                 f"numeric initial estimates for {ch}: {count} < 2 "
                 "(不能全部以 unavailable 规避)")
+    # §SPEC-031：hold-out 各 run 必须消费同一份冻结 calibration 快照——
+    # 摘要不一致 = 消费了前序 hold-out 样本（污染），failed。
+    snap_digests: "dict[str, list]" = {}
+    for r in holdout:
+        snap = r.get("cal_snapshot_digest")
+        if snap:
+            snap_digests.setdefault(snap, []).append(r.get("name"))
+    if len(snap_digests) > 1:
+        failures.append(
+            "hold-out runs consumed differing calibration snapshots "
+            f"{ {k: v for k, v in snap_digests.items()} } (冻结快照被"
+            "破坏/未恢复)")
+    # 初始估计缺失且非具名 unavailable → failed（M7）
+    for r in holdout:
+        if r.get("initial_estimate_s") is None \
+                and not r.get("initial_unavailable_named"):
+            failures.append(
+                f"{r.get('name')}: missing initial ETA without named "
+                "unavailable (dry-run 失败或 eta 缺失不得放行)")
     windows = _load_windows(holdout)
     if require_load_windows and len(windows) < 2:
         failures.append(
             f"natural load windows {len(windows)} < 2 ({windows}; "
             "不得制造负载——不足即如实未满足)")
+    # §SPEC-031：score 同时输出 calibration 误差行（校准集不参与判分但
+    # 必须披露——r8 实证只报 hold-out 会掩盖一次性准备污染）。
+    cal_rows = []
+    for r in calibration:
+        wext = r.get("wall_external_s")
+        ie = r.get("initial_estimate_s")
+        cps = _checkpoint_errors(r)
+        cal_rows.append({
+            "name": r.get("name"), "channel": r.get("channel"),
+            "wall_external_s": wext,
+            "initial_estimate_s": ie,
+            "initial_error": (abs(ie - wext) / wext
+                              if ie and wext else None),
+            "checkpoint_errors": cps})
     return {"schema": "gqt-eta-dynamic-score/1",
             "verdict": "passed" if not failures else "failed",
             "require_runs": require_runs,
@@ -504,6 +582,8 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
             "numeric_initial_by_channel": numeric_initial,
             "failures": failures,
             "holdout_rows": rows,
+            "calibration_rows": cal_rows,
+            "calibration_snapshot_digests": snap_digests,
             "calibration_runs": len(calibration),
             "holdout_runs": len(holdout)}
 
@@ -517,6 +597,18 @@ def _cli_run_all(args: argparse.Namespace) -> int:
     ev_dir.mkdir(parents=True, exist_ok=True)
     godot = args.godot
     env = _cli_env(workroot, godot)
+    # §SPEC-031：证据绑定代码头——skip-existing 拒绝头不一致（换头后旧
+    # 证据不得混入），--force 显式重采。
+    try:
+        _head = subprocess.run(["git", "rev-parse", "HEAD"],
+                               capture_output=True, text=True,
+                               cwd=Path(__file__).resolve().parents[2],
+                               timeout=30).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        _head = "unknown"
+    if not _head:
+        _head = "unknown"
+    print(f"== code head: {_head}")
     # hold-out 串/并交替：run 自身的并行度差异是自然负载档（非制造）。
     plan = ([("calibration", "serial", 1, 50)] * 3
             + [("calibration", "parallel", 4, 50)] * 3
@@ -530,6 +622,15 @@ def _cli_run_all(args: argparse.Namespace) -> int:
         name = f"{set_name}-{channel}-{i:02d}"
         out = ev_dir / f"{name}.json"
         if out.is_file() and not args.force:
+            try:
+                _prev_head = (json.loads(out.read_text(
+                    encoding="utf-8")) or {}).get("code_head")
+            except (OSError, ValueError):
+                _prev_head = None
+            if _prev_head != _head:
+                print(f"REFUSE skip-existing: {name} evidence head="
+                      f"{_prev_head} != current {_head} — 用 --force 重采")
+                return 2
             print(f"skip existing evidence: {name}")
             continue
         proj = prepare_set(workroot, set_name, godot, args.gut_dir, env)
@@ -547,6 +648,7 @@ def _cli_run_all(args: argparse.Namespace) -> int:
                        workroot=workroot, godot=godot, env=env,
                        first_run=(i in (0, 3, 6)))
         rec["schema"] = EVIDENCE_SCHEMA
+        rec["code_head"] = _head
         out.write_text(json.dumps(rec, ensure_ascii=False, indent=1),
                        encoding="utf-8")
         print(f"   wall={rec['wall_external_s']}s "

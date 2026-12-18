@@ -300,6 +300,12 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
             _res = "res://" + str(Path(project_root).resolve().joinpath(
                 str(file_path)).relative_to(Path(project_root).resolve()))
             tail = tail_prior(project_root, _res, channel)
+    # §SPEC-032 M1：分片在线 ETA 分母扣除 invalid 预检位点（已完成判定、
+    # 不再产生完成事件）——否则 remaining 留幻影尾巴。
+    _eta_base_total = (ctx.get("slice_total")
+                       if ctx.get("slice_total") is not None
+                       else (worker_total if worker_total is not None
+                             else fallback_total))
     eta_ctx = {
         "channel": channel,
         "jobs": int(ctx.get("jobs") or jobs or 1),
@@ -318,10 +324,9 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
         "tail_source": tail[3] if tail else None,
         # 分片在线 ETA 的分母 = 本分片位面（slice_total 在场时）——run 级
         # 视图由读侧聚合（Σcompleted/Σremaining，SEE-1525 同口径）。
-        "total": (ctx.get("slice_total") if ctx.get("slice_total")
-                  is not None else
-                  (worker_total if worker_total is not None
-                   else fallback_total)),
+        # §SPEC-032 M1：扣除 invalid 预检位点（已完成判定、不再产生完成
+        # 事件）——否则 remaining 留幻影尾巴。
+        "total": max(_eta_base_total - int(invalid_count or 0), 0),
     }
     try:
         return ProgressReporter(

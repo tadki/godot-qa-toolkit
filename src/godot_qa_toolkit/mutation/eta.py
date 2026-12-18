@@ -70,18 +70,21 @@ def _file_timing_path(project_root: str) -> Path:
 
 def tail_prior(project_root: str, target_res: str,
                channel: str) -> "tuple[float, float, float, str]":
-    """§SPEC-026 尾段先验：同文件同通道近 ≤8 样本的 post_run_s 中位数
-    （source=project_history）；无样本 → 版本化缺省 0.40s ±0.25
-    （source=default_priors）。返回 (tail_s, tail_lo, tail_hi, source)。"""
+    """§SPEC-026/032 M2 尾段先验：同文件同通道「最近 ≤8 条」样本的
+    post_run_s 中位数——先按存储旧→新时间序截断最近 8 条，再取中位数
+    （旧实现按耗时排序取最长 8 条，语义错误）。无样本 → 版本化缺省
+    0.40s ±0.25。返回 (tail_s, tail_lo, tail_hi, source)。"""
     history = load_file_leg(project_root, target_res)
     # §SPEC-029：尾段语义 = 末次完成 → run 结束的正时长——忽略 ≤0 样本
     # （r9 实证：跨基点差值可为负，负尾段会把估计拖短）。
-    values = sorted(float(s["post_run_s"]) for s in history
-                    if s.get("channel") == channel
-                    and s.get("post_run_s") is not None
-                    and float(s["post_run_s"]) > 0)[-8:]
+    recent = [s for s in history
+              if s.get("channel") == channel
+              and s.get("post_run_s") is not None
+              and float(s["post_run_s"]) > 0][-8:]
+    values = [float(s["post_run_s"]) for s in recent]
     if values:
-        med = values[len(values) // 2]
+        srt = sorted(values)
+        med = srt[len(srt) // 2]
         return round(med, 3), round(min(values), 3), round(max(values), 3), \
             "project_history"
     return TAIL_DEFAULT_S, TAIL_DEFAULT_S - TAIL_HALF_WIDTH_S, \
@@ -90,7 +93,9 @@ def tail_prior(project_root: str, target_res: str,
 
 def load_file_leg(project_root: str, target_res: str) -> "list[dict]":
     """同文件历史腿样本（旧→新）；缺失/损坏 = 空（调用方回退全局先验）。
-    dry-run 只读；正式 run 收尾单写者（``record_file_leg``）。"""
+    dry-run 只读；正式 run 收尾单写者（``record_file_leg``）。
+    §SPEC-032 M3：损坏数值字段的条目整条跳过（float 抛异常会让 dry-run
+    JSON 崩溃），全坏 → 空列表 → 调用方具名 unavailable/range-only。"""
     path = _file_timing_path(project_root)
     if not path.is_file():
         return []
@@ -99,7 +104,20 @@ def load_file_leg(project_root: str, target_res: str) -> "list[dict]":
         entries = raw.get(target_res) if isinstance(raw, dict) else None
         if not isinstance(entries, list):
             return []
-        return [e for e in entries if isinstance(e, dict)]
+        out = []
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            try:
+                for k in ("leg_s", "post_run_s", "step_s",
+                          "impl_overhead_s", "pre_impl_s"):
+                    v = e.get(k)
+                    if v is not None:
+                        float(v)
+            except (TypeError, ValueError):
+                continue  # 损坏数值字段 → 整条跳过
+            out.append(e)
+        return out
     except (OSError, ValueError):
         return []
 
@@ -107,15 +125,46 @@ def load_file_leg(project_root: str, target_res: str) -> "list[dict]":
 def record_file_leg(project_root: str, target_res: str,
                     sample: dict) -> bool:
     """正式 run 收尾写同文件腿样本（单写者；最多保留 N 条旧→新）。
-    写失败仅告警一次后放弃（校准是优化面，不得打破统一 JSON 契约）。"""
+    写失败仅告警一次后放弃（校准是优化面，不得打破统一 JSON 契约）。
+    §SPEC-032：多 worker 并发写同一 store——锁文件串行化读改写，
+    防丢样本；仅 step/overhead 新字段的样本不拒收。"""
     leg_s = float(sample.get("leg_s") or 0)
     post_run_s = sample.get("post_run_s")
     pre_impl_s = sample.get("pre_impl_s")
-    if leg_s <= 0 and post_run_s is None and pre_impl_s is None:
+    step_s = sample.get("step_s")
+    if leg_s <= 0 and post_run_s is None and pre_impl_s is None \
+            and step_s is None:
         return False
     if not target_res:
         return False
     path = _file_timing_path(project_root)
+    lock = path.with_suffix(".json.lock")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"mutation: eta file-timing dir failed for {path}: {e} — "
+              "continuing without per-file calibration", file=sys.stderr)
+        return False
+    try:
+        import time as _t
+        deadline = _t.monotonic() + 5.0
+        while True:
+            try:
+                fd = os.open(str(lock),
+                             os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.close(fd)
+                break
+            except FileExistsError:
+                if _t.monotonic() > deadline:
+                    print("mutation: eta file-timing lock timeout for "
+                          f"{path} — continuing without this sample",
+                          file=sys.stderr)
+                    return False
+                _t.sleep(0.05)
+    except OSError as e:
+        print(f"mutation: eta file-timing lock failed for {path}: {e} — "
+              "continuing without per-file calibration", file=sys.stderr)
+        return False
     try:
         raw = {}
         if path.is_file():
@@ -140,24 +189,15 @@ def record_file_leg(project_root: str, target_res: str,
         print(f"mutation: eta file-timing write failed for {path}: {e} — "
               "continuing without per-file calibration", file=sys.stderr)
         return False
+    finally:
+        try:
+            lock.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _rounds(executed: int, jobs: int) -> int:
     return max(1, math.ceil(executed / max(jobs, 1)))
-
-
-def pre_impl_prior(project_root: str, target_res: "str | None",
-                   channel: str) -> "float | None":
-    """CLI 相位先验（§SPEC-027）：同文件同通道历史条目里 `pre_impl_s`
-    （= t0 − command_started，同一单调时钟）的近 ≤8 个样本中位数；
-    无样本 → None（调用方给 unavailable/range-only 具名，不给假点估）。"""
-    if not target_res:
-        return None
-    vals = sorted(float(e["pre_impl_s"]) for e in load_file_leg(
-        project_root, target_res)
-        if e.get("channel") == channel and e.get("pre_impl_s") is not None
-        and float(e["pre_impl_s"]) > 0)[-8:]
-    return vals[len(vals) // 2] if vals else None
 
 
 def compute_eta(*, executed: "int | None",

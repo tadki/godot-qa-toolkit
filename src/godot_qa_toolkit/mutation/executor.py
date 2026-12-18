@@ -452,8 +452,16 @@ def _project_single_file(envelope: dict, files: list[str],
         _overh = None
         if _step is not None:
             import math as _math
+            # §SPEC-032 M4：一次性固定项（baseline/farm/prewarm/import
+            # 等）由静态模型经 priors/map 独立加回——overhead 样本先扣除
+            # 防双计；slot_sync/worker_boot 等经常性项留在 overhead。
+            _st = envelope.get("stage_timings") or {}
+            _one_shot = sum(float(_st.get(k) or 0.0) for k in
+                            ("baseline", "farm_provision", "prewarm",
+                             "import_prepare", "gherkin_arm",
+                             "gut_full_arm"))
             _work = max(1, _math.ceil(_executed / _jobs_eff)) * _step
-            _overh = round(max(float(wall) - _work
+            _overh = round(max(float(wall) - _work - _one_shot
                                - (float(_tail) if _tail is not None
                                   else 0.0), 0.0), 3)
         if last_done is not None:
@@ -492,11 +500,18 @@ def _merge_eta_dynamic(candidates: list, project_root: str,
         if final is None or (cand_final.get("updated_at") or 0) > \
                 (final.get("updated_at") or 0):
             final = cand_final
-    run_checkpoints = _run_level_checkpoints(picked, project_root,
-                                             target_res)
-    if run_checkpoints:
-        checkpoints = run_checkpoints
-    return {"checkpoints": checkpoints, "final": final}
+    # §SPEC-032 M5：候选 checkpoints 已是上游 run 级重建（merging
+    # 单文件汇总路径）→ 不再同批候选重复全量重建。
+    from .eta_online import strip_run_level_markers, \
+        checkpoints_already_run_level
+    if not any(checkpoints_already_run_level(c.get("checkpoints"))
+               for c in picked):
+        run_checkpoints = _run_level_checkpoints(picked, project_root,
+                                                 target_res)
+        if run_checkpoints:
+            checkpoints = run_checkpoints
+    return {"checkpoints": strip_run_level_markers(checkpoints),
+            "final": final}
 
 
 def _run_level_checkpoints(candidates: list, project_root: str,
@@ -505,7 +520,8 @@ def _run_level_checkpoints(candidates: list, project_root: str,
     （同通道近 ≤8 样本中位数 → 缺省 0.40s）在此并入；稳态队列感知，
     非稳态取队列感知与全局曲线最小二乘的较大者。"""
     from .eta import tail_prior
-    from .eta_online import run_level_checkpoints_from_histories
+    from .eta_online import run_level_checkpoints_from_histories, \
+        strip_run_level_markers, checkpoints_already_run_level
     tail_s, tail_lo, tail_hi, tail_source = tail_prior(
         project_root, target_res, "parallel")
     return run_level_checkpoints_from_histories(

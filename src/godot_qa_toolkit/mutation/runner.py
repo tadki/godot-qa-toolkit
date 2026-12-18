@@ -397,8 +397,10 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         # 该样本的位点由同一 worker 队列串行执行（串行整跑或分片切片
         # 同理）：work = executed × step——不是 ceil(executed/jobs) 轮
         # （jobs 是槽位数，r10 实证 worker 样本误用轮数把 overhead 抬到
-        # 6.5–8.2s 污染中位数）。
-        _work = executed * step_s
+        # 6.5–8.2s 污染中位数）。§SPEC-032 M4：再扣一次性固定项
+        # （baseline/farm/prewarm/import 等）——静态模型经 priors_
+        # baseline/map/import 独立加回，不扣即双计。
+        _work = executed * step_s + fixed_s
         impl_overhead_s = round(max(wall_s - _work, 0.0), 3)
     target_res = "res://" + project_relative(project_root, file_path)
     from .eta import record_file_leg

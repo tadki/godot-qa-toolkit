@@ -258,7 +258,6 @@ def run_level_checkpoints_from_histories(
     state: "dict[str, dict]" = {
         s: {"total": t, "completed": 0, "first_t": None, "last_t": None,
             "times": []} for s, t in shard_totals.items()}
-    latest: "dict[str, dict]" = {}
     run_completed = 0
     curve: "list[tuple[float, int]]" = []
     out: "dict[str, dict]" = {}
@@ -278,7 +277,6 @@ def run_level_checkpoints_from_histories(
         if st["first_t"] is None:
             st["first_t"] = elapsed
         st["last_t"] = elapsed
-        latest[shard] = entry
         curve.append((elapsed, run_completed))
         crossed = [key for key, threshold in thresholds
                    if key not in out and run_completed >= threshold]
@@ -327,6 +325,7 @@ def run_level_checkpoints_from_histories(
             lo, hi = fit["range_s"]
         for key in crossed:
             out[key] = {
+                "_run_level": True,  # 内部条纹：投影前剥离
                 "model": SCHEMA, "scope": SCOPE, "status": "estimated",
                 "checkpoint": key,
                 "elapsed_s": round(elapsed, 3),
@@ -601,3 +600,16 @@ def fold_run_eta(shard_etas: "list[dict]", now_ts: "float | None" = None,
             "sample_count": completed, "completed": completed,
             "total": total, "channel": "parallel", "jobs": len(shards),
             "reasons": reasons, "updated_at": round(now_ts, 3)}
+
+
+def strip_run_level_markers(cps: "dict[str, dict] | None") -> "dict[str, dict]":
+    """投影前剥离内部条纹键 `_run_level`（不进任何公共报告面）。"""
+    return {k: {kk: vv for kk, vv in v.items() if kk != "_run_level"}
+            for k, v in (cps or {}).items()}
+
+
+def checkpoints_already_run_level(cps: "dict[str, dict] | None") -> bool:
+    """候选 checkpoints 是否已为上游 run 级重建结果（避免同批候选重复
+    全量重建——§SPEC-032 M5）。"""
+    snaps = [v for v in (cps or {}).values() if isinstance(v, dict)]
+    return bool(snaps) and all(s.get("_run_level") for s in snaps)

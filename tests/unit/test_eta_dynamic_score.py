@@ -30,6 +30,9 @@ def _record(name: str, set_name: str, *, executed=20, wall=60.0,
             "jobs": jobs, "executed": executed,
             "wall_external_s": wall,
             "initial_estimate_s": initial,
+            # §SPEC-031 M7：初始 None = 具名 unavailable（harness 只在
+            # status=unavailable 且 reasons 非空时置位）
+            "initial_unavailable_named": initial is None,
             "checkpoints_internal": _internal_checkpoints(cps),
             "eta_actual": {"wall_s": wall,
                            "dynamic": {"checkpoints":
@@ -192,3 +195,66 @@ class TestSpec029CommandWall:
             assert cps[key] == pytest.approx(expect, abs=1e-6)
             # 若错用 impl 段分母，误差会 >10%（如 n12: 3.5/9.226=38%）
             assert cps[key] <= 0.10
+
+    def test_initial_none_without_named_unavailable_fails(self):
+        """§SPEC-031 M7：初始估计缺失且非具名 unavailable（dry-run 失败/
+        eta 缺失）→ failed，不放行。"""
+        ev = []
+        for i in range(6):
+            ev.append(_record(f"cal-{i}", "calibration"))
+        r = _record("hold-p-bad", "holdout", channel="parallel", jobs=4,
+                    initial=None)
+        r["initial_unavailable_named"] = False  # 非具名缺失
+        ev.append(r)
+        for i in range(2):
+            ev.append(_record(f"hold-s-{i}", "holdout",
+                              channel="serial"))
+            ev.append(_record(f"hold-p-{i}", "holdout", channel="parallel",
+                              jobs=4))
+        ev.append(_record("hold-s-x", "holdout", channel="serial"))
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert result["verdict"] == "failed"
+        assert any("without named unavailable" in f
+                   for f in result["failures"])
+
+    def test_holdout_snapshot_digest_mismatch_fails(self):
+        """§SPEC-031 H5：hold-out 各 run 消费的 calibration 快照摘要不一致
+        = 污染 → failed。"""
+        ev = []
+        for i in range(6):
+            ev.append(_record(f"cal-{i}", "calibration"))
+        for i, snap in enumerate(("aa" * 8, "aa" * 8, "bb" * 8,
+                                  "aa" * 8, "aa" * 8, "aa" * 8)):
+            r = _record(f"hold-p-{i}", "holdout", channel="parallel",
+                        jobs=4)
+            r["cal_snapshot_digest"] = snap
+            ev.append(r)
+        for i in range(6):
+            r = _record(f"hold-s-{i}", "holdout", channel="serial")
+            r["cal_snapshot_digest"] = "aa" * 8
+            ev.append(r)
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert result["verdict"] == "failed"
+        assert any("differing calibration snapshots" in f
+                   for f in result["failures"])
+
+    def test_holdout_uniform_snapshot_passes(self):
+        """§SPEC-031 H5 正例：全部 hold-out 同一冻结快照摘要 → 不因快照
+        判 failed。"""
+        ev = []
+        for i in range(6):
+            ev.append(_record(f"cal-{i}", "calibration"))
+        for i in range(3):
+            r = _record(f"hold-s-{i}", "holdout", channel="serial")
+            r["cal_snapshot_digest"] = "cc" * 8
+            ev.append(r)
+        for i in range(3):
+            r = _record(f"hold-p-{i}", "holdout", channel="parallel",
+                        jobs=4)
+            r["cal_snapshot_digest"] = "cc" * 8
+            ev.append(r)
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert result["verdict"] == "passed", result["failures"]

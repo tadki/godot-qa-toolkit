@@ -398,6 +398,8 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
         from .eta_online import run_level_checkpoints_from_histories
         run_cps = run_level_checkpoints_from_histories(_cands)
         if run_cps:
+            from .eta_online import strip_run_level_markers
+            run_cps = strip_run_level_markers(run_cps)
             summary["eta_dynamic"] = {
                 "checkpoints": run_cps,
                 "final": _cands[-1].get("final") or {},

@@ -494,25 +494,31 @@ class TestCliPhasePreImpl:
         # 的 6.7
         assert entries[-1]["impl_overhead_s"] == pytest.approx(0.97, abs=0.05)
 
-    def test_pre_impl_prior_is_recent_eight_median(self, tmp_path):
-        for i in range(1, 11):
+    def test_pre_impl_samples_recorded_with_channel(self, tmp_path):
+        """§SPEC-029 C：相位样本仍入校准存储作诊断面（经常性估算已改
+        版本化先验，历史不再参与估计）；通道过滤由样本自身 channel 保。"""
+        for i in range(1, 4):
             eta.record_file_leg(str(tmp_path), "res://x.gd",
                                 {"leg_s": 1.0, "jobs": 1, "executed": 4,
                                  "wall_s": 9.0, "channel": "serial",
                                  "pre_impl_s": float(i), "at": float(i)})
-        p = eta.pre_impl_prior(str(tmp_path), "res://x.gd", "serial")
-        # 近 ≤8 = [3..10]，中位数 7.0
-        assert p == pytest.approx(7.0)
-        # 通道过滤：parallel 无样本 → None
-        assert eta.pre_impl_prior(str(tmp_path), "res://x.gd",
-                                  "parallel") is None
+        serial = [float(e["pre_impl_s"]) for e in
+                  eta.load_file_leg(str(tmp_path), "res://x.gd")
+                  if e.get("channel") == "serial"
+                  and e.get("pre_impl_s") is not None]
+        assert serial == [1.0, 2.0, 3.0]
+        parallel = [e for e in eta.load_file_leg(str(tmp_path), "res://x.gd")
+                    if e.get("channel") == "parallel"]
+        assert parallel == []
 
     def test_record_file_leg_accepts_phase_only_sample(self, tmp_path):
         assert eta.record_file_leg(str(tmp_path), "res://x.gd",
                                    {"leg_s": 0.0, "pre_impl_s": 3.79,
                                     "channel": "parallel", "at": 1.0})
-        assert eta.pre_impl_prior(str(tmp_path), "res://x.gd",
-                                  "parallel") == pytest.approx(3.79)
+        phases = [float(e["pre_impl_s"]) for e in
+                  eta.load_file_leg(str(tmp_path), "res://x.gd")
+                  if e.get("pre_impl_s") is not None]
+        assert phases == [3.79]
         # 无任何有效字段的样本仍拒收
         assert not eta.record_file_leg(str(tmp_path), "res://x.gd",
                                        {"leg_s": 0.0, "channel": "serial",

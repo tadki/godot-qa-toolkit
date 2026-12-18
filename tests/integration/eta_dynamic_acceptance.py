@@ -361,8 +361,8 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
         "loadavg_after_cooldown": round(_loadavg(), 3),
         "cooldown_after_s": round(cooldown_s, 1),
         "initial_unavailable_named": bool(initial_unavailable_named),
-        "cal_snapshot_digest": cal_snapshot.get("file_timing"),
-        "cal_priors_digest": cal_snapshot.get("cost_priors"),
+        "cal_snapshot_digest": cal_snapshot.get("file-timing"),
+        "cal_priors_digest": cal_snapshot.get("cost-priors"),
         "eta_actual": summary.get("eta_actual") or {},
     }
     return record

@@ -144,7 +144,9 @@ class ProgressReporter:
                     jobs=eta_ctx.get("jobs") or 1,
                     channel=str(eta_ctx.get("channel") or "unknown"),
                     prior_total_estimate_s=eta_ctx.get("prior_total_estimate_s"),
-                    started_monotonic=eta_ctx.get("started_monotonic"),
+                    started_monotonic=(eta_ctx.get("started_monotonic")
+                                       or eta_ctx.get(
+                                           "command_started_monotonic")),
                     tail_s=eta_ctx.get("tail_s"),
                     tail_lo=eta_ctx.get("tail_lo"),
                     tail_hi=eta_ctx.get("tail_hi"),
@@ -304,7 +306,11 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
         "prior_total_estimate_s": prior_total_estimate_s,
         # run 级单调起点（父层注入）优先——worker 分片的 elapsed 与整 run
         # 墙钟同基（§SPEC-024 消除 prepare 偏移）。
-        "started_monotonic": (ctx.get("run_started_monotonic")
+        "started_monotonic": (ctx.get("command_started_monotonic")
+                              # §SPEC-029：动态 ETA 基点提前到命令入口
+                              # （含 CLI 相位），与初始估算统一参照；
+                              # 旧编排仅下发 run 起点时退回原值。
+                              or ctx.get("run_started_monotonic")
                               or started_monotonic),
         "tail_s": tail[0] if tail else None,
         "tail_lo": tail[1] if tail else None,

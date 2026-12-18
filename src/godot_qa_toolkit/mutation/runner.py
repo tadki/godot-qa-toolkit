@@ -316,6 +316,12 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
     （self VmHWM）——total 在包装层补记（覆盖核心体全程墙钟）。
     """
     t0 = time.monotonic()
+    # §SPEC-029：动态 ETA 起点提前到命令入口（含已发生的 CLI 相位），
+    # 与初始估算统一 command_wall 参照——runner 路径经 progress ctx 下发。
+    if command_started_monotonic is not None:
+        progress = dict(progress or {})
+        progress.setdefault("command_started_monotonic",
+                            command_started_monotonic)
     result = _run_mutation_core(
         file_path, project_root, budget=budget, timeout_s=timeout_s,
         dry_run=dry_run, tests_glob=tests_glob,
@@ -380,6 +386,17 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     # §SPEC-023：腿 = 每**执行位点**均摊（编排 chunk worker 串行跑自己
     # 的分片；旧 rounds 折算在 worker 上高估 ~jobs 倍，实证 0.77→8.4）。
     leg_s = max((wall_s - fixed_s) / max(executed, 1), 0.1)
+    # §SPEC-029 修正页 B：稳态步长与 impl 固定开销直测（静态模型同构）。
+    # step_s = Σ per-site 执行 / 位点数（不同分片大小天然按位点归一）；
+    # impl_overhead_s = wall − 轮数×步长（worker/pool/slot 启动固定项）。
+    _pm = float(stages.get("per_mutant") or 0.0)
+    step_s = (round(_pm / max(executed, 1), 3)
+              if _pm > 0 else None)
+    impl_overhead_s = None
+    if step_s is not None:
+        import math as _math
+        _work = max(1, _math.ceil(executed / max(jobs_eff, 1))) * step_s
+        impl_overhead_s = round(max(wall_s - _work, 0.0), 3)
     target_res = "res://" + project_relative(project_root, file_path)
     from .eta import record_file_leg
     sample = {
@@ -387,6 +404,9 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         "wall_s": round(wall_s, 3),
         "channel": "serial" if jobs_eff == 1 else "parallel",
         "at": round(time.time(), 3)}
+    if step_s is not None:
+        sample["step_s"] = step_s
+        sample["impl_overhead_s"] = impl_overhead_s
     # §SPEC-027：CLI 相位（pre_impl_s = t0 − command_started，同一单调
     # 时钟直测）随既有腿样本入校准存储——可选字段，不读最终墙钟反推。
     if pre_impl_s is not None:

@@ -1160,10 +1160,10 @@ def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
 
 
 def cmd_mutation(args: argparse.Namespace) -> int:
-    # §SPEC-027/D-013：命令入口单一单调读——pre_impl_s = run t0 − 本值，
-    # 与 run 收尾同一时钟直测（不读最终墙钟反推），进既有 file-timing
-    # 校准存储的可选字段。
-    command_started = time.monotonic()
+    # §SPEC-029/D：命令起点在包导入前已取点（包 __init__ 单一单调读），
+    # 此处直接引用——解释器/导入时间计入 CLI 相位，不漏 0.19s。
+    from . import COMMAND_STARTED_MONOTONIC
+    command_started = COMMAND_STARTED_MONOTONIC
     from .gutexec.engine import detect_binary_kind
     from .mutation.map_contract import MapContractError
 

@@ -321,3 +321,28 @@ class TestT0Alignment:
         # 真实 now（远大于 100）下 elapsed 应 ≈ now-100，而非从 0 起。
         eta = rep.payload()["eta"]
         assert eta["elapsed_s"] > 0  # run 级基线（非分片本地 0 起）
+
+    def test_shard_eta_prefers_command_started_base(self, tmp_path):
+        """§SPEC-029：分片动态 ETA 基点提前到命令入口（command_started_
+        monotonic 优先于 run_started_monotonic）——动态 ETA 纳入已发生的
+        CLI 相位，与初始估算统一 command_wall 参照。"""
+        import time as _t
+        rep = progress_mod.ProgressReporter(
+            str(tmp_path), str(tmp_path / "x.gd"), total=20,
+            eta_ctx={"channel": "parallel", "jobs": 4, "total": 20,
+                     "run_started_monotonic": 500.0,
+                     "command_started_monotonic": 100.0})
+        m = type("M", (), {"line": 3, "stable_id": "x#f#1"})()
+        rep.record(m, {"verdict": "killed"}, 0.5)
+        eta = rep.payload()["eta"]
+        now = _t.monotonic()
+        # elapsed 以命令入口为 0 点（含相位），而非 run t0=500
+        assert eta["elapsed_s"] == pytest.approx(now - 100.0, abs=2.0)
+
+    def test_envelope_chunks_carry_command_started(self):
+        """编排路径把命令入口起点随 chunk ctx 下发（§SPEC-029 统一参照）。"""
+        import inspect
+        from godot_qa_toolkit.mutation import executor
+        src = inspect.getsource(executor._impl_parallel_envelope)
+        assert "command_started_monotonic" in src
+        assert executor is not None

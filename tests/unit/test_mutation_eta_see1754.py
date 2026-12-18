@@ -189,7 +189,8 @@ class TestDominantFactors:
                             project_root=str(tmp_path),
                             target_res="res://x.gd")
         assert e["channel"] == "serial"
-        assert e["estimate_s"] == pytest.approx(6 * 2.0 + 0.5)
+        assert e["estimate_s"] == pytest.approx(
+            eta.CLI_PHASE_RECURRING_S + 6 * 2.0, abs=0.05)
 
     def test_parallel_uses_effective_jobs_and_rounds(self, tmp_path):
         eta.record_file_leg(str(tmp_path), "res://x.gd",
@@ -201,7 +202,8 @@ class TestDominantFactors:
                             target_res="res://x.gd", farm_warm=True)
         rounds = math.ceil(50 / 8)
         assert e["channel"] == "parallel"
-        assert e["estimate_s"] == pytest.approx(rounds * 2.0 + 0.5)
+        assert e["estimate_s"] == pytest.approx(
+            eta.CLI_PHASE_RECURRING_S + rounds * 2.0, abs=0.05)
         detail = " ".join(f["detail"] for f in e["dominant_factors"])
         assert f"ceil(50/8)={rounds}" in detail
 
@@ -253,7 +255,8 @@ class TestDominantFactors:
         # fixture 的 import 缺失固定项 60s）
         assert eta_obj["channel"] == "serial"
         assert eta_obj["estimate_s"] == pytest.approx(
-            s["executed_estimate"] * 1.0 + eta.DEFAULT_IMPORT_S + 0.5)
+            s["executed_estimate"] * 1.0 + eta.DEFAULT_IMPORT_S
+            + eta.CLI_PHASE_RECURRING_S, abs=0.05)
 
 
 # ---------------------------------------------------------------------------
@@ -297,7 +300,8 @@ class TestCalibration:
         assert e["calibration_source"] == "project_history"
         assert e["sample_count"] == 2
         rounds = math.ceil(50 / 8)
-        assert e["estimate_s"] == pytest.approx(rounds * 30.0 + 0.5)
+        assert e["estimate_s"] == pytest.approx(
+            eta.CLI_PHASE_RECURRING_S + rounds * 30.0, abs=0.05)
 
     def test_real_run_backfills_eta_actual_and_file_store(self, tmp_path,
                                                           monkeypatch):
@@ -344,28 +348,30 @@ class TestCalibration:
 
 class TestCliPhasePreImpl:
     def test_cli_phase_regression_form_covers_command_wall(self, tmp_path):
-        """DoD 回归形态（QA 第六轮实测）：初始估值 8.0s（impl 段）+ CLI
-        相位 3.79s + 外部墙钟 13.012s——校准后的初始估计必须 ≈ 8.0+3.79
-        （覆盖外部墙钟，误差 ≤30%），证明没有把 impl 段误当 command_wall。"""
+        """DoD 回归形态（QA 六轮 + §SPEC-028 根因）：并行同构模型
+        phase 3.4 + impl overhead 2.0 + 5 轮 × 步长 1.2 + 尾段 0.4 =
+        11.8，对 QA 形态的外部墙钟 13.012s 误差 9.3% ≤30%——估计覆盖
+        command_wall，不是把 impl 段误当参照。"""
         eta.record_file_leg(str(tmp_path), "res://x.gd",
-                            {"leg_s": 2.0, "jobs": 1, "executed": 4,
-                             "wall_s": 9.226, "channel": "serial",
-                             "pre_impl_s": 3.79, "at": 1.0})
-        e = eta.compute_eta(executed=4, jobs_effective=1,
+                            {"leg_s": 0.0, "jobs": 4, "executed": 17,
+                             "wall_s": 8.4, "channel": "parallel",
+                             "step_s": 1.2, "impl_overhead_s": 2.0,
+                             "post_run_s": 0.4, "pre_impl_s": 3.44,
+                             "at": 1.0})
+        e = eta.compute_eta(executed=17, jobs_effective=4,
                             project_root=str(tmp_path),
                             target_res="res://x.gd")
         assert e["status"] == "estimated"
-        # work 8.0 + CLI 相位 3.79 = 11.79
-        assert e["estimate_s"] == pytest.approx(8.0 + 3.79, abs=0.05)
+        assert e["estimate_s"] == pytest.approx(
+            eta.CLI_PHASE_RECURRING_S + 2.0 + 5 * 1.2 + 0.4, abs=0.05)
         factors = " ".join(f["factor"] for f in e["dominant_factors"])
-        assert "cli_phase" in factors
+        assert "cli_phase" in factors and "impl_rounds_x_step" in factors
         err = abs(e["estimate_s"] - 13.012) / 13.012
         assert err <= 0.30, f"对外部墙钟误差 {err:.3f} > 30%"
-        # 相位真实计入（非 impl 段冒充 command_wall）
-        assert e["estimate_s"] > 8.0 + 1.0
 
-    def test_missing_cli_phase_history_is_unavailable_named(self, tmp_path):
-        """缺相位历史：有腿史也不给假点估——unavailable 具名（§SPEC-027）。"""
+    def test_cli_phase_prior_used_without_history(self, tmp_path):
+        """修正页 C：经常性 CLI 相位 = 版本化小先验，不依赖历史——
+        无相位史也给数值（§SPEC-027 的缺史 unavailable 门被 §029 取代）。"""
         eta.record_file_leg(str(tmp_path), "res://x.gd",
                             {"leg_s": 2.0, "jobs": 1, "executed": 6,
                              "wall_s": 14.0, "channel": "serial",
@@ -373,10 +379,57 @@ class TestCliPhasePreImpl:
         e = eta.compute_eta(executed=6, jobs_effective=1,
                             project_root=str(tmp_path),
                             target_res="res://x.gd")
-        assert e["status"] == "unavailable"
-        assert e["estimate_s"] is None
-        assert any("pre-impl phase" in r or "CLI" in r
-                   for r in e["reasons"]), e["reasons"]
+        assert e["status"] == "estimated"
+        assert e["estimate_s"] == pytest.approx(
+            eta.CLI_PHASE_RECURRING_S + 6 * 2.0, abs=0.05)
+        assert eta.CLI_PHASE_RECURRING_S == pytest.approx(3.4)
+
+    def test_fixed_one_shot_prepare_separated_from_recurring(self, tmp_path):
+        """修正页 C（地图续新场景回归）：一次性准备（重新导入 11.83s、
+        地图续新）不得混入经常性项——相位用版本化先验，续新走独立固定项。"""
+        base = {"leg_s": 1.2, "jobs": 4, "executed": 17, "wall_s": 8.4,
+                "channel": "parallel", "step_s": 1.2,
+                "impl_overhead_s": 2.0, "post_run_s": 0.4, "at": 1.0}
+        eta.record_file_leg(str(tmp_path), "res://x.gd", dict(base))
+        clean = eta.compute_eta(executed=17, jobs_effective=4,
+                                project_root=str(tmp_path),
+                                target_res="res://x.gd")
+        # 记入一条含一次性重新导入的相位尖峰（预热 run 11.83s）——
+        # 经常性估计不得被它移动。
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            dict(base, pre_impl_s=11.83, at=2.0))
+        after = eta.compute_eta(executed=17, jobs_effective=4,
+                                project_root=str(tmp_path),
+                                target_res="res://x.gd")
+        assert after["estimate_s"] == pytest.approx(
+            clean["estimate_s"], abs=0.01)
+        # 地图续新 = 一次性固定项，独立加在经常性估计之上（归位证明）
+        renewed = eta.compute_eta(executed=17, jobs_effective=4,
+                                  project_root=str(tmp_path),
+                                  target_res="res://x.gd",
+                                  map_reason="map_stale:tests_changed")
+        assert renewed["estimate_s"] == pytest.approx(
+            after["estimate_s"] + eta.DEFAULT_MAP_INCREMENT_S, abs=0.05)
+        factors = " ".join(f["factor"] for f in renewed["dominant_factors"])
+        assert "map_increment" in factors and "cli_phase" in factors
+
+    def test_new_model_step_and_overhead_use_median_not_last(self, tmp_path):
+        """修正页 B：步长与 impl 固定开销取近 ≤8 中位数，不被最后一条
+        （不同分片大小/慢腿）拖走。"""
+        for i, (step, overh) in enumerate(
+                [(1.0, 2.0), (1.1, 2.0), (1.2, 2.1), (1.3, 2.0),
+                 (8.0, 9.0)]):
+            eta.record_file_leg(str(tmp_path), "res://x.gd",
+                                {"leg_s": 0.0, "jobs": 4, "executed": 17,
+                                 "wall_s": 12.0, "channel": "parallel",
+                                 "step_s": step, "impl_overhead_s": overh,
+                                 "post_run_s": 0.4, "at": float(i)})
+        e = eta.compute_eta(executed=17, jobs_effective=4,
+                            project_root=str(tmp_path),
+                            target_res="res://x.gd")
+        # 步长中位 1.2、开销中位 2.0（最后一条 8.0/9.0 不生效）
+        assert e["estimate_s"] == pytest.approx(
+            eta.CLI_PHASE_RECURRING_S + 2.0 + 5 * 1.2 + 0.4, abs=0.05)
 
     def test_pre_impl_prior_is_recent_eight_median(self, tmp_path):
         for i in range(1, 11):

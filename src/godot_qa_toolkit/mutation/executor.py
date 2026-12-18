@@ -318,6 +318,7 @@ def run_mutation_files(
         mutate_all=mutate_all, reuse_coverage=reuse_coverage,
         worker_channel=worker_channel, clock=clock, knob_state=knob_state,
         select_mode=select_mode, run_t0=t0,
+        command_started_monotonic=command_started_monotonic,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
@@ -430,14 +431,35 @@ def _project_single_file(envelope: dict, files: list[str],
         _res = "res://" + _pr(project_root, files[0])
         # §SPEC-027：CLI 相位随同一条收尾样本入校准存储（可选字段）。
         _phase = envelope.get("pre_impl_s")
+        # §SPEC-029 修正页 B：稳态步长与 impl 固定开销直测入样本——
+        # step_s = Σ per-site 执行 / 位点数；impl_overhead_s = wall −
+        # 轮数×步长 − 尾段（worker/pool/slot 固定项，静态模型加回）。
+        _executed = int(summary.get("executed")
+                        or summary.get("mutants") or 0)
+        _jobs_eff = max(int(envelope.get("jobs") or 1), 1)
+        _pm = float((envelope.get("stage_timings") or {})
+                    .get("per_mutant") or 0.0)
+        _step = (round(_pm / _executed, 3)
+                 if _pm > 0 and _executed > 0 else None)
+        _tail = (round(float(wall) - last_done, 3)
+                 if last_done is not None else None)
+        _overh = None
+        if _step is not None:
+            import math as _math
+            _work = max(1, _math.ceil(_executed / _jobs_eff)) * _step
+            _overh = round(max(float(wall) - _work
+                               - (float(_tail) if _tail is not None
+                                  else 0.0), 0.0), 3)
         if last_done is not None:
             _rfl(project_root, _res, {
-                "leg_s": 0.0, "post_run_s": round(float(wall) - last_done, 3),
-                "pre_impl_s": _phase,
+                "leg_s": 0.0, "post_run_s": _tail,
+                "pre_impl_s": _phase, "step_s": _step,
+                "impl_overhead_s": _overh,
                 "channel": "parallel", "at": round(time.time(), 3)})
-        elif _phase is not None:
+        elif _phase is not None or _step is not None:
             _rfl(project_root, _res, {
-                "leg_s": 0.0, "pre_impl_s": _phase,
+                "leg_s": 0.0, "pre_impl_s": _phase, "step_s": _step,
+                "impl_overhead_s": _overh,
                 "channel": "parallel", "at": round(time.time(), 3)})
 
 
@@ -747,7 +769,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             DEFAULT_BASELINE_DIRTY_TRIGGER,
                             kill_bail: bool | None = None,
                             requested_jobs: int | None = None,
-                            run_t0: "float | None" = None) -> dict:
+                            run_t0: "float | None" = None,
+                            command_started_monotonic: "float | None" = None
+                            ) -> dict:
     """并行分片执行与多文件信封组装（P1 差分父层单点注入 + settled 留痕
     + SEE-1416 attention 投影）。"""
     # SEE-1754 §SPEC-024：父层 run 级单调起点——注入每个 chunk ctx，
@@ -780,6 +804,11 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
             # （原为 t_impl_start，少记父层 prepare 偏移 H 0.545–2.10s）。
             _ch.setdefault("progress", {})["run_started_monotonic"] = \
                 run_t0 if run_t0 is not None else t_impl_start
+            # §SPEC-029：动态 ETA 起点提前到命令入口（含已发生的 CLI
+            # 相位），与初始估算统一 command_wall 参照。
+            if command_started_monotonic is not None:
+                _ch["progress"]["command_started_monotonic"] = \
+                    command_started_monotonic
             # 提交 M（修正页 B）：尾段数值与来源由父层经分片 ctx 下发，
             # 分片写进自己 reasons，读侧不额外读校准史。
             _ch["progress"].update(_tail_ctx(project_root, _ch))
@@ -847,6 +876,7 @@ def _run_mutation_files_impl(
     baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
     run_t0: "float | None" = None,
+    command_started_monotonic: "float | None" = None,
 ) -> dict:
     """多文件 / 多 mutant 编排：统一 JSON 契约摘要输出。
 
@@ -890,7 +920,8 @@ def _run_mutation_files_impl(
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail, requested_jobs=requested_jobs_raw,
-        run_t0=run_t0)
+        run_t0=run_t0,
+        command_started_monotonic=command_started_monotonic)
 
 
 def _settled_error(file: str, err) -> dict:

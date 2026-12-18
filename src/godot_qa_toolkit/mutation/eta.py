@@ -44,6 +44,11 @@ DEFAULT_MAP_CREATE_S = 270.0
 DEFAULT_MAP_INCREMENT_S = 45.0
 DEFAULT_IMPORT_S = 60.0
 DEFAULT_FARM_PROVISION_S = 95.0
+# §SPEC-029 修正页 C：经常性 CLI 相位（启动+计划+地图新鲜度检查）的版本化
+# 小先验——Archi §028 实测约 3.4s（static_plan 1.45 + 地图检查 1.35 +
+# 导入探测 0.39 + 解释器 0.19）。一次性准备（重新导入/地图续新）走既有
+# 固定项，不进任何经常性历史中位数。
+CLI_PHASE_RECURRING_S = 3.4
 
 # SEE-1754 §SPEC-026（M 方案）：尾段（末次完成 → wall_s 终点的收尾段）
 # 缺省先验与区间半宽——并行实测 0.17～0.66s（探针 5 条均值 0.36s），取
@@ -218,7 +223,8 @@ def compute_eta(*, executed: "int | None",
     history = load_file_leg(project_root, target_res) if target_res else []
     same_channel = [s for s in history
                     if s.get("channel") == ("serial" if serial else
-                                            "parallel") and s.get("leg_s")]
+                                            "parallel")
+                    and (s.get("leg_s") or s.get("step_s"))]
     if not same_channel:
         eta["status"] = "unavailable"
         eta["reasons"].append(
@@ -236,23 +242,16 @@ def compute_eta(*, executed: "int | None",
         f"per-site leg from this file's own last {channel} run "
         f"({leg_s:.1f}s/leg); machine load varies between windows")
 
-    # ---- CLI 相位（§SPEC-027/D-013）：scope=command_wall 的初始估计必须
-    # 覆盖 CLI 启动+计划相位——pre_impl_s = t0 − command_started（同一单调
-    # 时钟，run 收尾直测，不读最终墙钟反推）；近 ≤8 同口径样本中位数。
-    # 缺相位历史 → unavailable 具名，不给假点估。
-    phase_s = pre_impl_prior(project_root, target_res, channel)
-    if phase_s is None:
-        eta["status"] = "unavailable"
-        eta["reasons"].append(
-            "no CLI pre-impl phase history (pre_impl_s) for this file/"
-            f"{channel} face — command_wall scope cannot be estimated "
-            "honestly without it (SEE-1754 §SPEC-027); run once to "
-            "calibrate, or read the range-only envelope")
-        return eta
+    # ---- CLI 相位（§SPEC-027/029，修正页 C）：scope=command_wall 的初始
+    # 估计必须覆盖 CLI 启动+计划相位。经常性开销用版本化小先验（§SPEC-029
+    # 预登记实测约 3.4s），一次性准备（重新导入/地图续新）走下方既有固定
+    # 项——不得混入经常性历史中位数。
+    phase_s = CLI_PHASE_RECURRING_S
     eta["dominant_factors"].append({
         "factor": "cli_phase",
-        "detail": f"CLI startup+plan phase (measured prior "
-                  f"{phase_s:.2f}s, recent ≤8 median)",
+        "detail": f"CLI startup+plan phase (versioned recurring prior "
+                  f"{phase_s:.2f}s; one-shot prepare (import/map renewal) "
+                  "is a separate fixed term)",
         "added_s": round(phase_s, 2)})
 
     # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm / 基线可静态判定）----
@@ -300,7 +299,38 @@ def compute_eta(*, executed: "int | None",
 
     # ---- 工作量项（执行位数 = post-diff/budget 的 executed_estimate；
     # 并行公式使用 effective_jobs，非 dry-run 对外占位的 jobs=1）--------
-    if channel == "serial":
+    # §SPEC-029 修正页 B：静态 impl 段与动态模型同构——worker 启动/进程池
+    # /分片固定项（impl_overhead_s）+ 轮数 × 稳态步长（step_s）+ 尾段；
+    # 样本取近 ≤8 中位数而非最后一条；不同分片大小的腿不再混用（step_s =
+    # Σ per-site 执行 / 位点数，天然按位点归一）。
+    new_model = [e for e in same_channel
+                 if e.get("step_s") is not None]
+    tail_s: float = 0.0
+    if channel == "parallel":
+        tail_s, _lo, _hi, _src = tail_prior(project_root, target_res,
+                                            channel)
+    rounds = _rounds(executed, jobs_effective)
+    if new_model:
+        def _med(vals):
+            srt = sorted(vals)
+            return srt[len(srt) // 2]
+        step_med = _med([float(e["step_s"]) for e in new_model][-8:])
+        overh_vals = [float(e["impl_overhead_s"]) for e in new_model
+                      if e.get("impl_overhead_s") is not None][-8:]
+        overh_med = _med(overh_vals) if overh_vals else 0.0
+        work_s = rounds * step_med
+        fixed_s += overh_med
+        eta["dominant_factors"].append({
+            "factor": "impl_rounds_x_step",
+            "detail": f"ceil({executed}/{jobs_effective})={rounds} "
+                      f"round(s) x {step_med:.2f}s steady step + impl "
+                      f"overhead {overh_med:.2f}s (worker/pool/slot "
+                      f"boot, recent ≤8 median)"
+                      + (f" + tail {tail_s:.2f}s" if tail_s else ""),
+            "added_s": round(work_s + overh_med + tail_s, 2)})
+        if tail_s:
+            fixed_s += tail_s
+    elif channel == "serial":
         work_s = executed * leg_s
         eta["dominant_factors"].append({
             "factor": "serial_vs_parallel",
@@ -309,7 +339,6 @@ def compute_eta(*, executed: "int | None",
                       "3-8x slower than parallel",
             "added_s": work_s})
     else:
-        rounds = _rounds(executed, jobs_effective)
         work_s = rounds * leg_s
         eta["dominant_factors"].append({
             "factor": "sites_x_per_site",

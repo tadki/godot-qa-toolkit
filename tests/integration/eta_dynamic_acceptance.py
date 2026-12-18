@@ -152,6 +152,16 @@ def prepare_set(workroot: Path, set_name: str, godot: str,
     return proj
 
 
+def dry_run_command(target_abs: str, proj: str, jobs: int, budget: int,
+                    extra: "list[str] | None" = None) -> "list[str]":
+    """§SPEC-029 修正页 A：验收 dry-run 与正式 run 完全相同的 --budget/
+    位点集（budget 同口径，工作量错配不再抵消误差）。"""
+    return [sys.executable, "-m", "godot_qa_toolkit.cli", "mutation",
+            str(target_abs), "--project-root", str(proj), "--dry-run",
+            "--select", "full", "--jobs", str(jobs),
+            "--budget", str(budget)] + list(extra or [])
+
+
 def run_once(*, name: str, set_name: str, channel: str, jobs: int,
              budget: int, proj: Path, workroot: Path, godot: str,
              env: dict, first_run: bool) -> dict:
@@ -173,12 +183,12 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
 
     extra = ["--auto-prepare"] if first_run else []
     # ① dry-run：初始已知通道估值（静态先验 / 已校准 project_history）
+    # §SPEC-029 修正页 A：dry-run 带与正式 run 完全相同的 --budget/位点集
+    # （旧口径按全量位点估、正式 run 预算截断，工作量错配抵消误差）。
     t0 = time.monotonic()
     target_abs = str(proj / "src" / "target.gd")
     dry = subprocess.run(
-        [sys.executable, "-m", "godot_qa_toolkit.cli", "mutation",
-         target_abs, "--project-root", str(proj), "--dry-run",
-         "--select", "full", "--jobs", str(jobs)] + extra,
+        dry_run_command(target_abs, str(proj), jobs, budget, extra),
         capture_output=True, text=True, env=env, timeout=1800)
     initial = None
     dry_eta_meta = {}
@@ -210,8 +220,22 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
         + (["--auto-prepare"] if first_run else []),
         stdout=stdout_fh, stderr=subprocess.DEVNULL, text=True,
         env=env)
+    # §SPEC-029 修正页 A：外部墙钟 = 进程启动 → 真实退出，不经 1s 轮询
+    # 量化（pidfd 精确等退出；无 pidfd 内核时退回轮询并如实量化）。
+    _pfd = None
+    try:
+        import select as _select
+        _pfd = os.pidfd_open(proc.pid)
+        _poll = _select.poll()
+        _poll.register(_pfd, _select.POLLIN)
+    except (AttributeError, OSError):
+        _poll = None
     while proc.poll() is None:
-        time.sleep(1.0)
+        if _poll is not None:
+            if _poll.poll(1000):
+                break  # pidfd 可读 = 进程此刻已退出，墙钟精确
+        else:
+            time.sleep(1.0)
         seen = set()
         for shard in _glob.glob(str(progress_dir / "*" / "*.json")):
             if shard in seen:
@@ -237,10 +261,35 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
                 samples.append({"observed_wall_s": round(
                     time.monotonic() - t0, 3),
                     "observed_wall_ts": time.time(), "eta": eta})
-    stdout_fh.close()
+    # 真实退出时刻（pidfd 分支已精确；轮询分支在此处补测）+ 末次采样
+    exit_monotonic = time.monotonic()
     proc.wait()
+    exit_monotonic = time.monotonic() if _poll is None else exit_monotonic
+    stdout_fh.close()
+    seen = set()
+    for shard in _glob.glob(str(progress_dir / "*" / "*.json")):
+        try:
+            if os.path.getmtime(shard) < start_wall - 2.0 or shard in seen:
+                continue
+        except OSError:
+            continue
+        seen.add(shard)
+        try:
+            doc = json.loads(Path(shard).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        eta = doc.get("eta")
+        if eta:
+            eta = dict(eta)
+            eta["worker"] = doc.get("worker")
+            eta["done"] = doc.get("done")
+            eta["updated_at_ts"] = doc.get("updated_at_ts")
+            samples.append({"observed_wall_s": round(
+                exit_monotonic - t0, 3),
+                "observed_wall_ts": time.time(), "eta": eta})
     out = Path(stdout_path).read_text(encoding="utf-8")
-    wall_external = time.monotonic() - t0
+    # §SPEC-029：command_wall = 进程启动到真实退出（不量化）
+    wall_external = exit_monotonic - t0
     # ③ §SPEC-023：窗口间冷却——等自然负载落回 light 档以下（≤90s），
     # 不让连续 run 自增负载；等不到按实测记录（如实）。
     cooldown_s = 0.0
@@ -349,11 +398,12 @@ def _initial_error(record: dict) -> "float | None":
 
 
 def _checkpoint_errors(record: dict) -> "dict[str, float | None]":
-    """§SPEC-023②：checkpoint 误差 = 产品内单调 elapsed_s 首跨快照的
-    total_estimate_s vs eta_actual.wall_s（同一单调起点的高精度墙钟）——
-    不受外部 1s 采样粒度影响。"""
-    wall = ((record.get("eta_actual") or {}).get("wall_s")
-            or record.get("wall_external_s"))
+    """§SPEC-029：初始与动态 checkpoint 统一 command_wall 参照——
+    total_estimate_s（已含 CLI 相位，起点=命令入口）vs 真实退出外部墙钟
+    （pidfd 精确，不量化）。eta_actual.wall_s 仍为 impl 段语义（公共键
+    不改），只不再是 checkpoint 评分分母。"""
+    wall = (record.get("wall_external_s")
+            or (record.get("eta_actual") or {}).get("wall_s"))
     out: "dict[str, float | None]" = {}
     cps = record.get("checkpoints_internal") or {}
     for key in ("n12", "p50", "p75"):

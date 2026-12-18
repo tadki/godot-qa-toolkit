@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from tests.integration.eta_dynamic_acceptance import run_level_timeline, \
-    score_evidence
+from tests.integration.eta_dynamic_acceptance import dry_run_command, \
+    run_level_timeline, score_evidence, _checkpoint_errors
 
 
 def _internal_checkpoints(total_estimate: "dict[str, float]") -> dict:
@@ -158,3 +158,37 @@ class TestRunLevelTimeline:
         assert tl[2]["total_estimate_s"] == pytest.approx(
             45.0 + 2.0 + 0.4, abs=0.3)
         assert tl[2]["total_estimate_s"] > 45.0
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-029 修正页 A：同工作量 dry-run + 真实退出外部墙钟 + 统一参照
+# ---------------------------------------------------------------------------
+
+class TestSpec029CommandWall:
+    def test_budget_parity_dry_run_uses_formal_budget(self):
+        """验收 dry-run 与正式 run 完全相同的 --budget/位点集——不再按
+        全量位点估、正式 run 预算截断（工作量错配抵消被拆除）。"""
+        cmd = dry_run_command("/p/src/target.gd", "/p", jobs=4, budget=17)
+        assert "--budget" in cmd
+        assert cmd[cmd.index("--budget") + 1] == "17"
+        assert "--dry-run" in cmd
+        # 与正式 run 命令同形的其余参数
+        assert cmd[cmd.index("--jobs") + 1] == "4"
+        assert cmd[cmd.index("--select") + 1] == "full"
+
+    def test_command_wall_reference_for_checkpoints(self):
+        """初始与动态 checkpoint 统一 command_wall 参照：checkpoint 误差
+        分母取真实退出外部墙钟，不再用 impl 段 eta_actual.wall_s。"""
+        rec = {"wall_external_s": 13.012,
+               "eta_actual": {"wall_s": 9.226},
+               "checkpoints_internal": {
+                   "n12": {"total_estimate_s": 12.7},
+                   "p50": {"total_estimate_s": 12.8},
+                   "p75": {"total_estimate_s": 12.9}}
+               }
+        cps = _checkpoint_errors(rec)
+        for key, est in (("n12", 12.7), ("p50", 12.8), ("p75", 12.9)):
+            expect = abs(est - 13.012) / 13.012
+            assert cps[key] == pytest.approx(expect, abs=1e-6)
+            # 若错用 impl 段分母，误差会 >10%（如 n12: 3.5/9.226=38%）
+            assert cps[key] <= 0.10

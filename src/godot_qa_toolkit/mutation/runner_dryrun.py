@@ -196,8 +196,10 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
         tests_glob, selection_meta = _resolve_auto_glob(
             tests_glob, str(path), project_root, selection_meta,
             select_mode=select_mode, allow_renew=False)
-    global _FACE_SCRIPT_BY_BASENAME
-    _FACE_SCRIPT_BY_BASENAME = {
+    # 活绑定写回 runner 命名空间：def 与全部读侧（含 reporting 的
+    # getattr(runner, ...)）都在 runner 模块全局上，单写者单源。
+    from . import runner as _rm
+    _rm._FACE_SCRIPT_BY_BASENAME = {
         Path(t).name: t for t in (selection_meta.get("tests") or [])}
     original_src = path.read_text(encoding="utf-8")
     kind = binary_kind or detect_binary_kind()

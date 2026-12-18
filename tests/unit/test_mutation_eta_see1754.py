@@ -451,7 +451,8 @@ class TestCliPhasePreImpl:
             "results": [{"summary": {"eta_dynamic": {
                 "checkpoints": {}, "final": {"jobs": 4}, "worker": "w0",
                 "history": history}, "executed": 17}}],
-            "stage_timings": {"per_mutant": 20.4}, "jobs": 4,
+            "stage_timings": {"per_mutant": 20.4, "baseline": 1.0},
+            "jobs": 4,
             "disk_delta_bytes": 0,
             "stage_reconciliation": {"wall_s": 9.37},
             "pre_impl_s": 3.44,
@@ -462,12 +463,78 @@ class TestCliPhasePreImpl:
                  if e.get("post_run_s") is not None]
         # 3.44 + 9.37 − 10.79 = 2.02（正尾段，非 wall−last_done=−1.42）
         assert tails[-1] == pytest.approx(2.02, abs=0.01)
+        # §SPEC-032 M4：overhead 扣一次性固定项 baseline——work 6.0 +
+        # baseline 1.0 + tail 2.02 = 9.02 → overhead 0.35（双计消除）
+        overs = [float(e["impl_overhead_s"]) for e in entries
+                 if e.get("impl_overhead_s") is not None]
+        assert overs[-1] == pytest.approx(0.35, abs=0.02)
         # tail_prior 对历史里的负样本免疫（只取正尾段）
         eta.record_file_leg(str(root), res,
                             {"leg_s": 0.0, "post_run_s": -2.844,
                              "channel": "parallel", "at": 2.0})
         _t, _lo, _hi, _src = tail_prior(str(root), res, "parallel")
         assert _t > 0
+
+    def test_tail_prior_recent_window_by_time_order(self, tmp_path):
+        """§SPEC-032 M2：「近 ≤8 条」按存储旧→新时间序截断——早期的大值
+        不进窗口（旧实现按耗时排序取最长 8 条，中位被拖到 5.0）。"""
+        from godot_qa_toolkit.mutation.eta import record_file_leg, tail_prior
+        for i in range(7):
+            record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 1.0, "post_run_s": 5.0,
+                             "channel": "parallel", "at": float(i)})
+        for i in range(8):
+            record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 1.0, "post_run_s": 0.2,
+                             "channel": "parallel", "at": 10.0 + i})
+        s, _lo, _hi, _src = tail_prior(str(tmp_path), "res://x.gd",
+                                       "parallel")
+        assert s == pytest.approx(0.2)
+
+    def test_corrupt_numeric_samples_skipped_named(self, tmp_path):
+        """§SPEC-032 M3：损坏数值字段的样本整条跳过——compute_eta 不抛
+        异常；仅剩坏样本时具名 unavailable。"""
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 1, "executed": 6,
+                             "wall_s": 14.0, "channel": "serial",
+                             "step_s": 2.0, "impl_overhead_s": 1.0,
+                             "at": 1.0})
+        # 注入损坏条目（绕过 record 的字段面）
+        store = tmp_path / ".qa-cache" / "gqt-mutation-file-timing.json"
+        doc = json.loads(store.read_text(encoding="utf-8"))
+        doc["res://x.gd"].append({"leg_s": "oops", "step_s": {},
+                                  "channel": "serial", "at": 2.0})
+        store.write_text(json.dumps(doc), encoding="utf-8")
+        e = eta.compute_eta(executed=6, jobs_effective=1,
+                            project_root=str(tmp_path),
+                            target_res="res://x.gd")
+        assert e["status"] == "estimated"  # 好样本仍在，正常估计
+        # 只剩坏样本 → 具名 unavailable，不抛异常
+        store2 = tmp_path / ".qa-cache" / "gqt-mutation-file-timing-bad"
+        doc2 = {"res://x.gd": [{"leg_s": "oops", "channel": "serial",
+                                "at": 3.0}]}
+        (tmp_path / ".qa-cache" / "gqt-mutation-file-timing.json").write_text(
+            json.dumps(doc2), encoding="utf-8")
+        e2 = eta.compute_eta(executed=6, jobs_effective=1,
+                             project_root=str(tmp_path),
+                             target_res="res://x.gd")
+        assert e2["status"] == "unavailable"
+        assert e2["reasons"], "缺史 unavailable 必须具名"
+
+    def test_run_level_rebuild_skipped_for_marked_candidates(self, tmp_path):
+        """§SPEC-032 M5：候选 checkpoints 已带 run 级条纹 → 不再同批候选
+        重复全量重建；投影前条纹剥离（不进公共报告面）。"""
+        from godot_qa_toolkit.mutation import executor
+        from godot_qa_toolkit.mutation.eta_online import \
+            strip_run_level_markers
+        marked = {"n12": {"_run_level": True, "model": "gqt-online-eta/1",
+                          "total_estimate_s": 42.0}}
+        picked = [{"checkpoints": marked, "final": {"jobs": 4},
+                   "history": [{"elapsed_s": 1.0, "completed": 1,
+                                "total": 1, "worker": "w0"}]}]
+        dyn = executor._merge_eta_dynamic(picked, "/p", "res://x.gd")
+        assert dyn["checkpoints"] == strip_run_level_markers(marked)
+        assert "_run_level" not in dyn["checkpoints"]["n12"]
 
     def test_worker_sample_overhead_uses_serial_queue(self, tmp_path,
                                                       monkeypatch):

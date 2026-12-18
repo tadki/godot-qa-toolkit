@@ -103,3 +103,20 @@ def test_summary_disclosure_shape_via_helper():
     disc = load_time_disclosure([decl, decl2])
     assert disc == {"count": 2, "sites": {"d1": 20, "d2": 33}}
     assert load_time_disclosure([]) is None
+
+
+def test_all_load_time_zero_execution_not_no_sites(tmp_path):
+    """§SPEC-030 H2：全 load_time（零执行零复用零 uncovered）不得落
+    no_sites——summary 保留 load_time count/sites/site_decisions、note
+    具名、零 GUT，不冒充「无位点」。"""
+    from godot_qa_toolkit.mutation import runner as mrunner
+    disc = {"count": 2, "sites": {"d1": 20, "d2": 33},
+            "site_decisions": {"d1": "load_time", "d2": "load_time"}}
+    r = mrunner._execute_planned(
+        "x.gd", str(tmp_path), "src", "src", [], [], [], [], [], [],
+        {"load_time": disc}, 10, None, None, 60, None, None, 2.0, "h",
+        None, True, 2)
+    s = r["summary"]
+    assert s["load_time"] == disc
+    assert "load-time" in s["note"] and "zero GUT" in s["note"]
+    assert s["note"] != "no mutation sites"

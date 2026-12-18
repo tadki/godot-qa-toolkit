@@ -346,3 +346,22 @@ class TestT0Alignment:
         src = inspect.getsource(executor._impl_parallel_envelope)
         assert "command_started_monotonic" in src
         assert executor is not None
+
+    def test_eta_total_excludes_invalid_precheck_sites(self, tmp_path):
+        """§SPEC-032 M1：分片在线 ETA 分母扣除 invalid 预检位点——完成
+        全部有效位点后 remaining 归零，不留幻影尾巴。"""
+        from godot_qa_toolkit.mutation.progress import make_reporter
+        rep = make_reporter(str(tmp_path), str(tmp_path / "x.gd"),
+                            progress={"channel": "parallel", "jobs": 4,
+                                      "slice_total": 20,
+                                      "worker": "w0"},
+                            invalid_count=5, jobs=4)
+        assert rep is not None
+        m = type("M", (), {"line": 3, "stable_id": "x#f#1"})()
+        for _ in range(15):
+            rep.record(m, {"verdict": "killed"}, 0.5)
+        eta = rep.payload()["eta"]
+        assert eta["total"] == 15
+        assert eta["completed"] == 15
+        # 工作段剩余归零；remaining 仅剩尾段先验 0.40（无幻影 invalid）
+        assert eta["remaining_s"] == pytest.approx(0.4, abs=0.05)

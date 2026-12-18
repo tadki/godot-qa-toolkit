@@ -66,13 +66,14 @@ def _guard_baseline(root: str, project_root: str) -> tuple[bool, str]:
 def _impl_prep(files, project_root, binary_kind, clock, knob_state) -> tuple:
     """入口归一：§SPEC-610 相对目标锚定 + 身份包 + 时钟/旋钮态（调用方
     传入优先，缺省兜底）。"""
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
     files = anchor_targets_to_project_root(_group_by_file(files),
                                            project_root)
-    kind = binary_kind or _detect_binary_kind()
+    kind = binary_kind or executor._detect_binary_kind()
     # SEE-1623 H2：编排层占位身份不声称权威 scheme——缺省 cold 值在
     # dry-run 直通权威比对门（worker 默认启用下假性 route_drift，只读
     # 预览被拦）。None = 未解析；planning/core 首次解析即权威。
-    identity = identity_pack(project_root, kind, exec_scheme=None)
+    identity = executor.identity_pack(project_root, kind, exec_scheme=None)
     clock = clock or StageClock()
     knob_state = knob_state if knob_state is not None else {}
     return files, kind, identity, clock, knob_state
@@ -184,6 +185,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     run_id（SEE-1525）是本 run 的进度面标识，随 chunk 穿透到各 worker（同一
     run 的 per-worker 分片聚合在同一个目录下）。
     """
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
     # A19（SEE-1594 S5）：baseline 共享判定必须使用实际生效的 select_mode
     # （缺省 full 会把自动选面 glob 判成 None → 多文件 baseline 不共享 →
     # chunk 退串行）。
@@ -233,7 +235,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
         print("mutation: verdict baseline via legacy cold start "
               "(GQT_MUTATION_BASELINE_SOURCE=cold, disclosed)",
               file=sys.stderr)
-        baselines, baseline_failures = _precompute_baselines(
+        baselines, baseline_failures = executor._precompute_baselines(
             files, project_root, timeout_s, tests_glob, clock=clock,
             knob_state=knob_state, select_mode=select_mode)
     run_id = new_run_id()
@@ -241,7 +243,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     settled: list[dict] = []
     v2ctx: dict = {}
     for f in files:
-        file_chunks, file_ctx, file_settled = _plan_file_chunks(
+        file_chunks, file_ctx, file_settled = executor._plan_file_chunks(
             f, project_root, budget, timeout_s, tests_glob, jobs,
             binary_kind, mutation_warning, timeout_factor, mutate_all,
             reuse_coverage, baselines, baseline_failures, run_id,
@@ -275,11 +277,12 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
 def _gate_collect_total(files: list[str], budget: int) -> int:
     """门内位点收集：目标缺失与串行路径同款 FileNotFoundError；收集异常
     交给 _build_chunks 定终态（返回 -1，error 契约）。"""
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
     if not Path(files[0]).is_file():
         raise FileNotFoundError(f"mutation target not found: {files[0]}")
     try:
         src = open(files[0], encoding="utf-8").read()
-        return min(len(_collect_mutations(src, files[0])), budget)
+        return min(len(executor._collect_mutations(src, files[0])), budget)
     except Exception:
         return -1
 
@@ -328,8 +331,9 @@ def _single_file_serial_gate(files: list[str], project_root: str, *,
     或串行分派），None = 并行路径继续；tests_glob 与 §SPEC-613 选测 meta
     原样回传（派生 glob 回填后由并行路径 _build_chunks 同源消费）。
     """
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
     from .executor import _gate_serial_dispatch, _gate_zero_ref
-    total = _gate_collect_total(files, budget)
+    total = executor._gate_collect_total(files, budget)
     tests_glob, selection_meta, terminal = _gate_zero_ref(
         files, project_root, tests_glob, dry_run, total, select_mode)
     if terminal is not None:
@@ -367,10 +371,11 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
     预跑）之前——变异点太少时走并发路径反而比纯串行慢。判定对缺省与
     显式 jobs 一体生效（§SPEC-002：总数 ≤ jobs 即退）；--jobs 1 在快路径
     已拦截。返回 (ret, tests_glob, selection_meta)。"""
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
     selection_meta: dict = {}
     if len(files) == 1:
         with clock.stage("planning"):
-            ret, tests_glob, selection_meta = _single_file_serial_gate(
+            ret, tests_glob, selection_meta = executor._single_file_serial_gate(
                 files, project_root, budget=budget, timeout_s=timeout_s,
                 tests_glob=tests_glob, jobs=jobs, dry_run=dry_run,
                 binary_kind=binary_kind,
@@ -501,6 +506,7 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
     selection_mode / 并发上限披露按组数修正。SEE-1717 §SPEC-012：ctx 携带
     用户显式 requested_jobs（钳制前）与生效值/cap 时，cap 钳制具名披露
     （requested_jobs + jobs_limit_reason=jobs_cap），不再静默。"""
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
     from .testscan import (concurrency_disclosure, resolve_selection_mode,
                            selection_disclosure)
     s.update(selection_disclosure(ctx["test_selection"]))
@@ -532,7 +538,7 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
         if ctx.get("total_sites") is not None:
             s["total_sites"] = ctx["total_sites"]
         s.setdefault("executed",
-                     len(_valid_mutants(ctx["src"], ctx["executed"])))
+                     len(executor._valid_mutants(ctx["src"], ctx["executed"])))
     # SEE-1717 §SPEC-022：类型感知过滤计数（未过滤零键增量）。
     if ctx.get("operator_filter"):
         s["operator_type_filter"] = ctx["operator_filter"]
@@ -566,12 +572,13 @@ def _inject_diff_disclosure(s: dict, ctx: dict) -> None:
     同一键集（--mutate-all 全量面也可见：executed == retry_total、
     diff_skipped 空）。SEE-1717 §SPEC-014：复用被评估时 resumed 与
     killed_by_certificates 恒在场（零复用 = 空列/0，不缺席）。"""
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
     plan = ctx["plan"]
     if plan.diff_active or plan.mutate_all:
         s["diff_skipped"] = sorted(plan.reused)
         s["retry_total"] = len(plan.executed)
         s.setdefault("executed",
-                     len(_valid_mutants(ctx["src"], ctx["executed"])))
+                     len(executor._valid_mutants(ctx["src"], ctx["executed"])))
         s["untouched_ranges"] = untouched_ranges(ctx["untouched"])
         # §SPEC-014：_inject_reused 只在 reused 非空时落键——零复用形态
         # 由这里补 0/空列，保证「被评估即恒在场」。

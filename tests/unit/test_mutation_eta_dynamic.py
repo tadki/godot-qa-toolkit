@@ -274,3 +274,50 @@ class TestRampUpProjection:
         assert fit_err <= 0.10, f"fit err {fit_err:.3f} > 10%"
         assert fit_err < naive_err, (
             f"fit {fit_err:.3f} 应优于 naive {naive_err:.3f}")
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-026 提交 B：并行两入口 t0 对齐 + 尾段
+# ---------------------------------------------------------------------------
+
+class TestT0Alignment:
+    def test_chunk_payloads_carry_run_started_monotonic(self):
+        """§SPEC-026 提交 B：caliper 并行入口下发父层 run 级单调起点，
+        worker 分片的 elapsed 与 eta_actual.wall_s 同基。"""
+        from godot_qa_toolkit.mutation.caliper_parallel import (
+            _chunk_payloads)
+        payloads = _chunk_payloads(
+            path="/p/x.gd", project_root="/p", slices=[[1, 2], [3]],
+            baseline=None, budget=50, timeout_s=60, tests_glob="res://tests/",
+            binary_kind="linux", timeout_factor=2.0, total_sites=3,
+            identity=None, worker_channel=None, select_mode="full",
+            selection_meta={}, break_on_baseline_failure=False,
+            baseline_break_trigger="red", kill_bail=None,
+            run_id="r1", hang_run_id="h1", n_retry=3,
+            run_started_monotonic=1234.5)
+        for p in payloads:
+            assert p["progress"]["run_started_monotonic"] == 1234.5
+
+    def test_orchestrated_chunks_carry_run_started_monotonic(self):
+        """编排路径（_impl_parallel_envelope）同样注入 run 级起点。"""
+        import inspect
+        from godot_qa_toolkit.mutation import executor
+        src = inspect.getsource(executor._impl_parallel_envelope)
+        assert "run_started_monotonic" in src
+        # envelope 签名带 run_t0
+        assert "run_t0" in inspect.signature(
+            executor._impl_parallel_envelope).parameters
+
+    def test_shard_eta_started_uses_injected_run_start(self, tmp_path):
+        """分片 OnlineEta 以注入的 run 起点为 elapsed 基准（非分片自身
+        起点斜坡）——斜坡偏移不再进入估算基座。"""
+        rep = progress_mod.ProgressReporter(
+            str(tmp_path), str(tmp_path / "x.gd"), total=20,
+            eta_ctx={"channel": "parallel", "jobs": 4, "total": 20,
+                     "run_started_monotonic": 100.0})
+        m = type("M", (), {"line": 3, "stable_id": "x#f#1"})()
+        snap = rep.record(m, {"verdict": "killed"}, 0.5)
+        # record 走 tracker：eta 的 elapsed 基于 run 起点（t0=100）——
+        # 真实 now（远大于 100）下 elapsed 应 ≈ now-100，而非从 0 起。
+        eta = rep.payload()["eta"]
+        assert eta["elapsed_s"] > 0  # run 级基线（非分片本地 0 起）

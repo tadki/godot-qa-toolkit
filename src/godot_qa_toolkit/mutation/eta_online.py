@@ -31,10 +31,21 @@ class OnlineEta:
     def __init__(self, *, total: int, jobs: int, channel: str,
                  started_monotonic: "float | None" = None,
                  prior_total_estimate_s: "float | None" = None,
+                 tail_s: "float | None" = None,
+                 tail_lo: "float | None" = None,
+                 tail_hi: "float | None" = None,
+                 tail_source: "str | None" = None,
                  now: "float | None" = None):
         self.total = max(int(total), 0)
         self.jobs = max(int(jobs or 1), 1)
         self.channel = channel
+        # §SPEC-026 提交 B：尾段（末次完成 → wall_s 终点的收尾段）只在
+        # 并行通道入账（§SPEC-023/D3：串行估计器本轮不动）。
+        self.tail_s = (float(tail_s) if channel == "parallel"
+                       and tail_s is not None and float(tail_s) > 0 else None)
+        self.tail_lo = float(tail_lo) if tail_lo is not None else None
+        self.tail_hi = float(tail_hi) if tail_hi is not None else None
+        self.tail_source = tail_source
         self.t0 = started_monotonic if started_monotonic is not None \
             else (now if now is not None else time.monotonic())
         self.prior_total_estimate_s = prior_total_estimate_s
@@ -122,11 +133,19 @@ class OnlineEta:
                     f"initial prior {self.prior_total_estimate_s:.1f}s as "
                     "reference only (dry-run static eta)")
             return eta
+        tail_s = self.tail_s or 0.0
+        tail_lo = self.tail_lo if self.tail_lo is not None else tail_s
+        tail_hi = self.tail_hi if self.tail_hi is not None else tail_s
+        if tail_s:
+            eta["reasons"].append(
+                f"tail={tail_s}s source={self.tail_source}")
         eta["status"] = "estimated"
         if remaining <= 0:
-            eta["remaining_s"] = 0.0
-            eta["total_estimate_s"] = round(elapsed, 3)
-            eta["range_s"] = [round(elapsed, 3), round(elapsed, 3)]
+            done_s = round(elapsed + tail_s, 3)
+            eta["remaining_s"] = round(tail_s, 3)
+            eta["total_estimate_s"] = done_s
+            eta["range_s"] = [round(elapsed + tail_lo, 3),
+                              round(elapsed + tail_hi, 3)]
             return eta
         if rate_hi is None:
             eta["status"] = "learning"
@@ -138,13 +157,14 @@ class OnlineEta:
                     f"initial prior {self.prior_total_estimate_s:.1f}s as "
                     "reference only")
             return eta
-        # 剩余时间 = 剩余位点 / 吞吐；区间由窗口内吞吐波动给出。
-        remaining_s = remaining / ((rate_lo + rate_hi) / 2.0)
+        # 剩余工作时间 = 剩余位点 / 吞吐；区间由窗口吞吐波动 + 尾段区间。
+        work_s = remaining / ((rate_lo + rate_hi) / 2.0)
+        remaining_s = work_s + tail_s
         eta["remaining_s"] = round(remaining_s, 3)
         eta["total_estimate_s"] = round(elapsed + remaining_s, 3)
         eta["range_s"] = [
-            round(elapsed + remaining / rate_hi, 3),
-            round(elapsed + remaining / max(rate_lo, 1e-9), 3)]
+            round(elapsed + remaining / rate_hi + tail_lo, 3),
+            round(elapsed + remaining / max(rate_lo, 1e-9) + tail_hi, 3)]
         return eta
 
     def _window_rate_bounds(self) -> "tuple[float | None, float | None]":

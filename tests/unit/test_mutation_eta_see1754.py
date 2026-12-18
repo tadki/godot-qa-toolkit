@@ -439,3 +439,75 @@ class TestHoldoutAccuracy:
             encoding="utf-8")
         # 机器完整性断言（诊断可复现性），不把精度结论当通过门：
         assert len(report) == len(holds), "逐样本行必须完整"
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-026 提交 B：尾段（tail）先验与入账
+# ---------------------------------------------------------------------------
+
+class TestTailPriorAndAccounting:
+    def test_tail_prior_default_when_no_history(self, tmp_path):
+        from godot_qa_toolkit.mutation.eta import tail_prior
+        s, lo, hi, source = tail_prior(str(tmp_path), "res://x.gd",
+                                       "parallel")
+        assert source == "default_priors"
+        assert s == pytest.approx(0.40)
+        assert lo == pytest.approx(0.15) and hi == pytest.approx(0.65)
+
+    def test_tail_prior_median_from_same_channel_history(self, tmp_path):
+        from godot_qa_toolkit.mutation.eta import record_file_leg, tail_prior
+        for post in (0.2, 0.6, 0.4):
+            record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 1.0, "post_run_s": post,
+                             "channel": "parallel", "at": 1.0})
+        s, lo, hi, source = tail_prior(str(tmp_path), "res://x.gd",
+                                       "parallel")
+        assert source == "project_history"
+        assert s == pytest.approx(0.4)          # 中位数
+        assert lo == pytest.approx(0.2) and hi == pytest.approx(0.6)
+
+    def test_tail_prior_channel_filtered(self, tmp_path):
+        from godot_qa_toolkit.mutation.eta import record_file_leg, tail_prior
+        record_file_leg(str(tmp_path), "res://x.gd",
+                        {"leg_s": 1.0, "post_run_s": 5.0,
+                         "channel": "serial", "at": 1.0})
+        s, lo, hi, source = tail_prior(str(tmp_path), "res://x.gd",
+                                       "parallel")
+        assert source == "default_priors"  # 串行样本不进并行尾段先验
+
+    def test_parallel_estimates_account_tail(self, tmp_path):
+        """并行估算：剩余工作时间 + 尾段（对照 §SPEC-023 的无尾段形态）。
+        串行估算器不入尾段（§SPEC-026/D3 本轮不动）。"""
+        from godot_qa_toolkit.mutation.eta_online import OnlineEta
+        eta = OnlineEta(total=20, jobs=4, channel="parallel",
+                        started_monotonic=0.0, tail_s=0.4,
+                        tail_lo=0.15, tail_hi=0.65,
+                        tail_source="default_priors")
+        for i in range(1, 13):
+            snap = eta.record(now=i * 2.0)
+        # 工作段 8×2.0 + 尾段 0.4 + elapsed 24 → total
+        assert snap["remaining_s"] == pytest.approx(8 * 2.0 + 0.4)
+        assert snap["total_estimate_s"] == pytest.approx(24.0 + 8 * 2.0 + 0.4)
+        assert any("tail=0.4s source=default_priors" in r
+                   for r in snap["reasons"]), snap["reasons"]
+
+    def test_serial_estimator_ignores_tail(self):
+        from godot_qa_toolkit.mutation.eta_online import OnlineEta
+        eta = OnlineEta(total=20, jobs=1, channel="serial",
+                        started_monotonic=0.0, tail_s=0.4,
+                        tail_lo=0.15, tail_hi=0.65)
+        for i in range(1, 13):
+            snap = eta.record(now=i * 2.0)
+        assert snap["remaining_s"] == pytest.approx(8 * 2.0)
+        assert not any("tail=" in r for r in snap["reasons"])
+
+    def test_tail_range_widens_range(self):
+        from godot_qa_toolkit.mutation.eta_online import OnlineEta
+        eta = OnlineEta(total=20, jobs=4, channel="parallel",
+                        started_monotonic=0.0, tail_s=0.4,
+                        tail_lo=0.15, tail_hi=0.65)
+        for i in range(1, 13):
+            eta.record(now=i * 2.0)
+        lo, hi = eta.snapshot(now=24.0)["range_s"]
+        assert hi - lo >= 0.5  # 区间含尾段宽度（work 波动 + 尾段区间）
+        assert hi > lo

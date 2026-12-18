@@ -116,6 +116,7 @@ class ProgressReporter:
                  total: int | None = None, run_id: str | None = None,
                  worker: str | None = None, resolved_before: int = 0,
                  eta_ctx: "dict | None" = None):
+
         from ..timing import project_relative
 
         self.project_root = str(Path(project_root).resolve())
@@ -274,6 +275,12 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
     channel = "serial" if not worker_label or worker_label in ("main",
                                                                "serial") \
         else "parallel"
+    tail = None
+    if channel == "parallel":
+        from .eta import tail_prior
+        _res = "res://" + str(Path(project_root).resolve().joinpath(
+            str(file_path)).relative_to(Path(project_root).resolve()))
+        tail = tail_prior(project_root, _res, channel)
     eta_ctx = {
         "channel": channel,
         "jobs": int(ctx.get("jobs") or jobs or 1),
@@ -282,6 +289,10 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
         # 墙钟同基（§SPEC-024 消除 prepare 偏移）。
         "started_monotonic": (ctx.get("run_started_monotonic")
                               or started_monotonic),
+        "tail_s": tail[0] if tail else None,
+        "tail_lo": tail[1] if tail else None,
+        "tail_hi": tail[2] if tail else None,
+        "tail_source": tail[3] if tail else None,
         # 分片在线 ETA 的分母 = 本分片位面（slice_total 在场时）——run 级
         # 视图由读侧聚合（Σcompleted/Σremaining，SEE-1525 同口径）。
         "total": (ctx.get("slice_total") if ctx.get("slice_total")

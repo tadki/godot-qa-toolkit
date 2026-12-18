@@ -45,6 +45,12 @@ DEFAULT_MAP_INCREMENT_S = 45.0
 DEFAULT_IMPORT_S = 60.0
 DEFAULT_FARM_PROVISION_S = 95.0
 
+# SEE-1754 §SPEC-026（M 方案）：尾段（末次完成 → wall_s 终点的收尾段）
+# 缺省先验与区间半宽——并行实测 0.17～0.66s（探针 5 条均值 0.36s），取
+# 0.40s 略偏高不估短；常数在实现前预登记，看到 hold-out 后不再调。
+TAIL_DEFAULT_S = 0.40
+TAIL_HALF_WIDTH_S = 0.25
+
 # 区间系数（乐观/保守乘子 + 未知通道包络；固定项不确定性并进 hi）。
 RANGE_LO_KNOWN = 0.6
 RANGE_HI_KNOWN = 1.6
@@ -55,6 +61,23 @@ RANGE_HI_ENVELOPE = 4.0
 def _file_timing_path(project_root: str) -> Path:
     return (Path(project_root) / FILE_TIMING_DIRNAME
             / FILE_TIMING_FILENAME)
+
+
+def tail_prior(project_root: str, target_res: str,
+               channel: str) -> "tuple[float, float, float, str]":
+    """§SPEC-026 尾段先验：同文件同通道近 ≤8 样本的 post_run_s 中位数
+    （source=project_history）；无样本 → 版本化缺省 0.40s ±0.25
+    （source=default_priors）。返回 (tail_s, tail_lo, tail_hi, source)。"""
+    history = load_file_leg(project_root, target_res)
+    values = sorted(float(s["post_run_s"]) for s in history
+                    if s.get("channel") == channel
+                    and s.get("post_run_s") is not None)[-8:]
+    if values:
+        med = values[len(values) // 2]
+        return round(med, 3), round(min(values), 3), round(max(values), 3), \
+            "project_history"
+    return TAIL_DEFAULT_S, TAIL_DEFAULT_S - TAIL_HALF_WIDTH_S, \
+        TAIL_DEFAULT_S + TAIL_HALF_WIDTH_S, "default_priors"
 
 
 def load_file_leg(project_root: str, target_res: str) -> "list[dict]":
@@ -68,8 +91,7 @@ def load_file_leg(project_root: str, target_res: str) -> "list[dict]":
         entries = raw.get(target_res) if isinstance(raw, dict) else None
         if not isinstance(entries, list):
             return []
-        return [e for e in entries
-                if isinstance(e, dict) and float(e.get("leg_s") or 0) > 0]
+        return [e for e in entries if isinstance(e, dict)]
     except (OSError, ValueError):
         return []
 
@@ -79,7 +101,10 @@ def record_file_leg(project_root: str, target_res: str,
     """正式 run 收尾写同文件腿样本（单写者；最多保留 N 条旧→新）。
     写失败仅告警一次后放弃（校准是优化面，不得打破统一 JSON 契约）。"""
     leg_s = float(sample.get("leg_s") or 0)
-    if leg_s <= 0 or not target_res:
+    post_run_s = sample.get("post_run_s")
+    if leg_s <= 0 and post_run_s is None:
+        return False
+    if not target_res:
         return False
     path = _file_timing_path(project_root)
     try:
@@ -178,7 +203,7 @@ def compute_eta(*, executed: "int | None",
     history = load_file_leg(project_root, target_res) if target_res else []
     same_channel = [s for s in history
                     if s.get("channel") == ("serial" if serial else
-                                            "parallel")]
+                                            "parallel") and s.get("leg_s")]
     if not same_channel:
         eta["status"] = "unavailable"
         eta["reasons"].append(

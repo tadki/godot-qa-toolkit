@@ -236,6 +236,7 @@ def run_mutation_files(
     break_on_baseline_failure: bool = False,
     baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
+    run_t0: "float | None" = None,
 ) -> dict:
     """多文件 / 多 mutant 编排入口（§SPEC-202 运行级测量面挂载点）。
 
@@ -315,7 +316,7 @@ def run_mutation_files(
         mutation_warning=mutation_warning, timeout_factor=timeout_factor,
         mutate_all=mutate_all, reuse_coverage=reuse_coverage,
         worker_channel=worker_channel, clock=clock, knob_state=knob_state,
-        select_mode=select_mode,
+        select_mode=select_mode, run_t0=t0,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
@@ -402,6 +403,23 @@ def _project_single_file(envelope: dict, files: list[str],
         if dyn is not None:
             ea["dynamic"] = dyn
         results[0]["summary"]["eta_actual"] = ea
+        # SEE-1754 §SPEC-026 提交 B：尾段单点回填——post_run_s = wall_s −
+        # 各分片末次完成时刻最大值（同通道），供下次 dry-run 的尾段先验。
+        _cands = [r.get("summary", {}).get("eta_dynamic") or {}
+                  for r in results]
+        last_done = None
+        for c in _cands:
+            for e in c.get("history") or []:
+                le = float(e.get("elapsed_s") or 0.0)
+                if last_done is None or le > last_done:
+                    last_done = le
+        if last_done is not None:
+            from .eta import record_file_leg as _rfl
+            from ..timing import project_relative as _pr
+            _res = "res://" + _pr(project_root, files[0])
+            _rfl(project_root, _res, {
+                "leg_s": 0.0, "post_run_s": round(float(wall) - last_done, 3),
+                "channel": "parallel", "at": round(time.time(), 3)})
 
 
 def _merge_eta_dynamic(candidates: list) -> "dict | None":
@@ -755,7 +773,8 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             baseline_break_trigger: str =
                             DEFAULT_BASELINE_DIRTY_TRIGGER,
                             kill_bail: bool | None = None,
-                            requested_jobs: int | None = None) -> dict:
+                            requested_jobs: int | None = None,
+                            run_t0: "float | None" = None) -> dict:
     """并行分片执行与多文件信封组装（P1 差分父层单点注入 + settled 留痕
     + SEE-1416 attention 投影）。"""
     # SEE-1754 §SPEC-024：父层 run 级单调起点——注入每个 chunk ctx，
@@ -784,8 +803,10 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
     chunk_results = []
     if chunks:
         for _ch in chunks:
+            # SEE-1754 §SPEC-026 提交 B：下发 wall_s 同源的 run 级起点
+            # （原为 t_impl_start，少记父层 prepare 偏移 H 0.545–2.10s）。
             _ch.setdefault("progress", {})["run_started_monotonic"] = \
-                t_impl_start
+                run_t0 if run_t0 is not None else t_impl_start
         # pool_factory = 模块变量 `_worker_pool` seam（可被替身注入）
         with pool_factory(max_workers=jobs) as pool:
             chunk_results = list(pool.map(_chunk_worker, chunks))
@@ -848,6 +869,7 @@ def _run_mutation_files_impl(
     break_on_baseline_failure: bool = False,
     baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
+    run_t0: "float | None" = None,
 ) -> dict:
     """多文件 / 多 mutant 编排：统一 JSON 契约摘要输出。
 
@@ -890,7 +912,10 @@ def _run_mutation_files_impl(
         pool_factory=lambda max_workers: _worker_pool(max_workers=max_workers),
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
-        kill_bail=kill_bail, requested_jobs=requested_jobs_raw)
+        kill_bail=kill_bail, requested_jobs=requested_jobs_raw,
+        run_t0=run_t0)
+
+
 def _settled_error(file: str, err) -> dict:
     """收集异常（如不可解析 GDScript）的定终态 error 契约——
     与 runner._setup_error_result 同构（单文件路径的既定形态）。"""

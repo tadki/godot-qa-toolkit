@@ -125,6 +125,60 @@ def load_file_leg(project_root: str, target_res: str) -> "list[dict]":
         return []
 
 
+def _lock_holder_alive(lock: Path) -> bool:
+    """锁持有者存活判定：锁内 pid > 0 且进程仍在（不可 signalling 也视为
+    存在）；空/损坏内容或进程已死 → False（陈旧锁可回收）。"""
+    holder = 0
+    try:
+        holder = int(lock.read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        holder = 0
+    if holder <= 0:
+        return False
+    try:
+        os.kill(holder, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # 存在但不可 signalling
+
+
+def _acquire_file_timing_lock(tmp: Path, lock: Path, path: Path) -> bool:
+    """原子 acquire：pid 先写进本进程专属临时件，再以硬链接原子入位——
+    锁文件一旦出现即带完整 pid。旧 create-then-write 存在空窗：并发
+    竞争者读到空锁内容会误判持有者已死并回收活锁（两个进程同时持锁
+    → 读改写互踩丢样本）。os.link 对已存在目标原子失败，杜绝空窗；
+    不支持硬链接的文件系统按既有 OSError 契约降级（放弃单条样本）。
+    §SPEC-032（二轮 LOW）：陈旧锁可回收、活锁不抢——等待直至 deadline。
+    返回 False = 放弃本条样本（超时）。"""
+    import time as _t
+    fd = os.open(str(tmp), os.O_CREAT | os.O_TRUNC | os.O_WRONLY)
+    try:
+        os.write(fd, str(os.getpid()).encode("utf-8"))
+    finally:
+        os.close(fd)
+    deadline = _t.monotonic() + _LOCK_TIMEOUT_S
+    while True:
+        try:
+            os.link(str(tmp), str(lock))
+            os.unlink(str(tmp))
+            return True
+        except FileExistsError:
+            if not _lock_holder_alive(lock):
+                try:
+                    lock.unlink()
+                except OSError:
+                    pass
+                continue
+            if _t.monotonic() > deadline:
+                print("mutation: eta file-timing lock timeout for "
+                      f"{path} — continuing without this sample",
+                      file=sys.stderr)
+                return False
+            _t.sleep(0.05)
+
+
 def record_file_leg(project_root: str, target_res: str,
                     sample: dict) -> bool:
     """正式 run 收尾写同文件腿样本（单写者；最多保留 N 条旧→新）。
@@ -148,56 +202,9 @@ def record_file_leg(project_root: str, target_res: str,
         print(f"mutation: eta file-timing dir failed for {path}: {e} — "
               "continuing without per-file calibration", file=sys.stderr)
         return False
-    # 原子 acquire：pid 先写进本进程专属临时件，再以硬链接原子入位——
-    # 锁文件一旦出现即带完整 pid。旧 create-then-write 存在空窗：并发
-    # 竞争者读到空锁内容会误判持有者已死并回收活锁（两个进程同时持锁
-    # → 读改写互踩丢样本）。os.link 对已存在目标原子失败，杜绝空窗；
-    # 不支持硬链接的文件系统按既有 OSError 契约降级（放弃单条样本）。
     tmp = path.with_suffix(f".json.lock-tmp-{os.getpid()}")
     try:
-        import time as _t
-        fd = os.open(str(tmp), os.O_CREAT | os.O_TRUNC | os.O_WRONLY)
-        try:
-            os.write(fd, str(os.getpid()).encode("utf-8"))
-        finally:
-            os.close(fd)
-        deadline = _t.monotonic() + _LOCK_TIMEOUT_S
-        while True:
-            try:
-                os.link(str(tmp), str(lock))
-                os.unlink(str(tmp))
-                break
-            except FileExistsError:
-                # §SPEC-032（二轮 LOW）：陈旧锁可回收、活锁不抢——锁内
-                # 写持有者 pid；持有者进程已死 → 锁残留（强杀/断电），
-                # 直接回收重试；持有者存活 → 等待直至 deadline。
-                holder = 0
-                try:
-                    holder = int(lock.read_text(encoding="utf-8").strip()
-                                 or 0)
-                except (OSError, ValueError):
-                    holder = 0
-                holder_alive = False
-                if holder > 0:
-                    try:
-                        os.kill(holder, 0)
-                        holder_alive = True
-                    except ProcessLookupError:
-                        holder_alive = False
-                    except PermissionError:
-                        holder_alive = True  # 存在但不可 signalling
-                if not holder_alive:
-                    try:
-                        lock.unlink()
-                    except OSError:
-                        pass
-                    continue
-                if _t.monotonic() > deadline:
-                    print("mutation: eta file-timing lock timeout for "
-                          f"{path} — continuing without this sample",
-                          file=sys.stderr)
-                    return False
-                _t.sleep(0.05)
+        acquired = _acquire_file_timing_lock(tmp, lock, path)
     except OSError as e:
         print(f"mutation: eta file-timing lock failed for {path}: {e} — "
               "continuing without per-file calibration", file=sys.stderr)
@@ -208,6 +215,8 @@ def record_file_leg(project_root: str, target_res: str,
             tmp.unlink(missing_ok=True)
         except OSError:
             pass
+    if not acquired:
+        return False
     try:
         raw = {}
         if path.is_file():

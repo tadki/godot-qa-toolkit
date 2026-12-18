@@ -71,7 +71,8 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
                     selection_meta, break_on_baseline_failure,
                     baseline_break_trigger, kill_bail, run_id, hang_run_id,
                     n_retry: int, changed_events: "dict | None" = None,
-                    run_started_monotonic: "float | None" = None
+                    run_started_monotonic: "float | None" = None,
+                    command_started_monotonic: "float | None" = None,
                     ) -> list[dict]:
     """分片 payload（字段与既有 `merging._chunk_worker` 契约同形）。
 
@@ -108,10 +109,17 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
             "retry_ids": list(ids),
             "baseline": baseline,
             "progress": {"run_id": run_id, "worker": f"caliper{i + 1}",
-                         "total": n_retry,
-                         # SEE-1754 §SPEC-026：run 级单调起点（与
-                         # eta_actual.wall_s 同基）+ 尾段先验 ctx
+                         # §SPEC-032 H4：total = 本分片位面（len(ids)），
+                         # slice_total = 全 retry 面——旧口径每片都写
+                         # total=n_retry，读侧 Σ 放大为分片数×n_retry。
+                         "total": len(ids),
+                         "slice_total": n_retry,
+                         # SEE-1754 §SPEC-026/029：run 级单调起点（与
+                         # eta_actual.wall_s 同基）+ 命令入口基点（含已
+                         # 发生 CLI 相位）+ 尾段先验 ctx
                          "run_started_monotonic": run_started_monotonic,
+                         "command_started_monotonic":
+                             command_started_monotonic,
                          **tail_ctx},
             "identity": identity,
             "worker_channel": worker_channel,
@@ -189,6 +197,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
                  clock: "StageClock | None" = None,
                  binary_kind: str | None = None,
                  run_started_monotonic: "float | None" = None,
+                 command_started_monotonic: "float | None" = None,
                  ) -> "dict | None":
     """并行执行卡尺 retry 位点并返回单文件 flat 报告；不可并行返回 None。"""
     clock = clock or StageClock()
@@ -220,6 +229,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
         run_started_monotonic=run_started_monotonic,
+        command_started_monotonic=command_started_monotonic,
         run_id=run_id, hang_run_id=hang_run_id,
         n_retry=len(executed_list), changed_events=current_events())
     from .merging import _chunk_worker
@@ -236,6 +246,11 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     _inject_diff_results([result], {str(path): ctx})
     _apply_scheduling(result, len(slices), jobs_eff, requested_jobs)
     _apply_caliper_disclosures(result, disclosures, clock, baseline)
+    # §SPEC-032 H4：带 stage_timings 回父层——run_mutation 收尾的
+    # eta_actual 回填与校准单写不再被提前返回绕过（per_mutant/baseline
+    # 阶段在 clock 内，step/impl_overhead 样本由此可得）。
+    s = result.setdefault("summary", {})
+    s.setdefault("stage_timings", clock.disclosure())
     return result
 
 

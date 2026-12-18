@@ -902,6 +902,16 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     # 仍要回传（§SPEC-007/SEE-1587：文件不得从报告中静默消失）。
     if not executed_list and not reused:
         if not results_uncovered:
+            # §SPEC-030 H2：全 load_time（零执行零复用）不得落 no_sites——
+            # 保留 count/sites/site_decisions，零 GUT、零执行、不进 ok 门。
+            if c.get("load_time"):
+                from .planner import load_time_disclosure
+                ltd = load_time_disclosure(c["load_time"])
+                if c.get("site_decisions"):
+                    ltd = dict(ltd, site_decisions=dict(c["site_decisions"]))
+                disclosures["load_time"] = ltd
+                return (store2, prior_entries, reused, untouched,
+                        disclosures, executed_list, results_uncovered)
             return None
         return (store2, prior_entries, reused, untouched, disclosures,
                 executed_list, results_uncovered)
@@ -998,7 +1008,10 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
         clock=clock, binary_kind=binary_kind,
-        eta_started_monotonic=t0)
+        # §SPEC-029/032：动态基点 = 命令入口（含已发生 CLI 相位）
+        eta_started_monotonic=(
+            (progress or {}).get("command_started_monotonic")
+            if isinstance(progress, dict) else None) or t0)
     if parallel is not None:
         return parallel
     return _execute_planned(
@@ -1058,6 +1071,9 @@ def _try_caliper_parallel(*, c: dict, path, project_root: str,
             retry_ids=retry_ids, jobs=jobs, n_retry=len(executed_list)):
         return None
     from .caliper_parallel import run_parallel
+    # §SPEC-032 H3/H4：与 run_parallel 签名一致（旧调用误传 jobs/
+    # eta_started_monotonic → 必现 TypeError）；动态基点 = 命令入口
+    # （调用方已把 command_started 换入 eta_started_monotonic）。
     return run_parallel(
         path=path, project_root=project_root, original_src=original_src,
         mutants=c["mutants"], executed_list=executed_list, reused=reused,
@@ -1071,8 +1087,9 @@ def _try_caliper_parallel(*, c: dict, path, project_root: str,
         selection_meta=selection_meta, requested_jobs=int(jobs),
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
-        clock=clock, binary_kind=binary_kind, jobs=jobs,
-        eta_started_monotonic=eta_started_monotonic)
+        clock=clock, binary_kind=binary_kind,
+        run_started_monotonic=eta_started_monotonic,
+        command_started_monotonic=eta_started_monotonic)
 
 
 def _execute_planned(path, project_root, original_src, backup, mutants,
@@ -1104,6 +1121,15 @@ def _execute_planned(path, project_root, original_src, backup, mutants,
             r["summary"]["note"] = ("all mutation sites skipped before "
                                     "execution (uncovered/load-time; not "
                                     "executed)")
+        elif (disclosures or {}).get("load_time"):
+            # §SPEC-030 H2：全 load_time——位点存在但不可执行（模块作用
+            # 域/声明行）：保留 count/sites/site_decisions，不是 no_sites。
+            ltd = disclosures["load_time"]
+            r["summary"]["load_time"] = ltd
+            r["summary"]["note"] = (
+                f"all {ltd['count']} mutation site(s) are load-time "
+                "(module-scope/declaration lines; not executable); zero "
+                "GUT, not executed")
         if disclosures:
             r["summary"].update(disclosures)
         return r

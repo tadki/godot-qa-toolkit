@@ -6,12 +6,145 @@
 
 from __future__ import annotations
 
+import inspect
+from functools import partial
+
 import pytest
 
-from godot_qa_toolkit.mutation import caliperchunks
+from godot_qa_toolkit.mutation import caliperchunks, runner
 from godot_qa_toolkit.mutation import executor
+from godot_qa_toolkit.mutation import caliper_parallel as _cp
+from godot_qa_toolkit.mutation.caliper_parallel import _chunk_payloads, \
+    run_parallel
 
 _TRUTHY = ("true", "True", 1)
+
+
+# --------------------------------------------------------------- §032 H3/H4
+
+def test_try_caliper_parallel_kwargs_match_run_parallel_signature(
+        monkeypatch):
+    """H3 真实入口回归：`_try_caliper_parallel` → `run_parallel` 的调用
+    kwargs 必须与 run_parallel 真实签名可绑定（旧调用误传 jobs/
+    eta_started_monotonic → 多位点 --lines --jobs>1 必现 TypeError）。"""
+    real_sig = inspect.signature(run_parallel)
+    captured: dict = {}
+
+    def strict_stub(*args, **kwargs):
+        real_sig.bind(*args, **kwargs)  # 签名不符 → TypeError（回归钉）
+        captured.update(kwargs)
+        return {"tool": "mutation", "ok": True,
+                "summary": {"executed": 0}, "failures": []}
+
+    monkeypatch.setattr(_cp,
+                        "run_parallel", strict_stub)
+    monkeypatch.setattr("godot_qa_toolkit.mutation.caliperchunks."
+                        "parallel_eligible", lambda **k: True)
+    out = runner._try_caliper_parallel(
+        c={"mutants": [], "total_sites": 0, "scope_hashes": {},
+           "header_hash": "h", "site_faces": None,
+           "site_selections": None},
+        path="x.gd", project_root="/p", original_src="src",
+        executed_list=[1, 2, 3], reused=[], results_uncovered=[],
+        prior_entries=[], disclosures={}, budget=10, tests_glob=None,
+        timeout_s=60, precomputed_baseline=None, store2=None,
+        timeout_factor=2.0, scoped=False, identity=None,
+        worker_channel=None, select_mode="lines", selection_meta={},
+        retry_ids=None, select_ids=None, select_lines=[1, 2, 3], jobs=4,
+        break_on_baseline_failure=False,
+        baseline_break_trigger="red", kill_bail=None,
+        clock=None, binary_kind=None, eta_started_monotonic=1234.5)
+    assert out is not None
+    assert "jobs" not in captured and \
+        "eta_started_monotonic" not in captured
+    assert captured.get("requested_jobs") == 4
+    assert captured.get("run_started_monotonic") == 1234.5
+    assert captured.get("command_started_monotonic") == 1234.5
+
+
+def test_chunk_payloads_carry_slice_total_and_command_base():
+    """H4：分片 progress.total = 本分片位面（len(ids)），slice_total =
+    全 retry 面；command_started_monotonic 随 ctx 下发。"""
+    payloads = _chunk_payloads(
+        path="/p/x.gd", project_root="/p", slices=[[1, 2], [3]],
+        baseline={}, budget=10, timeout_s=60, tests_glob=None,
+        binary_kind=None, timeout_factor=2.0, total_sites=3,
+        identity=None, worker_channel=None, select_mode="lines",
+        selection_meta={}, break_on_baseline_failure=False,
+        baseline_break_trigger="red", kill_bail=None, run_id="r",
+        hang_run_id="h", n_retry=3, changed_events=None,
+        run_started_monotonic=500.0, command_started_monotonic=100.0)
+    assert [p["progress"]["total"] for p in payloads] == [2, 1]
+    assert all(p["progress"]["slice_total"] == 3 for p in payloads)
+    assert all(p["progress"]["command_started_monotonic"] == 100.0
+               for p in payloads)
+
+
+def test_run_parallel_result_carries_stage_timings(monkeypatch):
+    """H4：run_parallel 结果带 stage_timings——run_mutation 收尾的
+    eta_actual 回填与校准单写不再被提前返回绕过。"""
+    monkeypatch.setattr(_cp,
+                        "_shared_baseline",
+                        lambda *a, **k: {"parallel_safe": True})
+    from godot_qa_toolkit.mutation import hang_registry as _hr
+    monkeypatch.setattr(_hr, "run_id", lambda: "h", raising=False)
+    monkeypatch.setattr(_cp,
+                        "_merge",
+                        lambda reports, payloads, jobs_eff: {
+                            "results": [{"summary": {"executed": 3,
+                                                     "jobs": 3}}],
+                            "failures": []})
+
+    class _NoPool:
+        def __init__(self, max_workers):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def map(self, fn, iterable):
+            return [{"summary": {}} for _ in iterable]  # _merge 已桩化
+
+    monkeypatch.setattr(_cp,
+                        "_pool_factory", partial(_NoPool))
+    mutants = []
+    from godot_qa_toolkit.mutation.ops import Mutant
+    for i in range(1, 4):
+        mutants.append(Mutant(file="x.gd", line=i, column=1,
+                              operator="AOR", original="+", mutated="-",
+                              kind="AOR").with_scope("x.gd::f",
+                                                    i, f"x.gd#f#{i}"))
+    executed_list = mutants
+    baseline = {"parallel_safe": True}
+    payloads = _chunk_payloads(
+        path="/p/x.gd", project_root="/p", slices=[[1], [2], [3]],
+        baseline=baseline, budget=10, timeout_s=60, tests_glob=None,
+        binary_kind=None, timeout_factor=2.0, total_sites=3,
+        identity=None, worker_channel=None, select_mode="lines",
+        selection_meta={}, break_on_baseline_failure=False,
+        baseline_break_trigger="red", kill_bail=None, run_id="r",
+        hang_run_id="h", n_retry=3, changed_events=None,
+        run_started_monotonic=500.0, command_started_monotonic=100.0)
+    payloads = [{**p, "baseline": baseline} for p in payloads]
+    monkeypatch.setattr(_cp,
+                        "_chunk_payloads", lambda **k: payloads)
+    result = run_parallel(
+        path="/p/x.gd", project_root="/p", original_src="src",
+        mutants=mutants, executed_list=executed_list, reused=[],
+        results_uncovered=[], prior_entries=[], scope_hashes={},
+        disclosures={}, budget=10, tests_glob=None, timeout_s=60,
+        precomputed_baseline=None, store2=None, timeout_factor=2.0,
+        header_hash="h", scoped=False, total_sites=3, identity=None,
+        worker_channel=None, select_mode="lines", selection_meta={},
+        requested_jobs=4, break_on_baseline_failure=False,
+        baseline_break_trigger="red", kill_bail=None,
+        run_started_monotonic=500.0, command_started_monotonic=100.0)
+    assert result is not None
+    summary = result.get("summary") or {}
+    assert "stage_timings" in summary, summary.keys()
 
 
 # --------------------------------------------------------------- 分片面

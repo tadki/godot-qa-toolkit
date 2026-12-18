@@ -208,26 +208,12 @@ class OnlineEta:
         return overall, overall
 
 
-def run_level_checkpoints_from_histories(
-        candidates: "list[dict]", *, tail_s: "float | None" = None,
-        tail_lo: "float | None" = None, tail_hi: "float | None" = None,
-        tail_source: "str | None" = None) -> "dict[str, dict]":
-    """§SPEC-026（M 方案）：run 级首跨 checkpoint（n12/p50/p75）统一重建
-    （executor 与 merging 两条 run 级路径共用本函数，消除两套实现不一致）。
-
-    - 分片位面互斥 → run 级已完成 = Σ分片已完成（每事件 O(1) 增量维护，
-      修正页 A；各分片 elapsed 单调、同一 run 起点，跨分片可比）；
-    - 稳态：队列感知——剩余 = max(各在跑分片排空时间) + 尾段；
-    - 非稳态（有在跑分片缺可信步频）：取队列感知与全局曲线最小二乘的
-      较大者（保守不估短）；队列完全没有步频 → 仅最小二乘；两者都不可
-      用 → 不捕获（learning，不冒充收敛）。
-    - 区间按 §4.4 + 修正页 D：稳态按步频离散（−10%/+25%），每个非稳态/
-      在飞超 1.8× 步频的 worker 上界再加 3× 步频；尾段 ±0.25。
-
-    §SPEC-032 M5 复杂度契约：事件流 = 各分片（构造即单调）经 k 路归并
-    （heapq.merge，O(N log J) 一次、无全量 sort）；逐事件 O(1)（每
-    worker 定长 deque(≤4) 区间 + 3 标量）；checkpoint 取值 O(J)（仅
-    首跨 3 次折叠，无历史复制）；无未来数据（事件流升序消费）。"""
+def _collect_shard_histories(
+        candidates: "list[dict]") -> "tuple[dict[str, list[dict]], dict[str, int]]":
+    """分片位面收集：history 逐完成点归属 worker 分片；尚无完成点的
+    分片身份只存在于 candidate 级（worker + final total）——量计入
+    run_total，状态留空，checkpoint 时按非稳态回退处理（设计 §4.3
+    「晚启动 worker」保险）。"""
     per_shard: "dict[str, list[dict]]" = {}
     shard_totals: "dict[str, int]" = {}
     for c in candidates or []:
@@ -250,6 +236,93 @@ def run_level_checkpoints_from_histories(
                 shard_totals.setdefault(
                     ident, int(final.get("total") or 0))
                 per_shard.setdefault(ident, [])
+    return per_shard, shard_totals
+
+
+def _cross_records(state: "dict[str, dict]",
+                   curve: "deque[tuple[float, int]]", elapsed: float,
+                   run_completed: int, run_total: int,
+                   crossed: "list[str]", tail_s_v: float,
+                   tail_lo_v: float, tail_hi_v: float,
+                   tail_source_v: str, last_jobs: int) -> "dict[str, dict]":
+    """首跨 checkpoint 折叠（仅首跨 ≤3 次调用，O(J) 取值）：稳态队列
+    感知 / 非稳态保守 max / 区间离散（§4.4 + 修正页 D）。两侧皆不可用
+    → 空表（learning，不冒充收敛）。"""
+    states = [{"worker": s, "total": sst["total"],
+               "completed": sst["completed"],
+               "last_t": sst["last_t"], "first_t": sst["first_t"],
+               "intervals": list(sst["intervals"])}
+              for s, sst in state.items()]
+    q = queue_aware_remaining(states, now_elapsed=elapsed,
+                              tail_s=tail_s_v)
+    fit = fit_total_estimate(list(curve), run_total)
+    q_work = (float(q["remaining_work_s"]) if q is not None else None)
+    fit_work = (float(fit["total_estimate_s"]) - elapsed
+                if fit is not None else None)
+    if q_work is not None and q.get("steady"):
+        work = q_work
+        branch = "steady: queue-aware"
+    elif q_work is not None and fit_work is not None:
+        work = max(q_work, fit_work)
+        branch = "ramp-up: conservative max(queue, fit)"
+    elif q_work is not None:
+        work = q_work
+        branch = "ramp-up: queue-only (fit unavailable)"
+    elif fit_work is not None:
+        work = fit_work
+        branch = "ramp-up: least-squares only"
+    else:
+        return {}
+    remaining_s = round(work + tail_s_v, 3)
+    est = elapsed + remaining_s
+    if q is not None:
+        step = q.get("step_pooled") or q.get("max_step") or 0.0
+        n_extra = (len(q.get("ramp_shards") or [])
+                   + int(q.get("inflight_slow") or 0))
+        work_hi = work * WORK_HI_FACTOR
+        if step > 0 and n_extra:
+            work_hi += CANARY_UPPER_FACTOR * step * n_extra
+        lo = round(elapsed + work * WORK_LO_FACTOR + tail_lo_v, 3)
+        hi = round(elapsed + work_hi + tail_hi_v, 3)
+    else:
+        lo, hi = fit["range_s"]
+    return {key: {
+        "_run_level": True,  # 内部条纹：投影前剥离
+        "model": SCHEMA, "scope": SCOPE, "status": "estimated",
+        "checkpoint": key,
+        "elapsed_s": round(elapsed, 3),
+        "completed": run_completed, "total": run_total,
+        "remaining_s": remaining_s,
+        "total_estimate_s": round(est, 3),
+        "range_s": [lo, hi],
+        "sample_count": run_completed,
+        "channel": "parallel", "jobs": last_jobs,
+        "reasons": [branch,
+                    f"tail={tail_s_v}s source={tail_source_v}"],
+    } for key in crossed}
+
+
+def run_level_checkpoints_from_histories(
+        candidates: "list[dict]", *, tail_s: "float | None" = None,
+        tail_lo: "float | None" = None, tail_hi: "float | None" = None,
+        tail_source: "str | None" = None) -> "dict[str, dict]":
+    """§SPEC-026（M 方案）：run 级首跨 checkpoint（n12/p50/p75）统一重建
+    （executor 与 merging 两条 run 级路径共用本函数，消除两套实现不一致）。
+
+    - 分片位面互斥 → run 级已完成 = Σ分片已完成（每事件 O(1) 增量维护，
+      修正页 A；各分片 elapsed 单调、同一 run 起点，跨分片可比）；
+    - 稳态：队列感知——剩余 = max(各在跑分片排空时间) + 尾段；
+    - 非稳态（有在跑分片缺可信步频）：取队列感知与全局曲线最小二乘的
+      较大者（保守不估短）；队列完全没有步频 → 仅最小二乘；两者都不可
+      用 → 不捕获（learning，不冒充收敛）。
+    - 区间按 §4.4 + 修正页 D：稳态按步频离散（−10%/+25%），每个非稳态/
+      在飞超 1.8× 步频的 worker 上界再加 3× 步频；尾段 ±0.25。
+
+    §SPEC-032 M5 复杂度契约：事件流 = 各分片（构造即单调）经 k 路归并
+    （heapq.merge，O(N log J) 一次、无全量 sort）；逐事件 O(1)（每
+    worker 定长 deque(≤4) 区间 + 3 标量）；checkpoint 取值 O(J)（仅
+    首跨 3 次折叠，无历史复制）；无未来数据（事件流升序消费）。"""
+    per_shard, shard_totals = _collect_shard_histories(candidates)
     if not per_shard or not any(per_shard.values()):
         return {}
     run_total = sum(shard_totals.values())
@@ -297,59 +370,9 @@ def run_level_checkpoints_from_histories(
                    if key not in out and run_completed >= threshold]
         if not crossed:
             continue
-        states = [{"worker": s, "total": sst["total"],
-                   "completed": sst["completed"],
-                   "last_t": sst["last_t"], "first_t": sst["first_t"],
-                   "intervals": list(sst["intervals"])}
-                  for s, sst in state.items()]
-        q = queue_aware_remaining(states, now_elapsed=elapsed,
-                                  tail_s=tail_s_v)
-        fit = fit_total_estimate(list(curve), run_total)
-        q_work = (float(q["remaining_work_s"]) if q is not None else None)
-        fit_work = (float(fit["total_estimate_s"]) - elapsed
-                    if fit is not None else None)
-        if q_work is not None and q.get("steady"):
-            work = q_work
-            branch = "steady: queue-aware"
-        elif q_work is not None and fit_work is not None:
-            work = max(q_work, fit_work)
-            branch = "ramp-up: conservative max(queue, fit)"
-        elif q_work is not None:
-            work = q_work
-            branch = "ramp-up: queue-only (fit unavailable)"
-        elif fit_work is not None:
-            work = fit_work
-            branch = "ramp-up: least-squares only"
-        else:
-            continue
-        remaining_s = round(work + tail_s_v, 3)
-        est = elapsed + remaining_s
-        if q is not None:
-            step = q.get("step_pooled") or q.get("max_step") or 0.0
-            n_extra = (len(q.get("ramp_shards") or [])
-                       + int(q.get("inflight_slow") or 0))
-            work_hi = work * WORK_HI_FACTOR
-            if step > 0 and n_extra:
-                work_hi += CANARY_UPPER_FACTOR * step * n_extra
-            lo = round(elapsed + work * WORK_LO_FACTOR + tail_lo_v, 3)
-            hi = round(elapsed + work_hi + tail_hi_v, 3)
-        else:
-            lo, hi = fit["range_s"]
-        for key in crossed:
-            out[key] = {
-                "_run_level": True,  # 内部条纹：投影前剥离
-                "model": SCHEMA, "scope": SCOPE, "status": "estimated",
-                "checkpoint": key,
-                "elapsed_s": round(elapsed, 3),
-                "completed": run_completed, "total": run_total,
-                "remaining_s": remaining_s,
-                "total_estimate_s": round(est, 3),
-                "range_s": [lo, hi],
-                "sample_count": run_completed,
-                "channel": "parallel", "jobs": last_jobs,
-                "reasons": [branch,
-                            f"tail={tail_s_v}s source={tail_source_v}"],
-            }
+        out.update(_cross_records(state, curve, elapsed, run_completed,
+                                  run_total, crossed, tail_s_v, tail_lo_v,
+                                  tail_hi_v, tail_source_v, last_jobs))
     return out
 def fit_total_estimate(points: "list[tuple[float, int]]",
                        total: int,

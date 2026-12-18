@@ -158,20 +158,23 @@ def test_root_gutconfig_include_subdirs_enumerates_nested(tmp_path):
 
 
 def test_root_gutconfig_prefix_and_exclude_honored(tmp_path):
-    """根配置自定义 prefix 与 tests.exclude 与 GUT 同语义。"""
+    """根配置自定义 prefix 与 tests.exclude 与 GUT 同语义。两者各自判别：
+    prefix 丢 → test_b 混入；tests.exclude（.gqt-scope.json dir 条目）
+    丢 → 整个被排除的选面目录重新收录（check_a 复现）。"""
     root = tmp_path / "proj4"
     (root / "tests").mkdir(parents=True)
     (root / "tests" / "check_a.gd").write_text("extends GutTest\n")
     (root / "tests" / "test_b.gd").write_text("extends GutTest\n")
-    (root / "tests" / "test_skip.gd").write_text("extends GutTest\n")
-    (root / "other").mkdir()
-    (root / "other" / "test_elsewhere.gd").write_text("extends GutTest\n")
-    (root / ".gutconfig.json").write_text(
-        '{"prefix": "check_", "tests": {"exclude": ["res://tests/'
-        'test_skip.gd"]}}', encoding="utf-8")
+    (root / ".gutconfig.json").write_text('{"prefix": "check_"}',
+                                          encoding="utf-8")
+    (root / ".gqt-scope.json").write_text(
+        '{"production": {"include": [{"kind": "dir", '
+        '"value": "res://scripts", "reason": "game scripts"}]}, '
+        '"tests": {"exclude": [{"kind": "dir", "value": "res://tests", '
+        '"reason": "tests relocated"}]}}', encoding="utf-8")
     scripts = planner.selection_scripts_for_gate(
         str(root), "res://tests/", None)
-    assert scripts == ["res://tests/check_a.gd"]
+    assert scripts == []
 
 
 def prior_sid(mutants) -> str:

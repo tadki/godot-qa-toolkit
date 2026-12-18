@@ -19,6 +19,22 @@ from godot_qa_toolkit.mutation import progress as progress_mod
 from godot_qa_toolkit.mutation import reporting
 
 
+class _IdentityPool:
+    """pool_factory 替身：map 直接在本进程逐个调用 worker fn（不建进程）。"""
+
+    def __init__(self, max_workers=1):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def map(self, fn, chunks):
+        return [fn(c) for c in chunks]
+
+
 # ---------------------------------------------------------------------------
 # §SPEC-020：learning / 收敛 / 判据快照
 # ---------------------------------------------------------------------------
@@ -47,22 +63,25 @@ class TestOnlineEtaContract:
         assert lo <= snap["total_estimate_s"] <= hi
 
     def test_rate_shift_follows_recent_window(self):
-        """前段慢后段快：窗口（≤32）反映近期吞吐——剩余估计按近期速率
-        收紧，不被早期慢腿拖死。"""
+        """前段慢后段快：窗口（≤32）反映**近期**吞吐——先 32 慢腿（30s）
+        再 20 快腿（3s）后，窗口含 20 慢 + 12 快，可信步频取最近间隔
+        （3s），剩余 12 位点 ≈ 36s 收紧；不得取窗口最旧间隔（≈360s）
+        或全程均值（≈245s）。"""
         eta = OnlineEta(total=64, jobs=1, channel="serial",
                         started_monotonic=0.0)
         now = 0.0
         for i in range(32):          # 慢段：30s/位点
             now += 30.0
             eta.record(now=now)
-        for i in range(12):          # 快段：3s/位点
+        for i in range(20):          # 快段：3s/位点
             now += 3.0
             snap = eta.record(now=now)
         assert snap["status"] == "estimated"
-        # 窗口含慢段尾部与快段 → 估计介于两档之间且明显小于全程慢速率
+        # 剩余 12 位点 × 近期步频 3s = 36s（可信步频 = 最近间隔均值）
+        assert snap["remaining_s"] == pytest.approx(36.0, abs=0.5), snap
         assert snap["remaining_s"] < 32 * 30
         lo, hi = snap["range_s"]
-        assert lo <= hi
+        assert lo <= hi and hi > lo  # 慢快混合窗 → 区间非退化
 
     def test_window_bounded_at_32(self):
         eta = OnlineEta(total=1000, jobs=1, channel="serial",
@@ -187,15 +206,32 @@ class TestTickAndOverhead:
 
 class TestNeutrality:
     def test_plan_id_untouched_by_dynamic_fields(self):
-        """plan_id 只 hash derived 分区——eta_dynamic/进度 eta 属观测面，
-        不得出现在 derived 分区（回归钉）。"""
-        import inspect
-        src = inspect.getsource(reporting._plan_id)
-        assert "eta_dynamic" not in src and "eta" not in src
-        # derived 分区键面（reporting.py 字段分区）不含 eta 动态键
-        from godot_qa_toolkit.mutation import reporting as rep_mod
-        derived_src = inspect.getsource(rep_mod)
-        assert '"eta_dynamic"' not in derived_src
+        """plan_id 只 hash derived 分区——eta_dynamic/进度 eta 属运行期
+        观测面，不得进 derived 分区。行为证明走真实构造器 `_plan_meta`：
+        同一静态计划在 runtime 组带上 eta 动态键后 plan_id 逐字节不变；
+        正对照（derived 的 budget 变化）证明 plan_id 并非对一切输入恒等
+        （否则断言恒真无判别力）。"""
+        derived = {"selection_mode": "full", "scoped": True, "budget": 50,
+                   "jobs": 4}
+        observed = {"executed_estimate": 27}
+        out_base = reporting._plan_meta(
+            {"derived": dict(derived), "observed": dict(observed),
+             "runtime": {}}, {})
+        out_eta = reporting._plan_meta(
+            {"derived": dict(derived), "observed": dict(observed),
+             "runtime": {"eta_dynamic": {"checkpoints": {}, "final": {},
+                                         "history": []},
+                         "eta_actual": {"wall_s": 1.0},
+                         # 已知 runtime 分区键一并验证（plan_id 对整个
+                         # runtime/observed 面不敏感）
+                         "freshness": "stale", "slot_mode": "farm"}}, {})
+        assert out_base["plan_id"] == out_eta["plan_id"], (
+            "eta 动态键不得改变 plan_id")
+        out_other = reporting._plan_meta(
+            {"derived": dict(derived, budget=51), "observed": dict(observed),
+             "runtime": {}}, {})
+        assert out_base["plan_id"] != out_other["plan_id"], (
+            "正对照：derived 键变化必须改变 plan_id")
 
     def test_progress_shard_not_in_replay_fingerprint(self):
         from tests.support import replay_seam as rs
@@ -240,15 +276,17 @@ class TestRampUpProjection:
                 f"vs true={true_wall:.2f}）")
 
     def test_unstable_ramp_widens_range(self):
-        """仍在斜坡期（窗口内点少且仅斜坡段）→ stable 如实判定——
-        区分不稳定与稳定吞吐（§SPEC-024 目标1），不冒充稳定。"""
+        """斜坡期（窗口内点少且仅斜坡段）→ 拟合按当前实测斜率外推，数值
+        精确钉死（斜率 0.4 位点/s、总估计 8 + 13/0.4 = 40.5s）——不虚构
+        稳态加速，也不给「仅 >0」级别的弱断言。"""
         from godot_qa_toolkit.mutation.eta_online import fit_total_estimate
-        # 仅斜坡段的 3 个点（稳态未进入）：斜率 0.4，stable 判定基于
-        # 残差——线性斜坡本身残差小，此时如实给稳定斜率（斜坡即当前
-        # 吞吐），不虚构稳态加速。
         pts = [(3.0, 1), (5.5, 2), (8.0, 3)]
         fit = fit_total_estimate(pts, 16)
-        assert fit is not None and fit["slope_sites_per_s"] > 0
+        assert fit is not None
+        assert fit["slope_sites_per_s"] == pytest.approx(0.4, abs=0.01)
+        assert fit["total_estimate_s"] == pytest.approx(40.5, abs=0.3)
+        lo, hi = fit["range_s"]
+        assert lo <= fit["total_estimate_s"] <= hi
 
     def test_p50_projection_beats_naive_rate_on_ramp(self):
         """近半窗口回归优于朴素全程速率外推：全程速率被斜坡拖低 →
@@ -298,34 +336,68 @@ class TestT0Alignment:
         for p in payloads:
             assert p["progress"]["run_started_monotonic"] == 1234.5
 
-    def test_orchestrated_chunks_carry_run_started_monotonic(self):
-        """编排路径（_impl_parallel_envelope）同样注入 run 级起点。"""
+    def test_orchestrated_chunks_carry_run_started_monotonic(self,
+                                                             monkeypatch):
+        """编排路径（_impl_parallel_envelope）同样注入 run 级起点——行为
+        证明：chunk 在进入 worker 前已带注入的 run_t0（非 envelope 自身
+        impl 起点），签名契约同时钉住。"""
         import inspect
         from godot_qa_toolkit.mutation import executor
-        src = inspect.getsource(executor._impl_parallel_envelope)
-        assert "run_started_monotonic" in src
-        # envelope 签名带 run_t0
         assert "run_t0" in inspect.signature(
             executor._impl_parallel_envelope).parameters
+        fake_chunk = {"file": "x.gd", "ids": [1, 2], "path": "/p/x.gd",
+                      "progress": {}}
+        monkeypatch.setattr(
+            executor, "_build_chunks",
+            lambda *a, **k: ([fake_chunk], [], None))
+
+        def fake_worker(chunk):
+            return {"ok": True, "summary": {"file": "x.gd", "mutants": 0,
+                                            "jobs": 1, "killed": 0,
+                                            "survived": 0, "timeout": 0,
+                                            "run_errors": 0, "suspect": 0,
+                                            "invalid_mutants": 0,
+                                            "kill_rate": 0.0,
+                                            "scoped": True,
+                                            "total_sites": 2,
+                                            "uncovered": 0,
+                                            "executed": 0},
+                    "failures": []}
+
+        monkeypatch.setattr(executor, "_chunk_worker", fake_worker)
+        executor._impl_parallel_envelope(
+            ["/p/x.gd"], "/p", budget=1, timeout_s=60, tests_glob=None,
+            jobs=1, binary_kind=None, mutation_warning=None,
+            timeout_factor=2.0, mutate_all=False, reuse_coverage=False,
+            identity=None, worker_channel=None, clock=None, knob_state=None,
+            selection_meta=None, select_mode="full", prewarm_info=None,
+            pool_factory=lambda max_workers: _IdentityPool(),
+            run_t0=1234.5, command_started_monotonic=None)
+        assert fake_chunk["progress"]["run_started_monotonic"] == 1234.5
 
     def test_shard_eta_started_uses_injected_run_start(self, tmp_path):
         """分片 OnlineEta 以注入的 run 起点为 elapsed 基准（非分片自身
-        起点斜坡）——斜坡偏移不再进入估算基座。"""
-        rep = progress_mod.ProgressReporter(
-            str(tmp_path), str(tmp_path / "x.gd"), total=20,
-            eta_ctx={"channel": "parallel", "jobs": 4, "total": 20,
-                     "run_started_monotonic": 100.0})
+        起点斜坡）——走生产接线（make_reporter 的分片 progress ctx，与
+        卡尺并行下发同形）。行为断言：注入「7 秒前」的 run 起点，
+        elapsed_s 必须 ≈ 7.0（不是仅 >0——从 0 起的本地基线变异在小
+        elapsed 下同样满足 >0）。"""
+        import time as _t
+        rep = progress_mod.make_reporter(
+            str(tmp_path), str(tmp_path / "x.gd"),
+            progress={"channel": "parallel", "jobs": 4, "slice_total": 20,
+                      "run_started_monotonic": _t.monotonic() - 7.0},
+            jobs=4)
         m = type("M", (), {"line": 3, "stable_id": "x#f#1"})()
-        snap = rep.record(m, {"verdict": "killed"}, 0.5)
-        # record 走 tracker：eta 的 elapsed 基于 run 起点（t0=100）——
-        # 真实 now（远大于 100）下 elapsed 应 ≈ now-100，而非从 0 起。
+        rep.record(m, {"verdict": "killed"}, 0.5)
         eta = rep.payload()["eta"]
-        assert eta["elapsed_s"] > 0  # run 级基线（非分片本地 0 起）
+        assert eta["elapsed_s"] == pytest.approx(7.0, abs=2.0), eta
 
     def test_shard_eta_prefers_command_started_base(self, tmp_path):
         """§SPEC-029：分片动态 ETA 基点提前到命令入口（command_started_
         monotonic 优先于 run_started_monotonic）——动态 ETA 纳入已发生的
-        CLI 相位，与初始估算统一 command_wall 参照。"""
+        CLI 相位，与初始估算统一 command_wall 参照。两段各钉一条真实
+        接线：ProgressReporter 直构（eta_ctx 链）+ make_reporter（生产
+        分片 progress ctx 链，卡尺并行下发同形）。"""
         import time as _t
         rep = progress_mod.ProgressReporter(
             str(tmp_path), str(tmp_path / "x.gd"), total=20,
@@ -338,14 +410,55 @@ class TestT0Alignment:
         now = _t.monotonic()
         # elapsed 以命令入口为 0 点（含相位），而非 run t0=500
         assert eta["elapsed_s"] == pytest.approx(now - 100.0, abs=2.0)
+        # 生产接线段：make_reporter 的 ctx 优先级链（run 起点在场时
+        # command 入口仍胜出）
+        now0 = _t.monotonic()
+        rep2 = progress_mod.make_reporter(
+            str(tmp_path), str(tmp_path / "y.gd"),
+            progress={"channel": "parallel", "jobs": 4, "slice_total": 20,
+                      "run_started_monotonic": now0 - 500.0,
+                      "command_started_monotonic": now0 - 100.0},
+            jobs=4)
+        rep2.record(m, {"verdict": "killed"}, 0.5)
+        eta2 = rep2.payload()["eta"]
+        assert eta2["elapsed_s"] == pytest.approx(
+            _t.monotonic() - (now0 - 100.0), abs=2.0), eta2
 
-    def test_envelope_chunks_carry_command_started(self):
-        """编排路径把命令入口起点随 chunk ctx 下发（§SPEC-029 统一参照）。"""
-        import inspect
+    def test_envelope_chunks_carry_command_started(self, monkeypatch):
+        """编排路径把命令入口起点随 chunk ctx 下发（§SPEC-029 统一参照）
+        ——行为证明：仅当 command_started_monotonic 提供时 chunk ctx 带
+        该键，且值逐字透传（不落到 run 起点）。"""
         from godot_qa_toolkit.mutation import executor
-        src = inspect.getsource(executor._impl_parallel_envelope)
-        assert "command_started_monotonic" in src
-        assert executor is not None
+        fake_chunk = {"file": "x.gd", "ids": [1, 2], "path": "/p/x.gd",
+                      "progress": {}}
+        monkeypatch.setattr(
+            executor, "_build_chunks",
+            lambda *a, **k: ([fake_chunk], [], None))
+
+        def fake_worker(chunk):
+            return {"ok": True, "summary": {"file": "x.gd", "mutants": 0,
+                                            "jobs": 1, "killed": 0,
+                                            "survived": 0, "timeout": 0,
+                                            "run_errors": 0, "suspect": 0,
+                                            "invalid_mutants": 0,
+                                            "kill_rate": 0.0,
+                                            "scoped": True,
+                                            "total_sites": 2,
+                                            "uncovered": 0,
+                                            "executed": 0},
+                    "failures": []}
+
+        monkeypatch.setattr(executor, "_chunk_worker", fake_worker)
+        executor._impl_parallel_envelope(
+            ["/p/x.gd"], "/p", budget=1, timeout_s=60, tests_glob=None,
+            jobs=1, binary_kind=None, mutation_warning=None,
+            timeout_factor=2.0, mutate_all=False, reuse_coverage=False,
+            identity=None, worker_channel=None, clock=None, knob_state=None,
+            selection_meta=None, select_mode="full", prewarm_info=None,
+            pool_factory=lambda max_workers: _IdentityPool(),
+            run_t0=None, command_started_monotonic=1100.0)
+        assert fake_chunk["progress"]["command_started_monotonic"] == 1100.0
+        assert fake_chunk["progress"]["run_started_monotonic"] is not None
 
     def test_eta_total_excludes_invalid_precheck_sites(self, tmp_path):
         """§SPEC-032 M1：分片在线 ETA 分母扣除 invalid 预检位点——完成

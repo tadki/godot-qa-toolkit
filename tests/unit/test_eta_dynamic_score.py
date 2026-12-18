@@ -376,6 +376,45 @@ class TestSpec029CommandWall:
                                  require_load_windows=False)
         assert any("code_head" in f for f in result2["failures"])
 
+    def test_code_head_all_missing_fails(self):
+        """Atlas 探针形态的确定性回归（二轮 #3 的 str() 包装缺陷会把缺失
+        变成字符串 "None" 混过全同检查）：**全部**证据（含校准集）缺
+        code_head 时，heads={None} 不是「一个非空非 unknown 字符串」→
+        必须 failed；str() 包装的回归会得到 {"None"} 均匀集合而误放行
+        （verdict=passed）。"""
+        ev = []
+        for i in range(6):
+            r = _record(f"cal-{i}", "calibration")
+            r.pop("code_head")
+            ev.append(r)
+        for i in range(3):
+            r = _record(f"hold-s-{i}", "holdout", channel="serial")
+            r.pop("code_head")
+            ev.append(r)
+        for i in range(3):
+            r = _record(f"hold-p-{i}", "holdout", channel="parallel",
+                        jobs=4)
+            r.pop("code_head")
+            ev.append(r)
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert result["verdict"] == "failed", result["failures"]
+        assert any("code_head" in f for f in result["failures"])
+
+    def test_holdout_gates_sites_and_run_count(self):
+        """数量门逐项钉死：hold-out 有效位点 <16 具名失败；条数不足
+        require_runs 具名失败——两道门各自被关掉时对应失败行消失。"""
+        ev = [_record(f"cal-{i}", "calibration") for i in range(6)]
+        short = _record("hold-short", "holdout")
+        short["executed"] = 10
+        ev.append(short)
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert result["verdict"] == "failed"
+        assert any("valid sites 10 < 16" in f for f in result["failures"])
+        assert any("hold-out runs 1 < require_runs 6" in f
+                   for f in result["failures"])
+
 
 # ---------------------------------------------------------------------------
 # §SPEC-033 最小修复：_cli_score 命令级回归（tuple 键 → json.dumps
@@ -467,3 +506,56 @@ def test_cli_score_multi_digest_groups_and_failure_rc(tmp_path):
     # 三组摘要（aa/bb 来自 serial、cc 为 _record 默认）各自成键、可辨识
     assert len(keys) == 3
     assert all("file-timing=" in k and "cost-priors=" in k for k in keys)
+
+
+def test_run_all_skip_existing_refuses_head_mismatch_and_force_resamples(
+        tmp_path, monkeypatch, capsys):
+    """§SPEC-031 证据绑定代码头（run-all 命令级）：skip-existing 只接受
+    **头一致**的存量证据——头不一致 → REFUSE rc=2；``--force`` 必须绕过
+    skip-existing 真重采（prepare_set 被触达）。rev-parse 以替身提供假头
+    （副本无 .git；本测试只探 refusal 判定逻辑，不触引擎）。"""
+    import subprocess
+    import types
+    from tests.integration import eta_dynamic_acceptance as acc
+    ev = tmp_path / "ev"
+    ev.mkdir()
+    names = ["calibration-serial-00", "calibration-serial-01",
+             "calibration-serial-02", "calibration-parallel-03",
+             "calibration-parallel-04", "calibration-parallel-05",
+             "holdout-serial-06", "holdout-parallel-07",
+             "holdout-serial-08", "holdout-parallel-09",
+             "holdout-serial-10", "holdout-parallel-11"]
+    schema = "gqt-eta-dynamic-evidence/1"
+    for name in names:
+        set_name = "calibration" if name.startswith("cal") else "holdout"
+        (ev / f"{name}.json").write_text(json.dumps(
+            dict(_record(name, set_name), schema=schema,
+                 code_head="cafehead")), encoding="utf-8")
+    monkeypatch.setattr(
+        acc, "prepare_set",
+        lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("skip 路径不得触发 prepare_set")))
+    fake = subprocess.CompletedProcess(args=[], returncode=0,
+                                       stdout="cafehead\n", stderr="")
+    monkeypatch.setattr(
+        acc, "subprocess",
+        types.SimpleNamespace(
+            run=lambda *a, **k: fake,
+            TimeoutExpired=subprocess.TimeoutExpired))
+
+    def _args(force=False):
+        return types.SimpleNamespace(workroot=str(tmp_path / "w"),
+                                     evidence=str(ev), godot="godot-dummy",
+                                     gut_dir=None, force=force)
+
+    assert acc._cli_run_all(_args()) == 0  # 头全部一致：12 条 skip，零重采
+    bad = ev / "holdout-serial-06.json"
+    doc = json.loads(bad.read_text(encoding="utf-8"))
+    doc["code_head"] = "olderhead"
+    bad.write_text(json.dumps(doc), encoding="utf-8")
+    assert acc._cli_run_all(_args()) == 2
+    assert "REFUSE skip-existing" in capsys.readouterr().out
+    doc["code_head"] = "cafehead"
+    bad.write_text(json.dumps(doc), encoding="utf-8")
+    with pytest.raises(AssertionError):
+        acc._cli_run_all(_args(force=True))  # force 绕过 skip → 真重采

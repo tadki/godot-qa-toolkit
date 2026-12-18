@@ -98,6 +98,12 @@ class TestEtaContract:
         assert e["channel"] == "serial"
         lo, hi = e["range_s"]
         assert 0 <= lo <= hi
+        # 区间乘子契约（§SPEC-001 range_s=[乐观,保守]）：已知通道区间
+        # 逐值钉死——hi 折叠成 lo（或乘子漂移）在此暴露
+        assert lo == pytest.approx(
+            e["estimate_s"] * eta.RANGE_LO_KNOWN, abs=0.05)
+        assert hi == pytest.approx(
+            e["estimate_s"] * eta.RANGE_HI_KNOWN, abs=0.05)
         assert e["reasons"] == []
 
     def test_no_same_channel_history_is_unavailable_named(self, dry_proj):
@@ -129,13 +135,23 @@ class TestEtaContract:
         assert "zero_executable_sites" in e["reasons"]
 
     def test_missing_jobs_gives_envelope_not_fake_point(self):
-        e = eta.compute_eta(executed=10, jobs_effective=None,
+        """通道不可判定的保守包络：数值精确钉住串/并全跨度（lo = 位点×
+        并行下限×0.25，hi = 位点×串行上限×4.0）——不因 hi=lo 折叠或
+        常数缩水而静默变窄（区间变宽面必须有判别力）。"""
+        executed = 10
+        e = eta.compute_eta(executed=executed, jobs_effective=None,
                             project_root="/tmp")
         assert e["status"] == "estimated"
         assert e["estimate_s"] is None
         assert e["channel"] is None
         lo, hi = e["range_s"]
         assert 0 <= lo <= hi
+        assert lo == pytest.approx(
+            executed * eta.DEFAULT_PER_MUTANT_S / 8.0
+            * eta.RANGE_LO_ENVELOPE, abs=0.05)
+        assert hi == pytest.approx(
+            executed * eta.DEFAULT_PER_MUTANT_S * eta.RANGE_HI_ENVELOPE,
+            abs=0.05)
 
 
 # ---------------------------------------------------------------------------
@@ -474,6 +490,15 @@ class TestCliPhasePreImpl:
                              "channel": "parallel", "at": 2.0})
         _t, _lo, _hi, _src = tail_prior(str(root), res, "parallel")
         assert _t > 0
+        # 只剩负尾段样本的文件：无正样本可用 → 回退版本化缺省 0.40
+        # （若负样本混入，中位数为负值且 source 误标 project_history）
+        eta.record_file_leg(str(root), "res://neg-only.gd",
+                            {"leg_s": 0.0, "post_run_s": -2.844,
+                             "channel": "parallel", "at": 3.0})
+        _t2, _lo2, _hi2, _src2 = tail_prior(str(root), "res://neg-only.gd",
+                                            "parallel")
+        assert _src2 == "default_priors"
+        assert _t2 == pytest.approx(eta.TAIL_DEFAULT_S, abs=0.001)
 
     def test_tail_prior_recent_window_by_time_order(self, tmp_path):
         """§SPEC-032 M2：「近 ≤8 条」按存储旧→新时间序截断——早期的大值
@@ -519,6 +544,28 @@ class TestCliPhasePreImpl:
                                   "at": 2.0})
         assert ok and _t.monotonic() - t0 < 1.0
         assert not lock.exists()  # 写毕释放
+
+    def test_lock_carries_writer_pid_when_it_appears(self, tmp_path,
+                                                     monkeypatch):
+        """Tidy 6b3ff34 原子入位契约：锁文件出现即带完整持有者 pid——
+        硬链接发生的那一刻临时件内容就是本进程 pid（create-then-write
+        的空窗变异：先入位后写 pid / 写错 pid / 写空，都在此被抓住）。"""
+        import os as _os
+        from pathlib import Path as _Path
+        from godot_qa_toolkit.mutation import eta as _eta
+        seen: dict = {}
+        orig_link = _os.link
+
+        def _spy_link(src, dst, **kw):
+            seen["content"] = _Path(src).read_text(encoding="utf-8")
+            seen["pid"] = _os.getpid()
+            return orig_link(src, dst, **kw)
+
+        monkeypatch.setattr(_eta.os, "link", _spy_link)
+        assert _eta.record_file_leg(str(tmp_path), "res://x.gd",
+                                    {"leg_s": 1.0, "channel": "serial",
+                                     "at": 1.0})
+        assert seen["content"] == str(seen["pid"]), seen
 
     def test_corrupt_numeric_samples_skipped_named(self, tmp_path):
         """§SPEC-032 M3：损坏数值字段的样本整条跳过——compute_eta 不抛
@@ -705,6 +752,25 @@ class TestStderrDisclosure:
         out = capsys.readouterr().err.strip()
         assert out.startswith("mutation ETA: unavailable reason=")
         assert "missing_executed_estimate" in out
+
+    def test_stderr_line_estimated_carries_fields(self, tmp_path, capsys):
+        """estimated 摘要行逐字段钉死（channel/est/range/calibration）——
+        dry_proj 无史场景走不到 estimated 行，此测试直接喂同通道历史。"""
+        import sys
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 1, "executed": 6,
+                             "wall_s": 14.0, "channel": "serial",
+                             "at": 1.0})
+        e = eta.compute_eta(executed=6, jobs_effective=1,
+                            project_root=str(tmp_path),
+                            target_res="res://x.gd")
+        assert e["status"] == "estimated"
+        print(eta.stderr_line(e), file=sys.stderr)
+        out = capsys.readouterr().err.strip()
+        assert out.startswith("mutation ETA: estimated")
+        assert "channel=serial" in out
+        assert f"est={e['estimate_s']}s" in out
+        assert "range=[" in out and "calibration=project_history" in out
 
 
 # ---------------------------------------------------------------------------

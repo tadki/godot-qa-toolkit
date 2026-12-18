@@ -388,12 +388,21 @@ class TestFoldRunEta:
 
     def test_fold_no_io_no_threads(self, monkeypatch):
         import builtins
+        import os as _os
         threads_before = threading.active_count()
 
-        def _no_open(*a, **k):  # 读侧折叠纯内存——任何 I/O 即失败
-            raise AssertionError("fold_run_eta 不允许 I/O")
+        def _no_io(name):  # 读侧折叠纯内存——任何 I/O 入口即失败
+            def _boom(*a, **k):
+                raise AssertionError(f"fold_run_eta 不允许 I/O（{name}）")
+            return _boom
 
-        monkeypatch.setattr(builtins, "open", _no_open)
+        # 不只堵 builtins.open：os.open/os.write/os.replace/rename/link/
+        # unlink/mkdir/fsync 全封——绕开 open 的落盘变异同样被抓住
+        monkeypatch.setattr(builtins, "open", _no_io("open"))
+        for attr in ("open", "write", "replace", "rename", "link",
+                     "unlink", "mkdir", "makedirs", "truncate", "fsync"):
+            monkeypatch.setattr(_os, attr, _no_io(f"os.{attr}"),
+                                raising=False)
         shards = [self._shard("w0", 6, 4, 2.0, 100.0, 6.0),
                   self._shard("w1", 6, 5, 2.0, 100.1, 6.1)]
         out = fold_run_eta(shards, now_ts=101.0, tail_s=0.40)

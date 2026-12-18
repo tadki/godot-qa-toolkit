@@ -133,6 +133,13 @@ def prepare_set(workroot: Path, set_name: str, godot: str,
     build_project(proj, gut_dir)
     subprocess.run([godot, "--headless", "--path", str(proj), "--import"],
                    capture_output=True, env=env, timeout=900)
+    # §SPEC-023③：根制备时预建归属地图——否则每集首个 dry-run 落
+    # plan_only（eta unavailable），初始数值覆盖不达标。
+    map_build = subprocess.run(
+        [sys.executable, "-m", "godot_qa_toolkit.cli", "measure",
+         "map-update", "--project-root", str(proj)],
+        capture_output=True, text=True, env=env, timeout=1800)
+    print(f"   map-update rc={map_build.returncode}")
     if set_name == "holdout":
         cal_cache = workroot / "calibration-proj" / ".qa-cache"
         dst_cache = proj / ".qa-cache"
@@ -174,10 +181,15 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
          "--select", "full", "--jobs", str(jobs)] + extra,
         capture_output=True, text=True, env=env, timeout=1800)
     initial = None
+    dry_eta_meta = {}
     try:
         doc = json.loads(dry.stdout)
-        initial = (doc.get("summary", {}).get("plan", {}).get("eta")
-                   or {}).get("estimate_s")
+        dry_eta = (doc.get("summary", {}).get("plan", {}).get("eta") or {})
+        initial = dry_eta.get("estimate_s")
+        dry_eta_meta = {"status": dry_eta.get("status"),
+                        "reasons": dry_eta.get("reasons") or [],
+                        "selection_mode": doc.get("summary", {}).get(
+                            "selection_mode")}
     except ValueError:
         pass
 
@@ -187,12 +199,16 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
     start_wall = time.time()
     samples: list[dict] = []
     t0 = time.monotonic()
+    # stdout 落临时文件——JSON 报告（含 eta 动态历史）可超 64KB 管道缓冲，
+    # 轮询期间不读管道会令子进程阻塞在 anon_pipe_write（本轮实证死锁）。
+    stdout_path = workroot / f"{name}.stdout.json"
+    stdout_fh = open(stdout_path, "w", encoding="utf-8")
     proc = subprocess.Popen(
         [sys.executable, "-m", "godot_qa_toolkit.cli", "mutation",
          target_abs, "--project-root", str(proj), "--select", "full",
          "--jobs", str(jobs), "--budget", str(budget)]
         + (["--auto-prepare"] if first_run else []),
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        stdout=stdout_fh, stderr=subprocess.DEVNULL, text=True,
         env=env)
     while proc.poll() is None:
         time.sleep(1.0)
@@ -217,8 +233,17 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
                 eta["done"] = doc.get("done")
                 samples.append({"observed_wall_s": round(
                     time.monotonic() - t0, 3), "eta": eta})
-    out, _err = proc.communicate()
+    stdout_fh.close()
+    proc.wait()
+    out = Path(stdout_path).read_text(encoding="utf-8")
     wall_external = time.monotonic() - t0
+    # ③ §SPEC-023：窗口间冷却——等自然负载落回 light 档以下（≤90s），
+    # 不让连续 run 自增负载；等不到按实测记录（如实）。
+    cooldown_s = 0.0
+    cooldown_cap = 240.0 if set_name == "holdout" else 30.0
+    while _loadavg() >= 2.0 and cooldown_s < cooldown_cap:
+        time.sleep(3.0)
+        cooldown_s += 3.0
     try:
         result = json.loads(out)
     except ValueError:
@@ -234,11 +259,13 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
         "executed": executed,
         "wall_external_s": round(wall_external, 3),
         "initial_estimate_s": initial,
+        "dry_eta": dry_eta_meta,
         "checkpoints_internal": (summary.get("eta_actual") or {}).get(
             "dynamic", {}).get("checkpoints") or {},
         "progress_samples": samples,
         "loadavg_start": _loadavg(),
         "loadavg_end": _loadavg(),
+        "cooldown_after_s": round(cooldown_s, 1),
         "eta_actual": summary.get("eta_actual") or {},
     }
     return record
@@ -321,10 +348,15 @@ def _initial_error(record: dict) -> "float | None":
 
 
 def _checkpoint_errors(record: dict) -> "dict[str, float | None]":
-    wall = record.get("wall_external_s")
+    """§SPEC-023②：checkpoint 误差 = 产品内单调 elapsed_s 首跨快照的
+    total_estimate_s vs eta_actual.wall_s（同一单调起点的高精度墙钟）——
+    不受外部 1s 采样粒度影响。"""
+    wall = ((record.get("eta_actual") or {}).get("wall_s")
+            or record.get("wall_external_s"))
     out: "dict[str, float | None]" = {}
-    for key, hit in checkpoint_estimates(record).items():
-        est = (hit or {}).get("total_estimate_s")
+    cps = record.get("checkpoints_internal") or {}
+    for key in ("n12", "p50", "p75"):
+        est = (cps.get(key) or {}).get("total_estimate_s")
         out[key] = (abs(est - wall) / wall
                     if est is not None and wall else None)
     return out
@@ -353,7 +385,8 @@ def _load_windows(records: list[dict]) -> "list[str]":
 
 def score_evidence(evidence: list[dict], *, require_runs: int = 6,
                    max_initial_error: float = 0.30,
-                   max_online_error: float = 0.10) -> dict:
+                   max_online_error: float = 0.10,
+                   require_load_windows: bool = True) -> dict:
     holdout = [r for r in evidence if r.get("set") == "holdout"]
     calibration = [r for r in evidence if r.get("set") == "calibration"]
     rows = []
@@ -365,17 +398,23 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
         failures.append(
             f"calibration runs {len(calibration)} < require_runs "
             f"{require_runs}")
+    numeric_initial: "dict[str, int]" = {"serial": 0, "parallel": 0}
     for r in holdout:
         sites = int(r.get("executed") or 0)
         if sites < 16:
             failures.append(f"{r.get('name')}: valid sites {sites} < 16")
         ie = _initial_error(r)
         if ie is None:
-            failures.append(f"{r.get('name')}: no initial estimate")
+            # §SPEC-023①：缺同通道历史 → unavailable 具名是合规形态，
+            # 不罚；数值覆盖按通道另查（≥2）。
+            pass
         elif ie > max_initial_error:
             failures.append(
                 f"{r.get('name')}: initial error {ie:.3f} > "
                 f"{max_initial_error}")
+        else:
+            ch = r.get("channel") or "unknown"
+            numeric_initial[ch] = numeric_initial.get(ch, 0) + 1
         cps = _checkpoint_errors(r)
         for key, ce in cps.items():
             if ce is None:
@@ -387,6 +426,7 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
         rows.append({"name": r.get("name"), "channel": r.get("channel"),
                      "jobs": r.get("jobs"), "budget": r.get("budget"),
                      "wall_external_s": r.get("wall_external_s"),
+                     "wall_s": (r.get("eta_actual") or {}).get("wall_s"),
                      "valid_sites": sites,
                      "initial_estimate_s": r.get("initial_estimate_s"),
                      "initial_error": ie,
@@ -394,8 +434,13 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
                          k: (v or {}).get("total_estimate_s")
                          for k, v in checkpoint_estimates(r).items()},
                      "checkpoint_errors": cps})
+    for ch, count in numeric_initial.items():
+        if count < 2:
+            failures.append(
+                f"numeric initial estimates for {ch}: {count} < 2 "
+                "(不能全部以 unavailable 规避)")
     windows = _load_windows(holdout)
-    if len(windows) < 2:
+    if require_load_windows and len(windows) < 2:
         failures.append(
             f"natural load windows {len(windows)} < 2 ({windows}; "
             "不得制造负载——不足即如实未满足)")
@@ -405,6 +450,7 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
             "max_initial_error": max_initial_error,
             "max_online_error": max_online_error,
             "load_windows": windows,
+            "numeric_initial_by_channel": numeric_initial,
             "failures": failures,
             "holdout_rows": rows,
             "calibration_runs": len(calibration),
@@ -436,6 +482,14 @@ def _cli_run_all(args: argparse.Namespace) -> int:
             print(f"skip existing evidence: {name}")
             continue
         proj = prepare_set(workroot, set_name, godot, args.gut_dir, env)
+        warm_marker = workroot / f"{set_name}-warmup.done"
+        if not warm_marker.is_file():
+            print(f"== warm-up {set_name} (吸收首 run 冷启动，不入证据)")
+            run_once(name=f"{set_name}-warmup", set_name="warmup",
+                     channel="parallel", jobs=4, budget=50, proj=proj,
+                     workroot=workroot, godot=godot, env=env,
+                     first_run=True)
+            warm_marker.write_text("done")
         print(f"== run {name} (jobs={jobs} budget={budget})")
         rec = run_once(name=name, set_name=set_name, channel=channel,
                        jobs=jobs, budget=budget, proj=proj,

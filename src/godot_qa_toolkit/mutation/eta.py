@@ -33,7 +33,7 @@ SCOPE = "command_wall"
 
 FILE_TIMING_DIRNAME = ".qa-cache"
 FILE_TIMING_FILENAME = "gqt-mutation-file-timing.json"
-FILE_TIMING_MAX_SAMPLES = 8
+FILE_TIMING_MAX_SAMPLES = 24
 
 # 版本化缺省先验（标定来源：SEE-1736 只读调查实测——串行 cold 基线
 # 19–71s/位点、并行腿 ~50–100s、地图 create 4–5 分钟、increment 30–60s、
@@ -170,43 +170,31 @@ def compute_eta(*, executed: "int | None",
         "cold-baseline degradation (red map baseline) is not statically "
         "knowable; it is covered by the conservative end of the range")
 
-    # ---- 腿时延先验（§SPEC-004：同文件同通道历史 → 全局先验 → 缺省）----
+    # ---- 腿时延先验（§SPEC-023：数值点估必须有同文件同通道实测史）----
+    # 短并行 / 冷启动场景下，全局先验（per_mutant/slot_fixed）与异通道
+    # 腿时延都不可辨识（slot_fixed 在秒级小面上 3-12× 偏差实证）——缺同
+    # 通道历史一律 unavailable 具名，不给假点估。
     leg_s: "float | None" = None
     history = load_file_leg(project_root, target_res) if target_res else []
-    # 同通道优先（串/并腿时延不可互换——SEE-1754 §SPEC-021 教训），无
-    # 同通道样本再回退最近样本。
     same_channel = [s for s in history
                     if s.get("channel") == ("serial" if serial else
                                             "parallel")]
-    if same_channel:
-        leg_s = float(same_channel[-1]["leg_s"])
-        eta["calibration_source"] = "project_history"
-        eta["sample_count"] = len(same_channel)
-        eta["assumptions"].append(
-            f"per-site leg from this file's own last {channel} run "
-            f"({leg_s:.1f}s/leg); machine load varies between windows")
-    elif history:
-        leg_s = float(history[-1]["leg_s"])
-        eta["calibration_source"] = "project_history"
-        eta["sample_count"] = len(history)
-        eta["assumptions"].append(
-            f"per-site leg from this file's own last run "
-            f"({leg_s:.1f}s/leg, different channel); machine load varies "
-            "between windows")
-    elif priors and float(priors.get("per_mutant_s") or 0) > 0:
-        leg_s = float(priors["per_mutant_s"])
-        eta["calibration_source"] = "project_history"
+    if not same_channel:
+        eta["status"] = "unavailable"
+        eta["reasons"].append(
+            f"no same-channel ({channel}) per-file history for this face "
+            "— slot_fixed / cross-channel priors are not identifiable "
+            "(SEE-1754 §SPEC-023); run once to calibrate, or read the "
+            "range-only envelope from summary.plan.eta of a dry-run")
+        eta["calibration_source"] = None
         eta["sample_count"] = None
-        eta["assumptions"].append(
-            "per-site leg from project-wide cost priors (not this file's "
-            "own face); per-file variance is high")
-    else:
-        leg_s = DEFAULT_PER_MUTANT_S
-        eta["calibration_source"] = "default_priors"
-        eta["sample_count"] = 0
-        eta["assumptions"].append(
-            f"versioned default priors ({DEFAULT_PRIORS_VERSION}); no "
-            "project history available yet")
+        return eta
+    leg_s = float(same_channel[-1]["leg_s"])
+    eta["calibration_source"] = "project_history"
+    eta["sample_count"] = len(same_channel)
+    eta["assumptions"].append(
+        f"per-site leg from this file's own last {channel} run "
+        f"({leg_s:.1f}s/leg); machine load varies between windows")
 
     # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm / 基线可静态判定）----
     fixed_s = 0.0
@@ -279,6 +267,10 @@ def compute_eta(*, executed: "int | None",
                 "detail": "warm-slot farm provisioning (cold farm)",
                 "added_s": DEFAULT_FARM_PROVISION_S})
             fixed_s += DEFAULT_FARM_PROVISION_S
+        # §SPEC-023：per-file 同通道腿已按执行位点均摊（含 slot 开销摊
+        # 均），此时叠加 jobs×slot_fixed 属双重计费——只在 leg 来自全局
+        # 先验（无 per-file 史，已 unavailable 不会到这）之外的场景……
+        # 实际上走到这里的 leg 必有 per-file 史，slot_fixed 不再加。
 
     estimate = fixed_s + work_s
     eta["status"] = "estimated"

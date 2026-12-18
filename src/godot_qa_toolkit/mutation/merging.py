@@ -163,6 +163,11 @@ def _accumulate_chunk(agg: dict, cr: dict,
     for k in passthrough_keys:
         if k in s and k != "coverage_prefilter":
             agg[k] = s[k]
+    # SEE-1754 §SPEC-023：eta_dynamic 候选收集（不 last-wins）——挂到
+    # agg 的临时合键，_merge_results 尾部重建 run 级 checkpoint。
+    if s.get("eta_dynamic"):
+        agg.setdefault("_eta_dynamic_candidates", []).append(
+            s["eta_dynamic"])
     merged_pf = _merge_prefilter_disclosure(
         agg.get("coverage_prefilter"), s.get("coverage_prefilter"))
     if merged_pf is not None:
@@ -230,6 +235,10 @@ _PASSTHROUGH_KEYS = (
     "kill_bail_scripts",
     # SEE-1606 P2-R1：基线跳过披露随分片透出
     "baseline_skip",
+    # SEE-1754 §SPEC-023：分片在线动态 ETA 判据面（含逐完成点历史）随
+    # 分片透出；run 级首跨 checkpoint 在 _merge_results 尾部从全部候选
+    # 重建（单点精确，不受外部采样粒度影响）。
+    "eta_dynamic",
     "inject_scheme", "slot_mode", "exec_scheme",
     # SEE-1581：真值选面披露随分片结果透出（只增不改）
     "test_selection",
@@ -382,6 +391,19 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
                           for k, v in sorted(agg["stage_timings"].items())},
         "rss_peak_mb": round(agg["rss_peak_mb"], 1),
     }
+    # SEE-1754 §SPEC-023②：从全部分片候选重建 run 级首跨 checkpoint
+    # （n12/p50/p75，单调 elapsed 精确快照），替代 last-wins 的分片级值。
+    _cands = agg.get("_eta_dynamic_candidates")
+    if _cands:
+        from .eta_online import run_level_checkpoints_from_histories
+        run_cps = run_level_checkpoints_from_histories(_cands)
+        if run_cps:
+            summary["eta_dynamic"] = {
+                "checkpoints": run_cps,
+                "final": _cands[-1].get("final") or {},
+                "history": [e for c in _cands
+                            for e in (c.get("history") or [])],
+            }
     return {
         "tool": "mutation",
         "ok": ok,

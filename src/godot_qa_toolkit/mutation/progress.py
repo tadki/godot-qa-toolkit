@@ -214,11 +214,19 @@ class ProgressReporter:
 
     def eta_disclosure(self) -> "dict | None":
         """§SPEC-020/021：收尾判据快照——checkpoints（n12/p50/p75）+ 终态
-        快照，随 eta_actual 出报告；无跟踪器（eta_ctx 缺失）→ None。"""
+        快照 + 逐完成点历史（§SPEC-023：run 级首跨 checkpoint 由父层从
+        各分片历史重建），随 eta_actual 出报告；无跟踪器 → None。"""
         if self._eta is None:
             return None
+        history = []
+        for entry in self._eta.history():
+            entry = dict(entry)
+            entry["worker"] = self.worker
+            history.append(entry)
         return {"checkpoints": self._eta.checkpoints(),
-                "final": self._eta.snapshot()}
+                "final": self._eta.snapshot(),
+                "worker": self.worker,
+                "history": history}
 
     def _write(self) -> None:
         """tmp + os.replace 原子替换本进程分片（非共享路径，无写竞争）。"""

@@ -43,6 +43,10 @@ class OnlineEta:
         self._window: "deque[tuple[float, int]]" = deque(maxlen=WINDOW)
         self._checkpoints: "dict[str, dict]" = {}
         self._checkpoint_keys_done: set[str] = set()
+        # §SPEC-023：逐完成点快照历史（单调 elapsed、高精度）——run 级
+        # 首跨 checkpoint 由父层从各分片历史重建；线性于本分片位面，与
+        # mutants 列表同量级（内存有界）。
+        self._history: "list[dict]" = []
 
     # -- 写侧（位点完成点调用；时间可注入便于测试） ----------------------
 
@@ -52,6 +56,13 @@ class OnlineEta:
         self.completed += 1
         self._window.append((now, self.completed))
         snap = self.snapshot(now)
+        self._history.append({
+            "elapsed_s": snap["elapsed_s"], "completed": self.completed,
+            "total": self.total,
+            "remaining_s": snap["remaining_s"],
+            "total_estimate_s": snap["total_estimate_s"],
+            "rate_sites_per_s": snap.get("rate_sites_per_s"),
+            "status": snap["status"]})
         for key, hit in (
                 ("n12", self.completed >= LEARNING_SAMPLES),
                 ("p50", self.total > 0
@@ -68,6 +79,9 @@ class OnlineEta:
 
     def checkpoints(self) -> "dict[str, dict]":
         return dict(self._checkpoints)
+
+    def history(self) -> "list[dict]":
+        return list(self._history)
 
     # -- 读侧（纯函数式快照；任意时刻可调用） ----------------------------
 
@@ -151,3 +165,65 @@ class OnlineEta:
             recent = (c_last - c_mid) / span2
             return min(overall, recent), max(overall, recent)
         return overall, overall
+
+
+def run_level_checkpoints_from_histories(candidates: "list[dict]") -> "dict[str, dict]":
+    """§SPEC-023②：从各分片 eta_dynamic 的逐完成点历史重建 run 级首跨
+    checkpoint（n12/p50/p75）。分片位面互斥 → run 级已完成 = Σ分片已完成；
+    分片内 elapsed 单调（各 worker 近似同时启动，跨分片可比）。每个分片的
+    剩余：estimated 用其 remaining_s；learning 分片用剩余位点 ÷ 窗口实测
+    速率外推——全部实测，无先验。候选无历史 → {}（调用方回退分片级）。"""
+    events: "list[tuple[float, str, dict]]" = []
+    shard_totals: "dict[str, int]" = {}
+    for c in candidates:
+        if not isinstance(c, dict):
+            continue
+        default_worker = str(c.get("worker") or "?")
+        for entry in c.get("history") or []:
+            shard = str(entry.get("worker") or default_worker)
+            events.append((float(entry.get("elapsed_s") or 0.0), shard,
+                           entry))
+            shard_totals.setdefault(shard, int(entry.get("total") or 0))
+    if not events:
+        return {}
+    events.sort(key=lambda e: (e[0], e[1]))
+    run_total = sum(shard_totals.values())
+    latest: "dict[str, dict]" = {}
+    out: "dict[str, dict]" = {}
+    thresholds = (("n12", 12), ("p50", run_total / 2.0),
+                  ("p75", run_total * 0.75))
+    last_jobs = 0
+    for c in candidates:
+        if isinstance(c, dict):
+            last_jobs = int((c.get("final") or {}).get("jobs")
+                            or last_jobs or 0)
+    for elapsed, shard, entry in events:
+        latest[shard] = entry
+        run_completed = sum(int((latest.get(s) or {}).get("completed")
+                                or 0) for s in shard_totals)
+        crossed = [key for key, threshold in thresholds
+                   if key not in out and run_completed >= threshold]
+        if not crossed:
+            continue
+        remaining_sum = 0.0
+        for s in shard_totals:
+            snap = latest.get(s) or {}
+            rem = snap.get("remaining_s")
+            if rem is None:
+                rate = snap.get("rate_sites_per_s")
+                left = (int(snap.get("total") or 0)
+                        - int(snap.get("completed") or 0))
+                rem = (left / rate) if rate and rate > 0 else 0.0
+            remaining_sum += float(rem or 0.0)
+        for key in crossed:
+            out[key] = {
+                "model": SCHEMA, "scope": SCOPE, "status": "estimated",
+                "checkpoint": key,
+                "elapsed_s": round(elapsed, 3),
+                "completed": run_completed, "total": run_total,
+                "remaining_s": round(remaining_sum, 3),
+                "total_estimate_s": round(elapsed + remaining_sum, 3),
+                "sample_count": run_completed,
+                "channel": "parallel", "jobs": last_jobs, "reasons": [],
+            }
+    return out

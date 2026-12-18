@@ -406,7 +406,11 @@ def _project_single_file(envelope: dict, files: list[str],
 
 def _merge_eta_dynamic(candidates: list) -> "dict | None":
     """各 shard 的 eta_dynamic 合并：checkpoints 按 key 取 sample_count
-    最大者，final 取 updated_at 最新；全空 → None。"""
+    最大者，final 取 updated_at 最新；全空 → None。
+    SEE-1754 §SPEC-023：run 级首跨 checkpoint（n12/p50/p75）从各分片
+    逐完成点历史重建——按分片内单调 elapsed 归并事件流，累计已完成
+    （分片位面互斥、求和），首次跨线时以「跨线时刻已耗 + Σ各分片当时
+    剩余」取精确快照（不受外部 1s 采样粒度影响）。"""
     picked = [c for c in candidates if isinstance(c, dict)]
     if not picked:
         return None
@@ -422,7 +426,70 @@ def _merge_eta_dynamic(candidates: list) -> "dict | None":
         if final is None or (cand_final.get("updated_at") or 0) > \
                 (final.get("updated_at") or 0):
             final = cand_final
+    run_checkpoints = _run_level_checkpoints(picked)
+    if run_checkpoints:
+        checkpoints = run_checkpoints
     return {"checkpoints": checkpoints, "final": final}
+
+
+def _run_level_checkpoints(candidates: list) -> "dict[str, dict]":
+    """从分片逐完成点历史重建 run 级首跨 checkpoint（§SPEC-023②）。
+
+    分片位面互斥（SEE-1525 分片契约）→ 任一时刻 run 级已完成 = 各分片
+    已完成之和；分片内 elapsed 单调（各 worker 进程近似同时启动，跨分片
+    可比）。事件按 elapsed 归并；每个分片保留其最新剩余；首次跨线时
+    total_estimate = 该时刻已耗 + Σ各分片剩余（全部实测，无先验）。"""
+    events: "list[tuple[float, str, dict]]" = []
+    shard_totals: "dict[str, int]" = {}
+    for c in candidates:
+        for entry in c.get("history") or []:
+            shard = str(entry.get("worker") or c.get("worker") or "?")
+            events.append((float(entry.get("elapsed_s") or 0.0), shard,
+                           entry))
+            shard_totals.setdefault(shard, int(entry.get("total") or 0))
+    if not events:
+        return {}
+    events.sort(key=lambda e: (e[0], e[1]))
+    run_total = sum(shard_totals.values())
+    latest: "dict[str, dict]" = {}
+    out: "dict[str, dict]" = {}
+    thresholds = (("n12", 12), ("p50", run_total / 2.0), ("p75",
+                                                          run_total * 0.75))
+    for elapsed, shard, entry in events:
+        latest[shard] = entry
+        run_completed = sum(int((latest.get(s) or {}).get("completed")
+                                or 0) for s in shard_totals)
+        for key, threshold in thresholds:
+            if key in out or run_completed < threshold:
+                continue
+            # 各分片剩余：estimated 用其 remaining_s；learning 分片用
+            # 剩余位点 ÷ 窗口实测速率外推（全是实测，无先验）——按 0 计
+            # 会系统性低估（§SPEC-023 返修实证 p50 err 0.6）。
+            remaining_sum = 0.0
+            for s in shard_totals:
+                snap = latest.get(s) or {}
+                rem = snap.get("remaining_s")
+                if rem is None:
+                    rate = snap.get("rate_sites_per_s")
+                    left = (int(snap.get("total") or 0)
+                            - int(snap.get("completed") or 0))
+                    rem = (left / rate) if rate and rate > 0 else 0.0
+                remaining_sum += float(rem or 0.0)
+            out[key] = {
+                "model": "gqt-online-eta/1", "scope": "command_wall",
+                "status": "estimated", "checkpoint": key,
+                "elapsed_s": round(elapsed, 3),
+                "completed": run_completed, "total": run_total,
+                "remaining_s": round(remaining_sum, 3),
+                "total_estimate_s": round(elapsed + remaining_sum, 3),
+                "sample_count": run_completed,
+                "channel": "parallel",
+                "jobs": next((int((c.get("final") or {}).get("jobs") or 0)
+                              for c in candidates
+                              if (c.get("final") or {}).get("jobs")), 0),
+                "reasons": [],
+            }
+    return out
 
 def _zero_ref_terminal(file: str, total: int,
                        selection_meta: dict) -> dict | None:

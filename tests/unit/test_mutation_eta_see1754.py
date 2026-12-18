@@ -85,6 +85,11 @@ class TestEtaContract:
 
     def test_estimated_shape_when_channel_known(self, dry_proj):
         proj, target = dry_proj
+        from godot_qa_toolkit.timing import project_relative
+        res = "res://" + project_relative(str(proj), str(target))
+        eta.record_file_leg(str(proj), res,
+                            {"leg_s": 1.0, "jobs": 1, "executed": 6,
+                             "wall_s": 8.0, "channel": "serial", "at": 1.0})
         r = _dry_run(proj, target, jobs=1)
         e = r["summary"]["plan"]["eta"]
         assert e["status"] == "estimated"
@@ -93,6 +98,21 @@ class TestEtaContract:
         lo, hi = e["range_s"]
         assert 0 <= lo <= hi
         assert e["reasons"] == []
+
+    def test_no_same_channel_history_is_unavailable_named(self, dry_proj):
+        """§SPEC-023①：缺同通道 per-file 历史 → unavailable（null 时长 +
+        具名 reasons），禁止跨通道/全局先验假点估（串并两通道）。"""
+        proj, target = dry_proj
+        r = _dry_run(proj, target, jobs=1)
+        e = r["summary"]["plan"]["eta"]
+        assert e["status"] == "unavailable"
+        assert e["estimate_s"] is None and e["range_s"] is None
+        assert any("no same-channel (serial)" in x for x in e["reasons"])
+        r2 = _dry_run(proj, target, jobs=4)
+        e2 = r2["summary"]["plan"]["eta"]
+        assert e2["status"] == "unavailable"
+        assert any("no same-channel (parallel)" in x
+                   for x in e2["reasons"])
 
     def test_unavailable_shape_when_no_estimate(self):
         e = eta.compute_eta(executed=None, jobs_effective=8,
@@ -124,11 +144,16 @@ class TestEtaContract:
 class TestStaticAndFast:
     def test_pure_compute_under_one_second_for_50_sites(self, tmp_path):
         # 50 位点合成计划：纯 ETA 计算 <1s（常数级文件读取 + 算术）。
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 8, "executed": 50,
+                             "wall_s": 300.0, "channel": "parallel",
+                             "at": 1.0})
         t0 = time.perf_counter()
         e = eta.compute_eta(executed=50, jobs_effective=8,
                             project_root=str(tmp_path),
                             target_res="res://x.gd",
-                            map_reason="map_missing", import_missing=True)
+                            map_reason="map_missing", import_missing=True,
+                            farm_warm=True)
         elapsed = time.perf_counter() - t0
         assert e["status"] == "estimated"
         assert elapsed < 1.0, f"ETA 计算耗时 {elapsed:.3f}s ≥ 1s"
@@ -155,40 +180,39 @@ class TestStaticAndFast:
 
 class TestDominantFactors:
     def test_serial_channel_uses_linear_formula(self, tmp_path):
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 1, "executed": 6,
+                             "wall_s": 14.0, "channel": "serial", "at": 1.0})
         e = eta.compute_eta(executed=6, jobs_effective=1,
                             project_root=str(tmp_path),
                             target_res="res://x.gd")
         assert e["channel"] == "serial"
-        assert e["estimate_s"] == pytest.approx(6 * eta.DEFAULT_PER_MUTANT_S)
+        assert e["estimate_s"] == pytest.approx(6 * 2.0)
 
     def test_parallel_uses_effective_jobs_and_rounds(self, tmp_path):
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 8, "executed": 50,
+                             "wall_s": 300.0, "channel": "parallel",
+                             "at": 1.0})
         e = eta.compute_eta(executed=50, jobs_effective=8,
                             project_root=str(tmp_path),
-                            target_res="res://x.gd")
+                            target_res="res://x.gd", farm_warm=True)
         rounds = math.ceil(50 / 8)
-        expected = (eta.DEFAULT_FARM_PROVISION_S
-                    + rounds * eta.DEFAULT_PER_MUTANT_S)
         assert e["channel"] == "parallel"
-        assert e["estimate_s"] == pytest.approx(expected)
+        assert e["estimate_s"] == pytest.approx(rounds * 2.0)
         detail = " ".join(f["detail"] for f in e["dominant_factors"])
         assert f"ceil(50/8)={rounds}" in detail
 
     def test_map_create_and_import_fixed_terms(self, tmp_path):
-        base = eta.compute_eta(executed=10, jobs_effective=1,
-                               project_root=str(tmp_path),
-                               target_res="res://x.gd")
-        create = eta.compute_eta(executed=10, jobs_effective=1,
-                                 project_root=str(tmp_path),
-                                 target_res="res://x.gd",
-                                 map_reason="map_missing")
-        stale = eta.compute_eta(executed=10, jobs_effective=1,
-                                project_root=str(tmp_path),
-                                target_res="res://x.gd",
-                                map_reason="map_stale:tests_changed")
-        imported = eta.compute_eta(executed=10, jobs_effective=1,
-                                   project_root=str(tmp_path),
-                                   target_res="res://x.gd",
-                                   import_missing=True)
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 1, "executed": 10,
+                             "wall_s": 22.0, "channel": "serial", "at": 1.0})
+        kw = dict(executed=10, jobs_effective=1,
+                  project_root=str(tmp_path), target_res="res://x.gd")
+        base = eta.compute_eta(**kw)
+        create = eta.compute_eta(**kw, map_reason="map_missing")
+        stale = eta.compute_eta(**kw, map_reason="map_stale:tests_changed")
+        imported = eta.compute_eta(**kw, import_missing=True)
         assert create["estimate_s"] == pytest.approx(
             base["estimate_s"] + eta.DEFAULT_MAP_CREATE_S)
         assert stale["estimate_s"] == pytest.approx(
@@ -211,17 +235,21 @@ class TestDominantFactors:
 
     def test_budget_truncation_feeds_executed_estimate(self, dry_proj):
         proj, target = dry_proj
+        from godot_qa_toolkit.timing import project_relative
+        res = "res://" + project_relative(str(proj), str(target))
+        eta.record_file_leg(str(proj), res,
+                            {"leg_s": 1.0, "jobs": 1, "executed": 6,
+                             "wall_s": 8.0, "channel": "serial", "at": 1.0})
         r = mrunner.run_mutation(str(target), str(proj), budget=1,
                                  dry_run=True, jobs=1)
         s = r["summary"]
         assert s["budget_truncated"] or s["executed_estimate"] <= 1
         eta_obj = s["plan"]["eta"]
-        # 估算按截断后的 executed_estimate 线性（串行通道 + fixture 的
-        # import 缺失固定项 60s）
+        # 估算按截断后的 executed_estimate 线性（同通道历史 leg=1.0s +
+        # fixture 的 import 缺失固定项 60s）
         assert eta_obj["channel"] == "serial"
         assert eta_obj["estimate_s"] == pytest.approx(
-            s["executed_estimate"] * eta.DEFAULT_PER_MUTANT_S
-            + eta.DEFAULT_IMPORT_S)
+            s["executed_estimate"] * 1.0 + eta.DEFAULT_IMPORT_S)
 
 
 # ---------------------------------------------------------------------------
@@ -229,20 +257,26 @@ class TestDominantFactors:
 # ---------------------------------------------------------------------------
 
 class TestCalibration:
-    def test_default_priors_when_no_history(self, tmp_path):
+    def test_default_priors_without_history_is_unavailable(self, tmp_path):
+        """§SPEC-023①：全局/缺省先验不再给数值点估（不可辨识）——
+        unavailable 具名。"""
         e = eta.compute_eta(executed=4, jobs_effective=1,
                             project_root=str(tmp_path),
                             target_res="res://x.gd")
-        assert e["calibration_source"] == "default_priors"
-        assert e["sample_count"] == 0
+        assert e["status"] == "unavailable"
+        assert e["estimate_s"] is None
+        assert e["calibration_source"] is None
 
-    def test_project_priors_used_as_project_history(self, tmp_path):
+    def test_project_priors_alone_do_not_give_point_estimate(
+            self, tmp_path):
+        """§SPEC-023①：全局 cost-priors 不可辨识（无同通道 per-file 史）
+        → unavailable。"""
         cost_priors.record(str(tmp_path), {"per_mutant": 240.0}, 1, 4)
         e = eta.compute_eta(executed=4, jobs_effective=1,
                             project_root=str(tmp_path),
                             target_res="res://x.gd")
-        assert e["calibration_source"] == "project_history"
-        assert e["estimate_s"] == pytest.approx(4 * 60.0)  # 240/4
+        assert e["status"] == "unavailable"
+        assert e["estimate_s"] is None
 
     def test_per_file_history_wins_with_sample_count(self, tmp_path):
         eta.record_file_leg(str(tmp_path), "res://x.gd",
@@ -255,12 +289,11 @@ class TestCalibration:
                              "at": 2.0})
         e = eta.compute_eta(executed=50, jobs_effective=8,
                             project_root=str(tmp_path),
-                            target_res="res://x.gd")
+                            target_res="res://x.gd", farm_warm=True)
         assert e["calibration_source"] == "project_history"
         assert e["sample_count"] == 2
         rounds = math.ceil(50 / 8)
-        assert e["estimate_s"] == pytest.approx(
-            eta.DEFAULT_FARM_PROVISION_S + rounds * 30.0)
+        assert e["estimate_s"] == pytest.approx(rounds * 30.0)
 
     def test_real_run_backfills_eta_actual_and_file_store(self, tmp_path,
                                                           monkeypatch):
@@ -310,7 +343,7 @@ class TestStderrDisclosure:
         lines = [ln for ln in err.splitlines()
                  if ln.startswith("mutation ETA:")]
         assert len(lines) == 1, f"stderr ETA 行数={len(lines)}：{lines}"
-        assert "channel=" in lines[0]
+        assert ("channel=" in lines[0]) or ("unavailable" in lines[0])
 
     def test_stderr_line_unavailable_names_reason(self, capsys):
         import sys

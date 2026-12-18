@@ -469,6 +469,31 @@ class TestCliPhasePreImpl:
         _t, _lo, _hi, _src = tail_prior(str(root), res, "parallel")
         assert _t > 0
 
+    def test_worker_sample_overhead_uses_serial_queue(self, tmp_path,
+                                                      monkeypatch):
+        """r10 新根因回归：worker 分片样本（切片由同一 worker 串行执行）
+        的 impl 固定开销 = wall − executed×步长——不得误用 ceil(位点/槽位)
+        轮数把 overhead 抬到 6.5–8.2s 污染中位数。"""
+        from godot_qa_toolkit.mutation import runner as mrunner
+        from godot_qa_toolkit.timing import project_relative
+        proj = tmp_path
+        target = proj / "src" / "target.gd"
+        target.parent.mkdir(parents=True)
+        target.write_text("extends Node\n", encoding="utf-8")
+        res = "res://" + project_relative(str(proj), str(target))
+        s = {"stage_timings": {"per_mutant": 7.0, "farm_provision": 0.0,
+                               "baseline": 0.0, "prewarm": 0.0,
+                               "import_prepare": 0.0, "gherkin_arm": 0.0,
+                               "gut_full_arm": 0.0},
+             "jobs": 8, "executed": 7}
+        mrunner._record_eta_actual(s, 7.97, 8, str(proj), str(target))
+        entries = [e for e in eta.load_file_leg(str(proj), res)
+                   if e.get("step_s") is not None]
+        assert entries, "step 样本未落盘"
+        # wall 7.97 − 7 × 1.0 = 0.97（串行队列口径），不是 ceil(7/8)=1 轮
+        # 的 6.7
+        assert entries[-1]["impl_overhead_s"] == pytest.approx(0.97, abs=0.05)
+
     def test_pre_impl_prior_is_recent_eight_median(self, tmp_path):
         for i in range(1, 11):
             eta.record_file_leg(str(tmp_path), "res://x.gd",

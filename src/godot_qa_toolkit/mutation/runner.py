@@ -394,8 +394,11 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
               if _pm > 0 else None)
     impl_overhead_s = None
     if step_s is not None:
-        import math as _math
-        _work = max(1, _math.ceil(executed / max(jobs_eff, 1))) * step_s
+        # 该样本的位点由同一 worker 队列串行执行（串行整跑或分片切片
+        # 同理）：work = executed × step——不是 ceil(executed/jobs) 轮
+        # （jobs 是槽位数，r10 实证 worker 样本误用轮数把 overhead 抬到
+        # 6.5–8.2s 污染中位数）。
+        _work = executed * step_s
         impl_overhead_s = round(max(wall_s - _work, 0.0), 3)
     target_res = "res://" + project_relative(project_root, file_path)
     from .eta import record_file_leg

@@ -82,6 +82,8 @@ from .merging import (  # noqa: F401
 # SEE-1754 Tidy：impl 编排支撑物理迁至 executor_impl 模块（零行为
 # 拆分，同 SEE-1594 BTIDY 先例）；再导出保持既有引用面与 patch 缝。
 from .executor_impl import (  # noqa: F401
+    _dry_run_list,
+    _serial_fast_path,
     _detect_binary_kind,
     _group_by_file,
     _guard_baseline,
@@ -113,54 +115,6 @@ _worker_pool = ProcessPoolExecutor
 # set 时生效并在 stdout 披露（knobs_disclosure）。
 ENV_JOBS_CAP = "GQT_MUTATION_JOBS_CAP"
 ENV_BASELINE_IN_FARM = "GQT_MUTATION_BASELINE_IN_FARM"
-
-def _serial_fast_path(f, project_root, budget, timeout_s, dry_run,
-                      tests_glob, binary_kind, timing_store,
-                      mutation_warning, timeout_factor, reuse_coverage,
-                      identity, worker_channel=None,
-                      select_mode: str = "full",
-                      break_on_baseline_failure: bool = False,
-                      baseline_break_trigger: str =
-                      DEFAULT_BASELINE_DIRTY_TRIGGER,
-                      kill_bail: bool | None = None,
-                      mutate_all: bool = False,
-                      jobs: int | None = None) -> dict:
-    """--jobs 1 单文件串行快路径（SEE-1413；形态与串行路径一致 jobs=1）。
-    SEE-1610 D3：补传 mutate_all（此前静默丢弃 → 差分复用照旧）。"""
-    r = run_mutation(f, project_root, budget=budget, timeout_s=timeout_s,
-                     dry_run=dry_run, tests_glob=tests_glob,
-                     binary_kind=binary_kind, timing_store=timing_store,
-                     mutation_warning=mutation_warning,
-                     timeout_factor=timeout_factor,
-                     reuse_coverage=reuse_coverage, identity=identity,
-                     worker_channel=worker_channel, select_mode=select_mode,
-                     break_on_baseline_failure=break_on_baseline_failure,
-                     baseline_break_trigger=baseline_break_trigger,
-                     kill_bail=kill_bail, mutate_all=mutate_all, jobs=jobs)
-    r["summary"].setdefault("jobs", 1)
-    return {"tool": "mutation", "ok": r["ok"], "jobs": 1, "results": [r]}
-
-def _dry_run_list(files, project_root, budget, timeout_s, tests_glob,
-                  binary_kind, mutation_warning, timeout_factor,
-                  reuse_coverage, identity, worker_channel=None,
-                  select_mode: str = "full",
-                  jobs: int | None = None) -> dict:
-    """多文件 dry-run 清点（零 GUT/零预热/零 baseline）。"""
-    results = [
-        run_mutation(f, project_root, budget=budget, timeout_s=timeout_s,
-                     dry_run=True, tests_glob=tests_glob,
-                     binary_kind=binary_kind,
-                     mutation_warning=mutation_warning,
-                     timeout_factor=timeout_factor,
-                     reuse_coverage=reuse_coverage, identity=identity,
-                     worker_channel=worker_channel, select_mode=select_mode,
-                     jobs=jobs)
-        for f in files
-    ]
-    for result in results:
-        result["summary"].setdefault("jobs", 1)
-    return {"tool": "mutation", "ok": all(r["ok"] for r in results),
-            "jobs": 1, "results": results}
 
 
 def jobs_cap() -> int:

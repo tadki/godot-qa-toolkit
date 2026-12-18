@@ -243,23 +243,13 @@ def _rounds(executed: int, jobs: int) -> int:
     return max(1, math.ceil(executed / max(jobs, 1)))
 
 
-def compute_eta(*, executed: "int | None",
-                jobs_effective: "int | None",
-                project_root: str,
-                target_res: "str | None" = None,
-                map_reason: "str | None" = None,
-                import_missing: bool = False,
-                prewarm_required: bool = False,
-                farm_warm: bool = False,
-                baseline_warm: bool = False,
-                timeout_s: int = 600) -> dict:
-    """静态 ETA（只读、常数级）：返回 §SPEC-001 契约对象。
+def _median(vals: "list[float]") -> float:
+    srt = sorted(vals)
+    return srt[len(srt) // 2]
 
-    map_reason：``map_preview_state`` 的 reason（``map_missing`` → create
-    固定项；``map_stale:<factor>`` → increment 固定项；``map_fresh``/其他
-    → 无地图固定项）。冷降级不可静态预知——只进 assumptions 并扩 hi。
-    """
-    eta: dict = {
+
+def _init_eta() -> dict:
+    return {
         "schema": SCHEMA,
         "scope": SCOPE,
         "status": "unavailable",
@@ -273,75 +263,45 @@ def compute_eta(*, executed: "int | None",
         "assumptions": [],
         "reasons": [],
     }
-    if executed is None:
-        eta["reasons"].append("missing_executed_estimate")
-        return eta
-    if executed <= 0:
-        eta["reasons"].append("zero_executable_sites")
-        return eta
-    if jobs_effective is None or jobs_effective <= 0:
-        # 通道都判不了：保守包络（位点数 × 缺省先验的串/并全跨度）。
-        _envelope(eta, executed)
-        return eta
 
-    # ---- 通道（§SPEC-003：与实跑串并仲裁同源同判，无 stderr 副作用）----
+
+def _channel_is_serial(priors: "dict | None", executed: int,
+                       jobs_effective: int) -> bool:
     # 显式 jobs=1 = 用户请求串行（实跑单文件串行快路径）；仲裁只在
     # total > jobs 且小规模域内可能改判串行（cost_priors 同一门）。
     from . import cost_priors
-    priors = cost_priors.load(project_root)
-    serial = (jobs_effective == 1
-              or (executed > jobs_effective
-                  and cost_priors.prefers_serial_quiet(priors, executed,
-                                                       jobs_effective)))
-    channel = "serial" if serial else "parallel"
-    eta["channel"] = channel
-    eta["baseline_source"] = ("map" if map_reason == "map_fresh"
-                              else "unknown")
-    eta["assumptions"].append(
-        "cold-baseline degradation (red map baseline) is not statically "
-        "knowable; it is covered by the conservative end of the range")
+    return (jobs_effective == 1
+            or (executed > jobs_effective
+                and cost_priors.prefers_serial_quiet(priors, executed,
+                                                     jobs_effective)))
 
-    # ---- 腿时延先验（§SPEC-023：数值点估必须有同文件同通道实测史）----
-    # 短并行 / 冷启动场景下，全局先验（per_mutant/slot_fixed）与异通道
-    # 腿时延都不可辨识（slot_fixed 在秒级小面上 3-12× 偏差实证）——缺同
-    # 通道历史一律 unavailable 具名，不给假点估。
-    leg_s: "float | None" = None
-    history = load_file_leg(project_root, target_res) if target_res else []
-    same_channel = [s for s in history
-                    if s.get("channel") == ("serial" if serial else
-                                            "parallel")
-                    and (s.get("leg_s") or s.get("step_s"))]
-    if not same_channel:
-        eta["status"] = "unavailable"
-        eta["reasons"].append(
-            f"no same-channel ({channel}) per-file history for this face "
-            "— slot_fixed / cross-channel priors are not identifiable "
-            "(SEE-1754 §SPEC-023); run once to calibrate, or read the "
-            "range-only envelope from summary.plan.eta of a dry-run")
-        eta["calibration_source"] = None
-        eta["sample_count"] = None
-        return eta
-    leg_s = float(same_channel[-1]["leg_s"])
-    eta["calibration_source"] = "project_history"
-    eta["sample_count"] = len(same_channel)
-    eta["assumptions"].append(
-        f"per-site leg from this file's own last {channel} run "
-        f"({leg_s:.1f}s/leg); machine load varies between windows")
 
-    # ---- CLI 相位（§SPEC-027/029，修正页 C）：scope=command_wall 的初始
-    # 估计必须覆盖 CLI 启动+计划相位。经常性开销用版本化小先验（§SPEC-029
-    # 预登记实测约 3.4s），一次性准备（重新导入/地图续新）走下方既有固定
-    # 项——不得混入经常性历史中位数。
-    phase_s = CLI_PHASE_RECURRING_S
-    eta["dominant_factors"].append({
-        "factor": "cli_phase",
-        "detail": f"CLI startup+plan phase (versioned recurring prior "
-                  f"{phase_s:.2f}s; one-shot prepare (import/map renewal) "
-                  "is a separate fixed term)",
-        "added_s": round(phase_s, 2)})
+def _same_channel_legs(history: "list[dict]",
+                       channel: str) -> "list[dict]":
+    return [s for s in history
+            if s.get("channel") == channel
+            and (s.get("leg_s") or s.get("step_s"))]
 
-    # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm / 基线可静态判定）----
-    fixed_s = phase_s
+
+def _no_same_channel_eta(eta: dict, channel: str) -> dict:
+    """§SPEC-023：缺同文件同通道史 → unavailable 具名，不给假点估。"""
+    eta["status"] = "unavailable"
+    eta["reasons"].append(
+        f"no same-channel ({channel}) per-file history for this face "
+        "— slot_fixed / cross-channel priors are not identifiable "
+        "(SEE-1754 §SPEC-023); run once to calibrate, or read the "
+        "range-only envelope from summary.plan.eta of a dry-run")
+    eta["calibration_source"] = None
+    eta["sample_count"] = None
+    return eta
+
+
+def _add_fixed_terms(eta: dict, priors: "dict | None",
+                     map_reason: "str | None", import_missing: bool,
+                     prewarm_required: bool, baseline_warm: bool,
+                     fixed_s: float) -> float:
+    """§SPEC-003：地图续新 / 导入 / prewarm / 基线可静态判定的固定项
+    （CLI 相位经常性先验由调用方先行计入）。"""
     # 基线阶段：cost-priors 有实测 baseline_s 时计入（暖基线复用轮没这条
     # 先验记录为 0 → 自然不计）；冷热不可静态判定时如实进 assumptions。
     priors_baseline = float((priors or {}).get("baseline_s") or 0.0)
@@ -382,13 +342,18 @@ def compute_eta(*, executed: "int | None",
             "factor": "prewarm",
             "detail": "prewarm proof absent; prepare warms slots",
             "added_s": 0.0})
+    return fixed_s
 
-    # ---- 工作量项（执行位数 = post-diff/budget 的 executed_estimate；
-    # 并行公式使用 effective_jobs，非 dry-run 对外占位的 jobs=1）--------
-    # §SPEC-029 修正页 B：静态 impl 段与动态模型同构——worker 启动/进程池
-    # /分片固定项（impl_overhead_s）+ 轮数 × 稳态步长（step_s）+ 尾段；
-    # 样本取近 ≤8 中位数而非最后一条；不同分片大小的腿不再混用（step_s =
-    # Σ per-site 执行 / 位点数，天然按位点归一）。
+
+def _add_work_term(eta: dict, same_channel: "list[dict]", channel: str,
+                   executed: int, jobs_effective: int, leg_s: float,
+                   project_root: str, target_res: "str | None",
+                   farm_warm: bool, fixed_s: float) -> "tuple[float, float]":
+    """工作量项（§SPEC-029 修正页 B）：返回 (fixed_s, work_s)——impl
+    overhead / 尾段 / farm 平板并入 fixed_s，累加次序与旧实现逐句一致。"""
+    # 并行公式使用 effective_jobs，非 dry-run 对外占位的 jobs=1；
+    # 样本取近 ≤8 中位数而非最后一条；不同分片大小的腿不再混用
+    # （step_s = Σ per-site 执行 / 位点数，天然按位点归一）。
     new_model = [e for e in same_channel
                  if e.get("step_s") is not None]
     tail_s: float = 0.0
@@ -397,13 +362,10 @@ def compute_eta(*, executed: "int | None",
                                             channel)
     rounds = _rounds(executed, jobs_effective)
     if new_model:
-        def _med(vals):
-            srt = sorted(vals)
-            return srt[len(srt) // 2]
-        step_med = _med([float(e["step_s"]) for e in new_model][-8:])
+        step_med = _median([float(e["step_s"]) for e in new_model][-8:])
         overh_vals = [float(e["impl_overhead_s"]) for e in new_model
                       if e.get("impl_overhead_s") is not None][-8:]
-        overh_med = _med(overh_vals) if overh_vals else 0.0
+        overh_med = _median(overh_vals) if overh_vals else 0.0
         work_s = rounds * step_med
         fixed_s += overh_med
         eta["dominant_factors"].append({
@@ -445,6 +407,88 @@ def compute_eta(*, executed: "int | None",
         # 均），此时叠加 jobs×slot_fixed 属双重计费——只在 leg 来自全局
         # 先验（无 per-file 史，已 unavailable 不会到这）之外的场景……
         # 实际上走到这里的 leg 必有 per-file 史，slot_fixed 不再加。
+    return fixed_s, work_s
+
+
+def compute_eta(*, executed: "int | None",
+                jobs_effective: "int | None",
+                project_root: str,
+                target_res: "str | None" = None,
+                map_reason: "str | None" = None,
+                import_missing: bool = False,
+                prewarm_required: bool = False,
+                farm_warm: bool = False,
+                baseline_warm: bool = False,
+                timeout_s: int = 600) -> dict:
+    """静态 ETA（只读、常数级）：返回 §SPEC-001 契约对象。
+
+    map_reason：``map_preview_state`` 的 reason（``map_missing`` → create
+    固定项；``map_stale:<factor>`` → increment 固定项；``map_fresh``/其他
+    → 无地图固定项）。冷降级不可静态预知——只进 assumptions 并扩 hi。
+
+    本函数只做编排与早退判定；通道/固定项/工作量各段拆为
+    ``_channel_is_serial`` / ``_add_fixed_terms`` / ``_add_work_term``。
+    """
+    eta = _init_eta()
+    if executed is None:
+        eta["reasons"].append("missing_executed_estimate")
+        return eta
+    if executed <= 0:
+        eta["reasons"].append("zero_executable_sites")
+        return eta
+    if jobs_effective is None or jobs_effective <= 0:
+        # 通道都判不了：保守包络（位点数 × 缺省先验的串/并全跨度）。
+        _envelope(eta, executed)
+        return eta
+
+    # ---- 通道（§SPEC-003：与实跑串并仲裁同源同判，无 stderr 副作用）----
+    from . import cost_priors
+    priors = cost_priors.load(project_root)
+    serial = _channel_is_serial(priors, executed, jobs_effective)
+    channel = "serial" if serial else "parallel"
+    eta["channel"] = channel
+    eta["baseline_source"] = ("map" if map_reason == "map_fresh"
+                              else "unknown")
+    eta["assumptions"].append(
+        "cold-baseline degradation (red map baseline) is not statically "
+        "knowable; it is covered by the conservative end of the range")
+
+    # ---- 腿时延先验（§SPEC-023：数值点估必须有同文件同通道实测史）----
+    # 短并行 / 冷启动场景下，全局先验（per_mutant/slot_fixed）与异通道
+    # 腿时延都不可辨识（slot_fixed 在秒级小面上 3-12× 偏差实证）——缺同
+    # 通道历史一律 unavailable 具名，不给假点估。
+    history = load_file_leg(project_root, target_res) if target_res else []
+    same_channel = _same_channel_legs(history, channel)
+    if not same_channel:
+        return _no_same_channel_eta(eta, channel)
+    leg_s = float(same_channel[-1]["leg_s"])
+    eta["calibration_source"] = "project_history"
+    eta["sample_count"] = len(same_channel)
+    eta["assumptions"].append(
+        f"per-site leg from this file's own last {channel} run "
+        f"({leg_s:.1f}s/leg); machine load varies between windows")
+
+    # ---- CLI 相位（§SPEC-027/029，修正页 C）：scope=command_wall 的初始
+    # 估计必须覆盖 CLI 启动+计划相位。经常性开销用版本化小先验（§SPEC-029
+    # 预登记实测约 3.4s），一次性准备（重新导入/地图续新）走下方既有固定
+    # 项——不得混入经常性历史中位数。
+    phase_s = CLI_PHASE_RECURRING_S
+    eta["dominant_factors"].append({
+        "factor": "cli_phase",
+        "detail": f"CLI startup+plan phase (versioned recurring prior "
+                  f"{phase_s:.2f}s; one-shot prepare (import/map renewal) "
+                  "is a separate fixed term)",
+        "added_s": round(phase_s, 2)})
+
+    # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm / 基线可静态判定）----
+    fixed_s = _add_fixed_terms(eta, priors, map_reason, import_missing,
+                               prewarm_required, baseline_warm, phase_s)
+
+    # ---- 工作量项（执行位数 = post-diff/budget 的 executed_estimate；
+    # 并行公式使用 effective_jobs，非 dry-run 对外占位的 jobs=1）--------
+    fixed_s, work_s = _add_work_term(eta, same_channel, channel, executed,
+                                     jobs_effective, leg_s, project_root,
+                                     target_res, farm_warm, fixed_s)
 
     estimate = fixed_s + work_s
     eta["status"] = "estimated"

@@ -506,3 +506,53 @@ def _shards_by_worker(run: dict) -> dict:
     for e in run["events"]:
         shards.setdefault(e["worker"], []).append(e)
     return shards
+
+
+# ---------------------------------------------------------------------------
+# 提交 B 尾段回填接线（r6 实证修复）：合并覆盖前取候选，post_run_s 落盘
+# ---------------------------------------------------------------------------
+
+class TestTailBackfillWiring:
+    def test_project_single_file_backfills_post_run_s(self, tmp_path):
+        """单文件投影收尾必须把 post_run_s = wall_s − max(末次完成) 写进
+        file-timing 历史（提交 B 的尾段校准数据通道）——候选须在合并
+        覆盖 results[0].summary.eta_dynamic 之前读取。"""
+        from godot_qa_toolkit.mutation import executor
+        from godot_qa_toolkit.mutation.eta import load_file_leg, \
+            record_file_leg
+
+        root = tmp_path
+        rel = "src/target.gd"
+        target_abs = root / "src" / "target.gd"
+        target_abs.parent.mkdir(parents=True)
+        target_abs.write_text("extends Node\n", encoding="utf-8")
+        res = "res://" + rel
+        # 预置一条腿样本（避免 compute_eta 噪音；也验证不清空历史）
+        record_file_leg(str(root), res, {"leg_s": 0.5, "channel": "parallel",
+                                         "at": 1.0})
+        history = [
+            {"elapsed_s": 7.5, "completed": 4, "total": 4,
+             "worker": "w0", "channel": "parallel"},
+            {"elapsed_s": 8.6, "completed": 4, "total": 4,
+             "worker": "w1", "channel": "parallel"},
+        ]
+        shard_dyn = {"checkpoints": {}, "final": {"jobs": 4},
+                     "worker": "w0", "history": history}
+        envelope = {
+            "results": [{"summary": {"eta_dynamic": dict(shard_dyn),
+                                     "executed": 8}}],
+            "stage_timings": {}, "jobs": 4, "disk_delta_bytes": 0,
+            "stage_reconciliation": {"wall_s": 9.2},
+        }
+        executor._project_single_file(envelope, [str(target_abs)], str(root))
+        entries = load_file_leg(str(root), res)
+        tails = [float(e["post_run_s"]) for e in entries
+                 if e.get("post_run_s") is not None]
+        assert tails, f"post_run_s 未落盘：{entries}"
+        # wall 9.2 − 末次完成 8.6 = 0.6（±舍入）
+        assert tails[-1] == pytest.approx(0.6, abs=0.01)
+        # 合并后的 eta_dynamic 不含 history（契约面不变）
+        merged = envelope["results"][0]["summary"]["eta_dynamic"]
+        assert "history" not in merged
+        assert merged.get("checkpoints") is not None or \
+            merged.get("final") is not None

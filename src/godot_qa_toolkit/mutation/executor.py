@@ -391,9 +391,13 @@ def _project_single_file(envelope: dict, files: list[str],
     # SEE-1754 §SPEC-020/021：并行单文件——聚合各 shard 的在线动态 ETA
     # 判据快照，eta_actual 以信封墙钟（整 run command_wall）为准重建
     # （单 shard 的 eta_actual 墙钟只覆盖本分片）。
+    # §SPEC-026 提交 B：候选须在合并覆盖 results[0] 之前取——合并后的
+    # eta_dynamic 只剩 checkpoints/final（无 history），覆盖后再读会把
+    # 尾段回填的 last_done 静默清空（r6 实证 post_run_s 从未落盘）。
     from ..timing import project_relative as _pr_eta
-    dyn = _merge_eta_dynamic([r.get("summary", {}).get("eta_dynamic")
-                              for r in results],
+    _cands = [r.get("summary", {}).get("eta_dynamic") or {}
+              for r in results]
+    dyn = _merge_eta_dynamic(_cands,
                              project_root=project_root,
                              target_res="res://" + _pr_eta(project_root,
                                                            files[0]))
@@ -409,8 +413,6 @@ def _project_single_file(envelope: dict, files: list[str],
         results[0]["summary"]["eta_actual"] = ea
         # SEE-1754 §SPEC-026 提交 B：尾段单点回填——post_run_s = wall_s −
         # 各分片末次完成时刻最大值（同通道），供下次 dry-run 的尾段先验。
-        _cands = [r.get("summary", {}).get("eta_dynamic") or {}
-                  for r in results]
         last_done = None
         for c in _cands:
             for e in c.get("history") or []:

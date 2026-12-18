@@ -12,10 +12,11 @@
   本身不进任何拟合；外部墙钟独立计时）；
 - 串行（--jobs 1 --select full）与并行（--auto-prepare 编排路径，
   jobs=4）覆盖；工作量经 --budget 变化；
-- 初始估值 = run 前 dry-run 的 plan.eta.estimate_s；在线 checkpoints =
-  外部采样聚合（run 级 completed/total 由分片 eta 求和，run 级
-  total_estimate = 外部已耗 + Σ分片 remaining——分片 eta 即产品写出的
-  机器可读面，读侧聚合沿用进度面既有口径）；
+- 初始估值 = run 前 dry-run 的 plan.eta.estimate_s（与正式 run 同
+  --budget/位点集）；在线 checkpoint = 产品内部首跨快照
+  （eta_actual.dynamic.checkpoints，n12/p50/p75），评分对真实退出的
+  外部墙钟 wall_external_s（§SPEC-029）；外部采样只经读侧折叠 F 生成
+  run 级 timeline 供对账，不参与判分；
 - 负载窗口 = loadavg 自然分桶，不足 2 档如实报未满足。
 
 用法：
@@ -386,8 +387,9 @@ def run_level_timeline(record: dict) -> "list[dict]":
     """分片 eta → run 级时间线：completed/total 求和（分片位面互斥），
     elapsed 用外部墙钟（含基线/地图等固定阶段）。§SPEC-026 修正页 E：
     total_estimate 由读侧折叠 F 给出（与产品 read_progress 同式）——QA
-    可拿实时 run 级 ETA 与父层重建的 checkpoint 对账；评分口径不变
-    （评分仍走产品内部 checkpoint vs eta_actual.wall_s）。"""
+    可拿实时 run 级 ETA 与父层重建的 checkpoint 对账；本时间线只供
+    对账与 checkpoint_estimates 披露，评分走产品内部首跨快照 vs
+    wall_external_s。"""
     ticks: "dict[float, list[dict]]" = {}
     tick_ts: "dict[float, float]" = {}
     for s in record.get("progress_samples") or []:
@@ -412,9 +414,9 @@ def run_level_timeline(record: dict) -> "list[dict]":
         f = fold_run_eta([dict(e) for e in etas],
                          now_ts=tick_ts[wall])
         if f is not None:
-            # F 的 total_estimate_s = run 起点以来时长（与产品
-            # eta_actual.wall_s 同基）；外部 observed_wall_s 另含 prepare
-            # 偏移，两者各自成轴，不作减法换算。
+            # F 的 total_estimate_s 自命令入口起算（分片 elapsed 基点
+            # = 命令入口，含 CLI 相位）；外部 observed_wall_s 自进程启动
+            # 起算，两者同为 command_wall 参照，不作减法换算。
             total_est = round(f["total_estimate_s"], 3)
             remaining_sum = round(f["remaining_s"], 3)
         timeline.append({

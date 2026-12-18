@@ -3,10 +3,11 @@
 评分是纯函数面（score_evidence / checkpoint_estimates）：真机 run 由
 eta_dynamic_acceptance 采集证据，本文件用合成证据行钉评分判据——
 - checkpoint 误差 = 产品内单调首跨快照 total_estimate_s vs
-  eta_actual.wall_s（§SPEC-023②，不受外部 1s 采样粒度影响）；
+  真实退出外部墙钟 wall_external_s（§SPEC-023②/§SPEC-029：不受外部
+  1s 采样粒度影响，参照与初始估计同为 command_wall）；
 - 初始数值覆盖每通道 ≥2、数值全部 ≤30%（§SPEC-023①）；
 - unavailable 初始是合规形态（不入数值覆盖、不罚）；
-- run 级 timeline 从分片历史外推（学习分片用其窗口实测速率）。"""
+- run 级 timeline 由外部采样经读侧折叠 F 得出（只披露，不判分）。"""
 
 from __future__ import annotations
 

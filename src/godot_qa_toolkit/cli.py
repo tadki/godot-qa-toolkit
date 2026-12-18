@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .doctor import cmd_doctor
@@ -1159,6 +1160,10 @@ def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
 
 
 def cmd_mutation(args: argparse.Namespace) -> int:
+    # §SPEC-027/D-013：命令入口单一单调读——pre_impl_s = run t0 − 本值，
+    # 与 run 收尾同一时钟直测（不读最终墙钟反推），进既有 file-timing
+    # 校准存储的可选字段。
+    command_started = time.monotonic()
     from .gutexec.engine import detect_binary_kind
     from .mutation.map_contract import MapContractError
 
@@ -1214,7 +1219,8 @@ def cmd_mutation(args: argparse.Namespace) -> int:
         return rc
     binary_kind = detect_binary_kind()
     try:
-        result = _dispatch_mutation(args, binary_kind)
+        result = _dispatch_mutation(args, binary_kind,
+                                    command_started_monotonic=command_started)
     except (MutationSelectionError, SelectionError) as e:
         return _selection_error_payload(args, e)
     except (BaselineSourceError, MapContractError, BinaryConfigError) as e:
@@ -1306,7 +1312,9 @@ def _warn_mutation_timeout(args: argparse.Namespace) -> None:
         getattr(args, "timeout", None) or DEFAULT_TIMEOUT_S)
 
 
-def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
+def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
+                       command_started_monotonic: "float | None" = None
+                       ) -> dict:
     """mutation 子命令派发（串行 / 并发编排两径，<800/复杂度纪律拆分）。"""
     from .timing import TimingStore
 
@@ -1338,7 +1346,8 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
             and not args.tests:
         multi_concurrency = True
     if not multi_concurrency:
-        return _run_mutation_serial(args, binary_kind)
+        return _run_mutation_serial(args, binary_kind,
+                                    command_started_monotonic=command_started_monotonic)
     from .mutation.executor import run_mutation_files
     # SEE-1413：timing store 只喂退串行路径的 run_mutation（与原串行
     # 快路径同接线）；并发分片路径不接线（worker 分片跳过 store 读写
@@ -1351,6 +1360,7 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str) -> dict:
     _break_flag, _break_trigger = _baseline_break_config(args)
     result = run_mutation_files(
         files, args.project_root,
+        command_started_monotonic=command_started_monotonic,
         precomputed_plan=getattr(args, "_mutation_plan", None),
         budget=args.budget,
         timeout_s=args.timeout, dry_run=args.dry_run,
@@ -1385,7 +1395,9 @@ def _parsed_select_lines(args: argparse.Namespace) -> list[int] | None:
     return parse_lines_spec(raw)
 
 
-def _run_mutation_serial(args: argparse.Namespace, binary_kind: str) -> dict:
+def _run_mutation_serial(args: argparse.Namespace, binary_kind: str,
+                         command_started_monotonic: "float | None" = None
+                         ) -> dict:
     from .mutation.runner import run_mutation
     from .timing import TimingStore
 
@@ -1410,7 +1422,8 @@ def _run_mutation_serial(args: argparse.Namespace, binary_kind: str) -> dict:
     if getattr(args, "auto_prepare", False):
         _set_switch("GQT_MUTATION_AUTO_PREPARE", "1")
     try:
-        return _run_mutation_serial_body(args, binary_kind)
+        return _run_mutation_serial_body(args, binary_kind,
+                                         command_started_monotonic=command_started_monotonic)
     finally:
         for _key, _old in _switches.items():
             if _old is None:
@@ -1420,7 +1433,9 @@ def _run_mutation_serial(args: argparse.Namespace, binary_kind: str) -> dict:
 
 
 def _run_mutation_serial_body(args: argparse.Namespace,
-                              binary_kind: str) -> dict:
+                              binary_kind: str,
+                              command_started_monotonic: "float | None" = None
+                              ) -> dict:
     from .mutation.runner import run_mutation
     from .timing import TimingStore
 
@@ -1450,6 +1465,7 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     result = run_mutation(
         file_path=args.files[0],
         project_root=args.project_root,
+        command_started_monotonic=command_started_monotonic,
         budget=args.budget,
         timeout_s=args.timeout,
         dry_run=args.dry_run,

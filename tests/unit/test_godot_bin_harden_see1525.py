@@ -399,7 +399,7 @@ class TestCliContractHardening:
         win64 = _mk_binary(tmp_path, "Godot_win64.exe", WIN64_MAGIC)
         seen: list[str] = []
 
-        def fake_dispatch(args, binary_kind):
+        def fake_dispatch(args, binary_kind, **kwargs):
             seen.append(binary_kind)
             return {"tool": "mutation", "ok": True, "summary": {},
                     "failures": []}

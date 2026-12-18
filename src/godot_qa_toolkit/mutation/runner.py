@@ -307,6 +307,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
     baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
     jobs: int | None = None,
+    command_started_monotonic: "float | None" = None,
 ) -> dict:
     """单文件 mutation 入口（§SPEC-202 单位级测量面挂载点）。
 
@@ -350,12 +351,17 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         # SEE-1754 §SPEC-004：正式单文件 run 回填 eta_actual（同命令墙钟
         # 口径实测；dry-run 不回填）并经单写者落同文件腿样本供下次校准。
         if not dry_run:
-            _record_eta_actual(s, wall_s, jobs, project_root, file_path)
+            pre_impl_s = None
+            if command_started_monotonic is not None:
+                pre_impl_s = round(max(t0 - command_started_monotonic, 0.0), 3)
+            _record_eta_actual(s, wall_s, jobs, project_root, file_path,
+                               pre_impl_s=pre_impl_s)
     return result
 
 
 def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
-                       project_root: str, file_path: str) -> None:
+                       project_root: str, file_path: str,
+                       pre_impl_s: "float | None" = None) -> None:
     """eta_actual 回填 + 同文件腿样本单写（run_mutation 收尾点机械抽取）。
 
     wall_s = run_mutation 入口到统一 JSON 组装的墙钟（§SPEC-004 command_wall
@@ -376,11 +382,16 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     leg_s = max((wall_s - fixed_s) / max(executed, 1), 0.1)
     target_res = "res://" + project_relative(project_root, file_path)
     from .eta import record_file_leg
-    calibration_recorded = record_file_leg(project_root, target_res, {
+    sample = {
         "leg_s": round(leg_s, 3), "jobs": jobs_eff, "executed": executed,
         "wall_s": round(wall_s, 3),
         "channel": "serial" if jobs_eff == 1 else "parallel",
-        "at": round(time.time(), 3)})
+        "at": round(time.time(), 3)}
+    # §SPEC-027：CLI 相位（pre_impl_s = t0 − command_started，同一单调
+    # 时钟直测）随既有腿样本入校准存储——可选字段，不读最终墙钟反推。
+    if pre_impl_s is not None:
+        sample["pre_impl_s"] = pre_impl_s
+    calibration_recorded = record_file_leg(project_root, target_res, sample)
     s["eta_actual"] = {
         "scope": "command_wall",
         "wall_s": round(wall_s, 3),

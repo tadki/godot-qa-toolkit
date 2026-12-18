@@ -89,7 +89,8 @@ class TestEtaContract:
         res = "res://" + project_relative(str(proj), str(target))
         eta.record_file_leg(str(proj), res,
                             {"leg_s": 1.0, "jobs": 1, "executed": 6,
-                             "wall_s": 8.0, "channel": "serial", "at": 1.0})
+                             "wall_s": 8.0, "channel": "serial",
+                             "pre_impl_s": 0.5, "at": 1.0})
         r = _dry_run(proj, target, jobs=1)
         e = r["summary"]["plan"]["eta"]
         assert e["status"] == "estimated"
@@ -147,7 +148,7 @@ class TestStaticAndFast:
         eta.record_file_leg(str(tmp_path), "res://x.gd",
                             {"leg_s": 2.0, "jobs": 8, "executed": 50,
                              "wall_s": 300.0, "channel": "parallel",
-                             "at": 1.0})
+                             "pre_impl_s": 0.5, "at": 1.0})
         t0 = time.perf_counter()
         e = eta.compute_eta(executed=50, jobs_effective=8,
                             project_root=str(tmp_path),
@@ -182,31 +183,33 @@ class TestDominantFactors:
     def test_serial_channel_uses_linear_formula(self, tmp_path):
         eta.record_file_leg(str(tmp_path), "res://x.gd",
                             {"leg_s": 2.0, "jobs": 1, "executed": 6,
-                             "wall_s": 14.0, "channel": "serial", "at": 1.0})
+                             "wall_s": 14.0, "channel": "serial",
+                             "pre_impl_s": 0.5, "at": 1.0})
         e = eta.compute_eta(executed=6, jobs_effective=1,
                             project_root=str(tmp_path),
                             target_res="res://x.gd")
         assert e["channel"] == "serial"
-        assert e["estimate_s"] == pytest.approx(6 * 2.0)
+        assert e["estimate_s"] == pytest.approx(6 * 2.0 + 0.5)
 
     def test_parallel_uses_effective_jobs_and_rounds(self, tmp_path):
         eta.record_file_leg(str(tmp_path), "res://x.gd",
                             {"leg_s": 2.0, "jobs": 8, "executed": 50,
                              "wall_s": 300.0, "channel": "parallel",
-                             "at": 1.0})
+                             "pre_impl_s": 0.5, "at": 1.0})
         e = eta.compute_eta(executed=50, jobs_effective=8,
                             project_root=str(tmp_path),
                             target_res="res://x.gd", farm_warm=True)
         rounds = math.ceil(50 / 8)
         assert e["channel"] == "parallel"
-        assert e["estimate_s"] == pytest.approx(rounds * 2.0)
+        assert e["estimate_s"] == pytest.approx(rounds * 2.0 + 0.5)
         detail = " ".join(f["detail"] for f in e["dominant_factors"])
         assert f"ceil(50/8)={rounds}" in detail
 
     def test_map_create_and_import_fixed_terms(self, tmp_path):
         eta.record_file_leg(str(tmp_path), "res://x.gd",
                             {"leg_s": 2.0, "jobs": 1, "executed": 10,
-                             "wall_s": 22.0, "channel": "serial", "at": 1.0})
+                             "wall_s": 22.0, "channel": "serial",
+                             "pre_impl_s": 0.5, "at": 1.0})
         kw = dict(executed=10, jobs_effective=1,
                   project_root=str(tmp_path), target_res="res://x.gd")
         base = eta.compute_eta(**kw)
@@ -239,7 +242,8 @@ class TestDominantFactors:
         res = "res://" + project_relative(str(proj), str(target))
         eta.record_file_leg(str(proj), res,
                             {"leg_s": 1.0, "jobs": 1, "executed": 6,
-                             "wall_s": 8.0, "channel": "serial", "at": 1.0})
+                             "wall_s": 8.0, "channel": "serial",
+                             "pre_impl_s": 0.5, "at": 1.0})
         r = mrunner.run_mutation(str(target), str(proj), budget=1,
                                  dry_run=True, jobs=1)
         s = r["summary"]
@@ -249,7 +253,7 @@ class TestDominantFactors:
         # fixture 的 import 缺失固定项 60s）
         assert eta_obj["channel"] == "serial"
         assert eta_obj["estimate_s"] == pytest.approx(
-            s["executed_estimate"] * 1.0 + eta.DEFAULT_IMPORT_S)
+            s["executed_estimate"] * 1.0 + eta.DEFAULT_IMPORT_S + 0.5)
 
 
 # ---------------------------------------------------------------------------
@@ -282,18 +286,18 @@ class TestCalibration:
         eta.record_file_leg(str(tmp_path), "res://x.gd",
                             {"leg_s": 12.0, "jobs": 8, "executed": 50,
                              "wall_s": 200.0, "channel": "parallel",
-                             "at": 1.0})
+                             "pre_impl_s": 0.5, "at": 1.0})
         eta.record_file_leg(str(tmp_path), "res://x.gd",
                             {"leg_s": 30.0, "jobs": 8, "executed": 50,
                              "wall_s": 500.0, "channel": "parallel",
-                             "at": 2.0})
+                             "pre_impl_s": 0.5, "at": 2.0})
         e = eta.compute_eta(executed=50, jobs_effective=8,
                             project_root=str(tmp_path),
                             target_res="res://x.gd", farm_warm=True)
         assert e["calibration_source"] == "project_history"
         assert e["sample_count"] == 2
         rounds = math.ceil(50 / 8)
-        assert e["estimate_s"] == pytest.approx(rounds * 30.0)
+        assert e["estimate_s"] == pytest.approx(rounds * 30.0 + 0.5)
 
     def test_real_run_backfills_eta_actual_and_file_store(self, tmp_path,
                                                           monkeypatch):
@@ -333,6 +337,134 @@ class TestCalibration:
 # ---------------------------------------------------------------------------
 # §SPEC-005：stderr 恰好一行
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# §SPEC-027/D-013：初始静态 ETA 的 CLI 相位校准
+# ---------------------------------------------------------------------------
+
+class TestCliPhasePreImpl:
+    def test_cli_phase_regression_form_covers_command_wall(self, tmp_path):
+        """DoD 回归形态（QA 第六轮实测）：初始估值 8.0s（impl 段）+ CLI
+        相位 3.79s + 外部墙钟 13.012s——校准后的初始估计必须 ≈ 8.0+3.79
+        （覆盖外部墙钟，误差 ≤30%），证明没有把 impl 段误当 command_wall。"""
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 1, "executed": 4,
+                             "wall_s": 9.226, "channel": "serial",
+                             "pre_impl_s": 3.79, "at": 1.0})
+        e = eta.compute_eta(executed=4, jobs_effective=1,
+                            project_root=str(tmp_path),
+                            target_res="res://x.gd")
+        assert e["status"] == "estimated"
+        # work 8.0 + CLI 相位 3.79 = 11.79
+        assert e["estimate_s"] == pytest.approx(8.0 + 3.79, abs=0.05)
+        factors = " ".join(f["factor"] for f in e["dominant_factors"])
+        assert "cli_phase" in factors
+        err = abs(e["estimate_s"] - 13.012) / 13.012
+        assert err <= 0.30, f"对外部墙钟误差 {err:.3f} > 30%"
+        # 相位真实计入（非 impl 段冒充 command_wall）
+        assert e["estimate_s"] > 8.0 + 1.0
+
+    def test_missing_cli_phase_history_is_unavailable_named(self, tmp_path):
+        """缺相位历史：有腿史也不给假点估——unavailable 具名（§SPEC-027）。"""
+        eta.record_file_leg(str(tmp_path), "res://x.gd",
+                            {"leg_s": 2.0, "jobs": 1, "executed": 6,
+                             "wall_s": 14.0, "channel": "serial",
+                             "at": 1.0})
+        e = eta.compute_eta(executed=6, jobs_effective=1,
+                            project_root=str(tmp_path),
+                            target_res="res://x.gd")
+        assert e["status"] == "unavailable"
+        assert e["estimate_s"] is None
+        assert any("pre-impl phase" in r or "CLI" in r
+                   for r in e["reasons"]), e["reasons"]
+
+    def test_pre_impl_prior_is_recent_eight_median(self, tmp_path):
+        for i in range(1, 11):
+            eta.record_file_leg(str(tmp_path), "res://x.gd",
+                                {"leg_s": 1.0, "jobs": 1, "executed": 4,
+                                 "wall_s": 9.0, "channel": "serial",
+                                 "pre_impl_s": float(i), "at": float(i)})
+        p = eta.pre_impl_prior(str(tmp_path), "res://x.gd", "serial")
+        # 近 ≤8 = [3..10]，中位数 7.0
+        assert p == pytest.approx(7.0)
+        # 通道过滤：parallel 无样本 → None
+        assert eta.pre_impl_prior(str(tmp_path), "res://x.gd",
+                                  "parallel") is None
+
+    def test_record_file_leg_accepts_phase_only_sample(self, tmp_path):
+        assert eta.record_file_leg(str(tmp_path), "res://x.gd",
+                                   {"leg_s": 0.0, "pre_impl_s": 3.79,
+                                    "channel": "parallel", "at": 1.0})
+        assert eta.pre_impl_prior(str(tmp_path), "res://x.gd",
+                                  "parallel") == pytest.approx(3.79)
+        # 无任何有效字段的样本仍拒收
+        assert not eta.record_file_leg(str(tmp_path), "res://x.gd",
+                                       {"leg_s": 0.0, "channel": "serial",
+                                        "at": 2.0})
+
+    def test_real_run_records_command_started_phase(self, tmp_path,
+                                                    monkeypatch):
+        """串行收尾把 pre_impl_s = t0 − command_started 直测落 store
+        （同一单调时钟；不读最终墙钟反推）。"""
+        proj, target = _write_project(tmp_path, SRC)
+        fx.seed_projection(
+            proj, target, {IDENT: {"calc.gd": [3]}},
+            scripts=["res://tests/test_x.gd"],
+            instrumentable={"calc.gd": [3]}, identity=_ident(proj))
+        state = {"n": 0}
+
+        def kill_all(root, timeout_s=60, tests_glob=None):
+            state["n"] += 1
+            if state["n"] == 1:
+                return (0, "baseline ok")
+            return (1, KILL_TAIL)
+
+        monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
+        command_started = time.monotonic() - 3.79  # 模拟 CLI 已跑 3.79s
+        r = mrunner.run_mutation(str(target), str(proj), budget=10,
+                                 reuse_coverage=False,
+                                 command_started_monotonic=command_started)
+        assert r["summary"].get("eta_actual")
+        from godot_qa_toolkit.timing import project_relative
+        res = "res://" + project_relative(str(proj), str(target))
+        phases = [float(e["pre_impl_s"]) for e in
+                  eta.load_file_leg(str(proj), res)
+                  if e.get("pre_impl_s") is not None]
+        assert phases, "pre_impl_s 未落 store"
+        assert phases[-1] == pytest.approx(3.79, abs=0.5)
+
+    def test_parallel_envelope_records_phase_to_store(self, tmp_path):
+        """并行 envelope：pre_impl_s 随收尾样本落 store（含尾段合并条目）。"""
+        from godot_qa_toolkit.mutation import executor
+        from godot_qa_toolkit.mutation.eta import load_file_leg, \
+            record_file_leg
+        root = tmp_path
+        rel = "src/target.gd"
+        target_abs = root / "src" / "target.gd"
+        target_abs.parent.mkdir(parents=True)
+        target_abs.write_text("extends Node\n", encoding="utf-8")
+        res = "res://" + rel
+        record_file_leg(str(root), res, {"leg_s": 0.5, "channel": "parallel",
+                                         "at": 1.0})
+        history = [{"elapsed_s": 8.6, "completed": 4, "total": 4,
+                    "worker": "w1"}]
+        envelope = {
+            "results": [{"summary": {"eta_dynamic": {
+                "checkpoints": {}, "final": {"jobs": 4}, "worker": "w0",
+                "history": history}, "executed": 8}}],
+            "stage_timings": {}, "jobs": 4, "disk_delta_bytes": 0,
+            "stage_reconciliation": {"wall_s": 12.39},
+            "pre_impl_s": 3.79,
+        }
+        executor._project_single_file(envelope, [str(target_abs)], str(root))
+        entries = load_file_leg(str(root), res)
+        phases = [float(e["pre_impl_s"]) for e in entries
+                  if e.get("pre_impl_s") is not None]
+        assert phases and phases[-1] == pytest.approx(3.79)
+        tails = [float(e["post_run_s"]) for e in entries
+                 if e.get("post_run_s") is not None]
+        assert tails and tails[-1] == pytest.approx(3.79, abs=0.01)
+
 
 class TestStderrDisclosure:
     def test_dry_run_stderr_has_exactly_one_eta_line(self, dry_proj,

@@ -102,7 +102,8 @@ def record_file_leg(project_root: str, target_res: str,
     写失败仅告警一次后放弃（校准是优化面，不得打破统一 JSON 契约）。"""
     leg_s = float(sample.get("leg_s") or 0)
     post_run_s = sample.get("post_run_s")
-    if leg_s <= 0 and post_run_s is None:
+    pre_impl_s = sample.get("pre_impl_s")
+    if leg_s <= 0 and post_run_s is None and pre_impl_s is None:
         return False
     if not target_res:
         return False
@@ -135,6 +136,20 @@ def record_file_leg(project_root: str, target_res: str,
 
 def _rounds(executed: int, jobs: int) -> int:
     return max(1, math.ceil(executed / max(jobs, 1)))
+
+
+def pre_impl_prior(project_root: str, target_res: "str | None",
+                   channel: str) -> "float | None":
+    """CLI 相位先验（§SPEC-027）：同文件同通道历史条目里 `pre_impl_s`
+    （= t0 − command_started，同一单调时钟）的近 ≤8 个样本中位数；
+    无样本 → None（调用方给 unavailable/range-only 具名，不给假点估）。"""
+    if not target_res:
+        return None
+    vals = sorted(float(e["pre_impl_s"]) for e in load_file_leg(
+        project_root, target_res)
+        if e.get("channel") == channel and e.get("pre_impl_s") is not None
+        and float(e["pre_impl_s"]) > 0)[-8:]
+    return vals[len(vals) // 2] if vals else None
 
 
 def compute_eta(*, executed: "int | None",
@@ -221,8 +236,27 @@ def compute_eta(*, executed: "int | None",
         f"per-site leg from this file's own last {channel} run "
         f"({leg_s:.1f}s/leg); machine load varies between windows")
 
+    # ---- CLI 相位（§SPEC-027/D-013）：scope=command_wall 的初始估计必须
+    # 覆盖 CLI 启动+计划相位——pre_impl_s = t0 − command_started（同一单调
+    # 时钟，run 收尾直测，不读最终墙钟反推）；近 ≤8 同口径样本中位数。
+    # 缺相位历史 → unavailable 具名，不给假点估。
+    phase_s = pre_impl_prior(project_root, target_res, channel)
+    if phase_s is None:
+        eta["status"] = "unavailable"
+        eta["reasons"].append(
+            "no CLI pre-impl phase history (pre_impl_s) for this file/"
+            f"{channel} face — command_wall scope cannot be estimated "
+            "honestly without it (SEE-1754 §SPEC-027); run once to "
+            "calibrate, or read the range-only envelope")
+        return eta
+    eta["dominant_factors"].append({
+        "factor": "cli_phase",
+        "detail": f"CLI startup+plan phase (measured prior "
+                  f"{phase_s:.2f}s, recent ≤8 median)",
+        "added_s": round(phase_s, 2)})
+
     # ---- 固定项（§SPEC-003：地图续新 / 导入 / prewarm / 基线可静态判定）----
-    fixed_s = 0.0
+    fixed_s = phase_s
     # 基线阶段：cost-priors 有实测 baseline_s 时计入（暖基线复用轮没这条
     # 先验记录为 0 → 自然不计）；冷热不可静态判定时如实进 assumptions。
     priors_baseline = float((priors or {}).get("baseline_s") or 0.0)

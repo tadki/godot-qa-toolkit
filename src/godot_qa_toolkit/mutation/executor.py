@@ -237,6 +237,7 @@ def run_mutation_files(
     baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
     run_t0: "float | None" = None,
+    command_started_monotonic: "float | None" = None,
 ) -> dict:
     """多文件 / 多 mutant 编排入口（§SPEC-202 运行级测量面挂载点）。
 
@@ -320,6 +321,11 @@ def run_mutation_files(
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
+    # §SPEC-027/D-013：CLI 相位 = run t0 − 命令入口（同一单调时钟直测），
+    # 信封内部测量字段——收尾单写进既有 file-timing 校准存储。
+    if command_started_monotonic is not None:
+        envelope["pre_impl_s"] = round(
+            max(t0 - command_started_monotonic, 0.0), 3)
     return _finalize_run_envelope(envelope, files, project_root, clock,
                                   knob_state, t0, disk_before)
 
@@ -419,12 +425,19 @@ def _project_single_file(envelope: dict, files: list[str],
                 le = float(e.get("elapsed_s") or 0.0)
                 if last_done is None or le > last_done:
                     last_done = le
+        from .eta import record_file_leg as _rfl
+        from ..timing import project_relative as _pr
+        _res = "res://" + _pr(project_root, files[0])
+        # §SPEC-027：CLI 相位随同一条收尾样本入校准存储（可选字段）。
+        _phase = envelope.get("pre_impl_s")
         if last_done is not None:
-            from .eta import record_file_leg as _rfl
-            from ..timing import project_relative as _pr
-            _res = "res://" + _pr(project_root, files[0])
             _rfl(project_root, _res, {
                 "leg_s": 0.0, "post_run_s": round(float(wall) - last_done, 3),
+                "pre_impl_s": _phase,
+                "channel": "parallel", "at": round(time.time(), 3)})
+        elif _phase is not None:
+            _rfl(project_root, _res, {
+                "leg_s": 0.0, "pre_impl_s": _phase,
                 "channel": "parallel", "at": round(time.time(), 3)})
 
 

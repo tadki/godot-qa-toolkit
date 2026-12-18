@@ -355,17 +355,9 @@ def _finalize_run_envelope(envelope: dict, files: list[str],
     _project_single_file(envelope, files, project_root)
     return envelope
 
-def _project_single_file(envelope: dict, files: list[str],
-                         project_root: str) -> None:
-    """单文件 flat CLI 契约投影：信封键随 unwrap 丢失——运行级测量字段
-    （磁盘增量、旋钮披露）语义上就是该文件的 run，投影进唯一文件的
-    summary；并执行 E6-5 成本先验收尾写（§SPEC-502，单写者，对齐
-    manifest 收尾单点写惯例；0 值保留旧先验合并——串行轮测不到
-    prewarm/baseline 阶段，写 0 不得覆盖既有测量，消除逐轮翻转；
-    短路/零执行轮无新信息，record 内跳过）。"""
-    if not (len(files) == 1 and envelope.get("results")):
-        return
-    results = envelope["results"]
+def _project_run_fields(envelope: dict, results: list) -> None:
+    """运行级测量字段投影进唯一文件 summary：磁盘增量、旋钮披露、
+    prewarm、阶段对账、GUT 诊断、卡住登记与 host_wait 来源。"""
     results[0]["summary"]["disk_delta_bytes"] = \
         envelope["disk_delta_bytes"]
     if envelope.get("knobs"):
@@ -390,14 +382,13 @@ def _project_single_file(envelope: dict, files: list[str],
     _hw = _last_hw()
     if _hw:
         results[0]["summary"]["host_wait"] = dict(_hw)
-    summary = results[0].get("summary") or {}
-    cost_priors.record(project_root, envelope.get("stage_timings") or {},
-                       envelope.get("jobs") or 0,
-                       int(summary.get("executed")
-                           or summary.get("mutants") or 0))
-    # SEE-1754 §SPEC-020/021：并行单文件——聚合各 shard 的在线动态 ETA
-    # 判据快照，eta_actual 以信封墙钟（整 run command_wall）为准重建
-    # （单 shard 的 eta_actual 墙钟只覆盖本分片）。
+
+
+def _project_eta_dynamic(envelope: dict, results: list, project_root: str,
+                         files: list[str]) -> "tuple[dict | None, list]":
+    """各 shard 的在线动态 ETA 合并投影（§SPEC-020/021）；返回
+    (合并结果, 候选)——候选须在合并覆盖 results[0] 之前取（§SPEC-026
+    提交 B），尾段回填还要复用候选里的 history。"""
     # §SPEC-026 提交 B：候选须在合并覆盖 results[0] 之前取——合并后的
     # eta_dynamic 只剩 checkpoints/final（无 history），覆盖后再读会把
     # 尾段回填的 last_done 静默清空（r6 实证 post_run_s 从未落盘）。
@@ -410,71 +401,130 @@ def _project_single_file(envelope: dict, files: list[str],
                                                            files[0]))
     if dyn is not None:
         results[0]["summary"]["eta_dynamic"] = dyn
+    return dyn, _cands
+
+
+def _record_eta_actual_and_tail(envelope: dict, results: list,
+                                project_root: str, files: list[str],
+                                dyn: "dict | None", _cands: list) -> None:
+    """eta_actual 以信封墙钟重建（整 run command_wall，单分片墙钟只覆盖
+    本分片）+ 尾段/步长/overhead 单点回填校准样本（§SPEC-026 提交 B、
+    §SPEC-029 修正页 B/M4）。"""
     wall = (envelope.get("stage_reconciliation") or {}).get("wall_s")
-    if wall:
-        ea = results[0]["summary"].get("eta_actual") or {}
-        ea["scope"] = "command_wall"
-        ea["wall_s"] = round(float(wall), 3)
-        if dyn is not None:
-            ea["dynamic"] = dyn
-        results[0]["summary"]["eta_actual"] = ea
-        # SEE-1754 §SPEC-026 提交 B：尾段单点回填——post_run_s = wall_s −
-        # 各分片末次完成时刻最大值（同通道），供下次 dry-run 的尾段先验。
-        last_done = None
-        for c in _cands:
-            for e in c.get("history") or []:
-                le = float(e.get("elapsed_s") or 0.0)
-                if last_done is None or le > last_done:
-                    last_done = le
-        from .eta import record_file_leg as _rfl
-        from ..timing import project_relative as _pr
-        _res = "res://" + _pr(project_root, files[0])
-        # §SPEC-027：CLI 相位随同一条收尾样本入校准存储（可选字段）。
-        _phase = envelope.get("pre_impl_s")
-        # §SPEC-029 修正页 B：稳态步长与 impl 固定开销直测入样本——
-        # step_s = Σ per-site 执行 / 位点数；impl_overhead_s = wall −
-        # 轮数×步长 − 尾段（worker/pool/slot 固定项，静态模型加回）。
-        _executed = int(summary.get("executed")
-                        or summary.get("mutants") or 0)
-        _jobs_eff = max(int(envelope.get("jobs") or 1), 1)
-        _pm = float((envelope.get("stage_timings") or {})
-                    .get("per_mutant") or 0.0)
-        _step = (round(_pm / _executed, 3)
-                 if _pm > 0 and _executed > 0 else None)
-        _tail = None
-        if last_done is not None:
-            # §SPEC-029：history elapsed 自本提交起为 command 基点（含
-            # CLI 相位），尾段必须与完成时刻同钟——run 总长（command 基
-            # 准）= pre_impl + wall(impl 段)；旧公式 wall − last_done 在
-            # 新基点下为负（r9 实证 −2.84s 污染尾段史）。
-            _pre = float(envelope.get("pre_impl_s") or 0.0)
-            _tail = round(_pre + float(wall) - last_done, 3)
-        _overh = None
-        if _step is not None:
-            import math as _math
-            # §SPEC-032 M4：一次性固定项（baseline/farm/prewarm/import
-            # 等）由静态模型经 priors/map 独立加回——overhead 样本先扣除
-            # 防双计；slot_sync/worker_boot 等经常性项留在 overhead。
-            _st = envelope.get("stage_timings") or {}
-            _one_shot = sum(float(_st.get(k) or 0.0) for k in
-                            ("baseline", "farm_provision", "prewarm",
-                             "import_prepare", "gherkin_arm",
-                             "gut_full_arm"))
-            _work = max(1, _math.ceil(_executed / _jobs_eff)) * _step
-            _overh = round(max(float(wall) - _work - _one_shot
-                               - (float(_tail) if _tail is not None
-                                  else 0.0), 0.0), 3)
-        if last_done is not None:
-            _rfl(project_root, _res, {
-                "leg_s": 0.0, "post_run_s": _tail,
-                "pre_impl_s": _phase, "step_s": _step,
-                "impl_overhead_s": _overh,
-                "channel": "parallel", "at": round(time.time(), 3)})
-        elif _phase is not None or _step is not None:
-            _rfl(project_root, _res, {
-                "leg_s": 0.0, "pre_impl_s": _phase, "step_s": _step,
-                "impl_overhead_s": _overh,
-                "channel": "parallel", "at": round(time.time(), 3)})
+    if not wall:
+        return
+    ea = results[0]["summary"].get("eta_actual") or {}
+    ea["scope"] = "command_wall"
+    ea["wall_s"] = round(float(wall), 3)
+    if dyn is not None:
+        ea["dynamic"] = dyn
+    results[0]["summary"]["eta_actual"] = ea
+    # SEE-1754 §SPEC-026 提交 B：尾段单点回填——post_run_s = wall_s −
+    # 各分片末次完成时刻最大值（同通道），供下次 dry-run 的尾段先验。
+    last_done = None
+    for c in _cands:
+        for e in c.get("history") or []:
+            le = float(e.get("elapsed_s") or 0.0)
+            if last_done is None or le > last_done:
+                last_done = le
+    from .eta import record_file_leg as _rfl
+    from ..timing import project_relative as _pr
+    _res = "res://" + _pr(project_root, files[0])
+    # §SPEC-027：CLI 相位随同一条收尾样本入校准存储（可选字段）。
+    _phase = envelope.get("pre_impl_s")
+    # §SPEC-029 修正页 B：稳态步长与 impl 固定开销直测入样本——
+    # step_s = Σ per-site 执行 / 位点数；impl_overhead_s = wall −
+    # 轮数×步长 − 尾段（worker/pool/slot 固定项，静态模型加回）。
+    summary = results[0].get("summary") or {}
+    _executed = int(summary.get("executed")
+                    or summary.get("mutants") or 0)
+    _jobs_eff = max(int(envelope.get("jobs") or 1), 1)
+    _pm = float((envelope.get("stage_timings") or {})
+                .get("per_mutant") or 0.0)
+    _step = (round(_pm / _executed, 3)
+             if _pm > 0 and _executed > 0 else None)
+    _tail = None
+    if last_done is not None:
+        # §SPEC-029：history elapsed 自本提交起为 command 基点（含
+        # CLI 相位），尾段必须与完成时刻同钟——run 总长（command 基
+        # 准）= pre_impl + wall(impl 段)；旧公式 wall − last_done 在
+        # 新基点下为负（r9 实证 −2.84s 污染尾段史）。
+        _pre = float(envelope.get("pre_impl_s") or 0.0)
+        _tail = round(_pre + float(wall) - last_done, 3)
+    _overh = None
+    if _step is not None:
+        import math as _math
+        # §SPEC-032 M4：一次性固定项（baseline/farm/prewarm/import
+        # 等）由静态模型经 priors/map 独立加回——overhead 样本先扣除
+        # 防双计；slot_sync/worker_boot 等经常性项留在 overhead。
+        _st = envelope.get("stage_timings") or {}
+        _one_shot = sum(float(_st.get(k) or 0.0) for k in
+                        ("baseline", "farm_provision", "prewarm",
+                         "import_prepare", "gherkin_arm",
+                         "gut_full_arm"))
+        _work = max(1, _math.ceil(_executed / _jobs_eff)) * _step
+        _overh = round(max(float(wall) - _work - _one_shot
+                           - (float(_tail) if _tail is not None
+                              else 0.0), 0.0), 3)
+    if last_done is not None:
+        _rfl(project_root, _res, {
+            "leg_s": 0.0, "post_run_s": _tail,
+            "pre_impl_s": _phase, "step_s": _step,
+            "impl_overhead_s": _overh,
+            "channel": "parallel", "at": round(time.time(), 3)})
+    elif _phase is not None or _step is not None:
+        _rfl(project_root, _res, {
+            "leg_s": 0.0, "pre_impl_s": _phase, "step_s": _step,
+            "impl_overhead_s": _overh,
+            "channel": "parallel", "at": round(time.time(), 3)})
+
+
+def _project_single_file(envelope: dict, files: list[str],
+                         project_root: str) -> None:
+    """单文件 flat CLI 契约投影：信封键随 unwrap 丢失——运行级测量字段
+    （磁盘增量、旋钮披露）语义上就是该文件的 run，投影进唯一文件的
+    summary；并执行 E6-5 成本先验收尾写（§SPEC-502，单写者，对齐
+    manifest 收尾单点写惯例；0 值保留旧先验合并——串行轮测不到
+    prewarm/baseline 阶段，写 0 不得覆盖既有测量，消除逐轮翻转；
+    短路/零执行轮无新信息，record 内跳过）。本函数只编排；测量字段、
+    ETA 投影与校准回填分别在 ``_project_run_fields`` /
+    ``_project_eta_dynamic`` / ``_record_eta_actual_and_tail``。"""
+    if not (len(files) == 1 and envelope.get("results")):
+        return
+    results = envelope["results"]
+    _project_run_fields(envelope, results)
+    summary = results[0].get("summary") or {}
+    cost_priors.record(project_root, envelope.get("stage_timings") or {},
+                       envelope.get("jobs") or 0,
+                       int(summary.get("executed")
+                           or summary.get("mutants") or 0))
+    dyn, cands = _project_eta_dynamic(envelope, results, project_root,
+                                      files)
+    _record_eta_actual_and_tail(envelope, results, project_root, files,
+                                dyn, cands)
+
+
+def _pick_latest_checkpoints(candidates: list) -> dict:
+    """checkpoints 按 key 取 sample_count 最大者。"""
+    checkpoints: dict = {}
+    for c in candidates:
+        for key, snap in (c.get("checkpoints") or {}).items():
+            cur = checkpoints.get(key)
+            if cur is None or (snap.get("sample_count") or 0) > \
+                    (cur.get("sample_count") or 0):
+                checkpoints[key] = snap
+    return checkpoints
+
+
+def _pick_latest_final(candidates: list) -> "dict | None":
+    """final 取 updated_at 最新。"""
+    final = None
+    for c in candidates:
+        cand_final = c.get("final") or {}
+        if final is None or (cand_final.get("updated_at") or 0) > \
+                (final.get("updated_at") or 0):
+            final = cand_final
+    return final
 
 
 def _merge_eta_dynamic(candidates: list, project_root: str,
@@ -488,18 +538,8 @@ def _merge_eta_dynamic(candidates: list, project_root: str,
     picked = [c for c in candidates if isinstance(c, dict)]
     if not picked:
         return None
-    checkpoints: dict = {}
-    final = None
-    for c in picked:
-        for key, snap in (c.get("checkpoints") or {}).items():
-            cur = checkpoints.get(key)
-            if cur is None or (snap.get("sample_count") or 0) > \
-                    (cur.get("sample_count") or 0):
-                checkpoints[key] = snap
-        cand_final = c.get("final") or {}
-        if final is None or (cand_final.get("updated_at") or 0) > \
-                (final.get("updated_at") or 0):
-            final = cand_final
+    checkpoints = _pick_latest_checkpoints(picked)
+    final = _pick_latest_final(picked)
     # §SPEC-032 M5：候选 checkpoints 已是上游 run 级重建（merging
     # 单文件汇总路径）→ 不再同批候选重复全量重建。
     from .eta_online import strip_run_level_markers, \

@@ -63,8 +63,9 @@ def test_try_caliper_parallel_kwargs_match_run_parallel_signature(
 
 
 def test_chunk_payloads_carry_slice_total_and_command_base():
-    """H4：分片 progress.total = 本分片位面（len(ids)），slice_total =
-    全 retry 面；command_started_monotonic 随 ctx 下发。"""
+    """H4（二轮）：slice_total = 本分片位面 len(ids)（progress.py 以它
+    优先作在线 ETA 分母）→ 2+1 切片聚合总量 = n_retry=3，不放大；
+    command_started_monotonic 随 ctx 下发。"""
     payloads = _chunk_payloads(
         path="/p/x.gd", project_root="/p", slices=[[1, 2], [3]],
         baseline={}, budget=10, timeout_s=60, tests_glob=None,
@@ -74,8 +75,11 @@ def test_chunk_payloads_carry_slice_total_and_command_base():
         baseline_break_trigger="red", kill_bail=None, run_id="r",
         hang_run_id="h", n_retry=3, changed_events=None,
         run_started_monotonic=500.0, command_started_monotonic=100.0)
-    assert [p["progress"]["total"] for p in payloads] == [2, 1]
-    assert all(p["progress"]["slice_total"] == 3 for p in payloads)
+    assert all(p["progress"]["slice_total"] == len(p["retry_ids"])
+               for p in payloads)
+    assert all(p["progress"]["total"] == 3 for p in payloads)
+    # 聚合证明：在线 ETA 分母（slice_total）Σ = n_retry
+    assert sum(p["progress"]["slice_total"] for p in payloads) == 3
     assert all(p["progress"]["command_started_monotonic"] == 100.0
                for p in payloads)
 

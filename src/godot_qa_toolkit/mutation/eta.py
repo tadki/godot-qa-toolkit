@@ -44,6 +44,9 @@ DEFAULT_MAP_CREATE_S = 270.0
 DEFAULT_MAP_INCREMENT_S = 45.0
 DEFAULT_IMPORT_S = 60.0
 DEFAULT_FARM_PROVISION_S = 95.0
+# 校准 store 写锁等待上限（秒）：活锁（持有者存活）等待后放弃单条样本；
+# 陈旧锁（持有者已死）立即回收，不受此限。monkeypatch 可覆盖（测试）。
+_LOCK_TIMEOUT_S = 5.0
 # §SPEC-029 修正页 C：经常性 CLI 相位（启动+计划+地图新鲜度检查）的版本化
 # 小先验——Archi §028 实测约 3.4s（static_plan 1.45 + 地图检查 1.35 +
 # 导入探测 0.39 + 解释器 0.19）。一次性准备（重新导入/地图续新）走既有
@@ -147,14 +150,39 @@ def record_file_leg(project_root: str, target_res: str,
         return False
     try:
         import time as _t
-        deadline = _t.monotonic() + 5.0
+        deadline = _t.monotonic() + _LOCK_TIMEOUT_S
         while True:
             try:
                 fd = os.open(str(lock),
                              os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode("utf-8"))
                 os.close(fd)
                 break
             except FileExistsError:
+                # §SPEC-032（二轮 LOW）：陈旧锁可回收、活锁不抢——锁内
+                # 写持有者 pid；持有者进程已死 → 锁残留（强杀/断电），
+                # 直接回收重试；持有者存活 → 等待直至 deadline。
+                holder = 0
+                try:
+                    holder = int(lock.read_text(encoding="utf-8").strip()
+                                 or 0)
+                except (OSError, ValueError):
+                    holder = 0
+                holder_alive = False
+                if holder > 0:
+                    try:
+                        os.kill(holder, 0)
+                        holder_alive = True
+                    except ProcessLookupError:
+                        holder_alive = False
+                    except PermissionError:
+                        holder_alive = True  # 存在但不可 signalling
+                if not holder_alive:
+                    try:
+                        lock.unlink()
+                    except OSError:
+                        pass
+                    continue
                 if _t.monotonic() > deadline:
                     print("mutation: eta file-timing lock timeout for "
                           f"{path} — continuing without this sample",

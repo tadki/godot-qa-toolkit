@@ -109,11 +109,13 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
             "retry_ids": list(ids),
             "baseline": baseline,
             "progress": {"run_id": run_id, "worker": f"caliper{i + 1}",
-                         # §SPEC-032 H4：total = 本分片位面（len(ids)），
-                         # slice_total = 全 retry 面——旧口径每片都写
-                         # total=n_retry，读侧 Σ 放大为分片数×n_retry。
-                         "total": len(ids),
-                         "slice_total": n_retry,
+                         # §SPEC-032 H4（二轮）：progress.py 以 slice_total
+                         # 优先作在线 ETA 分母 → slice_total 必须是**本分片
+                         # 位面 len(ids)**，total = 全 retry 面 n_retry
+                         # （人读进度行分母）。旧两版各错一边：初版每片
+                         # total=n_retry（Σ 放大 n 倍），r10 修复又写反。
+                         "total": n_retry,
+                         "slice_total": len(ids),
                          # SEE-1754 §SPEC-026/029：run 级单调起点（与
                          # eta_actual.wall_s 同基）+ 命令入口基点（含已
                          # 发生 CLI 相位）+ 尾段先验 ctx

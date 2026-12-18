@@ -128,6 +128,18 @@ def prepare_set(workroot: Path, set_name: str, godot: str,
     校准写历史、hold-out 消费历史——生产「固定工作根携带历史」口径；
     hold-out run 本身不进任何拟合（§SPEC-021）。"""
     proj = workroot / f"{set_name}-proj"
+    if set_name == "holdout":
+        # §SPEC-031（二轮 #4）：冻结快照在**每次** hold-out prepare 时从
+        # calibration-proj 重新刷新（force 亦然）——校准集更新后旧快照
+        # 不得残留；同轮内 calibration-proj 不再变化 → 各 run 同快照。
+        frozen = workroot / "holdout-frozen"
+        frozen.mkdir(parents=True, exist_ok=True)
+        cal_cache = workroot / "calibration-proj" / ".qa-cache"
+        for fname in ("gqt-mutation-file-timing.json",
+                      "gqt-mutation-cost-priors.json"):
+            src_f = cal_cache / fname
+            if src_f.is_file():
+                shutil.copy2(src_f, frozen / fname)
     if (proj / "project.godot").is_file():
         return proj
     build_project(proj, gut_dir)
@@ -535,18 +547,31 @@ def score_evidence(evidence: list[dict], *, require_runs: int = 6,
             failures.append(
                 f"numeric initial estimates for {ch}: {count} < 2 "
                 "(不能全部以 unavailable 规避)")
-    # §SPEC-031：hold-out 各 run 必须消费同一份冻结 calibration 快照——
-    # 摘要不一致 = 消费了前序 hold-out 样本（污染），failed。
+    # §SPEC-031（二轮 #3）：每条 hold-out 的 file-timing 与 cost-priors
+    # 冻结摘要**都非空且分别全同**——全缺/部分缺/不一致一律 failed。
     snap_digests: "dict[str, list]" = {}
     for r in holdout:
         snap = r.get("cal_snapshot_digest")
-        if snap:
-            snap_digests.setdefault(snap, []).append(r.get("name"))
+        priors = r.get("cal_priors_digest")
+        if not snap or not priors:
+            failures.append(
+                f"{r.get('name')}: 冻结 calibration 快照摘要缺失 "
+                f"(file-timing={bool(snap)}, cost-priors={bool(priors)})"
+                " — 不得放行")
+            continue
+        snap_digests.setdefault((snap, priors),
+                                []).append(r.get("name"))
     if len(snap_digests) > 1:
         failures.append(
             "hold-out runs consumed differing calibration snapshots "
-            f"{ {k: v for k, v in snap_digests.items()} } (冻结快照被"
-            "破坏/未恢复)")
+            f"{ {str(k)[:24]: v for k, v in snap_digests.items()} } "
+            "(冻结快照被破坏/未恢复)")
+    # code_head：全部证据非 unknown 且一致（换头混证 = failed）
+    heads = {str(r.get("code_head")) for r in evidence}
+    if len(heads) != 1 or "unknown" in heads or None in heads             or "" in heads:
+        failures.append(
+            f"evidence code_head missing/non-uniform: {sorted(heads)} "
+            "— 证据必须绑定同一非空提交头")
     # 初始估计缺失且非具名 unavailable → failed（M7）
     for r in holdout:
         if r.get("initial_estimate_s") is None \
@@ -604,10 +629,14 @@ def _cli_run_all(args: argparse.Namespace) -> int:
                                capture_output=True, text=True,
                                cwd=Path(__file__).resolve().parents[2],
                                timeout=30).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        _head = "unknown"
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"REFUSE: git rev-parse failed ({e}) — 证据必须绑定提交头",
+              flush=True)
+        return 2
     if not _head:
-        _head = "unknown"
+        print("REFUSE: git rev-parse returned empty — 证据必须绑定提交头",
+              flush=True)
+        return 2
     print(f"== code head: {_head}")
     # hold-out 串/并交替：run 自身的并行度差异是自然负载档（非制造）。
     plan = ([("calibration", "serial", 1, 50)] * 3

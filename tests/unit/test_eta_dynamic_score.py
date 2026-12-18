@@ -29,7 +29,10 @@ def _record(name: str, set_name: str, *, executed=20, wall=60.0,
     return {"name": name, "set": set_name, "channel": channel,
             "jobs": jobs, "executed": executed,
             "wall_external_s": wall,
+            "code_head": "abc123",
             "initial_estimate_s": initial,
+            "cal_snapshot_digest": "cc" * 8,
+            "cal_priors_digest": "dd" * 8,
             # §SPEC-031 M7：初始 None = 具名 unavailable（harness 只在
             # status=unavailable 且 reasons 非空时置位）
             "initial_unavailable_named": initial is None,
@@ -229,6 +232,7 @@ class TestSpec029CommandWall:
             r = _record(f"hold-p-{i}", "holdout", channel="parallel",
                         jobs=4)
             r["cal_snapshot_digest"] = snap
+            r["cal_priors_digest"] = "dd" * 8
             ev.append(r)
         for i in range(6):
             r = _record(f"hold-s-{i}", "holdout", channel="serial")
@@ -249,12 +253,62 @@ class TestSpec029CommandWall:
         for i in range(3):
             r = _record(f"hold-s-{i}", "holdout", channel="serial")
             r["cal_snapshot_digest"] = "cc" * 8
+            r["cal_priors_digest"] = "dd" * 8
             ev.append(r)
         for i in range(3):
             r = _record(f"hold-p-{i}", "holdout", channel="parallel",
                         jobs=4)
             r["cal_snapshot_digest"] = "cc" * 8
+            r["cal_priors_digest"] = "dd" * 8
             ev.append(r)
         result = score_evidence(ev, require_runs=6,
                                 require_load_windows=False)
         assert result["verdict"] == "passed", result["failures"]
+
+    def test_missing_or_partial_digests_fail(self):
+        """§SPEC-031（二轮 #3）：快照摘要全缺或部分缺一律 failed；
+        cost-priors 摘要缺失同样 failed。"""
+        ev = [_record(f"cal-{i}", "calibration") for i in range(6)]
+        for i in range(6):
+            r = _record(f"hold-p-{i}", "holdout", channel="parallel",
+                        jobs=4)
+            if i < 3:
+                r["cal_snapshot_digest"] = "ee" * 8
+                r["cal_priors_digest"] = "ff" * 8
+            else:
+                r.pop("cal_snapshot_digest")
+                r.pop("cal_priors_digest")
+            ev.append(r)
+        for i in range(6):
+            ev.append(_record(f"hold-s-{i}", "holdout", channel="serial"))
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert any("快照摘要缺失" in f for f in result["failures"])
+
+    def test_code_head_missing_or_mixed_fails(self):
+        """§SPEC-031（二轮 #3）：code_head unknown/缺失/混合 → failed。"""
+        ev = []
+        for i in range(6):
+            ev.append(_record(f"cal-{i}", "calibration"))
+        r = _record("hold-p-0", "holdout", channel="parallel", jobs=4)
+        r["code_head"] = "unknown"
+        ev.append(r)
+        for i in range(2):
+            ev.append(_record(f"hold-p-{i}", "holdout", channel="parallel",
+                              jobs=4))
+        for i in range(6):
+            ev.append(_record(f"hold-s-{i}", "holdout", channel="serial"))
+        result = score_evidence(ev, require_runs=6,
+                                require_load_windows=False)
+        assert any("code_head" in f for f in result["failures"])
+        # 混合头
+        ev2 = [_record(f"cal-{i}", "calibration") for i in range(6)]
+        h1 = _record("hold-p-0", "holdout", channel="parallel", jobs=4)
+        h2 = _record("hold-p-1", "holdout", channel="parallel", jobs=4)
+        h2["code_head"] = "different"
+        ev2 += [h1, h2]
+        for i in range(6):
+            ev2.append(_record(f"hold-s-{i}", "holdout", channel="serial"))
+        result2 = score_evidence(ev2, require_runs=6,
+                                 require_load_windows=False)
+        assert any("code_head" in f for f in result2["failures"])

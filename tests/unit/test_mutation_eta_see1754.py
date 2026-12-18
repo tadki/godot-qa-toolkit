@@ -491,6 +491,35 @@ class TestCliPhasePreImpl:
                                        "parallel")
         assert s == pytest.approx(0.2)
 
+    def test_lock_live_holder_waits_stale_reclaimed(self, tmp_path,
+                                                    monkeypatch):
+        """§SPEC-032（二轮 LOW）：活锁不抢（持有者存活 → 等待超时放弃）、
+        陈旧锁可回收（持有者已死 → 立即回收写入成功）。"""
+        import os as _os
+        import subprocess as _sp
+        import time as _t
+        from godot_qa_toolkit.mutation import eta as _eta
+        lock = (tmp_path / ".qa-cache"
+                / "gqt-mutation-file-timing.json.lock")
+        lock.parent.mkdir(parents=True)
+        # 活锁：持有者 = 本进程（存活）→ 缩短 deadline 后放弃
+        lock.write_text(str(_os.getpid()), encoding="utf-8")
+        monkeypatch.setattr(_eta, "_LOCK_TIMEOUT_S", 0.2)
+        assert not eta.record_file_leg(str(tmp_path), "res://x.gd",
+                                       {"leg_s": 1.0, "channel": "serial",
+                                        "at": 1.0})
+        assert lock.exists()  # 活锁未被抢
+        # 陈旧锁：持有者 = 已退出子进程的 pid → 立即回收
+        p = _sp.Popen(["true"])
+        p.wait()
+        lock.write_text(str(p.pid), encoding="utf-8")
+        t0 = _t.monotonic()
+        ok = eta.record_file_leg(str(tmp_path), "res://x.gd",
+                                 {"leg_s": 1.0, "channel": "serial",
+                                  "at": 2.0})
+        assert ok and _t.monotonic() - t0 < 1.0
+        assert not lock.exists()  # 写毕释放
+
     def test_corrupt_numeric_samples_skipped_named(self, tmp_path):
         """§SPEC-032 M3：损坏数值字段的样本整条跳过——compute_eta 不抛
         异常；仅剩坏样本时具名 unavailable。"""

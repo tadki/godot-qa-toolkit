@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import heapq
 import time
 from collections import deque
 
@@ -221,8 +222,13 @@ def run_level_checkpoints_from_histories(
       较大者（保守不估短）；队列完全没有步频 → 仅最小二乘；两者都不可
       用 → 不捕获（learning，不冒充收敛）。
     - 区间按 §4.4 + 修正页 D：稳态按步频离散（−10%/+25%），每个非稳态/
-      在飞超 1.8× 步频的 worker 上界再加 3× 步频；尾段 ±0.25。"""
-    events: "list[tuple[float, str, dict]]" = []
+      在飞超 1.8× 步频的 worker 上界再加 3× 步频；尾段 ±0.25。
+
+    §SPEC-032 M5 复杂度契约：事件流 = 各分片（构造即单调）经 k 路归并
+    （heapq.merge，O(N log J) 一次、无全量 sort）；逐事件 O(1)（每
+    worker 定长 deque(≤4) 区间 + 3 标量）；checkpoint 取值 O(J)（仅
+    首跨 3 次折叠，无历史复制）；无未来数据（事件流升序消费）。"""
+    per_shard: "dict[str, list[dict]]" = {}
     shard_totals: "dict[str, int]" = {}
     for c in candidates or []:
         if not isinstance(c, dict):
@@ -232,8 +238,7 @@ def run_level_checkpoints_from_histories(
             if not isinstance(entry, dict):
                 continue
             shard = str(entry.get("worker") or default_worker)
-            events.append((float(entry.get("elapsed_s") or 0.0), shard,
-                           entry))
+            per_shard.setdefault(shard, []).append(entry)
             shard_totals.setdefault(shard, int(entry.get("total") or 0))
         # 尚无完成点的分片：身份只存在于 candidate 级（worker + final
         # total）——量计入 run_total，状态留空，checkpoint 时按非稳态
@@ -244,9 +249,9 @@ def run_level_checkpoints_from_histories(
             if ident and ident != "?":
                 shard_totals.setdefault(
                     ident, int(final.get("total") or 0))
-    if not events:
+                per_shard.setdefault(ident, [])
+    if not per_shard or not any(per_shard.values()):
         return {}
-    events.sort(key=lambda x: (x[0], x[1]))
     run_total = sum(shard_totals.values())
     last_jobs = 0
     for c in candidates or []:
@@ -254,12 +259,21 @@ def run_level_checkpoints_from_histories(
             last_jobs = int((c.get("final") or {}).get("jobs")
                             or last_jobs or 0)
 
+    # k 路归并：各分片构造即按 elapsed 单调（逐完成点追加），零全量
+    # 排序；同刻事件按 shard 名稳定序（tie 永不比较 dict）。
+    # 每分片元组列表 eager 构造——避免生成器闭包对 shard 的晚绑定。
+    streams = [
+        [(float(e.get("elapsed_s") or 0.0), shard, e) for e in entries]
+        for shard, entries in per_shard.items()]
+    merged = heapq.merge(*streams, key=lambda x: x[0])
+
     # 总量是计划值（可预知，非未来信息）；状态只随事件流 O(1) 前进。
     state: "dict[str, dict]" = {
         s: {"total": t, "completed": 0, "first_t": None, "last_t": None,
-            "times": []} for s, t in shard_totals.items()}
+            "intervals": deque(maxlen=4)}
+        for s, t in shard_totals.items()}
     run_completed = 0
-    curve: "list[tuple[float, int]]" = []
+    curve: "deque[tuple[float, int]]" = deque(maxlen=WINDOW)
     out: "dict[str, dict]" = {}
     thresholds = (("n12", 12), ("p50", run_total / 2.0),
                   ("p75", run_total * 0.75))
@@ -268,12 +282,13 @@ def run_level_checkpoints_from_histories(
         max(tail_s_v - 0.25, 0.05)
     tail_hi_v = float(tail_hi) if tail_hi is not None else tail_s_v + 0.25
     tail_source_v = tail_source or "default_priors"
-    for elapsed, shard, entry in events:
+    for elapsed, shard, entry in merged:
         st = state[shard]
         prev = st["completed"]
         st["completed"] = int(entry.get("completed") or prev)
         run_completed += st["completed"] - prev
-        st["times"].append(elapsed)
+        if st["last_t"] is not None:
+            st["intervals"].append(elapsed - st["last_t"])
         if st["first_t"] is None:
             st["first_t"] = elapsed
         st["last_t"] = elapsed
@@ -282,17 +297,14 @@ def run_level_checkpoints_from_histories(
                    if key not in out and run_completed >= threshold]
         if not crossed:
             continue
-        states = []
-        for s, sst in state.items():
-            times = sst["times"]
-            states.append({
-                "worker": s, "total": sst["total"],
-                "completed": sst["completed"], "last_t": sst["last_t"],
-                "first_t": sst["first_t"],
-                "intervals": [b - a for a, b in zip(times, times[1:])]})
+        states = [{"worker": s, "total": sst["total"],
+                   "completed": sst["completed"],
+                   "last_t": sst["last_t"], "first_t": sst["first_t"],
+                   "intervals": list(sst["intervals"])}
+                  for s, sst in state.items()]
         q = queue_aware_remaining(states, now_elapsed=elapsed,
                                   tail_s=tail_s_v)
-        fit = fit_total_estimate(curve, run_total)
+        fit = fit_total_estimate(list(curve), run_total)
         q_work = (float(q["remaining_work_s"]) if q is not None else None)
         fit_work = (float(fit["total_estimate_s"]) - elapsed
                     if fit is not None else None)

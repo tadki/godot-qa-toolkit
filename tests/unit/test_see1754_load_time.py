@@ -120,3 +120,33 @@ def test_all_load_time_zero_execution_not_no_sites(tmp_path):
     assert s["load_time"] == disc
     assert "load-time" in s["note"] and "zero GUT" in s["note"]
     assert s["note"] != "no mutation sites"
+
+
+def test_run_mutation_level_all_load_time_real_wiring(tmp_path,
+                                                      monkeypatch):
+    """§SPEC-030 H2（二轮）run_mutation 级真实接线：load_time 走生产源
+    （plan_execution 返回的 disclosures['load_time']），零执行 → 摘要带
+    load_time 且零 GUT——不再落 no_sites。"""
+    from godot_qa_toolkit.mutation import runner as mrunner
+    proj = tmp_path / "proj"
+    (proj / "src").mkdir(parents=True)
+    target = proj / "src" / "target.gd"
+    target.write_text("extends Node\nvar hp := 1 + 1\n", encoding="utf-8")
+    disc = {"count": 2, "sites": {"d1": 2, "d2": 3},
+            "site_decisions": {"d1": "load_time", "d2": "load_time"}}
+
+    def fake_plan_execution(*args, **kwargs):
+        return ([], [], [], {"load_time": dict(disc)}, [], [])
+
+    monkeypatch.setattr(mrunner, "plan_execution", fake_plan_execution)
+
+    def no_gut(*a, **k):
+        raise AssertionError("全 load_time 不得触发任何 GUT 调用")
+
+    monkeypatch.setattr(mrunner, "_run_gut_on_project", no_gut)
+    r = mrunner.run_mutation(str(target), str(proj), budget=10,
+                             reuse_coverage=False)
+    s = r["summary"]
+    assert s.get("load_time") == disc, s
+    assert "load-time" in s.get("note", "")
+    assert s.get("note") != "no mutation sites"

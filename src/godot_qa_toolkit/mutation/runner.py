@@ -904,14 +904,14 @@ def _core_plan(c: dict, path: Path, project_root: str, original_src: str, *,
     # 仍要回传（§SPEC-007/SEE-1587：文件不得从报告中静默消失）。
     if not executed_list and not reused:
         if not results_uncovered:
-            # §SPEC-030 H2：全 load_time（零执行零复用）不得落 no_sites——
-            # 保留 count/sites/site_decisions，零 GUT、零执行、不进 ok 门。
-            if c.get("load_time"):
-                from .planner import load_time_disclosure
-                ltd = load_time_disclosure(c["load_time"])
-                if c.get("site_decisions"):
-                    ltd = dict(ltd, site_decisions=dict(c["site_decisions"]))
-                disclosures["load_time"] = ltd
+            # §SPEC-030 H2：全 load_time（零执行零复用）不得落 no_sites。
+            # 生产源 = 本次 plan_execution 返回的 disclosures['load_time']
+            # （planner 在 gate 判定处写入）；site_decisions 同源同场。
+            ltd = (disclosures or {}).get("load_time")
+            if ltd:
+                if disclosures.get("site_decisions"):
+                    ltd = dict(ltd, site_decisions=dict(
+                        disclosures["site_decisions"]))
                 return (store2, prior_entries, reused, untouched,
                         disclosures, executed_list, results_uncovered)
             return None

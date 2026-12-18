@@ -556,3 +556,31 @@ class TestTailBackfillWiring:
         assert "history" not in merged
         assert merged.get("checkpoints") is not None or \
             merged.get("final") is not None
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-032 M5（二轮）：真实复杂度——无全量排序/无 O(N²) 区间复制
+# ---------------------------------------------------------------------------
+
+def test_rebuild_scales_linear_large_event_stream():
+    """M5 复杂度回归：50 分片 × 500 事件 = 25000 事件（乱序交织跨分片）
+    重建必须线性完成（<2s）——旧实现每跨线复制全量 intervals（O(N²)
+    累计）并全量 sort，在此规模下退化。"""
+    import time as _t
+    cands = []
+    for j in range(50):
+        base = 0.2 + j * 0.03
+        evs = [{"elapsed_s": round(base + i * 0.021 * (50 - j) / 50
+                                   + i * 0.001, 4),
+                "completed": i + 1, "total": 500, "worker": f"w{j}"}
+               for i in range(500)]
+        cands.append({"worker": f"w{j}", "history": evs,
+                      "final": {"jobs": 50}})
+    # 交织：分片间事件时间重叠（每分片跨度 10.5s+，同一时刻多分片在场）
+    t0 = _t.perf_counter()
+    cps = run_level_checkpoints_from_histories(
+        cands, tail_s=0.4, tail_lo=0.15, tail_hi=0.65,
+        tail_source="default_priors")
+    elapsed = _t.perf_counter() - t0
+    assert set(cps) == {"n12", "p50", "p75"}
+    assert elapsed < 2.0, f"25000 事件重建耗时 {elapsed:.2f}s ≥ 2s"

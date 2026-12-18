@@ -648,3 +648,85 @@ def checkpoints_already_run_level(cps: "dict[str, dict] | None") -> bool:
     全量重建——§SPEC-032 M5）。"""
     snaps = [v for v in (cps or {}).values() if isinstance(v, dict)]
     return bool(snaps) and all(s.get("_run_level") for s in snaps)
+
+
+# ---- 单文件/信封级 ETA 聚合（SEE-1754 Tidy 自 executor 零行为搬入）----
+
+
+def _pick_latest_checkpoints(candidates: list) -> dict:
+    """checkpoints 按 key 取 sample_count 最大者。"""
+    checkpoints: dict = {}
+    for c in candidates:
+        for key, snap in (c.get("checkpoints") or {}).items():
+            cur = checkpoints.get(key)
+            if cur is None or (snap.get("sample_count") or 0) > \
+                    (cur.get("sample_count") or 0):
+                checkpoints[key] = snap
+    return checkpoints
+
+def _pick_latest_final(candidates: list) -> "dict | None":
+    """final 取 updated_at 最新。"""
+    final = None
+    for c in candidates:
+        cand_final = c.get("final") or {}
+        if final is None or (cand_final.get("updated_at") or 0) > \
+                (final.get("updated_at") or 0):
+            final = cand_final
+    return final
+
+def _merge_eta_dynamic(candidates: list, project_root: str,
+                       target_res: str) -> "dict | None":
+    """各 shard 的 eta_dynamic 合并：checkpoints 按 key 取 sample_count
+    最大者，final 取 updated_at 最新；全空 → None。
+    SEE-1754 §SPEC-023：run 级首跨 checkpoint（n12/p50/p75）从各分片
+    逐完成点历史重建——按分片内单调 elapsed 归并事件流，累计已完成
+    （分片位面互斥、求和），首次跨线时以「跨线时刻已耗 + Σ各分片当时
+    剩余」取精确快照（不受外部 1s 采样粒度影响）。"""
+    picked = [c for c in candidates if isinstance(c, dict)]
+    if not picked:
+        return None
+    checkpoints = _pick_latest_checkpoints(picked)
+    final = _pick_latest_final(picked)
+    # §SPEC-032 M5：候选 checkpoints 已是上游 run 级重建（merging
+    # 单文件汇总路径）→ 不再同批候选重复全量重建。
+    from .eta_online import strip_run_level_markers, \
+        checkpoints_already_run_level
+    if not any(checkpoints_already_run_level(c.get("checkpoints"))
+               for c in picked):
+        run_checkpoints = _run_level_checkpoints(picked, project_root,
+                                                 target_res)
+        if run_checkpoints:
+            checkpoints = run_checkpoints
+    return {"checkpoints": strip_run_level_markers(checkpoints),
+            "final": final}
+
+def _run_level_checkpoints(candidates: list, project_root: str,
+                           target_res: str) -> "dict[str, dict]":
+    """§SPEC-026：run 级首跨 checkpoint 统一重建（M 方案）。尾段先验
+    （同通道近 ≤8 样本中位数 → 缺省 0.40s）在此并入；稳态队列感知，
+    非稳态取队列感知与全局曲线最小二乘的较大者。"""
+    from .eta import tail_prior
+    from .eta_online import run_level_checkpoints_from_histories, \
+        strip_run_level_markers, checkpoints_already_run_level
+    tail_s, tail_lo, tail_hi, tail_source = tail_prior(
+        project_root, target_res, "parallel")
+    return run_level_checkpoints_from_histories(
+        candidates, tail_s=tail_s, tail_lo=tail_lo, tail_hi=tail_hi,
+        tail_source=tail_source)
+
+def _tail_ctx(project_root: str, chunk: dict) -> dict:
+    """§SPEC-026 提交 M（修正页 B）：尾段先验经分片 progress ctx 下发
+    （数值 + 来源），worker 写进自己 eta reasons，读侧不额外读校准史。
+    尾段按本分片文件的同通道历史取（近 ≤8 中位数 → 缺省 0.40s）。"""
+    from ..timing import project_relative as _pr
+    from .eta import tail_prior
+    f = chunk.get("file")
+    if not f:
+        return {}
+    try:
+        tail_s, tail_lo, tail_hi, tail_source = tail_prior(
+            project_root, "res://" + _pr(project_root, f), "parallel")
+    except (OSError, ValueError):
+        return {}
+    return {"tail_s": tail_s, "tail_lo": tail_lo, "tail_hi": tail_hi,
+            "tail_source": tail_source}

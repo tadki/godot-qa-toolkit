@@ -379,13 +379,24 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
                                 dyn: "dict | None", _cands: list) -> None:
     """eta_actual 以信封墙钟重建（整 run command_wall，单分片墙钟只覆盖
     本分片）+ 尾段/步长/overhead 单点回填校准样本（§SPEC-026 提交 B、
-    §SPEC-029 修正页 B/M4）。"""
+    §SPEC-029 修正页 B/M4）。
+    §SPEC-034：summary.eta_actual 键集与串行路径一致——至少含
+    scope/wall_s/channel/jobs/executed/baseline_source/
+    calibration_recorded（+dynamic）；baseline_source 与实际复用一致，
+    calibration_recorded 取 record_file_leg 真实返回。"""
     wall = (envelope.get("stage_reconciliation") or {}).get("wall_s")
     if not wall:
         return
-    ea = results[0]["summary"].get("eta_actual") or {}
+    summary = results[0]["summary"]
+    ea = summary.get("eta_actual") or {}
     ea["scope"] = "command_wall"
     ea["wall_s"] = round(float(wall), 3)
+    ea["channel"] = "parallel"
+    ea["jobs"] = max(int(envelope.get("jobs") or 1), 1)
+    ea["executed"] = int(summary.get("executed")
+                         or summary.get("mutants") or 0)
+    ea["baseline_source"] = ("reused" if summary.get("baseline_reused")
+                             else "cold")
     if dyn is not None:
         ea["dynamic"] = dyn
     results[0]["summary"]["eta_actual"] = ea
@@ -393,11 +404,12 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
     # 的直测样本——抽取为 ``_impl_calibration_numbers``；
     # record_file_leg 的落盘形态见 ``_emit_leg_sample``。
     last_done, _phase, _step, _tail, _overh = _impl_calibration_numbers(
-        envelope, results[0].get("summary") or {}, wall, _cands)
+        envelope, summary, wall, _cands)
     from ..timing import project_relative as _pr
     _res = "res://" + _pr(project_root, files[0])
-    _emit_leg_sample(project_root, _res, last_done, _phase, _step,
-                     _tail, _overh)
+    ea["calibration_recorded"] = bool(_emit_leg_sample(
+        project_root, _res, last_done, _phase, _step, _tail, _overh))
+    summary["eta_actual"] = ea
 
 
 def _impl_calibration_numbers(envelope: dict, summary: dict, wall,
@@ -472,20 +484,22 @@ def _impl_overhead(envelope: dict, wall: float, executed: int,
 def _emit_leg_sample(project_root: str, res: str, last_done: "float | None",
                      phase: "float | None", step: "float | None",
                      tail: "float | None",
-                     overh: "float | None") -> None:
-    """record_file_leg 单写者落盘（有完成点带 post_run_s；否则仅相位/步长）。"""
+                     overh: "float | None") -> bool:
+    """record_file_leg 单写者落盘（有完成点带 post_run_s；否则仅相位/步长）。
+    返回 record_file_leg 的真实落盘结果（§SPEC-034 calibration_recorded）。"""
     from .eta import record_file_leg as _rfl
     if last_done is not None:
-        _rfl(project_root, res, {
+        return _rfl(project_root, res, {
             "leg_s": 0.0, "post_run_s": tail,
             "pre_impl_s": phase, "step_s": step,
             "impl_overhead_s": overh,
             "channel": "parallel", "at": round(time.time(), 3)})
-    elif phase is not None or step is not None:
-        _rfl(project_root, res, {
+    if phase is not None or step is not None:
+        return _rfl(project_root, res, {
             "leg_s": 0.0, "pre_impl_s": phase, "step_s": step,
             "impl_overhead_s": overh,
             "channel": "parallel", "at": round(time.time(), 3)})
+    return False
 
 
 def _project_single_file(envelope: dict, files: list[str],

@@ -70,8 +70,12 @@ def _enumerable_dir_scripts(project_root: str,
     from ..gutexec.face import collect_test_scripts, gutconfig_face
     from ..measurement.classify import tests_exclude_entries
     excluded, _features = tests_exclude_entries(str(project_root))
+    # §SPEC-030 H1：`.gutconfig.json` 从**项目根**读取（GUT 同语义）——
+    # 旧实现传了 `--tests` 目录，根配置 include_subdirs/自定义 prefix/
+    # tests.exclude 全部落空（KOL 实证漏 217 个脚本）。
     scripts = collect_test_scripts(str(Path(project_root).resolve()), [g],
-                                   gutconfig_face(base), excluded)
+                                   gutconfig_face(Path(project_root).resolve()),
+                                   excluded)
     return list(scripts)
 
 

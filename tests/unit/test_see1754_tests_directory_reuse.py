@@ -128,6 +128,52 @@ def test_empty_directory_enumerates_empty_conservative(tmp_path):
     assert scripts == []
 
 
+# ---------------------------------------------------------------------------
+# §SPEC-030 H1：`.gutconfig.json` 从项目根读取（GUT 同语义）
+# ---------------------------------------------------------------------------
+
+def test_root_gutconfig_include_subdirs_enumerates_nested(tmp_path):
+    """根配置 include_subdirs=true：目录选面枚举嵌套脚本（H1——旧实现
+    把 --tests 目录当配置根，根配置落空漏 217 个脚本）。"""
+    root = tmp_path / "proj3"
+    (root / "tests" / "unit").mkdir(parents=True)
+    (root / "tests" / "unit" / "test_a.gd").write_text("extends GutTest\n")
+    (root / "tests" / "unit" / "nested").mkdir()
+    (root / "tests" / "unit" / "nested" / "test_n.gd").write_text(
+        "extends GutTest\n")
+    (root / "tests" / "unit" / "helper.gd").write_text("extends Node\n")
+    (root / ".gutconfig.json").write_text(
+        '{"include_subdirs": true}', encoding="utf-8")
+    scripts = planner.selection_scripts_for_gate(
+        str(root), "res://tests/unit/", None)
+    assert scripts == ["res://tests/unit/nested/test_n.gd",
+                       "res://tests/unit/test_a.gd"]
+    # 目录与显式完整清单同键（face 摘要一致——沿用前提）
+    d = planner.store_face_digest("res://tests/unit/", None,
+                                  project_root=str(root))
+    x = planner.store_face_digest(
+        None, ["res://tests/unit/nested/test_n.gd",
+               "res://tests/unit/test_a.gd"])
+    assert d == x
+
+
+def test_root_gutconfig_prefix_and_exclude_honored(tmp_path):
+    """根配置自定义 prefix 与 tests.exclude 与 GUT 同语义。"""
+    root = tmp_path / "proj4"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "check_a.gd").write_text("extends GutTest\n")
+    (root / "tests" / "test_b.gd").write_text("extends GutTest\n")
+    (root / "tests" / "test_skip.gd").write_text("extends GutTest\n")
+    (root / "other").mkdir()
+    (root / "other" / "test_elsewhere.gd").write_text("extends GutTest\n")
+    (root / ".gutconfig.json").write_text(
+        '{"prefix": "check_", "tests": {"exclude": ["res://tests/'
+        'test_skip.gd"]}}', encoding="utf-8")
+    scripts = planner.selection_scripts_for_gate(
+        str(root), "res://tests/", None)
+    assert scripts == ["res://tests/check_a.gd"]
+
+
 def prior_sid(mutants) -> str:
     return mutants[0].stable_id
 

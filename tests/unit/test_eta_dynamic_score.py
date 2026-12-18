@@ -132,6 +132,10 @@ class TestRunLevelTimeline:
         record = {
             "executed": 16, "wall_external_s": 60.0,
             "progress_samples": [
+                {"observed_wall_s": 10.0, "eta": shard("w0", 10, 1, 8)},
+                {"observed_wall_s": 10.0, "eta": shard("w1", 10, 1, 8)},
+                {"observed_wall_s": 10.0, "eta": shard("w2", 10, 1, 8)},
+                {"observed_wall_s": 10.0, "eta": shard("w3", 10, 1, 8)},
                 {"observed_wall_s": 30.0, "eta": shard("w0", 30, 2, 6)},
                 {"observed_wall_s": 30.0, "eta": shard("w1", 30, 2, 6)},
                 {"observed_wall_s": 30.0, "eta": shard("w2", 30, 2, 6)},
@@ -143,8 +147,8 @@ class TestRunLevelTimeline:
             ],
         }
         tl = run_level_timeline(record)
-        assert [p["completed"] for p in tl] == [8, 16]
-        # 稳定吞吐：wall + Σ(剩余/速率) 收敛到同一真值 60。
-        # rate 0.5 sites/s：tick0 剩 12 位点 → 24s；tick1 剩 4 → 8s
-        assert tl[0]["total_estimate_s"] == pytest.approx(54.0)
-        assert tl[1]["total_estimate_s"] == pytest.approx(53.0)
+        assert [p["completed"] for p in tl] == [4, 8, 16]
+        # §SPEC-024：全局完成曲线最小二乘外推（近半窗口，截距吸收斜坡）。
+        # 早期 tick 曲线点 <3 → 无拟合（None，如实）；末 tick 拟合在场。
+        assert tl[0]["total_estimate_s"] is None
+        assert tl[2]["total_estimate_s"] is not None

@@ -278,7 +278,10 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
         "channel": channel,
         "jobs": int(ctx.get("jobs") or jobs or 1),
         "prior_total_estimate_s": prior_total_estimate_s,
-        "started_monotonic": started_monotonic,
+        # run 级单调起点（父层注入）优先——worker 分片的 elapsed 与整 run
+        # 墙钟同基（§SPEC-024 消除 prepare 偏移）。
+        "started_monotonic": (ctx.get("run_started_monotonic")
+                              or started_monotonic),
         # 分片在线 ETA 的分母 = 本分片位面（slice_total 在场时）——run 级
         # 视图由读侧聚合（Σcompleted/Σremaining，SEE-1525 同口径）。
         "total": (ctx.get("slice_total") if ctx.get("slice_total")

@@ -275,41 +275,33 @@ def run_once(*, name: str, set_name: str, channel: str, jobs: int,
 
 def run_level_timeline(record: dict) -> "list[dict]":
     """分片 eta → run 级时间线：completed/total 求和（分片位面互斥），
-    elapsed 用外部墙钟（含基线/地图等固定阶段），total_estimate =
-    外部已耗 + Σ分片 remaining（全部分片 estimated 的采样才有估计值）。"""
+    elapsed 用外部墙钟（含基线/地图等固定阶段）。§SPEC-024：total_estimate
+    从全局完成曲线（Σcompleted vs 外部墙钟）最小二乘外推——截距吸收启动
+    斜坡，斜率 = 当时稳定并行吞吐；不用单分片瞬时速率外推整批。"""
     ticks: "dict[float, list[dict]]" = {}
     for s in record.get("progress_samples") or []:
         ticks.setdefault(s["observed_wall_s"], []).append(s["eta"])
     timeline = []
+    curve: "list[tuple[float, int]]" = []
     for wall in sorted(ticks):
         etas = ticks[wall]
         # 并行编排路径父层会留一个 done=0 的 main 分片（恒 learning）——
-        # 有 worker 分片在场时剔除，避免 remaining_sum 被污染成 None。
+        # 有 worker 分片在场时剔除，避免 completed 被重复计数污染。
         workers = [e for e in etas if e.get("worker")
                    and str(e["worker"]).startswith(("w", "line:", "fn:"))]
         if workers:
             etas = workers
         completed = sum(int(e.get("completed") or 0) for e in etas)
         total = sum(int(e.get("total") or 0) for e in etas)
-        # run 级剩余 = Σ 各分片（剩余位点 × 本分片窗口实测速率）——
-        # learning 分片也用其已测吞吐外推（run 级 estimate 的材料全部是
-        # 真实测量，不含先验）。
+        curve.append((wall, completed))
         remaining_sum = None
-        if etas:
-            parts = []
-            ok = True
-            for e in etas:
-                rate = e.get("rate_sites_per_s")
-                left = (int(e.get("total") or 0)
-                        - int(e.get("completed") or 0))
-                if rate is None or rate <= 0:
-                    if left <= 0:
-                        continue
-                    ok = False
-                    break
-                parts.append(left / rate)
-            if ok:
-                remaining_sum = sum(parts)
+        pts = curve[-32:]
+        if len(pts) >= 3:
+            from godot_qa_toolkit.mutation.eta_online import \
+                fit_total_estimate as _fte
+            fit = _fte(pts, total)
+            if fit is not None:
+                remaining_sum = max(fit["total_estimate_s"] - wall, 0.0)
         timeline.append({
             "observed_wall_s": wall, "completed": completed, "total": total,
             "remaining_sum_s": remaining_sum,

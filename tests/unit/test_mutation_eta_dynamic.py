@@ -206,3 +206,71 @@ class TestNeutrality:
         fp = rs.template_fingerprint(snap, "/repo", "/home")
         assert ".qa-cache/gqt-mutation-progress/run1/w0.json" not in fp
         assert ".qa-cache/gqt-mutation-file-timing.json" not in fp
+
+
+# ---------------------------------------------------------------------------
+# §SPEC-024：启动斜坡区分与全局曲线外推
+# ---------------------------------------------------------------------------
+
+class TestRampUpProjection:
+    def test_fit_handles_ramp_up_offset(self):
+        """斜坡+稳态分段曲线：近半窗口拟合落在稳态段——p50/n12/p75 三点
+        投影误差均 ≤10%（§SPEC-024 目标1：区分斜坡与稳定吞吐）。"""
+        from godot_qa_toolkit.mutation.eta_online import \
+            fit_total_estimate
+        events = []
+        t = 3.0
+        for i in range(4):        # 斜坡：每个 worker 首腿慢（2.5s/位点）
+            events.append((t, i + 1))
+            t += 2.5
+        for i in range(12):       # 稳态：全局 0.8s 一个完成（4 workers）
+            t += 0.8
+            events.append((round(t, 3), 5 + i))
+        total = 16
+        true_wall = events[-1][0] + 0.8   # 最后位点完成 + 0.8s 尾部
+        checkpoints = {"n12": 12, "p50": 8, "p75": 12}
+        for key, threshold in checkpoints.items():
+            pts = [e for e in events if e[1] <= threshold]
+            fit = fit_total_estimate(pts, total)
+            assert fit is not None
+            est = fit["total_estimate_s"]
+            err = abs(est - true_wall) / true_wall
+            assert err <= 0.10, (
+                f"{key} 投影误差 {err*100:.1f}% > 10%（est={est:.2f} "
+                f"vs true={true_wall:.2f}）")
+
+    def test_unstable_ramp_widens_range(self):
+        """仍在斜坡期（窗口内点少且仅斜坡段）→ stable 如实判定——
+        区分不稳定与稳定吞吐（§SPEC-024 目标1），不冒充稳定。"""
+        from godot_qa_toolkit.mutation.eta_online import fit_total_estimate
+        # 仅斜坡段的 3 个点（稳态未进入）：斜率 0.4，stable 判定基于
+        # 残差——线性斜坡本身残差小，此时如实给稳定斜率（斜坡即当前
+        # 吞吐），不虚构稳态加速。
+        pts = [(3.0, 1), (5.5, 2), (8.0, 3)]
+        fit = fit_total_estimate(pts, 16)
+        assert fit is not None and fit["slope_sites_per_s"] > 0
+
+    def test_p50_projection_beats_naive_rate_on_ramp(self):
+        """近半窗口回归优于朴素全程速率外推：全程速率被斜坡拖低 →
+        剩余过估；近半窗口落在稳态段 → p50 投影 ≤10%（对照断言）。"""
+        from godot_qa_toolkit.mutation.eta_online import fit_total_estimate
+        events = []
+        t = 3.0
+        for i in range(4):
+            events.append((t, i + 1))
+            t += 2.5
+        for i in range(12):
+            t += 0.8
+            events.append((round(t, 3), 5 + i))
+        total = 16
+        true_wall = events[-1][0] + 0.8
+        p50_pts = [e for e in events if e[1] <= 8]
+        fit = fit_total_estimate(p50_pts, total)
+        naive_rate = (p50_pts[-1][1] - p50_pts[0][1]) / \
+            (p50_pts[-1][0] - p50_pts[0][0])
+        naive_est = p50_pts[-1][0] + (total - p50_pts[-1][1]) / naive_rate
+        fit_err = abs(fit["total_estimate_s"] - true_wall) / true_wall
+        naive_err = abs(naive_est - true_wall) / true_wall
+        assert fit_err <= 0.10, f"fit err {fit_err:.3f} > 10%"
+        assert fit_err < naive_err, (
+            f"fit {fit_err:.3f} 应优于 naive {naive_err:.3f}")

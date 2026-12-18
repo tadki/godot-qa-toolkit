@@ -227,3 +227,48 @@ def run_level_checkpoints_from_histories(candidates: "list[dict]") -> "dict[str,
                 "channel": "parallel", "jobs": last_jobs, "reasons": [],
             }
     return out
+
+
+def fit_total_estimate(points: "list[tuple[float, int]]",
+                       total: int,
+                       max_points: int = 32) -> "dict | None":
+    """§SPEC-024：run 级完成曲线（elapsed, 累计已完成）最小二乘外推。
+
+    区分不稳定与稳定吞吐（目标1）：拟合窗口取**近半完成点**（≥3 点，
+    ≤32）——斜坡/预热段的慢完成点会拖偏全曲线斜率，近半窗口落在稳态
+    段，斜率 = 当时稳定并行吞吐；截距吸收该段内的小偏移。剩余 =
+    真实剩余队列 ÷ 斜率。只用已发生的事件（无未来信息）。range 由拟合
+    最大残差换算成时间不确定性；残差/斜率 ≤10% 记 stable。返回
+    {total_estimate_s, range_s, slope, stable} 或 None。"""
+    pts_all = points[-max_points:]
+    n_all = len(pts_all)
+    if n_all < 3:
+        return None
+    # 近半窗口：区分不稳定（斜坡段）与稳定吞吐——斜坡点的低速率会拖偏
+    # 全曲线斜率（分段曲线实证），稳态段的局部斜率才是当时的吞吐。
+    half = max(3, n_all // 2)
+    pts = pts_all[-half:]
+    n = len(pts)
+    sx = sum(e for e, _ in pts)
+    sy = sum(c for _, c in pts)
+    sxx = sum(e * e for e, _ in pts)
+    sxy = sum(e * c for e, c in pts)
+    denom = n * sxx - sx * sx
+    if denom <= 0:
+        return None
+    slope = (n * sxy - sx * sy) / denom
+    intercept = (sy - slope * sx) / n
+    if slope <= 0:
+        return None
+    t_now, c_now = pts[-1]
+    remaining = max(total - c_now, 0)
+    est = t_now + remaining / slope
+    max_resid = max(abs(c - (intercept + slope * e)) for e, c in pts)
+    time_unc = max_resid / slope
+    stable = time_unc <= 0.10 * max(remaining / slope, 1.0)
+    lo = max(t_now, est - time_unc)
+    hi = est + time_unc
+    return {"total_estimate_s": round(est, 3),
+            "range_s": [round(lo, 3), round(hi, 3)],
+            "slope_sites_per_s": round(slope, 3),
+            "stable": bool(stable)}

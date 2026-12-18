@@ -455,16 +455,28 @@ def _run_level_checkpoints(candidates: list) -> "dict[str, dict]":
     out: "dict[str, dict]" = {}
     thresholds = (("n12", 12), ("p50", run_total / 2.0), ("p75",
                                                           run_total * 0.75))
+    curve: "list[tuple[float, int]]" = []
     for elapsed, shard, entry in events:
         latest[shard] = entry
         run_completed = sum(int((latest.get(s) or {}).get("completed")
                                 or 0) for s in shard_totals)
-        for key, threshold in thresholds:
-            if key in out or run_completed < threshold:
-                continue
-            # 各分片剩余：estimated 用其 remaining_s；learning 分片用
-            # 剩余位点 ÷ 窗口实测速率外推（全是实测，无先验）——按 0 计
-            # 会系统性低估（§SPEC-023 返修实证 p50 err 0.6）。
+        curve.append((elapsed, run_completed))
+        crossed = [key for key, threshold in thresholds
+                   if key not in out and run_completed >= threshold]
+        if not crossed:
+            continue
+        # §SPEC-024：run 级剩余从**全局完成曲线**最小二乘外推——截距吸
+        # 收启动/预热斜坡，斜率 = 当时稳定并行吞吐；不用单分片/慢腿瞬
+        # 时速率外推整批（QA 第四轮 p50 +16~19% 根因）。拟合不可用（事
+        # 件不足）→ 回退 Σ分片剩余/速率。
+        from .eta_online import fit_total_estimate
+        fit = fit_total_estimate(curve, run_total)
+        if fit is not None:
+            est = fit["total_estimate_s"]
+            lo, hi = fit["range_s"]
+            remaining_s = round(max(est - elapsed, 0.0), 3)
+            stable = fit["stable"]
+        else:
             remaining_sum = 0.0
             for s in shard_totals:
                 snap = latest.get(s) or {}
@@ -475,20 +487,29 @@ def _run_level_checkpoints(candidates: list) -> "dict[str, dict]":
                             - int(snap.get("completed") or 0))
                     rem = (left / rate) if rate and rate > 0 else 0.0
                 remaining_sum += float(rem or 0.0)
-            out[key] = {
+            est = elapsed + remaining_sum
+            lo, hi = None, None
+            remaining_s = round(remaining_sum, 3)
+            stable = False
+        for key in crossed:
+            snap = {
                 "model": "gqt-online-eta/1", "scope": "command_wall",
                 "status": "estimated", "checkpoint": key,
                 "elapsed_s": round(elapsed, 3),
                 "completed": run_completed, "total": run_total,
-                "remaining_s": round(remaining_sum, 3),
-                "total_estimate_s": round(elapsed + remaining_sum, 3),
+                "remaining_s": remaining_s,
+                "total_estimate_s": round(est, 3),
                 "sample_count": run_completed,
                 "channel": "parallel",
                 "jobs": next((int((c.get("final") or {}).get("jobs") or 0)
                               for c in candidates
                               if (c.get("final") or {}).get("jobs")), 0),
-                "reasons": [],
+                "reasons": [] if stable else ["ramp-up: window fit "
+                              "unstable — range widened"],
             }
+            if lo is not None:
+                snap["range_s"] = [lo, hi]
+            out[key] = snap
     return out
 
 def _zero_ref_terminal(file: str, total: int,
@@ -737,6 +758,10 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             requested_jobs: int | None = None) -> dict:
     """并行分片执行与多文件信封组装（P1 差分父层单点注入 + settled 留痕
     + SEE-1416 attention 投影）。"""
+    # SEE-1754 §SPEC-024：父层 run 级单调起点——注入每个 chunk ctx，
+    # worker 的在线 ETA 以 run 起点为 elapsed 基准（与 eta_actual.wall_s
+    # 同基，消除父层 prepare 偏移的系统性过估）。
+    t_impl_start = time.monotonic()
     chunks, settled, v2ctx = _build_chunks(files, project_root, budget,
                                            timeout_s, tests_glob, jobs,
                                            binary_kind=binary_kind,
@@ -758,6 +783,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                                            requested_jobs=requested_jobs)
     chunk_results = []
     if chunks:
+        for _ch in chunks:
+            _ch.setdefault("progress", {})["run_started_monotonic"] = \
+                t_impl_start
         # pool_factory = 模块变量 `_worker_pool` seam（可被替身注入）
         with pool_factory(max_workers=jobs) as pool:
             chunk_results = list(pool.map(_chunk_worker, chunks))

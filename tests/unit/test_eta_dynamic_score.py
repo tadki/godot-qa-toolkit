@@ -408,11 +408,11 @@ def test_cli_score_json_serializable_and_rc(tmp_path):
         [sys.executable, "-m", "tests.integration.eta_dynamic_acceptance",
          "score", "--evidence", str(ev_dir), "--require-runs", "6",
          "--max-initial-error", "0.30", "--max-online-error", "0.10"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, cwd=str(tmp_path),
         env={"PYTHONPATH": str(repo / "src") + ":" + str(repo),
              "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    out_file = repo / "build" / "eta-dynamic-score.json"
+    out_file = tmp_path / "build" / "eta-dynamic-score.json"
     assert out_file.is_file(), "score 文件未产出"
     doc = json.loads(out_file.read_text(encoding="utf-8"))  # json.load 可读
     assert doc["verdict"] == "passed"
@@ -454,12 +454,12 @@ def test_cli_score_multi_digest_groups_and_failure_rc(tmp_path):
         [sys.executable, "-m", "tests.integration.eta_dynamic_acceptance",
          "score", "--evidence", str(ev_dir), "--require-runs", "6",
          "--max-initial-error", "0.30", "--max-online-error", "0.10"],
-        capture_output=True, text=True,
+        capture_output=True, text=True, cwd=str(tmp_path),
         env={"PYTHONPATH": str(repo / "src") + ":" + str(repo),
              "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
     # 初始并行数值覆盖 0 < 2 → failed rc=1；但 score 文件仍产出且可读
     assert proc.returncode == 1, proc.stdout + proc.stderr
-    out_file = repo / "build" / "eta-dynamic-score.json"
+    out_file = tmp_path / "build" / "eta-dynamic-score.json"
     assert out_file.is_file()
     doc = json.loads(out_file.read_text(encoding="utf-8"))
     assert doc["verdict"] == "failed"

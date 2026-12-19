@@ -179,13 +179,14 @@ def test_real_godot_subdir_exclusion_execution_evidence(tmp_path) -> None:
     from godot_qa_toolkit.measurement.exclusion_face import gut_face_gut_args
 
     args = gut_face_gut_args(project, recipe_doc)
-    from tests.support.real_godot import engine_subprocess_env
+    # S5 单源：真机引擎拉起一律经 tests/support 的 run_engine（env 走
+    # engine_subprocess_env 单源工厂）。
+    from tests.support.real_godot import run_engine
 
-    proc = subprocess.run(
+    proc = run_engine(
         [godot_bin, "--headless", "--path", str(project),
          "-s", "res://addons/gut/gut_cmdln.gd", *args, "-gexit"],
-        capture_output=True, text=True,
-        env=engine_subprocess_env(godot_bin=godot_bin), timeout=300)
+        godot_bin=godot_bin, timeout=300)
     out = (proc.stdout or "") + (proc.stderr or "")
     assert "tests/unit/test_keep.gd" in out, out[-2000:]
     assert "legacy" not in out.lower(), out[-2000:]

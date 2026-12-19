@@ -144,28 +144,42 @@ def engine_subprocess_env(extra: "dict[str, str] | None" = None,
     return env
 
 
+def run_engine(argv: "list[str]", *,
+               godot_bin: "str | None" = None,
+               env: "dict | None" = None,
+               timeout: int = 300,
+               cwd: "str | Path | None" = None):
+    """真机引擎拉起唯一测试侧入口（SEE-1769 ①e-1，lint S5 单点豁免位）。
+
+    任意形态的引擎子进程（`--import` 预热、`-s gut_cmdln.gd` GUT 面等）
+    一律经本函数：env 缺省走 `engine_subprocess_env(godot_bin=…)`（每次
+    调用独立 HOME / XDG / TMPDIR 根），拉起经统一层 `engine.run_godot`
+    （G6 门开启时可对账，SEE-1705 §SPEC-004⑤）。`godot_bin` 同时注入
+    进程 env 的 `GQT_GODOT_BIN`。返回 CompletedProcess（rc 语义由调用方
+    决定）。"""
+    if env is None:
+        env = engine_subprocess_env(godot_bin=godot_bin)
+    from godot_qa_toolkit.gutexec.engine import run_godot
+
+    return run_godot(list(argv), timeout=timeout,
+                     cwd=str(cwd) if cwd is not None else None, env=env)
+
+
 def engine_import_project(project_root: "str | Path", *,
                           godot_bin: str,
                           env: "dict | None" = None,
                           timeout: int = 600,
                           cwd: "str | Path | None" = None):
-    """引擎拉起唯一测试侧入口（原子化 A5，lint S5 单点豁免位）：
-    `godot --headless --import --path <project>` 预热 uid/class 缓存。
+    """`godot --headless --import --path <project>` 预热 uid/class 缓存
+    （原子化 A5；经 `run_engine` 单点拉起）。
 
     `env` 缺省走 `engine_subprocess_env(godot_bin=…)`——每次调用
     独立 HOME / XDG / TMPDIR 根；传入 env 时必须已含隔离面。
-    返回 CompletedProcess（rc 语义由调用方决定，与原各调用点一致）。
-    SEE-1705 §SPEC-004⑤：拉起经统一层 `engine.run_godot`（G6 门开启时
-    可对账）。"""
-    if env is None:
-        env = engine_subprocess_env(godot_bin=godot_bin)
-    from godot_qa_toolkit.gutexec.engine import run_godot
-
-    return run_godot(
+    返回 CompletedProcess（rc 语义由调用方决定，与原各调用点一致）。"""
+    return run_engine(
         [str(godot_bin), "--headless", "--import", "--path",
          str(project_root)],
-        timeout=timeout,
-        cwd=str(cwd) if cwd is not None else None, env=env)
+        godot_bin=godot_bin, env=env, timeout=timeout, cwd=cwd)
 
 
 def _freeze_tree(root: Path) -> None:

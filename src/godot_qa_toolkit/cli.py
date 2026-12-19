@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from .doctor import cmd_doctor
+from .grammar_override import GrammarDriftError
 from .gutrun import cmd_gut_run, gutrun_jobs_type
 # complexity/coverage/mutation are imported lazily inside their cmd_* handlers:
 # they pull in gdtoolkit, so a gdtoolkit-less environment (e.g. a minimal CI
@@ -3367,6 +3368,16 @@ _CLI_PROC_ENV_KEYS = (
 )
 
 
+def _drift_tool_name(args: argparse.Namespace) -> str:
+    """漂移信封的 tool 命名：组合现有子命令 dest（measure.complexity 等），
+    取不到时回退 `gqt`。"""
+    parts = [str(v) for v in (getattr(args, "command", None),
+                              getattr(args, "measure_command", None),
+                              getattr(args, "gherkin_command", None))
+             if v]
+    return ".".join(parts) or "gqt"
+
+
 def main(argv: list[str] | None = None) -> int:
     """C3-R9 退回4（§SPEC-034）CLI 入口层收口：一次 CLI 调用写入的进程
     环境开关（--check-baseline / --godot-bin 的落点）
@@ -3384,6 +3395,14 @@ def main(argv: list[str] | None = None) -> int:
     saved = {k: os.environ.get(k) for k in _CLI_PROC_ENV_KEYS}
     try:
         return args.func(args)
+    except GrammarDriftError as e:
+        # SEE-1769 §SPEC-003：语法覆盖层锚点漂移在 CLI 边界转单 JSON 信封
+        # （库直调保持具名上抛）——不裸 traceback、不静默放行。
+        return _emit({
+            "tool": _drift_tool_name(args), "ok": False,
+            "summary": {"error": str(e)},
+            "failures": [{"reason": str(e)}],
+        })
     finally:
         for key, old in saved.items():
             if old is None:

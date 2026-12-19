@@ -67,6 +67,11 @@ def _run_cli(args: list[str], cwd: Path) -> tuple[int, str, str]:
 
 
 def test_parity_convert_error_distinct_from_read_error(tmp_path: Path) -> None:
+    # SEE-1769 §SPEC-003（D-003 修复）：`var from`（convert_bad.gd）经语法
+    # 覆盖层 + 放宽后的消毒器已可测——parse 从 convert_error 翻为 ok；
+    # read_error 与正常文件的隔离不变。convert_error 车道的产物级分支与
+    # 闭包算术由本文件的 test_convert_error_product_branch_pinned 与
+    # test_wp1b_hardener 的合成成员钉住。
     tree = _make_tree(tmp_path)
     report_path = tmp_path / "parity.json"
     rc, out, err = _run_cli(
@@ -79,36 +84,39 @@ def test_parity_convert_error_distinct_from_read_error(tmp_path: Path) -> None:
     payload = json.loads(out)
     by_name = {Path(f["file"]).name: f for f in payload["files"]}
     bad = by_name["convert_bad.gd"]
-    assert bad["parse"] == "convert_error", bad
-    assert bad["reason"].startswith("convert_error:"), bad["reason"]
-    assert "convert_bad.gd" in bad["reason"]
-    assert "conversion" in bad["reason"] or "product" in bad["reason"]
-    assert "GDScript source line 5" in bad["reason"], bad["reason"]
-    assert "Python keyword" in bad["reason"], bad["reason"]
+    assert bad["parse"] == "ok", bad
+    assert bad["rows"], "formerly-convert-bad file must yield parity rows"
     assert by_name["read_bad.gd"]["parse"] == "read_error"
+    assert by_name["read_bad.gd"]["reason"], "read_error keeps its reason"
     assert by_name["ok.gd"]["parse"] == "ok"
     summary = payload["summary"]
-    assert summary["convert_error"] == 1, summary
+    assert summary["convert_error"] == 0, summary
     assert summary["read_error"] == 1, summary
     assert summary["closure_ok"] is True, summary
     assert report_path.is_file()
 
 
 def test_complexity_convert_error_failure_reason(tmp_path: Path) -> None:
+    # SEE-1769 §SPEC-003：convert_bad.gd（`var from`）修复后可测 rc=0；
+    # convert_error: 前缀纪律由语法错误文件（grammar 层拒绝）钉住。
     tree = _make_tree(tmp_path)
-    for name in ("convert_bad.gd", "syntax_bad.gd"):
-        rc, out, err = _run_cli(
-            ["measure", "complexity", str(tree / name)], cwd=REPO)
-        assert rc == 1, (name, rc, out, err)
-        payload = json.loads(out)
-        assert payload["ok"] is False
-        reasons = [f.get("reason", "") for f in payload["failures"]]
-        assert any(r.startswith("convert_error:") for r in reasons), reasons
-        assert all("." in r and ".gd" in r
-                   for r in reasons if r.startswith("convert_error:")
-                   ), reasons
-        assert any(name in r for r in reasons), reasons
-        assert any("GDScript" in r for r in reasons), reasons
+    rc0, out0, err0 = _run_cli(
+        ["measure", "complexity", str(tree / "convert_bad.gd")], cwd=REPO)
+    assert rc0 == 0, (rc0, out0, err0)
+    payload0 = json.loads(out0)
+    assert payload0["ok"] is True
+    assert payload0["summary"]["unparseable"] == 0
+    rc, out, err = _run_cli(
+        ["measure", "complexity", str(tree / "syntax_bad.gd")], cwd=REPO)
+    assert rc == 1, (rc, out, err)
+    payload = json.loads(out)
+    assert payload["ok"] is False
+    reasons = [f.get("reason", "") for f in payload["failures"]]
+    assert any(r.startswith("convert_error:") for r in reasons), reasons
+    assert all("." in r and ".gd" in r
+               for r in reasons if r.startswith("convert_error:")), reasons
+    assert any("syntax_bad.gd" in r for r in reasons), reasons
+    assert any("GDScript" in r for r in reasons), reasons
 
 
 def test_arch_convert_error_failure_reason(tmp_path: Path) -> None:
@@ -130,6 +138,9 @@ def test_arch_convert_error_failure_reason(tmp_path: Path) -> None:
 
 
 def test_risk_same_convert_error_classification(tmp_path: Path) -> None:
+    # SEE-1769 §SPEC-003：convert_bad.gd（`var from`）修复后 eligible——
+    # risk 车道从 convert_error 翻为可评分；convert_error 车道的登记机器
+    # 由 test_risk_convert_error_lane_machinery_pinned 钉住。
     tree = _make_tree(tmp_path)
     report_path = tmp_path / "shadow.json"
     rc, out, err = _run_cli(
@@ -142,11 +153,50 @@ def test_risk_same_convert_error_classification(tmp_path: Path) -> None:
     report = json.loads(report_path.read_text(encoding="utf-8"))
     rows = [n for n in report["negatives"]
             if Path(n["file"]).name == "convert_bad.gd"]
-    assert len(rows) == 1, report["negatives"]
-    row = rows[0]
-    assert row["gap_lane"] == "convert_error", row
-    assert row["eligible"] is False, row
-    assert row["reason"].startswith("convert_error:"), row["reason"]
-    assert "convert_bad.gd" in row["reason"]
-    assert "GDScript source line 5" in row["reason"]
-    assert report["confidence"]["sample_files"] == 0
+    assert rows == [], report["negatives"]
+    # 修复前该文件不可评分（sample_files=0）；现在 eligible 计入样本。
+    assert report["confidence"]["sample_files"] == 1
+
+
+def test_risk_convert_error_lane_machinery_pinned(monkeypatch) -> None:
+    """risk 的 convert_error 车道登记机器：转换/产物校验失败 → 整文件
+    negatives 行 `gap_lane="convert_error"`、reason 以 `convert_error:`
+    开头（SEE-1769 §SPEC-003 后自然人群缩小，机器以替身驱动钉住）。"""
+    import godot_qa_toolkit.risk.identity as identity_mod
+    from godot_qa_toolkit.risk.identity import file_profile
+
+    def _boom(source, label):
+        return None, (
+            f"convert_error: converted Python IR sanitization failed for "
+            f"{label}: ValueError: substitute boom — machine-driven pin"
+        )
+
+    monkeypatch.setattr(identity_mod, "convert_and_validate", _boom)
+    profile = file_profile("func ok() -> int:\n\treturn 1\n",
+                           file_label="boom.gd")
+    assert profile["eligible"] is False
+    assert profile["gap_lane"] == "convert_error", profile["gap_lane"]
+    assert profile["gap_reason"].startswith("convert_error:"), \
+        profile["gap_reason"]
+    assert "boom.gd" in profile["gap_reason"]
+
+
+def test_convert_error_product_branch_pinned(monkeypatch) -> None:
+    """convert_and_validate 的产物级失败分支：消毒器异常 → convert_error:
+    具名消息（含文件标签与 'sanitization failed'），不与 grammar 层拒绝
+    混同（SEE-1769 §SPEC-003 后 keyword 冲突不再自然产该失败，以替身
+    钉住分支存在）。"""
+    import godot_qa_toolkit.complexity.convert_errors as ce
+    from godot_qa_toolkit.complexity.convert_errors import convert_and_validate
+
+    def _boom(code):
+        raise ValueError("sanitizer rewrite missed 'def'")
+
+    monkeypatch.setattr(ce, "sanitize_python_ir", _boom)
+    code, error = convert_and_validate("func ok() -> int:\n\treturn 1\n",
+                                       "product_bad.gd")
+    assert code is None
+    assert error is not None
+    assert error.startswith("convert_error:"), error
+    assert "product_bad.gd" in error
+    assert "sanitization failed" in error, error

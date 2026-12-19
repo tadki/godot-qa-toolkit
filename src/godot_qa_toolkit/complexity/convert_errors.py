@@ -12,7 +12,7 @@ from __future__ import annotations
 import keyword
 import re
 
-from .sanitizer import sanitize_python_ir_identifiers
+from .sanitizer import sanitize_python_ir
 
 CONVERT_ERROR = "convert_error"
 CONVERT_ERROR_PREFIX = "convert_error:"
@@ -118,12 +118,18 @@ def convert_and_validate(gd_source: str, file_label: str
     """
     from gdtoolkit.gd2py import convert_code
 
+    from ..grammar_override import GrammarDriftError
+
     try:
         python_code = convert_code(gd_source)
+    except GrammarDriftError:
+        # SEE-1769 §SPEC-003：语法漂移不转 convert_error——具名上抛，
+        # CLI 边界转单 JSON 信封。
+        raise
     except Exception as exc:  # noqa: BLE001 — conversion failures are data
         return None, conversion_error_message(file_label, gd_source, exc)
     try:
-        python_code = sanitize_python_ir_identifiers(python_code)
+        python_code, _renames = sanitize_python_ir(python_code)
     except Exception as exc:  # noqa: BLE001 — sanitizer failure is conversion
         return None, (
             f"{CONVERT_ERROR_PREFIX} converted Python IR sanitization failed "

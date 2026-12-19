@@ -10,18 +10,33 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from godot_qa_toolkit.cli import main as cli_main
 
 
-def test_parity_worker_exception_isolated_as_convert_error(tmp_path, capsys):
-    """worker 对无法 gd2py 转换的文件异常隔离进 read_error，单 JSON 零
-    traceback；其余文件照常出分。"""
+def test_parity_worker_exception_isolated_as_read_error(tmp_path, capsys,
+                                                        monkeypatch):
+    """worker 对单文件异常隔离进 read_error 记账（不炸池），单 JSON 零
+    traceback；其余文件照常出分。SEE-1769 §SPEC-003 后 `var from` 形态
+    已可测，worker 异常人群改以替身驱动钉住隔离机器本身。"""
+    import godot_qa_toolkit.complexity.parity as parity_mod
+
     good = tmp_path / "good.gd"
     good.write_text("func ok(x):\n\treturn x\n", encoding="utf-8")
     bad = tmp_path / "bad.gd"
-    bad.write_text("var from = 1\n", encoding="utf-8")  # Python 关键字标识符
+    bad.write_text("func probe() -> int:\n\treturn 1\n", encoding="utf-8")
     report = tmp_path / "parity.json"
+
+    real_inner = parity_mod._parity_file_task_inner
+
+    def _boom_for_bad(path, label):
+        if Path(label).name == "bad.gd":
+            raise RuntimeError("worker substitute boom")
+        return real_inner(path, label)
+
+    monkeypatch.setattr(parity_mod, "_parity_file_task_inner",
+                        _boom_for_bad)
     rc = cli_main(["measure", "parity", str(tmp_path),
                    "--project-root", str(tmp_path),
                    "--report", str(report)])
@@ -31,9 +46,9 @@ def test_parity_worker_exception_isolated_as_convert_error(tmp_path, capsys):
     assert doc["ok"] is True
     assert "Traceback" not in captured.err
     by_file = {f["file"]: f for f in doc["files"]}
-    # SEE-1769 §SPEC-009：转换产物校验失败归 convert_error（不再误作 read_error）
-    assert by_file["bad.gd"]["parse"] == "convert_error"
-    assert doc["summary"]["convert_error"] >= 1
+    # worker 异常隔离进 read_error 记账（parity.py §SPEC-018a 注释口径）
+    assert by_file["bad.gd"]["parse"] == "read_error"
+    assert doc["summary"]["read_error"] >= 1
     assert by_file["good.gd"]["parse"] == "ok"
 
 

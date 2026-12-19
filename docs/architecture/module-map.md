@@ -58,6 +58,7 @@ flowchart TB
 | `registry/` | `complexity`、`digest`、`gd_ast_utils` | 无 | `functions.py` 到 `complexity.gd_ast_oracle` |
 | `arch/` | 无 | `scanwalk` | `collector.py` |
 | `gutexec/` | `digest` | 无 | `_prewarm.py` |
+| `grammar_override.py` | 无 | 无 | D-003 运行时语法覆盖层：包 init（`__init__.py`）幂等挂 `gdtoolkit.parser.parser.Parser._get_parser` 类级 wrap（仅 gdscript.lark 注入；无第三单元，gdtoolkit 缺席即跳过），见 ADR-0026 |
 | `projectroot.py` | 无 | `gutexec`、`mutation` | 延迟到 `gutexec.engine` 与 `mutation.shadow` |
 | `timing.py` | 无 | `gutexec` | 延迟到 `gutexec.engine` |
 | `fsprobe.py` | 无 | `gutexec` | 延迟到 `gutexec.engine`（模块未接线） |

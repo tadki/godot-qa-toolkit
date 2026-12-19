@@ -42,8 +42,8 @@ Feature: SEE-1546 WP1a — complexity 门对 var def 文件的失明修复与 Cl
     Then the host is reported in the lambda_gap lane with the exact gap size
     And lambda-free functions stay in the strict match lane
 
-  Scenario: 第二层转换失败按文件隔离且不强行通过
-    Given a GDScript file with a non-def Python keyword collision
+  Scenario: 非关键字冲突文件按文件隔离且不强行通过
+    Given a GDScript file with a real syntax error
     When the complexity collector processes the file
     Then the file stays unparseable with an explicit reason
     And sibling files in the same run still report their functions

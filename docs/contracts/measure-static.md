@@ -33,7 +33,7 @@
 
 **扫描面**：parity 与 complexity / arch 共用 `scanwalk.iter_files`，只收 `.gd`；目录根之下的隐藏目录（`.` 前缀）与 `node_modules` 不递归，显式传入的隐藏目录路径本身仍生效，点号开头文件不剔除。目录符号链接不跟随；后缀匹配的文件符号链接在读侧按不可读记账，后缀不匹配的忽略。不可读目录 / 条目、符号链接成环按单文件隔离：`parse="read_error"`、计入 `summary.unparseable` 与 `summary.read_error`（`cc_unmeasured` 一条）。真实语法错误（gdtoolkit 解析失败）`parse="error"`、计入 `summary.unparseable` 与 `summary.parse_error`（`cc_unmeasured` 一条）。gd2py 转换或转换产物校验失败归 `parse="convert_error"`、计入 `summary.unparseable` 与 `summary.convert_error`（`cc_unmeasured` 一条），`files[].reason` 以 `convert_error:` 开头并指向 GDScript 文件路径、失败阶段、可映射的 GDScript 行号与可行动原因，不得只暴露不可见中间产物的 Python 行号。三类错误文件各走一条 `cc_unmeasured` 伪行并计入 `closure_ok` 基线；stdout 仍是单个 JSON、零 traceback。
 
-七车道：`match`（忠实）/ `lambda_gap`（宿主低估=其 lambda_gap，已披露）/ `lambda_disclosed`（lambda 条目无 radon 对应，预期盲区）/ `missing_in_radon`（1:0，如名为 `def` 的函数被消毒改名）/ `identity_mismatch`（同名计数不符或 radon 多出，fail-loud）/ `mismatch`（其余差值=第二层转换缺陷）/ `cc_unmeasured`（parse 失败按文件隔离）。
+七车道：`match`（忠实）/ `lambda_gap`（宿主低估=其 lambda_gap，已披露）/ `lambda_disclosed`（lambda 条目无 radon 对应，预期盲区）/ `missing_in_radon`（1:0，可调用名被消毒改名——SEE-1769 §SPEC-003 后消毒面为全部 Python 关键字按位置判定，任何被改名的函数名/类声明名都落此车道，如名为 `def`/`from` 的函数）/ `identity_mismatch`（同名计数不符或 radon 多出，fail-loud）/ `mismatch`（其余差值=第二层转换缺陷）/ `cc_unmeasured`（parse 失败按文件隔离）。
 
 闭合不变量（机器可查）：七车道行数之和 == `func_entries + lambda_entries + parse_error + read_error + convert_error`；`summary.closure_ok` 即其判定。`parse_error` / `read_error` / `convert_error` 各按文件计一条 `cc_unmeasured` 伪行并为基线贡献 +1，正常/语法错误/读取失败/转换失败四类文件并存时闭合成立。`inner_class_files` / `inner_class_method_entries` 为 census 形状值，`lambda_gap_total` 为宿主 gap 幅度之和（区别于 `lambda_gap` 车道行数——行数按宿主计）。
 

@@ -119,16 +119,33 @@ def build_probe_manifest(
 
 
 def _uses_sanitized_projection(gd_source: str) -> bool:
+    """SEE-1769 §SPEC-003 收窄：只有被改名的**函数名或类声明名**才让文件
+    不可评分——局部变量改名（如 `var from`）不影响资格（radon 名与
+    registry 名仍逐一对得上）。语法漂移不吞：具名上抛。"""
+    from ..grammar_override import GrammarDriftError
+
     try:
         python_code = convert_code(gd_source)
+    except GrammarDriftError:
+        raise
     except Exception:
         return False
-    return sanitize_python_ir_identifiers(python_code) != python_code
+    try:
+        from ..complexity.sanitizer import sanitize_python_ir
+
+        _code, report = sanitize_python_ir(python_code)
+    except GrammarDriftError:
+        raise
+    except Exception:
+        return False
+    return report.has_function_or_class_rename
 
 
 GAP_LANE_LAMBDA = "lambda_decision_gap"
 GAP_LANE_INNER = "partial_instrumentation"
 GAP_LANE_VAR_DEF = "sanitized_ir_projection"
+# SEE-1769 §SPEC-003 收窄：`sanitized_ir_projection` 车道只吃「被改名的
+# 函数名或类声明名」——局部变量改名不影响资格。
 # SEE-1667 B-BUG-012：按调用形态识别的披露车道（资格判定不变——
 # setter/纯数据/信号类文件不转为可评分，只把不合格原因写进 negatives）。
 GAP_LANE_SETTER = "unowned_property_accessor"
@@ -140,8 +157,8 @@ _GAP_LANE_REASONS = {
                      "ownership registry (lambda_gap)",
     GAP_LANE_INNER: "inner-class methods keep t_equal_i=False — "
                     "partial instrumentation lane",
-    GAP_LANE_VAR_DEF: "sanitized IR projection: var-def identifiers are "
-                      "renamed during conversion",
+    GAP_LANE_VAR_DEF: "sanitized IR projection: a function or class "
+                      "declaration name was renamed during conversion",
 }
 
 # GDScript 4 属性访问器块（var x = 0: 下缩进的 set(value): / get: 行）。

@@ -49,7 +49,11 @@ _SKIP_NO_KOL = pytest.mark.skipif(
 # --------------------------------------------------------------------------
 
 
-def test_sanitize_renames_def_at_identifier_positions_only():
+def test_sanitize_renames_def_at_assignment_and_decl_head_positions():
+    # SEE-1769 §SPEC-003（Owner 裁决的 D-003 方案 B）：消毒面放宽为按位置
+    # 判定的全部 Python 关键字——赋值目标（下一有效 token `=`）与声明头
+    # 名（前一个有效 token `def`/`class`/`for`）改名；其余出现位
+    # （`print(def)`、`y = [def]`、真关键字使用位）原样保留。
     ir = (
         "def = 1\n"
         "print(def)\n"
@@ -58,11 +62,12 @@ def test_sanitize_renames_def_at_identifier_positions_only():
     )
     out = sanitize_python_ir_identifiers(ir)
     assert "def_" in out
-    # renamed consistently at every identifier occurrence — semantics preserved
     assert "def_ = 1" in out
-    assert "print(def_)" in out
     assert "x.def_ = 2" in out
-    assert "y = [def_]" in out
+    # 表达式/列表成员出现位不在形态集内——原样保留（fail-loud 交由
+    # 产物校验，绝不静默改名）。
+    assert "print(def)" in out
+    assert "y = [def]" in out
 
 
 def test_sanitize_skips_strings_and_comments():
@@ -129,7 +134,8 @@ def test_sanitize_avoids_name_collisions():
     # pre-existing `def_` must not be reused as the sanitized name
     assert "def_ = 10" in lines[0]
     assert "def__ = 1" in lines[1]
-    assert "print(def__ + def_)" in lines[2]
+    # `print(def + def_)` 的表达式出现位不在形态集内——原样保留
+    assert "print(def + def_)" in lines[2]
 
 
 def test_sanitize_keeps_async_def_and_control_flow():
@@ -493,10 +499,10 @@ def test_mixed_host_parity_reports_exact_lambda_gap():
 # --------------------------------------------------------------------------
 
 
-def test_second_layer_failure_isolated_as_unparseable(tmp_path: Path):
-    """Sanitization covers `def` only (WP1a narrow scope). A different
-    Python-keyword collision (`var lambda`) must stay a *reported* structural
-    failure — never forced through (§SPEC-004 cc_unmeasured lane)."""
+def test_relaxed_keyword_identifiers_are_measured(tmp_path: Path):
+    """SEE-1769 §SPEC-003（Owner 裁决的 D-003 方案 B）：消毒面放宽为全部
+    Python 关键字按位置判定——原 WP1a「var lambda 保持结构性失败」的
+    钉被批准的语义变化取代：`var lambda` 经赋值目标位改名后可测。"""
     src = (
         "func trouble() -> void:\n"
         "\tvar lambda := 1\n"
@@ -505,21 +511,17 @@ def test_second_layer_failure_isolated_as_unparseable(tmp_path: Path):
     p = tmp_path / "trouble.gd"
     p.write_text(src, encoding="utf-8")
     funcs, error = collect_file(p)
-    assert funcs == []
-    assert error is not None
-    # SEE-1769 §SPEC-009: product validation failures are named convert_error
-    assert error.startswith("convert_error:"), error
-    assert "Python keyword" in error, error
+    assert error is None, error
+    assert {f.name for f in funcs} == {"trouble"}
 
 
 def test_collect_paths_reports_unparseable_without_crash(tmp_path: Path):
     good = tmp_path / "good.gd"
     good.write_text("func ok() -> int:\n\treturn 1\n", encoding="utf-8")
+    # SEE-1769 §SPEC-003：var-keyword 冲突已可测；unparseable 纪律改用
+    # 真实语法错误钉（parse="error" 档，行为面不变）。
     bad = tmp_path / "bad.gd"
-    bad.write_text(
-        "func trouble() -> void:\n\tvar lambda := 1\n\tprint(lambda)\n",
-        encoding="utf-8",
-    )
+    bad.write_text("func broken(:\n\treturn 1\n", encoding="utf-8")
     funcs, unparseable = collect_paths([str(tmp_path)])
     assert [f.name for f in funcs] == ["ok"]
     assert len(unparseable) == 1
@@ -757,14 +759,19 @@ def test_sanitize_is_a_noop_when_the_keyword_never_appears():
 def test_sanitize_raises_when_token_position_disagrees_with_text(monkeypatch):
     import godot_qa_toolkit.complexity.sanitizer as sanitizer
 
-    bogus = tokenize.TokenInfo(tokenize.NAME, "def", (1, 0), (1, 3), "abc = 1\n")
+    # 赋值目标形态（下一有效 token `=`）触发改写路径；文本与 token 位置
+    # 不一致时必须 fail-loud（tokenize 位置是权威）。
+    bogus = [
+        tokenize.TokenInfo(tokenize.NAME, "def", (1, 0), (1, 3), "abc = 1\n"),
+        tokenize.TokenInfo(tokenize.OP, "=", (1, 4), (1, 5), "abc = 1\n"),
+    ]
 
     class _FakeTokenize:
-        generate_tokens = staticmethod(lambda readline: iter([bogus]))
+        generate_tokens = staticmethod(lambda readline: iter(bogus))
 
     monkeypatch.setattr(sanitizer, "tokenize", _FakeTokenize)
     with pytest.raises(ValueError, match="sanitizer rewrite missed"):
-        sanitizer.sanitize_python_ir_identifiers("abc = 1\n")
+        sanitizer.sanitize_python_ir("abc = 1\n")
 
 
 # D2 (final QA FAIL): gd_ast_oracle.py:73->75 — a `class_def` with no NAME

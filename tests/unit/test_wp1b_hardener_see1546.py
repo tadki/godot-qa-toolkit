@@ -344,19 +344,35 @@ def test_aggregate_results_closure_counts_and_sort():
             "func_entries": 0,
             "lambda_entries": 0,
             "parse": "error",
-            "lanes": {},
+            # ①b D-011 后的契约：parse/read/convert-error 文件各计一条
+            # cc_unmeasured 伪行并为基线贡献 +1（真实管线形状）。
+            "lanes": {"cc_unmeasured": 1},
         },
         {"entries": [], "inner_classes": ["Inner"]},
     )
-    file_reports, snapshot_files, summary = _aggregate_results([ok_a, err_b])
-    assert [r["file"] for r in file_reports] == ["a.gd", "b.gd"]
-    assert summary["files"] == 2
-    assert summary["unparseable"] == 1
+    conv_c = (
+        "d.gd",
+        {
+            "file": "d.gd",
+            "func_entries": 0,
+            "lambda_entries": 0,
+            "parse": "convert_error",
+            "lanes": {"cc_unmeasured": 1},
+        },
+        {"entries": [], "inner_classes": []},
+    )
+    file_reports, snapshot_files, summary = _aggregate_results(
+        [ok_a, err_b, conv_c])
+    assert [r["file"] for r in file_reports] == ["a.gd", "b.gd", "d.gd"]
+    assert summary["files"] == 3
+    assert summary["unparseable"] == 2
+    assert summary["parse_error"] == 1
+    assert summary["convert_error"] == 1
     assert summary["inner_class_files"] == 1
     assert summary["inner_class_method_entries"] == 0
     assert summary["lambda_gap_total"] == 1
     assert summary["closure_ok"] is True
-    assert set(snapshot_files) == {"a.gd", "b.gd"}
+    assert set(snapshot_files) == {"a.gd", "b.gd", "d.gd"}
 
     broken = (
         "c.gd",

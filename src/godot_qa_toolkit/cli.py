@@ -2087,6 +2087,12 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
         # 不再裸 FileNotFoundError；不自动建目录。
         return _emit(_error_envelope(
             "measure.suite", f"recipe write failed: {out_path}: {e}"))
+    from .measurement.exclusion_face import unmatched_exclusions
+
+    unmatched = unmatched_exclusions(args.project_root, recipe)
+    if unmatched:
+        print(f"measure suite: unmatched gut_dir exclusion(s): "
+              f"{unmatched}", file=sys.stderr)
     return _emit({
         "tool": "measure.suite",
         "ok": True,
@@ -2097,6 +2103,7 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
             "gut_dirs": len(recipe["gut_face"]["dirs"]),
             "gherkin_features": recipe["gherkin_face"]["count"],
             "exclusions": len(recipe["exclusions"]),
+            "unmatched_exclusions": unmatched,
         },
         "failures": [],
     })
@@ -2753,6 +2760,13 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
                                        attribution_usable)
+    from .measurement.exclusion_face import unmatched_exclusions
+
+    unmatched = unmatched_exclusions(args.project_root, recipe)
+    summary["unmatched_exclusions"] = unmatched
+    if unmatched:
+        print(f"measure run: unmatched gut_dir exclusion(s): {unmatched}",
+              file=sys.stderr)
     if ok and summary.get("exit_semantics") == \
             "artifacts_usable_union_uncertified_dual_arm":
         _disclose_dual_arm_unmeasurable(report)

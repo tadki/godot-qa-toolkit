@@ -57,8 +57,14 @@ gqt measure registry-diff old-reg.json new-reg.json --out diff.json
   are ignored. Unreadable directories and entries follow the unreadable-file
   discipline: one JSON envelope with no traceback. arch and complexity record
   them in `unparseable` and include them in the gate; parity records them in
-  `read_error` / `cc_unmeasured`. A worker-side gd2py parse exception is
-  isolated to the offending file and accounted the same way.
+  `read_error` / `cc_unmeasured`. gd2py conversion or converted-Python product
+  validation failures are classified `convert_error` (complexity/arch failure
+  reason prefix `convert_error:`, parity `parse="convert_error"` +
+  `summary.convert_error`, risk `gap_lane="convert_error"`), with the GDScript
+  path, stage, mappable GDScript line and actionable reason in the text — not
+  a read error. A worker-side gd2py / lark parse exception is isolated to the
+  offending file and accounted the same way (never `read_error` for conversion
+  failures).
 - registry-diff: `func-registry-diff/1`, statuses `unchanged / edited / added /
   removed / identity_changed_candidate / removed_identity_candidate`; scope
   escapes (`escape_dir / lambda_kind / moved_into_inner_class`) are counted

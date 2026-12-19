@@ -21,6 +21,8 @@ from pathlib import Path
 from gdtoolkit.parser import parser
 from lark.exceptions import LarkError
 
+from ..complexity.convert_errors import convert_and_validate
+
 RULE_EXTENDS = "core/extends-whitelist"
 RULE_ENGINE = "no-engine-api"
 RULE_RANDOM = "no-bare-global-random"
@@ -66,8 +68,17 @@ def collect_file(path: str | Path) -> tuple[list[ArchViolation], str | None]:
         return [], f"unreadable: {e}"
     try:
         tree = parser.parse(src)
-    except (LarkError, OSError) as e:
-        return [], f"gd parse failed: {type(e).__name__}: {e}"
+    except LarkError as e:
+        # SEE-1769 §SPEC-009: gdtoolkit parse failures share the named
+        # convert_error classification with complexity/parity; a real read
+        # failure stays unreadable above.
+        _, diag = convert_and_validate(src, str(p))
+        if diag is not None:
+            return [], diag
+        return [], f"convert_error: GDScript parse failed for {p}: " \
+                   f"{type(e).__name__}: {e}"
+    except OSError as e:
+        return [], f"unreadable: {e}"
 
     violations: list[ArchViolation] = []
     # 基类 token 每文件只遍历一次（登记项：原先 extends 与 tokens 两检查

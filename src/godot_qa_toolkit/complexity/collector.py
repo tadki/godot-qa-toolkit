@@ -11,12 +11,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from gdtoolkit.gd2py import convert_code
 from lark.exceptions import LarkError
 from radon.complexity import cc_visit
 from radon.visitors import Function
 
-from .sanitizer import sanitize_python_ir_identifiers
+from .convert_errors import (
+    ConvertError,
+    classify_failure,
+    convert_and_validate,
+    product_error_message,
+)
 
 
 def _function_blocks(blocks: list) -> list:
@@ -47,15 +51,12 @@ def collect_file(path: str | Path) -> tuple[list[FunctionComplexity], str | None
         return _collect_python_source(src, file_name=str(path))
     try:
         return _collect_source(src, file_name=str(path)), None
-    except RadonVisitError as e:
-        return [], f"radon visit failed: {e}"
+    except ConvertError as e:
+        return [], str(e)
     except (LarkError, SyntaxError) as e:
-        # gd2py first parses via a lark grammar (Python-keyword identifiers like
-        # `var def` → UnexpectedToken/UnexpectedCharacters, both LarkError),
-        # then the emitted code is compile()-checked (a syntax error like
-        # `def = 1`) which surfaces as Python SyntaxError. Both mean "this file
-        # cannot be measured" — a structural failure to report, never a crash.
-        return [], f"gd2py conversion failed: {type(e).__name__}: {e}"
+        # Fallback path: the shared classifier ran inside _collect_source, so
+        # reaching here means an unexpected conversion-layer exception.
+        return [], classify_failure(src, str(path), e)
 
 
 def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], list[dict]]:
@@ -95,24 +96,17 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
 
 
 def _collect_source(src: str, file_name: str) -> list[FunctionComplexity]:
-    # WP1a §SPEC-001: gd2py emits identifier-position `def` verbatim (`def = …`)
-    # and radon rejects the whole file — sanitize the *converted Python IR*
-    # before radon sees it; the GDScript source passes through untouched.
-    python_code = sanitize_python_ir_identifiers(convert_code(src))
-    # Attribution matters for diagnosis: convert_code failures mean the GDScript
-    # itself could not be transpiled; cc_visit failures mean conversion succeeded
-    # but the emitted Python is still invalid for radon (e.g. a Python-keyword
-    # identifier like `var lambda` that the WP1a sanitizer does not cover). Both
-    # surface as SyntaxError at the caller, so the phase must be captured here —
-    # a shared "gd2py conversion failed" label sent us chasing a nonexistent
-    # transpiler bug (SEE-1367 §SPEC-017).
+    # SEE-1769 §SPEC-009: conversion and product validation share one classifier
+    # so convert_error always names the GDScript source/stage; sanitize the
+    # converted Python IR only (the GDScript source is never rewritten).
+    python_code, error = convert_and_validate(src, file_name)
+    if error is not None:
+        raise ConvertError(error)
     try:
         blocks = cc_visit(python_code)
     except SyntaxError as e:
-        raise RadonVisitError(
-            f"radon cc_visit failed on converted source (likely Python-keyword "
-            f"identifier outside the WP1a sanitizer scope, e.g. `var lambda`): {e}"
-        ) from e
+        raise ConvertError(
+            product_error_message(file_name, src, python_code, e)) from e
     return [
         FunctionComplexity(
             file=file_name,
@@ -122,10 +116,6 @@ def _collect_source(src: str, file_name: str) -> list[FunctionComplexity]:
         )
         for b in _function_blocks(blocks)
     ]
-
-
-class RadonVisitError(ValueError):
-    """Converted GDScript could not be processed by radon's cc_visit."""
 
 
 def _collect_python_source(src: str, file_name: str) -> tuple[list[FunctionComplexity], str | None]:

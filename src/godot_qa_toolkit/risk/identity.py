@@ -27,6 +27,7 @@ from ..measurement.gdtoolkit_compat import ensure_parser_cache_dir
 ensure_parser_cache_dir()
 
 from ..complexity.sanitizer import sanitize_python_ir_identifiers
+from ..complexity.convert_errors import convert_and_validate
 from ..registry.functions import build_file_registry
 from ..registry.manifest import build_probe_manifest_v2
 
@@ -131,6 +132,7 @@ GAP_LANE_VAR_DEF = "sanitized_ir_projection"
 # SEE-1667 B-BUG-012：按调用形态识别的披露车道（资格判定不变——
 # setter/纯数据/信号类文件不转为可评分，只把不合格原因写进 negatives）。
 GAP_LANE_SETTER = "unowned_property_accessor"
+GAP_LANE_CONVERT_ERROR = "convert_error"
 LANE_NO_FUNCS = "no_instrumentable_functions"
 
 _GAP_LANE_REASONS = {
@@ -155,7 +157,8 @@ def negative_disclosure(profile: dict, gd_source: str) -> "tuple[str | None, str
     兜底保证 gap_lane 与 reason 双非空（不再静默）。"""
     lane = profile.get("gap_lane")
     if lane is not None:
-        return lane, _GAP_LANE_REASONS.get(lane, lane)
+        return lane, (profile.get("gap_reason")
+                      or _GAP_LANE_REASONS.get(lane, lane))
     if _PROPERTY_ACCESSOR_RE.search(gd_source):
         return GAP_LANE_SETTER, (
             "property accessor blocks (set/get) are outside the probe "
@@ -206,11 +209,40 @@ def _profile_gap_lane(gd_source, lambda_entries, registry) -> "str | None":
     return None
 
 
+def _convert_error_profile(file_label: str, reason: str) -> dict:
+    """SEE-1769 §SPEC-009: risk classifies same as complexity/parity — a
+    conversion/product validation failure is not a read error and never
+    becomes an eligible file."""
+    return {
+        "file": file_label,
+        "functions": [],
+        "lambda_entries": [],
+        "probes": [],
+        "manifest": [],
+        "census_gaps": [],
+        "per_function": [],
+        "census": {"probes_total": 0, "unowned": 0, "ambiguous": 0,
+                   "owners_complete": True},
+        "t_total": 0,
+        "i_total": 0,
+        "t_equal_i": True,
+        "owners_complete": True,
+        "has_lambda": False,
+        "has_inner_class": False,
+        "eligible": False,
+        "gap_lane": GAP_LANE_CONVERT_ERROR,
+        "gap_reason": reason,
+    }
+
+
 def file_profile(gd_source: str, file_label: str) -> dict:
     """Aggregate registry + probe-manifest/2 facts into the risk eligibility
     profile (§SPEC-024). File-level `t_equal_i`/`owners_complete` degrade to
     per-entry aggregation; lambda and inner-class registry entries surface in
     the profile as incremental disclosure (§SPEC-024 disclosure gate)."""
+    _, convert_error = convert_and_validate(gd_source, file_label)
+    if convert_error is not None:
+        return _convert_error_profile(file_label, convert_error)
     registry = build_file_registry(gd_source, file_label)
     manifest = build_probe_manifest_v2(gd_source, registry)
     census = manifest["census"]

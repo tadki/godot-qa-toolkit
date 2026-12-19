@@ -299,13 +299,11 @@ def run_suite(project_root: str | Path, feature_key: str,
         print_key_selection_notice(selection_disc)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
-        with isolated_godot_env() as iso_env:
-            with GlobalGodotGate(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
-                r = spawn_godot(
-                    [godot_command(), "--headless", "--path", str(root),
-                     "-s", "res://addons/gut/gut_cmdln.gd", *sel_args],
-                    capture_output=True, text=True, timeout=timeout_s,
-                    cwd=str(root), env=iso_env)
+        r = _spawn_headless_once(
+            root, timeout_s,
+            ["res://addons/gut/gut_cmdln.gd", *sel_args],
+            iso=isolated_godot_env, gate=GlobalGodotGate, spawn=spawn_godot,
+            cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e
@@ -391,6 +389,32 @@ from ..gutexec.parse import ANSI_CSI_RE as _ANSI_ESCAPE_RE
 
 def _strip_ansi(text: str) -> str:
     return _ANSI_ESCAPE_RE.sub("", text)
+
+
+def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
+                         env_extra: "dict[str, str] | None" = None, *,
+                         iso, gate, spawn, cmd, gate_wait):
+    """单腿 headless 拉起原语（§SPEC-019 HIGH-3 隔离 + 全局闸 + spawn）——
+    包内共享实现（SEE-1770 §SPEC-003 B3）：一次性隔离环境 → 以项目根为
+    锚的并发闸（等待上限取 ``gate_wait(timeout_s)[0]``）→ 跑
+    ``--headless`` 的一个脚本。**不翻译异常**——超时 / 等槽超限 / 二进制
+    配置错误原样上抛，翻译归各消费方：run/suite/mutate 三处
+    ``GherkinRunError`` 文案主体逐字不变；addon 的 catch-all 形态含原
+    异常类名，不可经翻译。
+
+    五个引擎原语由调用方显式传入：测试按消费方模块属性打补丁（run_mod /
+    addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让
+    补丁失效。``env_extra`` 在隔离环境之后并入（与提取前 mutate_runner
+    逐位一致）。"""
+    with iso() as iso_env:
+        if env_extra:
+            iso_env = {**iso_env, **env_extra}
+        with gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
+            return spawn(
+                [cmd(), "--headless", "--path", str(root), "-s",
+                 *script_args],
+                capture_output=True, text=True, timeout=timeout_s,
+                cwd=str(root), env=iso_env)
 
 
 def _count_executed_tests(gut_output: str) -> int:

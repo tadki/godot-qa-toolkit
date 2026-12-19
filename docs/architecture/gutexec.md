@@ -182,18 +182,18 @@ GUT 输出解析原语已收敛到 `gutexec.parse` 的导出面：运行流行�
 
 保留边界（待裁决漂移，特征钉 `tests/unit/test_see1770_b2_parse_surface.py`）：两档 ANSI 剥除对非 SGR CSI（清屏、光标移动）的判定不同；两档测试计数对大写/混合大小写 `test_` 名判定不同（`run` 计入、`mutate` 不计）。归一属判定变更，不在零行为收口内实施。不并入收敛的边界：`coverage/runner.py` 的启动失败判定是与本包刻意不共享的契约冻结面。依据：模式文本与编译式唯一编译点 `grep -n 'TEST_STREAM_LINE\|ANSI_CSI_RE' src/godot_qa_toolkit/gutexec/parse.py`；三消费方按档位导入（`grep -n 'TEST_STREAM_LINE_RE\|ANSI_CSI_RE' src/godot_qa_toolkit/gherkin/`）。
 
-### 5.3 单腿 headless 运行的四处同构块（SEE-1768 B3）
+### 5.3 单腿 headless 运行的共享原语（SEE-1768 B3；SEE-1770 §SPEC-003 已提取）
 
-`gherkin` 有四处各自内联同一段拉起，不经 `run_once`：一次性隔离环境 → 以项目根为锚的并发闸（等待上限取 `resolve_gate_wait_s`）→ `spawn_godot` 跑 `--headless` 的一个脚本 → 把失败翻译成域错误。四处的差异：
+四处各自内联的同构拉起已收敛到 `gherkin/run.py::_spawn_headless_once`（一次性隔离环境 → 以项目根为锚的并发闸（等待上限取 `gate_wait(timeout_s)[0]`）→ `spawn_godot` 跑 `--headless` 的一个脚本）。原语**不翻译异常**：超时 / 等槽超限 / 二进制配置错误原样上抛，翻译归各消费方；五个引擎原语（iso/gate/spawn/cmd/gate_wait）由调用方显式传入——测试按消费方模块属性打补丁（`run_mod` / `addon_mod` / `mutate_runner` 各自的 `spawn_godot` 等），经单一模块闭包会让补丁失效。`env_extra` 在隔离环境之后并入（mutate 语义）。各消费方差异：
 
 | 位置 | 跑什么 | 失败翻译 |
 |---|---|---|
 | `gherkin/run.py::run_suite` | `res://addons/gut/gut_cmdln.gd` 加按键选面参数 | 超时与等槽超限各翻译成一条 `GherkinRunError`，文案主体是 `generated suite` |
 | `gherkin/suite.py::run_suite_dir` | 同一脚本加 `-gdir=<私有目录>/generated -gexit` | 同上，文案主体是 `private suite dir` |
 | `gherkin/mutate_runner.py::_run_gut` | 与 `run_suite` 同一选面；隔离环境上再并入 `env_extra` | 同上，文案主体是 `mutant round` |
-| `gherkin/addon.py::run_validator_preflight` | addon 的 `validator.gd` | 抛 `AddonError`：超时、等槽超限与二进制配置错误都收进同一句 `addon validator launch failed (<异常类名>): …`；输出不剥 ANSI，改按退出码与 verdict 判定 |
+| `gherkin/addon.py::run_validator_preflight` | addon 的 `validator.gd` | 抛 `AddonError`：超时、等槽超限与二进制配置错误都收进同一句 `addon validator launch failed (<异常类名>): …`（原语不翻译，异常类名保持提取前形态）；输出不剥 ANSI，改按退出码与 verdict 判定 |
 
-前三处在包内提取成一个函数时要保住的边界：三处文案主体逐字不变（落进 `failures[].reason` 的形态见 [envelope.md](../contracts/envelope.md)「等待上限」条与 [gherkin-failures.md](../runbook/gherkin-failures.md)）、`env_extra` 在隔离环境之后再并入，以及 `tests/unit/test_see1720_cap_consumers.py` 对这三个文件里 `except GateWaitTimeoutError` 字面量的源码钉。依据：`grep -nE 'isolated_godot_env|GlobalGodotGate|spawn_godot'` 在 `gherkin/` 的命中（2026-12-19，`371fd597`）。
+保留边界：三处 `GherkinRunError` 文案主体逐字不变（落进 `failures[].reason` 的形态见 [envelope.md](../contracts/envelope.md)「等待上限」条与 [gherkin-failures.md](../runbook/gherkin-failures.md)）；`tests/unit/test_see1720_cap_consumers.py` 对 `run.py` / `mutate_runner.py` / `suite.py` 三个文件里 `except GateWaitTimeoutError` 字面量的源码钉保持（捕获仍在消费方）；文案与 seam 行为钉在 `tests/unit/test_see1770_b3_headless_leg.py`。依据：共享原语唯一实现点 `grep -n '_spawn_headless_once' src/godot_qa_toolkit/gherkin/`。
 
 ## 6. 已知限制
 

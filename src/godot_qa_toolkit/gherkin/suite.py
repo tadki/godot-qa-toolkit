@@ -39,7 +39,8 @@ from .addon import (SUITE_OWNER_MARKER, AddonError, compile_preflight,
                     resolve_feature, run_validator_preflight)
 from ..gutexec.engine import isolated_godot_env
 from .compile import compile_feature, out_dir_error
-from .run import GherkinRunError, _strip_ansi, replay_check
+from .run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
+                  replay_check)
 from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
 from ..gutexec.parse import _looks_like_godot_launch_failure
@@ -339,14 +340,12 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     rel = suite_dir.relative_to(root).as_posix()
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行不得写真实用户目录。
-        with isolated_godot_env() as iso_env:
-            with GlobalGodotGate(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
-                r = spawn_godot(
-                    [godot_command(), "--headless", "--path", str(root),
-                     "-s", "res://addons/gut/gut_cmdln.gd",
-                     "-gdir=res://" + rel + "/generated", "-gexit"],
-                    capture_output=True, text=True, timeout=timeout_s,
-                    cwd=str(root), env=iso_env)
+        r = _spawn_headless_once(
+            root, timeout_s,
+            ["res://addons/gut/gut_cmdln.gd",
+             "-gdir=res://" + rel + "/generated", "-gexit"],
+            iso=isolated_godot_env, gate=GlobalGodotGate, spawn=spawn_godot,
+            cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on private suite dir") from e

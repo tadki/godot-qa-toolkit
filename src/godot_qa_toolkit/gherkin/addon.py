@@ -288,13 +288,12 @@ def run_validator_preflight(project_root: str | Path,
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：validator 不得触碰真实用户
         # 目录——隔离由产品构造保证，不依赖调用方外部设置 HOME。
-        with isolated_godot_env() as iso_env:
-            with GlobalGodotGate(str(project_root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
-                r = spawn_godot(
-                    [godot_command(), "--headless", "--path",
-                     str(project_root), "-s", VALIDATOR_RES],
-                    capture_output=True, text=True, timeout=timeout_s,
-                    cwd=str(project_root), env=iso_env)
+        # 函数内延迟导入破环（run.py 反向 import 本模块的 preflight 面）。
+        from .run import _spawn_headless_once
+        r = _spawn_headless_once(
+            Path(project_root), timeout_s, [VALIDATOR_RES],
+            iso=isolated_godot_env, gate=GlobalGodotGate, spawn=spawn_godot,
+            cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except Exception as e:  # noqa: BLE001 — 拉起失败统一具名（含超时/BinaryConfigError）
         raise AddonError(
             f"addon validator launch failed ({type(e).__name__}): {e}") from e

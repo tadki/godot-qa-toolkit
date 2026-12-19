@@ -1,4 +1,4 @@
-"""GET-1769 §SPEC-007：measure 排除路径语义单源。
+"""SEE-1769 §SPEC-007：measure 排除路径语义单源。
 
 `measure suite --exclude gut_dir:<entry>:<reason>` 的条目对等价路径形态
 （`tests/old` / `res://tests/old` / `res://tests/old/` / `./tests/old` /
@@ -57,7 +57,7 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
             kept.append(d)
             continue
         # 整目录或祖先目录被排除 → 剔除；子目录排除保留父目录（由
-        # plan_test_scripts / -gtest 精确脚本面收窄）。
+        # -gtest 精确脚本面收窄）。
         if any(nd == ex or nd.startswith(ex + "/") for ex in excluded):
             continue
         kept.append(d)
@@ -68,20 +68,6 @@ def _recipe_root(project_or_recipe, recipe: dict) -> Path:
     if isinstance(project_or_recipe, (str, Path)):
         return Path(project_or_recipe)
     return Path(str(recipe.get("project_root") or "."))
-
-
-def _excluded_subtrees(project_root: Path, recipe: dict,
-                       face_dirs: list[str]) -> list[str]:
-    """被排除、但落在保留的面目录之下的现存子目录（相对路径归一）。"""
-    excluded = _split_gut_exclusions(recipe)
-    out: list[str] = []
-    for ex in excluded:
-        if ex in face_dirs:
-            continue
-        if any(_in_dir(ex, fd) and ex != fd for fd in face_dirs):
-            if (project_root / ex).is_dir():
-                out.append(ex)
-    return sorted(set(out))
 
 
 def subdir_exclusions_for(project_root, recipe: dict,
@@ -107,16 +93,6 @@ def _faces_for_gutconfig(project_root: Path, recipe: dict) -> tuple[dict,
     if "include_subdirs" not in gut_face and not gut_face:
         include_subdirs = bool(cfg.get("include_subdirs"))
     return {"prefix": prefix, "include_subdirs": include_subdirs}, json_face_dirs(recipe)
-
-
-def plan_test_scripts(project_root, recipe: dict) -> list[str]:
-    """过滤后的 GUT 面脚本清单（res:// 形态）——子目录排除在这里生效。"""
-    root = _recipe_root(project_root, recipe)
-    face, dirs = _faces_for_gutconfig(root, recipe)
-    subs = _excluded_subtrees(root, recipe, dirs)
-    excluded_dirs = [{"value": s} for s in subs]
-    scripts = collect_test_scripts(root, dirs, face, excluded_dirs)
-    return sorted(scripts)
 
 
 def scripts_for_dir(project_root, recipe: dict, face_dir: str) -> list[str]:

@@ -100,7 +100,7 @@ def test_subdirectory_exclusion_removes_only_that_subtree(tmp_path: Path) -> Non
     assert rc == 0, (rc, suite_doc, err)
     recipe_doc = json.loads(recipe.read_text(encoding="utf-8"))
     from godot_qa_toolkit.measurement.exclusion_face import (
-        gut_face_gut_args, plan_test_scripts)
+        gut_face_gut_args, scripts_for_dir)
     from godot_qa_toolkit.measurement.orchestrator import (
         gut_dirs_after_exclusions)
 
@@ -108,7 +108,7 @@ def test_subdirectory_exclusion_removes_only_that_subtree(tmp_path: Path) -> Non
     assert dirs == ["res://tests"], dirs
     args = gut_face_gut_args(project, recipe_doc)
     assert any(a.startswith("-gdir=") for a in args), args
-    scripts = plan_test_scripts(project, recipe_doc)
+    scripts = scripts_for_dir(project, recipe_doc, "res://tests")
     assert all("legacy" not in s for s in scripts), scripts
     assert any(s.endswith("tests/unit/test_keep.gd") for s in scripts), scripts
 

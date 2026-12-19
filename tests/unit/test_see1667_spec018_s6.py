@@ -14,7 +14,7 @@ import json
 from godot_qa_toolkit.cli import main as cli_main
 
 
-def test_parity_worker_exception_isolated_as_read_error(tmp_path, capsys):
+def test_parity_worker_exception_isolated_as_convert_error(tmp_path, capsys):
     """worker 对无法 gd2py 转换的文件异常隔离进 read_error，单 JSON 零
     traceback；其余文件照常出分。"""
     good = tmp_path / "good.gd"

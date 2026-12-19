@@ -138,7 +138,12 @@ Field-level definitions: [measure-run contract](../contracts/measure-run.md)
   equivalent). Excluding a whole face dir or an ancestor drops it; excluding
   a subdirectory inside a kept face dir (with `include_subdirs`) keeps the
   parent dir and narrows its GUT face to `-gtest=<kept scripts>` so the
-  subdirectory's scripts do not run while the rest do. Entries that match no
+  subdirectory's scripts do not run while the rest do. The `-gtest` list
+  carries every kept script path in one argument — its length is bounded by
+  the process command-line limit (Linux ARG_MAX / per-arg cap, megabytes);
+  very large kept faces may exceed it, and the actual failure shape is
+  **untested** — prefer a whole-directory exclusion (which stays on the
+  `-gdir` path) or a narrower gutconfig face to avoid it. Entries that match no
   face dir are listed in `summary.unmatched_exclusions` with one stderr line
   (`ok` unchanged). Excluded tests are absent from both faces, so a red test
   in an excluded directory cannot become `new_failures`. The recipe JSON and

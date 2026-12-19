@@ -13,6 +13,10 @@ import shutil
 import sys
 from pathlib import Path
 
+# SEE-1665：插桩探针在源码文本中的唯一标识——残留检测的判定串。
+# 单源在 coverage/runner._PROBE_PREFIX（生成器侧），本模块只 import。
+from ..coverage.runner import _PROBE_PREFIX as PROBE_RESIDUE_MARK
+
 
 class MeasurementError(Exception):
     """measurement 编排入参/前置违例（recipe 非法、目标缺失、GUT 缺失）。"""
@@ -376,9 +380,8 @@ def _recover_stale_backups(project_root: Path) -> int:
     return restored
 
 
-# SEE-1665：插桩探针在源码文本中的唯一标识（coverage/runner 与
-# measurement 生成模板共用的前缀）——残留检测的判定串。
-PROBE_RESIDUE_MARK = "__qa_cov_probe_"
+# SEE-1665：插桩探针在源码文本中的唯一标识——残留检测的判定串
+# （定义单源见文件头 import）。
 
 
 def _residue_candidate_path(root: Path, entry) -> Path | None:

@@ -221,9 +221,9 @@ def _accumulate_chunk(agg: dict, cr: dict,
 
 # §SPEC-010/§SPEC-006/§SPEC-002/008/SEE-1589：随分片透出的 passthrough 键
 _PASSTHROUGH_KEYS = (
-    # §SPEC-034：eta_actual（含 scope/wall_s/channel/jobs/executed/
-    # baseline_source/calibration_recorded/dynamic）必须活过分片合并——
-    # 父层投影后同键覆盖为 run 级值，键面不丢。
+    # §SPEC-034：eta_actual 必须活过分片合并——键面 schema 单源见
+    # ``eta.ETA_ACTUAL_KEYS``（base 七键 + 可选 dynamic）；父层投影后
+    # 同键覆盖为 run 级值，键面不丢。
     "eta_actual",
     "adaptive_timeout_s", "timing_source", "samples_n", "baseline_p90",
     "run_error", "error",

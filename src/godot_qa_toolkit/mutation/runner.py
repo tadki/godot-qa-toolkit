@@ -1034,7 +1034,7 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
                target_res, kind, idpack, exec_scheme_resolved, worker_channel,
                reporter, store2, prior_entries, scopes, clock, slot_info,
                t_slot, kill_bail=False, direct_scripts=None,
-               red_pairs=None, baseline_snapshot: dict | None = None,
+               red_pairs=None,
                site_faces: "dict | None" = None) -> list:
     """beacon 播种 → worker/冷腿执行 → 槽归还断言与 slot_sync 计时。"""
     ownership_holder: list = []
@@ -1130,7 +1130,7 @@ def _run_mutant_loop(
         bail_effective = killbail.resolve_kill_bail(kill_bail)
         dirty_eff = (bool(baseline_failures)
                      or _map_reds_dirty(_BASELINE_RED_MAP))
-        bail_scripts, bail_face, bail_gut_ok = _cold_direct_decision(
+        bail_scripts, bail_face, _ = _cold_direct_decision(
             bail_effective, str(project_root), tests_glob, dirty=dirty_eff)
         # SEE-1606 §SPEC-PERF1：历史杀手优先排序（仅置换清单，verdict 语义
         # 不变；缺失历史确定性原序；env 可关断）。
@@ -1153,8 +1153,7 @@ def _run_mutant_loop(
             baseline_failures, baseline_dirty, slot, auto_name, target_rel,
             target_res, detect_binary_kind(), idpack, scheme, worker_channel,
             reporter, store2, prior_entries, scopes, clock, slot_info, t_slot,
-            bail_effective, bail_scripts, red_pairs,
-            baseline_snapshot=precomputed_baseline, site_faces=site_faces)
+            bail_effective, bail_scripts, red_pairs, site_faces=site_faces)
         _map_parity_gate(slot_info, precomputed_baseline)
         _mutant_slot_disclosures(
             slot_info, idpack, slot, baseline_dirty, baseline_failures,
@@ -1326,7 +1325,7 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         _work = executed * step_s + fixed_s
         impl_overhead_s = round(max(wall_s - _work, 0.0), 3)
     target_res = "res://" + project_relative(project_root, file_path)
-    from .eta import record_file_leg
+    from .eta import make_eta_actual, record_file_leg
     sample = {
         "leg_s": round(leg_s, 3), "jobs": jobs_eff, "executed": executed,
         "wall_s": round(wall_s, 3),
@@ -1340,16 +1339,15 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     if pre_impl_s is not None:
         sample["pre_impl_s"] = pre_impl_s
     calibration_recorded = record_file_leg(project_root, target_res, sample)
-    s["eta_actual"] = {
-        "scope": "command_wall",
-        "wall_s": round(wall_s, 3),
-        "channel": "serial" if jobs_eff == 1 else "parallel",
-        "jobs": jobs_eff,
-        "executed": executed,
-        "baseline_source": "reused" if s.get("baseline_reused") else "cold",
-        "calibration_recorded": bool(calibration_recorded),
-    }
     # §SPEC-020：在线动态 ETA 判据快照（checkpoints + 终态）随 eta_actual
-    # 出报告——只增键，不改变既有 eta_actual 语义。
-    if s.get("eta_dynamic"):
-        s["eta_actual"]["dynamic"] = s["eta_dynamic"]
+    # 出报告——只增键，不改变既有 eta_actual 语义。键集 schema 单源见
+    # eta.make_eta_actual（dynamic 空值不写键，与既有 if 判定逐位一致）。
+    s["eta_actual"] = make_eta_actual(
+        scope="command_wall",
+        wall_s=round(wall_s, 3),
+        channel="serial" if jobs_eff == 1 else "parallel",
+        jobs=jobs_eff,
+        executed=executed,
+        baseline_source="reused" if s.get("baseline_reused") else "cold",
+        calibration_recorded=bool(calibration_recorded),
+        dynamic=(s.get("eta_dynamic") or None))

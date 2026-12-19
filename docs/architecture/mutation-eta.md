@@ -110,6 +110,20 @@ sequenceDiagram
 
 引用面约定：支撑模块经门面重导出，`executor.*` 与 `runner.*` 的既有引用与测试替身缝保持有效；支撑模块回引门面时用函数内导入，读门面的可变全局时经 `runner.xxx` / `executor.xxx` 活绑定取值。各模块的文件头注释写明自己的边界。依据：各模块的模块级导入与重导出清单（2026-12-19，`34c430f`）。
 
+`runner.py` 的模块级可变状态与跨文件读写方（SEE-1768 A4）；跨文件读取一律经 `runner` 模块对象取值，模块级常量不在此表：
+
+| 状态 | 写者 | 跨文件读写方 |
+|---|---|---|
+| `_LAST_RUN_STATUS` | `runner.py::_run_gut_on_project`，每腿记一次最近一次的具名状态 | `src/` 内没有读点，只有测试读取与打桩 |
+| `_ACTIVE_ENV`、`_ACTIVE_SCRIPT`、`_ACTIVE_GATE_ROOT` | `runner.py::_run_single_mutant`，腿内切换、`finally` 复位 | `runner.py::_run_gut_on_project` 读出并经 `RunRequest` 注入执行层；测试直接打桩这三个名字 |
+| `_ACTIVE_ALLOW_TESTS`、`_ACTIVE_ALLOW_SCOPE` | `runner.py::_activate_allow_tests` | `runhelp.py`、`reporting.py`、`runner_support.py` |
+| `_adaptive_timeout` | `runner.py::_loop_baseline` | `runhelp.py`、`worker_channel.py` |
+| `_BASELINE_RED_MAP` | `runner.py::_loop_baseline` 整体重赋值；`executor_impl.py::_build_chunks` 原地并入快照红集 | `reporting.py` |
+| `_FACE_SCRIPT_BY_BASENAME` | `runner_dryrun.py::_core_setup` 整体重赋值 | `reporting.py` |
+| `_LAST_LEG_TAIL` | `runner.py::_run_single_mutant`，腿收尾时写 | `runner_support.py`（挂起标记与进度解析） |
+
+依据：对各状态名在 `src/` 的全文检索（2026-12-19，`371fd597`）。
+
 ## 7. 已知限制
 
 - `summary.eta_actual` 的 `scope` 标签是 `command_wall`，`wall_s` 的取值是 run 入口到执行返回的实现段，不含 CLI 相位。三条执行路径的键集一致（`scope`、`wall_s`、`channel`、`jobs`、`executed`、`baseline_source`、`calibration_recorded`、`dynamic`），但 `wall_s` 与整条命令的外部墙钟相差 CLI 相位，要整条命令的墙钟须外部计时。

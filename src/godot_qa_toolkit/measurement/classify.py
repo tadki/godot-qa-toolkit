@@ -456,14 +456,6 @@ def gd_universe(root: "str | Path") -> "list[str]":
     return discover_scope(root)["gd"]
 
 
-def scope_rules_sha(root: "str | Path") -> "str | None":
-    """规则文件内容 sha（进 recipe；无文件 = None）。"""
-    path = Path(root) / SCOPE_RULES_FILENAME
-    if not path.is_file():
-        return None
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def scope_summary(root: "str | Path") -> dict:
     """recipe 用范围摘要（进 recipe、参与哈希；§SPEC-029 表 #16）。
 
@@ -488,20 +480,3 @@ def tests_exclude_entries(root: "str | Path") -> "tuple[list[dict], list[dict]]"
     dirs = [e for e in entries if e.get("kind") == "dir"]
     feats = [e for e in entries if e.get("kind") == "feature"]
     return dirs, feats
-
-
-def discover_universe(root: "str | Path") -> dict:
-    """兼容入口：全类清单 → {"files": 全部已分类文件, "gd": 生产 .gd,
-    "classes": 四类, "disclosure": {...}}（map 新鲜度对账消费——新增
-    宇宙文件 = 任何已分类类中出现的新路径）。"""
-    scope = discover_scope(root)
-    files = sorted(set(scope["production"]) | set(scope["non_production"])
-                   | set(scope["test"]) | set(scope["non_test"]))
-    return {"files": files, "gd": scope["gd"],
-            "classes": {
-                "production": scope["production"],
-                "non_production": scope["non_production"],
-                "test": scope["test"],
-                "non_test": scope["non_test"],
-            },
-            "disclosure": scope["disclosure"]}

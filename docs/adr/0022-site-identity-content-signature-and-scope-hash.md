@@ -31,4 +31,4 @@ ADR-0004 的 D3 把「全签名五元组（line、column、kind、original、mut
 
 - **收益**：插行删行后，没改动的函数照常沿用，不再整段重跑；stderr 不再逐位点告警。已登记的等价条目在插行后仍然生效，不用取新桩重登记。等行数改与插行删行的行为一致，场景②（改一个函数）在真实改法下也成立。
 - **代价与约束**：复用判定少了一道行号条件，安全性由「scope 哈希 + scope 内序号 + 其余四元」保证：同 scope 内两处内容相同的位点靠序号区分；序号后移按不能证明处理，照跑。项目账本旧条目没有 `site_index` 时退回含行号的匹配，行为不变。寻址侧的 stable id 文件标签在绝对与相对两种形态之间归一为项目内相对路径再匹配（`planner.selection_preview`），真 stale 仍报原文具名失败。
-- **钉与文档**：`tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift` 的行漂移钉改为沿用，`docs/architecture/mutation-pipeline.md` §9.1 的「位点内容签名漂移」行改为内容签名加 scope 哈希，ADR-0004 的状态行只改一行；账本的匹配键写在 [mutation-equivalence.md](../contracts/mutation-equivalence.md)。
+- **钉与文档**：`tests/unit/test_diff_matrix_see1420.py::TestSignatureDrift` 的行漂移钉改为沿用，`docs/architecture/mutation-pipeline.md` §6.1 的「位点内容签名漂移」行改为内容签名加 scope 哈希，ADR-0004 的状态行只改一行；账本的匹配键写在 [mutation-equivalence.md](../contracts/mutation-equivalence.md)。

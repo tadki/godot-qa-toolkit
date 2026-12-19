@@ -33,7 +33,6 @@ from . import OPS_VERSION
 from .compile_write import _write_products_atomically
 from .addon import (
     FEATURES_DIR_RELPATH,
-    HARNESS_RES,
     AddonError,
     addon_file,
     compile_preflight,

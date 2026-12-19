@@ -7,7 +7,7 @@
   组里 → killer_not_selected；
 - 交叉一致性：往别的行加测试 → 四条入口都沿用；往该位点所在行加测试 →
   四条入口都重跑（face_changed）；
-- 逐调用点形态清单钉在 docs/architecture/mutation-pipeline.md §9.2。
+- 逐调用点形态清单钉在 docs/architecture/mutation-pipeline.md §6.2。
 """
 
 import sys
@@ -317,13 +317,13 @@ class TestCrossConsistencyFourEntries:
 
 class TestCallSiteMatrix:
     """逐调用点形态清单钉（R3 硬要求）。清单全文见
-    docs/architecture/mutation-pipeline.md §9.2。"""
+    docs/architecture/mutation-pipeline.md §6.2。"""
 
     def test_matrix_documented(self):
         doc = (Path(__file__).resolve().parents[2]
                / "docs" / "architecture" / "mutation-pipeline.md").read_text(
                    encoding="utf-8")
-        assert "9.2 逐调用点形态清单" in doc
+        assert "6.2 逐调用点形态清单" in doc
         for entry in ("串行自规划", "并发父层", "卡尺寻址", "dry-run 预估"):
             assert entry in doc
 

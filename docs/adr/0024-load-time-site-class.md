@@ -2,7 +2,7 @@
 
 - **状态**：Accepted（按 Owner 2026-12-17 的指示「SEE-1756 的待裁决项一律按默认处理」列入；口径由 Leader 2026-12-17 定稿并派单实现）
 - **日期**：2026-12-19
-- **关联**：SEE-1754 §SPEC-007（自 SEE-1756 转入）；字段见 [mutation-disclosures.md](../contracts/mutation-disclosures.md)，判定位置见 [mutation-pipeline.md](../architecture/mutation-pipeline.md) §9.1
+- **关联**：SEE-1754 §SPEC-007（自 SEE-1756 转入）；字段见 [mutation-disclosures.md](../contracts/mutation-disclosures.md)，判定位置见 [mutation-pipeline.md](../architecture/mutation-pipeline.md) §6.1
 
 ## 背景
 

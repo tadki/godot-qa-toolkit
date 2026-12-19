@@ -50,10 +50,13 @@ from .eta_online import (_merge_eta_dynamic, _pick_latest_checkpoints,  # noqa: 
                          _pick_latest_final, _run_level_checkpoints,
                          _tail_ctx)
 
+# SEE-1770 §SPEC-003：seam 二选一——executor 命名空间的
+# _apply_coverage_prefilter 改绑 planner 侧适配器（唯一活适配器，
+# planning 版已删）；串行（planner）与并行（planning._x）同一解析点。
+from .planner import _apply_coverage_prefilter  # noqa: F401 — patch 缝
 # SEE-1594 BTIDY：规划/合并簇物理迁移至 planning/merging 模块（零行为拆分）；
 # 再导出保持既有 executor.* 引用面与 monkeypatch seam（替身钉死契约）。
 from .planning import (  # noqa: F401
-    _apply_coverage_prefilter,
     _attach_chunk_selection,
     _auto_scan_tests_glob,
     _ensure_shared_baseline,
@@ -380,25 +383,29 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
     """eta_actual 以信封墙钟重建（整 run command_wall，单分片墙钟只覆盖
     本分片）+ 尾段/步长/overhead 单点回填校准样本（§SPEC-026 提交 B、
     §SPEC-029 修正页 B/M4）。
-    §SPEC-034：summary.eta_actual 键集与串行路径一致——至少含
-    scope/wall_s/channel/jobs/executed/baseline_source/
-    calibration_recorded（+dynamic）；baseline_source 与实际复用一致，
-    calibration_recorded 取 record_file_leg 真实返回。"""
+    §SPEC-034：summary.eta_actual 键集与串行路径一致——schema 单源见
+    ``eta.ETA_ACTUAL_KEYS``（+ 可选 dynamic；构造单点 ``make_eta_actual``）；
+    baseline_source 与实际复用一致，calibration_recorded 取
+    record_file_leg 真实返回。update 保原地变更语义：分片透传键面
+    （chunk 级 dynamic 等）不被覆盖丢弃。"""
     wall = (envelope.get("stage_reconciliation") or {}).get("wall_s")
     if not wall:
         return
     summary = results[0]["summary"]
     ea = summary.get("eta_actual") or {}
-    ea["scope"] = "command_wall"
-    ea["wall_s"] = round(float(wall), 3)
-    ea["channel"] = "parallel"
-    ea["jobs"] = max(int(envelope.get("jobs") or 1), 1)
-    ea["executed"] = int(summary.get("executed")
-                         or summary.get("mutants") or 0)
-    ea["baseline_source"] = ("reused" if summary.get("baseline_reused")
-                             else "cold")
-    if dyn is not None:
-        ea["dynamic"] = dyn
+    from .eta import make_eta_actual
+    ea.update(make_eta_actual(
+        scope="command_wall",
+        wall_s=round(float(wall), 3),
+        channel="parallel",
+        jobs=max(int(envelope.get("jobs") or 1), 1),
+        executed=int(summary.get("executed")
+                     or summary.get("mutants") or 0),
+        baseline_source=("reused" if summary.get("baseline_reused")
+                         else "cold"),
+        # 占位：:413 由 _emit_leg_sample 真实返回覆盖（无条件）。
+        calibration_recorded=bool(ea.get("calibration_recorded")),
+        dynamic=dyn))
     results[0]["summary"]["eta_actual"] = ea
     # §SPEC-027/029/032-M4：CLI 相位、稳态步长、尾段与 impl 固定开销
     # 的直测样本——抽取为 ``_impl_calibration_numbers``；

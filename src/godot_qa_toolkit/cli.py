@@ -33,7 +33,7 @@ def _godot_bin_ready(project_root: Path,
                      cmd: str | None = None) -> tuple[str, bool, str]:
     """§SPEC-075/076/078：解析 godot 启动命令并做同源启动校验（存在性+
     执行位+exec-format+shebang 解释器）——校验条件与子进程实际拉起条
-    件一致。核心实现为 mutation.inject.godot_launch_issue（§SPEC-078 M3
+    件一致。核心实现为 gutexec.engine.godot_launch_issue（§SPEC-078 M3
     同源：measurement 与 mutation/measure coverage/gherkin 共用同一校验函数）。
 
     - 相对路径按子进程 cwd（= project_root）解析后校验（消除 CLI cwd
@@ -1430,8 +1430,6 @@ def _run_mutation_serial(args: argparse.Namespace, binary_kind: str,
     if getattr(args, "intolerant_tests", None):
         _set_switch("GQT_MEASUREMENT_INTOLERANT_TESTS",
                     str(args.intolerant_tests))
-    if getattr(args, "auto_prepare", False):
-        _set_switch("GQT_MUTATION_AUTO_PREPARE", "1")
     try:
         return _run_mutation_serial_body(args, binary_kind,
                                          command_started_monotonic=command_started_monotonic)

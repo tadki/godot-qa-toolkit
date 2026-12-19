@@ -93,12 +93,6 @@ class ResetProtocolModel:
         """J4-V1 修复面：skip_reload 显式实现——跳过即缓存残留（负向
         控制的注入手段），静态哈希门必须 fire。"""
 
-    def reset_state(self) -> None:
-        """R-C reset 原语（J5 实证 2ms 档）：重建实例账本/副作用面；
-        **不**触碰 cache——污染态响应不得依赖它（J3 [1]≠[6] 实证）。"""
-        self.instances = set()
-        self.init_count = 0
-
 
 def static_hash_gate(model: ResetProtocolModel) -> dict:
     """强制级：loaded-source == 影盘，逐闭包成员（V1/V5/V6 检测面）。"""

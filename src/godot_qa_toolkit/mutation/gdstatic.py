@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import sys
 from pathlib import Path
 
 _TYPED_DECL_RE = re.compile(
@@ -378,14 +377,3 @@ def _scan_empty_string_decls(src: str,
                 other_decls += 1
                 break
     return const_events, other_decls
-
-
-def disclose_env_value(env_name: str, raw: str, off_values: "frozenset",
-                       on_values: "frozenset") -> bool:
-    """既有环境变量约定：显式 off 值 → 关；显式 on 值 / 未设 → 开；
-    非法取值 stderr 具名披露一次并按缺省（开）处理。"""
-    known = off_values | on_values
-    if raw != "" and raw not in known:
-        print(f"env {env_name}={raw!r} is not a recognized value — "
-              "treating as default (on)", file=sys.stderr)
-    return raw not in off_values

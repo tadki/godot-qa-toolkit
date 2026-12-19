@@ -3,9 +3,7 @@
 
 「导入成功后签发新鲜度证明：输入与导入产物双内容摘要逐位一致才允许
 跳过 `godot --headless --import`」——任何说不清的状态一律不发证、宁可
-多导入一次（fail-closed）。旧命名空间 ``mutation.prewarm_proof`` 经
-sys.modules 指向本模块，其模块全局补丁面（subprocess/_run_import/
-_engine_identity/os/fcntl 等）逐条继续命中权威对象。
+多导入一次（fail-closed）。
 
 关键实现口径（设计条目的落地形态）：
 - 热路径零子进程：引擎身份以「启动器 + 实际目标二进制当前内容 SHA-256」
@@ -648,7 +646,6 @@ def _locked_double_import(project_root: str, out: dict) -> "tuple[dict | None, s
 
 def _locked_flow(project_root: str, t0: float, out: dict) -> dict:
     """锁内流程：新鲜判定 → 失效先行 → 双导入定点 → 原子发布。"""
-    _, proof_path = _proof_paths(project_root)
     cert, load_reason = _load_proof(project_root)
     state = None
     if cert is not None:
@@ -661,7 +658,7 @@ def _locked_flow(project_root: str, t0: float, out: dict) -> dict:
     if fresh:
         return out
     invalidate = _invalidate_proof(project_root)
-    s2, fail_reason = _locked_double_import(project_root, out)
+    s2, _ = _locked_double_import(project_root, out)
     if s2 is None:
         return out
     try:

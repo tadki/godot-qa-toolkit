@@ -4,10 +4,9 @@
 **唯一定义点**（原散布在 ``mutation/directdrive.py`` 的
 ``SEQUENTIAL_RUNNER_GD``、``mutation/worker_session.py`` 的
 ``WORKER_HOST_GD``、``mutation/killbail.py`` 的 marker/chunk/wait 协议面，
-逐字节搬移）。旧命名空间经再导出继续可用：
+逐字节搬移）。仍保留的再导出：
 
 - ``mutation.directdrive.SEQUENTIAL_RUNNER_GD`` → 本模块同名常量；
-- ``mutation.worker_session.WORKER_HOST_GD`` → 本模块同名常量；
 - ``mutation.killbail.*``（marker / KILL_BAIL_CHUNK / ENV_* /
   resolve_bail_chunk / resolve_host_wait_ms）→ 本模块定义，killbail
   再导出（这些是宿主脚本协议词汇，Python 分类侧与 GDScript 宿主共用，

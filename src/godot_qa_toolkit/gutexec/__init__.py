@@ -30,13 +30,14 @@
   变异的判定/等价对拍/窗口处置语义留在 mutation（定案边界），本入口只
   消费回调并如实回传门事件。
 
-旧命名空间的兼容面（零行为抽取的同义词转发）：``mutation.inject`` /
-``mutation.godot_gate`` / ``mutation.prewarm_proof`` 经 sys.modules 指向
-本包定义模块（同一模块对象，模块全局补丁链逐条命中权威对象）；
-``mutation.gutrun`` / ``mutation.shadow`` / ``mutation.killbail``（协议面）/
-``mutation.directdrive``（GD 常量）/ ``mutation.worker_session`` /
-``gherkin.isolation`` 经再导出转发。常驻接缝命名空间由
-``mutation.worker_channel`` 导入时经 ``bind_channel_namespace`` 主动注册。
+仍保留的迁移面再导出：``mutation.shadow``（槽克隆段定义体在
+``gutexec.workspace``）/ ``mutation.killbail``（协议面）/
+``mutation.directdrive``（GD 常量）按名再导出本包定义。已退役的
+``mutation.inject`` / ``mutation.godot_gate`` / ``mutation.prewarm_proof`` /
+``mutation.gutrun`` / ``mutation.worker_session`` / ``gherkin.isolation``
+不再可导入（反向钉 ``tests/unit/test_see1706_facade_removed.py``）。
+常驻接缝命名空间由 ``mutation.worker_channel`` 导入时经
+``bind_channel_namespace`` 主动注册。
 """
 
 from .engine import (  # noqa: F401 — 启动层公共面
@@ -104,8 +105,8 @@ def open_session(workspace: Workspace, leg_timeout_s: int = 600,
 
     返回 ``ResidentSession``（``run(request)`` / ``close()``，支持 with）；
     只接受 ``Workspace.slot``（``ResidentSlotRequiredError`` fail-loud）。
-    既有消费者面（``mutation.worker_session.WorkerSession`` 的原构造与
-    ``run_leg``）不变。
+    既有消费者面（原 ``mutation.worker_session.WorkerSession`` 的构造与
+    ``run_leg`` 形态）不变。
     """
     return ResidentSession(workspace, leg_timeout_s=leg_timeout_s,
                            env_extra=env_extra, godot_bin=godot_bin)

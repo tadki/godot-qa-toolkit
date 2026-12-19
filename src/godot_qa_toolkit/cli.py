@@ -2149,6 +2149,18 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
     return _emit(result)
 
 
+def _measure_causal_arg_error(args: argparse.Namespace) -> str | None:
+    """SEE-1769 §SPEC-006：`--attribution-causal` 依赖 `--test-attribution`。
+
+    入口具名前置失败（不静默降级继续完整测量），文案给可执行修正做法。"""
+    if getattr(args, "attribution_causal", False) \
+            and not getattr(args, "test_attribution", False):
+        return ("--attribution-causal requires --test-attribution — pass "
+                "both flags together (e.g. --test-attribution "
+                "--attribution-causal) or drop --attribution-causal")
+    return None
+
+
 def _attribution_args(args: argparse.Namespace
                       ) -> tuple[bool, str | None, bool]:
     """§SPEC-083：`--test-attribution` 开关与其产物路径的默认推导。
@@ -2667,6 +2679,11 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     _num_err = _measure_timeout_arg_error(args)
     if _num_err is not None:
         return _usage_exit(_num_err)
+    _causal_err = _measure_causal_arg_error(args)
+    if _causal_err is not None:
+        return _emit({"tool": "measure.run", "ok": False,
+                      "summary": {"error": _causal_err},
+                      "failures": [{"reason": _causal_err}]})
     rc = _apply_godot_bin_or_contract("measure.run", args)
     if rc is not None:
         return rc

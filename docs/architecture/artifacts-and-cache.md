@@ -47,7 +47,7 @@ flowchart LR
 | `gqt-prewarm/proof.json`（导入预热证明，配 `prewarm.lock`） | `gutexec/_prewarm.py::prewarm_with_proof` | 同模块的新鲜判定与 `guard_baseline_root` | 输入摘要或 `.godot` 输出封印与证书不一致 | 失效时改名 `.json.stale`，随后重签 |
 | `gqt-godot-slots/slot_<i>.lock`（并发闸） | `gutexec/engine.py::GlobalGodotGate`（flock） | 同左 | 不适用 | 不删；进程退出即释放 |
 | `mutation-pool/`（`pool.json`、`pool.lock`、`slots/<id>.lock`、`slots/slot-…/`） | `mutation/shadowpool.py`（取槽与归还）、`mutation/shadow.py`（mutant 写入与还原），建槽经 `gutexec.workspace.create_slot` | 同左 | 分层新鲜度：repo 侧 git 变更、目标三向校验、`.godot` 哨兵、预热证明双绑定 | 按槽数上限与磁盘预算做 LRU 清理；归还时还原目标并断言等于原码 |
-| `probe-rw.lock`（插桩改写互斥） | `measurement/backup.py::probe_rw_lock`，供 `orchestrator.py` 与 `increment.py` 使用 | 同左 | 不适用 | 不删 |
+| `probe-rw.lock`（插桩改写互斥） | `measurement/backup.py::probe_rw_lock`，供 `orchestrator.py`、`increment.py` 与 `diagnose.py` 使用 | 同左 | 不适用 | 不删 |
 | `gqt-canonical-backups-<uid>/<run_uuid>/`（在树插桩备份） | `measurement/backup.py`：插桩前落 started 记录与逐文件原文 | 同模块的恢复走廊 | 不适用 | `finally` 原子恢复后删除；启动时回收同项目陈旧备份 |
 | `gqt-intolerance-draft.json`（不耐受声明草稿） | `truth_select._persist_intolerance_draft` 与 `measurement/arms.py`，建图或续新中断时写 | 使用者：保存为 `--intolerant-tests` 声明 | 不适用 | 无 |
 | `gqt-gherkin-mutate-<pid>-<token>/` | `gherkin/mutate_runner.py`（batch 变异通道的 IR 临时副本） | 同次运行内 | 不适用 | 用后即删；下次启动清扫 pid 已死的残留 |

@@ -95,7 +95,6 @@ def build_index(project_root: str) -> dict:
     t0 = time.perf_counter()
     root = Path(project_root).resolve()
     files: dict[str, dict] = {}
-    pg = root / "project.godot"
     autoloads = _parse_autoloads(gdscan.read_project_godot(root))
     uid_literals = 0
     for path, rel in gdscan.iter_project_sources(root):

@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[gut-and-doctor.md](../contracts/gut-and-doctor.md)（`gqt gut run`），[mutation-execution.md](../contracts/mutation-execution.md)（变异的执行机制），[envelope.md](../contracts/envelope.md)（等待上限与写入边界）
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-20，源码 `cd6b5cc0`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -123,7 +123,7 @@ sequenceDiagram
 | 选面在冷、常驻两侧同集合或具名拒绝 | — | 静默跑成另一个集合 | `tests/unit/test_gutexec_selection_contract_see1679.py`（27 格逐格断言） |
 | 带插桩钩子的腿只走冷通道 | — | 给常驻补钩子通道或静默改道 | `tests/unit/test_gutexec_run_legs_see1679.py`、`tests/unit/test_gutexec_resident_session_see1679.py` |
 | 自建会话的任何退出路径都关闭 | — | 引擎泄漏到调用方之外 | `tests/unit/test_gutexec_run_legs_see1679.py` |
-| 包 `__all__` 只含公共名 | 下划线私有名不入 `__all__`；包外消费私有能力从定义模块导入（`parse`/`cold`）或经转正公共名（`engine.resolved_godot_path`） | `tests/unit/lint_rules_see1772.py`（L1，src/ 全树） |
+| 包 `__all__` 只含公共名 | — | 下划线私有名入 `__all__`；包外消费私有能力不经定义模块（`parse`/`cold`）或未转正公共名（`engine.resolved_godot_path`） | `tests/unit/lint_rules_see1772.py`（L1，src/ 全树） |
 
 ## 4. 关键状态与副作用
 

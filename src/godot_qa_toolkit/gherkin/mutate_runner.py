@@ -185,7 +185,8 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
 
 # GUT 运行流证据：运行流 `* test_x` / Run Summary `- test_x` 行。
 # SEE-1770 §SPEC-003 B2：模式文本单源 gutexec.parse；本档 = (?m) 大小写
-# 敏感（缺 i 是已登记漂移，语义归一待 Atlas 裁决），判定不变。
+# 敏感（缺 i 是已登记漂移）；复核裁决（2026-12-20）本批保留双档，判定
+# 不变。
 from ..gutexec.parse import TEST_STREAM_LINE_RE_M as _TEST_STREAM_RE
 
 

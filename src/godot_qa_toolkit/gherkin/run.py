@@ -376,7 +376,7 @@ def _run_summary(manifest: dict, feature_key: str, exit_code: int,
 # GUT 运行流证据：运行流 `* test_x` 行 / Run Summary 段 `- test_x` 行
 # （与 mutation gutrun 的运行流证据同族 token；只为计数，不做 kill 判定）。
 # SEE-1770 §SPEC-003 B2：模式文本单源 gutexec.parse（本档 = (?mi) 大小写
-# 不敏感）；语义归一待 Atlas 裁决，判定不变。
+# 不敏感）；复核裁决（2026-12-20）本批保留双档，判定不变。
 from ..gutexec.parse import TEST_STREAM_LINE_RE_MI as _EXECUTED_TEST_RE
 
 # F3'（QA 复验轮）：真机 GUT 输出（含 KOL 本体）的 [Failed] 明细行、裸项目

@@ -31,8 +31,9 @@ _GODOT_LAUNCH_ERROR_MARKERS = (
 # SEE-1770 §SPEC-003 B2：运行流行模式文本单源（TEST_STREAM_LINE），gherkin
 # 的 run.py / mutate_runner.py 计数面按既有档位导入同一编译对象。两档
 # 差异是已登记漂移（盘点 B2）：本模块与 run.py 用 (?mi)（大小写不敏感），
-# mutate_runner 用 (?m)（缺 i）；统一档位属判定语义变更，待 Atlas 裁决，
-# 收口只单源化模式文本，不改变任何消费方的判定。
+# mutate_runner 用 (?m)（缺 i）；复核裁决（2026-12-20）本批保留双档、
+# 不做语义归一（后续改判定另行提请 Owner），收口只单源化模式文本，
+# 不改变任何消费方的判定。
 TEST_STREAM_LINE = r"^[*-]\s+(test_\S+)"
 TEST_STREAM_LINE_RE_MI = re.compile(r"(?mi)" + TEST_STREAM_LINE)
 TEST_STREAM_LINE_RE_M = re.compile(r"(?m)" + TEST_STREAM_LINE)
@@ -44,7 +45,8 @@ _GUT_RUN_EVIDENCE = re.compile(
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 # 全 CSI 档（终字节任意字母，含清屏/光标等）——gherkin.run 的 F3' 修法档；
 # suite.py 与 mutate_runner.py 经 run._strip_ansi 间接复用。与 SGR 档的
-# 差异同为 B2 已登记漂移，语义归一待 Atlas 裁决。
+# 差异同为 B2 已登记漂移，复核裁决（2026-12-20）本批保留双档、不做语义
+# 归一。
 ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 

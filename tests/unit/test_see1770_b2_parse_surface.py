@@ -9,8 +9,8 @@
 - 证据守卫 ``parse.has_run_evidence`` 认测试流行与逐测试标记。
 
 单源接线钉（随收口落地）：模式文本只定义在 ``gutexec.parse``，各消费方
-按既有档位导入同一编译对象；语义归一（二选一）须先报 Atlas，本批不改
-任何判定。
+按既有档位导入同一编译对象；B2 复核裁决（2026-12-20）本批保留双档、
+不做语义归一，本批不改任何判定。
 """
 
 from godot_qa_toolkit.gherkin import mutate_runner, run, suite

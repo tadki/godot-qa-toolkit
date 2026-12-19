@@ -88,6 +88,7 @@ sequenceDiagram
 | 冷通道同组内分片不改判定 | 同一批位点串行与并行的 verdict 逐 id 一致 | `tests/unit/test_see1691_cold_group_parallel.py` |
 | 续行位点折叠后取行事实 | 选面、预筛与 uncovered 判定用同一个折叠后的行 | `tests/unit/test_see1691_continuation_attribution.py` |
 | 地图消费链单点实现 | coverage、risk 与 mutation prefilter 经同一实现取覆盖 | `tests/integration/check_see1594_governance.py`（独立脚本，不在 pytest 快车道内） |
+| 静态扫描原语单源 | 项目源枚举与排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `mutation/gdscan.py` 定义（`gdstatic`/`gdself`/`channel_router`/`testscan`/`beacon`/`identity` 是调用方；`plancheck` 三条轻量预查正则具名豁免，保留既有判定口径） | `tests/unit/lint_rules_see1772.py`（L2） |
 
 `mutation` 对 `measurement` 的依赖（建图、续新管线、recipe）全部是函数内延迟 import，`measurement` 对 `mutation` 也是；两个包在加载期不形成循环（见 [module-map.md](module-map.md)）。
 

@@ -123,6 +123,7 @@ sequenceDiagram
 | 选面在冷、常驻两侧同集合或具名拒绝 | — | 静默跑成另一个集合 | `tests/unit/test_gutexec_selection_contract_see1679.py`（27 格逐格断言） |
 | 带插桩钩子的腿只走冷通道 | — | 给常驻补钩子通道或静默改道 | `tests/unit/test_gutexec_run_legs_see1679.py`、`tests/unit/test_gutexec_resident_session_see1679.py` |
 | 自建会话的任何退出路径都关闭 | — | 引擎泄漏到调用方之外 | `tests/unit/test_gutexec_run_legs_see1679.py` |
+| 包 `__all__` 只含公共名 | 下划线私有名不入 `__all__`；包外消费私有能力从定义模块导入（`parse`/`cold`）或经转正公共名（`engine.resolved_godot_path`） | `tests/unit/lint_rules_see1772.py`（L1，src/ 全树） |
 
 ## 4. 关键状态与副作用
 

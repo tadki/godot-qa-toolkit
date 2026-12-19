@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义见其中的「deferred 登记」
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **核对基准**：2026-12-20，源码 `eed1d694`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -86,6 +86,8 @@ flowchart TB
 | 中立叶模块零内部依赖 | 标准库 | 包内任何其它模块 | 未守卫；实测五个模块没有任何包内 import |
 
 没有被测试守卫的两条靠例行维护里的手工自检维持：改完 import 之后重跑一次 AST import 扫描，对照第 2.1 节的矩阵。
+
+另有两条 lint 守卫的约定门（非依赖红线）：`__all__` 不含下划线私有名（src/ 全树扫描）与 mutation 包内静态扫描原语只在 `mutation/gdscan.py` 定义（扫描域限 mutation 包，`plancheck` 三条具名豁免；跨域同义面——scanwalk、coverage/instrument、measurement/classify、gutexec 槽克隆排除集——不在本门，跨域收敛归 SEE-1771）。守卫：`tests/unit/lint_rules_see1772.py`（L1/L2），由 `tests/unit/test_atomization_lint_see1772.py` 执行；豁免条目增删须与代码同一提交并保持恰好命中一次。
 
 业务域之间没有「不得互调」的红线：当前代码里业务域互相依赖（见矩阵），这是事实而不是违规。
 

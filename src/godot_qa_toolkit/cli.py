@@ -387,6 +387,16 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
 
     keys = getattr(args, "keys", None)
     out_dir = getattr(args, "out_dir", None)
+    if args.feature and keys is not None:
+        # SEE-1769 §SPEC-005：两个互斥选择器同时给出 → 任何写入前具名失败，
+        # 不静默丢弃显式参数（与「needs <feature> or --keys」同形）。
+        error = ("gherkin compile accepts either <feature> or --keys, "
+                 "not both — pass exactly one selector")
+        return _emit({
+            "tool": "gherkin", "ok": False,
+            "summary": {"error": error},
+            "failures": [{"reason": error}],
+        })
     if not args.feature and keys:
         # §SPEC-035 keys 模式：目录即选择集。§SPEC-016 / C1-R2 纪律：
         # 自动创建的私有目录在任一失败路径回收（零残留）；显式 out-dir

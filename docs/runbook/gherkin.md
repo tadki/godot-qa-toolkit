@@ -141,6 +141,13 @@ Write, cleanup, isolation and scratch-directory rules are listed in
 | `--keys <k1,k2>` | omitted | Comma-separated feature keys compiled into a private suite dir (dir = selection set); pairs with `--out-dir` or creates a fresh `.gqt-run-<uuid>` dir |
 | `--out-dir <dir>` | omitted | Project-internal private suite dir to write into instead of `gherkin/ir|generated`; an explicit non-empty caller-owned dir is rejected |
 
+Positional `feature` and `--keys` are mutually exclusive selectors: passing
+both fails before any write or directory creation with exit `1`, one
+`ok=false` JSON, `summary.error == failures[0].reason` containing `--keys`
+(`gherkin compile accepts either <feature> or --keys, not both — pass exactly
+one selector`); `--write` and `--out-dir` stay untouched. Unknown-key
+combinations keep the existing `addon_error` / `suite_error` named failure.
+
 ### gherkin run
 
 `gqt gherkin run [directory] --project-root <root> [--key K] [--suite-dir D] [--gherkin-probe-keys [k1,k2]] [--timeout 120] [--godot-bin <path>]`

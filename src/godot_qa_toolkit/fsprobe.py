@@ -112,8 +112,8 @@ def binary_identity() -> str:
     P1 定案「同机同二进制」——同类型不同安装位置是不同格；hash 比
     路径稳（PATH 重排不失效键）。
     """
-    from .gutexec.engine import _resolved_godot_path
-    resolved = _resolved_godot_path()
+    from .gutexec.engine import resolved_godot_path
+    resolved = resolved_godot_path()
     if not resolved:
         return "unknown"
     try:

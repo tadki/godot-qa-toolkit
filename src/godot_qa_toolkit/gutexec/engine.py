@@ -330,9 +330,11 @@ def resolve_env_godot_bin_relative(base_dir: str) -> None:
             explicit, ENV_GODOT_BIN, base_dir)
 
 
-def _resolved_godot_path() -> str | None:
+def resolved_godot_path() -> str | None:
     """目标二进制的解析路径：GQT_GODOT_BIN 显式优先，否则 PATH 首匹配。
 
+    公共解析入口（SEE-1772 §SPEC-003 转正，原名 ``_resolved_godot_path``）：
+    fsprobe 等包外消费方依赖解析结果时从本模块导入此名，不再触碰私有名。
     显式 env 指向不存在/不可读路径 → BinaryConfigError（LOW-1：显式配置
     错误必须响亮且带契约形态，静默回退 win64 会把配置错误藏进 verdict）。
     """
@@ -418,7 +420,7 @@ def detect_binary_kind(*, refresh: bool = False) -> str:
     global _BINARY_KIND_CACHE
     if _BINARY_KIND_CACHE is not None and not refresh:
         return _BINARY_KIND_CACHE
-    resolved = _resolved_godot_path()
+    resolved = resolved_godot_path()
     kind = _kind_of_executable(resolved) if resolved else "win64"
     _BINARY_KIND_CACHE = kind
     return kind
@@ -432,7 +434,7 @@ def godot_command() -> str:
     wrapper，env 通道与引擎类型错配。同源化后：显式 env → 该路径；PATH
     → PATH 首匹配绝对路径；均无 → 字面量 "godot"（现网缺省不变）。
     """
-    return _resolved_godot_path() or "godot"
+    return resolved_godot_path() or "godot"
 
 
 def reset_binary_kind_cache() -> None:

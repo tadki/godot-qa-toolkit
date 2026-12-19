@@ -21,9 +21,10 @@ from godot_qa_toolkit.gutexec import (
     Selection,
     SlotProvisionError,
     UnknownIsolationModeError,
-    _gut_extra_args,
     run_once,
 )
+# SEE-1772 §SPEC-003：私有名不再入包 `__all__`，消费方从定义模块导入
+from godot_qa_toolkit.gutexec.cold import _gut_extra_args
 
 GUT_EVIDENCE = "* test_a_ok\n[Passed]\n"
 

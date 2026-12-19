@@ -95,7 +95,7 @@ class TestPathChannelResolution:
         cand.chmod(0o644)
         monkeypatch.setenv("PATH", str(bindir))
         assert inject.godot_command() == "godot"
-        assert inject._resolved_godot_path() is None
+        assert inject.resolved_godot_path() is None
 
     def test_directory_named_godot_is_not_selected(self, tmp_path, monkeypatch):
         """PATH 上的同名**目录**不是二进制候选（目录默认可 X_OK——必须拒）。"""
@@ -104,7 +104,7 @@ class TestPathChannelResolution:
         (bindir / "godot").mkdir()
         monkeypatch.setenv("PATH", str(bindir))
         assert inject.godot_command() == "godot"
-        assert inject._resolved_godot_path() is None
+        assert inject.resolved_godot_path() is None
 
     def test_empty_path_segment_does_not_resolve_cwd_godot(self, tmp_path,
                                                           monkeypatch):
@@ -115,7 +115,7 @@ class TestPathChannelResolution:
         _mk_binary(cwd, "godot")
         monkeypatch.chdir(cwd)
         monkeypatch.setenv("PATH", "")
-        assert inject._resolved_godot_path() is None
+        assert inject.resolved_godot_path() is None
         assert inject.godot_command() == "godot"
         assert inject.detect_binary_kind() == "win64"
 
@@ -132,7 +132,7 @@ class TestExplicitEnvChannel:
         monkeypatch.setenv("GQT_GODOT_BIN", str(tmp_path / "no_such"))
         with pytest.raises(inject.BinaryConfigError,
                            match=r"GQT_GODOT_BIN path does not exist"):
-            inject._resolved_godot_path()
+            inject.resolved_godot_path()
 
     def test_non_executable_path_raises_with_env_label(self, tmp_path,
                                                        monkeypatch):
@@ -142,7 +142,7 @@ class TestExplicitEnvChannel:
         monkeypatch.setenv("GQT_GODOT_BIN", str(p))
         with pytest.raises(inject.BinaryConfigError,
                            match=r"GQT_GODOT_BIN path is not executable"):
-            inject._resolved_godot_path()
+            inject.resolved_godot_path()
 
     def test_unreadable_path_raises_with_env_label(self, tmp_path,
                                                    monkeypatch):
@@ -152,7 +152,7 @@ class TestExplicitEnvChannel:
         monkeypatch.setenv("GQT_GODOT_BIN", str(p))
         with pytest.raises(inject.BinaryConfigError,
                            match=r"GQT_GODOT_BIN path is not readable"):
-            inject._resolved_godot_path()
+            inject.resolved_godot_path()
 
     def test_env_value_is_stripped(self, tmp_path, monkeypatch):
         """显式 env 值两端的空白必须被剥掉（否则解析成不存在的路径）。"""

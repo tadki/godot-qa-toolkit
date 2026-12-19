@@ -1988,31 +1988,29 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
         root = Path(args.project_root).resolve()
         # §SPEC-031/C3-R21（LOW ①）：不存在的项目根具名失败——缺目录不是
         # 「未配置走默认」，不得 ok=true + defaults_used。
+        # SEE-1769 §SPEC-012：三条失败路径与成功路径同一序列化口径
+        # （ensure_ascii=False、indent=2）——经统一 `_emit` 出口。
         if not root.is_dir():
-            print(json.dumps(
-                {"tool": "measure.scope", "ok": False,
-                 "summary": {"project_root": str(root),
-                             "error": f"project root not found: {root}"},
-                 "failures": [{"reason":
-                               f"project root not found: {root}"}]}))
-            return 1
+            return _emit({"tool": "measure.scope", "ok": False,
+                          "summary": {"project_root": str(root),
+                                      "error": f"project root not found: "
+                                               f"{root}"},
+                          "failures": [{"reason":
+                                        f"project root not found: {root}"}]})
     else:
         from .projectroot import ProjectRootError, resolve_project_root
         try:
             root = resolve_project_root(None)
         except ProjectRootError as e:
-            print(json.dumps(
-                {"tool": "measure.scope", "ok": False,
-                 "summary": {"error": str(e)},
-                 "failures": [{"reason": str(e)}]}))
-            return 1
+            return _emit({"tool": "measure.scope", "ok": False,
+                          "summary": {"error": str(e)},
+                          "failures": [{"reason": str(e)}]})
     try:
         u = discover_scope(root)
     except ScopeError as e:
-        print(json.dumps({"tool": "measure.scope", "ok": False,
-                          "summary": {"error": str(e)},
-                          "failures": [{"reason": str(e)}]}))
-        return 1
+        return _emit({"tool": "measure.scope", "ok": False,
+                      "summary": {"error": str(e)},
+                      "failures": [{"reason": str(e)}]})
     d = u["disclosure"]
     payload = {"tool": "measure.scope", "ok": True,
                "failures": [],

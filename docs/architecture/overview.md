@@ -33,6 +33,11 @@ flowchart TB
     subgraph L3["中立叶模块：零内部依赖"]
         LEAF["digest.py · fileops.py · gd_ast_utils.py · scanwalk.py · source_io.py"]
     end
+    subgraph L4["准叶模块：模块级零内部依赖，只有延迟 import"]
+        PROOT["projectroot.py"]
+        TIMING["timing.py"]
+        FSPROBE["fsprobe.py（未接线）"]
+    end
     CLI --> GUTRUN
     CLI --> DOCTOR
     CLI --> GHERKIN
@@ -54,9 +59,18 @@ flowchart TB
     GUTEXEC --> LEAF
     MUTATION --> LEAF
     MEASUREMENT --> LEAF
+    CLI -.-> PROOT
+    CLI -.-> TIMING
+    MUTATION -.-> PROOT
+    MUTATION --> TIMING
+    COVERAGE --> TIMING
+    PROOT -.-> GUTEXEC
+    PROOT -.-> MUTATION
+    TIMING -.-> GUTEXEC
+    FSPROBE -.-> GUTEXEC
 ```
 
-读图：入口层只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（`cli.py` 对 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。
+读图：入口层只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（`cli.py` 对 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；定义与边见 [module-map.md](module-map.md) 第 2 节。
 
 ### 2.1 一级入口到源码包
 

@@ -32,7 +32,7 @@ flowchart LR
 | ① 位点收集与 scope manifest | 用 AST 定位变异点（全量生成，不做算子过滤）；提取 scope 集与稳定 id；过滤 `# gqt: no-mutate` 标记；把续行位点折叠到所在语句的起始行 | `ops.py`、`scopemanifest.py`、`sitefold.py`、`identity.py` |
 | ② 等价账本询问与位点选面 | 每文件问一次等价账本（系统条目 + 项目条目）；从归属地图取位点所在行的测试集并按测试集签名分组 | `equivalent.py`、`gdstatic.py`、`truth_select.py`、`truth_lines.py`、`planner.py` |
 | ③ 逐位点判定：覆盖、差分复用、预算 | 读续跑存储的 manifest 与逐位点条目；按第 9 节的固定顺序逐位点判一次，预算按差分后的重跑数计并截断；把位点切成分片 | `sitegate.py`、`diffengine.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
-| ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`caliper_parallel.py`、`caliperchunks.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
+| ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`caliper_parallel.py`、`caliperchunks.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`（未接线，仅测试用）、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
 | ⑤ 持久化与汇总 | 写续跑条目与 manifest、覆盖投影缓存、进度分片与成本先验；汇总成报告 | `resume2.py`、`coverlink.py`、`progress.py`、`cost_priors.py`、`merging.py`、`reporting.py`、`stagetiming.py` |
 
 依据：`sitegate.decide` 的固定顺序与 `planning._plan_file_chunks` 的编排。

@@ -154,6 +154,47 @@ sequenceDiagram
 | `cli.py` | `engine`（延迟：二进制配置与启动校验） |
 | `projectroot.py`、`timing.py`、`fsprobe.py` | 延迟导入 `engine`；`projectroot.py` 另经 `mutation.shadow` 取导入缓存判据 |
 
+### 5.1 诊断累积面的写者与吸收者（SEE-1768 A5）
+
+解析是单点（`diagnostics.gut_diagnostics`），累积不在本包：三个业务域各有一张进程内的列表，跨腿同文本去重，由各自的命令出口投影到输出。诊断只披露，不参与任何判定。
+
+| 累积面 | 写入 | 每次运行清零 | 投影到输出 |
+|---|---|---|---|
+| `measurement/shadowio.py` 的 `GUT_DIAGNOSTICS_LEDGER` | `shadowio.py::note_leg_diagnostics`，建图与量测腿每腿一次 | `measurement/orchestrator.py::run_measurement` 入口，`cli.py::cmd_measure_map_update` 入口 | `run_measurement` 出口复制进报告顶层的 `gut_diagnostics`，不清空；`cli.py::_map_source_prepare_early`、`cli.py::_selection_error_payload` 与 `cmd_measure_map_update` 复制后清空 |
+| `mutation/runner_support.py` 的 `_LAST_GUT_DIAGNOSTICS`（经 `mutation/runner.py` 重导出） | `note_shell_diagnostics`（冷腿与冷直驱）、`note_leg_diagnostics`（常驻腿）、`note_shadowio_leg_diagnostics`、`executor_impl.py::_merge_chunk_diagnostics` | `executor.py::run_mutation_files` 入口，`cli.py::_run_mutation_serial_body` 入口 | `executor.py` 的单文件投影复制，不清空；`cli.py::_selection_error_payload` 并入后清空 |
+| `gherkin/mutate_runner.py` 的 `_LAST_GUT_DIAGNOSTICS` | `_run_gut` 每腿一次，`_drain_worker_diagnostics` 收 worker 通道的缓冲行 | `run_mutate` 入口 | `_land_mutate_diagnostics` 复制后清空 |
+
+跨域吸收只有一条：mutation 内部触发建图或续新之后，`mutation/truth_select.py` 调 `note_shadowio_leg_diagnostics`，把 measurement 的累积面并入 mutation 的累积面并清空前者，同一段诊断不重复计入。并行分片在子进程里各自累积，经结果里的 `_gut_diag_transfer` 键带回父进程，父层合并后剥离该键，不进输出契约。各命令的落键条件见 [gut-and-doctor.md](../contracts/gut-and-doctor.md)、[measure-run.md](../contracts/measure-run.md)、[measure-map.md](../contracts/measure-map.md) 与 [gherkin.md](../contracts/gherkin.md)。依据：对各列表名在 `src/` 的全文检索（2026-12-19，`371fd597`）。
+
+### 5.2 gherkin 的解析残留（SEE-1768 B2）
+
+`gherkin` 有几处 GUT 输出解析没有用 `parse.py` 的同名原语。各判定的输入与匹配口径如下；收敛到 `gutexec.parse` 的导出面时，这些差异要么逐位保持，要么显式裁定。
+
+| 判定 | 位置 | 输入 | 匹配口径 |
+|---|---|---|---|
+| 剥 ANSI | `parse.py::strip_ansi`（单源） | — | 只剥 SGR 颜色码 |
+| 剥 ANSI | `gherkin/run.py::_strip_ansi`，`gherkin/suite.py` 与 `gherkin/mutate_runner.py` 复用 | — | 剥全部 CSI 转义序列，终字节是任意字母 |
+| 启动失败 | `gherkin/run.py::run_suite`、`gherkin/suite.py::run_suite_dir` 调单源 `_looks_like_godot_launch_failure` | 剥过 ANSI | 启动失败特征在场且没有运行证据 |
+| 启动失败 | `gherkin/mutate_runner.py` 的 `_run_gut`、`_mutant_round_error`、`_batch_exempt_baseline` 调同一原语 | 原始输出，不剥 ANSI | 同上；带色输出上证据匹配不到测试行 |
+| 运行证据 | `parse.py::has_run_evidence`（单源） | 剥过 ANSI | 大小写不敏感；测试流行或逐测试结果标记 |
+| 测试计数 | `gherkin/run.py::_count_executed_tests` | 剥过 ANSI | 大小写不敏感；只认测试流行，按测试名去重 |
+| 测试计数 | `gherkin/mutate_runner.py::_test_stream_names` | 剥过 ANSI | 大小写敏感；只认测试流行，按测试名去重 |
+
+两处测试计数之间有一处漂移：GUT 流里出现大写或混合大小写的 `test_` 名时，`run` 计入而 `mutate` 不计。不并入收敛的边界：`coverage/runner.py` 的启动失败判定是与本包刻意不共享的契约冻结面。依据：`grep -nE 're\.compile'` 与各原语调用点在 `gutexec/`、`gherkin/` 的命中（2026-12-19，`371fd597`）。
+
+### 5.3 单腿 headless 运行的四处同构块（SEE-1768 B3）
+
+`gherkin` 有四处各自内联同一段拉起，不经 `run_once`：一次性隔离环境 → 以项目根为锚的并发闸（等待上限取 `resolve_gate_wait_s`）→ `spawn_godot` 跑 `--headless` 的一个脚本 → 把失败翻译成域错误。四处的差异：
+
+| 位置 | 跑什么 | 失败翻译 |
+|---|---|---|
+| `gherkin/run.py::run_suite` | `res://addons/gut/gut_cmdln.gd` 加按键选面参数 | 超时与等槽超限各翻译成一条 `GherkinRunError`，文案主体是 `generated suite` |
+| `gherkin/suite.py::run_suite_dir` | 同一脚本加 `-gdir=<私有目录>/generated -gexit` | 同上，文案主体是 `private suite dir` |
+| `gherkin/mutate_runner.py::_run_gut` | 与 `run_suite` 同一选面；隔离环境上再并入 `env_extra` | 同上，文案主体是 `mutant round` |
+| `gherkin/addon.py::run_validator_preflight` | addon 的 `validator.gd` | 抛 `AddonError`：超时、等槽超限与二进制配置错误都收进同一句 `addon validator launch failed (<异常类名>): …`；输出不剥 ANSI，改按退出码与 verdict 判定 |
+
+前三处在包内提取成一个函数时要保住的边界：三处文案主体逐字不变（落进 `failures[].reason` 的形态见 [envelope.md](../contracts/envelope.md)「等待上限」条与 [gherkin-failures.md](../runbook/gherkin-failures.md)）、`env_extra` 在隔离环境之后再并入，以及 `tests/unit/test_see1720_cap_consumers.py` 对这三个文件里 `except GateWaitTimeoutError` 字面量的源码钉。依据：`grep -nE 'isolated_godot_env|GlobalGodotGate|spawn_godot'` 在 `gherkin/` 的命中（2026-12-19，`371fd597`）。
+
 ## 6. 已知限制
 
 - 「`gutexec` 不 import 业务包」没有测试守卫（未守卫）。

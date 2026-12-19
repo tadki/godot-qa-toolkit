@@ -1291,8 +1291,11 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
                        pre_impl_s: "float | None" = None) -> None:
     """eta_actual 回填 + 同文件腿样本单写（run_mutation 收尾点机械抽取）。
 
-    wall_s = run_mutation 入口到统一 JSON 组装的墙钟（§SPEC-004 command_wall
-    口径，不经 stage_timings.total 冒充）；executed = 实际执行位点数；
+    wall_s = run_mutation 入口到统一 JSON 组装的实现段墙钟（scope 标签仍为
+    公共字面量 command_wall，取值不含其前的 CLI 相位，不经
+    stage_timings.total 冒充）；动态 ETA 的 elapsed 基点是命令入口
+    （progress ctx 的 command_started_monotonic），与本值不同基。
+    executed = 实际执行位点数；
     腿样本 = 去固定项后按轮折算，供 dry-run 的 project_history 校准。"""
     from ..timing import project_relative
     from .executor import effective_jobs

@@ -1,6 +1,6 @@
 # ADR-0023：mutation 的耗时估算——dry-run 给静态先验，正式 run 用在线动态 ETA，run 级值由读侧折叠得出
 
-- **状态**：Accepted（原则为 Owner 2026-12-15 裁决；改做在线动态 ETA 与 run 级输出口为 Owner 2026-12-18 裁决；模型、常数与验收口径由 Leader 2026-12-18 至 2026-12-19 裁定并派单实现）
+- **状态**：Accepted（原则为 Owner 2026-12-15 裁决；改做在线动态 ETA 与 run 级输出口为 Owner 2026-12-18 裁决；模型、常数与验收口径由 Leader 2026-12-18 至 2026-12-19 裁定并派单实现）；附记：2026-12-19 §SPEC-034 已补齐并行 `eta_actual` 键集（`a2c3638`），正文「并行编排只有三个键」的待裁项随之关闭
 - **日期**：2026-12-19
 - **关联**：SEE-1754（源 SEE-1736 Harden 记录的 H-10）；现行结构见 [mutation-eta.md](../architecture/mutation-eta.md)，字段见 [mutation-disclosures.md](../contracts/mutation-disclosures.md)
 

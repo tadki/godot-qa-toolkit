@@ -112,7 +112,7 @@ sequenceDiagram
 
 ## 7. 已知限制
 
-- `summary.eta_actual` 的 `scope` 标签是 `command_wall`，`wall_s` 的取值是 run 入口到执行返回的实现段，不含 CLI 相位；并行编排路径的 `eta_actual` 只有 `scope`、`wall_s`、`dynamic` 三个键，串行路径另有 `channel` 等五键。分片合并的透传键清单（`merging._PASSTHROUGH_KEYS`）不含 `eta_actual`。两条路径是否统一待裁，见 SEE-1754 Doc 交付记录。
+- `summary.eta_actual` 的 `scope` 标签是 `command_wall`，`wall_s` 的取值是 run 入口到执行返回的实现段，不含 CLI 相位。三条执行路径的键集一致（`scope`、`wall_s`、`channel`、`jobs`、`executed`、`baseline_source`、`calibration_recorded`、`dynamic`），但 `wall_s` 与整条命令的外部墙钟相差 CLI 相位，要整条命令的墙钟须外部计时。
 - 读侧折叠的区间上界没有 canary 余量：`fold_run_eta` 里给未稳分片加上余量的分支不可达（有未稳分片时池化步频必为空）。Harden B09 判为构造性等价，只记录，未改代码。
 - 并行卡尺的 run 级首跨快照用缺省尾段先验重建（`merging._file_summary`），并行编排路径另按校准史取尾段（`executor.py` 的单文件投影）；两条路径的快照在尾段数值与 `reasons` 的来源令牌上可以不同。读码结论，未实跑验证。
 - dry-run 不经覆盖段，`executed_estimate` 含实跑时会归 `uncovered` 或 `load_time` 的位点，这类位点多时静态 ETA 偏长。读码结论，未实跑验证。

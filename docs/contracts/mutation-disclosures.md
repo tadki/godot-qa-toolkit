@@ -111,14 +111,15 @@ ETA 是只读观测面：不拉引擎、不改执行与判定、不进 `plan_id`
 
   `status`：完成点少于 `min(12, total)`，或窗口内不足两个完成点，取 `learning`；其余 `estimated`。`reasons[]` 的取值：`learning: <completed>/12 valid samples — not a converged estimate`、`window has fewer than 2 completions yet — not enough to estimate throughput`、`initial prior <x>s as reference only (dry-run static eta)`（父层下发了初始先验时）、`tail=<x>s source=<project_history|default_priors|parent_ctx>`（并入尾段时）。人读形态并进当次进度行（第 4 节），不另起行。
 - **run 级 ETA（读侧折叠）**：`read_progress(root[, file])` 的返回值在有并行分片 ETA 时增加 `eta` 键，与分片 `eta` 同 15 键；`channel=parallel`、`jobs` 为在场并行分片数、`rate_sites_per_s=null`。只用当前各并行分片的 `eta` 折叠，不读校准史、零新增 I/O。完成点合计不足 12 取 `learning`，其余 `estimated`。`reasons[]` 首项是 `steady: queue-aware (read-side fold)` 或 `learning: <completed>/12 valid samples — not a converged estimate`，有尚无可信步频的分片时加 `ramp-up: unsettled workers <worker,…>`，末项 `tail=<x>s source=<parent_ctx|shard_ctx|default_priors>`。`range_s = [elapsed_s + 0.90 × 排空 + tail_lo, elapsed_s + 1.25 × 排空 + tail_hi]`；未稳分片不另加 canary 余量——该加项分支在折叠路径上不可达（Harden B09 观察，只记录，未改代码）。
-- **实测回填**：正式 run 在 `summary.eta_actual` 回填实测，并带判据快照 `eta_actual.dynamic`（同一对象也以 `summary.eta_dynamic` 出现）。键形按执行路径区分：
+- **实测回填**：正式 run 在 `summary.eta_actual` 回填实测，并带判据快照 `eta_actual.dynamic`（同一对象也以 `summary.eta_dynamic` 出现）。串行、并行编排与并行卡尺三条路径的键集一致，至少含 `scope`、`wall_s`、`channel`、`jobs`、`executed`、`baseline_source`（`reused` / `cold`）、`calibration_recorded` 与 `dynamic`。字段取本次 run 的真实值：`jobs` 为生效并发（位点数不超过 jobs 时自动降档）、`executed` 为实际执行位点数、`baseline_source` 与实际复用一致；`calibration_recorded` 是 `record_file_leg` 的真实写入结果，写失败为 `false`，不是「本轮跑过即 true」。分片合并不丢键。
 
-| 路径 | `summary.eta_actual` 的键 | `dynamic` 的键 |
-|---|---|---|
-| 串行（单 reporter，含 `--jobs 1` 与并行卡尺） | `scope`、`wall_s`、`channel`、`jobs`、`executed`、`baseline_source`（`reused` / `cold`）、`calibration_recorded`（本次样本是否写入校准存储）、`dynamic` | `checkpoints`、`final`、`worker`、`history` |
-| 并行编排（多分片） | `scope`、`wall_s`、`dynamic` | `checkpoints`、`final` |
+| 路径 | `dynamic` 的键 |
+|---|---|
+| 串行（单 reporter，非卡尺） | `checkpoints`、`final`、`worker`、`history` |
+| 并行卡尺 | `checkpoints`、`final`、`history` |
+| 并行编排（多分片） | `checkpoints`、`final` |
 
-  - **`scope` 标签与 `wall_s` 取值**：`scope` 是公共字面量 `command_wall`，`wall_s` 的取值是实现段——从 `run_mutation`（串行）或 `run_mutation_files`（并行编排）入口到执行返回的墙钟，不含其前的 CLI 相位，与整条命令的外部墙钟相差这一段。要整条命令的墙钟须外部计时。两条路径的键形不一致，是否统一待裁。
+  - **`scope` 标签与 `wall_s` 取值**：`scope` 是公共字面量 `command_wall`，`wall_s` 的取值是实现段——从 `run_mutation`（串行）或 `run_mutation_files`（并行编排）入口到执行返回的墙钟，不含其前的 CLI 相位，与整条命令的外部墙钟相差这一段。要整条命令的墙钟须外部计时。
   - **判据快照**：`checkpoints` 的键取 `n12` / `p50` / `p75` 中已首跨的，没跨到的不出现。并行编排与并行卡尺是 run 级首跨快照（由各分片逐完成点历史重建，`channel=parallel`、`jobs` 取末个分片的生效并发）；串行是该 reporter 的分片级首跨快照，另带 `completed_at_s`。每个快照含 `model`、`scope`、`status`、`checkpoint`、`elapsed_s`、`completed`、`total`、`remaining_s`、`total_estimate_s`、`range_s`、`sample_count`、`channel`、`jobs`、`reasons[]`；`reasons[]` 首项标明分支：`steady: queue-aware`，或非稳态的 `ramp-up: conservative max(queue, fit)` / `ramp-up: queue-only (fit unavailable)` / `ramp-up: least-squares only`；末项 `tail=<x>s source=<project_history|default_priors>`。`final` 是末次快照；`history[]` 是逐完成点记录 `{elapsed_s, completed, total, remaining_s, total_estimate_s, rate_sites_per_s, status, worker}`。
 - **校准存储**：正式 run 收尾把本文件的腿样本写入 `<root>/.qa-cache/gqt-mutation-file-timing.json`，下次 dry-run 的 `project_history` 取自它；读写方、锁与清理见 [artifacts-and-cache.md](../architecture/artifacts-and-cache.md)。校准样本不进 resume key，也不进 replay 指纹。
 - **准确率口径（验收用，不是运行期承诺）**：数值初始估算（dry-run 的 `estimate_s`）逐 run 相对误差 ≤30%，且串行、并行各至少 2 个 hold-out run 给出数值估算——只有 `status=unavailable` 且 `reasons` 非空才豁免。在线 ETA 在完成点合计满 12 个、50%、75% 三个首跨点的 `total_estimate_s` 逐 run 相对误差 ≤10%，缺 checkpoint 即不通过。参照是外部墙钟（进程启动到真实退出），不用 `eta_actual.wall_s` 作分母。证据须来自至少 6 个 calibration run 加 6 个全新 hold-out run：hold-out 每个至少 16 个有效位点，合起来覆盖至少两个自然负载窗口；hold-out 每跑一条之前恢复同一份冻结的 calibration 快照，不消费前序 hold-out 的样本。采集与评分的做法见 [testing-eta-acceptance.md](../engineering/testing-eta-acceptance.md)。

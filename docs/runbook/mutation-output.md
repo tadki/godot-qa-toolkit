@@ -124,9 +124,9 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
     `dynamic` (the `n12` / `p50` / `p75` checkpoint snapshots and the final
     online snapshot). `wall_s` covers the run body only, not the CLI start-up
     and plan phase before it — time the command externally for the full wall
-    clock. Serial runs also carry `channel`, `jobs`, `executed`,
-    `baseline_source` and `calibration_recorded`; parallel orchestration
-    carries `scope`, `wall_s` and `dynamic` only. Same object: `summary.eta_dynamic`.
+    clock. Every path carries `scope`, `wall_s`, `channel`, `jobs`, `executed`,
+    `baseline_source` and `calibration_recorded` with real run values, plus
+    `dynamic`. Same object: `summary.eta_dynamic`.
   - Progress shards of a real run carry an online `eta`: `learning` until 12
     valid completions, then `estimated` with `elapsed_s`, `remaining_s`,
     `total_estimate_s` and `range_s`, counted from the command start;

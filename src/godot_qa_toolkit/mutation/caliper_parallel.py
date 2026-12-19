@@ -116,9 +116,11 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
                          # total=n_retry（Σ 放大 n 倍），r10 修复又写反。
                          "total": n_retry,
                          "slice_total": len(ids),
-                         # SEE-1754 §SPEC-026/029：run 级单调起点（与
-                         # eta_actual.wall_s 同基）+ 命令入口基点（含已
-                         # 发生 CLI 相位）+ 尾段先验 ctx
+                         # SEE-1754 §SPEC-026/029：run 级起点
+                         # run_started_monotonic（与 eta_actual.wall_s 同基）
+                         # + 命令入口基点 command_started_monotonic（动态
+                         # ETA 的 elapsed 基准，含已发生 CLI 相位）
+                         # + 尾段先验 ctx
                          "run_started_monotonic": run_started_monotonic,
                          "command_started_monotonic":
                              command_started_monotonic,

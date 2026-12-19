@@ -609,9 +609,10 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             ) -> dict:
     """并行分片执行与多文件信封组装（P1 差分父层单点注入 + settled 留痕
     + SEE-1416 attention 投影）。"""
-    # SEE-1754 §SPEC-024：父层 run 级单调起点——注入每个 chunk ctx，
-    # worker 的在线 ETA 以 run 起点为 elapsed 基准（与 eta_actual.wall_s
-    # 同基，消除父层 prepare 偏移的系统性过估）。
+    # SEE-1754 §SPEC-024/029：run 级单调起点（run_started_monotonic，与
+    # eta_actual.wall_s 同基）与命令入口基点（command_started_monotonic）
+    # 都注入每个 chunk ctx——worker 的在线 ETA 以命令入口为 elapsed 基准
+    # （含已发生的 CLI 相位），消除父层 prepare 偏移的系统性过估。
     t_impl_start = time.monotonic()
     chunks, settled, v2ctx = _build_chunks(files, project_root, budget,
                                            timeout_s, tests_glob, jobs,

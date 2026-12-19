@@ -53,16 +53,14 @@ def test_missing_project_root_keeps_envelope_format(tmp_path: Path) -> None:
 
 
 def test_non_ascii_error_text_is_not_escaped(tmp_path: Path) -> None:
-    # ScopeError 文案经 discover_scope 抛出：用不可读的规则文件触发中文/
-    # 引号错误文案，确认 ensure_ascii=False 直出。
-    root = tmp_path / "proj"
-    root.mkdir()
-    (root / ".gqt-scope.json").write_text("{ not json 中文", encoding="utf-8")
-    rc, out, err = _run_cli("measure", "scope", "--project-root", str(root))
+    # 项目根路径带非 ASCII：错误文案含中文路径，确认 ensure_ascii=False
+    # 直出不转义（成功路径同一口径）。
+    missing = tmp_path / "不存在的目录"
+    rc, out, err = _run_cli("measure", "scope", "--project-root", str(missing))
     assert "Traceback" not in err
-    doc = _assert_envelope(out, rc, False, 1, "scope rules")
+    doc = _assert_envelope(out, rc, False, 1, "不存在的目录")
     assert "\\u" not in out, out
-    assert "中文" in out, out
+    assert "不存在的目录" in out, out
 
 
 def test_discovery_failure_keeps_envelope_format(

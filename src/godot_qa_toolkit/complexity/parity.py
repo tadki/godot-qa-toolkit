@@ -269,6 +269,7 @@ def _aggregate_results(
         "inner_class_files": 0,
         "lambda_gap_total": 0,
         "unparseable": 0,
+        "parse_error": 0,
         "read_error": 0,
         "convert_error": 0,
         **{lane: 0 for lane in LANES},
@@ -277,6 +278,8 @@ def _aggregate_results(
         summary["files"] += 1
         summary["func_entries"] += report["func_entries"]
         summary["lambda_entries"] += report["lambda_entries"]
+        if report["parse"] == "error":
+            summary["parse_error"] = summary.get("parse_error", 0) + 1
         if report["parse"] == "read_error":
             summary["read_error"] = summary.get("read_error", 0) + 1
         if report["parse"] == CONVERT_ERROR:
@@ -308,6 +311,7 @@ def _aggregate_results(
     closure_baseline = (
         summary["func_entries"]
         + summary["lambda_entries"]
+        + summary.get("parse_error", 0)
         + summary.get("read_error", 0)
         + summary.get("convert_error", 0)
     )

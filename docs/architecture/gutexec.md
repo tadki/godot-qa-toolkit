@@ -166,21 +166,21 @@ sequenceDiagram
 
 跨域吸收只有一条：mutation 内部触发建图或续新之后，`mutation/truth_select.py` 调 `note_shadowio_leg_diagnostics`，把 measurement 的累积面并入 mutation 的累积面并清空前者，同一段诊断不重复计入。并行分片在子进程里各自累积，经结果里的 `_gut_diag_transfer` 键带回父进程，父层合并后剥离该键，不进输出契约。各命令的落键条件见 [gut-and-doctor.md](../contracts/gut-and-doctor.md)、[measure-run.md](../contracts/measure-run.md)、[measure-map.md](../contracts/measure-map.md) 与 [gherkin.md](../contracts/gherkin.md)。依据：对各列表名在 `src/` 的全文检索（2026-12-19，`371fd597`）。
 
-### 5.2 gherkin 的解析残留（SEE-1768 B2）
+### 5.2 gherkin 的解析残留（SEE-1768 B2；SEE-1770 §SPEC-003 已收敛）
 
-`gherkin` 有几处 GUT 输出解析没有用 `parse.py` 的同名原语。各判定的输入与匹配口径如下；收敛到 `gutexec.parse` 的导出面时，这些差异要么逐位保持，要么显式裁定。
+GUT 输出解析原语已收敛到 `gutexec.parse` 的导出面：运行流行模式文本（`TEST_STREAM_LINE`）与两档编译式（`TEST_STREAM_LINE_RE_MI` / `TEST_STREAM_LINE_RE_M`）、ANSI 剥除两档（`strip_ansi` 单函数 = SGR 档；`ANSI_CSI_RE` = 全 CSI 编译式）只在此一处定义。各判定的输入与匹配口径如下；已登记漂移（B2）的语义归一必须二选一，待 Atlas 裁决，现状判定逐位未变。
 
 | 判定 | 位置 | 输入 | 匹配口径 |
 |---|---|---|---|
-| 剥 ANSI | `parse.py::strip_ansi`（单源） | — | 只剥 SGR 颜色码 |
-| 剥 ANSI | `gherkin/run.py::_strip_ansi`，`gherkin/suite.py` 与 `gherkin/mutate_runner.py` 复用 | — | 剥全部 CSI 转义序列，终字节是任意字母 |
+| 剥 ANSI | `parse.py::strip_ansi`（单源函数，SGR 档） | — | 只剥 SGR 颜色码 |
+| 剥 ANSI | `gherkin/run.py::_strip_ansi`（正则 = `parse.ANSI_CSI_RE`），`gherkin/suite.py` 与 `gherkin/mutate_runner.py` 复用 | — | 剥全部 CSI 转义序列，终字节是任意字母 |
 | 启动失败 | `gherkin/run.py::run_suite`、`gherkin/suite.py::run_suite_dir` 调单源 `_looks_like_godot_launch_failure` | 剥过 ANSI | 启动失败特征在场且没有运行证据 |
 | 启动失败 | `gherkin/mutate_runner.py` 的 `_run_gut`、`_mutant_round_error`、`_batch_exempt_baseline` 调同一原语 | 原始输出，不剥 ANSI | 同上；带色输出上证据匹配不到测试行 |
-| 运行证据 | `parse.py::has_run_evidence`（单源） | 剥过 ANSI | 大小写不敏感；测试流行或逐测试结果标记 |
-| 测试计数 | `gherkin/run.py::_count_executed_tests` | 剥过 ANSI | 大小写不敏感；只认测试流行，按测试名去重 |
-| 测试计数 | `gherkin/mutate_runner.py::_test_stream_names` | 剥过 ANSI | 大小写敏感；只认测试流行，按测试名去重 |
+| 运行证据 | `parse.py::has_run_evidence`（单源；行模式 = `TEST_STREAM_LINE`） | 剥过 ANSI | 大小写不敏感；测试流行或逐测试结果标记 |
+| 测试计数 | `gherkin/run.py::_count_executed_tests`（= `TEST_STREAM_LINE_RE_MI`） | 剥过 ANSI | 大小写不敏感；只认测试流行，按测试名去重 |
+| 测试计数 | `gherkin/mutate_runner.py::_test_stream_names`（= `TEST_STREAM_LINE_RE_M`） | 剥过 ANSI | 大小写敏感；只认测试流行，按测试名去重 |
 
-两处测试计数之间有一处漂移：GUT 流里出现大写或混合大小写的 `test_` 名时，`run` 计入而 `mutate` 不计。不并入收敛的边界：`coverage/runner.py` 的启动失败判定是与本包刻意不共享的契约冻结面。依据：`grep -nE 're\.compile'` 与各原语调用点在 `gutexec/`、`gherkin/` 的命中（2026-12-19，`371fd597`）。
+保留边界（待裁决漂移，特征钉 `tests/unit/test_see1770_b2_parse_surface.py`）：两档 ANSI 剥除对非 SGR CSI（清屏、光标移动）的判定不同；两档测试计数对大写/混合大小写 `test_` 名判定不同（`run` 计入、`mutate` 不计）。归一属判定变更，不在零行为收口内实施。不并入收敛的边界：`coverage/runner.py` 的启动失败判定是与本包刻意不共享的契约冻结面。依据：模式文本与编译式唯一编译点 `grep -n 'TEST_STREAM_LINE\|ANSI_CSI_RE' src/godot_qa_toolkit/gutexec/parse.py`；三消费方按档位导入（`grep -n 'TEST_STREAM_LINE_RE\|ANSI_CSI_RE' src/godot_qa_toolkit/gherkin/`）。
 
 ### 5.3 单腿 headless 运行的四处同构块（SEE-1768 B3）
 

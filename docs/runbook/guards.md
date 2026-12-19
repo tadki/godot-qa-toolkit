@@ -46,8 +46,12 @@ gqt measure registry-diff old-reg.json new-reg.json --out diff.json
 - parity: a `parity/1` report plus `func-registry-snapshot/1`; seven lanes
   `match / lambda_gap / lambda_disclosed / missing_in_radon /
   identity_mismatch / mismatch / cc_unmeasured`; closure invariant = the seven
-  lanes' row counts sum to `func_entries + lambda_entries`
-  (`summary.closure_ok`).
+  lanes' row counts sum to `func_entries + lambda_entries + parse_error +
+  read_error + convert_error` (`summary.closure_ok`) — each of the three
+  error classes routes one `cc_unmeasured` pseudo-row and counts into the
+  baseline (real syntax errors carry `parse="error"` and
+  `summary.parse_error`; unreadable files `read_error`; conversion failures
+  `convert_error`).
 - **Scan surface**: arch / complexity / parity share one
   directory enumerator (`scanwalk.iter_files`). Below a directory root, hidden
   directories with a leading dot (including `.venv`, `.git`, `.godot`, and

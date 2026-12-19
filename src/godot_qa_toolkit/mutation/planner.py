@@ -501,12 +501,18 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
     clock = clock or StageClock()
 
     # steer-8：覆盖段判定收敛到共用实现（与并发父层同一出处）。
+    # SEE-1770 §SPEC-003：串行/并行对 prefilter seam 的解析收口为一种——
+    # 同经 executor 命名空间取模块适配器（与 planning._x 同一解析），
+    # 补丁缝单点：executor._apply_coverage_prefilter 对两条路径同时生效。
+    from .planning import _x as _seam
     _coverage = coverage_gate_callback(
         mapped_by_line=mapped_lines, fold_fn=None,
         reuse_coverage=reuse_coverage,
-        prefilter=lambda pool: apply_coverage_prefilter(
-            pool, str(path), project_root, tests_glob, tests_scripts,
-            binary_kind, identity, reuse_coverage, disclosures, map_path),
+        prefilter=lambda pool: _seam("_apply_coverage_prefilter")(
+            pool, str(path), project_root, tests_glob, binary_kind,
+            reuse_coverage, disclosures,
+            identity=identity, tests_scripts=tests_scripts,
+            map_path=map_path),
         clock=clock, instrumentable=instrumentable_lines)
 
     gate = gate_decide(

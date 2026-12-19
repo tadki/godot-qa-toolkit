@@ -24,7 +24,6 @@ from .equivalent import EquivalenceLedgerError
 from .sitegate import decide as gate_decide
 from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
-from .coverlink import MAP_PATH_UNRESOLVED, apply_coverage_prefilter
 from .runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
                      _res_path_of)
 from .coverlink import selection_map_path
@@ -788,27 +787,6 @@ def _warn_serial_fallback(file: str, reason: str | None) -> None:
     print(f"mutation: baseline snapshot failed for {file}: {detail} — this "
           f"file falls back to serial single-worker execution (continuing)",
           file=sys.stderr)
-
-def _apply_coverage_prefilter(remaining, f, project_root, glob,
-                              binary_kind, reuse_coverage, identity=None,
-                              tests_scripts=None, disclosures=None,
-                              map_path=MAP_PATH_UNRESOLVED):
-    """§SPEC-1420-12（P2）+ SEE-1550 L1 + SEE-1587 + SEE-1594 S2：coverage
-    前置过滤先于 budget（预算只花在 covered 位点）；uncovered 全部显式标记
-    （父层合并时注入报告）。
-
-    数据源统一经 coverlink.resolve_coverage_for_prefilter（/2 投影 store →
-    行级主真值现场投影；map_path = selection 已解析映射路径，A06），两层
-    全失才回退不过滤。
-    D3 修复：过滤锚 = covered ∧ instrumentable——不可插桩行上的位点留在
-    执行面（与 planner._apply_coverage_prefilter 同语义）；可插桩集不可得
-    = 不过滤（宁多跑不假阴性）。"""
-    # A07（SEE-1594 S3）：应用逻辑单一 helper 在 coverlink，本函数只保留
-    # 形参适配；D3 锚（执行面 = covered ∨ 不可插桩）/miss 披露口径与
-    # planner 路径同源。
-    return apply_coverage_prefilter(
-        remaining, f, project_root, glob, tests_scripts, binary_kind,
-        identity, reuse_coverage, disclosures, map_path)
 
 
 def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,

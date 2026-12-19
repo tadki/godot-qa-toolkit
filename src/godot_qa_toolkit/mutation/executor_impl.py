@@ -16,8 +16,9 @@ from .stagetiming import (StageClock, merge_execution_stages, qa_disk_bytes,
 from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
                         _valid_mutants, reused_nontermination_killed_ids)
+# SEE-1770 §SPEC-003：seam 二选一——改绑 planner 侧适配器（唯一活适配器）。
+from .planner import _apply_coverage_prefilter  # noqa: F401 — patch 缝
 from .planning import (  # noqa: F401
-    _apply_coverage_prefilter,
     _attach_chunk_selection,
     _auto_scan_tests_glob,
     _ensure_shared_baseline,

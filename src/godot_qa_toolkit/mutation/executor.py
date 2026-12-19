@@ -50,10 +50,13 @@ from .eta_online import (_merge_eta_dynamic, _pick_latest_checkpoints,  # noqa: 
                          _pick_latest_final, _run_level_checkpoints,
                          _tail_ctx)
 
+# SEE-1770 §SPEC-003：seam 二选一——executor 命名空间的
+# _apply_coverage_prefilter 改绑 planner 侧适配器（唯一活适配器，
+# planning 版已删）；串行（planner）与并行（planning._x）同一解析点。
+from .planner import _apply_coverage_prefilter  # noqa: F401 — patch 缝
 # SEE-1594 BTIDY：规划/合并簇物理迁移至 planning/merging 模块（零行为拆分）；
 # 再导出保持既有 executor.* 引用面与 monkeypatch seam（替身钉死契约）。
 from .planning import (  # noqa: F401
-    _apply_coverage_prefilter,
     _attach_chunk_selection,
     _auto_scan_tests_glob,
     _ensure_shared_baseline,

@@ -1599,6 +1599,34 @@ def _load_performance_input(args: argparse.Namespace) -> tuple:
         }), None
 
 
+def _risk_core_tests_error(args: argparse.Namespace) -> str | None:
+    """SEE-1769 §SPEC-011：生效的 `--core-tests` 路径必须存在且为目录
+    （显式值或默认 `res://tests/unit/`）；`--skip-measure` 不测量故不校验。"""
+    if getattr(args, "skip_measure", False):
+        return None
+    core = getattr(args, "core_tests", None)
+    if core is None:
+        core = "res://tests/unit/"
+    text = str(core)
+    if not text.strip():
+        return ("measure risk: --core-tests path is empty — pass an existing "
+                "GUT test directory via --core-tests")
+    if text.startswith("res://"):
+        rel = text[len("res://"):].lstrip("/")
+        resolved = Path(args.project_root) / rel
+    else:
+        p = Path(text)
+        resolved = p if p.is_absolute() else Path(args.project_root) / p
+    if not resolved.is_dir():
+        return (
+            f"measure risk: --core-tests path does not exist: {text} "
+            f"(resolved to {resolved}) — pass an existing GUT test "
+            "directory via --core-tests (e.g. --core-tests "
+            "res://tests/unit/)"
+        )
+    return None
+
+
 def _risk_target_paths(args: argparse.Namespace) -> "tuple[list, dict | None]":
     """§SPEC-019/021：与 mutation/coverage 同口径——相对路径锚定项目根，
     不再按调用方 CWD 解析（同一写法在不同 CWD 下结果一致）。
@@ -1772,6 +1800,12 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
     rc = _risk_universe_precheck(args, paths)
     if rc is not None:
         return rc
+    core_err = _risk_core_tests_error(args)
+    if core_err is not None:
+        print(core_err, file=sys.stderr)
+        return _emit({"tool": "measure.risk", "ok": False,
+                      "summary": {"error": core_err},
+                      "failures": [{"reason": core_err}]})
     rc = _risk_map_warmup(args, paths)
     if rc is not None:
         return rc

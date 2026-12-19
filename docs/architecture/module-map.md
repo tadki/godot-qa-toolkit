@@ -36,9 +36,18 @@ flowchart TB
     GUTEXEC --> DIGEST["digest.py"]
     MUTATION --> LEAF["中立叶模块"]
     MEASUREMENT --> LEAF
+    CLI -.-> PROOT["projectroot.py"]
+    CLI -.-> TIMING["timing.py"]
+    MUTATION -.-> PROOT
+    MUTATION --> TIMING
+    COVERAGE --> TIMING
+    PROOT -.-> GUTEXEC
+    PROOT -.-> MUTATION
+    TIMING -.-> GUTEXEC
+    FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC
 ```
 
-读图：实线是模块级 import，虚线是只在函数内出现的延迟 import。业务域之间有模块级的横向依赖（`measurement` 到 `gherkin` 与 `coverage`，`risk` 到 `measurement`，`coverage` 到 `mutation`）；`measurement` 与 `mutation` 互相依赖，但两个方向都只在函数内延迟 import。箭头只画到包，包内哪个文件发起 import 见下表的「出处」。
+读图：实线是模块级 import，虚线是只在函数内出现的延迟 import。业务域之间有模块级的横向依赖（`measurement` 到 `gherkin` 与 `coverage`，`risk` 到 `measurement`，`coverage` 到 `mutation`）；`measurement` 与 `mutation` 互相依赖，但两个方向都只在函数内延迟 import。箭头只画到包，包内哪个文件发起 import 见下表的「出处」。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块：模块级不依赖包内任何模块，只有函数内的延迟 import，所以不进第 3.1 节的中立叶清单；`fsprobe.py` 没有任何 importer，是未接线模块（第 3.3 节）。
 
 ### 2.1 依赖矩阵
 
@@ -122,7 +131,7 @@ flowchart TB
 
 ## 4. 关键状态与副作用
 
-本文登记的是结构，本身不产生读写。三张登记表是活页，变化时机如下。
+本文登记的是结构，本身不产生读写。各登记表是活页，变化时机如下。
 
 | 登记表 | 什么时候变 | 变了要做什么 |
 |---|---|---|
@@ -130,6 +139,21 @@ flowchart TB
 | 共享叶模块清单（第 3.1 节） | 新增零内部依赖的模块，或给叶模块加了包内 import | 加进或移出清单；移出后它不再是中立叶模块 |
 | 延迟导入登记（第 3.2 节） | 延迟 import 改成模块级，或反过来 | 更新登记；改成模块级前先确认不形成加载期循环 |
 | 未接线模块登记表（第 3.3 节） | 引入未接线模块，或接线、删除 | 更新登记表，并同步契约入口的「deferred 登记」 |
+| 环境变量开关通道（第 4.1 节） | 新增或删除一个经环境变量传给域模块的旗标，或改了域读点 | 更新第 4.1 节，并核对 `cli.py` 的 `_CLI_PROC_ENV_KEYS` |
+
+### 4.1 旗标经进程环境变量传给域模块（SEE-1768 A3）
+
+`cli.py` 的几个旗标不作为参数传给域模块，而是写进进程环境变量，由域模块自己读；`main()` 在一次调用结束时按 `_CLI_PROC_ENV_KEYS` 这份固定清单把环境恢复到调用前。新增这类开关时，写点、域读点与恢复清单三处要一起改；漏登记恢复清单，开关就会泄漏到同进程的下一次调用。
+
+| 开关 | 写点 | 域读点 | 恢复 |
+|---|---|---|---|
+| `GQT_MUTATION_CHECK_BASELINE`（`--check-baseline`） | `cli.py::_mutation_entry_gates`、`cli.py::_run_mutation_serial` | `mutation/runner_dryrun.py::_check_baseline_requested` | `_CLI_PROC_ENV_KEYS`；`_run_mutation_serial` 结束时另恢复一次 |
+| `GQT_MEASUREMENT_INTOLERANT_TESTS`（`--intolerant-tests`） | 同上两处 | `mutation/truth_select.py::_intolerant_tests_config` | 同上 |
+| `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE`（`--fail-on-red-baseline`） | `cli.py::_run_mutation_serial` | `measurement/orchestrator.py::fail_on_red_baseline` | 只在 `_run_mutation_serial` 结束时恢复，不在 `_CLI_PROC_ENV_KEYS` 里 |
+| `GQT_GODOT_BIN`（`--godot-bin`） | `gutexec/engine.py::apply_godot_bin_override` 与 `resolve_env_godot_bin_relative`，由 `cli.py::_apply_godot_bin_or_contract` 调用 | `gutexec/engine.py` 的二进制解析链、`measurement/recipe.py`、`mutation/truth_select.py` 的新鲜度缓存键 | `_CLI_PROC_ENV_KEYS` |
+| `GQT_ATTRIBUTION_MAP_MODE` | `cli.py` 不写，只来自调用方的环境 | `mutation/truth_select.py::mode` | 列在 `_CLI_PROC_ENV_KEYS` 里 |
+
+依据：`grep -rn` 各开关名在 `src/` 的命中（2026-12-19，`371fd597`）。开关对消费方的语义（取值与优先级）归 [mutation.md](../contracts/mutation.md) 与 [measure-run.md](../contracts/measure-run.md)，本文只登记进程内的传递路径。
 
 ## 5. 已知限制
 

@@ -22,14 +22,9 @@ Godot 引擎「找到并拉起」的全部通用原语，一个文件一个出�
   ``gherkin/isolation.py``）。
 
 ``src/`` 内直接创建 Godot 进程的代码只允许出现在本文件，由静态 lint S8 守住；
-豁免只剩 ``gherkin/mutate_runner.py`` 的 ``_spawn_worker``（Gherkin 不迁），
-清单见 ``tests/unit/lint_rules_see1658_s8.py``。
+豁免清单为空集，清单见 ``tests/unit/lint_rules_see1658_s8.py``。
 
 叶包纪律：本包不 import mutation / measurement / gherkin / coverage。
-旧命名空间 ``mutation.inject`` / ``mutation.godot_gate`` 经 sys.modules
-指向本模块（同一模块对象）——旧命名空间上的模块全局补丁（fcntl、
-subprocess、_BINARY_KIND_CACHE、wslpath_win 等）落在同一字典上，逐条
-继续命中权威对象。
 """
 
 from __future__ import annotations
@@ -54,11 +49,6 @@ try:
 except ImportError:  # pragma: no cover - 原生 Windows 等：降级放行
     fcntl = None
 
-try:
-    import resource as _resource
-except ImportError:  # pragma: no cover - 原生 Windows 等：上限不可用
-    _resource = None
-
 # SEE-1720 M-5：PDEATHSIG 句柄在**模块导入期**预备——preexec 里禁止
 # import（Python 文档明令：多线程父进程下 fork+import 可能死锁，表现为
 # 引擎拉不起来等到超时）；非 glibc（musl 等）取不到句柄时降级放行并
@@ -74,7 +64,7 @@ _PDEATHSIG_DISCLOSED = False
 
 # ======================================================================
 # §1 二进制解析链 + spawn + user:// 隔离（原 mutation/inject.py 整体搬移，
-# 函数体逐字节一致；旧模块名经 sys.modules 别名继续可用）
+# 函数体逐字节一致）
 # ======================================================================
 
 def wslpath_win(p: str) -> str | None:

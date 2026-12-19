@@ -35,10 +35,6 @@ class GherkinRunError(Exception):
     """重放校验失败 / godot 启动失败——run_error，不产出 verdict。"""
 
 
-def _project_gd_path(project_root: Path, res: str) -> Path:
-    return project_root / res.removeprefix("res://")
-
-
 def _contained_path(project_root: Path, value: str, what: str) -> Path:
     """manifest 内路径必须留在项目根内（Final Review #2：路径逃逸）。
 
@@ -303,13 +299,11 @@ def run_suite(project_root: str | Path, feature_key: str,
         print_key_selection_notice(selection_disc)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
-        with isolated_godot_env() as iso_env:
-            with GlobalGodotGate(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0]):
-                r = spawn_godot(
-                    [godot_command(), "--headless", "--path", str(root),
-                     "-s", "res://addons/gut/gut_cmdln.gd", *sel_args],
-                    capture_output=True, text=True, timeout=timeout_s,
-                    cwd=str(root), env=iso_env)
+        r = _spawn_headless_once(
+            root, timeout_s,
+            ["res://addons/gut/gut_cmdln.gd", *sel_args],
+            iso=isolated_godot_env, gate=GlobalGodotGate, spawn=spawn_godot,
+            cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(
             f"GUT timed out after {timeout_s}s on generated suite") from e
@@ -381,18 +375,46 @@ def _run_summary(manifest: dict, feature_key: str, exit_code: int,
 
 # GUT 运行流证据：运行流 `* test_x` 行 / Run Summary 段 `- test_x` 行
 # （与 mutation gutrun 的运行流证据同族 token；只为计数，不做 kill 判定）。
-_EXECUTED_TEST_RE = re.compile(r"(?mi)^[*-]\s+test_\S+")
+# SEE-1770 §SPEC-003 B2：模式文本单源 gutexec.parse（本档 = (?mi) 大小写
+# 不敏感）；复核裁决（2026-12-20）本批保留双档，判定不变。
+from ..gutexec.parse import TEST_STREAM_LINE_RE_MI as _EXECUTED_TEST_RE
 
 # F3'（QA 复验轮）：真机 GUT 输出（含 KOL 本体）的 [Failed] 明细行、裸项目
 # 运行流行均带 ANSI 色码前缀——^ 锚定正则永不命中，detail 提取形同虚设、
 # tests_executed 计数假红。GUT 输出解析入口统一剥除转义序列，两消费面共用
 # 同一净化视图（正则不放宽，裁定修法）；启动失败 marker 为子串匹配，剥除
-# 对其无影响。
-_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# 对其无影响。SEE-1770 §SPEC-003 B2：全 CSI 编译式单源 gutexec.parse。
+from ..gutexec.parse import ANSI_CSI_RE as _ANSI_ESCAPE_RE
 
 
 def _strip_ansi(text: str) -> str:
     return _ANSI_ESCAPE_RE.sub("", text)
+
+
+def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
+                         env_extra: "dict[str, str] | None" = None, *,
+                         iso, gate, spawn, cmd, gate_wait):
+    """单腿 headless 拉起原语（§SPEC-019 HIGH-3 隔离 + 全局闸 + spawn）——
+    包内共享实现（SEE-1770 §SPEC-003 B3）：一次性隔离环境 → 以项目根为
+    锚的并发闸（等待上限取 ``gate_wait(timeout_s)[0]``）→ 跑
+    ``--headless`` 的一个脚本。**不翻译异常**——超时 / 等槽超限 / 二进制
+    配置错误原样上抛，翻译归各消费方：run/suite/mutate 三处
+    ``GherkinRunError`` 文案主体逐字不变；addon 的 catch-all 形态含原
+    异常类名，不可经翻译。
+
+    五个引擎原语由调用方显式传入：测试按消费方模块属性打补丁（run_mod /
+    addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让
+    补丁失效。``env_extra`` 在隔离环境之后并入（与提取前 mutate_runner
+    逐位一致）。"""
+    with iso() as iso_env:
+        if env_extra:
+            iso_env = {**iso_env, **env_extra}
+        with gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
+            return spawn(
+                [cmd(), "--headless", "--path", str(root), "-s",
+                 *script_args],
+                capture_output=True, text=True, timeout=timeout_s,
+                cwd=str(root), env=iso_env)
 
 
 def _count_executed_tests(gut_output: str) -> int:

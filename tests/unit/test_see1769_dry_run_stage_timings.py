@@ -70,3 +70,58 @@ def test_dry_run_reports_selection_stage_and_map_scale(
     scale = s.get("selection_scale") or {}
     assert scale.get("map_bytes", 0) > 0, scale
     assert scale.get("selected_test_scripts") == 1, scale
+
+
+def test_dry_run_planning_covers_static_plan_and_map_preview(
+        tmp_path: Path, monkeypatch, capsys) -> None:
+    """①f（§SPEC-010 QA 返修）：dry-run 的 plan 组装全部计入 planning——
+    静态 plan 与映射预览（真实大地图上即 `load_map` 装载）都不得留成
+    `unexplained_s`；零 GUT 不变。"""
+    from godot_qa_toolkit import cli
+    from godot_qa_toolkit.mutation import plancheck, runner as mrunner
+    from godot_qa_toolkit.mutation import truth_select
+
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    project = tmp_path / "proj"
+    (project / "tests" / "unit").mkdir(parents=True)
+    (project / "tests" / "unit" / "test_hit.gd").write_text(
+        "extends GutTest\nfunc test_ok():\n\tpass\n", encoding="utf-8")
+    target = project / "calc.gd"
+    target.write_text(TARGET_SRC, encoding="utf-8")
+    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
+
+    real_static_plan = plancheck.static_plan
+
+    def _slow_static_plan(*args, **kwargs):
+        time.sleep(0.09)
+        return real_static_plan(*args, **kwargs)
+
+    monkeypatch.setattr(plancheck, "static_plan", _slow_static_plan)
+
+    real_preview = truth_select.map_preview_state
+
+    def _slow_preview(*args, **kwargs):
+        time.sleep(0.09)
+        return real_preview(*args, **kwargs)
+
+    monkeypatch.setattr(truth_select, "map_preview_state", _slow_preview)
+
+    def _no_gut(*args, **kwargs):
+        raise AssertionError("dry-run must not launch GUT")
+
+    monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+
+    rc = cli.main(["mutation", str(target), "--project-root", str(project),
+                   "--dry-run"])
+    captured = capsys.readouterr()
+    assert rc == 0, (rc, captured.err)
+    doc = json.loads(captured.out)
+    s = doc["summary"]
+    planning_s = s["stage_timings"].get("planning", 0.0)
+    # 两段注入延迟各 0.09s 都必须落在 planning 键内
+    assert planning_s >= 0.17, s["stage_timings"]
+    rec = s["stage_reconciliation"]
+    assert rec["unexplained_s"] <= 0.5, rec
+    assert s["stage_timings"]["baseline"] == 0.0
+    assert s["stage_timings"]["per_mutant"] == 0.0
+    assert s["stage_timings"]["selection"] > 0.0

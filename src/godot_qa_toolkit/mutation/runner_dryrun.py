@@ -378,12 +378,16 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
         clock = StageClock()
     if t0 is None:
         t0 = time.monotonic()
-    _sel_err, mutants, _sel_total = _dry_run_selected_sites(
-        path, mutants, select_ids, select_lines, project_root=project_root)
-    if _sel_err is not None:
-        return _sel_err
-    if _sel_total is not None:
-        total_sites = _sel_total
+    # SEE-1769 ①f（§SPEC-010）：选点/求交披露与真实执行路径同构——计入
+    # selection 阶段，不留对账缝隙。
+    with clock.stage("selection"):
+        _sel_err, mutants, _sel_total = _dry_run_selected_sites(
+            path, mutants, select_ids, select_lines,
+            project_root=project_root)
+        if _sel_err is not None:
+            return _sel_err
+        if _sel_total is not None:
+            total_sites = _sel_total
     with clock.stage("planning"):
         estimate = runner.dry_run_estimate(
             str(path), mutants, budget, scoped, total_sites,
@@ -409,65 +413,70 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     # SEE-1610 §SPEC-PLAN Phase 0：选面披露落定后重建同构 plan（V7 同构）。
     # SEE-1606 §SPEC-DERIVED-A：三静态输入独立成 derived 键（显式 timeout/
     # wiring hash/显式 tests glob；缺席不造）+ 只读静态前置块。
-    from .executor import effective_jobs
-    from .identity import boot_wiring_hash
-    from .reporting import _execution_plan, _plan_meta
-    explicit_glob = tests_glob if (selection_meta or {}).get(
-        "source") == "explicit_tests" else None
-    jobs_eff = effective_jobs(jobs)
-    static_pc = _dry_run_static_preconditions(project_root, timeout_s)
-    derived_extra = {"budget": budget, "explicit_timeout_s": timeout_s,
-                     "boot_wiring_hash": boot_wiring_hash(str(project_root)),
-                     "explicit_tests_glob": explicit_glob,
-                     "jobs": jobs_eff}
-    estimate["summary"]["execution_plan"] = _execution_plan(
-        estimate["summary"], extra=derived_extra)
-    # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
-    # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
-    # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
-    from .truth_select import map_preview_state
-    from ..gutexec._prewarm import _proof_paths
-    _map_state = map_preview_state(str(project_root), str(path))
-    _meta = _plan_meta(
-        estimate["summary"]["execution_plan"], estimate["summary"],
-        extra=derived_extra,
-        map_state=_map_state,
-        import_proof_present=(
-            _proof_paths(str(project_root))[1].is_file()),
-        static_preconditions=static_pc,
-        expensive_operations=_expensive_operations())
-    estimate["summary"]["execution_plan_meta"] = _meta
-    # R-BUG-9（SEE-1668 §SPEC-004）：文档所述披露位置
-    # summary.static_preconditions.baseline_health——此前新鲜图 dry-run 只把
-    # 它嵌在 execution_plan_meta 下，照 help/runbook/contract 读看不到。
-    # 既有嵌套键不删不改语义；本键只增，与 plan-only 形态同形。
-    estimate["summary"]["static_preconditions"] = {
-        "baseline_health": static_pc["baseline_health"]}
-    # §SPEC-PLANFIELD-A：dry-run 同款全键阶段分解（planning/route_scan
-    # 真实测量，其余阶段未发生为 0.0；total=墙钟基准，形态与实跑一致）
-    # §SPEC-PLANFIRST：dry-run = plan 全部内容——静态问题清单（永不阻断，
-    # severity 分级由消费方判；error 级在默认 run 入口阻断）
-    from .plancheck import static_plan
-    estimate["summary"]["plan"] = static_plan(
-        str(project_root), str(path), tests_glob)
-    # SEE-1754 §SPEC-001～005：静态 ETA——只读常数级计算（零引擎/GUT/
-    # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
-    from .eta import compute_eta, stderr_line as _eta_stderr_line
-    from ..timing import project_relative as _project_relative
-    from .shadowpool import _pool_dir as _farm_pool_dir
-    _farm_warm = any((_farm_pool_dir(str(project_root))).glob("slots/*"))
-    _eta = compute_eta(
-        executed=estimate["summary"].get("executed_estimate"),
-        jobs_effective=jobs_eff,
-        project_root=str(project_root),
-        target_res="res://" + _project_relative(str(project_root),
-                                                str(path)),
-        map_reason=_map_state.get("reason"),
-        import_missing=not static_pc["import_cache"]["ok"],
-        farm_warm=_farm_warm)
-    estimate["summary"]["plan"]["eta"] = _eta
-    print(_eta_stderr_line(_eta), file=sys.stderr)
-    estimate["summary"]["selection_scale"] = _selection_scale(selection_meta)
+    # SEE-1769 ①f（§SPEC-010）：plan 组装全部计入 planning——静态前置、
+    # execution_plan/meta（含映射预览对大地图的装载）、静态 plan、
+    # 静态 ETA 与选面规模披露都在 dry-run 的 plan 工作里，不再留成
+    # unexplained（复用既有 planning 键，不新增键面）。
+    with clock.stage("planning"):
+        from .executor import effective_jobs
+        from .identity import boot_wiring_hash
+        from .reporting import _execution_plan, _plan_meta
+        explicit_glob = tests_glob if (selection_meta or {}).get(
+            "source") == "explicit_tests" else None
+        jobs_eff = effective_jobs(jobs)
+        static_pc = _dry_run_static_preconditions(project_root, timeout_s)
+        derived_extra = {"budget": budget, "explicit_timeout_s": timeout_s,
+                         "boot_wiring_hash": boot_wiring_hash(str(project_root)),
+                         "explicit_tests_glob": explicit_glob,
+                         "jobs": jobs_eff}
+        estimate["summary"]["execution_plan"] = _execution_plan(
+            estimate["summary"], extra=derived_extra)
+        # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
+        # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
+        # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
+        from .truth_select import map_preview_state
+        from ..gutexec._prewarm import _proof_paths
+        _map_state = map_preview_state(str(project_root), str(path))
+        _meta = _plan_meta(
+            estimate["summary"]["execution_plan"], estimate["summary"],
+            extra=derived_extra,
+            map_state=_map_state,
+            import_proof_present=(
+                _proof_paths(str(project_root))[1].is_file()),
+            static_preconditions=static_pc,
+            expensive_operations=_expensive_operations())
+        estimate["summary"]["execution_plan_meta"] = _meta
+        # R-BUG-9（SEE-1668 §SPEC-004）：文档所述披露位置
+        # summary.static_preconditions.baseline_health——此前新鲜图 dry-run 只把
+        # 它嵌在 execution_plan_meta 下，照 help/runbook/contract 读看不到。
+        # 既有嵌套键不删不改语义；本键只增，与 plan-only 形态同形。
+        estimate["summary"]["static_preconditions"] = {
+            "baseline_health": static_pc["baseline_health"]}
+        # §SPEC-PLANFIELD-A：dry-run 同款全键阶段分解（planning/route_scan
+        # 真实测量，其余阶段未发生为 0.0；total=墙钟基准，形态与实跑一致）
+        # §SPEC-PLANFIRST：dry-run = plan 全部内容——静态问题清单（永不阻断，
+        # severity 分级由消费方判；error 级在默认 run 入口阻断）
+        from .plancheck import static_plan
+        estimate["summary"]["plan"] = static_plan(
+            str(project_root), str(path), tests_glob)
+        # SEE-1754 §SPEC-001～005：静态 ETA——只读常数级计算（零引擎/GUT/
+        # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
+        from .eta import compute_eta, stderr_line as _eta_stderr_line
+        from ..timing import project_relative as _project_relative
+        from .shadowpool import _pool_dir as _farm_pool_dir
+        _farm_warm = any((_farm_pool_dir(str(project_root))).glob("slots/*"))
+        _eta = compute_eta(
+            executed=estimate["summary"].get("executed_estimate"),
+            jobs_effective=jobs_eff,
+            project_root=str(project_root),
+            target_res="res://" + _project_relative(str(project_root),
+                                                    str(path)),
+            map_reason=_map_state.get("reason"),
+            import_missing=not static_pc["import_cache"]["ok"],
+            farm_warm=_farm_warm)
+        estimate["summary"]["plan"]["eta"] = _eta
+        print(_eta_stderr_line(_eta), file=sys.stderr)
+        estimate["summary"]["selection_scale"] = _selection_scale(selection_meta)
     estimate["summary"]["stage_timings"] = clock.disclosure()
     estimate["summary"]["stage_timings"]["total"] = round(
         time.monotonic() - t0, 3)

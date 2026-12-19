@@ -42,6 +42,15 @@ RECONCILE_STAGE_KEYS = ("test_scan", "prewarm", "baseline", "per_mutant",
                         "worker_boot", "prefilter", "farm_provision",
                         "planning", "route_scan", "selection")
 
+# ETA 一次性固定项扣除键集（SEE-1769 §SPEC-014 单源）：runner 的
+# eta_actual 腿样本与 executor 的 impl_overhead 样本共用——键名必须是
+# STAGE_KEYS 里真实写出的阶段（`instrument_prepare`，见
+# measurement/orchestrator.py 的 clock.stage 写入点）；错误的
+# `import_prepare` 键会让该段耗时永远不被扣除，抬高校准样本。
+ETA_FIXED_STAGE_KEYS = ("baseline", "farm_provision", "prewarm",
+                        "instrument_prepare", "gherkin_arm",
+                        "gut_full_arm", "selection")
+
 
 class StageClock:
     """阶段耗时累加器（调用栈内局部对象，无共享态、无锁）。"""

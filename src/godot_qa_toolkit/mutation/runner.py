@@ -1304,10 +1304,8 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     if executed <= 0:
         return
     stages = s.get("stage_timings") or {}
-    fixed_s = sum(float(stages.get(k) or 0.0)
-                  for k in ("farm_provision", "baseline", "prewarm",
-                            "import_prepare", "gherkin_arm", "gut_full_arm",
-                            "selection"))
+    from .stagetiming import ETA_FIXED_STAGE_KEYS
+    fixed_s = sum(float(stages.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
     # §SPEC-023：腿 = 每**执行位点**均摊（编排 chunk worker 串行跑自己
     # 的分片；旧 rounds 折算在 worker 上高估 ~jobs 倍，实证 0.77→8.4）。
     leg_s = max((wall_s - fixed_s) / max(executed, 1), 0.1)

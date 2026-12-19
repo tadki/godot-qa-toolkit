@@ -471,11 +471,9 @@ def _impl_overhead(envelope: dict, wall: float, executed: int,
     静态模型经 priors/map 独立加回——overhead 样本先扣除防双计；
     slot_sync/worker_boot 等经常性项留在 overhead。"""
     import math as _math
+    from .stagetiming import ETA_FIXED_STAGE_KEYS
     _st = envelope.get("stage_timings") or {}
-    _one_shot = sum(float(_st.get(k) or 0.0) for k in
-                    ("baseline", "farm_provision", "prewarm",
-                     "import_prepare", "gherkin_arm",
-                     "gut_full_arm"))
+    _one_shot = sum(float(_st.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
     _work = max(1, _math.ceil(executed / jobs_eff)) * step
     return round(max(wall - _work - _one_shot
                      - (float(tail) if tail is not None else 0.0), 0.0), 3)

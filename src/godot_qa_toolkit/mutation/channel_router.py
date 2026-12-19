@@ -115,7 +115,7 @@ def build_reference_graph(
         except OSError:
             continue
         texts[p] = text
-        if p.suffix == ".gd":
+        if p.suffix.casefold() == ".gd":
             stripped = _strip_noise(text)
             tokens[p] = _code_tokens(stripped)
             m = gdscan.CLASS_NAME_DECL_RE.search(stripped)
@@ -126,7 +126,7 @@ def build_reference_graph(
     for p, text in texts.items():
         holder_res = _file_res_path(project_root, p)
         refs: set[str] = set()
-        if p.suffix == ".gd":
+        if p.suffix.casefold() == ".gd":
             refs.update(gdscan.RES_CALL_RE.findall(text))
             toks = tokens.get(p, set())
             # autoload 裸名使用：compile-time 绑定（B2 探针实证不可重定向）
@@ -186,7 +186,8 @@ def _scene_cached_members(graph: dict[str, set[str]],
     重置对该缓存不可达（R-DW4 Owner 裁决：场景持有者全路由冷通道，指针
     旁路彻底退役）。保守方向：命中任一场景持有者即冷（丢速度不丢正确性）。"""
     return [m for m in closure
-            if any(h.endswith(_SCENE_EXT) for h in graph.get(m, ()))]
+            if any(h.casefold().endswith(_SCENE_EXT)
+                   for h in graph.get(m, ()))]
 
 
 def _collect_route_reasons(target_res, closure, graph, autoload_table):
@@ -246,7 +247,7 @@ def route_project_census(project_root: str) -> dict:
     graph = build_reference_graph(project_root, files=files)
     autoload_table = parse_autoload_table(project_root)
     targets = [_file_res_path(project_root, p) for p in files
-               if p.suffix == ".gd"]
+               if p.suffix.casefold() == ".gd"]
     decisions = []
     for t in sorted(targets):
         d = route_target(project_root, t, graph=graph,

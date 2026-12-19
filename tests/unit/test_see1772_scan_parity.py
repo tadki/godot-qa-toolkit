@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.mutation import gdscan
+from godot_qa_toolkit.mutation import channel_router, gdscan
 
 
 # ───────────────────────── 旧实现冻结快照（基线 7a497aca） ──────────────
@@ -415,3 +415,60 @@ def test_ident_regex_parity():
     text = "var snake_case = ClassName2.func_x(_private)"
     assert gdscan.IDENT_RE.findall(text) \
         == re.compile(r"[A-Za-z_]\w*").findall(text)
+
+
+# ─────────── 漂移②b 下游成立：channel_router 消费方行为（复核返修） ──────
+#
+# 枚举收口到 casefold 后，引用图、census 目标面与场景持有判定必须同口径
+# 贯穿——否则 `.GD` 被按资源文件处理、`.TSCN/.TRES` 场景持有者漏判
+# closure_scene_cached 冷通道理由（R-DW4 语义在大小写树上被绕过）。
+
+
+def test_uppercase_gd_class_name_edge_reaches_graph(tmp_path):
+    """`.GD` 的顶层 class_name 进入声明表，裸名使用构成引用边（窄返修前
+    该文件被按资源文件处理，声明与裸名边双双丢失）。"""
+    root = _tree(tmp_path, {
+        "Upper.GD": "class_name UpperThing\nextends Node\n",
+        "main.gd": "extends Node\nvar x = UpperThing.new()\n",
+    })
+    graph = channel_router.build_reference_graph(str(root))
+    assert "res://main.gd" in graph.get("res://Upper.GD", set())
+
+
+def test_uppercase_gd_referenced_by_literal_reaches_graph(tmp_path):
+    """`.GD` 作为 preload 字面量目标的引用边成立（不经 class_name）。"""
+    root = _tree(tmp_path, {
+        "Upper.GD": "extends Node\n",
+        "main.gd": 'extends Node\nvar s = preload("res://Upper.GD")\n',
+    })
+    graph = channel_router.build_reference_graph(str(root))
+    assert "res://main.gd" in graph.get("res://Upper.GD", set())
+
+
+def test_uppercase_gd_is_census_target(tmp_path):
+    """census 目标面含 `.GD`（窄返修前被排除在 targets 外）。"""
+    root = _tree(tmp_path, {
+        "Upper.GD": "extends Node\n",
+        "main.gd": "extends Node\n",
+    })
+    census = channel_router.route_project_census(str(root))
+    targets = {d["target"] for d in census["decisions"]}
+    assert targets == {"res://Upper.GD", "res://main.gd"}
+
+
+def test_uppercase_tscn_scene_holder_routes_cold(tmp_path):
+    """`.TSCN` 场景持有者触发 closure_scene_cached 冷通道理由（R-DW4：
+    场景持有者全路由冷；窄返修前大小写敏感 endswith 漏判 → worker 误判）。"""
+    root = _tree(tmp_path, {
+        "holder.gd": "extends Node\n",
+        "Scene.TSCN": (
+            '[gd_scene load_steps=2 format=3]\n'
+            '[ext_resource type="Script" path="res://holder.gd" id="1"]\n'
+            '[node name="H" type="Node2D"]\n'
+            'script = ExtResource("1")\n'),
+    })
+    census = channel_router.route_project_census(str(root))
+    decision = {d["target"]: d for d in census["decisions"]}["res://holder.gd"]
+    assert decision["channel"] == "cold"
+    assert any(r.startswith("closure_scene_cached")
+               for r in decision["reasons"])

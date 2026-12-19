@@ -29,11 +29,6 @@ def norm_exclusion_path(entry: str) -> str:
     return "/".join(parts)
 
 
-def _in_dir(path: str, directory: str) -> bool:
-    return bool(directory) and (path == directory
-                                or path.startswith(directory + "/"))
-
-
 def _split_gut_exclusions(recipe: dict) -> list[str]:
     out: list[str] = []
     for x in (recipe.get("exclusions") or []):

@@ -28,7 +28,7 @@ STAGE_KEYS = ("test_scan", "prewarm", "baseline", "per_mutant",
               "worker_boot", "slot_sync", "prefilter", "farm_provision",
               "planning", "route_scan", "instrument_prepare",
               "baseline_preflight", "gut_full_arm", "gherkin_arm",
-              "total")
+              "selection", "total")
 
 # 分片执行阶段——分片 summary 携带、运行级并入的唯一键集（编排阶段父层
 # 已自测：单元同名值语义不同，如单元 baseline=快照耗时 vs 父层=预跑墙钟，
@@ -40,7 +40,7 @@ EXEC_STAGE_KEYS = ("per_mutant", "worker_boot", "slot_sync",
 # baseline + per_mutant 的窗口，不参与求和；total 是墙钟基准本身。
 RECONCILE_STAGE_KEYS = ("test_scan", "prewarm", "baseline", "per_mutant",
                         "worker_boot", "prefilter", "farm_provision",
-                        "planning", "route_scan")
+                        "planning", "route_scan", "selection")
 
 
 class StageClock:

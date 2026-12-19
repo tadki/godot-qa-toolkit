@@ -31,8 +31,9 @@ def test_parity_worker_exception_isolated_as_read_error(tmp_path, capsys):
     assert doc["ok"] is True
     assert "Traceback" not in captured.err
     by_file = {f["file"]: f for f in doc["files"]}
-    assert by_file["bad.gd"]["parse"] == "read_error"
-    assert doc["summary"]["read_error"] >= 1
+    # SEE-1769 §SPEC-009：转换产物校验失败归 convert_error（不再误作 read_error）
+    assert by_file["bad.gd"]["parse"] == "convert_error"
+    assert doc["summary"]["convert_error"] >= 1
     assert by_file["good.gd"]["parse"] == "ok"
 
 

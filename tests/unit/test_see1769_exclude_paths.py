@@ -56,11 +56,15 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _run_cli(*argv: str) -> tuple[int, dict, str]:
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(SRC)
+    # S7 单源：CLI 子进程 env 经 tests/support 工厂构造（保留 GQT_* 开关）
+    from tests.support.real_godot import engine_subprocess_env
+
     proc = subprocess.run(
         [sys.executable, "-m", "godot_qa_toolkit.cli", *argv],
-        capture_output=True, text=True, env=env, cwd=str(REPO), timeout=120)
+        capture_output=True, text=True,
+        env=engine_subprocess_env(keep_gqt_switches=True,
+                                  extra={"PYTHONPATH": str(SRC)}),
+        cwd=str(REPO), timeout=120)
     return proc.returncode, json.loads(proc.stdout), proc.stderr
 
 

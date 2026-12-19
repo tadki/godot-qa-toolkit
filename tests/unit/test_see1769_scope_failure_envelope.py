@@ -31,8 +31,10 @@ def _assert_envelope(stdout: str, rc: int, expected_ok: bool,
                      expected_rc: int, error_sub: str) -> dict:
     assert rc == expected_rc, (rc, stdout)
     assert stdout.strip(), stdout
-    assert stdout.count("{") == 1 and stdout.count("}") == 1, stdout
-    doc = json.loads(stdout)
+    # 恰一个 JSON 文档：能整体解析且解析后无剩余内容。
+    decoder = json.JSONDecoder()
+    doc, end = decoder.raw_decode(stdout)
+    assert not stdout[end:].strip(), stdout
     assert doc["tool"] == "measure.scope"
     assert doc["ok"] is expected_ok
     assert error_sub in doc["summary"]["error"], doc["summary"]

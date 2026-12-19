@@ -164,7 +164,6 @@ def test_real_godot_subdir_exclusion_execution_evidence(tmp_path) -> None:
     project = _project(tmp_path)
     shutil.copytree(require_gut_addon_src(), project / "addons" / "gut",
                     dirs_exist_ok=True)
-    (project / "addons" / "gqt_gherkin" / "harness.gd").unlink(missing_ok=True)
     engine_import_project(project, godot_bin=godot_bin, timeout=600)
     recipe = tmp_path / "recipe.json"
     rc, suite_doc, err = _run_cli(

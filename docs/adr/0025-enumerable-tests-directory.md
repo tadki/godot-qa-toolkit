@@ -28,4 +28,4 @@
 - **收益**：目录形态的调用也能沿用已杀结论；目录与显式清单两种写法可以互换而不丢复用。
 - **代价与约束**：枚举依赖项目根的 `.gutconfig.json` 与 `.gqt-scope.json`，读不到时按缺省前缀、不递归处理。测试脚本增减后清单随之变化，摘要也变，依赖摘要的沿用按既有规则重跑。
 - **核对**：零引擎对账脚本 `tests/integration/check_see1754_kol_reconcile.py` 在 KOL（`8ad2352a`）的隔离副本上实跑（2026-12-19）：`res://tests/unit/` 的产品枚举与独立按 GUT 语义的重枚举都是 223 个脚本，missing 与 extra 均为 0，目录与显式完整清单同摘要，退出码 0。
-- **钉与文档**：`tests/unit/test_see1754_tests_directory_reuse.py`；现行口径写在 [mutation-selection.md](../contracts/mutation-selection.md)，判定位置见 [mutation-pipeline.md](../architecture/mutation-pipeline.md) §9.1。
+- **钉与文档**：`tests/unit/test_see1754_tests_directory_reuse.py`；现行口径写在 [mutation-selection.md](../contracts/mutation-selection.md)，判定位置见 [mutation-pipeline.md](../architecture/mutation-pipeline.md) §6.1。

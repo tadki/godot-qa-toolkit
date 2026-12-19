@@ -25,13 +25,13 @@ flowchart LR
     STORE -. 下一轮复用 .-> S3
 ```
 
-读图：五个阶段顺序执行，归属地图与等价账本在第 ② 阶段进入，续跑存储在第 ③ 阶段被读、第 ⑤ 阶段被写，形成跨轮的复用环；第 ③ 阶段每个位点只经一个判定函数（第 9 节）。第 ④ 阶段是唯一接触引擎的阶段。
+读图：五个阶段顺序执行，归属地图与等价账本在第 ② 阶段进入，续跑存储在第 ③ 阶段被读、第 ⑤ 阶段被写，形成跨轮的复用环；第 ③ 阶段每个位点只经一个判定函数（第 6 节）。第 ④ 阶段是唯一接触引擎的阶段。
 
 | 阶段 | 做什么 | 主要模块 |
 |---|---|---|
 | ① 位点收集与 scope manifest | 用 AST 定位变异点（全量生成，不做算子过滤）；提取 scope 集与稳定 id；过滤 `# gqt: no-mutate` 标记；把续行位点折叠到所在语句的起始行 | `ops.py`、`scopemanifest.py`、`sitefold.py`、`identity.py` |
 | ② 等价账本询问与位点选面 | 每文件问一次等价账本（系统条目 + 项目条目）；从归属地图取位点所在行的测试集并按测试集签名分组 | `equivalent.py`、`gdstatic.py`、`truth_select.py`、`truth_lines.py`、`planner.py` |
-| ③ 逐位点判定：覆盖、差分复用、预算 | 读续跑存储的 manifest 与逐位点条目；按第 9 节的固定顺序逐位点判一次，预算按差分后的重跑数计并截断；把位点切成分片 | `sitegate.py`、`diffengine.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
+| ③ 逐位点判定：覆盖、差分复用、预算 | 读续跑存储的 manifest 与逐位点条目；按第 6 节的固定顺序逐位点判一次，预算按差分后的重跑数计并截断；把位点切成分片 | `sitegate.py`、`diffengine.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
 | ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`caliper_parallel.py`、`caliperchunks.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`（未接线，仅测试用）、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
 | ⑤ 持久化与汇总 | 写续跑条目与 manifest、覆盖投影缓存、进度分片与成本先验；汇总成报告 | `resume2.py`、`coverlink.py`、`progress.py`、`cost_priors.py`、`merging.py`、`reporting.py`、`stagetiming.py` |
 
@@ -116,7 +116,7 @@ sequenceDiagram
 - 多文件并行时各文件 `summary.host_wait` 携带同一份读数（首个分片解析的结果），不是各文件自己选面的；行级选面下各文件的选面可能不同（K-R22）。
 - 等待上限推导覆盖冷直驱的两种选面（脚本清单面用脚本键、目录面用目录键）与常驻腿的脚本清单面（推导窗口按会话目录键）；常驻目录面腿的宿主上限是会话超时派生的 `dir_wait_ms`，不走 `host_wait_ms`（K-R8 / K-R13 的通道范围）。
 
-## 9. 「执行还是跳过」固定判定顺序（SEE-1756 A7）
+## 6. 「执行还是跳过」固定判定顺序（SEE-1756 A7）
 
 一个位点在一次运行里只经过一个判定函数（`sitegate.decide`），顺序固定、
 判过即停：**不可变异（扫描期，`scopemanifest.filter_no_mutate`）→ 等价
@@ -128,7 +128,7 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 → 执行（预算截断 `diffengine.budget_on_retry`）**。串行自规划、并发父层、
 卡尺寻址、dry-run 预估都调用它，各自不再单独判。
 
-### 9.1 每个因素对应唯一判定处（§SPEC-010 对照表，按 `34c430f` 同步）
+### 6.1 每个因素对应唯一判定处（§SPEC-010 对照表，按 `34c430f` 同步）
 
 判定处写「模块.函数」，括注触发器。
 
@@ -176,7 +176,7 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 
 证明用例的口径：去掉该行的判定处，所列用例必须变红。标 `real_godot` 的用例要起引擎，快车道默认不选。
 
-### 9.2 逐调用点形态清单（R3 硬要求：gate_decide 每个调用点 × 入口 × 选面模式）
+### 6.2 逐调用点形态清单（R3 硬要求：gate_decide 每个调用点 × 入口 × 选面模式）
 
 | 入口 | 调用点（模块.函数） | 选面模式 | face_digest | selection_scripts | site_faces / site_selections | mapped_lines（覆盖段映射层） | 位点落盘摘要 |
 |---|---|---|---|---|---|---|---|

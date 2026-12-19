@@ -344,7 +344,7 @@ def test_aggregate_results_closure_counts_and_sort():
             "func_entries": 0,
             "lambda_entries": 0,
             "parse": "error",
-            # ①b D-011 后的契约：parse/read/convert-error 文件各计一条
+            # D-008 后的契约：parse/read/convert-error 文件各计一条
             # cc_unmeasured 伪行并为基线贡献 +1（真实管线形状）。
             "lanes": {"cc_unmeasured": 1},
         },

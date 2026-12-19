@@ -38,7 +38,6 @@ import re
 from dataclasses import dataclass, field
 
 STEP_KEYWORDS = ("Given", "When", "Then", "And", "But")
-BLOCK_KEYWORDS = ("Feature:", "Background:", "Scenario:", "Scenario Outline:")
 
 TYPES_PREFIX = "# types:"
 UNCHANGED_PREFIX = "# unchanged:"

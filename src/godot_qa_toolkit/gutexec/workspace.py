@@ -251,8 +251,7 @@ def create_slot(project_root: str, kind: str,
 
 # ======================================================================
 # 导入预热证明（定义体在私有 _prewarm；workspace 层再导出——见计划
-# workspace.py「导入预热」；旧命名空间 mutation.prewarm_proof 经
-# sys.modules 指向 _prewarm 本体，其模块全局补丁面不受再导出影响）
+# workspace.py「导入预热」）
 # ======================================================================
 
 from ._prewarm import (  # noqa: E402,F401 — 再导出（叶包内聚）

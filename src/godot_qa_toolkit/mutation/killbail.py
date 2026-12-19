@@ -99,11 +99,6 @@ def resolve_test_order(flag: bool | None = None) -> bool:
     return _order_mode() == "history"
 
 
-def resolve_priority_order() -> bool:
-    """新/变更优先开关（SEE-1726 §SPEC-002 默认面）：仅显式 off 值关断。"""
-    return _order_mode() != "off"
-
-
 def _order_mode() -> str:
     raw = os.environ.get(ENV_TEST_ORDER, "").strip().lower()
     if raw in (*_OFF_VALUES, "off"):

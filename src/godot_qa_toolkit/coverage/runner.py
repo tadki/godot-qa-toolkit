@@ -32,7 +32,7 @@ from ..timing import (
     resolve_budget,
     suggested_action,
 )
-# §SPEC-1525-001/002：coverage 启动点与 --path 形态接入 mutation.inject
+# §SPEC-1525-001/002：coverage 启动点与 --path 形态接入 gutexec.engine
 # 单一解析源（godot_command / godot_project_path）——原硬编码 "godot" 使
 # GQT_GODOT_BIN 对 coverage 无效，且路径转换与二进制类型脱钩。
 from ..gutexec.engine import godot_command, spawn_godot

@@ -412,7 +412,7 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
     """单文件规划（收集→差分→prefilter→budget→分片）。
     HB-1（SEE-1668）：触发旗标名随零执行串行收尾路径透传（不回退缺省）。"""
     clock = clock or StageClock()
-    src, collected, raw_total, settled, op_filter = _plan_collect(f)
+    src, collected, raw_total, settled, _ = _plan_collect(f)
     if settled is not None:
         return [], None, settled
     glob, selection_meta, attention, gate_settled = _plan_resolve_gate(

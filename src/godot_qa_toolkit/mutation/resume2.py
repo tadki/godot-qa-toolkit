@@ -12,8 +12,8 @@
   budget 是每 run 差分后 retry 面的执行上限，不是 verdict 身份成分；进 key
   会让调预算的用户新建全空 manifest，差分收益归零）、**无 --mutation-warning
   / --timeout-factor**（D6 负面清单 + D5 黑名单条款）。
-- v1 目录（gqt-mutation-resume）**不读不写不删**；在场即 stderr 一次性
-  显式披露（一次性失效窗口：首个 v2 run 全量重跑）。
+- v1 目录（gqt-mutation-resume）**不读不写不删**、静默忽略（不产生
+  任何 stderr 输出）。
 - 诚实降级：manifest/条目读失败、schema 不符、毒条目 = 无该数据（重跑），
   绝不抛出、绝不静默合并脏数据。
 """

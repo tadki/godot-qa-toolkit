@@ -169,12 +169,6 @@ class RefreshPlan:
         return self.feature.reason if self.feature.action == "full" else None
 
     @property
-    def arm_level_feature_full(self) -> bool:
-        """臂级全量：只重建 feature 臂（GUT 臂按自身因素）。"""
-        return (self.present and self.gut.action != "full"
-                and self.feature.action == "full")
-
-    @property
     def would_refresh(self) -> "str | None":
         if not self.present:
             return "create"

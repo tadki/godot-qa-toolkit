@@ -35,10 +35,9 @@ FILE_TIMING_DIRNAME = ".qa-cache"
 FILE_TIMING_FILENAME = "gqt-mutation-file-timing.json"
 FILE_TIMING_MAX_SAMPLES = 24
 
-# 版本化缺省先验（标定来源：SEE-1736 只读调查实测——串行 cold 基线
+# 缺省先验（标定来源：SEE-1736 只读调查实测——串行 cold 基线
 # 19–71s/位点、并行腿 ~50–100s、地图 create 4–5 分钟、increment 30–60s、
 # 惰性基线 ~7 分钟、导入秒级到 1 分钟；取区间中值偏保守）。
-DEFAULT_PRIORS_VERSION = "see1736-mid/1"
 DEFAULT_PER_MUTANT_S = 45.0
 DEFAULT_MAP_CREATE_S = 270.0
 DEFAULT_MAP_INCREMENT_S = 45.0

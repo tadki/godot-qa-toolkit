@@ -35,10 +35,6 @@ class GherkinRunError(Exception):
     """重放校验失败 / godot 启动失败——run_error，不产出 verdict。"""
 
 
-def _project_gd_path(project_root: Path, res: str) -> Path:
-    return project_root / res.removeprefix("res://")
-
-
 def _contained_path(project_root: Path, value: str, what: str) -> Path:
     """manifest 内路径必须留在项目根内（Final Review #2：路径逃逸）。
 

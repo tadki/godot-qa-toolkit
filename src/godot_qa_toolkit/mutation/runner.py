@@ -1034,7 +1034,7 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
                target_res, kind, idpack, exec_scheme_resolved, worker_channel,
                reporter, store2, prior_entries, scopes, clock, slot_info,
                t_slot, kill_bail=False, direct_scripts=None,
-               red_pairs=None, baseline_snapshot: dict | None = None,
+               red_pairs=None,
                site_faces: "dict | None" = None) -> list:
     """beacon 播种 → worker/冷腿执行 → 槽归还断言与 slot_sync 计时。"""
     ownership_holder: list = []
@@ -1130,7 +1130,7 @@ def _run_mutant_loop(
         bail_effective = killbail.resolve_kill_bail(kill_bail)
         dirty_eff = (bool(baseline_failures)
                      or _map_reds_dirty(_BASELINE_RED_MAP))
-        bail_scripts, bail_face, bail_gut_ok = _cold_direct_decision(
+        bail_scripts, bail_face, _ = _cold_direct_decision(
             bail_effective, str(project_root), tests_glob, dirty=dirty_eff)
         # SEE-1606 §SPEC-PERF1：历史杀手优先排序（仅置换清单，verdict 语义
         # 不变；缺失历史确定性原序；env 可关断）。
@@ -1153,8 +1153,7 @@ def _run_mutant_loop(
             baseline_failures, baseline_dirty, slot, auto_name, target_rel,
             target_res, detect_binary_kind(), idpack, scheme, worker_channel,
             reporter, store2, prior_entries, scopes, clock, slot_info, t_slot,
-            bail_effective, bail_scripts, red_pairs,
-            baseline_snapshot=precomputed_baseline, site_faces=site_faces)
+            bail_effective, bail_scripts, red_pairs, site_faces=site_faces)
         _map_parity_gate(slot_info, precomputed_baseline)
         _mutant_slot_disclosures(
             slot_info, idpack, slot, baseline_dirty, baseline_failures,

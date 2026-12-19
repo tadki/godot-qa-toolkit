@@ -38,7 +38,6 @@ GQT_VERSION = "v0.4.5"
 
 ADDON_DIR_RELPATH = "addons/gqt_gherkin"
 FEATURES_DIR_RELPATH = f"{ADDON_DIR_RELPATH}/features"
-HARNESS_RES = "res://addons/gqt_gherkin/harness.gd"
 VALIDATOR_RES = "res://addons/gqt_gherkin/validator.gd"
 VALIDATOR_RELPATH = f"{ADDON_DIR_RELPATH}/validator.gd"
 SCHEMA_RELPATH = f"{ADDON_DIR_RELPATH}/schema.json"

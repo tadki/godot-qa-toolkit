@@ -728,9 +728,6 @@ def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,
         selections[m.stable_id] = scripts
     return (faces or None), (selections or None), mapped, instrumentable
 
-# 兼容别名（R2 引入的名字；R3 起统一用 site_granularity）
-line_site_faces = site_granularity
-
 
 def registration_stubs(mutants: list, scopes: dict, project_root: str,
                        path) -> "list[dict]":

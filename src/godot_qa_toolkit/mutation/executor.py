@@ -383,25 +383,29 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
     """eta_actual 以信封墙钟重建（整 run command_wall，单分片墙钟只覆盖
     本分片）+ 尾段/步长/overhead 单点回填校准样本（§SPEC-026 提交 B、
     §SPEC-029 修正页 B/M4）。
-    §SPEC-034：summary.eta_actual 键集与串行路径一致——至少含
-    scope/wall_s/channel/jobs/executed/baseline_source/
-    calibration_recorded（+dynamic）；baseline_source 与实际复用一致，
-    calibration_recorded 取 record_file_leg 真实返回。"""
+    §SPEC-034：summary.eta_actual 键集与串行路径一致——schema 单源见
+    ``eta.ETA_ACTUAL_KEYS``（+ 可选 dynamic；构造单点 ``make_eta_actual``）；
+    baseline_source 与实际复用一致，calibration_recorded 取
+    record_file_leg 真实返回。update 保原地变更语义：分片透传键面
+    （chunk 级 dynamic 等）不被覆盖丢弃。"""
     wall = (envelope.get("stage_reconciliation") or {}).get("wall_s")
     if not wall:
         return
     summary = results[0]["summary"]
     ea = summary.get("eta_actual") or {}
-    ea["scope"] = "command_wall"
-    ea["wall_s"] = round(float(wall), 3)
-    ea["channel"] = "parallel"
-    ea["jobs"] = max(int(envelope.get("jobs") or 1), 1)
-    ea["executed"] = int(summary.get("executed")
-                         or summary.get("mutants") or 0)
-    ea["baseline_source"] = ("reused" if summary.get("baseline_reused")
-                             else "cold")
-    if dyn is not None:
-        ea["dynamic"] = dyn
+    from .eta import make_eta_actual
+    ea.update(make_eta_actual(
+        scope="command_wall",
+        wall_s=round(float(wall), 3),
+        channel="parallel",
+        jobs=max(int(envelope.get("jobs") or 1), 1),
+        executed=int(summary.get("executed")
+                     or summary.get("mutants") or 0),
+        baseline_source=("reused" if summary.get("baseline_reused")
+                         else "cold"),
+        # 占位：:413 由 _emit_leg_sample 真实返回覆盖（无条件）。
+        calibration_recorded=bool(ea.get("calibration_recorded")),
+        dynamic=dyn))
     results[0]["summary"]["eta_actual"] = ea
     # §SPEC-027/029/032-M4：CLI 相位、稳态步长、尾段与 impl 固定开销
     # 的直测样本——抽取为 ``_impl_calibration_numbers``；

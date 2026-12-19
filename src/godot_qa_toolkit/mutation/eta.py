@@ -31,6 +31,31 @@ from pathlib import Path
 SCHEMA = "gqt-mutation-eta/1"
 SCOPE = "command_wall"
 
+# eta_actual 报告键集 schema 单源（§SPEC-034 键面，SEE-1770 收口）：base
+# 七键恒在；dynamic 为可选键（在线判据快照在场才写）。串行写点
+# （runner._record_eta_actual）经 make_eta_actual 构造，并行写点
+# （executor._record_eta_actual_and_tail）以 update 保原地变更语义
+# （分片透传的 eta_actual 键面不被覆盖丢弃）；分片 passthrough
+# （merging._PASSTHROUGH_KEYS 的 "eta_actual" 条目）与文档键面以此为
+# 单一出处。
+ETA_ACTUAL_KEYS = ("scope", "wall_s", "channel", "jobs", "executed",
+                   "baseline_source", "calibration_recorded")
+ETA_ACTUAL_OPTIONAL_KEYS = ("dynamic",)
+
+
+def make_eta_actual(*, scope: str, wall_s: float, channel: str, jobs: int,
+                    executed: int, baseline_source: str,
+                    calibration_recorded: bool,
+                    dynamic: "dict | None" = None) -> dict:
+    """eta_actual dict 的唯一构造点（键集 = schema；dynamic 缺省不写键）。"""
+    ea = {"scope": scope, "wall_s": wall_s, "channel": channel,
+          "jobs": jobs, "executed": executed,
+          "baseline_source": baseline_source,
+          "calibration_recorded": calibration_recorded}
+    if dynamic is not None:
+        ea["dynamic"] = dynamic
+    return ea
+
 FILE_TIMING_DIRNAME = ".qa-cache"
 FILE_TIMING_FILENAME = "gqt-mutation-file-timing.json"
 FILE_TIMING_MAX_SAMPLES = 24

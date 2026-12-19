@@ -1326,7 +1326,7 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         _work = executed * step_s + fixed_s
         impl_overhead_s = round(max(wall_s - _work, 0.0), 3)
     target_res = "res://" + project_relative(project_root, file_path)
-    from .eta import record_file_leg
+    from .eta import make_eta_actual, record_file_leg
     sample = {
         "leg_s": round(leg_s, 3), "jobs": jobs_eff, "executed": executed,
         "wall_s": round(wall_s, 3),
@@ -1340,16 +1340,15 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     if pre_impl_s is not None:
         sample["pre_impl_s"] = pre_impl_s
     calibration_recorded = record_file_leg(project_root, target_res, sample)
-    s["eta_actual"] = {
-        "scope": "command_wall",
-        "wall_s": round(wall_s, 3),
-        "channel": "serial" if jobs_eff == 1 else "parallel",
-        "jobs": jobs_eff,
-        "executed": executed,
-        "baseline_source": "reused" if s.get("baseline_reused") else "cold",
-        "calibration_recorded": bool(calibration_recorded),
-    }
     # §SPEC-020：在线动态 ETA 判据快照（checkpoints + 终态）随 eta_actual
-    # 出报告——只增键，不改变既有 eta_actual 语义。
-    if s.get("eta_dynamic"):
-        s["eta_actual"]["dynamic"] = s["eta_dynamic"]
+    # 出报告——只增键，不改变既有 eta_actual 语义。键集 schema 单源见
+    # eta.make_eta_actual（dynamic 空值不写键，与既有 if 判定逐位一致）。
+    s["eta_actual"] = make_eta_actual(
+        scope="command_wall",
+        wall_s=round(wall_s, 3),
+        channel="serial" if jobs_eff == 1 else "parallel",
+        jobs=jobs_eff,
+        executed=executed,
+        baseline_source="reused" if s.get("baseline_reused") else "cold",
+        calibration_recorded=bool(calibration_recorded),
+        dynamic=(s.get("eta_dynamic") or None))

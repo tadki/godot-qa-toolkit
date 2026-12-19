@@ -263,6 +263,10 @@ def run_mutation_files(
                             for f in files],
                 "failures": failures}
     if dry_run:
+        # SEE-1769 ①g（§SPEC-010）：单文件 dry-run 把 plan 门的
+        # static_plan 结果下发到 per-file planning 复用——whole run 恰一次
+        # 计算（内容与现地计算一致，见 _core_dry_run 注释）；多文件仍逐
+        # 文件现算（plan 逐文件输入不同）。
         return _run_mutation_files_impl(
             files, project_root, budget=budget, timeout_s=timeout_s,
             dry_run=dry_run, tests_glob=tests_glob, jobs=jobs,
@@ -273,7 +277,8 @@ def run_mutation_files(
             select_mode=select_mode,
             break_on_baseline_failure=break_on_baseline_failure,
             baseline_break_trigger=baseline_break_trigger,
-            kill_bail=kill_bail)
+            kill_bail=kill_bail,
+            precomputed_plan=plan if len(files) == 1 else None)
     # §SPEC-PLANFIRST：prepare 启动披露（缺失前置将由既有惰性路径补齐，
     # 每步具名失败/独立超时保留）
     print("mutation: prepare filling missing preconditions "
@@ -698,6 +703,7 @@ def _run_mutation_files_impl(
     reuse_coverage: bool = True,
     worker_channel: bool | None = None,
     clock: StageClock | None = None,
+    precomputed_plan: "dict | None" = None,
     knob_state: dict | None = None,
     select_mode: str = "full",
     break_on_baseline_failure: bool = False,
@@ -718,7 +724,8 @@ def _run_mutation_files_impl(
                            mutation_warning, timeout_factor, reuse_coverage,
                            identity, worker_channel, select_mode, jobs,
                            break_on_baseline_failure, baseline_break_trigger,
-                           kill_bail, mutate_all)
+                           kill_bail, mutate_all,
+                           precomputed_plan=precomputed_plan)
     if fast is not None:
         return fast
     # SEE-1717 §SPEC-012：raw 请求值在钳制前留档——并发披露区分用户请求

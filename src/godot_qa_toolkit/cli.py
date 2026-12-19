@@ -1409,7 +1409,6 @@ def _parsed_select_lines(args: argparse.Namespace) -> list[int] | None:
 def _run_mutation_serial(args: argparse.Namespace, binary_kind: str,
                          command_started_monotonic: "float | None" = None
                          ) -> dict:
-    from .mutation.runner import run_mutation
     from .timing import TimingStore
 
     # SEE-1356 L1：SPEC-009 dry-run 跳过 timing store 读写。
@@ -1448,6 +1447,10 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     from .mutation.runner import run_mutation
     from .timing import TimingStore
 
+    # SEE-1769 ①g（§SPEC-010）：plan 门的 static_plan 结果下发复用
+    # （--jobs 1 dry-run 链路与编排路径同源，整 run 恰一次计算）。
+    precomputed_plan = getattr(args, "_mutation_plan", None)
+
     # SEE-1356 L1：SPEC-009 dry-run 跳过 timing store 读写。
     timing_store = None
     if not args.dry_run:
@@ -1479,6 +1482,7 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         timeout_s=args.timeout,
         dry_run=args.dry_run,
         tests_glob=args.tests,
+        precomputed_plan=precomputed_plan,
         timing_store=timing_store,
         binary_kind=binary_kind,
         mutation_warning=args.mutation_warning,

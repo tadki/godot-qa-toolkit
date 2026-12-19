@@ -399,8 +399,10 @@ def _dry_run_list(files, project_root, budget, timeout_s, tests_glob,
                   binary_kind, mutation_warning, timeout_factor,
                   reuse_coverage, identity, worker_channel=None,
                   select_mode: str = "full",
-                  jobs: int | None = None) -> dict:
-    """多文件 dry-run 清点（零 GUT/零预热/零 baseline）。"""
+                  jobs: int | None = None,
+                  precomputed_plan: "dict | None" = None) -> dict:
+    """多文件 dry-run 清点（零 GUT/零预热/零 baseline）。precomputed_plan
+    仅单文件链路下发（plan 逐文件输入不同，多文件各自现算——①g）。"""
     from . import executor  # seam 活绑定：测试经 executor.run_mutation 打替身
     results = [
         executor.run_mutation(f, project_root, budget=budget,
@@ -410,6 +412,7 @@ def _dry_run_list(files, project_root, budget, timeout_s, tests_glob,
                      mutation_warning=mutation_warning,
                      timeout_factor=timeout_factor,
                      reuse_coverage=reuse_coverage, identity=identity,
+                     precomputed_plan=precomputed_plan,
                      worker_channel=worker_channel, select_mode=select_mode,
                      jobs=jobs)
         for f in files
@@ -430,7 +433,8 @@ def _serial_fast_path(f, project_root, budget, timeout_s, dry_run,
                       DEFAULT_BASELINE_DIRTY_TRIGGER,
                       kill_bail: bool | None = None,
                       mutate_all: bool = False,
-                      jobs: int | None = None) -> dict:
+                      jobs: int | None = None,
+                      precomputed_plan: "dict | None" = None) -> dict:
     """--jobs 1 单文件串行快路径（SEE-1413；形态与串行路径一致 jobs=1）。
     SEE-1610 D3：补传 mutate_all（此前静默丢弃 → 差分复用照旧）。"""
     from . import executor  # seam 活绑定：测试经 executor.run_mutation 打替身
@@ -443,7 +447,8 @@ def _serial_fast_path(f, project_root, budget, timeout_s, dry_run,
                      worker_channel=worker_channel, select_mode=select_mode,
                      break_on_baseline_failure=break_on_baseline_failure,
                      baseline_break_trigger=baseline_break_trigger,
-                     kill_bail=kill_bail, mutate_all=mutate_all, jobs=jobs)
+                     kill_bail=kill_bail, mutate_all=mutate_all, jobs=jobs,
+                     precomputed_plan=precomputed_plan)
     r["summary"].setdefault("jobs", 1)
     return {"tool": "mutation", "ok": r["ok"], "jobs": 1, "results": [r]}
 
@@ -456,7 +461,8 @@ def _impl_fast_path(files, project_root, budget, timeout_s, dry_run,
                     baseline_break_trigger: str =
                     DEFAULT_BASELINE_DIRTY_TRIGGER,
                     kill_bail: bool | None = None,
-                    mutate_all: bool = False) -> dict | None:
+                    mutate_all: bool = False,
+                    precomputed_plan: "dict | None" = None) -> dict | None:
     """显式串行（--jobs 1）与 dry_run 快路径（判定先于 prewarm/baseline）。"""
     from .executor import _dry_run_list, _serial_fast_path  # seam 活绑定
     if len(files) == 1 and jobs == 1:
@@ -472,13 +478,15 @@ def _impl_fast_path(files, project_root, budget, timeout_s, dry_run,
                                  baseline_break_trigger,
                                  kill_bail=kill_bail,
                                  mutate_all=mutate_all,
-                                 jobs=jobs)
+                                 jobs=jobs,
+                                 precomputed_plan=precomputed_plan)
     if dry_run:
         return _dry_run_list(files, project_root, budget, timeout_s,
                              tests_glob, binary_kind, mutation_warning,
                              timeout_factor, reuse_coverage, identity,
                              worker_channel=worker_channel,
-                             select_mode=select_mode, jobs=jobs)
+                             select_mode=select_mode, jobs=jobs,
+                             precomputed_plan=precomputed_plan)
     return None
 
 

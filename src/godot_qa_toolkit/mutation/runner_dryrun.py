@@ -124,7 +124,10 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     # SEE-1587：显式 --tests 也经同一守门函数，披露「未使用行级选面」。
     # SEE-1604 D2：dry-run 抑制映射续新（allow_renew=False）——清点操作
     # 绝不拉起全链 GUT；陈旧/自锁映射降级未圈定清点。
-    with clock.stage("test_scan"):
+    # SEE-1769 ①g（§SPEC-010）：runtime-mapping 选面（resolve_selection，
+    # 大地图装载 + 过滤）按 D-010 语义计入单元级 selection；test_scan 是
+    # 父层编排阶段（单元恒 0）。
+    with clock.stage("selection"):
         # §SPEC-032/D1：run 阶段不再自己续新 map（prepare 后再漂移 →
         # 既有具名失败、零 mutant）——renew 固定 False
         tests_glob, selection_meta = _resolve_auto_glob(
@@ -153,35 +156,40 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
             return _route_drift_result(str(path), e), {}
     if identity is None:
         identity = identity_pack(project_root, kind, exec_scheme=exec_scheme)
-    try:
-        raw_mutants = _collect_mutations(original_src, str(path))
-    except GrammarDriftError:
-        # SEE-1769 ①e-2：漂移不落 setup_error——具名上抛（cli.main 转信封）
-        raise
-    except Exception as e:
-        return _setup_error_result(str(path), e), {}
-    # P1 manifest 标定（定案 D1/D2/D3 + L6）：scope 提取 → no-mutate 过滤
-    # → stable id。total_sites 按过滤后位点数计（无位点 scope 不进 manifest）。
-    header_hash, spans, mutants, scope_hashes = build_manifest(
-        original_src, str(path), raw_mutants)
+    # SEE-1769 ①g（§SPEC-010）：位点收集/manifest 标定/等价账本询问都是
+    # 选面与位点准备面——计入 selection，消灭 collect 段的 in-wall 缝隙。
+    with clock.stage("selection"):
+        try:
+            raw_mutants = _collect_mutations(original_src, str(path))
+        except GrammarDriftError:
+            # SEE-1769 ①e-2：漂移不落 setup_error——具名上抛（cli.main 转信封）
+            raise
+        except Exception as e:
+            return _setup_error_result(str(path), e), {}
+        # P1 manifest 标定（定案 D1/D2/D3 + L6）：scope 提取 → no-mutate 过滤
+        # → stable id。total_sites 按过滤后位点数计（无位点 scope 不进 manifest）。
+        header_hash, spans, mutants, scope_hashes = build_manifest(
+            original_src, str(path), raw_mutants)
     # SEE-1756 B1：等价账本唯一询问入口——位点标定后、排运行计划之前，
     # 每个文件恰一次；算子/差分/报告不再判等价。schema 不合法 → 具名
-    # fail-loud（零位点执行）。
+    # fail-loud（零位点执行）。①g（§SPEC-010）：与位点收集/标定同段计入
+    # selection（选面与位点准备面）。
     from . import equivalent as _equiv
-    try:
-        ledger = _equiv.query_file(project_root, original_src, mutants,
-                                   file_label=str(path),
-                                   scopes=scope_hashes)
-    except _equiv.EquivalenceLedgerError as e:
-        # SEE-1769 §SPEC-013：返回 (error_result, {}) 两值形状——调用方
-        # `runner._run_mutation_core` 按 `setup_error, c = _core_setup(...)`
-        # 两值解包；此前的尾逗号让 `{}` 不可达、返回 1 元组，
-        # dry-run/实跑两径都会在解包处抛 ValueError 而不是具名信封。
-        return _run_error_result(
-            str(path),
-            f"equivalence ledger invalid — zero sites executed: {e}",
-            f"equivalence ledger schema error: {e}",
-        ), {}
+    with clock.stage("selection"):
+        try:
+            ledger = _equiv.query_file(project_root, original_src, mutants,
+                                       file_label=str(path),
+                                       scopes=scope_hashes)
+        except _equiv.EquivalenceLedgerError as e:
+            # SEE-1769 §SPEC-013：返回 (error_result, {}) 两值形状——调用方
+            # `runner._run_mutation_core` 按 `setup_error, c = _core_setup(...)`
+            # 两值解包；此前的尾逗号让 `{}` 不可达、返回 1 元组，
+            # dry-run/实跑两径都会在解包处抛 ValueError 而不是具名信封。
+            return _run_error_result(
+                str(path),
+                f"equivalence ledger invalid — zero sites executed: {e}",
+                f"equivalence ledger schema error: {e}",
+            ), {}
     ctx = {
         "path": path, "tests_glob": tests_glob, "selection_meta": selection_meta,
         "original_src": original_src, "kind": kind, "identity": identity,
@@ -367,7 +375,8 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
                   timeout_s: int = 600,
                   jobs: int | None = None,
                   clock: "StageClock | None" = None,
-                  t0: "float | None" = None) -> dict:
+                  t0: "float | None" = None,
+                  precomputed_plan: "dict | None" = None) -> dict:
     """dry_run（SPEC-009）估算与选面/求交披露（与完整执行路径同一判别点）。"""
     from .runner import _dry_run_static_preconditions
     from . import runner  # seam 活绑定：测试经 runner.dry_run_estimate 打替身
@@ -456,9 +465,16 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
         # 真实测量，其余阶段未发生为 0.0；total=墙钟基准，形态与实跑一致）
         # §SPEC-PLANFIRST：dry-run = plan 全部内容——静态问题清单（永不阻断，
         # severity 分级由消费方判；error 级在默认 run 入口阻断）
-        from .plancheck import static_plan
-        estimate["summary"]["plan"] = static_plan(
-            str(project_root), str(path), tests_glob)
+        # SEE-1769 ①g（§SPEC-010）：plan 门已算的 plan 直接复用（单文件
+        # 链路下发）——实测两种 glob 形态（raw / 解析后 select-dir）的
+        # plan 内容逐字段一致（仅 elapsed_s 反映唯一一次真实计算），避免
+        # dry-run 的第二次 static_plan（QA 实测大地图上 ~11.6s 纯重复）。
+        if precomputed_plan is not None:
+            estimate["summary"]["plan"] = precomputed_plan
+        else:
+            from .plancheck import static_plan
+            estimate["summary"]["plan"] = static_plan(
+                str(project_root), str(path), tests_glob)
         # SEE-1754 §SPEC-001～005：静态 ETA——只读常数级计算（零引擎/GUT/
         # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
         from .eta import compute_eta, stderr_line as _eta_stderr_line

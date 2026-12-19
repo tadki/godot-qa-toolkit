@@ -277,6 +277,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
     kill_bail: bool | None = None,
     jobs: int | None = None,
     command_started_monotonic: "float | None" = None,
+    precomputed_plan: "dict | None" = None,
 ) -> dict:
     """单文件 mutation 入口（§SPEC-202 单位级测量面挂载点）。
 
@@ -306,7 +307,8 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail,
-        jobs=jobs
+        jobs=jobs,
+        precomputed_plan=precomputed_plan
     )
     s = result.get("summary") if isinstance(result, dict) else None
     if isinstance(s, dict):
@@ -398,7 +400,8 @@ def _core_caliper_and_early(c: dict, project_root: str, path: Path, *,
                             resume2_store, mutate_all, identity,
                             jobs: int | None = None,
                             clock: "StageClock | None" = None,
-                            t0: "float | None" = None) -> tuple:
+                            t0: "float | None" = None,
+                            precomputed_plan: "dict | None" = None) -> tuple:
     """卡尺选面 + dry-run / 零位点两个早退出口。返回 (early_or_None,
     tests_glob, selection_meta)。"""
     tests_glob = c["tests_glob"]
@@ -419,7 +422,8 @@ def _core_caliper_and_early(c: dict, project_root: str, path: Path, *,
             site_faces=c.get("site_faces"),
             site_selections=c.get("site_selections"),
             timeout_s=timeout_s, jobs=jobs, clock=clock,
-            t0=t0), tests_glob, selection_meta)
+            t0=t0, precomputed_plan=precomputed_plan),
+        tests_glob, selection_meta)
         # SEE-1717 §SPEC-022：类型感知过滤计数随 dry-run summary 透出。
         if c.get("operator_filter") and early[0].get("summary") is not None:
             early[0]["summary"]["operator_type_filter"] = \
@@ -524,7 +528,8 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
     break_on_baseline_failure: bool = False,
     baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
     kill_bail: bool | None = None,
-    jobs: int | None = None) -> dict:
+    jobs: int | None = None,
+    precomputed_plan: "dict | None" = None) -> dict:
     """对单个 .gd 文件做变异测试并出统一 JSON 契约。分解见 _core_setup/
     _core_caliper_and_early/_core_plan + _execute_planned。"""
     _require_baseline_snapshot(mutant_slice, retry_ids, precomputed_baseline)
@@ -542,7 +547,8 @@ def _run_mutation_core(file_path: str, project_root: str, budget: int = 50,
         select_lines=select_lines, select_mode=select_mode, dry_run=dry_run,
         budget=budget, timeout_s=timeout_s, binary_kind=binary_kind,
         resume2_store=resume2_store, mutate_all=mutate_all,
-        identity=identity, jobs=jobs, clock=clock, t0=t0)
+        identity=identity, jobs=jobs, clock=clock, t0=t0,
+        precomputed_plan=precomputed_plan)
     if early is not None:
         return early
     # SEE-1610 §SPEC-IMPL：test 级筛选开关（默认开启，flag/env 可关断）。

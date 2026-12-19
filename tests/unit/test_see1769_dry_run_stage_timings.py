@@ -72,13 +72,14 @@ def test_dry_run_reports_selection_stage_and_map_scale(
     assert scale.get("selected_test_scripts") == 1, scale
 
 
-def test_dry_run_planning_covers_static_plan_and_map_preview(
+def test_dry_run_planning_covers_map_preview(
         tmp_path: Path, monkeypatch, capsys) -> None:
-    """①f（§SPEC-010 QA 返修）：dry-run 的 plan 组装全部计入 planning——
-    静态 plan 与映射预览（真实大地图上即 `load_map` 装载）都不得留成
-    `unexplained_s`；零 GUT 不变。"""
+    """①f（§SPEC-010 QA 返修）：dry-run 的 plan 组装计入 planning——映射
+    预览（真实大地图上即 `load_map` 装载）不得留成 `unexplained_s`；
+    零 GUT 不变。①g 后 static_plan 全 run 恰一次（plan 门计算、per-file
+    复用，见 test_dry_run_static_plan_computed_once_reused_in_planning）。"""
     from godot_qa_toolkit import cli
-    from godot_qa_toolkit.mutation import plancheck, runner as mrunner
+    from godot_qa_toolkit.mutation import runner as mrunner
     from godot_qa_toolkit.mutation import truth_select
 
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
@@ -89,14 +90,6 @@ def test_dry_run_planning_covers_static_plan_and_map_preview(
     target = project / "calc.gd"
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
-
-    real_static_plan = plancheck.static_plan
-
-    def _slow_static_plan(*args, **kwargs):
-        time.sleep(0.09)
-        return real_static_plan(*args, **kwargs)
-
-    monkeypatch.setattr(plancheck, "static_plan", _slow_static_plan)
 
     real_preview = truth_select.map_preview_state
 
@@ -118,10 +111,104 @@ def test_dry_run_planning_covers_static_plan_and_map_preview(
     doc = json.loads(captured.out)
     s = doc["summary"]
     planning_s = s["stage_timings"].get("planning", 0.0)
-    # 两段注入延迟各 0.09s 都必须落在 planning 键内
-    assert planning_s >= 0.17, s["stage_timings"]
+    # 映射预览注入延迟必须落在 planning 键内
+    assert planning_s >= 0.08, s["stage_timings"]
     rec = s["stage_reconciliation"]
     assert rec["unexplained_s"] <= 0.5, rec
     assert s["stage_timings"]["baseline"] == 0.0
     assert s["stage_timings"]["per_mutant"] == 0.0
     assert s["stage_timings"]["selection"] > 0.0
+
+
+def test_dry_run_static_plan_computed_once_reused_in_planning(
+        tmp_path: Path, monkeypatch, capsys) -> None:
+    """①g（§SPEC-010 QA 二次归因）：dry-run 的 static_plan 全 run 恰一次
+    （plan 门计算、per-file planning 复用同一对象）；复用不改变 plan
+    内容。"""
+    from godot_qa_toolkit import cli
+    from godot_qa_toolkit.mutation import plancheck, runner as mrunner
+
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    project = tmp_path / "proj"
+    (project / "tests" / "unit").mkdir(parents=True)
+    (project / "tests" / "unit" / "test_hit.gd").write_text(
+        "extends GutTest\nfunc test_ok():\n\tpass\n", encoding="utf-8")
+    target = project / "calc.gd"
+    target.write_text(TARGET_SRC, encoding="utf-8")
+    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
+
+    real_static_plan = plancheck.static_plan
+    calls = []
+    plan_obj = {}
+
+    def _counting_static_plan(*args, **kwargs):
+        result = real_static_plan(*args, **kwargs)
+        calls.append(args)
+        plan_obj["value"] = result
+        return result
+
+    monkeypatch.setattr(plancheck, "static_plan", _counting_static_plan)
+
+    def _no_gut(*args, **kwargs):
+        raise AssertionError("dry-run must not launch GUT")
+
+    monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+
+    rc = cli.main(["mutation", str(target), "--project-root", str(project),
+                   "--dry-run"])
+    captured = capsys.readouterr()
+    assert rc == 0, (rc, captured.err)
+    assert len(calls) == 1, calls
+    doc = json.loads(captured.out)
+    # summary.plan 即门计算的那一份（复用不改变内容）
+    s = doc["summary"]
+    assert s["plan"]["problems"] == plan_obj["value"]["problems"]
+    assert s["plan"]["estimated_costs"] == \
+        plan_obj["value"]["estimated_costs"]
+    assert s["stage_timings"]["baseline"] == 0.0
+    assert s["stage_timings"]["per_mutant"] == 0.0
+
+
+def test_dry_run_resolve_selection_in_selection_stage(
+        tmp_path: Path, monkeypatch, capsys) -> None:
+    """①g（§SPEC-010 QA 二次归因）：runtime-mapping 选面本体
+    （resolve_selection，大地图装载 + 过滤）计入单元级 selection——
+    test_scan 是父层编排阶段（单元恒 0）。"""
+    from godot_qa_toolkit import cli
+    from godot_qa_toolkit.mutation import runner as mrunner
+    from godot_qa_toolkit.mutation import truth_select
+
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    project = tmp_path / "proj"
+    (project / "tests" / "unit").mkdir(parents=True)
+    (project / "tests" / "unit" / "test_hit.gd").write_text(
+        "extends GutTest\nfunc test_ok():\n\tpass\n", encoding="utf-8")
+    target = project / "calc.gd"
+    target.write_text(TARGET_SRC, encoding="utf-8")
+    write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
+
+    real_resolve = truth_select.resolve_selection
+
+    def _slow_resolve(*args, **kwargs):
+        time.sleep(0.09)
+        return real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(truth_select, "resolve_selection", _slow_resolve)
+
+    def _no_gut(*args, **kwargs):
+        raise AssertionError("dry-run must not launch GUT")
+
+    monkeypatch.setattr(mrunner, "_run_gut_on_project", _no_gut)
+
+    rc = cli.main(["mutation", str(target), "--project-root", str(project),
+                   "--dry-run"])
+    captured = capsys.readouterr()
+    assert rc == 0, (rc, captured.err)
+    doc = json.loads(captured.out)
+    s = doc["summary"]
+    assert s["stage_timings"]["test_scan"] == 0.0, s["stage_timings"]
+    assert s["stage_timings"]["selection"] >= 0.08, s["stage_timings"]
+    rec = s["stage_reconciliation"]
+    assert rec["unexplained_s"] <= 0.5, rec
+    assert s["stage_timings"]["baseline"] == 0.0
+    assert s["stage_timings"]["per_mutant"] == 0.0

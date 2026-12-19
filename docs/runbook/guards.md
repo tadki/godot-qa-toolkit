@@ -31,12 +31,18 @@ gqt measure registry-diff old-reg.json new-reg.json --out diff.json
 
 ## Output & exit codes
 
-- arch: `tool=measure.arch`; `summary.{files, violations, unparseable, by_rule}`;
-  `failures` = violations (file/line/rule/message) + unparseable.
-  `core/extends-whitelist` covers both the two-line form, same-line
-  `class_name X extends Y`, and inner-class `extends Y`. The extends rule owns
-  the base-class token, so `no-engine-api` does not count that same base.
-  `ok = no violations ∧ no unparseable`; exit `0`/`1`.
+- arch: `tool=measure.arch`; `summary.{files, violations, unparseable,
+  scanned_files, empty_paths, by_rule}`; `failures` = violations
+  (file/line/rule/message) + unparseable (+ `no_candidate_files` when the
+  whole scan has zero candidate `.gd` files). `files` remains the number of
+  files with violations; `scanned_files` is the number of candidate `.gd`
+  files actually entered into the scan, so an empty scan and a clean measured
+  face are distinguishable; a zero-candidate path among several is named in
+  `empty_paths` without flipping `ok`. `core/extends-whitelist` covers both
+  the two-line form, same-line `class_name X extends Y`, and inner-class
+  `extends Y`. The extends rule owns the base-class token, so `no-engine-api`
+  does not count that same base. `ok = no violations ∧ no unparseable ∧
+  non-empty scan`; exit `0`/`1`.
 - parity: a `parity/1` report plus `func-registry-snapshot/1`; seven lanes
   `match / lambda_gap / lambda_disclosed / missing_in_radon /
   identity_mismatch / mismatch / cc_unmeasured`; closure invariant = the seven

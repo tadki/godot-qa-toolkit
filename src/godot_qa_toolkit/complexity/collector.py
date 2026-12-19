@@ -59,15 +59,19 @@ def collect_file(path: str | Path) -> tuple[list[FunctionComplexity], str | None
         return [], classify_failure(src, str(path), e)
 
 
-def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], list[dict]]:
-    """Collect complexity for every .gd/.py file under the given paths.
+def collect_paths_with_stats(
+        paths: list[str | Path]) -> tuple[list[FunctionComplexity],
+                                          list[dict], int, list[str]]:
+    """Collect complexity + scan-size audit (SEE-1769 §SPEC-004).
 
-    Returns (functions, unparseable) where unparseable lists files that could
-    not be measured — a real signal (gate counts them as failures), but never
-    a crash: one bad file must not hide the metrics of the rest.
+    Returns (functions, unparseable, scanned_files, empty_paths). Paths that
+    exist but yield zero candidate files are named in empty_paths so the gate
+    can distinguish an empty scan from a clean measured face.
     """
     results: list[FunctionComplexity] = []
     unparseable: list[dict] = []
+    scanned_files = 0
+    empty_paths: list[str] = []
     for root in paths:
         p = Path(root)
         # SEE-1667 A-BUG-09：扫描面与 arch/parity 同源（scanwalk 剪枝
@@ -85,14 +89,31 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
             # 顺序——原「同一不可读目录只记一次」的路径去重随之不再需要。
             for d, reason in unreadable:
                 unparseable.append({"file": str(d), "reason": reason})
+            if not files:
+                empty_paths.append(str(root))
+            scanned_files += len(files)
         else:
             files = [p]
+            if p.exists() or p.is_symlink():
+                scanned_files += 1
         for f in files:
             funcs, error = collect_file(f)
             if error is not None:
                 unparseable.append({"file": str(f), "reason": error})
             results.extend(funcs)
-    return results, unparseable
+    return results, unparseable, scanned_files, empty_paths
+
+
+def collect_paths(paths: list[str | Path]
+                  ) -> tuple[list[FunctionComplexity], list[dict]]:
+    """Collect complexity for every .gd/.py file under the given paths.
+
+    Returns (functions, unparseable) where unparseable lists files that could
+    not be measured — a real signal (gate counts them as failures), but never
+    a crash: one bad file must not hide the metrics of the rest.
+    """
+    functions, unparseable, _scanned, _empty = collect_paths_with_stats(paths)
+    return functions, unparseable
 
 
 def _collect_source(src: str, file_name: str) -> list[FunctionComplexity]:

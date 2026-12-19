@@ -125,14 +125,17 @@ def test_no_extends_defaults_refcounted_passes(tmp_path: Path) -> None:
 
 # ---------- gate 契约边界 ----------
 
-def test_gate_empty_directory_is_ok(tmp_path: Path) -> None:
-    # 空输入边界：零文件不 crash，无违规可报即 ok（unparseable 同理为 0）。
+def test_gate_empty_directory_is_no_candidate_files(tmp_path: Path) -> None:
+    # SEE-1769 §SPEC-004：空输入边界不再静默给绿——存在但零候选路径
+    # fail-loud（no_candidate_files），scanned_files 如实披露 0。
     d = tmp_path / "empty"
     d.mkdir()
     result = run_arch_gate([str(d)])
-    assert result["ok"] is True
-    assert result["failures"] == []
+    assert result["ok"] is False
+    assert result["failures"][0]["reason"].startswith("no_candidate_files")
     assert result["summary"]["unparseable"] == 0
+    assert result["summary"]["scanned_files"] == 0
+    assert result["summary"]["files"] == 0
 
 
 def test_gate_by_rule_aggregation(tmp_path: Path) -> None:

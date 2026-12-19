@@ -14,15 +14,15 @@
 - **扫描面与剪枝**：complexity / arch / parity 共用 `scanwalk.iter_files` 这一个目录枚举出处。目录根之下，点号前缀的隐藏目录（含 `.venv` / `.git` / `.godot` / `.qa-cache`）与 `node_modules` 不递归；complexity 的 `.py` 面沿用同一规则。显式传入的路径本身位于隐藏目录下时仍生效——剪枝只作用于枚举根之下发现的子目录。点号开头的文件不剔除（parity 也扫点号开头文件，三命令的 `.gd` 集合一致）。目录符号链接不跟随；后缀匹配的文件符号链接（含断链 / 环 / 指向不可读位置）进入候选并在读侧按不可读记账，后缀不匹配的符号链接忽略。不可读目录 / 条目按不可读文件同纪律处理：单个 JSON、零 traceback；arch / complexity 进 `unparseable` 并计入 gate，parity 进 `read_error` / `cc_unmeasured`。
 - 阈值语义：`> max` → violation（fail）；`warn < cc <= max` → warning（不 fail）。`--max` 降到 `--warn` 之下时 warn 与其合并（`warn = min(warn, max)`）。
 - 不可转换文件（gd2py 转换失败或转换产物校验失败）计为 failure（unmeasured = fail signal，绝不静默跳过）；`failures[].reason` 以 `convert_error:` 开头，带 GDScript 文件路径、失败阶段、可映射的 GDScript 行号与可行动原因。真实读取失败仍走既有 `unreadable:` 形态。
-- `ok = 无 violation 且无 unparseable`。
-- 输出：`summary: {functions, max_seen, violations, warnings, unparseable}`；`failures` = violations（含 file/name/line/complexity/threshold）+ unparseable；`warnings` 同构独立数组。输出顺序保持全部 `.gd` 在前、全部 `.py` 在后。
+- `ok = 无 violation、无 unparseable，且整体存在候选文件`：全部路径零候选（存在但无 `.gd`/`.py` 文件）→ `ok=false`，`failures[].reason` 以 `no_candidate_files` 开头；多路径中个别路径零候选 → `summary.empty_paths` 点名，`ok` 不翻。
+- 输出：`summary: {functions, max_seen, violations, warnings, unparseable, scanned_files, empty_paths}`；`failures` = violations（含 file/name/line/complexity/threshold）+ unparseable（+ 整体零候选的 `no_candidate_files` 条目）；`warnings` 同构独立数组。输出顺序保持全部 `.gd` 在前、全部 `.py` 在后。`scanned_files` 为实际进入扫描面的候选文件数（区分空扫描与已扫描且干净）。
 
 ## 2. `gqt measure arch <paths...>`
 
 - 输入：一个或多个 `.gd` 文件/目录（gdtoolkit AST 静态检查；扫描面与剪枝同 complexity，见上条）。
 - 规则 id 开放枚举（只加不减），v1：`core/extends-whitelist`（extends 白名单：RefCounted/Resource 等纯数据基类）、`no-engine-api`（禁引用 Node/SceneTree/Engine/Input/get_tree/get_node 等引擎全局/场景树入口，含类型注解形态）、`no-bare-global-random`（禁裸全局随机 randi/randf/randfn/range 版本/randomize；文件内显式 `RandomNumberGenerator` 在场时成员调用形式放行）。
 - **extends 覆盖面**：`core/extends-whitelist` 同时覆盖顶层两行写法、同行 `class_name X extends Y` 与内部类 `extends Y`。同一个 extends 的基类 token 由 extends 规则独占，`no-engine-api` 不对同一基类重复计数。
-- 输出：`summary: {files, violations, unparseable, by_rule}`；`failures` = violations（file/line/rule/message）+ unparseable（不可解析 = fail signal）。gdtoolkit 解析失败归 `convert_error:` 前缀（含 GDScript 路径/行号/阶段与可行动原因）；真实读取失败为 `unreadable:`。`ok` = 无违规且无 unparseable。
+- 输出：`summary: {files, violations, unparseable, scanned_files, empty_paths, by_rule}`；`failures` = violations（file/line/rule/message）+ unparseable（不可解析 = fail signal）+ 整体零候选的 `no_candidate_files` 条目（`reason` 以 `no_candidate_files` 开头）。`files` 仍为违规文件数；`scanned_files` 为实际进入扫描面的候选 `.gd` 文件数，区分空扫描、已扫描且干净、存在违规/不可解析三种状态；多路径中个别路径零候选由 `empty_paths` 点名且 `ok` 不翻。gdtoolkit 解析失败归 `convert_error:` 前缀（含 GDScript 路径/行号/阶段与可行动原因）；真实读取失败为 `unreadable:`。`ok` = 无违规、无 unparseable 且整体存在候选文件。
 - exit 0/1，统一 JSON 契约。
 
 ## 3. `gqt measure parity <paths...> --project-root <root> [--report parity.json] [--registry-out reg.json]`

@@ -198,10 +198,15 @@ def _file_tokens(tree) -> list:  # noqa: ANN001
     return [t for t in tree.scan_values(lambda v: hasattr(v, "line"))]
 
 
-def collect_paths(paths: list[str | Path]) -> tuple[list[ArchViolation], list[dict]]:
-    """收集目录/文件集。返回 (violations, unparseable)。"""
+def collect_paths_with_stats(
+        paths: list[str | Path]) -> tuple[list[ArchViolation], list[dict],
+                                          int, list[str]]:
+    """收集目录/文件集 + 扫描规模审计（SEE-1769 §SPEC-004）。
+    返回 (violations, unparseable, scanned_files, empty_paths)。"""
     violations: list[ArchViolation] = []
     unparseable: list[dict] = []
+    scanned_files = 0
+    empty_paths: list[str] = []
     for root in paths:
         p = Path(root)
         # SEE-1667 A-BUG-09：扫描面与 complexity/parity 同源（scanwalk
@@ -213,11 +218,23 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[ArchViolation], list[di
             for d, reason in unreadable:
                 unparseable.append({"file": str(d),
                                     "reason": reason})
+            if not files:
+                empty_paths.append(str(root))
+            scanned_files += len(files)
         else:
             files = [p]
+            if p.exists() or p.is_symlink():
+                scanned_files += 1
         for f in files:
             v, error = collect_file(f)
             if error is not None:
                 unparseable.append({"file": str(f), "reason": error})
             violations.extend(v)
+    return violations, unparseable, scanned_files, empty_paths
+
+
+def collect_paths(paths: list[str | Path]
+                  ) -> tuple[list[ArchViolation], list[dict]]:
+    """收集目录/文件集。返回 (violations, unparseable)。"""
+    violations, unparseable, _scanned, _empty = collect_paths_with_stats(paths)
     return violations, unparseable

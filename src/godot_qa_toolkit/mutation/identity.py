@@ -32,8 +32,8 @@ import sys
 from pathlib import Path
 
 from ..gutexec.engine import run_godot
+from . import gdscan
 from .ops import OPS_VERSION
-from .testscan import _RES_REF_PATTERN
 
 INJECT_SCHEME = "disk-farm/1"
 
@@ -189,7 +189,7 @@ def _scene_reference_set(root: Path, target_res: str) -> "list[str]":
     refs: list[str] = []
     if not root.is_dir():
         return refs
-    skip_parts = {".qa-cache", ".godot", ".git"}
+    skip_parts = gdscan.EXCLUDED_SCAN_DIRS
     scenes: list[Path] = []
     for suffix in (".tscn", ".tres"):
         scenes.extend(p for p in root.rglob(f"*{suffix}")
@@ -695,7 +695,7 @@ def deps_closure_sha1(project_root: str, script_res: str,
                 text = fs.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 return False
-            for ref in _RES_REF_PATTERN.findall(text):
+            for ref in gdscan.RES_CALL_RE.findall(text):
                 if not walk(ref, level + 1):
                     return False
         return True
@@ -712,7 +712,7 @@ def deps_closure_sha1(project_root: str, script_res: str,
         segs = _parse_gd_top_segments(text)
         text, _other = _killer_closure_text(segs, normalize_test_name(
             test_name))
-    for ref in _RES_REF_PATTERN.findall(text):
+    for ref in gdscan.RES_CALL_RE.findall(text):
         if not walk(ref, depth + 1):
             return None
     return _sha1_text("\n".join(sorted(lines)))
@@ -825,7 +825,7 @@ def suspected_orphan(project_root: str, target_res: str) -> bool:
 
 
 def _project_text_files(root: Path, suffixes: tuple[str, ...]) -> list[Path]:
-    skip_parts = {".qa-cache", ".godot", ".git"}
+    skip_parts = gdscan.EXCLUDED_SCAN_DIRS
     out: list[Path] = []
     for suffix in suffixes:
         out.extend(p for p in root.rglob(f"*{suffix}")
@@ -891,7 +891,7 @@ def _referenced_by_tests(root: Path, target_res: str) -> bool:
 
 def _text_references_target(text: str, target_res: str, stem_word) -> bool:
     return (any(_res_hits(r, target_res)
-                for r in _RES_REF_PATTERN.findall(text))
+                for r in gdscan.RES_CALL_RE.findall(text))
             or bool(stem_word.search(text.casefold())))
 
 

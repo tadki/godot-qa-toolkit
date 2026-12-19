@@ -25,27 +25,13 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-# preload("res://x") / load("res://x") 字面量（与 testscan 同源形态）
-_RES_REF_PATTERN = re.compile(r'\b(?:preload|load)\s*\(\s*"([^"]+)"\s*\)')
-# 标识符 token（裸名引用判定的唯一依据；注释/字符串先剥除）
-_IDENT_PATTERN = re.compile(r"[A-Za-z_]\w*")
-# 注释 / 字符串剥除（保留换行，token 语义不变）。GDScript 无字符字面量，
-# 单引号只在字符串起始位置有意义；三引号须先于单/双引号匹配。
-_CODE_NOISE = re.compile(
-    r'#.*?$'
-    r'|"""(?:\\.|[^\\])*?"""'
-    r"|'''(?:\\.|[^\\])*?'''"
-    r'|"(?:\\.|[^"\\\n])*"'
-    r"|'(?:\\.|[^'\\\n])*'",
-    re.MULTILINE)
-# 顶层 class_name 声明（compile-time 全局类；内嵌 class X 不匹配）
-_CLASS_NAME_DECL = re.compile(r"^class_name\s+([A-Za-z_]\w*)", re.MULTILINE)
+from . import gdscan
+
 # .tscn/.tres ext_resource 的 path 属性
 _EXT_RESOURCE_PATH = re.compile(r'path\s*=\s*"(res://[^"]+)"')
 # 场景缓存持有形态的文件后缀（R-DW4：闭包成员持有者 → 冷）
 _SCENE_EXT = (".tscn", ".tres")
 GUT_DOMAIN_PREFIX = "res://addons/gut/"
-_EXCLUDED_DIRS = {".git", ".qa-cache", ".godot"}
 
 REASON_TARGET_IN_AUTOLOAD = "target_in_autoload_table"
 REASON_CLOSURE_MEMBER_IN_AUTOLOAD = "closure_member_in_autoload_table"
@@ -73,14 +59,9 @@ class RouteDecision:
 
 
 def _iter_project_sources(project_root: str) -> list[Path]:
-    """枚举参与引用图的源文件（.gd + .tscn/.tres），排除非项目目录。"""
-    root = Path(project_root)
-    out: list[Path] = []
-    for pattern in ("*.gd", "*.tscn", "*.tres"):
-        for p in root.rglob(f"**/{pattern}"):
-            if not (_EXCLUDED_DIRS & set(p.parts)):
-                out.append(p)
-    return sorted(set(out))
+    """枚举参与引用图的源文件（.gd + .tscn/.tres），排除非项目目录
+    （枚举/排除原语单源 gdscan）。"""
+    return gdscan.iter_source_paths(project_root)
 
 
 def _file_res_path(project_root: str, fs_path: Path) -> str:
@@ -90,14 +71,15 @@ def _file_res_path(project_root: str, fs_path: Path) -> str:
 
 
 def parse_autoload_table(project_root: str) -> dict[str, str]:
-    """{res:// 脚本路径 → autoload 单例名}（project.godot [autoload] 段）。"""
-    from .beacon import autoload_map
-    return autoload_map(project_root)
+    """{res:// 脚本路径 → autoload 单例名}（project.godot [autoload] 段；
+    解析原语单源 gdscan）。"""
+    return gdscan.autoload_res_map(project_root)
 
 
 def _strip_noise(text: str) -> str:
-    """剥除注释与字符串（保留其余文本；token 语义不变）。"""
-    return _CODE_NOISE.sub(" ", text)
+    """剥除注释与字符串（保留其余文本；token 语义不变；剥除原语单源
+    gdscan 的正则形）。"""
+    return gdscan.CODE_NOISE_RE.sub(" ", text)
 
 
 def _code_tokens(stripped: str) -> set[str]:
@@ -108,7 +90,7 @@ def _code_tokens(stripped: str) -> set[str]:
     且把注释/字符串里的名字也当成 compile-time 边，闭包过度扩张。token
     单遍提取后做集合交集：同语义、更准确、亚秒级。
     """
-    return set(_IDENT_PATTERN.findall(stripped))
+    return set(gdscan.IDENT_RE.findall(stripped))
 
 
 def build_reference_graph(
@@ -136,7 +118,7 @@ def build_reference_graph(
         if p.suffix == ".gd":
             stripped = _strip_noise(text)
             tokens[p] = _code_tokens(stripped)
-            m = _CLASS_NAME_DECL.search(stripped)
+            m = gdscan.CLASS_NAME_DECL_RE.search(stripped)
             if m is not None:
                 class_decls.setdefault(m.group(1),
                                        _file_res_path(project_root, p))
@@ -145,7 +127,7 @@ def build_reference_graph(
         holder_res = _file_res_path(project_root, p)
         refs: set[str] = set()
         if p.suffix == ".gd":
-            refs.update(_RES_REF_PATTERN.findall(text))
+            refs.update(gdscan.RES_CALL_RE.findall(text))
             toks = tokens.get(p, set())
             # autoload 裸名使用：compile-time 绑定（B2 探针实证不可重定向）
             for name, res in name_to_res.items():

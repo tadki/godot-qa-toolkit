@@ -19,6 +19,8 @@ import hashlib
 import re
 from pathlib import Path
 
+from . import gdscan
+
 _TYPED_DECL_RE = re.compile(
     r"^\s*(?:@[A-Za-z_][\w.]*\s+)*(?:var|const)\s+([A-Za-z_]\w*)\s*:\s*"
     r"([A-Za-z_][\w.]*(?:\[[^\]]+\])?)")
@@ -36,7 +38,6 @@ _PARAM_TYPED_RE = re.compile(
     r"([A-Za-z_]\w*)\s*:\s*([A-Za-z_][\w.]*(?:\[[^\]]+\])?)")
 _FUNC_SIG_RE = re.compile(r"^\s*(?:static\s+)?func\s+\w+\s*\(([^)]*)\)")
 _FOR_RE = re.compile(r"^\s*for\s+([A-Za-z_]\w*)\s+in\s+(.+):\s*(#.*)?$")
-_CLASS_NAME_RE = re.compile(r"^\s*class_name\s+([A-Za-z_]\w*)", re.M)
 # const 空串：`const K := ""` / `const K = ''` / `const K: String = ""`
 _CONST_EMPTY_DECL_RE = re.compile(
     r"^\s*const\s+([A-Za-z_]\w*)\s*(?::\s*[A-Za-z_][\w.\[\]]*)?\s*"
@@ -301,15 +302,14 @@ def class_script_map(project_root: "str | None") -> "dict[str, str]":
         return cached
     out: "dict[str, str]" = {}
     root = Path(key)
-    skip = {".godot", ".git", ".qa-cache"}
-    for p in root.rglob("*.gd"):
-        if skip & set(p.parts):
+    for p, _rel in gdscan.iter_project_sources(root):
+        if p.suffix.casefold() != ".gd":
             continue
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        m = _CLASS_NAME_RE.search(text)
+        m = gdscan.CLASS_NAME_DECL_RE.search(text)
         if m:
             out.setdefault(m.group(1), str(p))
     _class_script_maps[key] = out

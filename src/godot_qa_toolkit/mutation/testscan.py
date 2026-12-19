@@ -17,9 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-# res:// 引用字面量：preload("x") / load("x") 两函数形态（与 class_name
-# 标识符引用合计 SPEC-001 三形态）
-_RES_REF_PATTERN = re.compile(r'\b(?:preload|load)\s*\(\s*"([^"]+)"\s*\)')
+from . import gdscan
 
 # 判定“测试目录”的候选 glob 起点——扫描只在这棵树内做，误扫到 src/ 会命中自身
 
@@ -40,7 +38,7 @@ def scan_test_ref_counts(target_res_path: str, tests_dir: Path) -> dict[str, int
         text = gd.read_text(encoding="utf-8", errors="replace")
         text_cf = text.casefold()
         score = sum(
-            1 for r in _RES_REF_PATTERN.findall(text)
+            1 for r in gdscan.RES_CALL_RE.findall(text)
             if _ref_hits_target(r, target_res_path)
         ) + len(stem_word.findall(text_cf))
         if score:

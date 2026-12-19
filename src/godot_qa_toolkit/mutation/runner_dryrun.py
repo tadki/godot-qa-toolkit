@@ -169,11 +169,15 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
                                    file_label=str(path),
                                    scopes=scope_hashes)
     except _equiv.EquivalenceLedgerError as e:
+        # SEE-1769 §SPEC-013：返回 (error_result, {}) 两值形状——调用方
+        # `runner._run_mutation_core` 按 `setup_error, c = _core_setup(...)`
+        # 两值解包；此前的尾逗号让 `{}` 不可达、返回 1 元组，
+        # dry-run/实跑两径都会在解包处抛 ValueError 而不是具名信封。
         return _run_error_result(
             str(path),
             f"equivalence ledger invalid — zero sites executed: {e}",
-            f"equivalence ledger schema error: {e}"),
-        {}
+            f"equivalence ledger schema error: {e}",
+        ), {}
     ctx = {
         "path": path, "tests_glob": tests_glob, "selection_meta": selection_meta,
         "original_src": original_src, "kind": kind, "identity": identity,

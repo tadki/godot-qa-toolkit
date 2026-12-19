@@ -113,6 +113,9 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   `validation` / `generated_dirs`), `prewarm` (`decision` / `reason` /
   `import_calls` / `probe_s` / `import_wall_s`), `stage_reconciliation`
   (`wall_s` / `attributed_s` / `unexplained_s` / `over_attributed_s`).
+  Dry-run with a usable map additionally carries `stage_timings.selection`
+  (counted in `stage_reconciliation`; `baseline` / `per_mutant` remain `0.0`)
+  and `selection_scale` (`map_path`, `map_bytes`, `selected_test_scripts`).
 - ETA keys (observation only; never changes execution, verdicts, `ok` or
   `plan_id`; field definitions: [mutation-disclosures.md](../contracts/mutation-disclosures.md) "耗时估算（ETA）"):
   - `summary.plan.eta` on every dry-run (`plan_only` included): the static

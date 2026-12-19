@@ -77,8 +77,10 @@ def _arm_plans(root: Path, recipe: dict, gherkin: dict | None,
     消费侧排除过滤（SEE-1667 B-BUG-003：与懒基线面共用
     gut_dirs_after_exclusions 唯一出处）。全排除的具名失败已前置到
     execute_arms 顶部（复核返工目标7：任何臂启动 GUT 之前，并行形态
-    同样成立）。"""
-    from .orchestrator import gut_dirs_after_exclusions
+    同样成立）。SEE-1769：子目录排除的面目录改走 -gtest 精确脚本面。"""
+    from .exclusion_face import (gut_dirs_after_exclusions,
+                                 scripts_for_dir,
+                                 subdir_exclusions_for)
 
     if gherkin is not None:
         return [
@@ -87,10 +89,26 @@ def _arm_plans(root: Path, recipe: dict, gherkin: dict | None,
              "keys": g["keys"], "suite_dir": Path(g["suite_dir"])}
             for g in gherkin["groups"]]
     dirs = gut_dirs_after_exclusions(recipe)
-    groups = _shard_groups(root, dirs, shard_width)
-    return [{"args": ([("-gdir=" + ",".join(g))] if g else []),
-             "keys": None, "suite_dir": None,
-             "collected": _count_test_scripts(root, g)} for g in groups]
+    plans: list[dict] = []
+    plain: list[str] = []
+    for d in dirs:
+        if subdir_exclusions_for(root, recipe, d):
+            scripts = scripts_for_dir(root, recipe, d)
+            if scripts:
+                plans.append({
+                    "args": ["-gdir=",
+                             "-gtest=" + ",".join(scripts)],
+                    "keys": None, "suite_dir": None,
+                    "collected": len(scripts)})
+            continue
+        plain.append(d)
+    if plain or not dirs:
+        groups = _shard_groups(root, plain, shard_width)
+        plans[:0] = [{"args": ([("-gdir=" + ",".join(g))] if g else []),
+                      "keys": None, "suite_dir": None,
+                      "collected": _count_test_scripts(root, g)}
+                     for g in groups]
+    return plans
 
 def _arm_stage_created(root: Path, started: dict, name: str,
                        attribution_causal: bool, shadow_instrument: bool,

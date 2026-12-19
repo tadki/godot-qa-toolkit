@@ -39,6 +39,7 @@ def _virgin_project(tmp_path) -> object:
     排除出生产宇宙（GQT 自身插件面不算生产）。"""
     root = tmp_path / "proj"
     (root / "src").mkdir(parents=True)
+    (root / "tests" / "unit").mkdir(parents=True)
     (root / "src" / "game.gd").write_text("extends RefCounted\n",
                                           encoding="utf-8")
     addon = root / "addons" / "gqt_gherkin"

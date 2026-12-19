@@ -14,6 +14,7 @@ def _fixture(tmp_path, monkeypatch, eligible=0, negative=1):
     proj = tmp_path / "game"
     proj.mkdir()
     (proj / "project.godot").write_text("x", encoding="utf-8")
+    (proj / "tests" / "unit").mkdir(parents=True, exist_ok=True)
     (proj / "a.gd").write_text("extends RefCounted\nfunc f() -> int:\n"
                                "\treturn 1\n", encoding="utf-8")
     import godot_qa_toolkit.risk.shadow as shadow

@@ -333,18 +333,17 @@ def _diagnose_feature_entry(root: Path, key_spec: str,
     return entry
 
 
-def run_measurement_diagnose(project_root: str | Path,
-                           target_files: list[str], recipe: dict,
-                           feature_keys: list[str], *,
-                           timeout_s: int = 480,
-                           progress_out: str | None = None) -> dict:
-    """§SPEC-048 diagnostic-only gherkin 计时模式。
+def _run_measurement_diagnose_locked(
+        root: Path, target_files: list[str], recipe: dict,
+        feature_keys: list[str], timeout_s: int,
+        progress_out: str | None) -> dict:
+    """Locked diagnose body: startup recovery, instrumentation and restore
+    all run under probe_rw_lock (acquired by run_measurement_diagnose)."""
+    # 先于读目标源恢复被杀 run 的遗留插桩——否则 prepare 会把残留源码
+    # 当成原文读入，随后又原样写回（§SPEC-001 恢复归属）。
+    from .backup import _recover_stale_backups
 
-    在相同 flags 插桩（默认全 149 文件）下逐 feature 执行：同一编译套件
-    先跑未插桩基线腿、再跑 flags 插桩腿，记录绝对墙钟、GUT 测试汇总、
-    wait 步骤数与墙钟超限归因。不改 KOL、不排除 feature、不放宽门。
-    每 feature 完成即写 progress_out（长跑分段留证）。"""
-    root = Path(project_root).resolve()
+    _recover_stale_backups(root)
     feature_by_key, sources = _diagnose_prepare(recipe, feature_keys,
                                                 target_files)
     report = {
@@ -364,3 +363,27 @@ def run_measurement_diagnose(project_root: str | Path,
         report["features"].append(entry)
         _dump_progress(report, progress_out)
     return report
+
+
+def run_measurement_diagnose(project_root: str | Path,
+                           target_files: list[str], recipe: dict,
+                           feature_keys: list[str], *,
+                           timeout_s: int = 480,
+                           progress_out: str | None = None) -> dict:
+    """§SPEC-048 diagnostic-only gherkin 计时模式。
+
+    在相同 flags 插桩（默认全 149 文件）下逐 feature 执行：同一编译套件
+    先跑未插桩基线腿、再跑 flags 插桩腿，记录绝对墙钟、GUT 测试汇总、
+    wait 步骤数与墙钟超限归因。不改 KOL、不排除 feature、不放宽门。
+    每 feature 完成即写 progress_out（长跑分段留证）。
+
+    SEE-1769 §SPEC-001：整段（含启动残留恢复与插桩/恢复）持
+    `probe-rw.lock`——与 `measure run` / 增量续新 / 建图共用同一把互斥锁，
+    占锁期间零改写、零备份，后到 diagnose 不把他人在途备份当残留恢复。"""
+    from .backup import probe_rw_lock
+
+    root = Path(project_root).resolve()
+    with probe_rw_lock(root):
+        return _run_measurement_diagnose_locked(
+            root, target_files, recipe, feature_keys, timeout_s,
+            progress_out)

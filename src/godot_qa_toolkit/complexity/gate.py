@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .collector import collect_paths
+from .collector import collect_paths_with_stats
 
 DEFAULT_WARN_COMPLEXITY = 10  # radon rank B boundary
 DEFAULT_MAX_COMPLEXITY = 15   # radon rank C boundary — hard fail
@@ -30,7 +30,8 @@ class GateConfig:
 
 def run_gate(paths: list[str], config: GateConfig | None = None) -> dict:
     cfg = config or GateConfig()
-    functions, unparseable = collect_paths(paths)
+    functions, unparseable, scanned_files, empty_paths = (
+        collect_paths_with_stats(paths))
 
     violations = [
         {
@@ -55,9 +56,14 @@ def run_gate(paths: list[str], config: GateConfig | None = None) -> dict:
         if cfg.warn_complexity < f.complexity <= cfg.max_complexity
     ]
 
+    failures = violations + unparseable
+    if scanned_files == 0 and not unparseable:
+        failures.append({
+            "reason": (f"no_candidate_files: no .gd/.py candidate files "
+                       f"under paths: {[str(p) for p in paths]}")})
     return {
         "tool": "measure.complexity",
-        "ok": not violations and not unparseable,
+        "ok": not failures,
         "config": {"warn_complexity": cfg.warn_complexity, "max_complexity": cfg.max_complexity},
         "summary": {
             "functions": len(functions),
@@ -65,7 +71,9 @@ def run_gate(paths: list[str], config: GateConfig | None = None) -> dict:
             "violations": len(violations),
             "warnings": len(warnings),
             "unparseable": len(unparseable),
+            "scanned_files": scanned_files,
+            "empty_paths": list(empty_paths),
         },
-        "failures": violations + unparseable,
+        "failures": failures,
         "warnings": warnings,
     }

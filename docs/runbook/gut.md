@@ -94,6 +94,14 @@ detail omits the key.
 
 ## Failure semantics
 
+- **Cold-channel launch failures are `launch_error`**: a cold shard whose
+  engine exits non-zero without any GUT run evidence (`* test_…` or a
+  `[Passed|Failed|Pending|Risky]` token) is reported as
+  `status="launch_error"` / `reason="launch_error"` — binary cannot start,
+  immediate non-zero exit, wrapper failure and load failure all take this
+  state; a real test failure that produced run evidence stays
+  `status="failed"` / `reason="tests_failed"`. In a multi-shard summary the
+  same token appears in `shards[].status` and `failures[].reason`.
 - **Load failures are consistent across both channels** (a test script with a
   syntax error, for example): the script that cannot be loaded is dropped from
   the execution list and named via `gut_diagnostics` (the `SCRIPT ERROR: Parse

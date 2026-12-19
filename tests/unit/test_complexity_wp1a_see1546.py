@@ -507,7 +507,9 @@ def test_second_layer_failure_isolated_as_unparseable(tmp_path: Path):
     funcs, error = collect_file(p)
     assert funcs == []
     assert error is not None
-    assert "radon visit failed" in error
+    # SEE-1769 §SPEC-009: product validation failures are named convert_error
+    assert error.startswith("convert_error:"), error
+    assert "Python keyword" in error, error
 
 
 def test_collect_paths_reports_unparseable_without_crash(tmp_path: Path):

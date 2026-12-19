@@ -28,7 +28,7 @@ STAGE_KEYS = ("test_scan", "prewarm", "baseline", "per_mutant",
               "worker_boot", "slot_sync", "prefilter", "farm_provision",
               "planning", "route_scan", "instrument_prepare",
               "baseline_preflight", "gut_full_arm", "gherkin_arm",
-              "total")
+              "selection", "total")
 
 # 分片执行阶段——分片 summary 携带、运行级并入的唯一键集（编排阶段父层
 # 已自测：单元同名值语义不同，如单元 baseline=快照耗时 vs 父层=预跑墙钟，
@@ -40,7 +40,16 @@ EXEC_STAGE_KEYS = ("per_mutant", "worker_boot", "slot_sync",
 # baseline + per_mutant 的窗口，不参与求和；total 是墙钟基准本身。
 RECONCILE_STAGE_KEYS = ("test_scan", "prewarm", "baseline", "per_mutant",
                         "worker_boot", "prefilter", "farm_provision",
-                        "planning", "route_scan")
+                        "planning", "route_scan", "selection")
+
+# ETA 一次性固定项扣除键集（SEE-1769 §SPEC-014 单源）：runner 的
+# eta_actual 腿样本与 executor 的 impl_overhead 样本共用——键名必须是
+# STAGE_KEYS 里真实写出的阶段（`instrument_prepare`，见
+# measurement/orchestrator.py 的 clock.stage 写入点）；错误的
+# `import_prepare` 键会让该段耗时永远不被扣除，抬高校准样本。
+ETA_FIXED_STAGE_KEYS = ("baseline", "farm_provision", "prewarm",
+                        "instrument_prepare", "gherkin_arm",
+                        "gut_full_arm", "selection")
 
 
 class StageClock:

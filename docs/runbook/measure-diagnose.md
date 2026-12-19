@@ -74,7 +74,12 @@ document instead of mixing rounds.
 
 The instrumented leg of `measure diagnose` rewrites production files in place
 and is covered by the same restore corridor as `measure run`:
-[measure-run-failures.md](measure-run-failures.md) "Boundaries".
+[measure-run-failures.md](measure-run-failures.md) "Boundaries". The whole
+diagnose run holds `<project_root>/.qa-cache/probe-rw.lock` — the same flock
+used by `measure run`, incremental renewal and map building — so it waits
+before any instrumentation write or backup record and never recovers another
+holder's in-flight backup; a dead holder's leftover instrumentation is
+recovered only after the lock is acquired.
 
 ## Command reference
 

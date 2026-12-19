@@ -169,11 +169,15 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
                                    file_label=str(path),
                                    scopes=scope_hashes)
     except _equiv.EquivalenceLedgerError as e:
+        # SEE-1769 §SPEC-013：返回 (error_result, {}) 两值形状——调用方
+        # `runner._run_mutation_core` 按 `setup_error, c = _core_setup(...)`
+        # 两值解包；此前的尾逗号让 `{}` 不可达、返回 1 元组，
+        # dry-run/实跑两径都会在解包处抛 ValueError 而不是具名信封。
         return _run_error_result(
             str(path),
             f"equivalence ledger invalid — zero sites executed: {e}",
-            f"equivalence ledger schema error: {e}"),
-        {}
+            f"equivalence ledger schema error: {e}",
+        ), {}
     ctx = {
         "path": path, "tests_glob": tests_glob, "selection_meta": selection_meta,
         "original_src": original_src, "kind": kind, "identity": identity,
@@ -193,16 +197,17 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     # site_faces / site_selections / mapped_lines（planner.site_granularity
     # 唯一出处；串行/卡尺/dry-run/父层不再各算各的）。
     from .planner import site_granularity
-    try:
-        (ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"],
-         ctx["instrumentable_lines"]) = site_granularity(
-            project_root, path, original_src, mutants, selection_meta,
-            select_mode)
-    except Exception as e:  # noqa: BLE001 — 解析不可得 = 回退标量（保守）
-        print(f"site granularity unavailable ({type(e).__name__}: {e}) — "
-              "falling back to file-level face", file=sys.stderr)
-        ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"], \
-            ctx["instrumentable_lines"] = None, None, None, None
+    with clock.stage("selection"):
+        try:
+            (ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"],
+             ctx["instrumentable_lines"]) = site_granularity(
+                project_root, path, original_src, mutants, selection_meta,
+                select_mode)
+        except Exception as e:  # noqa: BLE001 — 解析不可得 = 回退标量（保守）
+            print(f"site granularity unavailable ({type(e).__name__}: {e}) — "
+                  "falling back to file-level face", file=sys.stderr)
+            ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"], \
+                ctx["instrumentable_lines"] = None, None, None, None
     return None, ctx
 
 
@@ -329,6 +334,25 @@ def _dry_run_selected_sites(path, mutants, select_ids, select_lines,
     return None, selected, len(selected)
 
 
+def _selection_scale(selection_meta: dict | None) -> dict:
+    """Map selection scale disclosure for dry-run (SEE-1769 §SPEC-010):
+    map bytes (one cheap stat) + how many test scripts the selection hit."""
+    mapping = ((selection_meta or {}).get("mapping") or {})
+    map_path = mapping.get("path")
+    map_bytes = None
+    if map_path:
+        try:
+            map_bytes = int(Path(str(map_path)).stat().st_size)
+        except OSError:
+            map_bytes = None
+    tests = list((selection_meta or {}).get("tests") or [])
+    return {
+        "map_path": str(map_path) if map_path else None,
+        "map_bytes": map_bytes,
+        "selected_test_scripts": len(tests),
+    }
+
+
 def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
                   tests_glob, binary_kind, resume2_store, mutate_all,
                   header_hash, scope_hashes, attention, identity,
@@ -439,6 +463,7 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
         farm_warm=_farm_warm)
     estimate["summary"]["plan"]["eta"] = _eta
     print(_eta_stderr_line(_eta), file=sys.stderr)
+    estimate["summary"]["selection_scale"] = _selection_scale(selection_meta)
     estimate["summary"]["stage_timings"] = clock.disclosure()
     estimate["summary"]["stage_timings"]["total"] = round(
         time.monotonic() - t0, 3)

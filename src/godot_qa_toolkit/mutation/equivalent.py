@@ -29,6 +29,7 @@ from pathlib import Path
 
 from .gdstatic import static_expr_type, static_type_of
 from .ops import _line_offsets, _token_pos, site_fields_equal
+from ..grammar_override import GrammarDriftError
 
 ENV_EQUIVALENCE = "GQT_MUTATION_EQUIVALENCE"
 PROJECT_LEDGER_NAME = ".gqt-equivalents.json"
@@ -340,6 +341,10 @@ def _static_empty(expr_text: str, src: str,
     from godot_qa_toolkit.mutation.gdstatic import is_static_empty_string
     try:
         return is_static_empty_string(src, expr_text, line)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：具名上抛（本面为 regex 判定，漂移实际不可达，
+        # 兜底语义保持防御性一致）
+        raise
     except Exception:
         return False
 

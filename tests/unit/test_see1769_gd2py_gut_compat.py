@@ -307,3 +307,215 @@ def test_minimal_ci_without_gdtoolkit(tmp_path: Path) -> None:
             argv == ["doctor"] and proc.returncode == 2
             and "mismatch" in combined), (argv, proc.returncode,
                                           combined[-800:])
+
+
+# ------------------------------------------------- ①e-2 漂移不得被吞（J-003）
+
+import contextlib
+
+import lark as _lark_base
+
+import godot_qa_toolkit.grammar_override as _compat
+
+
+@contextlib.contextmanager
+def _grammar_drift(monkeypatch):
+    """注入锚点漂移（改锚点 + 删半补丁字段），退出时还原可解析状态。"""
+    monkeypatch.setattr(_compat, "ANCHOR_RULE", "no such anchor ===")
+    _compat.reset_materialized_parsers()
+    try:
+        yield
+    finally:
+        _compat.reset_materialized_parsers()
+
+
+_DRIFT_ENV_SNIPPET = (
+    "import sys\n"
+    f"sys.path.insert(0, {str(SRC)!r})\n"
+    "import json\n"
+    "import godot_qa_toolkit.grammar_override as compat\n"
+    "compat.ANCHOR_RULE = 'no such anchor ==='\n"
+    "compat.reset_materialized_parsers()\n"
+    "from godot_qa_toolkit.cli import main\n"
+    "argv = ['measure', sys.argv[1], sys.argv[2]]\n"
+    "if len(sys.argv) > 3:\n"
+    "    argv += ['--project-root', sys.argv[3]]\n"
+    "sys.exit(main(argv))\n"
+)
+
+
+@pytest.mark.parametrize("command", ["complexity", "parity", "arch"])
+def test_drift_cli_named_envelope_all_commands(command: str, tmp_path: Path) -> None:
+    """J-003 漂移不得被吞：注入漂移后三条静态命令的 CLI 都是单 JSON
+    具名信封、exit 1、stderr 零 traceback。"""
+    env = dict(os.environ)
+    env["GQT_AUTO_IMPORT"] = "0"
+    extra = [str(FIXTURES)] if command == "parity" else []
+    proc = subprocess.run(
+        [sys.executable, "-c", _DRIFT_ENV_SNIPPET, command,
+         str(FIXTURES / "error_tracker_sample.gd"), *extra],
+        capture_output=True, text=True, env=env, timeout=180)
+    assert proc.returncode == 1, (command, proc.returncode,
+                                  proc.stdout[-600:], proc.stderr[-600:])
+    assert "Traceback" not in proc.stderr
+    assert "grammar drift" in proc.stdout, proc.stdout[-600:]
+    doc = json.loads(proc.stdout)
+    assert doc["ok"] is False
+    assert doc["summary"]["error"] == doc["failures"][0]["reason"]
+
+
+def test_drift_library_direct_named_across_entries(monkeypatch) -> None:
+    """J-003 漂移不得被吞：库直调逐入口抛具名 GrammarDriftError——
+    parity（radon 面与 worker 池）、registry、arch、instrument 生成期
+    预检、mutation planning 收集缝。"""
+    from godot_qa_toolkit.complexity.gd_ast_oracle import parity_report
+    from godot_qa_toolkit.complexity.parity import parity_paths
+    from godot_qa_toolkit.registry.functions import build_file_registry
+
+    fixture = FIXTURES / "error_tracker_sample.gd"
+    src = fixture.read_text(encoding="utf-8")
+
+    with _grammar_drift(monkeypatch):
+        with pytest.raises(_compat.GrammarDriftError, match="grammar drift"):
+            parity_report(src)  # complexity/parity.py radon 面
+        with pytest.raises(_compat.GrammarDriftError, match="grammar drift"):
+            parity_paths([fixture], project_root=str(FIXTURES))  # worker 池
+        with pytest.raises(_compat.GrammarDriftError, match="grammar drift"):
+            build_file_registry(src, file_label="drift.gd")  # registry 面
+        # 生成期 re-parse 预检（instrument.py `_parse_check`）
+        import importlib
+
+        gpm = importlib.import_module("gdtoolkit.parser.parser")
+        from godot_qa_toolkit.measurement.instrument import _parse_check
+
+        with pytest.raises(_compat.GrammarDriftError, match="grammar drift"):
+            _parse_check(gpm.parser, "extends Node\n", None)
+        # mutation planning 收集缝（`_plan_collect` → `_collect_mutations`）
+        from godot_qa_toolkit.mutation.planning import _plan_collect
+
+        with pytest.raises(_compat.GrammarDriftError, match="grammar drift"):
+            _plan_collect(str(fixture))
+
+
+# ------------------------------------------------- ①e-3 与上游一致（J-003）
+
+def _wrap_chain(fn):
+    """沿叠放顺序展开 `_get_parser` 的 wrap 链（`__wrapped__` 或闭包
+    `original` 槽），返回自外向内的函数列表——与 gdtoolkit_compat 的
+    C3-R16 预热 wrap 任意叠放顺序兼容。"""
+    import inspect
+
+    chain = []
+    cur = fn
+    while True:
+        chain.append(cur)
+        nxt = getattr(cur, "__wrapped__", None)
+        if nxt is None and cur.__closure__:
+            for cell in cur.__closure__:
+                try:
+                    v = cell.cell_contents
+                except ValueError:
+                    continue
+                if inspect.isfunction(v):
+                    nxt = v
+                    break
+        if nxt is None or nxt in chain:
+            return chain
+        cur = nxt
+
+
+def test_wrap_signature_matches_upstream() -> None:
+    """wrap 签名与上游 `Parser._get_parser` 逐参一致（上游改私有签名时
+    报警）；兼容任意叠放顺序（覆盖层在链上、底座为上游原方法）。"""
+    import inspect
+
+    import importlib
+
+    gpm = importlib.import_module("gdtoolkit.parser.parser")
+    chain = _wrap_chain(gpm.Parser._get_parser)
+    ours = [f for f in chain if getattr(f, "_gqt_grammar_override", False)]
+    assert ours, "grammar-override wrap must be installed on the chain"
+    upstream_sig = inspect.signature(chain[-1])
+    wrapped_sig = inspect.signature(ours[0])
+    assert list(upstream_sig.parameters) == list(wrapped_sig.parameters), (
+        upstream_sig, wrapped_sig)
+    for name, p in upstream_sig.parameters.items():
+        q = wrapped_sig.parameters[name]
+        assert p.kind == q.kind and p.default == q.default, (name, p, q)
+
+
+class _RecordingLark(_lark_base.Lark):
+    """记录 Lark 构造 kwargs 的替身（继承上游类，`Lark.open` 照常可用；
+    真实构建交回上游实现）。"""
+
+    calls: list = []
+
+    def __init__(self, *args, **kwargs):
+        type(self).calls.append((args, kwargs))
+        super().__init__(*args, **kwargs)
+
+
+def test_lark_build_options_match_upstream(monkeypatch, tmp_path: Path) -> None:
+    """覆盖层构建的 Lark 选项与上游原方法逐项相同（除语法来源与缓存）；
+    补丁语法恰为上游文本 + 单条规则替换。"""
+    import importlib
+
+    import lark as _lark
+
+    gpm = importlib.import_module("gdtoolkit.parser.parser")
+    singleton = gpm.parser
+    monkeypatch.setenv("HOME", str(tmp_path))  # 上游原方法会写 cache pickle
+    monkeypatch.setattr(_lark, "Lark", _RecordingLark)
+    monkeypatch.setattr(gpm, "Lark", _RecordingLark)  # 上游模块的直引引用
+    _RecordingLark.calls = []
+    _compat.reset_materialized_parsers()
+
+    original = _wrap_chain(gpm.Parser._get_parser)[-1]  # 上游底座
+    original(singleton, "parser")  # 上游原方法路径（含 cache=path）
+    _compat.reset_materialized_parsers()
+    _compat._build_patched_parser(False)  # 覆盖层路径（cache=False）
+
+    assert len(_RecordingLark.calls) == 2, _RecordingLark.calls
+    (up_args, up_kw), (our_args, our_kw) = _RecordingLark.calls
+    assert set(up_kw) == set(our_kw), (sorted(up_kw), sorted(our_kw))
+    for key in up_kw:
+        if key == "cache":
+            assert "cache" in str(up_kw[key])  # 上游写 pickle
+            assert our_kw[key] is False  # 覆盖层不落 pickle
+            continue
+        if key == "postlex":
+            assert type(up_kw[key]) is type(our_kw[key])
+            continue
+        assert up_kw[key] == our_kw[key], (key, up_kw[key], our_kw[key])
+    # 语法来源：上游 gdscript.lark 原文件 vs 补丁文件（恰一条规则替换；
+    # `Lark.open` 以文件句柄作首个位置参数传给构造器）
+    assert getattr(up_args[0], "name", "").endswith("gdscript.lark")
+    assert getattr(up_args[0], "name", "") != getattr(our_args[0], "name", "")
+    installed = _compat._installed_grammar_text()
+    our_text = Path(our_args[0].name).read_text(encoding="utf-8")
+    assert our_text == installed.replace(_compat.ANCHOR_RULE,
+                                         _compat.PATCHED_RULE)
+    _compat.reset_materialized_parsers()
+
+
+def test_comments_grammar_delegates_to_upstream(monkeypatch, tmp_path: Path) -> None:
+    """`comments.lark` 直通上游原方法：语法文本为上游 comments.lark 原文，
+    cache 走上游的路径 pickle 形态。"""
+    import importlib
+
+    import lark as _lark
+
+    gpm = importlib.import_module("gdtoolkit.parser.parser")
+    singleton = gpm.parser
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(_lark, "Lark", _RecordingLark)
+    monkeypatch.setattr(gpm, "Lark", _RecordingLark)  # 上游模块的直引引用
+    _compat.reset_materialized_parsers()
+    _RecordingLark.calls = []
+
+    singleton.parse_comments("# only a comment\n")
+    assert len(_RecordingLark.calls) == 1, _RecordingLark.calls
+    args, kwargs = _RecordingLark.calls[0]
+    upstream_dir = Path(gpm.__file__).parent
+    assert getattr(args[0], "name", "") == str(upstream_dir / "comments.lark")
+    assert "cache" in str(kwargs.get("cache"))  # 上游形态：路径 pickle

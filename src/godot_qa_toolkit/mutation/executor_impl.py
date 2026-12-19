@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..grammar_override import GrammarDriftError
 from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
@@ -283,6 +284,9 @@ def _gate_collect_total(files: list[str], budget: int) -> int:
     try:
         src = open(files[0], encoding="utf-8").read()
         return min(len(executor._collect_mutations(src, files[0])), budget)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：漂移不吞成收集失败 -1——具名上抛
+        raise
     except Exception:
         return -1
 

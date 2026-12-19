@@ -8,6 +8,7 @@ import json
 import shutil
 from pathlib import Path
 
+from ..grammar_override import GrammarDriftError
 from .backup import MeasurementError, batch_sink_name
 from .probe_templates import (
     _ATTR_CTX_RELPATH,
@@ -143,6 +144,9 @@ def _arm_inject_root(root: Path, instrumented_files: dict[str, str],
         from .probe_templates import _ATTR_CTX_GD
         try:
             _ctx_parser.parse(_ATTR_CTX_GD)
+        except GrammarDriftError:
+            # SEE-1769 ①e-2：漂移不转 MeasurementError——具名上抛
+            raise
         except Exception as e:  # noqa: BLE001
             raise MeasurementError(
                 f"causal context script failed to parse: "

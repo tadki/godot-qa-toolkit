@@ -6,6 +6,7 @@ import sys
 import time
 from pathlib import Path
 from ..source_io import anchor_to_project_root
+from ..grammar_override import GrammarDriftError
 from .ops import (  # noqa: F401
     Mutant,
     _apply_arm_swap,
@@ -154,6 +155,9 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
         identity = identity_pack(project_root, kind, exec_scheme=exec_scheme)
     try:
         raw_mutants = _collect_mutations(original_src, str(path))
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：漂移不落 setup_error——具名上抛（cli.main 转信封）
+        raise
     except Exception as e:
         return _setup_error_result(str(path), e), {}
     # P1 manifest 标定（定案 D1/D2/D3 + L6）：scope 提取 → no-mutate 过滤

@@ -42,12 +42,13 @@ _INSTALLED = False
 
 def reset_materialized_parsers() -> None:
     """删除单例上已实体化的解析器字段（半补丁窗口的显式入口）：下一次
-    解析经 wrap 重建；供测试的漂移/重建钉使用。"""
+    解析经 wrap 重建；供测试的漂移/重建/一致性钉使用。`_comment_parser`
+    走上游原方法，重建结果不变，一并重置以支持构建路径的替身观测。"""
     import importlib
 
     parser_module = importlib.import_module("gdtoolkit.parser.parser")
     singleton = parser_module.parser
-    for attr in ("_parser", "_parser_with_metadata"):
+    for attr in ("_parser", "_parser_with_metadata", "_comment_parser"):
         if attr in singleton.__dict__:
             del singleton.__dict__[attr]
 

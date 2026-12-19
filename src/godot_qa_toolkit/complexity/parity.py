@@ -20,6 +20,7 @@ from pathlib import Path
 from ..registry.functions import build_file_registry
 from .convert_errors import CONVERT_ERROR, classify_failure
 from .sanitizer import sanitize_python_ir_identifiers
+from ..grammar_override import GrammarDriftError
 
 PARITY_VERSION = "parity/1"
 LANES = (
@@ -149,6 +150,9 @@ def pair_file(gd_source: str, file_label: str,
 
     try:
         radon = _radon_records(gd_source)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：语法漂移不吞成单文件 convert_error——具名上抛
+        raise
     except Exception:  # noqa: BLE001 — conversion/product failures are data
         return _convert_error_report(gd_source, file_label)
     radon_by_name: dict[str, list[int]] = {}
@@ -333,6 +337,10 @@ def _parity_file_task(task: tuple[str, str]) -> tuple[str, dict, dict]:
     path, label = task
     try:
         return _parity_file_task_inner(path, label)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：漂移穿池上抛（cli.main 转单 JSON 信封），不在
+        # diagnostic-only 车道里静默成 read_error
+        raise
     except Exception as e:  # noqa: BLE001 — 单文件异常隔离进记账
         report = {
             "file": label,

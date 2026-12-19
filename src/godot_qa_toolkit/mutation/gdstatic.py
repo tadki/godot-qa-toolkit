@@ -81,18 +81,19 @@ def _scan_store(key: tuple, value: object) -> object:
     return value
 
 
-def decl_events(src: str, project_root: "str | None" = None,
-                depth: int = 0) -> "list[tuple[int, str, str, str | None]]":
-    """声明事件流：(行号, 名字, 类型, 所在函数名或 None=类级)。
-
-    供作用域感知解析（`type_at`）：函数局部声明只在同函数内可见，
-    类级声明（函数外的 var/const）全文件可见。结果按内容记忆化——
-    调用方不得改写返回列表。"""
+def _canonical_scan(
+        src: str, project_root: "str | None",
+        depth: int) -> "tuple[list[tuple[int, str, str, str | None]], dict[str, set[str]]]":
+    """声明事件公共底座（SEE-1754 §SPEC-011）：对同一 (src, root, depth)
+    只做一次逐行规范扫描，同时产出两个投影——事件流（作用域感知，供
+    `type_at`）与名字→类型集合（供 `static_type_of`）。同一缓存键下两个
+    消费顺序各自拿到自己的形态；调用方不得改写返回值。"""
     key = _scan_key(src, project_root, depth)
     cached = _scan_cached(key)
     if cached is not None:
         return cached  # type: ignore[return-value]
-    out: "list[tuple[int, str, str, str | None]]" = []
+    events: "list[tuple[int, str, str, str | None]]" = []
+    intros: "dict[str, set[str]]" = {}
     cur_func: "str | None" = None
     for line_no, line in enumerate(src.splitlines(), 1):
         sig = _FUNC_SIG_RE.match(line)
@@ -100,35 +101,50 @@ def decl_events(src: str, project_root: "str | None" = None,
             cur_func = sig.group(0).split("(")[0].split()[-1]
             # 函数签名里的类型化参数也是声明事件（作用域 = 本函数）
             for pm in _PARAM_TYPED_RE.finditer(sig.group(1)):
-                out.append((line_no, pm.group(1), pm.group(2), cur_func))
+                events.append((line_no, pm.group(1), pm.group(2), cur_func))
+                intros.setdefault(pm.group(1), set()).add(pm.group(2))
             residue = _PARAM_TYPED_RE.sub("", sig.group(1))
             for seg in residue.split(","):
                 name = seg.strip().split(":=")[0].split("=")[0].strip()
                 if re.fullmatch(r"[A-Za-z_]\w*", name):
-                    out.append((line_no, name, "", cur_func))
+                    events.append((line_no, name, "", cur_func))
+                    intros.setdefault(name, set()).add("")
             continue
         m = _TYPED_DECL_RE.match(line)
         if m:
-            out.append((line_no, m.group(1), m.group(2), cur_func))
+            events.append((line_no, m.group(1), m.group(2), cur_func))
+            intros.setdefault(m.group(1), set()).add(m.group(2))
             continue
         m = _UNTYPED_DECL_RE.match(line)
         if m:
-            out.append((line_no, m.group(1),
-                        _infer_init_type(m.group(2).strip(), src,
-                                         project_root, depth), cur_func))
+            t = _infer_init_type(m.group(2).strip(), src,
+                                 project_root, depth)
+            events.append((line_no, m.group(1), t, cur_func))
+            intros.setdefault(m.group(1), set()).add(t)
             continue
         m = _BARE_DECL_RE.match(line)
         if m:
-            out.append((line_no, m.group(1), "", cur_func))
+            events.append((line_no, m.group(1), "", cur_func))
+            intros.setdefault(m.group(1), set()).add("")
             continue
         m = _FOR_RE.match(line)
         if m:
-            out.append((line_no, m.group(1),
-                        _iterable_element_type(m.group(2).strip(), src,
-                                               project_root, depth),
-                        cur_func))
+            t = _iterable_element_type(m.group(2).strip(), src,
+                                       project_root, depth)
+            events.append((line_no, m.group(1), t, cur_func))
+            intros.setdefault(m.group(1), set()).add(t)
             continue
-    return _scan_store(key, out)
+    return _scan_store(key, (events, intros))
+
+
+def decl_events(src: str, project_root: "str | None" = None,
+                depth: int = 0) -> "list[tuple[int, str, str, str | None]]":
+    """声明事件流：(行号, 名字, 类型, 所在函数名或 None=类级)。
+
+    供作用域感知解析（`type_at`）：函数局部声明只在同函数内可见，
+    类级声明（函数外的 var/const）全文件可见。结果按内容记忆化——
+    调用方不得改写返回列表。"""
+    return _canonical_scan(src, project_root, depth)[0]
 
 
 def type_at(src: str, name: str, line: int,
@@ -174,44 +190,7 @@ def typed_introductions(src: str, project_root: "str | None" = None,
                         depth: int = 0) -> "dict[str, set[str]]":
     """名字 → 该文件内全部引入的类型集合（""= 无注解引入）。
     结果按内容记忆化——调用方不得改写返回字典。"""
-    key = _scan_key(src, project_root, depth)
-    cached = _scan_cached(key)
-    if cached is not None:
-        return cached  # type: ignore[return-value]
-    out: "dict[str, set[str]]" = {}
-    for line in src.splitlines():
-        m = _TYPED_DECL_RE.match(line)
-        if m:
-            out.setdefault(m.group(1), set()).add(m.group(2))
-            continue
-        m = _UNTYPED_DECL_RE.match(line)
-        if m:
-            out.setdefault(m.group(1), set()).add(
-                _infer_init_type(m.group(2).strip(), src, project_root,
-                                 depth))
-            continue
-        m = _BARE_DECL_RE.match(line)
-        if m:
-            out.setdefault(m.group(1), set()).add("")
-            continue
-        m = _FOR_RE.match(line)
-        if m:
-            out.setdefault(m.group(1), set()).add(
-                _iterable_element_type(m.group(2).strip(), src, project_root,
-                                       depth))
-            continue
-        sig = _FUNC_SIG_RE.match(line)
-        if sig:
-            for pm in _PARAM_TYPED_RE.finditer(sig.group(1)):
-                out.setdefault(pm.group(1), set()).add(pm.group(2))
-            # 无类型的参数不在 _PARAM_TYPED_RE 里——把参数名逐个找出来
-            # 标记未注解：剥掉已匹配的类型段后按逗号切。
-            residue = _PARAM_TYPED_RE.sub("", sig.group(1))
-            for seg in residue.split(","):
-                name = seg.strip().split(":=")[0].split("=")[0].strip()
-                if re.fullmatch(r"[A-Za-z_]\w*", name):
-                    out.setdefault(name, set()).add("")
-    return _scan_store(key, out)
+    return _canonical_scan(src, project_root, depth)[1]
 
 
 def _infer_init_type(init: str, src: str, project_root: "str | None",

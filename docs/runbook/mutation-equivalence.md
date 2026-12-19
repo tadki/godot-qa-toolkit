@@ -89,7 +89,9 @@ project-relative path, an absolute path, or the `res://` form all match).
   `scope_id`, `scope_hash`, `site_index`, `line`, `column`, `kind`, `operator`,
   `original`, `mutated`. The stub exists only for sites that actually executed,
   so a survivor always has one. Dry-run emits no stubs, and reused, equivalent,
-  uncovered and budget-truncated sites have none either.
+  `load_time`, uncovered and budget-truncated sites have none either. Other
+  keys next to the required fields (such as review notes) are allowed: they are
+  not validated, not matched and not reported.
 - `category` is one of `language_semantics`, `value_range`, `data_convention`,
   `static_undecidable`. `data_convention` requires non-empty `guard_tests`, each
   written as `script::test` (`res://tests/.../file.gd::test_name` or a

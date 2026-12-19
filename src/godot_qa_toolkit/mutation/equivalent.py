@@ -555,14 +555,11 @@ def _file_forms(project_root: str, file_label: str) -> "set[str]":
 
 def _guard_variants(guard: str) -> "list[str]":
     """守护身份的写法归一：`res://` 全路径与项目内相对路径都归一到两种
-    键形（登记人两种写法都必须能命中归属图身份，不因写法失配）。"""
-    key = str(guard).strip()
-    base = key[6:] if key.startswith("res://") else key
-    base = base[2:] if base.startswith("./") else base
-    out = [f"res://{base}"]
-    if base:
-        out.append(base)
-    return out
+    键形（登记人两种写法都必须能命中归属图身份，不因写法失配）。
+    SEE-1754 §SPEC-010：与 verdict_source 红集恢复共用 test_identity
+    归一底座（宽松侧只做键形，判定表守恒语义不在此）。"""
+    from .test_identity import identity_variants
+    return identity_variants(guard)
 
 
 @dataclass
@@ -849,18 +846,3 @@ def disclose_summary(result: "LedgerResult") -> dict:
     if result.ineffective:
         out["equivalent_ineffective"] = result.ineffective
     return out
-
-
-def stderr_disclose(project_root: str) -> None:
-    """项目账本在场时一次性披露（可见性，不改判定）。"""
-    path = Path(project_root) / PROJECT_LEDGER_NAME
-    if path.is_file():
-        count = 0
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            count = len(doc.get("entries") or [])
-        except (OSError, ValueError):
-            return
-        print(f"equivalence ledger: project entries file in play "
-              f"({path}) with {count} entr{'y' if count == 1 else 'ies'}",
-              file=sys.stderr)

@@ -33,7 +33,7 @@ gqt
 | `gqt mutation` | [mutation.md](contracts/mutation.md) | 入口、前置、旗标、plan-first、不耐受声明、集成判据 harness |
 | `gqt mutation` 的选面与判定基线 | [mutation-selection.md](contracts/mutation-selection.md) | 行级真值选面、卡尺寻址、prepare 续新、判定基线 |
 | `gqt mutation` 的执行机制 | [mutation-execution.md](contracts/mutation-execution.md) | W 通道、磁盘影子槽、缓存身份、warm 池、prefilter、差分与 resume v2 |
-| `gqt mutation` 的输出与披露 | [mutation-disclosures.md](contracts/mutation-disclosures.md) | 披露治理、测量仪表、进度面、中止契约、正常输出与 validity |
+| `gqt mutation` 的输出与披露 | [mutation-disclosures.md](contracts/mutation-disclosures.md) | 披露治理、测量仪表、进度面、中止契约、正常输出与 validity、耗时估算（ETA） |
 | `gqt mutation` 的等价账本 | [mutation-equivalence.md](contracts/mutation-equivalence.md) | 系统条目、项目账本 `.gqt-equivalents.json` 的字段与生效规则、守护判定、`site_decisions` 取值、寻址与具名失败 |
 | `gqt measure complexity` / `arch` / `parity` / `registry-diff` | [measure-static.md](contracts/measure-static.md) | 静态检查、CC parity、registry 快照与差分 |
 | `gqt measure coverage` | [measure-coverage.md](contracts/measure-coverage.md) | 行级映射投影、evidence bundle、遗留 sink 清理 |

@@ -50,6 +50,7 @@
 | `review_status` | 字符串 | `pending` / `accepted` / `rejected` |
 
 - **`match` 的键**：必填九键 `file`、`scope_id`、`scope_hash`、`line`、`column`、`kind`、`operator`、`original`、`mutated`（`equivalent._MATCH_FIELDS`）；可选键 `site_index`（整数，stable id 里 scope 内从 1 起的序号）。`match.file` 写项目内相对路径、绝对路径或 `res://` 形态都可以，比较时去首尾空白并 casefold。
+- **其它键**：上表必填字段与 `match` 的必填键之外，条目顶层的其它键（如登记备注）不做校验、不参与匹配、不进报告键；`match` 对象整体回显进报告。
 - **登记桩**：`summary.registration_stubs[]` 的每一项就是一条现成的 `match`（`file` 为项目内相对路径），见第 6 节。
 
 ## 4. 项目条目的评估与生效
@@ -90,7 +91,7 @@
 | `summary.registration_stubs` | 数组，每项 `{file, scope_id, scope_hash, site_index, line, column, kind, operator, original, mutated}`；只含进入执行面的位点 | 串行自规划路径恒在场（可为空数组）；并发父层与 worker 注入路径非空才落 |
 | `summary.site_decisions` | `{stable_id: 触发器}`，取值见第 7 节 | 串行自规划、`--lines` 寻址、dry-run 的位点预估恒在场；并发父层非空才落；`--mutation` 单 id 运行不落 |
 
-`entry` 与 `id` 同值，是项目条目的标签 `<label>`（见第 7 节）。dry-run 只落 `operator_type_filter` 与 `site_decisions`；`--lines` 与 `--mutation` 寻址路径不落 `registration_stubs`。等价位点、已沿用的位点、判为 uncovered 的位点与预算未触达的位点都没有登记桩。
+`entry` 与 `id` 同值，是项目条目的标签 `<label>`（见第 7 节）。dry-run 只落 `operator_type_filter` 与 `site_decisions`；`--lines` 与 `--mutation` 寻址路径不落 `registration_stubs`。等价位点、已沿用的位点、判为 uncovered 的位点、归 `load_time` 的位点与预算未触达的位点都没有登记桩。
 
 ## 7. `summary.site_decisions` 的取值
 
@@ -100,6 +101,7 @@
 |---|---|---|
 | 不执行 | `equivalent(<label>)` | 命中等价账本 |
 | 不执行 | `uncovered:no_mapped_tests` / `uncovered:not_covered` | 所在行没有映射测试 / 覆盖前置过滤判未覆盖 |
+| 不执行 | `load_time` | 位点的折叠行不可插桩（module-scope / 声明行）且没有映射测试；`summary.load_time` 具名列出，见 [mutation-selection.md](mutation-selection.md)「默认 `--select line`」条 |
 | 不执行 | `reused:killed` / `reused:suspect` / `reused:invalid_mutant` / `reused:nontermination_killed` | 上次结论沿用 |
 | 不执行 | `budget_untouched` | 预算截断，未触达 |
 | 执行 | `no_prior_manifest` | 该文件在当前键下首跑 |

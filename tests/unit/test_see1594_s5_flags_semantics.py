@@ -114,8 +114,8 @@ class TestA20FullFaceNoPrebuild:
         monkeypatch.setattr(cli, "_prepare_map_fresh", boom)
         monkeypatch.setattr(
             cli, "_dispatch_mutation",
-            lambda args, kind: {"tool": "mutation", "ok": True,
-                                "summary": {}, "failures": []})
+            lambda args, kind, **kwargs: {"tool": "mutation", "ok": True,
+                                          "summary": {}, "failures": []})
 
         args = cli.build_parser().parse_args([
             "mutation", str(proj / "src_game" / "cell.gd"),

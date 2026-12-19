@@ -70,7 +70,9 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
                     total_sites, identity, worker_channel, select_mode,
                     selection_meta, break_on_baseline_failure,
                     baseline_break_trigger, kill_bail, run_id, hang_run_id,
-                    n_retry: int, changed_events: "dict | None" = None
+                    n_retry: int, changed_events: "dict | None" = None,
+                    run_started_monotonic: "float | None" = None,
+                    command_started_monotonic: "float | None" = None,
                     ) -> list[dict]:
     """分片 payload（字段与既有 `merging._chunk_worker` 契约同形）。
 
@@ -78,6 +80,19 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
     payload 穿线（spawn/forkserver 子进程模块全局为空也能拿到）；仅
     transport，不进 manifest/resume（§SPEC-002/005）。"""
     snapshot = {k: list(v) for k, v in (changed_events or {}).items()}
+    # §SPEC-026 提交 M（修正页 B）：尾段先验由父层下发（同 executor 的
+    # _tail_ctx），本函数在父进程构建 payload，读校准史只发生一次。
+    tail_ctx: dict = {}
+    try:
+        from ..timing import project_relative as _pr
+        from .eta import tail_prior
+        tail_s, tail_lo, tail_hi, tail_source = tail_prior(
+            project_root, "res://" + _pr(project_root, str(path)),
+            "parallel")
+        tail_ctx = {"tail_s": tail_s, "tail_lo": tail_lo,
+                    "tail_hi": tail_hi, "tail_source": tail_source}
+    except (OSError, ValueError):
+        tail_ctx = {}
     payloads: list[dict] = []
     for i, ids in enumerate(slices):
         payloads.append({
@@ -94,7 +109,22 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
             "retry_ids": list(ids),
             "baseline": baseline,
             "progress": {"run_id": run_id, "worker": f"caliper{i + 1}",
-                         "total": n_retry},
+                         # §SPEC-032 H4（二轮）：progress.py 以 slice_total
+                         # 优先作在线 ETA 分母 → slice_total 必须是**本分片
+                         # 位面 len(ids)**，total = 全 retry 面 n_retry
+                         # （人读进度行分母）。旧两版各错一边：初版每片
+                         # total=n_retry（Σ 放大 n 倍），r10 修复又写反。
+                         "total": n_retry,
+                         "slice_total": len(ids),
+                         # SEE-1754 §SPEC-026/029：run 级起点
+                         # run_started_monotonic（与 eta_actual.wall_s 同基）
+                         # + 命令入口基点 command_started_monotonic（动态
+                         # ETA 的 elapsed 基准，含已发生 CLI 相位）
+                         # + 尾段先验 ctx
+                         "run_started_monotonic": run_started_monotonic,
+                         "command_started_monotonic":
+                             command_started_monotonic,
+                         **tail_ctx},
             "identity": identity,
             "worker_channel": worker_channel,
             "select_mode": select_mode,
@@ -169,7 +199,10 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
                  break_on_baseline_failure: bool,
                  baseline_break_trigger: str, kill_bail,
                  clock: "StageClock | None" = None,
-                 binary_kind: str | None = None) -> "dict | None":
+                 binary_kind: str | None = None,
+                 run_started_monotonic: "float | None" = None,
+                 command_started_monotonic: "float | None" = None,
+                 ) -> "dict | None":
     """并行执行卡尺 retry 位点并返回单文件 flat 报告；不可并行返回 None。"""
     clock = clock or StageClock()
     if len(executed_list) <= 1:
@@ -199,6 +232,8 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         select_mode=select_mode, selection_meta=selection_meta,
         break_on_baseline_failure=break_on_baseline_failure,
         baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
+        run_started_monotonic=run_started_monotonic,
+        command_started_monotonic=command_started_monotonic,
         run_id=run_id, hang_run_id=hang_run_id,
         n_retry=len(executed_list), changed_events=current_events())
     from .merging import _chunk_worker
@@ -215,6 +250,11 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     _inject_diff_results([result], {str(path): ctx})
     _apply_scheduling(result, len(slices), jobs_eff, requested_jobs)
     _apply_caliper_disclosures(result, disclosures, clock, baseline)
+    # §SPEC-032 H4：带 stage_timings 回父层——run_mutation 收尾的
+    # eta_actual 回填与校准单写不再被提前返回绕过（per_mutant/baseline
+    # 阶段在 clock 内，step/impl_overhead 样本由此可得）。
+    s = result.setdefault("summary", {})
+    s.setdefault("stage_timings", clock.disclosure())
     return result
 
 

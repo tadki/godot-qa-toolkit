@@ -111,10 +111,10 @@ gqt mutation src/save/save_manager.gd --project-root . --lines 10-20,30,35-40
   while the site's face digest is unchanged (`face_changed` otherwise).
 - Selection and face digest are computed per site, from the test group that
   site actually runs: its line group in line selection, its enclosing function
-  group in `fn` selection, the whole face in `file`/`full`. A face that cannot
-  be enumerated (an explicit `--tests` directory) makes killed entries rerun
-  conservatively, with one stderr disclosure explaining how to get reuse back
-  (omit `--tests`, or pass a `.gd` file / auto-selection dir).
+  group in `fn` selection, the whole face in `file`/`full`. A plain `--tests`
+  directory is enumerated with GUT's collection rules and shares the face
+  digest with an explicit list of the same scripts, so kills are reused across
+  the two forms; a face that cannot be enumerated reruns conservatively.
 - The resume key is the file's project-relative path, `OPS_VERSION`, the
   engine binary kind and the identity pack only — it does not contain the test
   face, so adding or removing test scripts or moving between selections does

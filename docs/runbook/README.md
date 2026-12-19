@@ -11,7 +11,7 @@ front and a full command reference at the end.
 | mutation selection | Which tests run for each mutant; calipers; continuation-line folding | [mutation-selection.md](mutation-selection.md) |
 | mutation verdicts | Where the verdict baseline comes from; differential resume | [mutation-verdicts.md](mutation-verdicts.md) |
 | mutation parallelism | Sharding, effective `jobs`, opt-in acceleration | [mutation-parallelism.md](mutation-parallelism.md) |
-| mutation output | `summary` keys and conditional disclosure keys | [mutation-output.md](mutation-output.md) |
+| mutation output | `summary` keys, conditional disclosure keys and ETA keys | [mutation-output.md](mutation-output.md) |
 | mutation failures | Abort shapes, named failures, write boundaries | [mutation-failures.md](mutation-failures.md) |
 | mutation equivalence | Equivalent mutants: built-in rules, the project ledger `.gqt-equivalents.json`, the `GQT_MUTATION_EQUIVALENCE` switch | [mutation-equivalence.md](mutation-equivalence.md) |
 | `measure` chain | Overview, `measure suite`, `measure scope` | [measure.md](measure.md) |

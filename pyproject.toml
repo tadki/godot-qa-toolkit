@@ -21,6 +21,9 @@ test = [
     "pytest-bdd==9.0.0",
     "pytest-json-report>=1.5,<2",
     "pytest-timeout==2.4.0",
+    # SEE-1754 §SPEC-009：未定义名静态门（ruff F821）——CI 与本地同一把
+    # 尺子；钉当前可用版（Owner 依赖政策：沿用不升级）。
+    "ruff==0.17.7",
 ]
 
 [project.scripts]
@@ -32,6 +35,13 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# SEE-1754 §SPEC-009 F821 门（CI/本地同一把尺：`ruff check --select F821 .`）：
+# 排除检出树内可能存在的可选 KOL 检出目录（ci-pytest 在 F821 门之前将其
+# checkout 到 KingOfLikes-Godot/）——KOL 自身的 F821 不属于 gqt 的门，
+# 不得拖红本仓 CI。仅排除外来检出，gqt 自身全树扫描面不变。
+[tool.ruff]
+extend-exclude = ["KingOfLikes-Godot"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

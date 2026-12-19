@@ -126,7 +126,8 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     from .worker_channel import identity_for_target
     identity, _route, _scheme = identity_for_target(
         identity, project_root, _res_path_of(f, project_root), worker_channel)
-    face = store_face_digest(glob, tests_scripts)
+    face = store_face_digest(glob, tests_scripts,
+                             project_root=project_root)
     scene = scene_hash_for(project_root, f)
     store2 = ResumeStoreV2(project_root, f, glob, binary_kind=binary_kind,
                            identity=identity, face_digest=face,
@@ -144,8 +145,9 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
     from . import planner as _planner_mod
     from .planner import site_granularity
-    site_faces, site_selections, mapped_by_line = site_granularity(
-        project_root, f, src, mutants, selection_meta or {}, select_mode)
+    site_faces, site_selections, mapped_by_line, instrumentable_lines = \
+        site_granularity(project_root, f, src, mutants, selection_meta or {},
+                         select_mode)
     rel_for_fold = None
     from pathlib import Path as _P
     root_abs = str(_P(str(project_root)).resolve())
@@ -167,7 +169,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
             reuse_coverage, identity=identity,
             tests_scripts=tests_scripts,
             disclosures=prefilter_disclosures, map_path=map_path),
-        clock=clock)
+        clock=clock, instrumentable=instrumentable_lines)
 
     gate = gate_decide(
         mutants=mutants, header_hash=header_hash, scopes=scope_hashes,
@@ -457,13 +459,21 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
                                       src=src)
                        for m in uncovered_mutants]
             return [], None, _x("_settled_all_uncovered")(
-                f, records, raw_total, reuse=None)
-        return [], None, _plan_serial_finish(
+                f, records, raw_total, reuse=None,
+                load_time=getattr(gate, "load_time", None))
+        r = _plan_serial_finish(
             f, project_root, budget, timeout_s, glob, binary_kind,
             timeout_factor, mutate_all, baseline, run_id, reuse_coverage,
             identity, worker_channel, select_mode, selection_meta,
             break_on_baseline_failure, kill_bail,
             baseline_break_trigger=baseline_break_trigger, reuse=reuse)
+        # 全部位点 load_time（零 uncovered）：文件痕迹保留（零执行），
+        # load_time 具名随 summary 披露（§SPEC-007）。
+        from .planner import load_time_disclosure as _ltd
+        disc = _ltd(getattr(gate, "load_time", None) or [])
+        if disc:
+            r["summary"]["load_time"] = disc
+        return [], None, r
     if baseline is None:
         return _plan_serial_fallback(
             f, project_root, budget, timeout_s, glob, binary_kind,
@@ -485,6 +495,8 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
     ctx["equivalent_registered"] = ledger.registered
     ctx["equivalent_ineffective"] = ledger.ineffective
     ctx["site_decisions"] = gate.triggers
+    # SEE-1754 §SPEC-007：load_time 位点随 ctx 进父层合并（summary 具名单列）
+    ctx["load_time"] = getattr(gate, "load_time", []) or None
     # 契约 13：执行过的位点给出登记桩（位点签名 + scope_id + scope_hash）
     from .planner import registration_stubs as _reg_stubs
     ctx["registration_stubs"] = _reg_stubs(executed_list, scope_hashes,
@@ -835,7 +847,9 @@ def _slice_retry_ids(f, project_root, budget, timeout_s, glob, binary_kind,
             "total_sites": raw_total,
             "attention": attention,
             "progress": {"run_id": run_id, "worker": f"w{i}",
-                         "total": len(ids)},
+                         "total": len(ids), "jobs": jobs,
+                         # SEE-1754 §SPEC-020：分片在线 ETA 的本分片分母。
+                         "slice_total": len(slice_ids)},
             "identity": identity,
             "worker_channel": worker_channel,
             "selection_mode": select_mode,

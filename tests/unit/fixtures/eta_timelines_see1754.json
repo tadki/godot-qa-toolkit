@@ -1,0 +1,671 @@
+{
+ "_comment": "SEE-1754 §SPEC-026 精确时间线 fixture：Archi 探针（2667b10 基线）真实 run 的逐完成点 history，elapsed 已按 run 起点 t0 对齐（worker 时钟 + H）；wall_s 为评分墙钟。来源 /tmp/see1754-archi-probe/workroot/out。",
+ "tail_prior_s": 0.4,
+ "runs": {
+  "P1": {
+   "wall_s": 13.192,
+   "h_s": 2.060225,
+   "jobs": 4,
+   "events": [
+    {
+     "worker": "w3",
+     "elapsed_s": 8.138225,
+     "completed": 1,
+     "total": 2
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 8.222225,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.028225,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 10.379225,
+     "completed": 2,
+     "total": 2
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 10.475225,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.597225,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 10.598225,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 11.037225,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 11.155225,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 11.161225,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 11.599225,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 11.720225,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 11.722225,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 12.159225,
+     "completed": 5,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 12.276225,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 12.278225,
+     "completed": 5,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 12.842225,
+     "completed": 5,
+     "total": 5
+    }
+   ]
+  },
+  "P2": {
+   "wall_s": 12.06,
+   "h_s": 1.805472,
+   "jobs": 4,
+   "events": [
+    {
+     "worker": "w1",
+     "elapsed_s": 6.882472,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 7.000472,
+     "completed": 1,
+     "total": 2
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 9.006472,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 9.018472,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 9.122472,
+     "completed": 2,
+     "total": 2
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 9.356472,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 9.518472,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 9.540472,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 9.868472,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.030472,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 10.050472,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 10.379472,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.552472,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 10.564472,
+     "completed": 5,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 10.890472,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 11.064472,
+     "completed": 5,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 11.404472,
+     "completed": 5,
+     "total": 5
+    }
+   ]
+  },
+  "P3": {
+   "wall_s": 13.517,
+   "h_s": 2.103472,
+   "jobs": 4,
+   "events": [
+    {
+     "worker": "w2",
+     "elapsed_s": 8.233472,
+     "completed": 1,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 8.425472,
+     "completed": 1,
+     "total": 6
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 8.785472,
+     "completed": 2,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 9.778472,
+     "completed": 1,
+     "total": 7
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.072472,
+     "completed": 1,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 10.325472,
+     "completed": 2,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 10.520472,
+     "completed": 2,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.621472,
+     "completed": 2,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 10.816472,
+     "completed": 3,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 10.874472,
+     "completed": 3,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 11.055472,
+     "completed": 3,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 11.169472,
+     "completed": 3,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 11.353472,
+     "completed": 4,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 11.412472,
+     "completed": 4,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 11.591472,
+     "completed": 4,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 11.715472,
+     "completed": 4,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 11.900472,
+     "completed": 5,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 11.949472,
+     "completed": 5,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 12.136472,
+     "completed": 5,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 12.262472,
+     "completed": 5,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 12.451472,
+     "completed": 6,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 12.486472,
+     "completed": 6,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 12.674472,
+     "completed": 6,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 12.797472,
+     "completed": 6,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 12.987472,
+     "completed": 7,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 13.036472,
+     "completed": 7,
+     "total": 7
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 13.344472,
+     "completed": 7,
+     "total": 7
+    }
+   ]
+  },
+  "P4": {
+   "wall_s": 9.715,
+   "h_s": 0.545337,
+   "jobs": 4,
+   "events": [
+    {
+     "worker": "w3",
+     "elapsed_s": 4.714337,
+     "completed": 1,
+     "total": 2
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 4.846337,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 6.779337,
+     "completed": 2,
+     "total": 2
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 6.868337,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 7.078337,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 7.105337,
+     "completed": 1,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 7.411337,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 7.615337,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 7.641337,
+     "completed": 2,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 7.953337,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 8.157337,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 8.190337,
+     "completed": 3,
+     "total": 5
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 8.488337,
+     "completed": 5,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 8.698337,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 8.740337,
+     "completed": 4,
+     "total": 5
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 9.238337,
+     "completed": 5,
+     "total": 5
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 9.276337,
+     "completed": 5,
+     "total": 5
+    }
+   ]
+  },
+  "warmup": {
+   "wall_s": 12.947,
+   "h_s": 1.774939,
+   "jobs": 4,
+   "events": [
+    {
+     "worker": "w3",
+     "elapsed_s": 7.318939,
+     "completed": 1,
+     "total": 6
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 7.951939,
+     "completed": 1,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 8.503939,
+     "completed": 2,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 9.350939,
+     "completed": 1,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 9.390939,
+     "completed": 2,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 9.522939,
+     "completed": 1,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 9.897939,
+     "completed": 2,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 9.927939,
+     "completed": 3,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.059939,
+     "completed": 2,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 10.433939,
+     "completed": 3,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 10.449939,
+     "completed": 3,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 10.463939,
+     "completed": 4,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 10.607939,
+     "completed": 3,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 10.975939,
+     "completed": 4,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 10.987939,
+     "completed": 4,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 11.011939,
+     "completed": 5,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 11.158939,
+     "completed": 4,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 11.515939,
+     "completed": 5,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 11.525939,
+     "completed": 5,
+     "total": 7
+    },
+    {
+     "worker": "w3",
+     "elapsed_s": 11.560939,
+     "completed": 6,
+     "total": 6
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 11.699939,
+     "completed": 5,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 12.053939,
+     "completed": 6,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 12.065939,
+     "completed": 6,
+     "total": 7
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 12.234939,
+     "completed": 6,
+     "total": 7
+    },
+    {
+     "worker": "w2",
+     "elapsed_s": 12.600939,
+     "completed": 7,
+     "total": 7
+    },
+    {
+     "worker": "w1",
+     "elapsed_s": 12.609939,
+     "completed": 7,
+     "total": 7
+    },
+    {
+     "worker": "w0",
+     "elapsed_s": 12.775939,
+     "completed": 7,
+     "total": 7
+    }
+   ]
+  }
+ }
+}

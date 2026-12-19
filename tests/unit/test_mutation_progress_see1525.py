@@ -34,7 +34,8 @@ TESTS_GLOB = "res://tests/unit/save/"
 _TEST_MUTANTS = 6
 
 _PROGRESS_LINE = re.compile(r"^\[(\d+)/(\d+)\] (\w+) L(\d+) (\S+#\S+#\d+) "
-                            r"(\d+\.\d)s( worker=(\S+))?$")
+                            r"(\d+\.\d)s( worker=(\S+))?"
+                            r"( eta=~\d+s \[\d+~\d+\])?$")
 
 
 def _write_project(tmp_path):

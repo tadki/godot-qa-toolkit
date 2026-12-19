@@ -2,7 +2,7 @@
 
 > **CLI 入口**：`gqt mutation`（入口见 [mutation.md](mutation.md)）
 >
-> **源码入口**：`src/godot_qa_toolkit/mutation/`（`reporting.py`、`progress.py`、`identity.py`）
+> **源码入口**：`src/godot_qa_toolkit/mutation/`（`reporting.py`、`progress.py`、`identity.py`、`eta.py`、`eta_online.py`）
 >
 > 公共信封、退出码总表与公共旗标见 [envelope.md](envelope.md)；本文只定义本域的增量。全部分册的导航见 [../contract.md](../contract.md)。
 >
@@ -32,7 +32,7 @@
 
 ## 4. 运行进度面与中止契约
 
-- **运行进度面（非判据面）**：每个变异体判定完成时向 **stderr** 输出一行 `[<done>/<total>] <verdict> L<line> <stable_id> <elapsed>s`（并行分片追加 ` worker=wN`，基线降级串行分片追加 ` worker=serial`；`total` 为整 run 的执行面，非单 worker 切片——静态 invalid 位点计入分母也计入 done，故每个 worker 都能走到 `[n/n]`）——串行与并行路径同一计数点，**stdout 恒为恰好一个 JSON**（进度绝不进 stdout）。机器可读面同步原子更新：`<root>/.qa-cache/gqt-mutation-progress/<run-id>/<file-slug>.<worker>.<pid>.json`，字段 `done / total / killed / survived / timeout / run_errors / suspect / invalid_mutants / elapsed_s / started_at / updated_at`（进度行 verdict → 分片字段名：`killed`、`survived`、`timeout`、`run_error`→`run_errors`、`suspect`、`invalid_mutant`→`invalid_mutants`；卡住计数不在进度面里，只在卡住登记表）。分片按 worker 进程私有（文件名含 worker 槽位与 pid，各写各的路径；写盘 = 同目录 tmp + `os.replace`），聚合只在读侧发生（`godot_qa_toolkit.mutation.progress.read_progress(root[, file])`：按 file 分组，计数求和、`total`/`elapsed_s` 取 max、时间取极值，只取 `updated_at` 最新的 run）——**无共享写者、无文件锁、无读-改-写，故无并行写竞争**。写失败（只读盘 / `.qa-cache` 被占 / Windows 上读者持有目标文件）一次 stderr 告警后放弃进度面；进度面不进 `summary`、不参与 ok 门禁、不影响判定。
+- **运行进度面（非判据面）**：每个变异体判定完成时向 **stderr** 输出一行 `[<done>/<total>] <verdict> L<line> <stable_id> <elapsed>s`（并行分片追加 ` worker=<标签>`——`wN`、`line:<seq>`、`fn:<fid>`，组内再分片带 `.<n>` 后缀，卡尺并行为 `caliperN`；基线降级串行分片为 `worker=serial`；分片的在线 ETA 进入 `estimated` 后同一行再追加 ` eta=~<total_estimate_s>s [<low>~<high>]`，不另起行，见第 6 节；`total` 为整 run 的执行面，非单 worker 切片——静态 invalid 位点计入分母也计入 done，故每个 worker 都能走到 `[n/n]`）——串行与并行路径同一计数点，**stdout 恒为恰好一个 JSON**（进度绝不进 stdout）。机器可读面同步原子更新：`<root>/.qa-cache/gqt-mutation-progress/<run-id>/<file-slug>.<worker>.<pid>.json`，字段 `done / total / killed / survived / timeout / run_errors / suspect / invalid_mutants / elapsed_s / started_at / updated_at`（另有 `schema` / `run_id` / `file` / `worker` / `pid` / `updated_at_ts`，带在线 ETA 跟踪器时再加 `eta` 对象；进度行 verdict → 分片字段名：`killed`、`survived`、`timeout`、`run_error`→`run_errors`、`suspect`、`invalid_mutant`→`invalid_mutants`；卡住计数不在进度面里，只在卡住登记表）。分片按 worker 进程私有（文件名含 worker 槽位与 pid，各写各的路径；写盘 = 同目录 tmp + `os.replace`），聚合只在读侧发生（`godot_qa_toolkit.mutation.progress.read_progress(root[, file])`：按 file 分组，计数求和、`total`/`elapsed_s` 取 max、时间取极值，只取 `updated_at` 最新的 run；有并行分片 ETA 时返回值另带 run 级 `eta`，见第 6 节）——**无共享写者、无文件锁、无读-改-写，故无并行写竞争**。写失败（只读盘 / `.qa-cache` 被占 / Windows 上读者持有目标文件）一次 stderr 告警后放弃进度面；进度面不进 `summary`、不参与 ok 门禁、不影响判定。
 - **基线快照失败降级告警（cold 源）**：父层共享 baseline 预跑失败（异常 / 非零 rc）→ 该文件整卷退单 worker 串行，并向 stderr 发 `mutation: baseline snapshot failed for <file>: <reason> — this file falls back to serial single-worker execution (continuing)`；**只披露、不失败、不改变判定**。`tests_glob` 未解析（全量面不预跑 baseline）不在此列。
 - 中止契约（cold 源的 baseline 本身不可信时，mutant 数据不产出；map 源没有基线运行可超时）：
 
@@ -50,10 +50,76 @@
 
 ## 5. 正常输出与 validity
 
-- 正常输出：`summary: {file, mutants, killed, survived, timeout, run_errors, kill_rate, budget}` + `{suspect, invalid_mutants, adaptive_timeout_s}` + 按模式在场 `{resumed, diff_skipped, retry_total, executed, untouched_ranges, total_sites, attention, coverage_prefilter, selected}`（仅在对应语义在场时出现）+ 差分与等价账本的加法键 `{site_decisions, registration_stubs, equivalent_pruned, equivalent_registered, equivalent_ineffective, reused_nontermination_killed}`（在场条件见 [mutation-equivalence.md](mutation-equivalence.md) 与 [mutation-execution.md](mutation-execution.md)）+ 按模式在场 `{inject_scheme, slot_mode, freshness, killed_by_certificates, killed_cert_omitted, suspected_orphans}`（条件在场性见 [mutation-execution.md](mutation-execution.md)「summary 机制披露」条）+ 按语义在场 `{zero_ref_short_circuit, short_circuit_reason}`（仅短路定终态记录在场；`short_circuit_reason=no_mutation_sites` 为 no-sites 路径）+ 按语义在场 `{selection_mode, selection_groups, jobs_limit_reason, test_selection, attribution, lines_selection, worker_channel, farm, prewarm, stage_reconciliation}`（行级真值选面/卡尺/机制披露在场时；`coverage_prefilter` 另含 source 分层来源）+ 按语义在场 `{site_fold, chunk_slices}`（默认行级编排路径的续行折叠披露，以及默认行级或并行 `--lines` 的总片数；卡尺的折叠映射随既有 `test_selection` 键的 `folded_lines` 透出，`--lines` 复用沿用的 `diff_skipped` 见 [mutation-selection.md](mutation-selection.md) 的卡尺寻址条）+ 按语义在场 `{nontermination_killed, nontermination_sites, nontermination_reason}`（判为「变异体导致不终止」的击杀条数、稳定 id 排序的位点清单与具名理由，零条零键增量）+ `hang_events`（本轮卡住登记行，冷热共用表的本运行投影）+ `diff_skipped_reasons`（被沿用的不终止击杀的 `{site_id: trigger}`，trigger 恒为 `reused:nontermination_killed`；零条零键增量；只有串行路径落键，并行路径读 `summary.site_decisions`）+ `host_wait`（最近一次解析的 `{ms, source, samples}`：上限来源与样本数，来源面随请求面）；`failures` = 非 killed 的 mutant 明细，每项增 **`id`** 列（verdict ∈ survived/timeout/run_error/suspect/invalid_mutant/uncovered（开放集合，容忍未来新增档位）；survived 记录在疑似孤儿诊断命中时另带 `suspected_orphan: true`）。
+- 正常输出：`summary: {file, mutants, killed, survived, timeout, run_errors, kill_rate, budget}` + `{suspect, invalid_mutants, adaptive_timeout_s}` + 按模式在场 `{resumed, diff_skipped, retry_total, executed, untouched_ranges, total_sites, attention, coverage_prefilter, selected}`（仅在对应语义在场时出现）+ 差分与等价账本的加法键 `{site_decisions, registration_stubs, equivalent_pruned, equivalent_registered, equivalent_ineffective, reused_nontermination_killed}`（在场条件见 [mutation-equivalence.md](mutation-equivalence.md) 与 [mutation-execution.md](mutation-execution.md)）+ 按模式在场 `{inject_scheme, slot_mode, freshness, killed_by_certificates, killed_cert_omitted, suspected_orphans}`（条件在场性见 [mutation-execution.md](mutation-execution.md)「summary 机制披露」条）+ 按语义在场 `{zero_ref_short_circuit, short_circuit_reason}`（仅短路定终态记录在场；`short_circuit_reason=no_mutation_sites` 为 no-sites 路径）+ 按语义在场 `{selection_mode, selection_groups, jobs_limit_reason, test_selection, attribution, lines_selection, worker_channel, farm, prewarm, stage_reconciliation}`（行级真值选面/卡尺/机制披露在场时；`coverage_prefilter` 另含 source 分层来源）+ 按语义在场 `{site_fold, chunk_slices}`（默认行级编排路径的续行折叠披露，以及默认行级或并行 `--lines` 的总片数；卡尺的折叠映射随既有 `test_selection` 键的 `folded_lines` 透出，`--lines` 复用沿用的 `diff_skipped` 见 [mutation-selection.md](mutation-selection.md) 的卡尺寻址条）+ 按语义在场 `{nontermination_killed, nontermination_sites, nontermination_reason}`（判为「变异体导致不终止」的击杀条数、稳定 id 排序的位点清单与具名理由，零条零键增量）+ `hang_events`（本轮卡住登记行，冷热共用表的本运行投影）+ `diff_skipped_reasons`（被沿用的不终止击杀的 `{site_id: trigger}`，trigger 恒为 `reused:nontermination_killed`；零条零键增量；只有串行路径落键，并行路径读 `summary.site_decisions`）+ `host_wait`（最近一次解析的 `{ms, source, samples}`：上限来源与样本数，来源面随请求面）；正式 run 另有耗时估算键 `{eta_actual, eta_dynamic}`（定义见第 6 节）与 `load_time`（有归 `load_time` 的位点时在场，`{count, sites}`，见 validity 契约条）；`failures` = 非 killed 的 mutant 明细，每项增 **`id`** 列（verdict ∈ survived/timeout/run_error/suspect/invalid_mutant/uncovered（开放集合，容忍未来新增档位）；survived 记录在疑似孤儿诊断命中时另带 `suspected_orphan: true`）。
 - **execution_plan 只读聚合**：普通 run 与 dry-run 的 `summary.execution_plan` 均把已算出的值按 `selection/route/budget/diff/preconditions` 五组重排，纯读现有 dict，不新增副作用或改变既有键。dry-run 额外携带 `execution_plan_meta`（derived/observed/runtime 分区、仅 derived 的 `plan_id`、四类 answers、只读 `map_state` 与 lint-only assumptions），结构见 `--dry-run` 条。
 
 - **test 级筛选披露**：`summary.test_filter = {enabled, disabled_by, applied, allow_identities, script_lane_fallback, scope}`。`enabled`/`disabled_by` 描述开关及关断来源；`applied` 表示是否实际下发非空 allow；`allow_identities` 是 `[script,test]` 对数，`script_lane_fallback` 是 `[script,"*"]` 整脚本保留数；`scope` 实际下发时恒为 `line`，未下发时为 `null`。逐 mutant `verdict.test_face` 含 `requested`（allow 对数）、`kept`（保留测试数）、`removed`（物理移除测试数）、`whole_script_fallback`（整脚本保留的脚本数）；cold marker v2 另含 `matched_pairs`（命中 collector 的 allow 对数）与 `overlap_red`（其中已被 skip_red 先删的重叠对数），worker 腿披露 `overlap_red`、不保证 `matched_pairs`。过滤已启用但宿主未及打点（如 timeout/run_error）时以 `marker_missing=true` 兜底，各计数为 `null`。五档 `killed`/`survived`/`timeout`/`run_error`/`suspect` 均可携带该键；killed 记录另落 `summary.killed_by_certificates[].test_face` 与 resume store 条目（store 为**最后写者**披露，后续关断轮或 worker 覆写可替换，消费方不得当作不可变历史证书）。`summary.test_face = {applied_legs, kept, removed, whole_script_fallback, marker_missing_legs, overlap_red, by_verdict}` 聚合实际有披露的腿；`kept`/`removed` 只累加 marker 在场腿，`marker_missing_legs` 单列，`by_verdict` 给各 verdict 档腿数。
-- **validity 契约**：`invalid_mutant` = 语法预检失败（不跑 GUT）；`suspect` = baseline 脏、这一腿没有物理跳过红测试的证据、差集为空，且拿不出「整面跑完、失败集 ⊆ 基线红」的证据——拿得出就整轮具名中止，不落 suspect（判定在 `reporting._classify_mutant_run`，冷腿与 worker 腿同一口径）；`uncovered` = 该行没有映射测试，或覆盖前置过滤判定未覆盖（quality 信号，非工具失败）；判为「变异体导致不终止」的位点记 `killed`（同轮/跨轮两次未被判成瞬时的卡住，`killed_by_nontermination` 标记，单列 `nontermination_*` 计数与位点，见 [mutation-execution.md](mutation-execution.md)「卡住判定与击杀」条）。`killed_cert_omitted` 不含这类击杀（无证书是设计如此，不是漏签）。
-- `ok = survived==0 且 timeout==0 且 run_errors==0 且 suspect==0`——`uncovered` 不计入门禁失败档（质量信号）；`invalid_mutant` 不参与 ok 判定；判为「变异体导致不终止」的击杀计入 `killed`，故不卡 `ok` 门禁。
+- **validity 契约**：`invalid_mutant` = 语法预检失败（不跑 GUT）；`suspect` = baseline 脏、这一腿没有物理跳过红测试的证据、差集为空，且拿不出「整面跑完、失败集 ⊆ 基线红」的证据——拿得出就整轮具名中止，不落 suspect（判定在 `reporting._classify_mutant_run`，冷腿与 worker 腿同一口径）；`uncovered` = 该行没有映射测试，或覆盖前置过滤判定未覆盖（quality 信号，非工具失败）；`load_time` = 位点的折叠行不可插桩（module-scope / 声明行）且没有映射测试：不执行、不进执行数、不计 `uncovered`、不占 budget，`site_decisions` 记 `load_time`，`summary.load_time = {count, sites}`（`sites` 为 `{stable_id: line}`）具名列出，全部位点都是 `load_time` 时保留文件记录并附 `note`（分类条件见 [mutation-selection.md](mutation-selection.md)「默认 `--select line`」条）；判为「变异体导致不终止」的位点记 `killed`（同轮/跨轮两次未被判成瞬时的卡住，`killed_by_nontermination` 标记，单列 `nontermination_*` 计数与位点，见 [mutation-execution.md](mutation-execution.md)「卡住判定与击杀」条）。`killed_cert_omitted` 不含这类击杀（无证书是设计如此，不是漏签）。
+- `ok = survived==0 且 timeout==0 且 run_errors==0 且 suspect==0`——`uncovered` 与 `load_time` 不计入门禁失败档（质量信号）；`invalid_mutant` 不参与 ok 判定；判为「变异体导致不终止」的击杀计入 `killed`，故不卡 `ok` 门禁。
 - 变异点 `kind` 枚举（**开放集合，按前缀归类**——消费方过滤 kind 时须容忍未知值）：`AOR` / `ROR` / `UOI` / `boundary` / `TERNARY`（cond_not + arm_swap）/ `GUARD_NOT`（守卫取反；守卫表达式内含可变异算子时去重跳过）/ `LOGICAL`（and⇄or）/ `MEMBERSHIP`（in→not in；`not in` 因 AST 无位置信息暂只支持单向）/ `IS_NOT`（is 取反）。verdict 枚举同为开放集合（容忍未来新增档位）。
+
+## 6. 耗时估算（ETA）
+
+ETA 是只读观测面：不拉引擎、不改执行与判定、不进 `plan_id`、不参与 `ok`；估不出来时如实给 `unavailable` 或 `learning`，不给假精确值。结构与模型见 [mutation-eta.md](../architecture/mutation-eta.md)，取舍见 [ADR-0023](../adr/0023-mutation-eta-online-and-read-side-fold.md)。
+
+- **口径**：静态 ETA、在线 ETA 与 `eta_actual` 的 `scope` 都是公共字面量 `command_wall`。在线 ETA 的 `elapsed_s` 自命令入口起算（`godot_qa_toolkit.COMMAND_STARTED_MONOTONIC`：包导入时读一次单调时钟），已含解释器启动、包导入、plan 与入口处地图续新的耗时；静态估算用版本化先验 `eta.CLI_PHASE_RECURRING_S`（3.4 秒）计入这段经常性相位。`eta_actual.wall_s` 的取值范围见「实测回填」条。
+- **静态 ETA（dry-run）**：每个单文件 dry-run 在 `summary.plan.eta` 给一个对象（多文件时在各 `results[i].summary.plan.eta`），并向 stderr 输出恰一行摘要。不写校准、不进 prepare，计算只有只读文件加算术。12 键恒在：
+
+| 键 | 取值 | 定义 |
+|---|---|---|
+| `schema` | 字符串 | 恒为 `gqt-mutation-eta/1` |
+| `scope` | 字符串 | 恒为 `command_wall` |
+| `status` | `estimated` / `unavailable` | 数值估算与通道未知的包络都是 `estimated`；证据不足为 `unavailable` |
+| `estimate_s` | 数值 / `null` | 点估秒数；包络与 `unavailable` 为 `null` |
+| `range_s` | `[low, high]` / `null` | 区间秒数，`0 <= low <= high`；`unavailable` 为 `null` |
+| `channel` | `serial` / `parallel` / `null` | 与实跑的串并仲裁同一判定：有效 jobs 为 1，或位点数不超过 8 且成本先验判串行取 `serial`，其余 `parallel`；位点数未知为 `null` |
+| `baseline_source` | `map` / `unknown` / `null` | 只读地图状态为 `map_fresh` 时 `map`，否则 `unknown`；位点数未知为 `null` |
+| `calibration_source` | `project_history` / `null` | 数值估算一律取本文件同通道历史；包络与 `unavailable` 为 `null` |
+| `sample_count` | 整数 / `null` | 同文件同通道历史样本数；包络与 `unavailable` 为 `null` |
+| `dominant_factors[]` | `{factor, detail, added_s}` | 估算的分项，`added_s` 是该项计入的秒数；`factor` 取值见下 |
+| `assumptions[]` | 字符串数组 | 估算前提，如冷基线降级不可静态判定、由区间保守端覆盖 |
+| `reasons[]` | 字符串数组 | `unavailable` 的具名原因；`estimated` 为空数组 |
+
+  - `unavailable` 的 `reasons`：`missing_executed_estimate`（位点数未知，`plan_only` 形态恒为此）、`zero_executable_sites`、以 `no same-channel (<channel>) per-file history for this face` 开头的说明（缺本文件同通道历史时不给点估，先跑一次校准）。
+  - `estimate_s` = `cli_phase` + 固定项 + 工作量项。固定项来自可静态判定的地图续新（`map_create` 270 秒、`map_increment` 45 秒）、导入缓存缺失（`import` 60 秒）与成本先验里的基线阶段（`baseline`）。工作量项：有稳态步长样本的历史取 `ceil(executed_estimate / 有效 jobs) × median(step_s) + median(impl_overhead_s)`（各取最近 8 条）加尾段先验（`impl_rounds_x_step`；尾段只并入并行通道，取同文件并行通道最近 8 条正 `post_run_s` 的中位数，缺史用 0.40 秒）；只有腿时延的旧历史取串行 `executed_estimate × leg_s`（`serial_vs_parallel`）或并行 `ceil(executed_estimate / 有效 jobs) × leg_s`（`sites_x_per_site`，slot 农场无暖槽时另计 `slot_farm_provision` 95 秒）。`prewarm` 表示预热证明缺席，`added_s` 为 `0.0`。有效 jobs 取 `effective_jobs`，不是 dry-run 对外占位的 `summary.jobs=1`。`range_s = [0.6 × estimate_s, 1.6 × estimate_s]`。
+  - 通道不可判定（jobs 未知）时给包络：`status=estimated`、`estimate_s=null`、`range_s = [executed × 45 / 8 × 0.25, executed × 45 × 4]`。
+- **dry-run 的 stderr 摘要行（恰一行）**：三种形态。
+  - `mutation ETA: estimated channel=<channel> est=<estimate_s>s range=[<low>s, <high>s] (calibration=project_history, samples=<n>)`
+  - `mutation ETA: envelope (channel unknown) range=[<low>s, <high>s] — no point estimate`
+  - `mutation ETA: unavailable reason=<reasons，以 "; " 连接>`
+
+  `plan_only` 形态（无可用地图）同样给 `summary.plan.eta` 与这一行，`reason` 为 `missing_executed_estimate`。
+- **在线 ETA（正式 run）**：每个进度分片带 `eta` 对象，每完成一个有效位点更新一次，随分片原子落盘；建不起跟踪器的分片没有该键，进度面照常。`model` 恒为 `gqt-online-eta/1`，15 键恒在：
+
+| 键 | 定义 |
+|---|---|
+| `model` | 恒为 `gqt-online-eta/1` |
+| `scope` | 恒为 `command_wall` |
+| `status` | `learning` / `estimated`；`learning` 时 `remaining_s`、`total_estimate_s`、`range_s` 为 `null` |
+| `elapsed_s` | 自命令入口已过的秒数 |
+| `remaining_s` | `max(0, 步频 − 在飞时长) + (剩余位点 − 1) × 步频 + 尾段`；尾段只并入并行通道 |
+| `total_estimate_s` | `elapsed_s + remaining_s` |
+| `range_s` | `[low, high]`，按窗口内步频的上下界与尾段区间展开 |
+| `rate_sites_per_s` | 本分片剔除 canary 慢腿后的步频（位点/秒），`learning` 期也可读；不足两个完成点为 `null` |
+| `sample_count` | 有效完成点数，与 `completed` 同值 |
+| `completed` | 本分片有效完成点数 |
+| `total` | 本分片的 ETA 分母：分片位面扣除静态 invalid 预检位点 |
+| `channel` | `serial` / `parallel` |
+| `jobs` | 生效并发 |
+| `reasons[]` | 具名说明，见下 |
+| `updated_at` | 快照时刻（单调时钟读数） |
+
+  `status`：完成点少于 `min(12, total)`，或窗口内不足两个完成点，取 `learning`；其余 `estimated`。`reasons[]` 的取值：`learning: <completed>/12 valid samples — not a converged estimate`、`window has fewer than 2 completions yet — not enough to estimate throughput`、`initial prior <x>s as reference only (dry-run static eta)`（父层下发了初始先验时）、`tail=<x>s source=<project_history|default_priors|parent_ctx>`（并入尾段时）。人读形态并进当次进度行（第 4 节），不另起行。
+- **run 级 ETA（读侧折叠）**：`read_progress(root[, file])` 的返回值在有并行分片 ETA 时增加 `eta` 键，与分片 `eta` 同 15 键；`channel=parallel`、`jobs` 为在场并行分片数、`rate_sites_per_s=null`。只用当前各并行分片的 `eta` 折叠，不读校准史、零新增 I/O。完成点合计不足 12 取 `learning`，其余 `estimated`。`reasons[]` 首项是 `steady: queue-aware (read-side fold)` 或 `learning: <completed>/12 valid samples — not a converged estimate`，有尚无可信步频的分片时加 `ramp-up: unsettled workers <worker,…>`，末项 `tail=<x>s source=<parent_ctx|shard_ctx|default_priors>`。`range_s = [elapsed_s + 0.90 × 排空 + tail_lo, elapsed_s + 1.25 × 排空 + tail_hi]`；未稳分片不另加 canary 余量——该加项分支在折叠路径上不可达（Harden B09 观察，只记录，未改代码）。
+- **实测回填**：正式 run 在 `summary.eta_actual` 回填实测，并带判据快照 `eta_actual.dynamic`（同一对象也以 `summary.eta_dynamic` 出现）。串行、并行编排与并行卡尺三条路径的键集一致，至少含 `scope`、`wall_s`、`channel`、`jobs`、`executed`、`baseline_source`（`reused` / `cold`）、`calibration_recorded` 与 `dynamic`。字段取本次 run 的真实值：`jobs` 为生效并发（位点数不超过 jobs 时自动降档）、`executed` 为实际执行位点数、`baseline_source` 与实际复用一致；`calibration_recorded` 是 `record_file_leg` 的真实写入结果，写失败为 `false`，不是「本轮跑过即 true」。分片合并不丢键。
+
+| 路径 | `dynamic` 的键 |
+|---|---|
+| 串行（单 reporter，非卡尺） | `checkpoints`、`final`、`worker`、`history` |
+| 并行卡尺 | `checkpoints`、`final`、`history` |
+| 并行编排（多分片） | `checkpoints`、`final` |
+
+  - **`scope` 标签与 `wall_s` 取值**：`scope` 是公共字面量 `command_wall`，`wall_s` 的取值是实现段——从 `run_mutation`（串行）或 `run_mutation_files`（并行编排）入口到执行返回的墙钟，不含其前的 CLI 相位，与整条命令的外部墙钟相差这一段。要整条命令的墙钟须外部计时。
+  - **判据快照**：`checkpoints` 的键取 `n12` / `p50` / `p75` 中已首跨的，没跨到的不出现。并行编排与并行卡尺是 run 级首跨快照（由各分片逐完成点历史重建，`channel=parallel`、`jobs` 取末个分片的生效并发）；串行是该 reporter 的分片级首跨快照，另带 `completed_at_s`。每个快照含 `model`、`scope`、`status`、`checkpoint`、`elapsed_s`、`completed`、`total`、`remaining_s`、`total_estimate_s`、`range_s`、`sample_count`、`channel`、`jobs`、`reasons[]`；`reasons[]` 首项标明分支：`steady: queue-aware`，或非稳态的 `ramp-up: conservative max(queue, fit)` / `ramp-up: queue-only (fit unavailable)` / `ramp-up: least-squares only`；末项 `tail=<x>s source=<project_history|default_priors>`。`final` 是末次快照；`history[]` 是逐完成点记录 `{elapsed_s, completed, total, remaining_s, total_estimate_s, rate_sites_per_s, status, worker}`。
+- **校准存储**：正式 run 收尾把本文件的腿样本写入 `<root>/.qa-cache/gqt-mutation-file-timing.json`，下次 dry-run 的 `project_history` 取自它；读写方、锁与清理见 [artifacts-and-cache.md](../architecture/artifacts-and-cache.md)。校准样本不进 resume key，也不进 replay 指纹。
+- **准确率口径（验收用，不是运行期承诺）**：数值初始估算（dry-run 的 `estimate_s`）逐 run 相对误差 ≤30%，且串行、并行各至少 2 个 hold-out run 给出数值估算——只有 `status=unavailable` 且 `reasons` 非空才豁免。在线 ETA 在完成点合计满 12 个、50%、75% 三个首跨点的 `total_estimate_s` 逐 run 相对误差 ≤10%，缺 checkpoint 即不通过。参照是外部墙钟（进程启动到真实退出），不用 `eta_actual.wall_s` 作分母。证据须来自至少 6 个 calibration run 加 6 个全新 hold-out run：hold-out 每个至少 16 个有效位点，合起来覆盖至少两个自然负载窗口；hold-out 每跑一条之前恢复同一份冻结的 calibration 快照，不消费前序 hold-out 的样本。采集与评分的做法见 [testing-eta-acceptance.md](../engineering/testing-eta-acceptance.md)。

@@ -22,6 +22,10 @@ def test_additive_keys_are_exactly_the_contract_set():
         "equivalent_pruned",
         "equivalent_registered",
         "equivalent_ineffective",
+        # SEE-1754 §SPEC-004/020：eta_actual（静态先验误差对照）与
+        # eta_dynamic（在线动态 ETA 判据快照）
+        "eta_actual",
+        "eta_dynamic",
     })
 
 

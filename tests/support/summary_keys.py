@@ -14,6 +14,10 @@ SUMMARY_ADDITIVE_KEYS = frozenset({
     "equivalent_pruned",
     "equivalent_registered",
     "equivalent_ineffective",
+    # SEE-1754 §SPEC-004/020：正式 run 回填的静态先验误差对照与在线动态
+    # ETA 判据快照（只增键，既有键不删不改）
+    "eta_actual",
+    "eta_dynamic",
 })
 
 

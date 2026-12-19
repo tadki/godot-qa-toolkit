@@ -56,6 +56,7 @@
 | [`docs/architecture/artifacts-and-cache.md`](architecture/artifacts-and-cache.md) | `.qa-cache/` 与项目外制品的读写矩阵、写入纪律 |
 | [`docs/architecture/gutexec.md`](architecture/gutexec.md) | 执行层三个入口、选面投影、通道路由、隔离与槽位闸 |
 | [`docs/architecture/mutation-pipeline.md`](architecture/mutation-pipeline.md) | mutation 五阶段流水线当前态、数据流、关键状态 |
+| [`docs/architecture/mutation-eta.md`](architecture/mutation-eta.md) | mutation 的耗时估算：静态 ETA、在线 ETA、run 级读侧折叠、校准样本、模块落点 |
 
 ### 3.3 机器契约
 
@@ -68,7 +69,7 @@
 | [`mutation.md`](contracts/mutation.md) | `mutation` 入口、前置、旗标、plan-first、不耐受声明、集成判据 harness |
 | [`mutation-selection.md`](contracts/mutation-selection.md) | `mutation` 选面与判定基线：行级真值选面、卡尺寻址、prepare 续新 |
 | [`mutation-execution.md`](contracts/mutation-execution.md) | `mutation` 执行机制：W 通道、磁盘影子槽、缓存身份、warm 池、prefilter、差分与续跑 |
-| [`mutation-disclosures.md`](contracts/mutation-disclosures.md) | `mutation` 输出与披露：披露治理、测量仪表、进度面、中止契约、validity |
+| [`mutation-disclosures.md`](contracts/mutation-disclosures.md) | `mutation` 输出与披露：披露治理、测量仪表、进度面、中止契约、validity、耗时估算（ETA） |
 | [`mutation-equivalence.md`](contracts/mutation-equivalence.md) | `mutation` 等价账本：系统条目、项目账本 `.gqt-equivalents.json` 的字段与生效规则、守护判定、`site_decisions` 取值、寻址与具名失败 |
 | [`measure-static.md`](contracts/measure-static.md) | `measure` complexity / arch / parity / registry-diff |
 | [`measure-coverage.md`](contracts/measure-coverage.md) | `measure` coverage：行级映射投影、evidence bundle、遗留 sink 清理 |
@@ -103,6 +104,9 @@
 | [ADR-0020](adr/0020-errors-are-not-kills.md) | 报错不算击杀，划清 gqt 与测试的边界 |
 | [ADR-0021](adr/0021-differential-reuse-convergence-and-equivalence-ledger.md) | 差分复用收敛与等价账本：跳过判断单源化，身份只放影响杀活可信度的因素（收紧 ADR-0003 的 D4 并退役其 D5，修订 ADR-0019 的沿用条件） |
 | [ADR-0022](adr/0022-site-identity-content-signature-and-scope-hash.md) | 位点身份只用内容签名与 scope 哈希，不用绝对行号（修订 ADR-0004 的 D3） |
+| [ADR-0023](adr/0023-mutation-eta-online-and-read-side-fold.md) | mutation 的耗时估算：dry-run 给静态先验，正式 run 用在线动态 ETA，run 级值由读侧折叠得出 |
+| [ADR-0024](adr/0024-load-time-site-class.md) | 不可插桩且没有映射测试的位点归 `load_time`，不判 `uncovered` |
+| [ADR-0025](adr/0025-enumerable-tests-directory.md) | 普通目录 `--tests` 的选面可枚举，与显式脚本清单同摘要，击杀可沿用（补充 ADR-0021 的 D3） |
 
 ### 3.5 操作指南
 
@@ -143,6 +147,7 @@
 | [`docs/engineering/testing-replay.md`](engineering/testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
 | [`docs/engineering/testing-gate.md`](engineering/testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理 |
 | [`docs/engineering/testing-ci-gate.md`](engineering/testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 与升版、红源通知 |
+| [`docs/engineering/testing-eta-acceptance.md`](engineering/testing-eta-acceptance.md) | ETA 准确率验收：冻结 calibration 快照、全新 hold-out、`score` 判据 |
 | [`docs/engineering/add-checker.md`](engineering/add-checker.md) | 新增检查器的三层结构、步骤与通过判据 |
 
 ### 3.7 接入模板

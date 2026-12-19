@@ -206,7 +206,7 @@ class TestLineGranularityConstructionPin:
                    Mutant(file="calc.gd", line=5, column=11, operator="AOR",
                           original="+", mutated="-", kind="AOR"
                           ).with_scope("calc.gd::f", 2, "calc.gd#f#2")]
-        faces, selections, mapped = _site_line_granularity(
+        faces, selections, mapped, _instrumentable = _site_line_granularity(
             map_contract.view, truth_select, str(tmp_path), "res://calc.gd",
             "src text", {}, mutants, {"ta.gd": ["res://tests/ta.gd"]})
         assert mapped == {4: ["res://tests/ta.gd"]}
@@ -241,7 +241,7 @@ class TestLineGranularityConstructionPin:
         m = Mutant(file="calc.gd", line=9, column=11, operator="AOR",
                    original="+", mutated="-", kind="AOR"
                    ).with_scope("calc.gd::f", 1, "calc.gd#f#1")
-        faces, selections, mapped = _site_line_granularity(
+        faces, selections, mapped, _instrumentable = _site_line_granularity(
             map_contract.view, truth_select, str(tmp_path), "res://calc.gd",
             "src", {}, [m], {})
         assert faces is None and selections is None

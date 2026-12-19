@@ -193,13 +193,14 @@ def _timeout_result(request: RunRequest, e: subprocess.TimeoutExpired,
 def _status_for(returncode: int, blob: str) -> str:
     """跑完形态的判定：rc=0 且无任何 GUT 测试流证据 = 选面收集为空/没跑
     → ``not_run``（判定面 fail-close 同一证据判据 ``_GUT_RUN_EVIDENCE``
-    单源）；rc≠0 且引擎拉起失败证据 → ``launch_error``；其余 →
-    ``failed``。"""
+    单源）；rc≠0 且无 GUT 运行证据 → ``launch_error``（与 coverage runner
+    的 no-evidence 口径一致：二进制拉不起、立即退出、wrapper 失败与加载
+    失败同归此态，不能包装成测试失败）；rc≠0 且有运行证据 → ``failed``。"""
     if returncode == 0:
         # 先剥 ANSI 再匹配（与 parse_gut_totals 同源）：GUT 的测试行带
         # 颜色前缀，未剥色时行首匹配失效会把真实跑过的面误判成 not_run。
         return "passed" if has_run_evidence(blob) else "not_run"
-    if _looks_like_godot_launch_failure(blob):
+    if _looks_like_godot_launch_failure(blob) or not has_run_evidence(blob):
         return "launch_error"
     return "failed"
 

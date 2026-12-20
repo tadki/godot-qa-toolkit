@@ -203,7 +203,7 @@ def _prepare_map_fresh(project_root: str, files: list[str],
     SEE-1772 §SPEC-007 I5：实现收口 map_contract.warm_map_if_enabled
     公开单源（do_prewarm=True、swallow_prewarm_errors=True、timeout_s、
     outcome_sink 四参数表达 mutation 侧既有差异）。"""
-    from .mutation.map_contract import warm_map_if_enabled
+    from .mutation.face_events import warm_map_if_enabled
     warm_map_if_enabled(project_root, files, timeout_s=timeout_s,
                         outcome_sink=outcome_sink, do_prewarm=True,
                         swallow_prewarm_errors=True)
@@ -414,7 +414,7 @@ def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
     outcome = _last if isinstance(_last, dict) else {}
     if not (outcome.get("parallelism") or {}):
         return
-    from .mutation.map_contract import project_parallelism_keys
+    from .mutation.face_events import project_parallelism_keys
     _sum = result.setdefault("summary", {})
     project_parallelism_keys(_sum, outcome)
 

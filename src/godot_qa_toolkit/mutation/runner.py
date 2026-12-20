@@ -189,7 +189,6 @@ from ..gutexec.cold import _gut_extra_args  # noqa: E402,F401 — 同名转发
 from ..gutexec.cold import run_once as _gutexec_run_once  # noqa: E402
 from ..gutexec.types import RunRequest, Selection  # noqa: E402
 
-
 def _run_gut_on_project(project_root: str, timeout_s: int = 600,
                         tests_glob: str | None = None) -> tuple[int, str]:
     """在项目里 headless 跑 GUT；返回 (exit_code, 输出尾部)。
@@ -231,11 +230,9 @@ _LAST_RUN_STATUS: str | None = None
 # §SPEC-010（工作项 G）：当次 mutation run 的工况诊断（冷腿/冷直驱经本外壳、
 # 常驻腿经 worker_channel 收集，跨腿同文本去重）；投影面披露后清空。
 
-
 # SEE-1720 M-2 余量：被资源上限拦下的腿的具名消费——基线转具名
 # run_error、逐 mutant 记 run_error（不参与 killed/survive 判定）。
 _RESOURCE_CAP_STATUSES = ("gate_wait_timeout",)
-
 
 class _GutResourceCap(RuntimeError):
     """SEE-1720 M-2 余量②：GUT 腿被等槽上限拦下（gate_wait_timeout）。
@@ -248,7 +245,6 @@ class _GutResourceCap(RuntimeError):
         self.status = status
         self.tail = tail
 
-
 # 子进程环境/入口脚本的活动状态（mutant 循环内动态切换，见 _run_single_mutant）
 _ACTIVE_ENV: dict | None = None
 _ACTIVE_SCRIPT: str = GUT_SCRIPT_RES_PATH
@@ -258,7 +254,6 @@ _ACTIVE_GATE_ROOT: str | None = None
 
 # 自适应 timeout 倍数：per-mutant 上限 = baseline 实测耗时 × 该倍数。
 _TIMEOUT_SCALE = 2.0
-
 
 def run_mutation(file_path: str, project_root: str, budget: int = 50,
     timeout_s: int = 600, dry_run: bool = False,
@@ -367,11 +362,7 @@ def _baseline_health_precondition(project_root: str,
             "wall_s": meta.get("wall_s")}
 
 
-# SEE-1772 §SPEC-007 I1：公开入口。运行时委托（而非导入期别名）——
-# 既有测试在 runner._baseline_health_precondition 上打 patch，委托在
-# 调用时读当前属性，patch 缝保持生效。
-def baseline_health_precondition(*args, **kwargs):
-    return _baseline_health_precondition(*args, **kwargs)
+baseline_health_precondition = lambda *a, **kw: _baseline_health_precondition(*a, **kw)
 
 
 def _dry_run_static_preconditions(project_root, timeout_s) -> dict:
@@ -1365,5 +1356,4 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         calibration_recorded=bool(calibration_recorded),
         dynamic=(s.get("eta_dynamic") or None))
 
-# SEE-1772 §SPEC-007 I1：公开入口（同一可变对象）。
 LAST_GUT_DIAGNOSTICS = _LAST_GUT_DIAGNOSTICS

@@ -39,3 +39,11 @@ def read_gd_source(path: str | Path) -> tuple[str | None, str | None]:
         return Path(path).read_text(encoding="utf-8"), None
     except (OSError, UnicodeDecodeError, ValueError) as e:
         return None, f"unreadable: {type(e).__name__}: {e}"
+
+
+# SEE-1772 §SPEC-007 I2：roots 下全部 .gd 枚举的公开单源（排除集不变，
+# D-003 待裁决；mutation 多文件入口与 measurement._scope_complete 共用）。
+def enumerate_gd_files(roots) -> "list[str]":
+    """roots（Path 或 str 序列）下全部 .gd 文件的排序去重列表。"""
+    return sorted({str(p) for root in roots
+                   for p in Path(root).rglob("*.gd") if p.is_file()})

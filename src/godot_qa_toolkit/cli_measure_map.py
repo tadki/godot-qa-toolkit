@@ -125,7 +125,7 @@ def _project_map_parallelism(summary: dict, outcome: dict) -> None:
     """SEE-1753 §SPEC-007/更正：并行度四键与全局槽两键写入 summary。
     SEE-1772 §SPEC-007 I4：投影收口 map_contract.project_parallelism_keys
     公开单源（emit_slots_always=True 保持 map-update 恒写两键差异）。"""
-    from .mutation.map_contract import project_parallelism_keys
+    from .mutation.face_events import project_parallelism_keys
     project_parallelism_keys(summary, outcome, emit_slots_always=True)
 
 def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:

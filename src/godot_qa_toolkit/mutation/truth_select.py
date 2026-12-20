@@ -836,7 +836,6 @@ def _current_report_recipe_hash_cached(project_root: str,
     return injected.get("recipe_hash")
 
 
-
 def _current_report_recipe_hash(project_root: str) -> "str | None":
     """当前树的注入域 report_recipe hash（工具链面；R1 两面判定的第二面）。
 
@@ -852,7 +851,6 @@ def _current_report_recipe_hash(project_root: str) -> "str | None":
         os.environ.get("GQT_GODOT_BIN", ""))
 
 
-# SEE-1772 §SPEC-007 I1：公开入口（同一对象）。
 current_report_recipe_hash = _current_report_recipe_hash
 
 
@@ -1263,7 +1261,6 @@ def _outside_production_universe(project_root: str, rel: str) -> bool:
     return ("res://" + rel) not in universe
 
 
-# SEE-1772 §SPEC-007 I1：公开入口（同一对象）。
 outside_production_universe = _outside_production_universe
 
 
@@ -1488,10 +1485,3 @@ def resolve_function_selection(project_root: str | Path, target_file: str,
             "function_id": fid, "tests": scripts, "tests_glob": sel_dir,
             "zero_ref": False, "mapping": file_sel.get("mapping"),
             "ambiguous_names": []}
-
-
-
-
-
-
-

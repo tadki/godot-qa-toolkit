@@ -149,3 +149,51 @@ def current_changed_res() -> set[str]:
 def reset_prepare_events() -> None:
     global _PREPARE_EVENTS
     _PREPARE_EVENTS = {}
+
+
+def warm_map_if_enabled(project_root: str, files: list[str],
+                        timeout_s: "int | None" = None,
+                        outcome_sink: "dict | list | None" = None,
+                        do_prewarm: bool = False,
+                        swallow_prewarm_errors: bool = False) -> None:
+    from .truth_select import mode as _map_mode
+
+    if _map_mode() == "off":
+        return
+    if do_prewarm:
+        from .executor import prewarm_import
+
+        if swallow_prewarm_errors:
+            try:
+                prewarm_import(project_root)
+            except Exception as e:  # noqa: BLE001 — LOW-5 预热失败不打破
+                print(f"prewarm flow error (before refresh): {e}",
+                      file=__import__("sys").stderr)
+        else:
+            prewarm_import(project_root)
+    outcome_refresh = (
+        refresh(project_root, files)
+        if timeout_s is None
+        else refresh(project_root, files, timeout_s=timeout_s))
+    if outcome_sink is not None:
+        outcome_sink.append(outcome_refresh)
+
+
+# SEE-1772 §SPEC-007 I4：并行度披露投影公开单源（mutation success
+# summary 与 measure map-update summary 共用）。emit_slots_always 表达
+# 两调用方的既有差异：map-update 恒写全局槽两键，mutation 仅在有
+# parallelism 时写。键集合与写入顺序与两份内联版逐字相同。
+def project_parallelism_keys(summary: dict, outcome: dict,
+                             emit_slots_always: bool = False) -> None:
+    parallelism = outcome.get("parallelism") or {}
+    if not parallelism and not emit_slots_always:
+        return
+    if parallelism:
+        summary["shard_width"] = parallelism.get("shard_width")
+        summary["shard_width_source"] = parallelism.get("shard_width_source")
+        summary["gherkin_shards"] = parallelism.get("gherkin_shards")
+        summary["gherkin_shards_source"] = parallelism.get(
+            "gherkin_shards_source")
+    _slots, _slots_source = resolve_global_godot_slots()
+    summary["global_godot_slots"] = _slots
+    summary["global_godot_slots_source"] = _slots_source

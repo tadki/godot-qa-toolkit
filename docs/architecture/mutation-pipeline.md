@@ -32,7 +32,7 @@ flowchart LR
 | ① 位点收集与 scope manifest | 用 AST 定位变异点（全量生成，不做算子过滤）；提取 scope 集与稳定 id；过滤 `# gqt: no-mutate` 标记；把续行位点折叠到所在语句的起始行 | `ops.py`、`scopemanifest.py`、`sitefold.py`、`identity.py` |
 | ② 等价账本询问与位点选面 | 每文件问一次等价账本（系统条目 + 项目条目）；从归属地图取位点所在行的测试集并按测试集签名分组 | `equivalent.py`、`gdstatic.py`、`truth_select.py`、`truth_lines.py`、`planner.py` |
 | ③ 逐位点判定：覆盖、差分复用、预算 | 读续跑存储的 manifest 与逐位点条目；按第 6 节的固定顺序逐位点判一次，预算按差分后的重跑数计并截断；把位点切成分片 | `sitegate.py`、`diffengine.py`、`coverlink.py`、`verdict_source.py`、`timing.py`、`planning.py` |
-| ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`caliper_parallel.py`、`caliperchunks.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`reset_gates.py`（未接线，仅测试用）、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
+| ④ 执行 | 把目标路由到冷通道或常驻通道；在影子槽里写入 mutant、跑 GUT、判定 | `executor.py`、`runner.py`、`caliper_parallel.py`、`caliperchunks.py`、`runhelp.py`、`worker_channel.py`、`channel_router.py`、`beacon.py`、`directdrive.py`、`killbail.py`、`shadow.py`、`shadowpool.py` |
 | ⑤ 持久化与汇总 | 写续跑条目与 manifest、覆盖投影缓存、进度分片与成本先验；汇总成报告 | `resume2.py`、`coverlink.py`、`progress.py`、`cost_priors.py`、`merging.py`、`reporting.py`、`stagetiming.py` |
 
 依据：`sitegate.decide` 的固定顺序与 `planning._plan_file_chunks` 的编排。
@@ -84,7 +84,7 @@ sequenceDiagram
 | 地图只经 `map_contract` 维护 | `status` 只读；`refresh` 失败不装半成品 | `tests/unit/test_c3_map_contract_see1631.py` |
 | 差分只复用已证明的结论 | killed 要证书有效且击杀测试在该位点本次选面里才可跳过；两次卡住的击杀与 `suspect` 要测试面摘要相同才可跳过；survived、timeout、run_error 永远重跑；只缩小失效范围，不扩大复用 | `tests/unit/test_diff_matrix_see1420.py`、`tests/unit/test_see1756_resume_key.py` |
 | 通道路由的排除语义 | autoload、GUT 域与场景缓存持有的目标必判冷，原因码全量披露 | `tests/unit/test_see1550_channel_router.py` |
-| 常驻通道的重置门与致命处置 | 任一污染向量对应门必须触发；致命后整批作废 | `tests/unit/test_see1550_reset_gates.py`、`tests/unit/test_see1550_worker_channel.py` |
+| 常驻通道的重置门与致命处置 | 任一污染向量对应门必须触发；致命后整批作废 | `tests/unit/test_see1550_worker_channel.py`、`tests/unit/test_gutexec_resident_session_see1679.py`（hash 门致命）、`tests/unit/test_see1550_dw2_residual.py`（连接指纹/user:// 树漂移致命）；重置门模型模块已删，G3 设计稿见 ADR-0027 |
 | 冷通道同组内分片不改判定 | 同一批位点串行与并行的 verdict 逐 id 一致 | `tests/unit/test_see1691_cold_group_parallel.py` |
 | 续行位点折叠后取行事实 | 选面、预筛与 uncovered 判定用同一个折叠后的行 | `tests/unit/test_see1691_continuation_attribution.py` |
 | 地图消费链单点实现 | coverage、risk 与 mutation prefilter 经同一实现取覆盖 | `tests/integration/check_see1594_governance.py`（semantics 模式；经 `tests/unit/test_see1594_governance_semantics_gate.py` 的包装测试随 pytest 快车道运行） |

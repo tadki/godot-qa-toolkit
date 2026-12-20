@@ -65,7 +65,8 @@ gqt
 
 | 模块 | 现状（唯一进入方式） | deferred 触发条件（演进方向） |
 |---|---|---|
-| `fsprobe.py`（FsBaselineStore / probe_environment / recommend_projection） | 零写盘、只读探测；未接线 | 待 mutation 报告链决策是否采用 fs 启动税投影时接线——届时将其 `recommend_projection` 输出并入报告的 `summary.fs_projection`，并在 cli/collector 层落地，需配套基线 store 与运行期探测的成套新功能 |
+| `fsprobe.py`（FsBaselineStore / probe_environment / recommend_projection） | 零写盘、只读探测；未接线。SEE-1773 复核结论：**沿用 deferred 登记**（不删除至接线时恢复）——理由见 [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md) | 待 mutation 报告链决策是否采用 fs 启动税投影时接线——届时将其 `recommend_projection` 输出并入报告的 `summary.fs_projection`，并在 cli/collector 层落地，需配套基线 store 与运行期探测的成套新功能 |
 | `mutation/gdself_stats.py` | 仅 `python -m godot_qa_toolkit.mutation.gdself_stats --project-root <KOL>` 主动执行的一次性诊断脚本 | 无日常接线义务；gdself 正向索引立项且需定期量化收益时重估为周期工具 |
+| G3 静态重放门（设计稿，非模块） | `mutation/reset_gates.py` 已随 SEE-1773 删除（生产零 importer、七门中五门生产等价或更强、G6 无需独立门）；G3 是唯一无生产等价的重置门，设计稿（判定语义 + 所需输入 + 未接线原因）归档于 [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md) | 宿主 worker 协议新增逐成员静态值回报字段且 Owner 批准将 G3 升级为事前门（行为变更，另行立项）时按设计稿实现；届时本条目移除 |
 
 `fs_projection` 键不属于任何子命令的 `summary`；该接口属后续演进，不属于当前契约。

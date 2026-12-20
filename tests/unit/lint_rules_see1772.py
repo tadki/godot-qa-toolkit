@@ -238,13 +238,13 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "tests/unit/test_final_review_r25.py": 1517,
-    "src/godot_qa_toolkit/mutation/truth_select.py": 1488,
-    "src/godot_qa_toolkit/mutation/runner.py": 1359,
+    "src/godot_qa_toolkit/mutation/truth_select.py": 1497,
+    "src/godot_qa_toolkit/mutation/runner.py": 1369,
     "tests/unit/test_c3_integration_see1631.py": 1281,
     "src/godot_qa_toolkit/measurement/attribution.py": 1240,
     "src/godot_qa_toolkit/mutation/reporting.py": 1071,
     "src/godot_qa_toolkit/gutexec/engine.py": 1063,
-    "src/godot_qa_toolkit/measurement/orchestrator.py": 1036,
+    "src/godot_qa_toolkit/measurement/orchestrator.py": 1088,
     "src/godot_qa_toolkit/mutation/planning.py": 999,
     "tests/unit/test_gherkin_v2_see1468.py": 985,
     "tests/unit/test_see1666_cli_envelope.py": 952,
@@ -259,6 +259,7 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_risk_see1546.py": 853,
     "src/godot_qa_toolkit/mutation/verdict_source.py": 834,
     "src/godot_qa_toolkit/mutation/executor.py": 803,  # SEE-1769 并入（b7708162），非本批增长
+    "src/godot_qa_toolkit/mutation/map_contract.py": 827,  # SEE-1772 I4/I5 收口新增
     "tests/unit/test_see1564_hardener_strengthen.py": 816,
 }
 

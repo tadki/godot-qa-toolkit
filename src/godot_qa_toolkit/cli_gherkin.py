@@ -218,7 +218,8 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                                           timeout_s=args.timeout)
                 # SEE-1772 §SPEC-007 I10：信封组装收口 gherkin 公开单源。
                 from .gherkin.run import gherkin_result_envelope
-                return cli_envelope._emit(gherkin_result_envelope(probe))
+                return cli_envelope._emit(gherkin_result_envelope(
+                    probe, ok_field='suite_ok'))
             record = run_suite_dir(args.project_root, suite_dir_arg,
                                    timeout_s=args.timeout)
             from .gherkin.run import gherkin_result_envelope

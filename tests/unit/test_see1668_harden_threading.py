@@ -784,7 +784,7 @@ class TestGherkinGateNarrowExcept:
             self, tmp_path, monkeypatch):
         """`require_import_cache` 的非 SlotProvisionError 异常必须原样
         上抛——不得被导入门吞成「导入缓存失败」信封（CR-4 回退变异）。"""
-        import godot_qa_toolkit.mutation.shadow as shadow_mod
+        import godot_qa_toolkit.gutexec as shadow_mod
 
         proj = tmp_path / "proj"
         proj.mkdir()

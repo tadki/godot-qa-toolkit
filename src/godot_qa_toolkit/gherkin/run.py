@@ -282,10 +282,11 @@ def gherkin_error_envelope(error_msg: str, flag: str) -> dict:
             "failures": [{"reason": f"{flag}: {error_msg}"}]}
 
 
-def gherkin_result_envelope(record: dict) -> dict:
+def gherkin_result_envelope(record: dict,
+                            ok_field: str = "ok") -> dict:
     summary = {k: v for k, v in record.items() if k != "gut_diagnostics"}
     return with_gut_diagnostics(
-        {"tool": "gherkin", "ok": record["ok"],
+        {"tool": "gherkin", "ok": record[ok_field],
          "summary": summary, "failures": []},
         record.get("gut_diagnostics"))
 

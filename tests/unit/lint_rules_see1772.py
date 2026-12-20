@@ -560,22 +560,29 @@ _ENTRY_PRIVATE_IMPORT_DOMAINS = {"measurement", "mutation", "gherkin",
 
 
 def entry_private_import_offenders(files) -> list:
-    """入口层（cli.py + cli_*.py + gutrun.py）的 import 语句导入业务域
-    下划线私有名即红（基线为空：I1 处置后应零残留）。私有名本身保留在
-    定义域内给测试接缝，但入口不得依赖它们。"""
+    """入口层（cli.py + cli_*.py + gutrun.py）的 import 语句或模块属性
+    访问业务域下划线私有名即红（基线为空）。"""
     out = []
     for rel, path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
         for node in ast.walk(tree):
-            if not isinstance(node, ast.ImportFrom):
-                continue
-            root = (node.module or "").split(".")[0]
-            if root not in _ENTRY_PRIVATE_IMPORT_DOMAINS:
-                continue
-            for a in node.names:
-                if a.name.startswith("_"):
+            if isinstance(node, ast.ImportFrom):
+                root = (node.module or "").split(".")[0]
+                if root in _ENTRY_PRIVATE_IMPORT_DOMAINS:
+                    for a in node.names:
+                        if a.name.startswith("_"):
+                            out.append(
+                                f"{rel}: 导入业务域私有名 {node.module}.{a.name}"
+                                f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
+                                "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
+            # 模块属性访问：`<domain_mod>._private_name`
+            if (isinstance(node, ast.Attribute) and node.attr.startswith("_")
+                    and isinstance(node.value, ast.Name)):
+                # 检查是否是通过域名别名访问（如 _mutation_runner._x）
+                if node.value.id.startswith("_mutation_runner") or                    node.value.id.startswith("_runner"):
                     out.append(
-                        f"{rel}: 导入业务域私有名 {node.module}.{a.name}"
+                        f"{rel}: 模块属性访问业务域私有名 "
+                        f"{node.value.id}.{node.attr}"
                         f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
                         "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
     return out

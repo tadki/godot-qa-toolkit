@@ -46,6 +46,8 @@ def project_parallelism_keys(summary: dict, outcome: dict,
                              emit_slots_always: bool = False) -> None:
     """并行度四键与全局槽两键写入 summary（emit_slots_always 表达差异）。"""
     parallelism = outcome.get("parallelism") or {}
+    if not parallelism and not emit_slots_always:
+        return
     if parallelism:
         summary["shard_width"] = parallelism.get("shard_width")
         summary["shard_width_source"] = parallelism.get("shard_width_source")

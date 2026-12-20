@@ -1,4 +1,4 @@
-"""SEE-1772 §SPEC-002/003 规范沉淀：两条静态 lint 规则（非测试模块）。
+"""SEE-1772 §SPEC-002/003/005 规范沉淀：三条静态 lint 规则（非测试模块）。
 
 沿用 SEE-1658 M6 lint 门形态：规则实现在 ``lint_rules_*`` 模块、用例在
 ``test_atomization_lint_*``，随 pytest 全量执行（ci-pytest 快车道）。
@@ -26,6 +26,13 @@ measurement/classify、gutexec/workspace 槽克隆排除集——归 SEE-1771，
   dry-run 轻量预查的既有判定口径（全文本行匹配、不容忍等号空格、
   ``load(`` 不容空格），改动会变更 plancheck 判定结果——超 SEE-1772
   第一批授权；收敛另行立项。
+
+L3 ``file_length_offenders``——单文件 <800 行（§SPEC-005）。扫描域：
+``src/`` 与 ``tests/`` 全树 Python 文件。判定：不在基线且 ≥800 行 =
+新增超线；基线内文件行数超过登记值 = 变长。存量超线文件以
+``_FILE_LENGTH_BASELINE`` 登记（只摘不增）；文件删除或降回线内 =
+条目陈旧，由 ``file_length_baseline_hygiene`` 判红。函数长度不做
+lint（Owner 2026-12-20 裁决）；行数口径与基线语义见 L3 节的注释。
 """
 from __future__ import annotations
 

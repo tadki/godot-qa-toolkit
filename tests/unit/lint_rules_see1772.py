@@ -504,7 +504,8 @@ def entry_purity_offenders(rel, path) -> list:
 _RESIDENCY = {
     "src/godot_qa_toolkit/cli_envelope.py": {
         "_emit_godot_unavailable", "_emit", "emit_error", "_error_envelope",
-        "_usage_exit", "read_json_document", "write_json_report"},
+        "_usage_exit", "read_json_document", "write_json_report",
+        "print_unmatched_exclusions"},
     "src/godot_qa_toolkit/cli_preflight.py": {
         "_godot_bin_ready", "_apply_godot_bin_or_contract",
         "_resolve_project_root_or_contract",

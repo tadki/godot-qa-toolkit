@@ -79,3 +79,11 @@ def write_json_report(path, payload: dict, indent: int = 2,
     except OSError as e:
         return str(e)
     return None
+
+
+# SEE-1772 §SPEC-007 I8 类3：unmatched_exclusions stderr 提示单源。
+def print_unmatched_exclusions(tool_prefix: str, unmatched: list) -> None:
+    """unmatched gut_dir exclusion(s) 的 stderr 提示（suite 与 run 共用）。"""
+    import sys as _sys
+    print(f"{tool_prefix}: unmatched gut_dir exclusion(s): "
+          f"{unmatched}", file=_sys.stderr)

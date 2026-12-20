@@ -381,8 +381,7 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     unmatched = unmatched_exclusions(args.project_root, recipe)
     summary["unmatched_exclusions"] = unmatched
     if unmatched:
-        print(f"measure run: unmatched gut_dir exclusion(s): {unmatched}",
-              file=sys.stderr)
+        cli_envelope.print_unmatched_exclusions("measure run", unmatched)
     if ok and summary.get("exit_semantics") == \
             "artifacts_usable_union_uncertified_dual_arm":
         _disclose_dual_arm_unmeasurable(report)
@@ -430,8 +429,7 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
             "measure.suite", f"recipe write failed: {out_path}: {_w_err}"))
     unmatched = unmatched_exclusions(args.project_root, recipe)
     if unmatched:
-        print(f"measure suite: unmatched gut_dir exclusion(s): "
-              f"{unmatched}", file=sys.stderr)
+        cli_envelope.print_unmatched_exclusions("measure suite", unmatched)
     return cli_envelope._emit({
         "tool": "measure.suite",
         "ok": True,

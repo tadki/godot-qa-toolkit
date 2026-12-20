@@ -333,14 +333,21 @@ def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
             "cache_hits": cache_hits, "cache_misses": cache_misses,
             "causal_sites": causal_sites}
 
+# SEE-1772 §SPEC-007 I2：roots 下全部 .gd 枚举的公开单源（排除集不变，
+# D-003 待裁决；入口 _gd_targets_under_roots 与 _scope_complete 共用）。
+def enumerate_gd_files(roots) -> "list[str]":
+    """roots（Path 或 str 序列）下全部 .gd 文件的排序去重列表。"""
+    return sorted({str(p) for root in roots
+                   for p in Path(root).rglob("*.gd") if p.is_file()})
+
+
 def _scope_complete(scope_roots: list[str] | None,
                     target_files: list[str]) -> bool:
     """§SPEC-053：subset 不得标 comparable——目标集未覆盖 scope_roots 下
     全部 .gd 时，union/评分的 comparable 一律降为 false 并给原因。"""
     if not scope_roots:
         return True
-    scope_files = {str(x) for sr in scope_roots
-                   for x in Path(sr).rglob("*.gd") if x.is_file()}
+    scope_files = set(enumerate_gd_files(scope_roots))
     return scope_files <= {str(Path(tf)) for tf in target_files}
 
 def _build_unions(arm_a: dict, arm_b: dict, recipe_hash: str) -> list:

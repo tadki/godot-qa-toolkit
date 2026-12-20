@@ -8,6 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import argparse
+
+from .. import source_io
 import sys
 
 import json
@@ -119,9 +121,10 @@ def _risk_target_paths(args: argparse.Namespace) -> "tuple[list, dict | None]":
     不再按调用方 CWD 解析（同一写法在不同 CWD 下结果一致）。
     返回 (paths, missing_error)：missing_error 非 None 即调用方 `cli_envelope._emit`
     后终止。"""
-    root = Path(args.project_root)
-    paths = [(Path(p) if Path(p).is_absolute() else root / p)
-             for p in args.files]
+    # SEE-1772 §SPEC-007 I9：锚定口径改调 source_io 公开原语（相对锚定
+    # 项目根、绝对直过——与 mutation/coverage 同一实现）。
+    paths = [Path(x) for x in source_io.anchor_targets_to_project_root(
+        args.files, args.project_root)]
     missing = [str(p) for p in paths if not p.is_file()]
     if missing:
         return None, (

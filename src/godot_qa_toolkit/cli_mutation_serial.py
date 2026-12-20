@@ -1,7 +1,7 @@
 """SEE-1772 §SPEC-001：mutation 串行编排（dispatch + serial 车道）。
 
-从 cli.py 抽出：dispatch 判定、串行执行体与旗标归一。共享契约经
-``cli_support.X`` 晚绑定。"""
+从 cli.py 抽出：dispatch 判定、串行执行体与旗标归一；`mutation` 域与
+`timing` 的依赖按需在函数内延迟导入。"""
 
 from __future__ import annotations
 

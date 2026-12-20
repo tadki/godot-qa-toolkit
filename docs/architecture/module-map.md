@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义见其中的「deferred 登记」
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-20，源码 `63a6b08f`（§SPEC-001 拆分后）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **核对基准**：2026-12-20，源码 `1523b0e7`（§SPEC-001 拆分与窄返修后）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -60,11 +60,11 @@ flowchart TB
 | 单元 | M：依赖 | D：依赖 | 出处（M 的发起文件） |
 |---|---|---|---|
 | `cli.py` | `cli_gherkin`、`cli_measure`、`cli_measure_map`、`cli_measure_risk`、`cli_measure_run`、`cli_mutation`、`cli_mutation_serial`、`cli_support`、`cli_targets`、`doctor`、`grammar_override`、`gutrun` | `measurement` | `cli.py` 顶部 import 与 §SPEC-001 拆分再导出块 |
-| `cli_support.py` | `grammar_override` | `gutexec`、`measurement`、`mutation`、`projectroot` | 契约门与信封辅助的函数内导入 |
+| `cli_support.py` | 无 | `gutexec`、`measurement`、`mutation`、`projectroot` | 契约门与信封辅助的函数内导入（GrammarDriftError 导入随 F401 清理移除） |
 | `cli_targets.py` | `cli_support` | `measurement`、`mutation` | git 目标推导的函数内导入；共享契约面模块级晚绑定 |
 | `cli_gherkin.py` | `cli_support` | `gherkin`、`gutexec` | `cmd_gherkin` 的函数内导入；共享契约面模块级晚绑定 |
 | `cli_mutation.py` | `cli_mutation_serial`、`cli_support`、`cli_targets` | `gutexec`、`measurement`、`mutation`、`source_io` | 门控与 `cmd_mutation`；串行编排/目标推导/契约面模块级晚绑定 |
-| `cli_mutation_serial.py` | `cli_support` | `mutation`、`timing` | 串行编排的函数内导入；契约面模块级晚绑定 |
+| `cli_mutation_serial.py` | 无 | `mutation`、`timing` | 串行编排的函数内导入（未用 `cli_support` 导入随 F401 清理移除） |
 | `cli_measure.py` | `cli_support` | `arch`、`complexity`、`coverage`、`gutexec`、`measurement`、`projectroot`、`registry` | 各面板 handler；契约面模块级晚绑定 |
 | `cli_measure_map.py` | `cli_support` | `measurement`、`mutation` | `cmd_measure_map_update`；契约面模块级晚绑定 |
 | `cli_measure_run.py` | `cli_support` | `measurement`、`mutation` | measure run 判定与执行；契约面模块级晚绑定 |
@@ -86,7 +86,7 @@ flowchart TB
 | `timing.py` | 无 | `gutexec` | 延迟到 `gutexec.engine` |
 | `fsprobe.py` | 无 | `gutexec` | 延迟到 `gutexec.engine`（模块未接线） |
 
-矩阵里没有出现的 `digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py` 五个模块，M 与 D 都是空。依据：AST import 扫描，2026-12-20，`63a6b08f`（§SPEC-001 拆分后复扫；解析每个 `.py` 的 `import` 与 `from … import`，相对 import 解析到单元；不引入业务代码）。
+矩阵里没有出现的 `digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py` 五个模块，M 与 D 都是空。依据：AST import 扫描，2026-12-20，`1523b0e7`（§SPEC-001 拆分与 F401 清理后复扫；解析每个 `.py` 的 `import` 与 `from … import`，相对 import 解析到单元；不引入业务代码）。
 
 `complexity` 与 `registry` 互相依赖，但发生在不同文件上：`complexity/parity.py` 在模块级导入 `registry.functions`，`registry/functions.py` 在模块级导入 `complexity.gd_ast_oracle`；两个文件之间没有直接的循环。
 
@@ -138,7 +138,7 @@ flowchart TB
 | `risk` | `coverage`、`mutation`、`source_io` | 风险测量按需调用覆盖投影 |
 | `arch`、`complexity` | `scanwalk`、`source_io` | 枚举与读文件在扫描时才加载 |
 
-`cli.py` 的延迟导入目前没有测试守卫（未守卫）。依据：AST import 扫描，2026-12-20，`8a903c1f`。
+`cli.py` 的延迟导入目前没有测试守卫（未守卫）。依据：AST import 扫描，2026-12-20，`1523b0e7`。
 
 ### 3.3 未接线模块登记表
 

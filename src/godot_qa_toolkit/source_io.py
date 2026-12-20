@@ -42,7 +42,7 @@ def read_gd_source(path: str | Path) -> tuple[str | None, str | None]:
 
 
 # SEE-1772 §SPEC-007 I2：roots 下全部 .gd 枚举的公开单源（排除集不变，
-# D-003 待裁决；mutation 多文件入口与 measurement._scope_complete 共用）。
+# mutation 多文件入口与 measurement._scope_complete 共用）。
 def enumerate_gd_files(roots) -> "list[str]":
     """roots（Path 或 str 序列）下全部 .gd 文件的排序去重列表。"""
     return sorted({str(p) for root in roots

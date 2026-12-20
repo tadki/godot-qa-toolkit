@@ -470,3 +470,42 @@ def test_l9_positive_stdlib_and_non_business_clean(tmp_path):
                  "from .measurement.classify import discover_scope\n",
                  encoding="utf-8")
     assert entry_private_import_offenders([(rel, p)]) == []
+
+
+# ───────────── R5 键序钉（§SPEC-006 HIGH1） ──────────────────────────────
+
+def test_r5_plan_blocked_with_results_key_order():
+    """带 results 时键序必须为 tool/ok/summary/results/failures（旧 executor
+    逐字同序）。"""
+    from godot_qa_toolkit.mutation.plancheck import build_plan_blocked_payload
+    plan = {"problems": [], "elapsed_s": 0}
+    results = [{"file": "a.gd", "ok": False, "summary": {}, }]
+    payload = build_plan_blocked_payload(plan, results=results)
+    assert list(payload.keys()) == ["tool", "ok", "summary", "results",
+                                    "failures"], list(payload.keys())
+
+
+def test_r5_plan_blocked_without_results_key_order():
+    """不带 results 时键序为 tool/ok/summary/failures。"""
+    from godot_qa_toolkit.mutation.plancheck import build_plan_blocked_payload
+    plan = {"problems": [], "elapsed_s": 0}
+    payload = build_plan_blocked_payload(plan)
+    assert list(payload.keys()) == ["tool", "ok", "summary", "failures"]
+
+
+# ───────────── R6 清理（§SPEC-006 HIGH2 遗留） ──────────────────────────
+
+def test_r6_no_append_to_sink_in_map_disclosure():
+    """_append_to_sink 已移除（dead code）；map_disclosure 不含它。"""
+    src = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit" \
+        / "mutation" / "map_disclosure.py"
+    assert "_append_to_sink" not in src.read_text(encoding="utf-8")
+
+
+def test_r6_no_double_if_w_err_in_parity():
+    """cmd_measure_parity 无连续两个 if _w_err is not None。"""
+    src = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit" \
+        / "cli_measure_static.py"
+    t = src.read_text(encoding="utf-8")
+    count = t.count("if _w_err is not None")
+    assert count <= 1, f"发现 {count} 处 if _w_err is not None"

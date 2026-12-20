@@ -65,18 +65,6 @@ CLI_SPLIT_MAP = {
     ],
     "cli_measure_coverage": ["_lark_unexpected_input",
                              "cmd_measure_coverage"],
-    "cli_measure_run": [
-        "_acceptance_paused_single_arm", "_all_arms_valid", "_attribution_args",
-        "_attribution_usable", "_diagnose_summary", "_diagnose_gate",
-        "_dual_arm_uncertified", "_gd_targets_under_roots",
-        "_load_baseline_failures", "_load_run_recipe",
-        "_measure_causal_arg_error", "_measure_run_inputs",
-        "_measure_run_launch_ready", "_measure_run_summary",
-        "_measure_run_targets", "_measure_timeout_arg_error",
-        "_disclose_dual_arm_unmeasurable", "_run_measurement_or_emit",
-        "_write_measurement_report", "cmd_measure_diagnose",
-        "cmd_measure_run", "cmd_measure_suite", "union_certified",
-    ],
     "cli_measure_map": [
         "cmd_measure_map_update", "_map_update_invalid_payload",
         "_project_map_parallelism", "_map_update_success_summary",
@@ -178,3 +166,21 @@ def test_error_envelope_canonical_shape():
         "failures": [{"reason": "m"}]}
     assert list(_error_envelope("t", "m")) == \
         ["tool", "ok", "summary", "failures"]
+
+
+def test_cli_split_map_no_duplicate_keys():
+    """蓝图键不得重复——重复键会静默覆盖前一份，导致符号缺失。"""
+    from pathlib import Path
+    import ast as _ast
+    src = Path(__file__).resolve().parents[2] / "tests" / "unit" /         "test_see1772_cli_split_pins.py"
+    tree = _ast.parse(src.read_text(encoding="utf-8"))
+    for node in _ast.walk(tree):
+        if isinstance(node, _ast.Dict):
+            keys = []
+            for k in node.keys:
+                if isinstance(k, _ast.Constant) and isinstance(k.value, str):
+                    keys.append(k.value)
+                elif k is None:
+                    keys.append("**")
+            dups = [k for k in keys if keys.count(k) > 1 and k.startswith("cli")]
+            assert not dups, f"蓝图重复键: {sorted(set(dups))}"

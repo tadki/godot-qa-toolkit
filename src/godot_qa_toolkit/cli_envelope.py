@@ -60,7 +60,7 @@ def read_json_document(path) -> "tuple[object, str | None]":
 
 
 # SEE-1772 §SPEC-007 I8：cli 家族 JSON 报告落盘单源。indent=1/2、
-# trailing_newline（suite/diagnose 带尾换行，risk/static/coverage 不带）、
+# trailing_newline（suite/diagnose/parity/risk-persist 带尾换行，run 报告不带）、
 # mkdir（run 的报告落盘建父目录）四种既有行为用参数显式表达；返回
 # error_str 或 None，信封由调用方拼装（字节不变）。
 def write_json_report(path, payload: dict, indent: int = 2,

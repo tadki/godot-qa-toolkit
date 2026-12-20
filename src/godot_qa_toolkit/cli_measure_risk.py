@@ -203,7 +203,7 @@ def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
     SEE-1772 §SPEC-007 I5：实现收口 map_contract.warm_map_if_enabled
     公开单源（do_prewarm=False、timeout_s=None、无 outcome_sink 表达
     risk 侧既有差异）。"""
-    from .mutation.face_events import warm_map_if_enabled
+    from .mutation.map_disclosure import warm_map_if_enabled
     warm_map_if_enabled(project_root, files)
 
 

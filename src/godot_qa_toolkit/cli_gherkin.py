@@ -145,6 +145,7 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
         elif getattr(args, "gherkin_probe_keys", None):
             keys = [k.strip() for k in str(args.gherkin_probe_keys).split(",")
                     if k.strip()]
+            from .gherkin.addon import compile_preflight, resolve_feature
             compile_preflight(root)
             for k in keys:
                 resolve_feature(root, k)

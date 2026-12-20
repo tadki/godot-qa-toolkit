@@ -44,7 +44,6 @@ _LEDGER: list[dict] = []
 _INCREMENTED: set[tuple[str, str]] = set()
 _REGENERATED: set[str] = set()
 
-
 def mode() -> str:
     return (os.environ.get(ENV_MODE) or "auto").strip().lower()
 

@@ -33,10 +33,6 @@ def _gd_line(line: int | None) -> str:
     return f"GDScript source line {int(line)}"
 
 
-def _quoted_path(file_label: str) -> str:
-    return str(file_label)
-
-
 def conversion_error_message(file_label: str, gd_source: str,
                              exc: BaseException) -> str:
     """Diagnostic for the lark/gd2py conversion stage (source line directly)."""
@@ -44,7 +40,7 @@ def conversion_error_message(file_label: str, gd_source: str,
     where = _gd_line(line)
     return (
         f"{CONVERT_ERROR_PREFIX} gd2py conversion failed for "
-        f"{_quoted_path(file_label)} ({where}): "
+        f"{str(file_label)} ({where}): "
         f"{type(exc).__name__}: {_first_line(exc)} — the gdtoolkit "
         "GDScript grammar rejected this source; fix the GDScript syntax or "
         "update the gdtoolkit grammar (this is not a file read failure)"
@@ -103,7 +99,7 @@ def product_error_message(file_label: str, gd_source: str,
                   "converted product and report an upstream conversion defect")
     return (
         f"{CONVERT_ERROR_PREFIX} converted Python product validation failed "
-        f"for {_quoted_path(file_label)} ({where}): "
+        f"for {str(file_label)} ({where}): "
         f"{type(exc).__name__}: {getattr(exc, 'msg', _first_line(exc))} — "
         f"{action} (this is not a file read failure)"
     )
@@ -133,7 +129,7 @@ def convert_and_validate(gd_source: str, file_label: str
     except Exception as exc:  # noqa: BLE001 — sanitizer failure is conversion
         return None, (
             f"{CONVERT_ERROR_PREFIX} converted Python IR sanitization failed "
-            f"for {_quoted_path(file_label)}: {type(exc).__name__}: "
+            f"for {str(file_label)}: {type(exc).__name__}: "
             f"{_first_line(exc)} — the converted product could not be "
             "prepared for validation (this is not a file read failure)"
         )
@@ -145,7 +141,7 @@ def convert_and_validate(gd_source: str, file_label: str
     except Exception as exc:  # noqa: BLE001 — validation failure is data
         return None, (
             f"{CONVERT_ERROR_PREFIX} converted Python product validation "
-            f"failed for {_quoted_path(file_label)}: {type(exc).__name__}: "
+            f"failed for {str(file_label)}: {type(exc).__name__}: "
             f"{_first_line(exc)} — gd2py emitted an invalid Python product "
             "(this is not a file read failure)"
         )
@@ -162,11 +158,11 @@ def classify_failure(gd_source: str, file_label: str,
     if exc is not None:
         return (
             f"{CONVERT_ERROR_PREFIX} downstream consumer failed for "
-            f"{_quoted_path(file_label)}: {type(exc).__name__}: "
+            f"{str(file_label)}: {type(exc).__name__}: "
             f"{_first_line(exc)} — the converted Python product could not be "
             "measured (this is not a file read failure)"
         )
     return (
         f"{CONVERT_ERROR_PREFIX} conversion failed for "
-        f"{_quoted_path(file_label)}"
+        f"{str(file_label)}"
     )

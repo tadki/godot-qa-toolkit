@@ -65,13 +65,7 @@ def _error_envelope(tool: str, msg: str) -> dict:
             "summary": {"error": msg},
             "failures": [{"reason": msg}]}
 
-def _lark_unexpected_input() -> "tuple[type, ...]":
-    """lark 解析异常族（UnexpectedCharacters/UnexpectedToken 的公共基类）。
-
-    延迟导入保持 §SPEC-114 最小 CI 面（gdtoolkit/lark 缺席环境不因本
-    except 分支收集失败）。"""
-    from lark.exceptions import UnexpectedInput
-    return (UnexpectedInput,)
+# `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
 
 def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | None:
     """§SPEC-1525-002：--godot-bin 命令级覆盖注入（> GQT_GODOT_BIN > PATH），
@@ -155,6 +149,7 @@ def _gherkin_import_cache_gate(args: argparse.Namespace,
 
 # `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
 
+
 def _usage_exit(message: str) -> int:
     """§5 用法/装载错误档：stderr 可读提示，stdout 无 JSON，exit 2。"""
     print(f"gqt: usage error — {message}", file=sys.stderr)
@@ -202,7 +197,3 @@ def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
                 None)
     return None, it_doc
 
-def _gd_targets_under_roots(roots: list[Path]) -> list[str]:
-    targets = sorted({str(p) for root in roots
-                      for p in root.rglob("*.gd") if p.is_file()})
-    return targets

@@ -34,8 +34,8 @@ from .cli_support import (  # noqa: F401 — 再导出（patch 缝在 cli_suppor
     _apply_godot_bin_or_contract, _bootstrap_import_or_contract,
     emit_error,
     _emit, _emit_godot_unavailable, _error_envelope,
-    _gd_targets_under_roots, _gherkin_import_cache_gate,
-    _godot_bin_ready, _load_intolerant_config, _lark_unexpected_input,
+    _gherkin_import_cache_gate,
+    _godot_bin_ready, _load_intolerant_config,
     _resolve_project_root_or_contract, _usage_exit,
 )
 from .cli_targets import (  # noqa: F401 — 再导出
@@ -68,11 +68,12 @@ from .cli_measure_risk import (  # noqa: F401 — 再导出
     _risk_target_paths, _risk_targets_outside_map_universe,
     _risk_universe_precheck, cmd_measure_risk,
 )
-from .cli_measure import (  # noqa: F401 — 再导出
-    _diagnose_gate, _diagnose_summary, cmd_measure_arch,
-    cmd_measure_complexity, cmd_measure_coverage, cmd_measure_diagnose,
-    cmd_measure_parity, cmd_measure_registry_diff, cmd_measure_scope,
-    cmd_measure_suite,
+from .cli_measure_static import (  # noqa: F401 — 再导出
+    cmd_measure_arch, cmd_measure_complexity, cmd_measure_parity,
+    cmd_measure_registry_diff, cmd_measure_scope,
+)
+from .cli_measure_coverage import (  # noqa: F401 — 再导出
+    _lark_unexpected_input, cmd_measure_coverage,
 )
 from .cli_measure_map import (  # noqa: F401 — 再导出
     _map_update_invalid_payload, _map_update_success_summary,
@@ -80,12 +81,14 @@ from .cli_measure_map import (  # noqa: F401 — 再导出
 )
 from .cli_measure_run import (  # noqa: F401 — 再导出
     _acceptance_paused_single_arm, _all_arms_valid, _attribution_args,
-    _attribution_usable, _dual_arm_uncertified, _load_baseline_failures,
-    _load_run_recipe, _measure_causal_arg_error, _measure_run_inputs,
-    _measure_run_launch_ready, _measure_run_summary, _measure_run_targets,
-    _measure_timeout_arg_error, _disclose_dual_arm_unmeasurable,
-    _run_measurement_or_emit, _write_measurement_report, cmd_measure_run,
-    union_certified,
+    _attribution_usable, _diagnose_gate, _diagnose_summary,
+    _disclose_dual_arm_unmeasurable, _dual_arm_uncertified,
+    _gd_targets_under_roots,
+    _load_baseline_failures, _load_run_recipe, _measure_causal_arg_error,
+    _measure_run_inputs, _measure_run_launch_ready, _measure_run_summary,
+    _measure_run_targets, _measure_timeout_arg_error,
+    _run_measurement_or_emit, _write_measurement_report, cmd_measure_diagnose,
+    cmd_measure_run, cmd_measure_suite, union_certified,
 )
 
 

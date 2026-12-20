@@ -148,7 +148,7 @@ def test_cmd_level_invalid_arm_exits_one(tmp_path, capsys, monkeypatch):
                         lambda *a, **k: None)
     monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_support, "_gd_targets_under_roots",
+    monkeypatch.setattr(cli_measure_run, "_gd_targets_under_roots",
                         lambda roots: ["/p/calc.gd"])
     monkeypatch.setattr(cli_support, "_godot_bin_ready",
                         lambda p: ("/fake/godot", True, ""))
@@ -196,7 +196,7 @@ def test_stderr_lists_unmeasurable_files(tmp_path, capsys, monkeypatch):
                         lambda *a, **k: None)
     monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_support, "_gd_targets_under_roots",
+    monkeypatch.setattr(cli_measure_run, "_gd_targets_under_roots",
                         lambda roots: ["/p/calc.gd"])
     monkeypatch.setattr(cli_support, "_godot_bin_ready",
                         lambda p: ("/fake/godot", True, ""))

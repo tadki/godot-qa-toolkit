@@ -19,10 +19,10 @@ import pytest
 CLI_SPLIT_MAP = {
     "cli_support": [
         "_godot_bin_ready", "_emit", "_error_envelope",
-        "_emit_godot_unavailable", "_usage_exit", "_lark_unexpected_input",
+        "_emit_godot_unavailable", "_usage_exit",
         "_apply_godot_bin_or_contract", "_resolve_project_root_or_contract",
         "_bootstrap_import_or_contract", "_gherkin_import_cache_gate",
-        "_load_intolerant_config", "_gd_targets_under_roots",
+        "_load_intolerant_config",
     ],
     "cli_targets": [
         "_FILE_LINES_RE", "MutationTargetsUnavailable",
@@ -57,11 +57,23 @@ CLI_SPLIT_MAP = {
         "_risk_map_warmup", "_risk_report_persist", "_risk_gen_error_gate",
         "cmd_measure_risk",
     ],
-    "cli_measure": [
+    "cli_measure_static": [
         "cmd_measure_arch", "cmd_measure_complexity", "cmd_measure_parity",
         "cmd_measure_registry_diff", "cmd_measure_scope",
-        "cmd_measure_suite", "cmd_measure_coverage", "_diagnose_summary",
-        "_diagnose_gate", "cmd_measure_diagnose",
+    ],
+    "cli_measure_coverage": ["_lark_unexpected_input",
+                             "cmd_measure_coverage"],
+    "cli_measure_run": [
+        "_acceptance_paused_single_arm", "_all_arms_valid", "_attribution_args",
+        "_attribution_usable", "_diagnose_summary", "_diagnose_gate",
+        "_dual_arm_uncertified", "_gd_targets_under_roots",
+        "_load_baseline_failures", "_load_run_recipe",
+        "_measure_causal_arg_error", "_measure_run_inputs",
+        "_measure_run_launch_ready", "_measure_run_summary",
+        "_measure_run_targets", "_measure_timeout_arg_error",
+        "_disclose_dual_arm_unmeasurable", "_run_measurement_or_emit",
+        "_write_measurement_report", "cmd_measure_diagnose",
+        "cmd_measure_run", "cmd_measure_suite", "union_certified",
     ],
     "cli_measure_map": [
         "cmd_measure_map_update", "_map_update_invalid_payload",

@@ -297,7 +297,7 @@ def _measure_run_targets(args: argparse.Namespace) -> "tuple[list, list, dict | 
     """roots/targets 解析（原 cmd_measure_run 中段搬移）。返回
     (roots, targets, error)：error 非 None 即调用方 `cli_support._emit` 后终止。"""
     roots = [Path(r) for r in args.roots]
-    targets = cli_support._gd_targets_under_roots(roots)
+    targets = _gd_targets_under_roots(roots)
     if not targets:
         return None, None, (
             {"tool": "measure.run", "ok": False,
@@ -392,3 +392,153 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     return cli_support._emit({"tool": "measure.run", "ok": ok, "summary": summary,
                   "failures": ([] if ok else
                                [{"reason": "union invalid or arms invalid"}])})
+
+
+# ── SEE-1772 §SPEC-006：measure 配方一族并入（suite/diagnose 与两个
+# 诊断辅助、目标枚举辅助）——suite 生成配方（会拉起一次 godot --version
+# 探测版本），run 与 diagnose 消费配方并拉起测量；两者共享“配方 + roots”
+# 输入契约与 verify_recipe。门序为外部行为，逐字保留，不抽公共前置段。
+
+def cmd_measure_suite(args: argparse.Namespace) -> int:
+    from .measurement.exclusion_face import unmatched_exclusions
+    from .measurement.recipe import build_recipe
+
+    rc = cli_support._resolve_project_root_or_contract("measure.suite", args)
+    if rc is not None:
+        return rc
+    exclusions = []
+    for raw in args.exclude:
+        # D-W3A-1: entry may contain `://` (res://… schemes) — take scope at
+        # the FIRST colon and reason at the LAST; everything between is the
+        # entry. Missing any of the three segments stays fail-loud.
+        scope, _, remainder = raw.partition(":")
+        entry, sep, reason = remainder.rpartition(":")
+        if not scope or not sep or not entry or not reason:
+            error = (f"--exclude expects scope:entry:reason (entry may contain "
+                     f"':' as in res://…), got {raw!r}")
+            return cli_support.emit_error('measure.suite', error)
+        exclusions.append({"scope": scope, "entry": entry, "reason": reason})
+    recipe, error = build_recipe(
+        args.project_root, exclusions=exclusions,
+    )
+    if error is not None:
+        return cli_support.emit_error('measure.suite', error)
+    out_path = Path(args.out)
+    try:
+        out_path.write_text(
+            json.dumps(recipe, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8"
+        )
+    except OSError as e:
+        # §SPEC-001（B-BUG-001）：--out 写失败具名信封（带目标路径与原因），
+        # 不再裸 FileNotFoundError；不自动建目录。
+        return cli_support._emit(cli_support._error_envelope(
+            "measure.suite", f"recipe write failed: {out_path}: {e}"))
+    unmatched = unmatched_exclusions(args.project_root, recipe)
+    if unmatched:
+        print(f"measure suite: unmatched gut_dir exclusion(s): "
+              f"{unmatched}", file=sys.stderr)
+    return cli_support._emit({
+        "tool": "measure.suite",
+        "ok": True,
+        "summary": {
+            "recipe_version": recipe["recipe_version"],
+            "recipe_hash": recipe["recipe_hash"],
+            "out": str(out_path),
+            "gut_dirs": len(recipe["gut_face"]["dirs"]),
+            "gherkin_features": recipe["gherkin_face"]["count"],
+            "exclusions": len(recipe["exclusions"]),
+            "unmatched_exclusions": unmatched,
+        },
+        "failures": [],
+    })
+
+
+def _diagnose_summary(report: dict) -> dict:
+    return {
+        "report_version": report["report_version"],
+        "instrumentation": report["instrumentation"],
+        "features": [
+            {"key": f["key"],
+             "baseline_wall_s": f["baseline"].get("wall_s"),
+             "instrumented_wall_s": f["instrumented"].get("wall_s"),
+             "instrumented_timed_out": f["instrumented"].get("timed_out"),
+             "wait_commands": f["wait_commands"],
+             "attribution": f["attribution"]}
+            for f in report["features"]],
+    }
+
+def _diagnose_gate(report: dict) -> tuple[bool, list[dict]]:
+    """§SPEC-070 FR-5：diagnose 不再恒 ok=true——任一 feature 插桩腿
+    超时即为失败并具名披露。"""
+    timed_out = [f["key"] for f in report.get("features", [])
+                 if (f.get("instrumented") or {}).get("timed_out")]
+    failures = [{"reason": f"feature instrumented leg timed out: {k}"}
+                for k in timed_out]
+    return (not timed_out), failures
+
+def cmd_measure_diagnose(args: argparse.Namespace) -> int:
+    """§SPEC-048 diagnostic-only gherkin 计时模式。"""
+    import json as _json
+
+    from pathlib import Path as _P
+
+    from .measurement.diagnose import (
+        MeasurementError,
+        run_measurement_diagnose,
+    )
+    from .measurement.recipe import verify_recipe
+
+    rc = cli_support._resolve_project_root_or_contract(
+        "measure.diagnose", args,
+        target=(args.roots[0] if getattr(args, "roots", None) else None))
+    if rc is not None:
+        return rc
+
+    rc = cli_support._apply_godot_bin_or_contract("measure.diagnose", args)
+    if rc is not None:
+        return rc
+
+    # §SPEC-075/076：拉起任何 Godot 子进程前校验解析结果——不可用即领域错误
+    godot_cmd, godot_ok, godot_reason = cli_support._godot_bin_ready(_P(args.project_root))
+    if not godot_ok:
+        return cli_support._emit_godot_unavailable("measure.diagnose", godot_cmd,
+                                       godot_reason)
+
+    recipe_path = _P(args.recipe)
+    try:
+        recipe = _json.loads(recipe_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return cli_support.emit_error('measure.diagnose', f'recipe load failed: {e}')
+    ok, reason = verify_recipe(recipe)
+    if not ok:
+        return cli_support.emit_error('measure.diagnose', f'recipe invalid: {reason}')
+    targets = _gd_targets_under_roots([_P(r) for r in args.roots])
+    if not targets:
+        return cli_support._emit({"tool": "measure.diagnose", "ok": False,
+                      "summary": {"error": "no .gd targets under roots"},
+                      "failures": [{"reason": "no .gd targets"}]})
+    keys = [k.strip() for k in args.features.split(",") if k.strip()]
+    try:
+        report = run_measurement_diagnose(
+            args.project_root, targets, recipe, keys,
+            timeout_s=args.timeout, progress_out=args.out)
+    except MeasurementError as e:
+        return cli_support.emit_error('measure.diagnose', str(e))
+    try:
+        _P(args.out).write_text(
+            _json.dumps(report, ensure_ascii=False, indent=1) + "\n",
+            encoding="utf-8")
+    except OSError as e:
+        # §SPEC-007 同类收口：诊断报告写失败具名信封（带目标路径与原因）。
+        return cli_support._emit(cli_support._error_envelope(
+            "measure.diagnose",
+            f"diagnostic report write failed: {args.out}: {e}"))
+    ok, failures = _diagnose_gate(report)
+    return cli_support._emit({"tool": "measure.diagnose", "ok": ok,
+                  "summary": _diagnose_summary(report), "failures": failures})
+
+def _gd_targets_under_roots(roots: list[Path]) -> list[str]:
+    targets = sorted({str(p) for root in roots
+                      for p in root.rglob("*.gd") if p.is_file()})
+    return targets

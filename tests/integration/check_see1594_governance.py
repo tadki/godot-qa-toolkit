@@ -165,8 +165,8 @@ SINGLE_POINT_DEFS = {
 # 消费链断言（§SPEC-025）：文件 → 必须引用的符号（file:line 证据落 JSON）。
 CONSUMER_CHAIN = {
     "measure_coverage": [
-        ("src/godot_qa_toolkit/cli_measure.py", "cmd_measure_coverage",
-         "run_coverage"),
+        ("src/godot_qa_toolkit/cli_measure_coverage.py",
+         "cmd_measure_coverage", "run_coverage"),
         ("src/godot_qa_toolkit/coverage/runner.py", "run_coverage",
          "project_file_coverage"),
     ],

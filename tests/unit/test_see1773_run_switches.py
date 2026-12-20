@@ -301,3 +301,101 @@ def test_run_switches_pickle_roundtrip():
     restored = pickle.loads(pickle.dumps(s))
     assert restored == s
     assert rs.session_check_baseline() is None  # 序列化不触碰父进程槽
+
+
+# ─────── 返修 R2-3：父层盖章两调用点守护（Atlas 发现 3） ───────
+
+def test_build_chunks_stamps_switches(monkeypatch):
+    """executor 路盖章钉：``_build_chunks`` 的盖章调用点把当前会话槽写进
+    每个分片——摘除 ``_stamp_worker_switches(chunks)`` 调用本例即红
+    （实测确认首版八文件测试面摘除后全绿，见交付评论）。"""
+    from godot_qa_toolkit.mutation import executor as executor_mod
+    from godot_qa_toolkit.mutation import executor_impl
+
+    def fake_plan(*a, **k):
+        return [{"file": "/p/calc.gd", "total_sites": 1}], None, None
+
+    # _build_chunks 经 executor 模块属性活绑定调 _plan_file_chunks（与
+    # test_build_chunks_stamps_flags 同款 patch 目标）。
+    monkeypatch.setattr(executor_mod, "_plan_file_chunks", fake_plan)
+    rs.set_active_switches(rs.RunSwitches(check_baseline=True))
+    try:
+        chunks, _settled, _ctx = executor_impl._build_chunks(
+            ["/p/calc.gd"], "/p", 1, 60, None, 1,
+            break_on_baseline_failure=True, kill_bail=False)
+        assert chunks
+        assert all(c["run_switches"] == rs.RunSwitches(check_baseline=True)
+                   for c in chunks), (
+            "_build_chunks 必须盖章当前会话槽（摘调用即红）")
+    finally:
+        rs.set_active_switches(None)
+
+
+def test_run_parallel_passes_switches_to_payloads(tmp_path, monkeypatch):
+    """caliper 路盖章钉：``run_parallel`` 调用点把当前会话槽传给
+    ``_chunk_payloads``——摘除传参本例即红。搭台与
+    test_see1726_caliper_parallel 同形态（stub baseline/merge/池）。"""
+    from functools import partial
+
+    from godot_qa_toolkit.mutation import caliper_parallel as _cp
+    from godot_qa_toolkit.mutation.ops import Mutant
+
+    captured: dict = {}
+    payloads = [{"file": "x.gd", "summary": {}},
+                {"file": "x.gd", "summary": {}}]
+    real_payloads = payloads
+
+    def spy_payloads(**k):
+        captured.update(k)
+        return real_payloads
+
+    monkeypatch.setattr(_cp, "_chunk_payloads", spy_payloads)
+    monkeypatch.setattr(_cp, "_shared_baseline",
+                        lambda *a, **k: {"parallel_safe": True})
+    from godot_qa_toolkit.mutation import hang_registry as _hr
+    monkeypatch.setattr(_hr, "run_id", lambda: "h", raising=False)
+    monkeypatch.setattr(_cp, "_merge",
+                        lambda reports, payloads, jobs_eff: {
+                            "results": [{"summary": {"executed": 2,
+                                                     "jobs": 2}}],
+                            "failures": []})
+
+    class _NoPool:
+        def __init__(self, max_workers):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def map(self, fn, iterable):
+            return [{"summary": {}} for _ in iterable]
+
+    monkeypatch.setattr(_cp, "_pool_factory", partial(_NoPool))
+    mutants = []
+    for i in range(1, 3):
+        mutants.append(Mutant(file="x.gd", line=i, column=1,
+                              operator="AOR", original="+", mutated="-",
+                              kind="AOR").with_scope("x.gd::f",
+                                                    i, f"x.gd#f#{i}"))
+    rs.set_active_switches(rs.RunSwitches(intolerant_tests="/p/decl.json"))
+    try:
+        result = _cp.run_parallel(
+            path="/p/x.gd", project_root="/p", original_src="src",
+            mutants=mutants, executed_list=mutants, reused=[],
+            results_uncovered=[], prior_entries=[], scope_hashes={},
+            disclosures={}, budget=10, tests_glob=None, timeout_s=60,
+            precomputed_baseline=None, store2=None, timeout_factor=2.0,
+            header_hash="h", scoped=False, total_sites=2, identity=None,
+            worker_channel=None, select_mode="lines", selection_meta={},
+            requested_jobs=2, break_on_baseline_failure=False,
+            baseline_break_trigger="red", kill_bail=None,
+            run_started_monotonic=500.0, command_started_monotonic=100.0)
+        assert result is not None
+        assert captured.get("run_switches") == rs.RunSwitches(
+            intolerant_tests="/p/decl.json"), (
+            "run_parallel 必须把当前会话槽传给 _chunk_payloads（摘传参即红）")
+    finally:
+        rs.set_active_switches(None)

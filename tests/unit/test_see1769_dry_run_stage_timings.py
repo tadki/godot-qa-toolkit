@@ -11,7 +11,6 @@ runtime-mapping selection 成本并披露 map 规模；dry-run 零 GUT 不变。
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 
 from attribution_fixtures import write_map
@@ -23,6 +22,28 @@ TARGET_SRC = (
     "func sub(a, b):\n"
     "\treturn a - b\n"
 )
+
+
+class _FakeStageTime:
+    """Deterministic stand-in for `stagetiming.time`：阶段耗时只在接缝
+    包装器调用 advance 时增长——计时断言不再依赖真实 sleep（C13）。"""
+
+    def __init__(self) -> None:
+        self._now = 1000.0
+
+    def monotonic(self) -> float:
+        return self._now
+
+    def advance(self, seconds: float) -> None:
+        self._now += seconds
+
+
+def _patch_fake_stage_time(monkeypatch) -> _FakeStageTime:
+    from godot_qa_toolkit.mutation import stagetiming
+
+    fake = _FakeStageTime()
+    monkeypatch.setattr(stagetiming, "time", fake)
+    return fake
 
 
 def test_dry_run_reports_selection_stage_and_map_scale(
@@ -39,10 +60,11 @@ def test_dry_run_reports_selection_stage_and_map_scale(
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
 
+    fake_time = _patch_fake_stage_time(monkeypatch)
     real_site_granularity = planner.site_granularity
 
     def _slow_selection(*args, **kwargs):
-        time.sleep(0.12)
+        fake_time.advance(0.12)
         return real_site_granularity(*args, **kwargs)
 
     monkeypatch.setattr(planner, "site_granularity", _slow_selection)
@@ -79,7 +101,7 @@ def test_dry_run_planning_covers_map_preview(
     零 GUT 不变。①g 后 static_plan 全 run 恰一次（plan 门计算、per-file
     复用，见 test_dry_run_static_plan_computed_once_reused_in_planning）。"""
     from godot_qa_toolkit import cli
-    from godot_qa_toolkit.mutation import runner as mrunner
+    from godot_qa_toolkit.mutation import planner, runner as mrunner
     from godot_qa_toolkit.mutation import truth_select
 
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
@@ -91,13 +113,22 @@ def test_dry_run_planning_covers_map_preview(
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
 
+    fake_time = _patch_fake_stage_time(monkeypatch)
     real_preview = truth_select.map_preview_state
 
     def _slow_preview(*args, **kwargs):
-        time.sleep(0.09)
+        fake_time.advance(0.09)
         return real_preview(*args, **kwargs)
 
     monkeypatch.setattr(truth_select, "map_preview_state", _slow_preview)
+
+    real_site_granularity = planner.site_granularity
+
+    def _advancing_selection(*args, **kwargs):
+        fake_time.advance(0.05)
+        return real_site_granularity(*args, **kwargs)
+
+    monkeypatch.setattr(planner, "site_granularity", _advancing_selection)
 
     def _no_gut(*args, **kwargs):
         raise AssertionError("dry-run must not launch GUT")
@@ -187,10 +218,11 @@ def test_dry_run_resolve_selection_in_selection_stage(
     target.write_text(TARGET_SRC, encoding="utf-8")
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
 
+    fake_time = _patch_fake_stage_time(monkeypatch)
     real_resolve = truth_select.resolve_selection
 
     def _slow_resolve(*args, **kwargs):
-        time.sleep(0.09)
+        fake_time.advance(0.09)
         return real_resolve(*args, **kwargs)
 
     monkeypatch.setattr(truth_select, "resolve_selection", _slow_resolve)

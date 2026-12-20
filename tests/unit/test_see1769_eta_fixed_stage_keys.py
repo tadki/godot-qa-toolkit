@@ -10,23 +10,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from godot_qa_toolkit.mutation import executor, runner
+from godot_qa_toolkit.mutation import runner
 from godot_qa_toolkit.mutation.stagetiming import ETA_FIXED_STAGE_KEYS
 
 
 def test_fixed_stage_keys_single_source():
-    """两处扣除键集引用同一单源常量，且含 `instrument_prepare`、不含
-    `import_prepare`。"""
+    """单源常量含 `instrument_prepare`、不含 `import_prepare`；两处扣除
+    的行为钉见下方两个用例（runner 的腿样本与 executor 的 overhead）。"""
     assert "instrument_prepare" in ETA_FIXED_STAGE_KEYS
     assert "import_prepare" not in ETA_FIXED_STAGE_KEYS
-    src_runner = Path(runner.__file__).read_text(encoding="utf-8")
-    src_executor = Path(executor.__file__).read_text(encoding="utf-8")
-    assert "ETA_FIXED_STAGE_KEYS" in src_runner
-    assert "ETA_FIXED_STAGE_KEYS" in src_executor
 
 
 def test_record_eta_actual_deducts_instrument_prepare(tmp_path):

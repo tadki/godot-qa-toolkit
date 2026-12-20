@@ -396,11 +396,12 @@ def envelope_write_exit_offenders(files) -> list:
                   and node.func.value.id in sys_stdout_aliases):
                 hit = f"stdout.{node.func.attr}"
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                  and node.func.id in json_dumps_aliases
-                  and node.args and isinstance(node.args[0], ast.Call)
-                  and isinstance(node.args[0].func, ast.Name)
-                  and node.args[0].func.id == "print"):
-                hit = f"print({node.func.id}"
+                  and node.func.id == "print"):
+                for a in ast.walk(node):
+                    if (isinstance(a, ast.Call)
+                            and isinstance(a.func, ast.Name)
+                            and a.func.id in json_dumps_aliases):
+                        hit = f"print({a.func.id}"
             if hit:
                 out.append(f"{rel}: 直接写 stdout（{hit}，L{node.lineno}）—— 家族唯一写出口是 "
                            "cli_envelope._emit（SEE-1772-L4/§SPEC-006；stderr 提示不在限制内）")

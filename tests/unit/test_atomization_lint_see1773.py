@@ -11,6 +11,7 @@ from tests.unit.lint_rules_see1773 import (
     _DEFENSIVE_RESTORE_KEYS,
     env_switch_registry_offenders,
     env_write_points,
+    mutable_state_offenders,
     restore_enum_keys,
     src_files,
 )
@@ -124,3 +125,79 @@ def test_e1_missing_enum_entirely_is_red():
     hits = env_switch_registry_offenders(
         [("src/godot_qa_toolkit/other.py", ast.parse("x = 1\n"))])
     assert len(hits) == 1 and "_CLI_PROC_ENV_KEYS" in hits[0], hits
+
+
+def test_e2_real_tree_registry_consistent():
+    """真实树正门：src 全树模块级可变状态（写点通道）与登记表双向一致。"""
+    from tests.unit.lint_rules_see1773 import (
+        _MUTABLE_STATE_REGISTRY, module_state_candidates)
+    files = src_files()
+    cands = module_state_candidates(files)
+    assert ("src/godot_qa_toolkit/mutation/runner.py", "_ACTIVE_ENV") \
+        in cands, "扫描域失效：runner._ACTIVE_ENV 未被写点通道捕获"
+    assert ("src/godot_qa_toolkit/mutation/baseline.py",
+            "_BASELINE_FAILURE_REASONS") in cands
+    assert mutable_state_offenders(files) == []
+
+
+def test_e2_new_global_state_is_red():
+    """负例：新模块 global 写的模块级状态未登记即红，文案点名符号。"""
+    rel = "src/godot_qa_toolkit/mutation/newmod.py"
+    code = ("_NEW_STATE = None\n\n\n"
+            "def probe():\n"
+            "    global _NEW_STATE\n"
+            "    _NEW_STATE = {}\n")
+    hits = mutable_state_offenders(src_files() + [(rel, ast.parse(code))])
+    assert len(hits) == 1 and "_NEW_STATE" in hits[0], hits
+
+
+def test_e2_mutating_call_is_red():
+    """负例：模块级容器的原地变更（append）即状态，未登记红。"""
+    rel = "src/godot_qa_toolkit/mutation/newmod.py"
+    code = ("_ACC: list = []\n\n\n"
+            "def probe(x):\n"
+            "    _ACC.append(x)\n")
+    hits = mutable_state_offenders(src_files() + [(rel, ast.parse(code))])
+    assert len(hits) == 1 and "_ACC" in hits[0], hits
+
+
+def test_e2_cross_module_attr_store_is_red_on_target():
+    """负例：跨模块属性 Store（runner_dryrun 形态）判定落目标模块。"""
+    target = ("src/godot_qa_toolkit/mutation/fake_runner_x.py",
+              ast.parse("_FACE_MAP: dict = {}\n\n\ndef read():\n"
+                        "    return _FACE_MAP\n"))
+    writer = ("src/godot_qa_toolkit/mutation/fake_writer_x.py",
+              ast.parse("def bind():\n"
+                        "    from . import fake_runner_x as _rm\n"
+                        "    _rm._FACE_MAP = {}\n"))
+    hits = mutable_state_offenders(src_files() + [target, writer])
+    assert len(hits) == 1, hits
+    assert "fake_runner_x.py" in hits[0] and "_FACE_MAP" in hits[0]
+
+
+def test_e2_constant_containers_are_clean():
+    """正例：无写点的模块级容器/常量（变异表、__all__、frozenset）不判。"""
+    rel = "src/godot_qa_toolkit/mutation/newmod.py"
+    code = ('__all__ = ["probe"]\n'
+            "_TABLE = {'a': 1, 'b': 2}\n"
+            "_EXCLUDED = {'.git', '.qa-cache'}\n"
+            "_LIMIT = 20\n"
+            "def probe(x):\n"
+            "    return _TABLE.get(x) in _EXCLUDED or x == _LIMIT\n")
+    assert mutable_state_offenders(src_files() + [(rel, ast.parse(code))]) == []
+
+
+def test_e2_stale_registry_entry_is_red():
+    """负例：登记条目在树上消失即红（陈旧条目）。"""
+    from tests.unit.lint_rules_see1773 import (
+        mutable_state_offenders, _MUTABLE_STATE_REGISTRY)
+    ghost = dict(_MUTABLE_STATE_REGISTRY)
+    ghost["src/godot_qa_toolkit/ghost_mod.py"] = {"_GHOST": "不存在"}
+    import tests.unit.lint_rules_see1773 as lr
+    saved = lr._MUTABLE_STATE_REGISTRY
+    lr._MUTABLE_STATE_REGISTRY = ghost
+    try:
+        hits = mutable_state_offenders(src_files())
+    finally:
+        lr._MUTABLE_STATE_REGISTRY = saved
+    assert len(hits) == 1 and "_GHOST" in hits[0], hits

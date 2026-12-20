@@ -161,5 +161,354 @@ def env_switch_registry_offenders(files) -> "list[str]":
 
 
 def offenders(files) -> "list[str]":
-    """E 家族聚合（当前仅 E1）。"""
-    return env_switch_registry_offenders(files)
+    """E 家族聚合（E1–E2）。"""
+    return env_switch_registry_offenders(files) \
+        + mutable_state_offenders(files)
+
+
+# ─────────────────────────────── E2 ───────────────────────────────
+#
+# E2 ``mutable_state_offenders``——模块级可变状态白名单（§SPEC-001 A4 的
+# lint 化）。判据：``_LAST_*``/``_ACTIVE_*`` 等模块级可变状态必须登记进
+# ``_MUTABLE_STATE_REGISTRY``，新增未登记即红；条目陈旧（符号消失）即红。
+#
+# 状态判定主轴是**写点通道**（语义定义：模块作用域赋值名在 src 内存在
+# 任一写点即状态）：同模块 ``global`` 声明、原地变更方法调用、
+# Subscript Store、AugAssign；或经 import 别名解析的跨模块属性
+# Store/AugAssign/原地变更（如 executor_impl 对 ``runner._BASELINE_RED_MAP``
+# 的 ``|=``、runner_dryrun 对 ``_FACE_SCRIPT_BY_BASENAME`` 的重绑）。
+# 无写点的模块级容器（变异表、词表、``__all__``、frozenset 排除集等
+# 常量）不判——E2 只管可变状态，不管常量。
+#
+# 登记表每条注明所有权与读写者（A4 逐条登记事实，lint 只消费
+# (文件, 名字) 键集合；与 docs/architecture/module-map.md 的活绑定登记
+# 互为镜像，文档化落点由 Archi 阶段写入）。
+
+_MUTATING_METHODS = {
+    "append", "extend", "insert", "clear", "pop", "remove", "update",
+    "add", "discard", "setdefault", "popitem",
+    "symmetric_difference_update", "difference_update",
+    "intersection_update",
+}
+
+_MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
+    "src/godot_qa_toolkit/mutation/runner.py": {
+        "_LAST_RUN_STATUS":
+            "owner runner.py；写 runner.py:219-220（global+覆盖）；"
+            "读 src 零（仅信息性披露态）；tests patch test_see1720_status_seams.py",
+        "_ACTIVE_ENV": "owner runner.py；写 runner.py:734/747/791；读 runner.py:210（RunRequest 组装）；tests patch 6 文件",
+        "_ACTIVE_SCRIPT": "owner runner.py；写 runner.py:734/750/752/792；读 runner.py:210；tests patch 6 文件",
+        "_ACTIVE_GATE_ROOT": "owner runner.py；写 runner.py:734/757/793；读 runner.py:211；tests patch 6 文件",
+        "_ACTIVE_ALLOW_TESTS": "owner runner.py；写 runner.py:610/613；读 runner.py:742/786/1080 + 活绑定 runhelp.py:300/412、runner_support.py:290、reporting.py:935；tests patch test_see1610_impl_test_filter.py",
+        "_ACTIVE_ALLOW_SCOPE": "owner runner.py；写 runner.py:610/614；读活绑定 runner_support.py:246；tests patch test_see1610_impl_test_filter.py",
+        "_adaptive_timeout": "owner runner.py；写 runner.py:1011-1012；读 runner.py:763 + 活绑定 runhelp.py:268、worker_channel.py:664；tests patch 4 文件",
+        "_BASELINE_RED_MAP": "owner runner.py；写 runner.py:1019-1022 + 跨文件 executor_impl.py:233（|= 原地扩）；读 runner.py 多点 + reporting.py:504；tests patch 6 处",
+        "_FACE_SCRIPT_BY_BASENAME": "owner runner.py；写 runner_dryrun.py:141-142（跨文件重绑）+ tests 原地键操作；读 reporting.py:515/893；tests patch test_see1738_wait_samples_real_forms.py",
+        "_LAST_LEG_TAIL": "owner runner.py；写 runner.py:769-770；读 runner.py:913 + 活绑定 runner_support.py:183-204；tests 读 test_see1728_k.py",
+    },
+    "src/godot_qa_toolkit/mutation/runner_support.py": {
+        "_LAST_GUT_DIAGNOSTICS":
+            "GUT 诊断累积面 B（canonical 定义）；写 runner_support.py:87-95、"
+            "executor_impl.py:514-515；读 run_lifecycle.py:31、merging.py:57、"
+            "runner_entry.py:17 门面；tests 10 文件原地操作——A5 上收单一持有者前保留",
+    },
+    "src/godot_qa_toolkit/mutation/face_events.py": {
+        "_PREPARE_EVENTS": "owner face_events.py；写 :95/115/140（global）；读 prepare 事件投影",
+    },
+    "src/godot_qa_toolkit/mutation/hang_registry.py": {
+        "_STORE_ROOT": "owner hang_registry.py；写 :39/:62（configure）；读落盘表路径",
+        "_RUN_ID": "owner hang_registry.py；写 :39/:62（configure）；读 hang 事件归属",
+        "_RUN_START": "owner hang_registry.py；写 :39/:62（configure）；读 hang 事件时间",
+        "_STORE_WARNED": "owner hang_registry.py；写 :139（once-warn）；读落盘失败提示",
+        "_MEMORY": "hang 事件内存累积面（披露键 hang_events）；写 run 内 append；读 hang_registry 读者",
+    },
+    "src/godot_qa_toolkit/mutation/host_wait.py": {
+        "_STORE_ROOT": "owner host_wait.py；写 :45/:229；读历史表路径",
+        "_PERSIST_WARNED": "owner host_wait.py；写 :146（once-warn）",
+        "_HISTORY": "owner host_wait.py；写历史记录；读 test_see1728_k.py",
+        "_LAST_RESOLUTION": "owner host_wait.py；写 :190-212；读 reset_history 清 :231",
+    },
+    "src/godot_qa_toolkit/mutation/progress.py": {
+        "_pruned_roots": "owner progress.py；写 :74（global）；读剪枝判定",
+        "_run_seq_ms": "owner progress.py；写 :74（序列计数）",
+        "_run_seq": "owner progress.py；写 :74（序列计数）",
+    },
+    "src/godot_qa_toolkit/mutation/truth_select.py": {
+        "_LEDGER": "attribution 台账（自动续新/回退事件，非 GUT 诊断）；写 :65 append；读 :51 ledger()；清 :58-61；conftest autouse reset",
+        "_INCREMENTED": "owner truth_select.py；增量臂去重；写/读 select 链",
+        "_REGENERATED": "owner truth_select.py；重建去重；写/读 select 链；tests patch test_see1728_g_r7r8r9.py:195",
+        "_REFRESH_LOCK_DEPTH": "per-path 锁深计数（原地 setdefault/del）",
+    },
+    "src/godot_qa_toolkit/mutation/gdstatic.py": {
+        "_class_script_maps": "手工缓存；写扫描回填；tests patch test_see1756_static_type_pins.py",
+        "_member_script_intros": "手工缓存；写扫描回填",
+        "_scan_cache": "手工缓存（上限 _SCAN_CACHE_LIMIT）；tests clear test_see1754_decl_scan.py",
+    },
+    "src/godot_qa_toolkit/mutation/identity.py": {
+        "_VERSION_CACHE": "版本缓存；写探测回填；tests clear test_see1674_spec010_version_cache.py",
+        "_VERSION_PROBE_CACHE": "版本探测缓存；tests clear 同上",
+        "_SCENE_REF_CACHE": "场景引用缓存；写扫描回填",
+        "_last_body_reason": "owner identity.py；写 :631（global）；读 body 判定披露",
+    },
+    "src/godot_qa_toolkit/mutation/shadow.py": {
+        "_GIT_DELTA_CACHE": "git delta 缓存；写扫描回填",
+    },
+    "src/godot_qa_toolkit/mutation/baseline.py": {
+        "_BASELINE_FAILURE_REASONS":
+            "基线预跑失败原因旁路表（键=(root,tests_glob)，返回契约被测试"
+            "替身钉死故走旁路）；写 _run_baseline_snapshot 失败路径"
+            "（Subscript Store/pop）；读 _precompute_baselines 降级告警",
+    },
+    "src/godot_qa_toolkit/mutation/shadowpool.py": {
+        "WARNED_NO_FCNTL": "once-warn 旗标（fcntl 缺席提示）；写 :75-77（global）",
+    },
+    "src/godot_qa_toolkit/mutation/equivalent.py": {
+        "_env_warned": "once-warn 旗标；写 :105",
+        "_verdict_table_warned": "once-warn 旗标；写 :664",
+    },
+    "src/godot_qa_toolkit/mutation/sitegate.py": {
+        "_killer_conservative_warned": "once-warn 旗标；写 :179",
+    },
+    "src/godot_qa_toolkit/run_switches.py": {
+        "_ACTIVE_SWITCHES":
+            "SEE-1773 A3：CLI 旗标会话槽（唯一真身）；写 "
+            "cli_mutation.cmd_mutation（set/finally reset）经 "
+            "set_active_switches；读 session_* 三个取值 helper；"
+            "tests test_see1773_run_switches.py",
+    },
+    "src/godot_qa_toolkit/cli_mutation.py": {
+        "_MUTATION_PREPARE_OUTCOMES": "prepare outcome sink；写 :220/316（作为 outcome_sink 传入）；清 :462；读 :495；tests 读 test_see1772_cli_split_pins.py",
+    },
+    "src/godot_qa_toolkit/gutrun.py": {
+        "_LIVE_SESSIONS": "活动会话登记；写 add :340、discard :104/356；读 test_gut_run_exec_see1706.py",
+    },
+    "src/godot_qa_toolkit/gutexec/engine.py": {
+        "_atexit_registered": "临时文件 atexit 钩子登记；写 :754（global，只升不降）；读 atexit 回调",
+        "_BINARY_KIND_CACHE": "二进制 kind 缓存；写 :420/:442；重置钩子 reset_binary_kind_cache；tests patch 8 处/5 文件",
+        "_warned_no_fcntl": "once-warn 旗标；写 :846/:931/:939；重置钩子 reset_warn_state",
+        "_TEMP_FILES": "临时文件登记；写 :754（global）；读 atexit 清理 + tests",
+        "_PDEATHSIG_DISCLOSED": "once-warn 旗标；写 :154",
+    },
+    "src/godot_qa_toolkit/gutexec/resident.py": {
+        "_channel_ns": "接缝命名空间（worker_channel 导入时注册）；写 :53 bind_channel_namespace；tests patch 2 处",
+    },
+    "src/godot_qa_toolkit/gherkin/mutate_runner.py": {
+        "_LAST_GUT_DIAGNOSTICS": "GUT 诊断累积面 A（gherkin mutate，与 runner_support 同名互不相干）；写 :133-134/:175-176；落键后清 :225；tests 3 文件原地操作——A5 上收前保留",
+        "_WORKER_DIAG_LINES": "worker stdout 行缓冲（LEDGER A 原料管线，str 非诊断条目）；写泵线程；tests 4 文件",
+        "_WORKER_STDERR_LINES": "worker stderr 行缓冲（同上）；写泵线程",
+        "_WORKER_DIAG_THREAD": "泵线程引用；写 :387",
+    },
+    "src/godot_qa_toolkit/measurement/shadowio.py": {
+        "GUT_DIAGNOSTICS_LEDGER": "GUT 诊断累积面 C（measurement，公开名）；写 :108-110；读 orchestrator 出口/cli 出口/runner_support 吸收；tests 5 文件——A5 上收前保留",
+    },
+    "src/godot_qa_toolkit/measurement/recipe.py": {
+        "_TOOLCHAIN_CACHE": "工具链探测缓存；写 :314；tests 读 test_c3r22_qa_r2_returns_see1645.py",
+    },
+    "src/godot_qa_toolkit/measurement/backup.py": {
+        "_PROBE_LOCK_DEPTH": "per-path 探针锁深计数（原地 setdefault/del，无 global）",
+    },
+    "src/godot_qa_toolkit/gdtoolkit_compat.py": {
+        "_WARMED": "one-shot init 旗标；写 :43；tests patch test_c3r14_qa_defects.py",
+        "_PARSER_WRAPPED": "one-shot init 旗标；写 :24",
+    },
+    "src/godot_qa_toolkit/grammar_override.py": {
+        "_INSTALLED": "one-shot init 旗标；写 :58（幂等安装守卫）",
+    },
+}
+
+def _module_scope_assigns(tree) -> "dict[str, int]":
+    """模块作用域赋值名（不进函数/类体；Try/If/With/For/While 的直接
+    体算模块级——进程能力探针的 try/except 条件赋值在内）：
+    {name: lineno}。from-import 的绑定不算赋值（真身归属定义模块）。"""
+    out: "dict[str, int]" = {}
+    containers = (ast.Try, ast.If, ast.With, ast.For, ast.While,
+                  ast.AsyncWith, ast.AsyncFor)
+
+    def visit(stmts) -> None:
+        for node in stmts:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.ClassDef)):
+                continue
+            if isinstance(node, ast.Assign):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        out.setdefault(t.id, node.lineno)
+            elif isinstance(node, ast.AnnAssign) \
+                    and isinstance(node.target, ast.Name) \
+                    and node.value is not None:
+                out.setdefault(node.target.id, node.lineno)
+            elif isinstance(node, containers):
+                for sub in (list(getattr(node, "body", []))
+                            + list(getattr(node, "orelse", []))
+                            + list(getattr(node, "finalbody", []))):
+                    visit([sub])
+
+    visit(tree.body)
+    return out
+
+
+def _import_aliases(rel: str, tree,
+                    module_set: "set[str]") -> "dict[str, str]":
+    """本文件的模块别名 → 目标模块路径（godot_qa_toolkit.* 点路径）。
+    覆盖 ``from .pkg import mod as a``、``from . import mod as a``、
+    ``import godot_qa_toolkit.pkg.mod as a``；函数内延迟导入一并收集。
+    无别名的绝对多级属性链（``godot_qa_toolkit.x.y._z``）不在解析面。"""
+    parts = rel[len("src/"):-3].split("/") if rel.startswith("src/") \
+        else rel.split("/")[:-1]
+    pkg = parts[:-1]
+    aliases: "dict[str, str]" = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in module_set:
+                    aliases[alias.asname or alias.name.split(".")[0]] = \
+                        alias.name
+        elif isinstance(node, ast.ImportFrom) and (
+                node.level == 0
+                and (node.module or "").startswith("godot_qa_toolkit")
+                or node.level > 0):
+            if node.level == 0:
+                base_parts = node.module.split(".")
+            else:
+                base_parts = pkg[:len(pkg) - (node.level - 1)] \
+                    + (node.module.split(".") if node.module else [])
+            base = ".".join(base_parts)
+            for alias in node.names:
+                full = f"{base}.{alias.name}" if base else alias.name
+                if full in module_set:
+                    aliases[alias.asname or alias.name] = full
+    return aliases
+
+
+def _has_write(tree, name: str) -> bool:
+    """同模块写点：global 声明 / AugAssign / Subscript Store / 原地
+    变更方法调用（Name 载荷）。"""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Global) and name in node.names:
+            return True
+        if isinstance(node, ast.AugAssign) \
+                and isinstance(node.target, ast.Name) \
+                and node.target.id == name:
+            return True
+        if isinstance(node, ast.Subscript) \
+                and isinstance(node.ctx, ast.Store) \
+                and isinstance(node.value, ast.Name) \
+                and node.value.id == name:
+            return True
+        if (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == name
+                and node.func.attr in _MUTATING_METHODS):
+            return True
+    return False
+
+
+def _cross_write_attrs(tree, aliases,
+                       target_names: "set[str]") -> "set[str]":
+    """跨模块写点命中的目标模块属性名集合：Attribute 赋值（Assign）/
+    AugAssign / Subscript Store / 原地变更方法调用，经别名解析落在目标
+    模块的模块级赋值名上。"""
+    hit: "set[str]" = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for t in node.targets:
+                if (isinstance(t, ast.Attribute)
+                        and isinstance(t.value, ast.Name)
+                        and t.attr in target_names
+                        and aliases.get(t.value.id)):
+                    hit.add(t.attr)
+        if isinstance(node, ast.AugAssign) \
+                and isinstance(node.target, ast.Attribute) \
+                and isinstance(node.target.value, ast.Name):
+            t_rel = aliases.get(node.target.value.id)
+            if t_rel and node.target.attr in target_names:
+                hit.add(node.target.attr)
+        if isinstance(node, ast.Subscript) \
+                and isinstance(node.ctx, ast.Store) \
+                and isinstance(node.value, ast.Attribute) \
+                and isinstance(node.value.value, ast.Name):
+            t_rel = aliases.get(node.value.value.id)
+            if t_rel and node.value.attr in target_names:
+                hit.add(node.value.attr)
+        if (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Attribute)
+                and isinstance(node.func.value.value, ast.Name)):
+            t_rel = aliases.get(node.func.value.value.id)
+            if t_rel and node.func.value.attr in target_names \
+                    and node.func.attr in _MUTATING_METHODS:
+                hit.add(node.func.value.attr)
+    return hit
+
+
+def module_state_candidates(files) -> "dict[tuple[str, str], int]":
+    """{(rel, name): 行号}：模块级赋值名中存在任一 src 写点者。"""
+    module_set = set()
+    for rel, _tree in files:
+        if rel.startswith("src/"):
+            module_set.add(rel[len("src/"):][:-3].replace("/", "."))
+    assigns = {rel: _module_scope_assigns(tree) for rel, tree in files}
+    candidates: "dict[tuple[str, str], int]" = {}
+    for rel, tree in files:
+        names = assigns[rel]
+        for name in names:
+            if _has_write(tree, name):
+                candidates[(rel, name)] = names[name]
+    for rel, tree in files:
+        aliases = _import_aliases(rel, tree, module_set)
+        if not aliases:
+            continue
+        target_rels = set(aliases.values())
+        per_target: "dict[str, set[str]]" = {}
+        for t_rel in target_rels:
+            t_file = "src/" + t_rel.replace(".", "/") + ".py"
+            if t_file in assigns:
+                per_target[t_rel] = set(assigns[t_file])
+        if not per_target:
+            continue
+        for t_rel, t_names in per_target.items():
+            for attr in _cross_write_attrs(tree, aliases, t_names):
+                t_file = "src/" + t_rel.replace(".", "/") + ".py"
+                candidates.setdefault((t_file, attr),
+                                      assigns[t_file][attr])
+    return candidates
+
+
+# tests patch 缝事实（不参与 E2 判定，Archi 文档化素材）：src 无写点
+# 但被 tests 大量 setattr 重绑的模块级绑定——改名/换宿主即测试地震。
+_PATCH_SEAM_NOTES: "dict[str, dict[str, str]]" = {
+    "src/godot_qa_toolkit/mutation/executor.py": {
+        "_worker_pool": "进程池工厂缝；tests setattr 45 处/21 文件——重构地震面，动不得",
+    },
+    "src/godot_qa_toolkit/mutation/caliper_parallel.py": {
+        "_pool_factory": "进程池工厂缝；tests setattr 2 文件",
+    },
+    "src/godot_qa_toolkit/mutation/identity.py": {
+        "_SCENE_REF_MT": "场景引用缓存锁（进程内互斥，导入后不变）",
+    },
+    "src/godot_qa_toolkit/mutation/runner.py": {
+        "_TIMEOUT_SCALE": "常量 2.0（无写点）；runhelp.py:58 另有同名重复常量（SEE-1768 B4 已知面）",
+    },
+}
+
+
+def mutable_state_offenders(files) -> "list[str]":
+    """E2：模块级可变状态与登记表双向一致。"""
+    problems: "list[str]" = []
+    candidates = module_state_candidates(files)
+    for (rel, name) in sorted(candidates):
+        if rel not in _MUTABLE_STATE_REGISTRY \
+                or name not in _MUTABLE_STATE_REGISTRY[rel]:
+            problems.append(
+                f"{rel}:L{candidates[(rel, name)]}: 模块级可变状态 {name} "
+                "未登记进 _MUTABLE_STATE_REGISTRY（E2）—— 新增状态须逐条"
+                "登记所有权与读写者，或改为显式上下文对象")
+    registered = {(rel, name)
+                  for rel, names in _MUTABLE_STATE_REGISTRY.items()
+                  for name in names}
+    for (rel, name) in sorted(registered - set(candidates)):
+        problems.append(
+            f"{rel}: 登记条目 {name} 在树上不存在或已无写点（E2 陈旧"
+            "条目）—— 摘除登记或恢复符号")
+    return problems

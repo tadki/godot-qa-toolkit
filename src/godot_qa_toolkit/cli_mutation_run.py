@@ -179,8 +179,8 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # 面 / 基线报错集 / 差集披露旗标 / timing history 都不得跨 run 沿用
     # （并行入口在 executor.run_mutation_files 里清；此前串行入口只清
     # 前三者之外的都不清，同进程多次 run 会互相污染）。
-    from .mutation.runner import LAST_GUT_DIAGNOSTICS as _ld_serial
-    _ld_serial.clear()
+    from .mutation import runner as _mutation_runner_run
+    _mutation_runner_run._LAST_GUT_DIAGNOSTICS.clear()
     # §SPEC-023(c)：卡住登记表（落盘带锁、跨次运行保留）绑定本轮项目根与
     # 运行号——与并行入口同口径。
     import uuid as _uuid_hang_serial
@@ -225,6 +225,7 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # 等待上限解析投影进单文件 summary（此前只在 executor 的并行投影落，
     # `--jobs 1` / `--mutation` / `--lines` 走的串行入口收进累积面却从不
     # 投影）。无诊断 / 无解析零键增量（与并行投影同口径）。
+    _ld_serial = _mutation_runner_run._LAST_GUT_DIAGNOSTICS
     if _ld_serial:
         result["summary"]["gut_diagnostics"] = list(_ld_serial)
     # §SPEC-023(c)：本轮卡住登记表投影（串行入口与并行入口同面）。

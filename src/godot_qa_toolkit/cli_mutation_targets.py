@@ -15,7 +15,7 @@ import subprocess
 
 from pathlib import Path
 
-from . import cli_envelope, cli_preflight
+from . import cli_envelope
 
 
 _FILE_LINES_RE = re.compile(r"^(?P<file>.+\.gd)#(?P<spec>[0-9][0-9,\-]*)$")

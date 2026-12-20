@@ -8,17 +8,14 @@ _bootstrap_import_or_contract（导入引导门）四道运行环境门，外加
 
 from __future__ import annotations
 
-import json
 
 from . import cli_envelope
 
 import argparse
-import os
 
 from pathlib import Path
 
-from .gutexec.engine import detect_binary_kind, reset_binary_kind_cache
-from .grammar_override import GrammarDriftError
+from .gutexec.engine import detect_binary_kind
 
 def _godot_bin_ready(project_root: Path,
                      cmd: str | None = None) -> tuple[str, bool, str]:
@@ -53,7 +50,6 @@ def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | N
     from .gutexec.engine import (
         BinaryConfigError,
         apply_godot_bin_override,
-        detect_binary_kind,
         resolve_env_godot_bin_relative,
     )
 

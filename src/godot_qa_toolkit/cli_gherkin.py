@@ -291,7 +291,7 @@ def _gherkin_import_cache_gate(args: argparse.Namespace,
     关断），失败原因指向导入缓存缺失本身——不再只有 validator 的
     `V2: harness smoke_check red`（A-081 起点）。非 Godot 目录无此门。
     `root` 缺省用 `args.project_root`（CR-2：directory 形态传实际根）。"""
-    from .mutation.shadow import SlotProvisionError, require_import_cache
+    from .gutexec import SlotProvisionError, require_import_cache
 
     try:
         require_import_cache(
@@ -302,4 +302,3 @@ def _gherkin_import_cache_gate(args: argparse.Namespace,
 
 
 # `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
-

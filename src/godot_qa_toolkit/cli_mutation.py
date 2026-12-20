@@ -527,7 +527,7 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     # 顺序与 master 一致：预导入守卫先于启动校验（缺 godot 时用户最先该
     # 看到的也是"先 --import"这一 master O-1 口径）
     try:
-        from .mutation.shadow import require_import_cache
+        from .gutexec import require_import_cache
         require_import_cache(args.project_root)
     except Exception as ge:  # noqa: BLE001 — 预导入守卫原因优先
         reason = str(ge)

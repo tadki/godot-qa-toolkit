@@ -402,6 +402,8 @@ def static_module_boundary_offenders(rel, path) -> list:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             mod = _normalize_domain(node.module or "")
+            if node.level == 0 and not (node.module or "").startswith("godot_qa_toolkit."):
+                continue  # 标准库或第三方，不检查
             root = mod.split(".")[0]
             if root in _STATIC_FORBIDDEN_ROOTS:
                 out.append(f"{rel}: 导入 {node.module}（L{node.lineno}）—— "

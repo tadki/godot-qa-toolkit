@@ -332,18 +332,12 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
     _num_err = _mutation_numeric_arg_error(args)
     if _num_err is not None:
         return cli_envelope._usage_exit(_num_err)
-    # SEE-1623 M3：--check-baseline 单点 env 提前到 plan 门之前——此前
-    # 只在 serial 路径设置，dry-run plan-only 早退形态从未执行检查
-    # （Harti BUG-6：承诺的基线检查零发生）。
-    if getattr(args, "check_baseline", False):
-        os.environ["GQT_MUTATION_CHECK_BASELINE"] = "1"
-    # SEE-1667 §SPEC-016(1)/(5)：--intolerant-tests 的 env 开关在入口
-    # （plan 门之前）设置，所有会建图的形态都能到达消费点（truth_select
-    # auto-build 腿 env 单点）；进程级恢复由 main() 的 _CLI_PROC_ENV_KEYS
-    # finally 承担。入口即校验（(2)）：损坏/形态不符 dry-run 同样即拒。
+    # SEE-1773 A3：--check-baseline / --intolerant-tests 的开关经
+    # run_switches 会话槽显式注入（cli_mutation_run._dispatch_mutation
+    # 统一 set/finally reset），不再写 os.environ——消费点保持「槽优先、
+    # env 回退」，所有会建图的形态都能到达消费点。入口即校验（(2)）：
+    # 损坏/形态不符 dry-run 同样即拒。
     if getattr(args, "intolerant_tests", None):
-        os.environ["GQT_MEASUREMENT_INTOLERANT_TESTS"] = \
-            str(args.intolerant_tests)
         from .measurement.recipe import load_intolerant_config
         it_err, it_cfg = load_intolerant_config(args.intolerant_tests,
                                                  tool="mutation")
@@ -417,12 +411,32 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # 此处直接引用——解释器/导入时间计入 CLI 相位，不漏 0.19s。
     from . import COMMAND_STARTED_MONOTONIC
     command_started = COMMAND_STARTED_MONOTONIC
-    from .gutexec.engine import detect_binary_kind
-    from .mutation.map_contract import MapContractError
-
     rc = _mutation_entry_gates(args)
     if rc is not None:
         return rc
+    # SEE-1773 A3：CLI 旗标开关（--check-baseline / --intolerant-tests /
+    # --fail-on-red-baseline）经 run_switches 会话槽显式注入——入口门后
+    # set、命令出口 finally 复位（等价旧「入口门写 env + 串行局部恢复 +
+    # main() 进程级枚举恢复」的防跨命令泄漏语义，且不再触碰 os.environ）。
+    # 注入必须先于 plan 门与 prepare 阶段（二者先于 dispatch 消费开关）。
+    from .run_switches import RunSwitches, set_active_switches
+    set_active_switches(RunSwitches(
+        check_baseline=True if getattr(args, "check_baseline", False)
+        else None,
+        intolerant_tests=(str(args.intolerant_tests)
+                          if getattr(args, "intolerant_tests", None)
+                          else None),
+        fail_on_red_baseline=True
+        if getattr(args, "fail_on_red_baseline", False) else None))
+    try:
+        return _cmd_mutation_body(args, command_started)
+    finally:
+        set_active_switches(None)
+
+def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
+    from .gutexec.engine import detect_binary_kind
+    from .mutation.map_contract import MapContractError
+
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
     # cli_preflight._apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
     # 判定结果即可（平台分支与 key 二进制成分共用判定）。

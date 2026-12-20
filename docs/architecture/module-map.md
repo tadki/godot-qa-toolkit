@@ -229,19 +229,21 @@ flowchart TB
 | 未接线模块登记表（第 3.3 节） | 引入未接线模块，或接线、删除 | 更新登记表，并同步契约入口的「deferred 登记」 |
 | 环境变量开关通道（第 4.1 节） | 新增或删除一个经环境变量传给域模块的旗标，或改了域读点 | 更新第 4.1 节，并核对 `cli.py` 的 `_CLI_PROC_ENV_KEYS` |
 
-### 4.1 旗标经进程环境变量传给域模块（SEE-1768 A3）
+### 4.1 旗标经进程环境变量传给域模块（SEE-1768 A3；SEE-1773 A3 结构化）
 
-入口层（`cli_mutation` / `cli_mutation_run`）的几个旗标不作为参数传给域模块，而是写进进程环境变量，由域模块自己读；`main()` 在一次调用结束时按 `_CLI_PROC_ENV_KEYS` 这份固定清单把环境恢复到调用前。新增这类开关时，写点、域读点与恢复清单三处要一起改；漏登记恢复清单，开关就会泄漏到同进程的下一次调用。
+mutation 的三个 CLI 旗标开关（`--check-baseline` / `--intolerant-tests` / `--fail-on-red-baseline`）自 SEE-1773 起不再写进程环境变量：`cli_mutation.cmd_mutation` 在入口门后把旗标构造为 `run_switches.RunSwitches` 注入会话槽，命令出口 `finally` 复位；域消费点经 `session_*` 取值 helper 读槽，None（旗标未给）回退读环境变量——用户从 shell 设置与测试注入的用户配置面保留，行为与改前一致。新增这类开关时改 `RunSwitches` 字段、`cmd_mutation` 注入与域消费点三处；`os.environ` 的新写点必须登记进 `_CLI_PROC_ENV_KEYS`（lint E1，`tests/unit/lint_rules_see1773.py` 强制双向一致）。
 
-| 开关 | 写点 | 域读点 | 恢复 |
+| 开关 | src 写点 | 域读点 | 恢复 |
 |---|---|---|---|
-| `GQT_MUTATION_CHECK_BASELINE`（`--check-baseline`） | `cli_mutation.py::_mutation_entry_gates`、`cli_mutation_run.py::_run_mutation_serial` | `mutation/runner_dryrun.py::_check_baseline_requested`（常量定义在 `mutation/runner_support.py`） | `_CLI_PROC_ENV_KEYS`；`_run_mutation_serial` 结束时另恢复一次 |
-| `GQT_MEASUREMENT_INTOLERANT_TESTS`（`--intolerant-tests`） | 同上两处 | `mutation/truth_select.py::_intolerant_tests_config` | 同上 |
-| `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE`（`--fail-on-red-baseline`） | `cli_mutation_run.py::_run_mutation_serial` | `measurement/orchestrator.py::fail_on_red_baseline` | 只在 `_run_mutation_serial` 结束时恢复，不在 `_CLI_PROC_ENV_KEYS` 里 |
-| `GQT_GODOT_BIN`（`--godot-bin`） | `gutexec/engine.py::apply_godot_bin_override` 与 `resolve_env_godot_bin_relative`，由 `cli_preflight.py::_apply_godot_bin_or_contract` 调用 | `gutexec/engine.py` 的二进制解析链、`measurement/recipe.py`、`mutation/truth_select.py` 的新鲜度缓存键 | `_CLI_PROC_ENV_KEYS` |
-| `GQT_ATTRIBUTION_MAP_MODE` | `cli.py` 不写，只来自调用方的环境 | `mutation/truth_select.py::mode` | 列在 `_CLI_PROC_ENV_KEYS` 里 |
+| `GQT_MUTATION_CHECK_BASELINE`（`--check-baseline`） | 无（SEE-1773 起经 run_switches 会话槽） | `mutation/runner_dryrun.py::_check_baseline_requested`（会话槽优先；env 回退，常量定义在 `mutation/runner_support.py`） | 无需（src 零写点；原两处写点与两处恢复已随 SEE-1773 摘除） |
+| `GQT_MEASUREMENT_INTOLERANT_TESTS`（`--intolerant-tests`） | 无（同上） | `mutation/truth_select.py::_intolerant_tests_config`（会话槽优先；env 回退） | 无需（同上） |
+| `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE`（`--fail-on-red-baseline`） | 无（同上） | `measurement/orchestrator.py::fail_on_red_baseline`（会话槽优先；env 回退） | 无需（同上；原 `_run_mutation_serial` 局部恢复已摘除，恢复不对称问题随之消失） |
+| `GQT_GODOT_BIN`（`--godot-bin`） | `gutexec/engine.py::apply_godot_bin_override` 与 `resolve_env_godot_bin_relative`，由 `cli_preflight.py::_apply_godot_bin_or_contract` 调用 | `gutexec/engine.py` 的二进制解析链、`measurement/recipe.py`、`mutation/truth_select.py` 的新鲜度缓存键 | `_CLI_PROC_ENV_KEYS`（lint E1 登记） |
+| `GQT_ATTRIBUTION_MAP_MODE` | `cli.py` 不写，只来自调用方的环境 | `mutation/truth_select.py::mode` | 列在 `_CLI_PROC_ENV_KEYS` 里（lint E1 防御性恢复登记 `_DEFENSIVE_RESTORE_KEYS`） |
 
-依据：`grep -rn` 各开关名在 `src/` 的命中（2026-12-21，`967e1781`）。开关对消费方的语义（取值与优先级）归 [mutation.md](../contracts/mutation.md) 与 [measure-run.md](../contracts/measure-run.md)，本文只登记进程内的传递路径。
+会话槽所有权（`run_switches._ACTIVE_SWITCHES`）：写者 `cli_mutation.cmd_mutation`（set/finally reset）；读者 `mutation.runner_dryrun`、`mutation.truth_select`、`measurement.orchestrator` 三处消费点；`run_switches` 是顶层共享模块（零包内依赖），不新增业务域间依赖边。
+
+依据：`grep -rn` 各开关名在 `src/` 的命中（2026-12-21，`843a30e7` 基线 + SEE-1773 A3 交付）。开关对消费方的语义（取值与优先级）归 [mutation.md](../contracts/mutation.md) 与 [measure-run.md](../contracts/measure-run.md)，本文只登记进程内的传递路径。
 
 ## 5. 已知限制
 

@@ -465,7 +465,13 @@ def _default_map_reuse(path: str | None) -> tuple[str | None, str | None]:
 
 def _intolerant_tests_config() -> "dict | list | None":
     """§SPEC-PLANFIRST 任务 1：源码契约用例的 --intolerant-tests 声明
-    豁免接线（env 单点；中断报告草稿可直接保存后经此生效）。"""
+    豁免接线（SEE-1773 A3：CLI 旗标经 run_switches 会话槽显式注入，优先
+    于 env；env 回退保留用户 shell 与测试注入面。中断报告草稿可直接
+    保存后经此生效）。"""
+    from ..run_switches import session_intolerant_tests
+    explicit = session_intolerant_tests()
+    if explicit:
+        return json.loads(Path(explicit).read_text(encoding="utf-8"))
     it_path = os.environ.get("GQT_MEASUREMENT_INTOLERANT_TESTS", "")
     if it_path.strip():
         return json.loads(Path(it_path.strip()).read_text(

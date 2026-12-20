@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 
 
 
@@ -57,7 +56,10 @@ def _reuse_coverage_flag(args: argparse.Namespace) -> bool:
 def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
                        command_started_monotonic: "float | None" = None
                        ) -> dict:
-    """mutation 子命令派发（串行 / 并发编排两径，<800/复杂度纪律拆分）。"""
+    """mutation 子命令派发（串行 / 并发编排两径，<800/复杂度纪律拆分）。
+
+    SEE-1773 A3：旗标开关的会话槽注入在 cmd_mutation 全程包裹（plan 门
+    与 prepare 阶段先于本函数消费开关），本函数只读不写槽。"""
     from .timing import TimingStore
 
     files = args.files
@@ -128,34 +130,11 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
 def _run_mutation_serial(args: argparse.Namespace, binary_kind: str,
                          command_started_monotonic: "float | None" = None
                          ) -> dict:
-
-    # SEE-1356 L1：SPEC-009 dry-run 跳过 timing store 读写。
-    timing_store = None
-    # C3-R9 退回4（§SPEC-034）：CLI 旗标 → 环境开关只在本次 mutation
-    # 期间生效，结束恢复进程环境到操作前（此前永久写入使同进程后续
-    # 操作带上前一个命令的开关——批内顺序依赖的根因）。
-    _switches: dict = {}
-
-    def _set_switch(key: str, value: str) -> None:
-        _switches[key] = os.environ.get(key)
-        os.environ[key] = value
-
-    if getattr(args, "check_baseline", False):
-        _set_switch("GQT_MUTATION_CHECK_BASELINE", "1")
-    if getattr(args, "fail_on_red_baseline", False):
-        _set_switch("GQT_MEASUREMENT_FAIL_ON_RED_BASELINE", "1")
-    if getattr(args, "intolerant_tests", None):
-        _set_switch("GQT_MEASUREMENT_INTOLERANT_TESTS",
-                    str(args.intolerant_tests))
-    try:
-        return _run_mutation_serial_body(args, binary_kind,
-                                         command_started_monotonic=command_started_monotonic)
-    finally:
-        for _key, _old in _switches.items():
-            if _old is None:
-                os.environ.pop(_key, None)
-            else:
-                os.environ[_key] = _old
+    """串行快路径入口（C3-R9 开关注入已上收 dispatch 的 run_switches
+    会话槽——直接调用本函数的测试不再经过 dispatch，槽为空时域消费点
+    按 env 用户配置面回退，与改前旗标缺省形态一致）。"""
+    return _run_mutation_serial_body(args, binary_kind,
+                                     command_started_monotonic=command_started_monotonic)
 
 def _run_mutation_serial_body(args: argparse.Namespace,
                               binary_kind: str,

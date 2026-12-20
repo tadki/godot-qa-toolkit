@@ -1160,22 +1160,24 @@ def test_r5_increment_failure_keeps_old_bytes(tmp_path, monkeypatch):
 
 def test_r9_env_switches_restored_after_serial_mutation(monkeypatch,
                                                         tmp_path):
-    """C3-R9 退回4（§SPEC-034）：进程内串行 mutation 的 CLI 旗标开关只在
-    本次操作期间生效——run_mutation 期间可见、返回后进程环境恢复到操作前
-    （同进程后续操作不再带上前一个命令的开关）。"""
+    """C3-R9 退回4（§SPEC-034）迁移钉（SEE-1773 A3）：开关上收
+    run_switches 会话槽后，串行 mutation 无论旗标为何都不触碰进程环境
+    （旧通道是写 env 再 finally 恢复；新通道零写）——同进程后续操作天然
+    不再带上前一个命令的开关。旗标→消费点的注入语义由 cmd_mutation 层
+    槽包裹钉（test_see1667_intolerant_wiring_u2 / test_see1773_run_switches）
+    承担；本测试直接调 serial，槽为空，域消费点按 env 用户配置面回退。"""
     import argparse
     import os
     from types import SimpleNamespace
 
     import godot_qa_toolkit.cli as cli_mod
+    from godot_qa_toolkit import run_switches as rs_mod
     from godot_qa_toolkit.mutation import runner as runner_mod
 
     seen: dict = {}
 
     def fake_run_mutation(**kwargs):
-        seen["check"] = os.environ.get("GQT_MUTATION_CHECK_BASELINE")
-        seen["fail_on_red"] = os.environ.get(
-            "GQT_MEASUREMENT_FAIL_ON_RED_BASELINE")
+        seen["slot"] = rs_mod.get_active_switches()
         return {"summary": {"jobs": 1}}
 
     monkeypatch.setattr(runner_mod, "run_mutation", fake_run_mutation)
@@ -1189,10 +1191,11 @@ def test_r9_env_switches_restored_after_serial_mutation(monkeypatch,
     os.environ.pop("GQT_MUTATION_CHECK_BASELINE", None)
     os.environ.pop("GQT_MEASUREMENT_FAIL_ON_RED_BASELINE", None)
     result = cli_mod._run_mutation_serial(args, "gdscript")
-    assert seen == {"check": "1", "fail_on_red": "1"}
+    assert seen == {"slot": None}
     assert result["summary"]["jobs"] == 1
     assert "GQT_MUTATION_CHECK_BASELINE" not in os.environ
     assert "GQT_MEASUREMENT_FAIL_ON_RED_BASELINE" not in os.environ
+    assert rs_mod.get_active_switches() is None
 
 
 def test_r9_env_map_restored_after_auto_map_build(tmp_path, monkeypatch):

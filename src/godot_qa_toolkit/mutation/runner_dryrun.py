@@ -336,7 +336,13 @@ def _expensive_operations() -> list:
 
 
 def _check_baseline_requested() -> bool:
-    """§SPEC-PREFLIGHT P3：--check-baseline（CLI 设 env 单点）。"""
+    """§SPEC-PREFLIGHT P3：--check-baseline（SEE-1773 A3：CLI 旗标经
+    run_switches 会话槽显式注入，优先于 env；env 回退保留用户 shell 与
+    测试注入面）。"""
+    from ..run_switches import session_check_baseline
+    explicit = session_check_baseline()
+    if explicit is not None:
+        return explicit
     from .runner_support import _ENV_CHECK_BASELINE
     return os.environ.get(_ENV_CHECK_BASELINE, "").strip() \
         not in ("", "0", "false")

@@ -588,10 +588,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 _CLI_PROC_ENV_KEYS = (
-    "GQT_MUTATION_CHECK_BASELINE",
+    # SEE-1773 A3：mutation 旗标开关（CHECK_BASELINE/INTOLERANT_TESTS，
+    # 以及从不在枚举的 FAIL_ON_RED_BASELINE）已上收 run_switches 会话槽，
+    # cli 不再写 os.environ。枚举仅保留仍有 src 写点的 GQT_GODOT_BIN
+    # （gutexec 解析链写回）与无写点的防御性恢复键 GQT_ATTRIBUTION_MAP_MODE
+    # （module-map §4.1 登记口径）。新增 os.environ 写点必须登记进本枚举
+    # ——lint 规则1（tests/unit/lint_rules_see1773.py）强制写点 ⊆ 枚举。
     "GQT_ATTRIBUTION_MAP_MODE",
     "GQT_GODOT_BIN",
-    "GQT_MEASUREMENT_INTOLERANT_TESTS",
 )
 
 

@@ -1,7 +1,10 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
-本文讲三件事：静态 lint 门查什么（S1–S8）、未定义名静态门怎么跑，以及新增真机
-用例怎么写。车道归属、CI
+本文讲四件事：静态 lint 门查什么（S1–S8 与 E1–E4）、未定义名静态门怎么跑、
+以及新增真机用例怎么写。S 家族（真机测试纪律）与 L 家族（SEE-1772 源码
+边界契约 L1–L10，判定语义与扫描域见 `tests/unit/lint_rules_see1772.py`
+模块说明）共用同一套 `lint_rules_*` / `test_atomization_lint_*` 组织形态；
+车道归属、CI
 触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
 
@@ -47,6 +50,15 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
 `GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
 判定，不由静态 lint 代替。
+
+## 隐式状态与测试边界 lint 门（E1–E4，SEE-1773）
+
+位置是 `tests/unit/test_atomization_lint_see1773.py`；规则实现在
+`tests/unit/lint_rules_see1773.py`（E 家族）。
+
+| 规则 | 查什么 |
+|---|---|
+| E1 | env 开关登记完整性：`src/` 内 `os.environ` 写点（Subscript Store 赋值与 `setdefault`；`pop`/`del` 是恢复语义不算）的每个 `GQT_*` 键必须在 `cli.py` `_CLI_PROC_ENV_KEYS` 进程级恢复枚举内；枚举条目必须有 src 写点或在 `_DEFENSIVE_RESTORE_KEYS` 防御登记。mutation 旗标开关已上收 `run_switches` 会话槽（module-map §4.1），新增 env 写点漏登记即红 |
 
 ## 未定义名静态门（F821）
 

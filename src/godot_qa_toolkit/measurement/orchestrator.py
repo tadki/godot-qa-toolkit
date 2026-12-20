@@ -667,7 +667,13 @@ _BASELINE_TOP_N = 10
 def fail_on_red_baseline() -> bool:
     """§SPEC-PREFLIGHT×PLANFIRST：基线红即停为**显式开关且默认关**——
     默认行为是红测试按名排除（基线吸收）继续构建/执行，映射标 partial
-    并披露 excluded_tests；只有显式开启才短停（Stryker 式）。"""
+    并披露 excluded_tests；只有显式开启才短停（Stryker 式）。
+    SEE-1773 A3：CLI 旗标经 run_switches 会话槽显式注入，优先于 env；
+    env 回退保留用户 shell 与测试注入面。"""
+    from ..run_switches import session_fail_on_red_baseline
+    explicit = session_fail_on_red_baseline()
+    if explicit is not None:
+        return explicit
     import os as _os
     return _os.environ.get(ENV_FAIL_ON_RED_BASELINE, "").strip() \
         not in ("", "0", "false")

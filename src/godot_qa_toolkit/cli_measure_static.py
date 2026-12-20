@@ -72,7 +72,7 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
         # §SPEC-021 同款：可选 JSON 报告写失败非零披露，stdout 契约不变。
         return cli_envelope._emit(cli_envelope._error_envelope(
             "measure.parity",
-            f"parity report write failed: {args.report}: {e}"))
+            f"parity report write failed: {args.report}: {_w_err}"))
     report["summary"]["report"] = args.report
     return cli_envelope._emit(report)
 

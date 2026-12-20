@@ -8,8 +8,11 @@ G-R12 点名的失败出口披露条目比基线少）。分桶后本文件钉�
    条目留存，后续 selection-error 出口照常带出；
 2. ``run_measurement`` 入口只清 measurement 桶——run 内已累积的
    mutation 桶条目（冷腿诊断）不被抹；
-3. G-R12 双面失败出口 = mutation 桶 + measurement 桶的并集（gherkin 桶
-   不入 mutation 命令失败出口）。
+3. G-R12 双面失败出口经生产出口钉（``cli._selection_error_payload``）
+   断言为 measurement 桶在前、跨桶去重的并集（gherkin 桶不入 mutation
+   命令失败出口）；首版的接口级拼接钉已被该生产出口钉取代并删除
+   （SEE-1773 tidy，Atlas LOW-3——接口级钉反向排序且无去重，压不住
+   take 拼接偏差）。
 """
 
 import pytest
@@ -89,18 +92,6 @@ def test_run_measurement_entry_clears_measurement_only(tmp_path,
         "measurement 桶入口清零（无腿新条目时出口为空）")
 
 
-def test_selection_error_exit_merges_mutation_and_measurement():
-    """G-R12：selection-error 失败出口取 mutation 桶 + measurement 桶
-    并集（两桶都有条目时两条都披露；gherkin 桶不入）。"""
-    from godot_qa_toolkit.gutexec import diagnostics_ledger as holder
-    holder.record([dict(DIAG, text="measurement leg")],
-                  scope="measurement")
-    holder.record([dict(DIAG, text="mutation leg")], scope="mutation")
-    holder.record([dict(DIAG, text="gherkin leg")], scope="gherkin")
-    taken = (holder.take("mutation") + holder.take("measurement"))
-    texts = sorted(t["text"] for t in taken)
-    assert texts == ["measurement leg", "mutation leg"], taken
-    assert holder.snapshot("gherkin") == [dict(DIAG, text="gherkin leg")]
 
 
 def test_absorber_merges_measurement_into_mutation_and_clears_source():

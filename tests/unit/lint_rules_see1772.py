@@ -647,6 +647,11 @@ def entry_private_import_offenders(files) -> list:
                         # from .mutation import runner → runner 是子模块
                         if not a.name.startswith("_"):
                             domain_module_aliases.add(a.asname or a.name)
+                # from godot_qa_toolkit import mutation as m → m 是域别名
+                if node.module == "godot_qa_toolkit" or node.module == "godot_qa_toolkit".split(".")[0]:
+                    for a in node.names:
+                        if a.name in _ENTRY_PRIVATE_IMPORT_DOMAINS and not a.name.startswith("_"):
+                            domain_module_aliases.add(a.asname or a.name)
         # Phase 2: 检查 from-import 私有名 + 别名属性访问（含点链）
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):

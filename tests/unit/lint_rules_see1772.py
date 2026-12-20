@@ -339,13 +339,13 @@ def cli_family_files():
 # L4 信封单写出口：家族内只有 cli_envelope 允许直接写 stdout
 def envelope_write_exit_offenders(files) -> list:
     """家族内 cli_envelope 之外的 stdout 直写（json.dump/print(json.dumps)/
-    sys.stdout.write/writelines，含别名导入）即红；stderr 不在限制内。"""
+    sys.stdout.write/writelines，含别名导入与 from-import）即红；stderr 不在限制内。"""
     out = []
     for rel, path in files:
         if rel.endswith("cli_envelope.py"):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
-        # 收集 json 与 sys 的别名（含缺省名、as-alias、from-import）
+        # Pass 1: 收集 json/sys 别名
         json_aliases = {"json"}
         sys_aliases = {"sys"}
         sys_stdout_aliases = set()
@@ -366,7 +366,7 @@ def envelope_write_exit_offenders(files) -> list:
                     for a in node.names:
                         if a.name == "dumps":
                             json_dumps_aliases.add(a.asname or "dumps")
-        # 检查 stdout 直写
+        # Pass 2: 检查 stdout 直写
         for node in ast.walk(tree):
             hit = None
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
@@ -378,11 +378,9 @@ def envelope_write_exit_offenders(files) -> list:
                   and node.func.id == "print"):
                 for a in ast.walk(node):
                     if (isinstance(a, ast.Call)
-                            and isinstance(a.func, ast.Attribute)
-                            and a.func.attr == "dumps"
-                            and isinstance(a.func.value, ast.Name)
-                            and a.func.value.id in json_aliases):
-                        hit = "print(json.dumps"
+                            and isinstance(a.func, ast.Name)
+                            and a.func.id in json_dumps_aliases):
+                        hit = f"print({a.func.id}"
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                   and node.func.attr in ("write", "writelines")
                   and isinstance(node.func.value, ast.Attribute)
@@ -395,13 +393,6 @@ def envelope_write_exit_offenders(files) -> list:
                   and isinstance(node.func.value, ast.Name)
                   and node.func.value.id in sys_stdout_aliases):
                 hit = f"stdout.{node.func.attr}"
-            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                  and node.func.id == "print"):
-                for a in ast.walk(node):
-                    if (isinstance(a, ast.Call)
-                            and isinstance(a.func, ast.Name)
-                            and a.func.id in json_dumps_aliases):
-                        hit = f"print({a.func.id}"
             if hit:
                 out.append(f"{rel}: 直接写 stdout（{hit}，L{node.lineno}）—— 家族唯一写出口是 "
                            "cli_envelope._emit（SEE-1772-L4/§SPEC-006；stderr 提示不在限制内）")

@@ -1,0 +1,40 @@
+"""SEE-1772 §SPEC-007 I17：mutation run 生命周期公开单源。
+
+reset_run_state：串行入口与 executor 共用的"run 从零"（清诊断累积面、
+绑定 hang_registry、重置并装载 host_wait）。
+project_run_diagnostics：串行入口与 executor 共用的尾投影（gut_diagnostics、
+hang_events、host_wait 三键写入 summary）。
+"""
+from __future__ import annotations
+
+
+def reset_run_state(project_root: str) -> None:
+    """清诊断累积面、绑定 hang_registry、重置并装载 host_wait。
+
+    串行入口（cli_mutation_run._run_mutation_serial_body）与并行入口
+    （executor.run_mutation_files）共用；操作序列逐字一致。"""
+    from .runner import _LAST_GUT_DIAGNOSTICS
+    _LAST_GUT_DIAGNOSTICS.clear()
+    import uuid
+    from . import hang_registry
+    hang_registry.configure(project_root, uuid.uuid4().hex)
+    from .host_wait import configure, reset_history
+    reset_history()
+    configure(project_root)
+
+
+def project_run_diagnostics(summary: dict) -> None:
+    """将 gut_diagnostics、hang_events、host_wait 三键投影进 summary。
+
+    无诊断 / 无解析零键增量（与并行投影同口径）。"""
+    from .runner import _LAST_GUT_DIAGNOSTICS
+    if _LAST_GUT_DIAGNOSTICS:
+        summary["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
+    from . import hang_registry
+    _hrows = hang_registry.rows_this_run()
+    if _hrows:
+        summary["hang_events"] = _hrows
+    from .host_wait import last_resolution
+    _hw = last_resolution()
+    if _hw:
+        summary["host_wait"] = dict(_hw)

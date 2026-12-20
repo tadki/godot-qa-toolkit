@@ -179,19 +179,9 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # 面 / 基线报错集 / 差集披露旗标 / timing history 都不得跨 run 沿用
     # （并行入口在 executor.run_mutation_files 里清；此前串行入口只清
     # 前三者之外的都不清，同进程多次 run 会互相污染）。
-    from .mutation.runner_entry import get_last_gut_diagnostics as _get_ld
-    _ld_serial = _get_ld()
-    _ld_serial.clear()
-    # §SPEC-023(c)：卡住登记表（落盘带锁、跨次运行保留）绑定本轮项目根与
-    # 运行号——与并行入口同口径。
-    import uuid as _uuid_hang_serial
-    from godot_qa_toolkit.mutation import hang_registry as _hang_registry_serial
-    _hang_registry_serial.configure(args.project_root, _uuid_hang_serial.uuid4().hex)
-    from .mutation.host_wait import configure as _configure_hw_serial
-    from .mutation.host_wait import reset_history as _reset_hw_serial
-    _reset_hw_serial()
-    # §SPEC-024：样本表落盘、跨进程与跨次运行共享。
-    _configure_hw_serial(args.project_root)
+    # SEE-1772 §SPEC-007 I17：run 从零收口 run_lifecycle.reset_run_state。
+    from .mutation.run_lifecycle import reset_run_state
+    reset_run_state(args.project_root)
     result = run_mutation(
         file_path=args.files[0],
         project_root=args.project_root,
@@ -222,18 +212,9 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         jobs=getattr(args, "jobs", None),
     )
     result["summary"].setdefault("jobs", 1)
-    # SEE-1738 CR-M1：串行入口的命令输出与并行入口同面——诊断累积面与
-    # 等待上限解析投影进单文件 summary（此前只在 executor 的并行投影落，
-    # `--jobs 1` / `--mutation` / `--lines` 走的串行入口收进累积面却从不
-    # 投影）。无诊断 / 无解析零键增量（与并行投影同口径）。
-    if _ld_serial:
-        result["summary"]["gut_diagnostics"] = list(_ld_serial)
-    # §SPEC-023(c)：本轮卡住登记表投影（串行入口与并行入口同面）。
-    _hang_serial = _hang_registry_serial.rows_this_run()
-    if _hang_serial:
-        result["summary"]["hang_events"] = _hang_serial
-    from .mutation.host_wait import last_resolution as _last_hw_serial
-    _hw_serial = _last_hw_serial()
-    if _hw_serial:
-        result["summary"]["host_wait"] = dict(_hw_serial)
+    # SEE-1738 CR-M1 + SEE-1772 §SPEC-007 I17：尾投影收口
+    # run_lifecycle.project_run_diagnostics（gut_diagnostics/hang_events/
+    # host_wait 三键，与并行投影同口径）。
+    from .mutation.run_lifecycle import project_run_diagnostics
+    project_run_diagnostics(result["summary"])
     return result

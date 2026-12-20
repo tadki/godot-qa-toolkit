@@ -70,29 +70,29 @@ flowchart TB
     FSPROBE -.-> GUTEXEC
 ```
 
-读图：入口层只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（`cli.py` 对 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；定义与边见 [module-map.md](module-map.md) 第 2 节。
+读图：入口层（`cli.py` 经 `cli_*` 域 handler 家族分发，SEE-1772 §SPEC-001）只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（`cli.py` 对 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；定义与边见 [module-map.md](module-map.md) 第 2 节。
 
 ### 2.1 一级入口到源码包
 
 | 入口 | 处理器 | 实现落点 |
 |---|---|---|
-| `gqt gherkin compile`、`run`、`mutate` | `cli.cmd_gherkin` | `gherkin/`：`addon`、`compile`、`suite`、`run`、`mutate_runner` |
-| `gqt mutation` | `cli.cmd_mutation` | `mutation/`：`executor`、`runner`、`planning`、`truth_select`、`map_contract`、`verdict_source` |
-| `gqt measure suite` | `cli.cmd_measure_suite` | `measurement/recipe.py` |
-| `gqt measure scope` | `cli.cmd_measure_scope` | `measurement/classify.py` |
-| `gqt measure run` | `cli.cmd_measure_run` | `measurement/orchestrator.py`，配 `arms`、`increment`、`attribution` |
-| `gqt measure diagnose` | `cli.cmd_measure_diagnose` | `measurement/diagnose.py` |
-| `gqt measure map-update` | `cli.cmd_measure_map_update` | `mutation/map_contract.py` |
-| `gqt measure coverage` | `cli.cmd_measure_coverage` | `coverage/runner.py`，投影经 `mutation/coverlink.py` |
-| `gqt measure complexity` | `cli.cmd_measure_complexity` | `complexity/gate.py` |
-| `gqt measure arch` | `cli.cmd_measure_arch` | `arch/gate.py` |
-| `gqt measure parity` | `cli.cmd_measure_parity` | `complexity/parity.py`，快照经 `registry/snapshot.py` |
-| `gqt measure registry-diff` | `cli.cmd_measure_registry_diff` | `registry/snapshot.py` |
-| `gqt measure risk` | `cli.cmd_measure_risk` | `risk/shadow.py` |
+| `gqt gherkin compile`、`run`、`mutate` | `cli_gherkin.cmd_gherkin` | `gherkin/`：`addon`、`compile`、`suite`、`run`、`mutate_runner` |
+| `gqt mutation` | `cli_mutation.cmd_mutation`（门控同模块） | `mutation/`：`executor`、`runner`、`planning`、`truth_select`、`map_contract`、`verdict_source` |
+| `gqt measure suite` | `cli_measure.cmd_measure_suite` | `measurement/recipe.py` |
+| `gqt measure scope` | `cli_measure.cmd_measure_scope` | `measurement/classify.py` |
+| `gqt measure run` | `cli_measure_run.cmd_measure_run` | `measurement/orchestrator.py`，配 `arms`、`increment`、`attribution` |
+| `gqt measure diagnose` | `cli_measure.cmd_measure_diagnose` | `measurement/diagnose.py` |
+| `gqt measure map-update` | `cli_measure_map.cmd_measure_map_update` | `mutation/map_contract.py` |
+| `gqt measure coverage` | `cli_measure.cmd_measure_coverage` | `coverage/runner.py`，投影经 `mutation/coverlink.py` |
+| `gqt measure complexity` | `cli_measure.cmd_measure_complexity` | `complexity/gate.py` |
+| `gqt measure arch` | `cli_measure.cmd_measure_arch` | `arch/gate.py` |
+| `gqt measure parity` | `cli_measure.cmd_measure_parity` | `complexity/parity.py`，快照经 `registry/snapshot.py` |
+| `gqt measure registry-diff` | `cli_measure.cmd_measure_registry_diff` | `registry/snapshot.py` |
+| `gqt measure risk` | `cli_measure_risk.cmd_measure_risk` | `risk/shadow.py` |
 | `gqt gut run` | `gutrun.cmd_gut_run` | `gutrun.py`，执行经 `gutexec/` |
 | `gqt doctor` | `doctor.cmd_doctor` | `doctor.py` |
 
-依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 内的延迟 import（实测，`9e01671`）。
+依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py`（处理器定义位置按 SEE-1772 §SPEC-001 拆分落位核对）与各 `cmd_*` 内的延迟 import（实测，`63a6b08f`）。
 
 ### 2.2 归属地图连接的主数据流
 

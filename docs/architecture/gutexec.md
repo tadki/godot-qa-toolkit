@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[gut-and-doctor.md](../contracts/gut-and-doctor.md)（`gqt gut run`），[mutation-execution.md](../contracts/mutation-execution.md)（变异的执行机制），[envelope.md](../contracts/envelope.md)（等待上限与写入边界）
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-20，源码 `cd6b5cc0`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-20，源码 `63a6b08f`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -152,7 +152,7 @@ sequenceDiagram
 | `measurement/` 的 `orchestrator`、`instrument`、`recipe`、`classify`、`increment`、`increment_runner` | `engine`（二进制配置与拉起）、`face`（选面判据）、`parse`（延迟） |
 | `gherkin/` 的 `addon`、`run`、`suite`、`mutate_runner` | `engine`（拉起、常驻引擎、隔离环境）与 `parse` |
 | `coverage/runner.py`、`coverage/mapping.py` | `engine`（二进制配置） |
-| `cli.py` | `engine`（延迟：二进制配置与启动校验） |
+| `cli.py` 与 `cli_*` 入口域模块（SEE-1772 §SPEC-001） | `engine`（延迟：二进制配置与启动校验；`cli_support`/`cli_measure`/`cli_measure_run` 等经定义模块晚绑定） |
 | `projectroot.py`、`timing.py`、`fsprobe.py` | 延迟导入 `engine`；`projectroot.py` 另经 `mutation.shadow` 取导入缓存判据 |
 
 ### 5.1 诊断累积面的写者与吸收者（SEE-1768 A5）

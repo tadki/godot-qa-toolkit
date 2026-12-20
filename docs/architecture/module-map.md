@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义见其中的「deferred 登记」
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-20，源码 `0c50b687` ⊕ `b7708162`（本合并双方头；§SPEC-001 拆分后随本文档同步收敛）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **核对基准**：2026-12-20，源码 `63a6b08f`（§SPEC-001 拆分后）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -16,12 +16,16 @@
 flowchart TB
     CLI["cli.py"] --> DOCTOR["doctor.py"]
     CLI --> GUTRUN["gutrun.py"]
-    CLI -.-> GHERKIN["gherkin/"]
-    CLI -.-> MUTATION["mutation/"]
-    CLI -.-> MEASUREMENT["measurement/"]
-    CLI -.-> COVERAGE["coverage/"]
-    CLI -.-> RISK["risk/"]
-    CLI -.-> STATIC["complexity/ · registry/ · arch/"]
+    CLI --> CLIFAM["cli_* 域 handler（9 个：cli_support / cli_targets /
+    cli_gherkin / cli_mutation / cli_mutation_serial /
+    cli_measure / cli_measure_map / cli_measure_run / cli_measure_risk）"]
+    CLIFAM -.-> GHERKIN["gherkin/"]
+    CLIFAM -.-> MUTATION["mutation/"]
+    CLIFAM -.-> MEASUREMENT["measurement/"]
+    CLIFAM -.-> COVERAGE["coverage/"]
+    CLIFAM -.-> RISK["risk/"]
+    CLIFAM -.-> STATIC["complexity/ · registry/ · arch/"]
+    CLIFAM -.-> GUTEXEC["gutexec/"]
     GUTRUN --> GUTEXEC["gutexec/"]
     GHERKIN --> GUTEXEC
     MUTATION --> GUTEXEC
@@ -36,8 +40,8 @@ flowchart TB
     GUTEXEC --> DIGEST["digest.py"]
     MUTATION --> LEAF["中立叶模块"]
     MEASUREMENT --> LEAF
-    CLI -.-> PROOT["projectroot.py"]
-    CLI -.-> TIMING["timing.py"]
+    CLIFAM -.-> PROOT["projectroot.py"]
+    CLIFAM -.-> TIMING["timing.py"]
     MUTATION -.-> PROOT
     MUTATION --> TIMING
     COVERAGE --> TIMING
@@ -47,7 +51,7 @@ flowchart TB
     FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC
 ```
 
-读图：实线是模块级 import，虚线是只在函数内出现的延迟 import。业务域之间有模块级的横向依赖（`measurement` 到 `gherkin` 与 `coverage`，`risk` 到 `measurement`，`coverage` 到 `mutation`）；`measurement` 与 `mutation` 互相依赖，但两个方向都只在函数内延迟 import。箭头只画到包，包内哪个文件发起 import 见下表的「出处」。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块：模块级不依赖包内任何模块，只有函数内的延迟 import，所以不进第 3.1 节的中立叶清单；`fsprobe.py` 没有任何 importer，是未接线模块（第 3.3 节）。
+读图：实线是模块级 import，虚线是只在函数内出现的延迟 import。`cli.py` 是入口层（参数解析与分发），命令的业务判定经 `cli_*` 域 handler 家族（SEE-1772 §SPEC-001）延迟触达各业务域。业务域之间有模块级的横向依赖（`measurement` 到 `gherkin` 与 `coverage`，`risk` 到 `measurement`，`coverage` 到 `mutation`）；`measurement` 与 `mutation` 互相依赖，但两个方向都只在函数内延迟 import。箭头只画到包，包内哪个文件发起 import 见下表的「出处」。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块：模块级不依赖包内任何模块，只有函数内的延迟 import，所以不进第 3.1 节的中立叶清单；`fsprobe.py` 没有任何 importer，是未接线模块（第 3.3 节）。
 
 ### 2.1 依赖矩阵
 
@@ -55,7 +59,16 @@ flowchart TB
 
 | 单元 | M：依赖 | D：依赖 | 出处（M 的发起文件） |
 |---|---|---|---|
-| `cli.py` | `doctor`、`grammar_override`、`gutrun` | `arch`、`complexity`、`coverage`、`gherkin`、`gutexec`、`measurement`、`mutation`、`projectroot`、`registry`、`risk`、`source_io`、`timing` | `cli.py` 顶部的三行 import |
+| `cli.py` | `cli_gherkin`、`cli_measure`、`cli_measure_map`、`cli_measure_risk`、`cli_measure_run`、`cli_mutation`、`cli_mutation_serial`、`cli_support`、`cli_targets`、`doctor`、`grammar_override`、`gutrun` | `measurement` | `cli.py` 顶部 import 与 §SPEC-001 拆分再导出块 |
+| `cli_support.py` | `grammar_override` | `gutexec`、`measurement`、`mutation`、`projectroot` | 契约门与信封辅助的函数内导入 |
+| `cli_targets.py` | 无 | `measurement`、`mutation` | git 目标推导的函数内导入 |
+| `cli_gherkin.py` | 无 | `gherkin`、`gutexec` | `cmd_gherkin` 的函数内导入 |
+| `cli_mutation.py` | 无 | `gutexec`、`measurement`、`mutation`、`source_io` | 门控与 `cmd_mutation` 的函数内导入 |
+| `cli_mutation_serial.py` | 无 | `mutation`、`timing` | 串行编排的函数内导入 |
+| `cli_measure.py` | 无 | `arch`、`complexity`、`coverage`、`gutexec`、`measurement`、`projectroot`、`registry` | 各面板 handler 的函数内导入 |
+| `cli_measure_map.py` | 无 | `measurement`、`mutation` | `cmd_measure_map_update` 的函数内导入 |
+| `cli_measure_run.py` | 无 | `measurement`、`mutation` | measure run 判定与执行的函数内导入 |
+| `cli_measure_risk.py` | 无 | `measurement`、`mutation`、`risk` | `cmd_measure_risk` 的函数内导入 |
 | `gutrun.py` | `gutexec` | `cli`、`measurement` | `gutrun.py` |
 | `doctor.py` | 无 | 无 | — |
 | `gherkin/` | `digest`、`gutexec` | `fileops` | `suite.py`；`addon`、`run`、`suite`、`mutate_runner` |
@@ -73,7 +86,7 @@ flowchart TB
 | `timing.py` | 无 | `gutexec` | 延迟到 `gutexec.engine` |
 | `fsprobe.py` | 无 | `gutexec` | 延迟到 `gutexec.engine`（模块未接线） |
 
-矩阵里没有出现的 `digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py` 五个模块，M 与 D 都是空。依据：AST import 扫描，2026-12-20，`8a903c1f`（解析每个 `.py` 的 `import` 与 `from … import`，相对 import 解析到单元；不引入业务代码）。
+矩阵里没有出现的 `digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py` 五个模块，M 与 D 都是空。依据：AST import 扫描，2026-12-20，`63a6b08f`（§SPEC-001 拆分后复扫；解析每个 `.py` 的 `import` 与 `from … import`，相对 import 解析到单元；不引入业务代码）。
 
 `complexity` 与 `registry` 互相依赖，但发生在不同文件上：`complexity/parity.py` 在模块级导入 `registry.functions`，`registry/functions.py` 在模块级导入 `complexity.gd_ast_oracle`；两个文件之间没有直接的循环。
 
@@ -114,11 +127,11 @@ flowchart TB
 
 | 延迟方 | 延迟导入 | 作用 |
 |---|---|---|
-| `cli.py` | 除 `doctor`、`grammar_override`、`gutrun` 之外的全部单元 | 处理器被调用时才加载；没有 gdtoolkit 的最小环境也能启动 CLI |
+| `cli.py` 及 `cli_*` 域 handler（9 个） | 各业务域（`gherkin`、`mutation`、`measurement`、`coverage`、`risk`、`complexity`、`registry`、`arch`、`gutexec`、`timing`、`projectroot`、`source_io`） | `cli.py` 模块级只导入 handler 家族与 `doctor`/`grammar_override`/`gutrun`；域判定在 handler 被调用时才加载对应业务包——没有 gdtoolkit 的最小环境也能启动 CLI |
 | `__init__.py`（包 init） | `grammar_override`（安装只吞 `ImportError`） | 任何 gqt 模块被导入都先装上运行时语法覆盖层；gdtoolkit 缺席即跳过，CLI 照常启动 |
 | `complexity`（`convert_errors.py`）、`risk`（`identity.py`） | `grammar_override` | 取 `GrammarDriftError`，放在兜底的 `except` 之前具名上抛 |
 | `measurement` ↔ `mutation` | 互相都只在函数内导入 | 避免两个包在加载期形成循环 |
-| `gutrun.py` | `cli`（`_emit` 等输出辅助）、`measurement.classify` | 处理器只在执行时取用 |
+| `gutrun.py` | `cli_support`（`_emit` 等输出辅助，经定义模块晚绑定）、`measurement.classify` | 处理器只在执行时取用 |
 | `projectroot.py` | `mutation.shadow`（取导入缓存判据）、`gutexec.engine` | 首次导入引导只在需要时拉引擎 |
 | `timing.py` | `gutexec.engine`（二进制类型探测） | 生成二进制类型标签时才用 |
 | `coverage` | `source_io`、`mutation.map_contract`、`mutation.coverlink` | 续新与投影在选面解析后才发生 |
@@ -152,14 +165,14 @@ flowchart TB
 
 ### 4.1 旗标经进程环境变量传给域模块（SEE-1768 A3）
 
-`cli.py` 的几个旗标不作为参数传给域模块，而是写进进程环境变量，由域模块自己读；`main()` 在一次调用结束时按 `_CLI_PROC_ENV_KEYS` 这份固定清单把环境恢复到调用前。新增这类开关时，写点、域读点与恢复清单三处要一起改；漏登记恢复清单，开关就会泄漏到同进程的下一次调用。
+入口层（`cli_mutation`/`cli_mutation_serial` 域 handler）的几个旗标不作为参数传给域模块，而是写进进程环境变量，由域模块自己读；`main()` 在一次调用结束时按 `_CLI_PROC_ENV_KEYS` 这份固定清单把环境恢复到调用前。新增这类开关时，写点、域读点与恢复清单三处要一起改；漏登记恢复清单，开关就会泄漏到同进程的下一次调用。
 
 | 开关 | 写点 | 域读点 | 恢复 |
 |---|---|---|---|
-| `GQT_MUTATION_CHECK_BASELINE`（`--check-baseline`） | `cli.py::_mutation_entry_gates`、`cli.py::_run_mutation_serial` | `mutation/runner_dryrun.py::_check_baseline_requested` | `_CLI_PROC_ENV_KEYS`；`_run_mutation_serial` 结束时另恢复一次 |
+| `GQT_MUTATION_CHECK_BASELINE`（`--check-baseline`） | `cli_mutation.py::_mutation_entry_gates`、`cli_mutation_serial.py::_run_mutation_serial` | `mutation/runner_dryrun.py::_check_baseline_requested` | `_CLI_PROC_ENV_KEYS`；`_run_mutation_serial` 结束时另恢复一次 |
 | `GQT_MEASUREMENT_INTOLERANT_TESTS`（`--intolerant-tests`） | 同上两处 | `mutation/truth_select.py::_intolerant_tests_config` | 同上 |
-| `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE`（`--fail-on-red-baseline`） | `cli.py::_run_mutation_serial` | `measurement/orchestrator.py::fail_on_red_baseline` | 只在 `_run_mutation_serial` 结束时恢复，不在 `_CLI_PROC_ENV_KEYS` 里 |
-| `GQT_GODOT_BIN`（`--godot-bin`） | `gutexec/engine.py::apply_godot_bin_override` 与 `resolve_env_godot_bin_relative`，由 `cli.py::_apply_godot_bin_or_contract` 调用 | `gutexec/engine.py` 的二进制解析链、`measurement/recipe.py`、`mutation/truth_select.py` 的新鲜度缓存键 | `_CLI_PROC_ENV_KEYS` |
+| `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE`（`--fail-on-red-baseline`） | `cli_mutation_serial.py::_run_mutation_serial` | `measurement/orchestrator.py::fail_on_red_baseline` | 只在 `_run_mutation_serial` 结束时恢复，不在 `_CLI_PROC_ENV_KEYS` 里 |
+| `GQT_GODOT_BIN`（`--godot-bin`） | `gutexec/engine.py::apply_godot_bin_override` 与 `resolve_env_godot_bin_relative`，由 `cli_support.py::_apply_godot_bin_or_contract` 调用 | `gutexec/engine.py` 的二进制解析链、`measurement/recipe.py`、`mutation/truth_select.py` 的新鲜度缓存键 | `_CLI_PROC_ENV_KEYS` |
 | `GQT_ATTRIBUTION_MAP_MODE` | `cli.py` 不写，只来自调用方的环境 | `mutation/truth_select.py::mode` | 列在 `_CLI_PROC_ENV_KEYS` 里 |
 
 依据：`grep -rn` 各开关名在 `src/` 的命中（2026-12-19，`371fd597`）。开关对消费方的语义（取值与优先级）归 [mutation.md](../contracts/mutation.md) 与 [measure-run.md](../contracts/measure-run.md)，本文只登记进程内的传递路径。

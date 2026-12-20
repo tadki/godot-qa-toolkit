@@ -30,7 +30,7 @@ def cmd_measure_complexity(args: argparse.Namespace) -> int:
 
 def cmd_measure_parity(args: argparse.Namespace) -> int:
     from .complexity.parity import parity_paths
-    from .registry.snapshot import (SNAPSHOT_VERSION, SnapshotWriteError,
+    from .registry.snapshot import (SnapshotWriteError, parity_snapshot,
                                     save_snapshot)
 
     rc = cli_preflight._resolve_project_root_or_contract(
@@ -45,20 +45,9 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
     snapshot_files = report.pop("_snapshot_files", {})
     if args.registry_out:
         try:
+            # SEE-1772 §SPEC-007 I15：快照装配单源 registry.parity_snapshot。
             save_snapshot(
-                {
-                    "snapshot_version": SNAPSHOT_VERSION,
-                    "project_root": args.project_root,
-                    # census fields the §SPEC-017 jq gate reads from the snapshot
-                    "summary": {
-                        "func_entries": report["summary"]["func_entries"],
-                        "lambda_entries": report["summary"]["lambda_entries"],
-                        "unparseable": report["summary"]["unparseable"],
-                        "inner_class_files":
-                            report["summary"]["inner_class_files"],
-                    },
-                    "files": snapshot_files,
-                },
+                parity_snapshot(report, snapshot_files, args.project_root),
                 args.registry_out,
             )
         except SnapshotWriteError as e:

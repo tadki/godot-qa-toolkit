@@ -92,6 +92,17 @@ def create_suite_dir(project_root: str | Path, *,
 # SEE-1624：features 解析收口到 addon 单根（缺根/空集/未知 key 均具名
 # fail-loud），此处不再持有旧布局常量。
 
+def parse_probe_keys(raw_keys: str) -> list[str]:
+    """keys 面预检单源（SEE-1772 §SPEC-007 I10：自 cli_gherkin run 叶的
+    切分+空判迁移；与 compile_keys_auto_suite 的键前置同一「no keys
+    parsed」判定语义）：逗号分隔 → strip → 去空，全空即 SuiteError。
+    入口只管把 SuiteError 映射进既有信封出口。"""
+    keys = [k.strip() for k in raw_keys.split(",") if k.strip()]
+    if not keys:
+        raise SuiteError("no keys parsed")
+    return keys
+
+
 def compile_keys_auto_suite(project_root: str | Path,
                             keys: list[str]) -> dict:
     """自动创建私有套件并编译选中 keys（§SPEC-016 / C1-R2）。
@@ -148,7 +159,10 @@ def compile_keys_to_suite(project_root: str | Path, keys: list[str],
         for must in (f"test_{key}.gd", f"{key}.manifest.json"):
             if not (gen / must).is_file():
                 raise SuiteError(f"compile wrote no {must} for key {key}")
+    # SEE-1772 §SPEC-007 I10：wrote 披露单源——suite-dir 相对布局
+    # （目录即选择集）属领域知识，入口不再手写路径模板。
     return {"keys": selected, "suite_dir": str(suite_dir),
+            "wrote": [f"generated/test_{k}.gd" for k in selected],
             "manifests": manifests}
 
 

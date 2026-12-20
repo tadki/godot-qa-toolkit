@@ -1,9 +1,7 @@
-"""SEE-1772 §SPEC-006：运行环境门与唯一跨域共享装载。
+"""SEE-1772 §SPEC-006：运行环境门（四道）。
 
-_godot_bin_ready/_apply_godot_bin_or_contract（--godot-bin 覆盖注入）、
-_resolve_project_root_or_contract（项目根发现契约）、
-_bootstrap_import_or_contract（导入引导门）外加
-四道运行环境门。家族模块经
+godot_bin_ready、apply_godot_bin_or_contract、resolve_project_root_or_contract、
+bootstrap_import_or_contract 四道运行环境门，供入口层经
 ``cli_preflight.X`` 晚绑定调用。"""
 
 from __future__ import annotations

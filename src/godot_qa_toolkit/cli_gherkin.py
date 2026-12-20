@@ -55,7 +55,9 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
                 "mode": "private-suite",
                 "keys": rec["keys"],
                 "suite_dir": rec["suite_dir"],
-                "wrote": [f"generated/test_{k}.gd" for k in rec["keys"]],
+                # SEE-1772 §SPEC-007 I10：wrote 披露单源 suite
+                # .compile_keys_to_suite（suite-dir 相对实际写入路径）。
+                "wrote": rec["wrote"],
             },
             "failures": [],
         })
@@ -80,22 +82,12 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
         "ir_hash": suite.manifest["ir_hash"],
     }
     if args.write:
-        if out_dir:
-            base = _P(out_dir).resolve().relative_to(
-                _P(args.project_root).resolve()).as_posix()
-            wrote = [
-                f"{base}/ir/{suite.feature_key}.json",
-                f"{base}/generated/test_{suite.feature_key}.gd",
-                f"{base}/generated/gherkin_worker.gd",
-                f"{base}/generated/{suite.feature_key}.manifest.json",
-            ]
-        else:
-            wrote = [
-                f"gherkin/ir/{suite.feature_key}.json",
-                f"gherkin/generated/test_{suite.feature_key}.gd",
-                "gherkin/generated/gherkin_worker.gd",
-                f"gherkin/generated/{suite.feature_key}.manifest.json",
-            ]
+        # SEE-1772 §SPEC-007 I10：实际写入路径随 compile_feature 返回值
+        # 披露（suite.wrote，项目根相对逐文件）——入口不再手写布局。
+        # getattr 缺省 []：compile 的测试替身（最小 ir/manifest 形状）
+        # 不携带该字段。
+        wrote = list(getattr(suite, "wrote", []))
+        if not out_dir:
             # SEE-1665 §SPEC-001：clean 披露——被清理/被保留的对象具名
             # 可查（待运行自有套件保留不静默，A-041）。
             summary["clean"] = {
@@ -166,7 +158,8 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
 
 def cmd_gherkin(args: argparse.Namespace) -> int:
     from .gherkin.run import GherkinRunError, gherkin_error_envelope, run_suite
-    from .gherkin.suite import SuiteError, run_gherkin_probe, run_suite_dir
+    from .gherkin.suite import (SuiteError, parse_probe_keys,
+                                run_gherkin_probe, run_suite_dir)
 
     if args.gherkin_command == "compile":
         return _gherkin_compile(args)
@@ -210,10 +203,13 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
             })
         try:
             if probe_keys:
-                keys = [k.strip() for k in probe_keys.split(",")
-                        if k.strip()]
-                if not keys:
-                    return cli_envelope.emit_error('gherkin', 'no keys parsed')
+                # SEE-1772 §SPEC-007 I10：keys 预检单源 suite
+                # .parse_probe_keys；空选择集维持原 emit_error 出口
+                # （stdout 字节不变）。
+                try:
+                    keys = parse_probe_keys(probe_keys)
+                except SuiteError as _pk_err:
+                    return cli_envelope.emit_error('gherkin', str(_pk_err))
                 probe = run_gherkin_probe(args.project_root, keys,
                                           timeout_s=args.timeout)
                 # SEE-1772 §SPEC-007 I10：信封组装收口 gherkin 公开单源。

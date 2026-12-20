@@ -387,3 +387,14 @@ def run_measurement_diagnose(project_root: str | Path,
         return _run_measurement_diagnose_locked(
             root, target_files, recipe, feature_keys, timeout_s,
             progress_out)
+
+
+def diagnose_gate(report: dict) -> tuple[bool, list[dict]]:
+    """§SPEC-070 FR-5：diagnose 不再恒 ok=true——任一 feature 插桩腿
+    超时即为失败并具名披露。（SEE-1772 §SPEC-007 I15：自
+    cli_measure_run._diagnose_gate 原行段迁移，入口保留同名薄委托。）"""
+    timed_out = [f["key"] for f in report.get("features", [])
+                 if (f.get("instrumented") or {}).get("timed_out")]
+    failures = [{"reason": f"feature instrumented leg timed out: {k}"}
+                for k in timed_out]
+    return (not timed_out), failures

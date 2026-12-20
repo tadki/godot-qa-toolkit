@@ -472,6 +472,96 @@ def test_l9_positive_stdlib_and_non_business_clean(tmp_path):
     assert entry_private_import_offenders([(rel, p)]) == []
 
 
+# ───────────── L10 业务域不得导入入口层（§SPEC-007 I12） ─────────────
+
+from tests.unit.lint_rules_see1772 import (  # noqa: E402
+    iter_src_py,
+    layering_offenders,
+)
+
+
+def test_l10_real_tree_zero_domain_to_entry_imports():
+    """正门：业务域包内零入口层导入（I12 处置后基线为空）。"""
+    problems = layering_offenders(iter_src_py())
+    assert not problems, "L10 违规：\n" + "\n".join(problems)
+
+
+def test_l10_negative_relative_cli_import_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/mutation/newmod.py"
+    p = tmp_path / "newmod.py"
+    p.write_text("from .cli import _emit\n", encoding="utf-8")
+    hits = layering_offenders([(rel, p)])
+    assert len(hits) == 1, hits
+    assert "入口层 cli（L1）" in hits[0] and "L10" in hits[0], hits
+
+
+def test_l10_negative_relative_cli_family_import_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/mutation/other.py"
+    p = tmp_path / "other.py"
+    p.write_text("from .cli_envelope import emit_error\n", encoding="utf-8")
+    hits = layering_offenders([(rel, p)])
+    assert len(hits) == 1 and "cli_envelope" in hits[0], hits
+
+
+def test_l10_negative_relative_from_import_module_form_is_red(tmp_path):
+    """`from .. import cli_envelope`（I12 违规原形）：module 为空的
+    from-import 按别名首段判，不漏。"""
+    rel = "src/godot_qa_toolkit/mutation/target_derivation.py"
+    p = tmp_path / "target_derivation.py"
+    p.write_text("from .. import cli_envelope\n", encoding="utf-8")
+    hits = layering_offenders([(rel, p)])
+    assert len(hits) == 1 and "cli_envelope" in hits[0], hits
+
+
+def test_l10_negative_absolute_import_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/gherkin/runner.py"
+    p = tmp_path / "runner.py"
+    p.write_text("from godot_qa_toolkit.cli import main\n", encoding="utf-8")
+    hits = layering_offenders([(rel, p)])
+    assert len(hits) == 1 and "godot_qa_toolkit.cli" in hits[0], hits
+
+
+def test_l10_negative_absolute_import_statement_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/risk/model.py"
+    p = tmp_path / "model.py"
+    p.write_text("import godot_qa_toolkit.cli\n", encoding="utf-8")
+    hits = layering_offenders([(rel, p)])
+    assert len(hits) == 1 and "godot_qa_toolkit.cli" in hits[0], hits
+
+
+def test_l10_negative_lazy_function_level_import_is_red(tmp_path):
+    """判定不分模块级/函数内——延迟导入同样违反依赖方向。"""
+    rel = "src/godot_qa_toolkit/coverage/instrument.py"
+    p = tmp_path / "instrument.py"
+    p.write_text("def h():\n    from .cli_preflight import _godot_bin_ready\n"
+                 "    return _godot_bin_ready\n", encoding="utf-8")
+    hits = layering_offenders([(rel, p)])
+    assert len(hits) == 1 and "cli_preflight" in hits[0], hits
+
+
+def test_l10_positive_domain_to_domain_import_clean(tmp_path):
+    rel = "src/godot_qa_toolkit/mutation/plancheck.py"
+    p = tmp_path / "plancheck.py"
+    p.write_text("from .measurement.classify import gd_universe\n"
+                 "import subprocess\n", encoding="utf-8")
+    assert layering_offenders([(rel, p)]) == []
+
+
+def test_l10_entry_layer_files_not_scanned(tmp_path):
+    """扫描域是业务域包：入口层（cli.py / gutrun.py / 顶层 cli_*）不在
+    域内，不判（gutrun.py 是入口层，导入家族是既有形态）。"""
+    cases = [
+        ("src/godot_qa_toolkit/gutrun.py",
+         "from .cli_mutation import cmd_mutation\n"),
+        ("src/godot_qa_toolkit/cli.py",
+         "from .cli_mutation_targets import _git_diff_targets\n"),
+    ]
+    for rel, code in cases:
+        p = tmp_path / rel.split("/")[-1]
+        p.write_text(code, encoding="utf-8")
+        assert layering_offenders([(rel, p)]) == [], rel
+
+
 # ───────────── R5 键序钉（§SPEC-006 HIGH1） ──────────────────────────────
 
 def test_r5_plan_blocked_with_results_key_order():

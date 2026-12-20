@@ -538,7 +538,7 @@ def residency_offenders(files) -> list:
 
 
 def boundary_offenders() -> list:
-    """L4–L8 全量违规文案（真实交付树）。"""
+    """L4–L8 + L10 分层门全量违规文案（真实交付树）。"""
     files = cli_family_files()
     out = envelope_write_exit_offenders(files)
     for rel, path in files:
@@ -549,6 +549,7 @@ def boundary_offenders() -> list:
                                   Path(__file__).resolve().parents[2]
                                   / "src" / "godot_qa_toolkit" / "cli.py")
     out += residency_offenders(files)
+    out += layering_offenders(iter_src_py())
     return out
 
 
@@ -603,4 +604,73 @@ def entry_private_import_offenders(files) -> list:
                     f"{node.value.id}.{node.attr}"
                     f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
                     "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
+    return out
+
+
+# ───────────── L10 业务域不得导入入口层（§SPEC-007 I12） ─────────────
+
+# 业务域包（依赖方向的下游）：入口层（cli.py + cli_* 家族 + gutrun.py）
+# 可以导入业务域，业务域不得反向导入入口层。gutrun.py 是入口层，不在
+# 扫描域（顶层模块，不属任何业务域包）。
+_LAYERING_DOMAIN_DIRS = {"mutation", "measurement", "gherkin", "coverage",
+                         "risk", "registry", "complexity", "arch"}
+
+
+def _entry_layer_target(first: str) -> bool:
+    """首段名指向入口层（cli 本体或 cli_* 家族模块）。"""
+    return first == "cli" or first.startswith("cli_")
+
+
+def _entry_layer_import_names(node) -> list:
+    """import 节点指向入口层的具名目标（空表 = 无违规）。相对任意层级
+    （from .cli / from ..cli_x / from . import cli_envelope）与绝对形态
+    （import godot_qa_toolkit.cli / from godot_qa_toolkit.cli import /
+    from godot_qa_toolkit import cli）都判。"""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names
+                if a.name == "godot_qa_toolkit.cli"
+                or a.name.startswith("godot_qa_toolkit.cli_")]
+    if isinstance(node, ast.ImportFrom):
+        if node.level >= 1:
+            if node.module:
+                if _entry_layer_target(node.module.split(".")[0]):
+                    return [node.module]
+                return []
+            # `from . import cli[, cli_envelope]` 形态：按别名首段判
+            return [a.name for a in node.names
+                    if _entry_layer_target(a.name)]
+        if node.module and (node.module == "godot_qa_toolkit.cli"
+                            or node.module.startswith(
+                                "godot_qa_toolkit.cli_")):
+            return [node.module]
+        if node.module == "godot_qa_toolkit":
+            return [f"godot_qa_toolkit.{a.name}" for a in node.names
+                    if _entry_layer_target(a.name)]
+        return []
+    return []
+
+
+def layering_offenders(files) -> list:
+    """业务域模块导入入口层（cli / cli_* 家族）的违规文案（L10）。
+
+    files: [(rel, Path)]（iter_src_py 形态，rel 带 ``src/`` 仓相对前缀）。
+    扫描域：八个业务域包（mutation/measurement/gherkin/coverage/risk/
+    registry/complexity/arch）内全部 Python 模块——含包内子层、模块级与
+    函数内延迟导入。判定：任一 import 指向 cli 本体或 cli_* 家族即红——
+    业务域→入口层的依赖方向倒置（I12 的 mutation/target_derivation
+    import cli_envelope 即此类；依赖方向只允许入口层→业务域）。"""
+    out = []
+    for rel, path in files:
+        parts = rel.split("/")
+        if (len(parts) < 3 or parts[0] != "src"
+                or parts[1] != "godot_qa_toolkit"
+                or parts[2] not in _LAYERING_DOMAIN_DIRS):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            for target in _entry_layer_import_names(node):
+                out.append(
+                    f"{rel}: 导入入口层 {target}（L{node.lineno}）—— 业务域"
+                    "不得导入入口层 cli/cli_* 家族（SEE-1772-L10/"
+                    "§SPEC-007 I12）；依赖方向只允许入口层→业务域（经公开名）")
     return out

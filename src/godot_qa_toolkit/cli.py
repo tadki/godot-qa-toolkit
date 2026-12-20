@@ -2045,6 +2045,7 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
 
 
 def cmd_measure_suite(args: argparse.Namespace) -> int:
+    from .measurement.exclusion_face import unmatched_exclusions
     from .measurement.recipe import build_recipe
 
     rc = _resolve_project_root_or_contract("measure.suite", args)
@@ -2088,8 +2089,6 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
         # 不再裸 FileNotFoundError；不自动建目录。
         return _emit(_error_envelope(
             "measure.suite", f"recipe write failed: {out_path}: {e}"))
-    from .measurement.exclusion_face import unmatched_exclusions
-
     unmatched = unmatched_exclusions(args.project_root, recipe)
     if unmatched:
         print(f"measure suite: unmatched gut_dir exclusion(s): "
@@ -2714,6 +2713,8 @@ def _measure_run_launch_ready(args: argparse.Namespace) -> "int | None":
 def cmd_measure_run(args: argparse.Namespace) -> int:
     import time as _time
 
+    from .measurement.exclusion_face import unmatched_exclusions
+
     from pathlib import Path as _P
 
     run_started = _time.time()
@@ -2761,8 +2762,6 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
                                        attribution_usable)
-    from .measurement.exclusion_face import unmatched_exclusions
-
     unmatched = unmatched_exclusions(args.project_root, recipe)
     summary["unmatched_exclusions"] = unmatched
     if unmatched:

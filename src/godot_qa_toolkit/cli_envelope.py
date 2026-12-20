@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 def _emit_godot_unavailable(tool: str, cmd: str, reason: str = "") -> int:
     detail = f": {reason}" if reason else ""
@@ -44,3 +45,38 @@ def _usage_exit(message: str) -> int:
     """§5 用法/装载错误档：stderr 可读提示，stdout 无 JSON，exit 2。"""
     print(f"gqt: usage error — {message}", file=sys.stderr)
     return 2
+
+
+# SEE-1772 §SPEC-007 I8：cli 家族 JSON 文件装载单源。返回 (doc, None) 或
+# (None, error_str)——信封形态由调用方拼装（tool 名与文案各异，不在此
+# 处归一）。
+def read_json_document(path) -> "tuple[object, str | None]":
+    import json as _json
+
+    try:
+        return _json.loads(Path(path).read_text(encoding="utf-8")), None
+    except (OSError, ValueError) as e:
+        return None, str(e)
+
+
+# SEE-1772 §SPEC-007 I8：cli 家族 JSON 报告落盘单源。indent=1/2、
+# trailing_newline（suite/diagnose 带尾换行，risk/static/coverage 不带）、
+# mkdir（run 的报告落盘建父目录）四种既有行为用参数显式表达；返回
+# error_str 或 None，信封由调用方拼装（字节不变）。
+def write_json_report(path, payload: dict, indent: int = 2,
+                      trailing_newline: bool = False,
+                      mkdir: bool = False) -> "str | None":
+    import json as _json
+
+    path = Path(path)
+    if mkdir:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        doc = _json.dumps(payload, ensure_ascii=False, indent=indent)
+        if trailing_newline:
+            doc += "\n"
+        path.write_text(doc, encoding="utf-8")
+    except OSError as e:
+        return f"{type(e).__name__}: {e}"
+    return None
+

@@ -273,6 +273,15 @@ with_gut_diagnostics = _with_gut_diagnostics
 
 # SEE-1772 §SPEC-007 I10：gherkin 命令信封组装公开单源（诊断键与默认
 # --key 形态同位——输出顶层，summary 里不重复）。入口只剩参数解析与输出。
+# SEE-1772 §SPEC-007 I8：gherkin 错误信封公开单源（7 份手写收敛）。
+def gherkin_error_envelope(error_msg: str, flag: str) -> dict:
+    """flag ∈ {"run_error", "suite_error", "addon_error"}：summary.error 带
+    flag:True，failures[].reason 形如 "{flag}: {msg}"。"""
+    return {"tool": "gherkin", "ok": False,
+            "summary": {"error": error_msg, flag: True},
+            "failures": [{"reason": f"{flag}: {error_msg}"}]}
+
+
 def gherkin_result_envelope(record: dict) -> dict:
     summary = {k: v for k, v in record.items() if k != "gut_diagnostics"}
     return with_gut_diagnostics(

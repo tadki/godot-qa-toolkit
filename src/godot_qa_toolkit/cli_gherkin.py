@@ -16,6 +16,7 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
 
     from .gherkin.addon import AddonError, compile_preflight, resolve_feature
     from .gherkin.compile import compile_feature
+    from .gherkin.run import gherkin_error_envelope
     from .gherkin.suite import (SuiteError, compile_keys_auto_suite,
                                compile_keys_to_suite)
 
@@ -43,17 +44,11 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
             else:
                 rec = compile_keys_auto_suite(args.project_root, key_list)
         except SuiteError as e:
-            return cli_envelope._emit({
-                "tool": "gherkin", "ok": False,
-                "summary": {"error": str(e), "suite_error": True},
-                "failures": [{"reason": f"suite_error: {e}"}],
-            })
+            return cli_envelope._emit(gherkin_error_envelope(
+                str(e), "suite_error"))
         except AddonError as e:
-            return cli_envelope._emit({
-                "tool": "gherkin", "ok": False,
-                "summary": {"error": str(e), "addon_error": True},
-                "failures": [{"reason": f"addon_error: {e}"}],
-            })
+            return cli_envelope._emit(gherkin_error_envelope(
+                str(e), "addon_error"))
         return cli_envelope._emit({
             "tool": "gherkin", "ok": True,
             "summary": {
@@ -123,7 +118,7 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
     from pathlib import Path as _P
 
     from .gherkin.addon import AddonError, compile_preflight, resolve_feature
-    from .gherkin.run import GherkinRunError, replay_check
+    from .gherkin.run import GherkinRunError, gherkin_error_envelope, replay_check
     from .gherkin.suite import SuiteError, ensure_suite_dir_in_project
     root = getattr(args, "directory", None) or args.project_root
     root_p = _P(root)
@@ -133,11 +128,8 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
         try:
             ensure_suite_dir_in_project(root_p, args.suite_dir)
         except SuiteError as e:
-            return cli_envelope._emit({
-                "tool": "gherkin", "ok": False,
-                "summary": {"error": str(e), "suite_error": True},
-                "failures": [{"reason": f"suite_error: {e}"}],
-            })
+            return cli_envelope._emit(gherkin_error_envelope(
+                str(e), "suite_error"))
     schema_exists = (root_p / "addons" / "gqt_gherkin" /
                       "schema.json").is_file()
     manifests = []
@@ -168,15 +160,12 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
         elif getattr(args, "key", None):
             replay_check(root, args.key)
     except (GherkinRunError, SuiteError, AddonError) as e:
-        return cli_envelope._emit({
-            "tool": "gherkin", "ok": False,
-            "summary": {"error": str(e), "run_error": True},
-            "failures": [{"reason": f"run_error: {e}"}],
-        })
+        return cli_envelope._emit(gherkin_error_envelope(
+            str(e), "run_error"))
     return None
 
 def cmd_gherkin(args: argparse.Namespace) -> int:
-    from .gherkin.run import GherkinRunError, run_suite
+    from .gherkin.run import GherkinRunError, gherkin_error_envelope, run_suite
     from .gherkin.suite import SuiteError, run_gherkin_probe, run_suite_dir
 
     if args.gherkin_command == "compile":
@@ -237,17 +226,11 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
         except BinaryConfigError as e:
             return cli_envelope.emit_error('gherkin', str(e))
         except GherkinRunError as e:
-            return cli_envelope._emit({
-                "tool": "gherkin", "ok": False,
-                "summary": {"error": str(e), "run_error": True},
-                "failures": [{"reason": f"run_error: {e}"}],
-            })
+            return cli_envelope._emit(gherkin_error_envelope(
+                str(e), "run_error"))
         except SuiteError as e:
-            return cli_envelope._emit({
-                "tool": "gherkin", "ok": False,
-                "summary": {"error": str(e), "suite_error": True},
-                "failures": [{"reason": f"suite_error: {e}"}],
-            })
+            return cli_envelope._emit(gherkin_error_envelope(
+                str(e), "suite_error"))
     if not args.key:
         return cli_envelope._emit({
             "tool": "gherkin", "ok": False,
@@ -267,11 +250,8 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     except BinaryConfigError as e:
         return cli_envelope.emit_error('gherkin', str(e))
     except GherkinRunError as e:
-        return cli_envelope._emit({
-            "tool": "gherkin", "ok": False,
-            "summary": {"error": str(e), "run_error": True},
-            "failures": [{"reason": f"run_error: {e}"}],
-        })
+        return cli_envelope._emit(gherkin_error_envelope(
+            str(e), "run_error"))
 
 
 def _gherkin_import_cache_gate(args: argparse.Namespace,

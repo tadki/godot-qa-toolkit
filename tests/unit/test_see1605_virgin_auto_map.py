@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import truth_select as ts
 from godot_qa_toolkit.mutation.truth_select import ensure_map, load_map
+from godot_qa_toolkit import cli_support
 
 SCHEMA = "test-attribution/7"
 
@@ -197,7 +198,7 @@ def rec(monkeypatch) -> _Recorder:
     monkeypatch.setattr(inject_mod, "godot_command",
                         lambda: "/tmp/gqt-see1605-stub/godot")
     # godot 二进制校验不在本判据范围（engine seam 已全部替换）。
-    monkeypatch.setattr(cli_mod, "_apply_godot_bin_or_contract",
+    monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     return r
 

@@ -26,6 +26,7 @@ from godot_qa_toolkit.mutation.identity import (  # noqa: E402
     normalize_test_name)
 from godot_qa_toolkit.mutation import runner as mut_runner  # noqa: E402
 from godot_qa_toolkit.measurement import shadowio  # noqa: E402
+from godot_qa_toolkit import cli_support
 
 SCRIPT_V1 = '''extends GutTest
 const TOL := 0.01
@@ -177,7 +178,7 @@ class TestGR12SelectionErrorCarriesDiagnostics:
         diag = {"source": "godot", "level": "error",
                 "text": "ERROR: Parse Error on rebuild leg",
                 "script": "res://tests/unit/test_bad.gd"}
-        monkeypatch.setattr(cli, "_godot_bin_ready",
+        monkeypatch.setattr(cli_support, "_godot_bin_ready",
                             lambda root, cmd=None: ("stub", True, ""))
         monkeypatch.setattr("godot_qa_toolkit.mutation.shadow"
                             ".require_import_cache", lambda root: None)
@@ -205,7 +206,7 @@ class TestGR12SelectionErrorCarriesDiagnostics:
     def test_landing_absent_when_no_diagnostics(self, tmp_path,
                                                 monkeypatch, capsys):
         from godot_qa_toolkit import cli
-        monkeypatch.setattr(cli, "_godot_bin_ready",
+        monkeypatch.setattr(cli_support, "_godot_bin_ready",
                             lambda root, cmd=None: ("stub", True, ""))
         monkeypatch.setattr("godot_qa_toolkit.mutation.shadow"
                             ".require_import_cache", lambda root: None)

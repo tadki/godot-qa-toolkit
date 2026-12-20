@@ -224,7 +224,8 @@ def offenders(files, exempt=_L2_EXEMPT) -> list:
 
 FILE_LINE_LIMIT = 800
 
-# 存量超线基线（初建于交付头 871ae05a；随并入 master b7708162 的
+# 存量超线基线（初建于交付头 871ae05a；cli.py 条目于 §SPEC-001 拆分
+# 降回 641 行后摘除；随并入 master b7708162 的
 # SEE-1769 增量在 4665c371 重述——cli/runner/planning/equivalent/
 # test_risk/test_see1564 六条计数上抬与 executor.py 新条目均为并入侧
 # 既有事实，非本批增长；splitlines 口径）：只登记当前真实 ≥800 行的
@@ -233,7 +234,6 @@ FILE_LINE_LIMIT = 800
 # 不红（棘轮 max_seen 口径：登记值即历史最高，允许回落后再回升到
 # 登记值以内）。
 _FILE_LENGTH_BASELINE = {
-    "src/godot_qa_toolkit/cli.py": 3416,
     "src/godot_qa_toolkit/measurement/increment.py": 2672,
     "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,

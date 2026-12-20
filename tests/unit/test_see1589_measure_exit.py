@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
+from godot_qa_toolkit import cli_support
 
 
 def _project(tmp_path):
@@ -47,9 +48,9 @@ def _run(tmp_path, monkeypatch, *, ok: bool, pairs: int):
     amap.write_text(json.dumps(_map_doc(pairs)), encoding="utf-8")
     report = {"report_version": "measurement-report/3", "ok": ok,
               "project_root": str(proj), "arms": []}
-    monkeypatch.setattr(cli_mod, "_apply_godot_bin_or_contract",
+    monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_mod, "_godot_bin_ready",
+    monkeypatch.setattr(cli_support, "_godot_bin_ready",
                         lambda *a, **k: ("godot", True, ""))
     from godot_qa_toolkit.measurement import orchestrator as orch
     from godot_qa_toolkit.measurement import recipe as recipe_mod

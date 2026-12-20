@@ -232,12 +232,14 @@ def test_l3_positive_new_over_limit_at_boundary_named():
     assert "newmod.py" in hits[0] and "800" in hits[0] and "新增" in hits[0]
 
 
+_SYN_BASELINE = {"src/x/base.py": 900}
+
+
 def test_l3_positive_baseline_growth_named():
-    rel = "src/godot_qa_toolkit/cli.py"
-    base = _FILE_LENGTH_BASELINE[rel]
-    hits = file_length_offenders([(rel, base + 1)])
+    hits = file_length_offenders([("src/x/base.py", 901)],
+                                 baseline=_SYN_BASELINE)
     assert len(hits) == 1, hits
-    assert rel in hits[0] and "变长" in hits[0]
+    assert "src/x/base.py" in hits[0] and "变长" in hits[0]
 
 
 def test_l3_negative_baseline_at_recorded_count_clean():
@@ -246,30 +248,26 @@ def test_l3_negative_baseline_at_recorded_count_clean():
 
 
 def test_l3_negative_baseline_shrink_but_still_over_limit_clean():
-    rel = "src/godot_qa_toolkit/cli.py"
-    assert file_length_offenders(
-        [(rel, _FILE_LENGTH_BASELINE[rel] - 1)]) == []
+    assert file_length_offenders([("src/x/base.py", 899)],
+                                 baseline=_SYN_BASELINE) == []
 
 
 def test_l3_hygiene_stale_entry_dropped_below_limit():
-    rel = "src/godot_qa_toolkit/cli.py"
-    problems = file_length_baseline_hygiene([(rel, FILE_LINE_LIMIT - 1)])
-    stale = [p for p in problems if rel in p]
-    assert len(stale) == 1, problems
-    assert "摘除" in stale[0] and "降回线内" in stale[0]
+    problems = file_length_baseline_hygiene(
+        [("src/x/base.py", FILE_LINE_LIMIT - 1)], baseline=_SYN_BASELINE)
+    assert len(problems) == 1, problems
+    assert "src/x/base.py" in problems[0] and "摘除" in problems[0]
+    assert "降回线内" in problems[0]
 
 
 def test_l3_hygiene_deleted_file_named():
-    pairs = [(rel, n) for rel, n in _FILE_LENGTH_BASELINE.items()
-             if rel != "src/godot_qa_toolkit/cli.py"]
-    problems = file_length_baseline_hygiene(pairs)
+    problems = file_length_baseline_hygiene([], baseline=_SYN_BASELINE)
     assert len(problems) == 1, problems
-    assert "cli.py" in problems[0] and "不存在" in problems[0]
+    assert "src/x/base.py" in problems[0] and "不存在" in problems[0]
 
 
 def test_l3_offenders_all_includes_both_violation_and_hygiene():
-    pairs = [("src/x/newmod.py", 800),
-             ("src/godot_qa_toolkit/cli.py", FILE_LINE_LIMIT - 1)]
-    problems = file_length_offenders_all(pairs)
+    pairs = [("src/x/newmod.py", 800), ("src/x/base.py", FILE_LINE_LIMIT - 1)]
+    problems = file_length_offenders_all(pairs, baseline=_SYN_BASELINE)
     assert sum("newmod.py" in p for p in problems) == 1
-    assert sum("cli.py" in p and "摘除" in p for p in problems) == 1
+    assert sum("src/x/base.py" in p and "摘除" in p for p in problems) == 1

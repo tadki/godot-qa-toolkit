@@ -21,6 +21,7 @@ import json
 import pytest
 
 from godot_qa_toolkit.cli import main as cli_main
+from godot_qa_toolkit import cli_measure_risk
 
 
 def _boom_warmup(monkeypatch):
@@ -30,7 +31,7 @@ def _boom_warmup(monkeypatch):
         raise AssertionError("lanes/warm-up must not run after the "
                              "universe precheck")
 
-    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+    monkeypatch.setattr("godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
                         _boom)
 
 
@@ -105,7 +106,7 @@ def test_production_target_in_same_tree_passes_precheck(
     root = _virgin_project(tmp_path)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     warmed = []
-    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+    monkeypatch.setattr("godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
                         lambda *a, **k: warmed.append(a))
     monkeypatch.setattr(
         "godot_qa_toolkit.risk.shadow.run_shadow_from_paths",
@@ -163,7 +164,7 @@ def test_skip_measure_and_map_off_bypass_precheck(tmp_path, monkeypatch,
     assert (tmp_path / "r.json").is_file()
 
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "off")
-    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+    monkeypatch.setattr("godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
                         lambda *a, **k: None)
     rc = cli_main(["measure", "risk", "addons/gqt_gherkin/harness.gd",
                    "--project-root", str(root),

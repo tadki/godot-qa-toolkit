@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation.plancheck import static_plan
+from godot_qa_toolkit import cli_support
 
 
 class TestTestsGlobPrevalidation:
@@ -97,7 +98,7 @@ class TestExplicitMapNotice:
             captured.update(result)
             return 1
 
-        monkeypatch.setattr(cli, "_emit", fake_emit)
+        monkeypatch.setattr(cli_support, "_emit", fake_emit)
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
         target = tmp_path / "calc.gd"
         target.write_text("extends RefCounted\n")
@@ -123,7 +124,7 @@ class TestExplicitMapNotice:
             captured.update(result)
             return 1
 
-        monkeypatch.setattr(cli, "_emit", fake_emit)
+        monkeypatch.setattr(cli_support, "_emit", fake_emit)
         target = tmp_path / "calc.gd"
         target.write_text("extends RefCounted\n")
         args = type("A", (), {

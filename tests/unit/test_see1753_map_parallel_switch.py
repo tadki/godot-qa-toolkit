@@ -17,6 +17,9 @@ import pytest
 
 from godot_qa_toolkit.mutation import map_contract
 from godot_qa_toolkit.mutation.map_contract import MapContractError
+from godot_qa_toolkit import cli_mutation
+from godot_qa_toolkit import cli_mutation_serial
+from godot_qa_toolkit import cli_support
 
 
 # ----------------------------------------------------------------------
@@ -433,9 +436,9 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
 
     monkeypatch.setattr(ts, "mode", lambda: "auto")
     monkeypatch.setattr(mx, "prewarm_import", lambda *a, **k: None)
-    monkeypatch.setattr(cli, "_bootstrap_import_or_contract",
+    monkeypatch.setattr(cli_support, "_bootstrap_import_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli, "_plan_gate_mutation", lambda args: None)
+    monkeypatch.setattr(cli_mutation, "_plan_gate_mutation", lambda args: None)
     monkeypatch.setattr(engine, "detect_binary_kind",
                         lambda *a, **k: "linux")
 
@@ -446,7 +449,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
 
     monkeypatch.setattr(mc, "refresh", _fake_refresh)
     monkeypatch.setattr(
-        cli, "_dispatch_mutation",
+        cli_mutation_serial, "_dispatch_mutation",
         lambda *a, **k: {"tool": "mutation", "ok": True,
                          "summary": {}, "failures": []})
     args = cli.build_parser().parse_args(

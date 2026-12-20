@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 from godot_qa_toolkit.cli import main as cli_main
+from godot_qa_toolkit import cli_support
 
 
 def test_parity_worker_exception_isolated_as_read_error(tmp_path, capsys,
@@ -90,7 +91,7 @@ def test_risk_with_array_map_named_envelope(tmp_path, monkeypatch, capsys):
     (proj / ".qa-cache" / "attribution-map.json").write_text(
         '[]', encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    monkeypatch.setattr("godot_qa_toolkit.cli._apply_godot_bin_or_contract",
+    monkeypatch.setattr("godot_qa_toolkit.cli_support._apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     rc = cli_main(["measure", "risk", "a.gd", "--project-root", str(proj),
                    "--report", str(tmp_path / "r.json")])

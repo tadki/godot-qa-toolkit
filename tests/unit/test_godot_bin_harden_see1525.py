@@ -39,6 +39,7 @@ import pytest
 from godot_qa_toolkit.coverage import runner as cov_runner
 from godot_qa_toolkit.gutexec import engine as inject
 from godot_qa_toolkit.mutation import runner as mrunner
+from godot_qa_toolkit import cli_mutation_serial
 
 ELF_MAGIC = b"\x7fELF" + b"\x00" * 8
 WIN64_MAGIC = b"MZ\x90\x00"
@@ -404,7 +405,7 @@ class TestCliContractHardening:
             return {"tool": "mutation", "ok": True, "summary": {},
                     "failures": []}
 
-        monkeypatch.setattr(cli, "_dispatch_mutation", fake_dispatch)
+        monkeypatch.setattr(cli_mutation_serial, "_dispatch_mutation", fake_dispatch)
         target = tmp_path / "f.gd"
         target.write_text("func a():\n\tpass\n", encoding="utf-8")
         for binary in (linux, win64):

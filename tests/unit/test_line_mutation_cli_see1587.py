@@ -33,6 +33,7 @@ from godot_qa_toolkit.mutation.truth_select import (
     MutationSelectionError,
     parse_lines_spec,
 )
+from godot_qa_toolkit import cli_mutation_serial
 
 from attribution_fixtures import install_recipe
 
@@ -344,7 +345,7 @@ def test_select_line_goes_through_orchestration_not_serial_fast_path(
         return {"results": [{"summary": {}}], "jobs": 1, "ok": True}
 
     monkeypatch.setattr(ex, "run_mutation_files", _fake_run_files)
-    monkeypatch.setattr(cli, "_run_mutation_serial",
+    monkeypatch.setattr(cli_mutation_serial, "_run_mutation_serial",
                         lambda *a, **k: calls.setdefault("mode", "serial"))
     cli._dispatch_mutation(args, "linux")
     assert calls.get("mode") == "files"

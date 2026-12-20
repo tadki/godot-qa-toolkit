@@ -16,11 +16,12 @@ import argparse
 
 import godot_qa_toolkit.cli as cli
 from godot_qa_toolkit.mutation import executor as executor_mod
+from godot_qa_toolkit import cli_support
 
 
 def _capture(monkeypatch):
     captured: dict = {}
-    monkeypatch.setattr(cli, "_emit",
+    monkeypatch.setattr(cli_support, "_emit",
                         lambda result: captured.update(result) or 1)
     return captured
 

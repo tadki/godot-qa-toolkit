@@ -470,7 +470,9 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
         # plan 内容逐字段一致（仅 elapsed_s 反映唯一一次真实计算），避免
         # dry-run 的第二次 static_plan（QA 实测大地图上 ~11.6s 纯重复）。
         if precomputed_plan is not None:
-            estimate["summary"]["plan"] = precomputed_plan
+            # 浅拷贝脱钩：plan 门的那份还归 plan 门所有，dry-run 侧随后的
+            # eta 写入不得写进共享对象。
+            estimate["summary"]["plan"] = dict(precomputed_plan)
         else:
             from .plancheck import static_plan
             estimate["summary"]["plan"] = static_plan(

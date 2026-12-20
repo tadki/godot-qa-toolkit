@@ -62,9 +62,12 @@ flowchart LR
 | fresh 农场槽 `gqt-mutation-farm/<slug>/gqt-slot-*` | 系统临时目录（linux 引擎） | `gutexec/workspace.py::create_slot`（未指定槽目录时：`gut run` 每片、池锁不可用时的回退） | 同次运行的引擎 | 用后即删；崩溃残留按 24 小时年龄清理（`mutation/shadow.py::prune_farm`）。win64 引擎的 fresh 槽落 `<root>/.qa-cache/mutation-pool/slots/` |
 | 一次性隔离根 `gqt-godot-iso-<pid>-<token>/` | 系统临时目录 | `gutexec/engine.py::isolated_godot_env` | 同次运行的引擎 | 退出即销毁；下次启动清扫 pid 已死的残留 |
 | 进程私有 `user://` 目录 `gqt-user-*` | 系统临时目录 | `gutexec/engine.py::make_user_dir` | 同次运行的引擎 | 冷腿由 `mutation/runner.py` 在 `finally` 删除；常驻会话的目录没有显式删除，见第 7 节 |
+| 补丁语法文件 `gqt-gd2py-grammar<uid>/gdscript-<哈希>.lark` | 系统临时目录 | `grammar_override.py::_patched_grammar_file`（内容寻址命名；同目录 tmp 加 `os.replace` 原子写） | 同模块 `_build_patched_parser` 的 `Lark.open`（不落 pickle，每个进程首次解析时构建） | 无清理：按 uid 分目录、按内容寻址，上游语法不变时跨进程复用同一个文件 |
 | 会合目录 `.gqt-worker/` 与宿主脚本 `.gqt_worker_host.gd` | 影子槽内 | `gutexec/resident.py::WorkerSession` | 引擎侧宿主 GDScript | 会话启动前清场；随槽删除 |
 | 测量准备缓存 `gqt-canonical-prep/<root-hash12>/` | 用户目录 `.cache`，`GQT_CANONICAL_PREP_DIR` 可覆写 | `measurement/prepcache.py` | 同左 | 按源码 sha256、recipe 哈希与 probe 算法版本失效；校验失败即隔离并重建 |
 | 遗留 sink `qa-coverage-hits-*` | 隔离的 `user://` 与项目根 | 当前执行把 sink 写进一次性隔离的 `user://` | 不再是覆盖来源 | `coverage/evidence.py::prune_sinks`（`measure coverage --prune-sinks`，保留期缺省 7 天） |
+
+依据：同第 3 节的实测方法；补丁语法文件一行按 `8a903c1f` 复核，2026-12-20。
 
 ## 5. 项目树内其它的 gqt 写入面
 

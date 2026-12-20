@@ -18,7 +18,7 @@ Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这
 
 | 规则 | 查什么 |
 |---|---|
-| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（现值 55）。增删真机用例须同一 PR 改钉死值 |
+| S1 | `real_godot` 已注册；带它的用例条数等于钉死值 `MARKED_COUNT_PIN`（现值 70）。增删真机用例须同一 PR 改钉死值 |
 | S1b | `--strict-markers` 真生效：未注册的 marker 让收集报错 |
 | S2 | 不得有引擎可用性 skip（`pytest.skip` / `skipif` / `xfail`，含把理由放进变量的写法）；不得自带探测（`shutil.which("godot")`，真机用例里直读 `GQT_GODOT_BIN`）。`tests/support/` 不受限 |
 | S3 | 真机用例实际能拿到的非 function 夹具只能来自只读模板工厂白名单或已登记的 `tmp_path_factory`；覆盖签名、`usefixtures`、function 夹具转手与 autouse，识别位置参数、关键字和模块常量 scope。显式消费链上的白名单夹具按**实际生效定义是否引用模板工厂**判定，不是只认名字 |
@@ -79,6 +79,7 @@ ruff check --select F821 .
 | `require_real_godot()` | 真引擎路径 | 具名失败 `real godot binary unavailable` |
 | `require_gut_addon_src()` | GUT addon 目录；`gut_addon_src()` 是返回 `None` 的版本 | 具名失败 `real GUT addon unavailable` |
 | `engine_subprocess_env(...)` | 真机子进程 env：默认剔除 `GQT_*` 开关，HOME / XDG / TMPDIR 指向**本次调用独立**的隔离根；`godot_bin` 非空时注入 `GQT_GODOT_BIN`，`extra` 最后合并 | — |
+| `run_engine(argv, *, godot_bin=None, env=None, timeout=300, cwd=None)` | 真机引擎子进程的统一拉起入口：任意形态的引擎调用都经它，env 缺省走 `engine_subprocess_env`，拉起经统一层 `gutexec.engine.run_godot`；返回 `CompletedProcess` | — |
 | `build_real_project_template(...)` | 项目组装完成后做一次引擎 `--import`，再冻结为只读模板 | — |
 | `RealProjectTemplate.clone(...)` | 按内容 `copytree` 出每条用例自己的项目并恢复可写位；禁止硬链接 | — |
 

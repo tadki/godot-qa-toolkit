@@ -107,6 +107,7 @@
 | [ADR-0023](adr/0023-mutation-eta-online-and-read-side-fold.md) | mutation 的耗时估算：dry-run 给静态先验，正式 run 用在线动态 ETA，run 级值由读侧折叠得出 |
 | [ADR-0024](adr/0024-load-time-site-class.md) | 不可插桩且没有映射测试的位点归 `load_time`，不判 `uncovered` |
 | [ADR-0025](adr/0025-enumerable-tests-directory.md) | 普通目录 `--tests` 的选面可枚举，与显式脚本清单同摘要，击杀可沿用（补充 ADR-0021 的 D3） |
+| [ADR-0026](adr/0026-d003-runtime-grammar-override.md) | D-003 运行时语法覆盖层：让 gdtoolkit 接受字符串键的 Lua 风格字典，消毒器按位置判定放宽 |
 
 ### 3.5 操作指南
 

@@ -33,7 +33,7 @@
 
 **扫描面**：parity 与 complexity / arch 共用 `scanwalk.iter_files`，只收 `.gd`；目录根之下的隐藏目录（`.` 前缀）与 `node_modules` 不递归，显式传入的隐藏目录路径本身仍生效，点号开头文件不剔除。目录符号链接不跟随；后缀匹配的文件符号链接在读侧按不可读记账，后缀不匹配的忽略。不可读目录 / 条目、符号链接成环按单文件隔离：`parse="read_error"`、计入 `summary.unparseable` 与 `summary.read_error`（`cc_unmeasured` 一条）。真实语法错误（gdtoolkit 解析失败）`parse="error"`、计入 `summary.unparseable` 与 `summary.parse_error`（`cc_unmeasured` 一条）。gd2py 转换或转换产物校验失败归 `parse="convert_error"`、计入 `summary.unparseable` 与 `summary.convert_error`（`cc_unmeasured` 一条），`files[].reason` 以 `convert_error:` 开头并指向 GDScript 文件路径、失败阶段、可映射的 GDScript 行号与可行动原因，不得只暴露不可见中间产物的 Python 行号。三类错误文件各走一条 `cc_unmeasured` 伪行并计入 `closure_ok` 基线；stdout 仍是单个 JSON、零 traceback。
 
-七车道：`match`（忠实）/ `lambda_gap`（宿主低估=其 lambda_gap，已披露）/ `lambda_disclosed`（lambda 条目无 radon 对应，预期盲区）/ `missing_in_radon`（1:0，可调用名被消毒改名——SEE-1769 §SPEC-003 后消毒面为全部 Python 关键字按位置判定，任何被改名的函数名/类声明名都落此车道，如名为 `def`/`from` 的函数）/ `identity_mismatch`（同名计数不符或 radon 多出，fail-loud）/ `mismatch`（其余差值=第二层转换缺陷）/ `cc_unmeasured`（parse 失败按文件隔离）。
+七车道：`match`（忠实）/ `lambda_gap`（宿主低估=其 lambda_gap，已披露）/ `lambda_disclosed`（lambda 条目无 radon 对应，预期盲区）/ `missing_in_radon`（1:0，可调用名被消毒改名——消毒面为全部 Python 关键字按位置判定，任何被改名的函数名/类声明名都落此车道，如名为 `def`/`from` 的函数）/ `identity_mismatch`（同名计数不符或 radon 多出，fail-loud）/ `mismatch`（其余差值=第二层转换缺陷）/ `cc_unmeasured`（parse 失败按文件隔离）。
 
 闭合不变量（机器可查）：七车道行数之和 == `func_entries + lambda_entries + parse_error + read_error + convert_error`；`summary.closure_ok` 即其判定。`parse_error` / `read_error` / `convert_error` 各按文件计一条 `cc_unmeasured` 伪行并为基线贡献 +1，正常/语法错误/读取失败/转换失败四类文件并存时闭合成立。`inner_class_files` / `inner_class_method_entries` 为 census 形状值，`lambda_gap_total` 为宿主 gap 幅度之和（区别于 `lambda_gap` 车道行数——行数按宿主计）。
 
@@ -58,3 +58,10 @@ statuses：`unchanged` / `edited`（同 fid body_hash 变）/ `added` / `removed
 文件缺失或不是 JSON 沿用既有具名失败 `snapshot load failed: <原因>`。合法快照的行为不变（治理判定与各 status 不受影响）。
 
 **`--out` 写失败**：差分写不出去（父目录不存在、不可写等）为 exit 1 的统一失败信封，文案 `snapshot write failed: <路径>: <原因>`（差分与快照走同一落盘函数，前缀相同）。
+
+## 6. 解析面与消毒面（complexity / arch / parity 共用）
+
+- **GDScript 解析面**：三个命令与 risk、registry、mutation、coverage 共用 `gdtoolkit` 的 lark 语法，外加仓内的运行时语法覆盖层（`grammar_override.py`）。Lua 风格字典（`{key = value}`）的键可以是标识符或字符串字面量——单引号、双引号、raw（`r"…"`）与三引号都接受，同一字典里标识符键与字符串键可以混排——与 Godot 4.6 引擎的合法面一致。数字键、表达式键、`&"a"` StringName 键，以及同一字典里等号与冒号两种风格混排，按引擎同款拒绝，落 `convert_error`。
+- **已知多收面**：GDScript 保留字作等号字典键（如 `{true = 1}`、`{if = 1}`）解析器接受、引擎拒绝。这是上游语法本就有的行为，本工具不拦；范围与实测见 [ADR-0026](../adr/0026-d003-runtime-grammar-override.md)。
+- **中间 Python 的消毒面**：gd2py 把 GDScript 标识符原样写进中间 Python，与 Python 关键字同名的标识符会让产物非法。消毒只在内存里的中间产物上进行：关键字 token 处于标识符位置——下一个有效 token 是 `=`（赋值目标），或前一个有效 token 是 `def` / `class` / `for`（函数名、类声明名、循环变量）——时改名，其余位置（真关键字、`= None` 这类字面量）原样保留；行结构不变，GDScript 源码不写回。被改名的函数名或类声明名在 parity 落 `missing_in_radon`，在 risk 落 `sanitized_ir_projection`。
+- **漂移**：上游 `gdscript.lark` 里被覆盖层钉住的规则缺失或重复时抛具名 `GrammarDriftError`，三个命令都以单 JSON 信封、exit `1` 失败，不计入单文件的 `convert_error` 或 `unparseable`。

@@ -44,9 +44,9 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
   `coverage_diagnostic` row the GUT-arm / Gherkin-arm / union groups read 0
   and `union_wall_s` is `null` — "not computed", not zero coverage.
 - Unmeasurable files (lambda / inner-class shapes, renamed function/class
-  declaration names (`sanitized_ir_projection` — narrowed by SEE-1769
-  §SPEC-003: local-variable renames like `var from = …` stay eligible),
-  property accessors, signal-only and pure-data files) route to
+  declaration names (`sanitized_ir_projection`; local-variable renames like
+  `var from = …` stay eligible), property accessors, signal-only and
+  pure-data files) route to
   measurement-gap lanes, disclosed as such, with no fabricated scores. Every
   negative row carries a non-empty `gap_lane` and `reason`; the fallback also
   keeps both non-empty.

@@ -116,7 +116,7 @@ Aligned with the `--help` output of gqt 0.4.5.
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `<files...>` (positional) | required | Candidate `.gd` files (eligible ones are measured; lambda / inner-class / renamed function-or-class declaration (`sanitized_ir_projection`, narrowed by SEE-1769 §SPEC-003 — local-variable renames stay eligible) / property-accessor / signal-only / pure-data files route to measurement-gap lanes with a non-empty `gap_lane` and `reason`) |
+| `<files...>` (positional) | required | Candidate `.gd` files (eligible ones are measured; lambda / inner-class / renamed function-or-class declaration (`sanitized_ir_projection`; local-variable renames such as `var from = …` stay eligible) / property-accessor / signal-only / pure-data files route to measurement-gap lanes with a non-empty `gap_lane` and `reason`) |
 | `--project-root <root>` | discover from candidate files/CWD | Target Godot project root; explicit value wins and invalid values fail loud |
 | `--core-tests <dir>` | `res://tests/unit/` | GUT dir for the unit face, which feeds only the `coverage_diagnostic` block (never the score); when not `--skip-measure` the effective path must exist as a project directory, otherwise exit `1` with one JSON (`summary.error == failures[0].reason`, names the path and `--core-tests` fix) before map/warm-up/lanes and without a report or zero-coverage row |
 | `--full-tests <dir>` | whole `gut_full` arm | GUT dir the score lane's GUT arm is filtered to (it never falls back to the whole arm); the score is the two-arm union (gut_full + gherkin, `union_file` verdict) either way |

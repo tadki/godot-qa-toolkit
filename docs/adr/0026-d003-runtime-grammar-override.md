@@ -1,7 +1,8 @@
-# ADR-0026: D-003 运行时语法覆盖层（gdtoolkit 字符串键 Lua 字典）
+# ADR-0026：D-003 运行时语法覆盖层（gdtoolkit 字符串键 Lua 字典）
 
-- 状态：已接受（SEE-1769 ①d，Owner 于 2026-12-20 批准默认方案）
-- 关联：SEE-1766 D-003 / SEE-1769 §SPEC-003、§SPEC-015
+- **状态**：Accepted（Owner 2026-12-20 裁决「按你们的决策处理」，按默认方案实施）
+- **日期**：2026-12-20
+- **关联**：SEE-1769 D-003（来源 SEE-1766 F1）§SPEC-003、§SPEC-015，PR #131；解析面与消毒面见 [measure-static.md](../contracts/measure-static.md)，模块挂载见 [module-map.md](../architecture/module-map.md)
 
 ## 背景
 
@@ -58,7 +59,7 @@ complexity / parity / risk / arch 对这些文件全部 `convert_error`
   对不上。parity 的 `missing_in_radon` 例子相应扩大为任何被改名的
   可调用名（配对语义不变）。
 
-## 被否决的路线
+## 备选方案与否决理由
 
 - **源级归一化**：词法安全做不到，AST 位置与原源码脱节，mutation 的
   span 替换与 coverage 插桩要跟着改，且 `var from` 在源上无法安全改名。
@@ -67,29 +68,42 @@ complexity / parity / risk / arch 对这些文件全部 `convert_error`
 - **导入切换式挂点（乙/丙）**：新模块直导或动态导入可绕过；导入期读
   语法会把漂移抛成裸 traceback。
 
-## 上游既有 over-acceptance（本 issue 不修）
+## 后果与代价
 
-上游语法本就多收的真实引擎同样接受的形态：`true` / `false` / `null` /
-`self` / `void` 作字典键（裸标识符规则天然覆盖）。覆盖层不扩大到这些
-形态之外的引擎宽容面；`&"a"` StringName 键、数字键、两种风格混排仍按
-引擎同款拒绝（具名 `convert_error`，见
-`tests/fixtures/see1769/gut/negative_*.gd`）。
-
-## 退出条件（上游合入后）
-
-上游 gdtoolkit 合入同面规则（`eq_dict_element` 接受 `string | rstring`）
-的版本发布后：锚点断言在该版本上失败计数为 0 的当天，可按以下顺序退役
-本覆盖层——(1) 删除 `grammar_override.py` 与 `__init__.py` 的安装调用；
-(2) 恢复 `_build_patched_parser` 相关测试为 no-op 断言或删除；(3) ADR
-标记 `superseded by upstream vX.Y`。锚点断言期间每次上游升级都要复验
-（设计使然：上游日后改规则形状，覆盖层会失败一次，需要跟进补丁）。
-
-## 后果
-
-- 每个进程首次解析现场构建语法（约 0.3～0.6 秒，不落 pickle）。若之后
-  profile 显示值得缓存，再按同样命名空间补缓存。
-- KOL 全树读数变化见 SEE-1769 交付：risk 31 个文件从不可评分翻成可评分
-  （20 个本就在 lambda 车道不变）；可测文件 (file, name, line, cc)
+- **收益**：引擎合法的字符串键 Lua 字典与 Python 关键字标识符不再让
+  整个文件被判 `convert_error`；原本可测文件的 (file, name, line, cc)
   逐文件零差异。
-- 风险：包装第三方私有入口 `_get_parser`——由锚点断言、漂移即失败与
-  本 ADR 的退出条件兜住。
+- **代价：首次解析现场构建语法**。不落 pickle，每个进程对每种解析模式
+  （带 / 不带 `gather_metadata`）在首次使用时各构建一次。本机实测
+  （2026-12-20，Python 3.12、gdtoolkit 4.5.0、lark 1.2.2，16 核 WSL、
+  load 约 4～5.5，5 个独立进程）：带 metadata 的首次解析 1.46～1.57 秒，
+  不带的 1.37～1.53 秒，同进程第二次解析约 0.002 秒。对照上游语法：从
+  自己的 pickle 缓存加载约 0.2 秒，冷缓存首次构建约 1.6 秒。稳定状态下
+  每个进程因此多付约 1.3 秒，两种解析模式都用到时约 2.6 秒；重命令上
+  可以忽略，小项目的静态命令会明显变慢。若之后 profile 显示值得缓存，
+  再按同样命名空间补缓存。
+- **读数变化**：risk 的 `sanitized_ir_projection` 车道收窄后，KOL 全树的
+  negatives 从 316 降到 283（编码侧实测，见 SEE-1769 的实现交付）：33 个
+  文件变为可评分（31 个原在 `sanitized_ir_projection`，2 个
+  `error_tracker.gd` 原为 `convert_error`）；另有 3 个文件在
+  `convert_error` 摘掉后露出既有车道——`GutBottomPanel.gd` 两份归
+  `unowned_property_accessor`，`test_see868_*.gd` 归 `lambda_decision_gap`
+  （QA 对这三个代表文件的抽查一致）。
+- **上游既有的多收面（不修）**：上游语法本就接受、真实引擎拒绝的形态是
+  「GDScript 保留字作等号字典键」。实测（2026-12-20，gdtoolkit 4.5.0 原
+  语法；引擎 4.6.2 `--headless --check-only -s`）：抽查 30 个保留字，解析器
+  接受 27 个（`true`、`false`、`null`、`self`、`void`、`super`、`if`、
+  `class`、`pass` 等），只有 `func`、`not`、`await` 被拒；引擎对其中抽查的
+  11 个全部拒绝。覆盖层不改变这一行为；`&"a"` StringName 键、数字键、
+  表达式键与两种风格混排按引擎同款拒绝（具名 `convert_error`，见
+  `tests/fixtures/see1769/gut/negative_*.gd`）。
+- **维护成本与退出条件**：锚点断言期间每次升级 gdtoolkit 都要复验——上游
+  改了规则形状，覆盖层会以 `GrammarDriftError` 失败一次，需要跟进补丁。
+  上游侧的同面修复已提 PR（`Scony/godot-gdscript-toolkit#444`）。上游合入
+  同面规则（`eq_dict_element` 接受 `string | rstring`）的版本发布后，锚点
+  断言在该版本上的失败计数为 0，可按以下顺序退役：(1) 删除
+  `grammar_override.py` 与 `__init__.py` 的安装调用；(2) 把
+  `_build_patched_parser` 相关测试改为 no-op 断言或删除；(3) 退役按决策
+  记录规范另记一篇 ADR，本篇只改「状态」一行。
+- **风险**：包装第三方私有入口 `_get_parser`——由锚点断言、漂移即失败与
+  上面的退出条件兜住。

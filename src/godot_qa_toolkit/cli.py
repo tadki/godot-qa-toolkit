@@ -32,6 +32,7 @@ from .gutrun import cmd_gut_run, gutrun_jobs_type
 # 点已迁至各定义模块（patch 定义模块命名空间）。
 from .cli_envelope import (  # noqa: F401 — 再导出（patch 缝在 cli_envelope）
     _emit, _emit_godot_unavailable, _error_envelope, _usage_exit, emit_error,
+    read_json_document, write_json_report,
 )
 from .cli_preflight import (  # noqa: F401 — 再导出（patch 缝在 cli_preflight）
     _apply_godot_bin_or_contract, _bootstrap_import_or_contract, _godot_bin_ready, _load_intolerant_config, _resolve_project_root_or_contract,

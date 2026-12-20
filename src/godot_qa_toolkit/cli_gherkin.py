@@ -28,11 +28,7 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
         # 不静默丢弃显式参数（与「needs <feature> or --keys」同形）。
         error = ("gherkin compile accepts either <feature> or --keys, "
                  "not both — pass exactly one selector")
-        return cli_support._emit({
-            "tool": "gherkin", "ok": False,
-            "summary": {"error": error},
-            "failures": [{"reason": error}],
-        })
+        return cli_support.emit_error('gherkin', error)
     if not args.feature and keys:
         # §SPEC-035 keys 模式：目录即选择集。§SPEC-016 / C1-R2 纪律：
         # 自动创建的私有目录在任一失败路径回收（零残留）；显式 out-dir
@@ -71,12 +67,7 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
             "failures": [],
         })
     if not args.feature:
-        return cli_support._emit({
-            "tool": "gherkin", "ok": False,
-            "summary": {"error": "gherkin compile needs <feature> or --keys"},
-            "failures": [{"reason": "gherkin compile needs <feature> or "
-                                    "--keys"}],
-        })
+        return cli_support.emit_error('gherkin', 'gherkin compile needs <feature> or --keys')
     clean_report: dict = {}
     suite, error = compile_feature(
         args.feature, args.project_root,
@@ -235,11 +226,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                 keys = [k.strip() for k in probe_keys.split(",")
                         if k.strip()]
                 if not keys:
-                    return cli_support._emit({
-                        "tool": "gherkin", "ok": False,
-                        "summary": {"error": "no keys parsed"},
-                        "failures": [{"reason": "no keys parsed"}],
-                    })
+                    return cli_support.emit_error('gherkin', 'no keys parsed')
                 probe = run_gherkin_probe(args.project_root, keys,
                                           timeout_s=args.timeout)
                 # §SPEC-009/010（QA DEF-3 第四轮）：诊断键与默认 `--key`
@@ -261,11 +248,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                  "summary": summary, "failures": []},
                 record.get("gut_diagnostics")))
         except BinaryConfigError as e:
-            return cli_support._emit({
-                "tool": "gherkin", "ok": False,
-                "summary": {"error": str(e)},
-                "failures": [{"reason": str(e)}],
-            })
+            return cli_support.emit_error('gherkin', str(e))
         except GherkinRunError as e:
             return cli_support._emit({
                 "tool": "gherkin", "ok": False,
@@ -295,11 +278,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                                else args.project_root, args.key,
                                timeout_s=args.timeout))
     except BinaryConfigError as e:
-        return cli_support._emit({
-            "tool": "gherkin", "ok": False,
-            "summary": {"error": str(e)},
-            "failures": [{"reason": str(e)}],
-        })
+        return cli_support.emit_error('gherkin', str(e))
     except GherkinRunError as e:
         return cli_support._emit({
             "tool": "gherkin", "ok": False,

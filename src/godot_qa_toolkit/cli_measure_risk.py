@@ -213,9 +213,7 @@ def _risk_report_persist(report: dict, report_path) -> "int | None":
             encoding="utf-8")
     except OSError as e:
         msg = f"report write failed: {report_path}: {e}"
-        return cli_support._emit({"tool": "measure.risk", "ok": False,
-                      "summary": {"error": msg},
-                      "failures": [{"reason": msg}]})
+        return cli_support.emit_error('measure.risk', msg)
     return None
 
 def _risk_gen_error_gate(args: argparse.Namespace,
@@ -273,9 +271,7 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
     core_err = _risk_core_tests_error(args)
     if core_err is not None:
         print(core_err, file=sys.stderr)
-        return cli_support._emit({"tool": "measure.risk", "ok": False,
-                      "summary": {"error": core_err},
-                      "failures": [{"reason": core_err}]})
+        return cli_support.emit_error('measure.risk', core_err)
     rc = _risk_map_warmup(args, paths)
     if rc is not None:
         return rc
@@ -366,7 +362,5 @@ def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
         msg = (f"attribution map auto-generation failed: {e}; "
                "aborting before measurement lanes")
         print(msg, file=sys.stderr)
-        return cli_support._emit({"tool": "measure.risk", "ok": False,
-                      "summary": {"error": msg},
-                      "failures": [{"reason": msg}]})
+        return cli_support.emit_error('measure.risk', msg)
     return None

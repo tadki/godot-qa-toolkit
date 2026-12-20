@@ -36,6 +36,7 @@ from .gutrun import cmd_gut_run, gutrun_jobs_type
 # 点已迁至各定义模块（patch 定义模块命名空间）。
 from .cli_support import (  # noqa: F401 — 再导出（patch 缝在 cli_support）
     _apply_godot_bin_or_contract, _bootstrap_import_or_contract,
+    emit_error,
     _emit, _emit_godot_unavailable, _error_envelope,
     _gd_targets_under_roots, _gherkin_import_cache_gate,
     _godot_bin_ready, _load_intolerant_config, _lark_unexpected_input,
@@ -624,11 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     except GrammarDriftError as e:
         # SEE-1769 §SPEC-003：语法覆盖层锚点漂移在 CLI 边界转单 JSON 信封
         # （库直调保持具名上抛）——不裸 traceback、不静默放行。
-        return _emit({
-            "tool": _drift_tool_name(args), "ok": False,
-            "summary": {"error": str(e)},
-            "failures": [{"reason": str(e)}],
-        })
+        return emit_error(_drift_tool_name(args), str(e))
     finally:
         for key, old in saved.items():
             if old is None:

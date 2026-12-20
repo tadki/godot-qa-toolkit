@@ -346,9 +346,7 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         return cli_support._usage_exit(_num_err)
     _causal_err = _measure_causal_arg_error(args)
     if _causal_err is not None:
-        return cli_support._emit({"tool": "measure.run", "ok": False,
-                      "summary": {"error": _causal_err},
-                      "failures": [{"reason": _causal_err}]})
+        return cli_support.emit_error('measure.run', _causal_err)
     rc = cli_support._apply_godot_bin_or_contract("measure.run", args)
     if rc is not None:
         return rc

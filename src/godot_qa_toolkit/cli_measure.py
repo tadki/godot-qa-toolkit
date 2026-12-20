@@ -42,14 +42,7 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
     paths = [Path(p) for p in args.paths]
     missing = [str(p) for p in paths if not p.exists()]
     if missing:
-        return cli_support._emit(
-            {
-                "tool": "measure.parity",
-                "ok": False,
-                "summary": {"error": f"paths not found: {missing}"},
-                "failures": [{"reason": f"paths not found: {missing}"}],
-            }
-        )
+        return cli_support.emit_error('measure.parity', f'paths not found: {missing}')
     report = parity_paths(paths, args.project_root)
     snapshot_files = report.pop("_snapshot_files", {})
     if args.registry_out:
@@ -155,15 +148,11 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
         try:
             root = resolve_project_root(None)
         except ProjectRootError as e:
-            return cli_support._emit({"tool": "measure.scope", "ok": False,
-                          "summary": {"error": str(e)},
-                          "failures": [{"reason": str(e)}]})
+            return cli_support.emit_error('measure.scope', str(e))
     try:
         u = discover_scope(root)
     except ScopeError as e:
-        return cli_support._emit({"tool": "measure.scope", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return cli_support.emit_error('measure.scope', str(e))
     d = u["disclosure"]
     payload = {"tool": "measure.scope", "ok": True,
                "failures": [],
@@ -210,23 +199,13 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
         if not scope or not sep or not entry or not reason:
             error = (f"--exclude expects scope:entry:reason (entry may contain "
                      f"':' as in res://…), got {raw!r}")
-            return cli_support._emit({
-                "tool": "measure.suite",
-                "ok": False,
-                "summary": {"error": error},
-                "failures": [{"reason": error}],
-            })
+            return cli_support.emit_error('measure.suite', error)
         exclusions.append({"scope": scope, "entry": entry, "reason": reason})
     recipe, error = build_recipe(
         args.project_root, exclusions=exclusions,
     )
     if error is not None:
-        return cli_support._emit({
-            "tool": "measure.suite",
-            "ok": False,
-            "summary": {"error": error},
-            "failures": [{"reason": error}],
-        })
+        return cli_support.emit_error('measure.suite', error)
     out_path = Path(args.out)
     try:
         out_path.write_text(
@@ -304,9 +283,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             evidence_out=getattr(args, "evidence_out", None),
         )
     except BinaryConfigError as e:
-        return cli_support._emit({"tool": "measure.coverage", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return cli_support.emit_error('measure.coverage', str(e))
     except FileNotFoundError as e:
         result = {
             "tool": "measure.coverage",
@@ -392,14 +369,10 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
     try:
         recipe = _json.loads(recipe_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        return cli_support._emit({"tool": "measure.diagnose", "ok": False,
-                      "summary": {"error": f"recipe load failed: {e}"},
-                      "failures": [{"reason": f"recipe load failed: {e}"}]})
+        return cli_support.emit_error('measure.diagnose', f'recipe load failed: {e}')
     ok, reason = verify_recipe(recipe)
     if not ok:
-        return cli_support._emit({"tool": "measure.diagnose", "ok": False,
-                      "summary": {"error": f"recipe invalid: {reason}"},
-                      "failures": [{"reason": f"recipe invalid: {reason}"}]})
+        return cli_support.emit_error('measure.diagnose', f'recipe invalid: {reason}')
     targets = cli_support._gd_targets_under_roots([_P(r) for r in args.roots])
     if not targets:
         return cli_support._emit({"tool": "measure.diagnose", "ok": False,
@@ -411,9 +384,7 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
             args.project_root, targets, recipe, keys,
             timeout_s=args.timeout, progress_out=args.out)
     except MeasurementError as e:
-        return cli_support._emit({"tool": "measure.diagnose", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return cli_support.emit_error('measure.diagnose', str(e))
     try:
         _P(args.out).write_text(
             _json.dumps(report, ensure_ascii=False, indent=1) + "\n",

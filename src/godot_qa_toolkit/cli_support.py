@@ -51,6 +51,13 @@ def _emit(result: dict) -> int:
     sys.stdout.write("\n")
     return 0 if result["ok"] else 1
 
+def emit_error(tool: str, msg: str) -> int:
+    """统一失败出口（SEE-1772 §SPEC-001 信封单源）：构造 _error_envelope
+    形态（summary.error 与 failures[].reason 同文）并经 _emit 输出——
+    返回值即退出码。键序与键集见 _error_envelope。"""
+    return _emit(_error_envelope(tool, msg))
+
+
 def _error_envelope(tool: str, msg: str) -> dict:
     """统一失败信封（tool / ok=false / summary.error / failures[].reason）。
     键序即 stdout 键序——各叶子命令的具名失败出口共用此同形构造；
@@ -98,12 +105,7 @@ def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | N
             resolve_env_godot_bin_relative(base_dir)
         detect_binary_kind(refresh=True)
     except BinaryConfigError as e:
-        return _emit({
-            "tool": tool,
-            "ok": False,
-            "summary": {"error": str(e)},
-            "failures": [{"reason": str(e)}],
-        })
+        return emit_error(tool, str(e))
     return None
 
 def _resolve_project_root_or_contract(tool: str, args: argparse.Namespace,
@@ -118,9 +120,7 @@ def _resolve_project_root_or_contract(tool: str, args: argparse.Namespace,
         root = resolve_project_root(getattr(args, "project_root", None),
                                     target=target)
     except ProjectRootError as e:
-        return _emit({"tool": tool, "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return emit_error(tool, str(e))
     args.project_root = str(root)
     return None
 
@@ -136,9 +136,7 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace,
         ensure_import_cache(root if root is not None else args.project_root,
                             godot_bin=getattr(args, "godot_bin", None))
     except ImportBootstrapError as e:
-        return _emit({"tool": tool, "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return emit_error(tool, str(e))
     return None
 
 def _gherkin_import_cache_gate(args: argparse.Namespace,
@@ -153,9 +151,7 @@ def _gherkin_import_cache_gate(args: argparse.Namespace,
         require_import_cache(
             root if root is not None else args.project_root)
     except SlotProvisionError as e:  # CR-4：只收缓存判据失败，不吞意外
-        return _emit({"tool": "gherkin", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return emit_error('gherkin', str(e))
     return None
 
 

@@ -24,9 +24,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         resolve_map_shard_width(getattr(args, "shard_width", None))
         resolve_map_gherkin_shards(getattr(args, "gherkin_shards", None))
     except MapContractError as e:
-        return cli_support._emit({"tool": "measure.map-update", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return cli_support.emit_error('measure.map-update', str(e))
     rc = cli_support._resolve_project_root_or_contract("measure.map-update", args)
     if rc is not None:
         return rc

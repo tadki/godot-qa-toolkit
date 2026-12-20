@@ -337,13 +337,9 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
         return _selection_error_payload(args, e)
     except MapContractError as e:
         # §SPEC-032/C3-R3 项1：MapView 断言/refresh 失败 → 具名 JSON
-        return cli_support._emit({"tool": "mutation", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return cli_support.emit_error('mutation', str(e))
     except BaselineSourceError as e:
-        return cli_support._emit({"tool": "mutation", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return cli_support.emit_error('mutation', str(e))
     return None
 
 def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
@@ -509,9 +505,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     except (BaselineSourceError, MapContractError, BinaryConfigError) as e:
         # §SPEC-020/032/C3-R2 项1：map 判定基线不可用/MapView 构造期
         # 断言/refresh 失败不装半成品/二进制契约——具名 JSON 零 traceback
-        return cli_support._emit({"tool": "mutation", "ok": False,
-                      "summary": {"error": str(e)},
-                      "failures": [{"reason": str(e)}]})
+        return cli_support.emit_error('mutation', str(e))
     except FileNotFoundError as e:
         result = _mutation_failure_envelope(args, e)
     except ValueError as e:

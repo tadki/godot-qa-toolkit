@@ -87,8 +87,8 @@ def _attribution_usable(attribution_out, run_started: float,
         # 变化，陈旧产物不得冒充本轮可用证据。
         stored_report = doc.get("report_recipe_hash")
         if isinstance(stored_report, str) and stored_report:
-            from .mutation.truth_select import _current_report_recipe_hash
-            if _current_report_recipe_hash(str(root)) != stored_report:
+            from .mutation.truth_select import current_report_recipe_hash
+            if current_report_recipe_hash(str(root)) != stored_report:
                 return False
         # 中央校验 4：本轮时间锚（映射文件不早于本轮开始——替代原 mtime
         # 单点判新，仍保留防止上轮产物冒充）

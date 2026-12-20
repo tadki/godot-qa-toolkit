@@ -30,7 +30,7 @@ def _risk_targets_outside_map_universe(project_root: str,
     from .measurement.classify import ScopeError, gd_universe
     from .mutation.map_contract import MapContractError
     from .mutation.map_contract import view as _map_view
-    from .mutation.truth_select import _outside_production_universe
+    from .mutation.truth_select import outside_production_universe
 
     root = Path(project_root).resolve()
     rels: list[str] = []
@@ -56,7 +56,7 @@ def _risk_targets_outside_map_universe(project_root: str,
     # 同为 classify.gd_universe；ScopeError 保守按宇宙内（non_production
     # 不含该目标），与原双段式 scope 计算逐点等价。
     non_production = [rel for rel in outside
-                      if _outside_production_universe(str(root), rel)]
+                      if outside_production_universe(str(root), rel)]
     return outside, non_production
 
 def _load_performance_input(args: argparse.Namespace) -> tuple:

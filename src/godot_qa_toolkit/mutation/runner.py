@@ -367,6 +367,10 @@ def _baseline_health_precondition(project_root: str,
             "wall_s": meta.get("wall_s")}
 
 
+# SEE-1772 §SPEC-007 I1：公开入口（同一对象）。
+baseline_health_precondition = _baseline_health_precondition
+
+
 def _dry_run_static_preconditions(project_root, timeout_s) -> dict:
     """dry-run 的只读静态前置探测（_core_dry_run 机械抽取，探测顺序与
     证据文本不变）：import 缓存缺失清单、gut_cmdln 在场性、引擎二进制
@@ -1357,3 +1361,6 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
         baseline_source="reused" if s.get("baseline_reused") else "cold",
         calibration_recorded=bool(calibration_recorded),
         dynamic=(s.get("eta_dynamic") or None))
+
+# SEE-1772 §SPEC-007 I1：公开入口（同一可变对象）。
+LAST_GUT_DIAGNOSTICS = _LAST_GUT_DIAGNOSTICS

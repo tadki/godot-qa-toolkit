@@ -267,6 +267,10 @@ def _with_gut_diagnostics(out: dict, diags: "list[dict]") -> dict:
     return out
 
 
+# SEE-1772 §SPEC-007 I1：公开入口（同一对象）。
+with_gut_diagnostics = _with_gut_diagnostics
+
+
 def _land_gherkin_diagnostics(r) -> "list[dict]":
     """§SPEC-009（工作项 G）：gherkin 落点取诊断（分离两路，公用入口单源；
     本 helper 只做落点）。"""

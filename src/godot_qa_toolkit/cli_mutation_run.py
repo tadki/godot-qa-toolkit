@@ -179,7 +179,7 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # 面 / 基线报错集 / 差集披露旗标 / timing history 都不得跨 run 沿用
     # （并行入口在 executor.run_mutation_files 里清；此前串行入口只清
     # 前三者之外的都不清，同进程多次 run 会互相污染）。
-    from .mutation.runner import _LAST_GUT_DIAGNOSTICS as _ld_serial
+    from .mutation.runner import LAST_GUT_DIAGNOSTICS as _ld_serial
     _ld_serial.clear()
     # §SPEC-023(c)：卡住登记表（落盘带锁、跨次运行保留）绑定本轮项目根与
     # 运行号——与并行入口同口径。

@@ -225,6 +225,10 @@ def _parse_intolerant_config(cfg: dict) -> tuple:
     return intolerant_tests, declared_scoped, declared_bare, \
         coverage_limitations
 
+# SEE-1772 §SPEC-007 I1：公开入口（同一对象；私有名保留给测试接缝）。
+parse_intolerant_config = _parse_intolerant_config
+
+
 def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
                      base_algo: str, algo_used: str, block_compress: bool,
                      test_attribution: bool,

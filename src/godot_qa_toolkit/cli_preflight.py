@@ -134,10 +134,10 @@ def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
     # 解析器（orchestrator._parse_intolerant_config，§SPEC-065 全量校验
     # 含 gherkin_scenarios/退役键拒绝）——形态不符在入口即拒，不等建图
     # 腿；单一校验出处，不再手写第二份。
-    from .measurement.orchestrator import MeasurementError
-    from .measurement.orchestrator import _parse_intolerant_config
+    from .measurement.orchestrator import (
+        MeasurementError, parse_intolerant_config)
     try:
-        _parse_intolerant_config(it_doc)
+        parse_intolerant_config(it_doc)
     except MeasurementError as e:
         return ({"tool": tool, "ok": False,
                  "summary": {"error": f"intolerant-tests malformed: {e}"},

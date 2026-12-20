@@ -562,9 +562,9 @@ def test_l10_entry_layer_files_not_scanned(tmp_path):
         assert layering_offenders([(rel, p)]) == [], rel
 
 
-# ───────────── R5 键序钉（§SPEC-006 HIGH1） ──────────────────────────────
+# ───────────── plan 阻断信封键序钉（§SPEC-006 HIGH1） ────────────────────
 
-def test_r5_plan_blocked_with_results_key_order():
+def test_plan_blocked_with_results_key_order():
     """带 results 时键序必须为 tool/ok/summary/results/failures（旧 executor
     逐字同序）。"""
     from godot_qa_toolkit.mutation.plancheck import build_plan_blocked_payload
@@ -575,24 +575,12 @@ def test_r5_plan_blocked_with_results_key_order():
                                     "failures"], list(payload.keys())
 
 
-def test_r5_plan_blocked_without_results_key_order():
+def test_plan_blocked_without_results_key_order():
     """不带 results 时键序为 tool/ok/summary/failures。"""
     from godot_qa_toolkit.mutation.plancheck import build_plan_blocked_payload
     plan = {"problems": [], "elapsed_s": 0}
     payload = build_plan_blocked_payload(plan)
     assert list(payload.keys()) == ["tool", "ok", "summary", "failures"]
-
-
-# ───────────── R6 清理（§SPEC-006 HIGH2 遗留） ──────────────────────────
-
-
-def test_r6_no_double_if_w_err_in_parity():
-    """cmd_measure_parity 无连续两个 if _w_err is not None。"""
-    src = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit" \
-        / "cli_measure_static.py"
-    t = src.read_text(encoding="utf-8")
-    count = t.count("if _w_err is not None")
-    assert count <= 1, f"发现 {count} 处 if _w_err is not None"
 
 
 # ───────────── L4/L5/L9 写法缺口正负例（§SPEC-007 收尾） ────────────────

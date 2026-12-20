@@ -317,3 +317,236 @@ def file_length_offenders_all(pairs,
     """L3 全量违规文案：超线违规 + 基线卫生自检。"""
     return file_length_offenders(pairs, baseline) \
         + file_length_baseline_hygiene(pairs, baseline)
+
+
+# ───────────── L4–L8 cli 家族边界契约（§SPEC-006，5 条） ─────────────
+
+CLI_ENTRY = "src/godot_qa_toolkit/cli.py"
+
+# 家族成员（12 模块划分定稿；cli.py 本身与 cli_*.py）
+def cli_family_files():
+    """[(rel, path)]：入口与 11 个 cli_* 家族模块。"""
+    root = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
+    fam = ["cli_envelope", "cli_preflight", "cli_gherkin",
+           "cli_mutation_targets", "cli_mutation", "cli_mutation_run",
+           "cli_measure_static", "cli_measure_coverage", "cli_measure_run",
+           "cli_measure_map", "cli_measure_risk"]
+    out = [(CLI_ENTRY, root / "cli.py")]
+    for m in fam:
+        out.append((f"src/godot_qa_toolkit/{m}.py", root / f"{m}.py"))
+    return out
+
+
+# L4 信封单写出口：家族内只有 cli_envelope 允许直接写 stdout
+def envelope_write_exit_offenders(files) -> list:
+    """家族内 cli_envelope 之外的 stdout 直写（json.dump/print(json.dumps)/
+    sys.stdout.write）即红；stderr 提示不在限制内。"""
+    out = []
+    for rel, path in files:
+        if rel.endswith("cli_envelope.py"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            hit = None
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "dump"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "json"):
+                hit = "json.dump"
+            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                  and node.func.id == "print"):
+                for a in ast.walk(node):
+                    if (isinstance(a, ast.Call)
+                            and isinstance(a.func, ast.Attribute)
+                            and a.func.attr == "dumps"
+                            and isinstance(a.func.value, ast.Name)
+                            and a.func.value.id == "json"):
+                        hit = "print(json.dumps"
+            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                  and node.func.attr == "write"
+                  and isinstance(node.func.value, ast.Attribute)
+                  and node.func.value.value is not None
+                  and isinstance(node.func.value.value, ast.Attribute)
+                  and node.func.value.value.attr == "stdout"):
+                hit = "sys.stdout.write"
+            if hit:
+                out.append(f"{rel}: 直接写 stdout（{hit}，L{node.lineno}）—— 家族唯一写出口是 "
+                           "cli_envelope._emit（SEE-1772-L4/§SPEC-006；stderr 提示不在限制内）")
+    return out
+
+
+# L5 静态命令不拉起 Godot：cli_measure_static 的禁入域 + 装载白名单
+_STATIC_FORBIDDEN_ROOTS = {"gutexec", "coverage", "mutation"}
+_STATIC_PREFLIGHT_ALLOW = {"_resolve_project_root_or_contract"}
+_STATIC_DOMAIN_ALLOW = {".arch", ".complexity", ".registry",
+                        ".measurement.classify", ".projectroot",
+                        ".scanwalk", ".source_io"}
+
+
+def static_module_boundary_offenders(rel, path) -> list:
+    """cli_measure_static.py：导入 gutexec/coverage/mutation（任何层级）、
+    经 cli_preflight 使用白名单之外的装载、延迟导入域超出白名单 → 红。"""
+    out = []
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level >= 1:
+            root = (node.module or "").split(".")[0]
+            if root in _STATIC_FORBIDDEN_ROOTS:
+                out.append(f"{rel}: 导入 {node.module}（L{node.lineno}）—— "
+                           "不拉起 Godot 的模块禁入 gutexec/coverage/mutation"
+                           "（SEE-1772-L5/§SPEC-006）")
+            elif node.module and (
+                    (root == "measurement"
+                     and node.module != "measurement.classify")
+                    or (root != "measurement"
+                        and root not in {"arch", "complexity", "registry",
+                                         "projectroot", "scanwalk",
+                                         "source_io"})):
+                out.append(f"{rel}: 延迟导入 .{node.module}（L{node.lineno}）超出"
+                           "白名单 —— 允许域：arch/complexity/registry/"
+                           "measurement.classify/projectroot（+scanwalk/"
+                           "source_io 读侧）（SEE-1772-L5）")
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "cli_preflight"
+                and node.func.attr not in _STATIC_PREFLIGHT_ALLOW):
+            out.append(f"{rel}: 经 cli_preflight 使用 {node.func.attr}"
+                       f"（L{node.lineno}）—— static 只允许"
+                       "_resolve_project_root_or_contract（SEE-1772-L5）")
+    return out
+
+
+# L6 兄弟导入形态：家族模块（非入口）模块级只准 from . import 模块；
+# 任何层级不得导入 cli 本身；模块级导入图无环。
+def sibling_import_offenders(files) -> list:
+    out = []
+    graph: dict = {}
+    for rel, path in files:
+        if rel == CLI_ENTRY:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        me = rel.rsplit("/", 1)[-1][:-3]
+        graph.setdefault(me, set())
+        family_names = {"cli_envelope", "cli_preflight", "cli_gherkin",
+                        "cli_mutation_targets", "cli_mutation",
+                        "cli_mutation_run", "cli_measure_static",
+                        "cli_measure_coverage", "cli_measure_run",
+                        "cli_measure_map", "cli_measure_risk"}
+        for node in tree.body:  # 仅模块级
+            if isinstance(node, ast.ImportFrom) and node.level >= 1:
+                if node.module:
+                    # `from .cli_x import 名字`（含 `from .cli import …`）：
+                    # 导入时绑定名字打断补丁缝，模块级禁用
+                    target = node.module.split(".")[0]
+                    if target in family_names or target == "cli":
+                        for a in node.names:
+                            out.append(
+                                f"{rel}: 模块级 from .{node.module} import "
+                                f"{a.name}（L{node.lineno}）—— 兄弟导入只准"
+                                "「导入模块、调用时取属性」（SEE-1772-L6/§SPEC-006）")
+                else:
+                    # `from . import 模块[, 模块2]`：合法形态，记模块级边
+                    graph[me] |= {a.name for a in node.names}
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == "godot_qa_toolkit.cli":
+                        out.append(f"{rel}: 导入 cli 本身（L{node.lineno}）—— "
+                                   "家族任何层级不得导入入口（SEE-1772-L6）")
+            if isinstance(node, ast.ImportFrom) and node.module == "godot_qa_toolkit.cli":
+                out.append(f"{rel}: 导入 cli 本身（L{node.lineno}）—— "
+                           "家族任何层级不得导入入口（SEE-1772-L6）")
+    # 环检测（家族内模块级边）
+    def cyc(node, seen, stack):
+        if node in stack:
+            cycle = stack[stack.index(node):] + [node]
+            return cycle
+        if node in seen:
+            return None
+        seen.add(node)
+        for nxt in graph.get(node, ()):
+            r = cyc(nxt, seen, stack + [node])
+            if r:
+                return r
+        return None
+
+    seen: set = set()
+    for start in graph:
+        r = cyc(start, seen, [])
+        if r:
+            out.append("家族模块级导入成环：" + " → ".join(r)
+                       + "（SEE-1772-L6）")
+            break
+    return out
+
+
+# L7 入口纯度：cli.py 顶层只定义 5 个入口名，其余只能是再导出
+CLI_ENTRY_DEFS = {"_add_godot_bin_arg", "_CLI_PROC_ENV_KEYS",
+                  "_drift_tool_name", "main", "build_parser"}
+
+
+def entry_purity_offenders(rel, path) -> list:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    defined = {n.name for n in tree.body
+               if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    defined |= {t.id for n in tree.body if isinstance(n, ast.Assign)
+                for t in n.targets if isinstance(t, ast.Name)}
+    defined |= {n.target.id for n in tree.body
+                if isinstance(n, ast.AnnAssign)
+                and isinstance(n.target, ast.Name)}
+    bad = defined - CLI_ENTRY_DEFS
+    if bad:
+        return [f"{rel}: 顶层定义 {sorted(bad)} 超出入口纯度清单 —— 入口只定义 "
+                "build_parser/main/_add_godot_bin_arg/_drift_tool_name/"
+                "_CLI_PROC_ENV_KEYS，其余一律再导出（SEE-1772-L7/§SPEC-006）"]
+    return []
+
+
+# L8 驻留清单：两个共享模块的顶层定义名字精确钉死
+_RESIDENCY = {
+    "src/godot_qa_toolkit/cli_envelope.py": {
+        "_emit_godot_unavailable", "_emit", "emit_error", "_error_envelope",
+        "_usage_exit"},
+    "src/godot_qa_toolkit/cli_preflight.py": {
+        "_godot_bin_ready", "_apply_godot_bin_or_contract",
+        "_resolve_project_root_or_contract",
+        "_bootstrap_import_or_contract", "_load_intolerant_config"},
+}
+
+
+def residency_offenders(files) -> list:
+    out = []
+    for rel, path in files:
+        if rel not in _RESIDENCY:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        defined = {n.name for n in tree.body
+                   if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+        defined |= {t.id for n in tree.body if isinstance(n, ast.Assign)
+                    for t in n.targets if isinstance(t, ast.Name)}
+        defined |= {n.target.id for n in tree.body
+                    if isinstance(n, ast.AnnAssign)
+                    and isinstance(n.target, ast.Name)}
+        extra = defined - _RESIDENCY[rel]
+        missing = _RESIDENCY[rel] - defined
+        if extra:
+            out.append(f"{rel}: 驻留清单外定义 {sorted(extra)} —— 要加名字先改 "
+                       "lint_rules_see1772._RESIDENCY 钉点（SEE-1772-L8/§SPEC-006）")
+        if missing:
+            out.append(f"{rel}: 驻留清单内名字缺失 {sorted(missing)} —— 条目陈旧，"
+                       "摘除或恢复定义（SEE-1772-L8）")
+    return out
+
+
+def boundary_offenders() -> list:
+    """L4–L8 全量违规文案（真实交付树）。"""
+    files = cli_family_files()
+    out = envelope_write_exit_offenders(files)
+    for rel, path in files:
+        if rel.endswith("cli_measure_static.py"):
+            out += static_module_boundary_offenders(rel, path)
+    out += sibling_import_offenders(files)
+    out += entry_purity_offenders(CLI_ENTRY,
+                                  Path(__file__).resolve().parents[2]
+                                  / "src" / "godot_qa_toolkit" / "cli.py")
+    out += residency_offenders(files)
+    return out

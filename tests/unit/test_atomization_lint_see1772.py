@@ -271,3 +271,156 @@ def test_l3_offenders_all_includes_both_violation_and_hygiene():
     problems = file_length_offenders_all(pairs, baseline=_SYN_BASELINE)
     assert sum("newmod.py" in p for p in problems) == 1
     assert sum("src/x/base.py" in p and "摘除" in p for p in problems) == 1
+
+
+# ───────────── L4–L8 cli 家族边界契约（§SPEC-006 定稿 4.3） ──────────────
+
+from pathlib import Path  # noqa: E402
+
+from tests.unit.lint_rules_see1772 import (  # noqa: E402
+    boundary_offenders,
+    entry_purity_offenders,
+    envelope_write_exit_offenders,
+    residency_offenders,
+    sibling_import_offenders,
+    static_module_boundary_offenders,
+)
+
+
+def test_l4_real_tree_single_write_exit():
+    """正门：家族内只有 cli_envelope 直接写 stdout。"""
+    files = [(rel, Path(__file__).resolve().parents[2] / "src"
+              / "godot_qa_toolkit" / rel.split("/")[-1])
+             for rel, _ in []] or None
+    # 真树跑法
+    from tests.unit.lint_rules_see1772 import cli_family_files
+    problems = envelope_write_exit_offenders(cli_family_files())
+    assert not problems, "L4 违规：\n" + "\n".join(problems)
+
+
+def test_l4_negative_print_json_dumps_in_handler_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_static.py"
+    p = tmp_path / "cli_measure_static.py"
+    p.write_text('import json\n\n\ndef h():\n    print(json.dumps({}))\n',
+                 encoding="utf-8")
+    hits = envelope_write_exit_offenders([(rel, p)])
+    assert len(hits) == 1 and "print(json.dumps" in hits[0]
+
+
+def test_l4_positive_stderr_print_is_clean(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_gherkin.py"
+    p = tmp_path / "cli_gherkin.py"
+    p.write_text('import sys\n\n\ndef h():\n    print("hint", file=sys.stderr)\n',
+                 encoding="utf-8")
+    assert envelope_write_exit_offenders([(rel, p)]) == []
+
+
+def test_l5_positive_static_module_clean(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_static.py"
+    p = tmp_path / "cli_measure_static.py"
+    p.write_text(
+        "import argparse\n\nfrom . import cli_preflight\n\n\n"
+        "def h(args):\n"
+        "    from .complexity.gate import measure_complexity\n"
+        "    from .measurement.classify import discover_scope\n"
+        "    rc = cli_preflight._resolve_project_root_or_contract('m', args)\n"
+        "    return rc\n", encoding="utf-8")
+    assert static_module_boundary_offenders(rel, p) == []
+
+
+def test_l5_negative_gutexec_import_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_static.py"
+    p = tmp_path / "cli_measure_static.py"
+    p.write_text("def h():\n    from .gutexec.engine import spawn_godot\n"
+                 "    return spawn_godot\n", encoding="utf-8")
+    hits = static_module_boundary_offenders(rel, p)
+    assert any("gutexec" in x for x in hits), hits
+
+
+def test_l5_negative_preflight_non_whitelisted_use_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_static.py"
+    p = tmp_path / "cli_measure_static.py"
+    p.write_text("def h(args):\n"
+                 "    return cli_preflight._godot_bin_ready(args)\n",
+                 encoding="utf-8")
+    hits = static_module_boundary_offenders(rel, p)
+    assert any("_godot_bin_ready" in x for x in hits), hits
+
+
+def test_l5_negative_domain_outside_whitelist_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_static.py"
+    p = tmp_path / "cli_measure_static.py"
+    p.write_text("def h():\n    from .measurement.orchestrator import x\n"
+                 "    return x\n", encoding="utf-8")
+    hits = static_module_boundary_offenders(rel, p)
+    assert any("measurement.orchestrator" in x for x in hits), hits
+
+
+def test_l6_real_tree_module_attr_form_and_acyclic():
+    from tests.unit.lint_rules_see1772 import cli_family_files
+    problems = sibling_import_offenders(cli_family_files())
+    assert not problems, "L6 违规：\n" + "\n".join(problems)
+
+
+def test_l6_negative_from_import_name_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text("from .cli_envelope import _emit\n\n\ndef h():\n"
+                 "    return _emit({})\n", encoding="utf-8")
+    hits = sibling_import_offenders([(rel, p)])
+    assert any("from .cli_envelope import _emit" in x for x in hits), hits
+
+
+def test_l6_negative_import_cli_itself_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text("from godot_qa_toolkit.cli import main\n\n\ndef h():\n"
+                 "    return main([])\n", encoding="utf-8")
+    hits = sibling_import_offenders([(rel, p)])
+    assert any("导入 cli 本身" in x for x in hits), hits
+
+
+def test_l6_negative_cycle_is_red(tmp_path):
+    a = tmp_path / "cli_a.py"
+    b = tmp_path / "cli_b.py"
+    a.write_text("from . import cli_b\n\n\ndef h():\n    return 1\n",
+                 encoding="utf-8")
+    b.write_text("from . import cli_a\n\n\ndef g():\n    return 2\n",
+                 encoding="utf-8")
+    rel_a = "src/godot_qa_toolkit/cli_a.py"
+    rel_b = "src/godot_qa_toolkit/cli_b.py"
+    hits = sibling_import_offenders([(rel_a, a), (rel_b, b)])
+    assert any("成环" in x for x in hits), hits
+
+
+def test_l7_real_tree_entry_purity():
+    cli = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit" \
+        / "cli.py"
+    assert entry_purity_offenders("src/godot_qa_toolkit/cli.py", cli) == []
+
+
+def test_l7_negative_extra_top_level_def_is_red(tmp_path):
+    p = tmp_path / "cli.py"
+    p.write_text("def main():\n    return 0\n\n\ndef helper_x():\n"
+                 "    return 1\n", encoding="utf-8")
+    hits = entry_purity_offenders("src/godot_qa_toolkit/cli.py", p)
+    assert len(hits) == 1 and "helper_x" in hits[0]
+
+
+def test_l8_real_tree_residency_pinned():
+    from tests.unit.lint_rules_see1772 import cli_family_files
+    problems = residency_offenders(cli_family_files())
+    assert not problems, "L8 违规：\n" + "\n".join(problems)
+
+
+def test_l8_negative_extra_resident_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_envelope.py"
+    p = tmp_path / "cli_envelope.py"
+    p.write_text('def _emit(result):\n    return 0\n\n\ndef stray():\n'
+                 '    return 1\n', encoding="utf-8")
+    hits = residency_offenders([(rel, p)])
+    assert any("stray" in x for x in hits), hits
+
+
+def test_l8_boundary_offenders_real_tree_all_green():
+    assert boundary_offenders() == []

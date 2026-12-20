@@ -377,10 +377,14 @@ def envelope_write_exit_offenders(files) -> list:
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                   and node.func.id == "print"):
                 for a in ast.walk(node):
-                    if (isinstance(a, ast.Call)
-                            and isinstance(a.func, ast.Name)
-                            and a.func.id in json_dumps_aliases):
-                        hit = f"print({a.func.id}"
+                    if isinstance(a, ast.Call):
+                        f = a.func
+                        if (isinstance(f, ast.Name)
+                                and f.id in json_dumps_aliases) or \
+                           (isinstance(f, ast.Attribute) and f.attr == "dumps"
+                            and isinstance(f.value, ast.Name)
+                            and f.value.id in json_aliases):
+                            hit = "print(json.dumps"
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                   and node.func.attr in ("write", "writelines")
                   and isinstance(node.func.value, ast.Attribute)

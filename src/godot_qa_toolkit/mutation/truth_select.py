@@ -1486,11 +1486,3 @@ def resolve_function_selection(project_root: str | Path, target_file: str,
             "zero_ref": False, "mapping": file_sel.get("mapping"),
             "ambiguous_names": []}
 
-
-# SEE-1772 §SPEC-007 I16：建图事件词表公开判定（入口不再手写）。
-_MAP_BUILD_ACTIONS = ("generate", "rebuild")
-
-
-def is_map_built_from_events(events: list) -> bool:
-    """events 中是否有 action ∈ ("generate", "rebuild") 的建图事件。"""
-    return any(e.get("action") in _MAP_BUILD_ACTIONS for e in events)

@@ -57,3 +57,11 @@ def project_parallelism_keys(summary: dict, outcome: dict,
     _slots, _slots_source = _mc.resolve_global_godot_slots()
     summary["global_godot_slots"] = _slots
     summary["global_godot_slots_source"] = _slots_source
+
+# SEE-1772 §SPEC-007 I16（落点 map_disclosure）：建图事件词表公开判定（入口不再手写）。
+_MAP_BUILD_ACTIONS = ("generate", "rebuild")
+
+
+def is_map_built_from_events(events: list) -> bool:
+    """events 中是否有 action ∈ ("generate", "rebuild") 的建图事件。"""
+    return any(e.get("action") in _MAP_BUILD_ACTIONS for e in events)

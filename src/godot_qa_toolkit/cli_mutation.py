@@ -379,7 +379,7 @@ def _mutation_intolerant_disclosure(result: dict, led: dict,
     it_flag = getattr(args, "intolerant_tests", None)
     if it_flag:
         declared = getattr(args, "_intolerant_declared", 0)
-        from .mutation.truth_select import is_map_built_from_events
+        from .mutation.map_disclosure import is_map_built_from_events
         built = is_map_built_from_events(led["events"])
         if getattr(args, "dry_run", False):
             effective, reason = False, (

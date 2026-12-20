@@ -367,8 +367,11 @@ def _baseline_health_precondition(project_root: str,
             "wall_s": meta.get("wall_s")}
 
 
-# SEE-1772 §SPEC-007 I1：公开入口（同一对象）。
-baseline_health_precondition = _baseline_health_precondition
+# SEE-1772 §SPEC-007 I1：公开入口。运行时委托（而非导入期别名）——
+# 既有测试在 runner._baseline_health_precondition 上打 patch，委托在
+# 调用时读当前属性，patch 缝保持生效。
+def baseline_health_precondition(*args, **kwargs):
+    return _baseline_health_precondition(*args, **kwargs)
 
 
 def _dry_run_static_preconditions(project_root, timeout_s) -> dict:

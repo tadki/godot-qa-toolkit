@@ -271,6 +271,16 @@ def _with_gut_diagnostics(out: dict, diags: "list[dict]") -> dict:
 with_gut_diagnostics = _with_gut_diagnostics
 
 
+# SEE-1772 §SPEC-007 I10：gherkin 命令信封组装公开单源（诊断键与默认
+# --key 形态同位——输出顶层，summary 里不重复）。入口只剩参数解析与输出。
+def gherkin_result_envelope(record: dict) -> dict:
+    summary = {k: v for k, v in record.items() if k != "gut_diagnostics"}
+    return with_gut_diagnostics(
+        {"tool": "gherkin", "ok": record["ok"],
+         "summary": summary, "failures": []},
+        record.get("gut_diagnostics"))
+
+
 def _land_gherkin_diagnostics(r) -> "list[dict]":
     """§SPEC-009（工作项 G）：gherkin 落点取诊断（分离两路，公用入口单源；
     本 helper 只做落点）。"""

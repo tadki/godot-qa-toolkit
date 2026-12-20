@@ -227,24 +227,13 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                     return cli_envelope.emit_error('gherkin', 'no keys parsed')
                 probe = run_gherkin_probe(args.project_root, keys,
                                           timeout_s=args.timeout)
-                # §SPEC-009/010（QA DEF-3 第四轮）：诊断键与默认 `--key`
-                # 形态同位——输出顶层，summary 里不重复。
-                from .gherkin.run import with_gut_diagnostics
-                summary = {k: v for k, v in probe.items()
-                           if k != "gut_diagnostics"}
-                return cli_envelope._emit(with_gut_diagnostics(
-                    {"tool": "gherkin", "ok": probe["suite_ok"],
-                     "summary": summary, "failures": []},
-                    probe.get("gut_diagnostics")))
+                # SEE-1772 §SPEC-007 I10：信封组装收口 gherkin 公开单源。
+                from .gherkin.run import gherkin_result_envelope
+                return cli_envelope._emit(gherkin_result_envelope(probe))
             record = run_suite_dir(args.project_root, suite_dir_arg,
                                    timeout_s=args.timeout)
-            from .gherkin.run import with_gut_diagnostics
-            summary = {k: v for k, v in record.items()
-                       if k != "gut_diagnostics"}
-            return cli_envelope._emit(with_gut_diagnostics(
-                {"tool": "gherkin", "ok": record["ok"],
-                 "summary": summary, "failures": []},
-                record.get("gut_diagnostics")))
+            from .gherkin.run import gherkin_result_envelope
+            return cli_envelope._emit(gherkin_result_envelope(record))
         except BinaryConfigError as e:
             return cli_envelope.emit_error('gherkin', str(e))
         except GherkinRunError as e:

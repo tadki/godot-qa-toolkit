@@ -58,7 +58,9 @@ INNER_SRC = (
     "\treturn 2\n"
 )
 
-VAR_DEF_SRC = "func f() -> void:\n\tvar def := 1\n\tprint(def)\n"
+# SEE-1769 §SPEC-003 收窄：`sanitized_ir_projection` 车道只吃被改名的
+# 函数名/类声明名——局部变量改名（var def）不再影响资格。
+FUNC_NAMED_DEF_SRC = "func def() -> void:\n\treturn 1\n"
 
 
 def _fake_measure(hits_by_line: list[int]):
@@ -121,7 +123,7 @@ def given_negatives(bdd_state: dict) -> None:
     bdd_state["negatives"] = {
         "lambda.gd": LAMBDA_SRC,
         "inner.gd": INNER_SRC,
-        "vardef.gd": VAR_DEF_SRC,
+        "vardef.gd": FUNC_NAMED_DEF_SRC,
     }
 
 

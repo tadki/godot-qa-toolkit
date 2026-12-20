@@ -62,5 +62,6 @@
  "tests/unit/test_see1738_worker_leg_error_isolation.py::test_worker_leg_unhandled_error_does_not_leak": 28.2,
  "tests/unit/test_see1738_worker_leg_error_isolation.py::test_cold_dir_selection_all_green_sites_survive": 27.0,
  "tests/unit/test_see1738_hang_real_forms.py::test_double_hang_kills_with_registry": 131.3,
- "tests/unit/test_see1738_wait_samples_real_forms.py::test_wait_samples_shared_across_runs": 23.7
+ "tests/unit/test_see1738_wait_samples_real_forms.py::test_wait_samples_shared_across_runs": 23.7,
+ "tests/unit/test_see1769_exclude_paths.py::test_real_godot_subdir_exclusion_execution_evidence": 8.0
 }

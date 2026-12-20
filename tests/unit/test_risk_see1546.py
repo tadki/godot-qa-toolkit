@@ -313,14 +313,22 @@ def test_three_negative_files_route_to_gap_lanes():
 
     lam = file_profile(STRICT, file_label="lambda.gd")
     inner = file_profile(INNER, file_label="inner.gd")
-    var_def = file_profile(
-        "func f() -> void:\n\tvar def := 1\n\tprint(def)\n",
+    # SEE-1769 §SPEC-003 收窄：`var def := 1` 这类局部变量改名不再进
+    # sanitized_ir_projection 车道——只有被改名的**函数名/类声明名**才
+    # 不可评分（func 名为 `def` 的声明被改名）。
+    func_named_def = file_profile(
+        "func def() -> void:\n\treturn 1\n",
         file_label="vardef.gd",
+    )
+    local_var_def = file_profile(
+        "func f() -> void:\n\tvar def := 1\n\tprint(def)\n",
+        file_label="localdef.gd",
     )
     assert lam["eligible"] is False and lam["gap_lane"] == "lambda_decision_gap"
     assert inner["eligible"] is False and inner["gap_lane"] == "partial_instrumentation"
-    assert var_def["eligible"] is False
-    assert var_def["gap_lane"] == "sanitized_ir_projection"
+    assert func_named_def["eligible"] is False
+    assert func_named_def["gap_lane"] == "sanitized_ir_projection"
+    assert local_var_def["eligible"] is True, local_var_def["gap_lane"]
 
 
 def test_zero_hit_file_stays_unknown_not_true_zero():

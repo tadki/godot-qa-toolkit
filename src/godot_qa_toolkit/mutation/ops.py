@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from gdtoolkit.parser import parser as gdtoolkit_parser
+from ..grammar_override import GrammarDriftError
 
 # ---------------------------------------------------------------------------
 # 变异算子表
@@ -379,6 +380,9 @@ def _split_invalid_mutants(src: str, mutants: list["Mutant"]
         try:
             gdtoolkit_parser.parse(_apply_mutation(src, m))
             valid.append(m)
+        except GrammarDriftError:
+            # SEE-1769 ①e-2：漂移不是算子 bug——具名上抛，不入 invalid
+            raise
         except Exception:
             invalid.append(m)
     return valid, invalid

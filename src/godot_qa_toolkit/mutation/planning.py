@@ -20,6 +20,7 @@ from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
 from .planner import (reuse_disclosure_from_plan, scene_hash_for,
                       selection_scripts_for_gate, store_face_digest)
+from ..grammar_override import GrammarDriftError
 from .equivalent import EquivalenceLedgerError
 from .sitegate import decide as gate_decide
 from .identity import WORKER_SCHEME, certificate_valid
@@ -73,6 +74,9 @@ def _plan_collect(f: str) -> tuple:
         src = open(f, encoding="utf-8").read()
         collected = _x("_collect_mutations")(src, f)
         return src, collected, len(collected), None, None
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：漂移不落 settled_error——具名上抛（cli.main 转信封）
+        raise
     except Exception as e:
         return None, None, None, _x("_settled_error")(f, e), None
 

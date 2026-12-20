@@ -43,10 +43,13 @@ gqt measure risk src/systems/example.gd --project-root . --skip-measure --report
   `total` / `coverage` / `score` all `null`. In that file's
   `coverage_diagnostic` row the GUT-arm / Gherkin-arm / union groups read 0
   and `union_wall_s` is `null` — "not computed", not zero coverage.
-- Unmeasurable files (lambda / inner-class / var-def shapes, property
-  accessors, signal-only and pure-data files) route to measurement-gap lanes,
-  disclosed as such, with no fabricated scores. Every negative row carries a
-  non-empty `gap_lane` and `reason`; the fallback also keeps both non-empty.
+- Unmeasurable files (lambda / inner-class shapes, renamed function/class
+  declaration names (`sanitized_ir_projection`; local-variable renames like
+  `var from = …` stay eligible), property accessors, signal-only and
+  pure-data files) route to
+  measurement-gap lanes, disclosed as such, with no fabricated scores. Every
+  negative row carries a non-empty `gap_lane` and `reason`; the fallback also
+  keeps both non-empty.
 - **No eligible files in measurement mode**: when
   `eligible_files == 0` and `negative_files > 0` without `--skip-measure`, the
   command returns `ok=false` / exit `1` with `summary.reason="no_eligible_files"`,

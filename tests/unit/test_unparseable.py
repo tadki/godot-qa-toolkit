@@ -6,13 +6,10 @@ from godot_qa_toolkit.complexity.gate import run_gate
 
 
 def test_unparseable_file_counts_as_failure(tmp_path):
-    # SEE-1546 WP1a re-anchored the old `var def` fixture: identifier-position
-    # `def` is now sanitized in-memory, so a non-covered Python-keyword
-    # collision (`var lambda`) carries the structural-failure semantics here.
+    # SEE-1769 §SPEC-003：var-keyword 冲突经放宽后的消毒器已可测；本钉
+    # 改用真实语法错误（parse="error" 档）保持 unparseable 纪律不变。
     bad = tmp_path / "bad.gd"
-    bad.write_text(
-        "extends Node\n\nfunc f() -> void:\n\tvar lambda := 1\n\tprint(lambda)\n"
-    )
+    bad.write_text("extends Node\n\nfunc broken(:\n\treturn 1\n")
     good = tmp_path / "good.gd"
     good.write_text("extends Node\n\nfunc g() -> int:\n\treturn 1\n")
 

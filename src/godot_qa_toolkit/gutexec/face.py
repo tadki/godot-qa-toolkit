@@ -52,6 +52,15 @@ def gutconfig_face(root: Path) -> dict:
     }
 
 
+def _excluded_hit(rel: str, d: str, entry) -> bool:
+    ex = norm(str(entry.get("value") or ""))
+    if not ex:
+        return False
+    if ex == d or d.startswith(ex + "/"):
+        return True
+    return ex.startswith(d + "/") and (rel == ex or rel.startswith(ex + "/"))
+
+
 def judge_in_face_dir(rel: str, d: str, face: dict,
                       excluded_dirs: list) -> str | None:
     """``rel`` 在单个面目录 ``d`` 内的判定 → "test" | "non_test" | None。
@@ -63,7 +72,10 @@ def judge_in_face_dir(rel: str, d: str, face: dict,
     - 本目录前缀但非直属且不递归 → None（交下一个面目录判定，GUT 语义与
       目录列举顺序无关）。
     """
-    if any(norm(str(e.get("value") or "")) == d for e in excluded_dirs):
+    # SEE-1769 §SPEC-007：排除条目按目录边界归一——条目等于面目录或其
+    # 祖先（整面排除），或条目落在面目录之内且 rel 处于该子树（子目录
+    # 排除）均判 non_test。
+    if any(_excluded_hit(rel, d, e) for e in excluded_dirs):
         return "non_test"
     matches = rel.rsplit("/", 1)[-1].startswith(face["prefix"])
     remainder = rel[len(d) + 1:] if rel.startswith(d + "/") else ""

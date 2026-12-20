@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from .doctor import cmd_doctor
+from .grammar_override import GrammarDriftError
 from .gutrun import cmd_gut_run, gutrun_jobs_type
 # complexity/coverage/mutation are imported lazily inside their cmd_* handlers:
 # they pull in gdtoolkit, so a gdtoolkit-less environment (e.g. a minimal CI
@@ -387,6 +388,16 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
 
     keys = getattr(args, "keys", None)
     out_dir = getattr(args, "out_dir", None)
+    if args.feature and keys is not None:
+        # SEE-1769 §SPEC-005：两个互斥选择器同时给出 → 任何写入前具名失败，
+        # 不静默丢弃显式参数（与「needs <feature> or --keys」同形）。
+        error = ("gherkin compile accepts either <feature> or --keys, "
+                 "not both — pass exactly one selector")
+        return _emit({
+            "tool": "gherkin", "ok": False,
+            "summary": {"error": error},
+            "failures": [{"reason": error}],
+        })
     if not args.feature and keys:
         # §SPEC-035 keys 模式：目录即选择集。§SPEC-016 / C1-R2 纪律：
         # 自动创建的私有目录在任一失败路径回收（零残留）；显式 out-dir
@@ -1398,7 +1409,6 @@ def _parsed_select_lines(args: argparse.Namespace) -> list[int] | None:
 def _run_mutation_serial(args: argparse.Namespace, binary_kind: str,
                          command_started_monotonic: "float | None" = None
                          ) -> dict:
-    from .mutation.runner import run_mutation
     from .timing import TimingStore
 
     # SEE-1356 L1：SPEC-009 dry-run 跳过 timing store 读写。
@@ -1437,6 +1447,10 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     from .mutation.runner import run_mutation
     from .timing import TimingStore
 
+    # SEE-1769 ①g（§SPEC-010）：plan 门的 static_plan 结果下发复用
+    # （--jobs 1 dry-run 链路与编排路径同源，整 run 恰一次计算）。
+    precomputed_plan = getattr(args, "_mutation_plan", None)
+
     # SEE-1356 L1：SPEC-009 dry-run 跳过 timing store 读写。
     timing_store = None
     if not args.dry_run:
@@ -1468,6 +1482,7 @@ def _run_mutation_serial_body(args: argparse.Namespace,
         timeout_s=args.timeout,
         dry_run=args.dry_run,
         tests_glob=args.tests,
+        precomputed_plan=precomputed_plan,
         timing_store=timing_store,
         binary_kind=binary_kind,
         mutation_warning=args.mutation_warning,
@@ -1585,6 +1600,34 @@ def _load_performance_input(args: argparse.Namespace) -> tuple:
             "failures": [{"reason": "performance_file_unparseable: "
                                     f"{type(e).__name__}: {e}"}],
         }), None
+
+
+def _risk_core_tests_error(args: argparse.Namespace) -> str | None:
+    """SEE-1769 §SPEC-011：生效的 `--core-tests` 路径必须存在且为目录
+    （显式值或默认 `res://tests/unit/`）；`--skip-measure` 不测量故不校验。"""
+    if getattr(args, "skip_measure", False):
+        return None
+    core = getattr(args, "core_tests", None)
+    if core is None:
+        core = "res://tests/unit/"
+    text = str(core)
+    if not text.strip():
+        return ("measure risk: --core-tests path is empty — pass an existing "
+                "GUT test directory via --core-tests")
+    if text.startswith("res://"):
+        rel = text[len("res://"):].lstrip("/")
+        resolved = Path(args.project_root) / rel
+    else:
+        p = Path(text)
+        resolved = p if p.is_absolute() else Path(args.project_root) / p
+    if not resolved.is_dir():
+        return (
+            f"measure risk: --core-tests path does not exist: {text} "
+            f"(resolved to {resolved}) — pass an existing GUT test "
+            "directory via --core-tests (e.g. --core-tests "
+            "res://tests/unit/)"
+        )
+    return None
 
 
 def _risk_target_paths(args: argparse.Namespace) -> "tuple[list, dict | None]":
@@ -1760,6 +1803,12 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
     rc = _risk_universe_precheck(args, paths)
     if rc is not None:
         return rc
+    core_err = _risk_core_tests_error(args)
+    if core_err is not None:
+        print(core_err, file=sys.stderr)
+        return _emit({"tool": "measure.risk", "ok": False,
+                      "summary": {"error": core_err},
+                      "failures": [{"reason": core_err}]})
     rc = _risk_map_warmup(args, paths)
     if rc is not None:
         return rc
@@ -1942,31 +1991,29 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
         root = Path(args.project_root).resolve()
         # §SPEC-031/C3-R21（LOW ①）：不存在的项目根具名失败——缺目录不是
         # 「未配置走默认」，不得 ok=true + defaults_used。
+        # SEE-1769 §SPEC-012：三条失败路径与成功路径同一序列化口径
+        # （ensure_ascii=False、indent=2）——经统一 `_emit` 出口。
         if not root.is_dir():
-            print(json.dumps(
-                {"tool": "measure.scope", "ok": False,
-                 "summary": {"project_root": str(root),
-                             "error": f"project root not found: {root}"},
-                 "failures": [{"reason":
-                               f"project root not found: {root}"}]}))
-            return 1
+            return _emit({"tool": "measure.scope", "ok": False,
+                          "summary": {"project_root": str(root),
+                                      "error": f"project root not found: "
+                                               f"{root}"},
+                          "failures": [{"reason":
+                                        f"project root not found: {root}"}]})
     else:
         from .projectroot import ProjectRootError, resolve_project_root
         try:
             root = resolve_project_root(None)
         except ProjectRootError as e:
-            print(json.dumps(
-                {"tool": "measure.scope", "ok": False,
-                 "summary": {"error": str(e)},
-                 "failures": [{"reason": str(e)}]}))
-            return 1
+            return _emit({"tool": "measure.scope", "ok": False,
+                          "summary": {"error": str(e)},
+                          "failures": [{"reason": str(e)}]})
     try:
         u = discover_scope(root)
     except ScopeError as e:
-        print(json.dumps({"tool": "measure.scope", "ok": False,
-                          "summary": {"error": str(e)},
-                          "failures": [{"reason": str(e)}]}))
-        return 1
+        return _emit({"tool": "measure.scope", "ok": False,
+                      "summary": {"error": str(e)},
+                      "failures": [{"reason": str(e)}]})
     d = u["disclosure"]
     payload = {"tool": "measure.scope", "ok": True,
                "failures": [],
@@ -1998,6 +2045,7 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
 
 
 def cmd_measure_suite(args: argparse.Namespace) -> int:
+    from .measurement.exclusion_face import unmatched_exclusions
     from .measurement.recipe import build_recipe
 
     rc = _resolve_project_root_or_contract("measure.suite", args)
@@ -2041,6 +2089,10 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
         # 不再裸 FileNotFoundError；不自动建目录。
         return _emit(_error_envelope(
             "measure.suite", f"recipe write failed: {out_path}: {e}"))
+    unmatched = unmatched_exclusions(args.project_root, recipe)
+    if unmatched:
+        print(f"measure suite: unmatched gut_dir exclusion(s): "
+              f"{unmatched}", file=sys.stderr)
     return _emit({
         "tool": "measure.suite",
         "ok": True,
@@ -2051,6 +2103,7 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
             "gut_dirs": len(recipe["gut_face"]["dirs"]),
             "gherkin_features": recipe["gherkin_face"]["count"],
             "exclusions": len(recipe["exclusions"]),
+            "unmatched_exclusions": unmatched,
         },
         "failures": [],
     })
@@ -2135,6 +2188,18 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
                           f"target_not_parseable_gdscript: {str(e)[:200]}"}],
         })
     return _emit(result)
+
+
+def _measure_causal_arg_error(args: argparse.Namespace) -> str | None:
+    """SEE-1769 §SPEC-006：`--attribution-causal` 依赖 `--test-attribution`。
+
+    入口具名前置失败（不静默降级继续完整测量），文案给可执行修正做法。"""
+    if getattr(args, "attribution_causal", False) \
+            and not getattr(args, "test_attribution", False):
+        return ("--attribution-causal requires --test-attribution — pass "
+                "both flags together (e.g. --test-attribution "
+                "--attribution-causal) or drop --attribution-causal")
+    return None
 
 
 def _attribution_args(args: argparse.Namespace
@@ -2648,6 +2713,8 @@ def _measure_run_launch_ready(args: argparse.Namespace) -> "int | None":
 def cmd_measure_run(args: argparse.Namespace) -> int:
     import time as _time
 
+    from .measurement.exclusion_face import unmatched_exclusions
+
     from pathlib import Path as _P
 
     run_started = _time.time()
@@ -2655,6 +2722,11 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     _num_err = _measure_timeout_arg_error(args)
     if _num_err is not None:
         return _usage_exit(_num_err)
+    _causal_err = _measure_causal_arg_error(args)
+    if _causal_err is not None:
+        return _emit({"tool": "measure.run", "ok": False,
+                      "summary": {"error": _causal_err},
+                      "failures": [{"reason": _causal_err}]})
     rc = _apply_godot_bin_or_contract("measure.run", args)
     if rc is not None:
         return rc
@@ -2690,6 +2762,11 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
                                        attribution_usable)
+    unmatched = unmatched_exclusions(args.project_root, recipe)
+    summary["unmatched_exclusions"] = unmatched
+    if unmatched:
+        print(f"measure run: unmatched gut_dir exclusion(s): {unmatched}",
+              file=sys.stderr)
     if ok and summary.get("exit_semantics") == \
             "artifacts_usable_union_uncertified_dual_arm":
         _disclose_dual_arm_unmeasurable(report)
@@ -3292,6 +3369,16 @@ _CLI_PROC_ENV_KEYS = (
 )
 
 
+def _drift_tool_name(args: argparse.Namespace) -> str:
+    """漂移信封的 tool 命名：组合现有子命令 dest（measure.complexity 等），
+    取不到时回退 `gqt`。"""
+    parts = [str(v) for v in (getattr(args, "command", None),
+                              getattr(args, "measure_command", None),
+                              getattr(args, "gherkin_command", None))
+             if v]
+    return ".".join(parts) or "gqt"
+
+
 def main(argv: list[str] | None = None) -> int:
     """C3-R9 退回4（§SPEC-034）CLI 入口层收口：一次 CLI 调用写入的进程
     环境开关（--check-baseline / --godot-bin 的落点）
@@ -3309,6 +3396,14 @@ def main(argv: list[str] | None = None) -> int:
     saved = {k: os.environ.get(k) for k in _CLI_PROC_ENV_KEYS}
     try:
         return args.func(args)
+    except GrammarDriftError as e:
+        # SEE-1769 §SPEC-003：语法覆盖层锚点漂移在 CLI 边界转单 JSON 信封
+        # （库直调保持具名上抛）——不裸 traceback、不静默放行。
+        return _emit({
+            "tool": _drift_tool_name(args), "ok": False,
+            "summary": {"error": str(e)},
+            "failures": [{"reason": str(e)}],
+        })
     finally:
         for key, old in saved.items():
             if old is None:

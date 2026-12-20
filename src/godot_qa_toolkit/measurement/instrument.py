@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..grammar_override import GrammarDriftError
 from ..coverage.runner import (
     _instrument,
     _instrument_blocks,
@@ -156,6 +157,9 @@ def _parse_check(gd_parser, template: str | None,
             continue
         try:
             gd_parser.parse(tpl_text)
+        except GrammarDriftError:
+            # SEE-1769 ①e-2：漂移不是插桩器 bug——具名上抛，不落盘跑假数据
+            raise
         except Exception as e:  # noqa: BLE001
             return f"instrument_parse_error:{e}"
     return None
@@ -243,6 +247,9 @@ def _prepare_fresh(root: Path, rel: str, src: str, path_str: str, *,
         # 路径会把检出位置混入函数身份）
         registry = build_file_registry(src, file_label=rel)
         probe_manifest = build_probe_manifest_v2(src, registry)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：漂移不吞成单文件 registry_parse_error——具名上抛
+        raise
     except Exception as e:  # noqa: BLE001 — 逐文件隔离，不阻断全集
         out["unmeasured"] = {"file": path_str,
                              "reason": f"registry_parse_error:{e}"}

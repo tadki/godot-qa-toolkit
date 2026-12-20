@@ -25,6 +25,7 @@ the WP1a oracle constants — the probe-plan side lives in registry.manifest.
 
 from __future__ import annotations
 from ..digest import sha256_text
+from ..grammar_override import GrammarDriftError
 
 import hashlib
 
@@ -153,6 +154,9 @@ def build_file_registry(gd_source: str, file_label: str) -> dict:
     # metadata assembly dominated the parse cost (§SPEC-022 budget)
     try:
         tree = gdtoolkit_parser.parse(gd_source, gather_metadata=False)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：漂移不吞成单文件 parse="error"——具名上抛
+        raise
     except Exception as e:
         snapshot["parse"] = "error"
         snapshot["reason"] = f"{type(e).__name__}: {e}"

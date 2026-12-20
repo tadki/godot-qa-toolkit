@@ -101,6 +101,8 @@ NON_DEF_KEYWORD_SRC = (
     "\tprint(lambda)\n"
 )
 
+SYNTAX_ERROR_SRC = "func broken(:\n\treturn 1\n"
+
 
 @given("a GDScript file using def as a local variable name")
 def given_var_def_file(tmp_path: Path) -> None:
@@ -137,9 +139,9 @@ def given_lambda_host_file(tmp_path: Path) -> None:
     (tmp_path / "lambda_host.gd").write_text(LAMBDA_HOST_SRC, encoding="utf-8")
 
 
-@given("a GDScript file with a non-def Python keyword collision")
-def given_non_def_collision_file(tmp_path: Path) -> None:
-    (tmp_path / "collision.gd").write_text(NON_DEF_KEYWORD_SRC, encoding="utf-8")
+@given("a GDScript file with a real syntax error")
+def given_syntax_error_file(tmp_path: Path) -> None:
+    (tmp_path / "collision.gd").write_text(SYNTAX_ERROR_SRC, encoding="utf-8")
     (tmp_path / "sibling.gd").write_text(
         "func fine() -> int:\n\treturn 7\n", encoding="utf-8"
     )
@@ -312,9 +314,9 @@ def then_strict_lane(bdd_state: dict) -> None:
 def then_isolated_unparseable(bdd_state: dict) -> None:
     errors = bdd_state["errors"]
     if not errors or errors[0] is None:
-        _fail("collision file unexpectedly parsed", str(errors))
+        _fail("syntax-error file unexpectedly parsed", str(errors))
     funcs = [f.name for f in bdd_state["funcs"]]
-    if "trouble" in funcs:
+    if "broken" in funcs:
         _fail("failed file forced through", str(funcs))
 
 

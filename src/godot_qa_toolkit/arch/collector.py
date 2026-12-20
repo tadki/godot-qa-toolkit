@@ -21,6 +21,8 @@ from pathlib import Path
 from gdtoolkit.parser import parser
 from lark.exceptions import LarkError
 
+from ..complexity.convert_errors import convert_and_validate
+
 RULE_EXTENDS = "core/extends-whitelist"
 RULE_ENGINE = "no-engine-api"
 RULE_RANDOM = "no-bare-global-random"
@@ -66,8 +68,17 @@ def collect_file(path: str | Path) -> tuple[list[ArchViolation], str | None]:
         return [], f"unreadable: {e}"
     try:
         tree = parser.parse(src)
-    except (LarkError, OSError) as e:
-        return [], f"gd parse failed: {type(e).__name__}: {e}"
+    except LarkError as e:
+        # SEE-1769 §SPEC-009: gdtoolkit parse failures share the named
+        # convert_error classification with complexity/parity; a real read
+        # failure stays unreadable above.
+        _, diag = convert_and_validate(src, str(p))
+        if diag is not None:
+            return [], diag
+        return [], f"convert_error: GDScript parse failed for {p}: " \
+                   f"{type(e).__name__}: {e}"
+    except OSError as e:
+        return [], f"unreadable: {e}"
 
     violations: list[ArchViolation] = []
     # 基类 token 每文件只遍历一次（登记项：原先 extends 与 tokens 两检查
@@ -187,10 +198,15 @@ def _file_tokens(tree) -> list:  # noqa: ANN001
     return [t for t in tree.scan_values(lambda v: hasattr(v, "line"))]
 
 
-def collect_paths(paths: list[str | Path]) -> tuple[list[ArchViolation], list[dict]]:
-    """收集目录/文件集。返回 (violations, unparseable)。"""
+def collect_paths_with_stats(
+        paths: list[str | Path]) -> tuple[list[ArchViolation], list[dict],
+                                          int, list[str]]:
+    """收集目录/文件集 + 扫描规模审计（SEE-1769 §SPEC-004）。
+    返回 (violations, unparseable, scanned_files, empty_paths)。"""
     violations: list[ArchViolation] = []
     unparseable: list[dict] = []
+    scanned_files = 0
+    empty_paths: list[str] = []
     for root in paths:
         p = Path(root)
         # SEE-1667 A-BUG-09：扫描面与 complexity/parity 同源（scanwalk
@@ -202,11 +218,23 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[ArchViolation], list[di
             for d, reason in unreadable:
                 unparseable.append({"file": str(d),
                                     "reason": reason})
+            if not files:
+                empty_paths.append(str(root))
+            scanned_files += len(files)
         else:
             files = [p]
+            if p.exists() or p.is_symlink():
+                scanned_files += 1
         for f in files:
             v, error = collect_file(f)
             if error is not None:
                 unparseable.append({"file": str(f), "reason": error})
             violations.extend(v)
+    return violations, unparseable, scanned_files, empty_paths
+
+
+def collect_paths(paths: list[str | Path]
+                  ) -> tuple[list[ArchViolation], list[dict]]:
+    """收集目录/文件集。返回 (violations, unparseable)。"""
+    violations, unparseable, _scanned, _empty = collect_paths_with_stats(paths)
     return violations, unparseable

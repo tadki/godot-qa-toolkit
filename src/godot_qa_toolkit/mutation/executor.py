@@ -251,17 +251,13 @@ def run_mutation_files(
     if plan_errors and not dry_run:
         # SEE-1623 M7：信封归一——plan 只在 summary（顶层 plan/error 键
         # 撤销），failures 恒在场（§SPEC-1312 flat 契约）。
-        failures = []
-        for p in plan_errors:
-            evidence_json = json.dumps(p["evidence"], ensure_ascii=False)
-            failures.append({"reason": f"{p['code']}: {evidence_json}"})
-        return {"tool": "mutation", "ok": False,
-                "summary": {"error": "plan_blocked", "plan": plan},
-                "results": [{"file": f, "ok": False,
-                             "summary": {"error": "plan_blocked",
-                                         "plan": plan}}
-                            for f in files],
-                "failures": failures}
+        # SEE-1772 §SPEC-007 I6：信封构造收口 plancheck 公开单源。
+        from .plancheck import build_plan_blocked_payload
+        return build_plan_blocked_payload(
+            plan, results=[{"file": f, "ok": False,
+                            "summary": {"error": "plan_blocked",
+                                        "plan": plan}}
+                           for f in files])
     if dry_run:
         # SEE-1769 ①g（§SPEC-010）：单文件 dry-run 把 plan 门的
         # static_plan 结果下发到 per-file planning 复用——whole run 恰一次

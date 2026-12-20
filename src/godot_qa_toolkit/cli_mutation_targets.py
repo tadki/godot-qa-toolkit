@@ -193,10 +193,12 @@ def _dry_run_no_targets_plan(args: argparse.Namespace,
         "fix": fix,
         "auto_prepare_covered": False,
     })
+    # SEE-1772 §SPEC-007 I6：信封构造收口 plancheck 公开单源
+    #（failures 同形："{code}: {evidence_json}"，evidence=原始 reason 包装）。
+    from .mutation.plancheck import build_plan_blocked_payload
     evidence_json = json.dumps({"reason": reason}, ensure_ascii=False)
-    return {"tool": "mutation", "ok": False,
-            "summary": {"error": "plan_blocked", "plan": plan},
-            "failures": [{"reason": f"{code}: {evidence_json}"}]}
+    return build_plan_blocked_payload(plan, failures=[
+        {"reason": f"{code}: {evidence_json}"}])
 
 def _mutation_target_hint(args: argparse.Namespace) -> "str | None":
     raw_files = list(getattr(args, "files", []) or [])

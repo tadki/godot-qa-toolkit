@@ -196,7 +196,7 @@ def test_env_restored_after_cli_main(tmp_path, monkeypatch):
 
 
 def test_loader_tool_neutral_for_mutation():
-    err, cfg = _load_intolerant_config("/nonexistent/x.json",
+    err, cfg = load_intolerant_config("/nonexistent/x.json",
                                        tool="mutation")
     assert err is not None
     assert err["tool"] == "mutation"

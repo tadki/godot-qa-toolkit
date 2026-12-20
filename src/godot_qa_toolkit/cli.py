@@ -35,7 +35,7 @@ from .cli_envelope import (  # noqa: F401 — 再导出（patch 缝在 cli_envel
     read_json_document, write_json_report,
 )
 from .cli_preflight import (  # noqa: F401 — 再导出（patch 缝在 cli_preflight）
-    _apply_godot_bin_or_contract, _bootstrap_import_or_contract, _godot_bin_ready, _load_intolerant_config, _resolve_project_root_or_contract,
+    _apply_godot_bin_or_contract, _bootstrap_import_or_contract, _godot_bin_ready, _resolve_project_root_or_contract,
 )
 from .cli_mutation_targets import (  # noqa: F401 — 再导出
     MutationTargetsUnavailable, _FILE_LINES_RE, _dry_run_no_targets_plan,

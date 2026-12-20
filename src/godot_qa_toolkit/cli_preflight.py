@@ -3,7 +3,7 @@
 _godot_bin_ready/_apply_godot_bin_or_contract（--godot-bin 覆盖注入）、
 _resolve_project_root_or_contract（项目根发现契约）、
 _bootstrap_import_or_contract（导入引导门）四道运行环境门，外加
-mutation 与 measure run 共用的 _load_intolerant_config。家族模块经
+四道运行环境门。家族模块经
 ``cli_preflight.X`` 晚绑定调用。"""
 
 from __future__ import annotations

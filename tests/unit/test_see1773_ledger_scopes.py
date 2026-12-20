@@ -56,19 +56,37 @@ def test_reset_run_state_clears_mutation_only(tmp_path):
         "带出（返修2：首版全量清把这条抹掉了）")
 
 
-def test_run_measurement_entry_clears_measurement_only():
-    """run_measurement 入口清 measurement 桶、留存 mutation 桶——run 内
-    已累积的冷腿诊断不被建图入口抹掉（基线语义）。"""
-    from godot_qa_toolkit.measurement import orchestrator
-    # 直接入口级钉：入口清零语句的形态由 run_measurement 调用前后的
-    # 桶状态表达——orchestrator 入口清零已被参数化，这里钉持有者接口
-    # 语义（clear 作用域）+ orchestrator 调用点行为由 G-R8/landings 套件
-    # 端到端覆盖。
+def test_run_measurement_entry_clears_measurement_only(tmp_path,
+                                                       monkeypatch):
+    """run_measurement **生产入口**级钉（返修 R2-2，Atlas 发现 2）：
+    调用 ``orchestrator.run_measurement``（_wire 搭台 stub 锁与腿执行，
+    与 G-R8 测试同形态）后——mutation 桶已累积的条目**仍在**（入口清
+    measurement 桶不碰 mutation 桶），measurement 桶从零。生产入口改清
+    错桶本例即红。"""
+    import importlib
+    import types as _types
+
+    from godot_qa_toolkit.measurement import orchestrator, shadowio
+
+    orch_mod = importlib.import_module("test_btidy_char_run_measurement")
+    seen = orch_mod._wire(monkeypatch, tmp_path)
+
+    def fake_arms(**k):
+        return ({"arm": "gut_full"}, {"arm": "gherkin"})
+
+    monkeypatch.setattr(orchestrator, "execute_arms", fake_arms)
     holder.record([dict(DIAG, text="mutation cold leg")], scope="mutation")
-    holder.clear("measurement")
+    holder.record([dict(DIAG, text="measurement stale")], scope="measurement")
+    recipe = {"recipe_version": "measurement-suite/3",
+              "gut_face": {"dirs": []}, "recipe_hash": "OLD"}
+    orchestrator.run_measurement(
+        tmp_path, ["a.gd"], recipe, evidence_out=str(tmp_path / "evout"),
+        probe_keys=["k"], block_compress=True, test_attribution=False,
+        attribution_causal=False, arms_parallel=False)
     assert holder.snapshot("mutation") == [dict(DIAG, text="mutation cold leg")], (
         "measurement 入口清零不碰 mutation 桶（基线 per-面语义）")
-    holder.clear("mutation")
+    assert holder.snapshot("measurement") == [], (
+        "measurement 桶入口清零（无腿新条目时出口为空）")
 
 
 def test_selection_error_exit_merges_mutation_and_measurement():

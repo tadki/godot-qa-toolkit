@@ -60,8 +60,6 @@ KILLER_TEST = (
 
 def _continuation_ids(target: Path) -> dict[int, list[str]]:
     """按行归组目标位点 stable id（真实收集器；5/6/9 是续行位点）。"""
-    import sys
-    sys.path.insert(0, str(Path(__file__).parent.parent / "unit"))
     from godot_qa_toolkit.mutation.ops import _collect_mutations
     from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 
@@ -105,8 +103,6 @@ def see1691_template(tmp_path_factory, request):
         _G5_BASELINE.update(_registered_globals_raw())
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
-    import sys
-    sys.path.insert(0, str(Path(__file__).parent.parent / "unit"))
     from attribution_fixtures import install_recipe
     from gherkin_fixtures import ensure_addon_metadata
 

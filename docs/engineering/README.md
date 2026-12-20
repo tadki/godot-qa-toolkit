@@ -100,8 +100,8 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 
-# 静态 lint 门单独跑（30 条 S 家族分三个文件 + E1–E4 见 test_atomization_lint_see1773.py；
-# L1–L10 见 test_atomization_lint_see1772.py / _forms_）
+# 静态 lint 门单独跑（30 条 S 家族分三个文件 + E1–E3 见 test_atomization_lint_see1773.py
+# + E4a–E4c 见 test_atomization_lint_seam_see1773.py；L1–L10 见 test_atomization_lint_see1772.py / _forms_）
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py \
   tests/unit/test_atomization_lint_rev15_see1658.py \
   tests/unit/test_atomization_lint_s8_see1704.py

@@ -20,8 +20,6 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
-
 from godot_qa_toolkit.mutation.runner import run_mutation
 
 scenarios("features/see1550_forms.feature")

@@ -19,7 +19,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
-sys.path.insert(0, str(REPO / "tests" / "unit"))
 
 TARGET_SRC = """extends RefCounted
 

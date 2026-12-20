@@ -62,6 +62,9 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
 def _recipe_root(project_or_recipe, recipe: dict) -> Path:
     if isinstance(project_or_recipe, (str, Path)):
         return Path(project_or_recipe)
+    # 保留回落：gut_face_gut_args(recipe, recipe) 的调用形态把 recipe 兼作
+    # 第一参数，且既有契约测试（SEE-1667 legacy 行为）用手造最小 dict 调入
+    # ——project_root 键不保证在场，静默回落 CWD 是钉住的 legacy 行为。
     return Path(str(recipe.get("project_root") or "."))
 
 
@@ -85,7 +88,7 @@ def _faces_for_gutconfig(project_root: Path, recipe: dict) -> tuple[dict,
     cfg = gutconfig_face(project_root)
     prefix = str(gut_face.get("prefix") or cfg.get("prefix") or "test_")
     include_subdirs = bool(gut_face.get("include_subdirs", False))
-    if "include_subdirs" not in gut_face and not gut_face:
+    if not gut_face:
         include_subdirs = bool(cfg.get("include_subdirs"))
     return {"prefix": prefix, "include_subdirs": include_subdirs}, json_face_dirs(recipe)
 

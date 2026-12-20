@@ -408,6 +408,41 @@ def resolve_global_godot_slots() -> "tuple[int, str]":
 
 
 
+# SEE-1772 §SPEC-007 I5：地图维护预热公开单源（mutation prepare 与
+# measure risk 共用）。off 模式跳过（既有语义不变）。既有差异用参数
+# 显式表达：do_prewarm（mutation 真；risk 假——无引擎导入段）、
+# timeout_s（mutation 传门控值；risk 传 None 即 refresh 不带 timeout）、
+# swallow_prewarm_errors（mutation 真——LOW-5 预热失败不打破；risk 假，
+# 异常原样上抛由调用方转具名 JSON）、outcome_sink（mutation 的续新
+# outcome 通道；risk 传 None）。
+def warm_map_if_enabled(project_root: str, files: list[str],
+                        timeout_s: "int | None" = None,
+                        outcome_sink: "dict | list | None" = None,
+                        do_prewarm: bool = False,
+                        swallow_prewarm_errors: bool = False) -> None:
+    from .truth_select import mode as _map_mode
+
+    if _map_mode() == "off":
+        return
+    if do_prewarm:
+        from .executor import prewarm_import
+
+        if swallow_prewarm_errors:
+            try:
+                prewarm_import(project_root)
+            except Exception as e:  # noqa: BLE001 — LOW-5 预热失败不打破
+                print(f"prewarm flow error (before refresh): {e}",
+                      file=__import__("sys").stderr)
+        else:
+            prewarm_import(project_root)
+    outcome_refresh = (
+        refresh(project_root, files)
+        if timeout_s is None
+        else refresh(project_root, files, timeout_s=timeout_s))
+    if outcome_sink is not None:
+        outcome_sink.append(outcome_refresh)
+
+
 # SEE-1772 §SPEC-007 I4：并行度披露投影公开单源（mutation success
 # summary 与 measure map-update summary 共用）。emit_slots_always 表达
 # 两调用方的既有差异：map-update 恒写全局槽两键，mutation 仅在有

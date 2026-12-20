@@ -203,22 +203,14 @@ def _prepare_map_fresh(project_root: str, files: list[str],
     """map 续新单点（§SPEC-021）：先引擎导入（prewarm，重生成
     内容指纹内的侧车）、后续新。显式 off（单元面既定形态）不做任何
     map 维护（不 prewarm 不续新）。prewarm 失败不阻断（LOW-5：预热失败
-    不打破统一契约——续新链自会具名失败）。"""
-    from .mutation.truth_select import mode as _map_mode
-
-    if _map_mode() == "off":
-        return
-    from .mutation.map_contract import refresh
-    from .mutation.executor import prewarm_import
-
-    try:
-        prewarm_import(project_root)
-    except Exception as e:  # noqa: BLE001 — LOW-5 预热失败不打破
-        print(f"prewarm flow error (before refresh): {e}", file=sys.stderr)
-    outcome_refresh = refresh(project_root, files, timeout_s=timeout_s)
-    # SEE-1753 §SPEC-008：mutation prepare 的续新并行度披露通道——outcome
-    # 追加进调用方传入的列表（无列表沿用既有无返回语义，默认行为不变）。
-    _append_to_sink(outcome_sink, outcome_refresh)
+    不打破统一契约——续新链自会具名失败）。
+    SEE-1772 §SPEC-007 I5：实现收口 map_contract.warm_map_if_enabled
+    公开单源（do_prewarm=True、swallow_prewarm_errors=True、timeout_s、
+    outcome_sink 四参数表达 mutation 侧既有差异）。"""
+    from .mutation.map_contract import warm_map_if_enabled
+    warm_map_if_enabled(project_root, files, timeout_s=timeout_s,
+                        outcome_sink=outcome_sink, do_prewarm=True,
+                        swallow_prewarm_errors=True)
 
 def _map_source_prepare_early(args: argparse.Namespace,
                               files_all: list) -> "int | None":

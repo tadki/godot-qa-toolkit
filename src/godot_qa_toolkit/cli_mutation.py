@@ -419,24 +419,16 @@ def _project_last_outcome(result: dict, outcomes: list) -> None:
 
 def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
     """SEE-1753 §SPEC-008：取当次 prepare 末条续新 outcome 的 parallelism
-    四键与全局槽两键，并入 mutation success summary（零键增量当无
-    parallelism——dry-run/cold 形态）；来源解析走 ``resolve_global_
-    godot_slots``（与引擎闸同值同口径，只披露不改闸语义）。"""
+    四键与全局槽两键并入 success summary（零键增量当无 parallelism）。
+    SEE-1772 §SPEC-007 I4：投影收口 map_contract.project_parallelism_keys
+    公开单源（emit_slots_always=False 保持 mutation 侧既有差异）。"""
     _last = outcomes[-1]
-    _par = ((_last.get("parallelism") or {})
-            if isinstance(_last, dict) else {})
-    if not _par:
+    outcome = _last if isinstance(_last, dict) else {}
+    if not (outcome.get("parallelism") or {}):
         return
+    from .mutation.map_contract import project_parallelism_keys
     _sum = result.setdefault("summary", {})
-    _sum["shard_width"] = _par.get("shard_width")
-    _sum["shard_width_source"] = _par.get("shard_width_source")
-    _sum["gherkin_shards"] = _par.get("gherkin_shards")
-    _sum["gherkin_shards_source"] = _par.get(
-        "gherkin_shards_source")
-    from .mutation.map_contract import resolve_global_godot_slots
-    _slots, _slots_source = resolve_global_godot_slots()
-    _sum["global_godot_slots"] = _slots
-    _sum["global_godot_slots_source"] = _slots_source
+    project_parallelism_keys(_sum, outcome)
 
 def cmd_mutation(args: argparse.Namespace) -> int:
     # §SPEC-029/D：命令起点在包导入前已取点（包 __init__ 单一单调读），

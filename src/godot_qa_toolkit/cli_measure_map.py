@@ -122,21 +122,11 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                                     f"{inv_reason}"}]}
 
 def _project_map_parallelism(summary: dict, outcome: dict) -> None:
-    """SEE-1753 §SPEC-007/更正：写入并行度四键（有且仅有 parallelism
-    时）与全局槽两键（恒写，与引擎闸同源只披露不改语义）——键集合与
-    写入顺序与内嵌版逐字相同。"""
-    parallelism = outcome.get("parallelism") or {}
-    if parallelism:
-        summary["shard_width"] = parallelism.get("shard_width")
-        summary["shard_width_source"] = parallelism.get(
-            "shard_width_source")
-        summary["gherkin_shards"] = parallelism.get("gherkin_shards")
-        summary["gherkin_shards_source"] = parallelism.get(
-            "gherkin_shards_source")
-    from .mutation.map_contract import resolve_global_godot_slots
-    _slots, _slots_source = resolve_global_godot_slots()
-    summary["global_godot_slots"] = _slots
-    summary["global_godot_slots_source"] = _slots_source
+    """SEE-1753 §SPEC-007/更正：并行度四键与全局槽两键写入 summary。
+    SEE-1772 §SPEC-007 I4：投影收口 map_contract.project_parallelism_keys
+    公开单源（emit_slots_always=True 保持 map-update 恒写两键差异）。"""
+    from .mutation.map_contract import project_parallelism_keys
+    project_parallelism_keys(summary, outcome, emit_slots_always=True)
 
 def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
     """成功响应的 summary + 台账 reason 回填。C3-R28（L-A/B7）：reason

@@ -407,6 +407,26 @@ def resolve_global_godot_slots() -> "tuple[int, str]":
     return value, f"default: max(2, cpu//2)={value}"
 
 
+
+# SEE-1772 §SPEC-007 I4：并行度披露投影公开单源（mutation success
+# summary 与 measure map-update summary 共用）。emit_slots_always 表达
+# 两调用方的既有差异：map-update 恒写全局槽两键，mutation 仅在有
+# parallelism 时写。键集合与写入顺序与两份内联版逐字相同。
+def project_parallelism_keys(summary: dict, outcome: dict,
+                             emit_slots_always: bool = False) -> None:
+    parallelism = outcome.get("parallelism") or {}
+    if not parallelism and not emit_slots_always:
+        return
+    if parallelism:
+        summary["shard_width"] = parallelism.get("shard_width")
+        summary["shard_width_source"] = parallelism.get("shard_width_source")
+        summary["gherkin_shards"] = parallelism.get("gherkin_shards")
+        summary["gherkin_shards_source"] = parallelism.get(
+            "gherkin_shards_source")
+    _slots, _slots_source = resolve_global_godot_slots()
+    summary["global_godot_slots"] = _slots
+    summary["global_godot_slots_source"] = _slots_source
+
 def resolve_map_shard_width(explicit=None) -> "tuple[int, str]":
     """GUT 臂分片数 (值, 来源)：参数 > ``GQT_MAP_SHARD_WIDTH`` > 6。
 

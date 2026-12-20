@@ -102,8 +102,6 @@ def _installed_grammar_text() -> str:
 
 def _patched_grammar_text() -> str:
     """安装版语法文本 → 注入扩写规则；锚点缺失/重复即具名漂移。"""
-    import importlib
-
     text = _installed_grammar_text()
     if ANCHOR_RULE not in text and PATCHED_RULE in text:
         # 已含新规则的语法（上游合入后）——no-op 分支，原文本直出。

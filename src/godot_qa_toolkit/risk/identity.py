@@ -26,7 +26,6 @@ from ..measurement.gdtoolkit_compat import ensure_parser_cache_dir
 
 ensure_parser_cache_dir()
 
-from ..complexity.sanitizer import sanitize_python_ir_identifiers
 from ..complexity.convert_errors import convert_and_validate
 from ..registry.functions import build_file_registry
 from ..registry.manifest import build_probe_manifest_v2

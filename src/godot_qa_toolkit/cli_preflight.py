@@ -103,9 +103,3 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace,
     except ImportBootstrapError as e:
         return cli_envelope.emit_error(tool, str(e))
     return None
-
-def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
-    """SEE-1772 §SPEC-007 I3：装载收口到 measurement 的公开函数；本包装
-    仅为既有 patch 缝与再导出面保留（同名委托，返回值同一形态）。"""
-    from .measurement.orchestrator import load_intolerant_config
-    return load_intolerant_config(it_path, tool)

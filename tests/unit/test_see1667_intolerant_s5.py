@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import os
 
-from godot_qa_toolkit.cli import _CLI_PROC_ENV_KEYS, _load_intolerant_config
+from godot_qa_toolkit.cli import _CLI_PROC_ENV_KEYS
+from godot_qa_toolkit.measurement.recipe import load_intolerant_config
 from godot_qa_toolkit.cli import main as cli_main
 
 

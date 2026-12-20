@@ -350,7 +350,7 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
     if getattr(args, "intolerant_tests", None):
         os.environ["GQT_MEASUREMENT_INTOLERANT_TESTS"] = \
             str(args.intolerant_tests)
-        from .measurement.orchestrator import load_intolerant_config
+        from .measurement.recipe import load_intolerant_config
         it_err, it_cfg = load_intolerant_config(args.intolerant_tests,
                                                  tool="mutation")
         if it_err is not None:

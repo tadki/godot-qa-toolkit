@@ -238,13 +238,13 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "tests/unit/test_final_review_r25.py": 1517,
-    "src/godot_qa_toolkit/mutation/truth_select.py": 1497,
-    "src/godot_qa_toolkit/mutation/runner.py": 1369,
+    "src/godot_qa_toolkit/mutation/truth_select.py": 1487,
+    "src/godot_qa_toolkit/mutation/runner.py": 1359,
     "tests/unit/test_c3_integration_see1631.py": 1281,
     "src/godot_qa_toolkit/measurement/attribution.py": 1240,
     "src/godot_qa_toolkit/mutation/reporting.py": 1071,
     "src/godot_qa_toolkit/gutexec/engine.py": 1063,
-    "src/godot_qa_toolkit/measurement/orchestrator.py": 1088,
+    "src/godot_qa_toolkit/measurement/orchestrator.py": 1035,
     "src/godot_qa_toolkit/mutation/planning.py": 999,
     "tests/unit/test_gherkin_v2_see1468.py": 985,
     "tests/unit/test_see1666_cli_envelope.py": 952,
@@ -509,7 +509,7 @@ _RESIDENCY = {
     "src/godot_qa_toolkit/cli_preflight.py": {
         "_godot_bin_ready", "_apply_godot_bin_or_contract",
         "_resolve_project_root_or_contract",
-        "_bootstrap_import_or_contract", "_load_intolerant_config"},
+        "_bootstrap_import_or_contract"},
 }
 
 

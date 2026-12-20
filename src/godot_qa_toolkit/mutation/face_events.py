@@ -10,7 +10,7 @@ test_``）；helper/mock 等 tests-face 漂移只进披露桶、不进优先组�
 
 from __future__ import annotations
 
-from .map_contract import refresh, resolve_global_godot_slots
+from . import map_contract as _mc
 
 import re
 from pathlib import Path
@@ -173,10 +173,11 @@ def warm_map_if_enabled(project_root: str, files: list[str],
                       file=__import__("sys").stderr)
         else:
             prewarm_import(project_root)
+    _refresh = _mc.refresh
     outcome_refresh = (
-        refresh(project_root, files)
+        _refresh(project_root, files)
         if timeout_s is None
-        else refresh(project_root, files, timeout_s=timeout_s))
+        else _refresh(project_root, files, timeout_s=timeout_s))
     if outcome_sink is not None:
         outcome_sink.append(outcome_refresh)
 
@@ -196,6 +197,6 @@ def project_parallelism_keys(summary: dict, outcome: dict,
         summary["gherkin_shards"] = parallelism.get("gherkin_shards")
         summary["gherkin_shards_source"] = parallelism.get(
             "gherkin_shards_source")
-    _slots, _slots_source = resolve_global_godot_slots()
+    _slots, _slots_source = _mc.resolve_global_godot_slots()
     summary["global_godot_slots"] = _slots
     summary["global_godot_slots_source"] = _slots_source

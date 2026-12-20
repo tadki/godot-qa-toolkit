@@ -24,7 +24,7 @@ CLI_SPLIT_MAP = {
     "cli_preflight": [
         "_godot_bin_ready", "_apply_godot_bin_or_contract",
         "_resolve_project_root_or_contract",
-        "_bootstrap_import_or_contract", "_load_intolerant_config",
+        "_bootstrap_import_or_contract",
     ],
     "cli_mutation_targets": [
         "_FILE_LINES_RE", "MutationTargetsUnavailable",

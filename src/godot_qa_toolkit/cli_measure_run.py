@@ -313,7 +313,7 @@ def _measure_run_inputs(args: argparse.Namespace) -> "tuple[list | None, object,
         getattr(args, "baseline_failures", None))
     if _bf_err is not None:
         return None, None, None, _bf_err
-    from .measurement.orchestrator import load_intolerant_config as _lic
+    from .measurement.recipe import load_intolerant_config as _lic
     _it_err, intolerant_config = _lic(
         getattr(args, "intolerant_tests", None))
     if _it_err is not None:
@@ -535,5 +535,5 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
 def _gd_targets_under_roots(roots: list[Path]) -> list[str]:
     """SEE-1772 §SPEC-007 I2：枚举收口 measurement.enumerate_gd_files；
     本包装为既有 patch 缝保留（同名委托）。"""
-    from .measurement.orchestrator import enumerate_gd_files
+    from ..source_io import enumerate_gd_files
     return enumerate_gd_files(roots)

@@ -1,4 +1,4 @@
-"""SEE-1772 §SPEC-002/003/005 规范沉淀：三条静态 lint 规则（非测试模块）。
+"""SEE-1772 §SPEC-002/003/005/006/007 规范沉淀：十条静态 lint 规则（非测试模块）。
 
 沿用 SEE-1658 M6 lint 门形态：规则实现在 ``lint_rules_*`` 模块、用例在
 ``test_atomization_lint_*``，随 pytest 全量执行（ci-pytest 快车道）。
@@ -33,6 +33,35 @@ L3 ``file_length_offenders``——单文件 <800 行（§SPEC-005）。扫描域
 ``_FILE_LENGTH_BASELINE`` 登记（只摘不增）；文件删除或降回线内 =
 条目陈旧，由 ``file_length_baseline_hygiene`` 判红。函数长度不做
 lint（Owner 2026-12-20 裁决）；行数口径与基线语义见 L3 节的注释。
+
+L4–L8 cli 家族边界契约（§SPEC-006，五条）。扫描域：``cli.py`` 与 11 个
+``cli_*`` 模块（L5 只看 ``cli_measure_static.py``，L7 只看 ``cli.py``）。
+- L4 ``envelope_write_exit_offenders``：家族内只有 ``cli_envelope`` 直接
+  写 stdout（json.dump / print(json.dumps) / sys.stdout.write/writelines，
+  含别名与 from-import；stderr 提示不在限制内）。
+- L5 ``static_module_boundary_offenders``：静态命令不拉起 Godot——禁入
+  gutexec/coverage/mutation；经 ``cli_preflight`` 只允许
+  ``_resolve_project_root_or_contract``；域白名单 arch/complexity/
+  registry/measurement.classify/projectroot/scanwalk/source_io。
+- L6 ``sibling_import_offenders``：兄弟导入只准「导入模块、调用时取
+  属性」；禁止模块级 ``from .cli_x import 名字``；任何层级不得导入
+  ``cli`` 本身；模块级导入图无环。
+- L7 ``entry_purity_offenders``：``cli.py`` 顶层只定义 build_parser/
+  main/_add_godot_bin_arg/_drift_tool_name/_CLI_PROC_ENV_KEYS，其余一律
+  再导出。
+- L8 ``residency_offenders``：驻留清单——``cli_envelope`` 8 个、
+  ``cli_preflight`` 4 个顶层定义名精确钉死，多一个少一个都红。
+
+L9 ``entry_private_import_offenders``——入口层不得导入业务域私有名
+（§SPEC-007 I1，基线为空）。扫描域：``cli.py``、``cli_*.py``、
+``gutrun.py``。import 语句或任意深度点链访问下划线私有名即红；绝对与
+相对写法、含包级别名。只把 import 实际绑定的名字当业务域别名：无别名
+import 的中间段不绑定、同名无关变量与相似包名不判。
+
+L10 ``layering_offenders``——业务域不得导入入口层（§SPEC-007 I12）。
+任一 import 指向 ``cli`` 或 ``cli_*`` 家族即红，含包内子层、模块级与
+函数内延迟导入。扫描域：八个业务域包（mutation/measurement/gherkin/
+coverage/risk/registry/complexity/arch）全部 Python 模块。
 """
 from __future__ import annotations
 

@@ -525,7 +525,7 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     if GUT_DIAGNOSTICS_LEDGER:
         summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
         GUT_DIAGNOSTICS_LEDGER.clear()
-    
+
     from .mutation import runner as _mutation_runner
     _ld = _mutation_runner._LAST_GUT_DIAGNOSTICS
     if _ld:

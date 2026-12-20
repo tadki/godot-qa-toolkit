@@ -67,7 +67,8 @@ CLI_SPLIT_MAP = {
         "_project_map_parallelism", "_map_update_success_summary",
     ],
     "cli_measure_run": [
-        "_measure_causal_arg_error", "_attribution_args",
+        "_measure_timeout_arg_error", "_measure_causal_arg_error",
+        "_attribution_args",
         "_attribution_usable", "_acceptance_paused_single_arm",
         "_all_arms_valid", "_dual_arm_uncertified", "union_certified",
         "_measure_run_summary", "_load_baseline_failures",

@@ -186,11 +186,7 @@ def _mutation_numeric_arg_error(args: argparse.Namespace) -> str | None:
             return f"--lines {spec!r}: {e}"
     return None
 
-def _append_to_sink(sink, item) -> None:
-    """SEE-1753 §SPEC-008：仅当调用方传入列表 sink 时追加一项（无 sink
-    或非 list 沿用既有无返回语义，默认行为不变）。"""
-    if isinstance(sink, list):
-        sink.append(item)
+
 
 def _prepare_map_fresh(project_root: str, files: list[str],
                        timeout_s: int,

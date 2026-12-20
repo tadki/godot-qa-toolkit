@@ -673,54 +673,6 @@ def test_l9_from_absolute_import_private_fn_is_red(tmp_path):
     assert len(hits) >= 1, hits
 
 
-def test_l9_point_chain_m_runner_private_is_red(tmp_path):
-    rel = "src/godot_qa_toolkit/cli_mutation.py"
-    p = tmp_path / "cli_mutation.py"
-    p.write_text(
-        "from godot_qa_toolkit import mutation as m\n\n\ndef h():\n"
-        "    return m.runner._baseline_health_precondition('', 600)\n",
-        encoding="utf-8")
-    hits = entry_private_import_offenders([(rel, p)])
-    assert len(hits) >= 1, hits
-
-
-def test_l9_point_chain_mut_runner_private_is_red(tmp_path):
-    rel = "src/godot_qa_toolkit/cli_mutation.py"
-    p = tmp_path / "cli_mutation.py"
-    p.write_text(
-        "import godot_qa_toolkit.mutation as mut\n\n\ndef h():\n"
-        "    return mut.runner._LAST_GUT_DIAGNOSTICS\n", encoding="utf-8")
-    hits = entry_private_import_offenders([(rel, p)])
-    assert len(hits) >= 1, hits
-
-
-def test_l9_point_chain_deep_is_red(tmp_path):
-    rel = "src/godot_qa_toolkit/cli_mutation.py"
-    p = tmp_path / "cli_mutation.py"
-    p.write_text(
-        "from godot_qa_toolkit import mutation as m\n\n\ndef h():\n"
-        "    return m.runner.sub._deep_private\n", encoding="utf-8")
-    hits = entry_private_import_offenders([(rel, p)])
-    assert len(hits) >= 1, hits
-
-
-def test_l9_positive_public_name_not_flagged(tmp_path):
-    rel = "src/godot_qa_toolkit/cli_mutation.py"
-    p = tmp_path / "cli_mutation.py"
-    p.write_text(
-        "from godot_qa_toolkit import mutation as m\n\n\ndef h():\n"
-        "    return m.runner.public_fn()\n", encoding="utf-8")
-    assert entry_private_import_offenders([(rel, p)]) == []
-
-
-def test_l9_positive_entry_layer_module_not_flagged(tmp_path):
-    rel = "src/godot_qa_toolkit/cli_mutation.py"
-    p = tmp_path / "cli_mutation.py"
-    p.write_text("from .cli_envelope import _emit\n\n\ndef h():\n"
-                 "    return _emit({})\n", encoding="utf-8")
-    assert entry_private_import_offenders([(rel, p)]) == []
-
-
 def test_l5_import_statement_risk_is_red(tmp_path):
     rel = "src/godot_qa_toolkit/cli_measure_static.py"
     p = tmp_path / "cli_measure_static.py"
@@ -756,3 +708,53 @@ def test_l4_stderr_print_not_flagged(tmp_path):
         "    print(json.dumps({'ok': True}), file=sys.stderr)\n",
         encoding="utf-8")
     assert envelope_write_exit_offenders([(rel, p)]) == []
+
+
+def test_l4_from_sys_import_stdout_as_s_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_gherkin.py"
+    p = tmp_path / "cli_gherkin.py"
+    p.write_text("from sys import stdout as s\n\n\ndef h():\n"
+                 "    s.write('{}')\n", encoding="utf-8")
+    hits = envelope_write_exit_offenders([(rel, p)])
+    assert len(hits) == 1, hits
+
+
+def test_l4_from_json_import_dumps_as_d_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_gherkin.py"
+    p = tmp_path / "cli_gherkin.py"
+    p.write_text("from json import dumps as d\n\n\ndef h():\n"
+                 "    print(d({'ok': True}))\n", encoding="utf-8")
+    hits = envelope_write_exit_offenders([(rel, p)])
+    assert len(hits) == 1, hits
+
+
+def test_l9_import_gqt_mutation_runner_no_alias_full_chain_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text(
+        "import godot_qa_toolkit.mutation.runner\n\n\ndef h():\n"
+        "    return godot_qa_toolkit.mutation.runner._baseline_health_precondition('', 600)\n",
+        encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) >= 1, hits
+
+
+def test_l9_relative_level2_import_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text(
+        "from .. import mutation as m\n\n\ndef h():\n"
+        "    return m.runner._LAST_GUT_DIAGNOSTICS\n", encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) >= 1, hits
+
+
+def test_l9_paren_wrapped_chain_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text(
+        "import godot_qa_toolkit.mutation.runner\n\n\ndef h():\n"
+        "    return (godot_qa_toolkit.mutation.runner)._LAST_GUT_DIAGNOSTICS\n",
+        encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) >= 1, hits

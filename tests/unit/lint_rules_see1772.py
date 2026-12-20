@@ -633,24 +633,38 @@ def entry_private_import_offenders(files) -> list:
     out = []
     for rel, path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
-        # Phase 1: 收集绑定到业务域模块的别名
+        # Phase 1: 收集绑定到业务域模块的别名（含绝对导入与多层级相对导入）
         domain_module_aliases = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
-                    root = _normalize_domain(a.name).split(".")[0]
+                    norm = _normalize_domain(a.name)
+                    root = norm.split(".")[0]
                     if root in _ENTRY_PRIVATE_IMPORT_DOMAINS:
-                        domain_module_aliases.add(
-                            a.asname or _normalize_domain(a.name).split(".")[0])
+                        # import godot_qa_toolkit.mutation.runner → 别名是
+                        # a.asname 或 godot_qa_toolkit.mutation.runner 的首段+次段
+                        alias = a.asname or a.name
+                        domain_module_aliases.add(alias)
+                        # 无别名时也记全链首段（godot_qa_toolkit）与次段（mutation）
+                        if not a.asname:
+                            parts = norm.split(".")
+                            if len(parts) >= 1:
+                                domain_module_aliases.add(parts[0])
+                            if len(parts) >= 2:
+                                domain_module_aliases.add(parts[1])
             elif isinstance(node, ast.ImportFrom):
                 root = _normalize_domain(node.module or "").split(".")[0]
                 if root in _ENTRY_PRIVATE_IMPORT_DOMAINS:
                     for a in node.names:
-                        # from .mutation import runner → runner 是子模块
                         if not a.name.startswith("_"):
                             domain_module_aliases.add(a.asname or a.name)
                 # from godot_qa_toolkit import mutation as m → m 是域别名
-                if node.module == "godot_qa_toolkit" or node.module == "godot_qa_toolkit".split(".")[0]:
+                if node.module and "godot_qa_toolkit" in node.module:
+                    for a in node.names:
+                        if a.name in _ENTRY_PRIVATE_IMPORT_DOMAINS and not a.name.startswith("_"):
+                            domain_module_aliases.add(a.asname or a.name)
+                # from .. import mutation as m（level>=2）→ m 是域别名
+                if node.level >= 2:
                     for a in node.names:
                         if a.name in _ENTRY_PRIVATE_IMPORT_DOMAINS and not a.name.startswith("_"):
                             domain_module_aliases.add(a.asname or a.name)
@@ -678,6 +692,14 @@ def entry_private_import_offenders(files) -> list:
                     out.append(
                         f"{rel}: 模块属性访问业务域私有名 "
                         f"{cur.id}.{chain}"
+                        f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
+                        "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
+                # 括号包住的写法：(godot_qa_toolkit.mutation.runner)._x
+                # 也记 godot_qa_toolkit 作为根——无别名 import 场景
+                if isinstance(cur, ast.Name) and cur.id == "godot_qa_toolkit":
+                    out.append(
+                        f"{rel}: 模块属性访问业务域私有名 "
+                        f"godot_qa_toolkit.{'.'.join(reversed(parts))}"
                         f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
                         "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
     return out

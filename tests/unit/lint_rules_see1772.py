@@ -339,18 +339,29 @@ def cli_family_files():
 # L4 信封单写出口：家族内只有 cli_envelope 允许直接写 stdout
 def envelope_write_exit_offenders(files) -> list:
     """家族内 cli_envelope 之外的 stdout 直写（json.dump/print(json.dumps)/
-    sys.stdout.write）即红；stderr 提示不在限制内。"""
+    sys.stdout.write/writelines，含别名导入）即红；stderr 不在限制内。"""
     out = []
     for rel, path in files:
         if rel.endswith("cli_envelope.py"):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        # 收集 json 与 sys 的别名（含缺省名与 as-alias）
+        json_aliases = {"json"}
+        sys_aliases = {"sys"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == "json":
+                        json_aliases.add(a.asname or "json")
+                    elif a.name == "sys":
+                        sys_aliases.add(a.asname or "sys")
+        # 检查 stdout 直写
         for node in ast.walk(tree):
             hit = None
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "dump"
                     and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id == "json"):
+                    and node.func.value.id in json_aliases):
                 hit = "json.dump"
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                   and node.func.id == "print"):
@@ -359,15 +370,15 @@ def envelope_write_exit_offenders(files) -> list:
                             and isinstance(a.func, ast.Attribute)
                             and a.func.attr == "dumps"
                             and isinstance(a.func.value, ast.Name)
-                            and a.func.value.id == "json"):
+                            and a.func.value.id in json_aliases):
                         hit = "print(json.dumps"
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                  and node.func.attr == "write"
+                  and node.func.attr in ("write", "writelines")
                   and isinstance(node.func.value, ast.Attribute)
-                  and node.func.value.value is not None
-                  and isinstance(node.func.value.value, ast.Attribute)
-                  and node.func.value.value.attr == "stdout"):
-                hit = "sys.stdout.write"
+                  and node.func.value.attr == "stdout"
+                  and isinstance(node.func.value.value, ast.Name)
+                  and node.func.value.value.id in sys_aliases):
+                hit = f"sys.stdout.{node.func.attr}"
             if hit:
                 out.append(f"{rel}: 直接写 stdout（{hit}，L{node.lineno}）—— 家族唯一写出口是 "
                            "cli_envelope._emit（SEE-1772-L4/§SPEC-006；stderr 提示不在限制内）")
@@ -383,25 +394,27 @@ _STATIC_DOMAIN_ALLOW = {".arch", ".complexity", ".registry",
 
 
 def static_module_boundary_offenders(rel, path) -> list:
-    """cli_measure_static.py：导入 gutexec/coverage/mutation（任何层级）、
-    经 cli_preflight 使用白名单之外的装载、延迟导入域超出白名单 → 红。"""
+    """cli_measure_static.py：导入 gutexec/coverage/mutation（任何层级，含
+    绝对导入）、经 cli_preflight 使用白名单之外的装载、延迟导入域超出
+    白名单 → 红。"""
     out = []
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level >= 1:
-            root = (node.module or "").split(".")[0]
+        if isinstance(node, ast.ImportFrom):
+            mod = _normalize_domain(node.module or "")
+            root = mod.split(".")[0]
             if root in _STATIC_FORBIDDEN_ROOTS:
                 out.append(f"{rel}: 导入 {node.module}（L{node.lineno}）—— "
                            "不拉起 Godot 的模块禁入 gutexec/coverage/mutation"
                            "（SEE-1772-L5/§SPEC-006）")
-            elif node.module and (
+            elif mod and (
                     (root == "measurement"
-                     and node.module != "measurement.classify")
+                     and mod != "measurement.classify")
                     or (root != "measurement"
                         and root not in {"arch", "complexity", "registry",
                                          "projectroot", "scanwalk",
                                          "source_io"})):
-                out.append(f"{rel}: 延迟导入 .{node.module}（L{node.lineno}）超出"
+                out.append(f"{rel}: 延迟导入 .{mod}（L{node.lineno}）超出"
                            "白名单 —— 允许域：arch/complexity/registry/"
                            "measurement.classify/projectroot（+scanwalk/"
                            "source_io 读侧）（SEE-1772-L5）")
@@ -560,11 +573,18 @@ _ENTRY_PRIVATE_IMPORT_DOMAINS = {"measurement", "mutation", "gherkin",
                                   "complexity", "arch"}
 
 
+def _normalize_domain(mod_or_name: str) -> str:
+    """去掉 godot_qa_toolkit. 前缀（绝对导入归一为相对路径形态）。"""
+    if mod_or_name.startswith("godot_qa_toolkit."):
+        return mod_or_name[len("godot_qa_toolkit."):]
+    return mod_or_name
+
+
 def entry_private_import_offenders(files) -> list:
     """入口层（cli.py + cli_*.py + gutrun.py）的 import 语句或模块属性
     访问业务域下划线私有名即红（基线为空）。判定模块属性访问时，先收集
-    绑定到业务域模块的别名（import/from-import），再检查别名上的
-    下划线属性访问。"""
+    绑定到业务域模块的别名（import/from-import，含绝对导入），再检查
+    别名上的下划线属性访问。"""
     out = []
     for rel, path in files:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
@@ -573,21 +593,21 @@ def entry_private_import_offenders(files) -> list:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
-                    root = a.name.split(".")[0]
+                    root = _normalize_domain(a.name).split(".")[0]
                     if root in _ENTRY_PRIVATE_IMPORT_DOMAINS:
-                        domain_module_aliases.add(a.asname or a.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.level >= 1:
-                root = (node.module or "").split(".")[0]
+                        domain_module_aliases.add(
+                            a.asname or _normalize_domain(a.name).split(".")[0])
+            elif isinstance(node, ast.ImportFrom):
+                root = _normalize_domain(node.module or "").split(".")[0]
                 if root in _ENTRY_PRIVATE_IMPORT_DOMAINS:
                     for a in node.names:
                         # from .mutation import runner → runner 是子模块
-                        # from .mutation import runner as _mr → _mr 绑到子模块
                         if not a.name.startswith("_"):
                             domain_module_aliases.add(a.asname or a.name)
         # Phase 2: 检查 from-import 私有名 + 别名属性访问
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
-                root = (node.module or "").split(".")[0]
+                root = _normalize_domain(node.module or "").split(".")[0]
                 if root in _ENTRY_PRIVATE_IMPORT_DOMAINS:
                     for a in node.names:
                         if a.name.startswith("_"):

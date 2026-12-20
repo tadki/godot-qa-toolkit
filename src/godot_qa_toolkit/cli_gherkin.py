@@ -14,7 +14,7 @@ from . import cli_envelope, cli_preflight
 def _gherkin_compile(args: argparse.Namespace) -> int:
     from pathlib import Path as _P
 
-    from .gherkin.addon import AddonError, compile_preflight, resolve_feature
+    from .gherkin.addon import AddonError
     from .gherkin.compile import compile_feature
     from .gherkin.run import gherkin_error_envelope
     from .gherkin.suite import (SuiteError, compile_keys_auto_suite,
@@ -108,7 +108,7 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
     错误抢占。纯本地检查，零 Godot 进程。返回 int 表示已完成的错误响应。"""
     from pathlib import Path as _P
 
-    from .gherkin.addon import AddonError, compile_preflight, resolve_feature
+    from .gherkin.addon import AddonError
     from .gherkin.run import GherkinRunError, gherkin_error_envelope, replay_check
     from .gherkin.suite import SuiteError, ensure_suite_dir_in_project
     root = getattr(args, "directory", None) or args.project_root

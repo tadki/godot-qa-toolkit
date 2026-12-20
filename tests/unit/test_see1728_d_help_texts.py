@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -21,7 +21,7 @@ class TestSpec008HelpTexts:
     def _help(self, argv, monkeypatch, capsys):
         from godot_qa_toolkit import cli
 
-        monkeypatch.setattr(cli_support, "_godot_bin_ready",
+        monkeypatch.setattr(cli_preflight, "_godot_bin_ready",
                             lambda root, cmd=None: ("stub", True, ""))
         with pytest.raises(SystemExit) as ei:
             cli.main(argv)

@@ -1,7 +1,7 @@
 """SEE-1772 §SPEC-001：measure risk 域 handler。
 
 从 cli.py 抽出：目标路径与全集预检、性能输入装载、地图预热、报告
-持久化与错误门、cmd_measure_risk。共享契约经 ``cli_support.X`` 晚绑定。"""
+持久化与错误门、cmd_measure_risk。共享契约经 ``cli_preflight.X`` 晚绑定。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import sys
 
 import json
 
-from . import cli_support, cli_envelope
+from . import cli_envelope, cli_preflight
 
 
 def _risk_targets_outside_map_universe(project_root: str,
@@ -245,10 +245,10 @@ def _risk_gen_error_gate(args: argparse.Namespace,
 def cmd_measure_risk(args: argparse.Namespace) -> int:
     from .risk.shadow import run_shadow_from_paths
 
-    early = cli_support._apply_godot_bin_or_contract("measure.risk", args)
+    early = cli_preflight._apply_godot_bin_or_contract("measure.risk", args)
     if early is not None:
         return early
-    rc = cli_support._resolve_project_root_or_contract(
+    rc = cli_preflight._resolve_project_root_or_contract(
         "measure.risk", args, target=(args.files[0] if args.files else None))
     if rc is not None:
         return rc

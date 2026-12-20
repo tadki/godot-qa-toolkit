@@ -29,7 +29,7 @@ SRC = REPO / "src"
 
 sys.path.insert(0, str(SRC))
 
-import godot_qa_toolkit.gutrun as gutrun, godot_qa_toolkit.cli_support as cli_support
+import godot_qa_toolkit.gutrun as gutrun, godot_qa_toolkit.cli_preflight as cli_preflight
 from godot_qa_toolkit.gutexec import (LegSpec, RunResult, Selection,
                                       Workspace)
 
@@ -65,7 +65,7 @@ def no_engine(monkeypatch):
     from godot_qa_toolkit import cli
 
     monkeypatch.setattr(
-        cli_support, "_godot_bin_ready",
+        cli_preflight, "_godot_bin_ready",
         lambda root, cmd=None: ("stub-godot", True, ""))
 
 
@@ -355,7 +355,7 @@ class TestSpec002ColdAnchorArgv:
 
         proj = make_proj(tmp_path, scripts=("a",))
         monkeypatch.setattr(
-            cli_support, "_godot_bin_ready",
+            cli_preflight, "_godot_bin_ready",
             lambda root, cmd=None: ("stub-godot", True, ""))
         argvs = []
 
@@ -382,7 +382,7 @@ class TestSpec002ColdAnchorArgv:
 
         proj = make_proj(tmp_path, scripts=("a",))
         monkeypatch.setattr(
-            cli_support, "_godot_bin_ready",
+            cli_preflight, "_godot_bin_ready",
             lambda root, cmd=None: ("stub-godot", True, ""))
         anchors = []
 

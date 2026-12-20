@@ -19,7 +19,7 @@ from godot_qa_toolkit.mutation import map_contract
 from godot_qa_toolkit.mutation.map_contract import MapContractError
 from godot_qa_toolkit import cli_mutation
 from godot_qa_toolkit import cli_mutation_run
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 
 
 # ----------------------------------------------------------------------
@@ -436,7 +436,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
 
     monkeypatch.setattr(ts, "mode", lambda: "auto")
     monkeypatch.setattr(mx, "prewarm_import", lambda *a, **k: None)
-    monkeypatch.setattr(cli_support, "_bootstrap_import_or_contract",
+    monkeypatch.setattr(cli_preflight, "_bootstrap_import_or_contract",
                         lambda *a, **k: None)
     monkeypatch.setattr(cli_mutation, "_plan_gate_mutation", lambda args: None)
     monkeypatch.setattr(engine, "detect_binary_kind",

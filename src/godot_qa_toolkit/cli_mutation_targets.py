@@ -1,7 +1,7 @@
 """SEE-1772 §SPEC-001：git 目标推导域（mutation/measure 的 .gd 目标面）。
 
 从 cli.py 抽出：git diff 改动名收集、scope 全集、目标解析与归一、
-零目标 dry-run 计划构造。共享契约面经 ``cli_support.X`` 晚绑定。"""
+零目标 dry-run 计划构造。共享契约面经 ``cli_preflight.X`` 晚绑定。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import subprocess
 
 from pathlib import Path
 
-from . import cli_support, cli_envelope
+from . import cli_envelope, cli_preflight
 
 
 _FILE_LINES_RE = re.compile(r"^(?P<file>.+\.gd)#(?P<spec>[0-9][0-9,\-]*)$")

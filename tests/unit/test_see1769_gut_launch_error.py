@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 from godot_qa_toolkit.gutexec import RunResult
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
@@ -143,7 +143,7 @@ def test_multi_shard_launch_failure_uses_same_reason(
     monkeypatch.setattr(
         "godot_qa_toolkit.gutrun.detect_binary_kind", lambda: "linux")
     monkeypatch.setattr(
-        "godot_qa_toolkit.cli_support._godot_bin_ready",
+        "godot_qa_toolkit.cli_preflight._godot_bin_ready",
         lambda root, cmd=None: ("stub-godot", True, ""))
 
     def _fake_resident(index, shard, root, kind, timeout):

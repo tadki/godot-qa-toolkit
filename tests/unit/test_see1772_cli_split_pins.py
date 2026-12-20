@@ -21,7 +21,7 @@ CLI_SPLIT_MAP = {
         "_emit_godot_unavailable", "_emit", "emit_error", "_error_envelope",
         "_usage_exit",
     ],
-    "cli_support": [
+    "cli_preflight": [
         "_godot_bin_ready", "_apply_godot_bin_or_contract",
         "_resolve_project_root_or_contract",
         "_bootstrap_import_or_contract", "_load_intolerant_config",

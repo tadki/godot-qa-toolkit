@@ -1,6 +1,6 @@
 """SEE-1772 §SPEC-001：measure map-update 域 handler。
 
-从 cli.py 抽出。共享契约经 ``cli_support.X`` 晚绑定。"""
+从 cli.py 抽出。共享契约经 ``cli_preflight.X`` 晚绑定。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import argparse
 
-from . import cli_support, cli_envelope
+from . import cli_envelope, cli_preflight
 
 
 def cmd_measure_map_update(args: argparse.Namespace) -> int:
@@ -25,10 +25,10 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         resolve_map_gherkin_shards(getattr(args, "gherkin_shards", None))
     except MapContractError as e:
         return cli_envelope.emit_error('measure.map-update', str(e))
-    rc = cli_support._resolve_project_root_or_contract("measure.map-update", args)
+    rc = cli_preflight._resolve_project_root_or_contract("measure.map-update", args)
     if rc is not None:
         return rc
-    rc = cli_support._apply_godot_bin_or_contract("measure.map-update", args)
+    rc = cli_preflight._apply_godot_bin_or_contract("measure.map-update", args)
     if rc is not None:
         return rc
     # C3-R19（P2/要点④）：模块从 `.mutation.*` 导入（旧处理函数两处

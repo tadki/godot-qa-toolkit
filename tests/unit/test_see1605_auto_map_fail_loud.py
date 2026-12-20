@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 from godot_qa_toolkit.mutation import truth_select as ts
 from godot_qa_toolkit.mutation.truth_select import (MutationSelectionError,
                                                     ensure_map)
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 
 SCHEMA = "test-attribution/7"
 
@@ -122,7 +122,7 @@ def cli_seams(monkeypatch, tmp_path):
     from godot_qa_toolkit import cli as cli_mod
     from godot_qa_toolkit.gutexec import engine as inject_mod
 
-    monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
+    monkeypatch.setattr(cli_preflight, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     monkeypatch.setattr(inject_mod, "godot_command",
                         lambda: str(tmp_path / "godot-stub-bin"))

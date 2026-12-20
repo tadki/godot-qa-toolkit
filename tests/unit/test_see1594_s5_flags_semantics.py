@@ -17,7 +17,7 @@ from pathlib import Path
 
 from godot_qa_toolkit import cli_mutation
 from godot_qa_toolkit import cli_mutation_run
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 import pytest
 
 import attribution_fixtures
@@ -110,7 +110,7 @@ class TestA20FullFaceNoPrebuild:
 
         import godot_qa_toolkit.cli as cli_mod
 
-        monkeypatch.setattr(cli_support, "_bootstrap_import_or_contract",
+        monkeypatch.setattr(cli_preflight, "_bootstrap_import_or_contract",
                             lambda *a, **k: None)
         # C3-R12：prepare 续新收口单点 _prepare_map_fresh——判据不变：
         # prepare 自动续新必须发生。

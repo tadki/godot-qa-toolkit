@@ -525,10 +525,11 @@ def _gut_run_preflight(args: argparse.Namespace) -> tuple[
     """前置校验（项目根 / 引擎二进制 / 选面归一 / 导入引导）——全部零拉起
     出口。失败直接 emit 具名信封并返回退出码；成功返回 (root, face,
     entries)。选面校验排在导入引导之前：选面不合法时不得先跑一次导入。"""
-    from .cli_support import (_apply_godot_bin_or_contract,
-                              _bootstrap_import_or_contract, _emit,
-                              _godot_bin_ready,
-                              _resolve_project_root_or_contract)
+    from .cli_envelope import _emit
+    from .cli_preflight import (_apply_godot_bin_or_contract,
+                                _bootstrap_import_or_contract,
+                                _godot_bin_ready,
+                                _resolve_project_root_or_contract)
 
     rc = _resolve_project_root_or_contract(TOOL, args)
     if rc is not None:

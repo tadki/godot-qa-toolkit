@@ -33,7 +33,7 @@ from .gutrun import cmd_gut_run, gutrun_jobs_type
 from .cli_envelope import (  # noqa: F401 — 再导出（patch 缝在 cli_envelope）
     _emit, _emit_godot_unavailable, _error_envelope, _usage_exit, emit_error,
 )
-from .cli_support import (  # noqa: F401 — 再导出（patch 缝在 cli_support）
+from .cli_preflight import (  # noqa: F401 — 再导出（patch 缝在 cli_preflight）
     _apply_godot_bin_or_contract, _bootstrap_import_or_contract, _godot_bin_ready, _load_intolerant_config, _resolve_project_root_or_contract,
 )
 from .cli_mutation_targets import (  # noqa: F401 — 再导出

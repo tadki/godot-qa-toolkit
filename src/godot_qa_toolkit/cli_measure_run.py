@@ -2,7 +2,7 @@
 
 从 cli.py 抽出：双臂报告判定、attribution 可用性、基线/不耐受配置
 装载、recipe 装载、测量执行与报告写入、cmd_measure_run。共享契约经
-``cli_support.X`` 晚绑定。"""
+``cli_preflight.X`` 晚绑定。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import json
 
 from pathlib import Path
 
-from . import cli_support, cli_envelope
+from . import cli_envelope, cli_preflight
 
 
 def _measure_timeout_arg_error(args: argparse.Namespace) -> str | None:
@@ -316,7 +316,7 @@ def _measure_run_inputs(args: argparse.Namespace) -> "tuple[list | None, object,
         getattr(args, "baseline_failures", None))
     if _bf_err is not None:
         return None, None, None, _bf_err
-    _it_err, intolerant_config = cli_support._load_intolerant_config(
+    _it_err, intolerant_config = cli_preflight._load_intolerant_config(
         getattr(args, "intolerant_tests", None))
     if _it_err is not None:
         return None, None, None, _it_err
@@ -325,11 +325,11 @@ def _measure_run_inputs(args: argparse.Namespace) -> "tuple[list | None, object,
 def _measure_run_launch_ready(args: argparse.Namespace) -> "int | None":
     """§SPEC-075/076：拉起任何 Godot 子进程前校验解析结果——不可用即
     领域错误；随后 bootstrap 导入桩。"""
-    godot_cmd, godot_ok, godot_reason = cli_support._godot_bin_ready(
+    godot_cmd, godot_ok, godot_reason = cli_preflight._godot_bin_ready(
         Path(args.project_root))
     if not godot_ok:
         return cli_envelope._emit_godot_unavailable("measure.run", godot_cmd, godot_reason)
-    return cli_support._bootstrap_import_or_contract("measure.run", args)
+    return cli_preflight._bootstrap_import_or_contract("measure.run", args)
 
 def cmd_measure_run(args: argparse.Namespace) -> int:
     import time as _time
@@ -346,7 +346,7 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     _causal_err = _measure_causal_arg_error(args)
     if _causal_err is not None:
         return cli_envelope.emit_error('measure.run', _causal_err)
-    rc = cli_support._apply_godot_bin_or_contract("measure.run", args)
+    rc = cli_preflight._apply_godot_bin_or_contract("measure.run", args)
     if rc is not None:
         return rc
 
@@ -354,7 +354,7 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     if recipe_err is not None:
         return cli_envelope._emit(recipe_err)
     # §SPEC-019：recipe 校验（输入契约）先于项目根解析，保持既有错误优先级。
-    rc = cli_support._resolve_project_root_or_contract(
+    rc = cli_preflight._resolve_project_root_or_contract(
         "measure.run", args, target=(args.roots[0] if args.roots else None))
     if rc is not None:
         return rc
@@ -403,7 +403,7 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
     from .measurement.exclusion_face import unmatched_exclusions
     from .measurement.recipe import build_recipe
 
-    rc = cli_support._resolve_project_root_or_contract("measure.suite", args)
+    rc = cli_preflight._resolve_project_root_or_contract("measure.suite", args)
     if rc is not None:
         return rc
     exclusions = []
@@ -489,18 +489,18 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
     )
     from .measurement.recipe import verify_recipe
 
-    rc = cli_support._resolve_project_root_or_contract(
+    rc = cli_preflight._resolve_project_root_or_contract(
         "measure.diagnose", args,
         target=(args.roots[0] if getattr(args, "roots", None) else None))
     if rc is not None:
         return rc
 
-    rc = cli_support._apply_godot_bin_or_contract("measure.diagnose", args)
+    rc = cli_preflight._apply_godot_bin_or_contract("measure.diagnose", args)
     if rc is not None:
         return rc
 
     # §SPEC-075/076：拉起任何 Godot 子进程前校验解析结果——不可用即领域错误
-    godot_cmd, godot_ok, godot_reason = cli_support._godot_bin_ready(_P(args.project_root))
+    godot_cmd, godot_ok, godot_reason = cli_preflight._godot_bin_ready(_P(args.project_root))
     if not godot_ok:
         return cli_envelope._emit_godot_unavailable("measure.diagnose", godot_cmd,
                                        godot_reason)

@@ -2,7 +2,7 @@
 complexity、parity、registry-diff、scope）。
 
 门梯契约（4.2 分组规则）：输入契约相同且零引擎的命令同模块；共享契约面
-经 ``cli_support.X`` 晚绑定。本模块禁止导入 gutexec/coverage/mutation
+经 ``cli_preflight.X`` 晚绑定。本模块禁止导入 gutexec/coverage/mutation
 （边界 lint 钉住）。"""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import json
 
 from pathlib import Path
 
-from . import cli_support, cli_envelope
+from . import cli_envelope, cli_preflight
 
 def cmd_measure_arch(args: argparse.Namespace) -> int:
     # gdtoolkit 依赖延迟导入（同 complexity/mutation——§SPEC-114 最小 CI 面）。
@@ -34,7 +34,7 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
     from .registry.snapshot import (SNAPSHOT_VERSION, SnapshotWriteError,
                                     save_snapshot)
 
-    rc = cli_support._resolve_project_root_or_contract(
+    rc = cli_preflight._resolve_project_root_or_contract(
         "measure.parity", args, target=(args.paths[0] if args.paths else None))
     if rc is not None:
         return rc

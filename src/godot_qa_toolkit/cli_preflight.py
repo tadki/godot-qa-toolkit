@@ -1,20 +1,24 @@
-"""SEE-1772 §SPEC-001：cli 入口层的共享契约与信封辅助。
+"""SEE-1772 §SPEC-006：运行环境门与唯一跨域共享装载。
 
-从 cli.py 抽出的跨域共用面：统一 JSON 输出（_emit）、统一失败信封
-（_error_envelope）、godot 二进制/项目根/导入引导三道契约门、用量退出、
-intolerant 配置装载与 gd 目标枚举辅助。域模块经 ``cli_support.X`` 晚绑定
-调用（patch 缝在定义模块命名空间生效；gutrun 的懒导入已迁至本模块
-definition 命名空间，patch 缝同点生效）。"""
+_godot_bin_ready/_apply_godot_bin_or_contract（--godot-bin 覆盖注入）、
+_resolve_project_root_or_contract（项目根发现契约）、
+_bootstrap_import_or_contract（导入引导门）四道运行环境门，外加
+mutation 与 measure run 共用的 _load_intolerant_config。家族模块经
+``cli_preflight.X`` 晚绑定调用。"""
 
 from __future__ import annotations
+
+import json
 
 from . import cli_envelope
 
 import argparse
-import json
-import sys
+import os
 
 from pathlib import Path
+
+from .gutexec.engine import detect_binary_kind, reset_binary_kind_cache
+from .grammar_override import GrammarDriftError
 
 def _godot_bin_ready(project_root: Path,
                      cmd: str | None = None) -> tuple[str, bool, str]:
@@ -141,4 +145,3 @@ def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
                                          f"{e}"}]},
                 None)
     return None, it_doc
-

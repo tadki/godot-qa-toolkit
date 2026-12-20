@@ -15,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from godot_qa_toolkit.cli import _p1_prepare_gate
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 from godot_qa_toolkit import cli_envelope
 from godot_qa_toolkit import cli_mutation_run
 

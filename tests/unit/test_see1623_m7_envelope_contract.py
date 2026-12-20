@@ -16,7 +16,7 @@ import argparse
 
 import godot_qa_toolkit.cli as cli
 from godot_qa_toolkit.mutation import executor as executor_mod
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 from godot_qa_toolkit import cli_envelope
 
 

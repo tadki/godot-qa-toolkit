@@ -14,7 +14,7 @@ import json
 from contextlib import redirect_stdout
 
 import godot_qa_toolkit.cli as cli
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 
 _PAUSE_DISCLOSURE = ("disabled_pending_atomization — gherkin arm paused "
                      "by default; restore via "
@@ -107,11 +107,11 @@ class TestMeasureRunCliExit:
         recipe_path.write_text(json.dumps(
             {"recipe_version": "measurement-suite/2",
              "gut_face": {"dirs": []}}), encoding="utf-8")
-        monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
+        monkeypatch.setattr(cli_preflight, "_apply_godot_bin_or_contract",
                             lambda *a, **k: None)
-        monkeypatch.setattr(cli_support, "_resolve_project_root_or_contract",
+        monkeypatch.setattr(cli_preflight, "_resolve_project_root_or_contract",
                             lambda *a, **k: None)
-        monkeypatch.setattr(cli_support, "_bootstrap_import_or_contract",
+        monkeypatch.setattr(cli_preflight, "_bootstrap_import_or_contract",
                             lambda *a, **k: None)
         import godot_qa_toolkit.measurement.orchestrator as orch
         import godot_qa_toolkit.measurement.recipe as recipe_mod

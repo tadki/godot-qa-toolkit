@@ -161,16 +161,16 @@ class CaseEnv:
 def _cli_inproc(argv: list, project_root: Path) -> tuple:
     """进程内 CLI（c3r13 `_run_entry` 同形态）；接缝在进程内生效的前提。"""
     import godot_qa_toolkit.cli as cli_mod
-    import godot_qa_toolkit.cli_support as cli_support_mod
+    import godot_qa_toolkit.cli_preflight as cli_preflight_mod
 
-    saved = cli_support_mod._bootstrap_import_or_contract
-    cli_support_mod._bootstrap_import_or_contract = lambda *a, **k: None
+    saved = cli_preflight_mod._bootstrap_import_or_contract
+    cli_preflight_mod._bootstrap_import_or_contract = lambda *a, **k: None
     out, err = io.StringIO(), io.StringIO()
     try:
         with redirect_stdout(out), redirect_stderr(err):
             rc = cli_mod.main([*argv, "--project-root", str(project_root)])
     finally:
-        cli_support_mod._bootstrap_import_or_contract = saved
+        cli_preflight_mod._bootstrap_import_or_contract = saved
     return rc, out.getvalue(), err.getvalue()
 
 

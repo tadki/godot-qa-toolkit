@@ -2,7 +2,7 @@
 
 从 cli.py 抽出：P1 准备门、plan 门、入口门控、mapping face、失败信封
 与披露、cmd_mutation。目标推导经 ``cli_mutation_targets.X``、串行编排经
-``cli_mutation_run.X``、共享契约经 ``cli_support.X`` 晚绑定。"""
+``cli_mutation_run.X``、共享契约经 ``cli_preflight.X`` 晚绑定。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import json
 
 from pathlib import Path
 
-from . import cli_support, cli_mutation_run, cli_mutation_targets, cli_envelope
+from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope
 
 # SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
 # prepare 段填充、cli_mutation.cmd_mutation 尾投影进 success summary（env 设串行时
@@ -323,7 +323,7 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
         if terminate:
             return rc
         # 零配置：新鲜检出缺 `.godot` 时先自动导入一次，再建映射（fail-loud）。
-        rc = cli_support._bootstrap_import_or_contract("mutation", args)
+        rc = cli_preflight._bootstrap_import_or_contract("mutation", args)
         if rc is not None:
             return rc
         # 单点收口：先引擎导入、后续新（与 full-face / --tests 入口共用）。
@@ -362,7 +362,7 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
     if getattr(args, "intolerant_tests", None):
         os.environ["GQT_MEASUREMENT_INTOLERANT_TESTS"] = \
             str(args.intolerant_tests)
-        it_err, it_cfg = cli_support._load_intolerant_config(args.intolerant_tests,
+        it_err, it_cfg = cli_preflight._load_intolerant_config(args.intolerant_tests,
                                                  tool="mutation")
         if it_err is not None:
             return cli_envelope._emit(it_err)
@@ -449,16 +449,16 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     if rc is not None:
         return rc
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
-    # cli_support._apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
+    # cli_preflight._apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
     # 判定结果即可（平台分支与 key 二进制成分共用判定）。
     # 错误优先级保持既有：显式 godot-bin 非法先于项目根校验报出。
-    early = cli_support._apply_godot_bin_or_contract("mutation", args)
+    early = cli_preflight._apply_godot_bin_or_contract("mutation", args)
     if early is not None:
         return early
 
     # §SPEC-019：再把显式/自动发现的项目根落定；目标锚定与 git diff 发现
     # 都以它为准（target 供发现时向上找 project.godot）。
-    rc = cli_support._resolve_project_root_or_contract(
+    rc = cli_preflight._resolve_project_root_or_contract(
         "mutation", args, target=cli_mutation_targets._mutation_target_hint(args))
     if rc is not None:
         return rc
@@ -532,7 +532,7 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     except Exception as ge:  # noqa: BLE001 — 预导入守卫原因优先
         reason = str(ge)
     else:
-        _cmd, _ok, _launch = cli_support._godot_bin_ready(Path(args.project_root))
+        _cmd, _ok, _launch = cli_preflight._godot_bin_ready(Path(args.project_root))
         if not _ok and _launch:
             reason = f"godot binary unusable: {_launch}"
     # §SPEC-010（工作项 G-R12）：回退全量重建失败抛 MutationSelectionError

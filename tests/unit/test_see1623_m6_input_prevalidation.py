@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation.plancheck import static_plan
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 from godot_qa_toolkit import cli_envelope
 
 

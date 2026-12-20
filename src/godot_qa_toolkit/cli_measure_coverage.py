@@ -2,23 +2,23 @@
 
 门梯独有（先 godot-bin，Godot 就绪才做导入引导，单文件目标），按分组
 规则单独成模块；`_lark_unexpected_input` 只有本模块使用，归此。共享契约
-面经 ``cli_support.X`` 晚绑定。"""
+面经 ``cli_preflight.X`` 晚绑定。"""
 
 from __future__ import annotations
 
 import argparse
 
-from . import cli_support, cli_envelope
+from . import cli_envelope, cli_preflight
 
 def cmd_measure_coverage(args: argparse.Namespace) -> int:
     from .coverage.runner import run_coverage
 
     # §SPEC-1525-001/002：godot-bin 覆盖先行——映射构建/增量仍需要 Godot
     # （新鲜投影不启动进程时可无执行成本，但构建阶段必须能解析二进制）。
-    early = cli_support._apply_godot_bin_or_contract("measure.coverage", args)
+    early = cli_preflight._apply_godot_bin_or_contract("measure.coverage", args)
     if early is not None:
         return early
-    rc = cli_support._resolve_project_root_or_contract("measure.coverage", args,
+    rc = cli_preflight._resolve_project_root_or_contract("measure.coverage", args,
                                            target=getattr(args, "file", None))
     if rc is not None:
         return rc
@@ -42,9 +42,9 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
     from .gutexec.engine import BinaryConfigError
     # 缺 godot 时不预导入（新鲜投影不需要）；映射缺失/失效时构建阶段会
     # fail-loud（BinaryConfigError 由下方领域 JSON 出口收口）。
-    _gcmd, _gok, _greason = cli_support._godot_bin_ready(_P(args.project_root))
+    _gcmd, _gok, _greason = cli_preflight._godot_bin_ready(_P(args.project_root))
     if _gok:
-        rc = cli_support._bootstrap_import_or_contract("measure.coverage", args)
+        rc = cli_preflight._bootstrap_import_or_contract("measure.coverage", args)
         if rc is not None:
             return rc
     try:

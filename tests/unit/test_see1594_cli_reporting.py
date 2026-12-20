@@ -6,7 +6,7 @@ import json
 import pathlib
 
 from godot_qa_toolkit import cli
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 
 
 def test_no_arg_mutation_non_project_fail_loud_single_json(tmp_path, monkeypatch, capsys):
@@ -42,7 +42,7 @@ def test_risk_report_write_failure_is_nonzero(tmp_path, monkeypatch, capsys):
             "unknown": {"share": 0.0},
             "confidence": {"sample_files": 0, "negative_files": 0}}
     monkeypatch.setattr(shadow, "run_shadow_from_paths", lambda **k: fake)
-    monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
+    monkeypatch.setattr(cli_preflight, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
 
     orig = pathlib.Path.write_text

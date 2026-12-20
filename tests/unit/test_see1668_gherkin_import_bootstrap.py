@@ -17,7 +17,7 @@ import pytest
 
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.projectroot import ImportBootstrapError
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 from godot_qa_toolkit import cli_envelope
 
 

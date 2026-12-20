@@ -16,7 +16,7 @@ import json
 import sys
 from pathlib import Path
 
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -76,7 +76,7 @@ def no_engine(monkeypatch):
                              "failure")
 
     monkeypatch.setattr(
-        cli_support, "_godot_bin_ready",
+        cli_preflight, "_godot_bin_ready",
         lambda root, cmd=None: ("stub-godot", True, ""))
     monkeypatch.setattr(gengine, "spawn_godot", _fail_spawn)
     return calls
@@ -190,7 +190,7 @@ class TestSpec001DomainFailures:
             raise AssertionError("engine spawned despite engine check "
                                  "failure")
 
-        monkeypatch.setattr(cli_support, "_godot_bin_ready", _fail_ready)
+        monkeypatch.setattr(cli_preflight, "_godot_bin_ready", _fail_ready)
         monkeypatch.setattr(gengine, "spawn_godot", _fail_spawn)
         rc = _main(["gut", "run", "--project-root", str(proj)])
         captured = capsys.readouterr()

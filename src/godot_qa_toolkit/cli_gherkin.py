@@ -1,6 +1,6 @@
 """SEE-1772 §SPEC-001：gherkin 域 handler（compile/precheck/命令入口）。
 
-从 cli.py 抽出。调用共享契约面经 ``cli_support.X`` 晚绑定。"""
+从 cli.py 抽出。调用共享契约面经 ``cli_preflight.X`` 晚绑定。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import argparse
 
 
 
-from . import cli_support, cli_envelope
+from . import cli_envelope, cli_preflight
 
 
 def _gherkin_compile(args: argparse.Namespace) -> int:
@@ -185,7 +185,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     domain = _gherkin_domain_precheck(args)
     if domain is not None:
         return domain
-    early = cli_support._apply_godot_bin_or_contract("gherkin", args)
+    early = cli_preflight._apply_godot_bin_or_contract("gherkin", args)
     if early is not None:
         return early
     # A-BUG-06（SEE-1668 §SPEC-001）：run / mutate 接上既有导入引导
@@ -198,7 +198,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     # CR-10（SEE-1668）：compile 已在入口早退，此处 gherkin_command 恒为
     # run / mutate，恒真条件删除。
     root_for_gate = (getattr(args, "directory", None) or args.project_root)
-    rc = cli_support._bootstrap_import_or_contract("gherkin", args, root=root_for_gate)
+    rc = cli_preflight._bootstrap_import_or_contract("gherkin", args, root=root_for_gate)
     if rc is not None:
         return rc
     rc = _gherkin_import_cache_gate(args, root=root_for_gate)

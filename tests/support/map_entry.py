@@ -3,7 +3,7 @@ fixes_see1645 迁出，S4：测试模块不得互相 import）。"""
 
 from __future__ import annotations
 
-from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_preflight
 
 import io
 import json
@@ -29,7 +29,7 @@ def _bypass_entry_helpers(monkeypatch, proj: Path) -> None:
         args.project_root = str(proj)
         return None
 
-    monkeypatch.setattr(cli_support, "_resolve_project_root_or_contract",
+    monkeypatch.setattr(cli_preflight, "_resolve_project_root_or_contract",
                         fake_root)
-    monkeypatch.setattr(cli_support, "_apply_godot_bin_or_contract",
+    monkeypatch.setattr(cli_preflight, "_apply_godot_bin_or_contract",
                         lambda tool, args: None)

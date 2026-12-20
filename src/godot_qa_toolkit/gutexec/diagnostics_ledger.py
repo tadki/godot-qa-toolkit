@@ -48,7 +48,7 @@ mutate 入口只清 gherkin 面；首版单账本把清空统一成全量，prep
 from __future__ import annotations
 
 __all__ = ["record", "snapshot", "take", "clear", "merge_scope",
-           "ledger_list", "LEDGERS"]
+           "take_merged", "ledger_list", "LEDGERS"]
 
 # 唯一真身（条目形 {source, level, text, script?}，见 gutexec/parse.py
 # 的 _gut_diag 单源）。各桶只经本模块函数就地修改，永不重绑——退役
@@ -89,6 +89,21 @@ def take(scope: str) -> "list[dict]":
 def clear(scope: str) -> None:
     """指定域桶从零（run 入口，G-R6 当次从零）。"""
     _LEDGERS[scope].clear()
+
+
+def take_merged(*scopes: str) -> "list[dict]":
+    """按给定顺序取走多个域桶的**去重并集**并清空各桶——跨桶条目级
+    去重（保留首现），首桶条目在前。G-R12 失败出口的基线语义单源
+    （基线先取 measurement 面、再把 mutation 面中尚未出现的条目追加）；
+    调用点不得自行拼接（同条诊断同时落在两个桶时会重复，SEE-1773
+    返修 R2-1）。"""
+    out: "list[dict]" = []
+    for scope in scopes:
+        for d in _LEDGERS[scope]:
+            if d not in out:
+                out.append(d)
+        _LEDGERS[scope].clear()
+    return out
 
 
 def merge_scope(src: str, dst: str) -> None:

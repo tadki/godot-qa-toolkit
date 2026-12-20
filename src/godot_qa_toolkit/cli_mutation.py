@@ -527,16 +527,14 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     # §SPEC-010（工作项 G-R12）：回退全量重建失败抛 MutationSelectionError
     # 走本出口——腿已跑时诊断在两个累积面之一（建图函数内抛错在
     # measurement 面；吸收点之后在 mutation 面），两处都带上。
-    # SEE-1773 A5：两面上收单一持有者后，take() 一次取走全量即原去重
-    # 并集语义（披露条目不增不减）。
-    from .gutexec.diagnostics_ledger import take as _ledger_take
+    # SEE-1773 返修 R2-1：取走 measurement 桶在前、mutation 桶在后的
+    # **去重并集**（同条诊断同时落在两个桶时不重复——基线的 not-in 追加
+    # 语义收进持有者 take_merged 单源，调用点不得自行拼接）。
+    from .gutexec.diagnostics_ledger import take_merged as _ledger_take_merged
     summary = {"error": reason,
                "selection_error": True,
                "selection_reason": getattr(e, "reason", None)}
-    # SEE-1773 返修2：G-R12 双面出口 = mutation 桶 + measurement 桶并集
-    # （吸收点之前的腿诊断在 measurement 桶、之后在 mutation 桶——基线
-    # 两面同载语义；gherkin 桶不入 mutation 命令失败出口）。
-    taken = _ledger_take("measurement") + _ledger_take("mutation")
+    taken = _ledger_take_merged("measurement", "mutation")
     if taken:
         summary["gut_diagnostics"] = taken
     return cli_envelope._emit({"tool": "mutation", "ok": False,

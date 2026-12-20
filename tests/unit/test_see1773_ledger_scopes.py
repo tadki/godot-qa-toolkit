@@ -101,3 +101,45 @@ def test_absorber_merges_measurement_into_mutation_and_clears_source():
     runner.note_shadowio_leg_diagnostics()
     assert runner._LAST_GUT_DIAGNOSTICS == [dict(DIAG)], (
         "吸收点幂等：来源桶已空，不重复计入")
+
+
+# ─────── 返修 R2-1：G-R12 生产出口级跨面去重钉 ───────
+
+def test_selection_error_payload_dedupes_across_buckets(tmp_path,
+                                                        monkeypatch):
+    """G-R12 生产出口钉（返修 R2-1，Atlas 发现 1）：measurement 桶与
+    mutation 桶各放一条相同诊断、再各放一条不同诊断，经生产出口
+    ``cli._selection_error_payload`` 后——同条只出现一次（跨面去重并集）、
+    顺序与基线一致（measurement 在前）。首版返修2 的 take 拼接在两桶
+    同条时重复出现、且丢了基线的 not-in 追加语义。"""
+    import contextlib
+    import io
+    import json
+    import types as _types
+
+    from godot_qa_toolkit import cli, cli_preflight
+    from godot_qa_toolkit.gutexec import diagnostics_ledger as holder
+
+    class _SelErr(Exception):
+        reason = None
+
+    monkeypatch.setattr(cli_preflight, "_godot_bin_ready",
+                        lambda root, cmd=None: ("stub", True, ""))
+    monkeypatch.setattr(
+        "godot_qa_toolkit.mutation.shadow.require_import_cache",
+        lambda root: None)
+    shared = {"source": "godot", "level": "error", "text": "ERROR: shared"}
+    holder.record([dict(shared), dict(shared, text="measurement only")],
+                  scope="measurement")
+    holder.record([dict(shared), dict(shared, text="mutation only")],
+                  scope="mutation")
+    args = _types.SimpleNamespace(project_root=str(tmp_path), reason=None)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cli._selection_error_payload(args, _SelErr("full rebuild failed"))
+    out = json.loads(buf.getvalue())
+    texts = [d["text"] for d in out["summary"]["gut_diagnostics"]]
+    assert texts == ["ERROR: shared", "measurement only", "mutation only"], (
+        f"G-R12 出口须为去重并集且 measurement 在前，实得 {texts}")
+    assert holder.snapshot("measurement") == [] and \
+        holder.snapshot("mutation") == [], "出口后两桶取走清空"

@@ -282,9 +282,13 @@ def build_plan_blocked_payload(plan: dict, failures: "list | None" = None,
         for q in plan_errors:
             evidence_json = json.dumps(q["evidence"], ensure_ascii=False)
             failures.append({"reason": f"{q['code']}: {evidence_json}"})
-    payload = {"tool": "mutation", "ok": False,
-               "summary": {"error": "plan_blocked", "plan": plan},
-               "failures": failures}
     if results is not None:
-        payload["results"] = results
+        payload = {"tool": "mutation", "ok": False,
+                   "summary": {"error": "plan_blocked", "plan": plan},
+                   "results": results,
+                   "failures": failures}
+    else:
+        payload = {"tool": "mutation", "ok": False,
+                   "summary": {"error": "plan_blocked", "plan": plan},
+                   "failures": failures}
     return payload

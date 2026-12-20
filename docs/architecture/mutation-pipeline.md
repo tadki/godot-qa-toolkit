@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/mutation/`；执行经 `src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)；耗时估算见 [mutation-eta.md](mutation-eta.md)
 > **关联决策**：[ADR-0003](../adr/0003-differential-reuse-trusts-proven-kills.md)、[ADR-0004](../adr/0004-stable-id-and-scope-granularity.md)、[ADR-0019](../adr/0019-hangs-count-as-kills.md)、[ADR-0021](../adr/0021-differential-reuse-convergence-and-equivalence-ledger.md)、[ADR-0022](../adr/0022-site-identity-content-signature-and-scope-hash.md)；其余各篇见[文档索引](../README.md)
-> **核对基准**：2026-12-20，源码 `cd6b5cc0`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-21，源码 `967e1781`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -87,7 +87,7 @@ sequenceDiagram
 | 常驻通道的重置门与致命处置 | 任一污染向量对应门必须触发；致命后整批作废 | `tests/unit/test_see1550_reset_gates.py`、`tests/unit/test_see1550_worker_channel.py` |
 | 冷通道同组内分片不改判定 | 同一批位点串行与并行的 verdict 逐 id 一致 | `tests/unit/test_see1691_cold_group_parallel.py` |
 | 续行位点折叠后取行事实 | 选面、预筛与 uncovered 判定用同一个折叠后的行 | `tests/unit/test_see1691_continuation_attribution.py` |
-| 地图消费链单点实现 | coverage、risk 与 mutation prefilter 经同一实现取覆盖 | `tests/integration/check_see1594_governance.py`（独立脚本，不在 pytest 快车道内） |
+| 地图消费链单点实现 | coverage、risk 与 mutation prefilter 经同一实现取覆盖 | `tests/integration/check_see1594_governance.py`（semantics 模式；经 `tests/unit/test_see1594_governance_semantics_gate.py` 的包装测试随 pytest 快车道运行） |
 | 静态扫描原语单源 | 项目源枚举与排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `mutation/gdscan.py` 定义（`gdstatic`/`gdself`/`channel_router`/`testscan`/`beacon`/`identity` 是调用方；`plancheck` 三条轻量预查正则具名豁免，保留既有判定口径） | `tests/unit/lint_rules_see1772.py`（L2） |
 
 `mutation` 对 `measurement` 的依赖（建图、续新管线、recipe）全部是函数内延迟 import，`measurement` 对 `mutation` 也是；两个包在加载期不形成循环（见 [module-map.md](module-map.md)）。

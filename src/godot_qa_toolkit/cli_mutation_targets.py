@@ -4,7 +4,8 @@ git 目标派生实现在 ``mutation.target_derivation``（公开名
 MutationTargetsUnavailable / git_diff_changed_names / git_diff_targets，
 本模块薄别名再导出供 cli.py 再导出链与既有测试 patch 点继续生效）。
 入口职责留本壳：``<file>#<lines>`` 卡尺解析（FILE_LINES_RE）、positionals
-归一、零目标 dry-run plan 信封、target hint。measurement.classify 耦合
+归一、零目标 dry-run plan 信封、target hint；失败信封与 plan 输出经
+``cli_envelope``（emit_error / _emit）晚绑定。measurement.classify 耦合
 （gd_universe 调用 + ScopeError→MutationTargetsUnavailable 包装）按 I12
 规则 3 留入口壳，经 ``universe_provider`` 注入派生域（派生域不 import
 classify；provider 惰性调用，保持 git 采集先行的既有失败优先序）。

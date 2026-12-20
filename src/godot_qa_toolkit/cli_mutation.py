@@ -187,7 +187,6 @@ def _mutation_numeric_arg_error(args: argparse.Namespace) -> str | None:
     return None
 
 
-
 def _prepare_map_fresh(project_root: str, files: list[str],
                        timeout_s: int,
                        outcome_sink: "dict | list | None" = None) -> None:

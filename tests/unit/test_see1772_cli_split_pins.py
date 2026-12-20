@@ -1,0 +1,147 @@
+"""SEE-1772 §SPEC-001 cli.py 拆分：符号落位钉与对外面保留钉。
+
+- ``CLI_SPLIT_MAP`` 是拆分的机器可读蓝图（符号 → 定义模块）；本钉逐项
+  断言每个符号在新定义模块可取到，作为 patch 点迁移的对照表。
+- cli.py 保留入口面（main / build_parser / 全部 cmd_*）与全部移动符号
+  的同名再导出：测试对 cli 符号的直接调用/导入面不变，patch 点迁到
+  定义模块后经由定义模块命名空间生效。
+- 对外命令面零变化由既有契约测试（信封形态、退出码、--help 无清理）
+  继续钉住；本钉只补拆分引入的新拓扑。
+"""
+
+from __future__ import annotations
+
+import importlib
+
+import pytest
+
+# 符号 → 定义模块（拆分蓝图；patch 点迁移以此表为准）
+CLI_SPLIT_MAP = {
+    "cli_support": [
+        "_godot_bin_ready", "_emit", "_error_envelope",
+        "_emit_godot_unavailable", "_usage_exit", "_lark_unexpected_input",
+        "_apply_godot_bin_or_contract", "_resolve_project_root_or_contract",
+        "_bootstrap_import_or_contract", "_gherkin_import_cache_gate",
+        "_load_intolerant_config", "_gd_targets_under_roots",
+    ],
+    "cli_targets": [
+        "_FILE_LINES_RE", "MutationTargetsUnavailable",
+        "_git_diff_changed_names", "_scope_universe_or_fail",
+        "_git_diff_targets", "_normalize_mutation_targets",
+        "_dry_run_no_targets_plan", "_mutation_target_hint",
+    ],
+    "cli_gherkin": ["_gherkin_compile", "_gherkin_domain_precheck",
+                    "cmd_gherkin"],
+    "cli_mutation": [
+        "_p1_map_source_auto", "_p1_gate_continues", "_p1_gate_notice",
+        "_p1_prepare_gate", "_plan_gate_mutation",
+        "_plan_only_baseline_health", "_mutation_numeric_arg_error",
+        "_mutation_single_target_check", "_mapping_face_gate",
+        "_prepare_mapping_face", "_prepare_map_fresh", "_append_to_sink",
+        "_map_source_prepare_early", "_mutation_entry_gates",
+        "_mutation_failure_envelope", "_mutation_intolerant_disclosure",
+        "_project_last_outcome", "_project_mutation_parallelism",
+        "_selection_error_payload", "cmd_mutation",
+    ],
+    "cli_mutation_serial": [
+        "_kill_bail_flag", "_baseline_break_config",
+        "_warn_mutation_timeout", "_parsed_select_lines",
+        "_reuse_coverage_flag", "_dispatch_mutation",
+        "_run_mutation_serial", "_run_mutation_serial_body",
+    ],
+    "cli_measure_risk": [
+        "_risk_targets_outside_map_universe", "_load_performance_input",
+        "_risk_core_tests_error", "_risk_target_paths",
+        "_risk_universe_precheck", "_measure_risk_map_warmup",
+        "_risk_map_warmup", "_risk_report_persist", "_risk_gen_error_gate",
+        "cmd_measure_risk",
+    ],
+    "cli_measure": [
+        "cmd_measure_arch", "cmd_measure_complexity", "cmd_measure_parity",
+        "cmd_measure_registry_diff", "cmd_measure_scope",
+        "cmd_measure_suite", "cmd_measure_coverage", "_diagnose_summary",
+        "_diagnose_gate", "cmd_measure_diagnose",
+    ],
+    "cli_measure_map": [
+        "cmd_measure_map_update", "_map_update_invalid_payload",
+        "_project_map_parallelism", "_map_update_success_summary",
+    ],
+    "cli_measure_run": [
+        "_measure_causal_arg_error", "_attribution_args",
+        "_attribution_usable", "_acceptance_paused_single_arm",
+        "_all_arms_valid", "_dual_arm_uncertified", "union_certified",
+        "_measure_run_summary", "_load_baseline_failures",
+        "_load_run_recipe", "_run_measurement_or_emit",
+        "_write_measurement_report", "_disclose_dual_arm_unmeasurable",
+        "_measure_run_targets", "_measure_run_inputs",
+        "_measure_run_launch_ready", "cmd_measure_run",
+    ],
+}
+
+CLI_ENTRY_FACE = ["main", "build_parser", "cmd_gherkin", "cmd_mutation",
+                  "cmd_measure_arch", "cmd_measure_complexity",
+                  "cmd_measure_risk", "cmd_measure_parity",
+                  "cmd_measure_registry_diff", "cmd_measure_scope",
+                  "cmd_measure_suite", "cmd_measure_coverage",
+                  "cmd_measure_map_update", "cmd_measure_run",
+                  "cmd_measure_diagnose", "cmd_doctor", "cmd_gut_run",
+                  "gutrun_jobs_type"]
+
+CLI_REEXPORT_SYMBOLS = sorted(
+    sym for syms in CLI_SPLIT_MAP.values() for sym in syms)
+
+
+@pytest.mark.parametrize("module_name,symbols",
+                         sorted(CLI_SPLIT_MAP.items()),
+                         ids=[m for m, _ in sorted(CLI_SPLIT_MAP.items())])
+def test_moved_symbols_defined_at_new_modules(module_name, symbols):
+    mod = importlib.import_module(f"godot_qa_toolkit.{module_name}")
+    for sym in symbols:
+        assert hasattr(mod, sym), f"{module_name}.{sym} 缺失（拆分落位错）"
+
+
+def test_cli_entry_face_intact():
+    """入口面保留：main/build_parser/全部 cmd_* 仍从 godot_qa_toolkit.cli
+    可取（对外命令面零变化的导入面钉）。"""
+    cli = importlib.import_module("godot_qa_toolkit.cli")
+    for sym in CLI_ENTRY_FACE:
+        assert hasattr(cli, sym), f"cli.{sym} 缺失（入口面破损）"
+
+
+def test_cli_reexports_moved_symbols():
+    """cli 再导出全部移动符号：既有测试对 cli 符号的直接调用/导入面
+    不变（patch 点另迁定义模块，见各测试文件的 patch 迁移）。"""
+    cli = importlib.import_module("godot_qa_toolkit.cli")
+    for sym in CLI_REEXPORT_SYMBOLS:
+        assert hasattr(cli, sym), f"cli.{sym} 再导出缺失"
+
+
+def test_no_symbol_dropped_from_split_map():
+    """拆分蓝图覆盖完整：cli.py 中定义的全部可移动顶层符号都有归属
+    （防止抽取遗漏把符号留在 cli.py 而蓝图没登记——蓝图与实体的双向钉）。"""
+    import ast
+    from pathlib import Path
+
+    cli_src = Path(__file__).resolve().parents[2] \
+        / "src" / "godot_qa_toolkit" / "cli.py"
+    tree = ast.parse(cli_src.read_text(encoding="utf-8"))
+    mapped = set(CLI_REEXPORT_SYMBOLS)
+    stay = {"_add_godot_bin_arg", "_CLI_PROC_ENV_KEYS", "_drift_tool_name",
+            "main", "build_parser"}
+    top_names = {n.name for n in tree.body
+                 if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    top_names |= {t.id for n in tree.body if isinstance(n, ast.Assign)
+                  for t in n.targets if isinstance(t, ast.Name)}
+    unmapped = top_names - mapped - stay
+    assert not unmapped, f"cli.py 顶层符号未入拆分蓝图: {sorted(unmapped)}"
+
+
+def test_error_envelope_canonical_shape():
+    """信封单源钉：_error_envelope 的键序与键集（stdout 键序契约）。"""
+    from godot_qa_toolkit.cli_support import _error_envelope
+    assert _error_envelope("t", "m") == {
+        "tool": "t", "ok": False,
+        "summary": {"error": "m"},
+        "failures": [{"reason": "m"}]}
+    assert list(_error_envelope("t", "m")) == \
+        ["tool", "ok", "summary", "failures"]

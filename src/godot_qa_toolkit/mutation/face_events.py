@@ -10,7 +10,6 @@ test_``）；helper/mock 等 tests-face 漂移只进披露桶、不进优先组�
 
 from __future__ import annotations
 
-from . import map_contract as _mc
 
 import re
 from pathlib import Path

@@ -186,3 +186,88 @@ def test_l2_non_mutation_scope_not_flagged():
         "src/godot_qa_toolkit/scanwalk.py",
         '_DEPENDENCY_DIRS = frozenset({"node_modules"})\n')
     assert scan_primitive_offenders([(rel, tree)]) == []
+
+
+# ─────────────────────── L3 文件长度门（§SPEC-005） ──────────────────────
+#
+# 单文件 <800 行：存量超线以 (file, 行数) 基线登记；新增超线、基线内
+# 变长、陈旧基线条目各判红。函数长度不做 lint、不以行数为由拆函数
+# （Owner 2026-12-20 裁决），函数复杂度由既有 CRAP 检查承担。
+
+from tests.unit.lint_rules_see1772 import (  # noqa: E402
+    _FILE_LENGTH_BASELINE,
+    FILE_LINE_LIMIT,
+    file_length_baseline_hygiene,
+    file_length_offenders,
+    file_length_offenders_all,
+    py_line_counts,
+)
+
+
+def test_l3_real_tree_gate_with_baseline():
+    """交付树正门：基线恰好覆盖当前真实超线集合，零违规、零陈旧条目。"""
+    pairs = py_line_counts()
+    assert FILE_LINE_LIMIT == 800
+    assert _FILE_LENGTH_BASELINE, "基线不得为空（存量超线文件必须登记）"
+    problems = file_length_offenders_all(pairs)
+    assert not problems, "L3 违规：\n" + "\n".join(problems)
+
+
+def test_l3_baseline_equals_current_over_limit_set():
+    """基线 == 当前真实超线集合：不得以基线掩盖新增超线文件。"""
+    over = {rel for rel, n in py_line_counts() if n >= FILE_LINE_LIMIT}
+    assert over == set(_FILE_LENGTH_BASELINE)
+
+
+def test_l3_negative_under_limit_file_clean():
+    assert file_length_offenders([("src/godot_qa_toolkit/x/newmod.py", 799)]) \
+        == []
+
+
+def test_l3_positive_new_over_limit_at_boundary_named():
+    hits = file_length_offenders([("src/godot_qa_toolkit/x/newmod.py", 800)])
+    assert len(hits) == 1, hits
+    assert "newmod.py" in hits[0] and "800" in hits[0] and "新增" in hits[0]
+
+
+def test_l3_positive_baseline_growth_named():
+    rel = "src/godot_qa_toolkit/cli.py"
+    base = _FILE_LENGTH_BASELINE[rel]
+    hits = file_length_offenders([(rel, base + 1)])
+    assert len(hits) == 1, hits
+    assert rel in hits[0] and "变长" in hits[0]
+
+
+def test_l3_negative_baseline_at_recorded_count_clean():
+    pairs = [(rel, n) for rel, n in _FILE_LENGTH_BASELINE.items()]
+    assert file_length_offenders(pairs) == []
+
+
+def test_l3_negative_baseline_shrink_but_still_over_limit_clean():
+    rel = "src/godot_qa_toolkit/cli.py"
+    assert file_length_offenders(
+        [(rel, _FILE_LENGTH_BASELINE[rel] - 1)]) == []
+
+
+def test_l3_hygiene_stale_entry_dropped_below_limit():
+    rel = "src/godot_qa_toolkit/cli.py"
+    problems = file_length_baseline_hygiene([(rel, FILE_LINE_LIMIT - 1)])
+    stale = [p for p in problems if rel in p]
+    assert len(stale) == 1, problems
+    assert "摘除" in stale[0] and "降回线内" in stale[0]
+
+
+def test_l3_hygiene_deleted_file_named():
+    pairs = [(rel, n) for rel, n in _FILE_LENGTH_BASELINE.items()
+             if rel != "src/godot_qa_toolkit/cli.py"]
+    problems = file_length_baseline_hygiene(pairs)
+    assert len(problems) == 1, problems
+    assert "cli.py" in problems[0] and "不存在" in problems[0]
+
+
+def test_l3_offenders_all_includes_both_violation_and_hygiene():
+    pairs = [("src/x/newmod.py", 800),
+             ("src/godot_qa_toolkit/cli.py", FILE_LINE_LIMIT - 1)]
+    problems = file_length_offenders_all(pairs)
+    assert sum("newmod.py" in p for p in problems) == 1
+    assert sum("cli.py" in p and "摘除" in p for p in problems) == 1

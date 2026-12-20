@@ -208,3 +208,101 @@ def offenders(files, exempt=_L2_EXEMPT) -> list:
     """L2 全量违规文案：重定义违规 + 豁免卫生自检。"""
     return scan_primitive_offenders(files, exempt) \
         + exemption_hygiene(files, exempt)
+
+
+# ─────────────────────── L3 文件长度门（§SPEC-005） ──────────────────────
+#
+# Owner 2026-12-20 裁决：文件长度加 lint，函数长度不做 lint、不因行数
+# 硬拆函数；函数复杂度由既有 CRAP 检查承担。本门只管单文件行数。
+
+FILE_LINE_LIMIT = 800
+
+# 存量超线基线（基线建立于交付头 871ae05a，值为当时的逐文件行数，
+# splitlines 口径）：只登记基线建立时真实 ≥800 行的文件，不得用来掩盖
+# 新增超线文件。文件降回 <800 行或被删除 → 条目陈旧须摘除；基线内
+# 文件行数超过登记值 → 变长即红；回落（仍 ≥800）不红（棘轮 max_seen
+# 口径：登记值即历史最高，允许回落后再回升到登记值以内）。
+_FILE_LENGTH_BASELINE = {
+    "src/godot_qa_toolkit/cli.py": 3321,
+    "src/godot_qa_toolkit/measurement/increment.py": 2672,
+    "tests/unit/test_canonical_report_see1546.py": 1729,
+    "src/godot_qa_toolkit/measurement/arms.py": 1606,
+    "tests/unit/test_final_review_r25.py": 1517,
+    "src/godot_qa_toolkit/mutation/truth_select.py": 1488,
+    "src/godot_qa_toolkit/mutation/runner.py": 1354,
+    "tests/unit/test_c3_integration_see1631.py": 1281,
+    "src/godot_qa_toolkit/measurement/attribution.py": 1240,
+    "src/godot_qa_toolkit/mutation/reporting.py": 1071,
+    "src/godot_qa_toolkit/gutexec/engine.py": 1063,
+    "src/godot_qa_toolkit/measurement/orchestrator.py": 1036,
+    "src/godot_qa_toolkit/mutation/planning.py": 995,
+    "tests/unit/test_gherkin_v2_see1468.py": 985,
+    "tests/unit/test_see1666_cli_envelope.py": 952,
+    "tests/unit/test_mutation_eta_see1754.py": 931,
+    "src/godot_qa_toolkit/mutation/identity.py": 903,
+    "tests/unit/test_isolation_runner_gate.py": 903,
+    "tests/unit/test_gut_run_exec_see1706.py": 885,
+    "src/godot_qa_toolkit/gherkin/mutate_runner.py": 868,
+    "tests/unit/test_see1728_k.py": 865,
+    "tests/unit/test_see1668_harden_threading.py": 862,
+    "src/godot_qa_toolkit/mutation/equivalent.py": 848,
+    "tests/unit/test_risk_see1546.py": 845,
+    "src/godot_qa_toolkit/mutation/verdict_source.py": 834,
+    "tests/unit/test_see1564_hardener_strengthen.py": 811,
+}
+
+
+def py_line_counts():
+    """[(rel, 行数)]：src/ 与 tests/ 全树 Python 文件（splitlines 计数，
+    带 `src/`/`tests/` 仓相对前缀，与 L1/L2 的 rel 形态一致）。"""
+    root = Path(__file__).resolve().parents[2]
+    out = []
+    for top in ("src", "tests"):
+        base = root / top
+        for p in sorted(base.rglob("*.py")):
+            rel = f"{top}/" + p.relative_to(base).as_posix()
+            out.append((rel, len(p.read_text(encoding="utf-8").splitlines())))
+    return out
+
+
+def file_length_offenders(pairs, baseline=_FILE_LENGTH_BASELINE) -> list:
+    """L3 违规文案（行数对 [(rel, n)]）：不在基线的 ≥800 行文件 = 新增
+    超线；基线内文件行数超过登记值 = 基线内变长。"""
+    out = []
+    for rel, n in pairs:
+        if rel in baseline:
+            if n > baseline[rel]:
+                out.append(
+                    f"{rel}: 行数 {n} 超过基线登记值 {baseline[rel]}"
+                    " —— 基线内文件继续变长即红（SEE-1772-L3/§SPEC-005）")
+        elif n >= FILE_LINE_LIMIT:
+            out.append(
+                f"{rel}: 单文件 {n} 行 ≥ {FILE_LINE_LIMIT} 且不在存量基线"
+                " —— 新增超线即红（SEE-1772-L3/§SPEC-005）；拆文件收敛，"
+                "或经 Leader/Owner 裁决后再登记基线")
+    return out
+
+
+def file_length_baseline_hygiene(pairs,
+                                 baseline=_FILE_LENGTH_BASELINE) -> list:
+    """L3 基线卫生自检：条目对应文件已删除或已降回 <800 行 = 条目陈旧，
+    须摘除登记（只摘不增——基线不得新增条目掩盖新增超线文件）。"""
+    counts = dict(pairs)
+    out = []
+    for rel in baseline:
+        n = counts.get(rel)
+        if n is None:
+            out.append(f"L3 基线条目 {rel} 对应文件已不存在"
+                       "（条目陈旧：摘除基线登记）")
+        elif n < FILE_LINE_LIMIT:
+            out.append(f"L3 基线条目 {rel} 现为 {n} 行"
+                       f"（< {FILE_LINE_LIMIT}）—— 条目陈旧：文件已降回"
+                       "线内，摘除基线登记")
+    return out
+
+
+def file_length_offenders_all(pairs,
+                              baseline=_FILE_LENGTH_BASELINE) -> list:
+    """L3 全量违规文案：超线违规 + 基线卫生自检。"""
+    return file_length_offenders(pairs, baseline) \
+        + file_length_baseline_hygiene(pairs, baseline)

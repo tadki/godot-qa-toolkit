@@ -87,7 +87,7 @@ flowchart TB
 
 没有被测试守卫的两条靠例行维护里的手工自检维持：改完 import 之后重跑一次 AST import 扫描，对照第 2.1 节的矩阵。
 
-另有两条 lint 守卫的约定门（非依赖红线）：`__all__` 不含下划线私有名（src/ 全树扫描）与 mutation 包内静态扫描原语只在 `mutation/gdscan.py` 定义（扫描域限 mutation 包，`plancheck` 三条具名豁免；跨域同义面——scanwalk、coverage/instrument、measurement/classify、gutexec 槽克隆排除集——不在本门，跨域收敛归 SEE-1771）。守卫：`tests/unit/lint_rules_see1772.py`（L1/L2），由 `tests/unit/test_atomization_lint_see1772.py` 执行；豁免条目增删须与代码同一提交并保持恰好命中一次。
+另有三条 lint 守卫的约定门（非依赖红线）：`__all__` 不含下划线私有名（src/ 全树扫描）；mutation 包内静态扫描原语只在 `mutation/gdscan.py` 定义（扫描域限 mutation 包，`plancheck` 三条具名豁免；跨域同义面——scanwalk、coverage/instrument、measurement/classify、gutexec 槽克隆排除集——不在本门，跨域收敛归 SEE-1771）；src/ 与 tests/ 全树 Python 单文件 <800 行（§SPEC-005，存量超线以 (file, 行数) 基线登记于 `lint_rules_see1772.py`，新增超线、基线内变长、文件降回线内或删除后条目未摘各即红；基线只摘不增）。守卫：`tests/unit/lint_rules_see1772.py`（L1/L2/L3），由 `tests/unit/test_atomization_lint_see1772.py` 执行；豁免与基线条目增删须与代码同一提交。函数长度不做 lint、不以行数为由硬拆函数——函数复杂度由既有 CRAP 检查承担（Owner 2026-12-20 裁决）。
 
 业务域之间没有「不得互调」的红线：当前代码里业务域互相依赖（见矩阵），这是事实而不是违规。
 

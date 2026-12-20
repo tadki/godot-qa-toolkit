@@ -258,7 +258,6 @@ _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/mutation/equivalent.py": 850,
     "tests/unit/test_risk_see1546.py": 853,
     "src/godot_qa_toolkit/mutation/verdict_source.py": 834,
-    "src/godot_qa_toolkit/mutation/map_contract.py": 827,  # SEE-1772 I4/I5 收口新增
     "tests/unit/test_see1564_hardener_strengthen.py": 816,
 }
 

@@ -15,6 +15,7 @@ import importlib
 
 import pytest
 from pathlib import Path
+import ast
 
 # 符号 → 定义模块（拆分蓝图；patch 点迁移以此表为准）
 CLI_SPLIT_MAP = {

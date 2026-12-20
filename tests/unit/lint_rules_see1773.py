@@ -214,7 +214,7 @@ def gut_ledger_offenders(files) -> "list[str]":
             problems.append(
                 f"{rel}:L{candidates[(rel, name)]}: 第四个 GUT 诊断累积面 "
                 f"{name}（E3）—— 累积面唯一持有者是 "
-                "gutexec/diagnostics_ledger._LEDGER；走 record/snapshot/"
+                "gutexec/diagnostics_ledger._LEDGERS；走 record/snapshot/"
                 "take/clear 显式接口，不得新建并列累积面")
     bound = {rel: _module_bound_names(tree) for rel, tree in files}
     for (rel, name) in sorted(_GUT_LEDGER_REGISTRY):
@@ -255,7 +255,9 @@ def offenders(files) -> "list[str]":
 #
 # 登记表每条注明所有权与读写者（A4 逐条登记事实，lint 只消费
 # (文件, 名字) 键集合；与 docs/architecture/module-map.md 的活绑定登记
-# 互为镜像，文档化落点由 Archi 阶段写入）。
+# 互为镜像，文档化落点由 Archi 阶段写入）。真身 _LEDGERS 见
+# gutexec/diagnostics_ledger.py（按域分桶，返修 R2 起各桶经显式 scope
+# 接口读写）。
 
 _MUTATING_METHODS = {
     "append", "extend", "insert", "clear", "pop", "remove", "update",
@@ -340,8 +342,9 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_ACTIVE_SWITCHES":
             "SEE-1773 A3：CLI 旗标会话槽（唯一真身）；写 "
             "cli_mutation.cmd_mutation（set/finally reset）经 "
-            "set_active_switches；读 session_* 三个取值 helper；"
-            "tests test_see1773_run_switches.py",
+            "set_active_switches、merging._chunk_worker 经 "
+            "use_active_switches 从分片 payload 装载（任务结束恢复）；"
+            "读 session_* 三个取值 helper；tests test_see1773_run_switches.py",
     },
     "src/godot_qa_toolkit/cli_mutation.py": {
         "_MUTATION_PREPARE_OUTCOMES": "prepare outcome sink；写 :220/316（作为 outcome_sink 传入）；清 :462；读 :495；tests 读 test_see1772_cli_split_pins.py",

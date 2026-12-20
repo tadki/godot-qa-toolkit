@@ -9,7 +9,7 @@ from pathlib import Path
 
 import argparse
 
-from ..source_io import anchor_targets_to_project_root
+from .source_io import anchor_targets_to_project_root
 import sys
 
 import json

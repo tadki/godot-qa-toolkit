@@ -61,15 +61,15 @@ flowchart TB
 |---|---|---|---|
 | `cli.py` | `cli_gherkin`、`cli_measure`、`cli_measure_map`、`cli_measure_risk`、`cli_measure_run`、`cli_mutation`、`cli_mutation_serial`、`cli_support`、`cli_targets`、`doctor`、`grammar_override`、`gutrun` | `measurement` | `cli.py` 顶部 import 与 §SPEC-001 拆分再导出块 |
 | `cli_support.py` | `grammar_override` | `gutexec`、`measurement`、`mutation`、`projectroot` | 契约门与信封辅助的函数内导入 |
-| `cli_targets.py` | 无 | `measurement`、`mutation` | git 目标推导的函数内导入 |
-| `cli_gherkin.py` | 无 | `gherkin`、`gutexec` | `cmd_gherkin` 的函数内导入 |
-| `cli_mutation.py` | 无 | `gutexec`、`measurement`、`mutation`、`source_io` | 门控与 `cmd_mutation` 的函数内导入 |
-| `cli_mutation_serial.py` | 无 | `mutation`、`timing` | 串行编排的函数内导入 |
-| `cli_measure.py` | 无 | `arch`、`complexity`、`coverage`、`gutexec`、`measurement`、`projectroot`、`registry` | 各面板 handler 的函数内导入 |
-| `cli_measure_map.py` | 无 | `measurement`、`mutation` | `cmd_measure_map_update` 的函数内导入 |
-| `cli_measure_run.py` | 无 | `measurement`、`mutation` | measure run 判定与执行的函数内导入 |
-| `cli_measure_risk.py` | 无 | `measurement`、`mutation`、`risk` | `cmd_measure_risk` 的函数内导入 |
-| `gutrun.py` | `gutexec` | `cli`、`measurement` | `gutrun.py` |
+| `cli_targets.py` | `cli_support` | `measurement`、`mutation` | git 目标推导的函数内导入；共享契约面模块级晚绑定 |
+| `cli_gherkin.py` | `cli_support` | `gherkin`、`gutexec` | `cmd_gherkin` 的函数内导入；共享契约面模块级晚绑定 |
+| `cli_mutation.py` | `cli_mutation_serial`、`cli_support`、`cli_targets` | `gutexec`、`measurement`、`mutation`、`source_io` | 门控与 `cmd_mutation`；串行编排/目标推导/契约面模块级晚绑定 |
+| `cli_mutation_serial.py` | `cli_support` | `mutation`、`timing` | 串行编排的函数内导入；契约面模块级晚绑定 |
+| `cli_measure.py` | `cli_support` | `arch`、`complexity`、`coverage`、`gutexec`、`measurement`、`projectroot`、`registry` | 各面板 handler；契约面模块级晚绑定 |
+| `cli_measure_map.py` | `cli_support` | `measurement`、`mutation` | `cmd_measure_map_update`；契约面模块级晚绑定 |
+| `cli_measure_run.py` | `cli_support` | `measurement`、`mutation` | measure run 判定与执行；契约面模块级晚绑定 |
+| `cli_measure_risk.py` | `cli_support` | `measurement`、`mutation`、`risk` | `cmd_measure_risk`；契约面模块级晚绑定 |
+| `gutrun.py` | `gutexec` | `cli_support`、`gutexec`、`measurement` | `gutrun.py`；SEE-1772 拆分后懒导入经 `cli_support` 定义模块 |
 | `doctor.py` | 无 | 无 | — |
 | `gherkin/` | `digest`、`gutexec` | `fileops` | `suite.py`；`addon`、`run`、`suite`、`mutate_runner` |
 | `mutation/` | `digest`、`gd_ast_utils`、`grammar_override`、`gutexec`、`registry`、`source_io`、`timing` | `measurement`、`projectroot` | `truth_select`、`coverlink`、`runner`、`executor` 等；`executor_impl`、`ops`、`planning`、`runner_dryrun` 到 `grammar_override` |

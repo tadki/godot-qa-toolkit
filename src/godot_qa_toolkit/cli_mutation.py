@@ -310,8 +310,7 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
     if getattr(args, "dry_run", False):
         return None
     full_face = getattr(args, "select_mode", "line") == "full"
-    from .mutation.truth_select import MutationSelectionError, \
-        SelectionError
+    from .mutation.truth_select import MutationSelectionError
     from .mutation.map_contract import MapContractError
     from .mutation.verdict_source import BaselineSourceError
     _files_all = [str(f) for f in (getattr(args, "files", None) or [])]

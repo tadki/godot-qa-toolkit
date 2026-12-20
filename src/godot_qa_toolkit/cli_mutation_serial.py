@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import os
 
-from . import cli_support
 
 
 def _kill_bail_flag(args: argparse.Namespace) -> bool | None:
@@ -128,7 +127,6 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
 def _run_mutation_serial(args: argparse.Namespace, binary_kind: str,
                          command_started_monotonic: "float | None" = None
                          ) -> dict:
-    from .timing import TimingStore
 
     # SEE-1356 L1：SPEC-009 dry-run 跳过 timing store 读写。
     timing_store = None

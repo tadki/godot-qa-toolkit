@@ -40,8 +40,9 @@ CLI_SPLIT_MAP = {
         "_prepare_mapping_face", "_prepare_map_fresh", "_append_to_sink",
         "_map_source_prepare_early", "_mutation_entry_gates",
         "_mutation_failure_envelope", "_mutation_intolerant_disclosure",
-        "_project_last_outcome", "_project_mutation_parallelism",
-        "_selection_error_payload", "cmd_mutation",
+        "_MUTATION_PREPARE_OUTCOMES", "_project_last_outcome",
+        "_project_mutation_parallelism", "_selection_error_payload",
+        "cmd_mutation",
     ],
     "cli_mutation_serial": [
         "_kill_bail_flag", "_baseline_break_config",
@@ -133,8 +134,25 @@ def test_no_symbol_dropped_from_split_map():
                  if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
     top_names |= {t.id for n in tree.body if isinstance(n, ast.Assign)
                   for t in n.targets if isinstance(t, ast.Name)}
+    # AnnAssign（带注解赋值，如 `_MUTATION_PREPARE_OUTCOMES: list = []`）
+    # 同样是顶层符号——复核 HIGH 修正：只收集 Assign 会漏掉这类定义。
+    top_names |= {n.target.id for n in tree.body
+                  if isinstance(n, ast.AnnAssign)
+                  and isinstance(n.target, ast.Name)}
     unmapped = top_names - mapped - stay
     assert not unmapped, f"cli.py 顶层符号未入拆分蓝图: {sorted(unmapped)}"
+
+
+def test_legacy_cli_imports_still_work():
+    """复核 HIGH 回归钉：拆分前 `from godot_qa_toolkit.cli import X` 成功
+    的符号（含 AnnAssign 定义的模块级可变状态），拆分后经再导出面必须
+    继续可用，且与定义模块共享同一对象（可变状态身份不分裂）。"""
+    cli = importlib.import_module("godot_qa_toolkit.cli")
+    from godot_qa_toolkit.cli import _MUTATION_PREPARE_OUTCOMES  # noqa: F401
+
+    mutation = importlib.import_module("godot_qa_toolkit.cli_mutation")
+    assert cli._MUTATION_PREPARE_OUTCOMES \
+        is mutation._MUTATION_PREPARE_OUTCOMES
 
 
 def test_error_envelope_canonical_shape():

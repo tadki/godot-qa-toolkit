@@ -30,3 +30,33 @@ def test_map_contract_structure_criteria_v3_all_pass():
         f"structure criteria regressed:\n{proc.stdout}\n{proc.stderr}"
     lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
     assert lines[-1] == "D1-STRUCTURE PASS", lines[-3:]
+
+
+def test_structure_checker_runs_on_pre_split_tree(tmp_path):
+    """复核 MEDIUM 回归钉：checker 对拆分前树（无 cli_measure_map.py、
+    cmd_measure_map_update 在 cli.py）必须按文件头承诺输出 S1–S13 与
+    `D1-STRUCTURE PASS`，不得在历史 head 上 KeyError 崩溃。"""
+    import subprocess
+
+    pre_split = "0c50b687"
+    probe = subprocess.run(
+        ["git", "cat-file", "-e", f"{pre_split}^{{commit}}"],
+        capture_output=True)
+    if probe.returncode != 0:
+        import pytest
+        pytest.skip(f"浅克隆无历史 head {pre_split}，历史树回归本地/QA 环境执行")
+    src_export = tmp_path / "pre_split"
+    src_export.mkdir()
+    archive = subprocess.run(["git", "archive", pre_split],
+                             capture_output=True)
+    assert archive.returncode == 0, archive.stderr
+    subprocess.run(["tar", "-x", "-C", str(src_export)],
+                   input=archive.stdout, check=True)
+    proc = subprocess.run(
+        [sys.executable, str(CHECKER),
+         "--src", str(src_export / "src" / "godot_qa_toolkit")],
+        capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, (
+        f"structure criteria regressed on pre-split tree:\n"
+        f"{proc.stdout}\n{proc.stderr}")
+    assert "D1-STRUCTURE PASS" in proc.stdout

@@ -13,13 +13,9 @@ shims: unknown names exit 2 via argparse. SEE-1624 D-n3：旧 acceptance
 from __future__ import annotations
 
 import argparse
-import json
+import json  # noqa: F401 — 既有属性面：测试经 cli.json 取解析器（拆分前顶层 import）
 import os
-import re
-import subprocess
 import sys
-import time
-from pathlib import Path
 
 from .doctor import cmd_doctor
 from .grammar_override import GrammarDriftError
@@ -51,7 +47,8 @@ from .cli_gherkin import (  # noqa: F401 — 再导出
     _gherkin_compile, _gherkin_domain_precheck, cmd_gherkin,
 )
 from .cli_mutation import (  # noqa: F401 — 再导出
-    _append_to_sink, _map_source_prepare_early, _mapping_face_gate,
+    _MUTATION_PREPARE_OUTCOMES, _append_to_sink, _map_source_prepare_early,
+    _mapping_face_gate,
     _mutation_entry_gates, _mutation_failure_envelope,
     _mutation_intolerant_disclosure, _mutation_numeric_arg_error,
     _mutation_single_target_check, _p1_gate_continues, _p1_gate_notice,

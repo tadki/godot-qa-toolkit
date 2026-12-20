@@ -3,19 +3,17 @@
 从 cli.py 抽出的跨域共用面：统一 JSON 输出（_emit）、统一失败信封
 （_error_envelope）、godot 二进制/项目根/导入引导三道契约门、用量退出、
 intolerant 配置装载与 gd 目标枚举辅助。域模块经 ``cli_support.X`` 晚绑定
-调用（patch 缝在定义模块命名空间生效；gutrun 的懒导入经 cli 再导出面
-不受影响）。"""
+调用（patch 缝在定义模块命名空间生效；gutrun 的懒导入已迁至本模块
+definition 命名空间，patch 缝同点生效）。"""
 
 from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 
 from pathlib import Path
 
-from .grammar_override import GrammarDriftError
 
 
 def _godot_bin_ready(project_root: Path,

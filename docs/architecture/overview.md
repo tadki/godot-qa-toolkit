@@ -15,7 +15,8 @@
 ```mermaid
 flowchart TB
     subgraph L0["入口层"]
-        CLI["cli.py：一级入口注册与处理器"]
+        CLI["cli.py：一级入口注册与分发"]
+        CLIFAM["cli_* 域 handler（9 个，SEE-1772 §SPEC-001）"]
         GUTRUN["gutrun.py：gut run 处理器"]
         DOCTOR["doctor.py：doctor 处理器"]
     end
@@ -38,15 +39,16 @@ flowchart TB
         TIMING["timing.py"]
         FSPROBE["fsprobe.py（未接线）"]
     end
+    CLI --> CLIFAM
     CLI --> GUTRUN
     CLI --> DOCTOR
-    CLI --> GHERKIN
-    CLI --> MUTATION
-    CLI --> MEASUREMENT
-    CLI --> COVERAGE
-    CLI --> RISK
-    CLI --> STATIC
-    CLI -.-> GUTEXEC
+    CLIFAM -.-> GHERKIN
+    CLIFAM -.-> MUTATION
+    CLIFAM -.-> MEASUREMENT
+    CLIFAM -.-> COVERAGE
+    CLIFAM -.-> RISK
+    CLIFAM -.-> STATIC
+    CLIFAM -.-> GUTEXEC
     GUTRUN --> GUTEXEC
     GHERKIN --> GUTEXEC
     MUTATION --> GUTEXEC
@@ -59,8 +61,8 @@ flowchart TB
     GUTEXEC --> LEAF
     MUTATION --> LEAF
     MEASUREMENT --> LEAF
-    CLI -.-> PROOT
-    CLI -.-> TIMING
+    CLIFAM -.-> PROOT
+    CLIFAM -.-> TIMING
     MUTATION -.-> PROOT
     MUTATION --> TIMING
     COVERAGE --> TIMING
@@ -70,7 +72,7 @@ flowchart TB
     FSPROBE -.-> GUTEXEC
 ```
 
-读图：入口层（`cli.py` 经 `cli_*` 域 handler 家族分发，SEE-1772 §SPEC-001）只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（`cli.py` 对 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；定义与边见 [module-map.md](module-map.md) 第 2 节。
+读图：入口层（`cli.py` 经 `cli_*` 域 handler 家族分发，SEE-1772 §SPEC-001）只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（`cli_*` 家族对业务域与 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；定义与边见 [module-map.md](module-map.md) 第 2 节。
 
 ### 2.1 一级入口到源码包
 

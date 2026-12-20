@@ -170,8 +170,10 @@ def main() -> int:
     # §SPEC-036（定案 20）：`measure map-update` 只做契约 refresh 的薄适配。
     CLI = f"{P}/cli.py"
     # SEE-1772 §SPEC-001：handler 落在 cli_measure_map.py；入口旗标面
-    # 字符串判据仍扫 cli.py（build_parser 所在）。
-    MU = func(f"{P}/cli_measure_map.py", "cmd_measure_map_update")
+    # 字符串判据仍扫 cli.py（build_parser 所在）。历史树（拆分前，无该
+    # 文件）回退旧定义位置 cli.py——checker 对两种树都完整输出 S1–S13。
+    MU = func(f"{P}/cli_measure_map.py" if f"{P}/cli_measure_map.py" in TREES
+              else CLI, "cmd_measure_map_update")
     _CLI_STRINGS = {n.value for n in ast.walk(TREES[CLI])
                     if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     s13 = (MU is not None

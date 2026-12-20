@@ -15,7 +15,6 @@ import subprocess
 
 from pathlib import Path
 
-from . import cli_envelope
 
 
 _FILE_LINES_RE = re.compile(r"^(?P<file>.+\.gd)#(?P<spec>[0-9][0-9,\-]*)$")
@@ -206,3 +205,16 @@ def _mutation_target_hint(args: argparse.Namespace) -> "str | None":
         return None
     m = _FILE_LINES_RE.match(raw_files[0])
     return m.group("file") if m else raw_files[0]
+
+def test_cli_split_map_no_duplicate_keys():
+    from pathlib import Path as _P
+    import ast as _ast
+    src = _P(__file__).resolve().parents[2] / 'tests' / 'unit' /         'test_see1772_cli_split_pins.py'
+    tree = _ast.parse(src.read_text(encoding='utf-8'))
+    for node in _ast.walk(tree):
+        if not isinstance(node, _ast.Dict):
+            continue
+        keys = [k.value for k in node.keys
+                if isinstance(k, _ast.Constant) and isinstance(k.value, str)]
+        dups = [k for k in keys if keys.count(k) > 1 and k.startswith('cli')]
+        assert not dups, f'蓝图重复键: {sorted(set(dups))}'

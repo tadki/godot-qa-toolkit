@@ -8,7 +8,7 @@ from pathlib import Path
 
 import argparse
 
-from . import cli_support
+from . import cli_support, cli_envelope
 
 
 def cmd_measure_map_update(args: argparse.Namespace) -> int:
@@ -24,7 +24,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         resolve_map_shard_width(getattr(args, "shard_width", None))
         resolve_map_gherkin_shards(getattr(args, "gherkin_shards", None))
     except MapContractError as e:
-        return cli_support.emit_error('measure.map-update', str(e))
+        return cli_envelope.emit_error('measure.map-update', str(e))
     rc = cli_support._resolve_project_root_or_contract("measure.map-update", args)
     if rc is not None:
         return rc
@@ -65,7 +65,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         if GUT_DIAGNOSTICS_LEDGER:
             summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
             GUT_DIAGNOSTICS_LEDGER.clear()
-        return cli_support._emit({"tool": "measure.map-update", "ok": False,
+        return cli_envelope._emit({"tool": "measure.map-update", "ok": False,
                       "summary": summary,
                       "failures": [{"reason": str(e)}]})
     view = outcome.get("view")
@@ -78,7 +78,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     gh_state = (doc.get("arms_state") or {}).get("gherkin") or {}
     if gh_state.get("state") == "invalid" and \
             not outcome.get("already_fresh", False):
-        return cli_support._emit(_map_update_invalid_payload(mode, reason, view,
+        return cli_envelope._emit(_map_update_invalid_payload(mode, reason, view,
                                                  outcome, gh_state))
     summary = _map_update_success_summary(mode, reason, view, outcome, doc)
     # §SPEC-010（工作项 G-R1）：本次 run 真跑了腿时诊断落到命令输出；
@@ -88,7 +88,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         if GUT_DIAGNOSTICS_LEDGER:
             summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
             GUT_DIAGNOSTICS_LEDGER.clear()
-    return cli_support._emit({"tool": "measure.map-update", "ok": True,
+    return cli_envelope._emit({"tool": "measure.map-update", "ok": True,
                   "summary": summary,
                   "failures": []})
 

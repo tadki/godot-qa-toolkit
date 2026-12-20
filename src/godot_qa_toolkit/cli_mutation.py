@@ -15,7 +15,7 @@ import json
 
 from pathlib import Path
 
-from . import cli_support, cli_mutation_run, cli_mutation_targets
+from . import cli_support, cli_mutation_run, cli_mutation_targets, cli_envelope
 
 # SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
 # prepare 段填充、cli_mutation.cmd_mutation 尾投影进 success summary（env 设串行时
@@ -85,7 +85,7 @@ def _p1_prepare_gate(args: argparse.Namespace, plan: dict) -> "int | None":
     _notice = _p1_gate_notice(args, p1)
     # SEE-1623 M7：信封归一——plan 只在 summary（顶层 error/plan 键撤销），
     # failures 恒在场（§SPEC-1312 flat 契约：{tool, ok, summary, failures}）。
-    return cli_support._emit({"tool": "mutation", "ok": False,
+    return cli_envelope._emit({"tool": "mutation", "ok": False,
                   "summary": {"error": "prepare_required", "plan": plan,
                               "problems": p1,
                               "notice": _notice},
@@ -113,7 +113,7 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
         for p in errors:
             evidence_json = json.dumps(p["evidence"], ensure_ascii=False)
             failures.append({"reason": f"{p['code']}: {evidence_json}"})
-        return cli_support._emit({"tool": "mutation", "ok": False,
+        return cli_envelope._emit({"tool": "mutation", "ok": False,
                       "summary": {"error": "plan_blocked", "plan": plan},
                       "failures": failures})
     # §SPEC-PREREQ-MATRIX：P1 prepare-blockers（map 缺失/stale、import
@@ -158,7 +158,7 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
         plan["eta"] = compute_eta(executed=None, jobs_effective=None,
                                   project_root=str(args.project_root))
         print(_eta_stderr(plan["eta"]), file=sys.stderr)
-        return cli_support._emit({"tool": "mutation", "ok": True,
+        return cli_envelope._emit({"tool": "mutation", "ok": True,
                       "summary": summary,
                       "failures": []})
     return None
@@ -247,7 +247,7 @@ def _map_source_prepare_early(args: argparse.Namespace,
         if GUT_DIAGNOSTICS_LEDGER:
             summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
             GUT_DIAGNOSTICS_LEDGER.clear()
-        return cli_support._emit({"tool": "mutation", "ok": False,
+        return cli_envelope._emit({"tool": "mutation", "ok": False,
                       "summary": summary,
                       "failures": [{"reason": str(e)}]})
     return None
@@ -266,7 +266,7 @@ def _mutation_single_target_check(args: argparse.Namespace) -> "int | None":
         if not _anchored.is_file():
             _msg = (f"mutation target not found: {_t} (anchored: "
                     f"{_anchored})")
-            return cli_support._emit({"tool": "mutation", "ok": False,
+            return cli_envelope._emit({"tool": "mutation", "ok": False,
                           "summary": {"files": args.files,
                                       "error": _msg},
                           "failures": [{"reason": _msg}]})
@@ -336,9 +336,9 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
         return _selection_error_payload(args, e)
     except MapContractError as e:
         # §SPEC-032/C3-R3 项1：MapView 断言/refresh 失败 → 具名 JSON
-        return cli_support.emit_error('mutation', str(e))
+        return cli_envelope.emit_error('mutation', str(e))
     except BaselineSourceError as e:
-        return cli_support.emit_error('mutation', str(e))
+        return cli_envelope.emit_error('mutation', str(e))
     return None
 
 def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
@@ -349,7 +349,7 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
     # 真实运行同样即拒（§SPEC-002 非法参数 dry-run 即拒同源达成）。
     _num_err = _mutation_numeric_arg_error(args)
     if _num_err is not None:
-        return cli_support._usage_exit(_num_err)
+        return cli_envelope._usage_exit(_num_err)
     # SEE-1623 M3：--check-baseline 单点 env 提前到 plan 门之前——此前
     # 只在 serial 路径设置，dry-run plan-only 早退形态从未执行检查
     # （Harti BUG-6：承诺的基线检查零发生）。
@@ -365,7 +365,7 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
         it_err, it_cfg = cli_support._load_intolerant_config(args.intolerant_tests,
                                                  tool="mutation")
         if it_err is not None:
-            return cli_support._emit(it_err)
+            return cli_envelope._emit(it_err)
         # 复核第四批顺手项：declared 数全部声明行（tests + gherkin_
         # scenarios + coverage_limitations）——只声明场景/局限时不再显示 0
         args._intolerant_declared = sum(
@@ -504,7 +504,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     except (BaselineSourceError, MapContractError, BinaryConfigError) as e:
         # §SPEC-020/032/C3-R2 项1：map 判定基线不可用/MapView 构造期
         # 断言/refresh 失败不装半成品/二进制契约——具名 JSON 零 traceback
-        return cli_support.emit_error('mutation', str(e))
+        return cli_envelope.emit_error('mutation', str(e))
     except FileNotFoundError as e:
         result = _mutation_failure_envelope(args, e)
     except ValueError as e:
@@ -519,7 +519,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # prepare 的实际并行受分片宽与跨进程槽双重钳制）。
     _project_last_outcome(result, _MUTATION_PREPARE_OUTCOMES)
     _mutation_intolerant_disclosure(result, led, args)
-    return cli_support._emit(result)
+    return cli_envelope._emit(result)
 
 def _selection_error_payload(args: argparse.Namespace, e) -> int:
     """选面不可用 → 领域 JSON；呈现根因优先（启动/预导入守卫与 master 同源）。"""
@@ -552,6 +552,6 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
             if _d not in summary["gut_diagnostics"]:
                 summary["gut_diagnostics"].append(_d)
         _LAST_GUT_DIAGNOSTICS.clear()
-    return cli_support._emit({"tool": "mutation", "ok": False,
+    return cli_envelope._emit({"tool": "mutation", "ok": False,
                   "summary": summary,
                   "failures": [{"reason": reason}]})

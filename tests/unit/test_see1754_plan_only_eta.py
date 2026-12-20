@@ -10,11 +10,12 @@ import argparse
 
 import godot_qa_toolkit.cli as cli
 from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_envelope
 
 
 def _capture(monkeypatch):
     captured: dict = {}
-    monkeypatch.setattr(cli_support, "_emit",
+    monkeypatch.setattr(cli_envelope, "_emit",
                         lambda result: captured.update(result) or 1)
     return captured
 

@@ -15,7 +15,7 @@ import subprocess
 
 from pathlib import Path
 
-from . import cli_support
+from . import cli_support, cli_envelope
 
 
 _FILE_LINES_RE = re.compile(r"^(?P<file>.+\.gd)#(?P<spec>[0-9][0-9,\-]*)$")
@@ -147,11 +147,11 @@ def _normalize_mutation_targets(args: argparse.Namespace) -> int | None:
         if len(addressed) > 1 or plain:
             msg = ("<file>#<lines> addresses a single file and cannot be mixed "
                    "with other targets")
-            return cli_support.emit_error('mutation', msg)
+            return cli_envelope.emit_error('mutation', msg)
         file_path, spec = addressed[0]
         if getattr(args, "lines", None) and args.lines != spec:
             msg = ("conflicting line selection: <file>#<lines> and --lines differ")
-            return cli_support.emit_error('mutation', msg)
+            return cli_envelope.emit_error('mutation', msg)
         args.lines = spec
         args.files = [file_path]
         return None
@@ -166,8 +166,8 @@ def _normalize_mutation_targets(args: argparse.Namespace) -> int | None:
         # 保持 1，与 contract.md fail-loud 及 --lines 零位点先例一致）；
         # 非 dry-run 的既有错误信封不变。
         if getattr(args, "dry_run", False):
-            return cli_support._emit(_dry_run_no_targets_plan(args, e))
-        return cli_support.emit_error('mutation', str(e))
+            return cli_envelope._emit(_dry_run_no_targets_plan(args, e))
+        return cli_envelope.emit_error('mutation', str(e))
     return None
 
 def _dry_run_no_targets_plan(args: argparse.Namespace,

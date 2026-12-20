@@ -30,12 +30,11 @@ from .gutrun import cmd_gut_run, gutrun_jobs_type
 # 命名空间按名可见——main/build_parser 经本模块全局读取 cmd_*（patch
 # cli.cmd_* 仍生效），既有测试对 cli 符号的直接调用/导入面不变。patch
 # 点已迁至各定义模块（patch 定义模块命名空间）。
+from .cli_envelope import (  # noqa: F401 — 再导出（patch 缝在 cli_envelope）
+    _emit, _emit_godot_unavailable, _error_envelope, _usage_exit, emit_error,
+)
 from .cli_support import (  # noqa: F401 — 再导出（patch 缝在 cli_support）
-    _apply_godot_bin_or_contract, _bootstrap_import_or_contract,
-    emit_error,
-    _emit, _emit_godot_unavailable, _error_envelope,
-    _godot_bin_ready, _load_intolerant_config,
-    _resolve_project_root_or_contract, _usage_exit,
+    _apply_godot_bin_or_contract, _bootstrap_import_or_contract, _godot_bin_ready, _load_intolerant_config, _resolve_project_root_or_contract,
 )
 from .cli_mutation_targets import (  # noqa: F401 — 再导出
     MutationTargetsUnavailable, _FILE_LINES_RE, _dry_run_no_targets_plan,

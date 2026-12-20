@@ -8,13 +8,13 @@ definition 命名空间，patch 缝同点生效）。"""
 
 from __future__ import annotations
 
+from . import cli_envelope
+
 import argparse
 import json
 import sys
 
 from pathlib import Path
-
-
 
 def _godot_bin_ready(project_root: Path,
                      cmd: str | None = None) -> tuple[str, bool, str]:
@@ -35,37 +35,6 @@ def _godot_bin_ready(project_root: Path,
         cmd = godot_command()
     _, reason = godot_launch_issue(str(project_root), cmd)
     return cmd, not reason, reason
-
-def _emit_godot_unavailable(tool: str, cmd: str, reason: str = "") -> int:
-    detail = f": {reason}" if reason else ""
-    return _emit({"tool": tool, "ok": False,
-                  "summary": {"error": f"godot binary not found or not "
-                                       f"executable: {cmd}{detail} "
-                                       f"(set GQT_GODOT_BIN or --godot-bin)"},
-                  "failures": [{"reason": "godot binary unavailable"}]})
-
-def _emit(result: dict) -> int:
-    json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
-    sys.stdout.write("\n")
-    return 0 if result["ok"] else 1
-
-def emit_error(tool: str, msg: str) -> int:
-    """统一失败出口（SEE-1772 §SPEC-001 信封单源）：构造 _error_envelope
-    形态（summary.error 与 failures[].reason 同文）并经 _emit 输出——
-    返回值即退出码。键序与键集见 _error_envelope。"""
-    return _emit(_error_envelope(tool, msg))
-
-
-def _error_envelope(tool: str, msg: str) -> dict:
-    """统一失败信封（tool / ok=false / summary.error / failures[].reason）。
-    键序即 stdout 键序——各叶子命令的具名失败出口共用此同形构造；
-    summary.error 与 failures[].reason 文案不同的出口（如 registry-diff
-    形态拒绝）不在此形内，保持就地构造。"""
-    return {"tool": tool, "ok": False,
-            "summary": {"error": msg},
-            "failures": [{"reason": msg}]}
-
-# `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
 
 def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | None:
     """§SPEC-1525-002：--godot-bin 命令级覆盖注入（> GQT_GODOT_BIN > PATH），
@@ -97,7 +66,7 @@ def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | N
             resolve_env_godot_bin_relative(base_dir)
         detect_binary_kind(refresh=True)
     except BinaryConfigError as e:
-        return emit_error(tool, str(e))
+        return cli_envelope.emit_error(tool, str(e))
     return None
 
 def _resolve_project_root_or_contract(tool: str, args: argparse.Namespace,
@@ -112,7 +81,7 @@ def _resolve_project_root_or_contract(tool: str, args: argparse.Namespace,
         root = resolve_project_root(getattr(args, "project_root", None),
                                     target=target)
     except ProjectRootError as e:
-        return emit_error(tool, str(e))
+        return cli_envelope.emit_error(tool, str(e))
     args.project_root = str(root)
     return None
 
@@ -128,13 +97,8 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace,
         ensure_import_cache(root if root is not None else args.project_root,
                             godot_bin=getattr(args, "godot_bin", None))
     except ImportBootstrapError as e:
-        return emit_error(tool, str(e))
+        return cli_envelope.emit_error(tool, str(e))
     return None
-
-def _usage_exit(message: str) -> int:
-    """§5 用法/装载错误档：stderr 可读提示，stdout 无 JSON，exit 2。"""
-    print(f"gqt: usage error — {message}", file=sys.stderr)
-    return 2
 
 def _load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
     """`--intolerant-tests` 装载与形态校验。返回 (error_payload, config)：

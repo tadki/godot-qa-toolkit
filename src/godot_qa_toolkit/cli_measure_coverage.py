@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 
-from . import cli_support
+from . import cli_support, cli_envelope
 
 def cmd_measure_coverage(args: argparse.Namespace) -> int:
     from .coverage.runner import run_coverage
@@ -26,7 +26,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
     from pathlib import Path as _P
 
     if not getattr(args, "prune_sinks", None) and not args.file:
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "measure.coverage",
             "ok": False,
             "summary": {"error": "measure mode requires a target file "
@@ -38,7 +38,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
         result = _prune(args.project_root,
                         retention_days=getattr(args, "retain_days", 7))
         result.update({"tool": "measure.coverage", "ok": True})
-        return cli_support._emit(result)
+        return cli_envelope._emit(result)
     from .gutexec.engine import BinaryConfigError
     # 缺 godot 时不预导入（新鲜投影不需要）；映射缺失/失效时构建阶段会
     # fail-loud（BinaryConfigError 由下方领域 JSON 出口收口）。
@@ -57,7 +57,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             evidence_out=getattr(args, "evidence_out", None),
         )
     except BinaryConfigError as e:
-        return cli_support.emit_error('measure.coverage', str(e))
+        return cli_envelope.emit_error('measure.coverage', str(e))
     except FileNotFoundError as e:
         result = {
             "tool": "measure.coverage",
@@ -69,7 +69,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
         # SEE-1623 H6：非 .gd 目标 / 畸形 .gd 的解析异常转结构化信封——
         # stdout 恒有 JSON、零 traceback 泄漏（§5：判定侧输入畸形 =
         # 判定失败 exit 1，不是用法错误 exit 2）。
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "measure.coverage",
             "ok": False,
             "summary": {
@@ -86,7 +86,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             "failures": [{"reason":
                           f"target_not_parseable_gdscript: {str(e)[:200]}"}],
         })
-    return cli_support._emit(result)
+    return cli_envelope._emit(result)
 
 
 def _lark_unexpected_input() -> "tuple[type, ...]":

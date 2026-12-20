@@ -12,7 +12,7 @@ import sys
 
 import json
 
-from . import cli_support
+from . import cli_support, cli_envelope
 
 
 def _risk_targets_outside_map_universe(project_root: str,
@@ -63,7 +63,7 @@ def _load_performance_input(args: argparse.Namespace) -> tuple:
     stdout 恒有 JSON）。
 
     返回 (error_payload, performance_input)：error_payload 非 None 即调用方
-    `cli_support._emit` 后终止；未请求 performance 文件时两者皆 None。"""
+    `cli_envelope._emit` 后终止；未请求 performance 文件时两者皆 None。"""
     if not args.performance_file:
         return None, None
     try:
@@ -117,7 +117,7 @@ def _risk_core_tests_error(args: argparse.Namespace) -> str | None:
 def _risk_target_paths(args: argparse.Namespace) -> "tuple[list, dict | None]":
     """§SPEC-019/021：与 mutation/coverage 同口径——相对路径锚定项目根，
     不再按调用方 CWD 解析（同一写法在不同 CWD 下结果一致）。
-    返回 (paths, missing_error)：missing_error 非 None 即调用方 `cli_support._emit`
+    返回 (paths, missing_error)：missing_error 非 None 即调用方 `cli_envelope._emit`
     后终止。"""
     root = Path(args.project_root)
     paths = [(Path(p) if Path(p).is_absolute() else root / p)
@@ -163,7 +163,7 @@ def _risk_universe_precheck(args: argparse.Namespace,
     head = f"{outside} — {action}"
     msg = "measure risk target_not_in_map_universe: " + head
     print(msg, file=sys.stderr)
-    return cli_support._emit({
+    return cli_envelope._emit({
         "tool": "measure.risk", "ok": False,
         "summary": {
             "error": msg,
@@ -213,7 +213,7 @@ def _risk_report_persist(report: dict, report_path) -> "int | None":
             encoding="utf-8")
     except OSError as e:
         msg = f"report write failed: {report_path}: {e}"
-        return cli_support.emit_error('measure.risk', msg)
+        return cli_envelope.emit_error('measure.risk', msg)
     return None
 
 def _risk_gen_error_gate(args: argparse.Namespace,
@@ -237,7 +237,7 @@ def _risk_gen_error_gate(args: argparse.Namespace,
     msg = (f"attribution map auto-generation failed: {gen_error}; "
            f"coverage lanes are run_error — see {report_path}")
     print(msg, file=sys.stderr)
-    return cli_support._emit({"tool": "measure.risk", "ok": False,
+    return cli_envelope._emit({"tool": "measure.risk", "ok": False,
                   "summary": {"error": msg,
                               "report": str(report_path)},
                   "failures": [{"reason": msg}]})
@@ -254,24 +254,24 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
         return rc
     paths, missing_err = _risk_target_paths(args)
     if missing_err is not None:
-        return cli_support._emit(missing_err)
+        return cli_envelope._emit(missing_err)
     _perf_err, performance_input = _load_performance_input(args)
     if _perf_err is not None:
-        return cli_support._emit(_perf_err)
+        return cli_envelope._emit(_perf_err)
     from .risk.shadow import PerformanceInputError, validate_performance_input
     try:
         validate_performance_input(performance_input)
     except PerformanceInputError as e:
         # §SPEC-003（B-BUG-011）：退役键 / 非对象与同参数的非 JSON 失败
         # 同位具名拒绝（早于 map 预温与任何测量车道），fail-loud 保留。
-        return cli_support._emit(cli_support._error_envelope("measure.risk", str(e)))
+        return cli_envelope._emit(cli_envelope._error_envelope("measure.risk", str(e)))
     rc = _risk_universe_precheck(args, paths)
     if rc is not None:
         return rc
     core_err = _risk_core_tests_error(args)
     if core_err is not None:
         print(core_err, file=sys.stderr)
-        return cli_support.emit_error('measure.risk', core_err)
+        return cli_envelope.emit_error('measure.risk', core_err)
     rc = _risk_map_warmup(args, paths)
     if rc is not None:
         return rc
@@ -303,7 +303,7 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
                f"({negative_files} negative file(s) routed to gap lanes — "
                f"see report {report_path})")
         print(msg, file=sys.stderr)
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "measure.risk",
             "ok": False,
             "summary": {
@@ -321,7 +321,7 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
             },
             "failures": [{"reason": msg}],
         })
-    return cli_support._emit(
+    return cli_envelope._emit(
         {
             "tool": "measure.risk",
             "ok": True,
@@ -362,5 +362,5 @@ def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
         msg = (f"attribution map auto-generation failed: {e}; "
                "aborting before measurement lanes")
         print(msg, file=sys.stderr)
-        return cli_support.emit_error('measure.risk', msg)
+        return cli_envelope.emit_error('measure.risk', msg)
     return None

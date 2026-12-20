@@ -12,13 +12,13 @@ import json
 
 from pathlib import Path
 
-from . import cli_support
+from . import cli_support, cli_envelope
 
 def cmd_measure_arch(args: argparse.Namespace) -> int:
     # gdtoolkit 依赖延迟导入（同 complexity/mutation——§SPEC-114 最小 CI 面）。
     from .arch.gate import run_arch_gate
 
-    return cli_support._emit(run_arch_gate(args.paths))
+    return cli_envelope._emit(run_arch_gate(args.paths))
 
 def cmd_measure_complexity(args: argparse.Namespace) -> int:
     from .complexity.gate import GateConfig, run_gate
@@ -27,7 +27,7 @@ def cmd_measure_complexity(args: argparse.Namespace) -> int:
     # strict max means "everything above max fails", nothing merely warns.
     warn = min(args.warn, args.max)
     config = GateConfig(warn_complexity=warn, max_complexity=args.max)
-    return cli_support._emit(run_gate(args.paths, config))
+    return cli_envelope._emit(run_gate(args.paths, config))
 
 def cmd_measure_parity(args: argparse.Namespace) -> int:
     from .complexity.parity import parity_paths
@@ -41,7 +41,7 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
     paths = [Path(p) for p in args.paths]
     missing = [str(p) for p in paths if not p.exists()]
     if missing:
-        return cli_support.emit_error('measure.parity', f'paths not found: {missing}')
+        return cli_envelope.emit_error('measure.parity', f'paths not found: {missing}')
     report = parity_paths(paths, args.project_root)
     snapshot_files = report.pop("_snapshot_files", {})
     if args.registry_out:
@@ -65,7 +65,7 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
         except SnapshotWriteError as e:
             # §SPEC-002（A-BUG-03）：写盘失败具名信封——先落盘的产物不翻
             # 转出口，不假 ok=true；错误文本带目标路径与原因。
-            return cli_support._emit(cli_support._error_envelope("measure.parity", str(e)))
+            return cli_envelope._emit(cli_envelope._error_envelope("measure.parity", str(e)))
     report["summary"]["registry_out"] = args.registry_out
     try:
         Path(args.report).write_text(
@@ -74,11 +74,11 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
         )
     except OSError as e:
         # §SPEC-021 同款：可选 JSON 报告写失败非零披露，stdout 契约不变。
-        return cli_support._emit(cli_support._error_envelope(
+        return cli_envelope._emit(cli_envelope._error_envelope(
             "measure.parity",
             f"parity report write failed: {args.report}: {e}"))
     report["summary"]["report"] = args.report
-    return cli_support._emit(report)
+    return cli_envelope._emit(report)
 
 def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
     from .registry.snapshot import (SnapshotFormatError, SnapshotWriteError,
@@ -91,7 +91,7 @@ def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
     except SnapshotFormatError as e:
         # §SPEC-004（A-BUG-04/21）：形态不符具名拒绝——parity 报告、
         # `{}` 等不再进入 diff，也不再有裸 AttributeError。
-        return cli_support._emit(
+        return cli_envelope._emit(
             {
                 "tool": "measure.registry-diff",
                 "ok": False,
@@ -102,7 +102,7 @@ def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as e:
         # json.JSONDecodeError is a ValueError subclass: unparseable or
         # missing snapshots fail loud with the unified contract (ok=false)
-        return cli_support._emit(
+        return cli_envelope._emit(
             {
                 "tool": "measure.registry-diff",
                 "ok": False,
@@ -116,9 +116,9 @@ def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
             save_snapshot(diff, args.out)
         except SnapshotWriteError as e:
             # §SPEC-002（A-176）：差分落盘失败具名信封，带目标路径与原因。
-            return cli_support._emit(cli_support._error_envelope("measure.registry-diff", str(e)))
+            return cli_envelope._emit(cli_envelope._error_envelope("measure.registry-diff", str(e)))
         diff["summary"]["out"] = args.out
-    return cli_support._emit(diff)
+    return cli_envelope._emit(diff)
 
 def cmd_measure_scope(args: argparse.Namespace) -> int:
     """§SPEC-031（R4）只读命令：范围解析结果打印（逐目录计数 + 带理由
@@ -134,9 +134,9 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
         # §SPEC-031/C3-R21（LOW ①）：不存在的项目根具名失败——缺目录不是
         # 「未配置走默认」，不得 ok=true + defaults_used。
         # SEE-1769 §SPEC-012：三条失败路径与成功路径同一序列化口径
-        # （ensure_ascii=False、indent=2）——经统一 `cli_support._emit` 出口。
+        # （ensure_ascii=False、indent=2）——经统一 `cli_envelope._emit` 出口。
         if not root.is_dir():
-            return cli_support._emit({"tool": "measure.scope", "ok": False,
+            return cli_envelope._emit({"tool": "measure.scope", "ok": False,
                           "summary": {"project_root": str(root),
                                       "error": f"project root not found: "
                                                f"{root}"},
@@ -147,11 +147,11 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
         try:
             root = resolve_project_root(None)
         except ProjectRootError as e:
-            return cli_support.emit_error('measure.scope', str(e))
+            return cli_envelope.emit_error('measure.scope', str(e))
     try:
         u = discover_scope(root)
     except ScopeError as e:
-        return cli_support.emit_error('measure.scope', str(e))
+        return cli_envelope.emit_error('measure.scope', str(e))
     d = u["disclosure"]
     payload = {"tool": "measure.scope", "ok": True,
                "failures": [],
@@ -180,4 +180,4 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
                }}
     # SEE-1772 §SPEC-006：输出改经家族唯一写出口 _emit（字节不变：
     # ensure_ascii=False + indent=2 + 换行；ok=true → 退出码 0）。
-    return cli_support._emit(payload)
+    return cli_envelope._emit(payload)

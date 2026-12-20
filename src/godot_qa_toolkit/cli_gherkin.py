@@ -8,7 +8,7 @@ import argparse
 
 
 
-from . import cli_support
+from . import cli_support, cli_envelope
 
 
 def _gherkin_compile(args: argparse.Namespace) -> int:
@@ -26,7 +26,7 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
         # 不静默丢弃显式参数（与「needs <feature> or --keys」同形）。
         error = ("gherkin compile accepts either <feature> or --keys, "
                  "not both — pass exactly one selector")
-        return cli_support.emit_error('gherkin', error)
+        return cli_envelope.emit_error('gherkin', error)
     if not args.feature and keys:
         # §SPEC-035 keys 模式：目录即选择集。§SPEC-016 / C1-R2 纪律：
         # 自动创建的私有目录在任一失败路径回收（零残留）；显式 out-dir
@@ -43,18 +43,18 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
             else:
                 rec = compile_keys_auto_suite(args.project_root, key_list)
         except SuiteError as e:
-            return cli_support._emit({
+            return cli_envelope._emit({
                 "tool": "gherkin", "ok": False,
                 "summary": {"error": str(e), "suite_error": True},
                 "failures": [{"reason": f"suite_error: {e}"}],
             })
         except AddonError as e:
-            return cli_support._emit({
+            return cli_envelope._emit({
                 "tool": "gherkin", "ok": False,
                 "summary": {"error": str(e), "addon_error": True},
                 "failures": [{"reason": f"addon_error: {e}"}],
             })
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "gherkin", "ok": True,
             "summary": {
                 "mode": "private-suite",
@@ -65,14 +65,14 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
             "failures": [],
         })
     if not args.feature:
-        return cli_support.emit_error('gherkin', 'gherkin compile needs <feature> or --keys')
+        return cli_envelope.emit_error('gherkin', 'gherkin compile needs <feature> or --keys')
     clean_report: dict = {}
     suite, error = compile_feature(
         args.feature, args.project_root,
         write=args.write, clean=not args.no_clean, out_dir=out_dir,
         clean_report=clean_report)
     if error is not None:
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "gherkin", "ok": False,
             "summary": {"error": error["reason"]},
             "failures": [error],
@@ -110,7 +110,7 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
                     "kept_owned_suites", []),
             }
     summary["wrote"] = wrote
-    return cli_support._emit({
+    return cli_envelope._emit({
         "tool": "gherkin", "ok": True,
         "summary": summary,
         "failures": [],
@@ -133,7 +133,7 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
         try:
             ensure_suite_dir_in_project(root_p, args.suite_dir)
         except SuiteError as e:
-            return cli_support._emit({
+            return cli_envelope._emit({
                 "tool": "gherkin", "ok": False,
                 "summary": {"error": str(e), "suite_error": True},
                 "failures": [{"reason": f"suite_error: {e}"}],
@@ -168,7 +168,7 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
         elif getattr(args, "key", None):
             replay_check(root, args.key)
     except (GherkinRunError, SuiteError, AddonError) as e:
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "gherkin", "ok": False,
             "summary": {"error": str(e), "run_error": True},
             "failures": [{"reason": f"run_error: {e}"}],
@@ -212,7 +212,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     suite_dir_arg = getattr(args, "suite_dir", None)
     if args.gherkin_command == "run" and (probe_keys or suite_dir_arg):
         if probe_keys and suite_dir_arg:
-            return cli_support._emit({
+            return cli_envelope._emit({
                 "tool": "gherkin", "ok": False,
                 "summary": {"error": "--gherkin-probe-keys compiles its "
                                      "own private suite dir; --suite-dir "
@@ -224,7 +224,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                 keys = [k.strip() for k in probe_keys.split(",")
                         if k.strip()]
                 if not keys:
-                    return cli_support.emit_error('gherkin', 'no keys parsed')
+                    return cli_envelope.emit_error('gherkin', 'no keys parsed')
                 probe = run_gherkin_probe(args.project_root, keys,
                                           timeout_s=args.timeout)
                 # §SPEC-009/010（QA DEF-3 第四轮）：诊断键与默认 `--key`
@@ -232,7 +232,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                 from .gherkin.run import _with_gut_diagnostics
                 summary = {k: v for k, v in probe.items()
                            if k != "gut_diagnostics"}
-                return cli_support._emit(_with_gut_diagnostics(
+                return cli_envelope._emit(_with_gut_diagnostics(
                     {"tool": "gherkin", "ok": probe["suite_ok"],
                      "summary": summary, "failures": []},
                     probe.get("gut_diagnostics")))
@@ -241,26 +241,26 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
             from .gherkin.run import _with_gut_diagnostics
             summary = {k: v for k, v in record.items()
                        if k != "gut_diagnostics"}
-            return cli_support._emit(_with_gut_diagnostics(
+            return cli_envelope._emit(_with_gut_diagnostics(
                 {"tool": "gherkin", "ok": record["ok"],
                  "summary": summary, "failures": []},
                 record.get("gut_diagnostics")))
         except BinaryConfigError as e:
-            return cli_support.emit_error('gherkin', str(e))
+            return cli_envelope.emit_error('gherkin', str(e))
         except GherkinRunError as e:
-            return cli_support._emit({
+            return cli_envelope._emit({
                 "tool": "gherkin", "ok": False,
                 "summary": {"error": str(e), "run_error": True},
                 "failures": [{"reason": f"run_error: {e}"}],
             })
         except SuiteError as e:
-            return cli_support._emit({
+            return cli_envelope._emit({
                 "tool": "gherkin", "ok": False,
                 "summary": {"error": str(e), "suite_error": True},
                 "failures": [{"reason": f"suite_error: {e}"}],
             })
     if not args.key:
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "gherkin", "ok": False,
             "summary": {"error": "--key is required without "
                                  "--suite-dir/--gherkin-probe-keys"},
@@ -269,16 +269,16 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     try:
         if args.gherkin_command == "mutate":
             from .gherkin.mutate_runner import run_mutate
-            return cli_support._emit(run_mutate(
+            return cli_envelope._emit(run_mutate(
                 args.directory if args.directory else args.project_root,
                 args.key, timeout_s=args.timeout, use_worker=args.worker))
-        return cli_support._emit(run_suite(args.directory if args.directory
+        return cli_envelope._emit(run_suite(args.directory if args.directory
                                else args.project_root, args.key,
                                timeout_s=args.timeout))
     except BinaryConfigError as e:
-        return cli_support.emit_error('gherkin', str(e))
+        return cli_envelope.emit_error('gherkin', str(e))
     except GherkinRunError as e:
-        return cli_support._emit({
+        return cli_envelope._emit({
             "tool": "gherkin", "ok": False,
             "summary": {"error": str(e), "run_error": True},
             "failures": [{"reason": f"run_error: {e}"}],
@@ -297,7 +297,7 @@ def _gherkin_import_cache_gate(args: argparse.Namespace,
         require_import_cache(
             root if root is not None else args.project_root)
     except SlotProvisionError as e:  # CR-4：只收缓存判据失败，不吞意外
-        return cli_support.emit_error('gherkin', str(e))
+        return cli_envelope.emit_error('gherkin', str(e))
     return None
 
 

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from godot_qa_toolkit.cli import _p1_prepare_gate
 from godot_qa_toolkit import cli_support
+from godot_qa_toolkit import cli_envelope
 from godot_qa_toolkit import cli_mutation_run
 
 
@@ -53,7 +54,7 @@ class TestExplicitFaceGate:
         import godot_qa_toolkit.cli as cli
         target = tmp_path / "calc.gd"
         target.write_text("extends RefCounted\n")
-        monkeypatch.setattr(cli_support, "_emit", lambda result: result)
+        monkeypatch.setattr(cli_envelope, "_emit", lambda result: result)
         args = _Args(project_root=str(tmp_path), files=[str(target)])
         rc = _p1_prepare_gate(args, _plan_with_map_warning())
         assert rc is not None

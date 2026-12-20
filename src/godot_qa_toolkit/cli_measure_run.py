@@ -14,7 +14,7 @@ import json
 
 from pathlib import Path
 
-from . import cli_support
+from . import cli_support, cli_envelope
 
 
 def _measure_timeout_arg_error(args: argparse.Namespace) -> str | None:
@@ -188,7 +188,7 @@ def _measure_run_summary(report: dict, attribution_out,
 def _load_baseline_failures(bf_path) -> tuple:
     """§SPEC-064b：`--baseline-failures` 装载与形态校验（自 cmd_measure_run
     原样搬移）。返回 (error_payload, pairs)：error_payload 非 None 即调用方
-    `cli_support._emit` 后终止；未请求时两者皆 None。"""
+    `cli_envelope._emit` 后终止；未请求时两者皆 None。"""
     if not bf_path:
         return None, None
     try:
@@ -218,7 +218,7 @@ def _load_baseline_failures(bf_path) -> tuple:
 def _load_run_recipe(args: argparse.Namespace) -> "tuple[dict | None, dict | None]":
     """recipe 装载与校验（原 cmd_measure_run 头段搬移）。§SPEC-019：
     recipe 校验（输入契约）先于项目根解析，保持既有错误优先级。
-    返回 (recipe, error)：error 非 None 即调用方 `cli_support._emit` 后终止。"""
+    返回 (recipe, error)：error 非 None 即调用方 `cli_envelope._emit` 后终止。"""
     from .measurement.recipe import verify_recipe
 
     recipe_path = Path(args.recipe)
@@ -240,7 +240,7 @@ def _run_measurement_or_emit(args: argparse.Namespace, roots, targets,
                              intolerant_config
                              ) -> "tuple[dict | None, str | None, dict | None]":
     """run_measurement 调用 + MeasurementError 信封（原主体 try 块搬移）。
-    返回 (report, attribution_out, error)：error 非 None 即调用方 `cli_support._emit`
+    返回 (report, attribution_out, error)：error 非 None 即调用方 `cli_envelope._emit`
     后终止。"""
     from .measurement.orchestrator import MeasurementError, run_measurement
 
@@ -281,7 +281,7 @@ def _write_measurement_report(report: dict, out_path) -> "dict | None":
         out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2),
                             encoding="utf-8")
     except OSError as e:
-        return cli_support._error_envelope(
+        return cli_envelope._error_envelope(
             "measure.run",
             f"measurement report write failed: {out_path}: {e}")
     return None
@@ -295,7 +295,7 @@ def _disclose_dual_arm_unmeasurable(report: dict) -> None:
 
 def _measure_run_targets(args: argparse.Namespace) -> "tuple[list, list, dict | None]":
     """roots/targets 解析（原 cmd_measure_run 中段搬移）。返回
-    (roots, targets, error)：error 非 None 即调用方 `cli_support._emit` 后终止。"""
+    (roots, targets, error)：error 非 None 即调用方 `cli_envelope._emit` 后终止。"""
     roots = [Path(r) for r in args.roots]
     targets = _gd_targets_under_roots(roots)
     if not targets:
@@ -308,7 +308,7 @@ def _measure_run_targets(args: argparse.Namespace) -> "tuple[list, list, dict | 
 def _measure_run_inputs(args: argparse.Namespace) -> "tuple[list | None, object, object, dict | None]":
     """probe_keys 归一 + `--baseline-failures` / `--intolerant-tests`
     装载（原中段搬移）。返回 (probe_keys, baseline_failures,
-    intolerant_config, error)：error 非 None 即调用方 `cli_support._emit` 后终止。"""
+    intolerant_config, error)：error 非 None 即调用方 `cli_envelope._emit` 后终止。"""
     probe_keys = (args.gherkin_probe_keys or None)
     if probe_keys:
         probe_keys = [k.strip() for k in probe_keys.split(",") if k.strip()]
@@ -328,7 +328,7 @@ def _measure_run_launch_ready(args: argparse.Namespace) -> "int | None":
     godot_cmd, godot_ok, godot_reason = cli_support._godot_bin_ready(
         Path(args.project_root))
     if not godot_ok:
-        return cli_support._emit_godot_unavailable("measure.run", godot_cmd, godot_reason)
+        return cli_envelope._emit_godot_unavailable("measure.run", godot_cmd, godot_reason)
     return cli_support._bootstrap_import_or_contract("measure.run", args)
 
 def cmd_measure_run(args: argparse.Namespace) -> int:
@@ -342,17 +342,17 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     # SEE-1623 M4：负 timeout 此前被接受（两臂瞬间超时）——用法层即拒。
     _num_err = _measure_timeout_arg_error(args)
     if _num_err is not None:
-        return cli_support._usage_exit(_num_err)
+        return cli_envelope._usage_exit(_num_err)
     _causal_err = _measure_causal_arg_error(args)
     if _causal_err is not None:
-        return cli_support.emit_error('measure.run', _causal_err)
+        return cli_envelope.emit_error('measure.run', _causal_err)
     rc = cli_support._apply_godot_bin_or_contract("measure.run", args)
     if rc is not None:
         return rc
 
     recipe, recipe_err = _load_run_recipe(args)
     if recipe_err is not None:
-        return cli_support._emit(recipe_err)
+        return cli_envelope._emit(recipe_err)
     # §SPEC-019：recipe 校验（输入契约）先于项目根解析，保持既有错误优先级。
     rc = cli_support._resolve_project_root_or_contract(
         "measure.run", args, target=(args.roots[0] if args.roots else None))
@@ -360,11 +360,11 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         return rc
     roots, targets, targets_err = _measure_run_targets(args)
     if targets_err is not None:
-        return cli_support._emit(targets_err)
+        return cli_envelope._emit(targets_err)
     probe_keys, baseline_failures, intolerant_config, inputs_err = (
         _measure_run_inputs(args))
     if inputs_err is not None:
-        return cli_support._emit(inputs_err)
+        return cli_envelope._emit(inputs_err)
     rc = _measure_run_launch_ready(args)
     if rc is not None:
         return rc
@@ -372,11 +372,11 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         args, roots, targets, recipe, probe_keys, baseline_failures,
         intolerant_config)
     if meas_err is not None:
-        return cli_support._emit(meas_err)
+        return cli_envelope._emit(meas_err)
     out_path = _P(args.out)
     write_err = _write_measurement_report(report, out_path)
     if write_err is not None:
-        return cli_support._emit(write_err)
+        return cli_envelope._emit(write_err)
     attribution_usable = _attribution_usable(
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
@@ -389,7 +389,7 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     if ok and summary.get("exit_semantics") == \
             "artifacts_usable_union_uncertified_dual_arm":
         _disclose_dual_arm_unmeasurable(report)
-    return cli_support._emit({"tool": "measure.run", "ok": ok, "summary": summary,
+    return cli_envelope._emit({"tool": "measure.run", "ok": ok, "summary": summary,
                   "failures": ([] if ok else
                                [{"reason": "union invalid or arms invalid"}])})
 
@@ -416,13 +416,13 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
         if not scope or not sep or not entry or not reason:
             error = (f"--exclude expects scope:entry:reason (entry may contain "
                      f"':' as in res://…), got {raw!r}")
-            return cli_support.emit_error('measure.suite', error)
+            return cli_envelope.emit_error('measure.suite', error)
         exclusions.append({"scope": scope, "entry": entry, "reason": reason})
     recipe, error = build_recipe(
         args.project_root, exclusions=exclusions,
     )
     if error is not None:
-        return cli_support.emit_error('measure.suite', error)
+        return cli_envelope.emit_error('measure.suite', error)
     out_path = Path(args.out)
     try:
         out_path.write_text(
@@ -432,13 +432,13 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
     except OSError as e:
         # §SPEC-001（B-BUG-001）：--out 写失败具名信封（带目标路径与原因），
         # 不再裸 FileNotFoundError；不自动建目录。
-        return cli_support._emit(cli_support._error_envelope(
+        return cli_envelope._emit(cli_envelope._error_envelope(
             "measure.suite", f"recipe write failed: {out_path}: {e}"))
     unmatched = unmatched_exclusions(args.project_root, recipe)
     if unmatched:
         print(f"measure suite: unmatched gut_dir exclusion(s): "
               f"{unmatched}", file=sys.stderr)
-    return cli_support._emit({
+    return cli_envelope._emit({
         "tool": "measure.suite",
         "ok": True,
         "summary": {
@@ -502,20 +502,20 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
     # §SPEC-075/076：拉起任何 Godot 子进程前校验解析结果——不可用即领域错误
     godot_cmd, godot_ok, godot_reason = cli_support._godot_bin_ready(_P(args.project_root))
     if not godot_ok:
-        return cli_support._emit_godot_unavailable("measure.diagnose", godot_cmd,
+        return cli_envelope._emit_godot_unavailable("measure.diagnose", godot_cmd,
                                        godot_reason)
 
     recipe_path = _P(args.recipe)
     try:
         recipe = _json.loads(recipe_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        return cli_support.emit_error('measure.diagnose', f'recipe load failed: {e}')
+        return cli_envelope.emit_error('measure.diagnose', f'recipe load failed: {e}')
     ok, reason = verify_recipe(recipe)
     if not ok:
-        return cli_support.emit_error('measure.diagnose', f'recipe invalid: {reason}')
+        return cli_envelope.emit_error('measure.diagnose', f'recipe invalid: {reason}')
     targets = _gd_targets_under_roots([_P(r) for r in args.roots])
     if not targets:
-        return cli_support._emit({"tool": "measure.diagnose", "ok": False,
+        return cli_envelope._emit({"tool": "measure.diagnose", "ok": False,
                       "summary": {"error": "no .gd targets under roots"},
                       "failures": [{"reason": "no .gd targets"}]})
     keys = [k.strip() for k in args.features.split(",") if k.strip()]
@@ -524,18 +524,18 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
             args.project_root, targets, recipe, keys,
             timeout_s=args.timeout, progress_out=args.out)
     except MeasurementError as e:
-        return cli_support.emit_error('measure.diagnose', str(e))
+        return cli_envelope.emit_error('measure.diagnose', str(e))
     try:
         _P(args.out).write_text(
             _json.dumps(report, ensure_ascii=False, indent=1) + "\n",
             encoding="utf-8")
     except OSError as e:
         # §SPEC-007 同类收口：诊断报告写失败具名信封（带目标路径与原因）。
-        return cli_support._emit(cli_support._error_envelope(
+        return cli_envelope._emit(cli_envelope._error_envelope(
             "measure.diagnose",
             f"diagnostic report write failed: {args.out}: {e}"))
     ok, failures = _diagnose_gate(report)
-    return cli_support._emit({"tool": "measure.diagnose", "ok": ok,
+    return cli_envelope._emit({"tool": "measure.diagnose", "ok": ok,
                   "summary": _diagnose_summary(report), "failures": failures})
 
 def _gd_targets_under_roots(roots: list[Path]) -> list[str]:

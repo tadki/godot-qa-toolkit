@@ -17,12 +17,14 @@ import pytest
 
 # 符号 → 定义模块（拆分蓝图；patch 点迁移以此表为准）
 CLI_SPLIT_MAP = {
+    "cli_envelope": [
+        "_emit_godot_unavailable", "_emit", "emit_error", "_error_envelope",
+        "_usage_exit",
+    ],
     "cli_support": [
-        "_godot_bin_ready", "_emit", "_error_envelope",
-        "_emit_godot_unavailable", "_usage_exit",
-        "_apply_godot_bin_or_contract", "_resolve_project_root_or_contract",
-        "_bootstrap_import_or_contract", "_gherkin_import_cache_gate",
-        "_load_intolerant_config",
+        "_godot_bin_ready", "_apply_godot_bin_or_contract",
+        "_resolve_project_root_or_contract",
+        "_bootstrap_import_or_contract", "_load_intolerant_config",
     ],
     "cli_mutation_targets": [
         "_FILE_LINES_RE", "MutationTargetsUnavailable",
@@ -169,7 +171,7 @@ def test_legacy_cli_imports_still_work():
 
 def test_error_envelope_canonical_shape():
     """信封单源钉：_error_envelope 的键序与键集（stdout 键序契约）。"""
-    from godot_qa_toolkit.cli_support import _error_envelope
+    from godot_qa_toolkit.cli_envelope import _error_envelope
     assert _error_envelope("t", "m") == {
         "tool": "t", "ok": False,
         "summary": {"error": "m"},

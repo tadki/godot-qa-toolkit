@@ -283,11 +283,11 @@ def _aggregate_results(
         summary["func_entries"] += report["func_entries"]
         summary["lambda_entries"] += report["lambda_entries"]
         if report["parse"] == "error":
-            summary["parse_error"] = summary.get("parse_error", 0) + 1
+            summary["parse_error"] += 1
         if report["parse"] == "read_error":
-            summary["read_error"] = summary.get("read_error", 0) + 1
+            summary["read_error"] += 1
         if report["parse"] == CONVERT_ERROR:
-            summary["convert_error"] = summary.get("convert_error", 0) + 1
+            summary["convert_error"] += 1
         if report["parse"] != "ok":
             summary["unparseable"] += 1
         for lane, count in report["lanes"].items():
@@ -315,9 +315,9 @@ def _aggregate_results(
     closure_baseline = (
         summary["func_entries"]
         + summary["lambda_entries"]
-        + summary.get("parse_error", 0)
-        + summary.get("read_error", 0)
-        + summary.get("convert_error", 0)
+        + summary["parse_error"]
+        + summary["read_error"]
+        + summary["convert_error"]
     )
     summary["closure_ok"] = lanes_total == closure_baseline
     file_reports.sort(key=lambda r: r["file"])

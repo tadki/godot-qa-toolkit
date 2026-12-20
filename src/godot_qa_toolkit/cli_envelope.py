@@ -77,5 +77,5 @@ def write_json_report(path, payload: dict, indent: int = 2,
             doc += "\n"
         path.write_text(doc, encoding="utf-8")
     except OSError as e:
-        return f"{type(e).__name__}: {e}"
+        return str(e)
     return None

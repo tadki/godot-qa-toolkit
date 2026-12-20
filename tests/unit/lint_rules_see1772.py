@@ -430,9 +430,13 @@ def static_module_boundary_offenders(rel, path) -> list:
                     out.append(f"{rel}: 导入 {a.name}（L{node.lineno}）—— "
                                "不拉起 Godot 的模块禁入 gutexec/coverage/mutation"
                                "（SEE-1772-L5/§SPEC-006）")
-                elif mod and root not in {"arch", "complexity", "registry",
-                                          "measurement", "projectroot",
-                                          "scanwalk", "source_io"}:
+                elif mod and (
+                (root == "measurement"
+                 and mod != "measurement.classify")
+                or (root != "measurement"
+                    and root not in {"arch", "complexity", "registry",
+                                     "projectroot", "scanwalk",
+                                     "source_io"})):
                     out.append(f"{rel}: 导入 {a.name}（L{node.lineno}）超出"
                                "白名单 —— 允许域：arch/complexity/registry/"
                                "measurement.classify/projectroot（+scanwalk/"

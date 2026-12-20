@@ -273,7 +273,20 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
         # SEE-1726 MEDIUM-1：changed-first run-local 事件快照显式随分片穿线
         # （spawn/forkserver 子进程模块全局为空，不能靠继承）。
         chunk["changed_events"] = current_events()
+    # SEE-1773 A3 返修1：旗标开关随每个分片显式穿透到 worker——
+    # spawn/forkserver 子进程的 run_switches 会话槽为空且 env 已不写，
+    # 不能靠 fork 继承（worker 内建图/续新消费点 truth_select 读开关）。
+    _stamp_worker_switches(chunks)
     return chunks, settled, v2ctx
+
+
+def _stamp_worker_switches(chunks: list) -> None:
+    """把当前 run 的会话槽快照盖章进每个分片 payload（单点盖章，与
+    SEE-1606 P2/P3 的开关穿透同款）。"""
+    from ..run_switches import get_active_switches
+    switches = get_active_switches()
+    for chunk in chunks:
+        chunk["run_switches"] = switches
 
 
 def _gate_collect_total(files: list[str], budget: int) -> int:

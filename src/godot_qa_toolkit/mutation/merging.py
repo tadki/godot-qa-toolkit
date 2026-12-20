@@ -95,6 +95,10 @@ def _chunk_worker(payload: dict) -> dict:
     # 任务结束恢复调用前态——spawn/forkserver 子进程也能拿到父层 prepare
     # 事件，且不跨任务/运行泄漏（仅内存，不落盘）。
     from .face_events import use_prepare_events
+    # SEE-1773 A3 返修1：旗标开关会话槽从 payload 显式装载（spawn/
+    # forkserver 子进程不靠 fork 继承；父层盖章见 executor_impl/
+    # caliper_parallel），任务结束恢复调用前态——池复用不跨任务泄漏。
+    from ..run_switches import use_active_switches
     worker_ctx = {
         "binary_kind": binary_kind, "timeout_factor": timeout_factor,
         "identity": identity, "progress": payload.get("progress"),
@@ -105,7 +109,8 @@ def _chunk_worker(payload: dict) -> dict:
         "baseline_break_trigger": baseline_break_trigger,
         "kill_bail": kill_bail,
     }
-    with use_prepare_events(payload.get("changed_events")):
+    with (use_prepare_events(payload.get("changed_events")),
+          use_active_switches(payload.get("run_switches"))):
         if payload.get("serial"):
             out = _run_worker_mutation(
                 payload, serial=True, worker_ctx=worker_ctx)

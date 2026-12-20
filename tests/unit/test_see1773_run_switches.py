@@ -197,3 +197,93 @@ def test_cmd_mutation_injects_all_three_switches(tmp_path, monkeypatch,
                         "intolerant": str(draft)}, (
             "cmd_mutation 必须把三个旗标全部注入会话槽（任一注入摘除即红）")
     assert rc != 0
+
+
+# ─────────── worker 分片穿线钉（返修1） ───────────
+
+def test_use_active_switches_loads_and_restores():
+    """装载/恢复上下文：进入装载 payload 携带的槽、退出恢复调用前态
+    （池复用 worker 不跨任务泄漏——镜像 face_events.use_prepare_events
+    的既有模式）。"""
+    rs.set_active_switches(None)
+    with rs.use_active_switches(
+            rs.RunSwitches(check_baseline=True)):
+        assert rs.session_check_baseline() is True
+    assert rs.get_active_switches() is None
+    # 调用前已有槽 → 恢复原值
+    prior = rs.RunSwitches(fail_on_red_baseline=True)
+    rs.set_active_switches(prior)
+    with rs.use_active_switches(None):
+        assert rs.get_active_switches() is None
+    assert rs.get_active_switches() is prior
+
+
+def test_chunk_worker_loads_switches_from_payload(monkeypatch, tmp_path):
+    """worker 入口装载钉：payload["run_switches"] 在 worker 任务体内对
+    消费点可见（spawn/forkserver 子进程不靠 fork 继承），任务结束恢复——
+    摘 _chunk_worker 的槽装载或父层盖章即红。"""
+    from godot_qa_toolkit.mutation import merging
+    seen: dict = {}
+
+    def fake_run_mutation(payload, *, serial, worker_ctx,
+                          resume2_store=None):
+        from godot_qa_toolkit import run_switches as rs
+        seen["check"] = rs.session_check_baseline()
+        seen["fail_on_red"] = rs.session_fail_on_red_baseline()
+        seen["intolerant"] = rs.session_intolerant_tests()
+        return {"summary": {"jobs": 1}}
+
+    monkeypatch.setattr(merging, "_run_worker_mutation", fake_run_mutation)
+    payload = {
+        "serial": True, "file": "a.gd", "project_root": str(tmp_path),
+        "budget": 1, "timeout_s": 1, "tests_glob": None,
+        "binary_kind": None, "hang_run_id": "probe",
+        "changed_events": {},
+        "run_switches": rs.RunSwitches(
+            check_baseline=True, fail_on_red_baseline=True,
+            intolerant_tests="/p/decl.json"),
+    }
+    out = merging._chunk_worker(payload)
+    assert seen == {"check": True, "fail_on_red": True,
+                    "intolerant": "/p/decl.json"}
+    assert out["summary"]["jobs"] == 1
+    assert rs.get_active_switches() is None
+
+
+def test_stamp_worker_switches_covers_all_chunks(tmp_path):
+    """父层盖章钉：盖章函数把当前槽快照写进每个分片 payload——分片派发
+    时 worker 从 payload 装载（不依赖 fork 继承）。"""
+    from godot_qa_toolkit.mutation.executor_impl import (
+        _stamp_worker_switches)
+    rs.set_active_switches(rs.RunSwitches(check_baseline=True,
+                                          intolerant_tests="/p/x.json"))
+    try:
+        chunks = [{}, {}, {}]
+        _stamp_worker_switches(chunks)
+        assert all(c["run_switches"] == rs.RunSwitches(
+            check_baseline=True, intolerant_tests="/p/x.json")
+            for c in chunks)
+    finally:
+        rs.set_active_switches(None)
+
+
+def test_caliper_payloads_carry_switches(tmp_path):
+    """caliper 分片构造钉：payload 携带当前槽快照（caliper 路与 executor
+    路同为 worker 消费点可达面）。"""
+    from godot_qa_toolkit.mutation import caliper_parallel as cp
+    rs.set_active_switches(rs.RunSwitches(fail_on_red_baseline=True))
+    try:
+        payloads = cp._chunk_payloads(
+            path=tmp_path / "a.gd", project_root=str(tmp_path),
+            slices=[["m1"], ["m2"]], baseline={}, budget=1, timeout_s=1,
+            tests_glob=None, binary_kind=None, timeout_factor=1.0,
+            total_sites=2, identity={}, worker_channel=None,
+            select_mode="line", selection_meta={},
+            break_on_baseline_failure=False,
+            baseline_break_trigger="x", kill_bail=None, run_id="r",
+            hang_run_id="h", n_retry=2, changed_events={},
+            run_switches=rs.get_active_switches())
+        assert all(p["run_switches"] == rs.RunSwitches(
+            fail_on_red_baseline=True) for p in payloads)
+    finally:
+        rs.set_active_switches(None)

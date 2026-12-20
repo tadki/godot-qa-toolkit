@@ -10,9 +10,11 @@
 所有权与生命周期（SEE-1773 lint 规则2 的登记事实）：
 
 - 持有者：本模块 ``_ACTIVE_SWITCHES``（唯一真身）。
-- 写者：``cli_mutation_run._dispatch_mutation``（run 派发点 set，
-  ``finally`` reset——等价旧串行路径局部恢复 + ``main()`` 进程级恢复的
-  防跨命令泄漏语义）。
+- 写者：``cli_mutation.cmd_mutation``（入口门后 set，命令出口
+  ``finally`` reset——等价旧「入口门写 env + 串行路径局部恢复 +
+  ``main()`` 进程级恢复」的防跨命令泄漏语义）；``merging._chunk_worker``
+  经 :func:`use_active_switches` 从分片 payload 装载（spawn/forkserver
+  子进程不靠 fork 继承，任务结束恢复调用前态）。
 - 读者：``mutation.runner_dryrun._check_baseline_requested``、
   ``mutation.truth_select._intolerant_tests_config``、
   ``measurement.orchestrator.fail_on_red_baseline``。
@@ -26,8 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 __all__ = ["RunSwitches", "set_active_switches", "get_active_switches",
-           "session_check_baseline", "session_intolerant_tests",
-           "session_fail_on_red_baseline"]
+           "use_active_switches", "session_check_baseline",
+           "session_intolerant_tests", "session_fail_on_red_baseline"]
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,24 @@ def set_active_switches(switches: "RunSwitches | None") -> None:
 def get_active_switches() -> "RunSwitches | None":
     """当前 run 的显式开关；无活动 run 时 None。"""
     return _ACTIVE_SWITCHES
+
+
+def use_active_switches(switches: "RunSwitches | None"):
+    """任务作用域装载/恢复上下文（worker 分片入口专用）：进入装载
+    payload 携带的槽快照、退出恢复调用前态——池复用 worker 不跨任务
+    泄漏（镜像 ``face_events.use_prepare_events`` 的既有模式）。"""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _ctx():
+        saved = _ACTIVE_SWITCHES
+        set_active_switches(switches)
+        try:
+            yield _ACTIVE_SWITCHES
+        finally:
+            set_active_switches(saved)
+
+    return _ctx()
 
 
 def session_check_baseline() -> "bool | None":

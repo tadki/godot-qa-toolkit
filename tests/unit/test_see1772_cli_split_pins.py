@@ -24,7 +24,7 @@ CLI_SPLIT_MAP = {
         "_bootstrap_import_or_contract", "_gherkin_import_cache_gate",
         "_load_intolerant_config",
     ],
-    "cli_targets": [
+    "cli_mutation_targets": [
         "_FILE_LINES_RE", "MutationTargetsUnavailable",
         "_git_diff_changed_names", "_scope_universe_or_fail",
         "_git_diff_targets", "_normalize_mutation_targets",
@@ -44,7 +44,7 @@ CLI_SPLIT_MAP = {
         "_project_mutation_parallelism", "_selection_error_payload",
         "cmd_mutation",
     ],
-    "cli_mutation_serial": [
+    "cli_mutation_run": [
         "_kill_bail_flag", "_baseline_break_config",
         "_warn_mutation_timeout", "_parsed_select_lines",
         "_reuse_coverage_flag", "_dispatch_mutation",

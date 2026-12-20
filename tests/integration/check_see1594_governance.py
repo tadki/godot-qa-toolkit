@@ -65,7 +65,7 @@ ALLOWLIST = {
          "历史台账注释（差分默认开启语义描述）"),
     ],
     "flag_reuse_coverage": [
-        ("src/godot_qa_toolkit/cli_mutation_serial.py",
+        ("src/godot_qa_toolkit/cli_mutation_run.py",
          "A13 退役说明 docstring（_reuse_coverage_flag 契约描述）"),
         ("tests/unit/test_coverage_prefilter_reuse_see1420.py",
          "历史台账 docstring（§SPEC-1420-12 定案标题引用旧旗标名）"),

@@ -1,8 +1,8 @@
 """SEE-1772 §SPEC-001：mutation 门控与命令入口。
 
 从 cli.py 抽出：P1 准备门、plan 门、入口门控、mapping face、失败信封
-与披露、cmd_mutation。目标推导经 ``cli_targets.X``、串行编排经
-``cli_mutation_serial.X``、共享契约经 ``cli_support.X`` 晚绑定。"""
+与披露、cmd_mutation。目标推导经 ``cli_mutation_targets.X``、串行编排经
+``cli_mutation_run.X``、共享契约经 ``cli_support.X`` 晚绑定。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import json
 
 from pathlib import Path
 
-from . import cli_support, cli_mutation_serial, cli_targets
+from . import cli_support, cli_mutation_run, cli_mutation_targets
 
 # SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
 # prepare 段填充、cli_mutation.cmd_mutation 尾投影进 success summary（env 设串行时
@@ -459,10 +459,10 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # §SPEC-019：再把显式/自动发现的项目根落定；目标锚定与 git diff 发现
     # 都以它为准（target 供发现时向上找 project.godot）。
     rc = cli_support._resolve_project_root_or_contract(
-        "mutation", args, target=cli_targets._mutation_target_hint(args))
+        "mutation", args, target=cli_mutation_targets._mutation_target_hint(args))
     if rc is not None:
         return rc
-    rc = cli_targets._normalize_mutation_targets(args)
+    rc = cli_mutation_targets._normalize_mutation_targets(args)
     if rc is not None:
         return rc
     # SEE-1667 SCAN-18：单文件目标存在性校验前于 plan 门（dry-run 的
@@ -497,7 +497,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
         return rc
     binary_kind = detect_binary_kind()
     try:
-        result = cli_mutation_serial._dispatch_mutation(args, binary_kind,
+        result = cli_mutation_run._dispatch_mutation(args, binary_kind,
                                     command_started_monotonic=command_started)
     except (MutationSelectionError, SelectionError) as e:
         return _selection_error_payload(args, e)

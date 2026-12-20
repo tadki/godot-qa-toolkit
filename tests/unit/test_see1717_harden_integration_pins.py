@@ -23,7 +23,7 @@ from godot_qa_toolkit.mutation import runhelp
 from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 from godot_qa_toolkit.mutation.stagetiming import StageClock
-from godot_qa_toolkit import cli_mutation_serial
+from godot_qa_toolkit import cli_mutation_run
 
 SRC = """extends RefCounted
 
@@ -555,9 +555,9 @@ def test_cli_dispatch_calls_timeout_warn(monkeypatch):
     from godot_qa_toolkit import cli
 
     calls: list = []
-    monkeypatch.setattr(cli_mutation_serial, "_warn_mutation_timeout",
+    monkeypatch.setattr(cli_mutation_run, "_warn_mutation_timeout",
                         lambda args: calls.append(args))
-    monkeypatch.setattr(cli_mutation_serial, "_run_mutation_serial",
+    monkeypatch.setattr(cli_mutation_run, "_run_mutation_serial",
                         _raise_sentinel)
     args = types.SimpleNamespace(files=["a.gd"], jobs=1, mutation=None,
                                  lines=None, tests=None, select_mode="full")

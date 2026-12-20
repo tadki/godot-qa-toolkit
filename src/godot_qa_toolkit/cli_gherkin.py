@@ -201,7 +201,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     rc = cli_support._bootstrap_import_or_contract("gherkin", args, root=root_for_gate)
     if rc is not None:
         return rc
-    rc = cli_support._gherkin_import_cache_gate(args, root=root_for_gate)
+    rc = _gherkin_import_cache_gate(args, root=root_for_gate)
     if rc is not None:
         return rc
     # §SPEC-079 B：启动校验不在入口静态拦截（无 godot CI 形态的 mocked
@@ -283,3 +283,23 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
             "summary": {"error": str(e), "run_error": True},
             "failures": [{"reason": f"run_error: {e}"}],
         })
+
+
+def _gherkin_import_cache_gate(args: argparse.Namespace,
+                               root: str | None = None) -> int | None:
+    """A-BUG-06：导入缓存不全又没走成导入引导时（GQT_AUTO_IMPORT=0 显式
+    关断），失败原因指向导入缓存缺失本身——不再只有 validator 的
+    `V2: harness smoke_check red`（A-081 起点）。非 Godot 目录无此门。
+    `root` 缺省用 `args.project_root`（CR-2：directory 形态传实际根）。"""
+    from .mutation.shadow import SlotProvisionError, require_import_cache
+
+    try:
+        require_import_cache(
+            root if root is not None else args.project_root)
+    except SlotProvisionError as e:  # CR-4：只收缓存判据失败，不吞意外
+        return cli_support.emit_error('gherkin', str(e))
+    return None
+
+
+# `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
+

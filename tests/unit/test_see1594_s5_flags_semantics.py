@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from godot_qa_toolkit import cli_mutation
-from godot_qa_toolkit import cli_mutation_serial
+from godot_qa_toolkit import cli_mutation_run
 from godot_qa_toolkit import cli_support
 import pytest
 
@@ -116,7 +116,7 @@ class TestA20FullFaceNoPrebuild:
         # prepare 自动续新必须发生。
         monkeypatch.setattr(cli_mutation, "_prepare_map_fresh", boom)
         monkeypatch.setattr(
-            cli_mutation_serial, "_dispatch_mutation",
+            cli_mutation_run, "_dispatch_mutation",
             lambda args, kind, **kwargs: {"tool": "mutation", "ok": True,
                                           "summary": {}, "failures": []})
 

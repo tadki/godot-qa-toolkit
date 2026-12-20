@@ -1,4 +1,5 @@
-"""SEE-1772 §SPEC-001：mutation 串行编排（dispatch + serial 车道）。
+"""SEE-1772 §SPEC-006：mutation 执行（串行与并行的分派、串行编排、
+旗标归一）。
 
 从 cli.py 抽出：dispatch 判定、串行执行体与旗标归一；`mutation` 域与
 `timing` 的依赖按需在函数内延迟导入。"""

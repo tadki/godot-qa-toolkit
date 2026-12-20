@@ -131,25 +131,6 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace,
         return emit_error(tool, str(e))
     return None
 
-def _gherkin_import_cache_gate(args: argparse.Namespace,
-                               root: str | None = None) -> int | None:
-    """A-BUG-06：导入缓存不全又没走成导入引导时（GQT_AUTO_IMPORT=0 显式
-    关断），失败原因指向导入缓存缺失本身——不再只有 validator 的
-    `V2: harness smoke_check red`（A-081 起点）。非 Godot 目录无此门。
-    `root` 缺省用 `args.project_root`（CR-2：directory 形态传实际根）。"""
-    from .mutation.shadow import SlotProvisionError, require_import_cache
-
-    try:
-        require_import_cache(
-            root if root is not None else args.project_root)
-    except SlotProvisionError as e:  # CR-4：只收缓存判据失败，不吞意外
-        return emit_error('gherkin', str(e))
-    return None
-
-
-# `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
-
-
 def _usage_exit(message: str) -> int:
     """§5 用法/装载错误档：stderr 可读提示，stdout 无 JSON，exit 2。"""
     print(f"gqt: usage error — {message}", file=sys.stderr)

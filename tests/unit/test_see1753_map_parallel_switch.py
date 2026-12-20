@@ -18,7 +18,7 @@ import pytest
 from godot_qa_toolkit.mutation import map_contract
 from godot_qa_toolkit.mutation.map_contract import MapContractError
 from godot_qa_toolkit import cli_mutation
-from godot_qa_toolkit import cli_mutation_serial
+from godot_qa_toolkit import cli_mutation_run
 from godot_qa_toolkit import cli_support
 
 
@@ -449,7 +449,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
 
     monkeypatch.setattr(mc, "refresh", _fake_refresh)
     monkeypatch.setattr(
-        cli_mutation_serial, "_dispatch_mutation",
+        cli_mutation_run, "_dispatch_mutation",
         lambda *a, **k: {"tool": "mutation", "ok": True,
                          "summary": {}, "failures": []})
     args = cli.build_parser().parse_args(

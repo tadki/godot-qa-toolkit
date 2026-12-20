@@ -34,17 +34,17 @@ from .cli_support import (  # noqa: F401 — 再导出（patch 缝在 cli_suppor
     _apply_godot_bin_or_contract, _bootstrap_import_or_contract,
     emit_error,
     _emit, _emit_godot_unavailable, _error_envelope,
-    _gherkin_import_cache_gate,
     _godot_bin_ready, _load_intolerant_config,
     _resolve_project_root_or_contract, _usage_exit,
 )
-from .cli_targets import (  # noqa: F401 — 再导出
+from .cli_mutation_targets import (  # noqa: F401 — 再导出
     MutationTargetsUnavailable, _FILE_LINES_RE, _dry_run_no_targets_plan,
     _git_diff_changed_names, _git_diff_targets, _mutation_target_hint,
     _normalize_mutation_targets, _scope_universe_or_fail,
 )
 from .cli_gherkin import (  # noqa: F401 — 再导出
-    _gherkin_compile, _gherkin_domain_precheck, cmd_gherkin,
+    _gherkin_compile, _gherkin_domain_precheck,
+    _gherkin_import_cache_gate, cmd_gherkin,
 )
 from .cli_mutation import (  # noqa: F401 — 再导出
     _MUTATION_PREPARE_OUTCOMES, _append_to_sink, _map_source_prepare_early,
@@ -57,7 +57,7 @@ from .cli_mutation import (  # noqa: F401 — 再导出
     _project_last_outcome, _project_mutation_parallelism,
     _selection_error_payload, cmd_mutation,
 )
-from .cli_mutation_serial import (  # noqa: F401 — 再导出
+from .cli_mutation_run import (  # noqa: F401 — 再导出
     _baseline_break_config, _dispatch_mutation, _kill_bail_flag,
     _parsed_select_lines, _reuse_coverage_flag, _run_mutation_serial,
     _run_mutation_serial_body, _warn_mutation_timeout,

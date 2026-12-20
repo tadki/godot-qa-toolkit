@@ -224,11 +224,11 @@ def _map_source_prepare_early(args: argparse.Namespace,
         # §SPEC-032/C3-R3 项1：MapView 断言/refresh/续新失败 → 具名 JSON。
         # §SPEC-010（工作项 G-R10）：建图/续新失败时腿可能已跑——失败出口
         # 带诊断（回退重建抛错正是脚本坏掉最需要点名的形态）。
-        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        from .gutexec.diagnostics_ledger import take as _ledger_take
         summary = {"error": str(e)}
-        if GUT_DIAGNOSTICS_LEDGER:
-            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-            GUT_DIAGNOSTICS_LEDGER.clear()
+        taken = _ledger_take()
+        if taken:
+            summary["gut_diagnostics"] = taken
         return cli_envelope._emit({"tool": "mutation", "ok": False,
                       "summary": summary,
                       "failures": [{"reason": str(e)}]})
@@ -527,22 +527,15 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     # §SPEC-010（工作项 G-R12）：回退全量重建失败抛 MutationSelectionError
     # 走本出口——腿已跑时诊断在两个累积面之一（建图函数内抛错在
     # measurement 面；吸收点之后在 mutation 面），两处都带上。
-    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    # SEE-1773 A5：两面上收单一持有者后，take() 一次取走全量即原去重
+    # 并集语义（披露条目不增不减）。
+    from .gutexec.diagnostics_ledger import take as _ledger_take
     summary = {"error": reason,
                "selection_error": True,
                "selection_reason": getattr(e, "reason", None)}
-    if GUT_DIAGNOSTICS_LEDGER:
-        summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-        GUT_DIAGNOSTICS_LEDGER.clear()
-
-    from .mutation.runner_entry import get_last_gut_diagnostics
-    _ld = get_last_gut_diagnostics()
-    if _ld:
-        summary.setdefault("gut_diagnostics", [])
-        for _d in _ld:
-            if _d not in summary["gut_diagnostics"]:
-                summary["gut_diagnostics"].append(_d)
-        _ld.clear()
+    taken = _ledger_take()
+    if taken:
+        summary["gut_diagnostics"] = taken
     return cli_envelope._emit({"tool": "mutation", "ok": False,
                   "summary": summary,
                   "failures": [{"reason": reason}]})

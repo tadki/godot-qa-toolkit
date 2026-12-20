@@ -201,3 +201,49 @@ def test_e2_stale_registry_entry_is_red():
     finally:
         lr._MUTABLE_STATE_REGISTRY = saved
     assert len(hits) == 1 and "_GHOST" in hits[0], hits
+
+
+def test_e3_real_tree_single_holder():
+    """真实树正门：持有者与退役兼容别名在场、无第四个 GUT 诊断累积面。"""
+    from tests.unit.lint_rules_see1773 import gut_ledger_offenders
+    assert gut_ledger_offenders(src_files()) == []
+
+
+def test_e3_fourth_accumulation_surface_is_red():
+    """负例：新模块的第四个 GUT 诊断累积面即红，文案点名持有者。"""
+    from tests.unit.lint_rules_see1773 import gut_ledger_offenders
+    rel = "src/godot_qa_toolkit/mutation/newmod.py"
+    code = ("_FOURTH_GUT_DIAGNOSTICS: list = []\n\n\n"
+            "def probe(d):\n"
+            "    _FOURTH_GUT_DIAGNOSTICS.append(d)\n")
+    hits = gut_ledger_offenders(src_files() + [(rel, ast.parse(code))])
+    assert len(hits) == 1, hits
+    assert "_FOURTH_GUT_DIAGNOSTICS" in hits[0]
+    assert "diagnostics_ledger" in hits[0]
+
+
+def test_e3_attribution_ledger_not_in_scope():
+    """正例：非 GUT 诊断面的 LEDGER（truth_select 的 attribution 台账）
+    不在 E3 扫描域——归 E2 状态登记管，不判第四面。"""
+    from tests.unit.lint_rules_see1773 import gut_ledger_offenders
+    rel = "src/godot_qa_toolkit/mutation/newmod.py"
+    code = ("_LEDGER: list = []\n\n\n"
+            "def probe(d):\n"
+            "    _LEDGER.append(d)\n")
+    assert gut_ledger_offenders(src_files() + [(rel, ast.parse(code))]) == []
+
+
+def test_e3_stale_alias_entry_is_red():
+    """负例：登记别名在树上消失（摘 from-import）即红（陈旧条目）。"""
+    from tests.unit.lint_rules_see1773 import (
+        gut_ledger_offenders, _GUT_LEDGER_REGISTRY)
+    import tests.unit.lint_rules_see1773 as lr
+    ghost = set(_GUT_LEDGER_REGISTRY) | {
+        ("src/godot_qa_toolkit/mutation/ghost_mod.py", "_LAST_GUT_DIAGNOSTICS")}
+    saved = lr._GUT_LEDGER_REGISTRY
+    lr._GUT_LEDGER_REGISTRY = ghost
+    try:
+        hits = gut_ledger_offenders(src_files())
+    finally:
+        lr._GUT_LEDGER_REGISTRY = saved
+    assert len(hits) == 1 and "ghost_mod.py" in hits[0], hits

@@ -83,28 +83,24 @@ from . import caliperchunks, face_events, killbail
 def note_shell_diagnostics(result) -> None:
     """冷腿/冷直驱腿的诊断收集（截断前取，公用入口单源）。"""
     from ..gutexec import diagnostics as _diag
-    for d in _diag.gut_diagnostics(result.stdout or "", result.stderr or ""):
-        if d not in _LAST_GUT_DIAGNOSTICS:
-            _LAST_GUT_DIAGNOSTICS.append(d)
+    _ledger_record(_diag.gut_diagnostics(result.stdout or "",
+                                         result.stderr or ""))
 
 
 def note_leg_diagnostics(leg) -> None:
     """常驻腿（worker 会话合流日志）的诊断收集落点。"""
-    for d in getattr(leg, "gut_diagnostics", None) or []:
-        if d not in _LAST_GUT_DIAGNOSTICS:
-            _LAST_GUT_DIAGNOSTICS.append(d)
+    _ledger_record(getattr(leg, "gut_diagnostics", None) or [])
 
 
 def note_shadowio_leg_diagnostics() -> None:
     """§SPEC-010（工作项 G-R9）：变异内部触发的建图/续新（truth_select
-    经 run_measurement）的诊断吸收点——measurement 累积面在
-    run_measurement 出口留存（G-R8），此处并入当次 mutation 累积面并
-    清空（吸收语义，防重复计入）。"""
-    from ..measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
-    for d in GUT_DIAGNOSTICS_LEDGER:
-        if d not in _LAST_GUT_DIAGNOSTICS:
-            _LAST_GUT_DIAGNOSTICS.append(d)
-    GUT_DIAGNOSTICS_LEDGER.clear()
+    经 run_measurement）的诊断吸收点。SEE-1773 A5 单一持有者后，原「并入
+    对方面并清空」的吸收协议退化为恒等操作——measurement 写者已直达同一
+    累积面（record 去重单源，防重复计入），条目既不重复也不丢失。本函数
+    保留为吸收点的显式调用缝：调用点钉（truth_select 两处经 runner.*
+    属性解析）与函数级 patch 缝不变；原两面对的「清空对方」半边由各命令
+    落键点 take() 单源承担。"""
+    return None
 
 
 def _resource_cap_result(status: str, path, tail: str = ""):
@@ -438,4 +434,8 @@ class _BaselineSkipUnsupportedFace(Exception):
 _ENV_CHECK_BASELINE = "GQT_MUTATION_CHECK_BASELINE"
 
 
-_LAST_GUT_DIAGNOSTICS: "list[dict]" = []
+# SEE-1773 A5：GUT 诊断累积面上收 gutexec.diagnostics_ledger 单一持有者；
+# 本名保留为退役兼容别名（绑定同一 list 对象，承载既有测试直接操作面
+# 与 runner.py 再导出缝），域内写读一律走 record/snapshot/take/clear。
+from ..gutexec.diagnostics_ledger import LEDGER as _LAST_GUT_DIAGNOSTICS
+from ..gutexec.diagnostics_ledger import record as _ledger_record

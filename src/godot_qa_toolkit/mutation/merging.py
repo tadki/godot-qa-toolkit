@@ -53,10 +53,10 @@ def _with_diag_transfer(result: dict) -> dict:
     父进程——诊断随分片结果传输（父层合并去重后剥离该键，不进输出契约）。
     §SPEC-023：卡住登记走落盘表（`hang_registry`），跨进程同一张，不随
     分片结果传输。"""
-    from . import runner as _runner
-    if _runner._LAST_GUT_DIAGNOSTICS:
-        result["_gut_diag_transfer"] = list(_runner._LAST_GUT_DIAGNOSTICS)
-        _runner._LAST_GUT_DIAGNOSTICS.clear()
+    from ..gutexec.diagnostics_ledger import take as _ledger_take
+    taken = _ledger_take()
+    if taken:
+        result["_gut_diag_transfer"] = taken
     return result
 
 

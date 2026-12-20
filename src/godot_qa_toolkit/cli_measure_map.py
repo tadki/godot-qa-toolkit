@@ -42,8 +42,8 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
         MutationSelectionError, SelectionError,
     )
     from .mutation.verdict_source import BaselineSourceError
-    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
-    GUT_DIAGNOSTICS_LEDGER.clear()  # §SPEC-010（G-R1）：当次 run 从零累积
+    from .gutexec.diagnostics_ledger import clear as _ledger_clear
+    _ledger_clear()  # §SPEC-010（G-R1）：当次 run 从零累积
     root = str(Path(args.project_root).resolve())
     mode = "unknown"
     reason = None
@@ -60,11 +60,11 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
             MutationSelectionError) as e:
         # §SPEC-010（工作项 G-R10）：续新/回退重建抛异常时腿可能已经跑了
         # （恰恰是脚本坏掉最需要点名的形态）——失败出口带诊断。
-        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        from .gutexec.diagnostics_ledger import take as _ledger_take
         summary = {"mode": mode, "error": str(e)}
-        if GUT_DIAGNOSTICS_LEDGER:
-            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-            GUT_DIAGNOSTICS_LEDGER.clear()
+        taken = _ledger_take()
+        if taken:
+            summary["gut_diagnostics"] = taken
         return cli_envelope._emit({"tool": "measure.map-update", "ok": False,
                       "summary": summary,
                       "failures": [{"reason": str(e)}]})
@@ -84,10 +84,10 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # §SPEC-010（工作项 G-R1）：本次 run 真跑了腿时诊断落到命令输出；
     # already_fresh（本次什么都没做）保持既有契约逐字节相同（不落键）。
     if not outcome.get("already_fresh", False):
-        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
-        if GUT_DIAGNOSTICS_LEDGER:
-            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-            GUT_DIAGNOSTICS_LEDGER.clear()
+        from .gutexec.diagnostics_ledger import take as _ledger_take
+        taken = _ledger_take()
+        if taken:
+            summary["gut_diagnostics"] = taken
     return cli_envelope._emit({"tool": "measure.map-update", "ok": True,
                   "summary": summary,
                   "failures": []})
@@ -100,7 +100,7 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                      or "feature arm invalid")
     # §SPEC-010（工作项 G-R10）：invalid 臂出口（本次 run 真跑了腿——
     # 地图已更新）同样带诊断；already_fresh 不进本分支（上层条件排除）。
-    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    from .gutexec.diagnostics_ledger import take as _ledger_take
     summary = {"mode": mode,
                "map_path": getattr(view, "map_path", None),
                "already_fresh": outcome.get("already_fresh", False),
@@ -111,9 +111,9 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                "detail": ("feature arm invalid — map updated with the "
                           "arm marked invalid; GUT arm results kept "
                           "(decision 25 arms decoupled, O-6)")}
-    if GUT_DIAGNOSTICS_LEDGER:
-        summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-        GUT_DIAGNOSTICS_LEDGER.clear()
+    taken = _ledger_take()
+    if taken:
+        summary["gut_diagnostics"] = taken
     if reason:
         summary["reason"] = reason
     return {"tool": "measure.map-update", "ok": False,

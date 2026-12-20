@@ -160,13 +160,86 @@ def env_switch_registry_offenders(files) -> "list[str]":
     return problems
 
 
+# ─────────────────────────────── E3 ───────────────────────────────
+
+# GUT 诊断累积面登记：持有者真身 + 退役兼容别名（SEE-1773 A5）。
+# 键 = (文件, 名字)；除持有者外全部是绑定同一 list 对象的别名
+# （只增不改真身重绑），承载既有测试直接操作面。
+_GUT_LEDGER_REGISTRY: "set[tuple[str, str]]" = {
+    ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "_LEDGER"),
+    ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "LEDGER"),
+    ("src/godot_qa_toolkit/mutation/runner_support.py",
+     "_LAST_GUT_DIAGNOSTICS"),
+    ("src/godot_qa_toolkit/gherkin/mutate_runner.py",
+     "_LAST_GUT_DIAGNOSTICS"),
+    ("src/godot_qa_toolkit/measurement/shadowio.py",
+     "GUT_DIAGNOSTICS_LEDGER"),
+}
+
+_GUT_LEDGER_NAME_MARKERS = ("_GUT_DIAGNOSTICS", "GUT_DIAGNOSTICS_LEDGER")
+
+
+def _is_gut_ledger_name(rel: str, name: str) -> bool:
+    if rel == "src/godot_qa_toolkit/gutexec/diagnostics_ledger.py" \
+            and name in ("_LEDGER", "LEDGER"):
+        return True
+    return any(marker in name for marker in _GUT_LEDGER_NAME_MARKERS)
+
+
+def _module_bound_names(tree) -> "set[str]":
+    """模块命名空间绑定的名字（模块级赋值 + import 绑定，含别名）。"""
+    out = set(_module_scope_assigns(tree))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for a in node.names:
+                out.add(a.asname or a.name)
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                out.add(a.asname or a.name.split(".")[0])
+    return out
+
+
+def gut_ledger_offenders(files) -> "list[str]":
+    """E3：GUT 诊断累积面唯一性（第四面即红）。
+
+    新累积面判定走 E2 写点通道候选（有写点的 ``GUT`` 诊断面名字）；登记
+    条目在场判定走模块命名空间绑定（持有者/别名多为 from-import 绑定，
+    无本模块写点）。"""
+    problems: "list[str]" = []
+    candidates = module_state_candidates(files)
+    for (rel, name) in sorted(candidates):
+        if not _is_gut_ledger_name(rel, name):
+            continue
+        if (rel, name) not in _GUT_LEDGER_REGISTRY:
+            problems.append(
+                f"{rel}:L{candidates[(rel, name)]}: 第四个 GUT 诊断累积面 "
+                f"{name}（E3）—— 累积面唯一持有者是 "
+                "gutexec/diagnostics_ledger._LEDGER；走 record/snapshot/"
+                "take/clear 显式接口，不得新建并列累积面")
+    bound = {rel: _module_bound_names(tree) for rel, tree in files}
+    for (rel, name) in sorted(_GUT_LEDGER_REGISTRY):
+        if rel not in bound or name not in bound[rel]:
+            problems.append(
+                f"{rel}: GUT 诊断累积面登记条目 {name} 在树上不存在"
+                "（E3 陈旧条目）—— 摘除登记或恢复符号")
+    return problems
+
+
 def offenders(files) -> "list[str]":
-    """E 家族聚合（E1–E2）。"""
+    """E 家族聚合（E1–E3）。"""
     return env_switch_registry_offenders(files) \
-        + mutable_state_offenders(files)
+        + mutable_state_offenders(files) \
+        + gut_ledger_offenders(files)
 
 
 # ─────────────────────────────── E2 ───────────────────────────────
+#
+# # E3 ``gut_ledger_offenders``——GUT 诊断累积面写者/吸收者唯一性（§SPEC-001
+# A5 的 lint 化）。三域并列 LEDGER 已上收 ``gutexec/diagnostics_ledger.py``
+# 单一持有者（record/snapshot/take/clear 显式接口）；写点通道候选中名字
+# 匹配 GUT 诊断面模式（``*_GUT_DIAGNOSTICS*`` / ``*_LEDGER*``）的
+# (src 模块级状态) 必须是持有者真身或登记的退役兼容别名——出现第四个
+# 累积面即红，登记别名/持有者消失即红。
 #
 # E2 ``mutable_state_offenders``——模块级可变状态白名单（§SPEC-001 A4 的
 # lint 化）。判据：``_LAST_*``/``_ACTIVE_*`` 等模块级可变状态必须登记进
@@ -205,12 +278,6 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_BASELINE_RED_MAP": "owner runner.py；写 runner.py:1019-1022 + 跨文件 executor_impl.py:233（|= 原地扩）；读 runner.py 多点 + reporting.py:504；tests patch 6 处",
         "_FACE_SCRIPT_BY_BASENAME": "owner runner.py；写 runner_dryrun.py:141-142（跨文件重绑）+ tests 原地键操作；读 reporting.py:515/893；tests patch test_see1738_wait_samples_real_forms.py",
         "_LAST_LEG_TAIL": "owner runner.py；写 runner.py:769-770；读 runner.py:913 + 活绑定 runner_support.py:183-204；tests 读 test_see1728_k.py",
-    },
-    "src/godot_qa_toolkit/mutation/runner_support.py": {
-        "_LAST_GUT_DIAGNOSTICS":
-            "GUT 诊断累积面 B（canonical 定义）；写 runner_support.py:87-95、"
-            "executor_impl.py:514-515；读 run_lifecycle.py:31、merging.py:57、"
-            "runner_entry.py:17 门面；tests 10 文件原地操作——A5 上收单一持有者前保留",
     },
     "src/godot_qa_toolkit/mutation/face_events.py": {
         "_PREPARE_EVENTS": "owner face_events.py；写 :95/115/140（global）；读 prepare 事件投影",
@@ -282,6 +349,13 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
     "src/godot_qa_toolkit/gutrun.py": {
         "_LIVE_SESSIONS": "活动会话登记；写 add :340、discard :104/356；读 test_gut_run_exec_see1706.py",
     },
+    "src/godot_qa_toolkit/gutexec/diagnostics_ledger.py": {
+        "_LEDGER":
+            "SEE-1773 A5：GUT 诊断累积面唯一真身；写本模块 record/take/"
+            "clear（三域写读者全部经显式接口）；退役兼容别名（"
+            "runner_support/mutate_runner._LAST_GUT_DIAGNOSTICS、"
+            "shadowio.GUT_DIAGNOSTICS_LEDGER）由 E3 登记管",
+    },
     "src/godot_qa_toolkit/gutexec/engine.py": {
         "_atexit_registered": "临时文件 atexit 钩子登记；写 :754（global，只升不降）；读 atexit 回调",
         "_BINARY_KIND_CACHE": "二进制 kind 缓存；写 :420/:442；重置钩子 reset_binary_kind_cache；tests patch 8 处/5 文件",
@@ -293,13 +367,9 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_channel_ns": "接缝命名空间（worker_channel 导入时注册）；写 :53 bind_channel_namespace；tests patch 2 处",
     },
     "src/godot_qa_toolkit/gherkin/mutate_runner.py": {
-        "_LAST_GUT_DIAGNOSTICS": "GUT 诊断累积面 A（gherkin mutate，与 runner_support 同名互不相干）；写 :133-134/:175-176；落键后清 :225；tests 3 文件原地操作——A5 上收前保留",
         "_WORKER_DIAG_LINES": "worker stdout 行缓冲（LEDGER A 原料管线，str 非诊断条目）；写泵线程；tests 4 文件",
         "_WORKER_STDERR_LINES": "worker stderr 行缓冲（同上）；写泵线程",
         "_WORKER_DIAG_THREAD": "泵线程引用；写 :387",
-    },
-    "src/godot_qa_toolkit/measurement/shadowio.py": {
-        "GUT_DIAGNOSTICS_LEDGER": "GUT 诊断累积面 C（measurement，公开名）；写 :108-110；读 orchestrator 出口/cli 出口/runner_support 吸收；tests 5 文件——A5 上收前保留",
     },
     "src/godot_qa_toolkit/measurement/recipe.py": {
         "_TOOLCHAIN_CACHE": "工具链探测缓存；写 :314；tests 读 test_c3r22_qa_r2_returns_see1645.py",

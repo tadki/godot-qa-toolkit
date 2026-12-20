@@ -182,9 +182,11 @@ class TestGR12SelectionErrorCarriesDiagnostics:
                             lambda root, cmd=None: ("stub", True, ""))
         monkeypatch.setattr("godot_qa_toolkit.mutation.shadow"
                             ".require_import_cache", lambda root: None)
+        # SEE-1773 A5：两面同收单一持有者后，本测试的「两侧各塞一条」
+        # 在同一累积对象上累积（各自 clear 会互清）；take() 全量取走即原
+        # 去重并集语义。
         shadowio.GUT_DIAGNOSTICS_LEDGER.clear()
         shadowio.GUT_DIAGNOSTICS_LEDGER.append(dict(diag))
-        mut_runner._LAST_GUT_DIAGNOSTICS.clear()
         mut_runner._LAST_GUT_DIAGNOSTICS.append(
             {"source": "godot", "level": "error",
              "text": "ERROR: Parse Error on later leg",

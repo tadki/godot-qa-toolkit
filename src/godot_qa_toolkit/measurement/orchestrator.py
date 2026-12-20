@@ -780,8 +780,8 @@ def run_measurement(project_root: "str | Path",
     结束才恢复，并发两个测量进程交错注入/恢复会写坏源文件（QA D-NEW-1
     实碰）。全程持 `<root>/.qa-cache/probe-rw.lock`，后到者整段排队。"""
     from .backup import probe_rw_lock
-    from .shadowio import GUT_DIAGNOSTICS_LEDGER
-    GUT_DIAGNOSTICS_LEDGER.clear()  # §SPEC-010：当次 run 从零累积（跨 run 零泄漏）
+    from ..gutexec.diagnostics_ledger import clear as _ledger_clear
+    _ledger_clear()  # §SPEC-010：当次 run 从零累积（跨 run 零泄漏）
 
     with probe_rw_lock(project_root):
         return _run_measurement_locked(project_root, target_files, recipe,
@@ -892,9 +892,9 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
                          attr_section)
     # §SPEC-010（工作项 G）：当次 run 各腿的引擎诊断（公用入口单源，跨腿
     # 同文本去重）落报告顶层；判定不消费，无诊断零键增量。
-    from .shadowio import GUT_DIAGNOSTICS_LEDGER
-    if GUT_DIAGNOSTICS_LEDGER:
-        report["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
+    from ..gutexec.diagnostics_ledger import snapshot as _ledger_snapshot
+    if _diag_out := _ledger_snapshot():
+        report["gut_diagnostics"] = _diag_out
         # SEE-1728 G-R8：出口只复制不清空——map-update 的回退重建与变异
         # 内部建图（truth_select）经本函数，命令面在它们各自的入口清零
         # （run_measurement 入口 / map-update 入口 / mutation 吸收点），

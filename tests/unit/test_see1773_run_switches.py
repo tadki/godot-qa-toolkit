@@ -287,3 +287,17 @@ def test_caliper_payloads_carry_switches(tmp_path):
             fail_on_red_baseline=True) for p in payloads)
     finally:
         rs.set_active_switches(None)
+
+
+def test_run_switches_pickle_roundtrip():
+    """spawn/forkserver 启动方式经 pickle 序列化传 payload——RunSwitches
+    模块级 frozen dataclass 必须可 pickle 往返（返修1 的启动方式无关性
+    前提；payload 盖章/装载钉见 test_chunk_worker_loads_switches_from_payload
+    与 test_stamp_worker_switches_covers_all_chunks）。"""
+    import pickle
+
+    s = rs.RunSwitches(check_baseline=True, intolerant_tests="/p/x.json",
+                       fail_on_red_baseline=True)
+    restored = pickle.loads(pickle.dumps(s))
+    assert restored == s
+    assert rs.session_check_baseline() is None  # 序列化不触碰父进程槽

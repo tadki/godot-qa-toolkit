@@ -54,7 +54,7 @@ def _with_diag_transfer(result: dict) -> dict:
     §SPEC-023：卡住登记走落盘表（`hang_registry`），跨进程同一张，不随
     分片结果传输。"""
     from ..gutexec.diagnostics_ledger import take as _ledger_take
-    taken = _ledger_take()
+    taken = _ledger_take("mutation")
     if taken:
         result["_gut_diag_transfer"] = taken
     return result

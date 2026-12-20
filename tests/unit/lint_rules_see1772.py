@@ -259,6 +259,7 @@ FILE_LINE_LIMIT = 800
 # test_risk/test_see1564 六条计数上抬与 executor.py 新条目均为并入侧
 # 既有事实，非本批增长；orchestrator/truth_select/test_c3_integration
 # 三条在 SEE-1773 A3 交付随其授权结构化增量重述为交付头真实行数——
+# mutate_runner 一条在返修2 分桶交付随其授权增量重述为 871（同口径）；
 # 钉当前值，后续任何增长立即红；splitlines 口径）：只登记当前真实
 # ≥800 行的文件，不得用来掩盖新增超线文件。文件降回 <800 行或被删除
 # → 条目陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落
@@ -283,7 +284,7 @@ _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/mutation/identity.py": 903,
     "tests/unit/test_isolation_runner_gate.py": 903,
     "tests/unit/test_gut_run_exec_see1706.py": 885,
-    "src/godot_qa_toolkit/gherkin/mutate_runner.py": 868,
+    "src/godot_qa_toolkit/gherkin/mutate_runner.py": 871,
     "tests/unit/test_see1728_k.py": 865,
     "tests/unit/test_see1668_harden_threading.py": 862,
     "src/godot_qa_toolkit/mutation/equivalent.py": 850,

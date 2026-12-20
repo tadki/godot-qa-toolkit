@@ -84,23 +84,22 @@ def note_shell_diagnostics(result) -> None:
     """冷腿/冷直驱腿的诊断收集（截断前取，公用入口单源）。"""
     from ..gutexec import diagnostics as _diag
     _ledger_record(_diag.gut_diagnostics(result.stdout or "",
-                                         result.stderr or ""))
+                                         result.stderr or ""), "mutation")
 
 
 def note_leg_diagnostics(leg) -> None:
     """常驻腿（worker 会话合流日志）的诊断收集落点。"""
-    _ledger_record(getattr(leg, "gut_diagnostics", None) or [])
+    _ledger_record(getattr(leg, "gut_diagnostics", None) or [], "mutation")
 
 
 def note_shadowio_leg_diagnostics() -> None:
     """§SPEC-010（工作项 G-R9）：变异内部触发的建图/续新（truth_select
-    经 run_measurement）的诊断吸收点。SEE-1773 A5 单一持有者后，原「并入
-    对方面并清空」的吸收协议退化为恒等操作——measurement 写者已直达同一
-    累积面（record 去重单源，防重复计入），条目既不重复也不丢失。本函数
-    保留为吸收点的显式调用缝：调用点钉（truth_select 两处经 runner.*
-    属性解析）与函数级 patch 缝不变；原两面对的「清空对方」半边由各命令
-    落键点 take() 单源承担。"""
-    return None
+    经 run_measurement）的诊断吸收点——把 measurement 桶并入 mutation
+    桶并清空来源桶（防重复计入）。SEE-1773 返修2 分桶后吸收语义经持有
+    者 merge_scope 单源（原跨域手写吸收协议的持有者内化）；调用点钉
+    （truth_select 两处经 runner.* 属性解析）与函数级 patch 缝不变。"""
+    from ..gutexec.diagnostics_ledger import merge_scope
+    merge_scope("measurement", "mutation")
 
 
 def _resource_cap_result(status: str, path, tail: str = ""):
@@ -434,8 +433,11 @@ class _BaselineSkipUnsupportedFace(Exception):
 _ENV_CHECK_BASELINE = "GQT_MUTATION_CHECK_BASELINE"
 
 
-# SEE-1773 A5：GUT 诊断累积面上收 gutexec.diagnostics_ledger 单一持有者；
-# 本名保留为退役兼容别名（绑定同一 list 对象，承载既有测试直接操作面
-# 与 runner.py 再导出缝），域内写读一律走 record/snapshot/take/clear。
-from ..gutexec.diagnostics_ledger import LEDGER as _LAST_GUT_DIAGNOSTICS
+# SEE-1773 A5：GUT 诊断累积面上收 gutexec.diagnostics_ledger 单一持有者
+# （返修2：按域分桶）；本名保留为退役兼容别名（绑定 mutation 桶的 list
+# 对象，承载既有测试直接操作面与 runner.py 再导出缝），域内写读一律走
+# record/snapshot/take/clear（显式 scope）。
+from ..gutexec.diagnostics_ledger import ledger_list as _ledger_list
 from ..gutexec.diagnostics_ledger import record as _ledger_record
+
+_LAST_GUT_DIAGNOSTICS = _ledger_list("mutation")

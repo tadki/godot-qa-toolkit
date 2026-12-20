@@ -226,7 +226,7 @@ def _map_source_prepare_early(args: argparse.Namespace,
         # 带诊断（回退重建抛错正是脚本坏掉最需要点名的形态）。
         from .gutexec.diagnostics_ledger import take as _ledger_take
         summary = {"error": str(e)}
-        taken = _ledger_take()
+        taken = _ledger_take("measurement")
         if taken:
             summary["gut_diagnostics"] = taken
         return cli_envelope._emit({"tool": "mutation", "ok": False,
@@ -533,7 +533,10 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     summary = {"error": reason,
                "selection_error": True,
                "selection_reason": getattr(e, "reason", None)}
-    taken = _ledger_take()
+    # SEE-1773 返修2：G-R12 双面出口 = mutation 桶 + measurement 桶并集
+    # （吸收点之前的腿诊断在 measurement 桶、之后在 mutation 桶——基线
+    # 两面同载语义；gherkin 桶不入 mutation 命令失败出口）。
+    taken = _ledger_take("measurement") + _ledger_take("mutation")
     if taken:
         summary["gut_diagnostics"] = taken
     return cli_envelope._emit({"tool": "mutation", "ok": False,

@@ -96,10 +96,12 @@ def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
 # 去重）；由 mutate() 投影进 summary 后清空，避免跨调用泄漏。
 # SEE-1773 A5：累积面上收 gutexec.diagnostics_ledger 单一持有者，本名
 # 保留为退役兼容别名（绑定同一 list 对象，承载既有测试直接操作面）。
-from ..gutexec.diagnostics_ledger import LEDGER as _LAST_GUT_DIAGNOSTICS
 from ..gutexec.diagnostics_ledger import clear as _ledger_clear
+from ..gutexec.diagnostics_ledger import ledger_list as _ledger_list
 from ..gutexec.diagnostics_ledger import record as _ledger_record
 from ..gutexec.diagnostics_ledger import take as _ledger_take
+
+_LAST_GUT_DIAGNOSTICS = _ledger_list("gherkin")
 # §SPEC-010（工作项 G-R3）：worker 通道里被 verdict 读取跳过的 stdout 行
 # ——引擎输出就在这些行里，缓冲后过公用入口（drain 时合流单流提取）。
 _WORKER_DIAG_LINES: "list[str]" = []
@@ -134,7 +136,7 @@ def _drain_worker_diagnostics() -> None:
         return
     from ..gutexec import diagnostics as _diag
     _ledger_record(_diag.gut_diagnostics("\n".join(_WORKER_DIAG_LINES), "",
-                                         merged_output=True))
+                                         merged_output=True), "gherkin")
     _WORKER_DIAG_LINES.clear()
     for ln in _WORKER_STDERR_LINES:
         print(ln, file=sys.stderr)
@@ -173,7 +175,8 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
     # 去重由投影面完成）。
     from ..gutexec import diagnostics as _diag
     _ledger_record(_diag.gut_diagnostics(getattr(r, "stdout", "") or "",
-                                         getattr(r, "stderr", "") or ""))
+                                         getattr(r, "stderr", "") or ""),
+                   "gherkin")
     output = (r.stdout or "") + "\n" + (r.stderr or "")
     if precise and _looks_like_godot_launch_failure(output):
         raise GherkinRunError(
@@ -220,7 +223,7 @@ def _mutant_round_error(mutant: Mutant, output: str) -> str | None:
 def _land_mutate_diagnostics(summary: dict) -> None:
     """§SPEC-010（G-R4）：mutate summary 的落键段——有诊断才落、落后清空
     累积面（无诊断零键增量）；本函数是 run_mutate 的落点。"""
-    taken = _ledger_take()
+    taken = _ledger_take("gherkin")
     if taken:
         summary["gut_diagnostics"] = taken
 
@@ -243,7 +246,7 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
     _sweep_stale_mutate_scratch(root)
     # §SPEC-010（工作项 G-R6）：当次 run 从零累积——异常中止的上一 run
     # 不得把工况诊断带进本次输出。
-    _ledger_clear()
+    _ledger_clear("gherkin")
     _WORKER_DIAG_LINES.clear()
     _WORKER_STDERR_LINES.clear()
     # SEE-1624 §SPEC-003/016 次序：重放（含纯解析握手）先行——域错误不

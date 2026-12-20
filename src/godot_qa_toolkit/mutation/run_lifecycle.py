@@ -14,7 +14,7 @@ def reset_run_state(project_root: str) -> None:
     串行入口（cli_mutation_run._run_mutation_serial_body）与并行入口
     （executor.run_mutation_files）共用；操作序列逐字一致。"""
     from ..gutexec.diagnostics_ledger import clear as _ledger_clear
-    _ledger_clear()
+    _ledger_clear("mutation")
     import uuid
     from . import hang_registry
     hang_registry.configure(project_root, uuid.uuid4().hex)
@@ -28,7 +28,7 @@ def project_run_diagnostics(summary: dict) -> None:
 
     无诊断 / 无解析零键增量（与并行投影同口径）。"""
     from ..gutexec.diagnostics_ledger import snapshot as _ledger_snapshot
-    _diag = _ledger_snapshot()
+    _diag = _ledger_snapshot("mutation")
     if _diag:
         summary["gut_diagnostics"] = _diag
     from . import hang_registry

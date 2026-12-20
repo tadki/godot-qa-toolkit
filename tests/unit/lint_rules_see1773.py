@@ -166,8 +166,8 @@ def env_switch_registry_offenders(files) -> "list[str]":
 # 键 = (文件, 名字)；除持有者外全部是绑定同一 list 对象的别名
 # （只增不改真身重绑），承载既有测试直接操作面。
 _GUT_LEDGER_REGISTRY: "set[tuple[str, str]]" = {
-    ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "_LEDGER"),
-    ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "LEDGER"),
+    ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "_LEDGERS"),
+    ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "LEDGERS"),
     ("src/godot_qa_toolkit/mutation/runner_support.py",
      "_LAST_GUT_DIAGNOSTICS"),
     ("src/godot_qa_toolkit/gherkin/mutate_runner.py",
@@ -181,7 +181,7 @@ _GUT_LEDGER_NAME_MARKERS = ("_GUT_DIAGNOSTICS", "GUT_DIAGNOSTICS_LEDGER")
 
 def _is_gut_ledger_name(rel: str, name: str) -> bool:
     if rel == "src/godot_qa_toolkit/gutexec/diagnostics_ledger.py" \
-            and name in ("_LEDGER", "LEDGER"):
+            and name in ("_LEDGERS", "LEDGERS"):
         return True
     return any(marker in name for marker in _GUT_LEDGER_NAME_MARKERS)
 
@@ -350,10 +350,11 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_LIVE_SESSIONS": "活动会话登记；写 add :340、discard :104/356；读 test_gut_run_exec_see1706.py",
     },
     "src/godot_qa_toolkit/gutexec/diagnostics_ledger.py": {
-        "_LEDGER":
-            "SEE-1773 A5：GUT 诊断累积面唯一真身；写本模块 record/take/"
-            "clear（三域写读者全部经显式接口）；退役兼容别名（"
-            "runner_support/mutate_runner._LAST_GUT_DIAGNOSTICS、"
+        "_LEDGERS":
+            "SEE-1773 A5：GUT 诊断累积面唯一真身（返修2 按域分桶："
+            "mutation/measurement/gherkin）；写本模块 record/take/clear/"
+            "merge_scope（三域写读者全部经显式接口带 scope）；退役兼容"
+            "别名（runner_support/mutate_runner._LAST_GUT_DIAGNOSTICS、"
             "shadowio.GUT_DIAGNOSTICS_LEDGER）由 E3 登记管",
     },
     "src/godot_qa_toolkit/gutexec/engine.py": {
@@ -495,9 +496,19 @@ def _name_stmt_write(node, name: str) -> bool:
         return True
     return (isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == name
+            and _name_payload(node.func.value) == name
             and node.func.attr in _MUTATING_METHODS)
+
+
+def _name_payload(node) -> "str | None":
+    """原地变更方法调用的接收者 Name 载荷：裸 Name（``x.append``）或
+    容器字典桶的 Subscript（``_LEDGERS[scope].clear``——分桶持有者的
+    写点形态）。"""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+        return node.value.id
+    return None
 
 
 def _cross_write_attrs(tree, aliases,

@@ -523,7 +523,7 @@ def _merge_chunk_diagnostics(chunk_results: list) -> None:
     from .host_wait import adopt_resolution
     hw_resolution = None
     for _cr in chunk_results:
-        _ledger_record(_cr.pop("_gut_diag_transfer", None) or [])
+        _ledger_record(_cr.pop("_gut_diag_transfer", None) or [], "mutation")
         if hw_resolution is None:
             hw_resolution = _cr.pop("_hw_transfer", None)
     adopt_resolution(hw_resolution)

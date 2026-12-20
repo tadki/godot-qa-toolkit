@@ -103,14 +103,16 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
 # SEE-1773 A5：累积面上收 gutexec.diagnostics_ledger 单一持有者，本名
 # 保留为退役兼容别名（绑定同一 list 对象，承载既有测试与 CLI 落键点的
 # 直接操作面）；域内写读走 record/snapshot/take/clear。
-from ..gutexec.diagnostics_ledger import LEDGER as GUT_DIAGNOSTICS_LEDGER
-from ..gutexec.diagnostics_ledger import clear as _ledger_clear
+from ..gutexec.diagnostics_ledger import ledger_list as _ledger_list
 from ..gutexec.diagnostics_ledger import record as _ledger_record
+
+GUT_DIAGNOSTICS_LEDGER = _ledger_list("measurement")
 
 
 def note_leg_diagnostics(r) -> None:
     """把一条引擎腿的诊断并入当次累积面（无属性/空列表零操作）。"""
-    _ledger_record(getattr(r, "gqt_gut_diagnostics", None) or [])
+    _ledger_record(getattr(r, "gqt_gut_diagnostics", None) or [],
+                   "measurement")
 
 
 def _project_name(root: Path) -> str:

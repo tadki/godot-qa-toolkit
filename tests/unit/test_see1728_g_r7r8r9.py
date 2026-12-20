@@ -127,13 +127,10 @@ class TestGR8LedgerSurvivesRunMeasurement:
 
 class TestGR9AbsorptionIntoMutation:
     def test_absorption_merges_and_clears_shadowio_ledger(self):
-        """G-R9 吸收点语义（SEE-1773 A5 迁移钉）：累积面上收
-        gutexec.diagnostics_ledger 单一持有者后，measurement 写者
-        （note_leg_diagnostics → record）与 mutation 侧直达同一累积面——
-        C 侧条目对 mutation 侧直接可见、record 去重防重复计入、吸收点
-        note_shadowio_leg_diagnostics 调用为恒等（条目不丢失不重复）。
-        原「并入并清空对方」的两面协议随上收退役；清空由各命令落键点
-        take() 单源承担（调用点接线钉见 TestGR9TruthSelectCallSites）。"""
+        """G-R9 吸收点行为（返修2 恢复基线语义）：measurement 桶经吸收点
+        note_shadowio_leg_diagnostics 并入 mutation 桶并清空来源桶（防
+        重复计入）。首版单账本曾把吸收退化为恒等（Atlas 发现 2 同源），
+        分桶后吸收语义经持有者 merge_scope 单源恢复基线行为。"""
         from godot_qa_toolkit.mutation import runner
         from godot_qa_toolkit.measurement import shadowio
         from godot_qa_toolkit.gutexec import diagnostics_ledger
@@ -141,22 +138,24 @@ class TestGR9AbsorptionIntoMutation:
         diag = {"source": "godot", "level": "error",
                 "text": "ERROR: Parse Error on map build leg",
                 "script": "res://tests/unit/test_bad.gd"}
-        diagnostics_ledger.clear()
+        diagnostics_ledger.clear("measurement")
+        diagnostics_ledger.clear("mutation")
 
         class _Leg:
             pass
         leg = _Leg()
         leg.gqt_gut_diagnostics = [dict(diag)]
         shadowio.note_leg_diagnostics(leg)
-        assert runner._LAST_GUT_DIAGNOSTICS == [dict(diag)], (
-            "单持有者：measurement 写者直达累积面，mutation 侧直接可见")
         runner.note_shadowio_leg_diagnostics()
         assert runner._LAST_GUT_DIAGNOSTICS == [dict(diag)], (
-            "吸收点调用为恒等：条目不丢失")
-        shadowio.note_leg_diagnostics(leg)
+            "吸收语义：measurement 桶条目并入 mutation 桶")
+        assert shadowio.GUT_DIAGNOSTICS_LEDGER == [], (
+            "吸收语义：并入后清空来源桶，防同一诊断重复计入")
+        runner.note_shadowio_leg_diagnostics()
         assert runner._LAST_GUT_DIAGNOSTICS == [dict(diag)], (
-            "record 去重：同一诊断不重复计入")
-        diagnostics_ledger.clear()
+            "吸收点幂等：来源桶已空，不重复计入")
+        diagnostics_ledger.clear("measurement")
+        diagnostics_ledger.clear("mutation")
 
 
 class TestGR9TruthSelectCallSites:

@@ -229,6 +229,49 @@ def _parse_intolerant_config(cfg: dict) -> tuple:
 parse_intolerant_config = _parse_intolerant_config
 
 
+def load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
+    """`--intolerant-tests` 装载与形态校验。返回 (error_payload, config)：
+    error_payload 非 None 即调用方 `_emit` 后终止；未请求时两者皆 None。
+    tool 参数定信封的 tool 名（measure.run 与 mutation 同名校旗标共用
+    同一校验——SEE-1667 §SPEC-016(2)）。"""
+    if not it_path:
+        return None, None
+    try:
+        it_doc = json.loads(Path(it_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return ({"tool": tool, "ok": False,
+                 "summary": {"error":
+                             f"intolerant-tests load failed: {e}"},
+                 "failures": [{"reason":
+                               f"intolerant-tests load failed: "
+                               f"{e}"}]},
+                None)
+    if not isinstance(it_doc, dict):
+        return ({"tool": tool, "ok": False,
+                 "summary": {"error":
+                             "intolerant-tests must be an object "
+                             "with optional tests/coverage_"
+                             "limitations arrays"},
+                 "failures": [{"reason": "intolerant-tests "
+                                         "malformed"}]},
+                None)
+    # SEE-1667 §SPEC-016(2) + 复核第四批顺手项：入口复用建图腿的唯一
+    # 解析器（orchestrator._parse_intolerant_config，§SPEC-065 全量校验
+    # 含 gherkin_scenarios/退役键拒绝）——形态不符在入口即拒，不等建图
+    # 腿；单一校验出处，不再手写第二份。
+    from .orchestrator import MeasurementError, parse_intolerant_config
+    try:
+        parse_intolerant_config(it_doc)
+    except MeasurementError as e:
+        return ({"tool": tool, "ok": False,
+                 "summary": {"error": f"intolerant-tests malformed: {e}"},
+                 "failures": [{"reason": f"intolerant-tests malformed: "
+                                         f"{e}"}]},
+                None)
+    return None, it_doc
+
+
+
 def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
                      base_algo: str, algo_used: str, block_compress: bool,
                      test_attribution: bool,

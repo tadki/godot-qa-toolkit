@@ -316,7 +316,8 @@ def _measure_run_inputs(args: argparse.Namespace) -> "tuple[list | None, object,
         getattr(args, "baseline_failures", None))
     if _bf_err is not None:
         return None, None, None, _bf_err
-    _it_err, intolerant_config = cli_preflight._load_intolerant_config(
+    from .measurement.orchestrator import load_intolerant_config as _lic
+    _it_err, intolerant_config = _lic(
         getattr(args, "intolerant_tests", None))
     if _it_err is not None:
         return None, None, None, _it_err

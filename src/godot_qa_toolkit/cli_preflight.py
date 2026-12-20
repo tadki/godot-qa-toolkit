@@ -1,7 +1,7 @@
 """SEE-1772 §SPEC-006：运行环境门（四道）。
 
 godot_bin_ready、apply_godot_bin_or_contract、resolve_project_root_or_contract、
-bootstrap_import_or_contract 四道运行环境门，供入口层经
+bootstrap_import_or_contract 运行环境门（四道），供入口层经
 ``cli_preflight.X`` 晚绑定调用。"""
 
 from __future__ import annotations

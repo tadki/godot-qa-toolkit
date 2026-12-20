@@ -376,6 +376,10 @@ def envelope_write_exit_offenders(files) -> list:
                 hit = "json.dump"
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                   and node.func.id == "print"):
+                # stderr 不在限制内
+                if any(kw.arg == "file" and "stderr" in ast.dump(kw.value)
+                       for kw in node.keywords):
+                    continue
                 for a in ast.walk(node):
                     if isinstance(a, ast.Call):
                         f = a.func
@@ -420,11 +424,19 @@ def static_module_boundary_offenders(rel, path) -> list:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                root = _normalize_domain(a.name).split(".")[0]
+                mod = _normalize_domain(a.name)
+                root = mod.split(".")[0]
                 if root in _STATIC_FORBIDDEN_ROOTS:
                     out.append(f"{rel}: 导入 {a.name}（L{node.lineno}）—— "
                                "不拉起 Godot 的模块禁入 gutexec/coverage/mutation"
                                "（SEE-1772-L5/§SPEC-006）")
+                elif mod and root not in {"arch", "complexity", "registry",
+                                          "measurement", "projectroot",
+                                          "scanwalk", "source_io"}:
+                    out.append(f"{rel}: 导入 {a.name}（L{node.lineno}）超出"
+                               "白名单 —— 允许域：arch/complexity/registry/"
+                               "measurement.classify/projectroot（+scanwalk/"
+                               "source_io 读侧）（SEE-1772-L5）")
         if isinstance(node, ast.ImportFrom):
             mod = _normalize_domain(node.module or "")
             if node.level == 0 and not (node.module or "").startswith("godot_qa_toolkit."):
@@ -631,7 +643,7 @@ def entry_private_import_offenders(files) -> list:
                         # from .mutation import runner → runner 是子模块
                         if not a.name.startswith("_"):
                             domain_module_aliases.add(a.asname or a.name)
-        # Phase 2: 检查 from-import 私有名 + 别名属性访问
+        # Phase 2: 检查 from-import 私有名 + 别名属性访问（含点链）
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 root = _normalize_domain(node.module or "").split(".")[0]
@@ -642,15 +654,21 @@ def entry_private_import_offenders(files) -> list:
                                 f"{rel}: 导入业务域私有名 {node.module}.{a.name}"
                                 f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
                                 "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
-            # 模块属性访问：domain_alias._private_name
-            if (isinstance(node, ast.Attribute) and node.attr.startswith("_")
-                    and isinstance(node.value, ast.Name)
-                    and node.value.id in domain_module_aliases):
-                out.append(
-                    f"{rel}: 模块属性访问业务域私有名 "
-                    f"{node.value.id}.{node.attr}"
-                    f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
-                    "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
+            # 点链属性访问：任何深度，从 domain alias 出发，末段 _private
+            if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+                # 沿 value 链回溯到根 Name
+                parts = [node.attr]
+                cur = node.value
+                while isinstance(cur, ast.Attribute):
+                    parts.append(cur.attr)
+                    cur = cur.value
+                if isinstance(cur, ast.Name) and cur.id in domain_module_aliases:
+                    chain = ".".join(reversed(parts))
+                    out.append(
+                        f"{rel}: 模块属性访问业务域私有名 "
+                        f"{cur.id}.{chain}"
+                        f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
+                        "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
     return out
 
 

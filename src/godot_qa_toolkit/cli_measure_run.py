@@ -535,5 +535,5 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
 def _gd_targets_under_roots(roots: list[Path]) -> list[str]:
     """SEE-1772 §SPEC-007 I2：枚举收口 measurement.enumerate_gd_files；
     本包装为既有 patch 缝保留（同名委托）。"""
-    from ..source_io import enumerate_gd_files
+    from .source_io import enumerate_gd_files
     return enumerate_gd_files(roots)

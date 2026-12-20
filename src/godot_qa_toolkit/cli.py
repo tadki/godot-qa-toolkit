@@ -612,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
     # C3-R16：gdtoolkit 语法缓存目录并发预热——进程级唯一入口（任何
     # 子命令的第一次 parse() 之前），消除库内裸 makedirs 的并发竞争。
     try:
-        from .measurement.gdtoolkit_compat import ensure_parser_cache_dir
+        from .gdtoolkit_compat import ensure_parser_cache_dir
         ensure_parser_cache_dir()
     except Exception:  # noqa: BLE001 — 预热失败不阻断命令分发
         pass

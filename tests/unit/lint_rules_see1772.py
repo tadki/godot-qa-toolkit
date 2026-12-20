@@ -345,9 +345,11 @@ def envelope_write_exit_offenders(files) -> list:
         if rel.endswith("cli_envelope.py"):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
-        # 收集 json 与 sys 的别名（含缺省名与 as-alias）
+        # 收集 json 与 sys 的别名（含缺省名、as-alias、from-import）
         json_aliases = {"json"}
         sys_aliases = {"sys"}
+        sys_stdout_aliases = set()
+        json_dumps_aliases = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
@@ -355,6 +357,15 @@ def envelope_write_exit_offenders(files) -> list:
                         json_aliases.add(a.asname or "json")
                     elif a.name == "sys":
                         sys_aliases.add(a.asname or "sys")
+            elif isinstance(node, ast.ImportFrom):
+                if node.module == "sys" and node.level == 0:
+                    for a in node.names:
+                        if a.name == "stdout":
+                            sys_stdout_aliases.add(a.asname or "stdout")
+                elif node.module == "json" and node.level == 0:
+                    for a in node.names:
+                        if a.name == "dumps":
+                            json_dumps_aliases.add(a.asname or "dumps")
         # 检查 stdout 直写
         for node in ast.walk(tree):
             hit = None
@@ -379,6 +390,17 @@ def envelope_write_exit_offenders(files) -> list:
                   and isinstance(node.func.value.value, ast.Name)
                   and node.func.value.value.id in sys_aliases):
                 hit = f"sys.stdout.{node.func.attr}"
+            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                  and node.func.attr in ("write", "writelines")
+                  and isinstance(node.func.value, ast.Name)
+                  and node.func.value.id in sys_stdout_aliases):
+                hit = f"stdout.{node.func.attr}"
+            elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                  and node.func.id in json_dumps_aliases
+                  and node.args and isinstance(node.args[0], ast.Call)
+                  and isinstance(node.args[0].func, ast.Name)
+                  and node.args[0].func.id == "print"):
+                hit = f"print({node.func.id}"
             if hit:
                 out.append(f"{rel}: 直接写 stdout（{hit}，L{node.lineno}）—— 家族唯一写出口是 "
                            "cli_envelope._emit（SEE-1772-L4/§SPEC-006；stderr 提示不在限制内）")
@@ -400,6 +422,13 @@ def static_module_boundary_offenders(rel, path) -> list:
     out = []
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
     for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                root = _normalize_domain(a.name).split(".")[0]
+                if root in _STATIC_FORBIDDEN_ROOTS:
+                    out.append(f"{rel}: 导入 {a.name}（L{node.lineno}）—— "
+                               "不拉起 Godot 的模块禁入 gutexec/coverage/mutation"
+                               "（SEE-1772-L5/§SPEC-006）")
         if isinstance(node, ast.ImportFrom):
             mod = _normalize_domain(node.module or "")
             if node.level == 0 and not (node.module or "").startswith("godot_qa_toolkit."):

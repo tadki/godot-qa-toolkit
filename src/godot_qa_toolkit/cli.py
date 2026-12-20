@@ -47,7 +47,7 @@ from .cli_gherkin import (  # noqa: F401 — 再导出
     _gherkin_import_cache_gate, cmd_gherkin,
 )
 from .cli_mutation import (  # noqa: F401 — 再导出
-    _MUTATION_PREPARE_OUTCOMES, _append_to_sink, _map_source_prepare_early,
+    _MUTATION_PREPARE_OUTCOMES, _map_source_prepare_early,
     _mapping_face_gate,
     _mutation_entry_gates, _mutation_failure_envelope,
     _mutation_intolerant_disclosure, _mutation_numeric_arg_error,

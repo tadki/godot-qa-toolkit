@@ -41,7 +41,7 @@ CLI_SPLIT_MAP = {
         "_p1_prepare_gate", "_plan_gate_mutation",
         "_plan_only_baseline_health", "_mutation_numeric_arg_error",
         "_mutation_single_target_check", "_mapping_face_gate",
-        "_prepare_mapping_face", "_prepare_map_fresh", "_append_to_sink",
+        "_prepare_mapping_face", "_prepare_map_fresh",
         "_map_source_prepare_early", "_mutation_entry_gates",
         "_mutation_failure_envelope", "_mutation_intolerant_disclosure",
         "_MUTATION_PREPARE_OUTCOMES", "_project_last_outcome",

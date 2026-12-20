@@ -265,6 +265,3 @@ def _gherkin_import_cache_gate(args: argparse.Namespace,
     except SlotProvisionError as e:  # CR-4：只收缓存判据失败，不吞意外
         return cli_envelope.emit_error('gherkin', str(e))
     return None
-
-
-# `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。

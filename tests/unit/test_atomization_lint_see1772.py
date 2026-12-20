@@ -599,3 +599,81 @@ def test_r6_no_double_if_w_err_in_parity():
     t = src.read_text(encoding="utf-8")
     count = t.count("if _w_err is not None")
     assert count <= 1, f"发现 {count} 处 if _w_err is not None"
+
+
+# ───────────── L4/L5/L9 写法缺口正负例（§SPEC-007 收尾） ────────────────
+
+def test_l4_from_sys_import_stdout_write_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_gherkin.py"
+    p = tmp_path / "cli_gherkin.py"
+    p.write_text("from sys import stdout\n\n\ndef h():\n"
+                 "    stdout.write('{}')\n", encoding="utf-8")
+    hits = envelope_write_exit_offenders([(rel, p)])
+    assert len(hits) == 1 and "stdout.write" in hits[0]
+
+
+def test_l4_from_json_import_dumps_print_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_gherkin.py"
+    p = tmp_path / "cli_gherkin.py"
+    p.write_text("from json import dumps\n\n\ndef h():\n"
+                 "    print(dumps({'ok': True}))\n", encoding="utf-8")
+    hits = envelope_write_exit_offenders([(rel, p)])
+    assert len(hits) == 1, hits
+
+
+def test_l4_positive_stderr_print_still_clean(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_gherkin.py"
+    p = tmp_path / "cli_gherkin.py"
+    p.write_text("import sys\n\n\ndef h():\n"
+                 "    print('hint', file=sys.stderr)\n", encoding="utf-8")
+    assert envelope_write_exit_offenders([(rel, p)]) == []
+
+
+def test_l5_import_absolute_gutexec_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_static.py"
+    p = tmp_path / "cli_measure_static.py"
+    p.write_text("import godot_qa_toolkit.gutexec.engine\n\n\ndef h():\n"
+                 "    return godot_qa_toolkit.gutexec.engine\n",
+                 encoding="utf-8")
+    hits = static_module_boundary_offenders(rel, p)
+    assert any("gutexec" in x for x in hits), hits
+
+
+def test_l5_import_absolute_with_alias_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_static.py"
+    p = tmp_path / "cli_measure_static.py"
+    p.write_text("import godot_qa_toolkit.coverage.runner as cr\n\n\ndef h():\n"
+                 "    return cr\n", encoding="utf-8")
+    hits = static_module_boundary_offenders(rel, p)
+    assert any("coverage" in x for x in hits), hits
+
+
+def test_l9_import_absolute_runner_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text(
+        "import godot_qa_toolkit.mutation.runner as zz\n\n\ndef h():\n"
+        "    return zz._baseline_health_precondition('', 600)\n",
+        encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) >= 1, hits
+
+
+def test_l9_from_absolute_import_runner_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text(
+        "from godot_qa_toolkit.mutation import runner as zz\n\n\ndef h():\n"
+        "    return zz._LAST_GUT_DIAGNOSTICS\n", encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) >= 1, hits
+
+
+def test_l9_from_absolute_import_private_fn_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_mutation.py"
+    p = tmp_path / "cli_mutation.py"
+    p.write_text(
+        "from godot_qa_toolkit.mutation.runner import _baseline_health_precondition\n",
+        encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) >= 1, hits

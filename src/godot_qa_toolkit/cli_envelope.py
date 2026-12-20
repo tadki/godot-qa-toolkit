@@ -39,8 +39,6 @@ def _error_envelope(tool: str, msg: str) -> dict:
             "summary": {"error": msg},
             "failures": [{"reason": msg}]}
 
-# `<file>#<lines>`：行级地址写法（file 必须以 .gd 结尾，spec 为单行/区间/多段）。
-
 def _usage_exit(message: str) -> int:
     """§5 用法/装载错误档：stderr 可读提示，stdout 无 JSON，exit 2。"""
     print(f"gqt: usage error — {message}", file=sys.stderr)

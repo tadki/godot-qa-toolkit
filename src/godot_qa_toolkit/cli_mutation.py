@@ -161,8 +161,8 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
 def _plan_only_baseline_health(args: argparse.Namespace) -> dict:
     """SEE-1623 M3：--check-baseline 在 plan-only 早退形态同样执行
     （一次未插桩基线 GUT；未请求 → not_checked，与 _core_dry_run 同源）。"""
-    from .mutation import runner as _mutation_runner
-    return _mutation_runner._baseline_health_precondition(
+    from .mutation.runner_entry import baseline_health_precondition
+    return baseline_health_precondition(
         str(args.project_root), int(getattr(args, "timeout", 600) or 600))
 
 def _mutation_numeric_arg_error(args: argparse.Namespace) -> str | None:
@@ -526,8 +526,8 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
         summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
         GUT_DIAGNOSTICS_LEDGER.clear()
 
-    from .mutation import runner as _mutation_runner
-    _ld = _mutation_runner._LAST_GUT_DIAGNOSTICS
+        from .mutation.runner_entry import get_last_gut_diagnostics
+    _ld = get_last_gut_diagnostics()
     if _ld:
         summary.setdefault("gut_diagnostics", [])
         for _d in _ld:

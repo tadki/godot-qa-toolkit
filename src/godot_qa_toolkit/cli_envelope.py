@@ -69,9 +69,9 @@ def write_json_report(path, payload: dict, indent: int = 2,
     import json as _json
 
     path = Path(path)
-    if mkdir:
-        path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        if mkdir:
+            path.parent.mkdir(parents=True, exist_ok=True)
         doc = _json.dumps(payload, ensure_ascii=False, indent=indent)
         if trailing_newline:
             doc += "\n"

@@ -68,6 +68,9 @@ def _load_performance_input(args: argparse.Namespace) -> tuple:
     `cli_envelope._emit` 后终止；未请求 performance 文件时两者皆 None。"""
     if not args.performance_file:
         return None, None
+    # SEE-1772 §SPEC-007 I8：形态不合此处的 reason_detail 带
+    # type(e).__name__（简单 read_json_document 的 str(e) 不含），此站
+    # 保留原 try/except 不收（inventory I8 处置列的"装载 6 处"此站豁免）。
     try:
         return None, json.loads(
             Path(args.performance_file).read_text(encoding="utf-8")
@@ -208,13 +211,11 @@ def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
 def _risk_report_persist(report: dict, report_path) -> "int | None":
     """§SPEC-021：可选 JSON 文件报告写入失败必须非零披露（不静默/不裸
     traceback）；stdout 契约不变，仅把失败转成统一信封。"""
-    try:
-        report_path.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8")
-    except OSError as e:
-        msg = f"report write failed: {report_path}: {e}"
-        return cli_envelope.emit_error('measure.risk', msg)
+    _w_err = cli_envelope.write_json_report(report_path, report,
+                                            trailing_newline=True)
+    if _w_err is not None:
+        return cli_envelope.emit_error(
+            'measure.risk', f"report write failed: {report_path}: {_w_err}")
     return None
 
 def _risk_gen_error_gate(args: argparse.Namespace,

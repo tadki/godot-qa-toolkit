@@ -191,13 +191,13 @@ def _load_baseline_failures(bf_path) -> tuple:
     `cli_envelope._emit` 后终止；未请求时两者皆 None。"""
     if not bf_path:
         return None, None
-    try:
-        doc = json.loads(Path(bf_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+    doc, _e = cli_envelope.read_json_document(bf_path)
+    if _e is not None:
+        # str(e) 与原 except 形态的 f"{e}" 字节一致（OSError/ValueError）
         return ({"tool": "measure.run", "ok": False,
-                 "summary": {"error": f"baseline-failures load failed: {e}"},
+                 "summary": {"error": f"baseline-failures load failed: {_e}"},
                  "failures": [{"reason":
-                               f"baseline-failures load failed: {e}"}]},
+                               f"baseline-failures load failed: {_e}"}]},
                 None)
     pairs = doc.get("pairs") if isinstance(doc, dict) else doc
     if not isinstance(pairs, list) \
@@ -222,12 +222,11 @@ def _load_run_recipe(args: argparse.Namespace) -> "tuple[dict | None, dict | Non
     from .measurement.recipe import verify_recipe
 
     recipe_path = Path(args.recipe)
-    try:
-        recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+    recipe, _e = cli_envelope.read_json_document(recipe_path)
+    if _e is not None:
         return None, {"tool": "measure.run", "ok": False,
-                      "summary": {"error": f"recipe load failed: {e}"},
-                      "failures": [{"reason": f"recipe load failed: {e}"}]}
+                      "summary": {"error": f"recipe load failed: {_e}"},
+                      "failures": [{"reason": f"recipe load failed: {_e}"}]}
     ok, reason = verify_recipe(recipe)
     if not ok:
         return None, {"tool": "measure.run", "ok": False,
@@ -276,14 +275,12 @@ def _write_measurement_report(report: dict, out_path) -> "dict | None":
     """§SPEC-007 同类收口：测量报告写失败具名信封（带目标路径与原因）；
     自动建父目录的既有行为不变，建目录与写两步的 OSError 都收口
     （Atlas 复核 R1：父目录建不出来时不再裸抛）。"""
-    try:
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2),
-                            encoding="utf-8")
-    except OSError as e:
+    _w_err = cli_envelope.write_json_report(out_path, report, indent=2,
+                                            mkdir=True)
+    if _w_err is not None:
         return cli_envelope._error_envelope(
             "measure.run",
-            f"measurement report write failed: {out_path}: {e}")
+            f"measurement report write failed: {out_path}: {_w_err}")
     return None
 
 def _disclose_dual_arm_unmeasurable(report: dict) -> None:
@@ -425,16 +422,13 @@ def cmd_measure_suite(args: argparse.Namespace) -> int:
     if error is not None:
         return cli_envelope.emit_error('measure.suite', error)
     out_path = Path(args.out)
-    try:
-        out_path.write_text(
-            json.dumps(recipe, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8"
-        )
-    except OSError as e:
+    _w_err = cli_envelope.write_json_report(out_path, recipe, indent=2,
+                                            trailing_newline=True)
+    if _w_err is not None:
         # §SPEC-001（B-BUG-001）：--out 写失败具名信封（带目标路径与原因），
         # 不再裸 FileNotFoundError；不自动建目录。
         return cli_envelope._emit(cli_envelope._error_envelope(
-            "measure.suite", f"recipe write failed: {out_path}: {e}"))
+            "measure.suite", f"recipe write failed: {out_path}: {_w_err}"))
     unmatched = unmatched_exclusions(args.project_root, recipe)
     if unmatched:
         print(f"measure suite: unmatched gut_dir exclusion(s): "
@@ -526,11 +520,10 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
             timeout_s=args.timeout, progress_out=args.out)
     except MeasurementError as e:
         return cli_envelope.emit_error('measure.diagnose', str(e))
-    try:
-        _P(args.out).write_text(
-            _json.dumps(report, ensure_ascii=False, indent=1) + "\n",
-            encoding="utf-8")
-    except OSError as e:
+    _d_err = cli_envelope.write_json_report(args.out, report, indent=1,
+                                            trailing_newline=True)
+    if _d_err is not None:
+        e = _d_err
         # §SPEC-007 同类收口：诊断报告写失败具名信封（带目标路径与原因）。
         return cli_envelope._emit(cli_envelope._error_envelope(
             "measure.diagnose",

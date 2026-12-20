@@ -67,12 +67,11 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
             # 转出口，不假 ok=true；错误文本带目标路径与原因。
             return cli_envelope._emit(cli_envelope._error_envelope("measure.parity", str(e)))
     report["summary"]["registry_out"] = args.registry_out
-    try:
-        Path(args.report).write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8"
-        )
-    except OSError as e:
+    _w_err = cli_envelope.write_json_report(args.report, report,
+                                            trailing_newline=True)
+    if _w_err is not None:
+        e = _w_err
+    if _w_err is not None:
         # §SPEC-021 同款：可选 JSON 报告写失败非零披露，stdout 契约不变。
         return cli_envelope._emit(cli_envelope._error_envelope(
             "measure.parity",

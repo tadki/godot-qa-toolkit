@@ -100,12 +100,14 @@ def sanitize_python_ir(python_code: str) -> "tuple[str, SanitizeReport]":
             continue  # 真关键字使用位置或其它非标识符位置——原样保留
         spans.append((tok.start, tok.string, replacements[tok.string], role))
 
-    report = SanitizeReport(renames=[])
     if not spans:
-        return python_code, report
+        return python_code, SanitizeReport()
+    renames = [
+        {"keyword": kw, "replacement": replacement, "role": role, "line": row}
+        for (row, col), kw, replacement, role in spans
+    ]
     lines = python_code.splitlines(keepends=True)
-    seen: set[str] = set()
-    for (row, col), kw, replacement, role in spans:
+    for ((row, col), kw, replacement, _role) in spans:
         line = lines[row - 1]
         if line[col : col + len(kw)] != kw:
             # tokenize positions are authoritative; a mismatch means the
@@ -115,25 +117,13 @@ def sanitize_python_ir(python_code: str) -> "tuple[str, SanitizeReport]":
                 f"{line!r}"
             )
         lines[row - 1] = line[:col] + replacement + line[col + len(kw) :]
-        key = f"{row}:{col}:{kw}"
-        if key not in seen:
-            seen.add(key)
-            report.renames.append({
-                "keyword": kw,
-                "replacement": replacement,
-                "role": role,
-                "line": row,
-            })
-    return "".join(lines), report
+    return "".join(lines), SanitizeReport(renames=renames)
 
 
-def sanitize_python_ir_identifiers(python_code: str,
-                                   keyword: "str | None" = None) -> str:
+def sanitize_python_ir_identifiers(python_code: str) -> str:
     """兼容入口：只返回改写后源码（改名报告见 `sanitize_python_ir`）。
 
-    `keyword` 形参保留以兼容既有调用面（WP1a def-only 时代）；按
-    SEE-1769 §SPEC-003 放宽后不再限定单个关键字，全部 Python 关键字按
-    位置判定统一改名。
+    全部 Python 关键字按位置判定统一改名（SEE-1769 §SPEC-003）。
     """
     code, _report = sanitize_python_ir(python_code)
     return code

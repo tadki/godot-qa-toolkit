@@ -42,7 +42,9 @@ def test_shadowio_run_one_gut_attaches_named_status(tmp_path, monkeypatch):
                         lambda argv, **k: subprocess.CompletedProcess(
                             args=argv, returncode=-6, stdout="", stderr=""))
     r, _w = shadowio._run_one_gut(root, ("-gdir=res://tests/",), 600)
-    assert getattr(r, "gqt_status", None) == "failed"
+    # SEE-1769 §SPEC-002：abort 信号 rc 且无运行流证据 → launch_error
+    # （gut-and-doctor.md 判定边界），不再是笼统 failed。
+    assert getattr(r, "gqt_status", None) == "launch_error"
 
 
 def test_shadowio_run_one_gut_carries_status(tmp_path, monkeypatch):
@@ -54,7 +56,9 @@ def test_shadowio_run_one_gut_carries_status(tmp_path, monkeypatch):
                             args=argv, returncode=-6,
                             stdout="", stderr="stub stderr"))
     r, _w = shadowio._run_one_gut(root, ("-gdir=res://tests/",), 600)
-    assert getattr(r, "gqt_status", None) == "failed"
+    # 同上：abort 信号 rc + 无运行流证据 → launch_error（stderr 文本不
+    # 构成运行流证据）。
+    assert getattr(r, "gqt_status", None) == "launch_error"
 
 
 def test_runner_shell_records_named_status(tmp_path, monkeypatch):

@@ -31,17 +31,27 @@ gqt measure registry-diff old-reg.json new-reg.json --out diff.json
 
 ## Output & exit codes
 
-- arch: `tool=measure.arch`; `summary.{files, violations, unparseable, by_rule}`;
-  `failures` = violations (file/line/rule/message) + unparseable.
-  `core/extends-whitelist` covers both the two-line form, same-line
-  `class_name X extends Y`, and inner-class `extends Y`. The extends rule owns
-  the base-class token, so `no-engine-api` does not count that same base.
-  `ok = no violations ∧ no unparseable`; exit `0`/`1`.
+- arch: `tool=measure.arch`; `summary.{files, violations, unparseable,
+  scanned_files, empty_paths, by_rule}`; `failures` = violations
+  (file/line/rule/message) + unparseable (+ `no_candidate_files` when the
+  whole scan has zero candidate `.gd` files). `files` remains the number of
+  files with violations; `scanned_files` is the number of candidate `.gd`
+  files actually entered into the scan, so an empty scan and a clean measured
+  face are distinguishable; a zero-candidate path among several is named in
+  `empty_paths` without flipping `ok`. `core/extends-whitelist` covers both
+  the two-line form, same-line `class_name X extends Y`, and inner-class
+  `extends Y`. The extends rule owns the base-class token, so `no-engine-api`
+  does not count that same base. `ok = no violations ∧ no unparseable ∧
+  non-empty scan`; exit `0`/`1`.
 - parity: a `parity/1` report plus `func-registry-snapshot/1`; seven lanes
   `match / lambda_gap / lambda_disclosed / missing_in_radon /
   identity_mismatch / mismatch / cc_unmeasured`; closure invariant = the seven
-  lanes' row counts sum to `func_entries + lambda_entries`
-  (`summary.closure_ok`).
+  lanes' row counts sum to `func_entries + lambda_entries + parse_error +
+  read_error + convert_error` (`summary.closure_ok`) — each of the three
+  error classes routes one `cc_unmeasured` pseudo-row and counts into the
+  baseline (real syntax errors carry `parse="error"` and
+  `summary.parse_error`; unreadable files `read_error`; conversion failures
+  `convert_error`).
 - **Scan surface**: arch / complexity / parity share one
   directory enumerator (`scanwalk.iter_files`). Below a directory root, hidden
   directories with a leading dot (including `.venv`, `.git`, `.godot`, and
@@ -57,8 +67,18 @@ gqt measure registry-diff old-reg.json new-reg.json --out diff.json
   are ignored. Unreadable directories and entries follow the unreadable-file
   discipline: one JSON envelope with no traceback. arch and complexity record
   them in `unparseable` and include them in the gate; parity records them in
-  `read_error` / `cc_unmeasured`. A worker-side gd2py parse exception is
-  isolated to the offending file and accounted the same way.
+  `read_error` / `cc_unmeasured`, and real syntax errors (`parse="error"`) in
+  `summary.parse_error` / `cc_unmeasured`. gd2py conversion or converted-Python
+  product validation failures are classified `convert_error` (complexity/arch
+  failure reason prefix `convert_error:`, parity `parse="convert_error"` +
+  `summary.convert_error`, risk `gap_lane="convert_error"`), with the GDScript
+  path, stage, mappable GDScript line and actionable reason in the text — not
+  a read error. Each of the three error classes routes one `cc_unmeasured`
+  row and counts into the closure baseline, so `closure_ok` stays
+  self-consistent when normal, syntax-error, read-error and conversion-error
+  files coexist. A worker-side gd2py / lark parse exception is isolated to the
+  offending file and accounted the same way (never `read_error` for conversion
+  failures).
 - registry-diff: `func-registry-diff/1`, statuses `unchanged / edited / added /
   removed / identity_changed_candidate / removed_identity_candidate`; scope
   escapes (`escape_dir / lambda_kind / moved_into_inner_class`) are counted

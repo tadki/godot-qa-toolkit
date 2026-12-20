@@ -11,12 +11,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from gdtoolkit.gd2py import convert_code
 from lark.exceptions import LarkError
 from radon.complexity import cc_visit
 from radon.visitors import Function
 
-from .sanitizer import sanitize_python_ir_identifiers
+from .convert_errors import (
+    ConvertError,
+    classify_failure,
+    convert_and_validate,
+    product_error_message,
+)
 
 
 def _function_blocks(blocks: list) -> list:
@@ -47,26 +51,27 @@ def collect_file(path: str | Path) -> tuple[list[FunctionComplexity], str | None
         return _collect_python_source(src, file_name=str(path))
     try:
         return _collect_source(src, file_name=str(path)), None
-    except RadonVisitError as e:
-        return [], f"radon visit failed: {e}"
+    except ConvertError as e:
+        return [], str(e)
     except (LarkError, SyntaxError) as e:
-        # gd2py first parses via a lark grammar (Python-keyword identifiers like
-        # `var def` → UnexpectedToken/UnexpectedCharacters, both LarkError),
-        # then the emitted code is compile()-checked (a syntax error like
-        # `def = 1`) which surfaces as Python SyntaxError. Both mean "this file
-        # cannot be measured" — a structural failure to report, never a crash.
-        return [], f"gd2py conversion failed: {type(e).__name__}: {e}"
+        # Fallback path: the shared classifier ran inside _collect_source, so
+        # reaching here means an unexpected conversion-layer exception.
+        return [], classify_failure(src, str(path), e)
 
 
-def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], list[dict]]:
-    """Collect complexity for every .gd/.py file under the given paths.
+def collect_paths_with_stats(
+        paths: list[str | Path]) -> tuple[list[FunctionComplexity],
+                                          list[dict], int, list[str]]:
+    """Collect complexity + scan-size audit (SEE-1769 §SPEC-004).
 
-    Returns (functions, unparseable) where unparseable lists files that could
-    not be measured — a real signal (gate counts them as failures), but never
-    a crash: one bad file must not hide the metrics of the rest.
+    Returns (functions, unparseable, scanned_files, empty_paths). Paths that
+    exist but yield zero candidate files are named in empty_paths so the gate
+    can distinguish an empty scan from a clean measured face.
     """
     results: list[FunctionComplexity] = []
     unparseable: list[dict] = []
+    scanned_files = 0
+    empty_paths: list[str] = []
     for root in paths:
         p = Path(root)
         # SEE-1667 A-BUG-09：扫描面与 arch/parity 同源（scanwalk 剪枝
@@ -84,35 +89,45 @@ def collect_paths(paths: list[str | Path]) -> tuple[list[FunctionComplexity], li
             # 顺序——原「同一不可读目录只记一次」的路径去重随之不再需要。
             for d, reason in unreadable:
                 unparseable.append({"file": str(d), "reason": reason})
+            if not files:
+                empty_paths.append(str(root))
+            scanned_files += len(files)
         else:
             files = [p]
+            if p.exists() or p.is_symlink():
+                scanned_files += 1
         for f in files:
             funcs, error = collect_file(f)
             if error is not None:
                 unparseable.append({"file": str(f), "reason": error})
             results.extend(funcs)
-    return results, unparseable
+    return results, unparseable, scanned_files, empty_paths
+
+
+def collect_paths(paths: list[str | Path]
+                  ) -> tuple[list[FunctionComplexity], list[dict]]:
+    """Collect complexity for every .gd/.py file under the given paths.
+
+    Returns (functions, unparseable) where unparseable lists files that could
+    not be measured — a real signal (gate counts them as failures), but never
+    a crash: one bad file must not hide the metrics of the rest.
+    """
+    functions, unparseable, _scanned, _empty = collect_paths_with_stats(paths)
+    return functions, unparseable
 
 
 def _collect_source(src: str, file_name: str) -> list[FunctionComplexity]:
-    # WP1a §SPEC-001: gd2py emits identifier-position `def` verbatim (`def = …`)
-    # and radon rejects the whole file — sanitize the *converted Python IR*
-    # before radon sees it; the GDScript source passes through untouched.
-    python_code = sanitize_python_ir_identifiers(convert_code(src))
-    # Attribution matters for diagnosis: convert_code failures mean the GDScript
-    # itself could not be transpiled; cc_visit failures mean conversion succeeded
-    # but the emitted Python is still invalid for radon (e.g. a Python-keyword
-    # identifier like `var lambda` that the WP1a sanitizer does not cover). Both
-    # surface as SyntaxError at the caller, so the phase must be captured here —
-    # a shared "gd2py conversion failed" label sent us chasing a nonexistent
-    # transpiler bug (SEE-1367 §SPEC-017).
+    # SEE-1769 §SPEC-009: conversion and product validation share one classifier
+    # so convert_error always names the GDScript source/stage; sanitize the
+    # converted Python IR only (the GDScript source is never rewritten).
+    python_code, error = convert_and_validate(src, file_name)
+    if error is not None:
+        raise ConvertError(error)
     try:
         blocks = cc_visit(python_code)
     except SyntaxError as e:
-        raise RadonVisitError(
-            f"radon cc_visit failed on converted source (likely Python-keyword "
-            f"identifier outside the WP1a sanitizer scope, e.g. `var lambda`): {e}"
-        ) from e
+        raise ConvertError(
+            product_error_message(file_name, src, python_code, e)) from e
     return [
         FunctionComplexity(
             file=file_name,
@@ -122,10 +137,6 @@ def _collect_source(src: str, file_name: str) -> list[FunctionComplexity]:
         )
         for b in _function_blocks(blocks)
     ]
-
-
-class RadonVisitError(ValueError):
-    """Converted GDScript could not be processed by radon's cc_visit."""
 
 
 def _collect_python_source(src: str, file_name: str) -> tuple[list[FunctionComplexity], str | None]:

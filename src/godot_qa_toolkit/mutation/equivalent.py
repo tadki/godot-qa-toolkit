@@ -341,6 +341,8 @@ def _static_empty(expr_text: str, src: str,
     try:
         return is_static_empty_string(src, expr_text, line)
     except Exception:
+        # gdstatic 本面为纯 regex/文本判定，无语法漂移类异常的抛出路径
+        # （代码审查 C1 核实）；兜底只覆盖意外的 IO/文本边界情形。
         return False
 
 

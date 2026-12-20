@@ -18,7 +18,9 @@ import os
 from pathlib import Path
 
 from ..registry.functions import build_file_registry
+from .convert_errors import CONVERT_ERROR, classify_failure
 from .sanitizer import sanitize_python_ir_identifiers
+from ..grammar_override import GrammarDriftError
 
 PARITY_VERSION = "parity/1"
 LANES = (
@@ -111,6 +113,23 @@ def _named_group_rows(name: str, entries: list[dict],
     ]
 
 
+def _convert_error_report(gd_source: str, file_label: str) -> dict:
+    """SEE-1769 §SPEC-009: conversion/product validation failure is a named
+    convert_error (distinct from read_error), routed to cc_unmeasured."""
+    reason = classify_failure(gd_source, file_label)
+    return {
+        "file": file_label,
+        "parse": CONVERT_ERROR,
+        "reason": reason,
+        "rows": [
+            _row(f"{file_label}::<convert_error>", "<convert_error>",
+                 "cc_unmeasured")
+        ],
+        "func_entries": 0,
+        "lambda_entries": 0,
+    }
+
+
 def pair_file(gd_source: str, file_label: str,
               registry: dict | None = None) -> dict:
     """Build the per-file parity rows and lane counts (parity/1)."""
@@ -129,7 +148,13 @@ def pair_file(gd_source: str, file_label: str,
             "lambda_entries": 0,
         }
 
-    radon = _radon_records(gd_source)
+    try:
+        radon = _radon_records(gd_source)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：语法漂移不吞成单文件 convert_error——具名上抛
+        raise
+    except Exception:  # noqa: BLE001 — conversion/product failures are data
+        return _convert_error_report(gd_source, file_label)
     radon_by_name: dict[str, list[int]] = {}
     # radon's cc_visit output order does NOT follow source order once classes
     # are present (fixture-verified) — sorting by lineno restores the source
@@ -248,15 +273,21 @@ def _aggregate_results(
         "inner_class_files": 0,
         "lambda_gap_total": 0,
         "unparseable": 0,
+        "parse_error": 0,
         "read_error": 0,
+        "convert_error": 0,
         **{lane: 0 for lane in LANES},
     }
     for rel, report, registry in results:
         summary["files"] += 1
         summary["func_entries"] += report["func_entries"]
         summary["lambda_entries"] += report["lambda_entries"]
+        if report["parse"] == "error":
+            summary["parse_error"] += 1
         if report["parse"] == "read_error":
-            summary["read_error"] = summary.get("read_error", 0) + 1
+            summary["read_error"] += 1
+        if report["parse"] == CONVERT_ERROR:
+            summary["convert_error"] += 1
         if report["parse"] != "ok":
             summary["unparseable"] += 1
         for lane, count in report["lanes"].items():
@@ -284,7 +315,9 @@ def _aggregate_results(
     closure_baseline = (
         summary["func_entries"]
         + summary["lambda_entries"]
-        + summary.get("read_error", 0)
+        + summary["parse_error"]
+        + summary["read_error"]
+        + summary["convert_error"]
     )
     summary["closure_ok"] = lanes_total == closure_baseline
     file_reports.sort(key=lambda r: r["file"])
@@ -304,6 +337,10 @@ def _parity_file_task(task: tuple[str, str]) -> tuple[str, dict, dict]:
     path, label = task
     try:
         return _parity_file_task_inner(path, label)
+    except GrammarDriftError:
+        # SEE-1769 ①e-2：漂移穿池上抛（cli.main 转单 JSON 信封），不在
+        # diagnostic-only 车道里静默成 read_error
+        raise
     except Exception as e:  # noqa: BLE001 — 单文件异常隔离进记账
         report = {
             "file": label,

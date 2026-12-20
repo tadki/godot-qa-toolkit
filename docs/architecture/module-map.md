@@ -2,8 +2,8 @@
 
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义见其中的「deferred 登记」
-> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-20，源码 `9bc51333`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）；落点见[文档索引](../README.md)
+> **核对基准**：2026-12-20，源码 `0c50b687` ⊕ `b7708162`（本合并双方头；§SPEC-001 拆分后随本文档同步收敛）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -55,25 +55,29 @@ flowchart TB
 
 | 单元 | M：依赖 | D：依赖 | 出处（M 的发起文件） |
 |---|---|---|---|
-| `cli.py` | `doctor`、`gutrun` | `arch`、`complexity`、`coverage`、`gherkin`、`gutexec`、`measurement`、`mutation`、`projectroot`、`registry`、`risk`、`source_io`、`timing` | `cli.py` 顶部的两行 import |
+| `cli.py` | `doctor`、`grammar_override`、`gutrun` | `arch`、`complexity`、`coverage`、`gherkin`、`gutexec`、`measurement`、`mutation`、`projectroot`、`registry`、`risk`、`source_io`、`timing` | `cli.py` 顶部的三行 import |
 | `gutrun.py` | `gutexec` | `cli`、`measurement` | `gutrun.py` |
 | `doctor.py` | 无 | 无 | — |
 | `gherkin/` | `digest`、`gutexec` | `fileops` | `suite.py`；`addon`、`run`、`suite`、`mutate_runner` |
-| `mutation/` | `digest`、`gd_ast_utils`、`gutexec`、`registry`、`source_io`、`timing` | `measurement`、`projectroot` | `truth_select`、`coverlink`、`runner`、`executor` 等 |
-| `measurement/` | `coverage`、`digest`、`fileops`、`gherkin`、`gutexec` | `mutation`、`registry`、`risk` | `arms`、`orchestrator`、`increment`、`instrument`、`shadowio` |
+| `mutation/` | `digest`、`gd_ast_utils`、`grammar_override`、`gutexec`、`registry`、`source_io`、`timing` | `measurement`、`projectroot` | `truth_select`、`coverlink`、`runner`、`executor` 等；`executor_impl`、`ops`、`planning`、`runner_dryrun` 到 `grammar_override` |
+| `measurement/` | `coverage`、`digest`、`fileops`、`gherkin`、`grammar_override`、`gutexec` | `mutation`、`registry`、`risk` | `arms`、`orchestrator`、`increment`、`instrument`、`shadowio`；`arms_stage`、`instrument` 到 `grammar_override` |
 | `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`mutation`、`registry`、`timing` | `source_io` | `mapping`、`runner`、`evidence`、`instrument` |
-| `risk/` | `complexity`、`digest`、`measurement`、`registry` | `coverage`、`mutation`、`source_io` | `identity`、`shadow`、`map_measure` |
-| `complexity/` | `registry` | `scanwalk`、`source_io` | `parity.py` 到 `registry.functions` |
-| `registry/` | `complexity`、`digest`、`gd_ast_utils` | 无 | `functions.py` 到 `complexity.gd_ast_oracle` |
-| `arch/` | 无 | `scanwalk` | `collector.py` |
+| `risk/` | `complexity`、`digest`、`measurement`、`registry` | `coverage`、`grammar_override`、`mutation`、`source_io` | `identity`、`shadow`、`map_measure` |
+| `complexity/` | `grammar_override`、`registry` | `grammar_override`、`scanwalk`、`source_io` | `parity.py` 到 `registry.functions` 与 `grammar_override` |
+| `registry/` | `complexity`、`digest`、`gd_ast_utils`、`grammar_override` | 无 | `functions.py` 到 `complexity.gd_ast_oracle` 与 `grammar_override` |
+| `arch/` | `complexity` | `scanwalk` | `collector.py` 到 `complexity.convert_errors` |
 | `gutexec/` | `digest` | 无 | `_prewarm.py` |
+| `__init__.py`（包 init） | `grammar_override` | 无 | 包导入即安装运行时语法覆盖层（`grammar_override.install()`，gdtoolkit 缺席即跳过） |
+| `grammar_override.py` | 无 | 无 | — |
 | `projectroot.py` | 无 | `gutexec`、`mutation` | 延迟到 `gutexec.engine` 与 `mutation.shadow` |
 | `timing.py` | 无 | `gutexec` | 延迟到 `gutexec.engine` |
 | `fsprobe.py` | 无 | `gutexec` | 延迟到 `gutexec.engine`（模块未接线） |
 
-矩阵里没有出现的 `digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py` 五个模块，M 与 D 都是空。依据：AST import 扫描，2026-12-11，`9e01671`（解析每个 `.py` 的 `import` 与 `from … import`，相对 import 解析到单元；不引入业务代码）。
+矩阵里没有出现的 `digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py` 五个模块，M 与 D 都是空。依据：AST import 扫描，2026-12-20，`8a903c1f`（解析每个 `.py` 的 `import` 与 `from … import`，相对 import 解析到单元；不引入业务代码）。
 
 `complexity` 与 `registry` 互相依赖，但发生在不同文件上：`complexity/parity.py` 在模块级导入 `registry.functions`，`registry/functions.py` 在模块级导入 `complexity.gd_ast_oracle`；两个文件之间没有直接的循环。
+
+`arch` 模块级依赖 `complexity`：`arch/collector.py` 只取 `complexity.convert_errors` 的转换失败分类，`complexity` 不反向依赖 `arch`。包内各域对 `grammar_override` 的依赖都只是取 `GrammarDriftError` 这一个异常类，机制见 [ADR-0026](../adr/0026-d003-runtime-grammar-override.md)。
 
 ## 3. 依赖与红线
 
@@ -83,7 +87,7 @@ flowchart TB
 |---|---|---|---|
 | Godot 进程只由 `gutexec/engine.py` 创建 | 标准库 | 任何其它文件里的进程创建 | `tests/unit/lint_rules_see1658_s8.py`（S8）：放行文件只有 `src/godot_qa_toolkit/gutexec/engine.py`，具名豁免清单为空；由 `tests/unit/test_atomization_lint_s8_see1704.py` 执行 |
 | `gutexec` 不 import 业务包 | 标准库与 `digest` | `mutation`、`measurement`、`gherkin`、`coverage`、`risk`、`registry`、`complexity`、`arch`、`cli` | 未守卫；实测 `gutexec/` 内唯一的包内 import 是 `_prewarm.py` 的 `from ..digest import sha256_file` |
-| 中立叶模块零内部依赖 | 标准库 | 包内任何其它模块 | 未守卫；实测五个模块没有任何包内 import |
+| 中立叶模块零内部依赖 | 标准库 | 包内任何其它模块 | 未守卫；实测六个模块没有任何包内 import |
 
 没有被测试守卫的两条靠例行维护里的手工自检维持：改完 import 之后重跑一次 AST import 扫描，对照第 2.1 节的矩阵。
 
@@ -100,6 +104,7 @@ flowchart TB
 | `scanwalk.py` | 静态扫描命令共用的目录枚举与剪枝 | `complexity`（延迟）、`arch`（延迟） |
 | `source_io.py` | 源码路径锚定与读文件，读失败按文件隔离 | `mutation`、`complexity`、`coverage`、`risk`（后三者延迟） |
 | `fileops.py` | 临时目录的统一删除阶梯 | `measurement`、`gherkin`（延迟） |
+| `grammar_override.py` | 运行时语法覆盖层：包 init 幂等挂 `gdtoolkit.parser.parser.Parser._get_parser` 类级 wrap，只对 `gdscript.lark` 注入字符串键 Lua 字典规则，锚点漂移抛 `GrammarDriftError` | `__init__.py`（包 init）、`cli.py`、`complexity`、`mutation`、`measurement`、`registry`（以上模块级）；`complexity.convert_errors`、`risk`（延迟）。模块级不依赖包内任何模块，`gdtoolkit` 与 `lark` 只在函数内导入；落盘的补丁语法文件登记在 [artifacts-and-cache.md](artifacts-and-cache.md) |
 
 新增一个零内部依赖的模块时，把它加进本表与第 2.1 节的矩阵。
 
@@ -109,7 +114,9 @@ flowchart TB
 
 | 延迟方 | 延迟导入 | 作用 |
 |---|---|---|
-| `cli.py` | 除 `doctor`、`gutrun` 之外的全部单元 | 处理器被调用时才加载；没有 gdtoolkit 的最小环境也能启动 CLI |
+| `cli.py` | 除 `doctor`、`grammar_override`、`gutrun` 之外的全部单元 | 处理器被调用时才加载；没有 gdtoolkit 的最小环境也能启动 CLI |
+| `__init__.py`（包 init） | `grammar_override`（安装只吞 `ImportError`） | 任何 gqt 模块被导入都先装上运行时语法覆盖层；gdtoolkit 缺席即跳过，CLI 照常启动 |
+| `complexity`（`convert_errors.py`）、`risk`（`identity.py`） | `grammar_override` | 取 `GrammarDriftError`，放在兜底的 `except` 之前具名上抛 |
 | `measurement` ↔ `mutation` | 互相都只在函数内导入 | 避免两个包在加载期形成循环 |
 | `gutrun.py` | `cli`（`_emit` 等输出辅助）、`measurement.classify` | 处理器只在执行时取用 |
 | `projectroot.py` | `mutation.shadow`（取导入缓存判据）、`gutexec.engine` | 首次导入引导只在需要时拉引擎 |
@@ -118,7 +125,7 @@ flowchart TB
 | `risk` | `coverage`、`mutation`、`source_io` | 风险测量按需调用覆盖投影 |
 | `arch`、`complexity` | `scanwalk`、`source_io` | 枚举与读文件在扫描时才加载 |
 
-`cli.py` 的延迟导入目前没有测试守卫（未守卫）。依据：AST import 扫描，2026-12-11，`9e01671`。
+`cli.py` 的延迟导入目前没有测试守卫（未守卫）。依据：AST import 扫描，2026-12-20，`8a903c1f`。
 
 ### 3.3 未接线模块登记表
 

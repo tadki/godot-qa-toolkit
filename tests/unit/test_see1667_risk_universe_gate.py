@@ -35,6 +35,8 @@ def _fixture(tmp_path, monkeypatch):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     root = tmp_path / "proj"
     (root / "src").mkdir(parents=True)
+    # SEE-1769 §SPEC-011：默认 --core-tests 路径是生效测量面的必备夹具
+    (root / "tests" / "unit").mkdir(parents=True)
     for name in ("a.gd", "other.gd"):
         (root / "src" / name).write_text("extends RefCounted\n",
                                          encoding="utf-8")

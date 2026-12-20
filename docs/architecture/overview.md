@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`
 > **关联契约**：[契约入口](../contract.md)；公共信封与边界见 [envelope.md](../contracts/envelope.md)
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；其余决策记录见[文档索引](../README.md)
-> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-20，源码 `8a903c1f`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -31,7 +31,7 @@ flowchart TB
         GUTEXEC["gutexec/：唯一创建 Godot 进程的包"]
     end
     subgraph L3["中立叶模块：零内部依赖"]
-        LEAF["digest.py · fileops.py · gd_ast_utils.py · scanwalk.py · source_io.py"]
+        LEAF["digest.py · fileops.py · gd_ast_utils.py · scanwalk.py · source_io.py · grammar_override.py"]
     end
     subgraph L4["准叶模块：模块级零内部依赖，只有延迟 import"]
         PROOT["projectroot.py"]
@@ -118,8 +118,8 @@ flowchart LR
 | 红线 | 守卫它的测试 | 依据 |
 |---|---|---|
 | Godot 进程只由 `gutexec/engine.py` 创建 | `tests/unit/lint_rules_see1658_s8.py`（S8） | `S8_ALLOWED_FILE`；豁免清单为空 |
-| `gutexec` 不 import 任何业务包 | 未守卫 | AST import 扫描，2026-12-11，`9e01671` |
-| 中立叶模块不依赖包内任何其它模块 | 未守卫 | AST import 扫描，2026-12-11，`9e01671` |
+| `gutexec` 不 import 任何业务包 | 未守卫 | AST import 扫描，2026-12-20，`8a903c1f` |
+| 中立叶模块不依赖包内任何其它模块 | 未守卫 | AST import 扫描，2026-12-20，`8a903c1f` |
 
 ## 4. 关键状态与副作用
 

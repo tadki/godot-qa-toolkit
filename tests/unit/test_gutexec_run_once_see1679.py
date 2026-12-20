@@ -111,10 +111,13 @@ class TestStatusMapping:
         assert r.rc == 0
 
     def test_rc1_plain_failure_is_failed(self, proj, monkeypatch):
+        """SEE-1769 §SPEC-002：有 GUT 运行证据的失败仍是 failed；无证据的
+        rc≠0（立即退出/拉起失败）改归 launch_error（由 §SPEC-002 套件钉）。"""
         monkeypatch.setattr(
             gengine, "spawn_godot",
-            lambda argv, **k: FakeCompleted(stdout="boom\n", stderr="",
-                                            returncode=1))
+            lambda argv, **k: FakeCompleted(
+                stdout="* test_a_fail\n[Failed]\n", stderr="",
+                returncode=1))
         r = run_once(_request(proj))
         assert r.status == "failed"
         assert r.rc == 1

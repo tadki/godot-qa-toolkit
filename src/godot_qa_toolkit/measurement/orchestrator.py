@@ -935,15 +935,12 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
     """gut_face dirs 经 exclusions[gut_dir] 消费侧过滤的唯一出处
     （SEE-1667 B-BUG-003：懒基线面与插桩臂分片共用——此前过滤只在
     懒基线面生效，插桩臂照跑被排除目录的测试）。recipe JSON 与哈希
-    不变（gut_face.dirs 原样保留，过滤发生在消费侧）；条目匹配规则
-    沿用现状（strip('/') 后整串相等）。"""
-    dirs = list((recipe.get("gut_face") or {}).get("dirs") or [])
-    excluded = {str(x.get("entry") or "").strip("/")
-                for x in (recipe.get("exclusions") or [])
-                if x.get("scope") == "gut_dir"}
-    if excluded:
-        dirs = [d for d in dirs if d.strip("/") not in excluded]
-    return dirs
+    不变（gut_face.dirs 原样保留，过滤发生在消费侧）。SEE-1769：
+    条目/面目录形态归一为相对路径；子目录排除保留父目录（脚本面在
+    `exclusion_face.gut_face_gut_args` 收窄）。"""
+    from .exclusion_face import gut_dirs_after_exclusions as _canon_dirs
+
+    return _canon_dirs(recipe)
 
 
 def _gutconfig_face_args(recipe: dict) -> list[str]:
@@ -951,8 +948,9 @@ def _gutconfig_face_args(recipe: dict) -> list[str]:
     dirs 的并集，经 gut_dirs_after_exclusions 消费侧过滤）；空 dirs =
     GUT 读 .gutconfig 缺省面（不传 -gdir）。§SPEC-031（R4）：recipe
     exclusions 的 gut_dir 黑名单在此真正执行——被排除目录不进 -gdir 面。"""
-    dirs = gut_dirs_after_exclusions(recipe)
-    return [("-gdir=" + ",".join(dirs))] if dirs else []
+    from .exclusion_face import gut_face_gut_args
+
+    return gut_face_gut_args(recipe, recipe)
 
 def _acquire_lazy_baseline(project_root: Path, gut_args: list[str],
                            timeout_s: int) -> tuple[set, dict]:

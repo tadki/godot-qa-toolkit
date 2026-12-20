@@ -312,7 +312,12 @@ def test_run_mutation_wraps_counted_deterministic_clock(tmp_path,
     result = runner_mod.run_mutation(target, proj, budget=10, timeout_s=60,
                                      tests_glob=None)
     s = result["summary"]
-    assert s["stage_timings"]["test_scan"] == 1.0
+    # SEE-1769 ①g（§SPEC-010）：runtime-mapping 选面（resolve_selection）
+    # 从单元级 test_scan 归位 selection（D-010 语义）——test_scan 是父层
+    # 编排阶段、单元恒 0；选面的 1 tick 差落在 selection（叠加
+    # site_granularity 的真实钟读数，故下限钉）。
+    assert s["stage_timings"]["test_scan"] == 0.0
+    assert s["stage_timings"]["selection"] >= 1.0
     assert s["stage_timings"]["prefilter"] == 1.0
     assert s["stage_timings"]["baseline"] == 1.5  # 假体实测 elapsed
     assert s["stage_timings"]["per_mutant"] == 1.0

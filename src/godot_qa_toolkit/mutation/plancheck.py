@@ -292,3 +292,10 @@ def build_plan_blocked_payload(plan: dict, failures: "list | None" = None,
                    "summary": {"error": "plan_blocked", "plan": plan},
                    "failures": failures}
     return payload
+
+
+# SEE-1772 §SPEC-007 I16：P1 级别警告筛选公开谓词（入口不再手写）。
+def filter_p1_warnings(problems: list) -> list:
+    """plan["problems"] 中 level=="P1" 且 severity=="warning" 的子集。"""
+    return [p for p in problems
+            if p.get("level") == "P1" and p.get("severity") == "warning"]

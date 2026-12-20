@@ -70,8 +70,8 @@ def _p1_prepare_gate(args: argparse.Namespace, plan: dict) -> "int | None":
     目标不存在时交由下游原错误契约。SEE-1623 M1：显式 `--tests` 用户
     接管测试面——映射前置对显式面不适用（此前 prepare_required 阻断，
     显式面接管语义名存实亡）。"""
-    p1 = [p for p in plan["problems"]
-          if p.get("level") == "P1" and p.get("severity") == "warning"]
+    from .mutation.plancheck import filter_p1_warnings
+    p1 = filter_p1_warnings(plan["problems"])
     if not p1:
         return None
     map_blockers = [p for p in p1
@@ -379,8 +379,8 @@ def _mutation_intolerant_disclosure(result: dict, led: dict,
     it_flag = getattr(args, "intolerant_tests", None)
     if it_flag:
         declared = getattr(args, "_intolerant_declared", 0)
-        built = any(e.get("action") in ("generate", "rebuild")
-                    for e in led["events"])
+        from .mutation.truth_select import is_map_built_from_events
+        built = is_map_built_from_events(led["events"])
         if getattr(args, "dry_run", False):
             effective, reason = False, (
                 "declaration is not consumed by the --select full site "

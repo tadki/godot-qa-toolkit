@@ -57,9 +57,26 @@ _COUNT_KEYS = tuple(_VERDICT_FIELD.values())
 _pruned_roots: set[str] = set()
 
 
+_run_seq_ms = -1
+_run_seq = 0
+
+
 def new_run_id() -> str:
-    """可排序的 run 标识（毫秒时间戳 + pid，跨进程唯一）。"""
-    return f"{int(time.time() * 1000):013d}-{os.getpid()}"
+    """可排序的 run 标识（毫秒时间戳 + pid + 进程内序号）。
+
+    SEE-1769 ①h：此前「毫秒时间戳 + pid」在同进程两次调用落在同一毫秒时
+    碰撞（QA 快车道实测 run 目录串台）——加固定宽度进程内序号：同步同
+    毫秒递增、毫秒变化归零，保证进程内严格唯一且按名排序仍 = 创建时序；
+    跨进程仍由 pid 区分。
+    """
+    global _run_seq_ms, _run_seq
+    ms = int(time.time() * 1000)
+    if ms == _run_seq_ms:
+        _run_seq += 1
+    else:
+        _run_seq_ms = ms
+        _run_seq = 0
+    return f"{ms:013d}-{os.getpid()}-{_run_seq:06d}"
 
 
 def progress_root(project_root: str) -> Path:

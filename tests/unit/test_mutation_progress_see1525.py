@@ -299,6 +299,23 @@ class TestProgressFile:
                    for n in names}
         assert workers == {"w0", "w1"}
 
+    def test_new_run_id_unique_within_same_millisecond(self, monkeypatch):
+        """①h（QA 快车道竞态）：冻结时钟让两次调用落在同一毫秒——此前
+        「毫秒 + pid」碰撞出同 id；修后进程内严格唯一且按名排序 = 创建
+        时序（毫秒 + 进程内序号）。"""
+        monkeypatch.setattr(progress.time, "time", lambda: 1700000000.0005)
+        ids = [progress.new_run_id() for _ in range(5)]
+        assert len(set(ids)) == 5, ids
+        assert ids == sorted(ids), ids  # 按名排序仍 = 创建时序
+        assert all("/" not in rid for rid in ids)  # 可作目录名
+
+    def test_new_run_id_orders_across_milliseconds(self, monkeypatch):
+        clock = iter([1700000000.0001, 1700000000.0002])
+        monkeypatch.setattr(progress.time, "time", lambda: next(clock))
+        a = progress.new_run_id()
+        b = progress.new_run_id()
+        assert a < b, (a, b)
+
     def test_reader_prefers_newest_run(self, tmp_path, killing_gut):
         proj, target = _write_project(tmp_path)
         run_mutation(target, proj, budget=2, tests_glob=TESTS_GLOB)

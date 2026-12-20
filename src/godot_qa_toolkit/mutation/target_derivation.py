@@ -15,6 +15,8 @@ import subprocess
 
 from pathlib import Path
 
+from ..cli_envelope import emit_error, _emit
+
 
 
 FILE_LINES_RE = re.compile(r"^(?P<file>.+\.gd)#(?P<spec>[0-9][0-9,\-]*)$")

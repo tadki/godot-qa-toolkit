@@ -103,6 +103,14 @@ def parse_probe_keys(raw_keys: str) -> list[str]:
     return keys
 
 
+# SEE-1772 §SPEC-007 I10：keys 模式预检公开单源（compile_keys_auto_suite
+# 与入口 --keys --out-dir 分支共用；错误类型与出现顺序不变）。
+def preflight_and_resolve_keys(root, key_list):
+    compile_preflight(root)          # AddonError：schema 缺/损/漂移等
+    for k in key_list:
+        resolve_feature(root, k)     # AddonError：未知 key / 缺根 / 空集
+
+
 def compile_keys_auto_suite(project_root: str | Path,
                             keys: list[str]) -> dict:
     """自动创建私有套件并编译选中 keys（§SPEC-016 / C1-R2）。
@@ -115,9 +123,7 @@ def compile_keys_auto_suite(project_root: str | Path,
     selected = sorted({normalize_feature_key(k) for k in keys})
     if not selected:
         raise SuiteError("no keys parsed")
-    compile_preflight(root)          # AddonError：schema 缺/损/漂移等
-    for k in selected:
-        resolve_feature(root, k)     # AddonError：未知 key / 缺根 / 空集
+    preflight_and_resolve_keys(root, selected)
     suite_dir = create_suite_dir(root)
     try:
         return compile_keys_to_suite(root, selected, suite_dir)

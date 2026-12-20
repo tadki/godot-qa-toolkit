@@ -20,7 +20,7 @@ import re
 from . import cli_envelope
 from .mutation.target_derivation import (
     MutationTargetsUnavailable,
-    git_diff_changed_names as _git_diff_changed_names,
+    git_diff_changed_names as _git_diff_changed_names,  # noqa: F401 — 再导出
     git_diff_targets as _git_diff_targets_impl,
 )
 

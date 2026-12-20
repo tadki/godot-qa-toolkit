@@ -18,7 +18,8 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
     from .gherkin.compile import compile_feature
     from .gherkin.run import gherkin_error_envelope
     from .gherkin.suite import (SuiteError, compile_keys_auto_suite,
-                               compile_keys_to_suite)
+                               compile_keys_to_suite,
+                               preflight_and_resolve_keys)
 
     keys = getattr(args, "keys", None)
     out_dir = getattr(args, "out_dir", None)
@@ -36,9 +37,7 @@ def _gherkin_compile(args: argparse.Namespace) -> int:
         key_list = [k.strip() for k in keys.split(",") if k.strip()]
         try:
             if out_dir:
-                compile_preflight(args.project_root)
-                for k in key_list:
-                    resolve_feature(args.project_root, k)
+                preflight_and_resolve_keys(args.project_root, key_list)
                 rec = compile_keys_to_suite(args.project_root, key_list,
                                             _P(out_dir).resolve())
             else:

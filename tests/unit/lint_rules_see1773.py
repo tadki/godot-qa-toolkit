@@ -429,49 +429,75 @@ def _import_aliases(rel: str, tree,
     aliases: "dict[str, str]" = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name in module_set:
-                    aliases[alias.asname or alias.name.split(".")[0]] = \
-                        alias.name
+            _alias_from_bare_import(aliases, node, module_set)
         elif isinstance(node, ast.ImportFrom) and (
                 node.level == 0
                 and (node.module or "").startswith("godot_qa_toolkit")
                 or node.level > 0):
-            if node.level == 0:
-                base_parts = node.module.split(".")
-            else:
-                base_parts = pkg[:len(pkg) - (node.level - 1)] \
-                    + (node.module.split(".") if node.module else [])
-            base = ".".join(base_parts)
-            for alias in node.names:
-                full = f"{base}.{alias.name}" if base else alias.name
-                if full in module_set:
-                    aliases[alias.asname or alias.name] = full
+            _alias_from_from_import(aliases, node, pkg, module_set)
     return aliases
+
+
+def _alias_from_bare_import(aliases, node, module_set) -> None:
+    """``import godot_qa_toolkit.pkg.mod as a`` 绑定（无别名绑首段）。"""
+    for alias in node.names:
+        if alias.name in module_set:
+            aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+
+
+def _alias_from_from_import(aliases, node, pkg, module_set) -> None:
+    """``from <pkg> import mod as a`` 绑定（含相对层级换算）。"""
+    if node.level == 0:
+        base_parts = node.module.split(".")
+    else:
+        base_parts = pkg[:len(pkg) - (node.level - 1)] \
+            + (node.module.split(".") if node.module else [])
+    base = ".".join(base_parts)
+    for alias in node.names:
+        full = f"{base}.{alias.name}" if base else alias.name
+        if full in module_set:
+            aliases[alias.asname or alias.name] = full
 
 
 def _has_write(tree, name: str) -> bool:
     """同模块写点：global 声明 / AugAssign / Subscript Store / 原地
     变更方法调用（Name 载荷）。"""
+    if _has_global_write(tree, name):
+        return True
+    return _has_stmt_write(tree, name)
+
+
+def _has_global_write(tree, name: str) -> bool:
+    """任一 ``global name`` 声明（global 只为赋值而声明）。"""
+    return any(isinstance(node, ast.Global) and name in node.names
+               for node in ast.walk(tree))
+
+
+def _has_stmt_write(tree, name: str) -> bool:
+    """语句级写点：Name 目标的 AugAssign / Subscript Store / 原地变更
+    方法调用。"""
     for node in ast.walk(tree):
-        if isinstance(node, ast.Global) and name in node.names:
-            return True
-        if isinstance(node, ast.AugAssign) \
-                and isinstance(node.target, ast.Name) \
-                and node.target.id == name:
-            return True
-        if isinstance(node, ast.Subscript) \
-                and isinstance(node.ctx, ast.Store) \
-                and isinstance(node.value, ast.Name) \
-                and node.value.id == name:
-            return True
-        if (isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == name
-                and node.func.attr in _MUTATING_METHODS):
+        if _name_stmt_write(node, name):
             return True
     return False
+
+
+def _name_stmt_write(node, name: str) -> bool:
+    """单个节点的 Name 载荷写点形态。"""
+    if isinstance(node, ast.AugAssign) \
+            and isinstance(node.target, ast.Name) \
+            and node.target.id == name:
+        return True
+    if isinstance(node, ast.Subscript) \
+            and isinstance(node.ctx, ast.Store) \
+            and isinstance(node.value, ast.Name) \
+            and node.value.id == name:
+        return True
+    return (isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == name
+            and node.func.attr in _MUTATING_METHODS)
 
 
 def _cross_write_attrs(tree, aliases,
@@ -482,34 +508,68 @@ def _cross_write_attrs(tree, aliases,
     hit: "set[str]" = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
-            for t in node.targets:
-                if (isinstance(t, ast.Attribute)
-                        and isinstance(t.value, ast.Name)
-                        and t.attr in target_names
-                        and aliases.get(t.value.id)):
-                    hit.add(t.attr)
-        if isinstance(node, ast.AugAssign) \
-                and isinstance(node.target, ast.Attribute) \
-                and isinstance(node.target.value, ast.Name):
-            t_rel = aliases.get(node.target.value.id)
-            if t_rel and node.target.attr in target_names:
-                hit.add(node.target.attr)
-        if isinstance(node, ast.Subscript) \
-                and isinstance(node.ctx, ast.Store) \
-                and isinstance(node.value, ast.Attribute) \
-                and isinstance(node.value.value, ast.Name):
-            t_rel = aliases.get(node.value.value.id)
-            if t_rel and node.value.attr in target_names:
-                hit.add(node.value.attr)
-        if (isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Attribute)
-                and isinstance(node.func.value.value, ast.Name)):
-            t_rel = aliases.get(node.func.value.value.id)
-            if t_rel and node.func.value.attr in target_names \
-                    and node.func.attr in _MUTATING_METHODS:
-                hit.add(node.func.value.attr)
+            _xw_assign(node, aliases, target_names, hit)
+        else:
+            attr = _xw_stmt_attr(node, aliases, target_names)
+            if attr:
+                hit.add(attr)
     return hit
+
+
+def _xw_assign(node, aliases, target_names, hit) -> None:
+    """Assign 的 Attribute 目标写点形态。"""
+    for t in node.targets:
+        if (isinstance(t, ast.Attribute)
+                and isinstance(t.value, ast.Name)
+                and t.attr in target_names
+                and aliases.get(t.value.id)):
+            hit.add(t.attr)
+
+
+def _xw_stmt_attr(node, aliases, target_names) -> "str | None":
+    """AugAssign / Subscript Store / 原地变更方法调用的目标属性名。"""
+    attr = _xw_aug_or_subscript(node, aliases, target_names)
+    if attr:
+        return attr
+    return _xw_mutating_call(node, aliases, target_names)
+
+
+def _xw_aug_or_subscript(node, aliases, target_names) -> "str | None":
+    """AugAssign 的 Attribute 目标 / Subscript Store 的 Attribute 载荷。"""
+    for kind, target, value in _xw_stmt_targets(node):
+        if (isinstance(target, ast.Attribute)
+                and isinstance(value, ast.Name)
+                and target.attr in target_names
+                and aliases.get(value.id)):
+            return target.attr
+    return None
+
+
+def _xw_stmt_targets(node):
+    """节点的 (kind, target, value) 三元组（AugAssign/Subscript 各一）。"""
+    out = []
+    if isinstance(node, ast.AugAssign) \
+            and isinstance(node.target, ast.Attribute):
+        out.append(("aug", node.target, node.target.value))
+    if isinstance(node, ast.Subscript) \
+            and isinstance(node.ctx, ast.Store) \
+            and isinstance(node.value, ast.Attribute):
+        out.append(("sub", node.value, node.value.value))
+    return out
+
+
+def _xw_mutating_call(node, aliases, target_names) -> "str | None":
+    """原地变更方法调用的目标属性名。"""
+    if not (isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Attribute)
+            and isinstance(node.func.value.value, ast.Name)):
+        return None
+    t_rel = aliases.get(node.func.value.value.id)
+    if t_rel and node.func.value.attr in target_names \
+            and node.func.attr in _MUTATING_METHODS:
+        return node.func.value.attr
+    return None
 
 
 def module_state_candidates(files) -> "dict[tuple[str, str], int]":

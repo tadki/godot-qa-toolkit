@@ -224,25 +224,28 @@ def offenders(files, exempt=_L2_EXEMPT) -> list:
 
 FILE_LINE_LIMIT = 800
 
-# 存量超线基线（基线建立于交付头 871ae05a，值为当时的逐文件行数，
-# splitlines 口径）：只登记基线建立时真实 ≥800 行的文件，不得用来掩盖
-# 新增超线文件。文件降回 <800 行或被删除 → 条目陈旧须摘除；基线内
-# 文件行数超过登记值 → 变长即红；回落（仍 ≥800）不红（棘轮 max_seen
-# 口径：登记值即历史最高，允许回落后再回升到登记值以内）。
+# 存量超线基线（初建于交付头 871ae05a；随并入 master b7708162 的
+# SEE-1769 增量在 4665c371 重述——cli/runner/planning/equivalent/
+# test_risk/test_see1564 六条计数上抬与 executor.py 新条目均为并入侧
+# 既有事实，非本批增长；splitlines 口径）：只登记当前真实 ≥800 行的
+# 文件，不得用来掩盖新增超线文件。文件降回 <800 行或被删除 → 条目
+# 陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落（仍 ≥800）
+# 不红（棘轮 max_seen 口径：登记值即历史最高，允许回落后再回升到
+# 登记值以内）。
 _FILE_LENGTH_BASELINE = {
-    "src/godot_qa_toolkit/cli.py": 3321,
+    "src/godot_qa_toolkit/cli.py": 3416,
     "src/godot_qa_toolkit/measurement/increment.py": 2672,
     "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "tests/unit/test_final_review_r25.py": 1517,
     "src/godot_qa_toolkit/mutation/truth_select.py": 1488,
-    "src/godot_qa_toolkit/mutation/runner.py": 1354,
+    "src/godot_qa_toolkit/mutation/runner.py": 1359,
     "tests/unit/test_c3_integration_see1631.py": 1281,
     "src/godot_qa_toolkit/measurement/attribution.py": 1240,
     "src/godot_qa_toolkit/mutation/reporting.py": 1071,
     "src/godot_qa_toolkit/gutexec/engine.py": 1063,
     "src/godot_qa_toolkit/measurement/orchestrator.py": 1036,
-    "src/godot_qa_toolkit/mutation/planning.py": 995,
+    "src/godot_qa_toolkit/mutation/planning.py": 999,
     "tests/unit/test_gherkin_v2_see1468.py": 985,
     "tests/unit/test_see1666_cli_envelope.py": 952,
     "tests/unit/test_mutation_eta_see1754.py": 931,
@@ -252,10 +255,11 @@ _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/gherkin/mutate_runner.py": 868,
     "tests/unit/test_see1728_k.py": 865,
     "tests/unit/test_see1668_harden_threading.py": 862,
-    "src/godot_qa_toolkit/mutation/equivalent.py": 848,
-    "tests/unit/test_risk_see1546.py": 845,
+    "src/godot_qa_toolkit/mutation/equivalent.py": 850,
+    "tests/unit/test_risk_see1546.py": 853,
     "src/godot_qa_toolkit/mutation/verdict_source.py": 834,
-    "tests/unit/test_see1564_hardener_strengthen.py": 811,
+    "src/godot_qa_toolkit/mutation/executor.py": 803,  # SEE-1769 并入（b7708162），非本批增长
+    "tests/unit/test_see1564_hardener_strengthen.py": 816,
 }
 
 

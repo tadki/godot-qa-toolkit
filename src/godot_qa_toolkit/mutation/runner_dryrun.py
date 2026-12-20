@@ -108,17 +108,17 @@ def _caliper_serial_disclosure(s: dict, select_ids, select_lines,
         s.update(cap_disc)
 
 
-def _core_setup(file_path, project_root, tests_glob, binary_kind,
-                worker_channel, identity, selection_meta, select_mode, clock,
-                mutation_warning, dry_run=False) -> tuple:
-    """core 前置：目标锚定、选面解析、源码/身份/路由、收集与 manifest 标定。
-    返回 (error_result_or_None, ctx)；error 在场时 ctx 为空（目标缺失 /
-    收集异常 → error 契约）。"""
+def _setup_anchor_target(file_path, project_root) -> Path:
     path = Path(anchor_to_project_root(file_path, project_root))
     if not path.is_file():
         raise FileNotFoundError(
             f"mutation target not found: {file_path} (anchored: {path})")
-    selection_meta = dict(selection_meta or {})
+    return path
+
+
+def _setup_selection_glob(path, tests_glob, project_root, selection_meta,
+                          select_mode, clock) -> tuple:
+    """runtime-mapping 选面（selection 阶段）。"""
     # SEE-1583 §SPEC-012：串行/卡尺路径与编排路径同源遵守 select_mode
     # （SEE-1587 默认 line）——不可用映射 fail-loud，无静默全脸路径。
     # SEE-1587：显式 --tests 也经同一守门函数，披露「未使用行级选面」。
@@ -130,17 +130,22 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
     with clock.stage("selection"):
         # §SPEC-032/D1：run 阶段不再自己续新 map（prepare 后再漂移 →
         # 既有具名失败、零 mutant）——renew 固定 False
-        tests_glob, selection_meta = _resolve_auto_glob(
+        return _resolve_auto_glob(
             tests_glob, str(path), project_root, selection_meta,
             select_mode=select_mode, allow_renew=False)
+
+
+def _bind_face_scripts(selection_meta) -> None:
     # 活绑定写回 runner 命名空间：def 与全部读侧（含 reporting 的
     # getattr(runner, ...)）都在 runner 模块全局上，单写者单源。
     from . import runner as _rm
     _rm._FACE_SCRIPT_BY_BASENAME = {
-        Path(t).name: t for t in (selection_meta.get("tests") or [])}
-    original_src = path.read_text(encoding="utf-8")
-    kind = binary_kind or detect_binary_kind()
-    target_res_early = _res_path_of(str(path), str(project_root))
+        Path(name).name: name for name in (selection_meta.get("tests") or [])}
+
+
+def _setup_route_identity(identity, project_root, path, target_res_early,
+                          worker_channel, clock) -> tuple:
+    """route_scan 阶段：目标路由身份重解析（比对/权威）。"""
     # SEE-1550 §SPEC-020：exec_scheme 按目标路由入身份包（worker 显式启用且
     # 路由判 worker 才 worker-reset/1；A9 默认冷）。
     # SEE-1606 §SPEC-P1：父层 identity 已带权威 exec_scheme 时（planning
@@ -153,11 +158,12 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
                 identity, project_root, target_res_early, worker_channel,
                 check=True)
         except RouteDriftError as e:
-            return _route_drift_result(str(path), e), {}
-    if identity is None:
-        identity = identity_pack(project_root, kind, exec_scheme=exec_scheme)
-    # SEE-1769 ①g（§SPEC-010）：位点收集/manifest 标定/等价账本询问都是
-    # 选面与位点准备面——计入 selection，消灭 collect 段的 in-wall 缝隙。
+            return _route_drift_result(str(path), e), None, None
+    return None, identity, exec_scheme
+
+
+def _setup_collect_manifest(original_src, path, clock) -> tuple:
+    """selection 阶段：位点收集 + P1 manifest 标定。"""
     with clock.stage("selection"):
         try:
             raw_mutants = _collect_mutations(original_src, str(path))
@@ -165,11 +171,17 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
             # SEE-1769 ①e-2：漂移不落 setup_error——具名上抛（cli.main 转信封）
             raise
         except Exception as e:
-            return _setup_error_result(str(path), e), {}
+            return _setup_error_result(str(path), e), None, None, None, None
         # P1 manifest 标定（定案 D1/D2/D3 + L6）：scope 提取 → no-mutate 过滤
         # → stable id。total_sites 按过滤后位点数计（无位点 scope 不进 manifest）。
         header_hash, spans, mutants, scope_hashes = build_manifest(
             original_src, str(path), raw_mutants)
+    return None, header_hash, spans, mutants, scope_hashes
+
+
+def _setup_equivalent_ledger(project_root, original_src, mutants, path,
+                             scope_hashes, clock) -> tuple:
+    """selection 阶段：等价账本唯一询问入口（schema 不合法 → 具名 fail-loud）。"""
     # SEE-1756 B1：等价账本唯一询问入口——位点标定后、排运行计划之前，
     # 每个文件恰一次；算子/差分/报告不再判等价。schema 不合法 → 具名
     # fail-loud（零位点执行）。①g（§SPEC-010）：与位点收集/标定同段计入
@@ -189,22 +201,13 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
                 str(path),
                 f"equivalence ledger invalid — zero sites executed: {e}",
                 f"equivalence ledger schema error: {e}",
-            ), {}
-    ctx = {
-        "path": path, "tests_glob": tests_glob, "selection_meta": selection_meta,
-        "original_src": original_src, "kind": kind, "identity": identity,
-        "header_hash": header_hash, "spans": spans, "mutants": mutants,
-        "scope_hashes": scope_hashes, "total_sites": len(mutants),
-        "attention": _attention_note(mutation_warning, len(mutants),
-                                     str(path)),
-        "equivalent": ledger.matches,
-        "equivalent_pruned": ledger.system_pruned,
-        "equivalent_registered": ledger.registered,
-        "equivalent_ineffective": ledger.ineffective,
-        # 契约 7：summary.operator_filter 保留形态，计数改由账本系统条目
-        # 命中得出。
-        "operator_filter": ledger.system_counts or None,
-    }
+            ), None
+    return None, ledger
+
+
+def _apply_site_granularity(ctx, project_root, path, original_src, mutants,
+                            selection_meta, select_mode, clock) -> None:
+    """selection 阶段：粒度单源回填 ctx（解析不可得 → 回退标量）。"""
     # R3 契约 5 粒度单源：每文件每次运行算一次，四条入口共用同一份
     # site_faces / site_selections / mapped_lines（planner.site_granularity
     # 唯一出处；串行/卡尺/dry-run/父层不再各算各的）。
@@ -220,6 +223,55 @@ def _core_setup(file_path, project_root, tests_glob, binary_kind,
                   "falling back to file-level face", file=sys.stderr)
             ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"], \
                 ctx["instrumentable_lines"] = None, None, None, None
+
+
+def _core_setup(file_path, project_root, tests_glob, binary_kind,
+                worker_channel, identity, selection_meta, select_mode, clock,
+                mutation_warning, dry_run=False) -> tuple:
+    """core 前置：目标锚定、选面解析、源码/身份/路由、收集与 manifest 标定。
+    返回 (error_result_or_None, ctx)；error 在场时 ctx 为空（目标缺失 /
+    收集异常 → error 契约）。"""
+    path = _setup_anchor_target(file_path, project_root)
+    selection_meta = dict(selection_meta or {})
+    tests_glob, selection_meta = _setup_selection_glob(
+        path, tests_glob, project_root, selection_meta, select_mode, clock)
+    _bind_face_scripts(selection_meta)
+    original_src = path.read_text(encoding="utf-8")
+    kind = binary_kind or detect_binary_kind()
+    target_res_early = _res_path_of(str(path), str(project_root))
+    err, identity, exec_scheme = _setup_route_identity(
+        identity, project_root, path, target_res_early, worker_channel, clock)
+    if err is not None:
+        return err, {}
+    if identity is None:
+        identity = identity_pack(project_root, kind, exec_scheme=exec_scheme)
+    # SEE-1769 ①g（§SPEC-010）：位点收集/manifest 标定/等价账本询问都是
+    # 选面与位点准备面——计入 selection，消灭 collect 段的 in-wall 缝隙。
+    err, header_hash, spans, mutants, scope_hashes = _setup_collect_manifest(
+        original_src, path, clock)
+    if err is not None:
+        return err, {}
+    err, ledger = _setup_equivalent_ledger(
+        project_root, original_src, mutants, path, scope_hashes, clock)
+    if err is not None:
+        return err, {}
+    ctx = {
+        "path": path, "tests_glob": tests_glob, "selection_meta": selection_meta,
+        "original_src": original_src, "kind": kind, "identity": identity,
+        "header_hash": header_hash, "spans": spans, "mutants": mutants,
+        "scope_hashes": scope_hashes, "total_sites": len(mutants),
+        "attention": _attention_note(mutation_warning, len(mutants),
+                                     str(path)),
+        "equivalent": ledger.matches,
+        "equivalent_pruned": ledger.system_pruned,
+        "equivalent_registered": ledger.registered,
+        "equivalent_ineffective": ledger.ineffective,
+        # 契约 7：summary.operator_filter 保留形态，计数改由账本系统条目
+        # 命中得出。
+        "operator_filter": ledger.system_counts or None,
+    }
+    _apply_site_granularity(ctx, project_root, path, original_src, mutants,
+                            selection_meta, select_mode, clock)
     return None, ctx
 
 
@@ -378,7 +430,6 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
                   t0: "float | None" = None,
                   precomputed_plan: "dict | None" = None) -> dict:
     """dry_run（SPEC-009）估算与选面/求交披露（与完整执行路径同一判别点）。"""
-    from .runner import _dry_run_static_preconditions
     from . import runner  # seam 活绑定：测试经 runner.dry_run_estimate 打替身
     # §SPEC-PLANFIELD-A：clock/t0 由 _run_mutation_core 传入（含
     # _core_setup 的 test_scan 段——重度解析在 dry-run 早退路径同样计入）；
@@ -407,6 +458,33 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
             tests_scripts=(selection_meta or {}).get("tests") or None,
             equivalent=equivalent,
             site_faces=site_faces, site_selections=site_selections)
+    _dry_run_route_disclosure(estimate, selection_meta, select_mode,
+                              select_ids, select_lines, mutants, clock)
+    # SEE-1610 §SPEC-PLAN Phase 0：选面披露落定后重建同构 plan（V7 同构）。
+    # SEE-1606 §SPEC-DERIVED-A：三静态输入独立成 derived 键（显式 timeout/
+    # wiring hash/显式 tests glob；缺席不造）+ 只读静态前置块。
+    # SEE-1769 ①f（§SPEC-010）：plan 组装全部计入 planning——静态前置、
+    # execution_plan/meta（含映射预览对大地图的装载）、静态 plan、
+    # 静态 ETA 与选面规模披露都在 dry-run 的 plan 工作里，不再留成
+    # unexplained（复用既有 planning 键，不新增键面）。
+    with clock.stage("planning"):
+        facts = _dry_run_plan_facts(
+            estimate, budget=budget, tests_glob=tests_glob,
+            selection_meta=selection_meta, project_root=project_root,
+            path=path, timeout_s=timeout_s, jobs=jobs)
+        _dry_run_plan_eta(estimate, precomputed_plan=precomputed_plan,
+                          facts=facts, tests_glob=tests_glob,
+                          selection_meta=selection_meta,
+                          project_root=project_root, path=path)
+    estimate["summary"]["stage_timings"] = clock.disclosure()
+    estimate["summary"]["stage_timings"]["total"] = round(
+        time.monotonic() - t0, 3)
+    return estimate
+
+
+def _dry_run_route_disclosure(estimate, selection_meta, select_mode,
+                              select_ids, select_lines, mutants, clock) -> None:
+    """route_scan 段：选面披露 + selection_mode 兜底 + 卡尺求交披露。"""
     from .testscan import resolve_selection_mode, selection_disclosure
     with clock.stage("route_scan"):
         estimate["summary"].update(selection_disclosure(selection_meta))
@@ -419,86 +497,88 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
     _lines_disc = _dry_run_lines_disclosure(select_lines, mutants)
     if _lines_disc is not None:
         estimate["summary"]["lines_selection"] = _lines_disc
-    # SEE-1610 §SPEC-PLAN Phase 0：选面披露落定后重建同构 plan（V7 同构）。
-    # SEE-1606 §SPEC-DERIVED-A：三静态输入独立成 derived 键（显式 timeout/
-    # wiring hash/显式 tests glob；缺席不造）+ 只读静态前置块。
-    # SEE-1769 ①f（§SPEC-010）：plan 组装全部计入 planning——静态前置、
-    # execution_plan/meta（含映射预览对大地图的装载）、静态 plan、
-    # 静态 ETA 与选面规模披露都在 dry-run 的 plan 工作里，不再留成
-    # unexplained（复用既有 planning 键，不新增键面）。
-    with clock.stage("planning"):
-        from .executor import effective_jobs
-        from .identity import boot_wiring_hash
-        from .reporting import _execution_plan, _plan_meta
-        explicit_glob = tests_glob if (selection_meta or {}).get(
-            "source") == "explicit_tests" else None
-        jobs_eff = effective_jobs(jobs)
-        static_pc = _dry_run_static_preconditions(project_root, timeout_s)
-        derived_extra = {"budget": budget, "explicit_timeout_s": timeout_s,
-                         "boot_wiring_hash": boot_wiring_hash(str(project_root)),
-                         "explicit_tests_glob": explicit_glob,
-                         "jobs": jobs_eff}
-        estimate["summary"]["execution_plan"] = _execution_plan(
-            estimate["summary"], extra=derived_extra)
-        # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
-        # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
-        # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
-        from .truth_select import map_preview_state
-        from ..gutexec._prewarm import _proof_paths
-        _map_state = map_preview_state(str(project_root), str(path))
-        _meta = _plan_meta(
-            estimate["summary"]["execution_plan"], estimate["summary"],
-            extra=derived_extra,
-            map_state=_map_state,
-            import_proof_present=(
-                _proof_paths(str(project_root))[1].is_file()),
-            static_preconditions=static_pc,
-            expensive_operations=_expensive_operations())
-        estimate["summary"]["execution_plan_meta"] = _meta
-        # R-BUG-9（SEE-1668 §SPEC-004）：文档所述披露位置
-        # summary.static_preconditions.baseline_health——此前新鲜图 dry-run 只把
-        # 它嵌在 execution_plan_meta 下，照 help/runbook/contract 读看不到。
-        # 既有嵌套键不删不改语义；本键只增，与 plan-only 形态同形。
-        estimate["summary"]["static_preconditions"] = {
-            "baseline_health": static_pc["baseline_health"]}
-        # §SPEC-PLANFIELD-A：dry-run 同款全键阶段分解（planning/route_scan
-        # 真实测量，其余阶段未发生为 0.0；total=墙钟基准，形态与实跑一致）
-        # §SPEC-PLANFIRST：dry-run = plan 全部内容——静态问题清单（永不阻断，
-        # severity 分级由消费方判；error 级在默认 run 入口阻断）
-        # SEE-1769 ①g（§SPEC-010）：plan 门已算的 plan 直接复用（单文件
-        # 链路下发）——实测两种 glob 形态（raw / 解析后 select-dir）的
-        # plan 内容逐字段一致（仅 elapsed_s 反映唯一一次真实计算），避免
-        # dry-run 的第二次 static_plan（QA 实测大地图上 ~11.6s 纯重复）。
-        if precomputed_plan is not None:
-            # 浅拷贝脱钩：plan 门的那份还归 plan 门所有，dry-run 侧随后的
-            # eta 写入不得写进共享对象。
-            estimate["summary"]["plan"] = dict(precomputed_plan)
-        else:
-            from .plancheck import static_plan
-            estimate["summary"]["plan"] = static_plan(
-                str(project_root), str(path), tests_glob)
-        # SEE-1754 §SPEC-001～005：静态 ETA——只读常数级计算（零引擎/GUT/
-        # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
-        from .eta import compute_eta, stderr_line as _eta_stderr_line
-        from ..timing import project_relative as _project_relative
-        from .shadowpool import _pool_dir as _farm_pool_dir
-        _farm_warm = any((_farm_pool_dir(str(project_root))).glob("slots/*"))
-        _eta = compute_eta(
-            executed=estimate["summary"].get("executed_estimate"),
-            jobs_effective=jobs_eff,
-            project_root=str(project_root),
-            target_res="res://" + _project_relative(str(project_root),
-                                                    str(path)),
-            map_reason=_map_state.get("reason"),
-            import_missing=not static_pc["import_cache"]["ok"],
-            farm_warm=_farm_warm)
-        estimate["summary"]["plan"]["eta"] = _eta
-        print(_eta_stderr_line(_eta), file=sys.stderr)
-        estimate["summary"]["selection_scale"] = _selection_scale(selection_meta)
-    estimate["summary"]["stage_timings"] = clock.disclosure()
-    estimate["summary"]["stage_timings"]["total"] = round(
-        time.monotonic() - t0, 3)
-    return estimate
+
+
+def _dry_run_plan_facts(estimate, *, budget, tests_glob, selection_meta,
+                        project_root, path, timeout_s, jobs) -> dict:
+    """planning 段前半：derived 键、execution_plan/meta 与静态前置披露。"""
+    # seam 经 runner 模块属性运行时解析（测试在该处打替身）
+    from .runner import _dry_run_static_preconditions
+    from .executor import effective_jobs
+    from .identity import boot_wiring_hash
+    from .reporting import _execution_plan, _plan_meta
+    explicit_glob = tests_glob if (selection_meta or {}).get(
+        "source") == "explicit_tests" else None
+    jobs_eff = effective_jobs(jobs)
+    static_pc = _dry_run_static_preconditions(project_root, timeout_s)
+    derived_extra = {"budget": budget, "explicit_timeout_s": timeout_s,
+                     "boot_wiring_hash": boot_wiring_hash(str(project_root)),
+                     "explicit_tests_glob": explicit_glob,
+                     "jobs": jobs_eff}
+    estimate["summary"]["execution_plan"] = _execution_plan(
+        estimate["summary"], extra=derived_extra)
+    # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
+    # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
+    # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
+    from .truth_select import map_preview_state
+    from ..gutexec._prewarm import _proof_paths
+    map_state = map_preview_state(str(project_root), str(path))
+    meta = _plan_meta(
+        estimate["summary"]["execution_plan"], estimate["summary"],
+        extra=derived_extra,
+        map_state=map_state,
+        import_proof_present=(
+            _proof_paths(str(project_root))[1].is_file()),
+        static_preconditions=static_pc,
+        expensive_operations=_expensive_operations())
+    estimate["summary"]["execution_plan_meta"] = meta
+    # R-BUG-9（SEE-1668 §SPEC-004）：文档所述披露位置
+    # summary.static_preconditions.baseline_health——此前新鲜图 dry-run 只把
+    # 它嵌在 execution_plan_meta 下，照 help/runbook/contract 读看不到。
+    # 既有嵌套键不删不改语义；本键只增，与 plan-only 形态同形。
+    estimate["summary"]["static_preconditions"] = {
+        "baseline_health": static_pc["baseline_health"]}
+    return {"jobs_eff": jobs_eff, "static_pc": static_pc,
+            "map_state": map_state}
+
+
+def _dry_run_plan_eta(estimate, *, precomputed_plan, facts, tests_glob,
+                      selection_meta, project_root, path) -> None:
+    """planning 段后半：同构 plan 复用/重建、静态 ETA 与选面规模披露。"""
+    # §SPEC-PLANFIELD-A：dry-run 同款全键阶段分解（planning/route_scan
+    # 真实测量，其余阶段未发生为 0.0；total=墙钟基准，形态与实跑一致）
+    # §SPEC-PLANFIRST：dry-run = plan 全部内容——静态问题清单（永不阻断，
+    # severity 分级由消费方判；error 级在默认 run 入口阻断）
+    # SEE-1769 ①g（§SPEC-010）：plan 门已算的 plan 直接复用（单文件
+    # 链路下发）——实测两种 glob 形态（raw / 解析后 select-dir）的
+    # plan 内容逐字段一致（仅 elapsed_s 反映唯一一次真实计算），避免
+    # dry-run 的第二次 static_plan（QA 实测大地图上 ~11.6s 纯重复）。
+    if precomputed_plan is not None:
+        # 浅拷贝脱钩：plan 门的那份还归 plan 门所有，dry-run 侧随后的
+        # eta 写入不得写进共享对象。
+        estimate["summary"]["plan"] = dict(precomputed_plan)
+    else:
+        from .plancheck import static_plan
+        estimate["summary"]["plan"] = static_plan(
+            str(project_root), str(path), tests_glob)
+    # SEE-1754 §SPEC-001～005：静态 ETA——只读常数级计算（零引擎/GUT/
+    # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
+    from .eta import compute_eta, stderr_line as _eta_stderr_line
+    from ..timing import project_relative as _project_relative
+    from .shadowpool import _pool_dir as _farm_pool_dir
+    farm_warm = any((_farm_pool_dir(str(project_root))).glob("slots/*"))
+    eta = compute_eta(
+        executed=estimate["summary"].get("executed_estimate"),
+        jobs_effective=facts["jobs_eff"],
+        project_root=str(project_root),
+        target_res="res://" + _project_relative(str(project_root),
+                                                str(path)),
+        map_reason=facts["map_state"].get("reason"),
+        import_missing=not facts["static_pc"]["import_cache"]["ok"],
+        farm_warm=farm_warm)
+    estimate["summary"]["plan"]["eta"] = eta
+    print(_eta_stderr_line(eta), file=sys.stderr)
+    estimate["summary"]["selection_scale"] = _selection_scale(selection_meta)
 
 
 def _try_caliper_parallel(*, c: dict, path, project_root: str,

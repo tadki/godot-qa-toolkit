@@ -10,6 +10,8 @@ test_``）；helper/mock 等 tests-face 漂移只进披露桶、不进优先组�
 
 from __future__ import annotations
 
+from .map_contract import refresh, resolve_global_godot_slots
+
 import re
 from pathlib import Path
 

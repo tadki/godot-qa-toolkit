@@ -390,3 +390,49 @@ def resolve_global_godot_slots() -> "tuple[int, str]":
         return value, (f"explicit env {ENV_GLOBAL_SLOTS}={raw} invalid, "
                        f"fallback to default: max(2, cpu//2)={value}")
     return value, f"default: max(2, cpu//2)={value}"
+
+class MapView:
+    """薄只读视图（只作为 `refresh`/`status` fresh 的返回值）。
+
+    构造期三断言（QA 反例转常驻测试）：§SPEC-025 verdict 表在场、
+    §SPEC-028 dropped 无残留、§SPEC-015 invalid 臂边不出场。
+    `map_path` 供披露使用（定案 22：消费方不得自行从裸路径构造视图）。"""
+
+    project_root: str
+    doc: dict
+    map_path: str = ""
+
+    def __post_init__(self) -> None:
+        # 三断言单源在 `map_plan.check_view_contract`（C3-R32：status 探测
+        # / 装填序前移共用同一实现；本视图构造是其中之一的出场点）。
+        check_view_contract(self.doc)
+
+    # ---- 选面查询（委托既有单一实现，视图只做薄封装）----
+    def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
+        """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
+        from .truth_select import _tests_for_target
+
+        return _tests_for_target(self.project_root,
+                                 (self.doc.get("arms") or {})
+                                 .get("gut_full") or {}, rel)
+
+    # ---- 仅可执行 GUT 红集（mutation 判定消费；gherkin 身份不可执行）----
+    def executable_reds(self) -> "dict[str, tuple[str, str, str]]":
+        from .verdict_source import _red_entries
+
+        out: dict[str, tuple[str, str, str]] = {}
+        for ident, (cls, script, name) in _red_entries(self.doc).items():
+            out[ident] = (cls, script, name)
+        return out
+
+    # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
+    def gherkin_gate(self, rel: str) -> dict:
+        from .truth_select import _gherkin_disclosure
+
+        return _gherkin_disclosure(self.doc, rel)
+
+    # ---- 投影输入（每文件可插桩行全集）
+    def projection_inputs(self, rel: str) -> "list[int]":
+        return list((self.doc.get("instrumentable_lines") or {}).get(rel)
+                    or [])
+

@@ -199,7 +199,7 @@ def _prepare_map_fresh(project_root: str, files: list[str],
     内容指纹内的侧车）、后续新。显式 off（单元面既定形态）不做任何
     map 维护（不 prewarm 不续新）。prewarm 失败不阻断（LOW-5：预热失败
     不打破统一契约——续新链自会具名失败）。
-    SEE-1772 §SPEC-007 I5：实现收口 map_contract.warm_map_if_enabled
+    SEE-1772 §SPEC-007 I5：实现收口 map_disclosure.warm_map_if_enabled
     公开单源（do_prewarm=True、swallow_prewarm_errors=True、timeout_s、
     outcome_sink 四参数表达 mutation 侧既有差异）。"""
     from .mutation.map_disclosure import warm_map_if_enabled
@@ -407,7 +407,7 @@ def _project_last_outcome(result: dict, outcomes: list) -> None:
 def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
     """SEE-1753 §SPEC-008：取当次 prepare 末条续新 outcome 的 parallelism
     四键与全局槽两键并入 success summary（零键增量当无 parallelism）。
-    SEE-1772 §SPEC-007 I4：投影收口 map_contract.project_parallelism_keys
+    SEE-1772 §SPEC-007 I4：投影收口 map_disclosure.project_parallelism_keys
     公开单源（emit_slots_always=False 保持 mutation 侧既有差异）。"""
     _last = outcomes[-1]
     outcome = _last if isinstance(_last, dict) else {}

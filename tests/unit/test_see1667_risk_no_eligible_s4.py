@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from godot_qa_toolkit.cli import main as cli_main
+from godot_qa_toolkit import cli_preflight
 
 
 def _fixture(tmp_path, monkeypatch, eligible=0, negative=1):
@@ -24,7 +25,7 @@ def _fixture(tmp_path, monkeypatch, eligible=0, negative=1):
                            "negative_files": negative},
             "negatives": []}
     monkeypatch.setattr(shadow, "run_shadow_from_paths", lambda **k: fake)
-    monkeypatch.setattr("godot_qa_toolkit.cli._apply_godot_bin_or_contract",
+    monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     return proj
 

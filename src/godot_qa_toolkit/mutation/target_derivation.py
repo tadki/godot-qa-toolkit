@@ -1,0 +1,123 @@
+"""SEE-1772 I12：git 目标推导域（mutation 的 .gd 目标面）。
+
+git diff 改动名收集与目标解析（scope 全集过滤）。依赖方向（§SPEC-007
+I12）：本模块是业务域，只被入口壳 ``cli_mutation_targets`` 调用——不得
+import 入口层（cli / cli_* 家族，静态门 lint_rules_see1772.layering_
+offenders）。argparse 归一、``<file>#<lines>`` 卡尺、零目标 dry-run plan
+信封与 target hint 属入口职责，留在入口壳。measurement.classify 耦合
+（gd_universe 调用 + ScopeError 包装）同样不进本模块：生产宇宙经
+``universe_provider`` 参数由调用方注入（惰性调用，保持 git 采集先行的
+既有失败优先序）。"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+
+class MutationTargetsUnavailable(ValueError):
+    """git diff 派生不可用（非 git 仓 / git 失败 / 无目标 / 全非生产）。
+
+    ValueError 族（既有派生钉保持 raises-ValueError）；code/fix 供
+    dry-run 的 plan_blocked 信封随原因出具文案（复核返工顺手项：
+    非 git 仓、scope 规则不可读不得套「改产品文件」）。"""
+
+    def __init__(self, code: str, message: str, fix: str):
+        super().__init__(message)
+        self.code = code
+        self.fix = fix
+
+
+def git_diff_changed_names(root: str) -> list[str]:
+    """git diff HEAD（含暂存+未暂存）并上未跟踪文件——git_diff_targets
+    的收集前半（原内联段搬移）。"""
+    def _git(*argv: str) -> subprocess.CompletedProcess:
+        # 不递归子模块：KOL 等仓的 vendor 子模块常是未初始化/断链 gitlink，
+        # 递归会 fatal: not a git repository 并让整轮 diff 失败。
+        return subprocess.run(
+            ["git", "-C", root, "-c", "submodule.recurse=false", *argv],
+            capture_output=True, text=True)
+
+    top = _git("rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        raise MutationTargetsUnavailable(
+            "mutation_targets_not_git",
+            f"not a git repository under {root}; no-arg mutation requires git "
+            f"diff (pass files explicitly)",
+            "run inside a git checkout, or pass target files explicitly")
+    changed = _git("diff", "--name-only", "--diff-filter=ACMR",
+                   "--relative", "--ignore-submodules=all", "HEAD")
+    if changed.returncode != 0:
+        raise MutationTargetsUnavailable(
+            "git_diff_failed",
+            f"git diff HEAD failed under {root}: {changed.stderr.strip()[:240]}",
+            "inspect the git failure, or pass target files explicitly")
+    untracked = _git("ls-files", "--others", "--exclude-standard")
+    return [ln.strip() for ln in
+            (changed.stdout + "\n" + untracked.stdout).splitlines()
+            if ln.strip()]
+
+
+def git_diff_targets(root: str,
+                     universe_provider: Callable[[str], set[str]]) -> list[str]:
+    """无位置参数时按 git diff 推导目标（§SPEC-020）。
+
+    基准：HEAD（工作区相对 HEAD 的已跟踪改动，含暂存+未暂存）并上未跟踪的
+    .gd 文件。非 Git 仓库 / git 失败 / 无改动 → MutationTargetsUnavailable
+    （ValueError 族，fail-loud；携带 plan 用的 code/fix 文案——复核返工
+    顺手项：fix 文案随原因走，不套「改产品文件」）。
+
+    ``universe_provider(root)`` 返回生产宇宙集合（生产 .gd 的 ``res://``
+    名集合，I12 规则 3：provider 由调用方注入，本模块不 import
+    measurement.classify；provider 自身负责把范围规则不可读包装成
+    MutationTargetsUnavailable。惰性调用，保持 git 采集先行的既有失败
+    优先序）。"""
+    names = git_diff_changed_names(root)
+
+    def _in_scope(name: str) -> bool:
+        parts = name.split("/")
+        # 排除隐藏目录（.qa-cache/.gqt-attr-select/.godot 等工具产物）与
+        # vendored addons/——它们不是被测项目源码，纳入会污染默认目标集。
+        if any(p.startswith(".") for p in parts):
+            return False
+        return not (parts and parts[0] == "addons")
+
+    # SEE-1667 R-BUG-7：派生目标按项目自己的 scope 分类过滤（classify
+    # 的生产宇宙）。测试类/非生产 .gd 不是变异目标：宇宙门按构造不可能
+    # 把它们纳入，留着只会以 target_not_in_map_universe 的「refresh the
+    # map」假指引收场。
+    universe = universe_provider(root)
+
+    files: list[str] = []
+    skipped: list[str] = []
+    for name in sorted(dict.fromkeys(names)):
+        if not (name.endswith(".gd") and _in_scope(name)
+                and (Path(root) / name).is_file()):
+            continue
+        if f"res://{name}" not in universe:
+            skipped.append(name)
+            continue
+        if name not in files:
+            files.append(name)
+    if skipped:
+        print(f"mutation: skipped non-production changed files (outside "
+              f"the scope universe): {skipped}", file=sys.stderr)
+    if not files:
+        if skipped:
+            raise MutationTargetsUnavailable(
+                "mutation_targets_missing",
+                "no mutation targets from git diff HEAD — changed .gd "
+                "files are all outside the production scope universe "
+                f"(tests/non-production): skipped={skipped}; pass "
+                "production files explicitly",
+                "change or add a production .gd file, or pass target "
+                "files explicitly")
+        raise MutationTargetsUnavailable(
+            "mutation_targets_missing",
+            "no changed .gd files from git diff HEAD (nothing to mutate); "
+            "pass files explicitly",
+            "change or add a production .gd file, or pass target files "
+            "explicitly")
+    return files

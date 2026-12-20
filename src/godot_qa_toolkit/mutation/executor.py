@@ -219,22 +219,9 @@ def run_mutation_files(
     时挂 knobs——单文件 flat CLI 契约的信封键随 unwrap 丢失，单文件时
     投影进 summary（多文件语义归 run，逐文件不投影）。
     """
-    from .runner import _LAST_GUT_DIAGNOSTICS as _ld
-    _ld.clear()  # §SPEC-010：当次 run 的诊断累积面从零开始（跨 run 零泄漏）
-    # §SPEC-023：卡住登记表（冷热共用、落盘带锁、跨次运行保留）绑定本轮
-    # 项目根与运行号——并行分片在子进程里写同一张表。
-    import uuid as _uuid_hang
-    from . import hang_registry as _hang_registry
-    _hang_run_id = _uuid_hang.uuid4().hex
-    _hang_registry.configure(project_root, _hang_run_id)
-    # §SPEC-019（K-1）/§SPEC-024：进程内窗口每次 run 从零；样本表落盘、
-    # 跨进程与跨次运行共享——reset 之后装载本次项目根的落盘表。
-    from .host_wait import configure as _configure_hw
-    from .host_wait import reset_history as _reset_hw
-    _reset_hw()
-    # §SPEC-024：样本表落盘、跨进程与跨次运行共享——reset 之后装载本次
-    # 项目根的落盘表。
-    _configure_hw(project_root)
+    # SEE-1772 §SPEC-007 I17：run 从零收口 run_lifecycle.reset_run_state。
+    from .run_lifecycle import reset_run_state
+    reset_run_state(project_root)
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s）——
     # error 级问题即停并列问题（不跑任何重活）；无问题自动进入 prepare。
     # §SPEC-032/D1：CLI 已跑过 plan 时直接复用（收敛重复 static_plan）
@@ -251,17 +238,13 @@ def run_mutation_files(
     if plan_errors and not dry_run:
         # SEE-1623 M7：信封归一——plan 只在 summary（顶层 plan/error 键
         # 撤销），failures 恒在场（§SPEC-1312 flat 契约）。
-        failures = []
-        for p in plan_errors:
-            evidence_json = json.dumps(p["evidence"], ensure_ascii=False)
-            failures.append({"reason": f"{p['code']}: {evidence_json}"})
-        return {"tool": "mutation", "ok": False,
-                "summary": {"error": "plan_blocked", "plan": plan},
-                "results": [{"file": f, "ok": False,
-                             "summary": {"error": "plan_blocked",
-                                         "plan": plan}}
-                            for f in files],
-                "failures": failures}
+        # SEE-1772 §SPEC-007 I6：信封构造收口 plancheck 公开单源。
+        from .plancheck import build_plan_blocked_payload
+        return build_plan_blocked_payload(
+            plan, results=[{"file": f, "ok": False,
+                            "summary": {"error": "plan_blocked",
+                                        "plan": plan}}
+                           for f in files])
     if dry_run:
         # SEE-1769 ①g（§SPEC-010）：单文件 dry-run 把 plan 门的
         # static_plan 结果下发到 per-file planning 复用——whole run 恰一次
@@ -345,21 +328,10 @@ def _project_run_fields(envelope: dict, results: list) -> None:
     if envelope.get("stage_reconciliation"):
         results[0]["summary"]["stage_reconciliation"] = \
             envelope["stage_reconciliation"]
-    # §SPEC-010（工作项 G）：当次 run 的引擎诊断（冷腿/冷直驱/常驻腿累积，
-    # 跨腿同文本去重）投影进单文件 summary；判定不消费，无诊断零键增量。
-    from .runner import _LAST_GUT_DIAGNOSTICS
-    if _LAST_GUT_DIAGNOSTICS:
-        results[0]["summary"]["gut_diagnostics"] = list(_LAST_GUT_DIAGNOSTICS)
-    # §SPEC-023(c)：本轮卡住登记表进报告（落盘表、跨进程同一张）。
-    from . import hang_registry as _hang_registry
-    _hrows = _hang_registry.rows_this_run()
-    if _hrows:
-        results[0]["summary"]["hang_events"] = _hrows
-    # §SPEC-019（K-1）：等待上限来源与样本数在报告里看得到。
-    from .host_wait import last_resolution as _last_hw
-    _hw = _last_hw()
-    if _hw:
-        results[0]["summary"]["host_wait"] = dict(_hw)
+    # §SPEC-010 + §SPEC-023 + §SPEC-019 + SEE-1772 §SPEC-007 I17：
+    # 尾投影收口 run_lifecycle.project_run_diagnostics。
+    from .run_lifecycle import project_run_diagnostics
+    project_run_diagnostics(results[0]["summary"])
 
 
 def _project_eta_dynamic(envelope: dict, results: list, project_root: str,

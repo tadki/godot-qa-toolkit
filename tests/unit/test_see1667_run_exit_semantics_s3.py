@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 
 from godot_qa_toolkit.cli import _measure_run_summary, cmd_measure_run
+from godot_qa_toolkit import cli_measure_run
+from godot_qa_toolkit import cli_preflight
 
 
 
@@ -142,19 +144,19 @@ def test_cmd_level_invalid_arm_exits_one(tmp_path, capsys, monkeypatch):
                         "run_measurement", lambda *a, **k: report)
     monkeypatch.setattr("godot_qa_toolkit.measurement.recipe.verify_recipe",
                         lambda r: (True, None))
-    monkeypatch.setattr(cli_mod, "_resolve_project_root_or_contract",
+    monkeypatch.setattr(cli_preflight, "_resolve_project_root_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_mod, "_apply_godot_bin_or_contract",
+    monkeypatch.setattr(cli_preflight, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_mod, "_gd_targets_under_roots",
+    monkeypatch.setattr(cli_measure_run, "_gd_targets_under_roots",
                         lambda roots: ["/p/calc.gd"])
-    monkeypatch.setattr(cli_mod, "_godot_bin_ready",
+    monkeypatch.setattr(cli_preflight, "_godot_bin_ready",
                         lambda p: ("/fake/godot", True, ""))
-    monkeypatch.setattr(cli_mod, "_bootstrap_import_or_contract",
+    monkeypatch.setattr(cli_preflight, "_bootstrap_import_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_mod, "_attribution_args",
+    monkeypatch.setattr(cli_measure_run, "_attribution_args",
                         lambda a: (None, None, False))
-    monkeypatch.setattr(cli_mod, "_attribution_usable",
+    monkeypatch.setattr(cli_measure_run, "_attribution_usable",
                         lambda *a, **k: False)
     out_file = tmp_path / "report.json"
     args = SimpleNamespace(
@@ -190,19 +192,19 @@ def test_stderr_lists_unmeasurable_files(tmp_path, capsys, monkeypatch):
                         "run_measurement", lambda *a, **k: report)
     monkeypatch.setattr("godot_qa_toolkit.measurement.recipe.verify_recipe",
                         lambda r: (True, None))
-    monkeypatch.setattr(cli_mod, "_resolve_project_root_or_contract",
+    monkeypatch.setattr(cli_preflight, "_resolve_project_root_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_mod, "_apply_godot_bin_or_contract",
+    monkeypatch.setattr(cli_preflight, "_apply_godot_bin_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_mod, "_gd_targets_under_roots",
+    monkeypatch.setattr(cli_measure_run, "_gd_targets_under_roots",
                         lambda roots: ["/p/calc.gd"])
-    monkeypatch.setattr(cli_mod, "_godot_bin_ready",
+    monkeypatch.setattr(cli_preflight, "_godot_bin_ready",
                         lambda p: ("/fake/godot", True, ""))
-    monkeypatch.setattr(cli_mod, "_bootstrap_import_or_contract",
+    monkeypatch.setattr(cli_preflight, "_bootstrap_import_or_contract",
                         lambda *a, **k: None)
-    monkeypatch.setattr(cli_mod, "_attribution_args",
+    monkeypatch.setattr(cli_measure_run, "_attribution_args",
                         lambda a: (None, None, False))
-    monkeypatch.setattr(cli_mod, "_attribution_usable",
+    monkeypatch.setattr(cli_measure_run, "_attribution_usable",
                         lambda *a, **k: False)
     out_file = tmp_path / "report.json"
     args = SimpleNamespace(

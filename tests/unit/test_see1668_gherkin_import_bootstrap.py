@@ -17,6 +17,8 @@ import pytest
 
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.projectroot import ImportBootstrapError
+from godot_qa_toolkit import cli_preflight
+from godot_qa_toolkit import cli_envelope
 
 
 class _FakeSuite:
@@ -75,7 +77,7 @@ def _capture_emit(monkeypatch):
         _LAST_EMIT = result
         return real_emit(result)
 
-    monkeypatch.setattr(cli, "_emit", spy)
+    monkeypatch.setattr(cli_envelope, "_emit", spy)
     yield
     _LAST_EMIT = None
 

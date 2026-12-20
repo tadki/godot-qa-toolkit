@@ -14,6 +14,7 @@ import sys
 import types
 from pathlib import Path
 
+from godot_qa_toolkit import cli_mutation
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -110,7 +111,7 @@ class TestGR10FailureExitsCarryDiagnostics:
             raise map_contract.MapContractError(
                 "map renewal failed: GUT leg exited 1")
 
-        monkeypatch.setattr(cli, "_prepare_map_fresh", _boom_prepare)
+        monkeypatch.setattr(cli_mutation, "_prepare_map_fresh", _boom_prepare)
         args = types.SimpleNamespace(project_root=str(tmp_path),
                                      files=["a.gd"], timeout=600,
                                      tests=None)

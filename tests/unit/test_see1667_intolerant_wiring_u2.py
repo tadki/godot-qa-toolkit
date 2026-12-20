@@ -16,6 +16,7 @@ import json
 import pytest
 
 from godot_qa_toolkit.cli import main as cli_main
+from godot_qa_toolkit import cli_preflight
 
 
 def _toy_repo(tmp_path):
@@ -81,7 +82,7 @@ def _drive_build_leg(tmp_path, monkeypatch, capsys, extra):
         return None  # 应出产物未落盘 → 具名失败（消费点断言已成立）
 
     monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
-    monkeypatch.setattr("godot_qa_toolkit.cli._apply_godot_bin_or_contract",
+    monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     root = _toy_repo(tmp_path)
     draft = _draft(tmp_path)
@@ -131,7 +132,7 @@ def test_wiring_breaks_without_entry_env(tmp_path, monkeypatch, capsys):
         return None
 
     monkeypatch.setattr(orch_mod, "run_measurement", fake_run_measurement)
-    monkeypatch.setattr("godot_qa_toolkit.cli._apply_godot_bin_or_contract",
+    monkeypatch.setattr("godot_qa_toolkit.cli_preflight._apply_godot_bin_or_contract",
                         lambda *a, **k: None)
     root = _toy_repo(tmp_path)
     draft = _draft(tmp_path)

@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import os
 
-from godot_qa_toolkit.cli import _CLI_PROC_ENV_KEYS, _load_intolerant_config
+from godot_qa_toolkit.cli import _CLI_PROC_ENV_KEYS
+from godot_qa_toolkit.measurement.recipe import load_intolerant_config
 from godot_qa_toolkit.cli import main as cli_main
 
 
@@ -195,7 +196,7 @@ def test_env_restored_after_cli_main(tmp_path, monkeypatch):
 
 
 def test_loader_tool_neutral_for_mutation():
-    err, cfg = _load_intolerant_config("/nonexistent/x.json",
+    err, cfg = load_intolerant_config("/nonexistent/x.json",
                                        tool="mutation")
     assert err is not None
     assert err["tool"] == "mutation"

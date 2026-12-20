@@ -525,9 +525,11 @@ def _gut_run_preflight(args: argparse.Namespace) -> tuple[
     """前置校验（项目根 / 引擎二进制 / 选面归一 / 导入引导）——全部零拉起
     出口。失败直接 emit 具名信封并返回退出码；成功返回 (root, face,
     entries)。选面校验排在导入引导之前：选面不合法时不得先跑一次导入。"""
-    from .cli import (_apply_godot_bin_or_contract,
-                      _bootstrap_import_or_contract, _emit,
-                      _godot_bin_ready, _resolve_project_root_or_contract)
+    from .cli_envelope import _emit
+    from .cli_preflight import (_apply_godot_bin_or_contract,
+                                _bootstrap_import_or_contract,
+                                _godot_bin_ready,
+                                _resolve_project_root_or_contract)
 
     rc = _resolve_project_root_or_contract(TOOL, args)
     if rc is not None:
@@ -558,7 +560,7 @@ def _gut_run_plan(args: argparse.Namespace, root: Path, face: str,
     """GUT 入口检查 → 选面枚举 → 分片计划 → 通道路由判据。空选面 / GUT
     缺失具名拒绝并返回退出码；成功返回 (shards, kind, cold_single,
     entry_res, face_cfg)。"""
-    from .cli import _emit
+    from .cli_envelope import _emit
 
     gut_fs = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut_fs.is_file():
@@ -592,7 +594,7 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
                     cold: bool) -> tuple[list, list, list] | int:
     """线程池并行执行各片。SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON
     出口——不吐 traceback（stderr 噪声），退出码走契约的 1（域失败）。"""
-    from .cli import _emit
+    from .cli_envelope import _emit
 
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
@@ -656,7 +658,7 @@ def _run_summary(args: argparse.Namespace, face: str,
 def cmd_gut_run(args: argparse.Namespace) -> int:
     """`gqt gut run` 处理器：前置校验（全部零拉起出口）→ 选面归一 →
     枚举与分片 → 通道路由并行执行 → 统一信封。"""
-    from .cli import _emit
+    from .cli_envelope import _emit
 
     pre = _gut_run_preflight(args)
     if isinstance(pre, int):

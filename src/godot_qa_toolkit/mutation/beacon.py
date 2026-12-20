@@ -23,9 +23,10 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import uuid
 from pathlib import Path
+
+from .gdscan import autoload_res_map
 
 BEACON_FAIL_MARKER = "GQT_BEACON_FAIL"
 ENV_MUTATION_CFG = "GQT_MUTATION_CFG"
@@ -152,32 +153,13 @@ def classify_beacon_failure(rc: int, tail: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# project.godot [autoload] 接线解析
+# project.godot [autoload] 接线解析（原语单源 gdscan；本模块保留既有 API 面）
 # ---------------------------------------------------------------------------
-
-_AUTOLOAD_LINE = re.compile(r'^(\w+)\s*=\s*"(\*?)(res://[^"]+)"')
 
 
 def autoload_map(project_root: str) -> dict[str, str]:
     """{res:// 脚本路径 → autoload 单例名}（project.godot [autoload] 段）。"""
-    pg = Path(project_root) / "project.godot"
-    out: dict[str, str] = {}
-    try:
-        text = pg.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return out
-    in_section = False
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line.startswith("[") and line.endswith("]"):
-            in_section = line == "[autoload]"
-            continue
-        if not in_section or "=" not in line:
-            continue
-        m = _AUTOLOAD_LINE.match(line)
-        if m:
-            out[m.group(3)] = m.group(1)
-    return out
+    return autoload_res_map(project_root)
 
 
 def autoload_name_for(project_root: str, target_res: str) -> str:

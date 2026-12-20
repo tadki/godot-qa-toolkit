@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 
 from gdtoolkit.gd2py import convert_code
 
-from ..measurement.gdtoolkit_compat import ensure_parser_cache_dir
+from ..gdtoolkit_compat import ensure_parser_cache_dir
 
 ensure_parser_cache_dir()
 

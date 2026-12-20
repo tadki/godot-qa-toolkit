@@ -24,14 +24,10 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Iterator
 from pathlib import Path
 
-# 字面量捕获不锚右括号——插值形态 load("res://x/%s.gd" % id) 的引号后跟
-# 的是格式表达式而非 `)`；非 load 调用里的同形串由 \b(?:preload|load)\s*\( 前缀排除。
-_RES_LIT_RE = re.compile(r'\b(?:preload|load)\s*\(\s*"([^"]+)"')
-_WORD_RE = re.compile(r"[A-Za-z_]\w*")
-_CLASS_NAME_RE = re.compile(r"^\s*class_name\s+([A-Za-z_]\w*)", re.MULTILINE)
+from . import gdscan
+
 _EXT_PATH_RE = re.compile(r'\bpath="([^"]+)"')
 _GD_SUFFIX = ".gd"
 _ASSET_SUFFIXES = (".tscn", ".tres")
@@ -39,45 +35,11 @@ _DEFAULT_MAX_DEPTH = 2
 _DEFAULT_HUB_FANOUT = 20
 
 
-def strip_noise(text: str) -> str:
-    """单遍扫描剥除注释与字符串字面量（替换为空格保位）。
-
-    标识符匹配（class_name/stem 词）只认真实代码；res:// 字面量提取在
-    本函数之前对 raw 做（字面量本体就在字符串里）。引号/转义/行注释
-    交替态机处理，避免「先删串后删注释」的嵌套误判。
-    """
-    out: list[str] = []
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if c == "#":
-            while i < n and text[i] != "\n":
-                i += 1
-            out.append(" ")
-        elif c in "\"'":
-            triple = text[i:i + 3] == c * 3
-            quote = c * 3 if triple else c
-            i += len(quote)
-            while i < n:
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text.startswith(quote, i):
-                    i += len(quote)
-                    break
-                i += 1
-            out.append(" ")
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
-
-
 def _scan_gd(raw: str) -> dict:
     """单文件 .gd 信息面：lits/dyn_dirs/词表/class_name。"""
     lits: list[str] = []
     dyn_dirs: list[str] = []
-    for lit in _RES_LIT_RE.findall(raw):
+    for lit in gdscan.RES_LITERAL_RE.findall(raw):
         folded = lit.strip().casefold()
         if "%" in folded:
             prefix = folded.split("%", 1)[0]
@@ -89,13 +51,13 @@ def _scan_gd(raw: str) -> dict:
             continue  # uid 归 unresolved 分类（project 级计数），不入路径键
         else:
             lits.append(folded)
-    stripped = strip_noise(raw)
-    m = _CLASS_NAME_RE.search(stripped)
-    words_stripped = set(_WORD_RE.findall(stripped))
+    stripped = gdscan.strip_noise(raw)
+    m = gdscan.CLASS_NAME_DECL_RE.search(stripped)
+    words_stripped = set(gdscan.IDENT_RE.findall(stripped))
     return {
         "lits": lits,
         "dyn_dirs": dyn_dirs,
-        "words_raw": set(_WORD_RE.findall(raw)),
+        "words_raw": set(gdscan.IDENT_RE.findall(raw)),
         "words_stripped": words_stripped,
         "words_fold": {w.casefold() for w in words_stripped},
         "class_name": m.group(1) if m else None,
@@ -116,43 +78,15 @@ def _scan_asset(raw: str) -> dict:
             "words_stripped": set(), "words_fold": set(), "class_name": None}
 
 
-_AUTOLOAD_ENTRY_RE = re.compile(r'^(\w+)="\*?res://(.+?)"\s*$', re.MULTILINE)
-
-
-def _autoload_section(text: str) -> str:
-    """截取 project.godot ``[autoload]`` 段（至下一个 section 头）。"""
-    lines: list[str] = []
-    in_section = False
-    for line in text.splitlines():
-        if line.strip().startswith("["):
-            in_section = line.strip() == "[autoload]"
-            continue
-        if in_section and "=" in line:
-            lines.append(line)
-    return "\n".join(lines)
-
-
 def _parse_autoloads(pg_text: str) -> dict:
-    """``[autoload]`` 段 → {node 名: res:// 路径(casefold)}。"""
-    return {m.group(1): "res://" + m.group(2).casefold()
-            for m in _AUTOLOAD_ENTRY_RE.finditer(_autoload_section(pg_text))}
-
-
-def _iter_project_sources(root: Path) -> Iterator[tuple[Path, str]]:
-    """产出 (path, rel_posix)：gd 与 .tscn/.tres 资产，跳过 .git/.qa-cache/.godot。"""
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or ".git" in path.parts:
-            continue
-        rel = path.relative_to(root).as_posix()
-        if rel.startswith(".qa-cache/") or rel.startswith(".godot/"):
-            continue
-        suffix = path.suffix.casefold()
-        if suffix == _GD_SUFFIX or suffix in _ASSET_SUFFIXES:
-            yield path, rel
+    """``[autoload]`` 段 → {node 名: res:// 路径(casefold)}（解析原语单源
+    gdscan：容忍形，漂移①——等号空格/行尾注释条目不再漏识）。"""
+    return {name: res.casefold()
+            for name, res in gdscan.parse_autoloads(pg_text).items()}
 
 
 def _uid_literal_count(raw: str) -> int:
-    return sum(1 for lit in _RES_LIT_RE.findall(raw)
+    return sum(1 for lit in gdscan.RES_LITERAL_RE.findall(raw)
                if lit.strip().casefold().startswith("uid://"))
 
 
@@ -161,11 +95,9 @@ def build_index(project_root: str) -> dict:
     t0 = time.perf_counter()
     root = Path(project_root).resolve()
     files: dict[str, dict] = {}
-    pg = root / "project.godot"
-    autoloads = _parse_autoloads(
-        pg.read_text(encoding="utf-8")) if pg.is_file() else {}
+    autoloads = _parse_autoloads(gdscan.read_project_godot(root))
     uid_literals = 0
-    for path, rel in _iter_project_sources(root):
+    for path, rel in gdscan.iter_project_sources(root):
         raw = path.read_text(encoding="utf-8", errors="replace")
         if path.suffix.casefold() == _GD_SUFFIX:
             info = _scan_gd(raw)

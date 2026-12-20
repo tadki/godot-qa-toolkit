@@ -16,6 +16,8 @@ smoke）超出预算必须显式 opt-in（`--check-baseline`），不在本段�
 
 from __future__ import annotations
 
+import json
+
 import re
 import time
 from pathlib import Path
@@ -264,3 +266,36 @@ def static_plan(project_root: str | Path, target_file: str | None = None,
     return {"problems": problems, "estimated_costs": _estimated_costs(),
             "budget_s": budget_s, "elapsed_s": elapsed,
             "exhaustive": exhaustive}
+
+
+# SEE-1772 §SPEC-007 I6：plan 阻断信封公开单源（cli_mutation 早退、
+# cli_mutation_targets 无目标构造、mutation.executor 消费面共用）。
+# failures 传 None 时由 plan 的 error 级问题按既有口径构造
+#（"{code}: {evidence_json}"）；results 传 None 时不带文件级尾巴
+#（cli_mutation/cli_mutation_targets 形态），executor 形态传列表。
+def build_plan_blocked_payload(plan: dict, failures: "list | None" = None,
+                               results: "list | None" = None) -> dict:
+    if failures is None:
+        plan_errors = [q for q in plan["problems"]
+                       if q["severity"] == "error"]
+        failures = []
+        for q in plan_errors:
+            evidence_json = json.dumps(q["evidence"], ensure_ascii=False)
+            failures.append({"reason": f"{q['code']}: {evidence_json}"})
+    if results is not None:
+        payload = {"tool": "mutation", "ok": False,
+                   "summary": {"error": "plan_blocked", "plan": plan},
+                   "results": results,
+                   "failures": failures}
+    else:
+        payload = {"tool": "mutation", "ok": False,
+                   "summary": {"error": "plan_blocked", "plan": plan},
+                   "failures": failures}
+    return payload
+
+
+# SEE-1772 §SPEC-007 I16：P1 级别警告筛选公开谓词（入口不再手写）。
+def filter_p1_warnings(problems: list) -> list:
+    """plan["problems"] 中 level=="P1" 且 severity=="warning" 的子集。"""
+    return [p for p in problems
+            if p.get("level") == "P1" and p.get("severity") == "warning"]

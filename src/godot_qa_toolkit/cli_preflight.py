@@ -1,0 +1,99 @@
+"""SEE-1772 §SPEC-006：运行环境门（四道）。
+
+godot_bin_ready、apply_godot_bin_or_contract、resolve_project_root_or_contract、
+bootstrap_import_or_contract 运行环境门（四道），供入口层经
+``cli_preflight.X`` 晚绑定调用。"""
+
+from __future__ import annotations
+
+
+from . import cli_envelope
+
+import argparse
+
+from pathlib import Path
+
+from .gutexec.engine import detect_binary_kind
+
+def _godot_bin_ready(project_root: Path,
+                     cmd: str | None = None) -> tuple[str, bool, str]:
+    """§SPEC-075/076/078：解析 godot 启动命令并做同源启动校验（存在性+
+    执行位+exec-format+shebang 解释器）——校验条件与子进程实际拉起条
+    件一致。核心实现为 gutexec.engine.godot_launch_issue（§SPEC-078 M3
+    同源：measurement 与 mutation/measure coverage/gherkin 共用同一校验函数）。
+
+    - 相对路径按子进程 cwd（= project_root）解析后校验（消除 CLI cwd
+      与子进程 cwd 的漂移窗口，R32-M 形态 1）；
+    - 裸名走继承 PATH 查找（与 subprocess 语义一致，§SPEC-077）；
+    - 「有执行位但内容不可执行」及「#! 头解释器不可用」→ 拒绝
+      （R32-M 形态 2 + §SPEC-078 M1——OS exec 会抛裸 traceback）。
+    返回 (cmd, ok, reason)；reason 仅供诊断消息。cmd 参数供测试注入。"""
+    from .gutexec.engine import godot_command, godot_launch_issue
+
+    if cmd is None:
+        cmd = godot_command()
+    _, reason = godot_launch_issue(str(project_root), cmd)
+    return cmd, not reason, reason
+
+def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | None:
+    """§SPEC-1525-002：--godot-bin 命令级覆盖注入（> GQT_GODOT_BIN > PATH），
+    显式配置错误 → 统一 JSON 错误契约（ok:false，与既有 BinaryConfigError
+    出口同形态）。返回 None 表示继续派发；返回 int 为已完成的错误响应。
+
+    修复轮 F-1/F-2（hardener 上报）：注入后立即 refresh 重判——(a) 显式 env
+    非法路径在此早验证并转契约，先于 gherkin/measure coverage 的 GUT/重放等任何其他
+    校验（不得被掩盖、不得裸 traceback，与 mutation 同形态）；(b) 同进程切换
+    二进制后 binary kind 必须重钉，--path 形态与 timing 键成分取覆盖后真实
+    类型（与 mutation 既有 refresh 语义对齐）。"""
+    from .gutexec.engine import (
+        BinaryConfigError,
+        apply_godot_bin_override,
+        resolve_env_godot_bin_relative,
+    )
+
+    try:
+        # §SPEC-078 M2：flag/env 显式相对路径统一在入口按子进程 cwd
+        # （project_root）解析校验——project-only 有效配置不得按 CLI
+        # cwd 误拒；解析后的绝对路径写回 env 供后续链与子进程共用。
+        # 无 project_root 的直调方（F-1/F-2 单元契约）保持原语义。
+        project_root = getattr(args, "project_root", None)
+        base_dir = str(project_root) if project_root is not None else None
+        apply_godot_bin_override(getattr(args, "godot_bin", None),
+                                 base_dir=base_dir)
+        if base_dir is not None:
+            resolve_env_godot_bin_relative(base_dir)
+        detect_binary_kind(refresh=True)
+    except BinaryConfigError as e:
+        return cli_envelope.emit_error(tool, str(e))
+    return None
+
+def _resolve_project_root_or_contract(tool: str, args: argparse.Namespace,
+                                      *, target: str | None = None) -> int | None:
+    """§SPEC-019：统一项目根解析（显式优先 → 目标/CWD 向上发现）。
+
+    成功时把解析结果写回 `args.project_root`（后续链路沿用字符串形态），
+    失败时返回已发布的 JSON 错误码（fail-loud）。"""
+    from .projectroot import ProjectRootError, resolve_project_root
+
+    try:
+        root = resolve_project_root(getattr(args, "project_root", None),
+                                    target=target)
+    except ProjectRootError as e:
+        return cli_envelope.emit_error(tool, str(e))
+    args.project_root = str(root)
+    return None
+
+def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace,
+                                  root: str | None = None) -> int | None:
+    """零配置：新鲜检出缺 `.godot` 时自动导入一次（失败 fail-loud）。
+
+    `root` 缺省用 `args.project_root`；gherkin 的 `directory` 位置参数
+    形态传入实际项目根（CR-2：引导作用的根与引擎运行的根一致）。"""
+    from .projectroot import ImportBootstrapError, ensure_import_cache
+
+    try:
+        ensure_import_cache(root if root is not None else args.project_root,
+                            godot_bin=getattr(args, "godot_bin", None))
+    except ImportBootstrapError as e:
+        return cli_envelope.emit_error(tool, str(e))
+    return None

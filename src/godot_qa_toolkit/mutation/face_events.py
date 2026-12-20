@@ -10,13 +10,13 @@ test_``）；helper/mock 等 tests-face 漂移只进披露桶、不进优先组�
 
 from __future__ import annotations
 
+
 import re
 from pathlib import Path
 
 _GUT_TEST_FUNC_RE = re.compile(r"(?m)^\s*func\s+test_\w*\s*\(")
 
 _PREPARE_EVENTS: dict = {}
-
 
 def is_gut_test_script(path: Path) -> bool:
     """GUT 执行面判定：.gd 且含至少一个 ``func test_``（GUT 只收集此前缀）。"""
@@ -27,7 +27,6 @@ def is_gut_test_script(path: Path) -> bool:
     except OSError:
         return False
     return bool(_GUT_TEST_FUNC_RE.search(text))
-
 
 def capture_changed_test_events(project_root: str, doc: dict | None,
                                 files: list[str] | None = None) -> dict:
@@ -58,7 +57,6 @@ def capture_changed_test_events(project_root: str, doc: dict | None,
             helper_changed.append(rel)
     return _events_doc(new_tests, changed_tests, helper_changed)
 
-
 def _classify_change(root: Path, rel: str, old, now) -> str | None:
     """单文件漂移分桶：new/changed（GUT 执行面）| helper | None（不优先）。"""
     if old == now or now is None:
@@ -66,7 +64,6 @@ def _classify_change(root: Path, rel: str, old, now) -> str | None:
     if not is_gut_test_script(root / rel):
         return "helper"
     return "test_new" if old is None else "test_changed"
-
 
 def _events_doc(new_tests: list[str], changed_tests: list[str],
                 helper_changed: list[str]) -> dict:
@@ -79,7 +76,6 @@ def _events_doc(new_tests: list[str], changed_tests: list[str],
             events[key] = bucket
     return events
 
-
 def changed_test_events_res(events: dict | None) -> set[str]:
     """事件 → res 路径集合（test_new ∪ test_changed）。"""
     if not isinstance(events, dict):
@@ -89,7 +85,6 @@ def changed_test_events_res(events: dict | None) -> set[str]:
         if isinstance(rel, str) and rel:
             out.add(rel if rel.startswith("res://") else f"res://{rel}")
     return out
-
 
 def record_prepare_events(events: dict | None) -> None:
     """prepare 段登记本次事件（同进程 run-local；同类事件按并集合并不覆盖）。
@@ -109,19 +104,16 @@ def record_prepare_events(events: dict | None) -> None:
         merged[key] = bucket
     _PREPARE_EVENTS = merged
 
-
 def current_events() -> dict:
     """当前 run 的 prepare 事件快照（深副本，调度只读）。
 
     列表复制：调用方/子进程装载方对快照的任何改动都不能回写本模块态。"""
     return {k: list(v) for k, v in _PREPARE_EVENTS.items()}
 
-
 def load_prepare_events(events: dict | None) -> None:
     """以给定快照整体替换本进程事件态（子进程 worker 装载 payload 用）。"""
     global _PREPARE_EVENTS
     _PREPARE_EVENTS = {k: list(v) for k, v in (events or {}).items()}
-
 
 def use_prepare_events(events: dict | None):
     """上下文管理器：装载快照执行，退出恢复调用前态（worker 不跨任务泄漏）。
@@ -141,10 +133,8 @@ def use_prepare_events(events: dict | None):
 
     return _cm()
 
-
 def current_changed_res() -> set[str]:
     return changed_test_events_res(_PREPARE_EVENTS)
-
 
 def reset_prepare_events() -> None:
     global _PREPARE_EVENTS

@@ -15,6 +15,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from godot_qa_toolkit.cli import _p1_prepare_gate
+from godot_qa_toolkit import cli_preflight
+from godot_qa_toolkit import cli_envelope
+from godot_qa_toolkit import cli_mutation_run
 
 
 def _plan_with_map_warning() -> dict:
@@ -51,7 +54,7 @@ class TestExplicitFaceGate:
         import godot_qa_toolkit.cli as cli
         target = tmp_path / "calc.gd"
         target.write_text("extends RefCounted\n")
-        monkeypatch.setattr(cli, "_emit", lambda result: result)
+        monkeypatch.setattr(cli_envelope, "_emit", lambda result: result)
         args = _Args(project_root=str(tmp_path), files=[str(target)])
         rc = _p1_prepare_gate(args, _plan_with_map_warning())
         assert rc is not None
@@ -106,7 +109,7 @@ class TestExplicitTestsSkipEnsureMap:
         monkeypatch.setattr(ts, "ensure_map",
                             lambda *a, **k: called.append(1))
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
-        monkeypatch.setattr(cli, "_dispatch_mutation",
+        monkeypatch.setattr(cli_mutation_run, "_dispatch_mutation",
                             lambda *a, **k: {"tool": "mutation", "ok": True,
                                              "summary": {}, "failures": []})
         args = cli.build_parser().parse_args([
@@ -157,7 +160,7 @@ class TestExplicitTestsSkipEnsureMap:
         monkeypatch.setattr(ts, "mode", lambda: "auto")
 
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
-        monkeypatch.setattr(cli, "_dispatch_mutation",
+        monkeypatch.setattr(cli_mutation_run, "_dispatch_mutation",
                             lambda *a, **k: {"tool": "mutation", "ok": True,
                                              "summary": {}, "failures": []})
         args = cli.build_parser().parse_args([

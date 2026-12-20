@@ -343,7 +343,7 @@ def test_gdtoolkit_cache_warmup_survives_concurrency(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CACHE_HOME", str(home / ".cache"))
     monkeypatch.delenv("GQT_GODOT_BIN", raising=False)
-    import godot_qa_toolkit.measurement.gdtoolkit_compat as gc
+    import godot_qa_toolkit.gdtoolkit_compat as gc
     gc._WARMED = False
     errs: list = []
 

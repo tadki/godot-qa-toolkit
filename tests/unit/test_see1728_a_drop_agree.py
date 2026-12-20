@@ -28,6 +28,7 @@ from godot_qa_toolkit.gutexec.resident import (  # noqa: E402
 from godot_qa_toolkit.gutexec.types import RunResult  # noqa: E402
 
 import godot_qa_toolkit.gutrun as gutrun  # noqa: E402
+from godot_qa_toolkit import cli_preflight
 
 
 def _norm(text: str) -> str:
@@ -121,7 +122,7 @@ class TestSpec003EquivalenceCliBehavior:
         import tempfile
         from godot_qa_toolkit import cli
 
-        monkeypatch.setattr(cli, "_godot_bin_ready",
+        monkeypatch.setattr(cli_preflight, "_godot_bin_ready",
                             lambda root, cmd=None: ("stub-godot", True, ""))
 
         class _Legs:

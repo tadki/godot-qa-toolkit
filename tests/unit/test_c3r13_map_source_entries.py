@@ -12,6 +12,7 @@ import shutil
 
 from pathlib import Path
 
+from godot_qa_toolkit import cli_preflight
 import pytest
 
 from tests.support.real_godot import (  # SEE-1658 期A 单源
@@ -43,7 +44,7 @@ def _run_entry(proj: Path, extra: list, monkeypatch) -> tuple:
 
     for k, v in _MAP_SOURCE_ENV.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.setattr(cli_mod, "_bootstrap_import_or_contract",
+    monkeypatch.setattr(cli_preflight, "_bootstrap_import_or_contract",
                         lambda *a, **k: None)
     argv = ["mutation", str(proj / "src" / "calc.gd"),
             "--project-root", str(proj), *extra]

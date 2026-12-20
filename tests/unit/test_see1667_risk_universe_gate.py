@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 from godot_qa_toolkit.cli import main as cli_main
+from godot_qa_toolkit import cli_measure_risk
 
 
 class _StubMapView:
@@ -46,7 +47,7 @@ def _fixture(tmp_path, monkeypatch):
         raise AssertionError("lanes/warm-up must not run after the "
                              "universe precheck")
 
-    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+    monkeypatch.setattr("godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
                         _boom)
     return root
 
@@ -86,7 +87,7 @@ def test_virgin_no_map_uses_scope_universe(tmp_path, monkeypatch, capsys):
         raise AssertionError("map build must not start for an "
                              "out-of-universe target")
 
-    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+    monkeypatch.setattr("godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
                         _boom)
     rc = cli_main(["measure", "risk", "tests/test_x.gd",
                    "--project-root", str(root),
@@ -100,7 +101,7 @@ def test_in_universe_target_passes_precheck(tmp_path, monkeypatch, capsys):
     root = _fixture(tmp_path, monkeypatch)
     warmed = []
     monkeypatch.setattr(
-        "godot_qa_toolkit.cli._measure_risk_map_warmup",
+        "godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
         lambda *a, **k: warmed.append(a))
     monkeypatch.setattr(
         "godot_qa_toolkit.risk.shadow.run_shadow_from_paths",
@@ -165,7 +166,7 @@ def test_non_production_targets_guidance_says_rebuild_useless(
         {"production": {"include": [{"kind": "dir", "value": "src"}]}}),
         encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+    monkeypatch.setattr("godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
                         lambda *a, **k: None)
     rc = cli_main(["measure", "risk", "tests/test_x.gd", "tests/test_y.gd",
                    "--project-root", str(root),
@@ -186,7 +187,7 @@ def test_non_production_targets_guidance_says_rebuild_useless(
 def test_mode_off_bypasses_precheck(tmp_path, monkeypatch, capsys):
     root = _fixture(tmp_path, monkeypatch)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "off")
-    monkeypatch.setattr("godot_qa_toolkit.cli._measure_risk_map_warmup",
+    monkeypatch.setattr("godot_qa_toolkit.cli_measure_risk._measure_risk_map_warmup",
                         lambda *a, **k: None)
     monkeypatch.setattr(
         "godot_qa_toolkit.risk.shadow.run_shadow_from_paths",

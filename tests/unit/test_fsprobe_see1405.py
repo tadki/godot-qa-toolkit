@@ -78,7 +78,7 @@ class TestFsBaselineStore:
         fake = tmp_path / "godot"
         fake.write_bytes(b"\x7fELFx")
         fake.chmod(0o000)
-        monkeypatch.setattr(inject, "_resolved_godot_path",
+        monkeypatch.setattr(inject, "resolved_godot_path",
                             lambda: str(fake))
         out = fsprobe.binary_identity()
         assert out.endswith(":unreadable")
@@ -153,14 +153,14 @@ class TestProbe:
 
     def test_binary_identity_unknown_when_unresolved(self, monkeypatch):
         from godot_qa_toolkit.gutexec import engine as inject
-        monkeypatch.setattr(inject, "_resolved_godot_path", lambda: None)
+        monkeypatch.setattr(inject, "resolved_godot_path", lambda: None)
         assert fsprobe.binary_identity() == "unknown"
 
     def test_binary_identity_hash_binds_bytes(self, tmp_path, monkeypatch):
         from godot_qa_toolkit.gutexec import engine as inject
         fake = tmp_path / "godot"
         fake.write_bytes(b"\x7fELF-stable-content")
-        monkeypatch.setattr(inject, "_resolved_godot_path",
+        monkeypatch.setattr(inject, "resolved_godot_path",
                             lambda: str(fake))
         id1 = fsprobe.binary_identity()
         fake.write_bytes(b"\x7fELF-changed-content")

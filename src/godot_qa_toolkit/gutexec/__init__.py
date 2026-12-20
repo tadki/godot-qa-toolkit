@@ -339,6 +339,5 @@ __all__ = [
     "spawn_godot", "ResidentSession", "WorkerLegResult", "WorkerSession",
     "Workspace", "RunRequest", "RunResult", "Selection", "LegSpec",
     "RoutePolicy", "EquivalenceGate", "LegsResult", "LegResult",
-    "_gut_extra_args", "_looks_like_godot_launch_failure",
-    "_parse_failing_tests", "executed_script_headers",
+    "executed_script_headers",
 ]

@@ -25,7 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .parser import GherkinSyntaxError, Scenario, parse
@@ -73,6 +73,9 @@ class CompiledSuite:
     generated_gd: str
     worker_gd: str
     manifest: dict
+    # SEE-1772 §SPEC-007 I10：实际写入的项目根相对路径（summary.wrote
+    # 单源）；write=False 恒空。
+    wrote: "list[str]" = field(default_factory=list)
 
 
 def _scenario_ir(scenario: Scenario, index: int,
@@ -679,6 +682,22 @@ def _apply_default_clean(root: Path, plan: dict, products: "dict[str, str]",
             _root_relative(root, p) for p in plan["kept_owned_suites"])
 
 
+def _wrote_relpaths(root: Path, out: "Path | None", ir_rel: str,
+                    gd_rel: str, feature_key: str) -> list[str]:
+    """实际写入的项目根相对路径（SEE-1772 §SPEC-007 I10：summary.wrote
+    单一出处）。主树分支 = 四件产物键；私有 out-dir 分支按其真实布局
+    `<base>/ir|generated/…` 披露（base = out-dir 相对项目根）。"""
+    if out is None:
+        return [ir_rel, gd_rel,
+                f"{GENERATED_DIR}/{WORKER_FILENAME}",
+                f"{GENERATED_DIR}/{feature_key}.manifest.json"]
+    base = out.relative_to(root.resolve()).as_posix()
+    return [f"{base}/ir/{feature_key}.json",
+            f"{base}/generated/test_{feature_key}.gd",
+            f"{base}/generated/{WORKER_FILENAME}",
+            f"{base}/generated/{feature_key}.manifest.json"]
+
+
 def compile_feature(feature_path: str | Path, project_root: str | Path,
                     *, write: bool = True, clean: bool = True,
                     out_dir: str | Path | None = None,
@@ -722,9 +741,14 @@ def compile_feature(feature_path: str | Path, project_root: str | Path,
     worker_gd = _worker_gd_source()
     manifest, manifest_json = _build_manifest(ir, ir_json, gd, worker_gd,
                                               feature_key, str(p), ir_rel)
-    suite = CompiledSuite(feature_key=feature_key, ir=ir, ir_json=ir_json,
-                          generated_gd=gd, manifest=json.loads(manifest_json),
-                          worker_gd=worker_gd)
+    suite = CompiledSuite(
+        feature_key=feature_key, ir=ir, ir_json=ir_json,
+        generated_gd=gd, manifest=json.loads(manifest_json),
+        worker_gd=worker_gd,
+        # I10：写入面单源——实际落盘的项目根相对路径随返回值披露
+        # （write=False 无写入，恒空）。
+        wrote=(_wrote_relpaths(root, out, ir_rel, gd_rel, feature_key)
+               if write else []))
     if not write:
         return suite, None
 

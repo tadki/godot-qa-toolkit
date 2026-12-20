@@ -92,7 +92,7 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     # 确定性测试/离线环境逃生门（GQT_AUTO_IMPORT=0）：不触发真实引擎导入。
     if os.environ.get("GQT_AUTO_IMPORT", "1") in ("0", "false", "no"):
         return
-    from .mutation.shadow import require_import_cache
+    from .gutexec import require_import_cache
 
     try:
         require_import_cache(str(root))

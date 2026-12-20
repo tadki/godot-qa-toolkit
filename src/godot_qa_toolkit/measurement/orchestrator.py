@@ -286,14 +286,15 @@ def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
             "cache_hits": cache_hits, "cache_misses": cache_misses,
             "causal_sites": causal_sites}
 
+
 def _scope_complete(scope_roots: list[str] | None,
                     target_files: list[str]) -> bool:
     """§SPEC-053：subset 不得标 comparable——目标集未覆盖 scope_roots 下
     全部 .gd 时，union/评分的 comparable 一律降为 false 并给原因。"""
     if not scope_roots:
         return True
-    scope_files = {str(x) for sr in scope_roots
-                   for x in Path(sr).rglob("*.gd") if x.is_file()}
+    from ..source_io import enumerate_gd_files
+    scope_files = set(enumerate_gd_files(scope_roots))
     return scope_files <= {str(Path(tf)) for tf in target_files}
 
 def _build_unions(arm_a: dict, arm_b: dict, recipe_hash: str) -> list:

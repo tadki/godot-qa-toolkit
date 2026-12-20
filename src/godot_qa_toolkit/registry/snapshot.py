@@ -247,6 +247,27 @@ def load_snapshot(path: str | Path) -> dict:
     return doc
 
 
+def parity_snapshot(report: dict, snapshot_files: dict,
+                    project_root: str) -> dict:
+    """parity 报告 → func-registry-snapshot/1 快照装配（§SPEC-017 census
+    字段单源；SEE-1772 §SPEC-007 I15：自 cli_measure_static
+    .cmd_measure_parity 原行段迁移——键序与字段逐字节保持，入口只管
+    落盘与信封）。"""
+    return {
+        "snapshot_version": SNAPSHOT_VERSION,
+        "project_root": project_root,
+        # census fields the §SPEC-017 jq gate reads from the snapshot
+        "summary": {
+            "func_entries": report["summary"]["func_entries"],
+            "lambda_entries": report["summary"]["lambda_entries"],
+            "unparseable": report["summary"]["unparseable"],
+            "inner_class_files":
+                report["summary"]["inner_class_files"],
+        },
+        "files": snapshot_files,
+    }
+
+
 def save_snapshot(snapshot: dict, path: str | Path) -> None:
     try:
         Path(path).write_text(

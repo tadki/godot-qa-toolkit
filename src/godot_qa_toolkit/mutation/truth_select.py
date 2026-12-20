@@ -44,7 +44,6 @@ _LEDGER: list[dict] = []
 _INCREMENTED: set[tuple[str, str]] = set()
 _REGENERATED: set[str] = set()
 
-
 def mode() -> str:
     return (os.environ.get(ENV_MODE) or "auto").strip().lower()
 
@@ -851,6 +850,9 @@ def _current_report_recipe_hash(project_root: str) -> "str | None":
         os.environ.get("GQT_GODOT_BIN", ""))
 
 
+current_report_recipe_hash = _current_report_recipe_hash
+
+
 def map_preview_state(project_root: str, target_file: str) -> dict:
     """SEE-1606 §SPEC-P2：dry-run 预览的映射状态只读探测（零续新零 GUT）。
 
@@ -1258,6 +1260,9 @@ def _outside_production_universe(project_root: str, rel: str) -> bool:
     return ("res://" + rel) not in universe
 
 
+outside_production_universe = _outside_production_universe
+
+
 def resolve_selection(project_root: str | Path, target_file: str,
                       strict: bool = True,
                       timeout_s: int | None = None,
@@ -1479,10 +1484,4 @@ def resolve_function_selection(project_root: str | Path, target_file: str,
             "function_id": fid, "tests": scripts, "tests_glob": sel_dir,
             "zero_ref": False, "mapping": file_sel.get("mapping"),
             "ambiguous_names": []}
-
-
-
-
-
-
 

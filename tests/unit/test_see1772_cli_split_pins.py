@@ -19,7 +19,7 @@ import pytest
 CLI_SPLIT_MAP = {
     "cli_envelope": [
         "_emit_godot_unavailable", "_emit", "emit_error", "_error_envelope",
-        "_usage_exit",
+        "_usage_exit", "read_json_document", "write_json_report",
     ],
     "cli_preflight": [
         "_godot_bin_ready", "_apply_godot_bin_or_contract",

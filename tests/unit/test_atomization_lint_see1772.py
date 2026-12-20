@@ -424,3 +424,49 @@ def test_l8_negative_extra_resident_is_red(tmp_path):
 
 def test_l8_boundary_offenders_real_tree_all_green():
     assert boundary_offenders() == []
+
+
+# ───────────── L9 入口层不得导入业务域私有名（§SPEC-007 I1） ─────────────
+
+from tests.unit.lint_rules_see1772 import (  # noqa: E402
+    cli_family_files,
+    entry_private_import_offenders,
+)
+
+
+def test_l9_real_tree_zero_private_imports():
+    """正门：入口层（cli.py + cli_*.py + gutrun.py）零业务域私有名导入
+    （I1 处置后基线为空）。"""
+    from pathlib import Path as _P
+    files = cli_family_files() + [
+        ("src/godot_qa_toolkit/gutrun.py",
+         _P(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
+         / "gutrun.py")]
+    problems = entry_private_import_offenders(files)
+    assert not problems, "L9 违规：\n" + "\n".join(problems)
+
+
+def test_l9_negative_private_import_is_red(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_risk.py"
+    p = tmp_path / "cli_measure_risk.py"
+    p.write_text("from .mutation.truth_select import _outside_production_universe\n",
+                 encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) == 1 and "_outside_production_universe" in hits[0]
+
+
+def test_l9_positive_public_import_is_clean(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_risk.py"
+    p = tmp_path / "cli_measure_risk.py"
+    p.write_text("from .mutation.truth_select import outside_production_universe\n",
+                 encoding="utf-8")
+    assert entry_private_import_offenders([(rel, p)]) == []
+
+
+def test_l9_positive_stdlib_and_non_business_clean(tmp_path):
+    rel = "src/godot_qa_toolkit/cli_measure_run.py"
+    p = tmp_path / "cli_measure_run.py"
+    p.write_text("import json\nfrom pathlib import Path\n"
+                 "from .measurement.classify import discover_scope\n",
+                 encoding="utf-8")
+    assert entry_private_import_offenders([(rel, p)]) == []

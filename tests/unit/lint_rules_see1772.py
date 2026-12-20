@@ -505,7 +505,7 @@ def entry_purity_offenders(rel, path) -> list:
 _RESIDENCY = {
     "src/godot_qa_toolkit/cli_envelope.py": {
         "_emit_godot_unavailable", "_emit", "emit_error", "_error_envelope",
-        "_usage_exit"},
+        "_usage_exit", "read_json_document", "write_json_report"},
     "src/godot_qa_toolkit/cli_preflight.py": {
         "_godot_bin_ready", "_apply_godot_bin_or_contract",
         "_resolve_project_root_or_contract",
@@ -549,4 +549,33 @@ def boundary_offenders() -> list:
                                   Path(__file__).resolve().parents[2]
                                   / "src" / "godot_qa_toolkit" / "cli.py")
     out += residency_offenders(files)
+    return out
+
+
+# ── L9 入口层不得导入业务域私有名（§SPEC-007 I1；基线为空） ──────────
+
+_ENTRY_PRIVATE_IMPORT_DOMAINS = {"measurement", "mutation", "gherkin",
+                                  "coverage", "risk", "registry",
+                                  "complexity", "arch"}
+
+
+def entry_private_import_offenders(files) -> list:
+    """入口层（cli.py + cli_*.py + gutrun.py）的 import 语句导入业务域
+    下划线私有名即红（基线为空：I1 处置后应零残留）。私有名本身保留在
+    定义域内给测试接缝，但入口不得依赖它们。"""
+    out = []
+    for rel, path in files:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            root = (node.module or "").split(".")[0]
+            if root not in _ENTRY_PRIVATE_IMPORT_DOMAINS:
+                continue
+            for a in node.names:
+                if a.name.startswith("_"):
+                    out.append(
+                        f"{rel}: 导入业务域私有名 {node.module}.{a.name}"
+                        f"（L{node.lineno}）—— 入口不得依赖业务域私有名"
+                        "（SEE-1772-L9/§SPEC-007 I1）；领域出公开入口")
     return out

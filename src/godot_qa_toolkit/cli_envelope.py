@@ -79,4 +79,3 @@ def write_json_report(path, payload: dict, indent: int = 2,
     except OSError as e:
         return f"{type(e).__name__}: {e}"
     return None
-

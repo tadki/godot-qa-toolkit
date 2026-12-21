@@ -1,7 +1,10 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
-本文讲三件事：静态 lint 门查什么（S1–S8）、未定义名静态门怎么跑，以及新增真机
-用例怎么写。车道归属、CI
+本文讲三件事：静态 lint 门查什么（S1–S8 与 E1–E4）、未定义名静态门怎么跑、
+以及新增真机用例怎么写。S 家族（真机测试纪律）与 L 家族（SEE-1772 源码
+边界契约 L1–L10，判定语义与扫描域见 `tests/unit/lint_rules_see1772.py`
+模块说明）共用同一套 `lint_rules_*` / `test_atomization_lint_*` 组织形态；
+车道归属、CI
 触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
 
@@ -47,6 +50,22 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
 `GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
 判定，不由静态 lint 代替。
+
+## 隐式状态与测试边界 lint 门（E1–E4，SEE-1773）
+
+位置是 `tests/unit/test_atomization_lint_see1773.py`（E1–E3）与
+`tests/unit/test_atomization_lint_seam_see1773.py`（E4a–E4c）；规则实现
+在 `tests/unit/lint_rules_see1773.py`（E1–E3）与
+`tests/unit/lint_rules_see1773_seam.py`（E4，扫描域 tests/ 全树）。
+
+| 规则 | 查什么 |
+|---|---|
+| E1 | env 开关登记完整性：`src/` 内 `os.environ` 写点（Subscript Store 赋值与 `setdefault`；`pop`/`del` 是恢复语义不算）的每个 `GQT_*` 键必须在 `cli.py` `_CLI_PROC_ENV_KEYS` 进程级恢复枚举内；枚举条目必须有 src 写点或在 `_DEFENSIVE_RESTORE_KEYS` 防御登记。mutation 旗标开关已上收 `run_switches` 会话槽（module-map §4.1），新增 env 写点漏登记即红 |
+| E2 | 模块级可变状态白名单：判定主轴是写点通道（模块作用域赋值名存在 src 内任一写点——`global` 声明、原地变更方法调用、Subscript Store、AugAssign、或经 import 别名解析的跨模块属性写——即状态；无写点的容器常量、`__all__`、工厂缝不判）。状态必须在 `_MUTABLE_STATE_REGISTRY` 逐条登记（含所有权与读写者注释），新增未登记即红、条目陈旧（符号消失或再无写点）即红 |
+| E3 | GUT 诊断累积面唯一性：持有者是 `gutexec/diagnostics_ledger.py` 的 `_LEDGERS`（按 `mutation` / `measurement` / `gherkin` 三个域分桶）。写点通道候选里名字含 `_GUT_DIAGNOSTICS` 或 `GUT_DIAGNOSTICS_LEDGER` 的，只能是登记的退役兼容别名：`runner_support` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `mutation` 桶、`shadowio` 的 `GUT_DIAGNOSTICS_LEDGER` 绑定 `measurement` 桶、`mutate_runner` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `gherkin` 桶，各与自己那个桶是同一个 list 对象；出现未登记的累积面即红，登记条目消失即红 |
+| E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3 节 |
+| E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
+| E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
 
 ## 未定义名静态门（F821）
 

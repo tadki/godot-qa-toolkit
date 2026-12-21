@@ -257,23 +257,26 @@ FILE_LINE_LIMIT = 800
 # 降回 641 行后摘除；随并入 master b7708162 的
 # SEE-1769 增量在 4665c371 重述——cli/runner/planning/equivalent/
 # test_risk/test_see1564 六条计数上抬与 executor.py 新条目均为并入侧
-# 既有事实，非本批增长；splitlines 口径）：只登记当前真实 ≥800 行的
-# 文件，不得用来掩盖新增超线文件。文件降回 <800 行或被删除 → 条目
-# 陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落（仍 ≥800）
-# 不红（棘轮 max_seen 口径：登记值即历史最高，允许回落后再回升到
-# 登记值以内）。
+# 既有事实，非本批增长；orchestrator/truth_select/test_c3_integration
+# 三条在 SEE-1773 A3 交付随其授权结构化增量重述为交付头真实行数——
+# mutate_runner 一条在返修2 分桶交付随其授权增量重述为 871（同口径）；
+# 钉当前值，后续任何增长立即红；splitlines 口径）：只登记当前真实
+# ≥800 行的文件，不得用来掩盖新增超线文件。文件降回 <800 行或被删除
+# → 条目陈旧须摘除；基线内文件行数超过登记值 → 变长即红；回落
+# （仍 ≥800）不红（棘轮 max_seen 口径：登记值即历史最高，允许回落
+# 后再回升到登记值以内）。
 _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/measurement/increment.py": 2672,
     "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "tests/unit/test_final_review_r25.py": 1517,
-    "src/godot_qa_toolkit/mutation/truth_select.py": 1487,
+    "src/godot_qa_toolkit/mutation/truth_select.py": 1493,
     "src/godot_qa_toolkit/mutation/runner.py": 1359,
-    "tests/unit/test_c3_integration_see1631.py": 1281,
+    "tests/unit/test_c3_integration_see1631.py": 1284,
     "src/godot_qa_toolkit/measurement/attribution.py": 1240,
     "src/godot_qa_toolkit/mutation/reporting.py": 1071,
     "src/godot_qa_toolkit/gutexec/engine.py": 1063,
-    "src/godot_qa_toolkit/measurement/orchestrator.py": 1035,
+    "src/godot_qa_toolkit/measurement/orchestrator.py": 1041,
     "src/godot_qa_toolkit/mutation/planning.py": 999,
     "tests/unit/test_gherkin_v2_see1468.py": 985,
     "tests/unit/test_see1666_cli_envelope.py": 952,
@@ -281,7 +284,7 @@ _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/mutation/identity.py": 903,
     "tests/unit/test_isolation_runner_gate.py": 903,
     "tests/unit/test_gut_run_exec_see1706.py": 885,
-    "src/godot_qa_toolkit/gherkin/mutate_runner.py": 868,
+    "src/godot_qa_toolkit/gherkin/mutate_runner.py": 871,
     "tests/unit/test_see1728_k.py": 865,
     "tests/unit/test_see1668_harden_threading.py": 862,
     "src/godot_qa_toolkit/mutation/equivalent.py": 850,

@@ -224,11 +224,11 @@ def _map_source_prepare_early(args: argparse.Namespace,
         # §SPEC-032/C3-R3 项1：MapView 断言/refresh/续新失败 → 具名 JSON。
         # §SPEC-010（工作项 G-R10）：建图/续新失败时腿可能已跑——失败出口
         # 带诊断（回退重建抛错正是脚本坏掉最需要点名的形态）。
-        from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+        from .gutexec.diagnostics_ledger import take as _ledger_take
         summary = {"error": str(e)}
-        if GUT_DIAGNOSTICS_LEDGER:
-            summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-            GUT_DIAGNOSTICS_LEDGER.clear()
+        taken = _ledger_take("measurement")
+        if taken:
+            summary["gut_diagnostics"] = taken
         return cli_envelope._emit({"tool": "mutation", "ok": False,
                       "summary": summary,
                       "failures": [{"reason": str(e)}]})
@@ -332,18 +332,12 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
     _num_err = _mutation_numeric_arg_error(args)
     if _num_err is not None:
         return cli_envelope._usage_exit(_num_err)
-    # SEE-1623 M3：--check-baseline 单点 env 提前到 plan 门之前——此前
-    # 只在 serial 路径设置，dry-run plan-only 早退形态从未执行检查
-    # （Harti BUG-6：承诺的基线检查零发生）。
-    if getattr(args, "check_baseline", False):
-        os.environ["GQT_MUTATION_CHECK_BASELINE"] = "1"
-    # SEE-1667 §SPEC-016(1)/(5)：--intolerant-tests 的 env 开关在入口
-    # （plan 门之前）设置，所有会建图的形态都能到达消费点（truth_select
-    # auto-build 腿 env 单点）；进程级恢复由 main() 的 _CLI_PROC_ENV_KEYS
-    # finally 承担。入口即校验（(2)）：损坏/形态不符 dry-run 同样即拒。
+    # SEE-1773 A3：--check-baseline / --intolerant-tests 的开关经
+    # run_switches 会话槽显式注入（cmd_mutation 入口门后 set、命令出口
+    # finally reset），不再写 os.environ——消费点保持「槽优先、
+    # env 回退」，所有会建图的形态都能到达消费点。入口即校验（(2)）：
+    # 损坏/形态不符 dry-run 同样即拒。
     if getattr(args, "intolerant_tests", None):
-        os.environ["GQT_MEASUREMENT_INTOLERANT_TESTS"] = \
-            str(args.intolerant_tests)
         from .measurement.recipe import load_intolerant_config
         it_err, it_cfg = load_intolerant_config(args.intolerant_tests,
                                                  tool="mutation")
@@ -417,12 +411,32 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # 此处直接引用——解释器/导入时间计入 CLI 相位，不漏 0.19s。
     from . import COMMAND_STARTED_MONOTONIC
     command_started = COMMAND_STARTED_MONOTONIC
-    from .gutexec.engine import detect_binary_kind
-    from .mutation.map_contract import MapContractError
-
     rc = _mutation_entry_gates(args)
     if rc is not None:
         return rc
+    # SEE-1773 A3：CLI 旗标开关（--check-baseline / --intolerant-tests /
+    # --fail-on-red-baseline）经 run_switches 会话槽显式注入——入口门后
+    # set、命令出口 finally 复位（等价旧「入口门写 env + 串行局部恢复 +
+    # main() 进程级枚举恢复」的防跨命令泄漏语义，且不再触碰 os.environ）。
+    # 注入必须先于 plan 门与 prepare 阶段（二者先于 dispatch 消费开关）。
+    from .run_switches import RunSwitches, set_active_switches
+    set_active_switches(RunSwitches(
+        check_baseline=True if getattr(args, "check_baseline", False)
+        else None,
+        intolerant_tests=(str(args.intolerant_tests)
+                          if getattr(args, "intolerant_tests", None)
+                          else None),
+        fail_on_red_baseline=True
+        if getattr(args, "fail_on_red_baseline", False) else None))
+    try:
+        return _cmd_mutation_body(args, command_started)
+    finally:
+        set_active_switches(None)
+
+def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
+    from .gutexec.engine import detect_binary_kind
+    from .mutation.map_contract import MapContractError
+
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
     # cli_preflight._apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
     # 判定结果即可（平台分支与 key 二进制成分共用判定）。
@@ -513,22 +527,16 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     # §SPEC-010（工作项 G-R12）：回退全量重建失败抛 MutationSelectionError
     # 走本出口——腿已跑时诊断在两个累积面之一（建图函数内抛错在
     # measurement 面；吸收点之后在 mutation 面），两处都带上。
-    from .measurement.shadowio import GUT_DIAGNOSTICS_LEDGER
+    # SEE-1773 返修 R2-1：取走 measurement 桶在前、mutation 桶在后的
+    # **去重并集**（同条诊断同时落在两个桶时不重复——基线的 not-in 追加
+    # 语义收进持有者 take_merged 单源，调用点不得自行拼接）。
+    from .gutexec.diagnostics_ledger import take_merged as _ledger_take_merged
     summary = {"error": reason,
                "selection_error": True,
                "selection_reason": getattr(e, "reason", None)}
-    if GUT_DIAGNOSTICS_LEDGER:
-        summary["gut_diagnostics"] = list(GUT_DIAGNOSTICS_LEDGER)
-        GUT_DIAGNOSTICS_LEDGER.clear()
-
-    from .mutation.runner_entry import get_last_gut_diagnostics
-    _ld = get_last_gut_diagnostics()
-    if _ld:
-        summary.setdefault("gut_diagnostics", [])
-        for _d in _ld:
-            if _d not in summary["gut_diagnostics"]:
-                summary["gut_diagnostics"].append(_d)
-        _ld.clear()
+    taken = _ledger_take_merged("measurement", "mutation")
+    if taken:
+        summary["gut_diagnostics"] = taken
     return cli_envelope._emit({"tool": "mutation", "ok": False,
                   "summary": summary,
                   "failures": [{"reason": reason}]})

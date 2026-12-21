@@ -111,13 +111,15 @@ def test_flag_reaches_build_leg_consumption(tmp_path, monkeypatch, capsys,
     assert rc != 0 and doc["ok"] is False  # 产物未落盘的具名失败照常
 
 
-def test_wiring_breaks_without_entry_env(tmp_path, monkeypatch, capsys):
-    """变异核验对照：入口 env 接线在场时 captured 非 None；本例直接断言
-    `_intolerant_tests_config` 读到入口设置的 env（删入口两行即红）。"""
+def test_wiring_breaks_without_entry_switch(tmp_path, monkeypatch, capsys):
+    """变异核验对照（SEE-1773 A3 迁移：开关经 run_switches 会话槽，不再
+    写 os.environ）；本例断言 `_intolerant_tests_config` 读到入口注入的
+    会话槽（删 cmd_mutation 的槽注入即红），且进程环境全程零接触。"""
     import os
 
     import godot_qa_toolkit.measurement.orchestrator as orch_mod
     from godot_qa_toolkit import projectroot as pr_mod
+    from godot_qa_toolkit import run_switches as rs
 
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
@@ -126,8 +128,7 @@ def test_wiring_breaks_without_entry_env(tmp_path, monkeypatch, capsys):
     seen: dict = {}
 
     def fake_run_measurement(root, targets, recipe, **kw):
-        seen["env_at_consumption"] = os.environ.get(
-            "GQT_MEASUREMENT_INTOLERANT_TESTS")
+        seen["switches_at_consumption"] = rs.get_active_switches()
         seen["intolerant_config"] = kw.get("intolerant_config")
         return None
 
@@ -140,5 +141,9 @@ def test_wiring_breaks_without_entry_env(tmp_path, monkeypatch, capsys):
               "--project-root", str(root),
               "--intolerant-tests", str(draft), "--budget", "5",
               "--timeout", "60"])
-    assert seen["env_at_consumption"] == str(draft)
+    switches = seen["switches_at_consumption"]
+    assert switches is not None and switches.intolerant_tests == str(draft)
     assert seen["intolerant_config"] is not None
+    # 命令全程零 env 写：消费点与命令出口后该键都不在进程环境。
+    assert "GQT_MEASUREMENT_INTOLERANT_TESTS" not in os.environ
+    assert rs.get_active_switches() is None

@@ -273,7 +273,20 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
         # SEE-1726 MEDIUM-1：changed-first run-local 事件快照显式随分片穿线
         # （spawn/forkserver 子进程模块全局为空，不能靠继承）。
         chunk["changed_events"] = current_events()
+    # SEE-1773 A3 返修1：旗标开关随每个分片显式穿透到 worker——
+    # spawn/forkserver 子进程的 run_switches 会话槽为空且 env 已不写，
+    # 不能靠 fork 继承（worker 内建图/续新消费点 truth_select 读开关）。
+    _stamp_worker_switches(chunks)
     return chunks, settled, v2ctx
+
+
+def _stamp_worker_switches(chunks: list) -> None:
+    """把当前 run 的会话槽快照盖章进每个分片 payload（单点盖章，与
+    SEE-1606 P2/P3 的开关穿透同款）。"""
+    from ..run_switches import get_active_switches
+    switches = get_active_switches()
+    for chunk in chunks:
+        chunk["run_switches"] = switches
 
 
 def _gate_collect_total(files: list[str], budget: int) -> int:
@@ -506,13 +519,11 @@ def _merge_chunk_diagnostics(chunk_results: list) -> None:
     """父层合并落点：子进程分片带回的诊断并入当次累积面（跨片同文本
     去重）并剥离传输键；等待上限解析结果（§SPEC-019 K-R4）一并采纳，
     使并行形态的 summary.host_wait 与串行同面。"""
-    from .runner import _LAST_GUT_DIAGNOSTICS
+    from ..gutexec.diagnostics_ledger import record as _ledger_record
     from .host_wait import adopt_resolution
     hw_resolution = None
     for _cr in chunk_results:
-        for _d in _cr.pop("_gut_diag_transfer", None) or []:
-            if _d not in _LAST_GUT_DIAGNOSTICS:
-                _LAST_GUT_DIAGNOSTICS.append(_d)
+        _ledger_record(_cr.pop("_gut_diag_transfer", None) or [], "mutation")
         if hw_resolution is None:
             hw_resolution = _cr.pop("_hw_transfer", None)
     adopt_resolution(hw_resolution)

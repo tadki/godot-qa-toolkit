@@ -127,22 +127,35 @@ class TestGR8LedgerSurvivesRunMeasurement:
 
 class TestGR9AbsorptionIntoMutation:
     def test_absorption_merges_and_clears_shadowio_ledger(self):
-        """G-R9 吸收点行为：measurement 累积面并入 mutation 累积面并清空
-        （truth_select 两处 run_measurement 后调用本函数；判定不消费）。"""
+        """G-R9 吸收点行为（返修2 恢复基线语义）：measurement 桶经吸收点
+        note_shadowio_leg_diagnostics 并入 mutation 桶并清空来源桶（防
+        重复计入）。首版单账本曾把吸收退化为恒等（Atlas 发现 2 同源），
+        分桶后吸收语义经持有者 merge_scope 单源恢复基线行为。"""
         from godot_qa_toolkit.mutation import runner
         from godot_qa_toolkit.measurement import shadowio
+        from godot_qa_toolkit.gutexec import diagnostics_ledger
 
         diag = {"source": "godot", "level": "error",
                 "text": "ERROR: Parse Error on map build leg",
                 "script": "res://tests/unit/test_bad.gd"}
-        shadowio.GUT_DIAGNOSTICS_LEDGER.clear()
-        shadowio.GUT_DIAGNOSTICS_LEDGER.append(dict(diag))
-        runner._LAST_GUT_DIAGNOSTICS.clear()
+        diagnostics_ledger.clear("measurement")
+        diagnostics_ledger.clear("mutation")
+
+        class _Leg:
+            pass
+        leg = _Leg()
+        leg.gqt_gut_diagnostics = [dict(diag)]
+        shadowio.note_leg_diagnostics(leg)
         runner.note_shadowio_leg_diagnostics()
-        assert runner._LAST_GUT_DIAGNOSTICS == [dict(diag)]
+        assert runner._LAST_GUT_DIAGNOSTICS == [dict(diag)], (
+            "吸收语义：measurement 桶条目并入 mutation 桶")
         assert shadowio.GUT_DIAGNOSTICS_LEDGER == [], (
-            "吸收语义：并 入后清空，防同一诊断重复计入")
-        runner._LAST_GUT_DIAGNOSTICS.clear()
+            "吸收语义：并入后清空来源桶，防同一诊断重复计入")
+        runner.note_shadowio_leg_diagnostics()
+        assert runner._LAST_GUT_DIAGNOSTICS == [dict(diag)], (
+            "吸收点幂等：来源桶已空，不重复计入")
+        diagnostics_ledger.clear("measurement")
+        diagnostics_ledger.clear("mutation")
 
 
 class TestGR9TruthSelectCallSites:

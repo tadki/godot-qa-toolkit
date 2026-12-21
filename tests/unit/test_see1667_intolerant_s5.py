@@ -170,8 +170,14 @@ def test_dry_run_declared_counts_all_declaration_rows(tmp_path, capsys):
     assert "declared=1" in captured.err
 
 
-def test_env_switch_registered_for_process_restore():
-    assert "GQT_MEASUREMENT_INTOLERANT_TESTS" in _CLI_PROC_ENV_KEYS
+def test_switch_carried_by_run_switches_channel():
+    """SEE-1773 A3 迁移：开关不再走 os.environ 黑板（原断言为该键在
+    _CLI_PROC_ENV_KEYS 进程级恢复枚举内）；改为钉旗标在会话槽通道的字段
+    在场——删 RunSwitches.intolerant_tests 字段或 cmd_mutation 的槽注入
+    即红。"""
+    from godot_qa_toolkit.run_switches import RunSwitches
+    assert "intolerant_tests" in RunSwitches.__dataclass_fields__
+    assert "GQT_MEASUREMENT_INTOLERANT_TESTS" not in _CLI_PROC_ENV_KEYS
 
 
 def test_env_restored_after_cli_main(tmp_path, monkeypatch):

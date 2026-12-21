@@ -10,7 +10,7 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 
 | 分册 | 讲什么 |
 |---|---|
-| [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8）、未定义名静态门（F821）与新增真机用例的写法 |
+| [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8 与 E1–E4）、未定义名静态门（F821）与新增真机用例的写法 |
 | [testing-replay.md](testing-replay.md) | 录制回放、重录比对、受录制件冻结约束的项 |
 | [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表 |
 | [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检 |
@@ -100,10 +100,14 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 
-# 静态 lint 门单独跑（30 条，分三个文件）
+# 静态 lint 门全家族单独跑：S1–S8、L1–L10、E1–E4（规则实现在 tests/unit/lint_rules_*.py）
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py \
   tests/unit/test_atomization_lint_rev15_see1658.py \
-  tests/unit/test_atomization_lint_s8_see1704.py
+  tests/unit/test_atomization_lint_s8_see1704.py \
+  tests/unit/test_atomization_lint_see1772.py \
+  tests/unit/test_atomization_lint_forms_see1772.py \
+  tests/unit/test_atomization_lint_see1773.py \
+  tests/unit/test_atomization_lint_seam_see1773.py
 
 # 未定义名静态门（CI 同一条命令）：通过时输出 All checks passed!
 ruff check --select F821 .

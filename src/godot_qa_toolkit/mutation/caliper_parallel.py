@@ -73,12 +73,15 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
                     n_retry: int, changed_events: "dict | None" = None,
                     run_started_monotonic: "float | None" = None,
                     command_started_monotonic: "float | None" = None,
+                    run_switches=None,
                     ) -> list[dict]:
     """分片 payload（字段与既有 `merging._chunk_worker` 契约同形）。
 
     `changed_events`：父层 prepare 的只读变更测试事件快照——显式随
     payload 穿线（spawn/forkserver 子进程模块全局为空也能拿到）；仅
-    transport，不进 manifest/resume（§SPEC-002/005）。"""
+    transport，不进 manifest/resume（§SPEC-002/005）。
+    `run_switches`：SEE-1773 A3 返修1——旗标开关会话槽快照显式随分片
+    穿透（同 changed_events 的 spawn/forkserver 理由）。"""
     snapshot = {k: list(v) for k, v in (changed_events or {}).items()}
     # §SPEC-026 提交 M（修正页 B）：尾段先验由父层下发（同 executor 的
     # _tail_ctx），本函数在父进程构建 payload，读校准史只发生一次。
@@ -134,6 +137,7 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
             "kill_bail": kill_bail,
             "hang_run_id": hang_run_id,
             "changed_events": {k: list(v) for k, v in snapshot.items()},
+            "run_switches": run_switches,
         })
     return payloads
 
@@ -223,6 +227,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     if not _hang_reg.run_id():
         _hang_reg.configure(project_root, hang_run_id)
     from .face_events import current_events
+    from ..run_switches import get_active_switches
     payloads = _chunk_payloads(
         path=path, project_root=project_root,
         slices=slices, baseline=baseline, budget=budget, timeout_s=timeout_s,
@@ -235,7 +240,8 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         run_started_monotonic=run_started_monotonic,
         command_started_monotonic=command_started_monotonic,
         run_id=run_id, hang_run_id=hang_run_id,
-        n_retry=len(executed_list), changed_events=current_events())
+        n_retry=len(executed_list), changed_events=current_events(),
+        run_switches=get_active_switches())
     from .merging import _chunk_worker
     with clock.stage("per_mutant"):
         with _pool_factory(max_workers=min(jobs_eff, len(slices))) as pool:

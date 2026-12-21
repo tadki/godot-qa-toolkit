@@ -53,10 +53,10 @@ def _with_diag_transfer(result: dict) -> dict:
     父进程——诊断随分片结果传输（父层合并去重后剥离该键，不进输出契约）。
     §SPEC-023：卡住登记走落盘表（`hang_registry`），跨进程同一张，不随
     分片结果传输。"""
-    from . import runner as _runner
-    if _runner._LAST_GUT_DIAGNOSTICS:
-        result["_gut_diag_transfer"] = list(_runner._LAST_GUT_DIAGNOSTICS)
-        _runner._LAST_GUT_DIAGNOSTICS.clear()
+    from ..gutexec.diagnostics_ledger import take as _ledger_take
+    taken = _ledger_take("mutation")
+    if taken:
+        result["_gut_diag_transfer"] = taken
     return result
 
 
@@ -95,6 +95,10 @@ def _chunk_worker(payload: dict) -> dict:
     # 任务结束恢复调用前态——spawn/forkserver 子进程也能拿到父层 prepare
     # 事件，且不跨任务/运行泄漏（仅内存，不落盘）。
     from .face_events import use_prepare_events
+    # SEE-1773 A3 返修1：旗标开关会话槽从 payload 显式装载（spawn/
+    # forkserver 子进程不靠 fork 继承；父层盖章见 executor_impl/
+    # caliper_parallel），任务结束恢复调用前态——池复用不跨任务泄漏。
+    from ..run_switches import use_active_switches
     worker_ctx = {
         "binary_kind": binary_kind, "timeout_factor": timeout_factor,
         "identity": identity, "progress": payload.get("progress"),
@@ -105,7 +109,8 @@ def _chunk_worker(payload: dict) -> dict:
         "baseline_break_trigger": baseline_break_trigger,
         "kill_bail": kill_bail,
     }
-    with use_prepare_events(payload.get("changed_events")):
+    with (use_prepare_events(payload.get("changed_events")),
+          use_active_switches(payload.get("run_switches"))):
         if payload.get("serial"):
             out = _run_worker_mutation(
                 payload, serial=True, worker_ctx=worker_ctx)

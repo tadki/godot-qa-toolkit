@@ -19,7 +19,7 @@ ATTRIBUTION_SCHEMA = "test-attribution/7"
 # SEE-1631：gherkin 身份规范形态（稳定、无 per-run token；feature 与
 # scenario 两级身份均可反查行事实）。生成脚本路径（含 run token）只在
 # 运行期注册表出现，收集期经 identity rewrite 映射为规范形态。
-GHERKIN_IDENTITY_PREFIX = "gherkin://feature/"
+from ..map_facts import GHERKIN_IDENTITY_PREFIX
 # 生成脚本识别锚（原始身份路径含此段才参与改写/未映射计数）
 _GHERKIN_GENERATED_ANCHOR = "/gherkin/generated/"
 # 归属形态探针文本版本：插桩文本任何变化都要 bump，否则 prep 缓存会复用
@@ -225,10 +225,10 @@ def _line_pair_counts(test_to_lines: dict,
 
 
 def gherkin_feature_of(ident: str) -> "str | None":
-    """规范 gherkin 身份 → feature key；非规范形态返回 None。"""
-    if not str(ident).startswith(GHERKIN_IDENTITY_PREFIX):
-        return None
-    return str(ident)[len(GHERKIN_IDENTITY_PREFIX):].split("::", 1)[0]
+    """规范 gherkin 身份 → feature key（单一实现本体在
+    map_facts.gherkin_feature_of；SEE-1771 r5 返修迁出断环）。"""
+    from ..map_facts import gherkin_feature_of as _gfo
+    return _gfo(ident)
 
 
 def _gherkin_views(test_to_lines: dict) -> dict:
@@ -581,7 +581,7 @@ def _tests_face_map(root: Path) -> dict[str, str]:
 
     A11（SEE-1594 S2）单一实现：本体在 coverlink.current_tests_face，
     此处只委派（消费侧 truth_select 同口径）。"""
-    from ..attrmap.map_source import current_tests_face
+    from ..map_facts import current_tests_face
     return current_tests_face(str(root))
 
 

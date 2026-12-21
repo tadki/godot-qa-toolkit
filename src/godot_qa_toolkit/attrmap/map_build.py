@@ -73,7 +73,7 @@ def _ensure_generate(root: str, out: str, files: list[str],
     from ..projectroot import ensure_import_cache
     # SEE-1771 §SPEC-001：建图测量腿只经 map_contract 具名正门
     # （run_measurement 单点在 map_generate，G-R9 诊断吸收随入口执行）。
-    from .map_contract import measure_map_doc
+    from .map_generate import measure_map_doc
     # SEE-1605：缺 `.godot` 缓存的插桩 GUT 零命中致生成落空——首个插桩 GUT
     # 前强制导入引导；warmed 时缓存校验廉价通过，失败由 ensure_map 具名外抛。
     ensure_import_cache(root)
@@ -229,5 +229,3 @@ def _ensure_map_locked(root, files, timeout_s, force,
                      "wall_s": round(time.monotonic() - t0, 3)})
             raise map_source.MutationSelectionError("attribution_generate_failed",
                                          str(e)) from e
-
-

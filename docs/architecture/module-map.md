@@ -194,7 +194,7 @@ M 与 D 皆空（只依赖标准库与第三方）的单元：`digest.py`、`fil
 | `cli.py` 与 11 个 `cli_*` 模块 | 各业务域与 `gutexec`、`timing`、`projectroot`、`source_io`、`gdtoolkit_compat`（逐行见第 2.1 节矩阵） | 域判定在 handler 被调用时才加载对应业务包——没有 gdtoolkit 的最小环境也能启动 CLI；模块级的例外只有两处，见第 2 节读图 |
 | `__init__.py`（包 init） | `grammar_override`（安装只吞 `ImportError`） | 任何 gqt 模块被导入都先装上运行时语法覆盖层；gdtoolkit 缺席即跳过，CLI 照常启动 |
 | `complexity`（`convert_errors.py`）、`risk`（`identity.py`） | `grammar_override` | 取 `GrammarDriftError`，放在兜底的 `except` 之前具名上抛 |
-| `measurement` ↔ `mutation` | 互相都只在函数内导入 | 避免两个包在加载期形成循环；全部跨域延迟点按 (源文件, 目标模块) 登记在 `lint_rules_see1771.py` 的 `_CROSS_DOMAIN_BASELINE`（D3），新增未登记即红 |
+| `measurement` → `mutation` | 已清零（SEE-1771 r5）；measurement 仅经 `map_facts`/`toolchain_face`/`map_plan` 中立叶消费共享事实 | 文件级依赖环已清零（D4 文件级全依赖图判据）；跨域公开接口边按 (源文件, 目标模块) 登记在 `_CROSS_DOMAIN_BASELINE`（D3），新增未登记即红 |
 | `gutrun.py` | `cli_envelope`（`_emit` 等输出辅助，晚绑定）、`cli_preflight`（运行环境门）、`measurement.classify` | 处理器只在执行时取用 |
 | `projectroot.py` | `gutexec`（`require_import_cache` 取导入缓存判据）、`gutexec.engine` | 首次导入引导只在需要时拉引擎 |
 | `timing.py` | `gutexec.engine`（二进制类型探测） | 生成二进制类型标签时才用 |

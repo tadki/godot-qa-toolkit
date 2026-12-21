@@ -141,11 +141,11 @@ def test_d3_negative_new_unregistered_edge_is_red():
 
 
 def test_d3_negative_statement_count_growth_is_red():
-    rel = "src/godot_qa_toolkit/attrmap/map_source.py"
-    fqn = "measurement.attribution"
+    rel = "src/godot_qa_toolkit/mutation/truth_select.py"
+    fqn = "attrmap.map_source"
     base = _CROSS_DOMAIN_BASELINE[f"{rel}|{fqn}"]
     code = ("def f():\n"
-            + "    from ..measurement.attribution import ATTRIBUTION_SCHEMA\n"
+            + "    from ..attrmap.map_source import load_map\n"
             * (base + 1))
     hits = cross_domain_offenders([(rel, ast.parse(code))])
     assert len(hits) == 1 and f"{base}->{base + 1}" in hits[0]
@@ -160,15 +160,15 @@ def test_d3_negative_module_level_edge_counts_same_as_lazy():
 
 
 def test_d3_hygiene_missing_edge_is_stale():
-    rel = "src/godot_qa_toolkit/attrmap/map_source.py"
-    fqn = "measurement.attribution"
+    rel = "src/godot_qa_toolkit/mutation/truth_select.py"
+    fqn = "attrmap.map_source"
     hits = cross_domain_stale_entries([(rel, ast.parse("x = 1\n"))])
     assert any(f"{rel} -> {fqn}" in h for h in hits)
 
 
 def test_d3_hygiene_count_shrink_is_stale():
-    rel = "src/godot_qa_toolkit/attrmap/map_source.py"
-    fqn = "measurement.attribution"
+    rel = "src/godot_qa_toolkit/mutation/truth_select.py"
+    fqn = "attrmap.map_source"
     base = _CROSS_DOMAIN_BASELINE[f"{rel}|{fqn}"]
     stmt = "    from ..measurement.attribution import ATTRIBUTION_SCHEMA\n"
     code = ("def f():\n" + stmt * (base - 1)) if base > 1 else "x = 1\n"

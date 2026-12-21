@@ -514,27 +514,6 @@ def refresh(project_root: str, files: "list[str] | None" = None,
                                gherkin_shards_source=gherkin_shards_source)
 
 
-def measure_map_doc(root: str, targets: "list[str]", recipe: dict, *,
-                    attribution_out: str,
-                    timeout_s: "int | None" = None,
-                    intolerant_config: "dict | None" = None,
-                    renew_deadline: "float | None" = None,
-                    renew_budget_s: "int | float | None" = None,
-                    renew_budget_source: str = "",
-                    shard_width: int = 6, gherkin_shards: int = 4) -> dict:
-    """建图/重建测量腿的具名正门（SEE-1771 §SPEC-001）：mutation 侧
-    触发 `run_measurement` 的单点——全量建图与旧 schema 重建都只经本
-    入口（实现体 `mutation/map_generate.py`），不得直调编排器。"""
-    from ..attrmap.map_generate import measure_map_doc as _impl
-    return _impl(root, targets, recipe, attribution_out=attribution_out,
-                 timeout_s=timeout_s,
-                 intolerant_config=intolerant_config,
-                 renew_deadline=renew_deadline,
-                 renew_budget_s=renew_budget_s,
-                 renew_budget_source=renew_budget_source,
-                 shard_width=shard_width, gherkin_shards=gherkin_shards)
-
-
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
                     changed: "list[str]", drift: "list[str]",
                     timeout_s: int, *,

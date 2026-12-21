@@ -163,18 +163,8 @@ def _canonical_sha256(obj) -> str:
     return canonical_sha256(obj)
 
 
-def current_tests_face(project_root: str | os.PathLike) -> dict[str, str]:
-    """tests/ 树全部 .gd 的 rel→sha256 现算（与 truth_select 同一口径）。"""
-    root = Path(project_root)
-    out: dict[str, str] = {}
-    tests = root / "tests"
-    if tests.is_dir():
-        for p in sorted(tests.rglob("*.gd")):
-            try:
-                out[str(p.relative_to(root))] = sha256_file(p)
-            except OSError:
-                continue
-    return out
+# SEE-1771 r5：current_tests_face 单一实现本体在 map_facts（治理单点锚）
+from .map_facts import current_tests_face  # noqa: E402 — 再导出给消费方
 
 
 def _projection_binding(doc: dict, rel: str) -> dict | None:
@@ -203,9 +193,9 @@ def _projection_toolchain_drift(root: Path, doc: dict) -> "str | None":
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None
-    from .attrmap.map_source import _current_report_recipe_hash
+    from .toolchain_face import current_report_recipe_hash
 
-    computed = _current_report_recipe_hash(str(root))
+    computed = current_report_recipe_hash(str(root))
     if computed is None or computed == stored:
         return None
     return (f"attribution map toolchain face drift "
@@ -762,7 +752,7 @@ def resolve_coverage_for_prefilter(
 
     reasons: list[str] = []
     resolved, doc = _prefilter_resolve_map(project_root, map_path, reasons)
-    from .attrmap.map_source import _fresh_recipe_hash
+    from .toolchain_face import fresh_recipe_hash as _fresh_recipe_hash
     pristine = _fresh_recipe_hash(project_root)
     proj_cov, proj_inst, proj_why = _prefilter_projection_store(
         project_root, file_path, tests_glob, binary_kind, identity, pristine,

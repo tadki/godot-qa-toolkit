@@ -153,7 +153,7 @@ class TestMapContractNamedEntry:
             return {"ok": True}
 
         monkeypatch.setattr(mg, "measure_map_doc", fake_impl)
-        got = mc.measure_map_doc(
+        got = mg.measure_map_doc(
             "/r", ["a.gd"], {"recipe_version": "x"},
             attribution_out="/tmp/o", timeout_s=30,
             intolerant_config={"a": 1}, renew_deadline=1.5,
@@ -186,8 +186,6 @@ class TestMapContractNamedEntry:
             return {"arms": [{"arm": "gut_full", "test_failures": {}}]}
 
         monkeypatch.setattr(mg, "measure_map_doc", fake_impl)
-        monkeypatch.setattr(mc, "measure_map_doc", fake_impl,
-                            raising=False)
         monkeypatch.setenv(ams.ENV_MODE, "auto")
         monkeypatch.setattr(rcp, "build_recipe",
                             lambda root: ({"recipe_version": "x"}, None))

@@ -407,18 +407,10 @@ def _ensure_map_dir_self_ignored(map_path_str: str) -> None:
 
 @lru_cache(maxsize=8)
 def _current_tests_face(project_root: str) -> dict[str, str]:
-    """tests-face 指纹（A11 单一实现；SEE-1771 r5 本体自 coverlink 迁入）：
-    tests/ 树全部 .gd 的 rel→sha256。选面路径的进程内缓存语义保留。"""
-    root = Path(project_root)
-    out: dict[str, str] = {}
-    tests = root / "tests"
-    if tests.is_dir():
-        for p in sorted(tests.rglob("*.gd")):
-            try:
-                out[str(p.relative_to(root))] = sha256_file(p)
-            except OSError:
-                continue
-    return out
+    """tests-face 指纹（A11 单一实现本体在 map_facts.current_tests_face；
+    此处仅保留选面路径的进程内缓存语义）。"""
+    from ..map_facts import current_tests_face
+    return current_tests_face(project_root)
 
 
 current_tests_face = _current_tests_face
@@ -435,48 +427,26 @@ def _tests_face_drift(project_root: str, doc: dict) -> dict[str, list[str]]:
 
 
 @lru_cache(maxsize=8)
-def _fresh_recipe_hash(project_root: str) -> str | None:
-    """当前树的 raw recipe hash（不含 toolchain 注入；零 godot 依赖）。
+def _fresh_recipe_hash(project_root: str) -> "str | None":
+    """磁盘树面哈希（单一实现本体在 map_facts.fresh_recipe_hash；
+    此处保留选面路径的进程内缓存与 cache_clear 缝）。"""
+    from ..toolchain_face import fresh_recipe_hash
+    return fresh_recipe_hash(project_root)
 
-    磁盘树面（R1 两面判定的第一面）。C3-R22（D3/QA-R2）：`build_recipe`
-    的 `toolchain` 版本字典（godot_version 随 `GQT_GODOT_BIN` 有无变化）
-    此前一并进哈希——pristine 面随环境漂移、无 bin 环境被判结构性失配
-    强制 full；现从哈希基中剔除 toolchain（pristine = 磁盘树面，与环境
-    无关）。工具链面由 `_current_report_recipe_hash` 承担。
-    """
-    from ..measurement.recipe import build_recipe, recipe_hash as _raw
-    recipe, error = build_recipe(Path(project_root))
-    if error is not None:
-        return None
-    basis = {k: v for k, v in recipe.items()
-             if k not in ("recipe_hash", "toolchain")}
-    return _raw(basis)
 
 @lru_cache(maxsize=8)
 def _current_report_recipe_hash_cached(project_root: str,
                                        _godot_sel: str) -> "str | None":
-    from ..measurement.instrument import inject_toolchain
-    from ..measurement.recipe import build_recipe
+    from ..toolchain_face import _current_report_recipe_hash_cached
+    return _current_report_recipe_hash_cached(project_root, _godot_sel)
 
-    recipe, error = build_recipe(Path(project_root))
-    if error is not None:
-        return None
-    injected = inject_toolchain(Path(project_root), dict(recipe))
-    return injected.get("recipe_hash")
 
 def _current_report_recipe_hash(project_root: str) -> "str | None":
-    """当前树的注入域 report_recipe hash（工具链面；R1 两面判定的第二面）。
+    """工具链面哈希（单一实现本体在
+    map_facts.current_report_recipe_hash）。"""
+    from ..toolchain_face import current_report_recipe_hash
+    return current_report_recipe_hash(project_root)
 
-    C3-R23（R1/Leader 复核）：新鲜度 = 磁盘树面（`_fresh_recipe_hash`）
-    与工具链面**同时**一致——只换 Godot/GUT/gqt 版本（或换
-    `GQT_GODOT_BIN` 指向）而磁盘树不变时必须判不新鲜。本函数与
-    orchestrator 建图同源同值（`inject_toolchain` 重算 recipe_hash）。
-    进程内缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键，同进程
-    换环境不吃旧值；godot --version 子进程每 (root, bin) 一次，与
-    `_probe_toolchain` 的「进程内探测一次」同一设计。"""
-    return _current_report_recipe_hash_cached(
-        str(Path(project_root).resolve()),
-        os.environ.get("GQT_GODOT_BIN", ""))
 
 current_report_recipe_hash = _current_report_recipe_hash
 
@@ -561,33 +531,9 @@ _sha256 = sha256_maybe
 
 
 def arms_valid(states: dict) -> bool:
-    """产物臂可用性：必须是**真执行过的测量**，空映射/零测试不是真值。
-
-    SEE-1587 D3（QA 回归）：`state=="valid"` 不再直接放行——缺导入缓存等
-    工具链失效会让 GUT 零测试退出 0，旧逻辑据此把 `state=valid/pairs=0`
-    的产物当真值（后果：零引用短路输出假绿 `ok:true, mutants:0`）。
-    判定（执行完整性证据优先）：
-    - 无 bundle → False（没有测量产物）；
-    - `probes_fired==0` 且非 vacuous → False（零测试/探针未点火 = 工具链
-      ／接线失效，fail-loud；不得静默当作"空映射"）；
-    - `pairs>0` → True（含 KOL 常态 run_error + 有边：既有失败面不影响
-      归属观测）；
-    - `pairs==0` 但探针确已点火/vacuous → True（**合法空面**：测试确已
-      执行但无归属边/无可执行行）；
-    - 旧产物（无 probes_fired 字段）→ 仅 `pairs>0` 可用，否则 False
-      （无法证明测过 → fail-loud，重生成方向安全）。"""
-    gut = (states or {}).get("gut_full") or {}
-    bundles = int(gut.get("bundles") or 0)
-    pairs = int(gut.get("pairs") or 0)
-    if bundles <= 0:
-        return False
-    if pairs > 0:
-        return True      # 有归属边 = 确已执行（含旧产物与 KOL run_error 常态）
-    probes = int(gut.get("probes_fired") or 0)
-    vacuous = bool(gut.get("vacuous"))
-    # 无边场景：仅"探针确已点火"或 vacuous（零可执行行）可视为合法空面；
-    # 零测试/无执行证据（含缺字段旧产物）→ False（fail-loud）
-    return bool(vacuous or probes > 0)
+    """产物臂可用性谓词（单一实现本体在 map_facts.arms_valid）。"""
+    from ..map_facts import arms_valid as _arms_valid
+    return _arms_valid(states)
 
 
 def _gherkin_unavailable_payload(gh_state: dict) -> dict:
@@ -637,7 +583,7 @@ def gherkin_disclosure(doc: dict, rel: str) -> "dict | None":
     lines, idents = _gherkin_arm_hits(arm, rel)
     if not lines:
         return None
-    from ..measurement.attribution import gherkin_feature_of
+    from ..map_facts import gherkin_feature_of
 
     keys = sorted({k for k in (gherkin_feature_of(i) for i in idents)
                    if k})
@@ -688,4 +634,3 @@ def tests_for_target(root: str, arm: dict, rel: str) -> tuple[list[str], list[st
             ambiguous.append(name)
         scripts.extend(paths)
     return sorted(set(scripts)), ambiguous
-

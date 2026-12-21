@@ -280,7 +280,7 @@ def _renew(proj: Path, run_cli) -> None:
     （`measure map-update`），旧「coverage 自动续新」回放步随语义退役；
     显式刷新后 coverage 只读消费。"""
     rc, out, err = run_cli(["measure", "map-update"])
-    assert rc == 0, (rc, err[-400:], out[:200])
+    assert rc == 0, (rc, err[-400:], out)
     rc, out, err = run_cli(
         ["measure", "coverage", "src/calc_sign.gd", "--min-percent", "10"])
     assert rc == 0, (rc, err[-400:], out[:200])

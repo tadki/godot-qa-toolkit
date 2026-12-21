@@ -1,11 +1,6 @@
-"""建图测量腿单点（SEE-1771 §SPEC-001）：mutation 包内唯一允许触发
-`measurement.orchestrator.run_measurement` 的模块。
-
-对外入口在 `map_contract.measure_map_doc`（具名正门）；本模块只承载
-实现体。truth_select 的全量建图（`_ensure_generate`）与旧 schema 重建
-（`_regenerate`）两条路径都经正门触达本模块——mutation 侧不再有直调
-run_measurement 的绕路（lint `map_trigger_offenders` 守卫）。
-"""
+"""建图测量腿单点（SEE-1771 r5 正门）：地图域唯一允许触发
+`measurement.orchestrator.run_measurement` 的模块，`measure_map_doc`
+即具名正门本体（map_build 建图腿经此调用；D5 单点守卫）。"""
 
 from __future__ import annotations
 

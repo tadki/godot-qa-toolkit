@@ -158,7 +158,7 @@ SINGLE_POINT_DEFS = {
     "coverage_prefilter_summary": "coverlink.py",
     "_parse_failing_pairs": "measurement/orchestrator.py",
     "_acquire_lazy_baseline": "measurement/orchestrator.py",
-    "current_tests_face": "coverlink.py",
+    "current_tests_face": "map_facts.py",
     "_gutconfig_face_args": "measurement/orchestrator.py",
 }
 
@@ -178,7 +178,7 @@ CONSUMER_CHAIN = {
         ("src/godot_qa_toolkit/coverlink.py",
          "apply_coverage_prefilter", "resolve_coverage_for_prefilter"),
         ("src/godot_qa_toolkit/attrmap/map_source.py",
-         "_current_tests_face", "sha256_file"),
+         "_current_tests_face", "map_facts"),
     ],
 }
 

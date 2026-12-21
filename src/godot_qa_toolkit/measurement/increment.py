@@ -1220,9 +1220,9 @@ def _gherkin_rerun_surface(root: Path, invalidation: dict,
     feature（同一盘上检测源）。"""
     if not arm_full_reason:
         return set(invalidation.get("feature_rerun") or [])
-    from ..mutation.verdict_source import _features_disk_sha256
+    from ..mutation.verdict_source import features_disk_sha256
 
-    return set(_features_disk_sha256(root))
+    return set(features_disk_sha256(root))
 
 
 def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
@@ -1283,11 +1283,11 @@ def _gherkin_renewal_section(
     if action == "full":
         gherkin_rerun = _gherkin_rerun_surface(root, invalidation,
                                                plan.feature.reason)
-        from ..mutation.verdict_source import _features_disk_sha256
+        from ..mutation.verdict_source import features_disk_sha256
 
         gherkin_dropped = sorted(
             set(_baseline_gherkin_feature_keys(baseline))
-            - set(_features_disk_sha256(root)))
+            - set(features_disk_sha256(root)))
     elif action == "clean":
         gherkin_rerun = set()
         gherkin_dropped = set(plan.inputs.feature_dropped)

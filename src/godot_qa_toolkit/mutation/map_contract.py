@@ -33,9 +33,9 @@ from .verdict_source import (
     BaselineSourceError,
     _assert_map_arm_valid,
     _assert_map_schema,
-    _features_disk_sha256,
     _load_map_doc,
     assert_map_fresh,
+    features_disk_sha256,
 )
 from .truth_select import map_path
 
@@ -240,7 +240,7 @@ def _feature_face_drift(root: str, doc: dict) -> "str | None":
                 "feature_sha256 — direct-build artifact predates feature "
                 "fingerprinting); full rebuild required")
     disk_sha = {k: sha for k, (_rel, sha)
-                in _features_disk_sha256(Path(root)).items()}
+                in features_disk_sha256(Path(root)).items()}
     changed = [k for k in sorted(set(disk_sha) & set(baseline_sha))
                if disk_sha[k] != baseline_sha[k]]
     new = sorted(set(disk_sha) - set(baseline_sha))

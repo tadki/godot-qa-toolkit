@@ -454,7 +454,7 @@ def _map_drift(doc: dict, project_root: str, files: list[str]
 
 def _feature_disk_key(stem: str) -> str:
     """feature_sha256 的盘键口径（连字符 → 下划线）——显式文件反查
-    （§SPEC-055）与 `_features_disk_sha256` 的同一实现（4b L-AD 单源）。
+    （§SPEC-055）与 `features_disk_sha256` 的同一实现（4b L-AD 单源）。
     注意与 `gherkin.addon.normalize_feature_key`（全非 [A-Za-z0-9_]）是
     两套既有键规则，本仓维持并行（同登记项）。"""
     return str(stem).replace("-", "_")
@@ -466,7 +466,7 @@ def _explicit_want(rel: str, shas: dict, face: dict, content: dict,
     tests_face / production_content_sha256 / feature_sha256 任一在案即
     按在案哈希对账（内容未变 → 不进变更面）；四脸皆无 → None（维持原
     流程：changed → 分类车道裁决）。feature 键按盘键口径反查（与
-    `_features_disk_sha256` 同一实现）。"""
+    `features_disk_sha256` 同一实现）。"""
     want = shas.get(rel)
     if want is not None:
         return want
@@ -479,7 +479,7 @@ def _explicit_want(rel: str, shas: dict, face: dict, content: dict,
     return want
 
 
-def _features_disk_sha256(root: Path) -> "dict[str, tuple[str, str]]":
+def features_disk_sha256(root: Path) -> "dict[str, tuple[str, str]]":
     """盘上 feature 内容指纹（key 归一化与 sha256 与失效面对账的唯一
     实现）：key → (盘上 rel, hexdigest)；features 目录缺失 → 空表。"""
     import hashlib as _hl
@@ -517,7 +517,7 @@ def _feature_drift(root: Path, doc: dict, changed: "set[str]",
         return
     # 以盘上文件为遍历主体：changed 用盘上 rel（key→rel 反推有损——
     # normalize 把 `-` 折成 `_`，反向不可逆），删除只记 drift。
-    disk_sha = _features_disk_sha256(root)
+    disk_sha = features_disk_sha256(root)
     seen_keys: set[str] = set()
     for key, (rel, got) in sorted(disk_sha.items()):
         seen_keys.add(key)

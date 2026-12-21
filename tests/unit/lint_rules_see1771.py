@@ -453,10 +453,46 @@ def module_level_cycle_offenders(files):
     return cycles
 
 
+def _frommod_bound(node) -> "str | None":
+    """ImportFrom 侧形态判定（(a) 全名直绑 / (b) 父模块形态）。"""
+    mod = node.module or ""
+    if mod.startswith("godot_qa_toolkit."):
+        mod = mod.split(".", 1)[1]
+    elif mod == "godot_qa_toolkit":
+        mod = ""
+    names = [a.name for a in node.names]
+    if mod == "measurement.orchestrator" \
+            and ("run_measurement" in names or "*" in names):
+        return "measurement.orchestrator"
+    if mod == "measurement" and "orchestrator" in names:
+        return "measurement.orchestrator（父模块形态）"
+    if not mod and "measurement" in names:
+        return "measurement（包形态）"
+    return None
+
+
+def _map_trigger_bound(node) -> "str | None":
+    """L5（tidy）：单条 import 语句的可绑定 ``run_measurement`` 形态
+    判定——三种形态全捕：
+    (a) from measurement.orchestrator import run_measurement；
+    (b) from measurement import orchestrator（父模块形态，属性调用
+        orchestrator.run_measurement）；
+    (c) import godot_qa_toolkit.measurement[.orchestrator]（平导入 +
+        属性调用）。命中返回披露名，未命中 None。"""
+    if isinstance(node, ast.ImportFrom):
+        return _frommod_bound(node)
+    if isinstance(node, ast.Import):
+        for a in node.names:
+            if a.name.endswith(".measurement.orchestrator") \
+                    or a.name.endswith(".measurement"):
+                return a.name
+    return None
+
+
 def map_trigger_offenders(files):
     """D5：mutation 与 attrmap 包内 ``run_measurement`` 只许
     attrmap/map_generate.py 绑定（r5 返修：attrmap 自身纳入同一单点守卫，
-    非持有模块直调即红）。"""
+    非持有模块直调即红；L5 tidy 后三形态全捕，判定在 _map_trigger_bound）。"""
     hits = []
     for rel, tree in files:
         if not rel.startswith("src/godot_qa_toolkit/mutation/") \
@@ -465,40 +501,10 @@ def map_trigger_offenders(files):
         if rel == _MAP_TRIGGER_HOLDER:
             continue
         for node in _import_stmts(tree):
-            # L5（tidy）：三种可绑定 run_measurement 的形态全捕——
-            # (a) from measurement.orchestrator import run_measurement；
-            # (b) from measurement import orchestrator（父模块形态，属性
-            #     调用 orchestrator.run_measurement）；
-            # (c) import godot_qa_toolkit.measurement[.orchestrator]
-            #     （平导入 + 属性调用）。
-            if isinstance(node, ast.ImportFrom):
-                mod = node.module or ""
-                if mod.startswith("godot_qa_toolkit."):
-                    mod = mod.split(".", 1)[1]
-                elif mod == "godot_qa_toolkit":
-                    mod = ""
-                names = [a.name for a in node.names]
-                bound = None
-                if mod == "measurement.orchestrator" \
-                        and ("run_measurement" in names or "*" in names):
-                    bound = "measurement.orchestrator"
-                elif mod == "measurement" and "orchestrator" in names:
-                    bound = "measurement.orchestrator（父模块形态）"
-                elif not mod and "measurement" in names:
-                    bound = "measurement（包形态）"
-            elif isinstance(node, ast.Import):
-                bound = None
-                for a in node.names:
-                    if a.name.endswith(".measurement.orchestrator") \
-                            or a.name.endswith(".measurement"):
-                        bound = a.name
-                        break
-            else:
-                continue
-            if bound is None:
-                continue
-            hits.append(f"{rel}:{node.lineno} 绑定 {bound}"
-                        f"（D5）—— 建图触发只经 map_contract 具名正门")
+            bound = _map_trigger_bound(node)
+            if bound is not None:
+                hits.append(f"{rel}:{node.lineno} 绑定 {bound}"
+                            f"（D5）—— 建图触发只经 map_contract 具名正门")
     return hits
 
 

@@ -62,7 +62,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
     from pathlib import Path as _P
 
     from ..coverage.mapping import (filter_selection_face,
-                                    _gherkin_projection_lines)
+                                    gherkin_projection_lines)
     from ..coverage.union import UNION_VERSION, union_file
     from ..digest import canonical_json
     from ..coverlink import (map_fp_for_doc,
@@ -193,7 +193,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
                     "summary": {**base_summary,
                                 "hits_lines": sorted(gut_covered),
                                 "covered_lines": len(gut_covered)}}
-        gh_lines = _gherkin_projection_lines(garm, rel)
+        gh_lines = gherkin_projection_lines(garm, rel)
         gh_lines = gh_lines & inst if inst else gh_lines
         gut_rec = _arm_record("gut_full", rel, gut_covered, inst,
                               arm_states.get("gut_full") or {})

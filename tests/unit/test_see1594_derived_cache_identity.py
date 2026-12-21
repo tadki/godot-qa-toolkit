@@ -265,12 +265,12 @@ class TestA11TestsFaceSingleImplementation:
         from godot_qa_toolkit.mutation import truth_select
         proj = _proj(tmp_path)
         doc = _map_doc(proj, {UNIT: {TARGET: [2]}})
-        before = ams._tests_face_drift(str(proj), doc)
+        before = ams.tests_face_drift(str(proj), doc)
         assert before["changed"] == []
         (proj / "tests" / "unit" / "test_a.gd").write_text(
             "extends Node\n# changed\n", encoding="utf-8")
         ams._current_tests_face.cache_clear()
-        after = ams._tests_face_drift(str(proj), doc)
+        after = ams.tests_face_drift(str(proj), doc)
         assert after["changed"] == ["tests/unit/test_a.gd"]
         face = coverlink.current_tests_face(str(proj))
         assert face["tests/unit/test_a.gd"] != doc["tests_face"][

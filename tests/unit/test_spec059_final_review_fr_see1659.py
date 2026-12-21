@@ -61,7 +61,7 @@ def _suite_leftovers(proj: Path) -> list[str]:
 def test_fr1_comparison_green_leaves_zero_suite_dir(tmp_path, monkeypatch):
     """§SPEC-059a（FR-1）：不插桩对照（对照绿路径）结束后项目内零
     `.gqt-run-*` 残留——私有 suite 目录必须带所有权标记创建
-    （`create_suite_dir`），否则 `_cleanup_suite_dir` 判「调用方持有」
+    （`create_suite_dir`），否则 `cleanup_suite_dir` 判「调用方持有」
     永不删除。"""
     proj = _cmp_project(tmp_path)
     verdict = _run_comparison(proj, monkeypatch, returncode=0)

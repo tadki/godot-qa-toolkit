@@ -167,10 +167,10 @@ SEAM_TARGETS: list[tuple[str, str, str]] = [
     # 探针 sink 读取（引擎内 pre-run hook 写 user:// 命中文件，回放无
     # 引擎则文件不存在——命中集必须随录制件回放，否则行事实缺失把
     # 通过测试挤出判定表宇宙（case_d 实证）。
-    ("probe_hits", "godot_qa_toolkit.coverage.runner", "_read_hits"),
+    ("probe_hits", "godot_qa_toolkit.coverage.runner", "read_hits"),
     ("probe_hits", "godot_qa_toolkit.measurement.orchestrator",
-     "_read_hits"),
-    ("probe_hits", "godot_qa_toolkit.measurement.diagnose", "_read_hits"),
+     "read_hits"),
+    ("probe_hits", "godot_qa_toolkit.measurement.diagnose", "read_hits"),
     # 归属证据/注册表 sink 读取（增量臂行事实与身份表的真正来源；
     # case_d 实证：缺这条接缝时 mixed_pass 的行事实丢失、不进判定表）。
     ("attr_merged", "godot_qa_toolkit.measurement.shadowio",

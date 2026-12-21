@@ -123,5 +123,5 @@ def test_lazy_baseline_names_cap(tmp_path, monkeypatch):
         return p, 0.0
     monkeypatch.setattr(orchestrator, "_run_one_gut", _fake)
     with pytest.raises(Exception) as ei:
-        orchestrator._acquire_lazy_baseline(tmp_path, [], 60)
+        orchestrator.acquire_lazy_baseline(tmp_path, [], 60)
     assert "gate_wait_timeout" in str(ei.value)

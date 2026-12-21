@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.coverage.runner import (
     _collect_executable_lines,
-    _instrument,
+    instrument,
     run_coverage,
 )
 
@@ -37,7 +37,7 @@ class TestInstrumentStatementLevel:
     SINK = "qa-coverage-hits-test.txt"
 
     def test_multiline_grouped_expr_not_probe_inside(self):
-        instrumented, _ = _instrument(GD_MULTILINE, self.SINK)
+        instrumented, _ = instrument(GD_MULTILINE, self.SINK)
         # 探针绝不能落在续行（`.append` 行）
         for i, line in enumerate(instrumented.splitlines(), start=1):
             if ".append" in line:
@@ -45,14 +45,14 @@ class TestInstrumentStatementLevel:
                     f"probe inside grouped expression at line {i}: {line}"
                 )
 
-    def test_instrumented_source_reparses(self):
+    def testinstrumented_source_reparses(self):
         # 插桩产物必须仍是合法 GDScript（parse error = 插桩器 bug）
         from gdtoolkit.parser import parser as gdtoolkit_parser
-        instrumented, _ = _instrument(GD_MULTILINE, self.SINK)
+        instrumented, _ = instrument(GD_MULTILINE, self.SINK)
         gdtoolkit_parser.parse(instrumented)
 
     def test_probe_precedes_statement_start_line(self):
-        instrumented, _ = _instrument(GD_MULTILINE, self.SINK)
+        instrumented, _ = instrument(GD_MULTILINE, self.SINK)
         lines = instrumented.splitlines()
         # `result = (...)` 语句起始行（第 5 行）之前应有探针
         stmt_line = next(l for l in lines if "result = (" in l)
@@ -60,7 +60,7 @@ class TestInstrumentStatementLevel:
         assert "__qa_cov_probe" in lines[idx - 1]
 
     def test_probe_lines_match_executable_lines(self):
-        instrumented, _ = _instrument(GD_MULTILINE, self.SINK)
+        instrumented, _ = instrument(GD_MULTILINE, self.SINK)
         import re as _re
         probe_lines = {
             i for i, l in enumerate(instrumented.splitlines(), start=1)
@@ -95,12 +95,12 @@ class TestInstrumentStatementLevel:
 
 
 def _sink_writer_spy(monkeypatch, proj, content: str) -> dict:
-    """PR-B: capture this run's UUID sink name at _instrument time and write
+    """PR-B: capture this run's UUID sink name at instrument time and write
     `content` into it (the fake GUT would produce the hits)."""
     import godot_qa_toolkit.coverage.runner as c
 
     captured = {"written": False}
-    real = c._instrument
+    real = c.instrument
 
     def spy(src, sink_name):
         captured["sink"] = proj / sink_name
@@ -108,7 +108,7 @@ def _sink_writer_spy(monkeypatch, proj, content: str) -> dict:
         captured["written"] = True
         return real(src, sink_name)
 
-    monkeypatch.setattr(c, "_instrument", spy)
+    monkeypatch.setattr(c, "instrument", spy)
     return captured
 
 
@@ -190,7 +190,7 @@ class TestProbeSinkRobustness:
         # GDScript 探针源码必须用追加语义（READ_WRITE + seek_end 或唯一文件），
         # 每次命中重开 WRITE 会截断此前全部命中（代码走查实测缺陷）。
         from godot_qa_toolkit.coverage import runner as c
-        instrumented, _ = _instrument("func f():\n\treturn true\n", self.SINK)
+        instrumented, _ = instrument("func f():\n\treturn true\n", self.SINK)
         # 探针函数体内不得出现裸 WRITE 模式重开同一文件
         assert "FileAccess.READ_WRITE" in instrumented or "user://" in instrumented
 
@@ -199,7 +199,7 @@ class TestProbeSinkRobustness:
     def test_probe_writes_ids_not_paths(self):
         # ID-keyed 数据面：探针写整数 probe_id，路径信息不进数据面
         from godot_qa_toolkit.coverage import runner as c
-        instrumented, _ = _instrument("func f():\n\treturn true\n", self.SINK)
+        instrumented, _ = instrument("func f():\n\treturn true\n", self.SINK)
         # 探针调用传整数 id
         assert "__qa_cov_probe_(0)" in instrumented or "__qa_cov_probe_0(" in instrumented
 

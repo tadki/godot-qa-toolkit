@@ -63,10 +63,10 @@ _GODOT_LAUNCH_ERROR_MARKERS = (
 
 # 与 mutation runner 同族 token（§SPEC-012）：GUT 测试流证据——运行流
 # `* test_x` / 汇总段 `- test_x` / 逐测试 [passed]/[Failed]/[Pending]/[Risky]。
-_GUT_RUN_EVIDENCE = re.compile(
+GUT_RUN_EVIDENCE = re.compile(
     r"(?mi)^[*-]\s+test_\S+|\[(?:passed|failed|pending|risky)\]")
 
-def _looks_like_godot_launch_failure(output: str) -> bool:
+def looks_like_godot_launch_failure(output: str) -> bool:
     """coverage 侧中止判定（§SPEC-1420-21 收紧）。
 
     旧口径（marker ∧ 无证据）放行了「godot 加载早期退出」形态：rc≠0、
@@ -75,7 +75,7 @@ def _looks_like_godot_launch_failure(output: str) -> bool:
     → 一律 launch failure（错误 marker 不再是必要条件）；资源告警在场但
     GUT 正常跑（证据正则命中）的场景保持正常分类——保护面不回归。
     """
-    return _GUT_RUN_EVIDENCE.search(output) is None
+    return GUT_RUN_EVIDENCE.search(output) is None
 
 def _godot_project_path(project_root: str) -> str:
     """--path 语义随 detect_binary_kind() 同源（§SPEC-1525-002）：委托
@@ -89,7 +89,7 @@ def _godot_project_path(project_root: str) -> str:
 # 目录，两侧 OS 均为本地可靠文件系统。runner 侧按 user:// 目录约定读取。
 _SINK_DIR_MARKER = "user://"
 
-_PROBE_PREFIX = "__qa_cov_probe_"
+PROBE_PREFIX = "__qa_cov_probe_"
 
 # 可执行语句的规则/树形节点名（插桩目标）——语句级，不深挖表达式。
 # SEE-1623 H3：elif_branch 条件行已纳入（真实会被求值的行此前被标
@@ -128,14 +128,14 @@ from .instrument import (
     _flag_probe_block,
     _flag_var_name,
     _flag_var_suffix,
-    _instrument,
-    _instrument_blocks,
+    instrument,
+    instrument_blocks,
     _match_paren,
     _node_line,
     _paren_depths,
     _probe_calls,
     _probe_func,
-    _rewrite_call_sites,
+    rewrite_call_sites,
     _tree_depth_walk,
 )
 
@@ -235,9 +235,9 @@ def _cov_precheck(file_path: str, project_root: str, tests_glob,
     if read_error is not None:
         return None, _cov_fail(path, src, tests_glob, evidence_out,
                                read_error, min_percent)
-    if _PROBE_PREFIX in src:
+    if PROBE_PREFIX in src:
         msg = (f"target source appears already instrumented (contains "
-               f"'{_PROBE_PREFIX}'); restore from version control first "
+               f"'{PROBE_PREFIX}'); restore from version control first "
                f"(legacy direct residue; new path never writes the real file)")
         return None, _cov_fail(path, src, tests_glob, evidence_out, msg,
                                min_percent)
@@ -430,7 +430,7 @@ def run_coverage(
     return _cov_report_build(path, src, tests_glob, evidence_out,
                              min_percent, proj, probes, inst, covered, total)
 
-def _read_hits(project_root: str, sink_name: str, manifest: list[int]) -> tuple[set[int], int]:
+def read_hits(project_root: str, sink_name: str, manifest: list[int]) -> tuple[set[int], int]:
     """读取命中：user:// sink 优先（探针实际写入侧），项目根仅作非 user:// 环境回退。
 
     顺序不可反——win64@WSL 下项目根在 9p/UNC 上，且 pid 复用时残留的陈旧项目根

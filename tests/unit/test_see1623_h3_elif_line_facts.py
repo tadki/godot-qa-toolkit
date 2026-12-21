@@ -22,8 +22,8 @@ from gdtoolkit.parser import parser as gdtoolkit_parser
 from godot_qa_toolkit.coverage.instrument import (
     _blocks_from_execs,
     _collect_executable_lines,
-    _instrument,
-    _instrument_blocks,
+    instrument,
+    instrument_blocks,
 )
 from godot_qa_toolkit.measurement.attribution import _probe_surface_lines
 from godot_qa_toolkit.registry.lines import collect_executable_lines
@@ -60,34 +60,34 @@ class TestElifHeadInLineSet:
 
 class TestProbePlacementSafety:
     def test_direct_manifest_includes_elif_head(self):
-        _instrumented, manifest = _instrument(_SRC, "qa-coverage-hits-t.txt")
+        instrumented, manifest = instrument(_SRC, "qa-coverage-hits-t.txt")
         assert _ELIF_LINE in manifest
 
-    def test_direct_instrumented_source_reparses(self):
-        instrumented, _m = _instrument(_SRC, "qa-coverage-hits-t.txt")
+    def test_directinstrumented_source_reparses(self):
+        instrumented, _m = instrument(_SRC, "qa-coverage-hits-t.txt")
         gdtoolkit_parser.parse(instrumented)
 
     def test_block_starts_exclude_elif_head(self):
-        _tpl, starts, _bmap = _instrument_blocks(_SRC, "qa-coverage-hits-t.txt")
+        _tpl, starts, _bmap = instrument_blocks(_SRC, "qa-coverage-hits-t.txt")
         assert _ELIF_LINE not in starts
         assert _ELSE_LINE not in starts
 
     def test_block_expansion_credits_elif_head_with_body(self):
-        _tpl, starts, bmap = _instrument_blocks(_SRC, "qa-coverage-hits-t.txt")
+        _tpl, starts, bmap = instrument_blocks(_SRC, "qa-coverage-hits-t.txt")
         surface = _probe_surface_lines(starts, bmap)
         assert _ELIF_LINE in surface
         anchor_block = next(v for v in bmap.values() if _ELIF_LINE in v)
         assert _BODY_LINE in anchor_block
 
-    def test_block_instrumented_source_reparses(self):
-        tpl, _s, _b = _instrument_blocks(_SRC, "qa-coverage-hits-t.txt")
+    def test_blockinstrumented_source_reparses(self):
+        tpl, _s, _b = instrument_blocks(_SRC, "qa-coverage-hits-t.txt")
         gdtoolkit_parser.parse(tpl)
 
 
 class TestBlocksGeometry:
     def test_elif_head_not_solo_block(self):
         """elif 头行不得独立成块（独立块 = 独立探针 = 头行前插桩）。"""
-        _tpl, _starts, bmap = _instrument_blocks(_SRC,
+        _tpl, _starts, bmap = instrument_blocks(_SRC,
                                                  "qa-coverage-hits-t.txt")
         solo = [v for v in bmap.values() if v == [_ELIF_LINE]]
         assert solo == []

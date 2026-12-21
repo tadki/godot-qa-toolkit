@@ -2557,16 +2557,16 @@ def _merged_file_sha(root: Path, baseline: dict,
 def _merged_instrumentable_lines(root: Path, baseline: dict,
                                  classes: dict) -> dict:
     """探针面（可插桩行全集）继承 + 变更生产文件按当前源码重算——
-    与模板构建同源（_instrument_blocks），行级主真值的测量宇宙随之更新。"""
+    与模板构建同源（instrument_blocks），行级主真值的测量宇宙随之更新。"""
     surface = dict(baseline.get("instrumentable_lines") or {})
-    from ..coverage.runner import _instrument_blocks
+    from ..coverage.runner import instrument_blocks
     for rel in classes.get("prod_changed", []) + classes.get("prod_new", []):
         p = Path(root) / rel
         if not p.is_file():
             surface.pop(rel, None)
             continue
         src = p.read_text(encoding="utf-8")
-        _tpl, probe_lines, block_map = _instrument_blocks(
+        _tpl, probe_lines, block_map = instrument_blocks(
             src, "gqt-surface-computation.txt", runtime_sink=False)
         surface[rel] = _probe_surface_lines(probe_lines, block_map)
     for rel in classes.get("prod_removed", []):

@@ -6,7 +6,7 @@ covered 行集来自行级映射投影，零就地插桩、零 GUT。这里验�
 - 新 `run_coverage` 在任何退出路径都不改写目标文件（bytes 恒定）；
 - 目标若已是旧版残留插桩态 → fail-loud（要求从版本库还原），不再二次放大；
 - 投影路径不 spawn godot。
-共享插桩原语（`_instrument_blocks` 等）仍为映射构建器使用，其正确性由
+共享插桩原语（`instrument_blocks` 等）仍为映射构建器使用，其正确性由
 mutation/measurement 既有测试覆盖（S1 未删除）。
 """
 

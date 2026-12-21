@@ -42,7 +42,7 @@ def _stub_flow(monkeypatch, tmp_path: Path) -> None:
                                        for k in keys}})
     monkeypatch.setattr(arms, "replay_check",
                         lambda project_root, key, *, suite_dir=None: {})
-    monkeypatch.setattr(arms, "_snapshot_main", lambda r: {})
+    monkeypatch.setattr(arms, "snapshot_main", lambda r: {})
     counter = {"n": 0}
 
     def fake_suite_dir(r):

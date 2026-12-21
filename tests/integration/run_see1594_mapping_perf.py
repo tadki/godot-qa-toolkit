@@ -125,7 +125,7 @@ def _recipe_or_fail(kol_root: Path) -> dict:
 def _verify_baseline(kol_root: Path, recipe: dict, timeout: int,
                      gut_args: list[str] | None = None
                      ) -> "tuple[set, dict]":
-    """证据验证用基线获取——复用测量层产品 helper（`_acquire_lazy_baseline`
+    """证据验证用基线获取——复用测量层产品 helper（`acquire_lazy_baseline`
     共享实现，零第二套解析/GUT 通道）。`gut_args` 覆盖仅用于受影响面
     复跑证明（证据验证，非映射构建路径）；缺省 = 产品同面参数。
 
@@ -136,16 +136,16 @@ def _verify_baseline(kol_root: Path, recipe: dict, timeout: int,
     列表（optparse 支持的多值形态）。"""
     import time as _t
     from godot_qa_toolkit.measurement.orchestrator import (
-        _acquire_lazy_baseline, _gutconfig_face_args)
-    args_override = gut_args or _gutconfig_face_args(recipe)
+        acquire_lazy_baseline, gutconfig_face_args)
+    args_override = gut_args or gutconfig_face_args(recipe)
     try:
-        return _acquire_lazy_baseline(kol_root, args_override, timeout)
+        return acquire_lazy_baseline(kol_root, args_override, timeout)
     except Exception as first:  # noqa: BLE001 — 证据验证具名重试一次
         print(f"[harness] verification baseline first attempt failed "
               f"({first}) — retrying once after 3s", file=sys.stderr)
         _t.sleep(3)
         try:
-            return _acquire_lazy_baseline(kol_root, args_override, timeout)
+            return acquire_lazy_baseline(kol_root, args_override, timeout)
         except Exception as e:  # noqa: BLE001 — fail-loud 具名
             raise RuntimeError(
                 f"verification baseline failed (retry also failed; "

@@ -9,9 +9,9 @@ from pathlib import Path
 
 from ..grammar_override import GrammarDriftError
 from ..coverage.runner import (
-    _instrument,
-    _instrument_blocks,
-    _rewrite_call_sites,
+    instrument,
+    instrument_blocks,
+    rewrite_call_sites,
 )
 from ..digest import sha256_text
 from ..gutexec.engine import godot_command
@@ -114,20 +114,20 @@ def _load_cached_templates(root: Path, rel: str, src_sha: str,
             plain_entry.get("block_map") or {})
 
 
-def _plain_instrument(src: str, tpl_sink: str,
+def _plaininstrument(src: str, tpl_sink: str,
                       block_compress: bool) -> tuple[str, list, dict]:
     """plain 臂（gherkin）插桩：hit 级块压缩或 flag 形态。"""
     if block_compress:
-        inst_plain, probe_lines, block_map = _instrument_blocks(
+        inst_plain, probe_lines, block_map = instrument_blocks(
             src, tpl_sink, runtime_sink=True)
     else:
-        inst_plain, probe_lines = _instrument(
+        inst_plain, probe_lines = instrument(
             src, tpl_sink, flags=True, runtime_sink=True)
         block_map = {}
     return inst_plain, probe_lines, block_map
 
 
-def _attr_instrument(rel: str, src: str, tpl_sink: str, probe_lines: list,
+def _attrinstrument(rel: str, src: str, tpl_sink: str, probe_lines: list,
                      block_compress: bool,
                      attribution_causal: bool) -> str:
     """attr 臂（gut）插桩模板：causal 创建点包装（行号不变，manifest 不受
@@ -137,14 +137,14 @@ def _attr_instrument(rel: str, src: str, tpl_sink: str, probe_lines: list,
     inst_src = src
     if attribution_causal:
         # §SPEC-083 R2：创建点包装（行号不变，manifest 不受影响）
-        inst_src, _sites = _rewrite_call_sites(src, file_key8(rel))
+        inst_src, _sites = rewrite_call_sites(src, file_key8(rel))
     if block_compress:
         attr_probe_ids = frozenset(range(len(probe_lines)))
-        return _instrument_blocks(
+        return instrument_blocks(
             inst_src, tpl_sink, runtime_sink=True,
             attribution=True, causal=attribution_causal,
             attr_probe_ids=attr_probe_ids)[0]
-    return _instrument(
+    return instrument(
         inst_src, tpl_sink, flags=True, runtime_sink=True,
         attribution=True, causal=attribution_causal)[0]
 
@@ -182,11 +182,11 @@ def _instrument_pair(rel: str, src: str, registry: dict,
 
     tpl_sink = (f"qa-coverage-hits-{prepcache.SINK_UUID_PLACEHOLDER}"
                 f"-{file_key8(rel)}.txt")
-    template, probe_lines, block_map = _plain_instrument(
+    template, probe_lines, block_map = _plaininstrument(
         src, tpl_sink, block_compress)
     template_attr = None
     if test_attribution:
-        template_attr = _attr_instrument(rel, src, tpl_sink, probe_lines,
+        template_attr = _attrinstrument(rel, src, tpl_sink, probe_lines,
                                          block_compress, attribution_causal)
     err = _parse_check(gd_parser, template, template_attr)
     if err is not None:

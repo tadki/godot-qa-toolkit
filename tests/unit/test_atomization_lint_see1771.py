@@ -24,6 +24,7 @@ from tests.unit.lint_rules_see1771 import (
     map_trigger_offenders,
     module_level_cycle_offenders,
     neutral_leaf_offenders,
+    private_name_cross_domain_offenders,
     src_files,
 )
 
@@ -254,7 +255,7 @@ def test_d5_positive_other_orchestrator_names_are_clean():
     rel, tree = _parse(
         "src/godot_qa_toolkit/mutation/runner.py",
         "def f():\n    from ..measurement.orchestrator import"
-        " (_acquire_lazy_baseline, fail_on_red_baseline)\n")
+        " (acquire_lazy_baseline, fail_on_red_baseline)\n")
     assert map_trigger_offenders([(rel, tree)]) == []
 
 
@@ -344,3 +345,32 @@ def test_d5_positive_attrmap_other_orchestrator_names_clean():
         "src/godot_qa_toolkit/attrmap/map_source.py",
         "def f():\n    from ..measurement.orchestrator import fail_x\n")
     assert map_trigger_offenders([(rel, tree)]) == []
+
+
+# ─────────── 终审返修 M1：D3-M1 私有名跨域守卫 ───────────
+
+def test_d3m1_real_tree_no_cross_domain_private_imports():
+    """真树正例：转正后（orchestrator 两 helper 与 map_source
+    tests_face_drift 均为具名公共面）跨域私有名 import 为 0。"""
+    assert private_name_cross_domain_offenders(src_files()) == []
+
+
+def test_d3m1_negative_private_name_is_red():
+    """负例：跨域（mutation → measurement）绑定私有名即红——D3 白名单
+    的 (源,目标) 语句计数不再豁免私有名。"""
+    a = _parse(
+        "src/godot_qa_toolkit/mutation/r_x.py",
+        "def f():\n    from ..measurement.orchestrator import _lazy_impl\n")
+    hits = private_name_cross_domain_offenders([a])
+    assert len(hits) == 1 and "_lazy_impl" in hits[0]
+
+
+def test_d3m1_public_name_and_same_domain_are_clean():
+    """对照：同名去下划线（具名公共面）不判；同域私有消费不判。"""
+    pub = _parse(
+        "src/godot_qa_toolkit/mutation/r_x.py",
+        "def f():\n    from ..measurement.orchestrator import lazy_impl\n")
+    same = _parse(
+        "src/godot_qa_toolkit/measurement/arms_a.py",
+        "def g():\n    from .orchestrator import _internal\n")
+    assert private_name_cross_domain_offenders([pub, same]) == []

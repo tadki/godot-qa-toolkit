@@ -157,11 +157,11 @@ SINGLE_POINT_DEFS = {
     "apply_coverage_prefilter": "coverlink.py",
     "coverage_prefilter_summary": "coverlink.py",
     "_parse_failing_pairs": "measurement/orchestrator.py",
-    "_acquire_lazy_baseline": "measurement/orchestrator.py",
+    "acquire_lazy_baseline": "measurement/orchestrator.py",
     "current_tests_face": "map_facts.py",
     "feature_disk_key": "map_facts.py",
     "features_disk_sha256": "map_facts.py",
-    "_gutconfig_face_args": "measurement/orchestrator.py",
+    "gutconfig_face_args": "measurement/orchestrator.py",
 }
 
 # 消费链断言（§SPEC-025）：文件 → 必须引用的符号（file:line 证据落 JSON）。

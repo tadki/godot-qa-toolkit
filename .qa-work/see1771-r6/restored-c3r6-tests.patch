@@ -1,0 +1,129 @@
+--- /dev/fd/63	2026-12-22 04:28:20.060346213 +0800
++++ tests/unit/test_c3r6_fakekill_see1631.py	2026-12-22 04:19:03.709718412 +0800
+@@ -340,3 +340,126 @@
+             encoding="utf-8"))
+     assert "data/table.csv" not in (doc.get("production_content_sha256")
+                                     or {})
++
++
++# ── QA sandbox restoration (base 5de854fa bodies, verbatim) ──
++
++def test_r6_case_b_cov_red_test_full_path_no_fake_kill(tmp_path):
++    """情况 B：触达产品代码的新失败测试——补表条目 script 为完整
++    res:// 路径，full 面判定数字与基线一致，skip-red marked=3/3。
++
++    SEE-1695 §SPEC-002：改录制回放（真机录制件 + 接缝回放，零引擎，
++    断言逐字保留；重录比对在 test_c3r6_replay_rerecord_see1695）。"""
++    manifest = _r6_replay_recording("case_b")
++    data = _run_case_replay("case_b", manifest, tmp_path)
++    entry = data["entry"]
++    assert entry is not None and entry.get("verdict") == "red"
++    assert entry.get("script") == "res://tests/test_new_red_cov.gd", entry
++    assert data["counts"] == manifest["base_counts"], \
++        (manifest["base_counts"], data["counts"])
++    assert data["marked"] == "3/3", data["marked"]
++
++
++
++@pytest.mark.real_godot
++def test_r6_removal_updates_table(r6_project):
++    """删除新增测试 → 续新一次成功，表里不再有它。
++
++    原子化（SEE-1684 §SPEC-016④）：共享夹具时代本用例删的是 case A/B
++    留在 module 项目上的文件；克隆化后在自己的一份上先**重建前置**——
++    写回两个新增红测并续新入表，再执行删除腿（否则 unlink 恒空过、
++    断言恒真）。断言与共享夹具时代逐字一致。"""
++    proj, env, _base, _godot = r6_project
++    # 前置重建：与 case A/B 同内容的新增红测在场并入表
++    (proj / "tests" / "test_new_red_nocov.gd").write_text(
++        'extends GutTest\nfunc test_new_red_nocov():\n'
++        '\tfail_test("no production touch")\n')
++    (proj / "tests" / "test_new_red_cov.gd").write_text(
++        'extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
++        "func test_new_red_cov():\n\tassert_eq(C.new().gate(11), true)\n"
++        '\tfail_test("touches production")\n')
++    _renew(proj, env)
++    (proj / "tests" / "test_new_red_nocov.gd").unlink(missing_ok=True)
++    (proj / "tests" / "test_new_red_cov.gd").unlink(missing_ok=True)
++    _renew(proj, env)
++    assert _verdict_entry(proj, "test_new_red_nocov") is None
++    assert _verdict_entry(proj, "test_new_red_cov") is None
++
++
++
++@pytest.mark.real_godot
++def test_r7_case_g_passing_test_green_in_table(r6_project):
++    """C3-R7 退回1：新增会通过、触达产品代码的测试——判定表覆盖行事实
++    宇宙（§SPEC-025）：arms.gut_full.test_to_lines 里它的身份都要在
++    test_verdicts 里且为 green（C3-R6 修法曾漏记，产物 4 条对宇宙 5 条）。"""
++    proj, env, _base, _godot = r6_project
++    (proj / "tests" / "test_new_green_cov.gd").write_text(
++        'extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
++        "func test_gate_true():\n\tassert_eq(C.new().gate(11), true)\n"
++        "func test_sign_pos():\n\tassert_eq(C.new().sign(9), 1)\n")
++    _renew(proj, env)
++    doc = json.loads(
++        (proj / ".qa-cache" / "attribution-map.json").read_text(
++            encoding="utf-8"))
++    tv = doc.get("test_verdicts") or {}
++    universe = ((doc.get("arms") or {}).get("gut_full")
++                or {}).get("test_to_lines") or {}
++    idents = [k for k in universe
++              if Path(k.split("::", 1)[0]).name == "test_new_green_cov.gd"]
++    assert idents, "触达产品代码的新通过测试必须有归属身份（行事实宇宙）"
++    missing = {k: tv.get(k) for k in idents
++               if k not in tv or tv[k].get("verdict") != "green"}
++    assert not missing, ("判定表未覆盖宇宙身份", idents, missing)
++
++
++def test_r8_case_d_mixed_script_inc_vs_full_consistent(tmp_path):
++    """C3-R8 退回2：新增脚本里通过与失败并存 → 逐测试落表（pass=green、
++    fail=red）；带 --mutate-all 的 mutation 在增量 map 与全量重建 map 上
++    判定一致（此前增量把通过的也记红，mutation 假存活）。
++
++    SEE-1695 §SPEC-002：改录制回放（断言逐字保留；重录比对见
++    test_c3r6_replay_rerecord_see1695）。"""
++    manifest = _r6_replay_recording("case_d")
++    data = _run_case_replay("case_d", manifest, tmp_path)
++    assert data["mixed_pass"] == {"verdict": "green"}
++    fail_entry = data["mixed_fail"] or {}
++    assert fail_entry.get("verdict") == "red", fail_entry
++    assert data["inc_counts"] == data["full_counts"], \
++        (data["inc_counts"], data["full_counts"])
++    assert data["inc_counts"]["killed"] and data["inc_counts"]["survived"], \
++        data["inc_counts"]
++
++
++
++@pytest.mark.real_godot
++def test_r9_delete_csv_content_renews(r6_project):
++    """C3-R9 退回1：删除非脚本生产内容（csv）→ 一次续新成功、指纹剔除
++    （此前删除只进 drift 不进变更面，续新永远失败）。"""
++    proj, env, _base, _godot = r6_project
++    (proj / "data" / "table.csv").unlink()
++    _renew(proj, env)  # 断言 exit 0——一次续新成功
++    doc = json.loads(
++        (proj / ".qa-cache" / "attribution-map.json").read_text(
++            encoding="utf-8"))
++    assert "data/table.csv" not in (doc.get("production_content_sha256")
++                                    or {})
++
++
++def test_r9_case_e_default_line_no_parity_invalidations(tmp_path):
++    """C3-R9 退回2：默认行选面（闭包含既有红测）→ 照常出结果，无
++    baseline_map_mismatch 整批作废；判定与 --select full 同一棵树一致
++    （此前 worker parity 门拿物理跳过后的失败集比全量红集必然失配）。
++
++    SEE-1695 §SPEC-002：改录制回放（断言逐字保留；重录比对见
++    test_c3r6_replay_rerecord_see1695）。"""
++    manifest = _r6_replay_recording("case_e")
++    data = _run_case_replay("case_e", manifest, tmp_path)
++    # 行选面对零可执行引用的 mutant 做终态短路（⊆ 全量面）；可杀判定
++    # 与全量一致；无整批作废
++    assert data["line_counts"]["mutants"] <= data["full_counts"]["mutants"], \
++        (data["line_counts"], data["full_counts"])
++    assert data["line_counts"]["killed"] == data["full_counts"]["killed"], \
++        (data["line_counts"], data["full_counts"])
++    assert data["line_counts"]["killed"] > 0, data["line_counts"]
++    assert not data["line_err_mismatch"]
++    assert not data["full_err_mismatch"]

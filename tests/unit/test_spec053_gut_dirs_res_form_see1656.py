@@ -3,7 +3,7 @@
 - dirs 为裸形态（如 `"tests"`、`"tests/unit/"`）时，recipe 的
   `gut_face.dirs` 归一为完整 `res://` 路径——`-gdir` 的全部三处消费
   （增量重跑 `execute_rerun_scripts`、全量臂分片 `_arm_plans`、懒基线
-  `_gutconfig_face_args`）单源继承 → GUT 9.6.0 的脚本横幅跟随 `-gdir`
+  `gutconfig_face_args`）单源继承 → GUT 9.6.0 的脚本横幅跟随 `-gdir`
   形态 → 执行证据（脚本头）、失败对、地图身份一律 `res://`（决策 16）。
   「跑成了且通过」按 ran 处理、续新成功；「跑成了但失败」逐名记红；
   没跑成三形态照常作废、修好后自动重做成功。
@@ -118,15 +118,15 @@ def test_spec053_rerun_args_carry_res_form(tmp_path):
     assert any("-gdir=res://tests" in a for a in captured[0]), captured[0]
 
 
-def test_spec053_gutconfig_face_args_res_form(tmp_path):
-    """懒基线同面参数（`_gutconfig_face_args`）继承归一形态——喂构建出
+def test_spec053gutconfig_face_args_res_form(tmp_path):
+    """懒基线同面参数（`gutconfig_face_args`）继承归一形态——喂构建出
     的 recipe（归一单源在 recipe 层，消费点逐字继承）。"""
     from godot_qa_toolkit.measurement.orchestrator import \
-        _gutconfig_face_args
+        gutconfig_face_args
 
     proj, _doc = _bare_project(tmp_path)
     recipe = _injected_recipe(proj)
-    args = _gutconfig_face_args(recipe)
+    args = gutconfig_face_args(recipe)
     assert args == ["-gdir=res://tests"], args
 
 

@@ -33,7 +33,7 @@ func beta() -> int:
 def _bundle(*, run_uuid: str, arm: str, hits: list[int],
             source: str = GD_SRC) -> dict:
     # hits 传 probe id（0 基）——经 manifest 映射为行号再进 bundle
-    # （与 runner._read_hits 的 id→line 语义一致）
+    # （与 runner.read_hits 的 id→line 语义一致）
     from godot_qa_toolkit.registry.functions import build_file_registry
     from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
     registry = build_file_registry(source, file_label="res://src_game/cell.gd")

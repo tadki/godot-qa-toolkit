@@ -416,7 +416,7 @@ def _current_tests_face(project_root: str) -> dict[str, str]:
 current_tests_face = _current_tests_face
 
 
-def _tests_face_drift(project_root: str, doc: dict) -> dict[str, list[str]]:
+def tests_face_drift(project_root: str, doc: dict) -> dict[str, list[str]]:
     """测试面内容漂移：返回 {changed: [...], removed: [...]}（现算，不信缓存）。"""
     base = doc.get("tests_face") or {}
     cur = _current_tests_face(str(Path(project_root).resolve()))

@@ -31,7 +31,6 @@ from pathlib import Path
 from ..attrmap.map_source import (
     MutationSelectionError,
     SelectionError,
-    _tests_face_drift,
     arms_valid,
     gherkin_disclosure as _gherkin_disclosure,
     load_map,

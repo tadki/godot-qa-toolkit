@@ -121,18 +121,18 @@ class TestRunCoverage:
     def _fake_run_writing_hits(self, proj, ids, monkeypatch, captured):
         # SEE-1312: sink 为 ID-keyed 数据面 + run 唯一——fake 写 probe_id。
         # PR-B (§SPEC-025): sink is per-run UUID, unpredictable before the
-        # run — a spy on _instrument captures this run's sink path at
+        # run — a spy on instrument captures this run's sink path at
         # instrumentation time, and the subprocess fake writes the ids into
         # exactly that sink (the old PID-name pre-write is gone).
         import godot_qa_toolkit.coverage.runner as c
 
-        real_instrument = c._instrument
+        realinstrument = c.instrument
 
         def spy(src, sink_name):
             captured["sink"] = os.path.join(proj, sink_name)
-            return real_instrument(src, sink_name)
+            return realinstrument(src, sink_name)
 
-        monkeypatch.setattr(c, "_instrument", spy)
+        monkeypatch.setattr(c, "instrument", spy)
 
         def fake(*args, **kwargs):
             with open(captured["sink"], "w") as f:

@@ -19,7 +19,7 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-from godot_qa_toolkit.coverage.runner import _instrument_blocks
+from godot_qa_toolkit.coverage.runner import instrument_blocks
 from godot_qa_toolkit.measurement import prepcache
 from godot_qa_toolkit.measurement.shadowio import (
     _read_attr_merged,
@@ -64,7 +64,7 @@ def _registry():
 def test_instrument_pair_emits_hit_level_attr_template():
     """SEE-1587：attr 模板全部块入口 probe 携带归属块（hit 级边覆盖整个
     探针面）；plain 模板零归属块。"""
-    from godot_qa_toolkit.coverage.runner import _instrument_blocks
+    from godot_qa_toolkit.coverage.runner import instrument_blocks
     built = _instrument_pair(
         "x.gd", TARGET_SRC, _registry(), block_compress=True,
         test_attribution=True, attribution_causal=False)

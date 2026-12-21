@@ -36,8 +36,8 @@ from pathlib import Path
 from ..gherkin.run import GherkinRunError, replay_check
 from ..gherkin.suite import (
     SuiteError,
-    _cleanup_suite_dir,
-    _snapshot_main,
+    cleanup_suite_dir,
+    snapshot_main,
     compile_keys_to_suite,
     create_suite_dir,
     reconcile,
@@ -53,11 +53,11 @@ from ..coverage.evidence import (
     write_run_record,
 )
 from ..coverage.runner import (
-    _instrument,
-    _instrument_blocks,
-    _looks_like_godot_launch_failure,
-    _read_hits,
-    _rewrite_call_sites,
+    instrument,
+    instrument_blocks,
+    looks_like_godot_launch_failure,
+    read_hits,
+    rewrite_call_sites,
 )
 from ..coverage.union import arm_record_from_bundle, union_file
 from ..gutexec.engine import GlobalGodotGate
@@ -950,7 +950,7 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
     return _canon_dirs(recipe)
 
 
-def _gutconfig_face_args(recipe: dict) -> list[str]:
+def gutconfig_face_args(recipe: dict) -> list[str]:
     """gut_full 臂的同面无插桩参数：与分片计划同源（recipe gut_face
     dirs 的并集，经 gut_dirs_after_exclusions 消费侧过滤）；空 dirs =
     GUT 读 .gutconfig 缺省面（不传 -gdir）。§SPEC-031（R4）：recipe
@@ -959,7 +959,7 @@ def _gutconfig_face_args(recipe: dict) -> list[str]:
 
     return gut_face_gut_args(recipe, recipe)
 
-def _acquire_lazy_baseline(project_root: Path, gut_args: list[str],
+def acquire_lazy_baseline(project_root: Path, gut_args: list[str],
                            timeout_s: int) -> tuple[set, dict]:
     """§SPEC-060a/064b 懒基线获取（产品路径唯一实现——ensure_map 的
     归属构建与 measure run --test-attribution 都经 run_measurement 门控
@@ -980,7 +980,7 @@ def _acquire_lazy_baseline(project_root: Path, gut_args: list[str],
         raise MeasurementError(
             f"{cap}: lazy baseline GUT run hit a gqt resource cap "
             f"(named, not counted)")
-    if _looks_like_godot_launch_failure(out) or (
+    if looks_like_godot_launch_failure(out) or (
             "Run Summary" not in out and "[Failed]" not in out
             and "[Passed]" not in out):
         tail = " | ".join(s for s in out.splitlines() if s.strip())[-400:]

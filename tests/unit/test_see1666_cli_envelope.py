@@ -927,7 +927,7 @@ class TestMeasureRunPathTouchPoints:
 
 class TestCreateSuiteDirMarkerFailureNoResidue:
     """§SPEC-007（QA O2，LOW）：私有套件目录建成但所有权标记写失败时，
-    失败前回收刚建的目录（半建的未标记目录不得残留——`_cleanup_suite_dir`
+    失败前回收刚建的目录（半建的未标记目录不得残留——`cleanup_suite_dir`
     会把它判 kept-caller-owned 而永久遗留）。"""
 
     def test_marker_failure_leaves_no_dir(self, tmp_path, monkeypatch):

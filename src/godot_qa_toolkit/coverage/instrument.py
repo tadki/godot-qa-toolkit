@@ -278,7 +278,7 @@ def _causal_edits(src: str, key_suffix: str, starts: list[int]) -> "list":
     return edits
 
 
-def _rewrite_call_sites(src: str, key_suffix: str) -> tuple[str, int]:
+def rewrite_call_sites(src: str, key_suffix: str) -> tuple[str, int]:
     """§SPEC-083 R2：把插桩文件内的 `call_deferred(...)` / `create_timer(...)`
     调用点改写为创建点包装（捕获当前上下文 tag，回调触发时按 tag 因果归属）；
     裸调用同样处理。只改 AST 确认的调用点；不插入换行，行号与探针 manifest
@@ -306,7 +306,7 @@ def _attr_sink_name(sink_name: str) -> str:
 
 
 def _attr_var_name(sink_name: str) -> str:
-    return f"{_rt()._PROBE_PREFIX}a_{_flag_var_suffix(sink_name)}"
+    return f"{_rt().PROBE_PREFIX}a_{_flag_var_suffix(sink_name)}"
 
 
 def _probe_calls(src: str, line_to_id: dict[int, int],
@@ -351,7 +351,7 @@ def _probe_calls(src: str, line_to_id: dict[int, int],
                     out.append(_attr_probe_block_text(
                         attr, pid, fn_mode, indent))
             else:
-                out.append(f"{indent}{_rt()._PROBE_PREFIX}{pid}()\n")
+                out.append(f"{indent}{_rt().PROBE_PREFIX}{pid}()\n")
         out.append(line_text)
     return out
 
@@ -363,40 +363,40 @@ def _attr_probe_block_text(attr: str, pid: int, fn_mode: bool,
     meta 读 + 一次比较 + 两次数组写；fn_mode=False 保留 hit 级三车道块
     （上轮形态，供单测对照）。计数用显式赋值而非 `+=`：被测仓存在
     「断言源码无 +=」的源文本测试（KOL test_see1116）。"""
-    t = f"{_rt()._PROBE_PREFIX}t{pid}"
+    t = f"{_rt().PROBE_PREFIX}t{pid}"
     if not fn_mode:
         return (
             f"{indent}var {t} = Engine.get_meta(\"gqt_cov_ctx\", 0)\n"
             f"{indent}if {t} > 0:\n"
-            f"{indent}\tvar {_rt()._PROBE_PREFIX}s{pid} = {attr}[0]\n"
-            f"{indent}\tif {t} > {_rt()._PROBE_PREFIX}s{pid}.size():\n"
-            f"{indent}\t\t{_rt()._PROBE_PREFIX}s{pid}.resize({t})\n"
-            f"{indent}\t{_rt()._PROBE_PREFIX}s{pid}[{t} - 1] = 1\n"
+            f"{indent}\tvar {_rt().PROBE_PREFIX}s{pid} = {attr}[0]\n"
+            f"{indent}\tif {t} > {_rt().PROBE_PREFIX}s{pid}.size():\n"
+            f"{indent}\t\t{_rt().PROBE_PREFIX}s{pid}.resize({t})\n"
+            f"{indent}\t{_rt().PROBE_PREFIX}s{pid}[{t} - 1] = 1\n"
             f"{indent}\t{attr}[3][0] = {attr}[3][0] + 1\n"
             f"{indent}elif {t} < 0:\n"
-            f"{indent}\tvar {_rt()._PROBE_PREFIX}c{pid} = {attr}[1]\n"
-            f"{indent}\tif -{t} > {_rt()._PROBE_PREFIX}c{pid}.size():\n"
-            f"{indent}\t\t{_rt()._PROBE_PREFIX}c{pid}.resize(-{t})\n"
-            f"{indent}\t{_rt()._PROBE_PREFIX}c{pid}[-{t} - 1] = 1\n"
+            f"{indent}\tvar {_rt().PROBE_PREFIX}c{pid} = {attr}[1]\n"
+            f"{indent}\tif -{t} > {_rt().PROBE_PREFIX}c{pid}.size():\n"
+            f"{indent}\t\t{_rt().PROBE_PREFIX}c{pid}.resize(-{t})\n"
+            f"{indent}\t{_rt().PROBE_PREFIX}c{pid}[-{t} - 1] = 1\n"
             f"{indent}\t{attr}[3][1] = {attr}[3][1] + 1\n"
             f"{indent}else:\n"
             # 方向③：无主命中记 probe 热点与阶段桶
             # （0 bootstrap / 1 script_gap / 2 shutdown / 3 other）
             f"{indent}\t{attr}[2][{pid}] = {attr}[2].get({pid}, 0) + 1\n"
-            f"{indent}\tvar {_rt()._PROBE_PREFIX}p{pid} = "
+            f"{indent}\tvar {_rt().PROBE_PREFIX}p{pid} = "
             f"Engine.get_meta(\"gqt_cov_phase\", 0)\n"
-            f"{indent}\tif {_rt()._PROBE_PREFIX}p{pid} >= 0 "
-            f"and {_rt()._PROBE_PREFIX}p{pid} <= 3:\n"
-            f"{indent}\t\t{attr}[3][{_rt()._PROBE_PREFIX}p{pid} + 2]"
-            f" = {attr}[3][{_rt()._PROBE_PREFIX}p{pid} + 2] + 1\n")
-    p = f"{_rt()._PROBE_PREFIX}p{pid}"
+            f"{indent}\tif {_rt().PROBE_PREFIX}p{pid} >= 0 "
+            f"and {_rt().PROBE_PREFIX}p{pid} <= 3:\n"
+            f"{indent}\t\t{attr}[3][{_rt().PROBE_PREFIX}p{pid} + 2]"
+            f" = {attr}[3][{_rt().PROBE_PREFIX}p{pid} + 2] + 1\n")
+    p = f"{_rt().PROBE_PREFIX}p{pid}"
     return (
         f"{indent}var {t} = Engine.get_meta(\"gqt_cov_slot\", 0)\n"
         f"{indent}if {t} > 0:\n"
         f"{indent}\t{attr}[0][{t} - 1] = 1\n"
         f"{indent}\t{attr}[1][{t} - 1] = {attr}[1][{t} - 1] + 1\n"
-        f"{indent}\tvar {_rt()._PROBE_PREFIX}k{pid} = {attr}[2].get_or_add({pid}, {{}})\n"
-        f"{indent}\t{_rt()._PROBE_PREFIX}k{pid}[{t} - 1] = 1\n"
+        f"{indent}\tvar {_rt().PROBE_PREFIX}k{pid} = {attr}[2].get_or_add({pid}, {{}})\n"
+        f"{indent}\t{_rt().PROBE_PREFIX}k{pid}[{t} - 1] = 1\n"
         f"{indent}else:\n"
         # 无主分支（方向③口径不变）：probe 热点 + 阶段桶
         f"{indent}\t{attr}[3][{pid}] = {attr}[3].get({pid}, 0) + 1\n"
@@ -415,7 +415,7 @@ def _flag_var_suffix(sink_name: str) -> str:
 
 
 def _flag_var_name(sink_name: str) -> str:
-    return f"{_rt()._PROBE_PREFIX}m_{_flag_var_suffix(sink_name)}"
+    return f"{_rt().PROBE_PREFIX}m_{_flag_var_suffix(sink_name)}"
 
 
 def _flag_sink_parts(sink_name: str, key8: str,
@@ -423,7 +423,7 @@ def _flag_sink_parts(sink_name: str, key8: str,
     """sink 声明与引用（runtime_sink=True：sink 名拼接进程 PID——同一棵
     插桩树可被多个 GUT 进程并发执行而互不写串）。"""
     if runtime_sink:
-        sink_var = f"{_rt()._PROBE_PREFIX}sink_{key8}"
+        sink_var = f"{_rt().PROBE_PREFIX}sink_{key8}"
         head = sink_name.rsplit("-", 1)
         sink_expr = (f"\"{head[0]}-\" + str(OS.get_process_id()) + "
                      f"\"-{key8}.txt\"")
@@ -443,7 +443,7 @@ def _flag_attr_decl(sink_name: str, key8: str, runtime_sink: bool,
     if not attribution:
         return attr_decl
     attr = _attr_var_name(sink_name)
-    areg = f"{_rt()._PROBE_PREFIX}areg_{key8}"
+    areg = f"{_rt().PROBE_PREFIX}areg_{key8}"
     attr_name = _attr_sink_name(sink_name)
     if runtime_sink:
         attr_head = attr_name.rsplit("-", 1)
@@ -493,7 +493,7 @@ def _flag_probe_block(sink_name: str, count: int,
     _flag_sink_parts / _flag_attr_decl。"""
     var = _flag_var_name(sink_name)
     key8 = _flag_var_suffix(sink_name)
-    reg = f"{_rt()._PROBE_PREFIX}reg_{key8}"
+    reg = f"{_rt().PROBE_PREFIX}reg_{key8}"
     sink_decl, sink_ref = _flag_sink_parts(sink_name, key8, runtime_sink)
     attr_decl = _flag_attr_decl(sink_name, key8, runtime_sink, attribution,
                                 causal, fn_mode)
@@ -526,7 +526,7 @@ def _probe_func(sink_name: str, count: int) -> str:
     # 全部命中（SEE-1312 代码走查实测缺陷）。
     code = (
         f"\n\n# qa-toolkit coverage probe (auto-instrumented, never in production)\n"
-        f"static func {_rt()._PROBE_PREFIX}wrapper(probe_id):\n"
+        f"static func {_rt().PROBE_PREFIX}wrapper(probe_id):\n"
         f"\tvar f = FileAccess.open(\"{_rt()._SINK_DIR_MARKER}{sink_name}\", FileAccess.READ_WRITE)\n"
         f"\tif f == null:\n"
         f"\t\tf = FileAccess.open(\"{_rt()._SINK_DIR_MARKER}{sink_name}\", FileAccess.WRITE)\n"
@@ -538,8 +538,8 @@ def _probe_func(sink_name: str, count: int) -> str:
     )
     for i in range(count):
         code += (
-            f"static func {_rt()._PROBE_PREFIX}{i}():\n"
-            f"\t{_rt()._PROBE_PREFIX}wrapper({i})\n"
+            f"static func {_rt().PROBE_PREFIX}{i}():\n"
+            f"\t{_rt().PROBE_PREFIX}wrapper({i})\n"
         )
     return code
 
@@ -593,7 +593,7 @@ def _blocks_from_execs(execs, src: str) -> dict[int, list[int]]:
     return blocks
 
 
-def _instrument_blocks(src: str, sink_name: str,
+def instrument_blocks(src: str, sink_name: str,
                        runtime_sink: bool = False,
                        attribution: bool = False,
                        causal: bool = False,
@@ -630,7 +630,7 @@ def _instrument_blocks(src: str, sink_name: str,
             starts, bmap)
 
 
-def _instrument(src: str, sink_name: str, flags: bool = False,
+def instrument(src: str, sink_name: str, flags: bool = False,
                 runtime_sink: bool = False,
                 attribution: bool = False,
                 causal: bool = False) -> tuple[str, list[int]]:

@@ -150,7 +150,7 @@ def _mapping_report(path: Path, covered: set, inst: set, scripts: list,
     return out
 
 
-def _gherkin_projection_lines(garm: dict, rel: str) -> set:
+def gherkin_projection_lines(garm: dict, rel: str) -> set:
     """目标文件上的 gherkin 命中行集（test_to_lines ∪ script_to_lines
     双车道并集）。"""
     glines: set[int] = set()
@@ -181,7 +181,7 @@ def _gherkin_projection_disclosure(doc: dict, rel: str,
                 "consumption": ("not disclosed: invalid gherkin arm edges "
                                 "are not truth (state=%s)"
                                 % (gh_state.get("state"),))}
-    glines = _gherkin_projection_lines(garm, rel)
+    glines = gherkin_projection_lines(garm, rel)
     if not glines:
         return None
     return {"covered_lines": sorted(glines),

@@ -181,7 +181,7 @@ class TestS63LazyBaselineMergeGuard:
 
         monkeypatch.setattr(
             "godot_qa_toolkit.measurement.orchestrator."
-            "_acquire_lazy_baseline", _spy_acquire)
+            "acquire_lazy_baseline", _spy_acquire)
         out = arms_mod._lazy_baseline_merge(
             name, Path("/proj"),
             {"gut_face": {"dirs": ["res://tests/"]}}, 60,

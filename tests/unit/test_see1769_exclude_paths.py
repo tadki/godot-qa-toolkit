@@ -80,11 +80,11 @@ def test_equivalent_path_forms_exclude_dir_from_run_faces(
 
     from godot_qa_toolkit.measurement.arms_stage import _arm_plans
     from godot_qa_toolkit.measurement.orchestrator import (
-        _gutconfig_face_args, gut_dirs_after_exclusions)
+        gutconfig_face_args, gut_dirs_after_exclusions)
 
     dirs = gut_dirs_after_exclusions(recipe_doc)
     assert "tests/old" not in dirs and "res://tests/old" not in dirs, dirs
-    face = _gutconfig_face_args(recipe_doc)
+    face = gutconfig_face_args(recipe_doc)
     assert all("tests/old" not in a for a in face), face
     plans = _arm_plans(project, recipe_doc, None, 2)
     joined = json.dumps(plans)

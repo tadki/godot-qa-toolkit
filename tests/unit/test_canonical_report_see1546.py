@@ -385,15 +385,15 @@ def test_flag_mode_registers_finalizer_via_hook_and_project_godot_untouched(
     assert not (project / "addons" / "gqt_cov_pre_hook.gd").exists()
 
 
-def test_flag_instrument_zero_io_hit_lines_and_substitution():
+def test_flaginstrument_zero_io_hit_lines_and_substitution():
     """§SPEC-046 静态扫描门：命中点只允许 `__qa_cov_probe_m[id] = 1` 内存
     flag 标记——生成物任何位置不得出现 FileAccess/store/write/append 等
     I/O token，也不得出现自定义 probe 函数调用；sink 名等长替换后除 sink
     名外逐字节一致且插桩产物仍合法。"""
     from gdtoolkit.parser import parser as gd_parser
-    from godot_qa_toolkit.coverage.runner import _instrument
+    from godot_qa_toolkit.coverage.runner import instrument
 
-    inst_a, manifest_a = _instrument(
+    inst_a, manifest_a = instrument(
         TARGET_SRC, "qa-coverage-hits-aaaa-12345678.txt", flags=True)
     hit_lines = re.findall(
         r"^\s*__qa_cov_probe_m_[0-9a-f]{8}\[(\d+)\] = 1$", inst_a, re.M)
@@ -470,13 +470,13 @@ def test_flag_var_names_unique_per_file_no_inheritance_collision():
     解析到父类数组造成索引越界。per-file 唯一变量名必须消除两者。"""
     import re as _re
 
-    from godot_qa_toolkit.coverage.runner import _instrument
+    from godot_qa_toolkit.coverage.runner import instrument
 
     parent_src = "extends Node\n\nfunc p() -> void:\n\tpass\n"
     child_src = "extends \"res://parent.gd\"\n\nfunc c() -> void:\n\tpass\n"
-    inst_p, _ = _instrument(
+    inst_p, _ = instrument(
         parent_src, "qa-coverage-hits-u1-aaaaaaaa.txt", flags=True)
-    inst_c, _ = _instrument(
+    inst_c, _ = instrument(
         child_src, "qa-coverage-hits-u1-bbbbbbbb.txt", flags=True)
     var_p = _re.search(r"static var (__qa_cov_probe_m_\w+): Array", inst_p)
     var_c = _re.search(r"static var (__qa_cov_probe_m_\w+): Array", inst_c)

@@ -28,8 +28,8 @@ from ..coverage.evidence import (
     write_run_record,
 )
 from ..coverage.runner import (
-    _GUT_RUN_EVIDENCE,
-    _looks_like_godot_launch_failure,
+    GUT_RUN_EVIDENCE,
+    looks_like_godot_launch_failure,
 )
 from ..coverage.union import arm_record_from_bundle
 from ..gherkin.run import GherkinRunError, replay_check
@@ -38,8 +38,8 @@ from ..gherkin.addon import (AddonError, compile_preflight,
                              run_validator_preflight)
 from ..gherkin.suite import (
     SuiteError,
-    _cleanup_suite_dir,
-    _snapshot_main,
+    cleanup_suite_dir,
+    snapshot_main,
     compile_keys_to_suite,
     create_suite_dir,
     reconcile,
@@ -213,7 +213,7 @@ def _scan_shard(r: dict, keys: list[str], shard_id: str) -> dict:
         out["fail_pairs"] |= pairs
         out["failures"] |= {t for (_s, t) in pairs}
         if rep["rc"] != 0:
-            if _looks_like_godot_launch_failure(rep["out"]) or not pairs:
+            if looks_like_godot_launch_failure(rep["out"]) or not pairs:
                 out["gut_ok"] = False
                 out["run_error"] = True
     return out
@@ -279,7 +279,7 @@ def _shard_stream_evidence(r: dict) -> bool:
     GUT 在带色输出下测试流行以 ANSI SGR 前缀开头（如
     `\\x1b[0m* test_add`），`^` 锚定会失配——先剥 ANSI 再判定。"""
     return any(
-        _GUT_RUN_EVIDENCE.search(
+        GUT_RUN_EVIDENCE.search(
             _ANSI_SGR_RE.sub("", rep.get("out") or ""))
         for rep in (r.get("reps") or []) if not rep.get("timed_out"))
 
@@ -504,8 +504,8 @@ def _lazy_baseline_merge(name: str, root: Path, recipe: dict,
     门禁，入具名不耐受车道并附 --intolerant-tests 声明草稿（gut_full
     限定；获取失败无实测证明不分类，fail-loud 语义不弱化）。"""
     from .orchestrator import (
-        _acquire_lazy_baseline,
-        _gutconfig_face_args,
+        acquire_lazy_baseline,
+        gutconfig_face_args,
     )
 
     suspected: set = set()
@@ -513,8 +513,8 @@ def _lazy_baseline_merge(name: str, root: Path, recipe: dict,
             and baseline_failures is None):
         return effective_baseline, baseline_meta, new_pairs, suspected
     try:
-        lazy_pairs, baseline_meta = _acquire_lazy_baseline(
-            root, _gutconfig_face_args(recipe), timeout_s)
+        lazy_pairs, baseline_meta = acquire_lazy_baseline(
+            root, gutconfig_face_args(recipe), timeout_s)
     except MeasurementError as e:
         print(f"measure: {e} — observed failures stay unabsorbed; "
               f"arm {name} invalid (fail-loud)", file=sys.stderr)
@@ -565,7 +565,7 @@ def _arm_reconcile(root: Path, gherkin: dict | None, results: list[dict],
     if gherkin is not None:
         for r in results:
             if r["plan"].get("suite_dir") is not None:
-                _cleanup_suite_dir(Path(r["plan"]["suite_dir"]), root)
+                cleanup_suite_dir(Path(r["plan"]["suite_dir"]), root)
     return (reconciliation, arm_valid, invalid_reason, gut_ok_delta,
             run_error)
 
@@ -835,7 +835,7 @@ def _classify_rep_problem(rep, ident, timeout_s: int, timeout_source: str):
     if rep.get("rc") in (0, None):
         return None
     tail = (rep.get("out") or "").strip().splitlines()[-3:]
-    if _looks_like_godot_launch_failure(rep.get("out") or ""):
+    if looks_like_godot_launch_failure(rep.get("out") or ""):
         return "launch", {"shard": ident, "rc": rep.get("rc"),
                           "tail": tail}
     if not _parse_failing_pairs(rep.get("out") or ""):
@@ -1232,7 +1232,7 @@ def _gherkin_error_result(e: Exception, groups: list[dict],
     residue: list[str] = []
     for g in groups:
         try:
-            _cleanup_suite_dir(Path(g["suite_dir"]), root)
+            cleanup_suite_dir(Path(g["suite_dir"]), root)
         except OSError as ce:
             residue.append(f"{g['suite_dir']}: {ce}")
     reason = f"suite_error:{e}"
@@ -1314,7 +1314,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
                                "error": f"preflight: {preflight_error}"})
             continue
         # §SPEC-059a（FR-1）：私有 suite 目录经 `create_suite_dir` 创建——
-        # 所有权标记是 `_cleanup_suite_dir` 的删除前提（与 C3-R31 增量腿
+        # 所有权标记是 `cleanup_suite_dir` 的删除前提（与 C3-R31 增量腿
         # 同根因同修法；此前裸 mkdir 缺标记 → 对照目录在使用方项目里
         # 只增不减）。token 保留 `cmp-` 前缀以便日志区分对照目录。
         suite_dir = create_suite_dir(
@@ -1359,7 +1359,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
 
                 force_rmtree(Path(xdg), "gherkin comparison xdg")
             try:
-                _cleanup_suite_dir(suite_dir, root)
+                cleanup_suite_dir(suite_dir, root)
             except OSError:
                 pass
     return {"green": green, "red": red, "no_evidence": no_evidence,
@@ -1482,7 +1482,7 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
     域错误，仍保持"业务执行前恰好一次预检"。"""
     keys = list(gherkin_keys) if gherkin_keys else [
         f["key"] for f in recipe["gherkin_face"]["features"]]
-    snapshot = _snapshot_main(root)
+    snapshot = snapshot_main(root)
     groups: list[dict] = []
     cleanup_done = False
     try:
@@ -1549,7 +1549,7 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
         if not cleanup_done:
             for g in groups:
                 try:
-                    _cleanup_suite_dir(Path(g["suite_dir"]), root)
+                    cleanup_suite_dir(Path(g["suite_dir"]), root)
                 except OSError as e:
                     print(f"measure: gherkin suite cleanup failed "
                           f"({g['suite_dir']}): {e}", file=sys.stderr)

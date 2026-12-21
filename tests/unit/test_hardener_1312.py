@@ -223,7 +223,7 @@ class TestH8RealFileInstrumentation:
 	return result
 '''
 
-    def test_continuation_lines_not_instrumented(self):
+    def test_continuation_lines_notinstrumented(self):
         from godot_qa_toolkit.coverage.runner import _collect_executable_lines
         els = _collect_executable_lines(self.GD_REAL)
         lines = {e.line for e in els}
@@ -231,13 +231,13 @@ class TestH8RealFileInstrumentation:
         assert 6 not in lines, "probe would land inside grouped expression"
         assert 10 not in lines, "probe would land inside sort_custom args"
 
-    def test_lambda_arg_line_instrumented_source_reparses(self):
-        from godot_qa_toolkit.coverage.runner import _instrument
+    def test_lambda_arg_lineinstrumented_source_reparses(self):
+        from godot_qa_toolkit.coverage.runner import instrument
         from gdtoolkit.parser import parser as gdtoolkit_parser
-        instrumented, _ = _instrument(self.GD_REAL, "qa-coverage-hits-test.txt")
+        instrumented, _ = instrument(self.GD_REAL, "qa-coverage-hits-test.txt")
         gdtoolkit_parser.parse(instrumented)
 
-    def test_else_branch_head_line_not_instrumented(self):
+    def test_else_branch_head_line_notinstrumented(self):
         # SEE-1623 H3 改约：elif 条件行入行集（真实会被求值，假 uncovered
         # 缺陷）——探针锚定分支体首语句发射，语法安全由 reparse 钉守护；
         # else_branch 头行仍排除（无求值语义、无变异位点）。
@@ -249,20 +249,20 @@ class TestH8RealFileInstrumentation:
         assert by_line.get(4) == "elif_branch"
         assert not any(e.node == "else_branch" for e in els)
 
-    def test_instrumented_else_source_reparses(self):
-        from godot_qa_toolkit.coverage.runner import _instrument
+    def testinstrumented_else_source_reparses(self):
+        from godot_qa_toolkit.coverage.runner import instrument
         from gdtoolkit.parser import parser as gdtoolkit_parser
         src = "func f(x):\n\tif x:\n\t\treturn 1\n\telse:\n\t\treturn 2\n"
-        instrumented, _ = _instrument(src, "qa-coverage-hits-test.txt")
+        instrumented, _ = instrument(src, "qa-coverage-hits-test.txt")
         gdtoolkit_parser.parse(instrumented)
 
-    def test_instrumented_elif_source_reparses(self):
+    def testinstrumented_elif_source_reparses(self):
         # 回潮即红：elif 头行前物理插桩 = Parse Error——锚定发射必须保持。
-        from godot_qa_toolkit.coverage.runner import _instrument
+        from godot_qa_toolkit.coverage.runner import instrument
         from gdtoolkit.parser import parser as gdtoolkit_parser
         src = ("func f(x):\n\tif x:\n\t\treturn 1\n\telif x > 1:\n"
                "\t\treturn 2\n\telse:\n\t\treturn 3\n")
-        instrumented, _ = _instrument(src, "qa-coverage-hits-test.txt")
+        instrumented, _ = instrument(src, "qa-coverage-hits-test.txt")
         gdtoolkit_parser.parse(instrumented)
 
 
@@ -354,10 +354,10 @@ class TestH7HitsSanitization:
     """H7: 越界/垃圾 hits 行只进 probes_fired 若为有效 id 行；越界 id 不计数。"""
 
     def test_out_of_range_ids_not_counted_as_fired(self, tmp_path):
-        from godot_qa_toolkit.coverage.runner import _read_hits
+        from godot_qa_toolkit.coverage.runner import read_hits
 
         (tmp_path / "qa-coverage-hits-1.txt").write_text("999\n0\n0\n")
-        hits, fired = _read_hits(str(tmp_path), "qa-coverage-hits-1.txt", [10, 20])
+        hits, fired = read_hits(str(tmp_path), "qa-coverage-hits-1.txt", [10, 20])
         assert hits == {10}
         # 越界 id 是传输错误信号，不得充当「探针点火」证据
         assert fired == 2

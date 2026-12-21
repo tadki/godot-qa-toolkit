@@ -132,6 +132,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/mutation/planning.py|attrmap.map_contract": 1,
     "src/godot_qa_toolkit/mutation/planning.py|registry.functions": 1,
     "src/godot_qa_toolkit/mutation/runhelp.py|attrmap.map_source": 1,
+    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap.verdict_source": 2,
@@ -143,7 +144,6 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/mutation/runner_support.py|attrmap.verdict_source": 2,
     "src/godot_qa_toolkit/mutation/sitefold.py|registry.lines": 1,
     "src/godot_qa_toolkit/mutation/truth_lines.py|attrmap.map_contract": 1,
-    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.verdict_source": 1,
     "src/godot_qa_toolkit/mutation/truth_select.py|measurement.classify": 1,
     "src/godot_qa_toolkit/registry/functions.py|complexity.gd_ast_oracle": 1,
@@ -601,3 +601,35 @@ def file_level_cycle_offenders(files):
                 offenders.append(c)
                 break
     return offenders
+
+
+def private_name_cross_domain_offenders(files):
+    """D3-M1（终审返修）：跨业务域 import 私有名（单下划线前缀）即红。
+    D3 白名单只按 (源文件, 目标模块) 计语句数、不区分绑定名，私有名
+    借此全绿（runner 曾借道消费 orchestrator 私有 helper）；本判据按
+    导入名钉，域集与 D3 同源（_is_cross/DOMAINS）。gutexec 不在域集——
+    其 parse._* 宽分布归 SEE-1772 __all__ 公共面管辖（同登记项）；
+    dunder（__all__ 等）不是私有实现面，不判。"""
+    hits = []
+    for rel, tree in files:
+        if not rel.startswith("src/godot_qa_toolkit/"):
+            continue
+        pkg = _pkg_of(rel)
+        if pkg == "":
+            continue
+        for node in _import_stmts(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            fqn = _target_fqn(rel, node)
+            if fqn is None:
+                continue
+            seg = fqn.split(".")[0]
+            if seg not in DOMAINS or seg == pkg:
+                continue
+            for a in node.names:
+                if a.name.startswith("_") \
+                        and not a.name.startswith("__"):
+                    hits.append(
+                        f"{rel} -> {fqn}.{a.name}: 跨域私有名 import"
+                        "（D3-M1）——转正具名公共接口后再消费")
+    return hits

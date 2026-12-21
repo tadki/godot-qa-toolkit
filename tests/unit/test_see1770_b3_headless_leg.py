@@ -159,7 +159,7 @@ def test_run_suite_dir_timeout_label_verbatim(tmp_path, monkeypatch):
     suite_dir = tmp_path / "gherkin" / "generated" / ".gqt-run-x"
     (suite_dir / "generated").mkdir(parents=True)
     (suite_dir / "generated" / "k.manifest.json").write_text("{}")
-    monkeypatch.setattr(suite, "_snapshot_main", lambda *a, **k: {})
+    monkeypatch.setattr(suite, "snapshot_main", lambda *a, **k: {})
     monkeypatch.setattr(suite, "replay_check", lambda *a, **k: {})
     monkeypatch.setattr(suite, "run_validator_preflight",
                         lambda *a, **k: None)

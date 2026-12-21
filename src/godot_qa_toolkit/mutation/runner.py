@@ -347,14 +347,14 @@ def _baseline_health_precondition(project_root: str,
                 "reason": "check_baseline_not_requested"}
     try:
         from ..measurement.orchestrator import (
-            _acquire_lazy_baseline, _gutconfig_face_args)
+            acquire_lazy_baseline, gutconfig_face_args)
         from ..measurement.recipe import build_recipe
         recipe, err = build_recipe(Path(project_root))
         if err is not None:
             return {"status": "unknown",
                     "reason": f"recipe unavailable: {err}"}
-        pairs, meta = _acquire_lazy_baseline(
-            Path(project_root), _gutconfig_face_args(recipe), timeout_s)
+        pairs, meta = acquire_lazy_baseline(
+            Path(project_root), gutconfig_face_args(recipe), timeout_s)
     except Exception as e:  # noqa: BLE001 — 探测失败具名落块（不假装绿）
         return {"status": "unknown", "reason": f"{type(e).__name__}: {e}"}
     if pairs:

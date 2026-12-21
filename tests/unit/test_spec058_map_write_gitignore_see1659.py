@@ -148,7 +148,7 @@ def test_spec058_increment_map_write_creates_self_ignore(
     def no_full_fallback(*a, **k):
         raise AssertionError("本测夹具必须走增量腿而非具名全量回退")
 
-    monkeypatch.setattr(inc_mod, "_fallback_full_face", no_full_fallback)
+    monkeypatch.setattr(inc_mod, "fallback_full_face", no_full_fallback)
     from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), [])

@@ -126,72 +126,6 @@ class TestEnsureGenerateProductParity:
         assert kw["timeout_s"] == 30 and isinstance(kw["timeout_s"], int)
 
 
-class TestRegenerateProductParity:
-    """旧 schema 重建路径（auto 续新第一级）产物一致钉。"""
-
-    def test_map_bytes_event_order(self, monkeypatch, tmp_path):
-        from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
-
-        root = _make_project(tmp_path)
-        calls: list = []
-        kwargs_seen: list = []
-        _patch_common(monkeypatch, rcp, orchestrator, calls, kwargs_seen)
-        monkeypatch.setattr(ams, "_REGENERATED", set())
-        monkeypatch.setattr(ams, "load_map",
-                            lambda p: calls.append("load") or
-                            {"target_files": ["calc.gd"],
-                             "arms": {"gut_full": {}}})
-        monkeypatch.setattr(ams, "validate_refresh",
-                            lambda b, a: calls.append("validate"))
-        path = tmp_path / "map.json"
-        path.write_bytes(b'{"stale": true}')
-        ok = amb._regenerate(str(root), str(path), "res://src/calc.gd")
-        assert ok is True
-        assert path.read_bytes() == _MAP_BYTES
-        # 装载旧图（取 target_files）→ run → 吸收 → 装载×2（守恒入参）。
-        assert calls[:4] == ["load", "run", "note", "load"]
-        assert calls.count("load") == 3
-        assert calls.count("validate") == 1
-        led = ams.ledger()["events"]
-        assert len(led) == 1
-        ev = led[0]
-        assert ev["action"] == "regenerate"
-        assert ev["map"] == str(path)
-        assert ev["trigger"] == "res://src/calc.gd"
-        assert ev["ok"] is True
-        kw = kwargs_seen[0]
-        assert kw["test_attribution"] is True
-        assert "timeout_s" not in kw
-
-    def test_failure_records_and_returns_false(self, monkeypatch, tmp_path):
-        from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
-
-        root = _make_project(tmp_path)
-        calls: list = []
-        kwargs_seen: list = []
-        _patch_common(monkeypatch, rcp, orchestrator, calls, kwargs_seen)
-
-        def boom(*a, **k):
-            raise RuntimeError("leg down")
-
-        monkeypatch.setattr(orchestrator, "run_measurement", boom)
-        monkeypatch.setattr(ams, "_REGENERATED", set())
-        monkeypatch.setattr(ams, "load_map",
-                            lambda p: {"target_files": ["calc.gd"],
-                                       "arms": {"gut_full": {}}})
-        monkeypatch.setattr(ams, "validate_refresh", lambda b, a: None)
-        path = tmp_path / "map.json"
-        path.write_bytes(b'{"stale": true}')
-        ok = amb._regenerate(str(root), str(path), "res://src/calc.gd")
-        assert ok is False
-        led = ams.ledger()["events"]
-        assert len(led) == 1
-        ev = led[0]
-        assert ev["action"] == "regenerate"
-        assert ev["ok"] is False
-        assert "leg down" in ev["error"]
-        assert path.read_bytes() == b'{"stale": true}'
-
 
 class TestMapContractNamedEntry:
     """正门契约：建图测量腿只经 map_contract 具名入口（实现体
@@ -259,17 +193,6 @@ class TestMapContractNamedEntry:
                              timeout_s=None)
         assert got == out and Path(out).is_file()
         assert hits == ["entry"], "建图路径必须经具名入口"
-        hits.clear()
-        monkeypatch.setattr(ams, "_REGENERATED", set())
-        monkeypatch.setattr(ams, "validate_refresh", lambda b, a: None)
-        monkeypatch.setattr(ams, "load_map",
-                            lambda p: {"target_files": ["calc.gd"],
-                                       "arms": {"gut_full": {}}})
-        path = tmp_path / "m2.json"
-        path.write_bytes(b'{"stale": true}')
-        assert amb._regenerate(str(root), str(path),
-                               "res://src/calc.gd") is True
-        assert hits == ["entry"], "重建路径必须经具名入口"
 
 
 def test_mode_off_short_circuits_before_any_trigger(monkeypatch, tmp_path):

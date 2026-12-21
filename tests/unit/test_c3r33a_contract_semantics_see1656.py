@@ -47,12 +47,12 @@ def _proj_with_content_face(tmp_path):
 
 
 def _injected_recipe(proj):
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.instrument import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(proj)
     assert error is None, error
-    return _inject_toolchain(proj, dict(recipe))
+    return inject_toolchain(proj, dict(recipe))
 
 
 def _classes(**over):
@@ -83,7 +83,7 @@ def _pipeline_baseline(proj, doc):
 
 
 def _plan_of(proj, doc, changed):
-    from godot_qa_toolkit.attrmap.map_plan import FactorReport, decide
+    from godot_qa_toolkit.map_plan import FactorReport, decide
 
     inputs, extra = _increment_plan(proj, doc, changed)
     return decide(FactorReport(True, tuple(extra)), inputs), inputs
@@ -282,7 +282,7 @@ def test_spec047_not_run_voids_renewal_no_verdict_rows(
     形态在场），产物不落盘，判定表不新增任何 red 行（地图字节不变）。"""
     import godot_qa_toolkit.measurement.increment as inc
     from godot_qa_toolkit.measurement.increment import IncrementError
-    from godot_qa_toolkit.attrmap.map_plan import ArmPlan, PlanInputs, \
+    from godot_qa_toolkit.map_plan import ArmPlan, PlanInputs, \
         RefreshPlan
 
     proj, doc = _proj_with_content_face(tmp_path)
@@ -320,7 +320,7 @@ def test_spec047_timeout_excluded_partial_command_success(
     """超时 → 该脚本按名进 `arms_state.gut_full.excluded_tests`、
     `partial=true`；旧行事实与判定原样继承；其余照常、命令成功。"""
     import godot_qa_toolkit.measurement.increment as inc
-    from godot_qa_toolkit.attrmap.map_plan import ArmPlan, PlanInputs, \
+    from godot_qa_toolkit.map_plan import ArmPlan, PlanInputs, \
         RefreshPlan
 
     proj, doc = _proj_with_content_face(tmp_path)

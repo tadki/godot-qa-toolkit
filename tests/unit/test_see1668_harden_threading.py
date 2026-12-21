@@ -343,9 +343,9 @@ class TestRenewTripleThreading:
         assert captured["renew_budget_source"] == "derived"
         assert captured["force"] is True
 
-    def test_prepare_increment_forwards_triple_to_fallback_full_face(
+    def test_prepare_increment_forwards_triple_tofallback_full_face(
             self, tmp_path, monkeypatch):
-        """`_prepare_increment_renewal` → `_fallback_full_face`（回退全量）。"""
+        """`_prepare_increment_renewal` → `fallback_full_face`（回退全量）。"""
         from godot_qa_toolkit.measurement import increment as inc_mod
         from godot_qa_toolkit.measurement import recipe as recipe_mod
 
@@ -356,7 +356,7 @@ class TestRenewTripleThreading:
         captured = {}
         monkeypatch.setattr(recipe_mod, "build_recipe",
                             lambda root_: ({}, None))
-        monkeypatch.setattr(inc_mod, "_fallback_full_face",
+        monkeypatch.setattr(inc_mod, "fallback_full_face",
                             _spy_kwargs_stop(captured))
         plan = SimpleNamespace(
             gut=SimpleNamespace(action="full", reason="reason-x"),

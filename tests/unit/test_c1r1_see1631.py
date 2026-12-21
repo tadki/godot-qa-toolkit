@@ -217,8 +217,7 @@ def test_invalid_gherkin_arm_disclosure_unavailable(tmp_path):
 
     _doc_with_gherkin_state(tmp_path, "invalid",
                             invalid_reason="new_failures")
-    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"),
-                            renew=False)
+    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"))
     g = sel.get("gherkin")
     assert g is not None and g.get("unavailable") is True
     assert g.get("state") == "invalid"
@@ -230,8 +229,7 @@ def test_valid_gherkin_arm_disclosure_unchanged(tmp_path):
     from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     _doc_with_gherkin_state(tmp_path, "valid")
-    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"),
-                            renew=False)
+    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"))
     g = sel.get("gherkin") or {}
     assert g.get("unavailable") is None or g.get("unavailable") is False
     assert g.get("lines") == [7]
@@ -379,7 +377,7 @@ def test_feature_rerun_does_not_force_full_fallback(tmp_path):
 def test_gherkin_ratio_cap_named_fallback(tmp_path):
     """feature 重跑面超自身比例上限 → 臂级全量（C3-R32：在计划层仲裁
     ——`decide` 对 feature 因素取 full、GUT 臂零进程）。"""
-    from godot_qa_toolkit.attrmap.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         GHERKIN_OVERFLOW_FULL, ArmPlan, Factor, FactorReport, PlanInputs,
         RefreshPlan, decide,
     )

@@ -550,7 +550,7 @@ def _current_toolchain_report_hash(root: Path) -> "str | None":
     """当前进程工具链身份的 report_recipe_hash（SEE-1726 CI 修复）。
 
     录制件的 map 嵌有录制时工具链哈希（含**已安装 gqt 包元数据版本**，
-    `_inject_toolchain`）；pyproject 版本 bump 后安装元数据随之变化，
+    `inject_toolchain`）；pyproject 版本 bump 后安装元数据随之变化，
     存面哈希与运行时计算必然漂移——物化时以当前身份重算对齐（仅替换
     该一字段；不可得时保持存面，不伪造）。真机重录比对（real-godot）
     不要求两侧该字段同值：跨 run 差异由模板指纹挥发键剔除

@@ -86,9 +86,7 @@ def test_renew_tmp_name_is_process_unique(tmp_path, monkeypatch):
 
 # ─────────────────────────────── D-NEW-2 ───────────────────────────────
 def _baseline_doc(tmp_path: Path, with_table: bool) -> Path:
-    from godot_qa_toolkit.measurement.increment import (
-        ATTRIBUTION_SCHEMA,
-    )
+    from godot_qa_toolkit.attrmap.map_source import SCHEMA_VERSION as ATTRIBUTION_SCHEMA
 
     doc = {
         "schema_version": ATTRIBUTION_SCHEMA,
@@ -117,15 +115,20 @@ def _baseline_doc(tmp_path: Path, with_table: bool) -> Path:
 def test_increment_refuses_baseline_missing_test_verdicts(tmp_path):
     """缺 `test_verdicts` 的基线：增量续新入口具名拒绝（不许补出空表
     冒充守恒）。"""
-    from godot_qa_toolkit.measurement.increment import (
-        IncrementError, run_attribution_increment,
+    # SEE-1771 r5 §SPEC-002：plan=None 直调旁路删除——缺 test_verdicts 的
+    # 具名拒绝收敛在地图域（verdict_source._prepare_increment_renewal /
+    # map_contract 断言面），measurement 腿只执行计划。
+    from godot_qa_toolkit.attrmap.verdict_source import (
+        BaselineSourceError, _prepare_increment_renewal,
     )
 
     baseline = _baseline_doc(tmp_path, with_table=False)
     out = tmp_path / "out-map.json"
-    with pytest.raises(IncrementError) as ei:
-        run_attribution_increment(
-            str(tmp_path), [], {}, str(baseline), [], str(out))
+    with pytest.raises(BaselineSourceError) as ei:
+        _prepare_increment_renewal(
+            json.loads(baseline.read_text(encoding='utf-8')) if hasattr(baseline, 'read_text') else baseline, str(tmp_path), str(out), [], 60,
+            plan=object(), renew_deadline=None, renew_budget_s=None,
+            renew_budget_source="", shard_width=6, gherkin_shards=4)
     assert "test_verdicts" in str(ei.value)
     assert "§SPEC-025" in str(ei.value)
 
@@ -377,12 +380,12 @@ def test_status_names_missing_feature_sha256(tmp_path):
 
 
 def _injected_hash(root: Path) -> str:
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.instrument import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(root)
     assert error is None, error
-    return _inject_toolchain(root, dict(recipe))["recipe_hash"]
+    return inject_toolchain(root, dict(recipe))["recipe_hash"]
 
 
 def test_status_feature_content_change_predicts_increment(tmp_path):

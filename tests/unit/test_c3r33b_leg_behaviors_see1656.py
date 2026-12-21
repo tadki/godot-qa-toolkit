@@ -417,7 +417,7 @@ def test_lq_unreadable_map_rebuild_stderr_names_reason(tmp_path, monkeypatch,
     assert calls.get("reason") and "unreadable" in calls["reason"], calls
 
 
-def test_la2_fallback_full_face_failure_names_arm_cause(tmp_path,
+def test_la2fallback_full_face_failure_names_arm_cause(tmp_path,
                                                         monkeypatch):
     """失败全量重建（臂门原因在 report 里）→ 具名错误指向臂门原因，而非
     下游 `attribution map missing arms.gut_full`。"""
@@ -441,7 +441,7 @@ def test_la2_fallback_full_face_failure_names_arm_cause(tmp_path,
     from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
     with pytest.raises(MutationSelectionError) as ei:
-        inc._fallback_full_face(proj, [], {"recipe_hash": "h"}, out, {},
+        inc.fallback_full_face(proj, [], {"recipe_hash": "h"}, out, {},
                                 "new_prod_file_fallback", False, 30, 0.0)
     msg = str(ei.value)
     assert "fallback full-face rebuild failed" in msg, msg

@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..attrmap.map_plan import (
+from ..map_plan import (
     MISSING_FINGERPRINT_FULL,
     MapContractError,
     Factor,
@@ -183,7 +183,7 @@ def _collect_plan_inputs(root: str, doc: dict, changed: "list[str]",
     """重跑面计算（classes、失效面、known 集一次算齐——纯计算，不拉
     Godot）。recipe 不可构建 → 具名失败因素（decide ②）；决策核心单源
     在 `increment.build_increment_plan`（与直调入口共用）。"""
-    from ..measurement.increment import _inject_toolchain
+    from ..measurement.instrument import inject_toolchain
     from ..measurement.increment import build_increment_plan
     from ..measurement.recipe import build_recipe
 
@@ -201,7 +201,7 @@ def _collect_plan_inputs(root: str, doc: dict, changed: "list[str]",
         return PlanInputs(), [Factor(
             "recipe", "recipe", f"recipe: build failed vs current tree: "
             f"{error}")]
-    injected = _inject_toolchain(root_path, dict(recipe))
+    injected = inject_toolchain(root_path, dict(recipe))
     return build_increment_plan(root_path, injected, doc, sorted(changed),
                                 since_full, renewal_due=renewal_due)
 

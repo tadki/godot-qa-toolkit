@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..map_errors import MapContractError, MapLockWaitTimeoutError  # noqa: F401 — 契约面再导出（内部决策表沿用）
+from .map_errors import MapContractError, MapLockWaitTimeoutError  # noqa: F401 — 契约面再导出（内部决策表沿用）
 
 # feature 臂级全量的台账原因码（§1.1 / O-9）
 MISSING_FINGERPRINT_FULL = "gherkin_face_missing_fingerprint_full"
@@ -144,7 +144,7 @@ class RefreshPlan:
     inputs: PlanInputs = field(default_factory=PlanInputs)
     face: "str | None" = None
     # 全量执行面：universe = 结构/recipe 级（ensure_map 全脸重建）；
-    # content = GUT 侧回退（增量管线的 _fallback_full_face，保留台账
+    # content = GUT 侧回退（增量管线的 fallback_full_face，保留台账
     # increment.reason 回写与新增生产文件并入目标面）；None = 非全量
 
     @property

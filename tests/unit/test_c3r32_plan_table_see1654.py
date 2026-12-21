@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from godot_qa_toolkit.attrmap.map_plan import (
+from godot_qa_toolkit.map_plan import (
     ArmPlan,
     Factor,
     FactorReport,

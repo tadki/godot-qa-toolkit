@@ -680,7 +680,7 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
     """增量管线执行器（C3-R32：只执行计划，不再决策）。`plan` 是
     `map_plan.RefreshPlan`——GUT 臂按 `plan.gut`、feature 臂按
     `plan.feature` 执行；GUT 侧回退全量（face=content）在腿内直达
-    `_fallback_full_face`（保留台账 `increment.reason` 回写与新增生产
+    `fallback_full_face`（保留台账 `increment.reason` 回写与新增生产
     文件并入目标面）。§SPEC-029 表 #5 的不可定位变更已由计划在探测期
     判成 A-14（不再用异常做控制流）。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到回退全量的插桩制备
@@ -723,10 +723,10 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
     try:
         if plan is not None and plan.gut.action == "full":
             # GUT 侧回退全量（A-10/A-12/A-13/A-14）——计划直派
-            # `_fallback_full_face`（决策表 §3 全量的两种入口之二）。
-            from ..measurement.increment import _fallback_full_face
+            # `fallback_full_face`（决策表 §3 全量的两种入口之二）。
+            from ..measurement.increment import fallback_full_face
 
-            _fallback_full_face(root, targets, dict(recipe), tmp,
+            fallback_full_face(root, targets, dict(recipe), tmp,
                                 plan.inputs.classes, plan.gut.reason,
                                 False, timeout_s, _t0clock.monotonic(),
                                 renew_deadline=renew_deadline,
@@ -746,7 +746,7 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         # 单源 `map_plan.check_view_contract`；S9：MapView 只在 map_contract
         # 构造）——增量产物违反 §SPEC-025/028/015 时具名失败、旧图字节
         # 不变（此前先替换后构造，失败路径旧图已被换掉，X2.2）。
-        from ..attrmap.map_plan import check_view_contract
+        from ..map_plan import check_view_contract
 
         check_view_contract(tmp_doc)
         _os.replace(tmp, path)

@@ -259,7 +259,7 @@ def _increment_classes(**over):
 
 
 def _plan_rerun_features(gut_rerun, dropped):
-    from godot_qa_toolkit.attrmap.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         ArmPlan,
         PlanInputs,
         RefreshPlan,
@@ -276,7 +276,7 @@ def _plan_rerun_features(gut_rerun, dropped):
 
 
 def _plan_clean_all_features(gut_rerun, dropped):
-    from godot_qa_toolkit.attrmap.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         ArmPlan,
         PlanInputs,
         RefreshPlan,

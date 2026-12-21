@@ -90,7 +90,7 @@ def _auto_scan_tests_glob(file_path: str, project_root: str,
 
     SEE-1581：自动选面唯一出处委托 _auto_scan_tests_glob_meta（运行时
     真值映射；A10 后静态强度选面已退役）。§SPEC-035/S4：run 侧调用点显式
-    传 allow_renew=False（续新只在 prepare）。
+    续新只在 prepare（SEE-1771 r5：run 侧零续新由结构保证）。
     """
     from godot_qa_toolkit.mutation import runner as _r
 
@@ -170,7 +170,7 @@ def _auto_scan_tests_glob_meta(file_path: str,
                       "ambiguous_names": []}
     # Owner 定稿：映射不可用 → fail-loud 拒跑（全脸仅显式审计开关）。
     # dry-run 只关续新（renew=False），不改 fail-loud 语义。
-    sel = resolve_selection(project_root, file_path, renew=allow_renew)
+    sel = resolve_selection(project_root, file_path)
     meta = {"source": sel["source"], "reason": sel["reason"],
             "mapping": sel.get("mapping"), "tests": sel.get("tests", []),
             "zero_ref": sel.get("zero_ref", False),

@@ -58,7 +58,6 @@ from .shadowio import (
     _read_registries,
 )
 from .orchestrator import (
-    _inject_toolchain,
     make_run_uuid,
     run_measurement,
 )
@@ -967,7 +966,7 @@ def _merge_arm(arm: dict, fresh: dict, dropped: set[str],
 def _gut_fallback_factor(reason: str, renewal_due: bool) -> "object | None":
     """GUT 侧回退候选因素（先算齐再仲裁，§1.4；类内顺序沿现值）。
     校准到期仅在续新确实到期时算候选（`renewal_due`）。"""
-    from ..attrmap.map_plan import Factor
+    from ..map_plan import Factor
 
     if reason != "incremental" and (reason != "calibration_due_fallback"
                                     or renewal_due):
@@ -977,7 +976,7 @@ def _gut_fallback_factor(reason: str, renewal_due: bool) -> "object | None":
 
 def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | None":
     """feature 重跑面超自身比例上限的因素（§1.4 feature 侧）。"""
-    from ..attrmap.map_plan import GHERKIN_OVERFLOW_FULL, Factor
+    from ..map_plan import GHERKIN_OVERFLOW_FULL, Factor
 
     feature_rerun = tuple(sorted(invalidation.get("feature_rerun") or ()))
     gherkin_known = len(_baseline_gherkin_feature_keys(baseline))
@@ -993,7 +992,7 @@ def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | No
 def _plan_inputs(baseline: dict, classes: dict, invalidation: dict,
                  rerun: "set[str]", since_full: int) -> "object":
     """PlanInputs 装配（重跑面与可继承性，map_plan 类型的增量侧输入）。"""
-    from ..attrmap.map_plan import PlanInputs
+    from ..map_plan import PlanInputs
 
     garm = (baseline.get("arms") or {}).get("gherkin")
     gh_state = (baseline.get("arms_state") or {}).get("gherkin") or {}
@@ -1023,7 +1022,7 @@ def build_increment_plan(root: Path, injected_recipe: dict, baseline: dict,
     """计划输入构建（C3-R32 同源核心：`_increment_decision` + feature 面
     因素探测 → `map_plan` 类型）。map_contract 收集器与直调入口共用
     本实现——决策只此一处；腿只执行。返回 (PlanInputs, 附加因素)。"""
-    from ..attrmap.map_plan import Factor, PlanInputs
+    from ..map_plan import Factor, PlanInputs
 
     classes, invalidation, rerun, reason = _increment_decision(
         root, injected_recipe, baseline, sorted(changed_files),
@@ -1171,22 +1170,24 @@ def run_attribution_increment(project_root: "str | Path",
     from .backup import probe_rw_lock
 
     if plan is None:
-        # 直调兼容（C3-R32）：无计划入参时按同一决策核心现场构建——
-        # 锁内流程仍只执行计划。
-        from ..attrmap.map_plan import FactorReport, decide
+        # SEE-1771 r5：决策表 map_plan 已中立化为顶层共享基座——无计划
+        # 入参时按同一决策核心现场构建（决策单源不变；不再依赖地图域
+        # 内部子模块）。锁内流程仍只执行计划。
+        from ..map_plan import FactorReport, decide
 
         _root = Path(project_root).resolve()
         _baseline = load_baseline(baseline_path)
         _since = int((_baseline.get("increment") or {})
                      .get("increments_since_full") or 0)
+        from .instrument import inject_toolchain
         _inputs, _extra = build_increment_plan(
-            _root, _inject_toolchain(_root, dict(recipe)), _baseline,
+            _root, inject_toolchain(_root, dict(recipe)), _baseline,
             changed_files, _since, calibration_every=calibration_every,
             rerun_full_face_ratio=rerun_full_face_ratio)
         plan = decide(FactorReport(True, tuple(_extra)), _inputs)
         if plan.gut.action == "error":
-            # §SPEC-046d：真·归不了类的变更 → 具名失败（直调入口与四入口
-            # 同一语义；锁外早退，零 Godot 进程）
+            # §SPEC-046d：真·归不了类的变更 → 具名失败（与四入口同语义；
+            # 锁外早退，零 Godot 进程）
             raise IncrementError(plan.reason)
 
     with probe_rw_lock(project_root):
@@ -1386,7 +1387,7 @@ def _run_attribution_increment_locked(
     """增量重建主入口（含产物落盘与 provenance）。C3-R14：插桩互斥
     外壳。C3-R32：两臂动作与失效面随计划传入（`plan.inputs`），本函数
     只执行——GUT 臂重跑 `plan.gut.rerun`，feature 臂按 `plan.feature`
-    分派；GUT 侧回退全量直达 `_fallback_full_face`。"""
+    分派；GUT 侧回退全量直达 `fallback_full_face`。"""
     root = Path(project_root).resolve()
     baseline = _load_baseline_with_conservation(baseline_path)
     t0 = time.monotonic()
@@ -1394,7 +1395,8 @@ def _run_attribution_increment_locked(
     # run_measurement 自行注入并据此计算 pristine hash；若传已注入配方，
     # pristine 会被写成注入域 hash → 映射永久"不新鲜"自锁。
     raw_recipe = dict(recipe)
-    recipe = _inject_toolchain(root, dict(recipe))
+    from .instrument import inject_toolchain
+    recipe = inject_toolchain(root, dict(recipe))
     inputs = plan.inputs
     since_full = int(inputs.since_full or 0)
     classes = dict(inputs.classes or {})
@@ -1402,7 +1404,7 @@ def _run_attribution_increment_locked(
         # GUT 侧回退全量必须传 **raw recipe**（run_measurement 自行注入
         # 并计算 pristine hash；传已注入配方会把 pristine 写成注入
         # hash → 映射永久"不新鲜"自锁）
-        return _fallback_full_face(root, target_files, raw_recipe, out_path,
+        return fallback_full_face(root, target_files, raw_recipe, out_path,
                                    classes, plan.gut.reason,
                                    attribution_causal, timeout_s, t0,
                                    shard_width=shard_width,
@@ -2457,7 +2459,7 @@ def _increment_ledger(baseline: dict, classes: dict, rerun_list: list[str],
     """增量台账块（C3-R28 零行为拆分）。D5：臂级全量时 mode/reason 携带
     具名原因（feature 臂重建；对外响应 mode 仍取 status 预言的
     full/increment）。C3-R32（I6/O-7/C-7）：两臂全量归零（
-    `_fallback_full_face` 自写 0）；增量管线一律 +1——含臂级全量
+    `fallback_full_face` 自写 0）；增量管线一律 +1——含臂级全量
     （清零会让 GUT 校准被无限推迟，X5/X15）。"""
     return {
         "mode": feature_full_code or "incremental",
@@ -2573,7 +2575,7 @@ def _merged_instrumentable_lines(root: Path, baseline: dict,
         surface.pop(rel, None)
     return surface
 
-def _fallback_full_face(root: Path, target_files: list[str], recipe: dict,
+def fallback_full_face(root: Path, target_files: list[str], recipe: dict,
                         out_path: str | Path, classes: dict, reason: str,
                         causal: bool, timeout_s: int, t0: float, *,
                         renew_deadline: "float | None" = None,

@@ -50,7 +50,7 @@ def _hook_templates(test_attribution: bool,
     return _FLUSHER_GD, _PRE_HOOK_GD
 
 
-def _inject_toolchain(root: Path, recipe: dict) -> dict:
+def inject_toolchain(root: Path, recipe: dict) -> dict:
     """PR-A L1 预留的编排器职责：测量时注入真实 toolchain 版本并重算
     recipe_hash（注入路径下版本变化即 recipe 变化）。加载态先 verify
     （防篡改），注入后重 hash 再作为测量身份。"""

@@ -16,7 +16,7 @@ from .engine import run_godot
 
 _ENV_UNRESOLVED_PREFIX = "unresolved:"
 
-# _inject_toolchain 并入本同源缓存；只缓存**可用探测**（rc=0 且 stdout
+# inject_toolchain 并入本同源缓存；只缓存**可用探测**（rc=0 且 stdout
 # 非空）。探测失败不新增缓存（M11 复核口径）：子进程异常（未跑成）与
 # 跑完但 rc≠0 / stdout 为空的探测一律不缓存——下次调用重新探测。各站点
 # 按自己的既有超时/取值/失败语义派生（V1=stdout 全文 strip + unresolved
@@ -57,7 +57,7 @@ def godot_version_string(godot_bin: str) -> str:
     解析失败（缺失/不可执行/超时）→ ``unresolved:<path>`` 兜底键（stderr
     一次性披露）——身份仍然确定性，且按二进制路径隔离不同引擎。
     探测经 §SPEC-010 同源缓存（_VERSION_PROBE_CACHE）：与 measurement
-    _inject_toolchain 共享一次原始探测；取值/失败语义仍是 V1 口径
+    inject_toolchain 共享一次原始探测；取值/失败语义仍是 V1 口径
     （stdout 全文 strip，rc 不参与）。
     """
     try:

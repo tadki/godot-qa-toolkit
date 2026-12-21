@@ -6,8 +6,9 @@
   （定案 20：项目唯一一份 map 在默认位置）；
 - **新鲜判据**：产物 `report_recipe_hash` 与本树现值一致（含 toolchain 注入
   口径）+ **目标文件 sha256 与产物 `file_sha256` 绑定一致**；任一不满足 →
-  不可用 → fail-loud（`MutationSelectionError`，Owner 定稿：取消自动全脸；
-  全脸仅显式 `--select full` 审计开关）；
+  过期 → fail-loud（`MutationSelectionError`，Owner 定稿：取消自动全脸；
+  全脸仅显式 `--select full` 审计开关）。run 侧零续新由结构保证
+  （SEE-1771 r5 §SPEC-002：续新单链在 attrmap refresh 阶梯）；
 - **选面**：file → 测试脚本集（test 车道 ∪ script 车道）→ 选择目录
   （`.gqt-attr-select/<sel-id>/`）内的 `extends` 包装脚本——`tests_glob`
   仍是单一 res:// 目录，下游 resume/coverage/worker 零分叉；
@@ -27,7 +28,6 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from ..attrmap.map_build import _auto_increment, _regenerate
 from ..attrmap.map_source import (
     MutationSelectionError,
     SelectionError,
@@ -129,19 +129,6 @@ def _detail_of(base: dict) -> str | None:
     return ", ".join(bits) or None
 
 
-def _resolve_renew(root, path, doc, rel, timeout_s) -> bool:
-    """mode=auto 的映射续新：无 file_sha 基线 → 全量重建；有 → 增量更新
-    （tests_face 漂移并集为 changed）。返回是否成功。"""
-    if not (doc.get("file_sha256") or {}):
-        return _regenerate(root, path, rel, timeout_s=timeout_s)
-    drift = _tests_face_drift(root, doc)
-    extra = drift["changed"] + drift["removed"]
-    renewed, _err = _auto_increment(root, path, doc, rel,
-                                    changed_extra=extra,
-                                    timeout_s=timeout_s)
-    return renewed
-
-
 def _resolve_materialize(root, base, scripts, strict) -> dict:
     """新鲜映射脚本集 → 选择目录物化（OSError → 具名 reason / strict 抛）。"""
     try:
@@ -167,24 +154,6 @@ def _resolve_entry_doc(root, path, target_file, base, strict) -> tuple:
         base["reason"] = "target_outside_project"
         return None, _finish(base, strict)
     return (doc, rel), None
-
-
-def _auto_renew_step(root, path, doc, rel, evaluation, *, auto,
-                     renew, timeout_s, base, strict) -> "tuple[dict, dict | None]":
-    """过期映射的 auto 续新一步（D2 语义；定案 20 后无显式只读形态）。
-    renew=False（dry-run）抑制全部续新——零 GUT；续新成功返回刷新后的
-    evaluation，续新后装载失败返回终态 base。"""
-    if evaluation["ok"] or not (auto and renew):
-        return evaluation, None
-    if not _resolve_renew(root, path, doc, rel, timeout_s):
-        return evaluation, None
-    try:
-        renewed = _evaluate(root, rel, load_map(path))
-        renewed["mapping"]["path"] = path
-        return renewed, None
-    except SelectionError as e:
-        base["reason"] = f"auto_update_reload_failed:{e}"
-        return evaluation, _finish(base, strict)
 
 
 def _stale_decision_reason(evaluation_reason: str, *, auto: bool) -> str:
@@ -241,13 +210,11 @@ def _outside_production_universe(project_root: str, rel: str) -> bool:
 
 def resolve_selection(project_root: str | Path, target_file: str,
                       strict: bool = True,
-                      timeout_s: int | None = None,
-                      renew: bool = True) -> dict:
+                      timeout_s: int | None = None) -> dict:
     """目标 → 文件级选面决策（严格模式不可用即 fail-loud）。mode=auto：
     映射过期自动增量/重建一次后重判（台账披露）；strict=False 供证书
-    归属等只读旁路（返回 full_face 描述，不抛）。renew=False（dry-run）
-    抑制全部续新（零 GUT）。语义分驻 `_auto_renew_step` /
-    `_stale_decision_reason`（定案 20/21：显式 map 形态已退役）。"""
+    归属等只读旁路（返回 full_face 描述，不抛）。run 侧零续新由结构
+    保证（SEE-1771 r5：续新单链收敛 attrmap refresh 阶梯）。"""
     root = str(Path(project_root).resolve())
     base = {"source": "full_face", "reason": None, "tests": [],
             "tests_glob": None, "zero_ref": False, "mapping": None,
@@ -267,11 +234,6 @@ def resolve_selection(project_root: str | Path, target_file: str,
     if _universe_target_gate(base, evaluation, doc, rel, auto=auto,
                              project_root=root):
         return _finish(base, strict)
-    evaluation, terminal = _auto_renew_step(
-        root, path, doc, rel, evaluation, auto=auto,
-        renew=renew, timeout_s=timeout_s, base=base, strict=strict)
-    if terminal is not None:
-        return terminal
     base["mapping"] = evaluation["mapping"]
     if not evaluation["ok"]:
         base["reason"] = _stale_decision_reason(
@@ -369,8 +331,7 @@ def resolve_line_group_selection(project_root: str | Path, target_file: str,
     MutationSelectionError（fail-loud），非 strict 透传 file_sel。"""
     root = str(Path(project_root).resolve())
     want = {int(l) for l in lines}
-    file_sel = file_selection or resolve_selection(
-        root, target_file, strict=strict, renew=False)
+    file_sel = file_selection or resolve_selection(root, target_file, strict=strict)
     if file_sel.get("source") != "runtime_mapping" or file_sel.get("zero_ref"):
         return file_sel
     doc, rel = _line_group_load(root, target_file, file_sel)
@@ -429,8 +390,7 @@ def resolve_function_selection(project_root: str | Path, target_file: str,
     （file_fallback，披露 function_not_in_mapping）；文件级不可用 →
     fail-loud（全脸仅显式审计开关）。"""
     root = str(Path(project_root).resolve())
-    file_sel = file_selection or resolve_selection(
-        root, target_file, strict=strict, renew=False)
+    file_sel = file_selection or resolve_selection(root, target_file, strict=strict)
     if file_sel.get("source") != "runtime_mapping" or file_sel.get("zero_ref"):
         return file_sel                      # 零引用终态 / 不可用（strict 已抛）
     doc, rel = _fn_group_load(root, target_file, file_sel)

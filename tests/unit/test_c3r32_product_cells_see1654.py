@@ -420,7 +420,7 @@ def test_c11_leg_failure_section_keeps_planned_rerun_keys(
                                "feature_changed", "feature_new",
                                "feature_removed", "unknown")}
     classes["feature_changed"] = ["demo"]
-    from godot_qa_toolkit.attrmap.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         ArmPlan, PlanInputs, RefreshPlan,
     )
 

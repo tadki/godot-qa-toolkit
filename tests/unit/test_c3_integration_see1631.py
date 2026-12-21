@@ -50,28 +50,13 @@ from tests.support.real_godot import (  # SEE-1658 期A 单源
 )
 
 
-def test_run_side_resolve_selection_renew_false(monkeypatch, tmp_path):
-    """run 路径（含 ownership_for）固定 renew=False——解析器收到的
-    renew 关键字为 False。"""
-    import godot_qa_toolkit.mutation.truth_lines as tl
+def test_run_side_resolve_selection_zero_renewal(monkeypatch, tmp_path):
+    """SEE-1771 r5 §SPEC-002：run 侧零续新由结构保证——resolve_selection
+    签名不再有 renew 形参，ownership 链零续新入口。"""
+    import inspect
     from godot_qa_toolkit.mutation import truth_select as ts
-
-    captured = {}
-
-    def fake_resolve(project_root, target_file, map_path_override=None,
-                     strict=True, timeout_s=None, renew=True):
-        captured["renew"] = renew
-        return {"source": "runtime_mapping", "mapping": {
-            "file_sha256_bound": True, "path": "/x/m.json"},
-            "tests": ["res://tests/unit/test_a.gd"], "zero_ref": False}
-
-    monkeypatch.setattr(tl, "_ts",
-                        lambda: type("TS", (), {
-                            "resolve_selection": staticmethod(fake_resolve),
-                            "load_map": staticmethod(
-                                lambda p: {"arms": {"gut_full": {}}})})())
-    owner = tl.ownership_for("/p", "/p/calc.gd")
-    assert captured["renew"] is False
+    sig = inspect.signature(ts.resolve_selection)
+    assert "renew" not in sig.parameters, "选面入口不得再有续新开关"
 
 
 def test_plan_map_section_calls_status(monkeypatch, tmp_path):
@@ -101,34 +86,21 @@ def test_plan_map_section_calls_status(monkeypatch, tmp_path):
     assert ev["would_refresh"] == "create"
 
 
-def test_auto_increment_lock_recheck_merges(monkeypatch, tmp_path):
-    """锁内新鲜度复检：map 已被并发对端刷到新鲜 → 合并返回，不跑增量。"""
-    import godot_qa_toolkit.mutation.truth_select as ts
-
-    calls = {"increment": 0}
-
-    def fake_apply(root, path, changed, timeout_s, t0):
-        calls["increment"] += 1
-        return True, None
-    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
-    monkeypatch.setattr(ams, "load_map",
-                        lambda p: {"schema_version": "test-attribution/7",
-                                   "arms_state": {"gut_full": {
-                                       "state": "valid"}},
-                                   "test_verdicts": {},
-                                   "file_sha256": {"calc.gd": "x"},
-                                   "tests_face": {}})
-    from godot_qa_toolkit.attrmap import verdict_source as _vs
-    monkeypatch.setattr(_vs, "assert_map_fresh",
-                        lambda *a, **k: None)  # 锁内复检判新鲜
-    map_file = tmp_path / "m.json"
-    map_file.parent.mkdir(parents=True, exist_ok=True)
-    map_file.write_text("{}")
-    renewed, err = amb._auto_increment("/p", str(map_file),
-                                      {"file_sha256": {}}, "calc.gd",
-                                      timeout_s=60)
-    assert renewed is True and err is None
-    assert calls["increment"] == 0, "复检 fresh 不再跑增量腿"
+def test_refresh_lock_recheck_merges(monkeypatch, tmp_path):
+    """SEE-1771 r5：锁内新鲜度复检语义收敛 refresh 阶梯单链——stale 图
+    经 refresh 锁内复检仍 stale → 走续新阶梯（唯一执行链），选面侧零
+    续新入口。"""
+    import godot_qa_toolkit.attrmap.map_source as ams
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    calls = {"renewal": 0}
+    monkeypatch.setattr(mc, "_renewal_ladder",
+                        lambda *a, **k: calls.__setitem__(
+                            "renewal", calls["renewal"] + 1))
+    monkeypatch.setattr(mc, "_load_map_doc_quiet", lambda root: {"stale": 1})
+    monkeypatch.setattr(mc, "status",
+                        lambda root, files=None: {"fresh": False})
+    out = mc.refresh(str(tmp_path), [])
+    assert calls["renewal"] == 1, "stale → 唯一续新链恰一腿"
 
 
 @pytest.mark.real_godot
@@ -321,36 +293,14 @@ def test_d14_gherkin_leg_executions_flow():
     assert merged[_ident_of(_test_name(PASS_SCENARIO))] == {"verdict": "green"}
 
 
-def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
-    """D15：显式 map 过期 → 同一 prepare 阶梯自刷（不再 prepare_required
-    拒绝）；无规则文件夹具静默消费 stale → 共享谓词判 stale 并自刷。"""
-    import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.attrmap.map_contract import refresh as mrefresh
+def test_d15_explicit_stale_run_side_zero_renewal(tmp_path, monkeypatch):
+    """SEE-1771 r5 §SPEC-002：D15 的「消费入口自刷」语义已由 refresh
+    阶梯唯一承担——run 侧 resolve_selection 遇 stale 只回终态，零续新
+    入口（renew 链在选面侧结构性移除）。"""
+    import json as _json
+    from godot_qa_toolkit.attrmap import map_source as ams
+    from godot_qa_toolkit.mutation import truth_select as ts
 
-    # 最小工程：无 .gqt-scope.json（通用默认）
-    (tmp_path / "project.godot").write_text("config_version=5\n")
-    (tmp_path / "calc.gd").write_text("extends Node\nfunc f(a):\n\treturn a\n")
-    (tmp_path / "tests" / "unit").mkdir(parents=True)
-    (tmp_path / "tests" / "unit" / "test_a.gd").write_text(
-        "extends GutTest\nfunc test_a():\n\tpass\n")
-    (tmp_path / ".gutconfig.json").write_text(json.dumps(
-        {"dirs": ["res://tests/unit"], "include_subdirs": True,
-         "prefix": "test_"}))
-    calls = {"refresh": 0}
-
-    def spy_refresh(root, files, timeout_s=600):
-        calls["refresh"] += 1
-        return {"fresh": True, "already_fresh": False, "view": None}
-
-    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    # ENV_MAP（显式）在 resolve 内以 override 参数表达；auto 门只看 mode
-    def fake_renew(root, path, doc, rel, timeout_s=None):
-        calls["refresh"] += 1
-        return True, None
-    monkeypatch.setattr(ts, "_resolve_renew", fake_renew)
-    # stale map（tests_face 漂移）→ resolve 走续新（显式也不拒绝）
-    st = ams.map_preview_state(str(tmp_path), "calc.gd")
-    # 无 map → missing 分支；装一个 stale map 再验续新被调用
     (tmp_path / ".qa-cache").mkdir(exist_ok=True)
     doc = {"schema_version": "test-attribution/7",
            "recipe_hash_pristine": "old", "file_sha256": {"calc.gd": "x"},
@@ -358,15 +308,17 @@ def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
            "arms_state": {"gut_full": {"state": "valid"}},
            "arms": {"gut_full": {}}, "test_verdicts": {}}
     (tmp_path / ".qa-cache" / "attribution-map.json").write_text(
-        json.dumps(doc))
-    st2 = ams.map_preview_state(str(tmp_path), "calc.gd")
-    assert st2["fresh"] is False
-    assert "tests_face" in st2["reason"] or "stale" in st2["reason"]
-    # D15 判据打在消费入口 resolve_selection（显式 map 同走续新阶梯）
+        _json.dumps(doc))
+    calls = {"refresh": 0}
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    monkeypatch.setattr(mc, "refresh",
+                        lambda *a, **k: calls.__setitem__(
+                            "refresh", calls["refresh"] + 1) or {})
     sel = ts.resolve_selection(str(tmp_path),
                                str(tmp_path / "calc.gd"),
-                               strict=False, renew=True)
-    assert calls["refresh"] >= 1, "显式过期 map 须自刷（不再 prepare_required 拒绝）"
+                               strict=False)
+    assert calls["refresh"] == 0, "run 侧选面零续新（refresh 只在 prepare）"
+    assert sel.get("source") != "runtime_mapping", "stale 图不作真值"
 
 
 @pytest.mark.real_godot

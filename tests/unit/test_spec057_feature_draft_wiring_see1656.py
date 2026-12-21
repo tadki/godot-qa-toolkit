@@ -65,7 +65,7 @@ def _locked_renewal(tmp_path, proj, *, gh_comparison, gut_leg):
     """经增量主流程执行（真实接线）：GUT 臂与 gherkin 腿按真实形态
     替身注入，产物从 out_path 读回。"""
     import godot_qa_toolkit.measurement.increment as inc
-    from godot_qa_toolkit.attrmap.map_plan import ArmPlan, PlanInputs, \
+    from godot_qa_toolkit.map_plan import ArmPlan, PlanInputs, \
         RefreshPlan
 
     doc = json.loads((proj / MAP_REL).read_text(encoding="utf-8"))
@@ -211,7 +211,7 @@ def _locked_renewal_with_gut_new_red(tmp_path, gh_cmp):
     对照替身返回 executed 证据 → GUT 草稿与 feature 草稿同键合流。"""
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
-    from godot_qa_toolkit.attrmap.map_plan import ArmPlan, PlanInputs, \
+    from godot_qa_toolkit.map_plan import ArmPlan, PlanInputs, \
         RefreshPlan
     from tests.unit.map_contract_fixtures import _fresh_doc, _make_project
 

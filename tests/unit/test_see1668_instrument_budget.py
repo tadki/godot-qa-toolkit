@@ -157,7 +157,7 @@ class TestDeadlineThreading:
         assert captured["renew_budget_s"] == 60
         assert captured["renew_budget_source"] == "derived"
 
-    def test_fallback_full_face_forwards_to_run_measurement(
+    def testfallback_full_face_forwards_to_run_measurement(
             self, tmp_path, monkeypatch):
         """回退全量（R-027b 实测路径）→ run_measurement：三元组透传。"""
         from godot_qa_toolkit.measurement import increment as inc_mod
@@ -175,7 +175,7 @@ class TestDeadlineThreading:
         monkeypatch.setattr(inc_mod, "run_measurement", fake_run_measurement)
         monkeypatch.setattr(inc_mod, "_full_face_failure_cause",
                             lambda report: None)
-        inc_mod._fallback_full_face(
+        inc_mod.fallback_full_face(
             root, [str(target)], {}, tmp_path / "out.json", {}, "reason",
             False, 10, time.monotonic(),
             renew_deadline=123.5, renew_budget_s=60,

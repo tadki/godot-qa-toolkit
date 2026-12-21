@@ -269,7 +269,7 @@ def test_refresh_planned_full_with_content_routes_through_named_leg(
     rebuild_calls: list = []
 
     def fake_measurement(project_root, targets, recipe, **kw):
-        # C3-R32：内容回退全量由计划直派 `_fallback_full_face` →
+        # C3-R32：内容回退全量由计划直派 `fallback_full_face` →
         # `run_measurement`（台账回写保留）——打桩点随执行器面移动；
         # 判别意图不变：经具名回退写台账、不直接 ensure_map 重建。
         leg_calls.append(list(targets))

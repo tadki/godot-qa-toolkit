@@ -28,7 +28,8 @@ def _wire(monkeypatch, tmp_path):
         out["recipe_hash"] = "INJECTED"
         return out
 
-    monkeypatch.setattr(orch, "_inject_toolchain", fake_inject)
+    import godot_qa_toolkit.measurement.instrument as _instr
+    monkeypatch.setattr(_instr, "inject_toolchain", fake_inject)
     monkeypatch.setattr(orch, "_parse_baseline_failures", lambda b: set())
     monkeypatch.setattr(orch, "_parse_intolerant_config",
                         lambda c: ([], set(), set(), []))

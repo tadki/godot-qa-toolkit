@@ -123,7 +123,7 @@ def test_status_stale_per_factor_named(tmp_path, monkeypatch):
 
 def test_status_last_cost_from_increment(tmp_path, monkeypatch):
     import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.map_plan import FactorReport, PlanInputs
+    from godot_qa_toolkit.map_plan import FactorReport, PlanInputs
 
     root = tmp_path / "p"
     root.mkdir()

@@ -284,7 +284,7 @@ def test_increment_artifact_counts_since_full(tmp_path):
 
 
 def _increment_project(tmp_path: Path) -> tuple[Path, dict, list[str], Path]:
-    """最小增量工程 + 基线产物（不触碰 godot：_inject_toolchain 由用例打桩）。"""
+    """最小增量工程 + 基线产物（不触碰 godot：inject_toolchain 由用例打桩）。"""
     root = tmp_path / "proj"
     (root / "tests" / "unit").mkdir(parents=True)
     (root / "src_game").mkdir()
@@ -333,7 +333,8 @@ def _increment_project(tmp_path: Path) -> tuple[Path, dict, list[str], Path]:
 
 
 def _fake_arm(monkeypatch):
-    monkeypatch.setattr(inc_mod, "_inject_toolchain", lambda root, r: r)
+    import godot_qa_toolkit.measurement.instrument as _instr
+    monkeypatch.setattr(_instr, "inject_toolchain", lambda root, r: r)
     monkeypatch.setattr(
         inc_mod, "_run_increment_arm",
         lambda root, targets, recipe, rerun, timeout_s, causal:

@@ -258,7 +258,7 @@ def test_unreachable_non_inheritable_partial_merge_never_planned():
     """不可达格 1（F2 病格）：不可继承基线 × 普通增量 × L1（部分合并）
     ——计划结构上不可达：`decide` 对「不可继承 + 重跑面非空」一律臂级
     全量，永不给出 (不可继承, rerun) 组合（X17：「valid 标签的部分臂」）。"""
-    from godot_qa_toolkit.attrmap.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         Factor, FactorReport, PlanInputs, decide,
     )
 

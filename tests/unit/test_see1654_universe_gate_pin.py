@@ -12,7 +12,7 @@
 renew=False 形态同样必须零 GUT 具名失败，而不是退化成误导性的
 `auto_update_still_stale:*`。此前没有任何测试钉住 renew=False 形态。
 
-- 钉 1（红锚）：`resolve_selection(..., renew=False)`（run 侧生产调用
+- 钉 1（红锚）：`resolve_selection(...)`（run 侧生产调用
   形态本体）——宇宙外目标 → `target_not_in_map_universe` + 重建指引，
   且零续新（`_resolve_renew` 不被触达）。
 - 钉 2–4（生产入口）：coverage 投影 → `CoverageMappingError`（具名

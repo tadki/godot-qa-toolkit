@@ -193,8 +193,7 @@ def ownership_for(project_root: str, target_file: str):
     import sys
     try:
         # §SPEC-032/D1：证书归属路径只读（run 侧零续新）
-        sel = _ts().resolve_selection(project_root, target_file,
-                                      renew=False)
+        sel = _ts().resolve_selection(project_root, target_file)
         mp = sel.get("mapping") or {}
         # §SPEC-029 谓词单一实现：新鲜判定 = resolve 判 fresh（共享
         # assert_map_fresh 谓词；source=runtime_mapping 仅在新鲜路径赋值；

@@ -455,13 +455,13 @@ def _fresh_recipe_hash(project_root: str) -> str | None:
 @lru_cache(maxsize=8)
 def _current_report_recipe_hash_cached(project_root: str,
                                        _godot_sel: str) -> "str | None":
-    from ..measurement.increment import _inject_toolchain
+    from ..measurement.instrument import inject_toolchain
     from ..measurement.recipe import build_recipe
 
     recipe, error = build_recipe(Path(project_root))
     if error is not None:
         return None
-    injected = _inject_toolchain(Path(project_root), dict(recipe))
+    injected = inject_toolchain(Path(project_root), dict(recipe))
     return injected.get("recipe_hash")
 
 def _current_report_recipe_hash(project_root: str) -> "str | None":
@@ -470,7 +470,7 @@ def _current_report_recipe_hash(project_root: str) -> "str | None":
     C3-R23（R1/Leader 复核）：新鲜度 = 磁盘树面（`_fresh_recipe_hash`）
     与工具链面**同时**一致——只换 Godot/GUT/gqt 版本（或换
     `GQT_GODOT_BIN` 指向）而磁盘树不变时必须判不新鲜。本函数与
-    orchestrator 建图同源同值（`_inject_toolchain` 重算 recipe_hash）。
+    orchestrator 建图同源同值（`inject_toolchain` 重算 recipe_hash）。
     进程内缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键，同进程
     换环境不吃旧值；godot --version 子进程每 (root, bin) 一次，与
     `_probe_toolchain` 的「进程内探测一次」同一设计。"""

@@ -46,17 +46,17 @@ def _proj_with_mock(tmp_path):
 
 
 def _injected_recipe(proj):
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.instrument import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(proj)
     assert error is None, error
-    return _inject_toolchain(proj, dict(recipe))
+    return inject_toolchain(proj, dict(recipe))
 
 
 def _plan_of(proj, doc, changed):
     from godot_qa_toolkit.measurement.increment import build_increment_plan
-    from godot_qa_toolkit.attrmap.map_plan import FactorReport, decide
+    from godot_qa_toolkit.map_plan import FactorReport, decide
 
     inputs, extra = build_increment_plan(
         proj, _injected_recipe(proj), doc, list(changed), 0)

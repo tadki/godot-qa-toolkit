@@ -44,12 +44,12 @@ def _bare_project(tmp_path):
 
 
 def _injected_recipe(proj):
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.instrument import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(proj)
     assert error is None, error
-    return _inject_toolchain(proj, dict(recipe))
+    return inject_toolchain(proj, dict(recipe))
 
 
 # ─────────────────── 归一单源：recipe gut_face.dirs ───────────────────

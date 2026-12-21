@@ -495,6 +495,52 @@ def _file_level_imports_all(tree):
             if isinstance(n, (ast.ImportFrom, ast.Import))]
 
 
+def _from_relative_targets(rel: str, my_pkg: str, node, fm: dict) -> list:
+    """level≥1 的 ImportFrom 目标（M2 拆分自 _file_edges）。
+    level-2（跨到包根）：base 为空时 target 直接用 mod（前导点形态
+    解析失败是返修前 bug）。"""
+    if node.level == 1:
+        base = my_pkg
+    else:
+        base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
+            if my_pkg else None
+        if base is None:
+            return []
+    mod = node.module or ""
+    if not mod:
+        out = []
+        for a in node.names:
+            cand = f"{base}.{a.name}"
+            if cand in fm:
+                tgt = fm[cand]
+                if tgt != rel:
+                    out.append(tgt)
+        return out
+    target = f"{base}.{mod}" if base else mod
+    tgt = fm.get(target)
+    return [tgt] if tgt and tgt != rel else []
+
+
+def _from_absolute_targets(rel: str, node, fm: dict) -> list:
+    """godot_qa_toolkit 绝对前缀 ImportFrom 的目标（M2 拆分）。"""
+    mod = node.module or ""
+    target = mod.split(".", 1)[1] if "." in mod else ""
+    tgt = fm.get(target)
+    return [tgt] if tgt and tgt != rel else []
+
+
+def _import_names_targets(rel: str, node, fm: dict) -> list:
+    """`import a.b` 形态的目标（M2 拆分）。"""
+    out = []
+    for a in node.names:
+        if a.name.startswith("godot_qa_toolkit"):
+            target = a.name.split(".", 1)[1]
+            tgt = fm.get(target)
+            if tgt and tgt != rel:
+                out.append(tgt)
+    return out
+
+
 def _file_edges(files) -> dict:
     """文件级依赖边（含延迟 import 的模块目标；标准库/解析失败不计）。"""
     fm = _file_map(files)
@@ -506,41 +552,18 @@ def _file_edges(files) -> dict:
         my_pkg = ".".join(my_parts[:-1])
         for node in _file_level_imports_all(tree):
             if isinstance(node, ast.ImportFrom):
-                mod = node.module or ""
                 if node.level:
-                    if node.level == 1:
-                        base = my_pkg
-                    else:
-                        base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
-                            if my_pkg else None
-                        if base is None:
-                            continue
-                    # level-2（跨到包根）：base 为空时 target 直接用 mod
-                    # （前导点形态解析失败是返修前 bug）
-                    target = (f"{base}.{mod}" if base else mod) if mod \
-                        else base
-                    if not mod:
-                        for a in node.names:
-                            cand = f"{base}.{a.name}"
-                            if cand in fm:
-                                tgt = fm[cand]
-                                if tgt != rel:
-                                    edges.setdefault(rel, set()).add(tgt)
-                        continue
-                elif mod.startswith("godot_qa_toolkit"):
-                    target = mod.split(".", 1)[1] if "." in mod else ""
+                    tgts = _from_relative_targets(rel, my_pkg, node, fm)
+                elif (node.module or "").startswith("godot_qa_toolkit"):
+                    tgts = _from_absolute_targets(rel, node, fm)
                 else:
-                    continue
-                tgt = fm.get(target)
-                if tgt and tgt != rel:
-                    edges.setdefault(rel, set()).add(tgt)
+                    tgts = []
             elif isinstance(node, ast.Import):
-                for a in node.names:
-                    if a.name.startswith("godot_qa_toolkit"):
-                        target = a.name.split(".", 1)[1]
-                        tgt = fm.get(target)
-                        if tgt and tgt != rel:
-                            edges.setdefault(rel, set()).add(tgt)
+                tgts = _import_names_targets(rel, node, fm)
+            else:
+                tgts = []
+            for tgt in tgts:
+                edges.setdefault(rel, set()).add(tgt)
     return edges
 
 

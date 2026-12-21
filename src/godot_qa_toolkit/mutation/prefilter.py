@@ -119,7 +119,7 @@ def apply_coverage_prefilter(executed, file_path, project_root, tests_glob,
     return uncovered, pool
 
 
-def _prefilter_resolve_map(project_root, map_path, reasons) -> tuple:
+def prefilter_resolve_map(project_root, map_path, reasons) -> tuple:
     """map_path 三态解析（A06/S2.1）：未传哨兵 → 默认解析；显式 None →
     显式跳过并披露（绝不重猜默认 map）；路径 → 原样消费。返回 (resolved,
     doc_or_None)。两层共享同一次映射加载（A05 合并读取）。
@@ -174,7 +174,7 @@ def resolve_coverage_for_prefilter(
         return None, None, "no tests_glob (full-face audit)", "store_miss"
 
     reasons: list[str] = []
-    resolved, doc = _prefilter_resolve_map(project_root, map_path, reasons)
+    resolved, doc = prefilter_resolve_map(project_root, map_path, reasons)
     from ..toolchain_face import fresh_recipe_hash as _fresh_recipe_hash
     pristine = _fresh_recipe_hash(project_root)
     proj_cov, proj_inst, proj_why = _prefilter_projection_store(

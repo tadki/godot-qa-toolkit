@@ -113,10 +113,10 @@ def test_prefilter_resolved_path_loads_doc_via_contract_view(tmp_path):
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
     map_file = _write_map(proj, doc)
-    from godot_qa_toolkit.mutation.prefilter import _prefilter_resolve_map
+    from godot_qa_toolkit.mutation.prefilter import prefilter_resolve_map
 
     reasons: list = []
-    resolved, loaded = _prefilter_resolve_map(str(proj), str(map_file),
+    resolved, loaded = prefilter_resolve_map(str(proj), str(map_file),
                                               reasons)
     assert resolved == str(map_file)
     assert loaded is not None, reasons

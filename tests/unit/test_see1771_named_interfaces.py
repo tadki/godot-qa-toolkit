@@ -44,8 +44,8 @@ def test_feature_facts_single_definition_point_no_fork():
 
     assert vs.features_disk_sha256 is mf.features_disk_sha256, \
         "指纹实现分叉（拷贝再实现）—唯一实现只在 map_facts"
-    assert vs._feature_disk_key is mf.feature_disk_key, \
-        "盘键口径分叉 —唯一实现在 map_facts.feature_disk_key"
+    # 盘键口径防分叉由 governance SINGLE_POINT_DEFS
+    # （feature_disk_key → map_facts.py，全局恰一 def）机器守卫承担。
 
     # 行为断言：两名字同树结果逐项一致（身份钉的行为面）。
     import tempfile

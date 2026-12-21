@@ -581,7 +581,7 @@ class TestS3UnifiedPrefilter:
             return (None, None, "projection_store: stale entry — reproject",
                     "projection_store")
 
-        monkeypatch.setattr(coverlink, "resolve_coverage_for_prefilter",
+        monkeypatch.setattr(prefilter, "resolve_coverage_for_prefilter",
                             fixed_resolve)
         proj = self._seeded(tmp_path)
         target = Path(proj) / TARGET

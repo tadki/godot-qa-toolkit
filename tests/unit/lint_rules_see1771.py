@@ -1,0 +1,440 @@
+"""SEE-1771 §SPEC-003 规范沉淀：跨域边界 D1–D5 五条静态 lint 规则。
+
+沿用 ``lint_rules_see1772``（L1–L10）与 ``lint_rules_see1773``（E1–E4）
+形态：规则实现在 ``lint_rules_*`` 模块、用例在
+``test_atomization_lint_see1771``，随 pytest 全量执行（ci-pytest 快车道）。
+D = 跨域依赖边界（domain boundary）；业务域集合与 module-map.md 第 2.1
+节矩阵一致（mutation/measurement/gherkin/coverage/risk/registry/
+complexity/arch）。
+
+D1 ``gutexec_boundary_offenders``——依赖红线②（module-map.md §3 红线表
+第 2 行）：``gutexec/`` 只许 import 标准库与 ``digest``。此前「未守卫」；
+实测唯一包内依赖是 ``_prewarm.py`` 的 ``sha256_file``（白名单语义即此）。
+模块级与函数内延迟 import 同查。
+
+D2 ``neutral_leaf_offenders``——依赖红线③：八个中立叶模块零包内依赖
+（module-map.md §3.1 清单）。模块级与函数内同查；叶上新增任何包内
+import 即红，摘叶须同一提交改 module-map.md §3.1 与本清单。
+
+D3 ``cross_domain_import_offenders`` / ``cross_domain_stale_entries``
+——跨域 import 白名单：以本收口后的边集为基线（见
+``_CROSS_DOMAIN_BASELINE``，按 (源文件, 目标模块) 钉语句数）。业务域
+之间新增未登记的 import（模块级或延迟）或已登记边语句数变多即红
+（须先登记基线再落代码，豁免与基线增删与代码同一提交）；已登记边从
+真实树消失为陈旧条目，由 stale 门判红（只摘不增）。
+
+D4 ``module_level_cycle_offenders``——模块级导入图无环 + 延迟 import
+破环点登记：``src/`` 全树模块级（含类体，不含函数体）import 图存在环
+即红。新增循环依赖只有两条路——模块级 import（本门直接判红）或函数内
+延迟 import（D3 白名单未登记判红）；现有跨域延迟点全部在 D3 基线内
+登记（本收口时逐点登记，见交付说明的逐边清单）。
+
+D5 ``map_trigger_offenders``——建图正门单点（SEE-1771 §SPEC-001）：
+mutation 包内 ``run_measurement``（含 as 别名）只许 ``map_generate.py``
+从 measurement.orchestrator 绑定导入；其余文件即红。全量建图与旧
+schema 重建都经 ``map_contract.measure_map_doc`` 具名正门（契约见
+module-map.md §4 与 docs/contract.md）。
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+DOMAINS = ("mutation", "measurement", "gherkin", "coverage", "risk",
+           "registry", "complexity", "arch")
+
+_GUTEXEC_DIR = "src/godot_qa_toolkit/gutexec/"
+
+# 红线③中立叶清单（module-map.md §3.1，与矩阵同源维护）。
+NEUTRAL_LEAVES = (
+    "src/godot_qa_toolkit/digest.py",
+    "src/godot_qa_toolkit/gd_ast_utils.py",
+    "src/godot_qa_toolkit/scanwalk.py",
+    "src/godot_qa_toolkit/source_io.py",
+    "src/godot_qa_toolkit/fileops.py",
+    "src/godot_qa_toolkit/grammar_override.py",
+    "src/godot_qa_toolkit/gdtoolkit_compat.py",
+    "src/godot_qa_toolkit/run_switches.py",
+)
+
+# 建图触发单点（D5）。
+_MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/mutation/map_generate.py"
+
+# D3 白名单基线：SEE-1771 收口交付头（§SPEC-001/002 落地后）真实树
+# 全量枚举。键 ``源文件|目标模块``（目标为包时即包名），值 = import
+# 语句数（from-import 一句多条名字仍计 1）。
+_CROSS_DOMAIN_BASELINE: dict = {
+    "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
+    "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
+    "src/godot_qa_toolkit/coverage/evidence.py|registry.functions": 1,
+    "src/godot_qa_toolkit/coverage/evidence.py|registry.manifest": 1,
+    "src/godot_qa_toolkit/coverage/mapping.py|mutation": 1,
+    "src/godot_qa_toolkit/coverage/mapping.py|mutation.coverlink": 2,
+    "src/godot_qa_toolkit/coverage/mapping.py|mutation.map_contract": 2,
+    "src/godot_qa_toolkit/coverage/runner.py|mutation": 1,
+    "src/godot_qa_toolkit/coverage/runner.py|mutation.map_contract": 1,
+    "src/godot_qa_toolkit/coverage/runner.py|registry.lines": 1,
+    "src/godot_qa_toolkit/measurement/arms.py|coverage.evidence": 1,
+    "src/godot_qa_toolkit/measurement/arms.py|coverage.runner": 1,
+    "src/godot_qa_toolkit/measurement/arms.py|coverage.union": 1,
+    "src/godot_qa_toolkit/measurement/arms.py|gherkin.addon": 1,
+    "src/godot_qa_toolkit/measurement/arms.py|gherkin.run": 1,
+    "src/godot_qa_toolkit/measurement/arms.py|gherkin.suite": 1,
+    "src/godot_qa_toolkit/measurement/attribution.py|mutation.coverlink": 1,
+    "src/godot_qa_toolkit/measurement/backup.py|coverage.runner": 1,
+    "src/godot_qa_toolkit/measurement/crapbuild.py|risk.contract": 1,
+    "src/godot_qa_toolkit/measurement/crapbuild.py|risk.formula": 1,
+    "src/godot_qa_toolkit/measurement/diagnose.py|coverage.evidence": 1,
+    "src/godot_qa_toolkit/measurement/diagnose.py|coverage.runner": 1,
+    "src/godot_qa_toolkit/measurement/diagnose.py|gherkin.addon": 1,
+    "src/godot_qa_toolkit/measurement/diagnose.py|gherkin.run": 1,
+    "src/godot_qa_toolkit/measurement/diagnose.py|gherkin.suite": 1,
+    "src/godot_qa_toolkit/measurement/increment.py|coverage.evidence": 1,
+    "src/godot_qa_toolkit/measurement/increment.py|coverage.runner": 1,
+    "src/godot_qa_toolkit/measurement/increment.py|gherkin.addon": 5,
+    "src/godot_qa_toolkit/measurement/increment.py|gherkin.run": 1,
+    "src/godot_qa_toolkit/measurement/increment.py|gherkin.suite": 1,
+    "src/godot_qa_toolkit/measurement/increment.py|mutation.gdself": 4,
+    "src/godot_qa_toolkit/measurement/increment.py|mutation.map_plan": 5,
+    "src/godot_qa_toolkit/measurement/increment.py|mutation.truth_select": 1,
+    "src/godot_qa_toolkit/measurement/increment.py|mutation.verdict_source": 2,
+    "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.addon": 1,
+    "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.run": 1,
+    "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.suite": 1,
+    "src/godot_qa_toolkit/measurement/increment_runner.py|registry.functions": 1,
+    "src/godot_qa_toolkit/measurement/instrument.py|coverage.runner": 1,
+    "src/godot_qa_toolkit/measurement/instrument.py|gherkin": 1,
+    "src/godot_qa_toolkit/measurement/instrument.py|mutation.identity": 1,
+    "src/godot_qa_toolkit/measurement/instrument.py|registry.functions": 1,
+    "src/godot_qa_toolkit/measurement/instrument.py|registry.manifest": 1,
+    "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.evidence": 1,
+    "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.runner": 1,
+    "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.union": 1,
+    "src/godot_qa_toolkit/measurement/orchestrator.py|gherkin.run": 1,
+    "src/godot_qa_toolkit/measurement/orchestrator.py|gherkin.suite": 2,
+    "src/godot_qa_toolkit/measurement/orchestrator.py|mutation.map_contract": 1,
+    "src/godot_qa_toolkit/measurement/orchestrator.py|mutation.stagetiming": 1,
+    "src/godot_qa_toolkit/measurement/recipe.py|gherkin": 1,
+    "src/godot_qa_toolkit/measurement/recipe.py|gherkin.addon": 1,
+    "src/godot_qa_toolkit/measurement/run_exit.py|mutation.truth_select": 2,
+    "src/godot_qa_toolkit/mutation/coverlink.py|measurement.attribution": 1,
+    "src/godot_qa_toolkit/mutation/map_contract.py|measurement.increment": 2,
+    "src/godot_qa_toolkit/mutation/map_contract.py|measurement.recipe": 1,
+    "src/godot_qa_toolkit/mutation/map_generate.py|measurement.orchestrator": 1,
+    "src/godot_qa_toolkit/mutation/planner.py|measurement.classify": 1,
+    "src/godot_qa_toolkit/mutation/planner.py|registry.functions": 1,
+    "src/godot_qa_toolkit/mutation/planning.py|registry.functions": 1,
+    "src/godot_qa_toolkit/mutation/runner.py|measurement.orchestrator": 1,
+    "src/godot_qa_toolkit/mutation/runner.py|measurement.recipe": 1,
+    "src/godot_qa_toolkit/mutation/sitefold.py|registry.lines": 1,
+    "src/godot_qa_toolkit/mutation/truth_select.py|measurement.attribution": 1,
+    "src/godot_qa_toolkit/mutation/truth_select.py|measurement.classify": 1,
+    "src/godot_qa_toolkit/mutation/truth_select.py|measurement.increment": 2,
+    "src/godot_qa_toolkit/mutation/truth_select.py|measurement.orchestrator": 1,
+    "src/godot_qa_toolkit/mutation/truth_select.py|measurement.recipe": 5,
+    "src/godot_qa_toolkit/mutation/verdict_source.py|measurement.attribution": 1,
+    "src/godot_qa_toolkit/mutation/verdict_source.py|measurement.classify": 3,
+    "src/godot_qa_toolkit/mutation/verdict_source.py|measurement.increment": 2,
+    "src/godot_qa_toolkit/mutation/verdict_source.py|measurement.recipe": 1,
+    "src/godot_qa_toolkit/registry/functions.py|complexity.gd_ast_oracle": 1,
+    "src/godot_qa_toolkit/risk/identity.py|complexity.convert_errors": 1,
+    "src/godot_qa_toolkit/risk/identity.py|complexity.sanitizer": 1,
+    "src/godot_qa_toolkit/risk/identity.py|registry.functions": 1,
+    "src/godot_qa_toolkit/risk/identity.py|registry.manifest": 1,
+    "src/godot_qa_toolkit/risk/map_measure.py|coverage.mapping": 1,
+    "src/godot_qa_toolkit/risk/map_measure.py|coverage.union": 1,
+    "src/godot_qa_toolkit/risk/map_measure.py|mutation.coverlink": 1,
+    "src/godot_qa_toolkit/risk/shadow.py|coverage.runner": 2,
+    "src/godot_qa_toolkit/risk/shadow.py|registry.functions": 1,}
+
+
+def iter_src_py():
+    """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
+    src = Path(__file__).resolve().parents[2] / "src"
+    for p in sorted(src.rglob("*.py")):
+        yield "src/" + p.relative_to(src).as_posix(), p
+
+
+def src_files():
+    """[(rel, tree)]：src/ 全树已解析 AST。"""
+    return [(rel, _read_tree(p)) for rel, p in iter_src_py()]
+
+
+def _read_tree(p):
+    return ast.parse(p.read_text(encoding="utf-8"))
+
+
+def _import_stmts(tree):
+    """全部 import 语句（模块级与函数内延迟）。"""
+    return (n for n in ast.walk(tree)
+            if isinstance(n, (ast.ImportFrom, ast.Import)))
+
+
+def _pkg_of(rel: str) -> str:
+    """src 相对包名：``src/godot_qa_toolkit/mutation/x.py`` → ``mutation``。"""
+    parts = rel.split("/")
+    return parts[2] if len(parts) > 3 else ""
+
+
+def _target_fqn(rel: str, node) -> "str | None":
+    """import 语句的目标模块 fqn（不含 ``godot_qa_toolkit.`` 前缀）；
+    跨出所在业务域包时返回，否则 None。"""
+    pkg = _pkg_of(rel)
+    if isinstance(node, ast.ImportFrom):
+        if node.level == 2:
+            if node.module:
+                seg = node.module.split(".")[0]
+                return node.module if seg in DOMAINS and seg != pkg else None
+            return None
+        if node.level in (0, 1):
+            mod = node.module or ""
+            if mod.startswith("godot_qa_toolkit."):
+                mod = mod.split(".", 1)[1]
+            elif node.level == 1:
+                return None  # 同包
+            seg = mod.split(".")[0] if mod else ""
+            return mod if seg in DOMAINS and seg != pkg else None
+        return None
+    if isinstance(node, ast.Import):
+        out = None
+        for a in node.names:
+            mod = a.name
+            if mod.startswith("godot_qa_toolkit."):
+                mod = mod.split(".", 1)[1]
+                seg = mod.split(".")[0]
+                if seg in DOMAINS and seg != pkg:
+                    out = mod
+        return out
+    return None
+
+
+def gutexec_boundary_offenders(files):
+    """D1：gutexec/ 内 import 只许标准库、包内子模块互引与 ``digest``。"""
+    hits = []
+    for rel, tree in files:
+        if not rel.startswith(_GUTEXEC_DIR):
+            continue
+        for node in _import_stmts(tree):
+            if isinstance(node, ast.ImportFrom):
+                if node.level == 1:
+                    continue  # gutexec 包内子模块互引不越线
+                if node.level >= 2:
+                    seg = (node.module or "").split(".")[0]
+                    names = {a.name for a in node.names}
+                    if seg == "digest" or (not node.module
+                                           and names <= {"digest"}):
+                        continue
+                    hits.append(f"{rel}:{node.lineno} 相对 import -> "
+                                f"{node.module or ','.join(sorted(names))}")
+                elif node.module == "godot_qa_toolkit":
+                    names = {a.name for a in node.names}
+                    if not names <= {"digest"}:
+                        hits.append(f"{rel}:{node.lineno} 绝对 import -> "
+                                    f"{node.module}"
+                                    f"{{{','.join(sorted(names))}}}")
+                elif (node.module or "").startswith("godot_qa_toolkit."):
+                    mod = node.module.split(".", 1)[1]
+                    if mod.split(".")[0] != "digest":
+                        hits.append(f"{rel}:{node.lineno} 绝对 import "
+                                    f"-> {node.module}")
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name.startswith("godot_qa_toolkit"):
+                        hits.append(f"{rel}:{node.lineno} 绝对 import "
+                                    f"-> {a.name}")
+    return hits
+
+
+def neutral_leaf_offenders(files):
+    """D2：中立叶模块零包内依赖（模块级与函数内同查）。"""
+    leaves = set(NEUTRAL_LEAVES)
+    hits = []
+    for rel, tree in files:
+        if rel not in leaves:
+            continue
+        for node in _import_stmts(tree):
+            bad = False
+            if isinstance(node, ast.ImportFrom) and (
+                    node.level >= 1 or (node.module or "").startswith(
+                        "godot_qa_toolkit")):
+                bad = True
+            elif isinstance(node, ast.Import):
+                bad = any(a.name.startswith("godot_qa_toolkit")
+                          for a in node.names)
+            if bad:
+                hits.append(f"{rel}:{node.lineno} 中立叶出现包内 import")
+    return hits
+
+
+def cross_domain_counts(files) -> dict:
+    """{(源文件, 目标模块 fqn): import 语句数}（跨业务域，全层级）。"""
+    counts: dict = {}
+    for rel, tree in files:
+        if not rel.startswith("src/godot_qa_toolkit/"):
+            continue
+        if _pkg_of(rel) == "":
+            continue  # 顶层模块与入口层不在域集合内（入口层归 L9/L10）
+        for node in _import_stmts(tree):
+            fqn = _target_fqn(rel, node)
+            if fqn is not None:
+                key = (rel, fqn)
+                counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def cross_domain_offenders(files):
+    """D3 新增/变多：未登记边或语句数超过登记值。"""
+    counts = cross_domain_counts(files)
+    hits = []
+    for (rel, fqn), n in sorted(counts.items()):
+        base = _CROSS_DOMAIN_BASELINE.get(f"{rel}|{fqn}")
+        if base is None:
+            hits.append(f"{rel} -> {fqn}: 新增跨域 import x{n}（D3）—— "
+                        "未登记白名单基线")
+        elif n > base:
+            hits.append(f"{rel} -> {fqn}: 跨域 import {base}->{n}（D3）—— "
+                        "超过登记语句数")
+    return hits
+
+
+def cross_domain_stale_entries(files):
+    """D3 陈旧条目：基线内边已从真实树消失或语句数变少。"""
+    counts = cross_domain_counts(files)
+    stale = []
+    for key, base in sorted(_CROSS_DOMAIN_BASELINE.items()):
+        rel, fqn = key.split("|", 1)
+        n = counts.get((rel, fqn), 0)
+        if n < base:
+            stale.append(f"{rel} -> {fqn}: 登记 {base} 实测 {n}（D3 陈旧"
+                         "）—— 摘除基线条目并同步 module-map.md")
+    return stale
+
+
+def _module_level_imports(tree):
+    """模块级 import 语句（Module 顶层与类体；不含函数体）。"""
+    stmts = []
+
+    def walk_body(body):
+        for st in body:
+            if isinstance(st, (ast.ImportFrom, ast.Import)):
+                stmts.append(st)
+            elif isinstance(st, ast.ClassDef):
+                walk_body(st.body)
+
+    walk_body(tree.body)
+    return stmts
+
+
+def _file_map(files) -> dict:
+    """模块 fqn → rel（``__init__.py`` 记包名）。"""
+    fm = {}
+    for rel, _t in files:
+        if not rel.startswith("src/godot_qa_toolkit/"):
+            continue
+        parts = rel.split("/")[2:]
+        if parts[-1] == "__init__.py":
+            fm[".".join(parts[:-1])] = rel
+        else:
+            fm[".".join(parts)[:-3]] = rel
+    return fm
+
+
+def _resolve_target(rel: str, node, fm: dict) -> "str | None":
+    """模块级 import 的目标文件 rel；解析不了（标准库/符号名）→ None。"""
+    pkg = _pkg_of(rel)
+    my_parts = rel.split("/")[2:]
+    my_pkg = ".".join(my_parts[:-1]) if my_parts[-1] != "__init__.py" \
+        else ".".join(my_parts[:-1])
+    if isinstance(node, ast.ImportFrom):
+        mod = node.module or ""
+        if node.level:
+            if node.level == 1:
+                base = my_pkg
+            else:
+                base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
+                    if my_pkg else None
+                if base is None:
+                    return None
+            if mod:
+                target = f"{base}.{mod}"
+            else:
+                # ``from . import a, b``：逐名解析为子模块；没有命中
+                # 子模块的名字不算文件级 import 边。
+                for a in node.names:
+                    if f"{base}.{a.name}" in fm:
+                        return fm[f"{base}.{a.name}"]
+                return fm.get(base)
+        elif mod.startswith("godot_qa_toolkit"):
+            target = mod.split(".", 1)[1] if "." in mod else ""
+        else:
+            return None
+    elif isinstance(node, ast.Import):
+        out = None
+        for a in node.names:
+            if a.name.startswith("godot_qa_toolkit"):
+                target = a.name.split(".", 1)[1]
+                if target in fm:
+                    out = fm[target]
+        return out
+    else:
+        return None
+    return fm.get(target)
+
+
+def module_level_cycle_offenders(files):
+    """D4：模块级导入图环检测（返回环路径描述列表）。"""
+    fm = _file_map(files)
+    trees = {rel: t for rel, t in files}
+    edges: dict = {}
+    for rel, tree in files:
+        if rel not in fm.values():
+            continue
+        for node in _module_level_imports(tree):
+            tgt = _resolve_target(rel, node, fm)
+            if tgt and tgt != rel:
+                edges.setdefault(rel, set()).add(tgt)
+    color = {}
+    cycles = []
+
+    def dfs(u, stack):
+        color[u] = 1
+        stack.append(u)
+        for v in sorted(edges.get(u, ())):
+            if color.get(v, 0) == 1:
+                i = stack.index(v)
+                cycles.append(" -> ".join(stack[i:] + [v]))
+            elif color.get(v, 0) == 0:
+                dfs(v, stack)
+        stack.pop()
+        color[u] = 2
+
+    for rel in sorted(edges):
+        if color.get(rel, 0) == 0:
+            dfs(rel, [])
+    return cycles
+
+
+def map_trigger_offenders(files):
+    """D5：mutation 包内 ``run_measurement`` 只许 map_generate.py 绑定。"""
+    hits = []
+    for rel, tree in files:
+        if not rel.startswith("src/godot_qa_toolkit/mutation/"):
+            continue
+        if rel == _MAP_TRIGGER_HOLDER:
+            continue
+        for node in _import_stmts(tree):
+            if not isinstance(node, ast.ImportFrom) or not node.module:
+                continue
+            mod = node.module
+            if mod.startswith("godot_qa_toolkit."):
+                mod = mod.split(".", 1)[1]
+            if mod != "measurement.orchestrator":
+                continue
+            for a in node.names:
+                if a.name == "run_measurement" or a.name == "*":
+                    hits.append(f"{rel}:{node.lineno} 直绑 "
+                                f"measurement.orchestrator.{a.name}"
+                                f"（D5）—— 建图触发只经 "
+                                f"map_contract.measure_map_doc 具名正门")
+    return hits

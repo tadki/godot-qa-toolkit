@@ -1,0 +1,272 @@
+"""SEE-1771 §SPEC-003 lint 用例：D1–D5 五条跨域边界门的真实树正门与
+规则负对照。
+
+D1 gutexec 只 import 标准库/包内/digest（依赖红线②，原「未守卫」）；
+D2 中立叶零包内依赖（红线③，原「未守卫」）；D3 跨域 import 白名单
+（收口后边集为基线，新增未登记即红、变多即红、消失成陈旧条目即红）；
+D4 模块级导入图无环（新增循环依赖的两条路——模块级环由本门判红，
+延迟 import 由 D3 未登记判红）；D5 mutation 包内 run_measurement 只许
+map_generate.py 绑定（建图正门单点，§SPEC-001）。
+
+负对照全部用合成 AST（不落盘、不碰真实树）。
+"""
+
+from __future__ import annotations
+
+import ast
+
+from tests.unit.lint_rules_see1771 import (
+    _CROSS_DOMAIN_BASELINE,
+    cross_domain_offenders,
+    cross_domain_stale_entries,
+    gutexec_boundary_offenders,
+    map_trigger_offenders,
+    module_level_cycle_offenders,
+    neutral_leaf_offenders,
+    src_files,
+)
+
+
+def _parse(rel: str, code: str):
+    return rel, ast.parse(code)
+
+
+# ───────────────────────── 正门（真实交付树） ─────────────────────────
+
+def test_d1_real_tree_gutexec_boundary():
+    files = src_files()
+    assert any(rel == "src/godot_qa_toolkit/gutexec/_prewarm.py"
+               for rel, _t in files)
+    problems = gutexec_boundary_offenders(files)
+    assert not problems, "D1 违规：\n" + "\n".join(problems)
+
+
+def test_d2_real_tree_neutral_leaves():
+    files = src_files()
+    for leaf in ("src/godot_qa_toolkit/digest.py",
+                 "src/godot_qa_toolkit/run_switches.py"):
+        assert any(rel == leaf for rel, _t in files), leaf
+    problems = neutral_leaf_offenders(files)
+    assert not problems, "D2 违规：\n" + "\n".join(problems)
+
+
+def test_d3_real_tree_whitelist_matches_exactly():
+    files = src_files()
+    new = cross_domain_offenders(files)
+    stale = cross_domain_stale_entries(files)
+    assert not new, "D3 新增跨域边：\n" + "\n".join(new)
+    assert not stale, "D3 陈旧条目：\n" + "\n".join(stale)
+
+
+def test_d4_real_tree_module_level_acyclic():
+    files = src_files()
+    assert any(rel == "src/godot_qa_toolkit/gutexec/__init__.py"
+               for rel, _t in files)
+    cycles = module_level_cycle_offenders(files)
+    assert not cycles, "D4 模块级导入环：\n" + "\n".join(cycles)
+
+
+def test_d5_real_tree_map_trigger_single_point():
+    files = src_files()
+    assert any(rel == ("src/godot_qa_toolkit/mutation/map_generate.py")
+               for rel, _t in files)
+    problems = map_trigger_offenders(files)
+    assert not problems, "D5 违规：\n" + "\n".join(problems)
+
+
+# ─────────────────────── D1 负对照 ───────────────────────
+
+def test_d1_negative_business_import_in_gutexec_lazy_is_red():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/gutexec/engine.py",
+        "def f():\n    from ..mutation.orchestrator import run_measurement\n"
+        "    return run_measurement\n")
+    hits = gutexec_boundary_offenders([(rel, tree)])
+    assert len(hits) == 1 and rel in hits[0] and "mutation" in hits[0]
+
+
+def test_d1_negative_absolute_business_import_is_red():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/gutexec/types.py",
+        "from godot_qa_toolkit.measurement import recipe\n")
+    hits = gutexec_boundary_offenders([(rel, tree)])
+    assert len(hits) == 1 and "godot_qa_toolkit.measurement" in hits[0]
+
+
+def test_d1_positive_digest_and_pkg_internal_are_clean():
+    ok = _parse(
+        "src/godot_qa_toolkit/gutexec/_prewarm.py",
+        "from ..digest import sha256_file\nfrom . import engine\n")
+    ok2 = _parse(
+        "src/godot_qa_toolkit/gutexec/resident.py",
+        "def f():\n    from . import diagnostics as _diag\n"
+        "    from .. import digest\n")
+    assert gutexec_boundary_offenders([ok, ok2]) == []
+
+
+# ─────────────────────── D2 负对照 ───────────────────────
+
+def test_d2_negative_leaf_lazy_inpackage_import_is_red():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/run_switches.py",
+        "def f():\n    from . import timing\n")
+    hits = neutral_leaf_offenders([(rel, tree)])
+    assert len(hits) == 1 and rel in hits[0]
+
+
+def test_d2_negative_leaf_absolute_import_is_red():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/digest.py",
+        "from godot_qa_toolkit.mutation import coverlink\n")
+    assert len(neutral_leaf_offenders([(rel, tree)])) == 1
+
+
+def test_d2_positive_nonleaf_file_is_clean():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/mutation/coverlink.py",
+        "from ..timing import now\n")
+    assert neutral_leaf_offenders([(rel, tree)]) == []
+
+
+# ─────────────────────── D3 负对照 ───────────────────────
+
+def test_d3_negative_new_unregistered_edge_is_red():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/gherkin/run.py",
+        "def f():\n    from ..mutation.coverlink import current_tests_face\n")
+    hits = cross_domain_offenders([(rel, tree)])
+    assert len(hits) == 1
+    assert "gherkin/run.py -> mutation.coverlink" in hits[0]
+    assert "未登记" in hits[0]
+
+
+def test_d3_negative_statement_count_growth_is_red():
+    rel = "src/godot_qa_toolkit/mutation/coverlink.py"
+    fqn = "measurement.attribution"
+    base = _CROSS_DOMAIN_BASELINE[f"{rel}|{fqn}"]
+    code = ("def f():\n"
+            + "    from ..measurement.attribution import ATTRIBUTION_SCHEMA\n"
+            * (base + 1))
+    hits = cross_domain_offenders([(rel, ast.parse(code))])
+    assert len(hits) == 1 and f"{base}->{base + 1}" in hits[0]
+
+
+def test_d3_negative_module_level_edge_counts_same_as_lazy():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/gherkin/suite.py",
+        "from ..risk.formula import crap_line_score\n")
+    hits = cross_domain_offenders([(rel, tree)])
+    assert len(hits) == 1 and "risk.formula" in hits[0]
+
+
+def test_d3_hygiene_missing_edge_is_stale():
+    rel = "src/godot_qa_toolkit/mutation/coverlink.py"
+    fqn = "measurement.attribution"
+    hits = cross_domain_stale_entries([(rel, ast.parse("x = 1\n"))])
+    assert any(f"{rel} -> {fqn}" in h for h in hits)
+
+
+def test_d3_hygiene_count_shrink_is_stale():
+    rel = "src/godot_qa_toolkit/mutation/coverlink.py"
+    fqn = "measurement.attribution"
+    base = _CROSS_DOMAIN_BASELINE[f"{rel}|{fqn}"]
+    stmt = "    from ..measurement.attribution import ATTRIBUTION_SCHEMA\n"
+    code = ("def f():\n" + stmt * (base - 1)) if base > 1 else "x = 1\n"
+    hits = cross_domain_stale_entries([(rel, ast.parse(code))])
+    assert any(f"{rel} -> {fqn}" in h for h in hits)
+
+
+def test_d3_baseline_is_nonempty_and_scope_is_domains():
+    assert len(_CROSS_DOMAIN_BASELINE) >= 80
+    for key in _CROSS_DOMAIN_BASELINE:
+        rel, fqn = key.split("|", 1)
+        assert rel.startswith("src/godot_qa_toolkit/")
+        assert fqn.split(".")[0] in ("mutation", "measurement", "gherkin",
+                                     "coverage", "risk", "registry",
+                                     "complexity", "arch")
+
+
+# ─────────────────────── D4 负对照 ───────────────────────
+
+def test_d4_negative_mutual_module_level_import_is_red():
+    a = _parse(
+        "src/godot_qa_toolkit/gutexec/aa_engine.py",
+        "from . import bb_types\n")
+    b = _parse(
+        "src/godot_qa_toolkit/gutexec/bb_types.py",
+        "from . import aa_engine\n")
+    cycles = module_level_cycle_offenders([a, b])
+    assert len(cycles) == 1
+    assert "aa_engine" in cycles[0] and "bb_types" in cycles[0]
+
+
+def test_d4_positive_lazy_only_back_reference_is_clean():
+    a = _parse(
+        "src/godot_qa_toolkit/gutexec/cc_engine.py",
+        "from . import dd_types\n")
+    b = _parse(
+        "src/godot_qa_toolkit/gutexec/dd_types.py",
+        "def f():\n    from . import cc_engine\n")
+    assert module_level_cycle_offenders([a, b]) == []
+
+
+def test_d4_positive_module_import_of_sibling_submodule_resolves_file():
+    """``from . import engine`` 解析为 engine.py 文件边，不再把包 __init__
+    误当环点（真实树 gutexec __init__→cold→engine 链不得报环）。"""
+    init = _parse(
+        "src/godot_qa_toolkit/gutexec/__init__.py",
+        "from . import cold\n")
+    cold = _parse(
+        "src/godot_qa_toolkit/gutexec/cold.py",
+        "from . import engine\n")
+    engine = _parse(
+        "src/godot_qa_toolkit/gutexec/engine.py", "x = 1\n")
+    assert module_level_cycle_offenders([init, cold, engine]) == []
+
+
+# ─────────────────────── D5 负对照 ───────────────────────
+
+def test_d5_negative_direct_run_measurement_import_is_red():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/mutation/truth_select.py",
+        "def f():\n    from ..measurement.orchestrator import"
+        " run_measurement\n")
+    hits = map_trigger_offenders([(rel, tree)])
+    assert len(hits) == 1
+    assert rel in hits[0] and "measure_map_doc" in hits[0]
+
+
+def test_d5_negative_aliased_and_absolute_forms_are_red():
+    r1, t1 = _parse(
+        "src/godot_qa_toolkit/mutation/runner.py",
+        "def f():\n    from godot_qa_toolkit.measurement.orchestrator"
+        " import run_measurement as rm\n")
+    r2, t2 = _parse(
+        "src/godot_qa_toolkit/mutation/verdict_source.py",
+        "def f():\n    from ..measurement.orchestrator import"
+        " (run_measurement,)\n")
+    hits = map_trigger_offenders([(r1, t1), (r2, t2)])
+    assert len(hits) == 2
+
+
+def test_d5_positive_other_orchestrator_names_are_clean():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/mutation/runner.py",
+        "def f():\n    from ..measurement.orchestrator import"
+        " (_acquire_lazy_baseline, fail_on_red_baseline)\n")
+    assert map_trigger_offenders([(rel, tree)]) == []
+
+
+def test_d5_positive_holder_module_itself_is_clean():
+    rel = "src/godot_qa_toolkit/mutation/map_generate.py"
+    tree = ast.parse(
+        "def f():\n    from ..measurement.orchestrator import"
+        " run_measurement\n")
+    assert map_trigger_offenders([(rel, tree)]) == []
+
+
+def test_d5_non_mutation_scope_not_flagged():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/measurement/increment.py",
+        "from ..mutation.truth_select import MutationSelectionError\n")
+    assert map_trigger_offenders([(rel, tree)]) == []

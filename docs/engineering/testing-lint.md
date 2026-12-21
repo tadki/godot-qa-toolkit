@@ -1,9 +1,10 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
-本文讲三件事：静态 lint 门查什么（S1–S8 与 E1–E4）、未定义名静态门怎么跑、
+本文讲三件事：静态 lint 门查什么（S1–S8、E1–E4 与 D1–D5）、未定义名静态门怎么跑、
 以及新增真机用例怎么写。S 家族（真机测试纪律）与 L 家族（SEE-1772 源码
 边界契约 L1–L10，判定语义与扫描域见 `tests/unit/lint_rules_see1772.py`
-模块说明）共用同一套 `lint_rules_*` / `test_atomization_lint_*` 组织形态；
+模块说明；D 家族见同目录 `lint_rules_see1771.py`）共用同一套
+`lint_rules_*` / `test_atomization_lint_*` 组织形态；
 车道归属、CI
 触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
@@ -66,6 +67,20 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 | E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3 节 |
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
 | E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
+
+## 跨域依赖边界 lint 门（D1–D5，SEE-1771）
+
+位置是 `tests/unit/test_atomization_lint_see1771.py`；规则实现在
+`tests/unit/lint_rules_see1771.py`。判定与背景（跨域调用允许形态、
+建图正门契约）见 [module-map.md](../architecture/module-map.md) §3.4。
+
+| 规则 | 查什么 |
+|---|---|
+| D1 | 依赖红线②守卫：`gutexec/` 内 import 只许标准库、包内子模块互引（`from .` level=1）与 `digest`（`from ..digest`、`from .. import digest`、绝对 `godot_qa_toolkit.digest` 三种写法都认）；模块级与函数内延迟同查，越线即红 |
+| D2 | 依赖红线③守卫：module-map §3.1 清单八个中立叶模块零包内 import，模块级与函数内同查；叶清单增删与 §3.1、矩阵同一提交 |
+| D3 | 跨域 import 白名单：八个业务域之间的 import（模块级或延迟）按 (源文件, 目标模块) 钉语句数，基线 `_CROSS_DOMAIN_BASELINE` 为 SEE-1771 收口交付头的真实边集。新增未登记、语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增）。目标模块粒度：`from ..measurement.recipe import build_recipe` 记 `measurement.recipe` 一句；新增 import 同模块再一句即语句数 +1 判红，须先登记 |
+| D4 | `src/` 模块级导入图无环：Module 顶层与类体 import 成边（函数体内不算），`from . import 子模块` 按名字解析到子模块文件。新增循环依赖只有两条路——模块级环本门判红，延迟 import 由 D3 未登记判红 |
+| D5 | 建图正门单点：mutation 包内从 `measurement.orchestrator` 绑定导入 `run_measurement`（含 as 别名）只许 `mutation/map_generate.py`；绑定其它 orchestrator 名字（如 `_acquire_lazy_baseline`、`fail_on_red_baseline`）不判，由 D3 白名单管 |
 
 ## 未定义名静态门（F821）
 

@@ -62,6 +62,8 @@ gqt
 
 本节登记有意保留、但不属于契约面的条目。登记在这里的模块与名字不是对消费方的承诺：消费方（agent、CI、脚本）不得依赖它们。条目随代码同一提交更新，登记格式见 [machine-contract.md](doc-specs/machine-contract.md)。
 
+跨域依赖边界的维护约定（跨域 import 白名单 D3、建图单入口正门、measurement→mutation 反向调用的允许形态与判定原则）见 [module-map.md](architecture/module-map.md) §3.4；对应 lint 门判定见 [testing-lint.md](engineering/testing-lint.md)「跨域依赖边界 lint 门」一节。
+
 ### 3.1 未接线模块与设计稿（deferred）
 
 以下条目生产零调用方，状态显式为 **deferred**——未接线进任何判据报告链，消费方不得预期其输出出现在任一子命令 `summary` 中：

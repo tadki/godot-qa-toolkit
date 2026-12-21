@@ -66,7 +66,7 @@ def _mapping_select(root: Path, path: Path, timeout_s: int | None) -> dict:
     """选面决策（fail-loud，不回退 GUT；畸形 arms_state 转具名域错误）。"""
     try:
         sel = truth.resolve_selection(str(root), str(path),
-                                      timeout_s=timeout_s, renew=False)
+                                      timeout_s=timeout_s)
     except truth.MutationSelectionError as e:
         # SEE-1623 M10/F4：detail 用 e.detail（str(e) 已含 reason 前缀，
         # 再拼一次产生 auto_update_still_stale:… 双写）。
@@ -117,7 +117,7 @@ def _mapping_project(root: Path, path: Path, rel: str, doc: dict,
                      scripts: list, tests_glob: "str | None", binary_kind,
                      identity, tests_face) -> set:
     """投影 covered 行集（coverlink 单源）；失败转具名域错误。"""
-    from ..mutation.coverlink import project_coverage_from_map
+    from ..coverlink import project_coverage_from_map
 
     covered, why = project_coverage_from_map(
         str(root), doc, str(path), scripts, tests_glob,
@@ -242,7 +242,7 @@ def project_file_coverage(
     返回 {file, covered_lines(set), instrumentable_lines(set), total_lines,
     covered_count, coverage_percent, scripts, tests_glob, face, map_path,
     source}。映射缺失/失效不可自动恢复 → `CoverageMappingError`。"""
-    from ..mutation.coverlink import current_tests_face
+    from ..coverlink import current_tests_face
 
     root = Path(project_root).resolve()
     path, rel, src = _mapping_target(project_root, file_path)

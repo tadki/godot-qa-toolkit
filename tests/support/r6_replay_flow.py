@@ -276,6 +276,11 @@ _GD_MIXED = ('extends GutTest\nconst C = preload("res://src/calc_sign.gd")\n'
 
 
 def _renew(proj: Path, run_cli) -> None:
+    """SEE-1771 r5：run/measure 侧零续新——续新唯一入口 refresh 阶梯
+    （`measure map-update`），旧「coverage 自动续新」回放步随语义退役；
+    显式刷新后 coverage 只读消费。"""
+    rc, out, err = run_cli(["measure", "map-update"])
+    assert rc == 0, (rc, err[-400:], out[:200])
     rc, out, err = run_cli(
         ["measure", "coverage", "src/calc_sign.gd", "--min-percent", "10"])
     assert rc == 0, (rc, err[-400:], out[:200])

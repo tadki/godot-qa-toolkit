@@ -19,7 +19,7 @@ from godot_qa_toolkit.measurement import increment_runner
 from godot_qa_toolkit.measurement import prepcache
 from godot_qa_toolkit.measurement.increment import run_attribution_increment
 from godot_qa_toolkit.measurement.instrument import _instrument_pair
-from godot_qa_toolkit.mutation import coverlink
+from godot_qa_toolkit import coverlink
 
 TARGET_SRC = """extends RefCounted
 

@@ -16,7 +16,7 @@ writer/reader/prefilter 层已物理退役（A04）；盘上残留 /1 条目按 
 """
 
 from __future__ import annotations
-from ..digest import canonical_sha256, sha256_file
+from .digest import canonical_sha256, sha256_file
 
 import hashlib
 import json
@@ -25,8 +25,7 @@ import sys
 import time
 from pathlib import Path
 
-from ..timing import binary_kind_tag, project_relative, store_key
-from .identity import COLD_SCHEME
+from .timing import binary_kind_tag, project_relative, store_key
 
 # 退役的 /1 手动 schema 字面量：仅保留为盘上残留条目的拒绝守卫
 # （_projection_cache_basic_reject），不再有任何写入/读取路径。
@@ -59,6 +58,7 @@ def coverage_identity(identity: dict | None) -> dict | None:
     D-1 语义不动）。"""
     if identity is None:
         return None
+    from .mutation.identity import COLD_SCHEME
     return {**identity, "exec_scheme": COLD_SCHEME}
 
 
@@ -203,7 +203,7 @@ def _projection_toolchain_drift(root: Path, doc: dict) -> "str | None":
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None
-    from ..attrmap.map_source import _current_report_recipe_hash
+    from .attrmap.map_source import _current_report_recipe_hash
 
     computed = _current_report_recipe_hash(str(root))
     if computed is None or computed == stored:
@@ -225,7 +225,7 @@ def projection_map_fingerprints(root, doc: dict,
     外加裸名→目录索引（归属一致性校验输入）。
     逐文件段（目标 sha 对账、instrumentable 面）仍逐文件计算。
     """
-    from ..attrmap.map_source import arms_valid
+    from .attrmap.map_source import arms_valid
 
     root_p = Path(root)
     face_now = tests_face if tests_face is not None else current_tests_face(
@@ -287,8 +287,8 @@ def _projection_map_reject(
     测试面摘要 / 探针面。任一失配返回拒绝原因——消费侧回退不过滤；
     通过返回 None。S-10：map_fp 在场时地图级三族摘要直接用一次装载时
     算齐的缓存值（逐文件查询不再复算整图摘要），逐文件 sha 仍逐文件。"""
-    from ..measurement.attribution import ATTRIBUTION_SCHEMA
-    from ..attrmap.map_source import arms_valid
+    from .measurement.attribution import ATTRIBUTION_SCHEMA
+    from .attrmap.map_source import arms_valid
 
     if map_fp is None:
         map_fp = projection_map_fingerprints(root, doc, tests_face)
@@ -678,7 +678,7 @@ def apply_coverage_prefilter(executed, file_path, project_root, tests_glob,
         disclosures["coverage_prefilter"] = source
     # SEE-1691 §SPEC-001：cov/inst 的键是语句起始行（块入口探针展开）——
     # 续行位点按折叠行对账；不可归属行保持恒等（D3 锚：留在执行面）。
-    from .sitefold import fold_for_file
+    from .mutation.sitefold import fold_for_file
     folded, _unattributed = fold_for_file(
         project_root, project_relative(project_root, file_path),
         [m.line for m in executed])
@@ -713,8 +713,8 @@ def _prefilter_resolve_map(project_root, map_path, reasons) -> tuple:
     路径的裸装载（read_doc_at）退役（它把文件路径当项目根裸装载，任何
     路径都抛 BaselineSourceError；地图唯一、位置由代码决定，selection
     链的路径即契约默认位置）。"""
-    from ..map_errors import MapContractError
-    from ..attrmap.map_contract import view as _mc_view
+    from .map_errors import MapContractError
+    from .attrmap.map_contract import view as _mc_view
 
     root = str(Path(project_root).resolve())
     doc: dict | None = None
@@ -762,7 +762,7 @@ def resolve_coverage_for_prefilter(
 
     reasons: list[str] = []
     resolved, doc = _prefilter_resolve_map(project_root, map_path, reasons)
-    from ..attrmap.map_source import _fresh_recipe_hash
+    from .attrmap.map_source import _fresh_recipe_hash
     pristine = _fresh_recipe_hash(project_root)
     proj_cov, proj_inst, proj_why = _prefilter_projection_store(
         project_root, file_path, tests_glob, binary_kind, identity, pristine,

@@ -117,13 +117,13 @@ def test_d2_negative_leaf_lazy_inpackage_import_is_red():
 def test_d2_negative_leaf_absolute_import_is_red():
     rel, tree = _parse(
         "src/godot_qa_toolkit/digest.py",
-        "from godot_qa_toolkit.mutation import coverlink\n")
+        "from godot_qa_toolkit import coverlink\n")
     assert len(neutral_leaf_offenders([(rel, tree)])) == 1
 
 
 def test_d2_positive_nonleaf_file_is_clean():
     rel, tree = _parse(
-        "src/godot_qa_toolkit/mutation/coverlink.py",
+        "src/godot_qa_toolkit/attrmap/map_source.py",
         "from ..timing import now\n")
     assert neutral_leaf_offenders([(rel, tree)]) == []
 
@@ -133,15 +133,15 @@ def test_d2_positive_nonleaf_file_is_clean():
 def test_d3_negative_new_unregistered_edge_is_red():
     rel, tree = _parse(
         "src/godot_qa_toolkit/gherkin/run.py",
-        "def f():\n    from ..mutation.coverlink import current_tests_face\n")
+        "def f():\n    from ..attrmap.map_source import load_map\n")
     hits = cross_domain_offenders([(rel, tree)])
     assert len(hits) == 1
-    assert "gherkin/run.py -> mutation.coverlink" in hits[0]
+    assert "gherkin/run.py -> attrmap.map_source" in hits[0]
     assert "未登记" in hits[0]
 
 
 def test_d3_negative_statement_count_growth_is_red():
-    rel = "src/godot_qa_toolkit/mutation/coverlink.py"
+    rel = "src/godot_qa_toolkit/attrmap/map_source.py"
     fqn = "measurement.attribution"
     base = _CROSS_DOMAIN_BASELINE[f"{rel}|{fqn}"]
     code = ("def f():\n"
@@ -160,14 +160,14 @@ def test_d3_negative_module_level_edge_counts_same_as_lazy():
 
 
 def test_d3_hygiene_missing_edge_is_stale():
-    rel = "src/godot_qa_toolkit/mutation/coverlink.py"
+    rel = "src/godot_qa_toolkit/attrmap/map_source.py"
     fqn = "measurement.attribution"
     hits = cross_domain_stale_entries([(rel, ast.parse("x = 1\n"))])
     assert any(f"{rel} -> {fqn}" in h for h in hits)
 
 
 def test_d3_hygiene_count_shrink_is_stale():
-    rel = "src/godot_qa_toolkit/mutation/coverlink.py"
+    rel = "src/godot_qa_toolkit/attrmap/map_source.py"
     fqn = "measurement.attribution"
     base = _CROSS_DOMAIN_BASELINE[f"{rel}|{fqn}"]
     stmt = "    from ..measurement.attribution import ATTRIBUTION_SCHEMA\n"

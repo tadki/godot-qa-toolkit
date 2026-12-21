@@ -83,7 +83,7 @@ from .reporting import (
     classify_worker_leg, line_text_of,)
 from ..gutexec.engine import GlobalGodotGate
 from .diffengine import make_entry
-from .coverlink import selection_map_path
+from ..coverlink import selection_map_path
 from .planner import dry_run_estimate, plan_execution
 from .progress import make_reporter
 from .resume2 import ResumeStoreV2

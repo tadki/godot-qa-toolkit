@@ -96,11 +96,18 @@ def test_refresh_lock_recheck_merges(monkeypatch, tmp_path):
     monkeypatch.setattr(mc, "_renewal_ladder",
                         lambda *a, **k: calls.__setitem__(
                             "renewal", calls["renewal"] + 1))
-    monkeypatch.setattr(mc, "_load_map_doc_quiet", lambda root: {"stale": 1})
-    monkeypatch.setattr(mc, "status",
-                        lambda root, files=None: {"fresh": False})
-    out = mc.refresh(str(tmp_path), [])
-    assert calls["renewal"] == 1, "stale → 唯一续新链恰一腿"
+    import godot_qa_toolkit.map_errors as _me
+    MapContractError = _me.MapContractError
+    def stub_build_missing(*a, **k):
+        calls["renewal"] += 1
+        raise MapContractError("build-missing stub stop")
+    # _prepare_build_missing 由 _refresh_locked 函数级导入自 verdict_source——
+    # 源模块打桩即可拦截
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.verdict_source."
+                        "_prepare_build_missing", stub_build_missing)
+    with pytest.raises(MapContractError, match="build-missing stub stop"):
+        mc.refresh(str(tmp_path), [])
+    assert calls["renewal"] == 1, "无图 → 唯一续新链恰一入口"
 
 
 @pytest.mark.real_godot
@@ -375,7 +382,7 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     # 同名红测会使建图 arms 门具名拒装（gut 臂零归属边证据）——D10 反例
     # 以合成判定面直接落盘（消费路径端到端：map 源 mutation 读判定面）
     import hashlib as _hl
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
     from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash as _fresh_recipe_hash
     import attribution_fixtures as _afx
     out = root / ".qa-cache" / "attribution-map.json"
@@ -894,7 +901,7 @@ def test_r4_new_test_file_makes_map_stale(tmp_path, monkeypatch):
     """C3-R4 项1：新增测试文件（当前 GUT 面多出）→ map 判过期（新增
     必须续新跑进去，否则 full 面把新测失败当新失败 → 假 kill）。"""
     from godot_qa_toolkit.attrmap import verdict_source as vs
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"
@@ -931,7 +938,7 @@ def test_r4_production_content_drift_makes_map_stale(tmp_path, monkeypatch):
     (proj / ".gqt-scope.json").write_text(json.dumps({
         "production": {"include": [{"kind": "dir", "value": "resources"},
                                    {"kind": "file", "value": "calc.gd"}]}}))
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
     doc = {"schema_version": "test-attribution/7",
            "recipe_hash_pristine": None, "project_root": str(proj),
            "file_sha256": {}, "target_files": [],

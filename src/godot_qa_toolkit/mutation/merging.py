@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from .reporting import SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP
-from .coverlink import coverage_prefilter_summary
+from ..coverlink import coverage_prefilter_summary
 from .runner import DEFAULT_BASELINE_DIRTY_TRIGGER
 # SEE-1717 T-2：默认超时常量改从中性模块 mutation/constants.py 取（原为
 # 模块尾部自 runner 惰性导入规避环——环已由中性模块解除，尾部导入退役）。

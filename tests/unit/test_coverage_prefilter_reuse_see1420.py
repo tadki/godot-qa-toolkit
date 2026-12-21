@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import attribution_fixtures as fx
-from godot_qa_toolkit.mutation import coverlink
+from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.mutation.identity import identity_pack

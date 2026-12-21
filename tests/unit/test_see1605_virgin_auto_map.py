@@ -82,7 +82,7 @@ def _sha(root: Path, rel: str) -> str:
 
 def _fresh_doc(root: Path, targets: list[str]) -> dict:
     """可全链通过 `_evaluate` 新鲜性判定的合成产物（身份字段全部现算）。"""
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
 
     rels = [str(Path(t).relative_to(root)) for t in targets]
     doc = {
@@ -187,7 +187,7 @@ def rec(monkeypatch) -> _Recorder:
     import godot_qa_toolkit.measurement.orchestrator as orch_mod
     from godot_qa_toolkit import cli as cli_mod
     from godot_qa_toolkit import projectroot as pr_mod
-    from godot_qa_toolkit.mutation import coverlink as cl_mod
+    from godot_qa_toolkit import coverlink as cl_mod
     from godot_qa_toolkit.gutexec import engine as inject_mod
 
     r = _Recorder()

@@ -26,8 +26,9 @@ import pytest
 from godot_qa_toolkit.mutation.truth_lines import SELECT_ROOT
 
 from godot_qa_toolkit import cli
-from godot_qa_toolkit.mutation import coverlink, planner, runner, truth_select
-from godot_qa_toolkit.mutation.coverlink import (
+from godot_qa_toolkit import coverlink
+from godot_qa_toolkit.mutation import planner, runner, truth_select
+from godot_qa_toolkit.coverlink import (
     resolve_coverage_for_prefilter,
     save_coverage,
 )

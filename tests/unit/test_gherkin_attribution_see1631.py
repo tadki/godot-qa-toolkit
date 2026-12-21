@@ -44,7 +44,7 @@ def test_old_schema_6_map_rejected_by_load_map(tmp_path):
 
 
 def test_old_schema_6_rejected_by_projection(tmp_path):
-    from godot_qa_toolkit.mutation.coverlink import project_coverage_from_map
+    from godot_qa_toolkit.coverlink import project_coverage_from_map
 
     doc = {"schema_version": "test-attribution/6"}
     covered, reason = project_coverage_from_map(

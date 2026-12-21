@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
-from godot_qa_toolkit.mutation.coverlink import save_coverage
+from godot_qa_toolkit.coverlink import save_coverage
 from godot_qa_toolkit.mutation.executor import run_mutation_files
 from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind

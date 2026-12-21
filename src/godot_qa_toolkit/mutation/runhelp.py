@@ -85,7 +85,7 @@ class _BaselineDirtyFailure(Exception):
 
 def _auto_scan_tests_glob(file_path: str, project_root: str,
                           select_mode: str = "full",
-                          allow_renew: bool = True) -> str | None:
+) -> str | None:
     """SPEC-001：目标 → 选面 glob（SEE-1581：运行时映射；full=显式全脸）。
 
     SEE-1581：自动选面唯一出处委托 _auto_scan_tests_glob_meta（运行时
@@ -95,8 +95,7 @@ def _auto_scan_tests_glob(file_path: str, project_root: str,
     from godot_qa_toolkit.mutation import runner as _r
 
     glob, _meta = _r._auto_scan_tests_glob_meta(file_path, project_root,
-                                                select_mode=select_mode,
-                                                allow_renew=allow_renew)
+                                                select_mode=select_mode)
     return glob
 
 
@@ -104,7 +103,7 @@ def _resolve_auto_glob(tests_glob: str | None, file_path: str,
                        project_root: str,
                        selection_meta: dict,
                        select_mode: str = "full",
-                       allow_renew: bool = True) -> tuple[str | None, dict]:
+                       ) -> tuple[str | None, dict]:
     """显式 `--tests` 直过（选测未发生，披露 meta 原样保留）；否则自动选测。
 
     §SPEC-613 判据唯一出处的守门形态：并行规划/串行门共用，禁止按 CLI
@@ -142,14 +141,12 @@ def _resolve_auto_glob(tests_glob: str | None, file_path: str,
     from godot_qa_toolkit.mutation import runner as _r
 
     return _r._auto_scan_tests_glob_meta(file_path, project_root,
-                                         select_mode=select_mode,
-                                         allow_renew=allow_renew)
+                                         select_mode=select_mode)
 
 
 def _auto_scan_tests_glob_meta(file_path: str,
                                project_root: str,
-                               select_mode: str = "full",
-                               allow_renew: bool = True
+                               select_mode: str = "full"
                                ) -> tuple[str | None, dict]:
     """SEE-1581：选面改运行时真值映射（A09 后静态归属/静态选面零消费者）。
 

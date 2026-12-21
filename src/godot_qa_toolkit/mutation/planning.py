@@ -26,7 +26,7 @@ from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
                      _res_path_of)
-from .coverlink import selection_map_path
+from ..coverlink import selection_map_path
 
 
 def _x(name: str):
@@ -95,7 +95,7 @@ def _plan_resolve_gate(tests_glob, f, project_root, selection_meta,
                                                   project_root,
                                                   selection_meta,
                                                   select_mode=select_mode,
-                                                  allow_renew=False)
+                                                  )
     # 负/零 budget 与零位点同态：无执行面即 no_sites（jobs=0 契约），
     # 不得触发 baseline/prewarm。
     if raw_total <= 0 or budget <= 0:
@@ -918,11 +918,10 @@ def _provision_farm_slot(project_root: str,
 
 
 def _auto_scan_tests_glob(file_path: str, project_root: str,
-                          select_mode: str = "full",
-                          allow_renew: bool = True) -> str | None:
+                          select_mode: str = "full") -> str | None:
     """父层推导 scoped glob（与 worker 侧 run_mutation 内推导同口径）。"""
     from .runner import _auto_scan_tests_glob as _runner_scan
-    return _runner_scan(file_path, project_root, allow_renew=allow_renew)
+    return _runner_scan(file_path, project_root)
 
 
 def _baseline_globs(files, project_root, tests_glob, clock: StageClock,
@@ -943,7 +942,7 @@ def _baseline_globs(files, project_root, tests_glob, clock: StageClock,
                 try:
                     g = _auto_scan_tests_glob(f, project_root,
                                               select_mode=select_mode,
-                                              allow_renew=False)
+                                              )
                 except MutationSelectionError as e:
                     print(f"baseline pre-run: selection unavailable for "
                           f"{f} ({e}) — skipping shared baseline for this "

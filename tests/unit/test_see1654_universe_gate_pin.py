@@ -75,16 +75,11 @@ def test_run_side_call_form_renew_false_names_unbound_target(
     （`_resolve_renew` 不被触达）。"""
     root, ts = _universe_fixture(tmp_path, monkeypatch)
 
-    def _renew_boom(*_a, **_k):
-        raise AssertionError("renew step must not run when renew=False")
-
-    monkeypatch.setattr(ts, "_resolve_renew", _renew_boom)
     from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
     from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     with pytest.raises(MutationSelectionError) as ei:
-        resolve_selection(str(root), str(root / "src" / "other.gd"),
-                          renew=False)
+        resolve_selection(str(root), str(root / "src" / "other.gd"))
     assert ei.value.reason == "target_not_in_map_universe", ei.value.reason
     # SEE-1667 R-BUG-7：夹具目标按 scope 规则属宇宙外非生产文件——
     # 指引改指 production universe，不再建议按构造不可能成功的 refresh。

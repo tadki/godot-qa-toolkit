@@ -38,14 +38,11 @@ def test_stale_map_enters_renewal(tmp_path, monkeypatch):
     # 目标文件漂移 → 映射过期（file_sha256 绑定失配）
     (proj / "calc.gd").write_text(TARGET + "\n# drift\n")
     before = Path(map_path).read_bytes()
-    calls: list[str] = []
-    monkeypatch.setattr(
-        truth_select, "_resolve_renew",
-        lambda *a, **k: calls.append("renew") or False)
+    # SEE-1771 r5：stale 显式 map 不再原地续新改写——具名 stale 终态
+    # （唯一续新链 = attrmap refresh 阶梯）
     with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
-    # 续新被调用（被测桩拒绝续新）→ 终态仍具名 stale
-    assert calls == ["renew"]
+    assert "stale" in str(ei.value) or "drift" in str(ei.value)
     assert "auto_update_still_stale" in ei.value.reason
     # 桩拒绝续新 → 既有产物字节不变（provenance 保护语义不变）
     assert Path(map_path).read_bytes() == before

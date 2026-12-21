@@ -132,7 +132,7 @@ def _assert_tests_face(project_root: str, doc: dict) -> None:
     红测必须被续新跑进去，否则 full 面把新测失败当新失败 → 假 kill）。"""
     import hashlib
 
-    from ..mutation.coverlink import current_tests_face
+    from ..coverlink import current_tests_face
 
     face = doc.get("tests_face") or {}
     drift = []
@@ -592,7 +592,7 @@ def _new_test_drift(root: Path, doc: dict, changed: "set[str]",
                     drift: "set[str]") -> None:
     """新增测试脚本 → 变更面（§SPEC-029 表 #8：新增测试必须跑）。"""
     try:
-        from ..mutation.coverlink import current_tests_face
+        from ..coverlink import current_tests_face
         current_face = current_tests_face(root)
     except Exception:  # noqa: BLE001 — 探测失败按无新增处理
         current_face = {}

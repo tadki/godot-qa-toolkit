@@ -101,7 +101,7 @@ def _spy_all(monkeypatch):
         engine as inject,
         _prewarm as prewarm_proof,
     )
-    calls = {"spawn": [], "renew": [], "import": [], "census": []}
+    calls = {"spawn": [], "import": [], "census": []}
     real_spawn = inject.spawn_godot
 
     def counting_spawn(*a, **k):
@@ -109,8 +109,6 @@ def _spy_all(monkeypatch):
         return real_spawn(*a, **k)
 
     monkeypatch.setattr(inject, "spawn_godot", counting_spawn)
-    monkeypatch.setattr(truth_select, "_resolve_renew",
-                        lambda *a, **k: calls["renew"].append(1) or False)
     monkeypatch.setattr(prewarm_proof, "_run_import",
                         lambda *a, **k: calls["import"].append(1))
     monkeypatch.setattr(channel_router, "route_project_census",
@@ -154,7 +152,7 @@ def test_dry_run_preview_zero_side_effects_and_meta_present(tmp_path,
     root, target = _fixture_project(tmp_path)
     calls = _spy_all(monkeypatch)
     s = _run_core_dry_run(root, target, monkeypatch)["summary"]
-    assert calls == {"spawn": [], "renew": [], "import": [], "census": []}
+    assert calls == {"spawn": [], "import": [], "census": []}
     meta = s["execution_plan_meta"]
     assert meta["plan_id"]
     # §SPEC-DERIVED-A：derived 三键在 plan 分区 + static_preconditions 块
@@ -226,7 +224,7 @@ def test_missing_map_would_renew_named_missing_and_cost(tmp_path,
     assert "attribution_map" in block["missing"]
     assert block["cost"]
     assert "auto map-update (full-chain GUT renewal)" in block["cost"]
-    assert calls["renew"] == [] and calls["spawn"] == []
+    assert calls["spawn"] == []
 
 
 def test_stale_map_would_renew_named(tmp_path, monkeypatch):
@@ -242,7 +240,7 @@ def test_stale_map_would_renew_named(tmp_path, monkeypatch):
     assert block["present"] is True
     assert block["fresh"] is False
     assert "attribution_map_freshness" in block["missing"]
-    assert calls["renew"] == []
+    assert calls.get("renew", []) == []
 
 
 def test_fresh_map_no_would_renew(tmp_path, monkeypatch):
@@ -258,7 +256,7 @@ def test_fresh_map_no_would_renew(tmp_path, monkeypatch):
     assert block["fresh"] is True
     assert "attribution_map" not in block["missing"]
     assert "attribution_map_freshness" not in block["missing"]
-    assert calls["renew"] == []
+    assert calls.get("renew", []) == []
 
 
 # ------------------------------------- validate_plan：lint 失败不作运行门
@@ -292,28 +290,13 @@ def test_would_renew_makes_lint_fail_but_not_a_run_gate(tmp_path,
 
 
 def test_dry_run_core_setup_passes_renew_false(tmp_path, monkeypatch):
-    """零副作用守门单点：dry-run 经 _core_setup 进 _resolve_auto_glob 时
-    必须 allow_renew=False（renew 抑制在 runner 侧单点钉住；line/fn 面
-    才可达该点，full 面直接短路不经 resolve_selection）。"""
-    from godot_qa_toolkit.mutation import runner as runner_mod
+    """SEE-1771 r5：renew 形参已结构性移除——resolve_selection 签名无
+    renew 即无续新入口（原「dry-run 传 renew=False」钉随语义退役）。"""
+    import inspect
     from godot_qa_toolkit.mutation import truth_select
 
-    root, target = _fixture_project(tmp_path)
-    seen: dict = {}
-
-    def fake_resolve(project_root, target_file, *a, **k):
-        seen["renew"] = k.get("renew")
-        raise ams.MutationSelectionError("stub_no_map", "stub")
-
-    monkeypatch.setattr(truth_select, "resolve_selection", fake_resolve)
-    with pytest.raises(ams.MutationSelectionError):
-        runner_mod._run_mutation_core(str(target), str(root), dry_run=True,
-                                      select_mode="fn")
-    assert seen["renew"] is False
-
-
-# ------------------------- §SPEC-DERIVED-A：derived 三键 + static_preconditions
-
+    sig = inspect.signature(truth_select.resolve_selection)
+    assert "renew" not in sig.parameters
 
 def test_derived_keys_in_partitions_and_plan_id_sensitivity():
     """三静态输入独立成 derived 键（分属 budget/route/selection 组）；

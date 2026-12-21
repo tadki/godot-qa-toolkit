@@ -91,7 +91,8 @@ def test_schema_constants_aligned_line_primary():
         ATTRIBUTION_ALGO_TAG,
         ATTRIBUTION_SCHEMA,
     )
-    from godot_qa_toolkit.mutation import coverlink, truth_select
+    from godot_qa_toolkit import coverlink
+    from godot_qa_toolkit.mutation import truth_select
 
     assert ATTRIBUTION_SCHEMA == "test-attribution/7"
     assert ATTRIBUTION_ALGO_TAG == "attr-line/1"
@@ -133,7 +134,7 @@ def test_manual_store_and_projection_store_never_impersonate(tmp_path):
     /1 schema 条目对投影消费面不可见（schema 分流拒绝）。"""
     import json as _json
 
-    from godot_qa_toolkit.mutation import coverlink
+    from godot_qa_toolkit import coverlink
 
     proj = tmp_path / "proj"
     target = proj / "a.gd"

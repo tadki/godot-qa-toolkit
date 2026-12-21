@@ -36,7 +36,7 @@ from godot_qa_toolkit.measurement.orchestrator import (
     file_key8,
     run_measurement,
 )
-from godot_qa_toolkit.mutation import coverlink
+from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 

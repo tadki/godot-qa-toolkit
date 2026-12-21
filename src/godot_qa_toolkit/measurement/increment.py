@@ -1170,11 +1170,9 @@ def run_attribution_increment(project_root: "str | Path",
     from .backup import probe_rw_lock
 
     if plan is None:
-        # SEE-1771 r5：决策表 map_plan 已中立化为顶层共享基座——无计划
-        # 入参时按同一决策核心现场构建（决策单源不变；不再依赖地图域
-        # 内部子模块）。锁内流程仍只执行计划。
+        # SEE-1771 r5：决策表 map_plan 已中立化为顶层共享基座——
+        # 无计划入参时按同一决策核心现场构建（决策单源不变）。
         from ..map_plan import FactorReport, decide
-
         _root = Path(project_root).resolve()
         _baseline = load_baseline(baseline_path)
         _since = int((_baseline.get("increment") or {})
@@ -2604,11 +2602,11 @@ def fallback_full_face(root: Path, target_files: list[str], recipe: dict,
     # L-A2：失败全量重建（坏脚本 / 超时分片等）→ 具名错误指向臂门原因，
     # 不再落成下游 `attribution map missing arms.gut_full` 的文案错位
     # （report ok=False 或产物缺有效臂 = 重建没成立，fail-loud、旧图不变）。
-    from ..mutation.truth_select import MutationSelectionError
+    from ..map_errors import MapContractError
 
     cause = _full_face_failure_cause(report)
     if cause is not None:
-        raise MutationSelectionError(
+        raise MapContractError(
             f"fallback full-face rebuild failed: {cause}")
     artifact_path = Path(out_path)
     if artifact_path.is_file():

@@ -108,7 +108,7 @@ def test_resolve_selection_discloses_gherkin_overlap(tmp_path):
                       encoding="utf-8")
     rel = "prod.gd"
     _map_file, _doc = _doc_with_gherkin(tmp_path, rel)
-    sel = resolve_selection(str(tmp_path), str(target), renew=False)
+    sel = resolve_selection(str(tmp_path), str(target))
     g = sel.get("gherkin")
     assert g is not None
     assert "alpha" in (g.get("feature_keys") or [])
@@ -131,7 +131,7 @@ def test_resolve_selection_no_gherkin_block_when_absent(tmp_path):
     line_facts_map(tmp_path, {"res://tests/test_a.gd::test_x":
                               {"prod.gd": [5]}},
                    instrumentable={"prod.gd": [5, 6]})
-    sel = resolve_selection(str(tmp_path), str(target), renew=False)
+    sel = resolve_selection(str(tmp_path), str(target))
     assert sel.get("gherkin") is None
 
 

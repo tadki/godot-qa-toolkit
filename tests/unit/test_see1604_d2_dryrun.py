@@ -29,10 +29,12 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _spy_renew(monkeypatch) -> list[str]:
+    """SEE-1771 r5：续新链已删除——spy 改钉 refresh 阶梯入口（唯一续新
+    链），dry-run 全程零调用即为零续新证据。"""
     calls: list[str] = []
-    monkeypatch.setattr(
-        truth_select, "_resolve_renew",
-        lambda *a, **k: calls.append("renew") or False)
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    monkeypatch.setattr(mc, "refresh",
+                        lambda *a, **k: calls.append("renew") or {})
     return calls
 
 
@@ -46,7 +48,7 @@ def test_dry_run_meta_suppresses_renew_on_stale_map(tmp_path, monkeypatch):
     with pytest.raises(ams.MutationSelectionError) as ei:
         runhelp._auto_scan_tests_glob_meta(
             str(proj / "calc.gd"), str(proj),
-            select_mode="line", allow_renew=False)
+            select_mode="line")
     assert calls == []
     assert "auto_update_still_stale" in ei.value.reason
 
@@ -59,7 +61,7 @@ def test_dry_run_meta_reports_fresh_selection_without_renew(tmp_path,
     calls = _spy_renew(monkeypatch)
     glob, meta = runhelp._auto_scan_tests_glob_meta(
         str(proj / "calc.gd"), str(proj),
-        select_mode="line", allow_renew=False)
+        select_mode="line")
     assert calls == []
     assert meta.get("source") == "runtime_mapping"
     assert glob and glob.startswith("res://.gqt-attr-select/")

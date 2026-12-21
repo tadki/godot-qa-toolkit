@@ -20,7 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import attribution_fixtures as fx
 from godot_qa_toolkit.measurement.recipe import build_recipe
-from godot_qa_toolkit.mutation import coverlink, executor, planning, planner
+from godot_qa_toolkit import coverlink
+from godot_qa_toolkit.mutation import executor, planning, planner
 
 TARGET = "utils/t.gd"
 SRC = "extends RefCounted\n\nfunc f(a):\n\tif a > 0:\n\t\treturn 1\n\treturn 0\n"

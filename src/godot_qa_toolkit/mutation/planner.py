@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 
-from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
                         coverage_prefilter_summary)
 from .diffengine import budget_truncation_flag, untouched_ranges

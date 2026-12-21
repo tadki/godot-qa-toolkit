@@ -67,7 +67,7 @@ def _sha(root: Path, rel: str) -> str:
 
 
 def _fresh_doc(root: Path, targets: list[str]) -> dict:
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
 
     rels = [str(Path(t).relative_to(root)) for t in targets]
     return {
@@ -273,7 +273,7 @@ def test_cli_ledger_flip_failure_stderr_named(project, cli_seams, monkeypatch,
     （§SPEC-009 第二失败出口）。"""
     import godot_qa_toolkit.measurement.orchestrator as orch_mod
     from godot_qa_toolkit import projectroot as pr_mod
-    from godot_qa_toolkit.mutation import coverlink as cl_mod
+    from godot_qa_toolkit import coverlink as cl_mod
 
     monkeypatch.setattr(pr_mod, "ensure_import_cache",
                         lambda root, **kw: None)

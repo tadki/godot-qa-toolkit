@@ -103,7 +103,6 @@ from .crapbuild import (
 from .instrument import (
     _algo_used,
     _hook_templates,
-    inject_toolchain as _inject_toolchain_fn,
     _prepare_target_file,
 )
 from .arms import execute_arms
@@ -543,8 +542,8 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
         {k: v for k, v in recipe.items()
          if k not in ("recipe_hash", "toolchain")})
     if inject_toolchain:
-        from .instrument import inject_toolchain as _inject_fn
-        recipe = _inject_fn(root, recipe)
+        from .instrument import inject_toolchain
+        recipe = inject_toolchain(root, recipe)
     return {
         "t_command": t_command, "root": root,
         "baseline_pairs": baseline_pairs,

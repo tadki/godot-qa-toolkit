@@ -103,11 +103,23 @@ def main() -> int:
                              and "_evaluate" not in names(mpv))
     SELECTS = {"_resolve_auto_glob", "_auto_scan_tests_glob_meta",
                "_auto_scan_tests_glob", "resolve_selection"}
-    s4 = sorted(f"{f}:{n.lineno}" for f, n in calls(SELECTS)
-                if not [k for k in n.keywords
-                        if k.arg in ("renew", "allow_renew")
-                        and not (isinstance(k.value, ast.Constant)
-                                 and k.value.value is True)])
+    def _s4_flagged():
+        hits = []
+        post_split = "attrmap/map_source.py" in TREES
+        for f, n in calls(SELECTS):
+            kws = [k for k in n.keywords if k.arg in ("renew", "allow_renew")]
+            if post_split:
+                # r5：renew 形参已结构性移除，任何 renew 关键字即违规
+                if kws:
+                    hits.append(f"{f}:{n.lineno}")
+            else:
+                # pre-split 历史：仅 renew=True 字面量（默认续新）违规；
+                # allow_renew=allow_renew 链条透传不判（dry-run 由调用方决定）
+                if [k for k in kws if (isinstance(k.value, ast.Constant)
+                                       and k.value.value is True)]:
+                    hits.append(f"{f}:{n.lineno}")
+        return hits
+    s4 = sorted(_s4_flagged())
     st = func(MC, "status")
     s5 = st is not None and calls_to("MapView", st)
     s6_raw = sorted(f"{f}:{n.lineno}" for f, n in calls({"load_map"})
@@ -235,7 +247,7 @@ def main() -> int:
     ROWS = [("S1 two_maintenance_actions", not s1),
             ("S2 explicit_map_via_status", s2 == 0),
             ("S3 plan_via_status", s3),
-            ("S4 renew_explicit_and_false", not s4),
+            ("S4 zero_renewal_call_sites", not s4),
             ("S5 status_returns_view", s5),
             ("S6 reads_via_contract", s6),
             ("S7 prepare_is_thin", s7),
@@ -250,7 +262,7 @@ def main() -> int:
     print("S1 hits:", [f"{f}:{n.lineno}" for f, n in calls({"ensure_map"})
                        if f not in INTERNAL])
     print("S2 hits:", s2, "| S3 map_preview_state refs:", mpv_refs)
-    print("S4 call sites renewing by default or passing True:", s4)
+    print("S4 call sites passing renew kwargs (r5: none allowed):", s4)
     print("S9 hits:", s9, "| S10 run/plan-side refresh calls:", s10)
     print("S6 raw load_map outside map module:", s6_raw,
           "| map_path outside map module:", s6_path,

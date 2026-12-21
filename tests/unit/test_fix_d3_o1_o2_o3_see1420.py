@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import attribution_fixtures as fx
 from godot_qa_toolkit.mutation import runner as mrunner
-from godot_qa_toolkit.mutation.coverlink import save_coverage
+from godot_qa_toolkit.coverlink import save_coverage
 from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
@@ -116,7 +116,7 @@ class TestD3NonInstrumentableNotUncovered:
         （宁多跑不假阴性；face 缺失降级路径保留；S2.1 起解析链单点钉）。"""
         import json as _json
 
-        from godot_qa_toolkit.mutation import coverlink
+        from godot_qa_toolkit import coverlink
         proj, target = _write_project(tmp_path, INIT_SRC)
         map_file = fx.line_facts_map(
             proj, {IDENT: {"calc.gd": []}},

@@ -131,7 +131,7 @@ ALLOWLIST = {
          "扫描器自身的 pattern 定义与最小测试"),
     ],
     "coverage_store_v1": [
-        ("src/godot_qa_toolkit/mutation/coverlink.py",
+        ("src/godot_qa_toolkit/coverlink.py",
          "/1 拒绝守卫常量（盘上残留条目拒绝，零读写路径；A04）"),
         ("tests/unit/test_mechanism_audit_see1587.py",
          "拒绝守卫常量 pin（assert SCHEMA_COVERAGE == /1）"),
@@ -154,11 +154,11 @@ ALLOWLIST = {
 
 # 单点实现（§SPEC-027 去重面）：符号 → 期望唯一 def 站点（文件子串）。
 SINGLE_POINT_DEFS = {
-    "apply_coverage_prefilter": "mutation/coverlink.py",
-    "coverage_prefilter_summary": "mutation/coverlink.py",
+    "apply_coverage_prefilter": "coverlink.py",
+    "coverage_prefilter_summary": "coverlink.py",
     "_parse_failing_pairs": "measurement/orchestrator.py",
     "_acquire_lazy_baseline": "measurement/orchestrator.py",
-    "current_tests_face": "mutation/coverlink.py",
+    "current_tests_face": "coverlink.py",
     "_gutconfig_face_args": "measurement/orchestrator.py",
 }
 
@@ -175,7 +175,7 @@ CONSUMER_CHAIN = {
          "run_coverage"),
     ],
     "mutation_prefilter": [
-        ("src/godot_qa_toolkit/mutation/coverlink.py",
+        ("src/godot_qa_toolkit/coverlink.py",
          "apply_coverage_prefilter", "resolve_coverage_for_prefilter"),
         ("src/godot_qa_toolkit/attrmap/map_source.py",
          "_current_tests_face", "sha256_file"),

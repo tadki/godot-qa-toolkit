@@ -65,7 +65,7 @@ def map_scan_measure(project_root: str, core_tests: str = "res://tests/unit/"):
                                     _gherkin_projection_lines)
     from ..coverage.union import UNION_VERSION, union_file
     from ..digest import canonical_json
-    from ..mutation.coverlink import (map_fp_for_doc,
+    from ..coverlink import (map_fp_for_doc,
                                       project_coverage_from_map)
 
     root = _P(project_root)

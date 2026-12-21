@@ -235,7 +235,8 @@ def seed_projection(project_root: Path, target: Path,
                     identity=None) -> str:
     """SEE-1594 S2：经生产写侧落 /2 派生缓存条目（绑定映射内容与执行
     证据；A04 后 prefilter store 层的唯一合法种子方式）。返回映射路径。"""
-    from godot_qa_toolkit.mutation import coverlink, truth_select
+    from godot_qa_toolkit import coverlink
+    from godot_qa_toolkit.mutation import truth_select
     map_file = line_facts_map(project_root, facts,
                               instrumentable=instrumentable)
     doc = json.loads(Path(map_file).read_text(encoding="utf-8"))

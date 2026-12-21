@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..grammar_override import GrammarDriftError
-from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
                         coverage_prefilter_summary, selection_map_path)

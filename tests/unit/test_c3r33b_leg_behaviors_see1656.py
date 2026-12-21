@@ -438,9 +438,9 @@ def test_la2fallback_full_face_failure_names_arm_cause(tmp_path,
                           "invalid_reason": "no_execution_evidence"}]}
 
     monkeypatch.setattr(inc, "run_measurement", _fake_run_measurement)
-    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.map_errors import MapContractError
 
-    with pytest.raises(MutationSelectionError) as ei:
+    with pytest.raises(MapContractError) as ei:
         inc.fallback_full_face(proj, [], {"recipe_hash": "h"}, out, {},
                                 "new_prod_file_fallback", False, 30, 0.0)
     msg = str(ei.value)

@@ -52,29 +52,18 @@ def test_renew_pin_structure_all_pass():
 
 
 def test_spec058c_old_renewal_leg_writes_self_ignore(tmp_path, monkeypatch):
-    """§SPEC-058 挂点 (c)：`_increment_apply`（旧续新腿）增量落盘后同样补
-    `.qa-cache/.gitignore`。该腿生产不可达（renew=False 结构钉守着），
-    本测直接调 `_increment_apply` 钉行为——删掉 ：567 的挂点调用本测即红，
-    挂点不被静默移除。"""
-    import godot_qa_toolkit.measurement.increment as inc_mod
-    import godot_qa_toolkit.mutation.truth_select as ts
-
-    proj = _make_project(tmp_path)
-    map_file = _write_map(proj, _fresh_doc(proj))
-
-    def fake_increment(project_root, targets, recipe, path, changed, tmp,
-                       *a, **k):
-        Path(tmp).write_text(
-            json.dumps(_fresh_doc(proj), ensure_ascii=False),
-            encoding="utf-8")
-        return {"mode": "increment"}
-
-    monkeypatch.setattr(inc_mod, "run_attribution_increment", fake_increment)
-    amb._increment_apply(str(proj), str(map_file), ["prod.gd"], 60, 0.0)
-    gi = proj / ".qa-cache" / ".gitignore"
-    assert gi.is_file(), "旧续新腿增量落盘后必须补自含忽略文件"
-    assert gi.read_text(encoding="utf-8").strip() == "*"
-
+    """§SPEC-058 挂点 (c) r5 迁移：旧续新腿（_increment_apply/
+    _regenerate）已删除——地图写入路径自含 .gitignore 卫生唯一存续点 =
+    map_build._ensure_map_dir_self_ignored（_ensure_generate 创建/重建
+    后调用；单点防误删）。"""
+    from godot_qa_toolkit.attrmap.map_source import (
+        _ensure_map_dir_self_ignored,
+    )
+    map_json = tmp_path / ".qa-cache" / "map.json"
+    map_json.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_map_dir_self_ignored(str(map_json))
+    gitignore = map_json.parent / ".gitignore"
+    assert gitignore.read_text(encoding="utf-8") == "*\n"
 
 def test_fr3_tests_entry_keeps_early_renewal(tmp_path, monkeypatch, capsys):
     """§SPEC-059c（FR-3）正面：显式 `--tests` 入口保留早续新——gate 排在

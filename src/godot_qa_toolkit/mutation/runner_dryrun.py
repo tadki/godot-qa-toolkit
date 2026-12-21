@@ -133,7 +133,7 @@ def _setup_selection_glob(path, tests_glob, project_root, selection_meta,
         # 既有具名失败、零 mutant）——renew 固定 False
         return _resolve_auto_glob(
             tests_glob, str(path), project_root, selection_meta,
-            select_mode=select_mode, allow_renew=False)
+            select_mode=select_mode, )
 
 
 def _bind_face_scripts(selection_meta) -> None:

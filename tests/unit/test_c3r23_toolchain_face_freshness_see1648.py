@@ -235,8 +235,7 @@ def test_selection_reason_names_toolchain_drift(tmp_path):
     _drift_toolchain_face(proj)
     from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
-    sel = resolve_selection(str(proj), str(proj / "prod.gd"), strict=False,
-                            renew=False)
+    sel = resolve_selection(str(proj), str(proj / "prod.gd"), strict=False)
     assert sel.get("reason") == "report_recipe_hash_drift", sel
 
 
@@ -262,7 +261,7 @@ def test_projection_map_reject_names_toolchain_drift(tmp_path):
     （0d14f98 上只比 pristine → 放行，本测为红）。"""
     proj = _make_project(tmp_path)
     doc = _drift_toolchain_face(proj)
-    from godot_qa_toolkit.mutation.coverlink import _projection_map_reject
+    from godot_qa_toolkit.coverlink import _projection_map_reject
 
     why = _projection_map_reject(
         proj, doc, "prod.gd", doc.get("recipe_hash_pristine"),

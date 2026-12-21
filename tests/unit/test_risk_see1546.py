@@ -560,7 +560,7 @@ def test_run_shadow_from_paths_delegates_to_default_measure(
             },
             "instrumentable_lines": {"good.gd": [4, 5, 7]},
         }), encoding="utf-8")
-    from godot_qa_toolkit.mutation import coverlink as cl_mod
+    from godot_qa_toolkit import coverlink as cl_mod
 
     def fake_projection(root, doc, target_file, scripts, tests_glob, **kw):
         script_set = {s.split("::", 1)[0] for s in scripts}

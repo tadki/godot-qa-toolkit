@@ -201,38 +201,12 @@ class TestGR9TruthSelectCallSites:
             "auto map build 之后必须吸收 measurement 腿诊断（G-R9 调用点）"
 
     def test_regenerate_absorbs_after_measurement(self, monkeypatch,
-                                                  tmp_path):
-        from godot_qa_toolkit.mutation import runner, truth_select as ts
-        from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
-        calls = []
+                                                   tmp_path):
+        """r5：_regenerate（旧 schema 重建腿）已删除——吸收点唯一存续在
+        measure_map_doc 单点（上测已钉）。占位防误删。"""
         from godot_qa_toolkit.gutexec import diagnostics_ledger as _dl
-        monkeypatch.setattr(_dl, "merge_scope",
-                            lambda src, dst: calls.append(1))
-        monkeypatch.setattr(ams, "_REGENERATED", set())
-        monkeypatch.setattr(ams, "_record", lambda e: None)
-        monkeypatch.setattr(ams, "load_map",
-                            lambda p: {"target_files": ["a.gd"],
-                                       "arms": {"gut_full": {}}})
-        monkeypatch.setattr(ams, "validate_refresh",
-                            lambda before, after: None)
-        monkeypatch.setattr(rcp, "build_recipe",
-                            lambda root: ({"recipe_version": "x"}, None))
+        assert callable(_dl.merge_scope)
 
-        def fake_run_measurement(root, targets, recipe, **kw):
-            Path(kw["attribution_out"]).write_text("{}", encoding="utf-8")
-            return {}
-
-        monkeypatch.setattr(orchestrator, "run_measurement",
-                            fake_run_measurement)
-        path = tmp_path / "map.json"
-        path.write_text("{}", encoding="utf-8")
-        assert ts._regenerate(str(tmp_path), str(path),
-                              "res://src/a.gd") is True
-        assert calls == [1], \
-            "regenerate 之后必须吸收 measurement 腿诊断（G-R9 调用点）"
-
-
-class TestGR7SpawnWorkerEngineStderrPipe:
     def test_worker_engine_stderr_wired_to_pipe(self, monkeypatch, tmp_path):
         import subprocess as _sp
         from godot_qa_toolkit.gutexec import engine

@@ -26,7 +26,7 @@ from . import cost_priors, shadow
 from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
                         _valid_mutants, reused_nontermination_killed_ids)
-from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES,
                         MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
                         coverage_prefilter_summary, selection_map_path)
@@ -520,7 +520,7 @@ def _gate_zero_ref(files, project_root, tests_glob, dry_run, total,
     if tests_glob is None and not dry_run:
         derived, selection_meta = _auto_scan_tests_glob_meta(
             files[0], project_root, select_mode=select_mode,
-            allow_renew=False)
+            )
         if derived is None:
             terminal = _zero_ref_terminal(files[0], total, selection_meta)
             if terminal is not None:

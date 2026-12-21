@@ -229,7 +229,7 @@ mutation 的三个旗标开关（`--check-baseline` / `--intolerant-tests` / `--
 | `--intolerant-tests <path>` | `intolerant_tests` | `GQT_MEASUREMENT_INTOLERANT_TESTS` | `mutation/truth_select.py::_intolerant_tests_config` |
 | `--fail-on-red-baseline` | `fail_on_red_baseline` | `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE` | `measurement/orchestrator.py::fail_on_red_baseline` |
 
-会话槽（`run_switches._ACTIVE_SWITCHES`）的读写方：`cmd_mutation` 的注入先于 plan 门与 prepare 阶段，并发与串行两条路径都生效；父层 `mutation/executor_impl.py::_stamp_worker_switches`（`_build_chunks` 内）与 `mutation/caliper_parallel.py::run_parallel`（经 `_chunk_payloads`）把槽快照盖进每个分片的 `run_switches` 键；worker 入口 `mutation/merging.py::_chunk_worker` 经 `use_active_switches` 从 payload 装载，任务结束恢复调用前的槽，spawn 与 forkserver 子进程不靠 fork 继承；上表三个域消费点经 `session_*` 取值函数读取。
+会话槽（`run_switches._ACTIVE_SWITCHES`）的读写方：`cmd_mutation` 的注入先于 plan 门与 prepare 阶段（串行与并发共用同一个 prepare）；父层 `mutation/executor_impl.py::_stamp_worker_switches`（`_build_chunks` 内）与 `mutation/caliper_parallel.py::run_parallel`（经 `_chunk_payloads`）把槽快照盖进每个分片的 `run_switches` 键；worker 入口 `mutation/merging.py::_chunk_worker` 经 `use_active_switches` 从 payload 装载，任务结束恢复调用前的槽，spawn 与 forkserver 子进程不靠 fork 继承；上表三个域消费点经 `session_*` 取值函数读取。开关随分片下发，当前没有生产路径在 worker 里读这三个开关。
 
 仍经进程环境变量传给域模块的键只有下面两个。`main()` 在一次调用结束时按 `_CLI_PROC_ENV_KEYS` 把环境恢复到调用前；lint E1 强制 src 写点的 `GQT_*` 键都在枚举里、枚举条目都有 src 写点或防御性登记。
 

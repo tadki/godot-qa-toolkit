@@ -8,7 +8,7 @@
 ## 1. 职责边界
 
 - **负责**：对 GDScript 源码做源码级变异：收集变异点、决定哪些位点要重跑、为每个位点选测试集、在影子槽里执行并判定 killed、survived 或 timeout，最后汇总成报告并持久化续跑状态。
-- **不负责**：拉起 Godot 进程（在 `gutexec`，见 [gutexec.md](gutexec.md)）；建图（在 `measurement`，地图契约在 `mutation/map_contract.py` 与 `map_plan.py`）；输出键的精确定义（归关联契约）。
+- **不负责**：拉起 Godot 进程（在 `gutexec`，见 [gutexec.md](gutexec.md)）；建图（在 `measurement`，地图契约在 `attrmap/map_contract.py` 与 `map_plan.py`）；输出键的精确定义（归关联契约）。
 
 ## 2. 结构与数据流
 

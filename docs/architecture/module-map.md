@@ -167,9 +167,9 @@ M 与 D 皆空（只依赖标准库与第三方）的单元：`digest.py`、`fil
 | D2 红线③守卫：中立叶零内部依赖 | §3.1 清单八个模块出现任何包内 import 即红，模块级与函数内同查 | 八个中立叶模块 |
 | D3 跨域 import 白名单 | 业务域之间的 import（模块级或函数内延迟）以 `_CROSS_DOMAIN_BASELINE` 登记的 (源文件, 目标模块, 语句数) 为基线：新增未登记、语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增） | 八个业务域包的全部 Python 模块 |
 | D4 模块级导入图无环 | `src/` 模块级 import（含类体，不含函数体）存在环即红；新增循环依赖只剩延迟 import 一条路，由 D3 未登记判红 | `src/` 全树 Python 模块 |
-| D5 建图正门单点 | mutation 包内从 `measurement.orchestrator` 绑定导入 `run_measurement`（含 as 别名）只许 `mutation/map_generate.py`；其余文件即红 | `src/godot_qa_toolkit/mutation/` 全部 Python 模块 |
+| D5 建图正门单点 | mutation 包内从 `measurement.orchestrator` 绑定导入 `run_measurement`（含 as 别名）只许 `attrmap/map_generate.py`；其余文件即红 | `src/godot_qa_toolkit/mutation/` 全部 Python 模块 |
 
-豁免与基线条目增删须与代码同一提交。函数长度不做 lint、不以行数为由硬拆函数——函数复杂度由既有 CRAP 检查承担（Owner 2026-12-20 裁决）。业务域之间没有「不得互调」的红线：当前代码里业务域互相依赖（见矩阵），这是事实而不是违规。
+豁免与基线条目增删须与代码同一提交。函数长度不做 lint、不以行数为由硬拆函数——函数复杂度由既有 CRAP 检查承担（Owner 2026-12-20 裁决）。业务域之间允许互相 import（第 3.4 节边界规则：跨域只经公开核心接口），但边集封口在 D3 白名单。
 
 ### 3.1 共享叶模块清单
 
@@ -210,14 +210,16 @@ M 与 D 皆空（只依赖标准库与第三方）的单元：`digest.py`、`fil
 | `fsprobe.py` | 未接线；文件系统探测与启动基线建议，生产命令不会调用 | mutation 报告链决定采用启动税投影时，把建议值并入报告并在 CLI 层接线 | AST import 扫描：零 importer |
 | `mutation/gdself_stats.py` | 未接线；一次性只读统计脚本，只能经 `python -m godot_qa_toolkit.mutation.gdself_stats` 主动执行 | 没有日常接线义务；需要定期量化收益时再评估 | AST import 扫描：零 importer |
 
-### 3.4 跨域调用边界与建图正门（SEE-1771）
+### 3.4 功能归属、公开核心接口与跨域边界（SEE-1771 r5，Owner 2026-12-21 边界规则）
 
-业务域之间允许互相 import（第 2.1 节矩阵），但边集是封口的：
+**边界规则**（Owner 裁决）：不禁止模块间调用；跨域调用只能调用目标功能核心所在处的公开接口/输出结果，不得伸入其内部子模块；被多个域使用的子模块必须中立化为共用基座。
 
-- **跨域 import 白名单（D3）**：业务域之间的每条 import 边（模块级或函数内延迟）按 (源文件, 目标模块, 语句数) 登记在 `lint_rules_see1771.py` 的 `_CROSS_DOMAIN_BASELINE`（当前 82 条边 / 108 条语句）。新增跨域 import 必须同一提交登记基线并更新第 2.1 节矩阵，否则 lint 红；边消失摘条目。
-- **建图触发单点（D5）**：mutation 侧建图/重建的测量腿触发只经 `map_contract.measure_map_doc` 具名正门——全量建图（`truth_select._ensure_generate`）与旧 schema 重建（`truth_select._regenerate`）都只走正门，`run_measurement` 的调用点单点收敛在 `mutation/map_generate.py`（G-R9 建图腿诊断吸收随入口同点执行）。归属地图对外的维护动作仍只有 `status`（只读）与 `refresh`（prepare 阶段）两个（[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)）；选面路径（auto 续新）与 prepare 阶梯殊途同归，都经正门触达测量腿。
-- **measurement → mutation 反向调用的允许形态（2026-12-21 逐条处置后的现行面）**：保留的边分四类——(1) 单一实现谓词/哈希复用（`coverlink.current_tests_face`、`truth_select.arms_valid` / `current_report_recipe_hash`、`verdict_source.features_disk_sha256`），防两套判定口径漂移；(2) 同源进程内缓存（`identity.godot_version_probe` 的版本探测缓存）；(3) 两域契约面（`map_contract.MapContractError` 续新预算具名异常、`truth_select.MutationSelectionError` 选面失败具名异常）；(4) 单源决策表与计时器（`map_plan` 因素/计划类型与 `decide` 核心、`stagetiming.StageClock` 与 `STAGE_KEYS` 披露键集）与同源扫描器（`gdself` 消费者闭包）。私有名不跨域：跨域消费一律走公共具名面（`_features_disk_sha256` 已转正 `features_disk_sha256`）。新增反向调用按这四类对号入座，对不上就走 D3 登记流程。
-- **GUT 诊断账本**的持有者与显式注入约定见第 2 节读图与 [gutexec.md](gutexec.md) §5.1（SEE-1773 单一持有者）；读写方经 `gutexec/diagnostics_ledger.py` 的域桶接口，不直伸手。
+- **功能归属**：`mutation` 只保留变异选面、位点与计划、注入、执行、kill 判定及变异报告；归属地图是独立的共享功能域 `attrmap/`（schema/view、status/refresh、create/increment/full、freshness/fingerprint、地图专属增量计算），公开核心接口 = `map_contract.status` / `view` / `refresh` 与 `map_source` 查询面；`map_plan`（决策表）与错误类型（`map_errors.py`）中立化为顶层共享基座。`measurement` 保留 recipe/scope、双臂测量、union 与 CRAP、diagnose、性能报告。`gdself`/`gdscan`（项目静态依赖分析）、`stagetiming`（通用计时）、`gutexec/version_probe`（Godot 版本探测）、`coverlink`（覆盖投影/预筛）均已中立化到顶层。
+- **建图正门（D5）**：地图域测量腿触发只经 `attrmap/map_contract.measure_map_doc` 具名正门，`run_measurement` 调用点单点收敛在 `attrmap/map_generate.py`（G-R9 诊断吸收经 `gutexec.diagnostics_ledger.merge_scope` 同点执行）。归属地图对外维护动作只有 `status`（只读）与 `refresh`（prepare 阶段）（[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)）。
+- **run 侧零续新（结构保证）**：`resolve_selection` 签名无 `renew` 形参——续新唯一执行链 = `map_contract.refresh` 阶梯（`_prepare_build_missing`/`_prepare_full_rebuild`/`_prepare_increment_renewal`）；休眠链（`ensure_map` 选面侧调用、`_auto_increment`、`_regenerate`、`run_attribution_increment` 直调自建计划）已结构性删除（R0/R1/R2 结构钉守卫）。
+- **跨域 import 白名单（D3）**：业务域（含 attrmap）之间的 import 边按 (源文件, 目标模块, 语句数) 登记 `lint_rules_see1771.py::_CROSS_DOMAIN_BASELINE`；新增须同一提交登记并更新第 2.1 节矩阵，边消失摘条目。`measurement → mutation` 为 0；私有名不跨域（跨域消费一律走公共具名面）。
+- **全量循环依赖检测（D4）**：模块级导入图无环；新增循环依赖只剩延迟 import 一条路，由 D3 未登记判红。
+- **GUT 诊断账本**持有者与显式注入约定见第 2 节读图与 [gutexec.md](gutexec.md) §5.1（SEE-1773 单一持有者）。
 
 ## 4. 关键状态与副作用
 
@@ -241,7 +243,7 @@ mutation 的三个旗标开关（`--check-baseline` / `--intolerant-tests` / `--
 | 旗标 | `RunSwitches` 字段 | 环境变量回退键 | 域消费点 |
 |---|---|---|---|
 | `--check-baseline` | `check_baseline` | `GQT_MUTATION_CHECK_BASELINE`（常量在 `mutation/runner_support.py`） | `mutation/runner_dryrun.py::_check_baseline_requested` |
-| `--intolerant-tests <path>` | `intolerant_tests` | `GQT_MEASUREMENT_INTOLERANT_TESTS` | `mutation/truth_select.py::_intolerant_tests_config` |
+| `--intolerant-tests <path>` | `intolerant_tests` | `GQT_MEASUREMENT_INTOLERANT_TESTS` | `attrmap/map_build.py::_intolerant_tests_config` |
 | `--fail-on-red-baseline` | `fail_on_red_baseline` | `GQT_MEASUREMENT_FAIL_ON_RED_BASELINE` | `measurement/orchestrator.py::fail_on_red_baseline` |
 
 会话槽（`run_switches._ACTIVE_SWITCHES`）的读写方：`cmd_mutation` 的注入先于 plan 门与 prepare 阶段（串行与并发共用同一个 prepare）；父层 `mutation/executor_impl.py::_stamp_worker_switches`（`_build_chunks` 内）与 `mutation/caliper_parallel.py::run_parallel`（经 `_chunk_payloads`）把槽快照盖进每个分片的 `run_switches` 键；worker 入口 `mutation/merging.py::_chunk_worker` 经 `use_active_switches` 从 payload 装载，任务结束恢复调用前的槽，spawn 与 forkserver 子进程不靠 fork 继承；上表三个域消费点经 `session_*` 取值函数读取。开关随分片下发，当前没有生产路径在 worker 里读这三个开关。
@@ -251,7 +253,7 @@ mutation 的三个旗标开关（`--check-baseline` / `--intolerant-tests` / `--
 | 环境变量键 | src 写点 | 域读点 | 恢复 |
 |---|---|---|---|
 | `GQT_GODOT_BIN`（`--godot-bin`） | `gutexec/engine.py::apply_godot_bin_override` 与 `resolve_env_godot_bin_relative`，由 `cli_preflight.py::_apply_godot_bin_or_contract` 调用 | `gutexec/engine.py` 的二进制解析链、`measurement/recipe.py`、`mutation/truth_select.py` 的新鲜度缓存键 | `_CLI_PROC_ENV_KEYS` |
-| `GQT_ATTRIBUTION_MAP_MODE` | 无，只来自调用方的环境 | `mutation/truth_select.py::mode` | 列在 `_CLI_PROC_ENV_KEYS` 里，lint 登记为防御性恢复（`_DEFENSIVE_RESTORE_KEYS`） |
+| `GQT_ATTRIBUTION_MAP_MODE` | 无，只来自调用方的环境 | `attrmap/map_source.py::mode` | 列在 `_CLI_PROC_ENV_KEYS` 里，lint 登记为防御性恢复（`_DEFENSIVE_RESTORE_KEYS`） |
 
 依据：`grep -rn` 三个环境变量名、`run_switches` 与 `_CLI_PROC_ENV_KEYS` 在 `src/` 的命中（2026-12-21，`c22fe918`）。
 

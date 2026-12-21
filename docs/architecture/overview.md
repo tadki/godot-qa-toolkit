@@ -87,8 +87,8 @@ flowchart TB
 | `gqt measure scope` | `cli_measure_static.cmd_measure_scope` | `measurement/classify.py` |
 | `gqt measure run` | `cli_measure_run.cmd_measure_run` | `measurement/orchestrator.py`，配 `arms`、`increment`、`attribution` |
 | `gqt measure diagnose` | `cli_measure_run.cmd_measure_diagnose` | `measurement/diagnose.py` |
-| `gqt measure map-update` | `cli_measure_map.cmd_measure_map_update` | `mutation/map_contract.py` |
-| `gqt measure coverage` | `cli_measure_coverage.cmd_measure_coverage` | `coverage/runner.py`，投影经 `mutation/coverlink.py` |
+| `gqt measure map-update` | `cli_measure_map.cmd_measure_map_update` | `attrmap/map_contract.py` |
+| `gqt measure coverage` | `cli_measure_coverage.cmd_measure_coverage` | `coverage/runner.py`，投影经 `coverlink.py（顶层共享基座）` |
 | `gqt measure complexity` | `cli_measure_static.cmd_measure_complexity` | `complexity/gate.py` |
 | `gqt measure arch` | `cli_measure_static.cmd_measure_arch` | `arch/gate.py` |
 | `gqt measure parity` | `cli_measure_static.cmd_measure_parity` | `complexity/parity.py`，快照经 `registry/snapshot.py` |
@@ -114,7 +114,7 @@ flowchart LR
     REFRESH --> RISKIN["risk：CRAP 的覆盖输入"]
 ```
 
-读图：建图由 `measurement` 完成，写入经 `mutation/map_contract.py` 的 `refresh` 串行化；四个消费面都从契约模块的只读视图取数，不自行解析地图 JSON。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
+读图：建图由 `measurement` 完成，写入经 `attrmap/map_contract.py` 的 `refresh` 串行化；四个消费面都从契约模块的只读视图取数，不自行解析地图 JSON。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
 
 ## 3. 依赖与红线
 

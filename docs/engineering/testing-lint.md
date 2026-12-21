@@ -80,7 +80,7 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 | D2 | 依赖红线③守卫：module-map §3.1 清单八个中立叶模块零包内 import，模块级与函数内同查；叶清单增删与 §3.1、矩阵同一提交 |
 | D3 | 跨域 import 白名单：八个业务域之间的 import（模块级或延迟）按 (源文件, 目标模块) 钉语句数，基线 `_CROSS_DOMAIN_BASELINE` 为 SEE-1771 收口交付头的真实边集。新增未登记、语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增）。目标模块粒度：`from ..measurement.recipe import build_recipe` 记 `measurement.recipe` 一句；新增 import 同模块再一句即语句数 +1 判红，须先登记 |
 | D4 | `src/` 模块级导入图无环：Module 顶层与类体 import 成边（函数体内不算），`from . import 子模块` 按名字解析到子模块文件。新增循环依赖只有两条路——模块级环本门判红，延迟 import 由 D3 未登记判红 |
-| D5 | 建图正门单点：mutation 包内从 `measurement.orchestrator` 绑定导入 `run_measurement`（含 as 别名）只许 `mutation/map_generate.py`；绑定其它 orchestrator 名字（如 `_acquire_lazy_baseline`、`fail_on_red_baseline`）不判，由 D3 白名单管 |
+| D5 | 建图正门单点：mutation 包内从 `measurement.orchestrator` 绑定导入 `run_measurement`（含 as 别名）只许 `attrmap/map_generate.py`；绑定其它 orchestrator 名字（如 `_acquire_lazy_baseline`、`fail_on_red_baseline`）不判，由 D3 白名单管 |
 
 ## 未定义名静态门（F821）
 

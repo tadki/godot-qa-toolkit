@@ -516,9 +516,11 @@ def _ensure_generate(root: str, out: str, files: list[str],
     """`measure run --test-attribution` 一次（原子写）；台账披露。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段的逐文件
     边界（Owner 2-b）；未传时行为与改前一致。"""
-    from ..measurement.orchestrator import run_measurement
     from ..measurement.recipe import build_recipe
     from ..projectroot import ensure_import_cache
+    # SEE-1771 §SPEC-001：建图测量腿只经 map_contract 具名正门
+    # （run_measurement 单点在 map_generate，G-R9 诊断吸收随入口执行）。
+    from .map_contract import measure_map_doc
     # SEE-1605：缺 `.godot` 缓存的插桩 GUT 零命中致生成落空——首个插桩 GUT
     # 前强制导入引导；warmed 时缓存校验廉价通过，失败由 ensure_map 具名外抛。
     ensure_import_cache(root)
@@ -543,19 +545,12 @@ def _ensure_generate(root: str, out: str, files: list[str],
               "preflight (SEE-1631 §SPEC-019) — arm timeout from "
               "parameter/env; red handling runs post-build via arm gates",
               file=sys.stderr)
-        measurement = run_measurement(
-            root, targets, recipe, test_attribution=True,
-            attribution_out=tmp,
-            intolerant_config=it_cfg,
+        measurement = measure_map_doc(
+            root, targets, recipe, attribution_out=tmp,
+            timeout_s=timeout_s, intolerant_config=it_cfg,
             renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
             renew_budget_source=renew_budget_source,
-            shard_width=shard_width, gherkin_shards=gherkin_shards,
-            **({"timeout_s": int(timeout_s)}
-               if timeout_s is not None else {}))
-        # §SPEC-010（工作项 G-R9）：变异内部触发的建图腿诊断吸收进当次
-        # mutation 累积面（随 mutation 输出披露；判定不消费）。
-        from .runner import note_shadowio_leg_diagnostics
-        note_shadowio_leg_diagnostics()
+            shard_width=shard_width, gherkin_shards=gherkin_shards)
         doc = load_map(tmp)
         # §SPEC-019：显式 fail-on-red = 拒绝安装该 map 的 fail-loud
         # （默认路径：红在臂门控内被既有失败吸收/车道化并标 partial，
@@ -1088,8 +1083,9 @@ def _regenerate(project_root: str, path: str, rel: str,
         return True
     t0 = time.monotonic()
     try:
-        from ..measurement.orchestrator import run_measurement
         from ..measurement.recipe import build_recipe
+        # SEE-1771 §SPEC-001：重建测量腿同样只经 map_contract 具名正门。
+        from .map_contract import measure_map_doc
         root = str(Path(project_root).resolve())
         recipe, error = build_recipe(Path(root))
         if error is not None:
@@ -1101,12 +1097,8 @@ def _regenerate(project_root: str, path: str, rel: str,
             raise SelectionError("baseline missing target_files")
         tmp = _unique_tmp(path)
         try:
-            run_measurement(root, targets, recipe, test_attribution=True,
-                          attribution_out=tmp,
-                          **({"timeout_s": int(timeout_s)}
-                             if timeout_s is not None else {}))
-            from .runner import note_shadowio_leg_diagnostics
-            note_shadowio_leg_diagnostics()  # §SPEC-010（G-R9）同上
+            measure_map_doc(root, targets, recipe, attribution_out=tmp,
+                            timeout_s=timeout_s)
             try:
                 validate_refresh(load_map(path), load_map(tmp))
             except MutationSelectionError as e:

@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/` 中写盘的模块；路径以被测项目根 `<root>` 为基准
 > **关联契约**：写入边界见 [envelope.md](../contracts/envelope.md)，归属地图见 [measure-map.md](../contracts/measure-map.md)，续跑与执行机制见 [mutation-execution.md](../contracts/mutation-execution.md)，等价账本见 [mutation-equivalence.md](../contracts/mutation-equivalence.md)
 > **关联决策**：[ADR-0005](../adr/0005-disk-shadow-slots-replace-memory-injection.md)（影子槽）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）、[ADR-0023](../adr/0023-mutation-eta-online-and-read-side-fold.md)（耗时估算的校准样本）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-11，源码 `9e01671`。本文只写此刻为真的读写关系，取舍与沿革见关联决策。
+> **核对基准**：2026-12-22，源码 `fca2b9cb`。本文只写此刻为真的读写关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -14,7 +14,7 @@
 
 ```mermaid
 flowchart LR
-    MEAS["measurement：建图与续新"] --> MAP["attribution-map.json"]
+    MEAS["attrmap：续新编排 → measurement 测量执行"] --> MAP["attribution-map.json"]
     MAP --> SELECT["mutation 选面"]
     MAP --> BASE["mutation 判定基线"]
     MAP --> CACHE["gqt-coverage：投影派生缓存"]
@@ -34,10 +34,10 @@ flowchart LR
 
 | 制品 | 写入方 | 读取方 | 失效锚点 | 清理 |
 |---|---|---|---|---|
-| `attribution-map.json`（归属地图） | `attrmap/map_contract.py::refresh`，持 `<map>.lock`，经 `attrmap/map_build.ensure_map` 与增量管线以唯一临时文件加 `os.replace` 落盘 | `map_contract.status` 与 `view`（消费入口）、`verdict_source`（判定基线与新鲜度断言）、`truth_select`（选面）、`coverlink`（覆盖投影）、`coverage/mapping.py`、`risk/map_measure.py`、`plancheck.py`、`testscan.py` | `map_plan.decide` 的因素报告：schema、臂状态、recipe、测试面、内容指纹、feature 哈希、工具链哈希、视图契约 | 不自动删除；装不出来的地图原子重建 |
-| `attribution-map.json.lock` | `truth_select._refresh_lock`（flock） | 同左 | 不适用 | 不删；进程死亡时由操作系统释放 |
+| `attribution-map.json`（归属地图） | `attrmap/map_contract.py::refresh`，持 `<map>.lock`，经 `attrmap/map_build.ensure_map` 与增量管线以唯一临时文件加 `os.replace` 落盘 | `attrmap/map_contract.status` 与 `view`（消费入口）、`attrmap/verdict_source`（判定基线与新鲜度断言）、`mutation/truth_select`（选面）、`coverlink`（覆盖投影）、`coverage/mapping.py`、`risk/map_measure.py`、`mutation/plancheck.py`、`mutation/testscan.py` | `map_plan.decide` 的因素报告：schema、臂状态、recipe、测试面、内容指纹、feature 哈希、工具链哈希、视图契约 | 不自动删除；装不出来的地图原子重建 |
+| `attribution-map.json.lock` | `attrmap/map_source._refresh_lock`（flock） | 同左 | 不适用 | 不删；进程死亡时由操作系统释放 |
 | `gqt-mutation-resume-v2/<file-key>/`（`manifest.json` 与逐位点条目） | `mutation/resume2.py::ResumeStoreV2`：manifest 由收尾方单点写，条目由各执行进程经 `runner.py`、`runhelp.py`、`worker_channel.py` 写 | `planning._plan_diff_phase`（经 `planner.py` 与 `diffengine.py` 的跳过规则与 killer 证书校验）、`merging.py`、`killbail.py` | file-key（项目内相对路径、`OPS_VERSION`、二进制类型、身份包摘要，不含测试面），加 header 与 scope 哈希、内容签名（不含行号）、`scene_hash`、位点级 `face_digest`、killed 证书与击杀测试选面 | 无自动清理；身份漂移的旧条目不读不写不删；基线脏且红测试未被剔除的中止路径经 `purge_file_entries` 撤除该文件全部条目（manifest 不动） |
-| `gqt-coverage/<key>.json`（覆盖投影派生缓存） | `coverlink.py（顶层共享基座）`，投影时写穿 | 同模块的 `load_projected_coverage`（coverage 前置过滤） | 绑定包逐项比对：map schema、recipe、目标文件 sha、测试面摘要、映射内容哈希、执行证据哈希 | 无自动清理 |
+| `gqt-coverage/<key>.json`（覆盖投影派生缓存） | `coverlink.py（顶层共享基座）`，投影时写穿 | `mutation/prefilter.py` 经 `coverlink.load_projection_raw` 读取与校验；`load_projected_coverage` 是契约入口登记的测试 seam | 绑定包逐项比对：map schema、recipe、目标文件 sha、测试面摘要、映射内容哈希、执行证据哈希 | 无自动清理 |
 | `gqt-timing/<key>.json`（耗时历史） | `timing.py::TimingStore`，由 `cli.py` 构造，mutation 的串行路径使用 | 同左 | 7 天有效期加 `git_rev`；键是文件真实路径、套件类型与 tests_glob 的 sha1 | 过期条目读作无历史，文件不删 |
 | `gqt-mutation-cost-priors.json`（成本先验） | `mutation/cost_priors.py::record`，`executor.py` 单文件收尾时写，单写者 | `cost_priors.prefers_serial`（`executor.py` 的串并行仲裁）、`cost_priors.prefers_serial_quiet`（`eta.compute_eta` 的静态 ETA 通道判定） | 不失效；跨轮合并，0 值不覆盖旧值 | 无 |
 | `gqt-mutation-file-timing.json`（耗时估算的逐文件校准样本，配 `gqt-mutation-file-timing.json.lock`） | `mutation/eta.py::record_file_leg`：串行路径由 `runner._record_eta_actual` 在 `run_mutation` 收尾写，并行编排由 `executor.py` 的单文件投影收尾写；多个 worker 并发写同一文件，靠内容为持有者 pid 的锁文件串行化读改写 | `eta.load_file_leg`（静态 ETA 的同通道历史）、`eta.tail_prior`（尾段先验） | 不失效；每个目标文件保留最近 24 条；数值字段损坏的条目整条跳过 | 无自动清理；活锁最多等 5 秒后放弃本条样本，持有者已死的锁由下一个写者回收 |
@@ -49,11 +49,11 @@ flowchart LR
 | `mutation-pool/`（`pool.json`、`pool.lock`、`slots/<id>.lock`、`slots/slot-…/`） | `mutation/shadowpool.py`（取槽与归还）、`mutation/shadow.py`（mutant 写入与还原），建槽经 `gutexec.workspace.create_slot` | 同左 | 分层新鲜度：repo 侧 git 变更、目标三向校验、`.godot` 哨兵、预热证明双绑定 | 按槽数上限与磁盘预算做 LRU 清理；归还时还原目标并断言等于原码 |
 | `probe-rw.lock`（插桩改写互斥） | `measurement/backup.py::probe_rw_lock`，供 `orchestrator.py`、`increment.py` 与 `diagnose.py` 使用 | 同左 | 不适用 | 不删 |
 | `gqt-canonical-backups-<uid>/<run_uuid>/`（在树插桩备份） | `measurement/backup.py`：插桩前落 started 记录与逐文件原文 | 同模块的恢复走廊 | 不适用 | `finally` 原子恢复后删除；启动时回收同项目陈旧备份 |
-| `gqt-intolerance-draft.json`（不耐受声明草稿） | `truth_select._persist_intolerance_draft` 与 `measurement/arms.py`，建图或续新中断时写 | 使用者：保存为 `--intolerant-tests` 声明 | 不适用 | 无 |
+| `gqt-intolerance-draft.json`（不耐受声明草稿） | `attrmap/map_source._persist_intolerance_draft`，建图或续新中断时写 | 使用者：保存为 `--intolerant-tests` 声明 | 不适用 | 无 |
 | `gqt-gherkin-mutate-<pid>-<token>/` | `gherkin/mutate_runner.py`（batch 变异通道的 IR 临时副本） | 同次运行内 | 不适用 | 用后即删；下次启动清扫 pid 已死的残留 |
 | `gqt-gherkin-worker-<uuid>/` 与 `gqt-gherkin-worker/` | `gherkin/mutate_runner.py`（常驻 worker 通道） | 同次运行内 | 不适用 | 退出与失败路径均回收；前者不带 pid 标记，被外部终止会滞留 |
 
-依据：对每个路径字面量在全仓 `grep`，再读写入点与读取点的函数体（实测，`9e01671`；耗时估算校准样本、进度分片与成本先验三行按 `34c430f` 复核，2026-12-19）。
+依据：对每个路径字面量在全仓 `grep`，再读写入点与读取点的函数体（2026-12-22，`fca2b9cb`）。
 
 ## 4. 读写矩阵：项目之外的制品
 
@@ -81,10 +81,10 @@ flowchart LR
 ## 6. 写入纪律
 
 - **真实源码树不落改动。** 变异只在影子槽内写目标（`mutation/shadow.py::inject_mutant`，临时文件加 `os.replace`）；测量在树插桩前先备份，`finally` 原子恢复（`measurement/backup.py`）。
-- **一个制品一个写入方。** 地图只由 `map_contract.refresh` 续新；续跑 manifest 只由收尾方写；成本先验只有 `cost_priors.record` 一个写者；耗时估算的校准样本只有 `eta.record_file_leg` 一个写入口，多个进程并发调用时由锁文件串行化。
+- **一个制品一个写入方。** 地图只由 `attrmap/map_contract.py::refresh` 续新；续跑 manifest 只由收尾方写；成本先验只有 `cost_priors.record` 一个写者；耗时估算的校准样本只有 `eta.record_file_leg` 一个写入口，多个进程并发调用时由锁文件串行化。
 - **项目等价账本只读。** `<root>/.gqt-equivalents.json` 由调用方手工登记，gqt 只在规划期读取（`equivalent.load_project_ledger`），不写、不改名；字段与生效规则见 [mutation-equivalence.md](../contracts/mutation-equivalence.md)。
 - **原子写。** 地图、续跑条目、耗时历史、进度分片与 ETA 校准样本都是先写临时文件再 `os.replace`，读者不会读到半截文件。
-- **`.qa-cache/.gitignore` 有两种语义。** 建槽前置（`gutexec/workspace.py::ensure_qa_cache_ignored`）在文件不存在或内容不是 `*` 时覆写，写失败即失败；地图写入路径（`truth_select._ensure_map_dir_self_ignored`）只在文件不存在时写，写失败不报。两者是有意不同的。
+- **`.qa-cache/.gitignore` 有两种语义。** 建槽前置（`gutexec/workspace.py::ensure_qa_cache_ignored`）在文件不存在或内容不是 `*` 时覆写，写失败即失败；地图写入路径（`attrmap/map_source._ensure_map_dir_self_ignored`）只在文件不存在时写，写失败不报。两者是有意不同的。
 - **跨进程互斥靠 flock。** 地图锁、`probe-rw.lock`、池账本锁、每槽锁、并发闸槽位；持锁进程死亡时由操作系统释放。ETA 校准样本的锁是另一类：内容为持有者 pid 的锁文件，经硬链接原子入位，持有者进程死亡后由下一个写者回收（结构见 [mutation-eta.md](mutation-eta.md)）。
 
 ## 7. 已知限制

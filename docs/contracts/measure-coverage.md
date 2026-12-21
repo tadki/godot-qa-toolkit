@@ -10,7 +10,7 @@
 
 ## 1. `gqt measure coverage [file.gd] [--project-root <root>] [--min-percent 80] [--timeout 120] [--tests <res://dir-or-.gd>] [--evidence-out <dir>] [--prune-sinks] [--retain-days N] [--godot-bin <path>]`
 
-- **行级映射唯一真源**：`run_coverage` 经 `coverage/mapping.py::project_file_coverage` 消费 `test-attribution/7`。已有新鲜映射时覆盖投影零 GUT、零第二次插桩；映射缺失或漂移时由地图契约 `refresh` 在 prepare 续新（`_mapping_ensure` 单一委托；run 侧投影 `renew=False` 不续新），失败具名 `CoverageMappingError` 并转统一 JSON。
+- **行级映射唯一真源**：`run_coverage` 经 `coverage/mapping.py::project_file_coverage` 消费 `test-attribution/7`。已有新鲜映射时覆盖投影零 GUT、零第二次插桩；映射缺失或漂移时由 `attrmap/map_contract.refresh` 在 prepare 续新（`_mapping_ensure` 单一委托；正常 run 侧投影由结构保证只读不续新），失败具名 `CoverageMappingError` 并转统一 JSON。
 - `--project-root` 显式优先，缺省从目标文件/CWD 向上发现最近的 `project.godot`；显式非法或发现失败均 fail-loud。真实 Godot 项目导入缓存不全时默认自动导入一次（`GQT_AUTO_IMPORT=0` 可关断）；已有新鲜投影无需执行引擎。
 - `--timeout` 作用于映射构建/增量刷新阶段，不是新鲜投影的 GUT 预算。`--tests` 以目录边界或单文件精确匹配过滤映射中的测试脚本，再按这些脚本的行事实投影；省略即使用完整映射测试面。**空选择面哨兵**：显式 glob 过滤后 0 脚本 → 具名 `CoverageMappingError`（`empty selection face`，走统一 JSON 失败信封 exit 1）——绝不静默产出权威外观的 0.0%；glob 命中脚本但覆盖 0 行 = 真实零覆盖，语义不变。
 - **elif 条件行覆盖语义**：`elif_branch` 条件行纳入可插桩行集与归属事实。elif 头行前物理插桩语法非法——探针经 `elif_head_anchors` 锚定到分支体首语句行发射（块插桩并入体首块，零新增探针）；覆盖语义 = **条件为真**（体首语句执行即记 elif 行），false 路径求值不计——与 `if_branch` 头行「求值即点火」的保守差异在此显式披露。`else_branch` 头行仍排除（无求值语义、无变异位点）。

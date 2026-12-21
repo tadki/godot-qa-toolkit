@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "140fb26",
+  "gqt_commit": "cee24ee8",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -123,8 +123,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 743,
-     "reload_ms": 278
+     "gut_ms": 601,
+     "reload_ms": 187
     },
     "bail_info": {
      "bail": false,
@@ -158,7 +158,7 @@
     "tests_glob": "res://.gqt-attr-select/fe6e713f9358/"
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\nGQT_SKIP_RED marked=1 requested=1 names=test_red_always.gd::test_red_always\n\u001b[4m\n\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m* test_pos\n\u001b[32m    [Passed]:  \u001b[0m[1] expected to equal [1]:  \n* test_neg\n\u001b[32m    [Passed]:  \u001b[0m[-1] expected to equal [-1]:  \n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\nTotals\n------\nScripts               2\nTests                 3\nPassing Tests         2\nFailing Tests         1\nAsserts             2/3\nTime {T}s\n\n\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\nGQT_KILL_BAIL scripts=2/2 new_fail=test_zero\nGQT_DIRECT_SCRIPTS=2/2 bail=true\nGQT_GUTTIMING gut_ms={GUT-MS}\n\n--- gqt: stderr ---\n"
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\nGQT_SKIP_RED marked=1 requested=1 names=test_red_always.gd::test_red_always\n\u001b[4m\n\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m* test_pos\n\u001b[32m    [Passed]:  \u001b[0m[1] expected to equal [1]:  \n* test_neg\n\u001b[32m    [Passed]:  \u001b[0m[-1] expected to equal [-1]:  \n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://.gqt-attr-select/fe6e713f9358/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\nTotals\n------\nScripts               2\nTests                 3\nPassing Tests         2\nFailing Tests         1\nAsserts             2/3\nTime {T}s\n\n\n\u001b[31m---- 1 failing tests ----\n\u001b[0m\nGQT_KILL_BAIL scripts=2/2 new_fail=test_zero\nGQT_DIRECT_SCRIPTS=2/2 bail=true\nGQT_GUTTIMING gut_ms={GUT-MS}\n\n--- gqt: stderr ---\nWARNING: res://addons/gut/gui/GutSceneTheme.tres:3 - ext_resource, invalid UID: uid://c6c7gnx36opr0 - using text path instead: res://addons/gut/fonts/AnonymousPro-Regular.ttf\n     at: load (scene/resources/resource_format_text.cpp:500)\n     GDScript backtrace (most recent call first):\n         [0] @static_initializer (res://addons/gut/utils.gd:61)\n         [1] _gqt_verify_scripts (res://.gqt_direct_host_1968778.gd:111)\n         [2] _init (res://.gqt_direct_host_1968778.gd:58)\nWARNING: res://addons/gut/gui/NormalGui.tscn:5 - ext_resource, invalid UID: uid://bnh0lslf4yh87 - using text path instead: res://addons/gut/fonts/CourierPrime-Regular.ttf\n     at: load (scene/resources/resource_format_text.cpp:500)\n     GDScript backtrace (most recent call first):\n         [0] @static_initializer (res://addons/gut/utils.gd:61)\n         [1] _gqt_verify_scripts (res://.gqt_direct_host_1968778.gd:111)\n         [2] _init (res://.gqt_direct_host_1968778.gd:58)\nWARNING: res://addons/gut/gui/MinGui.tscn:4 - ext_resource, invalid UID: uid://bnh0lslf4yh87 - using text path instead: res://addons/gut/fonts/CourierPrime-Regular.ttf\n     at: load (scene/resources/resource_format_text.cpp:500)\n     GDScript backtrace (most recent call first):\n         [0] @static_initializer (res://addons/gut/utils.gd:61)\n         [1] _gqt_verify_scripts (res://.gqt_direct_host_1968778.gd:111)\n         [2] _init (res://.gqt_direct_host_1968778.gd:58)\n"
   },
   {
    "site": "worker_leg",
@@ -243,7 +243,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
+     "gut_ms": 496,
      "reload_ms": 4
     },
     "bail_info": {
@@ -363,8 +363,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 3
+     "gut_ms": 494,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -492,8 +492,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 6
+     "gut_ms": 494,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -594,8 +594,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 6
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": false,
@@ -705,7 +705,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
+     "gut_ms": 498,
      "reload_ms": 5
     },
     "bail_info": {
@@ -816,8 +816,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 4
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -927,7 +927,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
+     "gut_ms": 493,
      "reload_ms": 4
     },
     "bail_info": {
@@ -1038,8 +1038,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 485,
-     "reload_ms": 4
+     "gut_ms": 506,
+     "reload_ms": 3
     },
     "bail_info": {
      "bail": true,
@@ -1158,8 +1158,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 5
     },
     "bail_info": {
      "bail": true,
@@ -1278,8 +1278,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 502,
-     "reload_ms": 3
+     "gut_ms": 488,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -1389,7 +1389,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 488,
+     "gut_ms": 502,
      "reload_ms": 4
     },
     "bail_info": {
@@ -1491,8 +1491,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 5
+     "gut_ms": 495,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": false,
@@ -1602,8 +1602,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 5
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": {
      "bail": true,
@@ -1713,7 +1713,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
+     "gut_ms": 495,
      "reload_ms": 4
     },
     "bail_info": {
@@ -1815,8 +1815,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 747,
-     "reload_ms": 254
+     "gut_ms": 620,
+     "reload_ms": 212
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1844,7 +1844,7 @@
     "tests_glob": null
    },
    "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_fill_00.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_01.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_02.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_green.gd\n\u001b[0m* test_pos\n* test_neg\n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_red_always.gd\n\u001b[0m* test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\u001b[4m\nres://tests/test_red_always.gd\n\u001b[0m- test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n          at line 5\n\nTotals\n------\nScripts               5\nTests                 7\nPassing Tests         5\nFailing Tests         2\nAsserts             6/8\nTime {T}s\n\n\n\u001b[31m---- 2 failing tests ----\n\u001b[0m\n\n--- gqt: stderr ---\n"
+   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_fill_00.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_01.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_02.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_green.gd\n\u001b[0m* test_pos\n* test_neg\n* test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n      at line 8\n\u001b[1m2/3 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_red_always.gd\n\u001b[0m* test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_green.gd\n\u001b[0m- test_zero\n\u001b[31m    [Failed]:  \u001b[0m[1] expected to equal [0]:  \n          at line 8\n\u001b[4m\nres://tests/test_red_always.gd\n\u001b[0m- test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n          at line 5\n\nTotals\n------\nScripts               5\nTests                 7\nPassing Tests         5\nFailing Tests         2\nAsserts             6/8\nTime {T}s\n\n\n\u001b[31m---- 2 failing tests ----\n\u001b[0m\n\n--- gqt: stderr ---\nWARNING: res://addons/gut/gui/GutSceneTheme.tres:3 - ext_resource, invalid UID: uid://c6c7gnx36opr0 - using text path instead: res://addons/gut/fonts/AnonymousPro-Regular.ttf\n     at: load (scene/resources/resource_format_text.cpp:500)\n     GDScript backtrace (most recent call first):\n         [0] @static_initializer (res://addons/gut/utils.gd:61)\n         [1] _static_init (res://addons/gut/gut_loader.gd:40)\n         [2] @static_initializer (res://addons/gut/gut_loader.gd:1)\n         [3] _init (res://.gqt_beacon_host_1968778.gd:25)\nWARNING: res://addons/gut/gui/NormalGui.tscn:5 - ext_resource, invalid UID: uid://bnh0lslf4yh87 - using text path instead: res://addons/gut/fonts/CourierPrime-Regular.ttf\n     at: load (scene/resources/resource_format_text.cpp:500)\n     GDScript backtrace (most recent call first):\n         [0] @static_initializer (res://addons/gut/utils.gd:61)\n         [1] _static_init (res://addons/gut/gut_loader.gd:40)\n         [2] @static_initializer (res://addons/gut/gut_loader.gd:1)\n         [3] _init (res://.gqt_beacon_host_1968778.gd:25)\nWARNING: res://addons/gut/gui/MinGui.tscn:4 - ext_resource, invalid UID: uid://bnh0lslf4yh87 - using text path instead: res://addons/gut/fonts/CourierPrime-Regular.ttf\n     at: load (scene/resources/resource_format_text.cpp:500)\n     GDScript backtrace (most recent call first):\n         [0] @static_initializer (res://addons/gut/utils.gd:61)\n         [1] _static_init (res://addons/gut/gut_loader.gd:40)\n         [2] @static_initializer (res://addons/gut/gut_loader.gd:1)\n         [3] _init (res://.gqt_beacon_host_1968778.gd:25)\n"
   },
   {
    "site": "worker_leg",
@@ -1920,8 +1920,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 7
+     "gut_ms": 494,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2027,7 +2027,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
+     "gut_ms": 494,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -2143,7 +2143,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
+     "gut_ms": 499,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -2230,8 +2230,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 5
+     "gut_ms": 499,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2328,8 +2328,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 3
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2426,8 +2426,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 489,
-     "reload_ms": 6
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2524,8 +2524,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 8
+     "gut_ms": 500,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2622,7 +2622,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
+     "gut_ms": 494,
      "reload_ms": 3
     },
     "bail_info": null,
@@ -2729,8 +2729,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 483,
-     "reload_ms": 8
+     "gut_ms": 499,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2837,7 +2837,7 @@
     ],
     "timings": {
      "gut_ms": 491,
-     "reload_ms": 8
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2934,8 +2934,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 6
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3021,8 +3021,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
-     "reload_ms": 9
+     "gut_ms": 493,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3119,8 +3119,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 489,
-     "reload_ms": 5
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3217,8 +3217,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 4
+     "gut_ms": 506,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3304,8 +3304,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 6
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3391,8 +3391,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 5
+     "gut_ms": 496,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3478,8 +3478,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 8
+     "gut_ms": 492,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3565,8 +3565,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 6
+     "gut_ms": 493,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3652,7 +3652,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
+     "gut_ms": 497,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -3693,5 +3693,5 @@
   "line_err_mismatch": false,
   "full_err_mismatch": false
  },
- "semantic_digest": "ce494bcd76f95dc6669e53ea5aff0186c15c692654972c152df3fced7a0e7135"
+ "semantic_digest": "43a73a8116c3db918506e74388e9a01acc1e68c1efc89641fbf104b67250ef12"
 }

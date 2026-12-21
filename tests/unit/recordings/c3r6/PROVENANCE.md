@@ -154,3 +154,31 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
   - `template_snapshot`、`snapshot_content_sha256`、`entries`、`base_counts` 与
     `provenance` 均不变；场景步骤与接缝清单未改，`report_recipe_hash` 以外的
     语义字段仍参与指纹，快照全文自检及 Godot / GUT 版本比对不变。
+
+- 2026-12-22，SEE-1771 r6（终审返修第 5 项）：`template.json` 与三份
+  `case_<x>/manifest.json` 在地图域独立化（attrmap/ 新域、地图正门
+  `map_generate.measure_map_doc`、run 侧零续新结构化、prefilter 链归位
+  `mutation/prefilter.py`、私有名全面转正）之后重录，四个文件同一提交
+  入库。生成命令 `python3 tests/integration/record_c3r6_replay.py
+  --case all`，Godot `4.6.2.stable.official.71f334935`（Linux 原生引擎，
+  `/home/jerry/gqt-probe-bin/godot`），GUT 9.6.0
+  （`GQT_FORMS_GUT_DIR=/home/jerry/tools/godot-mcp/tests/gd/addons/gut`），
+  `GQT_GLOBAL_GODOT_SLOTS=2` 串行独占，来源提交 `cee24ee8`（录制在仓内
+  检出执行，`provenance.gqt_commit` 为真实提交号，不再是 QA 沙盒的
+  `unknown`）。
+- 差异账：三份用例件的条目数与站点序不变（27 / 51 / 37）；`base_counts`
+  （19 / 12 / 7 / 0）三 case 不变；case_data 全部落在原断言面（case_b
+  entry red + `res://tests/test_new_red_cov.gd` + marked 3/3；case_d
+  inc==full 且 killed/survived 双侧在场；case_e line⊆full、killed 一致、
+  无 mismatch）——与 Revy QA 沙盒重录件逐项同值。
+- 恢复面：`test_c3r6_fakekill_see1631.py` 粘回 case_b/case_d/case_e 三条
+  改录制回放用例（基点 `5de854fa` 用例体逐字；三条真机用例
+  `test_r6_removal_updates_table` / `test_r7_case_g_passing_test_green_in_
+  table` / `test_r9_delete_csv_content_renews` 此前一直在树，未删）；
+  `test_c3r6_replay_rerecord_pending.py` 空壳（L8）删除。
+- **遗留（停手登记，与 SEE-1733 K-1 同类）**：`matches_stored` 重录比对
+  三例仍被预存在归一化缺口阻断——捕获 `out` 内 `res://.gqt_beacon_host_
+  <PID>.gd`（PID 随机）未进回放接缝归一化名单，同代码连录两次
+  `semantic_digest` 必漂移。已登记 pending-decisions **D-001** 待 Owner
+  裁决（Atlas 终审裁定不纳入本返修包），修复方向：接缝归一化名单补
+  `\.gqt_beacon_host_\d+\.gd` 模式。

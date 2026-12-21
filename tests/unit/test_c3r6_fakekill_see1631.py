@@ -340,3 +340,59 @@ def test_r9_delete_csv_content_renews(r6_project):
             encoding="utf-8"))
     assert "data/table.csv" not in (doc.get("production_content_sha256")
                                     or {})
+
+# ── SEE-1771 r6 恢复（基点 5de854fa 用例体逐字粘回；
+#    改录制回放，真机重录见 tests/unit/recordings/c3r6/PROVENANCE.md）──
+
+def test_r6_case_b_cov_red_test_full_path_no_fake_kill(tmp_path):
+    """情况 B：触达产品代码的新失败测试——补表条目 script 为完整
+    res:// 路径，full 面判定数字与基线一致，skip-red marked=3/3。
+
+    SEE-1695 §SPEC-002：改录制回放（真机录制件 + 接缝回放，零引擎，
+    断言逐字保留；重录比对在 test_c3r6_replay_rerecord_see1695）。"""
+    manifest = _r6_replay_recording("case_b")
+    data = _run_case_replay("case_b", manifest, tmp_path)
+    entry = data["entry"]
+    assert entry is not None and entry.get("verdict") == "red"
+    assert entry.get("script") == "res://tests/test_new_red_cov.gd", entry
+    assert data["counts"] == manifest["base_counts"], \
+        (manifest["base_counts"], data["counts"])
+    assert data["marked"] == "3/3", data["marked"]
+
+
+def test_r8_case_d_mixed_script_inc_vs_full_consistent(tmp_path):
+    """C3-R8 退回2：新增脚本里通过与失败并存 → 逐测试落表（pass=green、
+    fail=red）；带 --mutate-all 的 mutation 在增量 map 与全量重建 map 上
+    判定一致（此前增量把通过的也记红，mutation 假存活）。
+
+    SEE-1695 §SPEC-002：改录制回放（断言逐字保留；重录比对见
+    test_c3r6_replay_rerecord_see1695）。"""
+    manifest = _r6_replay_recording("case_d")
+    data = _run_case_replay("case_d", manifest, tmp_path)
+    assert data["mixed_pass"] == {"verdict": "green"}
+    fail_entry = data["mixed_fail"] or {}
+    assert fail_entry.get("verdict") == "red", fail_entry
+    assert data["inc_counts"] == data["full_counts"], \
+        (data["inc_counts"], data["full_counts"])
+    assert data["inc_counts"]["killed"] and data["inc_counts"]["survived"], \
+        data["inc_counts"]
+
+
+def test_r9_case_e_default_line_no_parity_invalidations(tmp_path):
+    """C3-R9 退回2：默认行选面（闭包含既有红测）→ 照常出结果，无
+    baseline_map_mismatch 整批作废；判定与 --select full 同一棵树一致
+    （此前 worker parity 门拿物理跳过后的失败集比全量红集必然失配）。
+
+    SEE-1695 §SPEC-002：改录制回放（断言逐字保留；重录比对见
+    test_c3r6_replay_rerecord_see1695）。"""
+    manifest = _r6_replay_recording("case_e")
+    data = _run_case_replay("case_e", manifest, tmp_path)
+    # 行选面对零可执行引用的 mutant 做终态短路（⊆ 全量面）；可杀判定
+    # 与全量一致；无整批作废
+    assert data["line_counts"]["mutants"] <= data["full_counts"]["mutants"], \
+        (data["line_counts"], data["full_counts"])
+    assert data["line_counts"]["killed"] == data["full_counts"]["killed"], \
+        (data["line_counts"], data["full_counts"])
+    assert data["line_counts"]["killed"] > 0, data["line_counts"]
+    assert not data["line_err_mismatch"]
+    assert not data["full_err_mismatch"]

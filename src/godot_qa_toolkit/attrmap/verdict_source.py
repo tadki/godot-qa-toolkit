@@ -32,7 +32,7 @@ def baseline_source() -> str:
 
 
 def _load_map_doc(project_root: str) -> dict:
-    from .truth_select import (
+    from ..mutation.truth_select import (
         MutationSelectionError, SelectionError, load_map, map_path,
     )
 
@@ -73,7 +73,7 @@ def _assert_map_arm_valid(doc: dict) -> None:
 
 
 def _assert_recipe_pristine(project_root: str, doc: dict) -> None:
-    from .truth_select import _fresh_recipe_hash
+    from ..mutation.truth_select import _fresh_recipe_hash
 
     pristine = _fresh_recipe_hash(str(Path(project_root).resolve()))
     if pristine is not None and pristine != doc.get("recipe_hash_pristine"):
@@ -103,7 +103,7 @@ def _assert_report_recipe_hash(project_root: str, doc: dict) -> None:
     三版本变化 → 全量）。存储值缺席 → 跳过（与
     `_assert_recipe_pristine` 的 None 容错同口径；磁盘树面由 pristine
     门独立把守）。"""
-    from .truth_select import _current_report_recipe_hash
+    from ..mutation.truth_select import _current_report_recipe_hash
 
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
@@ -284,8 +284,8 @@ def _red_entries(doc: dict) -> "dict[str, tuple[str, str]]":
             "baseline_source=map: /7 attribution map is missing "
             "`test_verdicts` (verdict table not conserved; §SPEC-025) — "
             "rebuild the map")
-    from .test_identity import basename_registry, resolve_script, \
-        split_script_test
+    from ..mutation.test_identity import (basename_registry, resolve_script,
+                                          split_script_test)
     out: dict[str, tuple[str, str, str]] = {}
     # C3-R10：测试面清单 basename → 完整路径反查（verdict 表绿测条目本
     # 无 script 键；毒化/增量补表的红测回退裸 basename 时经测试面恢复
@@ -633,7 +633,7 @@ def _prepare_build_missing(project_root: str, files: list[str],
     同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
     调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from .truth_select import MutationSelectionError, ensure_map
+    from ..mutation.truth_select import MutationSelectionError, ensure_map
 
     build_files = _production_universe(project_root, files)
     print(f"mutation prepare: {reason} — building "
@@ -655,7 +655,7 @@ def _prepare_drift_state(doc: dict, project_root: str,
                          files: list[str]) -> "tuple[list[str], bool]":
     """map 在场漂移分类：增量可续新面 + pristine 失配并入漂移列表。
     返回 (drift, pristine_ok)。"""
-    from .truth_select import _fresh_recipe_hash
+    from ..mutation.truth_select import _fresh_recipe_hash
 
     changed, drift = _map_drift(doc, project_root, files)
     pristine_ok = True
@@ -687,7 +687,7 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
     判成 A-14（不再用异常做控制流）。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到回退全量的插桩制备
     段边界（Owner 2-b）。"""
-    from .truth_select import load_map
+    from ..mutation.truth_select import load_map
     from ..measurement.increment import (
         IncrementError, run_attribution_increment,
     )
@@ -748,12 +748,12 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         # 单源 `map_plan.check_view_contract`；S9：MapView 只在 map_contract
         # 构造）——增量产物违反 §SPEC-025/028/015 时具名失败、旧图字节
         # 不变（此前先替换后构造，失败路径旧图已被换掉，X2.2）。
-        from .map_plan import check_view_contract
+        from ..attrmap.map_plan import check_view_contract
 
         check_view_contract(tmp_doc)
         _os.replace(tmp, path)
         # §SPEC-058：增量落盘同样补自含忽略（地图写入路径三处落点之一）
-        from .truth_select import _ensure_map_dir_self_ignored
+        from ..mutation.truth_select import _ensure_map_dir_self_ignored
 
         _ensure_map_dir_self_ignored(path)
     except IncrementError as e:
@@ -776,7 +776,7 @@ def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
     C3-R3 项2：**不删旧 map**——ensure_map(force=True) 直接原子替换
     默认位置目标路径；生成/校验失败时旧 map 字节不变。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from .truth_select import MutationSelectionError, ensure_map
+    from ..mutation.truth_select import MutationSelectionError, ensure_map
 
     build_files = _production_universe(project_root, files)
     try:
@@ -796,8 +796,8 @@ def prepare_map_for_baseline(project_root: str, files: list[str],
     """§SPEC-021/032：map 源判定基线的 prepare（薄适配器）——阶梯本体
     已收口 `map_contract.refresh`（D1：create/increment/full 决策、锁内
     复检、装填后校验单源）；本适配器只返回可用 map 路径。"""
-    from .map_contract import refresh
-    from .truth_select import SelectionError as _SelErr
+    from ..attrmap.map_contract import refresh
+    from ..mutation.truth_select import SelectionError as _SelErr
 
     try:
         refresh(project_root, files, timeout_s=timeout_s)
@@ -811,7 +811,7 @@ def prepare_map_for_baseline(project_root: str, files: list[str],
 
 def _verify_prepared(project_root: str, files: list[str]) -> str:
     """续新后一致性复检：失配即具名 fail-loud（不静默进入 run）。"""
-    from .truth_select import load_map, map_path
+    from ..mutation.truth_select import load_map, map_path
 
     path = map_path(Path(project_root).resolve())
     if not path:

@@ -20,9 +20,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 import pytest
 
 from godot_qa_toolkit.measurement import orchestrator as orch_mod
-from godot_qa_toolkit.mutation import map_contract as mc_mod
+from godot_qa_toolkit.attrmap import map_contract as mc_mod
 from godot_qa_toolkit.mutation import truth_select as ts_mod
-from godot_qa_toolkit.mutation.map_contract import MapContractError
+from godot_qa_toolkit.map_errors import MapContractError
 
 
 class _FakeClock:
@@ -126,7 +126,7 @@ class TestDeadlineThreading:
     def test_refresh_ladder_forwards_to_prepare_build_missing(
             self, tmp_path, monkeypatch):
         """refresh → ladder → 阶梯第一级：deadline 三元组随链穿线。"""
-        from godot_qa_toolkit.mutation import verdict_source as vs_mod
+        from godot_qa_toolkit.attrmap import verdict_source as vs_mod
         from types import SimpleNamespace
 
         proj = tmp_path / "proj"

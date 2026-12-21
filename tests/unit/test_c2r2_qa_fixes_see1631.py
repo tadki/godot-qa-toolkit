@@ -18,7 +18,7 @@ from godot_qa_toolkit.mutation.reporting import (
     _classify_worker_leg_impl,
     _classify_mutant_run,
 )
-from godot_qa_toolkit.mutation.verdict_source import (
+from godot_qa_toolkit.attrmap.verdict_source import (
     BaselineSourceError, _red_entries,
 )
 
@@ -66,7 +66,7 @@ def test_d1_verdict_table_normalizes_res_path_to_basename_universe():
 
 def test_d1_map_source_synthesis_carries_red_for_skip():
     """map 源合成基线：归一后的红对进入 red_pairs（物理跳过可消费）。"""
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         map_baseline_snapshots,
     )
 
@@ -96,7 +96,7 @@ def test_d1_map_source_synthesis_carries_red_for_skip():
             "test_green.gd::test_green": {"verdict": "green"}},
         "notes": [],
     }
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.verdict_source as vs
     orig_load = vs._load_map_doc
     orig_fresh = vs._assert_fresh
     vs._load_map_doc = lambda root: doc
@@ -196,7 +196,7 @@ def test_d2_removed_test_script_drops_verdicts():
 
 def test_d2_missing_table_returns_none_consumer_fail_loud():
     from godot_qa_toolkit.measurement.increment import _merged_test_verdicts
-    from godot_qa_toolkit.mutation.verdict_source import _red_entries
+    from godot_qa_toolkit.attrmap.verdict_source import _red_entries
 
     assert _merged_test_verdicts({"arms": {}}, [], set(), set(), set(),
                                  None, set(), set()) is None

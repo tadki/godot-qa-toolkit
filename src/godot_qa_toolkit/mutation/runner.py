@@ -55,9 +55,7 @@ from ..gutexec.engine import (
     register_temp,
     spawn_godot,
 )
-from . import beacon
-from . import shadow
-from . import shadowpool
+from . import beacon, shadow, shadowpool
 from .shadow import SlotProvisionError
 from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
@@ -171,7 +169,8 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, face_events, killbail
+from . import caliperchunks, killbail
+from ..attrmap import face_events
 from ..gutexec.parse import (
     GUT_SCRIPT_RES_PATH,
     _GUT_RUN_EVIDENCE,
@@ -941,7 +940,7 @@ def _synthesized_map_baseline(path, project_root, tests_glob):
     §SPEC-032 ④：D1 run 只读）。引擎重新导入已在 CLI prepare 链中先于
     refresh 完成（C3-R11 退回2 根因修复：侧车纳入 map 指纹）。"""
     from .truth_select import mode as _map_mode
-    from .verdict_source import (
+    from ..attrmap.verdict_source import (
         BaselineSourceError, baseline_source, map_baseline_snapshots,
     )
 
@@ -969,7 +968,7 @@ def _worker_branch_baseline(baseline_failures, baseline_dirty,
     executor 填入 _BASELINE_RED_MAP，ProcessPool 子进程全局不复用）——
     map 红集非空时视同基线脏并填充失败集/红对，让 worker parity 门拿到
     真实期望集（负对照：map 谎报红 → 整批作废）。"""
-    from .verdict_source import baseline_source as _bs
+    from ..attrmap.verdict_source import baseline_source as _bs
 
     wf_baseline_failures = baseline_failures
     wf_dirty = baseline_dirty

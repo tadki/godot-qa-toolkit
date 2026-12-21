@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from godot_qa_toolkit.mutation.map_contract import (
+from godot_qa_toolkit.attrmap.map_contract import (
     MapContractError,
     MapView,
     status,
@@ -105,7 +105,7 @@ def test_status_missing_map_create(tmp_path):
 
 
 def test_status_stale_per_factor_named(tmp_path, monkeypatch):
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
     root = tmp_path / "p"
     root.mkdir()
     doc = _doc()
@@ -120,8 +120,8 @@ def test_status_stale_per_factor_named(tmp_path, monkeypatch):
 
 
 def test_status_last_cost_from_increment(tmp_path, monkeypatch):
-    import godot_qa_toolkit.mutation.map_contract as mc
-    from godot_qa_toolkit.mutation.map_plan import FactorReport, PlanInputs
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap.map_plan import FactorReport, PlanInputs
 
     root = tmp_path / "p"
     root.mkdir()
@@ -144,7 +144,7 @@ def test_status_last_cost_from_increment(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------
 
 def test_refresh_already_fresh_merges(tmp_path, monkeypatch):
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
 
     doc = _doc()
     monkeypatch.setattr(mc, "status",
@@ -168,7 +168,7 @@ def test_refresh_already_fresh_merges(tmp_path, monkeypatch):
 def test_refresh_failure_leaves_old_bytes(tmp_path, monkeypatch):
     """refresh 失败（复检仍 stale）→ 具名失败；续新管线自身原子写保证
     旧图字节不变（不装半成品）。"""
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
 
     monkeypatch.setattr(mc, "status",
                         lambda r, f: {"present": True, "fresh": False,
@@ -179,7 +179,7 @@ def test_refresh_failure_leaves_old_bytes(tmp_path, monkeypatch):
         raise RuntimeError("renewal backend failed")
     # status 判 stale（increment 范围）→ 阶梯走增量入口（refresh 函数内
     # 延迟 import verdict_source 符号——patch 源模块属性）
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.verdict_source as vs
     monkeypatch.setattr(vs, "_prepare_increment_renewal", boom)
     monkeypatch.setattr(vs, "_prepare_full_rebuild", boom)
     monkeypatch.setattr(vs, "_prepare_build_missing", boom)

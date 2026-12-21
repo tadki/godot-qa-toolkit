@@ -50,7 +50,7 @@ def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None) -> No
             f"(set GQT_GODOT_BIN or --godot-bin)")
     # §SPEC-032/D1（C3-R1 F3）：单一委托、失败具名——refresh 失败直接
     # 转具名 CoverageMappingError，不再回退 ensure_map（双续新路径已裁）。
-    from ..mutation.map_contract import refresh
+    from ..attrmap.map_contract import refresh
 
     try:
         refresh(str(root), [str(path)], timeout_s=timeout_s or 600)
@@ -89,7 +89,8 @@ def _mapping_doc(root: Path) -> tuple:
     防止 _projection_map_reject 的 AttributeError 被兜底 except 遮蔽成
     projection_failed，§SPEC-025/027 域命名）。返回 (map_path, doc)。"""
     # C3-R18（定案 22）：map 装载走契约只读视图（零裸读/零路径查找）。
-    from ..mutation.map_contract import MapContractError, view as _mc_view
+    from ..map_errors import MapContractError
+    from ..attrmap.map_contract import view as _mc_view
 
     try:
         v = _mc_view(str(root))

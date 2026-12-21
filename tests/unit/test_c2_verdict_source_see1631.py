@@ -156,7 +156,7 @@ def test_map_source_synthesizes_snapshot_with_red_tail(
         _parse_failing_tests,
         parse_failures_with_scripts,
     )
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         map_baseline_snapshots,
     )
 
@@ -181,7 +181,7 @@ def test_map_source_synthesizes_snapshot_with_red_tail(
 
 def test_map_source_green_face_rc0_no_failures(tmp_path, monkeypatch):
     from godot_qa_toolkit.gutexec.parse import _parse_failing_tests
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         map_baseline_snapshots,
     )
 
@@ -201,7 +201,7 @@ def test_map_source_green_face_rc0_no_failures(tmp_path, monkeypatch):
 
 
 def test_map_missing_fail_loud(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, map_baseline_snapshots,
     )
 
@@ -213,7 +213,7 @@ def test_map_missing_fail_loud(tmp_path, monkeypatch):
 
 
 def test_map_stale_tests_face_fail_loud(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, map_baseline_snapshots,
     )
 
@@ -232,7 +232,7 @@ def test_map_stale_tests_face_fail_loud(tmp_path, monkeypatch):
 
 
 def test_map_stale_recipe_fail_loud(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, map_baseline_snapshots,
     )
 
@@ -248,7 +248,7 @@ def test_map_stale_recipe_fail_loud(tmp_path, monkeypatch):
 
 
 def test_cold_optout_env(monkeypatch):
-    from godot_qa_toolkit.mutation.verdict_source import baseline_source
+    from godot_qa_toolkit.attrmap.verdict_source import baseline_source
 
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     assert baseline_source() == "map"
@@ -273,7 +273,7 @@ def test_parity_mismatch_map_source_raises(tmp_path, monkeypatch):
         if mr.baseline_snapshot_from_map(precomputed):
             for ev in slot_info.get("worker_fatal_events") or []:
                 if str(ev).startswith("mode parity gate"):
-                    from godot_qa_toolkit.mutation.verdict_source import (
+                    from godot_qa_toolkit.attrmap.verdict_source import (
                         BaselineSourceError)
 
                     raise BaselineSourceError(

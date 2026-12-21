@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 from ..digest import sha256_file
-from .map_plan import MapLockWaitTimeoutError
+from ..map_errors import MapLockWaitTimeoutError
 
 import hashlib
 import json
@@ -520,7 +520,7 @@ def _ensure_generate(root: str, out: str, files: list[str],
     from ..projectroot import ensure_import_cache
     # SEE-1771 §SPEC-001：建图测量腿只经 map_contract 具名正门
     # （run_measurement 单点在 map_generate，G-R9 诊断吸收随入口执行）。
-    from .map_contract import measure_map_doc
+    from ..attrmap.map_contract import measure_map_doc
     # SEE-1605：缺 `.godot` 缓存的插桩 GUT 零命中致生成落空——首个插桩 GUT
     # 前强制导入引导；warmed 时缓存校验廉价通过，失败由 ensure_map 具名外抛。
     ensure_import_cache(root)
@@ -641,13 +641,13 @@ def _ensure_map_locked(root, files, timeout_s, force,
                        renew_budget_source="", shard_width=6,
                        gherkin_shards=4):
     """ensure_map 主体（定案 20：项目唯一一份 map 在默认位置）。"""
-    from .map_contract import MapContractError
+    from ..map_errors import MapContractError
 
     existing, rebuild_reason = (None, "forced_rebuild") if force else \
         _default_map_reuse(map_path(root))
     if existing and not force:
         # §SPEC-035/S2：新鲜度统一经 map 契约 status。
-        from .map_contract import status as _map_contract_status
+        from ..attrmap.map_contract import status as _map_contract_status
 
         if not _map_contract_status(root, files).get("fresh"):
             existing = None
@@ -757,7 +757,7 @@ def _auto_increment(project_root: str, path: str, doc: dict,
         current = load_map(path)            # 锁内重读（并发写者可能已更新）
         # §SPEC-032/D1 锁内新鲜度复检：并发对端已把 map 刷到新鲜 → 直接
         # 合并返回（后到者不重复增量腿——多余增量腿消除）
-        from .verdict_source import assert_map_fresh
+        from ..attrmap.verdict_source import assert_map_fresh
         try:
             assert_map_fresh(root, current, [rel])
             return True, None
@@ -869,7 +869,7 @@ def map_preview_state(project_root: str, target_file: str) -> dict:
         load_map(path)
     except Exception:  # noqa: BLE001 — 探测不得失败上抛（预览零副作用）
         return {"present": True, "fresh": None, "reason": "map_unusable"}
-    from .map_contract import status
+    from ..attrmap.map_contract import status
     try:
         from ..source_io import anchor_to_project_root
         # §SPEC-ANCHOR-PREVIEW：相对目标先按 project_root 锚定（与
@@ -1042,7 +1042,7 @@ def _evaluate(root: str, rel: str, doc: dict) -> dict:
     if not mapping["file_sha256_bound"]:
         return {"ok": False, "reason": "file_binding_missing_or_stale",
                 "scripts": [], "ambiguous": [], "mapping": mapping}
-    from .verdict_source import BaselineSourceError, assert_map_fresh
+    from ..attrmap.verdict_source import BaselineSourceError, assert_map_fresh
 
     try:
         assert_map_fresh(root, doc, [rel])
@@ -1085,7 +1085,7 @@ def _regenerate(project_root: str, path: str, rel: str,
     try:
         from ..measurement.recipe import build_recipe
         # SEE-1771 §SPEC-001：重建测量腿同样只经 map_contract 具名正门。
-        from .map_contract import measure_map_doc
+        from ..attrmap.map_contract import measure_map_doc
         root = str(Path(project_root).resolve())
         recipe, error = build_recipe(Path(root))
         if error is not None:

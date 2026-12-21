@@ -151,7 +151,7 @@ class TestExplicitTestsSkipEnsureMap:
 
         # C3-R12：prepare 续新收口单点 _prepare_map_fresh（内部经
         # map_contract.refresh；S1：ensure_map 不再被消费方直接调用）。
-        import godot_qa_toolkit.mutation.map_contract as mc
+        import godot_qa_toolkit.attrmap.map_contract as mc
 
         monkeypatch.setattr(mc, "refresh",
                             lambda *a, **k: called.append(1))

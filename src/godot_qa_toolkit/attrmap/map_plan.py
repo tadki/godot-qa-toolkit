@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ..map_errors import MapContractError, MapLockWaitTimeoutError  # noqa: F401 — 契约面再导出（内部决策表沿用）
+
 # feature 臂级全量的台账原因码（§1.1 / O-9）
 MISSING_FINGERPRINT_FULL = "gherkin_face_missing_fingerprint_full"
 GHERKIN_OVERFLOW_FULL = "gherkin_rerun_surface_too_large_fallback"
@@ -32,24 +34,6 @@ ARM_FULL_FLAG = "gherkin_arm_full:"
 # §SPEC-046d（决策 28）：真·归不了类的变更 → 计划级具名失败（不跑任何
 # Godot 进程、地图字节不变；A-14 的两臂全量动作由此取代）
 UNCLASSIFIABLE_PREFIX = "increment_not_eligible"
-
-
-class MapContractError(Exception):
-    """map 契约违反（视图构造期断言失败 / refresh 失败不装半成品）。"""
-
-
-class MapLockWaitTimeoutError(MapContractError):
-    """地图锁等待超限（SEE-1720 §SPEC-003：地图锁等待有上限）。
-
-    具名失败、绝不无锁继续（既有纪律：要么等，要么具名失败）；
-    ``cap_s``/``source`` 随异常携带供披露。MapContractError 子类——
-    CLI 的 map-update 既有具名 JSON 出口直接兜住。"""
-
-    def __init__(self, message: str, cap_s: "float | None" = None,
-                 source: str = ""):
-        super().__init__(message)
-        self.cap_s = cap_s
-        self.source = source
 
 
 def _assert_table_present(doc: dict) -> None:

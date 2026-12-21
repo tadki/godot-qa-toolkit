@@ -249,7 +249,7 @@ def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
     causal_sites: list[dict] = []
     for path_str in target_files:
         if renew_deadline is not None and time.monotonic() >= renew_deadline:
-            from ..mutation.map_contract import MapContractError
+            from ..map_errors import MapContractError
 
             raise MapContractError(
                 f"renewal budget exceeded during stage 'instrument "

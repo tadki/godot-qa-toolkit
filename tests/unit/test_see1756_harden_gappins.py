@@ -178,7 +178,8 @@ class TestLineGranularityConstructionPin:
     """R14 缺口：行级位点测试组构造在 see1756 判据集内没有用例。"""
 
     def test_folded_lines_share_group_scripts(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.mutation import map_contract, truth_select
+        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.mutation import truth_select
 
         class FakeView:
             def __init__(self, root):
@@ -219,7 +220,8 @@ class TestLineGranularityConstructionPin:
 
     def test_uninstrumentable_line_gets_no_face(self, tmp_path,
                                                 monkeypatch):
-        from godot_qa_toolkit.mutation import map_contract, truth_select
+        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.mutation import truth_select
 
         class FakeView:
             def __init__(self, root):

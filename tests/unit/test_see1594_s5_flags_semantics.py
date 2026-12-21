@@ -84,8 +84,8 @@ class TestA20FullFaceNoPrebuild:
         仍不预建/校验映射（原契约）；map 源（默认）下判定基线 = map，
         full 面同样走 prepare 自动续新（ensure_map 被调用一次）。"""
         from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import map_contract as _mc
-        from godot_qa_toolkit.mutation.verdict_source import (
+        from godot_qa_toolkit.attrmap import map_contract as _mc
+        from godot_qa_toolkit.attrmap.verdict_source import (
             ENV_BASELINE_SOURCE,
         )
         calls = {"ensure": 0}
@@ -94,7 +94,7 @@ class TestA20FullFaceNoPrebuild:
             calls["ensure"] += 1
             # C3-R13 退回1：注入 BaselineSourceError 族（refresh 内部步
             # 建图/重建/增量失败的真实类型）——不得靠换异常类型绕过
-            from godot_qa_toolkit.mutation.verdict_source import (
+            from godot_qa_toolkit.attrmap.verdict_source import (
                 BaselineSourceError,
             )
             raise BaselineSourceError("unrelated_map_failure")

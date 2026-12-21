@@ -15,8 +15,8 @@ import json
 
 import pytest
 
-from godot_qa_toolkit.mutation import map_contract
-from godot_qa_toolkit.mutation.map_contract import MapContractError
+from godot_qa_toolkit.attrmap import map_contract
+from godot_qa_toolkit.map_errors import MapContractError
 from godot_qa_toolkit import cli_mutation
 from godot_qa_toolkit import cli_mutation_run
 from godot_qa_toolkit import cli_preflight
@@ -97,7 +97,7 @@ def test_resolve_map_parallel_invalid_explicit_named(monkeypatch):
 def _stubbed_refresh(tmp_path, monkeypatch, *, fresh):
     """复用 SEE-1720 桩法：status 可控 + 装填后校验放行 + 阶梯腿拦截。"""
     from godot_qa_toolkit.mutation import truth_select
-    from godot_qa_toolkit.mutation import verdict_source
+    from godot_qa_toolkit.attrmap import verdict_source
 
     root = tmp_path / "proj"
     root.mkdir()
@@ -178,7 +178,7 @@ def test_map_update_summary_discloses_global_slots(capsys, tmp_path,
     宽四字段同面，already_fresh 亦然）。"""
     from godot_qa_toolkit.cli import main
     from godot_qa_toolkit.gutexec import engine
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     (tmp_path / "project.godot").write_text("config_version=5\n")
     monkeypatch.setattr(mc, "status",
@@ -275,7 +275,7 @@ def test_map_update_cli_forwards_parallel_flags_and_discloses_sources(
     """CLI 两个开关传到 refresh，成功 summary 披露四键（值 + 来源）与
     全局槽两键。"""
     from godot_qa_toolkit.cli import main
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     (tmp_path / "project.godot").write_text("config_version=5\n")
     monkeypatch.setattr(mc, "status",
@@ -318,7 +318,7 @@ def test_map_update_summary_without_parallelism_keeps_global_slots_only(
     仍披露。"""
     from godot_qa_toolkit.cli import main
     from godot_qa_toolkit.gutexec import engine
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     (tmp_path / "project.godot").write_text("config_version=5\n")
     monkeypatch.setattr(mc, "status",
@@ -347,7 +347,7 @@ def test_prepare_map_fresh_appends_refresh_outcome_to_sink(
     sink 时默认行为不变。"""
     import godot_qa_toolkit.cli as cli
     from godot_qa_toolkit.mutation import executor as mx
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
     from godot_qa_toolkit.mutation import truth_select as ts
 
     monkeypatch.setattr(ts, "mode", lambda: "auto")
@@ -431,7 +431,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
     import godot_qa_toolkit.cli as cli
     from godot_qa_toolkit.gutexec import engine
     from godot_qa_toolkit.mutation import executor as mx
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
     from godot_qa_toolkit.mutation import truth_select as ts
 
     monkeypatch.setattr(ts, "mode", lambda: "auto")
@@ -530,7 +530,7 @@ def test_refresh_concurrent_same_root_each_keeps_own_parallelism(
     import time
 
     from godot_qa_toolkit.mutation import truth_select
-    from godot_qa_toolkit.mutation import verdict_source
+    from godot_qa_toolkit.attrmap import verdict_source
 
     root = tmp_path / "proj"
     root.mkdir()

@@ -220,7 +220,7 @@ class TestMapContractNamedEntry:
     守卫面，与上方产物一致套件（基点已绿）互补。"""
 
     def test_entry_forwards_to_implementation(self, monkeypatch, tmp_path):
-        from godot_qa_toolkit.mutation import map_contract as mc
+        from godot_qa_toolkit.attrmap import map_contract as mc
 
         captured = {}
 
@@ -231,7 +231,7 @@ class TestMapContractNamedEntry:
             captured["recipe"] = recipe
             return {"ok": True}
 
-        import godot_qa_toolkit.mutation.map_generate as mg
+        import godot_qa_toolkit.attrmap.map_generate as mg
         monkeypatch.setattr(mg, "measure_map_doc", fake_impl)
         got = mc.measure_map_doc(
             "/r", ["a.gd"], {"recipe_version": "x"},
@@ -255,8 +255,8 @@ class TestMapContractNamedEntry:
     def test_generate_and_regenerate_reach_named_entry(self, monkeypatch,
                                                        tmp_path):
         """两条路径都只经具名入口触发测量腿（入口替身即足以走通全程）。"""
-        from godot_qa_toolkit.mutation import map_contract as mc
-        import godot_qa_toolkit.mutation.map_generate as mg
+        from godot_qa_toolkit.attrmap import map_contract as mc
+        import godot_qa_toolkit.attrmap.map_generate as mg
         from godot_qa_toolkit.mutation import truth_select as ts
         from godot_qa_toolkit.measurement import recipe as rcp
 

@@ -16,8 +16,7 @@ import sys
 from pathlib import Path
 
 from ..stagetiming import StageClock
-from .scopemanifest import build_manifest
-from .resume2 import ResumeStoreV2
+from .resume2 import ResumeStoreV2; from .scopemanifest import build_manifest
 from .planner import (reuse_disclosure_from_plan, scene_hash_for,
                       selection_scripts_for_gate, store_face_digest)
 from ..grammar_override import GrammarDriftError
@@ -602,7 +601,8 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
             "map path — refusing to re-guess the default attribution map")
     rel = _res_path_of(f, project_root).removeprefix("res://")
     # C3-R18（定案 22）：doc 装载走契约只读视图（零裸读/零路径查找）。
-    from .map_contract import MapContractError, view as _mc_view
+    from ..map_errors import MapContractError
+    from ..attrmap.map_contract import view as _mc_view
 
     try:
         doc = _mc_view(str(Path(project_root).resolve())).doc

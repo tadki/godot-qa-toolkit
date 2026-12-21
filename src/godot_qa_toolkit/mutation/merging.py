@@ -94,7 +94,7 @@ def _chunk_worker(payload: dict) -> dict:
     # SEE-1726 返修 MEDIUM-1：changed-first 事件快照显式从 payload 装载，
     # 任务结束恢复调用前态——spawn/forkserver 子进程也能拿到父层 prepare
     # 事件，且不跨任务/运行泄漏（仅内存，不落盘）。
-    from .face_events import use_prepare_events
+    from ..attrmap.face_events import use_prepare_events
     # SEE-1773 A3 返修1：旗标开关会话槽从 payload 显式装载（spawn/
     # forkserver 子进程不靠 fork 继承；父层盖章见 executor_impl/
     # caliper_parallel），任务结束恢复调用前态——池复用不跨任务泄漏。

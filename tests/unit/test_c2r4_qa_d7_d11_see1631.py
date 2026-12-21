@@ -281,7 +281,7 @@ def test_d10_empty_script_red_key_not_emitted():
 
 def test_d10_red_entries_full_path_script_for_skip():
     """基线合成按表内完整 script 精确跳过（另一目录同名绿杀手不误跳）。"""
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.verdict_source as vs
 
     doc = {
         "schema_version": "test-attribution/7",
@@ -506,7 +506,7 @@ def test_spec031_text_content_same_pipeline(tmp_path):
 # --------------------------------------------------------------------------
 
 def test_spec029_new_production_detected_as_stale(tmp_path):
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.verdict_source as vs
 
     root = tmp_path / "p"
     (root / "systems").mkdir(parents=True)
@@ -569,7 +569,7 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
     import hashlib
 
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     root = tmp_path / "p"
     root.mkdir()
@@ -614,8 +614,8 @@ def test_spec029_unattributable_falls_back_full(tmp_path, monkeypatch):
     「具名全量重建」。`status` 的预言取值同步为 `would_refresh="error"`。"""
     import json as _json
 
-    import godot_qa_toolkit.mutation.map_contract as mc
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    import godot_qa_toolkit.attrmap.verdict_source as vs
 
     proj = tmp_path / "proj"
     (proj / "systems").mkdir(parents=True)

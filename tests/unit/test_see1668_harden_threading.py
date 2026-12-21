@@ -35,12 +35,12 @@ from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.doctor import check_install
 from godot_qa_toolkit.measurement import orchestrator as orch_mod
 from godot_qa_toolkit.mutation import executor as exec_mod
-from godot_qa_toolkit.mutation import map_contract as mc_mod
+from godot_qa_toolkit.attrmap import map_contract as mc_mod
 from godot_qa_toolkit.mutation import merging as merging_mod
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation import truth_select as ts_mod
-from godot_qa_toolkit.mutation import verdict_source as vs_mod
-from godot_qa_toolkit.mutation.map_contract import MapContractError
+from godot_qa_toolkit.attrmap import verdict_source as vs_mod
+from godot_qa_toolkit.map_errors import MapContractError
 from godot_qa_toolkit.stagetiming import StageClock
 
 EXPLICIT_TRIGGER = "--fail-on-red-baseline"

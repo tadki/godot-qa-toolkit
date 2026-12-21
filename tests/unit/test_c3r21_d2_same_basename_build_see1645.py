@@ -75,7 +75,7 @@ def _build_map(root: Path, monkeypatch) -> dict:
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
     engine_import_project(root, godot_bin=real_godot, timeout=550)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True

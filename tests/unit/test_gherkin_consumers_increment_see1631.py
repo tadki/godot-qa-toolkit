@@ -243,7 +243,7 @@ def test_feature_invalidation_takes_incremental_path(tmp_path):
     回退——低于 gherkin 比例上限时走增量；新增 feature 也不再触发整臂
     回退（并入重跑面）。（C3-R32 §1.4：仲裁在计划层——`decide` 对
     低面 feature 重跑给 rerun 动作，形参面收窄不改语义。）"""
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.attrmap.map_plan import (
         ArmPlan, FactorReport, PlanInputs, decide,
     )
 

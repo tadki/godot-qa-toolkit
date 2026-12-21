@@ -83,7 +83,7 @@ def _pipeline_baseline(proj, doc):
 
 
 def _plan_of(proj, doc, changed):
-    from godot_qa_toolkit.mutation.map_plan import FactorReport, decide
+    from godot_qa_toolkit.attrmap.map_plan import FactorReport, decide
 
     inputs, extra = _increment_plan(proj, doc, changed)
     return decide(FactorReport(True, tuple(extra)), inputs), inputs
@@ -108,7 +108,7 @@ def test_spec046a_new_content_file_content_new_full_fallback(tmp_path):
 
 def test_spec046a_status_prediction_matches_plan(tmp_path):
     """`status` 的预言与计划一致（四入口一致的同源要求）。"""
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -127,7 +127,7 @@ def test_spec046b_untested_prod_gd_delete_prod_removed_increment(tmp_path):
     之一致（2dcb752 上落 A-14 两臂全量）。"""
     import hashlib
 
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj, doc = _proj_with_content_face(tmp_path)
     (proj / "untouched.gd").write_text("extends Node\n", encoding="utf-8")
@@ -188,7 +188,7 @@ def test_spec046d_unclassifiable_named_error_no_executors(
     """盘上非四类文件（显式 files 进变更面）→ `would_refresh="error"`、
     reason 同文含路径；`refresh` 具名失败、任何执行器不启动、地图字节
     不变。"""
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     proj, doc = _proj_with_content_face(tmp_path)
     map_file = _write_map(proj, doc)
@@ -204,7 +204,7 @@ def test_spec046d_unclassifiable_named_error_no_executors(
     def _boom(*_a, **_k):
         raise AssertionError("executor must not run for unclassifiable")
 
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import verdict_source as vs
 
     monkeypatch.setattr(vs, "_prepare_build_missing", _boom)
     monkeypatch.setattr(vs, "_prepare_full_rebuild", _boom)
@@ -218,7 +218,7 @@ def test_spec046d_unclassifiable_named_error_no_executors(
 def test_spec046d_outside_root_path_named_error_not_crash(tmp_path):
     """项目根之外的显式路径 → 具名 `increment_not_eligible` 因素（不得
     ValueError 崩溃）。"""
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -282,7 +282,7 @@ def test_spec047_not_run_voids_renewal_no_verdict_rows(
     形态在场），产物不落盘，判定表不新增任何 red 行（地图字节不变）。"""
     import godot_qa_toolkit.measurement.increment as inc
     from godot_qa_toolkit.measurement.increment import IncrementError
-    from godot_qa_toolkit.mutation.map_plan import ArmPlan, PlanInputs, \
+    from godot_qa_toolkit.attrmap.map_plan import ArmPlan, PlanInputs, \
         RefreshPlan
 
     proj, doc = _proj_with_content_face(tmp_path)
@@ -320,7 +320,7 @@ def test_spec047_timeout_excluded_partial_command_success(
     """超时 → 该脚本按名进 `arms_state.gut_full.excluded_tests`、
     `partial=true`；旧行事实与判定原样继承；其余照常、命令成功。"""
     import godot_qa_toolkit.measurement.increment as inc
-    from godot_qa_toolkit.mutation.map_plan import ArmPlan, PlanInputs, \
+    from godot_qa_toolkit.attrmap.map_plan import ArmPlan, PlanInputs, \
         RefreshPlan
 
     proj, doc = _proj_with_content_face(tmp_path)
@@ -451,8 +451,8 @@ def test_spec049_o1_unreadable_map_rebuilds_as_create(tmp_path,
                                                       monkeypatch):
     """O-1：不可装载的地图（坏 JSON）→ `refresh` 按创建原子重建（不走
     具名拒绝）；重建失败路径由 ensure_map 的原子写承担。"""
-    from godot_qa_toolkit.mutation import map_contract as mc
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import verdict_source as vs
 
     proj, doc = _proj_with_content_face(tmp_path)
     map_file = _write_map(proj, doc)
@@ -475,7 +475,7 @@ def test_spec049_o1_unreadable_map_rebuilds_as_create(tmp_path,
 # ───────────────────────── §SPEC-049 O-6 ─────────────────────────
 
 def _invalid_feature_view(proj, doc):
-    from godot_qa_toolkit.mutation.map_contract import MapView
+    from godot_qa_toolkit.attrmap.map_contract import MapView
 
     invalid = dict(doc)
     invalid["arms_state"] = {**doc.get("arms_state"),
@@ -500,7 +500,7 @@ def test_spec049_o6_map_update_reports_failure_on_invalid_feature_arm(
     summary 写明臂（gherkin）、步骤（invalid_reason）、原因与地图已更新；
     GUT 臂结果保留。"""
     import godot_qa_toolkit.cli as cli_mod
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -532,7 +532,7 @@ def test_spec049_o6_already_fresh_output_unchanged(
     不改输出——「本次产物」语义（O-6 报失败随本次续新/创建；already_
     fresh 的输出与既有契约逐字节相同）。"""
     import godot_qa_toolkit.cli as cli_mod
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -559,8 +559,8 @@ def test_spec049_o6_valid_feature_arm_output_unchanged(
     """O-6 反向：feature 臂 valid 时输出保持 2dcb752 形态（无 invalid
     键、ok=true）。"""
     import godot_qa_toolkit.cli as cli_mod
-    from godot_qa_toolkit.mutation import map_contract as mc
-    from godot_qa_toolkit.mutation.map_contract import MapView
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap.map_contract import MapView
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)

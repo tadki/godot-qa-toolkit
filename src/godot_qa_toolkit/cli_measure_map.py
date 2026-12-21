@@ -17,8 +17,8 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # SEE-1753 §SPEC-003：并行度非法值在入口具名失败（exit 1、单条 JSON、
     # 零 traceback）——校验走解析单源（refresh 内同函数再查一遍），错误
     # 含字段名与非法原值。
-    from .mutation.map_contract import (MapContractError,
-                                       resolve_map_gherkin_shards,
+    from .map_errors import MapContractError
+    from .attrmap.map_contract import (resolve_map_gherkin_shards,
                                        resolve_map_shard_width)
     try:
         resolve_map_shard_width(getattr(args, "shard_width", None))
@@ -37,11 +37,12 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # 抛出的任何具名失败都转具名 JSON（零 traceback；旧图字节不变由
     # 契约 refresh 的原子装填承担）。C3-R32：`reason` 取计划对象的原因
     # （status 输出的 `reason` 键）——不再从因素前缀字符串反推。
-    from .mutation.map_contract import MapContractError, refresh, status
+    from .map_errors import MapContractError
+    from .attrmap.map_contract import refresh, status
     from .mutation.truth_select import (
         MutationSelectionError, SelectionError,
     )
-    from .mutation.verdict_source import BaselineSourceError
+    from .attrmap.verdict_source import BaselineSourceError
     from .gutexec.diagnostics_ledger import clear as _ledger_clear
     _ledger_clear("measurement")  # §SPEC-010（G-R1）：当次 run 从零累积
     root = str(Path(args.project_root).resolve())
@@ -125,7 +126,7 @@ def _project_map_parallelism(summary: dict, outcome: dict) -> None:
     """SEE-1753 §SPEC-007/更正：并行度四键与全局槽两键写入 summary。
     SEE-1772 §SPEC-007 I4：投影收口 map_disclosure.project_parallelism_keys
     公开单源（emit_slots_always=True 保持 map-update 恒写两键差异）。"""
-    from .mutation.map_disclosure import project_parallelism_keys
+    from .attrmap.map_disclosure import project_parallelism_keys
     project_parallelism_keys(summary, outcome, emit_slots_always=True)
 
 def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:

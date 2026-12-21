@@ -68,7 +68,7 @@ def test_d4_real_tree_module_level_acyclic():
 
 def test_d5_real_tree_map_trigger_single_point():
     files = src_files()
-    assert any(rel == ("src/godot_qa_toolkit/mutation/map_generate.py")
+    assert any(rel == ("src/godot_qa_toolkit/attrmap/map_generate.py")
                for rel, _t in files)
     problems = map_trigger_offenders(files)
     assert not problems, "D5 违规：\n" + "\n".join(problems)
@@ -183,7 +183,7 @@ def test_d3_baseline_is_nonempty_and_scope_is_domains():
         assert rel.startswith("src/godot_qa_toolkit/")
         assert fqn.split(".")[0] in ("mutation", "measurement", "gherkin",
                                      "coverage", "risk", "registry",
-                                     "complexity", "arch")
+                                     "complexity", "arch", "attrmap")
 
 
 # ─────────────────────── D4 负对照 ───────────────────────
@@ -233,7 +233,7 @@ def test_d5_negative_direct_run_measurement_import_is_red():
         " run_measurement\n")
     hits = map_trigger_offenders([(rel, tree)])
     assert len(hits) == 1
-    assert rel in hits[0] and "measure_map_doc" in hits[0]
+    assert rel in hits[0] and "map_contract" in hits[0]
 
 
 def test_d5_negative_aliased_and_absolute_forms_are_red():
@@ -258,7 +258,7 @@ def test_d5_positive_other_orchestrator_names_are_clean():
 
 
 def test_d5_positive_holder_module_itself_is_clean():
-    rel = "src/godot_qa_toolkit/mutation/map_generate.py"
+    rel = "src/godot_qa_toolkit/attrmap/map_generate.py"
     tree = ast.parse(
         "def f():\n    from ..measurement.orchestrator import"
         " run_measurement\n")

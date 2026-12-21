@@ -81,7 +81,7 @@ def test_fr3_tests_entry_keeps_early_renewal(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     import godot_qa_toolkit.cli as cli_mod
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
 
     proj = _make_project(tmp_path)
     _write_map(proj, _fresh_doc(proj))
@@ -197,7 +197,7 @@ def test_ld2_missing_stored_hash_masks_toolchain_drift(tmp_path,
     存储非空且现算不同 → 具名漂移因素（两侧咬合，防「探测整段被删」的
     假绿）。"""
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation.map_contract import \
+    from godot_qa_toolkit.attrmap.map_contract import \
         _report_hash_drift_reason
 
     proj = _make_project(tmp_path)
@@ -223,7 +223,7 @@ def test_ld2_status_fresh_when_stored_hash_absent(tmp_path, monkeypatch):
     """L-D② 端到端面：存储哈希缺席 + 现算哈希必然不同 → `status` 仍判
     fresh（QA-R9 真机实测的掩蔽形态在 status 级成立）。"""
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
@@ -242,7 +242,7 @@ def test_ld2_status_full_when_stored_hash_drifts(tmp_path, monkeypatch):
     """L-D② 红锚（端到端对照侧）：存储非空且现算不同 → `status` 判不新鲜
     并带 report_recipe_hash 因素（探测链没被整段删掉的证明）。"""
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)

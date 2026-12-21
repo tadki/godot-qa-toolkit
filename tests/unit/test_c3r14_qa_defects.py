@@ -77,7 +77,7 @@ def test_renew_tmp_name_is_process_unique(tmp_path, monkeypatch):
     """.renew-tmp 带进程唯一后缀：并发败者不再 FileNotFoundError、
     旧图字节不被误动（源码级钉子：唯一名拼装在场）。"""
     src = (Path(__file__).resolve().parents[2] / "src"
-           / "godot_qa_toolkit" / "mutation" / "verdict_source.py")
+           / "godot_qa_toolkit" / "attrmap" / "verdict_source.py")
     text = src.read_text(encoding="utf-8")
     assert ".renew-tmp.{" in text
     assert "os.getpid()" in text
@@ -132,7 +132,7 @@ def test_increment_refuses_baseline_missing_test_verdicts(tmp_path):
 
 def test_prepare_increment_renewal_refuses_missing_table(tmp_path):
     """verdict_source 增量续新入口同样具名拒绝（refresh 阶梯侧）。"""
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, _prepare_increment_renewal,
     )
 
@@ -252,7 +252,7 @@ def test_recipe_hash_ignores_feature_structure():
 def test_feature_drift_marks_changed_feature(tmp_path):
     """feature 内容漂移进变更面（rel 用盘上路径，classify 前缀一致）；
     pristine 不失配。"""
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
     import hashlib
 
     feats = tmp_path / "addons" / "gqt_gherkin" / "features"
@@ -370,7 +370,7 @@ def test_status_names_missing_feature_sha256(tmp_path):
     feats.mkdir(parents=True)
     (feats / "a.feature").write_text("Feature: A\n")
     doc = {"file_sha256": {}, "tests_face": {}}  # 无 feature_sha256 键
-    from godot_qa_toolkit.mutation.map_contract import _feature_face_drift
+    from godot_qa_toolkit.attrmap.map_contract import _feature_face_drift
 
     drift = _feature_face_drift(str(tmp_path), doc)
     assert drift is not None and "missing" in drift, drift
@@ -436,7 +436,7 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
     map_dir = tmp_path / ".qa-cache"
     map_dir.mkdir()
     (map_dir / "attribution-map.json").write_text(_json.dumps(doc))
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     f.write_text("Feature: A edited\n")
     st = status(str(tmp_path), [])
@@ -487,7 +487,7 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
     map_dir = tmp_path / ".qa-cache"
     map_dir.mkdir()
     (map_dir / "attribution-map.json").write_text(_json.dumps(doc))
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(tmp_path), [])
     assert st.get("fresh") is False

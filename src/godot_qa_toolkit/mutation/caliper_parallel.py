@@ -226,7 +226,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     hang_run_id = _hang_reg.run_id() or uuid.uuid4().hex
     if not _hang_reg.run_id():
         _hang_reg.configure(project_root, hang_run_id)
-    from .face_events import current_events
+    from ..attrmap.face_events import current_events
     from ..run_switches import get_active_switches
     payloads = _chunk_payloads(
         path=path, project_root=project_root,

@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 def test_features_disk_sha256_public_named_interface(tmp_path):
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import verdict_source as vs
 
     feats = tmp_path / "addons" / "gqt_gherkin" / "features"
     feats.mkdir(parents=True)

@@ -34,12 +34,24 @@ def main() -> int:
 
     # 判据里的路径字面量统一以 `<P>/...` 形态出现；P 与 TREES 的键同一来源。
     P = rel_of(src_root)
-    INTERNAL = {f"{P}/mutation/{n}.py"
-                for n in ("map_contract", "verdict_source", "truth_select")}
     FILES = sorted(src_root.rglob("*.py"))
     TREES = {rel_of(p): ast.parse(p.read_text(encoding="utf-8"))
              for p in FILES}
     RAW = {rel_of(p): p for p in FILES}
+    # SEE-1771 r5：地图域迁 attrmap；历史树（pre-split）回退 mutation/。
+    def _pick(n: str) -> str:
+        for base in ("attrmap", "mutation"):
+            cand = f"{P}/{base}/{n}.py"
+            if cand in TREES:
+                return cand
+        return f"{P}/mutation/{n}.py"
+
+    INTERNAL = {f"{P}/{base}/{n}.py"
+                for base in ("attrmap", "mutation")
+                for n in ("map_contract", "verdict_source", "map_source",
+                          "map_generate", "face_events", "map_disclosure",
+                          "map_plan", "truth_select")}
+    INTERNAL = {f for f in INTERNAL if f in TREES}
     ALIAS = {(rel_of(f), a.asname or a.name): a.name for f in FILES
              for n in ast.walk(TREES[rel_of(f)])
              if isinstance(n, ast.ImportFrom) for a in n.names}
@@ -78,9 +90,8 @@ def main() -> int:
         return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                    and n.func.id == name for n in ast.walk(node))
 
-    TS, MC, VS = (f"{P}/mutation/truth_select.py",
-                  f"{P}/mutation/map_contract.py",
-                  f"{P}/mutation/verdict_source.py")
+    TS, MC, VS = _pick("truth_select"), _pick("map_contract"), \
+        _pick("verdict_source")
     s1 = [f for f, _ in calls({"ensure_map"}) if f not in INTERNAL]
     s2 = rx(r"_explicit_map_stale")
     mpv_refs, mpv = rx(r"\bmap_preview_state\b"), func(TS, "map_preview_state")

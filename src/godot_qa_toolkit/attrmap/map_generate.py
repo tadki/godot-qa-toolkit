@@ -26,7 +26,7 @@ def measure_map_doc(root: str, targets: "list[str]", recipe: dict, *,
     调用点的顺序保持不变）。timeout_s=None 时不传 timeout_s 形参
     （与改前缺席逐值一致，编排侧默认不生效）。"""
     from ..measurement.orchestrator import run_measurement
-    from .runner import note_shadowio_leg_diagnostics
+    from ..mutation.runner import note_shadowio_leg_diagnostics
     result = run_measurement(
         root, targets, recipe, test_attribution=True,
         attribution_out=attribution_out,

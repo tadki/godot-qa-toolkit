@@ -107,7 +107,7 @@ class _LadderRecorder:
     `_prepare_increment_renewal`，记录动作与形参（无 Godot）。"""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        import godot_qa_toolkit.mutation.verdict_source as vs
+        import godot_qa_toolkit.attrmap.verdict_source as vs
 
         self.full = 0
         self.inc = 0
@@ -126,8 +126,8 @@ class _LadderRecorder:
 
     def run(self, proj: Path, doc: dict,
             files: "list[str]" = ["prod.gd"]) -> None:
-        import godot_qa_toolkit.mutation.map_contract as mc
-        from godot_qa_toolkit.mutation.verdict_source import (
+        import godot_qa_toolkit.attrmap.map_contract as mc
+        from godot_qa_toolkit.attrmap.verdict_source import (
             _prepare_drift_state,
         )
 
@@ -144,8 +144,8 @@ def _run_increment_via_ladder(monkeypatch, proj: Path, baseline: dict,
     替换为真实形态假腿，无 Godot），返回落盘产物。"""
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
-    import godot_qa_toolkit.mutation.map_contract as mc
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
 
     # load_baseline 的入口守恒要求 gut_full 臂携带 file 边键（真实产物
     # 形态；test_c3r19 简化工厂缺省）
@@ -342,7 +342,7 @@ def test_c6_view_failure_keeps_old_map_bytes(tmp_path, monkeypatch):
     import hashlib as _hl
 
     import godot_qa_toolkit.measurement.increment as inc
-    from godot_qa_toolkit.mutation.map_contract import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         MapContractError, refresh,
     )
 
@@ -420,7 +420,7 @@ def test_c11_leg_failure_section_keeps_planned_rerun_keys(
                                "feature_changed", "feature_new",
                                "feature_removed", "unknown")}
     classes["feature_changed"] = ["demo"]
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.attrmap.map_plan import (
         ArmPlan, PlanInputs, RefreshPlan,
     )
 
@@ -450,8 +450,8 @@ def test_c14_non_locatable_change_named_failure_no_rebuild(
     （`increment_not_eligible: …`）、零执行器、地图字节不变；不再写
     `increment.reason` 的全量产物（原「两臂全量」动作已由决策 28 取代）。"""
     import godot_qa_toolkit.measurement.increment as inc
-    import godot_qa_toolkit.mutation.map_contract as mc
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    import godot_qa_toolkit.attrmap.verdict_source as vs
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)

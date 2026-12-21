@@ -113,7 +113,7 @@ def test_status_names_report_hash_drift_alongside_pristine(tmp_path):
     cache.mkdir()
     (cache / "attribution-map.json").write_text(json.dumps(doc),
                                                 encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []

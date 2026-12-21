@@ -273,7 +273,8 @@ def _cov_probes_evidence(path, src, tests_glob, evidence_out, min_percent,
     无效 → 具名 run_error。返回 ((arms_ok, probes), None) 或 (None, err)。
     C3-R18（定案 22）：doc 装载走契约只读视图。"""
     from ..mutation import truth_select as _truth
-    from ..mutation.map_contract import MapContractError, view as _mc_view
+    from ..map_errors import MapContractError
+    from ..attrmap.map_contract import view as _mc_view
 
     try:
         doc = _mc_view(project_root).doc

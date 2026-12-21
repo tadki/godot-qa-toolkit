@@ -153,7 +153,7 @@ def test_matrix_gherkin_leg_success_green_and_heals(tmp_path, monkeypatch):
     map_file.write_text(json.dumps(doc, ensure_ascii=False),
                         encoding="utf-8")
 
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     feat.write_text(feat.read_text(encoding="utf-8")
                     + "# harden-R1 success probe\n", encoding="utf-8")

@@ -77,7 +77,8 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, face_events, killbail
+from . import caliperchunks, killbail
+from ..attrmap import face_events
 
 
 def _godot_project_path(project_root: str) -> str:

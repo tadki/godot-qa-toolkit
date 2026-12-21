@@ -209,7 +209,7 @@ def test_spec053_bare_dirs_end_to_end_real_godot(tmp_path, monkeypatch):
     # 引擎拉起走 tests/support 单点（A5/S5）；导入 env 每次独立 HOME
     # 根（A4/③，SEE-1684）
     engine_import_project(proj, godot_bin=real_godot, timeout=550)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(proj), ["prod.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -253,9 +253,10 @@ def test_spec053_bare_dirs_end_to_end_real_godot(tmp_path, monkeypatch):
     before_bytes = map_file.read_bytes()
     victim.write_text(keep + "\nfunc broken(:\n", encoding="utf-8")
     from godot_qa_toolkit.measurement.increment import IncrementError
-    from godot_qa_toolkit.mutation.map_contract import MapContractError, \
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_contract import \
         refresh as _refresh
-    from godot_qa_toolkit.mutation.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
 
     import pytest
 

@@ -283,7 +283,7 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_FACE_SCRIPT_BY_BASENAME": "owner runner.py；写 runner_dryrun.py:141-142（跨文件重绑）+ tests 原地键操作；读 reporting.py:515/893；tests patch test_see1738_wait_samples_real_forms.py",
         "_LAST_LEG_TAIL": "owner runner.py；写 runner.py:769-770；读 runner.py:913 + 活绑定 runner_support.py:183-204；tests 读 test_see1728_k.py",
     },
-    "src/godot_qa_toolkit/mutation/face_events.py": {
+    "src/godot_qa_toolkit/attrmap/face_events.py": {
         "_PREPARE_EVENTS": "owner face_events.py；写 :95/115/140（global）；读 prepare 事件投影",
     },
     "src/godot_qa_toolkit/mutation/hang_registry.py": {

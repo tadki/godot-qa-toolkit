@@ -379,7 +379,7 @@ def test_feature_rerun_does_not_force_full_fallback(tmp_path):
 def test_gherkin_ratio_cap_named_fallback(tmp_path):
     """feature 重跑面超自身比例上限 → 臂级全量（C3-R32：在计划层仲裁
     ——`decide` 对 feature 因素取 full、GUT 臂零进程）。"""
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.attrmap.map_plan import (
         GHERKIN_OVERFLOW_FULL, ArmPlan, Factor, FactorReport, PlanInputs,
         RefreshPlan, decide,
     )

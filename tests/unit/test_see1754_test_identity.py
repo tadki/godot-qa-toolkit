@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from godot_qa_toolkit.mutation import equivalent, test_identity, \
-    verdict_source
+from godot_qa_toolkit.attrmap import verdict_source
+from godot_qa_toolkit.mutation import equivalent, test_identity
 
 
 def test_normalize_base_strips_res_and_dot_slash():

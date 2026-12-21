@@ -98,7 +98,7 @@ def _real_build_arm(tmp_path, monkeypatch):
             {"kind": "file", "value": "calc_sign.gd"}]}}),
         encoding="utf-8")
     engine_import_project(root, godot_bin=godot, timeout=550)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out

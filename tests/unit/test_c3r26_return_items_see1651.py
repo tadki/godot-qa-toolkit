@@ -113,7 +113,7 @@ def test_matrix_content_change_test_body_form_real_godot(tmp_path,
     (root / "data.tres").write_text(
         VALID_TRES.replace("[resource]\n",
                            "[resource]\nk = 2\n"), encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -215,9 +215,10 @@ def test_matrix_parse_error_voids_renewal_real_godot(tmp_path, monkeypatch):
     修好脚本后下一次 refresh 自动重做并成功（不再走保守记红 + 命令成功）。
     """
     from godot_qa_toolkit.measurement.increment import IncrementError
-    from godot_qa_toolkit.mutation.map_contract import MapContractError, \
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_contract import \
         refresh
-    from godot_qa_toolkit.mutation.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
 
     root = _v1._build_same_name_project(tmp_path / "r26-parse")
     _v1._build_map(root, monkeypatch)

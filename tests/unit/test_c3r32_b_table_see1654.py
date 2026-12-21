@@ -71,8 +71,8 @@ def test_r8c_disabled_placeholder_kept_as_empty_dict(tmp_path, monkeypatch):
     原样继承（不洗白、不凭空造 valid 臂）。"""
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
-    import godot_qa_toolkit.mutation.map_contract as mc
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
@@ -111,8 +111,8 @@ def test_r9_deletion_only_on_invalid_baseline_cleans_without_rerun(
     两臂全量，X53.b）。"""
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
-    import godot_qa_toolkit.mutation.map_contract as mc
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
 
     proj = _make_project(tmp_path)
     doc = _strip_gherkin_arm(_fresh_doc(proj))
@@ -168,8 +168,8 @@ def test_r4_arm_full_whole_arm_replacement_with_leg_evidence(
     （§2.4 整臂档——leg_evidence 由腿内同一读回函数现算）。"""
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
-    import godot_qa_toolkit.mutation.map_contract as mc
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
@@ -258,7 +258,7 @@ def test_unreachable_non_inheritable_partial_merge_never_planned():
     """不可达格 1（F2 病格）：不可继承基线 × 普通增量 × L1（部分合并）
     ——计划结构上不可达：`decide` 对「不可继承 + 重跑面非空」一律臂级
     全量，永不给出 (不可继承, rerun) 组合（X17：「valid 标签的部分臂」）。"""
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.attrmap.map_plan import (
         Factor, FactorReport, PlanInputs, decide,
     )
 
@@ -290,7 +290,7 @@ def test_unreachable_arm_full_with_empty_surface_hits_recipe_gate(
 
     _recipe, error = build_recipe(proj)
     assert error is not None and "no .feature files" in error, error
-    from godot_qa_toolkit.mutation.map_contract import _build_plan
+    from godot_qa_toolkit.attrmap.map_contract import _build_plan
 
     plan = _build_plan(str(proj), doc, ["prod.gd"])
     assert plan.face == "universe", plan
@@ -305,7 +305,7 @@ def test_unreachable_arm_full_with_empty_surface_hits_recipe_gate(
 def test_o10_last_cost_sums_gherkin_leg():
     """`status.last_cost` = `arm_exec_s + gherkin_leg_exec_s`（两个既有键
     相加，不新增键；缺腿记录 = GUT 臂值；全缺 = "unknown"）。"""
-    from godot_qa_toolkit.mutation.map_contract import _last_measured_cost
+    from godot_qa_toolkit.attrmap.map_contract import _last_measured_cost
 
     assert _last_measured_cost({"increment": {"arm_exec_s": 1.5,
                                               "gherkin_leg_exec_s": 0.75}}) \

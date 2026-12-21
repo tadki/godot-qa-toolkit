@@ -19,7 +19,8 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit.gutexec import engine, resident
-from godot_qa_toolkit.mutation import map_contract, truth_select
+from godot_qa_toolkit.attrmap import map_contract
+from godot_qa_toolkit.mutation import truth_select
 
 
 def _hold_flock(lock_path: Path) -> subprocess.Popen:
@@ -141,7 +142,7 @@ def test_renew_budget_clamps_stage_and_never_flips_success(
         time.sleep(0.3)
         return None
 
-    from godot_qa_toolkit.mutation import verdict_source
+    from godot_qa_toolkit.attrmap import verdict_source
     monkeypatch.setattr(verdict_source, "_prepare_build_missing", _slow_build)
     # 装填后校验桩：假阶段不产出真地图，校验面用最小桩放行（H-2 的
     # 被测对象是预算语义，不是装填校验）。
@@ -174,7 +175,7 @@ def test_renew_budget_preflight_trips_before_work(tmp_path, monkeypatch):
     monkeypatch.setattr(map_contract, "status", _slow_status)
     monkeypatch.setattr(truth_select, "map_path", lambda p: None)
 
-    from godot_qa_toolkit.mutation import verdict_source
+    from godot_qa_toolkit.attrmap import verdict_source
     calls = []
     monkeypatch.setattr(verdict_source, "_prepare_build_missing",
                         lambda *a, **k: calls.append(a))

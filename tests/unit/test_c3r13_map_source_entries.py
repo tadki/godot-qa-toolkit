@@ -84,8 +84,8 @@ def test_renewal_failure_named_json_all_entries(
     """续新失败四类 × 四入口：具名 JSON、零 traceback、退出码 1。"""
     proj = _bare_project(tmp_path)
     import godot_qa_toolkit.cli as cli_mod
-    import godot_qa_toolkit.mutation.map_contract as mc
-    from godot_qa_toolkit.mutation.verdict_source import BaselineSourceError
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
 
     def failing_refresh(*_a, **_k):
         if exc_name == "map_unreadable":
@@ -185,7 +185,7 @@ def _run_map_source_mutation(proj: Path, extra: list, monkeypatch) -> tuple:
     from contextlib import redirect_stdout, redirect_stderr
 
     import godot_qa_toolkit.cli as cli_mod
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
 
     for k, v in _MAP_SOURCE_ENV.items():
         monkeypatch.setenv(k, v)
@@ -249,7 +249,7 @@ def test_tests_entry_map_source_first_mutation_after_csv_change(
     for _k, _v in _MAP_SOURCE_ENV.items():
         monkeypatch.setenv(_k, _v)
     monkeypatch.setenv("GQT_GODOT_BIN", _godot)
-    from godot_qa_toolkit.mutation.map_contract import refresh as _map0
+    from godot_qa_toolkit.attrmap.map_contract import refresh as _map0
     _map0(str(proj), ["src/calc_sign.gd"], timeout_s=500)
     (proj / "data" / "table.csv").write_text("k,v,changed2\n")
     (proj / "data" / "i18n.csv").write_text("KEY,text\nHELLO,Hey\n")

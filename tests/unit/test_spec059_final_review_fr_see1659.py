@@ -114,7 +114,7 @@ def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
     经生产入口驱动（复核返工目标5：恢复直接钉——续新 spy 若被触达即
     本判据红）。"""
     import godot_qa_toolkit.cli as cli_mod
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
 
     proj = _make_project(tmp_path)
     calls: list = []
@@ -259,7 +259,7 @@ def _increment_classes(**over):
 
 
 def _plan_rerun_features(gut_rerun, dropped):
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.attrmap.map_plan import (
         ArmPlan,
         PlanInputs,
         RefreshPlan,
@@ -276,7 +276,7 @@ def _plan_rerun_features(gut_rerun, dropped):
 
 
 def _plan_clean_all_features(gut_rerun, dropped):
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.attrmap.map_plan import (
         ArmPlan,
         PlanInputs,
         RefreshPlan,

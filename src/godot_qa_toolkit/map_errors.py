@@ -1,0 +1,26 @@
+"""地图契约错误类型（SEE-1771 r5：中立契约叶）。
+
+MapContractError / MapLockWaitTimeoutError 是归属地图域的对外契约面：
+measurement 的续新预算边界与 CLI 的 map-update 具名 JSON 出口都要兜住
+这两个类型——放中立叶让 measurement 无需反向依赖地图域即可抛出同型
+具名失败，避免 attrmap ↔ measurement 成环。零包内依赖（红线③）。"""
+
+from __future__ import annotations
+
+
+class MapContractError(Exception):
+    """map 契约违反（视图构造期断言失败 / refresh 失败不装半成品）。"""
+
+
+class MapLockWaitTimeoutError(MapContractError):
+    """地图锁等待超限（SEE-1720 §SPEC-003：地图锁等待有上限）。
+
+    具名失败、绝不无锁继续（既有纪律：要么等，要么具名失败）；
+    ``cap_s``/``source`` 随异常携带供披露。MapContractError 子类——
+    CLI 的 map-update 既有具名 JSON 出口直接兜住。"""
+
+    def __init__(self, message: str, cap_s: "float | None" = None,
+                 source: str = ""):
+        super().__init__(message)
+        self.cap_s = cap_s
+        self.source = source

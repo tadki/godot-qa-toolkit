@@ -133,7 +133,7 @@ def test_matrix_feature_change_increment_real_godot(tmp_path, monkeypatch):
     feat.write_text(
         feat.read_text(encoding="utf-8") + "# touched by C3-R25\n",
         encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -284,7 +284,7 @@ def test_matrix_content_change_real_godot(tmp_path, monkeypatch):
     _v1._build_map(root, monkeypatch)
     map_file = root / ".qa-cache" / "attribution-map.json"
     (root / "data.tres").write_text("k=2\n", encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out

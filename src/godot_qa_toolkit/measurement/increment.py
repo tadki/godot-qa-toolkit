@@ -967,7 +967,7 @@ def _merge_arm(arm: dict, fresh: dict, dropped: set[str],
 def _gut_fallback_factor(reason: str, renewal_due: bool) -> "object | None":
     """GUT 侧回退候选因素（先算齐再仲裁，§1.4；类内顺序沿现值）。
     校准到期仅在续新确实到期时算候选（`renewal_due`）。"""
-    from ..mutation.map_plan import Factor
+    from ..attrmap.map_plan import Factor
 
     if reason != "incremental" and (reason != "calibration_due_fallback"
                                     or renewal_due):
@@ -977,7 +977,7 @@ def _gut_fallback_factor(reason: str, renewal_due: bool) -> "object | None":
 
 def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | None":
     """feature 重跑面超自身比例上限的因素（§1.4 feature 侧）。"""
-    from ..mutation.map_plan import GHERKIN_OVERFLOW_FULL, Factor
+    from ..attrmap.map_plan import GHERKIN_OVERFLOW_FULL, Factor
 
     feature_rerun = tuple(sorted(invalidation.get("feature_rerun") or ()))
     gherkin_known = len(_baseline_gherkin_feature_keys(baseline))
@@ -993,7 +993,7 @@ def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | No
 def _plan_inputs(baseline: dict, classes: dict, invalidation: dict,
                  rerun: "set[str]", since_full: int) -> "object":
     """PlanInputs 装配（重跑面与可继承性，map_plan 类型的增量侧输入）。"""
-    from ..mutation.map_plan import PlanInputs
+    from ..attrmap.map_plan import PlanInputs
 
     garm = (baseline.get("arms") or {}).get("gherkin")
     gh_state = (baseline.get("arms_state") or {}).get("gherkin") or {}
@@ -1023,7 +1023,7 @@ def build_increment_plan(root: Path, injected_recipe: dict, baseline: dict,
     """计划输入构建（C3-R32 同源核心：`_increment_decision` + feature 面
     因素探测 → `map_plan` 类型）。map_contract 收集器与直调入口共用
     本实现——决策只此一处；腿只执行。返回 (PlanInputs, 附加因素)。"""
-    from ..mutation.map_plan import Factor, PlanInputs
+    from ..attrmap.map_plan import Factor, PlanInputs
 
     classes, invalidation, rerun, reason = _increment_decision(
         root, injected_recipe, baseline, sorted(changed_files),
@@ -1173,7 +1173,7 @@ def run_attribution_increment(project_root: "str | Path",
     if plan is None:
         # 直调兼容（C3-R32）：无计划入参时按同一决策核心现场构建——
         # 锁内流程仍只执行计划。
-        from ..mutation.map_plan import FactorReport, decide
+        from ..attrmap.map_plan import FactorReport, decide
 
         _root = Path(project_root).resolve()
         _baseline = load_baseline(baseline_path)
@@ -1220,7 +1220,7 @@ def _gherkin_rerun_surface(root: Path, invalidation: dict,
     feature（同一盘上检测源）。"""
     if not arm_full_reason:
         return set(invalidation.get("feature_rerun") or [])
-    from ..mutation.verdict_source import features_disk_sha256
+    from ..attrmap.verdict_source import features_disk_sha256
 
     return set(features_disk_sha256(root))
 
@@ -1283,7 +1283,7 @@ def _gherkin_renewal_section(
     if action == "full":
         gherkin_rerun = _gherkin_rerun_surface(root, invalidation,
                                                plan.feature.reason)
-        from ..mutation.verdict_source import features_disk_sha256
+        from ..attrmap.verdict_source import features_disk_sha256
 
         gherkin_dropped = sorted(
             set(_baseline_gherkin_feature_keys(baseline))

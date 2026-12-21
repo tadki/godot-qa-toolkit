@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .map_plan import (
+from ..attrmap.map_plan import (
     MISSING_FINGERPRINT_FULL,
     MapContractError,
     Factor,
@@ -29,7 +29,7 @@ from .map_plan import (
     check_view_contract,
     decide,
 )
-from .verdict_source import (
+from ..attrmap.verdict_source import (
     BaselineSourceError,
     _assert_map_arm_valid,
     _assert_map_schema,
@@ -37,7 +37,7 @@ from .verdict_source import (
     assert_map_fresh,
     features_disk_sha256,
 )
-from .truth_select import map_path
+from ..mutation.truth_select import map_path
 
 
 def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
@@ -51,7 +51,7 @@ def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None
-    from .truth_select import _current_report_recipe_hash
+    from ..mutation.truth_select import _current_report_recipe_hash
 
     computed = _current_report_recipe_hash(str(Path(root).resolve()))
     if computed is None and doc.get("recipe_buildable"):
@@ -121,7 +121,7 @@ def _collect_factors(root: str, doc: dict,
         _assert_map_arm_valid(doc)
     except BaselineSourceError as e:
         factors.append(Factor("arms", "structure", f"arms: {e}"))
-    from .verdict_source import (
+    from ..attrmap.verdict_source import (
         _assert_recipe_pristine,
         _assert_target_files,
         _assert_tests_face,
@@ -165,7 +165,7 @@ def _collect_factors(root: str, doc: dict,
             factors.append(Factor("feature", "feature",
                                   f"feature_sha256: {feature_drift}"))
     factors.extend(_view_factors(doc))
-    from .verdict_source import _prepare_drift_state
+    from ..attrmap.verdict_source import _prepare_drift_state
 
     try:
         changed, drift, _ok = _prepare_drift_state(doc, root, files)
@@ -314,7 +314,7 @@ def view(project_root: str) -> MapView:
     prepare 重建）。"""
     # map_path 的函数内 import 是打桩 seam（打桩点在 truth_select 模块
     # 属性，与 `_refresh_locked` 的 fresh 分支同一约定）——不是冗余绑定。
-    from .truth_select import map_path
+    from ..mutation.truth_select import map_path
 
     root = str(Path(project_root).resolve())
     path = map_path(Path(root))
@@ -458,7 +458,7 @@ def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
 
     同一 run 可能有两段 prepare（gate 早续新 + 主准备链）：第二次的空结果
     不覆盖第一次的真实事件（record_prepare_events 并集合并语义）。"""
-    from .face_events import capture_changed_test_events, \
+    from ..attrmap.face_events import capture_changed_test_events, \
         record_prepare_events
     try:
         record_prepare_events(capture_changed_test_events(root, doc, files))
@@ -488,7 +488,7 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     已完成的续新不再检查预算。"""
     files = files or []
     root = str(Path(project_root).resolve())
-    from .truth_select import (_refresh_lock, map_path,
+    from ..mutation.truth_select import (_refresh_lock, map_path,
                                resolve_map_lock_wait_s)
 
     budget_s, budget_source = resolve_renew_budget_s(
@@ -525,7 +525,7 @@ def measure_map_doc(root: str, targets: "list[str]", recipe: dict, *,
     """建图/重建测量腿的具名正门（SEE-1771 §SPEC-001）：mutation 侧
     触发 `run_measurement` 的单点——全量建图与旧 schema 重建都只经本
     入口（实现体 `mutation/map_generate.py`），不得直调编排器。"""
-    from .map_generate import measure_map_doc as _impl
+    from ..attrmap.map_generate import measure_map_doc as _impl
     return _impl(root, targets, recipe, attribution_out=attribution_out,
                  timeout_s=timeout_s,
                  intolerant_config=intolerant_config,
@@ -555,7 +555,7 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
     （规则表末条为新鲜——阶梯只在 stale 时进入，表是全函数，无兜底。）
     SEE-1668 §SPEC-003（Owner 2-b）：renew_deadline 三元组透传到插桩
     制备段的逐文件预算边界；未传时行为与改前一致。"""
-    from .verdict_source import (
+    from ..attrmap.verdict_source import (
         _prepare_build_missing,
         _prepare_full_rebuild,
         _prepare_increment_renewal,
@@ -613,10 +613,10 @@ def _refresh_locked(root: str, files: "list[str]",
     # `map_path`，使它在整个函数域成为局部名，锁内复检 fresh 的早退
     # 分支触发 UnboundLocalError（已有新鲜地图时四个入口全坏）。
     import time as _time
-    from .truth_select import (
+    from ..mutation.truth_select import (
         MutationSelectionError, SelectionError, load_map, map_path,
     )
-    from .verdict_source import (
+    from ..attrmap.verdict_source import (
         _prepare_build_missing,
         _prepare_drift_state,
     )
@@ -766,7 +766,7 @@ class MapView:
     # ---- 选面查询（委托既有单一实现，视图只做薄封装）----
     def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
         """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
-        from .truth_select import _tests_for_target
+        from ..mutation.truth_select import _tests_for_target
 
         return _tests_for_target(self.project_root,
                                  (self.doc.get("arms") or {})
@@ -774,7 +774,7 @@ class MapView:
 
     # ---- 仅可执行 GUT 红集（mutation 判定消费；gherkin 身份不可执行）----
     def executable_reds(self) -> "dict[str, tuple[str, str, str]]":
-        from .verdict_source import _red_entries
+        from ..attrmap.verdict_source import _red_entries
 
         out: dict[str, tuple[str, str, str]] = {}
         for ident, (cls, script, name) in _red_entries(self.doc).items():
@@ -783,7 +783,7 @@ class MapView:
 
     # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
     def gherkin_gate(self, rel: str) -> dict:
-        from .truth_select import _gherkin_disclosure
+        from ..mutation.truth_select import _gherkin_disclosure
 
         return _gherkin_disclosure(self.doc, rel)
 

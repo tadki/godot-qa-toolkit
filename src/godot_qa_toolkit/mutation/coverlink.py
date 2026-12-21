@@ -713,7 +713,8 @@ def _prefilter_resolve_map(project_root, map_path, reasons) -> tuple:
     路径的裸装载（read_doc_at）退役（它把文件路径当项目根裸装载，任何
     路径都抛 BaselineSourceError；地图唯一、位置由代码决定，selection
     链的路径即契约默认位置）。"""
-    from .map_contract import MapContractError, view as _mc_view
+    from ..map_errors import MapContractError
+    from ..attrmap.map_contract import view as _mc_view
 
     root = str(Path(project_root).resolve())
     doc: dict | None = None

@@ -160,7 +160,7 @@ def test_incremental_refresh_used_on_stale(tmp_path, monkeypatch):
     # §SPEC-035/S4：续新归 refresh 契约（resolve_selection 固定 renew=False）
     # ——stale 由 coverage 的 ensure 单一委托 refresh 走增量，不再由 resolve
     # 侧续新；此处以桩驱动 refresh 完成增量重装。
-    from godot_qa_toolkit.mutation import map_contract as _mc
+    from godot_qa_toolkit.attrmap import map_contract as _mc
 
     def fake_refresh(root, files, timeout_s=600):
         fake_increment(root, None, None, files[0] if files else None)

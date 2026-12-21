@@ -191,7 +191,7 @@ def _map_problem(root: Path, target_file: str | None) -> list[dict]:
     try:
         # §SPEC-032/D1：plan 的 map 段改调契约 status（只读、全集判、
         # would_refresh 含范围与成本）——其余探测面逐位不动
-        from .map_contract import status
+        from ..attrmap.map_contract import status
         st = status(str(root), [])
     except Exception as e:  # noqa: BLE001 — 探测失败如实落 warning
         return [_problem("warning", "map_state_unknown",

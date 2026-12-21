@@ -103,7 +103,7 @@ def test_status_fresh_path_probes_toolchain_face(tmp_path):
     fresh 路径不探测 → 判新鲜，本测为红）。"""
     proj = _make_project(tmp_path)
     _drift_toolchain_face(proj)
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []
@@ -124,7 +124,7 @@ def test_status_fresh_path_probes_bin_target_change(tmp_path, monkeypatch):
                      'exit 0\n', encoding="utf-8")
     other.chmod(0o755)
     monkeypatch.setenv("GQT_GODOT_BIN", str(other))
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []
@@ -164,7 +164,7 @@ def test_no_bin_process_names_bin_built_map_stale(tmp_path):
     st_json = _run_py(
         proj,
         "import json; "
-        "from godot_qa_toolkit.mutation.map_contract import status; "
+        "from godot_qa_toolkit.attrmap.map_contract import status; "
         "st = status(sys.argv[1], ['prod.gd']); "
         "print(json.dumps({'fresh': st.get('fresh'), "
         "'would_refresh': st.get('would_refresh'), "
@@ -188,7 +188,7 @@ def test_feature_content_change_stays_increment(tmp_path):
     feat = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
     feat.write_text(feat.read_text(encoding="utf-8") + "# touched\n",
                     encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []
@@ -208,7 +208,7 @@ def test_assert_map_fresh_names_toolchain_drift(tmp_path):
     pristine → 不抛，本测为红）。"""
     proj = _make_project(tmp_path)
     doc = _drift_toolchain_face(proj)
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, assert_map_fresh,
     )
 
@@ -222,7 +222,7 @@ def test_assert_map_fresh_passes_consistent_toolchain_face(tmp_path):
     过期——0d14f98 与修后都必须绿）。"""
     proj = _make_project(tmp_path)
     doc = _write_real_map(proj)
-    from godot_qa_toolkit.mutation.verdict_source import assert_map_fresh
+    from godot_qa_toolkit.attrmap.verdict_source import assert_map_fresh
 
     assert_map_fresh(str(proj), doc, ["prod.gd"])
 

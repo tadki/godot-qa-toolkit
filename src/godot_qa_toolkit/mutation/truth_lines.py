@@ -224,7 +224,7 @@ def ownership_for(project_root: str, target_file: str):
         if mp.get("file_sha256_bound") \
                 and sel.get("source") == "runtime_mapping":
             # C3-R18（定案 22）：doc 装载走契约只读视图（零裸读）。
-            from .map_contract import view as _mc_view
+            from ..attrmap.map_contract import view as _mc_view
             doc = _mc_view(project_root).doc
             owner = RuntimeOwnership(project_root, doc)
             owner.source = "runtime_mapping"

@@ -3,11 +3,11 @@
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[gut-and-doctor.md](../contracts/gut-and-doctor.md)（`gqt gut run`），[mutation-execution.md](../contracts/mutation-execution.md)（变异的执行机制），[envelope.md](../contracts/envelope.md)（等待上限与写入边界）
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-21，源码 `967e1781`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-21，源码 `c22fe918`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
-- **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明；诊断透传的解析与通道适配（单点 `diagnostics.gut_diagnostics`，见 §2 模块表）。
+- **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明；诊断透传的解析与通道适配（单点 `diagnostics.gut_diagnostics`，见 §2 模块表）；GUT 诊断累积面的单持有者（`diagnostics_ledger.py`，按域分桶，见 §5.1）。
 - **不负责**：变异体的生成、判定、击杀即停与路由语义（在 `mutation/`）；测量与建图编排（在 `measurement/`）；输出键的精确定义（归关联契约）。
 
 ## 2. 结构与数据流
@@ -28,9 +28,10 @@ flowchart TB
     COLD --> WS["workspace：导入缓存判据"]
     SESSION --> WS
     ENGINE --> DIGEST["digest.py"]
+    CALLER -.-> LEDGER["diagnostics_ledger：GUT 诊断累积面，按域分桶"]
 ```
 
-读图：业务包不直接拉引擎，全部经三个入口之一；三个入口最终都落到 `engine.py` 的进程创建原语。选面投影与输出判定是冷、常驻两侧共用的两块；`workspace` 的槽克隆原语由调用方在建工作区时使用，本图只画入口对它的依赖。
+读图：业务包不直接拉引擎，全部经三个入口之一；三个入口最终都落到 `engine.py` 的进程创建原语。选面投影与输出判定是冷、常驻两侧共用的两块；`workspace` 的槽克隆原语由调用方在建工作区时使用，本图只画入口对它的依赖。各业务包另直接读写 `diagnostics_ledger` 的累积面（§5.1），不经三个入口，图上用虚线表示。
 
 | 模块 | 承载 |
 |---|---|
@@ -43,6 +44,7 @@ flowchart TB
 | `face.py` | GUT 选面判据与脚本枚举（`gqt gut run` 的分片枚举单源） |
 | `host_gd.py` | 引擎侧宿主 GDScript 常量与宿主和 Python 之间的 marker 协议 |
 | `diagnostics.py` | 诊断透传的唯一公用入口 `gut_diagnostics(stdout, stderr, …)`：解析单源 `parse.extract_gut_diagnostics`；两种通道形态——分离两路（引擎块只从 stderr）与合流腿日志（引擎块从 stdout），条目同形 `{source, level, text, script?}`。所有跑 GUT 的路径都调它，不各自接一套 |
+| `diagnostics_ledger.py` | GUT 诊断累积面的唯一持有者：真身 `_LEDGERS` 按 `mutation` / `measurement` / `gherkin` 三个域分桶，只经显式接口读写（§5.1）；只依赖标准库 |
 
 ### 2.1 三个入口
 
@@ -124,11 +126,13 @@ sequenceDiagram
 | 带插桩钩子的腿只走冷通道 | — | 给常驻补钩子通道或静默改道 | `tests/unit/test_gutexec_run_legs_see1679.py`、`tests/unit/test_gutexec_resident_session_see1679.py` |
 | 自建会话的任何退出路径都关闭 | — | 引擎泄漏到调用方之外 | `tests/unit/test_gutexec_run_legs_see1679.py` |
 | 包 `__all__` 只含公共名 | — | 下划线私有名入 `__all__`；包外消费私有能力不经定义模块（`parse`/`cold`）或未转正公共名（`engine.resolved_godot_path`） | `tests/unit/lint_rules_see1772.py`（L1，src/ 全树） |
+| GUT 诊断累积面只有一个持有者模块 | `diagnostics_ledger.py` 的显式接口与登记在案的退役别名 | 业务包另起模块级累积面（有写点，名字含 `_GUT_DIAGNOSTICS` 或 `GUT_DIAGNOSTICS_LEDGER`） | `tests/unit/lint_rules_see1773.py`（E3），由 `tests/unit/test_atomization_lint_see1773.py` 执行 |
 
 ## 4. 关键状态与副作用
 
 | 读写目标 | 操作 | 生命周期与清理 |
 |---|---|---|
+| 进程内 GUT 诊断累积面（`diagnostics_ledger.py::_LEDGERS`，按域分桶） | `record` / `snapshot` / `take` / `take_merged` / `merge_scope` / `clear` | 各命令入口清空本域的桶，出口取走或复制（§5.1）；并行分片在子进程里各自累积，经结果键 `_gut_diag_transfer` 回传父进程 |
 | `<root>/.qa-cache/gqt-godot-slots/slot_<i>.lock` | 占槽与释放 | 进程退出即释放，文件不删 |
 | `<root>/.qa-cache/.gitignore` | 建槽前写 | 不存在或内容不是 `*` 时覆写，写失败即失败 |
 | 影子槽树（`mutation-pool/slots/` 或系统临时目录） | 建、填充、删除 | 由 `mutation/shadowpool.py` 与 `gutrun.py` 管理，见 [artifacts-and-cache.md](artifacts-and-cache.md) |
@@ -138,7 +142,7 @@ sequenceDiagram
 
 ## 5. 消费方清单
 
-依据：AST import 扫描，2026-12-11，`9e01671`；「入口」列写该消费方实际用到的本包成员。
+依据：AST import 扫描，2026-12-11，`9e01671`；「入口」列写该消费方实际用到的本包成员。`diagnostics_ledger` 一行按 2026-12-21 `c22fe918` 的扫描补入。
 
 | 消费方 | 用到的入口或原语 |
 |---|---|
@@ -152,20 +156,25 @@ sequenceDiagram
 | `measurement/` 的 `orchestrator`、`instrument`、`recipe`、`classify`、`increment`、`increment_runner` | `engine`（二进制配置与拉起）、`face`（选面判据）、`parse`（延迟） |
 | `gherkin/` 的 `addon`、`run`、`suite`、`mutate_runner` | `engine`（拉起、常驻引擎、隔离环境）与 `parse` |
 | `coverage/runner.py`、`coverage/mapping.py` | `engine`（二进制配置） |
+| `measurement/` 的 `shadowio`、`orchestrator`，`mutation/` 的 `runner_support`、`run_lifecycle`、`executor_impl`、`merging`，`gherkin/mutate_runner.py`，`cli_mutation.py` 与 `cli_measure_map.py` | `diagnostics_ledger` 的显式接口（§5.1） |
 | `cli.py` 与 `cli_*` 入口域模块（SEE-1772 §SPEC-006/007） | `engine`（`cli_preflight` 模块级取 `detect_binary_kind`；`cli_gherkin`、`cli_measure_coverage`、`cli_mutation` 等延迟导入二进制配置与启动校验） |
 | `projectroot.py`、`timing.py`、`fsprobe.py` | 延迟导入 `engine`；`projectroot.py` 另经 `gutexec.require_import_cache` 取导入缓存判据 |
 
-### 5.1 诊断累积面的写者与吸收者（SEE-1768 A5）
+### 5.1 GUT 诊断累积面：单持有者，按域分桶（SEE-1768 A5）
 
-解析是单点（`diagnostics.gut_diagnostics`），累积不在本包：三个业务域各有一张进程内的列表，跨腿同文本去重，由各自的命令出口投影到输出。诊断只披露，不参与任何判定。
+解析是单点（`diagnostics.gut_diagnostics`），累积也是单点：`diagnostics_ledger.py` 是唯一持有者，真身 `_LEDGERS` 按 `mutation` / `measurement` / `gherkin` 三个域分桶，各桶是进程内的列表，跨腿同文本去重。业务包只经显式接口读写：`record`（去重并入）、`snapshot`（复制不清）、`take`（取走并清空）、`take_merged`（按给定顺序取走多个桶的去重并集）、`merge_scope`（把来源桶并入目标桶并清空来源）、`clear`。诊断只披露，不参与任何判定。
 
-| 累积面 | 写入 | 每次运行清零 | 投影到输出 |
+| 域桶 | 写入 | 每次运行清零 | 投影到输出 |
 |---|---|---|---|
-| `measurement/shadowio.py` 的 `GUT_DIAGNOSTICS_LEDGER` | `shadowio.py::note_leg_diagnostics`，建图与量测腿每腿一次 | `measurement/orchestrator.py::run_measurement` 入口，`cli_measure_map.py::cmd_measure_map_update` 入口 | `run_measurement` 出口复制进报告顶层的 `gut_diagnostics`，不清空；`cli_mutation.py::_map_source_prepare_early`、`cli_mutation.py::_selection_error_payload` 与 `cmd_measure_map_update` 复制后清空 |
-| `mutation/runner_support.py` 的 `_LAST_GUT_DIAGNOSTICS`（经 `mutation/runner.py` 重导出） | `note_shell_diagnostics`（冷腿与冷直驱）、`note_leg_diagnostics`（常驻腿）、`note_shadowio_leg_diagnostics`、`executor_impl.py::_merge_chunk_diagnostics` | `executor.py::run_mutation_files` 入口，`cli_mutation_run.py::_run_mutation_serial_body` 入口 | `executor.py` 的单文件投影复制，不清空；`cli_mutation.py::_selection_error_payload` 并入后清空 |
-| `gherkin/mutate_runner.py` 的 `_LAST_GUT_DIAGNOSTICS` | `_run_gut` 每腿一次，`_drain_worker_diagnostics` 收 worker 通道的缓冲行 | `run_mutate` 入口 | `_land_mutate_diagnostics` 复制后清空 |
+| `measurement` | `measurement/shadowio.py::note_leg_diagnostics`，建图与量测腿每腿一次 | `measurement/orchestrator.py::run_measurement` 入口，`cli_measure_map.py::cmd_measure_map_update` 入口 | `run_measurement` 出口 `snapshot` 进报告顶层的 `gut_diagnostics`，不清空；`cli_mutation.py::_map_source_prepare_early`、`cli_mutation.py::_selection_error_payload` 与 `cmd_measure_map_update` 取走后落键 |
+| `mutation` | `mutation/runner_support.py` 的 `note_shell_diagnostics`（冷腿与冷直驱）与 `note_leg_diagnostics`（常驻腿）、`note_shadowio_leg_diagnostics`（从 `measurement` 桶吸收）、`executor_impl.py::_merge_chunk_diagnostics`（父层回灌分片带回的诊断） | `mutation/run_lifecycle.py::reset_run_state`，由 `executor.py::run_mutation_files` 与 `cli_mutation_run.py::_run_mutation_serial_body` 入口调用 | `run_lifecycle.py::project_run_diagnostics` 复制，不清空；`cli_mutation.py::_selection_error_payload` 取走；`mutation/merging.py::_with_diag_transfer` 取走后放进分片结果 |
+| `gherkin` | `gherkin/mutate_runner.py::_run_gut` 每腿一次，`_drain_worker_diagnostics` 收 worker 通道的缓冲行 | `run_mutate` 入口 | `_land_mutate_diagnostics` 取走后落键 |
 
-跨域吸收只有一条：mutation 内部触发建图或续新之后，`mutation/truth_select.py` 调 `note_shadowio_leg_diagnostics`，把 measurement 的累积面并入 mutation 的累积面并清空前者，同一段诊断不重复计入。并行分片在子进程里各自累积，经结果里的 `_gut_diag_transfer` 键带回父进程，父层合并后剥离该键，不进输出契约。各命令的落键条件见 [gut-and-doctor.md](../contracts/gut-and-doctor.md)、[measure-run.md](../contracts/measure-run.md)、[measure-map.md](../contracts/measure-map.md) 与 [gherkin.md](../contracts/gherkin.md)。依据：对各列表名在 `src/` 的全文检索（2026-12-19，`371fd597`）。
+跨域吸收只有一条：mutation 内部触发建图或续新之后，`mutation/truth_select.py` 调 `note_shadowio_leg_diagnostics`，经 `merge_scope("measurement", "mutation")` 把 measurement 桶并入 mutation 桶并清空前者，同一段诊断不重复计入。mutation 选面失败的出口用 `take_merged("measurement", "mutation")`：measurement 桶在前，跨桶去重，调用点不得自行拼接。并行分片在子进程里各自累积，经结果里的 `_gut_diag_transfer` 键带回父进程，父层合并后剥离该键，不进输出契约。
+
+三个原模块级名字保留为退役兼容别名，各自绑定本域桶的 list 对象，不重绑：`measurement/shadowio.py::GUT_DIAGNOSTICS_LEDGER`、`mutation/runner_support.py::_LAST_GUT_DIAGNOSTICS`（经 `mutation/runner.py` 再导出）、`gherkin/mutate_runner.py::_LAST_GUT_DIAGNOSTICS`。它们承载既有测试的直接操作面，新代码一律走持有者接口；保留条件与登记见[契约入口](../contract.md)第 3 节。
+
+各命令的落键条件见 [gut-and-doctor.md](../contracts/gut-and-doctor.md)、[measure-run.md](../contracts/measure-run.md)、[measure-map.md](../contracts/measure-map.md) 与 [gherkin.md](../contracts/gherkin.md)。依据：`grep -rn 'diagnostics_ledger\|_ledger_\(record\|snapshot\|take\|clear\|list\)' src/godot_qa_toolkit` 对各读写点的命中（2026-12-21，`c22fe918`）。
 
 ### 5.2 gherkin 的解析残留（SEE-1768 B2；SEE-1770 §SPEC-003 已收敛）
 

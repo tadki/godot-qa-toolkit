@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/mutation/`；执行经 `src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)；耗时估算见 [mutation-eta.md](mutation-eta.md)
 > **关联决策**：[ADR-0003](../adr/0003-differential-reuse-trusts-proven-kills.md)、[ADR-0004](../adr/0004-stable-id-and-scope-granularity.md)、[ADR-0019](../adr/0019-hangs-count-as-kills.md)、[ADR-0021](../adr/0021-differential-reuse-convergence-and-equivalence-ledger.md)、[ADR-0022](../adr/0022-site-identity-content-signature-and-scope-hash.md)；其余各篇见[文档索引](../README.md)
-> **核对基准**：2026-12-21，源码 `967e1781`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-21，源码 `c22fe918`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -54,7 +54,7 @@ sequenceDiagram
 ```
 
 - **plan**：`plancheck.static_plan` 在硬预算内做只读检查，问题以 `problems[]` 列出；error 级问题阻断，warning 只披露。
-- **prepare**：执行 plan 报出的准备工作。地图缺失或过期时经 `map_contract.refresh` 续新；续新总时限在开工前生效。续新前由 `face_events.py` 对旧地图 `tests_face` 与当前树取差，只把含 `func test_` 的新增/变更 `.gd` 脚本记为优先调度证据；helper/mock 与删除事件不进入优先组。证据仅在本次 run 的进程内传递，并行时随 payload 显式装载和清理，不写入 manifest、resume 或 coverage cache。
+- **prepare**：执行 plan 报出的准备工作。地图缺失或过期时经 `map_contract.refresh` 续新；续新总时限在开工前生效。续新前由 `face_events.py` 对旧地图 `tests_face` 与当前树取差，只把含 `func test_` 的新增/变更 `.gd` 脚本记为优先调度证据；helper/mock 与删除事件不进入优先组。证据只在本次 run 的进程内传递（并行时随 payload 装载和清理），不写入 manifest、resume 或 coverage cache。
 - **run**：单文件规划后，`executor.run_mutation_files` 用进程池把分片 map 到各 worker，每个 worker 调 `runner.run_mutation`。多位点 `--lines` 在显式 `--jobs > 1` 且差分后至少有两个 retry 位点时，由 `caliper_parallel.py` 把 retry 位点保序、不相交分片；各片继承同一测试面与冷/热路由，父层汇总并单点写 manifest。单点 `--mutation`、未显式请求并发、`--jobs 1` 或并行安全门不通过时走 `runner.py` 的串行面。
 
 ### 2.2 两条执行通道
@@ -72,8 +72,8 @@ sequenceDiagram
 
 - **kill 判定**：mutant 腿的失败测试名集合相对判定基线失败集的差集非空即 killed；不看退出码。
 - **判定基线**：缺省取归属地图的逐测试 verdict 表，由 `verdict_source.py` 合成与冷基线同形的快照；`GQT_MUTATION_BASELINE_SOURCE=cold` 切到实测的冷基线。
-- **卡住判定**：同轮复核一次；同一位点在冷热共用的卡住登记表里累计两次未被判成瞬时的卡住即判 `killed`（`killed_by_nontermination`，单列 `nontermination_*`），瞬时的取复核结果。见 [mutation-execution.md](../contracts/mutation-execution.md)。
-- **等价证明**：常驻通道靠会话首腿的 parity 门、周期 re-canary 与失配整批作废来证明与冷通道等价；冷通道没有 parity 腿，见第 5 节。
+- **卡住判定**：同轮复核一次；同一位点在冷热共用的卡住登记表里累计两次未被判成瞬时的卡住即判 `killed`（`killed_by_nontermination`，报告单列 `nontermination_killed` / `nontermination_sites` / `nontermination_reason`），瞬时的取复核结果。见 [mutation-execution.md](../contracts/mutation-execution.md)。
+- **等价证明**：常驻通道靠会话首腿的 parity 门、周期 re-canary 与失配整批作废来证明与冷通道等价。
 
 ## 3. 依赖与红线
 
@@ -84,13 +84,13 @@ sequenceDiagram
 | 地图只经 `map_contract` 维护 | `status` 只读；`refresh` 失败不装半成品 | `tests/unit/test_c3_map_contract_see1631.py` |
 | 差分只复用已证明的结论 | killed 要证书有效且击杀测试在该位点本次选面里才可跳过；两次卡住的击杀与 `suspect` 要测试面摘要相同才可跳过；survived、timeout、run_error 永远重跑；只缩小失效范围，不扩大复用 | `tests/unit/test_diff_matrix_see1420.py`、`tests/unit/test_see1756_resume_key.py` |
 | 通道路由的排除语义 | autoload、GUT 域与场景缓存持有的目标必判冷，原因码全量披露 | `tests/unit/test_see1550_channel_router.py` |
-| 常驻通道的重置门与致命处置 | 任一污染向量对应门必须触发；致命后整批作废 | `tests/unit/test_see1550_worker_channel.py`、`tests/unit/test_gutexec_resident_session_see1679.py`（hash 门致命）、`tests/unit/test_see1550_dw2_residual.py`（连接指纹/user:// 树漂移致命）；重置门模型模块已删，G3 设计稿见 ADR-0027 |
+| 常驻通道的重置门与致命处置 | 除 G3 静态重放门外，任一污染向量对应门必须触发；致命后整批作废 | `tests/unit/test_see1550_worker_channel.py`、`tests/unit/test_gutexec_resident_session_see1679.py`（hash 门致命）、`tests/unit/test_see1550_dw2_residual.py`（连接指纹/user:// 树漂移致命）；逐门对照与 G3 的设计稿见 [ADR-0027](../adr/0027-reset-gates-removal-and-g3-deferred.md) |
 | 冷通道同组内分片不改判定 | 同一批位点串行与并行的 verdict 逐 id 一致 | `tests/unit/test_see1691_cold_group_parallel.py` |
 | 续行位点折叠后取行事实 | 选面、预筛与 uncovered 判定用同一个折叠后的行 | `tests/unit/test_see1691_continuation_attribution.py` |
 | 地图消费链单点实现 | coverage、risk 与 mutation prefilter 经同一实现取覆盖 | `tests/integration/check_see1594_governance.py`（semantics 模式；经 `tests/unit/test_see1594_governance_semantics_gate.py` 的包装测试随 pytest 快车道运行） |
-| 静态扫描原语单源 | 项目源枚举与排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `mutation/gdscan.py` 定义（`gdstatic`/`gdself`/`channel_router`/`testscan`/`beacon`/`identity` 是调用方；`plancheck` 三条轻量预查正则具名豁免，保留既有判定口径） | `tests/unit/lint_rules_see1772.py`（L2） |
+| 静态扫描原语单源 | 项目源枚举与排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `mutation/gdscan.py` 定义；调用方清单与 `plancheck` 具名豁免的理由见 `tests/unit/lint_rules_see1772.py` 模块说明 | `tests/unit/lint_rules_see1772.py`（L2） |
 
-`mutation` 对 `measurement` 的依赖（建图、续新管线、recipe）全部是函数内延迟 import，`measurement` 对 `mutation` 也是；两个包在加载期不形成循环（见 [module-map.md](module-map.md)）。
+`mutation` ↔ `measurement` 两个方向的依赖（建图、续新管线、recipe）都只在函数内延迟 import，加载期不形成循环（见 [module-map.md](module-map.md)）。
 
 ## 4. 关键状态与副作用
 
@@ -98,8 +98,8 @@ sequenceDiagram
 |---|---|---|
 | 身份包（注入机制标签、算子版本、Godot 版本、wiring 哈希、GUT 哈希） | `identity.py` | 进续跑 file-key；任一成分漂移，续跑与覆盖复用全部失效 |
 | 执行方案 `exec_scheme` | 身份包 | 冷通道或常驻通道；父层首次解析后是唯一权威，漂移在执行前中止 |
-| killed 证书 | 续跑条目 | killer 测试及其依赖哈希都还在（`identity.certificate_valid`），且每个击杀测试都在该位点本次的选面里（`diffengine._killer_selected`），才允许复用 |
-| 卡住登记表 | `hang_registry.py` | `<root>/.qa-cache/hang-registry.json`（带 `hang-registry.lock` 文件锁，冷热共用、跨进程跨次运行）：一行一次卡住；同一位点累计两次未被判成瞬时的卡住即判击杀（报告单列 `nontermination_killed` / `nontermination_sites` / `nontermination_reason`）；测试选法或被测范围变化即作废 |
+| killed 证书 | 续跑条目 | 复用条件见第 3 节「差分只复用已证明的结论」行，判定处见第 6.1 节 |
+| 卡住登记表 | `hang_registry.py` | `<root>/.qa-cache/hang-registry.json`（带 `hang-registry.lock` 文件锁，冷热共用、跨进程跨次运行）：一行一次卡住；判击杀的口径见第 2.3 节「卡住判定」；测试选法或被测范围变化即作废 |
 | 等待上限样本 | `host_wait.py` | `<root>/.qa-cache/host-wait-samples.json`：按腿的选面键累积正常跑完耗时，推导宿主等待上限（`min(120s, max(30s, 4×P90))`）——冷直驱脚本清单面用 `scripts:` 键、目录面用 `glob:` 键，常驻脚本清单面按会话目录键 `glob:` 推导；跨进程跨次运行共享，不进 resume key |
 | 挂载场景哈希 `scene_hash` 与位点测试面摘要 `face_digest` | `identity.py`、`planner.py`；存进 manifest 与续跑条目 | 场景内容变了，该脚本全部位点重跑一次；摘要按位点真正会跑的测试组记，无证书沿用逐位点比它 |
 | 判定基线快照 | `verdict_source.py` | 地图新鲜度与当前树一致才可用，否则具名失败 |
@@ -112,31 +112,23 @@ sequenceDiagram
 - 冷通道没有 parity 腿：地图说红而实跑绿时只会少杀，地图说绿而实跑红时会假杀；两种情况都不具名拒绝。为什么接受这个残余见 [ADR-0015](../adr/0015-verdict-baseline-from-map-zero-validation-run.md)。
 - 自适应超时在地图基线下没有实测锚，回落到 `--timeout`。
 - 显式 `--jobs 1` 的串行路径使用文件级并集 glob；它是行级所选测试的正确超集，但收敛弱于默认的行级分组。
-- 卡尺并发边界：多位点 `--lines` 只有显式 `--jobs > 1`、差分后至少两个 retry 位点且共享基线安全时才并行；未显式传 jobs、`--jobs 1`、单 retry 或安全门回退保持串行。单点 `--mutation` 恒为串行单任务并强制 fresh；`--lines` 的差分与 killer 证书复用规则不变，见 [mutation-selection.md](../contracts/mutation-selection.md) 与 [mutation-execution.md](../contracts/mutation-execution.md)。
+- 卡尺并行的生效条件与串行回退见第 2.1 节 run 段；单点 `--mutation` 恒为串行单任务并强制 fresh；`--lines` 的差分与 killer 证书复用规则不变，见 [mutation-selection.md](../contracts/mutation-selection.md) 与 [mutation-execution.md](../contracts/mutation-execution.md)。
 - 槽是硬链接克隆，原地改写真实仓已有的文件会穿透；常驻会话的私有 `user://` 目录没有显式删除。两条都见 [artifacts-and-cache.md](artifacts-and-cache.md) 与 [gutexec.md](gutexec.md)。
 - 多文件并行时各文件 `summary.host_wait` 携带同一份读数（首个分片解析的结果），不是各文件自己选面的；行级选面下各文件的选面可能不同（K-R22）。
-- 等待上限推导覆盖冷直驱的两种选面（脚本清单面用脚本键、目录面用目录键）与常驻腿的脚本清单面（推导窗口按会话目录键）；常驻目录面腿的宿主上限是会话超时派生的 `dir_wait_ms`，不走 `host_wait_ms`（K-R8 / K-R13 的通道范围）。
+- 等待上限推导不覆盖常驻目录面腿：其宿主上限是会话超时派生的 `dir_wait_ms`，不走 `host_wait_ms`（K-R8 / K-R13 的通道范围）。
 
 ## 6. 「执行还是跳过」固定判定顺序（SEE-1756 A7）
 
-一个位点在一次运行里只经过一个判定函数（`sitegate.decide`），顺序固定、
-判过即停：**不可变异（扫描期，`scopemanifest.filter_no_mutate`）→ 等价
-（等价账本 `equivalent.query_file`，每文件恰一次）→ 无测试覆盖
-（覆盖段回调 `planner.coverage_gate_callback` 单源构造，投影
-`coverlink.apply_coverage_prefilter`）→ 上次结论可沿用
-（`diffengine.plan_diff`：header → scene → scope → 内容签名（column/kind/
-original/mutated，不含行号）→ scope hash → verdict/证书选面门/测试面摘要）
-→ 执行（预算截断 `diffengine.budget_on_retry`）**。串行自规划、并发父层、
-卡尺寻址、dry-run 预估都调用它，各自不再单独判。
+一个位点在一次运行里只经过一个判定函数（`sitegate.decide`），顺序固定、判过即停：**不可变异（扫描期，`scopemanifest.filter_no_mutate`）→ 等价（等价账本 `equivalent.query_file`，每文件恰一次）→ 无测试覆盖（覆盖段回调 `planner.coverage_gate_callback` 单源构造，投影 `coverlink.apply_coverage_prefilter`）→ 上次结论可沿用（`diffengine.plan_diff`：header → scene → scope → 内容签名（column/kind/original/mutated，不含行号）→ scope hash → verdict/证书选面门/测试面摘要）→ 执行（预算截断 `diffengine.budget_on_retry`）**。串行自规划、并发父层、卡尺寻址、dry-run 预估都调用它，各自不再单独判。
 
-### 6.1 每个因素对应唯一判定处（§SPEC-010 对照表，按 `34c430f` 同步）
+### 6.1 每个因素对应唯一判定处（§SPEC-010 对照表）
 
 判定处写「模块.函数」，括注触发器。
 
 | 因素 | 唯一判定处（模块.函数与触发器） | 证明用例（nodeid） |
 |---|---|---|
 | 不可变异（扫描期） | `scopemanifest.filter_no_mutate` → 位点不生成 | `tests/unit/test_no_mutate_see1420.py::TestNoMutateFuncLevel`、`::TestNoMutateLineLevel` |
-| 等价——系统条目·AOR 档 | `equivalent._match_system` → `_match_aor_system`（`+` 分支再交 `_match_aor_plus`）：字符串拼接、格式串 `%`、`n±0` | `tests/unit/test_see1756_system_entries.py::TestLegacyRules::test_string_concat_and_format_pruned`、`::test_zero_add_sub_pruned`、`tests/unit/test_see1756_system_entries.py::TestStringConstConcatB9` |
+| 等价——系统条目·AOR 档 | `equivalent._match_system` → `_match_aor_system`（`+` 分支再交 `_match_aor_plus`）：字符串拼接、格式串 `%`、`n±0` | `tests/unit/test_see1756_system_entries.py::TestLegacyRules::test_string_concat_and_format_pruned`、`::test_zero_add_sub_pruned`、`::TestStringConstConcatB9` |
 | 等价——系统条目·ROR 有序档 | `equivalent._match_ror_order`：null 序 → StringName 序 → Object 派生序 | `tests/unit/test_see1717_operator_and_lane.py::test_null_equality_ordered_variants_filtered`、`::test_null_inequality_ordered_variants_filtered`、`tests/unit/test_see1756_system_entries.py::TestStringNameOrderB8`、`::TestObjectOrderB9` |
 | 等价——系统条目·ROR 空串序档 | `equivalent._match_empty_string_order`：与空串字面量比较、另一边静态确定为 String 时剪 `==`→`<=`、`!=`→`>` | `tests/unit/test_see1756_system_entries.py::TestEmptyStringOrder`、`tests/unit/test_see1756_equivalence_ledger.py::TestConstEmptyString`、`tests/unit/test_see1756_system_entries.py::TestInferredStringType` |
 | 等价——系统条目·三元同臂 | `equivalent._match_system` 的 TERNARY 分支（两臂文本相同）→ `EQ_ARMSWAP_SYMMETRIC` | `tests/unit/test_see1756_system_entries.py::TestLegacyRules::test_armswap_symmetric_pruned` |
@@ -183,8 +175,8 @@ original/mutated，不含行号）→ scope hash → verdict/证书选面门/测
 |---|---|---|---|---|---|---|---|
 | 串行自规划 | `runner._core_plan` → `planner.plan_execution` → `_plan_serial` → `sitegate.decide`（覆盖段回调同出处 `planner.coverage_gate_callback`，串行不折行） | line / fn（`select_mode`） | `store_face_digest(tests_glob, tests_scripts)`（文件级回退） | `selection_scripts_for_gate(...)`（文件并集回退） | `planner.site_granularity` 产物（`_core_setup` 每文件一次） | 同左 `mapped`（行组；fn 模式 None——fn 无映射层行判定） | `make_entry(face_digest=site_faces[sid] or store2.face_digest)`（`_run_cold_legs`） |
 | 卡尺寻址 | `runner._core_plan` → `planner.plan_execution` → `_plan_selection` → `sitegate.decide`（一律过判定函数，无 manifest / `--mutate-all` 也不例外；`--mutation` 单 id 走 `sitegate.decide_forced`，等价位点具名失败） | line / fn | 同上（文件级回退） | 同上（文件并集回退） | 同上（`_core_setup` 单源） | None（卡尺绕过覆盖过滤——既有契约） | 同串行（`site_faces[sid]` 优先） |
-| dry-run 预估 | `runner_dryrun._core_dry_run` → `planner.dry_run_estimate` → `sitegate.decide` | line / fn / full | `store_face_digest(tests_glob, None)` | 同上 | 同上（`_core_setup` 单源） | None（零落盘，覆盖段不判） | 不落盘；dry-run 也过等价账本：等价位点在 `site_decisions` 单列、不计入 `retry_estimate`；`--mutation` 指向等价位点与实跑同具名失败（`sitegate.decide_forced`） |
+| dry-run 预估 | `runner_dryrun._core_dry_run` → `planner.dry_run_estimate` → `sitegate.decide` | line / fn / full | `store_face_digest(tests_glob, None)` | 同上 | 同上（`_core_setup` 单源） | None（零落盘，覆盖段不判） | 不落盘（等价位点的处置同第 6.1 节 dry-run 行） |
 | 并发父层 | `planning._plan_diff_phase` → `sitegate.decide` | line / fn / full | `store_face_digest(glob, tests_scripts)` | `selection_scripts_for_gate(...)` | `planner.site_granularity` 产物（同出处） | 行组 `mapped`（覆盖段） | 分片 `store_face_digest`：行组 = `store_face_digest(None, 组脚本)`；fn 组 = `store_face_digest(None, sel.tests)`（与父层位点级同值）。覆盖段回调同出处 `planner.coverage_gate_callback`；`operator_type_filter` = `ledger.system_counts`（与串行同口径） |
 | worker 注入 | `planning._plan_file_chunks` → executor 重规划 | ——（父层已判定，worker 只执行 retry_ids） | —— | —— | —— | —— | 条目落盘 face = 分片 `store_face_digest`（= 组摘要） |
 
-位点落盘摘要的每一个来源：① 串行冷腿 `_run_cold_legs`（位点级 `site_faces[sid]` 回退 `store2.face_digest`）；② 常驻 worker `_wb_record_factory`（分片组摘要）；③ 冷通道回退 `_run_cold_legs`（同 ①）。三者都以 `site_faces[sid]` 优先、文件级回退兜底——同一站点在任何入口/选面模式下落盘的摘要同值。
+位点落盘摘要的来源只有三处：串行冷腿与冷通道回退的 `_run_cold_legs`（位点级 `site_faces[sid]` 回退 `store2.face_digest`）、常驻 worker 的 `_wb_record_factory`（分片组摘要）——同一站点在任何入口与选面模式下落盘的摘要同值。

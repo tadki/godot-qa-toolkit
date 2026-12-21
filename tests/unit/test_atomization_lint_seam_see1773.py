@@ -95,3 +95,33 @@ def test_e4c_new_redundant_syspath_is_red():
     hits = lane_syspath_offenders(tests_files() + [(rel, ast.parse(code))])
     assert len(hits) == 1, hits
     assert rel in hits[0] and "E4c" in hits[0]
+
+
+def test_e4b_stale_allowlist_entry_is_red(monkeypatch):
+    """负例：E4b 登记条目在树上已无引用即红（陈旧条目）——「只减不增」
+    的减侧判定方向（SEE-1773 harden M11 存活补强）。"""
+    import tests.unit.lint_rules_see1773_seam as seam
+
+    monkeypatch.setattr(
+        seam, "_LANE_ISOLATION_ALLOW",
+        set(seam._LANE_ISOLATION_ALLOW)
+        | {("tests/unit/ghost_lane_x.py", "run_ghost_lane")})
+    hits = lane_isolation_offenders(tests_files())
+    assert len(hits) == 1, hits
+    assert "ghost_lane_x.py" in hits[0] and "run_ghost_lane" in hits[0]
+    assert "陈旧" in hits[0]
+
+
+def test_e4c_stale_allowlist_entry_is_red(monkeypatch):
+    """负例：E4c 登记条目在树上已无对应 sys.path 插入即红（陈旧条目）
+    ——「只减不增」的减侧判定方向（SEE-1773 harden M13 存活补强）。"""
+    import tests.unit.lint_rules_see1773_seam as seam
+
+    monkeypatch.setattr(
+        seam, "_LANE_SYSPATH_ALLOW",
+        set(seam._LANE_SYSPATH_ALLOW)
+        | {("tests/integration/ghost_path_x.py", "tests/unit")})
+    hits = lane_syspath_offenders(tests_files())
+    assert len(hits) == 1, hits
+    assert "ghost_path_x.py" in hits[0]
+    assert "陈旧" in hits[0]

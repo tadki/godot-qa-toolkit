@@ -150,6 +150,7 @@ flowchart LR
 | 新增、删除顶层包或共享叶模块；跨包 import 方向变化 | `docs/architecture/module-map.md` | 否 |
 | 改 `.qa-cache/` 的读写、键结构、失效规则 | `docs/architecture/artifacts-and-cache.md`；`docs/contracts/envelope.md` 的写入边界 | 改变缓存策略时需要 |
 | 引入未接线模块，或把未接线模块接线、删除 | `docs/architecture/module-map.md` 的登记表；`docs/contract.md` 的 deferred 登记 | 否 |
+| 退役别名、墓碑或仅测试消费的公开符号增减；tests 对 src 私有名、跨车道的引用增减 | `docs/contract.md` 的测试 seam 登记及其指向的 lint 基线与登记表 | 否 |
 | 执行层接口变化 | `docs/architecture/gutexec.md`；`docs/contracts/gut-and-doctor.md` 与 `docs/runbook/gut.md` | 需要 |
 | mutation 流水线的阶段或机制变化 | `docs/architecture/mutation-pipeline.md`；`docs/contracts/mutation-*.md` | 需要 |
 | 重大取舍、推翻旧设计、引入外部依赖 | 对应的架构现状篇 | 必须新增 |

@@ -60,7 +60,7 @@
 
 ### 3.3 机器契约
 
-入口是 [`docs/contract.md`](contract.md)：调用形态、分册导航、旧节号对照、deferred 登记。
+入口是 [`docs/contract.md`](contract.md)：调用形态、分册导航、旧节号对照、deferred 与测试 seam 登记。
 
 | 分册 | 管什么 |
 |---|---|
@@ -108,6 +108,7 @@
 | [ADR-0024](adr/0024-load-time-site-class.md) | 不可插桩且没有映射测试的位点归 `load_time`，不判 `uncovered` |
 | [ADR-0025](adr/0025-enumerable-tests-directory.md) | 普通目录 `--tests` 的选面可枚举，与显式脚本清单同摘要，击杀可沿用（补充 ADR-0021 的 D3） |
 | [ADR-0026](adr/0026-d003-runtime-grammar-override.md) | D-003 运行时语法覆盖层：让 gdtoolkit 接受字符串键的 Lua 风格字典，消毒器按位置判定放宽 |
+| [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md) | 删除 reset_gates.py 模型模块，G3 静态重放门登记为 deferred 设计稿 |
 
 ### 3.5 操作指南
 
@@ -144,7 +145,7 @@
 | 文档 | 讲什么 |
 |---|---|
 | [`docs/engineering/README.md`](engineering/README.md) | 入口：两条车道、本库的测试放哪、CI 触发与必需检查、常用命令、分册导航 |
-| [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8 与新增真机用例的写法 |
+| [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8、E1–E4 与新增真机用例的写法 |
 | [`docs/engineering/testing-replay.md`](engineering/testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
 | [`docs/engineering/testing-gate.md`](engineering/testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理 |
 | [`docs/engineering/testing-ci-gate.md`](engineering/testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 与升版、红源通知 |

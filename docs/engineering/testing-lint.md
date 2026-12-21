@@ -62,8 +62,8 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 |---|---|
 | E1 | env 开关登记完整性：`src/` 内 `os.environ` 写点（Subscript Store 赋值与 `setdefault`；`pop`/`del` 是恢复语义不算）的每个 `GQT_*` 键必须在 `cli.py` `_CLI_PROC_ENV_KEYS` 进程级恢复枚举内；枚举条目必须有 src 写点或在 `_DEFENSIVE_RESTORE_KEYS` 防御登记。mutation 旗标开关已上收 `run_switches` 会话槽（module-map §4.1），新增 env 写点漏登记即红 |
 | E2 | 模块级可变状态白名单：判定主轴是写点通道（模块作用域赋值名存在 src 内任一写点——`global` 声明、原地变更方法调用、Subscript Store、AugAssign、或经 import 别名解析的跨模块属性写——即状态；无写点的容器常量、`__all__`、工厂缝不判）。状态必须在 `_MUTABLE_STATE_REGISTRY` 逐条登记（含所有权与读写者注释），新增未登记即红、条目陈旧（符号消失或再无写点）即红 |
-| E3 | GUT 诊断累积面唯一性：写点通道候选中名字匹配 `*_GUT_DIAGNOSTICS*`/`*_LEDGER*` 形态的 GUT 诊断面必须是 `gutexec/diagnostics_ledger.py` 的 `_LEDGER` 真身或登记的退役兼容别名（`runner_support`/`mutate_runner` 的 `_LAST_GUT_DIAGNOSTICS`、`shadowio` 的 `GUT_DIAGNOSTICS_LEDGER`，均绑定同一 list 对象）；出现第四个累积面即红，登记条目消失即红 |
-| E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线 |
+| E3 | GUT 诊断累积面唯一性：持有者是 `gutexec/diagnostics_ledger.py` 的 `_LEDGERS`（按 `mutation` / `measurement` / `gherkin` 三个域分桶）。写点通道候选里名字含 `_GUT_DIAGNOSTICS` 或 `GUT_DIAGNOSTICS_LEDGER` 的，只能是登记的退役兼容别名：`runner_support` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `mutation` 桶、`shadowio` 的 `GUT_DIAGNOSTICS_LEDGER` 绑定 `measurement` 桶、`mutate_runner` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `gherkin` 桶，各与自己那个桶是同一个 list 对象；出现未登记的累积面即红，登记条目消失即红 |
+| E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3 节 |
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
 | E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——SEE-1773 已收敛删除四处冗余插入，空集守未来新增 |
 

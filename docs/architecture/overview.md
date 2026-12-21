@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`
 > **关联契约**：[契约入口](../contract.md)；公共信封与边界见 [envelope.md](../contracts/envelope.md)
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；其余决策记录见[文档索引](../README.md)
-> **核对基准**：2026-12-21，源码 `967e1781`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-21，源码 `c22fe918`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -33,6 +33,7 @@ flowchart TB
     end
     subgraph L3["中立叶模块：零内部依赖"]
         LEAF["digest.py · fileops.py · gd_ast_utils.py · scanwalk.py · source_io.py · grammar_override.py · gdtoolkit_compat.py"]
+        SWITCHES["run_switches.py：旗标开关会话槽"]
     end
     subgraph L4["准叶模块：模块级零内部依赖，只有延迟 import"]
         PROOT["projectroot.py"]
@@ -61,6 +62,9 @@ flowchart TB
     GUTEXEC --> LEAF
     MUTATION --> LEAF
     MEASUREMENT --> LEAF
+    CLIFAM -.-> SWITCHES
+    MUTATION -.-> SWITCHES
+    MEASUREMENT -.-> SWITCHES
     CLIFAM -.-> PROOT
     CLIFAM -.-> TIMING
     MUTATION -.-> PROOT
@@ -71,7 +75,7 @@ flowchart TB
     FSPROBE -.-> GUTEXEC
 ```
 
-读图：入口层共 12 个模块——`cli.py` 加 11 个 `cli_*`（共享底座 `cli_envelope`、`cli_preflight` 与 9 个命令 handler，逐个契约见 [module-map.md](module-map.md) 第 2.2 节）——只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（除 `cli_mutation_targets` 对 `mutation`、`cli_preflight` 对 `gutexec` 两处外，入口层对业务域与 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；定义与边见 [module-map.md](module-map.md) 第 2 节。
+读图：入口层共 12 个模块——`cli.py` 加 11 个 `cli_*`（共享底座 `cli_envelope`、`cli_preflight` 与 9 个命令 handler，逐个契约见 [module-map.md](module-map.md) 第 2.2 节）——只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（除 `cli_mutation_targets` 对 `mutation`、`cli_preflight` 对 `gutexec` 两处外，入口层对业务域与 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；`run_switches.py` 是中立叶，带进程内的旗标开关会话槽，入口层、`mutation` 与 `measurement` 都在函数内延迟导入它（通道见 [module-map.md](module-map.md) 第 4.1 节）；定义与边见 [module-map.md](module-map.md) 第 2 节。
 
 ### 2.1 一级入口到源码包
 
@@ -93,7 +97,7 @@ flowchart TB
 | `gqt gut run` | `gutrun.cmd_gut_run` | `gutrun.py`，执行经 `gutexec/` |
 | `gqt doctor` | `doctor.cmd_doctor` | `doctor.py` |
 
-依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 的定义位置（`grep -nE '^def cmd_' src/godot_qa_toolkit/cli*.py`，实测 2026-12-21，`967e1781`），以及各 `cmd_*` 内的延迟 import。
+依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 的定义位置（`grep -nE '^def cmd_' src/godot_qa_toolkit/cli*.py`，实测 2026-12-21，`c22fe918`），以及各 `cmd_*` 内的延迟 import。
 
 ### 2.2 归属地图连接的主数据流
 
@@ -119,8 +123,8 @@ flowchart LR
 | 红线 | 守卫它的测试 | 依据 |
 |---|---|---|
 | Godot 进程只由 `gutexec/engine.py` 创建 | `tests/unit/lint_rules_see1658_s8.py`（S8） | `S8_ALLOWED_FILE`；豁免清单为空 |
-| `gutexec` 不 import 任何业务包 | 未守卫 | AST import 扫描，2026-12-21，`967e1781` |
-| 中立叶模块不依赖包内任何其它模块 | 未守卫 | AST import 扫描，2026-12-21，`967e1781`（七个模块，含 `gdtoolkit_compat.py`） |
+| `gutexec` 不 import 任何业务包 | 未守卫 | AST import 扫描，2026-12-21，`c22fe918` |
+| 中立叶模块不依赖包内任何其它模块 | 未守卫 | AST import 扫描，2026-12-21，`c22fe918`（八个模块，含 `gdtoolkit_compat.py` 与 `run_switches.py`） |
 | 入口层只做参数解析与信封组装，业务判定归业务域 | `tests/unit/lint_rules_see1772.py`（L4/L5/L7/L9，部分未守卫） | 入口层 12 个模块的一句话契约见 [module-map.md](module-map.md) 第 2.2 节 |
 | 业务域不得导入入口层（`cli` 与 `cli_*` 家族） | `tests/unit/lint_rules_see1772.py`（L10） | 扫描域为八个业务域包的全部模块，含函数内延迟导入 |
 

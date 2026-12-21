@@ -31,9 +31,9 @@ from godot_qa_toolkit.mutation.executor import (ENV_BASELINE_IN_FARM,
 from godot_qa_toolkit.mutation.identity import WORKER_SCHEME, identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 from godot_qa_toolkit.mutation.runner import _rebuild_reused_records
-from godot_qa_toolkit.mutation.stagetiming import (STAGE_KEYS, StageClock,
-                                                   merge_execution_stages)
-import godot_qa_toolkit.mutation.stagetiming as st_mod
+from godot_qa_toolkit.stagetiming import (STAGE_KEYS, StageClock, merge_execution_stages)
+import godot_qa_toolkit.stagetiming as st_mod
+from godot_qa_toolkit.mutation.shadow import qa_disk_bytes
 import godot_qa_toolkit.mutation.runner as runner_mod
 
 GD_TARGET = ("func add(a, b):\n"
@@ -109,12 +109,12 @@ def test_qa_disk_bytes_sums_qa_cache_and_linux_farm(monkeypatch, tmp_path):
     monkeypatch.setattr(shadow_mod, "dir_size_bytes", lambda _p: 7)
     monkeypatch.setattr(shadow_mod, "binary_domain_root",
                         lambda root, kind: farm)
-    assert st_mod.qa_disk_bytes(str(tmp_path)) == 14  # .qa-cache 7 + farm 7
+    assert qa_disk_bytes(str(tmp_path)) == 14  # .qa-cache 7 + farm 7
 
 
 def test_qa_disk_bytes_missing_paths_are_zero(tmp_path):
     # 缺失路径按 0 计、测量面不抛（真实 shadow 函数直跑）
-    assert st_mod.qa_disk_bytes(str(tmp_path)) == 0
+    assert qa_disk_bytes(str(tmp_path)) == 0
 
 
 # --- 旋钮 stderr 披露与真值解析 ---------------------------------------------

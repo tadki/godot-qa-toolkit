@@ -56,6 +56,7 @@ NEUTRAL_LEAVES = (
     "src/godot_qa_toolkit/grammar_override.py",
     "src/godot_qa_toolkit/gdtoolkit_compat.py",
     "src/godot_qa_toolkit/run_switches.py",
+    "src/godot_qa_toolkit/stagetiming.py",
 )
 
 # 建图触发单点（D5）。
@@ -104,7 +105,6 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/increment_runner.py|registry.functions": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|coverage.runner": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|gherkin": 1,
-    "src/godot_qa_toolkit/measurement/instrument.py|mutation.identity": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.functions": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.manifest": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.evidence": 1,
@@ -113,7 +113,6 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/orchestrator.py|gherkin.run": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|gherkin.suite": 2,
     "src/godot_qa_toolkit/measurement/orchestrator.py|mutation.map_contract": 1,
-    "src/godot_qa_toolkit/measurement/orchestrator.py|mutation.stagetiming": 1,
     "src/godot_qa_toolkit/measurement/recipe.py|gherkin": 1,
     "src/godot_qa_toolkit/measurement/recipe.py|gherkin.addon": 1,
     "src/godot_qa_toolkit/measurement/run_exit.py|mutation.truth_select": 2,

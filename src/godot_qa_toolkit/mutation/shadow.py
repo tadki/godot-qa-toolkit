@@ -227,3 +227,17 @@ def pool_max_slots() -> int:
 def full_census_requested() -> bool:
     """全量 census 仅显式 env / 建槽验收触发（终案 §3.4 规则 6）。"""
     return os.environ.get(ENV_FULL_CENSUS, "").strip() not in ("", "0", "false")
+
+def qa_disk_bytes(project_root: str) -> int:
+    """磁盘占用核算：目标项目 .qa-cache + ext4 影子农场树（字节）。
+
+    农场根按 linux 域解析（win64 池根本就在 .qa-cache 内，不会重复计数）；
+    任一路径缺失按 0 计——测量面不抛，不干扰主契约。（SEE-1771 r5：
+    计时仪表中立化时留在 shadow 域——本函数度量对象是影子农场与
+    .qa-cache，属 shadow 领地。）"""
+    from pathlib import Path as _P
+    total = dir_size_bytes(_P(project_root) / ".qa-cache")
+    farm = binary_domain_root(project_root, "linux")
+    if farm.is_dir():
+        total += dir_size_bytes(farm)
+    return total

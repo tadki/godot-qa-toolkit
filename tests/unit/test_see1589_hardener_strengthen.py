@@ -30,7 +30,7 @@ from godot_qa_toolkit import cli
 from godot_qa_toolkit.mutation import executor, shadowpool
 from godot_qa_toolkit.gutexec import _prewarm as prewarm_proof
 from godot_qa_toolkit.mutation.channel_router import route_target
-from godot_qa_toolkit.mutation.stagetiming import (
+from godot_qa_toolkit.stagetiming import (
     EXEC_STAGE_KEYS,
     StageClock,
     merge_execution_stages,

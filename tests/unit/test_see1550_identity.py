@@ -32,12 +32,12 @@ def _runtime_ownership(proj, idents):
     return RuntimeOwnership(str(proj), doc)
 
 
+from godot_qa_toolkit.gutexec.version_probe import godot_version_string
 from godot_qa_toolkit.mutation.identity import (
     INJECT_SCHEME,
     boot_wiring_hash,
     certificate_valid,
     deps_closure_sha1,
-    godot_version_string,
     gut_addon_hash,
     identity_pack,
     identity_sha1,

@@ -22,7 +22,7 @@ from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.gutexec import _prewarm as pp
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation import shadowpool
-from godot_qa_toolkit.mutation.stagetiming import StageClock
+from godot_qa_toolkit.stagetiming import StageClock
 
 
 def _guard_sequence(monkeypatch, results):

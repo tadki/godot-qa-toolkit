@@ -41,7 +41,7 @@ from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation import truth_select as ts_mod
 from godot_qa_toolkit.mutation import verdict_source as vs_mod
 from godot_qa_toolkit.mutation.map_contract import MapContractError
-from godot_qa_toolkit.mutation.stagetiming import StageClock
+from godot_qa_toolkit.stagetiming import StageClock
 
 EXPLICIT_TRIGGER = "--fail-on-red-baseline"
 DEFAULT_TRIGGER = "--break-on-baseline-failure"

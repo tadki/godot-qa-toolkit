@@ -807,7 +807,7 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
                             renew_budget_source: str = "") -> dict:
     """measurement 双源批式编排，产出 measurement-report/3（分解见
     _measure_inputs/_measure_stage/_measure_arms/_measure_crap/_measure_emit）。"""
-    from ..mutation.stagetiming import StageClock
+    from ..stagetiming import StageClock
     clock = StageClock()
     t_total = time.monotonic()
     with clock.stage("planning"):

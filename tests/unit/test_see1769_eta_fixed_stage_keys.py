@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from godot_qa_toolkit.mutation import runner
-from godot_qa_toolkit.mutation.stagetiming import ETA_FIXED_STAGE_KEYS
+from godot_qa_toolkit.stagetiming import ETA_FIXED_STAGE_KEYS
 
 
 def test_fixed_stage_keys_single_source():

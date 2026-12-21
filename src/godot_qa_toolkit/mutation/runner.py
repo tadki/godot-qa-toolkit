@@ -63,7 +63,7 @@ from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
 from .channel_router import CHANNEL_WORKER, route_target
-from .stagetiming import StageClock, reconcile, self_rss_peak_mb
+from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
 # SEE-1717 T-2：默认超时常量迁中性模块 mutation/constants.py（runner↔
 # merging 模块级环的解法）；runner 命名空间保持 DEFAULT_TIMEOUT_S 可用。
 from .constants import DEFAULT_TIMEOUT_S
@@ -1309,7 +1309,7 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     if executed <= 0:
         return
     stages = s.get("stage_timings") or {}
-    from .stagetiming import ETA_FIXED_STAGE_KEYS
+    from ..stagetiming import ETA_FIXED_STAGE_KEYS
     fixed_s = sum(float(stages.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
     # §SPEC-023：腿 = 每**执行位点**均摊（编排 chunk worker 串行跑自己
     # 的分片；旧 rounds 折算在 worker 上高估 ~jobs 倍，实证 0.77→8.4）。

@@ -39,7 +39,7 @@ class _FakeStageTime:
 
 
 def _patch_fake_stage_time(monkeypatch) -> _FakeStageTime:
-    from godot_qa_toolkit.mutation import stagetiming
+    from godot_qa_toolkit import stagetiming
 
     fake = _FakeStageTime()
     monkeypatch.setattr(stagetiming, "time", fake)

@@ -177,7 +177,7 @@ def test_d3_hygiene_count_shrink_is_stale():
 
 
 def test_d3_baseline_is_nonempty_and_scope_is_domains():
-    assert len(_CROSS_DOMAIN_BASELINE) >= 80
+    assert len(_CROSS_DOMAIN_BASELINE) >= 75
     for key in _CROSS_DOMAIN_BASELINE:
         rel, fqn = key.split("|", 1)
         assert rel.startswith("src/godot_qa_toolkit/")

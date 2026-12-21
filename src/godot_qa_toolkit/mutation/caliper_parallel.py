@@ -25,7 +25,7 @@ import uuid
 from concurrent.futures import ProcessPoolExecutor
 
 from .caliperchunks import chunk_ids, effective_jobs
-from .stagetiming import StageClock
+from ..stagetiming import StageClock
 
 # 进程池工厂（单测可注入替身）
 _pool_factory = ProcessPoolExecutor

@@ -22,7 +22,7 @@ from godot_qa_toolkit.mutation import planning
 from godot_qa_toolkit.mutation import runhelp
 from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
-from godot_qa_toolkit.mutation.stagetiming import StageClock
+from godot_qa_toolkit.stagetiming import StageClock
 from godot_qa_toolkit import cli_mutation_run
 
 SRC = """extends RefCounted

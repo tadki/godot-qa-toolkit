@@ -37,7 +37,7 @@ from godot_qa_toolkit.mutation import (
     hang_registry,
     runner,
 )
-from godot_qa_toolkit.mutation.stagetiming import StageClock
+from godot_qa_toolkit.stagetiming import StageClock
 
 
 # --------------------------------------------------------------- 夹具

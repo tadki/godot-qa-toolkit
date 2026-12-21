@@ -25,7 +25,7 @@ from .reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
                         reused_nontermination_killed_ids)
 from .resume2 import ResumeStoreV2
-from .stagetiming import StageClock
+from ..stagetiming import StageClock
 
 __all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
 

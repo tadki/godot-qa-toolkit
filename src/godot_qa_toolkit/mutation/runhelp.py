@@ -52,7 +52,7 @@ from .reporting import _mutant_record
 from .resume2 import ResumeStoreV2
 from .scopemanifest import build_manifest
 from . import killbail
-from .stagetiming import StageClock
+from ..stagetiming import StageClock
 from ..timing import explicit_timing_meta, resolve_budget
 
 _TIMEOUT_SCALE = 2.0

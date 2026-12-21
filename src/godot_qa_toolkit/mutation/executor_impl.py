@@ -11,7 +11,8 @@ from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
                      run_mutation)
 from pathlib import Path
-from .stagetiming import (StageClock, merge_execution_stages, qa_disk_bytes,
+from .shadow import qa_disk_bytes
+from ..stagetiming import (StageClock, merge_execution_stages,
                           reconcile,
                           self_rss_peak_mb)
 from .ops import _collect_mutations

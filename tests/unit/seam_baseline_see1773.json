@@ -1017,8 +1017,6 @@
   "tests/unit/test_see1674_gate_perleg.py|godot_qa_toolkit.mutation.runner|_adaptive_timeout": 1,
   "tests/unit/test_see1674_gate_perleg.py|godot_qa_toolkit.mutation.runner|_run_single_mutant": 1,
   "tests/unit/test_see1674_spec010_version_cache.py|godot_qa_toolkit.measurement.instrument|_inject_toolchain": 1,
-  "tests/unit/test_see1674_spec010_version_cache.py|godot_qa_toolkit.mutation.identity|_VERSION_CACHE": 3,
-  "tests/unit/test_see1674_spec010_version_cache.py|godot_qa_toolkit.mutation.identity|_VERSION_PROBE_CACHE": 6,
   "tests/unit/test_see1691_caliper_diff_reuse.py|godot_qa_toolkit.mutation.ops|_collect_mutations": 2,
   "tests/unit/test_see1691_cold_group_parallel.py|godot_qa_toolkit.mutation.executor|_line_group_chunks": 2,
   "tests/unit/test_see1691_cold_group_parallel.py|godot_qa_toolkit.mutation.executor|_run_baseline_snapshot": 3,
@@ -1419,7 +1417,9 @@
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_run_baseline_snapshot": 3,
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_single_file_serial_gate": 1,
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_worker_pool": 3,
-  "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 6
+  "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 6,
+  "tests/unit/test_see1674_spec010_version_cache.py|godot_qa_toolkit.gutexec.version_probe|_VERSION_CACHE": 3,
+  "tests/unit/test_see1674_spec010_version_cache.py|godot_qa_toolkit.gutexec.version_probe|_VERSION_PROBE_CACHE": 6
  },
  "caliber": "AST four-channel: import-stmt + attr-access(resolved) + setattr-string + importlib; key=(test_rel|src_rel|symbol), value=event count; ratchet: add/rise red, drop allows shrink, vanished key stale-red",
  "schema": "see1773-seam-baseline/1"

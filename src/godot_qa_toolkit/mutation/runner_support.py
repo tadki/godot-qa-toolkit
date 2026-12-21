@@ -39,7 +39,7 @@ from ..gutexec.engine import (
 from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
-from .stagetiming import StageClock, reconcile, self_rss_peak_mb
+from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
 from .constants import DEFAULT_TIMEOUT_S
 from .worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,

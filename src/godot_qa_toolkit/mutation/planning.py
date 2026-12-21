@@ -15,7 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .stagetiming import StageClock
+from ..stagetiming import StageClock
 from .scopemanifest import build_manifest
 from .resume2 import ResumeStoreV2
 from .planner import (reuse_disclosure_from_plan, scene_hash_for,

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.executor import run_mutation_files
 from godot_qa_toolkit.mutation.runner import run_mutation
-from godot_qa_toolkit.mutation.stagetiming import STAGE_KEYS
+from godot_qa_toolkit.stagetiming import STAGE_KEYS
 import godot_qa_toolkit.mutation.runner as runner_mod
 
 GD_TARGET = ("func add(a, b):\n"

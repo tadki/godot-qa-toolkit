@@ -45,47 +45,11 @@ WORKER_SCHEME = "worker-reset/1"
 # Godot --version 不可解析时的身份兜底：按二进制路径界定（不同二进制不共享
 # 身份），跨 run 稳定。fail-soft 理由：版本探针失败时 dry-run/diff 规划仍须
 # 可用（CI 无引擎环境）；执行路径另由 godot 启动失败契约兜底。
-_ENV_UNRESOLVED_PREFIX = "unresolved:"
 
 # 版本串缓存键 = (resolved path, mtime_ns)：二进制升级（mtime 变化）自动
 # 重解析，同进程内 mutant 循环零重复付。
-_VERSION_CACHE: dict[tuple[str, int], str] = {}
 
 # §SPEC-010 ①（SEE-1674）：原始探测结果缓存（键同上）——measurement 的
-# _inject_toolchain 并入本同源缓存；只缓存**可用探测**（rc=0 且 stdout
-# 非空）。探测失败不新增缓存（M11 复核口径）：子进程异常（未跑成）与
-# 跑完但 rc≠0 / stdout 为空的探测一律不缓存——下次调用重新探测。各站点
-# 按自己的既有超时/取值/失败语义派生（V1=stdout 全文 strip + unresolved
-# 兜底；V3=rc 门 + 首行，失败保持原值）。不新增磁盘缓存。
-_VERSION_PROBE_CACHE: dict[tuple[str, int], tuple[int, str, str]] = {}
-
-
-def godot_version_probe(godot_bin: str,
-                        timeout_s: int = 30) -> "tuple[int, str, str] | None":
-    """`godot --version` 原始探测 → (rc, stdout, stderr)；失败返回 None。
-
-    同源进程内缓存（键 = 二进制路径 + mtime_ns）：**只缓存可用探测
-    （rc=0 且 stdout 非空）**；子进程异常（未跑成）与跑完但 rc≠0 /
-    stdout 为空的探测一律不缓存——下次调用重新探测。缓存命中零子进程
-    （超时不适用）；未命中用调用方自己的超时（V1=30s / V3=60s，各站点
-    语义保持）探测一次。"""
-    try:
-        mtime = Path(godot_bin).stat().st_mtime_ns
-    except OSError:
-        mtime = -1
-    cached = _VERSION_PROBE_CACHE.get((godot_bin, mtime))
-    if cached is not None:
-        return cached
-    try:
-        r = run_godot([godot_bin, "--version"], timeout=timeout_s)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    result = (r.returncode, r.stdout or "", r.stderr or "")
-    if r.returncode == 0 and (r.stdout or "").strip():
-        _VERSION_PROBE_CACHE[(godot_bin, mtime)] = result
-    return result
-
-
 def _sha1_bytes(data: bytes) -> str:
     return hashlib.sha1(data).hexdigest()
 
@@ -99,32 +63,6 @@ def _file_sha1(path: Path) -> str | None:
         return _sha1_bytes(path.read_bytes())
     except OSError:
         return None
-
-
-def godot_version_string(godot_bin: str) -> str:
-    """精确 Godot 版本串（``--version``）；按 (path, mtime_ns) 缓存。
-
-    解析失败（缺失/不可执行/超时）→ ``unresolved:<path>`` 兜底键（stderr
-    一次性披露）——身份仍然确定性，且按二进制路径隔离不同引擎。
-    探测经 §SPEC-010 同源缓存（_VERSION_PROBE_CACHE）：与 measurement
-    _inject_toolchain 共享一次原始探测；取值/失败语义仍是 V1 口径
-    （stdout 全文 strip，rc 不参与）。
-    """
-    try:
-        mtime = Path(godot_bin).stat().st_mtime_ns
-    except OSError:
-        mtime = -1
-    cached = _VERSION_CACHE.get((godot_bin, mtime))
-    if cached is not None:
-        return cached
-    probe = godot_version_probe(godot_bin, timeout_s=30)
-    version = probe[1].strip() if probe is not None else ""
-    if not version:
-        print(f"identity: godot --version unresolved for {godot_bin} — "
-              f"identity keyed by binary path (unresolved)", file=sys.stderr)
-        version = f"{_ENV_UNRESOLVED_PREFIX}{godot_bin}"
-    _VERSION_CACHE[(godot_bin, mtime)] = version
-    return version
 
 
 def normalize_project_godot(text: str) -> list[str]:
@@ -264,11 +202,12 @@ def identity_pack(project_root: str, binary_kind: str | None,
     if godot_bin is None:
         from ..gutexec.engine import godot_command
         godot_bin = godot_command()
+    from ..gutexec.version_probe import godot_version_string as _godot_version_string
     return {
         "inject_scheme": INJECT_SCHEME,
         "exec_scheme": exec_scheme,
         "ops_version": OPS_VERSION,
-        "godot_version": godot_version_string(godot_bin),
+        "godot_version": _godot_version_string(godot_bin),
         "boot_wiring_hash": boot_wiring_hash(project_root),
         "gut_addon_hash": gut_addon_hash(project_root),
         "binary_kind": binary_kind or "",

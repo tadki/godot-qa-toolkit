@@ -21,8 +21,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.measurement.instrument import _inject_toolchain
-from godot_qa_toolkit.mutation import identity
-from godot_qa_toolkit.mutation.identity import (
+from godot_qa_toolkit.gutexec import version_probe as identity
+from godot_qa_toolkit.gutexec.version_probe import (
     godot_version_probe,
     godot_version_string,
 )

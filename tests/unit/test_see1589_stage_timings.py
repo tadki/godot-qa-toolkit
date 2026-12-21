@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.executor import run_mutation_files
-from godot_qa_toolkit.mutation.stagetiming import (
+from godot_qa_toolkit.stagetiming import (
     RECONCILE_STAGE_KEYS,
     STAGE_KEYS,
     reconcile,

@@ -340,6 +340,3 @@ def test_r9_delete_csv_content_renews(r6_project):
             encoding="utf-8"))
     assert "data/table.csv" not in (doc.get("production_content_sha256")
                                     or {})
-
-
-

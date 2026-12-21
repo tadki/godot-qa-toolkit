@@ -19,6 +19,7 @@ from tests.unit.lint_rules_see1771 import (
     _CROSS_DOMAIN_BASELINE,
     cross_domain_offenders,
     cross_domain_stale_entries,
+    file_level_cycle_offenders,
     gutexec_boundary_offenders,
     map_trigger_offenders,
     module_level_cycle_offenders,
@@ -269,4 +270,77 @@ def test_d5_non_mutation_scope_not_flagged():
     rel, tree = _parse(
         "src/godot_qa_toolkit/measurement/increment.py",
         "from ..mutation.truth_select import MutationSelectionError\n")
+    assert map_trigger_offenders([(rel, tree)]) == []
+
+
+# ─────────── MEDIUM-1 返修：D4 文件级全依赖图（含函数内延迟 import） ───────────
+
+def test_d4_real_tree_file_level_acyclic():
+    """r5 返修：全树文件级依赖图（含函数内延迟 import）在 r5 违规方向
+    （measurement → 地图域家族直接边）零环。"""
+    cycles = file_level_cycle_offenders(src_files())
+    assert not cycles, "D4 文件级环：\n" + "\n".join(cycles)
+
+
+def test_d4_negative_lazy_mutual_import_is_red():
+    """负例：函数内延迟互引（文件级环，模块级无环）必须判红——
+    复现 HIGH-1 形态（measurement ↔ attrmap 经延迟 import 的文件环）。"""
+    a = _parse(
+        "src/godot_qa_toolkit/measurement/inc_x.py",
+        "def f():\n    from ..attrmap.vs_x import features_disk_sha256\n")
+    b = _parse(
+        "src/godot_qa_toolkit/attrmap/vs_x.py",
+        "def g():\n    from ..measurement.inc_x import run_thing\n")
+    cycles = file_level_cycle_offenders([a, b])
+    assert len(cycles) == 1
+    assert "inc_x" in cycles[0] and "vs_x" in cycles[0]
+
+
+def test_d4_negative_lazy_family_cycle_is_red():
+    """负例：两节点延迟环（run_exit ↔ map_source 形态）。"""
+    a = _parse(
+        "src/godot_qa_toolkit/attrmap/map_s.py",
+        "def f():\n    from ..measurement.run_e import check\n")
+    b = _parse(
+        "src/godot_qa_toolkit/measurement/run_e.py",
+        "def g():\n    from ..attrmap.map_s import load\n")
+    cycles = file_level_cycle_offenders([a, b])
+    assert len(cycles) == 1
+
+
+def test_d4_lazy_import_without_cycle_is_clean():
+    """单向延迟依赖（attrmap → measurement 测量执行公开接口）不判。"""
+    a = _parse(
+        "src/godot_qa_toolkit/attrmap/map_gen.py",
+        "def f():\n    from ..measurement.orchestrator import run_x\n")
+    assert file_level_cycle_offenders([a]) == []
+
+
+def test_d4_module_level_only_still_covered():
+    """模块级静默环仍被 D4 模块级判据覆盖（双判据并存）。"""
+    a = _parse(
+        "src/godot_qa_toolkit/gutexec/aa_engine.py",
+        "from . import bb_types\n")
+    b = _parse(
+        "src/godot_qa_toolkit/gutexec/bb_types.py",
+        "from . import aa_engine\n")
+    assert len(module_level_cycle_offenders([a, b])) == 1
+
+
+# ─────────── MEDIUM-2 返修：D5 扫描域含 attrmap ───────────
+
+def test_d5_negative_attrmap_nonholder_direct_call_is_red():
+    """负例：attrmap 非持有模块（map_source）直绑 run_measurement 即红。"""
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/attrmap/map_source.py",
+        "def f():\n    from ..measurement.orchestrator import"
+        " run_measurement\n")
+    hits = map_trigger_offenders([(rel, tree)])
+    assert len(hits) == 1 and rel in hits[0]
+
+
+def test_d5_positive_attrmap_other_orchestrator_names_clean():
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/attrmap/map_source.py",
+        "def f():\n    from ..measurement.orchestrator import fail_x\n")
     assert map_trigger_offenders([(rel, tree)]) == []

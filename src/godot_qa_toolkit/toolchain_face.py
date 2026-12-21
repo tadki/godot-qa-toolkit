@@ -56,5 +56,3 @@ def current_report_recipe_hash(project_root: str) -> "str | None":
     return _current_report_recipe_hash(
         str(_Path(project_root).resolve()),
         _os.environ.get("GQT_GODOT_BIN", ""))
-
-

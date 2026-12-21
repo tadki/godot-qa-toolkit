@@ -450,11 +450,13 @@ def module_level_cycle_offenders(files):
 
 
 def map_trigger_offenders(files):
-    """D5：mutation 包内 ``run_measurement`` 只许 attrmap/map_generate.py
-    绑定（r5：建图域迁 attrmap 后，mutation 不得直接驱动测量执行）。"""
+    """D5：mutation 与 attrmap 包内 ``run_measurement`` 只许
+    attrmap/map_generate.py 绑定（r5 返修：attrmap 自身纳入同一单点守卫，
+    非持有模块直调即红）。"""
     hits = []
     for rel, tree in files:
-        if not rel.startswith("src/godot_qa_toolkit/mutation/"):
+        if not rel.startswith("src/godot_qa_toolkit/mutation/") \
+                and not rel.startswith("src/godot_qa_toolkit/attrmap/"):
             continue
         if rel == _MAP_TRIGGER_HOLDER:
             continue
@@ -472,3 +474,107 @@ def map_trigger_offenders(files):
                                 f"measurement.orchestrator.{a.name}"
                                 f"（D5）—— 建图触发只经 map_contract 具名正门")
     return hits
+
+
+# r5 返修（MEDIUM-1）：地图域家族前缀（文件级环判据的「地图域侧」）
+MAP_DOMAIN_PREFIXES = ("src/godot_qa_toolkit/attrmap/",
+                       "src/godot_qa_toolkit/map_facts.py",
+                       "src/godot_qa_toolkit/coverlink.py",
+                       "src/godot_qa_toolkit/map_plan.py",
+                       "src/godot_qa_toolkit/map_errors.py",
+                       "src/godot_qa_toolkit/test_identity.py")
+
+
+def _is_map_domain(rel: str) -> bool:
+    return rel.startswith(MAP_DOMAIN_PREFIXES)
+
+
+def _file_level_imports_all(tree):
+    """全部 import 语句（含函数内延迟）——文件级依赖图判据。"""
+    return [n for n in ast.walk(tree)
+            if isinstance(n, (ast.ImportFrom, ast.Import))]
+
+
+def _file_edges(files) -> dict:
+    """文件级依赖边（含延迟 import 的模块目标；标准库/解析失败不计）。"""
+    fm = _file_map(files)
+    edges: dict = {}
+    for rel, tree in files:
+        if rel not in fm.values():
+            continue
+        my_parts = rel.split("/")[2:]
+        my_pkg = ".".join(my_parts[:-1])
+        for node in _file_level_imports_all(tree):
+            if isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if node.level:
+                    if node.level == 1:
+                        base = my_pkg
+                    else:
+                        base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
+                            if my_pkg else None
+                        if base is None:
+                            continue
+                    # level-2（跨到包根）：base 为空时 target 直接用 mod
+                    # （前导点形态解析失败是返修前 bug）
+                    target = (f"{base}.{mod}" if base else mod) if mod \
+                        else base
+                    if not mod:
+                        for a in node.names:
+                            cand = f"{base}.{a.name}"
+                            if cand in fm:
+                                tgt = fm[cand]
+                                if tgt != rel:
+                                    edges.setdefault(rel, set()).add(tgt)
+                        continue
+                elif mod.startswith("godot_qa_toolkit"):
+                    target = mod.split(".", 1)[1] if "." in mod else ""
+                else:
+                    continue
+                tgt = fm.get(target)
+                if tgt and tgt != rel:
+                    edges.setdefault(rel, set()).add(tgt)
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name.startswith("godot_qa_toolkit"):
+                        target = a.name.split(".", 1)[1]
+                        tgt = fm.get(target)
+                        if tgt and tgt != rel:
+                            edges.setdefault(rel, set()).add(tgt)
+    return edges
+
+
+def file_level_cycle_offenders(files):
+    """D4（r5 返修）：文件级全依赖图环检测——覆盖函数内延迟 import。
+    判据域 = 环内含 measurement/ → 地图域家族 直接边的环（r5 违规方向：
+    measurement 反向依赖地图域/其中立叶）。D3 白名单不构成豁免、不在
+    判据内；全部边均为 r5 合法公开接口方向的历史性环（如
+    coverage→map_contract，基点已存在）不在本判据域（另立专项）。"""
+    edges = _file_edges(files)
+    color = {}
+    all_cycles = []
+
+    def dfs(u, stack):
+        color[u] = 1
+        stack.append(u)
+        for v in sorted(edges.get(u, ())):
+            if color.get(v) == 1:
+                i = stack.index(v)
+                all_cycles.append(" -> ".join(stack[i:] + [v]))
+            elif color.get(v, 0) == 0:
+                dfs(v, stack)
+        stack.pop()
+        color[u] = 2
+
+    for rel, _t in files:
+        if color.get(rel, 0) == 0:
+            dfs(rel, [])
+    offenders = []
+    for c in all_cycles:
+        segs = c.split(" -> ")
+        for a, b in zip(segs, segs[1:]):
+            if a.startswith("src/godot_qa_toolkit/measurement/") \
+                    and _is_map_domain(b):
+                offenders.append(c)
+                break
+    return offenders

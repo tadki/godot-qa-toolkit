@@ -97,4 +97,3 @@ def arms_valid(states: dict) -> bool:
     # 无边场景：仅"探针确已点火"或 vacuous（零可执行行）可视为合法空面；
     # 零测试/无执行证据（含缺字段旧产物）→ False（fail-loud）
     return bool(vacuous or probes > 0)
-

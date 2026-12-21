@@ -12,7 +12,7 @@ L2 ``scan_primitive_offenders``——静态扫描原语单源。扫描域：
 ``src/godot_qa_toolkit/mutation/`` 包内（SEE-1768 B1 是 mutation 包内
 收敛；跨域同义面——arch/scanwalk、coverage/instrument、
 measurement/classify、gutexec/workspace 槽克隆排除集——归 SEE-1771，
-不在本门扫描域）。判定：共享原语模块 ``mutation/gdscan.py`` 之外的
+不在本门扫描域）。判定：共享原语模块 ``gdscan.py``（顶层中立叶）之外的
 文件再定义同义原语即红，四族签名——
 - autoload 行解析正则（模式含 ``res://`` + ``\\*?`` + ``\\w``）；
 - preload/load 字面量正则（模式含 ``preload`` + ``load`` + ``(``；
@@ -83,12 +83,14 @@ def src_files():
 
 
 def mutation_src_files():
-    """[(rel, tree)]：mutation 包内已解析 AST（L2 扫描域）。"""
+    """[(rel, tree)]：mutation 包 + 顶层共享扫描器 gdscan（L2 扫描域；
+    gdscan 已中立化到包顶层，原语单源门跨包看住它）。"""
     return [(rel, tree) for rel, tree in src_files()
-            if rel.startswith("src/godot_qa_toolkit/mutation/")]
+            if rel.startswith("src/godot_qa_toolkit/mutation/")
+            or rel == _L2_SHARED_MODULE]
 
 
-_L2_SHARED_MODULE = "src/godot_qa_toolkit/mutation/gdscan.py"
+_L2_SHARED_MODULE = "src/godot_qa_toolkit/gdscan.py"
 
 # 具名豁免：(文件, 模块级赋值名)；每条须在交付树上恰好命中一次。
 _L2_EXEMPT = {
@@ -215,7 +217,7 @@ def scan_primitive_offenders(files, exempt=_L2_EXEMPT) -> list:
             continue
         out.append(
             f"{rel}: 静态扫描原语 {name!r}（{kind}）在共享原语模块 "
-            "mutation/gdscan.py 之外重定义 —— 单源门（SEE-1772-L2）；"
+            "gdscan.py（顶层中立叶）之外重定义 —— 单源门（SEE-1772-L2）；"
             "改从 gdscan 导入，或确属不同判定语义时在 "
             "lint_rules_see1772._L2_EXEMPT 具名豁免并写明保留理由")
     return out

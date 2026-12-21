@@ -395,7 +395,7 @@ def _classify_prod_entry(p: Path, rel: str, edge_files: set[str],
 
 def _static_candidates(root: Path, rel: str,
                        index: dict | None) -> set[str]:
-    from ..mutation.gdself import build_index, query_consumers
+    from ..gdself import build_index, query_consumers
     idx = index if index is not None else build_index(str(root))
     out = query_consumers(str(root), "res://" + rel,
                           Path(root) / "tests", index=idx)
@@ -492,7 +492,7 @@ def _content_changed_rerun(root: Path, rel: str, arm: dict,
     for name in static:
         sources.setdefault(name, []).append(f"content_static:{rel}")
     rerun |= static
-    from ..mutation.gdself import query_consumers as _qc
+    from ..gdself import query_consumers as _qc
 
     out_q = _qc(str(root), "res://" + rel, Path(root), index=index)
     prod_gds = {c["res"].removeprefix("res://")
@@ -516,7 +516,7 @@ def _content_feature_keys(root: Path, baseline: dict, rel: str,
                           index: dict | None) -> "set[str]":
     """content_changed 的 gherkin 触达 feature 键 = 消费该内容的生产 .gd
     行事实所在的 feature 键。"""
-    from ..mutation.gdself import query_consumers as _qc
+    from ..gdself import query_consumers as _qc
 
     out_q = _qc(str(root), "res://" + rel, Path(root), index=index)
     prod_gds = {c["res"].removeprefix("res://")
@@ -1108,7 +1108,7 @@ def _increment_decision(root: Path, recipe: dict, baseline: dict,
     hash_ok = (not (isinstance(stored_hash, str) and stored_hash)
                or stored_hash == recipe["recipe_hash"])
     if hash_ok and not classes["prod_new"]:
-        from ..mutation.gdself import build_index
+        from ..gdself import build_index
         invalidation = compute_invalidation(
             root, baseline, classes, build_index(str(root)))
     rerun, ratio = _rerun_and_ratio(baseline, invalidation)

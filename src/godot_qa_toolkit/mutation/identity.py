@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 from ..gutexec.engine import run_godot
-from . import gdscan
+from .. import gdscan
 from .ops import OPS_VERSION
 
 INJECT_SCHEME = "disk-farm/1"

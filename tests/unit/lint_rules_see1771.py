@@ -95,7 +95,6 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/increment.py|gherkin.addon": 5,
     "src/godot_qa_toolkit/measurement/increment.py|gherkin.run": 1,
     "src/godot_qa_toolkit/measurement/increment.py|gherkin.suite": 1,
-    "src/godot_qa_toolkit/measurement/increment.py|mutation.gdself": 4,
     "src/godot_qa_toolkit/measurement/increment.py|mutation.map_plan": 5,
     "src/godot_qa_toolkit/measurement/increment.py|mutation.truth_select": 1,
     "src/godot_qa_toolkit/measurement/increment.py|mutation.verdict_source": 2,

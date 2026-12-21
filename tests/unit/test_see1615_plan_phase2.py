@@ -12,6 +12,8 @@ import hashlib
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.mutation import reporting
 from godot_qa_toolkit.mutation.reporting import _execution_plan, _plan_meta
 
@@ -301,10 +303,10 @@ def test_dry_run_core_setup_passes_renew_false(tmp_path, monkeypatch):
 
     def fake_resolve(project_root, target_file, *a, **k):
         seen["renew"] = k.get("renew")
-        raise truth_select.MutationSelectionError("stub_no_map", "stub")
+        raise ams.MutationSelectionError("stub_no_map", "stub")
 
     monkeypatch.setattr(truth_select, "resolve_selection", fake_resolve)
-    with pytest.raises(truth_select.MutationSelectionError):
+    with pytest.raises(ams.MutationSelectionError):
         runner_mod._run_mutation_core(str(target), str(root), dry_run=True,
                                       select_mode="fn")
     assert seen["renew"] is False

@@ -203,7 +203,7 @@ def _projection_toolchain_drift(root: Path, doc: dict) -> "str | None":
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None
-    from ..mutation.truth_select import _current_report_recipe_hash
+    from ..attrmap.map_source import _current_report_recipe_hash
 
     computed = _current_report_recipe_hash(str(root))
     if computed is None or computed == stored:
@@ -225,7 +225,7 @@ def projection_map_fingerprints(root, doc: dict,
     外加裸名→目录索引（归属一致性校验输入）。
     逐文件段（目标 sha 对账、instrumentable 面）仍逐文件计算。
     """
-    from .truth_select import arms_valid
+    from ..attrmap.map_source import arms_valid
 
     root_p = Path(root)
     face_now = tests_face if tests_face is not None else current_tests_face(
@@ -288,7 +288,7 @@ def _projection_map_reject(
     通过返回 None。S-10：map_fp 在场时地图级三族摘要直接用一次装载时
     算齐的缓存值（逐文件查询不再复算整图摘要），逐文件 sha 仍逐文件。"""
     from ..measurement.attribution import ATTRIBUTION_SCHEMA
-    from .truth_select import arms_valid
+    from ..attrmap.map_source import arms_valid
 
     if map_fp is None:
         map_fp = projection_map_fingerprints(root, doc, tests_face)
@@ -759,11 +759,11 @@ def resolve_coverage_for_prefilter(
        不假过滤）。旧 `/1` 手动 store 已退役（A04）。"""
     if tests_glob is None:
         return None, None, "no tests_glob (full-face audit)", "store_miss"
-    from . import truth_select as _truth
 
     reasons: list[str] = []
     resolved, doc = _prefilter_resolve_map(project_root, map_path, reasons)
-    pristine = _truth._fresh_recipe_hash(project_root)
+    from ..attrmap.map_source import _fresh_recipe_hash
+    pristine = _fresh_recipe_hash(project_root)
     proj_cov, proj_inst, proj_why = _prefilter_projection_store(
         project_root, file_path, tests_glob, binary_kind, identity, pristine,
         current_doc=doc)

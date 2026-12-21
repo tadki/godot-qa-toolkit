@@ -148,7 +148,7 @@ def _risk_universe_precheck(args: argparse.Namespace,
     还进 warm-up 烧 GUT 腿）。--skip-measure 与 mode=off 不走本预检。"""
     if args.skip_measure:
         return None
-    from .mutation.truth_select import mode as _map_mode
+    from .attrmap.map_source import mode as _map_mode
 
     if _map_mode() == "off":
         return None
@@ -226,7 +226,7 @@ def _risk_gen_error_gate(args: argparse.Namespace,
     skip-measure 不消费映射，均不受影响）。"""
     if args.skip_measure:
         return None
-    from .mutation.truth_select import ledger
+    from .attrmap.map_source import ledger
     gen_error = next(
         (e.get("error") or "attribution map auto-generation failed"
          for e in ledger()["events"]
@@ -351,8 +351,8 @@ def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
     if args.skip_measure:
         return None
     from .map_errors import MapContractError
-    from .mutation.truth_select import (MutationSelectionError,
-                                        SelectionError)
+    from .attrmap.map_source import (MutationSelectionError,
+                                     SelectionError)
     from .attrmap.verdict_source import BaselineSourceError
     try:
         _measure_risk_map_warmup(args.project_root,

@@ -10,6 +10,7 @@ target-not-found 先于任何 prepare/映射错误（与 core 原错误契约同
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
 
 from pathlib import Path
 
@@ -86,7 +87,7 @@ class TestTargetBeforePrepare:
         (root / "project.godot").write_text(
             'config_version=5\n[application]\nconfig/name="m2"\n')
         ensure_calls: list = []
-        monkeypatch.setattr(ts, "ensure_map",
+        monkeypatch.setattr(amb, "ensure_map",
                             lambda *a, **k: ensure_calls.append(1))
         args = cli.build_parser().parse_args([
             "mutation", str(root / "nope.gd"), "--project-root",

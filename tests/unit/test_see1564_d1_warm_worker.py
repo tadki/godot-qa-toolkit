@@ -11,6 +11,7 @@ worker-reset 身份落键 → file_key 分裂 → 下轮 plan_diff 无条目可�
 执行以 runner._run_cold_legs 承接（真实经过的是身份解析、store2 建键、
 记录落盘与父层 manifest 写入——钉的就是这套键机制）。
 """
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import sys
 from pathlib import Path
@@ -109,13 +110,13 @@ def test_warm_worker_second_round_full_reuse(tmp_path, monkeypatch):
     import attribution_fixtures as _fx
     from godot_qa_toolkit.mutation import truth_select as _truth
     _fx.install_recipe(proj)
-    _truth._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     _fx.line_facts_map(proj, {"test_save.gd::test_killed_by_probe":
                               {"calc.gd": [2]}},
                        instrumentable={"calc.gd": [2, 5]})
     # RuntimeOwnership 的 name→path 表经 lru_cache 查 tests 树——种子后失效
     from godot_qa_toolkit.mutation import truth_select as _ts
-    _ts._test_scripts_by_name.cache_clear()
+    ams._test_scripts_by_name.cache_clear()
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
 
     r1 = run_mutation_files([target], proj, budget=10, timeout_s=60,

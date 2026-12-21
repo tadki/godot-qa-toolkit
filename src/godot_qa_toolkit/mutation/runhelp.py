@@ -162,7 +162,8 @@ def _auto_scan_tests_glob_meta(file_path: str,
     不可用映射仍 fail-loud（不静默全脸，既有契约不动）。
     meta 由调用方挂入 summary.test_selection（source/reason/mapping 披露）。
     """
-    from .truth_select import MutationSelectionError, resolve_selection
+    from ..attrmap.map_source import MutationSelectionError
+    from .truth_select import resolve_selection
     if (select_mode or "fn").lower() == "full":
         return None, {"source": "full_face", "reason": "explicit_full_face",
                       "tests": [], "zero_ref": False, "mapping": None,

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.mutation import truth_select
 from attribution_fixtures import write_map
 
@@ -30,7 +32,7 @@ def test_stale_map_enters_renewal(tmp_path, monkeypatch):
     """§SPEC-029（Owner 裁决）：地图过期同走 prepare 阶梯（续新被调用；
     续新拒绝时仍具名 stale 且产物字节不变）。C3-R20 迁移（定案 20）：
     显式 `--attribution-map` 入口退役——地图唯一、在默认位置过期。"""
-    monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
     map_path = write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     # 目标文件漂移 → 映射过期（file_sha256 绑定失配）
@@ -40,7 +42,7 @@ def test_stale_map_enters_renewal(tmp_path, monkeypatch):
     monkeypatch.setattr(
         truth_select, "_resolve_renew",
         lambda *a, **k: calls.append("renew") or False)
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     # 续新被调用（被测桩拒绝续新）→ 终态仍具名 stale
     assert calls == ["renew"]

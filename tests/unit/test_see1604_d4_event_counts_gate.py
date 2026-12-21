@@ -8,6 +8,7 @@ mutation 选面与 coverage 选面消费（新鲜图零续新），不因披露�
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import json
 from pathlib import Path
@@ -41,7 +42,7 @@ def test_event_stale_disclosure_map_consumed_at_mutation(tmp_path,
                                                          monkeypatch):
     """决策 2：event_counts_stale 只作披露——mutation 选面照常消费
     （runtime_mapping），不因披露位具名拒绝、零续新。"""
-    monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
     _stale_event_map(proj)
     calls: list[str] = []
@@ -56,7 +57,7 @@ def test_event_stale_disclosure_map_consumed_at_mutation(tmp_path,
 def test_event_stale_disclosure_map_consumed_at_coverage(tmp_path,
                                                          monkeypatch):
     """决策 2：coverage 选面同样照常消费带披露位的增量产物。"""
-    monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
     _stale_event_map(proj)
     sel = covmap._mapping_select(Path(proj), Path(proj / "calc.gd"), None)

@@ -10,6 +10,8 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import json
 
@@ -103,7 +105,7 @@ def _stubbed_refresh(tmp_path, monkeypatch, *, fresh):
     root.mkdir()
     monkeypatch.setattr(map_contract, "status",
                         lambda root_, files: {"fresh": fresh})
-    monkeypatch.setattr(truth_select, "map_path", lambda p: None)
+    monkeypatch.setattr(ams, "map_path", lambda p: None)
     monkeypatch.setattr(map_contract, "_load_map_doc",
                         lambda root_: {"test_verdicts": {}})
     monkeypatch.setattr(map_contract, "assert_map_fresh",
@@ -350,7 +352,7 @@ def test_prepare_map_fresh_appends_refresh_outcome_to_sink(
     from godot_qa_toolkit.attrmap import map_contract as mc
     from godot_qa_toolkit.mutation import truth_select as ts
 
-    monkeypatch.setattr(ts, "mode", lambda: "auto")
+    monkeypatch.setattr(ams, "mode", lambda: "auto")
     monkeypatch.setattr(mx, "prewarm_import", lambda *a, **k: None)
     sentinel = {"fresh": True, "parallelism": {"shard_width": 1}}
     calls = []
@@ -434,7 +436,7 @@ def _run_cmd_mutation(monkeypatch, capsys, root, extra, *, outcome=None,
     from godot_qa_toolkit.attrmap import map_contract as mc
     from godot_qa_toolkit.mutation import truth_select as ts
 
-    monkeypatch.setattr(ts, "mode", lambda: "auto")
+    monkeypatch.setattr(ams, "mode", lambda: "auto")
     monkeypatch.setattr(mx, "prewarm_import", lambda *a, **k: None)
     monkeypatch.setattr(cli_preflight, "_bootstrap_import_or_contract",
                         lambda *a, **k: None)
@@ -543,7 +545,7 @@ def test_refresh_concurrent_same_root_each_keeps_own_parallelism(
     monkeypatch.setattr(
         map_contract, "status",
         lambda root_, files: {"fresh": built["done"]})
-    monkeypatch.setattr(truth_select, "map_path", lambda p: None)
+    monkeypatch.setattr(ams, "map_path", lambda p: None)
     monkeypatch.setattr(map_contract, "_load_map_doc",
                         lambda root_: {"test_verdicts": {}})
     monkeypatch.setattr(map_contract, "assert_map_fresh",

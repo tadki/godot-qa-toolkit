@@ -4,7 +4,7 @@
 - Final Review @`c39caf3` 提给硬化轮的结构钉：生产调用方调
   `resolve_selection` 恒 `renew=False`（checker：`tests/integration/
   check_see1659_renew_pin.py`，补 S4 只拒 True 不拒漏传的缺口）；
-- §SPEC-058 挂点 (c)：`truth_select._increment_apply` 旧续新腿上的
+- §SPEC-058 挂点 (c)：`amb._increment_apply` 旧续新腿上的
   `.qa-cache/.gitignore` 写入行为钉（生产不可达性由结构钉守着——
   本钉只钉「可达时行为正确」，两钉合起来才是挂点 (c) 的完整判据）；
 - §SPEC-059c（FR-3）正面：显式 `--tests` 入口的早续新保留（此前只有
@@ -20,6 +20,8 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import json
 import subprocess
@@ -68,7 +70,7 @@ def test_spec058c_old_renewal_leg_writes_self_ignore(tmp_path, monkeypatch):
         return {"mode": "increment"}
 
     monkeypatch.setattr(inc_mod, "run_attribution_increment", fake_increment)
-    ts._increment_apply(str(proj), str(map_file), ["prod.gd"], 60, 0.0)
+    amb._increment_apply(str(proj), str(map_file), ["prod.gd"], 60, 0.0)
     gi = proj / ".qa-cache" / ".gitignore"
     assert gi.is_file(), "旧续新腿增量落盘后必须补自含忽略文件"
     assert gi.read_text(encoding="utf-8").strip() == "*"
@@ -201,7 +203,7 @@ def test_ld2_missing_stored_hash_masks_toolchain_drift(tmp_path,
         _report_hash_drift_reason
 
     proj = _make_project(tmp_path)
-    monkeypatch.setattr(ts, "_current_report_recipe_hash",
+    monkeypatch.setattr(ams, "_current_report_recipe_hash",
                         lambda root: "drifted0123456789")
 
     doc = _fresh_doc(proj)
@@ -229,7 +231,7 @@ def test_ld2_status_fresh_when_stored_hash_absent(tmp_path, monkeypatch):
     doc = _fresh_doc(proj)
     del doc["report_recipe_hash"]
     _write_map(proj, doc)
-    monkeypatch.setattr(ts, "_current_report_recipe_hash",
+    monkeypatch.setattr(ams, "_current_report_recipe_hash",
                         lambda root: "drifted0123456789")
     st = status(str(proj), [])
     assert st.get("fresh") is True, st
@@ -248,7 +250,7 @@ def test_ld2_status_full_when_stored_hash_drifts(tmp_path, monkeypatch):
     doc = _fresh_doc(proj)
     doc["report_recipe_hash"] = "storedabcdef012345"
     _write_map(proj, doc)
-    monkeypatch.setattr(ts, "_current_report_recipe_hash",
+    monkeypatch.setattr(ams, "_current_report_recipe_hash",
                         lambda root: "drifted0123456789")
     st = status(str(proj), [])
     assert st.get("fresh") is not True, st

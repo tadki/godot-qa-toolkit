@@ -6,6 +6,7 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import hashlib
 import json
@@ -68,8 +69,7 @@ def report_recipe_hash(project_root) -> str:
     同一现算：`_current_report_recipe_hash`，含 toolchain）。fresh 路径
     现在同样比对工具链面，夹具必须携带真实存储哈希——占位哈希会被判
     不新鲜（Leader 复核口径：修夹具，不用「fresh 不探测」放行）。"""
-    from godot_qa_toolkit.mutation.truth_select import \
-        _current_report_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash
 
     stored = _current_report_recipe_hash(str(project_root))
     assert stored, "注入域哈希必须可计算（recipe 不可构建）"
@@ -239,7 +239,7 @@ def seed_projection(project_root: Path, target: Path,
     map_file = line_facts_map(project_root, facts,
                               instrumentable=instrumentable)
     doc = json.loads(Path(map_file).read_text(encoding="utf-8"))
-    pristine = truth_select._fresh_recipe_hash(str(project_root))
+    pristine = ams._fresh_recipe_hash(str(project_root))
     covered, why = coverlink.project_coverage_from_map(
         str(project_root), doc, str(target), scripts, tests_glob,
         identity=identity, current_recipe_pristine=pristine)

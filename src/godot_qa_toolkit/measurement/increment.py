@@ -47,7 +47,7 @@ from .attribution import (
     _assemble_gherkin_arm_state,
     _derive_views_from_line_facts,
     _fid_by_line_from_registry,
-    _gherkin_feature_of,
+    gherkin_feature_of,
     _line_facts_views,
     _line_pair_counts,
     _probe_surface_lines,
@@ -256,12 +256,12 @@ def _baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
     不可继承/无臂基线上的 feature 删除被判成不可定位变更走两臂全量，
     违反决策 20）。行事实身份前缀反推兜底（旧增量产物可能缺 feature
     视图）。"""
-    from .attribution import _gherkin_feature_of
+    from .attribution import gherkin_feature_of
 
     garm = ((baseline.get("arms") or {}).get("gherkin") or {})
     keys = set(garm.get("feature_to_lines") or {})
     for ident in (garm.get("test_to_lines") or {}):
-        k = _gherkin_feature_of(str(ident))
+        k = gherkin_feature_of(str(ident))
         if k:
             keys.add(k)
     keys |= set(baseline.get("feature_sha256") or {})
@@ -543,11 +543,11 @@ def _gherkin_toucher_feature_keys(garm: dict,
         if changed_rels & set(by_rel or {}):
             out.add(key)
     if not f2l:
-        from .attribution import _gherkin_feature_of
+        from .attribution import gherkin_feature_of
 
         for ident, by_rel in (garm.get("test_to_lines") or {}).items():
             if changed_rels & set(by_rel or {}):
-                k = _gherkin_feature_of(str(ident))
+                k = gherkin_feature_of(str(ident))
                 if k:
                     out.add(k)
     return out
@@ -590,11 +590,11 @@ def _gherkin_facts_by_identity(facts: "dict | None",
                                skip_feature_keys: set[str]) -> dict:
     """按 feature key 过滤拷贝行事实（身份 → {rel: [lines] } 浅拷贝，
     行列表独立复制；skip 命中身份所属 feature 的整身份剔除）。"""
-    from .attribution import _gherkin_feature_of
+    from .attribution import gherkin_feature_of
 
     out: dict = {}
     for i, by_rel in (facts or {}).items():
-        if _gherkin_feature_of(str(i)) in skip_feature_keys:
+        if gherkin_feature_of(str(i)) in skip_feature_keys:
             continue
         out[i] = {r: list(ls) for r, ls in by_rel.items()}
     return out
@@ -618,10 +618,10 @@ def _gherkin_scenarios_of_kept(scenarios: "dict | None",
                                skip_feature_keys: set[str]) -> dict:
     """按 feature key 过滤 scenario 视图（skip 命中身份所属 feature 的
     整条剔除；值原样保留引用——与全量产物同口径）。"""
-    from .attribution import _gherkin_feature_of
+    from .attribution import gherkin_feature_of
 
     return {i: v for i, v in (scenarios or {}).items()
-            if _gherkin_feature_of(str(i)) not in skip_feature_keys}
+            if gherkin_feature_of(str(i)) not in skip_feature_keys}
 
 
 def _merge_gherkin_arm(baseline_gherkin: "dict | None",
@@ -1361,7 +1361,7 @@ def _merge_plan_verdicts(baseline: dict, root: Path, classes: dict,
         legacy_families=legacy_families,
         gherkin_identities=sorted(
             k for k in ((merged_gherkin or {}).get("test_to_lines") or {})
-            if _gherkin_feature_of(str(k)) in gherkin_rerun),
+            if gherkin_feature_of(str(k)) in gherkin_rerun),
         gh_comparison=gh_comparison, gh_disclosure_out=gh_disclosure)
     if arm_invalid_reason:
         # C3-R31（决策 25/§SPEC-039）：feature 臂 invalid——其判定行
@@ -1921,10 +1921,10 @@ def _drop_gherkin_dropped(merged: dict, gherkin_dropped: set) -> None:
     """§SPEC-028：gherkin_dropped 的 feature 身份从表剔除（零行为拆分）。"""
     if not gherkin_dropped:
         return
-    from .attribution import _gherkin_feature_of
+    from .attribution import gherkin_feature_of
 
     for ident in list(merged):
-        if _gherkin_feature_of(str(ident)) in gherkin_dropped:
+        if gherkin_feature_of(str(ident)) in gherkin_dropped:
             del merged[ident]
 
 
@@ -1992,7 +1992,7 @@ def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
     `_merged_test_verdicts` 无条件消费（D9）。`identities`（C3-R28/D5）：
     重跑臂的规范身份清单——新 feature 的身份不在基线表，按腿账补表
     （§SPEC-025 语义完备性：新增 feature 的判定必须进表）。"""
-    from .attribution import _gherkin_feature_of
+    from .attribution import gherkin_feature_of
 
     gh_ok = _gherkin_rerun_all_passed(fresh_gherkin)
     failing_tests = _gherkin_failing_tests(fresh_gherkin)
@@ -2003,7 +2003,7 @@ def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
     idents = [i for i in (identities or []) if i not in merged] \
         + list(merged)
     for ident in idents:
-        key = _gherkin_feature_of(str(ident))
+        key = gherkin_feature_of(str(ident))
         if key is None or key not in gherkin_rerun:
             continue
         if gh_ok:

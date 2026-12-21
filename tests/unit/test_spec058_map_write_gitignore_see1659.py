@@ -15,6 +15,7 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import json
 import os
@@ -64,7 +65,7 @@ def _create_map_via_refresh(proj: Path, monkeypatch) -> dict:
 
     import godot_qa_toolkit.mutation.truth_select as ts
 
-    monkeypatch.setattr(ts, "_ensure_generate", fake_generate)
+    monkeypatch.setattr(amb, "_ensure_generate", fake_generate)
     from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), [])

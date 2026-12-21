@@ -25,7 +25,7 @@ def attribution_usable(attribution_out, run_started: float,
 
     try:
         from .recipe import build_recipe, recipe_hash as _raw_hash
-        from ..mutation.truth_select import arms_valid
+        from ..attrmap.map_source import arms_valid
         map_file = _P(attribution_out)
         doc = _json.loads(map_file.read_text(encoding="utf-8"))
         # 中央校验 1：臂执行完整性（probes/bundles/pairs）
@@ -51,7 +51,7 @@ def attribution_usable(attribution_out, run_started: float,
         # 变化，陈旧产物不得冒充本轮可用证据。
         stored_report = doc.get("report_recipe_hash")
         if isinstance(stored_report, str) and stored_report:
-            from ..mutation.truth_select import current_report_recipe_hash
+            from ..attrmap.map_source import current_report_recipe_hash
             if current_report_recipe_hash(str(root)) != stored_report:
                 return False
         # 中央校验 4：本轮时间锚（映射文件不早于本轮开始——替代原 mtime

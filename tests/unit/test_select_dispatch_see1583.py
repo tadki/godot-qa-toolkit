@@ -21,6 +21,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
+
 from godot_qa_toolkit import cli
 from godot_qa_toolkit.mutation import runner, truth_select
 
@@ -58,7 +61,7 @@ class TestHigh1SerialCaliperSelectDispatch:
         proj, target = _project(tmp_path)
         args = _serial_args(proj, target, select_mode=select_mode,
                             caliper=caliper)
-        with pytest.raises(truth_select.MutationSelectionError):
+        with pytest.raises(ams.MutationSelectionError):
             cli._dispatch_mutation(args, "linux")
 
     def test_serial_default_fn_fails_loud_without_map(self, tmp_path):
@@ -95,7 +98,7 @@ class TestHigh1SerialCaliperSelectDispatch:
         args = _serial_args(proj, target, select_mode=select_mode)
         try:
             cli._dispatch_mutation(args, "linux")
-        except truth_select.MutationSelectionError:
+        except ams.MutationSelectionError:
             pass                     # fn/file 无映射 fail-loud 属预期
         assert observed == [select_mode]
 
@@ -135,7 +138,7 @@ class TestHigh2DefaultMapRecovery:
         # C3-R20 迁移（定案 20）：GQT_ATTRIBUTION_MAP 通道退役——地图
         # 唯一、在默认位置；只留诊断开关 ENV_MODE。
         monkeypatch.delenv("GQT_ATTRIBUTION_MAP", raising=False)
-        monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+        monkeypatch.setenv(ams.ENV_MODE, "auto")
 
     def _patch_rebuild(self, monkeypatch, calls: list):
         def fake_run(root, targets, recipe, test_attribution=False,
@@ -166,15 +169,15 @@ class TestHigh2DefaultMapRecovery:
         self._write_map(default_map, OLD_SCHEMA)
         self._auto_env(monkeypatch)
         self._patch_rebuild(monkeypatch, calls := [])
-        truth_select.reset_ledger()
+        ams.reset_ledger()
 
-        out = truth_select.ensure_map(proj, [str(target)])
+        out = amb.ensure_map(proj, [str(target)])
 
         assert out == str(default_map)
         assert json.loads(default_map.read_text())["schema_version"] == \
             NEW_SCHEMA
         assert calls == [1]
-        actions = [e.get("action") for e in truth_select.ledger()["events"]]
+        actions = [e.get("action") for e in ams.ledger()["events"]]
         assert "rebuild" in actions
 
     def test_default_map_invalid_state_atomically_rebuilt(
@@ -185,9 +188,9 @@ class TestHigh2DefaultMapRecovery:
         self._write_map(default_map, NEW_SCHEMA, with_arms=False)
         self._auto_env(monkeypatch)
         self._patch_rebuild(monkeypatch, calls := [])
-        truth_select.reset_ledger()
+        ams.reset_ledger()
 
-        out = truth_select.ensure_map(proj, [str(target)])
+        out = amb.ensure_map(proj, [str(target)])
 
         doc = json.loads(default_map.read_text())
         assert out == str(default_map)
@@ -205,11 +208,11 @@ class TestHigh2DefaultMapRecovery:
         external = tmp_path / "explicit" / "map.json"
         raw = self._write_map(external, OLD_SCHEMA)
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(external))
-        monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+        monkeypatch.setenv(ams.ENV_MODE, "auto")
         self._patch_rebuild(monkeypatch, calls := [])
-        truth_select.reset_ledger()
+        ams.reset_ledger()
 
-        out = truth_select.ensure_map(proj, [str(target)])
+        out = amb.ensure_map(proj, [str(target)])
 
         assert out == str(proj / ".qa-cache" / "attribution-map.json")
         assert json.loads(Path(out).read_text())["schema_version"] == \
@@ -224,7 +227,7 @@ class TestHigh2DefaultMapRecovery:
         proj, target = _project(tmp_path)
         external = tmp_path / "explicit" / "map.json"
         raw = self._write_map(external, OLD_SCHEMA)
-        monkeypatch.setenv(truth_select.ENV_MODE, "off")
+        monkeypatch.setenv(ams.ENV_MODE, "off")
 
         with pytest.raises(SystemExit) as ei:
             cli.main(["mutation", str(target),

@@ -438,8 +438,7 @@ def test_la2_fallback_full_face_failure_names_arm_cause(tmp_path,
                           "invalid_reason": "no_execution_evidence"}]}
 
     monkeypatch.setattr(inc, "run_measurement", _fake_run_measurement)
-    from godot_qa_toolkit.mutation.truth_select import \
-        MutationSelectionError
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
     with pytest.raises(MutationSelectionError) as ei:
         inc._fallback_full_face(proj, [], {"recipe_hash": "h"}, out, {},

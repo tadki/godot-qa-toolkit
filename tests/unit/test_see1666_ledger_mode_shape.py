@@ -4,12 +4,14 @@
 与增量管线返回值的 `mode` 装原因码（如 `new_prod_file_fallback`）——
 `mode` 的契约是形态值（GUT 侧全量回退 = `full`，普通增量 =
 `incremental`），原因码只能放 `reason`；消费方（续新台账事件
-`truth_select._increment_apply` 的 `_record`）随契约同步，原因码披露
+`amb._increment_apply` 的 `_record`）随契约同步，原因码披露
 不得变少。臂级全量（feature 臂整臂重建，`_increment_ledger` D5 既有
 写法）不在本 issue 范围，维持 `mode` 装臂级原因码。
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import json
 from pathlib import Path
@@ -92,11 +94,11 @@ class TestRenewalLedgerEventSync:
 
         monkeypatch.setattr(inc_mod, "run_attribution_increment",
                             fake_increment)
-        truth_select._increment_apply(str(project), str(map_path),
+        amb._increment_apply(str(project), str(map_path),
                                       ["src_game/calc.gd"], 30, 0.0)
-        events = [e for e in truth_select.ledger()["events"]
+        events = [e for e in ams.ledger()["events"]
                   if e.get("action") == "increment"]
-        assert events, truth_select.ledger()["events"]
+        assert events, ams.ledger()["events"]
         event = events[-1]
         assert event["mode"] == "full", event
         assert event["reason"] == REASON, event
@@ -122,12 +124,12 @@ class TestRenewalLedgerEventSync:
                                             ["test_x.gd::test_ok"]}))
 
         monkeypatch.setattr(recipe_mod, "build_recipe", lambda p: ({}, None))
-        monkeypatch.setattr(truth_select, "load_map",
-                            lambda p: {"target_files": ["a.gd"]})
-        monkeypatch.setattr(truth_select, "validate_refresh",
-                            lambda a, b: None)
-        monkeypatch.setattr(truth_select, "_ensure_map_dir_self_ignored",
-                            lambda p: None)
+        monkeypatch.setattr(ams, "load_map",
+                                                                                     lambda p: {"target_files": ["a.gd"]})
+        monkeypatch.setattr(ams, "validate_refresh",
+                                                                                       lambda a, b: None)
+        monkeypatch.setattr(ams, "_ensure_map_dir_self_ignored",
+                                                                                         lambda p: None)
 
         def fake_increment(project_root, target_files, recipe,
                            baseline_path, changed_files, out_path, **kw):
@@ -141,10 +143,11 @@ class TestRenewalLedgerEventSync:
 
         monkeypatch.setattr(inc_mod, "run_attribution_increment",
                             fake_increment)
-        monkeypatch.setattr(truth_select.os, "replace", lambda a, b: None)
-        truth_select.reset_ledger()
-        truth_select._increment_apply(str(project), str(map_path),
+        import godot_qa_toolkit.attrmap.map_build as _amb
+        monkeypatch.setattr(_amb.os, "replace", lambda a, b: None)
+        ams.reset_ledger()
+        amb._increment_apply(str(project), str(map_path),
                                       ["x.gd"], 180, 0.0)
-        event = truth_select.ledger()["events"][-1]
+        event = ams.ledger()["events"][-1]
         assert set(event) == {"action", "changed", "map", "mode",
                               "rerun_scripts", "wall_s", "ok"}, sorted(event)

@@ -55,10 +55,7 @@ def _add_feature(proj: Path, key: str) -> None:
 
 def _hashes(proj: Path) -> dict:
     from godot_qa_toolkit.measurement.recipe import build_recipe
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash, _current_report_recipe_hash_cached,
-        _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _current_report_recipe_hash_cached, _fresh_recipe_hash
 
     # 单测同进程树变更后清缓存（真实 CLI 每次冷进程）
     _fresh_recipe_hash.cache_clear()
@@ -111,9 +108,7 @@ def test_feature_deletion_enters_changed_surface(tmp_path):
     proj = _make_feature_project(tmp_path)
     _add_feature(proj, "zz_d5_probe")
     from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash_cached, _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached, _fresh_recipe_hash
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     _fresh_recipe_hash.cache_clear()

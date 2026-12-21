@@ -17,6 +17,9 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
+
 import attribution_fixtures as fx
 import godot_qa_toolkit.gutexec.engine as inject
 from godot_qa_toolkit.coverage.mapping import (CoverageMappingError,
@@ -155,8 +158,7 @@ def test_incremental_refresh_used_on_stale(tmp_path, monkeypatch):
         _install_map(proj, covered_lines=[2])
         return True, None
 
-    monkeypatch.setenv(truth.ENV_MODE, "auto")
-    monkeypatch.setattr(truth, "_auto_increment", fake_increment)
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     # §SPEC-035/S4：续新归 refresh 契约（resolve_selection 固定 renew=False）
     # ——stale 由 coverage 的 ensure 单一委托 refresh 走增量，不再由 resolve
     # 侧续新；此处以桩驱动 refresh 完成增量重装。

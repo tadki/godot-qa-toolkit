@@ -40,9 +40,7 @@ MAP_REL = Path(".qa-cache") / "attribution-map.json"
 def _clear_recipe_caches() -> None:
     """真实 CLI 每次调用是冷进程；单测同进程内 recipe 哈希带 lru_cache，
     树变更后清缓存以等价冷进程语义（建图 → 变更 → 再判定）。"""
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash_cached, _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached, _fresh_recipe_hash
 
     _fresh_recipe_hash.cache_clear()
     _current_report_recipe_hash_cached.cache_clear()
@@ -170,8 +168,7 @@ def test_scope_deleted_stale_via_existing_hash_mismatch(tmp_path):
         ensure_ascii=False), encoding="utf-8")
     doc = _fresh_doc_with_build_fact(proj)
     # scope 规则进 recipe 指纹——基线哈希在删除前按带规则树现算
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash, _fresh_recipe_hash)
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _fresh_recipe_hash
 
     root = str(proj.resolve())
     doc["recipe_hash_pristine"] = _fresh_recipe_hash(root)
@@ -192,8 +189,7 @@ def test_project_godot_deleted_stale_via_existing_hash_mismatch(tmp_path):
     (proj / "project.godot").write_text("config_version=5\n",
                                         encoding="utf-8")
     doc = _fresh_doc_with_build_fact(proj)
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash, _fresh_recipe_hash)
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _fresh_recipe_hash
 
     root = str(proj.resolve())
     doc["recipe_hash_pristine"] = _fresh_recipe_hash(root)

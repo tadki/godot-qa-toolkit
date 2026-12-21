@@ -11,6 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import pytest
+
+from godot_qa_toolkit.attrmap import map_source as ams
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.diffengine import budget_on_retry, \
     untouched_ranges
@@ -167,8 +169,8 @@ class TestDiffDefaultOn:
         _fx.install_recipe(proj)
         _fx.line_facts_map(proj, {"test_x.gd::test_x": {"calc.gd": [2, 3]}},
                            instrumentable={"calc.gd": [2, 3]})
-        _ts._fresh_recipe_hash.cache_clear()
-        _ts._test_scripts_by_name.cache_clear()
+        ams._fresh_recipe_hash.cache_clear()
+        ams._test_scripts_by_name.cache_clear()
 
         monkeypatch.setattr(mrunner, "_run_gut_on_project", kill_all)
         mrunner.run_mutation(str(target), str(proj), budget=10,
@@ -217,8 +219,8 @@ class TestBudgetOnRetryEndToEnd:
             _fx.install_recipe(proj)
             _fx.line_facts_map(proj, {"test_x.gd::test_x": {"calc.gd": [2, 5]}},
                                instrumentable={"calc.gd": [2, 5]})
-            _ts._fresh_recipe_hash.cache_clear()
-            _ts._test_scripts_by_name.cache_clear()
+            ams._fresh_recipe_hash.cache_clear()
+            ams._test_scripts_by_name.cache_clear()
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         # SEE-1631 §SPEC-020 映射：本测试主体为 legacy 冷启动机制

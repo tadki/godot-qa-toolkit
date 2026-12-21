@@ -15,11 +15,13 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import truth_select as ts
-from godot_qa_toolkit.mutation.truth_select import (MutationSelectionError,
-                                                    ensure_map)
+from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+from godot_qa_toolkit.attrmap.map_build import ensure_map
 from godot_qa_toolkit import cli_preflight
 
 SCHEMA = "test-attribution/7"
@@ -72,7 +74,7 @@ def _fresh_doc(root: Path, targets: list[str]) -> dict:
         "schema_version": SCHEMA,
         "target_files": rels,
         "file_sha256": {rel: _sha(root, rel) for rel in rels},
-        "recipe_hash_pristine": ts._fresh_recipe_hash(str(root)),
+        "recipe_hash_pristine": ams._fresh_recipe_hash(str(root)),
         "tests_face": current_tests_face(str(root)),
         "arms": {"gut_full": {"test_to_files": {
             "res://tests/unit/test_game.gd::test_ok": rels,
@@ -101,11 +103,11 @@ def _clean_env(monkeypatch):
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_ATTRIBUTION_MAP", raising=False)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    ts.reset_ledger()
-    ts._fresh_recipe_hash.cache_clear()
-    ts._test_scripts_by_name.cache_clear()
+    ams.reset_ledger()
+    ams._fresh_recipe_hash.cache_clear()
+    ams._test_scripts_by_name.cache_clear()
     yield
-    ts.reset_ledger()
+    ams.reset_ledger()
 
 
 def _assert_no_half_product(project: Path) -> None:
@@ -113,7 +115,7 @@ def _assert_no_half_product(project: Path) -> None:
     map_path = Path(project) / MAP_REL
     if map_path.is_file():
         with pytest.raises(Exception):
-            ts.load_map(str(map_path))
+            ams.load_map(str(map_path))
 
 
 @pytest.fixture()
@@ -164,7 +166,7 @@ def test_direct_ensure_map_import_failure_named(project, monkeypatch):
     with pytest.raises(MutationSelectionError) as ei:
         ensure_map(project, _targets_of(project))
     assert "auto import failed" in str(ei.value)
-    events = [e for e in ts.ledger()["events"]
+    events = [e for e in ams.ledger()["events"]
               if e.get("action") in ("generate", "rebuild")]
     assert events and events[-1].get("ok") is False
     assert "auto import failed" in (events[-1].get("error") or "")
@@ -286,7 +288,7 @@ def test_cli_ledger_flip_failure_stderr_named(project, cli_seams, monkeypatch,
 
     monkeypatch.setattr(orch_mod, "run_measurement", ok_run)
     # 预温成功后运行中期的生成/重建失败事件（模拟车道内 rebuild 失败留痕）。
-    ts._record({"action": "rebuild", "ok": False,
+    ams._record({"action": "rebuild", "ok": False,
                 "error": "mid-run rebuild boom"})
     rc, out, report_path, err = _run_risk(project, tmp_path, capsys)
     assert rc != 0 and out["ok"] is False
@@ -305,7 +307,7 @@ def test_skip_measure_ignores_stale_generation_failure_ledger(
         raise AssertionError("skip-measure 不得触发导入引导")
 
     monkeypatch.setattr(pr_mod, "ensure_import_cache", must_not_run)
-    ts._record({"action": "generate", "ok": False, "error": "earlier boom"})
+    ams._record({"action": "generate", "ok": False, "error": "earlier boom"})
     report_path = tmp_path / "shadow-report.json"
     from godot_qa_toolkit.cli import build_parser, cmd_measure_risk
 

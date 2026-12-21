@@ -15,6 +15,7 @@ projection_live；SEE-1594 A04 已退役 coverage_store），非常态 store mis
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import argparse
 import hashlib
@@ -170,7 +171,7 @@ def main() -> int:
     #
     # SEE-1587 D2（QA 回归）：不得假绿——测量前**失效既有映射**（改名留存
     # 取证），测量后要求「新映射确实产出」（内容哈希变化）且通过执行完整
-    # 性门（truth_select.arms_valid，pairs/probes 双门）；坏 recipe / 未
+    # 性门（ams.arms_valid，pairs/probes 双门）；坏 recipe / 未
     # 写新映射 / 零测试空测量任一发生即判据红。
     map_path = kol / ".qa-cache" / "attribution-map.json"
     map_pre_hash = _invalidate_existing_map(map_path)
@@ -191,7 +192,7 @@ def main() -> int:
     doc = json.loads(map_path.read_text(encoding="utf-8"))
     rel = str(target.relative_to(kol))
     arms_state = (doc.get("arms_state") or {}).get("gut_full") or {}
-    from godot_qa_toolkit.mutation.truth_select import arms_valid
+    from godot_qa_toolkit.attrmap.map_source import arms_valid
     # 执行完整性门：pairs==0 / probes_fired==0（零测试）均不得通过（D2/D3）。
     _assert(checks, "map gut_full arm valid (executed measurement)",
             arms_valid(doc.get("arms_state") or {}), arms_state)

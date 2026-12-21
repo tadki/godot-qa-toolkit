@@ -120,7 +120,7 @@ def test_n1_validate_refresh_accepts_full_path_deletion():
     """③守恒校验：规范身份基线删除脚本后续新——dropped 完整路径必须
     能豁免被删身份，正常删除不得被判 refresh_lost_identities 拒绝
     （972dcc4 上 basename 减不掉完整路径身份集 → 拒绝，本测为红）。"""
-    from godot_qa_toolkit.mutation.truth_select import validate_refresh
+    from godot_qa_toolkit.attrmap.map_source import validate_refresh
 
     before = {"schema_version": "test-attribution/7",
               "arms": {"gut_full": {"test_to_files": {A_IDENT: ["prod.gd"],
@@ -139,9 +139,7 @@ def test_n1_validate_refresh_accepts_full_path_deletion():
 def test_n1_validate_refresh_still_rejects_survivor_loss():
     """守恒豁免的负向钉：同名删除后**幸存者**身份也丢（合并缺陷）→
     仍必须拒绝——完整路径豁免不得外溢到同名幸存者（修后必须保持红）。"""
-    from godot_qa_toolkit.mutation.truth_select import (
-        MutationSelectionError, validate_refresh,
-    )
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError, validate_refresh
 
     before = {"schema_version": "test-attribution/7",
               "arms": {"gut_full": {"test_to_files": {A_IDENT: ["prod.gd"],

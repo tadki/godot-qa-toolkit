@@ -8,6 +8,7 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import json
 from pathlib import Path
@@ -25,7 +26,7 @@ def _fresh_map(tmp_path: Path, files: dict[str, str]) -> dict:
     _sys.path.insert(0, str(Path(__file__).parent))
     from attribution_fixtures import _feature_sha_of
     from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 
     install_recipe(tmp_path)
     pristine = _fresh_recipe_hash(str(tmp_path))
@@ -105,8 +106,7 @@ def test_prepare_missing_map_uses_ensure_map(tmp_path, monkeypatch):
 
     calls = []
     from godot_qa_toolkit.mutation import truth_select as _ts
-    monkeypatch.setattr(
-        _ts, "ensure_map",
+    monkeypatch.setattr(amb, "ensure_map",
         lambda root, files, timeout_s=600, **kw: calls.append(("ensure", root)))
     monkeypatch.setattr(
         vs, "_verify_prepared",
@@ -203,8 +203,7 @@ def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "unlink", spy_unlink)
     from godot_qa_toolkit.mutation import truth_select as _ts
-    monkeypatch.setattr(
-        _ts, "ensure_map",
+    monkeypatch.setattr(amb, "ensure_map",
         lambda root, files, timeout_s=600, **kw: unlink_calls.append(
             "ensure"))
     monkeypatch.setattr(

@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
 TESTS = Path(__file__).resolve().parent
 
@@ -93,7 +95,7 @@ def test_schema_constants_aligned_line_primary():
 
     assert ATTRIBUTION_SCHEMA == "test-attribution/7"
     assert ATTRIBUTION_ALGO_TAG == "attr-line/1"
-    assert truth_select.SCHEMA_VERSION == ATTRIBUTION_SCHEMA
+    assert ams.SCHEMA_VERSION == ATTRIBUTION_SCHEMA
     assert inc_mod.ATTRIBUTION_SCHEMA == ATTRIBUTION_SCHEMA
     assert coverlink.SCHEMA_COVERAGE == "see1420-coverage/1"
     assert coverlink.SCHEMA_COVERAGE_PROJECTION == "see1420-coverage/2"
@@ -222,7 +224,7 @@ def test_test_side_fixtures_and_constants_migrated_to_schema6():
 
 def test_write_map_fixture_produces_line_primary_doc(tmp_path):
     """行为级复核：共享 fixture write_map 产出 /6 行级主真值文档（含行事实
-    与反查），消费面（truth_select.load_map）可装载。"""
+    与反查），消费面（ams.load_map）可装载。"""
     from godot_qa_toolkit.mutation import truth_select
     from attribution_fixtures import write_map
 
@@ -232,7 +234,7 @@ def test_write_map_fixture_produces_line_primary_doc(tmp_path):
     (proj / "src").mkdir()
     (proj / "src" / "a.gd").write_text("func f():\n\treturn 1\n")
     write_map(proj, {"src/a.gd": ["test_a.gd::t1"]})
-    doc = truth_select.load_map(proj / ".qa-cache" / "attribution-map.json")
+    doc = ams.load_map(proj / ".qa-cache" / "attribution-map.json")
     assert doc["schema_version"] == "test-attribution/7"
     arm = doc["arms"]["gut_full"]
     assert arm["test_to_lines"]["test_a.gd::t1"]["src/a.gd"] == [2]

@@ -304,10 +304,10 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_run_seq_ms": "owner progress.py；写 :74（序列计数）",
         "_run_seq": "owner progress.py；写 :74（序列计数）",
     },
-    "src/godot_qa_toolkit/mutation/truth_select.py": {
+    "src/godot_qa_toolkit/attrmap/map_source.py": {
         "_LEDGER": "attribution 台账（自动续新/回退事件，非 GUT 诊断）；写 :65 append；读 :51 ledger()；清 :58-61；conftest autouse reset",
-        "_INCREMENTED": "owner truth_select.py；增量臂去重；写/读 select 链",
-        "_REGENERATED": "owner truth_select.py；重建去重；写/读 select 链；tests patch test_see1728_g_r7r8r9.py:195",
+        "_INCREMENTED": "owner attrmap/map_source.py；增量臂去重；写/读 select 链",
+        "_REGENERATED": "owner attrmap/map_source.py；重建去重；写/读 select 链；tests patch test_see1728_g_r7r8r9.py:195",
         "_REFRESH_LOCK_DEPTH": "per-path 锁深计数（原地 setdefault/del）",
     },
     "src/godot_qa_toolkit/mutation/gdstatic.py": {

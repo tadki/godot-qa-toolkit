@@ -8,6 +8,7 @@ PH2/PI2/PI4/PF3/PF4/PJ1~PJ4 存活）。本文件只加测试，不弱化任何
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
 
 import types
 from pathlib import Path
@@ -586,21 +587,19 @@ def test_increment_apply_persists_draft_on_intolerance(tmp_path,
                         lambda *a, **k: (types.SimpleNamespace(), None))
     monkeypatch.setattr(m_inc, "run_attribution_increment",
                         lambda *a, **k: {"mode": "increment"})
-    monkeypatch.setattr(
-        ts, "load_map",
+    monkeypatch.setattr(ams, "load_map",
         lambda p: {"target_files": ["systems/calc.gd"]}
         if str(p) == path else
         {"arms": {"gut_full": {"test_failures": {"new_pairs": [
             "res://tests/unit/a.gd::test_x"]}}}})
-    monkeypatch.setattr(
-        ts, "validate_refresh",
+    monkeypatch.setattr(ams, "validate_refresh",
         lambda cur, tmp: (_ for _ in ()).throw(
-            ts.MutationSelectionError(
+            ams.MutationSelectionError(
                 "refresh failed | "
                 "classification=suspected_instrumentation_intolerance")))
 
-    with pytest.raises(ts.MutationSelectionError, match="declaration draft"):
-        ts._increment_apply(str(root), path, ["systems/calc.gd"], None,
+    with pytest.raises(ams.MutationSelectionError, match="declaration draft"):
+        amb._increment_apply(str(root), path, ["systems/calc.gd"], None,
                             0.0)
     draft = root / ".qa-cache" / "gqt-intolerance-draft.json"
     assert draft.is_file()
@@ -621,16 +620,14 @@ def test_regenerate_persists_draft_on_intolerance(tmp_path, monkeypatch):
                         lambda *a, **k: (types.SimpleNamespace(), None))
     monkeypatch.setattr(m_orch, "run_measurement",
                         lambda *a, **k: {"arms": []})
-    monkeypatch.setattr(
-        ts, "load_map",
+    monkeypatch.setattr(ams, "load_map",
         lambda p: {"target_files": ["systems/calc.gd"]}
         if str(p) == path else
         {"arms": {"gut_full": {"test_failures": {"new_pairs": [
             "res://tests/unit/b.gd::test_y"]}}}})
-    monkeypatch.setattr(
-        ts, "validate_refresh",
+    monkeypatch.setattr(ams, "validate_refresh",
         lambda cur, tmp: (_ for _ in ()).throw(
-            ts.MutationSelectionError(
+            ams.MutationSelectionError(
                 "refresh failed | "
                 "classification=suspected_instrumentation_intolerance")))
 
@@ -659,23 +656,22 @@ def test_ensure_generate_gate_message_carries_draft(tmp_path,
     monkeypatch.setattr(prjmod, "ensure_import_cache", lambda *a, **k: None)
     monkeypatch.setattr(m_recipe, "build_recipe",
                         lambda *a, **k: (types.SimpleNamespace(), None))
-    monkeypatch.setattr(ts, "_ensure_targets_exact",
+    monkeypatch.setattr(amb, "_ensure_targets_exact",
                         lambda files: [str(target)])
-    monkeypatch.setattr(ts, "_intolerant_tests_config", lambda: None)
     monkeypatch.setattr(m_orch, "run_measurement",
                         lambda *a, **k: {"arms": {"gut_full": {
                             "test_failures": {"new_pairs": [
                                 "res://tests/unit/a.gd::test_x"]}}}})
     monkeypatch.setattr(m_orch, "fail_on_red_baseline", lambda: False)
-    monkeypatch.setattr(ts, "load_map",
+    monkeypatch.setattr(ams, "load_map",
                         lambda p: {"schema_version": "x"})
-    monkeypatch.setattr(ts, "_build_gate_fail_reason",
+    monkeypatch.setattr(ams, "_build_gate_fail_reason",
                         lambda doc, annex: "invalid arms (gate)")
-    monkeypatch.setattr(ts, "_intolerance_annex",
+    monkeypatch.setattr(ams, "_intolerance_annex",
                         lambda gate, measurement: gate)
 
-    with pytest.raises(ts.MutationSelectionError,
+    with pytest.raises(ams.MutationSelectionError,
                        match="declaration draft") as ei:
-        ts._ensure_generate(str(root), out, [str(target)], None,
+        amb._ensure_generate(str(root), out, [str(target)], None,
                             "generate", None, 0.0)
     assert "invalid arms (gate)" in str(ei.value)

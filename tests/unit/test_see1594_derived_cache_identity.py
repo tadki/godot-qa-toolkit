@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 import godot_qa_toolkit.gutexec.engine as inject
 import attribution_fixtures as fx
 from godot_qa_toolkit.measurement.recipe import build_recipe
@@ -254,7 +256,7 @@ class TestA11TestsFaceSingleImplementation:
         (proj / "tests" / "unit_compat" / "test_a.gd").write_text(
             "extends Node\n", encoding="utf-8")
         face = coverlink.current_tests_face(str(proj))
-        cached = truth_select._current_tests_face(str(proj))
+        cached = ams._current_tests_face(str(proj))
         assert face == cached
         assert "tests/unit/test_a.gd" in face
         assert "tests/unit_compat/test_a.gd" in face
@@ -263,12 +265,12 @@ class TestA11TestsFaceSingleImplementation:
         from godot_qa_toolkit.mutation import truth_select
         proj = _proj(tmp_path)
         doc = _map_doc(proj, {UNIT: {TARGET: [2]}})
-        before = truth_select._tests_face_drift(str(proj), doc)
+        before = ams._tests_face_drift(str(proj), doc)
         assert before["changed"] == []
         (proj / "tests" / "unit" / "test_a.gd").write_text(
             "extends Node\n# changed\n", encoding="utf-8")
-        truth_select._current_tests_face.cache_clear()
-        after = truth_select._tests_face_drift(str(proj), doc)
+        ams._current_tests_face.cache_clear()
+        after = ams._tests_face_drift(str(proj), doc)
         assert after["changed"] == ["tests/unit/test_a.gd"]
         face = coverlink.current_tests_face(str(proj))
         assert face["tests/unit/test_a.gd"] != doc["tests_face"][
@@ -367,7 +369,7 @@ class TestS22SelectionMetadataConsistency:
                     "tests": [UNIT], "tests_glob": "res://tests/unit/",
                     "zero_ref": False, "mapping": None,
                     "ambiguous_names": []}
-        with pytest.raises(truth_select.MutationSelectionError) as ei:
+        with pytest.raises(ams.MutationSelectionError) as ei:
             truth_select.resolve_line_group_selection(
                 str(proj), str(Path(proj) / TARGET), [2],
                 file_selection=file_sel)
@@ -381,7 +383,7 @@ class TestS22SelectionMetadataConsistency:
                     "tests": [UNIT], "tests_glob": "res://tests/unit/",
                     "zero_ref": False, "mapping": None,
                     "ambiguous_names": []}
-        with pytest.raises(truth_select.MutationSelectionError) as ei:
+        with pytest.raises(ams.MutationSelectionError) as ei:
             truth_select.resolve_function_selection(
                 str(proj), str(Path(proj) / TARGET), "f",
                 file_selection=file_sel)
@@ -428,7 +430,7 @@ class TestS23Consistency:
                           "tests": [UNIT], "tests_glob": "res://tests/unit/",
                           "zero_ref": False, "mapping": None,
                           "ambiguous_names": []}
-        with pytest.raises(truth_select.MutationSelectionError) as ei:
+        with pytest.raises(ams.MutationSelectionError) as ei:
             executor._line_group_chunks(
                 str(Path(proj) / TARGET), str(proj), "res://tests/unit/",
                 None, mutants, selection_meta, None, 2.0, 60, 10,
@@ -488,7 +490,7 @@ class TestS3UnifiedPrefilter:
         (proj / "tests" / "unit" / "test_a.gd").write_text(
             "extends Node\n")
         from godot_qa_toolkit.mutation import truth_select
-        truth_select._fresh_recipe_hash.cache_clear()
+        ams._fresh_recipe_hash.cache_clear()
         fx.seed_projection(
             proj, Path(proj) / TARGET, {UNIT: {TARGET: [2]}},
             scripts=[UNIT], instrumentable={TARGET: [2, 3]},

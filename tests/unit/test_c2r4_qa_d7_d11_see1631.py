@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.measurement.increment import (
     _merged_test_verdicts,
     _verdict_gherkin_rerun,
@@ -587,7 +589,7 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
 
     install_recipe(root)
     ensure_addon_metadata(root)
-    path = Path(ts.default_map_path(str(root)))
+    path = Path(ams.default_map_path(str(root)))
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = {"schema_version": "test-attribution/7",
            "recipe_hash_pristine": "OLD",
@@ -597,7 +599,7 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
            "arms_state": {"gut_full": {"state": "valid"}},
            "feature_sha256": _feature_sha_of(root)}
     path.write_text(json.dumps(doc), encoding="utf-8")
-    monkeypatch.setattr(ts, "_fresh_recipe_hash", lambda r: "NEW")
+    monkeypatch.setattr(ams, "_fresh_recipe_hash", lambda r: "NEW")
     st = mc.status(str(root), [])
     assert st["present"] is True and st["fresh"] is False
     assert any("recipe" in f for f in st["factors"])

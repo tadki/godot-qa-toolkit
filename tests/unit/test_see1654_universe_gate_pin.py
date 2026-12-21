@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 
 def _universe_fixture(tmp_path, monkeypatch):
     """M10 同款 + scope 收口：预存映射只绑定 src/a.gd，目标 src/other.gd
@@ -55,7 +57,7 @@ def _universe_fixture(tmp_path, monkeypatch):
     write_map(root, {"src/a.gd": []})
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit.mutation import truth_select as ts
-    ts._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
 
     def _boom(*_a, **_k):
         raise AssertionError("measurement arm must not run for an "
@@ -77,10 +79,8 @@ def test_run_side_call_form_renew_false_names_unbound_target(
         raise AssertionError("renew step must not run when renew=False")
 
     monkeypatch.setattr(ts, "_resolve_renew", _renew_boom)
-    from godot_qa_toolkit.mutation.truth_select import (
-        MutationSelectionError,
-        resolve_selection,
-    )
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     with pytest.raises(MutationSelectionError) as ei:
         resolve_selection(str(root), str(root / "src" / "other.gd"),
@@ -127,10 +127,8 @@ def test_line_group_entry_names_unbound_target(tmp_path, monkeypatch):
     """钉 4：行级选面生产入口（resolve_line_group_selection，内部
     resolve 固定 renew=False）→ 具名 MutationSelectionError。"""
     root, _ts = _universe_fixture(tmp_path, monkeypatch)
-    from godot_qa_toolkit.mutation.truth_select import (
-        MutationSelectionError,
-        resolve_line_group_selection,
-    )
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.mutation.truth_select import resolve_line_group_selection
 
     with pytest.raises(MutationSelectionError) as ei:
         resolve_line_group_selection(str(root),

@@ -939,7 +939,7 @@ def _synthesized_map_baseline(path, project_root, tests_glob):
     合成前再校验一致性，漂移即具名 fail-loud（不静默退化、run 期零续新，
     §SPEC-032 ④：D1 run 只读）。引擎重新导入已在 CLI prepare 链中先于
     refresh 完成（C3-R11 退回2 根因修复：侧车纳入 map 指纹）。"""
-    from .truth_select import mode as _map_mode
+    from ..attrmap.map_source import mode as _map_mode
     from ..attrmap.verdict_source import (
         BaselineSourceError, baseline_source, map_baseline_snapshots,
     )
@@ -1046,7 +1046,7 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
 
     def _ownership():
         if not ownership_holder:
-            from .truth_select import ownership_for
+            from .truth_lines import ownership_for
             ownership_holder.append(
                 ownership_for(str(project_root), str(path)))
         return ownership_holder[0]

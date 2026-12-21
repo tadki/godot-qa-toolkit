@@ -109,7 +109,7 @@ def _map_doc(tmp_path: Path, files: dict[str, str]) -> dict:
     _sys.path.insert(0, str(Path(__file__).parent))
     from attribution_fixtures import install_recipe, report_recipe_hash
     from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 
     install_recipe(tmp_path)
     pristine = _fresh_recipe_hash(str(tmp_path))

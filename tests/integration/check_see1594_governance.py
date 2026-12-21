@@ -177,8 +177,8 @@ CONSUMER_CHAIN = {
     "mutation_prefilter": [
         ("src/godot_qa_toolkit/mutation/coverlink.py",
          "apply_coverage_prefilter", "resolve_coverage_for_prefilter"),
-        ("src/godot_qa_toolkit/mutation/truth_select.py",
-         "_current_tests_face", "current_tests_face"),
+        ("src/godot_qa_toolkit/attrmap/map_source.py",
+         "_current_tests_face", "sha256_file"),
     ],
 }
 

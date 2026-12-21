@@ -37,7 +37,7 @@ from ..attrmap.verdict_source import (
     assert_map_fresh,
     features_disk_sha256,
 )
-from ..mutation.truth_select import map_path
+from .map_source import map_path
 
 
 def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
@@ -51,7 +51,7 @@ def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None
-    from ..mutation.truth_select import _current_report_recipe_hash
+    from .map_source import _current_report_recipe_hash
 
     computed = _current_report_recipe_hash(str(Path(root).resolve()))
     if computed is None and doc.get("recipe_buildable"):
@@ -314,7 +314,7 @@ def view(project_root: str) -> MapView:
     prepare 重建）。"""
     # map_path 的函数内 import 是打桩 seam（打桩点在 truth_select 模块
     # 属性，与 `_refresh_locked` 的 fresh 分支同一约定）——不是冗余绑定。
-    from ..mutation.truth_select import map_path
+    from .map_source import map_path
 
     root = str(Path(project_root).resolve())
     path = map_path(Path(root))
@@ -488,7 +488,7 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     已完成的续新不再检查预算。"""
     files = files or []
     root = str(Path(project_root).resolve())
-    from ..mutation.truth_select import (_refresh_lock, map_path,
+    from .map_source import (_refresh_lock, map_path,
                                resolve_map_lock_wait_s)
 
     budget_s, budget_source = resolve_renew_budget_s(
@@ -613,7 +613,7 @@ def _refresh_locked(root: str, files: "list[str]",
     # `map_path`，使它在整个函数域成为局部名，锁内复检 fresh 的早退
     # 分支触发 UnboundLocalError（已有新鲜地图时四个入口全坏）。
     import time as _time
-    from ..mutation.truth_select import (
+    from .map_source import (
         MutationSelectionError, SelectionError, load_map, map_path,
     )
     from ..attrmap.verdict_source import (
@@ -766,7 +766,7 @@ class MapView:
     # ---- 选面查询（委托既有单一实现，视图只做薄封装）----
     def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
         """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
-        from ..mutation.truth_select import _tests_for_target
+        from .map_source import tests_for_target as _tests_for_target
 
         return _tests_for_target(self.project_root,
                                  (self.doc.get("arms") or {})
@@ -783,7 +783,7 @@ class MapView:
 
     # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
     def gherkin_gate(self, rel: str) -> dict:
-        from ..mutation.truth_select import _gherkin_disclosure
+        from .map_source import gherkin_disclosure as _gherkin_disclosure
 
         return _gherkin_disclosure(self.doc, rel)
 

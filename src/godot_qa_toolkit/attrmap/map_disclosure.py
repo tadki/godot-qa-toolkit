@@ -18,7 +18,7 @@ def warm_map_if_enabled(project_root: str, files: list[str],
                         do_prewarm: bool = False,
                         swallow_prewarm_errors: bool = False) -> None:
     """off 模式跳过（既有语义不变）。既有差异用参数显式表达。"""
-    from ..mutation.truth_select import mode as _map_mode
+    from .map_source import mode as _map_mode
 
     if _map_mode() == "off":
         return

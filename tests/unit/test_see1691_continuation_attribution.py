@@ -31,7 +31,7 @@ import pytest
 from godot_qa_toolkit.mutation import coverlink, truth_select
 from godot_qa_toolkit.mutation.ops import Mutant, _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
-from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
+from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
 from attribution_fixtures import install_recipe
 

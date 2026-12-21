@@ -239,7 +239,7 @@ def test_valid_gherkin_arm_disclosure_unchanged(tmp_path):
 
 
 def test_invalid_gherkin_arm_projection_disclosure_unavailable(tmp_path):
-    from godot_qa_toolkit.mutation.truth_select import load_map
+    from godot_qa_toolkit.attrmap.map_source import load_map
     from godot_qa_toolkit.coverage.mapping import (
         _gherkin_projection_disclosure,
     )

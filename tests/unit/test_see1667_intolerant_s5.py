@@ -77,8 +77,7 @@ def test_declaration_draft_roundtrip_via_cli_main(tmp_path, capsys):
     """§SPEC-016(4) 行为测试：产品草稿构造函数输出原文落盘 → 经
     cli.main --intolerant-tests 传回 → 入口装载通过（dry-run plan_only
     正常返回，无 load failed）。"""
-    from godot_qa_toolkit.mutation.truth_select import \
-        intolerance_declaration_draft
+    from godot_qa_toolkit.attrmap.map_source import intolerance_declaration_draft
 
     root = _toy_repo(tmp_path)
     draft = intolerance_declaration_draft(["res://calc.gd::test_add"])

@@ -24,7 +24,7 @@ def test_refresh_lock_is_reentrant(tmp_path):
     import sys
     from contextlib import redirect_stderr
 
-    from godot_qa_toolkit.mutation.truth_select import _refresh_lock
+    from godot_qa_toolkit.attrmap.map_source import _refresh_lock
 
     map_file = tmp_path / "attribution-map.json"
     map_file.write_text("{}")
@@ -409,7 +409,7 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
 
     install_recipe(tmp_path)
     ensure_addon_metadata(tmp_path)
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
     install_recipe(tmp_path)  # demo.feature 也在基线（new → 具名全量）
     # 基线指纹扫全目录（与建图产物同口径）：保证**只有** a 的内容变化
     # 进 changed（new → 具名全量是已接受行为，不属本测目标）。
@@ -469,7 +469,7 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
     (tmp_path / "project.godot").write_text("config_version=5\n")
     install_recipe(tmp_path)
     ensure_addon_metadata(tmp_path)
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 
     doc = {"schema_version": "test-attribution/7",
            "report_recipe_hash": _injected_hash(tmp_path),

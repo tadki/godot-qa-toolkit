@@ -13,6 +13,8 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import importlib
 import io
@@ -168,20 +170,20 @@ class TestGR9TruthSelectCallSites:
         from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
         from godot_qa_toolkit import projectroot as pr
         calls = []
-        monkeypatch.setattr(runner, "note_shadowio_leg_diagnostics",
-                            lambda: calls.append(1))
+        from godot_qa_toolkit.gutexec import diagnostics_ledger as _dl
+        monkeypatch.setattr(_dl, "merge_scope",
+                            lambda src, dst: calls.append(1))
         monkeypatch.setattr(pr, "ensure_import_cache", lambda root: None)
         monkeypatch.setattr(rcp, "build_recipe",
                             lambda root: ({"recipe_version": "x"}, None))
         monkeypatch.setattr(orchestrator, "fail_on_red_baseline",
                             lambda: False)
-        monkeypatch.setattr(ts, "_ensure_targets_exact",
+        monkeypatch.setattr(amb, "_ensure_targets_exact",
                             lambda files: list(files))
-        monkeypatch.setattr(ts, "_intolerant_tests_config", lambda: None)
-        monkeypatch.setattr(ts, "_build_gate_fail_reason",
+        monkeypatch.setattr(ams, "_build_gate_fail_reason",
                             lambda doc, annex=False: None)
-        monkeypatch.setattr(ts, "_record", lambda e: None)
-        monkeypatch.setattr(ts, "load_map",
+        monkeypatch.setattr(ams, "_record", lambda e: None)
+        monkeypatch.setattr(ams, "load_map",
                             lambda p: {"arms": {"gut_full": {}}})
 
         def fake_run_measurement(root, targets, recipe, **kw):
@@ -193,7 +195,7 @@ class TestGR9TruthSelectCallSites:
         tgt = tmp_path / "a.gd"
         tgt.write_text("extends Node\n", encoding="utf-8")
         out = str(tmp_path / "map.json")
-        ts._ensure_generate(str(tmp_path), out, [str(tgt)], None, "create",
+        amb._ensure_generate(str(tmp_path), out, [str(tgt)], None, "create",
                             None, time.monotonic())
         assert calls == [1], \
             "auto map build 之后必须吸收 measurement 腿诊断（G-R9 调用点）"
@@ -203,14 +205,15 @@ class TestGR9TruthSelectCallSites:
         from godot_qa_toolkit.mutation import runner, truth_select as ts
         from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
         calls = []
-        monkeypatch.setattr(runner, "note_shadowio_leg_diagnostics",
-                            lambda: calls.append(1))
-        monkeypatch.setattr(ts, "_REGENERATED", set())
-        monkeypatch.setattr(ts, "_record", lambda e: None)
-        monkeypatch.setattr(ts, "load_map",
+        from godot_qa_toolkit.gutexec import diagnostics_ledger as _dl
+        monkeypatch.setattr(_dl, "merge_scope",
+                            lambda src, dst: calls.append(1))
+        monkeypatch.setattr(ams, "_REGENERATED", set())
+        monkeypatch.setattr(ams, "_record", lambda e: None)
+        monkeypatch.setattr(ams, "load_map",
                             lambda p: {"target_files": ["a.gd"],
                                        "arms": {"gut_full": {}}})
-        monkeypatch.setattr(ts, "validate_refresh",
+        monkeypatch.setattr(ams, "validate_refresh",
                             lambda before, after: None)
         monkeypatch.setattr(rcp, "build_recipe",
                             lambda root: ({"recipe_version": "x"}, None))

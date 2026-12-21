@@ -7,6 +7,8 @@ new_failures / reconciliation_failed）+ 证据块（超时分片与超时值来
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import json
 
@@ -103,8 +105,7 @@ def test_gate_message_points_to_draft_channel():
     全量建图路径经 `_ensure_generate`（替身 run_measurement 返回带
     new_pairs 的报告）断言抛错且恰一份。手工拼 base+annex 的旧钉不钉
     生产接线（刷新腿改回 annex=False 或建图腿两份草稿时照样绿）。"""
-    from godot_qa_toolkit.mutation.truth_select import (MutationSelectionError,
-                                                        validate_refresh)
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError, validate_refresh
 
     before = {"schema_version": "test-attribution/7",
               "arms_state": {"gut_full": {"state": "valid",
@@ -192,11 +193,11 @@ def test_generate_path_persists_draft_file(tmp_path,
         "arms": {"gut_full": {"test_failures":
                                   {"new_pairs": ["a.gd::t1"]}}},
     }
-    monkeypatch.setattr(ts_mod, "load_map", lambda p: map_doc)
+    monkeypatch.setattr(ams, "load_map", lambda p: map_doc)
 
     out = str(tmp_path / "map.json")
-    with pytest.raises(ts.MutationSelectionError) as ei:
-        ts._ensure_generate(str(root), out, [str(root / "calc.gd")],
+    with pytest.raises(ams.MutationSelectionError) as ei:
+        amb._ensure_generate(str(root), out, [str(root / "calc.gd")],
                             timeout_s=None, action="create",
                             rebuild_reason=None, t0=0.0)
     msg = str(ei.value)

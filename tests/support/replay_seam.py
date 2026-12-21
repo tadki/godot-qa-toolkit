@@ -556,8 +556,7 @@ def _current_toolchain_report_hash(root: Path) -> "str | None":
     不要求两侧该字段同值：跨 run 差异由模板指纹挥发键剔除
     （SEE-1751），不进指纹。"""
     try:
-        from godot_qa_toolkit.mutation.truth_select import \
-            _current_report_recipe_hash_cached
+        from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached
 
         _current_report_recipe_hash_cached.cache_clear()
         return _current_report_recipe_hash_cached(str(root), "")

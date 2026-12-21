@@ -49,8 +49,8 @@ def main() -> int:
     INTERNAL = {f"{P}/{base}/{n}.py"
                 for base in ("attrmap", "mutation")
                 for n in ("map_contract", "verdict_source", "map_source",
-                          "map_generate", "face_events", "map_disclosure",
-                          "map_plan", "truth_select")}
+                          "map_build", "map_generate", "face_events",
+                          "map_disclosure", "map_plan", "truth_select")}
     INTERNAL = {f for f in INTERNAL if f in TREES}
     ALIAS = {(rel_of(f), a.asname or a.name): a.name for f in FILES
              for n in ast.walk(TREES[rel_of(f)])
@@ -70,6 +70,8 @@ def main() -> int:
         return out
 
     def func(path, name):
+        if path not in TREES:
+            return None
         return next((n for n in ast.walk(TREES[path])
                      if isinstance(n, ast.FunctionDef) and n.name == name),
                     None)
@@ -94,7 +96,9 @@ def main() -> int:
         _pick("verdict_source")
     s1 = [f for f, _ in calls({"ensure_map"}) if f not in INTERNAL]
     s2 = rx(r"_explicit_map_stale")
-    mpv_refs, mpv = rx(r"\bmap_preview_state\b"), func(TS, "map_preview_state")
+    mpv_refs = rx(r"\bmap_preview_state\b")
+    mpv = (func(_pick("map_source"), "map_preview_state")
+           or func(TS, "map_preview_state"))
     s3 = (mpv_refs == 0) or (mpv is not None and calls_to("status", mpv)
                              and "_evaluate" not in names(mpv))
     SELECTS = {"_resolve_auto_glob", "_auto_scan_tests_glob_meta",

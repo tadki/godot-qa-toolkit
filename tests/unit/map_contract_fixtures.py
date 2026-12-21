@@ -46,7 +46,7 @@ def _fresh_doc(proj: Path) -> dict:
     /tests_face/判定表/feature 指纹全部与树一致。"""
     from godot_qa_toolkit.measurement.increment import _inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 
     recipe, error = build_recipe(proj)
     assert error is None, error

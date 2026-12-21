@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.mutation import cost_priors, eta, runner as mrunner
 from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
@@ -24,10 +26,8 @@ ETA_KEYS = {"schema", "scope", "status", "estimate_s", "range_s",
 KILL_TAIL = "* test_x\n\t\ttest_x [Failed]"
 IDENT = "test_x.gd::t1"
 
-
 def _ident(proj):
     return identity_pack(str(proj), detect_binary_kind())
-
 
 def _write_project(tmp_path, src):
     proj = tmp_path / "proj"
@@ -39,15 +39,13 @@ def _write_project(tmp_path, src):
     fx.install_recipe(proj)
     (proj / "tests" / "test_x.gd").write_text("extends GutTest\n")
     from godot_qa_toolkit.mutation import truth_select
-    truth_select._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     return proj, target
-
 
 SRC = ("extends Node\n"
        "\n"
        "func damage(amount: int = 5 - 1) -> int:\n"
        "\treturn amount - 2 * 3\n")
-
 
 @pytest.fixture
 def dry_proj(tmp_path):
@@ -58,11 +56,9 @@ def dry_proj(tmp_path):
         instrumentable={"calc.gd": [3]}, identity=_ident(proj))
     return proj, target
 
-
 def _dry_run(proj, target, **kw):
     return mrunner.run_mutation(str(target), str(proj), budget=50,
                                 dry_run=True, **kw)
-
 
 # ---------------------------------------------------------------------------
 # §SPEC-001：JSON 契约
@@ -153,7 +149,6 @@ class TestEtaContract:
             executed * eta.DEFAULT_PER_MUTANT_S * eta.RANGE_HI_ENVELOPE,
             abs=0.05)
 
-
 # ---------------------------------------------------------------------------
 # §SPEC-002：静态且快（无执行入口、<1s）
 # ---------------------------------------------------------------------------
@@ -189,7 +184,6 @@ class TestStaticAndFast:
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _boom)
         r = _dry_run(proj, target)
         assert r["summary"]["plan"]["eta"]["schema"] == "gqt-mutation-eta/1"
-
 
 # ---------------------------------------------------------------------------
 # §SPEC-003：主导因素与工作量、串并仲裁同源
@@ -274,7 +268,6 @@ class TestDominantFactors:
             s["executed_estimate"] * 1.0 + eta.DEFAULT_IMPORT_S
             + eta.CLI_PHASE_RECURRING_S, abs=0.05)
 
-
 # ---------------------------------------------------------------------------
 # §SPEC-004：校准来源与实测回填
 # ---------------------------------------------------------------------------
@@ -352,7 +345,6 @@ class TestCalibration:
         history = eta.load_file_leg(str(proj), res)
         assert history and history[-1]["leg_s"] > 0
         assert history[-1]["executed"] == actual["executed"]
-
 
 # ---------------------------------------------------------------------------
 # §SPEC-005：stderr 恰好一行
@@ -732,7 +724,6 @@ class TestCliPhasePreImpl:
         # = 3.79 + 12.39 − 8.6 = 7.58
         assert tails and tails[-1] == pytest.approx(7.58, abs=0.01)
 
-
 class TestStderrDisclosure:
     def test_dry_run_stderr_has_exactly_one_eta_line(self, dry_proj,
                                                      capsys):
@@ -772,7 +763,6 @@ class TestStderrDisclosure:
         assert f"est={e['estimate_s']}s" in out
         assert "range=[" in out and "calibration=project_history" in out
 
-
 # ---------------------------------------------------------------------------
 # §SPEC-006：真实 hold-out 准确率（SEE-1736 真实运行样本回放）
 # ---------------------------------------------------------------------------
@@ -780,11 +770,9 @@ class TestStderrDisclosure:
 HOLDOUT_FIXTURE = Path(__file__).parent / "fixtures" / \
     "eta_holdout_see1736.json"
 
-
 def _load_holdout():
     assert HOLDOUT_FIXTURE.is_file(), f"缺 hold-out fixture：{HOLDOUT_FIXTURE}"
     return json.loads(HOLDOUT_FIXTURE.read_text(encoding="utf-8"))
-
 
 class TestHoldoutAccuracy:
     @pytest.fixture
@@ -857,7 +845,6 @@ class TestHoldoutAccuracy:
             encoding="utf-8")
         # 机器完整性断言（诊断可复现性），不把精度结论当通过门：
         assert len(report) == len(holds), "逐样本行必须完整"
-
 
 # ---------------------------------------------------------------------------
 # §SPEC-026 提交 B：尾段（tail）先验与入账

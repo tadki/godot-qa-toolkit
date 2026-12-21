@@ -48,7 +48,7 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
         f"{json.dumps(str(Path(__file__).resolve().parents[2] / 'src'))}); "
         "sys.path.extend(sys.path); "  # SEE-1658 S6：机器用户目录字面量清除
 
-        "from godot_qa_toolkit.mutation.truth_select import "
+        "from godot_qa_toolkit.attrmap.map_source import "
         "_fresh_recipe_hash; "
         "h = _fresh_recipe_hash(sys.argv[1]); "
         "print(h if h else '')"

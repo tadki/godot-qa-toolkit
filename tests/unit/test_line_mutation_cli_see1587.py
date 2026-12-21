@@ -23,16 +23,16 @@ from types import SimpleNamespace
 
 import pytest
 
+from godot_qa_toolkit.mutation.truth_lines import SELECT_ROOT
+
 from godot_qa_toolkit import cli
 from godot_qa_toolkit.mutation import coverlink, planner, runner, truth_select
 from godot_qa_toolkit.mutation.coverlink import (
     resolve_coverage_for_prefilter,
     save_coverage,
 )
-from godot_qa_toolkit.mutation.truth_select import (
-    MutationSelectionError,
-    parse_lines_spec,
-)
+from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+from godot_qa_toolkit.mutation.truth_select import parse_lines_spec
 from godot_qa_toolkit import cli_mutation_run
 
 from attribution_fixtures import install_recipe
@@ -92,7 +92,7 @@ def test_dispatch_parses_lines_before_any_run(monkeypatch):
         mutation=None, lines="20-10", worker_channel=False,
         select_mode="line", attribution_map=None, attribution_auto=True,
         no_reuse_coverage=False, godot_bin=None)
-    from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
     # cmd_mutation 捕获 ValueError → ok=false JSON；此处直接验证派发前抛错
     with pytest.raises(ValueError):
         cli._dispatch_mutation(args, "linux")
@@ -257,7 +257,7 @@ def test_resolve_line_group_selection_union_and_no_mapped(tmp_path):
     assert sel["source"] == "line_mapping"
     assert sel["no_mapped_tests"] == []
     assert sorted(Path(s).name for s in sel["tests"]) == ["test_a.gd"]
-    sel_dir = proj / truth_select.SELECT_ROOT / sel["tests_glob"].split("/")[-2]
+    sel_dir = proj / SELECT_ROOT / sel["tests_glob"].split("/")[-2]
     wrappers = sorted(p.name for p in sel_dir.glob("*.gd"))
     assert wrappers == ["test_a.gd"]
     # 混合：7 命中、13 无映射 → 并集只含 test_a，13 进 no_mapped 披露
@@ -315,7 +315,7 @@ def test_line_group_chunks_groups_by_signature_not_by_line(tmp_path):
     assert len(chunks) == 2
     # 各 chunk 的 glob 只承载该签名的脚本
     for ch, g in zip(chunks, groups):
-        sel_dir = proj / truth_select.SELECT_ROOT / \
+        sel_dir = proj / SELECT_ROOT / \
             ch["tests_glob"].split("/")[-2]
         assert sorted(p.name for p in sel_dir.glob("*.gd")) == g["signature"]
         assert ch["retry_ids"]
@@ -381,9 +381,9 @@ def test_mutation_caliper_uses_line_test_set(tmp_path, monkeypatch):
         str(target), str(proj), budget=10, select_ids=[_id_on_line(target, 4)],
         reuse_coverage=False, select_mode="line")
     # 行 4 的测试集 = test_a → 单 glob 只含 test_a（非文件级双脚本面）
-    assert rec.globs and all(g and truth_select.SELECT_ROOT in g
+    assert rec.globs and all(g and SELECT_ROOT in g
                              for g in rec.globs)
-    sel_dir = proj / truth_select.SELECT_ROOT / rec.globs[0].split("/")[-2]
+    sel_dir = proj / SELECT_ROOT / rec.globs[0].split("/")[-2]
     assert sorted(p.name for p in sel_dir.glob("*.gd")) == ["test_a.gd"]
     assert r["summary"]["test_selection"]["source"] == "line_mapping"
 
@@ -419,7 +419,7 @@ def test_lines_caliper_multi_segment_union_and_disclosure(tmp_path,
     assert disc.get("hit") == [4, 7]
     assert disc.get("skipped_no_site") == [5, 6]
     assert r["summary"]["test_selection"]["source"] == "line_mapping"
-    sel_dir = proj / truth_select.SELECT_ROOT / rec.globs[0].split("/")[-2]
+    sel_dir = proj / SELECT_ROOT / rec.globs[0].split("/")[-2]
     assert sorted(p.name for p in sel_dir.glob("*.gd")) == ["test_a.gd"]
 
 

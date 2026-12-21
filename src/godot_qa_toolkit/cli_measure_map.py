@@ -39,7 +39,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # （status 输出的 `reason` 键）——不再从因素前缀字符串反推。
     from .map_errors import MapContractError
     from .attrmap.map_contract import refresh, status
-    from .mutation.truth_select import (
+    from .attrmap.map_source import (
         MutationSelectionError, SelectionError,
     )
     from .attrmap.verdict_source import BaselineSourceError

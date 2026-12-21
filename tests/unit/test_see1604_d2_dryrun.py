@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.mutation import truth_select, runhelp
 from attribution_fixtures import write_map
 
@@ -35,13 +37,13 @@ def _spy_renew(monkeypatch) -> list[str]:
 
 
 def test_dry_run_meta_suppresses_renew_on_stale_map(tmp_path, monkeypatch):
-    monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     (proj / "calc.gd").write_text(TARGET + "\n# drift\n")   # 映射过期
     calls = _spy_renew(monkeypatch)
     # 陈旧映射：dry-run 只关续新、保持 fail-loud（零续新 = 零 GUT）
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         runhelp._auto_scan_tests_glob_meta(
             str(proj / "calc.gd"), str(proj),
             select_mode="line", allow_renew=False)
@@ -51,7 +53,7 @@ def test_dry_run_meta_suppresses_renew_on_stale_map(tmp_path, monkeypatch):
 
 def test_dry_run_meta_reports_fresh_selection_without_renew(tmp_path,
                                                             monkeypatch):
-    monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     calls = _spy_renew(monkeypatch)
@@ -67,7 +69,7 @@ def test_cli_dry_run_on_stale_map_triggers_no_renew(tmp_path, monkeypatch):
     """端到端：CLI `mutation --dry-run` 陈旧映射 → 零续新（零 GUT）+ fail-loud。"""
     from godot_qa_toolkit import cli
 
-    monkeypatch.setenv(truth_select.ENV_MODE, "auto")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     proj = _project(tmp_path)
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     (proj / "calc.gd").write_text(TARGET + "\n# drift\n")

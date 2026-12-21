@@ -208,7 +208,7 @@ def _map_source_prepare_early(args: argparse.Namespace,
     --tests 入口同样要求 map 新鲜——prepare 阶段自动续新（此前这三类
     入口提前 None 直接进 run，map 源在 loop 层具名拒绝）。"""
     from .map_errors import MapContractError
-    from .mutation.truth_select import MutationSelectionError, SelectionError
+    from .attrmap.map_source import MutationSelectionError, SelectionError
     from .attrmap.verdict_source import BaselineSourceError
     # C3-R13 退回1：续新失败四类（建图 / 全量重建 / 增量 / map 不可读）
     # 在 early 这一层就转具名 JSON，零 traceback——本函数经
@@ -292,7 +292,7 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
     if getattr(args, "dry_run", False):
         return None
     full_face = getattr(args, "select_mode", "line") == "full"
-    from .mutation.truth_select import MutationSelectionError
+    from .attrmap.map_source import MutationSelectionError
     from .map_errors import MapContractError
     from .attrmap.verdict_source import BaselineSourceError
     _files_all = [str(f) for f in (getattr(args, "files", None) or [])]
@@ -464,11 +464,11 @@ def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
     # 均不受影响）；真实拉起点 spawn_godot 的 BinaryConfigError 由下方
     # 领域 JSON 出口收口。
     from .gutexec.engine import BinaryConfigError
-    from .mutation.truth_select import MutationSelectionError, \
+    from .attrmap.map_source import MutationSelectionError, \
         SelectionError
     from .attrmap.verdict_source import BaselineSourceError
-    from .mutation import truth_select as _truth
-    _truth.reset_ledger()
+    from .attrmap.map_source import reset_ledger as _reset_map_ledger
+    _reset_map_ledger()
     # SEE-1726 §SPEC-002：变更测试优先信号是当次 run 的 run-local 证据——
     # 入口从零，只由本次 prepare（map refresh）登记，绝不跨 run 沿用。
     from .attrmap import face_events as _face_events
@@ -481,6 +481,7 @@ def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
     _plan_early = _plan_gate_mutation(args)
     if _plan_early is not None:
         return _plan_early
+    from .attrmap import map_source as _truth
     rc = _prepare_mapping_face(args, _truth)
     if rc is not None:
         return rc

@@ -1,3 +1,4 @@
+from godot_qa_toolkit.attrmap import map_source as ams
 """SEE-1420 code-fix 续派回归测试：D3（不可插桩行 ≠ uncovered）+ O1（损坏
 manifest 告警）+ O2（executed 实际执行语义）+ O3（--mutate-all 披露对齐）。
 
@@ -46,7 +47,7 @@ def _write_project(tmp_path, src):
     # 真实测试文件：auto 选面按 tests 树查表解析身份（S2.1 行为钉走选面路径）
     (proj / "tests" / "test_x.gd").write_text("extends GutTest\n")
     from godot_qa_toolkit.mutation import truth_select
-    truth_select._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     return proj, target
 
 

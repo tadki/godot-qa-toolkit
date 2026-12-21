@@ -527,7 +527,7 @@ def _dry_run_plan_facts(estimate, *, budget, tests_glob, selection_meta,
     # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
     # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
     # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
-    from .truth_select import map_preview_state
+    from ..attrmap.map_source import map_preview_state
     from ..gutexec._prewarm import _proof_paths
     map_state = map_preview_state(str(project_root), str(path))
     meta = _plan_meta(

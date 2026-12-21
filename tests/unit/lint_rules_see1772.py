@@ -272,7 +272,6 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "tests/unit/test_final_review_r25.py": 1517,
-    "src/godot_qa_toolkit/mutation/truth_select.py": 1493,
     "src/godot_qa_toolkit/mutation/runner.py": 1359,
     "tests/unit/test_c3_integration_see1631.py": 1284,
     "src/godot_qa_toolkit/measurement/attribution.py": 1240,

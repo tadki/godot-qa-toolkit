@@ -7,6 +7,8 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import json
 
@@ -156,7 +158,7 @@ def test_refresh_already_fresh_merges(tmp_path, monkeypatch):
     # 视图——替身接收并回传同 kwargs（map_path 由函数内 import 解析，
     # 打桩点在 truth_select 模块属性）
     import godot_qa_toolkit.mutation.truth_select as _ts
-    monkeypatch.setattr(_ts, "map_path", lambda p: "/resolved/map.json")
+    monkeypatch.setattr(ams, "map_path", lambda p: "/resolved/map.json")
     monkeypatch.setattr(mc, "MapView",
                         lambda r, d, map_path="/resolved/map.json":
                         ("VIEW", map_path))

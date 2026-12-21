@@ -1,6 +1,7 @@
 """SEE-1631 C3 步③：mutation 接入行为判据（§SPEC-032 判据④⑤）。"""
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
 
 import json
 
@@ -89,7 +90,7 @@ def test_plan_map_section_calls_status(monkeypatch, tmp_path):
     from godot_qa_toolkit.attrmap import map_contract as _mcp
     monkeypatch.setattr(_mcp, "status", fake_status)
     import godot_qa_toolkit.mutation.truth_select as _ts
-    monkeypatch.setattr(_ts, "map_preview_state",
+    monkeypatch.setattr(ams, "map_preview_state",
                         lambda r, t: called.__setitem__(
                             "preview", called["preview"] + 1) or {})
     probs = plancheck._map_problem(Path(tmp_path), str(tmp_path / "c.gd"))
@@ -109,9 +110,8 @@ def test_auto_increment_lock_recheck_merges(monkeypatch, tmp_path):
     def fake_apply(root, path, changed, timeout_s, t0):
         calls["increment"] += 1
         return True, None
-    monkeypatch.setattr(ts, "_increment_apply", fake_apply)
     from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
-    monkeypatch.setattr(ts, "load_map",
+    monkeypatch.setattr(ams, "load_map",
                         lambda p: {"schema_version": "test-attribution/7",
                                    "arms_state": {"gut_full": {
                                        "state": "valid"}},
@@ -124,12 +124,11 @@ def test_auto_increment_lock_recheck_merges(monkeypatch, tmp_path):
     map_file = tmp_path / "m.json"
     map_file.parent.mkdir(parents=True, exist_ok=True)
     map_file.write_text("{}")
-    renewed, err = ts._auto_increment("/p", str(map_file),
+    renewed, err = amb._auto_increment("/p", str(map_file),
                                       {"file_sha256": {}}, "calc.gd",
                                       timeout_s=60)
     assert renewed is True and err is None
     assert calls["increment"] == 0, "复检 fresh 不再跑增量腿"
-
 
 
 @pytest.mark.real_godot
@@ -200,7 +199,6 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     states = {k: v.get("state")
               for k, v in (doc.get("arms_state") or {}).items()}
     assert states.get("gut_full") == "valid"
-
 
 
 @pytest.mark.real_godot
@@ -351,7 +349,7 @@ def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
         return True, None
     monkeypatch.setattr(ts, "_resolve_renew", fake_renew)
     # stale map（tests_face 漂移）→ resolve 走续新（显式也不拒绝）
-    st = ts.map_preview_state(str(tmp_path), "calc.gd")
+    st = ams.map_preview_state(str(tmp_path), "calc.gd")
     # 无 map → missing 分支；装一个 stale map 再验续新被调用
     (tmp_path / ".qa-cache").mkdir(exist_ok=True)
     doc = {"schema_version": "test-attribution/7",
@@ -361,7 +359,7 @@ def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
            "arms": {"gut_full": {}}, "test_verdicts": {}}
     (tmp_path / ".qa-cache" / "attribution-map.json").write_text(
         json.dumps(doc))
-    st2 = ts.map_preview_state(str(tmp_path), "calc.gd")
+    st2 = ams.map_preview_state(str(tmp_path), "calc.gd")
     assert st2["fresh"] is False
     assert "tests_face" in st2["reason"] or "stale" in st2["reason"]
     # D15 判据打在消费入口 resolve_selection（显式 map 同走续新阶梯）
@@ -369,7 +367,6 @@ def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
                                str(tmp_path / "calc.gd"),
                                strict=False, renew=True)
     assert calls["refresh"] >= 1, "显式过期 map 须自刷（不再 prepare_required 拒绝）"
-
 
 
 @pytest.mark.real_godot
@@ -427,9 +424,7 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     # 以合成判定面直接落盘（消费路径端到端：map 源 mutation 读判定面）
     import hashlib as _hl
     from godot_qa_toolkit.mutation.coverlink import current_tests_face
-    from godot_qa_toolkit.mutation.truth_select import (
-        _fresh_recipe_hash as _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash as _fresh_recipe_hash
     import attribution_fixtures as _afx
     out = root / ".qa-cache" / "attribution-map.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -512,7 +507,7 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     # 具名串 `ambiguous_test_names`——产品其他含 "ambiguous" 字样的
     # 文案（ambiguous attribution、ambiguous=[…]）不构成合格出口；
     # 0-mutant / no-test 出口降为诊断，不判合格。
-    from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
     try:
         run_mutation(str(target), str(root), budget=20, timeout_s=300,
                      select_mode="line", select_lines=[3, 4],
@@ -544,7 +539,7 @@ def test_f1_universe_exact_four_configs(tmp_path):
          "prefix": "test_"}))
 
     from godot_qa_toolkit.measurement.classify import discover_scope
-    from godot_qa_toolkit.mutation.truth_select import _ensure_targets_exact
+    from godot_qa_toolkit.attrmap.map_build import _ensure_targets_exact
 
     def universe(rules):
         (root / ".gqt-scope.json").write_text(json.dumps(rules))
@@ -820,9 +815,9 @@ def test_r2_full_rebuild_failure_keeps_old_map(tmp_path, monkeypatch):
     before = _hl.sha256(map_file.read_bytes()).hexdigest()
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit.mutation import truth_select as ts
-    monkeypatch.setattr(ts, "_ensure_generate",
+    monkeypatch.setattr(amb, "_ensure_generate",
                         lambda *a, **k: (_ for _ in ()).throw(
-                            ts.MutationSelectionError(
+                            ams.MutationSelectionError(
                                 "attribution_generate_failed: boom")))
     with pytest.raises(Exception):
         vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
@@ -867,9 +862,9 @@ def test_r2_explicit_map_failure_keeps_user_file(tmp_path, monkeypatch):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(user_map))
     from godot_qa_toolkit.mutation import truth_select as ts
-    monkeypatch.setattr(ts, "_ensure_generate",
+    monkeypatch.setattr(amb, "_ensure_generate",
                         lambda *a, **k: (_ for _ in ()).throw(
-                            ts.MutationSelectionError(
+                            ams.MutationSelectionError(
                                 "attribution_generate_failed: boom")))
     with pytest.raises(Exception):
         vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
@@ -887,7 +882,7 @@ def _r2_stale_invalid_arm_map(tmp_path):
     from gherkin_fixtures import ensure_addon_metadata
     install_recipe(proj)
     ensure_addon_metadata(proj)
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
     map_file = proj / ".qa-cache" / "attribution-map.json"
     map_file.parent.mkdir(parents=True, exist_ok=True)
     doc = {"schema_version": "test-attribution/7",
@@ -1215,12 +1210,13 @@ def test_r9_env_map_restored_after_auto_map_build(tmp_path, monkeypatch):
         calls["during"] = os.environ.get("GQT_ATTRIBUTION_MAP")
         return str(out)
 
-    monkeypatch.setattr(ts, "mode", lambda: "auto")
-    monkeypatch.setattr(ts, "_ensure_generate", fake_generate)
-    monkeypatch.setattr(ts, "_default_map_reuse",
+    mode_stub = lambda: "auto"
+    monkeypatch.setattr(ams, "mode", mode_stub)
+    monkeypatch.setattr(amb, "_ensure_generate", fake_generate)
+    monkeypatch.setattr(ams, "_default_map_reuse",
                         lambda *_a, **_k: (None, ""))
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", "/explicit/preset.json")
-    got = ts.ensure_map(str(tmp_path), ["x.gd"], force=True)
+    got = amb.ensure_map(str(tmp_path), ["x.gd"], force=True)
     assert got == str(tmp_path / ".qa-cache" / "attribution-map.json")
     # 通道退役：建图全程不读也不改该变量（预设值原样保留，仅是死值）
     assert calls["during"] == "/explicit/preset.json"

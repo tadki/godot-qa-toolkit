@@ -142,7 +142,7 @@ class TestSiteFnGranularity:
 
     def test_selection_error_treated_as_no_tests(self, tmp_path,
                                                  monkeypatch):
-        from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
+        from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
         def fake_resolve(project_root, target_file, fid, file_selection=None):
             raise MutationSelectionError("ambiguous_test_names", "[]")

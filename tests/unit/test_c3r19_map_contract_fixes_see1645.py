@@ -17,6 +17,7 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import io
 import json
@@ -151,7 +152,7 @@ def test_refresh_rebuilds_when_verdict_table_missing(tmp_path, monkeypatch):
     stale = _fresh_doc(proj)
     stale.pop("test_verdicts")
     _write_map(proj, stale)
-    from godot_qa_toolkit.mutation import truth_select as _ts
+    import godot_qa_toolkit.attrmap.map_build as _amb
 
     calls: list = []
 
@@ -160,7 +161,8 @@ def test_refresh_rebuilds_when_verdict_table_missing(tmp_path, monkeypatch):
         _write_map(proj, _fresh_doc(proj))
         return None
 
-    monkeypatch.setattr(_ts, "ensure_map", fake_ensure)
+    monkeypatch.setattr(_amb, "ensure_map", fake_ensure)
+
     from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), list(_FILES))
@@ -286,7 +288,6 @@ def test_refresh_planned_full_with_content_routes_through_named_leg(
         return None
 
     monkeypatch.setattr(_inc, "run_measurement", fake_measurement)
-    monkeypatch.setattr(_ts, "ensure_map", fake_rebuild)
     from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), list(_FILES))

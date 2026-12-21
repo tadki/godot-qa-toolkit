@@ -152,7 +152,7 @@ def test_no_bin_process_names_bin_built_map_stale(tmp_path):
     fake_bin.chmod(0o755)
     h_bin = _run_py(
         proj,
-        "from godot_qa_toolkit.mutation.truth_select import "
+        "from godot_qa_toolkit.attrmap.map_source import "
         "_current_report_recipe_hash; "
         "h = _current_report_recipe_hash(sys.argv[1]); "
         "print(h if h else '')",

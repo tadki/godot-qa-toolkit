@@ -5,6 +5,7 @@
 或覆盖面没走到判定处）。本文件按「外部行为断言」补钉——每个钉在去掉
 对应判定处的副本上必须红（负对照证据随交付评论给出）。
 """
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import sys
 from pathlib import Path
@@ -192,7 +193,7 @@ class TestLineGranularityConstructionPin:
             return {ln: 4 for ln in want}, []
 
         monkeypatch.setattr(map_contract, "view", FakeView)
-        monkeypatch.setattr(truth_select, "_test_scripts_by_name",
+        monkeypatch.setattr(ams, "_test_scripts_by_name",
                             lambda root: {"ta.gd": ["res://tests/ta.gd"]})
         monkeypatch.setattr(truth_select, "_line_script_sets",
                             lambda doc, rel, lookup: {4: {"ta"}})
@@ -231,7 +232,7 @@ class TestLineGranularityConstructionPin:
                 return {4}
 
         monkeypatch.setattr(map_contract, "view", FakeView)
-        monkeypatch.setattr(truth_select, "_test_scripts_by_name",
+        monkeypatch.setattr(ams, "_test_scripts_by_name",
                             lambda root: {})
         monkeypatch.setattr(truth_select, "_line_script_sets",
                             lambda doc, rel, lookup: {})

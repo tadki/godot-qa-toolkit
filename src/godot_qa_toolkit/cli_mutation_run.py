@@ -44,7 +44,7 @@ def _parsed_select_lines(args: argparse.Namespace) -> list[int] | None:
     raw = getattr(args, "lines", None)
     if raw is None:
         return None
-    from .mutation.truth_select import parse_lines_spec
+    from .mutation.truth_lines import parse_lines_spec
     return parse_lines_spec(raw)
 
 def _reuse_coverage_flag(args: argparse.Namespace) -> bool:

@@ -224,7 +224,7 @@ def _line_pair_counts(test_to_lines: dict,
                 for d in script_to_lines.values() for lines in d.values()))
 
 
-def _gherkin_feature_of(ident: str) -> "str | None":
+def gherkin_feature_of(ident: str) -> "str | None":
     """规范 gherkin 身份 → feature key；非规范形态返回 None。"""
     if not str(ident).startswith(GHERKIN_IDENTITY_PREFIX):
         return None
@@ -238,7 +238,7 @@ def _gherkin_views(test_to_lines: dict) -> dict:
     - line_to_features：rel → 行 → 触达 feature key（行级反查）"""
     feature_to_lines: dict[str, dict[str, set]] = {}
     for ident, by_rel in test_to_lines.items():
-        key = _gherkin_feature_of(ident)
+        key = gherkin_feature_of(ident)
         if key is None:
             continue
         slot = feature_to_lines.setdefault(key, {})
@@ -581,7 +581,7 @@ def _tests_face_map(root: Path) -> dict[str, str]:
 
     A11（SEE-1594 S2）单一实现：本体在 coverlink.current_tests_face，
     此处只委派（消费侧 truth_select 同口径）。"""
-    from ..mutation.coverlink import current_tests_face
+    from ..attrmap.map_source import current_tests_face
     return current_tests_face(str(root))
 
 

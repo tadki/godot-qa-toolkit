@@ -211,9 +211,9 @@ def resolve_selection(project_root: str | Path, target_file: str,
                       strict: bool = True,
                       timeout_s: int | None = None) -> dict:
     """目标 → 文件级选面决策（严格模式不可用即 fail-loud）。mode=auto：
-    映射过期自动增量/重建一次后重判（台账披露）；strict=False 供证书
-    归属等只读旁路（返回 full_face 描述，不抛）。run 侧零续新由结构
-    保证（SEE-1771 r5：续新单链收敛 attrmap refresh 阶梯）。"""
+    映射过期具名拒绝（零续新——续新唯一执行链在 attrmap refresh 阶梯，
+    SEE-1771 r5 结构保证）；strict=False 供证书归属等只读旁路（返回
+    full_face 描述，不抛）。"""
     root = str(Path(project_root).resolve())
     base = {"source": "full_face", "reason": None, "tests": [],
             "tests_glob": None, "zero_ref": False, "mapping": None,

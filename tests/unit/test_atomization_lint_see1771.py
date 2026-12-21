@@ -374,3 +374,55 @@ def test_d3m1_public_name_and_same_domain_are_clean():
         "src/godot_qa_toolkit/measurement/arms_a.py",
         "def g():\n    from .orchestrator import _internal\n")
     assert private_name_cross_domain_offenders([pub, same]) == []
+
+
+# ─────────── tidy：L5 D5 守卫深度 / L6 模块级 level-2 / L7 家族清单 ───────────
+
+def test_l5_d5_parent_module_form_is_red():
+    """L5 负例：`from ..measurement import orchestrator` 父模块形态
+    （属性调用 orchestrator.run_measurement）同样判红。"""
+    rel, tree = _parse(
+        "src/godot_qa_toolkit/attrmap/map_source.py",
+        "def f():\n    from ..measurement import orchestrator\n")
+    hits = map_trigger_offenders([(rel, tree)])
+    assert len(hits) == 1 and "父模块" in hits[0]
+
+
+def test_l5_d5_plain_import_form_is_red():
+    """L5 负例：平导入 `import godot_qa_toolkit.measurement.orchestrator`
+    与包形态 `from godot_qa_toolkit import measurement` 均判红。"""
+    a = _parse(
+        "src/godot_qa_toolkit/mutation/r_plain.py",
+        "import godot_qa_toolkit.measurement.orchestrator\n")
+    b = _parse(
+        "src/godot_qa_toolkit/attrmap/map_source.py",
+        "from godot_qa_toolkit import measurement\n")
+    hits = map_trigger_offenders([a, b])
+    assert len(hits) == 2
+
+
+def test_l6_module_level_level2_cycle_is_red():
+    """L6 负例：模块级 level-2 相对导入互引（延迟层同形态）——修复前
+    解析出前导点 `.attrmap.vs_x` 漏边；修复后模块级判据同样判红。"""
+    a = _parse(
+        "src/godot_qa_toolkit/measurement/inc_y.py",
+        "from ..attrmap.vs_y import z\n")
+    b = _parse(
+        "src/godot_qa_toolkit/attrmap/vs_y.py",
+        "from ..measurement.inc_y import w\n")
+    cycles = module_level_cycle_offenders([a, b])
+    assert len(cycles) == 1
+    assert "inc_y" in cycles[0] and "vs_y" in cycles[0]
+
+
+def test_l7_toolchain_face_in_map_family():
+    """L7 负例：measurement ↔ toolchain_face 文件级环进入判据域——
+    家族清单补 toolchain_face.py 后不再漏。"""
+    a = _parse(
+        "src/godot_qa_toolkit/measurement/orch_x.py",
+        "def f():\n    from ..toolchain_face import fresh_recipe_hash\n")
+    b = _parse(
+        "src/godot_qa_toolkit/toolchain_face.py",
+        "def g():\n    from .measurement.orch_x import run\n")
+    cycles = file_level_cycle_offenders([a, b])
+    assert len(cycles) == 1

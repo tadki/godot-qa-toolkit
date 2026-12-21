@@ -391,13 +391,17 @@ def _resolve_importfrom(rel: str, node, fm: dict, my_pkg: str
         if base is None:
             return None
     if mod:
-        return fm.get(f"{base}.{mod}")
+        # level-2（跨到包根）：base 为空时 target 直接用 mod（前导点
+        # 形态解析失败是 L6 tidy 前缺陷，与 _file_edges 同口径）
+        target = f"{base}.{mod}" if base else mod
+        return fm.get(target)
     # ``from . import a, b``：逐名解析为子模块；没有命中子模块的名字
     # 不算文件级 import 边。
     for a in node.names:
-        if f"{base}.{a.name}" in fm:
-            return fm[f"{base}.{a.name}"]
-    return fm.get(base)
+        cand = f"{base}.{a.name}" if base else a.name
+        if cand in fm:
+            return fm[cand]
+    return fm.get(base) if base else None
 
 
 def _resolve_target(rel: str, node, fm: dict) -> "str | None":
@@ -461,24 +465,47 @@ def map_trigger_offenders(files):
         if rel == _MAP_TRIGGER_HOLDER:
             continue
         for node in _import_stmts(tree):
-            if not isinstance(node, ast.ImportFrom) or not node.module:
+            # L5（tidy）：三种可绑定 run_measurement 的形态全捕——
+            # (a) from measurement.orchestrator import run_measurement；
+            # (b) from measurement import orchestrator（父模块形态，属性
+            #     调用 orchestrator.run_measurement）；
+            # (c) import godot_qa_toolkit.measurement[.orchestrator]
+            #     （平导入 + 属性调用）。
+            if isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if mod.startswith("godot_qa_toolkit."):
+                    mod = mod.split(".", 1)[1]
+                elif mod == "godot_qa_toolkit":
+                    mod = ""
+                names = [a.name for a in node.names]
+                bound = None
+                if mod == "measurement.orchestrator" \
+                        and ("run_measurement" in names or "*" in names):
+                    bound = "measurement.orchestrator"
+                elif mod == "measurement" and "orchestrator" in names:
+                    bound = "measurement.orchestrator（父模块形态）"
+                elif not mod and "measurement" in names:
+                    bound = "measurement（包形态）"
+            elif isinstance(node, ast.Import):
+                bound = None
+                for a in node.names:
+                    if a.name.endswith(".measurement.orchestrator") \
+                            or a.name.endswith(".measurement"):
+                        bound = a.name
+                        break
+            else:
                 continue
-            mod = node.module
-            if mod.startswith("godot_qa_toolkit."):
-                mod = mod.split(".", 1)[1]
-            if mod != "measurement.orchestrator":
+            if bound is None:
                 continue
-            for a in node.names:
-                if a.name == "run_measurement" or a.name == "*":
-                    hits.append(f"{rel}:{node.lineno} 直绑 "
-                                f"measurement.orchestrator.{a.name}"
-                                f"（D5）—— 建图触发只经 map_contract 具名正门")
+            hits.append(f"{rel}:{node.lineno} 绑定 {bound}"
+                        f"（D5）—— 建图触发只经 map_contract 具名正门")
     return hits
 
 
 # r5 返修（MEDIUM-1）：地图域家族前缀（文件级环判据的「地图域侧」）
 MAP_DOMAIN_PREFIXES = ("src/godot_qa_toolkit/attrmap/",
                        "src/godot_qa_toolkit/map_facts.py",
+                       "src/godot_qa_toolkit/toolchain_face.py",
                        "src/godot_qa_toolkit/coverlink.py",
                        "src/godot_qa_toolkit/map_plan.py",
                        "src/godot_qa_toolkit/map_errors.py",

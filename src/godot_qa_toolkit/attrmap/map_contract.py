@@ -37,6 +37,7 @@ from ..attrmap.verdict_source import (
     assert_map_fresh,
     features_disk_sha256,
 )
+from ..map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
 from .map_source import map_path
 
 

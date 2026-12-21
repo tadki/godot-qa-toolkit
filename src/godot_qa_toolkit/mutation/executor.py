@@ -27,9 +27,9 @@ from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
                         _valid_mutants, reused_nontermination_killed_ids)
 from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
-                        COVERAGE_PREFILTER_SOURCES,
-                        MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
+                        COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
                         coverage_prefilter_summary, selection_map_path)
+from .prefilter import apply_coverage_prefilter
 from .identity import certificate_valid, identity_pack
 from .baseline import (_BASELINE_FAILURE_REASONS, _baseline_key,
                        _run_baseline_snapshot)

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from ..grammar_override import GrammarDriftError
 from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
-                        COVERAGE_PREFILTER_SOURCES,
-                        MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
+                        COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
                         coverage_prefilter_summary, selection_map_path)
+from .prefilter import apply_coverage_prefilter
 from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
                      run_mutation)

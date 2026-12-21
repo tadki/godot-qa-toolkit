@@ -14,8 +14,8 @@ from pathlib import Path
 
 
 from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
-                        MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
-                        coverage_prefilter_summary)
+                        MAP_PATH_UNRESOLVED, coverage_prefilter_summary)
+from .prefilter import apply_coverage_prefilter
 from .diffengine import budget_truncation_flag, untouched_ranges
 from .host_wait import face_key as _face_key
 from .identity import certificate_valid
@@ -589,7 +589,7 @@ def _apply_coverage_prefilter(remaining, path, project_root, tests_glob,
     coverage 前置过滤（budget 之前）——预算只花在 covered 位点上；
     uncovered 显式标记。
 
-    数据源统一经 coverlink.resolve_coverage_for_prefilter：/2 投影 store
+    数据源统一经 mutation.prefilter.resolve_coverage_for_prefilter：/2 投影 store
     （绑定映射内容与执行证据）→ 行级主真值现场投影（scripts = 本次
     tests_glob 承载的测试脚本集；map_path = selection 已解析映射路径，
     A06）——两层全失才回退不过滤，绝不假过滤。source 进

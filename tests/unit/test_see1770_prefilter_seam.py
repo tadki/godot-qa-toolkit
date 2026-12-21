@@ -2,7 +2,7 @@
 
 特征钉（收口前现状，收口前后都必须绿）：
 - 串行 ``planner._plan_serial`` 与并行 ``planning._plan_diff_phase`` 的
-  覆盖段最终都经 ``coverlink.apply_coverage_prefilter`` 单源；同一
+  覆盖段最终都经 ``prefilter.apply_coverage_prefilter`` 单源；同一
   seeded map 上两条路径的 uncovered/pool 划分与披露 source 一致。
 
 收口钉（随收口落地）：
@@ -22,6 +22,7 @@ import attribution_fixtures as fx
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import executor, planning, planner
+from godot_qa_toolkit.mutation import prefilter
 
 TARGET = "utils/t.gd"
 SRC = "extends RefCounted\n\nfunc f(a):\n\tif a > 0:\n\t\treturn 1\n\treturn 0\n"
@@ -121,7 +122,7 @@ def _spy_prefilter(monkeypatch):
     """spy 打在消费方命名空间（适配器/lambda 按各自模块全局名绑定），
     委托 coverlink 原实现。"""
     calls = []
-    orig = coverlink.apply_coverage_prefilter
+    orig = prefilter.apply_coverage_prefilter
 
     def _spy(executed, file_path, project_root, tests_glob, *a, **k):
         calls.append({"file_path": str(file_path),

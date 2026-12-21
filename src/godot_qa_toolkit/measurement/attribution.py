@@ -15,7 +15,9 @@ from .shadowio import _read_attr_merged, _read_registries
 # 主数据，file/function 视图退为派生投影；旧产物 fail-loud 拒绝（无兼容
 # 别名，消费方 load 即报 schema 不符）。SEE-1631：/7——gherkin 臂归属
 # 接入，新增 `gherkin://feature/...` 身份形态与 feature/scenario 反查视图。
-ATTRIBUTION_SCHEMA = "test-attribution/7"
+# 归属地图产物 schema——唯一定义中立在 map_facts（SEE-1771 H2）；
+# 本模块 re-export 供同域消费（increment 等）。
+from ..map_facts import ATTRIBUTION_SCHEMA
 # SEE-1631：gherkin 身份规范形态（稳定、无 per-run token；feature 与
 # scenario 两级身份均可反查行事实）。生成脚本路径（含 run token）只在
 # 运行期注册表出现，收集期经 identity rewrite 映射为规范形态。

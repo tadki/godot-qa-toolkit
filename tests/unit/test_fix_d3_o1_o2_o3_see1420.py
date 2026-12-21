@@ -117,6 +117,7 @@ class TestD3NonInstrumentableNotUncovered:
         import json as _json
 
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         proj, target = _write_project(tmp_path, INIT_SRC)
         map_file = fx.line_facts_map(
             proj, {IDENT: {"calc.gd": []}},
@@ -127,7 +128,7 @@ class TestD3NonInstrumentableNotUncovered:
                              identity=_ident(proj),
                              projection=coverlink._projection_binding(
                                  doc, "calc.gd")) is True
-        cov, inst, reason, state = coverlink.resolve_coverage_for_prefilter(
+        cov, inst, reason, state = prefilter.resolve_coverage_for_prefilter(
             str(proj), str(target), "res://tests/",
             scripts=None, identity=_ident(proj),
             map_path=map_file)

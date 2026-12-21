@@ -58,3 +58,29 @@ def test_feature_facts_single_definition_point_no_fork():
             mf.features_disk_sha256(root) == {"a_b": (
                 "addons/gqt_gherkin/features/a-b.feature",
                 hashlib.sha256(b"Feature: ab\n").hexdigest())}
+
+
+def test_attribution_schema_single_definition_point():
+    """SEE-1771 H2 防分叉钉：归属地图 schema 词汇唯一定义在 map_facts
+    中立叶；attrmap/verdict_source、measurement/attribution、coverlink
+    三方消费同一对象（再落第二份字面量即身份断裂）。"""
+    from godot_qa_toolkit import coverlink, map_facts
+    from godot_qa_toolkit.attrmap import map_contract, verdict_source
+    from godot_qa_toolkit.measurement import attribution
+
+    assert attribution.ATTRIBUTION_SCHEMA is map_facts.ATTRIBUTION_SCHEMA
+    assert map_contract.ATTRIBUTION_SCHEMA is map_facts.ATTRIBUTION_SCHEMA
+    assert verdict_source.ATTRIBUTION_SCHEMA is map_facts.ATTRIBUTION_SCHEMA
+    assert coverlink.ATTRIBUTION_SCHEMA is map_facts.ATTRIBUTION_SCHEMA
+    assert map_facts.ATTRIBUTION_SCHEMA == "test-attribution/7"
+
+
+def test_cold_scheme_single_definition_point():
+    """SEE-1771 H2 防分叉钉：canonical cold 通道方言唯一定义在 timing
+    中立叶；mutation.identity 与 coverlink 消费同一对象。"""
+    from godot_qa_toolkit import coverlink, timing
+    from godot_qa_toolkit.mutation import identity
+
+    assert identity.COLD_SCHEME is timing.COLD_SCHEME
+    assert coverlink.COLD_SCHEME is timing.COLD_SCHEME
+    assert timing.COLD_SCHEME == "cold-shadow/1"

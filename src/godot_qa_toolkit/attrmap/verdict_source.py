@@ -54,8 +54,6 @@ def _load_map_doc(project_root: str) -> dict:
 
 
 def _assert_map_schema(doc: dict) -> None:
-    from ..measurement.attribution import ATTRIBUTION_SCHEMA
-
     if doc.get("schema_version") != ATTRIBUTION_SCHEMA:
         raise BaselineSourceError(
             f"baseline_source=map: schema {doc.get('schema_version')!r} "
@@ -453,8 +451,8 @@ def _map_drift(doc: dict, project_root: str, files: list[str]
 # SEE-1771 H1 去重：盘键口径与 feature 指纹的唯一实现中立在
 # map_facts（governance SINGLE_POINT_DEFS 钉单点）；本模块只做 re-export，
 # 不得再落第二份 def（否则 scan_single_point 即红）。
-from ..map_facts import feature_disk_key as _feature_disk_key
-from ..map_facts import features_disk_sha256
+from ..map_facts import (ATTRIBUTION_SCHEMA, feature_disk_key as _feature_disk_key,
+                         features_disk_sha256)
 
 
 def _explicit_want(rel: str, shas: dict, face: dict, content: dict,

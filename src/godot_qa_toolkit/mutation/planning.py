@@ -158,7 +158,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
         rel_for_fold = f_abs[len(root_abs):].lstrip("/")
 
     # steer-8：覆盖段判定收敛到共用实现（与串行自规划同一出处）；
-    # 解析链单源 = coverlink.resolve_coverage_for_prefilter——SEE-1770
+    # 解析链单源 = mutation.prefilter.resolve_coverage_for_prefilter——SEE-1770
     # seam 二选一后 planning 不再持有适配器，经 executor 缝
     # _apply_coverage_prefilter → planner 适配器消费同一链（_x seam 保持
     # planning 侧可注入，行组折行走 sitefold）。

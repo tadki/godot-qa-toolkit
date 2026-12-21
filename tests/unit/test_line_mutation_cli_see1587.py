@@ -28,10 +28,8 @@ from godot_qa_toolkit.mutation.truth_lines import SELECT_ROOT
 from godot_qa_toolkit import cli
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import planner, runner, truth_select
-from godot_qa_toolkit.coverlink import (
-    resolve_coverage_for_prefilter,
-    save_coverage,
-)
+from godot_qa_toolkit.coverlink import save_coverage
+from godot_qa_toolkit.mutation.prefilter import resolve_coverage_for_prefilter
 from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 from godot_qa_toolkit.mutation.truth_select import parse_lines_spec
 from godot_qa_toolkit import cli_mutation_run

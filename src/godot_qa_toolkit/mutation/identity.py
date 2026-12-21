@@ -39,7 +39,7 @@ INJECT_SCHEME = "disk-farm/1"
 
 # SEE-1551 定案 §3.6：exec_scheme 双标签——killed 证书按 scheme 隔离
 # （身份包入 file_key，跨 scheme 天然不复用）。
-COLD_SCHEME = "cold-shadow/1"
+from ..timing import COLD_SCHEME  # noqa: E402 — 中立词汇唯一定义在 timing（SEE-1771 H2）
 WORKER_SCHEME = "worker-reset/1"
 
 # Godot --version 不可解析时的身份兜底：按二进制路径界定（不同二进制不共享

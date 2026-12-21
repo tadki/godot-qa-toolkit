@@ -154,7 +154,7 @@ ALLOWLIST = {
 
 # 单点实现（§SPEC-027 去重面）：符号 → 期望唯一 def 站点（文件子串）。
 SINGLE_POINT_DEFS = {
-    "apply_coverage_prefilter": "coverlink.py",
+    "apply_coverage_prefilter": "mutation/prefilter.py",
     "coverage_prefilter_summary": "coverlink.py",
     "_parse_failing_pairs": "measurement/orchestrator.py",
     "acquire_lazy_baseline": "measurement/orchestrator.py",
@@ -177,7 +177,7 @@ CONSUMER_CHAIN = {
          "run_coverage"),
     ],
     "mutation_prefilter": [
-        ("src/godot_qa_toolkit/coverlink.py",
+        ("src/godot_qa_toolkit/mutation/prefilter.py",
          "apply_coverage_prefilter", "resolve_coverage_for_prefilter"),
         ("src/godot_qa_toolkit/attrmap/map_source.py",
          "_current_tests_face", "map_facts"),

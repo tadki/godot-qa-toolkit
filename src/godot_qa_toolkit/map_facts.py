@@ -19,6 +19,12 @@ from pathlib import Path
 
 from .digest import sha256_file
 
+# 归属地图产物 schema 词汇（SEE-1771 H2 中立化）：地图域（verdict_source
+# 校验）、measurement（attribution/increment 产物写入）与 coverage 投影
+# 校验（coverlink）三方共用的同一常量——唯一定义点在本中立叶，防多处
+# 字面量漂移。
+ATTRIBUTION_SCHEMA = "test-attribution/7"
+
 GHERKIN_IDENTITY_PREFIX = "gherkin://feature/"
 _FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 

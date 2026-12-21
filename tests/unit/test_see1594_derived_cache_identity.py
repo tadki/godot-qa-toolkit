@@ -25,6 +25,7 @@ import godot_qa_toolkit.gutexec.engine as inject
 import attribution_fixtures as fx
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit import coverlink
+from godot_qa_toolkit.mutation import prefilter
 
 TARGET = "utils/t.gd"
 SRC = "extends RefCounted\n\nfunc f(a):\n\tif a > 0:\n\t\treturn 1\n\treturn 0\n"
@@ -114,7 +115,7 @@ def _map_lines(doc: dict, ident: str, rel: str) -> list[int]:
 
 
 def _resolve(proj, scripts, **kwargs):
-    return coverlink.resolve_coverage_for_prefilter(
+    return prefilter.resolve_coverage_for_prefilter(
         str(proj), str(Path(proj) / TARGET), "res://tests/unit/",
         scripts=scripts, **kwargs)
 
@@ -443,6 +444,7 @@ class TestS23Consistency:
         """MEDIUM：selection_map_path 单一出处——runtime_mapping 无 path →
         不一致哨兵（消费侧具名披露）；显式 tests → None；有 path → 原样。"""
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         assert coverlink.selection_map_path(
             {"source": "runtime_mapping", "mapping": {}}) \
             is coverlink.MAP_PATH_METADATA_INCONSISTENT
@@ -457,6 +459,7 @@ class TestS23Consistency:
         """S3 首项残余：runtime_mapping + mapping=None 同走不一致哨兵——
         不漏回 explicit-None 文案（ecaf319 上返回 None，RED）。"""
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         assert coverlink.selection_map_path(
             {"source": "runtime_mapping", "mapping": None}) \
             is coverlink.MAP_PATH_METADATA_INCONSISTENT
@@ -466,8 +469,9 @@ class TestS23Consistency:
         """不一致哨兵的披露与其真实原因对应——绝不冒充 explicit --tests
         文案。"""
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         proj = self._proj_with_default_map(tmp_path)
-        cov, inst, reason, state = coverlink.resolve_coverage_for_prefilter(
+        cov, inst, reason, state = prefilter.resolve_coverage_for_prefilter(
             str(proj), str(Path(proj) / TARGET), "res://tests/unit/",
             scripts=[UNIT],
             map_path=coverlink.MAP_PATH_METADATA_INCONSISTENT)
@@ -538,10 +542,11 @@ class TestS3UnifiedPrefilter:
         from types import SimpleNamespace
 
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         proj = self._seeded(tmp_path)
         mutants = [SimpleNamespace(line=2, stable_id="m1")]
         disclosures: dict = {}
-        unc, pool = coverlink.apply_coverage_prefilter(
+        unc, pool = prefilter.apply_coverage_prefilter(
             mutants, str(Path(proj) / TARGET), str(proj), None, [UNIT],
             None, None, True, disclosures,
             map_path=coverlink.MAP_PATH_UNRESOLVED)
@@ -553,6 +558,7 @@ class TestS3UnifiedPrefilter:
         """A08：唯一 writer 形状契约——键集恒为 source/uncovered/
         covered_executed。"""
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         assert coverlink.coverage_prefilter_summary(
             "projection_live", 1, 2) == {
             "source": "projection_live", "uncovered": 1,
@@ -566,6 +572,7 @@ class TestS3UnifiedPrefilter:
         from types import SimpleNamespace
 
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         from godot_qa_toolkit.mutation import executor, planner
 
         def fixed_resolve(project_root, file_path, tests_glob, scripts=None,
@@ -606,10 +613,11 @@ class TestS3UnifiedPrefilter:
         from types import SimpleNamespace
 
         from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         proj = self._seeded(tmp_path)
         broken = SimpleNamespace(stable_id="m-broken")  # 无 line
         with pytest.raises(AttributeError):
-            coverlink.apply_coverage_prefilter(
+            prefilter.apply_coverage_prefilter(
                 [broken], str(Path(proj) / TARGET), str(proj),
                 "res://tests/unit/", [UNIT], None, None, True, None,
                 map_path=coverlink.MAP_PATH_UNRESOLVED)

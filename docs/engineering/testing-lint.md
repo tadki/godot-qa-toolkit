@@ -1,6 +1,6 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
-本文讲四件事：静态 lint 门查什么（S1–S8 与 E1–E4）、未定义名静态门怎么跑、
+本文讲三件事：静态 lint 门查什么（S1–S8 与 E1–E4）、未定义名静态门怎么跑、
 以及新增真机用例怎么写。S 家族（真机测试纪律）与 L 家族（SEE-1772 源码
 边界契约 L1–L10，判定语义与扫描域见 `tests/unit/lint_rules_see1772.py`
 模块说明）共用同一套 `lint_rules_*` / `test_atomization_lint_*` 组织形态；
@@ -65,7 +65,7 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 | E3 | GUT 诊断累积面唯一性：持有者是 `gutexec/diagnostics_ledger.py` 的 `_LEDGERS`（按 `mutation` / `measurement` / `gherkin` 三个域分桶）。写点通道候选里名字含 `_GUT_DIAGNOSTICS` 或 `GUT_DIAGNOSTICS_LEDGER` 的，只能是登记的退役兼容别名：`runner_support` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `mutation` 桶、`shadowio` 的 `GUT_DIAGNOSTICS_LEDGER` 绑定 `measurement` 桶、`mutate_runner` 的 `_LAST_GUT_DIAGNOSTICS` 绑定 `gherkin` 桶，各与自己那个桶是同一个 list 对象；出现未登记的累积面即红，登记条目消失即红 |
 | E4a | tests→src 私有符号引用白名单基线（`seam_baseline_see1773.json`，AST 四通道口径：import 语句级/属性访问级/setattr 字符串级/importlib 级，键 = (test 文件, src 模块, 符号) 的事件计数）。新增键或计数上升即红；下降允许并提示摘基线值；基线键消失即陈旧红。新增私有引用须改走公开 seam 或经 Leader 复核登记基线；引用规则、退役别名的保留条件与仅测试消费的公开符号登记表见[契约入口](../contract.md)第 3 节 |
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
-| E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——SEE-1773 已收敛删除四处冗余插入，空集守未来新增 |
+| E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
 
 ## 未定义名静态门（F821）
 

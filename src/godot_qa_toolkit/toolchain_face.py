@@ -32,8 +32,12 @@ def fresh_recipe_hash(project_root: str) -> "str | None":
     return _raw(basis)
 
 
-def _current_report_recipe_hash(project_root: str,
-                                _godot_sel: str) -> "str | None":
+def current_report_recipe_hash_cached(project_root: str,
+                                      _godot_sel: str) -> "str | None":
+    """注入域 hash 的两参纯实现（SEE-1771 L1 转正：原私有名
+    `_current_report_recipe_hash`；缓存层唯一在消费侧包装——本叶保持
+    无缓存纯实现契约）。第二参是缓存键的一部分（`GQT_GODOT_BIN` 选择
+    值），本实现自身不消费它。"""
     from .measurement.instrument import inject_toolchain
     from .measurement.recipe import build_recipe
 
@@ -53,6 +57,6 @@ def current_report_recipe_hash(project_root: str) -> "str | None":
     orchestrator 建图同源同值（`inject_toolchain` 重算 recipe_hash）。
     进程内缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键，同进程
     换环境不吃旧值。"""
-    return _current_report_recipe_hash(
+    return current_report_recipe_hash_cached(
         str(_Path(project_root).resolve()),
         _os.environ.get("GQT_GODOT_BIN", ""))

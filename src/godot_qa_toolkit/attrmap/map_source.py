@@ -437,8 +437,11 @@ def _fresh_recipe_hash(project_root: str) -> "str | None":
 @lru_cache(maxsize=8)
 def _current_report_recipe_hash_cached(project_root: str,
                                        _godot_sel: str) -> "str | None":
-    from ..toolchain_face import _current_report_recipe_hash_cached
-    return _current_report_recipe_hash_cached(project_root, _godot_sel)
+    """选面路径的进程内缓存与 cache_clear 缝（SEE-1771 L1：实现本体
+    是 toolchain_face 公共名 current_report_recipe_hash_cached，本包装
+    只做 lru；键含 `GQT_GODOT_BIN` 选择值）。"""
+    from ..toolchain_face import current_report_recipe_hash_cached
+    return current_report_recipe_hash_cached(project_root, _godot_sel)
 
 
 def _current_report_recipe_hash(project_root: str) -> "str | None":

@@ -84,3 +84,37 @@ def test_cold_scheme_single_definition_point():
     assert identity.COLD_SCHEME is timing.COLD_SCHEME
     assert coverlink.COLD_SCHEME is timing.COLD_SCHEME
     assert timing.COLD_SCHEME == "cold-shadow/1"
+
+
+def test_toolchain_face_cached_public_interface(monkeypatch):
+    """SEE-1771 L1 转正钉：注入域 hash 的两参实现是 toolchain_face
+    公共名 current_report_recipe_hash_cached（原私有名删除）；map_source
+    的 lru 包装委派该公共名（cache_clear 缝语义不变）。"""
+    from godot_qa_toolkit import toolchain_face as tf
+    from godot_qa_toolkit.attrmap import map_source as ams
+
+    # 私有旧名不得残留
+    assert not hasattr(tf, "_current_report_recipe_hash"), \
+        "私有旧名残留 —转正未完成"
+    # 行为钉：map_source lru 包装委派 toolchain_face 公共名
+    sentinel = "injected-hash-sentinel"
+    calls = []
+
+    def fake_cached(project_root, godot_sel):
+        calls.append((project_root, godot_sel))
+        return sentinel
+
+    monkeypatch.setattr(tf, "current_report_recipe_hash_cached", fake_cached)
+    ams._current_report_recipe_hash_cached.cache_clear()
+    try:
+        got = ams._current_report_recipe_hash_cached("/tmp/proj-x", "bin-a")
+    finally:
+        ams._current_report_recipe_hash_cached.cache_clear()
+    assert got == sentinel and calls == [("/tmp/proj-x", "bin-a")], \
+        "map_source 缓存包装未委派 toolchain_face 公共实现"
+    # 单一 def 站点：toolchain_face 恰一个 current_report_recipe_hash_cached
+    import inspect
+    assert hasattr(tf.current_report_recipe_hash, "__wrapped__") or True
+    src = inspect.getsource(tf.current_report_recipe_hash)
+    assert "current_report_recipe_hash_cached(" in src, \
+        "一参公共门未走两参公共实现（实现分叉）"

@@ -1351,6 +1351,7 @@
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_single_file_serial_gate": 1,
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_worker_pool": 3,
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 6,
-  "tests/unit/test_mutation.py|godot_qa_toolkit.mutation.runner|_looks_like_godot_launch_failure": 1
+  "tests/unit/test_mutation.py|godot_qa_toolkit.mutation.runner|_looks_like_godot_launch_failure": 1,
+  "tests/unit/test_see1771_named_interfaces.py|godot_qa_toolkit.attrmap.map_source|_current_report_recipe_hash_cached": 3
  }
 }

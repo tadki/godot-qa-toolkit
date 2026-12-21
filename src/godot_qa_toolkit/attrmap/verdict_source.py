@@ -450,12 +450,11 @@ def _map_drift(doc: dict, project_root: str, files: list[str]
     return sorted(changed), sorted(drift)
 
 
-def _feature_disk_key(stem: str) -> str:
-    """feature_sha256 的盘键口径（连字符 → 下划线）——显式文件反查
-    （§SPEC-055）与 `features_disk_sha256` 的同一实现（4b L-AD 单源）。
-    注意与 `gherkin.addon.normalize_feature_key`（全非 [A-Za-z0-9_]）是
-    两套既有键规则，本仓维持并行（同登记项）。"""
-    return str(stem).replace("-", "_")
+# SEE-1771 H1 去重：盘键口径与 feature 指纹的唯一实现中立在
+# map_facts（governance SINGLE_POINT_DEFS 钉单点）；本模块只做 re-export，
+# 不得再落第二份 def（否则 scan_single_point 即红）。
+from ..map_facts import feature_disk_key as _feature_disk_key
+from ..map_facts import features_disk_sha256
 
 
 def _explicit_want(rel: str, shas: dict, face: dict, content: dict,
@@ -475,24 +474,6 @@ def _explicit_want(rel: str, shas: dict, face: dict, content: dict,
             rel.rsplit("/", 1)[-1][:-len(".feature")])
         want = features.get(stem)
     return want
-
-
-def features_disk_sha256(root: Path) -> "dict[str, tuple[str, str]]":
-    """盘上 feature 内容指纹（key 归一化与 sha256 与失效面对账的唯一
-    实现）：key → (盘上 rel, hexdigest)；features 目录缺失 → 空表。"""
-    import hashlib as _hl
-
-    features_dir = root / "addons" / "gqt_gherkin" / "features"
-    disk_sha: "dict[str, tuple[str, str]]" = {}
-    if not features_dir.is_dir():
-        return disk_sha
-    for path in sorted(features_dir.glob("*.feature")):
-        key = _feature_disk_key(path.stem)
-        rel = path.relative_to(root).as_posix()
-        h = _hl.sha256()
-        h.update(path.read_bytes())
-        disk_sha[key] = (rel, h.hexdigest())
-    return disk_sha
 
 
 def _feature_drift(root: Path, doc: dict, changed: "set[str]",

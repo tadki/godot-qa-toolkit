@@ -33,3 +33,28 @@ def test_features_disk_sha256_public_named_interface(tmp_path):
     empty = tmp_path / "elsewhere"
     empty.mkdir()
     assert vs.features_disk_sha256(empty) == {}
+
+
+def test_feature_facts_single_definition_point_no_fork():
+    """SEE-1771 H1 去重防分叉钉：attrmap 侧名字必须是 map_facts 唯一
+    实现的同一对象（re-export，非拷贝）；再落第二份 def 即身份断裂 +
+    governance scan_single_point 双红。"""
+    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit import map_facts as mf
+
+    assert vs.features_disk_sha256 is mf.features_disk_sha256, \
+        "指纹实现分叉（拷贝再实现）—唯一实现只在 map_facts"
+    assert vs._feature_disk_key is mf.feature_disk_key, \
+        "盘键口径分叉 —唯一实现在 map_facts.feature_disk_key"
+
+    # 行为断言：两名字同树结果逐项一致（身份钉的行为面）。
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        feats = root / "addons" / "gqt_gherkin" / "features"
+        feats.mkdir(parents=True)
+        (feats / "a-b.feature").write_text("Feature: ab\n", encoding="utf-8")
+        assert vs.features_disk_sha256(root) == \
+            mf.features_disk_sha256(root) == {"a_b": (
+                "addons/gqt_gherkin/features/a-b.feature",
+                hashlib.sha256(b"Feature: ab\n").hexdigest())}

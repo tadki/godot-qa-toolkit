@@ -159,6 +159,8 @@ SINGLE_POINT_DEFS = {
     "_parse_failing_pairs": "measurement/orchestrator.py",
     "_acquire_lazy_baseline": "measurement/orchestrator.py",
     "current_tests_face": "map_facts.py",
+    "feature_disk_key": "map_facts.py",
+    "features_disk_sha256": "map_facts.py",
     "_gutconfig_face_args": "measurement/orchestrator.py",
 }
 

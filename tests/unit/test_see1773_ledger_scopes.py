@@ -92,8 +92,6 @@ def test_run_measurement_entry_clears_measurement_only(tmp_path,
         "measurement 桶入口清零（无腿新条目时出口为空）")
 
 
-
-
 def test_absorber_merges_measurement_into_mutation_and_clears_source():
     """G-R9 吸收点（恢复基线语义）：note_shadowio_leg_diagnostics 把
     measurement 桶并入 mutation 桶并清空 measurement 桶（防重复计入）。

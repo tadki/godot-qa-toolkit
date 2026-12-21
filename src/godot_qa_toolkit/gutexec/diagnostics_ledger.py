@@ -37,9 +37,9 @@ mutate 入口只清 gherkin 面；首版单账本把清空统一成全量，prep
 
 - 持有者：本模块 ``_LEDGERS``（唯一真身，按域分桶）。
 - ``mutation`` 桶：写者 runner_support 冷壳/常驻腿（note_shell/note_leg）、
-  executor_impl 并行传输回灌；读者 run_lifecycle run 投影（不清）、
-  runner_entry 公开门面；清空 run_lifecycle.reset_run_state（G-R6）；取
-  merging 传输（G-R2）与 cli_mutation G-R12 出口。
+  executor_impl 并行传输回灌；读者 run_lifecycle run 投影（不清）；清空
+  run_lifecycle.reset_run_state（G-R6）；取 merging 传输（G-R2）与
+  cli_mutation G-R12 出口（经 take_merged 去重并集）。
 - ``measurement`` 桶：写者 shadowio 建图/量测腿；读者 orchestrator 出口
   （G-R8 不清）；清空 orchestrator/map-update 入口（G-R1）；取各命令
   落键点与 cli_mutation G-R10/G-R12 出口；被 note_shadowio 吸收点

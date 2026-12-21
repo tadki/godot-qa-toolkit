@@ -333,8 +333,8 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
     if _num_err is not None:
         return cli_envelope._usage_exit(_num_err)
     # SEE-1773 A3：--check-baseline / --intolerant-tests 的开关经
-    # run_switches 会话槽显式注入（cli_mutation_run._dispatch_mutation
-    # 统一 set/finally reset），不再写 os.environ——消费点保持「槽优先、
+    # run_switches 会话槽显式注入（cmd_mutation 入口门后 set、命令出口
+    # finally reset），不再写 os.environ——消费点保持「槽优先、
     # env 回退」，所有会建图的形态都能到达消费点。入口即校验（(2)）：
     # 损坏/形态不符 dry-run 同样即拒。
     if getattr(args, "intolerant_tests", None):

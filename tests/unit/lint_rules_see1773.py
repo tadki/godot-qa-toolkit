@@ -163,8 +163,10 @@ def env_switch_registry_offenders(files) -> "list[str]":
 # ─────────────────────────────── E3 ───────────────────────────────
 
 # GUT 诊断累积面登记：持有者真身 + 退役兼容别名（SEE-1773 A5）。
-# 键 = (文件, 名字)；除持有者外全部是绑定同一 list 对象的别名
-# （只增不改真身重绑），承载既有测试直接操作面。
+# 键 = (文件, 名字)；除持有者外全部是各绑定本域桶 list 对象的退役兼容
+# 别名（返修2 分桶后 runner_support/mutate_runner/shadowio 各绑
+# mutation/gherkin/measurement 桶；只增不改真身重绑），承载既有测试
+# 直接操作面。
 _GUT_LEDGER_REGISTRY: "set[tuple[str, str]]" = {
     ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "_LEDGERS"),
     ("src/godot_qa_toolkit/gutexec/diagnostics_ledger.py", "LEDGERS"),

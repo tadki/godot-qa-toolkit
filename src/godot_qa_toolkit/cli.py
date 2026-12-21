@@ -593,7 +593,8 @@ _CLI_PROC_ENV_KEYS = (
     # cli 不再写 os.environ。枚举仅保留仍有 src 写点的 GQT_GODOT_BIN
     # （gutexec 解析链写回）与无写点的防御性恢复键 GQT_ATTRIBUTION_MAP_MODE
     # （module-map §4.1 登记口径）。新增 os.environ 写点必须登记进本枚举
-    # ——lint 规则1（tests/unit/lint_rules_see1773.py）强制写点 ⊆ 枚举。
+    # ——lint E1（tests/unit/lint_rules_see1773.py）强制双向一致：src 写点
+    # ⊆ 枚举，且枚举条目须有写点或在 _DEFENSIVE_RESTORE_KEYS 防御登记。
     "GQT_ATTRIBUTION_MAP_MODE",
     "GQT_GODOT_BIN",
 )

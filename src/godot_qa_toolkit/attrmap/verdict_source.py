@@ -284,8 +284,8 @@ def _red_entries(doc: dict) -> "dict[str, tuple[str, str]]":
             "baseline_source=map: /7 attribution map is missing "
             "`test_verdicts` (verdict table not conserved; §SPEC-025) — "
             "rebuild the map")
-    from ..mutation.test_identity import (basename_registry, resolve_script,
-                                          split_script_test)
+    from ..test_identity import (basename_registry, resolve_script,
+                                 split_script_test)
     out: dict[str, tuple[str, str, str]] = {}
     # C3-R10：测试面清单 basename → 完整路径反查（verdict 表绿测条目本
     # 无 script 键；毒化/增量补表的红测回退裸 basename 时经测试面恢复

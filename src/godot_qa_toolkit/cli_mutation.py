@@ -198,8 +198,10 @@ def _prepare_map_fresh(project_root: str, files: list[str],
     公开单源（do_prewarm=True、swallow_prewarm_errors=True、timeout_s、
     outcome_sink 四参数表达 mutation 侧既有差异）。"""
     from .attrmap.map_disclosure import warm_map_if_enabled
+    from .mutation.executor import prewarm_import
     warm_map_if_enabled(project_root, files, timeout_s=timeout_s,
                         outcome_sink=outcome_sink, do_prewarm=True,
+                        prewarm_fn=prewarm_import,
                         swallow_prewarm_errors=True)
 
 def _map_source_prepare_early(args: argparse.Namespace,

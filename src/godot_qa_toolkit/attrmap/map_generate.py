@@ -27,7 +27,6 @@ def measure_map_doc(root: str, targets: "list[str]", recipe: dict, *,
     （与改前缺席逐值一致，编排侧默认不生效）。"""
     from ..measurement.orchestrator import run_measurement
     from ..gutexec.diagnostics_ledger import merge_scope
-    from ..mutation.runner import note_shadowio_leg_diagnostics
     result = run_measurement(
         root, targets, recipe, test_attribution=True,
         attribution_out=attribution_out,

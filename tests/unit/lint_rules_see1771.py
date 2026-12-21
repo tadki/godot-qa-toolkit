@@ -72,9 +72,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/attrmap/map_contract.py|measurement.increment": 1,
     "src/godot_qa_toolkit/attrmap/map_contract.py|measurement.instrument": 1,
     "src/godot_qa_toolkit/attrmap/map_contract.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/map_disclosure.py|mutation.executor": 1,
     "src/godot_qa_toolkit/attrmap/map_generate.py|measurement.orchestrator": 1,
-    "src/godot_qa_toolkit/attrmap/map_generate.py|mutation.runner": 1,
     "src/godot_qa_toolkit/attrmap/map_source.py|measurement.attribution": 1,
     "src/godot_qa_toolkit/attrmap/map_source.py|measurement.instrument": 1,
     "src/godot_qa_toolkit/attrmap/map_source.py|measurement.recipe": 2,
@@ -82,7 +80,6 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.classify": 3,
     "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.increment": 2,
     "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/verdict_source.py|mutation.test_identity": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.manifest": 1,
@@ -191,35 +188,88 @@ def _pkg_of(rel: str) -> str:
     return parts[2] if len(parts) > 3 else ""
 
 
+def _strip_pkg_prefix(mod: str) -> str:
+    if mod.startswith("godot_qa_toolkit."):
+        return mod.split(".", 1)[1]
+    return mod
+
+
+def _is_cross(mod: str, pkg: str) -> bool:
+    seg = mod.split(".")[0] if mod else ""
+    return bool(seg) and seg in DOMAINS and seg != pkg
+
+
+def _target_fqn_fromfrom(rel: str, node) -> "str | None":
+    pkg = _pkg_of(rel)
+    if node.level == 2:
+        if not node.module:
+            return None
+        seg = node.module.split(".")[0]
+        return node.module if seg in DOMAINS and seg != pkg else None
+    if node.level not in (0, 1):
+        return None
+    mod = _strip_pkg_prefix(node.module or "")
+    if node.level == 1:
+        return None  # 同包
+    return mod if _is_cross(mod, pkg) else None
+
+
 def _target_fqn(rel: str, node) -> "str | None":
     """import 语句的目标模块 fqn（不含 ``godot_qa_toolkit.`` 前缀）；
     跨出所在业务域包时返回，否则 None。"""
-    pkg = _pkg_of(rel)
     if isinstance(node, ast.ImportFrom):
-        if node.level == 2:
-            if node.module:
-                seg = node.module.split(".")[0]
-                return node.module if seg in DOMAINS and seg != pkg else None
-            return None
-        if node.level in (0, 1):
-            mod = node.module or ""
-            if mod.startswith("godot_qa_toolkit."):
-                mod = mod.split(".", 1)[1]
-            elif node.level == 1:
-                return None  # 同包
-            seg = mod.split(".")[0] if mod else ""
-            return mod if seg in DOMAINS and seg != pkg else None
-        return None
+        return _target_fqn_fromfrom(rel, node)
     if isinstance(node, ast.Import):
+        pkg = _pkg_of(rel)
         out = None
         for a in node.names:
             mod = a.name
             if mod.startswith("godot_qa_toolkit."):
                 mod = mod.split(".", 1)[1]
-                seg = mod.split(".")[0]
-                if seg in DOMAINS and seg != pkg:
+                if _is_cross(mod, pkg):
                     out = mod
         return out
+    return None
+
+
+def _gutexec_relative_ok(node) -> "str | None":
+    """相对 import（level>=2）违规返回描述，digest/包内互引返回 None。"""
+    seg = (node.module or "").split(".")[0]
+    names = {a.name for a in node.names}
+    if seg == "digest" or (not node.module and names <= {"digest"}):
+        return None
+    return (f"相对 import -> "
+            f"{node.module or ','.join(sorted(names))}")
+
+
+def _gutexec_absolute_ok(node) -> "str | None":
+    """绝对 import 违规返回描述（只许 godot_qa_toolkit.digest）。"""
+    mod = node.module or ""
+    if mod == "godot_qa_toolkit":
+        names = {a.name for a in node.names}
+        if not names <= {"digest"}:
+            return (f"绝对 import -> {node.module}"
+                    f"{{{','.join(sorted(names))}}}")
+        return None
+    if mod.startswith("godot_qa_toolkit."):
+        if mod.split(".", 1)[1].split(".")[0] != "digest":
+            return f"绝对 import -> {mod}"
+    return None
+
+
+def _gutexec_node_hit(rel: str, node) -> "str | None":
+    if isinstance(node, ast.ImportFrom):
+        if node.level == 1:
+            return None  # gutexec 包内子模块互引不越线
+        if node.level >= 2:
+            bad = _gutexec_relative_ok(node)
+            return f"{rel}:{node.lineno} {bad}" if bad else None
+        bad = _gutexec_absolute_ok(node)
+        return f"{rel}:{node.lineno} {bad}" if bad else None
+    if isinstance(node, ast.Import):
+        for a in node.names:
+            if a.name.startswith("godot_qa_toolkit"):
+                return f"{rel}:{node.lineno} 绝对 import -> {a.name}"
     return None
 
 
@@ -230,33 +280,9 @@ def gutexec_boundary_offenders(files):
         if not rel.startswith(_GUTEXEC_DIR):
             continue
         for node in _import_stmts(tree):
-            if isinstance(node, ast.ImportFrom):
-                if node.level == 1:
-                    continue  # gutexec 包内子模块互引不越线
-                if node.level >= 2:
-                    seg = (node.module or "").split(".")[0]
-                    names = {a.name for a in node.names}
-                    if seg == "digest" or (not node.module
-                                           and names <= {"digest"}):
-                        continue
-                    hits.append(f"{rel}:{node.lineno} 相对 import -> "
-                                f"{node.module or ','.join(sorted(names))}")
-                elif node.module == "godot_qa_toolkit":
-                    names = {a.name for a in node.names}
-                    if not names <= {"digest"}:
-                        hits.append(f"{rel}:{node.lineno} 绝对 import -> "
-                                    f"{node.module}"
-                                    f"{{{','.join(sorted(names))}}}")
-                elif (node.module or "").startswith("godot_qa_toolkit."):
-                    mod = node.module.split(".", 1)[1]
-                    if mod.split(".")[0] != "digest":
-                        hits.append(f"{rel}:{node.lineno} 绝对 import "
-                                    f"-> {node.module}")
-            elif isinstance(node, ast.Import):
-                for a in node.names:
-                    if a.name.startswith("godot_qa_toolkit"):
-                        hits.append(f"{rel}:{node.lineno} 绝对 import "
-                                    f"-> {a.name}")
+            hit = _gutexec_node_hit(rel, node)
+            if hit:
+                hits.append(hit)
     return hits
 
 
@@ -354,34 +380,39 @@ def _file_map(files) -> dict:
     return fm
 
 
+def _resolve_importfrom(rel: str, node, fm: dict, my_pkg: str
+                        ) -> "str | None":
+    mod = node.module or ""
+    if not node.level:
+        if mod.startswith("godot_qa_toolkit"):
+            target = mod.split(".", 1)[1] if "." in mod else ""
+        else:
+            return None
+        return fm.get(target)
+    if node.level == 1:
+        base = my_pkg
+    else:
+        base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
+            if my_pkg else None
+        if base is None:
+            return None
+    if mod:
+        return fm.get(f"{base}.{mod}")
+    # ``from . import a, b``：逐名解析为子模块；没有命中子模块的名字
+    # 不算文件级 import 边。
+    for a in node.names:
+        if f"{base}.{a.name}" in fm:
+            return fm[f"{base}.{a.name}"]
+    return fm.get(base)
+
+
 def _resolve_target(rel: str, node, fm: dict) -> "str | None":
     """模块级 import 的目标文件 rel；解析不了（标准库/符号名）→ None。"""
     my_parts = rel.split("/")[2:]
     my_pkg = ".".join(my_parts[:-1])
     if isinstance(node, ast.ImportFrom):
-        mod = node.module or ""
-        if node.level:
-            if node.level == 1:
-                base = my_pkg
-            else:
-                base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
-                    if my_pkg else None
-                if base is None:
-                    return None
-            if mod:
-                target = f"{base}.{mod}"
-            else:
-                # ``from . import a, b``：逐名解析为子模块；没有命中
-                # 子模块的名字不算文件级 import 边。
-                for a in node.names:
-                    if f"{base}.{a.name}" in fm:
-                        return fm[f"{base}.{a.name}"]
-                return fm.get(base)
-        elif mod.startswith("godot_qa_toolkit"):
-            target = mod.split(".", 1)[1] if "." in mod else ""
-        else:
-            return None
-    elif isinstance(node, ast.Import):
+        return _resolve_importfrom(rel, node, fm, my_pkg)
+    if isinstance(node, ast.Import):
         out = None
         for a in node.names:
             if a.name.startswith("godot_qa_toolkit"):
@@ -389,9 +420,7 @@ def _resolve_target(rel: str, node, fm: dict) -> "str | None":
                 if target in fm:
                     out = fm[target]
         return out
-    else:
-        return None
-    return fm.get(target)
+    return None
 
 
 def module_level_cycle_offenders(files):

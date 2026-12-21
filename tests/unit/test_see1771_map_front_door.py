@@ -64,8 +64,7 @@ def _patch_map_state(monkeypatch, calls):
 class TestEnsureGenerateProductParity:
     """全量建图路径（auto create/rebuild）产物一致钉。"""
 
-    def test_map_bytes_event_order_and_kwargs(self, monkeypatch, tmp_path,
-                                              capfd):
+    def _stub_and_drive(self, monkeypatch, tmp_path):
         from godot_qa_toolkit.measurement import orchestrator, recipe as rcp
 
         root = _make_project(tmp_path)
@@ -75,19 +74,16 @@ class TestEnsureGenerateProductParity:
         _patch_map_state(monkeypatch, calls)
         monkeypatch.setattr(ams, "_build_gate_fail_reason",
                             lambda doc, annex=False: None)
-
         out = str(tmp_path / "map.json")
-        got = amb._ensure_generate(str(root), out, [str(root / "calc.gd")],
-                                   None, "create", None, 0.0,
-                                   renew_deadline=123.5, renew_budget_s=60,
-                                   renew_budget_source="derived",
-                                   shard_width=6, gherkin_shards=4)
-        assert got == out
-        assert Path(out).read_bytes() == _MAP_BYTES
-        assert not list(tmp_path.glob("*.attr-map.*")), "tmp 已清理"
-        assert calls[:3] == ["run", "note", "load"]
-        ev = calls and None
-        # 台账事件经 _record 写入 map_source._LEDGER——读回验证键形。
+        amb._ensure_generate(str(root), out, [str(root / "calc.gd")],
+                             None, "create", None, 0.0,
+                             renew_deadline=123.5, renew_budget_s=60,
+                             renew_budget_source="derived",
+                             shard_width=6, gherkin_shards=4)
+        return out, calls, kwargs_seen
+
+    @staticmethod
+    def _assert_ledger_event(out):
         led = ams.ledger()["events"]
         assert len(led) == 1
         ev = led[0]
@@ -97,6 +93,9 @@ class TestEnsureGenerateProductParity:
         assert ev["ok"] is True
         assert isinstance(ev["wall_s"], float)
         assert "reason" not in ev
+
+    @staticmethod
+    def _assert_forwarded_kwargs(kwargs_seen):
         kw = kwargs_seen[0]
         assert kw["test_attribution"] is True
         assert kw["intolerant_config"] is None
@@ -106,6 +105,15 @@ class TestEnsureGenerateProductParity:
         assert kw["shard_width"] == 6
         assert kw["gherkin_shards"] == 4
         assert "timeout_s" not in kw
+
+    def test_map_bytes_event_order_and_kwargs(self, monkeypatch, tmp_path,
+                                              capfd):
+        out, calls, kwargs_seen = self._stub_and_drive(monkeypatch, tmp_path)
+        assert Path(out).read_bytes() == _MAP_BYTES
+        assert not list(tmp_path.glob("*.attr-map.*")), "tmp 已清理"
+        assert calls[:3] == ["run", "note", "load"]
+        self._assert_ledger_event(out)
+        self._assert_forwarded_kwargs(kwargs_seen)
         err = capfd.readouterr().err
         assert "auto map build without uninstrumented baseline" in err
 

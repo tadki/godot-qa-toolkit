@@ -182,8 +182,9 @@ def _ensure_map_locked(root, files, timeout_s, force,
     existing, rebuild_reason = (None, "forced_rebuild") if force else \
         map_source._default_map_reuse(map_source.map_path(root))
     if existing and not force:
-        # §SPEC-035/S2：新鲜度统一经 map 契约 status。
-        from ..attrmap.map_contract import status as _map_contract_status
+        # §SPEC-035/S2：新鲜度统一经 map 契约 status（P3c 起实现在
+        # map_status 只读层，map_contract 为公共门面再导出）。
+        from ..attrmap.map_status import status as _map_contract_status
 
         if not _map_contract_status(root, files).get("fresh"):
             existing = None

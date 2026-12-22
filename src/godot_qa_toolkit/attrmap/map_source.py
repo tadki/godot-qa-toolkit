@@ -3,9 +3,10 @@
 truth_select 的地图半区（schema、装载、锁、台账、建图腿、增量腿、
 守恒校验、新鲜度哈希、臂可用谓词、诊断吸收）自 mutation 迁入本模块；
 mutation 侧只留选面消费。对外公开：load_map / map_path / mode / ledger /
-arms_valid / current_report_recipe_hash / map_preview_state /
-current_tests_face / test_scripts_by_name / tests_for_target /
+arms_valid / current_report_recipe_hash / _load_map_doc（P3c 读侧装载
+单源）/ current_tests_face / test_scripts_by_name / tests_for_target /
 gherkin_disclosure 与错误类型；内部子模块不对其他域暴露。
+`map_preview_state` 自 P3c（r2.5）迁 `attrmap/map_status.py` 只读层。
 """
 
 from __future__ import annotations
@@ -18,7 +19,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..digest import sha256_file
-from ..map_errors import MapContractError, MapLockWaitTimeoutError
+from ..map_errors import (BaselineSourceError, MapContractError,
+                          MapLockWaitTimeoutError)
 
 
 SCHEMA_VERSION = "test-attribution/7"
@@ -454,39 +456,32 @@ def _current_report_recipe_hash(project_root: str) -> "str | None":
 current_report_recipe_hash = _current_report_recipe_hash
 
 
+# map_preview_state 自 P3c（r2.5）迁 `attrmap/map_status.py`（只读层）——
+# 本模块对其契约 `status` 的回接边随之断开（map_source 退出跨域环）；
+# dry-run 消费方 runner_dryrun 同步改道 map_status。
 
-def map_preview_state(project_root: str, target_file: str) -> dict:
-    """SEE-1606 §SPEC-P2：dry-run 预览的映射状态只读探测（零续新零 GUT）。
 
-    §SPEC-035/S3：plan 的 map 状态来自契约 `status`（不再走旧旁路判定）——
-    absent → 不做新鲜度计算（具名缺失直接给 map）；在场才经 status 全集
-    判定（零副作用）；不可用/解析失败按保守未知披露。返回
-    {"present", "fresh", "reason"}，reason ∈
-    {map_missing, map_unusable, map_fresh, map_stale:<factor>}。"""
-    path = map_path(project_root)
+def _load_map_doc(project_root: str) -> dict:
+    """map 装载单源（SEE-1631 §SPEC-020；P3c 自 verdict_source 迁入
+    ——装载属读侧基座，status/map_baseline_snapshots 共用）。`GQT_
+    MUTATION_BASELINE_SOURCE` 装载失败与缺图均具名
+    `BaselineSourceError` fail-loud（CLI 全链零 traceback）。"""
+    path = map_path(Path(project_root).resolve())
     if not path:
-        return {"present": False, "fresh": None, "reason": "map_missing"}
+        raise BaselineSourceError(
+            "baseline_source=map: no attribution map at the default path — "
+            "run any gqt command with preparation (e.g. `gqt measure "
+            "map-update`) to build it (fail-loud: silent full-face "
+            "fallback is forbidden by §SPEC-020)")
     try:
-        load_map(path)
-    except Exception:  # noqa: BLE001 — 探测不得失败上抛（预览零副作用）
-        return {"present": True, "fresh": None, "reason": "map_unusable"}
-    from ..attrmap.map_contract import status
-    try:
-        from ..source_io import anchor_to_project_root
-        # §SPEC-ANCHOR-PREVIEW：相对目标先按 project_root 锚定（与
-        # runner 同源口径）——CWD≠root 时 fresh 判定不得因 CWD 相对解析
-        # 误报 stale
-        anchored = anchor_to_project_root(target_file, str(project_root))
-        st = status(str(project_root), [anchored])
-    except Exception:  # noqa: BLE001 — 同上，探测失败按未知保守披露
-        return {"present": True, "fresh": None, "reason": "map_unusable"}
-    if not st.get("present"):
-        return {"present": False, "fresh": None, "reason": "map_missing"}
-    if st.get("fresh"):
-        return {"present": True, "fresh": True, "reason": "map_fresh"}
-    # §SPEC-ANCHOR-PREVIEW LOW-L2：stale 前缀命名保持稳定
-    detail = ",".join(st.get("factors") or []) or "stale"
-    return {"present": True, "fresh": False, "reason": f"map_stale:{detail}"}
+        return load_map(path)
+    except SelectionError as e:
+        # F4（C3-R1）：SelectionError（坏 JSON/解析失败）与
+        # MutationSelectionError 同样具名转 BaselineSourceError——
+        # CLI 全链零 traceback（消费方只消费具名形态）
+        raise BaselineSourceError(
+            f"baseline_source=map: attribution map unusable: {e}") from e
+
 
 def load_map(path: str | Path) -> dict:
     try:

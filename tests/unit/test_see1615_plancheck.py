@@ -207,7 +207,7 @@ def test_cli_p1_stops_by_default_auto_prepare_continues(tmp_path, monkeypatch):
 
 def test_map_preview_fresh_with_cwd_relative_target(tmp_path, monkeypatch):
     """CWD≠root 时相对目标锚定后 fresh 判定不误报 stale。"""
-    from godot_qa_toolkit.attrmap.map_source import map_preview_state
+    from godot_qa_toolkit.attrmap.map_status import map_preview_state
 
     root = _healthy_project(tmp_path, monkeypatch)
     target = _write(root, "utils/calc.gd", "extends RefCounted\n")
@@ -225,7 +225,7 @@ def test_map_preview_fresh_with_cwd_relative_target(tmp_path, monkeypatch):
 
 def test_map_preview_stale_reason_prefix_named(tmp_path, monkeypatch):
     """LOW-L2：stale 前缀 map_stale:<detail>（原误为 map_fresh:detail）。"""
-    from godot_qa_toolkit.attrmap.map_source import map_preview_state
+    from godot_qa_toolkit.attrmap.map_status import map_preview_state
 
     root = _healthy_project(tmp_path, monkeypatch)
     from attribution_fixtures import write_map

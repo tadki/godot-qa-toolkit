@@ -86,11 +86,11 @@ def test_toolchain_injection_single_definition():
             imported.add(n.module or "")
     bad = [m for m in imported if "coverage" in m]
     assert not bad, f"toolchain 注入面不得 import coverage（只依赖 recipe 层）: {bad}"
-    # 消费方命名空间直取
-    import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap import verdict_source  # noqa: F401
+    # 消费方命名空间直取（P3c r2.5：status 家族迁 map_status，注入
+    # 消费随迁——map_contract 门面不再直接消费 inject_toolchain）
+    import godot_qa_toolkit.attrmap.map_status as ms
     assert "from ..measurement.toolchain import inject_toolchain" in \
-        inspect.getsource(mc)
+        inspect.getsource(ms)
 
 
 def _assert_decision_import_boundaries(ttree, _ast=None):

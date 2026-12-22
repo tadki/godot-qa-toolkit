@@ -32,33 +32,16 @@ _assert_fresh = assert_map_fresh  # 内部历史调用点别名
 # P3b（r2.4）：视图契约三断言与可执行红集读取逻辑归 `map_view` 值对象
 # 家（自本模块/map_plan 迁入），本模块只保留消费。
 from .map_view import _red_entries, check_view_contract
+# P3c（r2.5）：map 装载与漂移面归类分别迁 `map_source._load_map_doc` 与
+# `map_fresh._prepare_drift_state`（读侧基座/新鲜度域），本模块只保留
+# 消费绑定（patch 缝：c2r2 对本模块属性手工置/还原 _load_map_doc）。
+from .map_source import _load_map_doc
 
 
 def baseline_source() -> str:
     raw = os.environ.get(ENV_BASELINE_SOURCE, "map").strip().lower()
     return raw if raw in ("map", "cold") else "map"
 
-
-def _load_map_doc(project_root: str) -> dict:
-    from .map_source import (
-        MutationSelectionError, SelectionError, load_map, map_path,
-    )
-
-    path = map_path(Path(project_root).resolve())
-    if not path:
-        raise BaselineSourceError(
-            "baseline_source=map: no attribution map at the default path — "
-            "run any gqt command with preparation (e.g. `gqt measure "
-            "map-update`) to build it (fail-loud: silent full-face "
-            "fallback is forbidden by §SPEC-020)")
-    try:
-        return load_map(path)
-    except SelectionError as e:
-        # F4（C3-R1）：SelectionError（坏 JSON/解析失败）与
-        # MutationSelectionError 同样具名转 BaselineSourceError——
-        # CLI 全链零 traceback（消费方只消费具名形态）
-        raise BaselineSourceError(
-            f"baseline_source=map: attribution map unusable: {e}") from e
 
 
     # pristine=None 且无建图事实（合成夹具/建图时即不可构建）→ 跳过该
@@ -171,26 +154,6 @@ def _prepare_build_missing(project_root: str, files: list[str],
         raise BaselineSourceError(
             f"prepare renewal failed (map build): {e}") from e
     return _verify_prepared(project_root, build_files)
-
-
-def _prepare_drift_state(doc: dict, project_root: str,
-                         files: list[str]) -> "tuple[list[str], bool]":
-    """map 在场漂移分类：增量可续新面 + pristine 失配并入漂移列表。
-    返回 (drift, pristine_ok)。"""
-    from .map_source import _fresh_recipe_hash
-
-    changed, drift = _map_drift(doc, project_root, files)
-    pristine_ok = True
-    pristine = _fresh_recipe_hash(str(Path(project_root).resolve()))
-    if pristine is not None and pristine != doc.get("recipe_hash_pristine"):
-        pristine_ok = False
-        drift.append("recipe_hash_pristine")
-    if pristine is None and doc.get("recipe_buildable"):
-        # C3-R28（D4）：配置面建图时可构建、现在不可构建 → 并入漂移面
-        # （refresh 阶梯据此走全量腿；全量腿在 recipe 构建处具名失败）。
-        pristine_ok = False
-        drift.append("recipe_unbuildable")
-    return changed, drift, pristine_ok
 
 
 def _prepare_increment_renewal(doc: dict, project_root: str, path: str,

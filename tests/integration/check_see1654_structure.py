@@ -49,8 +49,9 @@ def main() -> int:
     INTERNAL = {f"{P}/{base}/{n}.py"
                 for base in ("attrmap", "mutation")
                 for n in ("map_contract", "verdict_source", "map_source",
-                          "map_build", "map_generate", "face_events",
-                          "map_disclosure", "map_plan", "truth_select")}
+                          "map_status", "map_build", "map_generate",
+                          "face_events", "map_disclosure", "map_plan",
+                          "truth_select")}
     INTERNAL = {f for f in INTERNAL if f in TREES}
     ALIAS = {(rel_of(f), a.asname or a.name): a.name for f in FILES
              for n in ast.walk(TREES[rel_of(f)])
@@ -94,10 +95,12 @@ def main() -> int:
 
     TS, MC, VS = _pick("truth_select"), _pick("map_contract"), \
         _pick("verdict_source")
+    MS = _pick("map_status")
     s1 = [f for f, _ in calls({"ensure_map"}) if f not in INTERNAL]
     s2 = rx(r"_explicit_map_stale")
     mpv_refs = rx(r"\bmap_preview_state\b")
-    mpv = (func(_pick("map_source"), "map_preview_state")
+    mpv = (func(_pick("map_status"), "map_preview_state")
+           or func(_pick("map_source"), "map_preview_state")
            or func(TS, "map_preview_state"))
     s3 = (mpv_refs == 0) or (mpv is not None and calls_to("status", mpv)
                              and "_evaluate" not in names(mpv))
@@ -120,7 +123,9 @@ def main() -> int:
                     hits.append(f"{f}:{n.lineno}")
         return hits
     s4 = sorted(_s4_flagged())
-    st = func(MC, "status")
+    # P3c（r2.5）：status 函数在 map_status 只读层（map_contract 为门面
+    # 再导出）——探两处皆可，断言其 fresh 分支构造 MapView。
+    st = func(MC, "status") or func(MS, "status")
     s5 = st is not None and calls_to("MapView", st)
     s6_raw = sorted(f"{f}:{n.lineno}" for f, n in calls({"load_map"})
                     if f not in INTERNAL)
@@ -140,7 +145,10 @@ def main() -> int:
         not (names(pb) & {"ensure_map", "_auto_increment", "_map_drift"})
     s8 = sum(1 for t in TREES.values() for n in ast.walk(t)
              if isinstance(n, ast.FunctionDef) and n.name == "static_plan") == 1
-    s9 = [f"{f}:{n.lineno}" for f, n in calls({"MapView"}) if f != MC]
+    # S9（P3c r2.5 起）：MapView 构造点许 map_contract（门面子类）与
+    # map_status（只读层 status fresh 分支，值对象本体已在 map_view）。
+    s9 = [f"{f}:{n.lineno}" for f, n in calls({"MapView"})
+          if f not in (MC, MS)]
 
     RUN_SIDE = ("mutation/runner.py", "mutation/executor.py",
                 "mutation/runhelp.py", "mutation/planning.py",

@@ -127,7 +127,7 @@ class _LadderRecorder:
     def run(self, proj: Path, doc: dict,
             files: "list[str]" = ["prod.gd"]) -> None:
         import godot_qa_toolkit.attrmap.map_contract as mc
-        from godot_qa_toolkit.attrmap.verdict_source import (
+        from godot_qa_toolkit.attrmap.map_fresh import (
             _prepare_drift_state,
         )
 
@@ -145,7 +145,7 @@ def _run_increment_via_ladder(monkeypatch, proj: Path, baseline: dict,
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
     import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
 
     # load_baseline 的入口守恒要求 gut_full 臂携带 file 边键（真实产物
     # 形态；test_c3r19 简化工厂缺省）
@@ -474,7 +474,8 @@ def test_c14_non_locatable_change_named_failure_no_rebuild(
     monkeypatch.setattr(inc, "run_measurement", fake_run_measurement)
     monkeypatch.setattr(vs, "_prepare_full_rebuild", fake_full_rebuild)
     monkeypatch.setattr(vs, "_prepare_increment_renewal", fake_increment)
-    changed, drift, _ok = vs._prepare_drift_state(doc, str(proj),
+    import godot_qa_toolkit.attrmap.map_fresh as mf
+    changed, drift, _ok = mf._prepare_drift_state(doc, str(proj),
                                                   ["some.bin"])
     with pytest.raises(mc.MapContractError) as ei:
         mc._renewal_ladder(doc, str(proj), str(map_file), ["some.bin"],

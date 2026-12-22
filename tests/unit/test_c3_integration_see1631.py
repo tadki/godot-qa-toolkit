@@ -75,7 +75,10 @@ def test_plan_map_section_calls_status(monkeypatch, tmp_path):
     from godot_qa_toolkit.attrmap import map_contract as _mcp
     monkeypatch.setattr(_mcp, "status", fake_status)
     import godot_qa_toolkit.mutation.truth_select as _ts
-    monkeypatch.setattr(ams, "map_preview_state",
+    # P3c（r2.5）：map_preview_state 迁 map_status 只读层（断
+    # map_source→map_contract 回接），preview 打桩点随迁。
+    import godot_qa_toolkit.attrmap.map_status as _msp
+    monkeypatch.setattr(_msp, "map_preview_state",
                         lambda r, t: called.__setitem__(
                             "preview", called["preview"] + 1) or {})
     probs = plancheck._map_problem(Path(tmp_path), str(tmp_path / "c.gd"))

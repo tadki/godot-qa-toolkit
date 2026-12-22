@@ -415,6 +415,28 @@ def _production_universe(project_root: str, files: list[str]) -> list[str]:
     except ScopeError as e:
         raise BaselineSourceError(f"{e}") from e
 
+def _prepare_drift_state(doc: dict, project_root: str,
+                         files: list[str]) -> "tuple[list[str], bool]":
+    """map 在场漂移分类：增量可续新面 + pristine 失配并入漂移列表。
+    返回 (drift, pristine_ok)。P3c 起唯一实现在本模块（自
+    verdict_source 迁入——status 只读层与 refresh 阶梯的共同漂移面
+    来源；pristine 复算直取 toolchain_face 纯实现，P3a 同口径）。"""
+    from ..toolchain_face import fresh_recipe_hash
+
+    changed, drift = _map_drift(doc, project_root, files)
+    pristine_ok = True
+    pristine = fresh_recipe_hash(str(Path(project_root).resolve()))
+    if pristine is not None and pristine != doc.get("recipe_hash_pristine"):
+        pristine_ok = False
+        drift.append("recipe_hash_pristine")
+    if pristine is None and doc.get("recipe_buildable"):
+        # C3-R28（D4）：配置面建图时可构建、现在不可构建 → 并入漂移面
+        # （refresh 阶梯据此走全量腿；全量腿在 recipe 构建处具名失败）。
+        pristine_ok = False
+        drift.append("recipe_unbuildable")
+    return changed, drift, pristine_ok
+
+
 def assert_map_fresh(project_root: str, doc: dict, files: list[str]) -> None:
     """map 与当前树一致性门（§SPEC-029 谓词单一实现；mutation 基线路径
     与 truth_select._evaluate/coverage 选面同源调用）：schema/臂执行证据/

@@ -255,7 +255,7 @@ def test_recipe_hash_ignores_feature_structure():
 def test_feature_drift_marks_changed_feature(tmp_path):
     """feature 内容漂移进变更面（rel 用盘上路径，classify 前缀一致）；
     pristine 不失配。"""
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
     import hashlib
 
     feats = tmp_path / "addons" / "gqt_gherkin" / "features"
@@ -373,7 +373,7 @@ def test_status_names_missing_feature_sha256(tmp_path):
     feats.mkdir(parents=True)
     (feats / "a.feature").write_text("Feature: A\n")
     doc = {"file_sha256": {}, "tests_face": {}}  # 无 feature_sha256 键
-    from godot_qa_toolkit.attrmap.map_contract import _feature_face_drift
+    from godot_qa_toolkit.attrmap.map_status import _feature_face_drift
 
     drift = _feature_face_drift(str(tmp_path), doc)
     assert drift is not None and "missing" in drift, drift

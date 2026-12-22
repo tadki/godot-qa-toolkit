@@ -107,12 +107,12 @@ def test_status_missing_map_create(tmp_path):
 
 
 def test_status_stale_per_factor_named(tmp_path, monkeypatch):
-    import godot_qa_toolkit.attrmap.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_status as ms
     root = tmp_path / "p"
     root.mkdir()
     doc = _doc()
     doc["tests_face"]["tests/unit/test_a.gd"] = "deadbeef"
-    monkeypatch.setattr(mc, "_load_map_doc", lambda r: doc)
+    monkeypatch.setattr(ms, "_load_map_doc", lambda r: doc)
     st = status(str(root), ["src/calc.gd"])
     assert st["present"] is True and st["fresh"] is False
     assert st["would_refresh"] in ("increment", "full")
@@ -122,19 +122,19 @@ def test_status_stale_per_factor_named(tmp_path, monkeypatch):
 
 
 def test_status_last_cost_from_increment(tmp_path, monkeypatch):
-    import godot_qa_toolkit.attrmap.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_status as ms
     from godot_qa_toolkit.map_plan import FactorReport, PlanInputs
 
     root = tmp_path / "p"
     root.mkdir()
     doc = _doc(increment={"arm_exec_s": 12.5})
-    monkeypatch.setattr(mc, "_load_map_doc", lambda r: doc)
-    monkeypatch.setattr(mc, "_assert_map_arm_valid", lambda d: None)
-    monkeypatch.setattr(mc, "_assert_map_schema", lambda d: None)
+    monkeypatch.setattr(ms, "_load_map_doc", lambda r: doc)
+    monkeypatch.setattr(ms, "_assert_map_arm_valid", lambda d: None)
+    monkeypatch.setattr(ms, "_assert_map_schema", lambda d: None)
     # C3-R32：因素收集器替换 `_factor_report`（收集 + 计划同源）
-    monkeypatch.setattr(mc, "_collect_factors",
+    monkeypatch.setattr(ms, "_collect_factors",
                         lambda r, d, f: ([], [], []))
-    monkeypatch.setattr(mc, "_collect_plan_inputs",
+    monkeypatch.setattr(ms, "_collect_plan_inputs",
                         lambda r, d, c, s, due: (PlanInputs(), []))
     st = status(str(root), ["src/calc.gd"])
     assert st["fresh"] is True and st["would_refresh"] is None

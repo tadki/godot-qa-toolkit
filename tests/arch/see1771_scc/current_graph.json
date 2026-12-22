@@ -1,9 +1,9 @@
 {
  "schema": "see1771-scc-graph/1",
  "anchor": "src/godot_qa_toolkit/attrmap/map_contract.py",
- "node_count": 169,
- "edge_count": 749,
- "import_statement_count": 1089,
+ "node_count": 170,
+ "edge_count": 755,
+ "import_statement_count": 1095,
  "nodes": [
   {
    "path": "src/godot_qa_toolkit/__init__.py",
@@ -51,6 +51,10 @@
   },
   {
    "path": "src/godot_qa_toolkit/attrmap/map_source.py",
+   "domain": "attrmap/"
+  },
+  {
+   "path": "src/godot_qa_toolkit/attrmap/map_status.py",
    "domain": "attrmap/"
   },
   {
@@ -750,19 +754,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/attrmap/map_build.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "source_domain": "attrmap/",
-   "target_domain": "attrmap/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_build.py",
-     "line": 186,
-     "statement": "from ..attrmap.map_contract import status as _map_contract_status"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_build.py",
    "target": "src/godot_qa_toolkit/attrmap/map_generate.py",
    "source_domain": "attrmap/",
    "target_domain": "attrmap/",
@@ -784,6 +775,19 @@
      "file": "src/godot_qa_toolkit/attrmap/map_build.py",
      "line": 16,
      "statement": "from . import map_source"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_build.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "source_domain": "attrmap/",
+   "target_domain": "attrmap/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_build.py",
+     "line": 187,
+     "statement": "from ..attrmap.map_status import status as _map_contract_status"
     }
    ]
   },
@@ -865,7 +869,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 466,
+     "line": 201,
      "statement": "from ..attrmap.face_events import capture_changed_test_events, record_prepare_events"
     }
    ]
@@ -878,13 +882,13 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 37,
-     "statement": "from ..attrmap.map_fresh import BaselineSourceError, _assert_map_arm_valid, _assert_map_schema, assert_map_fresh"
+     "line": 23,
+     "statement": "from ..attrmap.map_fresh import BaselineSourceError, assert_map_fresh"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 129,
-     "statement": "from ..attrmap.map_fresh import _assert_recipe_pristine, _assert_target_files, _assert_tests_face"
+     "line": 341,
+     "statement": "from ..attrmap.map_fresh import _prepare_drift_state"
     }
    ]
   },
@@ -896,38 +900,51 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 45,
+     "line": 28,
+     "statement": "from .map_source import _load_map_doc"
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
+     "line": 37,
      "statement": "from .map_source import map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 59,
-     "statement": "from .map_source import _current_report_recipe_hash"
-    },
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 322,
+     "line": 57,
      "statement": "from .map_source import map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 496,
+     "line": 231,
      "statement": "from .map_source import _refresh_lock, map_path, resolve_map_lock_wait_s"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 600,
+     "line": 335,
      "statement": "from .map_source import MutationSelectionError, SelectionError, load_map, map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 744,
+     "line": 479,
      "statement": "from .map_source import tests_for_target as _tests_for_target"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 752,
+     "line": 487,
      "statement": "from .map_source import gherkin_disclosure as _gherkin_disclosure"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "source_domain": "attrmap/",
+   "target_domain": "attrmap/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
+     "line": 27,
+     "statement": "from .map_status import _build_plan, status"
     }
    ]
   },
@@ -939,7 +956,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 36,
+     "line": 34,
      "statement": "from .map_view import MapView as _MapViewBase"
     }
    ]
@@ -952,23 +969,13 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 30,
-     "statement": "from ..attrmap.verdict_source import _load_map_doc"
-    },
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 173,
-     "statement": "from ..attrmap.verdict_source import _prepare_drift_state"
-    },
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 542,
+     "line": 277,
      "statement": "from ..attrmap.verdict_source import _prepare_build_missing, _prepare_full_rebuild, _prepare_increment_renewal"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 603,
-     "statement": "from ..attrmap.verdict_source import _prepare_build_missing, _prepare_drift_state"
+     "line": 338,
+     "statement": "from ..attrmap.verdict_source import _prepare_build_missing"
     }
    ]
   },
@@ -980,7 +987,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 399,
+     "line": 134,
      "statement": "from ..gutexec.engine import ENV_GLOBAL_SLOTS, slot_capacity"
     }
    ]
@@ -1006,12 +1013,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 43,
+     "line": 35,
      "statement": "from ..map_facts import features_disk_sha256"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 44,
+     "line": 36,
      "statement": "from ..map_facts import ATTRIBUTION_SCHEMA"
     }
    ]
@@ -1025,46 +1032,7 @@
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
      "line": 22,
-     "statement": "from ..map_plan import MISSING_FINGERPRINT_FULL, Factor, FactorReport, PlanInputs, RefreshPlan, decide"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "target": "src/godot_qa_toolkit/measurement/increment.py",
-   "source_domain": "attrmap/",
-   "target_domain": "measurement/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 192,
-     "statement": "from ..measurement.increment import build_increment_plan"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "target": "src/godot_qa_toolkit/measurement/recipe.py",
-   "source_domain": "attrmap/",
-   "target_domain": "measurement/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 193,
-     "statement": "from ..measurement.recipe import build_recipe"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
-   "source_domain": "attrmap/",
-   "target_domain": "measurement/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 191,
-     "statement": "from ..measurement.toolchain import inject_toolchain"
+     "statement": "from ..map_plan import RefreshPlan"
     }
    ]
   },
@@ -1176,6 +1144,11 @@
      "file": "src/godot_qa_toolkit/attrmap/map_fresh.py",
      "line": 68,
      "statement": "from ..toolchain_face import current_report_recipe_hash"
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_fresh.py",
+     "line": 424,
+     "statement": "from ..toolchain_face import fresh_recipe_hash"
     }
    ]
   },
@@ -1207,26 +1180,13 @@
   },
   {
    "source": "src/godot_qa_toolkit/attrmap/map_source.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "source_domain": "attrmap/",
-   "target_domain": "attrmap/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 473,
-     "statement": "from ..attrmap.map_contract import status"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_source.py",
    "target": "src/godot_qa_toolkit/digest.py",
    "source_domain": "attrmap/",
    "target_domain": "digest.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 20,
+     "line": 21,
      "statement": "from ..digest import sha256_file"
     }
    ]
@@ -1239,8 +1199,8 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 21,
-     "statement": "from ..map_errors import MapContractError, MapLockWaitTimeoutError"
+     "line": 22,
+     "statement": "from ..map_errors import BaselineSourceError, MapContractError, MapLockWaitTimeoutError"
     }
    ]
   },
@@ -1252,31 +1212,18 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 412,
+     "line": 414,
      "statement": "from ..map_facts import current_tests_face"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 538,
+     "line": 533,
      "statement": "from ..map_facts import arms_valid as _arms_valid"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 589,
+     "line": 584,
      "statement": "from ..map_facts import gherkin_feature_of"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_source.py",
-   "target": "src/godot_qa_toolkit/source_io.py",
-   "source_domain": "attrmap/",
-   "target_domain": "source_io.py",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 475,
-     "statement": "from ..source_io import anchor_to_project_root"
     }
    ]
   },
@@ -1288,18 +1235,158 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 433,
+     "line": 435,
      "statement": "from ..toolchain_face import fresh_recipe_hash"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 443,
+     "line": 445,
      "statement": "from ..toolchain_face import current_report_recipe_hash_cached"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_source.py",
-     "line": 450,
+     "line": 452,
      "statement": "from ..toolchain_face import current_report_recipe_hash"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_fresh.py",
+   "source_domain": "attrmap/",
+   "target_domain": "attrmap/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 32,
+     "statement": "from .map_fresh import _assert_map_arm_valid, _assert_map_schema, _assert_recipe_pristine, _assert_target_files, _assert_tests_face, _prepare_drift_state"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_source.py",
+   "source_domain": "attrmap/",
+   "target_domain": "attrmap/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 40,
+     "statement": "from .map_source import _load_map_doc, map_path"
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 55,
+     "statement": "from .map_source import _current_report_recipe_hash"
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 313,
+     "statement": "from .map_source import load_map, map_path"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_view.py",
+   "source_domain": "attrmap/",
+   "target_domain": "attrmap/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 41,
+     "statement": "from .map_view import MapView"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/map_decision.py",
+   "source_domain": "attrmap/",
+   "target_domain": "map_decision.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 181,
+     "statement": "from ..map_decision import build_increment_plan"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "source_domain": "attrmap/",
+   "target_domain": "map_errors.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 22,
+     "statement": "from ..map_errors import BaselineSourceError"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/map_facts.py",
+   "source_domain": "attrmap/",
+   "target_domain": "map_facts.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 23,
+     "statement": "from ..map_facts import features_disk_sha256"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/map_plan.py",
+   "source_domain": "attrmap/",
+   "target_domain": "map_plan.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 24,
+     "statement": "from ..map_plan import MISSING_FINGERPRINT_FULL, Factor, FactorReport, PlanInputs, RefreshPlan, decide"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/measurement/recipe.py",
+   "source_domain": "attrmap/",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 183,
+     "statement": "from ..measurement.recipe import build_recipe"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "source_domain": "attrmap/",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 182,
+     "statement": "from ..measurement.toolchain import inject_toolchain"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/source_io.py",
+   "source_domain": "attrmap/",
+   "target_domain": "source_io.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_status.py",
+     "line": 322,
+     "statement": "from ..source_io import anchor_to_project_root"
     }
    ]
   },
@@ -1337,12 +1424,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 158,
+     "line": 141,
      "statement": "from .map_source import MutationSelectionError"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 300,
+     "line": 263,
      "statement": "from .map_source import MutationSelectionError"
     }
    ]
@@ -1355,7 +1442,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 320,
+     "line": 283,
      "statement": "from ..attrmap.map_contract import refresh"
     }
    ]
@@ -1381,42 +1468,37 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 43,
-     "statement": "from .map_source import MutationSelectionError, SelectionError, load_map, map_path"
+     "line": 38,
+     "statement": "from .map_source import _load_map_doc"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 158,
+     "line": 141,
      "statement": "from .map_source import MutationSelectionError"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 180,
-     "statement": "from .map_source import _fresh_recipe_hash"
-    },
-    {
-     "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 212,
+     "line": 175,
      "statement": "from .map_source import load_map"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 277,
+     "line": 240,
      "statement": "from .map_source import _ensure_map_dir_self_ignored"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 300,
+     "line": 263,
      "statement": "from .map_source import MutationSelectionError"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 321,
+     "line": 284,
      "statement": "from .map_source import SelectionError as _SelErr"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 335,
+     "line": 298,
      "statement": "from .map_source import load_map, map_path"
     }
    ]
@@ -1455,7 +1537,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 142,
+     "line": 125,
      "statement": "from ..map_facts import ATTRIBUTION_SCHEMA, feature_disk_key as _feature_disk_key, features_disk_sha256"
     }
    ]
@@ -1468,12 +1550,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 213,
+     "line": 176,
      "statement": "from ..measurement.increment import IncrementError, run_attribution_increment"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 251,
+     "line": 214,
      "statement": "from ..measurement.increment import fallback_full_face"
     }
    ]
@@ -1486,7 +1568,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 216,
+     "line": 179,
      "statement": "from ..measurement.recipe import build_recipe"
     }
    ]
@@ -10681,14 +10763,14 @@
   },
   {
    "source": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_source.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_status.py",
    "source_domain": "mutation/",
    "target_domain": "attrmap/",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
      "line": 530,
-     "statement": "from ..attrmap.map_source import map_preview_state"
+     "statement": "from ..attrmap.map_status import map_preview_state"
     }
    ]
   },

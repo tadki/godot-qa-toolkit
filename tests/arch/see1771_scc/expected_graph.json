@@ -895,20 +895,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "target": "src/godot_qa_toolkit/measurement/recipe.py",
-   "evidence": [
-    {
-     "line": 189,
-     "kind": "D",
-     "statement": "from ..measurement.recipe import build_recipe",
-     "imported_names": [
-      "build_recipe"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
    "target": "src/godot_qa_toolkit/measurement/toolchain.py",
    "evidence": [
     {
@@ -1110,20 +1096,6 @@
      "statement": "from ..map_facts import gherkin_feature_of",
      "imported_names": [
       "gherkin_feature_of"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_source.py",
-   "target": "src/godot_qa_toolkit/source_io.py",
-   "evidence": [
-    {
-     "line": 475,
-     "kind": "D",
-     "statement": "from ..source_io import anchor_to_project_root",
-     "imported_names": [
-      "anchor_to_project_root"
      ]
     }
    ]
@@ -25018,20 +24990,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_source.py",
-   "evidence": [
-    {
-     "line": 530,
-     "kind": "D",
-     "statement": "from ..attrmap.map_source import map_preview_state",
-     "imported_names": [
-      "map_preview_state"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
    "target": "src/godot_qa_toolkit/grammar_override.py",
    "evidence": [
     {
@@ -30706,6 +30664,36 @@
      "reason": "r2.4 P3b 实现：verdict_source 消费 map_view 的 check_view_contract（增量装填序前移）与 _red_entries（基线合成）——读取逻辑随值对象家，非兼容再导出"
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.5 P3c 实现：status 家族因素收集与守恒门具名错误取自 map_errors 叶（自 map_contract 迁入）"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/source_io.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.5 P3c 实现：map_preview_state 随迁只读层，目标锚定沿用 source_io.anchor_to_project_root（§SPEC-ANCHOR-PREVIEW）"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.5 P3c 实现：dry-run 预览改道 map_status（D3 白名单同提交 改道 attrmap.map_source→attrmap.map_status）"
+    }
+   ]
   }
  ],
  "removed_edges": [
@@ -31173,6 +31161,66 @@
      "file": "src/godot_qa_toolkit/map_plan.py",
      "line": 0,
      "statement": "r2.4 摘除：三断言迁 map_view 后 map_plan 回归零具名错误的纯决策表，错误再导出行撤除（r2.4 按最终真实树摘除）"
+    }
+   ]
+  },
+  {
+   "id": 91,
+   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "target": "src/godot_qa_toolkit/measurement/recipe.py",
+   "evidence": [
+    {
+     "line": 189,
+     "kind": "D",
+     "statement": "from ..measurement.recipe import build_recipe",
+     "imported_names": [
+      "build_recipe"
+     ]
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
+     "line": 0,
+     "statement": "r2.5 摘除：_collect_plan_inputs 迁 map_status（只读层直取 build_recipe；D3 条目同提交改登记 map_status|measurement.recipe）（r2.5 按最终真实树摘除）"
+    }
+   ]
+  },
+  {
+   "id": 92,
+   "source": "src/godot_qa_toolkit/attrmap/map_source.py",
+   "target": "src/godot_qa_toolkit/source_io.py",
+   "evidence": [
+    {
+     "line": 475,
+     "kind": "D",
+     "statement": "from ..source_io import anchor_to_project_root",
+     "imported_names": [
+      "anchor_to_project_root"
+     ]
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_source.py",
+     "line": 0,
+     "statement": "r2.5 摘除：map_preview_state 迁 map_status，source_io 锚定消费随迁（map_source→map_contract 回接边同步断开，map_source 出环）（r2.5 按最终真实树摘除）"
+    }
+   ]
+  },
+  {
+   "id": 93,
+   "source": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_source.py",
+   "evidence": [
+    {
+     "line": 530,
+     "kind": "D",
+     "statement": "from ..attrmap.map_source import map_preview_state",
+     "imported_names": [
+      "map_preview_state"
+     ]
+    },
+    {
+     "file": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
+     "line": 0,
+     "statement": "r2.5 摘除：dry-run 预览改道 map_status 只读层（D3 同提交改道）（r2.5 按最终真实树摘除）"
     }
    ]
   }
@@ -31734,6 +31782,36 @@
      "reason": "r2.4 P3b 实现：verdict_source 消费 map_view 的 check_view_contract（增量装填序前移）与 _red_entries（基线合成）——读取逻辑随值对象家，非兼容再导出"
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.5 P3c 实现：status 家族因素收集与守恒门具名错误取自 map_errors 叶（自 map_contract 迁入）"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "target": "src/godot_qa_toolkit/source_io.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.5 P3c 实现：map_preview_state 随迁只读层，目标锚定沿用 source_io.anchor_to_project_root（§SPEC-ANCHOR-PREVIEW）"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_status.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.5 P3c 实现：dry-run 预览改道 map_status（D3 白名单同提交 改道 attrmap.map_source→attrmap.map_status）"
+    }
+   ]
   }
  ],
  "decision_surface": {
@@ -31776,23 +31854,23 @@
   ]
  },
  "role": "expected-graph",
- "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 763 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.4：P3b 按最终真实树订正（map_view 值对象家三边补入、随迁三边摘除入账；map_view→map_source 计划边因 SCC 过渡门禁暂缓接线）；由同一 Tarjan 重放跨域 SCC=0；取代 r2.3。",
+ "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 763 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.5：P3c 按最终真实树订正（map_status 只读层三边补入、随迁四边摘除入账；map_source→map_contract 回接断开、map_source 退出环——SCC 降至 13/27）；由同一 Tarjan 重放跨域 SCC=0；取代 r2.4。",
  "revision": {
-  "tag": "r2.4",
-  "delta": "+3/−3：map_view 值对象家落地（P3b）——补入 map_contract→map_errors（错误单源直取）、map_view→map_errors（三断言+守恒门随迁）、verdict_source→map_view（check_view_contract/_red_entries 消费）；摘除 verdict_source→map_plan、verdict_source→test_identity、map_plan→map_errors（读取逻辑随迁后连接消失）。map_contract→map_view 与 map_view→test_identity 落入 r2.3 既有计划边（不再计 EXP_ONLY）；map_view→map_source 按 SCC 过渡硬门禁暂不接线（Atlas f0d27115 实测预警），留作 added_edges 计划边。edges 763→763；nodes 172 unchanged",
-  "reason": "P3b（SEE-1782）按最终真实树订正：map_view 承载 MapView 本体、构造期三断言与可执行红集读取逻辑；map_contract 以子类承载 map_source 背书视图查询（tests_for/gherkin_gate）避免过渡期 SCC 15→16；map_plan 回归纯决策表。重放跨域 SCC=0，真树 SCC 实测 15 节点/36 边（≤15/36 硬门禁）。",
+  "tag": "r2.5",
+  "delta": "+3/−3：map_status 只读层落地（P3c）——补入 map_status→map_errors/source_io 与 runner_dryrun→map_status；摘除 map_contract→measurement.recipe/toolchain（计划构建随迁）、map_source→source_io 与 runner_dryrun→map_source（map_preview_state 迁只读层，map_source→map_contract 回接边同步断开、map_source 退出跨域环）。map_status→map_fresh/map_source/map_view/map_decision/map_facts/recipe/toolchain 及 map_contract/map_build→map_status 落入 r2.4 既有计划边；map_status→map_plan 已在册。真树 SCC 15/36 → 13/27",
+  "reason": "P3c（SEE-1782）按最终真实树订正：status 全文与 map_preview_state 归 map_status 只读层；_prepare_drift_state 迁 map_fresh、_load_map_doc 迁 map_source（读侧基座）；map_build/runner_dryrun/门面改道。重放跨域 SCC=0，真树 13 节点/27 边（≤15/36 硬门禁），map_status/map_source 均 不在环。",
   "removed": [
    {
-    "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-    "target": "src/godot_qa_toolkit/map_plan.py"
+    "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+    "target": "src/godot_qa_toolkit/measurement/recipe.py"
    },
    {
-    "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-    "target": "src/godot_qa_toolkit/test_identity.py"
+    "source": "src/godot_qa_toolkit/attrmap/map_source.py",
+    "target": "src/godot_qa_toolkit/source_io.py"
    },
    {
-    "source": "src/godot_qa_toolkit/map_plan.py",
-    "target": "src/godot_qa_toolkit/map_errors.py"
+    "source": "src/godot_qa_toolkit/mutation/runner_dryrun.py",
+    "target": "src/godot_qa_toolkit/attrmap/map_source.py"
    }
   ]
  }

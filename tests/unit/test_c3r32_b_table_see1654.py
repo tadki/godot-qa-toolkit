@@ -72,7 +72,7 @@ def test_r8c_disabled_placeholder_kept_as_empty_dict(tmp_path, monkeypatch):
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
     import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
@@ -112,7 +112,7 @@ def test_r9_deletion_only_on_invalid_baseline_cleans_without_rerun(
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
     import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
 
     proj = _make_project(tmp_path)
     doc = _strip_gherkin_arm(_fresh_doc(proj))
@@ -169,7 +169,7 @@ def test_r4_arm_full_whole_arm_replacement_with_leg_evidence(
     import godot_qa_toolkit.measurement.increment as inc
     import godot_qa_toolkit.measurement.increment_runner as irr
     import godot_qa_toolkit.attrmap.map_contract as mc
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
@@ -305,7 +305,7 @@ def test_unreachable_arm_full_with_empty_surface_hits_recipe_gate(
 def test_o10_last_cost_sums_gherkin_leg():
     """`status.last_cost` = `arm_exec_s + gherkin_leg_exec_s`（两个既有键
     相加，不新增键；缺腿记录 = GUT 臂值；全缺 = "unknown"）。"""
-    from godot_qa_toolkit.attrmap.map_contract import _last_measured_cost
+    from godot_qa_toolkit.attrmap.map_status import _last_measured_cost
 
     assert _last_measured_cost({"increment": {"arm_exec_s": 1.5,
                                               "gherkin_leg_exec_s": 0.75}}) \

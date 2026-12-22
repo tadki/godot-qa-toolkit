@@ -84,7 +84,7 @@ def _ladder(monkeypatch: pytest.MonkeyPatch, proj: Path, doc: dict,
 
     monkeypatch.setattr(vs, "_prepare_full_rebuild", fake_full)
     monkeypatch.setattr(vs, "_prepare_increment_renewal", fake_inc)
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
 
     changed, drift, _ok = _prepare_drift_state(doc, str(proj), files)
     mc._renewal_ladder(doc, str(proj), str(

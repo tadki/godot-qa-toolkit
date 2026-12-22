@@ -18,7 +18,8 @@
 
 自包含：替身打桩，零引擎；无第二套预算、无上下文或模块级全局。
 """
-from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
+from godot_qa_toolkit.attrmap import (map_build as amb, map_fresh as mf_mod,
+                                      map_source as ams)
 
 import argparse
 import sys
@@ -195,7 +196,7 @@ class TestRenewTripleThreading:
         map_file.write_text("{}")
         load_map_stub = lambda p: {"target_files": []}
         monkeypatch.setattr(ams, "load_map", load_map_stub)
-        monkeypatch.setattr(vs_mod, "_prepare_drift_state",
+        monkeypatch.setattr(mf_mod, "_prepare_drift_state",
                             lambda doc, r, f: ([], [], True))
         monkeypatch.setattr(mc_mod, "_renewal_ladder",
                             _spy_kwargs_stop(captured))

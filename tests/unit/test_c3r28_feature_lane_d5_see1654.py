@@ -107,7 +107,7 @@ def test_feature_deletion_enters_changed_surface(tmp_path):
     不重跑），不再因 changed 为空落两臂全量。"""
     proj = _make_feature_project(tmp_path)
     _add_feature(proj, "zz_d5_probe")
-    from godot_qa_toolkit.attrmap.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
     from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached, _fresh_recipe_hash
     from godot_qa_toolkit.measurement.recipe import build_recipe
 

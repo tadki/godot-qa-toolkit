@@ -16,7 +16,7 @@ from .probe_templates import (
     _FLUSHER_RELPATH,
     _PRE_HOOK_RELPATH,
 )
-from .shadowio import _shard_groups
+from .shadowio import _read_hits_merged, _shard_groups
 
 
 def _stage_arm_files(name: str, prepared: dict, run_uuid: str,
@@ -167,3 +167,31 @@ def _arm_restore(root: Path, started: dict, backup_dir: Path) -> None:
     from .shadowio import force_rmtree
 
     force_rmtree(backup_dir, "arm backup")
+
+
+def _gherkin_convergence(root: Path, run_uuid: str, sink_by_rel: dict,
+                            manifest_by_rel: dict, results: list,
+                            reps: int) -> dict:
+    """§SPEC-062C：验收臂逐轮行集并集收敛——min k s.t. ∪(1..k) ==
+    ∪(1..N)。k<N 即收敛（其后轮零新增）；k==N 如实报告未收敛与上界。
+
+    自 orchestrator 归位（P1b 处置 #41）；`_read_hits_merged` 直取
+    shadowio 真身（arms_stage 内部消费 shadowio 绑定，patch 缝随实现
+    迁移到 shadowio/arms_stage 命名空间）。"""
+    n_reps = min(reps, min(len(r["reps"]) for r in results) if results else 0)
+    worst = 0
+    for rel in sink_by_rel:
+        manifest = manifest_by_rel[rel]
+        cum: set[int] = set()
+        cum_seq: list[frozenset] = []
+        for i in range(n_reps):
+            rep_xdgs = [r["reps"][i]["xdg"] for r in results]
+            hits, _ = _read_hits_merged(root, run_uuid, rel, manifest,
+                                        rep_xdgs, consume=False)
+            cum |= set(hits)
+            cum_seq.append(frozenset(cum))
+        final = cum_seq[-1] if cum_seq else frozenset()
+        k = next((i + 1 for i, s in enumerate(cum_seq) if s == final),
+                 n_reps)
+        worst = max(worst, k)
+    return {"rounds_used": worst, "bound": reps, "converged": worst < reps}

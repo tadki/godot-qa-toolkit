@@ -1139,7 +1139,7 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
 
-    real_merged = orch._read_hits_merged
+    real_merged = arms_stage._read_hits_merged
 
     def growing_merged(root, run_uuid, rel, manifest, xdg_homes,
                        retain_dir=None, consume=True):
@@ -1157,7 +1157,8 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
                 hits = set(hits) | {int(extra)}
         return hits, probes
 
-    monkeypatch.setattr(orch, "_read_hits_merged", growing_merged)
+    import godot_qa_toolkit.measurement.arms_stage as arms_stage
+    monkeypatch.setattr(arms_stage, "_read_hits_merged", growing_merged)
     report = run_measurement(project, _targets(project), recipe,
                            gherkin_repeats=3, gherkin_adaptive=True)
     arm_b = next(a for a in report["arms"] if a["arm"] == "gherkin")

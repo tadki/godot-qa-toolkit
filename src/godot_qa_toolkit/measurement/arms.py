@@ -1038,7 +1038,7 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
         if gherkin is not None and reps > 1:
             # §SPEC-062C：逐轮行集并集收敛轮数（rep 间独立进程，
             # 并集对轮序不敏感）
-            from .orchestrator import _gherkin_convergence
+            from .arms_stage import _gherkin_convergence
             convergence = _gherkin_convergence(
                 root, run_uuid, sink_by_rel, manifest_by_rel,
                 results, reps)

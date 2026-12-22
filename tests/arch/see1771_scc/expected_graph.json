@@ -30658,6 +30658,42 @@
      "reason": "r2.6 P3d 实现：预筛视图消费改走 map_read.view（模块级导入，D3 同提交改道 attrmap.map_contract→attrmap.map_read）"
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_coverage.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_fresh.py",
+   "target": "src/godot_qa_toolkit/map_decision.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_view.py",
+   "target": "src/godot_qa_toolkit/map_facts.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
   }
  ],
  "removed_edges": [
@@ -31910,6 +31946,42 @@
      "reason": "r2.6 P3d 实现：预筛视图消费改走 map_read.view（模块级导入，D3 同提交改道 attrmap.map_contract→attrmap.map_read）"
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_coverage.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_fresh.py",
+   "target": "src/godot_qa_toolkit/map_decision.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_view.py",
+   "target": "src/godot_qa_toolkit/map_facts.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "evidence": [
+    {
+     "synthetic": true
+    }
+   ]
   }
  ],
  "decision_surface": {
@@ -31955,8 +32027,8 @@
  "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 761 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.6：P3d 按最终真实树订正（map_read 只读入口七边补入、随迁六边摘除入账、三条永不实现计划边移出）；map_view→map_source 落图、过渡子类撤销（单一 MapView）；verdict_source→map_contract 回指消除；coverage→map_contract.refresh 留 P4a。由同一 Tarjan 重放跨域 SCC=0；取代 r2.5。",
  "revision": {
   "tag": "r2.6",
-  "delta": "+7/−5（map_read 只读入口落地——补入 map_read→map_source/map_errors 与 5 条消费方→map_read 改道边；map_contract→measurement/toolchain 完成入账并移出计划、5 条消费方→map_contract 随改道摘除）；计划边审计移出 3 条永不实现项（map_fresh→map_decision、map_view→map_facts、cli_measure_coverage→map_contract）。map_read→map_status/map_view、map_contract→map_read、truth_lines/coverage→map_read 落入既有计划边；map_view→map_source 落图（P3b 过渡子类撤销、tests_for/gherkin_gate 并入基类单一 MapView）；verdict_source→map_contract 回指消除（prepare 适配器迁门面）。edges 763→761；真树 SCC 13/27 → 11/20",
-  "reason": "P3d（SEE-1782）按最终真实树订正：map_read 只读入口单向调 map_status+MapView；coverage/mutation/risk 只读消费方改走 map_read.view；verdict_source 不再回指 refresh（prepare 适配器迁 map_contract，其对 map_contract 的 import 边清零）。重放跨域 SCC=0，真树 11 节点/20 边（≤13/27 硬门禁），map_read 不在环。",
+  "delta": "+7/−5（相对 r2.5）：map_read 只读入口落地（P3d）——补入 map_read→map_source/map_errors 与 5 条消费方→map_read 改道边（cli_measure_risk/equivalent/planner/planning/prefilter）；5 条消费方→map_contract 旧边随改道摘除（map_contract→measurement/toolchain r2.5 时已在 added 计划册故未计 removed）。另恢复 4 条原 r2 合成计划边（cli_measure_coverage→map_contract 为 P4a 待实现边；map_fresh→map_decision、map_view→map_facts、map_contract→measurement/toolchain 为 Archi r2 预期图既有合成允许边——未经路线复核不做删减）。edges 763→765；真树 SCC 13/27 → 11/20",
+  "reason": "P3d（SEE-1782）按最终真实树订正：map_read 只读入口单向调 map_status+MapView；coverage/mutation/risk 只读消费方改走 map_read.view；verdict_source 不再回指 refresh（prepare 适配器迁 map_contract，其对 map_contract 的 import 边清零）。重放跨域 SCC=0，真树 11 节点/20 边（≤13/27 硬门禁），map_read 不在环。经 Atlas 复核恢复原 r2 合成计划边，未实现计划边保留为 added_edges 账。",
   "removed": [
    {
     "source": "src/godot_qa_toolkit/cli_measure_risk.py",

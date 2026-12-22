@@ -22,8 +22,9 @@ from ..map_errors import MapContractError
 from ..map_plan import RefreshPlan
 from ..attrmap.map_fresh import BaselineSourceError, assert_map_fresh
 # P3c（r2.5）：status 全文与计划构建迁 `map_status`（只读层）——本门面
-# 只再导出公共 `status`（view/refresh 经模块全局消费，patch 缝不变）并
-# 消费其 `_build_plan`（refresh 与 status 的唯一决策来源）。
+# 只再导出公共 `status` 并消费其 `_build_plan`（refresh 与 status 的
+# 唯一决策来源）；P3d（r2.6）起 `view` 同为再导出（唯一实现在
+# map_read）——公共入口中仅 `refresh` 经本模块全局消费 `status`。
 from .map_status import _build_plan, status
 from .map_source import _load_map_doc
 # P3d（r2.6）：只读视图入口迁 `map_read`（coverage/mutation/risk 等只读
@@ -31,11 +32,6 @@ from .map_source import _load_map_doc
 # 跨域环，`map_view→map_source` 计划边落图、tests_for/gherkin_gate 并入
 # 基类，本门面只再导出单一 MapView 类（`map_contract.MapView is
 # map_view.MapView`）。
-# P3b（r2.4）：MapView 值对象本体、构造期三断言与可执行红集读取逻辑
-# 归 `map_view`；本门面只以子类承载 `map_source` 背书的视图查询
-# （tests_for/gherkin_gate）——`map_view → map_source` 边在 map_source
-# 仍居跨域环内的过渡期被 SCC 硬门禁（≤15/36）推迟（Atlas 实测预警，
-# 延迟 import 同计边集），环断后并入基类。
 from .map_read import view  # noqa: F401 — 公共门面再导出（唯一实现在 map_read，P3d r2.6）
 from .map_view import MapView
 from ..map_facts import features_disk_sha256

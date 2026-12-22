@@ -873,7 +873,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 195,
+     "line": 191,
      "statement": "from ..attrmap.face_events import capture_changed_test_events, record_prepare_events"
     }
    ]
@@ -891,7 +891,7 @@
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 335,
+     "line": 331,
      "statement": "from ..attrmap.map_fresh import _prepare_drift_state"
     }
    ]
@@ -904,7 +904,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 39,
+     "line": 35,
      "statement": "from .map_read import view"
     }
    ]
@@ -917,27 +917,27 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 28,
+     "line": 29,
      "statement": "from .map_source import _load_map_doc"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 43,
+     "line": 39,
      "statement": "from .map_source import map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 169,
+     "line": 165,
      "statement": "from .map_source import SelectionError as _SelErr"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 225,
+     "line": 221,
      "statement": "from .map_source import _refresh_lock, map_path, resolve_map_lock_wait_s"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 329,
+     "line": 325,
      "statement": "from .map_source import MutationSelectionError, SelectionError, load_map, map_path"
     }
    ]
@@ -950,7 +950,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 27,
+     "line": 28,
      "statement": "from .map_status import _build_plan, status"
     }
    ]
@@ -963,7 +963,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 40,
+     "line": 36,
      "statement": "from .map_view import MapView"
     }
    ]
@@ -976,17 +976,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 168,
+     "line": 164,
      "statement": "from ..attrmap.verdict_source import _verify_prepared"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 271,
+     "line": 267,
      "statement": "from ..attrmap.verdict_source import _prepare_build_missing, _prepare_full_rebuild, _prepare_increment_renewal"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 332,
+     "line": 328,
      "statement": "from ..attrmap.verdict_source import _prepare_build_missing"
     }
    ]
@@ -999,7 +999,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 108,
+     "line": 104,
      "statement": "from ..gutexec.engine import ENV_GLOBAL_SLOTS, slot_capacity"
     }
    ]
@@ -1025,12 +1025,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 41,
+     "line": 37,
      "statement": "from ..map_facts import features_disk_sha256"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 42,
+     "line": 38,
      "statement": "from ..map_facts import ATTRIBUTION_SCHEMA"
     }
    ]

@@ -317,3 +317,40 @@ def test_plain_name_cross_domain_ring_is_red():
     hits = file_level_cycle_offenders(files)
     assert hits, "纯名/包级跨域环未判红——D4 对该形态漏判"
     assert any("aa.py" in h and "map_facts.py" in h for h in hits)
+
+
+# ─────────────── QA M-1（SEE-1782 r2.8）：预期图节点账防回归 ───────────────
+
+def test_expected_graph_nodes_match_real_tree_and_edges():
+    """QA 首轮 FAIL M-1 防回归钉（r2.8）：预期图 `nodes` 必须与真树
+    `graph_scan.build_graph()` 重扫的节点路径集合**完全相等**（既抓幽灵
+    节点也抓漏登真树节点），且 `edges`/`added_edges`/`removed_edges`
+    全部边端点都落在真实节点集合内（零悬空端点）。兼容节点为字符串或
+    `{path: ...}` 两种历史形态。"""
+    import json
+    from pathlib import Path as _Path
+
+    here = _Path(__file__).parent.parent / "arch" / "see1771_scc"
+    g = _expected_graph()
+    exp_nodes = set()
+    for n in g["nodes"]:
+        exp_nodes.add(n["path"] if isinstance(n, dict) else n)
+    real = build_graph()
+    real_nodes = {n["path"] for n in real["nodes"]}
+    assert exp_nodes == real_nodes, (
+        f"预期图节点账与真实树不一致: "
+        f"幻影={sorted(exp_nodes - real_nodes)}, "
+        f"漏登={sorted(real_nodes - exp_nodes)}")
+    edge_lists = [g["edges"], g.get("added_edges", []),
+                  g.get("removed_edges", [])]
+    payload = json.loads(
+        (here / "expected_graph.json").read_text(encoding="utf-8"))
+    edge_lists = [payload["edges"], payload["added_edges"],
+                  payload["removed_edges"]]
+    dangling = []
+    for lst in edge_lists:
+        for e in lst:
+            for endpoint in (e.get("source"), e.get("target")):
+                if endpoint is not None and endpoint not in exp_nodes:
+                    dangling.append(endpoint)
+    assert not dangling, f"预期图存在悬空边端点: {sorted(set(dangling))}"

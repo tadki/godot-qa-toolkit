@@ -1139,6 +1139,7 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
 
+    import godot_qa_toolkit.measurement.arms_stage as arms_stage
     real_merged = arms_stage._read_hits_merged
 
     def growing_merged(root, run_uuid, rel, manifest, xdg_homes,

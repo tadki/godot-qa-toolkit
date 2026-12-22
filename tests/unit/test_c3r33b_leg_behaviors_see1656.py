@@ -21,6 +21,8 @@ import json
 import os
 from pathlib import Path
 
+import godot_qa_toolkit.measurement.shadowio as shadowio
+
 import pytest
 
 MAP_REL = ".qa-cache/attribution-map.json"
@@ -151,8 +153,8 @@ def _stub_shard_env(monkeypatch, hits_by_round):
         state["round"] += 1
         return set(hits_by_round[idx]), len(hits_by_round[idx])
 
-    monkeypatch.setattr(orch, "_run_one_gut", _fake_run_one)
-    monkeypatch.setattr(orch, "_read_hits_merged", _fake_read_hits)
+    monkeypatch.setattr(shadowio, "_run_one_gut", _fake_run_one)
+    monkeypatch.setattr(shadowio, "_read_hits_merged", _fake_read_hits)
     return state
 
 

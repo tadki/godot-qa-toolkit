@@ -269,7 +269,7 @@ FILE_LINE_LIMIT = 800
 # 后再回升到登记值以内）。
 _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/measurement/increment.py": 2672,
-    "tests/unit/test_canonical_report_see1546.py": 1729,
+    "tests/unit/test_canonical_report_see1546.py": 1731,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "tests/unit/test_final_review_r25.py": 1517,
     "src/godot_qa_toolkit/mutation/runner.py": 1359,
@@ -280,7 +280,7 @@ _FILE_LENGTH_BASELINE = {
     "src/godot_qa_toolkit/measurement/orchestrator.py": 1041,
     "src/godot_qa_toolkit/mutation/planning.py": 999,
     "tests/unit/test_gherkin_v2_see1468.py": 985,
-    "tests/unit/test_see1666_cli_envelope.py": 952,
+    "tests/unit/test_see1666_cli_envelope.py": 955,
     "tests/unit/test_mutation_eta_see1754.py": 931,
     "src/godot_qa_toolkit/mutation/identity.py": 903,
     "tests/unit/test_isolation_runner_gate.py": 903,

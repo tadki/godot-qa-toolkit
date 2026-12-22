@@ -162,6 +162,8 @@ SEAM_TARGETS: list[tuple[str, str, str]] = [
      "_run_gut_on_project"),
     ("measurement_gut", "godot_qa_toolkit.measurement.orchestrator",
      "_run_one_gut"),
+    ("measurement_gut", "godot_qa_toolkit.measurement.baseline",
+     "_run_one_gut"),
     ("measurement_gut", "godot_qa_toolkit.measurement.increment_runner",
      "_run_one_gut"),
     ("measurement_gut", "godot_qa_toolkit.measurement.diagnose",

@@ -16,6 +16,8 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
+import godot_qa_toolkit.measurement.shadowio as shadowio
+
 import pytest
 
 import godot_qa_toolkit.measurement.orchestrator as orch
@@ -263,7 +265,7 @@ def test_gut_timeout_records_wall_and_sentinel(project, tmp_path, monkeypatch):
         _t.sleep(0.01)
         raise orch.MeasurementError(f"GUT timed out after {timeout_s}s")
 
-    monkeypatch.setattr(orch, "_run_one_gut", fake_gut)
+    monkeypatch.setattr(shadowio, "_run_one_gut", fake_gut)
     report = run_measurement(project, _targets(project), recipe)
     for arm in report["arms"]:
         assert arm["timed_out"] is True
@@ -870,7 +872,7 @@ def test_xdg_tmp_dirs_cleaned_on_sink_read_exception(project: Path,
     # TMPDIR 下断言空转
     pattern = str(Path(tf.gettempdir()) / "gqt-shard-*")
 
-    monkeypatch.setattr(orch, "_read_hits_merged", boom)
+    monkeypatch.setattr(shadowio, "_read_hits_merged", boom)
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
     before = set(g.glob(pattern))
@@ -954,7 +956,8 @@ def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
         calls["n"] += 1
         raise OSError("gut worker exploded")
 
-    monkeypatch.setattr(orch, "_run_one_gut", boom)
+    from godot_qa_toolkit.measurement import shadowio as _shadowio
+    monkeypatch.setattr(_shadowio, "_run_one_gut", boom)
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
     before = set(g.glob(pattern))
@@ -1429,7 +1432,8 @@ def test_coverage_limitation_requires_file_and_reason(project, tmp_path):
 def test_parse_failing_pairs_summary_and_gqt_run_normalization():
     """§SPEC-064a/b 解析钉定：Summary 段 ("", test) 未归因对纳入；.gqt-run
     per-run uuid 归一为 `.gqt-run-*`（跨 run 基线可比）。"""
-    from godot_qa_toolkit.measurement.orchestrator import _parse_failing_pairs
+    # P4b（r2.7）：唯一实现迁 measurement/baseline
+    from godot_qa_toolkit.measurement.baseline import _parse_failing_pairs
     out = (
         "res://gherkin/generated/.gqt-run-ab12cd34/generated/test_x.gd\n"
         "* test_known\n"

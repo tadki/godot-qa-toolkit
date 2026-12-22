@@ -3,8 +3,11 @@
 六面断言、assert_map_fresh 总门、drift 分类与 feature freshness
 唯一实现；truth_select 改走此处。
 
-依赖允许集（r2 §3-P3a）：map_errors / map_source / coverlink /
-measurement.classify。不 import 维护侧或 measurement 执行模块。
+依赖允许集（r2.3 §3-P3a）：map_errors / map_facts / toolchain_face /
+coverlink / measurement.classify。不 import 维护侧（map_source /
+map_contract / verdict_source / map_build / map_generate）或
+measurement 执行模块；recipe 双面哈希直取中立叶 toolchain_face
+（缓存层留在 map_source 消费侧包装——选面路径缝不变，r2.3）。
 """
 from __future__ import annotations
 
@@ -12,7 +15,8 @@ import hashlib
 from pathlib import Path
 
 from ..map_errors import BaselineSourceError
-from ..map_facts import ATTRIBUTION_SCHEMA, features_disk_sha256
+from ..map_facts import (ATTRIBUTION_SCHEMA, feature_disk_key,
+                         features_disk_sha256)
 
 
 def _assert_map_schema(doc: dict) -> None:
@@ -31,9 +35,9 @@ def _assert_map_arm_valid(doc: dict) -> None:
             f"(arms_state={summary})")
 
 def _assert_recipe_pristine(project_root: str, doc: dict) -> None:
-    from .map_source import _fresh_recipe_hash
+    from ..toolchain_face import fresh_recipe_hash
 
-    pristine = _fresh_recipe_hash(str(Path(project_root).resolve()))
+    pristine = fresh_recipe_hash(str(Path(project_root).resolve()))
     if pristine is not None and pristine != doc.get("recipe_hash_pristine"):
         raise BaselineSourceError(
             "baseline_source=map: recipe_hash_pristine stale vs current "
@@ -58,12 +62,12 @@ def _assert_report_recipe_hash(project_root: str, doc: dict) -> None:
     三版本变化 → 全量）。存储值缺席 → 跳过（与
     `_assert_recipe_pristine` 的 None 容错同口径；磁盘树面由 pristine
     门独立把守）。"""
-    from .map_source import _current_report_recipe_hash
-
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return
-    computed = _current_report_recipe_hash(str(Path(project_root).resolve()))
+    from ..toolchain_face import current_report_recipe_hash
+
+    computed = current_report_recipe_hash(str(Path(project_root).resolve()))
     if computed is None and doc.get("recipe_buildable"):
         # C3-R28（D4）：工具链面同一判别——建图时可构建、现在不可构建
         # → 具名过期，不得静默跳过。
@@ -287,7 +291,7 @@ def _explicit_want(rel: str, shas: dict, face: dict, content: dict,
     want = face.get(rel) or content.get(rel) or None
     if want is None and rel.startswith("addons/gqt_gherkin/features/") \
             and rel.endswith(".feature"):
-        stem = _feature_disk_key(
+        stem = feature_disk_key(
             rel.rsplit("/", 1)[-1][:-len(".feature")])
         want = features.get(stem)
     return want

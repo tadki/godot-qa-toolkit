@@ -290,7 +290,6 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_see1668_harden_threading.py": 862,
     "src/godot_qa_toolkit/mutation/equivalent.py": 850,
     "tests/unit/test_risk_see1546.py": 853,
-    "src/godot_qa_toolkit/attrmap/verdict_source.py": 834,
 }
 
 

@@ -208,7 +208,7 @@ def test_assert_map_fresh_names_toolchain_drift(tmp_path):
     pristine → 不抛，本测为红）。"""
     proj = _make_project(tmp_path)
     doc = _drift_toolchain_face(proj)
-    from godot_qa_toolkit.attrmap.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_fresh import (
         BaselineSourceError, assert_map_fresh,
     )
 
@@ -222,7 +222,7 @@ def test_assert_map_fresh_passes_consistent_toolchain_face(tmp_path):
     过期——0d14f98 与修后都必须绿）。"""
     proj = _make_project(tmp_path)
     doc = _write_real_map(proj)
-    from godot_qa_toolkit.attrmap.verdict_source import assert_map_fresh
+    from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh
 
     assert_map_fresh(str(proj), doc, ["prod.gd"])
 

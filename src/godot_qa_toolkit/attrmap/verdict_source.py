@@ -23,10 +23,11 @@ _SNAPSHOT_SOURCE = "map"
 
 
 from ..map_errors import BaselineSourceError
-from .map_fresh import (assert_map_fresh, _map_drift,
-                        _production_universe, _explicit_want, _feature_drift,
-                        _content_drift, _new_test_drift, _content_removal_drift,
-                        _content_fingerprint_drift, _sha_drift)  # noqa: F402
+# 本模块自用绑定（patch 缝：路由测试对本模块属性打桩，如
+# assert_map_fresh→增量腿装填后校验、_assert_fresh→基线合成与装填复检、
+# _production_universe→prepare 宇宙）；非 map_fresh 兼容再导出层——
+# r2.3 已撤除，断言/drift 助手消费方直取 attrmap.map_fresh。
+from .map_fresh import assert_map_fresh, _map_drift, _production_universe
 _assert_fresh = assert_map_fresh  # 内部历史调用点别名
 
 
@@ -59,10 +60,6 @@ def _load_map_doc(project_root: str) -> dict:
 
     # pristine=None 且无建图事实（合成夹具/建图时即不可构建）→ 跳过该
     # 项保持现状（其余门仍在）
-
-
-# 兼容别名（模块内历史调用点）
-_assert_fresh = assert_map_fresh
 
 
 def _red_entries(doc: dict) -> "dict[str, tuple[str, str]]":

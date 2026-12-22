@@ -84,7 +84,7 @@ def _write_map(tmp_path: Path, doc: dict) -> None:
 
 
 def test_drift_detection_classifies_changed_files(tmp_path):
-    from godot_qa_toolkit.attrmap.verdict_source import _map_drift
+    from godot_qa_toolkit.attrmap.map_fresh import _map_drift
 
     files = {"tests/unit/test_a.gd": "extends GutTest\n",
              "prod.gd": "extends Node\n"}

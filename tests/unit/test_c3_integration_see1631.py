@@ -900,7 +900,7 @@ def test_r2_mapview_violation_named_json_all_entries(
 def test_r4_new_test_file_makes_map_stale(tmp_path, monkeypatch):
     """C3-R4 项1：新增测试文件（当前 GUT 面多出）→ map 判过期（新增
     必须续新跑进去，否则 full 面把新测失败当新失败 → 假 kill）。"""
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_fresh as mf
     from godot_qa_toolkit.coverlink import current_tests_face
 
     proj = _r2_project(tmp_path)
@@ -919,8 +919,8 @@ def test_r4_new_test_file_makes_map_stale(tmp_path, monkeypatch):
     # 新增一个测试文件 → 面集合变大
     (proj / "tests" / "unit" / "test_new_red.gd").write_text(
         "extends GutTest\nfunc test_new():\n\tfail_test(\"new red\")\n")
-    with pytest.raises(vs.BaselineSourceError) as ei:
-        vs.assert_map_fresh(str(proj), doc, [])
+    with pytest.raises(mf.BaselineSourceError) as ei:
+        mf.assert_map_fresh(str(proj), doc, [])
     assert "tests_face drift" in str(ei.value)
     assert "added:tests/unit/test_new_red.gd" in str(ei.value)
 
@@ -930,7 +930,7 @@ def test_r4_production_content_drift_makes_map_stale(tmp_path, monkeypatch):
     过期（与生产 .gd 同一套逻辑；§SPEC-029 表第 5/6 行）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_fresh as mf
 
     proj = _r2_project(tmp_path)
     (proj / "resources").mkdir(exist_ok=True)
@@ -953,15 +953,15 @@ def test_r4_production_content_drift_makes_map_stale(tmp_path, monkeypatch):
            "test_verdicts": {}}
     # 内容变更 → 过期
     (proj / "resources" / "data.csv").write_text("a,c\n")
-    with pytest.raises(vs.BaselineSourceError) as ei:
-        vs.assert_map_fresh(str(proj), doc, [])
+    with pytest.raises(mf.BaselineSourceError) as ei:
+        mf.assert_map_fresh(str(proj), doc, [])
     assert "production content drift" in str(ei.value)
     # 新增生产内容 → 过期
     doc["production_content_sha256"]["resources/data.csv"] = _hl.sha256(
         (proj / "resources" / "data.csv").read_bytes()).hexdigest()
     (proj / "resources" / "more.csv").write_text("x\n")
-    with pytest.raises(vs.BaselineSourceError) as ei:
-        vs.assert_map_fresh(str(proj), doc, [])
+    with pytest.raises(mf.BaselineSourceError) as ei:
+        mf.assert_map_fresh(str(proj), doc, [])
     assert "production content drift" in str(ei.value)
 
 
@@ -1074,7 +1074,7 @@ def test_r8_deleted_test_enters_change_face(tmp_path):
     """C3-R8 退回1：tests_face 里记录、盘上已删的测试文件必须进增量变更
     面（只记 drift 会让 refresh 走全量重建或增量后复检仍过期）；生产
     .gd 删除同走该面（因素表第 3 行 → prod_removed）。"""
-    from godot_qa_toolkit.attrmap.verdict_source import _map_drift
+    from godot_qa_toolkit.attrmap.map_fresh import _map_drift
 
     (tmp_path / "project.godot").write_text("config_version=5\n")
     doc = {"tests_face": {"tests/unit/test_gone.gd": "sha"},

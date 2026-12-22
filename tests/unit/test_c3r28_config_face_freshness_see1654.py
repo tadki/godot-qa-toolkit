@@ -116,7 +116,7 @@ def test_gutconfig_deleted_consumers_named_not_silent(tmp_path):
     doc = _write_map(proj, _fresh_doc_with_build_fact(proj))
     (proj / ".gutconfig.json").unlink()
     _clear_recipe_caches()
-    from godot_qa_toolkit.attrmap.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_fresh import (
         BaselineSourceError,
         assert_map_fresh,
     )
@@ -251,7 +251,7 @@ def test_res_path_factor_text_keeps_double_slash(tmp_path):
     `Path()` 的 POSIX 折叠（`res://x` → `res:/x`）不再丢斜杠。"""
     proj = _make_project(tmp_path)
     doc = _fresh_doc_with_build_fact(proj)
-    from godot_qa_toolkit.attrmap.verdict_source import _map_drift
+    from godot_qa_toolkit.attrmap.map_fresh import _map_drift
 
     changed, drift = _map_drift(doc, str(proj), ["res://notes.md"])
     assert "res://notes.md" in changed, (changed, drift)

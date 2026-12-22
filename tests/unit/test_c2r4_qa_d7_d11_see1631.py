@@ -508,15 +508,15 @@ def test_spec031_text_content_same_pipeline(tmp_path):
 # --------------------------------------------------------------------------
 
 def test_spec029_new_production_detected_as_stale(tmp_path):
-    import godot_qa_toolkit.attrmap.verdict_source as vs
+    import godot_qa_toolkit.attrmap.map_fresh as mf
 
     root = tmp_path / "p"
     (root / "systems").mkdir(parents=True)
     (root / "systems" / "calc.gd").write_text("extends Node\n")
     doc = {"file_sha256": {"systems/old.gd": "x"}}
     # old.gd 不存在 → removed 命名失败（全集对账含存在性）
-    with pytest.raises(vs.BaselineSourceError) as ei:
-        vs._assert_target_files(str(root), doc, [])
+    with pytest.raises(mf.BaselineSourceError) as ei:
+        mf._assert_target_files(str(root), doc, [])
     assert "removed" in str(ei.value)
     # 新增生产 .gd 不在 map → 判不新鲜
     (root / "systems" / "calc.gd").write_text("extends Node\n")
@@ -526,8 +526,8 @@ def test_spec029_new_production_detected_as_stale(tmp_path):
     real = _hl.sha256((root / "systems" / "calc.gd").read_bytes()) \
         .hexdigest()
     doc2 = {"file_sha256": {"systems/calc.gd": real}}
-    with pytest.raises(vs.BaselineSourceError) as ei2:
-        vs._assert_target_files(str(root), doc2, [])
+    with pytest.raises(mf.BaselineSourceError) as ei2:
+        mf._assert_target_files(str(root), doc2, [])
     assert "new universe file" in str(ei2.value)
 
 
@@ -599,7 +599,10 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
            "arms_state": {"gut_full": {"state": "valid"}},
            "feature_sha256": _feature_sha_of(root)}
     path.write_text(json.dumps(doc), encoding="utf-8")
-    monkeypatch.setattr(ams, "_fresh_recipe_hash", lambda r: "NEW")
+    # r2.3 缝随迁：status 的 pristine 因素经 map_fresh 直取中立叶
+    # toolchain_face（缓存层唯一在 map_source 消费侧包装，选面路径不变）
+    from godot_qa_toolkit import toolchain_face as _tf
+    monkeypatch.setattr(_tf, "fresh_recipe_hash", lambda r: "NEW")
     st = mc.status(str(root), [])
     assert st["present"] is True and st["fresh"] is False
     assert any("recipe" in f for f in st["factors"])

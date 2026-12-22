@@ -135,7 +135,7 @@ def _verify_baseline(kol_root: Path, recipe: dict, timeout: int,
     列表必零命中（rc=0 无运行流）——多脚本形态必须走 `-gdir` 逗号
     列表（optparse 支持的多值形态）。"""
     import time as _t
-    from godot_qa_toolkit.measurement.orchestrator import (
+    from godot_qa_toolkit.measurement.baseline import (
         acquire_lazy_baseline, gutconfig_face_args)
     args_override = gut_args or gutconfig_face_args(recipe)
     try:

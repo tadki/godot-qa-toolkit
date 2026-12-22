@@ -160,8 +160,6 @@ def semantic_digest(manifest: dict) -> str:
 SEAM_TARGETS: list[tuple[str, str, str]] = [
     ("mutation_cold_gut", "godot_qa_toolkit.mutation.runner",
      "_run_gut_on_project"),
-    ("measurement_gut", "godot_qa_toolkit.measurement.orchestrator",
-     "_run_one_gut"),
     ("measurement_gut", "godot_qa_toolkit.measurement.baseline",
      "_run_one_gut"),
     ("measurement_gut", "godot_qa_toolkit.measurement.increment_runner",
@@ -171,8 +169,6 @@ SEAM_TARGETS: list[tuple[str, str, str]] = [
     ("measurement_gut", "godot_qa_toolkit.measurement.shadowio",
      "_run_one_gut"),
     ("hits_merged", "godot_qa_toolkit.measurement.shadowio",
-     "_read_hits_merged"),
-    ("hits_merged", "godot_qa_toolkit.measurement.orchestrator",
      "_read_hits_merged"),
     # 探针 sink 读取（引擎内 pre-run hook 写 user:// 命中文件，回放无
     # 引擎则文件不存在——命中集必须随录制件回放，否则行事实缺失把

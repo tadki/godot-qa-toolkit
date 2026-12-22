@@ -6670,7 +6670,7 @@
     },
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 836,
+     "line": 834,
      "statement": "from ..gherkin.suite import run_gherkin_probe"
     }
    ]
@@ -6683,12 +6683,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 684,
+     "line": 682,
      "statement": "from ..gutexec.diagnostics_ledger import clear as _ledger_clear"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 796,
+     "line": 794,
      "statement": "from ..gutexec.diagnostics_ledger import snapshot as _ledger_snapshot"
     }
    ]
@@ -6719,7 +6719,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 152,
+     "line": 150,
      "statement": "from ..map_errors import MapContractError"
     }
    ]
@@ -6732,12 +6732,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 111,
+     "line": 109,
      "statement": "from .arms import execute_arms"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 735,
+     "line": 733,
      "statement": "from .arms import run_arm"
     }
    ]
@@ -6750,7 +6750,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 112,
+     "line": 110,
      "statement": "from .attribution import ATTRIBUTION_ALGO_TAG, _collect_attribution, _attribution_section, _tests_face_map"
     }
    ]
@@ -6763,17 +6763,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 80,
+     "line": 78,
      "statement": "from .backup import file_key8, _rel_within_root, batch_sink_name, _backup_base, _recover_stale_backups"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 487,
+     "line": 485,
      "statement": "from .backup import require_clean_stage_face"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 683,
+     "line": 681,
      "statement": "from .backup import probe_rw_lock"
     }
    ]
@@ -6786,12 +6786,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 76,
+     "line": 74,
      "statement": "from .baseline import _parse_baseline_failures, gutconfig_face_args"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 829,
+     "line": 827,
      "statement": "from .baseline import acquire_lazy_baseline"
     }
    ]
@@ -6804,7 +6804,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 97,
+     "line": 95,
      "statement": "from .crapbuild import _SEM_STATEMENT, _cause_tail, _attach_limitation_reasons, _crap_records_for_report, _load_baseline_report, _unstable_keys, _FAIL_LANES"
     }
    ]
@@ -6817,7 +6817,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 74,
+     "line": 72,
      "statement": "from .errors import MeasurementError"
     }
    ]
@@ -6830,7 +6830,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 818,
+     "line": 816,
      "statement": "from .exclusion_face import gut_dirs_after_exclusions as _canon_dirs"
     }
    ]
@@ -6843,7 +6843,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 106,
+     "line": 104,
      "statement": "from .instrument import _algo_used, _hook_templates, _prepare_target_file"
     }
    ]
@@ -6856,7 +6856,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 75,
+     "line": 73,
      "statement": "from .intolerance import _parse_intolerant_config"
     }
    ]
@@ -6869,7 +6869,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 493,
+     "line": 491,
      "statement": "from . import prepcache"
     }
    ]
@@ -6882,7 +6882,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 87,
+     "line": 85,
      "statement": "from .probe_templates import _AUTOLOAD_NAME, _FLUSHER_GD, _FLUSHER_RELPATH, _PRE_HOOK_RELPATH, _ATTR_CTX_RELPATH, _ATTR_CTX_GD, _patch_autoload"
     }
    ]
@@ -6900,7 +6900,7 @@
     },
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 437,
+     "line": 435,
      "statement": "from .recipe import recipe_hash as _pristine_recipe_hash"
     }
    ]
@@ -6914,7 +6914,7 @@
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
      "line": 65,
-     "statement": "from .shadowio import _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries"
+     "statement": "from .shadowio import _shard_groups, _prepare_shadow, _cleanup_shadow, _read_attr_merged, _read_registries"
     }
    ]
   },
@@ -6926,7 +6926,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 446,
+     "line": 444,
      "statement": "from .toolchain import inject_toolchain"
     }
    ]
@@ -6939,7 +6939,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 574,
+     "line": 572,
      "statement": "from ..run_switches import session_fail_on_red_baseline"
     }
    ]
@@ -6952,7 +6952,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 196,
+     "line": 194,
      "statement": "from ..source_io import enumerate_gd_files"
     }
    ]
@@ -6965,7 +6965,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 711,
+     "line": 709,
      "statement": "from ..stagetiming import StageClock"
     }
    ]

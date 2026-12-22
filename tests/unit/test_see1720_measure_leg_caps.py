@@ -13,8 +13,7 @@ import subprocess
 import pytest
 
 from godot_qa_toolkit.measurement import (arms, diagnose, increment_runner,
-                                          baseline, orchestrator,
-                                          shadowio)
+                                          baseline, shadowio)
 
 ALLOC_STDERR = (
     'ERROR: Parameter "mem" is null.\n'
@@ -123,9 +122,8 @@ def test_lazy_baseline_names_cap(tmp_path, monkeypatch):
         p.gqt_status = "gate_wait_timeout"
         return p, 0.0
     # P4b（r2.7）：acquire_lazy_baseline 唯一实现迁 measurement/baseline
-    # ——替身打点随迁到被调方真实查找的 baseline 命名空间（直调经
-    # orchestrator 再导出命中同一函数对象）。
+    # ——替身打点与直调均在 baseline 命名空间（被调方真实查找处）。
     monkeypatch.setattr(baseline, "_run_one_gut", _fake)
     with pytest.raises(Exception) as ei:
-        orchestrator.acquire_lazy_baseline(tmp_path, [], 60)
+        baseline.acquire_lazy_baseline(tmp_path, [], 60)
     assert "gate_wait_timeout" in str(ei.value)

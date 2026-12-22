@@ -32070,10 +32070,10 @@
   ]
  },
  "role": "expected-graph",
- "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 765 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.7：P4b 按最终真实树订正（acquire_lazy_baseline 迁 baseline 公共家、runner→orchestrator 摘除入账、两条域内新边补入）；真树跨域 SCC 保持 0/0、单域分量与预期图一致；由同一 Tarjan 重放跨域 SCC=0；取代 r2.6。",
+ "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 766 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.7：P4b 按最终真实树订正（acquire_lazy_baseline 迁 baseline 公共家、runner→orchestrator 摘除入账、两条域内新边补入）；真树跨域 SCC 保持 0/0、单域分量与预期图一致；由同一 Tarjan 重放跨域 SCC=0；取代 r2.6。",
  "revision": {
   "tag": "r2.7",
-  "delta": "+3/−1（相对 r2.6）：acquire_lazy_baseline 迁公共家 measurement/baseline（P4b）——补入 baseline→crapbuild（基线对指纹同域单源）与 arms→exclusion_face（gut_face 守卫直取单源）两条域内边；mutation/runner→orchestrator 摘除（check_baseline 改调 baseline 公共家，runner 全文件对本边唯一语句形态消失）。baseline→coverage.runner/shadowio 与 arms→baseline 落入 r2.6 added 计划边；3 条 r2 合成计划边（map_contract→toolchain、map_fresh→map_decision、map_view→map_facts）经复核保留在账仍未实现。edges 765→766；真树跨域 SCC 保持 0/0，单域 SCC 收敛为 mutation(15)/gherkin(4)/mutation(2)/gutexec(2)，与预期图 single_domain_sccs 一致（P4a 时被跨域大环掩盖的 arms↔orchestrator 域内 2 环随 arms 断 orchestrator 消失）",
+  "delta": "+2/−1（相对 r2.6）：acquire_lazy_baseline 迁公共家 measurement/baseline（P4b）——补入 baseline→crapbuild（基线对指纹同域单源）与 arms→exclusion_face（gut_face 守卫直取单源）两条域内边；mutation/runner→orchestrator 摘除（check_baseline 改调 baseline 公共家，runner 全文件对本边唯一语句形态消失）。baseline→coverage.runner/shadowio 与 arms→baseline 落入 r2.6 added 计划边；3 条 r2 合成计划边（map_contract→toolchain、map_fresh→map_decision、map_view→map_facts）经复核保留在账仍未实现。edges 765→766；真树跨域 SCC 保持 0/0，单域 SCC 收敛为 mutation(15)/gherkin(4)/mutation(2)/gutexec(2)（P4a 时被跨域大环掩盖的 arms↔orchestrator 域内 2 环随 arms 断 orchestrator 消失）",
   "reason": "P4b（SEE-1782）按最终真实树订正：acquire_lazy_baseline 唯一实现迁 measurement/baseline 公共家（launch-failure 判定直取 coverage.runner 同一函数、GUT 通道直取 shadowio 同一探针体，零第二实现）；arms 与 mutation/runner 改调公共家；orchestrator 保留再导出（baseline 不回接）。重放跨域 SCC=0 保持，真树 0 节点/0 边。",
   "removed": [
    {

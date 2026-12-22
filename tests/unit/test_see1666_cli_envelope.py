@@ -789,13 +789,10 @@ class TestMeasureRunEvidenceAndShardDirs:
             stdout = "res://tests/unit/test_x.gd\n* test_ok\n"
             stderr = ""
 
-        # P4b（r2.7）：_orch 运行时解析缝已撤（arms 直取 shadowio 同一
-        # 探针体）——替身改打 shadowio._run_one_gut。
+        # P4b（r2.7）：_orch 缝已撤，替身改打 shadowio 同一探针体。
         from godot_qa_toolkit.measurement import shadowio as _shadowio
-        monkeypatch.setattr(
-            _shadowio, "_run_one_gut",
-            lambda shadow, args, timeout_s,
-            env=None, gate_root=None: (_R(), None))
+        monkeypatch.setattr(_shadowio, "_run_one_gut",
+                            lambda *a, **k: (_R(), None))
         ro = tmp_path / "ro"
         ro.mkdir()
         ro.chmod(0o500)

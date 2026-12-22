@@ -861,8 +861,7 @@ def test_xdg_tmp_dirs_cleaned_on_sink_read_exception(project: Path,
                                                      tmp_path: Path,
                                                      monkeypatch):
     """§SPEC-059b：sink 读回抛异常时，分片 XDG 临时目录仍被清理（不残留）。"""
-    import glob as g
-    import tempfile as tf
+    import glob as g, tempfile as tf
 
 
     def boom(*a, **k):
@@ -945,8 +944,7 @@ def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
     """§SPEC-060e/063f 反例（Revy M-1/L-3）：worker 异常注入点在 XDG 创建
     **之后**（_run_one_gut 抛出），断言非空转——已创建的分片 XDG 临时目录
     仍被清理。"""
-    import glob as g
-    import tempfile as tf
+    import glob as g, tempfile as tf
 
     pattern = str(Path(tf.gettempdir()) / "gqt-shard-*")
 
@@ -956,8 +954,7 @@ def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
         calls["n"] += 1
         raise OSError("gut worker exploded")
 
-    from godot_qa_toolkit.measurement import shadowio as _shadowio
-    monkeypatch.setattr(_shadowio, "_run_one_gut", boom)
+    monkeypatch.setattr(shadowio, "_run_one_gut", boom)
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
     before = set(g.glob(pattern))

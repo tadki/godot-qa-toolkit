@@ -50,7 +50,7 @@ class TestS62LazyAcquireBaseline:
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(
             1, "Godot Engine v4.4.1 — nothing ran"))
         with pytest.raises(orch.MeasurementError, match="no run stream"):
-            orch.acquire_lazy_baseline(tmp_path, ["-gdir=res://tests"], 60)
+            mb.acquire_lazy_baseline(tmp_path, ["-gdir=res://tests"], 60)
 
     def test_launch_failure_fails_loud(self, monkeypatch, tmp_path):
         """6c：引擎启动失败 → fail-loud，不得静默返回空基线。"""
@@ -59,7 +59,7 @@ class TestS62LazyAcquireBaseline:
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(
             255, "Failed to load resource: res://project.godot"))
         with pytest.raises(orch.MeasurementError, match="fail-loud"):
-            orch.acquire_lazy_baseline(tmp_path, [], 60)
+            mb.acquire_lazy_baseline(tmp_path, [], 60)
 
     def test_flow_evidence_without_summary_fails_loud(self, monkeypatch,
                                                       tmp_path):
@@ -73,7 +73,7 @@ class TestS62LazyAcquireBaseline:
                  "- test_ok\n")
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(0, noise))
         with pytest.raises(orch.MeasurementError, match="no run stream"):
-            orch.acquire_lazy_baseline(tmp_path, [], 60)
+            mb.acquire_lazy_baseline(tmp_path, [], 60)
 
     def test_meta_shape_contract(self, monkeypatch, tmp_path):
         """6d：meta 形状 = {method, lazy, face, pairs, count, sha256,
@@ -82,7 +82,7 @@ class TestS62LazyAcquireBaseline:
             orchestrator as orch
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(
             1, _GUT_OK_OUTPUT))
-        pairs, meta = orch.acquire_lazy_baseline(
+        pairs, meta = mb.acquire_lazy_baseline(
             tmp_path, ["-gdir=res://tests"], 60)
         assert set(meta) == {"method", "lazy", "face", "pairs", "count",
                              "sha256", "wall_s"}
@@ -100,7 +100,7 @@ class TestS62LazyAcquireBaseline:
         from godot_qa_toolkit.measurement import baseline as mb, \
             orchestrator as orch
         monkeypatch.setattr(mb, "_run_one_gut", _fake_gut(0, "[Passed]"))
-        _pairs, meta = orch.acquire_lazy_baseline(tmp_path, [], 60)
+        _pairs, meta = mb.acquire_lazy_baseline(tmp_path, [], 60)
         assert meta["face"] == "gutconfig_default"
 
     def test_parser_parity_with_arm_observation(self):

@@ -101,7 +101,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/diagnose.py|gherkin.suite": 1,
     "src/godot_qa_toolkit/measurement/increment.py|coverage.evidence": 1,
     "src/godot_qa_toolkit/measurement/increment.py|coverage.runner": 1,
-    "src/godot_qa_toolkit/measurement/increment.py|gherkin.addon": 3,
+    "src/godot_qa_toolkit/measurement/increment.py|gherkin.addon": 2,
     "src/godot_qa_toolkit/measurement/increment.py|gherkin.run": 1,
     "src/godot_qa_toolkit/measurement/increment.py|gherkin.suite": 1,
     "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.addon": 1,

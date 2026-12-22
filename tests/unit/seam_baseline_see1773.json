@@ -170,11 +170,9 @@
   "tests/unit/test_c3r24_identity_lanes_see1651.py|godot_qa_toolkit.measurement.increment|_script_scoped_failed": 2,
   "tests/unit/test_c3r25_return_items_see1651.py|godot_qa_toolkit.measurement.increment_runner|_gherkin_leg_execute": 1,
   "tests/unit/test_c3r25_return_items_see1651.py|godot_qa_toolkit.measurement.increment_runner|_run_one_gut": 2,
-  "tests/unit/test_c3r25_return_items_see1651.py|godot_qa_toolkit.measurement.increment|_increment_decision": 1,
   "tests/unit/test_c3r25_return_items_see1651.py|godot_qa_toolkit.measurement.increment|_merged_test_verdicts": 3,
   "tests/unit/test_c3r25_return_items_see1651.py|godot_qa_toolkit.measurement.increment|_partition_rerun_executions": 1,
   "tests/unit/test_c3r26_return_items_see1651.py|godot_qa_toolkit.measurement.increment_runner|_execution_record": 2,
-  "tests/unit/test_c3r26_return_items_see1651.py|godot_qa_toolkit.measurement.increment|_increment_decision": 1,
   "tests/unit/test_c3r26_return_items_see1651.py|godot_qa_toolkit.measurement.increment|_merged_test_verdicts": 3,
   "tests/unit/test_c3r26_return_items_see1651.py|godot_qa_toolkit.measurement.increment|_partition_rerun_executions": 1,
   "tests/unit/test_c3r27_gherkin_verdict_namespace_see1654.py|godot_qa_toolkit.measurement.increment|_verdict_gherkin_rerun": 1,
@@ -230,7 +228,6 @@
   "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.measurement.increment_runner|_execution_record": 2,
   "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.measurement.increment|_build_increment_artifact": 1,
   "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.measurement.increment|_gherkin_renewal_section": 1,
-  "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.measurement.increment|_increment_decision": 1,
   "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.measurement.increment|_partition_rerun_executions": 1,
   "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.measurement.increment|_run_attribution_increment_locked": 2,
   "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.measurement.increment|_run_increment_arm": 2,
@@ -603,7 +600,6 @@
   "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.attribution|_tests_face_map": 1,
   "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment_runner|_run_one_gut": 6,
   "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment|_build_increment_artifact": 1,
-  "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment|_fallback_reason": 4,
   "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment|_merged_file_sha": 1,
   "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment|_merged_tests_face": 1,
   "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.measurement.increment|_run_increment_arm": 1,
@@ -1363,6 +1359,10 @@
   "tests/unit/test_see1771_p1a_model_probe.py|godot_qa_toolkit.coverage.runner|_resolve_user_sink": 1,
   "tests/unit/test_see1771_p1a_model_probe.py|godot_qa_toolkit.coverage.runner|_resolve_user_sink_dir": 1,
   "tests/unit/test_see1771_p1b_helpers.py|godot_qa_toolkit.measurement.intolerance|_parse_intolerant_config": 1,
-  "tests/unit/test_see1771_p1b_helpers.py|godot_qa_toolkit.measurement.orchestrator|_parse_intolerant_config": 1
+  "tests/unit/test_see1771_p1b_helpers.py|godot_qa_toolkit.measurement.orchestrator|_parse_intolerant_config": 1,
+  "tests/unit/test_c3r25_return_items_see1651.py|godot_qa_toolkit.map_decision|_increment_decision": 1,
+  "tests/unit/test_c3r26_return_items_see1651.py|godot_qa_toolkit.map_decision|_increment_decision": 1,
+  "tests/unit/test_c3r33a_contract_semantics_see1656.py|godot_qa_toolkit.map_decision|_increment_decision": 1,
+  "tests/unit/test_see1581_hardener_strengthen.py|godot_qa_toolkit.map_decision|_fallback_reason": 4
  }
 }

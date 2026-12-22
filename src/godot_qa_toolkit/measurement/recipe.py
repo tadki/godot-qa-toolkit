@@ -665,7 +665,8 @@ def load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
     # 解析器（orchestrator._parse_intolerant_config，§SPEC-065 全量校验
     # 含 gherkin_scenarios/退役键拒绝）——形态不符在入口即拒，不等建图
     # 腿；单一校验出处，不再手写第二份。
-    from .orchestrator import MeasurementError, _parse_intolerant_config
+    from .intolerance import _parse_intolerant_config
+    from .errors import MeasurementError
     try:
         _parse_intolerant_config(it_doc)
     except MeasurementError as e:

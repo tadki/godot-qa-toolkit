@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import prepcache
 from .instrument import _instrument_pair
-from .orchestrator import _run_one_gut
+from .shadowio import _run_one_gut
 from .shadowio import leg_cap_status as _leg_cap_status
 from .probe_templates import (
     _ATTR_CTX_GD,
@@ -427,7 +427,7 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
         _fid_by_line_from_registry,
         build_attribution_map,
     )
-    from .orchestrator import _read_attr_merged, _read_registries
+    from .shadowio import _read_attr_merged, _read_registries
 
     attr_by_rel = {}
     for rel, item in templates.items():
@@ -552,7 +552,7 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
     拉起失败记 rc=None + error（对照跑不出来 → 调用方保持红 + 具名披露）。"""
     import tempfile
 
-    from .orchestrator import _run_one_gut
+    from .shadowio import _run_one_gut
     from ..gutexec.parse import _parse_failing_tests, executed_script_headers
 
     out: dict = {}

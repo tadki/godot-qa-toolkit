@@ -40,7 +40,7 @@ def test_increment_per_script_leg_carries_status(tmp_path, monkeypatch):
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
                                                         encoding="utf-8")
-    _patch_leg(monkeypatch, increment_runner)
+    _patch_leg(monkeypatch, increment_runner)  # 模块级绑定：patch 消费方命名空间
     rec = increment_runner._rerun_one(root, "s-0001", [], 60,
                                       str(tmp_path / "xdg"))
     assert rec.get("gqt_status") == "gate_wait_timeout", rec
@@ -52,7 +52,7 @@ def test_increment_compare_leg_names_cap(tmp_path, monkeypatch):
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
                                                         encoding="utf-8")
-    _patch_leg(monkeypatch, orchestrator)
+    _patch_leg(monkeypatch, shadowio)
     out = increment_runner.run_uninstrumented_gut_scripts(
         root, [], ["x"], 60)
     assert "gate_wait_timeout" in (out["x"].get("error") or ""), out
@@ -104,7 +104,7 @@ def test_arms_feature_compare_leg_names_cap(tmp_path, monkeypatch):
         p = _capped_proc()
         p.gqt_status = "gate_wait_timeout"
         return p, 0.0
-    monkeypatch.setattr(orchestrator, "_run_one_gut", _fake)
+    monkeypatch.setattr(shadowio, "_run_one_gut", _fake)
     import godot_qa_toolkit.measurement.arms as arms_mod
     src_fn = None
     src_fn = getattr(arms_mod, "_gherkin_uninstrumented_comparison")
@@ -121,6 +121,8 @@ def test_lazy_baseline_names_cap(tmp_path, monkeypatch):
         p = _capped_proc()
         p.gqt_status = "gate_wait_timeout"
         return p, 0.0
+    # acquire_lazy_baseline 暂留 orchestrator（P1b），其内部走
+    # orchestrator 绑定——打点保留在 orchestrator 命名空间。
     monkeypatch.setattr(orchestrator, "_run_one_gut", _fake)
     with pytest.raises(Exception) as ei:
         orchestrator.acquire_lazy_baseline(tmp_path, [], 60)

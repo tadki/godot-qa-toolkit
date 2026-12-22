@@ -436,17 +436,23 @@ def test_l7_toolchain_face_in_map_family():
 def test_p5_real_tree_zero_cross_domain_scc():
     """P5 真树正门：对**当前真实源码 AST**实算 D4 跨域 SCC 零容忍——
     零违规、跨域 SCC 集合为空（基于源码实算，不让源码新环绕过 JSON
-    快照）；单域 SCC 只单列且与预期图重放数值一致（mutation 15+2、
-    gherkin 4、gutexec 2）。"""
+    快照）；单域 SCC 只单列（不作尺寸门禁，具体成员数见
+    single_domain_scc_report 运行时输出）。"""
     comps = cross_domain_scc_components(src_files())
     assert comps == [], f"真树存在跨域 SCC: {comps}"
     assert file_level_cycle_offenders(src_files()) == []
+    # 单域分量只单列、不作为尺寸门禁（P5 补遗：当前具体成员数——
+    # gherkin 4 / gutexec 2 / mutation 15+2——不写入等值断言，后续
+    # 单域内部合法清理改变单域环尺寸不得误伤本测试）；仅做形式自洽
+    # 检查（每条报告非空、括号内数字与成员列表长度一致）。
+    import re as _re
+
     report = single_domain_scc_report(src_files())
-    pairs = sorted((r.split("(", 1)[0],
-                    int(r.split("(", 1)[1].split(")", 1)[0]))
-                   for r in report)
-    assert pairs == [("gherkin/", 4), ("gutexec/", 2),
-                     ("mutation/", 2), ("mutation/", 15)], pairs
+    for r in report:
+        assert r and ": " in r, r
+        m = _re.match(r"^(.+?)\((\d+)\): (.+)$", r)
+        assert m, r
+        assert int(m.group(2)) == len(m.group(3).split(", ")), r
 
 
 def test_p5_file_edges_consistent_with_graph_scan():
@@ -481,8 +487,7 @@ def test_p5_negative_synthetic_25_node_cross_domain_ring():
         stmt = (f"from ..{nxt_dom}.m{(i + 1) % n} import v\n"
                 if nxt_dom != dom else f"from .m{(i + 1) % n} import v\n")
         files.append(_parse(
-            f"src/godot_qa_toolkit/{dom}/m{i}.py",
-            f"from ..{nxt_dom}.m{(i + 1) % n} import v\n"))
+            f"src/godot_qa_toolkit/{dom}/m{i}.py", stmt))
     offenders = file_level_cycle_offenders(files)
     assert offenders, "25 节点跨域环未判红"
 

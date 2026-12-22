@@ -674,7 +674,7 @@ def file_level_cycle_offenders(files):
 def single_domain_scc_report(files):
     """D4（P5）单域 SCC 单列报告：全部节点同属一个功能域的非平凡分量
     列表（每项 ``域标签(成员数): 成员``）——D4 跨域零容忍下只单列不判
-    红，供真树正门测试断言其与预期图重放数值一致。"""
+    红，单列报告供查看/对账，不作为尺寸门禁。"""
     edges = _file_edges(files)
     report = []
     for comp in _tarjan_scc(edges):

@@ -1,5 +1,5 @@
 {
- "schema_version": "see1771-expected-graph/1",
+ "schema_version": "see1771-expected-graph/1.1",
  "base_head": "56311638db3c00a0464ecedf53fd590159e972da",
  "nodes": [
   "src/godot_qa_toolkit/__init__.py",
@@ -13834,20 +13834,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/gherkin/__init__.py",
-   "evidence": [
-    {
-     "line": 59,
-     "kind": "D",
-     "statement": "from ..gherkin import OPS_VERSION",
-     "imported_names": [
-      "OPS_VERSION"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/instrument.py",
    "target": "src/godot_qa_toolkit/grammar_override.py",
    "evidence": [
     {
@@ -13856,34 +13842,6 @@
      "statement": "from ..grammar_override import GrammarDriftError",
      "imported_names": [
       "GrammarDriftError"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/gutexec/engine.py",
-   "evidence": [
-    {
-     "line": 17,
-     "kind": "M",
-     "statement": "from ..gutexec.engine import godot_command",
-     "imported_names": [
-      "godot_command"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/gutexec/version_probe.py",
-   "evidence": [
-    {
-     "line": 77,
-     "kind": "D",
-     "statement": "from ..gutexec.version_probe import godot_version_probe",
-     "imported_names": [
-      "godot_version_probe"
      ]
     }
    ]
@@ -14008,20 +13966,6 @@
       "_ATTR_RUN_UUID_PLACEHOLDER",
       "_FLUSHER_GD",
       "_PRE_HOOK_GD"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/measurement/recipe.py",
-   "evidence": [
-    {
-     "line": 85,
-     "kind": "D",
-     "statement": "from .recipe import recipe_hash as _recipe_hash",
-     "imported_names": [
-      "recipe_hash"
      ]
     }
    ]
@@ -30883,6 +30827,36 @@
      "synthetic": true
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "target": "src/godot_qa_toolkit/gherkin/__init__.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.1 toolchain migration"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "target": "src/godot_qa_toolkit/gutexec/engine.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.1 toolchain migration"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "target": "src/godot_qa_toolkit/gutexec/version_probe.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.1 toolchain migration"
+    }
+   ]
   }
  ],
  "removed_edges": [
@@ -31702,5 +31676,42 @@
   ]
  },
  "role": "expected-graph",
- "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 765 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract 与 map_errors 零出边节点）。由 Archi r2 修订提供，经同一 Tarjan 重放跨域 SCC=0；取代 P0 期 171/727 构造结果。"
+ "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 765 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract 与 map_errors 零出边节点）。由 Archi r2 修订提供，经同一 Tarjan 重放跨域 SCC=0；取代 P0 期 171/727 构造结果。",
+ "revision": {
+  "tag": "r2.1",
+  "delta": "+3/-4 (edges 764; nodes 172 unchanged)",
+  "removed": [
+   {
+    "source": "src/godot_qa_toolkit/measurement/instrument.py",
+    "target": "src/godot_qa_toolkit/gherkin/__init__.py"
+   },
+   {
+    "source": "src/godot_qa_toolkit/measurement/instrument.py",
+    "target": "src/godot_qa_toolkit/gutexec/engine.py"
+   },
+   {
+    "source": "src/godot_qa_toolkit/measurement/instrument.py",
+    "target": "src/godot_qa_toolkit/gutexec/version_probe.py"
+   },
+   {
+    "source": "src/godot_qa_toolkit/measurement/instrument.py",
+    "target": "src/godot_qa_toolkit/measurement/recipe.py"
+   }
+  ],
+  "added": [
+   {
+    "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+    "target": "src/godot_qa_toolkit/gherkin/__init__.py"
+   },
+   {
+    "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+    "target": "src/godot_qa_toolkit/gutexec/engine.py"
+   },
+   {
+    "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+    "target": "src/godot_qa_toolkit/gutexec/version_probe.py"
+   }
+  ],
+  "reason": "P1c toolchain 解耦：inject_toolchain 迁 measurement/toolchain.py 后实际依赖 gherkin 包常量/gutexec.engine/gutexec.version_probe，instrument 对应 3 边随函数迁走；r2 未反映。; 另补正 r2 残留的 instrument->measurement/recipe（inject_toolchain 内 recipe_hash 导入随迁后当前已无）与 instrument 死 import godot_command（engine 边）清理——r2 的 +3/-3 实为 +3/-4。"
+ }
 }

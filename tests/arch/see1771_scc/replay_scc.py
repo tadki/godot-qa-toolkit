@@ -1,6 +1,6 @@
 """SEE-1771 §SPEC-005 P0：同一 Tarjan 实现的 SCC 重放器。
 
-输入 graph_scan 产出的图 JSON（或 build_expected_graph 产出的预期图），
+输入 graph_scan 产出的图 JSON（或路线 r2/r2.1 预期图输入），
 输出全部非平凡 SCC（按是否跨域标注）。当前图重放 = 目标 25 节点跨域
 分量在案；预期图重放 = 跨域 SCC 必须为 0、只允许 mutation/gherkin/
 gutexec 单域历史分量。

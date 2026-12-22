@@ -2,8 +2,8 @@
  "schema": "see1771-scc-graph/1",
  "anchor": "src/godot_qa_toolkit/attrmap/map_contract.py",
  "node_count": 166,
- "edge_count": 736,
- "import_statement_count": 1077,
+ "edge_count": 735,
+ "import_statement_count": 1076,
  "nodes": [
   {
    "path": "src/godot_qa_toolkit/__init__.py",
@@ -6063,7 +6063,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 142,
+     "line": 141,
      "statement": "from ..gdtoolkit_compat import ensure_parser_cache_dir"
     }
    ]
@@ -6083,26 +6083,13 @@
   },
   {
    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/gutexec/engine.py",
-   "source_domain": "measurement/",
-   "target_domain": "gutexec/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 17,
-     "statement": "from ..gutexec.engine import godot_command"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/instrument.py",
    "target": "src/godot_qa_toolkit/measurement/attribution.py",
    "source_domain": "measurement/",
    "target_domain": "measurement/",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 18,
+     "line": 17,
      "statement": "from .attribution import ATTRIBUTION_ALGO_TAG"
     }
    ]
@@ -6115,7 +6102,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 19,
+     "line": 18,
      "statement": "from .backup import file_key8"
     }
    ]
@@ -6128,17 +6115,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 60,
+     "line": 59,
      "statement": "from . import prepcache"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 145,
+     "line": 144,
      "statement": "from . import prepcache"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 170,
+     "line": 169,
      "statement": "from . import prepcache"
     }
    ]
@@ -6151,7 +6138,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 20,
+     "line": 19,
      "statement": "from .probe_templates import _ATTR_FLUSHER_GD, _ATTR_PRE_HOOK_GD, _ATTR_RUN_UUID_PLACEHOLDER, _FLUSHER_GD, _PRE_HOOK_GD"
     }
    ]
@@ -6164,7 +6151,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 206,
+     "line": 205,
      "statement": "from ..registry.functions import build_file_registry"
     }
    ]
@@ -6177,7 +6164,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 207,
+     "line": 206,
      "statement": "from ..registry.manifest import build_probe_manifest_v2"
     }
    ]

@@ -12517,54 +12517,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/measurement/increment.py",
-   "target": "src/godot_qa_toolkit/gdself.py",
-   "evidence": [
-    {
-     "line": 397,
-     "kind": "D",
-     "statement": "from ..gdself import build_index, query_consumers",
-     "imported_names": [
-      "build_index",
-      "query_consumers"
-     ]
-    },
-    {
-     "line": 397,
-     "kind": "D",
-     "statement": "from ..gdself import build_index, query_consumers",
-     "imported_names": [
-      "build_index",
-      "query_consumers"
-     ]
-    },
-    {
-     "line": 494,
-     "kind": "D",
-     "statement": "from ..gdself import query_consumers as _qc",
-     "imported_names": [
-      "query_consumers"
-     ]
-    },
-    {
-     "line": 518,
-     "kind": "D",
-     "statement": "from ..gdself import query_consumers as _qc",
-     "imported_names": [
-      "query_consumers"
-     ]
-    },
-    {
-     "line": 1110,
-     "kind": "D",
-     "statement": "from ..gdself import build_index",
-     "imported_names": [
-      "build_index"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/increment.py",
    "target": "src/godot_qa_toolkit/gherkin/addon.py",
    "evidence": [
     {
@@ -31699,7 +31651,13 @@
  "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 765 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract 与 map_errors 零出边节点）。由 Archi r2 修订提供，经同一 Tarjan 重放跨域 SCC=0；取代 P0 期 171/727 构造结果。",
  "revision": {
   "tag": "r2.2",
-  "delta": "+1 edge (map_decision -> gutexec/face; edges 765; nodes 172 unchanged)",
-  "reason": "P2a 落地后 map_decision 经 gutexec.face 公共名消费选面判据叶（中性基座、公共名、无回接，路线允许的无回接能力）——逐边比对唯一意外差量，订正预期图而非改代码。"
+  "delta": "+4/-5（map_decision→gutexec/face 补入；instrument 四边随迁；increment→gdself 随 _static_candidates 迁 map_decision 摘除）；edges 764；nodes 172 unchanged",
+  "reason": "P2a 落地后 map_decision 经 gutexec.face 公共名消费选面判据叶（中性基座、公共名、无回接，路线允许的无回接能力）——逐边比对唯一意外差量，订正预期图而非改代码。",
+  "removed": [
+   {
+    "source": "src/godot_qa_toolkit/measurement/increment.py",
+    "target": "src/godot_qa_toolkit/gdself.py"
+   }
+  ]
  }
 }

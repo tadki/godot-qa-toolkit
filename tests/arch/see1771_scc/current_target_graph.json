@@ -2,10 +2,10 @@
  "schema": "see1771-scc-graph/1",
  "role": "target-subgraph",
  "note": "SEE-1782 P3a 返修后当前真树跨域 SCC 诱导子图（15 节点 / 36 边；r2.3 P3a 返修摘除 map_fresh→map_source 回接、map_fresh 退出环——与 P2b 绿点同口径 15 节点、36 边 ≤ 37）。全图见 current_graph.json。unique_statements 按 (file, 归一 statement) 去重。",
- "node_count": 13,
- "edge_count": 27,
- "import_statement_count": 41,
- "unique_statements": 39,
+ "node_count": 11,
+ "edge_count": 20,
+ "import_statement_count": 33,
+ "unique_statements": 31,
  "nodes": [
   "src/godot_qa_toolkit/attrmap/map_build.py",
   "src/godot_qa_toolkit/attrmap/map_contract.py",
@@ -17,9 +17,7 @@
   "src/godot_qa_toolkit/measurement/increment.py",
   "src/godot_qa_toolkit/measurement/increment_runner.py",
   "src/godot_qa_toolkit/measurement/instrument.py",
-  "src/godot_qa_toolkit/measurement/orchestrator.py",
-  "src/godot_qa_toolkit/mutation/truth_lines.py",
-  "src/godot_qa_toolkit/mutation/truth_select.py"
+  "src/godot_qa_toolkit/measurement/orchestrator.py"
  ],
  "edges": [
   {
@@ -56,12 +54,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 277,
+     "line": 168,
+     "statement": "from ..attrmap.verdict_source import _verify_prepared"
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
+     "line": 271,
      "statement": "from ..attrmap.verdict_source import _prepare_build_missing, _prepare_full_rebuild, _prepare_increment_renewal"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 338,
+     "line": 332,
      "statement": "from ..attrmap.verdict_source import _prepare_build_missing"
     }
    ]
@@ -99,19 +102,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "source_domain": "attrmap/",
-   "target_domain": "attrmap/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 283,
-     "statement": "from ..attrmap.map_contract import refresh"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
    "target": "src/godot_qa_toolkit/measurement/increment.py",
    "source_domain": "attrmap/",
    "target_domain": "measurement/",
@@ -138,37 +128,6 @@
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
      "line": 53,
      "statement": "from ..attrmap.map_contract import refresh"
-    },
-    {
-     "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 93,
-     "statement": "from ..attrmap.map_contract import view as _mc_view"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/coverage/mapping.py",
-   "target": "src/godot_qa_toolkit/mutation/truth_select.py",
-   "source_domain": "coverage/",
-   "target_domain": "mutation/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 22,
-     "statement": "from ..mutation import truth_select as truth"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/coverage/runner.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "source_domain": "coverage/",
-   "target_domain": "attrmap/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 259,
-     "statement": "from ..attrmap.map_contract import view as _mc_view"
     }
    ]
   },
@@ -187,19 +146,6 @@
      "file": "src/godot_qa_toolkit/coverage/runner.py",
      "line": 378,
      "statement": "from .mapping import project_file_coverage"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/coverage/runner.py",
-   "target": "src/godot_qa_toolkit/mutation/truth_select.py",
-   "source_domain": "coverage/",
-   "target_domain": "mutation/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 257,
-     "statement": "from ..mutation import truth_select as _truth"
     }
    ]
   },
@@ -396,50 +342,6 @@
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
      "line": 110,
      "statement": "from .instrument import _algo_used, _hook_templates, _prepare_target_file"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/mutation/truth_lines.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "source_domain": "mutation/",
-   "target_domain": "attrmap/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/mutation/truth_lines.py",
-     "line": 204,
-     "statement": "from ..attrmap.map_contract import view as _mc_view"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/mutation/truth_lines.py",
-   "target": "src/godot_qa_toolkit/mutation/truth_select.py",
-   "source_domain": "mutation/",
-   "target_domain": "mutation/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/mutation/truth_lines.py",
-     "line": 21,
-     "statement": "import godot_qa_toolkit.mutation.truth_select as _m"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/mutation/truth_select.py",
-   "target": "src/godot_qa_toolkit/mutation/truth_lines.py",
-   "source_domain": "mutation/",
-   "target_domain": "mutation/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/mutation/truth_select.py",
-     "line": 43,
-     "statement": "from .truth_lines import RuntimeOwnership, _line_script_sets, _resolve_script_paths, materialize_selection, ownership_for, parse_lines_spec"
-    },
-    {
-     "file": "src/godot_qa_toolkit/mutation/truth_select.py",
-     "line": 313,
-     "statement": "from .truth_lines import line_identity_sets"
     }
    ]
   }

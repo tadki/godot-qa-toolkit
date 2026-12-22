@@ -26,56 +26,30 @@ from ..attrmap.map_fresh import BaselineSourceError, assert_map_fresh
 # 消费其 `_build_plan`（refresh 与 status 的唯一决策来源）。
 from .map_status import _build_plan, status
 from .map_source import _load_map_doc
+# P3d（r2.6）：只读视图入口迁 `map_read`（coverage/mutation/risk 等只读
+# 消费方改走 map_read.view）；MapView 过渡子类撤销——map_source 已退出
+# 跨域环，`map_view→map_source` 计划边落图、tests_for/gherkin_gate 并入
+# 基类，本门面只再导出单一 MapView 类（`map_contract.MapView is
+# map_view.MapView`）。
 # P3b（r2.4）：MapView 值对象本体、构造期三断言与可执行红集读取逻辑
 # 归 `map_view`；本门面只以子类承载 `map_source` 背书的视图查询
 # （tests_for/gherkin_gate）——`map_view → map_source` 边在 map_source
 # 仍居跨域环内的过渡期被 SCC 硬门禁（≤15/36）推迟（Atlas 实测预警，
 # 延迟 import 同计边集），环断后并入基类。
-from .map_view import MapView as _MapViewBase
+from .map_read import view  # noqa: F401 — 公共门面再导出（唯一实现在 map_read，P3d r2.6）
+from .map_view import MapView
 from ..map_facts import features_disk_sha256
 from ..map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
 from .map_source import map_path
 
 
-# ─── P3c（r2.5）迁出说明 ───
-# status 全文与随迁 helpers（因素收集/_build_plan/_feature_face_drift/
-# _last_measured_cost/_report_hash_drift_reason 等）迁
-# `attrmap/map_status.py`；`map_preview_state` 同步自 map_source 迁入
-# 同一只读层——map_source→map_contract 回接边断开（map_source 出环）。
-# 本门面只再导出公共 `status`（view/_refresh_locked 经模块全局消费）。
-
-
-def view(project_root: str) -> MapView:
-    """C3-R18（定案 22）：只读取视图的唯一入口（零续新、零写盘）——
-    map 模块之外不得裸读/自行查路径。
-
-    fresh 且三断言通过 → MapView（含 map_path 披露）；不新鲜、缺键、
-    视图构造失败 → 具名 `MapContractError`（消费方按不新鲜处理，由
-    prepare 重建）。"""
-    # map_path 的函数内 import 是打桩 seam（打桩点在 truth_select 模块
-    # 属性，与 `_refresh_locked` 的 fresh 分支同一约定）——不是冗余绑定。
-    from .map_source import map_path
-
-    root = str(Path(project_root).resolve())
-    path = map_path(Path(root))
-    if not path:
-        raise MapContractError(
-            "no attribution map at the default location — run any gqt "
-            "command with preparation (e.g. measure coverage) to build it")
-    st = status(root, [])
-    if not st.get("fresh"):
-        raise MapContractError(
-            "attribution map is not fresh: "
-            + "; ".join(st.get("factors") or []))
-    try:
-        doc = _load_map_doc(root)
-        return MapView(root, doc, map_path=path)
-    except MapContractError:
-        # 契约自洽缺口（R15/定案 22）：判定新鲜但视图构造失败 → 视为
-        # 不新鲜（由 prepare 重建），不要求用户手删地图。
-        raise MapContractError(
-            "attribution map judged fresh but view construction failed "
-            "— treating as stale; prepare will rebuild")
+# ─── P3c/P3d（r2.5/r2.6）迁出说明 ───
+# status 全文与随迁 helpers 迁 `attrmap/map_status.py`（P3c）；
+# `view` 迁 `attrmap/map_read.py`（P3d）；`map_preview_state` 同步自
+# map_source 迁入只读层——map_source→map_contract 回接边断开
+# （map_source 出环）。本门面对外入口 `status`/`view`/`refresh` 不变：
+# status/view 为再导出，refresh 保留阶梯本体、只正向调用
+# verdict_source 的 `_prepare_*` 执行函数。
 
 
 ENV_MAP_RENEW_BUDGET_S = "GQT_MAP_RENEW_BUDGET_S"
@@ -182,6 +156,26 @@ def resolve_renew_budget_s(timeout_s: "int | float",
     derived = max(_RENEW_BUDGET_FLOOR_S, _RENEW_BUDGET_SCALE * int(timeout_s))
     return derived, (f"derived: max({_RENEW_BUDGET_FLOOR_S}, "
                      f"{_RENEW_BUDGET_SCALE}×timeout_s={int(timeout_s)})")
+
+
+def prepare_map_for_baseline(project_root: str, files: list[str],
+                             timeout_s: int = 600) -> str:
+    """§SPEC-021/032：map 源判定基线的 prepare（薄适配器）——阶梯本体
+    已收口 `map_contract.refresh`（D1：create/increment/full 决策、锁内
+    复检、装填后校验单源）；本适配器只返回可用 map 路径。P3d（r2.6）
+    自 verdict_source 迁入本门面——verdict_source 不再回指 refresh
+    （其 `_verify_prepared` 经延迟 import 消费，patch 缝不变）。"""
+    from ..attrmap.verdict_source import _verify_prepared
+    from .map_source import SelectionError as _SelErr
+
+    try:
+        refresh(project_root, files, timeout_s=timeout_s)
+    except _SelErr as e:
+        # F4：装/检阶段的 SelectionError（坏 JSON 等）→ 具名
+        # BaselineSourceError（CLI 零 traceback）
+        raise BaselineSourceError(str(e)) from e
+    # 旧防线保留（与契约装填后校验同向——verify 具名口径沿用）
+    return _verify_prepared(project_root, files)
 
 
 def _load_map_doc_quiet(root: str) -> "dict | None":
@@ -464,26 +458,3 @@ def _refresh_locked(root: str, files: "list[str]",
     if renewal_meta is not None:
         outcome["renewal"] = renewal_meta
     return outcome
-
-class MapView(_MapViewBase):
-    """薄只读视图（只作为 `refresh`/`status` fresh 的返回值）。
-
-    值对象本体（字段、构造期三断言、executable_reds/projection_inputs
-    读取逻辑）在 `map_view.MapView`（P3b，r2.4）；本子类只承载
-    `map_source` 背书的视图查询——`map_view → map_source` 边被 SCC
-    过渡门禁推迟（见模块顶部接线说明），环断后并入基类。"""
-
-    # ---- 选面查询（委托既有单一实现，视图只做薄封装）----
-    def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
-        """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
-        from .map_source import tests_for_target as _tests_for_target
-
-        return _tests_for_target(self.project_root,
-                                 (self.doc.get("arms") or {})
-                                 .get("gut_full") or {}, rel)
-
-    # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
-    def gherkin_gate(self, rel: str) -> dict:
-        from .map_source import gherkin_disclosure as _gherkin_disclosure
-
-        return _gherkin_disclosure(self.doc, rel)

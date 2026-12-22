@@ -25,7 +25,7 @@ def _stub_view(monkeypatch, bound=("src/a.gd",)):
     """契约视图 stub：file_sha256 只绑 bound（其余走 MapContractError →
     gd_universe 的真实路径，由 virgin 用例单独覆盖）。"""
     monkeypatch.setattr(
-        "godot_qa_toolkit.attrmap.map_contract.view",
+        "godot_qa_toolkit.attrmap.map_read.view",
         lambda root: _StubMapView(
             {"file_sha256": {b: "0" * 64 for b in bound}}))
 

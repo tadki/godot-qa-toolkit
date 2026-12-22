@@ -256,7 +256,7 @@ def _cov_probes_evidence(path, src, tests_glob, evidence_out, min_percent,
     C3-R18（定案 22）：doc 装载走契约只读视图。"""
     from ..mutation import truth_select as _truth
     from ..map_errors import MapContractError
-    from ..attrmap.map_contract import view as _mc_view
+    from ..attrmap.map_read import view as _mc_view
 
     try:
         doc = _mc_view(project_root).doc

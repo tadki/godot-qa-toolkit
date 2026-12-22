@@ -132,7 +132,7 @@ def see1691_template(tmp_path_factory, request):
         "GQT_MUTATION_WORKER": "0",
     })
     try:
-        from godot_qa_toolkit.attrmap.verdict_source import (
+        from godot_qa_toolkit.attrmap.map_contract import (
             prepare_map_for_baseline,
         )
         prepare_map_for_baseline(str(root), [str(target)], timeout_s=900)

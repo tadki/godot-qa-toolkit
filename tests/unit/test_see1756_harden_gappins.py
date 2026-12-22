@@ -5,7 +5,7 @@
 或覆盖面没走到判定处）。本文件按「外部行为断言」补钉——每个钉在去掉
 对应判定处的副本上必须红（负对照证据随交付评论给出）。
 """
-from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_read, map_source as ams
 
 import sys
 from pathlib import Path
@@ -179,7 +179,7 @@ class TestLineGranularityConstructionPin:
     """R14 缺口：行级位点测试组构造在 see1756 判据集内没有用例。"""
 
     def test_folded_lines_share_group_scripts(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.attrmap import map_read
         from godot_qa_toolkit.mutation import truth_select
 
         class FakeView:
@@ -192,7 +192,7 @@ class TestLineGranularityConstructionPin:
         def fake_fold(root, rel, want, src=None):
             return {ln: 4 for ln in want}, []
 
-        monkeypatch.setattr(map_contract, "view", FakeView)
+        monkeypatch.setattr(map_read, "view", FakeView)
         monkeypatch.setattr(ams, "_test_scripts_by_name",
                             lambda root: {"ta.gd": ["res://tests/ta.gd"]})
         monkeypatch.setattr(truth_select, "_line_script_sets",
@@ -209,7 +209,7 @@ class TestLineGranularityConstructionPin:
                           original="+", mutated="-", kind="AOR"
                           ).with_scope("calc.gd::f", 2, "calc.gd#f#2")]
         faces, selections, mapped, _instrumentable = _site_line_granularity(
-            map_contract.view, truth_select, str(tmp_path), "res://calc.gd",
+            map_read.view, truth_select, str(tmp_path), "res://calc.gd",
             "src text", {}, mutants, {"ta.gd": ["res://tests/ta.gd"]})
         assert mapped == {4: ["res://tests/ta.gd"]}
         assert faces is not None
@@ -221,7 +221,7 @@ class TestLineGranularityConstructionPin:
 
     def test_uninstrumentable_line_gets_no_face(self, tmp_path,
                                                 monkeypatch):
-        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.attrmap import map_read
         from godot_qa_toolkit.mutation import truth_select
 
         class FakeView:
@@ -231,7 +231,7 @@ class TestLineGranularityConstructionPin:
             def projection_inputs(self, rel):
                 return {4}
 
-        monkeypatch.setattr(map_contract, "view", FakeView)
+        monkeypatch.setattr(map_read, "view", FakeView)
         monkeypatch.setattr(ams, "_test_scripts_by_name",
                             lambda root: {})
         monkeypatch.setattr(truth_select, "_line_script_sets",
@@ -245,7 +245,7 @@ class TestLineGranularityConstructionPin:
                    original="+", mutated="-", kind="AOR"
                    ).with_scope("calc.gd::f", 1, "calc.gd#f#1")
         faces, selections, mapped, _instrumentable = _site_line_granularity(
-            map_contract.view, truth_select, str(tmp_path), "res://calc.gd",
+            map_read.view, truth_select, str(tmp_path), "res://calc.gd",
             "src", {}, [m], {})
         assert faces is None and selections is None
         assert mapped == {}

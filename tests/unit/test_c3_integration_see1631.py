@@ -122,7 +122,7 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     from pathlib import Path as _P
 
     gut_src = require_gut_addon_src()
-    from godot_qa_toolkit.attrmap.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         prepare_map_for_baseline,
     )
 
@@ -195,7 +195,7 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
 
-    from godot_qa_toolkit.attrmap.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         prepare_map_for_baseline,
     )
     import hashlib
@@ -343,7 +343,7 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
 
-    from godot_qa_toolkit.attrmap.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         prepare_map_for_baseline,
     )
     from godot_qa_toolkit.mutation import directdrive
@@ -678,7 +678,8 @@ def test_r2_refresh_still_stale_named_json(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit import cli as cli_mod
     from godot_qa_toolkit.attrmap import map_contract as mc
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     def boom(root, files, timeout_s=600):
         from godot_qa_toolkit.map_errors import MapContractError
@@ -767,7 +768,8 @@ def test_r2_full_rebuild_failure_keeps_old_map(tmp_path, monkeypatch):
     """C3-R3 项2：全量重建中途失败 → 旧 map 字节不变（默认路径）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"
@@ -782,7 +784,7 @@ def test_r2_full_rebuild_failure_keeps_old_map(tmp_path, monkeypatch):
                             ams.MutationSelectionError(
                                 "attribution_generate_failed: boom")))
     with pytest.raises(Exception):
-        vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
+        mc.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
     assert map_file.is_file(), "旧 map 不得被销毁"
     assert _hl.sha256(map_file.read_bytes()).hexdigest() == before
 
@@ -791,7 +793,8 @@ def test_r2_increment_failure_keeps_old_map(tmp_path, monkeypatch):
     """C3-R3 项2：增量中途失败 → 旧 map 字节不变（默认路径）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"
@@ -805,7 +808,7 @@ def test_r2_increment_failure_keeps_old_map(tmp_path, monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(
                             _inc.IncrementError("increment failed: boom")))
     with pytest.raises(Exception):
-        vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
+        mc.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
     assert map_file.is_file(), "旧 map 不得被销毁"
     assert _hl.sha256(map_file.read_bytes()).hexdigest() == before
 
@@ -814,7 +817,8 @@ def test_r2_explicit_map_failure_keeps_user_file(tmp_path, monkeypatch):
     """C3-R3 项2：显式 map 续新失败 → 用户那份文件字节不变。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     user_map = tmp_path / "my-map.json"
@@ -829,7 +833,7 @@ def test_r2_explicit_map_failure_keeps_user_file(tmp_path, monkeypatch):
                             ams.MutationSelectionError(
                                 "attribution_generate_failed: boom")))
     with pytest.raises(Exception):
-        vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
+        mc.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
     assert user_map.is_file(), "用户显式 map 不得被销毁"
     assert _hl.sha256(user_map.read_bytes()).hexdigest() == before
 
@@ -1094,7 +1098,8 @@ def test_r5_increment_failure_keeps_old_bytes(tmp_path, monkeypatch):
     """C3-R5 项1 补充：增量产物校验不过 → 旧图字节不变（tmp 丢弃）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.attrmap import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"

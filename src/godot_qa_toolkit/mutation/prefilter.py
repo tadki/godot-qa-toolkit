@@ -15,7 +15,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from ..attrmap.map_contract import view as _mc_view
+from ..attrmap.map_read import view as _mc_view
 from ..coverlink import (MAP_PATH_METADATA_INCONSISTENT,
                          MAP_PATH_UNRESOLVED, load_projection_raw,
                          project_coverage_from_map)

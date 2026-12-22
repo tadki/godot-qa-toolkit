@@ -275,22 +275,9 @@ def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
             f"prepare renewal failed (rebuild): {e}") from e
 
 
-def prepare_map_for_baseline(project_root: str, files: list[str],
-                             timeout_s: int = 600) -> str:
-    """§SPEC-021/032：map 源判定基线的 prepare（薄适配器）——阶梯本体
-    已收口 `map_contract.refresh`（D1：create/increment/full 决策、锁内
-    复检、装填后校验单源）；本适配器只返回可用 map 路径。"""
-    from ..attrmap.map_contract import refresh
-    from .map_source import SelectionError as _SelErr
-
-    try:
-        refresh(project_root, files, timeout_s=timeout_s)
-    except _SelErr as e:
-        # F4：装/检阶段的 SelectionError（坏 JSON 等）→ 具名
-        # BaselineSourceError（CLI 零 traceback）
-        raise BaselineSourceError(str(e)) from e
-    # 旧防线保留（与契约装填后校验同向——verify 具名口径沿用）
-    return _verify_prepared(project_root, files)
+# prepare_map_for_baseline（§SPEC-021/032 薄适配器）自 P3d（r2.6）迁
+# `attrmap/map_contract.py` 公共门面——verdict_source 不再回指 refresh
+# （本模块对 map_contract 的 import 边清零）。
 
 
 def _verify_prepared(project_root: str, files: list[str]) -> str:

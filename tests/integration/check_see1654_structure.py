@@ -49,9 +49,9 @@ def main() -> int:
     INTERNAL = {f"{P}/{base}/{n}.py"
                 for base in ("attrmap", "mutation")
                 for n in ("map_contract", "verdict_source", "map_source",
-                          "map_status", "map_build", "map_generate",
-                          "face_events", "map_disclosure", "map_plan",
-                          "truth_select")}
+                          "map_status", "map_read", "map_build",
+                          "map_generate", "face_events", "map_disclosure",
+                          "map_plan", "truth_select")}
     INTERNAL = {f for f in INTERNAL if f in TREES}
     ALIAS = {(rel_of(f), a.asname or a.name): a.name for f in FILES
              for n in ast.walk(TREES[rel_of(f)])
@@ -140,15 +140,20 @@ def main() -> int:
         if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")
         for a in n.args.args + n.args.kwonlyargs if "path" in a.arg)
     s6 = not s6_raw and not s6_path and not s6_pathargs
-    pb = func(VS, "prepare_map_for_baseline")
+    # P3d（r2.6）：prepare 适配器迁 map_contract 公共门面（verdict_source
+    # 不再回指 refresh）——探两处皆可，thin 断言不变。
+    pb = func(MC, "prepare_map_for_baseline") or \
+        func(VS, "prepare_map_for_baseline")
     s7 = pb is not None and calls_to("refresh", pb) and \
         not (names(pb) & {"ensure_map", "_auto_increment", "_map_drift"})
     s8 = sum(1 for t in TREES.values() for n in ast.walk(t)
              if isinstance(n, ast.FunctionDef) and n.name == "static_plan") == 1
-    # S9（P3c r2.5 起）：MapView 构造点许 map_contract（门面子类）与
-    # map_status（只读层 status fresh 分支，值对象本体已在 map_view）。
+    # S9（P3d r2.6 起）：MapView 构造点许 map_status（status fresh
+    # 分支）、map_read（view 入口）与 map_contract（refresh 装填）——
+    # 值对象本体单一类在 map_view（P3b 过渡子类已撤）。
+    MR = _pick("map_read")
     s9 = [f"{f}:{n.lineno}" for f, n in calls({"MapView"})
-          if f not in (MC, MS)]
+          if f not in (MC, MS, MR)]
 
     RUN_SIDE = ("mutation/runner.py", "mutation/executor.py",
                 "mutation/runhelp.py", "mutation/planning.py",

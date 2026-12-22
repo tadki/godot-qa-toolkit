@@ -126,7 +126,7 @@ def test_prepare_missing_map_uses_ensure_map(tmp_path, monkeypatch):
     monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
     (tmp_path / "systems").mkdir(parents=True, exist_ok=True)
     (tmp_path / "systems" / "calc.gd").write_text("extends Node\n")
-    out = vs.prepare_map_for_baseline(str(tmp_path),
+    out = _mc.prepare_map_for_baseline(str(tmp_path),
                                       ["tests/unit/test_a.gd"])
     assert out.endswith("attribution-map.json")
     assert calls and calls[0][0] == "ensure"
@@ -178,7 +178,7 @@ def test_prepare_drift_uses_increment(tmp_path, monkeypatch):
     # 达；status/装填后校验统一读盘上真地图（契约认可的基线）。
     from godot_qa_toolkit.attrmap import map_contract as _mc
     monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
-    out = vs.prepare_map_for_baseline(str(tmp_path),
+    out = _mc.prepare_map_for_baseline(str(tmp_path),
                                       ["prod.gd", "tests/unit/test_a.gd"])
     assert out == str(tmp_path / ".qa-cache" / "attribution-map.json")
     assert calls["changed"] == ["prod.gd"], "只重跑失效面（prod.gd）"
@@ -221,7 +221,7 @@ def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
                       "arms_state": {"gut_full": {"state": "valid"}},
                       "test_verdicts": {}})
     monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
-    vs.prepare_map_for_baseline(str(tmp_path), ["tests/unit/test_a.gd"])
+    _mc.prepare_map_for_baseline(str(tmp_path), ["tests/unit/test_a.gd"])
     # C3-R3 项2：recipe 失配 → 原子重建（force + out_path），**不再移除
     # 旧图**（旧图字节在失败路径下必须不变）
     assert any("ensure" == u for u in unlink_calls), \
@@ -231,9 +231,8 @@ def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
 
 
 def test_prepare_still_inconsistent_fail_loud(tmp_path, monkeypatch):
-    from godot_qa_toolkit.attrmap.verdict_source import (
-        BaselineSourceError, prepare_map_for_baseline,
-    )
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.map_contract import prepare_map_for_baseline
 
     files = {"tests/unit/test_a.gd": "extends GutTest\n"}
     (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)

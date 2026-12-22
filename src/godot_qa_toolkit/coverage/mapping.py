@@ -90,7 +90,7 @@ def _mapping_doc(root: Path) -> tuple:
     projection_failed，§SPEC-025/027 域命名）。返回 (map_path, doc)。"""
     # C3-R18（定案 22）：map 装载走契约只读视图（零裸读/零路径查找）。
     from ..map_errors import MapContractError
-    from ..attrmap.map_contract import view as _mc_view
+    from ..attrmap.map_read import view as _mc_view
 
     try:
         v = _mc_view(str(root))

@@ -6,14 +6,11 @@
 迁入——值对象不再回指维护侧）。
 
 依赖允许集：map_errors（具名错误叶）/ test_identity（身份底座，
-`_red_entries` 延迟消费）。不 import map_source / map_contract /
-verdict_source / map_build / map_generate 或 measurement 执行模块。
-
-接线说明（P3b，r2.4）：`map_source` 背书的视图查询（`tests_for` /
-`gherkin_gate`）暂由 `map_contract.MapView` 子类承载——Atlas 在
-`f0d27115` 真图实测：过渡期连 `map_view → map_source` 会把本模块拉入
-跨域环（15→16）；待 map_source 退出环（P3d/P4a 后）该边按 r2.3 计划
-落图，两方法并入本类。
+`_red_entries` 延迟消费）/ map_source（`tests_for`/`gherkin_gate` 视图
+查询延迟消费——P3d（r2.6）起 map_source 已退出跨域环，r2.3 计划边
+落图，P3b 过渡子类撤销、两方法并入本类单一 MapView）。不 import
+map_contract / verdict_source / map_build / map_generate 或
+measurement 执行模块。
 """
 from __future__ import annotations
 
@@ -121,12 +118,28 @@ class MapView:
         # / 装填序前移共用同一实现；本视图构造是其中之一的出场点）。
         check_view_contract(self.doc)
 
+    # ---- 选面查询（委托既有单一实现，视图只做薄封装；P3d 自
+    # map_contract 过渡子类并入基类——map_view→map_source 计划边已落图）
+    def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
+        """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
+        from .map_source import tests_for_target as _tests_for_target
+
+        return _tests_for_target(self.project_root,
+                                 (self.doc.get("arms") or {})
+                                 .get("gut_full") or {}, rel)
+
     # ---- 仅可执行 GUT 红集（mutation 判定消费；gherkin 身份不可执行）----
     def executable_reds(self) -> "dict[str, tuple[str, str, str]]":
         out: dict[str, tuple[str, str, str]] = {}
         for ident, (cls, script, name) in _red_entries(self.doc).items():
             out[ident] = (cls, script, name)
         return out
+
+    # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
+    def gherkin_gate(self, rel: str) -> dict:
+        from .map_source import gherkin_disclosure as _gherkin_disclosure
+
+        return _gherkin_disclosure(self.doc, rel)
 
     # ---- 投影输入（每文件可插桩行全集）
     def projection_inputs(self, rel: str) -> "list[int]":

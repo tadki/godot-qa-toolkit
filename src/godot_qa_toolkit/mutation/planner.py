@@ -634,7 +634,7 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
     else:
         return None, None, None, None
     from ..map_errors import MapContractError
-    from ..attrmap.map_contract import view as _mc_view
+    from ..attrmap.map_read import view as _mc_view
     try:
         doc = _mc_view(root).doc
     except MapContractError:

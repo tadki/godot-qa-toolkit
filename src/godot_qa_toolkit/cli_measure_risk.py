@@ -29,7 +29,7 @@ def _risk_targets_outside_map_universe(project_root: str,
     范围规则不可读时返回空（同上）。"""
     from .measurement.classify import ScopeError, gd_universe
     from .map_errors import MapContractError
-    from .attrmap.map_contract import view as _map_view
+    from .attrmap.map_read import view as _map_view
     from .mutation.truth_select import outside_production_universe
 
     root = Path(project_root).resolve()

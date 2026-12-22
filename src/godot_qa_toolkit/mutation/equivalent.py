@@ -663,7 +663,7 @@ def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
     stderr 具名披露一次（不静默吞）。"""
     global _verdict_table_warned
     try:
-        from ..attrmap.map_contract import view as _mc_view
+        from ..attrmap.map_read import view as _mc_view
         from ..attrmap.verdict_source import map_baseline_snapshots, baseline_source
 
         if baseline_source() != "map":

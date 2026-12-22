@@ -1,9 +1,9 @@
 {
  "schema": "see1771-scc-graph/1",
  "anchor": "src/godot_qa_toolkit/attrmap/map_contract.py",
- "node_count": 166,
- "edge_count": 735,
- "import_statement_count": 1076,
+ "node_count": 167,
+ "edge_count": 741,
+ "import_statement_count": 1080,
  "nodes": [
   {
    "path": "src/godot_qa_toolkit/__init__.py",
@@ -300,6 +300,10 @@
   {
    "path": "src/godot_qa_toolkit/gutrun.py",
    "domain": "gutrun.py"
+  },
+  {
+   "path": "src/godot_qa_toolkit/map_decision.py",
+   "domain": "map_decision.py"
   },
   {
    "path": "src/godot_qa_toolkit/map_errors.py",
@@ -4581,6 +4585,111 @@
    ]
   },
   {
+   "source": "src/godot_qa_toolkit/map_decision.py",
+   "target": "src/godot_qa_toolkit/gdself.py",
+   "source_domain": "map_decision.py",
+   "target_domain": "gdself.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 167,
+     "statement": "from .gdself import query_consumers as _qc"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 191,
+     "statement": "from .gdself import query_consumers as _qc"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 358,
+     "statement": "from .gdself import build_index, query_consumers"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/map_decision.py",
+   "target": "src/godot_qa_toolkit/gherkin/addon.py",
+   "source_domain": "map_decision.py",
+   "target_domain": "gherkin/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 89,
+     "statement": "from .gherkin.addon import normalize_feature_key"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 228,
+     "statement": "from .gherkin.addon import normalize_feature_key"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/map_decision.py",
+   "target": "src/godot_qa_toolkit/gutexec/face.py",
+   "source_domain": "map_decision.py",
+   "target_domain": "gutexec/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 19,
+     "statement": "from .gutexec.face import classify_in_gut_dir, gutconfig_face"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 271,
+     "statement": "from .gutexec.face import gutconfig_face"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 290,
+     "statement": "from .gutexec.face import classify_in_gut_dir"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/map_decision.py",
+   "target": "src/godot_qa_toolkit/map_facts.py",
+   "source_domain": "map_decision.py",
+   "target_domain": "map_facts.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 20,
+     "statement": "from .map_facts import FEATURES_REL_PREFIX, gherkin_feature_of"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 29,
+     "statement": "from .map_facts import gherkin_feature_of"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 256,
+     "statement": "from .map_facts import gherkin_feature_of"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/map_decision.py",
+   "target": "src/godot_qa_toolkit/measurement/classify.py",
+   "source_domain": "map_decision.py",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 209,
+     "statement": "from .measurement.classify import ScopeError, production_content_files"
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_decision.py",
+     "line": 270,
+     "statement": "from .measurement.classify import tests_exclude_entries"
+    }
+   ]
+  },
+  {
    "source": "src/godot_qa_toolkit/map_facts.py",
    "target": "src/godot_qa_toolkit/digest.py",
    "source_domain": "map_facts.py",
@@ -5371,7 +5480,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1239,
+     "line": 782,
      "statement": "from ..coverage.evidence import make_run_uuid"
     }
    ]
@@ -5384,7 +5493,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 2562,
+     "line": 2105,
      "statement": "from ..coverage.runner import instrument_blocks"
     }
    ]
@@ -5410,22 +5519,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 397,
-     "statement": "from ..gdself import build_index, query_consumers"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 494,
-     "statement": "from ..gdself import query_consumers as _qc"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 518,
-     "statement": "from ..gdself import query_consumers as _qc"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1110,
+     "line": 653,
      "statement": "from ..gdself import build_index"
     }
    ]
@@ -5438,27 +5532,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 303,
+     "line": 124,
      "statement": "from ..gherkin.addon import normalize_feature_key"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 562,
+     "line": 598,
      "statement": "from ..gherkin.addon import normalize_feature_key"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 581,
-     "statement": "from ..gherkin.addon import normalize_feature_key"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1055,
-     "statement": "from ..gherkin.addon import normalize_feature_key"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1240,
+     "line": 783,
      "statement": "from ..gherkin.addon import AddonError"
     }
    ]
@@ -5471,7 +5555,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1241,
+     "line": 784,
      "statement": "from ..gherkin.run import GherkinRunError"
     }
    ]
@@ -5484,7 +5568,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1242,
+     "line": 785,
      "statement": "from ..gherkin.suite import SuiteError"
     }
    ]
@@ -5497,13 +5581,26 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1730,
+     "line": 1273,
      "statement": "from ..gutexec.parse import _parse_failing_tests, executed_script_headers, parse_failures_with_scripts"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1832,
+     "line": 1375,
      "statement": "from ..gutexec.parse import _parse_failing_tests, executed_script_headers, parse_failures_with_scripts"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/increment.py",
+   "target": "src/godot_qa_toolkit/map_decision.py",
+   "source_domain": "measurement/",
+   "target_domain": "map_decision.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/measurement/increment.py",
+     "line": 56,
+     "statement": "from ..map_decision import classify_changes, compute_invalidation, _baseline_gherkin_feature_keys, _fid_file_of, _script_name_of"
     }
    ]
   },
@@ -5515,7 +5612,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 2605,
+     "line": 2148,
      "statement": "from ..map_errors import MapContractError"
     }
    ]
@@ -5528,13 +5625,33 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1222,
+     "line": 135,
+     "statement": "from ..map_facts import gherkin_feature_of"
+    },
+    {
+     "file": "src/godot_qa_toolkit/measurement/increment.py",
+     "line": 163,
+     "statement": "from ..map_facts import gherkin_feature_of"
+    },
+    {
+     "file": "src/godot_qa_toolkit/measurement/increment.py",
+     "line": 765,
      "statement": "from ..map_facts import features_disk_sha256"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1285,
+     "line": 828,
      "statement": "from ..map_facts import features_disk_sha256"
+    },
+    {
+     "file": "src/godot_qa_toolkit/measurement/increment.py",
+     "line": 1467,
+     "statement": "from ..map_facts import gherkin_feature_of"
+    },
+    {
+     "file": "src/godot_qa_toolkit/measurement/increment.py",
+     "line": 1538,
+     "statement": "from ..map_facts import gherkin_feature_of"
     }
    ]
   },
@@ -5546,27 +5663,27 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 969,
+     "line": 512,
      "statement": "from ..map_plan import Factor"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 979,
+     "line": 522,
      "statement": "from ..map_plan import GHERKIN_OVERFLOW_FULL, Factor"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 995,
+     "line": 538,
      "statement": "from ..map_plan import PlanInputs"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1025,
+     "line": 568,
      "statement": "from ..map_plan import Factor, PlanInputs"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1175,
+     "line": 718,
      "statement": "from ..map_plan import FactorReport, decide"
     }
    ]
@@ -5584,53 +5701,23 @@
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 258,
-     "statement": "from .attribution import gherkin_feature_of"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 545,
-     "statement": "from .attribution import gherkin_feature_of"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 592,
-     "statement": "from .attribution import gherkin_feature_of"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 620,
-     "statement": "from .attribution import gherkin_feature_of"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 652,
+     "line": 195,
      "statement": "from .attribution import _derive_views_from_line_facts, _line_pair_counts"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 678,
+     "line": 221,
      "statement": "from .attribution import _attribution_view_block, _line_facts_views"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 706,
+     "line": 249,
      "statement": "from .attribution import _gherkin_views"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 712,
+     "line": 255,
      "statement": "from .attribution import _gherkin_views"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1924,
-     "statement": "from .attribution import gherkin_feature_of"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1995,
-     "statement": "from .attribution import gherkin_feature_of"
     }
    ]
   },
@@ -5642,7 +5729,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1170,
+     "line": 713,
      "statement": "from .backup import probe_rw_lock"
     }
    ]
@@ -5655,27 +5742,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 214,
-     "statement": "from .classify import _gutconfig_face, tests_exclude_entries"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 233,
-     "statement": "from .classify import _classify_in_gut_dir"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 241,
-     "statement": "from .classify import ScopeError, production_content_files"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1064,
+     "line": 607,
      "statement": "from ..measurement.classify import ScopeError, gd_universe"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 2505,
+     "line": 2048,
      "statement": "from .classify import production_content_files, ScopeError"
     }
    ]
@@ -5688,7 +5760,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1243,
+     "line": 786,
      "statement": "from .errors import MeasurementError"
     }
    ]
@@ -5706,12 +5778,12 @@
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1238,
+     "line": 781,
      "statement": "from .increment_runner import run_gherkin_increment_leg"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 2330,
+     "line": 1873,
      "statement": "from .increment_runner import _apply_gut_uninstrumented, run_uninstrumented_gut_scripts"
     }
    ]
@@ -5724,7 +5796,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 60,
+     "line": 64,
      "statement": "from .orchestrator import make_run_uuid, run_measurement"
     }
    ]
@@ -5737,12 +5809,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 56,
+     "line": 60,
      "statement": "from .shadowio import _read_attr_merged, _read_registries"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1522,
+     "line": 1065,
      "statement": "from .shadowio import force_rmtree"
     }
    ]
@@ -5755,12 +5827,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1180,
+     "line": 723,
      "statement": "from .toolchain import inject_toolchain"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1396,
+     "line": 939,
      "statement": "from .toolchain import inject_toolchain"
     }
    ]

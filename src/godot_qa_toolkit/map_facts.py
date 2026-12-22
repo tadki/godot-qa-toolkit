@@ -26,6 +26,7 @@ from .digest import sha256_file
 ATTRIBUTION_SCHEMA = "test-attribution/7"
 
 GHERKIN_IDENTITY_PREFIX = "gherkin://feature/"
+FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 _FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
 

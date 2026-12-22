@@ -91,3 +91,40 @@ def test_toolchain_injection_single_definition():
     from godot_qa_toolkit.attrmap import verdict_source  # noqa: F401
     assert "from ..measurement.toolchain import inject_toolchain" in \
         inspect.getsource(mc)
+
+
+def _assert_decision_import_boundaries(ttree, _ast=_ast):
+    """P2a AST 禁边：决策面不 import attrmap / measurement 执行模块。"""
+    for n in _ast.walk(ttree):
+        if isinstance(n, _ast.ImportFrom):
+            mod = ("." * n.level) + (n.module or "")
+            assert "attrmap" not in mod, f"决策面回接 attrmap: {mod}"
+            assert not any(x in mod for x in (
+                "measurement.increment", "measurement.orchestrator",
+                "measurement.attribution")), f"决策面回接执行模块: {mod}"
+        elif isinstance(n, _ast.Import):
+            for a in n.names:
+                assert "attrmap" not in a.name
+
+
+def test_p2a_map_decision_single_source_and_boundaries():
+    """P2a 主题：classify_changes/compute_invalidation 唯一实现
+    map_decision.py；increment 公开委托（同对象）；禁边——决策面不
+    import attrmap/measurement 执行模块（AST 级）；feature 身份与
+    FEATURES_REL_PREFIX 直取 map_facts 单源。"""
+    import ast as _ast
+    import godot_qa_toolkit.map_decision as md
+    import godot_qa_toolkit.measurement.increment as inc_mod
+    from godot_qa_toolkit import map_facts as mf
+
+    assert inc_mod.classify_changes is md.classify_changes
+    assert inc_mod.compute_invalidation is md.compute_invalidation
+    isrc = inspect.getsource(inc_mod)
+    assert "def classify_changes(" not in isrc, "increment 残留第二实现"
+    assert "def compute_invalidation(" not in isrc, "increment 残留第二实现"
+    # AST 禁边
+    _assert_decision_import_boundaries(_ast.parse(inspect.getsource(md)))
+    # 常量与 feature 身份单源
+    assert md.FEATURES_REL_PREFIX is mf.FEATURES_REL_PREFIX
+    assert md.gherkin_feature_of is mf.gherkin_feature_of
+    assert mf.FEATURES_REL_PREFIX == "addons/gqt_gherkin/features/"

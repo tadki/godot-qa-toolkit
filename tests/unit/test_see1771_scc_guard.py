@@ -225,3 +225,93 @@ def test_expected_graph_replays_clean_via_shared_tarjan():
     for c in tarjan_scc(nodes, adj):
         assert len({domain_of(n) for n in c}) == 1, \
             f"预期图出现跨域分量: {c}"
+
+
+# ─────────────── §SPEC-005 目标1：纯名形态解析与环负例 ───────────────
+
+def test_top_level_from_dot_import_plain_name_resolves():
+    """顶层文件 `from . import gdscan` → gdscan.py（不再错落顶层
+    __init__ 或漏边）。"""
+    files = [
+        (f"{P}__init__.py", _p("")),
+        (f"{P}gdscan.py", _p("X = 1\n")),
+        (f"{P}gdself.py", _p("from . import gdscan\n")),
+    ]
+    assert (f"{P}gdself.py", f"{P}gdscan.py") in _edges(files)
+
+
+def test_subpackage_from_dotdot_import_plain_name_resolves():
+    """一级子包 `from .. import gdscan` → gdscan.py。"""
+    files = [
+        (f"{P}__init__.py", _p("")),
+        (f"{P}gdscan.py", _p("X = 1\n")),
+        (f"{P}mutation/channel_router.py", _p("from .. import gdscan\n")),
+    ]
+    assert (f"{P}mutation/channel_router.py", f"{P}gdscan.py") in _edges(files)
+
+
+def test_package_init_from_dot_import_names_resolves():
+    """包 `__init__` 的 `from . import grammar_override` 出边（修正前
+    干脆不出边）。"""
+    files = [
+        (f"{P}grammar_override.py", _p("X = 1\n")),
+        (f"{P}__init__.py", _p("from . import grammar_override\n")),
+    ]
+    assert (f"{P}__init__.py", f"{P}grammar_override.py") in _edges(files)
+
+
+def test_plain_name_not_submodule_falls_back_to_package_init():
+    """非子模块名 → 落包 `__init__`；同语句逐名独立：子模块名与普通名
+    各自出边（不再全队只出一条）。"""
+    files = [
+        (f"{P}__init__.py", _p("")),
+        (f"{P}gdscan.py", _p("X = 1\n")),
+        (f"{P}mutation/__init__.py", _p("HELPER = 1\n")),
+        (f"{P}mutation/consumer.py",
+         _p("from . import truth_select, HELPER_ALIAS\n")),
+        (f"{P}mutation/truth_select.py", _p("Y = 1\n")),
+    ]
+    got = _edges(files)
+    assert (f"{P}mutation/consumer.py", f"{P}mutation/truth_select.py") in got
+    assert (f"{P}mutation/consumer.py", f"{P}mutation/__init__.py") in got
+
+
+def test_self_import_and_over_top_level_have_no_edge():
+    """解析到自身不出边；越顶相对层级（level 超深）不出边。"""
+    files = [
+        (f"{P}gdscan.py", _p("from . import gdscan\n")),
+        (f"{P}mutation/x.py", _p("from ... import gdscan\n")),
+        (f"{P}__init__.py", _p("")),
+    ]
+    assert _edges(files) == set()
+
+
+def test_plain_name_ring_is_red_in_file_level_d4():
+    """D4 文件级负例：纯名 `from . import` 形态构成的两节点环必须判红
+    （旧解析对此形态不出边 → 漏判）。"""
+    files = [
+        (f"{P}__init__.py", _p("")),
+        (f"{P}measurement/aa.py", _p("from .. import bb\n")),
+        (f"{P}bb.py", _p("X = 1\n")),
+        (f"{P}measurement/bb.py", _p("from .. import aa\n")),
+        (f"{P}aa.py", _p("Y = 1\n")),
+    ]
+    g = build_graph(files=files)
+    pairs = {(e["source"], e["target"]) for e in g["edges"]}
+    assert (f"{P}measurement/aa.py", f"{P}bb.py") in pairs
+    assert (f"{P}measurement/bb.py", f"{P}aa.py") in pairs
+
+
+def test_plain_name_cross_domain_ring_is_red():
+    """D4 文件级负例（跨域）：`from . import x` 纯名形态构成的
+    measurement→地图域 环判红（旧解析漏此形态的环）。"""
+    from tests.unit.lint_rules_see1771 import file_level_cycle_offenders
+    files = [
+        (f"{P}__init__.py", _p("")),
+        (f"{P}map_facts.py", _p("from .measurement import aa\n")),
+        (f"{P}measurement/__init__.py", _p("")),
+        (f"{P}measurement/aa.py", _p("from .. import map_facts\n")),
+    ]
+    hits = file_level_cycle_offenders(files)
+    assert hits, "纯名/包级跨域环未判红——D4 对该形态漏判"
+    assert any("aa.py" in h and "map_facts.py" in h for h in hits)

@@ -20,23 +20,20 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 
 from tests.unit.lint_rules_see1771 import (  # noqa: E402
-    _file_map, _file_level_imports_all, _from_absolute_targets,
-    _from_relative_targets, _import_names_targets, src_files,
+    _file_map, _file_level_imports_all, _from_targets,
+    _import_names_targets, src_files,
 )
 
 GRAPH_SCHEMA = "see1771-scc-graph/1"
 
 
 def _resolved_statements(rel: str, my_pkg: str, tree, fm: dict):
-    """单文件 → [(import 语句节点, 解析目标文件列表)]（P0 拆分）。"""
+    """单文件 → [(import 语句节点, 解析目标文件列表)]（统一解析）。"""
     out = []
     for node in _file_level_imports_all(tree):
         targets: list = []
         if isinstance(node, ast.ImportFrom):
-            if node.level:
-                targets = _from_relative_targets(rel, my_pkg, node, fm)
-            elif (node.module or "").startswith("godot_qa_toolkit"):
-                targets = _from_absolute_targets(rel, node, fm)
+            targets = _from_targets(rel, node, fm)
         elif isinstance(node, ast.Import):
             targets = _import_names_targets(rel, node, fm)
         if targets:

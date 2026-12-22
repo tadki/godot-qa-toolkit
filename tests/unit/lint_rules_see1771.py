@@ -376,59 +376,17 @@ def _file_map(files) -> dict:
     return fm
 
 
-def _resolve_full(rel: str, full: str, node, fm: dict) -> "str | None":
-    """包级 from-import 单值解析（P0，与 _from_full_targets 同语义）：
-    full 是叶子文件直接落；是包则逐绑定名优先真实子模块，全部不命中
-    才落包 `__init__`。"""
-    if full in fm and not fm[full].endswith("__init__.py"):
-        tgt = fm[full]
-        return tgt if tgt != rel else None
-    for a in node.names:
-        sub = f"{full}.{a.name}"
-        if sub in fm and fm[sub] != rel:
-            return fm[sub]
-    init = fm.get(full)
-    return init if init and init != rel else None
-
-
-def _resolve_importfrom(rel: str, node, fm: dict, my_pkg: str
-                        ) -> "str | None":
-    mod = node.module or ""
-    if not node.level:
-        if mod.startswith("godot_qa_toolkit"):
-            target = mod.split(".", 1)[1] if "." in mod else ""
-        else:
-            return None
-        return fm.get(target)
-    if node.level == 1:
-        base = my_pkg
-    else:
-        base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
-            if my_pkg else None
-        if base is None:
-            return None
-    if mod:
-        # level-2（跨到包根）：base 为空时 target 直接用 mod（前导点
-        # 形态解析失败是 L6 tidy 前缺陷，与 _file_edges 同口径）。
-        # P0：包级 from-import 子模块优先（与文件级 _from_full_targets
-        # 同语义），否则落包 __init__。
-        full = f"{base}.{mod}" if base else mod
-        return _resolve_full(rel, full, node, fm)
-    # ``from . import a, b``：逐名解析为子模块；没有命中子模块的名字
-    # 不算文件级 import 边。
-    for a in node.names:
-        cand = f"{base}.{a.name}" if base else a.name
-        if cand in fm:
-            return fm[cand]
-    return fm.get(base) if base else None
+def _resolve_importfrom(rel: str, node, fm: dict) -> "str | None":
+    """模块级判据的 ImportFrom 解析：与文件级 `_from_targets` 同语义
+    （逐名独立→首个命中的文件；顶层包基纯名/包级/延迟同口径）。"""
+    targets = _from_targets(rel, node, fm)
+    return targets[0] if targets else None
 
 
 def _resolve_target(rel: str, node, fm: dict) -> "str | None":
     """模块级 import 的目标文件 rel；解析不了（标准库/符号名）→ None。"""
-    my_parts = rel.split("/")[2:]
-    my_pkg = ".".join(my_parts[:-1])
     if isinstance(node, ast.ImportFrom):
-        return _resolve_importfrom(rel, node, fm, my_pkg)
+        return _resolve_importfrom(rel, node, fm)
     if isinstance(node, ast.Import):
         out = None
         for a in node.names:
@@ -547,68 +505,47 @@ def _file_level_imports_all(tree):
             if isinstance(n, (ast.ImportFrom, ast.Import))]
 
 
-def _from_full_targets(rel: str, full: str, node, fm: dict) -> list:
-    """包级 from-import 语义（P0 修正，§SPEC-005）：`from <full> import
-    name` —— full 自身是文件（叶子模块）时边落该文件；full 是包时逐
-    绑定名优先落真实子模块（`mutation.truth_select` 等），全部绑定名都
-    不是子模块才落包 `__init__`（fm 里包名记的就是 __init__ 文件）。
-    修正前包级形态一律错落 __init__，丢掉 truth_select/truth_lines 的
-    真实边——即 D4 旧扫描 23 vs 25 节点差异的根因。as 别名不影响
-    （子模块判定按导入名 a.name，非绑定名）。"""
-    if full in fm and not fm[full].endswith("__init__.py"):
-        tgt = fm[full]
-        return [tgt] if tgt != rel else []
+def _fm_key(dotted: str) -> str:
+    """含 godot_qa_toolkit 前缀的全名 → fm 键（剥前缀；顶层包 = ""）。"""
+    if dotted == "godot_qa_toolkit":
+        return ""
+    if dotted.startswith("godot_qa_toolkit."):
+        return dotted.split(".", 1)[1]
+    return dotted
+
+
+def _from_targets(rel: str, node, fm: dict) -> list:
+    """统一 ImportFrom 解析（§SPEC-005 目标1 补正，与独立扫描器同语义）：
+    包级 from-import 逐绑定名独立解析——candidate=base.name 命中真实子
+    模块即落其文件，否则落 base 包 `__init__`（fm 里包名键即 __init__）；
+    base 为顶层包（fm 键 ""）同样适用（`from . import gdscan` /
+    `from .. import gdscan` / 包 `__init__` 的 `from . import x` 从此不再
+    错落顶层 __init__ 或漏边）；解析到自身不出边、越顶相对层级不出边。
+    level-1/2 相对、绝对、as 别名（按导入名）全覆盖；模块级与函数内
+    延迟调用同一函数。"""
+    parts = rel.split("/")[2:]
+    pkg_parts = ["godot_qa_toolkit", *parts[:-1]]
+    if node.level:
+        keep = len(pkg_parts) - (node.level - 1)
+        if keep < 1:
+            return []
+        base_parts = pkg_parts[:keep]
+        if node.module:
+            base_parts = base_parts + node.module.split(".")
+        base = ".".join(base_parts)
+    else:
+        mod = node.module or ""
+        if not mod.startswith("godot_qa_toolkit"):
+            return []
+        base = mod
+    base_key = _fm_key(base)
     out = []
     for a in node.names:
-        sub = f"{full}.{a.name}"
-        if sub in fm:
-            tgt = fm[sub]
-            if tgt != rel:
-                out.append(tgt)
-    if not out:
-        init = fm.get(full)
-        if init and init != rel:
-            out.append(init)
+        cand_key = f"{base_key}.{a.name}" if base_key else a.name
+        tgt = fm[cand_key] if cand_key in fm else fm.get(base_key)
+        if tgt and tgt != rel and tgt not in out:
+            out.append(tgt)
     return out
-
-
-def _from_relative_targets(rel: str, my_pkg: str, node, fm: dict) -> list:
-    """level≥1 的 ImportFrom 目标（M2 拆分自 _file_edges）。
-    level-2（跨到包根）：base 为空时 target 直接用 mod（前导点形态
-    解析失败是返修前 bug）。"""
-    if node.level == 1:
-        base = my_pkg
-    else:
-        base = ".".join(my_pkg.split(".")[:-(node.level - 1)]) \
-            if my_pkg else None
-        if base is None:
-            return []
-    mod = node.module or ""
-    if not mod:
-        out = []
-        for a in node.names:
-            cand = f"{base}.{a.name}"
-            if cand in fm:
-                tgt = fm[cand]
-                if tgt != rel:
-                    out.append(tgt)
-        if not out:
-            init = fm.get(base)
-            if init and init != rel:
-                out.append(init)
-        return out
-    full = f"{base}.{mod}" if base else mod
-    return _from_full_targets(rel, full, node, fm)
-
-
-def _from_absolute_targets(rel: str, node, fm: dict) -> list:
-    """godot_qa_toolkit 绝对前缀 ImportFrom 的目标（P0：包级形态同
-    相对导入走子模块优先解析）。"""
-    mod = node.module or ""
-    full = mod.split(".", 1)[1] if "." in mod else ""
-    if not full:
-        return []
-    return _from_full_targets(rel, full, node, fm)
 
 
 def _import_names_targets(rel: str, node, fm: dict) -> list:
@@ -630,16 +567,9 @@ def _file_edges(files) -> dict:
     for rel, tree in files:
         if rel not in fm.values():
             continue
-        my_parts = rel.split("/")[2:]
-        my_pkg = ".".join(my_parts[:-1])
         for node in _file_level_imports_all(tree):
             if isinstance(node, ast.ImportFrom):
-                if node.level:
-                    tgts = _from_relative_targets(rel, my_pkg, node, fm)
-                elif (node.module or "").startswith("godot_qa_toolkit"):
-                    tgts = _from_absolute_targets(rel, node, fm)
-                else:
-                    tgts = []
+                tgts = _from_targets(rel, node, fm)
             elif isinstance(node, ast.Import):
                 tgts = _import_names_targets(rel, node, fm)
             else:

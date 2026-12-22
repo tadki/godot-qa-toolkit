@@ -2,7 +2,7 @@
  "schema": "see1771-scc-graph/1",
  "anchor": "src/godot_qa_toolkit/attrmap/map_contract.py",
  "node_count": 166,
- "edge_count": 726,
+ "edge_count": 736,
  "import_statement_count": 1077,
  "nodes": [
   {
@@ -671,6 +671,19 @@
   }
  ],
  "edges": [
+  {
+   "source": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/grammar_override.py",
+   "source_domain": "__init__.py",
+   "target_domain": "grammar_override.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/__init__.py",
+     "line": 10,
+     "statement": "from . import grammar_override as _grammar_override"
+    }
+   ]
+  },
   {
    "source": "src/godot_qa_toolkit/arch/collector.py",
    "target": "src/godot_qa_toolkit/complexity/convert_errors.py",
@@ -1551,9 +1564,22 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_gherkin.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
    "source_domain": "cli_gherkin.py",
-   "target_domain": "__init__.py",
+   "target_domain": "cli_envelope.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_gherkin.py",
+     "line": 11,
+     "statement": "from . import cli_envelope, cli_preflight"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_gherkin.py",
+   "target": "src/godot_qa_toolkit/cli_preflight.py",
+   "source_domain": "cli_gherkin.py",
+   "target_domain": "cli_preflight.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/cli_gherkin.py",
@@ -1695,9 +1721,22 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_measure_coverage.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
    "source_domain": "cli_measure_coverage.py",
-   "target_domain": "__init__.py",
+   "target_domain": "cli_envelope.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_coverage.py",
+     "line": 11,
+     "statement": "from . import cli_envelope, cli_preflight"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_coverage.py",
+   "target": "src/godot_qa_toolkit/cli_preflight.py",
+   "source_domain": "cli_measure_coverage.py",
+   "target_domain": "cli_preflight.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/cli_measure_coverage.py",
@@ -1742,19 +1781,6 @@
      "file": "src/godot_qa_toolkit/cli_measure_coverage.py",
      "line": 42,
      "statement": "from .gutexec.engine import BinaryConfigError"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/cli_measure_map.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
-   "source_domain": "cli_measure_map.py",
-   "target_domain": "__init__.py",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/cli_measure_map.py",
-     "line": 11,
-     "statement": "from . import cli_envelope, cli_preflight"
     }
    ]
   },
@@ -1817,6 +1843,32 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_measure_map.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
+   "source_domain": "cli_measure_map.py",
+   "target_domain": "cli_envelope.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_map.py",
+     "line": 11,
+     "statement": "from . import cli_envelope, cli_preflight"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_map.py",
+   "target": "src/godot_qa_toolkit/cli_preflight.py",
+   "source_domain": "cli_measure_map.py",
+   "target_domain": "cli_preflight.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_map.py",
+     "line": 11,
+     "statement": "from . import cli_envelope, cli_preflight"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_map.py",
    "target": "src/godot_qa_toolkit/gutexec/diagnostics_ledger.py",
    "source_domain": "cli_measure_map.py",
    "target_domain": "gutexec/",
@@ -1858,19 +1910,6 @@
      "file": "src/godot_qa_toolkit/cli_measure_map.py",
      "line": 40,
      "statement": "from .map_errors import MapContractError"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/cli_measure_risk.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
-   "source_domain": "cli_measure_risk.py",
-   "target_domain": "__init__.py",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/cli_measure_risk.py",
-     "line": 17,
-     "statement": "from . import cli_envelope, cli_preflight"
     }
    ]
   },
@@ -1933,6 +1972,32 @@
      "file": "src/godot_qa_toolkit/cli_measure_risk.py",
      "line": 356,
      "statement": "from .attrmap.verdict_source import BaselineSourceError"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_risk.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
+   "source_domain": "cli_measure_risk.py",
+   "target_domain": "cli_envelope.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_risk.py",
+     "line": 17,
+     "statement": "from . import cli_envelope, cli_preflight"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_risk.py",
+   "target": "src/godot_qa_toolkit/cli_preflight.py",
+   "source_domain": "cli_measure_risk.py",
+   "target_domain": "cli_preflight.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_risk.py",
+     "line": 17,
+     "statement": "from . import cli_envelope, cli_preflight"
     }
    ]
   },
@@ -2013,9 +2078,22 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_measure_run.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
    "source_domain": "cli_measure_run.py",
-   "target_domain": "__init__.py",
+   "target_domain": "cli_envelope.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_run.py",
+     "line": 16,
+     "statement": "from . import cli_envelope, cli_preflight"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_run.py",
+   "target": "src/godot_qa_toolkit/cli_preflight.py",
+   "source_domain": "cli_measure_run.py",
+   "target_domain": "cli_preflight.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/cli_measure_run.py",
@@ -2154,9 +2232,22 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_measure_static.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/arch/gate.py",
    "source_domain": "cli_measure_static.py",
-   "target_domain": "__init__.py",
+   "target_domain": "arch/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_static.py",
+     "line": 18,
+     "statement": "from .arch.gate import run_arch_gate"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_static.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
+   "source_domain": "cli_measure_static.py",
+   "target_domain": "cli_envelope.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/cli_measure_static.py",
@@ -2167,14 +2258,14 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_measure_static.py",
-   "target": "src/godot_qa_toolkit/arch/gate.py",
+   "target": "src/godot_qa_toolkit/cli_preflight.py",
    "source_domain": "cli_measure_static.py",
-   "target_domain": "arch/",
+   "target_domain": "cli_preflight.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/cli_measure_static.py",
-     "line": 18,
-     "statement": "from .arch.gate import run_arch_gate"
+     "line": 14,
+     "statement": "from . import cli_envelope, cli_preflight"
     }
    ]
   },
@@ -2254,11 +2345,6 @@
    "source_domain": "cli_mutation.py",
    "target_domain": "__init__.py",
    "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/cli_mutation.py",
-     "line": 17,
-     "statement": "from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope"
-    },
     {
      "file": "src/godot_qa_toolkit/cli_mutation.py",
      "line": 414,
@@ -2365,6 +2451,58 @@
      "file": "src/godot_qa_toolkit/cli_mutation.py",
      "line": 471,
      "statement": "from .attrmap.verdict_source import BaselineSourceError"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_mutation.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
+   "source_domain": "cli_mutation.py",
+   "target_domain": "cli_envelope.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_mutation.py",
+     "line": 17,
+     "statement": "from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_mutation.py",
+   "target": "src/godot_qa_toolkit/cli_mutation_run.py",
+   "source_domain": "cli_mutation.py",
+   "target_domain": "cli_mutation_run.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_mutation.py",
+     "line": 17,
+     "statement": "from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_mutation.py",
+   "target": "src/godot_qa_toolkit/cli_mutation_targets.py",
+   "source_domain": "cli_mutation.py",
+   "target_domain": "cli_mutation_targets.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_mutation.py",
+     "line": 17,
+     "statement": "from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_mutation.py",
+   "target": "src/godot_qa_toolkit/cli_preflight.py",
+   "source_domain": "cli_mutation.py",
+   "target_domain": "cli_preflight.py",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_mutation.py",
+     "line": 17,
+     "statement": "from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope"
     }
    ]
   },
@@ -2641,9 +2779,9 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_mutation_targets.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
    "source_domain": "cli_mutation_targets.py",
-   "target_domain": "__init__.py",
+   "target_domain": "cli_envelope.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/cli_mutation_targets.py",
@@ -2693,9 +2831,9 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_preflight.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/cli_envelope.py",
    "source_domain": "cli_preflight.py",
-   "target_domain": "__init__.py",
+   "target_domain": "cli_envelope.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/cli_preflight.py",
@@ -3359,9 +3497,9 @@
   },
   {
    "source": "src/godot_qa_toolkit/gdself.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/gdscan.py",
    "source_domain": "gdself.py",
-   "target_domain": "__init__.py",
+   "target_domain": "gdscan.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/gdself.py",
@@ -6997,9 +7135,9 @@
   },
   {
    "source": "src/godot_qa_toolkit/mutation/channel_router.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/gdscan.py",
    "source_domain": "mutation/",
-   "target_domain": "__init__.py",
+   "target_domain": "gdscan.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/mutation/channel_router.py",
@@ -8023,9 +8161,9 @@
   },
   {
    "source": "src/godot_qa_toolkit/mutation/gdstatic.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/gdscan.py",
    "source_domain": "mutation/",
-   "target_domain": "__init__.py",
+   "target_domain": "gdscan.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/mutation/gdstatic.py",
@@ -8049,9 +8187,9 @@
   },
   {
    "source": "src/godot_qa_toolkit/mutation/identity.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/gdscan.py",
    "source_domain": "mutation/",
-   "target_domain": "__init__.py",
+   "target_domain": "gdscan.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/mutation/identity.py",
@@ -9935,19 +10073,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/mutation/runner.py",
-   "target": "src/godot_qa_toolkit/mutation/__init__.py",
-   "source_domain": "mutation/",
-   "target_domain": "mutation/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/mutation/runner.py",
-     "line": 802,
-     "statement": "from godot_qa_toolkit.mutation import runner as _r"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/mutation/runner.py",
    "target": "src/godot_qa_toolkit/mutation/beacon.py",
    "source_domain": "mutation/",
    "target_domain": "mutation/",
@@ -11225,9 +11350,9 @@
   },
   {
    "source": "src/godot_qa_toolkit/mutation/testscan.py",
-   "target": "src/godot_qa_toolkit/__init__.py",
+   "target": "src/godot_qa_toolkit/gdscan.py",
    "source_domain": "mutation/",
-   "target_domain": "__init__.py",
+   "target_domain": "gdscan.py",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/mutation/testscan.py",

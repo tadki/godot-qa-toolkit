@@ -187,7 +187,9 @@ def test_ld2_missing_stored_hash_masks_toolchain_drift(tmp_path,
     存储非空且现算不同 → 具名漂移因素（两侧咬合，防「探测整段被删」的
     假绿）。"""
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.attrmap.map_contract import \
+    # P3c（r2.5）：工具链面漂移探测随 status 家族迁 map_status；
+    # 现算 patch 点仍在 map_source（延迟 import 调用时解析）。
+    from godot_qa_toolkit.attrmap.map_status import \
         _report_hash_drift_reason
 
     proj = _make_project(tmp_path)

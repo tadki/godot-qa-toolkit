@@ -290,7 +290,7 @@ def test_unreachable_arm_full_with_empty_surface_hits_recipe_gate(
 
     _recipe, error = build_recipe(proj)
     assert error is not None and "no .feature files" in error, error
-    from godot_qa_toolkit.attrmap.map_contract import _build_plan
+    from godot_qa_toolkit.attrmap.map_status import _build_plan
 
     plan = _build_plan(str(proj), doc, ["prod.gd"])
     assert plan.face == "universe", plan

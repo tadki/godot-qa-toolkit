@@ -109,7 +109,7 @@ class TestNotRequestedZeroBaseline:
             return set(), {}
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.measurement.orchestrator.acquire_lazy_baseline",
+            "godot_qa_toolkit.measurement.baseline.acquire_lazy_baseline",
             sentinel)
         monkeypatch.delenv("GQT_MUTATION_CHECK_BASELINE", raising=False)
         r = mrunner.run_mutation(str(target), str(proj), budget=5,

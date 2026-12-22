@@ -380,7 +380,8 @@ def test_check_baseline_red_named_in_preconditions(tmp_path, monkeypatch):
     from gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     monkeypatch.setenv(runner_mod._ENV_CHECK_BASELINE, "1")
-    monkeypatch.setattr(mo, "acquire_lazy_baseline", lambda root, a, t: (
+    import godot_qa_toolkit.measurement.baseline as mb
+    monkeypatch.setattr(mb, "acquire_lazy_baseline", lambda root, a, t: (
         {("res://tests/a.gd", "test_red1"), ("res://tests/b.gd", "test_red2"),
          ("res://tests/c.gd", "test_red3")}, {"face": "gutconfig_default",
                                               "wall_s": 0.2, "count": 3}))

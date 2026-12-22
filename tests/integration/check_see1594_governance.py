@@ -157,7 +157,7 @@ SINGLE_POINT_DEFS = {
     "apply_coverage_prefilter": "mutation/prefilter.py",
     "coverage_prefilter_summary": "coverlink.py",
     "_parse_failing_pairs": "measurement/baseline.py",
-    "acquire_lazy_baseline": "measurement/orchestrator.py",
+    "acquire_lazy_baseline": "measurement/baseline.py",
     "current_tests_face": "map_facts.py",
     "current_report_recipe_hash_cached": "toolchain_face.py",
     "feature_disk_key": "map_facts.py",

@@ -1,7 +1,7 @@
 {
  "schema": "see1771-scc-graph/1",
  "role": "target-subgraph",
- "note": "SEE-1782 P4a 后当前真树跨域 SCC 诱导子图：**空**（node_count=0/edge_count=0）。生成口径与此前一致——对 graph_scan.py 重扫的全图（171 节点/761 边，见 current_graph.json）以同一 Tarjan 提取跨域强连通分量的诱导子图；P4a 断开 coverage/mapping→map_contract 并接上 cli_measure_coverage→map_contract 计划边后，历史跨域分量归零（P0 基线 25 节点 → P2b 15/37 → P3a 11/20 → P4a 0），真树只剩 mutation(15)/gherkin(4)/gutexec(2) 三个单域历史分量（replay_scc.py 报告在案）。全图见 current_graph.json。",
+ "note": "SEE-1782 P4b 后当前真树跨域 SCC 诱导子图：**空**（node_count=0/edge_count=0）。生成口径与此前一致——对 graph_scan.py 重扫的全图（171 节点/763 边，见 current_graph.json）以同一 Tarjan 提取跨域强连通分量的诱导子图；P4b arms 断 orchestrator 残边后真树跨域 SCC 保持归零（P4a 起 0/0），单域分量收敛为 mutation(15)/gherkin(4)/mutation(2)/gutexec(2)，与预期图 single_domain_sccs 完全一致。全图见 current_graph.json。",
  "node_count": 0,
  "edge_count": 0,
  "import_statement_count": 0,

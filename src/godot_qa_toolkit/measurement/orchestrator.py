@@ -55,7 +55,6 @@ from ..coverage.evidence import (
 from ..coverage.runner import (
     instrument,
     instrument_blocks,
-    looks_like_godot_launch_failure,
     read_hits,
     rewrite_call_sites,
 )
@@ -64,7 +63,7 @@ from ..gutexec.engine import GlobalGodotGate
 from ..gutexec.engine import BinaryConfigError, godot_command, spawn_godot
 from .recipe import verify_recipe
 from .shadowio import (
-    _run_one_gut,
+    _run_one_gut,  # noqa: F401 — arms `_orch("_run_one_gut")` 打桩缝消费（arms.py:72 约定）
     _shard_groups,
     _prepare_shadow,
     _cleanup_shadow,
@@ -76,8 +75,6 @@ from .errors import MeasurementError
 from .intolerance import _parse_intolerant_config
 from .baseline import (
     _parse_baseline_failures,
-    _parse_failing_pairs,
-    canonical_failure_pairs,
     gutconfig_face_args,
 )
 from .backup import (
@@ -100,7 +97,6 @@ from .probe_templates import (  # noqa: F401 — 模板常量属插桩面，orch
 from .crapbuild import (
     _SEM_STATEMENT,
     _cause_tail,
-    _pairs_sha256,
     _attach_limitation_reasons,
     _crap_records_for_report,
     _load_baseline_report,
@@ -824,47 +820,14 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
     return _canon_dirs(recipe)
 
 
-def acquire_lazy_baseline(project_root: Path, gut_args: list[str],
-                           timeout_s: int) -> tuple[set, dict]:
-    """§SPEC-060a/064b 懒基线获取（产品路径唯一实现——ensure_map 的
-    归属构建与 measure run --test-attribution 都经 run_measurement 门控
-    消费，harness 复用同一 helper 不另设第二套）。
+# P4b（§SPEC-005 r2.7）：`acquire_lazy_baseline` 唯一实现迁公共家
+# `measurement/baseline.py`（launch-failure 判定直取 coverage.runner 同
+# 一函数、GUT 通道直取 shadowio 同一探针体）；本模块保留再导出——
+# baseline 不 import orchestrator，不形成回接（arms/runner 已改调
+# baseline 公共家；既有 orchestrator 名字直调/身份钉经本再导出命中
+# 同一函数对象）。
+from .baseline import acquire_lazy_baseline  # noqa: E402 — 再导出（唯一实现在 measurement/baseline，P4b r2.7）
 
-    触发条件在门控侧：仅当 gut_full 插桩臂观测到失败且调用方未显式
-    提供基线时，跑一次**同面、无插桩** GUT 取既有失败 (script, test)
-    对（共享 _run_one_gut 通道，零探针零钩子；现场获取，不跨 run
-    缓存）。无运行流 / 启动失败 → MeasurementError（fail-loud，绝不
-    按空基线静默继续）。"""
-    t0 = time.monotonic()
-    r, _w = _run_one_gut(project_root, list(gut_args), timeout_s)
-    out = (r.stdout or "") + "\n" + (r.stderr or "")
-    # SEE-1720 M-2②：被上限拦下的懒基线腿具名失败（不计通过）
-    from .shadowio import leg_cap_status
-    cap = leg_cap_status(r)
-    if cap:
-        raise MeasurementError(
-            f"{cap}: lazy baseline GUT run hit a gqt resource cap "
-            f"(named, not counted)")
-    if looks_like_godot_launch_failure(out) or (
-            "Run Summary" not in out and "[Failed]" not in out
-            and "[Passed]" not in out):
-        tail = " | ".join(s for s in out.splitlines() if s.strip())[-400:]
-        raise MeasurementError(
-            "lazy baseline acquisition failed: uninstrumented GUT run "
-            f"has no run stream (rc={r.returncode}) — refusing empty "
-            f"baseline (§SPEC-060a fail-loud); gut output tail: {tail!r}")
-    pairs = _parse_failing_pairs(out)
-    # SEE-1623 M8：身份规范化——1 个失败测试 = 1 对（双形态并存时保留
-    # 归因形态）；基线计数与 pairs 披露不翻倍。
-    pairs = canonical_failure_pairs(pairs)
-    face = "gutconfig_default"
-    if gut_args and gut_args[0].startswith("-gdir="):
-        face = gut_args[0].split("=", 1)[1]
-    meta = {"method": "uninstrumented_run", "lazy": True, "face": face,
-            "pairs": sorted([list(p) for p in pairs]),
-            "count": len(pairs), "sha256": _pairs_sha256(pairs),
-            "wall_s": round(time.monotonic() - t0, 3)}
-    return pairs, meta
 
 def _performance(root: Path, probe_keys: list[str] | None,
                  timeout_s: int) -> dict:

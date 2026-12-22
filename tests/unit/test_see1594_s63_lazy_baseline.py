@@ -179,8 +179,11 @@ class TestS63LazyBaselineMergeGuard:
             return set(), {"method": "uninstrumented_run", "lazy": True,
                            "count": 0, "sha256": "0" * 64, "wall_s": 0.0}
 
+        # P4b（r2.7）：唯一实现迁 measurement/baseline——打点随迁到
+        # 被调方真实查找的模块属性（arms._lazy_baseline_merge 延迟
+        # import 自 baseline）
         monkeypatch.setattr(
-            "godot_qa_toolkit.measurement.orchestrator."
+            "godot_qa_toolkit.measurement.baseline."
             "acquire_lazy_baseline", _spy_acquire)
         out = arms_mod._lazy_baseline_merge(
             name, Path("/proj"),

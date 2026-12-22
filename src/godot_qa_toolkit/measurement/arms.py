@@ -67,13 +67,6 @@ from .shadowio import (
     leg_cap_status,
 )
 
-def _orch(name: str):
-    """运行时经 orchestrator 模块命名空间解析共享 helper——保持既有
-    monkeypatch 点（orch._run_one_gut / orch._read_hits_merged）的调用
-    链不变（原内嵌闭包经 run_measurement 模块全局解析，语义等价）。"""
-    import godot_qa_toolkit.measurement.orchestrator as _o
-
-    return getattr(_o, name)
 from .attribution import _collect_attribution
 
 
@@ -111,8 +104,9 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
         env = dict(os.environ)
         env["XDG_DATA_HOME"] = xdg
         try:
-            r, _w = _orch("_run_one_gut")(shadow, args, timeout_s,
-                                 env=env, gate_root=root)
+            from .shadowio import _run_one_gut as _run_gut
+            r, _w = _run_gut(shadow, args, timeout_s,
+                             env=env, gate_root=root)
             out = (r.stdout or "") + "\n" + (r.stderr or "")
             rc = r.returncode
             rep_timed_out = False
@@ -142,7 +136,8 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
         if adaptive_reps:
             shard_union: set[int] = set(prev_union or ())
             for rel in sink_by_rel:
-                hits, _ = _orch("_read_hits_merged")(
+                from .shadowio import _read_hits_merged
+                hits, _ = _read_hits_merged(
                     root, run_uuid, rel, manifest_by_rel[rel],
                     [xdg], consume=False)
                 shard_union |= set(hits)
@@ -504,8 +499,8 @@ def _lazy_baseline_merge(name: str, root: Path, recipe: dict,
     失败」——按 suspected_instrumentation_intolerance 迁出 new_failures
     门禁，入具名不耐受车道并附 --intolerant-tests 声明草稿（gut_full
     限定；获取失败无实测证明不分类，fail-loud 语义不弱化）。"""
-    from .orchestrator import acquire_lazy_baseline
-    from .baseline import gutconfig_face_args
+    # P4b（§SPEC-005 r2.7）：懒基线唯一实现迁 measurement/baseline
+    from .baseline import acquire_lazy_baseline, gutconfig_face_args
 
     suspected: set = set()
     if not (name == "gut_full" and new_pairs
@@ -617,7 +612,8 @@ def _arm_hit_bundles(name: str, prepared: dict, sink_by_rel: dict,
         item = prepared[rel]
         retain = (Path(shard_log_dir) / f"{name}-sinks"
                   if shard_log_dir else None)
-        hits, probes_fired = _orch("_read_hits_merged")(
+        from .shadowio import _read_hits_merged
+        hits, probes_fired = _read_hits_merged(
             root, run_uuid, rel, manifest_by_rel[rel], xdg_homes,
             retain_dir=retain)
         block_map = prepared[rel].get("block_map") or {}
@@ -1559,7 +1555,9 @@ def guard_gut_face_not_fully_excluded(recipe: dict) -> None:
     （execute_arms 顶部）；此前检查在 gut_full 臂舞台内，并行形态下
     gherkin 臂会先并发跑完 GUT 腿。"""
     from .errors import MeasurementError
-    from .orchestrator import gut_dirs_after_exclusions
+    # P4b（r2.7）：直取 exclusion_face 单源（orchestrator 内 wrapper 为
+    # 直透 re-export，arms→orchestrator 残边随本改道断开）
+    from .exclusion_face import gut_dirs_after_exclusions
 
     face = list((recipe.get("gut_face") or {}).get("dirs") or [])
     dirs = gut_dirs_after_exclusions(recipe)

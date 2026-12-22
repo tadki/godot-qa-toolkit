@@ -29,7 +29,8 @@ def _wire(monkeypatch, tmp_path):
         return out
 
     import godot_qa_toolkit.measurement.instrument as _instr
-    monkeypatch.setattr(_instr, "inject_toolchain", fake_inject)
+    import godot_qa_toolkit.measurement.toolchain as _tchain
+    monkeypatch.setattr(_tchain, "inject_toolchain", fake_inject)
     monkeypatch.setattr(orch, "_parse_baseline_failures", lambda b: set())
     monkeypatch.setattr(orch, "_parse_intolerant_config",
                         lambda c: ([], set(), set(), []))

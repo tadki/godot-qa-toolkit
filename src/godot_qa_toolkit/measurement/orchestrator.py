@@ -447,7 +447,7 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
         {k: v for k, v in recipe.items()
          if k not in ("recipe_hash", "toolchain")})
     if inject_toolchain:
-        from .instrument import inject_toolchain
+        from .toolchain import inject_toolchain
         recipe = inject_toolchain(root, recipe)
     return {
         "t_command": t_command, "root": root,

@@ -210,7 +210,8 @@ def test_increment_maintains_line_facts_and_views(tmp_path, monkeypatch):
     (root / "tests" / "test_a.gd").write_text("extends GutTest\n")
     from godot_qa_toolkit.measurement import increment as inc_mod
     import godot_qa_toolkit.measurement.instrument as _instr
-    monkeypatch.setattr(_instr, "inject_toolchain", lambda root, r: r)
+    import godot_qa_toolkit.measurement.toolchain as _tchain
+    monkeypatch.setattr(_tchain, "inject_toolchain", lambda root, r: r)
     fresh = {"test_to_lines": {"test_a.gd::ta": {
         "src_game/cell.gd": [5, 6, 7]}}, "script_to_lines": {}}
     _fake_arm_factory(monkeypatch, fresh)
@@ -259,7 +260,8 @@ def test_increment_syncs_coverage_store_or_invalidates(tmp_path, monkeypatch):
     (root / "tests" / "test_a.gd").write_text("extends GutTest\n")
     from godot_qa_toolkit.measurement import increment as inc_mod
     import godot_qa_toolkit.measurement.instrument as _instr
-    monkeypatch.setattr(_instr, "inject_toolchain", lambda root, r: r)
+    import godot_qa_toolkit.measurement.toolchain as _tchain
+    monkeypatch.setattr(_tchain, "inject_toolchain", lambda root, r: r)
     fresh = {"test_to_lines": {"test_a.gd::ta": {
         "src_game/cell.gd": [5, 6]}}, "script_to_lines": {}}
     _fake_arm_factory(monkeypatch, fresh)
@@ -332,7 +334,8 @@ def test_increment_fallback_artifact_is_line_primary(tmp_path, monkeypatch):
     targets = sorted(str(p) for p in (project / "src_game").glob("*.gd"))
     from godot_qa_toolkit.measurement import increment as inc_mod
     import godot_qa_toolkit.measurement.instrument as _instr
-    monkeypatch.setattr(_instr, "inject_toolchain", lambda root, r: r)
+    import godot_qa_toolkit.measurement.toolchain as _tchain
+    monkeypatch.setattr(_tchain, "inject_toolchain", lambda root, r: r)
     baseline = _baseline_doc(recipe["recipe_hash"])
     baseline["project_root"] = str(project)
     base_path = tmp_path / "base.json"

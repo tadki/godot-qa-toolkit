@@ -38,7 +38,7 @@ def current_report_recipe_hash_cached(project_root: str,
     `_current_report_recipe_hash`；缓存层唯一在消费侧包装——本叶保持
     无缓存纯实现契约）。第二参是缓存键的一部分（`GQT_GODOT_BIN` 选择
     值），本实现自身不消费它。"""
-    from .measurement.instrument import inject_toolchain
+    from .measurement.toolchain import inject_toolchain
     from .measurement.recipe import build_recipe
 
     recipe, error = build_recipe(_Path(project_root))

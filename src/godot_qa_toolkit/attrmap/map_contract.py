@@ -184,7 +184,7 @@ def _collect_plan_inputs(root: str, doc: dict, changed: "list[str]",
     """重跑面计算（classes、失效面、known 集一次算齐——纯计算，不拉
     Godot）。recipe 不可构建 → 具名失败因素（decide ②）；决策核心单源
     在 `increment.build_increment_plan`（与直调入口共用）。"""
-    from ..measurement.instrument import inject_toolchain
+    from ..measurement.toolchain import inject_toolchain
     from ..measurement.increment import build_increment_plan
     from ..measurement.recipe import build_recipe
 

@@ -180,12 +180,17 @@ def _expected_graph():
         (here / "expected_graph.json").read_text(encoding="utf-8"))
 
 
+def _expected_nodes(g):
+    nodes = g["nodes"]
+    return {n["path"] if isinstance(n, dict) else n for n in nodes}
+
+
 def test_expected_graph_contains_decision_module_with_facts_identity():
     """预期图必含 map_decision 节点与 map_decision→map_facts 边——
     决策常量与 feature 身份解析归中立决策面，feature 身份直接消费
     map_facts 单源（gherkin_feature_of）。"""
     g = _expected_graph()
-    nodes = {n["path"] for n in g["nodes"]}
+    nodes = _expected_nodes(g)
     assert f"{P}map_decision.py" in nodes, "决策面节点缺失"
     edges = {(e["source"], e["target"]) for e in g["edges"]}
     assert (f"{P}map_decision.py", f"{P}map_facts.py") in edges, \
@@ -213,7 +218,7 @@ def test_expected_graph_replays_clean_via_shared_tarjan():
     import json
     from tests.arch.see1771_scc.replay_scc import tarjan_scc
     g = _expected_graph()
-    nodes = [n["path"] for n in g["nodes"]]
+    nodes = sorted(_expected_nodes(g))
     adj = {}
     for e in g["edges"]:
         adj.setdefault(e["source"], set()).add(e["target"])

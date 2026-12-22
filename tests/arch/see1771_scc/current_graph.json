@@ -1,9 +1,9 @@
 {
  "schema": "see1771-scc-graph/1",
  "anchor": "src/godot_qa_toolkit/attrmap/map_contract.py",
- "node_count": 165,
- "edge_count": 724,
- "import_statement_count": 1076,
+ "node_count": 166,
+ "edge_count": 727,
+ "import_statement_count": 1078,
  "nodes": [
   {
    "path": "src/godot_qa_toolkit/__init__.py",
@@ -403,6 +403,10 @@
   },
   {
    "path": "src/godot_qa_toolkit/measurement/shadowio.py",
+   "domain": "measurement/"
+  },
+  {
+   "path": "src/godot_qa_toolkit/measurement/toolchain.py",
    "domain": "measurement/"
   },
   {
@@ -976,19 +980,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "target": "src/godot_qa_toolkit/measurement/instrument.py",
-   "source_domain": "attrmap/",
-   "target_domain": "measurement/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 187,
-     "statement": "from ..measurement.instrument import inject_toolchain"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
    "target": "src/godot_qa_toolkit/measurement/recipe.py",
    "source_domain": "attrmap/",
    "target_domain": "measurement/",
@@ -997,6 +988,19 @@
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
      "line": 189,
      "statement": "from ..measurement.recipe import build_recipe"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "source_domain": "attrmap/",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
+     "line": 187,
+     "statement": "from ..measurement.toolchain import inject_toolchain"
     }
    ]
   },
@@ -5576,24 +5580,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/measurement/increment.py",
-   "target": "src/godot_qa_toolkit/measurement/instrument.py",
-   "source_domain": "measurement/",
-   "target_domain": "measurement/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1180,
-     "statement": "from .instrument import inject_toolchain"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1396,
-     "statement": "from .instrument import inject_toolchain"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/increment.py",
    "target": "src/godot_qa_toolkit/measurement/orchestrator.py",
    "source_domain": "measurement/",
    "target_domain": "measurement/",
@@ -5620,6 +5606,24 @@
      "file": "src/godot_qa_toolkit/measurement/increment.py",
      "line": 1522,
      "statement": "from .shadowio import force_rmtree"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/increment.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "source_domain": "measurement/",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/measurement/increment.py",
+     "line": 1180,
+     "statement": "from .toolchain import inject_toolchain"
+    },
+    {
+     "file": "src/godot_qa_toolkit/measurement/increment.py",
+     "line": 1396,
+     "statement": "from .toolchain import inject_toolchain"
     }
    ]
   },
@@ -5921,21 +5925,8 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 178,
+     "line": 145,
      "statement": "from ..gdtoolkit_compat import ensure_parser_cache_dir"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/gherkin/__init__.py",
-   "source_domain": "measurement/",
-   "target_domain": "gherkin/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 59,
-     "statement": "from ..gherkin import OPS_VERSION"
     }
    ]
   },
@@ -5967,26 +5958,13 @@
   },
   {
    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/gutexec/version_probe.py",
-   "source_domain": "measurement/",
-   "target_domain": "gutexec/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 77,
-     "statement": "from ..gutexec.version_probe import godot_version_probe"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/instrument.py",
    "target": "src/godot_qa_toolkit/measurement/attribution.py",
    "source_domain": "measurement/",
    "target_domain": "measurement/",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 18,
+     "line": 21,
      "statement": "from .attribution import ATTRIBUTION_ALGO_TAG"
     }
    ]
@@ -5999,7 +5977,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 19,
+     "line": 22,
      "statement": "from .backup import file_key8"
     }
    ]
@@ -6012,17 +5990,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 96,
+     "line": 63,
      "statement": "from . import prepcache"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 181,
+     "line": 148,
      "statement": "from . import prepcache"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 206,
+     "line": 173,
      "statement": "from . import prepcache"
     }
    ]
@@ -6035,21 +6013,21 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 20,
+     "line": 23,
      "statement": "from .probe_templates import _ATTR_FLUSHER_GD, _ATTR_PRE_HOOK_GD, _ATTR_RUN_UUID_PLACEHOLDER, _FLUSHER_GD, _PRE_HOOK_GD"
     }
    ]
   },
   {
    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-   "target": "src/godot_qa_toolkit/measurement/recipe.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
    "source_domain": "measurement/",
    "target_domain": "measurement/",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 85,
-     "statement": "from .recipe import recipe_hash as _recipe_hash"
+     "line": 18,
+     "statement": "from .toolchain import inject_toolchain"
     }
    ]
   },
@@ -6061,7 +6039,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 242,
+     "line": 209,
      "statement": "from ..registry.functions import build_file_registry"
     }
    ]
@@ -6074,7 +6052,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/instrument.py",
-     "line": 243,
+     "line": 210,
      "statement": "from ..registry.manifest import build_probe_manifest_v2"
     }
    ]
@@ -6353,11 +6331,6 @@
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
      "line": 110,
      "statement": "from .instrument import _algo_used, _hook_templates, _prepare_target_file"
-    },
-    {
-     "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
-     "line": 450,
-     "statement": "from .instrument import inject_toolchain"
     }
    ]
   },
@@ -6433,6 +6406,19 @@
      "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
      "line": 842,
      "statement": "from .shadowio import leg_cap_status"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/orchestrator.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "source_domain": "measurement/",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/measurement/orchestrator.py",
+     "line": 450,
+     "statement": "from .toolchain import inject_toolchain"
     }
    ]
   },
@@ -6757,6 +6743,58 @@
      "file": "src/godot_qa_toolkit/measurement/shadowio.py",
      "line": 21,
      "statement": "from .errors import GutTimeoutError, MeasurementError"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "target": "src/godot_qa_toolkit/gherkin/__init__.py",
+   "source_domain": "measurement/",
+   "target_domain": "gherkin/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/measurement/toolchain.py",
+     "line": 22,
+     "statement": "from ..gherkin import OPS_VERSION"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "target": "src/godot_qa_toolkit/gutexec/engine.py",
+   "source_domain": "measurement/",
+   "target_domain": "gutexec/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/measurement/toolchain.py",
+     "line": 14,
+     "statement": "from ..gutexec.engine import godot_command"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "target": "src/godot_qa_toolkit/gutexec/version_probe.py",
+   "source_domain": "measurement/",
+   "target_domain": "gutexec/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/measurement/toolchain.py",
+     "line": 40,
+     "statement": "from ..gutexec.version_probe import godot_version_probe"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "target": "src/godot_qa_toolkit/measurement/recipe.py",
+   "source_domain": "measurement/",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/measurement/toolchain.py",
+     "line": 48,
+     "statement": "from .recipe import recipe_hash as _recipe_hash"
     }
    ]
   },
@@ -11855,19 +11893,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/toolchain_face.py",
-   "target": "src/godot_qa_toolkit/measurement/instrument.py",
-   "source_domain": "toolchain_face.py",
-   "target_domain": "measurement/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/toolchain_face.py",
-     "line": 41,
-     "statement": "from .measurement.instrument import inject_toolchain"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/toolchain_face.py",
    "target": "src/godot_qa_toolkit/measurement/recipe.py",
    "source_domain": "toolchain_face.py",
    "target_domain": "measurement/",
@@ -11881,6 +11906,19 @@
      "file": "src/godot_qa_toolkit/toolchain_face.py",
      "line": 42,
      "statement": "from .measurement.recipe import build_recipe"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/toolchain_face.py",
+   "target": "src/godot_qa_toolkit/measurement/toolchain.py",
+   "source_domain": "toolchain_face.py",
+   "target_domain": "measurement/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/toolchain_face.py",
+     "line": 41,
+     "statement": "from .measurement.toolchain import inject_toolchain"
     }
    ]
   }

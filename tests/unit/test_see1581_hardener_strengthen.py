@@ -334,7 +334,8 @@ def _increment_project(tmp_path: Path) -> tuple[Path, dict, list[str], Path]:
 
 def _fake_arm(monkeypatch):
     import godot_qa_toolkit.measurement.instrument as _instr
-    monkeypatch.setattr(_instr, "inject_toolchain", lambda root, r: r)
+    import godot_qa_toolkit.measurement.toolchain as _tchain
+    monkeypatch.setattr(_tchain, "inject_toolchain", lambda root, r: r)
     monkeypatch.setattr(
         inc_mod, "_run_increment_arm",
         lambda root, targets, recipe, rerun, timeout_s, causal:

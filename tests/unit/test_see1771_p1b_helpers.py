@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import ast
 import inspect
 import sys
 from pathlib import Path
@@ -58,3 +59,32 @@ def test_baseline_helpers_single_definition():
     for name in ("_parse_failing_pairs", "canonical_failure_pairs",
                  "_parse_baseline_failures", "gutconfig_face_args"):
         assert f"def {name}(" not in osrc, f"编排器残留 {name} 第二实现"
+
+
+def test_toolchain_injection_single_definition():
+    """P1c 主题：inject_toolchain 唯一定义 measurement/toolchain.py
+    （只依赖 recipe 层）；instrument 只保留公开别名（身份同对象、
+    不成环）；toolchain_face/map_contract/increment/orchestrator 直取
+    toolchain 命名空间。"""
+    import godot_qa_toolkit.measurement.instrument as instrument_mod
+    import godot_qa_toolkit.measurement.toolchain as toolchain_mod
+
+    assert instrument_mod.inject_toolchain is toolchain_mod.inject_toolchain
+    isrc = inspect.getsource(instrument_mod)
+    assert "def inject_toolchain" not in isrc, "instrument 残留第二实现"
+    ttree = ast.parse(inspect.getsource(toolchain_mod))
+    imported = set()
+    for n in ast.walk(ttree):
+        if isinstance(n, ast.Import):
+            imported.update(a.name for a in n.names)
+        elif isinstance(n, ast.ImportFrom) and n.level > 0:
+            imported.add(f"rel{'+.' * (n.level - 1)}{n.module or ''}")
+        elif isinstance(n, ast.ImportFrom):
+            imported.add(n.module or "")
+    bad = [m for m in imported if "coverage" in m]
+    assert not bad, f"toolchain 注入面不得 import coverage（只依赖 recipe 层）: {bad}"
+    # 消费方命名空间直取
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    from godot_qa_toolkit.attrmap import verdict_source  # noqa: F401
+    assert "from ..measurement.toolchain import inject_toolchain" in \
+        inspect.getsource(mc)

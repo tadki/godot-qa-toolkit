@@ -1177,7 +1177,7 @@ def run_attribution_increment(project_root: "str | Path",
         _baseline = load_baseline(baseline_path)
         _since = int((_baseline.get("increment") or {})
                      .get("increments_since_full") or 0)
-        from .instrument import inject_toolchain
+        from .toolchain import inject_toolchain
         _inputs, _extra = build_increment_plan(
             _root, inject_toolchain(_root, dict(recipe)), _baseline,
             changed_files, _since, calibration_every=calibration_every,
@@ -1393,7 +1393,7 @@ def _run_attribution_increment_locked(
     # run_measurement 自行注入并据此计算 pristine hash；若传已注入配方，
     # pristine 会被写成注入域 hash → 映射永久"不新鲜"自锁。
     raw_recipe = dict(recipe)
-    from .instrument import inject_toolchain
+    from .toolchain import inject_toolchain
     recipe = inject_toolchain(root, dict(recipe))
     inputs = plan.inputs
     since_full = int(inputs.since_full or 0)

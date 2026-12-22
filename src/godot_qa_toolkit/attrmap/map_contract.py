@@ -29,14 +29,14 @@ from ..map_plan import (
     check_view_contract,
     decide,
 )
-from ..attrmap.verdict_source import (
+from ..attrmap.verdict_source import _load_map_doc
+from ..attrmap.map_fresh import (
     BaselineSourceError,
     _assert_map_arm_valid,
     _assert_map_schema,
-    _load_map_doc,
     assert_map_fresh,
-    features_disk_sha256,
 )
+from ..map_facts import features_disk_sha256
 from ..map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
 from .map_source import map_path
 
@@ -122,7 +122,7 @@ def _collect_factors(root: str, doc: dict,
         _assert_map_arm_valid(doc)
     except BaselineSourceError as e:
         factors.append(Factor("arms", "structure", f"arms: {e}"))
-    from ..attrmap.verdict_source import (
+    from ..attrmap.map_fresh import (
         _assert_recipe_pristine,
         _assert_target_files,
         _assert_tests_face,

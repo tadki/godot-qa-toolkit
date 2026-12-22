@@ -69,7 +69,7 @@ def _evaluate(root: str, rel: str, doc: dict) -> dict:
     if not mapping["file_sha256_bound"]:
         return {"ok": False, "reason": "file_binding_missing_or_stale",
                 "scripts": [], "ambiguous": [], "mapping": mapping}
-    from ..attrmap.verdict_source import BaselineSourceError, assert_map_fresh
+    from ..attrmap.map_fresh import BaselineSourceError, assert_map_fresh
 
     try:
         assert_map_fresh(root, doc, [rel])

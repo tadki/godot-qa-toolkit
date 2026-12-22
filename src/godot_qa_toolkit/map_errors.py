@@ -24,3 +24,11 @@ class MapLockWaitTimeoutError(MapContractError):
         super().__init__(message)
         self.cap_s = cap_s
         self.source = source
+
+
+class BaselineSourceError(Exception):
+    """map 源基线不可用（缺失/过期/与当前树不一致）——具名 fail-loud。
+
+    （SEE-1771 P3a：原定义在 attrmap/verdict_source.py，随断言门归位
+    map_fresh 一并中立化；verdict_source 再导出供既有消费方兼容。）
+    """

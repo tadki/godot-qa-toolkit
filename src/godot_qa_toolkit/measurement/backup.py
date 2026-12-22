@@ -18,13 +18,9 @@ from pathlib import Path
 from ..coverage.probe import PROBE_PREFIX as PROBE_RESIDUE_MARK
 
 
-class MeasurementError(Exception):
-    """measurement 编排入参/前置违例（recipe 非法、目标缺失、GUT 缺失）。"""
-
-
-class GutTimeoutError(MeasurementError):
-    """单次 GUT 拉起超时（§SPEC-047：与拉起失败/执行异常是两种语义——
-    超时按名排除、命令成功；其余「没跑成」= 续新作废）。"""
+# MeasurementError/GutTimeoutError 唯一定义在 measurement/errors.py
+# （P1b 归位）；本模块 re-export 供历史测试缝兼容，新消费方直取 errors。
+from .errors import GutTimeoutError, MeasurementError
 
 
 def file_key8(relpath: str) -> str:

@@ -22,7 +22,8 @@ from ..gherkin.suite import (
     compile_keys_to_suite,
     create_suite_dir,
 )
-from .backup import MeasurementError, _backup_base, _rel_within_root, batch_sink_name
+from .errors import MeasurementError
+from .backup import _backup_base, _rel_within_root, batch_sink_name
 from .crapbuild import _cause_tail
 from .probe_templates import (
     _AUTOLOAD_NAME,

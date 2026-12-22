@@ -18,7 +18,8 @@ from ..gutexec.cold import run_once as _gutexec_run_once
 from ..gutexec.types import RunRequest
 from ..gutexec.engine import GlobalGodotGate
 from ..gutexec.engine import BinaryConfigError, godot_command, spawn_godot
-from .backup import GutTimeoutError, MeasurementError, file_key8
+from .errors import GutTimeoutError, MeasurementError
+from .backup import file_key8
 
 
 def _raw_project_path(root: str) -> str:

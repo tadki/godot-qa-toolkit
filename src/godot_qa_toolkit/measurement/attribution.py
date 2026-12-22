@@ -1161,7 +1161,7 @@ def _attribution_write_artifact(artifact: dict,
     跟随写出（Atlas 复核 R5：非裸抛形态，不在收口范围）。"""
     if not attribution_out:
         return None
-    from .backup import MeasurementError
+    from .errors import MeasurementError
 
     out_p = Path(attribution_out)
     try:

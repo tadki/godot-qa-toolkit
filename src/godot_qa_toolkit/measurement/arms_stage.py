@@ -9,7 +9,8 @@ import shutil
 from pathlib import Path
 
 from ..grammar_override import GrammarDriftError
-from .backup import MeasurementError, batch_sink_name
+from .errors import MeasurementError
+from .backup import batch_sink_name
 from .probe_templates import (
     _ATTR_CTX_RELPATH,
     _FLUSHER_RELPATH,

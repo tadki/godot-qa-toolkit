@@ -44,7 +44,8 @@ from ..gherkin.suite import (
     create_suite_dir,
     reconcile,
 )
-from .backup import MeasurementError, _backup_base, batch_sink_name, file_key8
+from .errors import MeasurementError
+from .backup import _backup_base, batch_sink_name, file_key8
 from .crapbuild import _cause_tail, _pairs_sha256  # noqa: F401
 from .arms_stage import (  # noqa: F401 — 迁移绑定保持既有补丁面
     _arm_inject_root,
@@ -1559,7 +1560,7 @@ def guard_gut_face_not_fully_excluded(recipe: dict) -> None:
     臂启动 GUT 之前——serial 与 --arms-parallel 两种形态共用本入口
     （execute_arms 顶部）；此前检查在 gut_full 臂舞台内，并行形态下
     gherkin 臂会先并发跑完 GUT 腿。"""
-    from .backup import MeasurementError
+    from .errors import MeasurementError
     from .orchestrator import gut_dirs_after_exclusions
 
     face = list((recipe.get("gut_face") or {}).get("dirs") or [])

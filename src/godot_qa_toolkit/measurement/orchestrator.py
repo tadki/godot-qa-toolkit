@@ -72,8 +72,8 @@ from .shadowio import (
     _read_attr_merged,
     _read_registries,
 )
+from .errors import MeasurementError
 from .backup import (
-    MeasurementError,
     file_key8,
     _rel_within_root,
     batch_sink_name,

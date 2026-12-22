@@ -1240,7 +1240,7 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
     from ..gherkin.addon import AddonError
     from ..gherkin.run import GherkinRunError
     from ..gherkin.suite import SuiteError
-    from .backup import MeasurementError
+    from .errors import MeasurementError
 
     t_gh = time.monotonic()
     try:

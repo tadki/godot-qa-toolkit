@@ -24,8 +24,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .map_errors import MapContractError, MapLockWaitTimeoutError  # noqa: F401 — 契约面再导出（内部决策表沿用）
-
 # feature 臂级全量的台账原因码（§1.1 / O-9）
 MISSING_FINGERPRINT_FULL = "gherkin_face_missing_fingerprint_full"
 GHERKIN_OVERFLOW_FULL = "gherkin_rerun_surface_too_large_fallback"
@@ -35,50 +33,9 @@ ARM_FULL_FLAG = "gherkin_arm_full:"
 # Godot 进程、地图字节不变；A-14 的两臂全量动作由此取代）
 UNCLASSIFIABLE_PREFIX = "increment_not_eligible"
 
-
-def _assert_table_present(doc: dict) -> None:
-    """§SPEC-025：verdict 表在场（缺表 = 表不守恒，拒装）。"""
-    if "test_verdicts" not in (doc or {}):
-        raise MapContractError(
-            "MapView contract violation (§SPEC-025): attribution map "
-            "is missing `test_verdicts` — rebuild the map")
-
-
-def _assert_no_dropped_residue(doc: dict) -> None:
-    """§SPEC-028：dropped 无残留——increment 披露的已删 feature 身份
-    不得残留在 verdict 表。"""
-    dropped = ((doc.get("increment") or {})
-               .get("gherkin_dropped_features")) or []
-    table = doc.get("test_verdicts") or {}
-    residue = [k for k in sorted(table)
-               if any(k.startswith(f"gherkin://feature/{dk}::")
-                      for dk in dropped)]
-    if residue:
-        raise MapContractError(
-            "MapView contract violation (§SPEC-028): dropped feature "
-            f"identities still in verdict table: {residue[:6]}")
-
-
-def _assert_no_invalid_edges(doc: dict) -> None:
-    """§SPEC-015：invalid 臂边不出场——invalid 臂的归属映射不得对外
-    暴露（arms 块与 arms_state 一致性门）。"""
-    states = doc.get("arms_state") or {}
-    arms = doc.get("arms") or {}
-    invalid_exposed = [name for name, st in states.items()
-                       if st.get("state") == "invalid" and name in arms]
-    if invalid_exposed:
-        raise MapContractError(
-            "MapView contract violation (§SPEC-015): invalid arm "
-            f"edges exposed in map: {invalid_exposed}")
-
-
-def check_view_contract(doc: dict) -> None:
-    """MapView 构造期三断言的纯函数单源（C3-R32：status 探测、增量管线
-    装填序前移与视图构造共用同一实现；§SPEC-025 / §SPEC-028 / §SPEC-015，
-    文案不变）。"""
-    _assert_table_present(doc)
-    _assert_no_dropped_residue(doc)
-    _assert_no_invalid_edges(doc)
+# MapView 构造期三断言（§SPEC-025/028/015）自 r2.4（P3b）起唯一实现点
+# 迁 `attrmap/map_view.py::check_view_contract`（值对象本体随迁）——
+# 本决策表只保留因素收集与规则仲裁。
 
 
 @dataclass(frozen=True)

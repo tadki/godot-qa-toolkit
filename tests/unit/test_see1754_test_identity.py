@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from godot_qa_toolkit.attrmap import verdict_source
+from godot_qa_toolkit.attrmap import map_view as verdict_source_view
 from godot_qa_toolkit import test_identity
 from godot_qa_toolkit.mutation import equivalent
 
@@ -69,8 +69,8 @@ def test_equivalent_guard_variants_share_helper():
 def test_red_entries_keeps_conservation_fail_loud():
     """判定表守恒（§SPEC-025）只在 verdict_source：缺 test_verdicts 具名
     raise，不得当空红集静默放行。"""
-    with pytest.raises(verdict_source.BaselineSourceError):
-        verdict_source._red_entries({"tests_face": ["tests/a.gd"]})
+    with pytest.raises(verdict_source_view.BaselineSourceError):
+        verdict_source_view._red_entries({"tests_face": ["tests/a.gd"]})
 
 
 def test_equivalent_guard_table_lenient_without_verdicts():
@@ -83,6 +83,6 @@ def test_red_entries_script_resolution_uses_shared_helper():
     doc = {"tests_face": ["tests/unit/foo.gd"],
            "test_verdicts": {"foo.gd::test_red": {
                "verdict": "red", "classification": "new"}}}
-    reds = verdict_source._red_entries(doc)
+    reds = verdict_source_view._red_entries(doc)
     assert reds["foo.gd::test_red"][1] == "res://tests/unit/foo.gd"
     assert reds["foo.gd::test_red"][2] == "test_red"

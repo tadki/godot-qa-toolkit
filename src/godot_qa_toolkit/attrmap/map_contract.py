@@ -16,20 +16,24 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
+from ..map_errors import MapContractError
 from ..map_plan import (
     MISSING_FINGERPRINT_FULL,
-    MapContractError,
     Factor,
     FactorReport,
     PlanInputs,
     RefreshPlan,
-    check_view_contract,
     decide,
 )
 from ..attrmap.verdict_source import _load_map_doc
+# P3b（r2.4）：MapView 值对象本体、构造期三断言与可执行红集读取逻辑
+# 归 `map_view`；本门面只以子类承载 `map_source` 背书的视图查询
+# （tests_for/gherkin_gate）——`map_view → map_source` 边在 map_source
+# 仍居跨域环内的过渡期被 SCC 硬门禁（≤15/36）推迟（Atlas 实测预警，
+# 延迟 import 同计边集），环断后并入基类。
+from .map_view import MapView as _MapViewBase
 from ..attrmap.map_fresh import (
     BaselineSourceError,
     _assert_map_arm_valid,
@@ -726,22 +730,13 @@ def _refresh_locked(root: str, files: "list[str]",
         outcome["renewal"] = renewal_meta
     return outcome
 
-@dataclass
-class MapView:
+class MapView(_MapViewBase):
     """薄只读视图（只作为 `refresh`/`status` fresh 的返回值）。
 
-    构造期三断言（QA 反例转常驻测试）：§SPEC-025 verdict 表在场、
-    §SPEC-028 dropped 无残留、§SPEC-015 invalid 臂边不出场。
-    `map_path` 供披露使用（定案 22：消费方不得自行从裸路径构造视图）。"""
-
-    project_root: str
-    doc: dict
-    map_path: str = ""
-
-    def __post_init__(self) -> None:
-        # 三断言单源在 `map_plan.check_view_contract`（C3-R32：status 探测
-        # / 装填序前移共用同一实现；本视图构造是其中之一的出场点）。
-        check_view_contract(self.doc)
+    值对象本体（字段、构造期三断言、executable_reds/projection_inputs
+    读取逻辑）在 `map_view.MapView`（P3b，r2.4）；本子类只承载
+    `map_source` 背书的视图查询——`map_view → map_source` 边被 SCC
+    过渡门禁推迟（见模块顶部接线说明），环断后并入基类。"""
 
     # ---- 选面查询（委托既有单一实现，视图只做薄封装）----
     def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
@@ -752,22 +747,8 @@ class MapView:
                                  (self.doc.get("arms") or {})
                                  .get("gut_full") or {}, rel)
 
-    # ---- 仅可执行 GUT 红集（mutation 判定消费；gherkin 身份不可执行）----
-    def executable_reds(self) -> "dict[str, tuple[str, str, str]]":
-        from ..attrmap.verdict_source import _red_entries
-
-        out: dict[str, tuple[str, str, str]] = {}
-        for ident, (cls, script, name) in _red_entries(self.doc).items():
-            out[ident] = (cls, script, name)
-        return out
-
     # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
     def gherkin_gate(self, rel: str) -> dict:
         from .map_source import gherkin_disclosure as _gherkin_disclosure
 
         return _gherkin_disclosure(self.doc, rel)
-
-    # ---- 投影输入（每文件可插桩行全集）
-    def projection_inputs(self, rel: str) -> "list[int]":
-        return list((self.doc.get("instrumentable_lines") or {}).get(rel)
-                    or [])

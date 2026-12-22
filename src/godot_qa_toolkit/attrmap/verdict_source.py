@@ -29,6 +29,9 @@ from ..map_errors import BaselineSourceError
 # r2.3 已撤除，断言/drift 助手消费方直取 attrmap.map_fresh。
 from .map_fresh import assert_map_fresh, _map_drift, _production_universe
 _assert_fresh = assert_map_fresh  # 内部历史调用点别名
+# P3b（r2.4）：视图契约三断言与可执行红集读取逻辑归 `map_view` 值对象
+# 家（自本模块/map_plan 迁入），本模块只保留消费。
+from .map_view import _red_entries, check_view_contract
 
 
 def baseline_source() -> str:
@@ -60,41 +63,6 @@ def _load_map_doc(project_root: str) -> dict:
 
     # pristine=None 且无建图事实（合成夹具/建图时即不可构建）→ 跳过该
     # 项保持现状（其余门仍在）
-
-
-def _red_entries(doc: dict) -> "dict[str, tuple[str, str]]":
-    """mutation 判定只消费可执行测试面（gut_full：`res://` 全路径与测试
-    脚本 basename 两种形态；gherkin 身份不可执行、只披露不参与）。
-
-    §SPEC-025：/7 产物缺 `test_verdicts` 键 = 表不守恒——具名 fail-loud，
-    不得当空红集静默放行（旧 /6 产物已被 schema 门拒绝）。
-    SEE-1754 §SPEC-010：键形归一/脚本恢复/身份拆分与 equivalent 宽松侧
-    共用 test_identity 底座；守恒门与 gherkin 跳过只留在本侧。"""
-    if "test_verdicts" not in doc:
-        raise BaselineSourceError(
-            "baseline_source=map: /7 attribution map is missing "
-            "`test_verdicts` (verdict table not conserved; §SPEC-025) — "
-            "rebuild the map")
-    from ..test_identity import (basename_registry, resolve_script,
-                                 split_script_test)
-    out: dict[str, tuple[str, str, str]] = {}
-    # C3-R10：测试面清单 basename → 完整路径反查（verdict 表绿测条目本
-    # 无 script 键；毒化/增量补表的红测回退裸 basename 时经测试面恢复
-    # 目录信息，否则 --tests 目录前缀过滤把红对误滤空）
-    registry = basename_registry(doc.get("tests_face"))
-    for ident, entry in (doc.get("test_verdicts") or {}).items():
-        if str(ident).startswith("gherkin://"):
-            continue
-        if entry.get("verdict") == "red":
-            # §SPEC-030/D10：script 分量优先取表内完整路径（同名碰撞按
-            # 完整路径消歧——基线合成不得按 basename 把另一目录绿杀手
-            # 误跳过）；表内无 script 回退归属注册表（裸 basename 宇宙）
-            # 再回退身份段规范为 `res://` 形态。
-            script = resolve_script(entry.get("script"), ident, registry)
-            _head, test_name = split_script_test(ident)
-            out[ident] = (entry.get("classification") or "new",
-                          script, test_name)
-    return out
 
 
 def _synthesize_tail(red_pairs: "set[tuple[str, str]]") -> str:
@@ -299,11 +267,10 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         tmp_doc = load_map(tmp)
         assert_map_fresh(project_root, tmp_doc, targets)
         # C3-R32/C-6（I7）：视图契约三断言前移到不可逆写入之前（纯函数
-        # 单源 `map_plan.check_view_contract`；S9：MapView 只在 map_contract
-        # 构造）——增量产物违反 §SPEC-025/028/015 时具名失败、旧图字节
-        # 不变（此前先替换后构造，失败路径旧图已被换掉，X2.2）。
-        from ..map_plan import check_view_contract
-
+        # 单源 `map_view.check_view_contract`，P3b 起随值对象家；S9：
+        # MapView 只在 map_contract 构造）——增量产物违反
+        # §SPEC-025/028/015 时具名失败、旧图字节不变（此前先替换后构造，
+        # 失败路径旧图已被换掉，X2.2）。
         check_view_contract(tmp_doc)
         _os.replace(tmp, path)
         # §SPEC-058：增量落盘同样补自含忽略（地图写入路径三处落点之一）

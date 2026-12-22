@@ -4,8 +4,8 @@
  "note": "SEE-1782 P3a 返修后当前真树跨域 SCC 诱导子图（15 节点 / 36 边；r2.3 P3a 返修摘除 map_fresh→map_source 回接、map_fresh 退出环——与 P2b 绿点同口径 15 节点、36 边 ≤ 37）。全图见 current_graph.json。unique_statements 按 (file, 归一 statement) 去重。",
  "node_count": 15,
  "edge_count": 36,
- "import_statement_count": 66,
- "unique_statements": 61,
+ "import_statement_count": 65,
+ "unique_statements": 60,
  "nodes": [
   "src/godot_qa_toolkit/attrmap/face_events.py",
   "src/godot_qa_toolkit/attrmap/map_build.py",
@@ -97,7 +97,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 462,
+     "line": 466,
      "statement": "from ..attrmap.face_events import capture_changed_test_events, record_prepare_events"
     }
    ]
@@ -110,37 +110,37 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 41,
+     "line": 45,
      "statement": "from .map_source import map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 55,
+     "line": 59,
      "statement": "from .map_source import _current_report_recipe_hash"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 318,
+     "line": 322,
      "statement": "from .map_source import map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 492,
+     "line": 496,
      "statement": "from .map_source import _refresh_lock, map_path, resolve_map_lock_wait_s"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 596,
+     "line": 600,
      "statement": "from .map_source import MutationSelectionError, SelectionError, load_map, map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 749,
+     "line": 744,
      "statement": "from .map_source import tests_for_target as _tests_for_target"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 766,
+     "line": 752,
      "statement": "from .map_source import gherkin_disclosure as _gherkin_disclosure"
     }
    ]
@@ -153,28 +153,23 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 32,
+     "line": 30,
      "statement": "from ..attrmap.verdict_source import _load_map_doc"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 169,
+     "line": 173,
      "statement": "from ..attrmap.verdict_source import _prepare_drift_state"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 538,
+     "line": 542,
      "statement": "from ..attrmap.verdict_source import _prepare_build_missing, _prepare_full_rebuild, _prepare_increment_renewal"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 599,
+     "line": 603,
      "statement": "from ..attrmap.verdict_source import _prepare_build_missing, _prepare_drift_state"
-    },
-    {
-     "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 757,
-     "statement": "from ..attrmap.verdict_source import _red_entries"
     }
    ]
   },
@@ -186,7 +181,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/map_contract.py",
-     "line": 188,
+     "line": 192,
      "statement": "from ..measurement.increment import build_increment_plan"
     }
    ]
@@ -225,12 +220,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 190,
+     "line": 158,
      "statement": "from .map_source import MutationSelectionError"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 333,
+     "line": 300,
      "statement": "from .map_source import MutationSelectionError"
     }
    ]
@@ -243,7 +238,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 353,
+     "line": 320,
      "statement": "from ..attrmap.map_contract import refresh"
     }
    ]
@@ -256,42 +251,42 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 40,
+     "line": 43,
      "statement": "from .map_source import MutationSelectionError, SelectionError, load_map, map_path"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 190,
+     "line": 158,
      "statement": "from .map_source import MutationSelectionError"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 212,
+     "line": 180,
      "statement": "from .map_source import _fresh_recipe_hash"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 244,
+     "line": 212,
      "statement": "from .map_source import load_map"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 310,
+     "line": 277,
      "statement": "from .map_source import _ensure_map_dir_self_ignored"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 333,
+     "line": 300,
      "statement": "from .map_source import MutationSelectionError"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 354,
+     "line": 321,
      "statement": "from .map_source import SelectionError as _SelErr"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 368,
+     "line": 335,
      "statement": "from .map_source import load_map, map_path"
     }
    ]
@@ -304,12 +299,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 245,
+     "line": 213,
      "statement": "from ..measurement.increment import IncrementError, run_attribution_increment"
     },
     {
      "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-     "line": 283,
+     "line": 251,
      "statement": "from ..measurement.increment import fallback_full_face"
     }
    ]

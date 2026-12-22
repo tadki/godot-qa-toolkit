@@ -283,7 +283,7 @@ def test_d10_empty_script_red_key_not_emitted():
 
 def test_d10_red_entries_full_path_script_for_skip():
     """基线合成按表内完整 script 精确跳过（另一目录同名绿杀手不误跳）。"""
-    import godot_qa_toolkit.attrmap.verdict_source as vs
+    import godot_qa_toolkit.attrmap.map_view as mv
 
     doc = {
         "schema_version": "test-attribution/7",
@@ -296,7 +296,7 @@ def test_d10_red_entries_full_path_script_for_skip():
                  "script": "res://tests/nested/test_dup.gd"},
         },
     }
-    reds = vs._red_entries(doc)
+    reds = mv._red_entries(doc)
     assert len(reds) == 1
     (_ident, (_cls, script, name)) = next(iter(reds.items()))
     assert script == "res://tests/nested/test_dup.gd"

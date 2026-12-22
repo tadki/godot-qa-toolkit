@@ -1449,20 +1449,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-   "target": "src/godot_qa_toolkit/map_plan.py",
-   "evidence": [
-    {
-     "line": 728,
-     "kind": "D",
-     "statement": "from ..map_plan import check_view_contract",
-     "imported_names": [
-      "check_view_contract"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
    "target": "src/godot_qa_toolkit/measurement/increment.py",
    "evidence": [
     {
@@ -1503,42 +1489,6 @@
      "statement": "from ..measurement.recipe import build_recipe",
      "imported_names": [
       "build_recipe"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-   "target": "src/godot_qa_toolkit/test_identity.py",
-   "evidence": [
-    {
-     "line": 285,
-     "kind": "D",
-     "statement": "from ..test_identity import (basename_registry, resolve_script, split_script_test)",
-     "imported_names": [
-      "basename_registry",
-      "resolve_script",
-      "split_script_test"
-     ]
-    },
-    {
-     "line": 285,
-     "kind": "D",
-     "statement": "from ..test_identity import (basename_registry, resolve_script, split_script_test)",
-     "imported_names": [
-      "basename_registry",
-      "resolve_script",
-      "split_script_test"
-     ]
-    },
-    {
-     "line": 285,
-     "kind": "D",
-     "statement": "from ..test_identity import (basename_registry, resolve_script, split_script_test)",
-     "imported_names": [
-      "basename_registry",
-      "resolve_script",
-      "split_script_test"
      ]
     }
    ]
@@ -11042,30 +10992,6 @@
      "statement": "from .digest import sha256_file",
      "imported_names": [
       "sha256_file"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/map_plan.py",
-   "target": "src/godot_qa_toolkit/map_errors.py",
-   "evidence": [
-    {
-     "line": 27,
-     "kind": "M",
-     "statement": "from .map_errors import MapContractError, MapLockWaitTimeoutError",
-     "imported_names": [
-      "MapContractError",
-      "MapLockWaitTimeoutError"
-     ]
-    },
-    {
-     "line": 27,
-     "kind": "M",
-     "statement": "from .map_errors import MapContractError, MapLockWaitTimeoutError",
-     "imported_names": [
-      "MapContractError",
-      "MapLockWaitTimeoutError"
      ]
     }
    ]
@@ -30750,6 +30676,36 @@
      "reason": "r2.3 P3a 返修实现：from ..map_errors import BaselineSourceError（verdict_source.py:25）"
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.4 P3b 实现：MapContractError 改直取 map_errors 单源（原经 map_plan 契约面再导出，该再导出随三断言迁出撤除）"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_view.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.4 P3b 实现：MapView 构造期三断言（check_view_contract）与守恒门自 map_plan/verdict_source 迁入本值对象家，具名错误取自 map_errors 叶"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_view.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.4 P3b 实现：verdict_source 消费 map_view 的 check_view_contract（增量装填序前移）与 _red_entries（基线合成）——读取逻辑随值对象家，非兼容再导出"
+    }
+   ]
   }
  ],
  "removed_edges": [
@@ -31125,6 +31081,98 @@
      "file": "src/godot_qa_toolkit/attrmap/map_fresh.py",
      "line": 34,
      "statement": "r2.3 摘除：7906dfbf 曾以函数内延迟 import 消费 map_source._fresh_recipe_hash/_current_report_recipe_hash（原 :34/:61），返修改直取 toolchain_face 公共名"
+    }
+   ]
+  },
+  {
+   "id": 88,
+   "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
+   "target": "src/godot_qa_toolkit/map_plan.py",
+   "evidence": [
+    {
+     "line": 728,
+     "kind": "D",
+     "statement": "from ..map_plan import check_view_contract",
+     "imported_names": [
+      "check_view_contract"
+     ]
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
+     "line": 0,
+     "statement": "r2.4 摘除：check_view_contract 迁 map_view 后 verdict_source 与 map_plan 已无 import（唯一连接是三断言延迟消费，随迁改向）（r2.4 按最终真实树摘除）"
+    }
+   ]
+  },
+  {
+   "id": 89,
+   "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
+   "target": "src/godot_qa_toolkit/test_identity.py",
+   "evidence": [
+    {
+     "line": 285,
+     "kind": "D",
+     "statement": "from ..test_identity import (basename_registry, resolve_script, split_script_test)",
+     "imported_names": [
+      "basename_registry",
+      "resolve_script",
+      "split_script_test"
+     ]
+    },
+    {
+     "line": 285,
+     "kind": "D",
+     "statement": "from ..test_identity import (basename_registry, resolve_script, split_script_test)",
+     "imported_names": [
+      "basename_registry",
+      "resolve_script",
+      "split_script_test"
+     ]
+    },
+    {
+     "line": 285,
+     "kind": "D",
+     "statement": "from ..test_identity import (basename_registry, resolve_script, split_script_test)",
+     "imported_names": [
+      "basename_registry",
+      "resolve_script",
+      "split_script_test"
+     ]
+    },
+    {
+     "file": "src/godot_qa_toolkit/attrmap/verdict_source.py",
+     "line": 0,
+     "statement": "r2.4 摘除：_red_entries 迁 map_view，test_identity 消费随迁（map_view→test_identity 落图）（r2.4 按最终真实树摘除）"
+    }
+   ]
+  },
+  {
+   "id": 90,
+   "source": "src/godot_qa_toolkit/map_plan.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "evidence": [
+    {
+     "line": 27,
+     "kind": "M",
+     "statement": "from .map_errors import MapContractError, MapLockWaitTimeoutError",
+     "imported_names": [
+      "MapContractError",
+      "MapLockWaitTimeoutError"
+     ]
+    },
+    {
+     "line": 27,
+     "kind": "M",
+     "statement": "from .map_errors import MapContractError, MapLockWaitTimeoutError",
+     "imported_names": [
+      "MapContractError",
+      "MapLockWaitTimeoutError"
+     ]
+    },
+    {
+     "file": "src/godot_qa_toolkit/map_plan.py",
+     "line": 0,
+     "statement": "r2.4 摘除：三断言迁 map_view 后 map_plan 回归零具名错误的纯决策表，错误再导出行撤除（r2.4 按最终真实树摘除）"
     }
    ]
   }
@@ -31656,6 +31704,36 @@
      "reason": "r2.3 P3a 返修实现：from ..map_errors import BaselineSourceError（verdict_source.py:25）"
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.4 P3b 实现：MapContractError 改直取 map_errors 单源（原经 map_plan 契约面再导出，该再导出随三断言迁出撤除）"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/map_view.py",
+   "target": "src/godot_qa_toolkit/map_errors.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.4 P3b 实现：MapView 构造期三断言（check_view_contract）与守恒门自 map_plan/verdict_source 迁入本值对象家，具名错误取自 map_errors 叶"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_view.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.4 P3b 实现：verdict_source 消费 map_view 的 check_view_contract（增量装填序前移）与 _red_entries（基线合成）——读取逻辑随值对象家，非兼容再导出"
+    }
+   ]
   }
  ],
  "decision_surface": {
@@ -31698,23 +31776,23 @@
   ]
  },
  "role": "expected-graph",
- "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 763 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.3：P3a 返修按最终真实树订正（verdict_source 自用边补入、map_fresh 直取 toolchain_face、幻影路径订正、随迁边摘除入账）；由同一 Tarjan 重放跨域 SCC=0；取代 r2.2。",
+ "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 763 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.4：P3b 按最终真实树订正（map_view 值对象家三边补入、随迁三边摘除入账；map_view→map_source 计划边因 SCC 过渡门禁暂缓接线）；由同一 Tarjan 重放跨域 SCC=0；取代 r2.3。",
  "revision": {
-  "tag": "r2.3",
-  "delta": "+2/−3 新差量：verdict_source→map_fresh、verdict_source→map_errors 补入（私有再导出层撤除后的自用真实边）；map_fresh→map_source 摘除（recipe 双面哈希改直取中立叶 toolchain_face，跨域 SCC 回 ≤15）；verdict_source→coverlink、verdict_source→measurement/classify 摘除（消费随迁 map_fresh）。另 map_fresh→map_errors 自 attrmap/map_errors.py 幻影路径订正至顶层 map_errors.py 实路径。edges 764→763；nodes 172 unchanged",
-  "reason": "P3a 返修（SEE-1782）按最终真实树订正：verdict_source 撤 map_fresh 私有兼容再导出层并按自用绑定补真实边；map_fresh 断言直取 toolchain_face 公共名断 map_source 回接，跨域 SCC 回 P2b 绿点口径（实测 15 节点/36 边 ≤ 15/37）；coverlink/classify 消费已随迁 map_fresh。",
+  "tag": "r2.4",
+  "delta": "+3/−3：map_view 值对象家落地（P3b）——补入 map_contract→map_errors（错误单源直取）、map_view→map_errors（三断言+守恒门随迁）、verdict_source→map_view（check_view_contract/_red_entries 消费）；摘除 verdict_source→map_plan、verdict_source→test_identity、map_plan→map_errors（读取逻辑随迁后连接消失）。map_contract→map_view 与 map_view→test_identity 落入 r2.3 既有计划边（不再计 EXP_ONLY）；map_view→map_source 按 SCC 过渡硬门禁暂不接线（Atlas f0d27115 实测预警），留作 added_edges 计划边。edges 763→763；nodes 172 unchanged",
+  "reason": "P3b（SEE-1782）按最终真实树订正：map_view 承载 MapView 本体、构造期三断言与可执行红集读取逻辑；map_contract 以子类承载 map_source 背书视图查询（tests_for/gherkin_gate）避免过渡期 SCC 15→16；map_plan 回归纯决策表。重放跨域 SCC=0，真树 SCC 实测 15 节点/36 边（≤15/36 硬门禁）。",
   "removed": [
    {
     "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-    "target": "src/godot_qa_toolkit/coverlink.py"
+    "target": "src/godot_qa_toolkit/map_plan.py"
    },
    {
     "source": "src/godot_qa_toolkit/attrmap/verdict_source.py",
-    "target": "src/godot_qa_toolkit/measurement/classify.py"
+    "target": "src/godot_qa_toolkit/test_identity.py"
    },
    {
-    "source": "src/godot_qa_toolkit/attrmap/map_fresh.py",
-    "target": "src/godot_qa_toolkit/attrmap/map_source.py"
+    "source": "src/godot_qa_toolkit/map_plan.py",
+    "target": "src/godot_qa_toolkit/map_errors.py"
    }
   ]
  }

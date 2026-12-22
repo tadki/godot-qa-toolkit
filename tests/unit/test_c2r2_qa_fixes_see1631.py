@@ -18,9 +18,8 @@ from godot_qa_toolkit.mutation.reporting import (
     _classify_worker_leg_impl,
     _classify_mutant_run,
 )
-from godot_qa_toolkit.attrmap.verdict_source import (
-    BaselineSourceError, _red_entries,
-)
+from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
+from godot_qa_toolkit.attrmap.map_view import _red_entries
 
 
 # --------------------------------------------------------------------------
@@ -196,7 +195,7 @@ def test_d2_removed_test_script_drops_verdicts():
 
 def test_d2_missing_table_returns_none_consumer_fail_loud():
     from godot_qa_toolkit.measurement.increment import _merged_test_verdicts
-    from godot_qa_toolkit.attrmap.verdict_source import _red_entries
+    from godot_qa_toolkit.attrmap.map_view import _red_entries
 
     assert _merged_test_verdicts({"arms": {}}, [], set(), set(), set(),
                                  None, set(), set()) is None

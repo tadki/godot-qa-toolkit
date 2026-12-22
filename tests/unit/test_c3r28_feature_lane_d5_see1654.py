@@ -262,7 +262,7 @@ def test_gut_side_fallbacks_unchanged():
     失配）保持两臂全量——D5 只切分 feature 面，不把 GUT 因素放成增量。
     C3-R32（§1.4）：feature 上限仲裁移入 `map_plan.decide`——
     `_fallback_reason` 只承载 GUT 侧链，形参面收窄（取值语义不变）。"""
-    from godot_qa_toolkit.measurement.increment import _fallback_reason
+    from godot_qa_toolkit.map_decision import _fallback_reason
 
     classes = {"prod_new": [], "content_new": [], "feature_new": []}
     assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05) == \

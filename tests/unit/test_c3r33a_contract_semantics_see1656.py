@@ -66,7 +66,7 @@ def _classes(**over):
 
 
 def _increment_plan(proj, doc, changed):
-    from godot_qa_toolkit.measurement.increment import build_increment_plan
+    from godot_qa_toolkit.map_decision import build_increment_plan
 
     return build_increment_plan(proj, _injected_recipe(proj), doc,
                                 list(changed), 0)

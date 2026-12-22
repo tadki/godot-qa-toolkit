@@ -55,7 +55,7 @@ def _injected_recipe(proj):
 
 
 def _plan_of(proj, doc, changed):
-    from godot_qa_toolkit.measurement.increment import build_increment_plan
+    from godot_qa_toolkit.map_decision import build_increment_plan
     from godot_qa_toolkit.map_plan import FactorReport, decide
 
     inputs, extra = build_increment_plan(

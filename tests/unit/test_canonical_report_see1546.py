@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+import godot_qa_toolkit.measurement.orchestrator as orch
+import godot_qa_toolkit.measurement.arms_stage as arms_stage
 from godot_qa_toolkit.measurement.orchestrator import (
     MeasurementError,
     REPORT_VERSION,
@@ -860,7 +862,6 @@ def test_xdg_tmp_dirs_cleaned_on_sink_read_exception(project: Path,
     import glob as g
     import tempfile as tf
 
-    import godot_qa_toolkit.measurement.orchestrator as orch
 
     def boom(*a, **k):
         raise OSError("sink read exploded")
@@ -945,7 +946,6 @@ def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
     import glob as g
     import tempfile as tf
 
-    import godot_qa_toolkit.measurement.orchestrator as orch
     pattern = str(Path(tf.gettempdir()) / "gqt-shard-*")
 
     calls = {"n": 0}
@@ -1133,13 +1133,11 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
         project, tmp_path, monkeypatch):
     """§SPEC-062C 反例：逐轮新增命中 → rounds_used == bound 且
     converged=false（未收敛如实披露，不伪造确定性）。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch
 
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
 
-    import godot_qa_toolkit.measurement.arms_stage as arms_stage
     real_merged = arms_stage._read_hits_merged
 
     def growing_merged(root, run_uuid, rel, manifest, xdg_homes,
@@ -1158,7 +1156,6 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
                 hits = set(hits) | {int(extra)}
         return hits, probes
 
-    import godot_qa_toolkit.measurement.arms_stage as arms_stage
     monkeypatch.setattr(arms_stage, "_read_hits_merged", growing_merged)
     report = run_measurement(project, _targets(project), recipe,
                            gherkin_repeats=3, gherkin_adaptive=True)
@@ -1175,7 +1172,6 @@ def test_flusher_drains_in_predelete_not_exit_tree():
     _exit_tree 早于引擎关停相位会丢 autoload shutdown 命中；drain 必须挂
     NOTIFICATION_PREDELETE（孤儿节点析构晚于 autoload 退出相位，隔离实验
     实证双标记全捕获）。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch
 
     assert "NOTIFICATION_PREDELETE" in orch._FLUSHER_GD
     assert "func _exit_tree" not in orch._FLUSHER_GD

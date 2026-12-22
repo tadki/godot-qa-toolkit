@@ -37,9 +37,9 @@ class _FakeGutResult:
 
 
 def _stub_gut(monkeypatch, returncode: int) -> None:
-    import godot_qa_toolkit.measurement.orchestrator as orch
+    import godot_qa_toolkit.measurement.shadowio as shadowio
 
-    monkeypatch.setattr(orch, "_run_one_gut",
+    monkeypatch.setattr(shadowio, "_run_one_gut",
                         lambda *a, **k: (_FakeGutResult(returncode), None))
 
 

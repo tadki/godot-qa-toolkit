@@ -368,7 +368,7 @@ def test_feature_rerun_does_not_force_full_fallback(tmp_path):
     """Owner 裁决：feature 失效面走增量重跑，不再一刀切整臂回退。
     （C3-R32 §1.4：feature 仲裁移入 `map_plan.decide`——GUT 侧链形参
     面收窄，取值语义不变。）"""
-    from godot_qa_toolkit.measurement.increment import _fallback_reason
+    from godot_qa_toolkit.map_decision import _fallback_reason
 
     classes = {"prod_new": [], "feature_new": []}
     assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05) == "incremental"
@@ -400,7 +400,7 @@ def test_gherkin_ratio_cap_named_fallback(tmp_path):
 
 def test_feature_new_reruns_incrementally(tmp_path):
     """新增 feature → 重跑该 feature（并入失效面），不再整臂回退。"""
-    from godot_qa_toolkit.measurement.increment import (
+    from godot_qa_toolkit.map_decision import (
         _gherkin_invalidation_surface,
     )
 

@@ -163,8 +163,7 @@ def test_ld1_prod_new_filtered_by_universe(monkeypatch):
     target_not_in_map_universe 形态命中）；宇宙内成员原样保留；
     universe 探测失败（ScopeError）→ 不过滤（现状语义）。"""
     import godot_qa_toolkit.measurement.classify as classify_mod
-    from godot_qa_toolkit.measurement.increment import \
-        _filter_prod_new_by_universe
+    from godot_qa_toolkit.map_decision import _filter_prod_new_by_universe
 
     monkeypatch.setattr(classify_mod, "gd_universe",
                         lambda root: ["res://in.gd"])
@@ -260,6 +259,7 @@ def test_laa_feature_comparison_green_requires_executed_record(
 
     import godot_qa_toolkit.measurement.arms as arms_mod
     import godot_qa_toolkit.measurement.orchestrator as orch
+    import godot_qa_toolkit.measurement.shadowio as shadowio
 
     proj = _cmp_project(tmp_path)
     feats = proj / "addons" / "gqt_gherkin" / "features"
@@ -277,7 +277,7 @@ def test_laa_feature_comparison_green_requires_executed_record(
                       "- test_s\n[Failed] (took 0.01s)\n")
         return res, None
 
-    monkeypatch.setattr(orch, "_run_one_gut", fake_gut)
+    monkeypatch.setattr(shadowio, "_run_one_gut", fake_gut)
     verdict = arms_mod._gherkin_uninstrumented_comparison(
         proj, ["cmp_ok", "cmp_red"], 60)
     executed_rc0 = {e["key"] for e in verdict["executions"]

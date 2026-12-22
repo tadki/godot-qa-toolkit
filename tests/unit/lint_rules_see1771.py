@@ -137,6 +137,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/mutation/runner.py|attrmap": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap.verdict_source": 2,
+    "src/godot_qa_toolkit/mutation/runner.py|measurement.baseline": 1,
     "src/godot_qa_toolkit/mutation/runner.py|measurement.orchestrator": 1,
     "src/godot_qa_toolkit/mutation/runner.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/mutation/runner_dryrun.py|attrmap": 1,

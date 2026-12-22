@@ -580,40 +580,125 @@ def _file_edges(files) -> dict:
     return edges
 
 
+def _domain_label(rel: str) -> str:
+    """功能域标签——与 tests/arch/see1771_scc/graph_scan.domain_of 同口径
+    （P5 D4 升级）：包目录（``attrmap/``）或顶层共享文件名。"""
+    parts = rel.split("/")
+    if len(parts) > 3:
+        return f"{parts[2]}/"
+    return parts[-1]
+
+
+def _tarjan_scc(edges: dict) -> "list[list[str]]":
+    """迭代式 Tarjan 强连通分量（P5 D4 升级）。语义与
+    tests/arch/see1771_scc/replay_scc.tarjan_scc 一致；本判据内置同语义
+    实现——lint_rules_see1771 被单测直接 import，不引入对 arch 扫描器
+    的模块依赖（保持测试加载方向干净）。"""
+    index_counter = [0]
+    stack = []
+    on_stack = set()
+    index = {}
+    lowlink = {}
+    result = []
+    for root in sorted(edges):
+        if root in index:
+            continue
+        work = [(root, iter(sorted(edges.get(root, ()))))]
+        index[root] = lowlink[root] = index_counter[0]
+        index_counter[0] += 1
+        stack.append(root)
+        on_stack.add(root)
+        while work:
+            v, it = work[-1]
+            advanced = False
+            for w in it:
+                if w not in index:
+                    index[w] = lowlink[w] = index_counter[0]
+                    index_counter[0] += 1
+                    stack.append(w)
+                    on_stack.add(w)
+                    work.append((w, iter(sorted(edges.get(w, ())))))
+                    advanced = True
+                    break
+                if w in on_stack:
+                    lowlink[v] = min(lowlink[v], index[w])
+            if advanced:
+                continue
+            work.pop()
+            if work:
+                lowlink[work[-1][0]] = min(lowlink[work[-1][0]], lowlink[v])
+            if lowlink[v] == index[v]:
+                comp = []
+                while True:
+                    w = stack.pop()
+                    on_stack.discard(w)
+                    comp.append(w)
+                    if w == v:
+                        break
+                result.append(sorted(comp))
+    return result
+
+
+def _nontrivial(comp, edges):
+    """非平凡分量：≥2 节点，或单节点自环。"""
+    return len(comp) >= 2 or comp[0] in edges.get(comp[0], ())
+
+
 def file_level_cycle_offenders(files):
-    """D4（r5 返修）：文件级全依赖图环检测——覆盖函数内延迟 import。
-    判据域 = 环内含 measurement/ → 地图域家族 直接边的环（r5 违规方向：
-    measurement 反向依赖地图域/其中立叶）。D3 白名单不构成豁免、不在
-    判据内；全部边均为 r5 合法公开接口方向的历史性环（如
-    coverage→map_contract，基点已存在）不在本判据域（另立专项）。"""
+    """D4（P5 升级，§SPEC-005）：全 AST 文件级依赖图（覆盖模块级与
+    函数内延迟 import，解析口径与 tests/arch/see1771_scc/graph_scan
+    同源——from-import 逐绑定名解析到子模块真实文件）上的**跨域 SCC
+    零容忍**：任一强连通分量（Tarjan 严格强连通，≥2 节点或自环）包含
+    ≥2 个功能域标签即判红，每分量输出含成员文件的可定位违规。
+
+    - **D3 白名单不构成豁免**：本判据不读、不受 `_CROSS_DOMAIN_BASELINE`
+      影响（负例实测：环边全部落在（注入的）白名单内仍判红）。
+    - **单域 SCC 不判红、只单列**：全部节点同属一个功能域的分量（如
+      mutation 历史分量）由 `single_domain_scc_report` 单列，不在本判据
+      返回；不得为放行而缩小扫描文件集或加文件白名单。
+    - 域标签口径与 graph_scan.domain_of / replay_scc 一致（包目录如
+      ``mutation/``，顶层共享文件取文件名）。"""
     edges = _file_edges(files)
-    color = {}
-    all_cycles = []
-
-    def dfs(u, stack):
-        color[u] = 1
-        stack.append(u)
-        for v in sorted(edges.get(u, ())):
-            if color.get(v) == 1:
-                i = stack.index(v)
-                all_cycles.append(" -> ".join(stack[i:] + [v]))
-            elif color.get(v, 0) == 0:
-                dfs(v, stack)
-        stack.pop()
-        color[u] = 2
-
-    for rel, _t in files:
-        if color.get(rel, 0) == 0:
-            dfs(rel, [])
     offenders = []
-    for c in all_cycles:
-        segs = c.split(" -> ")
-        for a, b in zip(segs, segs[1:]):
-            if a.startswith("src/godot_qa_toolkit/measurement/") \
-                    and _is_map_domain(b):
-                offenders.append(c)
-                break
+    for comp in _tarjan_scc(edges):
+        if not _nontrivial(comp, edges):
+            continue
+        domains = {_domain_label(n) for n in comp}
+        if len(domains) >= 2:
+            offenders.append(
+                "跨域 SCC（D4 零容忍）: 域标签=" + ",".join(sorted(domains))
+                + " | 成员: " + " -> ".join(comp))
     return offenders
+
+
+def single_domain_scc_report(files):
+    """D4（P5）单域 SCC 单列报告：全部节点同属一个功能域的非平凡分量
+    列表（每项 ``域标签(成员数): 成员``）——D4 跨域零容忍下只单列不判
+    红，供真树正门测试断言其与预期图重放数值一致。"""
+    edges = _file_edges(files)
+    report = []
+    for comp in _tarjan_scc(edges):
+        if not _nontrivial(comp, edges):
+            continue
+        domains = {_domain_label(n) for n in comp}
+        if len(domains) < 2:
+            report.append(f"{next(iter(domains))}({len(comp)}): "
+                          + ", ".join(comp))
+    return sorted(report)
+
+
+def cross_domain_scc_components(files):
+    """D4（P5）跨域 SCC 分量明细（供真树正门测试断言集合为空与调试）：
+    返回 [(sorted 成员, sorted 域标签)] 列表。"""
+    edges = _file_edges(files)
+    out = []
+    for comp in _tarjan_scc(edges):
+        if not _nontrivial(comp, edges):
+            continue
+        domains = {_domain_label(n) for n in comp}
+        if len(domains) >= 2:
+            out.append((comp, sorted(domains)))
+    return out
 
 
 def private_name_cross_domain_offenders(files):

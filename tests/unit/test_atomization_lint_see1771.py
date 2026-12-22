@@ -17,7 +17,9 @@ import ast
 
 from tests.unit.lint_rules_see1771 import (
     _CROSS_DOMAIN_BASELINE,
+    _file_edges,
     cross_domain_offenders,
+    cross_domain_scc_components,
     cross_domain_stale_entries,
     file_level_cycle_offenders,
     gutexec_boundary_offenders,
@@ -25,6 +27,7 @@ from tests.unit.lint_rules_see1771 import (
     module_level_cycle_offenders,
     neutral_leaf_offenders,
     private_name_cross_domain_offenders,
+    single_domain_scc_report,
     src_files,
 )
 
@@ -426,3 +429,146 @@ def test_l7_toolchain_face_in_map_family():
         "def g():\n    from .measurement.orch_x import run\n")
     cycles = file_level_cycle_offenders([a, b])
     assert len(cycles) == 1
+
+
+# ─────────── P5（§SPEC-005）：D4 全 AST 跨域 SCC 零容忍 ───────────
+
+def test_p5_real_tree_zero_cross_domain_scc():
+    """P5 真树正门：对**当前真实源码 AST**实算 D4 跨域 SCC 零容忍——
+    零违规、跨域 SCC 集合为空（基于源码实算，不让源码新环绕过 JSON
+    快照）；单域 SCC 只单列且与预期图重放数值一致（mutation 15+2、
+    gherkin 4、gutexec 2）。"""
+    comps = cross_domain_scc_components(src_files())
+    assert comps == [], f"真树存在跨域 SCC: {comps}"
+    assert file_level_cycle_offenders(src_files()) == []
+    report = single_domain_scc_report(src_files())
+    pairs = sorted((r.split("(", 1)[0],
+                    int(r.split("(", 1)[1].split(")", 1)[0]))
+                   for r in report)
+    assert pairs == [("gherkin/", 4), ("gutexec/", 2),
+                     ("mutation/", 2), ("mutation/", 15)], pairs
+
+
+def test_p5_file_edges_consistent_with_graph_scan():
+    """P5 对账：D4 判据的边集（lint._file_edges）与独立扫描器
+    graph_scan.build_graph 的 (源, 目标) 边集在真树上完全一致——
+    两者解析函数同源（graph_scan 直接 import lint_rules 的
+    _from_targets/_import_names_targets），不得漏解析延迟或包级边。"""
+    from tests.arch.see1771_scc.graph_scan import build_graph
+    lint_edges = {(s, t) for s, ts in _file_edges(src_files()).items()
+                  for t in ts}
+    g = build_graph()
+    scan_edges = {(e["source"], e["target"]) for e in g["edges"]}
+    assert lint_edges == scan_edges, (
+        f"D4 边集与 graph_scan 差异: "
+        f"仅 lint={sorted(lint_edges - scan_edges)[:5]}, "
+        f"仅 scan={sorted(scan_edges - lint_edges)[:5]}")
+
+
+def _parse(rel, code):
+    import ast as _ast
+    return (rel, _ast.parse(code))
+
+
+def test_p5_negative_synthetic_25_node_cross_domain_ring():
+    """负例①：合成 25 节点首尾相接跨域环（measurement/attrmap 交替）→
+    D4 判红非空。"""
+    files = []
+    n = 25
+    for i in range(n):
+        dom = "measurement" if i % 2 == 0 else "attrmap"
+        nxt_dom = "measurement" if (i + 1) % n % 2 == 0 else "attrmap"
+        stmt = (f"from ..{nxt_dom}.m{(i + 1) % n} import v\n"
+                if nxt_dom != dom else f"from .m{(i + 1) % n} import v\n")
+        files.append(_parse(
+            f"src/godot_qa_toolkit/{dom}/m{i}.py",
+            f"from ..{nxt_dom}.m{(i + 1) % n} import v\n"))
+    offenders = file_level_cycle_offenders(files)
+    assert offenders, "25 节点跨域环未判红"
+
+
+def test_p5_negative_lazy_only_cross_domain_ring():
+    """负例②：仅由函数内延迟 import 形成的跨域环（模块级 import 层
+    无环）→ D4 判红非空。"""
+    a = _parse(
+        "src/godot_qa_toolkit/measurement/lazy_a.py",
+        "def f():\n    from ..attrmap.lazy_b import g\n")
+    b = _parse(
+        "src/godot_qa_toolkit/attrmap/lazy_b.py",
+        "def g():\n    from ..measurement.lazy_a import f\n")
+    offenders = file_level_cycle_offenders([a, b])
+    assert offenders, "纯延迟 import 跨域环未判红"
+
+
+def test_p5_negative_package_level_from_import_ring():
+    """负例③：包级 `from ..<域> import <子模块>` from-import 形态构成的
+    跨域环 → D4 判红非空。"""
+    a = _parse(
+        "src/godot_qa_toolkit/attrmap/pkg_a.py",
+        "from ..mutation import runner_mod\n")
+    b = _parse(
+        "src/godot_qa_toolkit/mutation/runner_mod.py",
+        "from ..attrmap import pkg_a\n")
+    offenders = file_level_cycle_offenders([a, b])
+    assert offenders, "包级 from-import 跨域环未判红"
+
+
+def test_p5_negative_three_node_cross_domain_ring():
+    """负例④：三节点跨域环（attrmap→coverage→mutation→attrmap）→
+    D4 判红非空。"""
+    files = [
+        _parse("src/godot_qa_toolkit/attrmap/c_a.py",
+               "from ..coverage.c_b import q\n"),
+        _parse("src/godot_qa_toolkit/coverage/c_b.py",
+               "from ..mutation.c_c import q\n"),
+        _parse("src/godot_qa_toolkit/mutation/c_c.py",
+               "from ..attrmap.c_a import q\n"),
+    ]
+    offenders = file_level_cycle_offenders(files)
+    assert offenders, "三节点跨域环未判红"
+
+
+def test_p5_negative_d3_whitelist_no_exemption(monkeypatch):
+    """负例⑤：跨域环全部边均在（注入的）D3 白名单内时 D4 仍判红——
+    D4 判据不读、不受 `_CROSS_DOMAIN_BASELINE` 豁免影响（注入临时
+    白名单覆盖合成环两条边，不改仓内真实基线）。"""
+    import tests.unit.lint_rules_see1771 as lr
+    a = _parse("src/godot_qa_toolkit/attrmap/w_a.py",
+               "from ..mutation.w_b import q\n")
+    b = _parse("src/godot_qa_toolkit/mutation/w_b.py",
+               "from ..attrmap.w_a import q\n")
+    injected = {
+        "src/godot_qa_toolkit/attrmap/w_a.py|mutation.w_b": 1,
+        "src/godot_qa_toolkit/mutation/w_b.py|attrmap.w_a": 1,
+    }
+    monkeypatch.setattr(lr, "_CROSS_DOMAIN_BASELINE", injected)
+    offenders = lr.file_level_cycle_offenders([a, b])
+    assert offenders, "白名单覆盖的跨域环未判红——D4 被白名单豁免（违规）"
+
+
+def test_p5_positive_same_domain_ring_is_exempt():
+    """正例①：同一业务域包内 3 文件互相 import 成环 → D4 跨域判据
+    放行（单域环只单列）。"""
+    files = [
+        _parse("src/godot_qa_toolkit/mutation/sd_a.py",
+               "from .sd_b import q\n"),
+        _parse("src/godot_qa_toolkit/mutation/sd_b.py",
+               "from .sd_c import q\n"),
+        _parse("src/godot_qa_toolkit/mutation/sd_c.py",
+               "from .sd_a import q\n"),
+    ]
+    assert file_level_cycle_offenders(files) == []
+    report = single_domain_scc_report(files)
+    assert len(report) == 1 and "mutation/(3)" in report[0], report
+
+
+def test_p5_positive_cross_domain_one_way_chain_is_exempt():
+    """正例②：跨域单向公开核心边（A→B→C 多跳、无回接）不红。"""
+    files = [
+        _parse("src/godot_qa_toolkit/mutation/ow_a.py",
+               "from ..attrmap.ow_b import q\n"),
+        _parse("src/godot_qa_toolkit/attrmap/ow_b.py",
+               "from ..measurement.ow_c import q\n"),
+        _parse("src/godot_qa_toolkit/measurement/ow_c.py", "X = 1\n"),
+    ]
+    assert file_level_cycle_offenders(files) == []

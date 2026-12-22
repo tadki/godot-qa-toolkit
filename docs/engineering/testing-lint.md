@@ -79,8 +79,8 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 | D1 | 依赖红线②守卫：`gutexec/` 内 import 只许标准库、包内子模块互引（`from .` level=1）与 `digest`（`from ..digest`、`from .. import digest`、绝对 `godot_qa_toolkit.digest` 三种写法都认）；模块级与函数内延迟同查，越线即红 |
 | D2 | 依赖红线③守卫：module-map §3.1 清单九个中立叶模块零包内 import，模块级与函数内同查；叶清单增删与 §3.1、矩阵同一提交 |
 | D3 | 跨域 import 白名单：九个业务域之间的 import（模块级或延迟）按 (源文件, 目标模块) 钉语句数，基线 `_CROSS_DOMAIN_BASELINE` 为 SEE-1771 收口交付头的真实边集。新增未登记、语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增）。目标模块粒度：`from ..measurement.recipe import build_recipe` 记 `measurement.recipe` 一句；新增 import 同模块再一句即语句数 +1 判红，须先登记。D3-M1 对跨业务域 import 单下划线私有名判红，公开名与同域引用不判；`gutexec` 与顶层共享模块不扩入该域集 |
-| D4 | 模块级/类体 import 图存在任一环即红；文件级全 AST 图覆盖函数内延迟 import，含 `measurement/ → 地图域家族` 直接边的环即红，D3 白名单不构成豁免。地图域家族含 `attrmap/`、`map_facts.py`、`toolchain_face.py`、`coverlink.py`、`map_plan.py`、`map_errors.py`、`test_identity.py`；历史 25 节点分量不在该判据域，登记为 SEE-1771 D-002 待 Owner 裁决，不得写成全树无环 |
-| D5 | 建图正门单点：`mutation/` 与 `attrmap/` 内 `run_measurement` 的全名直绑、父模块与平导入三形态只许 `attrmap/map_generate.py`；其它 orchestrator 公共 helper（如 `acquire_lazy_baseline`、`gutconfig_face_args`、`fail_on_red_baseline`）不在本门，由 D3/D3-M1 管 |
+| D4 | 模块级/类体 import 图存在任一环即红；文件级全 AST 图覆盖函数内延迟 import，自 P5 起升级为**跨域 SCC 零容忍**：任一强连通分量（Tarjan，≥2 节点或自环）含 ≥2 个功能域标签即红（域标签 = 包目录或顶层文件名，与 `tests/arch/see1771_scc/graph_scan.domain_of` 同口径），每分量输出成员文件；**D3 白名单不构成豁免**（判据不读 `_CROSS_DOMAIN_BASELINE`，负例实测）。全部节点同属一个功能域的历史分量（如 `mutation/` 15 与 2、`gherkin/` 4、`gutexec/` 2）**不判红、只单列**（`single_domain_scc_report`）；不得写成全树无环——单域历史环如实单列存在 |
+| D5 | 建图正门单点：`mutation/` 与 `attrmap/` 内 `run_measurement` 的全名直绑、父模块与平导入三形态只许 `attrmap/map_generate.py`；其它公共 helper 的再导出/直取（P4b 起 `acquire_lazy_baseline`/`gutconfig_face_args` 公共家在 `measurement.baseline`，`fail_on_red_baseline` 在 `measurement.orchestrator`）不在本门，由 D3/D3-M1 管 |
 
 ## 未定义名静态门（F821）
 

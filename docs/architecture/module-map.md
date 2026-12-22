@@ -191,7 +191,7 @@ M 与 D 皆空（只依赖标准库与第三方）的单元：`digest.py`、`fil
 | D1 红线②守卫：gutexec 零业务依赖 | `gutexec/` 内 import 只许标准库、包内子模块互引（level=1）与 `digest`；越线即红，模块级与函数内延迟同查 | `gutexec/` 全部 Python 模块 |
 | D2 红线③守卫：中立叶零内部依赖 | §3.1 清单九个模块出现任何包内 import 即红，模块级与函数内同查 | 九个中立叶模块 |
 | D3 跨域 import 白名单与私有名门 | 九个业务域之间的 import（模块级或函数内延迟）以 `_CROSS_DOMAIN_BASELINE` 登记的 (源文件, 目标模块, 语句数) 为基线：新增未登记、语句数变多、登记边消失或变少各即红；D3-M1 对跨业务域 import 单下划线私有名判红，公开名与同域引用不判 | 九个业务域包的全部 Python 模块；D3-M1 不扩到 `gutexec` 与顶层共享模块 |
-| D4 模块级与文件级导入环 | 模块级/类体 import 形成的任一环即红；文件级全 AST 图覆盖函数内延迟 import，含 `measurement/ → 地图域家族` 直接边的环即红，D3 白名单不构成豁免。地图域家族含 `attrmap/`、`map_facts.py`、`toolchain_face.py`、`coverlink.py`、`map_plan.py`、`map_errors.py`、`test_identity.py`；历史分量边界见第 5 节 | `src/` 全树 Python 模块 |
+| D4 模块级与文件级导入环 | 模块级/类体 import 形成的任一环即红；文件级全 AST 图覆盖函数内延迟 import，自 P5 起为跨域 SCC 零容忍：任一强连通分量含 ≥2 个功能域标签（包目录/顶层文件名，与 graph_scan.domain_of 同口径）即红，**D3 白名单不构成豁免**；单域分量（如 mutation 15+2、gherkin 4、gutexec 2）不判红只单列，历史跨域分量已清零（见第 5 节） | `src/` 全树 Python 模块 |
 | D5 建图正门单点 | `run_measurement` 的全名直绑、父模块与平导入三形态只许 `attrmap/map_generate.py`；其它 orchestrator 公共 helper 不在本门，由 D3/D3-M1 管 | `src/godot_qa_toolkit/mutation/` 与 `src/godot_qa_toolkit/attrmap/` 全部 Python 模块 |
 
 豁免与基线条目增删须与代码同一提交。函数长度不做 lint、不以行数为由硬拆函数——函数复杂度由既有 CRAP 检查承担（Owner 2026-12-20 裁决）。业务域之间允许互相 import（第 3.4 节边界规则：跨域只经公开核心接口），但边集封口在 D3 白名单。
@@ -246,7 +246,7 @@ M 与 D 皆空（只依赖标准库与第三方）的单元：`digest.py`、`fil
 - **建图正门（D5）**：地图域测量腿触发只经 `attrmap/map_generate.measure_map_doc` 具名正门，`run_measurement` 调用点单点收敛在 `attrmap/map_generate.py`（G-R9 诊断吸收经 `gutexec.diagnostics_ledger.merge_scope` 同点执行）。归属地图对外维护动作只有 `status`（只读）与 `refresh`（prepare 阶段）（[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)）。
 - **run 侧零续新（结构保证）**：`resolve_selection` 签名无 `renew` 形参——续新唯一执行链 = `map_contract.refresh` 阶梯（`_prepare_build_missing`/`_prepare_full_rebuild`/`_prepare_increment_renewal`）；休眠链（`ensure_map` 选面侧调用、`_auto_increment`、`_regenerate`、`run_attribution_increment` 直调自建计划）已结构性删除（R0/R1/R2 结构钉守卫）。
 - **跨域 import 白名单与私有名门（D3/D3-M1）**：九个业务域之间的 import 边按 (源文件, 目标模块, 语句数) 登记 `lint_rules_see1771.py::_CROSS_DOMAIN_BASELINE`；新增须同一提交登记并更新第 2.1 节矩阵，边消失摘条目。`measurement → mutation` 与 `measurement → attrmap` 均为 0；跨业务域 import 单下划线私有名即红，D3 登记不能豁免私有实现。
-- **循环依赖检测（D4）**：模块级导入图无环；文件级全 AST 图覆盖延迟 import，含 `measurement/ → 地图域家族` 直接边的环即红，D3 白名单不构成豁免。该判据不宣称全树任意历史环均已清零，边界见第 5 节。
+- **循环依赖检测（D4）**：模块级导入图无环；文件级全 AST 图覆盖延迟 import，自 P5 升级为跨域 SCC 零容忍（任一跨域强连通分量即红、D3 白名单不豁免、单域分量只单列，见第 5 节与 testing-lint D4 行）。该判据不宣称全树无环——单域历史环如实单列。
 - **GUT 诊断账本**持有者与显式注入约定见第 2 节读图与 [gutexec.md](gutexec.md) §5.1（SEE-1773 单一持有者）。
 
 ## 4. 关键状态与副作用
@@ -289,5 +289,5 @@ mutation 的三个旗标开关（`--check-baseline` / `--intolerant-tests` / `--
 
 - 「入口层只做参数解析与信封组装」保持文档约束（SEE-1772 残留项的处置结论，2026-12-21）：机器面由 L4/L5/L6/L7/L8/L9/L10 钉住可枚举的违规形态（写出口、静态命令域、家族导入形态与环、顶层名、驻留名、私有名、层次方向）；「解析/组装」与「业务判定」的语义边界没有可静态判定的 AST 谓词，硬造门会大面积误报，故残余面靠 §2.2 模块契约表与 §2.1 矩阵核对。入口层对业务域「何时导入」也没有专项守卫（L9/L10 守导入的内容与方向，不守时机）——时机语义由 §3.2 的延迟导入登记约束。红线②③已由 D1/D2 守卫（2026-12-21 起）。
 - 依赖矩阵是按单元统计的，单元内部的循环（例如 `mutation` 包内 `truth_select` 与 `truth_lines` 的互相引用）不在本文范围内；`truth_lines.py` 的模块注释说明了它用函数内导入避免加载期循环。
-- 文件级全 AST 图仍有一个基点携带的 25 节点跨域强连通分量（attrmap、coverage、measurement、mutation.truth_*、toolchain_face、coverlink 等）；D4 只对含 `measurement/ → 地图域家族` 直接边的环判红，不能把该判据读成全树无环。历史分量登记为 SEE-1771 D-002，待 Owner 裁决后续归属（2026-12-22 QA 复验）。
+- 历史基点携带的 25 节点跨域强连通分量已于 SEE-1782（P0–P4b）拆解至**跨域 SCC=0**（真树重放 0 节点/0 边），并由 D4 全 AST 文件级跨域 SCC 零容忍守卫钉住（任一跨域 SCC 即红，D3 白名单不豁免；基于源码实算而非 JSON 快照）。剩余非平凡分量均为**单域内部环**，路线范围内只单列不拆：当前重放为 `mutation/` 两个分量（15 与 2）、`gherkin/` 4、`gutexec/` 2。单域内部环 ≠ 全树无环，按域如实单列。
 - `measurement/recipe.py` 会尝试从包根导入 `__version__`，包根没有定义这个属性，取不到时回落为文件内容哈希；这不是一个真实的依赖单元，所以没有进矩阵。

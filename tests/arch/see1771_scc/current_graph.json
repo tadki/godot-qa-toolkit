@@ -4592,17 +4592,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 167,
+     "line": 171,
      "statement": "from .gdself import query_consumers as _qc"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 191,
+     "line": 195,
      "statement": "from .gdself import query_consumers as _qc"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 358,
+     "line": 362,
      "statement": "from .gdself import build_index, query_consumers"
     }
    ]
@@ -4615,12 +4615,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 89,
+     "line": 93,
      "statement": "from .gherkin.addon import normalize_feature_key"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 228,
+     "line": 232,
      "statement": "from .gherkin.addon import normalize_feature_key"
     }
    ]
@@ -4633,17 +4633,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 19,
+     "line": 23,
      "statement": "from .gutexec.face import classify_in_gut_dir, gutconfig_face"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 271,
+     "line": 275,
      "statement": "from .gutexec.face import gutconfig_face"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 290,
+     "line": 294,
      "statement": "from .gutexec.face import classify_in_gut_dir"
     }
    ]
@@ -4656,17 +4656,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 20,
+     "line": 24,
      "statement": "from .map_facts import FEATURES_REL_PREFIX, gherkin_feature_of"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 29,
+     "line": 33,
      "statement": "from .map_facts import gherkin_feature_of"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 256,
+     "line": 260,
      "statement": "from .map_facts import gherkin_feature_of"
     }
    ]
@@ -4679,12 +4679,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 209,
+     "line": 213,
      "statement": "from .measurement.classify import ScopeError, production_content_files"
     },
     {
      "file": "src/godot_qa_toolkit/map_decision.py",
-     "line": 270,
+     "line": 274,
      "statement": "from .measurement.classify import tests_exclude_entries"
     }
    ]
@@ -5600,7 +5600,7 @@
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
      "line": 56,
-     "statement": "from ..map_decision import classify_changes, compute_invalidation, _baseline_gherkin_feature_keys, _fid_file_of, _script_name_of"
+     "statement": "from ..map_decision import classify_changes, compute_invalidation, baseline_gherkin_feature_keys, fid_file_of, script_name_of"
     }
    ]
   },

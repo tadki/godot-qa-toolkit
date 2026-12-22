@@ -54,9 +54,9 @@ from .attribution import (
     build_attribution_map,
 )
 from ..map_decision import (classify_changes, compute_invalidation,
-    _baseline_gherkin_feature_keys,
-    _fid_file_of,
-    _script_name_of,)
+    baseline_gherkin_feature_keys,
+    fid_file_of,
+    script_name_of,)
 from .shadowio import (
     _read_attr_merged,
     _read_registries,
@@ -111,7 +111,7 @@ def load_baseline(path: str | Path) -> dict:
 
 def _baseline_script_names(baseline: dict) -> set[str]:
     arm = baseline["arms"]["gut_full"]
-    names = {_script_name_of(i) for i in (arm.get("test_to_files") or {})}
+    names = {script_name_of(i) for i in (arm.get("test_to_files") or {})}
     names |= {Path(k).name for k in (arm.get("script_to_files") or {})}
     return names
 
@@ -522,7 +522,7 @@ def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | No
     from ..map_plan import GHERKIN_OVERFLOW_FULL, Factor
 
     feature_rerun = tuple(sorted(invalidation.get("feature_rerun") or ()))
-    gherkin_known = len(_baseline_gherkin_feature_keys(baseline))
+    gherkin_known = len(baseline_gherkin_feature_keys(baseline))
     if gherkin_known and \
             len(feature_rerun) > gherkin_known * \
             DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO:
@@ -828,7 +828,7 @@ def _gherkin_renewal_section(
         from ..map_facts import features_disk_sha256
 
         gherkin_dropped = sorted(
-            set(_baseline_gherkin_feature_keys(baseline))
+            set(baseline_gherkin_feature_keys(baseline))
             - set(features_disk_sha256(root)))
     elif action == "clean":
         gherkin_rerun = set()
@@ -1090,7 +1090,7 @@ def _strip_fids_by_rel(by_ident: "dict | None",
                        removed_rels: set[str]) -> dict:
     """fn 视图剔除已删除生产文件的 fid（fid 列表 sorted 拷贝）。"""
     return {i: sorted(f for f in (fids or [])
-                      if _fid_file_of(f) not in removed_rels)
+                      if fid_file_of(f) not in removed_rels)
             for i, fids in (by_ident or {}).items()}
 
 

@@ -1,5 +1,9 @@
 """地图增量决策中立面（SEE-1771 §SPEC-005 P2a / 路线 r2 §3-P2）。
 
+公开核心入口（跨域只经公共名消费）：`classify_changes`、
+`compute_invalidation`、`baseline_gherkin_feature_keys`、
+`fid_file_of`、`script_name_of`（P2a 收尾补遗转正）。
+
 `classify_changes` / `compute_invalidation` 及其下游纯分类、失效面
 helpers（21 函数决策闭包）自 measurement/increment.py 归位本顶层模块：
 increment 经公开委托消费（同对象委托，分类与失效面全等），status 与
@@ -20,7 +24,7 @@ from .gutexec.face import classify_in_gut_dir, gutconfig_face
 from .map_facts import FEATURES_REL_PREFIX, gherkin_feature_of
 
 
-def _baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
+def baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
     """feature 分类键集（C3-R32/I9：= `arms.gherkin` 的 feature 键 ∪
     `feature_sha256` 的键——臂不在时指纹是唯一记录，X53.a/X53.b：否则
     不可继承/无臂基线上的 feature 删除被判成不可定位变更走两臂全量，
@@ -130,7 +134,7 @@ def _classify_prod_entry(p: Path, rel: str, edge_files: set[str],
     if p.suffix != ".gd":
         return None
     has_edges = rel in edge_files or any(
-        _fid_file_of(fid) == rel for fid in known_fids)
+        fid_file_of(fid) == rel for fid in known_fids)
     if p.is_file():
         return ("prod_changed" if has_edges else "prod_new"), rel
     if has_edges or rel in (target_rels or set()):
@@ -214,7 +218,7 @@ def _content_universe(root: Path) -> "set[str] | None":
         return None
 
 
-def _fid_file_of(fid: str) -> str:
+def fid_file_of(fid: str) -> str:
     return fid.split("::", 1)[0]
 
 
@@ -303,7 +307,7 @@ def _known_test_names(arm: dict, baseline: dict) -> "set[str]":
         arm.get("script_to_functions") or {})
     idents |= set(arm.get("test_to_lines") or {})
     idents |= set(arm.get("script_to_lines") or {})
-    names = {_script_name_of(i) for i in idents}
+    names = {script_name_of(i) for i in idents}
     names |= {Path(rel).name
               for rel in (baseline.get("tests_face") or {})}
     return names
@@ -316,7 +320,7 @@ def _line_fact_touchers(arm: dict, rel: str) -> set[str]:
     touch: set[str] = set()
     for identity, by_rel in (arm.get("test_to_lines") or {}).items():
         if rel in by_rel:
-            touch.add(_script_name_of(identity))
+            touch.add(script_name_of(identity))
     for script, by_rel in (arm.get("script_to_lines") or {}).items():
         if rel in by_rel:
             touch.add(Path(script).name)
@@ -346,7 +350,7 @@ def _prod_classify_index(arm: dict) -> tuple:
     return edge_files, known_fids
 
 
-def _script_name_of(identity: str) -> str:
+def script_name_of(identity: str) -> str:
     """测试身份 → 脚本 basename。C3-R21（D2）：真建图身份的脚本段是
     完整 res:// 路径（§SPEC-030 同名保留），合成夹具仍是裸 basename——
     失效面/rerun 匹配统一按 basename 口径，两形态在此归一。"""
@@ -393,7 +397,7 @@ def classify_changes(root: Path, changed: list[str],
     arm = baseline["arms"]["gut_full"]
     edge_files, known_fids = _prod_classify_index(arm)
     known_test_names = _known_test_names(arm, baseline)
-    feature_keys = _baseline_gherkin_feature_keys(baseline)
+    feature_keys = baseline_gherkin_feature_keys(baseline)
     target_rels = set(baseline.get("file_sha256") or {})
     face_rels = set(baseline.get("tests_face") or {})
     content_universe = _content_universe(root)
@@ -441,8 +445,8 @@ def compute_invalidation(root: Path, baseline: dict,
     fid_to_tests: dict[str, set[str]] = {}
     for identity, fids in (arm.get("test_to_functions") or {}).items():
         for fid in fids:
-            fid_to_tests.setdefault(_fid_file_of(fid), set()).add(
-                _script_name_of(identity))
+            fid_to_tests.setdefault(fid_file_of(fid), set()).add(
+                script_name_of(identity))
     explicit_rerun: set[str] = set()
     for rel in classes["test_changed"] + classes["test_new"]:
         name = Path(rel).name

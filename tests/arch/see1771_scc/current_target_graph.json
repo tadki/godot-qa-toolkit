@@ -1,7 +1,7 @@
 {
  "schema": "see1771-scc-graph/1",
  "role": "target-subgraph",
- "note": "目标1 解析补正与目标2 收口后当前真树跨域 SCC 诱导子图（P0=25、P1a=18、P1b=17、P1c=15）。全图见 current_graph.json。",
+ "note": "P2a 收尾补遗后当前真树跨域 SCC 诱导子图（P0=25、P1a=18、P1b=17、P1c=15）。",
  "node_count": 15,
  "edge_count": 37,
  "import_statement_count": 70,
@@ -461,7 +461,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 2562,
+     "line": 2105,
      "statement": "from ..coverage.runner import instrument_blocks"
     }
    ]
@@ -479,12 +479,12 @@
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 1238,
+     "line": 781,
      "statement": "from .increment_runner import run_gherkin_increment_leg"
     },
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 2330,
+     "line": 1873,
      "statement": "from .increment_runner import _apply_gut_uninstrumented, run_uninstrumented_gut_scripts"
     }
    ]
@@ -497,7 +497,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/increment.py",
-     "line": 60,
+     "line": 64,
      "statement": "from .orchestrator import make_run_uuid, run_measurement"
     }
    ]

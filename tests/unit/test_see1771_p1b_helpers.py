@@ -120,6 +120,19 @@ def test_p2a_map_decision_single_source_and_boundaries():
 
     assert inc_mod.classify_changes is md.classify_changes
     assert inc_mod.compute_invalidation is md.compute_invalidation
+    assert inc_mod.baseline_gherkin_feature_keys is md.baseline_gherkin_feature_keys
+    assert inc_mod.fid_file_of is md.fid_file_of
+    assert inc_mod.script_name_of is md.script_name_of
+    # increment 对 map_decision 的 import 零私有名（P2a 收尾补遗钉）
+    for n in _ast.walk(_ast.parse(inspect.getsource(inc_mod))):
+        if isinstance(n, _ast.ImportFrom) and "map_decision" in (n.module or ""):
+            for a in n.names:
+                assert not a.name.startswith("_"), \
+                    f"跨域私有名 import: {a.name}"
+    assert not hasattr(md, "_FEATURES_REL_PREFIX"), \
+        "决策面私有常量别名残留"
+    assert not hasattr(mf, "_FEATURES_REL_PREFIX"), \
+        "map_facts 私有别名残留（与公共常量重复）"
     isrc = inspect.getsource(inc_mod)
     assert "def classify_changes(" not in isrc, "increment 残留第二实现"
     assert "def compute_invalidation(" not in isrc, "increment 残留第二实现"

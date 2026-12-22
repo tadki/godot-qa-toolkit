@@ -27,7 +27,6 @@ ATTRIBUTION_SCHEMA = "test-attribution/7"
 
 GHERKIN_IDENTITY_PREFIX = "gherkin://feature/"
 FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
-_FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
 
 def current_tests_face(project_root) -> dict[str, str]:

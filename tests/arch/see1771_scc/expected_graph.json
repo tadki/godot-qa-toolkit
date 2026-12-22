@@ -30857,6 +30857,16 @@
      "reason": "r2.1 toolchain migration"
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/map_decision.py",
+   "target": "src/godot_qa_toolkit/gutexec/face.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.2 P2a 补遗"
+    }
+   ]
   }
  ],
  "removed_edges": [
@@ -31634,6 +31644,16 @@
      "synthetic": true
     }
    ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/map_decision.py",
+   "target": "src/godot_qa_toolkit/gutexec/face.py",
+   "evidence": [
+    {
+     "synthetic": true,
+     "reason": "r2.2 P2a 补遗"
+    }
+   ]
   }
  ],
  "decision_surface": {
@@ -31678,40 +31698,8 @@
  "role": "expected-graph",
  "note": "§SPEC-005 路线 r2 的完整预期图输入（172 节点 / 765 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract 与 map_errors 零出边节点）。由 Archi r2 修订提供，经同一 Tarjan 重放跨域 SCC=0；取代 P0 期 171/727 构造结果。",
  "revision": {
-  "tag": "r2.1",
-  "delta": "+3/-4 (edges 764; nodes 172 unchanged)",
-  "removed": [
-   {
-    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-    "target": "src/godot_qa_toolkit/gherkin/__init__.py"
-   },
-   {
-    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-    "target": "src/godot_qa_toolkit/gutexec/engine.py"
-   },
-   {
-    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-    "target": "src/godot_qa_toolkit/gutexec/version_probe.py"
-   },
-   {
-    "source": "src/godot_qa_toolkit/measurement/instrument.py",
-    "target": "src/godot_qa_toolkit/measurement/recipe.py"
-   }
-  ],
-  "added": [
-   {
-    "source": "src/godot_qa_toolkit/measurement/toolchain.py",
-    "target": "src/godot_qa_toolkit/gherkin/__init__.py"
-   },
-   {
-    "source": "src/godot_qa_toolkit/measurement/toolchain.py",
-    "target": "src/godot_qa_toolkit/gutexec/engine.py"
-   },
-   {
-    "source": "src/godot_qa_toolkit/measurement/toolchain.py",
-    "target": "src/godot_qa_toolkit/gutexec/version_probe.py"
-   }
-  ],
-  "reason": "P1c toolchain 解耦：inject_toolchain 迁 measurement/toolchain.py 后实际依赖 gherkin 包常量/gutexec.engine/gutexec.version_probe，instrument 对应 3 边随函数迁走；r2 未反映。; 另补正 r2 残留的 instrument->measurement/recipe（inject_toolchain 内 recipe_hash 导入随迁后当前已无）与 instrument 死 import godot_command（engine 边）清理——r2 的 +3/-3 实为 +3/-4。"
+  "tag": "r2.2",
+  "delta": "+1 edge (map_decision -> gutexec/face; edges 765; nodes 172 unchanged)",
+  "reason": "P2a 落地后 map_decision 经 gutexec.face 公共名消费选面判据叶（中性基座、公共名、无回接，路线允许的无回接能力）——逐边比对唯一意外差量，订正预期图而非改代码。"
  }
 }

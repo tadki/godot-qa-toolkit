@@ -40,13 +40,15 @@ from ..gutexec.engine import godot_project_path as _unified_godot_project_path
 from ..registry.lines import (
     EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES,
     IF_BRANCH_NODES as _IF_BRANCH_NODES,
-    ExecutableLine,
     collect_executable_lines as _collect_executable_lines,
     elif_head_anchors as _elif_head_anchors,
     node_line as _node_line,
     paren_depths as _paren_depths,
     tree_depth_walk as _tree_depth_walk,
 )
+from .evidence import _resolve_user_sink, _resolve_user_sink_dir
+from .model import BranchItem, BranchSet, ExecutableLine
+from .probe import PROBE_PREFIX
 
 # 与 mutation runner 同一套判定：godot 进程级失败（-s 脚本没加载起来）≠
 # 测试结果。res:// 是唯一可靠的 -s 形式（Revy QA FAIL 实证）。
@@ -85,12 +87,6 @@ def _godot_project_path(project_root: str) -> str:
     return _unified_godot_project_path(project_root)
 
 # user:// 优先：win64@WSL 下项目 res:// 走 UNC 映射（//wsl.localhost/...），
-# FileAccess 对该路径的写入可见性/时序脆弱。user:// 是 Godot 管理的应用数据
-# 目录，两侧 OS 均为本地可靠文件系统。runner 侧按 user:// 目录约定读取。
-_SINK_DIR_MARKER = "user://"
-
-PROBE_PREFIX = "__qa_cov_probe_"
-
 # 可执行语句的规则/树形节点名（插桩目标）——语句级，不深挖表达式。
 # SEE-1623 H3：elif_branch 条件行已纳入（真实会被求值的行此前被标
 # uncovered 并被 prefilter 跳过）——头行前物理插桩仍语法非法，探针经
@@ -98,20 +94,6 @@ PROBE_PREFIX = "__qa_cov_probe_"
 # false 路径求值不计，docs/contract.md 披露）。else_branch 仍排除——
 # 其头行无求值语义且无变异位点。分支（真值）语义由 _derive_branches
 # 的体首语句行锚定承担。
-
-@dataclass(frozen=True)
-class ExecutableLine:
-    line: int
-    node: str  # node.data（行所属结构，便于诊断）
-
-@dataclass(frozen=True)
-class BranchItem:
-    line: int | None  # 分支体首条可执行语句行（映射到行探针 id）
-
-@dataclass(frozen=True)
-class BranchSet:
-    total: int
-    items: tuple[BranchItem, ...] = field(default_factory=tuple)
 
 from .instrument import (
     _attr_probe_block_text,
@@ -504,61 +486,3 @@ def _coverage_report(file: str, original_src: str, executable_lines, hits: set[i
         },
         "failures": failures,
     }
-
-def _windows_appdata_from_wsl() -> str | None:
-    """WSL 下探测 Windows APPDATA 挂载点（win64 godot 的 user:// 落点）。
-
-    返回 /mnt/<drive>/Users/<user>/AppData/Roaming 形式路径；非 WSL 环境返回 None。
-    """
-    for drive in ("c", "d", "e"):
-        base = Path(f"/mnt/{drive}/Users")
-        if not base.is_dir():
-            continue
-        try:
-            users = [p for p in base.iterdir()
-                     if p.is_dir() and (p / "AppData" / "Roaming" / "Godot").is_dir()]
-        except OSError:
-            continue
-        if users:
-            return str(users[0] / "AppData" / "Roaming")
-    return None
-
-def _resolve_user_sink_dir(project_root: str) -> str | None:
-    """user:// sink DIRECTORY for the project (prune-sinks sweeps here)."""
-    sink = _resolve_user_sink(project_root, "qa-coverage-hits-probe.txt")
-    if sink:
-        from pathlib import Path as _P
-        return str(_P(sink).parent)
-    return None
-
-def _resolve_user_sink(project_root: str, sink_name: str) -> str | None:
-    """定位 user:// sink 的 OS 路径（win64/Linux 两侧均可靠）。
-
-    project 名取自 project.godot 的 config/name（缺省回退目录名）。
-    找不到 app_userdata 目录时返回 None（读取端回退项目根 sink）。
-    """
-    project_name = None
-    pg = Path(project_root) / "project.godot"
-    if pg.is_file():
-        m = re.search(r'config/name\s*=\s*"([^"]+)"', pg.read_text(encoding="utf-8"))
-        if m:
-            project_name = m.group(1)
-    if not project_name:
-        project_name = Path(project_root).resolve().name
-
-    candidates = [
-        os.path.expanduser(f"~/.local/share/godot/app_userdata/{project_name}"),
-        os.path.expanduser(f"~/Library/Application Support/Godot/app_userdata/{project_name}"),
-        os.path.join(os.environ.get("APPDATA", ""), "Godot", "app_userdata", project_name),
-    ]
-    # win64 godot 跑在 WSL 侧：探针写进 Windows APPDATA（/mnt/c/Users/<user>/...），
-    # Linux 侧 runner 必须跨过去读——否则 sink 永远"不存在"，探针点火被误判为 0
-    # （硬化 实机实证：sink 写满 23940 行命中却读不到）。
-    appdata_win = _windows_appdata_from_wsl()
-    if appdata_win:
-        candidates.append(os.path.join(
-            appdata_win, "Godot", "app_userdata", project_name))
-    for c in candidates:
-        if c and os.path.isfile(os.path.join(c, sink_name)):
-            return os.path.join(c, sink_name)
-    return None

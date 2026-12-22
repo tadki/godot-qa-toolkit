@@ -1,9 +1,9 @@
 {
  "schema": "see1771-scc-graph/1",
  "anchor": "src/godot_qa_toolkit/attrmap/map_contract.py",
- "node_count": 160,
- "edge_count": 707,
- "import_statement_count": 1060,
+ "node_count": 162,
+ "edge_count": 710,
+ "import_statement_count": 1063,
  "nodes": [
   {
    "path": "src/godot_qa_toolkit/__init__.py",
@@ -143,6 +143,14 @@
   },
   {
    "path": "src/godot_qa_toolkit/coverage/mapping.py",
+   "domain": "coverage/"
+  },
+  {
+   "path": "src/godot_qa_toolkit/coverage/model.py",
+   "domain": "coverage/"
+  },
+  {
+   "path": "src/godot_qa_toolkit/coverage/probe.py",
    "domain": "coverage/"
   },
   {
@@ -2879,24 +2887,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/coverage/evidence.py",
-   "target": "src/godot_qa_toolkit/coverage/runner.py",
-   "source_domain": "coverage/",
-   "target_domain": "coverage/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/coverage/evidence.py",
-     "line": 236,
-     "statement": "from .runner import _resolve_user_sink_dir"
-    },
-    {
-     "file": "src/godot_qa_toolkit/coverage/evidence.py",
-     "line": 275,
-     "statement": "from .runner import _resolve_user_sink"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/coverage/evidence.py",
    "target": "src/godot_qa_toolkit/digest.py",
    "source_domain": "coverage/",
    "target_domain": "digest.py",
@@ -2916,7 +2906,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/evidence.py",
-     "line": 25,
+     "line": 27,
      "statement": "from ..registry.functions import build_file_registry"
     }
    ]
@@ -2929,21 +2919,34 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/evidence.py",
-     "line": 26,
+     "line": 28,
      "statement": "from ..registry.manifest import build_probe_manifest_v2"
     }
    ]
   },
   {
    "source": "src/godot_qa_toolkit/coverage/instrument.py",
-   "target": "src/godot_qa_toolkit/coverage/runner.py",
+   "target": "src/godot_qa_toolkit/coverage/model.py",
    "source_domain": "coverage/",
    "target_domain": "coverage/",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/instrument.py",
      "line": 16,
-     "statement": "import godot_qa_toolkit.coverage.runner as _m"
+     "statement": "from .model import BranchItem, BranchSet, ExecutableLine"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/coverage/instrument.py",
+   "target": "src/godot_qa_toolkit/coverage/probe.py",
+   "source_domain": "coverage/",
+   "target_domain": "coverage/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/coverage/instrument.py",
+     "line": 17,
+     "statement": "from .probe import PROBE_PREFIX, _SINK_DIR_MARKER"
     }
    ]
   },
@@ -2957,6 +2960,19 @@
      "file": "src/godot_qa_toolkit/coverage/instrument.py",
      "line": 11,
      "statement": "from ..gd_ast_utils import max_leaf_line"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/coverage/instrument.py",
+   "target": "src/godot_qa_toolkit/registry/lines.py",
+   "source_domain": "coverage/",
+   "target_domain": "registry/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/coverage/instrument.py",
+     "line": 18,
+     "statement": "from ..registry.lines import EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES, IF_BRANCH_NODES as _IF_BRANCH_NODES, elif_head_anchors as _elif_head_anchors"
     }
    ]
   },
@@ -3069,7 +3085,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 277,
+     "line": 259,
      "statement": "from ..attrmap.map_contract import view as _mc_view"
     }
    ]
@@ -3082,12 +3098,17 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 162,
+     "line": 49,
+     "statement": "from .evidence import _resolve_user_sink, _resolve_user_sink_dir"
+    },
+    {
+     "file": "src/godot_qa_toolkit/coverage/runner.py",
+     "line": 144,
      "statement": "from .evidence import build_bundle, evidence_dir_for, make_run_uuid, write_bundle"
     },
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 203,
+     "line": 185,
      "statement": "from .evidence import build_bundle, evidence_dir_for, make_run_uuid, write_bundle"
     }
    ]
@@ -3100,7 +3121,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 116,
+     "line": 98,
      "statement": "from .instrument import _attr_probe_block_text, _attr_sink_name, _attr_var_name, _blocks_from_execs, _build_manifest, _call_arg_span, _call_receiver, _collect_executable_lines, _dedupe_sorted, _derive_branches, _find_call_paren, _flag_probe_block, _flag_var_name, _flag_var_suffix, instrument, instrument_blocks, _match_paren, _node_line, _paren_depths, _probe_calls, _probe_func, rewrite_call_sites, _tree_depth_walk"
     }
    ]
@@ -3113,13 +3134,39 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 371,
+     "line": 353,
      "statement": "from .mapping import CoverageMappingError, project_file_coverage"
     },
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 396,
+     "line": 378,
      "statement": "from .mapping import project_file_coverage"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/coverage/runner.py",
+   "target": "src/godot_qa_toolkit/coverage/model.py",
+   "source_domain": "coverage/",
+   "target_domain": "coverage/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/coverage/runner.py",
+     "line": 50,
+     "statement": "from .model import BranchItem, BranchSet, ExecutableLine"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/coverage/runner.py",
+   "target": "src/godot_qa_toolkit/coverage/probe.py",
+   "source_domain": "coverage/",
+   "target_domain": "coverage/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/coverage/runner.py",
+     "line": 51,
+     "statement": "from .probe import PROBE_PREFIX"
     }
    ]
   },
@@ -3149,7 +3196,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 276,
+     "line": 258,
      "statement": "from ..map_errors import MapContractError"
     }
    ]
@@ -3162,7 +3209,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 275,
+     "line": 257,
      "statement": "from ..mutation import truth_select as _truth"
     }
    ]
@@ -3176,7 +3223,7 @@
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
      "line": 40,
-     "statement": "from ..registry.lines import EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES, IF_BRANCH_NODES as _IF_BRANCH_NODES, ExecutableLine, collect_executable_lines as _collect_executable_lines, elif_head_anchors as _elif_head_anchors, node_line as _node_line, paren_depths as _paren_depths, tree_depth_walk as _tree_depth_walk"
+     "statement": "from ..registry.lines import EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES, IF_BRANCH_NODES as _IF_BRANCH_NODES, collect_executable_lines as _collect_executable_lines, elif_head_anchors as _elif_head_anchors, node_line as _node_line, paren_depths as _paren_depths, tree_depth_walk as _tree_depth_walk"
     }
    ]
   },
@@ -3188,7 +3235,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 228,
+     "line": 210,
      "statement": "from ..source_io import anchor_to_project_root, read_gd_source"
     }
    ]
@@ -4824,14 +4871,14 @@
   },
   {
    "source": "src/godot_qa_toolkit/measurement/backup.py",
-   "target": "src/godot_qa_toolkit/coverage/runner.py",
+   "target": "src/godot_qa_toolkit/coverage/probe.py",
    "source_domain": "measurement/",
    "target_domain": "coverage/",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/measurement/backup.py",
      "line": 18,
-     "statement": "from ..coverage.runner import PROBE_PREFIX as PROBE_RESIDUE_MARK"
+     "statement": "from ..coverage.probe import PROBE_PREFIX as PROBE_RESIDUE_MARK"
     }
    ]
   },

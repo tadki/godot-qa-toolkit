@@ -18,6 +18,8 @@ from ..digest import sha256_text as _digest_text
 
 import hashlib
 import json
+import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -233,8 +235,6 @@ def prune_sinks(project_root: str, retention_days: int = RETENTION_DAYS) -> dict
     """Explicit cleanup of `qa-coverage-hits-*` files older than the
     retention period (W1 ruling: user:// lives under HOME — no implicit
     automatic sweeps). Returns what was deleted for the report."""
-    from .runner import _resolve_user_sink_dir
-
     now = time.time()
     deleted: list[str] = []
     checked_dirs: list[Path] = []
@@ -272,8 +272,6 @@ def clear_sink(sink_path: str | None, project_root: str,
     local = Path(project_root) / sink_name
     if local.is_file():
         local.unlink()
-    from .runner import _resolve_user_sink
-
     user_sink = _resolve_user_sink(project_root, sink_name)
     if user_sink:
         us = Path(user_sink)
@@ -284,3 +282,62 @@ def clear_sink(sink_path: str | None, project_root: str,
                 raise RuntimeError(
                     f"clear_sink failed to remove user:// sink {us}: {e}"
                 ) from e
+
+
+def _windows_appdata_from_wsl() -> str | None:
+    """WSL 下探测 Windows APPDATA 挂载点（win64 godot 的 user:// 落点）。
+
+    返回 /mnt/<drive>/Users/<user>/AppData/Roaming 形式路径；非 WSL 环境返回 None。
+    """
+    for drive in ("c", "d", "e"):
+        base = Path(f"/mnt/{drive}/Users")
+        if not base.is_dir():
+            continue
+        try:
+            users = [p for p in base.iterdir()
+                     if p.is_dir() and (p / "AppData" / "Roaming" / "Godot").is_dir()]
+        except OSError:
+            continue
+        if users:
+            return str(users[0] / "AppData" / "Roaming")
+    return None
+
+def _resolve_user_sink_dir(project_root: str) -> str | None:
+    """user:// sink DIRECTORY for the project (prune-sinks sweeps here)."""
+    sink = _resolve_user_sink(project_root, "qa-coverage-hits-probe.txt")
+    if sink:
+        from pathlib import Path as _P
+        return str(_P(sink).parent)
+    return None
+
+def _resolve_user_sink(project_root: str, sink_name: str) -> str | None:
+    """定位 user:// sink 的 OS 路径（win64/Linux 两侧均可靠）。
+
+    project 名取自 project.godot 的 config/name（缺省回退目录名）。
+    找不到 app_userdata 目录时返回 None（读取端回退项目根 sink）。
+    """
+    project_name = None
+    pg = Path(project_root) / "project.godot"
+    if pg.is_file():
+        m = re.search(r'config/name\s*=\s*"([^"]+)"', pg.read_text(encoding="utf-8"))
+        if m:
+            project_name = m.group(1)
+    if not project_name:
+        project_name = Path(project_root).resolve().name
+
+    candidates = [
+        os.path.expanduser(f"~/.local/share/godot/app_userdata/{project_name}"),
+        os.path.expanduser(f"~/Library/Application Support/Godot/app_userdata/{project_name}"),
+        os.path.join(os.environ.get("APPDATA", ""), "Godot", "app_userdata", project_name),
+    ]
+    # win64 godot 跑在 WSL 侧：探针写进 Windows APPDATA（/mnt/c/Users/<user>/...），
+    # Linux 侧 runner 必须跨过去读——否则 sink 永远"不存在"，探针点火被误判为 0
+    # （硬化 实机实证：sink 写满 23940 行命中却读不到）。
+    appdata_win = _windows_appdata_from_wsl()
+    if appdata_win:
+        candidates.append(os.path.join(
+            appdata_win, "Godot", "app_userdata", project_name))
+    for c in candidates:
+        if c and os.path.isfile(os.path.join(c, sink_name)):
+            return os.path.join(c, sink_name)
+    return None

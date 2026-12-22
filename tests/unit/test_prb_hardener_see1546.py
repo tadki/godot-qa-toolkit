@@ -65,7 +65,7 @@ def test_prune_sinks_with_user_dir_none_sweeps_project_root(tmp_path, monkeypatc
     stale_time = time.time() - 9 * 86400
     os.utime(stale, (stale_time, stale_time))
     monkeypatch.setattr(
-        "godot_qa_toolkit.coverage.runner._resolve_user_sink_dir", lambda root: None
+        "godot_qa_toolkit.coverage.evidence._resolve_user_sink_dir", lambda root: None
     )
     result = pytest.importorskip("godot_qa_toolkit.coverage.evidence").prune_sinks(
         str(tmp_path), retention_days=7
@@ -80,7 +80,7 @@ def test_prune_sinks_skips_nonexistent_user_dir(tmp_path, monkeypatch):
     stale_time = time.time() - 9 * 86400
     os.utime(stale, (stale_time, stale_time))
     monkeypatch.setattr(
-        "godot_qa_toolkit.coverage.runner._resolve_user_sink_dir",
+        "godot_qa_toolkit.coverage.evidence._resolve_user_sink_dir",
         lambda root: str(tmp_path / "no-such-dir"),
     )
     from godot_qa_toolkit.coverage.evidence import prune_sinks
@@ -96,7 +96,7 @@ def test_prune_sinks_survives_stat_errors(tmp_path, monkeypatch):
     stale_time = time.time() - 9 * 86400
     os.utime(stale, (stale_time, stale_time))
     monkeypatch.setattr(
-        "godot_qa_toolkit.coverage.runner._resolve_user_sink_dir", lambda root: None
+        "godot_qa_toolkit.coverage.evidence._resolve_user_sink_dir", lambda root: None
     )
 
     real_stat = pathlib.Path.stat

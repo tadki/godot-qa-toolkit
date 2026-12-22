@@ -115,7 +115,7 @@ flowchart TB
 | `toolchain_face.py` | 无 | `measurement` | `fresh_recipe_hash`、`current_report_recipe_hash`、`current_report_recipe_hash_cached`；延迟调用 `measurement.recipe`/`instrument` |
 | `gdself.py` | `gdscan` | 无 | 项目静态依赖索引，共用 `gdscan` 扫描原语 |
 | `map_plan.py` | `map_errors` | 无 | 地图续新决策表与契约异常再导出 |
-| `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`mutation`、`registry`、`timing` | `attrmap`、`coverlink`、`map_errors`、`source_io` | `evidence`、`union`（digest）；`instrument`（gd_ast_utils）；`runner`（gutexec、registry、timing）；`mapping`（mutation、attrmap、coverlink） |
+| `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`mutation`、`registry`、`timing`；类型/常量中立叶 `model.py`、`probe.py`（P1a，零依赖） | `attrmap`、`coverlink`、`map_errors`、`source_io` | `evidence`、`union`（digest）；`instrument`（gd_ast_utils、model、probe、registry.lines、gdtoolkit——runner 回指已拆）；`runner`（gutexec、registry、timing、model、probe、evidence）；`mapping`（mutation、attrmap、coverlink） |
 | `risk/` | `complexity`、`digest`、`gdtoolkit_compat`、`registry` | `coverage`、`coverlink`、`grammar_override`、`source_io` | `identity`（complexity、gdtoolkit_compat、registry）；`map_measure`、`shadow`（digest、coverage、coverlink） |
 | `complexity/` | `grammar_override`、`registry` | `scanwalk`、`source_io` | `parity.py` 到 `registry.functions` 与 `grammar_override` |
 | `registry/` | `complexity`、`digest`、`gd_ast_utils`、`grammar_override` | 无 | `functions.py` 到 `complexity.gd_ast_oracle` 与 `grammar_override` |

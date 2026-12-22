@@ -204,7 +204,7 @@ def test_clear_sink_removes_user_sink_location(tmp_path: Path, monkeypatch):
     must remove that actual write location, not only the project-root
     fallback. Before the fix every Linux-channel run leaked its sink
     (user:// accumulated thousands of stale qa-coverage-hits files)."""
-    import godot_qa_toolkit.coverage.runner as runner_mod
+    import godot_qa_toolkit.coverage.evidence as evidence_mod
     from godot_qa_toolkit.coverage.evidence import clear_sink, sink_name_for
 
     name = sink_name_for("u-user")
@@ -213,7 +213,7 @@ def test_clear_sink_removes_user_sink_location(tmp_path: Path, monkeypatch):
     user_sink = fake_user / name
     user_sink.write_text("1\n2\n", encoding="utf-8")
     monkeypatch.setattr(
-        runner_mod, "_resolve_user_sink",
+        evidence_mod, "_resolve_user_sink",
         lambda project_root, sink_name: str(fake_user / sink_name))
 
     clear_sink(None, str(tmp_path / "proj"), name)
@@ -226,7 +226,7 @@ def test_clear_sink_fails_loud_when_user_unlink_fails(
     """§SPEC-041: cleanup failure must be fail-loud, never silent — a sink
     left behind poisons the next run's no-probe sentinel and accumulates
     residue that --prune-sinks (7-day retention) will not touch."""
-    import godot_qa_toolkit.coverage.runner as runner_mod
+    import godot_qa_toolkit.coverage.evidence as evidence_mod
     from godot_qa_toolkit.coverage.evidence import clear_sink, sink_name_for
 
     name = sink_name_for("u-stuck")
@@ -235,7 +235,7 @@ def test_clear_sink_fails_loud_when_user_unlink_fails(
     user_sink = fake_user / name
     user_sink.write_text("1\n", encoding="utf-8")
     monkeypatch.setattr(
-        runner_mod, "_resolve_user_sink",
+        evidence_mod, "_resolve_user_sink",
         lambda project_root, sink_name: str(fake_user / sink_name))
 
     def _boom(self):

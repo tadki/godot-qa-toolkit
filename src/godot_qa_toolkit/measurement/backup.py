@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 
 # SEE-1665：插桩探针在源码文本中的唯一标识——残留检测的判定串。
-# 单源在 coverage/runner.PROBE_PREFIX（生成器侧），本模块只 import。
-from ..coverage.runner import PROBE_PREFIX as PROBE_RESIDUE_MARK
+# 单源在 coverage/probe.PROBE_PREFIX（生成器侧中立叶），本模块只 import。
+from ..coverage.probe import PROBE_PREFIX as PROBE_RESIDUE_MARK
 
 
 class MeasurementError(Exception):

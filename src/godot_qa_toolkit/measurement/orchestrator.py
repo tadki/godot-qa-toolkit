@@ -839,4 +839,3 @@ def _performance(root: Path, probe_keys: list[str] | None,
         probe = {"probe_version": "gherkin-probe/1", "keys": keys,
                  "suite_ok": False, "error": str(e)}
     return {"gherkin_probe": probe}
-

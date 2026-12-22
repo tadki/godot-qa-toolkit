@@ -72,7 +72,10 @@ def tarjan_scc(nodes: list, edges: dict) -> list:
 
 def replay(graph_path: str, require_clean: bool = False) -> int:
     graph = json.loads(Path(graph_path).read_text(encoding="utf-8"))
-    nodes = [n["path"] for n in graph["nodes"]]
+    raw_nodes = graph["nodes"]
+    nodes = ([n["path"] for n in raw_nodes]
+             if raw_nodes and isinstance(raw_nodes[0], dict)
+             else list(raw_nodes))
     edges: dict = {}
     for e in graph["edges"]:
         edges.setdefault(e["source"], set()).add(e["target"])

@@ -93,7 +93,8 @@ def test_toolchain_injection_single_definition():
         inspect.getsource(mc)
 
 
-def _assert_decision_import_boundaries(ttree, _ast=_ast):
+def _assert_decision_import_boundaries(ttree, _ast=None):
+    _ast = _ast or __import__("ast")
     """P2a AST 禁边：决策面不 import attrmap / measurement 执行模块。"""
     for n in _ast.walk(ttree):
         if isinstance(n, _ast.ImportFrom):

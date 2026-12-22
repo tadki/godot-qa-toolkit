@@ -1,7 +1,7 @@
 {
  "schema": "see1771-scc-graph/1",
  "role": "target-subgraph",
- "note": "P1c 后当前真树跨域 SCC 的诱导子图（15 节点；P0=25、P1a=18、P1b=17——toolchain_face 随 inject_toolchain 归位退出环）。全图见 current_graph.json。",
+ "note": "P1c 补遗后当前真树跨域 SCC 的诱导子图（P0=25、P1a=18、P1b=17、P1c=15）。全图见 current_graph.json。",
  "node_count": 15,
  "edge_count": 37,
  "import_statement_count": 70,

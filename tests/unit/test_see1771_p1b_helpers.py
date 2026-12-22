@@ -69,9 +69,12 @@ def test_toolchain_injection_single_definition():
     import godot_qa_toolkit.measurement.instrument as instrument_mod
     import godot_qa_toolkit.measurement.toolchain as toolchain_mod
 
-    assert instrument_mod.inject_toolchain is toolchain_mod.inject_toolchain
-    isrc = inspect.getsource(instrument_mod)
-    assert "def inject_toolchain" not in isrc, "instrument 残留第二实现"
+    # 补遗后别名撤除：instrument 不再有 inject_toolchain（单一公开入口
+    # 在 toolchain），也不再有 instrument→toolchain 的模块边。
+    assert not hasattr(instrument_mod, "inject_toolchain"), \
+        "instrument 公开别名未撤除"
+    assert "inject_toolchain" not in inspect.getsource(instrument_mod), \
+        "instrument 源码残留别名导入"
     ttree = ast.parse(inspect.getsource(toolchain_mod))
     imported = set()
     for n in ast.walk(ttree):

@@ -47,7 +47,7 @@ def _proj_with_content_face(tmp_path):
 
 
 def _injected_recipe(proj):
-    from godot_qa_toolkit.measurement.instrument import inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(proj)

@@ -34,7 +34,7 @@ def _fresh_map(tmp_path: Path, files: dict[str, str]) -> dict:
     # C3-R19（要点②）：status 的预言即 refresh 的实际动作——report_
     # recipe_hash 须为当前树的注入哈希，增量资格判定（hash_ok）才成立、
     # 预言才是 increment（占位符会让预言落 full、增量腿不可达）。
-    from godot_qa_toolkit.measurement.instrument import inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     _recipe, _err = build_recipe(tmp_path)

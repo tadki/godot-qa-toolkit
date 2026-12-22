@@ -15,9 +15,6 @@ from ..coverage.runner import (
 )
 from ..digest import sha256_text
 from ..gutexec.engine import godot_command
-from .toolchain import inject_toolchain  # noqa: F401 — 公开别名
-# （P1c：唯一实现在 measurement/toolchain.py；未迁移消费方经此
-#  名字消费，身份同对象，不得形成环——toolchain 只依赖 recipe 层）
 from .attribution import ATTRIBUTION_ALGO_TAG
 from .backup import file_key8
 from .probe_templates import (

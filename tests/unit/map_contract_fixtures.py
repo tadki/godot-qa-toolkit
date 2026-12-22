@@ -44,7 +44,7 @@ def _make_project(tmp_path: Path) -> Path:
 def _fresh_doc(proj: Path) -> dict:
     """契约认可的"新鲜"地图文档：schema/臂/pristine/report_hash/内容面
     /tests_face/判定表/feature 指纹全部与树一致。"""
-    from godot_qa_toolkit.measurement.instrument import inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
     from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 

@@ -346,8 +346,8 @@ def _baseline_health_precondition(project_root: str,
         return {"status": "not_checked",
                 "reason": "check_baseline_not_requested"}
     try:
-        from ..measurement.orchestrator import (
-            acquire_lazy_baseline, gutconfig_face_args)
+        from ..measurement.orchestrator import acquire_lazy_baseline
+        from ..measurement.baseline import gutconfig_face_args
         from ..measurement.recipe import build_recipe
         recipe, err = build_recipe(Path(project_root))
         if err is not None:

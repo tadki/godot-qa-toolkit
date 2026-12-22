@@ -201,7 +201,7 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
 def _scan_shard(r: dict, keys: list[str], shard_id: str) -> dict:
     """§SPEC-TIMEOUT-ADAPT：单分片扫描（超时→按名排除标记；rc!=0 无可
     解析失败名→fail-closed）。"""
-    from .orchestrator import _parse_failing_pairs
+    from .baseline import _parse_failing_pairs
 
     out = {"timed_out": False, "gut_ok": True, "run_error": False,
            "fail_pairs": set(), "failures": set(),
@@ -447,7 +447,7 @@ def _classify_suspected_intolerance(new_pairs: set,
     车道计数不翻倍）。
     SEE-1717 §SPEC-017：声明草稿走证据文件（draft_path），stderr 只留
     精简一行（不再内联 JSON）。"""
-    from .orchestrator import canonical_failure_pairs
+    from .baseline import canonical_failure_pairs
 
     suspected = canonical_failure_pairs(new_pairs)
     draft = _suspected_draft(suspected)
@@ -504,10 +504,8 @@ def _lazy_baseline_merge(name: str, root: Path, recipe: dict,
     失败」——按 suspected_instrumentation_intolerance 迁出 new_failures
     门禁，入具名不耐受车道并附 --intolerant-tests 声明草稿（gut_full
     限定；获取失败无实测证明不分类，fail-loud 语义不弱化）。"""
-    from .orchestrator import (
-        acquire_lazy_baseline,
-        gutconfig_face_args,
-    )
+    from .orchestrator import acquire_lazy_baseline
+    from .baseline import gutconfig_face_args
 
     suspected: set = set()
     if not (name == "gut_full" and new_pairs
@@ -820,7 +818,7 @@ def _scan_shard_problems(results, timeout_s: int, timeout_source: str):
 
 def _classify_rep_problem(rep, ident, timeout_s: int, timeout_source: str):
     """单 rep 问题归类：None=正常；("timeout"/"launch"/"unattributed"/"capped", 记录)。"""
-    from .orchestrator import _parse_failing_pairs
+    from .baseline import _parse_failing_pairs
 
     ident = str(ident)[:120]
     # SEE-1720 M-2 余量：被上限拦下的 rep 具名归类（先于 rc 形态判定——
@@ -1298,7 +1296,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
     返回 {"green"/"red"/"no_evidence": set, "executions": [...]}。
     编译/预检失败（SuiteError/AddonError/GherkinRunError）→ 全员
     no_evidence（fail-loud 不静默）。"""
-    from .orchestrator import _parse_failing_pairs
+    from .baseline import _parse_failing_pairs
     executions: list[dict] = []
     green: set[str] = set()
     red: set[str] = set()

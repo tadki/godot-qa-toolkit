@@ -452,9 +452,16 @@ class _SeamHarness:
         self._impl = impl
 
     def __enter__(self):
+        # 两阶段：先完成全部目标模块的导入/属性解析，再统一安装包装器。
+        # 边装边导入会使后导入模块的导入期绑定（如 increment 的
+        # `from .shadowio import _read_attr_merged`）捕获已装包装器，
+        # 被下方 wrap 再次包裹——一次真实调用记两条（回放还会双消费
+        # 录制条目）。导入前置后所有绑定均指向原函数。
+        resolved = [
+            (site, attr, *_import_attr(module_name, attr))
+            for site, module_name, attr in SEAM_TARGETS]
         seen = set()
-        for site, module_name, attr in SEAM_TARGETS:
-            mod, target = _import_attr(module_name, attr)
+        for site, attr, mod, target in resolved:
             if site == "worker_leg":
                 # 类方法补丁：attr 是类，接缝打在其 run_leg 方法上
                 if site in seen:

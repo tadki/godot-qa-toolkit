@@ -374,6 +374,21 @@ def _file_map(files) -> dict:
     return fm
 
 
+def _resolve_full(rel: str, full: str, node, fm: dict) -> "str | None":
+    """包级 from-import 单值解析（P0，与 _from_full_targets 同语义）：
+    full 是叶子文件直接落；是包则逐绑定名优先真实子模块，全部不命中
+    才落包 `__init__`。"""
+    if full in fm and not fm[full].endswith("__init__.py"):
+        tgt = fm[full]
+        return tgt if tgt != rel else None
+    for a in node.names:
+        sub = f"{full}.{a.name}"
+        if sub in fm and fm[sub] != rel:
+            return fm[sub]
+    init = fm.get(full)
+    return init if init and init != rel else None
+
+
 def _resolve_importfrom(rel: str, node, fm: dict, my_pkg: str
                         ) -> "str | None":
     mod = node.module or ""
@@ -392,9 +407,11 @@ def _resolve_importfrom(rel: str, node, fm: dict, my_pkg: str
             return None
     if mod:
         # level-2（跨到包根）：base 为空时 target 直接用 mod（前导点
-        # 形态解析失败是 L6 tidy 前缺陷，与 _file_edges 同口径）
-        target = f"{base}.{mod}" if base else mod
-        return fm.get(target)
+        # 形态解析失败是 L6 tidy 前缺陷，与 _file_edges 同口径）。
+        # P0：包级 from-import 子模块优先（与文件级 _from_full_targets
+        # 同语义），否则落包 __init__。
+        full = f"{base}.{mod}" if base else mod
+        return _resolve_full(rel, full, node, fm)
     # ``from . import a, b``：逐名解析为子模块；没有命中子模块的名字
     # 不算文件级 import 边。
     for a in node.names:
@@ -528,6 +545,31 @@ def _file_level_imports_all(tree):
             if isinstance(n, (ast.ImportFrom, ast.Import))]
 
 
+def _from_full_targets(rel: str, full: str, node, fm: dict) -> list:
+    """包级 from-import 语义（P0 修正，§SPEC-005）：`from <full> import
+    name` —— full 自身是文件（叶子模块）时边落该文件；full 是包时逐
+    绑定名优先落真实子模块（`mutation.truth_select` 等），全部绑定名都
+    不是子模块才落包 `__init__`（fm 里包名记的就是 __init__ 文件）。
+    修正前包级形态一律错落 __init__，丢掉 truth_select/truth_lines 的
+    真实边——即 D4 旧扫描 23 vs 25 节点差异的根因。as 别名不影响
+    （子模块判定按导入名 a.name，非绑定名）。"""
+    if full in fm and not fm[full].endswith("__init__.py"):
+        tgt = fm[full]
+        return [tgt] if tgt != rel else []
+    out = []
+    for a in node.names:
+        sub = f"{full}.{a.name}"
+        if sub in fm:
+            tgt = fm[sub]
+            if tgt != rel:
+                out.append(tgt)
+    if not out:
+        init = fm.get(full)
+        if init and init != rel:
+            out.append(init)
+    return out
+
+
 def _from_relative_targets(rel: str, my_pkg: str, node, fm: dict) -> list:
     """level≥1 的 ImportFrom 目标（M2 拆分自 _file_edges）。
     level-2（跨到包根）：base 为空时 target 直接用 mod（前导点形态
@@ -548,18 +590,23 @@ def _from_relative_targets(rel: str, my_pkg: str, node, fm: dict) -> list:
                 tgt = fm[cand]
                 if tgt != rel:
                     out.append(tgt)
+        if not out:
+            init = fm.get(base)
+            if init and init != rel:
+                out.append(init)
         return out
-    target = f"{base}.{mod}" if base else mod
-    tgt = fm.get(target)
-    return [tgt] if tgt and tgt != rel else []
+    full = f"{base}.{mod}" if base else mod
+    return _from_full_targets(rel, full, node, fm)
 
 
 def _from_absolute_targets(rel: str, node, fm: dict) -> list:
-    """godot_qa_toolkit 绝对前缀 ImportFrom 的目标（M2 拆分）。"""
+    """godot_qa_toolkit 绝对前缀 ImportFrom 的目标（P0：包级形态同
+    相对导入走子模块优先解析）。"""
     mod = node.module or ""
-    target = mod.split(".", 1)[1] if "." in mod else ""
-    tgt = fm.get(target)
-    return [tgt] if tgt and tgt != rel else []
+    full = mod.split(".", 1)[1] if "." in mod else ""
+    if not full:
+        return []
+    return _from_full_targets(rel, full, node, fm)
 
 
 def _import_names_targets(rel: str, node, fm: dict) -> list:

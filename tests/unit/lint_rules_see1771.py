@@ -81,7 +81,6 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.manifest": 1,
-    "src/godot_qa_toolkit/coverage/mapping.py|attrmap.map_contract": 1,
     "src/godot_qa_toolkit/coverage/mapping.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/coverage/mapping.py|mutation": 1,
     "src/godot_qa_toolkit/coverage/runner.py|attrmap.map_read": 1,

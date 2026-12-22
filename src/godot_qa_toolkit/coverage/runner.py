@@ -347,14 +347,15 @@ def _cov_report_build(path, src, tests_glob, evidence_out, min_percent,
             "failures": failures}
 
 def _cov_project(path, project_root, tests_glob, timeout_s, src,
-                 evidence_out, min_percent) -> tuple:
+                 evidence_out, min_percent, prepare_fn=None) -> tuple:
     """映射投影（CoverageMappingError/ValueError/OSError → 具名失败出口）。
     返回 (proj, None) 或 (None, err_envelope)。"""
     from .mapping import CoverageMappingError, project_file_coverage
 
     try:
         proj = project_file_coverage(project_root, str(path), tests_glob,
-                                     timeout_s=timeout_s)
+                                     timeout_s=timeout_s,
+                                     prepare_fn=prepare_fn)
     except CoverageMappingError as e:
         return None, _cov_fail(path, src, tests_glob, evidence_out, str(e),
                                min_percent)
@@ -370,8 +371,13 @@ def run_coverage(
     timeout_s: int | None = None,
     tests_glob: str | None = None,
     evidence_out: str | None = None,
+    prepare_fn=None,
 ) -> dict:
     """单文件行覆盖——映射投影（§SPEC-025 唯一真源），零 GUT。
+
+    P4a（§SPEC-005）：需要续新映射时经 `prepare_fn` 显式构建（生产链由
+    cli_measure_coverage 注入 `attrmap.map_contract.refresh` 组合适配；
+    缺省 None 且需续新 → mapping 层具名失败，不设全局默认回调）。
 
     sink-recovery 已退役（A04）：不再作为覆盖来源。
     """
@@ -382,7 +388,7 @@ def run_coverage(
     if path is None:
         return src
     proj, err = _cov_project(path, project_root, tests_glob, timeout_s, src,
-                             evidence_out, min_percent)
+                             evidence_out, min_percent, prepare_fn)
     if proj is None:
         return err
     inst = set(proj["instrumentable_lines"])

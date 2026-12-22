@@ -679,7 +679,8 @@ def run_shadow_from_paths(
     return report
 
 def _measure_once(label: str, source: str, tests_glob: "str | None",
-                  project_root: str, evidence_dir, evidence_out) -> dict:
+                  project_root: str, evidence_dir, evidence_out,
+                  prepare_fn=None) -> dict:
     """单次 coverage run + wall_s 入账 + bundle 快照差定位（fail-loud：
     evidence 消失/多义绝不返回无证据 measure 结果，D-WP2C-1 裁决）。
     T-4：测试专用（仅 `default_measure` 测试替身调用，生产路径为
@@ -697,6 +698,7 @@ def _measure_once(label: str, source: str, tests_glob: "str | None",
         min_percent=0.0,
         tests_glob=tests_glob,
         evidence_out=evidence_out,
+        prepare_fn=prepare_fn,
     )
     wall = time.monotonic() - start
     summary = dict(result.get("summary", {}))

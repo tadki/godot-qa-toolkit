@@ -98,7 +98,11 @@ def test_coverage_projection_entry_names_unbound_target(tmp_path,
     from godot_qa_toolkit.coverage import mapping as cm
 
     with pytest.raises(cm.CoverageMappingError) as ei:
-        cm.project_file_coverage(str(root), str(root / "src" / "other.gd"))
+        # P4a（§SPEC-005）：直调生产入口显式传 prepare_fn（真 refresh——
+        # 预存图新鲜，refresh already_fresh 短路，测量臂 boom 不触达）。
+        from godot_qa_toolkit.attrmap.map_contract import refresh as _map_refresh
+        cm.project_file_coverage(str(root), str(root / "src" / "other.gd"),
+                                 prepare_fn=_map_refresh)
     assert ei.value.reason == "target_not_in_map_universe", ei.value.reason
     # SEE-1667 R-BUG-7：宇宙外非生产目标的指引改指 production universe。
     assert "outside the project's production scope universe" \

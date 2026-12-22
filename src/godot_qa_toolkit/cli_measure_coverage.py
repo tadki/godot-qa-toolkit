@@ -47,6 +47,10 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
         rc = cli_preflight._bootstrap_import_or_contract("measure.coverage", args)
         if rc is not None:
             return rc
+    # §SPEC-005 P4a：显式 prepare_fn 注入——映射缺失/过期时的续新委托
+    # `attrmap.map_contract.refresh`（组合适配：签名与 mapping 侧调用
+    # 一致；coverage 只读域不再自行 import map_contract）。
+    from .attrmap.map_contract import refresh as _map_refresh
     try:
         result = run_coverage(
             file_path=args.file,
@@ -55,6 +59,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             timeout_s=getattr(args, "timeout", None),
             tests_glob=args.tests,
             evidence_out=getattr(args, "evidence_out", None),
+            prepare_fn=_map_refresh,
         )
     except BinaryConfigError as e:
         return cli_envelope.emit_error('measure.coverage', str(e))

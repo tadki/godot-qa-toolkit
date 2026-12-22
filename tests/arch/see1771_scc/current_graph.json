@@ -1996,6 +1996,19 @@
   },
   {
    "source": "src/godot_qa_toolkit/cli_measure_coverage.py",
+   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
+   "source_domain": "cli_measure_coverage.py",
+   "target_domain": "attrmap/",
+   "evidence": [
+    {
+     "file": "src/godot_qa_toolkit/cli_measure_coverage.py",
+     "line": 53,
+     "statement": "from .attrmap.map_contract import refresh as _map_refresh"
+    }
+   ]
+  },
+  {
+   "source": "src/godot_qa_toolkit/cli_measure_coverage.py",
    "target": "src/godot_qa_toolkit/cli_envelope.py",
    "source_domain": "cli_measure_coverage.py",
    "target_domain": "cli_envelope.py",
@@ -3407,26 +3420,13 @@
   },
   {
    "source": "src/godot_qa_toolkit/coverage/mapping.py",
-   "target": "src/godot_qa_toolkit/attrmap/map_contract.py",
-   "source_domain": "coverage/",
-   "target_domain": "attrmap/",
-   "evidence": [
-    {
-     "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 53,
-     "statement": "from ..attrmap.map_contract import refresh"
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/coverage/mapping.py",
    "target": "src/godot_qa_toolkit/attrmap/map_read.py",
    "source_domain": "coverage/",
    "target_domain": "attrmap/",
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 93,
+     "line": 110,
      "statement": "from ..attrmap.map_read import view as _mc_view"
     }
    ]
@@ -3439,7 +3439,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 23,
+     "line": 25,
      "statement": "from .instrument import _collect_executable_lines"
     }
    ]
@@ -3452,12 +3452,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 120,
+     "line": 137,
      "statement": "from ..coverlink import project_coverage_from_map"
     },
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 245,
+     "line": 265,
      "statement": "from ..coverlink import current_tests_face"
     }
    ]
@@ -3470,7 +3470,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 39,
+     "line": 49,
      "statement": "from ..gutexec.engine import godot_command"
     }
    ]
@@ -3483,7 +3483,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 92,
+     "line": 109,
      "statement": "from ..map_errors import MapContractError"
     }
    ]
@@ -3496,7 +3496,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 22,
+     "line": 24,
      "statement": "from ..mutation import truth_select as truth"
     }
    ]
@@ -3509,7 +3509,7 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/coverage/mapping.py",
-     "line": 195,
+     "line": 212,
      "statement": "from ..source_io import anchor_to_project_root"
     }
    ]
@@ -3576,7 +3576,7 @@
     },
     {
      "file": "src/godot_qa_toolkit/coverage/runner.py",
-     "line": 378,
+     "line": 384,
      "statement": "from .mapping import project_file_coverage"
     }
    ]
@@ -12237,12 +12237,12 @@
    "evidence": [
     {
      "file": "src/godot_qa_toolkit/risk/shadow.py",
-     "line": 687,
+     "line": 688,
      "statement": "from ..coverage.runner import run_coverage"
     },
     {
      "file": "src/godot_qa_toolkit/risk/shadow.py",
-     "line": 747,
+     "line": 749,
      "statement": "from ..coverage.runner import run_coverage"
     }
    ]

@@ -17,6 +17,7 @@ from godot_qa_toolkit.attrmap import map_source as ams
 
 from attribution_fixtures import write_map
 from godot_qa_toolkit.measurement import increment as inc_mod
+import godot_qa_toolkit.map_decision as md_mod
 from godot_qa_toolkit.measurement import increment_runner as runner_mod
 from godot_qa_toolkit.measurement import prepcache
 from godot_qa_toolkit.measurement.shadowio import (
@@ -217,13 +218,13 @@ def test_ledger_wall_total_sums_events():
 def test_fallback_reason_precedence_and_calibration():
     empty = {"test_changed": [], "test_new": [], "test_removed": [],
              "prod_changed": [], "prod_new": [], "unknown": []}
-    assert inc_mod._fallback_reason(False, empty, 0, 5, 0.0, 0.5) == \
+    assert md_mod._fallback_reason(False, empty, 0, 5, 0.0, 0.5) == \
         "hash_mismatch_fallback"
-    assert inc_mod._fallback_reason(True, empty, 5, 5, 0.0, 0.5) == \
+    assert md_mod._fallback_reason(True, empty, 5, 5, 0.0, 0.5) == \
         "calibration_due_fallback"
-    assert inc_mod._fallback_reason(True, empty, 4, 5, 0.5, 0.5) == \
+    assert md_mod._fallback_reason(True, empty, 4, 5, 0.5, 0.5) == \
         "incremental"
-    assert inc_mod._fallback_reason(True, empty, 0, 5, 0.51, 0.5) == \
+    assert md_mod._fallback_reason(True, empty, 0, 5, 0.51, 0.5) == \
         "rerun_surface_too_large_fallback"
 
 

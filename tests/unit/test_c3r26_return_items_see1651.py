@@ -42,7 +42,7 @@ def test_d1_content_change_rerun_uses_line_facts_both_lanes(tmp_path):
     file_to_scripts → rerun 空，本测为红）。"""
     import hashlib
 
-    from godot_qa_toolkit.measurement.increment import _increment_decision
+    from godot_qa_toolkit.map_decision import _increment_decision
 
     root = tmp_path / "proj"
     (root / "tests" / "x").mkdir(parents=True)

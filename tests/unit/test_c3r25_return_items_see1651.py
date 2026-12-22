@@ -211,7 +211,7 @@ def test_n7_content_change_rerun_face_includes_gd_toucher_tests(tmp_path):
     丢弃 → 本测为红）。"""
     import hashlib
 
-    from godot_qa_toolkit.measurement.increment import _increment_decision
+    from godot_qa_toolkit.map_decision import _increment_decision
 
     root = tmp_path / "proj"
     (root / "tests" / "x").mkdir(parents=True)

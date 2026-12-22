@@ -22,6 +22,11 @@ from pathlib import Path
 
 from .gutexec.face import classify_in_gut_dir, gutconfig_face
 from .map_facts import FEATURES_REL_PREFIX, gherkin_feature_of
+from .map_plan import (GHERKIN_OVERFLOW_FULL, Factor, PlanInputs)
+
+DEFAULT_RERUN_FULL_FACE_RATIO = 0.05
+DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO = 0.05
+from .measurement.classify import ScopeError, gd_universe
 
 
 def baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
@@ -490,3 +495,174 @@ def compute_invalidation(root: Path, baseline: dict,
     feature_rerun |= content_feature_keys
     return {"rerun": rerun, "dropped": dropped, "sources": sources,
             "explicit_rerun": explicit_rerun, "feature_rerun": feature_rerun}
+
+
+def _baseline_script_names(baseline: dict) -> set[str]:
+    arm = baseline["arms"]["gut_full"]
+    names = {script_name_of(i) for i in (arm.get("test_to_files") or {})}
+    names |= {Path(k).name for k in (arm.get("script_to_files") or {})}
+    return names
+
+def _fallback_reason(hash_ok: bool, classes: dict, since_full: int,
+                     calibration_every: int, ratio: float,
+                     ratio_cap: float) -> str:
+    """GUT 侧回退候选链（C3-R32 §1.4：类内顺序沿现值 hash > 新增生产
+    文件 > 校准 > gut 上限；feature 侧仲裁在 `map_plan.decide`——早退
+    链删除，「校准到期 + feature 超限」现在能拿到校准原因，C-8）。"""
+    if not hash_ok:
+        return "hash_mismatch_fallback"
+    if classes["prod_new"] or classes.get("content_new"):
+        # 因素表第 2 行：生产内容新增（含非脚本内容）无基线边、不猜失效面
+        # → 具名全量回退（C3-R9 Owner 裁定：修改走增量、新增仍全量）
+        return "new_prod_file_fallback"
+    if since_full >= calibration_every:
+        return "calibration_due_fallback"
+    if ratio > ratio_cap:
+        return "rerun_surface_too_large_fallback"
+    return "incremental"
+
+def _feature_key_of_rel(rel: str) -> str:
+    """feature rel → normalize 后的 feature 键（与分类车道同一实现）。"""
+    from .gherkin.addon import normalize_feature_key
+
+    return normalize_feature_key(Path(rel).stem)
+
+def _filter_prod_new_by_universe(root: Path, classes: dict) -> None:
+    """§SPEC-029 表 #4（C3-R32 同源口径）：宇宙外目标不构成生产新增——
+    范围规则排除的显式目标以「地图新鲜但不绑定」形态命中选面门
+    （target_not_in_map_universe），不得判 prod_new 触发全量重建。"""
+    from .measurement.classify import ScopeError, gd_universe
+
+    try:
+        universe = {u.removeprefix("res://") for u in gd_universe(root)}
+    except ScopeError:
+        universe = None
+    if universe is not None:
+        classes["prod_new"] = [rel for rel in classes["prod_new"]
+                               if rel in universe]
+
+def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | None":
+    """feature 重跑面超自身比例上限的因素（§1.4 feature 侧）。"""
+    from .map_plan import GHERKIN_OVERFLOW_FULL, Factor
+
+    feature_rerun = tuple(sorted(invalidation.get("feature_rerun") or ()))
+    gherkin_known = len(baseline_gherkin_feature_keys(baseline))
+    if gherkin_known and \
+            len(feature_rerun) > gherkin_known * \
+            DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO:
+        return Factor("feature", "feature",
+                      "feature_sha256: rerun surface above cap",
+                      code=GHERKIN_OVERFLOW_FULL)
+    return None
+
+def _gut_fallback_factor(reason: str, renewal_due: bool) -> "object | None":
+    """GUT 侧回退候选因素（先算齐再仲裁，§1.4；类内顺序沿现值）。
+    校准到期仅在续新确实到期时算候选（`renewal_due`）。"""
+    from .map_plan import Factor
+
+    if reason != "incremental" and (reason != "calibration_due_fallback"
+                                    or renewal_due):
+        return Factor("pipeline", "gut", f"fallback: {reason}", code=reason)
+    return None
+
+def _increment_decision(root: Path, recipe: dict, baseline: dict,
+                        changed_files: list[str], since_full: int,
+                        calibration_every: int,
+                        rerun_full_face_ratio: float) -> tuple:
+    """增量资格判定（C3-R32：GUT 侧链——hash 守恒 + 变更分类 + 失效
+    计算 + GUT 回退候选）。feature 面的仲裁已移入 `map_plan.decide`
+    （腿不再决策）；`recipe` 是已注入 toolchain 的配方（hash 判据用）。
+    返回 (classes, invalidation, rerun, reason)。"""
+    classes = classify_changes(root, changed_files, baseline)
+    if classes["unknown"]:
+        # §SPEC-046d（SEE-1610 §SPEC-N1 的现行落地形态）：真·归不了类的
+        # 路径不静默照跑，也不再上抛——unknown 经返回值交计划层构造
+        # A-14 因素（错误档：不跑任何执行器、地图字节不变）；此后的
+        # invalidation / reason 不被消费（计划层先分流 unknown）。
+        return classes, {"rerun": set(), "dropped": set(),
+                         "sources": {}}, set(), ""
+    invalidation = {"rerun": set(), "dropped": set(), "sources": {}}
+    _filter_prod_new_by_universe(root, classes)
+    # C3-R32（同源口径）：存储工具链哈希缺席 → 与 run 侧
+    # `_assert_report_recipe_hash` 同一谓词（跳过，磁盘树面由 pristine
+    # 门把守）——不得按失配判 hash_mismatch 全量。
+    stored_hash = baseline.get("report_recipe_hash")
+    hash_ok = (not (isinstance(stored_hash, str) and stored_hash)
+               or stored_hash == recipe["recipe_hash"])
+    if hash_ok and not classes["prod_new"]:
+        from .gdself import build_index
+        invalidation = compute_invalidation(
+            root, baseline, classes, build_index(str(root)))
+    rerun, ratio = _rerun_and_ratio(baseline, invalidation)
+    reason = _fallback_reason(hash_ok, classes, since_full,
+                              calibration_every, ratio,
+                              rerun_full_face_ratio)
+    return classes, invalidation, rerun, reason
+
+def _plan_inputs(baseline: dict, classes: dict, invalidation: dict,
+                 rerun: "set[str]", since_full: int) -> "object":
+    """PlanInputs 装配（重跑面与可继承性，map_plan 类型的增量侧输入）。"""
+    from .map_plan import PlanInputs
+
+    garm = (baseline.get("arms") or {}).get("gherkin")
+    gh_state = (baseline.get("arms_state") or {}).get("gherkin") or {}
+    inheritable = isinstance(garm, dict) and bool(garm) and \
+        gh_state.get("state") == "valid"
+    return PlanInputs(
+        gut_rerun=tuple(sorted(rerun)),
+        gut_dropped=tuple(sorted(invalidation.get("dropped") or ())),
+        gut_sources=dict(invalidation.get("sources") or {}),
+        classes=classes, since_full=since_full,
+        feature_rerun=tuple(sorted(invalidation.get("feature_rerun") or ())),
+        # 仅删除键 = normalize 后的 feature 键（与 `_baseline_gherkin_
+        # dropped` 同一口径；classes 存的是 rel 形态）
+        feature_dropped=tuple(sorted(
+            {_feature_key_of_rel(rel)
+             for rel in classes.get("feature_removed") or ()})),
+        feature_inheritable=inheritable)
+
+def _rerun_and_ratio(baseline: dict, invalidation: dict) -> "tuple[set, float]":
+    """重跑面与 gut 比例（known 闸：分类来源不过闸——新脚本天然不在
+    基线；静态候选可能指向基线外的脚本，必须过滤防止凭空圈定）。"""
+    known = _baseline_script_names(baseline)
+    explicit = set(invalidation.get("explicit_rerun") or ())
+    rerun = explicit | {n for n in invalidation["rerun"] if n in known}
+    ratio = (len(rerun & known) / len(known)) if known else 0.0
+    return rerun, ratio
+
+def build_increment_plan(root: Path, injected_recipe: dict, baseline: dict,
+                         changed_files: "list[str]", since_full: int,
+                         renewal_due: bool = True,
+                         calibration_every: int = 5,
+                         rerun_full_face_ratio: float
+                         = DEFAULT_RERUN_FULL_FACE_RATIO
+                         ) -> "tuple[object, list]":
+    """计划输入构建（C3-R32 同源核心：`_increment_decision` + feature 面
+    因素探测 → `map_plan` 类型）。map_contract 收集器与直调入口共用
+    本实现——决策只此一处；腿只执行。返回 (PlanInputs, 附加因素)。"""
+    from .map_plan import Factor, PlanInputs
+
+    classes, invalidation, rerun, reason = _increment_decision(
+        root, injected_recipe, baseline, sorted(changed_files),
+        since_full, calibration_every, rerun_full_face_ratio)
+    unk = classes.get("unknown") or ()
+    if unk:
+        # A-14（§1.4 / §SPEC-046d）：不可定位变更由因素探测直接给出——
+        # 分类结果经返回值直达计划层，不经异常与字符串匹配取得；错误档
+        # 两臂 action=error、零执行器、地图字节不变。
+        sample = ", ".join(sorted(unk)[:8])
+        more = f" (+{len(unk) - 8} more)" if len(unk) > 8 else ""
+        text = (f"unknown_changed_paths: {len(unk)} changed path(s) cannot "
+                f"be classified as test/prod change (non-.gd or no baseline "
+                f"edges) — failing loud per module contract: {sample}{more}")
+        return PlanInputs(since_full=since_full), [Factor(
+            "pipeline", "gut", f"increment_not_eligible: {text}")]
+    extra: "list" = []
+    gut_factor = _gut_fallback_factor(reason, renewal_due)
+    if gut_factor is not None:
+        extra.append(gut_factor)
+    gherkin_factor = _gherkin_overflow_factor(baseline, invalidation)
+    if gherkin_factor is not None:
+        extra.append(gherkin_factor)
+    return _plan_inputs(baseline, classes, invalidation, rerun,
+                        since_full), extra

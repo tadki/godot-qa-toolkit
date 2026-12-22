@@ -154,10 +154,8 @@ def test_spec046c_unknown_path_delete_zero_effect(tmp_path):
     车道：不报错、零重跑、零剔除。L-K 收紧：断言走 `_
     increment_decision` 增量判定管线（分类 → 宇宙过滤 → hash 闸 →
     失效计算 → 重跑面），不是只测 classify 单函数。"""
-    from godot_qa_toolkit.measurement.increment import (
-        _increment_decision,
-        classify_changes,
-    )
+    from godot_qa_toolkit.map_decision import _increment_decision
+    from godot_qa_toolkit.measurement.increment import classify_changes
 
     proj, doc = _proj_with_content_face(tmp_path)
     classes = classify_changes(proj, ["ghost.gd"], doc)

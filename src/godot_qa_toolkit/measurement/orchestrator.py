@@ -810,7 +810,6 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
     if gherkin_arm_disabled():
         report["gherkin_arm"] = GHERKIN_PAUSED_DISCLOSURE
     return report
-_SCRIPT_HEADER_RE = re.compile(r"^res://\S+\.gd$")
 
 
 def gut_dirs_after_exclusions(recipe: dict) -> list[str]:

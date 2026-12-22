@@ -17,6 +17,7 @@ import re
 from .errors import MeasurementError
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+_SCRIPT_HEADER_RE = re.compile(r"^res://\S+\.gd$")
 
 
 def canonical_failure_pairs(pairs) -> "set[tuple[str, str]]":

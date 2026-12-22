@@ -182,3 +182,26 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
   `semantic_digest` 必漂移。已登记 pending-decisions **D-001** 待 Owner
   裁决（Atlas 终审裁定不纳入本返修包），修复方向：接缝归一化名单补
   `\.gqt_beacon_host_\d+\.gd` 模式。
+
+- 2026-12-22，SEE-1771 §SPEC-004（M3 / D-001，Owner 裁决并入）：回放接缝
+  归一化补两类 PID 宿主脚本路径——`.gqt_beacon_host_<PID>.gd` 与
+  `.gqt_direct_host_<PID>.gd` 的数字 PID 段统一占位化（`replay_seam.
+  _HOST_SCRIPT_RE` → `.gqt_<kind>_host_{PID}.gd`；根因：冷直驱 backtrace
+  把宿主脚本 res:// 路径写进捕获 `out`，PID 逐 run 不同——case_b/case_d
+  由 beacon 形态触发，case_e 直驱路径另由 direct_host 形态触发）。四件
+  按新口径重录，生成命令 `python3 tests/integration/record_c3r6_replay.py
+  --case all`，Godot `4.6.2.stable.official.71f334935`（Linux 原生引擎），
+  GUT 9.6.0（`GQT_FORMS_GUT_DIR` 指 godot-mcp 检出），`GQT_GLOBAL_GODOT_
+  SLOTS=2` 串行独占，来源提交 `9a20f7ca`（`gqt_commit` 同值）。
+- 差异账（相对 r6 记录的 `cee24ee8` 件）：条目数与站点序不变
+  （27 / 51 / 37）；`base_counts`（19 / 12 / 7 / 0）与 case_data 原断言面
+  不变；唯一语义差异 = 捕获 `out` 中宿主脚本 PID 段占位化（beacon
+  3/6/3 处 + case_e 直驱 direct_host 2 行×3 处）；`semantic_digest` 更新为
+  case_b `ac4f34d6…`、case_d `1de92c49…`、case_e `00d18f47…`。
+- 背书闭环：`pytest tests/unit/test_c3r6_replay_rerecord_see1695.py
+  -m real_godot`（真机 Godot 4.6.2 + GUT 9.6.0）三例 `matches_stored`
+  全部通过（exit 0，3 passed）——上文两处「遗留（停手登记）」的 M3
+  归一化缺口（SEE-1733 K-1 timings 与本次 beacon/direct host PID）至此
+  全部关闭；既有 timings/路径/slot/uuid 归一化零回退（`test_see1705_
+  seam_closures.py` 原例全绿 + 新增正负例钉同代码不同 PID 同摘要、
+  非挥发性变化仍漂移）。

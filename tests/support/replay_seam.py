@@ -64,6 +64,13 @@ _GQT_TMP_RE = re.compile(
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
+# 两类宿主脚本按 PID 隔离命名：beacon 宿主（mutation/beacon.py：
+# `.gqt_beacon_host_{pid}.gd`）与直驱宿主（mutation/directdrive.py：
+# `.gqt_direct_host_{pid}.gd`）——GDScript backtrace 会把各自的 res://
+# 路径写进捕获 out；PID 逐 run 不同，不归一即导致同代码连录
+# semantic_digest 漂移（§SPEC-004 M3 / D-001 实证根因：case_b/case_d
+# 由 beacon 形态触发、case_e 直驱路径另由 direct_host 形态触发）。
+_HOST_SCRIPT_RE = re.compile(r"\.gqt_(beacon|direct)_host_[0-9]+\.gd")
 # 直驱宿主回报本组实际耗时的 marker（§SPEC-019 K-1）——每次运行都不同，
 # 与 GUT 耗时行同类：数值换占位符、标记行保留，否则冷直驱输出文本
 # 无法跨 run 比对（c3r6 case_e 的 semantic_digest 漂移根因）。
@@ -85,6 +92,7 @@ def normalize_text(text: str, root: str, home: str) -> str:
     text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
     text = _UUID_RE.sub("{UUID}", text)
     text = _GUT_TIME_RE.sub("Time {T}s", text)
+    text = _HOST_SCRIPT_RE.sub(r".gqt_\1_host_{PID}.gd", text)
     return _GUT_TIMING_MARKER_RE.sub(r"\1{GUT-MS}", text)
 
 

@@ -160,3 +160,72 @@ def test_normalize_direct_host_gut_timing_marker_value():
         "GQT_DIRECT_SCRIPTS=2/2 bail=false\n"
         "GQT_GUTTIMING gut_ms=1735\n", ROOT, HOME)
     assert out == other
+
+
+# ─────────────── §SPEC-004 M3：beacon-host PID 归一化 ───────────────
+
+def test_normalize_host_script_pid_becomes_placeholder():
+    """M3 钉：两类 PID 宿主脚本路径（`.gqt_beacon_host_<PID>.gd` 与
+    `.gqt_direct_host_<PID>.gd`，backtrace 里的 res:// 路径）不同 PID
+    归一到同一占位形态；非挥发性文本逐字保留。"""
+    for kind in ("beacon", "direct"):
+        line = (f"         [3] _init (res://.gqt_{kind}_host_1968778.gd:25)\n")
+        other = (f"         [3] _init (res://.gqt_{kind}_host_42.gd:25)\n")
+        a = rs.normalize_text(line, ROOT, HOME)
+        b = rs.normalize_text(other, ROOT, HOME)
+        assert a == b == (
+            f"         [3] _init (res://.gqt_{kind}_host_{{PID}}.gd:25)\n")
+        assert ":25)" in a
+    # 非挥发性面不动：行号、其它脚本路径、普通数字、非宿主 .gqt_ 名
+    keep = ("res://tests/test_red_always.gd\n"
+            "res://.gqt_direct_host_notes.gd\n"
+            "12345 not a host script\n")
+    assert rs.normalize_text(keep, ROOT, HOME) == keep
+
+
+def _minimal_manifest(pid: str, line_no: str = "25",
+                      time_s: str = "1.25") -> dict:
+    return {
+        "entries": [
+            {"site": "mutation_cold_gut",
+             "sig": {"root": "{ROOT}/.qa-cache/mutation-pool/slots/{SLOT}",
+                     "tests_glob": None},
+             "rc": 1,
+             "out": (f"Time {time_s}s\n--- gqt: stderr ---\n"
+                     "         [1] _gqt_verify_scripts (res://.gqt_direct_"
+                     f"host_{pid}.gd:111)\n"
+                     "         [3] _init (res://.gqt_beacon_host_"
+                     f"{pid}.gd:{line_no})\n")},
+        ],
+        "base_counts": {"mutants": 19, "killed": 12, "survived": 7,
+                        "suspect": 0},
+        "template_fingerprint": {"x": "y"},
+    }
+
+
+def _normalized_manifest(pid: str) -> dict:
+    """模拟录制/捕获管线：entries 文本先过 normalize_text。"""
+    m = _minimal_manifest(pid)
+    for e in m["entries"]:
+        if "out" in e:
+            e["out"] = rs.normalize_text(e["out"], ROOT, HOME)
+    return m
+
+
+def test_beacon_host_different_pids_same_semantic_digest():
+    """正例：同代码不同 PID（且 timings 不同——既有归一不回退）→
+    semantic_digest 逐字一致。"""
+    a = rs.semantic_digest(_normalized_manifest("1968778"))
+    b = rs.semantic_digest(_normalized_manifest("42"))
+    assert a == b
+
+
+def test_beacon_host_nonvolatile_change_still_drifts():
+    """负例（不回退/不误归）：非挥发性输出变了（backtrace 行号变）→
+    semantic_digest 必须漂移，beacon 归一化不得吞掉真实语义差异。"""
+    a = _normalized_manifest("1968778")
+    c = _minimal_manifest("1968778", line_no="26")
+    for e in c["entries"]:
+        if "out" in e:
+            e["out"] = rs.normalize_text(e["out"], ROOT, HOME)
+    assert rs.semantic_digest(a) != rs.semantic_digest(c)

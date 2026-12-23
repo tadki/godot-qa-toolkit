@@ -34,8 +34,18 @@ execution scheme and the serial gates:
 | `--jobs 1` | never split: the explicit serial path | no | `jobs=1`, no reason key |
 | Serial fallback gate (single file on the `file` / `full` selection, site total capped at the budget ≤ effective jobs) | never split: the serial path is chosen before any GUT | no | `jobs_limit_reason=serial_fallback` when `--jobs > 1` was explicit |
 | Cost prior prefers serial (single file on the `file` / `full` selection, fewer jobs than sites but at most 8 sites, a prior on record) | never split | no | `jobs_limit_reason=cost_prior` when `--jobs > 1` was explicit |
-| Baseline snapshot unavailable | the whole file falls back to one serial task | no | stderr `mutation: baseline snapshot failed for <file>: … — this file falls back to serial single-worker execution (continuing)` |
+| Shared baseline unavailable for a non-`None` `glob` during parallel planning | the whole file becomes one serial task (`worker=serial`, `summary.jobs=1`, no `chunk_slices`) | no | stderr `mutation: baseline snapshot failed for <file>: … — this file falls back to serial single-worker execution (continuing)`; `<reason>` is the recorded pre-run failure reason or `no baseline snapshot returned` |
 | Multi-file run | each file by the row above | envelope `jobs = min(requested jobs, total chunks)` | per-file summary as above |
+
+Shared baseline lookup checks the file's selection `glob` key first and falls back
+to the `None` key. Under the default `map` source without `--tests`, a scoped
+`line` / `fn` / `file` selection therefore reuses the parent's single
+`None`-keyed map snapshot and stays on the sharded path. When `glob` itself is
+`None` (full face) and no shared snapshot exists, the file still falls back to
+one serial task, but the stderr warning above is not printed. The cold source
+fills the pool only for pre-run non-`None` globs, so a failed pre-run snapshot
+is the usual trigger. Full rules: [mutation-selection contract](../contracts/mutation-selection.md)
+and [mutation-disclosures contract](../contracts/mutation-disclosures.md).
 
 For parallel `--lines`, `requested_jobs` is present whenever explicit jobs > 1,
 even without a clamp. On other forms an explicit `--jobs` above the effective

@@ -53,11 +53,11 @@ def _warn_site_scale(f: str, raw_total: int,
 
 def _ensure_shared_baseline(project_root: str, glob: str | None, jobs: int,
                             timeout_s: int, baselines: dict) -> dict | None:
-    """SEE-1581：显式全脸审计面（`--select full`、无 scoped glob）也需要父层共享 baseline 快照。
-
-    否则每文件退单 worker 串行、per-mutant 分片并行丢失（旧默认恒有
-    scoped glob，此入口不存在）。一次全脸 baseline 换取 N 路分片。"""
-    baseline = baselines.get(glob)
+    """SEE-1581：显式全脸审计面（`--select full`、无 scoped glob）也需要父层共享 baseline 快照，
+    否则每文件退单 worker 串行、per-mutant 分片并行丢失（一次全脸 baseline 换取 N 路分片）。
+    SEE-1795：map 源父层（无 --tests）按 None 键合成共享快照（键约定「scoped glob / None=全量面」），
+    行级/fn 选面 per-file glob 取不到 → 补查 None 键（对齐 _synthesized_map_baseline 键回退；只读不冷跑）。"""
+    baseline = baselines.get(glob) or baselines.get(None)
     if baseline is None and glob is None and jobs > 1:
         baseline = _x("_run_baseline_snapshot")(project_root, None,
                                                 timeout_s)

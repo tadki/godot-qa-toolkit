@@ -48,23 +48,6 @@ class LedgerUnavailableError(Exception):
     """账本目录不可用（fail-closed）。"""
 
 
-class _LedgerIdentity(int):
-    """账本文件身份（`(st_dev, st_ino)`）：以 int 子类随池 initializer
-    的 initargs 传入。int 值恒为 -1——复核探针以 `os.fstat` 观测
-    initargs 各项，fstat(-1) 得 EBADF 而非异常；真实判定只读 `.dev`/
-    `.ino`（复核 R4 高 1：全程不为快照打开任何 fd、无父进程泄漏、
-    不依赖「建池即 fork」的时序）。"""
-
-    dev = 0
-    ino = 0
-
-    def __new__(cls, dev, ino):
-        obj = super().__new__(cls, -1)
-        obj.dev = int(dev)
-        obj.ino = int(ino)
-        return obj
-
-
 class CoordinatorBusyError(Exception):
     """协调锁持续被占（退避重试用，不直接对外）。"""
 
@@ -556,18 +539,12 @@ def _remove_held(held_id: str) -> None:
 def _grant_lease(root: str, plan: dict, pid: int, now_mono: float,
                  ticket_id: "str | None" = None) -> str:
     """把**本次 acquire 自己的票**（`ticket_id`）升级为租约：同 fd
-    原子改头（协调锁内）；无票时新建租约文件。低 4：不再默认取
-    `_ACTIVE` 里第一张票——多线程并发 `acquire` 且出现小单旁路交错
-    时，防止把别人的票升级成自己的租约、留下孤儿票。"""
+    原子改头（协调锁内）；自己的票已被移除则新建租约文件（低 4 口径：
+    不再回退去取 `_ACTIVE` 里第一张票）。"""
     if ticket_id is not None:
         info = _ACTIVE.get(ticket_id)
         if info is None or info["header"].get("k") != "t":
             ticket_id = None  # 自己的票已被移除 → 走新建路径
-    else:
-        for uid, item in list(_ACTIVE.items()):
-            if item["header"].get("k") == "t":
-                ticket_id = uid
-                break
     mem = int(plan["quota"]["mem_mib"])
     cpu = int(plan["quota"]["cpu_weight"])
     if ticket_id is None:
@@ -699,26 +676,23 @@ def get_active(lease_id: str) -> "dict | None":
 def worker_init(inherited_identities: list, parent_pid: int,
                 oom_score_adj: int) -> None:
     """池 worker initializer：①按父进程 `os.stat` 预先得出的
-    `(st_dev, st_ino)` 账本身份白名单（`_LedgerIdentity` 列表）关闭本
-    worker 继承的账本 fd——fstat 身份命中才关，绝不误关
-    multiprocessing 管道等非账本 fd，也不依赖 fd 编号在 fork 后仍指向
-    账本文件（复核 R4 高 1）；②`PR_SET_PDEATHSIG`；③父进程死亡复查
-    （复核 M5：fork/spawn 下与传入出生父 pid 比，forkserver 下
-    `getppid` 指向 forkserver，改用
+    `(st_dev, st_ino)` 账本身份白名单（普通元组列表，fork/spawn/
+    forkserver 三态均可 pickle）关闭本 worker 继承的账本 fd——fstat
+    身份命中才关，绝不误关 multiprocessing 管道等非账本 fd，也不依赖
+    fd 编号在 fork 后仍指向账本文件（复核 R4/R5 高 1）；关完即清空
+    本 worker 的 `_ACTIVE` 登记（worker 从不合法持有父进程的票/租约，
+    防 worker 侧误用已关闭的 fd 编号）；②`PR_SET_PDEATHSIG`；③父进程
+    死亡复查（复核 M5：fork/spawn 下与传入出生父 pid 比，forkserver
+    下 `getppid` 指向 forkserver，改用
     `multiprocessing.parent_process().is_alive()`）；④写自身
     `oom_score_adj`（失败仅记录）。"""
     targets = set()
     for item in inherited_identities or []:
-        dev = getattr(item, "dev", None)
-        ino = getattr(item, "ino", None)
-        if dev is not None and ino is not None:
-            targets.add((int(dev), int(ino)))
-            continue
-        try:
-            st = os.fstat(item)  # 兼容历史形态：纯 fd 编号
-            targets.add((st.st_dev, st.st_ino))
-        except OSError:
-            continue
+        if isinstance(item, (tuple, list)) and len(item) == 2:
+            try:
+                targets.add((int(item[0]), int(item[1])))
+            except (TypeError, ValueError):
+                continue
     if targets:
         try:
             for name in sorted(os.listdir("/proc/self/fd"),
@@ -737,6 +711,7 @@ def worker_init(inherited_identities: list, parent_pid: int,
                     continue
         except OSError:
             pass
+    _ACTIVE.clear()
     try:
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)

@@ -399,12 +399,16 @@ class TestWorkerPriors:
             perf.unit_fit_count(room, 1843, base)
 
     def test_prior_clamped_to_design_component_caps(self):
-        """复核 R4 中 1：抬价系数 1.08、硬顶按设计 v1 §4.5 分量口径
-        （py 6144 + engine 4096，变异包合计 10240；引擎档 4096）——
-        较旧实现（1.10 / 16384）收紧。"""
+        """复核 R4/R5 中 1：抬价系数 1.08、硬顶按设计 v1 §4.5 分量口径
+        （py 6144 + engine 4096，变异包合计 10240；引擎档 4096）、
+        求和后向上取整到 128MiB 倍数（设计 v1 §4.5 对齐，非放宽）。"""
         base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
         assert perf.prior_merge(base, [15000] * 4) == 10240
-        assert perf.prior_merge(base, [5376] * 4) == 5807  # ceil(1.08×5376)
+        # ceil(1.08×5376)=5807 → 128 对齐 → 5888（设计口径）
+        assert perf.prior_merge(base, [5376] * 4) == 5888
+        # ceil(1.08×5000)=5400 → 128 对齐 → 5504（高于底价 5376）
+        assert perf.prior_merge(base, [5000] * 4) == 5504
+        assert perf.prior_merge(base, [5000] * 4) % 128 == 0
         assert perf.prior_merge(base, [50000] * 5) == 10240
         shard = perf.PROFILES["gut_run"]["units"]["shard"]["mib"]
         assert perf.prior_merge(shard, [50000] * 5, 4096) == 4096
@@ -440,6 +444,9 @@ class TestWorkerPriors:
         assert pri["expiry_s"] == 14 * 86400
         assert pri["component_hard_cap_mib"] == {"py_worker": 6144,
                                                  "engine": 4096}
+        # 128MiB 向上取整对齐（复核 R5 中 1）；旧绝对封顶常量已删除
+        assert pri["round_up_mib"] == 128
+        assert "absolute_max_mib" not in pri
 
 
 class TestPriorStorage:

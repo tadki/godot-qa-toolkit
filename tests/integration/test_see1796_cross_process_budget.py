@@ -14,8 +14,10 @@
 from __future__ import annotations
 
 import json
+import multiprocessing as _mp
 import os
 import time
+from concurrent.futures import ProcessPoolExecutor as _BasePoolExecutor
 from pathlib import Path
 
 import pytest
@@ -132,21 +134,45 @@ def _files_with_hash(root: Path) -> "dict[str, str]":
     return out
 
 
-# 真池探针的任务函数：必须在模块级（ProcessPoolExecutor 要 pickle fn）；
-# 账本文件身份由用例写入该全局，fork 子进程经模块继承读到。
-_R4_LEDGER_IDENTITIES = frozenset()
+# 真池探针的任务函数与三种启动方式的池子类：必须在模块级
+# （ProcessPoolExecutor 要 pickle fn；三种 mp_context 经子类固定）。
+class _ForkPoolExecutor(_BasePoolExecutor):
+    def __init__(self, **kw):
+        kw["mp_context"] = _mp.get_context("fork")
+        super().__init__(**kw)
+
+
+class _SpawnPoolExecutor(_BasePoolExecutor):
+    def __init__(self, **kw):
+        kw["mp_context"] = _mp.get_context("spawn")
+        super().__init__(**kw)
+
+
+class _ForkServerPoolExecutor(_BasePoolExecutor):
+    def __init__(self, **kw):
+        kw["mp_context"] = _mp.get_context("forkserver")
+        super().__init__(**kw)
+
+
+POOL_CONTEXTS = [("fork", _ForkPoolExecutor),
+                 ("spawn", _SpawnPoolExecutor),
+                 ("forkserver", _ForkServerPoolExecutor)]
 
 
 def _r4_pool_probe(item):
+    """(编号, 账本身份列表) → worker 内按身份扫描 /proc/self/fd。
+    身份随任务参数下传（spawn/forkserver 下模块全局不继承）。"""
+    num, identities = item
+    targets = {(int(a), int(b)) for a, b in identities}
     hits = []
     for name in os.listdir("/proc/self/fd"):
         try:
             st = os.stat(f"/proc/self/fd/{name}")
         except OSError:
             continue
-        if (st.st_dev, st.st_ino) in _R4_LEDGER_IDENTITIES:
+        if (st.st_dev, st.st_ino) in targets:
             hits.append(int(name))
-    return {"item": item, "lease_fds": sorted(hits)}
+    return {"item": num, "lease_fds": sorted(hits)}
 
 
 def _held_lock_files(root: Path) -> list:
@@ -516,14 +542,16 @@ REAL_POOL_SNAP = {
 
 
 class TestRealPoolLedgerFds:
-    def test_real_pool_foreign_leases_no_broken_pool(self, perf_env):
-        """复核 R4 高 1（M5 fd 部分）：真 `ProcessPoolExecutor`（2 worker、
-        平凡任务）在账本内另有 3 个在持租约时经公开路径建池派发——
-        任务全部返回、worker 内无指向 `leases/` 的 fd 留存、父进程
-        收尾后无 fd 泄漏、不误关任何非账本 fd（不出现
-        `BrokenProcessPool`）。"""
+    @pytest.mark.parametrize("method,pool_cls", POOL_CONTEXTS,
+                             ids=[m for m, _ in POOL_CONTEXTS])
+    def test_real_pool_foreign_leases_no_broken_pool(self, perf_env,
+                                                     method, pool_cls):
+        """复核 R4/R5 高 1：真池（2 worker、平凡任务，`mp_context` 为
+        {method}）在账本内另有 3 个他方租约时经公开路径建池派发——
+        任务全部返回、worker 内无指向 `leases/` 的 fd（身份断言同时
+        覆盖**本进程自己的租约**与 3 个他方租约）、父进程收尾后无
+        fd 泄漏、不误关任何非账本 fd（不出现 `BrokenProcessPool`）。"""
         import fcntl
-        from concurrent.futures import ProcessPoolExecutor
 
         (perf_env / "leases").mkdir(parents=True, exist_ok=True)
         foreign = []
@@ -539,23 +567,24 @@ class TestRealPoolLedgerFds:
                 blob = json.dumps(header).encode()
                 os.pwrite(fd, blob + b" " * (256 - len(blob)), 0)
                 foreign.append((fd, path))
-            identities = set()
-            for _fd, path in foreign:
-                st = os.stat(str(path))
-                identities.add((st.st_dev, st.st_ino))
-            global _R4_LEDGER_IDENTITIES
-            _R4_LEDGER_IDENTITIES = frozenset(identities)
-
             plan = perf.ask({"entry": "mutation",
                              "units": {"pool_worker": 2},
                              "requested_jobs": 2, "timeout_s": 600,
                              "snapshot": dict(REAL_POOL_SNAP)})
             assert plan["decision"] == "run"
             assert plan["effective"]["granted"] == 2
+            own_path = perf_env / "leases" / (
+                f"u_{plan['_perf_lease']['id']}.lock")
+            assert own_path.exists(), "own lease file missing"
+            identities = []
+            for path in [p for _fd, p in foreign] + [own_path]:
+                st = os.stat(str(path))
+                identities.append((st.st_dev, st.st_ino))
+            items = [(i, identities) for i in (1, 2, 3, 4)]
             with perf.hold(plan) as h:
-                pool = h.pool(ProcessPoolExecutor)
+                pool = h.pool(pool_cls)
                 try:
-                    results = h.dispatch(pool, _r4_pool_probe, [1, 2, 3, 4])
+                    results = h.dispatch(pool, _r4_pool_probe, items)
                 finally:
                     pool.shutdown(wait=True)
             assert results == [{"item": i, "lease_fds": []}

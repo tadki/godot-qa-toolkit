@@ -49,8 +49,7 @@ POLICY = {
                "bundle_hard_cap_mib": 10240,
                "unit_hard_cap_mib": {"pool_worker": 10240},
                "expiry_s": 14 * 86400,
-               # 旧常量保留供披露对照；合并封顶自 R4 起按分量硬顶
-               "absolute_max_mib": 16384},
+               "round_up_mib": 128},
 }
 
 PROFILES = {
@@ -130,11 +129,12 @@ def unit_fit_count(room_mib, base_mib, unit_mib):
 
 
 def prior_merge(component_mib, samples, hard_cap_mib=None):
-    """实测先验合并（设计 v1 §4.5 / 复核 R4 中 1）：ceil(1.08 × 最近
+    """实测先验合并（设计 v1 §4.5 / 复核 R4/R5 中 1）：ceil(1.08 × 最近
     8 样本最大值)，封顶按分量硬顶——默认 py+eng 合计 10240（变异包
-    口径）；引擎档等调用方按单位显式传 `hard_cap_mib`（如 4096）。
-    只升不降：下限为静态价。较旧口径（1.10 / 16384）收紧——单次尖峰
-    封顶后仍可批 1 包，防 14 天锁死。"""
+    口径）；引擎档等调用方按单位显式传 `hard_cap_mib`（如 4096）；
+    封顶后再向上取整到 128MiB 倍数（设计 §4.5 对齐步）。只升不降：
+    下限为静态价。较旧口径（1.10 / 16384）收紧——单次尖峰封顶后仍可
+    批 1 包，防 14 天锁死。"""
     pri = POLICY["priors"]
     clean = [int(s) for s in (samples or [])[-int(pri["max_samples"]):]
              if int(s) > 0]
@@ -144,7 +144,11 @@ def prior_merge(component_mib, samples, hard_cap_mib=None):
     cap = int(hard_cap_mib) if hard_cap_mib is not None \
         else int(pri["bundle_hard_cap_mib"])
     raised = -(-int(pri["raise_num"]) * peak // int(pri["raise_den"]))
-    return max(int(component_mib), min(cap, raised))
+    capped = min(cap, raised)
+    align = int(pri.get("round_up_mib", 128))
+    if align > 1 and capped > 0:
+        capped = -(-capped // align) * align
+    return max(int(component_mib), capped)
 
 
 def replan_step(now, last_replan, last_effective, low_streak, room_now,

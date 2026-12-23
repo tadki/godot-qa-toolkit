@@ -26,11 +26,10 @@ def _is_real_pool(factory) -> bool:
 def budgeted_pool_factory(factory):
     """包装池工厂：真 `ProcessPoolExecutor` 注入 worker initializer
     （关继承账本 fd + pdeathsig + oom_score_adj），替身工厂只传
-    `max_workers`。快照以 `(st_dev, st_ino)` 身份（`_LedgerIdentity`）
-    随 initargs 传入：全程不为快照打开任何 fd、父进程零 fd 泄漏、
-    不依赖「建池即 fork」的时序（复核 R4 高 1——`ProcessPoolExecutor`
-    首次 submit 才 fork，fd 编号在建池与 fork 之间会被管道复用）。
-    预算根走只读视角（低 1：回退/无租约 Hold 不产生写副作用）。"""
+    `max_workers`。快照以 `(st_dev, st_ino)` 普通元组身份随 initargs
+    传入（fork/spawn/forkserver 三态均可 pickle，复核 R4/R5 高 1）：
+    全程不为快照打开任何 fd、父进程零 fd 泄漏、不依赖「建池即 fork」
+    的时序。预算根走只读视角（低 1：回退/无租约 Hold 不产生写副作用）。"""
 
     def make(max_workers: int):
         if _is_real_pool(factory):
@@ -44,8 +43,7 @@ def budgeted_pool_factory(factory):
                             st = os.stat(os.path.join(leases_dir, name))
                         except OSError:
                             continue
-                        identities.append(
-                            ledger._LedgerIdentity(st.st_dev, st.st_ino))
+                        identities.append((st.st_dev, st.st_ino))
             except OSError:
                 identities = []
             return factory(

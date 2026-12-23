@@ -58,7 +58,8 @@ def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
                      requested: int, effective_getter, effective_setter,
                      state: dict, clock=time.monotonic, sampler=None,
                      ledger_scan=None, interval_s: float = 30.0,
-                     grow_dwell_s: float = 60.0) -> "tuple[list, dict]":
+                     own_mem_mib: int = 0, own_cpu_weight: int = 0,
+                     upgrade_fn=None) -> "tuple[list, dict]":
     """限流派发：在飞 ≤ effective；每 `interval_s` 用 sampler+ledger_scan
     重看（降档立即、升档需连续稳定且 ≥ grow_dwell_s）；结果顺序与输入
     一致。返回 `(results, stats)`，stats 含 replans/downgrades/upgrades/
@@ -76,17 +77,22 @@ def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
     while pending or inflight:
         now = clock()
         if sampler is not None and now - last_replan >= interval_s:
-            stats["replans"] += 1
-            snap = sampler()
-            committed = ledger_scan() if ledger_scan is not None else \
-                {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
-                 "scan_complete": True}
-            room_now = model.replan_room_units(entry, unit_name, snap,
-                                               committed)
+            try:
+                stats["replans"] += 1
+                snap = sampler()
+                committed = ledger_scan() if ledger_scan is not None else \
+                    {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+                     "scan_complete": False}
+                room_now = model.replan_room_units(
+                    entry, unit_name, snap, committed,
+                    own_mem_mib=own_mem_mib, own_cpu_weight=own_cpu_weight,
+                    requested=requested)
+            except Exception:  # noqa: BLE001 — 复核 M9：不打断在跑任务
+                room_now = last_effective
             action, value, low_streak, _ = model.replan_step(
                 now=now, last_replan=last_replan,
                 last_effective=last_effective, low_streak=low_streak,
-                snapshot=snap, room_now=room_now, requested=requested)
+                room_now=room_now, requested=requested)
             state["last_replan"] = now
             if action == "down":
                 last_effective = max(1, value)
@@ -94,10 +100,16 @@ def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
                 stats["downgrades"] += 1
                 state["low_streak"] = low_streak
             elif action == "up":
+                if upgrade_fn is not None and not upgrade_fn(value):
+                    # 复核 H9：扩容账本追加失败 → 不升（保持当前值）
+                    stats["upgrades_denied"] = stats.get(
+                        "upgrades_denied", 0) + 1
+                    state["low_streak"] = low_streak
+                    continue
                 last_effective = max(1, value)
                 effective_setter(last_effective)
                 stats["upgrades"] += 1
-                state["low_streak"] = low_streak
+                state["low_streak"] = 0
         limit = max(1, int(last_effective))
         while pending and len(inflight) < limit:
             idx, item = pending.pop(0)

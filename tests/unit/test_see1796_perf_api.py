@@ -52,6 +52,7 @@ class TestSchemaContract:
         assert plan["schema"] == perf.PERF_SCHEMA == "gqt-perf-plan/1"
         assert plan["decision"] == "run"
         assert plan["mode"] == "dynamic"
+        # 批准计价表（设计 v1）：mutation base 1,920 + 5,376/包（H3）
         assert plan["run"]["pool"]["max_workers"] == 2
         assert plan["run"]["engine_slots"] == 2
         assert plan["effective"]["now"] == 2
@@ -60,7 +61,7 @@ class TestSchemaContract:
         assert plan["effective"]["clamped"] is True
         assert plan["effective"]["reason"] == "memory_budget"
         assert plan["replan"] == {"interval_s": 30, "grow_dwell_s": 60}
-        assert plan["quota"]["mem_mib"] == 1843 + 2 * 5376
+        assert plan["quota"]["mem_mib"] == 1920 + 2 * 5376
         assert plan["quota"]["cpu_weight"] == 4
         assert plan["quota"]["reserve_mib"] == 2048
         assert plan["quota"]["cpu_cap_weight"] == 12
@@ -213,10 +214,13 @@ class TestHoldAndDispatch:
                                                            monkeypatch):
         _budget_dir(tmp_path, monkeypatch)
         tight = dict(FIXED_SNAPSHOT, mem_available_mib=8192)
+        # 非预览（真实租约）——复核 H5：带租约重看不得把自己的租约重复扣
         plan = perf.ask({"entry": "gut_run", "units": {"shard": 8},
                          "requested_jobs": 8, "timeout_s": 600,
-                         "preview": True, "snapshot": tight})
+                         "wait_cap_s": 10, "snapshot": dict(tight)})
+        assert plan["decision"] == "run"
         assert plan["effective"]["granted"] == 1
+        assert "_perf_lease" in plan
         clock = {"t": 0.0}
         snaps = [dict(tight)]
 
@@ -235,22 +239,30 @@ class TestHoldAndDispatch:
 
         with perf.hold(plan, clock=lambda: clock["t"],
                        sampler=sampler) as h:
+            # ── 复核 H5：读数不变 → 不降档 ──
             clock["t"] = 10.0
             h.dispatch(FakePool(max_workers=8), lambda x: x, [0])
             assert h.current() == 1
             actual = h.disclosure()["actual"]
             assert actual["replans"] == 0
             clock["t"] = 45.0
-            snaps[0] = dict(FIXED_SNAPSHOT)
+            snaps[0] = dict(tight)  # 同一份紧快照（读数不变）
             h.dispatch(FakePool(max_workers=8), lambda x: x, [1])
-            assert h.current() == 1
             actual = h.disclosure()["actual"]
-            assert actual["replans"] == 1 and actual["upgrades"] == 0
+            assert actual["replans"] == 1
+            assert actual["downgrades"] == 0  # H5：无降档
+            assert h.current() == 1  # 仍持 1 路（不被放大也不被降）
+            # ── 复核 H9：余量放大 → 连续两次重看后升档 ──
             clock["t"] = 106.0
+            snaps[0] = dict(FIXED_SNAPSHOT)  # 余量放大（16GB + 16 核）
             h.dispatch(FakePool(max_workers=8), lambda x: x, [2])
-            assert h.current() >= 3
+            assert h.current() >= 1  # 第一次高余量：streak=1 → hold
+            clock["t"] = 157.0
+            h.dispatch(FakePool(max_workers=8), lambda x: x, [3])
+            assert h.current() >= 2  # 第二次：升档（账本原子追加承诺）
             actual = h.disclosure()["actual"]
             assert actual["upgrades"] == 1
+            assert actual["downgrades"] == 0
 
     def test_nested_hold_same_thread_no_reapply(self, tmp_path, monkeypatch):
         _budget_dir(tmp_path, monkeypatch)

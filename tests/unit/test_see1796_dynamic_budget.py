@@ -67,12 +67,13 @@ class TestCgroupChain:
         assert out["cgroup_headroom_mib"] is None
 
     def test_nested_takes_min_headroom(self):
+        # 复核 H1：cgroup 文件单位是**字节** → MiB = bytes // 1048576
         root = "/sys/fs/cgroup"
         files = {
-            root + "/a/memory.max": "16777216",
-            root + "/a/memory.current": "8388608",
-            root + "/a/b/memory.max": "4194304",
-            root + "/a/b/memory.current": "1048576",
+            root + "/a/memory.max": str(16 * 1024 * 1024 * 1024),
+            root + "/a/memory.current": str(8 * 1024 * 1024 * 1024),
+            root + "/a/b/memory.max": str(4 * 1024 * 1024 * 1024),
+            root + "/a/b/memory.current": str(1 * 1024 * 1024 * 1024),
         }
         out = perf.cgroup_chain_memory("/a/b", root, self._fake_reader(files))
         assert out["cgroup_mem_max_mib"] == 4096
@@ -82,12 +83,24 @@ class TestCgroupChain:
         root = "/sys/fs/cgroup"
         files = {
             root + "/a/memory.max": "max",
-            root + "/a/memory.high": "8388608",
-            root + "/a/memory.current": "2097152",
+            root + "/a/memory.high": str(8 * 1024 * 1024 * 1024),
+            root + "/a/memory.current": str(2 * 1024 * 1024 * 1024),
         }
         out = perf.cgroup_chain_memory("/a", root, self._fake_reader(files))
         assert out["cgroup_mem_max_mib"] is None
         assert out["cgroup_headroom_mib"] == 6144
+
+    def test_cgroup_limits_plan_h1(self):
+        """复核 H1 端到端：真实字节值 cgroup 限额必须约束计划（64GB 宿主
+        上 4GiB 限额/2GiB 已用 → 变异 0 包，而不是按 1024 倍误算放行）。"""
+        snap = dict(FIXED, mem_total_mib=65536, mem_available_mib=60000,
+                    cgroup_mem_max_mib=4096, cgroup_headroom_mib=2048)
+        plan = perf.ask({"entry": "mutation", "units": {"pool_worker": 8},
+                         "requested_jobs": 8, "timeout_s": 600,
+                         "preview": True, "snapshot": snap})
+        # headroom 2048 → room = min(65536, 2048) - 2048 = 0 → 0 包
+        assert plan["decision"] == "fail"
+        assert plan["effective"]["reason"] == "memory_budget"
 
     def test_root_without_memory_max_file(self):
         root = "/sys/fs/cgroup"
@@ -178,8 +191,7 @@ class TestReplanCadence:
     def _step(self, now, last, eff, streak, room, requested=8, load=0.0):
         return perf.replan_step(now=now, last_replan=last,
                                 last_effective=eff, low_streak=streak,
-                                snapshot={"load1": load}, room_now=room,
-                                requested=requested)
+                                room_now=room, requested=requested)
 
     def test_within_interval_no_recompute(self):
         action, value, streak, replanned = self._step(10.0, 0.0, 2, 0, 8)
@@ -195,8 +207,9 @@ class TestReplanCadence:
         action, value, streak, replanned = self._step(35.0, 0.0, 1, 0, 8)
         assert replanned is True and action == "hold" and value == 1
         assert streak == 1
+        # 复核 L3：升档每次只加 1 路
         action, value, streak, replanned = self._step(66.0, 35.0, 1, 1, 8)
-        assert replanned is True and action == "up" and value > 1
+        assert replanned is True and action == "up" and value == 2
         assert streak == 0
 
     def test_never_exceeds_request(self):

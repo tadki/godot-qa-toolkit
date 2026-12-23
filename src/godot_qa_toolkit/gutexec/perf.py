@@ -19,8 +19,8 @@ import threading
 import time
 
 from ._perf_ledger import (LedgerUnavailableError, LedgerWaitTimeout,
-                           budget_root, release, scan_committed,
-                           worker_init)
+                           acquire as _ledger_acquire_impl, budget_root,
+                           release, scan_committed, worker_init)
 from ._perf_model import (POLICY, PROFILES, build_fail_plan, build_legacy_plan,
                           build_plan, cpu_cap_weight_for, external_load_weight,
                           prior_merge, replan_room_units, replan_step,
@@ -210,6 +210,21 @@ def _scheduler_mode() -> str:
     return "dynamic"
 
 
+_SNAP_CACHE: dict = {"mono": 0.0, "data": None}
+
+
+def snapshot_cached() -> dict:
+    """1 秒缓存采样（复核 H10）：TTL 内复用同一读数。"""
+    now = time.monotonic()
+    if _SNAP_CACHE["data"] is not None \
+            and now - _SNAP_CACHE["mono"] < POLICY["sample_ttl_s"]:
+        return _SNAP_CACHE["data"]
+    data = sample_snapshot()
+    _SNAP_CACHE["mono"] = now
+    _SNAP_CACHE["data"] = data
+    return data
+
+
 def ask(request: dict) -> dict:
     """问一次怎么跑（唯一公开决策入口）。"""
     request = _validate_request(request)
@@ -251,8 +266,17 @@ def ask(request: dict) -> dict:
     def build_with_committed(req, snap, committed):
         return build_plan(req, snap, committed)
 
+    # 复核 H6：排队期间每轮经 snapshot_sampler() 刷新机器读数；
+    # 请求注入了固定快照时（测试/确定性），快照恒定。
+    if request.get("snapshot") is not None:
+        injected = request["snapshot"]
+        snapshot_sampler = lambda: dict(injected)  # noqa: E731
+    else:
+        snapshot_sampler = snapshot_cached
     try:
-        result = ledger_acquire(request, snapshot, wait_s, build_with_committed)
+        result = _ledger_acquire_impl(request, snapshot_sampler, wait_s,
+                                now_fn=time.monotonic,
+                                build_plan_fn=build_with_committed)
     except LedgerWaitTimeout as e:
         plan = build_fail_plan(request, snapshot, "budget_wait_timeout")
         plan["_perf_fail_detail"] = str(e)
@@ -272,30 +296,23 @@ def ask(request: dict) -> dict:
     return plan
 
 
-def ledger_acquire(request: dict, snapshot: dict, wait_s: float,
-                   build_with_committed) -> dict:
-    from ._perf_ledger import acquire
-    return acquire(request, snapshot, wait_s,
-                   now_fn=time.monotonic, build_plan_fn=build_with_committed)
-
-
-_TLS = threading.local()
+_HOLDS: dict = {}
+_HOLDS_LOCK = threading.Lock()
 
 
 def hold(plan: dict, *, clock=None, sampler=None) -> "Hold":
-    """持有额度：`with perf.hold(plan) as h:`。同线程嵌套同一计划复用
-    同一 Hold（深度计数，退出最深一层才释放）；`clock`/`sampler` 为
-    测试注入面（默认单调钟/真实探针）。"""
-    holds = getattr(_TLS, "holds", None)
-    if holds is None:
-        holds = {}
-        _TLS.holds = holds
-    existing = holds.get(id(plan))
-    if existing is not None and existing._depth > 0:
-        return existing
-    h = Hold(plan, clock=clock, sampler=sampler)
-    holds[id(plan)] = h
-    return h
+    """持有额度：`with perf.hold(plan) as h:`。同进程嵌套同一计划复用
+    同一 Hold（深度计数，最深一层退出才释放租约；复核 M4：跨线程也
+    复用同一 Hold，避免他线程退出时释放整个租约）；`clock`/`sampler`
+    为测试注入面（默认单调钟/真实探针）。"""
+    with _HOLDS_LOCK:
+        key = (id(plan), plan.get("_perf_lease", {}).get("id"))
+        existing = _HOLDS.get(key)
+        if existing is not None and existing._depth > 0:
+            return existing
+        h = Hold(plan, clock=clock, sampler=sampler)
+        _HOLDS[key] = h
+        return h
 
 
 class Hold:
@@ -339,16 +356,20 @@ class Hold:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
+        release_lease = False
         with self._lock:
             self._depth -= 1
-            if self._depth > 0:
-                return False
-        holds = getattr(_TLS, "holds", {})
-        if holds.get(id(self._plan)) is self:
-            holds.pop(id(self._plan), None)
-        if self._lease_id is not None:
-            release(self._lease_id)
-            self._lease_id = None
+            if self._depth <= 0:
+                release_lease = True
+        if release_lease:
+            with _HOLDS_LOCK:
+                key = (id(self._plan),
+                       self._plan.get("_perf_lease", {}).get("id"))
+                if _HOLDS.get(key) is self:
+                    _HOLDS.pop(key, None)
+            if self._lease_id is not None:
+                release(self._lease_id)
+                self._lease_id = None
         return False
 
     def current(self) -> int:
@@ -380,17 +401,50 @@ class Hold:
                         "scan_complete": True}
             return scan_committed(budget_root())
 
+        own_mem = int((self._plan.get("_perf_lease") or {})
+                      .get("mem_mib", 0))
+        own_cpu = int((self._plan.get("_perf_lease") or {})
+                      .get("cpu_weight", 0))
+
+        def upgrade_fn(new_effective: int) -> bool:
+            """复核 H9：升档先在账本里原子追加承诺，批不到就不升。"""
+            if self._lease_id is None:
+                return True  # 预览/回退无租约 → 只改本地值
+            unit = _model_unit()
+            old_units = int((self._plan.get("effective") or {})
+                            .get("now", 1))
+            add = max(0, new_effective - old_units)
+            if add <= 0:
+                return True
+            add_mem = add * int(unit["mib"])
+            add_cpu = add * int(unit["weight"])
+            from ._perf_ledger import extend
+            request = dict(self._plan.get("_perf_request") or {})
+            request["entry"] = entry
+            request["units"] = {unit_name: new_effective}
+            return extend(self._lease_id, add_mem, add_cpu,
+                          build_with_committed, request,
+                          self._sampler or sample_snapshot)
+
+        def _model_unit():
+            from ._perf_model import PROFILES
+            return PROFILES[entry]["units"][unit_name]
+
+        def build_with_committed(req, snap, committed):
+            return build_plan(req, snap, committed)
+
         results, stats = limited_dispatch(
             pool, fn, items, entry=entry, unit_name=unit_name,
             requested=requested,
             effective_getter=lambda: self._effective,
             effective_setter=self._set_effective,
+            state=self._replan_state,
             clock=self._clock,
             sampler=self._sampler or sample_snapshot,
             ledger_scan=scan,
             interval_s=float(self._plan["replan"]["interval_s"]),
-            grow_dwell_s=float(self._plan["replan"]["grow_dwell_s"]),
-            state=self._replan_state)
+            own_mem_mib=own_mem, own_cpu_weight=own_cpu,
+            upgrade_fn=upgrade_fn)
         self._actual["replans"] += stats["replans"]
         self._actual["downgrades"] += stats["downgrades"]
         self._actual["upgrades"] += stats["upgrades"]

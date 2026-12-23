@@ -145,7 +145,7 @@
 | 文档 | 讲什么 |
 |---|---|
 | [`docs/engineering/README.md`](engineering/README.md) | 入口：两条车道、本库的测试放哪、CI 触发与必需检查、常用命令、分册导航 |
-| [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8、E1–E4 与新增真机用例的写法 |
+| [`docs/engineering/testing-lint.md`](engineering/testing-lint.md) | 静态 lint 门 S1–S8、L1–L10、E1–E4 与 D1–D5、未定义名门 F821 与新增真机用例的写法 |
 | [`docs/engineering/testing-replay.md`](engineering/testing-replay.md) | 录制回放、重录比对、录制件的冻结约束 |
 | [`docs/engineering/testing-gate.md`](engineering/testing-gate.md) | 运行态门 standalone：判据、分片、聚合、清理 |
 | [`docs/engineering/testing-ci-gate.md`](engineering/testing-ci-gate.md) | 真机 CI 门：作业、触发、装 Godot 与升版、红源通知 |

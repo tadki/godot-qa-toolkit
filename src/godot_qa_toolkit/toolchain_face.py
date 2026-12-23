@@ -2,7 +2,7 @@
 断 map_facts → measurement.instrument → attribution → map_facts 文件环）。
 
 `fresh_recipe_hash`（磁盘树面）与 `current_report_recipe_hash`（工具链
-注入面）以函数内延迟导入引用 measurement.recipe/instrument——本叶 →
+注入面）以函数内延迟导入引用 measurement.recipe/toolchain——本叶 →
 measurement 单向；消费方 attrmap.map_source / coverlink /
 measurement.run_exit 双向均只触本叶。缓存层唯一在消费侧包装
 （attrmap.map_source 的 lru 包装——测试 cache_clear 完整生效），本叶为

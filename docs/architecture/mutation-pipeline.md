@@ -3,12 +3,12 @@
 > **源码边界**：`src/godot_qa_toolkit/mutation/`；执行经 `src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[mutation.md](../contracts/mutation.md)、[mutation-selection.md](../contracts/mutation-selection.md)、[mutation-execution.md](../contracts/mutation-execution.md)、[mutation-disclosures.md](../contracts/mutation-disclosures.md)；归属地图见 [measure-map.md](../contracts/measure-map.md)；耗时估算见 [mutation-eta.md](mutation-eta.md)
 > **关联决策**：[ADR-0003](../adr/0003-differential-reuse-trusts-proven-kills.md)、[ADR-0004](../adr/0004-stable-id-and-scope-granularity.md)、[ADR-0019](../adr/0019-hangs-count-as-kills.md)、[ADR-0021](../adr/0021-differential-reuse-convergence-and-equivalence-ledger.md)、[ADR-0022](../adr/0022-site-identity-content-signature-and-scope-hash.md)；其余各篇见[文档索引](../README.md)
-> **核对基准**：2026-12-22，源码 `fca2b9cb`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-23，源码 `8330e037`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
 - **负责**：对 GDScript 源码做源码级变异：收集变异点、决定哪些位点要重跑、为每个位点选测试集、在影子槽里执行并判定 killed、survived 或 timeout，最后汇总成报告并持久化续跑状态。
-- **不负责**：拉起 Godot 进程（在 `gutexec`，见 [gutexec.md](gutexec.md)）；地图维护编排（在 `attrmap/map_contract.py` 与 `map_plan.py`，测量执行在 `measurement`）；输出键的精确定义（归关联契约）。
+- **不负责**：拉起 Godot 进程（在 `gutexec`，见 [gutexec.md](gutexec.md)）；地图维护编排（在 `attrmap/map_contract.py` 与顶层 `map_plan.py`，测量执行在 `measurement`）；输出键的精确定义（归关联契约）。
 
 ## 2. 结构与数据流
 
@@ -54,7 +54,7 @@ sequenceDiagram
 ```
 
 - **plan**：`plancheck.static_plan` 在硬预算内做只读检查，问题以 `problems[]` 列出；error 级问题阻断，warning 只披露。
-- **prepare**：执行 plan 报出的准备工作。地图缺失或过期时经 `attrmap/map_contract.refresh` 续新；续新总时限在开工前生效。续新前由 `attrmap/face_events.py` 对旧地图 `tests_face` 与当前树取差，只把含 `func test_` 的新增/变更 `.gd` 脚本记为优先调度证据；helper/mock 与删除事件不进入优先组。证据只在本次 run 的进程内传递（并行时随 payload 装载和清理），不写入 manifest、resume 或 coverage cache。
+- **prepare**：执行 plan 报出的准备。地图缺失或过期经 `attrmap/map_contract.refresh` 续新（总时限开工前生效）；续新前 `attrmap/face_events.py` 对旧 `tests_face` 与当前树取差，只把含 `func test_` 的新增/变更 `.gd` 记为优先调度证据（helper/mock 与删除不进优先组）。证据仅本次 run 进程内传递，不写 manifest/resume/coverage cache。
 - **run**：单文件规划后，`executor.run_mutation_files` 用进程池把分片 map 到各 worker，每个 worker 调 `runner.run_mutation`。多位点 `--lines` 在显式 `--jobs > 1` 且差分后至少有两个 retry 位点时，由 `caliper_parallel.py` 把 retry 位点保序、不相交分片；各片继承同一测试面与冷/热路由，父层汇总并单点写 manifest。单点 `--mutation`、未显式请求并发、`--jobs 1` 或并行安全门不通过时走 `runner.py` 的串行面。
 
 ### 2.2 两条执行通道
@@ -90,7 +90,7 @@ sequenceDiagram
 | 地图消费链单点实现 | coverage 与 risk 经 `coverlink` 取中立投影；mutation 预筛应用与地图解析只在 `mutation/prefilter.py` | `tests/integration/check_see1594_governance.py`（semantics 模式；经 `tests/unit/test_see1594_governance_semantics_gate.py` 的包装测试随 pytest 快车道运行） |
 | 静态扫描原语单源 | 项目源枚举与排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `mutation/gdscan.py` 定义；调用方清单与 `plancheck` 具名豁免的理由见 `tests/unit/lint_rules_see1772.py` 模块说明 | `tests/unit/lint_rules_see1772.py`（L2） |
 
-`mutation → measurement` 只保留 recipe 与 orchestrator 等公开接口的延迟 import；`measurement → mutation` 为 0，地图维护编排归 `attrmap`。跨域公开边与循环判据见 [module-map.md](module-map.md)。
+`mutation → measurement` 只留 `measurement.baseline`（`acquire_lazy_baseline`）、`measurement.recipe`、`measurement.classify` 公开名的延迟 import（`measurement.orchestrator` import 为 0）；`measurement → mutation` 与 `measurement → attrmap` 均为 0，地图维护归 `attrmap`。跨域边与环判据见 [module-map.md](module-map.md)。
 
 ## 4. 关键状态与副作用
 
@@ -165,7 +165,7 @@ sequenceDiagram
 | `--mutate-all` | `diffengine._fresh_plan` → `mutate_all`（全位点执行，零复用；等价账本不受影响） | `tests/unit/test_diff_matrix_see1420.py::TestDiffMatrix::test_mutate_all_executes_everything` |
 | 预算截断 | `sitegate._apply_budget_gate`（`diffengine.budget_on_retry`，父层经 `_x("budget_on_retry")` 缝）→ `budget_untouched` | `tests/unit/test_see1756_decision_order.py::TestFixedOrder::test_budget_untouched_is_last_stage` |
 | 执行 | 末段：位点带着具体触发器进执行面。兜底值 `executed` 按构造不出现（首跑是 `no_prior_manifest`） | `tests/unit/test_see1756_decision_order.py::TestFixedOrder` |
-| Tidy 拆出的 helper | `gdstatic._resolve_decl_type` / `_member_type` / `_iterable_element_type` / `_script_intros`、`equivalent._operand_expr_text`（`_validate_entry_payload` 见 schema 行）、`identity._minus_boundaries_binary` / `_call_targets` | `tests/unit/test_see1756_static_type_pins.py::TestResolveDeclType`、`::TestMemberType`、`::TestIterableElementType`、`::TestScriptIntros`、`tests/unit/test_see1756_equivalent_helpers.py::TestOperandExprText`、`tests/unit/test_see1756_identity_cert_pins.py::TestMinusBoundariesBinary`、`::TestCallTargets` |
+| 类型拆出 helper | `gdstatic._resolve_decl_type`/`_member_type`/`_iterable_element_type`/`_script_intros`、`equivalent._operand_expr_text`（`_validate_entry_payload` 见上）、`identity._minus_boundaries_binary`/`_call_targets` | `tests/unit/test_see1756_static_type_pins.py::TestResolveDeclType`、`::TestMemberType`、`::TestIterableElementType`、`::TestScriptIntros`、`tests/unit/test_see1756_equivalent_helpers.py::TestOperandExprText`、`tests/unit/test_see1756_identity_cert_pins.py::TestMinusBoundariesBinary`、`::TestCallTargets` |
 
 证明用例的口径：去掉该行的判定处，所列用例必须变红。标 `real_godot` 的用例要起引擎，快车道默认不选。
 

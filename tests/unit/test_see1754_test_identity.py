@@ -1,8 +1,8 @@
 """SEE-1754 §SPEC-010：测试身份归一公共底座。
 
-`equivalent._guard_variants`（宽松归一）与 `verdict_source._red_entries`
-（判定表守恒 + 脚本恢复）共用同一无依赖归一 helper；fail-loud 守恒语义
-只留在 verdict_source 侧，equivalent 侧不因判定表缺失而失败。
+`equivalent._guard_variants`（宽松归一）与 `attrmap.map_view._red_entries`
+（判定表守恒 + 脚本恢复，`verdict_source` 再导出同一函数）共用同一无依赖归一
+helper；fail-loud 守恒语义在 `attrmap.map_view` 侧，equivalent 侧不失败。
 """
 
 from __future__ import annotations
@@ -67,8 +67,8 @@ def test_equivalent_guard_variants_share_helper():
 
 
 def test_red_entries_keeps_conservation_fail_loud():
-    """判定表守恒（§SPEC-025）只在 verdict_source：缺 test_verdicts 具名
-    raise，不得当空红集静默放行。"""
+    """判定表守恒（§SPEC-025）在 `attrmap.map_view._red_entries`：缺
+    test_verdicts 具名 raise（`BaselineSourceError`），不当空红集放行。"""
     with pytest.raises(verdict_source_view.BaselineSourceError):
         verdict_source_view._red_entries({"tests_face": ["tests/a.gd"]})
 

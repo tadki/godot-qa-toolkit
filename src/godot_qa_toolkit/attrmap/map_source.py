@@ -430,7 +430,7 @@ def tests_face_drift(project_root: str, doc: dict) -> dict[str, list[str]]:
 
 @lru_cache(maxsize=8)
 def _fresh_recipe_hash(project_root: str) -> "str | None":
-    """磁盘树面哈希（单一实现本体在 map_facts.fresh_recipe_hash；
+    """磁盘树面哈希（单一实现本体在 toolchain_face.fresh_recipe_hash；
     此处保留选面路径的进程内缓存与 cache_clear 缝）。"""
     from ..toolchain_face import fresh_recipe_hash
     return fresh_recipe_hash(project_root)
@@ -448,7 +448,7 @@ def _current_report_recipe_hash_cached(project_root: str,
 
 def _current_report_recipe_hash(project_root: str) -> "str | None":
     """工具链面哈希（单一实现本体在
-    map_facts.current_report_recipe_hash）。"""
+    toolchain_face.current_report_recipe_hash）。"""
     from ..toolchain_face import current_report_recipe_hash
     return current_report_recipe_hash(project_root)
 

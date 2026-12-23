@@ -18,8 +18,8 @@
   killer 脚本；无新鲜映射 → 不产出证书（fail-safe 只偏向重跑），不混用静态
   索引。
 - **只读结构保证（SEE-1771 r5 §SPEC-002）**：本模块只消费地图公开接口，
-  建图/续新执行链在 attrmap（refresh 阶梯）；本文件的 run 时续新链是
-  休眠残留，由后续提交删除。
+  建图/续新执行链在 `attrmap`（`map_contract.refresh` 阶梯）；本模块只做
+  run 侧只读选面，结构上零续新。
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def _evaluate(root: str, rel: str, doc: dict) -> dict:
     """单次新鲜性判定 → {ok, reason, scripts, ambiguous, mapping}。
 
     §SPEC-029（Leader 复核修正）：谓词单一实现——共享
-    `verdict_source.assert_map_fresh`（recipe pristine/project_face/
+    `attrmap.map_fresh.assert_map_fresh`（recipe pristine/project_face/
     工具链 + file_sha256 全集 + tests_face + 宇宙新增生产检出），本处
     只保留"该文件在宇宙内且已绑定"的结构门与选面产出。"""
     mapping = {"path": None, "file_sha256_bound": False,

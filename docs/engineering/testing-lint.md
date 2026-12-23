@@ -1,12 +1,10 @@
 # 测试侧约定：静态 lint 门与新增真机用例
 
-本文讲三件事：静态 lint 门查什么（S1–S8、E1–E4 与 D1–D5）、未定义名静态门怎么跑、
-以及新增真机用例怎么写。S 家族（真机测试纪律）与 L 家族（SEE-1772 源码
-边界契约 L1–L10，判定语义与扫描域见 `tests/unit/lint_rules_see1772.py`
-模块说明；D 家族见同目录 `lint_rules_see1771.py`）共用同一套
+本文讲四件事：静态 lint 门查什么（S1–S8、L1–L10、E1–E4 与 D1–D5，其中 L1–L10
+的架构分层背景见 [module-map.md](../architecture/module-map.md) §2.2 与 §3）、未定义名静态门怎么跑、
+以及新增真机用例怎么写。S/L/E/D 家族共用同一套
 `lint_rules_*` / `test_atomization_lint_*` 组织形态；
-车道归属、CI
-触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
+车道归属、CI 触发与常用命令见 [README.md](README.md)；真机组的正式跑法见
 [testing-gate.md](testing-gate.md)。
 
 ## 静态 lint 门
@@ -29,7 +27,7 @@ Python 3.10 / 3.11 / 3.12 三档）跑的就是快车道，所以每次都过这
 | S4 | 不得 import 其它 `test_*` 模块。跨文件共享的 helper 放 `tests/support/` |
 | S5 | 标记文件不得直接用 `subprocess` 拉引擎；识别模块/成员别名与多轮赋值别名、`run` / `Popen` / `call` / `check_call` / `check_output` / `getoutput` / `getstatusoutput`、探测调用绑定的引擎变量和字面量引擎 argv。只拦引擎调用，`python -m` CLI、`cp`、Python 假宿主等非引擎子进程不误报 |
 | S6 | 不得写死本机路径（`/mnt/d/GodotProjects`、`/home/jerry`，含同一位置的用户名、挂载点、Windows 盘符等别种拼法） |
-| S7 | 全部标记文件（当前 19 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
+| S7 | 全部携带 `real_godot` 标记的文件（`_iter_marked_files()` 实测当前 26 个）中，真机用例可达的引擎子进程 env 只经 `engine_subprocess_env` 构造；AST 拦截整表复制、展开、合并、裸别名与整表传递等语义等价变体，不按几个字面量匹配 |
 | S8 | `src/` 内直接拉起 Godot 进程的代码只允许出现在 `gutexec/engine.py`（spawn_godot / run_godot / spawn_resident_worker 原语）。扫描 subprocess 过程创建调用（模块/成员别名与 `<expr>.subprocess` 接缝链都认），argv 判定：argv[0] 非字面量（`sys.executable` 除外）、字面量引擎名、`--headless --import` 特征三类任一命中；实参只看位置实参（与 S5 同口径），`run(args=[…])` 这类关键字写法不在识别面内；git / stat / cp / find / pip 等非引擎子进程不误报。豁免是固定具名条目（文件 + 类限定函数名），当前为空：`gherkin/mutate_runner.py` 的 `_spawn_worker` 经 `engine.spawn_worker_engine` 拉起，`gutexec/resident.py` 的进程创建已并入 `engine.py`；往这两处放回直接拉起的代码都会判红并点名文件与行。新增豁免时每条必须恰好命中一次，零命中或多命中判红 |
 
 S3 的「实际生效定义」按 pytest 解析顺序判定：测试模块内的定义优先于 conftest；
@@ -46,7 +44,7 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 作实参都在检查内；单键读取允许。少数非引擎或已登记适配器按「文件 + 函数名」显式
 豁免（`_S7_ALLOW_FUNCS`），不靠缩小扫描面放行。
 
-已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 19 个标记文件没有
+已知边界：S3 尚未建模类内用例的类级夹具消费者上下文；当前 26 个标记文件没有
 类级夹具定义，新增这种结构前必须先补规则与负对照。S2 的 env 直读检查只作用于
 带 marker 的用例模块。模板内容是否被写、克隆是否与模板共享 inode、用例前后的
 `GQT_*` 环境键与登记全局是否零差异，由运行态门（[testing-gate.md](testing-gate.md)）
@@ -68,19 +66,49 @@ S7 的扫描单元包括标记文件的模块级语句、夹具、helper、BDD �
 | E4b | unit 车道引用跨车道驱动内部（tests.integration/tests.ci 包路径、integration+benchmarks 的裸名 import 与 spec 加载、含模块级路径常量）按 `_LANE_ISOLATION_ALLOW` 登记只减不增；新增未登记即红。tests.support 是共享夹具层不在域内；subprocess 跑行为门不在域内 |
 | E4c | integration/bdd pytest 收集面内 `sys.path` 插入登记（conftest 已全局插 tests/unit；src 经 editable 安装可导入）——白名单为空集，任何新插入即红 |
 
+## 入口层边界 lint 门（L1–L10，SEE-1772）
+
+规则实现在 `tests/unit/lint_rules_see1772.py`；真实树正门与规则负对照在
+`tests/unit/test_atomization_lint_see1772.py`，L9 导入写法矩阵与 L4/L5 形态判别在
+`tests/unit/test_atomization_lint_forms_see1772.py`（`CLI_SPLIT_MAP` 拆分蓝图与再导出钉点在
+`test_see1772_cli_split_pins.py`，属钉点文件不计入 lint 用例数）。入口层模块契约与分组规则见
+[module-map.md](../architecture/module-map.md) §2.2。
+
+| 门 | 判定 | 扫描域 |
+|---|---|---|
+| L1 `__all__` 私有名门 | `__all__` 不得含下划线私有名（Assign / AnnAssign / AugAssign） | `src/` 全树 Python 模块的模块级 `__all__` 赋值 |
+| L2 静态扫描原语单源门 | 项目源枚举、排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `mutation/gdscan.py` 定义；`plancheck` 三条具名豁免恰好命中一次 | `src/godot_qa_toolkit/mutation/` 包内（跨域同义面不在本门，清单见规则实现的模块说明；跨域边集由 D3 封口，见下文 D3） |
+| L3 文件长度门 | 单文件 <800 行：存量超线以 (file, 行数) 基线登记（只摘不增；`max_seen` 口径见 [architecture.md](../doc-specs/architecture.md)，条目在 `lint_rules_see1772.py` 的 `_FILE_LENGTH_BASELINE`，当前 22 条实测），新增超线、基线内超过登记值、降回线内或删除后条目未摘各即红 | `src/` 与 `tests/` 全树 Python 文件（splitlines 计数） |
+| L4 信封单写出口 | 家族内只有 `cli_envelope` 直接写 stdout：`json.dump`、`print(json.dumps)`、`sys.stdout.write/writelines`（含别名与 from-import）即红；写 stderr 的提示不在限制内 | `cli.py` 与 11 个 `cli_*` 模块 |
+| L5 静态命令不拉起 Godot | 禁入 `gutexec`/`coverage`/`mutation`；经 `cli_preflight` 只允许 `_resolve_project_root_or_contract`；域白名单为 `arch`/`complexity`/`registry`/`measurement.classify`/`projectroot`/`scanwalk`/`source_io`，超名单即红 | `cli_measure_static.py`（模块级与函数内延迟导入都查） |
+| L6 兄弟导入形态 | 只准「导入模块、调用时取属性」：禁止模块级 `from .cli_x import 名字`；任何层级不得导入 `cli` 本身；模块级导入图无环 | `cli.py` 之外的 11 个 `cli_*` 模块 |
+| L7 入口纯度 | `cli.py` 顶层只定义 `build_parser`、`main`、`_add_godot_bin_arg`、`_drift_tool_name`、`_CLI_PROC_ENV_KEYS`，其余一律再导出 | `cli.py` |
+| L8 驻留清单 | `cli_envelope` 的 8 个顶层名、`cli_preflight` 的 4 个顶层名精确钉死，多一个少一个都红（名单见 [module-map.md](../architecture/module-map.md) §2.2） | 两个共享底座模块 |
+| L9 入口不得依赖业务域私有名 | import 语句或任意深度点链访问业务域下划线私有名即红（绝对与相对写法、含包级别名），基线为空 | `cli.py`、`cli_*.py`、`gutrun.py` |
+| L10 业务域不得导入入口层 | 任一 import 指向 `cli` 或 `cli_*` 家族即红，含包内子层、模块级与函数内延迟导入 | 八个业务域包（`mutation`/`measurement`/`gherkin`/`coverage`/`risk`/`registry`/`complexity`/`arch`，不含 `attrmap`）的全部 Python 模块 |
+
 ## 跨域依赖边界 lint 门（D1–D5，SEE-1771）
 
 位置是 `tests/unit/test_atomization_lint_see1771.py`；规则实现在
-`tests/unit/lint_rules_see1771.py`。判定与背景（跨域调用允许形态、
-建图正门契约）见 [module-map.md](../architecture/module-map.md) §3.4。
+`tests/unit/lint_rules_see1771.py`。判定与边界原则见
+[module-map.md](../architecture/module-map.md) §3.4。
 
 | 规则 | 查什么 |
 |---|---|
-| D1 | 依赖红线②守卫：`gutexec/` 内 import 只许标准库、包内子模块互引（`from .` level=1）与 `digest`（`from ..digest`、`from .. import digest`、绝对 `godot_qa_toolkit.digest` 三种写法都认）；模块级与函数内延迟同查，越线即红 |
-| D2 | 依赖红线③守卫：module-map §3.1 清单九个中立叶模块零包内 import，模块级与函数内同查；叶清单增删与 §3.1、矩阵同一提交 |
-| D3 | 跨域 import 白名单：九个业务域之间的 import（模块级或延迟）按 (源文件, 目标模块) 钉语句数，基线 `_CROSS_DOMAIN_BASELINE` 为 SEE-1771 收口交付头的真实边集。新增未登记、语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增）。目标模块粒度：`from ..measurement.recipe import build_recipe` 记 `measurement.recipe` 一句；新增 import 同模块再一句即语句数 +1 判红，须先登记。D3-M1 对跨业务域 import 单下划线私有名判红，公开名与同域引用不判；`gutexec` 与顶层共享模块不扩入该域集 |
-| D4 | 模块级/类体 import 图存在任一环即红；文件级全 AST 图覆盖函数内延迟 import，自 P5 起升级为**跨域 SCC 零容忍**：任一强连通分量（Tarjan，≥2 节点或自环）含 ≥2 个功能域标签即红（域标签 = 包目录或顶层文件名，与 `tests/arch/see1771_scc/graph_scan.domain_of` 同口径），每分量输出成员文件；**D3 白名单不构成豁免**（判据不读 `_CROSS_DOMAIN_BASELINE`，负例实测）。全部节点同属一个功能域的历史分量（如 `mutation/` 15 与 2、`gherkin/` 4、`gutexec/` 2）**不判红、只单列**（`single_domain_scc_report`）；不得写成全树无环——单域历史环如实单列存在 |
-| D5 | 建图正门单点：`mutation/` 与 `attrmap/` 内 `run_measurement` 的全名直绑、父模块与平导入三形态只许 `attrmap/map_generate.py`；其它公共 helper 的再导出/直取（P4b 起 `acquire_lazy_baseline`/`gutconfig_face_args` 公共家在 `measurement.baseline`，`fail_on_red_baseline` 在 `measurement.orchestrator`）不在本门，由 D3/D3-M1 管 |
+| D1 | 依赖红线②守卫：扫描域 `gutexec/` 全部 Python 模块；import 只许标准库、包内子模块互引（`from .` level=1）与 `digest`（`from ..digest import …`、`from .. import digest`、`from godot_qa_toolkit.digest import …` 认；平导入 `import godot_qa_toolkit...` 判红）；模块级与函数内延迟同查（守卫 `test_d1_real_tree_gutexec_boundary`） |
+| D2 | 依赖红线③守卫：扫描域即九个中立叶文件（`digest`/`gd_ast_utils`/`scanwalk`/`source_io`/`fileops`/`grammar_override`/`gdtoolkit_compat`/`run_switches`/`stagetiming`，与 [module-map.md](../architecture/module-map.md) §3.1 同源）；零包内 import，模块级与函数内同查；叶清单增删与 §3.1、§2.1 矩阵同一提交（守卫 `test_d2_real_tree_neutral_leaves`） |
+| D3 / D3-M1 | D3 跨域 import 白名单：九个业务域（`mutation`、`measurement`、`gherkin`、`coverage`、`risk`、`registry`、`complexity`、`arch`、`attrmap`）包内全部 `.py` 之间的跨包 import（模块级或延迟）按 `(源文件, 目标模块 fqn)` 钉语句数，基线 `_CROSS_DOMAIN_BASELINE`（当前 90 键 / 100 句实测）。新增未登记或语句数变多即红；登记边消失或变少为陈旧条目即红（只摘不增）。目标粒度如 `from ..measurement.recipe import build_recipe` 记 `measurement.recipe` 一句；同模块再加一句 import 即语句数 +1 判红（守卫 `test_d3_real_tree_whitelist_matches_exactly`）。D3-M1：同九业务域扫描域内，跨业务域 `from` 导入单下划线（非 dunder）私有名即红，公开名与同域引用不判（守卫 `test_d3m1_real_tree_no_cross_domain_private_imports`）；`gutexec` 与顶层共享模块（`map_facts.py`、`map_decision.py` 等）现行不在 D3-M1 域集——**是否扩入顶层共享模块为待 Owner 裁决未决项 D-003，现行未扩** |
+| D4 | 模块级/类体 import 图判据：扫描域 `src/` 全部 Python 模块，`_module_level_imports`（Module 顶层 + 类体，不含函数体）任一解析环即红（`module_level_cycle_offenders`，守卫 `test_d4_real_tree_module_level_acyclic`）。全 AST 文件级判据：同扫描域，覆盖函数内延迟 import，`ImportFrom` 统一经 `_from_targets` 逐绑定名解析到真实子模块文件；**跨域 SCC 零容忍**——非平凡强连通分量（Tarjan，≥2 节点或自环）含 ≥2 个功能域标签（包目录如 `mutation/` 或顶层文件名如 `map_facts.py`，与 `graph_scan.domain_of` 同口径）即红（守卫 `test_d4_real_tree_file_level_acyclic`、`test_p5_real_tree_zero_cross_domain_scc`），**D3 白名单不构成豁免**（判据不读 `_CROSS_DOMAIN_BASELINE`）。单域非平凡分量由 `single_domain_scc_report` **只单列，不判红也不钉尺寸**（当前实测 `mutation/` 15 与 2、`gherkin/` 4、`gutexec/` 2）；不写「全树无环」。两判据均直接扫真实源码 AST，不设静态 JSON 图基线 |
+| D5 | 建图正门单点：扫描域 `src/godot_qa_toolkit/mutation/` 与 `src/godot_qa_toolkit/attrmap/` 全部 Python 模块；`run_measurement` 的全名直绑（含 as 别名/`*`）、父模块形态与平导入三形态只许 `attrmap/map_generate.py`（`_MAP_TRIGGER_HOLDER`）绑定（守卫 `test_d5_real_tree_map_trigger_single_point`）。建图测量腿唯一经 `attrmap/map_generate.py::measure_map_doc` 触发；其它 `orchestrator` 公共 helper（如 `acquire_lazy_baseline` 公共家在 `measurement.baseline`）不在本门，由 D3/D3-M1 管 |
+
+```bash
+# D1–D5 / D3-M1 真树正门：全部 passed，退出码 0（纯 AST 扫描，不需要 Godot）
+PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1771.py -q
+
+# D4 同源图工具的独立现扫与重放：跨域 SCC=0 时两条命令均退出码 0
+python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json
+python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json --require-clean
+```
 
 ## 未定义名静态门（F821）
 

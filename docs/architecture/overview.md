@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`
 > **关联契约**：[契约入口](../contract.md)；公共信封与边界见 [envelope.md](../contracts/envelope.md)
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；其余决策记录见[文档索引](../README.md)
-> **核对基准**：2026-12-22，源码 `fca2b9cb`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-23，源码 `8330e037`（Doc 提交只改文档与 docstring，不改结构）。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -111,7 +111,7 @@ flowchart TB
 | `gqt measure run` | `cli_measure_run.cmd_measure_run` | `measurement/orchestrator.py`，配 `arms`、`increment`、`attribution` |
 | `gqt measure diagnose` | `cli_measure_run.cmd_measure_diagnose` | `measurement/diagnose.py` |
 | `gqt measure map-update` | `cli_measure_map.cmd_measure_map_update` | `attrmap/map_contract.py` |
-| `gqt measure coverage` | `cli_measure_coverage.cmd_measure_coverage` | `coverage/runner.py`，投影经 `coverlink.py（顶层共享基座）` |
+| `gqt measure coverage` | `cli_measure_coverage.cmd_measure_coverage` | `coverage/runner.py` 与 `coverage/mapping.py`（行级映射投影，读视图经 `attrmap.map_read.view`） |
 | `gqt measure complexity` | `cli_measure_static.cmd_measure_complexity` | `complexity/gate.py` |
 | `gqt measure arch` | `cli_measure_static.cmd_measure_arch` | `arch/gate.py` |
 | `gqt measure parity` | `cli_measure_static.cmd_measure_parity` | `complexity/parity.py`，快照经 `registry/snapshot.py` |
@@ -120,7 +120,7 @@ flowchart TB
 | `gqt gut run` | `gutrun.cmd_gut_run` | `gutrun.py`，执行经 `gutexec/` |
 | `gqt doctor` | `doctor.cmd_doctor` | `doctor.py` |
 
-依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 的定义位置（`grep -nE '^def cmd_' src/godot_qa_toolkit/cli*.py`，实测 2026-12-22，`fca2b9cb`），以及各 `cmd_*` 内的延迟 import。
+依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 的定义位置（`grep -nE '^def cmd_' src/godot_qa_toolkit/cli*.py`，核对基准 2026-12-23，`8330e037`），以及各 `cmd_*` 内的延迟 import。
 
 ### 2.2 归属地图连接的主数据流
 
@@ -142,7 +142,7 @@ flowchart LR
 
 ## 3. 依赖与红线
 
-全局成立五条，展开与逐条依据见 [module-map.md](module-map.md) 第 3 节；另有十条 lint 守卫的约定门（L1–L10）登记在同节。
+全局成立五条，展开与逐条依据见 [module-map.md](module-map.md) 第 3 节；入口层与跨域边界的 L1–L10、D1–D5 约定门逐条判定统一见 [testing-lint.md](../engineering/testing-lint.md)。
 
 | 红线 | 守卫它的测试 | 依据 |
 |---|---|---|
@@ -170,4 +170,4 @@ gqt 在被测项目里只写 `.qa-cache/` 与少数几个具名位置，真实�
 ## 6. 已知限制
 
 - 「入口层只做参数解析与信封组装」的可枚举形态由 L4–L10 守卫，业务判定的语义边界仍靠模块契约与依赖矩阵核对；`gutexec` 零业务依赖与九个中立叶零内部依赖已由 D1/D2 守卫。
-- 历史跨域强连通分量已拆解至**跨域 SCC=0**，D4 升级为全 AST 文件级跨域 SCC 零容忍（D3 白名单不豁免）；现行口径见 [module-map.md](module-map.md) 第 3.4、5 节。**不得把「跨域无环」误读成全树无环**——单域历史环（mutation/gherkin/gutexec）仍如实单列存在。
+- 跨域 SCC=0，由 D4 全 AST 文件级跨域 SCC 零容忍直接扫真实源码守卫（D3 白名单不豁免）；现行口径见 [module-map.md](module-map.md) 第 3.4、5 节。**不得把「跨域无环」误读成全树无环**——单域非平凡分量只单列不判红不钉尺寸。

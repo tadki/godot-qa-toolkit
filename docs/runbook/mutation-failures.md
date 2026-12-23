@@ -28,6 +28,7 @@ An aborted run has `summary.run_error: true` and no killed keys; see
 
 ## Failure semantics
 
+- **Baseline snapshot fallback warning**: stderr `mutation: baseline snapshot failed for <file>: <reason> — this file falls back to serial single-worker execution (continuing)` with progress `worker=serial` → parallel planning found no shared baseline snapshot for a non-`None` selection `glob` (typically a failed cold-source pre-run of that glob; `<reason>` is `no baseline snapshot returned` when no failure reason was recorded) → not an abort by itself: the file runs as one serial task and its verdicts count normally; check the cold baseline failure cause or run under the default map source (a fresh map shares its snapshot with scoped selections and does not emit this warning). A `None` (full-face) `glob` serial fallback prints no such warning line. See [mutation-disclosures.md](../contracts/mutation-disclosures.md) and [mutation-parallelism.md](mutation-parallelism.md).
 - **Abort shape (cold source)**: baseline timeout or untrustworthy →
   `summary.{file, run_error: true, error}` with no killed keys; check
   `summary.run_error` before reading metrics. A baseline timeout also carries

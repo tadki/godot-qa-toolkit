@@ -178,13 +178,34 @@ class TestCpuBudgetInteraction:
         assert min(k_mem, k_cpu) == 6
 
     def test_floor_one_lane_under_external_load(self):
-        cpu_budget = perf.cpu_cap_weight_for(16)
-        external = perf.external_load_weight(12.0, 0)
-        assert max(1, cpu_budget - external) == 1
+        # 复核 N4/H2：外部负载压满时权重 2 的入口仍保底 1 路（走 build_plan）
+        snap = dict(FIXED, mem_available_mib=16384, cores=16, load1=40.0)
+        plan = perf.ask({"entry": "mutation", "units": {"pool_worker": 8},
+                         "requested_jobs": 8, "timeout_s": 600,
+                         "preview": True, "snapshot": snap})
+        assert plan["effective"]["granted"] >= 1
 
     def test_dimensions_take_min(self):
-        assert min(2, 6) == 2
-        assert min(9, 6) == 6
+        # 复核 N4：断言走 build_plan 而非 Python min
+        snap = dict(FIXED, mem_available_mib=16384, cores=16, load1=0.0)
+        plan = perf.ask({"entry": "mutation", "units": {"pool_worker": 16},
+                         "requested_jobs": 16, "timeout_s": 600,
+                         "preview": True, "snapshot": snap})
+        # mem 16384 → room 14336 → k_mem=(14336-1920)//5376=2；
+        # cpu 16 核 → 12 权重 → k_cpu=6；min(2,6)=2
+        assert plan["effective"]["granted"] == 2
+
+    def test_cpu_binds_on_big_memory(self):
+        # 64GB 机器：mem 允许 ~9，CPU 12//2=6 → min=6
+        snap = dict(FIXED, mem_total_mib=65536, mem_available_mib=60000,
+                    cores=16, load1=0.0)
+        plan = perf.ask({"entry": "mutation", "units": {"pool_worker": 16},
+                         "requested_jobs": 16, "timeout_s": 600,
+                         "preview": True, "snapshot": snap})
+        k_mem = perf.unit_fit_count(60000 - perf.reserve_mib_for(65536),
+                                    1920, 5376)
+        k_cpu = perf.cpu_cap_weight_for(16) // 2
+        assert plan["effective"]["granted"] == min(k_mem, k_cpu)
 
 
 class TestReplanCadence:
@@ -277,6 +298,35 @@ class TestReasonCodes:
                          "preview": True, "snapshot": snap})
         assert plan["effective"]["clamped"] is False
         assert plan["effective"]["reason"] is None
+
+
+class TestArmsParallel:
+    def test_serial_arms_take_max_not_sum(self):
+        """复核 N1：双臂串行取较大者、不叠加。"""
+        snap = dict(FIXED, mem_available_mib=16384, cores=16, load1=0.0)
+        plan = perf.ask({"entry": "map_update",
+                         "units": {"gut_shard": 6, "gherkin_shard": 4},
+                         "timeout_s": 600, "preview": True,
+                         "snapshot": snap, "arms_parallel": False})
+        assert plan["run"]["shards"] is not None
+        for name, k in plan["run"]["shards"].items():
+            assert k >= 1
+        quota_mem = plan["quota"]["mem_mib"]
+        # 串行：quota = base + max(gut_k, gh_k) × price
+        max_k = max(plan["run"]["shards"].values())
+        assert quota_mem == 1920 + max_k * 2688
+
+    def test_parallel_arms_sum_bounded(self):
+        """复核 N1：双臂并行相加且不得超余量。"""
+        snap = dict(FIXED, mem_available_mib=16384, cores=16, load1=0.0)
+        plan = perf.ask({"entry": "map_update",
+                         "units": {"gut_shard": 6, "gherkin_shard": 4},
+                         "timeout_s": 600, "preview": True,
+                         "snapshot": snap, "arms_parallel": True})
+        # 并行相加不得超余量
+        total_mem = plan["quota"]["mem_mib"]
+        room = 16384 - 2048
+        assert total_mem <= room + 1920  # base 另加但总量不超
 
 
 class TestWorkerPriors:

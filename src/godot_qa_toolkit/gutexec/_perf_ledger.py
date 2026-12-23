@@ -175,11 +175,11 @@ def _write_header(fd: int, header: dict) -> None:
     blob = json.dumps(header, separators=(",", ":")).encode("utf-8")
     if len(blob) > 256:
         raise ValueError("perf lease header too large")
-    os.pwrite(fd, blob + b" " * (256 - len(blob)), 0)
+    os.pwrite(fd, blob + b" " * (HEADER_SIZE - len(blob)), 0)
 
 
 def _read_header(fd: int) -> "dict | None":
-    raw = os.pread(fd, 256, 0)
+    raw = os.pread(fd, HEADER_SIZE, 0)
     text = raw.decode("utf-8", errors="replace").strip()
     if not text:
         return None
@@ -380,8 +380,9 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
                         request, snapshot_sampler, committed,
                         build_plan_fn, plan)
                     k = int(plan["effective"]["granted"])
-                    if k >= 1 and _fair_to_grant(tickets, ticket_id,
-                                                 committed, now):
+                    if k >= 1 and _fair_to_grant(
+                            tickets, ticket_id, committed, now,
+                            _ticket_need_mem(request)):
                         if ticket_id is not None:
                             _remove_held(ticket_id)
                             ticket_id = None
@@ -424,15 +425,14 @@ def _self_room_mib(request: dict, snapshot_sampler, committed: dict,
     return max(0, min(m_eff, a_eff + u) - reserve - (r_mem - own))
 
 
-def _fair_to_grant(tickets: list, my_ticket_id: "str | None",
-                   committed: dict, now: float) -> bool:
-    """先来先服务 + 有界旁路（复核 H7）。
+def _fair_to_grant(tickets, my_ticket_id, committed, now, my_need_mem):
+    """先来先服务 + 有界小单旁路（复核 N5/H7，设计 v1 口径）。
 
-    - 无比我更老的活票 → 我是队首，直接批；
-    - 有更老活票：默认让队首优先；仅当队首**当前买不起其最小包**
-      （`head.need_mem > 可承诺空间`，即队首被容量卡死）且队首等待
-      未满老化窗（`now - head.ts < jumpahead_head_age_s`）时，允许
-      最多 `jumpahead_max` 张比我新的票越过队首成交（有界旁路）。
+    - 我是队首 → 直接批；
+    - 有更老活票：默认严格队首优先。仅当队首**当前买不起其最小包**
+      且我自身是小单（`need_mem <= room // 4`，设计 v1 `min_cost_mib
+      <= C_un // 4`）且队首等待未满老化窗（60s）时，允许**最多
+      `jumpahead_max`（=2）张**更晚的票越过队首成交。
     """
     if not tickets:
         return True
@@ -451,15 +451,17 @@ def _fair_to_grant(tickets: list, my_ticket_id: "str | None",
     room = _committed_room(committed)
     head_need = int(head.get("need_mem", 0))
     if head_need <= room:
-        return False  # 队首买得起 → 严格队首优先（防惊群/保序）
+        return False  # 队首买得起 → 严格队首优先
+    # 复核 N5：小单条件 — need_mem <= room // 4
+    if my_need_mem > room // 4:
+        return False  # 非小单，不得旁路
     head_age = now - float(head.get("ts", 0.0))
     if head_age >= float(_model.POLICY["jumpahead_head_age_s"]):
-        return False  # 老化窗已过 → 冻结旁路，队首保护
+        return False  # 队首老化窗已过 → 冻结旁路
     newer_granted = sum(1 for h in committed.get("leases", [])
                         if float(h.get("ts", 0.0)) >
                         float(head.get("ts", 0.0)))
     return newer_granted < int(_model.POLICY["jumpahead_max"])
-
 
 def _committed_room(committed: dict) -> int:
     return int(committed.get("room_mib", 0))
@@ -482,9 +484,8 @@ def _create_ticket(root: str, boot: str, pid: int, start, now_mono: float,
         os.close(fd)
         raise OSError("fresh ticket lock must succeed")
     header = {"k": "t", "seq": int(now_mono * 1000), "pid": pid,
-              "start": start, "boot": boot, "mem": 0, "cpu": 0,
-              "need_mem": int(need_mem), "ts": now_mono,
-              "dl": deadline_mono, "id": uid}
+              "mem": 0, "cpu": 0, "need_mem": int(need_mem),
+              "ts": now_mono, "dl": deadline_mono, "id": uid}
     _write_header(fd, header)
     _ACTIVE[uid] = {"fd": fd, "path": path, "header": header}
     return uid, fd
@@ -527,8 +528,8 @@ def _grant_lease(root: str, plan: dict, boot: str, pid: int, start,
             os.close(fd)
             raise OSError("fresh lease lock must succeed")
         header = {"k": "l", "seq": int(now_mono * 1000), "pid": pid,
-                  "start": start, "boot": boot, "mem": mem, "cpu": cpu,
-                  "ts": now_mono, "dl": 0, "id": uid}
+              "mem": mem, "cpu": cpu,
+              "ts": now_mono, "dl": 0, "id": uid}
         _write_header(fd, header)
         _ACTIVE[uid] = {"fd": fd, "path": path, "header": header}
         return uid
@@ -541,26 +542,23 @@ def _grant_lease(root: str, plan: dict, boot: str, pid: int, start,
     return ticket_id
 
 
-def extend(lease_id: str, add_mem: int, add_cpu: int,
-           build_plan_fn, request: dict, snapshot_sampler) -> bool:
-    """扩容：协调锁内重扫全机占用（含自己的租约）→ 若 `+add` 后仍不超
-    上限则原子改头并返回 True；批不到返回 False（复核 H9：扩容在账本
-    里追加承诺，两进程同时扩不会超卖）。"""
+def extend(lease_id, add_mem, add_cpu,
+           build_plan_fn, request, snapshot_sampler):
+    """扩容：检查与写入在**同一段协调锁**内原子完成（复核 N2）；
+    批不到返回 False，两进程同时扩不超卖。"""
     info = _ACTIVE.get(lease_id)
     if info is None:
         return False
     root = budget_root()
-    own_mem = int(info["header"].get("mem", 0))
-    own_cpu = int(info["header"].get("cpu", 0))
     try:
         with _Coordinator(root):
-            leases, _tickets = _scan_locked(
+            leases, _t = _scan_locked(
                 root, time.monotonic(),
                 _model.POLICY["ticket_expiry_grace_s"])
             committed = _committed_from(leases)
-            lease_pids = [int(h.get("pid", 0)) for h in leases
-                          if int(h.get("pid", 0)) > 0]
-        u_mib = _probe.pss_sum_mib(lease_pids) if lease_pids else 0
+            pids = [int(h.get("pid", 0)) for h in leases
+                    if int(h.get("pid", 0)) > 0]
+        u_mib = _probe.pss_sum_mib(pids) if pids else 0
         committed["u_mib"] = min(u_mib, committed["mem_mib"]) \
             if committed["mem_mib"] else 0
         snap = snapshot_sampler()
@@ -568,18 +566,20 @@ def extend(lease_id: str, add_mem: int, add_cpu: int,
         reserve = int(probe["quota"]["reserve_mib"])
         m_eff = int(probe["telemetry"]["mem_total_mib"])
         a_eff = int(probe["telemetry"]["mem_available_mib"])
-        room_self = min(m_eff, a_eff + committed["u_mib"]) - reserve \
-            - (committed["mem_mib"] - own_mem)
+        own_mem = int(info["header"].get("mem", 0))
+        own_cpu = int(info["header"].get("cpu", 0))
+        room_self = min(m_eff, a_eff + committed["u_mib"]) \
+            - reserve - (committed["mem_mib"] - own_mem)
         new_mem = own_mem + int(add_mem)
         cpu_cap = int(probe["quota"]["cpu_cap_weight"])
         ext = max(0.0, float(probe["telemetry"]["load1"])
-                  - float(committed.get("cpu_weight", 0)))
+                  - committed["cpu_weight"])
         allowed = max(1, cpu_cap - int(ext))
         new_cpu = own_cpu + int(add_cpu)
-        cpu_ok = allowed - (committed.get("cpu_weight", 0) - own_cpu) \
-            >= new_cpu
+        cpu_ok = allowed - (committed["cpu_weight"] - own_cpu) >= new_cpu
         if room_self < new_mem or not cpu_ok:
             return False
+        # 同一段协调锁内写入（检查+写入原子）
         with _Coordinator(root):
             if not _stat_matches_fd(info["fd"], info["path"]):
                 return False
@@ -591,7 +591,8 @@ def extend(lease_id: str, add_mem: int, add_cpu: int,
         return True
     except (LedgerUnavailableError, CoordinatorBusyError):
         return False
-
+    except OSError as e:
+        raise LedgerUnavailableError(f"ledger I/O error: {e}") from e
 
 def _boot_id() -> str:
     try:

@@ -31,9 +31,9 @@ PERF_ALLOWED_POOL_FILES = ("src/godot_qa_toolkit/gutexec/_perf_run.py",)
 
 PROBE_MARKERS = (
     "/proc/meminfo", "/proc/loadavg", "/proc/self/cgroup",
-    "/proc/self/status", "smaps_rollup", "MemAvailable", "MemFree",
-    "loadavg", "VmHWM", "memory.max", "memory.high",
-    "memory.current", "cpu.max",
+    "/proc/self/status", "smaps_rollup", "statm",
+    "MemAvailable", "MemFree", "loadavg", "VmHWM",
+    "memory.max", "memory.high", "memory.current", "cpu.max",
 )
 
 POOL_NAMES = ("ProcessPoolExecutor", "ThreadPoolExecutor")
@@ -41,9 +41,8 @@ POOL_NAMES = ("ProcessPoolExecutor", "ThreadPoolExecutor")
 # 存量基线（只摘不增）：探针标记 (文件, 标记, 计数)；
 # P2 基线 (文件, 名称, 计数)。
 _PROBE_BASELINE = {
-    ("src/godot_qa_toolkit/stagetiming.py", "VmHWM"): 3,
+    ("src/godot_qa_toolkit/stagetiming.py", "VmHWM"): 1,
     ("src/godot_qa_toolkit/stagetiming.py", "/proc/self/status"): 1,
-    ("src/godot_qa_toolkit/mutation/runner.py", "VmHWM"): 1,
 }
 
 _POOL_BASELINE = {
@@ -72,9 +71,11 @@ def perf_probe_offenders(files) -> list:
     for rel, tree in files:
         if rel in PERF_ALLOWED_PROBE_FILES:
             continue
+        docstrings = _docstring_nodes(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and \
-                    isinstance(node.value, str):
+                    isinstance(node.value, str) and \
+                    id(node) not in docstrings:
                 for marker in PROBE_MARKERS:
                     if marker in node.value:
                         key = (rel, marker)
@@ -91,14 +92,31 @@ def perf_probe_offenders(files) -> list:
     return out
 
 
+def _docstring_nodes(tree):
+    """收集 module/class/function 级 docstring 的 Constant 节点 id。"""
+    out = set()
+    if tree.body and isinstance(tree.body[0], ast.Expr) and \
+            isinstance(tree.body[0].value, ast.Constant):
+        out.add(id(tree.body[0].value))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                             ast.ClassDef)):
+            if node.body and isinstance(node.body[0], ast.Expr) and \
+                    isinstance(node.body[0].value, ast.Constant):
+                out.add(id(node.body[0].value))
+    return out
+
+
 def perf_probe_baseline_stale(files) -> list:
     counts: dict = {}
     for rel, tree in files:
         if rel in PERF_ALLOWED_PROBE_FILES:
             continue
+        docstrings = _docstring_nodes(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and \
-                    isinstance(node.value, str):
+                    isinstance(node.value, str) and \
+                    id(node) not in docstrings:
                 for marker in PROBE_MARKERS:
                     if marker in node.value:
                         key = (rel, marker)
@@ -118,12 +136,25 @@ def perf_pool_offenders(files) -> list:
     for rel, tree in files:
         if rel in PERF_ALLOWED_POOL_FILES:
             continue
+        # M8: 解析 import 别名
+        aliases: dict = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and \
+                    node.module and "concurrent" in node.module:
+                for a in node.names:
+                    if a.name in POOL_NAMES:
+                        aliases[a.asname or a.name] = a.name
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    tail = a.name.rsplit(".", 1)[-1]
+                    if tail in POOL_NAMES:
+                        aliases[a.asname or tail] = tail
         for node in ast.walk(tree):
             name = None
             if isinstance(node, ast.Call):
                 fn = node.func
                 if isinstance(fn, ast.Name):
-                    name = fn.id
+                    name = aliases.get(fn.id, fn.id)
                 elif isinstance(fn, ast.Attribute):
                     name = fn.attr
             elif isinstance(node, ast.Assign) and \
@@ -149,12 +180,24 @@ def perf_pool_baseline_stale(files) -> list:
     for rel, tree in files:
         if rel in PERF_ALLOWED_POOL_FILES:
             continue
+        aliases: dict = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and \
+                    node.module and "concurrent" in node.module:
+                for a in node.names:
+                    if a.name in POOL_NAMES:
+                        aliases[a.asname or a.name] = a.name
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    tail = a.name.rsplit(".", 1)[-1]
+                    if tail in POOL_NAMES:
+                        aliases[a.asname or tail] = tail
         for node in ast.walk(tree):
             name = None
             if isinstance(node, ast.Call):
                 fn = node.func
                 if isinstance(fn, ast.Name):
-                    name = fn.id
+                    name = aliases.get(fn.id, fn.id)
                 elif isinstance(fn, ast.Attribute):
                     name = fn.attr
             elif isinstance(node, ast.Assign) and \
@@ -171,3 +214,4 @@ def perf_pool_baseline_stale(files) -> list:
         elif n < base:
             out.append(f"P2 基线条目 {key} {base}->{n}——只摘不增，摘除登记")
     return out
+

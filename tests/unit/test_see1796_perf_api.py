@@ -278,9 +278,9 @@ class TestHoldAndDispatch:
         plan["limits"]["gate_wait_s"] = 0.05
         with perf.hold(plan) as h:
             with h.engine("cold"):
-                with h.engine("extra"):
+                with h.engine("resident"):
                     with pytest.raises(perf.BudgetWaitTimeoutError) as ei:
-                        with h.engine("resident"):
+                        with h.engine("cold"):
                             pass
                     assert ei.value.cap_s == 0.05
                     assert "engine" in ei.value.source

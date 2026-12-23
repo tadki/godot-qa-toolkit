@@ -20,7 +20,7 @@ import time
 
 from ._perf_ledger import (LedgerUnavailableError, LedgerWaitTimeout,
                            acquire as _ledger_acquire_impl, budget_root,
-                           release, scan_committed, worker_init)
+                           peek_root, release, scan_committed, worker_init)
 from ._perf_model import (POLICY, PROFILES, build_fail_plan, build_legacy_plan,
                           build_plan, cpu_cap_weight_for, external_load_weight,
                           prior_merge, replan_room_units, replan_step,
@@ -42,7 +42,7 @@ PLAN_TOP_KEYS = ("schema", "decision", "entry", "mode", "run", "effective",
 INTERNAL_PLAN_KEYS = ("_perf_lease", "_perf_fail_detail", "_perf_request")
 
 
-class PerfError(Exception):
+class PerfError(RuntimeError):
     """perf 域错误基类。"""
 
 
@@ -65,6 +65,10 @@ class BudgetWaitTimeoutError(PerfError):
 
 class BudgetUnavailableError(PerfError):
     """机器账本目录不可用（fail-closed）。"""
+
+
+class EngineSlotDenied(PerfError):
+    """第 2 并发引擎补额短等后让路（D-002：非 fatal，调用方应跳过）。"""
 
 
 def validate_plan(plan: dict) -> None:
@@ -225,6 +229,24 @@ def snapshot_cached() -> dict:
     return data
 
 
+def peek_committed_or_zeros() -> dict:
+    """只读预检账本占用（复核 M7：不创建文件）；不可用返回全零。"""
+    try:
+        root = peek_root()
+    except Exception:
+        return {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+                "scan_complete": True}
+    if root is None:
+        return {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+                "scan_complete": True}
+    try:
+        from ._perf_ledger import peek_committed
+        return peek_committed(root)
+    except Exception:
+        return {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+                "scan_complete": True}
+
+
 def ask(request: dict) -> dict:
     """问一次怎么跑（唯一公开决策入口）。"""
     request = _validate_request(request)
@@ -240,8 +262,7 @@ def ask(request: dict) -> dict:
         return plan
     preview = bool(request.get("preview", False))
     if preview:
-        committed = {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
-                     "scan_complete": True}
+        committed = peek_committed_or_zeros()
         plan = build_plan(request, snapshot, committed)
         if int(plan["effective"]["granted"]) == 0:
             plan = build_fail_plan(request, snapshot,
@@ -279,6 +300,11 @@ def ask(request: dict) -> dict:
                                 build_plan_fn=build_with_committed)
     except LedgerWaitTimeout as e:
         plan = build_fail_plan(request, snapshot, "budget_wait_timeout")
+        plan["_perf_fail_detail"] = str(e)
+        validate_plan(plan)
+        return plan
+    except (OSError, LedgerUnavailableError) as e:
+        plan = build_fail_plan(request, snapshot, "budget_unavailable")
         plan["_perf_fail_detail"] = str(e)
         validate_plan(plan)
         return plan
@@ -376,9 +402,9 @@ class Hold:
         return self._effective
 
     def pool(self, factory):
-        """按计划建池：真 `ProcessPoolExecutor` 注入 initializer，替身只收
-        `max_workers`。"""
-        workers = int(self._plan["run"]["pool"]["max_workers"])
+        """按计划建池（复核 H9/N2：容量 = ceiling，在飞上限 = effective）。
+        真 `ProcessPoolExecutor` 注入 initializer，替身只收 `max_workers`。"""
+        workers = int(self._plan["run"]["pool"]["ceiling"])
         make = budgeted_pool_factory(factory)
         return make(max_workers=workers)
 
@@ -464,10 +490,16 @@ class Hold:
         return thread_fanout(fn, items, int(shards[key]))
 
     def engine(self, kind: str):
-        """引擎门：拿一个引擎槽（≤ `plan.run.engine_slots`）；拿不到等
-        `limits.gate_wait_s`，超限抛 `BudgetWaitTimeoutError`。"""
+        """引擎门（复核 N3/H4）：按 kind 分流。
+        - `resident`/`cold`：消耗已批单位自带的引擎槽；
+        - `extra`：走 `extra_engine` 补额租约（短等后让路，D-002）；
+        - `import`：有会话额度时复用，否则走 `extra` 路径。"""
         if kind not in ENGINE_KINDS:
             raise PlanRequestError(f"unknown engine kind: {kind!r}")
+        if kind == "extra":
+            return _ExtraEngineSlot(self)
+        if kind == "import" and self._engine_slots <= 0:
+            return _ExtraEngineSlot(self)
         return _EngineSlot(self)
 
     def _engine_acquire(self) -> None:
@@ -493,7 +525,10 @@ class Hold:
             self._engine_inflight = max(0, self._engine_inflight - 1)
 
     def disclosure(self) -> dict:
-        return {"schema": PERF_SCHEMA, "plan": self._plan,
+        import copy
+        clean = {k: v for k, v in self._plan.items()
+                 if not k.startswith("_")}
+        return {"schema": PERF_SCHEMA, "plan": copy.deepcopy(clean),
                 "actual": dict(self._actual)}
 
 
@@ -510,9 +545,52 @@ class _EngineSlot:
         return False
 
 
+class _ExtraEngineSlot:
+    """第 2 引擎补额（复核 N3/H4/D-002）：非阻塞申请 `extra_engine`
+    租约；短等后让路（抛 `EngineSlotDenied`，调用方跳过 canary），
+    不打断在跑任务。"""
+
+    def __init__(self, hold_ref: "Hold") -> None:
+        self._hold = hold_ref
+        self._extra_lease_id = None
+
+    def __enter__(self):
+        from ._perf_ledger import acquire as _acquire
+        from ._perf_ledger import LedgerWaitTimeout as _LWT
+        wait_s = float(self._hold._plan.get("limits", {}).get(
+            "gate_wait_s", 60))
+        wait_s = min(wait_s, 15.0)  # D-002: 短等上限 15s
+        req = {"entry": "extra_engine",
+               "units": {"extra_engine": 1},
+               "timeout_s": 600}
+        snap_sampler = self._hold._sampler or sample_snapshot
+        try:
+            result = _acquire(req, snap_sampler, wait_s,
+                              now_fn=time.monotonic,
+                              build_plan_fn=lambda r, s, c: perf_build(r, s, c))
+            self._extra_lease_id = result["lease_id"]
+            return self
+        except _LWT:
+            raise EngineSlotDenied(
+                f"extra_engine unavailable after {wait_s}s "
+                "(D-002: short wait then skip)",
+                cap_s=wait_s, source="perf extra_engine: short wait")
+
+    def __exit__(self, exc_type, exc, tb):
+        if self._extra_lease_id is not None:
+            release(self._extra_lease_id)
+            self._extra_lease_id = None
+        return False
+
+
+def perf_build(request, snapshot, committed):
+    """`extra_engine` 补额租约的 build_plan 委托（模块内用）。"""
+    return build_plan(request, snapshot, committed)
+
+
 __all__ = [
     "PERF_SCHEMA", "POLICY", "PROFILES", "PerfError", "PlanSchemaError",
-    "PlanRequestError", "BudgetWaitTimeoutError", "BudgetUnavailableError",
+    "PlanRequestError", "BudgetWaitTimeoutError", "BudgetUnavailableError", "EngineSlotDenied",
     "validate_plan", "ask", "hold", "Hold", "sample_snapshot",
     "parse_meminfo_mib", "cgroup_chain_memory", "effective_cores",
     "cpu_cap_weight_for", "external_load_weight", "reserve_mib_for",

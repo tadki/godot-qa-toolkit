@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 import godot_qa_toolkit.mutation.executor as executor_mod
+import godot_qa_toolkit.mutation.planning as planning_mod
 import godot_qa_toolkit.mutation.runner as runner_mod
 from tests.unit.map_contract_fixtures import (
     _fresh_doc,
@@ -153,3 +154,56 @@ def test_worker_baseline_content_is_map_synthesized(tmp_path, monkeypatch):
         assert r["rc"] == 1, r
         if r["file"] == "prod.gd":
             assert r["red_names"] == ["test_a"], r
+
+
+def test_ensure_shared_baseline_lane_contract_pins(monkeypatch):
+    """§SPEC-007 判别力钉（hardener）：`_ensure_shared_baseline` 的车道
+    契约行为断言——①双键并存 glob 键优先（键序/短路）；②缺 None 键 +
+    jobs>1 → 恰一次冷跑、project_root/None/timeout_s 参数透传、落键缓存；
+    ③已有快照零冷跑；④jobs=1 零冷跑；⑤⑥失败快照（None / rc!=0）
+    返回 None 且不落键。替身经 executor patch seam（与 SEE-1659 四格钉
+    同源），判定面为本文件（§SPEC-007 判据命令）。"""
+    calls: list = []
+
+    def fake_snapshot(project_root, tests_glob, timeout_s):
+        calls.append((project_root, tests_glob, timeout_s))
+        return {"rc": 0, "failures": []}
+
+    monkeypatch.setattr(executor_mod, "_run_baseline_snapshot", fake_snapshot)
+    glob_key = "res://tests/unit/.gqt-attr-select/prod/"
+    snap_glob = {"rc": 0, "face": "glob"}
+    snap_full = {"rc": 0, "face": "full"}
+    baselines = {glob_key: snap_glob, None: snap_full}
+    got = planning_mod._ensure_shared_baseline("/p", glob_key, 2, 60,
+                                               baselines)
+    assert got is snap_glob and calls == [], (got, calls)
+    calls.clear()
+    baselines = {}
+    got = planning_mod._ensure_shared_baseline("/p", None, 2, 60, baselines)
+    assert calls == [("/p", None, 60)], calls
+    assert got == {"rc": 0, "failures": []}, got
+    assert baselines.get(None) is got, baselines
+    baselines = {None: snap_full}
+    got = planning_mod._ensure_shared_baseline("/p", None, 2, 60, baselines)
+    assert got is snap_full and calls == [("/p", None, 60)], (got, calls)
+    got = planning_mod._ensure_shared_baseline("/p", None, 1, 60, {})
+    assert got is None and calls == [("/p", None, 60)], (got, calls)
+
+    def fake_none(project_root, tests_glob, timeout_s):
+        calls.append((project_root, tests_glob, timeout_s))
+        return None
+
+    monkeypatch.setattr(executor_mod, "_run_baseline_snapshot", fake_none)
+    calls.clear()
+    baselines = {}
+    got = planning_mod._ensure_shared_baseline("/p", None, 2, 60, baselines)
+    assert got is None and baselines.get(None) is None, (got, baselines)
+    assert calls == [("/p", None, 60)], calls
+
+    def fake_rc1(project_root, tests_glob, timeout_s):
+        return {"rc": 1, "tail": "x", "elapsed": 1.0}
+
+    monkeypatch.setattr(executor_mod, "_run_baseline_snapshot", fake_rc1)
+    baselines = {}
+    got = planning_mod._ensure_shared_baseline("/p", None, 2, 60, baselines)
+    assert got is None and baselines.get(None) is None, (got, baselines)

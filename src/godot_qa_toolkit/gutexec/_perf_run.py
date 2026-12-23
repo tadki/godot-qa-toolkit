@@ -26,11 +26,12 @@ def _is_real_pool(factory) -> bool:
 def budgeted_pool_factory(factory):
     """包装池工厂：真 `ProcessPoolExecutor` 注入 worker initializer
     （关继承账本 fd + pdeathsig + oom_score_adj），替身工厂只传
-    `max_workers`。"""
+    `max_workers`。快照 fd 只作白名单凭据：建池（fork 完成继承）后
+    立即在父进程关闭，绝不泄漏（复核 M5）。"""
 
     def make(max_workers: int):
         if _is_real_pool(factory):
-            fd_snapshot = []
+            snapshot_fds: list = []
             try:
                 root = ledger.budget_root()
                 leases_dir = os.path.join(root, "leases")
@@ -38,17 +39,26 @@ def budgeted_pool_factory(factory):
                     path = os.path.join(leases_dir, name)
                     try:
                         fd = os.open(path, os.O_RDONLY)
-                        st = os.fstat(fd)
-                        fd_snapshot.append((fd, st.st_dev, st.st_ino))
+                        os.fstat(fd)
+                        snapshot_fds.append(fd)
                     except OSError:
                         continue
             except Exception:
-                fd_snapshot = []
-            return factory(
-                max_workers=max_workers,
-                initializer=ledger.worker_init,
-                initargs=(fd_snapshot, os.getpid(),
-                          model.POLICY["oom_score_adj"]))
+                snapshot_fds = []
+            try:
+                return factory(
+                    max_workers=max_workers,
+                    initializer=ledger.worker_init,
+                    initargs=(snapshot_fds, os.getpid(),
+                              model.POLICY["oom_score_adj"]))
+            finally:
+                # M5：池已建（子进程已继承自己的 fd 副本），父进程的
+                # 快照 fd 用毕即关
+                for fd in snapshot_fds:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
         return factory(max_workers=max_workers)
 
     return make
@@ -58,12 +68,14 @@ def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
                      requested: int, effective_getter, effective_setter,
                      state: dict, clock=time.monotonic, sampler=None,
                      ledger_scan=None, interval_s: float = 30.0,
-                     own_mem_mib: int = 0, own_cpu_weight: int = 0,
-                     upgrade_fn=None) -> "tuple[list, dict]":
+                     own_mem_getter=None, own_cpu_getter=None,
+                     upgrade_fn=None, prior_prices=None) \
+        -> "tuple[list, dict]":
     """限流派发：在飞 ≤ effective；每 `interval_s` 用 sampler+ledger_scan
     重看（降档立即、升档需连续稳定且 ≥ grow_dwell_s）；结果顺序与输入
-    一致。返回 `(results, stats)`，stats 含 replans/downgrades/upgrades/
-    peak_inflight。"""
+    一致。own_mem/own_cpu 经 getter 每次重看现读（复核 N2：与
+    `_perf_lease` 同源，升档回写后立即生效）。返回 `(results, stats)`，
+    stats 含 replans/downgrades/upgrades/peak_inflight。"""
     items = list(items)
     results: list = [None] * len(items)
     pending = list(enumerate(items))
@@ -85,8 +97,11 @@ def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
                      "scan_complete": False}
                 room_now = model.replan_room_units(
                     entry, unit_name, snap, committed,
-                    own_mem_mib=own_mem_mib, own_cpu_weight=own_cpu_weight,
-                    requested=requested)
+                    own_mem_mib=int(own_mem_getter()) if own_mem_getter
+                    else 0,
+                    own_cpu_weight=int(own_cpu_getter())
+                    if own_cpu_getter else 0,
+                    requested=requested, prior_prices=prior_prices)
             except Exception:  # noqa: BLE001 — 复核 M9：不打断在跑任务
                 room_now = last_effective
             action, value, low_streak, _ = model.replan_step(

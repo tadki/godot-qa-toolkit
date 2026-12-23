@@ -14,9 +14,12 @@
   **即便 flock 仍被持有也摘**（解 SIGSTOP 队首，L2 口径）；
 - 协议外损坏/无法解析的**活**记录 → 保守按 `unknown_lease_*` 计入
   承诺（不伪造空闲、不伪造巨额）；
-- 排队轮询：锁外 `200ms±20%` 抖动；**先查 deadline 再尝试批准**
-  （过期限者摘票退出，绝不成交）；先来先服务：seq 队首优先，
-  仅队首买不起最小包且队首等待未满老化窗（60s）时允许有界小单旁路。
+- 排队轮询：锁外 `200ms±20%` 抖动；**先查 deadline 再尝试批准，
+  且批准临界区内再复查一次**（复核 N5：过期限者摘票退出，绝不成交）；
+  先来先服务：seq 队首优先，仅队首买不起最小包且队首等待未满老化窗
+  （60s）时允许有界小单旁路；
+- 扩容（`extend`）：检查与写入在**同一段协调锁临界区**内原子完成
+  （复核 N2），PSS 读取走秒级缓存避免持锁慢扫 `/proc`。
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from __future__ import annotations
 import errno
 import fcntl
 import json
+import math
 import os
 import random
 import stat
@@ -280,10 +284,10 @@ def _committed_from(leases: list) -> dict:
             "u_mib": 0, "scan_complete": True}
 
 
-def scan_committed(root: str) -> dict:
+def scan_committed(root: str, create: bool = True) -> dict:
     """只读视图（replan/测试用）：PSS 用探针公开实现（复核 H8/M8）。"""
     now_mono = time.monotonic()
-    with _Coordinator(root, create=os.path.isdir(root)):
+    with _Coordinator(root, create=create):
         leases, _tickets = _scan_locked(root, now_mono,
                                         _model.POLICY["ticket_expiry_grace_s"])
     pids = [int(h.get("pid", 0)) for h in leases
@@ -296,11 +300,15 @@ def scan_committed(root: str) -> dict:
 
 
 def peek_committed(root: str) -> dict:
-    """只读预检（复核 M7）：目录不存在 → 全零视图；**不创建任何文件**。"""
+    """只读预检（复核 M7）：目录或协调锁不存在 → 全零视图；
+    **不创建任何文件**（含 `coordinator.lock`）。"""
+    zeros = {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+             "scan_complete": True}
     if not os.path.isdir(os.path.join(root, "leases")):
-        return {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
-                "scan_complete": True}
-    return scan_committed(root)
+        return dict(zeros)
+    if not os.path.exists(os.path.join(root, "coordinator.lock")):
+        return dict(zeros)
+    return scan_committed(root, create=False)
 
 
 def _poll_sleep() -> None:
@@ -328,9 +336,7 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
     deadline = now_fn() + max(1.0, float(wait_s))
     started = now_fn()
     ticket_id = None
-    boot = _boot_id()
     pid = os.getpid()
-    start = _proc_starttime(pid)
     need_mem = _ticket_need_mem(request)
     try:
         while True:
@@ -362,8 +368,7 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
                 # ③ 票据管理（仍在协调锁外；挂票本身持 flock 互斥）
                 if ticket_id is None:
                     ticket_id, _fd = _create_ticket(
-                        root, boot, pid, start, now_fn(), deadline,
-                        need_mem=need_mem)
+                        root, pid, now_fn(), deadline, need_mem=need_mem)
                 with _Coordinator(root):
                     leases, tickets = _scan_locked(
                         root, now_fn(),
@@ -383,11 +388,20 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
                     if k >= 1 and _fair_to_grant(
                             tickets, ticket_id, committed, now,
                             _ticket_need_mem(request)):
+                        # ④ 批准临界区内复查期限（复核 N5：票可能停在
+                        # 查完期限之后被对端清理，绝不越过期限成交）
+                        if now_fn() >= deadline:
+                            raise LedgerWaitTimeout(
+                                f"perf budget wait exceeded {wait_s}s "
+                                f"(entry={request.get('entry')})",
+                                cap_s=wait_s,
+                                source="perf budget wait: machine "
+                                       "ledger")
                         if ticket_id is not None:
                             _remove_held(ticket_id)
                             ticket_id = None
-                        lease_id = _grant_lease(root, plan, boot, pid,
-                                                start, now_fn())
+                        lease_id = _grant_lease(root, plan, pid,
+                                                now_fn())
                         granted_result = {"plan": plan,
                                           "lease_id": lease_id,
                                           "mem_mib": int(
@@ -474,7 +488,7 @@ def _ticket_need_mem(request: dict) -> int:
     return int(profile["base_mib"]) + unit_max
 
 
-def _create_ticket(root: str, boot: str, pid: int, start, now_mono: float,
+def _create_ticket(root: str, pid: int, now_mono: float,
                    deadline_mono: float, need_mem: int = 0) -> "tuple[str, int]":
     leases_dir = os.path.join(root, "leases")
     uid = _uuid.uuid4().hex
@@ -509,7 +523,7 @@ def _remove_held(held_id: str) -> None:
             pass
 
 
-def _grant_lease(root: str, plan: dict, boot: str, pid: int, start,
+def _grant_lease(root: str, plan: dict, pid: int,
                  now_mono: float) -> str:
     """把本进程已持 fd 的票升级为租约：同 fd 原子改头（协调锁内）；
     无票时新建租约文件。"""
@@ -542,10 +556,29 @@ def _grant_lease(root: str, plan: dict, boot: str, pid: int, start,
     return ticket_id
 
 
+_PSS_CACHE: dict = {"mono": 0.0, "pids": frozenset(), "mib": 0}
+
+
+def _pss_cached(pids: list) -> int:
+    """PSS 秒级缓存读取（复核 N2：扩容临界区锁内取数走缓存，
+    避免持锁慢扫 `/proc`；TTL 与采样缓存一致）。"""
+    key = frozenset(pids)
+    now = time.monotonic()
+    if _PSS_CACHE["pids"] == key \
+            and now - _PSS_CACHE["mono"] < _model.POLICY["sample_ttl_s"]:
+        return int(_PSS_CACHE["mib"])
+    val = _probe.pss_sum_mib(sorted(key)) if key else 0
+    _PSS_CACHE["mono"] = now
+    _PSS_CACHE["pids"] = key
+    _PSS_CACHE["mib"] = int(val)
+    return int(val)
+
+
 def extend(lease_id, add_mem, add_cpu,
            build_plan_fn, request, snapshot_sampler):
-    """扩容：检查与写入在**同一段协调锁**内原子完成（复核 N2）；
-    批不到返回 False，两进程同时扩不超卖。"""
+    """扩容：扫描、余量检查与头写入在**同一段协调锁临界区**内原子
+    完成（复核 N2）；批不到返回 False，两进程同时扩不超卖；
+    升档被接受即租约头同步生效。"""
     info = _ACTIVE.get(lease_id)
     if info is None:
         return False
@@ -558,29 +591,29 @@ def extend(lease_id, add_mem, add_cpu,
             committed = _committed_from(leases)
             pids = [int(h.get("pid", 0)) for h in leases
                     if int(h.get("pid", 0)) > 0]
-        u_mib = _probe.pss_sum_mib(pids) if pids else 0
-        committed["u_mib"] = min(u_mib, committed["mem_mib"]) \
-            if committed["mem_mib"] else 0
-        snap = snapshot_sampler()
-        probe = build_plan_fn(request, snap, committed)
-        reserve = int(probe["quota"]["reserve_mib"])
-        m_eff = int(probe["telemetry"]["mem_total_mib"])
-        a_eff = int(probe["telemetry"]["mem_available_mib"])
-        own_mem = int(info["header"].get("mem", 0))
-        own_cpu = int(info["header"].get("cpu", 0))
-        room_self = min(m_eff, a_eff + committed["u_mib"]) \
-            - reserve - (committed["mem_mib"] - own_mem)
-        new_mem = own_mem + int(add_mem)
-        cpu_cap = int(probe["quota"]["cpu_cap_weight"])
-        ext = max(0.0, float(probe["telemetry"]["load1"])
-                  - committed["cpu_weight"])
-        allowed = max(1, cpu_cap - int(ext))
-        new_cpu = own_cpu + int(add_cpu)
-        cpu_ok = allowed - (committed["cpu_weight"] - own_cpu) >= new_cpu
-        if room_self < new_mem or not cpu_ok:
-            return False
-        # 同一段协调锁内写入（检查+写入原子）
-        with _Coordinator(root):
+            u_mib = _pss_cached(pids)
+            committed["u_mib"] = min(u_mib, committed["mem_mib"]) \
+                if committed["mem_mib"] else 0
+            snap = snapshot_sampler()
+            probe = build_plan_fn(request, snap, committed)
+            reserve = int(probe["quota"]["reserve_mib"])
+            m_eff = int(probe["telemetry"]["mem_total_mib"])
+            a_eff = int(probe["telemetry"]["mem_available_mib"])
+            own_mem = int(info["header"].get("mem", 0))
+            own_cpu = int(info["header"].get("cpu", 0))
+            room_self = min(m_eff, a_eff + committed["u_mib"]) \
+                - reserve - (committed["mem_mib"] - own_mem)
+            new_mem = own_mem + int(add_mem)
+            cpu_cap = int(probe["quota"]["cpu_cap_weight"])
+            ext = max(0.0, float(probe["telemetry"]["load1"])
+                      - committed["cpu_weight"])
+            allowed = max(1, cpu_cap - math.ceil(ext))
+            new_cpu = own_cpu + int(add_cpu)
+            cpu_ok = allowed - (committed["cpu_weight"] - own_cpu) \
+                >= new_cpu
+            if room_self < new_mem or not cpu_ok:
+                return False
+            # 同段锁内复核 inode 后原子改头（检查+写入无间隙）
             if not _stat_matches_fd(info["fd"], info["path"]):
                 return False
             header = dict(info["header"])
@@ -593,24 +626,6 @@ def extend(lease_id, add_mem, add_cpu,
         return False
     except OSError as e:
         raise LedgerUnavailableError(f"ledger I/O error: {e}") from e
-
-def _boot_id() -> str:
-    try:
-        with open("/proc/sys/kernel/random/boot_id", "r",
-                  encoding="utf-8") as fh:
-            return fh.read().strip()[:16]
-    except OSError:
-        return "boot"
-
-
-def _proc_starttime(pid: int) -> "int | None":
-    try:
-        with open(f"/proc/{pid}/stat", "r", encoding="utf-8") as fh:
-            text = fh.read()
-        tail = text[text.rindex(")") + 2:].split()
-        return int(tail[19])
-    except (OSError, ValueError, IndexError):
-        return None
 
 
 def release(lease_id: str) -> None:
@@ -640,9 +655,10 @@ def worker_init(inherited_fds: list, parent_pid: int,
                 oom_score_adj: int) -> None:
     """池 worker initializer：①按 `(st_dev, st_ino)` 白名单关闭继承的
     账本 fd（绝不误关 multiprocessing 管道）；②`PR_SET_PDEATHSIG`；
-    ③父进程**更换**复查（`getppid` 相对 initializer 入口捕获的初值，
-    兼容 fork/forkserver，复核 M5）；④写自身 `oom_score_adj`（失败仅
-    记录）。"""
+    ③父进程死亡复查（复核 M5：fork/spawn 下与传入出生父 pid 比，
+    forkserver 下 `getppid` 指向 forkserver，改用
+    `multiprocessing.parent_process().is_alive()`）；④写自身
+    `oom_score_adj`（失败仅记录）。"""
     targets = set()
     for fd in inherited_fds:
         try:
@@ -674,11 +690,28 @@ def worker_init(inherited_fds: list, parent_pid: int,
         libc.prctl(1, 9, 0, 0, 0)  # PR_SET_PDEATHSIG = 1; SIGKILL = 9
     except Exception:
         pass
-    born_ppid = os.getppid()
-    # M5：判据是「父进程更换」（被过继=创建者已死），兼容 fork 与
-    # forkserver：fork 下 born=创建者；forkserver 下 born=forkserver
-    # 服务进程，两者都只在「born_ppid 进程消失 → getppid 改变」时退出。
-    if os.getppid() != born_ppid:
+    method = None
+    parent_obj = None
+    try:
+        import multiprocessing
+        method = getattr(multiprocessing.current_process(),
+                         "_start_method", None)
+        parent_obj = multiprocessing.parent_process()
+    except Exception:
+        pass
+    gone = False
+    if method in ("fork", "spawn") and parent_pid is not None \
+            and int(parent_pid) > 0:
+        # fork/spawn 腿：worker 父进程即池创建者，出生父 pid 变化 =
+        # 创建者已死（覆盖 fork 后、prctl 前的死亡窗口）
+        gone = os.getppid() != int(parent_pid)
+    elif parent_obj is not None:
+        # forkserver 腿：父进程对象消亡（sentinel 半关）= 创建链已断
+        try:
+            gone = not parent_obj.is_alive()
+        except Exception:
+            gone = False
+    if gone:
         os._exit(128)
     if oom_score_adj:
         try:

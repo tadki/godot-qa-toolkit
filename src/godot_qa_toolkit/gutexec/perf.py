@@ -2,10 +2,13 @@
 
 其它模块只 import 本模块，只用以下能力：
 - `ask(request) -> plan`：问一次怎么跑，返回 `gqt-perf-plan/1` 计划；
-  额度不够时有上限排队，超时 `decision="fail"`；
+  额度不够时有上限排队，超时 `decision="fail"`；动态模式下按
+  分桶实测先验（`priors/`，设计 v1 §4.5）注入 `prior_prices` 计价；
 - `hold(plan)` / `Hold`：持有额度（同线程嵌套不重复申请），`pool` /
   `dispatch` / `fanout` / `engine` / `current` / `disclosure`；
-- 探针与纯函数的公开再导出（测试注入面，SPEC-007/018/019）。
+- 探针与纯函数的公开再导出（测试注入面，SPEC-007/018/019）；
+- 实测内存先验读/写口 `load_prior_mib` / `record_prior_sample`
+  （高 2：最近 8 样本、只升不降、14 天过期、按项目/机器分桶隔离）。
 
 计划 schema 校验：`validate_plan`；缺键/错型/非法枚举值 →
 `PlanSchemaError`。回退：`GQT_PERF_SCHEDULER=legacy_cpu_only`。
@@ -13,12 +16,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sys
 import threading
 import time
 
-from ._perf_ledger import (LedgerUnavailableError, LedgerWaitTimeout,
+from ._perf_ledger import (_Coordinator, CoordinatorBusyError,
+                           LedgerUnavailableError, LedgerWaitTimeout,
                            acquire as _ledger_acquire_impl, budget_root,
                            peek_root, release, scan_committed, worker_init)
 from ._perf_model import (POLICY, PROFILES, build_fail_plan, build_legacy_plan,
@@ -69,6 +75,12 @@ class BudgetUnavailableError(PerfError):
 
 class EngineSlotDenied(PerfError):
     """第 2 并发引擎补额短等后让路（D-002：非 fatal，调用方应跳过）。"""
+
+    def __init__(self, message: str, cap_s: float = 0.0,
+                 source: str = "") -> None:
+        super().__init__(message)
+        self.cap_s = cap_s
+        self.source = source
 
 
 def validate_plan(plan: dict) -> None:
@@ -247,12 +259,136 @@ def peek_committed_or_zeros() -> dict:
                 "scan_complete": True}
 
 
+_PRIORS_SCHEMA = "gqt-mem-priors/1"
+_PRIORS_DIRNAME = "priors"
+_PRIORS_EXPIRY_S = 14 * 86400
+
+
+def _prior_bucket_key(component: str, *, binary_kind: str, channel: str,
+                      project_root, scale_tier: str) -> dict:
+    """设计 v1 §4.5 分桶键（字段与 `POLICY["priors"]["key_fields"]`
+    一致；`project_hash` = sha1(项目仓根)[:12]，按项目/机器隔离）。"""
+    root_path = str(project_root or "").strip()
+    project_hash = hashlib.sha1(
+        root_path.encode("utf-8")).hexdigest()[:12] \
+        if root_path else "unknown"
+    return {"schema": _PRIORS_SCHEMA,
+            "component": str(component),
+            "binary_kind": str(binary_kind),
+            "channel": str(channel),
+            "project_hash": project_hash,
+            "scale_tier": str(scale_tier)}
+
+
+def _prior_path(root: str, bucket: dict) -> str:
+    name = hashlib.sha1(json.dumps(
+        bucket, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(root, _PRIORS_DIRNAME, f"p_{name}.json")
+
+
+def _load_prior_doc(root: str, bucket: dict) -> "dict | None":
+    """读桶文件；缺失/损坏/schema 不符 → None（损坏 stderr 告警一次，
+    设计 v1 §4.5）。只读，不创建任何目录或文件。"""
+    path = _prior_path(root, bucket)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        print(f"perf: corrupt prior bucket ignored: {path}",
+              file=sys.stderr)
+        return None
+    if not isinstance(doc, dict) \
+            or doc.get("schema") != _PRIORS_SCHEMA \
+            or not isinstance(doc.get("samples"), list):
+        print(f"perf: unusable prior bucket ignored: {path}",
+              file=sys.stderr)
+        return None
+    return doc
+
+
+def load_prior_mib(component: str, *, binary_kind: str, channel: str,
+                   project_root=None, scale_tier: str = "unknown",
+                   static_mib: int) -> int:
+    """实测内存先验读口（高 2/§SPEC-007）：最近 8 样本、<4 回静态、
+    只升不降、14 天过期回静态、按项目/机器分桶隔离（设计 v1 §4.5）。
+    只读，绝不创建目录或文件。"""
+    root = peek_root()
+    if root is None:
+        return int(static_mib)
+    doc = _load_prior_doc(root, _prior_bucket_key(
+        component, binary_kind=binary_kind, channel=channel,
+        project_root=project_root, scale_tier=scale_tier))
+    if doc is None:
+        return int(static_mib)
+    if time.time() - float(doc.get("updated_at", 0.0)) \
+            > float(POLICY["priors"].get("expiry_s", _PRIORS_EXPIRY_S)):
+        return int(static_mib)
+    return prior_merge(int(static_mib), doc["samples"])
+
+
+def record_prior_sample(component: str, sample_mib: int, *,
+                        binary_kind: str, channel: str, project_root=None,
+                        scale_tier: str = "unknown") -> None:
+    """实测内存先验写口（设计 v1 §4.5）：读-改-写在协调锁内完成，
+    保留最近 8 样本，`os.replace` 原子替换；失败仅 stderr 告警，
+    绝不把先验问题升级为预算不可用。"""
+    sample = int(sample_mib)
+    if sample <= 0:
+        return
+    try:
+        root = budget_root()
+        bucket = _prior_bucket_key(
+            component, binary_kind=binary_kind, channel=channel,
+            project_root=project_root, scale_tier=scale_tier)
+        path = _prior_path(root, bucket)
+        with _Coordinator(root):
+            os.makedirs(os.path.join(root, _PRIORS_DIRNAME), exist_ok=True)
+            doc = _load_prior_doc(root, bucket) or {
+                "schema": _PRIORS_SCHEMA, "key": bucket, "samples": []}
+            samples = [int(s) for s in doc["samples"] if int(s) > 0]
+            samples.append(sample)
+            doc["samples"] = samples[-int(POLICY["priors"]["max_samples"]):]
+            doc["updated_at"] = time.time()
+            blob = json.dumps(doc, sort_keys=True).encode("utf-8")
+            tmp = f"{path}.{os.getpid()}.tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(blob)
+            os.replace(tmp, path)
+    except (OSError, LedgerUnavailableError, CoordinatorBusyError) as e:
+        print(f"perf: prior record failed (ignored): {e}", file=sys.stderr)
+
+
+def _with_prior_prices(request: dict) -> dict:
+    """高 2：按分桶先验读取抬价后的单位价并注入 `prior_prices`
+    （无样本/过期时保持静态价；只影响计价，不影响互斥安全）。"""
+    prices = {}
+    profile = PROFILES[request["entry"]]
+    binary_kind = str(request.get("binary_kind") or "unknown")
+    channel = str(request.get("channel") or "unknown")
+    scale_tier = str(request.get("scale_tier") or "unknown")
+    for unit_name in request.get("units") or {}:
+        unit = profile["units"][unit_name]
+        prices[unit_name] = load_prior_mib(
+            unit_name, binary_kind=binary_kind, channel=channel,
+            project_root=request.get("project_root"),
+            scale_tier=scale_tier, static_mib=int(unit["mib"]))
+    if prices:
+        request["prior_prices"] = prices
+    return request
+
+
 def ask(request: dict) -> dict:
     """问一次怎么跑（唯一公开决策入口）。"""
     request = _validate_request(request)
     request = dict(request)
     request["_mode"] = _scheduler_mode()
     mode = request["_mode"]
+    if mode == "dynamic":
+        request = _with_prior_prices(request)
     snapshot = request.get("snapshot") or sample_snapshot()
     if mode == "legacy_cpu_only":
         print("perf: GQT_PERF_SCHEDULER=legacy_cpu_only — dynamic budget "
@@ -317,7 +453,9 @@ def ask(request: dict) -> dict:
                              "units": dict(request["units"]),
                              "requested_jobs": request.get("requested_jobs"),
                              "timeout_s": timeout_s,
-                             "wait_cap_s": wait_cap}
+                             "wait_cap_s": wait_cap,
+                             "prior_prices": dict(
+                                 request.get("prior_prices") or {})}
     validate_plan(plan)
     return plan
 
@@ -410,7 +548,9 @@ class Hold:
 
     def dispatch(self, pool, fn, items) -> list:
         """限流派发：在飞 ≤ `current()`，按 `replan.interval_s` 节拍重看
-        （降档立即；升档需连续稳定）；结果顺序与输入一致。"""
+        （降档立即；升档需连续稳定）；结果顺序与输入一致。own_mem/
+        own_cpu 经 getter 与 `_perf_lease` 同源现读（复核 N2：升档
+        回写后重看立即看到新承诺，读数不变不降回）。"""
         from ._perf_run import limited_dispatch
 
         request = self._plan.get("_perf_request") or {}
@@ -419,7 +559,7 @@ class Hold:
         unit_name = next(iter(units), "shard")
         requested = int((self._plan.get("effective") or {})
                         .get("requested", 0)) or int(self._effective)
-        lease = self._plan.get("_perf_lease") or {}
+        prior_prices = request.get("prior_prices") or None
 
         def scan():
             if self._lease_id is None:
@@ -427,13 +567,17 @@ class Hold:
                         "scan_complete": True}
             return scan_committed(budget_root())
 
-        own_mem = int((self._plan.get("_perf_lease") or {})
-                      .get("mem_mib", 0))
-        own_cpu = int((self._plan.get("_perf_lease") or {})
-                      .get("cpu_weight", 0))
+        def own_mem_now():
+            return int((self._plan.get("_perf_lease") or {})
+                       .get("mem_mib", 0))
+
+        def own_cpu_now():
+            return int((self._plan.get("_perf_lease") or {})
+                       .get("cpu_weight", 0))
 
         def upgrade_fn(new_effective: int) -> bool:
-            """复核 H9：升档先在账本里原子追加承诺，批不到就不升。"""
+            """复核 H9/N2：升档先在账本里原子追加承诺，批不到就不升；
+            成功后同源回写自身承诺记录（`_perf_lease`）。"""
             if self._lease_id is None:
                 return True  # 预览/回退无租约 → 只改本地值
             unit = _model_unit()
@@ -442,15 +586,26 @@ class Hold:
             add = max(0, new_effective - old_units)
             if add <= 0:
                 return True
-            add_mem = add * int(unit["mib"])
+            price = int(unit["mib"])
+            if prior_prices and unit_name in prior_prices:
+                price = int(prior_prices[unit_name])
+            add_mem = add * price
             add_cpu = add * int(unit["weight"])
             from ._perf_ledger import extend
-            request = dict(self._plan.get("_perf_request") or {})
-            request["entry"] = entry
-            request["units"] = {unit_name: new_effective}
-            return extend(self._lease_id, add_mem, add_cpu,
-                          build_with_committed, request,
-                          self._sampler or sample_snapshot)
+            req = dict(self._plan.get("_perf_request") or {})
+            req["entry"] = entry
+            req["units"] = {unit_name: new_effective}
+            ok = extend(self._lease_id, add_mem, add_cpu,
+                        build_with_committed, req,
+                        self._sampler or sample_snapshot)
+            if ok:
+                lease = self._plan.get("_perf_lease")
+                if lease is not None:
+                    lease["mem_mib"] = int(lease.get("mem_mib", 0)) \
+                        + add_mem
+                    lease["cpu_weight"] = \
+                        int(lease.get("cpu_weight", 0)) + add_cpu
+            return ok
 
         def _model_unit():
             from ._perf_model import PROFILES
@@ -469,8 +624,8 @@ class Hold:
             sampler=self._sampler or sample_snapshot,
             ledger_scan=scan,
             interval_s=float(self._plan["replan"]["interval_s"]),
-            own_mem_mib=own_mem, own_cpu_weight=own_cpu,
-            upgrade_fn=upgrade_fn)
+            own_mem_getter=own_mem_now, own_cpu_getter=own_cpu_now,
+            upgrade_fn=upgrade_fn, prior_prices=prior_prices)
         self._actual["replans"] += stats["replans"]
         self._actual["downgrades"] += stats["downgrades"]
         self._actual["upgrades"] += stats["upgrades"]
@@ -555,11 +710,12 @@ class _ExtraEngineSlot:
         self._extra_lease_id = None
 
     def __enter__(self):
-        from ._perf_ledger import acquire as _acquire
+        from ._perf_ledger import (LedgerUnavailableError,
+                                   acquire as _acquire)
         from ._perf_ledger import LedgerWaitTimeout as _LWT
         wait_s = float(self._hold._plan.get("limits", {}).get(
             "gate_wait_s", 60))
-        wait_s = min(wait_s, 15.0)  # D-002: 短等上限 15s
+        wait_s = min(wait_s, float(POLICY["extra_engine_wait_s"]))
         req = {"entry": "extra_engine",
                "units": {"extra_engine": 1},
                "timeout_s": 600}
@@ -575,6 +731,13 @@ class _ExtraEngineSlot:
                 f"extra_engine unavailable after {wait_s}s "
                 "(D-002: short wait then skip)",
                 cap_s=wait_s, source="perf extra_engine: short wait")
+        except (LedgerUnavailableError, OSError) as e:
+            # 复核 N3/中 2：账本不可用同样具名让路，不裸抛
+            raise EngineSlotDenied(
+                f"extra_engine unavailable: ledger unusable: {e} "
+                "(D-002: short wait then skip)",
+                cap_s=wait_s, source="perf extra_engine: ledger unusable") \
+                from e
 
     def __exit__(self, exc_type, exc, tb):
         if self._extra_lease_id is not None:
@@ -595,5 +758,5 @@ __all__ = [
     "parse_meminfo_mib", "cgroup_chain_memory", "effective_cores",
     "cpu_cap_weight_for", "external_load_weight", "reserve_mib_for",
     "unit_fit_count", "replan_step", "build_plan", "worker_init",
-    "prior_merge",
+    "prior_merge", "load_prior_mib", "record_prior_sample",
 ]

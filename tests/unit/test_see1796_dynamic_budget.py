@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -316,17 +318,43 @@ class TestArmsParallel:
         max_k = max(plan["run"]["shards"].values())
         assert quota_mem == 1920 + max_k * 2688
 
-    def test_parallel_arms_sum_bounded(self):
-        """复核 N1：双臂并行相加且不得超余量。"""
+    def test_parallel_arms_starved_arm_falls_back_to_serial(self):
+        """实施计划 §2.5：--arms-parallel 额度不够给不满每臂 ≥1 片时，
+        自动按双臂串行重算（各臂 ≥1、quota 与串行口径一致、不超余量）。"""
         snap = dict(FIXED, mem_available_mib=16384, cores=16, load1=0.0)
-        plan = perf.ask({"entry": "map_update",
+        plan = perf.ask({"entry": "measure_run",
                          "units": {"gut_shard": 6, "gherkin_shard": 4},
                          "timeout_s": 600, "preview": True,
                          "snapshot": snap, "arms_parallel": True})
-        # 并行相加不得超余量
-        total_mem = plan["quota"]["mem_mib"]
-        room = 16384 - 2048
-        assert total_mem <= room + 1920  # base 另加但总量不超
+        assert plan["run"]["shards"] is not None
+        shards = plan["run"]["shards"]
+        # 串行能力：room 14030 = 16384 − 2354，每臂 (14030−1920)//2688 = 4
+        assert shards["gut_shard"] >= 1, shards
+        assert shards["gherkin_shard"] >= 1, shards
+        # quota 与串行口径一致：base + max(两臂片数) × 2688，不超余量
+        max_k = max(shards.values())
+        assert plan["quota"]["mem_mib"] == 1920 + max_k * 2688
+        room = 16384 - perf.reserve_mib_for(16384)
+        assert plan["quota"]["mem_mib"] <= room
+        # 串行 CPU：max(两臂权重) 而非相加
+        assert plan["quota"]["cpu_weight"] == max_k * 2
+
+    def test_parallel_arms_sum_bounded(self):
+        """复核 N1：双臂并行相加且不得超余量（余量充足时每臂 ≥1）。"""
+        snap = dict(FIXED, mem_available_mib=20000, cores=16, load1=0.0)
+        plan = perf.ask({"entry": "map_update",
+                         "units": {"gut_shard": 2, "gherkin_shard": 2},
+                         "timeout_s": 600, "preview": True,
+                         "snapshot": snap, "arms_parallel": True})
+        shards = plan["run"]["shards"]
+        assert shards["gut_shard"] >= 1, shards
+        assert shards["gherkin_shard"] >= 1, shards
+        # 并行：quota = base + Σ(两臂 price×k)，且总额不超余量
+        want_mem = 1920 + (shards["gut_shard"]
+                           + shards["gherkin_shard"]) * 2688
+        assert plan["quota"]["mem_mib"] == want_mem
+        room = min(16384, 20000) - perf.reserve_mib_for(16384)
+        assert want_mem <= room
 
 
 class TestWorkerPriors:
@@ -354,3 +382,205 @@ class TestWorkerPriors:
                                      "scale_tier"]
         assert pri["max_samples"] == 8 and pri["min_samples"] == 4
         assert 0 < pri["decay"] < 1
+
+
+class TestPriorStorage:
+    """高 2：实测内存先验存储、样本窗、过期与按项目/机器隔离（设计 v1
+    §4.5：机器级账本目录 `priors/` 子目录、最近 8 样本、14 天过期回
+    静态、只升不降、坏文件告警回静态、os.replace 原子写）。"""
+
+    def _record(self, project="alpha", component="pool_worker",
+                sample_mib=None):
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        perf.record_prior_sample(
+            component, sample_mib if sample_mib is not None else base + 512,
+            binary_kind="linux", channel="cold",
+            project_root=f"/repo/{project}", scale_tier="100-499")
+
+    def test_record_then_load_raises_price(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        for _ in range(4):
+            self._record(sample_mib=base + 512)
+        merged = perf.load_prior_mib(
+            "pool_worker", binary_kind="linux", channel="cold",
+            project_root="/repo/alpha", scale_tier="100-499",
+            static_mib=base)
+        assert merged == perf.prior_merge(base, [base + 512] * 4)
+        assert merged > base
+        # 桶文件落在账本根 priors/ 子目录，与 leases/ 物理分开
+        priors = list((tmp_path / "b" / "priors").glob("*.json"))
+        assert len(priors) == 1
+        doc = json.loads(priors[0].read_text(encoding="utf-8"))
+        assert doc["schema"] == "gqt-mem-priors/1"
+        assert doc["key"]["component"] == "pool_worker"
+        assert doc["key"]["binary_kind"] == "linux"
+        assert doc["key"]["channel"] == "cold"
+        assert doc["key"]["scale_tier"] == "100-499"
+        assert doc["key"]["project_hash"]
+        assert len(doc["samples"]) == 4
+
+    def test_no_samples_returns_static_without_creating_files(
+            self, tmp_path, monkeypatch):
+        d = tmp_path / "b"
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(d))
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        merged = perf.load_prior_mib(
+            "pool_worker", binary_kind="linux", channel="cold",
+            project_root="/repo/none", scale_tier="unknown",
+            static_mib=base)
+        assert merged == base
+        # 读取不建目录（与预览零创建同口径）
+        assert not d.exists()
+
+    def test_project_isolation_buckets_dont_share(self, tmp_path,
+                                                  monkeypatch):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        for _ in range(4):
+            self._record(project="alpha", sample_mib=base + 2048)
+        # 项目 beta 无样本 → 静态默认，绝不借 alpha 的实测先验
+        merged_beta = perf.load_prior_mib(
+            "pool_worker", binary_kind="linux", channel="cold",
+            project_root="/repo/beta", scale_tier="100-499",
+            static_mib=base)
+        assert merged_beta == base
+        merged_alpha = perf.load_prior_mib(
+            "pool_worker", binary_kind="linux", channel="cold",
+            project_root="/repo/alpha", scale_tier="100-499",
+            static_mib=base)
+        assert merged_alpha > base
+        # 只有 alpha 落了桶文件；beta 无样本不落文件（隔离证明）
+        assert len(list((tmp_path / "b" / "priors").glob("*.json"))) == 1
+
+    def test_window_keeps_last_8_and_never_below_static(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        for _ in range(4):
+            self._record(sample_mib=base + 1024)
+        # 记录一批偏低样本（COW 偏低向量）——先验绝不降到静态默认以下
+        for _ in range(4):
+            self._record(sample_mib=base // 4)
+        merged = perf.load_prior_mib(
+            "pool_worker", binary_kind="linux", channel="cold",
+            project_root="/repo/alpha", scale_tier="100-499",
+            static_mib=base)
+        assert merged >= base
+        priors = list((tmp_path / "b" / "priors").glob("*.json"))
+        doc = json.loads(priors[0].read_text(encoding="utf-8"))
+        assert len(doc["samples"]) == 8  # 最近 8 样本窗口
+        # 窗口内容 = 4 高 + 4 低（旧样本被挤出/高低均在窗口内）
+        assert sorted(doc["samples"]) == sorted(
+            [base + 1024] * 4 + [base // 4] * 4)
+
+    def test_expired_bucket_falls_back_to_static(self, tmp_path,
+                                                 monkeypatch):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        for _ in range(4):
+            self._record(sample_mib=base + 1024)
+        # updated_at 回拨 15 天（> 14 天过期线）→ 回静态默认
+        priors = list((tmp_path / "b" / "priors").glob("*.json"))
+        doc = json.loads(priors[0].read_text(encoding="utf-8"))
+        doc["updated_at"] = time.time() - 15 * 86400
+        priors[0].write_text(json.dumps(doc), encoding="utf-8")
+        merged = perf.load_prior_mib(
+            "pool_worker", binary_kind="linux", channel="cold",
+            project_root="/repo/alpha", scale_tier="100-499",
+            static_mib=base)
+        assert merged == base
+
+    def test_corrupt_bucket_warns_and_returns_static(self, tmp_path,
+                                                     monkeypatch, capsys):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        for _ in range(4):
+            self._record(sample_mib=base + 1024)
+        priors = list((tmp_path / "b" / "priors").glob("*.json"))
+        assert len(priors) == 1
+        # 协议外损坏（坏 JSON）→ 按空样本处理 + stderr 告警一次 → 静态
+        priors[0].write_text("{not json", encoding="utf-8")
+        merged = perf.load_prior_mib(
+            "pool_worker", binary_kind="linux", channel="cold",
+            project_root="/repo/alpha", scale_tier="100-499",
+            static_mib=base)
+        assert merged == base
+        assert "prior" in capsys.readouterr().err.lower()
+
+    def test_prior_prices_wired_into_ask_quota(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
+        for _ in range(4):
+            self._record(sample_mib=base + 1024)
+        merged = perf.prior_merge(base, [base + 1024] * 4)
+        snap = dict(FIXED, mem_available_mib=30000, load1=0.0)
+        plan = perf.ask({"entry": "mutation", "units": {"pool_worker": 8},
+                         "requested_jobs": 8, "timeout_s": 600,
+                         "snapshot": snap, "project_root": "/repo/alpha",
+                         "binary_kind": "linux", "channel": "cold",
+                         "scale_tier": "100-499"})
+        k = plan["effective"]["granted"]
+        assert k >= 1
+        # 计价按先验抬价后的单位价：quota = base + k × merged
+        assert plan["quota"]["mem_mib"] == 1920 + k * merged
+        assert plan["_perf_request"]["prior_prices"] == {
+            "pool_worker": merged}
+        with perf.hold(plan):
+            pass  # 释放非预览 ask 产生的租约
+
+
+class TestFairGate:
+    """高 3：先来先服务公平门（`ledger._fair_to_grant`）——队首优先、
+    有界小单旁路（小单条件/老化窗/jumpahead 上限）逐一可判错。"""
+
+    def _gate(self, monkeypatch, tickets, my_seq, room_mib, now,
+              my_need_mem, head_ts=0.0, newer_granted=0):
+        from godot_qa_toolkit.gutexec import _perf_ledger as ledger
+        fake_active = {"me": {"fd": 99, "path": "/x", "header":
+                              {"seq": my_seq, "k": "t"}}}
+        monkeypatch.setattr(ledger, "_ACTIVE", fake_active)
+        committed = {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+                     "room_mib": room_mib, "scan_complete": True,
+                     "leases": [{"k": "l", "ts": 900.0 + i, "mem": 0,
+                                 "cpu": 0} for i in range(newer_granted)]}
+        return ledger._fair_to_grant(tickets, "me", committed, now,
+                                     my_need_mem)
+
+    def test_no_tickets_or_not_queued_grants(self, monkeypatch):
+        assert self._gate(monkeypatch, [], 5, 4096, 100.0, 4608)
+        tickets = [{"seq": 1, "ts": 90.0, "need_mem": 4608}]
+        # 我不是队首且无 committed room 信息 → 默认严格队首优先
+        assert self._gate(monkeypatch, tickets, 5, 0, 100.0, 4608) is False
+
+    def test_head_can_afford_strict_first_come(self, monkeypatch):
+        # 队首买得起最小包（need 4608 ≤ room 8192）→ 后来者不得越过
+        tickets = [{"seq": 1, "ts": 90.0, "need_mem": 4608}]
+        assert self._gate(monkeypatch, tickets, 5, 8192, 100.0, 512) \
+            is False
+
+    def test_small_order_bypasses_starved_young_head(self, monkeypatch):
+        # 队首买不起（need 4608 > room 3000），我是小单（512 ≤ 3000//4）
+        # 且队首年轻（60s 老化窗内）→ 有界旁路放行
+        tickets = [{"seq": 1, "ts": 90.0, "need_mem": 4608}]
+        assert self._gate(monkeypatch, tickets, 5, 3000, 100.0, 512) is True
+
+    def test_non_small_order_may_not_bypass(self, monkeypatch):
+        # 队首买不起，但我不是小单（2688 > 3000//4=750）→ 不得旁路
+        tickets = [{"seq": 1, "ts": 90.0, "need_mem": 4608}]
+        assert self._gate(monkeypatch, tickets, 5, 3000, 100.0, 2688) \
+            is False
+
+    def test_aged_head_freezes_bypass(self, monkeypatch):
+        # 队首等待已超老化窗（60s）→ 冻结旁路，保队首
+        tickets = [{"seq": 1, "ts": 30.0, "need_mem": 4608}]
+        assert self._gate(monkeypatch, tickets, 5, 3000, 100.0, 512) \
+            is False
+
+    def test_jumpahead_bound_blocks_third_overtake(self, monkeypatch):
+        # 队首之后已有 2 张更晚的票获授（jumpahead_max=2）→ 第 3 张不得再越
+        tickets = [{"seq": 1, "ts": 90.0, "need_mem": 4608}]
+        assert self._gate(monkeypatch, tickets, 5, 3000, 100.0, 512,
+                          newer_granted=2) is False
+        assert self._gate(monkeypatch, tickets, 5, 3000, 100.0, 512,
+                          newer_granted=1) is True

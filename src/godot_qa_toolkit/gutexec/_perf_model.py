@@ -5,12 +5,16 @@
 - serial_mutation：基础额 1,920 + 2,688 ×1（权重 2，引擎 1，强制 k=1）；
 - engine_shard（gut run / map-update / measure run / gherkin 会话）：
   基础额 1,920 整批共付一份 + 2,688/片（权重 2，引擎 1/片）；
-  双臂串行取较大者、并行才相加且总和不得超余量（设计 v1 §8-T25）；
+  双臂串行取较大者、并行才相加且总和不得超余量（设计 v1 §8-T25；
+  并行拟合给不满每臂 ≥1 片而串行能时，自动退为双臂串行重算——
+  实施计划 §2.5）；
 - extra_engine：0 基础 + 2,688（权重 1，引擎 1）——第 2 并发引擎补额档；
 - ast_worker：基础额 512 + 512/worker（权重 1，无引擎）。
 """
 
 from __future__ import annotations
+
+import math
 
 POLICY = {
     "reserve_floor_mib": 2048,
@@ -168,7 +172,8 @@ def _cpu_allowed_weight(snapshot, committed, lane_weight):
     cpu_cap_weight = cpu_cap_weight_for(int(snapshot["cores"]))
     ext = external_load_weight(float(snapshot.get("load1", 0.0)),
                                int(committed.get("cpu_weight", 0)))
-    return max(int(lane_weight), cpu_cap_weight - int(ext))
+    # 外部负载估计取上取整：折减不得因浮点截断而放得更宽（低 2）
+    return max(int(lane_weight), cpu_cap_weight - math.ceil(ext))
 
 
 def _fit_unit_set(profile, request, room_total_mib, cpu_allowed_weight,
@@ -208,8 +213,6 @@ def _fit_unit_set(profile, request, room_total_mib, cpu_allowed_weight,
         k_mem = unit_fit_count(fit_room, base, price)
         k_mem = min(k_mem, want)
         k_cpu = fit_cpu // weight
-        if k_cpu < 1 and fit_cpu >= weight:
-            k_cpu = 1
         k_cpu = min(k_cpu, want)
         k = min(k_mem, k_cpu)
         granted[unit_name] = max(0, k)
@@ -221,16 +224,25 @@ def _fit_unit_set(profile, request, room_total_mib, cpu_allowed_weight,
     return granted, {"binds_mem": binds_mem, "binds_cpu": binds_cpu}
 
 
-def _quota_for(profile, granted, arms_parallel):
+def _quota_for(profile, granted, arms_parallel, prior_prices=None):
+    """承诺计价与拟合同源：单位价优先取 `prior_prices`（高 2），避免
+    「拟合按抬价、承诺按原价」的账实不一致。"""
     if not granted:
         return {"mem": 0, "cpu": 0, "engines": 0}
+
+    def price_of(name):
+        unit = profile["units"][name]
+        if prior_prices and name in prior_prices:
+            return int(prior_prices[name])
+        return int(unit["mib"])
+
     items = [(n, profile["units"][n], c) for n, c in granted.items()]
     if arms_parallel:
-        mem = sum(u["mib"] * c for _, u, c in items)
+        mem = sum(price_of(n) * c for n, _u, c in items)
         cpu = sum(u["weight"] * c for _, u, c in items)
         eng = sum(u.get("engine", 0) * c for _, u, c in items)
     else:
-        mem = max(u["mib"] * c for _, u, c in items)
+        mem = max(price_of(n) * c for n, _u, c in items)
         cpu = max(u["weight"] * c for _, u, c in items)
         eng = max(u.get("engine", 0) * c for _, u, c in items)
     return {"mem": int(mem), "cpu": int(cpu), "engines": int(eng)}
@@ -251,7 +263,20 @@ def build_plan(request, snapshot, committed):
     arms_parallel = bool(request.get("arms_parallel", False))
     granted, detail = _fit_unit_set(profile, request, room_total, lanes,
                                     committed, arms_parallel, prior_prices)
-    quota = _quota_for(profile, granted, arms_parallel)
+    if arms_parallel:
+        # 实施计划 §2.5：--arms-parallel 拟合给不满每个请求臂 ≥1 片、
+        # 而串行能给到时，自动退为双臂串行重算（quota 同步按串行口径
+        # 取 max，不再叠加计费）
+        starved = [n for n, want in request["units"].items()
+                   if int(want) > 0 and int(granted.get(n, 0)) == 0]
+        if starved:
+            serial_granted, serial_detail = _fit_unit_set(
+                profile, request, room_total, lanes, committed, False,
+                prior_prices)
+            if all(int(serial_granted.get(n, 0)) >= 1 for n in starved):
+                granted, detail = serial_granted, serial_detail
+                arms_parallel = False
+    quota = _quota_for(profile, granted, arms_parallel, prior_prices)
     quota["mem"] = max(quota["mem"] + profile["base_mib"],
                        profile["base_mib"])
     granted_total = sum(granted.values())
@@ -375,7 +400,7 @@ def replan_room_units(entry, unit_name, snapshot, committed,
     ext = external_load_weight(float(snapshot.get("load1", 0.0)),
                                int(committed.get("cpu_weight", 0)))
     lane_weight = max(1, int(unit["weight"]))
-    allowed = max(lane_weight, cpu_cap_weight - int(ext))
+    allowed = max(lane_weight, cpu_cap_weight - math.ceil(ext))
     cpu_room_self = allowed - (int(committed.get("cpu_weight", 0))
                                - own_cpu_weight)
     k_cpu = max(0, cpu_room_self) // lane_weight

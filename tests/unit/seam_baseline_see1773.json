@@ -1366,6 +1366,11 @@
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_run_baseline_snapshot": 3,
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_single_file_serial_gate": 1,
   "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.executor|_worker_pool": 3,
-  "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 6
+  "tests/unit/test_zero_ref_shortcut_see1571.py|godot_qa_toolkit.mutation.runner|_run_gut_on_project": 6,
+  "tests/unit/test_see1796_dynamic_budget.py|godot_qa_toolkit.gutexec|_perf_ledger": 1,
+  "tests/unit/test_see1796_dynamic_budget.py|godot_qa_toolkit.gutexec._perf_ledger|_ACTIVE": 1,
+  "tests/unit/test_see1796_dynamic_budget.py|godot_qa_toolkit.gutexec._perf_ledger|_fair_to_grant": 1,
+  "tests/unit/test_see1796_perf_api.py|godot_qa_toolkit.gutexec|_perf_ledger": 1,
+  "tests/integration/test_see1796_cross_process_budget.py|godot_qa_toolkit.gutexec|_perf_ledger": 1
  }
 }

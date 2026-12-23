@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.gutexec import _perf_ledger as ledger
 from godot_qa_toolkit.gutexec import perf
 
 SNAPSHOT = {
@@ -38,8 +39,10 @@ CHILD_MARKER = "gqt-perf-child-ready"
 
 
 def _child_hold(result_path: str, budget_dir: str, seq: int,
-                hold_seconds: float, wait_cap: int = 45) -> None:
-    """spawn 子进程入口：持有 1 个 shard 额度 hold_seconds 后释放。
+                hold_seconds: float, wait_cap: int = 45,
+                entry: str = "gut_run", unit_name: str = "shard",
+                snapshot=None) -> None:
+    """spawn 子进程入口：持有 1 个单位额度 hold_seconds 后释放。
 
     ready 标记写两段：申请前一段、获批后一段，供父进程区分排队者与
     持有者。"""
@@ -48,9 +51,10 @@ def _child_hold(result_path: str, budget_dir: str, seq: int,
     got = Path(result_path + f".got{seq}")
     done = Path(result_path + f".done{seq}")
     ready.touch()
-    plan = perf.ask({"entry": "gut_run", "units": {"shard": 1},
+    snap = dict(snapshot) if snapshot else dict(SNAPSHOT)
+    plan = perf.ask({"entry": entry, "units": {unit_name: 1},
                      "requested_jobs": 1, "timeout_s": 600,
-                     "wait_cap_s": wait_cap, "snapshot": dict(SNAPSHOT)})
+                     "wait_cap_s": wait_cap, "snapshot": snap})
     if plan["decision"] != "run":
         got.write_text(json.dumps({"decision": plan["decision"],
                                    "reason": plan["effective"]["reason"]}))
@@ -64,11 +68,43 @@ def _child_hold(result_path: str, budget_dir: str, seq: int,
 
 
 def _start_child(mp_ctx, result_path, budget_dir, seq, hold_seconds,
-                 wait_cap: int = 45):
+                 wait_cap: int = 45, entry: str = "gut_run",
+                 unit_name: str = "shard", snapshot=None):
     return mp_ctx.Process(target=_child_hold,
                           args=(result_path, budget_dir, seq, hold_seconds,
-                                wait_cap),
+                                wait_cap, entry, unit_name, snapshot),
                           daemon=True)
+
+
+def _ticket_ids(root: Path) -> "list[str]":
+    """账本内当前活票 id 列表（读 256B 头，k=="t"）。"""
+    out = []
+    leases = root / "leases"
+    if not leases.is_dir():
+        return out
+    for p in sorted(leases.glob("*.lock")):
+        fd = None
+        try:
+            fd = os.open(str(p), os.O_RDONLY)
+            raw = os.pread(fd, 256, 0).decode("utf-8", errors="replace")
+            doc = json.loads(raw.strip())
+            if isinstance(doc, dict) and doc.get("k") == "t":
+                out.append(str(doc.get("id") or p.stem))
+        except (OSError, ValueError):
+            continue
+        finally:
+            if fd is not None:
+                os.close(fd)
+    return out
+
+
+def _wait_for_ticket(root: Path, count: int, timeout_s: float) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if len(_ticket_ids(root)) >= count:
+            return True
+        time.sleep(0.02)
+    return False
 
 
 def _held_lock_files(root: Path) -> list:
@@ -245,19 +281,40 @@ class TestCrossProcessBudget:
         assert plan["effective"]["reason"] == "budget_unavailable"
 
     def test_fifo_order_w1_w2_w3(self, perf_env, tmp_path):
-        """设计 v1 验证第 6 条：W1→W2→W3 顺序获授（先来先服务）。"""
+        """设计 v1 验证第 6 条（复核 N5）：容量 1 的机器上 W1 先获授，
+        W2/W3 依次排队；释放后**首入队先服务**——W2 先于 W3 获授
+        （只验首入队先服务，不做全序断言）。"""
         import multiprocessing as mp
 
         ctx = mp.get_context("spawn")
         result_path = str(tmp_path / "events-fifo")
-        hold_secs = [5.0, 0.5, 0.5]
+        # avail 7000 → room 4952，k_mem = (4952−1920)//2688 = 1，
+        # k_cpu = 3//2 = 1 → 容量恰为 1
+        cap1_snap = dict(SNAPSHOT, mem_available_mib=7000)
+        hold_secs = [6.0, 0.3, 0.3]
         procs = []
         try:
-            for i in range(3):
-                p = _start_child(ctx, result_path, str(perf_env), i,
-                                 hold_secs[i])
-                p.start()
-                procs.append(p)
+            # W1：独占唯一额度并长持
+            w1 = _start_child(ctx, result_path, str(perf_env), 0,
+                              hold_secs[0], snapshot=cap1_snap)
+            procs.append(w1)
+            w1.start()
+            got0 = Path(f"{result_path}.got0")
+            deadline = time.monotonic() + 20
+            while not got0.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert got0.exists(), "W1 never granted"
+            # W2：确认其票已挂账后才放行 W3（保证 seq 顺序）
+            w2 = _start_child(ctx, result_path, str(perf_env), 1,
+                              hold_secs[1])
+            procs.append(w2)
+            w2.start()
+            assert _wait_for_ticket(perf_env, 1, 20), "W2 ticket missing"
+            w3 = _start_child(ctx, result_path, str(perf_env), 2,
+                              hold_secs[2])
+            procs.append(w3)
+            w3.start()
+            assert _wait_for_ticket(perf_env, 2, 20), "W3 ticket missing"
             deadline = time.monotonic() + 60
             for p in procs:
                 p.join(timeout=max(1.0, deadline - time.monotonic()))
@@ -268,12 +325,82 @@ class TestCrossProcessBudget:
                 got = Path(f"{result_path}.got{i}")
                 assert got.exists(), f"W{i+1} never granted"
                 got_times.append((i, got.stat().st_mtime))
-            # FIFO 顺序由 _fair_to_grant 公平门保证（单元层覆盖）；
-            # 集成层验证「全部获授 + 不超卖」——spawn 并发下严格 mtime
-            # 排序有抖动（200ms±20% 轮询 + spawn 启动延迟）。
-            for i in range(3):
-                got = Path(f"{result_path}.got{i}")
-                assert got.exists(), f"W{i+1} never granted"
+            # 首入队先服务：W1（独占）→ W2 → W3（W2 的票更老，必须
+            # 先于 W3 获授；容量 1 下 W3 结构性晚于 W2）
+            assert got_times[0][1] < got_times[1][1], \
+                f"W1 must precede W2: {got_times}"
+            assert got_times[1][1] < got_times[2][1], \
+                f"first-queued W2 must precede W3: {got_times}"
+            held = _held_lock_files(perf_env)
+            assert held == [], f"residual held leases: {held}"
+        finally:
+            for p in procs:
+                if p.is_alive():
+                    p.kill()
+                p.join(timeout=5)
+
+    def test_small_order_bypass_only(self, perf_env, tmp_path):
+        """复核 N5：公平门集成行为——队首买不起时，仅有界**小单**可
+        旁路（static 512 ≤ room//4），非小单（extra_engine 2688 >
+        room//4）必须等队首；队首随释放恢复获授。"""
+        import multiprocessing as mp
+
+        ctx = mp.get_context("spawn")
+        result_path = str(tmp_path / "events-fair")
+        # holder 拿 mutation 1 包（7296）；room ≈ 12350−2048−7296 ≈ 3000
+        fair_snap = dict(SNAPSHOT, mem_available_mib=12350)
+        procs = []
+        try:
+            holder = _start_child(ctx, result_path, str(perf_env), 0, 8.0,
+                                  entry="mutation",
+                                  unit_name="pool_worker",
+                                  snapshot=fair_snap)
+            procs.append(holder)
+            holder.start()
+            got0 = Path(f"{result_path}.got0")
+            deadline = time.monotonic() + 20
+            while not got0.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert got0.exists(), "holder never granted"
+            # 队首（gut_run，need 4608 > room）先排队
+            head = _start_child(ctx, result_path, str(perf_env), 1, 0.2,
+                                snapshot=fair_snap)
+            procs.append(head)
+            head.start()
+            assert _wait_for_ticket(perf_env, 1, 20), "head ticket missing"
+            # 非小单（extra_engine，need 2688 > room//4）不得旁路
+            mid = _start_child(ctx, result_path, str(perf_env), 2, 0.2,
+                               entry="extra_engine",
+                               unit_name="extra_engine",
+                               snapshot=fair_snap)
+            procs.append(mid)
+            mid.start()
+            assert _wait_for_ticket(perf_env, 2, 20), "mid ticket missing"
+            # 小单（static，need 512 ≤ room//4）允许旁路
+            small = _start_child(ctx, result_path, str(perf_env), 3, 0.2,
+                                 entry="static", unit_name="task",
+                                 snapshot=fair_snap)
+            procs.append(small)
+            small.start()
+            got3 = Path(f"{result_path}.got3")
+            deadline = time.monotonic() + 15
+            while not got3.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert got3.exists(), "small order must bypass starved head"
+            got1 = Path(f"{result_path}.got1")
+            got2 = Path(f"{result_path}.got2")
+            assert not got1.exists() and not got2.exists(), \
+                "head/mid must not be served before the starved head"
+            # 持有者释放 → 队首恢复获授 → mid 随后获授
+            deadline = time.monotonic() + 45
+            for p in procs:
+                p.join(timeout=max(1.0, deadline - time.monotonic()))
+            for p in procs:
+                assert p.exitcode == 0
+            assert got1.exists(), "head must be served after release"
+            assert got2.exists(), "mid must be served after head"
+            assert got1.stat().st_mtime < got2.stat().st_mtime
+            assert _held_lock_files(perf_env) == []
         finally:
             for p in procs:
                 if p.is_alive():
@@ -336,3 +463,55 @@ class TestCrossProcessBudget:
         p.join(timeout=20)
         assert p.exitcode == 0
         assert not p.is_alive()
+
+
+def _child_deadline_recheck(result_path: str, budget_dir: str) -> None:
+    """子进程入口：`ledger.acquire` 注入 now_fn——批准时刻已越过
+    deadline 时必须超时退出，绝不越过期限成交（复核 N5 附带：期限
+    复查要落在批准临界区内）。"""
+    os.environ["GQT_PERF_BUDGET_DIR"] = budget_dir
+    out = Path(result_path + ".out")
+    calls = {"n": 0}
+    t0 = 1000.0
+
+    def now_fn():
+        calls["n"] += 1
+        # 前 7 次走早期时钟（期限检查/扫描/挂票）；批准临界区起越过
+        # deadline（t0+100 ≥ t0+5s 期限）
+        return t0 + calls["n"] * 0.001 if calls["n"] <= 7 \
+            else t0 + 100.0
+
+    req = {"entry": "gut_run", "units": {"shard": 1},
+           "requested_jobs": 1, "timeout_s": 600}
+    try:
+        ledger.acquire(req, lambda: dict(SNAPSHOT), wait_s=5,
+                       now_fn=now_fn,
+                       build_plan_fn=lambda r, s, c: perf.build_plan(r, s, c))
+        out.write_text(json.dumps({"outcome": "granted-past-deadline"}))
+    except ledger.LedgerWaitTimeout:
+        out.write_text(json.dumps({"outcome": "timeout"}))
+
+
+class TestApprovalDeadlineRecheck:
+    def test_grant_never_crosses_deadline(self, perf_env, tmp_path):
+        """复核 N5 附带（中）：票在对端清理后停在「查完期限之后」仍可能
+        成交的向量——批准临界区内必须再查一次期限。"""
+        import multiprocessing as mp
+
+        ctx = mp.get_context("spawn")
+        result_path = str(tmp_path / "events-deadline")
+        p = ctx.Process(target=_child_deadline_recheck,
+                        args=(result_path, str(perf_env)), daemon=True)
+        try:
+            p.start()
+            p.join(timeout=30)
+            assert p.exitcode == 0, p.exitcode
+            out = Path(result_path + ".out")
+            assert out.exists(), "child produced no result"
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            assert doc["outcome"] == "timeout", doc
+            assert _held_lock_files(perf_env) == []
+        finally:
+            if p.is_alive():
+                p.kill()
+            p.join(timeout=5)

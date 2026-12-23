@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
+from godot_qa_toolkit.gutexec import _perf_ledger as ledger
 from godot_qa_toolkit.gutexec import perf
 
 FIXED_SNAPSHOT = {
@@ -157,6 +160,35 @@ class TestPreviewZeroWrite:
         plan = perf.ask(_plan_request(preview=True))
         assert plan["decision"] == "run"
         assert not d.exists()
+        perf.validate_plan(plan)
+
+    def test_preview_does_not_create_coordinator_lock(self, tmp_path,
+                                                      monkeypatch):
+        # 复核 M7 边角：账本根与 leases/ 已存在但协调锁未建时，预览
+        # 仍零创建（不补建 coordinator.lock）
+        d = tmp_path / "perf-root"
+        (d / "leases").mkdir(parents=True)
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(d))
+        plan = perf.ask(_plan_request(preview=True))
+        assert plan["decision"] == "run"
+        assert not (d / "coordinator.lock").exists()
+        perf.validate_plan(plan)
+
+    def test_preview_reads_existing_occupancy_without_creating(
+            self, tmp_path, monkeypatch):
+        d = tmp_path / "perf-root"
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(d))
+        plan0 = perf.ask({"entry": "gut_run", "units": {"shard": 1},
+                          "requested_jobs": 1, "timeout_s": 600,
+                          "snapshot": dict(FIXED_SNAPSHOT)})
+        assert plan0["decision"] == "run"
+        with perf.hold(plan0):
+            before = sorted(p.name for p in d.rglob("*"))
+            plan = perf.ask(_plan_request(preview=True))
+            after = sorted(p.name for p in d.rglob("*"))
+        assert before == after, "preview must not create/alter files"
+        # 持 1 片租约（4608 在账）→ mutation 预览 granted 由 2 收缩到 1
+        assert plan["effective"]["granted"] == 1
         perf.validate_plan(plan)
 
     def test_preview_is_deterministic(self, tmp_path, monkeypatch):
@@ -342,3 +374,197 @@ class TestLegacyMode:
         assert plan["run"]["pool"]["max_workers"] == 8
         assert plan["effective"]["requested"] == 64
         assert plan["effective"]["reason"] == "jobs_cap"
+
+
+BIG = {"sampled_at": 1.0, "mem_total_mib": 26624,
+       "mem_available_mib": 24000, "cgroup_mem_max_mib": None,
+       "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+       "cores": 16}
+
+
+class TestExtendAtomicity:
+    """高 1（N2）：`extend` 检查与写入必须同段协调锁原子完成——两进程
+    可先后通过检查再都写入的超卖向量必须被堵死（线程 + 慢 build_plan_fn
+    参数注入构造确定性交错）。"""
+
+    @staticmethod
+    def _slow_build(delay: float):
+        def build(req, snap, committed):
+            time.sleep(delay)
+            return perf.build_plan(req, snap, committed)
+        return build
+
+    def _hold_one_bundle(self, tmp_path, monkeypatch, snapshot):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        plan = perf.ask({"entry": "mutation",
+                         "units": {"pool_worker": 1},
+                         "requested_jobs": 1, "timeout_s": 600,
+                         "snapshot": dict(snapshot)})
+        assert plan["decision"] == "run"
+        assert plan["_perf_lease"]["mem_mib"] == 1920 + 5376
+        return perf.hold(plan), plan
+
+    def test_two_concurrent_extends_cannot_oversell(self, tmp_path,
+                                                    monkeypatch):
+        hold_a, plan_a = self._hold_one_bundle(tmp_path, monkeypatch, BIG)
+        hold_b, plan_b = self._hold_one_bundle(tmp_path, monkeypatch, BIG)
+        lease_a = plan_a["_perf_lease"]["id"]
+        lease_b = plan_b["_perf_lease"]["id"]
+        req = {"entry": "mutation", "units": {"pool_worker": 2},
+               "timeout_s": 600}
+        sampler = lambda: dict(BIG)  # noqa: E731
+        results = {}
+
+        def worker(lease_id, key):
+            results[key] = ledger.extend(
+                lease_id, 5376, 2, self._slow_build(0.3), req, sampler)
+
+        with hold_a, hold_b:
+            t1 = threading.Thread(target=worker, args=(lease_a, "a"))
+            t1.start()
+            time.sleep(0.08)  # B 的扫描先于 A/B 任一写入（确定性交错）
+            t2 = threading.Thread(target=worker, args=(lease_b, "b"))
+            t2.start()
+            t1.join(timeout=15)
+            t2.join(timeout=15)
+            assert not t1.is_alive() and not t2.is_alive()
+            granted = sum(1 for v in results.values() if v)
+            assert granted == 1, results
+            cap = BIG["mem_available_mib"] - perf.reserve_mib_for(26624)
+            committed = perf.peek_committed_or_zeros()["mem_mib"]
+            assert committed <= cap, \
+                f"oversell: committed {committed} > cap {cap}"
+            assert committed == (1920 + 5376) + (1920 + 2 * 5376)
+        assert perf.peek_committed_or_zeros()["mem_mib"] == 0
+
+    def test_extend_denied_when_mem_or_cpu_room_insufficient(
+            self, tmp_path, monkeypatch):
+        hold_a, plan_a = self._hold_one_bundle(tmp_path, monkeypatch, BIG)
+        lease_a = plan_a["_perf_lease"]["id"]
+        req = {"entry": "mutation", "units": {"pool_worker": 2},
+               "timeout_s": 600}
+        tight = dict(BIG, mem_available_mib=9000)
+        with hold_a:
+            assert ledger.extend(lease_a, 5376, 2,
+                                 perf.build_plan, req,
+                                 lambda: dict(tight)) is False
+            loaded = dict(BIG, load1=40.0)
+            assert ledger.extend(lease_a, 5376, 2,
+                                 perf.build_plan, req,
+                                 lambda: dict(loaded)) is False
+            # 读数恢复 → 仍可正常扩容
+            assert ledger.extend(lease_a, 5376, 2,
+                                 perf.build_plan, req,
+                                 lambda: dict(BIG)) is True
+
+
+UPGRADE_S = {"sampled_at": 1.0, "mem_total_mib": 65536,
+             "mem_available_mib": 42100, "cgroup_mem_max_mib": None,
+             "cgroup_headroom_mib": None, "load1": 2.0, "load5": 2.0,
+             "cores": 16}
+
+
+class TestUpgradeKeeps:
+    """高 1（N2 后半）：升档成功后自身承诺记录必须同源回写——读数不变
+    时不被自己的旧记录降回；租约头与在飞一致。"""
+
+    def test_upgrade_persists_when_readings_unchanged(self, tmp_path,
+                                                      monkeypatch):
+        _budget_dir(tmp_path, monkeypatch)
+        plan = perf.ask({"entry": "mutation",
+                         "units": {"pool_worker": 6},
+                         "requested_jobs": 6, "timeout_s": 600,
+                         "snapshot": dict(UPGRADE_S)})
+        assert plan["decision"] == "run"
+        assert plan["effective"]["granted"] == 5
+        assert plan["_perf_lease"]["mem_mib"] == 1920 + 5 * 5376
+        clock = {"t": 0.0}
+        snaps = [dict(UPGRADE_S)]
+
+        def sampler():
+            return dict(snaps[0])
+
+        class FakePool:
+            def submit(self, fn, item):
+                import concurrent.futures
+                f = concurrent.futures.Future()
+                f.set_result(fn(item))
+                return f
+
+        with perf.hold(plan, clock=lambda: clock["t"],
+                       sampler=sampler) as h:
+            clock["t"] = 45.0
+            h.dispatch(FakePool(), lambda x: x, [0])
+            snaps[0] = dict(UPGRADE_S, load1=0.0, load5=0.0)
+            clock["t"] = 106.0
+            h.dispatch(FakePool(), lambda x: x, [1])
+            clock["t"] = 167.0
+            h.dispatch(FakePool(), lambda x: x, [2])
+            assert h.current() == 6
+            full = 1920 + 6 * 5376
+            # 租约头已升到 6 包，且自身承诺记录同源回写
+            assert perf.peek_committed_or_zeros()["mem_mib"] == full
+            assert plan["_perf_lease"]["mem_mib"] == full
+            # 复核 N2 后半：读数不变 → 不降回（旧记录不得把自己压回去）
+            clock["t"] = 228.0
+            h.dispatch(FakePool(), lambda x: x, [3])
+            assert h.current() == 6, \
+                "upgraded effective must not drop with unchanged readings"
+            actual = h.disclosure()["actual"]
+            assert actual["downgrades"] == 0
+
+
+class TestExtraEngineGate:
+    """中 2：`extra`/`import` 补额路径——账本不可用时具名让路
+    （`EngineSlotDenied`，`PerfError` 子类），不裸抛。"""
+
+    def test_extra_engine_acquires_and_releases(self, tmp_path,
+                                                monkeypatch):
+        _budget_dir(tmp_path, monkeypatch)
+        snap = dict(FIXED_SNAPSHOT, load1=0.0)
+        plan = perf.ask({"entry": "gut_run", "units": {"shard": 1},
+                         "requested_jobs": 1, "timeout_s": 600,
+                         "snapshot": snap})
+        assert plan["decision"] == "run"
+        base_mem = plan["quota"]["mem_mib"]
+        with perf.hold(plan) as h:
+            with h.engine("extra"):
+                extra = 0 + 2688
+                assert perf.peek_committed_or_zeros()["mem_mib"] == \
+                    base_mem + extra
+            assert perf.peek_committed_or_zeros()["mem_mib"] == base_mem
+
+    def test_extra_engine_denied_named_when_ledger_unavailable(
+            self, tmp_path, monkeypatch):
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a dir")
+        preview_plan = perf.ask(_plan_request(preview=True))
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR",
+                           str(blocker / "perf"))
+        with perf.hold(preview_plan) as h:
+            with pytest.raises(perf.EngineSlotDenied) as ei:
+                with h.engine("extra"):
+                    pass
+            assert isinstance(ei.value, perf.PerfError)
+
+    def test_import_kind_uses_session_slots_first(self, tmp_path,
+                                                  monkeypatch):
+        _budget_dir(tmp_path, monkeypatch)
+        plan = perf.ask(_plan_request(preview=True))
+        assert plan["run"]["engine_slots"] >= 1
+        with perf.hold(plan) as h:
+            with h.engine("import"):
+                # 会话槽复用：不产生任何补额租约
+                assert perf.peek_committed_or_zeros()["mem_mib"] == 0
+
+    def test_import_kind_falls_back_to_extra_and_denies(self, tmp_path,
+                                                        monkeypatch):
+        blocker = tmp_path / "blocker2"
+        blocker.write_text("not a dir")
+        preview_plan = perf.ask(_plan_request(preview=True))
+        preview_plan["run"]["engine_slots"] = 0
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(blocker / "perf"))
+        with perf.hold(preview_plan) as h:
+            with pytest.raises(perf.EngineSlotDenied):
+                with h.engine("import"):
+                    pass

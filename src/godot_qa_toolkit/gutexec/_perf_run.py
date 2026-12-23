@@ -1,0 +1,126 @@
+"""SEE-1796 perf 执行器（私有模块）：按计划建池（只给真 `ProcessPoolExecutor`
+传 initializer，替身池只收 `max_workers`）、限流派发、线程分片扇出。
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+from . import _perf_ledger as ledger
+from . import _perf_model as model
+
+
+def _is_real_pool(factory) -> bool:
+    if factory is ProcessPoolExecutor:
+        return True
+    try:
+        return isinstance(factory, type) and issubclass(factory,
+                                                        ProcessPoolExecutor)
+    except TypeError:
+        return False
+
+
+def budgeted_pool_factory(factory):
+    """包装池工厂：真 `ProcessPoolExecutor` 注入 worker initializer
+    （关继承账本 fd + pdeathsig + oom_score_adj），替身工厂只传
+    `max_workers`。"""
+
+    def make(max_workers: int):
+        if _is_real_pool(factory):
+            fd_snapshot = []
+            try:
+                root = ledger.budget_root()
+                leases_dir = os.path.join(root, "leases")
+                for name in sorted(os.listdir(leases_dir)):
+                    path = os.path.join(leases_dir, name)
+                    try:
+                        fd = os.open(path, os.O_RDONLY)
+                        st = os.fstat(fd)
+                        fd_snapshot.append((fd, st.st_dev, st.st_ino))
+                    except OSError:
+                        continue
+            except Exception:
+                fd_snapshot = []
+            return factory(
+                max_workers=max_workers,
+                initializer=ledger.worker_init,
+                initargs=(fd_snapshot, os.getpid(),
+                          model.POLICY["oom_score_adj"]))
+        return factory(max_workers=max_workers)
+
+    return make
+
+
+def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
+                     requested: int, effective_getter, effective_setter,
+                     state: dict, clock=time.monotonic, sampler=None,
+                     ledger_scan=None, interval_s: float = 30.0,
+                     grow_dwell_s: float = 60.0) -> "tuple[list, dict]":
+    """限流派发：在飞 ≤ effective；每 `interval_s` 用 sampler+ledger_scan
+    重看（降档立即、升档需连续稳定且 ≥ grow_dwell_s）；结果顺序与输入
+    一致。返回 `(results, stats)`，stats 含 replans/downgrades/upgrades/
+    peak_inflight。"""
+    items = list(items)
+    results: list = [None] * len(items)
+    pending = list(enumerate(items))
+    inflight: dict = {}
+    stats = {"replans": 0, "downgrades": 0, "upgrades": 0,
+             "peak_inflight": 0}
+    # 节拍状态跨 dispatch 保持（Hold 持有 state dict）
+    last_replan = float(state.get("last_replan", clock()))
+    low_streak = int(state.get("low_streak", 0))
+    last_effective = max(1, int(effective_getter()))
+    while pending or inflight:
+        now = clock()
+        if sampler is not None and now - last_replan >= interval_s:
+            stats["replans"] += 1
+            snap = sampler()
+            committed = ledger_scan() if ledger_scan is not None else \
+                {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+                 "scan_complete": True}
+            room_now = model.replan_room_units(entry, unit_name, snap,
+                                               committed)
+            action, value, low_streak, _ = model.replan_step(
+                now=now, last_replan=last_replan,
+                last_effective=last_effective, low_streak=low_streak,
+                snapshot=snap, room_now=room_now, requested=requested)
+            state["last_replan"] = now
+            if action == "down":
+                last_effective = max(1, value)
+                effective_setter(last_effective)
+                stats["downgrades"] += 1
+                state["low_streak"] = low_streak
+            elif action == "up":
+                last_effective = max(1, value)
+                effective_setter(last_effective)
+                stats["upgrades"] += 1
+                state["low_streak"] = low_streak
+        limit = max(1, int(last_effective))
+        while pending and len(inflight) < limit:
+            idx, item = pending.pop(0)
+            future = pool.submit(fn, item)
+            inflight[future] = idx
+        stats["peak_inflight"] = max(stats["peak_inflight"],
+                                     len(inflight))
+        if not inflight:
+            if pending:
+                continue
+            break
+        done, _ = concurrent.futures.wait(
+            list(inflight.keys()), timeout=0.05,
+            return_when=concurrent.futures.FIRST_COMPLETED)
+        for future in done:
+            idx = inflight.pop(future)
+            results[idx] = future.result()
+    state["low_streak"] = low_streak
+    return results, stats
+
+
+def thread_fanout(fn, items, max_workers: int) -> list:
+    """线程分片扇出（gut run / measure 分片）；结果顺序与输入一致。"""
+    workers = max(1, int(max_workers))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(fn, items))

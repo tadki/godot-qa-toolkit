@@ -111,6 +111,12 @@ def test_run_parallel_result_carries_stage_timings(monkeypatch):
 
         def map(self, fn, iterable):
             return [{"summary": {}} for _ in iterable]  # _merge 已桩化
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result({"summary": {}})
+            return f
+
 
     monkeypatch.setattr(_cp,
                         "_pool_factory", partial(_NoPool))

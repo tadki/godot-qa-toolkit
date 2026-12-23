@@ -243,9 +243,12 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         n_retry=len(executed_list), changed_events=current_events(),
         run_switches=get_active_switches())
     from .merging import _chunk_worker
+    from .perf_gate import caliper_dispatch
     with clock.stage("per_mutant"):
-        with _pool_factory(max_workers=min(jobs_eff, len(slices))) as pool:
-            reports = list(pool.map(_chunk_worker, payloads))
+        # SEE-1796 Code 2A：卡尺池经 ask+hold 取额度（消费计划容量）。
+        reports = caliper_dispatch(payloads, _pool_factory, _chunk_worker,
+                                   jobs_eff, len(slices), int(timeout_s),
+                                   project_root)
     merged = _merge(reports, payloads, jobs_eff)
     result = merged["results"][0]
     ctx = _plan_ctx(disclosures, executed_list, reused, [], header_hash,
@@ -281,7 +284,8 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
         reason = scheduling_disclosure(
             n_slices, requested_jobs, requested_jobs).get("jobs_limit_reason")
         if reason:
-            s["jobs_limit_reason"] = reason
+            from .perf_gate import refine_jobs_reason
+            s["jobs_limit_reason"] = refine_jobs_reason(reason)
     s["selection_mode"] = "lines"
 
 

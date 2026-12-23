@@ -44,6 +44,13 @@ class _SerialPool:
 
     def __exit__(self, *a):
         return False
+    def submit(self, fn, item):
+        import concurrent.futures as _cf
+        f = _cf.Future()
+        f.set_result(fn(item))
+        return f
+
+
 
 
 def _write_project(tmp_path: Path, source: str = GD_TARGET) -> tuple[str, str]:
@@ -89,7 +96,7 @@ class TestDefaultParallelRouting:
                                         tests_glob="res://tests/unit/save/",
                                         jobs=None)
         collected = len(executor._collect_mutations(GD_PARALLEL_TARGET, target))
-        expected_jobs = min(4, collected)
+        expected_jobs = min(3, collected)  # §SPEC-018：8 核 D=3
         assert expected_jobs > 1
         assert d["jobs"] == expected_jobs
         assert len(calls) == expected_jobs
@@ -98,8 +105,10 @@ class TestDefaultParallelRouting:
         assert d["results"][0]["summary"]["jobs"] == expected_jobs
 
     def test_default_jobs_is_cpu_cap(self, monkeypatch):
+        # §SPEC-018（批准新契约）：25% CPU 余量 → 16 核 12 权重 → 6 包
+        # （设计 §8.3 表的「D = J_static = 8」前提早于六点修订，作废）
         monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
-        assert executor.default_jobs(None) == 8
+        assert executor.default_jobs(None) == 6
 
     def test_single_file_parallel_contract_flat_shape(
             self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -147,7 +156,7 @@ class TestDefaultParallelRouting:
         assert not unknown, f"summary has unexpected keys: {sorted(unknown)}"
         collected = len(executor._collect_mutations(GD_PARALLEL_TARGET, target))
         assert summary["file"].endswith("calc.gd")
-        assert summary["jobs"] == min(4, collected)
+        assert summary["jobs"] == min(3, collected)  # §SPEC-018：8 核 D=3
         assert summary["mutants"] == collected
 
     def test_merge_results_reports_per_file_chunk_counts(self) -> None:

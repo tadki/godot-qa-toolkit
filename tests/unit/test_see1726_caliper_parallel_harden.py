@@ -101,6 +101,17 @@ class _Pool:
         self.payloads = list(payloads)
         return [self._report_fn(p) for p in self.payloads]
 
+    def submit(self, fn, item):
+        # 与本替身 map 同语义：经 _report_fn 产出并登记 payload（fn 为真
+        # _chunk_worker，不在此执行——目标文件为测试桩路径）；h.dispatch
+        # 逐片 submit，登记序 = 派发序（FIFO）。
+        import concurrent.futures as _cf
+        self.payloads = (self.payloads or []) + [item]
+        f = _cf.Future()
+        f.set_result(self._report_fn(item))
+        return f
+
+
 
 def _install_pool(monkeypatch, report_fn=_chunk_report) -> list[_Pool]:
     made: list[_Pool] = []

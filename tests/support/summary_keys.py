@@ -18,6 +18,9 @@ SUMMARY_ADDITIVE_KEYS = frozenset({
     # ETA 判据快照（只增键，既有键不删不改）
     "eta_actual",
     "eta_dynamic",
+    # SEE-1796 Code 2A（§SPEC-008/011）：perf 披露块（h.disclosure() 形状，
+    # 含计划与实际批准/峰值在飞/等待毫秒/升降档次数）
+    "perf",
 })
 
 

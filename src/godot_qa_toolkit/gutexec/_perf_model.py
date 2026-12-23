@@ -432,3 +432,36 @@ def replan_room_units(entry, unit_name, snapshot, committed,
         k_cpu = 1
     want = max(1, int(requested)) if requested else 1 << 30
     return max(0, min(k_mem, k_cpu, want))
+
+
+def mutation_cap_fits(snapshot, entry="mutation"):
+    """(mem_fit, cpu_fit)：指定入口单位档的二维可批包数（纯快照、零账本
+    preview 口径；cpu_fit 含 §SPEC-018 25% CPU 余量与外部负载折减，
+    保底 1 路）。mutation 封顶单源（§SPEC-008）经 perf 公开再导出消费。"""
+    profile = _profile_of(entry)
+    unit = next(iter(profile["units"].values()))
+    m_eff, a_eff = _snapshot_envelope(snapshot)
+    reserve = reserve_mib_for(m_eff)
+    room = max(0, min(m_eff, a_eff) - reserve)
+    mem_fit = unit_fit_count(room, profile["base_mib"], int(unit["mib"]))
+    weight = max(1, int(unit["weight"]))
+    lanes = _cpu_allowed_weight(snapshot, {"cpu_weight": 0}, weight)
+    cpu_fit = max(1, lanes // weight)
+    return mem_fit, cpu_fit
+
+
+def plan_job_width(jobs, dynamic_cap, env_cap=None):
+    """统一生效目标宽度（§SPEC-008 单源，设计 v1 §5.1 plan_width）：
+    `--jobs 1` 恒 1；`j<=0`（非 CLI 直调）→ 1（内部下限统一为 1）；
+    D=0 → 1（实跑排队拿 ≥1 额度）；默认/显式均不超 min(D, env_cap)。"""
+    d = max(0, int(dynamic_cap))
+    if jobs == 1:
+        return 1
+    if jobs is not None and int(jobs) <= 0:
+        return 1
+    if d == 0:
+        return 1
+    base = d if env_cap is None else min(d, max(1, int(env_cap)))
+    if jobs is None:
+        return max(1, base)
+    return max(1, min(int(jobs), base))

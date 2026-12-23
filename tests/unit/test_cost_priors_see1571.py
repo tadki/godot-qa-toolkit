@@ -207,9 +207,11 @@ class TestExecutorWiring:
 
     def test_no_prior_single_file_stays_parallel(
             self, tmp_path, monkeypatch, capsys):
-        """无先验：并行缺省（分片路径，无决策线）。"""
+        """无先验：并行缺省（分片路径，无决策线）。4 核改 16 核：
+        §SPEC-018 收紧后 4 核动态上限 = 1（权重 3//2），默认并发 1 不再
+        构成并行场景；16 核 D=6 < 12 位点保住「无先验 → 并行」意图。"""
         proj, target = _write_project(tmp_path, GD_WIDE)
-        monkeypatch.setattr(executor.os, "cpu_count", lambda: 4)
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
         monkeypatch.setattr(
             executor, "_run_baseline_snapshot",
             lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})

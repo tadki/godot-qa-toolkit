@@ -1,0 +1,370 @@
+"""SEE-1796 Code 2A（§SPEC-008/009/020 mutation 部分）：entry caps。
+
+- 文件池 / 卡尺池按 perf 计划建池（池容量与在飞上限消费计划）；
+- `--jobs 1` 多文件 `max_workers == 1`（基点 RED：旧 default_jobs 下限 2
+  放大 → 交付头 GREEN）；
+- 显式超额与 env 超额被钳并具名披露（§5.3 优先级细化）；
+- 非预览库直调（绕过 CLI）同样受预算约束；
+- 串行 `mutation_serial` 档租约与预算失败具名信封。
+
+机器读数全部注入（conftest 充足快照 + 测试内覆盖），CI 任意机器一致。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+from godot_qa_toolkit import cli as cli_mod
+from godot_qa_toolkit.cli import build_parser
+from godot_qa_toolkit.gutexec import perf
+from godot_qa_toolkit.mutation import caliper_parallel, executor, perf_gate
+from godot_qa_toolkit.mutation import runner as runner_mod
+
+GD_TARGET = "func add(a, b):\n\treturn a + b\n"
+GD_PARALLEL_TARGET = (
+    "func f(a, b):\n"
+    "\tif a > 0:\n"
+    "\t\treturn a + b\n"
+    "\treturn a - b and a * b\n"
+)
+
+
+def _write_project(tmp_path: Path, source: str = GD_TARGET,
+                   files: "tuple[str, ...]" = ("calc.gd",)) -> tuple:
+    proj = tmp_path / "proj"
+    (proj / "addons" / "gut").mkdir(parents=True, exist_ok=True)
+    (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+    save = proj / "tests" / "unit" / "save"
+    save.mkdir(parents=True, exist_ok=True)
+    (save / "test_save.gd").write_text('preload("res://calc.gd")\n')
+    targets = []
+    for name in files:
+        target = proj / name
+        target.write_text(source)
+        targets.append(str(target))
+    return str(proj), targets
+
+
+class _RecordingPool:
+    """替身池：记录 max_workers 与在飞峰值，顺序执行（submit 消费面）。"""
+
+    instances: "list[_RecordingPool]" = []
+
+    def __init__(self, max_workers=None):
+        self.max_workers = max_workers
+        self.inflight = 0
+        self.peak = 0
+        _RecordingPool.instances.append(self)
+
+    def submit(self, fn, item):
+        import concurrent.futures as _cf
+        self.inflight += 1
+        self.peak = max(self.peak, self.inflight)
+        f = _cf.Future()
+
+        def _done(_f):
+            self.inflight -= 1
+        f.add_done_callback(_done)
+        try:
+            f.set_result(fn(item))
+        except BaseException as e:  # noqa: BLE001
+            f.set_exception(e)
+        return f
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@pytest.fixture()
+def recording_pool(monkeypatch):
+    _RecordingPool.instances = []
+    monkeypatch.setattr(executor, "_worker_pool", _RecordingPool)
+    monkeypatch.setattr(
+        executor, "_run_baseline_snapshot",
+        lambda root, g, t: {"rc": 0, "tail": "", "elapsed": 5.0})
+    monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
+    monkeypatch.setattr(
+        runner_mod, "_run_gut_on_project",
+        lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+    return _RecordingPool
+
+
+class TestFilePoolPerPlan:
+    def test_jobs_one_multifile_pool_max_workers_one(
+            self, tmp_path, monkeypatch, recording_pool):
+        """§SPEC-020：多文件显式 `--jobs 1` 建池 `max_workers == 1`
+        （基点 RED：旧 default_jobs 下限 2 放大）。"""
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=1)
+        assert d["jobs"] == 1
+        assert len(recording_pool.instances) == 1
+        assert recording_pool.instances[0].max_workers == 1
+
+    def test_pool_capacity_consumes_plan(self, tmp_path, monkeypatch,
+                                         recording_pool):
+        """显式 `--jobs 3`：建池容量 = 计划 ceiling（目标 3，充足快照
+        D=6 不再压小）。"""
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=3)
+        assert d["jobs"] == 3
+        assert recording_pool.instances[0].max_workers == 3
+
+    def test_explicit_over_request_clamped_and_disclosed(
+            self, tmp_path, monkeypatch, recording_pool):
+        """§SPEC-008 ②/⑦：显式 `--jobs 999` 钳到动态上限并具名披露
+        （旧字段 requested_jobs + jobs_limit_reason；充足快照下 CPU 维
+        紧 → load_budget）。"""
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=999)
+        s = d["results"][0]["summary"]
+        assert d["jobs"] == 6
+        assert s["requested_jobs"] == 999
+        assert s["jobs_limit_reason"] == "load_budget"
+        assert s["perf"]["plan"]["effective"]["clamped"] is False  # 请求=3≤6
+
+    def test_env_over_request_never_bypasses_dynamic_cap(
+            self, tmp_path, monkeypatch, recording_pool):
+        """§SPEC-008 ⑤（T14/T15）：env 设大不绕过动态上限；env=1 收紧到 1
+        并以 `jobs_cap` 具名（env 最紧）。"""
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        monkeypatch.setenv("GQT_MUTATION_JOBS_CAP", "999")
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=None)
+        assert d["jobs"] == 6  # D=6 封顶，env 999 不绕过
+        monkeypatch.setenv("GQT_MUTATION_JOBS_CAP", "2")
+        d2 = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=999)
+        s2 = d2["results"][0]["summary"]
+        assert d2["jobs"] == 2
+        assert s2["requested_jobs"] == 999
+        assert s2["jobs_limit_reason"] == "jobs_cap"  # env 2 ≤ mem/cpu 最紧
+
+    def test_default_no_pressure_within_legacy_formula(
+            self, tmp_path, monkeypatch, recording_pool):
+        """§SPEC-008：无内存压力且负载正常时默认并发不超过原 CPU 公式
+        （16 核：D=6 ≤ max(2, 16//2)=8）。"""
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=None)
+        assert d["jobs"] == 6
+        assert d["jobs"] <= 8
+        assert "requested_jobs" not in d["results"][0]["summary"]
+
+    def test_summary_perf_block_shape(self, tmp_path, monkeypatch,
+                                      recording_pool):
+        """§SPEC-011：`summary.perf` = h.disclosure() 形状（schema/plan/
+        actual；`_` 键不外泄）。"""
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=2)
+        for r in d["results"]:
+            block = r["summary"]["perf"]
+            assert block["schema"] == "gqt-perf-plan/1"
+            assert block["plan"]["entry"] == "mutation"
+            assert set(block) == {"schema", "plan", "actual"}
+            assert all(not k.startswith("_") for k in block["plan"])
+
+    def test_library_direct_call_budget_constrained(
+            self, tmp_path, monkeypatch, recording_pool):
+        """§SPEC-009/020：非预览库直调（绕过 CLI）同样受预算约束——
+        受限快照把 D 压到 1（默认并发不超预算）。"""
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        tight = {"sampled_at": 1.0, "mem_total_mib": 26624,
+                 "mem_available_mib": 12000, "mem_available_source":
+                     "memavailable", "cgroup_mem_max_mib": None,
+                 "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                 "cores": 16}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=None)
+        # avail 12000：room = 12000-3195 = 8805 → mem_fit = (8805-1920)//5376 = 1
+        # → D=1（内存维绑定）→ 默认与显式都压到 1
+        assert d["jobs"] == 1
+        s = d["results"][0]["summary"]
+        assert s["perf"]["plan"]["effective"]["granted"] == 1
+        # 默认模式：动态钳制原因落块内（T02），旧键零增量
+        assert "jobs_limit_reason" not in s
+        assert s["perf"]["plan"]["effective"]["reason"] == "memory_budget"
+        perf.reset_snapshot_cache()
+
+
+class TestSerialEntry:
+    def test_serial_entry_holds_mutation_serial(
+            self, tmp_path, monkeypatch):
+        """显式 `--jobs 1` 单文件真跑持 `mutation_serial` 档租约
+        （summary.perf.plan.entry == mutation_serial）。"""
+        proj, files = _write_project(tmp_path)
+        monkeypatch.setattr(executor, "prewarm_import", lambda root: None)
+        monkeypatch.setattr(
+            runner_mod, "_run_gut_on_project",
+            lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
+        plan_seen = {}
+        orig_hold = perf.hold
+
+        def spy_hold(plan, **kw):
+            plan_seen["entry"] = plan["entry"]
+            return orig_hold(plan, **kw)
+
+        monkeypatch.setattr(perf, "hold", spy_hold)
+        d = executor.run_mutation_files(
+            files, proj, budget=2, timeout_s=60, dry_run=False,
+            tests_glob="res://tests/unit/save/", jobs=1)
+        assert plan_seen["entry"] == "mutation_serial"
+        s = d["results"][0]["summary"]
+        assert s["perf"]["plan"]["entry"] == "mutation_serial"
+
+    def test_budget_unavailable_named_envelope_cli(
+            self, tmp_path, monkeypatch, capsys):
+        """预算目录不可用 → 具名信封 exit 1、stdout 单 JSON、
+        failures[0].reason = budget_unavailable（绝不无账降级串行）。"""
+        proj, files = _write_project(tmp_path)
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a dir")
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(blocker / "perf"))
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        args = build_parser().parse_args(
+            ["mutation", files[0], "--project-root", proj,
+             "--tests", "res://tests/unit/save/", "--jobs", "1"])
+        rc = cli_mod.cmd_mutation(args)
+        out = capsys.readouterr()
+        assert rc == 1
+        doc = json.loads(out.out)
+        assert doc["ok"] is False
+        assert doc["failures"][0]["reason"] == "budget_unavailable"
+
+    def test_budget_wait_timeout_named_envelope_cli(
+            self, tmp_path, monkeypatch, capsys):
+        """预算等待超限 → 具名信封 exit 1、failures[0].reason =
+        budget_wait_timeout（出口转换由 2A 接线承担；排队语义归 R1）。"""
+        proj, files = _write_project(tmp_path)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        fail_plan = {
+            "schema": "gqt-perf-plan/1", "decision": "fail",
+            "entry": "mutation_serial", "mode": "dynamic",
+            "run": {"pool": {"max_workers": 0, "ceiling": 0},
+                    "shards": None, "engine_slots": 0,
+                    "process": {"oom_score_adj": 500}},
+            "effective": {"now": 0, "granted": 0, "requested": 1,
+                          "clamped": True,
+                          "reason": "budget_wait_timeout"},
+            "limits": {"wait_s": 1, "gate_wait_s": 60, "wait_source": "x"},
+            "replan": {"interval_s": 30, "grow_dwell_s": 60},
+            "quota": {"mem_mib": 0, "cpu_weight": 0, "reserve_mib": 2354,
+                      "cpu_cap_weight": 12},
+            "telemetry": {"sampled_at": 1.0, "ttl_s": 1.0,
+                          "mem_total_mib": 19611, "mem_available_mib": 100,
+                          "reserve_mib": 2354, "load1": 0.0, "load5": 0.0,
+                          "cores": 16, "cpu_cap_weight": 12,
+                          "cgroup_mem_max_mib": None,
+                          "cgroup_headroom_mib": None},
+        }
+        monkeypatch.setattr(perf_gate, "serial_plan",
+                            lambda *a, **k: dict(fail_plan))
+        args = build_parser().parse_args(
+            ["mutation", files[0], "--project-root", proj,
+             "--tests", "res://tests/unit/save/", "--jobs", "1"])
+        rc = cli_mod.cmd_mutation(args)
+        out = capsys.readouterr()
+        assert rc == 1
+        doc = json.loads(out.out)
+        assert doc["ok"] is False
+        assert doc["failures"][0]["reason"] == "budget_wait_timeout"
+
+
+class TestCaliperPoolPerPlan:
+    def test_caliper_pool_capacity_consumes_plan(
+            self, tmp_path, monkeypatch):
+        """卡尺池按计划建池：ceiling = min(jobs_eff, 片数)（旧
+        `_pool_factory(max_workers=min(jobs_eff, len(slices)))` 语义经
+        计划消费保持）。"""
+        from functools import partial
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        seen = {}
+
+        class _CapPool:
+            def __init__(self, max_workers=None):
+                seen["mw"] = max_workers
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def map(self, fn, iterable):
+                return [{"summary": {}} for _ in iterable]
+
+            def submit(self, fn, item):
+                import concurrent.futures as _cf
+                f = _cf.Future()
+                f.set_result({"summary": {}})
+                return f
+
+        monkeypatch.setattr(caliper_parallel, "_pool_factory",
+                            partial(_CapPool))
+        monkeypatch.setattr(caliper_parallel, "_merge",
+                            lambda reports, payloads, jobs_eff: {
+                                "results": [{"summary": {
+                                    "executed": 3, "jobs": 3}}],
+                                "failures": []})
+        from godot_qa_toolkit.mutation.ops import Mutant
+        mutants = [Mutant(file="x.gd", line=i, column=1, operator="AOR",
+                          original="+", mutated="-", kind="AOR"
+                          ).with_scope("x.gd::f", i, f"x.gd#f#{i}")
+                   for i in (1, 2, 3)]
+        result = caliper_parallel.run_parallel(
+            path="/p/x.gd", project_root="/p", original_src="src",
+            mutants=mutants, executed_list=mutants, reused=[],
+            results_uncovered=[], prior_entries=[], scope_hashes={},
+            disclosures={}, budget=10, tests_glob=None, timeout_s=60,
+            precomputed_baseline={"rc": 0, "tail": "pass [passed]",
+                                  "elapsed": 0.5},
+            store2=None, timeout_factor=2.0,
+            header_hash="h", scoped=False, total_sites=3, identity=None,
+            worker_channel=None, select_mode="lines", selection_meta={},
+            requested_jobs=4,
+            break_on_baseline_failure=False,
+            baseline_break_trigger="red", kill_bail=None,
+            run_started_monotonic=500.0, command_started_monotonic=100.0)
+        assert result is not None
+        # jobs_eff = effective_jobs(4) = 4（16 核 D=6）→ ceiling = min(4, 3) = 3
+        assert seen["mw"] == 3
+        s = result["summary"]
+        assert s["jobs"] == 3
+        assert s["requested_jobs"] == 4
+        # 充足快照下 CPU 维紧（D=6 ≥ 4 不触发）→ 4 > 3 片数 → mutation_sites
+        assert s["jobs_limit_reason"] in ("jobs_cap", "mutation_sites")

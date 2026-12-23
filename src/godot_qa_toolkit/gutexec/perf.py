@@ -29,7 +29,8 @@ from ._perf_ledger import (_Coordinator, CoordinatorBusyError,
                            peek_root, release, scan_committed, worker_init)
 from ._perf_model import (POLICY, PROFILES, build_fail_plan, build_legacy_plan,
                           build_plan, cpu_cap_weight_for, external_load_weight,
-                          prior_merge, replan_room_units, replan_step,
+                          mutation_cap_fits, plan_job_width, prior_merge,
+                          replan_room_units, replan_step,
                           reserve_mib_for, unit_fit_count)
 from ._perf_probe import (cgroup_chain_memory, effective_cores,
                           parse_meminfo_mib, sample_snapshot)
@@ -239,6 +240,13 @@ def snapshot_cached() -> dict:
     _SNAP_CACHE["mono"] = now
     _SNAP_CACHE["data"] = data
     return data
+
+
+def reset_snapshot_cache() -> None:
+    """清空 1 秒采样缓存（公开名；测试在替换 `sample_snapshot` 后调用，
+    避免读到替换前 ≤1 秒的旧缓存）。"""
+    _SNAP_CACHE["mono"] = 0.0
+    _SNAP_CACHE["data"] = None
 
 
 def peek_committed_or_zeros() -> dict:
@@ -771,4 +779,5 @@ __all__ = [
     "cpu_cap_weight_for", "external_load_weight", "reserve_mib_for",
     "unit_fit_count", "replan_step", "build_plan", "worker_init",
     "prior_merge", "load_prior_mib", "record_prior_sample",
+    "mutation_cap_fits", "plan_job_width", "reset_snapshot_cache",
 ]

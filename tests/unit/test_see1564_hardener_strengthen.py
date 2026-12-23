@@ -123,8 +123,8 @@ def test_jobs_cap_default_floor_under_low_cpu(monkeypatch):
     cpu//2 < 2）——钉 cpu=2：缺省 cap 恒 2，钳制摘除即 1 红。"""
     monkeypatch.setattr(executor.os, "cpu_count", lambda: 2)
     monkeypatch.delenv(ENV_JOBS_CAP, raising=False)
-    assert executor.jobs_cap() == 2
-    assert executor.default_jobs(None) == 2
+    assert executor.jobs_cap() == 2          # 基准 cap 语义保留
+    assert executor.default_jobs(None) == 1  # §SPEC-018：2 核保底 1 路（收紧）
 
 def test_pool_max_slots_invalid_warns_on_stderr(monkeypatch, capsys):
     monkeypatch.setenv(shadow.ENV_POOL_MAX_SLOTS, "abc")
@@ -204,6 +204,12 @@ class _SerialPool:
 
     def __exit__(self, *a):
         return False
+    def submit(self, fn, item):
+        import concurrent.futures as _cf
+        f = _cf.Future()
+        f.set_result(fn(item))
+        return f
+
 
 def _install_fakes(monkeypatch):
     monkeypatch.setattr(runner_mod, "_run_gut_on_project",

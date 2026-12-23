@@ -227,16 +227,16 @@ class TestSpec005AdaptiveTimeoutAnchor:
 
 
 class TestSpec003Jobs:
-    def test_jobs_default_clamp(self):
-        import os
-        cpu = os.cpu_count() or 2
-        assert executor.default_jobs(None) == max(2, cpu // 2)
+    def test_jobs_default_clamp(self, monkeypatch):
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        # §SPEC-018：16 核 12 权重 → 6 包（§8.3 表「D=J_static」前提作废）
+        assert executor.default_jobs(None) == 6
 
     def test_jobs_oversize_clamped(self):
         assert executor.default_jobs(999) == executor.default_jobs(None)
 
     def test_jobs_zero_positive_floor(self):
-        assert executor.default_jobs(0) >= 2
+        assert executor.default_jobs(0) == 1  # §8.3 表：非 CLI 直调下限 1
 
     def test_prewarm_called_for_concurrent(self, tmp_path, monkeypatch):
         proj, files = _write_project(tmp_path, files=("calc.gd", "other.gd"))
@@ -285,6 +285,13 @@ class _SerialPool:
 
     def __exit__(self, *a):
         return False
+    def submit(self, fn, item):
+        import concurrent.futures as _cf
+        f = _cf.Future()
+        f.set_result(fn(item))
+        return f
+
+
 
 
 class TestSpec008BaselineReuse:

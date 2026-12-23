@@ -573,3 +573,71 @@ def test_p5_positive_cross_domain_one_way_chain_is_exempt():
         _parse("src/godot_qa_toolkit/measurement/ow_c.py", "X = 1\n"),
     ]
     assert file_level_cycle_offenders(files) == []
+
+
+# ─────────── §SPEC-011 D3-M1 扩展：根目录业务共用模块纳入（gutexec 与
+# 入口层排除）───────────
+
+def test_d3m1_domain_imports_root_shared_private_name_is_red():
+    """① 业务域文件 import 根目录业务共用模块私有名 → 判红——目标经
+    `_from_targets` 真实解析落 `map_decision.py`，不再因目标首段非域名
+    而漏判。"""
+    a = _parse(
+        "src/godot_qa_toolkit/mutation/r_y.py",
+        "def f():\n    from ..map_decision import _classify_content_entry\n")
+    root = _parse("src/godot_qa_toolkit/map_decision.py", "X = 1\n")
+    hits = private_name_cross_domain_offenders([a, root])
+    assert len(hits) == 1 and "_classify_content_entry" in hits[0]
+
+
+def test_d3m1_root_shared_imports_domain_private_name_is_red():
+    """② 根目录业务共用模块 import 业务域私有名 → 判红。"""
+    root = _parse(
+        "src/godot_qa_toolkit/map_decision.py",
+        "def f():\n    from .mutation.foo import _bar\n")
+    dom = _parse("src/godot_qa_toolkit/mutation/foo.py", "X = 1\n")
+    hits = private_name_cross_domain_offenders([root, dom])
+    assert len(hits) == 1 and "_bar" in hits[0]
+
+
+def test_d3m1_two_root_shared_modules_private_import_is_red():
+    """③ 两个不同根目录业务共用模块之间 import `_private` → 判红。"""
+    a = _parse(
+        "src/godot_qa_toolkit/map_decision.py",
+        "def f():\n    from .gdself import _walk\n")
+    b = _parse("src/godot_qa_toolkit/gdself.py", "X = 1\n")
+    hits = private_name_cross_domain_offenders([a, b])
+    assert len(hits) == 1 and "_walk" in hits[0]
+
+
+def test_d3m1_public_name_and_same_unit_are_clean():
+    """④ 对照：根共用模块间具名（不带 `_`）与同单元自引用私有名不判。"""
+    pub = _parse(
+        "src/godot_qa_toolkit/map_decision.py",
+        "def f():\n    from .gdself import walk\n")
+    same = _parse(
+        "src/godot_qa_toolkit/map_decision.py",
+        "def g():\n    from .map_decision import _x\n")
+    assert private_name_cross_domain_offenders([pub, same]) == []
+
+
+def test_d3m1_gutexec_source_and_target_are_out_of_scope():
+    """⑤ gutexec 作目标（他域 import 其私有名）与 gutexec/ 文件作源
+    import 他域私有名 → D3-M1 均不判（归 SEE-1772 __all__ 公共面）。"""
+    tgt = _parse(
+        "src/godot_qa_toolkit/mutation/r_z.py",
+        "def f():\n    from ..gutexec.parse import _parse_failing_tests\n")
+    src = _parse(
+        "src/godot_qa_toolkit/gutexec/parse.py",
+        "def g():\n    from ..mutation.foo import _bar\n")
+    foo = _parse("src/godot_qa_toolkit/mutation/foo.py", "X = 1\n")
+    assert private_name_cross_domain_offenders([tgt, src, foo]) == []
+
+
+def test_d3m1_entry_layer_source_is_out_of_scope():
+    """⑥ 入口层文件作源 import 业务域私有名 → D3-M1 不判（归 L9 管辖）。"""
+    e = _parse(
+        "src/godot_qa_toolkit/cli_mutation.py",
+        "def f():\n    from .map_decision import _classify_content_entry\n")
+    root = _parse("src/godot_qa_toolkit/map_decision.py", "X = 1\n")
+    assert private_name_cross_domain_offenders([e, root]) == []

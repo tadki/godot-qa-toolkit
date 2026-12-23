@@ -699,33 +699,73 @@ def cross_domain_scc_components(files):
     return out
 
 
+def _entry_layer_file(rel: str) -> bool:
+    """入口层文件（D3-M1 不作源判定，归 L9 管辖）：根目录
+    ``__init__.py`` / ``cli.py`` / ``cli_*.py`` / ``gutrun.py``。"""
+    parts = rel.split("/")
+    if len(parts) != 3 or parts[:2] != ["src", "godot_qa_toolkit"]:
+        return False
+    base = parts[2]
+    return base == "__init__.py" or base == "cli.py" \
+        or base.startswith("cli_") or base == "gutrun.py"
+
+
+def _unit_of_rel(rel: str) -> str:
+    """D3-M1 单元归属（基于真实目标文件路径）：目录文件归其顶层目录
+    单元，根目录 ``.py`` 归其自身模块单元。"""
+    parts = rel.split("/")
+    return parts[2] if len(parts) > 3 else rel
+
+
+def _is_private_name(name: str) -> bool:
+    """单下划线前缀非 dunder（``__all__`` 等不是私有实现面）。"""
+    return name.startswith("_") and not name.startswith("__")
+
+
 def private_name_cross_domain_offenders(files):
-    """D3-M1（终审返修）：跨业务域 import 私有名（单下划线前缀）即红。
-    D3 白名单只按 (源文件, 目标模块) 计语句数、不区分绑定名，私有名
-    借此全绿（runner 曾借道消费 orchestrator 私有 helper）；本判据按
-    导入名钉，域集与 D3 同源（_is_cross/DOMAINS）。gutexec 不在域集——
-    其 parse._* 宽分布归 SEE-1772 __all__ 公共面管辖（同登记项）；
-    dunder（__all__ 等）不是私有实现面，不判。"""
+    """D3-M1（终审返修；§SPEC-011 扩展）：跨单元 import 私有名（单
+    下划线前缀非 dunder）即红。单元归属基于真实解析——目标 ``.py``
+    文件由 `_from_targets` 按真实文件映射解析（合成样本无映射时回退
+    `_target_fqn` 字符串口径），目录文件归其顶层目录单元、根目录
+    ``.py`` 归自身模块单元；覆盖四类跨单元组合：9 业务域目录之间、
+    业务域目录 → 根目录业务共用模块、根目录业务共用模块 → 业务域
+    目录、不同根目录业务共用模块之间；同单元内部 import（含同包私有
+    名）不判。gutexec 不进本判定（源文件与目标单元均排除——其
+    ``parse._*`` 宽分布归 SEE-1772 ``__all__`` 公共面管辖）；入口层
+    文件（根 ``__init__.py`` / ``cli.py`` / ``cli_*.py`` /
+    ``gutrun.py``）作为源不判（归 L9 管辖）。D3 白名单只按 (源文件,
+    目标模块) 计语句数、不区分绑定名，私有名借此全绿（runner 曾借道
+    消费 orchestrator 私有 helper）；本判据按导入名钉。"""
+    fm = _file_map(files)
     hits = []
     for rel, tree in files:
         if not rel.startswith("src/godot_qa_toolkit/"):
             continue
-        pkg = _pkg_of(rel)
-        if pkg == "":
+        if _entry_layer_file(rel):
             continue
+        if _unit_of_rel(rel) == "gutexec":
+            continue
+        src_unit = _unit_of_rel(rel)
         for node in _import_stmts(tree):
             if not isinstance(node, ast.ImportFrom):
                 continue
-            fqn = _target_fqn(rel, node)
-            if fqn is None:
+            tgts = _from_targets(rel, node, fm)
+            if tgts:
+                units = {_unit_of_rel(t) for t in tgts}
+            else:
+                fqn = _target_fqn(rel, node)
+                if fqn is None:
+                    continue
+                seg = fqn.split(".")[0]
+                units = {seg if seg in DOMAINS else fqn}
+            if "gutexec" in units:
                 continue
-            seg = fqn.split(".")[0]
-            if seg not in DOMAINS or seg == pkg:
+            if not any(u != src_unit for u in units):
                 continue
             for a in node.names:
-                if a.name.startswith("_") \
-                        and not a.name.startswith("__"):
+                if _is_private_name(a.name):
+                    tgt_show = sorted(units)[0]
                     hits.append(
-                        f"{rel} -> {fqn}.{a.name}: 跨域私有名 import"
+                        f"{rel} -> {tgt_show}.{a.name}: 跨域私有名 import"
                         "（D3-M1）——转正具名公共接口后再消费")
     return hits

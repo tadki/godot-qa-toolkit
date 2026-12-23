@@ -60,8 +60,8 @@ import 的中间段不绑定、同名无关变量与相似包名不判。
 
 L10 ``layering_offenders``——业务域不得导入入口层（§SPEC-007 I12）。
 任一 import 指向 ``cli`` 或 ``cli_*`` 家族即红，含包内子层、模块级与
-函数内延迟导入。扫描域：八个业务域包（mutation/measurement/gherkin/
-coverage/risk/registry/complexity/arch）全部 Python 模块。
+函数内延迟导入。扫描域：九个业务域包（mutation/measurement/gherkin/
+coverage/risk/registry/complexity/arch/attrmap）全部 Python 模块。
 """
 from __future__ import annotations
 
@@ -646,7 +646,7 @@ def boundary_offenders() -> list:
 
 _ENTRY_PRIVATE_IMPORT_DOMAINS = {"measurement", "mutation", "gherkin",
                                   "coverage", "risk", "registry",
-                                  "complexity", "arch"}
+                                  "complexity", "arch", "attrmap"}
 
 
 def _normalize_domain(mod_or_name: str) -> str:
@@ -721,7 +721,8 @@ def entry_private_import_offenders(files) -> list:
 # 可以导入业务域，业务域不得反向导入入口层。gutrun.py 是入口层，不在
 # 扫描域（顶层模块，不属任何业务域包）。
 _LAYERING_DOMAIN_DIRS = {"mutation", "measurement", "gherkin", "coverage",
-                         "risk", "registry", "complexity", "arch"}
+                         "risk", "registry", "complexity", "arch",
+                         "attrmap"}
 
 
 def _entry_layer_target(first: str) -> bool:

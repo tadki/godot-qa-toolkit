@@ -282,6 +282,16 @@ def test_feature_drift_marks_changed_feature(tmp_path):
     rel = "addons/gqt_gherkin/features/hotkey_h_toggle.feature"
     assert rel in changed2
     assert "feature_changed:hotkey_h_toggle" in drift2
+    # SEE-1782 §SPEC-009：目标文件删除同属变更面 + 漂移（C3-R8）
+    victim = tmp_path / "victim.gd"
+    victim.write_text("extends Node\n", encoding="utf-8")
+    doc["file_sha256"] = {
+        "victim.gd": hashlib.sha256(victim.read_bytes()).hexdigest()}
+    victim.unlink()
+    changed3, drift3, _ok3 = _prepare_drift_state(
+        doc, str(tmp_path), [])
+    assert "victim.gd" in changed3, (changed3, drift3)
+    assert "removed:victim.gd" in drift3, drift3
 
 
 def test_adapter_sha_excludes_features(tmp_path):

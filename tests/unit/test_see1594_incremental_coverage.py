@@ -416,3 +416,58 @@ class TestRunCoverageMapping:
         before = target.read_bytes()
         run_coverage(str(target), str(proj), min_percent=50.0)
         assert target.read_bytes() == before
+
+
+# ─────────── SEE-1782 §SPEC-009：prepare_fn 注入契约补严 ───────────
+def test_prepare_fn_missing_fails_named(tmp_path, monkeypatch):
+    """续新需要且未透传 prepare_fn → 具名 prepare_fn missing（不得落成
+    调用 None 的 TypeError）。"""
+    proj, target = _proj(tmp_path)
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
+    with pytest.raises(CoverageMappingError) as ei:
+        project_file_coverage(str(proj), str(target), binary_kind="linux")
+    assert "prepare_fn missing" in str(ei.value), str(ei.value)
+
+
+def test_prepare_fn_receives_target_path_and_default_timeout(
+        tmp_path, monkeypatch):
+    """续新调用 prepare_fn(root, [target], timeout_s=600) ——目标路径与
+    默认超时都必须如实透传（空路径列表会让续新建错地图）。"""
+    proj, target = _proj(tmp_path)
+    _install_map(proj, covered_lines=[2])
+    target.write_text(SRC + "\n# changed\n", encoding="utf-8")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
+    calls = []
+
+    def fake_refresh(root, files, timeout_s=0):
+        calls.append((root, files, timeout_s))
+        _install_map(proj, covered_lines=[2])
+        return {"fresh": True, "already_fresh": False, "view": None}
+
+    out = project_file_coverage(
+        str(proj), str(target), binary_kind="linux",
+        prepare_fn=fake_refresh)
+    assert out["source"] == "line_mapping_projection"
+    assert len(calls) == 1, calls
+    assert calls[0][0] == str(proj.resolve())
+    assert calls[0][1] == [str(target.resolve())]
+    assert calls[0][2] == 600
+
+
+def test_selection_source_not_runtime_mapping_fails_named(
+        tmp_path, monkeypatch):
+    """resolve_selection 给出非 runtime_mapping 来源 → 具名拒绝
+    （不得继续拿不可用选择面投影）。"""
+    proj, target = _proj(tmp_path)
+    _install_map(proj, covered_lines=[2])
+    _no_godot(monkeypatch)
+    from godot_qa_toolkit.mutation import truth_select as truth
+
+    monkeypatch.setattr(
+        truth, "resolve_selection",
+        lambda *a, **k: {"source": "full_face",
+                         "reason": "no_fresh_line_mapping"})
+    with pytest.raises(CoverageMappingError) as ei:
+        project_file_coverage(str(proj), str(target), binary_kind="linux")
+    assert ei.value.reason == "no_fresh_line_mapping", str(ei.value)
+    assert "no fresh line-level mapping for target" in str(ei.value)

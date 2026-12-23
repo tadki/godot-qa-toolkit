@@ -67,6 +67,7 @@ from .baseline import (
 )
 from .backup import (
     file_key8,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
+    batch_sink_name,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
     _rel_within_root,
     _backup_base,  # noqa: F401 — E4a 账登记 patch 缝
     _recover_stale_backups,

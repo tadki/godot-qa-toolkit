@@ -58,6 +58,13 @@ def _ensure_shared_baseline(project_root: str, glob: str | None, jobs: int,
     否则每文件退单 worker 串行、per-mutant 分片并行丢失（旧默认恒有
     scoped glob，此入口不存在）。一次全脸 baseline 换取 N 路分片。"""
     baseline = baselines.get(glob)
+    if baseline is None and glob is not None:
+        # SEE-1795：map 源父层（无 --tests）按 None 键合成共享快照
+        # （map_baseline_snapshots 键约定「scoped glob / None=全量面」），
+        # 行级/fn 选面下 per-file glob 是选择目录路径——取用侧按既有键
+        # 回退约定补查 None 键（同 runner._synthesized_map_baseline 的
+        # .get(glob) or .get(None)）；只读已有快照，不在此冷跑。
+        baseline = baselines.get(None)
     if baseline is None and glob is None and jobs > 1:
         baseline = _x("_run_baseline_snapshot")(project_root, None,
                                                 timeout_s)

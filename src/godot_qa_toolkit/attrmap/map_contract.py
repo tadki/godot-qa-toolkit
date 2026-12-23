@@ -16,326 +16,36 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
-from .map_plan import (
-    MISSING_FINGERPRINT_FULL,
-    MapContractError,
-    Factor,
-    FactorReport,
-    PlanInputs,
-    RefreshPlan,
-    check_view_contract,
-    decide,
-)
-from .verdict_source import (
-    BaselineSourceError,
-    _assert_map_arm_valid,
-    _assert_map_schema,
-    _features_disk_sha256,
-    _load_map_doc,
-    assert_map_fresh,
-)
-from .truth_select import map_path
+from ..map_errors import MapContractError
+from ..map_plan import RefreshPlan
+from ..attrmap.map_fresh import BaselineSourceError, assert_map_fresh
+# P3c（r2.5）：status 全文与计划构建迁 `map_status`（只读层）——本门面
+# 只再导出公共 `status` 并消费其 `_build_plan`（refresh 与 status 的
+# 唯一决策来源）；P3d（r2.6）起 `view` 同为再导出（唯一实现在
+# map_read）——公共入口中仅 `refresh` 经本模块全局消费 `status`。
+from .map_status import _build_plan, status
+from .map_source import _load_map_doc
+# P3d（r2.6）：只读视图入口迁 `map_read`（coverage/mutation/risk 等只读
+# 消费方改走 map_read.view）；MapView 过渡子类撤销——map_source 已退出
+# 跨域环，`map_view→map_source` 计划边落图、tests_for/gherkin_gate 并入
+# 基类，本门面只再导出单一 MapView 类（`map_contract.MapView is
+# map_view.MapView`）。
+from .map_read import view  # noqa: F401 — 公共门面再导出（唯一实现在 map_read，P3d r2.6）
+from .map_view import MapView
+from ..map_facts import features_disk_sha256
+from ..map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
+from .map_source import map_path
 
 
-def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
-    """工具链面漂移具名（C3-R22 D3-b 引入；C3-R23 R1 起新鲜路径同样
-    探测）——地图存储的 report_recipe_hash 与现算注入哈希不同 = 建图后
-    工具链/环境漂移（Godot/GUT/gqt 版本或 `GQT_GODOT_BIN` 指向变化），
-    增量资格闸（`_increment_decision` 的 stored == 现算）恒假 → 决策必
-    为具名全量。只读：零写盘、零 GUT；现算走
-    `truth_select._current_report_recipe_hash`（与 run 侧谓词同一实现
-    与进程内缓存）。"""
-    stored = doc.get("report_recipe_hash")
-    if not (isinstance(stored, str) and stored):
-        return None
-    from .truth_select import _current_report_recipe_hash
-
-    computed = _current_report_recipe_hash(str(Path(root).resolve()))
-    if computed is None and doc.get("recipe_buildable"):
-        # C3-R28（D4）：建图时可构建、现在不可构建 → 具名全量原因
-        # （调用方带 `report_recipe_hash:` 前缀，属强制全量因素族）。
-        return ("recipe unbuildable from the current tree — the map was "
-                "built from a buildable recipe face but the recipe can "
-                "no longer be built (config face deleted/corrupted/"
-                "unparseable since the build, e.g. .gutconfig.json) — "
-                "restore the config, then full rebuild")
-    if computed is None or computed == stored:
-        return None
-    return (f"stored {str(stored)[:12]} != computed {str(computed)[:12]} "
-            "(toolchain/environment drift since the map was built) — "
-            "full rebuild required")
-
-
-def _dropped_residue_factor(doc: dict) -> "Factor | None":
-    """§SPEC-028 dropped 残留的只读探测（feature 域缺陷，A-20/R10）。"""
-    dropped = ((doc.get("increment") or {})
-               .get("gherkin_dropped_features")) or []
-    table = doc.get("test_verdicts") or {}
-    residue = [k for k in sorted(table)
-               if any(k.startswith(f"gherkin://feature/{dk}::")
-                      for dk in dropped)]
-    if residue:
-        return Factor("view", "feature",
-                      f"view: dropped feature identities still in "
-                      f"verdict table: {residue[:6]}")
-    return None
-
-
-def _invalid_edge_factors(doc: dict) -> "list[Factor]":
-    """§SPEC-015 invalid 臂边出场的只读探测——feature 域缺陷
-    scope=feature（只重建 feature 臂），其余臂 scope=structure。"""
-    states = doc.get("arms_state") or {}
-    arms = doc.get("arms") or {}
-    invalid_exposed = [name for name, st in states.items()
-                       if st.get("state") == "invalid" and name in arms]
-    return [Factor("view",
-                   "feature" if name == "gherkin" else "structure",
-                   f"view: invalid arm edges exposed in map: [{name}]")
-            for name in invalid_exposed]
-
-
-def _view_factors(doc: dict) -> "list[Factor]":
-    """视图三断言的只读探测（§SPEC-025 表在场由 test_verdicts 因素承担，
-    此处探 §SPEC-028 dropped 残留与 §SPEC-015 invalid 臂边出场）。"""
-    out: "list[Factor]" = []
-    residue = _dropped_residue_factor(doc)
-    if residue is not None:
-        out.append(residue)
-    out.extend(_invalid_edge_factors(doc))
-    return out
-
-
-def _collect_factors(root: str, doc: dict,
-                     files: list[str]) -> "tuple[list[Factor], list[str], list[str]]":
-    """因素探测（每族一个探测器；对外前缀文案只在此一处渲染，取值
-    不变）。返回 (因素条目, 增量可续新变更面, 漂移描述集)。"""
-    factors: "list[Factor]" = []
-    try:
-        _assert_map_schema(doc)
-    except BaselineSourceError as e:
-        factors.append(Factor("schema", "structure", f"schema: {e}"))
-    try:
-        _assert_map_arm_valid(doc)
-    except BaselineSourceError as e:
-        factors.append(Factor("arms", "structure", f"arms: {e}"))
-    from .verdict_source import (
-        _assert_recipe_pristine,
-        _assert_target_files,
-        _assert_tests_face,
-    )
-    try:
-        _assert_recipe_pristine(root, doc)
-    except BaselineSourceError as e:
-        factors.append(Factor("recipe", "recipe", f"recipe: {e}"))
-    # C3-R23（R1）：工具链面探测（存储 report_recipe_hash vs 现算注入
-    # 或配置面不可构建——unbuildable 文案自带标记，decide ② 具名失败）
-    drift_reason = _report_hash_drift_reason(root, doc)
-    if drift_reason:
-        factors.append(Factor("report_recipe_hash", "recipe",
-                              f"report_recipe_hash: {drift_reason}"))
-    try:
-        _assert_tests_face(root, doc)
-    except BaselineSourceError as e:
-        factors.append(Factor("tests_face", "gut", f"tests_face: {e}"))
-    try:
-        # C3-R21（LOW ②）：`_assert_target_files` 末尾已调用
-        # `_assert_no_new_production`（生产内容指纹对账）——不以
-        # new_production: 标签重复包装同一次探测。
-        _assert_target_files(root, doc, files)
-    except BaselineSourceError as e:
-        factors.append(Factor("content", "gut", f"content: {e}"))
-    # C3-R15/R18 契约自洽缺口：各项因素新鲜但缺 `test_verdicts` →
-    # 视图构造必失败 → 具名因素走一次全量重建补表。
-    if "test_verdicts" not in doc:
-        factors.append(Factor(
-            "test_verdicts", "structure",
-            "test_verdicts: missing — map cannot be consumed as fresh; "
-            "full rebuild required"))
-    # C3-R15（定案 4/§SPEC-016）：feature 内容失效面纳入新鲜度判定。
-    # C3-R19（P4）：缺键因素文案自带 `feature_sha256_missing:` 标签。
-    feature_drift = _feature_face_drift(root, doc)
-    if feature_drift:
-        if feature_drift.startswith("feature_sha256_missing:"):
-            factors.append(Factor("feature", "feature", feature_drift,
-                                  code=MISSING_FINGERPRINT_FULL))
-        else:
-            factors.append(Factor("feature", "feature",
-                                  f"feature_sha256: {feature_drift}"))
-    factors.extend(_view_factors(doc))
-    from .verdict_source import _prepare_drift_state
-
-    try:
-        changed, drift, _ok = _prepare_drift_state(doc, root, files)
-    except BaselineSourceError:
-        # 漂移面收集的范围读取失败（如 `.gqt-scope.json` 损坏）已由
-        # recipe 不可构建因素具名（build_recipe 同源具名拒绝）——收集器
-        # 聚合全部因素，不在此向外抛（factors 在场 → fresh 恒 False）。
-        changed, drift = [], []
-    return factors, changed, drift
-
-
-def _collect_plan_inputs(root: str, doc: dict, changed: "list[str]",
-                         since_full: int, renewal_due: bool
-                         ) -> "tuple[PlanInputs, list[Factor]]":
-    """重跑面计算（classes、失效面、known 集一次算齐——纯计算，不拉
-    Godot）。recipe 不可构建 → 具名失败因素（decide ②）；决策核心单源
-    在 `increment.build_increment_plan`（与直调入口共用）。"""
-    from ..measurement.increment import _inject_toolchain
-    from ..measurement.increment import build_increment_plan
-    from ..measurement.recipe import build_recipe
-
-    root_path = Path(root)
-    # 决策 9/§5.1（C3-R28 D4 口径）：无 recipe 事实键的直建产物（建图时
-    # 即不可构建）不涉 recipe 对账——跳过 build_recipe 探测，保持零漂移
-    # 时的 fresh（决策 9 默认行为不变）；真实建图产物恒有 recipe 面。
-    if not any(k in doc for k in ("recipe_hash_pristine",
-                                  "report_recipe_hash", "recipe_buildable")):
-        return build_increment_plan(root_path, {"recipe_hash": None}, doc,
-                                    sorted(changed), since_full,
-                                    renewal_due=renewal_due)
-    recipe, error = build_recipe(root_path)
-    if error is not None:
-        return PlanInputs(), [Factor(
-            "recipe", "recipe", f"recipe: build failed vs current tree: "
-            f"{error}")]
-    injected = _inject_toolchain(root_path, dict(recipe))
-    return build_increment_plan(root_path, injected, doc, sorted(changed),
-                                since_full, renewal_due=renewal_due)
-
-
-def _build_plan(root: str, doc: dict, files: list[str]) -> RefreshPlan:
-    """一份因素报告 → 一张规则表 → 一个二维计划（status 与 refresh 的
-    唯一决策来源）。纯函数失败即缺陷——调用方不得兜底（决策 24）。"""
-    factors, changed, drift = _collect_factors(root, doc, files)
-    forced = any(f.scope in ("structure", "recipe") for f in factors)
-    if forced:
-        return decide(FactorReport(True, tuple(factors)), PlanInputs())
-    renewal_due = bool(factors) or bool(changed) or bool(drift)
-    since_full = int((doc.get("increment") or {})
-                     .get("increments_since_full") or 0)
-    inputs, extra = _collect_plan_inputs(root, doc, sorted(changed),
-                                         since_full, renewal_due)
-    return decide(FactorReport(True, tuple(factors) + tuple(extra)), inputs)
-
-
-def _feature_face_drift(root: str, doc: dict) -> "str | None":
-    """feature 内容指纹对账（status 只读探测）：返回漂移描述或 None。
-
-    与 `_map_drift` 的 `_feature_drift`（增量变更面收集）同一对账源——
-    status 面答"新不新鲜"，增量面答"重跑什么"。基线无 feature_sha256
-    （旧产物）→ 保守返回 None（不误报，等首次全量补齐）。"""
-    features_dir = Path(root) / "addons" / "gqt_gherkin" / "features"
-    if not features_dir.is_dir():
-        return None
-    baseline_sha = doc.get("feature_sha256")
-    if not isinstance(baseline_sha, dict):
-        # C3-R16（退回项 2）：项目有 feature 而 map 无指纹（直建产物
-        # 缺键 / 旧产物）→ 具名因素走一次全量重建，不得当 fresh。
-        # C3-R18：`_missing` 后缀供 status 区分——缺键归 full，内容变化
-        # 走 per-feature 增量。
-        return ("feature_sha256_missing: missing (map carries no "
-                "feature_sha256 — direct-build artifact predates feature "
-                "fingerprinting); full rebuild required")
-    disk_sha = {k: sha for k, (_rel, sha)
-                in _features_disk_sha256(Path(root)).items()}
-    changed = [k for k in sorted(set(disk_sha) & set(baseline_sha))
-               if disk_sha[k] != baseline_sha[k]]
-    new = sorted(set(disk_sha) - set(baseline_sha))
-    removed = sorted(set(baseline_sha) - set(disk_sha))
-    parts: list[str] = []
-    if changed:
-        parts.append(f"changed={changed[:4]}")
-    if new:
-        parts.append(f"new={new[:4]}")
-    if removed:
-        parts.append(f"removed={removed[:4]}")
-    return "; ".join(parts) if parts else None
-
-
-def _last_measured_cost(doc: dict) -> "str | float":
-    """最近一次实测成本（增量/建图墙钟；无记录 = "unknown"）。C3-R32
-    （O-10）：含 gherkin 腿成本（两个既有键相加，不新增键——臂级全量后
-    不含会报 0 或旧值）。"""
-    inc = doc.get("increment") or {}
-    parts = [inc.get("arm_exec_s"), inc.get("gherkin_leg_exec_s")]
-    vals = [v for v in parts if isinstance(v, (int, float))]
-    if vals:
-        return round(sum(vals), 3)
-    return "unknown"
-
-
-def status(project_root: str, files: "list[str] | None" = None) -> dict:
-    """只读维护动作：零续新、零 GUT、零 import、零写盘。
-
-    返回 {"present", "fresh", "factors", "would_refresh", "scope",
-    "reason", "last_cost", "view"}——`would_refresh` 含范围与最近一次
-    实测成本或 "unknown"；`reason` = 计划对象的原因（C3-R32：不再从
-    字符串反推）；`view` 为 fresh 时的薄只读视图（契约违反不下发，
-    None，§SPEC-035/S5）；map 缺失 → present=False /
-    would_refresh="create"。"""
-    files = files or []
-    root = str(Path(project_root).resolve())
-    try:
-        doc = _load_map_doc(root)
-    except BaselineSourceError as e:
-        msg = str(e)
-        missing = "no attribution map" in msg
-        return {"present": False, "fresh": False,
-                "factors": [msg], "would_refresh": "create",
-                "scope": ["attribution map missing"], "reason": None,
-                "last_cost": "unknown",
-                "error": msg, "missing": missing}
-    plan = _build_plan(root, doc, files)
-    if plan.would_refresh is None:
-        # fresh 时返回同一薄只读视图（视图三断言已作为因素探测——同源
-        # 保证此处构造必通过，决策 24：不加兜底）。
-        view = MapView(root, doc, map_path=map_path(Path(root)))
-        return {"present": True, "fresh": True, "factors": [],
-                "would_refresh": None, "scope": [], "reason": None,
-                "last_cost": _last_measured_cost(doc), "view": view}
-    factors = list(plan.factors)
-    return {"present": True, "fresh": False, "factors": factors,
-            "would_refresh": plan.would_refresh,
-            "reason": plan.reason,
-            "scope": [f.split(":", 1)[0] for f in factors] if factors
-            else [],
-            "last_cost": _last_measured_cost(doc)}
-
-
-def view(project_root: str) -> MapView:
-    """C3-R18（定案 22）：只读取视图的唯一入口（零续新、零写盘）——
-    map 模块之外不得裸读/自行查路径。
-
-    fresh 且三断言通过 → MapView（含 map_path 披露）；不新鲜、缺键、
-    视图构造失败 → 具名 `MapContractError`（消费方按不新鲜处理，由
-    prepare 重建）。"""
-    # map_path 的函数内 import 是打桩 seam（打桩点在 truth_select 模块
-    # 属性，与 `_refresh_locked` 的 fresh 分支同一约定）——不是冗余绑定。
-    from .truth_select import map_path
-
-    root = str(Path(project_root).resolve())
-    path = map_path(Path(root))
-    if not path:
-        raise MapContractError(
-            "no attribution map at the default location — run any gqt "
-            "command with preparation (e.g. measure coverage) to build it")
-    st = status(root, [])
-    if not st.get("fresh"):
-        raise MapContractError(
-            "attribution map is not fresh: "
-            + "; ".join(st.get("factors") or []))
-    try:
-        doc = _load_map_doc(root)
-        return MapView(root, doc, map_path=path)
-    except MapContractError:
-        # 契约自洽缺口（R15/定案 22）：判定新鲜但视图构造失败 → 视为
-        # 不新鲜（由 prepare 重建），不要求用户手删地图。
-        raise MapContractError(
-            "attribution map judged fresh but view construction failed "
-            "— treating as stale; prepare will rebuild")
+# ─── P3c/P3d（r2.5/r2.6）迁出说明 ───
+# status 全文与随迁 helpers 迁 `attrmap/map_status.py`（P3c）；
+# `view` 迁 `attrmap/map_read.py`（P3d）；`map_preview_state` 同步自
+# map_source 迁入只读层——map_source→map_contract 回接边断开
+# （map_source 出环）。本门面对外入口 `status`/`view`/`refresh` 不变：
+# status/view 为再导出，refresh 保留阶梯本体、只正向调用
+# verdict_source 的 `_prepare_*` 执行函数。
 
 
 ENV_MAP_RENEW_BUDGET_S = "GQT_MAP_RENEW_BUDGET_S"
@@ -444,6 +154,26 @@ def resolve_renew_budget_s(timeout_s: "int | float",
                      f"{_RENEW_BUDGET_SCALE}×timeout_s={int(timeout_s)})")
 
 
+def prepare_map_for_baseline(project_root: str, files: list[str],
+                             timeout_s: int = 600) -> str:
+    """§SPEC-021/032：map 源判定基线的 prepare（薄适配器）——阶梯本体
+    已收口 `map_contract.refresh`（D1：create/increment/full 决策、锁内
+    复检、装填后校验单源）；本适配器只返回可用 map 路径。P3d（r2.6）
+    自 verdict_source 迁入本门面——verdict_source 不再回指 refresh
+    （其 `_verify_prepared` 经延迟 import 消费，patch 缝不变）。"""
+    from ..attrmap.verdict_source import _verify_prepared
+    from .map_source import SelectionError as _SelErr
+
+    try:
+        refresh(project_root, files, timeout_s=timeout_s)
+    except _SelErr as e:
+        # F4：装/检阶段的 SelectionError（坏 JSON 等）→ 具名
+        # BaselineSourceError（CLI 零 traceback）
+        raise BaselineSourceError(str(e)) from e
+    # 旧防线保留（与契约装填后校验同向——verify 具名口径沿用）
+    return _verify_prepared(project_root, files)
+
+
 def _load_map_doc_quiet(root: str) -> "dict | None":
     """续新前 map 文档只读装载；缺失/损坏 → None（事件面按无证据）。"""
     try:
@@ -458,7 +188,7 @@ def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
 
     同一 run 可能有两段 prepare（gate 早续新 + 主准备链）：第二次的空结果
     不覆盖第一次的真实事件（record_prepare_events 并集合并语义）。"""
-    from .face_events import capture_changed_test_events, \
+    from ..attrmap.face_events import capture_changed_test_events, \
         record_prepare_events
     try:
         record_prepare_events(capture_changed_test_events(root, doc, files))
@@ -488,7 +218,7 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     已完成的续新不再检查预算。"""
     files = files or []
     root = str(Path(project_root).resolve())
-    from .truth_select import (_refresh_lock, map_path,
+    from .map_source import (_refresh_lock, map_path,
                                resolve_map_lock_wait_s)
 
     budget_s, budget_source = resolve_renew_budget_s(
@@ -534,7 +264,7 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
     （规则表末条为新鲜——阶梯只在 stale 时进入，表是全函数，无兜底。）
     SEE-1668 §SPEC-003（Owner 2-b）：renew_deadline 三元组透传到插桩
     制备段的逐文件预算边界；未传时行为与改前一致。"""
-    from .verdict_source import (
+    from ..attrmap.verdict_source import (
         _prepare_build_missing,
         _prepare_full_rebuild,
         _prepare_increment_renewal,
@@ -592,13 +322,13 @@ def _refresh_locked(root: str, files: "list[str]",
     # `map_path`，使它在整个函数域成为局部名，锁内复检 fresh 的早退
     # 分支触发 UnboundLocalError（已有新鲜地图时四个入口全坏）。
     import time as _time
-    from .truth_select import (
+    from .map_source import (
         MutationSelectionError, SelectionError, load_map, map_path,
     )
-    from .verdict_source import (
-        _prepare_build_missing,
-        _prepare_drift_state,
-    )
+    from ..attrmap.verdict_source import _prepare_build_missing
+    # P3c（r2.5）：漂移面归类迁 map_fresh（status 只读层与 refresh 阶梯
+    # 的共同来源，pristine 复算直取 toolchain_face 纯实现）。
+    from ..attrmap.map_fresh import _prepare_drift_state
 
     def _budget_deadline() -> "float | None":
         return (_time.monotonic() + renew_budget_s
@@ -724,49 +454,3 @@ def _refresh_locked(root: str, files: "list[str]",
     if renewal_meta is not None:
         outcome["renewal"] = renewal_meta
     return outcome
-
-@dataclass
-class MapView:
-    """薄只读视图（只作为 `refresh`/`status` fresh 的返回值）。
-
-    构造期三断言（QA 反例转常驻测试）：§SPEC-025 verdict 表在场、
-    §SPEC-028 dropped 无残留、§SPEC-015 invalid 臂边不出场。
-    `map_path` 供披露使用（定案 22：消费方不得自行从裸路径构造视图）。"""
-
-    project_root: str
-    doc: dict
-    map_path: str = ""
-
-    def __post_init__(self) -> None:
-        # 三断言单源在 `map_plan.check_view_contract`（C3-R32：status 探测
-        # / 装填序前移共用同一实现；本视图构造是其中之一的出场点）。
-        check_view_contract(self.doc)
-
-    # ---- 选面查询（委托既有单一实现，视图只做薄封装）----
-    def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
-        """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
-        from .truth_select import _tests_for_target
-
-        return _tests_for_target(self.project_root,
-                                 (self.doc.get("arms") or {})
-                                 .get("gut_full") or {}, rel)
-
-    # ---- 仅可执行 GUT 红集（mutation 判定消费；gherkin 身份不可执行）----
-    def executable_reds(self) -> "dict[str, tuple[str, str, str]]":
-        from .verdict_source import _red_entries
-
-        out: dict[str, tuple[str, str, str]] = {}
-        for ident, (cls, script, name) in _red_entries(self.doc).items():
-            out[ident] = (cls, script, name)
-        return out
-
-    # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
-    def gherkin_gate(self, rel: str) -> dict:
-        from .truth_select import _gherkin_disclosure
-
-        return _gherkin_disclosure(self.doc, rel)
-
-    # ---- 投影输入（每文件可插桩行全集）
-    def projection_inputs(self, rel: str) -> "list[int]":
-        return list((self.doc.get("instrumentable_lines") or {}).get(rel)
-                    or [])

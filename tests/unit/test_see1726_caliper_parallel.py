@@ -515,7 +515,8 @@ def test_chunk_payloads_carry_changed_events_snapshot():
 
 def test_chunk_worker_loads_changed_events_and_cleans_up(tmp_path,
                                                          monkeypatch):
-    from godot_qa_toolkit.mutation import executor, face_events, merging, runner
+    from godot_qa_toolkit.attrmap import face_events
+    from godot_qa_toolkit.mutation import executor, merging, runner
     face_events.reset_prepare_events()
     seen: dict = {}
 
@@ -554,7 +555,8 @@ def test_chunk_worker_loads_changed_events_and_cleans_up(tmp_path,
 
 def test_chunk_worker_empty_events_do_not_inherit_prior_order(tmp_path,
                                                               monkeypatch):
-    from godot_qa_toolkit.mutation import executor, face_events, merging, runner
+    from godot_qa_toolkit.attrmap import face_events
+    from godot_qa_toolkit.mutation import executor, merging, runner
     face_events.reset_prepare_events()
     seen: list = []
 
@@ -585,7 +587,8 @@ _SPAWN_CAPTURE: dict = {}
 
 
 def _spawn_fake_run(file_path, project_root, **kw):
-    from godot_qa_toolkit.mutation import face_events, runner
+    from godot_qa_toolkit.attrmap import face_events
+    from godot_qa_toolkit.mutation import runner
     _SPAWN_CAPTURE.clear()
     _SPAWN_CAPTURE["events"] = face_events.current_events()
     _SPAWN_CAPTURE["order"] = runner._ordered_bail_scripts(
@@ -596,7 +599,8 @@ def _spawn_fake_run(file_path, project_root, **kw):
 
 def _spawn_probe(payload, queue):
     try:
-        from godot_qa_toolkit.mutation import executor, face_events, merging
+        from godot_qa_toolkit.attrmap import face_events
+        from godot_qa_toolkit.mutation import executor, merging
         executor.run_mutation = _spawn_fake_run
         merging._chunk_worker(payload)
         queue.put({"capture_events": dict(_SPAWN_CAPTURE.get("events") or {}),

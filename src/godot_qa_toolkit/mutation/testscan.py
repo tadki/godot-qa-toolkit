@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import gdscan
+from .. import gdscan
 
 # 判定“测试目录”的候选 glob 起点——扫描只在这棵树内做，误扫到 src/ 会命中自身
 

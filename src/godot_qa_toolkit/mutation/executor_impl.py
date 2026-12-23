@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from ..grammar_override import GrammarDriftError
-from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
-                        COVERAGE_PREFILTER_SOURCES,
-                        MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
+from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+                        COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
                         coverage_prefilter_summary, selection_map_path)
+from .prefilter import apply_coverage_prefilter
 from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
                      run_mutation)
 from pathlib import Path
-from .stagetiming import (StageClock, merge_execution_stages, qa_disk_bytes,
+from .shadow import qa_disk_bytes
+from ..stagetiming import (StageClock, merge_execution_stages,
                           reconcile,
                           self_rss_peak_mb)
 from .ops import _collect_mutations
@@ -195,7 +196,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # 快照（零冷启动）；`GQT_MUTATION_BASELINE_SOURCE=cold` 显式回退旧
     # 冷启动路径。map 缺失/过期/与树不一致 → BaselineSourceError 具名
     # fail-loud（不静默退化全脸）。
-    from .verdict_source import baseline_source
+    from ..attrmap.verdict_source import baseline_source
     from .runner import _synthesized_map_baseline
 
     if baseline_source() == "map":
@@ -215,12 +216,12 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
             # 被当 glob 键与过滤前缀，消费方按 None 取不到 → 冷跑一次全脸
             # 未插桩基线（与同分支 "cold start skipped" 自相矛盾），红集
             # 被目录前缀滤空后空快照还会真正喂给 worker。
-            from .verdict_source import map_baseline_snapshots
+            from ..attrmap.verdict_source import map_baseline_snapshots
 
             baselines, _ = map_baseline_snapshots(
                 files, project_root, None, select_mode=select_mode)
         if not baselines:
-            from .verdict_source import map_baseline_snapshots
+            from ..attrmap.verdict_source import map_baseline_snapshots
             baselines, _ = map_baseline_snapshots(
                 files, project_root, tests_glob, select_mode=select_mode)
         baseline_failures = {}
@@ -263,7 +264,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # 构造函数各写一遍）。SEE-1668 SEE-1660 原 #8：触发旗标名同批穿透
     # （显式传参，worker 不再依赖父进程模块全局）。
     from . import hang_registry as _hang_reg
-    from .face_events import current_events
+    from ..attrmap.face_events import current_events
     for chunk in chunks:
         chunk["break_on_baseline_failure"] = break_on_baseline_failure
         chunk["baseline_break_trigger"] = baseline_break_trigger

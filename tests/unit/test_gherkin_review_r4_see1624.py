@@ -126,15 +126,15 @@ def test_run_suite_dir_never_deletes_caller_dir(
 def test_cleanup_suite_dir_only_removes_owned_shape(
         project: Path) -> None:
     from godot_qa_toolkit.gherkin.suite import (
-        _cleanup_suite_dir, create_suite_dir)
+        cleanup_suite_dir, create_suite_dir)
     caller = project / "not-owned"
     caller.mkdir()
     (caller / "data.txt").write_text("x", encoding="utf-8")
-    result = _cleanup_suite_dir(caller, project)
+    result = cleanup_suite_dir(caller, project)
     assert result == "kept-caller-owned"
     assert caller.is_dir() and (caller / "data.txt").is_file()
     owned = create_suite_dir(project)
-    assert _cleanup_suite_dir(owned, project) == "removed"
+    assert cleanup_suite_dir(owned, project) == "removed"
     assert not owned.exists()
 
 

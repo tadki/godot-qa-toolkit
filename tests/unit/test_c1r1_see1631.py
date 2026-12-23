@@ -217,8 +217,7 @@ def test_invalid_gherkin_arm_disclosure_unavailable(tmp_path):
 
     _doc_with_gherkin_state(tmp_path, "invalid",
                             invalid_reason="new_failures")
-    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"),
-                            renew=False)
+    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"))
     g = sel.get("gherkin")
     assert g is not None and g.get("unavailable") is True
     assert g.get("state") == "invalid"
@@ -230,8 +229,7 @@ def test_valid_gherkin_arm_disclosure_unchanged(tmp_path):
     from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     _doc_with_gherkin_state(tmp_path, "valid")
-    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"),
-                            renew=False)
+    sel = resolve_selection(str(tmp_path), str(tmp_path / "prod.gd"))
     g = sel.get("gherkin") or {}
     assert g.get("unavailable") is None or g.get("unavailable") is False
     assert g.get("lines") == [7]
@@ -239,7 +237,7 @@ def test_valid_gherkin_arm_disclosure_unchanged(tmp_path):
 
 
 def test_invalid_gherkin_arm_projection_disclosure_unavailable(tmp_path):
-    from godot_qa_toolkit.mutation.truth_select import load_map
+    from godot_qa_toolkit.attrmap.map_source import load_map
     from godot_qa_toolkit.coverage.mapping import (
         _gherkin_projection_disclosure,
     )
@@ -370,7 +368,7 @@ def test_feature_rerun_does_not_force_full_fallback(tmp_path):
     """Owner 裁决：feature 失效面走增量重跑，不再一刀切整臂回退。
     （C3-R32 §1.4：feature 仲裁移入 `map_plan.decide`——GUT 侧链形参
     面收窄，取值语义不变。）"""
-    from godot_qa_toolkit.measurement.increment import _fallback_reason
+    from godot_qa_toolkit.map_decision import _fallback_reason
 
     classes = {"prod_new": [], "feature_new": []}
     assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05) == "incremental"
@@ -379,7 +377,7 @@ def test_feature_rerun_does_not_force_full_fallback(tmp_path):
 def test_gherkin_ratio_cap_named_fallback(tmp_path):
     """feature 重跑面超自身比例上限 → 臂级全量（C3-R32：在计划层仲裁
     ——`decide` 对 feature 因素取 full、GUT 臂零进程）。"""
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         GHERKIN_OVERFLOW_FULL, ArmPlan, Factor, FactorReport, PlanInputs,
         RefreshPlan, decide,
     )
@@ -402,7 +400,7 @@ def test_gherkin_ratio_cap_named_fallback(tmp_path):
 
 def test_feature_new_reruns_incrementally(tmp_path):
     """新增 feature → 重跑该 feature（并入失效面），不再整臂回退。"""
-    from godot_qa_toolkit.measurement.increment import (
+    from godot_qa_toolkit.map_decision import (
         _gherkin_invalidation_surface,
     )
 

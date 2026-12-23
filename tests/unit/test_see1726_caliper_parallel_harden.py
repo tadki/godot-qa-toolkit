@@ -30,14 +30,14 @@ import subprocess
 
 import pytest
 
+from godot_qa_toolkit.attrmap import face_events
 from godot_qa_toolkit.mutation import (
     caliper_parallel,
     executor,
-    face_events,
     hang_registry,
     runner,
 )
-from godot_qa_toolkit.mutation.stagetiming import StageClock
+from godot_qa_toolkit.stagetiming import StageClock
 
 
 # --------------------------------------------------------------- 夹具

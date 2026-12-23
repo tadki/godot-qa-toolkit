@@ -34,8 +34,7 @@ def _write_template(tmp_path) -> dict:
 
 
 def test_realign_maps_hash_to_current_toolchain(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.truth_select import \
-        _current_report_recipe_hash_cached
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached
 
     _write_template(tmp_path)
     calls = []

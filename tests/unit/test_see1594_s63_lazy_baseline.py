@@ -1,7 +1,7 @@
 """SEE-1594 S6.3：产品映射构建路径的懒基线门控反例（§SPEC-060a/064b）。
 
 方案 A 必须落在产品面：`run_measurement`（measure run --test-attribution
-引擎）与 `truth_select.ensure_map`（gqt mutation 默认路径）共享测量层
+引擎）与 `amb.ensure_map`（gqt mutation 默认路径）共享测量层
 懒获取 helper——不再只由 harness 自建基线。反例矩阵：
 
 - 基线吸收 → 臂有效、map 原生携带 baseline_failures_meta；
@@ -21,6 +21,9 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
@@ -176,9 +179,12 @@ class TestS63LazyBaselineMergeGuard:
             return set(), {"method": "uninstrumented_run", "lazy": True,
                            "count": 0, "sha256": "0" * 64, "wall_s": 0.0}
 
+        # P4b（r2.7）：唯一实现迁 measurement/baseline——打点随迁到
+        # 被调方真实查找的模块属性（arms._lazy_baseline_merge 延迟
+        # import 自 baseline）
         monkeypatch.setattr(
-            "godot_qa_toolkit.measurement.orchestrator."
-            "_acquire_lazy_baseline", _spy_acquire)
+            "godot_qa_toolkit.measurement.baseline."
+            "acquire_lazy_baseline", _spy_acquire)
         out = arms_mod._lazy_baseline_merge(
             name, Path("/proj"),
             {"gut_face": {"dirs": ["res://tests/"]}}, 60,
@@ -215,8 +221,8 @@ class TestS63EnsureMapEntry:
     def _auto_mode(self, monkeypatch):
         from godot_qa_toolkit.mutation import truth_select as ts
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-        ts._fresh_recipe_hash.cache_clear()
-        ts._test_scripts_by_name.cache_clear()
+        ams._fresh_recipe_hash.cache_clear()
+        ams._test_scripts_by_name.cache_clear()
 
     def test_ensure_map_lazy_build_usable(self, project, tmp_path,
                                            monkeypatch):
@@ -227,7 +233,7 @@ class TestS63EnsureMapEntry:
                        raising=False)
         fake = LazyScenarioGodot(project, scenario="absorb")
         sp.run = fake
-        from godot_qa_toolkit.mutation.truth_select import ensure_map
+        from godot_qa_toolkit.attrmap.map_build import ensure_map
         out = ensure_map(project, _targets(project))
         assert out and Path(out).is_file()
         doc = json.loads(Path(out).read_text(encoding="utf-8"))
@@ -252,7 +258,7 @@ class TestS63EnsureMapEntry:
         monkeypatch.setenv("GQT_MEASUREMENT_ARM_TIMEOUT_S", "123")
         fake = LazyScenarioGodot(project, scenario="green")
         sp.run = fake
-        from godot_qa_toolkit.mutation.truth_select import ensure_map
+        from godot_qa_toolkit.attrmap.map_build import ensure_map
         out = ensure_map(project, _targets(project))
         assert out and Path(out).is_file()
         gut_calls = [a for a in fake.calls
@@ -273,8 +279,9 @@ class TestS63EnsureMapEntry:
         monkeypatch.setenv("GQT_MEASUREMENT_FAIL_ON_RED_BASELINE", "1")
         fake = LazyScenarioGodot(project, scenario="absorb")
         sp.run = fake
-        from godot_qa_toolkit.mutation.truth_select import (
-            MutationSelectionError, ensure_map)
+        from godot_qa_toolkit.attrmap.map_source import \
+            MutationSelectionError
+        from godot_qa_toolkit.attrmap.map_build import ensure_map
 
         with pytest.raises(MutationSelectionError) as ei:
             ensure_map(project, _targets(project))
@@ -291,7 +298,7 @@ class TestS63EnsureMapEntry:
                            raising=False)
         fake = LazyScenarioGodot(project, scenario="new_failure")
         sp.run = fake
-        from godot_qa_toolkit.mutation.truth_select import ensure_map
+        from godot_qa_toolkit.attrmap.map_build import ensure_map
         out = ensure_map(project, _targets(project))
         assert out and Path(out).is_file()
         doc = json.loads(Path(out).read_text(encoding="utf-8"))

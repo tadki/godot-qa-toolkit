@@ -7,6 +7,7 @@
 - killed_by 完整失败集（撤除 [:3] 截断）+ killer 改/删/依赖变 → 仅该 entry
   重跑；新增测试不失效旧 killed；解析失败 → 保守重跑。
 """
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import hashlib
 import json
@@ -32,12 +33,12 @@ def _runtime_ownership(proj, idents):
     return RuntimeOwnership(str(proj), doc)
 
 
+from godot_qa_toolkit.gutexec.version_probe import godot_version_string
 from godot_qa_toolkit.mutation.identity import (
     INJECT_SCHEME,
     boot_wiring_hash,
     certificate_valid,
     deps_closure_sha1,
-    godot_version_string,
     gut_addon_hash,
     identity_pack,
     identity_sha1,
@@ -188,7 +189,7 @@ class TestKillCertificate:
         # RuntimeOwnership 的 name→path 表经 lru_cache 查 tests 树——
         # 写入新文件后失效缓存再构建归属
         from godot_qa_toolkit.mutation import truth_select as _ts
-        _ts._test_scripts_by_name.cache_clear()
+        ams._test_scripts_by_name.cache_clear()
         ownership2 = _runtime_ownership(proj, {f"test_k.gd::test_k{i}": ["tests/test_k.gd"] for i in range(30)})
         cert = killer_certificate(failures, ownership2, str(proj))
         assert cert is not None

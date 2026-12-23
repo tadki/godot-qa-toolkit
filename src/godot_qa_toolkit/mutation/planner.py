@@ -13,9 +13,9 @@ from __future__ import annotations
 from pathlib import Path
 
 
-from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
-                        MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
-                        coverage_prefilter_summary)
+from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+                        MAP_PATH_UNRESOLVED, coverage_prefilter_summary)
+from .prefilter import apply_coverage_prefilter
 from .diffengine import budget_truncation_flag, untouched_ranges
 from .host_wait import face_key as _face_key
 from .identity import certificate_valid
@@ -25,7 +25,7 @@ from .reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
                         reused_nontermination_killed_ids)
 from .resume2 import ResumeStoreV2
-from .stagetiming import StageClock
+from ..stagetiming import StageClock
 
 __all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
 
@@ -589,7 +589,7 @@ def _apply_coverage_prefilter(remaining, path, project_root, tests_glob,
     coverage 前置过滤（budget 之前）——预算只花在 covered 位点上；
     uncovered 显式标记。
 
-    数据源统一经 coverlink.resolve_coverage_for_prefilter：/2 投影 store
+    数据源统一经 mutation.prefilter.resolve_coverage_for_prefilter：/2 投影 store
     （绑定映射内容与执行证据）→ 行级主真值现场投影（scripts = 本次
     tests_glob 承载的测试脚本集；map_path = selection 已解析映射路径，
     A06）——两层全失才回退不过滤，绝不假过滤。source 进
@@ -633,7 +633,8 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
         rel = rel[len(root):].lstrip("/")
     else:
         return None, None, None, None
-    from .map_contract import MapContractError, view as _mc_view
+    from ..map_errors import MapContractError
+    from ..attrmap.map_read import view as _mc_view
     try:
         doc = _mc_view(root).doc
     except MapContractError:

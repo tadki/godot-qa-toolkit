@@ -17,7 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.coverage.runner import _instrument_blocks
+from godot_qa_toolkit.attrmap import map_source as ams
+
+from godot_qa_toolkit.coverage.runner import instrument_blocks
 from godot_qa_toolkit.measurement import prepcache
 from godot_qa_toolkit.measurement.shadowio import (
     _read_attr_merged,
@@ -34,9 +36,9 @@ from godot_qa_toolkit.measurement.orchestrator import (
     file_key8,
     run_measurement,
 )
-from godot_qa_toolkit.mutation import coverlink
+from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import truth_select
-from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
+from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
 TARGET_SRC = """extends RefCounted
 
@@ -62,7 +64,7 @@ def _registry():
 def test_instrument_pair_emits_hit_level_attr_template():
     """SEE-1587：attr 模板全部块入口 probe 携带归属块（hit 级边覆盖整个
     探针面）；plain 模板零归属块。"""
-    from godot_qa_toolkit.coverage.runner import _instrument_blocks
+    from godot_qa_toolkit.coverage.runner import instrument_blocks
     built = _instrument_pair(
         "x.gd", TARGET_SRC, _registry(), block_compress=True,
         test_attribution=True, attribution_causal=False)
@@ -118,12 +120,12 @@ def test_load_map_rejects_old_schema_fail_loud(tmp_path):
     p.write_text(json.dumps(_doc_with_schema("test-attribution/5")),
                  encoding="utf-8")
     with pytest.raises(Exception, match="schema"):
-        truth_select.load_map(p)
+        ams.load_map(p)
 
 
 def test_validate_refresh_rejects_old_schema():
     with pytest.raises(MutationSelectionError):
-        truth_select.validate_refresh(
+        ams.validate_refresh(
             _doc_with_schema(ATTRIBUTION_SCHEMA),
             _doc_with_schema("test-attribution/5"))
 
@@ -143,7 +145,7 @@ def test_schema_constants_aligned():
         as INC_SCHEMA
     assert ATTRIBUTION_SCHEMA == "test-attribution/7"
     assert INC_SCHEMA == ATTRIBUTION_SCHEMA
-    assert truth_select.SCHEMA_VERSION == ATTRIBUTION_SCHEMA
+    assert ams.SCHEMA_VERSION == ATTRIBUTION_SCHEMA
 
 
 # ------------------------------------------------------------ 行事实主真值

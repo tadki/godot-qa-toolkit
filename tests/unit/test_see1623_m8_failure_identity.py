@@ -11,8 +11,10 @@
 
 from __future__ import annotations
 
-from godot_qa_toolkit.measurement.orchestrator import (
-    _parse_baseline_failures,
+# P4b（r2.7）：失败对解析/身份规范化唯一实现迁 measurement/baseline
+# （_parse_baseline_failures 仍在 orchestrator）
+from godot_qa_toolkit.measurement.orchestrator import _parse_baseline_failures
+from godot_qa_toolkit.measurement.baseline import (
     canonical_failure_pairs,
     _parse_failing_pairs,
 )

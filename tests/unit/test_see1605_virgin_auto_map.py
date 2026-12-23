@@ -21,10 +21,13 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import truth_select as ts
-from godot_qa_toolkit.mutation.truth_select import ensure_map, load_map
+from godot_qa_toolkit.attrmap.map_build import ensure_map
+from godot_qa_toolkit.attrmap.map_source import load_map
 from godot_qa_toolkit import cli_preflight
 
 SCHEMA = "test-attribution/7"
@@ -79,14 +82,14 @@ def _sha(root: Path, rel: str) -> str:
 
 def _fresh_doc(root: Path, targets: list[str]) -> dict:
     """可全链通过 `_evaluate` 新鲜性判定的合成产物（身份字段全部现算）。"""
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
 
     rels = [str(Path(t).relative_to(root)) for t in targets]
     doc = {
         "schema_version": SCHEMA,
         "target_files": rels,
         "file_sha256": {rel: _sha(root, rel) for rel in rels},
-        "recipe_hash_pristine": ts._fresh_recipe_hash(str(root)),
+        "recipe_hash_pristine": ams._fresh_recipe_hash(str(root)),
         "tests_face": current_tests_face(str(root)),
         # §SPEC-023（D-013）：出分车道 = 两臂并集——合成产物同样要两臂
         # 行事实与有效性证据（真实 auto 建图本就是双臂）。
@@ -137,11 +140,11 @@ def _clean_env(monkeypatch):
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_ATTRIBUTION_MAP", raising=False)
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    ts.reset_ledger()
-    ts._fresh_recipe_hash.cache_clear()
-    ts._test_scripts_by_name.cache_clear()
+    ams.reset_ledger()
+    ams._fresh_recipe_hash.cache_clear()
+    ams._test_scripts_by_name.cache_clear()
     yield
-    ts.reset_ledger()
+    ams.reset_ledger()
 
 
 class _Recorder:
@@ -184,7 +187,7 @@ def rec(monkeypatch) -> _Recorder:
     import godot_qa_toolkit.measurement.orchestrator as orch_mod
     from godot_qa_toolkit import cli as cli_mod
     from godot_qa_toolkit import projectroot as pr_mod
-    from godot_qa_toolkit.mutation import coverlink as cl_mod
+    from godot_qa_toolkit import coverlink as cl_mod
     from godot_qa_toolkit.gutexec import engine as inject_mod
 
     r = _Recorder()
@@ -218,7 +221,7 @@ def test_direct_ensure_map_persists_loadable_map(project, rec):
                str(project / "systems" / "economy" / "lcps_calculator.gd")]
     out = ensure_map(project, targets)
     assert out and Path(out).is_file()
-    assert Path(out) == Path(ts.default_map_path(str(project)))
+    assert Path(out) == Path(ams.default_map_path(str(project)))
     doc = load_map(out)
     assert doc["schema_version"] == SCHEMA
     assert (project / ".godot" / "uid_cache.bin").is_file(), \
@@ -231,7 +234,7 @@ def test_direct_ensure_map_keeps_cross_directory_targets(project, rec):
                str(project / "systems" / "economy" / "lcps_calculator.gd")]
     ensure_map(project, targets)
     # fake_run_measurement 收到的 targets 即生成目标面（记录在产物内）。
-    doc = load_map(ts.default_map_path(str(project)))
+    doc = load_map(ams.default_map_path(str(project)))
     assert set(doc["target_files"]) == {
         "autoload/economy_manager.gd", "systems/economy/lcps_calculator.gd"}
 
@@ -239,7 +242,7 @@ def test_direct_ensure_map_keeps_cross_directory_targets(project, rec):
 def test_direct_ensure_map_rebuild_bootstraps_import(project, rec):
     """重建路径（默认位置旧 map 不可用）同样须导入引导：generate 与 rebuild
     在「首个插桩 GUT 前完成导入」上不得有行为分叉。"""
-    stale = Path(ts.default_map_path(str(project)))
+    stale = Path(ams.default_map_path(str(project)))
     stale.parent.mkdir(parents=True, exist_ok=True)
     stale.write_text("{}", encoding="utf-8")
     targets = [str(project / "autoload" / "economy_manager.gd"),
@@ -299,5 +302,5 @@ def test_cli_measure_risk_virgin_first_touch_succeeds(project, rec,
     assert doc["records"], "报告须含记录车道"
     assert all(r["score_status"] == "scored" for r in doc["records"]), \
         f"映射缺失导致的 run_error 车道不得出现: {doc['records']}"
-    assert load_map(ts.default_map_path(str(project)))["schema_version"] == \
+    assert load_map(ams.default_map_path(str(project)))["schema_version"] == \
         SCHEMA

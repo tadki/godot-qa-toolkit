@@ -756,3 +756,42 @@ def test_l9_paren_wrapped_chain_is_red(tmp_path):
         encoding="utf-8")
     hits = entry_private_import_offenders([(rel, p)])
     assert len(hits) >= 1, hits
+
+
+# ─────────── §SPEC-011 D-008：L9/L10 扫描域补入 attrmap ───────────
+
+def test_l9_attrmap_private_import_from_entry_is_red(tmp_path):
+    """L9 负例（attrmap 入集）：入口文件 import attrmap 私有名判红。"""
+    rel = "src/godot_qa_toolkit/cli_measure_map.py"
+    p = tmp_path / "cli_measure_map.py"
+    p.write_text("from .attrmap.map_source import _load_map_doc\n",
+                 encoding="utf-8")
+    hits = entry_private_import_offenders([(rel, p)])
+    assert len(hits) == 1 and "_load_map_doc" in hits[0]
+
+
+def test_l9_attrmap_public_import_is_clean(tmp_path):
+    """L9 对照（attrmap 入集）：同名公开 `load_map` 不判。"""
+    rel = "src/godot_qa_toolkit/cli_measure_map.py"
+    p = tmp_path / "cli_measure_map.py"
+    p.write_text("from .attrmap.map_source import load_map\n",
+                 encoding="utf-8")
+    assert entry_private_import_offenders([(rel, p)]) == []
+
+
+def test_l10_attrmap_domain_importing_entry_is_red(tmp_path):
+    """L10 负例（attrmap 入集）：attrmap 目录源文件 import 入口层判红。"""
+    rel = "src/godot_qa_toolkit/attrmap/newmod.py"
+    p = tmp_path / "newmod.py"
+    p.write_text("from ..cli_mutation import cmd_mutation\n",
+                 encoding="utf-8")
+    hits = layering_offenders([(rel, p)])
+    assert len(hits) == 1 and "cli_mutation" in hits[0]
+
+
+def test_l10_attrmap_non_entry_import_is_clean(tmp_path):
+    """L10 对照（attrmap 入集）：同目录非入口层 import 不判。"""
+    rel = "src/godot_qa_toolkit/attrmap/newmod.py"
+    p = tmp_path / "newmod.py"
+    p.write_text("from .map_source import load_map\n", encoding="utf-8")
+    assert layering_offenders([(rel, p)]) == []

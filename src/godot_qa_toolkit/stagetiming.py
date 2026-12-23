@@ -110,16 +110,3 @@ def self_rss_peak_mb() -> float:
     except (OSError, ValueError, IndexError):
         return 0.0
     return 0.0
-
-
-def qa_disk_bytes(project_root: str) -> int:
-    """磁盘占用核算：目标项目 .qa-cache + ext4 影子农场树（字节）。
-
-    农场根按 linux 域解析（win64 池根本就在 .qa-cache 内，不会重复计数）；
-    任一路径缺失按 0 计——测量面不抛，不干扰主契约。"""
-    from .shadow import binary_domain_root, dir_size_bytes
-    total = dir_size_bytes(Path(project_root) / ".qa-cache")
-    farm = binary_domain_root(project_root, "linux")
-    if farm.is_dir():
-        total += dir_size_bytes(farm)
-    return total

@@ -1,3 +1,4 @@
+from godot_qa_toolkit.attrmap import map_source as ams
 """§SPEC-1420-12：P2 coverage 前置过滤 + `--reuse-coverage`（定案 L3/D7）。
 
 SEE-1594 S2（A04/A05）迁移：/1 手动 store 退役——prefilter 数据源只剩
@@ -14,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import attribution_fixtures as fx
-from godot_qa_toolkit.mutation import coverlink
+from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.mutation.identity import identity_pack
@@ -51,7 +52,7 @@ def _write_project(tmp_path, src=SRC):
     fx.install_recipe(proj)
     # 真实测试文件：auto 选面按 tests 树查表解析身份（S2.1 行为钉走选面路径）
     (proj / "tests" / "test_x.gd").write_text("extends GutTest\n")
-    truth_select._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     return proj, target
 
 
@@ -67,13 +68,13 @@ def _seed_projection(proj, target, covered, instrumentable, *, identity=True):
     got, why = coverlink.project_coverage_from_map(
         str(proj), doc, str(target), scripts, GLOB,
         identity=_ident(proj) if identity else None,
-        current_recipe_pristine=truth_select._fresh_recipe_hash(str(proj)))
+        current_recipe_pristine=ams._fresh_recipe_hash(str(proj)))
     assert got is not None, why
     return doc
 
 
 def _current_doc(proj):
-    return truth_select.load_map(str(Path(proj) / ".qa-cache"
+    return ams.load_map(str(Path(proj) / ".qa-cache"
                                      / "attribution-map.json"))
 
 
@@ -84,7 +85,7 @@ class TestProjectionCacheProvenance:
         lines, reason = coverlink.load_projected_coverage(
             str(proj), str(target), GLOB,
             current_doc=_current_doc(proj),
-            current_recipe_pristine=truth_select._fresh_recipe_hash(
+            current_recipe_pristine=ams._fresh_recipe_hash(
                 str(proj)))
         assert lines == {2, 3, 5}
         assert reason is None

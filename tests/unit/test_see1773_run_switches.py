@@ -73,7 +73,7 @@ def test_intolerant_tests_slot_priority_over_env(monkeypatch, tmp_path):
     env_path.write_text('{"tests": [{"name": "from_env", "reason": "r"}]}',
                         encoding="utf-8")
     monkeypatch.setenv("GQT_MEASUREMENT_INTOLERANT_TESTS", str(env_path))
-    from godot_qa_toolkit.mutation.truth_select import _intolerant_tests_config
+    from godot_qa_toolkit.attrmap.map_build import _intolerant_tests_config
     rs.set_active_switches(rs.RunSwitches(intolerant_tests=str(p)))
     cfg = _intolerant_tests_config()
     assert cfg["tests"][0]["name"] == "t"
@@ -85,7 +85,7 @@ def test_intolerant_tests_slot_priority_over_env(monkeypatch, tmp_path):
 
 def test_intolerant_tests_unset_returns_none(monkeypatch):
     monkeypatch.delenv("GQT_MEASUREMENT_INTOLERANT_TESTS", raising=False)
-    from godot_qa_toolkit.mutation.truth_select import _intolerant_tests_config
+    from godot_qa_toolkit.attrmap.map_build import _intolerant_tests_config
     assert _intolerant_tests_config() is None
 
 

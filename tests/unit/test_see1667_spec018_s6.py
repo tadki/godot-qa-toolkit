@@ -3,11 +3,12 @@
 (a) parity worker 单文件解析/读盘异常隔离为 read_error 记账（KOL 全树
     实测 gd2py SyntaxError 穿池裸 traceback → 现在单个 JSON、零
     traceback、异常文件进 read_error）；
-(b) truth_select.load_map 顶层非对象（JSON 数组）具名拒绝（SelectionError
+(b) ams.load_map 顶层非对象（JSON 数组）具名拒绝（SelectionError
     → 调用方信封 exit 1），不再裸 AttributeError。
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import json
 from pathlib import Path
@@ -58,8 +59,9 @@ def test_load_map_rejects_non_object_top_level(tmp_path):
     AttributeError）；合法对象仍通过。"""
     import pytest
 
-    from godot_qa_toolkit.mutation.truth_select import SelectionError, \
-        load_map
+
+    from godot_qa_toolkit.attrmap.map_source import SelectionError
+    from godot_qa_toolkit.attrmap.map_source import load_map
 
     arr = tmp_path / "map.json"
     arr.write_text('[{"not": "a map"}]', encoding="utf-8")

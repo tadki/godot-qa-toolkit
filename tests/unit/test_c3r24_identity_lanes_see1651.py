@@ -120,7 +120,7 @@ def test_n1_validate_refresh_accepts_full_path_deletion():
     """③守恒校验：规范身份基线删除脚本后续新——dropped 完整路径必须
     能豁免被删身份，正常删除不得被判 refresh_lost_identities 拒绝
     （972dcc4 上 basename 减不掉完整路径身份集 → 拒绝，本测为红）。"""
-    from godot_qa_toolkit.mutation.truth_select import validate_refresh
+    from godot_qa_toolkit.attrmap.map_source import validate_refresh
 
     before = {"schema_version": "test-attribution/7",
               "arms": {"gut_full": {"test_to_files": {A_IDENT: ["prod.gd"],
@@ -139,9 +139,7 @@ def test_n1_validate_refresh_accepts_full_path_deletion():
 def test_n1_validate_refresh_still_rejects_survivor_loss():
     """守恒豁免的负向钉：同名删除后**幸存者**身份也丢（合并缺陷）→
     仍必须拒绝——完整路径豁免不得外溢到同名幸存者（修后必须保持红）。"""
-    from godot_qa_toolkit.mutation.truth_select import (
-        MutationSelectionError, validate_refresh,
-    )
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError, validate_refresh
 
     before = {"schema_version": "test-attribution/7",
               "arms": {"gut_full": {"test_to_files": {A_IDENT: ["prod.gd"],
@@ -266,7 +264,7 @@ def test_n1_upgrade_transition_delete_via_refresh_flow(tmp_path):
                         encoding="utf-8")
 
     os.remove(proj / "tests" / "a" / "test_green.gd")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(proj), ["prod.gd"], timeout_s=120)
     assert out.get("fresh") is True, out
@@ -359,7 +357,7 @@ def test_matrix_delete_same_name_a_real_godot(tmp_path, monkeypatch):
     map_file = root / ".qa-cache" / "attribution-map.json"
     before = json.loads(map_file.read_text(encoding="utf-8"))
     os.remove(root / "tests" / "a" / "test_green.gd")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -380,7 +378,7 @@ def test_matrix_delete_same_name_a_real_godot(tmp_path, monkeypatch):
     assert A_IDENT not in t2l, sorted(t2l)
     assert t2l.get(B_IDENT) == t2l_before.get(B_IDENT), B_IDENT
     # map 源 skip-red 只命中真红（b 的既有失败），零假 kill
-    from godot_qa_toolkit.mutation.verdict_source import map_baseline_snapshots
+    from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
 
     baselines, _failures = map_baseline_snapshots(
         ["calc_sign.gd"], str(root), None)
@@ -388,7 +386,7 @@ def test_matrix_delete_same_name_a_real_godot(tmp_path, monkeypatch):
     assert snap.get("red_pairs") == \
         [("res://tests/b/test_green.gd", TEST_NAME)], snap.get("red_pairs")
     # 续新后入口直接可用：status 判新鲜
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(root), ["calc_sign.gd"])
     assert st.get("fresh") is True, st.get("factors")
@@ -403,7 +401,7 @@ def test_matrix_delete_same_name_b_real_godot(tmp_path, monkeypatch):
     map_file = root / ".qa-cache" / "attribution-map.json"
     before = json.loads(map_file.read_text(encoding="utf-8"))
     os.remove(root / "tests" / "b" / "test_green.gd")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -417,7 +415,7 @@ def test_matrix_delete_same_name_b_real_godot(tmp_path, monkeypatch):
     assert table.get(A_IDENT) == table_before.get(A_IDENT), \
         (table_before.get(A_IDENT), table.get(A_IDENT))
     snap = None
-    from godot_qa_toolkit.mutation.verdict_source import map_baseline_snapshots
+    from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
 
     baselines, _failures = map_baseline_snapshots(
         ["calc_sign.gd"], str(root), None)
@@ -439,7 +437,7 @@ def test_matrix_normal_delete_real_godot(tmp_path, monkeypatch):
     assert victim in (before.get("test_verdicts") or {}), \
         sorted((before.get("test_verdicts") or {}))[:8]
     os.remove(root / "tests" / "fill" / "test_calc_00.gd")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -465,7 +463,7 @@ def test_matrix_add_same_name_real_godot(tmp_path, monkeypatch):
         'extends GutTest\nconst C = preload("res://calc_sign.gd")\n'
         "func test_sign_positive():\n\tassert_eq(C.new().sign(5), 1)\n",
         encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -496,7 +494,7 @@ def test_matrix_truncation_turning_red_real_godot(tmp_path, monkeypatch):
         '\t\tprint("padding %04d ' + "x" * 80 + '" % i)\n'
         "\tassert_eq(C.new().sign(5), -1)\n",
         encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out

@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.mutation import channel_router, gdscan
+from godot_qa_toolkit.mutation import channel_router
+from godot_qa_toolkit import gdscan
 
 
 # ───────────────────────── 旧实现冻结快照（基线 7a497aca） ──────────────

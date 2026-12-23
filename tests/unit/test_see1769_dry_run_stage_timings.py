@@ -9,6 +9,7 @@ runtime-mapping selection 成本并披露 map 规模；dry-run 零 GUT 不变。
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_status as ms
 
 import json
 from pathlib import Path
@@ -39,7 +40,7 @@ class _FakeStageTime:
 
 
 def _patch_fake_stage_time(monkeypatch) -> _FakeStageTime:
-    from godot_qa_toolkit.mutation import stagetiming
+    from godot_qa_toolkit import stagetiming
 
     fake = _FakeStageTime()
     monkeypatch.setattr(stagetiming, "time", fake)
@@ -114,13 +115,13 @@ def test_dry_run_planning_covers_map_preview(
     write_map(project, {"calc.gd": ["test_hit.gd::test_ok"]})
 
     fake_time = _patch_fake_stage_time(monkeypatch)
-    real_preview = truth_select.map_preview_state
+    real_preview = ms.map_preview_state
 
     def _slow_preview(*args, **kwargs):
         fake_time.advance(0.09)
         return real_preview(*args, **kwargs)
 
-    monkeypatch.setattr(truth_select, "map_preview_state", _slow_preview)
+    monkeypatch.setattr(ms, "map_preview_state", _slow_preview)
 
     real_site_granularity = planner.site_granularity
 

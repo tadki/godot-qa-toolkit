@@ -3,12 +3,12 @@
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[gut-and-doctor.md](../contracts/gut-and-doctor.md)（`gqt gut run`），[mutation-execution.md](../contracts/mutation-execution.md)（变异的执行机制），[envelope.md](../contracts/envelope.md)（等待上限与写入边界）
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-21，源码 `c22fe918`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-22，源码 `fca2b9cb`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
 - **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明；诊断透传的解析与通道适配（单点 `diagnostics.gut_diagnostics`，见 §2 模块表）；GUT 诊断累积面的单持有者（`diagnostics_ledger.py`，按域分桶，见 §5.1）。
-- **不负责**：变异体的生成、判定、击杀即停与路由语义（在 `mutation/`）；测量与建图编排（在 `measurement/`）；输出键的精确定义（归关联契约）。
+- **不负责**：变异体的生成、判定、击杀即停与路由语义（在 `mutation/`）；地图维护编排（在 `attrmap/`）与测量执行（在 `measurement/`）；输出键的精确定义（归关联契约）。
 
 ## 2. 结构与数据流
 
@@ -121,7 +121,7 @@ sequenceDiagram
 | 红线 | 允许依赖 | 严禁依赖 | 依据 |
 |---|---|---|---|
 | Godot 进程只由 `gutexec/engine.py` 创建 | 标准库 | 其它任何文件里的进程创建 | `tests/unit/lint_rules_see1658_s8.py`（S8），放行文件只有 `engine.py`，豁免清单为空 |
-| `gutexec` 不 import 业务包 | 标准库与 `digest` | `mutation`、`measurement`、`gherkin`、`coverage` | 未守卫；实测包内唯一的包内 import 是 `_prewarm.py` 到 `digest` |
+| `gutexec` 不 import 业务包 | 标准库、包内子模块与 `digest` | `mutation`、`measurement`、`attrmap`、`gherkin`、`coverage`、`risk`、`registry`、`complexity`、`arch` 与入口层 | `tests/unit/lint_rules_see1771.py`（D1），由 `tests/unit/test_atomization_lint_see1771.py` 执行；模块级与函数内延迟 import 同查 |
 | 选面在冷、常驻两侧同集合或具名拒绝 | — | 静默跑成另一个集合 | `tests/unit/test_gutexec_selection_contract_see1679.py`（27 格逐格断言） |
 | 带插桩钩子的腿只走冷通道 | — | 给常驻补钩子通道或静默改道 | `tests/unit/test_gutexec_run_legs_see1679.py`、`tests/unit/test_gutexec_resident_session_see1679.py` |
 | 自建会话的任何退出路径都关闭 | — | 引擎泄漏到调用方之外 | `tests/unit/test_gutexec_run_legs_see1679.py` |
@@ -142,7 +142,7 @@ sequenceDiagram
 
 ## 5. 消费方清单
 
-依据：AST import 扫描，2026-12-11，`9e01671`；「入口」列写该消费方实际用到的本包成员。`diagnostics_ledger` 一行按 2026-12-21 `c22fe918` 的扫描补入。
+依据：AST import 扫描，2026-12-11，`9e01671`；「入口」列写该消费方实际用到的本包成员。`diagnostics_ledger` 一行按 2026-12-21 `fca2b9cb` 的扫描补入。
 
 | 消费方 | 用到的入口或原语 |
 |---|---|
@@ -154,9 +154,10 @@ sequenceDiagram
 | `mutation/identity.py`、`plancheck.py`、`reporting.py` | `engine` 或 `parse`（部分延迟） |
 | `measurement/shadowio.py` | 建图原语 `_run_one_gut`：经 `RunRequest.raw_gut_args` 走原样参数通道 |
 | `measurement/` 的 `orchestrator`、`instrument`、`recipe`、`classify`、`increment`、`increment_runner` | `engine`（二进制配置与拉起）、`face`（选面判据）、`parse`（延迟） |
+| `attrmap/map_contract.py` | `engine.slot_capacity`（地图分片的全局槽披露，延迟导入） |
 | `gherkin/` 的 `addon`、`run`、`suite`、`mutate_runner` | `engine`（拉起、常驻引擎、隔离环境）与 `parse` |
 | `coverage/runner.py`、`coverage/mapping.py` | `engine`（二进制配置） |
-| `measurement/` 的 `shadowio`、`orchestrator`，`mutation/` 的 `runner_support`、`run_lifecycle`、`executor_impl`、`merging`，`gherkin/mutate_runner.py`，`cli_mutation.py` 与 `cli_measure_map.py` | `diagnostics_ledger` 的显式接口（§5.1） |
+| `measurement/` 的 `shadowio`、`orchestrator`，`attrmap/map_generate.py`，`mutation/` 的 `runner_support`、`run_lifecycle`、`executor_impl`、`merging`，`gherkin/mutate_runner.py`，`cli_mutation.py` 与 `cli_measure_map.py` | `diagnostics_ledger` 的显式接口（§5.1） |
 | `cli.py` 与 `cli_*` 入口域模块（SEE-1772 §SPEC-006/007） | `engine`（`cli_preflight` 模块级取 `detect_binary_kind`；`cli_gherkin`、`cli_measure_coverage`、`cli_mutation` 等延迟导入二进制配置与启动校验） |
 | `projectroot.py`、`timing.py`、`fsprobe.py` | 延迟导入 `engine`；`projectroot.py` 另经 `gutexec.require_import_cache` 取导入缓存判据 |
 
@@ -170,11 +171,11 @@ sequenceDiagram
 | `mutation` | `mutation/runner_support.py` 的 `note_shell_diagnostics`（冷腿与冷直驱）与 `note_leg_diagnostics`（常驻腿）、`note_shadowio_leg_diagnostics`（从 `measurement` 桶吸收）、`executor_impl.py::_merge_chunk_diagnostics`（父层回灌分片带回的诊断） | `mutation/run_lifecycle.py::reset_run_state`，由 `executor.py::run_mutation_files` 与 `cli_mutation_run.py::_run_mutation_serial_body` 入口调用 | `run_lifecycle.py::project_run_diagnostics` 复制，不清空；`cli_mutation.py::_selection_error_payload` 取走；`mutation/merging.py::_with_diag_transfer` 取走后放进分片结果 |
 | `gherkin` | `gherkin/mutate_runner.py::_run_gut` 每腿一次，`_drain_worker_diagnostics` 收 worker 通道的缓冲行 | `run_mutate` 入口 | `_land_mutate_diagnostics` 取走后落键 |
 
-跨域吸收只有一条：mutation 内部触发建图或续新之后，`mutation/truth_select.py` 调 `note_shadowio_leg_diagnostics`，经 `merge_scope("measurement", "mutation")` 把 measurement 桶并入 mutation 桶并清空前者，同一段诊断不重复计入。mutation 选面失败的出口用 `take_merged("measurement", "mutation")`：measurement 桶在前，跨桶去重，调用点不得自行拼接。并行分片在子进程里各自累积，经结果里的 `_gut_diag_transfer` 键带回父进程，父层合并后剥离该键，不进输出契约。
+跨域吸收只有一条：`attrmap/map_generate.py::measure_map_doc` 在测量执行后调 `merge_scope("measurement", "mutation")`，把 measurement 桶并入 mutation 桶并清空前者，同一段诊断不重复计入。mutation 选面失败的出口用 `take_merged("measurement", "mutation")`：measurement 桶在前，跨桶去重，调用点不得自行拼接。并行分片在子进程里各自累积，经结果里的 `_gut_diag_transfer` 键带回父进程，父层合并后剥离该键，不进输出契约。
 
 三个原模块级名字保留为退役兼容别名，各自绑定本域桶的 list 对象，不重绑：`measurement/shadowio.py::GUT_DIAGNOSTICS_LEDGER`、`mutation/runner_support.py::_LAST_GUT_DIAGNOSTICS`（经 `mutation/runner.py` 再导出）、`gherkin/mutate_runner.py::_LAST_GUT_DIAGNOSTICS`。它们承载既有测试的直接操作面，新代码一律走持有者接口；保留条件与登记见[契约入口](../contract.md)第 3 节。
 
-各命令的落键条件见 [gut-and-doctor.md](../contracts/gut-and-doctor.md)、[measure-run.md](../contracts/measure-run.md)、[measure-map.md](../contracts/measure-map.md) 与 [gherkin.md](../contracts/gherkin.md)。依据：`grep -rn 'diagnostics_ledger\|_ledger_\(record\|snapshot\|take\|clear\|list\)' src/godot_qa_toolkit` 对各读写点的命中（2026-12-21，`c22fe918`）。
+各命令的落键条件见 [gut-and-doctor.md](../contracts/gut-and-doctor.md)、[measure-run.md](../contracts/measure-run.md)、[measure-map.md](../contracts/measure-map.md) 与 [gherkin.md](../contracts/gherkin.md)。依据：`grep -rn 'diagnostics_ledger\|_ledger_\(record\|snapshot\|take\|clear\|list\)' src/godot_qa_toolkit` 对各读写点的命中（2026-12-21，`fca2b9cb`）。
 
 ### 5.2 gherkin 的解析残留（SEE-1768 B2；SEE-1770 §SPEC-003 已收敛）
 
@@ -207,7 +208,6 @@ GUT 输出解析原语已收敛到 `gutexec.parse` 的导出面：运行流行�
 
 ## 6. 已知限制
 
-- 「`gutexec` 不 import 业务包」没有测试守卫（未守卫）。
 - 冷通道的单脚本面按词干经 `-gselect` 过滤；工程内同名词干不唯一时可能选中多个物理脚本，`RunResult.executed_scripts` 能区分这种情况。
 - 冷通道的计数只认 GUT Run Summary 的 `Totals` 块；汇总块缺席时 `tests_ran`、`pass_count`、`fail_count` 为 `None`，不用文本猜数。
 - 常驻会话启动时创建的私有 `user://` 目录，在 `WorkerSession.close()` 里没有显式删除。这是读码结论，未实跑验证。

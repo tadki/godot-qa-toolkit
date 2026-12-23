@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.mutation import truth_select
 
 REPO = Path(__file__).resolve().parents[2]
@@ -244,37 +246,37 @@ def test_d2_e2e_main_is_red_on_bad_recipe(tmp_path, monkeypatch, capsys):
 
 def test_d3_state_valid_cannot_bypass_empty_measurement():
     """旧逻辑首分支 state=="valid" 直接放行——D3 注回即红。"""
-    assert truth_select.arms_valid(
+    assert ams.arms_valid(
         {"gut_full": {"state": "valid", "bundles": 1, "pairs": 0,
                       "probes_fired": 0, "vacuous": False}}) is False
     # 旧产物（无 probes 字段）同样不得凭 state=valid 放行
-    assert truth_select.arms_valid(
+    assert ams.arms_valid(
         {"gut_full": {"state": "valid", "bundles": 1, "pairs": 0}}) is False
 
 
 def test_d3_zero_bundles_is_invalid():
-    assert truth_select.arms_valid(
+    assert ams.arms_valid(
         {"gut_full": {"state": "valid", "bridges": 0}}) is False
-    assert truth_select.arms_valid({}) is False
+    assert ams.arms_valid({}) is False
 
 
 def test_d3_legit_empty_and_vacuous_faces_stay_usable():
     # 合法空面：测试确已执行（探针点火）但无归属边
-    assert truth_select.arms_valid(
+    assert ams.arms_valid(
         {"gut_full": {"state": "valid", "bundles": 2, "pairs": 0,
                       "probes_fired": 96, "vacuous": False}}) is True
     # vacuous（零可执行行）
-    assert truth_select.arms_valid(
+    assert ams.arms_valid(
         {"gut_full": {"state": "valid", "bundles": 1, "pairs": 0,
                       "probes_fired": 0, "vacuous": True}}) is True
 
 
 def test_d3_kol_run_error_boundary_stays_usable():
-    assert truth_select.arms_valid(_valid_arms(pairs=1856,
+    assert ams.arms_valid(_valid_arms(pairs=1856,
                                                probes=3_200_000)) is True
     # 旧产物有边（无 probes 字段）保持可用（升级兼容方向：仅零边旧产物
     # fail-loud 促重建）
-    assert truth_select.arms_valid(
+    assert ams.arms_valid(
         {"gut_full": {"state": "valid", "bundles": 1, "pairs": 5}}) is True
 
 
@@ -301,8 +303,8 @@ def test_d3_zero_test_map_fails_resolve_selection_loud(tmp_path, monkeypatch):
         _zero_test_arms()))
     # C3-R20 迁移（定案 20）：地图唯一、位置由代码决定——地图写默认
     # 位置即可，GQT_ATTRIBUTION_MAP 环境变量通道退役。
-    monkeypatch.setenv(truth_select.ENV_MODE, "off")
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    monkeypatch.setenv(ams.ENV_MODE, "off")
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(str(proj), str(target))
     assert "measurement_invalid" in str(ei.value)
 
@@ -327,7 +329,7 @@ def test_d3_legit_empty_map_keeps_zero_ref_short_circuit(tmp_path,
         target.read_bytes()).hexdigest()}, legit)
     doc["recipe_hash_pristine"] = raw
     _write_map_file(proj, doc)
-    monkeypatch.setenv(truth_select.ENV_MODE, "off")
+    monkeypatch.setenv(ams.ENV_MODE, "off")
     sel = truth_select.resolve_selection(str(proj), str(target))
     assert sel["source"] == "runtime_mapping" and sel["zero_ref"] is True
 

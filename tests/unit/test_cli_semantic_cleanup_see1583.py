@@ -156,7 +156,7 @@ class TestMachineContract:
         from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
         from godot_qa_toolkit.measurement.orchestrator import REPORT_VERSION
         from godot_qa_toolkit.measurement.recipe import RECIPE_VERSION
-        from godot_qa_toolkit.mutation.truth_select import SCHEMA_VERSION
+        from godot_qa_toolkit.attrmap.map_source import SCHEMA_VERSION
 
         assert RECIPE_VERSION == "measurement-suite/3"
         assert REPORT_VERSION == "measurement-report/3"

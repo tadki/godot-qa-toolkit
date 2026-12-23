@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 
 
@@ -75,7 +77,7 @@ def _build_map(root: Path, monkeypatch) -> dict:
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
     engine_import_project(root, godot_bin=real_godot, timeout=550)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True
@@ -126,7 +128,7 @@ def test_same_basename_consumption_refuses_to_merge(tmp_path, monkeypatch):
     for ids in ident_sets.values():
         raw.update(ids)
     assert raw == {a_ident, b_ident}, raw
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_line_group_selection(str(root), str(root /
                                                  "calc_sign.gd"), [3])
     assert "ambiguous_test_names" in str(ei.value)

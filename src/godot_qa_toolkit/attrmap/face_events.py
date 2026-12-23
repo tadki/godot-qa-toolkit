@@ -38,7 +38,7 @@ def capture_changed_test_events(project_root: str, doc: dict | None,
     base = doc.get("tests_face")
     if not isinstance(base, dict):
         return {}
-    from .coverlink import current_tests_face
+    from .map_source import current_tests_face
     try:
         current = current_tests_face(project_root)
     except Exception:  # noqa: BLE001 — 探测失败按无证据（不猜测）

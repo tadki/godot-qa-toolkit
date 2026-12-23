@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pytest_bdd import given, scenarios, then, when
 
-from godot_qa_toolkit.mutation.gdself import query_consumers
+from godot_qa_toolkit.gdself import query_consumers
 
 from ._support import fail_step as _fail
 

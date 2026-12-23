@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.map_decision import _increment_decision
 from godot_qa_toolkit.measurement.increment import (
     IncrementError,
-    _increment_decision,
     _merge_arm,
     classify_changes,
     compute_invalidation,

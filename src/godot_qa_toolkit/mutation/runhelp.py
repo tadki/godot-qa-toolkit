@@ -52,7 +52,7 @@ from .reporting import _mutant_record
 from .resume2 import ResumeStoreV2
 from .scopemanifest import build_manifest
 from . import killbail
-from .stagetiming import StageClock
+from ..stagetiming import StageClock
 from ..timing import explicit_timing_meta, resolve_budget
 
 _TIMEOUT_SCALE = 2.0
@@ -85,18 +85,17 @@ class _BaselineDirtyFailure(Exception):
 
 def _auto_scan_tests_glob(file_path: str, project_root: str,
                           select_mode: str = "full",
-                          allow_renew: bool = True) -> str | None:
+) -> str | None:
     """SPEC-001：目标 → 选面 glob（SEE-1581：运行时映射；full=显式全脸）。
 
     SEE-1581：自动选面唯一出处委托 _auto_scan_tests_glob_meta（运行时
     真值映射；A10 后静态强度选面已退役）。§SPEC-035/S4：run 侧调用点显式
-    传 allow_renew=False（续新只在 prepare）。
+    续新只在 prepare（SEE-1771 r5：run 侧零续新由结构保证）。
     """
     from godot_qa_toolkit.mutation import runner as _r
 
     glob, _meta = _r._auto_scan_tests_glob_meta(file_path, project_root,
-                                                select_mode=select_mode,
-                                                allow_renew=allow_renew)
+                                                select_mode=select_mode)
     return glob
 
 
@@ -104,13 +103,14 @@ def _resolve_auto_glob(tests_glob: str | None, file_path: str,
                        project_root: str,
                        selection_meta: dict,
                        select_mode: str = "full",
-                       allow_renew: bool = True) -> tuple[str | None, dict]:
+                       ) -> tuple[str | None, dict]:
     """显式 `--tests` 直过（选测未发生，披露 meta 原样保留）；否则自动选测。
 
     §SPEC-613 判据唯一出处的守门形态：并行规划/串行门共用，禁止按 CLI
     参数推断选测是否发生。select_mode: line/fn/file（严格真值选面，不可用
-    即 fail-loud）| full（显式审计全脸）。allow_renew=False（dry-run）抑制
-    auto 续新（零 GUT），不可用映射仍 fail-loud（不静默全脸）。
+    即 fail-loud）| full（显式审计全脸）。run 侧零续新由结构保证
+    （SEE-1771 r5：续新单链收敛 attrmap refresh 阶梯），不可用映射仍
+    fail-loud（不静默全脸）。
 
     SEE-1587：显式 `--tests` 表示用户接管测试面——在 line/fn 模式下必须
     披露「未使用行级选面」（source=explicit_tests），不得静默。"""
@@ -142,14 +142,12 @@ def _resolve_auto_glob(tests_glob: str | None, file_path: str,
     from godot_qa_toolkit.mutation import runner as _r
 
     return _r._auto_scan_tests_glob_meta(file_path, project_root,
-                                         select_mode=select_mode,
-                                         allow_renew=allow_renew)
+                                         select_mode=select_mode)
 
 
 def _auto_scan_tests_glob_meta(file_path: str,
                                project_root: str,
-                               select_mode: str = "full",
-                               allow_renew: bool = True
+                               select_mode: str = "full"
                                ) -> tuple[str | None, dict]:
     """SEE-1581：选面改运行时真值映射（A09 后静态归属/静态选面零消费者）。
 
@@ -158,18 +156,19 @@ def _auto_scan_tests_glob_meta(file_path: str,
     - 映射说零测试 → zero_ref=True（零引用短路以真值为准）；
     - fn/file 面：无映射 / 过期 / 歧义 → resolve_selection fail-loud 拒跑
       （唯 `--select full` 显式审计面 tests_glob=None，不再派生静态 glob）。
-    allow_renew=False（SEE-1604 D2，dry-run）：仅抑制 auto 续新（零 GUT）；
-    不可用映射仍 fail-loud（不静默全脸，既有契约不动）。
+    dry-run（SEE-1604 D2）：无续新链可关（SEE-1771 r5 run 侧零续新，
+    结构保证）；不可用映射仍 fail-loud（不静默全脸，既有契约不动）。
     meta 由调用方挂入 summary.test_selection（source/reason/mapping 披露）。
     """
-    from .truth_select import MutationSelectionError, resolve_selection
+    from ..attrmap.map_source import MutationSelectionError
+    from .truth_select import resolve_selection
     if (select_mode or "fn").lower() == "full":
         return None, {"source": "full_face", "reason": "explicit_full_face",
                       "tests": [], "zero_ref": False, "mapping": None,
                       "ambiguous_names": []}
     # Owner 定稿：映射不可用 → fail-loud 拒跑（全脸仅显式审计开关）。
-    # dry-run 只关续新（renew=False），不改 fail-loud 语义。
-    sel = resolve_selection(project_root, file_path, renew=allow_renew)
+    # run 侧零续新（SEE-1771 r5 结构保证），不改 fail-loud 语义。
+    sel = resolve_selection(project_root, file_path)
     meta = {"source": sel["source"], "reason": sel["reason"],
             "mapping": sel.get("mapping"), "tests": sel.get("tests", []),
             "zero_ref": sel.get("zero_ref", False),

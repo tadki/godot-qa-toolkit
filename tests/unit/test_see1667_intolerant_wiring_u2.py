@@ -4,7 +4,7 @@
 本文件三例即红——这正是并入项最初的缺陷形态（旗标到不了消费点）。
 
 三形态各经 cli.main 驱动到建图腿（map 缺失 → 自动建图 → 消费点
-`truth_select._intolerant_tests_config()` 读 env → `run_measurement`
+`amb._intolerant_tests_config()` 读 env → `run_measurement`
 收到非 None 的 `intolerant_config`）：默认编排、`--jobs 1`、卡尺串行
 `--tests`。
 """
@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 
 import pytest
+
+from godot_qa_toolkit.attrmap import map_build as amb
 
 from godot_qa_toolkit.cli import main as cli_main
 from godot_qa_toolkit import cli_preflight

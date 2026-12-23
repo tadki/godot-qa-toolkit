@@ -13,7 +13,7 @@ Attribution Map schema、行事实与 CRAP 覆盖口径不变；stable id 保留
   恒等；不可归属行（无可执行语句 span 覆盖）具名返回；
 - 默认行级分组（planning._line_group_chunks）：续行位点按折叠行取测试面
   签名，不再进 no_mapped；stable id 与行列签名不变；
-- coverage 预筛（coverlink.apply_coverage_prefilter）：covered 语句上的
+- coverage 预筛（prefilter.apply_coverage_prefilter）：covered 语句上的
   续行位点留在执行面，未覆盖语句上的续行位点按折叠锚判 uncovered；
 - 卡尺行级测试面（truth_select.resolve_line_group_selection）：--lines
   选中续行位点按折叠行取测试集合；no_mapped_tests 折叠后语义保持；
@@ -28,10 +28,12 @@ from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.mutation import coverlink, truth_select
+from godot_qa_toolkit import coverlink
+from godot_qa_toolkit.mutation import prefilter
+from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.mutation.ops import Mutant, _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
-from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
+from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
 from attribution_fixtures import install_recipe
 
@@ -322,13 +324,13 @@ def _run_prefilter(executed, cov, inst, monkeypatch):
                      binary_kind=None, identity=None, map_path=None):
         return cov, inst, None, "projection_live"
 
-    monkeypatch.setattr(coverlink, "resolve_coverage_for_prefilter",
+    monkeypatch.setattr(prefilter, "resolve_coverage_for_prefilter",
                         fake_resolve)
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         target = Path(td) / "calc.gd"
         target.write_text(SRC_MULTI)
-        return coverlink.apply_coverage_prefilter(
+        return prefilter.apply_coverage_prefilter(
             executed, str(target), td, "res://tests/", None, "linux",
             None, True, {})
 

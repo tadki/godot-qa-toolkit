@@ -159,7 +159,7 @@ def test_full_tests_face_respected_on_gut_side(tmp_path):
 def test_score_lane_writes_no_cache_entries(tmp_path, monkeypatch):
     """`measure risk` 不写覆盖缓存：`save_coverage` 零调用，
     `.qa-cache/gqt-coverage` 不出现。"""
-    from godot_qa_toolkit.mutation import coverlink as cl
+    from godot_qa_toolkit import coverlink as cl
 
     root = _project(tmp_path)
     calls = {"n": 0}
@@ -179,7 +179,7 @@ def test_score_lane_writes_no_cache_entries(tmp_path, monkeypatch):
 
 def test_projection_seam_receives_write_cache_off(tmp_path, monkeypatch):
     """投影缝调用带 write_cache=False（mutation 预筛默认 True 不变）。"""
-    from godot_qa_toolkit.mutation import coverlink as cl
+    from godot_qa_toolkit import coverlink as cl
 
     root = _project(tmp_path)
     kwargs_seen: list[dict] = []
@@ -314,7 +314,7 @@ def test_write_cache_off_skips_binding_computation(tmp_path, monkeypatch):
     """S-11（§SPEC-023）：`write_cache=False`（measure risk 两车道）不得为
     绑定包做整图摘要计算——`_projection_binding` 零调用；默认写缓存路径
     （mutation 预筛）绑定包照算（正对照）。"""
-    from godot_qa_toolkit.mutation import coverlink as cl
+    from godot_qa_toolkit import coverlink as cl
 
     root = _project(tmp_path)
     calls = {"n": 0}

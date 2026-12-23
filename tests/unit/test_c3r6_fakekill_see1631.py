@@ -222,22 +222,6 @@ def test_r6_case_a_noncov_red_test_no_fake_kill(r6_project):
 
 
 
-def test_r6_case_b_cov_red_test_full_path_no_fake_kill(tmp_path):
-    """情况 B：触达产品代码的新失败测试——补表条目 script 为完整
-    res:// 路径，full 面判定数字与基线一致，skip-red marked=3/3。
-
-    SEE-1695 §SPEC-002：改录制回放（真机录制件 + 接缝回放，零引擎，
-    断言逐字保留；重录比对在 test_c3r6_replay_rerecord_see1695）。"""
-    manifest = _r6_replay_recording("case_b")
-    data = _run_case_replay("case_b", manifest, tmp_path)
-    entry = data["entry"]
-    assert entry is not None and entry.get("verdict") == "red"
-    assert entry.get("script") == "res://tests/test_new_red_cov.gd", entry
-    assert data["counts"] == manifest["base_counts"], \
-        (manifest["base_counts"], data["counts"])
-    assert data["marked"] == "3/3", data["marked"]
-
-
 
 @pytest.mark.real_godot
 def test_r6_removal_updates_table(r6_project):
@@ -343,6 +327,39 @@ def test_r8_delete_only_incremental_no_full_rebuild(r6_project):
 
 
 
+
+@pytest.mark.real_godot
+def test_r9_delete_csv_content_renews(r6_project):
+    """C3-R9 退回1：删除非脚本生产内容（csv）→ 一次续新成功、指纹剔除
+    （此前删除只进 drift 不进变更面，续新永远失败）。"""
+    proj, env, _base, _godot = r6_project
+    (proj / "data" / "table.csv").unlink()
+    _renew(proj, env)  # 断言 exit 0——一次续新成功
+    doc = json.loads(
+        (proj / ".qa-cache" / "attribution-map.json").read_text(
+            encoding="utf-8"))
+    assert "data/table.csv" not in (doc.get("production_content_sha256")
+                                    or {})
+
+# ── SEE-1771 r6 恢复（基点 5de854fa 用例体逐字粘回；
+#    改录制回放，真机重录见 tests/unit/recordings/c3r6/PROVENANCE.md）──
+
+def test_r6_case_b_cov_red_test_full_path_no_fake_kill(tmp_path):
+    """情况 B：触达产品代码的新失败测试——补表条目 script 为完整
+    res:// 路径，full 面判定数字与基线一致，skip-red marked=3/3。
+
+    SEE-1695 §SPEC-002：改录制回放（真机录制件 + 接缝回放，零引擎，
+    断言逐字保留；重录比对在 test_c3r6_replay_rerecord_see1695）。"""
+    manifest = _r6_replay_recording("case_b")
+    data = _run_case_replay("case_b", manifest, tmp_path)
+    entry = data["entry"]
+    assert entry is not None and entry.get("verdict") == "red"
+    assert entry.get("script") == "res://tests/test_new_red_cov.gd", entry
+    assert data["counts"] == manifest["base_counts"], \
+        (manifest["base_counts"], data["counts"])
+    assert data["marked"] == "3/3", data["marked"]
+
+
 def test_r8_case_d_mixed_script_inc_vs_full_consistent(tmp_path):
     """C3-R8 退回2：新增脚本里通过与失败并存 → 逐测试落表（pass=green、
     fail=red）；带 --mutate-all 的 mutation 在增量 map 与全量重建 map 上
@@ -359,22 +376,6 @@ def test_r8_case_d_mixed_script_inc_vs_full_consistent(tmp_path):
         (data["inc_counts"], data["full_counts"])
     assert data["inc_counts"]["killed"] and data["inc_counts"]["survived"], \
         data["inc_counts"]
-
-
-
-@pytest.mark.real_godot
-def test_r9_delete_csv_content_renews(r6_project):
-    """C3-R9 退回1：删除非脚本生产内容（csv）→ 一次续新成功、指纹剔除
-    （此前删除只进 drift 不进变更面，续新永远失败）。"""
-    proj, env, _base, _godot = r6_project
-    (proj / "data" / "table.csv").unlink()
-    _renew(proj, env)  # 断言 exit 0——一次续新成功
-    doc = json.loads(
-        (proj / ".qa-cache" / "attribution-map.json").read_text(
-            encoding="utf-8"))
-    assert "data/table.csv" not in (doc.get("production_content_sha256")
-                                    or {})
-
 
 
 def test_r9_case_e_default_line_no_parity_invalidations(tmp_path):

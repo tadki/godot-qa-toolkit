@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from . import gdscan
+from .. import gdscan
 
 # .tscn/.tres ext_resource 的 path 属性
 _EXT_RESOURCE_PATH = re.compile(r'path\s*=\s*"(res://[^"]+)"')

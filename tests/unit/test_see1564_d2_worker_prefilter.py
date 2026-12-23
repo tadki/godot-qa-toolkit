@@ -10,6 +10,7 @@ coverage 通道身份（cold/canonical）；manifest/store2 键维持通道身�
 §3.6 证书 scheme 隔离不动。红线：其余身份成分（ops/godot 版本/wiring/
 gut 哈希）仍全匹配校验——身份不符仍禁用并披露（宁 miss 不假绿）。
 """
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import sys
 from pathlib import Path
@@ -17,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
-from godot_qa_toolkit.mutation.coverlink import save_coverage
+from godot_qa_toolkit.coverlink import save_coverage
 from godot_qa_toolkit.mutation.executor import run_mutation_files
 from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
@@ -49,7 +50,7 @@ def _write_project(tmp_path):
     import attribution_fixtures as _fx
     from godot_qa_toolkit.mutation import truth_select as _truth
     _fx.install_recipe(proj)
-    _truth._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     return proj, target
 
 

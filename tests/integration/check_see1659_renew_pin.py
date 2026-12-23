@@ -97,26 +97,37 @@ def main() -> int:
             return True
         return isinstance(v, ast.Name) and v.id == param and param in params
 
+    # SEE-1771 r5 §SPEC-002：renew 形参已从 resolve_selection 签名结构性
+    # 移除——判据升级为「签名零 renew 形参 + 全部调用面零 renew 关键字」。
+    r0_hits: list[str] = []
     r1_hits: list[str] = []
     r2_hits: list[str] = []
     for rel, tree in trees.items():
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                    and node.name == "resolve_selection":
+                params = {a.arg for a in
+                          getattr(node.args, "posonlyargs", [])
+                          + node.args.args + node.args.kwonlyargs}
+                if "renew" in params:
+                    r0_hits.append(f"{rel}:{node.lineno}")
+    for rel, tree in trees.items():
         for node, params in _iter_calls_with_scope(tree):
             nm = call_name(rel, node)
-            if nm == "resolve_selection":
-                if not explicit_false_or_param_relay(
-                        kw_value(node, "renew"), params, "allow_renew"):
-                    r1_hits.append(f"{rel}:{node.lineno}")
-            elif nm in WRAPPERS:
-                if not explicit_false_or_param_relay(
-                        kw_value(node, "allow_renew"), params, "allow_renew"):
-                    r2_hits.append(f"{rel}:{node.lineno}")
+            if nm == "resolve_selection" or nm in WRAPPERS:
+                for k in node.keywords:
+                    if k.arg in ("renew", "allow_renew"):
+                        (r1_hits if nm == "resolve_selection"
+                         else r2_hits).append(f"{rel}:{node.lineno}")
 
-    for row, hits in (("R1 resolve_selection renew explicit False", r1_hits),
-                      ("R2 wrappers allow_renew explicit False", r2_hits)):
+    for row, hits in (("R0 resolve_selection signature has no renew", r0_hits),
+                      ("R1 resolve_selection calls pass no renew kw", r1_hits),
+                      ("R2 wrapper calls pass no allow_renew kw", r2_hits)):
         print(f"{row:48s} {'PASS' if not hits else 'FAIL'}")
+    print("R0 hits:", r0_hits or [])
     print("R1 hits:", r1_hits or [])
     print("R2 hits:", r2_hits or [])
-    ok = not r1_hits and not r2_hits
+    ok = not r0_hits and not r1_hits and not r2_hits
     print("RENEW-PIN", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 

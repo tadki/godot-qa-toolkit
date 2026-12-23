@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import shadow, shadowpool
@@ -67,7 +69,7 @@ def _write_project(tmp_path):
     import attribution_fixtures as _fx
     from godot_qa_toolkit.mutation import truth_select as _truth
     _fx.install_recipe(proj)
-    _truth._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     (proj / "addons" / "gut" / "gut.gd").write_text("extends Node\n")
     return proj, target
 

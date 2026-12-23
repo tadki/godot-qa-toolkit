@@ -17,6 +17,7 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import io
 import json
@@ -48,7 +49,7 @@ def test_refresh_fresh_map_returns_view_without_unbound_error(tmp_path):
     map-update 裸 traceback，coverage 报 attribution_map_build_failed）。"""
     proj = _make_project(tmp_path)
     map_file = _write_map(proj, _fresh_doc(proj))
-    from godot_qa_toolkit.mutation.map_contract import MapView, refresh
+    from godot_qa_toolkit.attrmap.map_contract import MapView, refresh
 
     outcome = refresh(str(proj), list(_FILES))
     assert outcome.get("fresh") is True
@@ -85,8 +86,8 @@ def test_map_update_no_map_reports_create_and_named_error(tmp_path,
     traceback）。（4d8cb1b 上处理函数 import 即崩，入口整体不可用。）"""
     proj = _make_project(tmp_path)
     _bypass_entry_helpers(monkeypatch, proj)
-    import godot_qa_toolkit.mutation.map_contract as _mc
-    from godot_qa_toolkit.mutation.map_contract import MapContractError
+    import godot_qa_toolkit.attrmap.map_contract as _mc
+    from godot_qa_toolkit.map_errors import MapContractError
 
     def boom(*_a, **_k):
         raise MapContractError(
@@ -112,10 +113,10 @@ def test_prefilter_resolved_path_loads_doc_via_contract_view(tmp_path):
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
     map_file = _write_map(proj, doc)
-    from godot_qa_toolkit.mutation.coverlink import _prefilter_resolve_map
+    from godot_qa_toolkit.mutation.prefilter import prefilter_resolve_map
 
     reasons: list = []
-    resolved, loaded = _prefilter_resolve_map(str(proj), str(map_file),
+    resolved, loaded = prefilter_resolve_map(str(proj), str(map_file),
                                               reasons)
     assert resolved == str(map_file)
     assert loaded is not None, reasons
@@ -133,7 +134,7 @@ def test_missing_feature_sha256_key_predicts_full_when_otherwise_fresh(
     doc = _fresh_doc(proj)
     doc.pop("feature_sha256")
     _write_map(proj, doc)
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), list(_FILES))
     assert st.get("fresh") is False
@@ -151,7 +152,7 @@ def test_refresh_rebuilds_when_verdict_table_missing(tmp_path, monkeypatch):
     stale = _fresh_doc(proj)
     stale.pop("test_verdicts")
     _write_map(proj, stale)
-    from godot_qa_toolkit.mutation import truth_select as _ts
+    import godot_qa_toolkit.attrmap.map_build as _amb
 
     calls: list = []
 
@@ -160,8 +161,9 @@ def test_refresh_rebuilds_when_verdict_table_missing(tmp_path, monkeypatch):
         _write_map(proj, _fresh_doc(proj))
         return None
 
-    monkeypatch.setattr(_ts, "ensure_map", fake_ensure)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    monkeypatch.setattr(_amb, "ensure_map", fake_ensure)
+
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), list(_FILES))
     assert calls, "缺判定表必须触发一次全量重建（ensure_map force）"
@@ -182,7 +184,7 @@ def test_dropped_feature_residue_judged_stale_and_full(tmp_path):
                             {"verdict": "green",
                              "classification": "pre_existing"}}
     _write_map(proj, doc)
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), list(_FILES))
     assert st.get("fresh") is False
@@ -208,7 +210,7 @@ def test_refresh_wraps_alien_increment_leg_failure(tmp_path, monkeypatch):
             "gherkin increment leg failed: preflight red (probe)")
 
     monkeypatch.setattr(_inc, "run_attribution_increment", boom)
-    from godot_qa_toolkit.mutation.map_contract import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         MapContractError, refresh,
     )
 
@@ -233,7 +235,7 @@ def test_status_names_report_recipe_hash_drift(tmp_path):
     demo = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
     demo.write_text(demo.read_text(encoding="utf-8")
                     + "\n# c3r21 d1 probe\n", encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), list(_FILES))
     assert st.get("fresh") is False
@@ -255,7 +257,7 @@ def test_refresh_planned_full_with_content_routes_through_named_leg(
     map_file = _write_map(proj, doc)
     (proj / "prod.gd").write_text("extends Node\n# drifted\n",
                                   encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), list(_FILES))
     assert st.get("would_refresh") == "full", st
@@ -267,7 +269,7 @@ def test_refresh_planned_full_with_content_routes_through_named_leg(
     rebuild_calls: list = []
 
     def fake_measurement(project_root, targets, recipe, **kw):
-        # C3-R32：内容回退全量由计划直派 `_fallback_full_face` →
+        # C3-R32：内容回退全量由计划直派 `fallback_full_face` →
         # `run_measurement`（台账回写保留）——打桩点随执行器面移动；
         # 判别意图不变：经具名回退写台账、不直接 ensure_map 重建。
         leg_calls.append(list(targets))
@@ -286,8 +288,7 @@ def test_refresh_planned_full_with_content_routes_through_named_leg(
         return None
 
     monkeypatch.setattr(_inc, "run_measurement", fake_measurement)
-    monkeypatch.setattr(_ts, "ensure_map", fake_rebuild)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), list(_FILES))
     assert outcome.get("fresh") is True

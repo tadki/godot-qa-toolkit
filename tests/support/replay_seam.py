@@ -64,6 +64,13 @@ _GQT_TMP_RE = re.compile(
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
+# 两类宿主脚本按 PID 隔离命名：beacon 宿主（mutation/beacon.py：
+# `.gqt_beacon_host_{pid}.gd`）与直驱宿主（mutation/directdrive.py：
+# `.gqt_direct_host_{pid}.gd`）——GDScript backtrace 会把各自的 res://
+# 路径写进捕获 out；PID 逐 run 不同，不归一即导致同代码连录
+# semantic_digest 漂移（§SPEC-004 M3 / D-001 实证根因：case_b/case_d
+# 由 beacon 形态触发、case_e 直驱路径另由 direct_host 形态触发）。
+_HOST_SCRIPT_RE = re.compile(r"\.gqt_(beacon|direct)_host_[0-9]+\.gd")
 # 直驱宿主回报本组实际耗时的 marker（§SPEC-019 K-1）——每次运行都不同，
 # 与 GUT 耗时行同类：数值换占位符、标记行保留，否则冷直驱输出文本
 # 无法跨 run 比对（c3r6 case_e 的 semantic_digest 漂移根因）。
@@ -85,6 +92,7 @@ def normalize_text(text: str, root: str, home: str) -> str:
     text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
     text = _UUID_RE.sub("{UUID}", text)
     text = _GUT_TIME_RE.sub("Time {T}s", text)
+    text = _HOST_SCRIPT_RE.sub(r".gqt_\1_host_{PID}.gd", text)
     return _GUT_TIMING_MARKER_RE.sub(r"\1{GUT-MS}", text)
 
 
@@ -152,7 +160,7 @@ def semantic_digest(manifest: dict) -> str:
 SEAM_TARGETS: list[tuple[str, str, str]] = [
     ("mutation_cold_gut", "godot_qa_toolkit.mutation.runner",
      "_run_gut_on_project"),
-    ("measurement_gut", "godot_qa_toolkit.measurement.orchestrator",
+    ("measurement_gut", "godot_qa_toolkit.measurement.baseline",
      "_run_one_gut"),
     ("measurement_gut", "godot_qa_toolkit.measurement.increment_runner",
      "_run_one_gut"),
@@ -162,30 +170,24 @@ SEAM_TARGETS: list[tuple[str, str, str]] = [
      "_run_one_gut"),
     ("hits_merged", "godot_qa_toolkit.measurement.shadowio",
      "_read_hits_merged"),
-    ("hits_merged", "godot_qa_toolkit.measurement.orchestrator",
-     "_read_hits_merged"),
     # 探针 sink 读取（引擎内 pre-run hook 写 user:// 命中文件，回放无
     # 引擎则文件不存在——命中集必须随录制件回放，否则行事实缺失把
     # 通过测试挤出判定表宇宙（case_d 实证）。
-    ("probe_hits", "godot_qa_toolkit.coverage.runner", "_read_hits"),
+    ("probe_hits", "godot_qa_toolkit.coverage.runner", "read_hits"),
     ("probe_hits", "godot_qa_toolkit.measurement.orchestrator",
-     "_read_hits"),
-    ("probe_hits", "godot_qa_toolkit.measurement.diagnose", "_read_hits"),
+     "read_hits"),
+    ("probe_hits", "godot_qa_toolkit.measurement.diagnose", "read_hits"),
     # 归属证据/注册表 sink 读取（增量臂行事实与身份表的真正来源；
     # case_d 实证：缺这条接缝时 mixed_pass 的行事实丢失、不进判定表）。
     ("attr_merged", "godot_qa_toolkit.measurement.shadowio",
      "_read_attr_merged"),
     ("attr_merged", "godot_qa_toolkit.measurement.attribution",
      "_read_attr_merged"),
-    ("attr_merged", "godot_qa_toolkit.measurement.orchestrator",
-     "_read_attr_merged"),
     ("attr_merged", "godot_qa_toolkit.measurement.increment",
      "_read_attr_merged"),
     ("registries", "godot_qa_toolkit.measurement.shadowio",
      "_read_registries"),
     ("registries", "godot_qa_toolkit.measurement.attribution",
-     "_read_registries"),
-    ("registries", "godot_qa_toolkit.measurement.orchestrator",
      "_read_registries"),
     ("registries", "godot_qa_toolkit.measurement.increment",
      "_read_registries"),
@@ -446,9 +448,16 @@ class _SeamHarness:
         self._impl = impl
 
     def __enter__(self):
+        # 两阶段：先完成全部目标模块的导入/属性解析，再统一安装包装器。
+        # 边装边导入会使后导入模块的导入期绑定（如 increment 的
+        # `from .shadowio import _read_attr_merged`）捕获已装包装器，
+        # 被下方 wrap 再次包裹——一次真实调用记两条（回放还会双消费
+        # 录制条目）。导入前置后所有绑定均指向原函数。
+        resolved = [
+            (site, attr, *_import_attr(module_name, attr))
+            for site, module_name, attr in SEAM_TARGETS]
         seen = set()
-        for site, module_name, attr in SEAM_TARGETS:
-            mod, target = _import_attr(module_name, attr)
+        for site, attr, mod, target in resolved:
             if site == "worker_leg":
                 # 类方法补丁：attr 是类，接缝打在其 run_leg 方法上
                 if site in seen:
@@ -550,14 +559,13 @@ def _current_toolchain_report_hash(root: Path) -> "str | None":
     """当前进程工具链身份的 report_recipe_hash（SEE-1726 CI 修复）。
 
     录制件的 map 嵌有录制时工具链哈希（含**已安装 gqt 包元数据版本**，
-    `_inject_toolchain`）；pyproject 版本 bump 后安装元数据随之变化，
+    `inject_toolchain`）；pyproject 版本 bump 后安装元数据随之变化，
     存面哈希与运行时计算必然漂移——物化时以当前身份重算对齐（仅替换
     该一字段；不可得时保持存面，不伪造）。真机重录比对（real-godot）
     不要求两侧该字段同值：跨 run 差异由模板指纹挥发键剔除
     （SEE-1751），不进指纹。"""
     try:
-        from godot_qa_toolkit.mutation.truth_select import \
-            _current_report_recipe_hash_cached
+        from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached
 
         _current_report_recipe_hash_cached.cache_clear()
         return _current_report_recipe_hash_cached(str(root), "")

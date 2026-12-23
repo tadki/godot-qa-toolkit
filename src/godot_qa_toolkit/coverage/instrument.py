@@ -11,11 +11,16 @@ from pathlib import Path
 from ..gd_ast_utils import max_leaf_line
 
 
-def _rt():
-    """运行时经 runner 模块属性解析类型/常量（避免循环导入）。"""
-    import godot_qa_toolkit.coverage.runner as _m
-
-    return _m
+# P1a（§SPEC-005）：类型/常量直取中立叶与 registry.lines/gdtoolkit，
+# 不再经运行时模块回指 runner（instrument 到 runner 的回指边已拆）。
+from .model import BranchItem, BranchSet, ExecutableLine
+from .probe import PROBE_PREFIX, _SINK_DIR_MARKER
+from ..registry.lines import (
+    EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES,
+    IF_BRANCH_NODES as _IF_BRANCH_NODES,
+    elif_head_anchors as _elif_head_anchors,
+)
+from gdtoolkit.parser import parser as gdtoolkit_parser
 
 
 def _tree_depth_walk(node, callback, depth=0, prune=None):
@@ -34,7 +39,7 @@ def _node_line(node) -> int | None:
     return None
 
 
-def _dedupe_sorted(lines: list[_rt().ExecutableLine]) -> list[_rt().ExecutableLine]:
+def _dedupe_sorted(lines: list[ExecutableLine]) -> list[ExecutableLine]:
     seen = set()
     unique = []
     for l in lines:
@@ -67,23 +72,23 @@ def _paren_depths(src: str) -> list[int]:
     return depths
 
 
-def _collect_executable_lines(src: str) -> list[_rt().ExecutableLine]:
+def _collect_executable_lines(src: str) -> list[ExecutableLine]:
     """用 gdtoolkit lark（gather_metadata）找出所有可执行语句的【起始行】。
 
     语句跨多行时只取节点起始行——探针插在语句前，绝不落进表达式内部
     （SEE-1308 实测：探针插进跨行分组表达式内部 → Parse Error）。
     """
-    tree = _rt().gdtoolkit_parser.parse(src, gather_metadata=True)
-    lines: list[_rt().ExecutableLine] = []
+    tree = gdtoolkit_parser.parse(src, gather_metadata=True)
+    lines: list[ExecutableLine] = []
     depths = _paren_depths(src)
 
     def visit(node, depth=0):
         if not hasattr(node, "data"):
             return
-        if node.data in _rt()._EXECUTABLE_NODE_NAMES:
+        if node.data in _EXECUTABLE_NODE_NAMES:
             ln = _node_line(node)
             if ln and ln <= len(depths) and depths[ln - 1] == 0:
-                lines.append(_rt().ExecutableLine(line=ln, node=node.data))
+                lines.append(ExecutableLine(line=ln, node=node.data))
             # 括号内部行（depths>0）不是语句起始位置——即使 AST 报告该行为
             # 语句行（如跨行分组表达式 / lambda 实参行），也绝不插桩。
 
@@ -121,13 +126,13 @@ def _branch_body_line(branch_node) -> "int | None":
     return body_first if body_first is not None else head
 
 
-def _derive_branches(src: str) -> "_rt().BranchSet":
+def _derive_branches(src: str) -> "BranchSet":
     """SPEC-007：分支覆盖 v1 纯推导——行探针命中 + AST 分支结构，零新探针。
 
     if_stmt 的每个子分支（if/elif/else）与 match_stmt 的每个 match_branch
     各计 1 分支。observational：不参与 ok 判定。class_def 剪枝：内部类
     分支体行不在探针面内（防结构性永假分支）。"""
-    tree = _rt().gdtoolkit_parser.parse(src, gather_metadata=True)
+    tree = gdtoolkit_parser.parse(src, gather_metadata=True)
     items: "list" = []
 
     def visit(node, depth=0):
@@ -135,19 +140,19 @@ def _derive_branches(src: str) -> "_rt().BranchSet":
             return
         if node.data == "if_stmt":
             branch_nodes = (c for c in node.children
-                            if hasattr(c, "data") and c.data in _rt()._IF_BRANCH_NODES)
+                            if hasattr(c, "data") and c.data in _IF_BRANCH_NODES)
         elif node.data == "match_stmt":
             branch_nodes = (c for c in node.children
                             if hasattr(c, "data") and c.data == "match_branch")
         else:
             branch_nodes = ()
         for child in branch_nodes:
-            items.append(_rt().BranchItem(line=_branch_body_line(child)))
+            items.append(BranchItem(line=_branch_body_line(child)))
 
     _tree_depth_walk(tree, visit, prune=lambda n: getattr(n, "data", None) == "class_def")
-    return _rt().BranchSet(total=len(items), items=tuple(items))
+    return BranchSet(total=len(items), items=tuple(items))
 
-def _build_manifest(executable_lines: list[_rt().ExecutableLine]) -> list[int]:
+def _build_manifest(executable_lines: list[ExecutableLine]) -> list[int]:
     """probe_id（列表下标）→ 源文件行号。ID-keyed 数据面的 runner 侧映射表。"""
     return [l.line for l in executable_lines]
 
@@ -273,12 +278,12 @@ def _causal_edits(src: str, key_suffix: str, starts: list[int]) -> "list":
         for child in getattr(node, "children", []):
             _visit(child)
 
-    tree = _rt().gdtoolkit_parser.parse(src, gather_metadata=True)
+    tree = gdtoolkit_parser.parse(src, gather_metadata=True)
     _visit(tree)
     return edits
 
 
-def _rewrite_call_sites(src: str, key_suffix: str) -> tuple[str, int]:
+def rewrite_call_sites(src: str, key_suffix: str) -> tuple[str, int]:
     """§SPEC-083 R2：把插桩文件内的 `call_deferred(...)` / `create_timer(...)`
     调用点改写为创建点包装（捕获当前上下文 tag，回调触发时按 tag 因果归属）；
     裸调用同样处理。只改 AST 确认的调用点；不插入换行，行号与探针 manifest
@@ -306,7 +311,7 @@ def _attr_sink_name(sink_name: str) -> str:
 
 
 def _attr_var_name(sink_name: str) -> str:
-    return f"{_rt()._PROBE_PREFIX}a_{_flag_var_suffix(sink_name)}"
+    return f"{PROBE_PREFIX}a_{_flag_var_suffix(sink_name)}"
 
 
 def _probe_calls(src: str, line_to_id: dict[int, int],
@@ -351,7 +356,7 @@ def _probe_calls(src: str, line_to_id: dict[int, int],
                     out.append(_attr_probe_block_text(
                         attr, pid, fn_mode, indent))
             else:
-                out.append(f"{indent}{_rt()._PROBE_PREFIX}{pid}()\n")
+                out.append(f"{indent}{PROBE_PREFIX}{pid}()\n")
         out.append(line_text)
     return out
 
@@ -363,40 +368,40 @@ def _attr_probe_block_text(attr: str, pid: int, fn_mode: bool,
     meta 读 + 一次比较 + 两次数组写；fn_mode=False 保留 hit 级三车道块
     （上轮形态，供单测对照）。计数用显式赋值而非 `+=`：被测仓存在
     「断言源码无 +=」的源文本测试（KOL test_see1116）。"""
-    t = f"{_rt()._PROBE_PREFIX}t{pid}"
+    t = f"{PROBE_PREFIX}t{pid}"
     if not fn_mode:
         return (
             f"{indent}var {t} = Engine.get_meta(\"gqt_cov_ctx\", 0)\n"
             f"{indent}if {t} > 0:\n"
-            f"{indent}\tvar {_rt()._PROBE_PREFIX}s{pid} = {attr}[0]\n"
-            f"{indent}\tif {t} > {_rt()._PROBE_PREFIX}s{pid}.size():\n"
-            f"{indent}\t\t{_rt()._PROBE_PREFIX}s{pid}.resize({t})\n"
-            f"{indent}\t{_rt()._PROBE_PREFIX}s{pid}[{t} - 1] = 1\n"
+            f"{indent}\tvar {PROBE_PREFIX}s{pid} = {attr}[0]\n"
+            f"{indent}\tif {t} > {PROBE_PREFIX}s{pid}.size():\n"
+            f"{indent}\t\t{PROBE_PREFIX}s{pid}.resize({t})\n"
+            f"{indent}\t{PROBE_PREFIX}s{pid}[{t} - 1] = 1\n"
             f"{indent}\t{attr}[3][0] = {attr}[3][0] + 1\n"
             f"{indent}elif {t} < 0:\n"
-            f"{indent}\tvar {_rt()._PROBE_PREFIX}c{pid} = {attr}[1]\n"
-            f"{indent}\tif -{t} > {_rt()._PROBE_PREFIX}c{pid}.size():\n"
-            f"{indent}\t\t{_rt()._PROBE_PREFIX}c{pid}.resize(-{t})\n"
-            f"{indent}\t{_rt()._PROBE_PREFIX}c{pid}[-{t} - 1] = 1\n"
+            f"{indent}\tvar {PROBE_PREFIX}c{pid} = {attr}[1]\n"
+            f"{indent}\tif -{t} > {PROBE_PREFIX}c{pid}.size():\n"
+            f"{indent}\t\t{PROBE_PREFIX}c{pid}.resize(-{t})\n"
+            f"{indent}\t{PROBE_PREFIX}c{pid}[-{t} - 1] = 1\n"
             f"{indent}\t{attr}[3][1] = {attr}[3][1] + 1\n"
             f"{indent}else:\n"
             # 方向③：无主命中记 probe 热点与阶段桶
             # （0 bootstrap / 1 script_gap / 2 shutdown / 3 other）
             f"{indent}\t{attr}[2][{pid}] = {attr}[2].get({pid}, 0) + 1\n"
-            f"{indent}\tvar {_rt()._PROBE_PREFIX}p{pid} = "
+            f"{indent}\tvar {PROBE_PREFIX}p{pid} = "
             f"Engine.get_meta(\"gqt_cov_phase\", 0)\n"
-            f"{indent}\tif {_rt()._PROBE_PREFIX}p{pid} >= 0 "
-            f"and {_rt()._PROBE_PREFIX}p{pid} <= 3:\n"
-            f"{indent}\t\t{attr}[3][{_rt()._PROBE_PREFIX}p{pid} + 2]"
-            f" = {attr}[3][{_rt()._PROBE_PREFIX}p{pid} + 2] + 1\n")
-    p = f"{_rt()._PROBE_PREFIX}p{pid}"
+            f"{indent}\tif {PROBE_PREFIX}p{pid} >= 0 "
+            f"and {PROBE_PREFIX}p{pid} <= 3:\n"
+            f"{indent}\t\t{attr}[3][{PROBE_PREFIX}p{pid} + 2]"
+            f" = {attr}[3][{PROBE_PREFIX}p{pid} + 2] + 1\n")
+    p = f"{PROBE_PREFIX}p{pid}"
     return (
         f"{indent}var {t} = Engine.get_meta(\"gqt_cov_slot\", 0)\n"
         f"{indent}if {t} > 0:\n"
         f"{indent}\t{attr}[0][{t} - 1] = 1\n"
         f"{indent}\t{attr}[1][{t} - 1] = {attr}[1][{t} - 1] + 1\n"
-        f"{indent}\tvar {_rt()._PROBE_PREFIX}k{pid} = {attr}[2].get_or_add({pid}, {{}})\n"
-        f"{indent}\t{_rt()._PROBE_PREFIX}k{pid}[{t} - 1] = 1\n"
+        f"{indent}\tvar {PROBE_PREFIX}k{pid} = {attr}[2].get_or_add({pid}, {{}})\n"
+        f"{indent}\t{PROBE_PREFIX}k{pid}[{t} - 1] = 1\n"
         f"{indent}else:\n"
         # 无主分支（方向③口径不变）：probe 热点 + 阶段桶
         f"{indent}\t{attr}[3][{pid}] = {attr}[3].get({pid}, 0) + 1\n"
@@ -415,7 +420,7 @@ def _flag_var_suffix(sink_name: str) -> str:
 
 
 def _flag_var_name(sink_name: str) -> str:
-    return f"{_rt()._PROBE_PREFIX}m_{_flag_var_suffix(sink_name)}"
+    return f"{PROBE_PREFIX}m_{_flag_var_suffix(sink_name)}"
 
 
 def _flag_sink_parts(sink_name: str, key8: str,
@@ -423,7 +428,7 @@ def _flag_sink_parts(sink_name: str, key8: str,
     """sink 声明与引用（runtime_sink=True：sink 名拼接进程 PID——同一棵
     插桩树可被多个 GUT 进程并发执行而互不写串）。"""
     if runtime_sink:
-        sink_var = f"{_rt()._PROBE_PREFIX}sink_{key8}"
+        sink_var = f"{PROBE_PREFIX}sink_{key8}"
         head = sink_name.rsplit("-", 1)
         sink_expr = (f"\"{head[0]}-\" + str(OS.get_process_id()) + "
                      f"\"-{key8}.txt\"")
@@ -443,7 +448,7 @@ def _flag_attr_decl(sink_name: str, key8: str, runtime_sink: bool,
     if not attribution:
         return attr_decl
     attr = _attr_var_name(sink_name)
-    areg = f"{_rt()._PROBE_PREFIX}areg_{key8}"
+    areg = f"{PROBE_PREFIX}areg_{key8}"
     attr_name = _attr_sink_name(sink_name)
     if runtime_sink:
         attr_head = attr_name.rsplit("-", 1)
@@ -493,7 +498,7 @@ def _flag_probe_block(sink_name: str, count: int,
     _flag_sink_parts / _flag_attr_decl。"""
     var = _flag_var_name(sink_name)
     key8 = _flag_var_suffix(sink_name)
-    reg = f"{_rt()._PROBE_PREFIX}reg_{key8}"
+    reg = f"{PROBE_PREFIX}reg_{key8}"
     sink_decl, sink_ref = _flag_sink_parts(sink_name, key8, runtime_sink)
     attr_decl = _flag_attr_decl(sink_name, key8, runtime_sink, attribution,
                                 causal, fn_mode)
@@ -526,10 +531,10 @@ def _probe_func(sink_name: str, count: int) -> str:
     # 全部命中（SEE-1312 代码走查实测缺陷）。
     code = (
         f"\n\n# qa-toolkit coverage probe (auto-instrumented, never in production)\n"
-        f"static func {_rt()._PROBE_PREFIX}wrapper(probe_id):\n"
-        f"\tvar f = FileAccess.open(\"{_rt()._SINK_DIR_MARKER}{sink_name}\", FileAccess.READ_WRITE)\n"
+        f"static func {PROBE_PREFIX}wrapper(probe_id):\n"
+        f"\tvar f = FileAccess.open(\"{_SINK_DIR_MARKER}{sink_name}\", FileAccess.READ_WRITE)\n"
         f"\tif f == null:\n"
-        f"\t\tf = FileAccess.open(\"{_rt()._SINK_DIR_MARKER}{sink_name}\", FileAccess.WRITE)\n"
+        f"\t\tf = FileAccess.open(\"{_SINK_DIR_MARKER}{sink_name}\", FileAccess.WRITE)\n"
         f"\telse:\n"
         f"\t\tf.seek_end()\n"
         f"\tif f:\n"
@@ -538,8 +543,8 @@ def _probe_func(sink_name: str, count: int) -> str:
     )
     for i in range(count):
         code += (
-            f"static func {_rt()._PROBE_PREFIX}{i}():\n"
-            f"\t{_rt()._PROBE_PREFIX}wrapper({i})\n"
+            f"static func {PROBE_PREFIX}{i}():\n"
+            f"\t{PROBE_PREFIX}wrapper({i})\n"
         )
     return code
 
@@ -593,7 +598,7 @@ def _blocks_from_execs(execs, src: str) -> dict[int, list[int]]:
     return blocks
 
 
-def _instrument_blocks(src: str, sink_name: str,
+def instrument_blocks(src: str, sink_name: str,
                        runtime_sink: bool = False,
                        attribution: bool = False,
                        causal: bool = False,
@@ -608,7 +613,7 @@ def _instrument_blocks(src: str, sink_name: str,
     # SEE-1623 H3：elif 头行不入块入口（其前物理插桩语法非法）；经锚点
     # 并入分支体首语句所在块——体首命中即记 elif 行覆盖。探针几何与
     # 行集纳入前逐字节同构（starts 集合不变）。
-    anchors = _rt()._elif_head_anchors(src)
+    anchors = _elif_head_anchors(src)
     head_lines = set(anchors)
     bmap = _blocks_from_execs(
         [e for e in execs if e.line not in head_lines], src)
@@ -630,7 +635,7 @@ def _instrument_blocks(src: str, sink_name: str,
             starts, bmap)
 
 
-def _instrument(src: str, sink_name: str, flags: bool = False,
+def instrument(src: str, sink_name: str, flags: bool = False,
                 runtime_sink: bool = False,
                 attribution: bool = False,
                 causal: bool = False) -> tuple[str, list[int]]:
@@ -649,7 +654,7 @@ def _instrument(src: str, sink_name: str, flags: bool = False,
     # SEE-1623 H3：elif 头行探针锚定到分支体首语句行发射（头行前物理
     # 插桩语法非法）；锚点缺失（体首不可得）→ 头行探针不发射，行保持
     # 未覆盖（与既有行为一致）。
-    anchors = _rt()._elif_head_anchors(src)
+    anchors = _elif_head_anchors(src)
     insert_at = {h: b for h, b in anchors.items()
                  if h in line_to_id and b in line_to_id}
     body = "".join(_probe_calls(src, line_to_id, flags, sink_name,

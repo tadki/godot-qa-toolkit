@@ -13,8 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from attribution_fixtures import write_map
 from godot_qa_toolkit.measurement import increment as inc_mod
+import godot_qa_toolkit.map_decision as md_mod
 from godot_qa_toolkit.measurement import increment_runner as runner_mod
 from godot_qa_toolkit.measurement import prepcache
 from godot_qa_toolkit.measurement.shadowio import (
@@ -43,7 +46,7 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _map_doc(proj: Path) -> dict:
-    return truth_select.load_map(
+    return ams.load_map(
         proj / ".qa-cache" / "attribution-map.json")
 
 
@@ -61,14 +64,14 @@ def test_refresh_allows_dropped_scripts(tmp_path):
     after["arms"]["gut_full"]["test_to_files"].pop("test_other.gd::test_y")
     after["increment"] = {"rerun_scripts": [], "dropped_scripts":
                           ["test_other.gd"]}
-    truth_select.validate_refresh(before, after)  # 不得抛
+    ams.validate_refresh(before, after)  # 不得抛
 
 
 def test_refresh_requires_script_level_identity(tmp_path):
     """身份比较以脚本名归一：`a.gd::t1` vs `a.gd::t2` 是同一身份。"""
     doc = {"arms": {"gut_full": {"test_to_files": {
         "res://tests/a.gd::t1": ["x.gd"]}}}}
-    assert truth_select._script_names(doc) == {"res://tests/a.gd"}
+    assert ams._script_names(doc) == {"res://tests/a.gd"}
 
 
 def test_stale_recipe_hash_fails_loud(tmp_path):
@@ -78,7 +81,7 @@ def test_stale_recipe_hash_fails_loud(tmp_path):
     doc = json.loads(path.read_text(encoding="utf-8"))
     doc["recipe_hash_pristine"] = "0" * 64
     path.write_text(json.dumps(doc), encoding="utf-8")
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert "recipe_hash_stale" in ei.value.reason
 
@@ -87,7 +90,7 @@ def test_removed_test_script_marks_tests_face_stale(tmp_path):
     proj = _project(tmp_path)
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     (proj / "tests" / "unit" / "test_hit.gd").unlink()
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert "tests_face_drift" in ei.value.reason
 
@@ -98,7 +101,7 @@ def test_ambiguous_test_names_fail_loud(tmp_path):
     (proj / "tests" / "other" / "test_hit.gd").write_text(
         "extends GutTest\nfunc test_ok() -> void:\n\tpass\n")
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert ei.value.reason == "ambiguous_test_names"
 
@@ -112,10 +115,10 @@ def test_map_path_decided_by_code_env_ignored(tmp_path, monkeypatch):
     other = tmp_path / "other.json"
     other.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(other))
-    assert truth_select.map_path(proj) == default_map
+    assert ams.map_path(proj) == default_map
     # 默认位置无图 → None（环境变量不参与任何回退猜测）
     Path(default_map).unlink()
-    assert truth_select.map_path(proj) is None
+    assert ams.map_path(proj) is None
 
 
 def test_selection_dir_keyed_by_script_set(tmp_path):
@@ -202,11 +205,11 @@ def test_function_selection_respects_unavailable_file_selection(tmp_path):
 
 
 def test_ledger_wall_total_sums_events():
-    truth_select.reset_ledger()
-    truth_select._record({"action": "increment", "wall_s": 1.25})
-    truth_select._record({"action": "regenerate", "wall_s": 2.5})
-    assert truth_select.ledger()["wall_s_total"] == 3.75
-    truth_select.reset_ledger()
+    ams.reset_ledger()
+    ams._record({"action": "increment", "wall_s": 1.25})
+    ams._record({"action": "regenerate", "wall_s": 2.5})
+    assert ams.ledger()["wall_s_total"] == 3.75
+    ams.reset_ledger()
 
 
 # --------------------------------------------------------------- increment
@@ -215,13 +218,13 @@ def test_ledger_wall_total_sums_events():
 def test_fallback_reason_precedence_and_calibration():
     empty = {"test_changed": [], "test_new": [], "test_removed": [],
              "prod_changed": [], "prod_new": [], "unknown": []}
-    assert inc_mod._fallback_reason(False, empty, 0, 5, 0.0, 0.5) == \
+    assert md_mod._fallback_reason(False, empty, 0, 5, 0.0, 0.5) == \
         "hash_mismatch_fallback"
-    assert inc_mod._fallback_reason(True, empty, 5, 5, 0.0, 0.5) == \
+    assert md_mod._fallback_reason(True, empty, 5, 5, 0.0, 0.5) == \
         "calibration_due_fallback"
-    assert inc_mod._fallback_reason(True, empty, 4, 5, 0.5, 0.5) == \
+    assert md_mod._fallback_reason(True, empty, 4, 5, 0.5, 0.5) == \
         "incremental"
-    assert inc_mod._fallback_reason(True, empty, 0, 5, 0.51, 0.5) == \
+    assert md_mod._fallback_reason(True, empty, 0, 5, 0.51, 0.5) == \
         "rerun_surface_too_large_fallback"
 
 
@@ -282,7 +285,7 @@ def test_increment_artifact_counts_since_full(tmp_path):
 
 
 def _increment_project(tmp_path: Path) -> tuple[Path, dict, list[str], Path]:
-    """最小增量工程 + 基线产物（不触碰 godot：_inject_toolchain 由用例打桩）。"""
+    """最小增量工程 + 基线产物（不触碰 godot：inject_toolchain 由用例打桩）。"""
     root = tmp_path / "proj"
     (root / "tests" / "unit").mkdir(parents=True)
     (root / "src_game").mkdir()
@@ -331,7 +334,9 @@ def _increment_project(tmp_path: Path) -> tuple[Path, dict, list[str], Path]:
 
 
 def _fake_arm(monkeypatch):
-    monkeypatch.setattr(inc_mod, "_inject_toolchain", lambda root, r: r)
+    import godot_qa_toolkit.measurement.instrument as _instr
+    import godot_qa_toolkit.measurement.toolchain as _tchain
+    monkeypatch.setattr(_tchain, "inject_toolchain", lambda root, r: r)
     monkeypatch.setattr(
         inc_mod, "_run_increment_arm",
         lambda root, targets, recipe, rerun, timeout_s, causal:

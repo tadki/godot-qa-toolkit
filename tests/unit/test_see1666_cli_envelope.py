@@ -789,10 +789,10 @@ class TestMeasureRunEvidenceAndShardDirs:
             stdout = "res://tests/unit/test_x.gd\n* test_ok\n"
             stderr = ""
 
-        monkeypatch.setattr(
-            arms, "_orch",
-            lambda name: (lambda shadow, args, timeout_s,
-                          env=None, gate_root=None: (_R(), None)))
+        # P4b（r2.7）：_orch 缝已撤，替身改打 shadowio 同一探针体。
+        from godot_qa_toolkit.measurement import shadowio as _shadowio
+        monkeypatch.setattr(_shadowio, "_run_one_gut",
+                            lambda *a, **k: (_R(), None))
         ro = tmp_path / "ro"
         ro.mkdir()
         ro.chmod(0o500)
@@ -927,7 +927,7 @@ class TestMeasureRunPathTouchPoints:
 
 class TestCreateSuiteDirMarkerFailureNoResidue:
     """§SPEC-007（QA O2，LOW）：私有套件目录建成但所有权标记写失败时，
-    失败前回收刚建的目录（半建的未标记目录不得残留——`_cleanup_suite_dir`
+    失败前回收刚建的目录（半建的未标记目录不得残留——`cleanup_suite_dir`
     会把它判 kept-caller-owned 而永久遗留）。"""
 
     def test_marker_failure_leaves_no_dir(self, tmp_path, monkeypatch):

@@ -14,6 +14,8 @@ import subprocess
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.cli import main as cli_main
 from godot_qa_toolkit.cli import _git_diff_targets
 
@@ -108,32 +110,31 @@ def _map_fixture(tmp_path, monkeypatch):
         ]}}), encoding="utf-8")
     write_map(root, {"src/other.gd": []})
     from godot_qa_toolkit.mutation import truth_select as ts
-    ts._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     return root
 
 
 def test_gate_guidance_refresh_suggested_for_universe_target(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.truth_select import MutationSelectionError, \
-        resolve_selection
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     root = _map_fixture(tmp_path, monkeypatch)
     # src/a.gd 在生产宇宙（rules include）但映射未绑定 → refresh 指引保留
     with pytest.raises(MutationSelectionError) as ei:
-        resolve_selection(str(root), str(root / "src" / "a.gd"), renew=False)
+        resolve_selection(str(root), str(root / "src" / "a.gd"))
     assert "target_not_in_map_universe" in str(ei.value)
     assert "refresh the map" in str(ei.value.detail or "")
 
 
 def test_gate_guidance_names_non_production_instead_of_refresh(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.truth_select import MutationSelectionError, \
-        resolve_selection
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     root = _map_fixture(tmp_path, monkeypatch)
     # tests/test_x.gd 是宇宙外非生产文件：refresh 按构造不可能成功——
     # 文案必须指向「production scope universe」而非 refresh the map。
     with pytest.raises(MutationSelectionError) as ei:
-        resolve_selection(str(root), str(root / "tests" / "test_x.gd"),
-                          renew=False)
+        resolve_selection(str(root), str(root / "tests" / "test_x.gd"))
     assert "target_not_in_map_universe" in str(ei.value)
     detail = str(ei.value.detail or "")
     assert "outside the project's production scope universe" in detail

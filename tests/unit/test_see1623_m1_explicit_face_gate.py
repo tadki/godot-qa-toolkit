@@ -11,6 +11,8 @@ ensure_map（映射构建对显式面非必需）；映射前置只约束默认 
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
+from godot_qa_toolkit.attrmap import map_source as ams
 
 from pathlib import Path
 
@@ -106,7 +108,7 @@ class TestExplicitTestsSkipEnsureMap:
 
         called: list = []
         import godot_qa_toolkit.mutation.truth_select as ts
-        monkeypatch.setattr(ts, "ensure_map",
+        monkeypatch.setattr(amb, "ensure_map",
                             lambda *a, **k: called.append(1))
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")
         monkeypatch.setattr(cli_mutation_run, "_dispatch_mutation",
@@ -151,13 +153,13 @@ class TestExplicitTestsSkipEnsureMap:
 
         # C3-R12：prepare 续新收口单点 _prepare_map_fresh（内部经
         # map_contract.refresh；S1：ensure_map 不再被消费方直接调用）。
-        import godot_qa_toolkit.mutation.map_contract as mc
+        import godot_qa_toolkit.attrmap.map_contract as mc
 
         monkeypatch.setattr(mc, "refresh",
                             lambda *a, **k: called.append(1))
         # conftest 的单元形态默认 MAP_MODE=off；本用例要验证 map 源续新，
         # 显式放开（与 GQT_MUTATION_BASELINE_SOURCE=map 配套）。
-        monkeypatch.setattr(ts, "mode", lambda: "auto")
+        monkeypatch.setattr(ams, "mode", lambda: "auto")
 
         monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "map")
         monkeypatch.setattr(cli_mutation_run, "_dispatch_mutation",

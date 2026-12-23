@@ -1,6 +1,7 @@
 """§SPEC-1420-04（报告 id 列）+ §SPEC-1420-10（一致性回归：差分 vs
 --mutate-all 全量跑 verdict 完全一致 / untouched 全披露）。
 """
+from godot_qa_toolkit.attrmap import map_source as ams
 
 import sys
 from pathlib import Path
@@ -163,8 +164,8 @@ class TestDiffVsMutateAllConsistency:
             _fx.install_recipe(proj)
             _fx.line_facts_map(proj, {"test_x.gd::test_x": {"calc.gd": [2, 5]}},
                                instrumentable={"calc.gd": [2, 5]})
-            _ts._fresh_recipe_hash.cache_clear()
-            _ts._test_scripts_by_name.cache_clear()
+            ams._fresh_recipe_hash.cache_clear()
+            ams._test_scripts_by_name.cache_clear()
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         monkeypatch.setattr(mrunner, "_run_gut_on_project", mk_kill_all())

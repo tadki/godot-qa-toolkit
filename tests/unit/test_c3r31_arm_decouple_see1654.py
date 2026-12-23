@@ -66,8 +66,8 @@ def _ladder(monkeypatch: pytest.MonkeyPatch, proj: Path, doc: dict,
     """驱动续新阶梯（准备函数替换为记录器），返回 {动作: 参数}。
     C3-R32：腿形参改为计划对象——feature 臂级原因取
     `plan.feature.reason`。"""
-    import godot_qa_toolkit.mutation.map_contract as mc
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.map_contract as mc
+    import godot_qa_toolkit.attrmap.verdict_source as vs
 
     calls: dict = {"full": 0, "increment": 0, "increment_kwargs": {}}
 
@@ -84,7 +84,7 @@ def _ladder(monkeypatch: pytest.MonkeyPatch, proj: Path, doc: dict,
 
     monkeypatch.setattr(vs, "_prepare_full_rebuild", fake_full)
     monkeypatch.setattr(vs, "_prepare_increment_renewal", fake_inc)
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
 
     changed, drift, _ok = _prepare_drift_state(doc, str(proj), files)
     mc._renewal_ladder(doc, str(proj), str(
@@ -106,7 +106,7 @@ def test_d8_missing_table_plus_feature_drift_routes_full(
     feat.write_text(feat.read_text(encoding="utf-8") + "\n# drift\n",
                     encoding="utf-8")
     _write_map(proj, doc)
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), [])
     assert st.get("would_refresh") == "full", st

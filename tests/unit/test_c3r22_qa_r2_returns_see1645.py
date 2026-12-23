@@ -48,7 +48,7 @@ def _fresh_hash_in_subprocess(proj: Path, *, with_bin: bool) -> str:
         f"{json.dumps(str(Path(__file__).resolve().parents[2] / 'src'))}); "
         "sys.path.extend(sys.path); "  # SEE-1658 S6：机器用户目录字面量清除
 
-        "from godot_qa_toolkit.mutation.truth_select import "
+        "from godot_qa_toolkit.attrmap.map_source import "
         "_fresh_recipe_hash; "
         "h = _fresh_recipe_hash(sys.argv[1]); "
         "print(h if h else '')"
@@ -113,7 +113,7 @@ def test_status_names_report_hash_drift_alongside_pristine(tmp_path):
     cache.mkdir()
     (cache / "attribution-map.json").write_text(json.dumps(doc),
                                                 encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []

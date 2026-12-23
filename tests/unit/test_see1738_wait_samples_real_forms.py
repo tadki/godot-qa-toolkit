@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 
@@ -98,7 +100,7 @@ def test_wait_samples_shared_across_runs(tmp_path, monkeypatch):
         if key in env:
             monkeypatch.setenv(key, env[key])
     from godot_qa_toolkit.mutation import truth_select
-    monkeypatch.delenv(truth_select.ENV_MODE, raising=False)
+    monkeypatch.delenv(ams.ENV_MODE, raising=False)
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     monkeypatch.delenv("GQT_MUTATION_WORKER", raising=False)

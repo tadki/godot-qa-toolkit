@@ -1,16 +1,17 @@
 """SEE-1754 §SPEC-010：测试身份归一公共底座。
 
-`equivalent._guard_variants`（宽松归一）与 `verdict_source._red_entries`
-（判定表守恒 + 脚本恢复）共用同一无依赖归一 helper；fail-loud 守恒语义
-只留在 verdict_source 侧，equivalent 侧不因判定表缺失而失败。
+`equivalent._guard_variants`（宽松归一）与 `attrmap.map_view._red_entries`
+（判定表守恒 + 脚本恢复，`verdict_source` 再导出同一函数）共用同一无依赖归一
+helper；fail-loud 守恒语义在 `attrmap.map_view` 侧，equivalent 侧不失败。
 """
 
 from __future__ import annotations
 
 import pytest
 
-from godot_qa_toolkit.mutation import equivalent, test_identity, \
-    verdict_source
+from godot_qa_toolkit.attrmap import map_view as verdict_source_view
+from godot_qa_toolkit import test_identity
+from godot_qa_toolkit.mutation import equivalent
 
 
 def test_normalize_base_strips_res_and_dot_slash():
@@ -66,10 +67,10 @@ def test_equivalent_guard_variants_share_helper():
 
 
 def test_red_entries_keeps_conservation_fail_loud():
-    """判定表守恒（§SPEC-025）只在 verdict_source：缺 test_verdicts 具名
-    raise，不得当空红集静默放行。"""
-    with pytest.raises(verdict_source.BaselineSourceError):
-        verdict_source._red_entries({"tests_face": ["tests/a.gd"]})
+    """判定表守恒（§SPEC-025）在 `attrmap.map_view._red_entries`：缺
+    test_verdicts 具名 raise（`BaselineSourceError`），不当空红集放行。"""
+    with pytest.raises(verdict_source_view.BaselineSourceError):
+        verdict_source_view._red_entries({"tests_face": ["tests/a.gd"]})
 
 
 def test_equivalent_guard_table_lenient_without_verdicts():
@@ -82,6 +83,6 @@ def test_red_entries_script_resolution_uses_shared_helper():
     doc = {"tests_face": ["tests/unit/foo.gd"],
            "test_verdicts": {"foo.gd::test_red": {
                "verdict": "red", "classification": "new"}}}
-    reds = verdict_source._red_entries(doc)
+    reds = verdict_source_view._red_entries(doc)
     assert reds["foo.gd::test_red"][1] == "res://tests/unit/foo.gd"
     assert reds["foo.gd::test_red"][2] == "test_red"

@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from godot_qa_toolkit.mutation import truth_select
 from attribution_fixtures import write_map
 
@@ -46,7 +48,7 @@ def test_fresh_map_yields_exact_selection_dir(tmp_path):
 
 def test_no_map_fails_loud_strict(tmp_path):
     proj = _project(tmp_path)
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert ei.value.reason == "no_attribution_map"
     # lenient 旁路（证书归属）返回 full_face 描述，不抛
@@ -70,7 +72,7 @@ def test_test_face_drift_marks_stale(tmp_path):
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     (proj / "tests" / "unit" / "test_hit.gd").write_text(
         "extends GutTest\nfunc test_ok() -> void:\n\tpass\n# drift\n")
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert "tests_face_drift" in ei.value.reason
     sel = truth_select.resolve_selection(proj, str(proj / "calc.gd"),
@@ -82,7 +84,7 @@ def test_file_drift_marks_stale(tmp_path):
     proj = _project(tmp_path)
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok"]})
     (proj / "calc.gd").write_text(TARGET + "\n# drift\n")
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert "file_binding" in ei.value.reason
 
@@ -95,7 +97,7 @@ def test_hard_failed_measurement_is_not_truth(tmp_path):
                                       "invalid_reason": "run_error",
                                       "bundles": 0, "pairs": 0}}
     Path(path).write_text(json.dumps(doc), encoding="utf-8")
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
+    with pytest.raises(ams.MutationSelectionError) as ei:
         truth_select.resolve_selection(proj, str(proj / "calc.gd"))
     assert "measurement_invalid" in ei.value.reason
 
@@ -125,21 +127,21 @@ def test_refresh_validation_rejects_lost_identities(tmp_path):
     proj = _project(tmp_path)
     write_map(proj, {"calc.gd": ["test_hit.gd::test_ok",
                                  "test_other.gd::test_y"]})
-    before = truth_select.load_map(proj / ".qa-cache" /
+    before = ams.load_map(proj / ".qa-cache" /
                                    "attribution-map.json")
     after = json.loads(json.dumps(before))
     after["increment"] = {"rerun_scripts": ["test_hit.gd"],
                           "dropped_scripts": []}
     after["arms"]["gut_full"]["test_to_files"] = {
         "test_hit.gd::test_ok": ["calc.gd"]}
-    with pytest.raises(truth_select.MutationSelectionError) as ei:
-        truth_select.validate_refresh(before, after)
+    with pytest.raises(ams.MutationSelectionError) as ei:
+        ams.validate_refresh(before, after)
     assert ei.value.reason == "refresh_lost_identities"
 
 
 def test_unique_tmp_files_differ(tmp_path):
-    a = truth_select._unique_tmp(str(tmp_path / "m.json"))
-    b = truth_select._unique_tmp(str(tmp_path / "m.json"))
+    a = ams._unique_tmp(str(tmp_path / "m.json"))
+    b = ams._unique_tmp(str(tmp_path / "m.json"))
     assert a != b and Path(a).parent == tmp_path
     Path(a).unlink()
     Path(b).unlink()
@@ -152,7 +154,7 @@ def test_ownership_source_runtime_and_none_without_map(tmp_path, capsys):
     assert owner.source == "runtime_mapping"
     assert owner.owner_of("test_ok") == "res://tests/unit/test_hit.gd"
     # A09：无映射 → None（证书不产出，保守重跑）+ 具名披露；不静态兜底
-    truth_select.reset_ledger()
+    ams.reset_ledger()
     (proj / ".qa-cache" / "attribution-map.json").unlink()
     owner2 = truth_select.ownership_for(str(proj), str(proj / "calc.gd"))
     assert owner2 is None

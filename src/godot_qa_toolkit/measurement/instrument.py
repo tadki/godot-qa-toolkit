@@ -9,12 +9,11 @@ from pathlib import Path
 
 from ..grammar_override import GrammarDriftError
 from ..coverage.runner import (
-    _instrument,
-    _instrument_blocks,
-    _rewrite_call_sites,
+    instrument,
+    instrument_blocks,
+    rewrite_call_sites,
 )
 from ..digest import sha256_text
-from ..gutexec.engine import godot_command
 from .attribution import ATTRIBUTION_ALGO_TAG
 from .backup import file_key8
 from .probe_templates import (
@@ -50,42 +49,6 @@ def _hook_templates(test_attribution: bool,
     return _FLUSHER_GD, _PRE_HOOK_GD
 
 
-def _inject_toolchain(root: Path, recipe: dict) -> dict:
-    """PR-A L1 预留的编排器职责：测量时注入真实 toolchain 版本并重算
-    recipe_hash（注入路径下版本变化即 recipe 变化）。加载态先 verify
-    （防篡改），注入后重 hash 再作为测量身份。"""
-    import re as _re
-
-    from ..gherkin import OPS_VERSION
-    toolchain = dict(recipe.get("toolchain", {}))
-    toolchain["ops_version"] = OPS_VERSION
-    try:
-        from importlib.metadata import version as _pkg_version
-        toolchain["gqt_version"] = _pkg_version("godot-qa-toolkit")
-    except Exception:  # noqa: BLE001 — editable 安装无 metadata 时回落
-        toolchain["gqt_version"] = "unknown"
-    cfg = root / "addons" / "gut" / "plugin.cfg"
-    if cfg.is_file():
-        m = _re.search(r'version\s*=\s*"([^"]+)"', cfg.read_text(encoding="utf-8"))
-        if m:
-            toolchain["gut_version"] = m.group(1)
-    try:
-        # §SPEC-010 ①：版本探测并入 mutation.identity 的同源进程内缓存
-        # （键 = 二进制路径 + mtime_ns）——每次 plan 构建不再裸跑一次
-        # --version。V3 自身口径保持：60s 超时（未命中时生效）、rc 门、
-        # stdout 首行、失败静默保持原值；探测失败不新增缓存。
-        from ..mutation.identity import godot_version_probe
-        probe = godot_version_probe(godot_command(), timeout_s=60)
-        if probe is not None and probe[0] == 0 and probe[1].strip():
-            toolchain["godot_version"] = probe[1].strip().splitlines()[0]
-    except Exception:  # noqa: BLE001 — 版本探测失败保持原值
-        pass
-    recipe = dict(recipe)
-    recipe["toolchain"] = toolchain
-    from .recipe import recipe_hash as _recipe_hash
-    recipe["recipe_hash"] = _recipe_hash(recipe)
-    return recipe
-
 
 def _load_cached_templates(root: Path, rel: str, src_sha: str,
                            recipe_hash: str, base_algo: str, algo_used: str,
@@ -118,10 +81,10 @@ def _plain_instrument(src: str, tpl_sink: str,
                       block_compress: bool) -> tuple[str, list, dict]:
     """plain 臂（gherkin）插桩：hit 级块压缩或 flag 形态。"""
     if block_compress:
-        inst_plain, probe_lines, block_map = _instrument_blocks(
+        inst_plain, probe_lines, block_map = instrument_blocks(
             src, tpl_sink, runtime_sink=True)
     else:
-        inst_plain, probe_lines = _instrument(
+        inst_plain, probe_lines = instrument(
             src, tpl_sink, flags=True, runtime_sink=True)
         block_map = {}
     return inst_plain, probe_lines, block_map
@@ -137,14 +100,14 @@ def _attr_instrument(rel: str, src: str, tpl_sink: str, probe_lines: list,
     inst_src = src
     if attribution_causal:
         # §SPEC-083 R2：创建点包装（行号不变，manifest 不受影响）
-        inst_src, _sites = _rewrite_call_sites(src, file_key8(rel))
+        inst_src, _sites = rewrite_call_sites(src, file_key8(rel))
     if block_compress:
         attr_probe_ids = frozenset(range(len(probe_lines)))
-        return _instrument_blocks(
+        return instrument_blocks(
             inst_src, tpl_sink, runtime_sink=True,
             attribution=True, causal=attribution_causal,
             attr_probe_ids=attr_probe_ids)[0]
-    return _instrument(
+    return instrument(
         inst_src, tpl_sink, flags=True, runtime_sink=True,
         attribution=True, causal=attribution_causal)[0]
 

@@ -15,6 +15,7 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import json
 import os
@@ -64,8 +65,8 @@ def _create_map_via_refresh(proj: Path, monkeypatch) -> dict:
 
     import godot_qa_toolkit.mutation.truth_select as ts
 
-    monkeypatch.setattr(ts, "_ensure_generate", fake_generate)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    monkeypatch.setattr(amb, "_ensure_generate", fake_generate)
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), [])
     assert outcome.get("fresh") is True, outcome
@@ -147,8 +148,8 @@ def test_spec058_increment_map_write_creates_self_ignore(
     def no_full_fallback(*a, **k):
         raise AssertionError("本测夹具必须走增量腿而非具名全量回退")
 
-    monkeypatch.setattr(inc_mod, "_fallback_full_face", no_full_fallback)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    monkeypatch.setattr(inc_mod, "fallback_full_face", no_full_fallback)
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     outcome = refresh(str(proj), [])
     assert called, "本测必须经 run_attribution_increment 增量腿"

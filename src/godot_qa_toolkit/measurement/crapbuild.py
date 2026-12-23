@@ -10,7 +10,7 @@ import json
 import math
 from pathlib import Path
 
-from .backup import MeasurementError
+from .errors import MeasurementError
 from .shadowio import _read_hits_merged
 
 

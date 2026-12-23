@@ -12,7 +12,7 @@ from pathlib import Path
 
 from godot_qa_toolkit.mutation import runner
 from godot_qa_toolkit.mutation.reporting import _mutation_report
-from godot_qa_toolkit.mutation.truth_select import _intolerance_draft_annex
+from godot_qa_toolkit.attrmap.map_source import _intolerance_draft_annex
 from godot_qa_toolkit.measurement import arms
 
 
@@ -144,8 +144,7 @@ def test_arms_draft_on_first_touch_keeps_git_clean(tmp_path):
 
 
 def test_refresh_draft_persist_on_first_touch_keeps_git_clean(tmp_path):
-    from godot_qa_toolkit.mutation.truth_select import (
-        _persist_intolerance_draft)
+    from godot_qa_toolkit.attrmap.map_source import _persist_intolerance_draft
 
     root = _git_init_project(tmp_path)
     after = {"arms": {"gut_full": {"test_failures": {"new_pairs": [

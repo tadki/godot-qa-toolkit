@@ -16,8 +16,12 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
+import godot_qa_toolkit.measurement.shadowio as shadowio
+
 import pytest
 
+import godot_qa_toolkit.measurement.orchestrator as orch
+import godot_qa_toolkit.measurement.arms_stage as arms_stage
 from godot_qa_toolkit.measurement.orchestrator import (
     MeasurementError,
     REPORT_VERSION,
@@ -261,7 +265,7 @@ def test_gut_timeout_records_wall_and_sentinel(project, tmp_path, monkeypatch):
         _t.sleep(0.01)
         raise orch.MeasurementError(f"GUT timed out after {timeout_s}s")
 
-    monkeypatch.setattr(orch, "_run_one_gut", fake_gut)
+    monkeypatch.setattr(shadowio, "_run_one_gut", fake_gut)
     report = run_measurement(project, _targets(project), recipe)
     for arm in report["arms"]:
         assert arm["timed_out"] is True
@@ -391,9 +395,9 @@ def test_flag_instrument_zero_io_hit_lines_and_substitution():
     I/O token，也不得出现自定义 probe 函数调用；sink 名等长替换后除 sink
     名外逐字节一致且插桩产物仍合法。"""
     from gdtoolkit.parser import parser as gd_parser
-    from godot_qa_toolkit.coverage.runner import _instrument
+    from godot_qa_toolkit.coverage.runner import instrument
 
-    inst_a, manifest_a = _instrument(
+    inst_a, manifest_a = instrument(
         TARGET_SRC, "qa-coverage-hits-aaaa-12345678.txt", flags=True)
     hit_lines = re.findall(
         r"^\s*__qa_cov_probe_m_[0-9a-f]{8}\[(\d+)\] = 1$", inst_a, re.M)
@@ -470,13 +474,13 @@ def test_flag_var_names_unique_per_file_no_inheritance_collision():
     解析到父类数组造成索引越界。per-file 唯一变量名必须消除两者。"""
     import re as _re
 
-    from godot_qa_toolkit.coverage.runner import _instrument
+    from godot_qa_toolkit.coverage.runner import instrument
 
     parent_src = "extends Node\n\nfunc p() -> void:\n\tpass\n"
     child_src = "extends \"res://parent.gd\"\n\nfunc c() -> void:\n\tpass\n"
-    inst_p, _ = _instrument(
+    inst_p, _ = instrument(
         parent_src, "qa-coverage-hits-u1-aaaaaaaa.txt", flags=True)
-    inst_c, _ = _instrument(
+    inst_c, _ = instrument(
         child_src, "qa-coverage-hits-u1-bbbbbbbb.txt", flags=True)
     var_p = _re.search(r"static var (__qa_cov_probe_m_\w+): Array", inst_p)
     var_c = _re.search(r"static var (__qa_cov_probe_m_\w+): Array", inst_c)
@@ -857,10 +861,8 @@ def test_xdg_tmp_dirs_cleaned_on_sink_read_exception(project: Path,
                                                      tmp_path: Path,
                                                      monkeypatch):
     """§SPEC-059b：sink 读回抛异常时，分片 XDG 临时目录仍被清理（不残留）。"""
-    import glob as g
-    import tempfile as tf
+    import glob as g, tempfile as tf
 
-    import godot_qa_toolkit.measurement.orchestrator as orch
 
     def boom(*a, **k):
         raise OSError("sink read exploded")
@@ -869,7 +871,7 @@ def test_xdg_tmp_dirs_cleaned_on_sink_read_exception(project: Path,
     # TMPDIR 下断言空转
     pattern = str(Path(tf.gettempdir()) / "gqt-shard-*")
 
-    monkeypatch.setattr(orch, "_read_hits_merged", boom)
+    monkeypatch.setattr(shadowio, "_read_hits_merged", boom)
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
     before = set(g.glob(pattern))
@@ -942,10 +944,8 @@ def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
     """§SPEC-060e/063f 反例（Revy M-1/L-3）：worker 异常注入点在 XDG 创建
     **之后**（_run_one_gut 抛出），断言非空转——已创建的分片 XDG 临时目录
     仍被清理。"""
-    import glob as g
-    import tempfile as tf
+    import glob as g, tempfile as tf
 
-    import godot_qa_toolkit.measurement.orchestrator as orch
     pattern = str(Path(tf.gettempdir()) / "gqt-shard-*")
 
     calls = {"n": 0}
@@ -954,7 +954,7 @@ def test_xdg_tmp_dirs_cleaned_on_worker_build_exception(project, tmp_path,
         calls["n"] += 1
         raise OSError("gut worker exploded")
 
-    monkeypatch.setattr(orch, "_run_one_gut", boom)
+    monkeypatch.setattr(shadowio, "_run_one_gut", boom)
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
     before = set(g.glob(pattern))
@@ -1133,13 +1133,12 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
         project, tmp_path, monkeypatch):
     """§SPEC-062C 反例：逐轮新增命中 → rounds_used == bound 且
     converged=false（未收敛如实披露，不伪造确定性）。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch
 
     monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
     recipe, _ = _recipe(project, tmp_path)
     sp.run = FakeGodot(project)
 
-    real_merged = orch._read_hits_merged
+    real_merged = arms_stage._read_hits_merged
 
     def growing_merged(root, run_uuid, rel, manifest, xdg_homes,
                        retain_dir=None, consume=True):
@@ -1157,7 +1156,7 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
                 hits = set(hits) | {int(extra)}
         return hits, probes
 
-    monkeypatch.setattr(orch, "_read_hits_merged", growing_merged)
+    monkeypatch.setattr(arms_stage, "_read_hits_merged", growing_merged)
     report = run_measurement(project, _targets(project), recipe,
                            gherkin_repeats=3, gherkin_adaptive=True)
     arm_b = next(a for a in report["arms"] if a["arm"] == "gherkin")
@@ -1173,7 +1172,6 @@ def test_flusher_drains_in_predelete_not_exit_tree():
     _exit_tree 早于引擎关停相位会丢 autoload shutdown 命中；drain 必须挂
     NOTIFICATION_PREDELETE（孤儿节点析构晚于 autoload 退出相位，隔离实验
     实证双标记全捕获）。"""
-    import godot_qa_toolkit.measurement.orchestrator as orch
 
     assert "NOTIFICATION_PREDELETE" in orch._FLUSHER_GD
     assert "func _exit_tree" not in orch._FLUSHER_GD
@@ -1431,7 +1429,8 @@ def test_coverage_limitation_requires_file_and_reason(project, tmp_path):
 def test_parse_failing_pairs_summary_and_gqt_run_normalization():
     """§SPEC-064a/b 解析钉定：Summary 段 ("", test) 未归因对纳入；.gqt-run
     per-run uuid 归一为 `.gqt-run-*`（跨 run 基线可比）。"""
-    from godot_qa_toolkit.measurement.orchestrator import _parse_failing_pairs
+    # P4b（r2.7）：唯一实现迁 measurement/baseline
+    from godot_qa_toolkit.measurement.baseline import _parse_failing_pairs
     out = (
         "res://gherkin/generated/.gqt-run-ab12cd34/generated/test_x.gd\n"
         "* test_known\n"

@@ -15,9 +15,9 @@ from godot_qa_toolkit.measurement.increment import (
 
 
 def _gh(ident: str) -> "str | None":
-    from godot_qa_toolkit.measurement.attribution import _gherkin_feature_of
+    from godot_qa_toolkit.measurement.attribution import gherkin_feature_of
 
-    return _gherkin_feature_of(ident)
+    return gherkin_feature_of(ident)
 
 
 # --------------------------------------------------------------------------

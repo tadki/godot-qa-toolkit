@@ -194,7 +194,7 @@ def _map_doc(face: dict[str, str]) -> dict:
 
 
 def test_capture_change_events_classifies_new_and_changed(tmp_path):
-    from godot_qa_toolkit.mutation.face_events import \
+    from godot_qa_toolkit.attrmap.face_events import \
         capture_changed_test_events
     face_file = tmp_path / "tests" / "unit" / "test_a.gd"
     face_file.parent.mkdir(parents=True)
@@ -225,7 +225,7 @@ def test_capture_change_events_classifies_new_and_changed(tmp_path):
 
 def test_capture_change_events_helper_files_not_prioritised(tmp_path):
     """helper/mock（非 GUT 收集面）漂移不进入优先组。"""
-    from godot_qa_toolkit.mutation.face_events import \
+    from godot_qa_toolkit.attrmap.face_events import \
         capture_changed_test_events
     p = tmp_path / "tests" / "unit" / "test_a.gd"
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -247,7 +247,7 @@ def test_capture_change_events_helper_files_not_prioritised(tmp_path):
 
 
 def test_capture_change_events_missing_or_bad_map_is_empty(tmp_path):
-    from godot_qa_toolkit.mutation.face_events import \
+    from godot_qa_toolkit.attrmap.face_events import \
         capture_changed_test_events
     assert capture_changed_test_events(str(tmp_path), {}, {}) == {}
     assert capture_changed_test_events(str(tmp_path), None, {}) == {}
@@ -261,7 +261,7 @@ def test_capture_change_events_prefers_pre_capture_over_resnapshot(tmp_path):
 
     调用方传入 prepare 前捕获的事件时，调度只认该快照（run-local，不落盘）。
     """
-    from godot_qa_toolkit.mutation.face_events import \
+    from godot_qa_toolkit.attrmap.face_events import \
         changed_test_events_res
     events = {"test_changed": ["tests/unit/test_a.gd"],
               "test_new": ["tests/unit/test_new.gd"]}
@@ -273,7 +273,7 @@ def test_capture_change_events_prefers_pre_capture_over_resnapshot(tmp_path):
 
 def test_prepare_events_merge_keeps_earlier_evidence():
     """同一 run 两段 prepare：后段空结果不得抹掉先到的真实变更证据。"""
-    from godot_qa_toolkit.mutation import face_events
+    from godot_qa_toolkit.attrmap import face_events
     face_events.reset_prepare_events()
     try:
         face_events.record_prepare_events(
@@ -291,7 +291,8 @@ def test_prepare_events_merge_keeps_earlier_evidence():
 
 def test_build_chunks_stamps_changed_events_snapshot(tmp_path, monkeypatch):
     """executor 并行分片同样显式携带 run-local 变更事件快照。"""
-    from godot_qa_toolkit.mutation import executor, face_events
+    from godot_qa_toolkit.attrmap import face_events
+    from godot_qa_toolkit.mutation import executor
 
     face_events.reset_prepare_events()
     face_events.record_prepare_events(
@@ -311,7 +312,8 @@ def test_build_chunks_stamps_changed_events_snapshot(tmp_path, monkeypatch):
 
 
 def test_build_chunks_empty_events_stamp_is_empty(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation import executor, face_events
+    from godot_qa_toolkit.attrmap import face_events
+    from godot_qa_toolkit.mutation import executor
 
     face_events.reset_prepare_events()
     monkeypatch.setenv("GQT_MUTATION_BASELINE_SOURCE", "cold")

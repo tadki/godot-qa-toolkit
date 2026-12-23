@@ -108,7 +108,7 @@ def test_resolve_selection_discloses_gherkin_overlap(tmp_path):
                       encoding="utf-8")
     rel = "prod.gd"
     _map_file, _doc = _doc_with_gherkin(tmp_path, rel)
-    sel = resolve_selection(str(tmp_path), str(target), renew=False)
+    sel = resolve_selection(str(tmp_path), str(target))
     g = sel.get("gherkin")
     assert g is not None
     assert "alpha" in (g.get("feature_keys") or [])
@@ -131,7 +131,7 @@ def test_resolve_selection_no_gherkin_block_when_absent(tmp_path):
     line_facts_map(tmp_path, {"res://tests/test_a.gd::test_x":
                               {"prod.gd": [5]}},
                    instrumentable={"prod.gd": [5, 6]})
-    sel = resolve_selection(str(tmp_path), str(target), renew=False)
+    sel = resolve_selection(str(tmp_path), str(target))
     assert sel.get("gherkin") is None
 
 
@@ -243,7 +243,7 @@ def test_feature_invalidation_takes_incremental_path(tmp_path):
     回退——低于 gherkin 比例上限时走增量；新增 feature 也不再触发整臂
     回退（并入重跑面）。（C3-R32 §1.4：仲裁在计划层——`decide` 对
     低面 feature 重跑给 rerun 动作，形参面收窄不改语义。）"""
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         ArmPlan, FactorReport, PlanInputs, decide,
     )
 

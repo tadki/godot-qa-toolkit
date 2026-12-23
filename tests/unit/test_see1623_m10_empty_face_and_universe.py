@@ -20,11 +20,11 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from tests.support import s63_lazy_baseline as s63
-from godot_qa_toolkit.mutation.truth_select import (
-    MutationSelectionError,
-    resolve_selection,
-)
+from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
 
 class TestTargetNotInMapUniverse:
@@ -42,7 +42,7 @@ class TestTargetNotInMapUniverse:
         write_map(root, {"src/a.gd": []})
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         from godot_qa_toolkit.mutation import truth_select as ts
-        ts._fresh_recipe_hash.cache_clear()
+        ams._fresh_recipe_hash.cache_clear()
 
         def _boom(*a, **k):
             raise AssertionError("measurement arm must not run for an "

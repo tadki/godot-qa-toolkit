@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit.measurement.arms_stage import _arm_plans
-from godot_qa_toolkit.measurement.orchestrator import _gutconfig_face_args, \
+from godot_qa_toolkit.measurement.orchestrator import gutconfig_face_args, \
     gut_dirs_after_exclusions
 
 
@@ -44,7 +44,7 @@ def test_face_args_and_arm_plans_same_source(tmp_path):
     (tmp_path / "tests").mkdir()
     recipe = _recipe(["res://tests", "res://tests/performance"], EXCL)
     plans = _arm_plans(Path(tmp_path), recipe, None, 2)
-    face = _gutconfig_face_args(recipe)
+    face = gutconfig_face_args(recipe)
     assert face == ["-gdir=res://tests"]
     assert [p["args"] for p in plans] == [face]
 
@@ -52,7 +52,7 @@ def test_face_args_and_arm_plans_same_source(tmp_path):
 def test_recipe_input_not_mutated():
     recipe = _recipe(["res://tests", "res://tests/performance"], EXCL)
     gut_dirs_after_exclusions(recipe)
-    _gutconfig_face_args(recipe)
+    gutconfig_face_args(recipe)
     assert recipe["gut_face"]["dirs"] == ["res://tests",
                                           "res://tests/performance"]
     assert len(recipe["exclusions"]) == 1
@@ -77,7 +77,7 @@ def test_empty_face_after_exclusions_named_failure(tmp_path):
 def test_no_dirs_no_exclusions_legacy_behavior():
     recipe = _recipe([], [])
     assert gut_dirs_after_exclusions(recipe) == []
-    assert _gutconfig_face_args(recipe) == []
+    assert gutconfig_face_args(recipe) == []
 
 
 def test_entry_matching_rule_strips_slashes():

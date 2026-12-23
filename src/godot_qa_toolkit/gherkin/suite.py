@@ -79,7 +79,7 @@ def create_suite_dir(project_root: str | Path, *,
         (d / SUITE_OWNER_MARKER).write_text(d.name + "\n", encoding="utf-8")
     except OSError as e:
         # SEE-1666 §SPEC-007（QA F1 + O2）：创建失败具名化，且把刚建的
-        # 目录回收掉再抛——半建的未标记目录会被 `_cleanup_suite_dir`
+        # 目录回收掉再抛——半建的未标记目录会被 `cleanup_suite_dir`
         # 判 kept-caller-owned 而永久遗留（QA O2：标记写失败形态）。
         import shutil
 
@@ -130,7 +130,7 @@ def compile_keys_auto_suite(project_root: str | Path,
     except BaseException:
         # 编译中失败（含 parse 错误、写入异常）：回收已建目录，零残留。
         try:
-            _cleanup_suite_dir(suite_dir, root)
+            cleanup_suite_dir(suite_dir, root)
         except OSError:
             pass
         raise
@@ -206,7 +206,7 @@ def _executed_scripts(gut_output: str) -> dict[str, list[str]]:
     return flow
 
 
-def _snapshot_main(root: Path) -> dict[str, str]:
+def snapshot_main(root: Path) -> dict[str, str]:
     """主 gherkin/ir|generated 字节级快照（.gqt-run-* 私有目录除外）。"""
     snap: dict[str, str] = {}
     for d in (root / "gherkin" / "ir",
@@ -258,10 +258,10 @@ def reconcile(project_root: str | Path, suite_dir: str | Path,
     r3 = len(entries) == expected_total and not unknown
     executed = {n for _, n in entries}
     if main_snapshot is None:
-        main_snapshot = _snapshot_main(root)
+        main_snapshot = snapshot_main(root)
     # R4 只管主目录快照一致性——文件集对账是 R1 的职责（tidy L1：去重
     # 首合取，行为等价，X4 守卫用例保持绿即证）。
-    r4 = _snapshot_main(root) == main_snapshot
+    r4 = snapshot_main(root) == main_snapshot
     return {
         "suite_version": SUITES_VERSION,
         "suite_dir": str(suite_dir),
@@ -305,7 +305,7 @@ def ensure_suite_dir_in_project(project_root: str | Path,
     return sd
 
 
-def _cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
+def cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
     sd = Path(suite_dir)
     if not is_owned_suite_dir(sd, project_root):
         # 调用方持有目录：永不清空/删除（可能含调用方文件）。
@@ -350,7 +350,7 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
         raise GherkinRunError(f"GUT runner not found: {gut}")
     # SEE-1624 §SPEC-003/016 次序：重放（含纯解析握手，零 Godot）先行，
     # validator 拉起紧随其后、业务 GUT 之前。
-    snapshot = _snapshot_main(root)
+    snapshot = snapshot_main(root)
     for k in keys:
         replay_check(root, k, suite_dir=suite_dir)
     try:
@@ -382,7 +382,7 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     record = reconcile(root, suite_dir, keys, output,
                        replay_ok=True, main_snapshot=snapshot)
     if record["ok"]:
-        record["cleanup"] = _cleanup_suite_dir(suite_dir, root)
+        record["cleanup"] = cleanup_suite_dir(suite_dir, root)
     else:
         record["cleanup"] = "kept-on-failure"
     # §SPEC-009（工作项 G / QA DEF-3）：私有套件形态与默认路径同一落点
@@ -418,7 +418,7 @@ def run_gherkin_probe(project_root: str | Path, keys: list[str],
         # 业务 GUT 前失败（重放/预检）：探针创建的目录零残留后按原
         # 异常路径上抛（CLI JSON 出口具名披露）。
         try:
-            _cleanup_suite_dir(suite_dir, root)
+            cleanup_suite_dir(suite_dir, root)
         except OSError:
             pass
         raise

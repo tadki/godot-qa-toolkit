@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`
 > **关联契约**：[契约入口](../contract.md)；公共信封与边界见 [envelope.md](../contracts/envelope.md)
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）；其余决策记录见[文档索引](../README.md)
-> **核对基准**：2026-12-21，源码 `c22fe918`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-23，源码 `8330e037`（Doc 提交只改文档与 docstring，不改结构）。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -24,15 +24,21 @@ flowchart TB
         GHERKIN["gherkin/"]
         MUTATION["mutation/"]
         MEASUREMENT["measurement/"]
+        ATTRMAP["attrmap/：归属地图共享域"]
         COVERAGE["coverage/"]
         RISK["risk/"]
         STATIC["complexity/ · registry/ · arch/"]
+    end
+    subgraph SHARED["共享地图事实与投影"]
+        COVERLINK["coverlink.py：中立投影与缓存"]
+        MAPFACTS["map_facts.py：地图纯事实"]
+        TOOLCHAIN["toolchain_face.py：recipe 与工具链新鲜度"]
     end
     subgraph L2["共享执行引擎"]
         GUTEXEC["gutexec/：唯一创建 Godot 进程的包"]
     end
     subgraph L3["中立叶模块：零内部依赖"]
-        LEAF["digest.py · fileops.py · gd_ast_utils.py · scanwalk.py · source_io.py · grammar_override.py · gdtoolkit_compat.py"]
+        LEAF["digest.py · fileops.py · gd_ast_utils.py · scanwalk.py · source_io.py · grammar_override.py · gdtoolkit_compat.py · stagetiming.py"]
         SWITCHES["run_switches.py：旗标开关会话槽"]
     end
     subgraph L4["准叶模块：模块级零内部依赖，只有延迟 import"]
@@ -46,6 +52,7 @@ flowchart TB
     CLIFAM -.-> GHERKIN
     CLIFAM -.-> MUTATION
     CLIFAM -.-> MEASUREMENT
+    CLIFAM -.-> ATTRMAP
     CLIFAM -.-> COVERAGE
     CLIFAM -.-> RISK
     CLIFAM -.-> STATIC
@@ -55,10 +62,26 @@ flowchart TB
     MUTATION --> GUTEXEC
     MEASUREMENT --> GUTEXEC
     COVERAGE --> GUTEXEC
+    ATTRMAP -.-> GUTEXEC
     MEASUREMENT --> GHERKIN
     MEASUREMENT --> COVERAGE
-    RISK --> MEASUREMENT
+    MUTATION --> ATTRMAP
+    MUTATION -.-> MEASUREMENT
+    ATTRMAP -.-> MEASUREMENT
     COVERAGE --> MUTATION
+    COVERAGE -.-> ATTRMAP
+    MUTATION --> COVERLINK
+    ATTRMAP -.-> COVERLINK
+    COVERAGE -.-> COVERLINK
+    RISK -.-> COVERLINK
+    ATTRMAP --> MAPFACTS
+    MEASUREMENT --> MAPFACTS
+    COVERLINK --> MAPFACTS
+    ATTRMAP -.-> TOOLCHAIN
+    MEASUREMENT -.-> TOOLCHAIN
+    COVERLINK -.-> TOOLCHAIN
+    TOOLCHAIN -.-> MEASUREMENT
+    RISK --> STATIC
     GUTEXEC --> LEAF
     MUTATION --> LEAF
     MEASUREMENT --> LEAF
@@ -75,20 +98,20 @@ flowchart TB
     FSPROBE -.-> GUTEXEC
 ```
 
-读图：入口层共 12 个模块——`cli.py` 加 11 个 `cli_*`（共享底座 `cli_envelope`、`cli_preflight` 与 9 个命令 handler，逐个契约见 [module-map.md](module-map.md) 第 2.2 节）——只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（除 `cli_mutation_targets` 对 `mutation`、`cli_preflight` 对 `gutexec` 两处外，入口层对业务域与 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。业务域之间有横向依赖，`measurement` 与 `mutation` 之间两个方向都只在函数内延迟 import；完整的依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块，不属于中立叶；`run_switches.py` 是中立叶，带进程内的旗标开关会话槽，入口层、`mutation` 与 `measurement` 都在函数内延迟导入它（通道见 [module-map.md](module-map.md) 第 4.1 节）；定义与边见 [module-map.md](module-map.md) 第 2 节。
+读图：入口层共 12 个模块——`cli.py` 加 11 个 `cli_*`（共享底座 `cli_envelope`、`cli_preflight` 与 9 个命令 handler，逐个契约见 [module-map.md](module-map.md) 第 2.2 节）——只做参数解析与信封组装；业务域各自实现判定；凡是需要拉起 Godot 的业务域都经 `gutexec`；`gutexec` 只依赖标准库与 `digest`。图中的实线是模块级 import（除 `cli_mutation_targets` 对 `mutation`、`cli_preflight` 对 `gutexec` 两处外，入口层对业务域与 `gutexec` 的依赖是函数内延迟 import，用虚线表示）。`attrmap` 是独立地图共享域，维护编排调用 `measurement` 的公开测量接口；`measurement → mutation` 与 `measurement → attrmap` 均为 0。`coverlink` 只保留中立投影与缓存，`map_facts` 与 `toolchain_face` 承载共享事实和新鲜度；它们不属于 [module-map.md](module-map.md) 第 3.1 节的零内部依赖叶。完整依赖矩阵见 [module-map.md](module-map.md)。`projectroot.py`、`timing.py`、`fsprobe.py` 是准叶模块；`run_switches.py` 是带进程内旗标开关会话槽的中立叶，入口层、`mutation` 与 `measurement` 都在函数内延迟导入它（通道见 [module-map.md](module-map.md) 第 4.1 节）。
 
 ### 2.1 一级入口到源码包
 
 | 入口 | 处理器 | 实现落点 |
 |---|---|---|
 | `gqt gherkin compile`、`run`、`mutate` | `cli_gherkin.cmd_gherkin` | `gherkin/`：`addon`、`compile`、`suite`、`run`、`mutate_runner` |
-| `gqt mutation` | `cli_mutation.cmd_mutation`（门控同模块） | `mutation/`：`executor`、`runner`、`planning`、`truth_select`、`map_contract`、`verdict_source` |
+| `gqt mutation` | `cli_mutation.cmd_mutation`（门控同模块） | `mutation/`：`executor`、`runner`、`planning`、`truth_select`、`prefilter`；地图接口在 `attrmap/` |
 | `gqt measure suite` | `cli_measure_run.cmd_measure_suite` | `measurement/recipe.py` |
 | `gqt measure scope` | `cli_measure_static.cmd_measure_scope` | `measurement/classify.py` |
 | `gqt measure run` | `cli_measure_run.cmd_measure_run` | `measurement/orchestrator.py`，配 `arms`、`increment`、`attribution` |
 | `gqt measure diagnose` | `cli_measure_run.cmd_measure_diagnose` | `measurement/diagnose.py` |
-| `gqt measure map-update` | `cli_measure_map.cmd_measure_map_update` | `mutation/map_contract.py` |
-| `gqt measure coverage` | `cli_measure_coverage.cmd_measure_coverage` | `coverage/runner.py`，投影经 `mutation/coverlink.py` |
+| `gqt measure map-update` | `cli_measure_map.cmd_measure_map_update` | `attrmap/map_contract.py` |
+| `gqt measure coverage` | `cli_measure_coverage.cmd_measure_coverage` | `coverage/runner.py` 与 `coverage/mapping.py`（行级映射投影，读视图经 `attrmap.map_read.view`） |
 | `gqt measure complexity` | `cli_measure_static.cmd_measure_complexity` | `complexity/gate.py` |
 | `gqt measure arch` | `cli_measure_static.cmd_measure_arch` | `arch/gate.py` |
 | `gqt measure parity` | `cli_measure_static.cmd_measure_parity` | `complexity/parity.py`，快照经 `registry/snapshot.py` |
@@ -97,35 +120,36 @@ flowchart TB
 | `gqt gut run` | `gutrun.cmd_gut_run` | `gutrun.py`，执行经 `gutexec/` |
 | `gqt doctor` | `doctor.cmd_doctor` | `doctor.py` |
 
-依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 的定义位置（`grep -nE '^def cmd_' src/godot_qa_toolkit/cli*.py`，实测 2026-12-21，`c22fe918`），以及各 `cmd_*` 内的延迟 import。
+依据：`grep -nE 'set_defaults\(func=' src/godot_qa_toolkit/cli.py` 与各 `cmd_*` 的定义位置（`grep -nE '^def cmd_' src/godot_qa_toolkit/cli*.py`，核对基准 2026-12-23，`8330e037`），以及各 `cmd_*` 内的延迟 import。
 
 ### 2.2 归属地图连接的主数据流
 
-归属地图（`.qa-cache/attribution-map.json`）是测量、变异与风险三个域的连接点：测量负责建图，其余域只读。
+归属地图（`.qa-cache/attribution-map.json`）是测量、变异与风险等域的连接点：`attrmap` 负责地图维护编排，`measurement` 提供测量执行，消费方经公开只读接口取数。
 
 ```mermaid
 flowchart LR
-    BUILD["measurement：双臂插桩建图与增量续新"] --> MAP[(".qa-cache/attribution-map.json")]
-    MAP --> REFRESH["mutation/map_contract：status 与 refresh"]
-    REFRESH --> SELECT["mutation 选面：按位点行取测试集"]
-    REFRESH --> BASE["mutation 判定基线：逐测试 verdict 表"]
-    REFRESH --> PREFILTER["mutation coverage 前置过滤"]
-    REFRESH --> COVPROJ["coverage 投影：measure coverage"]
-    REFRESH --> RISKIN["risk：CRAP 的覆盖输入"]
+    REFRESH["attrmap/map_contract：status 与 refresh"] --> BUILD["attrmap/map_generate → measurement：测量执行"]
+    BUILD --> MAP[(".qa-cache/attribution-map.json")]
+    MAP --> VIEW["attrmap：只读视图与查询面"]
+    VIEW --> SELECT["mutation 选面：按位点行取测试集"]
+    VIEW --> BASE["mutation 判定基线：逐测试 verdict 表"]
+    VIEW --> PREFILTER["mutation/prefilter：coverage 前置过滤"]
+    VIEW --> COVPROJ["coverage 投影：measure coverage"]
+    VIEW --> RISKIN["risk：CRAP 的覆盖输入"]
 ```
 
-读图：建图由 `measurement` 完成，写入经 `mutation/map_contract.py` 的 `refresh` 串行化；四个消费面都从契约模块的只读视图取数，不自行解析地图 JSON。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
+读图：`attrmap/map_contract.py` 的 `refresh` 串行化地图写入，`attrmap/map_generate.py` 经公开接口调用 `measurement` 完成测量执行；各消费面从地图域的只读视图或查询面取数，不自行解析地图 JSON。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
 
 ## 3. 依赖与红线
 
-全局成立五条，展开与逐条依据见 [module-map.md](module-map.md) 第 3 节；另有十条 lint 守卫的约定门（L1–L10）登记在同节。
+全局成立五条，展开与逐条依据见 [module-map.md](module-map.md) 第 3 节；入口层与跨域边界的 L1–L10、D1–D5 约定门逐条判定统一见 [testing-lint.md](../engineering/testing-lint.md)。
 
 | 红线 | 守卫它的测试 | 依据 |
 |---|---|---|
 | Godot 进程只由 `gutexec/engine.py` 创建 | `tests/unit/lint_rules_see1658_s8.py`（S8） | `S8_ALLOWED_FILE`；豁免清单为空 |
-| `gutexec` 不 import 任何业务包 | 未守卫 | AST import 扫描，2026-12-21，`c22fe918` |
-| 中立叶模块不依赖包内任何其它模块 | 未守卫 | AST import 扫描，2026-12-21，`c22fe918`（八个模块，含 `gdtoolkit_compat.py` 与 `run_switches.py`） |
-| 入口层只做参数解析与信封组装，业务判定归业务域 | `tests/unit/lint_rules_see1772.py`（L4/L5/L7/L9，部分未守卫） | 入口层 12 个模块的一句话契约见 [module-map.md](module-map.md) 第 2.2 节 |
+| `gutexec` 不 import 任何业务包 | `tests/unit/lint_rules_see1771.py`（D1），由 `tests/unit/test_atomization_lint_see1771.py` 执行 | 模块级与函数内延迟 import 同查；只允许标准库、包内子模块与 `digest` |
+| 中立叶模块不依赖包内任何其它模块 | `tests/unit/lint_rules_see1771.py`（D2），由 `tests/unit/test_atomization_lint_see1771.py` 执行 | 九个零内部依赖叶，含 `gdtoolkit_compat.py`、`run_switches.py`、`stagetiming.py` |
+| 入口层只做参数解析与信封组装，业务判定归业务域 | `tests/unit/lint_rules_see1772.py`（L4–L10；语义残余保持文档约束） | 入口层 12 个模块的一句话契约见 [module-map.md](module-map.md) 第 2.2 节 |
 | 业务域不得导入入口层（`cli` 与 `cli_*` 家族） | `tests/unit/lint_rules_see1772.py`（L10） | 扫描域为八个业务域包的全部模块，含函数内延迟导入 |
 
 ## 4. 关键状态与副作用
@@ -145,5 +169,5 @@ gqt 在被测项目里只写 `.qa-cache/` 与少数几个具名位置，真实�
 
 ## 6. 已知限制
 
-- `cli.py` 对重依赖的延迟导入、`gutexec` 的零反向依赖、中立叶模块的零依赖，这三条都只靠约定维持，没有测试守卫（见 [module-map.md](module-map.md)）。「入口层只做参数解析与信封组装」只有部分机器面（L4/L5/L7/L9），其余靠模块契约与依赖矩阵人工核对。
-- 业务域之间存在横向依赖，`measurement` 与 `mutation` 互相依赖；它们靠函数内延迟 import 避免加载期循环。
+- 「入口层只做参数解析与信封组装」的可枚举形态由 L4–L10 守卫，业务判定的语义边界仍靠模块契约与依赖矩阵核对；`gutexec` 零业务依赖与九个中立叶零内部依赖已由 D1/D2 守卫。
+- 跨域 SCC=0，由 D4 全 AST 文件级跨域 SCC 零容忍直接扫真实源码守卫（D3 白名单不豁免）；现行口径见 [module-map.md](module-map.md) 第 3.4、5 节。**不得把「跨域无环」误读成全树无环**——单域非平凡分量只单列不判红不钉尺寸。

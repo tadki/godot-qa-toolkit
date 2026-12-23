@@ -1,6 +1,7 @@
 """SEE-1631 C3 步③：mutation 接入行为判据（§SPEC-032 判据④⑤）。"""
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
 
 import json
 
@@ -49,28 +50,13 @@ from tests.support.real_godot import (  # SEE-1658 期A 单源
 )
 
 
-def test_run_side_resolve_selection_renew_false(monkeypatch, tmp_path):
-    """run 路径（含 ownership_for）固定 renew=False——解析器收到的
-    renew 关键字为 False。"""
-    import godot_qa_toolkit.mutation.truth_lines as tl
+def test_run_side_resolve_selection_zero_renewal(monkeypatch, tmp_path):
+    """SEE-1771 r5 §SPEC-002：run 侧零续新由结构保证——resolve_selection
+    签名不再有 renew 形参，ownership 链零续新入口。"""
+    import inspect
     from godot_qa_toolkit.mutation import truth_select as ts
-
-    captured = {}
-
-    def fake_resolve(project_root, target_file, map_path_override=None,
-                     strict=True, timeout_s=None, renew=True):
-        captured["renew"] = renew
-        return {"source": "runtime_mapping", "mapping": {
-            "file_sha256_bound": True, "path": "/x/m.json"},
-            "tests": ["res://tests/unit/test_a.gd"], "zero_ref": False}
-
-    monkeypatch.setattr(tl, "_ts",
-                        lambda: type("TS", (), {
-                            "resolve_selection": staticmethod(fake_resolve),
-                            "load_map": staticmethod(
-                                lambda p: {"arms": {"gut_full": {}}})})())
-    owner = tl.ownership_for("/p", "/p/calc.gd")
-    assert captured["renew"] is False
+    sig = inspect.signature(ts.resolve_selection)
+    assert "renew" not in sig.parameters, "选面入口不得再有续新开关"
 
 
 def test_plan_map_section_calls_status(monkeypatch, tmp_path):
@@ -86,10 +72,13 @@ def test_plan_map_section_calls_status(monkeypatch, tmp_path):
                 "factors": ["no attribution map"],
                 "would_refresh": "create", "scope": ["missing"],
                 "last_cost": "unknown"}
-    from godot_qa_toolkit.mutation import map_contract as _mcp
+    from godot_qa_toolkit.attrmap import map_contract as _mcp
     monkeypatch.setattr(_mcp, "status", fake_status)
     import godot_qa_toolkit.mutation.truth_select as _ts
-    monkeypatch.setattr(_ts, "map_preview_state",
+    # P3c（r2.5）：map_preview_state 迁 map_status 只读层（断
+    # map_source→map_contract 回接），preview 打桩点随迁。
+    import godot_qa_toolkit.attrmap.map_status as _msp
+    monkeypatch.setattr(_msp, "map_preview_state",
                         lambda r, t: called.__setitem__(
                             "preview", called["preview"] + 1) or {})
     probs = plancheck._map_problem(Path(tmp_path), str(tmp_path / "c.gd"))
@@ -100,36 +89,28 @@ def test_plan_map_section_calls_status(monkeypatch, tmp_path):
     assert ev["would_refresh"] == "create"
 
 
-def test_auto_increment_lock_recheck_merges(monkeypatch, tmp_path):
-    """锁内新鲜度复检：map 已被并发对端刷到新鲜 → 合并返回，不跑增量。"""
-    import godot_qa_toolkit.mutation.truth_select as ts
-
-    calls = {"increment": 0}
-
-    def fake_apply(root, path, changed, timeout_s, t0):
-        calls["increment"] += 1
-        return True, None
-    monkeypatch.setattr(ts, "_increment_apply", fake_apply)
-    from godot_qa_toolkit.mutation.verdict_source import BaselineSourceError
-    monkeypatch.setattr(ts, "load_map",
-                        lambda p: {"schema_version": "test-attribution/7",
-                                   "arms_state": {"gut_full": {
-                                       "state": "valid"}},
-                                   "test_verdicts": {},
-                                   "file_sha256": {"calc.gd": "x"},
-                                   "tests_face": {}})
-    from godot_qa_toolkit.mutation import verdict_source as _vs
-    monkeypatch.setattr(_vs, "assert_map_fresh",
-                        lambda *a, **k: None)  # 锁内复检判新鲜
-    map_file = tmp_path / "m.json"
-    map_file.parent.mkdir(parents=True, exist_ok=True)
-    map_file.write_text("{}")
-    renewed, err = ts._auto_increment("/p", str(map_file),
-                                      {"file_sha256": {}}, "calc.gd",
-                                      timeout_s=60)
-    assert renewed is True and err is None
-    assert calls["increment"] == 0, "复检 fresh 不再跑增量腿"
-
+def test_refresh_lock_recheck_merges(monkeypatch, tmp_path):
+    """SEE-1771 r5：锁内新鲜度复检语义收敛 refresh 阶梯单链——stale 图
+    经 refresh 锁内复检仍 stale → 走续新阶梯（唯一执行链），选面侧零
+    续新入口。"""
+    import godot_qa_toolkit.attrmap.map_source as ams
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    calls = {"renewal": 0}
+    monkeypatch.setattr(mc, "_renewal_ladder",
+                        lambda *a, **k: calls.__setitem__(
+                            "renewal", calls["renewal"] + 1))
+    import godot_qa_toolkit.map_errors as _me
+    MapContractError = _me.MapContractError
+    def stub_build_missing(*a, **k):
+        calls["renewal"] += 1
+        raise MapContractError("build-missing stub stop")
+    # _prepare_build_missing 由 _refresh_locked 函数级导入自 verdict_source——
+    # 源模块打桩即可拦截
+    monkeypatch.setattr("godot_qa_toolkit.attrmap.verdict_source."
+                        "_prepare_build_missing", stub_build_missing)
+    with pytest.raises(MapContractError, match="build-missing stub stop"):
+        mc.refresh(str(tmp_path), [])
+    assert calls["renewal"] == 1, "无图 → 唯一续新链恰一入口"
 
 
 @pytest.mark.real_godot
@@ -141,7 +122,7 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     from pathlib import Path as _P
 
     gut_src = require_gut_addon_src()
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         prepare_map_for_baseline,
     )
 
@@ -202,7 +183,6 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     assert states.get("gut_full") == "valid"
 
 
-
 @pytest.mark.real_godot
 def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     """D13 真 Godot 冒烟：RED fixture（恒红测试 = verdict red/pre_existing）
@@ -215,7 +195,7 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
 
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         prepare_map_for_baseline,
     )
     import hashlib
@@ -323,36 +303,14 @@ def test_d14_gherkin_leg_executions_flow():
     assert merged[_ident_of(_test_name(PASS_SCENARIO))] == {"verdict": "green"}
 
 
-def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
-    """D15：显式 map 过期 → 同一 prepare 阶梯自刷（不再 prepare_required
-    拒绝）；无规则文件夹具静默消费 stale → 共享谓词判 stale 并自刷。"""
-    import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation.map_contract import refresh as mrefresh
+def test_d15_explicit_stale_run_side_zero_renewal(tmp_path, monkeypatch):
+    """SEE-1771 r5 §SPEC-002：D15 的「消费入口自刷」语义已由 refresh
+    阶梯唯一承担——run 侧 resolve_selection 遇 stale 只回终态，零续新
+    入口（renew 链在选面侧结构性移除）。"""
+    import json as _json
+    from godot_qa_toolkit.attrmap import map_source as ams
+    from godot_qa_toolkit.mutation import truth_select as ts
 
-    # 最小工程：无 .gqt-scope.json（通用默认）
-    (tmp_path / "project.godot").write_text("config_version=5\n")
-    (tmp_path / "calc.gd").write_text("extends Node\nfunc f(a):\n\treturn a\n")
-    (tmp_path / "tests" / "unit").mkdir(parents=True)
-    (tmp_path / "tests" / "unit" / "test_a.gd").write_text(
-        "extends GutTest\nfunc test_a():\n\tpass\n")
-    (tmp_path / ".gutconfig.json").write_text(json.dumps(
-        {"dirs": ["res://tests/unit"], "include_subdirs": True,
-         "prefix": "test_"}))
-    calls = {"refresh": 0}
-
-    def spy_refresh(root, files, timeout_s=600):
-        calls["refresh"] += 1
-        return {"fresh": True, "already_fresh": False, "view": None}
-
-    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
-    # ENV_MAP（显式）在 resolve 内以 override 参数表达；auto 门只看 mode
-    def fake_renew(root, path, doc, rel, timeout_s=None):
-        calls["refresh"] += 1
-        return True, None
-    monkeypatch.setattr(ts, "_resolve_renew", fake_renew)
-    # stale map（tests_face 漂移）→ resolve 走续新（显式也不拒绝）
-    st = ts.map_preview_state(str(tmp_path), "calc.gd")
-    # 无 map → missing 分支；装一个 stale map 再验续新被调用
     (tmp_path / ".qa-cache").mkdir(exist_ok=True)
     doc = {"schema_version": "test-attribution/7",
            "recipe_hash_pristine": "old", "file_sha256": {"calc.gd": "x"},
@@ -360,16 +318,17 @@ def test_d15_explicit_stale_refreshes_not_refuses(tmp_path, monkeypatch):
            "arms_state": {"gut_full": {"state": "valid"}},
            "arms": {"gut_full": {}}, "test_verdicts": {}}
     (tmp_path / ".qa-cache" / "attribution-map.json").write_text(
-        json.dumps(doc))
-    st2 = ts.map_preview_state(str(tmp_path), "calc.gd")
-    assert st2["fresh"] is False
-    assert "tests_face" in st2["reason"] or "stale" in st2["reason"]
-    # D15 判据打在消费入口 resolve_selection（显式 map 同走续新阶梯）
+        _json.dumps(doc))
+    calls = {"refresh": 0}
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    monkeypatch.setattr(mc, "refresh",
+                        lambda *a, **k: calls.__setitem__(
+                            "refresh", calls["refresh"] + 1) or {})
     sel = ts.resolve_selection(str(tmp_path),
                                str(tmp_path / "calc.gd"),
-                               strict=False, renew=True)
-    assert calls["refresh"] >= 1, "显式过期 map 须自刷（不再 prepare_required 拒绝）"
-
+                               strict=False)
+    assert calls["refresh"] == 0, "run 侧选面零续新（refresh 只在 prepare）"
+    assert sel.get("source") != "runtime_mapping", "stale 图不作真值"
 
 
 @pytest.mark.real_godot
@@ -384,7 +343,7 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
 
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         prepare_map_for_baseline,
     )
     from godot_qa_toolkit.mutation import directdrive
@@ -426,10 +385,8 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     # 同名红测会使建图 arms 门具名拒装（gut 臂零归属边证据）——D10 反例
     # 以合成判定面直接落盘（消费路径端到端：map 源 mutation 读判定面）
     import hashlib as _hl
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
-    from godot_qa_toolkit.mutation.truth_select import (
-        _fresh_recipe_hash as _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.coverlink import current_tests_face
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash as _fresh_recipe_hash
     import attribution_fixtures as _afx
     out = root / ".qa-cache" / "attribution-map.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -512,7 +469,7 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     # 具名串 `ambiguous_test_names`——产品其他含 "ambiguous" 字样的
     # 文案（ambiguous attribution、ambiguous=[…]）不构成合格出口；
     # 0-mutant / no-test 出口降为诊断，不判合格。
-    from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
     try:
         run_mutation(str(target), str(root), budget=20, timeout_s=300,
                      select_mode="line", select_lines=[3, 4],
@@ -544,7 +501,7 @@ def test_f1_universe_exact_four_configs(tmp_path):
          "prefix": "test_"}))
 
     from godot_qa_toolkit.measurement.classify import discover_scope
-    from godot_qa_toolkit.mutation.truth_select import _ensure_targets_exact
+    from godot_qa_toolkit.attrmap.map_build import _ensure_targets_exact
 
     def universe(rules):
         (root / ".gqt-scope.json").write_text(json.dumps(rules))
@@ -599,7 +556,7 @@ def test_f4_default_map_unreadable_named_json(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     from godot_qa_toolkit import cli as cli_mod
-    from godot_qa_toolkit.mutation import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc
 
     def fake_rm(root, targets, recipe, *, attribution_out, **_kw):
         doc = {"schema_version": "test-attribution/7",
@@ -720,11 +677,12 @@ def test_r2_refresh_still_stale_named_json(tmp_path, monkeypatch, capsys):
     map_file.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit import cli as cli_mod
-    from godot_qa_toolkit.mutation import map_contract as mc
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     def boom(root, files, timeout_s=600):
-        from godot_qa_toolkit.mutation.map_contract import MapContractError
+        from godot_qa_toolkit.map_errors import MapContractError
         raise MapContractError(
             "refresh still stale after renewal (old map bytes unchanged)")
     # refresh 内延迟 import verdict_source 符号——patch 源模块属性
@@ -760,7 +718,7 @@ def test_r2_backup_root_no_residue_on_refresh_failure(tmp_path, monkeypatch):
         {"dirs": ["res://tests/unit"], "include_subdirs": True,
          "prefix": "test_"}))
     # 无 project.godot → refresh 阶梯内 run_measurement 具名失败
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     # SEE-1665：备份根随项目树（<root>/.qa-cache/gqt-canonical-backups-<uid>），
     # 0700 私有（_backup_base 的私有性校验会拒绝开放写位）
@@ -810,7 +768,8 @@ def test_r2_full_rebuild_failure_keeps_old_map(tmp_path, monkeypatch):
     """C3-R3 项2：全量重建中途失败 → 旧 map 字节不变（默认路径）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"
@@ -820,12 +779,12 @@ def test_r2_full_rebuild_failure_keeps_old_map(tmp_path, monkeypatch):
     before = _hl.sha256(map_file.read_bytes()).hexdigest()
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit.mutation import truth_select as ts
-    monkeypatch.setattr(ts, "_ensure_generate",
+    monkeypatch.setattr(amb, "_ensure_generate",
                         lambda *a, **k: (_ for _ in ()).throw(
-                            ts.MutationSelectionError(
+                            ams.MutationSelectionError(
                                 "attribution_generate_failed: boom")))
     with pytest.raises(Exception):
-        vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
+        mc.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
     assert map_file.is_file(), "旧 map 不得被销毁"
     assert _hl.sha256(map_file.read_bytes()).hexdigest() == before
 
@@ -834,7 +793,8 @@ def test_r2_increment_failure_keeps_old_map(tmp_path, monkeypatch):
     """C3-R3 项2：增量中途失败 → 旧 map 字节不变（默认路径）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"
@@ -848,7 +808,7 @@ def test_r2_increment_failure_keeps_old_map(tmp_path, monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(
                             _inc.IncrementError("increment failed: boom")))
     with pytest.raises(Exception):
-        vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
+        mc.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
     assert map_file.is_file(), "旧 map 不得被销毁"
     assert _hl.sha256(map_file.read_bytes()).hexdigest() == before
 
@@ -857,7 +817,8 @@ def test_r2_explicit_map_failure_keeps_user_file(tmp_path, monkeypatch):
     """C3-R3 项2：显式 map 续新失败 → 用户那份文件字节不变。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     user_map = tmp_path / "my-map.json"
@@ -867,12 +828,12 @@ def test_r2_explicit_map_failure_keeps_user_file(tmp_path, monkeypatch):
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", str(user_map))
     from godot_qa_toolkit.mutation import truth_select as ts
-    monkeypatch.setattr(ts, "_ensure_generate",
+    monkeypatch.setattr(amb, "_ensure_generate",
                         lambda *a, **k: (_ for _ in ()).throw(
-                            ts.MutationSelectionError(
+                            ams.MutationSelectionError(
                                 "attribution_generate_failed: boom")))
     with pytest.raises(Exception):
-        vs.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
+        mc.prepare_map_for_baseline(str(proj), ["calc.gd"], timeout_s=60)
     assert user_map.is_file(), "用户显式 map 不得被销毁"
     assert _hl.sha256(user_map.read_bytes()).hexdigest() == before
 
@@ -887,7 +848,7 @@ def _r2_stale_invalid_arm_map(tmp_path):
     from gherkin_fixtures import ensure_addon_metadata
     install_recipe(proj)
     ensure_addon_metadata(proj)
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
     map_file = proj / ".qa-cache" / "attribution-map.json"
     map_file.parent.mkdir(parents=True, exist_ok=True)
     doc = {"schema_version": "test-attribution/7",
@@ -946,8 +907,8 @@ def test_r2_mapview_violation_named_json_all_entries(
 def test_r4_new_test_file_makes_map_stale(tmp_path, monkeypatch):
     """C3-R4 项1：新增测试文件（当前 GUT 面多出）→ map 判过期（新增
     必须续新跑进去，否则 full 面把新测失败当新失败 → 假 kill）。"""
-    from godot_qa_toolkit.mutation import verdict_source as vs
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.attrmap import map_fresh as mf
+    from godot_qa_toolkit.coverlink import current_tests_face
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"
@@ -965,8 +926,8 @@ def test_r4_new_test_file_makes_map_stale(tmp_path, monkeypatch):
     # 新增一个测试文件 → 面集合变大
     (proj / "tests" / "unit" / "test_new_red.gd").write_text(
         "extends GutTest\nfunc test_new():\n\tfail_test(\"new red\")\n")
-    with pytest.raises(vs.BaselineSourceError) as ei:
-        vs.assert_map_fresh(str(proj), doc, [])
+    with pytest.raises(mf.BaselineSourceError) as ei:
+        mf.assert_map_fresh(str(proj), doc, [])
     assert "tests_face drift" in str(ei.value)
     assert "added:tests/unit/test_new_red.gd" in str(ei.value)
 
@@ -976,7 +937,7 @@ def test_r4_production_content_drift_makes_map_stale(tmp_path, monkeypatch):
     过期（与生产 .gd 同一套逻辑；§SPEC-029 表第 5/6 行）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_fresh as mf
 
     proj = _r2_project(tmp_path)
     (proj / "resources").mkdir(exist_ok=True)
@@ -984,7 +945,7 @@ def test_r4_production_content_drift_makes_map_stale(tmp_path, monkeypatch):
     (proj / ".gqt-scope.json").write_text(json.dumps({
         "production": {"include": [{"kind": "dir", "value": "resources"},
                                    {"kind": "file", "value": "calc.gd"}]}}))
-    from godot_qa_toolkit.mutation.coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
     doc = {"schema_version": "test-attribution/7",
            "recipe_hash_pristine": None, "project_root": str(proj),
            "file_sha256": {}, "target_files": [],
@@ -999,15 +960,15 @@ def test_r4_production_content_drift_makes_map_stale(tmp_path, monkeypatch):
            "test_verdicts": {}}
     # 内容变更 → 过期
     (proj / "resources" / "data.csv").write_text("a,c\n")
-    with pytest.raises(vs.BaselineSourceError) as ei:
-        vs.assert_map_fresh(str(proj), doc, [])
+    with pytest.raises(mf.BaselineSourceError) as ei:
+        mf.assert_map_fresh(str(proj), doc, [])
     assert "production content drift" in str(ei.value)
     # 新增生产内容 → 过期
     doc["production_content_sha256"]["resources/data.csv"] = _hl.sha256(
         (proj / "resources" / "data.csv").read_bytes()).hexdigest()
     (proj / "resources" / "more.csv").write_text("x\n")
-    with pytest.raises(vs.BaselineSourceError) as ei:
-        vs.assert_map_fresh(str(proj), doc, [])
+    with pytest.raises(mf.BaselineSourceError) as ei:
+        mf.assert_map_fresh(str(proj), doc, [])
     assert "production content drift" in str(ei.value)
 
 
@@ -1120,7 +1081,7 @@ def test_r8_deleted_test_enters_change_face(tmp_path):
     """C3-R8 退回1：tests_face 里记录、盘上已删的测试文件必须进增量变更
     面（只记 drift 会让 refresh 走全量重建或增量后复检仍过期）；生产
     .gd 删除同走该面（因素表第 3 行 → prod_removed）。"""
-    from godot_qa_toolkit.mutation.verdict_source import _map_drift
+    from godot_qa_toolkit.attrmap.map_fresh import _map_drift
 
     (tmp_path / "project.godot").write_text("config_version=5\n")
     doc = {"tests_face": {"tests/unit/test_gone.gd": "sha"},
@@ -1137,7 +1098,8 @@ def test_r5_increment_failure_keeps_old_bytes(tmp_path, monkeypatch):
     """C3-R5 项1 补充：增量产物校验不过 → 旧图字节不变（tmp 丢弃）。"""
     import hashlib as _hl
 
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc, \
+        verdict_source as vs
 
     proj = _r2_project(tmp_path)
     map_file = proj / ".qa-cache" / "attribution-map.json"
@@ -1215,12 +1177,13 @@ def test_r9_env_map_restored_after_auto_map_build(tmp_path, monkeypatch):
         calls["during"] = os.environ.get("GQT_ATTRIBUTION_MAP")
         return str(out)
 
-    monkeypatch.setattr(ts, "mode", lambda: "auto")
-    monkeypatch.setattr(ts, "_ensure_generate", fake_generate)
-    monkeypatch.setattr(ts, "_default_map_reuse",
+    mode_stub = lambda: "auto"
+    monkeypatch.setattr(ams, "mode", mode_stub)
+    monkeypatch.setattr(amb, "_ensure_generate", fake_generate)
+    monkeypatch.setattr(ams, "_default_map_reuse",
                         lambda *_a, **_k: (None, ""))
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP", "/explicit/preset.json")
-    got = ts.ensure_map(str(tmp_path), ["x.gd"], force=True)
+    got = amb.ensure_map(str(tmp_path), ["x.gd"], force=True)
     assert got == str(tmp_path / ".qa-cache" / "attribution-map.json")
     # 通道退役：建图全程不读也不改该变量（预设值原样保留，仅是死值）
     assert calls["during"] == "/explicit/preset.json"

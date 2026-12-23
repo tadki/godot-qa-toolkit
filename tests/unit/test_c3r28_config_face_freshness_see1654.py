@@ -40,9 +40,7 @@ MAP_REL = Path(".qa-cache") / "attribution-map.json"
 def _clear_recipe_caches() -> None:
     """真实 CLI 每次调用是冷进程；单测同进程内 recipe 哈希带 lru_cache，
     树变更后清缓存以等价冷进程语义（建图 → 变更 → 再判定）。"""
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash_cached, _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached, _fresh_recipe_hash
 
     _fresh_recipe_hash.cache_clear()
     _current_report_recipe_hash_cached.cache_clear()
@@ -57,7 +55,7 @@ def _fresh_doc_with_build_fact(proj: Path) -> dict:
 
 
 def _status(proj: Path) -> dict:
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     return status(str(proj), [])
 
@@ -99,11 +97,11 @@ def test_gutconfig_deleted_refresh_named_failure(tmp_path):
     before = map_file.read_bytes()
     (proj / ".gutconfig.json").unlink()
     _clear_recipe_caches()
-    from godot_qa_toolkit.mutation.map_contract import (
+    from godot_qa_toolkit.attrmap.map_contract import (
         MapContractError,
         refresh,
     )
-    from godot_qa_toolkit.mutation.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
 
     with pytest.raises((MapContractError, BaselineSourceError)) as ei:
         refresh(str(proj), [], timeout_s=60)
@@ -118,7 +116,7 @@ def test_gutconfig_deleted_consumers_named_not_silent(tmp_path):
     doc = _write_map(proj, _fresh_doc_with_build_fact(proj))
     (proj / ".gutconfig.json").unlink()
     _clear_recipe_caches()
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.map_fresh import (
         BaselineSourceError,
         assert_map_fresh,
     )
@@ -170,8 +168,7 @@ def test_scope_deleted_stale_via_existing_hash_mismatch(tmp_path):
         ensure_ascii=False), encoding="utf-8")
     doc = _fresh_doc_with_build_fact(proj)
     # scope 规则进 recipe 指纹——基线哈希在删除前按带规则树现算
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash, _fresh_recipe_hash)
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _fresh_recipe_hash
 
     root = str(proj.resolve())
     doc["recipe_hash_pristine"] = _fresh_recipe_hash(root)
@@ -192,8 +189,7 @@ def test_project_godot_deleted_stale_via_existing_hash_mismatch(tmp_path):
     (proj / "project.godot").write_text("config_version=5\n",
                                         encoding="utf-8")
     doc = _fresh_doc_with_build_fact(proj)
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash, _fresh_recipe_hash)
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _fresh_recipe_hash
 
     root = str(proj.resolve())
     doc["recipe_hash_pristine"] = _fresh_recipe_hash(root)
@@ -255,7 +251,7 @@ def test_res_path_factor_text_keeps_double_slash(tmp_path):
     `Path()` 的 POSIX 折叠（`res://x` → `res:/x`）不再丢斜杠。"""
     proj = _make_project(tmp_path)
     doc = _fresh_doc_with_build_fact(proj)
-    from godot_qa_toolkit.mutation.verdict_source import _map_drift
+    from godot_qa_toolkit.attrmap.map_fresh import _map_drift
 
     changed, drift = _map_drift(doc, str(proj), ["res://notes.md"])
     assert "res://notes.md" in changed, (changed, drift)

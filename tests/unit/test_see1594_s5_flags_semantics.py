@@ -20,6 +20,8 @@ from godot_qa_toolkit import cli_mutation_run
 from godot_qa_toolkit import cli_preflight
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 import attribution_fixtures
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
@@ -50,8 +52,8 @@ class TestA19SharedBaseline:
                                                    "calc_b.gd": [2]}},
                           instrumentable={"calc_a.gd": [2],
                                           "calc_b.gd": [2]})
-        _ts._fresh_recipe_hash.cache_clear()
-        _ts._test_scripts_by_name.cache_clear()
+        ams._fresh_recipe_hash.cache_clear()
+        ams._test_scripts_by_name.cache_clear()
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         monkeypatch.setattr(executor, "_run_baseline_snapshot",
                             lambda root, g, timeout_s: {
@@ -84,8 +86,8 @@ class TestA20FullFaceNoPrebuild:
         仍不预建/校验映射（原契约）；map 源（默认）下判定基线 = map，
         full 面同样走 prepare 自动续新（ensure_map 被调用一次）。"""
         from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import map_contract as _mc
-        from godot_qa_toolkit.mutation.verdict_source import (
+        from godot_qa_toolkit.attrmap import map_contract as _mc
+        from godot_qa_toolkit.attrmap.verdict_source import (
             ENV_BASELINE_SOURCE,
         )
         calls = {"ensure": 0}
@@ -94,7 +96,7 @@ class TestA20FullFaceNoPrebuild:
             calls["ensure"] += 1
             # C3-R13 退回1：注入 BaselineSourceError 族（refresh 内部步
             # 建图/重建/增量失败的真实类型）——不得靠换异常类型绕过
-            from godot_qa_toolkit.mutation.verdict_source import (
+            from godot_qa_toolkit.attrmap.verdict_source import (
                 BaselineSourceError,
             )
             raise BaselineSourceError("unrelated_map_failure")
@@ -132,7 +134,7 @@ class TestA20FullFaceNoPrebuild:
         assert rc == 0
         # map 源（§SPEC-020/021 默认）：full 面同样走 prepare 自动续新
         monkeypatch.setenv(ENV_BASELINE_SOURCE, "map")
-        from godot_qa_toolkit.mutation.truth_select import map_path as _mp
+        from godot_qa_toolkit.attrmap.map_source import map_path as _mp
 
         _mp_file = _mp(Path(proj))
         if _mp_file and Path(_mp_file).is_file():

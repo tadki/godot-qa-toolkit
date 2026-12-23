@@ -62,7 +62,7 @@ class TestGR1MapUpdateOutput:
                                                 monkeypatch):
         """G-R1：map-update 真跑了腿 → 命令输出 summary.gut_diagnostics
         点到名（落键在命令面，不是 report 内部）。"""
-        from godot_qa_toolkit.mutation import map_contract
+        from godot_qa_toolkit.attrmap import map_contract
         from godot_qa_toolkit.measurement import shadowio
 
         (tmp_path / "project.godot").write_text("config_version=5\n")
@@ -84,7 +84,7 @@ class TestGR1MapUpdateOutput:
                                                        monkeypatch):
         """G-R1：already_fresh（本次什么都没做）输出保持既有契约逐字节
         相同——summary 无 gut_diagnostics 键。"""
-        from godot_qa_toolkit.mutation import map_contract
+        from godot_qa_toolkit.attrmap import map_contract
         from godot_qa_toolkit.measurement import shadowio
 
         (tmp_path / "project.godot").write_text("config_version=5\n")

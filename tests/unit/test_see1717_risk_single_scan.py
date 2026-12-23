@@ -57,7 +57,7 @@ def _project(tmp_path: Path) -> Path:
 def _stub_projection(monkeypatch):
     """桩 project_coverage_from_map：按 scripts 与行事实求交（模拟身份
     归属投影），记录每次调用的 scripts 参数。"""
-    from godot_qa_toolkit.mutation import coverlink as cl
+    from godot_qa_toolkit import coverlink as cl
     calls: list[list] = []
 
     def fake(root, doc, target_file, scripts, tests_glob, **kw):
@@ -100,7 +100,7 @@ def test_map_level_fingerprints_computed_once(tmp_path, monkeypatch):
     root = _project(tmp_path)
     calls = {"n": 0}
 
-    from godot_qa_toolkit.mutation import coverlink as cl
+    from godot_qa_toolkit import coverlink as cl
     real_fp = cl.projection_map_fingerprints
 
     def counting_fp(root_p, doc, tests_face=None):

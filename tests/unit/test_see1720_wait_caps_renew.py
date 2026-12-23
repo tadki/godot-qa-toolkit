@@ -8,6 +8,10 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap.map_source import ENV_MAP_LOCK_WAIT_TIMEOUT_S
+from godot_qa_toolkit.map_errors import MapLockWaitTimeoutError
 
 import os
 import subprocess
@@ -19,7 +23,8 @@ from pathlib import Path
 import pytest
 
 from godot_qa_toolkit.gutexec import engine, resident
-from godot_qa_toolkit.mutation import map_contract, truth_select
+from godot_qa_toolkit.attrmap import map_contract
+from godot_qa_toolkit.mutation import truth_select
 
 
 def _hold_flock(lock_path: Path) -> subprocess.Popen:
@@ -45,8 +50,8 @@ def test_map_lock_wait_times_out_named(tmp_path):
     holder = _hold_flock(lock_path)
     try:
         t0 = time.monotonic()
-        with pytest.raises(truth_select.MapLockWaitTimeoutError) as ei:
-            with truth_select._refresh_lock(str(tmp_path / "map.json"),
+        with pytest.raises(MapLockWaitTimeoutError) as ei:
+            with ams._refresh_lock(str(tmp_path / "map.json"),
                                             wait_timeout_s=0.3):
                 pass
         assert time.monotonic() - t0 < 10
@@ -61,14 +66,14 @@ def test_map_lock_wait_derivation_dynamic():
     """地图锁等待上限：显式 env > 规模推导（4×腿超时）；不同规模不同值。"""
     monkey = pytest.MonkeyPatch()
     try:
-        monkey.delenv(truth_select.ENV_MAP_LOCK_WAIT_TIMEOUT_S, raising=False)
-        cap, source = truth_select.resolve_map_lock_wait_s(540)
+        monkey.delenv(ENV_MAP_LOCK_WAIT_TIMEOUT_S, raising=False)
+        cap, source = ams.resolve_map_lock_wait_s(540)
         assert cap == 4 * 540 and "540" in source
-        cap2, _ = truth_select.resolve_map_lock_wait_s(120)
+        cap2, _ = ams.resolve_map_lock_wait_s(120)
         assert cap2 == 4 * 120 and cap2 != cap
-        monkey.setenv(truth_select.ENV_MAP_LOCK_WAIT_TIMEOUT_S, "33")
-        cap3, source3 = truth_select.resolve_map_lock_wait_s(540)
-        assert cap3 == 33 and truth_select.ENV_MAP_LOCK_WAIT_TIMEOUT_S in source3
+        monkey.setenv(ENV_MAP_LOCK_WAIT_TIMEOUT_S, "33")
+        cap3, source3 = ams.resolve_map_lock_wait_s(540)
+        assert cap3 == 33 and ENV_MAP_LOCK_WAIT_TIMEOUT_S in source3
     finally:
         monkey.undo()
 
@@ -78,8 +83,8 @@ def test_map_lock_timeout_carries_real_source(tmp_path):
     lock_path = tmp_path / "m.json.lock"
     holder = _hold_flock(lock_path)
     try:
-        with pytest.raises(truth_select.MapLockWaitTimeoutError) as ei:
-            with truth_select._refresh_lock(str(tmp_path / "m.json"),
+        with pytest.raises(MapLockWaitTimeoutError) as ei:
+            with ams._refresh_lock(str(tmp_path / "m.json"),
                                             wait_timeout_s=0.3,
                                             wait_source="derived: max(60, 4×timeout_s=600)"):
                 pass
@@ -92,7 +97,7 @@ def test_map_lock_timeout_carries_real_source(tmp_path):
 
 def test_map_lock_no_wait_keeps_blocking_contract(tmp_path):
     """``wait_timeout_s=None`` 保持既有无限等待语义（锁空闲时即刻取得）。"""
-    with truth_select._refresh_lock(str(tmp_path / "map.json")):
+    with ams._refresh_lock(str(tmp_path / "map.json")):
         pass  # 正常取得即绿——无竞争下两种模式同形
 
 
@@ -132,7 +137,7 @@ def test_renew_budget_clamps_stage_and_never_flips_success(
 
     monkeypatch.setattr(map_contract, "status",
                         lambda root_, files: {"fresh": False})
-    monkeypatch.setattr(truth_select, "map_path", lambda p: None)
+    monkeypatch.setattr(ams, "map_path", lambda p: None)
 
     seen = {}
 
@@ -141,7 +146,7 @@ def test_renew_budget_clamps_stage_and_never_flips_success(
         time.sleep(0.3)
         return None
 
-    from godot_qa_toolkit.mutation import verdict_source
+    from godot_qa_toolkit.attrmap import verdict_source
     monkeypatch.setattr(verdict_source, "_prepare_build_missing", _slow_build)
     # 装填后校验桩：假阶段不产出真地图，校验面用最小桩放行（H-2 的
     # 被测对象是预算语义，不是装填校验）。
@@ -172,9 +177,9 @@ def test_renew_budget_preflight_trips_before_work(tmp_path, monkeypatch):
         return {"fresh": False}
 
     monkeypatch.setattr(map_contract, "status", _slow_status)
-    monkeypatch.setattr(truth_select, "map_path", lambda p: None)
+    monkeypatch.setattr(ams, "map_path", lambda p: None)
 
-    from godot_qa_toolkit.mutation import verdict_source
+    from godot_qa_toolkit.attrmap import verdict_source
     calls = []
     monkeypatch.setattr(verdict_source, "_prepare_build_missing",
                         lambda *a, **k: calls.append(a))

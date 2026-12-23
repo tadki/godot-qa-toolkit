@@ -28,8 +28,8 @@ def _risk_targets_outside_map_universe(project_root: str,
     （即建图/续新将纳入的生产面），不抢在既有 warm-up 具名链之前下判。
     范围规则不可读时返回空（同上）。"""
     from .measurement.classify import ScopeError, gd_universe
-    from .mutation.map_contract import MapContractError
-    from .mutation.map_contract import view as _map_view
+    from .map_errors import MapContractError
+    from .attrmap.map_read import view as _map_view
     from .mutation.truth_select import outside_production_universe
 
     root = Path(project_root).resolve()
@@ -148,7 +148,7 @@ def _risk_universe_precheck(args: argparse.Namespace,
     还进 warm-up 烧 GUT 腿）。--skip-measure 与 mode=off 不走本预检。"""
     if args.skip_measure:
         return None
-    from .mutation.truth_select import mode as _map_mode
+    from .attrmap.map_source import mode as _map_mode
 
     if _map_mode() == "off":
         return None
@@ -203,7 +203,7 @@ def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
     SEE-1772 §SPEC-007 I5：实现收口 map_disclosure.warm_map_if_enabled
     公开单源（do_prewarm=False、timeout_s=None、无 outcome_sink 表达
     risk 侧既有差异）。"""
-    from .mutation.map_disclosure import warm_map_if_enabled
+    from .attrmap.map_disclosure import warm_map_if_enabled
     warm_map_if_enabled(project_root, files)
 
 
@@ -226,7 +226,7 @@ def _risk_gen_error_gate(args: argparse.Namespace,
     skip-measure 不消费映射，均不受影响）。"""
     if args.skip_measure:
         return None
-    from .mutation.truth_select import ledger
+    from .attrmap.map_source import ledger
     gen_error = next(
         (e.get("error") or "attribution map auto-generation failed"
          for e in ledger()["events"]
@@ -350,10 +350,10 @@ def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
     本轮测量面不可用，具名中止（台账已留痕），不带病进入车道循环。"""
     if args.skip_measure:
         return None
-    from .mutation.map_contract import MapContractError
-    from .mutation.truth_select import (MutationSelectionError,
-                                        SelectionError)
-    from .mutation.verdict_source import BaselineSourceError
+    from .map_errors import MapContractError
+    from .attrmap.map_source import (MutationSelectionError,
+                                     SelectionError)
+    from .attrmap.verdict_source import BaselineSourceError
     try:
         _measure_risk_map_warmup(args.project_root,
                                  [str(p) for p in paths])

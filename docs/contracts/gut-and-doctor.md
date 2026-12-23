@@ -45,6 +45,6 @@
 - exit：一致 / 多检出 / skipped → 0；`mismatch`、`not_installed` 与 `toolkit_root_not_gqt_checkout` → **exit 2**，stdout 无 JSON（[envelope.md](envelope.md) 退出码表的「调用方/环境错」档，不判被测对象）。
 - **什么时候重跑 `scripts/install.sh`**：
   1. 要把 editable 安装源换到另一个检出（含首次安装）：在**你要用的那个检出根**跑一次——它把 `pip install -e` 指到该树，并在 PEP 668 externally-managed 环境自动重试 `--break-system-packages`。
-  2. 要刷新**打包元数据**时：发版 / 版本号变更、依赖声明或 `[project.scripts]` 入口点变化之后——editable 安装的源码随树即时生效（`import` 直接读树），但 `pip show` 的版本与 `importlib.metadata.version("godot-qa-toolkit")` 要到重装后才更新——`measurement/instrument.py::_inject_toolchain` 注入 recipe 的 `toolchain.gqt_version` 读的就是这个元数据，元数据滞后时它报的仍是安装时的版本。
+  2. 要刷新**打包元数据**时：发版 / 版本号变更、依赖声明或 `[project.scripts]` 入口点变化之后——editable 安装的源码随树即时生效（`import` 直接读树），但 `pip show` 的版本与 `importlib.metadata.version("godot-qa-toolkit")` 要到重装后才更新——`measurement/toolchain.py::inject_toolchain` 注入 recipe 的 `toolchain.gqt_version` 读的就是这个元数据，元数据滞后时它报的仍是安装时的版本。
   3. **不需要重跑**的情况：同一检出里 HEAD 普通前进（提交、pull、rebase 合并、repo-sync 把远端 master 同步进主检出）——editable 安装读的就是当前树的源码，`gitlink_head` 只是该树 HEAD 的记录，HEAD 变化本身不要求重装。
 - 错配处置：仅 `mismatch` / `not_installed` 按 `fix_hint` 在目标检出根重跑 `scripts/install.sh`，不要手改 site-packages；`toolkit_root_not_gqt_checkout` 与环境变量路径失效的 `skipped` 先纠正或取消 `GQT_TOOLKIT_ROOT`，不重装，也不回退到 cwd 探测。

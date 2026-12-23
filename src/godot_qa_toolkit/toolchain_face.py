@@ -1,0 +1,62 @@
+"""工具链面新鲜度哈希中立契约叶（SEE-1771 r5 返修：从 map_facts 摘出，
+断 map_facts → measurement.instrument → attribution → map_facts 文件环）。
+
+`fresh_recipe_hash`（磁盘树面）与 `current_report_recipe_hash`（工具链
+注入面）以函数内延迟导入引用 measurement.recipe/toolchain——本叶 →
+measurement 单向；消费方 attrmap.map_source / coverlink /
+measurement.run_exit 双向均只触本叶。缓存层唯一在消费侧包装
+（attrmap.map_source 的 lru 包装——测试 cache_clear 完整生效），本叶为
+无缓存纯实现。"""
+
+from __future__ import annotations
+
+import os as _os
+from pathlib import Path as _Path
+
+
+def fresh_recipe_hash(project_root: str) -> "str | None":
+    """当前树的 raw recipe hash（不含 toolchain 注入；零 godot 依赖）。
+
+    磁盘树面（R1 两面判定的第一面）。C3-R22（D3/QA-R2）：`build_recipe`
+    的 `toolchain` 版本字典（godot_version 随 `GQT_GODOT_BIN` 有无变化）
+    此前一并进哈希——pristine 面随环境漂移、无 bin 环境被判结构性失配
+    强制 full；现从哈希基中剔除 toolchain（pristine = 磁盘树面，与环境
+    无关）。工具链面由 `current_report_recipe_hash` 承担。
+    """
+    from .measurement.recipe import build_recipe, recipe_hash as _raw
+    recipe, error = build_recipe(_Path(project_root))
+    if error is not None:
+        return None
+    basis = {k: v for k, v in recipe.items()
+             if k not in ("recipe_hash", "toolchain")}
+    return _raw(basis)
+
+
+def current_report_recipe_hash_cached(project_root: str,
+                                      _godot_sel: str) -> "str | None":
+    """注入域 hash 的两参纯实现（SEE-1771 L1 转正：原私有名
+    `_current_report_recipe_hash`；缓存层唯一在消费侧包装——本叶保持
+    无缓存纯实现契约）。第二参是缓存键的一部分（`GQT_GODOT_BIN` 选择
+    值），本实现自身不消费它。"""
+    from .measurement.toolchain import inject_toolchain
+    from .measurement.recipe import build_recipe
+
+    recipe, error = build_recipe(_Path(project_root))
+    if error is not None:
+        return None
+    injected = inject_toolchain(_Path(project_root), dict(recipe))
+    return injected.get("recipe_hash")
+
+
+def current_report_recipe_hash(project_root: str) -> "str | None":
+    """当前树的注入域 report_recipe hash（工具链面；R1 两面判定的第二面）。
+
+    C3-R23（R1/Leader 复核）：新鲜度 = 磁盘树面（`fresh_recipe_hash`）
+    与工具链面**同时**一致——只换 Godot/GUT/gqt 版本（或换
+    `GQT_GODOT_BIN` 指向）而磁盘树不变时必须判不新鲜。本函数与
+    orchestrator 建图同源同值（`inject_toolchain` 重算 recipe_hash）。
+    本叶保持无缓存纯实现；进程内缓存在消费侧 `map_source` 的 lru
+    包装层（缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键）。"""
+    return current_report_recipe_hash_cached(
+        str(_Path(project_root).resolve()),
+        _os.environ.get("GQT_GODOT_BIN", ""))

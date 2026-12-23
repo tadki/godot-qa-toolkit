@@ -21,6 +21,8 @@ import json
 import os
 from pathlib import Path
 
+import godot_qa_toolkit.measurement.shadowio as shadowio
+
 import pytest
 
 MAP_REL = ".qa-cache/attribution-map.json"
@@ -45,7 +47,7 @@ def test_spec055_explicit_unchanged_content_file_stays_fresh(tmp_path):
     """显式传入、内容未变、已在指纹的非脚本文件 → 不进变更面（现状为
     `content_new` + 全量回退，`8250775` 上本测红）。"""
     from tests.unit.map_contract_fixtures import _write_map
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -57,7 +59,7 @@ def test_spec055_explicit_unchanged_content_file_stays_fresh(tmp_path):
 def test_spec055_explicit_unchanged_test_script_stays_fresh(tmp_path):
     """显式传入、内容未变的 tests_face 脚本 → 不误触发重跑。"""
     from tests.unit.map_contract_fixtures import _write_map
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -68,7 +70,7 @@ def test_spec055_explicit_unchanged_test_script_stays_fresh(tmp_path):
 def test_spec055_explicit_unchanged_feature_stays_fresh(tmp_path):
     """显式传入、内容未变的 feature 文件 → 不误触发 feature 腿。"""
     from tests.unit.map_contract_fixtures import _write_map
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -79,7 +81,7 @@ def test_spec055_explicit_unchanged_feature_stays_fresh(tmp_path):
 def test_spec055_explicit_changed_file_still_drifts(tmp_path):
     """显式传入且内容确有变化 → 照常进变更面（不误放绿）。"""
     from tests.unit.map_contract_fixtures import _write_map
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj, doc = _proj_with_content_face(tmp_path)
     _write_map(proj, doc)
@@ -151,8 +153,8 @@ def _stub_shard_env(monkeypatch, hits_by_round):
         state["round"] += 1
         return set(hits_by_round[idx]), len(hits_by_round[idx])
 
-    monkeypatch.setattr(orch, "_run_one_gut", _fake_run_one)
-    monkeypatch.setattr(orch, "_read_hits_merged", _fake_read_hits)
+    monkeypatch.setattr(shadowio, "_run_one_gut", _fake_run_one)
+    monkeypatch.setattr(shadowio, "_read_hits_merged", _fake_read_hits)
     return state
 
 
@@ -395,8 +397,8 @@ def test_lq_unreadable_map_rebuild_stderr_names_reason(tmp_path, monkeypatch,
                                                        capsys):
     """O-1 坏地图走创建重建时 stderr 须写明「不可装载」，不得误报
     「map missing」。"""
-    from godot_qa_toolkit.mutation import map_contract as mc
-    from godot_qa_toolkit.mutation import verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as mc
+    from godot_qa_toolkit.attrmap import verdict_source as vs
 
     proj, doc = _proj_with_content_face(tmp_path)
     map_file = proj / MAP_REL
@@ -438,11 +440,10 @@ def test_la2_fallback_full_face_failure_names_arm_cause(tmp_path,
                           "invalid_reason": "no_execution_evidence"}]}
 
     monkeypatch.setattr(inc, "run_measurement", _fake_run_measurement)
-    from godot_qa_toolkit.mutation.truth_select import \
-        MutationSelectionError
+    from godot_qa_toolkit.map_errors import MapContractError
 
-    with pytest.raises(MutationSelectionError) as ei:
-        inc._fallback_full_face(proj, [], {"recipe_hash": "h"}, out, {},
+    with pytest.raises(MapContractError) as ei:
+        inc.fallback_full_face(proj, [], {"recipe_hash": "h"}, out, {},
                                 "new_prod_file_fallback", False, 30, 0.0)
     msg = str(ei.value)
     assert "fallback full-face rebuild failed" in msg, msg

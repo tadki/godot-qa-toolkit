@@ -15,9 +15,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from .stagetiming import StageClock
-from .scopemanifest import build_manifest
-from .resume2 import ResumeStoreV2
+from ..stagetiming import StageClock
+from .resume2 import ResumeStoreV2; from .scopemanifest import build_manifest
 from .planner import (reuse_disclosure_from_plan, scene_hash_for,
                       selection_scripts_for_gate, store_face_digest)
 from ..grammar_override import GrammarDriftError
@@ -27,7 +26,7 @@ from .identity import WORKER_SCHEME, certificate_valid
 from .reporting import _mutant_record
 from .runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
                      _res_path_of)
-from .coverlink import selection_map_path
+from ..coverlink import selection_map_path
 
 
 def _x(name: str):
@@ -96,7 +95,7 @@ def _plan_resolve_gate(tests_glob, f, project_root, selection_meta,
                                                   project_root,
                                                   selection_meta,
                                                   select_mode=select_mode,
-                                                  allow_renew=False)
+                                                  )
     # 负/零 budget 与零位点同态：无执行面即 no_sites（jobs=0 契约），
     # 不得触发 baseline/prewarm。
     if raw_total <= 0 or budget <= 0:
@@ -159,7 +158,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
         rel_for_fold = f_abs[len(root_abs):].lstrip("/")
 
     # steer-8：覆盖段判定收敛到共用实现（与串行自规划同一出处）；
-    # 解析链单源 = coverlink.resolve_coverage_for_prefilter——SEE-1770
+    # 解析链单源 = mutation.prefilter.resolve_coverage_for_prefilter——SEE-1770
     # seam 二选一后 planning 不再持有适配器，经 executor 缝
     # _apply_coverage_prefilter → planner 适配器消费同一链（_x seam 保持
     # planning 侧可注入，行组折行走 sitefold）。
@@ -602,7 +601,8 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
             "map path — refusing to re-guess the default attribution map")
     rel = _res_path_of(f, project_root).removeprefix("res://")
     # C3-R18（定案 22）：doc 装载走契约只读视图（零裸读/零路径查找）。
-    from .map_contract import MapContractError, view as _mc_view
+    from ..map_errors import MapContractError
+    from ..attrmap.map_read import view as _mc_view
 
     try:
         doc = _mc_view(str(Path(project_root).resolve())).doc
@@ -918,11 +918,10 @@ def _provision_farm_slot(project_root: str,
 
 
 def _auto_scan_tests_glob(file_path: str, project_root: str,
-                          select_mode: str = "full",
-                          allow_renew: bool = True) -> str | None:
+                          select_mode: str = "full") -> str | None:
     """父层推导 scoped glob（与 worker 侧 run_mutation 内推导同口径）。"""
     from .runner import _auto_scan_tests_glob as _runner_scan
-    return _runner_scan(file_path, project_root, allow_renew=allow_renew)
+    return _runner_scan(file_path, project_root)
 
 
 def _baseline_globs(files, project_root, tests_glob, clock: StageClock,
@@ -943,7 +942,7 @@ def _baseline_globs(files, project_root, tests_glob, clock: StageClock,
                 try:
                     g = _auto_scan_tests_glob(f, project_root,
                                               select_mode=select_mode,
-                                              allow_renew=False)
+                                              )
                 except MutationSelectionError as e:
                     print(f"baseline pre-run: selection unavailable for "
                           f"{f} ({e}) — skipping shared baseline for this "

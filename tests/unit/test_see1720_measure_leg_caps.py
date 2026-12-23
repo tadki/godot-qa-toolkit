@@ -13,7 +13,7 @@ import subprocess
 import pytest
 
 from godot_qa_toolkit.measurement import (arms, diagnose, increment_runner,
-                                          orchestrator, shadowio)
+                                          baseline, shadowio)
 
 ALLOC_STDERR = (
     'ERROR: Parameter "mem" is null.\n'
@@ -40,7 +40,7 @@ def test_increment_per_script_leg_carries_status(tmp_path, monkeypatch):
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
                                                         encoding="utf-8")
-    _patch_leg(monkeypatch, increment_runner)
+    _patch_leg(monkeypatch, increment_runner)  # 模块级绑定：patch 消费方命名空间
     rec = increment_runner._rerun_one(root, "s-0001", [], 60,
                                       str(tmp_path / "xdg"))
     assert rec.get("gqt_status") == "gate_wait_timeout", rec
@@ -52,7 +52,7 @@ def test_increment_compare_leg_names_cap(tmp_path, monkeypatch):
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n",
                                                         encoding="utf-8")
-    _patch_leg(monkeypatch, orchestrator)
+    _patch_leg(monkeypatch, shadowio)
     out = increment_runner.run_uninstrumented_gut_scripts(
         root, [], ["x"], 60)
     assert "gate_wait_timeout" in (out["x"].get("error") or ""), out
@@ -104,7 +104,7 @@ def test_arms_feature_compare_leg_names_cap(tmp_path, monkeypatch):
         p = _capped_proc()
         p.gqt_status = "gate_wait_timeout"
         return p, 0.0
-    monkeypatch.setattr(orchestrator, "_run_one_gut", _fake)
+    monkeypatch.setattr(shadowio, "_run_one_gut", _fake)
     import godot_qa_toolkit.measurement.arms as arms_mod
     src_fn = None
     src_fn = getattr(arms_mod, "_gherkin_uninstrumented_comparison")
@@ -121,7 +121,9 @@ def test_lazy_baseline_names_cap(tmp_path, monkeypatch):
         p = _capped_proc()
         p.gqt_status = "gate_wait_timeout"
         return p, 0.0
-    monkeypatch.setattr(orchestrator, "_run_one_gut", _fake)
+    # P4b（r2.7）：acquire_lazy_baseline 唯一实现迁 measurement/baseline
+    # ——替身打点与直调均在 baseline 命名空间（被调方真实查找处）。
+    monkeypatch.setattr(baseline, "_run_one_gut", _fake)
     with pytest.raises(Exception) as ei:
-        orchestrator._acquire_lazy_baseline(tmp_path, [], 60)
+        baseline.acquire_lazy_baseline(tmp_path, [], 60)
     assert "gate_wait_timeout" in str(ei.value)

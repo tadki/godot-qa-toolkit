@@ -98,7 +98,7 @@ class TestNotRequestedZeroBaseline:
     def test_without_flag_not_checked_no_baseline_leg(self, tmp_path,
                                                       monkeypatch):
         """不带 --check-baseline：仍是零基线运行——请求门由产品代码判定，
-        替身只打在更底层的探测体（`_acquire_lazy_baseline`）上：未请求
+        替身只打在更底层的探测体（`acquire_lazy_baseline`）上：未请求
         时 not_checked 且探测体零调用（CR-6：不测替身自己重写的请求
         判定）。"""
         proj, target = _write_project(tmp_path)
@@ -109,7 +109,7 @@ class TestNotRequestedZeroBaseline:
             return set(), {}
 
         monkeypatch.setattr(
-            "godot_qa_toolkit.measurement.orchestrator._acquire_lazy_baseline",
+            "godot_qa_toolkit.measurement.baseline.acquire_lazy_baseline",
             sentinel)
         monkeypatch.delenv("GQT_MUTATION_CHECK_BASELINE", raising=False)
         r = mrunner.run_mutation(str(target), str(proj), budget=5,

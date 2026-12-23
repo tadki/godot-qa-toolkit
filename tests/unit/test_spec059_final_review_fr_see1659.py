@@ -37,9 +37,9 @@ class _FakeGutResult:
 
 
 def _stub_gut(monkeypatch, returncode: int) -> None:
-    import godot_qa_toolkit.measurement.orchestrator as orch
+    import godot_qa_toolkit.measurement.shadowio as shadowio
 
-    monkeypatch.setattr(orch, "_run_one_gut",
+    monkeypatch.setattr(shadowio, "_run_one_gut",
                         lambda *a, **k: (_FakeGutResult(returncode), None))
 
 
@@ -61,7 +61,7 @@ def _suite_leftovers(proj: Path) -> list[str]:
 def test_fr1_comparison_green_leaves_zero_suite_dir(tmp_path, monkeypatch):
     """§SPEC-059a（FR-1）：不插桩对照（对照绿路径）结束后项目内零
     `.gqt-run-*` 残留——私有 suite 目录必须带所有权标记创建
-    （`create_suite_dir`），否则 `_cleanup_suite_dir` 判「调用方持有」
+    （`create_suite_dir`），否则 `cleanup_suite_dir` 判「调用方持有」
     永不删除。"""
     proj = _cmp_project(tmp_path)
     verdict = _run_comparison(proj, monkeypatch, returncode=0)
@@ -114,7 +114,7 @@ def test_fr3_default_entry_renewal_after_target_check(tmp_path, monkeypatch,
     经生产入口驱动（复核返工目标5：恢复直接钉——续新 spy 若被触达即
     本判据红）。"""
     import godot_qa_toolkit.cli as cli_mod
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
 
     proj = _make_project(tmp_path)
     calls: list = []
@@ -259,7 +259,7 @@ def _increment_classes(**over):
 
 
 def _plan_rerun_features(gut_rerun, dropped):
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         ArmPlan,
         PlanInputs,
         RefreshPlan,
@@ -276,7 +276,7 @@ def _plan_rerun_features(gut_rerun, dropped):
 
 
 def _plan_clean_all_features(gut_rerun, dropped):
-    from godot_qa_toolkit.mutation.map_plan import (
+    from godot_qa_toolkit.map_plan import (
         ArmPlan,
         PlanInputs,
         RefreshPlan,

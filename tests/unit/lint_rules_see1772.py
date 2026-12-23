@@ -12,7 +12,7 @@ L2 ``scan_primitive_offenders``——静态扫描原语单源。扫描域：
 ``src/godot_qa_toolkit/mutation/`` 包内（SEE-1768 B1 是 mutation 包内
 收敛；跨域同义面——arch/scanwalk、coverage/instrument、
 measurement/classify、gutexec/workspace 槽克隆排除集——归 SEE-1771，
-不在本门扫描域）。判定：共享原语模块 ``mutation/gdscan.py`` 之外的
+不在本门扫描域）。判定：共享原语模块 ``gdscan.py``（顶层中立叶）之外的
 文件再定义同义原语即红，四族签名——
 - autoload 行解析正则（模式含 ``res://`` + ``\\*?`` + ``\\w``）；
 - preload/load 字面量正则（模式含 ``preload`` + ``load`` + ``(``；
@@ -60,8 +60,8 @@ import 的中间段不绑定、同名无关变量与相似包名不判。
 
 L10 ``layering_offenders``——业务域不得导入入口层（§SPEC-007 I12）。
 任一 import 指向 ``cli`` 或 ``cli_*`` 家族即红，含包内子层、模块级与
-函数内延迟导入。扫描域：八个业务域包（mutation/measurement/gherkin/
-coverage/risk/registry/complexity/arch）全部 Python 模块。
+函数内延迟导入。扫描域：九个业务域包（mutation/measurement/gherkin/
+coverage/risk/registry/complexity/arch/attrmap）全部 Python 模块。
 """
 from __future__ import annotations
 
@@ -83,12 +83,14 @@ def src_files():
 
 
 def mutation_src_files():
-    """[(rel, tree)]：mutation 包内已解析 AST（L2 扫描域）。"""
+    """[(rel, tree)]：mutation 包 + 顶层共享扫描器 gdscan（L2 扫描域；
+    gdscan 已中立化到包顶层，原语单源门跨包看住它）。"""
     return [(rel, tree) for rel, tree in src_files()
-            if rel.startswith("src/godot_qa_toolkit/mutation/")]
+            if rel.startswith("src/godot_qa_toolkit/mutation/")
+            or rel == _L2_SHARED_MODULE]
 
 
-_L2_SHARED_MODULE = "src/godot_qa_toolkit/mutation/gdscan.py"
+_L2_SHARED_MODULE = "src/godot_qa_toolkit/gdscan.py"
 
 # 具名豁免：(文件, 模块级赋值名)；每条须在交付树上恰好命中一次。
 _L2_EXEMPT = {
@@ -215,7 +217,7 @@ def scan_primitive_offenders(files, exempt=_L2_EXEMPT) -> list:
             continue
         out.append(
             f"{rel}: 静态扫描原语 {name!r}（{kind}）在共享原语模块 "
-            "mutation/gdscan.py 之外重定义 —— 单源门（SEE-1772-L2）；"
+            "gdscan.py（顶层中立叶）之外重定义 —— 单源门（SEE-1772-L2）；"
             "改从 gdscan 导入，或确属不同判定语义时在 "
             "lint_rules_see1772._L2_EXEMPT 具名豁免并写明保留理由")
     return out
@@ -270,7 +272,6 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_canonical_report_see1546.py": 1729,
     "src/godot_qa_toolkit/measurement/arms.py": 1606,
     "tests/unit/test_final_review_r25.py": 1517,
-    "src/godot_qa_toolkit/mutation/truth_select.py": 1493,
     "src/godot_qa_toolkit/mutation/runner.py": 1359,
     "tests/unit/test_c3_integration_see1631.py": 1284,
     "src/godot_qa_toolkit/measurement/attribution.py": 1240,
@@ -289,8 +290,6 @@ _FILE_LENGTH_BASELINE = {
     "tests/unit/test_see1668_harden_threading.py": 862,
     "src/godot_qa_toolkit/mutation/equivalent.py": 850,
     "tests/unit/test_risk_see1546.py": 853,
-    "src/godot_qa_toolkit/mutation/verdict_source.py": 834,
-    "tests/unit/test_see1564_hardener_strengthen.py": 816,
 }
 
 
@@ -647,7 +646,7 @@ def boundary_offenders() -> list:
 
 _ENTRY_PRIVATE_IMPORT_DOMAINS = {"measurement", "mutation", "gherkin",
                                   "coverage", "risk", "registry",
-                                  "complexity", "arch"}
+                                  "complexity", "arch", "attrmap"}
 
 
 def _normalize_domain(mod_or_name: str) -> str:
@@ -722,7 +721,8 @@ def entry_private_import_offenders(files) -> list:
 # 可以导入业务域，业务域不得反向导入入口层。gutrun.py 是入口层，不在
 # 扫描域（顶层模块，不属任何业务域包）。
 _LAYERING_DOMAIN_DIRS = {"mutation", "measurement", "gherkin", "coverage",
-                         "risk", "registry", "complexity", "arch"}
+                         "risk", "registry", "complexity", "arch",
+                         "attrmap"}
 
 
 def _entry_layer_target(first: str) -> bool:

@@ -55,10 +55,7 @@ def _add_feature(proj: Path, key: str) -> None:
 
 def _hashes(proj: Path) -> dict:
     from godot_qa_toolkit.measurement.recipe import build_recipe
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash, _current_report_recipe_hash_cached,
-        _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash, _current_report_recipe_hash_cached, _fresh_recipe_hash
 
     # 单测同进程树变更后清缓存（真实 CLI 每次冷进程）
     _fresh_recipe_hash.cache_clear()
@@ -110,10 +107,8 @@ def test_feature_deletion_enters_changed_surface(tmp_path):
     不重跑），不再因 changed 为空落两臂全量。"""
     proj = _make_feature_project(tmp_path)
     _add_feature(proj, "zz_d5_probe")
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
-    from godot_qa_toolkit.mutation.truth_select import (
-        _current_report_recipe_hash_cached, _fresh_recipe_hash,
-    )
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash_cached, _fresh_recipe_hash
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     _fresh_recipe_hash.cache_clear()
@@ -267,7 +262,7 @@ def test_gut_side_fallbacks_unchanged():
     失配）保持两臂全量——D5 只切分 feature 面，不把 GUT 因素放成增量。
     C3-R32（§1.4）：feature 上限仲裁移入 `map_plan.decide`——
     `_fallback_reason` 只承载 GUT 侧链，形参面收窄（取值语义不变）。"""
-    from godot_qa_toolkit.measurement.increment import _fallback_reason
+    from godot_qa_toolkit.map_decision import _fallback_reason
 
     classes = {"prod_new": [], "content_new": [], "feature_new": []}
     assert _fallback_reason(True, classes, 0, 5, 0.0, 0.05) == \

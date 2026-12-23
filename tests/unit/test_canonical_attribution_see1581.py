@@ -33,9 +33,9 @@ from godot_qa_toolkit.measurement.orchestrator import (
 )
 from godot_qa_toolkit.coverage.runner import (
     _flag_probe_block,
-    _instrument_blocks,
+    instrument_blocks,
     _probe_calls,
-    _rewrite_call_sites,
+    rewrite_call_sites,
 )
 
 TARGET_SRC = """extends RefCounted
@@ -129,7 +129,7 @@ def test_flag_probe_block_attribution_registers_attr_sink():
 
 def test_instrument_blocks_attribution_parses():
     gdtoolkit_parser = pytest.importorskip("gdtoolkit.parser")
-    inst, starts, bmap = _instrument_blocks(
+    inst, starts, bmap = instrument_blocks(
         TARGET_SRC, SINK, runtime_sink=True, attribution=True)
     assert starts
     gdtoolkit_parser.parser.parse(inst)  # 插桩产物必须可解析
@@ -178,7 +178,7 @@ func _ready() -> void:
 
 
 def test_rewrite_call_sites_wraps_creation_points():
-    out, count = _rewrite_call_sites(R2_SRC, "0badf00d")
+    out, count = rewrite_call_sites(R2_SRC, "0badf00d")
     assert count == 4
     ctx = "__qgta_0badf00d"
     assert f'{ctx}.call_deferred_tagged(self, ["_later", 1])' in out
@@ -195,23 +195,23 @@ def test_rewrite_call_sites_wraps_creation_points():
 
 def test_rewrite_call_sites_noop_without_creation_points():
     src = "extends Node\n\nfunc f() -> void:\n\tvar x = 1\n"
-    out, count = _rewrite_call_sites(src, "0badf00d")
+    out, count = rewrite_call_sites(src, "0badf00d")
     assert count == 0 and out == src
 
 
 def test_rewrite_call_sites_output_parses():
     gdtoolkit_parser = pytest.importorskip("gdtoolkit.parser")
-    out, _ = _rewrite_call_sites(R2_SRC, "0badf00d")
+    out, _ = rewrite_call_sites(R2_SRC, "0badf00d")
     gdtoolkit_parser.parser.parse(out)
 
 
 def test_causal_instrumentation_declares_ctx_preload():
     gdtoolkit_parser = pytest.importorskip("gdtoolkit.parser")
     keys = {"causal": False}
-    plain, _, _ = _instrument_blocks(
+    plain, _, _ = instrument_blocks(
         R2_SRC, SINK, runtime_sink=True, attribution=True, causal=keys["causal"])
     assert "__qgta_" not in plain
-    causal, _, _ = _instrument_blocks(
+    causal, _, _ = instrument_blocks(
         R2_SRC, SINK, runtime_sink=True, attribution=True, causal=True)
     assert 'const __qgta_0badf00d = preload("res://addons/gqt_cov_ctx.gd")' in causal
     gdtoolkit_parser.parser.parse(causal)

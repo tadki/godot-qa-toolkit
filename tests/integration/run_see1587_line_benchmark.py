@@ -323,7 +323,7 @@ def _ensure_map_faces(env, kol: Path, faces: list[str], map_path: Path,
     # SEE-1587 D4（QA 回归）：执行完整性门**每次运行都执行**（含面已覆盖
     # 的早退路径与 --analyze-only）——零 pair/零探针的完整面映射同样必须
     # fail-loud（此前门只在补面分支，全失败轮次可判绿）。
-    from godot_qa_toolkit.mutation.truth_select import arms_valid
+    from godot_qa_toolkit.attrmap.map_source import arms_valid
     if not arms_valid(doc.get("arms_state") or {}):
         raise SystemExit(
             "attribution map failed the execution-integrity gate "

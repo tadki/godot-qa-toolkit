@@ -25,7 +25,7 @@ from godot_qa_toolkit.gherkin.run import GherkinRunError
 from godot_qa_toolkit.gherkin.suite import (
     SuiteError,
     _executed_scripts,
-    _snapshot_main,
+    snapshot_main,
     compile_keys_to_suite,
     create_suite_dir,
     reconcile,
@@ -284,7 +284,7 @@ def test_r4_main_dir_snapshot_tamper_fails_reconcile(project: Path):
     kept = main_ir / "kept.json"
     kept.write_text("{}", encoding="utf-8")
     rec = compile_keys_to_suite(project, ["demo"], create_suite_dir(project))
-    snap = _snapshot_main(project)
+    snap = snapshot_main(project)
     kept.write_text('{"tampered": true}', encoding="utf-8")
     record = reconcile(project, Path(rec["suite_dir"]), ["demo"],
                        _gut_ok_output(rec), replay_ok=True,

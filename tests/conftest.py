@@ -9,6 +9,8 @@ import os
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 from tests.bdd.plugin import *
 
 # 测试辅助模块（attribution_fixtures 等）与被测用例同目录
@@ -71,16 +73,16 @@ def _attribution_map_default_off(monkeypatch):
     需要映射语义的用例显式写映射（attribution_fixtures.write_map），新鲜
     映射仍会被正常消费；auto 生成属于 CLI 生产默认，不在单元测试触发。
     """
-    from godot_qa_toolkit.mutation import truth_select
-    monkeypatch.setenv(truth_select.ENV_MODE, "off")
+    from godot_qa_toolkit.attrmap import map_source as truth_select
+    monkeypatch.setenv(ams.ENV_MODE, "off")
     monkeypatch.delenv("GQT_ATTRIBUTION_MAP", raising=False)
     # SEE-1594 §SPEC-019：单元测试不得触发真实 `godot --import`（假
     # project.godot fixture 会让自动导入外呼真实引擎）；零配置自动导入只
     # 在真实 KOL 矩阵/生产路径生效。
     monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
-    truth_select.reset_ledger()
+    ams.reset_ledger()
     yield
-    truth_select.reset_ledger()
+    ams.reset_ledger()
 
 
 @pytest.fixture(autouse=True)

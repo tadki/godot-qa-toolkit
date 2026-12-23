@@ -33,68 +33,9 @@ ARM_FULL_FLAG = "gherkin_arm_full:"
 # Godot 进程、地图字节不变；A-14 的两臂全量动作由此取代）
 UNCLASSIFIABLE_PREFIX = "increment_not_eligible"
 
-
-class MapContractError(Exception):
-    """map 契约违反（视图构造期断言失败 / refresh 失败不装半成品）。"""
-
-
-class MapLockWaitTimeoutError(MapContractError):
-    """地图锁等待超限（SEE-1720 §SPEC-003：地图锁等待有上限）。
-
-    具名失败、绝不无锁继续（既有纪律：要么等，要么具名失败）；
-    ``cap_s``/``source`` 随异常携带供披露。MapContractError 子类——
-    CLI 的 map-update 既有具名 JSON 出口直接兜住。"""
-
-    def __init__(self, message: str, cap_s: "float | None" = None,
-                 source: str = ""):
-        super().__init__(message)
-        self.cap_s = cap_s
-        self.source = source
-
-
-def _assert_table_present(doc: dict) -> None:
-    """§SPEC-025：verdict 表在场（缺表 = 表不守恒，拒装）。"""
-    if "test_verdicts" not in (doc or {}):
-        raise MapContractError(
-            "MapView contract violation (§SPEC-025): attribution map "
-            "is missing `test_verdicts` — rebuild the map")
-
-
-def _assert_no_dropped_residue(doc: dict) -> None:
-    """§SPEC-028：dropped 无残留——increment 披露的已删 feature 身份
-    不得残留在 verdict 表。"""
-    dropped = ((doc.get("increment") or {})
-               .get("gherkin_dropped_features")) or []
-    table = doc.get("test_verdicts") or {}
-    residue = [k for k in sorted(table)
-               if any(k.startswith(f"gherkin://feature/{dk}::")
-                      for dk in dropped)]
-    if residue:
-        raise MapContractError(
-            "MapView contract violation (§SPEC-028): dropped feature "
-            f"identities still in verdict table: {residue[:6]}")
-
-
-def _assert_no_invalid_edges(doc: dict) -> None:
-    """§SPEC-015：invalid 臂边不出场——invalid 臂的归属映射不得对外
-    暴露（arms 块与 arms_state 一致性门）。"""
-    states = doc.get("arms_state") or {}
-    arms = doc.get("arms") or {}
-    invalid_exposed = [name for name, st in states.items()
-                       if st.get("state") == "invalid" and name in arms]
-    if invalid_exposed:
-        raise MapContractError(
-            "MapView contract violation (§SPEC-015): invalid arm "
-            f"edges exposed in map: {invalid_exposed}")
-
-
-def check_view_contract(doc: dict) -> None:
-    """MapView 构造期三断言的纯函数单源（C3-R32：status 探测、增量管线
-    装填序前移与视图构造共用同一实现；§SPEC-025 / §SPEC-028 / §SPEC-015，
-    文案不变）。"""
-    _assert_table_present(doc)
-    _assert_no_dropped_residue(doc)
-    _assert_no_invalid_edges(doc)
+# MapView 构造期三断言（§SPEC-025/028/015）自 r2.4（P3b）起唯一实现点
+# 迁 `attrmap/map_view.py::check_view_contract`（值对象本体随迁）——
+# 本决策表只保留因素收集与规则仲裁。
 
 
 @dataclass(frozen=True)
@@ -160,7 +101,7 @@ class RefreshPlan:
     inputs: PlanInputs = field(default_factory=PlanInputs)
     face: "str | None" = None
     # 全量执行面：universe = 结构/recipe 级（ensure_map 全脸重建）；
-    # content = GUT 侧回退（增量管线的 _fallback_full_face，保留台账
+    # content = GUT 侧回退（增量管线的 fallback_full_face，保留台账
     # increment.reason 回写与新增生产文件并入目标面）；None = 非全量
 
     @property

@@ -19,10 +19,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
+
 from godot_qa_toolkit.measurement import orchestrator as orch_mod
-from godot_qa_toolkit.mutation import map_contract as mc_mod
+from godot_qa_toolkit.attrmap import map_contract as mc_mod
 from godot_qa_toolkit.mutation import truth_select as ts_mod
-from godot_qa_toolkit.mutation.map_contract import MapContractError
+from godot_qa_toolkit.map_errors import MapContractError
 
 
 class _FakeClock:
@@ -126,7 +129,7 @@ class TestDeadlineThreading:
     def test_refresh_ladder_forwards_to_prepare_build_missing(
             self, tmp_path, monkeypatch):
         """refresh → ladder → 阶梯第一级：deadline 三元组随链穿线。"""
-        from godot_qa_toolkit.mutation import verdict_source as vs_mod
+        from godot_qa_toolkit.attrmap import verdict_source as vs_mod
         from types import SimpleNamespace
 
         proj = tmp_path / "proj"
@@ -172,7 +175,7 @@ class TestDeadlineThreading:
         monkeypatch.setattr(inc_mod, "run_measurement", fake_run_measurement)
         monkeypatch.setattr(inc_mod, "_full_face_failure_cause",
                             lambda report: None)
-        inc_mod._fallback_full_face(
+        inc_mod.fallback_full_face(
             root, [str(target)], {}, tmp_path / "out.json", {}, "reason",
             False, 10, time.monotonic(),
             renew_deadline=123.5, renew_budget_s=60,
@@ -188,7 +191,7 @@ class TestDeadlineThreading:
         proj = tmp_path / "proj"
         proj.mkdir()
         (proj / "project.godot").write_text("config_version=5\n")
-        monkeypatch.setenv(ts_mod.ENV_MODE, "auto")
+        monkeypatch.setenv(ams.ENV_MODE, "auto")
         captured = {}
 
         def fake_generate(root, out, files, timeout_s, action,
@@ -196,8 +199,8 @@ class TestDeadlineThreading:
             captured.update(kwargs)
             return out
 
-        monkeypatch.setattr(ts_mod, "_ensure_generate", fake_generate)
-        ts_mod.ensure_map(str(proj), [str(proj / "a.gd")], timeout_s=10,
+        monkeypatch.setattr(amb, "_ensure_generate", fake_generate)
+        amb.ensure_map(str(proj), [str(proj / "a.gd")], timeout_s=10,
                           renew_deadline=123.5, renew_budget_s=60,
                           renew_budget_source="derived")
         assert captured["renew_deadline"] == pytest.approx(123.5)
@@ -212,7 +215,7 @@ class TestDeadlineThreading:
         root.mkdir()
         (root / "project.godot").write_text("config_version=5\n")
         (root / "a.gd").write_text("func a():\n\tpass\n")
-        monkeypatch.setenv(ts_mod.ENV_MODE, "auto")
+        monkeypatch.setenv(ams.ENV_MODE, "auto")
 
         def fake_generate(root, out, files, timeout_s, action,
                           rebuild_reason, t0, **kwargs):
@@ -223,9 +226,9 @@ class TestDeadlineThreading:
                 f"{kwargs['renew_budget_source']}) — refusing to start the "
                 "next target file's preparation; old map bytes unchanged")
 
-        monkeypatch.setattr(ts_mod, "_ensure_generate", fake_generate)
+        monkeypatch.setattr(amb, "_ensure_generate", fake_generate)
         with pytest.raises(MapContractError) as exc:
-            ts_mod.ensure_map(str(root), [str(root / "a.gd")], timeout_s=10,
+            amb.ensure_map(str(root), [str(root / "a.gd")], timeout_s=10,
                               renew_deadline=time.monotonic() - 1.0,
                               renew_budget_s=60, renew_budget_source="derived")
         assert "instrument prepare" in str(exc.value)

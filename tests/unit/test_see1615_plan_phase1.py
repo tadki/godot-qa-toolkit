@@ -101,7 +101,7 @@ def test_loop_slot_drift_fails_before_slot_provision(tmp_path, monkeypatch):
     """_loop_slot 覆盖：权威=cold、重解析=worker → RouteDriftError 先于
     farm_provision（acquire_slot spy=0 → 零槽写入）。"""
     import godot_qa_toolkit.mutation.runhelp as runhelp_mod
-    from godot_qa_toolkit.mutation.stagetiming import StageClock
+    from godot_qa_toolkit.stagetiming import StageClock
 
     proj, target = _fixture_project(tmp_path)
     monkeypatch.setattr(
@@ -126,7 +126,7 @@ def test_loop_slot_drift_fails_before_slot_provision(tmp_path, monkeypatch):
 def test_pre_baseline_gate_blocks_before_loop_baseline(tmp_path, monkeypatch):
     """_run_mutant_loop 入口门：漂移在 _loop_baseline 前具名失败
     （baseline spy=0 → 零 baseline 支付）。"""
-    from godot_qa_toolkit.mutation.stagetiming import StageClock
+    from godot_qa_toolkit.stagetiming import StageClock
 
     proj, target = _fixture_project(tmp_path)
     monkeypatch.setattr(

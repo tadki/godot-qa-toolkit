@@ -46,17 +46,17 @@ def _proj_with_mock(tmp_path):
 
 
 def _injected_recipe(proj):
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(proj)
     assert error is None, error
-    return _inject_toolchain(proj, dict(recipe))
+    return inject_toolchain(proj, dict(recipe))
 
 
 def _plan_of(proj, doc, changed):
-    from godot_qa_toolkit.measurement.increment import build_increment_plan
-    from godot_qa_toolkit.mutation.map_plan import FactorReport, decide
+    from godot_qa_toolkit.map_decision import build_increment_plan
+    from godot_qa_toolkit.map_plan import FactorReport, decide
 
     inputs, extra = build_increment_plan(
         proj, _injected_recipe(proj), doc, list(changed), 0)
@@ -68,7 +68,7 @@ def test_spec052_modified_mock_refreshes_face_without_rerun(tmp_path):
     零重跑；`status` 预言 increment——不进重跑面、续新成功（R-1 主形态；
     `fc5c6e5` 上误入 test_changed → 重跑面 → §SPEC-047 作废，本测为红）。"""
     from tests.unit.map_contract_fixtures import _write_map
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj, doc = _proj_with_mock(tmp_path)
     (proj / MOCK_REL).write_text(
@@ -118,7 +118,7 @@ def test_spec052_new_mock_adds_face_binding_only(tmp_path):
     前进 → 永久 stale，本测为红）。"""
     from tests.unit.map_contract_fixtures import _fresh_doc, _make_project, \
         _write_map
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
@@ -217,7 +217,7 @@ def test_spec052_modified_mock_end_to_end_real_godot(tmp_path, monkeypatch):
     # 引擎拉起走 tests/support 单点（A5/S5）；导入 env 每次独立 HOME
     # 根（A4/③，SEE-1684）
     engine_import_project(proj, godot_bin=real_godot, timeout=550)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(proj), ["prod.gd"], timeout_s=500)
     assert out.get("fresh") is True, out

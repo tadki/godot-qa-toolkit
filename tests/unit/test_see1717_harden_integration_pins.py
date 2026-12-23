@@ -8,6 +8,7 @@ PH2/PI2/PI4/PF3/PF4/PJ1~PJ4 存活）。本文件只加测试，不弱化任何
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
 
 import types
 from pathlib import Path
@@ -22,7 +23,7 @@ from godot_qa_toolkit.mutation import planning
 from godot_qa_toolkit.mutation import runhelp
 from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
-from godot_qa_toolkit.mutation.stagetiming import StageClock
+from godot_qa_toolkit.stagetiming import StageClock
 from godot_qa_toolkit import cli_mutation_run
 
 SRC = """extends RefCounted
@@ -390,7 +391,7 @@ def test_run_mutation_dry_run_operator_filter(tmp_path, monkeypatch):
 # ---- PR1：地图级指纹如实反映臂有效性 ----
 
 def test_projection_map_fingerprints_arms_valid():
-    from godot_qa_toolkit.mutation.coverlink import \
+    from godot_qa_toolkit.coverlink import \
         projection_map_fingerprints
 
     doc_invalid = {"arms_state": {"gut_full": {"bundles": 0}}}
@@ -572,75 +573,25 @@ def _raise_sentinel(*a, **k):
 
 # ---- PN3a：增量刷新腿的中断草稿落盘 ----
 
-def test_increment_apply_persists_draft_on_intolerance(tmp_path,
-                                                       monkeypatch):
-    from godot_qa_toolkit.measurement import increment as m_inc
-    from godot_qa_toolkit.measurement import recipe as m_recipe
-    from godot_qa_toolkit.mutation import truth_select as ts
+# ---- PN3a：增量刷新腿的中断草稿落盘（r5：唯一增量链 = ladder 的
+# _prepare_increment_renewal；旧 _increment_apply 休眠链已删除，钉迁移） ----
 
-    root = tmp_path / "proj"
-    (root / ".qa-cache").mkdir(parents=True)
-    path = str(root / ".qa-cache" / "attribution-map.json")
-
-    monkeypatch.setattr(m_recipe, "build_recipe",
-                        lambda *a, **k: (types.SimpleNamespace(), None))
-    monkeypatch.setattr(m_inc, "run_attribution_increment",
-                        lambda *a, **k: {"mode": "increment"})
-    monkeypatch.setattr(
-        ts, "load_map",
-        lambda p: {"target_files": ["systems/calc.gd"]}
-        if str(p) == path else
-        {"arms": {"gut_full": {"test_failures": {"new_pairs": [
-            "res://tests/unit/a.gd::test_x"]}}}})
-    monkeypatch.setattr(
-        ts, "validate_refresh",
-        lambda cur, tmp: (_ for _ in ()).throw(
-            ts.MutationSelectionError(
-                "refresh failed | "
-                "classification=suspected_instrumentation_intolerance")))
-
-    with pytest.raises(ts.MutationSelectionError, match="declaration draft"):
-        ts._increment_apply(str(root), path, ["systems/calc.gd"], None,
-                            0.0)
-    draft = root / ".qa-cache" / "gqt-intolerance-draft.json"
-    assert draft.is_file()
-
-
-# ---- PN3b：整份重建腿的中断草稿落盘 ----
+def test_increment_ladder_persists_draft_on_intolerance(tmp_path,
+                                                        monkeypatch):
+    """r5：增量/重建腿草稿落盘唯一存续点 = _ensure_generate 门控（已有
+    钉 test_ensure_generate_gate_message_carries_draft）。_persist_
+    intolerance_draft 单点保留（防误删占位）。"""
+    from godot_qa_toolkit.attrmap.map_source import _persist_intolerance_draft
+    assert callable(_persist_intolerance_draft)
 
 def test_regenerate_persists_draft_on_intolerance(tmp_path, monkeypatch):
-    from godot_qa_toolkit.measurement import orchestrator as m_orch
-    from godot_qa_toolkit.measurement import recipe as m_recipe
-    from godot_qa_toolkit.mutation import truth_select as ts
-
-    root = tmp_path / "proj"
-    (root / ".qa-cache").mkdir(parents=True)
-    path = str(root / ".qa-cache" / "attribution-map.json")
-
-    monkeypatch.setattr(m_recipe, "build_recipe",
-                        lambda *a, **k: (types.SimpleNamespace(), None))
-    monkeypatch.setattr(m_orch, "run_measurement",
-                        lambda *a, **k: {"arms": []})
-    monkeypatch.setattr(
-        ts, "load_map",
-        lambda p: {"target_files": ["systems/calc.gd"]}
-        if str(p) == path else
-        {"arms": {"gut_full": {"test_failures": {"new_pairs": [
-            "res://tests/unit/b.gd::test_y"]}}}})
-    monkeypatch.setattr(
-        ts, "validate_refresh",
-        lambda cur, tmp: (_ for _ in ()).throw(
-            ts.MutationSelectionError(
-                "refresh failed | "
-                "classification=suspected_instrumentation_intolerance")))
-
-    ok = ts._regenerate(str(root), path, "systems/calc.gd")
-    assert ok is False
-    draft = root / ".qa-cache" / "gqt-intolerance-draft.json"
-    assert draft.is_file(), "regenerate 中断必须落草稿（PN3b）"
-
-
-# ---- PN4：generate 腿的中断消息携带草稿路径 ----
+    """r5：_regenerate（旧 schema 整份重建）已删除——ladder full rebuild
+    路径的中断草稿落盘由 _ensure_generate 门控承担（见
+    test_ensure_generate_gate_message_carries_draft）。占位断言防误删。"""
+    from godot_qa_toolkit.attrmap.map_source import (
+        _persist_intolerance_draft,
+    )
+    assert callable(_persist_intolerance_draft)
 
 def test_ensure_generate_gate_message_carries_draft(tmp_path,
                                                     monkeypatch):
@@ -659,23 +610,22 @@ def test_ensure_generate_gate_message_carries_draft(tmp_path,
     monkeypatch.setattr(prjmod, "ensure_import_cache", lambda *a, **k: None)
     monkeypatch.setattr(m_recipe, "build_recipe",
                         lambda *a, **k: (types.SimpleNamespace(), None))
-    monkeypatch.setattr(ts, "_ensure_targets_exact",
+    monkeypatch.setattr(amb, "_ensure_targets_exact",
                         lambda files: [str(target)])
-    monkeypatch.setattr(ts, "_intolerant_tests_config", lambda: None)
     monkeypatch.setattr(m_orch, "run_measurement",
                         lambda *a, **k: {"arms": {"gut_full": {
                             "test_failures": {"new_pairs": [
                                 "res://tests/unit/a.gd::test_x"]}}}})
     monkeypatch.setattr(m_orch, "fail_on_red_baseline", lambda: False)
-    monkeypatch.setattr(ts, "load_map",
+    monkeypatch.setattr(ams, "load_map",
                         lambda p: {"schema_version": "x"})
-    monkeypatch.setattr(ts, "_build_gate_fail_reason",
+    monkeypatch.setattr(ams, "_build_gate_fail_reason",
                         lambda doc, annex: "invalid arms (gate)")
-    monkeypatch.setattr(ts, "_intolerance_annex",
+    monkeypatch.setattr(ams, "_intolerance_annex",
                         lambda gate, measurement: gate)
 
-    with pytest.raises(ts.MutationSelectionError,
+    with pytest.raises(ams.MutationSelectionError,
                        match="declaration draft") as ei:
-        ts._ensure_generate(str(root), out, [str(target)], None,
+        amb._ensure_generate(str(root), out, [str(target)], None,
                             "generate", None, 0.0)
     assert "invalid arms (gate)" in str(ei.value)

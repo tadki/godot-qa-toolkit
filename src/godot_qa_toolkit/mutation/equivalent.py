@@ -560,7 +560,7 @@ def _guard_variants(guard: str) -> "list[str]":
     键形（登记人两种写法都必须能命中归属图身份，不因写法失配）。
     SEE-1754 §SPEC-010：与 verdict_source 红集恢复共用 test_identity
     归一底座（宽松侧只做键形，判定表守恒语义不在此）。"""
-    from .test_identity import identity_variants
+    from ..test_identity import identity_variants
     return identity_variants(guard)
 
 
@@ -663,8 +663,8 @@ def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
     stderr 具名披露一次（不静默吞）。"""
     global _verdict_table_warned
     try:
-        from .map_contract import view as _mc_view
-        from .verdict_source import map_baseline_snapshots, baseline_source
+        from ..attrmap.map_read import view as _mc_view
+        from ..attrmap.verdict_source import map_baseline_snapshots, baseline_source
 
         if baseline_source() != "map":
             return None

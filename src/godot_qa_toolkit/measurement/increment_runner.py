@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import prepcache
 from .instrument import _instrument_pair
-from .orchestrator import _run_one_gut
+from .shadowio import _run_one_gut
 from .shadowio import leg_cap_status as _leg_cap_status
 from .probe_templates import (
     _ATTR_CTX_GD,
@@ -273,7 +273,7 @@ def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
     except AddonError as e:
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
     # C3-R31：私有 suite 目录经 `create_suite_dir` 创建——所有权标记
-    # （`.gqt-owner`）是 `_cleanup_suite_dir` 的删除前提；此前裸 mkdir
+    # （`.gqt-owner`）是 `cleanup_suite_dir` 的删除前提；此前裸 mkdir
     # 缺标记 → 清理恒判「调用方持有」→ 失败路径目录全部泄漏。
     # 本函数自回收：预检/编译/重放/validator 任一步失败零 `.gqt-run-*`
     # 残留（决策 25 零残留要求；失败路径早于调用方 try/finally）。
@@ -293,9 +293,9 @@ def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
         except AddonError as e:
             raise GherkinRunError(f"gherkin preflight failed: {e}") from e
     except BaseException:
-        from .arms import _cleanup_suite_dir
+        from .arms import cleanup_suite_dir
 
-        _cleanup_suite_dir(suite_dir, root)
+        cleanup_suite_dir(suite_dir, root)
         raise
     gen_res = ("res://" + suite_dir.joinpath("generated")
                .relative_to(root).as_posix())
@@ -427,7 +427,7 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
         _fid_by_line_from_registry,
         build_attribution_map,
     )
-    from .orchestrator import _read_attr_merged, _read_registries
+    from .shadowio import _read_attr_merged, _read_registries
 
     attr_by_rel = {}
     for rel, item in templates.items():
@@ -503,7 +503,7 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
     / GherkinRunError / AddonError），不得静默缩面。"""
     import sys
 
-    from .arms import _cleanup_suite_dir
+    from .arms import cleanup_suite_dir
 
     keys = sorted({str(k) for k in feature_keys})
     if not keys:
@@ -538,7 +538,7 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
         return fresh, executions, comparison
     finally:
         try:
-            _cleanup_suite_dir(suite_dir, root)
+            cleanup_suite_dir(suite_dir, root)
         except OSError as e:
             print(f"measure: increment gherkin suite cleanup failed: {e}",
                   file=sys.stderr)
@@ -552,7 +552,7 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
     拉起失败记 rc=None + error（对照跑不出来 → 调用方保持红 + 具名披露）。"""
     import tempfile
 
-    from .orchestrator import _run_one_gut
+    from .shadowio import _run_one_gut
     from ..gutexec.parse import _parse_failing_tests, executed_script_headers
 
     out: dict = {}

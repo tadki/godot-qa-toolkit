@@ -283,7 +283,7 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_FACE_SCRIPT_BY_BASENAME": "owner runner.py；写 runner_dryrun.py:141-142（跨文件重绑）+ tests 原地键操作；读 reporting.py:515/893；tests patch test_see1738_wait_samples_real_forms.py",
         "_LAST_LEG_TAIL": "owner runner.py；写 runner.py:769-770；读 runner.py:913 + 活绑定 runner_support.py:183-204；tests 读 test_see1728_k.py",
     },
-    "src/godot_qa_toolkit/mutation/face_events.py": {
+    "src/godot_qa_toolkit/attrmap/face_events.py": {
         "_PREPARE_EVENTS": "owner face_events.py；写 :95/115/140（global）；读 prepare 事件投影",
     },
     "src/godot_qa_toolkit/mutation/hang_registry.py": {
@@ -304,10 +304,10 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_run_seq_ms": "owner progress.py；写 :74（序列计数）",
         "_run_seq": "owner progress.py；写 :74（序列计数）",
     },
-    "src/godot_qa_toolkit/mutation/truth_select.py": {
+    "src/godot_qa_toolkit/attrmap/map_source.py": {
         "_LEDGER": "attribution 台账（自动续新/回退事件，非 GUT 诊断）；写 :65 append；读 :51 ledger()；清 :58-61；conftest autouse reset",
-        "_INCREMENTED": "owner truth_select.py；增量臂去重；写/读 select 链",
-        "_REGENERATED": "owner truth_select.py；重建去重；写/读 select 链；tests patch test_see1728_g_r7r8r9.py:195",
+        "_INCREMENTED": "owner attrmap/map_source.py；增量臂去重；写/读 select 链",
+        "_REGENERATED": "owner attrmap/map_source.py；重建去重；写/读 select 链；tests patch test_see1728_g_r7r8r9.py:195",
         "_REFRESH_LOCK_DEPTH": "per-path 锁深计数（原地 setdefault/del）",
     },
     "src/godot_qa_toolkit/mutation/gdstatic.py": {
@@ -316,10 +316,12 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_scan_cache": "手工缓存（上限 _SCAN_CACHE_LIMIT）；tests clear test_see1754_decl_scan.py",
     },
     "src/godot_qa_toolkit/mutation/identity.py": {
-        "_VERSION_CACHE": "版本缓存；写探测回填；tests clear test_see1674_spec010_version_cache.py",
-        "_VERSION_PROBE_CACHE": "版本探测缓存；tests clear 同上",
         "_SCENE_REF_CACHE": "场景引用缓存；写扫描回填",
         "_last_body_reason": "owner identity.py；写 :631（global）；读 body 判定披露",
+    },
+    "src/godot_qa_toolkit/gutexec/version_probe.py": {
+        "_VERSION_CACHE": "版本缓存；写探测回填；tests clear test_see1674_spec010_version_cache.py（SEE-1771 r5 自 identity 中立化迁入）",
+        "_VERSION_PROBE_CACHE": "版本探测缓存；tests clear 同上",
     },
     "src/godot_qa_toolkit/mutation/shadow.py": {
         "_GIT_DELTA_CACHE": "git delta 缓存；写扫描回填",

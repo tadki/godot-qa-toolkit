@@ -1,3 +1,4 @@
+from godot_qa_toolkit.attrmap import map_source as ams
 """SEE-1420 code-fix 续派回归测试：D3（不可插桩行 ≠ uncovered）+ O1（损坏
 manifest 告警）+ O2（executed 实际执行语义）+ O3（--mutate-all 披露对齐）。
 
@@ -11,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import attribution_fixtures as fx
 from godot_qa_toolkit.mutation import runner as mrunner
-from godot_qa_toolkit.mutation.coverlink import save_coverage
+from godot_qa_toolkit.coverlink import save_coverage
 from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
@@ -46,7 +47,7 @@ def _write_project(tmp_path, src):
     # 真实测试文件：auto 选面按 tests 树查表解析身份（S2.1 行为钉走选面路径）
     (proj / "tests" / "test_x.gd").write_text("extends GutTest\n")
     from godot_qa_toolkit.mutation import truth_select
-    truth_select._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
     return proj, target
 
 
@@ -115,7 +116,8 @@ class TestD3NonInstrumentableNotUncovered:
         （宁多跑不假阴性；face 缺失降级路径保留；S2.1 起解析链单点钉）。"""
         import json as _json
 
-        from godot_qa_toolkit.mutation import coverlink
+        from godot_qa_toolkit import coverlink
+        from godot_qa_toolkit.mutation import prefilter
         proj, target = _write_project(tmp_path, INIT_SRC)
         map_file = fx.line_facts_map(
             proj, {IDENT: {"calc.gd": []}},
@@ -126,7 +128,7 @@ class TestD3NonInstrumentableNotUncovered:
                              identity=_ident(proj),
                              projection=coverlink._projection_binding(
                                  doc, "calc.gd")) is True
-        cov, inst, reason, state = coverlink.resolve_coverage_for_prefilter(
+        cov, inst, reason, state = prefilter.resolve_coverage_for_prefilter(
             str(proj), str(target), "res://tests/",
             scripts=None, identity=_ident(proj),
             map_path=map_file)

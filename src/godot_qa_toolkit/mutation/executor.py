@@ -26,10 +26,10 @@ from . import cost_priors, shadow
 from .ops import _collect_mutations
 from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
                         _valid_mutants, reused_nontermination_killed_ids)
-from .coverlink import (COVERAGE_PREFILTER_MISS_STATES,
-                        COVERAGE_PREFILTER_SOURCES,
-                        MAP_PATH_UNRESOLVED, apply_coverage_prefilter,
+from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+                        COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
                         coverage_prefilter_summary, selection_map_path)
+from .prefilter import apply_coverage_prefilter
 from .identity import certificate_valid, identity_pack
 from .baseline import (_BASELINE_FAILURE_REASONS, _baseline_key,
                        _run_baseline_snapshot)
@@ -37,7 +37,8 @@ from .progress import new_run_id
 from .resume2 import ResumeStoreV2
 from .diffengine import budget_on_retry, plan_diff, untouched_ranges
 from .scopemanifest import build_manifest
-from .stagetiming import (StageClock, merge_execution_stages, qa_disk_bytes,
+from .shadow import qa_disk_bytes
+from ..stagetiming import (StageClock, merge_execution_stages,
                           reconcile,
                           self_rss_peak_mb)
 from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
@@ -455,7 +456,7 @@ def _impl_overhead(envelope: dict, wall: float, executed: int,
     静态模型经 priors/map 独立加回——overhead 样本先扣除防双计；
     slot_sync/worker_boot 等经常性项留在 overhead。"""
     import math as _math
-    from .stagetiming import ETA_FIXED_STAGE_KEYS
+    from ..stagetiming import ETA_FIXED_STAGE_KEYS
     _st = envelope.get("stage_timings") or {}
     _one_shot = sum(float(_st.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
     _work = max(1, _math.ceil(executed / jobs_eff)) * step
@@ -519,7 +520,7 @@ def _gate_zero_ref(files, project_root, tests_glob, dry_run, total,
     if tests_glob is None and not dry_run:
         derived, selection_meta = _auto_scan_tests_glob_meta(
             files[0], project_root, select_mode=select_mode,
-            allow_renew=False)
+            )
         if derived is None:
             terminal = _zero_ref_terminal(files[0], total, selection_meta)
             if terminal is not None:

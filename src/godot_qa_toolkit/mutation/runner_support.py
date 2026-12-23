@@ -39,7 +39,7 @@ from ..gutexec.engine import (
 from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
-from .stagetiming import StageClock, reconcile, self_rss_peak_mb
+from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
 from .constants import DEFAULT_TIMEOUT_S
 from .worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,
@@ -77,7 +77,8 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, face_events, killbail
+from . import caliperchunks, killbail
+from ..attrmap import face_events
 
 
 def note_shell_diagnostics(result) -> None:
@@ -249,7 +250,7 @@ def _map_parity_gate(slot_info: dict, precomputed_baseline) -> None:
         return
     for ev in slot_info.get("worker_fatal_events") or []:
         if str(ev).startswith("mode parity gate"):
-            from .verdict_source import BaselineSourceError
+            from ..attrmap.verdict_source import BaselineSourceError
 
             raise BaselineSourceError(
                 "baseline_map_mismatch: attribution-map verdict "
@@ -290,7 +291,7 @@ def _map_reds_dirty(red_map) -> bool:
     集经 executor 填入 _BASELINE_RED_MAP）——map 红集非空时视同基线脏，
     启用 skip 与 parity 门（负对照：map 谎报红 → parity 腿全脸实测绿 →
     失配整批作废）。"""
-    from .verdict_source import baseline_source as _bs
+    from ..attrmap.verdict_source import baseline_source as _bs
 
     return _bs() == "map" and bool(red_map)
 

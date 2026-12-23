@@ -26,7 +26,7 @@ import os
 import uuid
 from pathlib import Path
 
-from .gdscan import autoload_res_map
+from ..gdscan import autoload_res_map
 
 BEACON_FAIL_MARKER = "GQT_BEACON_FAIL"
 ENV_MUTATION_CFG = "GQT_MUTATION_CFG"

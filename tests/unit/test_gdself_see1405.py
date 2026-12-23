@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from godot_qa_toolkit.mutation.gdself import (
+from godot_qa_toolkit.gdself import (
     build_index,
     query_consumers,
 )

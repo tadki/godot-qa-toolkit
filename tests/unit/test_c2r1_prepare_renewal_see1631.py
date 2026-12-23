@@ -8,13 +8,14 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import json
 from pathlib import Path
 
 import pytest
 
-from godot_qa_toolkit.mutation.map_contract import MapContractError
+from godot_qa_toolkit.map_errors import MapContractError
 
 from attribution_fixtures import install_recipe
 
@@ -25,7 +26,7 @@ def _fresh_map(tmp_path: Path, files: dict[str, str]) -> dict:
     _sys.path.insert(0, str(Path(__file__).parent))
     from attribution_fixtures import _feature_sha_of
     from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 
     install_recipe(tmp_path)
     pristine = _fresh_recipe_hash(str(tmp_path))
@@ -33,12 +34,12 @@ def _fresh_map(tmp_path: Path, files: dict[str, str]) -> dict:
     # C3-R19（要点②）：status 的预言即 refresh 的实际动作——report_
     # recipe_hash 须为当前树的注入哈希，增量资格判定（hash_ok）才成立、
     # 预言才是 increment（占位符会让预言落 full、增量腿不可达）。
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     _recipe, _err = build_recipe(tmp_path)
     assert _err is None, _err
-    report_hash = _inject_toolchain(tmp_path, dict(_recipe))["recipe_hash"]
+    report_hash = inject_toolchain(tmp_path, dict(_recipe))["recipe_hash"]
     face = {rel: hashlib.sha256(c.encode()).hexdigest()
             for rel, c in files.items()}
     return {
@@ -83,7 +84,7 @@ def _write_map(tmp_path: Path, doc: dict) -> None:
 
 
 def test_drift_detection_classifies_changed_files(tmp_path):
-    from godot_qa_toolkit.mutation.verdict_source import _map_drift
+    from godot_qa_toolkit.attrmap.map_fresh import _map_drift
 
     files = {"tests/unit/test_a.gd": "extends GutTest\n",
              "prod.gd": "extends Node\n"}
@@ -100,13 +101,12 @@ def test_drift_detection_classifies_changed_files(tmp_path):
 
 
 def test_prepare_missing_map_uses_ensure_map(tmp_path, monkeypatch):
-    import godot_qa_toolkit.mutation.verdict_source as vs
-    from godot_qa_toolkit.mutation import map_contract as _mc
+    import godot_qa_toolkit.attrmap.verdict_source as vs
+    from godot_qa_toolkit.attrmap import map_contract as _mc
 
     calls = []
     from godot_qa_toolkit.mutation import truth_select as _ts
-    monkeypatch.setattr(
-        _ts, "ensure_map",
+    monkeypatch.setattr(amb, "ensure_map",
         lambda root, files, timeout_s=600, **kw: calls.append(("ensure", root)))
     monkeypatch.setattr(
         vs, "_verify_prepared",
@@ -126,14 +126,14 @@ def test_prepare_missing_map_uses_ensure_map(tmp_path, monkeypatch):
     monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
     (tmp_path / "systems").mkdir(parents=True, exist_ok=True)
     (tmp_path / "systems" / "calc.gd").write_text("extends Node\n")
-    out = vs.prepare_map_for_baseline(str(tmp_path),
+    out = _mc.prepare_map_for_baseline(str(tmp_path),
                                       ["tests/unit/test_a.gd"])
     assert out.endswith("attribution-map.json")
     assert calls and calls[0][0] == "ensure"
 
 
 def test_prepare_drift_uses_increment(tmp_path, monkeypatch):
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.verdict_source as vs
 
     files = {"tests/unit/test_a.gd": "extends GutTest\n",
              "prod.gd": "extends Node\n"}
@@ -176,16 +176,16 @@ def test_prepare_drift_uses_increment(tmp_path, monkeypatch):
     # `_mc._load_map_doc` 打残缺桩——status 的预言即 refresh 的实际动作
     # （要点②），残缺桩会让预言落 full、阶梯走真全量重建，增量腿不可
     # 达；status/装填后校验统一读盘上真地图（契约认可的基线）。
-    from godot_qa_toolkit.mutation import map_contract as _mc
+    from godot_qa_toolkit.attrmap import map_contract as _mc
     monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
-    out = vs.prepare_map_for_baseline(str(tmp_path),
+    out = _mc.prepare_map_for_baseline(str(tmp_path),
                                       ["prod.gd", "tests/unit/test_a.gd"])
     assert out == str(tmp_path / ".qa-cache" / "attribution-map.json")
     assert calls["changed"] == ["prod.gd"], "只重跑失效面（prod.gd）"
 
 
 def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
-    import godot_qa_toolkit.mutation.verdict_source as vs
+    import godot_qa_toolkit.attrmap.verdict_source as vs
 
     files = {"tests/unit/test_a.gd": "extends GutTest\n"}
     (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)
@@ -203,8 +203,7 @@ def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "unlink", spy_unlink)
     from godot_qa_toolkit.mutation import truth_select as _ts
-    monkeypatch.setattr(
-        _ts, "ensure_map",
+    monkeypatch.setattr(amb, "ensure_map",
         lambda root, files, timeout_s=600, **kw: unlink_calls.append(
             "ensure"))
     monkeypatch.setattr(
@@ -215,14 +214,14 @@ def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
     monkeypatch.setattr(
         vs, "assert_map_fresh", lambda *a, **k: None)
     # C3 契约：装填后校验桩（路由断言语义不变）
-    from godot_qa_toolkit.mutation import map_contract as _mc
+    from godot_qa_toolkit.attrmap import map_contract as _mc
     monkeypatch.setattr(
         _mc, "_load_map_doc",
         lambda root: {"schema_version": "test-attribution/7",
                       "arms_state": {"gut_full": {"state": "valid"}},
                       "test_verdicts": {}})
     monkeypatch.setattr(_mc, "assert_map_fresh", lambda *a, **k: None)
-    vs.prepare_map_for_baseline(str(tmp_path), ["tests/unit/test_a.gd"])
+    _mc.prepare_map_for_baseline(str(tmp_path), ["tests/unit/test_a.gd"])
     # C3-R3 项2：recipe 失配 → 原子重建（force + out_path），**不再移除
     # 旧图**（旧图字节在失败路径下必须不变）
     assert any("ensure" == u for u in unlink_calls), \
@@ -232,9 +231,8 @@ def test_prepare_recipe_mismatch_rebuilds(tmp_path, monkeypatch):
 
 
 def test_prepare_still_inconsistent_fail_loud(tmp_path, monkeypatch):
-    from godot_qa_toolkit.mutation.verdict_source import (
-        BaselineSourceError, prepare_map_for_baseline,
-    )
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.map_contract import prepare_map_for_baseline
 
     files = {"tests/unit/test_a.gd": "extends GutTest\n"}
     (tmp_path / "tests" / "unit").mkdir(parents=True, exist_ok=True)

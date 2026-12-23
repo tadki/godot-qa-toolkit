@@ -423,7 +423,7 @@ def _targets(project: Path) -> list[str]:
 @pytest.mark.parametrize("toolchain", [7, "x", ["gqt_version"], 1.5, True])
 def test_api_run_canonical_bad_toolchain_is_domain_error(
         project, tmp_path, toolchain):
-    """R20-H1：toolchain 非 dict 原在 `_inject_toolchain`（orchestrator.py:315）
+    """R20-H1：toolchain 非 dict 原在 `inject_toolchain`（orchestrator.py:315）
     崩溃——必须在编排前转 MeasurementError。"""
     recipe = _full_recipe(project, tmp_path)
     recipe["toolchain"] = toolchain

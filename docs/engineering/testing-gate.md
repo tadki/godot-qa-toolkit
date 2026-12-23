@@ -7,7 +7,7 @@
 ## 运行态门：standalone
 
 入口是 `tests/ci/isolation_runner.py`，只有 `standalone` 一个模式（Owner 2026-12-05
-裁决）：真机组的 55 条用例**逐条独立进程冷跑一遍**，每条用例配全新的 HOME / XDG /
+裁决）：真机组的 70 条用例（运行时 `--collect-only` 实测条数，见下「真机条数实测」）**逐条独立进程冷跑一遍**，每条用例配全新的 HOME / XDG /
 TMPDIR、一份引擎账和一份统一层拉起账。每条用例查五件事：
 
 | 查什么 | 判据 |
@@ -18,8 +18,16 @@ TMPDIR、一份引擎账和一份统一层拉起账。每条用例查五件事�
 | 环境与登记全局 | 用例前后的 `GQT_*` 环境键与登记的产品模块全局零差异（探针 `tests/ci/isolation_probe.py`；探针账本缺会话起点、或观察到的用例数与 JUnit 对不上，同样记 `run_error`） |
 | 账本对账（G6） | 引擎账里的每一条都对得上统一层的拉起记录（发起进程号与 argv 相同，同一对发起进程号加 argv 多次拉起按计数对账），统一层也没有多余的记录；拉起失败的尝试豁免。对不上的条目具名进分片记录（`g6_violations`，带 argv、进程号、发起模块） |
 
+**真机条数实测。** 在交付头仓库根执行下列命令，退出码 **0**：
+
+```bash
+python3 -m pytest -m real_godot --collect-only -q
+```
+
+输出摘要（`pyproject.toml` 的 `addopts` 已带 `-q`，叠加 `-q` 后输出「文件: 条数」汇总而非逐 nodeid）：计数区共 **26 行**（首行 `tests/bdd/test_see1550_forms.py: 9`，末行 `tests/unit/test_spec053_gut_dirs_res_form_see1656.py: 1`），各行条数求和 = **70 条**（当前运行时收集条数），文件数 = **26 个**；后附的 warnings 区不改变收集条数与退出码。同一收集口径由 S1 守卫 `tests/unit/test_atomization_lint_see1658.py` 的 `MARKED_COUNT_PIN = 70` 钉死。按 Owner 口径，`pytest -m real_godot` 只是开发者便捷跑法，正式验收以本节 `standalone` 聚合为准。
+
 **挂载位置：有真实 Godot 与 GUT addon 的宿主上，于 QA 最终头执行；CI 里由真机 CI 门
-跑同一套（定时触发的详情见 [testing-ci-gate.md](testing-ci-gate.md)）。** 运行器每次从 `--project-root` 按内容供给一个无 `.git`、
+跑同一套（定时每天两次：北京时间 12:00 与 20:00，加手动 `workflow_dispatch`，不随 PR/push 触发，且非合并闸口必需检查；详情见 [testing-ci-gate.md](testing-ci-gate.md)）。** 运行器每次从 `--project-root` 按内容供给一个无 `.git`、
 无硬链接的 `--run-root` 真副本，用例都在副本里跑，不在交付树里跑。`--run-root`
 必须位于 `/tmp` 下，且与项目根互不包含；不要把它指向交付树或任一项目目录的祖先。
 命令在仓库根目录执行，用模块形式调用（与 CI 相同，不需要另设 `PYTHONPATH`）。
@@ -39,7 +47,7 @@ test ! -e /tmp/realmachine-gate && mkdir /tmp/realmachine-gate
 sh tests/ci/ci_preflight.sh "$GQT_GODOT_BIN" "$GQT_FORMS_GUT_DIR"
 ```
 
-**本机一条命令，分片并行。** 不带片号参数时，运行器按耗时表把 55 条分片，在本机并行
+**本机一条命令，分片并行。** 不带片号参数时，运行器按耗时表把 70 条真机收集用例分片，在本机并行
 起多个进程各跑一片（每片一份新的 run 副本），跑完自动聚合。分片文件、聚合与退出门
 和 CI 用的是同一段代码：
 
@@ -90,10 +98,10 @@ python3 -m tests.ci.isolation_runner standalone \
 恰好出现一次，缺片、重复都具名拒绝（退出码 2）。聚合不核对分片文件是不是同一轮
 产生的，所以每轮用新的输出目录。
 
-**看结论。** 聚合绿时打印一行判定，退出码 0：
+**看结论。** 聚合绿时打印一行判定，退出码 0（下行为判定行形态示例，`nodeids` 等于当前收集面 70，`version_only` 等披露计数按实际运行填写）：
 
 ```text
-nodeids=55, failed=0, timeout=0, run_error=0, engine_ledger_zero=0, not_collected=0, version_only=1, g5=0, g4=0, g6=0
+nodeids=70, failed=0, timeout=0, run_error=0, engine_ledger_zero=0, not_collected=0, version_only=1, g5=0, g4=0, g6=0
 ```
 
 `failed`、`timeout`、`run_error`、`engine_ledger_zero`、`not_collected`、`g5`、`g4`、`g6`
@@ -174,10 +182,14 @@ python3 -m tests.ci.isolation_runner standalone \
 会让探针和账本写入失败。
 
 **耗时表。** `tests/ci/standalone-durations.json` 是「用例 nodeid → 墙钟秒」的表，
-现值 55 条，等于真机组的收集面（实测）。分片按它做均衡：用例按耗时降序逐个放进当前
-累计耗时最小的一片，每条恰好落一片；耗时相同的按 nodeid 字典序定稳定序。按仓内的
-表，8 片的计划负载在 133.7 到 139.7 秒之间，合计 1085.3 秒（实测，按表逐片求和）。
-最重的三条重录比对（52.1 / 69.6 / 78.0 秒）因此分散在不同片里。
+现值 **65 条**（`jq length` 实测），而当前真机组运行时收集面为 **70 条**：表内 65 个键全部在
+当前收集面内（无表外旧键），另有 **5 条**用例不在表中（`test_see1726_caliper_parallel.py`
+4 条与 `test_see1756_baseline_dirty_real.py` 1 条，2026-12-23 差集实测）。分片按它做 LPT 均衡：
+用例按耗时降序逐个放进当前累计耗时最小的一片，每条恰好落一片；耗时相同的按 nodeid
+字典序定稳定序。按仓内现表加 5 条缺省 30 秒权重计算，8 片计划负载在 **185.5 到 191.76 秒**
+之间，合计 **1500.12 秒**（实测：用 `tests.ci.isolation_contracts.duration_balanced_plan`
+对 70 条 nodeid 与现表纯函数求和，未启动引擎）。表内最大权重为
+`test_double_hang_kills_with_registry`（131.3 秒），三条重录比对为 78.0 / 69.6 / 52.1 秒。
 
 - 表里没有的用例按 30 秒的缺省权重入片，并在 stderr 具名列出（`PLAN: missing
   durations for N nodeid(s), using default 30s: [...]`），不致命；不带 `--plan-file`
@@ -204,4 +216,4 @@ jq length tests/ci/standalone-durations.json
 ```
 
 `diff` 没有输出说明键集合没变；有输出说明真机组的收集面变了，逐条核对后同样覆盖。
-最后一行的条数应等于真机组的条数（现值 55）。
+最后一行的条数应与真机组运行时条数一致（当前收集 70 条；仓内现表为 65 条、差 5 条待下次 CI 工件刷新，刷新后应等于 70 且上方 `diff` 无输出）。

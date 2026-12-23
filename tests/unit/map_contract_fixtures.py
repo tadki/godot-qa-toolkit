@@ -44,15 +44,15 @@ def _make_project(tmp_path: Path) -> Path:
 def _fresh_doc(proj: Path) -> dict:
     """契约认可的"新鲜"地图文档：schema/臂/pristine/report_hash/内容面
     /tests_face/判定表/feature 指纹全部与树一致。"""
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 
     recipe, error = build_recipe(proj)
     assert error is None, error
     return {
         "schema_version": "test-attribution/7",
-        "report_recipe_hash": _inject_toolchain(proj,
+        "report_recipe_hash": inject_toolchain(proj,
                                                 dict(recipe))["recipe_hash"],
         "recipe_hash_pristine": _fresh_recipe_hash(str(proj)),
         "project_root": str(proj),

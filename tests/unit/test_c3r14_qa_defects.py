@@ -24,7 +24,7 @@ def test_refresh_lock_is_reentrant(tmp_path):
     import sys
     from contextlib import redirect_stderr
 
-    from godot_qa_toolkit.mutation.truth_select import _refresh_lock
+    from godot_qa_toolkit.attrmap.map_source import _refresh_lock
 
     map_file = tmp_path / "attribution-map.json"
     map_file.write_text("{}")
@@ -77,7 +77,7 @@ def test_renew_tmp_name_is_process_unique(tmp_path, monkeypatch):
     """.renew-tmp 带进程唯一后缀：并发败者不再 FileNotFoundError、
     旧图字节不被误动（源码级钉子：唯一名拼装在场）。"""
     src = (Path(__file__).resolve().parents[2] / "src"
-           / "godot_qa_toolkit" / "mutation" / "verdict_source.py")
+           / "godot_qa_toolkit" / "attrmap" / "verdict_source.py")
     text = src.read_text(encoding="utf-8")
     assert ".renew-tmp.{" in text
     assert "os.getpid()" in text
@@ -86,9 +86,7 @@ def test_renew_tmp_name_is_process_unique(tmp_path, monkeypatch):
 
 # ─────────────────────────────── D-NEW-2 ───────────────────────────────
 def _baseline_doc(tmp_path: Path, with_table: bool) -> Path:
-    from godot_qa_toolkit.measurement.increment import (
-        ATTRIBUTION_SCHEMA,
-    )
+    from godot_qa_toolkit.attrmap.map_source import SCHEMA_VERSION as ATTRIBUTION_SCHEMA
 
     doc = {
         "schema_version": ATTRIBUTION_SCHEMA,
@@ -117,22 +115,27 @@ def _baseline_doc(tmp_path: Path, with_table: bool) -> Path:
 def test_increment_refuses_baseline_missing_test_verdicts(tmp_path):
     """缺 `test_verdicts` 的基线：增量续新入口具名拒绝（不许补出空表
     冒充守恒）。"""
-    from godot_qa_toolkit.measurement.increment import (
-        IncrementError, run_attribution_increment,
+    # SEE-1771 r5 §SPEC-002：plan=None 直调旁路删除——缺 test_verdicts 的
+    # 具名拒绝收敛在地图域（verdict_source._prepare_increment_renewal /
+    # map_contract 断言面），measurement 腿只执行计划。
+    from godot_qa_toolkit.attrmap.verdict_source import (
+        BaselineSourceError, _prepare_increment_renewal,
     )
 
     baseline = _baseline_doc(tmp_path, with_table=False)
     out = tmp_path / "out-map.json"
-    with pytest.raises(IncrementError) as ei:
-        run_attribution_increment(
-            str(tmp_path), [], {}, str(baseline), [], str(out))
+    with pytest.raises(BaselineSourceError) as ei:
+        _prepare_increment_renewal(
+            json.loads(baseline.read_text(encoding='utf-8')) if hasattr(baseline, 'read_text') else baseline, str(tmp_path), str(out), [], 60,
+            plan=object(), renew_deadline=None, renew_budget_s=None,
+            renew_budget_source="", shard_width=6, gherkin_shards=4)
     assert "test_verdicts" in str(ei.value)
     assert "§SPEC-025" in str(ei.value)
 
 
 def test_prepare_increment_renewal_refuses_missing_table(tmp_path):
     """verdict_source 增量续新入口同样具名拒绝（refresh 阶梯侧）。"""
-    from godot_qa_toolkit.mutation.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         BaselineSourceError, _prepare_increment_renewal,
     )
 
@@ -252,7 +255,7 @@ def test_recipe_hash_ignores_feature_structure():
 def test_feature_drift_marks_changed_feature(tmp_path):
     """feature 内容漂移进变更面（rel 用盘上路径，classify 前缀一致）；
     pristine 不失配。"""
-    from godot_qa_toolkit.mutation.verdict_source import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
     import hashlib
 
     feats = tmp_path / "addons" / "gqt_gherkin" / "features"
@@ -279,6 +282,16 @@ def test_feature_drift_marks_changed_feature(tmp_path):
     rel = "addons/gqt_gherkin/features/hotkey_h_toggle.feature"
     assert rel in changed2
     assert "feature_changed:hotkey_h_toggle" in drift2
+    # SEE-1782 §SPEC-009：目标文件删除同属变更面 + 漂移（C3-R8）
+    victim = tmp_path / "victim.gd"
+    victim.write_text("extends Node\n", encoding="utf-8")
+    doc["file_sha256"] = {
+        "victim.gd": hashlib.sha256(victim.read_bytes()).hexdigest()}
+    victim.unlink()
+    changed3, drift3, _ok3 = _prepare_drift_state(
+        doc, str(tmp_path), [])
+    assert "victim.gd" in changed3, (changed3, drift3)
+    assert "removed:victim.gd" in drift3, drift3
 
 
 def test_adapter_sha_excludes_features(tmp_path):
@@ -370,19 +383,19 @@ def test_status_names_missing_feature_sha256(tmp_path):
     feats.mkdir(parents=True)
     (feats / "a.feature").write_text("Feature: A\n")
     doc = {"file_sha256": {}, "tests_face": {}}  # 无 feature_sha256 键
-    from godot_qa_toolkit.mutation.map_contract import _feature_face_drift
+    from godot_qa_toolkit.attrmap.map_status import _feature_face_drift
 
     drift = _feature_face_drift(str(tmp_path), doc)
     assert drift is not None and "missing" in drift, drift
 
 
 def _injected_hash(root: Path) -> str:
-    from godot_qa_toolkit.measurement.increment import _inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(root)
     assert error is None, error
-    return _inject_toolchain(root, dict(recipe))["recipe_hash"]
+    return inject_toolchain(root, dict(recipe))["recipe_hash"]
 
 
 def test_status_feature_content_change_predicts_increment(tmp_path):
@@ -409,7 +422,7 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
 
     install_recipe(tmp_path)
     ensure_addon_metadata(tmp_path)
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
     install_recipe(tmp_path)  # demo.feature 也在基线（new → 具名全量）
     # 基线指纹扫全目录（与建图产物同口径）：保证**只有** a 的内容变化
     # 进 changed（new → 具名全量是已接受行为，不属本测目标）。
@@ -436,7 +449,7 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
     map_dir = tmp_path / ".qa-cache"
     map_dir.mkdir()
     (map_dir / "attribution-map.json").write_text(_json.dumps(doc))
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     f.write_text("Feature: A edited\n")
     st = status(str(tmp_path), [])
@@ -469,7 +482,7 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
     (tmp_path / "project.godot").write_text("config_version=5\n")
     install_recipe(tmp_path)
     ensure_addon_metadata(tmp_path)
-    from godot_qa_toolkit.mutation.truth_select import _fresh_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 
     doc = {"schema_version": "test-attribution/7",
            "report_recipe_hash": _injected_hash(tmp_path),
@@ -487,7 +500,7 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
     map_dir = tmp_path / ".qa-cache"
     map_dir.mkdir()
     (map_dir / "attribution-map.json").write_text(_json.dumps(doc))
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(tmp_path), [])
     assert st.get("fresh") is False

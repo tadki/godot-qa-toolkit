@@ -18,6 +18,8 @@
 
 自包含：替身打桩，零引擎；无第二套预算、无上下文或模块级全局。
 """
+from godot_qa_toolkit.attrmap import (map_build as amb, map_fresh as mf_mod,
+                                      map_source as ams)
 
 import argparse
 import sys
@@ -35,17 +37,17 @@ from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.doctor import check_install
 from godot_qa_toolkit.measurement import orchestrator as orch_mod
 from godot_qa_toolkit.mutation import executor as exec_mod
-from godot_qa_toolkit.mutation import map_contract as mc_mod
+from godot_qa_toolkit.attrmap import map_contract as mc_mod
 from godot_qa_toolkit.mutation import merging as merging_mod
 from godot_qa_toolkit.mutation import runner as runner_mod
 from godot_qa_toolkit.mutation import truth_select as ts_mod
-from godot_qa_toolkit.mutation import verdict_source as vs_mod
-from godot_qa_toolkit.mutation.map_contract import MapContractError
-from godot_qa_toolkit.mutation.stagetiming import StageClock
+from godot_qa_toolkit.attrmap import map_build as amb_mod
+from godot_qa_toolkit.attrmap import verdict_source as vs_mod
+from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.stagetiming import StageClock
 
 EXPLICIT_TRIGGER = "--fail-on-red-baseline"
 DEFAULT_TRIGGER = "--break-on-baseline-failure"
-
 
 class _FrozenClock:
     """冻结基线的受控墙钟——deadline 与检查时刻可精确相等（边界钉）。"""
@@ -60,7 +62,6 @@ class _FrozenClock:
     def advance(self, seconds: float) -> None:
         self._extra += seconds
 
-
 def _two_files(tmp_path):
     root = tmp_path / "proj"
     root.mkdir()
@@ -70,12 +71,10 @@ def _two_files(tmp_path):
     f2.write_text("func b():\n\tpass\n")
     return root, [str(f1), str(f2)]
 
-
 def _prepare_kwargs():
     return dict(recipe_hash="h" * 8, base_algo="flags/4-pid",
                 algo_used="flags/4-pid", block_compress=True,
                 test_attribution=True, attribution_causal=False)
-
 
 def _gd_project(tmp_path):
     proj = tmp_path / "proj"
@@ -87,7 +86,6 @@ def _gd_project(tmp_path):
     (proj / "addons" / "gut" / "gut.gd").write_text("extends Node\n")
     return proj, target
 
-
 def _gqt_checkout(path: Path) -> Path:
     path.mkdir(parents=True)
     (path / "pyproject.toml").write_text("[project]\n")
@@ -95,14 +93,12 @@ def _gqt_checkout(path: Path) -> Path:
     (path / "src" / "godot_qa_toolkit" / "__init__.py").write_text("")
     return path
 
-
 def _spy_kwargs_stop(captured):
     def spy(*args, **kwargs):
         captured.update(kwargs)
         raise SystemExit("stop")
 
     return spy
-
 
 # ---------------------------------------------------------------------------
 # 1. 插桩段边界：精确等值钉（杀 `>=` → `>` 的边界退化）
@@ -133,7 +129,6 @@ class TestInstrumentPrepareExactBoundary:
                 renew_budget_source="derived", **_prepare_kwargs())
         assert prepared == [files[0]], "等值点必须触发，不得开始下一文件"
         assert "renewal budget exceeded" in str(exc.value)
-
 
 # ---------------------------------------------------------------------------
 # 2. 续新预算三元组：每一层转发的逐点钉
@@ -193,14 +188,15 @@ class TestRenewTripleThreading:
         target.write_text("func a():\n\tpass\n")
         files = [str(target)]
         captured = {}
-        monkeypatch.setenv(ts_mod.ENV_MODE, "auto")
+        monkeypatch.setenv(ams.ENV_MODE, "auto")
         monkeypatch.setattr(mc_mod, "status",
                             lambda r, f=None: {"fresh": False})
-        map_file = Path(ts_mod.default_map_path(Path(root)))
+        map_file = Path(ams.default_map_path(Path(root)))
         map_file.parent.mkdir(parents=True, exist_ok=True)
         map_file.write_text("{}")
-        monkeypatch.setattr(ts_mod, "load_map", lambda p: {"target_files": []})
-        monkeypatch.setattr(vs_mod, "_prepare_drift_state",
+        load_map_stub = lambda p: {"target_files": []}
+        monkeypatch.setattr(ams, "load_map", load_map_stub)
+        monkeypatch.setattr(mf_mod, "_prepare_drift_state",
                             lambda doc, r, f: ([], [], True))
         monkeypatch.setattr(mc_mod, "_renewal_ladder",
                             _spy_kwargs_stop(captured))
@@ -236,7 +232,7 @@ class TestRenewTripleThreading:
     def test_refresh_locked_forwards_triple_on_unreadable_map(
             self, tmp_path, monkeypatch):
         """`_refresh_locked` → `_prepare_build_missing`（map 不可装载级）。"""
-        from godot_qa_toolkit.mutation.truth_select import SelectionError
+        from godot_qa_toolkit.attrmap.map_source import SelectionError
 
         root = tmp_path / "proj"
         root.mkdir()
@@ -245,13 +241,13 @@ class TestRenewTripleThreading:
         target.write_text("func a():\n\tpass\n")
         files = [str(target)]
         captured = {}
-        monkeypatch.setenv(ts_mod.ENV_MODE, "auto")
+        monkeypatch.setenv(ams.ENV_MODE, "auto")
         monkeypatch.setattr(mc_mod, "status",
                             lambda r, f=None: {"fresh": False})
-        map_file = Path(ts_mod.default_map_path(Path(root)))
+        map_file = Path(ams.default_map_path(Path(root)))
         map_file.parent.mkdir(parents=True, exist_ok=True)
         map_file.write_text("not json")
-        monkeypatch.setattr(ts_mod, "load_map",
+        monkeypatch.setattr(ams, "load_map",
                             lambda p: (_ for _ in ()).throw(
                                 SelectionError("unreadable")))
         monkeypatch.setattr(vs_mod, "_prepare_build_missing",
@@ -318,7 +314,7 @@ class TestRenewTripleThreading:
                             lambda project_root, files_: list(files_))
         monkeypatch.setattr(vs_mod, "_verify_prepared",
                             lambda project_root, files_: str(root))
-        monkeypatch.setattr(ts_mod, "ensure_map", _spy_kwargs_stop(captured))
+        monkeypatch.setattr(amb_mod, "ensure_map", _spy_kwargs_stop(captured))
         with pytest.raises(SystemExit):
             vs_mod._prepare_build_missing(
                 str(root), files, 10, renew_deadline=123.5,
@@ -338,7 +334,7 @@ class TestRenewTripleThreading:
         captured = {}
         monkeypatch.setattr(vs_mod, "_production_universe",
                             lambda project_root, files_: list(files_))
-        monkeypatch.setattr(ts_mod, "ensure_map", _spy_kwargs_stop(captured))
+        monkeypatch.setattr(amb_mod, "ensure_map", _spy_kwargs_stop(captured))
         with pytest.raises(SystemExit):
             vs_mod._prepare_full_rebuild(
                 str(root), files, "map.json", 10, renew_deadline=123.5,
@@ -350,7 +346,7 @@ class TestRenewTripleThreading:
 
     def test_prepare_increment_forwards_triple_to_fallback_full_face(
             self, tmp_path, monkeypatch):
-        """`_prepare_increment_renewal` → `_fallback_full_face`（回退全量）。"""
+        """`_prepare_increment_renewal` → `fallback_full_face`（回退全量）。"""
         from godot_qa_toolkit.measurement import increment as inc_mod
         from godot_qa_toolkit.measurement import recipe as recipe_mod
 
@@ -361,7 +357,7 @@ class TestRenewTripleThreading:
         captured = {}
         monkeypatch.setattr(recipe_mod, "build_recipe",
                             lambda root_: ({}, None))
-        monkeypatch.setattr(inc_mod, "_fallback_full_face",
+        monkeypatch.setattr(inc_mod, "fallback_full_face",
                             _spy_kwargs_stop(captured))
         plan = SimpleNamespace(
             gut=SimpleNamespace(action="full", reason="reason-x"),
@@ -390,12 +386,11 @@ class TestRenewTripleThreading:
             lambda root_, **k: None)
         monkeypatch.setattr(recipe_mod, "build_recipe",
                             lambda root_: ({}, None))
-        monkeypatch.setattr(ts_mod, "_intolerant_tests_config", lambda: {})
         monkeypatch.setattr(
             "godot_qa_toolkit.measurement.orchestrator.run_measurement",
             _spy_kwargs_stop(captured))
         with pytest.raises(SystemExit):
-            ts_mod._ensure_generate(
+            amb._ensure_generate(
                 str(root), str(tmp_path / "out.map.json"), [str(target)],
                 10, "generate", None, 0.0,
                 renew_deadline=123.5, renew_budget_s=60,
@@ -404,7 +399,6 @@ class TestRenewTripleThreading:
         assert captured["renew_budget_s"] == 60
         assert captured["renew_budget_source"] == "derived"
 
-
 # ---------------------------------------------------------------------------
 # 3. baseline_break_trigger：全链逐层钉
 # ---------------------------------------------------------------------------
@@ -412,7 +406,6 @@ class TestRenewTripleThreading:
 def _mutation_args(extra):
     return build_parser().parse_args(
         ["mutation", "a.gd", "--project-root", "/p", *extra])
-
 
 class TestBaselineBreakTriggerThreading:
     def test_cli_dispatch_forwards_trigger(self, monkeypatch):
@@ -774,7 +767,6 @@ class TestBaselineBreakTriggerThreading:
         assert DEFAULT_TRIGGER in r2["summary"]["error"]
         assert EXPLICIT_TRIGGER not in r2["summary"]["error"]
 
-
 # ---------------------------------------------------------------------------
 # 4. CR-4 负向钉：gherkin 导入门不吞意外异常
 # ---------------------------------------------------------------------------
@@ -807,7 +799,6 @@ class TestGherkinGateNarrowExcept:
         with pytest.raises(RuntimeError, match="unexpected boom"):
             cli.cmd_gherkin(build_parser().parse_args(argv))
 
-
 # ---------------------------------------------------------------------------
 # 5. A-BUG-10 补充形态：空 env 值视同未设置
 # ---------------------------------------------------------------------------
@@ -825,7 +816,6 @@ class TestDoctorEmptyEnvValue:
         assert detail["status"] == "skipped"
         assert "toolkit_root_not_gqt_checkout" != detail["status"]
 
-
 # ---------------------------------------------------------------------------
 # 6. §SPEC-012 补充钉：suggested_action 指向 measure risk 报告
 # ---------------------------------------------------------------------------
@@ -842,7 +832,6 @@ class TestPerformanceInputSuggestedAction:
         action = payload["summary"]["suggested_action"]
         assert "measure risk" in action, action
         assert "measure run" not in action, action
-
 
 # ---------------------------------------------------------------------------
 # 7. A-BUG-10 补充钉：缺失路径形态的 fix_hint 也具名环境变量

@@ -4,7 +4,7 @@
 - Final Review @`c39caf3` 提给硬化轮的结构钉：生产调用方调
   `resolve_selection` 恒 `renew=False`（checker：`tests/integration/
   check_see1659_renew_pin.py`，补 S4 只拒 True 不拒漏传的缺口）；
-- §SPEC-058 挂点 (c)：`truth_select._increment_apply` 旧续新腿上的
+- §SPEC-058 挂点 (c)：`amb._increment_apply` 旧续新腿上的
   `.qa-cache/.gitignore` 写入行为钉（生产不可达性由结构钉守着——
   本钉只钉「可达时行为正确」，两钉合起来才是挂点 (c) 的完整判据）；
 - §SPEC-059c（FR-3）正面：显式 `--tests` 入口的早续新保留（此前只有
@@ -20,6 +20,8 @@
 """
 
 from __future__ import annotations
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
 
 import json
 import subprocess
@@ -50,29 +52,18 @@ def test_renew_pin_structure_all_pass():
 
 
 def test_spec058c_old_renewal_leg_writes_self_ignore(tmp_path, monkeypatch):
-    """§SPEC-058 挂点 (c)：`_increment_apply`（旧续新腿）增量落盘后同样补
-    `.qa-cache/.gitignore`。该腿生产不可达（renew=False 结构钉守着），
-    本测直接调 `_increment_apply` 钉行为——删掉 ：567 的挂点调用本测即红，
-    挂点不被静默移除。"""
-    import godot_qa_toolkit.measurement.increment as inc_mod
-    import godot_qa_toolkit.mutation.truth_select as ts
-
-    proj = _make_project(tmp_path)
-    map_file = _write_map(proj, _fresh_doc(proj))
-
-    def fake_increment(project_root, targets, recipe, path, changed, tmp,
-                       *a, **k):
-        Path(tmp).write_text(
-            json.dumps(_fresh_doc(proj), ensure_ascii=False),
-            encoding="utf-8")
-        return {"mode": "increment"}
-
-    monkeypatch.setattr(inc_mod, "run_attribution_increment", fake_increment)
-    ts._increment_apply(str(proj), str(map_file), ["prod.gd"], 60, 0.0)
-    gi = proj / ".qa-cache" / ".gitignore"
-    assert gi.is_file(), "旧续新腿增量落盘后必须补自含忽略文件"
-    assert gi.read_text(encoding="utf-8").strip() == "*"
-
+    """§SPEC-058 挂点 (c) r5 迁移：旧续新腿（_increment_apply/
+    _regenerate）已删除——地图写入路径自含 .gitignore 卫生唯一存续点 =
+    map_build._ensure_map_dir_self_ignored（_ensure_generate 创建/重建
+    后调用；单点防误删）。"""
+    from godot_qa_toolkit.attrmap.map_source import (
+        _ensure_map_dir_self_ignored,
+    )
+    map_json = tmp_path / ".qa-cache" / "map.json"
+    map_json.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_map_dir_self_ignored(str(map_json))
+    gitignore = map_json.parent / ".gitignore"
+    assert gitignore.read_text(encoding="utf-8") == "*\n"
 
 def test_fr3_tests_entry_keeps_early_renewal(tmp_path, monkeypatch, capsys):
     """§SPEC-059c（FR-3）正面：显式 `--tests` 入口保留早续新——gate 排在
@@ -81,7 +72,7 @@ def test_fr3_tests_entry_keeps_early_renewal(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
     import godot_qa_toolkit.cli as cli_mod
-    import godot_qa_toolkit.mutation.map_contract as mc
+    import godot_qa_toolkit.attrmap.map_contract as mc
 
     proj = _make_project(tmp_path)
     _write_map(proj, _fresh_doc(proj))
@@ -172,8 +163,7 @@ def test_ld1_prod_new_filtered_by_universe(monkeypatch):
     target_not_in_map_universe 形态命中）；宇宙内成员原样保留；
     universe 探测失败（ScopeError）→ 不过滤（现状语义）。"""
     import godot_qa_toolkit.measurement.classify as classify_mod
-    from godot_qa_toolkit.measurement.increment import \
-        _filter_prod_new_by_universe
+    from godot_qa_toolkit.map_decision import _filter_prod_new_by_universe
 
     monkeypatch.setattr(classify_mod, "gd_universe",
                         lambda root: ["res://in.gd"])
@@ -197,11 +187,13 @@ def test_ld2_missing_stored_hash_masks_toolchain_drift(tmp_path,
     存储非空且现算不同 → 具名漂移因素（两侧咬合，防「探测整段被删」的
     假绿）。"""
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation.map_contract import \
+    # P3c（r2.5）：工具链面漂移探测随 status 家族迁 map_status；
+    # 现算 patch 点仍在 map_source（延迟 import 调用时解析）。
+    from godot_qa_toolkit.attrmap.map_status import \
         _report_hash_drift_reason
 
     proj = _make_project(tmp_path)
-    monkeypatch.setattr(ts, "_current_report_recipe_hash",
+    monkeypatch.setattr(ams, "_current_report_recipe_hash",
                         lambda root: "drifted0123456789")
 
     doc = _fresh_doc(proj)
@@ -223,13 +215,13 @@ def test_ld2_status_fresh_when_stored_hash_absent(tmp_path, monkeypatch):
     """L-D② 端到端面：存储哈希缺席 + 现算哈希必然不同 → `status` 仍判
     fresh（QA-R9 真机实测的掩蔽形态在 status 级成立）。"""
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
     del doc["report_recipe_hash"]
     _write_map(proj, doc)
-    monkeypatch.setattr(ts, "_current_report_recipe_hash",
+    monkeypatch.setattr(ams, "_current_report_recipe_hash",
                         lambda root: "drifted0123456789")
     st = status(str(proj), [])
     assert st.get("fresh") is True, st
@@ -242,13 +234,13 @@ def test_ld2_status_full_when_stored_hash_drifts(tmp_path, monkeypatch):
     """L-D② 红锚（端到端对照侧）：存储非空且现算不同 → `status` 判不新鲜
     并带 report_recipe_hash 因素（探测链没被整段删掉的证明）。"""
     import godot_qa_toolkit.mutation.truth_select as ts
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     proj = _make_project(tmp_path)
     doc = _fresh_doc(proj)
     doc["report_recipe_hash"] = "storedabcdef012345"
     _write_map(proj, doc)
-    monkeypatch.setattr(ts, "_current_report_recipe_hash",
+    monkeypatch.setattr(ams, "_current_report_recipe_hash",
                         lambda root: "drifted0123456789")
     st = status(str(proj), [])
     assert st.get("fresh") is not True, st
@@ -269,6 +261,7 @@ def test_laa_feature_comparison_green_requires_executed_record(
 
     import godot_qa_toolkit.measurement.arms as arms_mod
     import godot_qa_toolkit.measurement.orchestrator as orch
+    import godot_qa_toolkit.measurement.shadowio as shadowio
 
     proj = _cmp_project(tmp_path)
     feats = proj / "addons" / "gqt_gherkin" / "features"
@@ -286,7 +279,7 @@ def test_laa_feature_comparison_green_requires_executed_record(
                       "- test_s\n[Failed] (took 0.01s)\n")
         return res, None
 
-    monkeypatch.setattr(orch, "_run_one_gut", fake_gut)
+    monkeypatch.setattr(shadowio, "_run_one_gut", fake_gut)
     verdict = arms_mod._gherkin_uninstrumented_comparison(
         proj, ["cmp_ok", "cmp_red"], 60)
     executed_rc0 = {e["key"] for e in verdict["executions"]

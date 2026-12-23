@@ -13,16 +13,17 @@ import time
 from pathlib import Path
 
 from ..coverage.evidence import clear_sink, make_run_uuid
-from ..coverage.runner import _instrument, _read_hits
+from ..coverage.runner import instrument, read_hits
 from ..gherkin.run import GherkinRunError
 from ..gherkin.addon import normalize_feature_key
 from ..gherkin.suite import (
     SuiteError,
-    _cleanup_suite_dir,
+    cleanup_suite_dir,
     compile_keys_to_suite,
     create_suite_dir,
 )
-from .backup import MeasurementError, _backup_base, _rel_within_root, batch_sink_name
+from .errors import MeasurementError
+from .backup import _backup_base, _rel_within_root, batch_sink_name
 from .crapbuild import _cause_tail
 from .probe_templates import (
     _AUTOLOAD_NAME,
@@ -181,7 +182,7 @@ def _diagnose_stage_flags(root: Path, sources: dict[str, str],
         for abs_path, src_text in sources.items():
             rel = _rel_within_root(abs_path, root)
             sink = batch_sink_name(run_uuid, rel)
-            inst, manifest = _instrument(src_text, sink, flags=True)
+            inst, manifest = instrument(src_text, sink, flags=True)
             if not manifest:
                 continue
             started["files"][abs_path] = src_text
@@ -259,7 +260,7 @@ def _diagnose_collect_hits(root: Path, sink_by_rel: dict[str, str],
     probes_total = 0
     hit_files = 0
     for rel, sink in sink_by_rel.items():
-        hits, fired = _read_hits(str(root), sink,
+        hits, fired = read_hits(str(root), sink,
                                  manifest_by_rel[rel])
         probes_total += fired
         hit_files += 1 if fired else 0
@@ -327,7 +328,7 @@ def _diagnose_feature_entry(root: Path, key_spec: str,
         entry["attribution"] = f"suite_error:{e}"
     finally:
         if suite_dir is not None:
-            _cleanup_suite_dir(suite_dir, root)
+            cleanup_suite_dir(suite_dir, root)
     if entry["attribution"] is None:
         _diagnose_attribute(entry, wait_commands, timeout_s)
     return entry

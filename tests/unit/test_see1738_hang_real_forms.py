@@ -28,6 +28,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / "src"
 
@@ -94,7 +96,7 @@ def test_double_hang_kills_with_registry(tmp_path, monkeypatch):
             monkeypatch.setenv(key, env[key])
     # conftest 快车道默认 → 恢复生产默认；冷直驱 + 宿主等待压到 15 秒。
     from godot_qa_toolkit.mutation import truth_select
-    monkeypatch.delenv(truth_select.ENV_MODE, raising=False)
+    monkeypatch.delenv(ams.ENV_MODE, raising=False)
     monkeypatch.delenv("GQT_AUTO_IMPORT", raising=False)
     monkeypatch.delenv("GQT_MUTATION_BASELINE_SOURCE", raising=False)
     monkeypatch.delenv("GQT_MUTATION_WORKER", raising=False)

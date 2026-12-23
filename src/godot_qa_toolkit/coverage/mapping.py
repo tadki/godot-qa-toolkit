@@ -4,8 +4,10 @@
 **同一**行级归属映射（test-attribution/6），不再有第二套 direct GUT 执行路径。
 
 本模块是唯一的覆盖消费实现，复用既有单一来源链（不复制 projection）：
-- `map_contract.refresh` —— 缺失/过期时按契约续新映射（映射网是核心部件，
-  需要时跑；§SPEC-035/S1 单一委托）；
+- 映射缺失/过期时的续新：P4a（§SPEC-005）起经调用方透传的显式
+  `prepare_fn` 构建（生产链 = cli_measure_coverage 注入的
+  `attrmap.map_contract.refresh` 组合适配；本模块不再 import
+  map_contract，§SPEC-035/S1 单一委托语义不变）；
 - `truth_select.resolve_selection` —— 新鲜性判定，不可用即 fail-loud（续新
   已单点收口 `refresh`，调用点固定不续新，§SPEC-035/S4）；
 - `coverlink.project_coverage_from_map` —— 由行事实投影 covered 行集（零第二
@@ -32,10 +34,18 @@ class CoverageMappingError(RuntimeError):
         self.detail = detail
 
 
-def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None) -> None:
+def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None,
+                    prepare_fn) -> None:
     """映射自动构建（mutation 同款路径；mode=off 只读跳过）。裸名二进制
     不在 PATH → 具名 fail-loud；构建失败转 CoverageMappingError（CLI 恒出
-    可解析 JSON，绝不静默回退旧 direct GUT）。"""
+    可解析 JSON，绝不静默回退旧 direct GUT）。
+
+    P4a（§SPEC-005）：续新动作改为显式 `prepare_fn` 注入（生产链由
+    cli_measure_coverage 传入 `attrmap.map_contract.refresh` 组合适配）；
+    本模块不再 import map_contract——coverage 只读域与地图维护正门解耦
+    （预期图 r2.6：mapping→map_contract 边移除、cli→map_contract 计划边
+    落图）。未透传 `prepare_fn` 且需要续新 → 具名失败（不设全局默认回
+    调，禁止第二续新入口静默兜底）。"""
     from ..gutexec.engine import godot_command
     import shutil as _shutil
 
@@ -48,12 +58,19 @@ def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None) -> No
             "godot_binary_unusable",
             f"godot binary not found in PATH: {_cmd} "
             f"(set GQT_GODOT_BIN or --godot-bin)")
-    # §SPEC-032/D1（C3-R1 F3）：单一委托、失败具名——refresh 失败直接
-    # 转具名 CoverageMappingError，不再回退 ensure_map（双续新路径已裁）。
-    from ..mutation.map_contract import refresh
-
+    if prepare_fn is None:
+        # P4a：无全局默认回调——生产调用点必须透传 CLI 提供的
+        # prepare_fn（attrmap.map_contract.refresh 组合适配）。
+        raise CoverageMappingError(
+            "attribution_map_build_failed",
+            "prepare_fn missing: coverage refresh requires an explicit "
+            "prepare_fn threaded from the CLI entry (P4a; no global "
+            "default callback)")
+    # §SPEC-032/D1（C3-R1 F3）：单一委托、失败具名——prepare_fn 失败
+    # 直接转具名 CoverageMappingError，不再回退 ensure_map（双续新路径
+    # 已裁）。
     try:
-        refresh(str(root), [str(path)], timeout_s=timeout_s or 600)
+        prepare_fn(str(root), [str(path)], timeout_s=timeout_s or 600)
     except Exception as e:  # noqa: BLE001 — 单一委托失败具名转域
         # C3-R2 项2：备份目录残留由创建处自清（arms/diagnose mkdir 后
         # 失败自删）——此处不再做全量扫描式清理（会误删他进程刚建的目录）
@@ -66,7 +83,7 @@ def _mapping_select(root: Path, path: Path, timeout_s: int | None) -> dict:
     """选面决策（fail-loud，不回退 GUT；畸形 arms_state 转具名域错误）。"""
     try:
         sel = truth.resolve_selection(str(root), str(path),
-                                      timeout_s=timeout_s, renew=False)
+                                      timeout_s=timeout_s)
     except truth.MutationSelectionError as e:
         # SEE-1623 M10/F4：detail 用 e.detail（str(e) 已含 reason 前缀，
         # 再拼一次产生 auto_update_still_stale:… 双写）。
@@ -89,7 +106,8 @@ def _mapping_doc(root: Path) -> tuple:
     防止 _projection_map_reject 的 AttributeError 被兜底 except 遮蔽成
     projection_failed，§SPEC-025/027 域命名）。返回 (map_path, doc)。"""
     # C3-R18（定案 22）：map 装载走契约只读视图（零裸读/零路径查找）。
-    from ..mutation.map_contract import MapContractError, view as _mc_view
+    from ..map_errors import MapContractError
+    from ..attrmap.map_read import view as _mc_view
 
     try:
         v = _mc_view(str(root))
@@ -116,7 +134,7 @@ def _mapping_project(root: Path, path: Path, rel: str, doc: dict,
                      scripts: list, tests_glob: "str | None", binary_kind,
                      identity, tests_face) -> set:
     """投影 covered 行集（coverlink 单源）；失败转具名域错误。"""
-    from ..mutation.coverlink import project_coverage_from_map
+    from ..coverlink import project_coverage_from_map
 
     covered, why = project_coverage_from_map(
         str(root), doc, str(path), scripts, tests_glob,
@@ -149,7 +167,7 @@ def _mapping_report(path: Path, covered: set, inst: set, scripts: list,
     return out
 
 
-def _gherkin_projection_lines(garm: dict, rel: str) -> set:
+def gherkin_projection_lines(garm: dict, rel: str) -> set:
     """目标文件上的 gherkin 命中行集（test_to_lines ∪ script_to_lines
     双车道并集）。"""
     glines: set[int] = set()
@@ -180,7 +198,7 @@ def _gherkin_projection_disclosure(doc: dict, rel: str,
                 "consumption": ("not disclosed: invalid gherkin arm edges "
                                 "are not truth (state=%s)"
                                 % (gh_state.get("state"),))}
-    glines = _gherkin_projection_lines(garm, rel)
+    glines = gherkin_projection_lines(garm, rel)
     if not glines:
         return None
     return {"covered_lines": sorted(glines),
@@ -235,13 +253,16 @@ def project_file_coverage(
     binary_kind: str | None = None,
     identity: dict | None = None,
     timeout_s: int | None = None,
+    prepare_fn=None,
 ) -> dict:
     """由行级映射投影单文件覆盖（唯一消费实现，零 GUT/零第二次插桩）。
 
     返回 {file, covered_lines(set), instrumentable_lines(set), total_lines,
     covered_count, coverage_percent, scripts, tests_glob, face, map_path,
-    source}。映射缺失/失效不可自动恢复 → `CoverageMappingError`。"""
-    from ..mutation.coverlink import current_tests_face
+    source}。映射缺失/失效不可自动恢复 → `CoverageMappingError`。
+    P4a：需要续新时经调用方透传的 `prepare_fn` 显式构建（缺省 None 且
+    需要续新 → 具名失败；vacuous 目标先短路、永不触达）。"""
+    from ..coverlink import current_tests_face
 
     root = Path(project_root).resolve()
     path, rel, src = _mapping_target(project_root, file_path)
@@ -251,7 +272,7 @@ def project_file_coverage(
                 "covered_count": 0, "coverage_percent": 100.0,
                 "scripts": [], "tests_glob": tests_glob, "face": None,
                 "map_path": None, "source": "vacuous"}
-    _mapping_ensure(root, path, timeout_s)
+    _mapping_ensure(root, path, timeout_s, prepare_fn)
     sel = _mapping_select(root, path, timeout_s)
     map_path, doc = _mapping_doc(root)
     tests_face = current_tests_face(str(root))

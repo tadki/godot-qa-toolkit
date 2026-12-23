@@ -62,6 +62,8 @@ gqt
 
 本节登记有意保留、但不属于契约面的条目。登记在这里的模块与名字不是对消费方的承诺：消费方（agent、CI、脚本）不得依赖它们。条目随代码同一提交更新，登记格式见 [machine-contract.md](doc-specs/machine-contract.md)。
 
+跨域依赖边界的维护约定（独立地图域 `attrmap`、共享事实 `map_facts` / `toolchain_face`、顶层决策与错误 `map_decision` / `map_plan` / `map_errors`、中立投影 `coverlink` 与 `mutation/prefilter`、公开 helper 单源、D3/D3-M1、D4、D5）见 [module-map.md](architecture/module-map.md) §3.4；地图维护正门为 `map_contract.status`/`refresh`、只读视图正门为 `map_read.view`（`map_contract` 门面再导出），续新唯一链走 `map_contract.refresh`。`measurement → mutation` 与 `measurement → attrmap` 均为 0，跨域 SCC=0 由 D4 全 AST 直查真实源码 AST 钉住（D3 白名单不豁免、单域非平凡分量只单列不判红不钉尺寸），D3-M1 是否扩入顶层共享模块为待 Owner 裁决未决项 D-003（现行未扩）。对应 lint 门逐条判定见 [testing-lint.md](engineering/testing-lint.md)「跨域依赖边界 lint 门」与「入口层边界 lint 门」两节。
+
 ### 3.1 未接线模块与设计稿（deferred）
 
 以下条目生产零调用方，状态显式为 **deferred**——未接线进任何判据报告链，消费方不得预期其输出出现在任一子命令 `summary` 中：
@@ -124,12 +126,12 @@ gqt
 | `measurement/gherkin_perf.py::merge_round_into_report` | 只剩测试在调的辅助函数（产品流程已不调用）：分批前台模式下把单轮记录合并进既有报告 | `tests/integration/run_see1619_gherkin_perf.py`、`tests/unit/test_see1619_gherkin_perf.py` |
 | `measurement/orchestrator.py::resolve_arm_timeout` | 只剩测试在调的辅助函数（产品流程已不调用）：分片 GUT 超时来源的解析（显式 env 优先） | `tests/unit/test_see1615_timeout_adapt.py` |
 | `mutation/channel_router.py::route_project_census` | 只剩测试在调的辅助函数（产品流程已不调用）：全量静态路由 census，纯源码读取、零引擎成本 | `tests/integration/run_see1589_e2e.py`、`tests/unit/test_see1550_channel_router.py` 等 4 个 |
-| `mutation/coverlink.py::load_projected_coverage` | 只剩测试在调的辅助函数（产品流程已不调用）：读回投影条目的 covered 行集 | `tests/unit/test_coverage_prefilter_reuse_see1420.py` 等 5 个 |
+| `coverlink.py（顶层共享基座）::load_projected_coverage` | 只剩测试在调的辅助函数（产品流程已不调用）：读回投影条目的 covered 行集 | `tests/unit/test_coverage_prefilter_reuse_see1420.py` 等 5 个 |
 | `mutation/killbail.py::order_scripts_by_history` | 只剩测试在调的辅助函数（产品流程已不调用）：按历史击杀数降序排测试脚本，同分保持原序 | `tests/unit/test_see1615_perf_order.py` |
 | `mutation/reporting.py::validate_plan` | 只剩测试在调的辅助函数（产品流程已不调用）：计划静态完整性 lint，运行路径不调用 | `tests/unit/test_see1615_plan_phase2.py` |
 | `mutation/scopemanifest.py::scopes_map` | 只剩测试在调的辅助函数（产品流程已不调用）：全部 scope 的 hash 表，id 标定与诊断用 | `tests/unit/test_scope_manifest_see1420.py` |
 | `mutation/testscan.py::scan_test_refs` | 只剩测试在调的辅助函数（产品流程已不调用）：引用目标文件的测试文件清单（退役诊断面，有意保留） | `tests/unit/test_see1594_semantic_retirement.py`、`tests/unit/test_testscan.py` |
-| `mutation/verdict_source.py::prepare_map_for_baseline` | 只剩测试在调的辅助函数（产品流程已不调用）：map 源判定基线的 prepare 薄适配器，阶梯本体在 `map_contract.refresh` | `tests/integration/check_see1654_structure.py`、`tests/unit/test_c2r1_prepare_renewal_see1631.py` 等 4 个 |
+| `attrmap/map_contract.py::prepare_map_for_baseline` | 只剩测试在调的辅助函数（产品流程已不调用）：map 源判定基线的 prepare 薄适配器，阶梯本体在 `map_contract.refresh` | `tests/integration/check_see1654_structure.py`、`tests/unit/test_c2r1_prepare_renewal_see1631.py` 等 4 个 |
 | `risk/identity.py::collect_function_identities` | 只剩测试在调的辅助函数（产品流程已不调用）：从 registry 取 func_def 身份 | `tests/bdd/test_see1546_shadow.py`、`tests/unit/test_risk_see1546.py` |
 | `risk/identity.py::t_census` | 只剩测试在调的辅助函数（产品流程已不调用）：身份集的行号并集 | 同左两个测试文件 |
 | `risk/identity.py::build_probe_manifest` | 只剩测试在调的辅助函数（产品流程已不调用）：probe-manifest/2 的 M2 形态适配 | `tests/unit/test_risk_hardener_see1546.py`、`tests/bdd/test_see1546_shadow.py` |

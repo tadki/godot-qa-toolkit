@@ -43,7 +43,7 @@ class TestGR10FailureExitsCarryDiagnostics:
         """G-R10-1：续新/回退重建抛异常（腿已跑）→ 失败输出的 summary
         仍带 gut_diagnostics。"""
         from godot_qa_toolkit.measurement import shadowio
-        from godot_qa_toolkit.mutation import map_contract
+        from godot_qa_toolkit.attrmap import map_contract
 
         (tmp_path / "project.godot").write_text("config_version=5\n")
         monkeypatch.setattr(map_contract, "status",
@@ -69,7 +69,7 @@ class TestGR10FailureExitsCarryDiagnostics:
             self, tmp_path, monkeypatch):
         """G-R10-2：gherkin 臂 invalid 出口（本次真跑了腿）也带诊断。"""
         from godot_qa_toolkit.measurement import shadowio
-        from godot_qa_toolkit.mutation import map_contract
+        from godot_qa_toolkit.attrmap import map_contract
 
         (tmp_path / "project.godot").write_text("config_version=5\n")
         monkeypatch.setattr(map_contract, "status",
@@ -101,7 +101,7 @@ class TestGR10FailureExitsCarryDiagnostics:
         """G-R10-3：变异在建图/续新失败时的错误输出带诊断。"""
         from godot_qa_toolkit import cli
         from godot_qa_toolkit.measurement import shadowio
-        from godot_qa_toolkit.mutation import map_contract
+        from godot_qa_toolkit.attrmap import map_contract
 
         (tmp_path / "project.godot").write_text("config_version=5\n")
 

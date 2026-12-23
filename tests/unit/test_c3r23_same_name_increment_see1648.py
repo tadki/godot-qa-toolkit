@@ -231,7 +231,7 @@ def test_same_name_increment_keeps_verdicts_and_edges(tmp_path,
         "# touched: trigger test_changed increment\n"
         "func test_sign_positive():\n\tassert_eq(C.new().sign(5), 1)\n",
         encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True
@@ -255,7 +255,7 @@ def test_same_name_increment_keeps_verdicts_and_edges(tmp_path,
     assert (t2l.get(A_IDENT) or {}).get("calc_sign.gd"), t2l
     assert (t2l.get(B_IDENT) or {}).get("calc_sign.gd"), t2l
     # ③ map 源基线红集只含真红（skip-red 只命中真红；绿杀手留在 face）
-    from godot_qa_toolkit.mutation.verdict_source import map_baseline_snapshots
+    from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
 
     baselines, _failures = map_baseline_snapshots(
         ["calc_sign.gd"], str(root), None)

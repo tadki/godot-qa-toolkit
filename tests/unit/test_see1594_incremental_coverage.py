@@ -17,6 +17,9 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+from godot_qa_toolkit.attrmap import map_build as amb
+
 import attribution_fixtures as fx
 import godot_qa_toolkit.gutexec.engine as inject
 from godot_qa_toolkit.coverage.mapping import (CoverageMappingError,
@@ -155,20 +158,17 @@ def test_incremental_refresh_used_on_stale(tmp_path, monkeypatch):
         _install_map(proj, covered_lines=[2])
         return True, None
 
-    monkeypatch.setenv(truth.ENV_MODE, "auto")
-    monkeypatch.setattr(truth, "_auto_increment", fake_increment)
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
     # §SPEC-035/S4：续新归 refresh 契约（resolve_selection 固定 renew=False）
     # ——stale 由 coverage 的 ensure 单一委托 refresh 走增量，不再由 resolve
-    # 侧续新；此处以桩驱动 refresh 完成增量重装。
-    from godot_qa_toolkit.mutation import map_contract as _mc
-
+    # 侧续新；P4a（§SPEC-005）起续新经显式 prepare_fn 注入——本测试直调
+    # project_file_coverage，故以 refresh 桩作显式 prepare_fn 传入。
     def fake_refresh(root, files, timeout_s=600):
         fake_increment(root, None, None, files[0] if files else None)
         return {"fresh": True, "already_fresh": False, "view": None}
 
-    monkeypatch.setattr(_mc, "refresh", fake_refresh)
-
-    out = project_file_coverage(str(proj), str(target), binary_kind="linux")
+    out = project_file_coverage(str(proj), str(target), binary_kind="linux",
+                                prepare_fn=fake_refresh)
     assert calls["n"] == 1, "stale map must go through incremental refresh, not re-GUT"
     assert out["coverage_percent"] == 50.0
     assert out["source"] == "line_mapping_projection"
@@ -416,3 +416,58 @@ class TestRunCoverageMapping:
         before = target.read_bytes()
         run_coverage(str(target), str(proj), min_percent=50.0)
         assert target.read_bytes() == before
+
+
+# ─────────── SEE-1782 §SPEC-009：prepare_fn 注入契约补严 ───────────
+def test_prepare_fn_missing_fails_named(tmp_path, monkeypatch):
+    """续新需要且未透传 prepare_fn → 具名 prepare_fn missing（不得落成
+    调用 None 的 TypeError）。"""
+    proj, target = _proj(tmp_path)
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
+    with pytest.raises(CoverageMappingError) as ei:
+        project_file_coverage(str(proj), str(target), binary_kind="linux")
+    assert "prepare_fn missing" in str(ei.value), str(ei.value)
+
+
+def test_prepare_fn_receives_target_path_and_default_timeout(
+        tmp_path, monkeypatch):
+    """续新调用 prepare_fn(root, [target], timeout_s=600) ——目标路径与
+    默认超时都必须如实透传（空路径列表会让续新建错地图）。"""
+    proj, target = _proj(tmp_path)
+    _install_map(proj, covered_lines=[2])
+    target.write_text(SRC + "\n# changed\n", encoding="utf-8")
+    monkeypatch.setenv(ams.ENV_MODE, "auto")
+    calls = []
+
+    def fake_refresh(root, files, timeout_s=0):
+        calls.append((root, files, timeout_s))
+        _install_map(proj, covered_lines=[2])
+        return {"fresh": True, "already_fresh": False, "view": None}
+
+    out = project_file_coverage(
+        str(proj), str(target), binary_kind="linux",
+        prepare_fn=fake_refresh)
+    assert out["source"] == "line_mapping_projection"
+    assert len(calls) == 1, calls
+    assert calls[0][0] == str(proj.resolve())
+    assert calls[0][1] == [str(target.resolve())]
+    assert calls[0][2] == 600
+
+
+def test_selection_source_not_runtime_mapping_fails_named(
+        tmp_path, monkeypatch):
+    """resolve_selection 给出非 runtime_mapping 来源 → 具名拒绝
+    （不得继续拿不可用选择面投影）。"""
+    proj, target = _proj(tmp_path)
+    _install_map(proj, covered_lines=[2])
+    _no_godot(monkeypatch)
+    from godot_qa_toolkit.mutation import truth_select as truth
+
+    monkeypatch.setattr(
+        truth, "resolve_selection",
+        lambda *a, **k: {"source": "full_face",
+                         "reason": "no_fresh_line_mapping"})
+    with pytest.raises(CoverageMappingError) as ei:
+        project_file_coverage(str(proj), str(target), binary_kind="linux")
+    assert ei.value.reason == "no_fresh_line_mapping", str(ei.value)
+    assert "no fresh line-level mapping for target" in str(ei.value)

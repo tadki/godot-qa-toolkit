@@ -18,7 +18,7 @@
 **车道归属。** 三条回放用例零引擎，归快车道，每次默认测试都跑。给录制件背书的
 重录比对 `test_c3r6_replay_rerecord_matches_stored[case_b|case_d|case_e]`
 （`tests/unit/test_c3r6_replay_rerecord_see1695.py`）要在真机上重走同一场景，
-带 marker，归真机组，计入钉死的 55 条。
+带 marker，归真机组，计入钉死的 70 条（与 S1 `MARKED_COUNT_PIN` 一致，实测见 [testing-gate.md](testing-gate.md)）。
 
 **录制件。** 都在 `tests/unit/recordings/c3r6/`，schema `gqt-replay/1`：
 `template.json` 是共享模板件（模板态快照，仓内只存一份），三份

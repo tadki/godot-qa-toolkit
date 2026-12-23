@@ -39,7 +39,7 @@ from ..gutexec.engine import (
 from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
-from .stagetiming import StageClock, reconcile, self_rss_peak_mb
+from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
 from .constants import DEFAULT_TIMEOUT_S
 from .worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,
@@ -77,7 +77,8 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, face_events, killbail
+from . import caliperchunks, killbail
+from ..attrmap import face_events
 
 
 def _godot_project_path(project_root: str) -> str:
@@ -132,7 +133,7 @@ def _setup_selection_glob(path, tests_glob, project_root, selection_meta,
         # 既有具名失败、零 mutant）——renew 固定 False
         return _resolve_auto_glob(
             tests_glob, str(path), project_root, selection_meta,
-            select_mode=select_mode, allow_renew=False)
+            select_mode=select_mode, )
 
 
 def _bind_face_scripts(selection_meta) -> None:
@@ -526,7 +527,7 @@ def _dry_run_plan_facts(estimate, *, budget, tests_glob, selection_meta,
     # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
     # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
     # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
-    from .truth_select import map_preview_state
+    from ..attrmap.map_status import map_preview_state
     from ..gutexec._prewarm import _proof_paths
     map_state = map_preview_state(str(project_root), str(path))
     meta = _plan_meta(

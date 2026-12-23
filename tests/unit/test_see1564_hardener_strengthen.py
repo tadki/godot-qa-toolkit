@@ -21,19 +21,20 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.mutation import coverlink, executor, shadow, shadowpool
+from godot_qa_toolkit import coverlink
+from godot_qa_toolkit.mutation import executor, shadow, shadowpool
 from godot_qa_toolkit.mutation import worker_channel as wc_mod
-from godot_qa_toolkit.mutation.coverlink import COLD_SCHEME
-from godot_qa_toolkit.mutation.coverlink import coverage_identity
+from godot_qa_toolkit.mutation.identity import COLD_SCHEME
+from godot_qa_toolkit.coverlink import coverage_identity
 from godot_qa_toolkit.mutation.executor import (ENV_BASELINE_IN_FARM,
                                                 ENV_JOBS_CAP,
                                                 run_mutation_files)
 from godot_qa_toolkit.mutation.identity import WORKER_SCHEME, identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 from godot_qa_toolkit.mutation.runner import _rebuild_reused_records
-from godot_qa_toolkit.mutation.stagetiming import (STAGE_KEYS, StageClock,
-                                                   merge_execution_stages)
-import godot_qa_toolkit.mutation.stagetiming as st_mod
+from godot_qa_toolkit.stagetiming import (STAGE_KEYS, StageClock, merge_execution_stages)
+import godot_qa_toolkit.stagetiming as st_mod
+from godot_qa_toolkit.mutation.shadow import qa_disk_bytes
 import godot_qa_toolkit.mutation.runner as runner_mod
 
 GD_TARGET = ("func add(a, b):\n"
@@ -42,7 +43,6 @@ GD_TARGET = ("func add(a, b):\n"
              "\treturn a + b\n")
 
 KILL_TAIL = "* test_killed_by_probe\n\t\t[Failed]\n"
-
 
 # --- StageClock 单元语义 -----------------------------------------------------
 
@@ -61,7 +61,6 @@ def test_stage_clock_clamps_negative_validates_keys_rounds():
     assert d["total"] == 1.235     # round 3
     assert all(v == round(v, 3) for v in d.values())
 
-
 def test_merge_execution_stages_only_exec_keys_numeric_guard():
     c = StageClock()
     merge_execution_stages(c, {
@@ -79,7 +78,6 @@ def test_merge_execution_stages_only_exec_keys_numeric_guard():
     merge_execution_stages(c, None)  # None 安全：no-op
     assert c.disclosure()["per_mutant"] == 1.0
 
-
 class _FakeStatusPath:
     def __init__(self, text):
         self._text = text
@@ -87,20 +85,17 @@ class _FakeStatusPath:
     def read_text(self):
         return self._text
 
-
 def test_self_rss_peak_mb_parses_vmhwm_kb_to_mb_round1(monkeypatch):
     monkeypatch.setattr(st_mod, "Path",
                         lambda _p: _FakeStatusPath(
                             "Name:\tx\nVmHWM:\t1537 kB\nThreads:\t1\n"))
     assert st_mod.self_rss_peak_mb() == 1.5  # 1537/1024 = 1.5009... → 1.5
 
-
 def test_self_rss_peak_mb_honest_zero_on_failure(monkeypatch):
     def boom(_p):
         raise OSError("no procfs")
     monkeypatch.setattr(st_mod, "Path", boom)
     assert st_mod.self_rss_peak_mb() == 0.0
-
 
 def test_qa_disk_bytes_sums_qa_cache_and_linux_farm(monkeypatch, tmp_path):
     import godot_qa_toolkit.mutation.shadow as shadow_mod
@@ -109,13 +104,11 @@ def test_qa_disk_bytes_sums_qa_cache_and_linux_farm(monkeypatch, tmp_path):
     monkeypatch.setattr(shadow_mod, "dir_size_bytes", lambda _p: 7)
     monkeypatch.setattr(shadow_mod, "binary_domain_root",
                         lambda root, kind: farm)
-    assert st_mod.qa_disk_bytes(str(tmp_path)) == 14  # .qa-cache 7 + farm 7
-
+    assert qa_disk_bytes(str(tmp_path)) == 14  # .qa-cache 7 + farm 7
 
 def test_qa_disk_bytes_missing_paths_are_zero(tmp_path):
     # 缺失路径按 0 计、测量面不抛（真实 shadow 函数直跑）
-    assert st_mod.qa_disk_bytes(str(tmp_path)) == 0
-
+    assert qa_disk_bytes(str(tmp_path)) == 0
 
 # --- 旋钮 stderr 披露与真值解析 ---------------------------------------------
 
@@ -125,7 +118,6 @@ def test_jobs_cap_invalid_warns_on_stderr(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "invalid" in err and ENV_JOBS_CAP in err
 
-
 def test_jobs_cap_default_floor_under_low_cpu(monkeypatch):
     """缺省公式 max(2, cpu//2) 的下限钳制仅在低核机器有区分度（cpu<4 时
     cpu//2 < 2）——钉 cpu=2：缺省 cap 恒 2，钳制摘除即 1 红。"""
@@ -134,13 +126,11 @@ def test_jobs_cap_default_floor_under_low_cpu(monkeypatch):
     assert executor.jobs_cap() == 2
     assert executor.default_jobs(None) == 2
 
-
 def test_pool_max_slots_invalid_warns_on_stderr(monkeypatch, capsys):
     monkeypatch.setenv(shadow.ENV_POOL_MAX_SLOTS, "abc")
     shadow.pool_max_slots()
     err = capsys.readouterr().err
     assert "invalid" in err and shadow.ENV_POOL_MAX_SLOTS in err
-
 
 def test_baseline_in_farm_truth_table(monkeypatch):
     monkeypatch.delenv(ENV_BASELINE_IN_FARM, raising=False)
@@ -152,14 +142,12 @@ def test_baseline_in_farm_truth_table(monkeypatch):
         monkeypatch.setenv(ENV_BASELINE_IN_FARM, on)
         assert executor.baseline_in_farm_requested() is True, on
 
-
 def test_knobs_disclosure_reports_effective_not_requested(monkeypatch):
     for var in (ENV_JOBS_CAP, shadow.ENV_POOL_MAX_SLOTS):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv(ENV_BASELINE_IN_FARM, "1")
     disc = executor.knobs_disclosure(baseline_in_farm_effective=False)
     assert disc == {"baseline_in_farm": False}
-
 
 # --- 复用记录重建保真 --------------------------------------------------------
 
@@ -174,7 +162,6 @@ class _FakeMutant:
         self.original = "a"
         self.mutated = "b"
 
-
 def test_rebuild_reused_records_keeps_reason_and_verdict():
     from godot_qa_toolkit.mutation import reporting
     m = _FakeMutant("sid-1")
@@ -186,13 +173,11 @@ def test_rebuild_reused_records_keeps_reason_and_verdict():
     assert out[0]["verdict"] == "suspect"
     assert out[0]["reason"] == "canary mismatch"
 
-
 def test_rebuild_reused_records_skips_unknown_ids():
     original_src = "func a():\n\tpass\n"
     out = _rebuild_reused_records(
         {"ghost": {"verdict": "killed", "reason": ""}}, [], original_src)
     assert out == []
-
 
 # --- 信封/聚合接线强化（完整 run 假体栈） ------------------------------------
 
@@ -207,7 +192,6 @@ def _write_project(tmp_path):
     target.write_text(GD_TARGET)
     return str(proj), str(target)
 
-
 class _SerialPool:
     def __init__(self, max_workers=None):
         self.max_workers = max_workers
@@ -220,7 +204,6 @@ class _SerialPool:
 
     def __exit__(self, *a):
         return False
-
 
 def _install_fakes(monkeypatch):
     monkeypatch.setattr(runner_mod, "_run_gut_on_project",
@@ -238,11 +221,9 @@ def _install_fakes(monkeypatch):
     monkeypatch.setattr(executor, "prewarm_import",
                         lambda root: time.sleep(0.02))
 
-
 def _assert_round3(st):
     for key, v in st.items():
         assert v == round(v, 3), (key, v)
-
 
 def test_envelope_stage_values_and_measurement_wiring(tmp_path, monkeypatch):
     """信封接线逐键钉死：total/merge/prewarm/test_scan/prefilter/baseline/
@@ -274,7 +255,6 @@ def test_envelope_stage_values_and_measurement_wiring(tmp_path, monkeypatch):
     _assert_round3(s["stage_timings"])
     assert s["rss_peak_mb"] == round(s["rss_peak_mb"], 1)
 
-
 def test_unit_summary_baseline_attribution_and_stage_values(tmp_path,
                                                             monkeypatch):
     """单位级：baseline 归因 = 复用父层快照 elapsed（占比归因口径）；
@@ -293,7 +273,6 @@ def test_unit_summary_baseline_attribution_and_stage_values(tmp_path,
     assert s["stage_timings"]["slot_sync"] > 0.0
     assert s["rss_peak_mb"] == round(s["rss_peak_mb"], 1)
     _assert_round3(s["stage_timings"])
-
 
 def test_run_mutation_wraps_counted_deterministic_clock(tmp_path,
                                                         monkeypatch):
@@ -323,7 +302,6 @@ def test_run_mutation_wraps_counted_deterministic_clock(tmp_path,
     assert s["stage_timings"]["per_mutant"] == 1.0
     assert s["stage_timings"]["total"] > 0.0
 
-
 def test_dry_run_envelope_has_no_measurement_fields(tmp_path, monkeypatch):
     _install_fakes(monkeypatch)
     proj, target = _write_project(tmp_path)
@@ -335,7 +313,6 @@ def test_dry_run_envelope_has_no_measurement_fields(tmp_path, monkeypatch):
     assert "disk_delta_bytes" not in result
     assert "knobs" not in result
 
-
 def test_single_file_knobs_projection_on_env_set(tmp_path, monkeypatch):
     """旋钮 set 时单文件 flat summary 投影 knobs（BDD flat 契约的 set 态）。"""
     _install_fakes(monkeypatch)
@@ -345,7 +322,6 @@ def test_single_file_knobs_projection_on_env_set(tmp_path, monkeypatch):
                                 tests_glob="res://tests/unit/save/", jobs=4)
     assert result["knobs"] == {"jobs_cap": 6}
     assert result["results"][0]["summary"]["knobs"] == {"jobs_cap": 6}
-
 
 def test_file_summary_rss_round1_pinned(tmp_path, monkeypatch):
     """文件级聚合 rss 取整钉死：假体 VmHWM 1.23456789 → round(·,1)=1.2
@@ -358,7 +334,6 @@ def test_file_summary_rss_round1_pinned(tmp_path, monkeypatch):
                                 tests_glob="res://tests/unit/save/", jobs=4)
     s = result["results"][0]["summary"]
     assert s["rss_peak_mb"] == 1.2
-
 
 def test_accumulate_chunk_sums_stages_and_maxes_rss():
     agg = {"file": "x", "mutants": 0, "killed": 0, "survived": 0,
@@ -380,9 +355,6 @@ def test_accumulate_chunk_sums_stages_and_maxes_rss():
     assert agg["stage_timings"]["per_mutant"] == 3.0   # 跨分片求和
     assert agg["stage_timings"]["slot_sync"] == 0.75
     assert agg["rss_peak_mb"] == 5.0                   # 取 max 非覆盖/min
-
-
-
 
 # --- baseline-in-farm 阶段归因（确定性时钟） ---------------------------------
 
@@ -418,7 +390,6 @@ def test_precompute_baselines_baseline_stage_includes_provisioning(
     assert clock.disclosure()["baseline"] == 6.0  # 制备 5.0 + 快照 1.0
     assert not fake_slot.exists()                  # fresh 槽用完即弃
 
-
 def test_baseline_failure_reason_key_uses_actual_root(tmp_path, monkeypatch):
     """失败归因键用实际执行 root（opt-in 时 = farm 槽）：快照 rc≠0 时从
     同源登记表命中映射原因；键源改写（回真实仓根）即落通用兜底 → 红。"""
@@ -442,7 +413,6 @@ def test_baseline_failure_reason_key_uses_actual_root(tmp_path, monkeypatch):
     assert failures == {"res://tests/": "farm-mapped-reason"}
     assert knob_state["baseline_in_farm"] is True
 
-
 # --- slot_sync 槽成本 span（含 acquire） -------------------------------------
 
 def _fake_cold_legs(path, project_root, original_src, backup, mutants,
@@ -454,7 +424,6 @@ def _fake_cold_legs(path, project_root, original_src, backup, mutants,
     from godot_qa_toolkit.mutation.reporting import _mutant_record
     return [(m, _mutant_record(m, "killed", "", src=original_src))
             for m in mutants]
-
 
 def _install_slot_fakes(monkeypatch, proj):
     """冷腿假体 + 槽假体 + 全局单调钟计数器（1.0 步进）。
@@ -493,7 +462,6 @@ def _install_slot_fakes(monkeypatch, proj):
                         lambda root, timeout_s=60, tests_glob=None:
                             (1, KILL_TAIL))
 
-
 def test_slot_sync_span_includes_acquire_cost(tmp_path, monkeypatch):
     """slot_sync span 必须含槽获取成本（确定性钟，2 分片恒定）。
 
@@ -521,7 +489,6 @@ def test_slot_sync_span_includes_acquire_cost(tmp_path, monkeypatch):
     assert env_st["test_scan"] == 2.0
     assert env_st["prefilter"] == 1.0
 
-
 # --- worker boot 收割语义（run_worker_legs 假体栈） --------------------------
 
 class _FakeLeg:
@@ -530,7 +497,6 @@ class _FakeLeg:
         self.state_drift = state_drift
         self.gut_ran = True
         self.fatal_reason = "fake session fatal"
-
 
 class _FakeSession:
     def __init__(self, boot):
@@ -546,7 +512,6 @@ class _FakeSession:
                 tests_scripts=None, baseline_failures=None,
                 skip_red_tests=None, allow_tests=None):
         return self._leg
-
 
 def _run_legs(monkeypatch, mutants, boots, timings_out, legs=None):
     """run_worker_legs 全假体：parity 门直通、canary 关、注入零错。
@@ -595,7 +560,6 @@ def _run_legs(monkeypatch, mutants, boots, timings_out, legs=None):
         timings_out=timings_out)
     return sessions, pairs, fatal
 
-
 def test_runner_worker_boot_harvest_counted(tmp_path, monkeypatch):
     """runner 把 worker 会话 boot 收割进 summary（worker_boot add 摘除 →
     0 红）：worker 路由 + shim 写 timings_out → 确定值入账。"""
@@ -643,7 +607,6 @@ def test_runner_worker_boot_harvest_counted(tmp_path, monkeypatch):
     # 2 分片 × shim 2.5 逐 chunk 收割求和
     assert s["stage_timings"]["worker_boot"] == 5.0
 
-
 def test_worker_boot_harvest_rounds_and_happy_path(monkeypatch):
     timings = {}
     sessions, pairs, fatal = _run_legs(monkeypatch, ["m1"], [1.5004],
@@ -651,7 +614,6 @@ def test_worker_boot_harvest_rounds_and_happy_path(monkeypatch):
     assert len(pairs) == 1 and fatal == []
     assert timings["worker_boot_s"] == 1.5  # round 3
     assert sessions[-1].closed is True      # finally 收割 + close
-
 
 def test_worker_boot_respawn_harvest_sums_both_sessions(monkeypatch):
     """会话致命 → 旧会话 boot 收割 + respawn 新会话 → 合计两段（缺旧会话
@@ -665,7 +627,6 @@ def test_worker_boot_respawn_harvest_sums_both_sessions(monkeypatch):
     assert timings["worker_boot_s"] == 2.5
     assert len(fatal) == 1
 
-
 def test_worker_boot_drift_harvest_dedup(monkeypatch):
     """drift 致命收割 + finally 对同一会话再收割 → 清零防重复计数（合计
     恒 1.5；收割后不清零即 3.001 红）。"""
@@ -674,7 +635,6 @@ def test_worker_boot_drift_harvest_dedup(monkeypatch):
     _sessions, pairs, fatal = _run_legs(
         monkeypatch, ["m1"], [1.5004], timings, legs=[drift_leg])
     assert timings["worker_boot_s"] == 1.5
-
 
 def test_worker_session_start_accumulates_boot(monkeypatch, tmp_path):
     """WorkerSession.start 真体：spawn 前后单调钟差入 boot_s（收割源头）。
@@ -713,7 +673,6 @@ def test_worker_session_start_accumulates_boot(monkeypatch, tmp_path):
     assert sess.boot_s == 2.5
     sess.close()
 
-
 # --- coverage 身份归一（写侧） -----------------------------------------------
 
 def test_save_coverage_normalizes_identity_to_cold(tmp_path):
@@ -748,12 +707,10 @@ def test_save_coverage_normalizes_identity_to_cold(tmp_path):
         current_recipe_pristine="p", current_doc=map_doc)
     assert lines == {2} and reason is None
 
-
 def test_coverage_identity_worker_to_cold_and_none():
     ident = {"ops_version": "x", "exec_scheme": WORKER_SCHEME}
     assert coverage_identity(ident) == {**ident, "exec_scheme": COLD_SCHEME}
     assert coverage_identity(None) is None
-
 
 # --- D-1 守卫：父层身份解析必须真实消费 worker_flag --------------------------
 

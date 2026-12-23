@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import map_source as ams
+
 
 # --------------------------------------------------------------------------
 # §SPEC-003：schema major-bump——旧 /6 产物被消费方具名拒绝
@@ -26,11 +28,11 @@ def test_schema_bumped_to_7():
     from godot_qa_toolkit.mutation import truth_select
 
     assert ATTRIBUTION_SCHEMA == "test-attribution/7"
-    assert truth_select.SCHEMA_VERSION == "test-attribution/7"
+    assert ams.SCHEMA_VERSION == "test-attribution/7"
 
 
 def test_old_schema_6_map_rejected_by_load_map(tmp_path):
-    from godot_qa_toolkit.mutation.truth_select import load_map
+    from godot_qa_toolkit.attrmap.map_source import load_map
 
     doc = {"schema_version": "test-attribution/6",
            "arms": {}, "arms_state": {}}
@@ -42,7 +44,7 @@ def test_old_schema_6_map_rejected_by_load_map(tmp_path):
 
 
 def test_old_schema_6_rejected_by_projection(tmp_path):
-    from godot_qa_toolkit.mutation.coverlink import project_coverage_from_map
+    from godot_qa_toolkit.coverlink import project_coverage_from_map
 
     doc = {"schema_version": "test-attribution/6"}
     covered, reason = project_coverage_from_map(

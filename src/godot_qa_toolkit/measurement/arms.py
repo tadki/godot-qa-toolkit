@@ -28,8 +28,8 @@ from ..coverage.evidence import (
     write_run_record,
 )
 from ..coverage.runner import (
-    _GUT_RUN_EVIDENCE,
-    _looks_like_godot_launch_failure,
+    GUT_RUN_EVIDENCE,
+    looks_like_godot_launch_failure,
 )
 from ..coverage.union import arm_record_from_bundle
 from ..gherkin.run import GherkinRunError, replay_check
@@ -38,13 +38,14 @@ from ..gherkin.addon import (AddonError, compile_preflight,
                              run_validator_preflight)
 from ..gherkin.suite import (
     SuiteError,
-    _cleanup_suite_dir,
-    _snapshot_main,
+    cleanup_suite_dir,
+    snapshot_main,
     compile_keys_to_suite,
     create_suite_dir,
     reconcile,
 )
-from .backup import MeasurementError, _backup_base, batch_sink_name, file_key8
+from .errors import MeasurementError
+from .backup import _backup_base, batch_sink_name, file_key8
 from .crapbuild import _cause_tail, _pairs_sha256  # noqa: F401
 from .arms_stage import (  # noqa: F401 — 迁移绑定保持既有补丁面
     _arm_inject_root,
@@ -66,13 +67,6 @@ from .shadowio import (
     leg_cap_status,
 )
 
-def _orch(name: str):
-    """运行时经 orchestrator 模块命名空间解析共享 helper——保持既有
-    monkeypatch 点（orch._run_one_gut / orch._read_hits_merged）的调用
-    链不变（原内嵌闭包经 run_measurement 模块全局解析，语义等价）。"""
-    import godot_qa_toolkit.measurement.orchestrator as _o
-
-    return getattr(_o, name)
 from .attribution import _collect_attribution
 
 
@@ -110,8 +104,9 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
         env = dict(os.environ)
         env["XDG_DATA_HOME"] = xdg
         try:
-            r, _w = _orch("_run_one_gut")(shadow, args, timeout_s,
-                                 env=env, gate_root=root)
+            from .shadowio import _run_one_gut as _run_gut
+            r, _w = _run_gut(shadow, args, timeout_s,
+                             env=env, gate_root=root)
             out = (r.stdout or "") + "\n" + (r.stderr or "")
             rc = r.returncode
             rep_timed_out = False
@@ -141,7 +136,8 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
         if adaptive_reps:
             shard_union: set[int] = set(prev_union or ())
             for rel in sink_by_rel:
-                hits, _ = _orch("_read_hits_merged")(
+                from .shadowio import _read_hits_merged
+                hits, _ = _read_hits_merged(
                     root, run_uuid, rel, manifest_by_rel[rel],
                     [xdg], consume=False)
                 shard_union |= set(hits)
@@ -200,7 +196,7 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
 def _scan_shard(r: dict, keys: list[str], shard_id: str) -> dict:
     """§SPEC-TIMEOUT-ADAPT：单分片扫描（超时→按名排除标记；rc!=0 无可
     解析失败名→fail-closed）。"""
-    from .orchestrator import _parse_failing_pairs
+    from .baseline import _parse_failing_pairs
 
     out = {"timed_out": False, "gut_ok": True, "run_error": False,
            "fail_pairs": set(), "failures": set(),
@@ -213,7 +209,7 @@ def _scan_shard(r: dict, keys: list[str], shard_id: str) -> dict:
         out["fail_pairs"] |= pairs
         out["failures"] |= {t for (_s, t) in pairs}
         if rep["rc"] != 0:
-            if _looks_like_godot_launch_failure(rep["out"]) or not pairs:
+            if looks_like_godot_launch_failure(rep["out"]) or not pairs:
                 out["gut_ok"] = False
                 out["run_error"] = True
     return out
@@ -279,7 +275,7 @@ def _shard_stream_evidence(r: dict) -> bool:
     GUT 在带色输出下测试流行以 ANSI SGR 前缀开头（如
     `\\x1b[0m* test_add`），`^` 锚定会失配——先剥 ANSI 再判定。"""
     return any(
-        _GUT_RUN_EVIDENCE.search(
+        GUT_RUN_EVIDENCE.search(
             _ANSI_SGR_RE.sub("", rep.get("out") or ""))
         for rep in (r.get("reps") or []) if not rep.get("timed_out"))
 
@@ -446,7 +442,7 @@ def _classify_suspected_intolerance(new_pairs: set,
     车道计数不翻倍）。
     SEE-1717 §SPEC-017：声明草稿走证据文件（draft_path），stderr 只留
     精简一行（不再内联 JSON）。"""
-    from .orchestrator import canonical_failure_pairs
+    from .baseline import canonical_failure_pairs
 
     suspected = canonical_failure_pairs(new_pairs)
     draft = _suspected_draft(suspected)
@@ -503,18 +499,16 @@ def _lazy_baseline_merge(name: str, root: Path, recipe: dict,
     失败」——按 suspected_instrumentation_intolerance 迁出 new_failures
     门禁，入具名不耐受车道并附 --intolerant-tests 声明草稿（gut_full
     限定；获取失败无实测证明不分类，fail-loud 语义不弱化）。"""
-    from .orchestrator import (
-        _acquire_lazy_baseline,
-        _gutconfig_face_args,
-    )
+    # P4b（§SPEC-005 r2.7）：懒基线唯一实现迁 measurement/baseline
+    from .baseline import acquire_lazy_baseline, gutconfig_face_args
 
     suspected: set = set()
     if not (name == "gut_full" and new_pairs
             and baseline_failures is None):
         return effective_baseline, baseline_meta, new_pairs, suspected
     try:
-        lazy_pairs, baseline_meta = _acquire_lazy_baseline(
-            root, _gutconfig_face_args(recipe), timeout_s)
+        lazy_pairs, baseline_meta = acquire_lazy_baseline(
+            root, gutconfig_face_args(recipe), timeout_s)
     except MeasurementError as e:
         print(f"measure: {e} — observed failures stay unabsorbed; "
               f"arm {name} invalid (fail-loud)", file=sys.stderr)
@@ -565,7 +559,7 @@ def _arm_reconcile(root: Path, gherkin: dict | None, results: list[dict],
     if gherkin is not None:
         for r in results:
             if r["plan"].get("suite_dir") is not None:
-                _cleanup_suite_dir(Path(r["plan"]["suite_dir"]), root)
+                cleanup_suite_dir(Path(r["plan"]["suite_dir"]), root)
     return (reconciliation, arm_valid, invalid_reason, gut_ok_delta,
             run_error)
 
@@ -618,7 +612,8 @@ def _arm_hit_bundles(name: str, prepared: dict, sink_by_rel: dict,
         item = prepared[rel]
         retain = (Path(shard_log_dir) / f"{name}-sinks"
                   if shard_log_dir else None)
-        hits, probes_fired = _orch("_read_hits_merged")(
+        from .shadowio import _read_hits_merged
+        hits, probes_fired = _read_hits_merged(
             root, run_uuid, rel, manifest_by_rel[rel], xdg_homes,
             retain_dir=retain)
         block_map = prepared[rel].get("block_map") or {}
@@ -819,7 +814,7 @@ def _scan_shard_problems(results, timeout_s: int, timeout_source: str):
 
 def _classify_rep_problem(rep, ident, timeout_s: int, timeout_source: str):
     """单 rep 问题归类：None=正常；("timeout"/"launch"/"unattributed"/"capped", 记录)。"""
-    from .orchestrator import _parse_failing_pairs
+    from .baseline import _parse_failing_pairs
 
     ident = str(ident)[:120]
     # SEE-1720 M-2 余量：被上限拦下的 rep 具名归类（先于 rc 形态判定——
@@ -835,7 +830,7 @@ def _classify_rep_problem(rep, ident, timeout_s: int, timeout_source: str):
     if rep.get("rc") in (0, None):
         return None
     tail = (rep.get("out") or "").strip().splitlines()[-3:]
-    if _looks_like_godot_launch_failure(rep.get("out") or ""):
+    if looks_like_godot_launch_failure(rep.get("out") or ""):
         return "launch", {"shard": ident, "rc": rep.get("rc"),
                           "tail": tail}
     if not _parse_failing_pairs(rep.get("out") or ""):
@@ -1039,7 +1034,7 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
         if gherkin is not None and reps > 1:
             # §SPEC-062C：逐轮行集并集收敛轮数（rep 间独立进程，
             # 并集对轮序不敏感）
-            from .orchestrator import _gherkin_convergence
+            from .arms_stage import _gherkin_convergence
             convergence = _gherkin_convergence(
                 root, run_uuid, sink_by_rel, manifest_by_rel,
                 results, reps)
@@ -1232,7 +1227,7 @@ def _gherkin_error_result(e: Exception, groups: list[dict],
     residue: list[str] = []
     for g in groups:
         try:
-            _cleanup_suite_dir(Path(g["suite_dir"]), root)
+            cleanup_suite_dir(Path(g["suite_dir"]), root)
         except OSError as ce:
             residue.append(f"{g['suite_dir']}: {ce}")
     reason = f"suite_error:{e}"
@@ -1297,7 +1292,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
     返回 {"green"/"red"/"no_evidence": set, "executions": [...]}。
     编译/预检失败（SuiteError/AddonError/GherkinRunError）→ 全员
     no_evidence（fail-loud 不静默）。"""
-    from .orchestrator import _parse_failing_pairs
+    from .baseline import _parse_failing_pairs
     executions: list[dict] = []
     green: set[str] = set()
     red: set[str] = set()
@@ -1314,7 +1309,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
                                "error": f"preflight: {preflight_error}"})
             continue
         # §SPEC-059a（FR-1）：私有 suite 目录经 `create_suite_dir` 创建——
-        # 所有权标记是 `_cleanup_suite_dir` 的删除前提（与 C3-R31 增量腿
+        # 所有权标记是 `cleanup_suite_dir` 的删除前提（与 C3-R31 增量腿
         # 同根因同修法；此前裸 mkdir 缺标记 → 对照目录在使用方项目里
         # 只增不减）。token 保留 `cmp-` 前缀以便日志区分对照目录。
         suite_dir = create_suite_dir(
@@ -1328,7 +1323,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
             import tempfile as _tempfile
             xdg = _tempfile.mkdtemp(prefix="gqt-gh-cmp-")
             argv = [f"-gdir={gen_res}"]   # 零探针：无 -gpre_run_script
-            from .orchestrator import _run_one_gut
+            from .shadowio import _run_one_gut
             env = dict(os.environ)
             env["XDG_DATA_HOME"] = xdg
             r, _w = _run_one_gut(root, argv, timeout_s, env=env,
@@ -1359,7 +1354,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
 
                 force_rmtree(Path(xdg), "gherkin comparison xdg")
             try:
-                _cleanup_suite_dir(suite_dir, root)
+                cleanup_suite_dir(suite_dir, root)
             except OSError:
                 pass
     return {"green": green, "red": red, "no_evidence": no_evidence,
@@ -1482,7 +1477,7 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
     域错误，仍保持"业务执行前恰好一次预检"。"""
     keys = list(gherkin_keys) if gherkin_keys else [
         f["key"] for f in recipe["gherkin_face"]["features"]]
-    snapshot = _snapshot_main(root)
+    snapshot = snapshot_main(root)
     groups: list[dict] = []
     cleanup_done = False
     try:
@@ -1549,7 +1544,7 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
         if not cleanup_done:
             for g in groups:
                 try:
-                    _cleanup_suite_dir(Path(g["suite_dir"]), root)
+                    cleanup_suite_dir(Path(g["suite_dir"]), root)
                 except OSError as e:
                     print(f"measure: gherkin suite cleanup failed "
                           f"({g['suite_dir']}): {e}", file=sys.stderr)
@@ -1559,8 +1554,10 @@ def guard_gut_face_not_fully_excluded(recipe: dict) -> None:
     臂启动 GUT 之前——serial 与 --arms-parallel 两种形态共用本入口
     （execute_arms 顶部）；此前检查在 gut_full 臂舞台内，并行形态下
     gherkin 臂会先并发跑完 GUT 腿。"""
-    from .backup import MeasurementError
-    from .orchestrator import gut_dirs_after_exclusions
+    from .errors import MeasurementError
+    # P4b（r2.7）：直取 exclusion_face 单源（orchestrator 内 wrapper 为
+    # 直透 re-export，arms→orchestrator 残边随本改道断开）
+    from .exclusion_face import gut_dirs_after_exclusions
 
     face = list((recipe.get("gut_face") or {}).get("dirs") or [])
     dirs = gut_dirs_after_exclusions(recipe)

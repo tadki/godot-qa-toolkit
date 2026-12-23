@@ -16,23 +16,25 @@ def warm_map_if_enabled(project_root: str, files: list[str],
                         timeout_s: "int | None" = None,
                         outcome_sink: "dict | list | None" = None,
                         do_prewarm: bool = False,
+                        prewarm_fn=None,
                         swallow_prewarm_errors: bool = False) -> None:
     """off 模式跳过（既有语义不变）。既有差异用参数显式表达。"""
-    from .truth_select import mode as _map_mode
+    from .map_source import mode as _map_mode
 
     if _map_mode() == "off":
         return
     if do_prewarm:
-        from .executor import prewarm_import
-
-        if swallow_prewarm_errors:
-            try:
-                prewarm_import(project_root)
-            except Exception as e:  # noqa: BLE001 — LOW-5 预热失败不打破
-                print(f"prewarm flow error (before refresh): {e}",
-                      file=_sys.stderr)
-        else:
-            prewarm_import(project_root)
+        # SEE-1771 r5：prewarm 是调用方（mutation 执行层）的钩子——地图域
+        # 不直接依赖 mutation.executor；未注入回调时跳过预热。
+        if prewarm_fn is not None:
+            if swallow_prewarm_errors:
+                try:
+                    prewarm_fn(project_root)
+                except Exception as e:  # noqa: BLE001 — LOW-5 预热失败不打破
+                    print(f"prewarm flow error (before refresh): {e}",
+                          file=_sys.stderr)
+            else:
+                prewarm_fn(project_root)
     outcome_refresh = (
         _mc.refresh(project_root, files)
         if timeout_s is None

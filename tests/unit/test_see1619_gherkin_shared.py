@@ -95,7 +95,7 @@ def _wire(monkeypatch, tmp_path: Path, fake_run_arm) -> None:
     monkeypatch.setattr(arms, "compile_keys_to_suite", fake_compile)
     monkeypatch.setattr(arms, "replay_check", fake_replay)
     monkeypatch.setattr(arms, "run_arm", fake_run_arm)
-    monkeypatch.setattr(arms, "_snapshot_main", lambda r: {})
+    monkeypatch.setattr(arms, "snapshot_main", lambda r: {})
     monkeypatch.setattr(arms, "create_suite_dir", fake_suite_dir)
     # SEE-1624：flow 入口预检不在本组测试语义内（stub 两阶段：夹具无
     # addon schema、且不得拉真 Godot）；预检语义有专项测试覆盖。
@@ -191,7 +191,7 @@ def test_early_failure_path_carries_process_fallbacks(tmp_path, monkeypatch):
 
     monkeypatch.setattr(arms, "compile_keys_to_suite", boom)
     monkeypatch.setattr(arms, "replay_check", fake_replay)
-    monkeypatch.setattr(arms, "_snapshot_main", lambda r: {})
+    monkeypatch.setattr(arms, "snapshot_main", lambda r: {})
     monkeypatch.setattr(arms, "create_suite_dir", fake_suite_dir)
     monkeypatch.setattr(arms, "compile_preflight",
                         lambda root, **k: {"ok": True})
@@ -229,7 +229,7 @@ def test_error_path_suite_cleanup_failure_not_valid(tmp_path, monkeypatch):
         (d / ".gqt-owner").write_text(d.name + "\n", encoding="utf-8")
         return d
 
-    real_cleanup = arms._cleanup_suite_dir
+    real_cleanup = arms.cleanup_suite_dir
 
     def flaky_cleanup(sd, project_root):
         if ".gqt-run-1" in str(sd):
@@ -238,13 +238,13 @@ def test_error_path_suite_cleanup_failure_not_valid(tmp_path, monkeypatch):
 
     monkeypatch.setattr(arms, "compile_keys_to_suite", boom)
     monkeypatch.setattr(arms, "replay_check", fake_replay)
-    monkeypatch.setattr(arms, "_snapshot_main", lambda r: {})
+    monkeypatch.setattr(arms, "snapshot_main", lambda r: {})
     monkeypatch.setattr(arms, "create_suite_dir", fake_suite_dir)
     monkeypatch.setattr(arms, "compile_preflight",
                         lambda root, **k: {"ok": True})
     monkeypatch.setattr(arms, "run_validator_preflight",
                         lambda root, **k: {"ok": True})
-    monkeypatch.setattr(arms, "_cleanup_suite_dir", flaky_cleanup)
+    monkeypatch.setattr(arms, "cleanup_suite_dir", flaky_cleanup)
     out = arms.run_gherkin_flow(
         root=root,
         recipe={"gherkin_face": {"features": [

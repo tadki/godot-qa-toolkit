@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 
-from godot_qa_toolkit.measurement.attribution import _gherkin_feature_of
+from godot_qa_toolkit.measurement.attribution import gherkin_feature_of
 from godot_qa_toolkit.measurement.increment import _verdict_gherkin_rerun
 from tests.unit.gherkin_verdict_fixtures import (
     FAIL_SCENARIO,
@@ -57,7 +57,7 @@ def test_real_form_kol_identity_shape_anchors_second_segment():
     ident = _fail_ident()
     assert ident.startswith(
         "gherkin://feature/steady_performance::test_50_d750"), ident
-    assert _gherkin_feature_of(ident) == FEATURE
+    assert gherkin_feature_of(ident) == FEATURE
 
 
 def test_real_form_heal_roundtrip_matches_full_table():

@@ -35,7 +35,7 @@ def test_copied_owner_marker_never_deletes_caller_dir(
         project: Path, tmp_path: Path) -> None:
     """调用方备份目录内放入**合法 marker 副本** + 自己的文件 → 清理必须跳过，
     目录与文件均存活（所有权绑定：marker 内容须等于目录名且位于受管根）。"""
-    from godot_qa_toolkit.gherkin.suite import _cleanup_suite_dir
+    from godot_qa_toolkit.gherkin.suite import cleanup_suite_dir
 
     caller = project / "caller-backup"
     caller.mkdir()
@@ -43,7 +43,7 @@ def test_copied_owner_marker_never_deletes_caller_dir(
     # 复制自一个真实私有套件的合法 marker（内容是**别的**目录名）
     (caller / ".gqt-owner").write_text(".gqt-run-someoneelse\n",
                                        encoding="utf-8")
-    result = _cleanup_suite_dir(caller, project)
+    result = cleanup_suite_dir(caller, project)
     assert result == "kept-caller-owned"
     assert caller.is_dir() and (caller / "notes.txt").is_file()
 
@@ -51,26 +51,26 @@ def test_copied_owner_marker_never_deletes_caller_dir(
 def test_marker_naming_own_dir_outside_managed_root_is_kept(
         project: Path, tmp_path: Path) -> None:
     """marker 内容与目录名一致但**不在受管暂存根**内 → 仍属调用方持有。"""
-    from godot_qa_toolkit.gherkin.suite import _cleanup_suite_dir
+    from godot_qa_toolkit.gherkin.suite import cleanup_suite_dir
 
     caller = project / ".gqt-run-abc123"
     caller.mkdir()
     (caller / ".gqt-owner").write_text(caller.name + "\n", encoding="utf-8")
     (caller / "keep.txt").write_text("x", encoding="utf-8")
-    assert _cleanup_suite_dir(caller, project) == "kept-caller-owned"
+    assert cleanup_suite_dir(caller, project) == "kept-caller-owned"
     assert (caller / "keep.txt").is_file()
 
 
 def test_tool_private_suite_still_cleaned(project: Path) -> None:
     """工具自建私有套件（受管形态 + 绑定 marker）成功路径仍零残留。"""
     from godot_qa_toolkit.gherkin.suite import (
-        _cleanup_suite_dir,
+        cleanup_suite_dir,
         create_suite_dir,
     )
 
     d = create_suite_dir(project)
     assert d.is_dir()
-    assert _cleanup_suite_dir(d, project) == "removed"
+    assert cleanup_suite_dir(d, project) == "removed"
     assert not d.exists()
 
 
@@ -438,7 +438,7 @@ def test_same_shape_backup_in_project_is_not_owned(project: Path) -> None:
     marker 内容、父/祖父目录名全部形似受管暂存根，但不是**当前项目**的
     受管根 → 调用方持有，永不清除。"""
     from godot_qa_toolkit.gherkin.addon import is_owned_suite_dir
-    from godot_qa_toolkit.gherkin.suite import _cleanup_suite_dir
+    from godot_qa_toolkit.gherkin.suite import cleanup_suite_dir
 
     decoy = (project / "backup" / "gherkin" / "generated" / ".gqt-run-copy7")
     decoy.mkdir(parents=True)
@@ -446,7 +446,7 @@ def test_same_shape_backup_in_project_is_not_owned(project: Path) -> None:
     (decoy / "notes.txt").write_text("backup data", encoding="utf-8")
 
     assert is_owned_suite_dir(decoy, project) is False
-    assert _cleanup_suite_dir(decoy, project) == "kept-caller-owned"
+    assert cleanup_suite_dir(decoy, project) == "kept-caller-owned"
     assert decoy.is_dir()
     assert (decoy / "notes.txt").read_text(encoding="utf-8") == "backup data"
 
@@ -550,12 +550,12 @@ def test_suite_dir_symlink_loop_is_named(project: Path,
 def test_non_utf8_marker_treated_as_caller_owned(project: Path) -> None:
     """不可信 marker（非 UTF-8）→ 视为 caller-owned 并保留，清理不得破裂。"""
     from godot_qa_toolkit.gherkin.addon import is_owned_suite_dir
-    from godot_qa_toolkit.gherkin.suite import _cleanup_suite_dir
+    from godot_qa_toolkit.gherkin.suite import cleanup_suite_dir
 
     d = project / "gherkin" / "generated" / ".gqt-run-badmarker"
     d.mkdir(parents=True)
     (d / ".gqt-owner").write_bytes(b"\xff\xfe")
     (d / "notes.txt").write_text("keep", encoding="utf-8")
     assert is_owned_suite_dir(d, project) is False
-    assert _cleanup_suite_dir(d, project) == "kept-caller-owned"
+    assert cleanup_suite_dir(d, project) == "kept-caller-owned"
     assert (d / "notes.txt").read_text(encoding="utf-8") == "keep"

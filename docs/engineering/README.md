@@ -10,7 +10,7 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 
 | 分册 | 讲什么 |
 |---|---|
-| [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8 与 E1–E4）、未定义名静态门（F821）与新增真机用例的写法 |
+| [testing-lint.md](testing-lint.md) | 静态 lint 门（S1–S8、L1–L10、E1–E4 与 D1–D5）、未定义名静态门（F821）与新增真机用例的写法 |
 | [testing-replay.md](testing-replay.md) | 录制回放、重录比对、受录制件冻结约束的项 |
 | [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表 |
 | [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检 |
@@ -43,11 +43,11 @@ PR 改代码和对应分册，两者不一致时以代码为准。
   并且找得到 GUT addon（`GQT_FORMS_GUT_DIR`，或默认的
   `~/tools/KingOfLikes-Godot/addons/gut`；以目录下有 `gut_cmdln.gd` 为准）。
 
-截至代码头 `7c187dd`，隔离 HOME / XDG / TMPDIR 的干净副本上
-全量收集为 **4375 条**（实测）：快车道 **4320 条**，真机组 **55 条**、分布在
-**19 个文件**。副本找得到 KOL 树时（环境变量 `KOL_ROOT` 或 `SEE1288_REPO`，或
-并排的 `KingOfLikes-Godot` 目录），`tests/bdd/test_see1546_wp1a_kol.py` 另收集
-3 条真实 KOL 树用例，合计 4378 条（实测）。
+2026-12-23 于 `8330e037` 实测：真机组经 `python3 -m pytest tests/ -m real_godot --collect-only -q`
+收集 **70 条**、分布在 **26 个文件**（`addopts` 自带 `-q`，叠加 `-q` 后输出 26 行「文件: 条数」
+汇总，求和 70，退出码 0；S1 钉死值 `MARKED_COUNT_PIN = 70` 与此同源）。快车道与全量收集条数
+随宿主能否找到 KOL 树（环境变量 `KOL_ROOT` 或 `SEE1288_REPO`，或并排的 `KingOfLikes-Godot`
+目录；找得到时 `tests/bdd/test_see1546_wp1a_kol.py` 另收集 3 条真实 KOL 树用例）浮动，不写死总数。
 
 钉死的只有真机组条数（见 [testing-lint.md](testing-lint.md) 的 S1）。快车道条数随宿主的收集条件略有出入，
 两组数字都以三向收集对账为准。
@@ -100,10 +100,11 @@ PYTHONPATH="$PWD/src" python3 -m pytest tests/
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_see1606_p2r1_d2_battery.py -m real_godot
 PYTHONPATH="$PWD/src" python3 -m pytest tests/ -m real_godot
 
-# 静态 lint 门全家族单独跑：S1–S8、L1–L10、E1–E4（规则实现在 tests/unit/lint_rules_*.py）
+# 静态 lint 门全家族单独跑：S1–S8、L1–L10、E1–E4、D1–D5（规则实现在 tests/unit/lint_rules_*.py）
 PYTHONPATH="$PWD/src" python3 -m pytest tests/unit/test_atomization_lint_see1658.py \
   tests/unit/test_atomization_lint_rev15_see1658.py \
   tests/unit/test_atomization_lint_s8_see1704.py \
+  tests/unit/test_atomization_lint_see1771.py \
   tests/unit/test_atomization_lint_see1772.py \
   tests/unit/test_atomization_lint_forms_see1772.py \
   tests/unit/test_atomization_lint_see1773.py \

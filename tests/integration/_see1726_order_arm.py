@@ -17,7 +17,7 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from godot_qa_toolkit.mutation import face_events, map_contract
+from godot_qa_toolkit.attrmap import face_events, map_contract
 
 _ORIG_REFRESH = map_contract.refresh
 

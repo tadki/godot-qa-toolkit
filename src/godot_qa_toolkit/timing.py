@@ -262,3 +262,10 @@ def _p90(samples: list[float]) -> float:
     ordered = sorted(samples)
     idx = max(0, min(len(ordered) - 1, -(-len(ordered) * 9 // 10) - 1))
     return ordered[idx]
+
+
+# 运行通道身份词汇（SEE-1771 H2 中立化）：mutation 通道身份与 coverage
+# 缓存身份戳共用同一 canonical cold 方言常量——原定义在 mutation.identity，
+# coverlink 为消费它而反向依赖 mutation 内部子模块；提为中立叶词汇后
+# 双方只依赖本叶（唯一定义点，防字面量漂移）。
+COLD_SCHEME = "cold-shadow/1"

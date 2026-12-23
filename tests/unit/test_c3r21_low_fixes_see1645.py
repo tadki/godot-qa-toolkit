@@ -93,7 +93,7 @@ def test_status_production_content_factor_label_matches_payload(
                                                 encoding="utf-8")
     # 生产内容改动（非 .gd、非新增/删除 → 纯内容修改漂移）
     content.write_text("k,v\n1,2,3\n", encoding="utf-8")
-    from godot_qa_toolkit.mutation.map_contract import status
+    from godot_qa_toolkit.attrmap.map_contract import status
 
     st = status(str(proj), ["prod.gd"])
     factors = st.get("factors") or []

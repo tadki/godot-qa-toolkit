@@ -98,7 +98,7 @@ def _real_build_arm(tmp_path, monkeypatch):
             {"kind": "file", "value": "calc_sign.gd"}]}}),
         encoding="utf-8")
     engine_import_project(root, godot_bin=godot, timeout=550)
-    from godot_qa_toolkit.mutation.map_contract import refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh
 
     out = refresh(str(root), ["calc_sign.gd"], timeout_s=500)
     assert out.get("fresh") is True, out
@@ -145,7 +145,7 @@ def test_line_fact_touchers_both_lanes_basename_form(tmp_path,
     docstring 的命名空间说明）；script 车道按升级过渡/遗留形态在真实
     产物上补一行真实宇宙成员（主流真实建图该车道为空）。红锚
     `f09d5f0`（script 车道回写完整 `res://` 身份未归一）。"""
-    from godot_qa_toolkit.measurement.increment import _line_fact_touchers
+    from godot_qa_toolkit.map_decision import _line_fact_touchers
 
     root, arm, _doc = _real_build_arm(tmp_path, monkeypatch)
     ident, by_rel = next((k, v) for k, v in

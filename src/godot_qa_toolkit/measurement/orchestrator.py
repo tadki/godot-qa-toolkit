@@ -20,64 +20,56 @@ certification.status="not_certified"——单轮 exploratory，WP5 拥有双轮�
 from __future__ import annotations
 from ..digest import sha256_text
 
-import hashlib
-import json
-import math
-import os
-import re
-import shutil
-import stat as stat_module
-import subprocess
-import tempfile
 import time
-from collections.abc import Iterator
 from pathlib import Path
 
-from ..gherkin.run import GherkinRunError, replay_check
+from ..gherkin.run import (  # noqa: F401 — 跨域接缝再导出（D3 钉死，测试打桩面）
+    GherkinRunError,
+    replay_check,  # noqa: F401
+)
 from ..gherkin.suite import (
     SuiteError,
-    _cleanup_suite_dir,
-    _snapshot_main,
-    compile_keys_to_suite,
-    create_suite_dir,
-    reconcile,
+    cleanup_suite_dir,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+    snapshot_main,  # noqa: F401 — 同上
+    compile_keys_to_suite,  # noqa: F401 — 同上
+    create_suite_dir,  # noqa: F401 — 同上
+    reconcile,  # noqa: F401 — 同上
 )
 from ..coverage.evidence import (
-    build_bundle,
-    build_run_record,
-    clear_sink,
+    build_bundle,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+    build_run_record,  # noqa: F401 — 同上
+    clear_sink,  # noqa: F401 — 同上
     evidence_dir_for,
-    make_run_uuid,
-    update_run_record,
-    write_bundle,
-    write_run_record,
+    make_run_uuid,  # noqa: F401 — 同上
+    update_run_record,  # noqa: F401 — 同上
+    write_bundle,  # noqa: F401 — 同上
+    write_run_record,  # noqa: F401 — 同上
 )
 from ..coverage.runner import (
-    _instrument,
-    _instrument_blocks,
-    _looks_like_godot_launch_failure,
-    _read_hits,
-    _rewrite_call_sites,
+    instrument,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+    instrument_blocks,  # noqa: F401 — 同上
+    read_hits,  # noqa: F401 — SEAM_TARGETS probe_hits 接缝属性
+    rewrite_call_sites,  # noqa: F401 — 同上
 )
 from ..coverage.union import arm_record_from_bundle, union_file
-from ..gutexec.engine import GlobalGodotGate
-from ..gutexec.engine import BinaryConfigError, godot_command, spawn_godot
+from ..gutexec.engine import GlobalGodotGate  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+from ..gutexec.engine import (  # noqa: F401 — 同上
+    BinaryConfigError,
+    godot_command,
+    spawn_godot,
+)
 from .recipe import verify_recipe
-from .shadowio import (
-    _run_one_gut,
-    _shard_groups,
-    _prepare_shadow,
-    _cleanup_shadow,
-    _read_hits_merged,
-    _read_attr_merged,
-    _read_registries,
+from .errors import MeasurementError
+from .intolerance import _parse_intolerant_config
+from .baseline import (
+    _parse_baseline_failures,
+    gutconfig_face_args,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
 )
 from .backup import (
-    MeasurementError,
-    file_key8,
+    file_key8,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
+    batch_sink_name,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
     _rel_within_root,
-    batch_sink_name,
-    _backup_base,
+    _backup_base,  # noqa: F401 — E4a 账登记 patch 缝
     _recover_stale_backups,
 )
 from .probe_templates import (  # noqa: F401 — 模板常量属插桩面，orchestrator 流程仍消费
@@ -92,24 +84,18 @@ from .probe_templates import (  # noqa: F401 — 模板常量属插桩面，orch
 
 from .crapbuild import (
     _SEM_STATEMENT,
-    _cause_tail,
-    _pairs_sha256,
+    _cause_tail,  # noqa: F401 — E4a 账登记 patch 缝
     _attach_limitation_reasons,
     _crap_records_for_report,
     _load_baseline_report,
     _unstable_keys,
-    _FAIL_LANES,
 )
 from .instrument import (
     _algo_used,
-    _hook_templates,
-    _inject_toolchain,
     _prepare_target_file,
 )
 from .arms import execute_arms
 from .attribution import (
-    ATTRIBUTION_ALGO_TAG,
-    _collect_attribution,
     _attribution_section,
     _tests_face_map,
 )
@@ -122,108 +108,6 @@ CERTIFICATION = {
     "reason": "single round; WP5 owns two-round certification",
 }
 
-def canonical_failure_pairs(pairs) -> "set[tuple[str, str]]":
-    """SEE-1623 M8：失败对身份规范化——同一失败的未归因回显 ("", t) 与
-    归因形态 (s, t) 并存时只保留归因形态。
-
-    §SPEC-063c/064a 的双形态采集是门控判定面（裸名回显随归因实例吸收），
-    但身份计数（baseline_count / meta.pairs / excluded_tests）必须按
-    失败身份唯一——否则 1 个失败测试计 2 对，证据可信度受损。仅存裸名
-    形态（Run Summary 截断）的对原样保留。"""
-    pairs = set(pairs or ())
-    scripted = {p for p in pairs if p[0]}
-    scripted_names = {t for _, t in scripted}
-    return scripted | {p for p in pairs
-                       if not p[0] and p[1] not in scripted_names}
-
-
-def _parse_baseline_failures(baseline_failures) -> "set[tuple[str, str]]":
-    """§SPEC-064b：基线失败集升级为 (script, test) 身份对——同名跨脚本不
-    互相吸收、未归因仅匹配未归因；裸名字符串身份歧义 → fail-closed 拒绝。
-    SEE-1623 M8：双形态并存按失败身份规范化（计数不翻倍）。"""
-    baseline_pairs: set[tuple[str, str]] = set()
-    for entry in (baseline_failures or ()):
-        if (isinstance(entry, tuple) and len(entry) == 2
-                and all(isinstance(x, str) for x in entry)):
-            baseline_pairs.add((entry[0], entry[1]))
-        else:
-            raise MeasurementError(
-                f"baseline failure entry must be a (script, test) pair, "
-                f"got {entry!r} — bare names are identity-ambiguous and "
-                f"rejected (§SPEC-064b)")
-    return canonical_failure_pairs(baseline_pairs)
-
-def _req_str(obj: dict, key: str, kind: str) -> str:
-    """§SPEC-065：配置字段统一类型校验——非 str 或空白即 MeasurementError
-    fail-fast（非 str 会在匹配/附着层失配静默失效，如 file=123）。"""
-    v = obj.get(key)
-    if not isinstance(v, str) or not v.strip():
-        raise MeasurementError(
-            f"{kind} field {key!r} must be a non-empty string, "
-            f"got {v!r} (§SPEC-065)")
-    return v
-
-def _parse_intolerant_config(cfg: dict) -> tuple:
-    """§SPEC-065（R19）：intolerant 声明解析与统一校验——顶层键显式
-    null / 非 list 与声明字段类型错同治（"键缺省" 与 "键值为 null" 是
-    两种语义，null 不得静默降级为缺省）。返回 (intolerant_tests,
-    declared_scoped, declared_bare, coverage_limitations)。"""
-    tests_decl = cfg.get("tests", [])
-    if not isinstance(tests_decl, list):
-        raise MeasurementError(
-            "intolerant 'tests' must be a list, "
-            f"got {tests_decl!r} (§SPEC-065)")
-    limits_decl = cfg.get("coverage_limitations", [])
-    if not isinstance(limits_decl, list):
-        raise MeasurementError(
-            "intolerant 'coverage_limitations' must be a list, "
-            f"got {limits_decl!r} (§SPEC-065)")
-    # §SPEC-063e/065：声明 name/reason 统一非空 str 校验——
-    # 空论证旁路 = 静默排除的捷径，禁止
-    intolerant_tests = []
-    for t in tests_decl:
-        if not isinstance(t, dict):
-            raise MeasurementError(
-                "intolerant declaration must be an object, "
-                f"got {t!r} (§SPEC-065)")
-        entry = {"name": _req_str(t, "name", "intolerant declaration"),
-                 "reason": _req_str(t, "reason", "intolerant declaration")}
-        # §SPEC-065（R19）：script 键存在性语义——键缺省 = 合法 bare-name
-        # 声明；键一旦提供（含显式 null）必须通过非空 str 校验，不得静默
-        # 降级改变豁免身份范围
-        if "script" in t:
-            entry["script"] = _req_str(t, "script",
-                                       "intolerant declaration")
-        intolerant_tests.append(entry)
-    # §SPEC-063c：排除声明按 (script, test) 身份匹配——无 script 声明仅
-    # 豁免未归因失败（Run Summary 截断形态），同名跨脚本不合并豁免
-    declared_scoped = {(t["script"], t["name"]) for t in intolerant_tests
-                       if t.get("script")}
-    declared_bare = {t["name"] for t in intolerant_tests if not t.get("script")}
-    # §SPEC-064c/065：coverage_limitations file/reason 统一非空 str 校验
-    # （盲点披露不得无提示消失或静默失配）
-    coverage_limitations = []
-    for l in limits_decl:
-        if not isinstance(l, dict):
-            raise MeasurementError(
-                "coverage limitation must be an object, "
-                f"got {l!r} (§SPEC-065)")
-        coverage_limitations.append(
-            {"file": _req_str(l, "file", "coverage limitation"),
-             "reason": _req_str(l, "reason", "coverage limitation")})
-    # §SPEC-ACC-GOVERN：acceptance 不耐受身份（feature/scenario +
-    # scenario_line/example_row_line）——同构校验后挂 acceptance 子集
-    from .acc_govern import parse_gherkin_scenarios
-    try:
-        acc_scenarios = parse_gherkin_scenarios(cfg)
-    except ValueError as e:
-        raise MeasurementError(str(e)) from e
-    if acc_scenarios:
-        intolerant_tests = list(intolerant_tests) + [
-            {"name": f"{a['feature']}::{a['scenario']}",
-             "reason": a["reason"], "gherkin": a} for a in acc_scenarios]
-    return intolerant_tests, declared_scoped, declared_bare, \
-        coverage_limitations
 
 def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
                      base_algo: str, algo_used: str, block_compress: bool,
@@ -249,7 +133,7 @@ def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
     causal_sites: list[dict] = []
     for path_str in target_files:
         if renew_deadline is not None and time.monotonic() >= renew_deadline:
-            from ..mutation.map_contract import MapContractError
+            from ..map_errors import MapContractError
 
             raise MapContractError(
                 f"renewal budget exceeded during stage 'instrument "
@@ -543,7 +427,8 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
         {k: v for k, v in recipe.items()
          if k not in ("recipe_hash", "toolchain")})
     if inject_toolchain:
-        recipe = _inject_toolchain(root, recipe)
+        from .toolchain import inject_toolchain
+        recipe = inject_toolchain(root, recipe)
     return {
         "t_command": t_command, "root": root,
         "baseline_pairs": baseline_pairs,
@@ -807,7 +692,7 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
                             renew_budget_source: str = "") -> dict:
     """measurement 双源批式编排，产出 measurement-report/3（分解见
     _measure_inputs/_measure_stage/_measure_arms/_measure_crap/_measure_emit）。"""
-    from ..mutation.stagetiming import StageClock
+    from ..stagetiming import StageClock
     clock = StageClock()
     t_total = time.monotonic()
     with clock.stage("planning"):
@@ -905,38 +790,7 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
     if gherkin_arm_disabled():
         report["gherkin_arm"] = GHERKIN_PAUSED_DISCLOSURE
     return report
-_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
-_SCRIPT_HEADER_RE = re.compile(r"^res://\S+\.gd$")
 
-def _parse_failing_pairs(gut_output: str) -> set[tuple[str, str]]:
-    """§SPEC-063c/064a：失败身份解析为 (script, test) 对。运行流按脚本
-    分段（res://…gd 独占一行）；Run Summary 段起脚本身份不可知，失败以
-    ("", test) 未归因对纳入解析（不得静默丢弃——混合形态必须门控，
-    §SPEC-064a）。gherkin 私有目录的 per-run uuid 归一为 `.gqt-run-*`
-    （目录名无测试身份语义，跨 run 基线可比）。"""
-    pairs: set[tuple[str, str]] = set()
-    current_script = ""
-    current_test = None
-    in_summary = False
-    for raw in gut_output.splitlines():
-        line = _ANSI_RE.sub("", raw).replace("\r", "")
-        s = line.strip()
-        if not in_summary and "Run Summary" in s:
-            in_summary = True
-            current_script = ""
-            current_test = None
-            continue
-        if not in_summary and _SCRIPT_HEADER_RE.match(s):
-            current_script = re.sub(r"\.gqt-run-[0-9a-f]+", ".gqt-run-*", s)
-            current_test = None
-            continue
-        m = re.match(r"^[*-]\s+(test_\S+)", s)
-        if m:
-            current_test = m.group(1)
-            continue
-        if "[Failed]" in line and current_test:
-            pairs.add((current_script, current_test))
-    return pairs
 
 def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
     """gut_face dirs 经 exclusions[gut_dir] 消费侧过滤的唯一出处
@@ -950,56 +804,14 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
     return _canon_dirs(recipe)
 
 
-def _gutconfig_face_args(recipe: dict) -> list[str]:
-    """gut_full 臂的同面无插桩参数：与分片计划同源（recipe gut_face
-    dirs 的并集，经 gut_dirs_after_exclusions 消费侧过滤）；空 dirs =
-    GUT 读 .gutconfig 缺省面（不传 -gdir）。§SPEC-031（R4）：recipe
-    exclusions 的 gut_dir 黑名单在此真正执行——被排除目录不进 -gdir 面。"""
-    from .exclusion_face import gut_face_gut_args
+# P4b（§SPEC-005 r2.7）：`acquire_lazy_baseline` 唯一实现迁公共家
+# `measurement/baseline.py`（launch-failure 判定直取 coverage.runner 同
+# 一函数、GUT 通道直取 shadowio 同一探针体）；本模块保留再导出——
+# baseline 不 import orchestrator，不形成回接（arms/runner 已改调
+# baseline 公共家；既有 orchestrator 名字直调/身份钉经本再导出命中
+# 同一函数对象）。
+from .baseline import acquire_lazy_baseline  # noqa: E402,F401 — 再导出（唯一实现在 measurement/baseline，P4b r2.7；身份钉经本名命中）
 
-    return gut_face_gut_args(recipe, recipe)
-
-def _acquire_lazy_baseline(project_root: Path, gut_args: list[str],
-                           timeout_s: int) -> tuple[set, dict]:
-    """§SPEC-060a/064b 懒基线获取（产品路径唯一实现——ensure_map 的
-    归属构建与 measure run --test-attribution 都经 run_measurement 门控
-    消费，harness 复用同一 helper 不另设第二套）。
-
-    触发条件在门控侧：仅当 gut_full 插桩臂观测到失败且调用方未显式
-    提供基线时，跑一次**同面、无插桩** GUT 取既有失败 (script, test)
-    对（共享 _run_one_gut 通道，零探针零钩子；现场获取，不跨 run
-    缓存）。无运行流 / 启动失败 → MeasurementError（fail-loud，绝不
-    按空基线静默继续）。"""
-    t0 = time.monotonic()
-    r, _w = _run_one_gut(project_root, list(gut_args), timeout_s)
-    out = (r.stdout or "") + "\n" + (r.stderr or "")
-    # SEE-1720 M-2②：被上限拦下的懒基线腿具名失败（不计通过）
-    from .shadowio import leg_cap_status
-    cap = leg_cap_status(r)
-    if cap:
-        raise MeasurementError(
-            f"{cap}: lazy baseline GUT run hit a gqt resource cap "
-            f"(named, not counted)")
-    if _looks_like_godot_launch_failure(out) or (
-            "Run Summary" not in out and "[Failed]" not in out
-            and "[Passed]" not in out):
-        tail = " | ".join(s for s in out.splitlines() if s.strip())[-400:]
-        raise MeasurementError(
-            "lazy baseline acquisition failed: uninstrumented GUT run "
-            f"has no run stream (rc={r.returncode}) — refusing empty "
-            f"baseline (§SPEC-060a fail-loud); gut output tail: {tail!r}")
-    pairs = _parse_failing_pairs(out)
-    # SEE-1623 M8：身份规范化——1 个失败测试 = 1 对（双形态并存时保留
-    # 归因形态）；基线计数与 pairs 披露不翻倍。
-    pairs = canonical_failure_pairs(pairs)
-    face = "gutconfig_default"
-    if gut_args and gut_args[0].startswith("-gdir="):
-        face = gut_args[0].split("=", 1)[1]
-    meta = {"method": "uninstrumented_run", "lazy": True, "face": face,
-            "pairs": sorted([list(p) for p in pairs]),
-            "count": len(pairs), "sha256": _pairs_sha256(pairs),
-            "wall_s": round(time.monotonic() - t0, 3)}
-    return pairs, meta
 
 def _performance(root: Path, probe_keys: list[str] | None,
                  timeout_s: int) -> dict:
@@ -1013,29 +825,3 @@ def _performance(root: Path, probe_keys: list[str] | None,
         probe = {"probe_version": "gherkin-probe/1", "keys": keys,
                  "suite_ok": False, "error": str(e)}
     return {"gherkin_probe": probe}
-
-def _gherkin_convergence(root: Path, run_uuid: str, sink_by_rel: dict,
-                            manifest_by_rel: dict, results: list,
-                            reps: int) -> dict:
-    """§SPEC-062C：验收臂逐轮行集并集收敛——min k s.t. ∪(1..k) ==
-    ∪(1..N)。k<N 即收敛（其后轮零新增）；k==N 如实报告未收敛与上界。
-
-    留在编排器模块：消费被测试 monkeypatch 的 `_read_hits_merged`
-    编排器绑定（补丁点调用链不变）。"""
-    n_reps = min(reps, min(len(r["reps"]) for r in results) if results else 0)
-    worst = 0
-    for rel in sink_by_rel:
-        manifest = manifest_by_rel[rel]
-        cum: set[int] = set()
-        cum_seq: list[frozenset] = []
-        for i in range(n_reps):
-            rep_xdgs = [r["reps"][i]["xdg"] for r in results]
-            hits, _ = _read_hits_merged(root, run_uuid, rel, manifest,
-                                        rep_xdgs, consume=False)
-            cum |= set(hits)
-            cum_seq.append(frozenset(cum))
-        final = cum_seq[-1] if cum_seq else frozenset()
-        k = next((i + 1 for i, s in enumerate(cum_seq) if s == final),
-                 n_reps)
-        worst = max(worst, k)
-    return {"rounds_used": worst, "bound": reps, "converged": worst < reps}

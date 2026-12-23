@@ -34,12 +34,25 @@ def main() -> int:
 
     # 判据里的路径字面量统一以 `<P>/...` 形态出现；P 与 TREES 的键同一来源。
     P = rel_of(src_root)
-    INTERNAL = {f"{P}/mutation/{n}.py"
-                for n in ("map_contract", "verdict_source", "truth_select")}
     FILES = sorted(src_root.rglob("*.py"))
     TREES = {rel_of(p): ast.parse(p.read_text(encoding="utf-8"))
              for p in FILES}
     RAW = {rel_of(p): p for p in FILES}
+    # SEE-1771 r5：地图域迁 attrmap；历史树（pre-split）回退 mutation/。
+    def _pick(n: str) -> str:
+        for base in ("attrmap", "mutation"):
+            cand = f"{P}/{base}/{n}.py"
+            if cand in TREES:
+                return cand
+        return f"{P}/mutation/{n}.py"
+
+    INTERNAL = {f"{P}/{base}/{n}.py"
+                for base in ("attrmap", "mutation")
+                for n in ("map_contract", "verdict_source", "map_source",
+                          "map_status", "map_read", "map_build",
+                          "map_generate", "face_events", "map_disclosure",
+                          "map_plan", "truth_select")}
+    INTERNAL = {f for f in INTERNAL if f in TREES}
     ALIAS = {(rel_of(f), a.asname or a.name): a.name for f in FILES
              for n in ast.walk(TREES[rel_of(f)])
              if isinstance(n, ast.ImportFrom) for a in n.names}
@@ -58,6 +71,8 @@ def main() -> int:
         return out
 
     def func(path, name):
+        if path not in TREES:
+            return None
         return next((n for n in ast.walk(TREES[path])
                      if isinstance(n, ast.FunctionDef) and n.name == name),
                     None)
@@ -78,22 +93,39 @@ def main() -> int:
         return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                    and n.func.id == name for n in ast.walk(node))
 
-    TS, MC, VS = (f"{P}/mutation/truth_select.py",
-                  f"{P}/mutation/map_contract.py",
-                  f"{P}/mutation/verdict_source.py")
+    TS, MC, VS = _pick("truth_select"), _pick("map_contract"), \
+        _pick("verdict_source")
+    MS = _pick("map_status")
     s1 = [f for f, _ in calls({"ensure_map"}) if f not in INTERNAL]
     s2 = rx(r"_explicit_map_stale")
-    mpv_refs, mpv = rx(r"\bmap_preview_state\b"), func(TS, "map_preview_state")
+    mpv_refs = rx(r"\bmap_preview_state\b")
+    mpv = (func(_pick("map_status"), "map_preview_state")
+           or func(_pick("map_source"), "map_preview_state")
+           or func(TS, "map_preview_state"))
     s3 = (mpv_refs == 0) or (mpv is not None and calls_to("status", mpv)
                              and "_evaluate" not in names(mpv))
     SELECTS = {"_resolve_auto_glob", "_auto_scan_tests_glob_meta",
                "_auto_scan_tests_glob", "resolve_selection"}
-    s4 = sorted(f"{f}:{n.lineno}" for f, n in calls(SELECTS)
-                if not [k for k in n.keywords
-                        if k.arg in ("renew", "allow_renew")
-                        and not (isinstance(k.value, ast.Constant)
-                                 and k.value.value is True)])
-    st = func(MC, "status")
+    def _s4_flagged():
+        hits = []
+        post_split = "attrmap/map_source.py" in TREES
+        for f, n in calls(SELECTS):
+            kws = [k for k in n.keywords if k.arg in ("renew", "allow_renew")]
+            if post_split:
+                # r5：renew 形参已结构性移除，任何 renew 关键字即违规
+                if kws:
+                    hits.append(f"{f}:{n.lineno}")
+            else:
+                # pre-split 历史：仅 renew=True 字面量（默认续新）违规；
+                # allow_renew=allow_renew 链条透传不判（dry-run 由调用方决定）
+                if [k for k in kws if (isinstance(k.value, ast.Constant)
+                                       and k.value.value is True)]:
+                    hits.append(f"{f}:{n.lineno}")
+        return hits
+    s4 = sorted(_s4_flagged())
+    # P3c（r2.5）：status 函数在 map_status 只读层（map_contract 为门面
+    # 再导出）——探两处皆可，断言其 fresh 分支构造 MapView。
+    st = func(MC, "status") or func(MS, "status")
     s5 = st is not None and calls_to("MapView", st)
     s6_raw = sorted(f"{f}:{n.lineno}" for f, n in calls({"load_map"})
                     if f not in INTERNAL)
@@ -108,12 +140,20 @@ def main() -> int:
         if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")
         for a in n.args.args + n.args.kwonlyargs if "path" in a.arg)
     s6 = not s6_raw and not s6_path and not s6_pathargs
-    pb = func(VS, "prepare_map_for_baseline")
+    # P3d（r2.6）：prepare 适配器迁 map_contract 公共门面（verdict_source
+    # 不再回指 refresh）——探两处皆可，thin 断言不变。
+    pb = func(MC, "prepare_map_for_baseline") or \
+        func(VS, "prepare_map_for_baseline")
     s7 = pb is not None and calls_to("refresh", pb) and \
         not (names(pb) & {"ensure_map", "_auto_increment", "_map_drift"})
     s8 = sum(1 for t in TREES.values() for n in ast.walk(t)
              if isinstance(n, ast.FunctionDef) and n.name == "static_plan") == 1
-    s9 = [f"{f}:{n.lineno}" for f, n in calls({"MapView"}) if f != MC]
+    # S9（P3d r2.6 起）：MapView 构造点许 map_status（status fresh
+    # 分支）、map_read（view 入口）与 map_contract（refresh 装填）——
+    # 值对象本体单一类在 map_view（P3b 过渡子类已撤）。
+    MR = _pick("map_read")
+    s9 = [f"{f}:{n.lineno}" for f, n in calls({"MapView"})
+          if f not in (MC, MS, MR)]
 
     RUN_SIDE = ("mutation/runner.py", "mutation/executor.py",
                 "mutation/runhelp.py", "mutation/planning.py",
@@ -220,7 +260,7 @@ def main() -> int:
     ROWS = [("S1 two_maintenance_actions", not s1),
             ("S2 explicit_map_via_status", s2 == 0),
             ("S3 plan_via_status", s3),
-            ("S4 renew_explicit_and_false", not s4),
+            ("S4 zero_renewal_call_sites", not s4),
             ("S5 status_returns_view", s5),
             ("S6 reads_via_contract", s6),
             ("S7 prepare_is_thin", s7),
@@ -235,7 +275,7 @@ def main() -> int:
     print("S1 hits:", [f"{f}:{n.lineno}" for f, n in calls({"ensure_map"})
                        if f not in INTERNAL])
     print("S2 hits:", s2, "| S3 map_preview_state refs:", mpv_refs)
-    print("S4 call sites renewing by default or passing True:", s4)
+    print("S4 call sites passing renew kwargs (r5: none allowed):", s4)
     print("S9 hits:", s9, "| S10 run/plan-side refresh calls:", s10)
     print("S6 raw load_map outside map module:", s6_raw,
           "| map_path outside map module:", s6_path,

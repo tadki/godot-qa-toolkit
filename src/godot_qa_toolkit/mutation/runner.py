@@ -55,15 +55,13 @@ from ..gutexec.engine import (
     register_temp,
     spawn_godot,
 )
-from . import beacon
-from . import shadow
-from . import shadowpool
+from . import beacon, shadow, shadowpool
 from .shadow import SlotProvisionError
 from .identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
 from .channel_router import CHANNEL_WORKER, route_target
-from .stagetiming import StageClock, reconcile, self_rss_peak_mb
+from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
 # SEE-1717 T-2：默认超时常量迁中性模块 mutation/constants.py（runner↔
 # merging 模块级环的解法）；runner 命名空间保持 DEFAULT_TIMEOUT_S 可用。
 from .constants import DEFAULT_TIMEOUT_S
@@ -85,7 +83,7 @@ from .reporting import (
     classify_worker_leg, line_text_of,)
 from ..gutexec.engine import GlobalGodotGate
 from .diffengine import make_entry
-from .coverlink import selection_map_path
+from ..coverlink import selection_map_path
 from .planner import dry_run_estimate, plan_execution
 from .progress import make_reporter
 from .resume2 import ResumeStoreV2
@@ -171,7 +169,8 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, face_events, killbail
+from . import caliperchunks, killbail
+from ..attrmap import face_events
 from ..gutexec.parse import (
     GUT_SCRIPT_RES_PATH,
     _GUT_RUN_EVIDENCE,
@@ -347,15 +346,16 @@ def _baseline_health_precondition(project_root: str,
         return {"status": "not_checked",
                 "reason": "check_baseline_not_requested"}
     try:
-        from ..measurement.orchestrator import (
-            _acquire_lazy_baseline, _gutconfig_face_args)
+        # P4b（§SPEC-005 r2.7）：懒基线唯一实现迁 measurement/baseline
+        from ..measurement.baseline import acquire_lazy_baseline, \
+            gutconfig_face_args
         from ..measurement.recipe import build_recipe
         recipe, err = build_recipe(Path(project_root))
         if err is not None:
             return {"status": "unknown",
                     "reason": f"recipe unavailable: {err}"}
-        pairs, meta = _acquire_lazy_baseline(
-            Path(project_root), _gutconfig_face_args(recipe), timeout_s)
+        pairs, meta = acquire_lazy_baseline(
+            Path(project_root), gutconfig_face_args(recipe), timeout_s)
     except Exception as e:  # noqa: BLE001 — 探测失败具名落块（不假装绿）
         return {"status": "unknown", "reason": f"{type(e).__name__}: {e}"}
     if pairs:
@@ -940,8 +940,8 @@ def _synthesized_map_baseline(path, project_root, tests_glob):
     合成前再校验一致性，漂移即具名 fail-loud（不静默退化、run 期零续新，
     §SPEC-032 ④：D1 run 只读）。引擎重新导入已在 CLI prepare 链中先于
     refresh 完成（C3-R11 退回2 根因修复：侧车纳入 map 指纹）。"""
-    from .truth_select import mode as _map_mode
-    from .verdict_source import (
+    from ..attrmap.map_source import mode as _map_mode
+    from ..attrmap.verdict_source import (
         BaselineSourceError, baseline_source, map_baseline_snapshots,
     )
 
@@ -969,7 +969,7 @@ def _worker_branch_baseline(baseline_failures, baseline_dirty,
     executor 填入 _BASELINE_RED_MAP，ProcessPool 子进程全局不复用）——
     map 红集非空时视同基线脏并填充失败集/红对，让 worker parity 门拿到
     真实期望集（负对照：map 谎报红 → 整批作废）。"""
-    from .verdict_source import baseline_source as _bs
+    from ..attrmap.verdict_source import baseline_source as _bs
 
     wf_baseline_failures = baseline_failures
     wf_dirty = baseline_dirty
@@ -1047,7 +1047,7 @@ def _loop_legs(path, project_root, original_src, backup, mutants, tests_glob,
 
     def _ownership():
         if not ownership_holder:
-            from .truth_select import ownership_for
+            from .truth_lines import ownership_for
             ownership_holder.append(
                 ownership_for(str(project_root), str(path)))
         return ownership_holder[0]
@@ -1309,7 +1309,7 @@ def _record_eta_actual(s: dict, wall_s: float, jobs: "int | None",
     if executed <= 0:
         return
     stages = s.get("stage_timings") or {}
-    from .stagetiming import ETA_FIXED_STAGE_KEYS
+    from ..stagetiming import ETA_FIXED_STAGE_KEYS
     fixed_s = sum(float(stages.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
     # §SPEC-023：腿 = 每**执行位点**均摊（编排 chunk worker 串行跑自己
     # 的分片；旧 rounds 折算在 worker 上高估 ~jobs 倍，实证 0.77→8.4）。

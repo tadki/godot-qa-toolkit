@@ -12,7 +12,7 @@
 renew=False 形态同样必须零 GUT 具名失败，而不是退化成误导性的
 `auto_update_still_stale:*`。此前没有任何测试钉住 renew=False 形态。
 
-- 钉 1（红锚）：`resolve_selection(..., renew=False)`（run 侧生产调用
+- 钉 1（红锚）：`resolve_selection(...)`（run 侧生产调用
   形态本体）——宇宙外目标 → `target_not_in_map_universe` + 重建指引，
   且零续新（`_resolve_renew` 不被触达）。
 - 钉 2–4（生产入口）：coverage 投影 → `CoverageMappingError`（具名
@@ -31,6 +31,8 @@ monkeypatch 证明零白跑。
 from __future__ import annotations
 
 import pytest
+
+from godot_qa_toolkit.attrmap import map_source as ams
 
 
 def _universe_fixture(tmp_path, monkeypatch):
@@ -55,7 +57,7 @@ def _universe_fixture(tmp_path, monkeypatch):
     write_map(root, {"src/a.gd": []})
     monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     from godot_qa_toolkit.mutation import truth_select as ts
-    ts._fresh_recipe_hash.cache_clear()
+    ams._fresh_recipe_hash.cache_clear()
 
     def _boom(*_a, **_k):
         raise AssertionError("measurement arm must not run for an "
@@ -73,18 +75,11 @@ def test_run_side_call_form_renew_false_names_unbound_target(
     （`_resolve_renew` 不被触达）。"""
     root, ts = _universe_fixture(tmp_path, monkeypatch)
 
-    def _renew_boom(*_a, **_k):
-        raise AssertionError("renew step must not run when renew=False")
-
-    monkeypatch.setattr(ts, "_resolve_renew", _renew_boom)
-    from godot_qa_toolkit.mutation.truth_select import (
-        MutationSelectionError,
-        resolve_selection,
-    )
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.mutation.truth_select import resolve_selection
 
     with pytest.raises(MutationSelectionError) as ei:
-        resolve_selection(str(root), str(root / "src" / "other.gd"),
-                          renew=False)
+        resolve_selection(str(root), str(root / "src" / "other.gd"))
     assert ei.value.reason == "target_not_in_map_universe", ei.value.reason
     # SEE-1667 R-BUG-7：夹具目标按 scope 规则属宇宙外非生产文件——
     # 指引改指 production universe，不再建议按构造不可能成功的 refresh。
@@ -103,7 +98,11 @@ def test_coverage_projection_entry_names_unbound_target(tmp_path,
     from godot_qa_toolkit.coverage import mapping as cm
 
     with pytest.raises(cm.CoverageMappingError) as ei:
-        cm.project_file_coverage(str(root), str(root / "src" / "other.gd"))
+        # P4a（§SPEC-005）：直调生产入口显式传 prepare_fn（真 refresh——
+        # 预存图新鲜，refresh already_fresh 短路，测量臂 boom 不触达）。
+        from godot_qa_toolkit.attrmap.map_contract import refresh as _map_refresh
+        cm.project_file_coverage(str(root), str(root / "src" / "other.gd"),
+                                 prepare_fn=_map_refresh)
     assert ei.value.reason == "target_not_in_map_universe", ei.value.reason
     # SEE-1667 R-BUG-7：宇宙外非生产目标的指引改指 production universe。
     assert "outside the project's production scope universe" \
@@ -127,10 +126,8 @@ def test_line_group_entry_names_unbound_target(tmp_path, monkeypatch):
     """钉 4：行级选面生产入口（resolve_line_group_selection，内部
     resolve 固定 renew=False）→ 具名 MutationSelectionError。"""
     root, _ts = _universe_fixture(tmp_path, monkeypatch)
-    from godot_qa_toolkit.mutation.truth_select import (
-        MutationSelectionError,
-        resolve_line_group_selection,
-    )
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.mutation.truth_select import resolve_line_group_selection
 
     with pytest.raises(MutationSelectionError) as ei:
         resolve_line_group_selection(str(root),

@@ -173,37 +173,32 @@ def test_one_way_public_edge_has_no_ring():
     assert _comps(files) == []
 
 
-# ─────────────── P0 预期图约束（Atlas 复核 MEDIUM 项）──────────────
+# ────────── 现扫真树约束（§SPEC-008：图快照 JSON 退役，守卫直查
+# graph_scan.build_graph() 现扫真树/真实源码，不再读任何图纸文件）──────────
 
-def _expected_graph():
-    here = Path(__file__).parent.parent / "arch" / "see1771_scc"
-    import json
-    return json.loads(
-        (here / "expected_graph.json").read_text(encoding="utf-8"))
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _expected_nodes(g):
-    nodes = g["nodes"]
-    return {n["path"] if isinstance(n, dict) else n for n in nodes}
+def _scan_graph():
+    return build_graph()
 
 
-def test_expected_graph_contains_decision_module_with_facts_identity():
-    """预期图必含 map_decision 节点与 map_decision→map_facts 边——
-    决策常量与 feature 身份解析归中立决策面，feature 身份直接消费
+def test_current_tree_contains_decision_module_with_facts_identity():
+    """现扫真树必含 map_decision 节点与 map_decision→map_facts 直连边
+    ——决策常量与 feature 身份解析归中立决策面，feature 身份直接消费
     map_facts 单源（gherkin_feature_of）。"""
-    g = _expected_graph()
-    nodes = _expected_nodes(g)
+    g = _scan_graph()
+    nodes = {n["path"] for n in g["nodes"]}
     assert f"{P}map_decision.py" in nodes, "决策面节点缺失"
     edges = {(e["source"], e["target"]) for e in g["edges"]}
     assert (f"{P}map_decision.py", f"{P}map_facts.py") in edges, \
         "feature 身份必须直连 map_facts 单源"
 
 
-def test_expected_graph_decision_module_never_touches_executors():
+def test_current_tree_decision_module_never_touches_executors():
     """负例钉：决策闭包（map_decision）不得引用 measurement 执行模块
-    （increment/attribution/orchestrator）或 attrmap——回接即预期图
-    失效，P2 实施时本断言随预期图重生成保持。"""
-    g = _expected_graph()
+    （increment/attribution/orchestrator）或 attrmap——真树出边回接即红。"""
+    g = _scan_graph()
     banned_prefixes = (
         f"{P}measurement/increment.py", f"{P}measurement/attribution.py",
         f"{P}measurement/orchestrator.py", f"{P}attrmap/",
@@ -214,19 +209,18 @@ def test_expected_graph_decision_module_never_touches_executors():
     assert not bad, f"决策面回接执行模块：{bad}"
 
 
-def test_expected_graph_replays_clean_via_shared_tarjan():
-    """预期图用同一 Tarjan 重放：跨域 SCC = 0（P0 硬门禁的可执行形态，
-    P5 全树零容忍仍须 Revy 另实测）。"""
-    import json
+def test_current_tree_replays_clean_via_shared_tarjan():
+    """现扫真树用同一 Tarjan 重放：所有分量域标签数量 == 1
+    （真树跨域 SCC = 0，P0 硬门禁的可执行形态）。"""
     from tests.arch.see1771_scc.replay_scc import tarjan_scc
-    g = _expected_graph()
-    nodes = sorted(_expected_nodes(g))
+    g = _scan_graph()
+    nodes = sorted(n["path"] for n in g["nodes"])
     adj = {}
     for e in g["edges"]:
         adj.setdefault(e["source"], set()).add(e["target"])
     for c in tarjan_scc(nodes, adj):
         assert len({domain_of(n) for n in c}) == 1, \
-            f"预期图出现跨域分量: {c}"
+            f"真树出现跨域分量: {c}"
 
 
 # ─────────────── §SPEC-005 目标1：纯名形态解析与环负例 ───────────────
@@ -319,38 +313,25 @@ def test_plain_name_cross_domain_ring_is_red():
     assert any("aa.py" in h and "map_facts.py" in h for h in hits)
 
 
-# ─────────────── QA M-1（SEE-1782 r2.8）：预期图节点账防回归 ───────────────
+# ────────── QA M-1（SEE-1782 r2.8）防回归钉：扫描器节点账直钉真实源码
+# （§SPEC-008 起守卫不再经图纸 JSON，直接核对现扫结果本身）──────────────
 
-def test_expected_graph_nodes_match_real_tree_and_edges():
-    """QA 首轮 FAIL M-1 防回归钉（r2.8）：预期图 `nodes` 必须与真树
-    `graph_scan.build_graph()` 重扫的节点路径集合**完全相等**（既抓幽灵
-    节点也抓漏登真树节点），且 `edges`/`added_edges`/`removed_edges`
-    全部边端点都落在真实节点集合内（零悬空端点）。兼容节点为字符串或
-    `{path: ...}` 两种历史形态。"""
-    import json
-    from pathlib import Path as _Path
-
-    here = _Path(__file__).parent.parent / "arch" / "see1771_scc"
-    g = _expected_graph()
-    exp_nodes = set()
-    for n in g["nodes"]:
-        exp_nodes.add(n["path"] if isinstance(n, dict) else n)
-    real = build_graph()
-    real_nodes = {n["path"] for n in real["nodes"]}
-    assert exp_nodes == real_nodes, (
-        f"预期图节点账与真实树不一致: "
-        f"幻影={sorted(exp_nodes - real_nodes)}, "
-        f"漏登={sorted(real_nodes - exp_nodes)}")
-    edge_lists = [g["edges"], g.get("added_edges", []),
-                  g.get("removed_edges", [])]
-    payload = json.loads(
-        (here / "expected_graph.json").read_text(encoding="utf-8"))
-    edge_lists = [payload["edges"], payload["added_edges"],
-                  payload["removed_edges"]]
-    dangling = []
-    for lst in edge_lists:
-        for e in lst:
-            for endpoint in (e.get("source"), e.get("target")):
-                if endpoint is not None and endpoint not in exp_nodes:
-                    dangling.append(endpoint)
-    assert not dangling, f"预期图存在悬空边端点: {sorted(set(dangling))}"
+def test_current_tree_nodes_match_real_tree_and_edges():
+    """扫描器节点账直钉真实源码：`build_graph()` 节点路径集与
+    `src/godot_qa_toolkit` 下实际 `.py` 相对仓路径集合**完全相等**
+    （既抓扫描器造出的幻影节点也抓漏登的真树文件）、无重复节点，
+    且所有边的 `source`/`target` 均落在真实节点集合内（零悬空端点）。"""
+    real = {str(p.relative_to(_REPO_ROOT))
+            for p in (_REPO_ROOT / "src" / "godot_qa_toolkit").rglob("*.py")}
+    g = _scan_graph()
+    scan_nodes = [n["path"] for n in g["nodes"]]
+    scan_set = set(scan_nodes)
+    assert scan_set == real, (
+        f"扫描器节点账与真实树不一致: "
+        f"幻影={sorted(scan_set - real)}, "
+        f"漏登={sorted(real - scan_set)}")
+    assert len(scan_nodes) == len(scan_set), "扫描器存在重复节点"
+    dangling = [endpoint for e in g["edges"]
+                for endpoint in (e["source"], e["target"])
+                if endpoint not in scan_set]
+    assert not dangling, f"存在悬空边端点: {sorted(set(dangling))}"

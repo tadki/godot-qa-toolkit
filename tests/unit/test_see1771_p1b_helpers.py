@@ -109,15 +109,13 @@ def _assert_decision_import_boundaries(ttree, _ast=None):
                 assert "attrmap" not in a.name
 
 
-def _assert_expected_graph_no_instrument_toolchain_alias():
-    import json
-    from pathlib import Path as _Path
-    here = Path(__file__).parent.parent / "arch" / "see1771_scc"
-    g = json.loads((here / "expected_graph.json").read_text(encoding="utf-8"))
+def _assert_scan_no_instrument_toolchain_alias():
+    from tests.arch.see1771_scc.graph_scan import build_graph
+    g = build_graph()
     for e in g["edges"]:
         assert not (e["source"].endswith("measurement/instrument.py")
                     and e["target"].endswith("measurement/toolchain.py")), \
-            "预期图残留 instrument→toolchain 别名边"
+            "真树存在 instrument→toolchain 别名边"
 
 
 def _assert_increment_delegates_publicly(_ast, inspect, inc_mod, md):
@@ -151,7 +149,7 @@ def test_p2a_map_decision_single_source_and_boundaries():
         "决策面私有常量别名残留"
     assert not hasattr(mf, "_FEATURES_REL_PREFIX"), \
         "map_facts 私有别名残留（与公共常量重复）"
-    _assert_expected_graph_no_instrument_toolchain_alias()
+    _assert_scan_no_instrument_toolchain_alias()
     _assert_decision_import_boundaries(_ast.parse(inspect.getsource(md)))
     # 常量与 feature 身份单源
     assert md.FEATURES_REL_PREFIX is mf.FEATURES_REL_PREFIX

@@ -19,12 +19,26 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 import godot_qa_toolkit.mutation.executor as executor_mod
+import godot_qa_toolkit.mutation.runner as runner_mod
 from tests.unit.map_contract_fixtures import (
     _fresh_doc,
     _make_project,
     _write_map,
 )
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _restore_baseline_red_map():
+    """§SPEC-010：map 源 run_mutation_files 经 executor_impl 对登记全局
+    runner._BASELINE_RED_MAP 做原地并集写——模块用例结束后还原快照内容，
+    零跨文件残留（用后清场先例同 test_c3_integration_see1631）。"""
+    saved = set(runner_mod._BASELINE_RED_MAP)
+    yield
+    runner_mod._BASELINE_RED_MAP = saved
+
 
 PROD_SRC = "func f(a):\n\tif a:\n\t\treturn a\n\treturn 0\n"
 # 身份脚本段用 res:// 全路径（真建图形态；裸名段会让覆盖投影归属失败）

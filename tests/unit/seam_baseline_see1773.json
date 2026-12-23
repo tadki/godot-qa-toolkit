@@ -1317,6 +1317,7 @@
   "tests/unit/test_see1773_run_switches.py|godot_qa_toolkit.mutation.merging|_chunk_worker": 1,
   "tests/unit/test_see1773_run_switches.py|godot_qa_toolkit.mutation.merging|_run_worker_mutation": 1,
   "tests/unit/test_see1773_run_switches.py|godot_qa_toolkit.mutation.runner_dryrun|_check_baseline_requested": 2,
+  "tests/unit/test_see1795_map_baseline_handoff.py|godot_qa_toolkit.mutation.runner|_BASELINE_RED_MAP": 2,
   "tests/unit/test_select_dispatch_see1583.py|godot_qa_toolkit.cli|_dispatch_mutation": 3,
   "tests/unit/test_select_dispatch_see1583.py|godot_qa_toolkit.mutation.runner|_auto_scan_tests_glob_meta": 2,
   "tests/unit/test_sigterm_cleanup_1321.py|godot_qa_toolkit.gutexec.engine|_TEMP_FILES": 1,

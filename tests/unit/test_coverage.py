@@ -126,11 +126,11 @@ class TestRunCoverage:
         # exactly that sink (the old PID-name pre-write is gone).
         import godot_qa_toolkit.coverage.runner as c
 
-        realinstrument = c.instrument
+        real_instrument = c.instrument
 
         def spy(src, sink_name):
             captured["sink"] = os.path.join(proj, sink_name)
-            return realinstrument(src, sink_name)
+            return real_instrument(src, sink_name)
 
         monkeypatch.setattr(c, "instrument", spy)
 

@@ -389,7 +389,7 @@ def test_flag_mode_registers_finalizer_via_hook_and_project_godot_untouched(
     assert not (project / "addons" / "gqt_cov_pre_hook.gd").exists()
 
 
-def test_flaginstrument_zero_io_hit_lines_and_substitution():
+def test_flag_instrument_zero_io_hit_lines_and_substitution():
     """§SPEC-046 静态扫描门：命中点只允许 `__qa_cov_probe_m[id] = 1` 内存
     flag 标记——生成物任何位置不得出现 FileAccess/store/write/append 等
     I/O token，也不得出现自定义 probe 函数调用；sink 名等长替换后除 sink

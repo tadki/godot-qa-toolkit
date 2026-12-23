@@ -27,7 +27,7 @@ from ..map_errors import BaselineSourceError
 # assert_map_fresh→增量腿装填后校验、_assert_fresh→基线合成与装填复检、
 # _production_universe→prepare 宇宙）；非 map_fresh 兼容再导出层——
 # r2.3 已撤除，断言/drift 助手消费方直取 attrmap.map_fresh。
-from .map_fresh import assert_map_fresh, _map_drift, _production_universe
+from .map_fresh import assert_map_fresh, _production_universe
 _assert_fresh = assert_map_fresh  # 内部历史调用点别名
 # P3b（r2.4）：视图契约三断言与可执行红集读取逻辑归 `map_view` 值对象
 # 家（自本模块/map_plan 迁入），本模块只保留消费。
@@ -41,11 +41,6 @@ from .map_source import _load_map_doc
 def baseline_source() -> str:
     raw = os.environ.get(ENV_BASELINE_SOURCE, "map").strip().lower()
     return raw if raw in ("map", "cold") else "map"
-
-
-
-    # pristine=None 且无建图事实（合成夹具/建图时即不可构建）→ 跳过该
-    # 项保持现状（其余门仍在）
 
 
 def _synthesize_tail(red_pairs: "set[tuple[str, str]]") -> str:
@@ -122,8 +117,10 @@ def map_baseline_snapshots(files: list[str], project_root: str,
 # SEE-1771 H1 去重：盘键口径与 feature 指纹的唯一实现中立在
 # map_facts（governance SINGLE_POINT_DEFS 钉单点）；本模块只做 re-export，
 # 不得再落第二份 def（否则 scan_single_point 即红）。
-from ..map_facts import (ATTRIBUTION_SCHEMA, feature_disk_key as _feature_disk_key,
-                         features_disk_sha256)
+# §SPEC-001 命名接口钉：test_see1771_named_interfaces 断言
+# `vs.ATTRIBUTION_SCHEMA is map_facts.ATTRIBUTION_SCHEMA` 等身份。
+from ..map_facts import (ATTRIBUTION_SCHEMA,  # noqa: F401 — 命名接口钉
+                         features_disk_sha256)  # noqa: F401 — 同上
 
 
 def _prepare_build_missing(project_root: str, files: list[str],
@@ -138,7 +135,8 @@ def _prepare_build_missing(project_root: str, files: list[str],
     同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
     调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from .map_source import MutationSelectionError; from .map_build import ensure_map
+    from .map_source import MutationSelectionError
+    from .map_build import ensure_map
 
     build_files = _production_universe(project_root, files)
     print(f"mutation prepare: {reason} — building "
@@ -260,7 +258,8 @@ def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
     C3-R3 项2：**不删旧 map**——ensure_map(force=True) 直接原子替换
     默认位置目标路径；生成/校验失败时旧 map 字节不变。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from .map_source import MutationSelectionError; from .map_build import ensure_map
+    from .map_source import MutationSelectionError
+    from .map_build import ensure_map
 
     build_files = _production_universe(project_root, files)
     try:

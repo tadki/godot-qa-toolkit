@@ -23,17 +23,17 @@ D3 ``cross_domain_import_offenders`` / ``cross_domain_stale_entries``
 （须先登记基线再落代码，豁免与基线增删与代码同一提交）；已登记边从
 真实树消失为陈旧条目，由 stale 门判红（只摘不增）。
 
-D4 ``module_level_cycle_offenders``——模块级导入图无环 + 延迟 import
-破环点登记：``src/`` 全树模块级（含类体，不含函数体）import 图存在环
-即红。新增循环依赖只有两条路——模块级 import（本门直接判红）或函数内
-延迟 import（D3 白名单未登记判红）；现有跨域延迟点全部在 D3 基线内
-登记（本收口时逐点登记，见交付说明的逐边清单）。
+D4 ``file_level_cycle_offenders``——文件级**全 AST**（模块级 + 类体 +
+函数内延迟 import）跨域 SCC 零容忍（SEE-1782 P5 升级口径）：对
+``src/`` 全树做文件级 Tarjan，任一非平凡分量域标签 ≥2 即红；
+D3 白名单不豁免本门；单域历史环（mutation/gherkin/gutexec）只单列
+报告、不判红。
 
 D5 ``map_trigger_offenders``——建图正门单点（SEE-1771 §SPEC-001）：
 mutation 包内 ``run_measurement``（含 as 别名）只许 ``map_generate.py``
 从 measurement.orchestrator 绑定导入；其余文件即红。全量建图与旧
-schema 重建都经 ``map_contract.measure_map_doc`` 具名正门（契约见
-module-map.md §4 与 docs/contract.md）。
+schema 重建都经 ``attrmap/map_generate.py`` 的 ``measure_map_doc``
+具名正门（契约见 module-map.md §4 与 docs/contract.md）。
 """
 
 from __future__ import annotations
@@ -73,10 +73,8 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.increment": 2,
     "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_fresh.py|measurement.classify": 3,
-    "src/godot_qa_toolkit/attrmap/map_fresh.py|measurement.classify": 3,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
-    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_fresh": 1,
     "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_fresh": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.functions": 1,

@@ -123,7 +123,7 @@ def test_run_suite_dir_never_deletes_caller_dir(
     assert record.get("cleanup") != "removed"
 
 
-def testcleanup_suite_dir_only_removes_owned_shape(
+def test_cleanup_suite_dir_only_removes_owned_shape(
         project: Path) -> None:
     from godot_qa_toolkit.gherkin.suite import (
         cleanup_suite_dir, create_suite_dir)

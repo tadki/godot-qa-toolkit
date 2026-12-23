@@ -20,66 +20,55 @@ certification.status="not_certified"——单轮 exploratory，WP5 拥有双轮�
 from __future__ import annotations
 from ..digest import sha256_text
 
-import hashlib
-import json
-import math
-import os
-import re
-import shutil
-import stat as stat_module
-import subprocess
-import tempfile
 import time
-from collections.abc import Iterator
 from pathlib import Path
 
-from ..gherkin.run import GherkinRunError, replay_check
+from ..gherkin.run import (  # noqa: F401 — 跨域接缝再导出（D3 钉死，测试打桩面）
+    GherkinRunError,
+    replay_check,  # noqa: F401
+)
 from ..gherkin.suite import (
     SuiteError,
-    cleanup_suite_dir,
-    snapshot_main,
-    compile_keys_to_suite,
-    create_suite_dir,
-    reconcile,
+    cleanup_suite_dir,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+    snapshot_main,  # noqa: F401 — 同上
+    compile_keys_to_suite,  # noqa: F401 — 同上
+    create_suite_dir,  # noqa: F401 — 同上
+    reconcile,  # noqa: F401 — 同上
 )
 from ..coverage.evidence import (
-    build_bundle,
-    build_run_record,
-    clear_sink,
+    build_bundle,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+    build_run_record,  # noqa: F401 — 同上
+    clear_sink,  # noqa: F401 — 同上
     evidence_dir_for,
-    make_run_uuid,
-    update_run_record,
-    write_bundle,
-    write_run_record,
+    make_run_uuid,  # noqa: F401 — 同上
+    update_run_record,  # noqa: F401 — 同上
+    write_bundle,  # noqa: F401 — 同上
+    write_run_record,  # noqa: F401 — 同上
 )
 from ..coverage.runner import (
-    instrument,
-    instrument_blocks,
-    read_hits,
-    rewrite_call_sites,
+    instrument,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+    instrument_blocks,  # noqa: F401 — 同上
+    read_hits,  # noqa: F401 — SEAM_TARGETS probe_hits 接缝属性
+    rewrite_call_sites,  # noqa: F401 — 同上
 )
 from ..coverage.union import arm_record_from_bundle, union_file
-from ..gutexec.engine import GlobalGodotGate
-from ..gutexec.engine import BinaryConfigError, godot_command, spawn_godot
-from .recipe import verify_recipe
-from .shadowio import (
-    _shard_groups,
-    _prepare_shadow,
-    _cleanup_shadow,
-    _read_attr_merged,
-    _read_registries,
+from ..gutexec.engine import GlobalGodotGate  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+from ..gutexec.engine import (  # noqa: F401 — 同上
+    BinaryConfigError,
+    godot_command,
+    spawn_godot,
 )
+from .recipe import verify_recipe
 from .errors import MeasurementError
 from .intolerance import _parse_intolerant_config
 from .baseline import (
     _parse_baseline_failures,
-    gutconfig_face_args,
+    gutconfig_face_args,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
 )
 from .backup import (
-    file_key8,
+    file_key8,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
     _rel_within_root,
-    batch_sink_name,
-    _backup_base,
+    _backup_base,  # noqa: F401 — E4a 账登记 patch 缝
     _recover_stale_backups,
 )
 from .probe_templates import (  # noqa: F401 — 模板常量属插桩面，orchestrator 流程仍消费
@@ -94,22 +83,18 @@ from .probe_templates import (  # noqa: F401 — 模板常量属插桩面，orch
 
 from .crapbuild import (
     _SEM_STATEMENT,
-    _cause_tail,
+    _cause_tail,  # noqa: F401 — E4a 账登记 patch 缝
     _attach_limitation_reasons,
     _crap_records_for_report,
     _load_baseline_report,
     _unstable_keys,
-    _FAIL_LANES,
 )
 from .instrument import (
     _algo_used,
-    _hook_templates,
     _prepare_target_file,
 )
 from .arms import execute_arms
 from .attribution import (
-    ATTRIBUTION_ALGO_TAG,
-    _collect_attribution,
     _attribution_section,
     _tests_face_map,
 )
@@ -824,7 +809,7 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
 # baseline 不 import orchestrator，不形成回接（arms/runner 已改调
 # baseline 公共家；既有 orchestrator 名字直调/身份钉经本再导出命中
 # 同一函数对象）。
-from .baseline import acquire_lazy_baseline  # noqa: E402 — 再导出（唯一实现在 measurement/baseline，P4b r2.7）
+from .baseline import acquire_lazy_baseline  # noqa: E402,F401 — 再导出（唯一实现在 measurement/baseline，P4b r2.7；身份钉经本名命中）
 
 
 def _performance(root: Path, probe_keys: list[str] | None,

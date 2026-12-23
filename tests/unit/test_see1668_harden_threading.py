@@ -344,7 +344,7 @@ class TestRenewTripleThreading:
         assert captured["renew_budget_source"] == "derived"
         assert captured["force"] is True
 
-    def test_prepare_increment_forwards_triple_tofallback_full_face(
+    def test_prepare_increment_forwards_triple_to_fallback_full_face(
             self, tmp_path, monkeypatch):
         """`_prepare_increment_renewal` → `fallback_full_face`（回退全量）。"""
         from godot_qa_toolkit.measurement import increment as inc_mod

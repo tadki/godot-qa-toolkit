@@ -157,7 +157,7 @@ class TestDeadlineThreading:
         assert captured["renew_budget_s"] == 60
         assert captured["renew_budget_source"] == "derived"
 
-    def testfallback_full_face_forwards_to_run_measurement(
+    def test_fallback_full_face_forwards_to_run_measurement(
             self, tmp_path, monkeypatch):
         """回退全量（R-027b 实测路径）→ run_measurement：三元组透传。"""
         from godot_qa_toolkit.measurement import increment as inc_mod

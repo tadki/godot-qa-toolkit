@@ -8,7 +8,6 @@ attrmap.map_contract、measurement.increment、measurement.orchestrator。
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from ..gutexec.engine import godot_command

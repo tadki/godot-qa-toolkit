@@ -77,7 +77,7 @@ def _load_cached_templates(root: Path, rel: str, src_sha: str,
             plain_entry.get("block_map") or {})
 
 
-def _plaininstrument(src: str, tpl_sink: str,
+def _plain_instrument(src: str, tpl_sink: str,
                       block_compress: bool) -> tuple[str, list, dict]:
     """plain 臂（gherkin）插桩：hit 级块压缩或 flag 形态。"""
     if block_compress:
@@ -90,7 +90,7 @@ def _plaininstrument(src: str, tpl_sink: str,
     return inst_plain, probe_lines, block_map
 
 
-def _attrinstrument(rel: str, src: str, tpl_sink: str, probe_lines: list,
+def _attr_instrument(rel: str, src: str, tpl_sink: str, probe_lines: list,
                      block_compress: bool,
                      attribution_causal: bool) -> str:
     """attr 臂（gut）插桩模板：causal 创建点包装（行号不变，manifest 不受
@@ -145,11 +145,11 @@ def _instrument_pair(rel: str, src: str, registry: dict,
 
     tpl_sink = (f"qa-coverage-hits-{prepcache.SINK_UUID_PLACEHOLDER}"
                 f"-{file_key8(rel)}.txt")
-    template, probe_lines, block_map = _plaininstrument(
+    template, probe_lines, block_map = _plain_instrument(
         src, tpl_sink, block_compress)
     template_attr = None
     if test_attribution:
-        template_attr = _attrinstrument(rel, src, tpl_sink, probe_lines,
+        template_attr = _attr_instrument(rel, src, tpl_sink, probe_lines,
                                          block_compress, attribution_causal)
     err = _parse_check(gd_parser, template, template_attr)
     if err is not None:

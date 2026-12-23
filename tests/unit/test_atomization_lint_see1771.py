@@ -4,9 +4,10 @@
 D1 gutexec 只 import 标准库/包内/digest（依赖红线②，原「未守卫」）；
 D2 中立叶零包内依赖（红线③，原「未守卫」）；D3 跨域 import 白名单
 （收口后边集为基线，新增未登记即红、变多即红、消失成陈旧条目即红）；
-D4 模块级导入图无环（新增循环依赖的两条路——模块级环由本门判红，
-延迟 import 由 D3 未登记判红）；D5 mutation 包内 run_measurement 只许
-map_generate.py 绑定（建图正门单点，§SPEC-001）。
+D4 文件级全 AST 跨域 SCC 零容忍（P5 升级口径：模块级 + 函数内延迟
+import 同查，任一跨域环判红、D3 白名单不豁免、单域历史环只单列）；
+D5 mutation 包内 run_measurement 只许 map_generate.py 绑定（建图正门
+单点，§SPEC-001）。
 
 负对照全部用合成 AST（不落盘、不碰真实树）。
 """
@@ -280,8 +281,8 @@ def test_d5_non_mutation_scope_not_flagged():
 # ─────────── MEDIUM-1 返修：D4 文件级全依赖图（含函数内延迟 import） ───────────
 
 def test_d4_real_tree_file_level_acyclic():
-    """r5 返修：全树文件级依赖图（含函数内延迟 import）在 r5 违规方向
-    （measurement → 地图域家族直接边）零环。"""
+    """D4（P5 升级口径）：真树文件级全 AST 依赖图跨域 SCC 零容忍——
+    任一跨域环（域标签 ≥2，D3 白名单不豁免）判红；单域历史环只单列。"""
     cycles = file_level_cycle_offenders(src_files())
     assert not cycles, "D4 文件级环：\n" + "\n".join(cycles)
 
@@ -469,11 +470,6 @@ def test_p5_file_edges_consistent_with_graph_scan():
         f"D4 边集与 graph_scan 差异: "
         f"仅 lint={sorted(lint_edges - scan_edges)[:5]}, "
         f"仅 scan={sorted(scan_edges - lint_edges)[:5]}")
-
-
-def _parse(rel, code):
-    import ast as _ast
-    return (rel, _ast.parse(code))
 
 
 def test_p5_negative_synthetic_25_node_cross_domain_ring():

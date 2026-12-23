@@ -14,7 +14,6 @@ attribution 身份解析 / run_exit 中央校验）。双向都只依赖本叶�
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 
 from .digest import sha256_file

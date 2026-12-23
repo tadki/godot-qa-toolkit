@@ -47,8 +47,8 @@ def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
     工具链/环境漂移（Godot/GUT/gqt 版本或 `GQT_GODOT_BIN` 指向变化），
     增量资格闸（`_increment_decision` 的 stored == 现算）恒假 → 决策必
     为具名全量。只读：零写盘、零 GUT；现算走
-    `truth_select._current_report_recipe_hash`（与 run 侧谓词同一实现
-    与进程内缓存）。"""
+    `map_source._current_report_recipe_hash`（与 run 侧谓词同一实现；
+    进程内缓存在消费侧 `map_source` 的 lru 包装层）。"""
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None

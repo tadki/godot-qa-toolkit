@@ -3,9 +3,10 @@
 truth_select 的地图半区（schema、装载、锁、台账、建图腿、增量腿、
 守恒校验、新鲜度哈希、臂可用谓词、诊断吸收）自 mutation 迁入本模块；
 mutation 侧只留选面消费。对外公开：load_map / map_path / mode / ledger /
-arms_valid / current_report_recipe_hash / _load_map_doc（P3c 读侧装载
-单源）/ current_tests_face / test_scripts_by_name / tests_for_target /
-gherkin_disclosure 与错误类型；内部子模块不对其他域暴露。
+arms_valid / current_report_recipe_hash / current_tests_face /
+test_scripts_by_name / tests_for_target / gherkin_disclosure 与错误
+类型；`_load_map_doc` 为读侧装载内部单源（P3c 自 verdict_source 迁
+入，非对外公开名）；内部子模块不对其他域暴露。
 `map_preview_state` 自 P3c（r2.5）迁 `attrmap/map_status.py` 只读层。
 """
 
@@ -13,13 +14,12 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import time
 from functools import lru_cache
 from pathlib import Path
 
 from ..digest import sha256_file
-from ..map_errors import (BaselineSourceError, MapContractError,
+from ..map_errors import (BaselineSourceError,
                           MapLockWaitTimeoutError)
 
 

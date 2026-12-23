@@ -63,7 +63,7 @@ class TestProbePlacementSafety:
         instrumented, manifest = instrument(_SRC, "qa-coverage-hits-t.txt")
         assert _ELIF_LINE in manifest
 
-    def test_directinstrumented_source_reparses(self):
+    def test_direct_instrumented_source_reparses(self):
         instrumented, _m = instrument(_SRC, "qa-coverage-hits-t.txt")
         gdtoolkit_parser.parse(instrumented)
 
@@ -79,7 +79,7 @@ class TestProbePlacementSafety:
         anchor_block = next(v for v in bmap.values() if _ELIF_LINE in v)
         assert _BODY_LINE in anchor_block
 
-    def test_blockinstrumented_source_reparses(self):
+    def test_block_instrumented_source_reparses(self):
         tpl, _s, _b = instrument_blocks(_SRC, "qa-coverage-hits-t.txt")
         gdtoolkit_parser.parse(tpl)
 

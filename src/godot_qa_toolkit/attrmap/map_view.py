@@ -106,8 +106,9 @@ class MapView:
     构造期三断言（QA 反例转常驻测试）：§SPEC-025 verdict 表在场、
     §SPEC-028 dropped 无残留、§SPEC-015 invalid 臂边不出场。
     `map_path` 供披露使用（定案 22：消费方不得自行从裸路径构造视图）。
-    P3b 起本类为本体；`map_source` 背书的视图查询（tests_for /
-    gherkin_gate）在 `map_contract.MapView` 子类（见模块接线说明）。"""
+    P3d（r2.6）起为单一本体类：`map_source` 背书的视图查询
+    （tests_for / gherkin_gate）已并入本类，`map_contract` 只再导出
+    同一类对象。"""
 
     project_root: str
     doc: dict

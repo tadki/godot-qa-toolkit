@@ -88,8 +88,6 @@ def _assert_tests_face(project_root: str, doc: dict) -> None:
     """测试面集合对账：map 记录的测试文件与**当前** GUT 测试面**双向**
     比对——多了（新增测试文件）或少了（删除）都判过期（C3-R4 项1：新增
     红测必须被续新跑进去，否则 full 面把新测失败当新失败 → 假 kill）。"""
-    import hashlib
-
     from ..coverlink import current_tests_face
 
     face = doc.get("tests_face") or {}
@@ -114,7 +112,6 @@ def _assert_tests_face(project_root: str, doc: dict) -> None:
 
 def _assert_target_files(project_root: str, doc: dict,
                          files: list[str]) -> None:
-    import hashlib
 
     root = Path(project_root).resolve()
     shas = doc.get("file_sha256") or {}
@@ -189,7 +186,6 @@ def _assert_no_new_production(root: Path, doc: dict) -> None:
 def _content_fingerprint_drift(root: Path, fingerprint: dict,
                                content_files: "list[str]") -> "list[str]":
     """内容指纹漂移清单（内容变 / 文件被删 / 新增未登记）。"""
-    import hashlib
 
     drift: list[str] = []
     for rel, want in fingerprint.items():
@@ -210,7 +206,6 @@ def _content_fingerprint_drift(root: Path, fingerprint: dict,
 def _sha_drift(root: Path, rel: str, want: "str | None",
                changed: "set[str]", drift: "set[str]") -> None:
     """单文件 sha 对账（缺失/漂移 → drift 分类；零行为拆分）。"""
-    import hashlib
 
     p = root / rel
     if not p.is_file():
@@ -234,7 +229,6 @@ def _map_drift(doc: dict, project_root: str, files: list[str]
     新增测试必须跑、生产内容与生产 .gd 同一套逻辑）；
     recipe pristine 失配 / 结构性缺失 → 只能全脸重建（增量列表为空但
     漂移描述在场）。"""
-    import hashlib
 
     root = Path(project_root).resolve()
     changed: set[str] = set()
@@ -349,7 +343,6 @@ def _content_drift(root: Path, doc: dict, changed: "set[str]",
                    drift: "set[str]") -> None:
     """生产内容全集对账（§SPEC-029 表 #1/#2/#5/#6）：新增 → 变更面；
     内容变更 → 变更面。旧产物（无内容指纹）按目标面比对不误报。"""
-    import hashlib
 
     from ..measurement.classify import (
         ScopeError, production_content_files,
@@ -415,11 +408,13 @@ def _production_universe(project_root: str, files: list[str]) -> list[str]:
     except ScopeError as e:
         raise BaselineSourceError(f"{e}") from e
 
+
 def _prepare_drift_state(doc: dict, project_root: str,
-                         files: list[str]) -> "tuple[list[str], bool]":
+                         files: list[str]
+                         ) -> "tuple[list[str], list[str], bool]":
     """map 在场漂移分类：增量可续新面 + pristine 失配并入漂移列表。
-    返回 (drift, pristine_ok)。P3c 起唯一实现在本模块（自
-    verdict_source 迁入——status 只读层与 refresh 阶梯的共同漂移面
+    返回 (changed, drift, pristine_ok) 三元组。P3c 起唯一实现在本模块
+    （自 verdict_source 迁入——status 只读层与 refresh 阶梯的共同漂移面
     来源；pristine 复算直取 toolchain_face 纯实现，P3a 同口径）。"""
     from ..toolchain_face import fresh_recipe_hash
 

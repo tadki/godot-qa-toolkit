@@ -45,7 +45,7 @@ class TestInstrumentStatementLevel:
                     f"probe inside grouped expression at line {i}: {line}"
                 )
 
-    def testinstrumented_source_reparses(self):
+    def test_instrumented_source_reparses(self):
         # 插桩产物必须仍是合法 GDScript（parse error = 插桩器 bug）
         from gdtoolkit.parser import parser as gdtoolkit_parser
         instrumented, _ = instrument(GD_MULTILINE, self.SINK)

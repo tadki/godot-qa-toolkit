@@ -55,8 +55,8 @@ def current_report_recipe_hash(project_root: str) -> "str | None":
     与工具链面**同时**一致——只换 Godot/GUT/gqt 版本（或换
     `GQT_GODOT_BIN` 指向）而磁盘树不变时必须判不新鲜。本函数与
     orchestrator 建图同源同值（`inject_toolchain` 重算 recipe_hash）。
-    进程内缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键，同进程
-    换环境不吃旧值。"""
+    本叶保持无缓存纯实现；进程内缓存在消费侧 `map_source` 的 lru
+    包装层（缓存键含 `GQT_GODOT_BIN` 选择值：换 bin 指向即换键）。"""
     return current_report_recipe_hash_cached(
         str(_Path(project_root).resolve()),
         _os.environ.get("GQT_GODOT_BIN", ""))

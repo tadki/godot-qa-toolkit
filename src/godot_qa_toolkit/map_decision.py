@@ -17,16 +17,20 @@ increment 经公开委托消费（同对象委托，分类与失效面全等）�
 """
 from __future__ import annotations
 
-import hashlib  # noqa: F401 — _classify_content_entry 内使用
 from pathlib import Path
 
-from .gutexec.face import classify_in_gut_dir, gutconfig_face
-from .map_facts import FEATURES_REL_PREFIX, gherkin_feature_of
-from .map_plan import (GHERKIN_OVERFLOW_FULL, Factor, PlanInputs)
+from .gutexec.face import (  # noqa: F401 — 跨域语句数 D3 钉死；同名延迟 import 在函数内
+    classify_in_gut_dir,
+    gutconfig_face,
+)
+from .map_facts import FEATURES_REL_PREFIX, gherkin_feature_of  # noqa: F401 — P2a 身份钉（feature 身份直取 map_facts 单源，测试断言同对象）
 
 DEFAULT_RERUN_FULL_FACE_RATIO = 0.05
 DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO = 0.05
-from .measurement.classify import ScopeError, gd_universe
+from .measurement.classify import (  # noqa: F401 — 跨域语句数 D3 钉死；同名延迟 import 在函数内
+    ScopeError,
+    gd_universe,
+)
 
 
 def baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
@@ -35,7 +39,7 @@ def baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
     不可继承/无臂基线上的 feature 删除被判成不可定位变更走两臂全量，
     违反决策 20）。行事实身份前缀反推兜底（旧增量产物可能缺 feature
     视图）。"""
-    from .map_facts import gherkin_feature_of
+    from .map_facts import gherkin_feature_of  # noqa: F811 — 模块顶为 P2a 身份钉，函数内延迟 re-import 为既有缝
 
     garm = ((baseline.get("arms") or {}).get("gherkin") or {})
     keys = set(garm.get("feature_to_lines") or {})
@@ -215,7 +219,8 @@ def _content_feature_keys(root: Path, baseline: dict, rel: str,
 def _content_universe(root: Path) -> "set[str] | None":
     """生产内容宇宙（rel 集；§SPEC-046a 的新增归类判据）。范围规则不可
     闭合 → None（调用方按无宇宙知识处理，范围面失败由 recipe 因素具名）。"""
-    from .measurement.classify import ScopeError, production_content_files
+    from .measurement.classify import (  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
+        ScopeError, production_content_files)
 
     try:
         return set(production_content_files(root))
@@ -262,7 +267,7 @@ def _gherkin_toucher_feature_keys(garm: dict,
         if changed_rels & set(by_rel or {}):
             out.add(key)
     if not f2l:
-        from .map_facts import gherkin_feature_of
+        from .map_facts import gherkin_feature_of  # noqa: F811 — 模块顶为 P2a 身份钉，函数内延迟 re-import 为既有缝
 
         for ident, by_rel in (garm.get("test_to_lines") or {}).items():
             if changed_rels & set(by_rel or {}):
@@ -277,7 +282,7 @@ def _gut_selection(root: Path) -> "tuple[dict, list[dict]]":
     prefix 与 tests.exclude 目录——`measurement.classify` 的同一实现
     （`discover_scope` 的测试类由它派生），不另起一份。"""
     from .measurement.classify import tests_exclude_entries
-    from .gutexec.face import gutconfig_face
+    from .gutexec.face import gutconfig_face  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
 
     face = gutconfig_face(root)
     excluded_dirs, _feats = tests_exclude_entries(root)
@@ -296,7 +301,7 @@ def _is_gut_executed(rel: str, gut_face: dict,
     if not gut_face.get("dirs"):
         return rel.startswith("tests/") and Path(rel).name.startswith(
             gut_face.get("prefix") or "test_")
-    from .gutexec.face import classify_in_gut_dir
+    from .gutexec.face import classify_in_gut_dir  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
 
     return classify_in_gut_dir(rel, gut_face, gut_excluded) == "test"
 
@@ -531,7 +536,8 @@ def _filter_prod_new_by_universe(root: Path, classes: dict) -> None:
     """§SPEC-029 表 #4（C3-R32 同源口径）：宇宙外目标不构成生产新增——
     范围规则排除的显式目标以「地图新鲜但不绑定」形态命中选面门
     （target_not_in_map_universe），不得判 prod_new 触发全量重建。"""
-    from .measurement.classify import ScopeError, gd_universe
+    from .measurement.classify import (  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
+        ScopeError, gd_universe)
 
     try:
         universe = {u.removeprefix("res://") for u in gd_universe(root)}

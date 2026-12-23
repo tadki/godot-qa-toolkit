@@ -127,7 +127,7 @@ def test_flag_probe_block_attribution_registers_attr_sink():
     assert "gqt_cov_slot_max" in fn  # 槽位预置尺寸（钩子扩容配合）
 
 
-def testinstrument_blocks_attribution_parses():
+def test_instrument_blocks_attribution_parses():
     gdtoolkit_parser = pytest.importorskip("gdtoolkit.parser")
     inst, starts, bmap = instrument_blocks(
         TARGET_SRC, SINK, runtime_sink=True, attribution=True)
@@ -177,7 +177,7 @@ func _ready() -> void:
 """
 
 
-def testrewrite_call_sites_wraps_creation_points():
+def test_rewrite_call_sites_wraps_creation_points():
     out, count = rewrite_call_sites(R2_SRC, "0badf00d")
     assert count == 4
     ctx = "__qgta_0badf00d"
@@ -193,13 +193,13 @@ def testrewrite_call_sites_wraps_creation_points():
     assert out.count("\n") == R2_SRC.count("\n")
 
 
-def testrewrite_call_sites_noop_without_creation_points():
+def test_rewrite_call_sites_noop_without_creation_points():
     src = "extends Node\n\nfunc f() -> void:\n\tvar x = 1\n"
     out, count = rewrite_call_sites(src, "0badf00d")
     assert count == 0 and out == src
 
 
-def testrewrite_call_sites_output_parses():
+def test_rewrite_call_sites_output_parses():
     gdtoolkit_parser = pytest.importorskip("gdtoolkit.parser")
     out, _ = rewrite_call_sites(R2_SRC, "0badf00d")
     gdtoolkit_parser.parser.parse(out)

@@ -14669,118 +14669,6 @@
   },
   {
    "source": "src/godot_qa_toolkit/measurement/orchestrator.py",
-   "target": "src/godot_qa_toolkit/measurement/shadowio.py",
-   "evidence": [
-    {
-     "line": 66,
-     "kind": "M",
-     "statement": "from .shadowio import ( _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries, )",
-     "imported_names": [
-      "_run_one_gut",
-      "_shard_groups",
-      "_prepare_shadow",
-      "_cleanup_shadow",
-      "_read_hits_merged",
-      "_read_attr_merged",
-      "_read_registries"
-     ]
-    },
-    {
-     "line": 66,
-     "kind": "M",
-     "statement": "from .shadowio import ( _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries, )",
-     "imported_names": [
-      "_run_one_gut",
-      "_shard_groups",
-      "_prepare_shadow",
-      "_cleanup_shadow",
-      "_read_hits_merged",
-      "_read_attr_merged",
-      "_read_registries"
-     ]
-    },
-    {
-     "line": 66,
-     "kind": "M",
-     "statement": "from .shadowio import ( _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries, )",
-     "imported_names": [
-      "_run_one_gut",
-      "_shard_groups",
-      "_prepare_shadow",
-      "_cleanup_shadow",
-      "_read_hits_merged",
-      "_read_attr_merged",
-      "_read_registries"
-     ]
-    },
-    {
-     "line": 66,
-     "kind": "M",
-     "statement": "from .shadowio import ( _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries, )",
-     "imported_names": [
-      "_run_one_gut",
-      "_shard_groups",
-      "_prepare_shadow",
-      "_cleanup_shadow",
-      "_read_hits_merged",
-      "_read_attr_merged",
-      "_read_registries"
-     ]
-    },
-    {
-     "line": 66,
-     "kind": "M",
-     "statement": "from .shadowio import ( _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries, )",
-     "imported_names": [
-      "_run_one_gut",
-      "_shard_groups",
-      "_prepare_shadow",
-      "_cleanup_shadow",
-      "_read_hits_merged",
-      "_read_attr_merged",
-      "_read_registries"
-     ]
-    },
-    {
-     "line": 66,
-     "kind": "M",
-     "statement": "from .shadowio import ( _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries, )",
-     "imported_names": [
-      "_run_one_gut",
-      "_shard_groups",
-      "_prepare_shadow",
-      "_cleanup_shadow",
-      "_read_hits_merged",
-      "_read_attr_merged",
-      "_read_registries"
-     ]
-    },
-    {
-     "line": 66,
-     "kind": "M",
-     "statement": "from .shadowio import ( _run_one_gut, _shard_groups, _prepare_shadow, _cleanup_shadow, _read_hits_merged, _read_attr_merged, _read_registries, )",
-     "imported_names": [
-      "_run_one_gut",
-      "_shard_groups",
-      "_prepare_shadow",
-      "_cleanup_shadow",
-      "_read_hits_merged",
-      "_read_attr_merged",
-      "_read_registries"
-     ]
-    },
-    {
-     "line": 842,
-     "kind": "D",
-     "statement": "from .shadowio import leg_cap_status",
-     "imported_names": [
-      "leg_cap_status"
-     ]
-    }
-   ]
-  },
-  {
-   "source": "src/godot_qa_toolkit/measurement/orchestrator.py",
    "target": "src/godot_qa_toolkit/measurement/toolchain.py",
    "evidence": [
     {
@@ -32071,9 +31959,14 @@
  "role": "expected-graph",
  "note": "§SPEC-005 路线 r2 的完整预期图输入（171 节点 / 766 边；含 removed_edges/added_edges/decision_surface/coverage_precheck_contract）。r2.7：P4b 按最终真实树订正（acquire_lazy_baseline 迁 baseline 公共家、runner→orchestrator 摘除入账、两条域内新边补入）；真树跨域 SCC 保持 0/0、单域分量与预期图一致；由同一 Tarjan 重放跨域 SCC=0；取代 r2.6。 r2.8：节点账订正——摘除无关联幻影节点 `src/godot_qa_toolkit/attrmap/map_errors.py`（该路径全 git 历史不存在；真实错误模块为顶层 map_errors.py 且已在册），边账 766 条不变，取代 r2.7 账本描述中的「172 节点」表述。",
  "revision": {
-  "tag": "r2.8",
-  "delta": "相对 r2.7：nodes 172→171（摘除无关联幻影节点 src/godot_qa_toolkit/attrmap/map_errors.py，该路径全 git 历史不存在；edges 766、added_edges、removed_edges 均不变）",
-  "reason": "统一 QA 首轮 FAIL M-1（QA 评论 01a29e4b-f25e-7869-b8b5-8e3f052f69e6）订正——预期图节点账与真实树对齐；removed 本次无移除边，为空表",
-  "removed": []
+  "tag": "r2.9",
+  "delta": "−1：Tidy（SEE-1782 §SPEC-007）摘除 P1b④ 遗留死导入 measurement/orchestrator.py 顶部 from .shadowio import 的 5 个自身零 Name-load 私有名（_shard_groups/_prepare_shadow/_cleanup_shadow/_read_attr_merged/_read_registries，测试无 monkeypatch 消费；replay_seam.py 对应 orchestrator 两行死接缝同提交摘除），同域边 orchestrator→shadowio 消失。map_decision→map_plan 边经函数内延迟 import 保留（仅模块顶 F401 死语句摘除，不涉边账）。nodes 171、added_edges、removed_edges 不变",
+  "reason": "Tidy LOW-2/登记 Tidy 项卫生清洁（零行为等价）：重扫与真实树一致，跨域 SCC 保持 0、跨域边与语句数 D3 账零变化（本边为同域边），单域历史环只单列不变",
+  "removed": [
+   {
+    "source": "src/godot_qa_toolkit/measurement/orchestrator.py",
+    "target": "src/godot_qa_toolkit/measurement/shadowio.py"
+   }
+  ]
  }
 }

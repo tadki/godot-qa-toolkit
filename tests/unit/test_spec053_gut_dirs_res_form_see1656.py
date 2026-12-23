@@ -118,7 +118,7 @@ def test_spec053_rerun_args_carry_res_form(tmp_path):
     assert any("-gdir=res://tests" in a for a in captured[0]), captured[0]
 
 
-def test_spec053gutconfig_face_args_res_form(tmp_path):
+def test_spec053_gutconfig_face_args_res_form(tmp_path):
     """懒基线同面参数（`gutconfig_face_args`）继承归一形态——喂构建出
     的 recipe（归一单源在 recipe 层，消费点逐字继承）。"""
     from godot_qa_toolkit.measurement.orchestrator import \

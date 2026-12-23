@@ -112,7 +112,7 @@ class TestS62LazyAcquireBaseline:
         assert ("res://tests/unit/test_game.gd", "test_already_red") in pairs
         assert ("", "test_already_red") in pairs
 
-    def testgutconfig_face_args_merged(self):
+    def test_gutconfig_face_args_merged(self):
         """同面参数 = recipe gut_face dirs 并集（与分片计划同源）。"""
         from godot_qa_toolkit.measurement.orchestrator import (
     gutconfig_face_args,

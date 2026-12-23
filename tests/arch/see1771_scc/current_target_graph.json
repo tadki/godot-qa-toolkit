@@ -1,7 +1,7 @@
 {
  "schema": "see1771-scc-graph/1",
  "role": "target-subgraph",
- "note": "SEE-1782 P4b 后当前真树跨域 SCC 诱导子图：**空**（0/0）。生成口径同前——对 graph_scan.py 重扫全图（171/763/1104）以同一 Tarjan 提取跨域强连通分量诱导子图；P4b 后跨域 SCC 保持归零，单域分量 mutation(15)/gherkin(4)/mutation(2)/gutexec(2)（直接重放数值，非字段引用）。全图见 current_graph.json。",
+ "note": "SEE-1782 Tidy 后当前真树跨域 SCC 诱导子图：**空**（0/0）。生成口径同前——对 graph_scan.py 重扫全图（171/762/1105）以同一 Tarjan 提取跨域强连通分量诱导子图；Tidy 摘除 orchestrator→shadowio 同域死边后跨域 SCC 保持归零，单域分量 mutation(15)/gherkin(4)/mutation(2)/gutexec(2)（直接重放数值，非字段引用）。全图见 current_graph.json。",
  "node_count": 0,
  "edge_count": 0,
  "import_statement_count": 0,

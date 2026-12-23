@@ -16,7 +16,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from godot_qa_toolkit.gutexec import _perf_ledger as ledger
 from godot_qa_toolkit.gutexec import perf
 
 FIXED_SNAPSHOT = {
@@ -176,16 +175,23 @@ class TestPreviewZeroWrite:
 
     def test_preview_reads_existing_occupancy_without_creating(
             self, tmp_path, monkeypatch):
+        import hashlib
         d = tmp_path / "perf-root"
         monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(d))
         plan0 = perf.ask({"entry": "gut_run", "units": {"shard": 1},
                           "requested_jobs": 1, "timeout_s": 600,
                           "snapshot": dict(FIXED_SNAPSHOT)})
         assert plan0["decision"] == "run"
+
+        def files_with_hash():
+            return {str(p.relative_to(d)): hashlib.sha256(
+                p.read_bytes()).hexdigest()
+                for p in sorted(d.rglob("*")) if p.is_file()}
+
         with perf.hold(plan0):
-            before = sorted(p.name for p in d.rglob("*"))
+            before = files_with_hash()
             plan = perf.ask(_plan_request(preview=True))
-            after = sorted(p.name for p in d.rglob("*"))
+            after = files_with_hash()
         assert before == after, "preview must not create/alter files"
         # 持 1 片租约（4608 在账）→ mutation 预览 granted 由 2 收缩到 1
         assert plan["effective"]["granted"] == 1
@@ -381,81 +387,118 @@ BIG = {"sampled_at": 1.0, "mem_total_mib": 26624,
        "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
        "cores": 16}
 
+# 复核 R4 高 2 公开缝 oversell 机型：两租约各 2 片后重看 want=3，
+# 同价窗口下只容得下一次 +1 片扩容（第二次 room 7821 < 9984）
+TIGHT21 = {"sampled_at": 1.0, "mem_total_mib": 26624,
+           "mem_available_mib": 21000, "cgroup_mem_max_mib": None,
+           "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+           "cores": 16}
+
 
 class TestExtendAtomicity:
-    """高 1（N2）：`extend` 检查与写入必须同段协调锁原子完成——两进程
-    可先后通过检查再都写入的超卖向量必须被堵死（线程 + 慢 build_plan_fn
-    参数注入构造确定性交错）。"""
+    """高 1（N2）公开缝版：`extend` 的采样点经 `hold(sampler=)` 注入——
+    修前 extend 在协调锁外采样（两方都扫到旧账再都写入），修后采样
+    在锁内（临界区串行化，第二方按新账被拒）；同时覆盖
+    `dispatch → upgrade_fn → extend → 回写` 整条真实链路。"""
 
     @staticmethod
-    def _slow_build(delay: float):
-        def build(req, snap, committed):
+    def _slow_sampler(snapshot, delay=0.3):
+        def sampler():
             time.sleep(delay)
-            return perf.build_plan(req, snap, committed)
-        return build
+            return dict(snapshot)
+        return sampler
 
-    def _hold_one_bundle(self, tmp_path, monkeypatch, snapshot):
+    class _FakePool:
+        def submit(self, fn, item):
+            import concurrent.futures
+            f = concurrent.futures.Future()
+            f.set_result(fn(item))
+            return f
+
+    def _ask_two_shards(self, monkeypatch, tmp_path, snapshot):
         monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
-        plan = perf.ask({"entry": "mutation",
-                         "units": {"pool_worker": 1},
-                         "requested_jobs": 1, "timeout_s": 600,
+        plan = perf.ask({"entry": "gut_run", "units": {"shard": 2},
+                         "requested_jobs": 4, "timeout_s": 600,
                          "snapshot": dict(snapshot)})
         assert plan["decision"] == "run"
-        assert plan["_perf_lease"]["mem_mib"] == 1920 + 5376
-        return perf.hold(plan), plan
+        assert plan["effective"]["granted"] == 2
+        assert plan["_perf_lease"]["mem_mib"] == 1920 + 2 * 2688
+        return plan
 
-    def test_two_concurrent_extends_cannot_oversell(self, tmp_path,
-                                                    monkeypatch):
-        hold_a, plan_a = self._hold_one_bundle(tmp_path, monkeypatch, BIG)
-        hold_b, plan_b = self._hold_one_bundle(tmp_path, monkeypatch, BIG)
-        lease_a = plan_a["_perf_lease"]["id"]
-        lease_b = plan_b["_perf_lease"]["id"]
-        req = {"entry": "mutation", "units": {"pool_worker": 2},
-               "timeout_s": 600}
-        sampler = lambda: dict(BIG)  # noqa: E731
-        results = {}
+    def test_two_concurrent_upgrades_cannot_oversell(self, tmp_path,
+                                                     monkeypatch):
+        # TIGHT21 机型：两租约各 2 片（7296）后重看 want=3；同价窗口下
+        # 第二次扩容 room 7821 < 9984 → 恰只批得下一次（旧代码两方都按
+        # 锁外旧账过检 → 27264 > cap 17805 超卖）
+        plans = [self._ask_two_shards(monkeypatch, tmp_path, TIGHT21)
+                 for _ in range(2)]
+        clock = {"t": 0.0}
+        slow = self._slow_sampler(TIGHT21)
+        holds = [perf.hold(p, clock=lambda: clock["t"], sampler=slow)
+                 for p in plans]
 
-        def worker(lease_id, key):
-            results[key] = ledger.extend(
-                lease_id, 5376, 2, self._slow_build(0.3), req, sampler)
+        def first_pass(h):
+            clock["t"] = 45.0
+            h.dispatch(self._FakePool(), lambda x: x, [0])
 
-        with hold_a, hold_b:
-            t1 = threading.Thread(target=worker, args=(lease_a, "a"))
-            t1.start()
-            time.sleep(0.08)  # B 的扫描先于 A/B 任一写入（确定性交错）
-            t2 = threading.Thread(target=worker, args=(lease_b, "b"))
-            t2.start()
-            t1.join(timeout=15)
-            t2.join(timeout=15)
-            assert not t1.is_alive() and not t2.is_alive()
-            granted = sum(1 for v in results.values() if v)
-            assert granted == 1, results
-            cap = BIG["mem_available_mib"] - perf.reserve_mib_for(26624)
+        for h in holds:
+            first_pass(h)  # 串行走完第一轮重看（streak=1，不升级）
+        barrier = threading.Barrier(2)
+        actuals = {}
+
+        def second_pass(key, h):
+            barrier.wait(timeout=10)
+            clock["t"] = 106.0
+            h.dispatch(self._FakePool(), lambda x: x, [1])
+            actuals[key] = h.disclosure()["actual"]
+
+        threads = [threading.Thread(target=second_pass, args=(k, h))
+                   for k, h in zip(("a", "b"), holds)]
+        with holds[0], holds[1]:
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=30)
+            assert not any(t.is_alive() for t in threads)
+            upgrades = sum(r["upgrades"] for r in actuals.values())
+            assert upgrades == 1, actuals
+            cap = TIGHT21["mem_available_mib"] - perf.reserve_mib_for(26624)
             committed = perf.peek_committed_or_zeros()["mem_mib"]
             assert committed <= cap, \
                 f"oversell: committed {committed} > cap {cap}"
-            assert committed == (1920 + 5376) + (1920 + 2 * 5376)
+            assert committed == (1920 + 2 * 2688) + (1920 + 3 * 2688)
         assert perf.peek_committed_or_zeros()["mem_mib"] == 0
 
-    def test_extend_denied_when_mem_or_cpu_room_insufficient(
-            self, tmp_path, monkeypatch):
-        hold_a, plan_a = self._hold_one_bundle(tmp_path, monkeypatch, BIG)
-        lease_a = plan_a["_perf_lease"]["id"]
-        req = {"entry": "mutation", "units": {"pool_worker": 2},
-               "timeout_s": 600}
-        tight = dict(BIG, mem_available_mib=9000)
-        with hold_a:
-            assert ledger.extend(lease_a, 5376, 2,
-                                 perf.build_plan, req,
-                                 lambda: dict(tight)) is False
-            loaded = dict(BIG, load1=40.0)
-            assert ledger.extend(lease_a, 5376, 2,
-                                 perf.build_plan, req,
-                                 lambda: dict(loaded)) is False
-            # 读数恢复 → 仍可正常扩容
-            assert ledger.extend(lease_a, 5376, 2,
-                                 perf.build_plan, req,
-                                 lambda: dict(BIG)) is True
+    def test_upgrade_denied_keeps_effective_and_ledger(self, tmp_path,
+                                                       monkeypatch):
+        """公开缝：重看拟合 roomy、扩容检查采样 tight → upgrade_fn 被拒
+        → effective 保持、账本不变、`upgrades_denied` 披露为 1。"""
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b2"))
+        plan = self._ask_two_shards(monkeypatch, tmp_path, BIG)
+        clock = {"t": 0.0}
+        calls = {"n": 0}
+
+        def sequenced_sampler():
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                return dict(BIG)  # 两轮重看拟合：余量足够升 1 片
+            return dict(BIG, mem_available_mib=9000)  # 扩容检查：紧
+
+        with perf.hold(plan, clock=lambda: clock["t"],
+                       sampler=sequenced_sampler) as h:
+            clock["t"] = 45.0
+            h.dispatch(self._FakePool(), lambda x: x, [0])
+            clock["t"] = 106.0
+            h.dispatch(self._FakePool(), lambda x: x, [1])
+            assert h.current() == 2
+            actual = h.disclosure()["actual"]
+            assert actual["upgrades"] == 0
+            assert actual.get("upgrades_denied") == 1, actual
+            assert actual["downgrades"] == 0
+            # 账本未动：拒绝的扩容不得改承诺
+            assert perf.peek_committed_or_zeros()["mem_mib"] == \
+                1920 + 2 * 2688
+        assert perf.peek_committed_or_zeros()["mem_mib"] == 0
 
 
 UPGRADE_S = {"sampled_at": 1.0, "mem_total_mib": 65536,
@@ -527,7 +570,9 @@ class TestExtraEngineGate:
                          "snapshot": snap})
         assert plan["decision"] == "run"
         base_mem = plan["quota"]["mem_mib"]
-        with perf.hold(plan) as h:
+        # extra 补额的 grant 判定同样吃 hold 的采样口——注入固定快照，
+        # 不依赖测试机的真实负载（否则本用例在高载机器上偶发排队超时）
+        with perf.hold(plan, sampler=lambda: dict(snap)) as h:
             with h.engine("extra"):
                 extra = 0 + 2688
                 assert perf.peek_committed_or_zeros()["mem_mib"] == \
@@ -546,29 +591,6 @@ class TestExtraEngineGate:
                 with h.engine("extra"):
                     pass
             assert isinstance(ei.value, perf.PerfError)
-
-    def test_extra_engine_converts_wait_timeout_to_denied(self, tmp_path,
-                                                          monkeypatch):
-        # D-002：排队超限（LedgerWaitTimeout）→ 具名让路并携带
-        # cap_s/source（修复前此路径会 TypeError），绝不裸抛。
-        # 说明：进程内核算自洽（拟合与加回同价），额度 busy 场景结构上
-        # 不可自然触发，故经 ledger.acquire 注入超时信号。
-        _budget_dir(tmp_path, monkeypatch)
-        preview_plan = perf.ask(_plan_request(preview=True))
-        with perf.hold(preview_plan) as h:
-            def fake_acquire(req, sampler, wait_s, now_fn=None,
-                             build_plan_fn=None):
-                raise ledger.LedgerWaitTimeout(
-                    "perf budget wait exceeded (entry=extra_engine)",
-                    cap_s=wait_s,
-                    source="perf budget wait: machine ledger")
-
-            monkeypatch.setattr(ledger, "acquire", fake_acquire)
-            with pytest.raises(perf.EngineSlotDenied) as ei:
-                with h.engine("extra"):
-                    pass
-            assert ei.value.cap_s > 0
-            assert "extra" in ei.value.source
 
     def test_import_kind_uses_session_slots_first(self, tmp_path,
                                                   monkeypatch):

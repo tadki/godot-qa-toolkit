@@ -107,6 +107,48 @@ def _wait_for_ticket(root: Path, count: int, timeout_s: float) -> bool:
     return False
 
 
+def _parent_lease_fds() -> "list[str]":
+    """父进程当前指向 leases/ 的打开 fd（readlink）。"""
+    out = []
+    for name in os.listdir("/proc/self/fd"):
+        try:
+            target = os.readlink(f"/proc/self/fd/{name}")
+        except OSError:
+            continue
+        if "/leases/" in target:
+            out.append(name)
+    return sorted(out)
+
+
+def _files_with_hash(root: Path) -> "dict[str, str]":
+    import hashlib
+    out = {}
+    if not root.is_dir():
+        return out
+    for p in sorted(root.rglob("*")):
+        if p.is_file():
+            out[str(p.relative_to(root))] = hashlib.sha256(
+                p.read_bytes()).hexdigest()
+    return out
+
+
+# 真池探针的任务函数：必须在模块级（ProcessPoolExecutor 要 pickle fn）；
+# 账本文件身份由用例写入该全局，fork 子进程经模块继承读到。
+_R4_LEDGER_IDENTITIES = frozenset()
+
+
+def _r4_pool_probe(item):
+    hits = []
+    for name in os.listdir("/proc/self/fd"):
+        try:
+            st = os.stat(f"/proc/self/fd/{name}")
+        except OSError:
+            continue
+        if (st.st_dev, st.st_ino) in _R4_LEDGER_IDENTITIES:
+            hits.append(int(name))
+    return {"item": item, "lease_fds": sorted(hits)}
+
+
 def _held_lock_files(root: Path) -> list:
     held = []
     leases = root / "leases"
@@ -324,7 +366,8 @@ class TestCrossProcessBudget:
             for i in range(3):
                 got = Path(f"{result_path}.got{i}")
                 assert got.exists(), f"W{i+1} never granted"
-                got_times.append((i, got.stat().st_mtime))
+                got_times.append((i, got.stat().st_mtime,
+                                  got.read_text(encoding="utf-8")[:40]))
             # 首入队先服务：W1（独占）→ W2 → W3（W2 的票更老，必须
             # 先于 W3 获授；容量 1 下 W3 结构性晚于 W2）
             assert got_times[0][1] < got_times[1][1], \
@@ -465,6 +508,108 @@ class TestCrossProcessBudget:
         assert not p.is_alive()
 
 
+REAL_POOL_SNAP = {
+    "sampled_at": 1.0, "mem_total_mib": 26624, "mem_available_mib": 24000,
+    "mem_available_source": "memavailable", "cgroup_mem_max_mib": None,
+    "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0, "cores": 16,
+}
+
+
+class TestRealPoolLedgerFds:
+    def test_real_pool_foreign_leases_no_broken_pool(self, perf_env):
+        """复核 R4 高 1（M5 fd 部分）：真 `ProcessPoolExecutor`（2 worker、
+        平凡任务）在账本内另有 3 个在持租约时经公开路径建池派发——
+        任务全部返回、worker 内无指向 `leases/` 的 fd 留存、父进程
+        收尾后无 fd 泄漏、不误关任何非账本 fd（不出现
+        `BrokenProcessPool`）。"""
+        import fcntl
+        from concurrent.futures import ProcessPoolExecutor
+
+        (perf_env / "leases").mkdir(parents=True, exist_ok=True)
+        foreign = []
+        try:
+            for i in range(3):
+                path = perf_env / "leases" / f"u_other{i}.lock"
+                fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_RDWR,
+                             0o600)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                header = {"k": "l", "seq": i + 1, "pid": os.getpid(),
+                          "mem": 64, "cpu": 0, "ts": 1.0, "dl": 0,
+                          "id": f"other{i}"}
+                blob = json.dumps(header).encode()
+                os.pwrite(fd, blob + b" " * (256 - len(blob)), 0)
+                foreign.append((fd, path))
+            identities = set()
+            for _fd, path in foreign:
+                st = os.stat(str(path))
+                identities.add((st.st_dev, st.st_ino))
+            global _R4_LEDGER_IDENTITIES
+            _R4_LEDGER_IDENTITIES = frozenset(identities)
+
+            plan = perf.ask({"entry": "mutation",
+                             "units": {"pool_worker": 2},
+                             "requested_jobs": 2, "timeout_s": 600,
+                             "snapshot": dict(REAL_POOL_SNAP)})
+            assert plan["decision"] == "run"
+            assert plan["effective"]["granted"] == 2
+            with perf.hold(plan) as h:
+                pool = h.pool(ProcessPoolExecutor)
+                try:
+                    results = h.dispatch(pool, _r4_pool_probe, [1, 2, 3, 4])
+                finally:
+                    pool.shutdown(wait=True)
+            assert results == [{"item": i, "lease_fds": []}
+                               for i in (1, 2, 3, 4)], results
+        finally:
+            for fd, _path in foreign:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                os.close(fd)
+        # 父进程收尾后：无指向 leases/ 的残留 fd（无快照 fd 泄漏）
+        assert _parent_lease_fds() == [], _parent_lease_fds()
+        assert _held_lock_files(perf_env) == []
+
+    def test_preview_is_readonly_no_unlink(self, perf_env):
+        """复核 R4 中 2：预览只读——死租约/过期票不删（对端清理留给
+        实跑路径），文件列表与逐文件 sha256 完全不变（§SPEC-011）。"""
+        import fcntl
+
+        root = perf_env
+        (root / "leases").mkdir(parents=True)
+        (root / "coordinator.lock").touch()
+        dead = root / "leases" / "u_dead.lock"
+        header = {"k": "l", "seq": 1, "pid": 99999999, "mem": 4608,
+                  "cpu": 2, "ts": 1.0, "dl": 0, "id": "dead"}
+        blob = json.dumps(header).encode()
+        dead.write_bytes(blob + b" " * (256 - len(blob)))
+        # 在持且已过期的票： mutating 扫描本应摘除；预览不得动它
+        ticket = root / "leases" / "u_expired.lock"
+        theader = {"k": "t", "seq": 2, "pid": os.getpid(), "mem": 0,
+                   "cpu": 0, "need_mem": 4608, "ts": 1.0, "dl": 0.0,
+                   "id": "expired"}
+        tblob = json.dumps(theader).encode()
+        ticket.write_bytes(tblob + b" " * (256 - len(tblob)))
+        keep = os.open(str(ticket), os.O_RDWR)
+        try:
+            fcntl.flock(keep, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            before = _files_with_hash(root)
+            plan = perf.ask({"entry": "mutation",
+                             "units": {"pool_worker": 1},
+                             "timeout_s": 600, "preview": True,
+                             "snapshot": dict(REAL_POOL_SNAP)})
+            after = _files_with_hash(root)
+        finally:
+            os.close(keep)
+        assert plan["decision"] == "run"
+        assert before == after, (
+            sorted(set(before) ^ set(after)),
+            {k: (before.get(k), after.get(k))
+             for k in set(before) & set(after)
+             if before[k] != after[k]})
+
+
 def _child_deadline_recheck(result_path: str, budget_dir: str) -> None:
     """子进程入口：`ledger.acquire` 注入 now_fn——批准时刻已越过
     deadline 时必须超时退出，绝不越过期限成交（复核 N5 附带：期限
@@ -475,16 +620,16 @@ def _child_deadline_recheck(result_path: str, budget_dir: str) -> None:
     t0 = 1000.0
 
     def now_fn():
+        # 每次 +0.5s、wait_s=2 → 期限 = t0+2.5；批准相位（首轮第 ~6
+        # 次 now_fn 调用起）必然越限。不耦合内部调用次序（复核 R4
+        # 低 5），对 acquire 内 ±1~2 次调用漂移稳健。
         calls["n"] += 1
-        # 前 7 次走早期时钟（期限检查/扫描/挂票）；批准临界区起越过
-        # deadline（t0+100 ≥ t0+5s 期限）
-        return t0 + calls["n"] * 0.001 if calls["n"] <= 7 \
-            else t0 + 100.0
+        return t0 + calls["n"] * 0.5
 
     req = {"entry": "gut_run", "units": {"shard": 1},
            "requested_jobs": 1, "timeout_s": 600}
     try:
-        ledger.acquire(req, lambda: dict(SNAPSHOT), wait_s=5,
+        ledger.acquire(req, lambda: dict(SNAPSHOT), wait_s=2,
                        now_fn=now_fn,
                        build_plan_fn=lambda r, s, c: perf.build_plan(r, s, c))
         out.write_text(json.dumps({"outcome": "granted-past-deadline"}))

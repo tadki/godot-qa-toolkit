@@ -42,7 +42,14 @@ POLICY = {
     "unknown_lease_cpu": 4,
     "priors": {"key_fields": ["component", "binary_kind", "channel",
                               "project_hash", "scale_tier"],
-               "max_samples": 8, "min_samples": 4, "decay": 0.9,
+               "max_samples": 8, "min_samples": 4,
+               "raise_num": 108, "raise_den": 100,
+               "component_hard_cap_mib": {"py_worker": 6144,
+                                          "engine": 4096},
+               "bundle_hard_cap_mib": 10240,
+               "unit_hard_cap_mib": {"pool_worker": 10240},
+               "expiry_s": 14 * 86400,
+               # 旧常量保留供披露对照；合并封顶自 R4 起按分量硬顶
                "absolute_max_mib": 16384},
 }
 
@@ -122,15 +129,22 @@ def unit_fit_count(room_mib, base_mib, unit_mib):
     return (room - int(base_mib)) // int(unit_mib)
 
 
-def prior_merge(component_mib, samples):
+def prior_merge(component_mib, samples, hard_cap_mib=None):
+    """实测先验合并（设计 v1 §4.5 / 复核 R4 中 1）：ceil(1.08 × 最近
+    8 样本最大值)，封顶按分量硬顶——默认 py+eng 合计 10240（变异包
+    口径）；引擎档等调用方按单位显式传 `hard_cap_mib`（如 4096）。
+    只升不降：下限为静态价。较旧口径（1.10 / 16384）收紧——单次尖峰
+    封顶后仍可批 1 包，防 14 天锁死。"""
     pri = POLICY["priors"]
     clean = [int(s) for s in (samples or [])[-int(pri["max_samples"]):]
              if int(s) > 0]
     if len(clean) < int(pri["min_samples"]):
         return component_mib
     peak = max(clean)
-    raised = -(-peak * 110 // 100)
-    return max(component_mib, min(raised, int(pri["absolute_max_mib"])))
+    cap = int(hard_cap_mib) if hard_cap_mib is not None \
+        else int(pri["bundle_hard_cap_mib"])
+    raised = -(-int(pri["raise_num"]) * peak // int(pri["raise_den"]))
+    return max(int(component_mib), min(cap, raised))
 
 
 def replan_step(now, last_replan, last_effective, low_streak, room_now,
@@ -187,11 +201,16 @@ def _fit_unit_set(profile, request, room_total_mib, cpu_allowed_weight,
     remaining_cpu = cpu_allowed_weight - int(committed.get("cpu_weight", 0))
     base = profile["base_mib"]
     first = True
+
+    def _price(name):
+        unit = profile["units"][name]
+        if prior_prices and name in prior_prices:
+            return int(prior_prices[name])
+        return int(unit["mib"])
+
     for unit_name, want in request["units"].items():
         unit = profile["units"][unit_name]
-        price = int(unit["mib"])
-        if prior_prices and unit_name in prior_prices:
-            price = int(prior_prices[unit_name])
+        price = _price(unit_name)
         weight = max(1, int(unit["weight"]))
         want = max(0, int(want))
         if profile.get("force_k1"):
@@ -201,8 +220,8 @@ def _fit_unit_set(profile, request, room_total_mib, cpu_allowed_weight,
             fit_cpu = remaining_cpu
             first = False
         elif arms_parallel:
-            prev_mem = sum(profile["units"][n]["mib"] * c
-                           for n, c in granted.items())
+            # 复核 R4 高 2：并行臂各臂扣减与承诺计价（_quota_for）同价
+            prev_mem = sum(_price(n) * c for n, c in granted.items())
             prev_wt = sum(profile["units"][n]["weight"] * c
                           for n, c in granted.items())
             fit_room = remaining_mem - prev_mem

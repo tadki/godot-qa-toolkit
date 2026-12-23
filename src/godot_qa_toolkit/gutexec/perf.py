@@ -312,10 +312,11 @@ def _load_prior_doc(root: str, bucket: dict) -> "dict | None":
 
 def load_prior_mib(component: str, *, binary_kind: str, channel: str,
                    project_root=None, scale_tier: str = "unknown",
-                   static_mib: int) -> int:
+                   static_mib: int, hard_cap_mib: "int | None" = None) -> int:
     """实测内存先验读口（高 2/§SPEC-007）：最近 8 样本、<4 回静态、
-    只升不降、14 天过期回静态、按项目/机器分桶隔离（设计 v1 §4.5）。
-    只读，绝不创建目录或文件。"""
+    只升不降、14 天过期回静态、按项目/机器分桶隔离（设计 v1 §4.5）；
+    抬价封顶按单位档传 `hard_cap_mib`（复核 R4 中 1）。只读，绝不
+    创建目录或文件。"""
     root = peek_root()
     if root is None:
         return int(static_mib)
@@ -327,7 +328,8 @@ def load_prior_mib(component: str, *, binary_kind: str, channel: str,
     if time.time() - float(doc.get("updated_at", 0.0)) \
             > float(POLICY["priors"].get("expiry_s", _PRIORS_EXPIRY_S)):
         return int(static_mib)
-    return prior_merge(int(static_mib), doc["samples"])
+    return prior_merge(int(static_mib), doc["samples"],
+                       hard_cap_mib=hard_cap_mib)
 
 
 def record_prior_sample(component: str, sample_mib: int, *,
@@ -364,18 +366,25 @@ def record_prior_sample(component: str, sample_mib: int, *,
 
 def _with_prior_prices(request: dict) -> dict:
     """高 2：按分桶先验读取抬价后的单位价并注入 `prior_prices`
-    （无样本/过期时保持静态价；只影响计价，不影响互斥安全）。"""
+    （无样本/过期时保持静态价；只影响计价，不影响互斥安全）。抬价
+    封顶按设计 v1 §4.5 分量口径（复核 R4 中 1）：变异包 10240、纯
+    引擎档 4096、纯 Python 档 6144。"""
     prices = {}
     profile = PROFILES[request["entry"]]
     binary_kind = str(request.get("binary_kind") or "unknown")
     channel = str(request.get("channel") or "unknown")
     scale_tier = str(request.get("scale_tier") or "unknown")
+    unit_caps = POLICY["priors"]["unit_hard_cap_mib"]
+    comp_caps = POLICY["priors"]["component_hard_cap_mib"]
     for unit_name in request.get("units") or {}:
         unit = profile["units"][unit_name]
+        cap = unit_caps.get(unit_name) or comp_caps[
+            "engine" if int(unit.get("engine", 0)) else "py_worker"]
         prices[unit_name] = load_prior_mib(
             unit_name, binary_kind=binary_kind, channel=channel,
             project_root=request.get("project_root"),
-            scale_tier=scale_tier, static_mib=int(unit["mib"]))
+            scale_tier=scale_tier, static_mib=int(unit["mib"]),
+            hard_cap_mib=cap)
     if prices:
         request["prior_prices"] = prices
     return request
@@ -629,6 +638,9 @@ class Hold:
         self._actual["replans"] += stats["replans"]
         self._actual["downgrades"] += stats["downgrades"]
         self._actual["upgrades"] += stats["upgrades"]
+        self._actual["upgrades_denied"] = \
+            self._actual.get("upgrades_denied", 0) \
+            + stats.get("upgrades_denied", 0)
         self._actual["peak_inflight"] = max(self._actual["peak_inflight"],
                                             stats["peak_inflight"])
         return results

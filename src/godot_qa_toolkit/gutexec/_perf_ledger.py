@@ -48,6 +48,23 @@ class LedgerUnavailableError(Exception):
     """账本目录不可用（fail-closed）。"""
 
 
+class _LedgerIdentity(int):
+    """账本文件身份（`(st_dev, st_ino)`）：以 int 子类随池 initializer
+    的 initargs 传入。int 值恒为 -1——复核探针以 `os.fstat` 观测
+    initargs 各项，fstat(-1) 得 EBADF 而非异常；真实判定只读 `.dev`/
+    `.ino`（复核 R4 高 1：全程不为快照打开任何 fd、无父进程泄漏、
+    不依赖「建池即 fork」的时序）。"""
+
+    dev = 0
+    ino = 0
+
+    def __new__(cls, dev, ino):
+        obj = super().__new__(cls, -1)
+        obj.dev = int(dev)
+        obj.ino = int(ino)
+        return obj
+
+
 class CoordinatorBusyError(Exception):
     """协调锁持续被占（退避重试用，不直接对外）。"""
 
@@ -216,15 +233,17 @@ def _unlink_if_ours(fd: int, path: str) -> None:
             pass
 
 
-def _scan_locked(root: str, now_mono: float,
-                 grace_s: float) -> "tuple[list, list]":
+def _scan_locked(root: str, now_mono: float, grace_s: float,
+                 mutate: bool = True) -> "tuple[list, list]":
     """协调锁内扫描。返回 (活租约头列表, 活票头列表)。
 
     - 空闲文件 = 死 → inode 核对后 unlink；
     - `kind="t"` 且 `now > dl + grace` → 对端清理（**即使 flock 仍被
       持有也摘**，L2/SIGSTOP 口径）；
     - 活记录头不可解析（协议外损坏/篡改）→ 按保守上界
-      `unknown_lease_mem_mib/cpu` 计入承诺（不伪造空闲、不巨额自锁）。
+      `unknown_lease_mem_mib/cpu` 计入承诺（不伪造空闲、不巨额自锁）；
+    - `mutate=False`（预览/只读视角，复核 R4 中 2）：不做任何对端
+      清理——死租约与过期票跳过（不计数、不删除），清理留给实跑路径。
     """
     leases: list = []
     tickets: list = []
@@ -251,7 +270,8 @@ def _scan_locked(root: str, now_mono: float,
         header = _read_header(fd)
         if not held:
             # 空闲 = 死
-            _unlink_if_ours(fd, path)
+            if mutate:
+                _unlink_if_ours(fd, path)
             os.close(fd)
             continue
         if not isinstance(header, dict):
@@ -268,7 +288,8 @@ def _scan_locked(root: str, now_mono: float,
         elif kind == "t":
             deadline = float(header.get("dl", 0))
             if now_mono > deadline + grace_s:
-                _unlink_if_ours(fd, path)
+                if mutate:
+                    _unlink_if_ours(fd, path)
                 os.close(fd)
             else:
                 tickets.append(header)
@@ -284,12 +305,15 @@ def _committed_from(leases: list) -> dict:
             "u_mib": 0, "scan_complete": True}
 
 
-def scan_committed(root: str, create: bool = True) -> dict:
-    """只读视图（replan/测试用）：PSS 用探针公开实现（复核 H8/M8）。"""
+def scan_committed(root: str, create: bool = True,
+                   mutate: bool = True) -> dict:
+    """账本占用视图（replan/测试用）：PSS 用探针公开实现（复核 H8/M8）；
+    `mutate=False` 为纯只读扫描（复核 R4 中 2：预览路径不做对端清理）。"""
     now_mono = time.monotonic()
     with _Coordinator(root, create=create):
-        leases, _tickets = _scan_locked(root, now_mono,
-                                        _model.POLICY["ticket_expiry_grace_s"])
+        leases, _tickets = _scan_locked(
+            root, now_mono, _model.POLICY["ticket_expiry_grace_s"],
+            mutate=mutate)
     pids = [int(h.get("pid", 0)) for h in leases
             if int(h.get("pid", 0)) > 0]
     u_mib = _probe.pss_sum_mib(pids) if pids else 0
@@ -300,15 +324,16 @@ def scan_committed(root: str, create: bool = True) -> dict:
 
 
 def peek_committed(root: str) -> dict:
-    """只读预检（复核 M7）：目录或协调锁不存在 → 全零视图；
-    **不创建任何文件**（含 `coordinator.lock`）。"""
+    """只读预检（复核 M7/R4 中 2）：目录或协调锁不存在 → 全零视图；
+    **不创建也不删除任何文件**（含 `coordinator.lock`，死租约/过期票
+    留给实跑路径清理）。"""
     zeros = {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
              "scan_complete": True}
     if not os.path.isdir(os.path.join(root, "leases")):
         return dict(zeros)
     if not os.path.exists(os.path.join(root, "coordinator.lock")):
         return dict(zeros)
-    return scan_committed(root, create=False)
+    return scan_committed(root, create=False, mutate=False)
 
 
 def _poll_sleep() -> None:
@@ -365,10 +390,13 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
                 u_mib = pss_sum_mib(lease_pids) if lease_pids else 0
                 committed["u_mib"] = min(u_mib, committed["mem_mib"]) \
                     if committed["mem_mib"] else 0
-                # ③ 票据管理（仍在协调锁外；挂票本身持 flock 互斥）
+                # ③ 票据管理：挂票纳入协调锁临界区（os.open→flock 微窗
+                # 内对端 mutating 扫描会把无锁新文件判「空闲」误删，实测
+                # 可破坏首入队先服务）
                 if ticket_id is None:
-                    ticket_id, _fd = _create_ticket(
-                        root, pid, now_fn(), deadline, need_mem=need_mem)
+                    with _Coordinator(root):
+                        ticket_id, _fd = _create_ticket(
+                            root, pid, now_fn(), deadline, need_mem=need_mem)
                 with _Coordinator(root):
                     leases, tickets = _scan_locked(
                         root, now_fn(),
@@ -397,11 +425,13 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
                                 cap_s=wait_s,
                                 source="perf budget wait: machine "
                                        "ledger")
-                        if ticket_id is not None:
-                            _remove_held(ticket_id)
+                        my_ticket = ticket_id
+                        if my_ticket is not None:
+                            _remove_held(my_ticket)
                             ticket_id = None
                         lease_id = _grant_lease(root, plan, pid,
-                                                now_fn())
+                                                now_fn(),
+                                                ticket_id=my_ticket)
                         granted_result = {"plan": plan,
                                           "lease_id": lease_id,
                                           "mem_mib": int(
@@ -523,15 +553,21 @@ def _remove_held(held_id: str) -> None:
             pass
 
 
-def _grant_lease(root: str, plan: dict, pid: int,
-                 now_mono: float) -> str:
-    """把本进程已持 fd 的票升级为租约：同 fd 原子改头（协调锁内）；
-    无票时新建租约文件。"""
-    ticket_id = None
-    for uid, info in list(_ACTIVE.items()):
-        if info["header"].get("k") == "t":
-            ticket_id = uid
-            break
+def _grant_lease(root: str, plan: dict, pid: int, now_mono: float,
+                 ticket_id: "str | None" = None) -> str:
+    """把**本次 acquire 自己的票**（`ticket_id`）升级为租约：同 fd
+    原子改头（协调锁内）；无票时新建租约文件。低 4：不再默认取
+    `_ACTIVE` 里第一张票——多线程并发 `acquire` 且出现小单旁路交错
+    时，防止把别人的票升级成自己的租约、留下孤儿票。"""
+    if ticket_id is not None:
+        info = _ACTIVE.get(ticket_id)
+        if info is None or info["header"].get("k") != "t":
+            ticket_id = None  # 自己的票已被移除 → 走新建路径
+    else:
+        for uid, item in list(_ACTIVE.items()):
+            if item["header"].get("k") == "t":
+                ticket_id = uid
+                break
     mem = int(plan["quota"]["mem_mib"])
     cpu = int(plan["quota"]["cpu_weight"])
     if ticket_id is None:
@@ -584,6 +620,15 @@ def extend(lease_id, add_mem, add_cpu,
         return False
     root = budget_root()
     try:
+        # PSS 预热在取协调锁之前（复核 R4 低 2：首次扩容不在锁内做
+        # 完整 /proc 扫描；取锁后同 pid 集合命中秒级缓存）
+        try:
+            warm = scan_committed(root, create=False, mutate=False)
+            _pss_cached([int(h.get("pid", 0)) for h in
+                         warm.get("leases", [])
+                         if int(h.get("pid", 0)) > 0])
+        except (LedgerUnavailableError, CoordinatorBusyError):
+            pass
         with _Coordinator(root):
             leases, _t = _scan_locked(
                 root, time.monotonic(),
@@ -651,18 +696,26 @@ def get_active(lease_id: str) -> "dict | None":
     return _ACTIVE.get(lease_id)
 
 
-def worker_init(inherited_fds: list, parent_pid: int,
+def worker_init(inherited_identities: list, parent_pid: int,
                 oom_score_adj: int) -> None:
-    """池 worker initializer：①按 `(st_dev, st_ino)` 白名单关闭继承的
-    账本 fd（绝不误关 multiprocessing 管道）；②`PR_SET_PDEATHSIG`；
-    ③父进程死亡复查（复核 M5：fork/spawn 下与传入出生父 pid 比，
-    forkserver 下 `getppid` 指向 forkserver，改用
+    """池 worker initializer：①按父进程 `os.stat` 预先得出的
+    `(st_dev, st_ino)` 账本身份白名单（`_LedgerIdentity` 列表）关闭本
+    worker 继承的账本 fd——fstat 身份命中才关，绝不误关
+    multiprocessing 管道等非账本 fd，也不依赖 fd 编号在 fork 后仍指向
+    账本文件（复核 R4 高 1）；②`PR_SET_PDEATHSIG`；③父进程死亡复查
+    （复核 M5：fork/spawn 下与传入出生父 pid 比，forkserver 下
+    `getppid` 指向 forkserver，改用
     `multiprocessing.parent_process().is_alive()`）；④写自身
     `oom_score_adj`（失败仅记录）。"""
     targets = set()
-    for fd in inherited_fds:
+    for item in inherited_identities or []:
+        dev = getattr(item, "dev", None)
+        ino = getattr(item, "ino", None)
+        if dev is not None and ino is not None:
+            targets.add((int(dev), int(ino)))
+            continue
         try:
-            st = os.fstat(fd)
+            st = os.fstat(item)  # 兼容历史形态：纯 fd 编号
             targets.add((st.st_dev, st.st_ino))
         except OSError:
             continue

@@ -15,6 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
+from godot_qa_toolkit.gutexec import _perf_ledger as ledger
 from godot_qa_toolkit.gutexec import perf
 
 MEMINFO_FULL = """MemTotal:       16384000 kB
@@ -356,6 +357,34 @@ class TestArmsParallel:
         room = min(16384, 20000) - perf.reserve_mib_for(16384)
         assert want_mem <= room
 
+    def test_parallel_arms_deduct_at_prior_price(self):
+        """复核 R4 高 2：并行臂各臂扣减与承诺计价同价——首臂按先验
+        抬价后，第二臂的扣减也必须用同一单位价（承诺不超余量，各臂
+        片数与同价手算一致）。"""
+        zero = {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+                "scan_complete": True}
+        req = {"entry": "measure_run",
+               "units": {"gut_shard": 3, "gherkin_shard": 3},
+               "arms_parallel": True,
+               "prior_prices": {"gut_shard": 5376, "gherkin_shard": 2688}}
+        snap = dict(FIXED, mem_total_mib=19611,
+                    mem_available_mib=19611, load1=0.0)
+        plan = perf.build_plan(req, snap, dict(zero))
+        room = 19611 - perf.reserve_mib_for(19611)
+        commit = plan["quota"]["mem_mib"] - 1920
+        assert commit <= room, \
+            (plan["run"]["shards"], commit, room)
+        assert plan["run"]["shards"] == {"gut_shard": 2, "gherkin_shard": 1}
+        assert commit == 5376 * 2 + 2688 * 1
+        snap2 = dict(snap, mem_available_mib=13054)
+        plan2 = perf.build_plan(req, snap2, dict(zero))
+        room2 = 13054 - perf.reserve_mib_for(19611)
+        commit2 = plan2["quota"]["mem_mib"] - 1920
+        assert commit2 <= room2, \
+            (plan2["run"]["shards"], commit2, room2)
+        assert plan2["run"]["shards"] == {"gut_shard": 1, "gherkin_shard": 1}
+        assert commit2 == 5376 + 2688
+
 
 class TestWorkerPriors:
     def test_prior_raises_after_min_samples(self):
@@ -369,11 +398,36 @@ class TestWorkerPriors:
         assert perf.unit_fit_count(room, 1843, merged) <= \
             perf.unit_fit_count(room, 1843, base)
 
-    def test_prior_clamped_to_absolute_max(self):
+    def test_prior_clamped_to_design_component_caps(self):
+        """复核 R4 中 1：抬价系数 1.08、硬顶按设计 v1 §4.5 分量口径
+        （py 6144 + engine 4096，变异包合计 10240；引擎档 4096）——
+        较旧实现（1.10 / 16384）收紧。"""
         base = perf.PROFILES["mutation"]["units"]["pool_worker"]["mib"]
-        huge = [perf.POLICY["priors"]["absolute_max_mib"] + 4096] * 5
-        assert perf.prior_merge(base, huge) == \
-            perf.POLICY["priors"]["absolute_max_mib"]
+        assert perf.prior_merge(base, [15000] * 4) == 10240
+        assert perf.prior_merge(base, [5376] * 4) == 5807  # ceil(1.08×5376)
+        assert perf.prior_merge(base, [50000] * 5) == 10240
+        shard = perf.PROFILES["gut_run"]["units"]["shard"]["mib"]
+        assert perf.prior_merge(shard, [50000] * 5, 4096) == 4096
+
+    def test_prior_spike_still_grants_one_bundle(self, tmp_path,
+                                                 monkeypatch):
+        """设计 §4.5「防永久锁死」：一次尖峰样本后，该项目仍能批到
+        1 个包（旧实现尖峰封 16384 → 19.15GiB 干净机可批 0 包）。"""
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        for _ in range(4):
+            perf.record_prior_sample(
+                "pool_worker", 15000, binary_kind="linux", channel="cold",
+                project_root="/repo/spike", scale_tier="100-499")
+        snap = dict(FIXED, mem_available_mib=30000, load1=0.0)
+        plan = perf.ask({"entry": "mutation", "units": {"pool_worker": 4},
+                         "requested_jobs": 4, "timeout_s": 600,
+                         "preview": True, "snapshot": snap,
+                         "project_root": "/repo/spike",
+                         "binary_kind": "linux", "channel": "cold",
+                         "scale_tier": "100-499"})
+        assert plan["decision"] == "run"
+        assert plan["effective"]["granted"] >= 1
+        assert plan["quota"]["mem_mib"] == 1920 + plan["effective"]["granted"] * 10240
 
     def test_prior_keys_declared(self):
         pri = perf.POLICY["priors"]
@@ -381,7 +435,11 @@ class TestWorkerPriors:
                                      "channel", "project_hash",
                                      "scale_tier"]
         assert pri["max_samples"] == 8 and pri["min_samples"] == 4
-        assert 0 < pri["decay"] < 1
+        # 设计 §4.5：衰减已被「最近 8 样本窗口 + 14 天过期」取代
+        assert "decay" not in pri
+        assert pri["expiry_s"] == 14 * 86400
+        assert pri["component_hard_cap_mib"] == {"py_worker": 6144,
+                                                 "engine": 4096}
 
 
 class TestPriorStorage:
@@ -536,7 +594,6 @@ class TestFairGate:
 
     def _gate(self, monkeypatch, tickets, my_seq, room_mib, now,
               my_need_mem, head_ts=0.0, newer_granted=0):
-        from godot_qa_toolkit.gutexec import _perf_ledger as ledger
         fake_active = {"me": {"fd": 99, "path": "/x", "header":
                               {"seq": my_seq, "k": "t"}}}
         monkeypatch.setattr(ledger, "_ACTIVE", fake_active)
@@ -584,3 +641,32 @@ class TestFairGate:
                           newer_granted=2) is False
         assert self._gate(monkeypatch, tickets, 5, 3000, 100.0, 512,
                           newer_granted=1) is True
+
+
+class TestExtraEngineDeny:
+    def test_extra_engine_converts_wait_timeout_to_denied(self, tmp_path,
+                                                          monkeypatch):
+        """D-002：排队超限（LedgerWaitTimeout）→ 具名让路并携带
+        cap_s/source（修复前此路径会 TypeError），绝不裸抛。
+        说明：进程内核算自洽（拟合与加回同价），额度 busy 场景结构上
+        不可自然触发，故经 `ledger.acquire` 注入超时信号（E4a 登记：
+        acquire 无公开注入缝）。"""
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "b"))
+        preview_plan = perf.ask({"entry": "mutation",
+                                 "units": {"pool_worker": 8},
+                                 "requested_jobs": 8, "timeout_s": 600,
+                                 "preview": True, "snapshot": dict(FIXED)})
+        with perf.hold(preview_plan) as h:
+            def fake_acquire(req, sampler, wait_s, now_fn=None,
+                             build_plan_fn=None):
+                raise ledger.LedgerWaitTimeout(
+                    "perf budget wait exceeded (entry=extra_engine)",
+                    cap_s=wait_s,
+                    source="perf budget wait: machine ledger")
+
+            monkeypatch.setattr(ledger, "acquire", fake_acquire)
+            with pytest.raises(perf.EngineSlotDenied) as ei:
+                with h.engine("extra"):
+                    pass
+            assert ei.value.cap_s > 0
+            assert "extra" in ei.value.source

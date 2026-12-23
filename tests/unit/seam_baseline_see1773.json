@@ -1370,7 +1370,6 @@
   "tests/unit/test_see1796_dynamic_budget.py|godot_qa_toolkit.gutexec|_perf_ledger": 1,
   "tests/unit/test_see1796_dynamic_budget.py|godot_qa_toolkit.gutexec._perf_ledger|_ACTIVE": 1,
   "tests/unit/test_see1796_dynamic_budget.py|godot_qa_toolkit.gutexec._perf_ledger|_fair_to_grant": 1,
-  "tests/unit/test_see1796_perf_api.py|godot_qa_toolkit.gutexec|_perf_ledger": 1,
   "tests/integration/test_see1796_cross_process_budget.py|godot_qa_toolkit.gutexec|_perf_ledger": 1
  }
 }

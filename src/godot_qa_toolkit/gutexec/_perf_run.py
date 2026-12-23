@@ -26,39 +26,33 @@ def _is_real_pool(factory) -> bool:
 def budgeted_pool_factory(factory):
     """包装池工厂：真 `ProcessPoolExecutor` 注入 worker initializer
     （关继承账本 fd + pdeathsig + oom_score_adj），替身工厂只传
-    `max_workers`。快照 fd 只作白名单凭据：建池（fork 完成继承）后
-    立即在父进程关闭，绝不泄漏（复核 M5）。"""
+    `max_workers`。快照以 `(st_dev, st_ino)` 身份（`_LedgerIdentity`）
+    随 initargs 传入：全程不为快照打开任何 fd、父进程零 fd 泄漏、
+    不依赖「建池即 fork」的时序（复核 R4 高 1——`ProcessPoolExecutor`
+    首次 submit 才 fork，fd 编号在建池与 fork 之间会被管道复用）。
+    预算根走只读视角（低 1：回退/无租约 Hold 不产生写副作用）。"""
 
     def make(max_workers: int):
         if _is_real_pool(factory):
-            snapshot_fds: list = []
+            identities = []
             try:
-                root = ledger.budget_root()
-                leases_dir = os.path.join(root, "leases")
-                for name in sorted(os.listdir(leases_dir)):
-                    path = os.path.join(leases_dir, name)
-                    try:
-                        fd = os.open(path, os.O_RDONLY)
-                        os.fstat(fd)
-                        snapshot_fds.append(fd)
-                    except OSError:
-                        continue
-            except Exception:
-                snapshot_fds = []
-            try:
-                return factory(
-                    max_workers=max_workers,
-                    initializer=ledger.worker_init,
-                    initargs=(snapshot_fds, os.getpid(),
-                              model.POLICY["oom_score_adj"]))
-            finally:
-                # M5：池已建（子进程已继承自己的 fd 副本），父进程的
-                # 快照 fd 用毕即关
-                for fd in snapshot_fds:
-                    try:
-                        os.close(fd)
-                    except OSError:
-                        pass
+                root = ledger.peek_root()
+                if root is not None:
+                    leases_dir = os.path.join(root, "leases")
+                    for name in sorted(os.listdir(leases_dir)):
+                        try:
+                            st = os.stat(os.path.join(leases_dir, name))
+                        except OSError:
+                            continue
+                        identities.append(
+                            ledger._LedgerIdentity(st.st_dev, st.st_ino))
+            except OSError:
+                identities = []
+            return factory(
+                max_workers=max_workers,
+                initializer=ledger.worker_init,
+                initargs=(identities, os.getpid(),
+                          model.POLICY["oom_score_adj"]))
         return factory(max_workers=max_workers)
 
     return make
@@ -109,6 +103,10 @@ def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
                 last_effective=last_effective, low_streak=low_streak,
                 room_now=room_now, requested=requested)
             state["last_replan"] = now
+            # 节拍在 dispatch 内逐迭代同样生效（§SPEC-019：最早每
+            # interval_s 重看一次）——否则被拒升级的 continue 回路会在
+            # 同一时刻再次触发 replan
+            last_replan = now
             if action == "down":
                 last_effective = max(1, value)
                 effective_setter(last_effective)

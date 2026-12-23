@@ -547,6 +547,29 @@ class TestExtraEngineGate:
                     pass
             assert isinstance(ei.value, perf.PerfError)
 
+    def test_extra_engine_converts_wait_timeout_to_denied(self, tmp_path,
+                                                          monkeypatch):
+        # D-002：排队超限（LedgerWaitTimeout）→ 具名让路并携带
+        # cap_s/source（修复前此路径会 TypeError），绝不裸抛。
+        # 说明：进程内核算自洽（拟合与加回同价），额度 busy 场景结构上
+        # 不可自然触发，故经 ledger.acquire 注入超时信号。
+        _budget_dir(tmp_path, monkeypatch)
+        preview_plan = perf.ask(_plan_request(preview=True))
+        with perf.hold(preview_plan) as h:
+            def fake_acquire(req, sampler, wait_s, now_fn=None,
+                             build_plan_fn=None):
+                raise ledger.LedgerWaitTimeout(
+                    "perf budget wait exceeded (entry=extra_engine)",
+                    cap_s=wait_s,
+                    source="perf budget wait: machine ledger")
+
+            monkeypatch.setattr(ledger, "acquire", fake_acquire)
+            with pytest.raises(perf.EngineSlotDenied) as ei:
+                with h.engine("extra"):
+                    pass
+            assert ei.value.cap_s > 0
+            assert "extra" in ei.value.source
+
     def test_import_kind_uses_session_slots_first(self, tmp_path,
                                                   monkeypatch):
         _budget_dir(tmp_path, monkeypatch)

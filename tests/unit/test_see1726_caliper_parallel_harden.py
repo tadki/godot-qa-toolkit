@@ -316,8 +316,8 @@ def test_parallel_happy_path_partitions_and_discloses(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("n, req, cap, slices, reason", [
-    (3, 4, "8", 3, "mutation_sites"),   # 位点数 < 请求并发
-    (7, 4, "2", 2, "jobs_cap"),         # cap 钳制生效并发
+    (3, 4, "8", 3, "mutation_sites"),   # 位点数 < 请求并发（单元钳制优先）
+    (7, 4, "2", 2, "jobs_cap"),         # env=2 最紧 → jobs_cap 保形
 ])
 def test_parallel_discloses_real_concurrency_and_reason(
         tmp_path, monkeypatch, n, req, cap, slices, reason):
@@ -332,15 +332,8 @@ def test_parallel_discloses_real_concurrency_and_reason(
     assert s["chunk_slices"] == slices
     assert s["jobs"] == slices              # 真实并发 = min(有效 jobs, 片数)
     assert s["requested_jobs"] == req
-    # SEE-1796 2A 返修：jobs_cap 旧键经 perf.refine_limit_reason 细化
-    # （§5.3：CPU 紧→load_budget；env 最紧→jobs_cap 保形）
-    expected = reason
-    if reason == "jobs_cap":
-        from godot_qa_toolkit.gutexec import perf as _perf
-        _mem, _cpu = _perf.entry_cap_fits(_perf.snapshot_cached(),
-                                          "mutation")
-        expected = _perf.refine_limit_reason("jobs_cap", _mem, _cpu, None)
-    assert s["jobs_limit_reason"] == expected
+    # 精确预期码（高 2：env 参与原因判定；不再调被测函数算期望）
+    assert s["jobs_limit_reason"] == reason
 
 
 def test_parallel_baseline_elapsed_counted_once(tmp_path, monkeypatch):

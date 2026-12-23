@@ -27,7 +27,6 @@ import math
 import os
 import sys
 from pathlib import Path
-import time
 
 SCHEMA = "gqt-mutation-eta/1"
 SCOPE = "command_wall"
@@ -564,90 +563,3 @@ def stderr_line(eta: dict) -> str:
                 f"range=[{lo}s, {hi}s] — no point estimate")
     reason = "; ".join(eta.get("reasons") or ["unknown"])
     return f"mutation ETA: unavailable reason={reason}"
-
-def _impl_calibration_numbers(envelope: dict, summary: dict, wall,
-                              _cands: list) -> tuple:
-    """尾段回填样本的直测数值：last_done（各分片末次完成时刻最大值）、
-    CLI 相位、step_s、post_run_s（尾段）与 impl_overhead_s。"""
-    last_done = _last_completion(_cands)
-    _phase, _step, _tail, _overh = _calibration_step_tail(
-        envelope, summary, wall, last_done)
-    return last_done, _phase, _step, _tail, _overh
-
-
-def _last_completion(_cands: list) -> "float | None":
-    """SEE-1754 §SPEC-026 提交 B：各分片末次完成时刻最大值（同通道）——
-    尾段 = run 结束 − 该时刻，供下次 dry-run 的尾段先验。"""
-    last_done = None
-    for c in _cands:
-        for e in c.get("history") or []:
-            le = float(e.get("elapsed_s") or 0.0)
-            if last_done is None or le > last_done:
-                last_done = le
-    return last_done
-
-
-def _calibration_step_tail(envelope: dict, summary: dict, wall,
-                           last_done: "float | None") -> tuple:
-    """§SPEC-027/029 修正页 B + §SPEC-032 M4：CLI 相位、稳态步长、尾段
-    与 impl 固定开销的直测值。"""
-    # §SPEC-027：CLI 相位随同一条收尾样本入校准存储（可选字段）。
-    _phase = envelope.get("pre_impl_s")
-    # step_s = Σ per-site 执行 / 位点数；impl_overhead_s = wall −
-    # 轮数×步长 − 尾段（worker/pool/slot 固定项，静态模型加回）。
-    _executed = int(summary.get("executed")
-                    or summary.get("mutants") or 0)
-    _jobs_eff = max(int(envelope.get("jobs") or 1), 1)
-    _pm = float((envelope.get("stage_timings") or {})
-                .get("per_mutant") or 0.0)
-    _step = (round(_pm / _executed, 3)
-             if _pm > 0 and _executed > 0 else None)
-    _tail = None
-    if last_done is not None:
-        # §SPEC-029：history elapsed 自本提交起为 command 基点（含
-        # CLI 相位），尾段必须与完成时刻同钟——run 总长（command 基
-        # 准）= pre_impl + wall(impl 段)；旧公式 wall − last_done 在
-        # 新基点下为负（r9 实证 −2.84s 污染尾段史）。
-        _pre = float(envelope.get("pre_impl_s") or 0.0)
-        _tail = round(_pre + float(wall) - last_done, 3)
-    _overh = None
-    if _step is not None:
-        _overh = _impl_overhead(envelope, float(wall), _executed,
-                                _jobs_eff, _step, _tail)
-    return _phase, _step, _tail, _overh
-
-
-def _impl_overhead(envelope: dict, wall: float, executed: int,
-                   jobs_eff: int, step: float,
-                   tail: "float | None") -> float:
-    """§SPEC-032 M4：一次性固定项（baseline/farm/prewarm/import 等）由
-    静态模型经 priors/map 独立加回——overhead 样本先扣除防双计；
-    slot_sync/worker_boot 等经常性项留在 overhead。"""
-    import math as _math
-    from ..stagetiming import ETA_FIXED_STAGE_KEYS
-    _st = envelope.get("stage_timings") or {}
-    _one_shot = sum(float(_st.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
-    _work = max(1, _math.ceil(executed / jobs_eff)) * step
-    return round(max(wall - _work - _one_shot
-                     - (float(tail) if tail is not None else 0.0), 0.0), 3)
-
-
-def _emit_leg_sample(project_root: str, res: str, last_done: "float | None",
-                     phase: "float | None", step: "float | None",
-                     tail: "float | None",
-                     overh: "float | None") -> bool:
-    """record_file_leg 单写者落盘（有完成点带 post_run_s；否则仅相位/步长）。
-    返回 record_file_leg 的真实落盘结果（§SPEC-034 calibration_recorded）。"""
-    from .eta import record_file_leg as _rfl
-    if last_done is not None:
-        return _rfl(project_root, res, {
-            "leg_s": 0.0, "post_run_s": tail,
-            "pre_impl_s": phase, "step_s": step,
-            "impl_overhead_s": overh,
-            "channel": "parallel", "at": round(time.time(), 3)})
-    if phase is not None or step is not None:
-        return _rfl(project_root, res, {
-            "leg_s": 0.0, "pre_impl_s": phase, "step_s": step,
-            "impl_overhead_s": overh,
-            "channel": "parallel", "at": round(time.time(), 3)})
-    return False

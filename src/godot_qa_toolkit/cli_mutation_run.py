@@ -161,28 +161,19 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # SEE-1772 §SPEC-007 I17：run 从零收口 run_lifecycle.reset_run_state。
     from .mutation.run_lifecycle import reset_run_state
     reset_run_state(args.project_root)
-    # SEE-1796 Code 2A：串行面持 mutation_serial 租约（卡尺并行面由池
-    # 租约覆盖不重复扣账；dry-run 走 preview 零账本零文件）。
+    # SEE-1796 2A：串行面经 perf.lease_scope 持 mutation_serial 租约。
+    from contextlib import nullcontext as _nullc
     from .gutexec import perf
-    from contextlib import ExitStack as _ES
     _sel = (getattr(args, "mutation", None) is not None
             or getattr(args, "lines", None) is not None)
     _caliper = (_sel and getattr(args, "mutation", None) is None
                 and int(getattr(args, "jobs", 0) or 0) > 1)
-    with _ES() as _stack:
-        _hold = None
-        _dry_block = None
-        if not _caliper:
-            _plan = perf.ask({"entry": "mutation_serial",
-                              "units": {"engine": 1},
-                              "timeout_s": int(args.timeout or 600),
-                              "project_root": str(args.project_root),
-                              **({"preview": True} if args.dry_run else {})})
-            if args.dry_run:
-                _dry_block = perf.disclosure_block(_plan)
-            else:
-                _hold = _stack.enter_context(perf.hold(_plan))
-            result = run_mutation(
+    _req = {"entry": "mutation_serial", "units": {"engine": 1},
+            "timeout_s": int(args.timeout or 600), "project_root": args.project_root}
+    _scope = (_nullc((None, None)) if _caliper
+              else perf.lease_scope(_req, args.dry_run))
+    with _scope as (_hold, _dry_block):
+        result = run_mutation(
                 file_path=args.files[0],
                 project_root=args.project_root,
                 command_started_monotonic=command_started_monotonic,

@@ -16,6 +16,206 @@ from __future__ import annotations
 
 import math
 
+
+# gqt-perf-plan/1 顶层键与内部键（validate_plan 消费；perf.__all__ 面不变）
+PLAN_TOP_KEYS = ("schema", "decision", "entry", "mode", "run", "effective",
+                 "limits", "replan", "quota", "telemetry")
+INTERNAL_PLAN_KEYS = ("_perf_lease", "_perf_fail_detail", "_perf_request")
+PERF_SCHEMA = "gqt-perf-plan/1"
+ENGINE_KINDS = ("resident", "cold", "extra", "import")
+DECISIONS = ("run", "fail")
+MODES = ("dynamic", "legacy_cpu_only")
+FAIL_REASONS = ("budget_wait_timeout", "budget_unavailable")
+BUDGET_REASONS = ("memory_budget", "load_budget")
+EFFECTIVE_REASONS = BUDGET_REASONS + ("jobs_cap",) + FAIL_REASONS
+
+class PerfError(RuntimeError):
+    """perf 域错误基类。"""
+
+
+class PlanSchemaError(PerfError):
+    """计划 JSON 不符合 `gqt-perf-plan/1`。"""
+
+
+class PlanRequestError(PerfError):
+    """ask 请求不合法（未知 entry/unit、负数等）。"""
+
+
+class BudgetWaitTimeoutError(PerfError):
+    """预算/引擎额度等待超限（携带 cap_s 与 source）。"""
+
+    def __init__(self, message: str, cap_s: float, source: str) -> None:
+        super().__init__(message)
+        self.cap_s = cap_s
+        self.source = source
+
+
+class BudgetUnavailableError(PerfError):
+    """机器账本目录不可用（fail-closed）。"""
+
+
+class EngineSlotDenied(PerfError):
+    """第 2 并发引擎补额短等后让路（D-002：非 fatal，调用方应跳过）。"""
+
+    def __init__(self, message: str, cap_s: float = 0.0,
+                 source: str = "") -> None:
+        super().__init__(message)
+        self.cap_s = cap_s
+        self.source = source
+
+
+def validate_plan(plan: dict) -> None:
+    """校验 `gqt-perf-plan/1`；失败抛 `PlanSchemaError`。"""
+    if not isinstance(plan, dict):
+        raise PlanSchemaError("plan must be a dict")
+    for key in PLAN_TOP_KEYS:
+        if key not in plan:
+            raise PlanSchemaError(f"missing key: {key}")
+    for key in plan:
+        if key not in PLAN_TOP_KEYS and key not in INTERNAL_PLAN_KEYS:
+            raise PlanSchemaError(f"unknown key: {key}")
+    if plan["schema"] != PERF_SCHEMA:
+        raise PlanSchemaError(f"bad schema: {plan['schema']!r}")
+    if plan["decision"] not in DECISIONS:
+        raise PlanSchemaError(f"bad decision: {plan['decision']!r}")
+    if plan["mode"] not in MODES:
+        raise PlanSchemaError(f"bad mode: {plan['mode']!r}")
+    entry = plan.get("entry")
+    if not isinstance(entry, str) or not entry:
+        raise PlanSchemaError("bad entry")
+    run = plan["run"]
+    if not isinstance(run, dict):
+        raise PlanSchemaError("run must be a dict")
+    pool = run.get("pool")
+    if not isinstance(pool, dict):
+        raise PlanSchemaError("run.pool must be a dict")
+    for name in ("max_workers", "ceiling"):
+        value = pool.get(name)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise PlanSchemaError(f"run.pool.{name} must be int >= 0")
+    if plan["decision"] == "run" and pool["max_workers"] < 1:
+        raise PlanSchemaError("decision=run requires max_workers >= 1")
+    if plan["decision"] == "fail" and pool["max_workers"] != 0:
+        raise PlanSchemaError("decision=fail requires max_workers == 0")
+    shards = run.get("shards")
+    if shards is not None:
+        if not isinstance(shards, dict):
+            raise PlanSchemaError("run.shards must be dict or null")
+        for key, value in shards.items():
+            if not isinstance(key, str) or not isinstance(value, int) \
+                    or isinstance(value, bool) or value < 0:
+                raise PlanSchemaError("run.shards values must be int >= 0")
+    engine_slots = run.get("engine_slots")
+    if not isinstance(engine_slots, int) or isinstance(engine_slots, bool) \
+            or engine_slots < 0:
+        raise PlanSchemaError("run.engine_slots must be int >= 0")
+    process = run.get("process")
+    if not isinstance(process, dict) or \
+            not isinstance(process.get("oom_score_adj"), int):
+        raise PlanSchemaError("run.process.oom_score_adj must be int")
+    eff = plan["effective"]
+    if not isinstance(eff, dict):
+        raise PlanSchemaError("effective must be a dict")
+    for key in ("now", "granted", "requested"):
+        value = eff.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise PlanSchemaError(f"effective.{key} must be int >= 0")
+    if not isinstance(eff.get("clamped"), bool):
+        raise PlanSchemaError("effective.clamped must be bool")
+    reason = eff.get("reason")
+    if reason is not None and reason not in EFFECTIVE_REASONS:
+        raise PlanSchemaError(f"bad effective.reason: {reason!r}")
+    if plan["decision"] == "fail" and (
+            reason not in FAIL_REASONS and reason not in BUDGET_REASONS):
+        raise PlanSchemaError(
+            f"fail decision requires a named reason, got {reason!r}")
+    limits = plan["limits"]
+    if not isinstance(limits, dict):
+        raise PlanSchemaError("limits must be a dict")
+    for key in ("wait_s", "gate_wait_s"):
+        value = limits.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) \
+                or value < 0:
+            raise PlanSchemaError(f"limits.{key} must be number >= 0")
+    if not isinstance(limits.get("wait_source"), str):
+        raise PlanSchemaError("limits.wait_source must be str")
+    replan = plan["replan"]
+    if not isinstance(replan, dict) or \
+            not isinstance(replan.get("interval_s"), int) or \
+            not isinstance(replan.get("grow_dwell_s"), int):
+        raise PlanSchemaError("replan must have int interval_s/grow_dwell_s")
+    quota = plan["quota"]
+    if not isinstance(quota, dict):
+        raise PlanSchemaError("quota must be a dict")
+    for key in ("mem_mib", "cpu_weight", "reserve_mib", "cpu_cap_weight"):
+        value = quota.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise PlanSchemaError(f"quota.{key} must be int >= 0")
+    telemetry = plan["telemetry"]
+    if not isinstance(telemetry, dict):
+        raise PlanSchemaError("telemetry must be a dict")
+    for key in ("sampled_at", "ttl_s", "load1", "load5"):
+        value = telemetry.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise PlanSchemaError(f"telemetry.{key} must be number")
+    for key in ("mem_total_mib", "mem_available_mib", "reserve_mib",
+                "cores", "cpu_cap_weight"):
+        value = telemetry.get(key)
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise PlanSchemaError(f"telemetry.{key} must be int")
+    for key in ("cgroup_mem_max_mib", "cgroup_headroom_mib"):
+        value = telemetry.get(key)
+        if value is not None and not isinstance(value, int):
+            raise PlanSchemaError(f"telemetry.{key} must be int or null")
+
+
+def validate_request(request: dict) -> dict:
+    if not isinstance(request, dict):
+        raise PlanRequestError("request must be a dict")
+    entry = request.get("entry")
+    if entry not in PROFILES:
+        raise PlanRequestError(f"unknown entry: {entry!r}")
+    profile = PROFILES[entry]
+    units = request.get("units")
+    if not isinstance(units, dict):
+        raise PlanRequestError("units must be a dict")
+    total = 0
+    for name, count in units.items():
+        if name not in profile["units"]:
+            raise PlanRequestError(f"unknown unit for {entry}: {name!r}")
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise PlanRequestError(f"unit count must be int >= 0: {name}")
+        total += count
+    if total == 0:
+        raise PlanRequestError("units must request at least 1 unit")
+    requested_jobs = request.get("requested_jobs")
+    if requested_jobs is not None and (
+            not isinstance(requested_jobs, int)
+            or isinstance(requested_jobs, bool) or requested_jobs < 1):
+        raise PlanRequestError("requested_jobs must be int >= 1 or None")
+    timeout_s = request.get("timeout_s", 600)
+    if not isinstance(timeout_s, int) or isinstance(timeout_s, bool) \
+            or timeout_s < 1:
+        raise PlanRequestError("timeout_s must be int >= 1")
+    return request
+
+
+def refine_limit_reason(reason, mem_fit, cpu_fit, env_cap):
+    """限制原因码判定（设计 v1 §5.3，业务无关）：串行/单元原因优先不动；
+    `jobs_cap`（基准钳制）按 env/mem/cpu 三者最紧细化——env 最紧（含
+    平局）保持 `jobs_cap`，CPU 维紧 → `load_budget`，内存维紧 →
+    `memory_budget`。"""
+    prior = ("serial_fallback", "cost_prior", "caliper_serial",
+             "selection_groups", "mutation_sites")
+    if reason in prior or reason != "jobs_cap":
+        return reason
+    if env_cap is not None and env_cap <= min(mem_fit, cpu_fit):
+        return "jobs_cap"
+    if cpu_fit < mem_fit:
+        return "load_budget"
+    return "memory_budget"
+
+
 POLICY = {
     "reserve_floor_mib": 2048,
     "reserve_pct_num": 12,
@@ -313,7 +513,9 @@ def build_plan(request, snapshot, committed):
             reason = "memory_budget"
         else:
             reason = "load_budget"
-    pool_capacity = max(1, requested_total)
+    # 高 1 返修：池容量按目标宽度（拟合 units 之和，已按预算封顶），
+    # 不被原始 requested_jobs 撑大；原始请求只进 effective.requested 披露。
+    pool_capacity = max(1, granted_total)
     engine_slots = quota["engines"]
     timeout_s = int(request.get("timeout_s", 600))
     gate_wait_s = max(POLICY["gate_wait_floor_s"],

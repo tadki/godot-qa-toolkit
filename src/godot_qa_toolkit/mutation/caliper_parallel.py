@@ -1,10 +1,24 @@
-"""SEE-1726 — 多位点 `--lines` 卡尺的并行执行编排（父层单进程）。
+"""SEE-1726 §SPEC-004/§SPEC-005 — 多位点 `--lines` 卡尺的并行执行编排。
 
-共享判定基线 → retry 位点均分片 → 子进程 `run_mutation(retry_ids=slice)`
-→ 既有合并纪律拼单文件 summary → 父层单点注入差分与 manifest。
-安全边界：显式 `--jobs > 1` 才进入；每片继承同一 tests_glob /
-selection_meta；resume store 条目 disjoint、manifest 单写者。
-SEE-1796 Code 2A：池经 `perf.ask`+`perf.hold` 取额度（消费计划容量）。
+父层（本模块，单进程）：
+1. 取一份**共享判定基线**（map 合成快照优先；冷源才实测一次 baseline）；
+2. 按父层已完成的差分（reused 已排除）把 retry 位点均分成片；
+3. 每片交给独立子进程跑 `run_mutation(retry_ids=slice)`——子进程复用既有
+   冷/热通道路由、自适应 timeout、kill-bail 与 test 级过滤；
+4. 分片报告按既有合并纪律（`merging._merge_results`）拼成单文件 summary，
+   再由 `executor._inject_diff_results` 注入父层 reused / uncovered / 差分
+   披露并**单点**写 resume v2 manifest（并发子进程不写 manifest，条目按
+   stable-id 分片零重叠）。
+
+安全边界：
+- 只有显式 `--jobs > 1` 才进入本路径；`--jobs 1`、未请求并发、单点
+  `--mutation` 与基线脏/中止形态都退回既有串行面（零语义分叉）。
+- 每片继承**完全相同的 tests_glob / selection_meta**（卡尺行级测试面）——
+  不静默扩大测试面；片间只是位点不同。
+- 子进程复用同一 resume store key（tests_glob + 身份包），条目 disjoint；
+  manifest 只有一个写者（父层）。
+SEE-1796 Code 2A：池经 `perf.ask`+`perf.hold` 取额度（消费计划容量）；
+片数钳制由旧键 `mutation_sites` 表达，预算原因经 `perf.refine_reason`。
 """
 
 from __future__ import annotations
@@ -230,18 +244,23 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         run_id=run_id, hang_run_id=hang_run_id,
         n_retry=len(executed_list), changed_events=current_events(),
         run_switches=get_active_switches())
+    from .executor import _env_jobs_cap
     from .merging import _chunk_worker
     from ..gutexec import perf
     with clock.stage("per_mutant"):
-        # SEE-1796 Code 2A：卡尺池经 ask+hold 取额度（原始 requested 透传）。
+        # SEE-1796 2A 返修（高 2）：units 传预算目标宽度 jobs_eff（不按
+        # 片数截断——片数钳制由旧键 mutation_sites 表达）；池大小按
+        # min(计划池容量, 片数) 交给池工厂；原因细化带 env 维度。
         plan = perf.ask({"entry": "mutation",
-                         "units": {"pool_worker": min(jobs_eff, len(slices))},
+                         "units": {"pool_worker": jobs_eff},
                          "requested_jobs": int(requested_jobs),
                          "timeout_s": int(timeout_s),
                          "project_root": str(project_root)})
         with perf.hold(plan) as h:
-            with h.pool(_pool_factory) as pool:
-                reports = h.dispatch(pool, _chunk_worker, payloads)
+            pool = h.pool_sized(_pool_factory,
+                                min(int(plan["run"]["pool"]["ceiling"]),
+                                    len(slices)))
+            reports = h.dispatch(pool, _chunk_worker, payloads)
             perf_block = h.disclosure()
     merged = _merge(reports, payloads, jobs_eff)
     result = merged["results"][0]
@@ -270,6 +289,7 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
     注入，与串行路径同形 `{requested, requested_count, hit, hit_count,
     skipped_no_site}`——本函数不再用行号 list 覆盖。"""
     from .caliperchunks import scheduling_disclosure
+    from .executor import _env_jobs_cap
 
     s = result.setdefault("summary", {})
     s["jobs"] = min(jobs_eff, n_slices)
@@ -277,13 +297,11 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
     if requested_jobs is not None and int(requested_jobs) > 1:
         s["requested_jobs"] = int(requested_jobs)
         reason = scheduling_disclosure(
-            n_slices, requested_jobs, requested_jobs).get("jobs_limit_reason")
+            n_slices, requested_jobs, jobs_eff).get("jobs_limit_reason")
         if reason:
             from ..gutexec import perf as _perf
-            _mem, _cpu = _perf.entry_cap_fits(_perf.snapshot_cached(),
-                                              "mutation")
-            s["jobs_limit_reason"] = _perf.refine_limit_reason(
-                reason, _mem, _cpu, None)
+            s["jobs_limit_reason"] = _perf.refine_reason(
+                reason, _perf.snapshot_cached(), "mutation", _env_jobs_cap())
     s["selection_mode"] = "lines"
 
 

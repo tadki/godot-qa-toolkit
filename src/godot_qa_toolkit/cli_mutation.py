@@ -499,8 +499,7 @@ def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
         # 断言/refresh 失败不装半成品/二进制契约——具名 JSON 零 traceback
         return cli_envelope.emit_error('mutation', str(e))
     except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
-        # SEE-1796 2A（§SPEC-011）：具名信封 exit 1 单 JSON（短码 reason；
-        # 绝不无账降级串行；--jobs <1 的 exit 2 用法错分支已在前）。
+        # SEE-1796 2A（§SPEC-011）：具名信封 exit 1 单 JSON（短码 reason）。
         code = ("budget_unavailable" if isinstance(e, BudgetUnavailableError)
                 else "budget_wait_timeout")
         return cli_envelope._emit({"tool": "mutation", "ok": False,

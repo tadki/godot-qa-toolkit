@@ -1,10 +1,17 @@
 """SEE-1796 性能模块：唯一公开入口。
 
-其它模块只 import 本模块：`ask`/`hold`/`Hold`（计划 schema
-`gqt-perf-plan/1`；先验 `priors/` 计价；回退 `GQT_PERF_SCHEDULER`）、
-探针与纯函数公开再导出（§SPEC-007/018/019）、先验读写口、动态封顶
-单源读数面（§SPEC-008）与限制原因码判定（设计 v1 §5.3）。
-`validate_plan` 校验缺键/错型/非法枚举 → `PlanSchemaError`。
+其它模块只 import 本模块，只用以下能力：
+- `ask(request) -> plan`：问一次怎么跑，返回 `gqt-perf-plan/1` 计划；
+  额度不够时有上限排队，超时 `decision="fail"`；动态模式下按
+  分桶实测先验（`priors/`，设计 v1 §4.5）注入 `prior_prices` 计价；
+- `hold(plan)` / `Hold`：持有额度（同线程嵌套不重复申请），`pool` /
+  `dispatch` / `fanout` / `engine` / `current` / `disclosure`；
+- 探针与纯函数的公开再导出（测试注入面，SPEC-007/018/019）；
+- 实测内存先验读/写口 `load_prior_mib` / `record_prior_sample`
+  （高 2：最近 8 样本、只升不降、14 天过期、按项目/机器分桶隔离）。
+
+计划 schema 校验：`validate_plan`；缺键/错型/非法枚举值 →
+`PlanSchemaError`。回退：`GQT_PERF_SCHEDULER=legacy_cpu_only`。
 """
 
 from __future__ import annotations
@@ -17,17 +24,25 @@ import sys
 import threading
 import time
 
+from contextlib import contextmanager
+
 from ._perf_ledger import (_Coordinator, CoordinatorBusyError,
                            LedgerUnavailableError, LedgerWaitTimeout,
                            acquire as _ledger_acquire_impl, budget_root,
                            peek_root, release, scan_committed, worker_init)
-from ._perf_model import (POLICY, PROFILES, build_fail_plan,
-                          build_legacy_plan,
-                          build_plan, cpu_cap_weight_for,
-                          entry_cap_fits as model_entry_cap_fits,
+from . import _perf_model as _model
+from ._perf_model import (POLICY, PROFILES, BudgetUnavailableError,
+                          BudgetWaitTimeoutError, EngineSlotDenied,
+                          PerfError, PlanRequestError, PlanSchemaError,
+                          build_fail_plan, build_legacy_plan, build_plan,
+                          cpu_cap_weight_for,
+                          entry_cap_fits as _entry_cap_fits_impl,
                           external_load_weight, plan_job_width, prior_merge,
-                          replan_room_units, replan_step,
-                          reserve_mib_for, unit_fit_count)
+                          refine_limit_reason as _refine_limit_reason_impl,
+                          replan_room_units, replan_step, reserve_mib_for,
+                          unit_fit_count,
+                          validate_plan as _validate_plan_impl,
+                          validate_request as _validate_request_impl)
 from ._perf_probe import (cgroup_chain_memory, effective_cores,
                           parse_meminfo_mib, sample_snapshot)
 from ._perf_run import budgeted_pool_factory, thread_fanout
@@ -45,177 +60,6 @@ PLAN_TOP_KEYS = ("schema", "decision", "entry", "mode", "run", "effective",
 INTERNAL_PLAN_KEYS = ("_perf_lease", "_perf_fail_detail", "_perf_request")
 
 
-class PerfError(RuntimeError):
-    """perf 域错误基类。"""
-
-
-class PlanSchemaError(PerfError):
-    """计划 JSON 不符合 `gqt-perf-plan/1`。"""
-
-
-class PlanRequestError(PerfError):
-    """ask 请求不合法（未知 entry/unit、负数等）。"""
-
-
-class BudgetWaitTimeoutError(PerfError):
-    """预算/引擎额度等待超限（携带 cap_s 与 source）。"""
-
-    def __init__(self, message: str, cap_s: float, source: str) -> None:
-        super().__init__(message)
-        self.cap_s = cap_s
-        self.source = source
-
-
-class BudgetUnavailableError(PerfError):
-    """机器账本目录不可用（fail-closed）。"""
-
-
-class EngineSlotDenied(PerfError):
-    """第 2 并发引擎补额短等后让路（D-002：非 fatal，调用方应跳过）。"""
-
-    def __init__(self, message: str, cap_s: float = 0.0,
-                 source: str = "") -> None:
-        super().__init__(message)
-        self.cap_s = cap_s
-        self.source = source
-
-
-def validate_plan(plan: dict) -> None:
-    """校验 `gqt-perf-plan/1`（失败抛 `PlanSchemaError`）。"""
-    if not isinstance(plan, dict):
-        raise PlanSchemaError("plan must be a dict")
-    for key in PLAN_TOP_KEYS:
-        if key not in plan:
-            raise PlanSchemaError(f"missing key: {key}")
-    for key in plan:
-        if key not in PLAN_TOP_KEYS and key not in INTERNAL_PLAN_KEYS:
-            raise PlanSchemaError(f"unknown key: {key}")
-    if plan["schema"] != PERF_SCHEMA:
-        raise PlanSchemaError(f"bad schema: {plan['schema']!r}")
-    if plan["decision"] not in DECISIONS:
-        raise PlanSchemaError(f"bad decision: {plan['decision']!r}")
-    if plan["mode"] not in MODES:
-        raise PlanSchemaError(f"bad mode: {plan['mode']!r}")
-    entry = plan.get("entry")
-    if not isinstance(entry, str) or not entry:
-        raise PlanSchemaError("bad entry")
-    run = plan["run"]
-    if not isinstance(run, dict):
-        raise PlanSchemaError("run must be a dict")
-    pool = run.get("pool")
-    if not isinstance(pool, dict):
-        raise PlanSchemaError("run.pool must be a dict")
-    for name in ("max_workers", "ceiling"):
-        value = pool.get(name)
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise PlanSchemaError(f"run.pool.{name} must be int >= 0")
-    if plan["decision"] == "run" and pool["max_workers"] < 1:
-        raise PlanSchemaError("decision=run requires max_workers >= 1")
-    if plan["decision"] == "fail" and pool["max_workers"] != 0:
-        raise PlanSchemaError("decision=fail requires max_workers == 0")
-    shards = run.get("shards")
-    if shards is not None:
-        if not isinstance(shards, dict):
-            raise PlanSchemaError("run.shards must be dict or null")
-        for key, value in shards.items():
-            if not isinstance(key, str) or not isinstance(value, int) \
-                    or isinstance(value, bool) or value < 0:
-                raise PlanSchemaError("run.shards values must be int >= 0")
-    engine_slots = run.get("engine_slots")
-    if not isinstance(engine_slots, int) or isinstance(engine_slots, bool) \
-            or engine_slots < 0:
-        raise PlanSchemaError("run.engine_slots must be int >= 0")
-    process = run.get("process")
-    if not isinstance(process, dict) or \
-            not isinstance(process.get("oom_score_adj"), int):
-        raise PlanSchemaError("run.process.oom_score_adj must be int")
-    eff = plan["effective"]
-    if not isinstance(eff, dict):
-        raise PlanSchemaError("effective must be a dict")
-    for key in ("now", "granted", "requested"):
-        value = eff.get(key)
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise PlanSchemaError(f"effective.{key} must be int >= 0")
-    if not isinstance(eff.get("clamped"), bool):
-        raise PlanSchemaError("effective.clamped must be bool")
-    reason = eff.get("reason")
-    if reason is not None and reason not in EFFECTIVE_REASONS:
-        raise PlanSchemaError(f"bad effective.reason: {reason!r}")
-    if plan["decision"] == "fail" and (
-            reason not in FAIL_REASONS and reason not in BUDGET_REASONS):
-        raise PlanSchemaError(
-            f"fail decision requires a named reason, got {reason!r}")
-    limits = plan["limits"]
-    if not isinstance(limits, dict):
-        raise PlanSchemaError("limits must be a dict")
-    for key in ("wait_s", "gate_wait_s"):
-        value = limits.get(key)
-        if not isinstance(value, (int, float)) or isinstance(value, bool) \
-                or value < 0:
-            raise PlanSchemaError(f"limits.{key} must be number >= 0")
-    if not isinstance(limits.get("wait_source"), str):
-        raise PlanSchemaError("limits.wait_source must be str")
-    replan = plan["replan"]
-    if not isinstance(replan, dict) or \
-            not isinstance(replan.get("interval_s"), int) or \
-            not isinstance(replan.get("grow_dwell_s"), int):
-        raise PlanSchemaError("replan must have int interval_s/grow_dwell_s")
-    quota = plan["quota"]
-    if not isinstance(quota, dict):
-        raise PlanSchemaError("quota must be a dict")
-    for key in ("mem_mib", "cpu_weight", "reserve_mib", "cpu_cap_weight"):
-        value = quota.get(key)
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise PlanSchemaError(f"quota.{key} must be int >= 0")
-    telemetry = plan["telemetry"]
-    if not isinstance(telemetry, dict):
-        raise PlanSchemaError("telemetry must be a dict")
-    for key in ("sampled_at", "ttl_s", "load1", "load5"):
-        value = telemetry.get(key)
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            raise PlanSchemaError(f"telemetry.{key} must be number")
-    for key in ("mem_total_mib", "mem_available_mib", "reserve_mib",
-                "cores", "cpu_cap_weight"):
-        value = telemetry.get(key)
-        if not isinstance(value, int) or isinstance(value, bool):
-            raise PlanSchemaError(f"telemetry.{key} must be int")
-    for key in ("cgroup_mem_max_mib", "cgroup_headroom_mib"):
-        value = telemetry.get(key)
-        if value is not None and not isinstance(value, int):
-            raise PlanSchemaError(f"telemetry.{key} must be int or null")
-
-
-def _validate_request(request: dict) -> dict:
-    if not isinstance(request, dict):
-        raise PlanRequestError("request must be a dict")
-    entry = request.get("entry")
-    if entry not in PROFILES:
-        raise PlanRequestError(f"unknown entry: {entry!r}")
-    profile = PROFILES[entry]
-    units = request.get("units")
-    if not isinstance(units, dict):
-        raise PlanRequestError("units must be a dict")
-    total = 0
-    for name, count in units.items():
-        if name not in profile["units"]:
-            raise PlanRequestError(f"unknown unit for {entry}: {name!r}")
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-            raise PlanRequestError(f"unit count must be int >= 0: {name}")
-        total += count
-    if total == 0:
-        raise PlanRequestError("units must request at least 1 unit")
-    requested_jobs = request.get("requested_jobs")
-    if requested_jobs is not None and (
-            not isinstance(requested_jobs, int)
-            or isinstance(requested_jobs, bool) or requested_jobs < 1):
-        raise PlanRequestError("requested_jobs must be int >= 1 or None")
-    timeout_s = request.get("timeout_s", 600)
-    if not isinstance(timeout_s, int) or isinstance(timeout_s, bool) \
-            or timeout_s < 1:
-        raise PlanRequestError("timeout_s must be int >= 1")
-    return request
-
-
 def _scheduler_mode() -> str:
     raw = os.environ.get("GQT_PERF_SCHEDULER", "").strip()
     if raw == "legacy_cpu_only":
@@ -227,7 +71,7 @@ _SNAP_CACHE: dict = {"mono": 0.0, "data": None}
 
 
 def snapshot_cached() -> dict:
-    """1 秒缓存采样（TTL 内复用同一读数）。"""
+    """1 秒缓存采样（复核 H10）：TTL 内复用同一读数。"""
     now = time.monotonic()
     if _SNAP_CACHE["data"] is not None \
             and now - _SNAP_CACHE["mono"] < POLICY["sample_ttl_s"]:
@@ -239,13 +83,14 @@ def snapshot_cached() -> dict:
 
 
 def reset_snapshot_cache() -> None:
-    """清空 1 秒采样缓存（替换 `sample_snapshot` 后调用防旧读数）。"""
+    """清空 1 秒采样缓存（公开名；测试在替换 `sample_snapshot` 后调用，
+    避免读到替换前 ≤1 秒的旧缓存）。"""
     _SNAP_CACHE["mono"] = 0.0
     _SNAP_CACHE["data"] = None
 
 
 def peek_committed_or_zeros() -> dict:
-    """只读预检账本占用（零创建）；不可用返回全零。"""
+    """只读预检账本占用（复核 M7：不创建文件）；不可用返回全零。"""
     try:
         root = peek_root()
     except Exception:
@@ -269,7 +114,8 @@ _PRIORS_EXPIRY_S = 14 * 86400
 
 def _prior_bucket_key(component: str, *, binary_kind: str, channel: str,
                       project_root, scale_tier: str) -> dict:
-    """§4.5 分桶键（project_hash = sha1(仓根)[:12] 按项目/机器隔离）。"""
+    """设计 v1 §4.5 分桶键（字段与 `POLICY["priors"]["key_fields"]`
+    一致；`project_hash` = sha1(项目仓根)[:12]，按项目/机器隔离）。"""
     root_path = str(project_root or "").strip()
     project_hash = hashlib.sha1(
         root_path.encode("utf-8")).hexdigest()[:12] \
@@ -289,7 +135,8 @@ def _prior_path(root: str, bucket: dict) -> str:
 
 
 def _load_prior_doc(root: str, bucket: dict) -> "dict | None":
-    """读桶文件；缺失/损坏/schema 不符 → None（损坏 stderr 告警）。只读。"""
+    """读桶文件；缺失/损坏/schema 不符 → None（损坏 stderr 告警一次，
+    设计 v1 §4.5）。只读，不创建任何目录或文件。"""
     path = _prior_path(root, bucket)
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -314,8 +161,10 @@ def _load_prior_doc(root: str, bucket: dict) -> "dict | None":
 def load_prior_mib(component: str, *, binary_kind: str, channel: str,
                    project_root=None, scale_tier: str = "unknown",
                    static_mib: int, hard_cap_mib: "int | None" = None) -> int:
-    """先验读口（§4.5）：8 样本窗、只升不降、14 天过期、分桶隔离；
-    只读零创建。"""
+    """实测内存先验读口（高 2/§SPEC-007）：最近 8 样本、<4 回静态、
+    只升不降、14 天过期回静态、按项目/机器分桶隔离（设计 v1 §4.5）；
+    抬价封顶按单位档传 `hard_cap_mib`（复核 R4 中 1）。只读，绝不
+    创建目录或文件。"""
     root = peek_root()
     if root is None:
         return int(static_mib)
@@ -334,8 +183,9 @@ def load_prior_mib(component: str, *, binary_kind: str, channel: str,
 def record_prior_sample(component: str, sample_mib: int, *,
                         binary_kind: str, channel: str, project_root=None,
                         scale_tier: str = "unknown") -> None:
-    """先验写口（§4.5）：锁内读-改-写、8 样本窗、os.replace 原子；
-    失败仅 stderr 告警不升级为预算不可用。"""
+    """实测内存先验写口（设计 v1 §4.5）：读-改-写在协调锁内完成，
+    保留最近 8 样本，`os.replace` 原子替换；失败仅 stderr 告警，
+    绝不把先验问题升级为预算不可用。"""
     sample = int(sample_mib)
     if sample <= 0:
         return
@@ -363,7 +213,10 @@ def record_prior_sample(component: str, sample_mib: int, *,
 
 
 def _with_prior_prices(request: dict) -> dict:
-    """先验抬价注入 `prior_prices`（封顶按设计 v1 §4.5 分量口径）。"""
+    """高 2：按分桶先验读取抬价后的单位价并注入 `prior_prices`
+    （无样本/过期时保持静态价；只影响计价，不影响互斥安全）。抬价
+    封顶按设计 v1 §4.5 分量口径（复核 R4 中 1）：变异包 10240、纯
+    引擎档 4096、纯 Python 档 6144。"""
     prices = {}
     profile = PROFILES[request["entry"]]
     binary_kind = str(request.get("binary_kind") or "unknown")
@@ -385,9 +238,66 @@ def _with_prior_prices(request: dict) -> dict:
     return request
 
 
+# --- §SPEC-017 公开面：schema/请求校验纯实现在 `_perf_model.py`，此处
+# --- 1–3 行薄包装（公开 API 不变；错误类自 `_perf_model` 再导出）。"""
+def validate_plan(plan: dict) -> None:
+    """校验 `gqt-perf-plan/1`（失败抛 `PlanSchemaError`）。"""
+    return _validate_plan_impl(plan)
+
+
+def entry_cap_fits(snapshot, entry):
+    """(mem_fit, cpu_fit)：入口首单位档二维可批包数（§SPEC-018 余量）。"""
+    return _entry_cap_fits_impl(snapshot, entry)
+
+
+def entry_dynamic_cap(snapshot, entry):
+    """D = min(mem_fit, cpu_fit)：动态可批包数（0 = 需排队）。"""
+    return min(_entry_cap_fits_impl(snapshot, entry))
+
+
+def refine_limit_reason(reason, mem_fit, cpu_fit, env_cap):
+    """限制原因码判定（设计 v1 §5.3）。"""
+    return _refine_limit_reason_impl(reason, mem_fit, cpu_fit, env_cap)
+
+
+@contextmanager
+def lease_scope(request, preview=False):
+    """dry-run 预览 / 真跑持租约的统一薄入口：yield `(hold, dry_block)`，
+    恰有一个非 None（preview 零租约零账本；真跑退出时释放租约）。"""
+    if preview:
+        yield None, disclosure_block(ask({**request, "preview": True}))
+        return
+    with hold(ask(request)) as h:
+        yield h, None
+
+
+def refine_reason(reason, snapshot, entry, env_cap):
+    """限制原因码统一细化入口（§5.3）：内部取二维拟合与旧键同源，业务侧
+    只传快照/入口/env 封顶，不拼 fits。"""
+    if reason in ("serial_fallback", "cost_prior", "caliper_serial",
+                  "selection_groups", "mutation_sites") or reason != "jobs_cap":
+        return reason
+    mem_fit, cpu_fit = _model.entry_cap_fits(snapshot, entry)
+    return _refine_limit_reason_impl(reason, mem_fit, cpu_fit, env_cap)
+
+
+def disclosure_block(plan):
+    """`h.disclosure()` 同形块（`_` 键不外泄）；preview/fail 计划无租约，
+    actual 以零持有/零等待如实填（§SPEC-011 dry-run 形状）。"""
+    if plan.get("decision") == "run":
+        with hold(plan) as h:
+            return h.disclosure()
+    clean = {k: v for k, v in plan.items() if not k.startswith("_")}
+    return {"schema": PERF_SCHEMA, "plan": copy.deepcopy(clean),
+            "actual": {"granted": int((plan.get("effective") or {})
+                                      .get("granted", 0)),
+                       "peak_inflight": 0, "waited_ms": 0, "replans": 0,
+                       "downgrades": 0, "upgrades": 0, "engine_peak": 0}}
+
+
 def ask(request: dict) -> dict:
     """问一次怎么跑（唯一公开决策入口）。"""
-    request = _validate_request(request)
+    request = _validate_request_impl(request)
     request = dict(request)
     request["_mode"] = _scheduler_mode()
     mode = request["_mode"]
@@ -468,8 +378,10 @@ _HOLDS_LOCK = threading.Lock()
 
 
 def hold(plan: dict, *, clock=None, sampler=None) -> "Hold":
-    """持有额度（嵌套同计划复用同一 Hold，复核 M4）；`clock`/`sampler`
-    为测试注入面。"""
+    """持有额度：`with perf.hold(plan) as h:`。同进程嵌套同一计划复用
+    同一 Hold（深度计数，最深一层退出才释放租约；复核 M4：跨线程也
+    复用同一 Hold，避免他线程退出时释放整个租约）；`clock`/`sampler`
+    为测试注入面（默认单调钟/真实探针）。"""
     with _HOLDS_LOCK:
         key = (id(plan), plan.get("_perf_lease", {}).get("id"))
         existing = _HOLDS.get(key)
@@ -541,14 +453,23 @@ class Hold:
         return self._effective
 
     def pool(self, factory):
-        """按计划建池（容量 = ceiling，在飞上限 = effective）。"""
+        """按计划建池（复核 H9/N2：容量 = ceiling，在飞上限 = effective）。
+        真 `ProcessPoolExecutor` 注入 initializer，替身只收 `max_workers`。"""
         workers = int(self._plan["run"]["pool"]["ceiling"])
         make = budgeted_pool_factory(factory)
         return make(max_workers=workers)
 
+    def pool_sized(self, factory, max_workers: int):
+        """按显式宽度建池（业务侧 `min(计划池容量, 片数)` 消费口；
+        真 `ProcessPoolExecutor` 注入 initializer，替身只收该宽度）。"""
+        make = budgeted_pool_factory(factory)
+        return make(max_workers=max(1, int(max_workers)))
+
     def dispatch(self, pool, fn, items) -> list:
-        """限流派发（在飞 ≤ current()，节拍重看；own 值与 `_perf_lease`
-        同源现读——升档回写后不降回，复核 N2）。"""
+        """限流派发：在飞 ≤ `current()`，按 `replan.interval_s` 节拍重看
+        （降档立即；升档需连续稳定）；结果顺序与输入一致。own_mem/
+        own_cpu 经 getter 与 `_perf_lease` 同源现读（复核 N2：升档
+        回写后重看立即看到新承诺，读数不变不降回）。"""
         from ._perf_run import limited_dispatch
 
         request = self._plan.get("_perf_request") or {}
@@ -646,7 +567,10 @@ class Hold:
         return thread_fanout(fn, items, int(shards[key]))
 
     def engine(self, kind: str):
-        """引擎门：resident/cold 用自带槽；extra/import 走补额租约。"""
+        """引擎门（复核 N3/H4）：按 kind 分流。
+        - `resident`/`cold`：消耗已批单位自带的引擎槽；
+        - `extra`：走 `extra_engine` 补额租约（短等后让路，D-002）；
+        - `import`：有会话额度时复用，否则走 `extra` 路径。"""
         if kind not in ENGINE_KINDS:
             raise PlanRequestError(f"unknown engine kind: {kind!r}")
         if kind == "extra":
@@ -699,7 +623,9 @@ class _EngineSlot:
 
 
 class _ExtraEngineSlot:
-    """第 2 引擎补额（D-002）：短等后让路（抛 `EngineSlotDenied`）。"""
+    """第 2 引擎补额（复核 N3/H4/D-002）：非阻塞申请 `extra_engine`
+    租约；短等后让路（抛 `EngineSlotDenied`，调用方跳过 canary），
+    不打断在跑任务。"""
 
     def __init__(self, hold_ref: "Hold") -> None:
         self._hold = hold_ref
@@ -756,43 +682,6 @@ __all__ = [
     "reserve_mib_for", "unit_fit_count", "replan_step", "build_plan",
     "worker_init", "prior_merge", "load_prior_mib", "record_prior_sample",
     "entry_cap_fits", "entry_dynamic_cap", "plan_job_width",
-    "refine_limit_reason", "reset_snapshot_cache",
+    "refine_limit_reason", "refine_reason", "disclosure_block",
+    "lease_scope", "reset_snapshot_cache",
 ]
-
-
-def entry_cap_fits(snapshot, entry):
-    """(mem_fit, cpu_fit)：入口首单位档二维可批包数（§SPEC-018 余量）。"""
-    return model_entry_cap_fits(snapshot, entry)
-
-
-def entry_dynamic_cap(snapshot, entry):
-    """D = min(mem_fit, cpu_fit)：动态可批包数（0 = 需排队）。"""
-    return min(entry_cap_fits(snapshot, entry))
-
-
-def refine_limit_reason(reason, mem_fit, cpu_fit, env_cap):
-    """限制原因码判定（设计 v1 §5.3）：串行/单元原因优先；`jobs_cap` 按
-    env/mem/cpu 最紧细化（env→jobs_cap；CPU→load_budget；内存→memory）。"""
-    prior = ("serial_fallback", "cost_prior", "caliper_serial",
-             "selection_groups", "mutation_sites")
-    if reason in prior or reason != "jobs_cap":
-        return reason
-    if env_cap is not None and env_cap <= min(mem_fit, cpu_fit):
-        return "jobs_cap"
-    if cpu_fit < mem_fit:
-        return "load_budget"
-    return "memory_budget"
-
-
-def disclosure_block(plan):
-    """`h.disclosure()` 同形块（`_` 键不外泄）；preview/fail 计划无租约，
-    actual 以零持有/零等待如实填（§SPEC-011 dry-run 形状）。"""
-    if plan.get("decision") == "run":
-        with hold(plan) as h:
-            return h.disclosure()
-    clean = {k: v for k, v in plan.items() if not k.startswith("_")}
-    return {"schema": PERF_SCHEMA, "plan": copy.deepcopy(clean),
-            "actual": {"granted": int((plan.get("effective") or {})
-                                      .get("granted", 0)),
-                       "peak_inflight": 0, "waited_ms": 0, "replans": 0,
-                       "downgrades": 0, "upgrades": 0, "engine_peak": 0}}

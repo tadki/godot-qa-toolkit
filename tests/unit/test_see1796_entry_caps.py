@@ -424,15 +424,16 @@ class TestCaliperPoolPerPlan:
             baseline_break_trigger="red", kill_bail=None,
             run_started_monotonic=500.0, command_started_monotonic=100.0)
         assert result is not None
-        # 原始 requested 4 透传 → plan ceiling = max(units 3, requested 4) = 4；
-        # 在飞上限由 effective.granted（=3）约束（h.dispatch 消费口径）
-        assert seen["mw"] == 4
+        # 高 2 修正：units 传预算目标 4（不按片数截断）→ 预算批得下 →
+        # plan clamped=False/reason=None；池大小 = min(计划容量 4, 片数 3)=3
+        assert seen["mw"] == 3
         s = result["summary"]
-        # 真实汇总路径：jobs = min(jobs_eff=4, 片数 3)（合并纪律）
         assert s["jobs"] == 3
         assert s["requested_jobs"] == 4
-        # 显式 4 > 生效 3 但片数 3 < eff 4 → 单元钳制优先（§5.3）：
-        # scheduling_disclosure 产出 mutation_sites（细化不改写单元码）
+        # 片数钳制只由旧键表达（预算不背片数锅）
         assert s["jobs_limit_reason"] == "mutation_sites"
-        assert s["perf"]["plan"]["effective"]["requested"] == 4
-        assert s["perf"]["plan"]["effective"]["clamped"] is True
+        eff = s["perf"]["plan"]["effective"]
+        assert eff["requested"] == 4
+        assert eff["granted"] == 4
+        assert eff["clamped"] is False
+        assert eff["reason"] is None

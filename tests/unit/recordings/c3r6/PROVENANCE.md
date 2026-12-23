@@ -205,3 +205,54 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
   全部关闭；既有 timings/路径/slot/uuid 归一化零回退（`test_see1705_
   seam_closures.py` 原例全绿 + 新增正负例钉同代码不同 PID 同摘要、
   非挥发性变化仍漂移）。
+
+- 2026-12-23，SEE-1782 §SPEC-004（D-006，Owner 裁决
+  `re-record-kol-gut`，作答评论 `01a2a047-96ae-7007-b1fb-c68c39b6aa5f`）：
+  golden 的 GUT 源切回与 CI 真机门（`ci-realmachine.yml`）同源的 KOL
+  `addons/gut`（GUT 9.6.0，含 26 个受控 `.import`；只读引用），四件
+  按新口径重录并同一提交入库。生成命令 `python3
+  tests/integration/record_c3r6_replay.py --case all`，Godot
+  `4.6.2.stable.official.71f334935`（Linux 原生引擎），GUT 9.6.0
+  （`GQT_FORMS_GUT_DIR` 指 KOL 检出 `addons/gut`），`GQT_GLOBAL_GODOT_
+  SLOTS=2` 串行独占 + 隔离 HOME/XDG/TMPDIR，来源提交 `9dbc4041`
+  （`gqt_commit` 同值；该头已含 H-1 接缝两阶段安装修复，
+  `replay_seam.py` 本轮零改动）。
+- 差异账（相对上一版 `9a20f7ca` 件，由脚本对前后 JSON 逐字段实算）：
+  - 条目数与站点计数逐 case 零差量：case_b 27（measurement_gut 4 /
+    attr_merged 1 / registries 1 / worker_leg 20 / mutation_cold_gut
+    1）、case_d 51（attr_merged 2 / hits_merged 1）、case_e 37
+    （attr_merged 0）——与 master golden（`5de854fa` 件）完全一致；
+    `base_counts`（19 / 12 / 7 / 0）与 case_data 原断言面不变。
+  - `semantic_digest`：case_b `ac4f34d6…` → `f3dfc930…`、case_d
+    `1de92c49…` → `7c9b81ff…`、case_e `00d18f47…` → `ce494bcd…`
+    ——新值与 master golden（`5de854fa` 件）逐字节一致。
+  - 差异归因（两因素）：
+    ① **GUT 源 godot-mcp → KOL**：旧件 `measurement_gut.err` 内 3 段
+    GUT GUI 资源 `invalid UID` WARNING + GDScript backtrace
+    （godot-mcp GUT 缺 `.import`，字体/场景按文本路径回退加载所致）
+    全部消失（新件 err 为空，`out`/`rc`/`sig` 不变）；`mutation_cold_
+    gut.out` 尾部 21 行同族 WARNING 随之消失——其 backtrace 帧正是
+    M3 占位化的宿主脚本 `res://.gqt_beacon_host_{PID}.gd:25`
+    （case_b/case_d）与 `_gqt_verify_scripts
+    (res://.gqt_direct_host_{PID}.gd:111)`（case_e），故宿主脚本占位
+    计数 beacon 3/6/3、direct 0/6 → 全部归零（M3 归一化规则保留，
+    仅该告警面不再触发）。
+    ② **接缝两阶段安装修复（`9dbc4041`）**：本次为修复后接缝上的
+    首次正式录制，`attr_merged` 不再被嵌套包装重复记录（H-1 的
+    27→28 根因）；新旧件 `attr_merged`/`registries` payload 经
+    pid-秩归一化逐值相等，归属/注册表语义零漂移。
+  - 挥发面（不进语义摘要）：`worker_leg.result.timings`
+    （gut_ms/reload_ms）逐腿不同；`template_snapshot` 键集 127→131
+    （+4 = HSplit/VSplitContainer 的 editor `.ctex/.meta` 导入产物，
+    KOL GUT 携带；`gqt-mutation-resume-v2` 目录哈希随录制临时根成对
+    增删）、6 个挥发键值更新（`uid_cache.bin`、`filesystem_cache10`、
+    `attribution-map.json`、prewarm `proof.json` 等）；
+    `snapshot_content_sha256` 随快照全文重算；
+    `template_fingerprint` 31 键零差量（挥发键不在指纹内）。
+  - `provenance`：godot/gut 版本与 `binary_kind` 不变；`gqt_commit`
+    `9a20f7ca` → `9dbc4041`。
+- 背书闭环：真机 Godot 4.6.2 + KOL GUT 9.6.0 下三条 `matches_stored`
+  全部通过（exit 0，3 passed）；另以交付头 `git archive` 全新 `/tmp`
+  副本复跑三条全过；官方 `isolation_runner standalone` 全量真机
+  70 条 exit 0 / failed 0；全量快车道 5725 passed / 4 skipped
+  exit 0（详见 SEE-1782 交付说明的 `--json-report` 台账）。

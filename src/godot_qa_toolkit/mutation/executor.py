@@ -18,7 +18,8 @@ import os
 import shutil
 import sys
 import time
-from contextlib import nullcontext
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack, nullcontext
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -46,16 +47,20 @@ from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
                      run_mutation)
 
-# SEE-1796 Code 2A（§SPEC-008/011/022）：perf 接线胶水单源在 perf_gate；
-# executor 保留函数名/env 名/monkeypatch 缝的薄委托。
-from .perf_gate import ENV_JOBS_CAP  # noqa: F401 再导出保持既有 import 面
-from . import perf_gate
+# SEE-1796 Code 2A（§SPEC-008/011/022）：动态封顶/原因码/披露块的决策
+# 单源在 gutexec.perf 公开面；executor 只做薄调用与参数传递。
+from ..gutexec import perf
 
 # SEE-1754 Tidy：ETA 聚合胶水物理迁至 eta_online 模块（零行为拆分，同
 # SEE-1594 BTIDY 先例）；再导出保持既有 executor.* 引用面与 patch 缝。
 from .eta_online import (_merge_eta_dynamic, _pick_latest_checkpoints,  # noqa: F401
                          _pick_latest_final, _run_level_checkpoints,
                          _tail_ctx)
+# SEE-1796 Code 2A 返修：ETA 校准辅助物理迁至 eta.py（零行为拆分）；
+# 再导出保持既有 executor.* 引用面。
+from .eta import (_calibration_step_tail, _emit_leg_sample,  # noqa: F401
+                  _impl_calibration_numbers, _impl_overhead,
+                  _last_completion)
 
 # SEE-1770 §SPEC-003：seam 二选一——executor 命名空间的
 # _apply_coverage_prefilter 改绑 planner 侧适配器（唯一活适配器，
@@ -127,18 +132,37 @@ ENV_JOBS_CAP = "GQT_MUTATION_JOBS_CAP"
 ENV_BASELINE_IN_FARM = "GQT_MUTATION_BASELINE_IN_FARM"
 
 
+def _env_jobs_cap() -> "int | None":
+    """`GQT_MUTATION_JOBS_CAP` 解析（D-006 推荐 A）：未设/空 → None；
+    正整数（含 1）→ 原值；`"0"`/负数/非数字 → stderr 告警（保留
+    `invalid` 与变量名）后按未设处理。钳制合成在 perf.plan_job_width。"""
+    raw = os.environ.get(ENV_JOBS_CAP, "")
+    if raw.strip() == "":
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        value = None
+    if value is None or value <= 0:
+        print(f"mutation: invalid {ENV_JOBS_CAP}={raw!r} — falling back to "
+              f"the default cap", file=sys.stderr)
+        return None
+    return max(1, value)
+
 def jobs_cap() -> int:
-    """基准 cap 薄委托：env 合法正值优先，否则旧纯 CPU 公式（§SPEC-008）。"""
-    return perf_gate.jobs_cap()
+    """动态基准上限 min(D, env_cap)（§SPEC-008 单源；env 覆写同样受 D
+    封顶；D=0 = 需排队）。default_jobs/effective_jobs 经本函数同源。"""
+    d = perf.entry_dynamic_cap(perf.snapshot_cached(), "mutation")
+    env_cap = _env_jobs_cap()
+    return d if env_cap is None else min(d, env_cap)
 
 def default_jobs(jobs: int | None) -> int:
-    """动态上限单源薄委托（§SPEC-008/018）：D = min(mem_fit, cpu_fit)；
-    `--jobs 1` 恒 1；默认/显式/env 均不超 min(D, env_cap)。"""
-    return perf_gate.dynamic_default_jobs(jobs)
+    """生效宽度单源（经 jobs_cap 同源；monkeypatch 缝保持有效）。"""
+    return perf.plan_job_width(jobs, jobs_cap())
 
 def effective_jobs(jobs: int | None) -> int:
     """真跑编排生效值（dry-run derived 同源）：显式 1 → 1，否则动态钳制。"""
-    return perf_gate.dynamic_effective_jobs(jobs)
+    return default_jobs(jobs)
 
 def baseline_in_farm_requested() -> bool:
     """§SPEC-203：baseline 移入 ext4 影子槽（opt-in，缺省 OFF——D5「真实仓
@@ -254,10 +278,25 @@ def run_mutation_files(
             baseline_break_trigger=baseline_break_trigger,
             kill_bail=kill_bail,
             precomputed_plan=plan if len(files) == 1 else None)
-        # SEE-1796 Code 2A（§SPEC-011）：dry-run 预览披露。
-        return perf_gate.decorate_dry_run(
-            envelope, project_root=project_root, timeout_s=timeout_s,
-            jobs=jobs)
+        # SEE-1796 Code 2A（§SPEC-011）：dry-run 预览披露（preview 零租约
+        # 零文件；块落 summary 与 execution_plan(_meta) 顶层）。requested
+        # 带原始口径（显式 jobs 或旧默认公式）→ plan.effective 如实。
+        block = perf.disclosure_block(perf.ask({
+            "entry": "mutation",
+            "units": {"pool_worker": effective_jobs(jobs)},
+            "requested_jobs": jobs if jobs is not None
+            else max(2, (os.cpu_count() or 2) // 2),
+            "timeout_s": timeout_s, "preview": True,
+            "project_root": project_root}))
+        for r in envelope.get("results") or []:
+            s = r.setdefault("summary", {})
+            s.setdefault("perf", block)
+            if isinstance(s.get("execution_plan"), dict):
+                s["execution_plan"].setdefault("perf", block)
+            meta = s.get("execution_plan_meta")
+            if isinstance(meta, dict):
+                meta.setdefault("perf", block)
+        return envelope
     # §SPEC-PLANFIRST：prepare 启动披露（缺失前置将由既有惰性路径补齐，
     # 每步具名失败/独立超时保留）
     print("mutation: prepare filling missing preconditions "
@@ -390,94 +429,6 @@ def _record_eta_actual_and_tail(envelope: dict, results: list,
     summary["eta_actual"] = ea
 
 
-def _impl_calibration_numbers(envelope: dict, summary: dict, wall,
-                              _cands: list) -> tuple:
-    """尾段回填样本的直测数值：last_done（各分片末次完成时刻最大值）、
-    CLI 相位、step_s、post_run_s（尾段）与 impl_overhead_s。"""
-    last_done = _last_completion(_cands)
-    _phase, _step, _tail, _overh = _calibration_step_tail(
-        envelope, summary, wall, last_done)
-    return last_done, _phase, _step, _tail, _overh
-
-
-def _last_completion(_cands: list) -> "float | None":
-    """SEE-1754 §SPEC-026 提交 B：各分片末次完成时刻最大值（同通道）——
-    尾段 = run 结束 − 该时刻，供下次 dry-run 的尾段先验。"""
-    last_done = None
-    for c in _cands:
-        for e in c.get("history") or []:
-            le = float(e.get("elapsed_s") or 0.0)
-            if last_done is None or le > last_done:
-                last_done = le
-    return last_done
-
-
-def _calibration_step_tail(envelope: dict, summary: dict, wall,
-                           last_done: "float | None") -> tuple:
-    """§SPEC-027/029 修正页 B + §SPEC-032 M4：CLI 相位、稳态步长、尾段
-    与 impl 固定开销的直测值。"""
-    # §SPEC-027：CLI 相位随同一条收尾样本入校准存储（可选字段）。
-    _phase = envelope.get("pre_impl_s")
-    # step_s = Σ per-site 执行 / 位点数；impl_overhead_s = wall −
-    # 轮数×步长 − 尾段（worker/pool/slot 固定项，静态模型加回）。
-    _executed = int(summary.get("executed")
-                    or summary.get("mutants") or 0)
-    _jobs_eff = max(int(envelope.get("jobs") or 1), 1)
-    _pm = float((envelope.get("stage_timings") or {})
-                .get("per_mutant") or 0.0)
-    _step = (round(_pm / _executed, 3)
-             if _pm > 0 and _executed > 0 else None)
-    _tail = None
-    if last_done is not None:
-        # §SPEC-029：history elapsed 自本提交起为 command 基点（含
-        # CLI 相位），尾段必须与完成时刻同钟——run 总长（command 基
-        # 准）= pre_impl + wall(impl 段)；旧公式 wall − last_done 在
-        # 新基点下为负（r9 实证 −2.84s 污染尾段史）。
-        _pre = float(envelope.get("pre_impl_s") or 0.0)
-        _tail = round(_pre + float(wall) - last_done, 3)
-    _overh = None
-    if _step is not None:
-        _overh = _impl_overhead(envelope, float(wall), _executed,
-                                _jobs_eff, _step, _tail)
-    return _phase, _step, _tail, _overh
-
-
-def _impl_overhead(envelope: dict, wall: float, executed: int,
-                   jobs_eff: int, step: float,
-                   tail: "float | None") -> float:
-    """§SPEC-032 M4：一次性固定项（baseline/farm/prewarm/import 等）由
-    静态模型经 priors/map 独立加回——overhead 样本先扣除防双计；
-    slot_sync/worker_boot 等经常性项留在 overhead。"""
-    import math as _math
-    from ..stagetiming import ETA_FIXED_STAGE_KEYS
-    _st = envelope.get("stage_timings") or {}
-    _one_shot = sum(float(_st.get(k) or 0.0) for k in ETA_FIXED_STAGE_KEYS)
-    _work = max(1, _math.ceil(executed / jobs_eff)) * step
-    return round(max(wall - _work - _one_shot
-                     - (float(tail) if tail is not None else 0.0), 0.0), 3)
-
-
-def _emit_leg_sample(project_root: str, res: str, last_done: "float | None",
-                     phase: "float | None", step: "float | None",
-                     tail: "float | None",
-                     overh: "float | None") -> bool:
-    """record_file_leg 单写者落盘（有完成点带 post_run_s；否则仅相位/步长）。
-    返回 record_file_leg 的真实落盘结果（§SPEC-034 calibration_recorded）。"""
-    from .eta import record_file_leg as _rfl
-    if last_done is not None:
-        return _rfl(project_root, res, {
-            "leg_s": 0.0, "post_run_s": tail,
-            "pre_impl_s": phase, "step_s": step,
-            "impl_overhead_s": overh,
-            "channel": "parallel", "at": round(time.time(), 3)})
-    if phase is not None or step is not None:
-        return _rfl(project_root, res, {
-            "leg_s": 0.0, "pre_impl_s": phase, "step_s": step,
-            "impl_overhead_s": overh,
-            "channel": "parallel", "at": round(time.time(), 3)})
-    return False
-
-
 def _project_single_file(envelope: dict, files: list[str],
                          project_root: str) -> None:
     """单文件 flat CLI 契约投影：信封键随 unwrap 丢失——运行级测量字段
@@ -539,8 +490,10 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
     if total == 0 or 0 < total <= jobs or cost_serial:
         # SEE-1796 Code 2A：串行面持 mutation_serial 档租约。
         from ..gutexec import perf
-        serial_plan = perf_gate.serial_plan(timeout_s=timeout_s,
-                                            project_root=project_root)
+        serial_plan = perf.ask({"entry": "mutation_serial",
+                                "units": {"engine": 1},
+                                "timeout_s": timeout_s,
+                                "project_root": project_root})
         with perf.hold(serial_plan) as serial_hold:
             r = run_mutation(files[0], project_root, budget=budget,
                              timeout_s=timeout_s, dry_run=False,
@@ -578,7 +531,7 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                             mutation_warning, timeout_factor, mutate_all,
                             reuse_coverage, identity, worker_channel, clock,
                             knob_state, selection_meta, select_mode,
-                            prewarm_info, pool_factory,
+                            prewarm_info, pool_factory, perf_hold=None,
                             break_on_baseline_failure: bool = False,
                             baseline_break_trigger: str =
                             DEFAULT_BASELINE_DIRTY_TRIGGER,
@@ -629,11 +582,25 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
             # 分片写进自己 reasons，读侧不额外读校准史。
             _ch["progress"].update(_tail_ctx(project_root, _ch))
 
-            from ..gutexec import perf  # SEE-1796 2A：ask+hold 池租约
-        pool_plan = perf_gate.pool_plan(jobs, timeout_s=timeout_s,
-                                        project_root=project_root)
+        # SEE-1796 Code 2A（§SPEC-009/020）：文件池经 ask+hold 取额度；
+        # 原始 requested_jobs 透传（plan.effective 如实反映请求与钳制）；
+        # `--jobs 1` 时由调用方传入 mutation_serial 档租约（不落池档）。
+        if perf_hold is not None:
+            pool_hold_ctx = nullcontext(perf_hold)
+        else:
+            # 原始请求透传（高 2）：显式 `--jobs` 用 raw 值；默认模式用
+            # 无 perf 时的旧默认公式（plan.effective 如实反映被预算压小）。
+            implicit = max(2, (os.cpu_count() or 2) // 2)
+            perf_requested = requested_jobs if requested_jobs is not None \
+                else implicit
+            pool_hold_ctx = perf.hold(perf.ask({
+                "entry": "mutation",
+                "units": {"pool_worker": jobs},
+                "requested_jobs": perf_requested,
+                "timeout_s": timeout_s,
+                "project_root": project_root}))
         if chunks:
-            with perf.hold(pool_plan) as pool_hold:
+            with pool_hold_ctx as pool_hold:
                 with pool_hold.pool(_worker_pool) as pool:
                     chunk_results = pool_hold.dispatch(pool, _chunk_worker,
                                                        chunks)
@@ -659,13 +626,28 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
     # attention（保持既有形态，兼容判据 §SPEC-1416-3）。
     if len(files) > 1:
         envelope["summary"] = {"attention": _attention_details(results)}
-    # SEE-1796 Code 2A（§SPEC-008/011）：summary.perf 披露 + §5.3 原因细化
-    # （零分片 run 无池租约，保持既有零披露形态）。
+    # SEE-1796 Code 2A（§SPEC-008/011）：summary.perf 披露（块内 effective
+    # 由 ask 原生携带真实请求与 clamped/reason）+ §5.3 旧键原因细化；
+    # 零分片 run 无池租约，保持既有零披露形态。
     if pool_hold is not None:
-        perf_gate.attach_gate_disclosure(
-            envelope, pool_hold.disclosure(),
-            env_cap=perf_gate.env_jobs_cap(), fits=perf_gate.fits_or_none(),
-            dynamic_bound=(requested_jobs is None))
+        block = pool_hold.disclosure()
+        fits = perf.entry_cap_fits(perf.snapshot_cached(), "mutation")
+        env_cap = _env_jobs_cap()
+        # 披露一致口径（高 2）：预算原因与旧键细化同源（D 级 fits）。
+        eff = (block.get("plan") or {}).get("effective") or {}
+        if eff.get("clamped") and eff.get("reason") in (
+                "memory_budget", "load_budget"):
+            eff["reason"] = perf.refine_limit_reason(
+                "jobs_cap", fits[0], fits[1], env_cap)
+        for r in envelope.get("results") or []:
+            r.setdefault("summary", {}).setdefault("perf", block)
+            reason = r["summary"].get("jobs_limit_reason")
+            if reason == "jobs_cap":
+                r["summary"]["jobs_limit_reason"] = \
+                    perf.refine_limit_reason(reason, fits[0], fits[1],
+                                             env_cap)
+        if isinstance(envelope.get("summary"), dict):
+            envelope["summary"].setdefault("perf", block)
     return envelope
 
 
@@ -701,16 +683,15 @@ def _run_mutation_files_impl(
     """
     files, _kind, identity, clock, knob_state = _impl_prep(
         files, project_root, binary_kind, clock, knob_state)
-    # SEE-1796 Code 2A（§SPEC-009/020）：真跑单文件显式 `--jobs 1` 持
-    # `mutation_serial` 档租约（dry-run 走 preview 零账本）。
-    serial_real = (not dry_run and len(files) == 1 and jobs == 1)
-    if serial_real:
-        from ..gutexec import perf
-        hold_cm = perf.hold(perf_gate.serial_plan(
-            timeout_s=timeout_s, project_root=project_root))
-    else:
-        hold_cm = nullcontext(None)
-    with hold_cm as serial_hold:
+    # SEE-1796 2A 返修：`--jobs 1` 真跑整段持 mutation_serial 档租约
+    # （不落池档；dry-run 走 preview）；租约贯穿到结果收口前。
+    with ExitStack() as _stack:
+        serial_hold = None
+        if jobs == 1 and not dry_run:
+            serial_hold = _stack.enter_context(perf.hold(perf.ask({
+                "entry": "mutation_serial", "units": {"engine": 1},
+                "timeout_s": timeout_s,
+                "project_root": project_root})))
         fast = _impl_fast_path(files, project_root, budget, timeout_s,
                                dry_run, tests_glob, binary_kind, timing_store,
                                mutation_warning, timeout_factor,
@@ -719,40 +700,45 @@ def _run_mutation_files_impl(
                                break_on_baseline_failure,
                                baseline_break_trigger, kill_bail, mutate_all,
                                precomputed_plan=precomputed_plan)
-        if fast is not None and serial_hold is not None:
-            perf_gate.attach_disclosure(
-                fast["results"][0]["summary"], serial_hold.disclosure())
-    if fast is not None:
-        return fast
-    # SEE-1717 §SPEC-012：raw 请求值在钳制前留档——并发披露区分用户请求
-    # 与生效值（jobs_cap 钳制不再静默）。
-    requested_jobs_raw = jobs
-    jobs = default_jobs(jobs)
-    ret, tests_glob, selection_meta = _impl_serial_gate(
-        files, project_root, budget=budget, timeout_s=timeout_s,
-        tests_glob=tests_glob, jobs=jobs, dry_run=dry_run,
-        binary_kind=binary_kind, timing_store=timing_store,
-        mutation_warning=mutation_warning, timeout_factor=timeout_factor,
-        mutate_all=mutate_all, worker_channel=worker_channel,
-        select_mode=select_mode, clock=clock,
-        break_on_baseline_failure=break_on_baseline_failure,
-        baseline_break_trigger=baseline_break_trigger,
-        kill_bail=kill_bail, requested_jobs=requested_jobs_raw)
-    if ret is not None:
-        return ret
-    with clock.stage("prewarm"):
-        prewarm_info = prewarm_import(project_root)
-    return _impl_parallel_envelope(
-        files, project_root, budget, timeout_s, tests_glob, jobs,
-        binary_kind, mutation_warning, timeout_factor, mutate_all,
-        reuse_coverage, identity, worker_channel, clock, knob_state,
-        selection_meta, select_mode, prewarm_info,
-        pool_factory=lambda max_workers: _worker_pool(max_workers=max_workers),
-        break_on_baseline_failure=break_on_baseline_failure,
-        baseline_break_trigger=baseline_break_trigger,
-        kill_bail=kill_bail, requested_jobs=requested_jobs_raw,
-        run_t0=run_t0,
-        command_started_monotonic=command_started_monotonic)
+        if fast is not None:
+            if serial_hold is not None:
+                fast["results"][0]["summary"].setdefault(
+                    "perf", serial_hold.disclosure())
+            return fast
+        # SEE-1717 §SPEC-012：raw 请求值在钳制前留档——并发披露区分用户请求
+        # 与生效值（jobs_cap 钳制不再静默）。
+        requested_jobs_raw = jobs
+        jobs = default_jobs(jobs)
+        ret, tests_glob, selection_meta = _impl_serial_gate(
+            files, project_root, budget=budget, timeout_s=timeout_s,
+            tests_glob=tests_glob, jobs=jobs, dry_run=dry_run,
+            binary_kind=binary_kind, timing_store=timing_store,
+            mutation_warning=mutation_warning, timeout_factor=timeout_factor,
+            mutate_all=mutate_all, worker_channel=worker_channel,
+            select_mode=select_mode, clock=clock,
+            break_on_baseline_failure=break_on_baseline_failure,
+            baseline_break_trigger=baseline_break_trigger,
+            kill_bail=kill_bail, requested_jobs=requested_jobs_raw)
+        if ret is not None:
+            if serial_hold is not None:
+                for r in ret.get("results") or []:
+                    r.setdefault("summary", {}).setdefault(
+                        "perf", serial_hold.disclosure())
+            return ret
+        with clock.stage("prewarm"):
+            prewarm_info = prewarm_import(project_root)
+        return _impl_parallel_envelope(
+            files, project_root, budget, timeout_s, tests_glob, jobs,
+            binary_kind, mutation_warning, timeout_factor, mutate_all,
+            reuse_coverage, identity, worker_channel, clock, knob_state,
+            selection_meta, select_mode, prewarm_info,
+            pool_factory=lambda max_workers: _worker_pool(max_workers=max_workers),
+            perf_hold=serial_hold,
+            break_on_baseline_failure=break_on_baseline_failure,
+            baseline_break_trigger=baseline_break_trigger,
+            kill_bail=kill_bail, requested_jobs=requested_jobs_raw,
+            run_t0=run_t0,
+            command_started_monotonic=command_started_monotonic)
 
 
 def _inject_diff_results(results: list[dict], v2ctx: dict) -> None:

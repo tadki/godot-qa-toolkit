@@ -15,8 +15,7 @@ import argparse
 from pathlib import Path
 
 from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope
-from .mutation.perf_gate import (BudgetUnavailableError,  # noqa: F401
-                                 BudgetWaitTimeoutError, budget_failure_payload)
+from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
 
 # SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
 # prepare 段填充、cli_mutation.cmd_mutation 尾投影进 success summary（env 设串行时
@@ -500,11 +499,13 @@ def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
         # 断言/refresh 失败不装半成品/二进制契约——具名 JSON 零 traceback
         return cli_envelope.emit_error('mutation', str(e))
     except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
-        # SEE-1796 Code 2A（§SPEC-011/预算失败具名信封）：预算等待超限/
-        # 账本不可用 → exit 1、stdout 单 JSON、failures[0].reason = 短码
-        # （绝不无账降级串行；--jobs <1 的 exit 2 用法错分支已在前）。
-        return cli_envelope._emit(
-            budget_failure_payload("mutation", e))
+        # SEE-1796 2A（§SPEC-011）：具名信封 exit 1 单 JSON（短码 reason；
+        # 绝不无账降级串行；--jobs <1 的 exit 2 用法错分支已在前）。
+        code = ("budget_unavailable" if isinstance(e, BudgetUnavailableError)
+                else "budget_wait_timeout")
+        return cli_envelope._emit({"tool": "mutation", "ok": False,
+                                   "summary": {"error": str(e), code: True},
+                                   "failures": [{"reason": code}]})
     except FileNotFoundError as e:
         result = _mutation_failure_envelope(args, e)
     except ValueError as e:

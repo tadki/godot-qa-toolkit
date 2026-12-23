@@ -1,22 +1,10 @@
-"""SEE-1726 §SPEC-004/§SPEC-005 — 多位点 `--lines` 卡尺的并行执行编排。
+"""SEE-1726 — 多位点 `--lines` 卡尺的并行执行编排（父层单进程）。
 
-父层（本模块，单进程）：
-1. 取一份**共享判定基线**（map 合成快照优先；冷源才实测一次 baseline）；
-2. 按父层已完成的差分（reused 已排除）把 retry 位点均分成片；
-3. 每片交给独立子进程跑 `run_mutation(retry_ids=slice)`——子进程复用既有
-   冷/热通道路由、自适应 timeout、kill-bail 与 test 级过滤；
-4. 分片报告按既有合并纪律（`merging._merge_results`）拼成单文件 summary，
-   再由 `executor._inject_diff_results` 注入父层 reused / uncovered / 差分
-   披露并**单点**写 resume v2 manifest（并发子进程不写 manifest，条目按
-   stable-id 分片零重叠）。
-
-安全边界：
-- 只有显式 `--jobs > 1` 才进入本路径；`--jobs 1`、未请求并发、单点
-  `--mutation` 与基线脏/中止形态都退回既有串行面（零语义分叉）。
-- 每片继承**完全相同的 tests_glob / selection_meta**（卡尺行级测试面）——
-  不静默扩大测试面；片间只是位点不同。
-- 子进程复用同一 resume store key（tests_glob + 身份包），条目 disjoint；
-  manifest 只有一个写者（父层）。
+共享判定基线 → retry 位点均分片 → 子进程 `run_mutation(retry_ids=slice)`
+→ 既有合并纪律拼单文件 summary → 父层单点注入差分与 manifest。
+安全边界：显式 `--jobs > 1` 才进入；每片继承同一 tests_glob /
+selection_meta；resume store 条目 disjoint、manifest 单写者。
+SEE-1796 Code 2A：池经 `perf.ask`+`perf.hold` 取额度（消费计划容量）。
 """
 
 from __future__ import annotations
@@ -243,12 +231,18 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         n_retry=len(executed_list), changed_events=current_events(),
         run_switches=get_active_switches())
     from .merging import _chunk_worker
-    from .perf_gate import caliper_dispatch
+    from ..gutexec import perf
     with clock.stage("per_mutant"):
-        # SEE-1796 Code 2A：卡尺池经 ask+hold 取额度（消费计划容量）。
-        reports = caliper_dispatch(payloads, _pool_factory, _chunk_worker,
-                                   jobs_eff, len(slices), int(timeout_s),
-                                   project_root)
+        # SEE-1796 Code 2A：卡尺池经 ask+hold 取额度（原始 requested 透传）。
+        plan = perf.ask({"entry": "mutation",
+                         "units": {"pool_worker": min(jobs_eff, len(slices))},
+                         "requested_jobs": int(requested_jobs),
+                         "timeout_s": int(timeout_s),
+                         "project_root": str(project_root)})
+        with perf.hold(plan) as h:
+            with h.pool(_pool_factory) as pool:
+                reports = h.dispatch(pool, _chunk_worker, payloads)
+            perf_block = h.disclosure()
     merged = _merge(reports, payloads, jobs_eff)
     result = merged["results"][0]
     ctx = _plan_ctx(disclosures, executed_list, reused, [], header_hash,
@@ -263,6 +257,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     # eta_actual 回填与校准单写不再被提前返回绕过（per_mutant/baseline
     # 阶段在 clock 内，step/impl_overhead 样本由此可得）。
     s = result.setdefault("summary", {})
+    s.setdefault("perf", perf_block)  # SEE-1796 Code 2A：卡尺面 perf 披露
     s.setdefault("stage_timings", clock.disclosure())
     return result
 
@@ -284,8 +279,11 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
         reason = scheduling_disclosure(
             n_slices, requested_jobs, requested_jobs).get("jobs_limit_reason")
         if reason:
-            from .perf_gate import refine_jobs_reason
-            s["jobs_limit_reason"] = refine_jobs_reason(reason)
+            from ..gutexec import perf as _perf
+            _mem, _cpu = _perf.entry_cap_fits(_perf.snapshot_cached(),
+                                              "mutation")
+            s["jobs_limit_reason"] = _perf.refine_limit_reason(
+                reason, _mem, _cpu, None)
     s["selection_mode"] = "lines"
 
 

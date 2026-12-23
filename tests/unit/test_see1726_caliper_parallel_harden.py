@@ -332,7 +332,15 @@ def test_parallel_discloses_real_concurrency_and_reason(
     assert s["chunk_slices"] == slices
     assert s["jobs"] == slices              # 真实并发 = min(有效 jobs, 片数)
     assert s["requested_jobs"] == req
-    assert s["jobs_limit_reason"] == reason
+    # SEE-1796 2A 返修：jobs_cap 旧键经 perf.refine_limit_reason 细化
+    # （§5.3：CPU 紧→load_budget；env 最紧→jobs_cap 保形）
+    expected = reason
+    if reason == "jobs_cap":
+        from godot_qa_toolkit.gutexec import perf as _perf
+        _mem, _cpu = _perf.entry_cap_fits(_perf.snapshot_cached(),
+                                          "mutation")
+        expected = _perf.refine_limit_reason("jobs_cap", _mem, _cpu, None)
+    assert s["jobs_limit_reason"] == expected
 
 
 def test_parallel_baseline_elapsed_counted_once(tmp_path, monkeypatch):

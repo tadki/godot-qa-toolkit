@@ -1,21 +1,15 @@
 """SEE-1796 性能模块：唯一公开入口。
 
-其它模块只 import 本模块，只用以下能力：
-- `ask(request) -> plan`：问一次怎么跑，返回 `gqt-perf-plan/1` 计划；
-  额度不够时有上限排队，超时 `decision="fail"`；动态模式下按
-  分桶实测先验（`priors/`，设计 v1 §4.5）注入 `prior_prices` 计价；
-- `hold(plan)` / `Hold`：持有额度（同线程嵌套不重复申请），`pool` /
-  `dispatch` / `fanout` / `engine` / `current` / `disclosure`；
-- 探针与纯函数的公开再导出（测试注入面，SPEC-007/018/019）；
-- 实测内存先验读/写口 `load_prior_mib` / `record_prior_sample`
-  （高 2：最近 8 样本、只升不降、14 天过期、按项目/机器分桶隔离）。
-
-计划 schema 校验：`validate_plan`；缺键/错型/非法枚举值 →
-`PlanSchemaError`。回退：`GQT_PERF_SCHEDULER=legacy_cpu_only`。
+其它模块只 import 本模块：`ask`/`hold`/`Hold`（计划 schema
+`gqt-perf-plan/1`；先验 `priors/` 计价；回退 `GQT_PERF_SCHEDULER`）、
+探针与纯函数公开再导出（§SPEC-007/018/019）、先验读写口、动态封顶
+单源读数面（§SPEC-008）与限制原因码判定（设计 v1 §5.3）。
+`validate_plan` 校验缺键/错型/非法枚举 → `PlanSchemaError`。
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -27,9 +21,11 @@ from ._perf_ledger import (_Coordinator, CoordinatorBusyError,
                            LedgerUnavailableError, LedgerWaitTimeout,
                            acquire as _ledger_acquire_impl, budget_root,
                            peek_root, release, scan_committed, worker_init)
-from ._perf_model import (POLICY, PROFILES, build_fail_plan, build_legacy_plan,
-                          build_plan, cpu_cap_weight_for, external_load_weight,
-                          mutation_cap_fits, plan_job_width, prior_merge,
+from ._perf_model import (POLICY, PROFILES, build_fail_plan,
+                          build_legacy_plan,
+                          build_plan, cpu_cap_weight_for,
+                          entry_cap_fits as model_entry_cap_fits,
+                          external_load_weight, plan_job_width, prior_merge,
                           replan_room_units, replan_step,
                           reserve_mib_for, unit_fit_count)
 from ._perf_probe import (cgroup_chain_memory, effective_cores,
@@ -85,7 +81,7 @@ class EngineSlotDenied(PerfError):
 
 
 def validate_plan(plan: dict) -> None:
-    """校验 `gqt-perf-plan/1`；失败抛 `PlanSchemaError`。"""
+    """校验 `gqt-perf-plan/1`（失败抛 `PlanSchemaError`）。"""
     if not isinstance(plan, dict):
         raise PlanSchemaError("plan must be a dict")
     for key in PLAN_TOP_KEYS:
@@ -231,7 +227,7 @@ _SNAP_CACHE: dict = {"mono": 0.0, "data": None}
 
 
 def snapshot_cached() -> dict:
-    """1 秒缓存采样（复核 H10）：TTL 内复用同一读数。"""
+    """1 秒缓存采样（TTL 内复用同一读数）。"""
     now = time.monotonic()
     if _SNAP_CACHE["data"] is not None \
             and now - _SNAP_CACHE["mono"] < POLICY["sample_ttl_s"]:
@@ -243,14 +239,13 @@ def snapshot_cached() -> dict:
 
 
 def reset_snapshot_cache() -> None:
-    """清空 1 秒采样缓存（公开名；测试在替换 `sample_snapshot` 后调用，
-    避免读到替换前 ≤1 秒的旧缓存）。"""
+    """清空 1 秒采样缓存（替换 `sample_snapshot` 后调用防旧读数）。"""
     _SNAP_CACHE["mono"] = 0.0
     _SNAP_CACHE["data"] = None
 
 
 def peek_committed_or_zeros() -> dict:
-    """只读预检账本占用（复核 M7：不创建文件）；不可用返回全零。"""
+    """只读预检账本占用（零创建）；不可用返回全零。"""
     try:
         root = peek_root()
     except Exception:
@@ -274,8 +269,7 @@ _PRIORS_EXPIRY_S = 14 * 86400
 
 def _prior_bucket_key(component: str, *, binary_kind: str, channel: str,
                       project_root, scale_tier: str) -> dict:
-    """设计 v1 §4.5 分桶键（字段与 `POLICY["priors"]["key_fields"]`
-    一致；`project_hash` = sha1(项目仓根)[:12]，按项目/机器隔离）。"""
+    """§4.5 分桶键（project_hash = sha1(仓根)[:12] 按项目/机器隔离）。"""
     root_path = str(project_root or "").strip()
     project_hash = hashlib.sha1(
         root_path.encode("utf-8")).hexdigest()[:12] \
@@ -295,8 +289,7 @@ def _prior_path(root: str, bucket: dict) -> str:
 
 
 def _load_prior_doc(root: str, bucket: dict) -> "dict | None":
-    """读桶文件；缺失/损坏/schema 不符 → None（损坏 stderr 告警一次，
-    设计 v1 §4.5）。只读，不创建任何目录或文件。"""
+    """读桶文件；缺失/损坏/schema 不符 → None（损坏 stderr 告警）。只读。"""
     path = _prior_path(root, bucket)
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -321,10 +314,8 @@ def _load_prior_doc(root: str, bucket: dict) -> "dict | None":
 def load_prior_mib(component: str, *, binary_kind: str, channel: str,
                    project_root=None, scale_tier: str = "unknown",
                    static_mib: int, hard_cap_mib: "int | None" = None) -> int:
-    """实测内存先验读口（高 2/§SPEC-007）：最近 8 样本、<4 回静态、
-    只升不降、14 天过期回静态、按项目/机器分桶隔离（设计 v1 §4.5）；
-    抬价封顶按单位档传 `hard_cap_mib`（复核 R4 中 1）。只读，绝不
-    创建目录或文件。"""
+    """先验读口（§4.5）：8 样本窗、只升不降、14 天过期、分桶隔离；
+    只读零创建。"""
     root = peek_root()
     if root is None:
         return int(static_mib)
@@ -343,9 +334,8 @@ def load_prior_mib(component: str, *, binary_kind: str, channel: str,
 def record_prior_sample(component: str, sample_mib: int, *,
                         binary_kind: str, channel: str, project_root=None,
                         scale_tier: str = "unknown") -> None:
-    """实测内存先验写口（设计 v1 §4.5）：读-改-写在协调锁内完成，
-    保留最近 8 样本，`os.replace` 原子替换；失败仅 stderr 告警，
-    绝不把先验问题升级为预算不可用。"""
+    """先验写口（§4.5）：锁内读-改-写、8 样本窗、os.replace 原子；
+    失败仅 stderr 告警不升级为预算不可用。"""
     sample = int(sample_mib)
     if sample <= 0:
         return
@@ -373,10 +363,7 @@ def record_prior_sample(component: str, sample_mib: int, *,
 
 
 def _with_prior_prices(request: dict) -> dict:
-    """高 2：按分桶先验读取抬价后的单位价并注入 `prior_prices`
-    （无样本/过期时保持静态价；只影响计价，不影响互斥安全）。抬价
-    封顶按设计 v1 §4.5 分量口径（复核 R4 中 1）：变异包 10240、纯
-    引擎档 4096、纯 Python 档 6144。"""
+    """先验抬价注入 `prior_prices`（封顶按设计 v1 §4.5 分量口径）。"""
     prices = {}
     profile = PROFILES[request["entry"]]
     binary_kind = str(request.get("binary_kind") or "unknown")
@@ -440,8 +427,7 @@ def ask(request: dict) -> dict:
     def build_with_committed(req, snap, committed):
         return build_plan(req, snap, committed)
 
-    # 复核 H6：排队期间每轮经 snapshot_sampler() 刷新机器读数；
-    # 请求注入了固定快照时（测试/确定性），快照恒定。
+    # 排队期间每轮经 snapshot_sampler() 刷新读数（注入快照恒定）。
     if request.get("snapshot") is not None:
         injected = request["snapshot"]
         snapshot_sampler = lambda: dict(injected)  # noqa: E731
@@ -482,10 +468,8 @@ _HOLDS_LOCK = threading.Lock()
 
 
 def hold(plan: dict, *, clock=None, sampler=None) -> "Hold":
-    """持有额度：`with perf.hold(plan) as h:`。同进程嵌套同一计划复用
-    同一 Hold（深度计数，最深一层退出才释放租约；复核 M4：跨线程也
-    复用同一 Hold，避免他线程退出时释放整个租约）；`clock`/`sampler`
-    为测试注入面（默认单调钟/真实探针）。"""
+    """持有额度（嵌套同计划复用同一 Hold，复核 M4）；`clock`/`sampler`
+    为测试注入面。"""
     with _HOLDS_LOCK:
         key = (id(plan), plan.get("_perf_lease", {}).get("id"))
         existing = _HOLDS.get(key)
@@ -557,17 +541,14 @@ class Hold:
         return self._effective
 
     def pool(self, factory):
-        """按计划建池（复核 H9/N2：容量 = ceiling，在飞上限 = effective）。
-        真 `ProcessPoolExecutor` 注入 initializer，替身只收 `max_workers`。"""
+        """按计划建池（容量 = ceiling，在飞上限 = effective）。"""
         workers = int(self._plan["run"]["pool"]["ceiling"])
         make = budgeted_pool_factory(factory)
         return make(max_workers=workers)
 
     def dispatch(self, pool, fn, items) -> list:
-        """限流派发：在飞 ≤ `current()`，按 `replan.interval_s` 节拍重看
-        （降档立即；升档需连续稳定）；结果顺序与输入一致。own_mem/
-        own_cpu 经 getter 与 `_perf_lease` 同源现读（复核 N2：升档
-        回写后重看立即看到新承诺，读数不变不降回）。"""
+        """限流派发（在飞 ≤ current()，节拍重看；own 值与 `_perf_lease`
+        同源现读——升档回写后不降回，复核 N2）。"""
         from ._perf_run import limited_dispatch
 
         request = self._plan.get("_perf_request") or {}
@@ -665,10 +646,7 @@ class Hold:
         return thread_fanout(fn, items, int(shards[key]))
 
     def engine(self, kind: str):
-        """引擎门（复核 N3/H4）：按 kind 分流。
-        - `resident`/`cold`：消耗已批单位自带的引擎槽；
-        - `extra`：走 `extra_engine` 补额租约（短等后让路，D-002）；
-        - `import`：有会话额度时复用，否则走 `extra` 路径。"""
+        """引擎门：resident/cold 用自带槽；extra/import 走补额租约。"""
         if kind not in ENGINE_KINDS:
             raise PlanRequestError(f"unknown engine kind: {kind!r}")
         if kind == "extra":
@@ -721,9 +699,7 @@ class _EngineSlot:
 
 
 class _ExtraEngineSlot:
-    """第 2 引擎补额（复核 N3/H4/D-002）：非阻塞申请 `extra_engine`
-    租约；短等后让路（抛 `EngineSlotDenied`，调用方跳过 canary），
-    不打断在跑任务。"""
+    """第 2 引擎补额（D-002）：短等后让路（抛 `EngineSlotDenied`）。"""
 
     def __init__(self, hold_ref: "Hold") -> None:
         self._hold = hold_ref
@@ -773,11 +749,50 @@ def perf_build(request, snapshot, committed):
 
 __all__ = [
     "PERF_SCHEMA", "POLICY", "PROFILES", "PerfError", "PlanSchemaError",
-    "PlanRequestError", "BudgetWaitTimeoutError", "BudgetUnavailableError", "EngineSlotDenied",
-    "validate_plan", "ask", "hold", "Hold", "sample_snapshot",
-    "parse_meminfo_mib", "cgroup_chain_memory", "effective_cores",
-    "cpu_cap_weight_for", "external_load_weight", "reserve_mib_for",
-    "unit_fit_count", "replan_step", "build_plan", "worker_init",
-    "prior_merge", "load_prior_mib", "record_prior_sample",
-    "mutation_cap_fits", "plan_job_width", "reset_snapshot_cache",
+    "PlanRequestError", "BudgetWaitTimeoutError", "BudgetUnavailableError",
+    "EngineSlotDenied", "validate_plan", "ask", "hold", "Hold",
+    "sample_snapshot", "parse_meminfo_mib", "cgroup_chain_memory",
+    "effective_cores", "cpu_cap_weight_for", "external_load_weight",
+    "reserve_mib_for", "unit_fit_count", "replan_step", "build_plan",
+    "worker_init", "prior_merge", "load_prior_mib", "record_prior_sample",
+    "entry_cap_fits", "entry_dynamic_cap", "plan_job_width",
+    "refine_limit_reason", "reset_snapshot_cache",
 ]
+
+
+def entry_cap_fits(snapshot, entry):
+    """(mem_fit, cpu_fit)：入口首单位档二维可批包数（§SPEC-018 余量）。"""
+    return model_entry_cap_fits(snapshot, entry)
+
+
+def entry_dynamic_cap(snapshot, entry):
+    """D = min(mem_fit, cpu_fit)：动态可批包数（0 = 需排队）。"""
+    return min(entry_cap_fits(snapshot, entry))
+
+
+def refine_limit_reason(reason, mem_fit, cpu_fit, env_cap):
+    """限制原因码判定（设计 v1 §5.3）：串行/单元原因优先；`jobs_cap` 按
+    env/mem/cpu 最紧细化（env→jobs_cap；CPU→load_budget；内存→memory）。"""
+    prior = ("serial_fallback", "cost_prior", "caliper_serial",
+             "selection_groups", "mutation_sites")
+    if reason in prior or reason != "jobs_cap":
+        return reason
+    if env_cap is not None and env_cap <= min(mem_fit, cpu_fit):
+        return "jobs_cap"
+    if cpu_fit < mem_fit:
+        return "load_budget"
+    return "memory_budget"
+
+
+def disclosure_block(plan):
+    """`h.disclosure()` 同形块（`_` 键不外泄）；preview/fail 计划无租约，
+    actual 以零持有/零等待如实填（§SPEC-011 dry-run 形状）。"""
+    if plan.get("decision") == "run":
+        with hold(plan) as h:
+            return h.disclosure()
+    clean = {k: v for k, v in plan.items() if not k.startswith("_")}
+    return {"schema": PERF_SCHEMA, "plan": copy.deepcopy(clean),
+            "actual": {"granted": int((plan.get("effective") or {})
+                                      .get("granted", 0)),
+                       "peak_inflight": 0, "waited_ms": 0, "replans": 0,
+                       "downgrades": 0, "upgrades": 0, "engine_peak": 0}}

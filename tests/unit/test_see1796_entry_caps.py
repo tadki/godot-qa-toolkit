@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.gutexec import perf
-from godot_qa_toolkit.mutation import caliper_parallel, executor, perf_gate
+from godot_qa_toolkit.mutation import caliper_parallel, executor
 from godot_qa_toolkit.mutation import runner as runner_mod
 
 GD_TARGET = "func add(a, b):\n\treturn a + b\n"
@@ -141,7 +141,12 @@ class TestFilePoolPerPlan:
         assert d["jobs"] == 6
         assert s["requested_jobs"] == 999
         assert s["jobs_limit_reason"] == "load_budget"
-        assert s["perf"]["plan"]["effective"]["clamped"] is False  # 请求=3≤6
+        # 高 2 修正：plan.effective 带原始请求（999）且 clamped=True
+        eff = s["perf"]["plan"]["effective"]
+        assert eff["requested"] == 999
+        assert eff["granted"] == 6
+        assert eff["clamped"] is True
+        assert eff["reason"] == "load_budget"
 
     def test_env_over_request_never_bypasses_dynamic_cap(
             self, tmp_path, monkeypatch, recording_pool):
@@ -215,10 +220,13 @@ class TestFilePoolPerPlan:
         # → D=1（内存维绑定）→ 默认与显式都压到 1
         assert d["jobs"] == 1
         s = d["results"][0]["summary"]
-        assert s["perf"]["plan"]["effective"]["granted"] == 1
-        # 默认模式：动态钳制原因落块内（T02），旧键零增量
-        assert "jobs_limit_reason" not in s
-        assert s["perf"]["plan"]["effective"]["reason"] == "memory_budget"
+        # 高 2 修正：原始请求（无 perf 时的旧默认 8）被预算压到 1
+        eff = s["perf"]["plan"]["effective"]
+        assert eff["granted"] == 1
+        assert eff["requested"] == 8
+        assert eff["clamped"] is True
+        assert eff["reason"] == "memory_budget"  # clamped 与 reason 一致
+        assert "jobs_limit_reason" not in s  # T02：默认模式旧键零增量
         perf.reset_snapshot_cache()
 
 
@@ -292,8 +300,14 @@ class TestSerialEntry:
                           "cgroup_mem_max_mib": None,
                           "cgroup_headroom_mib": None},
         }
-        monkeypatch.setattr(perf_gate, "serial_plan",
-                            lambda *a, **k: dict(fail_plan))
+        real_ask = perf.ask
+
+        def fail_ask(request, **kw):
+            if request.get("entry") == "mutation_serial":
+                return dict(fail_plan)
+            return real_ask(request, **kw)
+
+        monkeypatch.setattr(perf, "ask", fail_ask)
         args = build_parser().parse_args(
             ["mutation", files[0], "--project-root", proj,
              "--tests", "res://tests/unit/save/", "--jobs", "1"])
@@ -304,6 +318,50 @@ class TestSerialEntry:
         assert doc["ok"] is False
         assert doc["failures"][0]["reason"] == "budget_wait_timeout"
 
+
+
+class TestJobsCapSingleSource:
+    """高 1 返修：`jobs_cap()` 本身不超动态上限、是 `default_jobs` 的上限、
+    env 999 不绕过；`monkeypatch` `jobs_cap` 缝对 `default_jobs` 有效。"""
+
+    def test_jobs_cap_clamped_to_dynamic_under_restricted_snapshot(
+            self, monkeypatch):
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        tight = {"sampled_at": 1.0, "mem_total_mib": 19611,
+                 "mem_available_mib": 13000,
+                 "mem_available_source": "memavailable",
+                 "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                 "load1": 0.0, "load5": 0.0, "cores": 16}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        d = perf.entry_dynamic_cap(dict(tight), "mutation")
+        assert executor.jobs_cap() == d  # 被压到 D（不是 8）
+        assert executor.default_jobs(None) <= executor.jobs_cap()
+        assert executor.default_jobs(999) <= executor.jobs_cap()
+        perf.reset_snapshot_cache()
+
+    def test_env_999_does_not_bypass_dynamic_cap(self, monkeypatch):
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        tight = {"sampled_at": 1.0, "mem_total_mib": 19611,
+                 "mem_available_mib": 13000,
+                 "mem_available_source": "memavailable",
+                 "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                 "load1": 0.0, "load5": 0.0, "cores": 16}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        monkeypatch.setenv("GQT_MUTATION_JOBS_CAP", "999")
+        d = perf.entry_dynamic_cap(dict(tight), "mutation")
+        assert executor.jobs_cap() == d  # env 999 不超 D
+        assert executor.default_jobs(None) <= d
+        assert executor.default_jobs(1) == 1  # --jobs 1 恒 1
+        perf.reset_snapshot_cache()
+
+    def test_jobs_cap_monkeypatch_seam_feeds_default_jobs(self, monkeypatch):
+        monkeypatch.setattr(executor, "jobs_cap", lambda: 3)
+        assert executor.default_jobs(None) == 3
+        assert executor.default_jobs(999) == 3
+        assert executor.default_jobs(2) == 2
+        assert executor.default_jobs(1) == 1
 
 class TestCaliperPoolPerPlan:
     def test_caliper_pool_capacity_consumes_plan(
@@ -336,16 +394,21 @@ class TestCaliperPoolPerPlan:
 
         monkeypatch.setattr(caliper_parallel, "_pool_factory",
                             partial(_CapPool))
-        monkeypatch.setattr(caliper_parallel, "_merge",
-                            lambda reports, payloads, jobs_eff: {
-                                "results": [{"summary": {
-                                    "executed": 3, "jobs": 3}}],
-                                "failures": []})
         from godot_qa_toolkit.mutation.ops import Mutant
         mutants = [Mutant(file="x.gd", line=i, column=1, operator="AOR",
                           original="+", mutated="-", kind="AOR"
                           ).with_scope("x.gd::f", i, f"x.gd#f#{i}")
                    for i in (1, 2, 3)]
+        class _FakeStore:
+            project_root = "/p"
+
+            def __init__(self):
+                self.manifest_writes = 0
+
+            def write_manifest(self, *a, **k):
+                self.manifest_writes += 1
+                return True
+
         result = caliper_parallel.run_parallel(
             path="/p/x.gd", project_root="/p", original_src="src",
             mutants=mutants, executed_list=mutants, reused=[],
@@ -353,18 +416,23 @@ class TestCaliperPoolPerPlan:
             disclosures={}, budget=10, tests_glob=None, timeout_s=60,
             precomputed_baseline={"rc": 0, "tail": "pass [passed]",
                                   "elapsed": 0.5},
-            store2=None, timeout_factor=2.0,
+            store2=_FakeStore(), timeout_factor=2.0,
             header_hash="h", scoped=False, total_sites=3, identity=None,
-            worker_channel=None, select_mode="lines", selection_meta={},
+            worker_channel=None, select_mode="line", selection_meta={},
             requested_jobs=4,
             break_on_baseline_failure=False,
             baseline_break_trigger="red", kill_bail=None,
             run_started_monotonic=500.0, command_started_monotonic=100.0)
         assert result is not None
-        # jobs_eff = effective_jobs(4) = 4（16 核 D=6）→ ceiling = min(4, 3) = 3
-        assert seen["mw"] == 3
+        # 原始 requested 4 透传 → plan ceiling = max(units 3, requested 4) = 4；
+        # 在飞上限由 effective.granted（=3）约束（h.dispatch 消费口径）
+        assert seen["mw"] == 4
         s = result["summary"]
+        # 真实汇总路径：jobs = min(jobs_eff=4, 片数 3)（合并纪律）
         assert s["jobs"] == 3
         assert s["requested_jobs"] == 4
-        # 充足快照下 CPU 维紧（D=6 ≥ 4 不触发）→ 4 > 3 片数 → mutation_sites
-        assert s["jobs_limit_reason"] in ("jobs_cap", "mutation_sites")
+        # 显式 4 > 生效 3 但片数 3 < eff 4 → 单元钳制优先（§5.3）：
+        # scheduling_disclosure 产出 mutation_sites（细化不改写单元码）
+        assert s["jobs_limit_reason"] == "mutation_sites"
+        assert s["perf"]["plan"]["effective"]["requested"] == 4
+        assert s["perf"]["plan"]["effective"]["clamped"] is True

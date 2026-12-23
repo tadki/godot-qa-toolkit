@@ -132,16 +132,9 @@ class TestDryRunReadOnly:
             [files], proj, budget=50, timeout_s=60, dry_run=True, jobs=4)
         granted_dry = (d["results"][0]["summary"]["perf"]["plan"]
                        ["effective"]["granted"])
-        preview = perf.ask({"entry": "mutation",
-                            "units": {"pool_worker": perf_gate_jobs(d, 4)},
-                            "timeout_s": 60, "preview": True,
-                            "project_root": proj})
-        assert preview["effective"]["granted"] == granted_dry
-
-
-def perf_gate_jobs(d, jobs):
-    """dry-run 用的目标值（同 effective_jobs 口径）。"""
-    return executor.effective_jobs(jobs)
+        # 高 2 修正：对照「同固定快照、同原始请求的实跑侧预估」
+        # （effective_jobs 口径），而非同一 pool_plan 公式自比
+        assert granted_dry == executor.effective_jobs(4)
 
 
 class TestCliDryRunProbe:

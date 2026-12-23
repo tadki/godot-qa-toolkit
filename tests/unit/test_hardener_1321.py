@@ -230,7 +230,9 @@ class TestTestIsolation:
 
 class TestPrewarmPayload:
     def test_prewarm_passes_clamped_jobs(self, tmp_path, monkeypatch):
-        """jobs 钳制在真实池调用侧生效：_worker_pool(max_workers=) 收到钳制值。"""
+        """SEE-1796 2A 返修（高 2 口径）：_worker_pool 收到计划 ceiling
+        （= 原始请求 999，懒加载池不预spawn）；钳制由 h.dispatch 在飞
+        上限消费——plan.effective 如实带 requested=999/clamped=True。"""
         proj, files = _write_project(tmp_path)
         seen = {}
         class _SpyingPool(_SerialPool):
@@ -244,7 +246,10 @@ class TestPrewarmPayload:
         monkeypatch.setattr(
             runner_mod, "_run_gut_on_project",
             lambda root, timeout_s=60, tests_glob=None: (0, "pass"))
-        executor.run_mutation_files(
+        d = executor.run_mutation_files(
             files, proj, budget=2, timeout_s=60, dry_run=False,
             tests_glob="res://tests/unit/save/", jobs=999)
-        assert seen["mw"] == executor.default_jobs(None)
+        eff = d["results"][0]["summary"]["perf"]["plan"]["effective"]
+        assert eff["requested"] == 999 and eff["clamped"] is True
+        assert eff["granted"] == executor.default_jobs(None)
+        assert seen["mw"] == eff["requested"]  # ceiling = 原始请求

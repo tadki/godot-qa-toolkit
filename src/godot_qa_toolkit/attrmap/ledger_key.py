@@ -344,38 +344,26 @@ def records_covering_file(project_root, rel) -> "list[dict]":
 
 
 def remove_rel_data_from_records(project_root, rel) -> "list[dict]":
-    """从记录 ``lines`` 剔除指定文件键后写回新记录（重算 input/key，
-    供第 4 块删文件清理调用）。返回更新后的新记录。"""
+    """从记录 ``lines``/``input_files`` 剔除指定文件键后写回新记录
+    （M-2：其余输入摘要**原样保留**、不按当前盘重算——防未重跑键被
+    当前盘 sha 洗白；``lines``/``functions`` 字段口径不变；仅 ``key``
+    按保留摘要重算）。供第 4 块删文件清理调用。返回更新后的新记录。"""
     root = str(Path(project_root).resolve())
     rel = _norm_rel(rel)
-    deps = ls.load_decl_deps(root)
-    provider = env_subkey_provider
     updated: "list[dict]" = []
     for rec in ls.current_records(root):
         lines = rec.get("lines") or {}
-        if rel not in lines:
+        inputs = rec.get("input_files") or {}
+        if rel not in lines and rel not in inputs:
             continue
-        new_lines = {k: v for k, v in lines.items() if k != rel}
-        new = ls.make_record(
-            root, lane=rec["lane"], arm=rec["arm"],
-            identity=rec["identity"], script=rec.get("script") or "",
-            lines=new_lines, functions=rec.get("functions") or (),
-            verdict=rec.get("verdict") or "green",
-            classification=rec.get("classification"),
-            verdict_script=rec.get("verdict_script"),
-            in_universe=rec.get("in_universe", True),
-            duration_s=rec.get("duration_s"),
-            feature_key=rec.get("feature_key"),
-            feature_path=rec.get("feature_path"),
-            production_rels=(), env_subkey=rec.get("env_subkey"),
-            command_shape=rec.get("command_shape"), decl_deps=deps,
-            source=PROBE_SOURCE)
-        # 删文件后其余输入按当前盘重算（该 rel 不再进超集）
-        keep = {k: v for k, v in new["input_files"].items() if k != rel}
-        keep[DECL_RESERVED_KEY] = new["input_files"][DECL_RESERVED_KEY]
+        new = dict(rec)
+        new["lines"] = {k: v for k, v in lines.items() if k != rel}
+        keep = {k: v for k, v in inputs.items() if k != rel}
+        if DECL_RESERVED_KEY not in keep:
+            keep[DECL_RESERVED_KEY] = ls.decl_deps_digest(())
         new["input_files"] = keep
         new["key"] = compute_record_key(new["identity"],
-                                        new["command_shape"], keep,
+                                        new.get("command_shape"), keep,
                                         env_subkey=new.get("env_subkey"))
         ls.write_object(root, new)
         updated.append(new)
@@ -395,32 +383,33 @@ def remove_rel_data_from_records(project_root, rel) -> "list[dict]":
 def records_from_arm(project_root, arm_name, arm_payload, *, verdicts,
                      durations=None, production_rels=(),
                      env_subkey_provider=None, decl_deps=None,
-                     fid_by_line=None) -> "list[dict]":
+                     fid_by_line=None, gd_index=None, sha_cache=None,
+                     feature_rels=None) -> "list[dict]":
     """臂级行事实 → 两车道记录：``test_to_lines``/``script_to_lines`` 键
     各一条（含空 {}）；不在 ``test_to_lines`` 的 red raw 键补
-    ``lines={}``、``in_universe=False`` 记录；判定字段自 verdict 表，
-    ``duration_s`` 自耗时摘要；函数覆盖取臂自身 function 视图
-    （``fid_by_line`` 为 v1 形参位，函数视图在场时优先臂视图）。"""
+    ``lines={}``、``in_universe=False`` 记录（仅 test 车道，LOW-4：判定
+    表宇宙是方法身份，夹具窗口不携带判定）；判定字段自 verdict 表，
+    ``duration_s`` 自耗时摘要；函数覆盖取臂自身 function 视图。
+    ``gd_index``/``sha_cache`` 必须由批量调用方共享（H-1：绝不逐记录
+    重建索引）；``feature_rels`` 缺省时按盘一次反查（H-2）。"""
     root = str(Path(project_root).resolve())
     verdicts = verdicts or {}
     t2l = (arm_payload or {}).get("test_to_lines") or {}
     s2l = (arm_payload or {}).get("script_to_lines") or {}
     t2f = (arm_payload or {}).get("test_to_functions") or {}
     s2f = (arm_payload or {}).get("script_to_functions") or {}
-    feature_rels: "dict[str, str]" = {}
-    if arm_name == ARM_GHERKIN:
-        from ..map_facts import features_disk_sha256
-
-        feature_rels = {k: rel for k, (rel, _sha) in
-                        features_disk_sha256(Path(root)).items()}
+    feature_rels = feature_rels if feature_rels is not None \
+        else _feature_rels_of(root) if arm_name == ARM_GHERKIN else {}
     out: "list[dict]" = []
     for lane, table, fns in ((LANE_TEST, t2l, t2f), (LANE_SCRIPT, s2l, s2f)):
         for ident, by_rel in sorted(table.items()):
+            entry = (verdicts.get(ident) or {}) if lane == LANE_TEST else {}
             out.append(_record_for_ident(
                 root, arm_name, lane, ident, by_rel or {},
-                verdicts.get(ident) or {}, durations or {},
+                entry, durations or {},
                 production_rels, env_subkey_provider, decl_deps,
-                feature_rels, functions=fns.get(ident) or (),
+                feature_rels, gd_index=gd_index, sha_cache=sha_cache,
+                functions=fns.get(ident) or (),
                 in_universe=True))
     for ident, entry in sorted(verdicts.items()):
         if entry.get("verdict") != "red" or ident in t2l:
@@ -430,8 +419,17 @@ def records_from_arm(project_root, arm_name, arm_payload, *, verdicts,
         out.append(_record_for_ident(
             root, arm_name, LANE_TEST, ident, {}, entry, durations or {},
             production_rels, env_subkey_provider, decl_deps, feature_rels,
+            gd_index=gd_index, sha_cache=sha_cache,
             functions=t2f.get(ident) or (), in_universe=False))
     return out
+
+
+def _feature_rels_of(root) -> "dict[str, str]":
+    """feature key → 盘上 rel（H-2：一次反查全账本共享，绝不逐记录读）。"""
+    from ..map_facts import features_disk_sha256
+
+    return {k: rel for k, (rel, _sha) in
+            features_disk_sha256(Path(root)).items()}
 
 
 def arm_of(identity) -> str:
@@ -441,7 +439,8 @@ def arm_of(identity) -> str:
 
 def _record_for_ident(root, arm_name, lane, ident, by_rel, entry,
                       durations, production_rels, provider, decl_deps,
-                      feature_rels, *, functions=(), in_universe) -> dict:
+                      feature_rels, *, gd_index=None, sha_cache=None,
+                      functions=(), in_universe) -> dict:
     feature_key = None
     feature_path = None
     script = ident
@@ -459,7 +458,8 @@ def _record_for_ident(root, arm_name, lane, ident, by_rel, entry,
         verdict_script=entry.get("script"), in_universe=in_universe,
         duration_s=durations.get(ident), feature_key=feature_key,
         feature_path=feature_path, production_rels=production_rels,
-        env_subkey_provider=provider, decl_deps=decl_deps)
+        env_subkey_provider=provider, decl_deps=decl_deps,
+        gd_index=gd_index, sha_cache=sha_cache)
 
 
 # ───────────────── 耗时摘要（读数据文件，零 import 边） ─────────────────
@@ -522,8 +522,12 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
       ``input_files`` 一律不动（防洗白）；
     - ``target_files``/``instrumentable_lines`` 写 ``heads`` 顶层（11.1）；
       ``meta`` 快照 + ``calibration`` 一并更新；
-    - ``file_identities`` 在含 ``gut_full`` 的 ``full_arms`` 时从 gdself
-      索引刷新。"""
+    - ``file_identities`` 在含 ``gut_full`` 的 ``full_arms`` 时复用本轮
+      共享 ``gdself`` 索引刷新（H-1：整个写回恰好建一次索引）；
+    - Gherkin 臂 ``state=="invalid"`` 时按 ``heads_before`` 旧指针整臂
+      剔除（H-2：判定先于 payload 在场检查）。
+
+    返回写回后的 ``heads``。"""
     from .. import gdself
 
     root = str(Path(project_root).resolve())
@@ -541,10 +545,28 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
     verdicts = (after_doc or {}).get("test_verdicts") or {}
     inc = (after_doc or {}).get("increment") or {}
     states = (after_doc or {}).get("arms_state") or {}
+    # H-1：整个写回恰好一个共享 gdself 索引与一个局部 sha_cache
+    gd_index = gdself.build_index(root) if ARM_GUT in full_arms or \
+        isinstance(after_arms.get(ARM_GUT), dict) else None
+    sha_cache: "dict" = {}
+    feature_rels: "dict[str, str]" = {}
+    if isinstance(after_arms.get(ARM_GHERKIN), dict) or \
+        (states.get(ARM_GHERKIN) or {}).get("state") == "invalid":
+        feature_rels = _feature_rels_of(root)
     records: "list[dict]" = []
     remove_methods: "list[str]" = []
     remove_scripts: "list[str]" = []
     for arm in (ARM_GUT, ARM_GHERKIN):
+        # H-2：invalid 判定先于 payload 在场检查——invalid 臂可能不在
+        # after_arms 出场，旧指针仍须整臂剔除
+        if arm == ARM_GHERKIN and \
+                (states.get(arm) or {}).get("state") == "invalid":
+            for table, bucket in (("method_heads", remove_methods),
+                                  ("script_heads", remove_scripts)):
+                for ident in ((heads_before or {}).get(table) or {}):
+                    if arm_of(ident) == ARM_GHERKIN:
+                        bucket.append(str(ident))
+            continue
         payload = after_arms.get(arm)
         if not isinstance(payload, dict):
             continue
@@ -552,11 +574,15 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
             records.extend(records_from_arm(
                 root, arm, payload, verdicts=verdicts, durations=durations,
                 production_rels=target_files,
-                env_subkey_provider=provider, decl_deps=deps))
+                env_subkey_provider=provider, decl_deps=deps,
+                gd_index=gd_index, sha_cache=sha_cache,
+                feature_rels=feature_rels))
             continue
         arm_records, rm, rs = _incremental_arm_records(
             root, arm, payload, before_doc, inc, states, verdicts,
-            durations, target_files, provider, deps, heads_before)
+            durations, target_files, provider, deps, heads_before,
+            gd_index=gd_index, sha_cache=sha_cache,
+            feature_rels=feature_rels)
         records.extend(arm_records)
         remove_methods.extend(rm)
         remove_scripts.extend(rs)
@@ -576,10 +602,9 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
             (after_doc or {}).get("instrumentable_lines") or {}),
         "calibration": {"increments_since_full":
                         int(inc.get("increments_since_full") or 0)}})
-    if ARM_GUT in full_arms:
-        index = gdself.build_index(root)
+    if ARM_GUT in full_arms and gd_index is not None:
         identities = {}
-        for key, info in index["files"].items():
+        for key, info in gd_index["files"].items():
             rel = str(info.get("res") or "").removeprefix("res://")
             identities[rel] = {"path": info.get("res"),
                                "class_name": info.get("class_name"),
@@ -595,15 +620,18 @@ def env_subkey_provider_default(root, arm, lane) -> dict:
 
 def _incremental_arm_records(root, arm, payload, before_doc, inc, states,
                              verdicts, durations, target_files, provider,
-                             deps, heads_before):
+                             deps, heads_before, *, gd_index=None,
+                             sha_cache=None, feature_rels=None):
     """未整臂重跑臂：只更新本轮实际跑成部分。
 
     - GUT：``ran_bases``（rerun_scripts basename − 超时/错误排除）子集
       记录自 after 臂重写；零命中旧记录补 ``lines={}`` 清边；
       ``dropped_scripts`` 身份显式剔除；未重跑记录不动。
-    - Gherkin：本轮 ``state=="invalid"`` → 整臂指针剔除；
+    - Gherkin：本轮 ``state=="invalid"`` → 整臂指针剔除（invalid 臂不
+      在 after_arms 出场时由 ingest_writeback 前置判定兜住）；
       ``gherkin_rerun_features`` 子集更新；``gherkin_dropped_features``
-      剔除。
+      剔除；feature key 反查不到盘上 rel 的身份显式 ``remove_*`` 剔除
+      而非带 ``feature_path=None`` 建记录（H-2）。
     - 首次接增量（无 heads）：未重跑身份用 before_doc 快照 sha 初始化
       基线记录 ``input_files``（不用当前盘 sha 洗白）。"""
     remove_methods: "list[str]" = []
@@ -625,18 +653,25 @@ def _incremental_arm_records(root, arm, payload, before_doc, inc, states,
         dropped = {str(k) for k in
                    (inc.get("gherkin_dropped_features") or ())}
         for ident in list(t2l) + list(s2l):
-            key = str(ident).partition("::")[0].rsplit("/", 1)[-1]
-            if key in dropped:
-                remove_methods.append(str(ident))
-            elif key in rerun or f"gherkin://feature/{key}" in rerun:
+            ident = str(ident)
+            key = ident.partition("::")[0].rsplit("/", 1)[-1]
+            fpath = (feature_rels or {}).get(key)
+            if key in dropped or (key in rerun and fpath is None):
+                # H-2：重跑但反查不到盘上 rel（feature 已删/键漂移）→
+                # 显式剔除旧指针，不建 feature_path=None 的记录
+                remove_methods.append(ident)
+            elif key in rerun:
                 lane = LANE_TEST if ident in t2l else LANE_SCRIPT
                 by_rel = t2l.get(ident) if lane == LANE_TEST \
                     else s2l.get(ident)
                 fns = (t2f if lane == LANE_TEST else s2f).get(ident) or ()
+                entry = (verdicts.get(ident) or {}) if lane == LANE_TEST \
+                    else {}
                 records.append(_record_for_ident(
-                    root, arm, lane, str(ident), by_rel or {},
-                    verdicts.get(str(ident)) or {}, durations,
-                    target_files, provider, deps, {}, functions=fns,
+                    root, arm, lane, ident, by_rel or {},
+                    entry, durations,
+                    target_files, provider, deps, feature_rels or {},
+                    gd_index=gd_index, sha_cache=sha_cache, functions=fns,
                     in_universe=True))
         return records, remove_methods, remove_scripts
     rerun_scripts = [str(s) for s in (inc.get("rerun_scripts") or ())]
@@ -663,10 +698,13 @@ def _incremental_arm_records(root, arm, payload, before_doc, inc, states,
                 continue
             if base not in ran_bases:
                 continue
+            entry = (verdicts.get(ident) or {}) if lane == LANE_TEST else {}
             records.append(_record_for_ident(
                 root, arm, lane, ident, by_rel or {},
-                verdicts.get(ident) or {}, durations, target_files,
-                provider, deps, {}, functions=fns.get(ident) or (),
+                entry, durations, target_files,
+                provider, deps, {},
+                gd_index=gd_index, sha_cache=sha_cache,
+                functions=fns.get(ident) or (),
                 in_universe=True))
     # 本轮零命中的重跑脚本：旧行事实补 lines={} 记录清边
     for ident, entry in sorted(verdicts.items()):
@@ -678,12 +716,14 @@ def _incremental_arm_records(root, arm, payload, before_doc, inc, states,
             records.append(_record_for_ident(
                 root, arm, LANE_TEST, ident, {}, entry, durations,
                 target_files, provider, deps, {},
+                gd_index=gd_index, sha_cache=sha_cache,
                 functions=t2f.get(ident) or (), in_universe=False))
             seen.add(ident)
     if inherit:
         records.extend(_inherited_records(
             root, arm, before_payload, before_doc, verdicts, target_files,
-            provider, deps, ran_bases, dropped_scripts, seen))
+            provider, deps, ran_bases, dropped_scripts, seen,
+            gd_index=gd_index, sha_cache=sha_cache))
     return records, remove_methods, remove_scripts
 
 
@@ -698,7 +738,8 @@ def _snapshot_digest(before_doc, rel):
 
 def _inherited_records(root, arm, before_payload, before_doc, verdicts,
                        target_files, provider, deps, ran_bases,
-                       dropped_scripts, seen):
+                       dropped_scripts, seen, *, gd_index=None,
+                       sha_cache=None):
     """首次接增量的继承记录：input_files 取 before_doc 快照 sha（缺键
     回落当前盘一次），``lines`` 取 before 臂行事实；未重跑、未删除身份
     才继承。"""
@@ -716,10 +757,12 @@ def _inherited_records(root, arm, before_payload, before_doc, verdicts,
             base = Path(ident.partition("::")[0]).name
             if base in ran_bases or base in dropped_scripts:
                 continue
+            entry = (verdicts.get(ident) or {}) if lane == LANE_TEST else {}
             rec = _record_for_ident(
                 root, arm, lane, ident, by_rel or {},
-                verdicts.get(ident) or {}, {}, target_files, provider,
-                deps, {}, functions=fns.get(ident) or (), in_universe=True)
+                entry, {}, target_files, provider,
+                deps, {}, gd_index=gd_index, sha_cache=sha_cache,
+                functions=fns.get(ident) or (), in_universe=True)
             inputs = {}
             for rel in rec.get("input_files") or {}:
                 if rel == DECL_RESERVED_KEY:

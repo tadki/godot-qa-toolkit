@@ -47,7 +47,8 @@ def _collect(root: str) -> "dict | None":
         state = states.get(arm)
         if state and state.get("state") != "valid":
             continue
-        if rec.get("verdict") == "red":
+        if rec.get("verdict") == "red" and rec.get("lane") == ls.LANE_TEST:
+            # LOW-4：判定表宇宙是方法身份——夹具窗口记录不携带判定
             reds.append(rec)
         slot = tables.setdefault(arm, {
             "test_to_lines": {}, "script_to_lines": {},

@@ -113,9 +113,12 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
                 feature_path=None, production_rels=(),
                 env_subkey=None, env_subkey_provider=None,
                 command_shape=None, decl_deps=None,
+                gd_index=None, sha_cache=None,
                 source: str = PROBE_SOURCE) -> dict:
     """组装一条记录：输入超集摘要 + 两面子键 + key 单源计算（计算细节
-    单源在 ledger_key；本函数只做装配与边界校验，避免存储层重复实现）。"""
+    单源在 ledger_key；本函数只做装配与边界校验，避免存储层重复实现）。
+    ``gd_index``/``sha_cache`` 透传给输入超集收集（批量写回必须共享同
+    一索引与摘要缓存——绝不逐记录重建索引，H-1）。"""
     from .ledger_key import collect_record_inputs, compute_record_key
 
     root = str(Path(project_root).resolve())
@@ -126,9 +129,12 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
         env_subkey = env_subkey_provider(root, arm, lane)
     inputs = collect_record_inputs(
         root, identity, lane, lines, feature_path=feature_path,
-        production_rels=production_rels, decl_deps=decl_deps)
+        production_rels=production_rels, decl_deps=decl_deps,
+        gd_index=gd_index, sha_cache=sha_cache)
     if command_shape is None:
-        command_shape = {"lane": lane, "arm": arm, "runner": "gut"}
+        command_shape = {"lane": lane, "arm": arm,
+                         "runner": ("gherkin" if arm == ARM_GHERKIN
+                                    else "gut")}
     key = compute_record_key(identity, command_shape, inputs,
                              env_subkey=env_subkey)
     record = {
@@ -361,7 +367,12 @@ def merge_heads(project_root: str, updates: dict, *,
             heads.setdefault("calibration", {}).update(calibration)
         meta = updates.get("meta")
         if isinstance(meta, dict):
-            heads.setdefault("meta", {}).update(meta)
+            slot = heads.setdefault("meta", {})
+            for k, v in meta.items():
+                if v is None:
+                    slot.pop(k, None)  # None = 显式清除该披露键（LOW-1）
+                else:
+                    slot[k] = v
         for table, key in (("method_heads", "remove_methods"),
                            ("script_heads", "remove_scripts")):
             removals = updates.get(key)

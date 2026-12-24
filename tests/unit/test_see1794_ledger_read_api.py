@@ -455,8 +455,9 @@ class TestSpec007LineToFeatures:
         return proj
 
     def test_line_to_features_fresh_and_expired_marks(self, tmp_path):
-        """按行返回测试与 feature；改 .feature 后仍返回并显标
-        expired_features/gherkin_stale 与失配明细；GUT 新鲜项不混。"""
+        """按行返回测试与 feature；改 .feature 后**主列表保留全部命中**
+        （H-4/D11「保留同时显式标出」）且 expired_features/gherkin_stale
+        与失配明细精确。"""
         proj = self._gproj(tmp_path)
         out = lq.line_to_features(str(proj), "prod.gd", 2)
         assert out["tests"] == ["gherkin://feature/demo::s0", IDENT], \
@@ -470,17 +471,18 @@ class TestSpec007LineToFeatures:
         feat.write_text(feat.read_text(encoding="utf-8") + "# drift\n",
                         encoding="utf-8")
         out2 = lq.line_to_features(str(proj), "prod.gd", 2)
-        assert out2["tests"] == [IDENT], "GUT 新鲜项保留"
-        assert out2["features"] == []
+        assert out2["tests"] == ["gherkin://feature/demo::s0", IDENT], \
+            "H-4：过期项保留在主列表"
+        assert out2["features"] == ["demo"], "H-4：feature 主列表保留"
         assert out2["gherkin_stale"] is True and out2["stale"] is True
-        assert "gherkin://feature/demo::s0" in out2["expired_tests"]
+        assert out2["expired_tests"] == ["gherkin://feature/demo::s0"]
         assert out2["expired_features"] == ["demo"]
         assert any(m.get("file") == "addons/gqt_gherkin/features/"
                    "demo.feature" for m in out2["details"])
 
     def test_line_to_features_script_windows_lane(self, tmp_path):
         """夹具窗口单列：script_windows / expired_script_windows 与方法
-        行事实分开报。"""
+        行事实分开报；过期窗口保留主列表（H-4）。"""
         proj = self._gproj(tmp_path)
         out = lq.line_to_features(str(proj), "prod.gd", 3)
         assert out["script_windows"] == [SCRIPT]
@@ -489,7 +491,7 @@ class TestSpec007LineToFeatures:
             "extends GutTest\nfunc test_a() -> void:\n\tpass\n# d\n",
             encoding="utf-8")
         out2 = lq.line_to_features(str(proj), "prod.gd", 3)
-        assert out2["script_windows"] == []
+        assert out2["script_windows"] == [SCRIPT], "H-4：主列表保留"
         assert out2["expired_script_windows"] == [SCRIPT]
         assert out2["stale"] is True
 
@@ -537,6 +539,74 @@ class TestSpec007LineToFeatures:
             ["self", "rel"]
         assert inspect.signature(map_read.view).return_annotation \
             == "MapView"
+
+    # ─────────── 返修必补测试（H-2/M-3，公开名） ───────────
+
+    def test_gherkin_incremental_writeback_feature_path(self, tmp_path):
+        """H-2：Gherkin 子集增量（full_arms={"gut_full"} + rerun demo）
+        不抛 MapContractError，重写记录 feature_path 正确。"""
+        proj = self._gproj(tmp_path)
+        doc = _fresh_doc(proj)
+        doc["arms"]["gherkin"] = {
+            "tests": 1, "scripts": 0, "files": 1, "pairs": 1,
+            "script_pairs": 0, "function_pairs": 0, "line_pairs": 1,
+            "script_line_pairs": 0,
+            "test_to_files": {"gherkin://feature/demo::s0": ["prod.gd"]},
+            "test_to_functions": {}, "script_to_files": {},
+            "script_to_functions": {},
+            "file_to_tests": {"prod.gd": ["gherkin://feature/demo::s0"]},
+            "file_to_scripts": {},
+            "test_to_lines": {"gherkin://feature/demo::s0":
+                              {"prod.gd": [2]}},
+            "script_to_lines": {}, "line_to_tests": {"prod.gd":
+                                                     {"2":
+                                                      ["gherkin://feature/"
+                                                       "demo::s0"]}}}
+        doc["arms_state"]["gherkin"] = {"state": "valid", "bundles": 1,
+                                        "pairs": 1, "probes_fired": 2,
+                                        "vacuous": False}
+        doc["increment"] = {"gherkin_rerun_features": ["demo"],
+                            "gherkin_dropped_features": [],
+                            "rerun_scripts": [], "dropped_scripts": [],
+                            "rerun_executions": [],
+                            "increments_since_full": 1}
+        lk.ingest_writeback(str(proj), doc, doc,
+                            frozenset({"gut_full"}))
+        rec = [r for r in ls.current_records(str(proj), lane="test")
+               if r["identity"] == "gherkin://feature/demo::s0"][0]
+        assert rec["feature_path"] == \
+            "addons/gqt_gherkin/features/demo.feature"
+        assert rec["feature_key"] == "demo"
+
+    def test_gherkin_invalid_state_prunes_old_pointers(self, tmp_path):
+        """H-2：gherkin state=invalid（臂可不在 after_arms 出场）→ 旧
+        Gherkin 指针整臂剔除，不残留。"""
+        proj = self._gproj(tmp_path)
+        assert "gherkin://feature/demo::s0" in \
+            ls.read_heads(str(proj))["method_heads"]
+        doc = _fresh_doc(proj)
+        doc["arms_state"]["gherkin"] = {"state": "invalid",
+                                        "invalid_reason": "x"}
+        lk.ingest_writeback(str(proj), doc, doc,
+                            frozenset({"gut_full"}))
+        heads = ls.read_heads(str(proj))
+        assert "gherkin://feature/demo::s0" not in heads["method_heads"]
+        assert not [i for i in heads["script_heads"]
+                    if i.startswith("gherkin://")]
+
+    def test_line_to_features_arg_normalization(self, tmp_path):
+        """M-3：rel 归一（res://、仓内绝对路径）；仓外绝对路径与非法
+        line（0/负数/布尔/非整数）具名 ValueError。"""
+        proj = self._gproj(tmp_path)
+        a = lq.line_to_features(str(proj), "res://prod.gd", 2)
+        b = lq.line_to_features(str(proj), str(proj / "prod.gd"), 2)
+        c = lq.line_to_features(str(proj), "prod.gd", 2)
+        assert a["tests"] == b["tests"] == c["tests"]
+        with pytest.raises(ValueError):
+            lq.line_to_features(str(proj), str(tmp_path / "outside.gd"), 2)
+        for bad in (0, -1, True, "2", 2.0):
+            with pytest.raises(ValueError):
+                lq.line_to_features(str(proj), "prod.gd", bad)
 
 
 # ═══════════════ §SPEC-008：select_tests ═══════════════
@@ -704,3 +774,19 @@ class TestSpec008SelectInterface:
         for c in calls:
             per[c] = per.get(c, 0) + 1
         assert per and max(per.values()) <= 1, per
+
+    # ─────────── 返修必补测试（H-3，公开名） ───────────
+
+    def test_select_tests_no_ledger_static_track(self, tmp_path):
+        """H-3：无账本项目 select_tests(changed_files=…) 不 NameError，
+        三键正常且静态消费者入选。"""
+        proj = _proj(tmp_path)
+        (proj / "tests" / "unit" / "test_c.gd").write_text(
+            'extends GutTest\nconst P = load("res://prod.gd")\n'
+            "func test_c() -> void:\n\tpass\n", encoding="utf-8")
+        assert ls.read_heads(str(proj)) is None
+        out = lq.select_tests(str(proj), changed_files=["prod.gd"])
+        assert set(out) == {"scripts", "expired_unfilled", "sources"}
+        assert "res://tests/unit/test_c.gd" in out["scripts"]
+        assert out["sources"]["res://tests/unit/test_c.gd"] == ["static"]
+        assert out["expired_unfilled"] == []

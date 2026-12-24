@@ -68,13 +68,15 @@ def _bfs_proj(tmp_path: Path) -> Path:
 
 
 def _make(root: Path, *, lines=None, decl_deps=None, provider=None,
-          identity="res://tests/unit/test_a.gd::test_x") -> dict:
+          identity="res://tests/unit/test_a.gd::test_x",
+          production_rels=None) -> dict:
     return lk.make_record(
         str(root), lane="test", arm="gut_full", identity=identity,
         script="res://tests/unit/test_a.gd",
         lines=lines if lines is not None else {"prod.gd": [2]},
-        production_rels=list(PROD_RELS), decl_deps=decl_deps,
-        env_subkey_provider=provider)
+        production_rels=list(production_rels if production_rels
+                             is not None else PROD_RELS),
+        decl_deps=decl_deps, env_subkey_provider=provider)
 
 
 # ═══════════════ §SPEC-002：key 确定（R1/S1/两面子键） ═══════════════
@@ -347,3 +349,120 @@ class TestSpec003LedgerExpiry:
         dd = [m for m in mm if m["kind"] == "decl_deps"]
         assert dd and dd[0]["reason"] == "declared_changed"
         assert dd[0]["file"] is None
+
+
+# ═══════════════ 返修必补测试（H-1/M-2/LOW-3，公开名） ═══════════════
+
+
+class TestReworkRound1:
+
+    def test_h1_ingest_writeback_builds_index_once(self, tmp_path,
+                                                   monkeypatch):
+        """H-1：多记录写回恰好建一次共享 gdself 索引（monkeypatch 公开
+        build_index 计数），唯一路径摘要只算一次。"""
+        from godot_qa_toolkit import gdself
+
+        root = _bfs_proj(tmp_path)
+        doc = {
+            "schema_version": "test-attribution/7",
+            "report_recipe_hash": "x", "recipe_hash_pristine": "y",
+            "project_root": str(root), "identity": "res://s::t",
+            "causal": {"enabled": False},
+            "file_sha256": {"prod.gd": digest.sha256_file(
+                root / "prod.gd")},
+            "target_files": ["prod.gd"],
+            "tests_face": {"tests/unit/test_a.gd": digest.sha256_file(
+                root / "tests" / "unit" / "test_a.gd")},
+            "instrumentable_lines": {"prod.gd": [2]},
+            "feature_sha256": {}, "test_verdicts": {},
+            "identity_collisions": [], "notes": [],
+            "arms": {"gut_full": {
+                "tests": 2, "scripts": 0, "files": 1, "pairs": 2,
+                "script_pairs": 0, "function_pairs": 0, "line_pairs": 2,
+                "script_line_pairs": 0,
+                "test_to_files": {i: ["prod.gd"] for i in (
+                    "res://tests/unit/test_a.gd::test_x",
+                    "res://tests/unit/test_a.gd::test_y")},
+                "test_to_functions": {}, "script_to_files": {},
+                "script_to_functions": {},
+                "file_to_tests": {"prod.gd": [
+                    "res://tests/unit/test_a.gd::test_x",
+                    "res://tests/unit/test_a.gd::test_y"]},
+                "file_to_scripts": {},
+                "test_to_lines": {
+                    "res://tests/unit/test_a.gd::test_x": {"prod.gd": [2]},
+                    "res://tests/unit/test_a.gd::test_y": {"prod.gd": [2]}},
+                "script_to_lines": {},
+                "line_to_tests": {"prod.gd": {"2": [
+                    "res://tests/unit/test_a.gd::test_x",
+                    "res://tests/unit/test_a.gd::test_y"]}}}},
+            "arms_state": {"gut_full": {"state": "valid", "bundles": 1,
+                                        "pairs": 2, "probes_fired": 6,
+                                        "vacuous": False}},
+        }
+        builds: list = []
+        real = gdself.build_index
+
+        def _counting(r):
+            builds.append(r)
+            return real(r)
+
+        monkeypatch.setattr(gdself, "build_index", _counting)
+        sha_calls: list = []
+        real_sha = digest.sha256_file
+
+        def _counting_sha(p):
+            sha_calls.append(str(p))
+            return real_sha(p)
+
+        monkeypatch.setattr(digest, "sha256_file", _counting_sha)
+        lk.ingest_writeback(str(root), None, doc, frozenset({"gut_full"}))
+        assert len(builds) == 1, "H-1：整个写回恰好建一次索引"
+        per: dict = {}
+        for p in sha_calls:
+            per[p] = per.get(p, 0) + 1
+        assert per and max(per.values()) <= 1, "H-1：唯一路径只 sha 一次"
+
+    def test_m2_remove_rel_keeps_other_digests_stale(self, tmp_path):
+        """M-2：清 prod.gd 数据不按当前盘重算其它输入——helper 已改动时
+        记录仍过期（防洗白）。"""
+        root = _bfs_proj(tmp_path)
+        rec = _make(root)
+        ls.put_records(str(root), [rec])
+        (root / "tests" / "unit" / "helper_one.gd").write_text(
+            HELPER_ONE + "\n# drift\n", encoding="utf-8")
+        updated = lk.remove_rel_data_from_records(str(root), "prod.gd")
+        assert updated, "rel 在 lines/input_files 中 → 有更新"
+        assert all("prod.gd" not in r["lines"] for r in updated)
+        assert all("prod.gd" not in r["input_files"] for r in updated)
+        for r in updated:
+            mm = lk.record_mismatches(str(root), r)
+            assert any(m.get("file") == "tests/unit/helper_one.gd"
+                       for m in mm), "M-2：其余键摘要未被当前盘洗白"
+
+    def test_low3_direct_load_prod_not_in_lines_key_unchanged(
+            self, tmp_path):
+        """LOW-3：TEST_A 直接 load 但未进 lines 的**生产宇宙**文件改动
+        key 不变（R1 反例的直接引用形态；生产宇宙显式含 prod_direct）。"""
+        root = _bfs_proj(tmp_path)
+        (root / "prod_direct.gd").write_text("extends Node\n",
+                                             encoding="utf-8")
+        test_a = root / "tests" / "unit" / "test_a.gd"
+        test_a.write_text(TEST_A + 'const Q = load("res://prod_direct.gd")\n',
+                          encoding="utf-8")
+        prod_rels = list(PROD_RELS) + ["prod_direct.gd"]
+
+        def _mk(**over):
+            kw = dict(production_rels=prod_rels)
+            kw.update(over)
+            return _make(root, **kw)
+
+        rec2 = _mk()
+        test_a.write_text(TEST_A + 'const Q = load("res://prod_direct.gd")'
+                          "\n# touched\n", encoding="utf-8")
+        rec3 = _mk()
+        assert rec3["key"] != rec2["key"], "测试脚本自身改动 key 变"
+        (root / "prod_direct.gd").write_text("extends Node\n# drift\n",
+                                             encoding="utf-8")
+        assert _mk()["key"] == rec3["key"], \
+            "直接静态引用但未进 lines 的生产文件不在超集"

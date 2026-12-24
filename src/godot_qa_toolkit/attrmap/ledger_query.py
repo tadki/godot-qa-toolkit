@@ -50,16 +50,21 @@ def _ledger_candidates(root: str, rel: str, line: int,
                                   provider_cache=provider_cache)
         expired = bool(mm)
         ident = str(rec.get("identity"))
+        # H-4：主列表收全部命中记录（保留数据），过期项**额外**进
+        # expired_*（「保留同时显式标出」，D11）
         if rec.get("lane") == ls.LANE_SCRIPT:
-            (out["expired_script_windows"] if expired
-             else out["script_windows"]).append(ident)
+            out["script_windows"].append(ident)
+            if expired:
+                out["expired_script_windows"].append(ident)
         else:
-            (out["expired_tests"] if expired else out["tests"]).append(
-                ident)
+            out["tests"].append(ident)
             key = _feature_key_of_record(rec)
             if key:
-                (out["expired_features"] if expired
-                 else out["features"]).append(key)
+                out["features"].append(key)
+                if expired:
+                    out["expired_features"].append(key)
+            if expired:
+                out["expired_tests"].append(ident)
         if rec.get("arm") == ls.ARM_GHERKIN and expired:
             out["gherkin_stale"] = True
         if expired:
@@ -69,6 +74,7 @@ def _ledger_candidates(root: str, rel: str, line: int,
                 "expired_script_windows"):
         out[key] = sorted(set(out[key]))
     out["stale"] = bool(out["expired_tests"]
+                        or out["expired_features"]
                         or out["expired_script_windows"])
     return out
 
@@ -122,22 +128,59 @@ def _legacy_fallback(root: str, rel: str, line: int) -> dict:
     out["tests"] = sorted(tests)
     out["features"] = sorted(features)
     out["script_windows"] = sorted(script_windows)
+    if out["stale"]:
+        # H-4：整体失配时命中项同时进 expired_*（保留主列表不删除）
+        out["expired_tests"] = sorted(tests)
+        out["expired_features"] = sorted(features)
+        out["expired_script_windows"] = sorted(script_windows)
     return out
+
+
+def _normalize_rel_arg(root: str, rel) -> str:
+    """M-3：``rel`` 归一为仓相对 rel——``res://`` 剥前缀；绝对路径
+    resolve 后相对项目根（不在项目内抛 ``ValueError``）；其余按仓相对
+    原样。"""
+    raw = str(rel)
+    if raw.startswith("res://"):
+        return raw[len("res://"):]
+    p = Path(raw)
+    if p.is_absolute():
+        try:
+            return str(p.resolve().relative_to(Path(root).resolve()))
+        except ValueError:
+            raise ValueError(
+                f"rel {rel!r} is outside the project root "
+                f"{root}") from None
+        except OSError as e:
+            raise ValueError(f"rel {rel!r} cannot be resolved: {e}") from e
+    return raw
+
+
+def _normalize_line_arg(line) -> int:
+    """M-3：``line`` 必须是非布尔正整数，否则 ``ValueError``。"""
+    if isinstance(line, bool) or not isinstance(line, int) or line <= 0:
+        raise ValueError(
+            f"line must be a positive integer, got {line!r}")
+    return line
 
 
 def line_to_features(project_root, rel, line) -> dict:
     """按行查覆盖它的测试与 feature（D11 新增公开查询）：方法行事实口径
-    ``tests``/``features``，夹具窗口 ``script_windows``/
+    ``tests``/``features`` 收全部命中记录，过期项同时进 ``expired_*``
+    显式标出（保留数据不拒查）；夹具窗口 ``script_windows``/
     ``expired_script_windows`` 单列；Gherkin 记录过期时
-    ``expired_features``/``gherkin_stale`` 显式标出且保留数据。账本不存在
-    回退现行整图门。S1：共享局部 sha/provider 缓存。"""
+    ``gherkin_stale`` 标出。账本不存在回退现行整图门。S1：共享局部
+    sha/provider 缓存。M-3：``rel`` 归一（res:// 绝对/仓相对）、``line``
+    非布尔正整数校验。"""
     root = str(Path(project_root).resolve())
+    rel_n = _normalize_rel_arg(root, rel)
+    line_n = _normalize_line_arg(line)
     if ls.read_heads(root) is None:
-        return _legacy_fallback(root, str(rel), int(line))
+        return _legacy_fallback(root, rel_n, line_n)
     sha_cache: dict = {}
     provider_cache: dict = {}
     deps = ls.load_decl_deps(root)
-    return _ledger_candidates(root, str(rel), int(line), sha_cache,
+    return _ledger_candidates(root, rel_n, line_n, sha_cache,
                               provider_cache, deps)
 
 
@@ -192,6 +235,7 @@ def select_tests(project_root, changed_files=None, *,
     scripts: set = set()
     sources: dict = {}
     expired: set = set()
+    index = None  # H-3：共享索引按需建（无账本静态轨同样可用）
 
     def _add(script_res: str, source: str) -> None:
         scripts.add(script_res)
@@ -239,6 +283,8 @@ def select_tests(project_root, changed_files=None, *,
             if any(str(r) in set(changed_rels) for r in (rels or ())):
                 _add(_script_res(str(key)), ls.SOURCE_DECLARED)
     if changed_rels and include_static:
+        if index is None:
+            index = gdself.build_index(root)  # H-3：无账本按需建一次
         for rel in changed_rels:
             result = gdself.query_consumers(
                 root, "res://" + rel, Path(root) / "tests", index=index)

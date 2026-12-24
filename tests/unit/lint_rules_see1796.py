@@ -49,12 +49,7 @@ _PROBE_BASELINE = {
 }
 
 _POOL_BASELINE = {
-    ("src/godot_qa_toolkit/gutrun.py", "ThreadPoolExecutor"): 1,
     ("src/godot_qa_toolkit/measurement/arms.py", "ThreadPoolExecutor"): 2,
-    ("src/godot_qa_toolkit/complexity/parity.py", "ProcessPoolExecutor"): 1,
-    ("src/godot_qa_toolkit/mutation/executor.py", "ProcessPoolExecutor"): 1,
-    ("src/godot_qa_toolkit/mutation/caliper_parallel.py",
-     "ProcessPoolExecutor"): 1,
 }
 
 

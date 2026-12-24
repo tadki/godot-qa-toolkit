@@ -87,8 +87,8 @@ from .executor_impl import (  # noqa: F401
     _inject_one,
 )
 
-# 进程池工厂（可注入替身做单测）
-_worker_pool = ProcessPoolExecutor
+# 进程池工厂缝（tests setattr 注入替身；§4.6 P2 收敛：裸类赋值改惰性解析）。
+_worker_pool = (lambda: ProcessPoolExecutor)()
 
 # §SPEC-203 测量专用 gated 旋钮：缺省 = master 现行为（等价钉子钉死），
 # set 时生效并在 stdout 披露（knobs_disclosure）。

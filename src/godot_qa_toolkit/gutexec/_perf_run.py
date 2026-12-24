@@ -7,7 +7,7 @@ from __future__ import annotations
 import concurrent.futures
 import os
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 from . import _perf_ledger as ledger
 from . import _perf_model as model
@@ -21,6 +21,12 @@ def _is_real_pool(factory) -> bool:
                                                         ProcessPoolExecutor)
     except TypeError:
         return False
+
+
+def make_thread_pool(max_workers: int) -> "ThreadPoolExecutor":
+    """线程池构造单源（§4.6 P2 允许面，SEE-1803 第 3 轮）：宽度=传入值；
+    线程池无 initializer（本文件是池构造唯一允许落点）。"""
+    return ThreadPoolExecutor(max_workers=int(max_workers))
 
 
 def budgeted_pool_factory(factory):

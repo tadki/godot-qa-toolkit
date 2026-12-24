@@ -669,3 +669,36 @@ def plan_job_width(jobs, base_cap):
     if jobs is None:
         return d
     return max(1, min(int(jobs), d))
+
+
+def slot_capacity_decision(raw_env: str = "",
+                           cores: "int | None" = None) -> int:
+    """引擎槽容量/默认宽度决策（§4.6 迁移：原 engine.slot_capacity 公式
+    单源迁入，SEE-1803 第 3 轮）：显式 env 值优先（非法/非正回缺省），
+    缺省 max(2, cores//2)。engine.slot_capacity 薄委托与
+    gutrun._default_jobs 的同源落点。"""
+    default = max(2, (int(cores) if cores else 2) // 2)
+    raw = str(raw_env or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def gate_wait_decision(timeout_s: int, raw_env: str = "") -> "tuple[int, str]":
+    """等槽等待上限决策（§4.6 迁移：原 engine.resolve_gate_wait_s 单源
+    迁入）：显式 env 值优先（非法忽略），否则 max(60, 4×timeout_s)。"""
+    raw = str(raw_env or "").strip()
+    if raw:
+        try:
+            return max(1, int(raw)), \
+                f"explicit env GQT_GATE_WAIT_TIMEOUT_S={raw}"
+        except ValueError:
+            pass
+    floor_s = int(POLICY["gate_wait_floor_s"])
+    scale = int(POLICY["gate_wait_scale"])
+    return max(floor_s, scale * int(timeout_s)), \
+        f"derived: max({floor_s}, {scale}×timeout_s={int(timeout_s)})"

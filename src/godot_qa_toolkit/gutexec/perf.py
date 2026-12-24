@@ -711,6 +711,25 @@ def perf_build(request, snapshot, committed):
     return build_plan(request, snapshot, committed)
 
 
+def slot_capacity_decision(raw_env: str = "",
+                           cores: "int | None" = None) -> int:
+    """引擎槽容量/默认宽度决策（§4.6 薄委托入口，SEE-1803 第 3 轮）：
+    engine.slot_capacity 与 gutrun._default_jobs 的单源落点。"""
+    return _model.slot_capacity_decision(raw_env, cores)
+
+
+def gate_wait_decision(timeout_s: int, raw_env: str = "") -> "tuple[int, str]":
+    """等槽等待上限决策（§4.6 薄委托入口）：engine.resolve_gate_wait_s
+    的单源落点。"""
+    return _model.gate_wait_decision(int(timeout_s), raw_env)
+
+
+def plain_thread_pool(max_workers: int):
+    """无计划上下文线程池（§4.6 P2 收敛：池构造单源 _perf_run）。"""
+    from ._perf_run import make_thread_pool
+    return make_thread_pool(int(max_workers))
+
+
 __all__ = [
     "PERF_SCHEMA", "POLICY", "PROFILES", "PerfError", "PlanSchemaError",
     "PlanRequestError", "BudgetWaitTimeoutError", "BudgetUnavailableError",

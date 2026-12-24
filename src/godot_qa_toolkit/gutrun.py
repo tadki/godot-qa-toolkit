@@ -38,7 +38,6 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
@@ -154,8 +153,10 @@ def gutrun_jobs_type(value: str) -> int:
 
 
 def _default_jobs() -> int:
-    # 与并发闸容量同源公式（engine.slot_capacity / mutation executor 同式）。
-    return max(2, (os.cpu_count() or 2) // 2)
+    # §4.6 收敛（SEE-1803 第 3 轮）：默认宽度公式单源 perf（与并发闸容量
+    # 同式）；env 不参与 gut 默认宽（显式 --jobs 经 perf 计划钳制）。
+    from .gutexec import perf
+    return perf.slot_capacity_decision("", os.cpu_count())
 
 
 def _named_failure(msg: str, reason: str, detail: str | None = None,
@@ -613,7 +614,7 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
     出口——不吐 traceback（stderr 噪声），退出码走契约的 1（域失败）。
     SEE-1802 2B（§2.5 gut run 行）：`perf_plan` 在场时经 `perf.hold` +
     `h.fanout` 分片扇出（在飞 ≤ 计划生效宽，先关线程池后放租约）；
-    None（既有直调/测试面）保持原 ThreadPoolExecutor 全宽路径。"""
+    None（既有直调/测试面）保持原全宽路径（池构造单源 perf，§4.6）。"""
     from .cli_envelope import _emit
     from .gutexec import perf as _perf
 
@@ -634,7 +635,7 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
                                    key="shard")
             perf_block = h.disclosure()
         else:
-            with ThreadPoolExecutor(max_workers=len(shards)) as pool:
+            with _perf.plain_thread_pool(len(shards)) as pool:
                 futures = [
                     pool.submit(_run_shard, shard["shard"], shard, root=root,
                                 kind=kind, timeout=timeout, face=face,

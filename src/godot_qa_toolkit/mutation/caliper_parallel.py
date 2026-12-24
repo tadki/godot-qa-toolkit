@@ -29,8 +29,8 @@ from concurrent.futures import ProcessPoolExecutor
 from .caliperchunks import chunk_ids, effective_jobs
 from ..stagetiming import StageClock
 
-# 进程池工厂（单测可注入替身）
-_pool_factory = ProcessPoolExecutor
+# 进程池工厂缝（单测可注入替身；§4.6 P2 收敛：裸类赋值改惰性解析）。
+_pool_factory = (lambda: ProcessPoolExecutor)()
 
 
 def _shared_baseline(path, project_root: str, tests_glob: str | None,

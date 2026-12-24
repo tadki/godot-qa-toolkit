@@ -444,8 +444,8 @@ def record_engine_sample(pid: int, project_root=None) -> None:
 def _cli_entry_request(args) -> "dict | None":
     """已接入命令 → perf 请求 dict（与各业务层入口同口径近似：原始
     请求进 `requested_jobs`，默认宽度按动态上限）；未接入 → None
-    （doctor / 静态命令 / 地图族——地图族 acquire 点在业务层新鲜度
-    预检之后，入口门不得预扣）。"""
+    （doctor / 地图族——地图族 acquire 点在业务层新鲜度预检之后，
+    入口门不得预扣）。"""
     cmd = getattr(args, "command", None)
     gcmd = getattr(args, "gherkin_command", None)
     mcmd = getattr(args, "measure_command", None)
@@ -481,7 +481,26 @@ def _cli_entry_request(args) -> "dict | None":
         return {"entry": "measure_diagnose", "units": {"engine": 1},
                 "requested_jobs": 1, "timeout_s": timeout,
                 "project_root": root}
+    if cmd == "measure" and mcmd == "parity":
+        # §2.5 B 行（SEE-1803 第 3 轮）：parity 池计划——门先问登记、
+        # 业务层 resolve 复用同形请求（一次命令恰一份租约）；宽=既有上限 8。
+        return {"entry": "parity", "units": {"ast_worker": 8},
+                "requested_jobs": 8, "timeout_s": timeout,
+                "project_root": root}
+    if cmd == "gherkin" and gcmd == "compile":
+        return _static_entry_request(root, timeout)
+    if cmd == "measure" and mcmd in ("suite", "scope", "complexity",
+                                     "arch", "registry-diff"):
+        return _static_entry_request(root, timeout)
     return None
+
+
+def _static_entry_request(root, timeout: int) -> dict:
+    """静态单进程命令（§2.5 C 行，SEE-1803 第 3 轮）：登记权重 1、不入
+    长队——`wait_cap_s=1` 秒封顶（非 0 才生效，不落 180s 默认长队）。"""
+    return {"entry": "static", "units": {"task": 1}, "requested_jobs": 1,
+            "timeout_s": int(timeout) or 600, "project_root": root,
+            "wait_cap_s": 1}
 
 
 def _dynamic_cap(entry: str) -> int:

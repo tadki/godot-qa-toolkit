@@ -13,7 +13,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -22,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
-from godot_qa_toolkit.gutexec import perf
+from godot_qa_toolkit.complexity import parity
+from godot_qa_toolkit.gutexec import engine, perf
 from godot_qa_toolkit.mutation import caliper_parallel, executor
 from godot_qa_toolkit.mutation import runner as runner_mod
 
@@ -524,3 +527,191 @@ class TestPriorSampling:
         assert "_prior_py_hwm_mib" not in s, "临时键泄入串行 summary"
         assert "_prior_py_hwm_mib" not in json.dumps(d)
         assert samples, "串行路径先验样本未记录"
+
+
+def _leases_count() -> int:
+    try:
+        return len(os.listdir(os.path.join(perf.budget_root(), "leases")))
+    except OSError:
+        return 0
+
+
+# parity 0 授予快照：room = 3000 − 2048(保留) = 952 ≥ base 512 但装不下
+# 第 2 个 512MiB ast_worker → granted 0 → 计划池宽 0 → 串行分支。
+_SNAP_ZERO_GRANT = {"sampled_at": 1.0, "mem_total_mib": 16384,
+                    "mem_available_mib": 3000, "cgroup_mem_max_mib": None,
+                    "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                    "cores": 16}
+# 静态拒绝快照：room = 512 恰容 1 份 static（256+256）；第二份 0 容 →
+# 1s 短等后具名拒绝（不落 180s 长队）。
+_SNAP_STATIC_TIGHT = {"sampled_at": 1.0, "mem_total_mib": 16384,
+                      "mem_available_mib": 2560, "cgroup_mem_max_mib": None,
+                      "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                      "cores": 16}
+
+
+class TestParityPlanPool:
+    """第 3 轮 §2.5 measure parity 行：池宽由 perf 计划给；0 授予走既有
+    串行分支；库直调（不经 CLI 门）资源门同样生效。"""
+
+    @staticmethod
+    def _three_gd(tmp_path: Path) -> list:
+        paths = []
+        for i in range(3):
+            p = tmp_path / f"m{i}.gd"
+            p.write_text(GD_TARGET)
+            paths.append(p)
+        return paths
+
+    @staticmethod
+    def _spy_registry_pids(monkeypatch, pid_log: Path) -> None:
+        real = parity.build_file_registry
+
+        def spy(source, *args, **kwargs):
+            with open(pid_log, "a", encoding="utf-8") as fh:
+                fh.write(f"{os.getpid()}\n")
+            return real(source, *args, **kwargs)
+
+        monkeypatch.setattr(parity, "build_file_registry", spy)
+
+    def test_parity_consumes_perf_plan_pool(self, monkeypatch, tmp_path):
+        """parity 经 perf.resolve_entry_plan 取 parity 计划并按计划建池
+        （子进程执行，pid 观测）；基点旧公式不问 perf → RED。"""
+        seen_req: dict = {}
+        real_resolve = perf.resolve_entry_plan
+
+        def spy_resolve(entry, request, **kw):
+            seen_req["entry"] = entry
+            seen_req["units"] = dict(request.get("units") or {})
+            return real_resolve(entry, request, **kw)
+
+        monkeypatch.setattr(perf, "resolve_entry_plan", spy_resolve)
+        pid_log = tmp_path / "pids.log"
+        self._spy_registry_pids(monkeypatch, pid_log)
+        report = parity.parity_paths(self._three_gd(tmp_path), str(tmp_path))
+        assert report["summary"]["files"] == 3
+        assert seen_req.get("entry") == "parity", \
+            f"parity 未向 perf 要计划: {seen_req}"
+        assert seen_req.get("units") == {"ast_worker": 8}, seen_req
+        main_pid = os.getpid()
+        logged = [int(x) for x in pid_log.read_text().split()]
+        assert any(p != main_pid for p in logged), \
+            f"充足额度应建池（子进程执行）: {sorted(set(logged))}"
+
+    def test_parity_zero_grant_serial(self, monkeypatch, tmp_path):
+        """0 授予（计划池宽 0）→ 既有串行分支：全部任务主进程执行
+        （pid 观测跨进程可见）；基点恒建池 → RED。"""
+        monkeypatch.setattr(perf, "sample_snapshot",
+                            lambda: dict(_SNAP_ZERO_GRANT))
+        perf.reset_snapshot_cache()
+        pid_log = tmp_path / "pids.log"
+        self._spy_registry_pids(monkeypatch, pid_log)
+        report = parity.parity_paths(self._three_gd(tmp_path), str(tmp_path))
+        assert report["summary"]["files"] == 3
+        main_pid = os.getpid()
+        logged = [int(x) for x in pid_log.read_text().split()]
+        assert logged and all(p == main_pid for p in logged), \
+            f"0 授予应走串行（主进程执行）: {sorted(set(logged))}"
+
+
+class TestStaticEntryGate:
+    """第 3 轮 §2.5 C 行：6 个静态命令经 CLI 入口门登记权重 1、不入
+    长队；doctor 不登记（对照）。"""
+
+    CASES = [
+        (["gherkin", "compile", "--project-root", "/p"], "gherkin.compile"),
+        (["measure", "suite", "--project-root", "/p"], "measure.suite"),
+        (["measure", "scope", "--project-root", "/p"], "measure.scope"),
+        (["measure", "complexity", "/p"], "measure.complexity"),
+        (["measure", "arch", "/p"], "measure.arch"),
+        (["measure", "registry-diff", "/p/old.json", "/p/new.json"],
+         "measure.registry-diff"),
+    ]
+
+    @pytest.mark.parametrize("argv,tool", CASES)
+    def test_static_registered_weight1(self, argv, tool):
+        before = _leases_count()
+        args = build_parser().parse_args(argv)
+        gated = perf.cli_entry_gate(args)
+        assert gated is None, f"{tool} 入口门拒绝: {gated}"
+        plan = perf.entry_plan()
+        assert plan is not None, f"{tool} 未登记入口计划（门未覆盖）"
+        assert plan["entry"] == "static"
+        assert plan["decision"] == "run"
+        assert plan["quota"]["cpu_weight"] == 1, plan["quota"]
+        assert _leases_count() == before + 1
+        perf.release_entry_plan()
+        assert _leases_count() == before
+
+    def test_parity_cli_gate_registered(self):
+        args = build_parser().parse_args(
+            ["measure", "parity", "/p", "--project-root", "/p"])
+        gated = perf.cli_entry_gate(args)
+        assert gated is None, f"measure parity 入口门拒绝: {gated}"
+        plan = perf.entry_plan()
+        assert plan is not None and plan["entry"] == "parity"
+        perf.release_entry_plan()
+
+    def test_doctor_not_registered(self):
+        before = _leases_count()
+        args = build_parser().parse_args(["doctor"])
+        gated = perf.cli_entry_gate(args)
+        assert gated is None
+        assert perf.entry_plan() is None, "doctor 不应登记入口计划"
+        assert _leases_count() == before
+
+    def test_static_denial_named_and_bounded(self, monkeypatch):
+        """满载（额度被先占）下拒绝具名且秒级返回——wait_cap 1s 封顶，
+        绝不 180s 长队。"""
+        monkeypatch.setattr(perf, "sample_snapshot",
+                            lambda: dict(_SNAP_STATIC_TIGHT))
+        perf.reset_snapshot_cache()
+        first = perf.ask({"entry": "static", "units": {"task": 1},
+                          "requested_jobs": 1, "timeout_s": 600,
+                          "project_root": "/p", "wait_cap_s": 1})
+        assert first["decision"] == "run"
+        with perf.hold(first):
+            args = build_parser().parse_args(
+                ["gherkin", "compile", "--project-root", "/p"])
+            t0 = time.monotonic()
+            gated = perf.cli_entry_gate(args)
+            elapsed = time.monotonic() - t0
+        assert gated is not None, "满载下静态命令未被门拒绝"
+        assert gated["failures"][0]["reason"] == "budget_wait_timeout", gated
+        assert elapsed <= 5.0, f"静态命令排队 {elapsed:.1f}s 超短等上界"
+
+
+class TestEngineThinDelegates:
+    """第 3 轮 §4.6：engine.slot_capacity / resolve_gate_wait_s 收敛为对
+    perf 决策的薄委托（公开 perf seam 可驱动；env 名与语义保留）。"""
+
+    def test_slot_capacity_delegates_via_perf_seam(self, monkeypatch):
+        fn = getattr(perf, "slot_capacity_decision", None)
+        assert fn is not None, "perf 缺少薄委托入口 slot_capacity_decision"
+        monkeypatch.setattr(perf, "slot_capacity_decision",
+                            lambda raw_env="", cores=None: 7)
+        assert engine.slot_capacity() == 7
+
+    def test_gate_wait_delegates_via_perf_seam(self, monkeypatch):
+        fn = getattr(perf, "gate_wait_decision", None)
+        assert fn is not None, "perf 缺少薄委托入口 gate_wait_decision"
+        monkeypatch.setattr(perf, "gate_wait_decision",
+                            lambda t, raw_env="": (5, "perf"))
+        assert engine.resolve_gate_wait_s(30) == (5, "perf")
+
+    def test_env_seams_preserved(self, monkeypatch):
+        monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "3")
+        assert engine.slot_capacity() == 3
+        monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "junk")
+        assert engine.slot_capacity() == max(2, (os.cpu_count() or 2) // 2)
+        monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "0")
+        assert engine.slot_capacity() == max(2, (os.cpu_count() or 2) // 2)
+        monkeypatch.setenv("GQT_GATE_WAIT_TIMEOUT_S", "7")
+        wait_s, source = engine.resolve_gate_wait_s(30)
+        assert wait_s == 7 and "explicit env" in source
+        monkeypatch.setenv("GQT_GATE_WAIT_TIMEOUT_S", "bogus")
+        wait_s2, source2 = engine.resolve_gate_wait_s(30)
+        assert wait_s2 == 120 and "derived" in source2
+        monkeypatch.delenv("GQT_GATE_WAIT_TIMEOUT_S")
+        wait_s3, source3 = engine.resolve_gate_wait_s(30)
+        assert wait_s3 == 120 and "derived" in source3

@@ -96,16 +96,21 @@ class TestPoolRule:
         assert rules.perf_pool_offenders(files) == []
 
     def test_pool_baseline_stale_when_site_disappears(self):
-        files = [("src/godot_qa_toolkit/gutrun.py", _tree("X = 1\n"))]
+        # SEE-1803 第 3 轮：池基线收敛后仅 arms 在册（×2）——负例夹具随之
+        # 改指 arms（计数 0 → 摘除登记），断言强度不变。
+        files = [("src/godot_qa_toolkit/measurement/arms.py",
+                  _tree("X = 1\n"))]
         out = rules.perf_pool_baseline_stale(files)
         assert out and "摘除登记" in out[0]
 
     def test_pool_baseline_growth_is_red(self, tmp_path):
-        p = tmp_path / "gutrun.py"
+        p = tmp_path / "arms.py"
         p.write_text(
             "from concurrent.futures import ThreadPoolExecutor\n"
             "def a():\n    return ThreadPoolExecutor(max_workers=1)\n"
-            "def b():\n    return ThreadPoolExecutor(max_workers=1)\n")
-        files = [("src/godot_qa_toolkit/gutrun.py", _tree(p.read_text()))]
+            "def b():\n    return ThreadPoolExecutor(max_workers=1)\n"
+            "def c():\n    return ThreadPoolExecutor(max_workers=1)\n")
+        files = [("src/godot_qa_toolkit/measurement/arms.py",
+                  _tree(p.read_text()))]
         out = rules.perf_pool_offenders(files)
         assert out and "超基线" in out[0]

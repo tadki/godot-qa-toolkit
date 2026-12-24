@@ -241,7 +241,8 @@ def _run_tasks(tasks: list[tuple[str, str]],
                project_root: str) -> list[tuple[str, dict, dict]]:
     """池宽由 perf 计划给（§2.5 measure parity 行，SEE-1803 第 3 轮）：
     计划授予 0/单任务走既有串行分支；池构造经 Hold.pool 预算工厂
-    （§4.6 P2 收敛），BrokenProcessPool/OSError 回退语义不变。"""
+    （§4.6 P2 收敛），BrokenProcessPool/OSError 回退语义不变；返修
+    （R3 HIGH-1）：串行/回退分支同处 hold 生命周期，租约路径结束即释放。"""
     from concurrent.futures import ProcessPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
     from ..gutexec import perf
@@ -252,16 +253,16 @@ def _run_tasks(tasks: list[tuple[str, str]],
         "project_root": str(project_root)})
     workers = int(((plan.get("run") or {}).get("pool") or {})
                   .get("max_workers") or 0)
-    if workers > 1 and len(tasks) > 1:
-        try:
-            with perf.hold(plan) as h:
+    with perf.hold(plan) as h:
+        if len(tasks) > 1 and workers > 1:
+            try:
                 with h.pool(ProcessPoolExecutor) as pool:
                     return list(pool.map(_parity_file_task, tasks))
-        except (OSError, PermissionError, BrokenProcessPool):
-            # process-pool unavailable or a worker crashed at startup —
-            # serial fallback keeps the run complete (obs-1)
-            pass
-    return [_parity_file_task(t) for t in tasks]
+            except (OSError, PermissionError, BrokenProcessPool):
+                # process-pool unavailable or a worker crashed at startup —
+                # serial fallback keeps the run complete (obs-1)
+                pass
+        return [_parity_file_task(t) for t in tasks]
 
 
 def _aggregate_results(

@@ -537,11 +537,18 @@ def _leases_count() -> int:
 
 
 # parity 0 授予快照：room = 3000 − 2048(保留) = 952 ≥ base 512 但装不下
-# 第 2 个 512MiB ast_worker → granted 0 → 计划池宽 0 → 串行分支。
+# 第 2 个 512MiB ast_worker → granted 0 → acquire 只批 granted≥1 → 排队
+# 至 wait_cap 后 fail 计划（无租约）→ parity 具名拒绝。
 _SNAP_ZERO_GRANT = {"sampled_at": 1.0, "mem_total_mib": 16384,
                     "mem_available_mib": 3000, "cgroup_mem_max_mib": None,
                     "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
                     "cores": 16}
+# 单授予快照：room = 3072 − 2048 = 1024 → base 512 + 恰 1 个 512MiB
+# ast_worker → granted 1（池宽 1 → 串行分支，租约真实批出）。
+_SNAP_SINGLE_GRANT = {"sampled_at": 1.0, "mem_total_mib": 16384,
+                      "mem_available_mib": 3072, "cgroup_mem_max_mib": None,
+                      "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                      "cores": 16}
 # 静态拒绝快照：room = 512 恰容 1 份 static（256+256）；第二份 0 容 →
 # 1s 短等后具名拒绝（不落 180s 长队）。
 _SNAP_STATIC_TIGHT = {"sampled_at": 1.0, "mem_total_mib": 16384,
@@ -598,20 +605,18 @@ class TestParityPlanPool:
         assert any(p != main_pid for p in logged), \
             f"充足额度应建池（子进程执行）: {sorted(set(logged))}"
 
-    def test_parity_zero_grant_serial(self, monkeypatch, tmp_path):
-        """0 授予（计划池宽 0）→ 既有串行分支：全部任务主进程执行
-        （pid 观测跨进程可见）；基点恒建池 → RED。"""
+    def test_parity_unaffordable_named_denial(self, monkeypatch, tmp_path):
+        """装不下 base 的 0 授予场景：排队短等（wait_cap 1s）后 fail
+        计划 → 具名 BudgetWaitTimeoutError（fail-closed，不静默串行），
+        且零租约残留（基点从不抛 → RED）。"""
+        from godot_qa_toolkit.gutexec.perf import BudgetWaitTimeoutError
         monkeypatch.setattr(perf, "sample_snapshot",
                             lambda: dict(_SNAP_ZERO_GRANT))
         perf.reset_snapshot_cache()
-        pid_log = tmp_path / "pids.log"
-        self._spy_registry_pids(monkeypatch, pid_log)
-        report = parity.parity_paths(self._three_gd(tmp_path), str(tmp_path))
-        assert report["summary"]["files"] == 3
-        main_pid = os.getpid()
-        logged = [int(x) for x in pid_log.read_text().split()]
-        assert logged and all(p == main_pid for p in logged), \
-            f"0 授予应走串行（主进程执行）: {sorted(set(logged))}"
+        monkeypatch.setitem(perf.POLICY, "budget_wait_cap_s", 1)
+        with pytest.raises(BudgetWaitTimeoutError):
+            parity.parity_paths(self._three_gd(tmp_path), str(tmp_path))
+        assert _leases_count() == 0
 
 
 class TestStaticEntryGate:
@@ -715,3 +720,35 @@ class TestEngineThinDelegates:
         monkeypatch.delenv("GQT_GATE_WAIT_TIMEOUT_S")
         wait_s3, source3 = engine.resolve_gate_wait_s(30)
         assert wait_s3 == 120 and "derived" in source3
+
+
+class TestParityLeaseLifecycle:
+    """R3 返修 HIGH-1：库直调 parity 串行分支对 resolve_entry_plan 自问
+    取得的租约须具备完整生命周期——调用结束账本活跃租约回基线（不悬挂
+    占账，§SPEC-020 资源点对库/测试直调同样生效）。"""
+
+    def test_serial_single_file_releases_lease(self, tmp_path):
+        """单文件恒走串行：库直调结束后租约数回调用前基线
+        （基点 resolve 自问租约从不释放 → RED）。"""
+        p = tmp_path / "solo.gd"
+        p.write_text(GD_TARGET)
+        before = _leases_count()
+        report = parity.parity_paths([p], str(tmp_path))
+        assert report["summary"]["files"] == 1
+        assert _leases_count() == before, \
+            (f"库直调串行分支泄漏租约：调用后 {_leases_count()} "
+             f"（基线 {before}）——resolve 自问取得的租约未释放")
+
+    def test_serial_single_grant_releases_lease(self, monkeypatch, tmp_path):
+        """1 授予（池宽 1）走串行分支：租约真实批出且调用结束回基线
+        （基点从不释放 → RED）。"""
+        monkeypatch.setattr(perf, "sample_snapshot",
+                            lambda: dict(_SNAP_SINGLE_GRANT))
+        perf.reset_snapshot_cache()
+        paths = TestParityPlanPool._three_gd(tmp_path)
+        before = _leases_count()
+        report = parity.parity_paths(paths, str(tmp_path))
+        assert report["summary"]["files"] == 3
+        assert _leases_count() == before, \
+            (f"串行分支泄漏租约：调用后 {_leases_count()} "
+             f"（基线 {before}）")

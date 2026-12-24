@@ -263,15 +263,14 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     perf_plan = _perf.thread_window_plan() or _perf.resolve_entry_plan(
         "map_update", perf_request)
     with _perf.hold(perf_plan) as h:
-        plan_shards = (perf_plan.get("run", {}) or {}).get("shards") or {}
-        eff_shard = max(1, min(int(resolved_shard_width),
-                               int(plan_shards.get("gut_shard",
-                                                   resolved_shard_width)
-                                   or 1)))
-        eff_gherkin = max(1, min(int(resolved_gherkin_shards),
-                                 int(plan_shards.get("gherkin_shard",
-                                                     resolved_gherkin_shards)
-                                     or 1)))
+        # SEE-1803 W：复用外层计划缺少 map_update 分片键时按外层可供给
+        # 引擎数与同水位独立入口上限钳宽，不回退原始请求宽。
+        eff_shard = _perf.clamp_shards(perf_plan, "gut_shard",
+                                       int(resolved_shard_width),
+                                       entry="map_update")
+        eff_gherkin = _perf.clamp_shards(perf_plan, "gherkin_shard",
+                                         int(resolved_gherkin_shards),
+                                         entry="map_update")
         with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s,
                            wait_source=lock_wait_source):
             out = _refresh_locked(root, files, timeout_s,

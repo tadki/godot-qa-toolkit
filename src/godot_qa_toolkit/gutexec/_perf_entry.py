@@ -360,22 +360,14 @@ def release_entry_plan() -> None:
     token = _ENTRY_PLAN.pop() if _ENTRY_PLAN else None
     if token is None:
         return
-    plan, hold_obj = token
-    if hold_obj is not None:
-        depth = hold_obj._depth
-        if depth != 0:
-            hold_obj.__exit__(None, None, None)
+    hold_obj = token[1]
+    if hold_obj is None:
+        # (plan, None) 复用标记（嵌套 cli.main 命中已有窗口）：仅清栈，
+        # 外层窗口、租约与登记由外层自己退出（SEE-1803 H6）。
         return
-    lease_id = (plan.get("_perf_lease") or {}).get("id")
-    if not lease_id:
-        return
-    from . import _perf_ledger as _ledger
-    if _ledger.get_active(lease_id) is None:
-        return
-    try:
-        _ledger.release(lease_id)
-    except Exception:
-        pass
+    depth = hold_obj._depth
+    if depth != 0:
+        hold_obj.__exit__(None, None, None)
 
 
 def cleanup_worker_session_state() -> None:
@@ -416,12 +408,38 @@ def measure_run_request(project_root, shard_width: int, gherkin_shards: int,
     return req
 
 
-def clamp_shards(plan: dict, unit_name: str, requested: int) -> int:
+def _plan_supply_cap(plan: dict, entry: str) -> int:
+    """复用外层窗口计划缺少本入口分片键时的生效分片宽上限（SEE-1803 W）：
+    min(外层计划可同时供给的引擎数 `run.engine_slots`，同水位独立入口
+    动态上限)——独立上限按计划自带遥测快照复算（零新采样、零新 ask，
+    与外层计划同一水位）；下限 1（串行兜底）。"""
+    slots = int((plan.get("run") or {}).get("engine_slots") or 0)
+    tel = plan.get("telemetry") or {}
+    snapshot = {"sampled_at": tel.get("sampled_at", 0.0),
+                "mem_total_mib": tel["mem_total_mib"],
+                "mem_available_mib": tel["mem_available_mib"],
+                "cgroup_mem_max_mib": tel.get("cgroup_mem_max_mib"),
+                "cgroup_headroom_mib": tel.get("cgroup_headroom_mib"),
+                "load1": tel.get("load1", 0.0),
+                "load5": tel.get("load5", 0.0),
+                "cores": tel["cores"]}
+    mem_fit, cpu_fit = _model.entry_cap_fits(snapshot, entry)
+    return max(1, min(slots, mem_fit, cpu_fit))
+
+
+def clamp_shards(plan: dict, unit_name: str, requested: int,
+                 entry: str = "") -> int:
     """生效分片宽 = min(解析宽, 计划钳)（下限 1；计划零授予时按 1 串行
-    兜底——解析来源字符串不变，钳制只改生效值）。"""
+    兜底——解析来源字符串不变，钳制只改生效值）。`entry` 为本入口名：
+    复用外层窗口计划缺少本入口分片键时（SEE-1803 W），按外层计划可
+    同时供给的引擎数与同水位独立入口动态上限钳宽，不回退原始请求宽。"""
     shards = (plan.get("run", {}) or {}).get("shards") or {}
-    return max(1, min(int(requested),
-                      int(shards.get(unit_name, requested) or 1)))
+    if unit_name in shards:
+        return max(1, min(int(requested),
+                          int(shards.get(unit_name, requested) or 1)))
+    if entry:
+        return max(1, min(int(requested), _plan_supply_cap(plan, entry)))
+    return max(1, int(requested))
 
 
 def measure_entry_gate(project_root, kwargs: dict) -> dict:
@@ -436,9 +454,11 @@ def measure_entry_gate(project_root, kwargs: dict) -> dict:
         project_root, shard_width, gherkin_shards,
         int(kwargs.get("timeout_s") or 180), arms_parallel))
     kwargs.update({
-        "shard_width": clamp_shards(plan, "gut_shard", shard_width),
+        "shard_width": clamp_shards(plan, "gut_shard", shard_width,
+                                    entry="measure_run"),
         "gherkin_shards": clamp_shards(plan, "gherkin_shard",
-                                       gherkin_shards),
+                                       gherkin_shards,
+                                       entry="measure_run"),
         "arms_parallel": arms_parallel and bool(
             (plan.get("run") or {}).get("arms_parallel"))})
     return plan
@@ -546,10 +566,16 @@ def cli_entry_gate(args) -> "dict | None":
     层嵌套获取经线程窗口复用同一计划与 Hold，全程账本活跃租约 ≤1）；
     `decision=fail` 返回具名失败信封 dict（exit 1、stdout 单 JSON，短
     码 reason，不设窗口不留租约）；未接入命令返回 None（cli.py 直派处
-    理函数）。同线程已有活动窗口（嵌套 `cli.main`）→ 复用不新 ask 不叠
-    加登记。preview（--dry-run）零 hold 零排队零账本。"""
+    理函数）。同线程已有活动窗口（嵌套 `cli.main`）→ 复用不新 ask，只
+    压 `(window_plan, None)` 复用标记（SEE-1803 H6：不叠加租约登记，
+    内层退出仅清标记）。preview（--dry-run）零 hold 零排队零账本。"""
     from .perf import ask, hold as _hold
-    if thread_window_plan() is not None:
+    window = thread_window_plan()
+    if window is not None:
+        # SEE-1803 H6：嵌套 cli.main 命中已有窗口——压入 (window_plan,
+        # None) 复用标记，内层 finally 的 release_entry_plan 只清标记，
+        # 外层窗口/租约/登记保持到外层自己退出。
+        set_entry_plan(window, None)
         return None
     request = _cli_entry_request(args)
     if request is None:

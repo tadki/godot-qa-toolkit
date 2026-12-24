@@ -9,9 +9,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
+import threading
+import time
+import types
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import pytest
@@ -267,6 +272,238 @@ class TestCliWindowHygiene:
         json.loads(out.out)
         assert not os.path.isdir(str(blocker / "perf")) or not os.listdir(
             str(blocker / "perf"))
+
+
+def test_independent_entry_width_baseline(monkeypatch):
+    """负对照（基点即过）：同水位独立 `measure_run` 入口按动态上限钳宽
+    （avail=12000 → 2+2）——证明下组用例的钳制上界是「同水位独立入口
+    动态上限」而非硬编码 1，外层窗口缺失时既有钳制路径不回退。"""
+    monkeypatch.setattr(perf, "sample_snapshot",
+                        lambda: dict(_snap_avail(12000)))
+    perf.reset_snapshot_cache()
+    kwargs = {"shard_width": 6, "gherkin_shards": 4,
+              "arms_parallel": False, "timeout_s": 60}
+    plan = perf.measure_entry_gate("/p", kwargs)
+    assert plan["decision"] == "run"
+    with perf.hold(plan):
+        mem_fit, cpu_fit = perf.entry_cap_fits(_snap_avail(12000),
+                                               "measure_run")
+        cap = min(mem_fit, cpu_fit)
+        assert kwargs["shard_width"] == min(6, cap)
+        assert kwargs["gherkin_shards"] == min(4, cap)
+    assert perf.thread_window_plan() is None
+    assert _leases_count() == 0
+
+
+def _snap_avail(avail: int, mem_total: int = 16384) -> dict:
+    """紧水位快照（指定总量/avail、16 核空载）：mutation 默认恰容 1 个
+    pool_worker（engine_slots=1），独立 measure_run 动态上限 2+2——内层
+    复用外层计划时生效宽的两重上界同时可观测。"""
+    return {"sampled_at": 1.0, "mem_total_mib": mem_total,
+            "mem_available_mib": avail, "cgroup_mem_max_mib": None,
+            "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+            "cores": 16}
+
+
+class TestInnerWidthClampUnderForeignWindow:
+    """SEE-1803 W（HIGH）：内层测量腿复用外层窗口计划（计划无本入口
+    分片键）时，生效分片宽不得超过外层计划可同时供给的引擎数
+    （`run.engine_slots`），且不得超过同水位独立入口的动态上限；窗口内
+    分片腿一条一引擎、全部由本地 credit 供给，零 `EngineSlotDenied`。
+    基点回退原始请求宽 6+4 → RED。"""
+
+    def _gate_window(self, monkeypatch, avail=12000, jobs=None):
+        monkeypatch.setattr(perf, "sample_snapshot",
+                            lambda: dict(_snap_avail(avail)))
+        perf.reset_snapshot_cache()
+        args = types.SimpleNamespace(
+            command="mutation", measure_command=None, gherkin_command=None,
+            project_root="/p", timeout=60, jobs=jobs, dry_run=False)
+        gated = perf.cli_entry_gate(args)
+        assert gated is None, f"入口门未放行: {gated}"
+        return perf.entry_plan()
+
+    @staticmethod
+    def _supply_cap(outer_plan, entry, avail):
+        slots = int(outer_plan["run"]["engine_slots"])
+        mem_fit, cpu_fit = perf.entry_cap_fits(_snap_avail(avail), entry)
+        return min(slots, mem_fit, cpu_fit)
+
+    def test_measure_width_within_outer_supply_and_independent_cap(
+            self, monkeypatch):
+        """① 入口门窗口内 `measure_entry_gate` 生效宽 ≤ 外层
+        engine_slots 且 ≤ 同水位独立入口动态上限（基点 6/4 → RED）。"""
+        outer = self._gate_window(monkeypatch)
+        try:
+            assert outer is not None
+            assert int(outer["run"]["engine_slots"]) == 1, outer["run"]
+            cap = self._supply_cap(outer, "measure_run", 12000)
+            asks = []
+            real_ask = perf.ask
+
+            def spy_ask(request, **kw):
+                res = real_ask(request, **kw)
+                if not (request or {}).get("preview"):
+                    asks.append((request or {}).get("entry"))
+                return res
+
+            monkeypatch.setattr(perf, "ask", spy_ask)
+            kwargs = {"shard_width": 6, "gherkin_shards": 4,
+                      "arms_parallel": False, "timeout_s": 60}
+            plan_inner = perf.measure_entry_gate("/p", kwargs)
+            assert plan_inner is outer, "内层未复用外层窗口计划"
+            assert asks == [], f"窗口内新增 ask: {asks}"
+            assert 1 <= kwargs["shard_width"] <= cap, \
+                f"生效宽 {kwargs['shard_width']} 超过外层可供给上界 {cap}"
+            assert 1 <= kwargs["gherkin_shards"] <= cap, \
+                f"生效宽 {kwargs['gherkin_shards']} 超过外层可供给上界 {cap}"
+        finally:
+            perf.release_entry_plan()
+        assert perf.thread_window_plan() is None
+        assert _leases_count() == 0
+
+    def test_map_refresh_width_within_outer_supply(self, monkeypatch,
+                                                   tmp_path):
+        """① 建图路径（`map_contract.refresh` 锁内生效宽披露，公开面桩
+        法同 test_see1802_2b_rework 中 3 用例：status 两态 + load_map）：
+        窗口内生效两臂宽 ≤ 外层可供给上界（基点 6/4 → RED）。"""
+        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.attrmap import map_source
+        proj = tmp_path / "proj"
+        (proj / ".qa-cache").mkdir(parents=True)
+        (proj / ".qa-cache" / "attribution-map.json").write_text("{}")
+        monkeypatch.setattr(map_source, "load_map",
+                            lambda p: {"test_verdicts": {}, "arms": {}})
+        states = iter([{"fresh": False}, {"fresh": True}])
+        monkeypatch.setattr(map_contract, "status",
+                            lambda root, files: next(states))
+        outer = self._gate_window(monkeypatch)
+        try:
+            assert outer is not None
+            cap = self._supply_cap(outer, "map_update", 12000)
+            outcome = map_contract.refresh(str(proj), [], timeout_s=60,
+                                           shard_width=6, gherkin_shards=4)
+            assert outcome.get("already_fresh") is True, outcome.get("fresh")
+            assert outcome["parallelism"]["shard_width"] <= cap, \
+                f"建图腿生效宽 {outcome['parallelism']['shard_width']} " \
+                f"超过上界 {cap}"
+            assert outcome["parallelism"]["gherkin_shards"] <= cap, \
+                f"建图腿生效宽 {outcome['parallelism']['gherkin_shards']} " \
+                f"超过上界 {cap}"
+        finally:
+            perf.release_entry_plan()
+        assert perf.thread_window_plan() is None
+        assert _leases_count() == 0
+
+    def test_inner_shard_legs_all_local_credit_no_denial(self, monkeypatch):
+        """② 窗口内分片腿一条一引擎、全部本地 credit 供给，零
+        `EngineSlotDenied`（基点宽 6：1 授 5 拒 → RED）。水位 11000：
+        `extra_engine` 补额余量恒 <2688（1656+u，u 上界 ~1GB），补额
+        短等确定性不可批——基点拒配不依赖时序。"""
+        outer = self._gate_window(monkeypatch, avail=11000)
+        try:
+            assert outer is not None
+            monkeypatch.setitem(perf.POLICY, "extra_engine_wait_s", 0.5)
+            kwargs = {"shard_width": 6, "gherkin_shards": 4,
+                      "arms_parallel": False, "timeout_s": 60}
+            perf.measure_entry_gate("/p", kwargs)
+            width = int(kwargs["shard_width"])
+
+            class _StubGate:
+                def __init__(self, *a, **k):
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+            gate_cls = perf.engine_gate("cold", _StubGate)
+            outcomes = []
+            lock = threading.Lock()
+            barrier = threading.Barrier(width)
+
+            def leg():
+                barrier.wait(timeout=30)
+                try:
+                    with gate_cls("/p"):
+                        time.sleep(0.05)
+                        res = "granted"
+                except BaseException as e:  # noqa: BLE001 — 观测拒配信号
+                    res = type(e).__name__
+                with lock:
+                    outcomes.append(res)
+
+            threads = [threading.Thread(target=leg) for _ in range(width)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=60)
+            granted = sum(1 for r in outcomes if r == "granted")
+            denied = sum(1 for r in outcomes if r == "EngineSlotDenied")
+            assert denied == 0, \
+                f"{denied}/{width} 条分片腿被 EngineSlotDenied（应 0）: " \
+                f"{outcomes}"
+            assert granted == width, \
+                f"授 {granted}/{width}（应全授）: {outcomes}"
+        finally:
+            perf.release_entry_plan()
+        assert _leases_count() == 0
+
+
+class TestNestedCliMainPairing:
+    """SEE-1803 H6（MEDIUM）：嵌套 `cli.main`（同线程已有入口门窗口）
+    只复用不叠加登记，内层退出只清复用标记——外层窗口、租约与登记保持
+    到外层自己退出。基点内层 finally 弹到外层登记并提前关窗 → RED。"""
+
+    def test_nested_cli_main_keeps_outer_window_and_lease(
+            self, monkeypatch, tmp_path, capsys):
+        proj = tmp_path / "proj"
+        (proj / "tests").mkdir(parents=True)
+        (proj / "calc.gd").write_text(GD)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        monkeypatch.setattr(perf, "sample_snapshot",
+                            lambda: dict(_snap_avail(12000)))
+        perf.reset_snapshot_cache()
+        args = types.SimpleNamespace(
+            command="mutation", measure_command=None, gherkin_command=None,
+            project_root=str(proj), timeout=60, jobs=1, dry_run=False)
+        gated = perf.cli_entry_gate(args)
+        assert gated is None, f"入口门未放行: {gated}"
+        outer = perf.entry_plan()
+        assert outer is not None
+        asks = []
+        real_ask = perf.ask
+
+        def spy_ask(request, **kw):
+            res = real_ask(request, **kw)
+            if not (request or {}).get("preview"):
+                asks.append((request or {}).get("entry"))
+            return res
+
+        monkeypatch.setattr(perf, "ask", spy_ask)
+        buf_out, buf_err = io.StringIO(), io.StringIO()
+        rc_inner = None
+        with redirect_stdout(buf_out), redirect_stderr(buf_err):
+            try:
+                rc_inner = cli_mod.main(["gherkin", "compile",
+                                         "--project-root", str(proj)])
+            except BaseException as e:  # noqa: BLE001 — 观测配对缺陷信号
+                rc_inner = f"exc:{type(e).__name__}"
+        assert rc_inner is not None
+        assert asks == [], f"嵌套 cli.main 新增非 preview ask: {asks}"
+        assert perf.thread_window_plan() is outer, \
+            "内层 cli.main 返回后外层窗口被提前关闭"
+        assert perf.entry_plan() is outer, \
+            "内层 cli.main 返回后外层入口登记被提前弹出"
+        assert _leases_count() == 1, \
+            f"内层 cli.main 返回后外层租约被提前释放: {_leases_count()}"
+        capsys.readouterr()
+        perf.release_entry_plan()
+        assert _leases_count() == 0
+        assert perf.thread_window_plan() is None
+        assert perf.entry_plan() is None
 
 
 def test_mutation_budget_unavailable_subprocess_contract(tmp_path):

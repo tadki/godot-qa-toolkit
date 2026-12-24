@@ -207,13 +207,13 @@ def _ensure_map_locked(root, files, timeout_s, force,
     # 计划（不重复扣账本）；无外层窗口才自己 ask。
     perf_plan = _perf.thread_window_plan() or _perf.resolve_entry_plan(
         "map_update", perf_request)
-    plan_shards = (perf_plan.get("run", {}) or {}).get("shards") or {}
-    eff_shard = max(1, min(int(shard_width),
-                           int(plan_shards.get("gut_shard", shard_width)
-                               or 1)))
-    eff_gherkin = max(1, min(int(gherkin_shards),
-                             int(plan_shards.get("gherkin_shard",
-                                                 gherkin_shards) or 1)))
+    # SEE-1803 W：复用外层计划缺少 map_update 分片键时按外层可供给引擎
+    # 数与同水位独立入口上限钳宽（clamp_shards 内算），不回退原始宽。
+    eff_shard = _perf.clamp_shards(perf_plan, "gut_shard", int(shard_width),
+                                   entry="map_update")
+    eff_gherkin = _perf.clamp_shards(perf_plan, "gherkin_shard",
+                                     int(gherkin_shards),
+                                     entry="map_update")
     with _perf.hold(perf_plan):
         out = _ensure_map_generate(root, files, timeout_s, force,
                                    rebuild_reason,

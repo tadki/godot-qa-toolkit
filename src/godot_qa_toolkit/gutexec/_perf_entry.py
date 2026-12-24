@@ -195,18 +195,30 @@ def engine_gate(kind: str, inner_gate_cls):
 _RESIDENT_HELD: list = []
 
 
-def resident_slot_acquire():
-    """常驻引擎槽位跨腿持有（设计 §777）：`Hold.engine("resident")` 取槽
-    并登记（腿退出不归还——引擎驻留期间额度持续占用）。"""
-    from .perf import hold
-    slot = hold(top_plan()).engine("resident")
+def resident_slot_acquire(project_root=None):
+    """常驻引擎槽位跨腿持有（设计 §777）：有外层租约窗口 →
+    `Hold.engine("resident")` 取槽并登记（腿退出不归还——引擎驻留期间
+    额度持续占用）；无外层窗口（库直调/子进程引擎腿，§SPEC-020 预算门
+    不缺席）→ 独立 1 份 `extra_engine` 短租约兜底（dict 句柄）。"""
+    plan = top_plan()
+    if plan is None:
+        slot, hold_h = _extra_slot_for(None)
+        slot.__enter__()
+        return {"independent": True, "slot": slot, "hold": hold_h}
+    slot = hold(plan).engine("resident")
     slot.__enter__()
     _RESIDENT_HELD.append(slot)
     return slot
 
 
 def resident_slot_release(slot) -> None:
-    """归还一个常驻持有槽位（按身份幂等；未登记则无操作）。"""
+    """归还一个常驻持有槽位（按身份幂等；未登记则无操作；独立短租约
+    句柄按 dict 形态释放）。"""
+    if isinstance(slot, dict) and slot.get("independent"):
+        slot["slot"].__exit__(None, None, None)
+        slot["hold"].__exit__(None, None, None)
+        slot.clear()
+        return
     for i, held in enumerate(_RESIDENT_HELD):
         if held is slot:
             _RESIDENT_HELD.pop(i)

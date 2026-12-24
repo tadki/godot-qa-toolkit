@@ -527,12 +527,11 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
                    and cost_priors.prefers_serial(project_root, total,
                                                   jobs))
     if total == 0 or 0 < total <= jobs or cost_serial:
-        # SEE-1796 Code 2A：串行面持 mutation_serial 档租约。
+        # SEE-1809 返修：串行面改走 resolve_entry_plan 复用入口窗口。
         from ..gutexec import perf
-        serial_plan = perf.ask({"entry": "mutation_serial",
-                                "units": {"engine": 1},
-                                "timeout_s": timeout_s,
-                                "project_root": project_root})
+        serial_plan = perf.resolve_entry_plan("mutation_serial", {
+            "entry": "mutation_serial", "units": {"engine": 1},
+            "timeout_s": timeout_s, "project_root": project_root})
         with perf.hold(serial_plan) as serial_hold:
             r = run_mutation(files[0], project_root, budget=budget,
                              timeout_s=timeout_s, dry_run=False,
@@ -625,7 +624,8 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                 "project_root": project_root}))
         if chunks:
             with pool_hold_ctx as pool_hold:
-                with pool_hold.pool(_worker_pool) as pool:
+                # SEE-1809 返修：消费注入的 pool_factory 缝（默认与 _worker_pool 同源）。
+                with pool_hold.pool(pool_factory) as pool:
                     chunk_results = pool_hold.dispatch(pool, _chunk_worker,
                                                        chunks)
     _merge_chunk_diagnostics(chunk_results)
@@ -742,7 +742,7 @@ def _run_mutation_files_impl(
             binary_kind, mutation_warning, timeout_factor, mutate_all,
             reuse_coverage, identity, worker_channel, clock, knob_state,
             selection_meta, select_mode, prewarm_info,
-            pool_factory=lambda max_workers: _worker_pool(max_workers=max_workers),
+            pool_factory=_worker_pool,
             perf_hold=serial_hold,
             break_on_baseline_failure=break_on_baseline_failure,
             baseline_break_trigger=baseline_break_trigger,

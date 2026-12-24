@@ -153,6 +153,8 @@ def test_resident_gate_wait_timeout_named_fatal(monkeypatch, tmp_path):
         dead_reason = ""
         leg_timeout_s = 60
         project_root = str(tmp_path)
+        # SEE-1802 2B 返修高 4 起 run_leg 读写跨腿额度句柄（闸前取位）。
+        _credit_handle = None
 
         def _mark_dead(self, reason):
             self.dead = True
@@ -179,3 +181,7 @@ def test_resident_gate_wait_timeout_named_fatal(monkeypatch, tmp_path):
         sess, 1, "res://t.gd", "abc", None, None)
     assert result.fatal is True
     assert "gate_wait_timeout" in result.fatal_reason
+    # 残留卫生：run_leg 在闸前已取跨腿额度句柄，按产品 close 语义归还。
+    from godot_qa_toolkit.gutexec import perf as _perf
+    _perf.session_resident_slot_release(sess._credit_handle)
+    sess._credit_handle = None

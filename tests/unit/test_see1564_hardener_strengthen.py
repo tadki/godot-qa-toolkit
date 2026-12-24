@@ -333,9 +333,12 @@ def test_single_file_knobs_projection_on_env_set(tmp_path, monkeypatch):
 def test_file_summary_rss_round1_pinned(tmp_path, monkeypatch):
     """文件级聚合 rss 取整钉死：假体 VmHWM 1.23456789 → round(·,1)=1.2
     （真实 VmHWM 常为整 MB，round(·,1)==x 恒真——值依赖假阴性，故以假值
-    钉结构）。摘除取整即红。"""
+    钉结构）。摘除取整即红。SEE-1802 采样点 1 起 summary.rss_peak_mb 由
+    perf 的 `record_py_worker_sample` 供给（旧 `self_rss_peak_mb` 缝已
+    不在该读数路径上）——假值改注新缝，断言不变。"""
     _install_fakes(monkeypatch)
-    monkeypatch.setattr(runner_mod, "self_rss_peak_mb", lambda: 1.23456789)
+    monkeypatch.setattr(runner_mod, "record_py_worker_sample",
+                        lambda project_root, dry_run: 1.23456789)
     proj, target = _write_project(tmp_path)
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
                                 tests_glob="res://tests/unit/save/", jobs=4)

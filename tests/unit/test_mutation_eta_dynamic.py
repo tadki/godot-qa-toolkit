@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import time
 from collections import deque
 
@@ -20,7 +21,9 @@ from godot_qa_toolkit.mutation import reporting
 
 
 class _IdentityPool:
-    """pool_factory 替身：map 直接在本进程逐个调用 worker fn（不建进程）。"""
+    """pool_factory 替身（SEE-1809 按新契约更新）：perf 限流派发经
+    `pool.submit` + future（`_perf_run.limited_dispatch`）——提交线程
+    内联执行并回已完成 future，不建进程。"""
 
     def __init__(self, max_workers=1):
         pass
@@ -31,8 +34,13 @@ class _IdentityPool:
     def __exit__(self, *exc):
         return False
 
-    def map(self, fn, chunks):
-        return [fn(c) for c in chunks]
+    def submit(self, fn, item, *args, **kwargs):
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        try:
+            future.set_result(fn(item, *args, **kwargs))
+        except BaseException as e:  # noqa: BLE001 — 异步语义：经 future 透传
+            future.set_exception(e)
+        return future
 
 
 # ---------------------------------------------------------------------------

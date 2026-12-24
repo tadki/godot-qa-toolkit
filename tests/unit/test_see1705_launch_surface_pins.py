@@ -77,6 +77,9 @@ class FakeWorkerProc:
         self.start_new_session = start_new_session
         self.preexec_fn = preexec_fn
         self.returncode = None
+        # SEE-1802 2B 起 _stop_engine 对已存活进程读 VmHWM（/proc/<pid>）；
+        # 假 pid=0 恒不存在 → 采样按「已退出」跳过。
+        self.pid = 0
         work = Path(cwd) / ".gqt-worker"
         work.mkdir(parents=True, exist_ok=True)
         (work / "boot").write_text("1", encoding="utf-8")

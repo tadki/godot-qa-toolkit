@@ -643,3 +643,157 @@ class TestMed3NestedNoDoubleCharge:
         assert outcome.get("fresh") is True
         assert after == before, \
             f"外层窗口内地图续新新增租约（重复扣账）: {before} → {after}"
+
+
+# 恰容外层一笔快照：room = 6656 − 2048 = 4608 → mutation_serial 恰 1 份；
+# 此后任何其它入口的最小包（≥1920）都买不起。
+_SNAP_ONE_LEASE = {"sampled_at": 1.0, "mem_total_mib": 16384, "mem_available_mib": 6656,
+                   "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                   "load1": 0.0, "load5": 0.0, "cores": 16}
+
+
+class TestNestedWindowReuse:
+    """SEE-1803 QA 退回缺陷 1：同线程嵌套 gated 入口复用外层窗口计划
+    （不二次 ask、不新租约、不自饿排队）；外层退出归零；不跨线程串窗。"""
+
+    def test_nested_entry_gate_reuses_thread_window(self, monkeypatch,
+                                                    tmp_path):
+        """外层 hold 窗口内调 `perf.measure_entry_gate`：零新增 ask、零
+        新增租约、复用外层计划对象；退出后窗口归零、租约回基线。"""
+        snap = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
+        perf.reset_snapshot_cache()
+        baseline0 = _leases_count()
+        plan_a = perf.ask({"entry": "map_update",
+                           "units": {"gut_shard": 2, "gherkin_shard": 2},
+                           "requested_jobs": 2, "timeout_s": 30,
+                           "project_root": "/p"})
+        asks = {"n": 0}
+        real_ask = perf.ask
+
+        def spy_ask(request, **kw):
+            asks["n"] += int(not (request or {}).get("preview"))
+            return real_ask(request, **kw)
+
+        monkeypatch.setattr(perf, "ask", spy_ask)
+        before = _leases_count()
+        with perf.hold(plan_a):
+            outer_asks = asks["n"]
+            kwargs = {"shard_width": 6, "gherkin_shards": 4,
+                      "arms_parallel": False, "timeout_s": 60}
+            plan_inner = perf.measure_entry_gate("/p", kwargs)
+            delta = asks["n"] - outer_asks
+            leases_inside = _leases_count()
+            window_inside = perf.thread_window_plan()
+        assert delta == 0, \
+            f"窗口内嵌套 gated 入口二次 ask（新增 {delta} 次，应 0）"
+        assert leases_inside == before, \
+            f"窗口内新增租约：{leases_inside}（应保持 {before}）"
+        assert plan_inner is plan_a, "内层未复用外层窗口计划"
+        assert window_inside is plan_a
+        assert perf.thread_window_plan() is None
+        assert _leases_count() == baseline0
+
+    def test_nested_entry_no_self_starve_under_full_budget(self,
+                                                           monkeypatch,
+                                                           tmp_path):
+        """紧快照恰容外层一笔：嵌套入口复用窗口计划 → 不排队不超时
+        （基点自 ask 排队超时 → RED）。"""
+        snap = dict(_SNAP_ONE_LEASE)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
+        perf.reset_snapshot_cache()
+        monkeypatch.setitem(perf.POLICY, "budget_wait_cap_s", 1)
+        plan_a = perf.ask({"entry": "mutation_serial",
+                           "units": {"engine": 1},
+                           "requested_jobs": 1, "timeout_s": 30,
+                           "project_root": "/p"})
+        assert plan_a["decision"] == "run", plan_a.get("effective")
+        err = None
+        import time as _time
+        t0 = _time.monotonic()
+        elapsed = 0.0
+        with perf.hold(plan_a):
+            kwargs = {"shard_width": 6, "gherkin_shards": 4,
+                      "arms_parallel": False, "timeout_s": 60}
+            try:
+                plan_inner = perf.measure_entry_gate("/p", kwargs)
+                with perf.hold(plan_inner):
+                    pass
+            except BaseException as e:  # noqa: BLE001 — 观测自饿信号
+                err = e
+            elapsed = _time.monotonic() - t0
+        assert err is None, \
+            f"窗口内嵌套入口自饿排队: {type(err).__name__}: {err}"
+        assert elapsed <= 3.0, f"嵌套获取耗时 {elapsed:.1f}s 超过 3s"
+
+
+class TestMutationBudgetEnvelope:
+    """SEE-1803 QA 退回缺陷 2：mutation 自动建图准备段的预算失败走具
+    名短码出口（exit 1、单 JSON、无 traceback），不包装/不裸逸。"""
+
+    def test_mutation_mapping_budget_named_envelope(self, monkeypatch,
+                                                    tmp_path, capsys):
+        proj = _gut_project(tmp_path)
+        gd = tmp_path / "calc.gd"
+        gd.write_text("func add(a, b):\n\treturn a + b\n")
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        # 准备段续新入口（公开缝）注入预算超时——同 TestMed2 形态：被测
+        # 对象是 CLI 的具名转换出口。
+        import godot_qa_toolkit.attrmap.map_disclosure as map_disclosure
+        from godot_qa_toolkit.gutexec.perf import BudgetWaitTimeoutError
+
+        def _budget_boom(*a, **k):
+            raise BudgetWaitTimeoutError(
+                "perf budget wait exceeded 180s (entry=map_update)",
+                cap_s=180.0, source="perf budget wait: machine ledger")
+
+        monkeypatch.setattr(map_disclosure, "warm_map_if_enabled",
+                            _budget_boom)
+        snap = dict(_SNAP_ONE_LEASE)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
+        perf.reset_snapshot_cache()
+        monkeypatch.setitem(perf.POLICY, "budget_wait_cap_s", 1)
+        err = None
+        rc = None
+        try:
+            rc = cli_mod.main(["mutation", str(gd),
+                               "--project-root", str(proj),
+                               "--auto-prepare", "--jobs", "1"])
+        except BaseException as e:  # noqa: BLE001 — 观测逸出信号
+            err = e
+        out = capsys.readouterr()
+        assert err is None, \
+            f"预算异常逸出 CLI（裸 {type(err).__name__}）: {err}"
+        assert rc == 1, f"rc={rc}"
+        doc = json.loads(out.out)
+        assert doc["ok"] is False
+        assert doc["failures"][0]["reason"] == "budget_wait_timeout", doc
+
+    def test_mutation_budget_unavailable_subprocess_contract(self,
+                                                             tmp_path):
+        """子进程契约钉（负对照：基点即过——Unavailable 由入口门兜底；
+        防 CLI 链回归）。隔离预算根指向普通文件下子路径 → rc=1、stdout
+        单 JSON、reason=budget_unavailable、stderr 无 Traceback。"""
+        import subprocess
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a dir")
+        proj = tmp_path / "proj"
+        (proj / "tests").mkdir(parents=True)
+        gd = tmp_path / "calc.gd"
+        gd.write_text("func add(a, b):\n\treturn a + b\n")
+        env = dict(os.environ)
+        env["GQT_PERF_BUDGET_DIR"] = str(blocker / "perf")
+        env["GQT_AUTO_IMPORT"] = "0"
+        env["PYTHONPATH"] = str(Path(__file__).parent.parent.parent / "src")
+        p = subprocess.run(
+            [sys.executable, "-m", "godot_qa_toolkit.cli", "mutation",
+             str(gd), "--project-root", str(proj),
+             "--auto-prepare", "--jobs", "1"],
+            env=env, capture_output=True, text=True, timeout=120)
+        assert p.returncode == 1
+        doc = json.loads(p.stdout)
+        assert doc["failures"][0]["reason"] == "budget_unavailable"
+        assert "Traceback" not in p.stderr

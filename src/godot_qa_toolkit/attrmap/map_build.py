@@ -231,6 +231,7 @@ def _ensure_map_generate(root, files, timeout_s, force, rebuild_reason,
                          gherkin_shards=4) -> str:
     """锁内生成段（2B 自 `_ensure_map_locked` 抽出，行为逐行等价）：
     双检 → 生成 → 台账；任何失败路径旧图字节不变。"""
+    from ..gutexec import perf as _perf
     out = map_source.default_map_path(root)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     map_source._ensure_map_dir_self_ignored(out)
@@ -262,6 +263,13 @@ def _ensure_map_generate(root, files, timeout_s, force, rebuild_reason,
             # SEE-1668 §SPEC-003（Owner 2-b）：插桩制备段预算耗尽的具名
             # 失败直通——CLI 层出同型具名超时信封；生成台账保留，旧图
             # 字节不变（未装填构造性成立）。
+            map_source._record({"action": action, "ok": False, "error": str(e),
+                     "wall_s": round(time.monotonic() - t0, 3)})
+            raise
+        except (_perf.BudgetWaitTimeoutError,
+                _perf.BudgetUnavailableError) as e:
+            # SEE-1803 QA 退回缺陷 2①：预算失败绝不包装成领域异常——
+            # 具名短码直通 CLI 预算出口；生成台账保留，旧图字节不变。
             map_source._record({"action": action, "ok": False, "error": str(e),
                      "wall_s": round(time.monotonic() - t0, 3)})
             raise

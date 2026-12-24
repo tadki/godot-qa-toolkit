@@ -87,10 +87,18 @@ def entry_plan() -> "dict | None":
 
 
 def resolve_entry_plan(entry: str, request: dict) -> dict:
-    """同入口已登记计划且其租约**仍在本进程活跃**时复用（CLI 门先问过
-    → 一次命令恰一份租约，不重复扣）；否则自己 ask（库直调 / 测试直调
-    / 跨命令残留登记——§SPEC-020 资源点仍生效，进程内多命令序列不串
-    计划）。preview 计划不登记（见 `cli_entry_gate`），故不会经此复用。"""
+    """同线程已有活动 Hold 窗口时**优先复用窗口计划**（SEE-1803 QA 退回
+    缺陷 1：嵌套 gated 入口——如 map_update 窗口内的 measure_run——复用
+    外层计划与同一 Hold（_depth 计数），不二次 ask、不新租约、不重复
+    注入 credit；不同线程仍各自独立 ask，不跨线程串窗）。其次同入口已
+    登记计划且其租约**仍在本进程活跃**时复用（CLI 门先问过 → 一次命令
+    恰一份租约，不重复扣）；否则自己 ask（库直调 / 测试直调 / 跨命令
+    残留登记——§SPEC-020 资源点仍生效，进程内多命令序列不串计划）。
+    preview 计划不登记也不入窗口（见 `cli_entry_gate`），故不会经此复
+    用。"""
+    window = thread_window_plan()
+    if window is not None:
+        return window
     registered = _ENTRY_PLAN.get("plan")
     if registered is not None and registered.get("entry") == entry:
         lease_id = (registered.get("_perf_lease") or {}).get("id")

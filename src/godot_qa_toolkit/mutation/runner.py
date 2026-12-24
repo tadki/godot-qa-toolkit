@@ -323,7 +323,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         wall_s = time.monotonic() - t0
         s["stage_timings"]["total"] = round(wall_s, 3)
         s["stage_reconciliation"] = reconcile(s["stage_timings"], wall_s)
-        s["rss_peak_mb"] = self_rss_peak_mb()
+        s["rss_peak_mb"] = s["_prior_py_hwm_mib"] = self_rss_peak_mb()
         # SEE-1754 §SPEC-004：正式单文件 run 回填 eta_actual（同命令墙钟
         # 口径实测；dry-run 不回填）并经单写者落同文件腿样本供下次校准。
         if not dry_run:

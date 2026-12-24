@@ -29,6 +29,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from . import engine
+from . import perf as _perf
 from .parse import (_looks_like_godot_launch_failure,
                     has_run_evidence, parse_gut_totals, script_evidence)
 from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
@@ -134,7 +135,11 @@ def _seam_chain(request: RunRequest) -> tuple:
                else engine.godot_command)
     project_path = (request.project_path if request.project_path is not None
                     else engine.godot_project_path)
-    gate_cls = request.gate if request.gate is not None else engine.GlobalGodotGate
+    # SEE-1802 2B（G4 §2.5）：缺省闸换 perf 组合引擎门——先过
+    # `Hold.engine("cold")` 引擎额度再进原 GlobalGodotGate；无活动租约
+    # （池 worker 等无 perf 上下文进程）直通内闸，行为与改前一致。
+    gate_cls = (request.gate if request.gate is not None
+                else _perf.engine_gate("cold", engine.GlobalGodotGate))
     return spawn, command, project_path, gate_cls
 
 
@@ -331,6 +336,11 @@ def run_once(request: RunRequest) -> RunResult:
                     cwd=root,
                     env=env,
                 )
+        # SEE-1802 2B（先验采样点 3，设计 §311）：冷腿收尾若 pid 仍可读
+        # 则记引擎 VmHWM（真 spawn 为阻塞 CompletedProcess 无 pid → 如实
+        # 跳过该次样本，静态包络不凭失真样本下调）。
+        _perf.record_engine_sample(getattr(r, "pid", None) or 0,
+                                   request.project_root or request.gate_root)
     except engine.GateWaitTimeoutError as e:
         # 等槽超限（§SPEC-003）：具名状态上报、不计通过；rc=None——
         # 引擎未拉起，无权威退出码。

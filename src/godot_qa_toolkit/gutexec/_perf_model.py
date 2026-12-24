@@ -528,6 +528,7 @@ def build_plan(request, snapshot, committed):
         "run": {"pool": {"max_workers": granted_total, "ceiling": pool_capacity},
                 "shards": {n: k for n, k in granted.items()
                            if n.endswith("shard")} or None,
+                "arms_parallel": bool(arms_parallel),
                 "engine_slots": engine_slots,
                 "process": {"oom_score_adj": POLICY["oom_score_adj"]}},
         "effective": {"now": granted_total, "granted": granted_total,
@@ -569,6 +570,7 @@ def build_fail_plan(request, snapshot, reason):
     plan["run"]["pool"]["max_workers"] = 0
     plan["run"]["pool"]["ceiling"] = 0
     plan["run"]["shards"] = None
+    plan["run"]["arms_parallel"] = False
     plan["run"]["engine_slots"] = 0
     plan["quota"]["mem_mib"] = 0
     plan["quota"]["cpu_weight"] = 0

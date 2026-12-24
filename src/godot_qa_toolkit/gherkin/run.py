@@ -26,6 +26,7 @@ from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
 )
+from ..gutexec import perf as _perf
 from ..gutexec.engine import godot_command, spawn_godot
 from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
@@ -326,7 +327,11 @@ def run_suite(project_root: str | Path, feature_key: str,
         r = _spawn_headless_once(
             root, timeout_s,
             ["res://addons/gut/gut_cmdln.gd", *sel_args],
-            iso=isolated_godot_env, gate=GlobalGodotGate, spawn=spawn_godot,
+            # SEE-1802 2B（G4 §2.5）：先过 perf 引擎额度再进原全局闸；
+            # 无活动租约直通内闸，行为与改前一致。
+            iso=isolated_godot_env,
+            gate=_perf.engine_gate("cold", GlobalGodotGate),
+            spawn=spawn_godot,
             cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
         raise GherkinRunError(

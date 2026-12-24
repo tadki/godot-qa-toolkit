@@ -474,3 +474,31 @@ class TestHoldPoolClamp:
         assert seen[1] == ceiling
         assert seen[2] == 1
         assert not hasattr(perf.Hold, "pool_sized")
+
+
+class TestPriorSampling:
+    """SEE-1802 2B 必带项 2（先验采样点 1）：worker VmHWM 经 payload
+    临时键回传，父进程合并前 pop 剥离并记入 perf 先验桶——临时键绝不
+    进 stdout JSON / 结果 summary。"""
+
+    def test_worker_hwm_recorded_and_temp_key_popped(
+            self, tmp_path, monkeypatch, recording_pool):
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        samples: list = []
+
+        def _spy(component, sample_mib, **kw):
+            samples.append((component, int(sample_mib)))
+
+        monkeypatch.setattr(perf, "record_prior_sample", _spy)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd", "other.gd"))
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=2)
+        assert d["ok"] is not False or d is not None
+        assert samples, "worker VmHWM 先验样本未被记录（临时键缺失或未 pop）"
+        component, mib = samples[0]
+        assert component == "pool_worker"
+        assert mib >= 0
+        blob = json.dumps(d)
+        assert "_prior_py_hwm_mib" not in blob

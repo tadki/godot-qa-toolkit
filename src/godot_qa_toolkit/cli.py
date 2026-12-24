@@ -626,6 +626,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     saved = {k: os.environ.get(k) for k in _CLI_PROC_ENV_KEYS}
     try:
+        # SEE-1802 2B（§SPEC-020 入口阶段）：已接入命令统一入口门。
+        from .gutexec import perf as _perf
+        gated = _perf.cli_entry_gate(args)
+        if gated is not None:
+            from .cli_envelope import _emit
+            return _emit(gated)
         return args.func(args)
     except GrammarDriftError as e:
         # SEE-1769 §SPEC-003：语法覆盖层锚点漂移在 CLI 边界转单 JSON 信封

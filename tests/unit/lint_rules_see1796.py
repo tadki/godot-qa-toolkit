@@ -25,6 +25,9 @@ PERF_ALLOWED_PROBE_FILES = (
     "src/godot_qa_toolkit/gutexec/perf.py",
     "src/godot_qa_toolkit/gutexec/_perf_probe.py",
     "src/godot_qa_toolkit/gutexec/_perf_run.py",
+    # SEE-1802 2B：入口门/引擎门/引擎 VmHWM 采样实现体（perf 自有文件，
+    # 设计 §310/311 的引擎采样 /proc 读取单源于此）。
+    "src/godot_qa_toolkit/gutexec/_perf_entry.py",
 )
 
 PERF_ALLOWED_POOL_FILES = ("src/godot_qa_toolkit/gutexec/_perf_run.py",)

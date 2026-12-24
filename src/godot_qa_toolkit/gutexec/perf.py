@@ -251,11 +251,13 @@ def entry_dynamic_cap(snapshot, entry):
 @contextmanager
 def lease_scope(request, preview=False):
     """dry-run 预览 / 真跑持租约的统一薄入口：yield `(hold, dry_block)`，
-    恰有一个非 None（preview 零租约零账本；真跑退出时释放租约）。"""
+    恰有一个非 None（preview 零租约零账本；真跑退出时释放租约）。
+    SEE-1802 2B：CLI 入口门已登记同入口计划时复用其 Hold（一次命令
+    恰一份租约），不再重复 ask。"""
     if preview:
         yield None, disclosure_block(ask({**request, "preview": True}))
         return
-    with hold(ask(request)) as h:
+    with hold(resolve_entry_plan(str(request.get("entry")), request)) as h:
         yield h, None
 
 
@@ -364,6 +366,18 @@ def ask(request: dict) -> dict:
 _HOLDS: dict = {}
 _HOLDS_LOCK = threading.Lock()
 
+# SEE-1802 2B：入口门复用/引擎门/可选引擎/采样的实现体在 `_perf_entry`
+# （本模块薄再导出，公开面见 `__all__`；活动计划栈由下方 Hold 进出
+# 维护——引擎门经 `top_plan()` 找当前命令租约，业务深处闸缝无需穿线）。
+from ._perf_entry import (clamp_shards, cli_entry_gate, engine_gate,
+                          entry_plan, import_engine_slot,
+                          measure_entry_gate, measure_run_request,
+                          optional_engine_slot,
+                          plan_stack_pop as _plan_stack_pop,
+                          plan_stack_push as _plan_stack_push,
+                          read_engine_vmhwm_mib, record_engine_sample,
+                          resolve_entry_plan, set_entry_plan, top_plan)
+
 
 def hold(plan: dict, *, clock=None, sampler=None) -> "Hold":
     """持有额度：`with perf.hold(plan) as h:`。同进程嵌套同一计划复用
@@ -418,6 +432,9 @@ class Hold:
     def __enter__(self) -> "Hold":
         with self._lock:
             self._depth += 1
+            first = self._depth == 1
+        if first:
+            _plan_stack_push(self._plan)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
@@ -427,6 +444,7 @@ class Hold:
             if self._depth <= 0:
                 release_lease = True
         if release_lease:
+            _plan_stack_pop(self._plan)
             with _HOLDS_LOCK:
                 key = (id(self._plan),
                        self._plan.get("_perf_lease", {}).get("id"))
@@ -671,4 +689,8 @@ __all__ = [
     "entry_cap_fits", "entry_dynamic_cap", "plan_job_width",
     "refine_reason", "disclosure_block",
     "lease_scope", "reset_snapshot_cache",
+    "top_plan", "set_entry_plan", "entry_plan", "resolve_entry_plan",
+    "engine_gate", "optional_engine_slot", "import_engine_slot",
+    "read_engine_vmhwm_mib", "cli_entry_gate", "clamp_shards",
+    "measure_run_request", "measure_entry_gate", "record_engine_sample",
 ]

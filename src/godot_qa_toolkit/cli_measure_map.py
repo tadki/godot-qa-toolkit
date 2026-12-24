@@ -44,6 +44,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     )
     from .attrmap.verdict_source import BaselineSourceError
     from .gutexec.diagnostics_ledger import clear as _ledger_clear
+    from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
     _ledger_clear("measurement")  # §SPEC-010（G-R1）：当次 run 从零累积
     root = str(Path(args.project_root).resolve())
     mode = "unknown"
@@ -57,6 +58,18 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
                           shard_width=getattr(args, "shard_width", None),
                           gherkin_shards=getattr(args, "gherkin_shards",
                                                  None))
+    except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
+        # SEE-1802 2B：预算异常 except 放最前（先于宽泛异常捕获）——
+        # 具名信封 exit 1、stdout 单 JSON、`failures[0].reason` 短码；
+        # 旧地图字节不变由「perf 失败时续新未开工」构造性成立。
+        code = ("budget_wait_timeout"
+                if isinstance(e, BudgetWaitTimeoutError)
+                else "budget_unavailable")
+        return cli_envelope._emit({"tool": "measure.map-update",
+                                   "ok": False,
+                                   "summary": {"mode": mode,
+                                               "error": str(e)},
+                                   "failures": [{"reason": code}]})
     except (MapContractError, BaselineSourceError, SelectionError,
             MutationSelectionError) as e:
         # §SPEC-010（工作项 G-R10）：续新/回退重建抛异常时腿可能已经跑了
@@ -143,6 +156,11 @@ def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
     if renewal and not outcome.get("already_fresh", False):
         summary["renewal_budget_s"] = renewal.get("budget_s")
         summary["renewal_budget_source"] = renewal.get("source")
+    # SEE-1802 2B（§SPEC-011）：perf 披露块——仅本次实际续新（问过 perf）
+    # 在场；already_fresh（零额度）保持既有契约逐字节相同（合法加法键）。
+    perf_block = outcome.get("perf")
+    if perf_block is not None and not outcome.get("already_fresh", False):
+        summary["perf"] = perf_block
     _project_map_parallelism(summary, outcome)
     if not reason and not outcome.get("already_fresh", False):
         reason = (doc.get("increment") or {}).get("reason")

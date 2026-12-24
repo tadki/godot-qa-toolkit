@@ -236,10 +236,10 @@ class TestSpec002Plan:
         monkeypatch.setattr(gutrun.os, "cpu_count", lambda: 8)
         rc, out = _run(_argv(proj))
         assert rc == 0
-        # 缺省 = max(2, cpu//2) = 4；5 脚本切 4 片：[2,1,1,1]
-        shards = out["summary"]["plan"]["shards"]
-        assert len(shards) == 4
-        assert [len(s["scripts"]) for s in shards] == [2, 1, 1, 1]
+        shards = out["summary"]["plan"]["shards"]  # SEE-1796 2B：默认按 D（8 核 D=3）切 [2,2,1]
+        assert len(shards) == 3 and [len(s["scripts"]) for s in shards] == [2, 2, 1]
+        eff = out["summary"]["perf"]["plan"]["effective"]
+        assert (eff["requested"], eff["granted"], eff["clamped"]) == (3, 3, False)
 
     def test_shards_sorted_balanced_disjoint_union(self, tmp_path, fakes):
         proj = make_proj(tmp_path, scripts=("c", "a", "e", "b", "d"))

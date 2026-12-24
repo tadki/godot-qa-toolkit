@@ -663,14 +663,24 @@ def run_measurement(project_root: "str | Path",
                     target_files: list[str], recipe: dict, **kwargs) -> dict:
     """C3-R14（§SPEC-032③）：插桩互斥外壳——测量臂把插桩文本写进源树、
     结束才恢复，并发两个测量进程交错注入/恢复会写坏源文件（QA D-NEW-1
-    实碰）。全程持 `<root>/.qa-cache/probe-rw.lock`，后到者整段排队。"""
+    实碰）。全程持 `<root>/.qa-cache/probe-rw.lock`，后到者整段排队。
+    SEE-1802 2B（§2.5）：探针锁外问 perf 钳生效两臂宽；--arms-parallel
+    消费计划并行/退串行结果（生效为 False 时执行与披露一致）；租约
+    覆盖双臂执行，先收尾后放租约。"""
     from .backup import probe_rw_lock
+    from ..gutexec import perf as _perf
     from ..gutexec.diagnostics_ledger import clear as _ledger_clear
     _ledger_clear("measurement")  # §SPEC-010：当次 run 从零累积（跨 run 零泄漏）
 
-    with probe_rw_lock(project_root):
-        return _run_measurement_locked(project_root, target_files, recipe,
-                                       **kwargs)
+    perf_plan = _perf.measure_entry_gate(project_root, kwargs)
+    with _perf.hold(perf_plan) as h:
+        with probe_rw_lock(project_root):
+            report = _run_measurement_locked(project_root, target_files,
+                                             recipe, **kwargs)
+    # perf 披露挂报告顶层（CLI summary 经 dict(report) 带出，合法加法键；
+    # 生效 arms_parallel 披露由臂记录既有键承载）。
+    report["perf"] = h.disclosure()
+    return report
 
 
 def _run_measurement_locked(project_root: str | Path, target_files: list[str],

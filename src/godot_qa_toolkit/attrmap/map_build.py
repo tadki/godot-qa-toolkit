@@ -191,6 +191,43 @@ def _ensure_map_locked(root, files, timeout_s, force,
         else:
             return existing
     # §SPEC-012 HIGH-2：默认位置旧 schema/无效状态 → 原子重建。
+    # SEE-1802 2B（§2.5 map-update 行）：already_fresh 已在上方 status
+    # 分支零额度返回；未新鲜经 perf 钳生效两臂宽再进 `<map>.lock`（先
+    # 进锁后放租约；预算失败具名上抛由调用方预算出口收口——旧图字节
+    # 不变由「未执行任何续新」构造性成立）。
+    from ..gutexec import perf as _perf
+    perf_request = {"entry": "map_update",
+                    "units": {"gut_shard": max(1, int(shard_width)),
+                              "gherkin_shard": max(1, int(gherkin_shards))},
+                    "requested_jobs": max(1, int(shard_width),
+                                          int(gherkin_shards)),
+                    "timeout_s": int(timeout_s if timeout_s else 600),
+                    "project_root": root}
+    perf_plan = _perf.resolve_entry_plan("map_update", perf_request)
+    plan_shards = (perf_plan.get("run", {}) or {}).get("shards") or {}
+    eff_shard = max(1, min(int(shard_width),
+                           int(plan_shards.get("gut_shard", shard_width)
+                               or 1)))
+    eff_gherkin = max(1, min(int(gherkin_shards),
+                             int(plan_shards.get("gherkin_shard",
+                                                 gherkin_shards) or 1)))
+    with _perf.hold(perf_plan):
+        out = _ensure_map_generate(root, files, timeout_s, force,
+                                   rebuild_reason,
+                                   renew_deadline=renew_deadline,
+                                   renew_budget_s=renew_budget_s,
+                                   renew_budget_source=renew_budget_source,
+                                   shard_width=eff_shard,
+                                   gherkin_shards=eff_gherkin)
+    return out
+
+
+def _ensure_map_generate(root, files, timeout_s, force, rebuild_reason,
+                         *, renew_deadline=None, renew_budget_s=None,
+                         renew_budget_source="", shard_width=6,
+                         gherkin_shards=4) -> str:
+    """锁内生成段（2B 自 `_ensure_map_locked` 抽出，行为逐行等价）：
+    双检 → 生成 → 台账；任何失败路径旧图字节不变。"""
     out = map_source.default_map_path(root)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     map_source._ensure_map_dir_self_ignored(out)

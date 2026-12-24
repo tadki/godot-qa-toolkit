@@ -1,0 +1,323 @@
+"""SEE-1802 Code 2B：入口门复用 / 引擎门 / 可选引擎缝 / 采样私有实现。
+
+perf 公开名的实现体（`gutexec/perf.py` 薄再导出，公开面不变）：
+- 活动计划栈：hold 进入/最终退出维护，引擎门据此找当前命令租约；
+- CLI 入口门登记计划：`resolve_entry_plan` 复用——一次 CLI 命令恰一份
+  租约，库直调/测试直调绕过 CLI 门时资源获取点自身仍生效（§SPEC-020）；
+- 组合引擎门（G4 §2.5）：先过 `Hold.engine(kind)` 额度再进原
+  GlobalGodotGate；无活动租约直通内闸（池 worker 等无 perf 上下文进程
+  行为不变）；`Hold` 6 方法面不动。
+模块级不 import perf（仅函数内晚绑定）避免循环；/proc 读取单源。
+"""
+from __future__ import annotations
+
+import threading
+from contextlib import contextmanager
+
+from . import _perf_model as _model
+from ._perf_model import BudgetUnavailableError, BudgetWaitTimeoutError
+
+# 本进程活动计划栈（perf.hold 进出维护）。
+PLAN_STACK: list = []
+_PLAN_STACK_LOCK = threading.Lock()
+
+# CLI 入口门登记的本进程计划（业务层复用）。
+_ENTRY_PLAN: dict = {}
+
+
+def plan_stack_push(plan: dict) -> None:
+    with _PLAN_STACK_LOCK:
+        PLAN_STACK.append(plan)
+
+
+def plan_stack_pop(plan: dict) -> None:
+    with _PLAN_STACK_LOCK:
+        for i in range(len(PLAN_STACK) - 1, -1, -1):
+            if PLAN_STACK[i] is plan:
+                PLAN_STACK.pop(i)
+                return
+
+
+def top_plan() -> "dict | None":
+    """当前活动计划（栈顶；无活动 hold 时 None）。"""
+    with _PLAN_STACK_LOCK:
+        return PLAN_STACK[-1] if PLAN_STACK else None
+
+
+def set_entry_plan(plan: dict) -> None:
+    """CLI 统一入口门（`cli_entry_gate`）登记本进程计划；业务层经
+    `resolve_entry_plan` / `lease_scope` 复用同一计划与 Hold——一次
+    CLI 命令恰一份租约。"""
+    _ENTRY_PLAN["plan"] = plan
+
+
+def entry_plan() -> "dict | None":
+    """CLI 入口门登记的计划（未走 CLI 门 = None）。"""
+    return _ENTRY_PLAN.get("plan")
+
+
+def resolve_entry_plan(entry: str, request: dict) -> dict:
+    """同入口已登记计划且其租约**仍在本进程活跃**时复用（CLI 门先问过
+    → 一次命令恰一份租约，不重复扣）；否则自己 ask（库直调 / 测试直调
+    / 跨命令残留登记——§SPEC-020 资源点仍生效，进程内多命令序列不串
+    计划）。preview 计划不登记（见 `cli_entry_gate`），故不会经此复用。"""
+    registered = _ENTRY_PLAN.get("plan")
+    if registered is not None and registered.get("entry") == entry:
+        lease_id = (registered.get("_perf_lease") or {}).get("id")
+        if lease_id is None:
+            from .perf import ask
+            return ask(request)
+        from . import _perf_ledger as _ledger
+        if _ledger.get_active(lease_id) is not None:
+            return registered
+    from .perf import ask
+    return ask(request)
+
+
+def engine_gate(kind: str, inner_gate_cls):
+    """组合引擎门工厂：返回与既有闸类同签名 `(root, **kwargs)` 的门类
+    ——进入先取 `Hold.engine(kind)` 引擎额度再进原闸；无活动租约直通。"""
+    class _EngineGate:
+        def __init__(self, project_root, **kwargs):
+            self._root = project_root
+            self._kw = kwargs
+            self._inner = None
+            self._slot = None
+
+        def _make_inner(self):
+            # 等槽上限 kwarg 是否可下发由**内闸**签名决定（与改前业务侧
+            # 逐字同语义）：旧测试假闸不声明 wait_timeout_s → 不转发。
+            from .engine import gate_accepts_wait
+            kw = (self._kw if gate_accepts_wait(inner_gate_cls)
+                  else {k: v for k, v in self._kw.items()
+                        if k != "wait_timeout_s"})
+            return inner_gate_cls(self._root, **kw)
+
+        def __enter__(self):
+            from .perf import hold
+            plan = top_plan()
+            if plan is None or plan.get("decision") != "run":
+                self._inner = self._make_inner()
+                self._inner.__enter__()
+                return self._inner
+            slot = hold(plan).engine(kind)
+            slot.__enter__()
+            self._slot = slot
+            try:
+                self._inner = self._make_inner()
+                return self._inner.__enter__()
+            except BaseException:
+                self._slot.__exit__(None, None, None)
+                self._slot = None
+                raise
+
+        def __exit__(self, exc_type, exc, tb):
+            try:
+                if self._inner is not None:
+                    return self._inner.__exit__(exc_type, exc, tb)
+                return False
+            finally:
+                if self._slot is not None:
+                    self._slot.__exit__(None, None, None)
+                    self._slot = None
+
+    _EngineGate.__name__ = f"PerfEngineGate({kind})"
+    return _EngineGate
+
+
+@contextmanager
+def optional_engine_slot():
+    """可选第 2 引擎活动缝（gherkin 成本探针等）：有活动租约时按
+    `Hold.engine("import")` 混合语义（先消耗计划引擎槽，槽尽走 extra
+    补额短等，让路抛 `EngineSlotDenied`——调用方跳过该可选活动并具名
+    披露，不影响测试判定）；无活动租约时直通（行为不变）。"""
+    from .perf import hold
+    plan = top_plan()
+    if plan is None or plan.get("decision") != "run":
+        yield None
+        return
+    with hold(plan) as h:
+        with h.engine("import"):
+            yield h
+
+
+@contextmanager
+def import_engine_slot():
+    """`--import` 预热导入引擎额度（§2.5 预热导入行）：有活动租约时按
+    import 额度（会话槽复用，无槽走 extra 补额）；无活动租约（独立导入
+    引导）不设门，行为不变。"""
+    from .perf import hold
+    plan = top_plan()
+    if plan is None or plan.get("decision") != "run":
+        yield None
+        return
+    with hold(plan) as h:
+        with h.engine("import"):
+            yield h
+
+
+def read_engine_vmhwm_mib(pid: int) -> "int | None":
+    """引擎子进程 VmHWM 峰值（MiB 向下取整）；/proc 读取只在 perf。
+    进程已退出 / 不可读 → None（采样点如实跳过）。"""
+    try:
+        with open(f"/proc/{int(pid)}/status", "r", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("VmHWM:"):
+                    return max(0, int(line.split()[1]) // 1024)
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def measure_run_request(project_root, shard_width: int, gherkin_shards: int,
+                        timeout_s: int, arms_parallel: bool) -> dict:
+    """measure run 入口请求（CLI 门与业务层共用同一构造，§2.5）。"""
+    sw, gs = max(1, int(shard_width)), max(1, int(gherkin_shards))
+    req = {"entry": "measure_run", "units": {"gut_shard": sw,
+                                             "gherkin_shard": gs},
+           "requested_jobs": max(sw, gs), "timeout_s": int(timeout_s),
+           "project_root": str(project_root)}
+    if arms_parallel:
+        req["arms_parallel"] = True
+    return req
+
+
+def clamp_shards(plan: dict, unit_name: str, requested: int) -> int:
+    """生效分片宽 = min(解析宽, 计划钳)（下限 1；计划零授予时按 1 串行
+    兜底——解析来源字符串不变，钳制只改生效值）。"""
+    shards = (plan.get("run", {}) or {}).get("shards") or {}
+    return max(1, min(int(requested),
+                      int(shards.get(unit_name, requested) or 1)))
+
+
+def measure_entry_gate(project_root, kwargs: dict) -> dict:
+    """measure run 入口门（§2.5）：问 perf（CLI 门登记计划复用）、钳生效
+    两臂宽、就地更新 kwargs。必带项 1：生效 arms_parallel = 请求 ∧ 计划
+    （计划自动退串行 → False，执行与披露一致，不虚报）。返回计划。"""
+    from .perf import resolve_entry_plan
+    shard_width = int(kwargs.get("shard_width") or 6)
+    gherkin_shards = int(kwargs.get("gherkin_shards") or 4)
+    arms_parallel = bool(kwargs.get("arms_parallel") or False)
+    plan = resolve_entry_plan("measure_run", measure_run_request(
+        project_root, shard_width, gherkin_shards,
+        int(kwargs.get("timeout_s") or 180), arms_parallel))
+    kwargs.update({
+        "shard_width": clamp_shards(plan, "gut_shard", shard_width),
+        "gherkin_shards": clamp_shards(plan, "gherkin_shard",
+                                       gherkin_shards),
+        "arms_parallel": arms_parallel and bool(
+            (plan.get("run") or {}).get("arms_parallel"))})
+    return plan
+
+
+def record_engine_sample(pid: int, project_root=None) -> None:
+    """引擎 VmHWM 采样落桶（先验采样点 2/3 共用，设计 §310/311）：
+    component 取活动计划入口的首个引擎单位名（如 pool_worker/shard/
+    engine），无活动计划回退 "engine"；binary_kind/channel 与读侧
+    `_with_prior_prices` 缺省对齐（"unknown"）；读不到/失败仅告警。"""
+    import sys
+    hwm = read_engine_vmhwm_mib(pid)
+    if not hwm:
+        return
+    plan = top_plan()
+    component = "engine"
+    profile = (_model.PROFILES.get(str((plan or {}).get("entry") or ""))
+               or {}).get("units") or {}
+    for name, spec in profile.items():
+        if int(spec.get("engine", 0)):
+            component = name
+            break
+    from .perf import record_prior_sample
+    try:
+        record_prior_sample(component, int(hwm), binary_kind="unknown",
+                            channel="unknown", project_root=project_root)
+    except Exception as e:  # noqa: BLE001 — 先验记录失败绝不阻断主任务
+        print(f"perf: engine prior sample failed (ignored): {e}",
+              file=sys.stderr)
+
+
+def _cli_entry_request(args) -> "dict | None":
+    """已接入命令 → perf 请求 dict（与各业务层入口同口径近似：原始
+    请求进 `requested_jobs`，默认宽度按动态上限）；未接入 → None
+    （doctor / 静态命令 / 地图族——地图族 acquire 点在业务层新鲜度
+    预检之后，入口门不得预扣）。"""
+    cmd = getattr(args, "command", None)
+    gcmd = getattr(args, "gherkin_command", None)
+    mcmd = getattr(args, "measure_command", None)
+    root = getattr(args, "project_root", None)
+    timeout = int(getattr(args, "timeout", 0) or 600)
+    jobs = getattr(args, "jobs", None)
+    if cmd == "mutation":
+        preview = bool(getattr(args, "dry_run", False))
+        if int(jobs or 0) == 1 and not preview:
+            return {"entry": "mutation_serial", "units": {"engine": 1},
+                    "requested_jobs": 1, "timeout_s": timeout,
+                    "project_root": root}
+        width = int(jobs) if jobs else _dynamic_cap("mutation")
+        return {"entry": "mutation", "units": {"pool_worker": width},
+                "requested_jobs": int(jobs) if jobs else width,
+                "timeout_s": timeout, "project_root": root,
+                "preview": preview}
+    if cmd == "gut":
+        width = int(jobs) if jobs else _dynamic_cap("gut_run")
+        return {"entry": "gut_run", "units": {"shard": width},
+                "requested_jobs": int(jobs) if jobs else width,
+                "timeout_s": timeout, "project_root": root}
+    if cmd == "gherkin" and gcmd in ("run", "mutate"):
+        return {"entry": f"gherkin_{gcmd}", "units": {"engine": 1},
+                "requested_jobs": 1, "timeout_s": timeout,
+                "project_root": root}
+    if cmd == "measure" and mcmd == "run":
+        return measure_run_request(
+            root, int(getattr(args, "shard_width", 0) or 6),
+            int(getattr(args, "gherkin_shards", 0) or 4), timeout,
+            bool(getattr(args, "arms_parallel", False)))
+    if cmd == "measure" and mcmd == "diagnose":
+        return {"entry": "measure_diagnose", "units": {"engine": 1},
+                "requested_jobs": 1, "timeout_s": timeout,
+                "project_root": root}
+    return None
+
+
+def _dynamic_cap(entry: str) -> int:
+    """默认宽度 = 动态上限 D（与 mutation default_jobs 同源口径）。"""
+    from .perf import snapshot_cached
+    return max(1, min(_model.entry_cap_fits(snapshot_cached(), entry)))
+
+
+def cli_entry_gate(args) -> "dict | None":
+    """CLI 统一入口门（§SPEC-020 入口阶段，实施计划 §4.5）：已接入命令
+    在调用处理函数前问一次 perf——计划经 `set_entry_plan` 登记本进程
+    （业务层复用，一次命令恰一份租约）；`decision=fail` 返回具名失败
+    信封 dict（exit 1、stdout 单 JSON，短码 reason）；未接入命令返回
+    None（cli.py 直派处理函数）。preview（--dry-run）零排队零账本。"""
+    from .perf import ask
+    request = _cli_entry_request(args)
+    if request is None:
+        return None
+    try:
+        plan = ask(request)
+    except (BudgetUnavailableError, BudgetWaitTimeoutError) as e:
+        reason = ("budget_unavailable"
+                  if isinstance(e, BudgetUnavailableError)
+                  else "budget_wait_timeout")
+        return {"tool": _cli_tool_name(args), "ok": False,
+                "summary": {"error": str(e)},
+                "failures": [{"reason": reason}]}
+    if plan.get("decision") != "run":
+        reason = (plan.get("effective") or {}).get("reason") \
+            or "budget_unavailable"
+        detail = str(plan.get("_perf_fail_detail") or reason)
+        return {"tool": _cli_tool_name(args), "ok": False,
+                "summary": {"error": detail},
+                "failures": [{"reason": reason}]}
+    if not request.get("preview"):
+        set_entry_plan(plan)
+    return None
+
+
+def _cli_tool_name(args) -> str:
+    parts = [str(v) for v in (getattr(args, "command", None),
+                              getattr(args, "measure_command", None),
+                              getattr(args, "gherkin_command", None)) if v]
+    return ".".join(parts) or "gqt"

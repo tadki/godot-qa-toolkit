@@ -62,11 +62,13 @@ def _child_hold(result_path: str, budget_dir: str, seq: int,
                                    "reason": plan["effective"]["reason"]}))
         return
     got.touch()
+    # SEE-1802 2B（必带项 4）：结束时间打点移进 `with perf.hold` 块内
+    # 释放前——释放后 touch 的偶发延迟曾造成测量假阳性（复核第四节）。
     with perf.hold(plan):
         deadline = time.monotonic() + hold_seconds
         while time.monotonic() < deadline:
             time.sleep(0.02)
-    done.touch()
+        done.touch()
 
 
 def _start_child(mp_ctx, result_path, budget_dir, seq, hold_seconds,

@@ -233,15 +233,52 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     lock_wait_s, lock_wait_source = resolve_map_lock_wait_s(timeout_s)
     lock_path = map_path(Path(root)) or str(
         Path(root) / ".qa-cache" / "attribution-map.json")
-    with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s,
-                       wait_source=lock_wait_source):
-        return _refresh_locked(root, files, timeout_s,
-                               renew_budget_s=budget_s,
-                               renew_budget_source=budget_source,
-                               shard_width=resolved_shard_width,
-                               shard_width_source=shard_width_source,
-                               gherkin_shards=resolved_gherkin_shards,
-                               gherkin_shards_source=gherkin_shards_source)
+    # SEE-1802 2B（§2.5 map-update 行）：地图锁外只读新鲜度预检——
+    # already_fresh 时零额度申请、零新键写入（不 ask perf、不进锁、
+    # 返回形状与锁内 fresh 复检分支逐键一致）；未新鲜才问 perf 钳生效
+    # 两臂分片宽再进锁（宽度解析来源字符串不变，钳制只改生效值）。
+    from ..gutexec import perf as _perf
+    st_pre = status(root, files)
+    if st_pre["fresh"]:
+        doc = _load_map_doc(root)
+        _capture_face_events(root, files, doc)
+        return {"fresh": True, "already_fresh": True,
+                "parallelism": {
+                    "shard_width": resolved_shard_width,
+                    "shard_width_source": shard_width_source,
+                    "gherkin_shards": resolved_gherkin_shards,
+                    "gherkin_shards_source": gherkin_shards_source},
+                "view": MapView(root, doc,
+                                map_path=map_path(Path(root)))}
+    perf_request = {"entry": "map_update",
+                    "units": {"gut_shard": max(1, int(resolved_shard_width)),
+                              "gherkin_shard":
+                                  max(1, int(resolved_gherkin_shards))},
+                    "requested_jobs": max(1, int(resolved_shard_width),
+                                          int(resolved_gherkin_shards)),
+                    "timeout_s": int(timeout_s), "project_root": root}
+    perf_plan = _perf.resolve_entry_plan("map_update", perf_request)
+    with _perf.hold(perf_plan) as h:
+        plan_shards = (perf_plan.get("run", {}) or {}).get("shards") or {}
+        eff_shard = max(1, min(int(resolved_shard_width),
+                               int(plan_shards.get("gut_shard",
+                                                   resolved_shard_width)
+                                   or 1)))
+        eff_gherkin = max(1, min(int(resolved_gherkin_shards),
+                                 int(plan_shards.get("gherkin_shard",
+                                                     resolved_gherkin_shards)
+                                     or 1)))
+        with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s,
+                           wait_source=lock_wait_source):
+            out = _refresh_locked(root, files, timeout_s,
+                                  renew_budget_s=budget_s,
+                                  renew_budget_source=budget_source,
+                                  shard_width=eff_shard,
+                                  shard_width_source=shard_width_source,
+                                  gherkin_shards=eff_gherkin,
+                                  gherkin_shards_source=gherkin_shards_source)
+        out["perf"] = h.disclosure()
+        return out
 
 
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",

@@ -29,6 +29,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import perf  # noqa: F401 — SEE-1802 2B G4 引擎门（run_leg 内使用）
 from .engine import (GateWaitTimeoutError, _kill_process_group,
                      gate_accepts_wait,
                      resolve_gate_wait_s)
@@ -339,11 +340,15 @@ class WorkerSession:
     def _stop_engine(self) -> None:
         """引擎停止序列（stop → wait(10s) → 整组 kill）：close 与腿超时
         路径共用同一顺序（§SPEC-018：放槽前引擎必须已停）。SEE-1720
-        §SPEC-003：kill 走进程组——worker 自拉的子进程一并回收。"""
+        §SPEC-003：kill 走进程组——worker 自拉的子进程一并回收。
+        SEE-1802 2B（先验采样点 2，设计 §310）：停引擎前对已存活
+        `proc.pid` 读 `VmHWM` 记入 perf 先验桶（/proc 读取经 perf 公开名；
+        已退出读不到则如实跳过该次样本）。"""
         work = Path(self.slot_root) / WORKER_DIRNAME
         if work.is_dir():
             (work / "stop").write_text("1", encoding="utf-8")
         if self.state.proc is not None:
+            perf.record_engine_sample(self.state.proc.pid, self.project_root)
             try:
                 self.state.proc.wait(timeout=10)
             except _wc.subprocess.TimeoutExpired:
@@ -420,7 +425,10 @@ class WorkerSession:
         都先 stop/kill 再放槽，引擎不得在闸外继续跑。同一执行上下文
         （会话）任一时刻至多一条腿在跑，即至多占 1 槽。
         """
-        gate_cls = _wc.GlobalGodotGate
+        # SEE-1802 2B（G4 §2.5）：常驻腿先过 `Hold.engine("resident")`
+        # 引擎额度再进原 GlobalGodotGate；无活动租约（池 worker 等无
+        # perf 上下文进程）直通内闸，行为与改前一致。
+        gate_cls = perf.engine_gate("resident", _wc.GlobalGodotGate)
         gate_kwargs = ({"wait_timeout_s": resolve_gate_wait_s(
             self.leg_timeout_s)[0]}
             if gate_accepts_wait(gate_cls) else {})

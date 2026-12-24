@@ -617,7 +617,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
         if perf_hold is not None:
             pool_hold_ctx = nullcontext(perf_hold)
         else:
-            pool_hold_ctx = perf.hold(perf.ask({
+            # SEE-1802 2B：CLI 入口门已登记同入口活跃租约时复用（一次
+            # 命令恰一份租约）；直调/测试面无登记 → 自己 ask（不变）。
+            pool_hold_ctx = perf.hold(perf.resolve_entry_plan("mutation", {
                 "entry": "mutation", "units": {"pool_worker": jobs},
                 "requested_jobs": requested_jobs if requested_jobs is not None
                 else max(2, (os.cpu_count() or 2) // 2),
@@ -696,10 +698,11 @@ def _run_mutation_files_impl(
     with ExitStack() as _stack:
         serial_hold = None
         if jobs == 1 and not dry_run:
-            serial_hold = _stack.enter_context(perf.hold(perf.ask({
-                "entry": "mutation_serial", "units": {"engine": 1},
-                "timeout_s": timeout_s,
-                "project_root": project_root})))
+            serial_hold = _stack.enter_context(perf.hold(
+                perf.resolve_entry_plan("mutation_serial", {
+                    "entry": "mutation_serial", "units": {"engine": 1},
+                    "timeout_s": timeout_s,
+                    "project_root": project_root})))
         def _attach_serial_perf(env):
             if serial_hold is not None:
                 for r in env.get("results") or []:

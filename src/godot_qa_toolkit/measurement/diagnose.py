@@ -380,14 +380,22 @@ def run_measurement_diagnose(project_root: str | Path,
 
     SEE-1769 §SPEC-001：整段（含启动残留恢复与插桩/恢复）持
     `probe-rw.lock`——与 `measure run` / 增量续新 / 建图共用同一把互斥锁，
-    占锁期间零改写、零备份，后到 diagnose 不把他人在途备份当残留恢复。"""
+    占锁期间零改写、零备份，后到 diagnose 不把他人在途备份当残留恢复。
+    SEE-1802 2B（§2.5 measure diagnose 行）：探针锁外问 perf 持 1 份
+    引擎包络（force_k1 档），先收尾后放租约。"""
     from .backup import probe_rw_lock
+    from ..gutexec import perf as _perf
 
     root = Path(project_root).resolve()
-    with probe_rw_lock(root):
-        return _run_measurement_diagnose_locked(
-            root, target_files, recipe, feature_keys, timeout_s,
-            progress_out)
+    perf_plan = _perf.resolve_entry_plan("measure_diagnose", {
+        "entry": "measure_diagnose", "units": {"engine": 1},
+        "requested_jobs": 1, "timeout_s": int(timeout_s),
+        "project_root": str(root)})
+    with _perf.hold(perf_plan):
+        with probe_rw_lock(root):
+            return _run_measurement_diagnose_locked(
+                root, target_files, recipe, feature_keys, timeout_s,
+                progress_out)
 
 
 def diagnose_gate(report: dict) -> tuple[bool, list[dict]]:

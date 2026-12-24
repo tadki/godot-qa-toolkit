@@ -15,7 +15,8 @@ import threading
 from contextlib import contextmanager
 
 from . import _perf_model as _model
-from ._perf_model import BudgetUnavailableError, BudgetWaitTimeoutError
+from ._perf_model import (BudgetUnavailableError, BudgetWaitTimeoutError,
+                          EngineSlotDenied)
 
 # 本进程活动计划栈（perf.hold 进出维护）。
 PLAN_STACK: list = []
@@ -103,32 +104,61 @@ def resolve_entry_plan(entry: str, request: dict) -> dict:
     return ask(request)
 
 
+def _independent_extra_slot():
+    """无外层窗口的补额（SEE-1802 返修高 A）：恰 acquire **1 份**
+    `extra_engine` 短租约，等待上限无条件取 extra 短等口径
+    （`POLICY["extra_engine_wait_s"]`，不走 ask 分钟级长排队）；拿不到
+    （额度不足排队超时/预算目录不可用）统一转 `EngineSlotDenied` 软让路
+    （D-002，账本不可用的补额让路依据随异常披露）；**不触碰进程本地
+    credit 池**（补额与窗口注入彻底解耦）。"""
+    wait_s = max(1, int(_model.POLICY["extra_engine_wait_s"]))
+    try:
+        from .perf import ask
+        plan = ask({"entry": "extra_engine", "units": {"extra_engine": 1},
+                    "requested_jobs": 1, "timeout_s": 600,
+                    "wait_cap_s": wait_s})
+    except (BudgetUnavailableError, BudgetWaitTimeoutError) as e:
+        raise EngineSlotDenied(f"extra top-up unavailable (short-wait "
+                               f"denied, D-002): {e}") from e
+    if plan.get("decision") != "run":
+        reason = (plan.get("effective") or {}).get("reason") or "denied"
+        raise EngineSlotDenied(f"extra top-up denied (short-wait, D-002): "
+                               f"{reason}")
+    lease_id = (plan.get("_perf_lease") or {}).get("id")
+
+    class _LeaseSlot:
+        """单租约槽位：enter 已完成，exit 释放恰这一份租约。"""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            from .perf import release
+            release(lease_id)
+            return False
+
+    return _LeaseSlot()
+
+
 def _extra_slot_for(plan):
-    """额度外引擎（本地 credit 耗尽，典型第 2 并发引擎）的 extra 补额
-    短等让路（设计 §87/D-002）：有外层计划 → `Hold.engine("extra")`
-    （外层 Hold 已活跃，复用不新建）；无外层计划（库直调/测试直调，
-    §SPEC-020 资源点不缺席）→ 独立 1 份 `extra_engine` 短租约兜底
-    （**hold 由本函数进入、调用方经返回的第二元退出**，不孤儿）。让路
-    抛 `EngineSlotDenied`（软，绝不裸抛 BudgetWaitTimeoutError）。"""
-    from .perf import hold, ask
+    """额度外引擎（本地 credit 耗尽，典型第 2 并发引擎）的唯一补额路径
+    （设计 §87/D-002）：有外层计划 → `Hold.engine("extra")`（复用活跃
+    Hold，恰 1 份租约、不触碰 credit 池）；无外层计划 → 独立短租约
+    （恰 1 份、短等、统一 `EngineSlotDenied`）。"""
+    from .perf import hold
     if plan is not None:
         return hold(plan).engine("extra"), None
-    extra = ask({"entry": "extra_engine", "units": {"extra_engine": 1},
-                 "requested_jobs": 1, "timeout_s": 600})
-    h = hold(extra)
-    h.__enter__()
-    return h.engine("extra"), h
+    return _independent_extra_slot(), None
 
 
 def engine_gate(kind: str, inner_gate_cls):
-    """组合引擎门工厂（G4 漏斗，设计 §87 进程本地 credit 语义）：返回与
-    既有闸类同签名 `(root, **kwargs)` 的门类。`kind="resident"`：槽位
-    **跨腿持有**（设计 §777）——进入经 `Hold.engine("resident")` 取槽并
-    登记持有（腿退出不归还，引擎驻留期间额度持续占用；归还经
-    `resident_slot_release`/会话 `_stop_engine`）；其余 kind：进入先取
-    **进程本地引擎 credit** 本地零账本 IO 直过，credit 耗尽才走 extra
-    补额短等（`EngineSlotDenied` 软让路，绝不裸抛
-    BudgetWaitTimeoutError）；退出归还。"""
+    """组合引擎门工厂（G4 漏斗，设计 §87/§777 统一 credit 语义）：返回
+    与既有闸类同签名 `(root, **kwargs)` 的门类。resident 与 cold/import
+    同源——进入先取**进程本地引擎 credit**（唯一计数器；resident 借出
+    后跨腿持有至引擎停机归还，其余 kind 门退出即归还）；credit 耗尽才
+    走唯一一条 extra 补额短等路径（`EngineSlotDenied` 软让路，绝不裸抛
+    BudgetWaitTimeoutError）。acquire/inner 全部在受保护 try 内，任何
+    一步失败对称释放零孤儿。"""
     class _EngineGate:
         def __init__(self, project_root, **kwargs):
             self._root = project_root
@@ -137,6 +167,7 @@ def engine_gate(kind: str, inner_gate_cls):
             self._slot = None
             self._hold = None
             self._credit = False
+            self._resident_handle = None
 
         def _make_inner(self):
             # 等槽上限 kwarg 是否可下发由**内闸**签名决定（与改前业务侧
@@ -161,22 +192,23 @@ def engine_gate(kind: str, inner_gate_cls):
 
         def __enter__(self):
             from . import _perf_ledger as _ledger
-            held_resident = None
-            if kind == "resident":
-                # §777：槽位跨腿持有——门退出不归还（登记在持有表），
-                # 归还走 resident_slot_release/会话 _stop_engine。
-                held_resident = resident_slot_acquire()
-            elif _ledger.take_engine_credit():
-                self._credit = True
-            else:
-                self._slot, self._hold = _extra_slot_for(top_plan())
-                self._slot.__enter__()
             try:
+                if kind == "resident":
+                    # §777：resident 借出跨腿持有（门退出不归还；归还走
+                    # 会话 _stop_engine → resident_slot_release）。
+                    self._resident_handle = resident_slot_acquire(
+                        self._root)
+                elif _ledger.take_engine_credit():
+                    self._credit = True
+                else:
+                    self._slot, self._hold = _extra_slot_for(top_plan())
+                    self._slot.__enter__()
                 self._inner = self._make_inner()
                 return self._inner.__enter__()
             except BaseException:
-                if held_resident is not None:
-                    resident_slot_release(held_resident)
+                if self._resident_handle is not None:
+                    resident_slot_release(self._resident_handle)
+                    self._resident_handle = None
                 self._release_perf()
                 raise
 
@@ -192,39 +224,44 @@ def engine_gate(kind: str, inner_gate_cls):
     return _EngineGate
 
 
-_RESIDENT_HELD: list = []
-
-
 def resident_slot_acquire(project_root=None):
-    """常驻引擎槽位跨腿持有（设计 §777）：有外层租约窗口 →
-    `Hold.engine("resident")` 取槽并登记（腿退出不归还——引擎驻留期间
-    额度持续占用）；无外层窗口（库直调/子进程引擎腿，§SPEC-020 预算门
-    不缺席）→ 独立 1 份 `extra_engine` 短租约兜底（dict 句柄）。"""
+    """常驻引擎跨腿额度（统一 credit 内核，设计 §87/§777）：与
+    cold/import 同池——先取进程本地 credit（借出跨腿持有，零账本
+    IO）；credit 耗尽走唯一补额短等路径（`EngineSlotDenied` 软让路）。
+    有外层租约窗口时同步 `Hold._engine_inflight` 视图（驻留引擎数
+    可观测）。归还经 `resident_slot_release`（幂等）。"""
+    from . import _perf_ledger as _ledger
     from .perf import hold
     plan = top_plan()
-    if plan is None:
-        slot, hold_h = _extra_slot_for(None)
+    hold_obj = hold(plan) if plan is not None else None
+    if not _ledger.take_engine_credit():
+        slot, hold_h = _extra_slot_for(plan)
         slot.__enter__()
-        return {"independent": True, "slot": slot, "hold": hold_h}
-    slot = hold(plan).engine("resident")
-    slot.__enter__()
-    _RESIDENT_HELD.append(slot)
-    return slot
+        return {"extra": True, "slot": slot, "hold": hold_h}
+    if hold_obj is not None:
+        with hold_obj._lock:
+            hold_obj._engine_inflight += 1
+        return {"local": True, "hold": hold_obj}
+    return {"local": True}
 
 
-def resident_slot_release(slot) -> None:
-    """归还一个常驻持有槽位（按身份幂等；未登记则无操作；独立短租约
-    句柄按 dict 形态释放）。"""
-    if isinstance(slot, dict) and slot.get("independent"):
-        slot["slot"].__exit__(None, None, None)
-        slot["hold"].__exit__(None, None, None)
-        slot.clear()
+def resident_slot_release(handle) -> None:
+    """常驻额度句柄按内容幂等归还（credit 对冲 + in-flight 视图回退 +
+    补额租约释放；未知/已清句柄无操作）。"""
+    from . import _perf_ledger as _ledger
+    if not handle:
         return
-    for i, held in enumerate(_RESIDENT_HELD):
-        if held is slot:
-            _RESIDENT_HELD.pop(i)
+    hold_obj = handle.pop("hold", None)
+    if handle.pop("extra", False):
+        slot = handle.pop("slot", None)
+        if slot is not None:
             slot.__exit__(None, None, None)
-            return
+    if handle.pop("local", False):
+        _ledger.give_engine_credit()
+        if hold_obj is not None:
+            with hold_obj._lock:
+                hold_obj._engine_inflight = max(
+                    0, hold_obj._engine_inflight - 1)
 
 
 @contextmanager
@@ -279,52 +316,17 @@ def import_engine_slot():
 
 
 def session_resident_slot_acquire(project_root=None):
-    """常驻 session 跨腿槽位句柄（设计 §777，SEE-1802 返修高 4）：常驻
-    引擎跨腿驻留——会话在引擎实际拉起前取一位 `Hold.engine("resident")`
-    槽并跨腿持有（后续腿复用不重复 acquire），`_stop_engine` 确认引擎
-    退出后经 `session_resident_slot_release` 按身份幂等归还。"""
-    return resident_slot_acquire()
+    """常驻 session 跨腿额度句柄（设计 §777，统一 credit 内核）：与
+    cold/import 同池——产品 `WorkerSession` 唯一入口，首腿前取一次
+    （本地 credit 借出跨腿持有；耗尽走唯一补额短等路径），跨腿复用不
+    重复 acquire；`_stop_engine` 确认引擎退出后经
+    `session_resident_slot_release` 幂等归还。"""
+    return resident_slot_acquire(project_root)
 
 
-def session_resident_slot_release(slot) -> None:
-    """会话跨腿槽位句柄按身份幂等归还（引擎已确认退出后调用）。"""
-    if slot is not None:
-        resident_slot_release(slot)
-
-
-def session_engine_credit_acquire(project_root=None) -> dict:
-    """常驻 session 跨腿 credit 句柄（设计 §777，SEE-1802 高 4）：常驻
-    引擎跨腿驻留，credit 在引擎真实存活期持有一位——首腿前取一次
-    （进程本地 credit 优先；耗尽走 extra 补额短让路），跨腿复用不重复
-    acquire，`_stop_engine` 确认引擎退出后经
-    `session_engine_credit_release` 幂等归还。"""
-    from . import _perf_ledger as _ledger
-    from .perf import hold
-    if _ledger.take_engine_credit():
-        return {"local": True}
-    plan = top_plan()
-    slot, hold_h = _extra_slot_for(plan)
-    slot.__enter__()
-    handle = {"local": False, "slot": slot}
-    if hold_h is not None:
-        handle["hold"] = hold_h
-    return handle
-
-
-def session_engine_credit_release(handle: "dict | None") -> None:
-    """跨腿 credit 句柄幂等归还（引擎已确认退出后调用）。"""
-    if not handle:
-        return
-    from . import _perf_ledger as _ledger
-    if handle.pop("local", False):
-        _ledger.give_engine_credit()
-        return
-    slot = handle.pop("slot", None)
-    if slot is not None:
-        slot.__exit__(None, None, None)
-    hold_h = handle.pop("hold", None)
-    if hold_h is not None:
-        hold_h.__exit__(None, None, None)
+def session_resident_slot_release(handle) -> None:
+    """会话跨腿额度句柄幂等归还（引擎已确认退出后调用）。"""
+    resident_slot_release(handle)
 
 
 def release_entry_plan() -> None:

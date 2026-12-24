@@ -160,12 +160,17 @@ def _worker_probe(_item=None):
     """fork worker 内执行（模块级可 pickle）：探测会话栈与本地 credit。"""
     from godot_qa_toolkit.gutexec import perf as _p
     top = _p.top_plan()
-    acquire = getattr(_p, "session_engine_credit_acquire", None)
+    acquire = getattr(_p, "session_resident_slot_acquire", None)
     credit = "unknown"
     if acquire is not None:
         handle = acquire()
-        credit = "local" if handle.get("local") else "extra"
-        _p.session_engine_credit_release(handle)
+        if isinstance(handle, dict) and handle.get("local"):
+            credit = "local"
+        elif isinstance(handle, dict):
+            credit = "extra"
+        else:
+            credit = "slot"
+        _p.session_resident_slot_release(handle)
     return {"entry": (top or {}).get("entry"), "credit": credit}
 
 
@@ -197,30 +202,136 @@ class TestHigh3WorkerStateClean:
             f"worker 本地 credit 未重置为 1 份: {seen}"
 
 
-class TestHigh4SessionCredit:
-    """高 4：常驻 session 跨腿 credit 句柄——持有跨腿、释放恰好归还。"""
+class TestHighAExtraPath:
+    """高 A：无外层窗口补额恰 1 份短租约、统一 EngineSlotDenied 软让路
+    （真实 cold.run_once 链路，V5 镜像）；冷腿内租约不双扣。"""
 
-    def test_credit_held_until_release(self, monkeypatch):
-        acquire = getattr(perf, "session_engine_credit_acquire", None)
-        release = getattr(perf, "session_engine_credit_release", None)
-        if acquire is None or release is None:
-            pytest.fail("常驻跨腿 credit 句柄缺失（高 4 未实现）")
-        snap = {"sampled_at": 1.0, "mem_total_mib": 262144,
-                "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
-                "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
-                "cores": 8}
-        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
-        perf.reset_snapshot_cache()
-        plan = perf.ask({"entry": "measure_run",
-                         "units": {"gut_shard": 1, "gherkin_shard": 1},
-                         "requested_jobs": 1, "timeout_s": 60,
-                         "project_root": "/p"})
-        plan["run"]["engine_slots"] = 1
+    def test_no_window_cold_single_lease_soft_denial(self, monkeypatch,
+                                                     tmp_path):
+        from godot_qa_toolkit.gutexec import cold as cold_mod
+        from godot_qa_toolkit.gutexec.types import RunRequest, Selection
         tight = dict(SNAP_TIGHT)
         monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
         perf.reset_snapshot_cache()
         monkeypatch.setitem(perf.POLICY, "extra_engine_wait_s", 0.05)
+        monkeypatch.setitem(perf.POLICY, "budget_wait_cap_s", 1)
+        (tmp_path / "addons" / "gut").mkdir(parents=True)
+        (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+        extra_asks: list = []
+        real_ask = perf.ask
+
+        def _spy_ask(request):
+            if (request.get("entry") == "extra_engine"
+                    and not request.get("preview")):
+                extra_asks.append(1)
+            return real_ask(request)
+
+        monkeypatch.setattr(perf, "ask", _spy_ask)
+        req = RunRequest(project_root=str(tmp_path), timeout_s=30,
+                         selection=Selection(tests_glob=None),
+                         script="res://probe.gd", gate_root=str(tmp_path),
+                         label="canary")
+        result = cold_mod.run_once(req)
+        assert result.status == "engine_slot_denied", \
+            f"冷腿未走软让路: status={result.status} tail={result.tail[-160:]}"
+        assert extra_asks == [1], \
+            f"补额路径 acquire 次数应为恰 1 次: {len(extra_asks)}"
+        assert _leases_count() == 0
+
+    def test_extra_denial_wait_bounded(self, monkeypatch, tmp_path):
+        """无外层窗口补额拒绝的等待上界 ≤ extra 短等口径（不改全局 cap）。"""
+        import time as _time
         from godot_qa_toolkit.gutexec.perf import EngineSlotDenied
+        tight = dict(SNAP_TIGHT)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        bound = float(perf.POLICY["extra_engine_wait_s"])
+        t0 = _time.monotonic()
+        with pytest.raises(EngineSlotDenied):
+            perf.session_resident_slot_acquire(str(tmp_path))
+        elapsed = _time.monotonic() - t0
+        assert elapsed <= bound + 5.0, \
+            f"补额拒绝等待 {elapsed:.1f}s 超出短等上界 {bound}s"
+
+
+class TestHighCCreditConservation:
+    """高 C：credit 严格守恒——借出未还遇窗口撤回计负对冲，归还后净
+    归零；无窗口冷腿不得白嫖残留 credit。"""
+
+    def test_borrow_close_return_nets_zero(self, monkeypatch, tmp_path):
+        from godot_qa_toolkit.gutexec.perf import EngineSlotDenied
+        snap8 = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                 "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                 "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                 "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap8))
+        perf.reset_snapshot_cache()
+        plan = perf.ask({"entry": "gut_run", "units": {"shard": 2},
+                         "requested_jobs": 2, "timeout_s": 30,
+                         "project_root": str(tmp_path)})
+        tight = dict(SNAP_TIGHT)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        monkeypatch.setitem(perf.POLICY, "extra_engine_wait_s", 0.05)
+        monkeypatch.setitem(perf.POLICY, "budget_wait_cap_s", 1)
+        handles = []
+        with perf.hold(plan) as h:
+            for _ in range(2):
+                handles.append(perf.resident_slot_acquire())
+            # 2 份借出未还时窗口撤回（with 退出）→ 内部计数 -2
+        for handle in handles:
+            perf.resident_slot_release(handle)  # 归还 2 → 净 0
+        # 净 0（无残留免费 credit）→ 无窗口冷腿不得白嫖本地 credit：
+        # 紧快照下必须走补额软让路（基点截断残留 2 → 本地免费通过）
+
+        class _StubGate:
+            def __init__(self, root, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        gate_cls = perf.engine_gate("cold", _StubGate)
+        with pytest.raises(EngineSlotDenied):
+            with gate_cls(str(tmp_path)):
+                pass
+
+
+class TestHigh4SessionCredit:
+    """高 4（返修 R3）：常驻额度走统一 credit 池——直接驱动产品
+    `WorkerSession` 真实入口：会话借出后同池冷腿走补额/让路；
+    `_stop_engine` 归还后冷腿恢复本地通过。"""
+
+    def test_resident_session_holds_credit_until_stop(self, monkeypatch,
+                                                      tmp_path):
+        from godot_qa_toolkit.gutexec.perf import EngineSlotDenied
+        from godot_qa_toolkit.gutexec.resident import WorkerSession, \
+            WorkerLegResult
+        snap8 = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                 "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                 "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                 "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap8))
+        perf.reset_snapshot_cache()
+        plan = perf.ask({"entry": "gut_run", "units": {"shard": 1},
+                         "requested_jobs": 1, "timeout_s": 30,
+                         "project_root": str(tmp_path)})
+        tight = dict(SNAP_TIGHT)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        monkeypatch.setitem(perf.POLICY, "extra_engine_wait_s", 0.05)
+
+        session = WorkerSession(slot_root=str(tmp_path / "slot"),
+                                project_root=str(tmp_path / "proj"),
+                                kind="linux")
+
+        def _fake_leg(*a, **k):
+            return WorkerLegResult(leg=(a[0] if a else 0))
+
+        monkeypatch.setattr(session, "_run_leg_gated", _fake_leg)
 
         class _StubGate:
             entered = False
@@ -235,15 +346,18 @@ class TestHigh4SessionCredit:
             def __exit__(self, *exc):
                 return False
 
+        # 首腿：外层窗口注入份额，会话借出唯一本地 credit（统一池）
         with perf.hold(plan) as h:
-            handle = acquire()
+            res = session.run_leg(0, "res://t.gd", "sha", [], None)
+            assert not res.fatal, getattr(res, "fatal_reason", None)
+            # 同池已耗尽：冷腿只能走补额 → 紧快照下软让路
             gate_cls = perf.engine_gate("cold", _StubGate)
             with pytest.raises(EngineSlotDenied):
-                with gate_cls("/p"):
+                with gate_cls(str(tmp_path)):
                     pass
-            release(handle)
-            release(handle)  # 幂等
-            with gate_cls("/p") as g:
+            # _stop_engine 归还：同池份额恢复 → 冷腿本地通过
+            session._stop_engine()
+            with gate_cls(str(tmp_path)) as g:
                 assert g.entered is True
 
 
@@ -296,7 +410,7 @@ class TestMed1GherkinEnvelope:
 class TestMed2BudgetEnvelope:
     """中 2：直调命令处理器预算失败具名信封（exit 1、短码）。"""
 
-    def test_measure_run_budget_envelope(self, monkeypatch, tmp_path):
+    def test_measure_run_budget_envelope(self, monkeypatch, capsys, tmp_path):
         import godot_qa_toolkit.cli_measure_run as cmr
         from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError
         proj = tmp_path / "proj"
@@ -329,7 +443,9 @@ class TestMed2BudgetEnvelope:
             rc = cmr.cmd_measure_run(args)
         except BudgetUnavailableError as e:
             pytest.fail(f"预算异常裸抛未具名化: {e}")
+        out = json.loads(capsys.readouterr().out)
         assert rc == 1
+        assert out["failures"][0]["reason"] == "budget_unavailable"
 
     def test_measure_diagnose_budget_envelope(self, monkeypatch, capsys,
                                               tmp_path):

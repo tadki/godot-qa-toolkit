@@ -674,9 +674,9 @@ def get_active(lease_id: str) -> "dict | None":
     return _ACTIVE.get(lease_id)
 
 
-# SEE-1802 2B 返修（设计 §87/§777）：进程本地引擎 credit——外层租约窗口
-# 充值/扣回，组合引擎门消费/归还；worker_init 重置 1 份。钩子供 perf
-# 注册 fork 会话状态清理（PLAN_STACK/_ENTRY_PLAN/_HOLDS）。
+# SEE-1802 返修（设计 §87/§777）：唯一进程本地引擎 credit——窗口充值/
+# 扣回（允许负值守恒），引擎门消费/归还；worker_init 重置 1 份。钩子
+# 供 perf 注册 fork 会话清理。
 _LOCAL_ENGINE_CREDIT: dict = {"n": 0}
 _CREDIT_LOCK = threading.Lock()
 _WORKER_CLEANUP_HOOKS: list = []
@@ -688,8 +688,9 @@ def add_engine_credit(n: int) -> None:
 
 
 def sub_engine_credit(n: int) -> None:
+    # SEE-1802 返修高 C：允许负值（截断会留无主免费 credit），归还严格对冲。
     with _CREDIT_LOCK:
-        _LOCAL_ENGINE_CREDIT["n"] = max(0, _LOCAL_ENGINE_CREDIT["n"] - max(0, int(n)))
+        _LOCAL_ENGINE_CREDIT["n"] -= max(0, int(n))
 
 
 def take_engine_credit() -> bool:
@@ -789,8 +790,7 @@ def worker_init(inherited_identities: list, parent_pid: int,
                 fh.write(str(int(oom_score_adj)))
         except OSError:
             pass
-    # SEE-1802 2B 返修（高 3）：worker 不继承父会话状态——credit 重置
-    # 1 份；perf 清理钩子清空 fork 继承的 PLAN_STACK/_ENTRY_PLAN/_HOLDS。
+    # SEE-1802 返修（高 3）：credit 重置 1 份；钩子清 fork 继承会话状态。
     worker_engine_credit()
     for _hook in list(_WORKER_CLEANUP_HOOKS):
         try:

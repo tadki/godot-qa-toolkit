@@ -209,14 +209,16 @@ def _leg_proj(tmp_path: Path) -> Path:
 
 def _stub_leg(tmp_path, monkeypatch):
     seen = []
+    proj_holder: list = []
 
     def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
                     cwd=None, env=None):
         # MEDIUM-2 判别力：拉起引擎那一刻读取执行根（--path 指向的槽）
-        # 下的目标文件与钩子，取证内容供断言（非源树）
+        # 下的目标文件与钩子，并同刻读取源树文件——「同一时刻」取证
         cwd = Path(cwd) if cwd else Path.cwd()
         target = cwd / "prod.gd"
         hook = cwd / "addons" / "gqt_cov_pre_hook.gd"
+        src_target = (proj_holder[0] / "prod.gd") if proj_holder else None
         seen.append({"cwd": str(cwd),
                      "home": (env or {}).get("HOME", ""),
                      "tmp": (env or {}).get("TMPDIR", ""),
@@ -224,11 +226,14 @@ def _stub_leg(tmp_path, monkeypatch):
                      "slot_prod": (target.read_text(encoding="utf-8")
                                    if target.is_file() else None),
                      "slot_hook": (hook.read_text(encoding="utf-8")
-                                   if hook.is_file() else None)})
+                                   if hook.is_file() else None),
+                     "src_prod_now": (src_target.read_text(encoding="utf-8")
+                                      if src_target and
+                                      src_target.is_file() else None)})
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
-    return seen
+    return seen, proj_holder
 
 
 INSTR_MARK = "// __GQT_INSTR_MARK__"
@@ -274,12 +279,14 @@ def test_run_arm_leg_reuses_slot_source_untouched(tmp_path, monkeypatch):
     SLOT_MARK manifest）、独立 HOME/TMPDIR 非宿主锚槽内、gate 锚真实
     项目根、源树零改动（shadow_instrument 两形态）。"""
     proj = _leg_proj(tmp_path)
-    seen = _stub_leg(tmp_path, monkeypatch)
+    seen, proj_holder = _stub_leg(tmp_path, monkeypatch)
+    proj_holder.append(proj)
     sha0 = _tree_sha_ex(proj)
     recipe = {"gut_face": {"dirs": ["res://tests/unit"]}}
     prepared = _leg_prepared(proj)
     instr_mark = INSTR_MARK
     form_cwds: list = []
+    form_seen: list = []
     for shadow_instrument in (False, True):
         seen.clear()
         arms.run_arm(
@@ -288,16 +295,41 @@ def test_run_arm_leg_reuses_slot_source_untouched(tmp_path, monkeypatch):
             shadow_instrument=shadow_instrument, shard_width=1,
             timeout_s=10)
         # MEDIUM-2 判别力：执行根（槽）下目标文件在该形态执行那一刻的
-        # 内容断言
+        # 内容断言；「同一时刻」源树文件对照
         assert seen, "该形态应有引擎拉起"
         form_cwds.append(seen[0]["cwd"])
+        form_seen.append(list(seen))
         for s in seen:
             assert s["slot_prod"] is not None, "执行根下有目标文件"
-            assert instr_mark in s["slot_prod"], \
-                (f"shadow={shadow_instrument}：执行根文件为插桩文本"
-                 f"（{'槽内直写' if shadow_instrument else '源树注入+sync 中转'}）")
+            if shadow_instrument:
+                assert instr_mark in s["slot_prod"], \
+                    "shadow=True：执行根文件为插桩文本（槽内直写）"
+                assert s["src_prod_now"] == "extends Node\n", \
+                    "同一时刻：True 形态拉起时源树仍是原文"
+            else:
+                # 非 shadow 形态既有行为：源树注入 + sync 中转，执行根
+                # 与此刻源树文件一致（同为一轮注入的插桩文本）
+                assert s["slot_prod"] == s["src_prod_now"], \
+                    "shadow=False：执行根文件与此刻源文件一致"
         assert (proj / "prod.gd").read_text(encoding="utf-8") == \
             "extends Node\n", "该形态下源树恢复原文"
+    # 环境隔离断言（§SPEC-009；db677578 版恢复——两形态全部拉起合并断言）
+    all_seen = [s for form in form_seen for s in form]
+    assert len(all_seen) >= 2, all_seen
+    for s in all_seen:
+        assert s["home"] and s["home"] != os.environ.get("HOME", "")
+        assert s["tmp"] and s["tmp"] != os.environ.get("TMPDIR", "")
+        assert Path(s["cwd"]) != proj, "运行根是槽副本而非源树"
+        assert str(Path(s["cwd"])).startswith(
+            str(proj / ".qa-cache")), "HOME 锚槽内"
+    # 环境隔离断言（§SPEC-009；db677578 版恢复——两形态全部拉起合并断言）
+    assert len(all_seen) >= 2, all_seen
+    for s in all_seen:
+        assert s["home"] and s["home"] != os.environ.get("HOME", "")
+        assert s["tmp"] and s["tmp"] != os.environ.get("TMPDIR", "")
+        assert Path(s["cwd"]) != proj, "运行根是槽副本而非源树"
+        assert str(Path(s["cwd"])).startswith(
+            str(proj / ".qa-cache")), "HOME 锚槽内"
     sha1 = _tree_sha_ex(proj)
     assert sha0 == sha1, "源树零改动（槽化后源树不再被腿触碰）"
     assert form_cwds[0] == form_cwds[-1], "两形态复用同槽（固定目录）"
@@ -326,7 +358,7 @@ def test_increment_gut_leg_runs_in_slot_source_untouched(tmp_path,
     def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
                     cwd=None, env=None):
         # MEDIUM-2 判别力：拉起引擎那一刻读取执行根（--path 指向的槽）
-        # 下的目标文件与钩子，取证内容供断言（非源树）
+        # 下的目标文件与钩子，并同刻读取源树文件——「同一时刻」取证
         exec_root = Path(cwd) if cwd else Path.cwd()
         target_in_slot = exec_root / "prod.gd"
         hook_in_slot = exec_root / "addons" / "gqt_cov_pre_hook.gd"
@@ -336,7 +368,8 @@ def test_increment_gut_leg_runs_in_slot_source_untouched(tmp_path,
                      "slot_prod": (target_in_slot.read_text(encoding="utf-8")
                                    if target_in_slot.is_file() else None),
                      "slot_hook": (hook_in_slot.read_text(encoding="utf-8")
-                                   if hook_in_slot.is_file() else None)})
+                                   if hook_in_slot.is_file() else None),
+                     "src_prod_now": target.read_text(encoding="utf-8")})
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
@@ -359,8 +392,8 @@ def test_increment_gut_leg_runs_in_slot_source_untouched(tmp_path,
     assert seen[0]["slot_hook"] is not None and \
         "qa-cov-attr-tests-" in seen[0]["slot_hook"], \
         "GUT 腿：ATTR 钩子在槽内"
-    assert target.read_text(encoding="utf-8") == original, \
-        "执行那一刻源树仍是原文"
+    assert seen[0]["src_prod_now"] == original, \
+        "同一时刻：拉起时源树文件仍是原文"
     assert seen[0]["home"] and seen[0]["home"] != os.environ.get("HOME", "")
     assert seen[0]["tmp"] and seen[0]["tmp"] != os.environ.get("TMPDIR", "")
     assert (proj / ".qa-cache" / "gqt-godot-slots").is_dir(), \
@@ -391,12 +424,16 @@ def test_gherkin_increment_leg_runs_in_slot_source_untouched(
     def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
                     cwd=None, env=None):
         # MEDIUM-2 判别力：拉起引擎那一刻读取执行根（--path 指向的槽）
-        # 下的目标文件，取证内容供断言（非源树）
+        # 下的目标文件与钩子，并同刻读取源树文件——「同一时刻」取证
         exec_root = Path(cwd) if cwd else Path.cwd()
         target_in_slot = exec_root / "prod.gd"
+        hook_in_slot = exec_root / "addons" / "gqt_cov_pre_hook.gd"
         seen.append({"cwd": str(exec_root),
                      "slot_prod": (target_in_slot.read_text(encoding="utf-8")
-                                   if target_in_slot.is_file() else None)})
+                                   if target_in_slot.is_file() else None),
+                     "slot_hook": (hook_in_slot.read_text(encoding="utf-8")
+                                   if hook_in_slot.is_file() else None),
+                     "src_prod_now": target.read_text(encoding="utf-8")})
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
@@ -423,10 +460,13 @@ def test_gherkin_increment_leg_runs_in_slot_source_untouched(
     slot_root = Path(seen[0]["cwd"])
     assert seen[0]["cwd"] != str(proj), "运行根是槽副本而非源树"
     assert (slot_root / exec_slot.SLOT_MARK).is_file()
-    # MEDIUM-2 判别力：执行那一刻槽内目标文件正是插桩模板
+    # MEDIUM-2 判别力：执行那一刻槽内目标文件正是插桩模板、钩子在槽内
     assert seen[0]["slot_prod"] == instrumented, \
         "Gherkin 腿：执行根 prod.gd 为插桩文本"
-    assert target.read_text(encoding="utf-8") == original, \
-        "执行那一刻源树仍是原文"
+    assert seen[0]["slot_hook"] is not None and \
+        "qa-cov-attr-tests-" in seen[0]["slot_hook"], \
+        "Gherkin 腿：ATTR 钩子在槽内"
+    assert seen[0]["src_prod_now"] == original, \
+        "同一时刻：拉起时源树文件仍是原文"
     assert _tree_sha_ex(proj) == sha0, "源树零改动（H-5）"
     _shutil.rmtree(fake_suite, ignore_errors=True)

@@ -133,6 +133,7 @@ def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
     （timeout → 按名排除；其余 → 续新作废）。"""
     from .backup import GutTimeoutError
     from .shadowio import force_rmtree
+    from ..gutexec import exec_slot
 
     home = tempfile.mkdtemp(prefix="gqt-incr-home-")
     tmpdir = tempfile.mkdtemp(prefix="gqt-incr-tmp-")
@@ -145,7 +146,9 @@ def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
     try:
         try:
             r, _w = _run_one_gut(root, argv_gut, timeout_s,
-                                 env=env, gate_root=root)
+                                 env=env,
+                                 gate_root=exec_slot.real_root_of(root)
+                                 or root)
             rec = _execution_record(
                 name, r.returncode,
                 (r.stdout or "") + "\n" + (r.stderr or ""))
@@ -198,8 +201,10 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
                           script_names: list[str], timeout_s: int,
                           templates: dict, causal: bool,
                           run_uuid: str) -> tuple[list[dict], list[str]]:
-    """写入插桩树与钩子，逐脚本 `-gselect` 跑 GUT，finally 恢复/清钩子。
-    返回 (逐脚本结果, xdg_homes)——xdg 由调用方读回 sink 后清理。"""
+    """SEE-1805 D12：隔离槽内写插桩与钩子并逐脚本 `-gselect` 跑 GUT
+    （源树零插桩写；真实根只保留恢复走廊守卫），finally 恢复槽内原文/
+    清槽内钩子/清槽内备份。返回 (逐脚本结果, xdg_homes)——xdg 由调用方
+    读回 sink 后清理，结构与键不变。"""
     started_files, instrumented = _rerun_stage(root, templates, None,
                                                run_uuid)
     # 归属模板必须配 ATTR finalizer/pre-hook（默认 flusher 不排空
@@ -210,41 +215,59 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
     extra = [(_ATTR_CTX_RELPATH, _ATTR_CTX_GD)] if causal else []
     hook_files = [(_FLUSHER_RELPATH, flusher_gd),
                   (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
-    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files）；
-    # 写入前「恢复 → 残留守卫」，并与臂同走廊落 started 记录（被杀后可恢复）。
+    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files，
+    # 真实根路径）；写入前「恢复 → 残留守卫」在真实根执行（守卫语义不变）。
     from .backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)
     require_clean_stage_face(
         root, recovered=recovered, rewrite_face=started_files.keys(),
         hook_relpaths=tuple(rel for rel, _text in hook_files))
-    backup_dir = _increment_backup_stage(root, started_files, hook_files,
-                                         run_uuid)
-    results: list[dict] = []
-    xdg_homes: list[str] = []
-    try:
-        for abs_path, inst in instrumented.items():
-            Path(abs_path).write_text(inst, encoding="utf-8")
-        for relpath, text in hook_files:
-            abs_p = root / relpath
-            abs_p.parent.mkdir(parents=True, exist_ok=True)
-            abs_p.write_text(text, encoding="utf-8")
-        args_head = ([("-gdir=" + ",".join(gut_dirs))] if gut_dirs else [])
-        args_head += ["-ginclude_subdirs"]
-        for name in script_names:
-            xdg = tempfile.mkdtemp(prefix=f"gqt-incr-{run_uuid[:8]}-")
-            xdg_homes.append(xdg)
-            results.append(_rerun_one(root, name, args_head, timeout_s, xdg))
-    finally:
-        for abs_path, original in started_files.items():
-            Path(abs_path).write_text(original, encoding="utf-8")
-        for relpath, _text in hook_files:
-            Path(root / relpath).unlink(missing_ok=True)
-        from .shadowio import force_rmtree
+    from ..gutexec import exec_slot
 
-        force_rmtree(backup_dir, "increment backup")
+    root_resolved = Path(root).resolve()
+    with exec_slot.acquire_exec_slot(str(root), group="incr-gut") as slot:
+        exec_slot.sync_slot_tree(root, slot.root)
+        # 源 abs → 槽 abs：插桩与备份走廊全部落槽副本
+        slot_started: dict = {}
+        slot_instrumented: dict = {}
+        for abs_path, src in started_files.items():
+            rel = Path(abs_path).resolve().relative_to(root_resolved)
+            spath = str(slot.root / rel)
+            slot_started[spath] = src
+            slot_instrumented[spath] = instrumented[abs_path]
+        backup_dir = _increment_backup_stage(slot.root, slot_started,
+                                             hook_files, run_uuid)
+        results: list[dict] = []
+        xdg_homes: list[str] = []
+        try:
+            for spath, inst in slot_instrumented.items():
+                Path(spath).write_text(inst, encoding="utf-8")
+            for relpath, text in hook_files:
+                hp = slot.root / relpath
+                hp.parent.mkdir(parents=True, exist_ok=True)
+                hp.write_text(text, encoding="utf-8")
+            args_head = ([("-gdir=" + ",".join(gut_dirs))]
+                         if gut_dirs else [])
+            args_head += ["-ginclude_subdirs"]
+            for name in script_names:
+                xdg = tempfile.mkdtemp(prefix=f"gqt-incr-{run_uuid[:8]}-")
+                xdg_homes.append(xdg)
+                # 严格 5 位置参：第 1 参 = 槽根（gate 锚真实根在
+                # _rerun_one 内解析）
+                results.append(_rerun_one(slot.root, name, args_head,
+                                          timeout_s, xdg))
+        finally:
+            for spath, original in slot_started.items():
+                Path(spath).write_text(original, encoding="utf-8")
+            for relpath, _text in hook_files:
+                Path(slot.root / relpath).unlink(missing_ok=True)
+            from .shadowio import force_rmtree
+
+            force_rmtree(backup_dir, "increment backup")
     # SEE-1805 §3.5：耗时采集（xdg 由调用方读回 sink 后清理，这里在
-    # 清理前读——注册表 consume=False，不干扰调用方的归属读回）。
+    # 清理前读——注册表 consume=False，不干扰调用方的归属读回；摘要只
+    # 写真实根 .qa-cache）。
     if results:
         from .shadowio import persist_duration_summary
 
@@ -346,79 +369,91 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
                          instrumented: dict, hook_files: list,
                          run_uuid: str, timeout_s: int,
                          xdg_homes: list[str]) -> list[dict]:
-    """写插桩文本与 ATTR 钩子 → `-gdir` 单进程跑 suite（XDG 隔离）→
-    finally 还原文树/清钩子。返回逐轮执行记录；xdg 目录只登记，由调用方
-    成功路径回收（与既有口径一致，错误路径不新增回收）。"""
+    """SEE-1805 D12：隔离槽内写插桩文本与 ATTR 钩子 → `-gdir` 单进程跑
+    suite（槽内独立 HOME/TMPDIR/XDG）→ finally 恢复槽内原文/清槽内钩子。
+    返回逐轮执行记录；xdg 目录只登记，由调用方成功路径回收（与既有口径
+    一致，错误路径不新增回收）。"""
     import tempfile
 
     executions: list[dict] = []
-    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files）；
-    # 写入前「恢复 → 残留守卫」并落 started 记录（gherkin 增量腿同走廊，被杀可恢复）。
+    # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files，
+    # 真实根路径）；写入前「恢复 → 残留守卫」在真实根执行（守卫语义不变）。
     from .backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)
     require_clean_stage_face(
         root, recovered=recovered, rewrite_face=started_files.keys(),
         hook_relpaths=tuple(rel for rel, _text in hook_files))
-    backup_dir = _increment_backup_stage(root, started_files, hook_files,
-                                         run_uuid)
-    try:
-        for abs_path, inst in instrumented.items():
-            Path(abs_path).write_text(inst, encoding="utf-8")
-        for relpath, text in hook_files:
-            abs_p = root / relpath
-            abs_p.parent.mkdir(parents=True, exist_ok=True)
-            abs_p.write_text(text, encoding="utf-8")
-        xdg = tempfile.mkdtemp(prefix=f"gqt-incr-gh-{run_uuid[:8]}-")
-        xdg_homes.append(xdg)
-        home = tempfile.mkdtemp(prefix=f"gqt-incr-gh-home-{run_uuid[:8]}-")
-        tmpdir = tempfile.mkdtemp(
-            prefix=f"gqt-incr-gh-tmp-{run_uuid[:8]}-")
-        argv = [f"-gdir={gen_res}",
-                "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
-        env = dict(os.environ)
-        env["XDG_DATA_HOME"] = xdg
-        env["HOME"] = home
-        env["TMPDIR"] = tmpdir
+    from ..gutexec import exec_slot
+
+    root_resolved = Path(root).resolve()
+    with exec_slot.acquire_exec_slot(str(root),
+                                     group="incr-gherkin") as slot:
+        exec_slot.sync_slot_tree(root, slot.root)
+        slot_started: dict = {}
+        slot_instrumented: dict = {}
+        for abs_path, src in started_files.items():
+            rel = Path(abs_path).resolve().relative_to(root_resolved)
+            spath = str(slot.root / rel)
+            slot_started[spath] = src
+            slot_instrumented[spath] = instrumented[abs_path]
+        backup_dir = _increment_backup_stage(slot.root, slot_started,
+                                             hook_files, run_uuid)
         try:
-            r, _w = _run_one_gut(root, argv, timeout_s, env=env,
-                                 gate_root=root)
+            for spath, inst in slot_instrumented.items():
+                Path(spath).write_text(inst, encoding="utf-8")
+            for relpath, text in hook_files:
+                hp = slot.root / relpath
+                hp.parent.mkdir(parents=True, exist_ok=True)
+                hp.write_text(text, encoding="utf-8")
+            xdg = tempfile.mkdtemp(prefix=f"gqt-incr-gh-{run_uuid[:8]}-")
+            xdg_homes.append(xdg)
+            home = tempfile.mkdtemp(
+                prefix=f"gqt-incr-gh-home-{run_uuid[:8]}-")
+            tmpdir = tempfile.mkdtemp(
+                prefix=f"gqt-incr-gh-tmp-{run_uuid[:8]}-")
+            argv = [f"-gdir={gen_res}",
+                    "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
+            env = dict(os.environ)
+            env["XDG_DATA_HOME"] = xdg
+            env["HOME"] = home
+            env["TMPDIR"] = tmpdir
+            try:
+                r, _w = _run_one_gut(slot.root, argv, timeout_s, env=env,
+                                     gate_root=exec_slot.real_root_of(root)
+                                     or root)
+            finally:
+                from .shadowio import force_rmtree
+
+                force_rmtree(Path(home), "increment gherkin home")
+                force_rmtree(Path(tmpdir), "increment gherkin tmp")
+            full_out = (r.stdout or "") + "\n" + (r.stderr or "")
+            _cap = _leg_cap_status(r)
+            if _cap:
+                full_out += f"\n[{_cap}] resource cap (named, not counted)"
+            # C3-R24（N2）：失败名在截断之前从完整输出提取——截断尾部
+            # 可能切掉失败名，判定将退到 N6 保守整键红。
+            # C3-R25（N5）/C3-R26（D2）：执行脚本头同在截断前提取。
+            from ..gutexec.parse import (
+                _parse_failing_tests,
+                executed_script_headers,
+            )
+            executions.append({"shard": gen_res, "rc": r.returncode,
+                               "gqt_status": _leg_cap_status(r),
+                               "out": full_out[-4000:],
+                               "failing_tests": sorted(
+                                   _parse_failing_tests(full_out)),
+                               "executed_scripts": sorted(
+                                   executed_script_headers(full_out)),
+                               "error": None})
         finally:
+            for spath, original in slot_started.items():
+                Path(spath).write_text(original, encoding="utf-8")
+            for relpath, _text in hook_files:
+                Path(slot.root / relpath).unlink(missing_ok=True)
             from .shadowio import force_rmtree
 
-            force_rmtree(Path(home), "increment gherkin home")
-            force_rmtree(Path(tmpdir), "increment gherkin tmp")
-        full_out = (r.stdout or "") + "\n" + (r.stderr or "")
-        _cap = _leg_cap_status(r)
-        if _cap:
-            full_out += f"\n[{_cap}] resource cap (named, not counted)"
-        # C3-R24（N2）：失败名在截断之前从完整输出提取——截断尾部可能
-        # 把失败名切掉，判定将因失败名缺失退到 N6 保守整键红（C3-R27/D3：
-        # 判定证据是同命名空间的 failing_tests）。
-        # C3-R25（N5）：gutrun 在 mutation/ 包——measurement 包内的
-        # `from .gutrun` 是错误相对导入，GUT 一跑完即 ModuleNotFoundError。
-        # C3-R26（D2）：执行脚本头同在截断前提取——rc=0 且零执行证据
-        # （空收集/解析失败零测试执行）的第五形态判定依据。
-        from ..gutexec.parse import (
-            _parse_failing_tests,
-            executed_script_headers,
-        )
-        executions.append({"shard": gen_res, "rc": r.returncode,
-                           "gqt_status": _leg_cap_status(r),
-                           "out": full_out[-4000:],
-                           "failing_tests": sorted(
-                               _parse_failing_tests(full_out)),
-                           "executed_scripts": sorted(
-                               executed_script_headers(full_out)),
-                           "error": None})
-    finally:
-        for abs_path, original in started_files.items():
-            Path(abs_path).write_text(original, encoding="utf-8")
-        for relpath, _text in hook_files:
-            Path(root / relpath).unlink(missing_ok=True)
-        from .shadowio import force_rmtree
-
-        force_rmtree(backup_dir, "increment gherkin backup")
+            force_rmtree(backup_dir, "increment gherkin backup")
     return executions
 
 

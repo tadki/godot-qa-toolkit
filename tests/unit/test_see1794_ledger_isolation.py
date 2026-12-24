@@ -283,16 +283,17 @@ def test_run_arm_leg_reuses_slot_source_untouched(tmp_path, monkeypatch):
         "extends Node\n", "源树生产文件未被插桩触碰"
 
 
-def test_increment_gut_leg_env_isolated_source_restored(tmp_path,
-                                                        monkeypatch):
-    """H-5 部分口径（槽内化与 BareNameFakeGodot 端到端钉冲突、见交付汇
-    报待裁定）：本判据钉当前落地增量腿面——独立 HOME/TMPDIR 非宿主、
-    gate 锚真实根、插桩恢复后源树逐字节原文、零钩子残留。"""
+def test_increment_gut_leg_runs_in_slot_source_untouched(tmp_path,
+                                                         monkeypatch):
+    """H-5 必补（GUT 腿）：增量 GUT 腿在隔离槽内跑（spawn cwd = 槽根、
+    SLOT_MARK 在场），独立 HOME/TMPDIR 非宿主、gate 锚真实根、跑后源
+    树逐字节原文、零钩子残留（公开 spawn_godot 桩）。"""
     import shutil as _shutil
 
     proj = _leg_proj(tmp_path)
     target = proj / "prod.gd"
     original = target.read_text(encoding="utf-8")
+    sha0 = _tree_sha_ex(proj)
     seen: list = []
 
     def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
@@ -312,12 +313,63 @@ def test_increment_gut_leg_env_isolated_source_restored(tmp_path,
         False, "uuid-h5-leg")
     assert results and results[0]["rc"] == 0, results
     assert len(seen) == 1, seen
+    slot_root = Path(seen[0]["cwd"])
+    assert seen[0]["cwd"] != str(proj), "运行根是槽副本而非源树"
+    assert (slot_root / exec_slot.SLOT_MARK).is_file()
     assert seen[0]["home"] and seen[0]["home"] != os.environ.get("HOME", "")
     assert seen[0]["tmp"] and seen[0]["tmp"] != os.environ.get("TMPDIR", "")
     assert (proj / ".qa-cache" / "gqt-godot-slots").is_dir(), \
         "gate 锚真实项目根"
-    assert target.read_text(encoding="utf-8") == original, \
-        "插桩恢复后源树逐字节原文"
+    assert _tree_sha_ex(proj) == sha0, "源树零改动（H-5）"
     assert not (proj / "addons" / "gqt_cov_pre_hook.gd").exists()
     for x in xdg:
         _shutil.rmtree(x, ignore_errors=True)
+
+
+def test_gherkin_increment_leg_runs_in_slot_source_untouched(
+        tmp_path, monkeypatch):
+    """H-5 必补（Gherkin 腿）：增量 Gherkin 腿在隔离槽内跑（spawn cwd =
+    槽根、SLOT_MARK 在场），跑后源树 sha 不变（gherkin 管线经公开名桩
+    短路编译/校验，零真 Godot）。"""
+    import shutil as _shutil
+
+    from godot_qa_toolkit.gherkin import addon as _gh_addon
+    from godot_qa_toolkit.gherkin import run as _gh_run
+    from godot_qa_toolkit.gherkin import suite as _gh_suite
+
+    proj = _leg_proj(tmp_path)
+    target = proj / "prod.gd"
+    original = target.read_text(encoding="utf-8")
+    sha0 = _tree_sha_ex(proj)
+    seen: list = []
+
+    def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
+                    cwd=None, env=None):
+        seen.append(str(cwd))
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
+    fake_suite = proj / ".gqt-suite-fake"
+    monkeypatch.setattr(_gh_addon, "compile_preflight",
+                        lambda root, **k: None)
+    monkeypatch.setattr(_gh_addon, "run_validator_preflight",
+                        lambda root, **k: None)
+    monkeypatch.setattr(_gh_suite, "create_suite_dir",
+                        lambda root, **k: fake_suite)
+    monkeypatch.setattr(_gh_suite, "compile_keys_to_suite",
+                        lambda root, keys, sd: {"manifests": {}})
+    monkeypatch.setattr(_gh_run, "replay_check",
+                        lambda root, key, **k: None)
+    templates = {"prod.gd": {
+        "abs": str(target), "src": original, "template": original,
+        "probe_lines": [], "block_map": {}, "registry": None}}
+    fresh, executions, _cmp = increment_runner.run_gherkin_increment_leg(
+        proj, ["demo"], templates, {"recipe_hash": "x"}, False,
+        "uuid-h5-gh", 10)
+    assert executions, executions
+    assert len(seen) == 1, seen
+    slot_root = Path(seen[0])
+    assert seen[0] != str(proj), "运行根是槽副本而非源树"
+    assert (slot_root / exec_slot.SLOT_MARK).is_file()
+    assert _tree_sha_ex(proj) == sha0, "源树零改动（H-5）"
+    _shutil.rmtree(fake_suite, ignore_errors=True)

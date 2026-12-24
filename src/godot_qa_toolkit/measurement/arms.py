@@ -7,10 +7,8 @@ orchestrator.py 的 run_measurement 内嵌闭包 `_arm` / `_gherkin_flow`
 from __future__ import annotations
 
 import json
-import re
 import os
 import re
-import shutil
 import sys
 import tempfile
 import time
@@ -71,7 +69,6 @@ from .attribution import _collect_attribution
 from ..gutexec import exec_slot
 
 
-
 def _instrument_shadow(shadow: Path, inst_by_rel: dict[str, str],
                        shadow_hook_files: list[tuple[str, str]]) -> None:
     """P2 双臂并行：插桩写入分片 shadow 而非项目根——两臂可并发执行
@@ -92,8 +89,8 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
                     shard_log_dir: str | None,
                     xdg_homes: list[str]) -> "tuple[list[dict], frozenset]":
     """单分片逐 rep 执行 GUT（``exec_slot.rep_env_for``：槽内独立 env
-    复用固定目录；非槽根保持 per-rep mkdtemp XDG）；adaptive_reps 时
-    并集停止增长即提前锁定（§SPEC-062C）。"""
+    复用固定目录；非槽根保持 per-rep mkdtemp XDG）；adaptive_reps 并集
+    停止增长即提前锁定（§SPEC-062C）。"""
     rep_records: list[dict] = []
     no_growth_rounds = 0
     for rep in range(reps):
@@ -1282,15 +1279,10 @@ def _finish_gherkin_result(result: dict) -> dict:
 
 def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
                                        timeout_s: int) -> dict:
-    """§SPEC-017：红 feature 的未插桩对照（零探针，非整脸）。
-
-    干净树（归属臂 finally 已还原）逐 key 编译私有 suite 并无钩子跑 GUT：
-    - 对照绿（无可解析失败对）→ suspected instrumentation intolerance；
-    - 对照红（有解析失败对）→ 既有失败；
-    - rc!=0 且无可解析失败对 → 取不到证据（臂保持 invalid，不静默转绿）。
-    返回 {"green"/"red"/"no_evidence": set, "executions": [...]}。
-    编译/预检失败（SuiteError/AddonError/GherkinRunError）→ 全员
-    no_evidence（fail-loud 不静默）。"""
+    """§SPEC-017：红 feature 未插桩对照（零探针）。干净树逐 key 编译
+    私有 suite 并无钩子跑 GUT：对照绿 → suspected intolerance；对照红
+    → 既有失败；rc!=0 零失败对 → no_evidence（臂保持 invalid）。
+    编译/预检失败 → 全员 no_evidence（fail-loud）。"""
     from .baseline import _parse_failing_pairs
     executions: list[dict] = []
     green: set[str] = set()
@@ -1469,9 +1461,8 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
                      arms_parallel: bool, gherkin_adaptive: bool,
                      arm_kwargs: dict,
                      shadow_instrument: "bool | None" = None) -> dict:
-    """臂 gherkin：纯解析预检 → 私有 suite 按分片分组编译/重放 →
-    validator 拉起一次（§SPEC-003）→ 并行扇出 GUT。
-    ``shadow_instrument`` 缺省保持既有 ``arms_parallel`` 行为；SEE-1805
+    """臂 gherkin：预检 → suite 编译/重放 → validator → 并行扇出 GUT。
+    ``shadow_instrument`` 缺省 = 既有 ``arms_parallel`` 行为；SEE-1805
     D12 归属建图时由 execute_arms 显式传 True（插桩写隔离槽副本）。"""
     keys = list(gherkin_keys) if gherkin_keys else [
         f["key"] for f in recipe["gherkin_face"]["features"]]
@@ -1575,29 +1566,35 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
                  gherkin_keys: list[str] | None,
                  gherkin_shards: int, gherkin_adaptive: bool,
                  arm_kwargs: dict) -> tuple[dict, dict]:
-    """双臂执行：arms_parallel 时 gherkin 臂在 shadow 内插桩（根树只被
-    gut 臂触碰），否则串行。"""
+    """双臂执行：arms_parallel 时 gherkin 臂 shadow 内插桩；D12 归属
+    建图两臂强制槽内插桩；非归属行为不变。"""
     guard_gut_face_not_fully_excluded(recipe)
+    kw = dict(arm_kwargs)
+    gh_shadow = True if kw.get("test_attribution") else None
+    if gh_shadow:
+        kw["shadow_instrument"] = True
     if arms_parallel:
         with ThreadPoolExecutor(max_workers=2) as pex:
             fut_a = pex.submit(run_arm, "gut_full", root=root,
-                               recipe=recipe, **arm_kwargs)
+                               recipe=recipe, **kw)
             fut_b = pex.submit(run_gherkin_flow, root=root,
                                recipe=recipe,
                                gherkin_keys=gherkin_keys,
                                gherkin_shards=gherkin_shards,
                                arms_parallel=arms_parallel,
                                gherkin_adaptive=gherkin_adaptive,
+                               shadow_instrument=gh_shadow,
                                arm_kwargs=arm_kwargs)
             arm_a = fut_a.result()
             arm_b = fut_b.result()
     else:
-        # 臂 gut_full：.gutconfig 面（无 -gdir——GUT 缺省读配置，lab 实测锚定）
-        arm_a = run_arm("gut_full", root=root, recipe=recipe, **arm_kwargs)
+        # 臂 gut_full：.gutconfig 面（无 -gdir——GUT 缺省读配置）
+        arm_a = run_arm("gut_full", root=root, recipe=recipe, **kw)
         arm_b = run_gherkin_flow(
             root=root, recipe=recipe, gherkin_keys=gherkin_keys,
             gherkin_shards=gherkin_shards,
             arms_parallel=arms_parallel,
             gherkin_adaptive=gherkin_adaptive,
+            shadow_instrument=gh_shadow,
             arm_kwargs=arm_kwargs)
     return arm_a, arm_b

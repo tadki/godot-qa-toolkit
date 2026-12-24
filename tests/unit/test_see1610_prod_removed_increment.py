@@ -306,19 +306,23 @@ class BareNameFakeGodot:
         if "gut_cmdln.gd" not in cmd:
             return self.real_run(*a, **k)
         self.seed += 1
+        # SEE-1805 H-5 夹具保真（决策 19 同类）：真实引擎按 `--path <dir>`
+        # 解析项目目录——假引擎同形解析，缺省回落构造根。
+        m_path = re.search(r"--path (\S+)", cmd)
+        proj_dir = (Path(m_path.group(1)) if m_path else self.root)
         env = k.get("env") or {}
         xdg = env.get("XDG_DATA_HOME")
         if xdg:
-            pg = (self.root / "project.godot").read_text(encoding="utf-8")
+            pg = (proj_dir / "project.godot").read_text(encoding="utf-8")
             proj = re.search(r'config/name\s*=\s*"([^"]+)"', pg).group(1)
             dest = Path(xdg) / "godot" / "app_userdata" / proj
             dest.mkdir(parents=True, exist_ok=True)
         else:
-            dest = self.root
+            dest = proj_dir
         m = re.search(r"-gselect=(\S+)", cmd)
         stem = (m.group(1).replace(".gd", "") if m else "test_game")
         identity = f"{stem}.gd::test_ok"
-        for gd in self.root.glob("src_game/*.gd"):
+        for gd in proj_dir.glob("src_game/*.gd"):
             src = gd.read_text(encoding="utf-8")
             for m2 in re.finditer(
                     r'qa-coverage-attr-([0-9a-f-]{8,36})-" \+ '
@@ -338,7 +342,7 @@ class BareNameFakeGodot:
                 (dest / f"qa-coverage-hits-{uuid}-99999-{key8}.txt").write_text(
                     "".join(f"{i}\n" for i in sorted(probe_ids)),
                     encoding="utf-8")
-        hook = self.root / "addons" / "gqt_cov_pre_hook.gd"
+        hook = proj_dir / "addons" / "gqt_cov_pre_hook.gd"
         if hook.is_file():
             for m2 in re.finditer(
                     r'qa-cov-attr-tests-([0-9a-f-]{8,36})-',

@@ -208,13 +208,6 @@ def project_legacy_doc(project_root: str) -> "dict | None":
         states[arm]["pairs"] = arm_dict["pairs"]
     if not arms:
         return None
-    inc_in = meta.get("increment") or {}
-    increment = dict(inc_in)
-    increment["increments_since_full"] = int(
-        (heads.get("calibration") or {}).get("increments_since_full")
-        or inc_in.get("increments_since_full") or 0)
-    increment["gherkin_dropped_features"] = sorted(
-        inc_in.get("gherkin_dropped_features") or [])
     doc = {
         "schema_version": "test-attribution/7",
         "report_recipe_hash": meta.get("report_recipe_hash"),
@@ -237,9 +230,19 @@ def project_legacy_doc(project_root: str) -> "dict | None":
         "arms_state": states,
         "test_verdicts": _verdict_table(collected),
         "identity_collisions": list(meta.get("identity_collisions") or []),
-        "increment": increment,
         "notes": list(meta.get("notes") or []),
     }
+    inc_meta = meta.get("increment")
+    if isinstance(inc_meta, dict):
+        # LOW-6：仅迁移/增量写回（meta.increment 在场）输出增量块——
+        # 全量产物无 increment 键，投影不再伪造过期增量块
+        increment = dict(inc_meta)
+        increment["increments_since_full"] = int(
+            (heads.get("calibration") or {}).get("increments_since_full")
+            or inc_meta.get("increments_since_full") or 0)
+        increment["gherkin_dropped_features"] = sorted(
+            inc_meta.get("gherkin_dropped_features") or [])
+        doc["increment"] = increment
     if meta.get("gherkin_scenarios") is not None:
         doc["gherkin_scenarios"] = meta.get("gherkin_scenarios")
     if meta.get("gherkin_unmapped_identities") is not None:

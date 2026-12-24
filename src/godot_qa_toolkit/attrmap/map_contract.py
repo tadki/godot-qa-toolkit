@@ -276,7 +276,7 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
 
     if _map_mode() == "off" or not _is_real_arm_product(doc):
         return doc, {}
-    from .ledger_key import ingest_writeback
+    from .ledger_ingest import ingest_writeback
     from .ledger_projection import export_legacy_map, project_legacy_doc
     from .ledger_store import LEDGER_FALLBACK_REASON, merge_heads
     from .map_status import _evaluate_fresh
@@ -343,7 +343,7 @@ def _run_full_fallback(root: str, files: "list[str]", doc: dict,
     块；仍不 fresh 走 ``_settle_fail``。"""
     import time as _time
 
-    from .ledger_key import ingest_writeback
+    from .ledger_ingest import ingest_writeback
     from .ledger_projection import export_legacy_map
     from .ledger_store import LEDGER_FALLBACK_REASON, merge_heads
     from .map_source import _record, map_path as _map_path
@@ -361,6 +361,9 @@ def _run_full_fallback(root: str, files: "list[str]", doc: dict,
         remaining = renew_deadline - _time.monotonic()
         effective_timeout = min(timeout_s, max(remaining, 1e-6))
     t_fb_start = _time.monotonic()
+    # LOW-5：耗时窗口 t_start 与 wall_s 的时钟源分取——t_start 必须
+    # 墙钟（persist wall_ts 同源），wall_s 用单调钟量时长
+    t_fb_wall = _time.time()
     unfilled = sorted({str(s.get("identity"))
                        for s in (st1.get("stale_records") or [])})
     _prepare_full_rebuild(
@@ -372,7 +375,7 @@ def _run_full_fallback(root: str, files: "list[str]", doc: dict,
         gherkin_shards=gherkin_shards)
     doc2 = _verify_loaded_doc(root, files)
     ingest_writeback(root, doc, doc2, frozenset({"gut_full", "gherkin"}),
-                     t_start=t_fb_start)
+                     t_start=t_fb_wall)
     st2 = _evaluate_fresh(root, files)
     if not st2["fresh"]:
         _settle_fail(root, st2, full_fallback_done=True)

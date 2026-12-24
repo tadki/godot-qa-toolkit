@@ -8,11 +8,13 @@ gut_fallback 继承 Gherkin 旧指针不被当前盘 sha 洗白。
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_projection as lp
 from godot_qa_toolkit.attrmap import ledger_store as ls
@@ -137,7 +139,7 @@ def test_projection_tables_equal_current_derivation(tmp_path):
                   "res://tests/unit/test_b.gd::test_b"]
     script_idents = ["res://tests/unit/test_a.gd"]
     doc = _doc(proj, gut_idents=gut_idents, script_idents=script_idents)
-    heads = lk.ingest_writeback(str(proj), None, doc,
+    heads = li.ingest_writeback(str(proj), None, doc,
                                 frozenset({"gut_full", "gherkin"}))
     assert heads["method_heads"], "指针已建"
     assert heads["target_files"] == ["prod.gd"], "11.1：target_files 顶层写回"
@@ -160,7 +162,7 @@ def test_projection_filters_non_probe_and_invalid_arm(tmp_path):
     gut_idents = ["res://tests/unit/test_a.gd::test_a"]
     doc = _doc(proj, gut_idents=gut_idents, gh_idents=[
         "gherkin://feature/demo::s0"], gh_invalid=True)
-    lk.ingest_writeback(str(proj), None, doc,
+    li.ingest_writeback(str(proj), None, doc,
                         frozenset({"gut_full", "gherkin"}))
     # 塞一条非 probe 记录 + 指针（直写对象，绕过 make_record 的 probe 钉）
     foreign = lk.make_record(
@@ -188,13 +190,13 @@ def test_r4_full_writeback_prunes_deleted_test(tmp_path):
     both = ["res://tests/unit/test_a.gd::test_a",
             "res://tests/unit/test_b.gd::test_b"]
     doc1 = _doc(proj, gut_idents=both)
-    lk.ingest_writeback(str(proj), None, doc1, frozenset({"gut_full"}))
+    li.ingest_writeback(str(proj), None, doc1, frozenset({"gut_full"}))
     heads1 = ls.read_heads(str(proj))
     assert len(heads1["method_heads"]) == 2
     (proj / "tests" / "unit" / "test_b.gd").unlink()
     doc2 = _doc(proj, gut_idents=["res://tests/unit/test_a.gd::test_a"])
     doc2["tests_face"].pop("tests/unit/test_b.gd", None)
-    lk.ingest_writeback(str(proj), doc1, doc2, frozenset({"gut_full"}))
+    li.ingest_writeback(str(proj), doc1, doc2, frozenset({"gut_full"}))
     heads2 = ls.read_heads(str(proj))
     assert "res://tests/unit/test_b.gd::test_b" not in heads2["method_heads"]
     assert set(heads2["method_heads"]) == \
@@ -214,7 +216,7 @@ def test_gut_fallback_keeps_gherkin_not_washed(tmp_path):
     feat = proj / "addons" / "gqt_gherkin" / "features" / "demo.feature"
     doc1 = _doc(proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
                 gh_idents=["gherkin://feature/demo::s0"])
-    lk.ingest_writeback(str(proj), None, doc1,
+    li.ingest_writeback(str(proj), None, doc1,
                         frozenset({"gut_full", "gherkin"}))
     heads1 = ls.read_heads(str(proj))
     gh_ident = "gherkin://feature/demo::s0"
@@ -227,7 +229,7 @@ def test_gut_fallback_keeps_gherkin_not_washed(tmp_path):
         "      | hp | left |\n      | 11 | 7    |\n", encoding="utf-8")
     doc2 = _doc(proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
                 gh_idents=["gherkin://feature/demo::s0"])
-    lk.ingest_writeback(str(proj), doc1, doc2, frozenset({"gut_full"}))
+    li.ingest_writeback(str(proj), doc1, doc2, frozenset({"gut_full"}))
     heads2 = ls.read_heads(str(proj))
     assert heads2["method_heads"][gh_ident] == gh_key1, "指针未洗白"
     assert obj_path.read_bytes() == bytes1, "Gherkin 旧对象逐字节保留"
@@ -245,7 +247,7 @@ def test_red_verdict_shape_and_zero_line_green_excluded(tmp_path):
             "script": "res://tests/unit/test_b.gd"},
     }
     doc = _doc(proj, gut_idents=gut_idents, verdicts=verdicts)
-    lk.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
+    li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
     proj_doc = lp.project_legacy_doc(str(proj))
     assert proj_doc["test_verdicts"] == verdicts
 
@@ -255,7 +257,7 @@ def test_export_only_when_fresh_and_atomic(tmp_path):
     磁盘图与投影一致。"""
     proj = _proj(tmp_path)
     doc = _doc(proj, gut_idents=["res://tests/unit/test_a.gd::test_a"])
-    lk.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
+    li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
     out = lp.export_legacy_map(str(proj))
     assert out is not None and Path(out).is_file()
     import hashlib
@@ -289,14 +291,14 @@ def test_duration_s_filled_from_summary_window(tmp_path):
     entries = persist_duration_summary(str(proj), "run-u1",
                                        [str(xdg_root)])
     assert entries.get(ident) == pytest.approx(1.5), entries
-    lk.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}),
+    li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}),
                         t_start=t0 - 30)
     rec = [r for r in ls.current_records(str(proj), lane="test")
            if r["identity"] == ident][0]
     assert rec["duration_s"] == pytest.approx(1.5)
-    assert lk.load_duration_window(str(proj),
+    assert li.load_duration_window(str(proj),
                                    time.time() + 3600) == {}, "窗外过滤"
-    lk.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}),
+    li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}),
                         t_start=time.time() + 3600)
     rec2 = [r for r in ls.current_records(str(proj), lane="test")
             if r["identity"] == ident][0]
@@ -310,3 +312,174 @@ def test_empty_ledger_projection_none(tmp_path):
     proj = _proj(tmp_path)
     assert lp.project_legacy_doc(str(proj)) is None
     assert lp.export_legacy_map(str(proj)) is None
+
+
+# ═══════════════ 返修第 2 轮必补（H-6/LOW-5/LOW-6） ═══════════════
+
+
+def _two_arm_doc(proj, *, gut_red_idents=(), gut_idents=("res://tests/"
+                                                        "unit/test_a.gd"
+                                                        "::test_a",),
+                 verdicts=None):
+    doc = _doc(proj, gut_idents=list(gut_idents),
+               gh_idents=["gherkin://feature/demo::s0"])
+    for ident in gut_red_idents:
+        doc["test_verdicts"][ident] = {
+            "verdict": "red", "classification": "pre_existing",
+            "script": ident.partition("::")[0]}
+    if verdicts is not None:
+        doc["test_verdicts"] = verdicts
+    return doc
+
+
+def test_h6a_rerun_to_red_zero_line_replaces_green(tmp_path):
+    """H-6(a)：重跑转红且零行 → 旧绿记录被替换（投影 verdicts 红、
+    test_to_lines 无旧行），不再滞留假绿。"""
+    proj = _proj(tmp_path)
+    ident = "res://tests/unit/test_a.gd::test_a"
+    doc1 = _doc(proj, gut_idents=[ident])
+    li.ingest_writeback(str(proj), None, doc1, frozenset({"gut_full"}))
+    # 增量产物：test_a 重跑后转红且零行（行表无该身份）
+    doc2 = _doc(proj, gut_idents=[], verdicts={
+        ident: {"verdict": "red", "classification": "pre_existing",
+                "script": "res://tests/unit/test_a.gd"}})
+    doc2["increment"] = {"rerun_scripts": ["tests/unit/test_a.gd"],
+                         "dropped_scripts": [], "rerun_executions": [],
+                         "gherkin_rerun_features": [],
+                         "gherkin_dropped_features": [],
+                         "increments_since_full": 1}
+    li.ingest_writeback(str(proj), doc1, doc2, frozenset())
+    proj_doc = lp.project_legacy_doc(str(proj))
+    assert proj_doc["test_verdicts"][ident]["verdict"] == "red", \
+        "H-6(a)：重跑转红零行不再滞留旧绿"
+    assert ident not in proj_doc["arms"]["gut_full"]["test_to_lines"], \
+        "H-6(a)：旧行事实已清"
+
+
+def test_h6b_migration_full_projection_matches_artifact(tmp_path):
+    """H-6(b) 必补 2/4：无账本迁移写回（基线含 GUT+Gherkin 两臂与红
+    原始键、增量只重跑 GUT 一脚本）→ 投影各表与产物对应表逐表相等。"""
+    proj = _proj(tmp_path)
+    red_key = "res://tests/unit/test_b.gd::test_b_legacy_red"
+    gh_green = {"gherkin://feature/demo::s0": {"verdict": "green"}}
+    baseline = _two_arm_doc(
+        proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+        verdicts={
+            "res://tests/unit/test_a.gd::test_a": {"verdict": "green"},
+            **gh_green,
+            red_key: {"verdict": "red", "classification": "pre_existing",
+                      "script": "res://tests/unit/test_b.gd"}})
+    artifact = _two_arm_doc(
+        proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+        verdicts={
+            "res://tests/unit/test_a.gd::test_a": {"verdict": "green"},
+            **gh_green,
+            red_key: {"verdict": "red", "classification": "pre_existing",
+                      "script": "res://tests/unit/test_b.gd"}})
+    artifact["increment"] = {
+        "rerun_scripts": ["tests/unit/test_a.gd"], "dropped_scripts": [],
+        "rerun_executions": [], "gherkin_rerun_features": [],
+        "gherkin_dropped_features": [], "increments_since_full": 1}
+    assert ls.read_heads(str(proj)) is None
+    li.ingest_writeback(str(proj), baseline, artifact,
+                        frozenset())
+    proj_doc = lp.project_legacy_doc(str(proj))
+    assert proj_doc is not None
+    for table in ("test_to_lines", "script_to_lines", "file_to_tests",
+                  "file_to_scripts", "line_to_tests",
+                  "test_to_functions"):
+        assert proj_doc["arms"]["gut_full"][table] == \
+            artifact["arms"]["gut_full"][table], table
+    assert proj_doc["test_verdicts"] == artifact["test_verdicts"], \
+        "H-6(b)：既有红原始键继承不丢"
+    assert proj_doc["arms"]["gherkin"]["test_to_lines"] == \
+        artifact["arms"]["gherkin"]["test_to_lines"], \
+        "H-6(b)：Gherkin 臂迁移后不被清空"
+    assert proj_doc["increment"]["increments_since_full"] == 1
+
+
+def test_h6c_script_window_zero_hit_cleared(tmp_path):
+    """H-6(c)：重跑脚本夹具窗口零命中 → 旧夹具窗口行被清（lines={})."""
+    proj = _proj(tmp_path)
+    script = "res://tests/unit/test_a.gd"
+    doc1 = _doc(proj, script_idents=[script])
+    li.ingest_writeback(str(proj), None, doc1, frozenset({"gut_full"}))
+    rec1 = [r for r in ls.current_records(str(proj), lane="script")
+            if r["identity"] == script][0]
+    assert rec1["lines"].get("prod.gd"), "基线窗口行在案"
+    # 增量产物：窗口车道零命中（script_to_lines 键删除形态）
+    doc2 = _doc(proj, script_idents=[])
+    doc2["increment"] = {"rerun_scripts": ["tests/unit/test_a.gd"],
+                         "dropped_scripts": [], "rerun_executions": [],
+                         "gherkin_rerun_features": [],
+                         "gherkin_dropped_features": [],
+                         "increments_since_full": 1}
+    li.ingest_writeback(str(proj), doc1, doc2, frozenset())
+    rec2 = [r for r in ls.current_records(str(proj), lane="script")
+            if r["identity"] == script][0]
+    assert rec2["lines"] == {}, "H-6(c)：零命中窗口行已清"
+    assert rec2["key"] != rec1["key"]
+
+
+def test_h6_invariant_no_drift_projection_matches_artifact(tmp_path):
+    """H-6 通用不变量：无输入漂移时，增量写回后投影各表等于产物各表。"""
+    proj = _proj(tmp_path)
+    ident = "res://tests/unit/test_a.gd::test_a"
+    baseline = _doc(proj, gut_idents=[ident])
+    li.ingest_writeback(str(proj), None, baseline,
+                        frozenset({"gut_full"}))
+    artifact = _doc(proj, gut_idents=[ident],
+                    script_idents=["res://tests/unit/test_a.gd"])
+    artifact["increment"] = {"rerun_scripts": ["tests/unit/test_a.gd"],
+                             "dropped_scripts": [], "rerun_executions": [],
+                             "gherkin_rerun_features": [],
+                             "gherkin_dropped_features": [],
+                             "increments_since_full": 1}
+    li.ingest_writeback(str(proj), baseline, artifact, frozenset())
+    proj_doc = lp.project_legacy_doc(str(proj))
+    for table in ("test_to_lines", "script_to_lines", "file_to_tests",
+                  "file_to_scripts", "line_to_tests",
+                  "test_to_functions"):
+        assert proj_doc["arms"]["gut_full"][table] == \
+            artifact["arms"]["gut_full"][table], table
+
+
+def test_low6_full_writeback_clears_increment_block(tmp_path):
+    """LOW-6：全量产物无 increment 键 → meta.increment 清除，投影不导
+    出增量块。"""
+    proj = _proj(tmp_path)
+    doc_with_inc = _doc(proj, gut_idents=["res://tests/unit/test_a.gd"
+                                          "::test_a"])
+    doc_with_inc["increment"] = {"mode": "incremental",
+                                 "increments_since_full": 5,
+                                 "arm_exec_s": 3.5}
+    li.ingest_writeback(str(proj), None, doc_with_inc,
+                        frozenset({"gut_full"}))
+    full_doc = _doc(proj, gut_idents=["res://tests/unit/test_a.gd"
+                                      "::test_a"])
+    assert "increment" not in full_doc
+    li.ingest_writeback(str(proj), doc_with_inc, full_doc,
+                        frozenset({"gut_full"}))
+    heads = ls.read_heads(str(proj))
+    assert "increment" not in (heads.get("meta") or {}), "LOW-6：残留清除"
+    proj_doc = lp.project_legacy_doc(str(proj))
+    assert "increment" not in proj_doc, "LOW-6：投影不再导出增量块"
+
+
+def test_low5_duration_window_takes_only_in_window_runs(tmp_path):
+    """LOW-5：摘要含更早 run 时，t_start 窗口只采用窗内 run 的耗时
+    （回退起点墙钟分取后窗口过滤有效）。"""
+    proj = _proj(tmp_path)
+    ident = "res://tests/unit/test_a.gd::test_a"
+    summary = proj / ".qa-cache" / "attr-durations-latest.json"
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    summary.write_text(json.dumps({"runs": {
+        "run-old": {"wall_ts": now - 600,
+                    "durations": {ident: 99.0}},
+        "run-new": {"wall_ts": now - 5,
+                    "durations": {ident: 1.25}}}}, ensure_ascii=False),
+        encoding="utf-8")
+    got = li.load_duration_window(str(proj), t_start=now - 60)
+    assert got == {ident: pytest.approx(1.25)}, \
+        "LOW-5：更早 run 不进窗口（墙钟比较有效）"

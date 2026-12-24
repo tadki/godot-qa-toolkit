@@ -549,6 +549,13 @@ def _refresh_locked(root: str, files: "list[str]",
                    "gherkin_shards_source": gherkin_shards_source}
     st = status(root, files)
     if st["fresh"]:
+        from .ledger_projection import export_legacy_map
+
+        if map_path(Path(root)) is None:
+            # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
+            # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
+            # 文件只是投影视图），不是引擎重建；读门语义不动。
+            export_legacy_map(root)
         doc = _load_map_doc(root)
         _capture_face_events(root, files, doc)
         return {"fresh": True, "already_fresh": True,

@@ -500,3 +500,32 @@ class TestH6dReconcile:
         assert proj_doc["test_verdicts"][ident_a] == {"verdict": "green"}
         assert proj_doc["test_verdicts"][ident_b] == {
             "verdict": "red", "classification": "regression"}
+
+    def test_refresh_exports_projection_when_map_file_missing(self,
+                                                             tmp_path,
+                                                             monkeypatch):
+        """DEF-7（I2 落地判据）：账本新鲜但导出文件被删 → refresh 零引擎
+        补导出：fresh=True 且 already_fresh、全程零引擎拉起（导出不是重
+        建）、地图文件落盘并可经现行装载函数读回、test_verdicts 与账本
+        投影一致、status 仍 fresh。"""
+        from godot_qa_toolkit.attrmap import map_contract as mc
+        from godot_qa_toolkit.measurement import shadowio as _meas_shadowio
+        from godot_qa_toolkit.attrmap.map_source import _load_map_doc
+
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        (proj / ".qa-cache" / "attribution-map.json").unlink()
+        engine_calls: list = []
+
+        def _no_engine(*a, **k):
+            engine_calls.append(a)
+            raise AssertionError("零引擎：refresh 导出路径不得拉起引擎")
+
+        monkeypatch.setattr(_meas_shadowio, "spawn_godot", _no_engine)
+        out = mc.refresh(str(proj), [], timeout_s=60)
+        assert out["fresh"] is True and out.get("already_fresh") is True
+        assert engine_calls == [], "零引擎：导出不是重建"
+        doc_file = _load_map_doc(str(proj))
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert doc_file["test_verdicts"] == proj_doc["test_verdicts"]
+        assert map_status.status(str(proj), [])["fresh"] is True

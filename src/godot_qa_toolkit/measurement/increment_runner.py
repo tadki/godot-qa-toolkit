@@ -127,30 +127,41 @@ def _execution_record(name: str, rc, full_out: str,
 
 def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
                xdg: str) -> dict:
-    """单脚本 `-gselect` 跑 GUT（独立 XDG user://）；单脚本失败不断链。
+    """单脚本 `-gselect` 跑 GUT（独立 XDG user:// + 独立 HOME/TMPDIR，
+    SEE-1805 §3.6 范围 10；临时目录用后即清）；单脚本失败不断链。
     §SPEC-047：超时与其它执行失败是两种语义——`error_kind` 区分
     （timeout → 按名排除；其余 → 续新作废）。"""
     from .backup import GutTimeoutError
+    from .shadowio import force_rmtree
 
+    home = tempfile.mkdtemp(prefix="gqt-incr-home-")
+    tmpdir = tempfile.mkdtemp(prefix="gqt-incr-tmp-")
     env = dict(os.environ)
     env["XDG_DATA_HOME"] = xdg
+    env["HOME"] = home
+    env["TMPDIR"] = tmpdir
     argv_gut = [*args_head, f"-gselect={name}",
                 "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
     try:
-        r, _w = _run_one_gut(root, argv_gut, timeout_s,
-                             env=env, gate_root=root)
-        rec = _execution_record(
-            name, r.returncode, (r.stdout or "") + "\n" + (r.stderr or ""))
-        cap = _leg_cap_status(r)
-        if cap:
-            rec["gqt_status"] = cap   # SEE-1720 M-2②：具名上限状态
-        return rec
-    except GutTimeoutError as e:
-        return {"script": name, "rc": None, "out": "", "error": str(e),
-                "error_kind": "timeout"}
-    except Exception as e:  # noqa: BLE001 — 单脚本失败不断链
-        return {"script": name, "rc": None, "out": "", "error": str(e),
-                "error_kind": "error"}
+        try:
+            r, _w = _run_one_gut(root, argv_gut, timeout_s,
+                                 env=env, gate_root=root)
+            rec = _execution_record(
+                name, r.returncode,
+                (r.stdout or "") + "\n" + (r.stderr or ""))
+            cap = _leg_cap_status(r)
+            if cap:
+                rec["gqt_status"] = cap   # SEE-1720 M-2②：具名上限状态
+            return rec
+        except GutTimeoutError as e:
+            return {"script": name, "rc": None, "out": "", "error": str(e),
+                    "error_kind": "timeout"}
+        except Exception as e:  # noqa: BLE001 — 单脚本失败不断链
+            return {"script": name, "rc": None, "out": "", "error": str(e),
+                    "error_kind": "error"}
+    finally:
+        force_rmtree(Path(home), "increment rerun home")
+        force_rmtree(Path(tmpdir), "increment rerun tmp")
 
 
 def _increment_backup_stage(root: Path, started_files: "dict[str, str]",
@@ -232,6 +243,12 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
         from .shadowio import force_rmtree
 
         force_rmtree(backup_dir, "increment backup")
+    # SEE-1805 §3.5：耗时采集（xdg 由调用方读回 sink 后清理，这里在
+    # 清理前读——注册表 consume=False，不干扰调用方的归属读回）。
+    if results:
+        from .shadowio import persist_duration_summary
+
+        persist_duration_summary(root, run_uuid, xdg_homes)
     return results, xdg_homes
 
 
@@ -354,12 +371,23 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
             abs_p.write_text(text, encoding="utf-8")
         xdg = tempfile.mkdtemp(prefix=f"gqt-incr-gh-{run_uuid[:8]}-")
         xdg_homes.append(xdg)
+        home = tempfile.mkdtemp(prefix=f"gqt-incr-gh-home-{run_uuid[:8]}-")
+        tmpdir = tempfile.mkdtemp(
+            prefix=f"gqt-incr-gh-tmp-{run_uuid[:8]}-")
         argv = [f"-gdir={gen_res}",
                 "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
         env = dict(os.environ)
         env["XDG_DATA_HOME"] = xdg
-        r, _w = _run_one_gut(root, argv, timeout_s, env=env,
-                             gate_root=root)
+        env["HOME"] = home
+        env["TMPDIR"] = tmpdir
+        try:
+            r, _w = _run_one_gut(root, argv, timeout_s, env=env,
+                                 gate_root=root)
+        finally:
+            from .shadowio import force_rmtree
+
+            force_rmtree(Path(home), "increment gherkin home")
+            force_rmtree(Path(tmpdir), "increment gherkin tmp")
         full_out = (r.stdout or "") + "\n" + (r.stderr or "")
         _cap = _leg_cap_status(r)
         if _cap:
@@ -433,6 +461,11 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
     for rel, item in templates.items():
         attr_by_rel[rel] = _read_attr_merged(root, run_uuid, rel,
                                              xdg_homes)
+    # SEE-1805 §3.5：耗时采集在注册表消费读回之前（consume=False 读注册
+    # 表 join 身份，随后 consume=True 的归属读回不受影响）。
+    from .shadowio import persist_duration_summary
+
+    persist_duration_summary(root, run_uuid, xdg_homes)
     registries = _read_registries(root, run_uuid, xdg_homes,
                                   consume=True)
     fid_by_line = {rel: _fid_by_line_from_registry(it["registry"])

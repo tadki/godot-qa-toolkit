@@ -262,6 +262,64 @@ def _last_measured_cost(doc: dict) -> "str | float":
     return "unknown"
 
 
+def _evaluate_fresh(root: str, files: "list[str]",
+                    env_subkey_provider=None) -> dict:
+    """组合读门（SEE-1805 R2，单源）：``_build_plan`` 现行六面及因素
+    ∪ 账本记录失配——两者皆净才 fresh（读门不窄于六面/裸读，I1）。字段
+    名与现行 ``status`` 完全对齐，另有 ``mismatches``（结构化完整清单）
+    与 ``stale_records`` 新键；``would_refresh``/``reason`` 如实透传
+    plan（不硬编码 ``increment``）。账本层失配文案逐失配文件独立成
+    factors 条目（文件路径与记录 identity 可查）。"""
+    from .ledger_key import collect_ledger_record_mismatches
+    from .ledger_projection import project_legacy_doc
+    from .ledger_store import read_heads
+
+    if read_heads(root) is None:
+        raise RuntimeError(
+            "_evaluate_fresh requires ledger heads (caller checks)")
+    try:
+        doc = _load_map_doc(root)
+    except BaselineSourceError:
+        doc = project_legacy_doc(root)
+    if doc is None:
+        return {"present": False, "fresh": False,
+                "factors": ["no attribution map and no ledger projection"],
+                "would_refresh": "create",
+                "scope": ["attribution map missing"], "reason": None,
+                "last_cost": "unknown", "mismatches": [],
+                "stale_records": []}
+    plan = _build_plan(root, doc, files)
+    rec = collect_ledger_record_mismatches(
+        root, env_subkey_provider=env_subkey_provider)
+    ledger_factors = [
+        f"ledger_record:{m.get('identity')}:{m.get('reason')}:"
+        f"{m.get('file') if m.get('file') is not None
+            else (m.get('field') or m.get('kind'))}"
+        for m in rec["mismatches"]]
+    factors = list(plan.factors) + ledger_factors
+    fresh = (plan.would_refresh is None) and rec["fresh"]
+    would_refresh = plan.would_refresh \
+        if plan.would_refresh is not None \
+        else ("increment" if not rec["fresh"] else None)
+    reason = plan.reason if plan.reason is not None \
+        else ("ledger_records_stale" if not rec["fresh"] else None)
+    out = {"present": True, "fresh": fresh, "factors": factors,
+           "would_refresh": would_refresh, "reason": reason,
+           "scope": sorted({f.split(":", 1)[0] for f in factors}),
+           "last_cost": _last_measured_cost(doc),
+           "mismatches": [{"kind": "map_factor", "text": f}
+                          for f in plan.factors] + rec["mismatches"],
+           "stale_records": rec["stale_records"]}
+    if fresh:
+        from .map_source import default_map_path
+
+        pdoc = project_legacy_doc(root)
+        if isinstance(pdoc, dict):
+            out["view"] = MapView(root, pdoc, map_path=map_path(
+                Path(root)) or default_map_path(Path(root)))
+    return out
+
+
 def status(project_root: str, files: "list[str] | None" = None) -> dict:
     """只读维护动作：零续新、零 GUT、零 import、零写盘。
 
@@ -271,9 +329,16 @@ def status(project_root: str, files: "list[str] | None" = None) -> dict:
     字符串反推）；`view` 为 fresh 时的薄只读视图（契约违反不下发，
     None，§SPEC-035/S5）；map 缺失 → present=False /
     would_refresh="create"。P3c 起唯一实现在本模块
-    （`map_contract.status` 为公共门面再导出）。"""
+    （`map_contract.status` 为公共门面再导出）。
+
+    SEE-1805：有账本（``heads``）时走 ``_evaluate_fresh`` 组合门（现行
+    因素 ∪ 记录失配，R2）；无账本保持原函数体不动（旧 JSON 行为零变）。"""
     files = files or []
     root = str(Path(project_root).resolve())
+    from .ledger_store import read_heads
+
+    if read_heads(root) is not None:
+        return _evaluate_fresh(root, files)
     try:
         doc = _load_map_doc(root)
     except BaselineSourceError as e:

@@ -1,0 +1,257 @@
+"""SEE-1805 §SPEC-009：隔离执行——固定槽复用目录只同步变更、独立
+HOME/TMPDIR、沿用 GlobalGodotGate 并发闸（D12）、源树零改动、
+_run_shard_leg 复用同槽。
+
+零真 Godot：引擎拉起一律公开 `engine.spawn_godot` 桩；GUT 探针
+`shadowio._run_one_gut` 桩（既有同缝）。"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from godot_qa_toolkit.gutexec import engine
+from godot_qa_toolkit.gutexec import exec_slot
+from godot_qa_toolkit.measurement import arms
+from godot_qa_toolkit.measurement import shadowio
+
+from tests.unit.attribution_fixtures import install_recipe
+
+
+def _proj(tmp_path: Path) -> Path:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    install_recipe(proj)
+    (proj / "prod.gd").write_text("extends Node\n", encoding="utf-8")
+    (proj / "tests" / "unit").mkdir(parents=True, exist_ok=True)
+    (proj / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\n", encoding="utf-8")
+    return proj
+
+
+def _tree_sha(root: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and ".qa-cache" not in p.relative_to(root).parts:
+            h.update(str(p.relative_to(root)).encode("utf-8"))
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+# ───────────────── 增量同步 ─────────────────
+
+
+def test_second_sync_copies_zero_and_inodes_stable(tmp_path):
+    """二次同步 copied==0 且文件 inode 不变（只同步变更、复用固定目录）。"""
+    proj = _proj(tmp_path)
+    with exec_slot.acquire_exec_slot(str(proj), group="sync") as slot:
+        d1 = exec_slot.sync_slot_tree(slot.root, proj)
+        assert d1["copied"] >= 3, d1
+        target = slot.root / "prod.gd"
+        ino1 = target.stat().st_ino
+        d2 = exec_slot.sync_slot_tree(slot.root, proj)
+        assert d2["copied"] == 0, d2
+        assert d2["deleted"] == 0, d2
+        assert target.stat().st_ino == ino1
+
+
+def test_sync_change_copies_delete_removes(tmp_path):
+    """改 1 拷 1；删 1 删 1（槽内不残留源树已删文件）。"""
+    proj = _proj(tmp_path)
+    with exec_slot.acquire_exec_slot(str(proj), group="sync") as slot:
+        exec_slot.sync_slot_tree(slot.root, proj)
+        (proj / "prod.gd").write_text("extends Node\n# drift\n",
+                                      encoding="utf-8")
+        d = exec_slot.sync_slot_tree(slot.root, proj)
+        assert d["copied"] == 1 and d["deleted"] == 0, d
+        (proj / "tests" / "unit" / "test_a.gd").unlink()
+        d = exec_slot.sync_slot_tree(slot.root, proj)
+        assert d["deleted"] == 1 and d["copied"] == 0, d
+        assert not (slot.root / "tests" / "unit" / "test_a.gd").exists()
+
+
+def test_sync_symlink_becomes_regular_file(tmp_path):
+    """源树 symlink 在槽内解引用为普通文件（不硬链、零写穿）。"""
+    proj = _proj(tmp_path)
+    real = proj / "prod.gd"
+    link = proj / "tests" / "unit" / "link.gd"
+    link.symlink_to(real)
+    with exec_slot.acquire_exec_slot(str(proj), group="sync") as slot:
+        d = exec_slot.sync_slot_tree(slot.root, proj)
+        assert d["symlinks_dereferenced"] >= 1, d
+        target = slot.root / "tests" / "unit" / "link.gd"
+        assert target.is_file() and not target.is_symlink()
+        assert target.read_text(encoding="utf-8") == \
+            real.read_text(encoding="utf-8")
+        assert not target.samefile(real), "槽内必须自有 inode"
+
+
+# ───────────────── 槽租约与环境隔离 ─────────────────
+
+
+def test_slot_env_home_tmpdir_distinct_and_non_host(tmp_path):
+    """槽间 HOME/TMPDIR 互异且非宿主值，全部落在槽目录内。"""
+    proj = _proj(tmp_path)
+    host_home = os.environ.get("HOME", "")
+    envs = []
+    with exec_slot.acquire_exec_slot(str(proj), group="env") as s1:
+        with exec_slot.acquire_exec_slot(str(proj), group="env") as s2:
+            envs.append(exec_slot.slot_env(s1.root))
+            envs.append(exec_slot.slot_env(s2.root))
+            assert envs[0]["HOME"] != envs[1]["HOME"]
+            assert envs[0]["TMPDIR"] != envs[1]["TMPDIR"]
+    for env in envs:
+        assert env["HOME"] != host_home
+        assert env["TMPDIR"] != os.environ.get("TMPDIR", "")
+        assert str(proj) in env["HOME"], "隔离目录锚项目槽内"
+
+
+def test_pool_size_follows_gate_env(tmp_path, monkeypatch):
+    """pool_size 默认 max(1, engine.slot_capacity())，随
+    GQT_GLOBAL_GODOT_SLOTS 生效。"""
+    proj = _proj(tmp_path)
+    monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "2")
+    assert exec_slot.pool_size(str(proj)) == 2
+    assert engine.slot_capacity() == 2
+
+
+def test_slot_lease_exclusive_and_timeout(tmp_path, monkeypatch):
+    """单槽 flock 租约：并发获取拿不同槽；租约耗尽时具名超时。"""
+    proj = _proj(tmp_path)
+    monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "1")
+    with exec_slot.acquire_exec_slot(str(proj), group="gate",
+                                     wait_timeout_s=0.5) as s1:
+        assert (s1.root / exec_slot.SLOT_MARK).is_file()
+        with pytest.raises(engine.GateWaitTimeoutError):
+            with exec_slot.acquire_exec_slot(str(proj), group="gate",
+                                             wait_timeout_s=0.2):
+                pass
+
+
+def test_gate_spawn_peak_capped_under_slots_env(tmp_path, monkeypatch):
+    """GQT_GLOBAL_GODOT_SLOTS=2：真 GlobalGodotGate + 公开
+    engine.spawn_godot 桩，4 worker 并发峰值 ≤2。"""
+    proj = _proj(tmp_path)
+    monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "2")
+    lock = __import__("threading").Lock()
+    peak = {"cur": 0, "max": 0}
+
+    def _spawn(argv, **kwargs):
+        with lock:
+            peak["cur"] += 1
+            peak["max"] = max(peak["max"], peak["cur"])
+        time.sleep(0.03)
+        with lock:
+            peak["cur"] -= 1
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(engine, "spawn_godot", _spawn)
+
+    def _worker(i: int) -> None:
+        with exec_slot.acquire_exec_slot(str(proj), group="peak",
+                                         wait_timeout_s=30) as slot:
+            with engine.GlobalGodotGate(str(proj), wait_timeout_s=30):
+                engine.spawn_godot(["godot", "--version"], cwd=str(proj))
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(_worker, range(4)))
+    assert 1 <= peak["max"] <= 2, peak
+
+
+# ───────────────── 分片腿接线：同槽复用 + 源树零改动 ─────────────────
+# 经公开 run_arm 驱动（E4a：新测试零私有引用）；引擎拉起一律公开
+# spawn_godot 桩（shadowio 再导出名）。
+
+
+def _leg_proj(tmp_path: Path) -> Path:
+    proj = _proj(tmp_path)
+    (proj / "tests" / "unit" / "helper_0.gd").write_text(
+        "extends Node\n", encoding="utf-8")
+    (proj / "project.godot").write_text("config_version=5\n",
+                                        encoding="utf-8")
+    gut = proj / "addons" / "gut" / "gut_cmdln.gd"
+    gut.parent.mkdir(parents=True, exist_ok=True)
+    gut.write_text("extends SceneTree\n", encoding="utf-8")
+    return proj
+
+
+def _stub_leg(tmp_path, monkeypatch):
+    seen = []
+
+    def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
+                    cwd=None, env=None):
+        seen.append({"cwd": str(cwd),
+                     "home": (env or {}).get("HOME", ""),
+                     "tmp": (env or {}).get("TMPDIR", ""),
+                     "xdg": (env or {}).get("XDG_DATA_HOME", "")})
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
+    return seen
+
+
+def _leg_prepared(proj: Path) -> dict:
+    from godot_qa_toolkit.registry.functions import build_file_registry
+    from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
+
+    prod = proj / "prod.gd"
+    src = prod.read_text(encoding="utf-8")
+    registry = build_file_registry(src, file_label="prod.gd")
+    manifest = build_probe_manifest_v2(src, registry)
+    return {"prod.gd": {
+        "abs": str(prod), "src": src, "template": src,
+        "template_attr": src, "probe_lines": [], "block_map": {},
+        "probe_manifest": manifest, "registry": registry}}
+
+
+def _tree_sha_ex(root: Path) -> str:
+    """源树 sha（排除 .qa-cache/.dev 工具目录——源代码与测试面零改动
+    的断言口径）。"""
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root)
+        if any(part in (".qa-cache", ".dev") for part in rel.parts):
+            continue
+        h.update(str(rel).encode("utf-8"))
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def test_run_arm_leg_reuses_slot_source_untouched(tmp_path, monkeypatch):
+    """腿级隔离（公开 run_arm 驱动）：连续两腿复用同槽（固定目录 +
+    SLOT_MARK manifest）、独立 HOME/TMPDIR 非宿主锚槽内、gate 锚真实
+    项目根、源树零改动（shadow_instrument 两形态）。"""
+    proj = _leg_proj(tmp_path)
+    seen = _stub_leg(tmp_path, monkeypatch)
+    sha0 = _tree_sha_ex(proj)
+    recipe = {"gut_face": {"dirs": ["res://tests/unit"]}}
+    prepared = _leg_prepared(proj)
+    for shadow_instrument in (False, True):
+        arms.run_arm(
+            "gut_full", root=proj, prepared=dict(prepared), recipe=recipe,
+            test_attribution=True, attribution_causal=False,
+            shadow_instrument=shadow_instrument, shard_width=1,
+            timeout_s=10)
+    sha1 = _tree_sha_ex(proj)
+    assert sha0 == sha1, "源树零改动（槽化后源树不再被腿触碰）"
+    assert len(seen) >= 2, seen
+    assert seen[0]["cwd"] == seen[-1]["cwd"], "连续两腿复用同槽"
+    slot_root = Path(seen[0]["cwd"])
+    assert seen[0]["cwd"] != str(proj), "运行根是槽副本而非源树"
+    assert (slot_root / exec_slot.SLOT_MARK).is_file()
+    assert (proj / ".qa-cache" / "gqt-godot-slots").is_dir(), \
+        "gate 锚真实项目根（跨进程闸槽目录在真实根下）"
+    for s in seen:
+        assert s["home"] and s["home"] != os.environ.get("HOME", "")
+        assert s["tmp"] and s["tmp"] != os.environ.get("TMPDIR", "")
+        assert str(slot_root) in s["home"], "HOME 锚槽内"
+    assert (proj / "prod.gd").read_text(encoding="utf-8") == \
+        "extends Node\n", "源树生产文件未被插桩触碰"

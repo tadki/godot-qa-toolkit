@@ -61,13 +61,14 @@ from .probe_templates import (
     _PRE_HOOK_RELPATH,
 )
 from .shadowio import (
-    _cleanup_shadow,
-    _prepare_shadow,
     _shard_groups,
     leg_cap_status,
 )
 
 from .attribution import _collect_attribution
+
+# SEE-1805 §3.6：隔离槽租约承担 shadow mkdtemp/rmtree 生命周期
+from ..gutexec import exec_slot
 
 
 
@@ -90,19 +91,16 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
                     sink_by_rel: dict, manifest_by_rel: dict,
                     shard_log_dir: str | None,
                     xdg_homes: list[str]) -> "tuple[list[dict], frozenset]":
-    """单分片逐 rep 执行 GUT（独立 XDG user:// + 运行时 PID sink）；
-    adaptive_reps 时分片局部累计并集停止增长即提前锁定（判据与
-    §SPEC-062C 一致：∪(1..k)==∪(1..N)；无全局 barrier）。"""
+    """单分片逐 rep 执行 GUT（``exec_slot.rep_env_for`` 单源：槽内独立
+    HOME/TMPDIR/XDG 复用固定目录；非槽根保持 per-rep mkdtemp XDG 形态）；
+    adaptive_reps 时分片局部累计并集停止增长即提前锁定（§SPEC-062C）。"""
     rep_records: list[dict] = []
     no_growth_rounds = 0
     for rep in range(reps):
-        xdg = tempfile.mkdtemp(
-            prefix=f"gqt-shard-{run_uuid[:8]}-{idx}-r{rep}-")
-        # §SPEC-060e：mkdtemp 成功即注册进闭包共享的
-        # xdg_homes——任何异常路径都由外层 finally 清理
-        xdg_homes.append(xdg)
-        env = dict(os.environ)
-        env["XDG_DATA_HOME"] = xdg
+        env, xdg = exec_slot.rep_env_for(shadow, run_uuid, idx, rep)
+        # §SPEC-060e：环境就绪即注册进 xdg_homes（槽 xdg 去重注册一次）
+        if xdg not in xdg_homes:
+            xdg_homes.append(xdg)
         try:
             from .shadowio import _run_one_gut as _run_gut
             r, _w = _run_gut(shadow, args, timeout_s,
@@ -160,36 +158,34 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
                    shadow_hook_files: list[tuple[str, str]],
                    shard_log_dir: str | None,
                    xdg_homes: list[str]) -> dict:
-    """单分片：shadow 准备（rep 间复用）→ 逐 rep GUT → 还原清理。"""
+    """单分片：隔离槽租约（复用固定目录、增量实拷、gate 锚真实根）。"""
 
     from .probe_templates import _PRE_HOOK_RELPATH
 
     idx, plan = ip
     args = list(plan["args"]) + [
         "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
-    shadow = None
-    shadow_disclosure: dict = {}
     _t_shard = time.monotonic()
     print(f"measure: arm={name} shard={idx + 1}/{len(plans)} "
           f"rep=0/{reps} start", file=sys.stderr)
-    try:
-        # §SPEC-056：分片独立 project shadow（rep 间复用）
-        shadow, shadow_disclosure = _prepare_shadow(
-            root, run_uuid, idx)
+    slot_disclosure: dict = {}
+    with exec_slot.acquire_exec_slot(str(root), group="arms") as slot:
+        try:
+            exec_slot.sync_slot_tree(slot.root, root, slot_disclosure)
+        except exec_slot.SlotSyncError as e:
+            # 只读目录内悬空链接：shadow 契约同形具名失败
+            raise MeasurementError(str(e)) from e
         if shadow_instrument:
-            _instrument_shadow(shadow, inst_by_rel, shadow_hook_files)
+            _instrument_shadow(slot.root, inst_by_rel, shadow_hook_files)
         rep_records, _pu = _shard_run_reps(
-            root, shadow, args, run_uuid, name, idx, reps, timeout_s,
+            root, slot.root, args, run_uuid, name, idx, reps, timeout_s,
             adaptive_reps, prev_union, sink_by_rel, manifest_by_rel,
             shard_log_dir, xdg_homes)
-    finally:
-        _cleanup_shadow(shadow)
-    # §SPEC-071 H1：shadow symlink 消解行为显式披露（解引用/悬空移除）
     print(f"measure: arm={name} shard={idx + 1}/{len(plans)} "
           f"done s={round(time.monotonic() - _t_shard, 1)}",
           file=sys.stderr)
     return {"plan": plan, "reps": rep_records,
-            "shadow_disclosure": shadow_disclosure}
+            "shadow_disclosure": slot_disclosure}
 
 
 
@@ -1051,6 +1047,10 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
             identity_rewrite = _gherkin_identity_rewrite(
                 root, gherkin.get("groups") or [],
                 gherkin.get("identities") or {})
+        # SEE-1805 §3.5：耗时采集（xdg 清理前，注册表 consume=False）
+        if test_attribution:
+            from .shadowio import persist_duration_summary
+            persist_duration_summary(root, run_uuid, xdg_homes)
         attribution = _collect_attribution(
             test_attribution, root, run_uuid, name,
             sink_by_rel, xdg_homes, prepared=prepared,

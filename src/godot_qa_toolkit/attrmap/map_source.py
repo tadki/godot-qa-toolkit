@@ -503,6 +503,17 @@ def load_map(path: str | Path) -> dict:
     return doc
 
 
+def read_map_doc_soft(project_root: str | Path) -> "tuple[str | None, dict | None]":
+    """旧图回退读点（S6 reads_via_contract，SEE-1810 DEF-1）：地图模块
+    之外的读方经此取默认位置地图 (path, doc)，不裸调 map_path/load_map；
+    无图返回 (None, None)（软语义——调用方按 map_missing 保数据判 stale），
+    坏图具名抛 SelectionError（调用方按 map_unusable 处理）。"""
+    path = map_path(Path(project_root))
+    if not path:
+        return None, None
+    return path, load_map(path)
+
+
 @lru_cache(maxsize=8)
 def test_scripts_by_name(project_root: str) -> dict[str, tuple[str, ...]]:
     """测试脚本名 → res:// 路径元组（同名多路径保留全部，由调用方披露）。"""

@@ -202,17 +202,29 @@ def _import_attr(module_name: str, attr: str):
     return mod, getattr(mod, attr)
 
 
+def _norm_exec_root(v, root: str, home: str) -> str:
+    """槽化执行根身份归一（SEE-1810 DEF-5 保真度）：D12 后引擎腿在
+    `<ROOT>/.qa-cache/gqt-exec-slots/…` 槽内拉起，录制件的语义身份是
+    项目根——槽副本路径折叠回 {ROOT}；其余路径归一不变。站点顺序、
+    gut_args、输出回放校验全部保持。"""
+    v = str(v)
+    marker = str(root).rstrip("/") + "/.qa-cache/gqt-exec-slots/"
+    if v.startswith(marker):
+        v = root
+    return normalize_text(v, root, home)
+
+
 def _sig_mutation_cold_gut(args, kwargs, root: str, home: str) -> dict:
     proj = args[0] if args else kwargs.get("project_root", "")
     tests_glob = args[2] if len(args) > 2 else kwargs.get("tests_glob")
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "tests_glob": tests_glob}
 
 
 def _sig_measurement_gut(args, kwargs, root: str, home: str) -> dict:
     proj = args[0] if args else kwargs.get("project_root", "")
     gut_args = args[1] if len(args) > 1 else kwargs.get("gut_args", [])
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "gut_args": [normalize_text(str(a), root, home)
                          for a in (gut_args or [])]}
 
@@ -236,7 +248,7 @@ def _sig_probe_hits(args, kwargs, root: str, home: str) -> dict:
     # _read_hits(project_root, sink_name, manifest)
     proj = args[0] if args else kwargs.get("project_root", "")
     sink = args[1] if len(args) > 1 else kwargs.get("sink_name")
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "sink": sink}
 
 
@@ -253,7 +265,7 @@ def _sig_registries(args, kwargs, root: str, home: str) -> dict:
     proj = args[0] if args else kwargs.get("project_root", "")
     run_uuid = args[1] if len(args) > 1 else kwargs.get("run_uuid", "")
     consume = args[3] if len(args) > 3 else kwargs.get("consume", True)
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "run_uuid": normalize_text(str(run_uuid), root, home),
             "consume": bool(consume)}
 

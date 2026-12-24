@@ -291,11 +291,13 @@ def _evaluate_fresh(root: str, files: "list[str]",
     plan = _build_plan(root, doc, files)
     rec = collect_ledger_record_mismatches(
         root, env_subkey_provider=env_subkey_provider)
-    ledger_factors = [
-        f"ledger_record:{m.get('identity')}:{m.get('reason')}:"
-        f"{m.get('file') if m.get('file') is not None
-            else (m.get('field') or m.get('kind'))}"
-        for m in rec["mismatches"]]
+    ledger_factors = []
+    for m in rec["mismatches"]:
+        # 先赋值再插值（§SPEC-066：跨行单引号 f-string 是 3.12+ 语法）
+        tail = m.get("file") if m.get("file") is not None \
+            else (m.get("field") or m.get("kind"))
+        ledger_factors.append(
+            f"ledger_record:{m.get('identity')}:{m.get('reason')}:{tail}")
     factors = list(plan.factors) + ledger_factors
     fresh = (plan.would_refresh is None) and rec["fresh"]
     would_refresh = plan.would_refresh \

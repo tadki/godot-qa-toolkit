@@ -109,7 +109,7 @@ class LazyScenarioGodot:
         if ".gqt-run-" in cmd:
             return self._resp(0, self._acceptance_flow(cmd, k.get("env") or {}))
         if "-gpre_run_script=" in cmd:
-            self._write_sinks(k.get("env") or {})
+            self._write_sinks(k.get("env") or {}, cmd)
             if self.scenario == "green":
                 # SEE-1631 §SPEC-019：全绿场景（插桩零失败）
                 return self._resp(0, _FAIL_FLOW.replace("[Failed]", "[Passed]"))
@@ -135,7 +135,7 @@ class LazyScenarioGodot:
         m = re.search(r"-gdir=res://(\S+)/generated", cmd)
         if not m:
             return ""
-        self._write_sinks(env)
+        self._write_sinks(env, cmd)
         gen = self.root / m.group(1) / "generated"
         parts = []
         for man_path in sorted(gen.glob("*.manifest.json")):
@@ -146,14 +146,19 @@ class LazyScenarioGodot:
                 parts.append("* " + att["test_name"])
         return "\n".join(parts)
 
-    def _write_sinks(self, env: dict) -> None:
-        pg = self.root / "project.godot"
+    def _write_sinks(self, env: dict, cmd: str = "") -> None:
+        # SEE-1810 保真度（DEF-4）：槽化后插桩文本只在执行根（`--path`
+        # 槽）内——取证按执行根，缺省回落构造根
+        from tests.support.execroot import exec_root_of
+
+        src_root = exec_root_of(cmd, self.root)
+        pg = src_root / "project.godot"
         proj = re.search(r'config/name\s*=\s*"([^"]+)"',
                          pg.read_text(encoding="utf-8")).group(1)
         xdg = env.get("XDG_DATA_HOME")
         dest = (Path(xdg) / "godot" / "app_userdata" / proj
-                if xdg else self.root)
-        for gd in self.root.glob("src_game/*.gd"):
+                if xdg else src_root)
+        for gd in src_root.glob("src_game/*.gd"):
             src = gd.read_text(encoding="utf-8")
             # runtime-pid sink 形态 + 三种探针点数形态（与 canonical
             # FakeGodot 同款：direct 逐 id 函数 / R3 store_string / R4 flag）

@@ -4,8 +4,9 @@
 不变量闭环）。
 
 依赖：ledger_store / ledger_key（单向链尾）；旧图回退只读
-``map_source.load_map`` 与 ``map_fresh.assert_map_fresh`` 公开函数
-（map_fresh 不回指本模块，无环；map_source 无 map_contract 回接）。"""
+``map_source.read_map_doc_soft`` 与 ``map_fresh.assert_map_fresh`` 公开
+函数（map_fresh 不回指本模块，无环；map_source 无 map_contract 回接；
+S6：不裸调 map_path/load_map）。"""
 
 from __future__ import annotations
 
@@ -80,25 +81,24 @@ def _ledger_candidates(root: str, rel: str, line: int,
 
 
 def _legacy_fallback(root: str, rel: str, line: int) -> dict:
-    """无账本回退：``load_map`` + ``assert_map_fresh``（公开函数）判整体
-    新鲜；失配整体 stale 且保留数据不拒查。"""
+    """无账本回退：``read_map_doc_soft`` + ``assert_map_fresh``（公开
+    函数）判整体新鲜；失配整体 stale 且保留数据不拒查。"""
     from ..map_errors import BaselineSourceError
     from .map_fresh import assert_map_fresh
-    from .map_source import SelectionError, load_map, map_path
+    from .map_source import SelectionError, read_map_doc_soft
 
     out = _empty_result(rel, line)
-    path = map_path(Path(root))
-    if not path:
-        out["stale"] = True
-        out["details"] = [{"identity": None, "kind": "map_missing",
-                           "file": None, "reason": "map_missing"}]
-        return out
     try:
-        doc = load_map(path)
+        path, doc = read_map_doc_soft(root)
     except SelectionError as e:
         out["stale"] = True
         out["details"] = [{"identity": None, "kind": "map_unusable",
                            "file": None, "reason": str(e)}]
+        return out
+    if not path:
+        out["stale"] = True
+        out["details"] = [{"identity": None, "kind": "map_missing",
+                           "file": None, "reason": "map_missing"}]
         return out
     try:
         assert_map_fresh(root, doc, [])

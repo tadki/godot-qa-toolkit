@@ -519,7 +519,18 @@ def _read_registries(root: Path, run_uuid: str, xdg_homes: list[str],
                      consume: bool = True
                      ) -> tuple[dict[int, dict[int, str]], dict[int, dict[int, str]]]:
     """§SPEC-083：读回每进程组合注册表 `qa-cov-attr-tests-<uuid>-<pid>.txt`
-    → ({pid: {slot: identity}}, {pid: {slot: identity}})（test/script 分表）。"""
+    → ({pid: {slot: identity}}, {pid: {slot: identity}})（test/script 分表）。
+
+    回放接缝站点（`registries`）打在本函数上——只承载判定读；耗时采集
+    的 consume=False 旁读走 `_read_registries_peek`（SEE-1810 DEF-5：
+    该读是本 PR 新增的非判定消费，不占录制件条目、不进回放序）。"""
+    return _read_registries_peek(root, run_uuid, xdg_homes, consume)
+
+
+def _read_registries_peek(root: Path, run_uuid: str, xdg_homes: list[str],
+                          consume: bool = True
+                          ) -> tuple[dict[int, dict[int, str]],
+                                     dict[int, dict[int, str]]]:
     name = f"qa-cov-attr-tests-{run_uuid}-*.txt"
     tests: dict[int, dict[int, str]] = {}
     scripts: dict[int, dict[int, str]] = {}
@@ -591,7 +602,7 @@ def persist_duration_summary(project_root, run_uuid: str,
     import time as _time
 
     root = Path(project_root)
-    tables = _read_registries(root, run_uuid, xdg_homes, consume=False)
+    tables = _read_registries_peek(root, run_uuid, xdg_homes, consume=False)
     durations = read_attr_durations(root, run_uuid, xdg_homes,
                                     consume=consume)
     entries = durations_by_identity(tables, durations)

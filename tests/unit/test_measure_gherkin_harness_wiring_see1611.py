@@ -143,7 +143,10 @@ def test_flow_never_copies_any_harness(tmp_path, monkeypatch):
         copy_calls.append((src, dst))
         return real_copy(src, dst, *a, **k)
 
-    monkeypatch.setattr(arms.shutil, "copyfile", spy_copy)
+    # SEE-1810 保真度（DEF-3）：槽化后 arms 不再 import shutil，观察点
+    # 改打 shutil.copyfile 本体——槽同步 _copy_regular 走 os.replace，
+    # 不会误报；语义与强度不变（flow 路径零 copyfile）。
+    monkeypatch.setattr(_shutil, "copyfile", spy_copy)
     out = arms.run_gherkin_flow(
         root=root, recipe={"gherkin_face": {"features": [{"key": "k1"}]}},
         gherkin_keys=["k1"], gherkin_shards=1,

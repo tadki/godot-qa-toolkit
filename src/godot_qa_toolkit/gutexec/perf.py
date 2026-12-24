@@ -30,7 +30,7 @@ from ._perf_ledger import (_Coordinator, CoordinatorBusyError,
                            LedgerUnavailableError, LedgerWaitTimeout,
                            acquire as _ledger_acquire_impl, budget_root,
                            peek_root, release, scan_committed, worker_init,
-                           add_engine_credit, sub_engine_credit)
+                           ensure_engine_credit, sub_engine_credit)
 from . import _perf_model as _model
 # SEE-1802 低 1：schema/词表常量单源 `_perf_model`，此处导入消重（公开
 # 名空间不变——`perf.PERF_SCHEMA` 等仍可经本模块访问）。
@@ -465,7 +465,7 @@ class Hold:
             _tl_window_push(self._plan)
             # SEE-1802 2B 返修（设计 §87）：进程本地引擎 credit 按计划
             # engine_slots 充值（组合引擎门本地消费，零账本 IO）。
-            add_engine_credit(self._engine_slots)
+            ensure_engine_credit(self._engine_slots)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:

@@ -674,21 +674,21 @@ def get_active(lease_id: str) -> "dict | None":
     return _ACTIVE.get(lease_id)
 
 
-# SEE-1802 返修（设计 §87/§777）：唯一进程本地引擎 credit——窗口充值/
-# 扣回（允许负值守恒），引擎门消费/归还；worker_init 重置 1 份。钩子
-# 供 perf 注册 fork 会话清理。
+# SEE-1802 返修（设计 §87/§777）：唯一进程本地引擎 credit——窗口注入
+# （下限语义）/扣回（负值守恒），引擎门消费/归还；worker_init 重置 1 份。
 _LOCAL_ENGINE_CREDIT: dict = {"n": 0}
 _CREDIT_LOCK = threading.Lock()
 _WORKER_CLEANUP_HOOKS: list = []
 
 
-def add_engine_credit(n: int) -> None:
+def ensure_engine_credit(n: int) -> None:
+    """窗口注入：确保池不低于本窗口批准份额；负残留由归还对冲。"""
     with _CREDIT_LOCK:
-        _LOCAL_ENGINE_CREDIT["n"] += max(0, int(n))
+        _LOCAL_ENGINE_CREDIT["n"] = max(_LOCAL_ENGINE_CREDIT["n"], int(n))
 
 
 def sub_engine_credit(n: int) -> None:
-    # SEE-1802 返修高 C：允许负值（截断会留无主免费 credit），归还严格对冲。
+    # 返修高 C：允许负值（截断会留无主免费 credit），归还严格对冲。
     with _CREDIT_LOCK:
         _LOCAL_ENGINE_CREDIT["n"] -= max(0, int(n))
 

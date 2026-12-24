@@ -287,6 +287,11 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
     st1 = _evaluate_fresh(root, files)
     if st1["fresh"]:
         export_legacy_map(root)
+        # LOW-1：非回退写回清除旧回退披露（meta None 值 = merge_heads
+        # 删除该键），原因码不滞留
+        from .ledger_store import merge_heads as _mh
+
+        _mh(root, {"meta": {"ledger_fallback": None}})
         final = project_legacy_doc(root)
         return (final if isinstance(final, dict) else doc), {}
     if full_arms >= {"gut_full", "gherkin"}:
@@ -355,7 +360,7 @@ def _run_full_fallback(root: str, files: "list[str]", doc: dict,
     if renew_budget_s is not None and renew_deadline is not None:
         remaining = renew_deadline - _time.monotonic()
         effective_timeout = min(timeout_s, max(remaining, 1e-6))
-    t_fb_start = _time.time()
+    t_fb_start = _time.monotonic()
     unfilled = sorted({str(s.get("identity"))
                        for s in (st1.get("stale_records") or [])})
     _prepare_full_rebuild(

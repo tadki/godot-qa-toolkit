@@ -1,9 +1,18 @@
-"""SEE-1805 §SPEC-009：执行隔离槽——固定槽目录复用、增量实拷同步（不
-硬链）、单槽 flock 租约、独立 HOME/TMPDIR/XDG、gate_root 解析回真实
-项目根（GlobalGodotGate 锚真实根沿用既有跨进程闸，D12）。
+"""SEE-1805 §SPEC-009：执行隔离槽——固定槽目录复用、manifest 增量实拷
+同步（不硬链、不逐文件重算 sha）、单槽 flock 租约（有界等待）、独立
+HOME/TMPDIR/XDG、gate_root 解析回真实项目根（GlobalGodotGate 锚真实根
+沿用既有跨进程闸，D12）。
 
 锁顺序纪律：单槽租约 → GlobalGodotGate（闸在租约内）；账本
 ``heads.lock`` 绝不与槽租约嵌套（账本短锁只在无租约上下文里取）。
+
+同步契约（M-1 定稿）：``sync_slot_tree(source_root, slot_root,
+manifest_path=None)``——manifest 落 ``<slot 父目录>/.manifests/<slot
+名>.json`` 记录源 ``(size, mtime_ns)``；未变且槽内 size 相符 → 跳过
+（``skipped``，不重算 sha）；变更/新增经 tmp+``os.replace`` 写槽
+（``copied``）；manifest 有而源已删 → 删槽内文件（``removed``，槽内
+引擎自生文件不在 manifest 故永不清除）。默认排除 ``.git``/``.qa-cache``
+/``__pycache__``/``tests/reports/junit_report.xml``/``SLOT_MARK``。
 
 D1 边界：本模块只 import 标准库、``digest`` 与 gutexec 包内子模块。"""
 
@@ -11,7 +20,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import tempfile
 import time
 from contextlib import contextmanager
@@ -22,13 +30,15 @@ try:
 except ImportError:  # pragma: no cover - 原生 Windows 降级
     fcntl = None
 
-from ..digest import sha256_file
 from . import engine
 
 SLOT_MARK = ".gqt-exec-slot.json"
 ENV_EXEC_SLOT_GROUP = "GQT_EXEC_SLOT_GROUP"
 _ENV_ROOT = ".qa-exec-env"
 _DEFAULT_GROUP = "arms"
+_DEFAULT_WAIT_TIMEOUT_S = 600.0
+_EXCLUDED_PARTS = (".git", ".qa-cache", "__pycache__")
+_EXCLUDED_RELS = ("tests/reports/junit_report.xml",)
 
 
 class SlotSyncError(Exception):
@@ -84,28 +94,34 @@ def slot_tmp(slot: Path) -> Path:
     return Path(slot) / _ENV_ROOT / "tmp"
 
 
-def leg_env_for_xdg(xdg: Path, home: Path, tmp: Path,
-                    base_env: "dict | None" = None) -> dict:
-    """腿环境：独立 HOME/TMPDIR/XDG_DATA_HOME（全部锚隔离目录内、非宿主
-    值）；其余继承 base_env（缺省宿主 env）。"""
-    for d in (xdg, home, tmp):
-        Path(d).mkdir(parents=True, exist_ok=True)
+def leg_env_for_xdg(xdg, base_env: "dict | None" = None,
+                    isolate_home: bool = False) -> dict:
+    """腿环境（计划契约形）：``XDG_DATA_HOME`` 锚隔离目录；``isolate_
+    home=True`` 时另设独立 ``HOME``/``TMPDIR``（锚 xdg 同级隔离目录）。
+    其余继承 base_env（缺省宿主 env）。"""
+    xdg = Path(xdg)
+    xdg.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ if base_env is None else base_env)
     env["XDG_DATA_HOME"] = str(xdg)
-    env["HOME"] = str(home)
-    env["TMPDIR"] = str(tmp)
+    if isolate_home:
+        home = xdg.parent / "home"
+        tmp = xdg.parent / "tmp"
+        home.mkdir(parents=True, exist_ok=True)
+        tmp.mkdir(parents=True, exist_ok=True)
+        env["HOME"] = str(home)
+        env["TMPDIR"] = str(tmp)
     return env
 
 
 def slot_env(slot: Path) -> dict:
     """槽腿环境便捷式：xdg/home/tmp 全部锚槽内 ``.qa-exec-env/``。"""
-    return leg_env_for_xdg(slot_xdg(slot), slot_home(slot), slot_tmp(slot))
+    return leg_env_for_xdg(slot_xdg(slot), isolate_home=True)
 
 
 def rep_env_for(run_root, run_uuid: str, idx: int, rep: int) -> tuple:
     """腿 rep 环境单源：``run_root`` 带 ``SLOT_MARK``（隔离槽）→ 槽内
-    env（独立 HOME/TMPDIR/XDG 锚槽内、复用固定目录）；否则既有 per-rep
-    mkdtemp XDG 行为（env 只设 XDG_DATA_HOME，HOME/TMPDIR 继承宿主）。
+    env（独立 HOME/TMPDIR/XDG 复用固定目录）；否则既有 per-rep mkdtemp
+    XDG 行为（env 只设 XDG_DATA_HOME，HOME/TMPDIR 继承宿主）。
     返回 ``(env, xdg_dir)``。"""
     rr = Path(run_root)
     if (rr / SLOT_MARK).is_file():
@@ -118,11 +134,41 @@ def rep_env_for(run_root, run_uuid: str, idx: int, rep: int) -> tuple:
     return env, xdg
 
 
+def default_manifest_path(slot: Path) -> Path:
+    """manifest 缺省落点：``<slot 父目录>/.manifests/<slot 名>.json``。"""
+    slot = Path(slot)
+    return slot.parent / ".manifests" / f"{slot.name}.json"
+
+
+def _excluded(rel: str) -> bool:
+    parts = rel.split("/")
+    if any(p in _EXCLUDED_PARTS for p in parts):
+        return True
+    return rel in _EXCLUDED_RELS or rel == SLOT_MARK
+
+
 def _copy_regular(src: Path, dst: Path) -> None:
-    """实拷贝（不硬链——硬链会在槽内写穿源树）；先落 tmp 再替换保持
-    已有 inode 稳定的读侧语义由「内容未变不拷」承担。"""
+    """实拷贝（不硬链——硬链会在槽内写穿源树）：同目录 tmp + 字节
+    ``os.replace`` 原子落槽（不原地覆写已有 inode）。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dst)
+    fd, tmp = tempfile.mkstemp(dir=str(dst.parent),
+                               prefix=".slot-sync.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f, open(src, "rb") as g:
+            while True:
+                chunk = g.read(1024 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, str(dst))
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def st_dev_ino(p: Path) -> tuple:
@@ -141,7 +187,6 @@ def _dangling_policy(entry_path: Path, disclosure: dict) -> None:
         pass
     parent = entry_path.parent
     if os.access(parent, os.W_OK):
-        disclosure.setdefault("dangling_links_removed", 0)
         disclosure["dangling_links_removed"] += 1
         return
     raise SlotSyncError(
@@ -186,33 +231,43 @@ def _iter_source_files(source: Path, seen_dirs: set, prefix: str = "",
             yield (prefix + entry.name, Path(entry.path), False)
 
 
-def sync_slot_tree(slot: Path, source: Path,
-                   disclosure: "dict | None" = None,
-                   exclude: "tuple[str, ...]" = (".qa-cache",)) -> dict:
-    """增量实拷同步（只同步变更）：源 → 槽。内容未变的文件不动（inode
-    稳定）；变更/新增实拷；源已删的槽内文件删除；symlink 一律解引用为
-    普通文件/实拷目录。返回披露 {"copied", "deleted",
-    "symlinks_dereferenced"}。"""
-    slot = Path(slot)
-    source = Path(source)
-    d = disclosure if disclosure is not None else {}
-    d.setdefault("copied", 0)
-    d.setdefault("deleted", 0)
-    d.setdefault("symlinks_dereferenced", 0)
+def sync_slot_tree(source_root, slot_root, manifest_path=None) -> dict:
+    """manifest 增量实拷同步（M-1 契约）：源 → 槽，只同步变更。
+
+    - manifest（缺省 ``default_manifest_path(slot)``）记录源
+      ``(size, mtime_ns)``；未变且槽内文件存在且 size 相符 → ``skipped``
+      （零 sha 重算）；变更/新增 → tmp+``os.replace`` 实拷 ``copied``；
+      manifest 有而源已删 → 删槽内文件 ``removed``（``deleted`` 为同值
+      别名）——槽内引擎自生文件不在 manifest，永不清除；
+    - 默认排除 ``.git``/``.qa-cache``/``__pycache__``/
+      ``tests/reports/junit_report.xml``/``SLOT_MARK``；``.godot`` 按
+      manifest 同口径增量覆盖、槽内自生缓存不清除；
+    - symlink 一律解引用为普通文件/实拷目录；悬空按 ``_dangling_policy``。
+
+    返回披露 ``{"copied", "skipped", "removed", "deleted",
+    "symlinks_dereferenced", "dangling_links_removed"}``。"""
+    slot = Path(slot_root)
+    source = Path(source_root)
+    d = {"copied": 0, "skipped": 0, "removed": 0, "deleted": 0,
+         "symlinks_dereferenced": 0, "dangling_links_removed": 0}
+    mpath = Path(manifest_path) if manifest_path is not None \
+        else default_manifest_path(slot)
+    manifest: dict = {}
+    if mpath.is_file():
+        try:
+            loaded = json.loads(mpath.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                manifest = {str(k): v for k, v in loaded.items()
+                            if isinstance(v, list) and len(v) == 2}
+        except (OSError, ValueError):
+            manifest = {}
     if not source.is_dir():
+        _write_manifest(mpath, manifest)
         return d
-    slot_files: dict = {}
-    for dirpath, _dirnames, filenames in os.walk(slot):
-        for name in filenames:
-            p = Path(dirpath) / name
-            rel = p.relative_to(slot).as_posix()
-            if not rel.startswith(exclude) and not rel.endswith(".tmp") \
-                    and rel != SLOT_MARK:
-                slot_files[rel] = p
     source_files: dict = {}
     seen_dirs: set = set()
     for base in sorted(source.iterdir(), key=lambda p: p.name):
-        if base.name in exclude:
+        if base.name in _EXCLUDED_PARTS:
             continue
         walk_root = base
         prefix = base.name + "/" if base.is_dir() or base.is_symlink() \
@@ -231,6 +286,8 @@ def sync_slot_tree(slot: Path, source: Path,
         if prefix:
             for rel, p, is_link in _iter_source_files(
                     walk_root, seen_dirs, prefix, d):
+                if _excluded(rel):
+                    continue
                 source_files[rel] = p
                 if is_link:
                     d["symlinks_dereferenced"] += 1
@@ -241,29 +298,48 @@ def sync_slot_tree(slot: Path, source: Path,
                 except OSError:
                     _dangling_policy(base, d)
                     continue
-            source_files[base.name] = base
+            if not _excluded(base.name):
+                source_files[base.name] = base
             if base.is_symlink():
                 d["symlinks_dereferenced"] += 1
-    for rel, src_path in source_files.items():
+    new_manifest: dict = {}
+    for rel, src_path in sorted(source_files.items()):
+        try:
+            st = src_path.stat()
+            stat_key = [st.st_size, st.st_mtime_ns]
+        except OSError:
+            continue
+        new_manifest[rel] = stat_key
+        dst = slot / rel
+        old = manifest.get(rel)
+        if dst.is_file() and isinstance(old, list) \
+                and old[0] == stat_key[0] and old[1] == stat_key[1] \
+                and dst.stat().st_size == stat_key[0]:
+            d["skipped"] += 1
+            continue
+        _copy_regular(src_path, dst)
+        d["copied"] += 1
+    for rel in sorted(manifest):
+        if rel in new_manifest:
+            continue
         dst = slot / rel
         if dst.is_file():
             try:
-                if dst.stat().st_size == src_path.stat().st_size \
-                        and sha256_file(dst) == sha256_file(src_path):
-                    slot_files.pop(rel, None)
-                    continue
+                dst.unlink()
+                d["removed"] += 1
             except OSError:
-                pass
-        _copy_regular(src_path, dst)
-        d["copied"] += 1
-        slot_files.pop(rel, None)
-    for rel, p in slot_files.items():
-        try:
-            p.unlink()
-            d["deleted"] += 1
-        except OSError:
-            pass
+                new_manifest[rel] = manifest[rel]
+    d["deleted"] = d["removed"]
+    _write_manifest(mpath, new_manifest)
     return d
+
+
+def _write_manifest(mpath: Path, manifest: dict) -> None:
+    try:
+        write_text_atomic(mpath, json.dumps(
+            manifest, ensure_ascii=False, sort_keys=True))
+    except OSError:
+        pass
 
 
 def real_root_of(path: "str | Path") -> "str | None":
@@ -309,7 +385,8 @@ def acquire_exec_slot(project_root: str, *, group: str = _DEFAULT_GROUP,
     """单槽 flock 租约：``<project>/.qa-cache/gqt-exec-slots/<group>/
     slot-<i>``；租约文件 ``slot-<i>.lease``。创建槽时落
     ``SLOT_MARK`` manifest（{"real_root", "group", "index"}）。等待有界：
-    超限抛具名 ``engine.GateWaitTimeoutError``。"""
+    缺省上限 600s，超限抛具名 ``engine.GateWaitTimeoutError``（不无限
+    等）。"""
     root = str(Path(project_root).resolve())
     base = slot_root(root, group)
     base.mkdir(parents=True, exist_ok=True)
@@ -321,8 +398,9 @@ def acquire_exec_slot(project_root: str, *, group: str = _DEFAULT_GROUP,
             pass
     pool = int(pool_size_override) if pool_size_override is not None \
         else pool_size(root)
-    deadline = (time.monotonic() + wait_timeout_s
-                if wait_timeout_s is not None else None)
+    deadline = time.monotonic() + (wait_timeout_s
+                                   if wait_timeout_s is not None
+                                   else _DEFAULT_WAIT_TIMEOUT_S)
     if fcntl is None:
         yield IsolationSlot(base / "slot-0", group, 0, root, None)
         return
@@ -355,12 +433,14 @@ def acquire_exec_slot(project_root: str, *, group: str = _DEFAULT_GROUP,
                     pass
                 fd.close()
             return
-        if deadline is not None and time.monotonic() >= deadline:
+        if time.monotonic() >= deadline:
+            cap = wait_timeout_s if wait_timeout_s is not None \
+                else _DEFAULT_WAIT_TIMEOUT_S
             raise engine.GateWaitTimeoutError(
-                f"exec slot wait exceeded {wait_timeout_s}s "
+                f"exec slot wait exceeded {cap}s "
                 f"(pool={pool}, slots_dir={base})",
-                cap_s=wait_timeout_s,
-                source=f"parameter wait_timeout_s={wait_timeout_s}")
+                cap_s=cap,
+                source=f"parameter wait_timeout_s={cap}")
         if not opened_any:
             # 槽位文件全部建不出 = 环境坏：与闸同档降级（限流绝不变成
             # 无限阻塞点）

@@ -67,7 +67,7 @@ from .shadowio import (
 
 from .attribution import _collect_attribution
 
-# SEE-1805 §3.6：隔离槽租约承担 shadow mkdtemp/rmtree 生命周期
+# SEE-1805 §3.6：隔离槽租约（shadow mkdtemp/rmtree 生命周期改由租约承担）
 from ..gutexec import exec_slot
 
 
@@ -91,14 +91,14 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
                     sink_by_rel: dict, manifest_by_rel: dict,
                     shard_log_dir: str | None,
                     xdg_homes: list[str]) -> "tuple[list[dict], frozenset]":
-    """单分片逐 rep 执行 GUT（``exec_slot.rep_env_for`` 单源：槽内独立
-    HOME/TMPDIR/XDG 复用固定目录；非槽根保持 per-rep mkdtemp XDG 形态）；
-    adaptive_reps 时分片局部累计并集停止增长即提前锁定（§SPEC-062C）。"""
+    """单分片逐 rep 执行 GUT（``exec_slot.rep_env_for``：槽内独立 env
+    复用固定目录；非槽根保持 per-rep mkdtemp XDG）；adaptive_reps 时
+    并集停止增长即提前锁定（§SPEC-062C）。"""
     rep_records: list[dict] = []
     no_growth_rounds = 0
     for rep in range(reps):
         env, xdg = exec_slot.rep_env_for(shadow, run_uuid, idx, rep)
-        # §SPEC-060e：环境就绪即注册进 xdg_homes（槽 xdg 去重注册一次）
+        # §SPEC-060e：env 就绪即注册 xdg_homes（槽 xdg 去重一次）
         if xdg not in xdg_homes:
             xdg_homes.append(xdg)
         try:
@@ -159,7 +159,6 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
                    shard_log_dir: str | None,
                    xdg_homes: list[str]) -> dict:
     """单分片：隔离槽租约（复用固定目录、增量实拷、gate 锚真实根）。"""
-
     from .probe_templates import _PRE_HOOK_RELPATH
 
     idx, plan = ip
@@ -169,11 +168,11 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
     print(f"measure: arm={name} shard={idx + 1}/{len(plans)} "
           f"rep=0/{reps} start", file=sys.stderr)
     slot_disclosure: dict = {}
-    with exec_slot.acquire_exec_slot(str(root), group="arms") as slot:
+    with exec_slot.acquire_exec_slot(str(root),
+                                     group=f"map-{name}") as slot:
         try:
-            exec_slot.sync_slot_tree(slot.root, root, slot_disclosure)
+            exec_slot.sync_slot_tree(root, slot.root)
         except exec_slot.SlotSyncError as e:
-            # 只读目录内悬空链接：shadow 契约同形具名失败
             raise MeasurementError(str(e)) from e
         if shadow_instrument:
             _instrument_shadow(slot.root, inst_by_rel, shadow_hook_files)
@@ -1047,7 +1046,7 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
             identity_rewrite = _gherkin_identity_rewrite(
                 root, gherkin.get("groups") or [],
                 gherkin.get("identities") or {})
-        # SEE-1805 §3.5：耗时采集（xdg 清理前，注册表 consume=False）
+        # SEE-1805 §3.5：耗时采集（xdg 清理前，consume=False 不动归属读回）
         if test_attribution:
             from .shadowio import persist_duration_summary
             persist_duration_summary(root, run_uuid, xdg_homes)
@@ -1468,13 +1467,12 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
                      gherkin_keys: list[str] | None,
                      gherkin_shards: int,
                      arms_parallel: bool, gherkin_adaptive: bool,
-                     arm_kwargs: dict) -> dict:
+                     arm_kwargs: dict,
+                     shadow_instrument: "bool | None" = None) -> dict:
     """臂 gherkin：纯解析预检 → 私有 suite 按分片分组编译/重放 →
     validator 拉起一次（§SPEC-003）→ 并行扇出 GUT。
-
-    SEE-1624 §SPEC-016 次序：compile/replay 的纯域检查（零 Godot）先行，
-    validator（需要 Godot 二进制）在业务扇出之前——缺二进制不得抢占
-    域错误，仍保持"业务执行前恰好一次预检"。"""
+    ``shadow_instrument`` 缺省保持既有 ``arms_parallel`` 行为；SEE-1805
+    D12 归属建图时由 execute_arms 显式传 True（插桩写隔离槽副本）。"""
     keys = list(gherkin_keys) if gherkin_keys else [
         f["key"] for f in recipe["gherkin_face"]["features"]]
     snapshot = snapshot_main(root)
@@ -1508,7 +1506,9 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
         result = run_arm("gherkin", root=root, recipe=recipe,
                          gherkin={"groups": groups, "snapshot": snapshot,
                                   "identities": identities},
-                         shadow_instrument=arms_parallel,
+                         shadow_instrument=(arms_parallel
+                                            if shadow_instrument is None
+                                            else shadow_instrument),
                          adaptive_reps=gherkin_adaptive,
                          concurrency=max(1, int(gherkin_shards or 1)),
                          **arm_kwargs)

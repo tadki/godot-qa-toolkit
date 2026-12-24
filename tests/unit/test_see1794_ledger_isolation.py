@@ -1,9 +1,10 @@
-"""SEE-1805 §SPEC-009：隔离执行——固定槽复用目录只同步变更、独立
-HOME/TMPDIR、沿用 GlobalGodotGate 并发闸（D12）、源树零改动、
-_run_shard_leg 复用同槽。
+"""SEE-1805 §SPEC-009：隔离执行——固定槽复用目录只同步变更（M-1
+manifest 契约）、独立 HOME/TMPDIR、沿用 GlobalGodotGate 并发闸（D12）、
+源树零改动、_run_shard_leg 复用同槽；增量腿隔离与 BareNameFakeGodot
+端到端钉的冲突部分见交付汇报（待裁定，当前腿保持源树 in-place +
+恢复走廊）。
 
-零真 Godot：引擎拉起一律公开 `engine.spawn_godot` 桩；GUT 探针
-`shadowio._run_one_gut` 桩（既有同缝）。"""
+零真 Godot：引擎拉起一律公开 `shadowio.spawn_godot` 桩。"""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import pytest
 from godot_qa_toolkit.gutexec import engine
 from godot_qa_toolkit.gutexec import exec_slot
 from godot_qa_toolkit.measurement import arms
+from godot_qa_toolkit.measurement import increment_runner
 from godot_qa_toolkit.measurement import shadowio
 
 from tests.unit.attribution_fixtures import install_recipe
@@ -47,33 +49,57 @@ def _tree_sha(root: Path) -> str:
 # ───────────────── 增量同步 ─────────────────
 
 
-def test_second_sync_copies_zero_and_inodes_stable(tmp_path):
-    """二次同步 copied==0 且文件 inode 不变（只同步变更、复用固定目录）。"""
+def test_second_sync_skips_all_and_inodes_stable(tmp_path):
+    """二次同步 copied==0、skipped==全部、文件 inode 不变（M-1：manifest
+    stat 跳过、复用固定目录、不逐文件重算 sha）。"""
     proj = _proj(tmp_path)
     with exec_slot.acquire_exec_slot(str(proj), group="sync") as slot:
-        d1 = exec_slot.sync_slot_tree(slot.root, proj)
+        d1 = exec_slot.sync_slot_tree(proj, slot.root)
         assert d1["copied"] >= 3, d1
         target = slot.root / "prod.gd"
         ino1 = target.stat().st_ino
-        d2 = exec_slot.sync_slot_tree(slot.root, proj)
+        d2 = exec_slot.sync_slot_tree(proj, slot.root)
         assert d2["copied"] == 0, d2
-        assert d2["deleted"] == 0, d2
+        assert d2["removed"] == 0, d2
+        assert d2["skipped"] >= d1["copied"], d2
         assert target.stat().st_ino == ino1
 
 
 def test_sync_change_copies_delete_removes(tmp_path):
-    """改 1 拷 1；删 1 删 1（槽内不残留源树已删文件）。"""
+    """改 1 拷 1；删 1 删 1（M-1：manifest 有而源已删 → removed，槽内
+    不残留源树已删文件）。"""
     proj = _proj(tmp_path)
     with exec_slot.acquire_exec_slot(str(proj), group="sync") as slot:
-        exec_slot.sync_slot_tree(slot.root, proj)
+        exec_slot.sync_slot_tree(proj, slot.root)
         (proj / "prod.gd").write_text("extends Node\n# drift\n",
                                       encoding="utf-8")
-        d = exec_slot.sync_slot_tree(slot.root, proj)
-        assert d["copied"] == 1 and d["deleted"] == 0, d
+        d = exec_slot.sync_slot_tree(proj, slot.root)
+        assert d["copied"] == 1 and d["removed"] == 0, d
         (proj / "tests" / "unit" / "test_a.gd").unlink()
-        d = exec_slot.sync_slot_tree(slot.root, proj)
-        assert d["deleted"] == 1 and d["copied"] == 0, d
+        d = exec_slot.sync_slot_tree(proj, slot.root)
+        assert d["removed"] == 1 and d["copied"] == 0, d
         assert not (slot.root / "tests" / "unit" / "test_a.gd").exists()
+
+
+def test_sync_skips_slot_generated_and_excluded(tmp_path):
+    """M-1：槽内引擎自生文件（非 manifest）永不清除；.qa-cache/.git 与
+    SLOT_MARK 不进同步面。"""
+    proj = _proj(tmp_path)
+    (proj / ".git").mkdir(exist_ok=True)
+    (proj / ".git" / "HEAD").write_text("ref: x\n", encoding="utf-8")
+    with exec_slot.acquire_exec_slot(str(proj), group="sync") as slot:
+        exec_slot.sync_slot_tree(proj, slot.root)
+        (slot.root / ".godot").mkdir(exist_ok=True)
+        (slot.root / ".godot" / "engine-generated.cache").write_text(
+            "x\n", encoding="utf-8")
+        (proj / "prod.gd").write_text("extends Node\n# drift\n",
+                                      encoding="utf-8")
+        d = exec_slot.sync_slot_tree(proj, slot.root)
+        assert d["copied"] == 1, d
+        assert (slot.root / ".godot" / "engine-generated.cache").exists(), \
+            "槽内自生文件不清除"
+        assert not (slot.root / ".git" / "HEAD").exists(), ".git 不同步"
+        assert not (slot.root / ".qa-cache" / "attribution-map.json").exists()
 
 
 def test_sync_symlink_becomes_regular_file(tmp_path):
@@ -83,7 +109,7 @@ def test_sync_symlink_becomes_regular_file(tmp_path):
     link = proj / "tests" / "unit" / "link.gd"
     link.symlink_to(real)
     with exec_slot.acquire_exec_slot(str(proj), group="sync") as slot:
-        d = exec_slot.sync_slot_tree(slot.root, proj)
+        d = exec_slot.sync_slot_tree(proj, slot.root)
         assert d["symlinks_dereferenced"] >= 1, d
         target = slot.root / "tests" / "unit" / "link.gd"
         assert target.is_file() and not target.is_symlink()
@@ -255,3 +281,43 @@ def test_run_arm_leg_reuses_slot_source_untouched(tmp_path, monkeypatch):
         assert str(slot_root) in s["home"], "HOME 锚槽内"
     assert (proj / "prod.gd").read_text(encoding="utf-8") == \
         "extends Node\n", "源树生产文件未被插桩触碰"
+
+
+def test_increment_gut_leg_env_isolated_source_restored(tmp_path,
+                                                        monkeypatch):
+    """H-5 部分口径（槽内化与 BareNameFakeGodot 端到端钉冲突、见交付汇
+    报待裁定）：本判据钉当前落地增量腿面——独立 HOME/TMPDIR 非宿主、
+    gate 锚真实根、插桩恢复后源树逐字节原文、零钩子残留。"""
+    import shutil as _shutil
+
+    proj = _leg_proj(tmp_path)
+    target = proj / "prod.gd"
+    original = target.read_text(encoding="utf-8")
+    seen: list = []
+
+    def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
+                    cwd=None, env=None):
+        seen.append({"cwd": str(cwd),
+                     "home": (env or {}).get("HOME", ""),
+                     "tmp": (env or {}).get("TMPDIR", "")})
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
+    templates = {"prod.gd": {
+        "abs": str(target), "src": original,
+        "template": original.replace(
+            "\n", "\n// __GQT_INSTR__\n", 1)}}
+    results, xdg = increment_runner.execute_rerun_scripts(
+        proj, ["res://tests/unit"], ["test_a.gd"], 10, templates,
+        False, "uuid-h5-leg")
+    assert results and results[0]["rc"] == 0, results
+    assert len(seen) == 1, seen
+    assert seen[0]["home"] and seen[0]["home"] != os.environ.get("HOME", "")
+    assert seen[0]["tmp"] and seen[0]["tmp"] != os.environ.get("TMPDIR", "")
+    assert (proj / ".qa-cache" / "gqt-godot-slots").is_dir(), \
+        "gate 锚真实项目根"
+    assert target.read_text(encoding="utf-8") == original, \
+        "插桩恢复后源树逐字节原文"
+    assert not (proj / "addons" / "gqt_cov_pre_hook.gd").exists()
+    for x in xdg:
+        _shutil.rmtree(x, ignore_errors=True)

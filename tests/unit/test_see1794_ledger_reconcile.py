@@ -510,7 +510,7 @@ class TestH6dReconcile:
         投影一致、status 仍 fresh。"""
         from godot_qa_toolkit.attrmap import map_contract as mc
         from godot_qa_toolkit.measurement import shadowio as _meas_shadowio
-        from godot_qa_toolkit.attrmap.map_source import _load_map_doc
+        from godot_qa_toolkit.attrmap.map_source import load_map
 
         proj = _proj(tmp_path)
         _fresh_full_ledger(proj)
@@ -525,7 +525,8 @@ class TestH6dReconcile:
         out = mc.refresh(str(proj), [], timeout_s=60)
         assert out["fresh"] is True and out.get("already_fresh") is True
         assert engine_calls == [], "零引擎：导出不是重建"
-        doc_file = _load_map_doc(str(proj))
+        doc_file = load_map(str(proj / ".qa-cache"
+                                 / "attribution-map.json"))
         proj_doc = lp.project_legacy_doc(str(proj))
         assert doc_file["test_verdicts"] == proj_doc["test_verdicts"]
         assert map_status.status(str(proj), [])["fresh"] is True

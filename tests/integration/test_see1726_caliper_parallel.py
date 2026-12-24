@@ -360,7 +360,7 @@ def test_caliper_serial_clamp_discloses_budget_plan(proj, monkeypatch):
         file_path=str(proj["target"]), project_root=str(proj["root"]),
         budget=10, timeout_s=240,
         select_lines=[int(x) for x in sel.split(",")],
-        mutate_all=True, select_mode="lines", jobs=4)
+        mutate_all=True, select_mode="line", jobs=4)
     s = result["summary"]
     assert s["jobs"] == 1, s
     assert s.get("requested_jobs") == 4, s
@@ -372,3 +372,45 @@ def test_caliper_serial_clamp_discloses_budget_plan(proj, monkeypatch):
     assert eff.get("granted") == 1, eff
     assert eff.get("clamped") is True, eff
     assert eff.get("reason") in ("memory_budget", "load_budget"), eff
+
+
+@pytest.mark.real_godot
+def test_caliper_parallel_bites_with_granted_ge2(proj, monkeypatch):
+    """SEE-1809 R5（库直调入口，授予 ≥2 面）：固定充足快照（授予 ≥2）
+    时卡尺并行面必须咬合——编排体直连真池 / 并行面被旁路回串行 /
+    run_parallel 恒 None 等错误实现都让 chunk_slices 缺失而红；
+    `jobs` 不得超过计划授予值（预算封顶钉）。"""
+    from godot_qa_toolkit.gutexec import perf
+    from godot_qa_toolkit.mutation.runner import run_mutation
+    from tests.support.real_godot import require_real_godot
+
+    require_real_godot()
+    sel = _selected_lines(proj)
+    _run_cli(proj, "--lines", sel, "--mutate-all", "--auto-prepare")
+
+    import time as _time
+
+    def _abundant_snapshot():
+        return {"sampled_at": _time.time(), "mem_total_mib": 262144,
+                "mem_available_mib": 245760,
+                "mem_available_source": "memavailable",
+                "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                "load1": 0.0, "load5": 0.0, "cores": 16}
+
+    monkeypatch.setattr(perf, "sample_snapshot", _abundant_snapshot)
+    perf.reset_snapshot_cache()
+    result = run_mutation(
+        file_path=str(proj["target"]), project_root=str(proj["root"]),
+        budget=10, timeout_s=240,
+        select_lines=[int(x) for x in sel.split(",")],
+        mutate_all=True, select_mode="line", jobs=4)
+    s = result["summary"]
+    perf_block = s.get("perf")
+    assert isinstance(perf_block, dict) and perf_block.get("plan"), s
+    eff = perf_block["plan"].get("effective") or {}
+    granted = eff.get("granted")
+    assert granted is not None and granted >= 2, eff
+    assert (s.get("chunk_slices") or 0) > 1, s
+    assert s["jobs"] == min(4, s["chunk_slices"]), s
+    assert s["jobs"] <= granted, s
+    assert s.get("requested_jobs") == 4

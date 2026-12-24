@@ -308,28 +308,24 @@ def test_run_arm_leg_reuses_slot_source_untouched(tmp_path, monkeypatch):
                     "同一时刻：True 形态拉起时源树仍是原文"
             else:
                 # 非 shadow 形态既有行为：源树注入 + sync 中转，执行根
-                # 与此刻源树文件一致（同为一轮注入的插桩文本）
+                # 与此刻源树文件一致（同为一轮注入的插桩文本）；拉起那
+                # 一刻源树本身处于被注入状态，等式对「未插桩」无判别力，
+                # 须并立标记断言
                 assert s["slot_prod"] == s["src_prod_now"], \
                     "shadow=False：执行根文件与此刻源文件一致"
+                assert instr_mark in s["slot_prod"], \
+                    "shadow=False：执行根文件为插桩文本（注入+sync 进槽）"
         assert (proj / "prod.gd").read_text(encoding="utf-8") == \
             "extends Node\n", "该形态下源树恢复原文"
     # 环境隔离断言（§SPEC-009；db677578 版恢复——两形态全部拉起合并断言）
     all_seen = [s for form in form_seen for s in form]
     assert len(all_seen) >= 2, all_seen
+    slot_root = Path(form_cwds[-1])
     for s in all_seen:
         assert s["home"] and s["home"] != os.environ.get("HOME", "")
         assert s["tmp"] and s["tmp"] != os.environ.get("TMPDIR", "")
         assert Path(s["cwd"]) != proj, "运行根是槽副本而非源树"
-        assert str(Path(s["cwd"])).startswith(
-            str(proj / ".qa-cache")), "HOME 锚槽内"
-    # 环境隔离断言（§SPEC-009；db677578 版恢复——两形态全部拉起合并断言）
-    assert len(all_seen) >= 2, all_seen
-    for s in all_seen:
-        assert s["home"] and s["home"] != os.environ.get("HOME", "")
-        assert s["tmp"] and s["tmp"] != os.environ.get("TMPDIR", "")
-        assert Path(s["cwd"]) != proj, "运行根是槽副本而非源树"
-        assert str(Path(s["cwd"])).startswith(
-            str(proj / ".qa-cache")), "HOME 锚槽内"
+        assert str(slot_root) in s["home"], "HOME 锚槽内"
     sha1 = _tree_sha_ex(proj)
     assert sha0 == sha1, "源树零改动（槽化后源树不再被腿触碰）"
     assert form_cwds[0] == form_cwds[-1], "两形态复用同槽（固定目录）"

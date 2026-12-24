@@ -357,9 +357,9 @@ class WorkerSession:
             except _wc.subprocess.TimeoutExpired:
                 _kill_process_group(self.state.proc)
                 self.state.proc.wait(timeout=5)
-        # SEE-1802 2B 返修（高 4）：引擎确认退出后归还跨腿 credit 句柄
-        # （幂等：无句柄/已归还直接跳过）。
-        perf.session_engine_credit_release(self._credit_handle)
+        # SEE-1802 2B 返修（高 4）：引擎确认退出后归还跨腿槽位句柄
+        # （按身份幂等：无句柄/已归还直接跳过）。
+        perf.session_resident_slot_release(self._credit_handle)
         self._credit_handle = None
 
     def close(self) -> None:
@@ -432,19 +432,20 @@ class WorkerSession:
         都先 stop/kill 再放槽，引擎不得在闸外继续跑。同一执行上下文
         （会话）任一时刻至多一条腿在跑，即至多占 1 槽。
         """
-        # SEE-1802 2B 返修（高 4，设计 §777）：常驻引擎跨腿驻留——额度
-        # 在会话层按 credit 句柄持有一位（首腿前取、跨腿复用不重复扣、
-        # `_stop_engine` 确认退出后归还）；per-leg 闸保留既有
-        # GlobalGodotGate 槽闸语义（签名与 monkeypatch 缝不变）。
-        if self._credit_handle is None:
-            self._credit_handle = perf.session_engine_credit_acquire(
-                self.project_root)
+        # SEE-1802 2B 返修（高 4，设计 §777）：常驻引擎跨腿驻留——会话
+        # 层在引擎实际拉起前取一位 `Hold.engine("resident")` 槽并跨腿
+        # 持有（后续腿复用不重复 acquire），`_stop_engine` 确认引擎退出
+        # 后按身份幂等归还；per-leg 闸保留既有 GlobalGodotGate 槽闸语义
+        # （签名与 monkeypatch 缝不变，额度已由会话句柄承载）。
         gate_cls = _wc.GlobalGodotGate
         gate_kwargs = ({"wait_timeout_s": resolve_gate_wait_s(
             self.leg_timeout_s)[0]}
             if gate_accepts_wait(gate_cls) else {})
         gate = gate_cls(self.project_root, **gate_kwargs)
         try:
+            if self._credit_handle is None:
+                self._credit_handle = perf.session_resident_slot_acquire(
+                    self.project_root)
             gate.__enter__()
         except GateWaitTimeoutError as e:
             # SEE-1720 M-6（缩减版）：等槽超限 → 具名 fatal（不裸穿透，
@@ -456,6 +457,12 @@ class WorkerSession:
             # SEE-1802 2B 返修（高 2/D-002）：credit 耗尽且 extra 补额
             # 短等让路 → 具名 fatal（不裸穿透、不裸抛 Budget 超时）。
             self._mark_dead(f"engine_slot_denied: {e}")
+            return WorkerLegResult(leg=leg, fatal=True,
+                                   fatal_reason=self.dead_reason)
+        except perf.BudgetWaitTimeoutError as e:
+            # SEE-1802 2B 返修（高 2）：会话槽位排队超限 → 同型具名
+            # fatal（不裸穿透；R1 等待语义保留，出口具名化）。
+            self._mark_dead(f"budget_wait_timeout: {e}")
             return WorkerLegResult(leg=leg, fatal=True,
                                    fatal_reason=self.dead_reason)
         try:

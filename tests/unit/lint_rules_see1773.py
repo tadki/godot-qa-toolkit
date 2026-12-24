@@ -306,6 +306,10 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
                         "set_entry_plan/release_entry_plan；读 entry_plan/"
                         "resolve_entry_plan（CLI 门登记计划复用与兜底释放，"
                         "SEE-1802 2B 返修）"),
+        "_RESIDENT_HELD": ("owner _perf_entry.py；写 resident_slot_acquire/"
+                           "resident_slot_release（常驻跨腿持有槽位表，"
+                           "SEE-1802 返修高 4）；读 session_resident_slot_"
+                           "release 按身份归还"),
     },
     "src/godot_qa_toolkit/gutexec/_perf_ledger.py": {
         "_ACTIVE": ("owner _perf_ledger.py；写 acquire/release/"

@@ -378,8 +378,11 @@ from ._perf_entry import (clamp_shards, cleanup_worker_session_state,
                           plan_stack_push as _plan_stack_push,
                           read_engine_vmhwm_mib, record_engine_sample,
                           release_entry_plan, resolve_entry_plan,
+                          resident_slot_acquire, resident_slot_release,
                           session_engine_credit_acquire,
-                          session_engine_credit_release, set_entry_plan,
+                          session_engine_credit_release,
+                          session_resident_slot_acquire,
+                          session_resident_slot_release, set_entry_plan,
                           thread_window_plan, top_plan)
 from ._perf_entry import _tl_push as _tl_window_push
 from ._perf_entry import _tl_pop as _tl_window_pop
@@ -727,5 +730,6 @@ __all__ = [
     "measure_run_request", "measure_entry_gate", "record_engine_sample",
     "release_entry_plan", "record_py_worker_sample",
     "session_engine_credit_acquire", "session_engine_credit_release",
-    "thread_window_plan",
+    "thread_window_plan", "resident_slot_acquire", "resident_slot_release",
+    "session_resident_slot_acquire", "session_resident_slot_release",
 ]

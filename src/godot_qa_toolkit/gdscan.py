@@ -121,6 +121,20 @@ def strip_noise(text: str) -> str:
     return "".join(out)
 
 
+def _scan_string_end(text: str, i: int, quote: str, n: int) -> int:
+    """字符串字面量内层扫描：转义跨两字符，遇闭合引号返回其起点。
+
+    未闭合（EOF）时返回循环终值——转义越界可 > n，调用方 ``min`` 保位。"""
+    while i < n:
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text.startswith(quote, i):
+            return i
+        i += 1
+    return i
+
+
 def strip_comments(text: str) -> "tuple[str, list[tuple[int, int]]]":
     """剥除注释（字符替换为空格保位），返回 (文本, 字符串字面量区间)。
 
@@ -143,13 +157,7 @@ def strip_comments(text: str) -> "tuple[str, list[tuple[int, int]]]":
             quote = c * 3 if triple else c
             width = len(quote)
             i += width
-            while i < n:
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text.startswith(quote, i):
-                    break
-                i += 1
+            i = _scan_string_end(text, i, quote, n)
             spans.append((start + width, min(i, n)))
             i += width
         else:

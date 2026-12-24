@@ -43,6 +43,75 @@ _DEFAULT_MAX_DEPTH = 2
 _DEFAULT_HUB_FANOUT = 20
 
 
+def _const_table(nc: str) -> dict:
+    """列 0 const 字符串声明 → {名字: 值}。
+
+    findall 对未参与分组返回空串而非 None——``or`` 才能让单引号声明取到
+    自己的值（LOW-1，SEE-1804 审查登记）。"""
+    return {name: (dq or sq)
+            for name, dq, sq in gdscan.CONST_STRING_DECL_RE.findall(nc)}
+
+
+def _collect_res_literals(nc: str, spans: "list[tuple[int, int]]",
+                          lits: list[str]) -> None:
+    """通道一：注释之外、``res://`` 开头、不含 ``%`` 的全部字符串字面量
+    （单双引号；普通变量/字典/任意调用的实参都算），去重保序入 lits。"""
+    for a, b in spans:
+        folded = nc[a:b].strip().casefold()
+        if folded.startswith("res://") and "%" not in folded \
+                and folded not in lits:
+            lits.append(folded)
+
+
+def _dyn_dir_prefix(folded: str) -> str:
+    """插值动态 load 的保守前缀目录（多算只缩小子集不漏报）。"""
+    prefix = folded.split("%", 1)[0]
+    return prefix.rsplit("/", 1)[0] + "/" if "/" in prefix else "res://"
+
+
+def _classify_load_value(value: str, const_resolved: bool,
+                         lits: list[str], dyn_dirs: list[str],
+                         const_paths: list[str]) -> None:
+    """通道二单值分类：``%`` → 动态前缀目录；``uid://`` → 跳过；其余
+    （含 ``user://`` 等兼容形）入 lits；const 解析出的 ``res://`` 路径
+    另存 ``const_paths`` 作 ``const`` 来源标记。"""
+    folded = value.strip().casefold()
+    if "%" in folded:
+        dyn_dirs.append(_dyn_dir_prefix(folded))
+        return
+    if folded.startswith("uid://"):
+        return
+    if folded not in lits:
+        lits.append(folded)
+    if const_resolved and folded.startswith("res://") \
+            and folded not in const_paths:
+        const_paths.append(folded)
+
+
+def _literal_arg_span(nc: str, spans: "list[tuple[int, int]]",
+                      a: int, b: int) -> "str | None":
+    """调用点实参区间 [a,b) 内首个完整落在其中的字面量值（无则 None）。"""
+    return next((nc[x:y] for x, y in spans if x >= a and y <= b), None)
+
+
+def _scan_load_calls(nc: str, spans: "list[tuple[int, int]]",
+                     consts: dict, lits: list[str], dyn_dirs: list[str],
+                     const_paths: list[str]) -> None:
+    """通道二：``load``/``preload`` 调用点旧口径——实参以字面量开头时按
+    原样分类；实参是列 0 常量名时解析常量值后按 ``const`` 来源分类。"""
+    se = gdscan.erase_strings(nc, spans)
+    for a, b in gdscan.iter_load_calls(se):
+        raw_arg = nc[a:b]
+        if raw_arg.lstrip()[:1] in ("\"", "'"):
+            lit = _literal_arg_span(nc, spans, a, b)
+            if lit is not None:
+                _classify_load_value(lit, False, lits, dyn_dirs, const_paths)
+        elif gdscan.IDENT_RE.fullmatch(raw_arg.strip()):
+            value = consts.get(raw_arg.strip())
+            if value is not None:
+                _classify_load_value(value, True, lits, dyn_dirs, const_paths)
+
+
 def _scan_gd(raw: str) -> dict:
     """单文件 .gd 信息面：lits/const_paths/dyn_dirs/词表/class_name。
 
@@ -58,43 +127,9 @@ def _scan_gd(raw: str) -> dict:
     lits: list[str] = []
     dyn_dirs: list[str] = []
     const_paths: list[str] = []
-    # findall 对未参与分组返回空串而非 None——`or` 才能让单引号声明取到
-    # 自己的值（LOW-1，SEE-1804 审查登记）
-    consts = {name: (dq or sq)
-              for name, dq, sq in gdscan.CONST_STRING_DECL_RE.findall(nc)}
-    for a, b in spans:
-        folded = nc[a:b].strip().casefold()
-        if folded.startswith("res://") and "%" not in folded \
-                and folded not in lits:
-            lits.append(folded)
-
-    def _load_classify(value: str, const_resolved: bool) -> None:
-        folded = value.strip().casefold()
-        if "%" in folded:
-            prefix = folded.split("%", 1)[0]
-            dyn_dirs.append(prefix.rsplit("/", 1)[0] + "/"
-                            if "/" in prefix else "res://")
-            return
-        if folded.startswith("uid://"):
-            return
-        if folded not in lits:
-            lits.append(folded)
-        if const_resolved and folded.startswith("res://") \
-                and folded not in const_paths:
-            const_paths.append(folded)
-
-    se = gdscan.erase_strings(nc, spans)
-    for a, b in gdscan.iter_load_calls(se):
-        raw_arg = nc[a:b]
-        if raw_arg.lstrip()[:1] in ("\"", "'"):
-            lit = next((nc[x:y] for x, y in spans if x >= a and y <= b),
-                       None)
-            if lit is not None:
-                _load_classify(lit, False)
-        elif gdscan.IDENT_RE.fullmatch(raw_arg.strip()):
-            value = consts.get(raw_arg.strip())
-            if value is not None:
-                _load_classify(value, True)
+    consts = _const_table(nc)
+    _collect_res_literals(nc, spans, lits)
+    _scan_load_calls(nc, spans, consts, lits, dyn_dirs, const_paths)
     stripped = gdscan.strip_noise(raw)
     m = gdscan.CLASS_NAME_DECL_RE.search(stripped)
     words_stripped = set(gdscan.IDENT_RE.findall(stripped))
@@ -199,19 +234,14 @@ def _static_sources(finfo: dict, ident: dict) -> set[str]:
     autoload token）。const 解析出的路径同时在 lits 里——来源 ``const``
     与 ``path`` 并存（SEE-1804）。"""
     sources: set[str] = set()
-    if ident["path"] in finfo["lits"]:
-        sources.add("path")
-    if ident["path"] in finfo["const_paths"]:
-        sources.add("const")
-    cn = ident.get("class_name")
-    if cn and cn in finfo["words_stripped"]:
-        sources.add("class_name")
-    stem = ident.get("stem")
-    if stem and stem in finfo["words_fold"]:
-        sources.add("stem")
-    al = ident.get("autoload")
-    if al and al in finfo["words_raw"]:
-        sources.add("autoload")
+    for label, key, words in (
+            ("path", ident["path"], finfo["lits"]),
+            ("const", ident["path"], finfo["const_paths"]),
+            ("class_name", ident.get("class_name"), finfo["words_stripped"]),
+            ("stem", ident.get("stem"), finfo["words_fold"]),
+            ("autoload", ident.get("autoload"), finfo["words_raw"])):
+        if key and key in words:
+            sources.add(label)
     return sources
 
 
@@ -277,6 +307,38 @@ def query_consumers(project_root: str, target_res_path: str,
     }
 
 
+def _indexed_targets(index: dict, source_key: str, finfo: dict,
+                     listed: set) -> list[dict]:
+    """索引内目标：身份匹配命中的文件（不含源自身），``listed`` 登记已
+    列出的键供索引外通道去重。"""
+    targets: list[dict] = []
+    for key, tinfo in index["files"].items():
+        if key == source_key:
+            continue
+        sources, _dyn = _match_sources(finfo, _identities(index, key))
+        if sources:
+            targets.append({"res": tinfo["res"], "kind": tinfo["kind"],
+                            "indexed": True, "sources": sorted(sources)})
+            listed.add(key)
+    return targets
+
+
+def _unindexed_targets(index: dict, finfo: dict, listed: set) -> list[dict]:
+    """索引外目标：源的 ``res://`` 路径字面量里不在索引的路径
+    （``indexed`` 假、kind None、来源 path/const）。"""
+    targets: list[dict] = []
+    for folded in finfo["lits"]:
+        if not folded.startswith("res://") or folded in listed \
+                or folded in index["files"]:
+            continue
+        sources = ["const", "path"] if folded in finfo["const_paths"] \
+            else ["path"]
+        targets.append({"res": folded, "kind": None, "indexed": False,
+                        "sources": sources})
+        listed.add(folded)
+    return targets
+
+
 def query_targets(project_root: str, source_res_path: str,
                   index: dict | None = None) -> dict:
     """源 → 目标正向查询（``query_consumers`` 第 1 跳的转置，纯派生）。
@@ -293,28 +355,31 @@ def query_targets(project_root: str, source_res_path: str,
         return {"source": source_key, "targets": [],
                 "unresolved": {"reason": "unindexed_source"}}
     finfo = index["files"][source_key]
-    targets: list[dict] = []
     listed: set[str] = set()
-    for key, tinfo in index["files"].items():
-        if key == source_key:
-            continue
-        sources, _dyn = _match_sources(finfo, _identities(index, key))
-        if sources:
-            targets.append({"res": tinfo["res"], "kind": tinfo["kind"],
-                            "indexed": True, "sources": sorted(sources)})
-            listed.add(key)
-    for folded in finfo["lits"]:
-        if not folded.startswith("res://") or folded in listed \
-                or folded in index["files"]:
-            continue
-        sources = ["const", "path"] if folded in finfo["const_paths"] \
-            else ["path"]
-        targets.append({"res": folded, "kind": None, "indexed": False,
-                        "sources": sources})
-        listed.add(folded)
+    targets = _indexed_targets(index, source_key, finfo, listed)
+    targets += _unindexed_targets(index, finfo, listed)
     targets.sort(key=lambda t: t["res"])
     return {"source": finfo["res"], "targets": targets,
             "unresolved": {"reason": None}}
+
+
+def _expand_node(index: dict, node_ident: dict, depth: int,
+                 visited: set, consumers: list, nxt: list,
+                 hub_fanout: int) -> "tuple[int, int]":
+    """闭包单节点展开：命中消费者入表；单节点消费者 > hub_fanout 时披露
+    截断、只下钻被禁止（该节点终端 test 命中保留，生产链不展开）；
+    GUT 可执行测试（``gut_test``）是终端（不扩展）。
+    返回 (动态兜底命中数, 是否 hub 截断)。"""
+    dynamic = 0
+    batch = _consume_one_hop(index, node_ident, visited)
+    truncated = len(batch) > hub_fanout
+    for key, finfo, sources, dyn in batch:
+        dynamic += 1 if dyn else 0
+        consumers.append({"res": finfo["res"], "kind": finfo["kind"],
+                          "depth": depth, "sources": sorted(sources)})
+        if not finfo["gut_test"] and not truncated:
+            nxt.append((key, _identities(index, key)))
+    return dynamic, 1 if truncated else 0
 
 
 def _walk_closure(index: dict, target_key: str, max_depth: int,
@@ -322,9 +387,7 @@ def _walk_closure(index: dict, target_key: str, max_depth: int,
     """BFS 闭包：返回 (consumers, hub_truncated, dynamic_hits)。
 
     目标不在索引时身份只剩路径、照样匹配（SEE-1804：未索引目标按路径
-    可查）；GUT 可执行测试（``gut_test``）是终端（不扩展）；单节点消费
-    者 > hub_fanout 时披露截断、只下钻被禁止（该节点终端 test 命中保
-    留，生产链不展开）。"""
+    可查）；节点展开见 ``_expand_node``。"""
     consumers: list[dict] = []
     hub_truncated = 0
     dynamic_hits = 0
@@ -333,15 +396,11 @@ def _walk_closure(index: dict, target_key: str, max_depth: int,
     for depth in range(1, max_depth + 1):
         nxt: list[tuple[str, dict]] = []
         for _, node_ident in frontier:
-            batch = _consume_one_hop(index, node_ident, visited)
-            if len(batch) > hub_fanout:
-                hub_truncated += 1
-            for key, finfo, sources, dyn in batch:
-                dynamic_hits += 1 if dyn else 0
-                consumers.append({"res": finfo["res"], "kind": finfo["kind"],
-                                  "depth": depth, "sources": sorted(sources)})
-                if not finfo["gut_test"] and len(batch) <= hub_fanout:
-                    nxt.append((key, _identities(index, key)))
+            dynamic, truncated = _expand_node(
+                index, node_ident, depth, visited, consumers, nxt,
+                hub_fanout)
+            dynamic_hits += dynamic
+            hub_truncated += truncated
         if not nxt:
             break
         frontier = nxt

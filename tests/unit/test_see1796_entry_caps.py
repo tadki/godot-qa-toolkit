@@ -675,12 +675,17 @@ class TestStaticEntryGate:
                           "requested_jobs": 1, "timeout_s": 600,
                           "project_root": "/p", "wait_cap_s": 1})
         assert first["decision"] == "run"
-        with perf.hold(first):
+        # 占账租约不持窗口（第 2 次退回后：cli_entry_gate 在已有窗口内
+        # 复用而非拒绝；满载拒绝语义只对无窗口的新入口成立）。
+        lease_id = (first.get("_perf_lease") or {}).get("id")
+        try:
             args = build_parser().parse_args(
                 ["gherkin", "compile", "--project-root", "/p"])
             t0 = time.monotonic()
             gated = perf.cli_entry_gate(args)
             elapsed = time.monotonic() - t0
+        finally:
+            perf.release(lease_id)
         assert gated is not None, "满载下静态命令未被门拒绝"
         assert gated["failures"][0]["reason"] == "budget_wait_timeout", gated
         assert elapsed <= 5.0, f"静态命令排队 {elapsed:.1f}s 超短等上界"

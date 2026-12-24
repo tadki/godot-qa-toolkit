@@ -22,8 +22,12 @@ from ._perf_model import (BudgetUnavailableError, BudgetWaitTimeoutError,
 PLAN_STACK: list = []
 _PLAN_STACK_LOCK = threading.Lock()
 
-# CLI 入口门登记的本进程计划（业务层复用）。
-_ENTRY_PLAN: dict = {}
+# CLI 入口门登记栈（SEE-1803 第 2 次退回）：每项 (plan, hold_obj)——
+# gate 在 ask 成功后即持外层 Hold 窗口（入 _TL/_HOLDS、注入 credit），
+# 业务层经 `resolve_entry_plan` 复用同一计划与 Hold（_depth 计数）；
+# `release_entry_plan` 按栈配对退出。hold_obj=None 表示复用标记（嵌套
+# cli.main 命中已有窗口时不叠加）。
+_ENTRY_PLAN: list = []
 
 
 def plan_stack_push(plan: dict) -> None:
@@ -74,16 +78,17 @@ def thread_window_plan() -> "dict | None":
     return stack[-1] if stack else None
 
 
-def set_entry_plan(plan: dict) -> None:
+def set_entry_plan(plan: dict, hold_obj=None) -> None:
     """CLI 统一入口门（`cli_entry_gate`）登记本进程计划；业务层经
     `resolve_entry_plan` / `lease_scope` 复用同一计划与 Hold——一次
-    CLI 命令恰一份租约。"""
-    _ENTRY_PLAN["plan"] = plan
+    CLI 命令恰一份租约。`hold_obj` 为 gate 持有的外层 Hold（第 2 次
+    退回：入口租约全程在窗口内，`release_entry_plan` 按栈配对退出）。"""
+    _ENTRY_PLAN.append((plan, hold_obj))
 
 
 def entry_plan() -> "dict | None":
-    """CLI 入口门登记的计划（未走 CLI 门 = None）。"""
-    return _ENTRY_PLAN.get("plan")
+    """CLI 入口门登记的计划（栈顶；未走 CLI 门 = None）。"""
+    return _ENTRY_PLAN[-1][0] if _ENTRY_PLAN else None
 
 
 def resolve_entry_plan(entry: str, request: dict) -> dict:
@@ -99,15 +104,21 @@ def resolve_entry_plan(entry: str, request: dict) -> dict:
     window = thread_window_plan()
     if window is not None:
         return window
-    registered = _ENTRY_PLAN.get("plan")
+    token = _ENTRY_PLAN[-1] if _ENTRY_PLAN else None
+    registered = token[0] if token else None
     if registered is not None and registered.get("entry") == entry:
-        lease_id = (registered.get("_perf_lease") or {}).get("id")
-        if lease_id is None:
-            from .perf import ask
-            return ask(request)
-        from . import _perf_ledger as _ledger
-        if _ledger.get_active(lease_id) is not None:
-            return registered
+        hold_obj = token[1] if token else None
+        if hold_obj is not None:
+            if hold_obj._depth > 0:
+                return registered
+        else:
+            lease_id = (registered.get("_perf_lease") or {}).get("id")
+            if lease_id is None:
+                from .perf import ask
+                return ask(request)
+            from . import _perf_ledger as _ledger
+            if _ledger.get_active(lease_id) is not None:
+                return registered
     from .perf import ask
     return ask(request)
 
@@ -339,11 +350,21 @@ def session_resident_slot_release(handle) -> None:
 
 def release_entry_plan() -> None:
     """CLI 入口门租约生命周期兜底（`cli.main` finally 调用，SEE-1802
-    返修高 1）：登记计划若其租约仍活跃（业务层预检早退等未消费形态）
-    → 立即释放并清登记，杜绝同进程自我饿死/持续占账；已消费（hold
-    退出已释放）→ 仅清登记，绝不重复释放。"""
-    plan = _ENTRY_PLAN.pop("plan", None)
-    if plan is None:
+    返修高 1；SEE-1803 第 2 次退回改按登记栈配对退出）：pop 本轮登记
+    token——gate 持有的外层 Hold 若深度恰为 1（业务层未消费或已全部
+    退出）→ 走 `Hold.__exit__` 正常窗口退出（弹栈/扣 credit/释放租约
+    全对称）；深度 0 → 业务层已消费并释放，仅清登记；深度 >1 → 异常
+    时序保守退一层（业务层 with 必再 unwind 归零）。嵌套 `cli.main`
+    命中已有窗口时 gate 只 push `(plan, None)` 复用标记，pop 到标记仅
+    清栈、不动外层 Hold；幂等（空栈直接返回）。"""
+    token = _ENTRY_PLAN.pop() if _ENTRY_PLAN else None
+    if token is None:
+        return
+    plan, hold_obj = token
+    if hold_obj is not None:
+        depth = hold_obj._depth
+        if depth != 0:
+            hold_obj.__exit__(None, None, None)
         return
     lease_id = (plan.get("_perf_lease") or {}).get("id")
     if not lease_id:
@@ -363,7 +384,7 @@ def cleanup_worker_session_state() -> None:
     线程局部窗口在 worker 内清空——worker 不引用父 Hold、不按继承计数
     误判。"""
     PLAN_STACK.clear()
-    _ENTRY_PLAN.pop("plan", None)
+    _ENTRY_PLAN.clear()
     _TL.stack = []
     from .perf import _HOLDS
     _HOLDS.clear()
@@ -519,11 +540,17 @@ def _dynamic_cap(entry: str) -> int:
 
 def cli_entry_gate(args) -> "dict | None":
     """CLI 统一入口门（§SPEC-020 入口阶段，实施计划 §4.5）：已接入命令
-    在调用处理函数前问一次 perf——计划经 `set_entry_plan` 登记本进程
-    （业务层复用，一次命令恰一份租约）；`decision=fail` 返回具名失败
-    信封 dict（exit 1、stdout 单 JSON，短码 reason）；未接入命令返回
-    None（cli.py 直派处理函数）。preview（--dry-run）零排队零账本。"""
-    from .perf import ask
+    在调用处理函数前问一次 perf——计划经 `set_entry_plan` 登记本进程，
+    **并立即持外层 Hold 窗口**（SEE-1803 第 2 次退回：入口租约全程在
+    窗口内——入 `_TL`/`_HOLDS`、注入 `engine_slots` 本地 credit，业务
+    层嵌套获取经线程窗口复用同一计划与 Hold，全程账本活跃租约 ≤1）；
+    `decision=fail` 返回具名失败信封 dict（exit 1、stdout 单 JSON，短
+    码 reason，不设窗口不留租约）；未接入命令返回 None（cli.py 直派处
+    理函数）。同线程已有活动窗口（嵌套 `cli.main`）→ 复用不新 ask 不叠
+    加登记。preview（--dry-run）零 hold 零排队零账本。"""
+    from .perf import ask, hold as _hold
+    if thread_window_plan() is not None:
+        return None
     request = _cli_entry_request(args)
     if request is None:
         return None
@@ -544,7 +571,9 @@ def cli_entry_gate(args) -> "dict | None":
                 "summary": {"error": detail},
                 "failures": [{"reason": reason}]}
     if not request.get("preview"):
-        set_entry_plan(plan)
+        hold_obj = _hold(plan)
+        hold_obj.__enter__()
+        set_entry_plan(plan, hold_obj)
     return None
 
 

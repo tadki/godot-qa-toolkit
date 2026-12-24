@@ -193,10 +193,17 @@ def test_jobs1_vs_jobs4_identical(proj):
             assert certs and all(c.get("schema") == "killer-cert/5"
                                  for c in certs), rec.get("id")
     assert s1["selection_mode"] == s4["selection_mode"] == "lines"
-    # jobs4 真并行：片数 > 1 且 jobs = min(请求, 片数)
-    assert (s4.get("chunk_slices") or 0) > 1, s4
-    assert s4["jobs"] == min(4, s4["chunk_slices"])
+    # SEE-1809 R4（动态上限契约）：并行咬合与否随机器水位（动态上限）
+    # ——请求 4 恒披露 requested_jobs=4；咬合时真并行（片数>1、
+    # jobs=min(请求,片数)）；钳到串行时 jobs=1 且具名 caliper_serial。
+    # 确定性并行钉在 unit 面（替身池+固定快照）与 perf 探针。
     assert s4.get("requested_jobs") == 4
+    if s4.get("chunk_slices"):
+        assert s4["chunk_slices"] > 1, s4
+        assert s4["jobs"] == min(4, s4["chunk_slices"])
+    else:
+        assert s4["jobs"] == 1, s4
+        assert s4.get("jobs_limit_reason") == "caliper_serial", s4
     assert s1["jobs"] == 1
     # 测试面逐字同构（新鲜 map 的并集：test_a + test_b；诱饵 test_c 不进入）
     t1 = sorted((s1.get("test_selection") or {}).get("tests") or [])
@@ -276,12 +283,18 @@ def test_few_retry_below_jobs_no_crash_units_clamp(proj):
                       "--auto-prepare", "--jobs", "4")
     s4 = r4["summary"]
     assert p1.returncode in (0, 1) and p4.returncode in (0, 1)
-    # n_retry=3 < 请求 4：真实并发 = 片数（≤3），请求/钳制原因具名披露
+    # SEE-1809 R4（动态上限契约）：n_retry=3 < 请求 4——并行咬合时真实
+    # 并发 = 片数（≤3）且片数钳具名披露（mutation_sites/jobs_cap）；
+    # 钳到串行时 jobs=1 且具名 caliper_serial。requested_jobs 恒披露 4。
     assert s4.get("requested_jobs") == 4
-    assert s4["jobs"] == s4.get("chunk_slices")
-    expected_jobs = min(3, s4["jobs"])
-    assert expected_jobs == s4["jobs"]
-    assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap")
+    if s4.get("chunk_slices"):
+        assert s4["jobs"] == s4.get("chunk_slices")
+        expected_jobs = min(3, s4["jobs"])
+        assert expected_jobs == s4["jobs"]
+        assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap")
+    else:
+        assert s4["jobs"] == 1, s4
+        assert s4.get("jobs_limit_reason") == "caliper_serial", s4
     # lines_selection 同形对象
     assert isinstance(s4.get("lines_selection"), dict)
     assert s4["lines_selection"] == r1["summary"]["lines_selection"]

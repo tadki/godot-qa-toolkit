@@ -33,7 +33,7 @@ PROVISIONAL_STARTUP_TAX_S = 12.3
 THRESHOLD_PCT = 5.0
 
 _SOURCE_OF = {"class_name": "S1", "autoload": "S2", "path": "S4",
-              "stem": "S4", "dynamic": "dynamic"}
+              "const": "S4", "stem": "S4", "dynamic": "dynamic"}
 # core 口径排除前缀：addons/（vendored，非被测生产面）与 .dev/（仓内工具树
 # fixture）——定案「158 生产文件 / 69 零命中」口径 = autoload+systems+scenes
 # +resources+utils；全树口径一并披露防误读。
@@ -47,7 +47,7 @@ def collect_stats(project_root: str) -> dict:
     index = build_index(str(root))
     all_targets = sorted(
         key for key, info in index["files"].items()
-        if info["kind"] == "gd" and not info["tests"])
+        if info["kind"] == "gd" and not key.startswith("res://tests/"))
     core_targets = [k for k in all_targets
                     if not k.startswith(_CORE_EXCLUDE_PREFIXES)]
     stats_all = _scope_stats(index, root, tests_dir, all_targets)

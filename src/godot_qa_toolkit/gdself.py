@@ -2,22 +2,30 @@
 
 反向纯文本 grep 的假 0 命中（定案 69/158）源于间接消费不可见：工厂动态
 load、autoload 单例、纯数据类转手、场景绑定。gdself 一次扫描全项目构建
-``<文件 → 消费者>`` 正向索引，四信息源（定案 §方案二）：
+``<文件 → 消费者>`` 正向索引，信息源：
 
 - S1 被测 .gd 自身 ``class_name``（case-sensitive 标识符键）
 - S2 ``project.godot`` ``[autoload]`` 段——autoload **node 名是消费者侧
   token 词表**（非目标侧身份键；KOL 23/23 node 名与 stem 全不同）
-- S3 ``.tscn/.tres`` ``ext_resource`` script 绑定（资产节点入闭包图）
-- S4 全项目 preload/load 字面量 + 标识符词匹配
+- S3 ``.tscn/.tres`` ``ext_resource`` 绑定（全部 res:// 资源，SEE-1804
+  起不再限 .gd——场景挂载的贴图/材质同表，资产节点入闭包图）
+- S4 全项目 res:// 字符串字面量 + preload/load 字面量 + 标识符词匹配
+  （SEE-1804 起字符串通道不限 load 括号、注释里的不收，且列 0 常量表
+  展开 ``load(常量名)``，解析出的路径带 ``const`` 来源）
+- dynamic 插值动态 load 识别前缀目录做保守兜底（多算只缩小子集不漏报）
 
 身份键三类：res:// 路径（casefold）/ class_name（case-sensitive）/ stem
 （casefold）；匹配前 strip comments/strings（autoload token 例外——
 ``get_node("EffectManager")`` 的消费形态在字符串里，按 raw 词匹配）。
-间接消费闭包：深度 ≤2 可配 + hub 扇出截断（单节点消费者 > K 不再下钻，
-终端 test 命中保留）+ 达 tests/ 即停（test 文件不扩展）；插值动态 load
-识别前缀目录做保守兜底（多算只缩小子集不漏报）；uid:// 字面量 v1 不可
-归因，登记 unresolved 分类。v1 零缓存：每次查询现场构建（判据：构建
-成本 < 单轮启动税 5% 则 v2 永不必要）。
+目标不在索引（CSV 等未收录后缀、已删文件）时身份只剩路径，按路径精确
+匹配照常出消费者（SEE-1804），零消费者时的「目标查不了」单列
+``unindexed_target`` 原因。间接消费闭包：深度 ≤2 可配 + hub 扇出截断
+（单节点消费者 > K 不再下钻，终端 test 命中保留）+ 达 GUT 可执行测试
+即停（终端判据 ``gutexec.face.is_gut_executed``，helper/mock 可穿透，
+SEE-1804）；uid:// 字面量 v1 不可归因，登记 unresolved 分类。v1 零缓
+存：每次查询现场构建（判据：构建成本 < 单轮启动税 5% 则 v2 永不必
+要）。正向查询 ``query_targets`` 与第 1 跳互为转置。点开头目录（遗留
+临时目录）不进索引。
 """
 
 from __future__ import annotations
@@ -36,26 +44,61 @@ _DEFAULT_HUB_FANOUT = 20
 
 
 def _scan_gd(raw: str) -> dict:
-    """单文件 .gd 信息面：lits/dyn_dirs/词表/class_name。"""
+    """单文件 .gd 信息面：lits/const_paths/dyn_dirs/词表/class_name。
+
+    路径来源两通道（SEE-1804）：
+    - 通道一：注释之外、``res://`` 开头、不含 ``%`` 的全部字符串字面量
+      （单双引号；普通变量/字典/任意调用的实参都算）；
+    - 通道二：``load``/``preload`` 调用点旧口径——实参以字面量开头时按
+      ``%``→动态目录 / ``uid://``→跳过 / 其余→路径 分类（``user://``
+      等兼容入表）；实参是列 0 常量名时解析常量值，解析出的 ``res://``
+      路径另存 ``const_paths`` 作 ``const`` 来源标记。
+    注释（``#`` 起）里的字符串两通道都不收。"""
+    nc, spans = gdscan.strip_comments(raw)
     lits: list[str] = []
     dyn_dirs: list[str] = []
-    for lit in gdscan.RES_LITERAL_RE.findall(raw):
-        folded = lit.strip().casefold()
+    const_paths: list[str] = []
+    consts = {name: (dq if dq is not None else sq)
+              for name, dq, sq in gdscan.CONST_STRING_DECL_RE.findall(nc)}
+    for a, b in spans:
+        folded = nc[a:b].strip().casefold()
+        if folded.startswith("res://") and "%" not in folded \
+                and folded not in lits:
+            lits.append(folded)
+
+    def _load_classify(value: str, const_resolved: bool) -> None:
+        folded = value.strip().casefold()
         if "%" in folded:
             prefix = folded.split("%", 1)[0]
             dyn_dirs.append(prefix.rsplit("/", 1)[0] + "/"
                             if "/" in prefix else "res://")
-        elif folded.startswith("res://"):
+            return
+        if folded.startswith("uid://"):
+            return
+        if folded not in lits:
             lits.append(folded)
-        elif folded.startswith("uid://"):
-            continue  # uid 归 unresolved 分类（project 级计数），不入路径键
-        else:
-            lits.append(folded)
+        if const_resolved and folded.startswith("res://") \
+                and folded not in const_paths:
+            const_paths.append(folded)
+
+    se = gdscan.erase_strings(nc, spans)
+    for a, b in gdscan.iter_load_calls(se):
+        raw_arg = nc[a:b]
+        if raw_arg.lstrip()[:1] in ("\"", "'"):
+            lit = next((nc[x:y] for x, y in spans if x >= a and y <= b),
+                       None)
+            if lit is not None:
+                _load_classify(lit, False)
+        elif gdscan.IDENT_RE.fullmatch(raw_arg.strip()):
+            value = consts.get(raw_arg.strip())
+            if value is not None:
+                _load_classify(value, True)
     stripped = gdscan.strip_noise(raw)
     m = gdscan.CLASS_NAME_DECL_RE.search(stripped)
     words_stripped = set(gdscan.IDENT_RE.findall(stripped))
     return {
         "lits": lits,
+        "const_paths": const_paths,
         "dyn_dirs": dyn_dirs,
         "words_raw": set(gdscan.IDENT_RE.findall(raw)),
         "words_stripped": words_stripped,
@@ -65,17 +108,21 @@ def _scan_gd(raw: str) -> dict:
 
 
 def _scan_asset(raw: str) -> dict:
-    """.tscn/.tres 信息面：ext_resource 的 .gd 绑定路径（S3）。"""
+    """.tscn/.tres 信息面：全部 ext_resource 的 res:// 绑定路径（S3）。
+
+    SEE-1804 扩为全部类型（脚本+贴图+材质…）：「谁引用了某贴图」反查
+    与正向查询共用本表；缺 ``path=`` 的行与非 ``res://`` 路径不收。"""
     lits: list[str] = []
     for line in raw.splitlines():
         if "ext_resource" not in line:
             continue
         for path in _EXT_PATH_RE.findall(line):
             folded = path.strip().casefold()
-            if folded.endswith(_GD_SUFFIX) and folded.startswith("res://"):
+            if folded.startswith("res://"):
                 lits.append(folded)
-    return {"lits": lits, "dyn_dirs": [], "words_raw": set(),
-            "words_stripped": set(), "words_fold": set(), "class_name": None}
+    return {"lits": lits, "const_paths": [], "dyn_dirs": [],
+            "words_raw": set(), "words_stripped": set(),
+            "words_fold": set(), "class_name": None}
 
 
 def _parse_autoloads(pg_text: str) -> dict:
@@ -91,13 +138,27 @@ def _uid_literal_count(raw: str) -> int:
 
 
 def build_index(project_root: str) -> dict:
-    """全项目一次扫描 → 正向索引（纯内存，v1 零缓存）。"""
+    """全项目一次扫描 → 正向索引（纯内存，v1 零缓存）。
+
+    SEE-1804：点开头目录不收录；每个文件带 ``gut_test`` 终端标记
+    （``gutexec.face.is_gut_executed``，与 ``map_decision`` 的选面判据
+    同源）。``.gqt-scope.json`` 结构非法时抛 ``ScopeError``（与
+    ``classify_changes`` 现行为一致）。"""
     t0 = time.perf_counter()
     root = Path(project_root).resolve()
     files: dict[str, dict] = {}
     autoloads = _parse_autoloads(gdscan.read_project_godot(root))
     uid_literals = 0
+    # 函数内延迟依赖：gdself 保持叶位置，不加重 import 图（判据与
+    # map_decision._gut_selection 同源）
+    from .gutexec.face import gutconfig_face, is_gut_executed
+    from .measurement.classify import tests_exclude_entries
+
+    gut_face = gutconfig_face(root)
+    gut_excluded, _feats = tests_exclude_entries(root)
     for path, rel in gdscan.iter_project_sources(root):
+        if gdscan.has_dot_dir(rel):
+            continue
         raw = path.read_text(encoding="utf-8", errors="replace")
         if path.suffix.casefold() == _GD_SUFFIX:
             info = _scan_gd(raw)
@@ -109,7 +170,7 @@ def build_index(project_root: str) -> dict:
         res_key = "res://" + rel.casefold()
         info["res"] = "res://" + rel
         info["stem"] = path.stem.casefold()
-        info["tests"] = res_key.startswith("res://tests/")
+        info["gut_test"] = is_gut_executed(rel, gut_face, gut_excluded)
         info["autoload"] = next(
             (name for name, ap in autoloads.items() if ap == res_key), None)
         files[res_key] = info
@@ -120,7 +181,8 @@ def build_index(project_root: str) -> dict:
 
 def _identities(index: dict, res_key: str) -> dict:
     """目标/闭包节点的身份键组（路径 casefold + stem casefold +
-    class_name case-sensitive + autoload node 名 case-sensitive）。"""
+    class_name case-sensitive + autoload node 名 case-sensitive）。
+    目标不在索引时只有 path（其余 None）——天然只剩路径精确匹配。"""
     info = index["files"].get(res_key, {})
     return {
         "path": res_key,
@@ -131,10 +193,14 @@ def _identities(index: dict, res_key: str) -> dict:
 
 
 def _static_sources(finfo: dict, ident: dict) -> set[str]:
-    """静态四源命中（path 字面量 / class_name / stem / autoload token）。"""
+    """静态源命中（path 字面量 / const 解析路径 / class_name / stem /
+    autoload token）。const 解析出的路径同时在 lits 里——来源 ``const``
+    与 ``path`` 并存（SEE-1804）。"""
     sources: set[str] = set()
     if ident["path"] in finfo["lits"]:
         sources.add("path")
+    if ident["path"] in finfo["const_paths"]:
+        sources.add("const")
     cn = ident.get("class_name")
     if cn and cn in finfo["words_stripped"]:
         sources.add("class_name")
@@ -155,7 +221,7 @@ def _dynamic_hit(finfo: dict, ident: dict) -> bool:
 def _match_sources(finfo: dict, ident: dict) -> tuple[set, bool]:
     """文件 finfo 是否消费 ident 节点；返回 (命中源集合, 是否动态兜底)。
 
-    动态目录兜底只在静态四源全 miss 时启用（兜底语义：静态不可解析才
+    动态目录兜底只在静态源全 miss 时启用（兜底语义：静态不可解析才
     多算）；autoload token 按 raw 词匹配（消费形态含字符串字面量）。
     """
     sources = _static_sources(finfo, ident)
@@ -184,11 +250,13 @@ def query_consumers(project_root: str, target_res_path: str,
                     max_depth: int = _DEFAULT_MAX_DEPTH,
                     hub_fanout: int = _DEFAULT_HUB_FANOUT,
                     index: dict | None = None) -> dict:
-    """目标 → 消费者查询（闭包 ≤max_depth，hub 扇出截断，tests/ 即停）。
+    """目标 → 消费者查询（闭包 ≤max_depth，hub 扇出截断，GUT 可执行
+    测试即停）。
 
     返回 {target, consumers:[{res, kind, depth, sources}], unresolved:
     {reason, hub_truncated, dynamic_hits, uid_literals}}。reason ∈
-    hub_truncated / dynamic_dir / uid_literal / no_tests（仅零消费者时）。
+    hub_truncated / dynamic_dir / unindexed_target / uid_literal /
+    no_tests（仅零消费者时；目标不在索引 → unindexed_target）。
     """
     index = index if index is not None else build_index(project_root)
     target_key = _target_key_of(index, target_res_path)
@@ -207,18 +275,57 @@ def query_consumers(project_root: str, target_res_path: str,
     }
 
 
+def query_targets(project_root: str, source_res_path: str,
+                  index: dict | None = None) -> dict:
+    """源 → 目标正向查询（``query_consumers`` 第 1 跳的转置，纯派生）。
+
+    返回 {source, targets, unresolved}；``targets`` 每项
+    {res, kind, indexed, sources}，按 ``res`` 排序、不含源自身。索引内
+    目标复用身份匹配（动态目录兜底对称保留）；索引外目标来自源的
+    ``res://`` 路径字面量（``indexed`` 假、kind None、来源 path/const）。
+    源不在索引时 targets 空、reason ``unindexed_source``，与「什么都不
+    引用」（reason None）区分。"""
+    index = index if index is not None else build_index(project_root)
+    source_key = _target_key_of(index, source_res_path)
+    if source_key not in index["files"]:
+        return {"source": source_key, "targets": [],
+                "unresolved": {"reason": "unindexed_source"}}
+    finfo = index["files"][source_key]
+    targets: list[dict] = []
+    listed: set[str] = set()
+    for key, tinfo in index["files"].items():
+        if key == source_key:
+            continue
+        sources, _dyn = _match_sources(finfo, _identities(index, key))
+        if sources:
+            targets.append({"res": tinfo["res"], "kind": tinfo["kind"],
+                            "indexed": True, "sources": sorted(sources)})
+            listed.add(key)
+    for folded in finfo["lits"]:
+        if not folded.startswith("res://") or folded in listed \
+                or folded in index["files"]:
+            continue
+        sources = ["const", "path"] if folded in finfo["const_paths"] \
+            else ["path"]
+        targets.append({"res": folded, "kind": None, "indexed": False,
+                        "sources": sources})
+        listed.add(folded)
+    targets.sort(key=lambda t: t["res"])
+    return {"source": finfo["res"], "targets": targets,
+            "unresolved": {"reason": None}}
+
+
 def _walk_closure(index: dict, target_key: str, max_depth: int,
                   hub_fanout: int) -> tuple[list, int, int]:
     """BFS 闭包：返回 (consumers, hub_truncated, dynamic_hits)。
 
-    tests/ 文件是终端（不扩展）；单节点消费者 > hub_fanout 时披露截断、
-    只下钻被禁止（该节点终端 test 命中保留，生产链不展开）。
-    """
+    目标不在索引时身份只剩路径、照样匹配（SEE-1804：未索引目标按路径
+    可查）；GUT 可执行测试（``gut_test``）是终端（不扩展）；单节点消费
+    者 > hub_fanout 时披露截断、只下钻被禁止（该节点终端 test 命中保
+    留，生产链不展开）。"""
     consumers: list[dict] = []
     hub_truncated = 0
     dynamic_hits = 0
-    if target_key not in index["files"]:
-        return consumers, hub_truncated, dynamic_hits
     visited = {target_key}
     frontier = [(target_key, _identities(index, target_key))]
     for depth in range(1, max_depth + 1):
@@ -231,7 +338,7 @@ def _walk_closure(index: dict, target_key: str, max_depth: int,
                 dynamic_hits += 1 if dyn else 0
                 consumers.append({"res": finfo["res"], "kind": finfo["kind"],
                                   "depth": depth, "sources": sorted(sources)})
-                if not finfo["tests"] and len(batch) <= hub_fanout:
+                if not finfo["gut_test"] and len(batch) <= hub_fanout:
                     nxt.append((key, _identities(index, key)))
         if not nxt:
             break
@@ -255,13 +362,17 @@ def _consume_one_hop(index: dict, node_ident: dict,
 
 def _unresolved_reason(consumers: list, hub_truncated: int, dynamic_hits: int,
                        index: dict, target_key: str) -> str | None:
-    """零消费者时的诚实分类（披露优先级：hub > 动态 > uid > 真无测试）。"""
+    """零消费者时的诚实分类（披露优先级：hub > 动态 > 未索引 > uid >
+    真无测试）。SEE-1804：目标不在索引（CSV 等未收录后缀、已删文件、
+    点开头目录）不再谎报 no_tests，单列 unindexed_target。"""
     if consumers:
         return None
     if hub_truncated:
         return "hub_truncated"
     if dynamic_hits:
         return "dynamic_dir"
+    if target_key not in index["files"]:
+        return "unindexed_target"
     if index["uid_literals"] and target_key.endswith(_GD_SUFFIX):
         return "uid_literal"
     return "no_tests"

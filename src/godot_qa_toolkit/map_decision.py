@@ -289,23 +289,6 @@ def _gut_selection(root: Path) -> "tuple[dict, list[dict]]":
     return face, excluded_dirs
 
 
-def _is_gut_executed(rel: str, gut_face: dict,
-                     gut_excluded: "list[dict]") -> bool:
-    """rel 是否 GUT 会当测试执行的脚本（§SPEC-052 测试车道成员资格）。
-    未配 gutconfig（dirs 空）→ 沿用既有零配置默认判据（`tests/` 树
-    `test_` 前缀；决策 9 零配置默认行为不变）。"""
-    # L-R：只收 `.gd` 脚本——gut 目录下 `test_` 开头的非脚本文件
-    # （如 `test_x.tscn`）不是 GUT 会执行的测试。
-    if rel.rsplit(".", 1)[-1] != "gd":
-        return False
-    if not gut_face.get("dirs"):
-        return rel.startswith("tests/") and Path(rel).name.startswith(
-            gut_face.get("prefix") or "test_")
-    from .gutexec.face import classify_in_gut_dir  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
-
-    return classify_in_gut_dir(rel, gut_face, gut_excluded) == "test"
-
-
 def _known_test_names(arm: dict, baseline: dict) -> "set[str]":
     """测试删除的 known 判定：身份全集 ∪ 基线测试面脚本名。
 
@@ -412,6 +395,8 @@ def classify_changes(root: Path, changed: list[str],
     face_rels = set(baseline.get("tests_face") or {})
     content_universe = _content_universe(root)
     gut_face, gut_excluded = _gut_selection(root)
+    # SEE-1804：终端判据零行为搬移到 gutexec.face 公开函数（gdself 同源）
+    from .gutexec.face import is_gut_executed  # noqa: F811 — 函数内延迟 import 为既有缝
     out: dict[str, list[str]] = {"test_changed": [], "test_new": [],
                                  "test_removed": [], "test_face_changed": [],
                                  "prod_changed": [],
@@ -436,7 +421,7 @@ def classify_changes(root: Path, changed: list[str],
                                 known_test_names, feature_keys,
                                 content_fingerprints, target_rels,
                                 content_universe, face_rels,
-                                _is_gut_executed(rel, gut_face, gut_excluded))
+                                is_gut_executed(rel, gut_face, gut_excluded))
         out[verdict[0]].append(verdict[1])
     return out
 

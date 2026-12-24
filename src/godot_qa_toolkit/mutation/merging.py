@@ -281,6 +281,22 @@ def _new_file_agg(file: str) -> dict:
     }
 
 
+_INTERNAL_RESULT_KEYS = ("_prior_py_hwm_mib",)
+
+
+def strip_internal_result_keys(envelope: dict) -> dict:
+    """SEE-1802 2B 返修（高 5）：信封出统一剥离 worker 内部临时键
+    （原 payload 临时键残留任何出口形态即剥）——覆盖并行合并、单文件
+    fast-path、串行分派、卡尺 run_parallel 全出口（executor 信封收口
+    单点调用）。就地剥离并原样返回信封。"""
+    for r in envelope.get("results") or []:
+        s = r.get("summary")
+        if isinstance(s, dict):
+            for k in _INTERNAL_RESULT_KEYS:
+                s.pop(k, None)
+    return envelope
+
+
 def _merge_results(chunks: list[dict], chunk_results: list[dict],
                    jobs: int) -> dict:
     """按文件合并分片契约：计数求和、failures 拼接、kill_rate 重算。

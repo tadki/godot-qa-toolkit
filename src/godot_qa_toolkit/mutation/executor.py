@@ -71,7 +71,7 @@ from .planning import (  # noqa: F401
 from .merging import (  # noqa: F401
     _accumulate_chunk, _attention_details, _chunk_worker, _file_summary,
     _merge_results, _order_results, _see1550_disclosures,
-    _truncation_disclosure,
+    _truncation_disclosure, strip_internal_result_keys,
 )
 
 # SEE-1754 Tidy：impl 编排支撑物理迁至 executor_impl 模块（零行为
@@ -285,8 +285,8 @@ def run_mutation_files(
     if command_started_monotonic is not None:
         envelope["pre_impl_s"] = round(
             max(t0 - command_started_monotonic, 0.0), 3)
-    return _finalize_run_envelope(envelope, files, project_root, clock,
-                                  knob_state, t0, disk_before)
+    return strip_internal_result_keys(_finalize_run_envelope(  # SEE-1802 2B 返修高 5：统一剥离内部临时键
+        envelope, files, project_root, clock, knob_state, t0, disk_before))
 
 def _finalize_run_envelope(envelope: dict, files: list[str],
                            project_root: str, clock: StageClock,

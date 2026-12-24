@@ -57,6 +57,7 @@
 | [`docs/architecture/gutexec.md`](architecture/gutexec.md) | 执行层三个入口、选面投影、通道路由、隔离与槽位闸 |
 | [`docs/architecture/mutation-pipeline.md`](architecture/mutation-pipeline.md) | mutation 五阶段流水线当前态、数据流、关键状态 |
 | [`docs/architecture/mutation-eta.md`](architecture/mutation-eta.md) | mutation 的耗时估算：静态 ETA、在线 ETA、run 级读侧折叠、校准样本、模块落点 |
+| [`docs/architecture/gdself.md`](architecture/gdself.md) | 静态索引 `gdself`：收录范围、索引字段、反查与正查、来源与原因取值、闭包规则、依赖与已知限制 |
 
 ### 3.3 机器契约
 
@@ -109,6 +110,7 @@
 | [ADR-0025](adr/0025-enumerable-tests-directory.md) | 普通目录 `--tests` 的选面可枚举，与显式脚本清单同摘要，击杀可沿用（补充 ADR-0021 的 D3） |
 | [ADR-0026](adr/0026-d003-runtime-grammar-override.md) | D-003 运行时语法覆盖层：让 gdtoolkit 接受字符串键的 Lua 风格字典，消毒器按位置判定放宽 |
 | [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md) | 删除 reset_gates.py 模型模块，G3 静态重放门登记为 deferred 设计稿 |
+| [ADR-0028](adr/0028-gdself-full-path-sources-unindexed-targets-query-targets.md) | gdself 按完整路径字面量建边，未索引目标按路径可查，并提供正向查询 |
 
 ### 3.5 操作指南
 

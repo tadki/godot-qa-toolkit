@@ -88,7 +88,7 @@ sequenceDiagram
 | 冷通道同组内分片不改判定 | 同一批位点串行与并行的 verdict 逐 id 一致 | `tests/unit/test_see1691_cold_group_parallel.py` |
 | 续行位点折叠后取行事实 | 选面、预筛与 uncovered 判定用同一个折叠后的行 | `tests/unit/test_see1691_continuation_attribution.py` |
 | 地图消费链单点实现 | coverage 与 risk 经 `coverlink` 取中立投影；mutation 预筛应用与地图解析只在 `mutation/prefilter.py` | `tests/integration/check_see1594_governance.py`（semantics 模式；经 `tests/unit/test_see1594_governance_semantics_gate.py` 的包装测试随 pytest 快车道运行） |
-| 静态扫描原语单源 | 项目源枚举与排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `mutation/gdscan.py` 定义；调用方清单与 `plancheck` 具名豁免的理由见 `tests/unit/lint_rules_see1772.py` 模块说明 | `tests/unit/lint_rules_see1772.py`（L2） |
+| 静态扫描原语单源 | 项目源枚举与排除集、autoload 解析、preload/load 与 class_name 判定、注释/串剥除只在 `gdscan.py` 定义；调用方清单与 `plancheck` 具名豁免的理由见 `tests/unit/lint_rules_see1772.py` 模块说明 | `tests/unit/lint_rules_see1772.py`（L2） |
 
 `mutation → measurement` 只留 `measurement.baseline`（`acquire_lazy_baseline`）、`measurement.recipe`、`measurement.classify` 公开名的延迟 import（`measurement.orchestrator` import 为 0）；`measurement → mutation` 与 `measurement → attrmap` 均为 0，地图维护归 `attrmap`。跨域边与环判据见 [module-map.md](module-map.md)。
 

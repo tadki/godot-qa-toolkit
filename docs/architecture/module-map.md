@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义与测试 seam 登记见其中第 3 节
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-23，源码 `8330e037`（后续 Doc 提交只改文档与 docstring，不改任何 import 边）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **核对基准**：2026-12-24，源码 `ce7080fc`（后续 Doc 提交只改文档，不改任何 import 边）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -36,7 +36,7 @@ TOOLCHAIN -.-> MEASUREMENT; MUTATION --> TIMING; RISK --> STATIC
 COVERAGE --> STATIC; MUTATION --> STATIC; COMPLEXITY["complexity/"] --> REGISTRY["registry/"]
 ARCH["arch/"] --> COMPLEXITY; GUTEXEC --> DIGEST["digest.py"]; MUTATION --> LEAF["其余中立叶模块"]
 MEASUREMENT --> LEAF; COVERAGE --> LEAF; PROOT -.-> GUTEXEC
-TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC
+TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION --> GDSELF; GDSELF["gdself.py"] -.-> GUTEXEC; GDSELF -.-> MEASUREMENT
 ```
 
 读图：实线为模块级 import，虚线为仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部逐模块归属以 §2.1 矩阵为准。入口层对业务域包的模块级 import 仅 `cli_mutation_targets`→`mutation.target_derivation` 一处（另有 `cli_preflight` 模块级引 `gutexec`）；`measurement → mutation` 与 `measurement → attrmap` 均为 0，跨域 SCC=0。`run_switches.py` 是指向它的跨单元边全部延迟的中立叶（见 §4.1），`map_facts`/`toolchain_face`/`coverlink` 不是 §3.1 中立叶；`projectroot.py`/`timing.py`/`fsprobe.py` 为准叶，其中 `fsprobe.py` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 的读写边并入 `gutexec/`。
@@ -69,7 +69,7 @@ TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC
 | `coverlink.py` | `digest`、`map_facts`、`timing` | `toolchain_face` | 顶层中立投影与缓存基座；零业务域出边 |
 | `map_facts.py` | `digest` | 无 | 地图纯事实单源（职责见 §3.4） |
 | `toolchain_face.py` | 无 | `measurement` | 无缓存 recipe hash 纯实现（见 §3.4） |
-| `gdself.py` | `gdscan` | 无 | 项目静态依赖索引，共用 `gdscan` 扫描原语 |
+| `gdself.py` | `gdscan` | `gutexec`、`measurement` | [gdself.md](gdself.md) |
 | `map_plan.py` | 无 | 无 | `RefreshPlan`/`decide` 纯决策表 |
 | `coverage/` | `digest`、`gd_ast_utils`、`gutexec`、`mutation`、`registry`、`timing` | `attrmap`、`coverlink`、`map_errors`、`source_io` | 包内 `model`/`probe` 同域共享；续新只调 `prepare_fn`（见 §3.4） |
 | `risk/` | `complexity`、`digest`、`gdtoolkit_compat`、`registry` | `coverage`、`coverlink`、`grammar_override`、`source_io` | `identity`/`map_measure`/`shadow` 发起 |
@@ -88,7 +88,7 @@ TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC
 
 `attrmap/` 包内文件间边（同属一单元不进上表跨单元格；逐文件职责见 §3.4）：模块级 M = `map_contract`→`map_fresh`/`map_read`/`map_source`/`map_status`/`map_view`、`map_build`→`map_source`、`map_disclosure`→`map_contract`、`map_read`→`map_status`/`map_view`、`map_status`→`map_fresh`/`map_source`/`map_view`、`verdict_source`→`map_fresh`/`map_source`/`map_view`；仅延迟 D（9 条）= `face_events`→`map_source`、`map_build`→`map_generate`/`map_status`、`map_contract`→`face_events`/`verdict_source`、`map_disclosure`→`map_source`、`map_read`→`map_source`、`map_view`→`map_source`、`verdict_source`→`map_build`。
 
-M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py`、`gdscan.py`、`stagetiming.py`、`test_identity.py`、`map_errors.py`、`map_plan.py`、`cli_envelope.py`、`doctor.py`、`grammar_override.py`、`gdtoolkit_compat.py`、`run_switches.py`（依据同上 AST 扫描，`8330e037` 实测）。单元级 M 互指不等于文件级成环：`complexity`/`registry` 与 `map_decision`/`measurement`（`map_decision` 引 `measurement/classify.py`，`measurement/increment.py` 引 `map_decision.py`）都发生在不同文件间，文件级模块图无环、跨域 SCC=0。`arch` 只 M→`complexity`（`convert_errors`），反向为 0。
+M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.py`、`scanwalk.py`、`source_io.py`、`gdscan.py`、`stagetiming.py`、`test_identity.py`、`map_errors.py`、`map_plan.py`、`cli_envelope.py`、`doctor.py`、`grammar_override.py`、`gdtoolkit_compat.py`、`run_switches.py`（依据同上 AST 扫描）。单元级 M 互指不等于文件级成环：`complexity`/`registry` 与 `map_decision`/`measurement`（`map_decision` 引 `measurement/classify.py`，`measurement/increment.py` 引 `map_decision.py`）都发生在不同文件间，文件级模块图无环、跨域 SCC=0。`arch` 只 M→`complexity`（`convert_errors`），反向为 0。
 
 ### 2.2 入口层模块划分（12 个）
 
@@ -125,7 +125,7 @@ M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.
 
 L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测试统一登记在 [testing-lint.md](../engineering/testing-lint.md)（唯一事实来源，不另设副本）；测试 seam 与退役别名见[契约入口](../contract.md)第 3 节。豁免与基线增删与代码同一提交；函数长度不做 lint（Owner 2026-12-20 裁决）。
 
-图工具现扫与重放（直扫源码，图 JSON 只写临时路径、不设仓内图基线）：`python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json` 后接 `python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json --require-clean`（跨域 SCC 非空即退出 1）。2026-12-23 `8330e037` 实测两命令 rc=0：171 节点 / 762 边 / 1104 语句，`cross_domain_sccs=[]`。
+图工具现扫与重放（直扫源码，图 JSON 只写临时路径、不设仓内图基线）：`python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json` 后接 `python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json --require-clean`（跨域 SCC 非空即退出 1）。2026-12-24 `ce7080fc` 实测两命令 rc=0：171 节点 / 764 边 / 1106 语句，`cross_domain_sccs=[]`。
 
 ### 3.1 共享叶模块清单
 

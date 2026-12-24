@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[gut-and-doctor.md](../contracts/gut-and-doctor.md)（`gqt gut run`），[mutation-execution.md](../contracts/mutation-execution.md)（变异的执行机制），[envelope.md](../contracts/envelope.md)（等待上限与写入边界）
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-22，源码 `fca2b9cb`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-24，源码 `ce7080fc`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -41,7 +41,7 @@ flowchart TB
 | `workspace.py` 与 `_prewarm.py` | `create_slot`、导入缓存判据、`Workspace`、导入预热证明 |
 | `parse.py` | 拉起失败甄别、失败名与失败对解析、执行账、Run Summary 计数 |
 | `types.py` | `Selection`、`RunRequest`、`RunResult`、`LegSpec`、`RoutePolicy`、`EquivalenceGate`、`LegsResult` 与错误族 |
-| `face.py` | GUT 选面判据与脚本枚举（`gqt gut run` 的分片枚举单源） |
+| `face.py` | GUT 选面判据与脚本枚举（`gqt gut run` 的分片枚举单源）；`is_gut_executed` 判定单个脚本是否 GUT 会当测试执行，`map_decision` 的测试车道成员资格与 `gdself` 闭包的终端都取这一定义 |
 | `host_gd.py` | 引擎侧宿主 GDScript 常量与宿主和 Python 之间的 marker 协议 |
 | `diagnostics.py` | 诊断透传的唯一公用入口 `gut_diagnostics(stdout, stderr, …)`：解析单源 `parse.extract_gut_diagnostics`；两种通道形态——分离两路（引擎块只从 stderr）与合流腿日志（引擎块从 stdout），条目同形 `{source, level, text, script?}`。所有跑 GUT 的路径都调它，不各自接一套 |
 | `diagnostics_ledger.py` | GUT 诊断累积面的唯一持有者：真身 `_LEDGERS` 按 `mutation` / `measurement` / `gherkin` 三个域分桶，只经显式接口读写（§5.1）；只依赖标准库 |
@@ -160,6 +160,7 @@ sequenceDiagram
 | `measurement/` 的 `shadowio`、`orchestrator`，`attrmap/map_generate.py`，`mutation/` 的 `runner_support`、`run_lifecycle`、`executor_impl`、`merging`，`gherkin/mutate_runner.py`，`cli_mutation.py` 与 `cli_measure_map.py` | `diagnostics_ledger` 的显式接口（§5.1） |
 | `cli.py` 与 `cli_*` 入口域模块（SEE-1772 §SPEC-006/007） | `engine`（`cli_preflight` 模块级取 `detect_binary_kind`；`cli_gherkin`、`cli_measure_coverage`、`cli_mutation` 等延迟导入二进制配置与启动校验） |
 | `projectroot.py`、`timing.py`、`fsprobe.py` | 延迟导入 `engine`；`projectroot.py` 另经 `gutexec.require_import_cache` 取导入缓存判据 |
+| `gdself.py`、`map_decision.py` | 延迟导入 `face`：`gdself.build_index` 取 `gutconfig_face` 与 `is_gut_executed` 定闭包终端，`map_decision.classify_changes` 取 `is_gut_executed` 定测试车道成员资格；`map_decision.py` 另在模块级导入 `face` 的 `gutconfig_face`、`classify_in_gut_dir` |
 
 ### 5.1 GUT 诊断累积面：单持有者，按域分桶（SEE-1768 A5）
 

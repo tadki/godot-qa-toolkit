@@ -127,6 +127,7 @@ gqt
 | `measurement/orchestrator.py::resolve_arm_timeout` | 只剩测试在调的辅助函数（产品流程已不调用）：分片 GUT 超时来源的解析（显式 env 优先） | `tests/unit/test_see1615_timeout_adapt.py` |
 | `mutation/channel_router.py::route_project_census` | 只剩测试在调的辅助函数（产品流程已不调用）：全量静态路由 census，纯源码读取、零引擎成本 | `tests/integration/run_see1589_e2e.py`、`tests/unit/test_see1550_channel_router.py` 等 4 个 |
 | `coverlink.py（顶层共享基座）::load_projected_coverage` | 只剩测试在调的辅助函数（产品流程已不调用）：读回投影条目的 covered 行集 | `tests/unit/test_coverage_prefilter_reuse_see1420.py` 等 5 个 |
+| `gdself.py（顶层共享基座）::query_targets` | `src/` 内没有读取点的正向查询：给定源文件，返回它引用的目标及来源，与 `query_consumers` 第 1 跳互为转置（结构见 [gdself.md](architecture/gdself.md)） | `tests/unit/test_see1794_gdself_targets.py`、`tests/unit/test_see1804_gdself_harden.py`、`tests/integration/check_see1794_gdself_kol.py` |
 | `mutation/killbail.py::order_scripts_by_history` | 只剩测试在调的辅助函数（产品流程已不调用）：按历史击杀数降序排测试脚本，同分保持原序 | `tests/unit/test_see1615_perf_order.py` |
 | `mutation/reporting.py::validate_plan` | 只剩测试在调的辅助函数（产品流程已不调用）：计划静态完整性 lint，运行路径不调用 | `tests/unit/test_see1615_plan_phase2.py` |
 | `mutation/scopemanifest.py::scopes_map` | 只剩测试在调的辅助函数（产品流程已不调用）：全部 scope 的 hash 表，id 标定与诊断用 | `tests/unit/test_scope_manifest_see1420.py` |

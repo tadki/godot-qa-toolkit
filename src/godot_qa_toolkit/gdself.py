@@ -58,7 +58,9 @@ def _scan_gd(raw: str) -> dict:
     lits: list[str] = []
     dyn_dirs: list[str] = []
     const_paths: list[str] = []
-    consts = {name: (dq if dq is not None else sq)
+    # findall 对未参与分组返回空串而非 None——`or` 才能让单引号声明取到
+    # 自己的值（LOW-1，SEE-1804 审查登记）
+    consts = {name: (dq or sq)
               for name, dq, sq in gdscan.CONST_STRING_DECL_RE.findall(nc)}
     for a, b in spans:
         folded = nc[a:b].strip().casefold()

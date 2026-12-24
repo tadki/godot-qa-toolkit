@@ -166,6 +166,21 @@ class TestConstTableExpansion:
         # 但其 RHS 字符串本身仍是普通路径字面量（通道一）
         assert _consumer_sources(out, "res://systems/inner.gd") == ["path"]
 
+    def test_single_quoted_const_decl_expands_like_double(self, tmp_path):
+        root = _toy(tmp_path)
+        _write(root, "systems/sq_const.gd",
+               "const DELTA_SCRIPT := 'res://systems/delta.gd'\n"
+               "func _mk():\n\treturn load(DELTA_SCRIPT).new()\n")
+        out = query_consumers(str(root), "res://systems/delta.gd",
+                              root / "tests")
+        assert "res://systems/sq_const.gd" in _hits(out)
+        # LOW-1（SEE-1804 审查登记）：findall 未参与分组是空串不是 None，
+        # 单引号常量此前被解析成空串——既缺 const 来源，又把空串混入 lits
+        assert _consumer_sources(
+            out, "res://systems/sq_const.gd") == ["const", "path"]
+        idx = build_index(str(root))
+        assert "" not in idx["files"]["res://systems/sq_const.gd"]["lits"]
+
 
 # ---- 动态目录兜底不回归 ------------------------------------------------------
 

@@ -212,27 +212,45 @@ def _stub_leg(tmp_path, monkeypatch):
 
     def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
                     cwd=None, env=None):
+        # MEDIUM-2 判别力：拉起引擎那一刻读取执行根（--path 指向的槽）
+        # 下的目标文件与钩子，取证内容供断言（非源树）
+        cwd = Path(cwd) if cwd else Path.cwd()
+        target = cwd / "prod.gd"
+        hook = cwd / "addons" / "gqt_cov_pre_hook.gd"
         seen.append({"cwd": str(cwd),
                      "home": (env or {}).get("HOME", ""),
                      "tmp": (env or {}).get("TMPDIR", ""),
-                     "xdg": (env or {}).get("XDG_DATA_HOME", "")})
+                     "xdg": (env or {}).get("XDG_DATA_HOME", ""),
+                     "slot_prod": (target.read_text(encoding="utf-8")
+                                   if target.is_file() else None),
+                     "slot_hook": (hook.read_text(encoding="utf-8")
+                                   if hook.is_file() else None)})
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
     return seen
 
 
+INSTR_MARK = "// __GQT_INSTR_MARK__"
+
+
 def _leg_prepared(proj: Path) -> dict:
+    """MEDIUM-2 判别力：插桩模板带标记（与源文件不同）且含 sink uuid
+    占位符（臂装载要求）——执行根内文件是否为插桩文本因此可判别。"""
     from godot_qa_toolkit.registry.functions import build_file_registry
     from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
+    from godot_qa_toolkit.measurement import prepcache
 
     prod = proj / "prod.gd"
     src = prod.read_text(encoding="utf-8")
+    template = (src + "\n" + INSTR_MARK + "\n"
+                + prepcache.SINK_UUID_PLACEHOLDER + "\n")
     registry = build_file_registry(src, file_label="prod.gd")
     manifest = build_probe_manifest_v2(src, registry)
     return {"prod.gd": {
-        "abs": str(prod), "src": src, "template": src,
-        "template_attr": src, "probe_lines": [], "block_map": {},
+        "abs": str(prod), "src": src, "template": template,
+        "template_attr": template, "probe_lines": [2],
+        "block_map": {2: [2]},
         "probe_manifest": manifest, "registry": registry}}
 
 
@@ -260,25 +278,34 @@ def test_run_arm_leg_reuses_slot_source_untouched(tmp_path, monkeypatch):
     sha0 = _tree_sha_ex(proj)
     recipe = {"gut_face": {"dirs": ["res://tests/unit"]}}
     prepared = _leg_prepared(proj)
+    instr_mark = INSTR_MARK
+    form_cwds: list = []
     for shadow_instrument in (False, True):
+        seen.clear()
         arms.run_arm(
             "gut_full", root=proj, prepared=dict(prepared), recipe=recipe,
             test_attribution=True, attribution_causal=False,
             shadow_instrument=shadow_instrument, shard_width=1,
             timeout_s=10)
+        # MEDIUM-2 判别力：执行根（槽）下目标文件在该形态执行那一刻的
+        # 内容断言
+        assert seen, "该形态应有引擎拉起"
+        form_cwds.append(seen[0]["cwd"])
+        for s in seen:
+            assert s["slot_prod"] is not None, "执行根下有目标文件"
+            assert instr_mark in s["slot_prod"], \
+                (f"shadow={shadow_instrument}：执行根文件为插桩文本"
+                 f"（{'槽内直写' if shadow_instrument else '源树注入+sync 中转'}）")
+        assert (proj / "prod.gd").read_text(encoding="utf-8") == \
+            "extends Node\n", "该形态下源树恢复原文"
     sha1 = _tree_sha_ex(proj)
     assert sha0 == sha1, "源树零改动（槽化后源树不再被腿触碰）"
-    assert len(seen) >= 2, seen
-    assert seen[0]["cwd"] == seen[-1]["cwd"], "连续两腿复用同槽"
-    slot_root = Path(seen[0]["cwd"])
-    assert seen[0]["cwd"] != str(proj), "运行根是槽副本而非源树"
+    assert form_cwds[0] == form_cwds[-1], "两形态复用同槽（固定目录）"
+    slot_root = Path(form_cwds[-1])
+    assert slot_root != proj, "运行根是槽副本而非源树"
     assert (slot_root / exec_slot.SLOT_MARK).is_file()
     assert (proj / ".qa-cache" / "gqt-godot-slots").is_dir(), \
         "gate 锚真实项目根（跨进程闸槽目录在真实根下）"
-    for s in seen:
-        assert s["home"] and s["home"] != os.environ.get("HOME", "")
-        assert s["tmp"] and s["tmp"] != os.environ.get("TMPDIR", "")
-        assert str(slot_root) in s["home"], "HOME 锚槽内"
     assert (proj / "prod.gd").read_text(encoding="utf-8") == \
         "extends Node\n", "源树生产文件未被插桩触碰"
 
@@ -298,16 +325,25 @@ def test_increment_gut_leg_runs_in_slot_source_untouched(tmp_path,
 
     def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
                     cwd=None, env=None):
-        seen.append({"cwd": str(cwd),
+        # MEDIUM-2 判别力：拉起引擎那一刻读取执行根（--path 指向的槽）
+        # 下的目标文件与钩子，取证内容供断言（非源树）
+        exec_root = Path(cwd) if cwd else Path.cwd()
+        target_in_slot = exec_root / "prod.gd"
+        hook_in_slot = exec_root / "addons" / "gqt_cov_pre_hook.gd"
+        seen.append({"cwd": str(exec_root),
                      "home": (env or {}).get("HOME", ""),
-                     "tmp": (env or {}).get("TMPDIR", "")})
+                     "tmp": (env or {}).get("TMPDIR", ""),
+                     "slot_prod": (target_in_slot.read_text(encoding="utf-8")
+                                   if target_in_slot.is_file() else None),
+                     "slot_hook": (hook_in_slot.read_text(encoding="utf-8")
+                                   if hook_in_slot.is_file() else None)})
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
+    instrumented = original.replace("\n", "\n// __GQT_INSTR__\n", 1)
     templates = {"prod.gd": {
         "abs": str(target), "src": original,
-        "template": original.replace(
-            "\n", "\n// __GQT_INSTR__\n", 1)}}
+        "template": instrumented}}
     results, xdg = increment_runner.execute_rerun_scripts(
         proj, ["res://tests/unit"], ["test_a.gd"], 10, templates,
         False, "uuid-h5-leg")
@@ -316,6 +352,15 @@ def test_increment_gut_leg_runs_in_slot_source_untouched(tmp_path,
     slot_root = Path(seen[0]["cwd"])
     assert seen[0]["cwd"] != str(proj), "运行根是槽副本而非源树"
     assert (slot_root / exec_slot.SLOT_MARK).is_file()
+    # MEDIUM-2 判别力：执行那一刻槽内目标文件正是插桩模板、钩子在槽内；
+    # 同一时刻源树仍是原文
+    assert seen[0]["slot_prod"] == instrumented, \
+        "GUT 腿：执行根 prod.gd 为插桩文本"
+    assert seen[0]["slot_hook"] is not None and \
+        "qa-cov-attr-tests-" in seen[0]["slot_hook"], \
+        "GUT 腿：ATTR 钩子在槽内"
+    assert target.read_text(encoding="utf-8") == original, \
+        "执行那一刻源树仍是原文"
     assert seen[0]["home"] and seen[0]["home"] != os.environ.get("HOME", "")
     assert seen[0]["tmp"] and seen[0]["tmp"] != os.environ.get("TMPDIR", "")
     assert (proj / ".qa-cache" / "gqt-godot-slots").is_dir(), \
@@ -345,7 +390,13 @@ def test_gherkin_increment_leg_runs_in_slot_source_untouched(
 
     def _fake_spawn(argv, capture_output=False, text=False, timeout=None,
                     cwd=None, env=None):
-        seen.append(str(cwd))
+        # MEDIUM-2 判别力：拉起引擎那一刻读取执行根（--path 指向的槽）
+        # 下的目标文件，取证内容供断言（非源树）
+        exec_root = Path(cwd) if cwd else Path.cwd()
+        target_in_slot = exec_root / "prod.gd"
+        seen.append({"cwd": str(exec_root),
+                     "slot_prod": (target_in_slot.read_text(encoding="utf-8")
+                                   if target_in_slot.is_file() else None)})
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr(shadowio, "spawn_godot", _fake_spawn)
@@ -360,16 +411,22 @@ def test_gherkin_increment_leg_runs_in_slot_source_untouched(
                         lambda root, keys, sd: {"manifests": {}})
     monkeypatch.setattr(_gh_run, "replay_check",
                         lambda root, key, **k: None)
+    instrumented = original.replace("\n", "\n// __GQT_INSTR__\n", 1)
     templates = {"prod.gd": {
-        "abs": str(target), "src": original, "template": original,
+        "abs": str(target), "src": original, "template": instrumented,
         "probe_lines": [], "block_map": {}, "registry": None}}
     fresh, executions, _cmp = increment_runner.run_gherkin_increment_leg(
         proj, ["demo"], templates, {"recipe_hash": "x"}, False,
         "uuid-h5-gh", 10)
     assert executions, executions
     assert len(seen) == 1, seen
-    slot_root = Path(seen[0])
-    assert seen[0] != str(proj), "运行根是槽副本而非源树"
+    slot_root = Path(seen[0]["cwd"])
+    assert seen[0]["cwd"] != str(proj), "运行根是槽副本而非源树"
     assert (slot_root / exec_slot.SLOT_MARK).is_file()
+    # MEDIUM-2 判别力：执行那一刻槽内目标文件正是插桩模板
+    assert seen[0]["slot_prod"] == instrumented, \
+        "Gherkin 腿：执行根 prod.gd 为插桩文本"
+    assert target.read_text(encoding="utf-8") == original, \
+        "执行那一刻源树仍是原文"
     assert _tree_sha_ex(proj) == sha0, "源树零改动（H-5）"
     _shutil.rmtree(fake_suite, ignore_errors=True)

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_query as lq
 from godot_qa_toolkit.attrmap import ledger_store as ls
@@ -152,7 +153,7 @@ def _write_map(proj: Path, doc: dict) -> Path:
 
 def _build_ledger(proj: Path, doc: dict) -> None:
     _write_map(proj, doc)
-    lk.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
+    li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
 
 
 def _tree_snapshot(root: Path) -> dict:
@@ -442,7 +443,7 @@ class TestSpec007LineToFeatures:
         proj = _proj(tmp_path)
         doc = _fresh_doc(proj)
         _write_map(proj, doc)
-        lk.ingest_writeback(str(proj), None, doc,
+        li.ingest_writeback(str(proj), None, doc,
                             frozenset({"gut_full"}))
         gh_ident = "gherkin://feature/demo::s0"
         gh = lk.make_record(
@@ -570,7 +571,7 @@ class TestSpec007LineToFeatures:
                             "rerun_scripts": [], "dropped_scripts": [],
                             "rerun_executions": [],
                             "increments_since_full": 1}
-        lk.ingest_writeback(str(proj), doc, doc,
+        li.ingest_writeback(str(proj), doc, doc,
                             frozenset({"gut_full"}))
         rec = [r for r in ls.current_records(str(proj), lane="test")
                if r["identity"] == "gherkin://feature/demo::s0"][0]
@@ -587,7 +588,7 @@ class TestSpec007LineToFeatures:
         doc = _fresh_doc(proj)
         doc["arms_state"]["gherkin"] = {"state": "invalid",
                                         "invalid_reason": "x"}
-        lk.ingest_writeback(str(proj), doc, doc,
+        li.ingest_writeback(str(proj), doc, doc,
                             frozenset({"gut_full"}))
         heads = ls.read_heads(str(proj))
         assert "gherkin://feature/demo::s0" not in heads["method_heads"]

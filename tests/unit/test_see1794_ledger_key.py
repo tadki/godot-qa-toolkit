@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_key as lk
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit import digest
@@ -416,7 +417,7 @@ class TestReworkRound1:
             return real_sha(p)
 
         monkeypatch.setattr(digest, "sha256_file", _counting_sha)
-        lk.ingest_writeback(str(root), None, doc, frozenset({"gut_full"}))
+        li.ingest_writeback(str(root), None, doc, frozenset({"gut_full"}))
         assert len(builds) == 1, "H-1：整个写回恰好建一次索引"
         per: dict = {}
         for p in sha_calls:

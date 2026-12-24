@@ -111,15 +111,22 @@ def _caliper_serial_disclosure(s: dict, select_ids, select_lines,
 
 def _caliper_serial_perf_disclosure(s: dict, select_ids, select_lines,
                                     jobs: int | None, project_root: str,
-                                    timeout_s: int) -> None:
+                                    timeout_s: int,
+                                    dry_run: bool = False) -> None:
     """卡尺串行披露 + 预算计划 perf 块（SEE-1809 R5，设计 §5.3
     T07/T08/T14）：显式多位点 `--lines` 且请求 `--jobs>1` 被动态上限
     钳到串行面时，`summary.perf` 携带计划授予值与预算原因
     （memory_budget / load_budget）——CLI 入口门窗口内复用同一计划
-    （恰一份租约），库直调自 ask 兜底（§SPEC-020 资源点生效）。
+    （嵌套 hold 仅 _depth 计数，恰一份租约），库直调只用零账本预览
+    口径取计划与预算原因（SEE-1811 D2：披露绝不新申请阻塞租约，也
+    绝不向已跑完的主结果抛预算异常）。`dry_run=True` 时只落 summary
+    键、perf 块整段跳过（SEE-1811 D1：dry-run 零非预览 ask、零租约、
+    零账本写入，perf 块沿用 CLI 层既有预览逻辑）。
     零键增量不变：非卡尺面 / 未钳（无 caliper_serial）/ 已有 perf 块
     （并行面自落）不落。"""
     _caliper_serial_disclosure(s, select_ids, select_lines, jobs)
+    if dry_run:
+        return
     if not (select_ids is None and select_lines is not None
             and s.get("jobs_limit_reason") == "caliper_serial"
             and (jobs or 0) > 1 and "perf" not in s):
@@ -129,11 +136,21 @@ def _caliper_serial_perf_disclosure(s: dict, select_ids, select_lines,
            "requested_jobs": int(jobs),
            "timeout_s": int(timeout_s or 600),
            "project_root": str(project_root)}
-    with perf.lease_scope(req) as (hold_obj, dry_block):
-        if hold_obj is not None:
-            s.setdefault("perf", hold_obj.disclosure())
-        elif dry_block is not None:
-            s.setdefault("perf", dry_block)
+    # 库直调（无线程窗口）→ 零账本预览口径取块；窗口在场 → 复用窗口
+    # 计划（lease_scope 经 resolve_entry_plan 命中同一 Hold，恰一份租约）。
+    windowed = perf.thread_window_plan() is not None
+    if not windowed:
+        req["preview"] = True
+    try:
+        with perf.lease_scope(req, preview=not windowed) as (hold_obj,
+                                                             dry_block):
+            if hold_obj is not None:
+                s.setdefault("perf", hold_obj.disclosure())
+            elif dry_block is not None:
+                s.setdefault("perf", dry_block)
+    except (perf.BudgetUnavailableError, perf.BudgetWaitTimeoutError):
+        # 保险（SEE-1811 D2）：取块过程绝不把预算异常抛向已跑完的主结果
+        return
 
 
 def _setup_anchor_target(file_path, project_root) -> Path:

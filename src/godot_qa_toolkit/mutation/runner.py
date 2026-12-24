@@ -318,7 +318,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         # SEE-1717 §SPEC-017：低超时标记仅在用户显式压低时落键。
         if timeout_below_default_disclosure(timeout_s):
             s.setdefault("timeout_below_default", True)
-        _caliper_serial_perf_disclosure(s, select_ids, select_lines, jobs, project_root, timeout_s)
+        _caliper_serial_perf_disclosure(s, select_ids, select_lines, jobs, project_root, timeout_s, dry_run=dry_run)
     if isinstance(s, dict) and "stage_timings" in s:
         wall_s = time.monotonic() - t0
         s["stage_timings"]["total"] = round(wall_s, 3)

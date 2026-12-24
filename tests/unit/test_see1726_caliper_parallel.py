@@ -708,3 +708,73 @@ def test_spawn_worker_receives_changed_events(tmp_path):
     assert result["order"] == ["res://tests/unit/test_a.gd",
                                "res://tests/unit/test_b.gd"]
     assert result["after"] == {}
+
+
+# ---- SEE-1811 次要点 b：确定性并行咬合钉（自真机例迁入，断言逐条保留）----
+
+def test_caliper_parallel_bites_granted_ge2_pin(monkeypatch):
+    """固定充足快照（conftest 默认 abundant）授予 ≥2 时卡尺并行面必须
+    咬合——run_parallel 恒 None / 并行面被旁路回串行等错误实现让
+    chunk_slices 缺失而红；`jobs` 不得超过计划授予值（预算封顶钉）。
+    原真机例（test_caliper_parallel_bites_with_granted_ge2）的全部断言
+    保留于本钉；真引擎 4 路咬合由 integration 既有 granted>=2 分支
+    （test_jobs1_vs_jobs4_identical / test_few_retry…）继续覆盖，本钉
+    不再进入真机门（避免门内固定充足快照绕开预算钳制拉 4 个真引擎）。"""
+    from godot_qa_toolkit.gutexec import perf
+    from godot_qa_toolkit.mutation.ops import Mutant
+    perf.reset_snapshot_cache()
+    events: list = []
+
+    class _SubmitPool:
+        def __init__(self, max_workers=None):
+            events.append(f"create mw={max_workers}")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result({"summary": {}})
+            return f
+
+    _install_pool_factory(monkeypatch, _SubmitPool)
+    mutants = [Mutant(file="x.gd", line=i, column=1, operator="AOR",
+                      original="+", mutated="-", kind="AOR"
+                      ).with_scope("x.gd::f", i, f"x.gd#f#{i}")
+               for i in (1, 2, 3)]
+
+    class _FakeStore:
+        project_root = "/p"
+
+        def write_manifest(self, *a, **k):
+            return True
+
+    result = run_parallel(
+        path="/p/x.gd", project_root="/p", original_src="src",
+        mutants=mutants, executed_list=mutants, reused=[],
+        results_uncovered=[], prior_entries=[], scope_hashes={},
+        disclosures={}, budget=10, tests_glob=None, timeout_s=60,
+        precomputed_baseline={"rc": 0, "tail": "pass [passed]",
+                              "elapsed": 0.5},
+        store2=_FakeStore(), timeout_factor=2.0,
+        header_hash="h", scoped=False, total_sites=3, identity=None,
+        worker_channel=None, select_mode="line", selection_meta={},
+        requested_jobs=4, break_on_baseline_failure=False,
+        baseline_break_trigger="red", kill_bail=None,
+        run_started_monotonic=500.0, command_started_monotonic=100.0)
+    assert result is not None
+    s = result.get("summary") or {}
+    perf_block = s.get("perf")
+    assert isinstance(perf_block, dict) and perf_block.get("plan"), s
+    eff = perf_block["plan"].get("effective") or {}
+    granted = eff.get("granted")
+    assert granted is not None and granted >= 2, eff
+    assert (s.get("chunk_slices") or 0) > 1, s
+    assert s["jobs"] == min(4, s["chunk_slices"]), s
+    assert s["jobs"] <= granted, s
+    assert s.get("requested_jobs") == 4
+    assert events, "并行面必须经预算池工厂建池（编排体直连真池钉）"

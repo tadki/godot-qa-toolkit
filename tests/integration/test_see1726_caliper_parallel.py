@@ -329,88 +329,13 @@ def test_few_retry_below_jobs_no_crash_units_clamp(proj):
     assert len(m1) == 3
 
 
-@pytest.mark.real_godot
-def test_caliper_serial_clamp_discloses_budget_plan(proj, monkeypatch):
-    """SEE-1809 R5（设计 §5.3 T07/T08/T14；库直调入口）：固定紧水位快照
-    把显式 `--jobs 4` 钳到卡尺串行面时，`summary.perf` 必须携带计划授予
-    值与预算原因——`granted==1`、`clamped` 真、`reason` ∈ 预算词表，
-    `jobs==1`、`requested_jobs==4`、`caliper_serial` 具名同面成立。
-    预算钳制行为本身不放宽：断言的是披露契约。"""
-    from godot_qa_toolkit.gutexec import perf
-    from godot_qa_toolkit.mutation.runner import run_mutation
-    from tests.support.real_godot import require_real_godot
-
-    require_real_godot()
-    sel = _selected_lines(proj)
-    # 先行预热：串行预热 map/baseline/store（请求面与卡尺两例同构）。
-    _run_cli(proj, "--lines", sel, "--mutate-all", "--auto-prepare")
-
-    import time as _time
-
-    def _tight_snapshot():
-        return {"sampled_at": _time.time(), "mem_total_mib": 16384,
-                "mem_available_mib": 12000,
-                "mem_available_source": "memavailable",
-                "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
-                "load1": 0.0, "load5": 0.0, "cores": 16}
-
-    monkeypatch.setattr(perf, "sample_snapshot", _tight_snapshot)
-    perf.reset_snapshot_cache()
-    result = run_mutation(
-        file_path=str(proj["target"]), project_root=str(proj["root"]),
-        budget=10, timeout_s=240,
-        select_lines=[int(x) for x in sel.split(",")],
-        mutate_all=True, select_mode="line", jobs=4)
-    s = result["summary"]
-    assert s["jobs"] == 1, s
-    assert s.get("requested_jobs") == 4, s
-    assert s.get("jobs_limit_reason") == "caliper_serial", s
-    perf_block = s.get("perf")
-    assert isinstance(perf_block, dict) and perf_block.get("plan"), \
-        "钳到卡尺串行时 summary.perf 必须携带计划披露"
-    eff = perf_block["plan"]["effective"]
-    assert eff.get("granted") == 1, eff
-    assert eff.get("clamped") is True, eff
-    assert eff.get("reason") in ("memory_budget", "load_budget"), eff
-
-
-@pytest.mark.real_godot
-def test_caliper_parallel_bites_with_granted_ge2(proj, monkeypatch):
-    """SEE-1809 R5（库直调入口，授予 ≥2 面）：固定充足快照（授予 ≥2）
-    时卡尺并行面必须咬合——编排体直连真池 / 并行面被旁路回串行 /
-    run_parallel 恒 None 等错误实现都让 chunk_slices 缺失而红；
-    `jobs` 不得超过计划授予值（预算封顶钉）。"""
-    from godot_qa_toolkit.gutexec import perf
-    from godot_qa_toolkit.mutation.runner import run_mutation
-    from tests.support.real_godot import require_real_godot
-
-    require_real_godot()
-    sel = _selected_lines(proj)
-    _run_cli(proj, "--lines", sel, "--mutate-all", "--auto-prepare")
-
-    import time as _time
-
-    def _abundant_snapshot():
-        return {"sampled_at": _time.time(), "mem_total_mib": 262144,
-                "mem_available_mib": 245760,
-                "mem_available_source": "memavailable",
-                "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
-                "load1": 0.0, "load5": 0.0, "cores": 16}
-
-    monkeypatch.setattr(perf, "sample_snapshot", _abundant_snapshot)
-    perf.reset_snapshot_cache()
-    result = run_mutation(
-        file_path=str(proj["target"]), project_root=str(proj["root"]),
-        budget=10, timeout_s=240,
-        select_lines=[int(x) for x in sel.split(",")],
-        mutate_all=True, select_mode="line", jobs=4)
-    s = result["summary"]
-    perf_block = s.get("perf")
-    assert isinstance(perf_block, dict) and perf_block.get("plan"), s
-    eff = perf_block["plan"].get("effective") or {}
-    granted = eff.get("granted")
-    assert granted is not None and granted >= 2, eff
-    assert (s.get("chunk_slices") or 0) > 1, s
-    assert s["jobs"] == min(4, s["chunk_slices"]), s
-    assert s["jobs"] <= granted, s
-    assert s.get("requested_jobs") == 4
+# SEE-1811 次要点 b：R5 曾在真机面新增
+# test_caliper_serial_clamp_discloses_budget_plan /
+# test_caliper_parallel_bites_with_granted_ge2 两例固定快照披露钉；
+# 其断言已逐条迁入 unit 面（tests/unit/test_see1726_caliper_parallel.py
+# test_caliper_parallel_bites_granted_ge2_pin 与
+# tests/unit/test_see1796_dryrun_and_disclosure.py 卡尺串行迁钉），
+# 真机串行/并行两向分支由 test_jobs1_vs_jobs4_identical 与
+# test_few_retry_below_jobs_no_crash_units_clamp 的 granted 分支继续
+# 覆盖——固定充足快照真机例不再进入真机门（避免门内绕开预算钳制
+# 拉 4 个真引擎），门节点数保持原 70 例口径。

@@ -223,8 +223,15 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     # entry_dynamic_cap：纯快照零账本动作，不破坏 pool-life 时序契约）；
     # 预算强制在下方 perf.hold 的计划消费与串行退路的 lease_scope 披露
     # （runner._caliper_serial_perf_disclosure：granted 与预算原因具名）。
+    # SEE-1811 次要点(a)：线程窗口在场时切片宽再与窗口计划授予值对齐
+    # （下方 resolve_entry_plan 复用的正是该计划，jobs/chunk_slices 披露
+    # 与「jobs ≤ granted」断言保持一致）——纯线程局部读，零账本动作，
+    # 不走 resolve+hold 进出（该路已证破坏 pool-life 时序契约）。
     from ..gutexec import perf
     cap = int(perf.entry_dynamic_cap(perf.snapshot_cached(), "mutation"))
+    window = perf.thread_window_plan()
+    if window is not None:
+        cap = min(cap, int((window.get("effective") or {}).get("granted", 0)))
     jobs_eff = max(1, min(jobs_eff, cap))
     slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
     if len(slices) <= 1:

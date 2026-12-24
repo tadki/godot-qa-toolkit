@@ -298,20 +298,9 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
         isinstance(c.get("timeout_s"), int)
         and c["timeout_s"] < DEFAULT_TIMEOUT_S
         for c in chunks)
-    # SEE-1802 2B（先验采样点 1，设计 §309）：worker VmHWM 经 payload
-    # 临时键回传，父进程**合并前 pop 剥离**（绝不进 stdout JSON / 结果
-    # summary），并记入 perf 先验桶（component=pool_worker，与
-    # `_with_prior_prices` 读侧同键对齐；失败仅告警不阻断）。
-    for chunk, cr in zip(chunks, chunk_results):
-        sample = ((cr.get("summary") or {}).pop("_prior_py_hwm_mib", None))
-        if sample:
-            try:
-                from ..gutexec import perf as _perf
-                _perf.record_prior_sample(
-                    "pool_worker", int(sample), binary_kind="unknown",
-                    channel="unknown", project_root=chunk.get("project_root"))
-            except Exception:  # noqa: BLE001 — 先验记录失败绝不阻断主任务
-                pass
+    # SEE-1802 2B 返修（高 5）：先验采样单点化到 `run_mutation` 收尾
+    # （perf.record_py_worker_sample 就地记录、不挂任何内部键）——本函数
+    # 不再做临时键 pop，任何出口的 summary 均无内部键。
     for chunk, cr in zip(chunks, chunk_results):
         agg = per_file.setdefault(chunk["file"], _new_file_agg(chunk["file"]))
         _accumulate_chunk(agg, cr, passthrough_keys)

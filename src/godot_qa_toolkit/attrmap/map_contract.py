@@ -257,7 +257,11 @@ def refresh(project_root: str, files: "list[str] | None" = None,
                     "requested_jobs": max(1, int(resolved_shard_width),
                                           int(resolved_gherkin_shards)),
                     "timeout_s": int(timeout_s), "project_root": root}
-    perf_plan = _perf.resolve_entry_plan("map_update", perf_request)
+    # SEE-1802 2B 返修（中 3，设计 v1 可重入）：同进程已持外层租约窗口
+    # （measure run / mutation 等）→ 复用该计划不重复扣账本（外层包价
+    # 已含本窗口分片/引擎资源）；无外层窗口才自己 ask。
+    perf_plan = _perf.thread_window_plan() or _perf.resolve_entry_plan(
+        "map_update", perf_request)
     with _perf.hold(perf_plan) as h:
         plan_shards = (perf_plan.get("run", {}) or {}).get("shards") or {}
         eff_shard = max(1, min(int(resolved_shard_width),

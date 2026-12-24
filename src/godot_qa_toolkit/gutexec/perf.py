@@ -29,7 +29,8 @@ from contextlib import contextmanager
 from ._perf_ledger import (_Coordinator, CoordinatorBusyError,
                            LedgerUnavailableError, LedgerWaitTimeout,
                            acquire as _ledger_acquire_impl, budget_root,
-                           peek_root, release, scan_committed, worker_init)
+                           peek_root, release, scan_committed, worker_init,
+                           add_engine_credit, sub_engine_credit)
 from . import _perf_model as _model
 # SEE-1802 低 1：schema/词表常量单源 `_perf_model`，此处导入消重（公开
 # 名空间不变——`perf.PERF_SCHEMA` 等仍可经本模块访问）。
@@ -369,14 +370,39 @@ _HOLDS_LOCK = threading.Lock()
 # SEE-1802 2B：入口门复用/引擎门/可选引擎/采样的实现体在 `_perf_entry`
 # （本模块薄再导出，公开面见 `__all__`；活动计划栈由下方 Hold 进出
 # 维护——引擎门经 `top_plan()` 找当前命令租约，业务深处闸缝无需穿线）。
-from ._perf_entry import (clamp_shards, cli_entry_gate, engine_gate,
-                          entry_plan, import_engine_slot,
-                          measure_entry_gate, measure_run_request,
-                          optional_engine_slot,
+from ._perf_entry import (clamp_shards, cleanup_worker_session_state,
+                          cli_entry_gate, engine_gate, entry_plan,
+                          import_engine_slot, measure_entry_gate,
+                          measure_run_request, optional_engine_slot,
                           plan_stack_pop as _plan_stack_pop,
                           plan_stack_push as _plan_stack_push,
                           read_engine_vmhwm_mib, record_engine_sample,
-                          resolve_entry_plan, set_entry_plan, top_plan)
+                          release_entry_plan, resolve_entry_plan,
+                          session_engine_credit_acquire,
+                          session_engine_credit_release, set_entry_plan,
+                          thread_window_plan, top_plan)
+from ._perf_entry import _tl_push as _tl_window_push
+from ._perf_entry import _tl_pop as _tl_window_pop
+from ._perf_ledger import register_worker_cleanup as _register_worker_cleanup
+
+_register_worker_cleanup(cleanup_worker_session_state)
+
+
+def record_py_worker_sample(project_root=None, dry_run: bool = False) -> int:
+    """worker 自身 VmHWM 采样（先验采样点 1 统一入口，设计 §309；2B
+    返修高 5：所有 run_mutation 出口经 `run_mutation` 单点就地记录，
+    不再经 payload 临时键）：读自身 /proc VmHWM（MiB），非 dry-run 记入
+    `pool_worker` 先验桶（桶键与读侧 `_with_prior_prices` 缺省对齐：
+    binary_kind/channel="unknown"、project_root 同源）；dry-run 只读
+    不写账本。返回 MiB（`summary.rss_peak_mb` 既有披露语义沿用）。"""
+    mib = read_engine_vmhwm_mib(os.getpid()) or 0
+    if not dry_run and mib > 0:
+        try:
+            record_prior_sample("pool_worker", mib, binary_kind="unknown",
+                                channel="unknown", project_root=project_root)
+        except Exception:
+            pass
+    return mib
 
 
 def hold(plan: dict, *, clock=None, sampler=None) -> "Hold":
@@ -435,6 +461,10 @@ class Hold:
             first = self._depth == 1
         if first:
             _plan_stack_push(self._plan)
+            _tl_window_push(self._plan)
+            # SEE-1802 2B 返修（设计 §87）：进程本地引擎 credit 按计划
+            # engine_slots 充值（组合引擎门本地消费，零账本 IO）。
+            add_engine_credit(self._engine_slots)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
@@ -445,6 +475,8 @@ class Hold:
                 release_lease = True
         if release_lease:
             _plan_stack_pop(self._plan)
+            _tl_window_pop(self._plan)
+            sub_engine_credit(self._engine_slots)
             with _HOLDS_LOCK:
                 key = (id(self._plan),
                        self._plan.get("_perf_lease", {}).get("id"))
@@ -693,4 +725,7 @@ __all__ = [
     "engine_gate", "optional_engine_slot", "import_engine_slot",
     "read_engine_vmhwm_mib", "cli_entry_gate", "clamp_shards",
     "measure_run_request", "measure_entry_gate", "record_engine_sample",
+    "release_entry_plan", "record_py_worker_sample",
+    "session_engine_credit_acquire", "session_engine_credit_release",
+    "thread_window_plan",
 ]

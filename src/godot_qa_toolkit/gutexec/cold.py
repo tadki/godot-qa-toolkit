@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -124,6 +125,14 @@ def _cold_face_argv(selection) -> list[str]:
         if is_dir and selection.recurse:
             extra = [*extra, "-ginclude_subdirs"]
     return extra
+
+
+def record_py_worker_sample(project_root=None, dry_run: bool = False) -> float:
+    """SEE-1802 2B 返修（先验采样点 1 统一入口，设计 §309）：自身 VmHWM
+    经 perf 记入 pool_worker 先验桶（dry-run 只读不写账本）；返回 MiB
+    （`rss_peak_mb` 披露语义沿用）。薄转发——实现单源 perf（runner 经
+    既有 cold import 行零增行引用）。"""
+    return _perf.record_py_worker_sample(project_root, dry_run)
 
 
 def _seam_chain(request: RunRequest) -> tuple:
@@ -336,11 +345,6 @@ def run_once(request: RunRequest) -> RunResult:
                     cwd=root,
                     env=env,
                 )
-        # SEE-1802 2B（先验采样点 3，设计 §311）：冷腿收尾若 pid 仍可读
-        # 则记引擎 VmHWM（真 spawn 为阻塞 CompletedProcess 无 pid → 如实
-        # 跳过该次样本，静态包络不凭失真样本下调）。
-        _perf.record_engine_sample(getattr(r, "pid", None) or 0,
-                                   request.project_root or request.gate_root)
     except engine.GateWaitTimeoutError as e:
         # 等槽超限（§SPEC-003）：具名状态上报、不计通过；rc=None——
         # 引擎未拉起，无权威退出码。
@@ -352,6 +356,25 @@ def run_once(request: RunRequest) -> RunResult:
             evidence={"transport": "cold",
                       "gate_wait_timeout_s": e.cap_s,
                       "gate_wait_source": e.source},
+            label=request.label)
+    except _perf.EngineSlotDenied as e:
+        # SEE-1802 2B 返修（高 2/D-002 选 A）：进程本地 credit 耗尽且
+        # extra 补额短等让路（软拒绝，绝不裸抛 BudgetWaitTimeout）——
+        # 具名状态上报、不计通过；canary 冷对照经 `_canary_soft` 软跳过
+        # （None = 通道不作废），必需冷腿经 `_RESOURCE_CAP_STATUSES`
+        # 具名 run_error（与 gate_wait_timeout 同型消费链）。
+        print("mutation worker: engine extra denied "
+              "(budget_engine_slot_denied) — cold leg named-failed",
+              file=sys.stderr)
+        return RunResult(
+            status="engine_slot_denied", rc=None,
+            tail=_frame_tail("", "budget_engine_slot_denied: "
+                              f"{e} (short-wait denied)"),
+            stdout="", stderr=str(e),
+            elapsed_s=round(time.monotonic() - t0, 6),
+            transport="cold", source="text",
+            evidence={"transport": "cold",
+                      "budget_reason": "engine_slot_denied"},
             label=request.label)
     except subprocess.TimeoutExpired as e:
         if request.raise_on_timeout:

@@ -1,0 +1,396 @@
+"""SEE-1802 2B 返修判据（Leader 首核高 1–5 / 中 1–3）。
+
+全部经公开入口触发、只 patch 公开名——零新增私有 seam 引用（E4a）。
+RED 基点：`62fd1dfc`；GREEN：本轮返修交付头。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+sys_path = str(Path(__file__).parent.parent.parent / "src")
+if sys_path not in sys.path:
+    sys.path.insert(0, sys_path)
+
+from godot_qa_toolkit import cli as cli_mod
+from godot_qa_toolkit.attrmap import map_contract
+from godot_qa_toolkit.gutexec import perf
+
+SNAP_TIGHT = {"sampled_at": 1.0, "mem_total_mib": 16384,
+              "mem_available_mib": 800, "mem_available_source": "memavailable",
+              "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+              "load1": 0.0, "load5": 0.0, "cores": 2}
+
+
+def _leases_count():
+    try:
+        return len(os.listdir(os.path.join(perf.budget_root(), "leases")))
+    except OSError:
+        return 0
+
+
+def _gut_project(tmp_path, with_gut=True):
+    proj = tmp_path / "proj"
+    if with_gut:
+        (proj / "addons" / "gut").mkdir(parents=True, exist_ok=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub")
+    (proj / "tests").mkdir(parents=True, exist_ok=True)
+    return proj
+
+
+def _stub_gut_shards(monkeypatch):
+    import godot_qa_toolkit.gutrun as gutrun
+    leg = types.SimpleNamespace(status="passed", tests_ran=1, pass_count=1,
+                                fail_count=0, elapsed_s=0.1,
+                                executed_scripts=[], evidence={},
+                                failing_pairs=[], stdout="", stderr="")
+    monkeypatch.setattr(gutrun, "run_legs",
+                        lambda *a, **k: types.SimpleNamespace(legs=[leg]))
+
+    class _Session:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(gutrun, "create_slot",
+                        lambda root, kind: (str(Path(root) / ".slot"), {}))
+    monkeypatch.setattr(gutrun, "open_session",
+                        lambda ws, leg_timeout_s=60, env_extra=None:
+                        _Session())
+
+
+class TestHigh1EntryLeaseLeak:
+    """高 1：CLI 入口门预检早退不得泄漏已 acquire 的租约（finally 兜底
+    释放），后续命令立即可批。"""
+
+    def test_preflight_exit_releases_lease(self, monkeypatch, capsys,
+                                           tmp_path):
+        proj = _gut_project(tmp_path, with_gut=False)  # 缺 GUT → 早退
+        rc = cli_mod.main(["gut", "run", "--project-root", str(proj),
+                           "--timeout", "60"])
+        out = json.loads(capsys.readouterr().out)
+        assert rc == 1 and out["failures"][0]["reason"] == "gut_missing"
+        assert _leases_count() == 0, "入口租约在预检早退后泄漏"
+
+    def test_next_command_not_starved(self, monkeypatch, capsys, tmp_path):
+        proj = _gut_project(tmp_path, with_gut=False)
+        cli_mod.main(["gut", "run", "--project-root", str(proj),
+                      "--timeout", "60"])
+        capsys.readouterr()
+        proj2 = _gut_project(tmp_path / "b", with_gut=True)
+        _stub_gut_shards(monkeypatch)
+        rc = cli_mod.main(["gut", "run", "--project-root", str(proj2),
+                           "--timeout", "60"])
+        out = json.loads(capsys.readouterr().out)
+        reason = (out.get("failures") or [{}])[0].get("reason")
+        assert reason != "budget_wait_timeout", \
+            "泄漏租约导致后续命令自我饿死（排队超时）"
+        assert rc in (0, 1)
+
+
+class TestHigh2EngineCreditExtra:
+    """高 2：引擎门 credit 耗尽走 extra 补额短等让路（EngineSlotDenied），
+    绝不裸抛 BudgetWaitTimeoutError；无外层租约的引擎腿也受预算约束
+    （独立短租约兜底，不直通）。"""
+
+    def _run_plan(self, monkeypatch, engine_slots):
+        snap = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
+        perf.reset_snapshot_cache()
+        plan = perf.ask({"entry": "measure_run",
+                         "units": {"gut_shard": 2, "gherkin_shard": 2},
+                         "requested_jobs": 2, "timeout_s": 60,
+                         "project_root": "/p"})
+        plan["run"]["engine_slots"] = engine_slots
+        plan["limits"]["gate_wait_s"] = 0.2
+        return plan
+
+    def test_credit_exhausted_denies_softly(self, monkeypatch, tmp_path):
+        from godot_qa_toolkit.gutexec.perf import EngineSlotDenied
+        plan = self._run_plan(monkeypatch, engine_slots=0)
+        tight = dict(SNAP_TIGHT)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        monkeypatch.setitem(perf.POLICY, "extra_engine_wait_s", 0.05)
+
+        class _StubGate:
+            def __init__(self, root, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        gate_cls = perf.engine_gate("cold", _StubGate)
+        with pytest.raises(EngineSlotDenied):
+            with perf.hold(plan):
+                with gate_cls("/p", wait_timeout_s=0.2):
+                    pass
+
+    def test_no_outer_window_still_budgeted(self, monkeypatch, tmp_path):
+        class _StubGate:
+            def __init__(self, root, **kw):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        gate_cls = perf.engine_gate("cold", _StubGate)
+        before = _leases_count()
+        with gate_cls("/p"):
+            assert _leases_count() >= before + 1, \
+                "无外层租约的引擎腿不受预算约束（直通）"
+        assert _leases_count() == before
+
+
+def _worker_probe(_item=None):
+    """fork worker 内执行（模块级可 pickle）：探测会话栈与本地 credit。"""
+    from godot_qa_toolkit.gutexec import perf as _p
+    top = _p.top_plan()
+    acquire = getattr(_p, "session_engine_credit_acquire", None)
+    credit = "unknown"
+    if acquire is not None:
+        handle = acquire()
+        credit = "local" if handle.get("local") else "extra"
+        _p.session_engine_credit_release(handle)
+    return {"entry": (top or {}).get("entry"), "credit": credit}
+
+
+class TestHigh3WorkerStateClean:
+    """高 3：fork worker 不继承父会话状态——top_plan 为 None、本地
+    credit 重置为 1 份。"""
+
+    def test_fork_worker_clean_state(self, monkeypatch, tmp_path):
+        from concurrent.futures import ProcessPoolExecutor
+        snap = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
+        perf.reset_snapshot_cache()
+        plan = perf.ask({"entry": "mutation",
+                         "units": {"pool_worker": 1},
+                         "requested_jobs": 1, "timeout_s": 60,
+                         "project_root": "/p"})
+        with perf.hold(plan) as h:
+            pool = h.pool(ProcessPoolExecutor)
+            try:
+                seen = pool.submit(_worker_probe).result(timeout=120)
+            finally:
+                pool.shutdown(wait=True)
+        assert seen["entry"] is None, \
+            f"fork worker 继承父会话栈: {seen}"
+        assert seen["credit"] == "local", \
+            f"worker 本地 credit 未重置为 1 份: {seen}"
+
+
+class TestHigh4SessionCredit:
+    """高 4：常驻 session 跨腿 credit 句柄——持有跨腿、释放恰好归还。"""
+
+    def test_credit_held_until_release(self, monkeypatch):
+        acquire = getattr(perf, "session_engine_credit_acquire", None)
+        release = getattr(perf, "session_engine_credit_release", None)
+        if acquire is None or release is None:
+            pytest.fail("常驻跨腿 credit 句柄缺失（高 4 未实现）")
+        snap = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
+        perf.reset_snapshot_cache()
+        plan = perf.ask({"entry": "measure_run",
+                         "units": {"gut_shard": 1, "gherkin_shard": 1},
+                         "requested_jobs": 1, "timeout_s": 60,
+                         "project_root": "/p"})
+        plan["run"]["engine_slots"] = 1
+        tight = dict(SNAP_TIGHT)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        monkeypatch.setitem(perf.POLICY, "extra_engine_wait_s", 0.05)
+        from godot_qa_toolkit.gutexec.perf import EngineSlotDenied
+
+        class _StubGate:
+            entered = False
+
+            def __init__(self, root, **kw):
+                pass
+
+            def __enter__(self):
+                self.entered = True
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with perf.hold(plan) as h:
+            handle = acquire()
+            gate_cls = perf.engine_gate("cold", _StubGate)
+            with pytest.raises(EngineSlotDenied):
+                with gate_cls("/p"):
+                    pass
+            release(handle)
+            release(handle)  # 幂等
+            with gate_cls("/p") as g:
+                assert g.entered is True
+
+
+class TestHigh5PriorRoundtrip:
+    """高 5（读侧闭环核查）：先验桶写 ≥4 样本 → 同条件 ask 读到抬价。"""
+
+    def test_prior_bucket_roundtrip(self, tmp_path, monkeypatch):
+        root = str(tmp_path / "proj")
+        for _ in range(4):
+            perf.record_prior_sample("pool_worker", 6000,
+                                     binary_kind="unknown",
+                                     channel="unknown", project_root=root)
+        snap = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                "cores": 8}
+        plan = perf.ask({"entry": "mutation",
+                         "units": {"pool_worker": 4},
+                         "requested_jobs": 4, "timeout_s": 60,
+                         "project_root": root, "snapshot": dict(snap)})
+        prices = (plan.get("_perf_request") or {}).get("prior_prices") or {}
+        assert prices.get("pool_worker", 0) > 5376, \
+            f"先验桶写读闭环失败: {prices}"
+
+
+class TestMed1GherkinEnvelope:
+    """中 1：gherkin run --key 成功路径 perf 落 summary.perf（信封顶层
+    无多余 perf 键）。"""
+
+    def test_run_key_perf_in_summary(self, monkeypatch, capsys, tmp_path):
+        import godot_qa_toolkit.cli_gherkin as cli_gherkin
+        import godot_qa_toolkit.gherkin.run as ghrun
+
+        def _fake_run_suite(*a, **k):
+            return {"tool": "gherkin", "ok": True,
+                    "summary": {"cases": 1}, "failures": []}
+
+        monkeypatch.setattr(ghrun, "run_suite", _fake_run_suite)
+        args = types.SimpleNamespace(
+            gherkin_command="run", key="k", directory=None,
+            project_root=str(tmp_path), timeout=60, worker=None,
+            suite_dir=None, gherkin_probe_keys=None)
+        rc = cli_gherkin.cmd_gherkin(args)
+        out = json.loads(capsys.readouterr().out)
+        assert rc == 0
+        assert "perf" in out["summary"], "summary.perf 缺失"
+        assert "perf" not in out, "信封顶层出现未批准 perf 键"
+
+
+class TestMed2BudgetEnvelope:
+    """中 2：直调命令处理器预算失败具名信封（exit 1、短码）。"""
+
+    def test_measure_run_budget_envelope(self, monkeypatch, tmp_path):
+        import godot_qa_toolkit.cli_measure_run as cmr
+        from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError
+        proj = tmp_path / "proj"
+        (proj / "tests").mkdir(parents=True)
+        (proj / "a.gd").write_text("func f():\n\tpass\n")
+        recipe = proj / "recipe.json"
+        recipe.write_text("{}")
+
+        def _ok_recipe(r):
+            return True, None
+
+        import godot_qa_toolkit.measurement.recipe as recipe_mod
+        monkeypatch.setattr(recipe_mod, "verify_recipe", _ok_recipe)
+
+        def _boom(*a, **k):
+            raise BudgetUnavailableError("no ledger")
+
+        import godot_qa_toolkit.measurement.orchestrator as orch
+        monkeypatch.setattr(orch, "run_measurement", _boom)
+        args = types.SimpleNamespace(
+            project_root=str(proj), roots=[str(proj)], out=str(tmp_path / "r.json"),
+            recipe=str(recipe), timeout=60, arms_parallel=False,
+            shard_width=None, gherkin_shards=None, gherkin_probe_keys=None,
+            stability_baseline=None, shard_log_dir=None,
+            gherkin_repeats=3, gherkin_adaptive=False,
+            evidence_dir=None, baseline_failures=None,
+            intolerant_tests=None, test_attribution=False,
+            attribution_out=None, attribution_causal=False)
+        try:
+            rc = cmr.cmd_measure_run(args)
+        except BudgetUnavailableError as e:
+            pytest.fail(f"预算异常裸抛未具名化: {e}")
+        assert rc == 1
+
+    def test_measure_diagnose_budget_envelope(self, monkeypatch, capsys,
+                                              tmp_path):
+        import godot_qa_toolkit.cli_measure_run as cmr
+        from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError
+        proj = tmp_path / "proj"
+        (proj / "tests").mkdir(parents=True)
+        (proj / "a.gd").write_text("func f():\n\tpass\n")
+        recipe = proj / "recipe.json"
+        recipe.write_text("{}")
+
+        def _ok_recipe(r):
+            return True, None
+
+        import godot_qa_toolkit.measurement.recipe as recipe_mod
+        monkeypatch.setattr(recipe_mod, "verify_recipe", _ok_recipe)
+
+        def _boom(*a, **k):
+            raise BudgetUnavailableError("no ledger")
+
+        import godot_qa_toolkit.measurement.diagnose as diag
+        monkeypatch.setattr(diag, "run_measurement_diagnose", _boom)
+        args = types.SimpleNamespace(
+            project_root=str(proj), roots=[str(proj)], out=str(tmp_path / "d.json"),
+            recipe=str(recipe), timeout=60, features="k")
+        try:
+            rc = cmr.cmd_measure_diagnose(args)
+        except BudgetUnavailableError as e:
+            pytest.fail(f"预算异常裸抛未具名化: {e}")
+        out = json.loads(capsys.readouterr().out)
+        assert rc == 1
+        assert out["failures"][0]["reason"] == "budget_unavailable"
+
+
+class TestMed3NestedNoDoubleCharge:
+    """中 3：外层租约窗口内的地图续新可重入（不新增账本租约）。"""
+
+    def test_refresh_inside_window_no_new_lease(self, monkeypatch, tmp_path):
+        proj = tmp_path / "proj"
+        (proj / ".qa-cache").mkdir(parents=True)
+        (proj / ".qa-cache" / "attribution-map.json").write_text("{}")
+        from godot_qa_toolkit.attrmap import map_source
+        doc = {"test_verdicts": {}, "arms": {}}
+        monkeypatch.setattr(map_source, "load_map", lambda p: dict(doc))
+        states = iter([{"fresh": False}, {"fresh": True}])
+        monkeypatch.setattr(map_contract, "status",
+                            lambda root, files: next(states))
+        snap = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap))
+        perf.reset_snapshot_cache()
+        plan = perf.ask({"entry": "measure_run",
+                         "units": {"gut_shard": 2, "gherkin_shard": 2},
+                         "requested_jobs": 2, "timeout_s": 60,
+                         "project_root": str(proj)})
+        before = _leases_count()
+        with perf.hold(plan):
+            outcome = map_contract.refresh(str(proj), [], timeout_s=60)
+            after = _leases_count()
+        assert outcome.get("fresh") is True
+        assert after == before, \
+            f"外层窗口内地图续新新增租约（重复扣账）: {before} → {after}"

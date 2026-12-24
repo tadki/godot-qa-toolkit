@@ -31,6 +31,7 @@ import math
 import os
 import random
 import stat
+import threading
 import time
 import uuid as _uuid
 
@@ -673,6 +674,46 @@ def get_active(lease_id: str) -> "dict | None":
     return _ACTIVE.get(lease_id)
 
 
+# SEE-1802 2B 返修（设计 §87/§777）：进程本地引擎 credit——外层租约窗口
+# 充值/扣回，组合引擎门消费/归还；worker_init 重置 1 份。钩子供 perf
+# 注册 fork 会话状态清理（PLAN_STACK/_ENTRY_PLAN/_HOLDS）。
+_LOCAL_ENGINE_CREDIT: dict = {"n": 0}
+_CREDIT_LOCK = threading.Lock()
+_WORKER_CLEANUP_HOOKS: list = []
+
+
+def add_engine_credit(n: int) -> None:
+    with _CREDIT_LOCK:
+        _LOCAL_ENGINE_CREDIT["n"] += max(0, int(n))
+
+
+def sub_engine_credit(n: int) -> None:
+    with _CREDIT_LOCK:
+        _LOCAL_ENGINE_CREDIT["n"] = max(0, _LOCAL_ENGINE_CREDIT["n"] - max(0, int(n)))
+
+
+def take_engine_credit() -> bool:
+    with _CREDIT_LOCK:
+        if _LOCAL_ENGINE_CREDIT["n"] > 0:
+            _LOCAL_ENGINE_CREDIT["n"] -= 1
+            return True
+        return False
+
+
+def give_engine_credit() -> None:
+    with _CREDIT_LOCK:
+        _LOCAL_ENGINE_CREDIT["n"] += 1
+
+
+def worker_engine_credit() -> None:
+    with _CREDIT_LOCK:
+        _LOCAL_ENGINE_CREDIT["n"] = 1
+
+
+def register_worker_cleanup(fn) -> None:
+    _WORKER_CLEANUP_HOOKS.append(fn)
+
+
 def worker_init(inherited_identities: list, parent_pid: int,
                 oom_score_adj: int) -> None:
     """池 worker initializer：①按父进程 `os.stat` 预先得出的
@@ -747,4 +788,12 @@ def worker_init(inherited_identities: list, parent_pid: int,
                       encoding="utf-8") as fh:
                 fh.write(str(int(oom_score_adj)))
         except OSError:
+            pass
+    # SEE-1802 2B 返修（高 3）：worker 不继承父会话状态——credit 重置
+    # 1 份；perf 清理钩子清空 fork 继承的 PLAN_STACK/_ENTRY_PLAN/_HOLDS。
+    worker_engine_credit()
+    for _hook in list(_WORKER_CLEANUP_HOOKS):
+        try:
+            _hook()
+        except Exception:
             pass

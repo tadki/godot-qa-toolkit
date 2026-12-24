@@ -257,6 +257,9 @@ class WorkerSession:
         self.dead_reason = ""
         # §SPEC-202：累计 boot 耗时（秒）——respawn 会话由调用方收割后清零
         self.boot_s = 0.0
+        # SEE-1802 2B 返修（高 4，设计 §777）：常驻引擎跨腿 credit 句柄
+        # ——首腿前取一次、跨腿持有，`_stop_engine` 确认引擎退出后归还。
+        self._credit_handle: "dict | None" = None
 
     # -- 生命周期 -------------------------------------------------------
 
@@ -354,6 +357,10 @@ class WorkerSession:
             except _wc.subprocess.TimeoutExpired:
                 _kill_process_group(self.state.proc)
                 self.state.proc.wait(timeout=5)
+        # SEE-1802 2B 返修（高 4）：引擎确认退出后归还跨腿 credit 句柄
+        # （幂等：无句柄/已归还直接跳过）。
+        perf.session_engine_credit_release(self._credit_handle)
+        self._credit_handle = None
 
     def close(self) -> None:
         try:
@@ -425,10 +432,14 @@ class WorkerSession:
         都先 stop/kill 再放槽，引擎不得在闸外继续跑。同一执行上下文
         （会话）任一时刻至多一条腿在跑，即至多占 1 槽。
         """
-        # SEE-1802 2B（G4 §2.5）：常驻腿先过 `Hold.engine("resident")`
-        # 引擎额度再进原 GlobalGodotGate；无活动租约（池 worker 等无
-        # perf 上下文进程）直通内闸，行为与改前一致。
-        gate_cls = perf.engine_gate("resident", _wc.GlobalGodotGate)
+        # SEE-1802 2B 返修（高 4，设计 §777）：常驻引擎跨腿驻留——额度
+        # 在会话层按 credit 句柄持有一位（首腿前取、跨腿复用不重复扣、
+        # `_stop_engine` 确认退出后归还）；per-leg 闸保留既有
+        # GlobalGodotGate 槽闸语义（签名与 monkeypatch 缝不变）。
+        if self._credit_handle is None:
+            self._credit_handle = perf.session_engine_credit_acquire(
+                self.project_root)
+        gate_cls = _wc.GlobalGodotGate
         gate_kwargs = ({"wait_timeout_s": resolve_gate_wait_s(
             self.leg_timeout_s)[0]}
             if gate_accepts_wait(gate_cls) else {})
@@ -439,6 +450,12 @@ class WorkerSession:
             # SEE-1720 M-6（缩减版）：等槽超限 → 具名 fatal（不裸穿透，
             # 会话按既有 fatal 语义收口，剩余腿 run_error）
             self._mark_dead(f"gate_wait_timeout: {e}")
+            return WorkerLegResult(leg=leg, fatal=True,
+                                   fatal_reason=self.dead_reason)
+        except perf.EngineSlotDenied as e:
+            # SEE-1802 2B 返修（高 2/D-002）：credit 耗尽且 extra 补额
+            # 短等让路 → 具名 fatal（不裸穿透、不裸抛 Budget 超时）。
+            self._mark_dead(f"engine_slot_denied: {e}")
             return WorkerLegResult(leg=leg, fatal=True,
                                    fatal_reason=self.dead_reason)
         try:

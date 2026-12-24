@@ -203,7 +203,10 @@ def _ensure_map_locked(root, files, timeout_s, force,
                                           int(gherkin_shards)),
                     "timeout_s": int(timeout_s if timeout_s else 600),
                     "project_root": root}
-    perf_plan = _perf.resolve_entry_plan("map_update", perf_request)
+    # SEE-1802 2B 返修（中 3，设计 v1 可重入）：外层租约窗口内复用其
+    # 计划（不重复扣账本）；无外层窗口才自己 ask。
+    perf_plan = _perf.thread_window_plan() or _perf.resolve_entry_plan(
+        "map_update", perf_request)
     plan_shards = (perf_plan.get("run", {}) or {}).get("shards") or {}
     eff_shard = max(1, min(int(shard_width),
                            int(plan_shards.get("gut_shard", shard_width)

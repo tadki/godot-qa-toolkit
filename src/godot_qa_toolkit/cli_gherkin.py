@@ -157,9 +157,15 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
     return None
 
 def _gherkin_perf_block(record: dict, block: "dict | None") -> None:
-    """SEE-1802 2B（§SPEC-011）：gherkin 结果 record 顶层挂 perf 披露
-    （经 gherkin_result_envelope 流入 summary，合法加法键）。"""
-    if block is not None:
+    """SEE-1802 2B 返修（中 1，§SPEC-011 只加 summary.perf）：信封形态
+    （tool/ok/summary/failures，如 `run_suite` 返回值与 `run_mutate`
+    信封）→ `summary.perf`；结果 record 形态（如 probe/suite_dir
+    record）→ 顶层 `perf`（经 gherkin_result_envelope 流入 summary）。"""
+    if block is None:
+        return
+    if isinstance(record.get("summary"), dict) and "failures" in record:
+        record["summary"].setdefault("perf", block)
+    else:
         record["perf"] = block
 
 
@@ -236,6 +242,14 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                 with _gherkin_perf_hold(args, "run") as _perf_h:
                     probe = run_gherkin_probe(args.project_root, keys,
                                               timeout_s=args.timeout)
+                if probe.get("skipped_reason"):
+                    # SEE-1802 2B 返修（中 1/D-002）：预算让路未跑成 →
+                    # 具名信封（不与测试失败同形，reason 为让路短码）。
+                    return cli_envelope._emit({
+                        "tool": "gherkin", "ok": False,
+                        "summary": {"error": probe.get("error")
+                                    or probe["skipped_reason"]},
+                        "failures": [{"reason": probe["skipped_reason"]}]})
                 _gherkin_perf_block(probe, _perf_h.disclosure())
                 # SEE-1772 §SPEC-007 I10：信封组装收口 gherkin 公开单源。
                 from .gherkin.run import gherkin_result_envelope

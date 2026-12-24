@@ -303,8 +303,23 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
                        "engine_gate/optional_engine_slot/import_engine_slot/"
                        "record_engine_sample"),
         "_ENTRY_PLAN": ("owner _perf_entry.py；写 cli_entry_gate/"
-                        "set_entry_plan；读 entry_plan/resolve_entry_plan"
-                        "（CLI 门登记计划复用，SEE-1802 2B）"),
+                        "set_entry_plan/release_entry_plan；读 entry_plan/"
+                        "resolve_entry_plan（CLI 门登记计划复用与兜底释放，"
+                        "SEE-1802 2B 返修）"),
+    },
+    "src/godot_qa_toolkit/gutexec/_perf_ledger.py": {
+        "_ACTIVE": ("owner _perf_ledger.py；写 acquire/release/"
+                    "worker_init（活跃租约登记，复核 M5）；读 get_active/"
+                    "scan_committed"),
+        "_PSS_CACHE": ("owner _perf_ledger.py；写/读 scan_committed "
+                       "（PSS 秒级缓存，复核 N2 锁内取数用）"),
+        "_LOCAL_ENGINE_CREDIT": ("owner _perf_ledger.py；写 add/sub/take/"
+                                 "give/worker_engine_credit（进程本地引擎 "
+                                 "credit，SEE-1802 2B 返修高 2/3）；读 "
+                                 "take_engine_credit 消费判定"),
+        "_WORKER_CLEANUP_HOOKS": ("owner _perf_ledger.py；写 "
+                                  "register_worker_cleanup（perf 侧注册）；"
+                                  "读 worker_init 执行（SEE-1802 返修高 3）"),
     },
     "src/godot_qa_toolkit/attrmap/face_events.py": {
         "_PREPARE_EVENTS": "owner face_events.py；写 :95/115/140（global）；读 prepare 事件投影",

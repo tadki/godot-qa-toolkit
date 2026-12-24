@@ -502,3 +502,25 @@ class TestPriorSampling:
         assert mib >= 0
         blob = json.dumps(d)
         assert "_prior_py_hwm_mib" not in blob
+
+    def test_serial_path_summary_clean_and_recorded(
+            self, tmp_path, monkeypatch, recording_pool):
+        """SEE-1802 2B 返修（高 5）：`--jobs 1` 串行出口 summary 无内部
+        临时键、先验样本经 run_mutation 单点真正记录（修前基点 RED：
+        临时键泄入 summary 且串行路径零记录）。"""
+        monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+        samples: list = []
+
+        def _spy(component, sample_mib, **kw):
+            samples.append(component)
+
+        monkeypatch.setattr(perf, "record_prior_sample", _spy)
+        _proj, files = _write_project(
+            tmp_path, GD_PARALLEL_TARGET, files=("calc.gd",))
+        d = executor.run_mutation_files(
+            files, _proj, budget=50, timeout_s=60,
+            tests_glob="res://tests/unit/save/", jobs=1)
+        s = d["results"][0]["summary"]
+        assert "_prior_py_hwm_mib" not in s, "临时键泄入串行 summary"
+        assert "_prior_py_hwm_mib" not in json.dumps(d)
+        assert samples, "串行路径先验样本未记录"

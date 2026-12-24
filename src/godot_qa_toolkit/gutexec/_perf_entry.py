@@ -44,6 +44,35 @@ def top_plan() -> "dict | None":
         return PLAN_STACK[-1] if PLAN_STACK else None
 
 
+# SEE-1802 2B 返修（中 3，设计 §193「线程局部可重入」）：嵌套复用窗口
+# 按线程局部管理——同线程外层 hold 内的地图续新复用外层计划（不重复
+# 扣账本）；跨线程并发 refresh 各自 ask（进程级 PLAN_STACK 只服务引擎
+# 门/credit 的跨线程共享，不用于嵌套判定）。
+_TL = threading.local()
+
+
+def _tl_push(plan: dict) -> None:
+    stack = getattr(_TL, "stack", None)
+    if stack is None:
+        stack = _TL.stack = []
+    stack.append(plan)
+
+
+def _tl_pop(plan: dict) -> None:
+    stack = getattr(_TL, "stack", None) or []
+    for i in range(len(stack) - 1, -1, -1):
+        if stack[i] is plan:
+            stack.pop(i)
+            return
+
+
+def thread_window_plan() -> "dict | None":
+    """本线程当前外层租约窗口计划（无则 None）。地图续新等嵌套资源点
+    据此可重入复用，不重复扣账本。"""
+    stack = getattr(_TL, "stack", None) or []
+    return stack[-1] if stack else None
+
+
 def set_entry_plan(plan: dict) -> None:
     """CLI 统一入口门（`cli_entry_gate`）登记本进程计划；业务层经
     `resolve_entry_plan` / `lease_scope` 复用同一计划与 Hold——一次
@@ -74,15 +103,38 @@ def resolve_entry_plan(entry: str, request: dict) -> dict:
     return ask(request)
 
 
+def _extra_slot_for(plan):
+    """额度外引擎（本地 credit 耗尽，典型第 2 并发引擎）的 extra 补额
+    短等让路（设计 §87/D-002）：有外层计划 → `Hold.engine("extra")`
+    （外层 Hold 已活跃，复用不新建）；无外层计划（库直调/测试直调，
+    §SPEC-020 资源点不缺席）→ 独立 1 份 `extra_engine` 短租约兜底
+    （**hold 由本函数进入、调用方经返回的第二元退出**，不孤儿）。让路
+    抛 `EngineSlotDenied`（软，绝不裸抛 BudgetWaitTimeoutError）。"""
+    from .perf import hold, ask
+    if plan is not None:
+        return hold(plan).engine("extra"), None
+    extra = ask({"entry": "extra_engine", "units": {"extra_engine": 1},
+                 "requested_jobs": 1, "timeout_s": 600})
+    h = hold(extra)
+    h.__enter__()
+    return h.engine("extra"), h
+
+
 def engine_gate(kind: str, inner_gate_cls):
-    """组合引擎门工厂：返回与既有闸类同签名 `(root, **kwargs)` 的门类
-    ——进入先取 `Hold.engine(kind)` 引擎额度再进原闸；无活动租约直通。"""
+    """组合引擎门工厂（G4 漏斗，设计 §87 进程本地 credit 语义）：返回与
+    既有闸类同签名 `(root, **kwargs)` 的门类——进入先取**进程本地引擎
+    credit**（外层租约窗口按计划 engine_slots 充值；池 worker 由
+    `worker_init` 重置为 1 份）本地零账本 IO 直过；credit 耗尽才走
+    extra 补额短等（`EngineSlotDenied` 软让路，绝不裸抛
+    BudgetWaitTimeoutError）；退出归还。"""
     class _EngineGate:
         def __init__(self, project_root, **kwargs):
             self._root = project_root
             self._kw = kwargs
             self._inner = None
             self._slot = None
+            self._hold = None
+            self._credit = False
 
         def _make_inner(self):
             # 等槽上限 kwarg 是否可下发由**内闸**签名决定（与改前业务侧
@@ -93,22 +145,30 @@ def engine_gate(kind: str, inner_gate_cls):
                         if k != "wait_timeout_s"})
             return inner_gate_cls(self._root, **kw)
 
+        def _release_perf(self):
+            from . import _perf_ledger as _ledger
+            if self._credit:
+                _ledger.give_engine_credit()
+                self._credit = False
+            if self._slot is not None:
+                self._slot.__exit__(None, None, None)
+                self._slot = None
+            if self._hold is not None:
+                self._hold.__exit__(None, None, None)
+                self._hold = None
+
         def __enter__(self):
-            from .perf import hold
-            plan = top_plan()
-            if plan is None or plan.get("decision") != "run":
-                self._inner = self._make_inner()
-                self._inner.__enter__()
-                return self._inner
-            slot = hold(plan).engine(kind)
-            slot.__enter__()
-            self._slot = slot
+            from . import _perf_ledger as _ledger
+            if _ledger.take_engine_credit():
+                self._credit = True
+            else:
+                self._slot, self._hold = _extra_slot_for(top_plan())
+                self._slot.__enter__()
             try:
                 self._inner = self._make_inner()
                 return self._inner.__enter__()
             except BaseException:
-                self._slot.__exit__(None, None, None)
-                self._slot = None
+                self._release_perf()
                 raise
 
         def __exit__(self, exc_type, exc, tb):
@@ -117,9 +177,7 @@ def engine_gate(kind: str, inner_gate_cls):
                     return self._inner.__exit__(exc_type, exc, tb)
                 return False
             finally:
-                if self._slot is not None:
-                    self._slot.__exit__(None, None, None)
-                    self._slot = None
+                self._release_perf()
 
     _EngineGate.__name__ = f"PerfEngineGate({kind})"
     return _EngineGate
@@ -127,33 +185,120 @@ def engine_gate(kind: str, inner_gate_cls):
 
 @contextmanager
 def optional_engine_slot():
-    """可选第 2 引擎活动缝（gherkin 成本探针等）：有活动租约时按
-    `Hold.engine("import")` 混合语义（先消耗计划引擎槽，槽尽走 extra
-    补额短等，让路抛 `EngineSlotDenied`——调用方跳过该可选活动并具名
-    披露，不影响测试判定）；无活动租约时直通（行为不变）。"""
+    """可选引擎活动缝（gherkin 成本探针等主引擎之外的可选引擎活动；
+    注意与 D-002 mutation canary 概念区分——那是 worker 内抽样对照
+    冷腿，经 cold.py 冷腿缝让路）：先取进程本地 credit；耗尽走 extra
+    补额短等，`EngineSlotDenied`/预算排队超时具名上抛——调用方跳过该
+    可选活动并披露，不影响测试判定。"""
+    from . import _perf_ledger as _ledger
     from .perf import hold
     plan = top_plan()
-    if plan is None or plan.get("decision") != "run":
-        yield None
-        return
-    with hold(plan) as h:
-        with h.engine("import"):
-            yield h
+    credit = _ledger.take_engine_credit()
+    slot = hold_h = None
+    try:
+        if not credit:
+            slot, hold_h = _extra_slot_for(plan)
+            slot.__enter__()
+        yield hold(plan) if plan is not None else None
+    finally:
+        if slot is not None:
+            slot.__exit__(None, None, None)
+        if hold_h is not None:
+            hold_h.__exit__(None, None, None)
+        if credit:
+            _ledger.give_engine_credit()
 
 
 @contextmanager
 def import_engine_slot():
-    """`--import` 预热导入引擎额度（§2.5 预热导入行）：有活动租约时按
-    import 额度（会话槽复用，无槽走 extra 补额）；无活动租约（独立导入
-    引导）不设门，行为不变。"""
+    """`--import` 预热导入引擎额度（§2.5 预热导入行，"有会话额度复用、
+    无额度补额"语义）：先取进程本地 credit；耗尽走 extra 补额短等
+    （`EngineSlotDenied` 让路）；无外层租约（独立导入引导）走独立 1 份
+    短租约兜底——预算门不缺席（§SPEC-020）。"""
+    from . import _perf_ledger as _ledger
     from .perf import hold
     plan = top_plan()
-    if plan is None or plan.get("decision") != "run":
-        yield None
+    credit = _ledger.take_engine_credit()
+    slot = hold_h = None
+    try:
+        if not credit:
+            slot, hold_h = _extra_slot_for(plan)
+            slot.__enter__()
+        yield hold(plan) if plan is not None else None
+    finally:
+        if slot is not None:
+            slot.__exit__(None, None, None)
+        if hold_h is not None:
+            hold_h.__exit__(None, None, None)
+        if credit:
+            _ledger.give_engine_credit()
+
+
+def session_engine_credit_acquire(project_root=None) -> dict:
+    """常驻 session 跨腿 credit 句柄（设计 §777，SEE-1802 高 4）：常驻
+    引擎跨腿驻留，credit 在引擎真实存活期持有一位——首腿前取一次
+    （进程本地 credit 优先；耗尽走 extra 补额短让路），跨腿复用不重复
+    acquire，`_stop_engine` 确认引擎退出后经
+    `session_engine_credit_release` 幂等归还。"""
+    from . import _perf_ledger as _ledger
+    from .perf import hold
+    if _ledger.take_engine_credit():
+        return {"local": True}
+    plan = top_plan()
+    slot, hold_h = _extra_slot_for(plan)
+    slot.__enter__()
+    handle = {"local": False, "slot": slot}
+    if hold_h is not None:
+        handle["hold"] = hold_h
+    return handle
+
+
+def session_engine_credit_release(handle: "dict | None") -> None:
+    """跨腿 credit 句柄幂等归还（引擎已确认退出后调用）。"""
+    if not handle:
         return
-    with hold(plan) as h:
-        with h.engine("import"):
-            yield h
+    from . import _perf_ledger as _ledger
+    if handle.pop("local", False):
+        _ledger.give_engine_credit()
+        return
+    slot = handle.pop("slot", None)
+    if slot is not None:
+        slot.__exit__(None, None, None)
+    hold_h = handle.pop("hold", None)
+    if hold_h is not None:
+        hold_h.__exit__(None, None, None)
+
+
+def release_entry_plan() -> None:
+    """CLI 入口门租约生命周期兜底（`cli.main` finally 调用，SEE-1802
+    返修高 1）：登记计划若其租约仍活跃（业务层预检早退等未消费形态）
+    → 立即释放并清登记，杜绝同进程自我饿死/持续占账；已消费（hold
+    退出已释放）→ 仅清登记，绝不重复释放。"""
+    plan = _ENTRY_PLAN.pop("plan", None)
+    if plan is None:
+        return
+    lease_id = (plan.get("_perf_lease") or {}).get("id")
+    if not lease_id:
+        return
+    from . import _perf_ledger as _ledger
+    if _ledger.get_active(lease_id) is None:
+        return
+    try:
+        _ledger.release(lease_id)
+    except Exception:
+        pass
+
+
+def cleanup_worker_session_state() -> None:
+    """池 worker 会话状态清理（经 `_perf_ledger.worker_init` 钩子执行，
+    SEE-1802 返修高 3）：fork 继承的活动计划栈/入口门登记/Hold 复用表/
+    线程局部窗口在 worker 内清空——worker 不引用父 Hold、不按继承计数
+    误判。"""
+    PLAN_STACK.clear()
+    _ENTRY_PLAN.pop("plan", None)
+    _TL.stack = []
+    from .perf import _HOLDS
+    _HOLDS.clear()
 
 
 def read_engine_vmhwm_mib(pid: int) -> "int | None":

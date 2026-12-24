@@ -404,14 +404,24 @@ def run_gherkin_probe(project_root: str | Path, keys: list[str],
     （`EngineSlotDenied`）即跳过并具名披露（`skipped_reason`），绝不
     影响测试判定；无活动租约直通，行为与改前一致。"""
     from ..gutexec import perf as _perf
+    from ..gutexec.perf import (BudgetUnavailableError,
+                                BudgetWaitTimeoutError, EngineSlotDenied)
     root = Path(project_root)
     selected = sorted({normalize_feature_key(k) for k in keys})
     slot = _perf.optional_engine_slot()
     try:
         slot.__enter__()
-    except _perf.EngineSlotDenied as e:
+    except EngineSlotDenied as e:
         return {"probe_version": PROBE_VERSION, "keys": selected,
                 "suite_ok": False, "skipped_reason": "extra_engine_denied",
+                "error": str(e)}
+    except BudgetWaitTimeoutError as e:
+        return {"probe_version": PROBE_VERSION, "keys": selected,
+                "suite_ok": False, "skipped_reason": "budget_wait_timeout",
+                "error": str(e)}
+    except BudgetUnavailableError as e:
+        return {"probe_version": PROBE_VERSION, "keys": selected,
+                "suite_ok": False, "skipped_reason": "budget_unavailable",
                 "error": str(e)}
     try:
         return _gherkin_probe_body(root, selected, timeout_s)

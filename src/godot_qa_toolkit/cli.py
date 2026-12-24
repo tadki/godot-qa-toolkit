@@ -625,10 +625,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     saved = {k: os.environ.get(k) for k in _CLI_PROC_ENV_KEYS}
+    from .gutexec import perf as _perf
     try:
-        # SEE-1802 2B（§SPEC-020 入口阶段）：已接入命令统一入口门。
-        from .gutexec import perf as _perf
-        gated = _perf.cli_entry_gate(args)
+        gated = _perf.cli_entry_gate(args)  # SEE-1802 2B：统一入口门
         if gated is not None:
             from .cli_envelope import _emit
             return _emit(gated)
@@ -638,6 +637,7 @@ def main(argv: list[str] | None = None) -> int:
         # （库直调保持具名上抛）——不裸 traceback、不静默放行。
         return emit_error(_drift_tool_name(args), str(e))
     finally:
+        _perf.release_entry_plan()  # 2B 返修高 1：早退未消费租约兜底释放
         for key, old in saved.items():
             if old is None:
                 os.environ.pop(key, None)

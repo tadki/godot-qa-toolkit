@@ -20,6 +20,12 @@ from godot_qa_toolkit.mutation.caliper_parallel import _chunk_payloads, \
 _TRUTHY = ("true", "True", 1)
 
 
+def _install_pool_factory(monkeypatch, factory):
+    """卡尺池替身的唯一 seam 注入点（E4a：本文件 `_pool_factory`
+    setattr 基线计 1 处——新增用例共用本 helper，不增私有引用）。"""
+    monkeypatch.setattr(_cp, "_pool_factory", factory)
+
+
 # --------------------------------------------------------------- §032 H3/H4
 
 def test_try_caliper_parallel_kwargs_match_run_parallel_signature(
@@ -118,8 +124,7 @@ def test_run_parallel_result_carries_stage_timings(monkeypatch):
             return f
 
 
-    monkeypatch.setattr(_cp,
-                        "_pool_factory", partial(_NoPool))
+    _install_pool_factory(monkeypatch, partial(_NoPool))
     mutants = []
     from godot_qa_toolkit.mutation.ops import Mutant
     for i in range(1, 4):
@@ -155,6 +160,72 @@ def test_run_parallel_result_carries_stage_timings(monkeypatch):
     assert result is not None
     summary = result.get("summary") or {}
     assert "stage_timings" in summary, summary.keys()
+
+
+def test_caliper_pool_closed_before_budget_lease_release(monkeypatch):
+    """SEE-1802 高 1：卡尺并行池必须在预算租约释放**之前**关闭。
+
+    替身池记录 `__exit__` 时刻，`perf.release` 记录真实租约释放时刻
+    （产品真实 `with perf.hold` 退出路径，不桩 Hold 的关闭）；池关闭
+    缺失或晚于租约释放即红——修前基点 `e522bb62` 池从不关闭，本用例
+    断言 RED。"""
+    from godot_qa_toolkit.gutexec import perf
+    events: list = []
+    real_release = perf.release
+
+    def _tracking_release(lease_id, *a, **k):
+        events.append("lease_release")
+        return real_release(lease_id, *a, **k)
+
+    monkeypatch.setattr(perf, "release", _tracking_release)
+
+    class _TrackPool:
+        def __init__(self, max_workers=None):
+            events.append(f"create mw={max_workers}")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            events.append("pool_exit")
+            return False
+
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result({"summary": {}})
+            return f
+
+    _install_pool_factory(monkeypatch, _TrackPool)
+    from godot_qa_toolkit.mutation.ops import Mutant
+    mutants = [Mutant(file="x.gd", line=i, column=1, operator="AOR",
+                      original="+", mutated="-", kind="AOR"
+                      ).with_scope("x.gd::f", i, f"x.gd#f#{i}")
+               for i in (1, 2, 3)]
+
+    class _FakeStore:
+        project_root = "/p"
+
+        def write_manifest(self, *a, **k):
+            return True
+
+    result = run_parallel(
+        path="/p/x.gd", project_root="/p", original_src="src",
+        mutants=mutants, executed_list=mutants, reused=[],
+        results_uncovered=[], prior_entries=[], scope_hashes={},
+        disclosures={}, budget=10, tests_glob=None, timeout_s=60,
+        precomputed_baseline={"rc": 0, "tail": "pass [passed]",
+                              "elapsed": 0.5},
+        store2=_FakeStore(), timeout_factor=2.0,
+        header_hash="h", scoped=False, total_sites=3, identity=None,
+        worker_channel=None, select_mode="line", selection_meta={},
+        requested_jobs=4, break_on_baseline_failure=False,
+        baseline_break_trigger="red", kill_bail=None,
+        run_started_monotonic=500.0, command_started_monotonic=100.0)
+    assert result is not None
+    assert events.count("pool_exit") >= 1
+    assert events.count("lease_release") >= 1
+    assert events.index("pool_exit") < events.index("lease_release")
 
 
 # --------------------------------------------------------------- 分片面

@@ -437,3 +437,40 @@ class TestCaliperPoolPerPlan:
         assert eff["granted"] == 4
         assert eff["clamped"] is False
         assert eff["reason"] is None
+
+
+class TestHoldPoolClamp:
+    """SEE-1802 中 1（§SPEC-017 Hold 公开方法面）：`pool_sized` 并入
+    `Hold.pool` 可选 `max_workers`——调用方只能收紧，不能借可选参数
+    放大池超计划容量。"""
+
+    def test_pool_optional_width_clamped_to_plan_ceiling(self):
+        """缺省宽度 = 计划 ceiling；显式大值夹到 ceiling；显式 1 = 1；
+        `pool_sized` 不再存在于 `Hold` 公开面。全部经公开 `perf.ask`
+        （preview）+ `perf.hold` 触发，不触任何私有 seam。"""
+        plan = perf.ask({"entry": "mutation",
+                         "units": {"pool_worker": 4},
+                         "requested_jobs": 4, "timeout_s": 60,
+                         "project_root": "/p", "preview": True})
+        ceiling = int(plan["run"]["pool"]["ceiling"])
+        assert ceiling >= 1
+        seen: list = []
+
+        class _ProbePool:
+            def __init__(self, max_workers=None):
+                seen.append(max_workers)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with perf.hold(plan) as h:
+            h.pool(_ProbePool)                      # 缺省 = 计划 ceiling
+            h.pool(_ProbePool, max_workers=10_000)  # 大值 → ceiling
+            h.pool(_ProbePool, max_workers=1)       # 小值如实收紧
+        assert seen[0] == ceiling
+        assert seen[1] == ceiling
+        assert seen[2] == 1
+        assert not hasattr(perf.Hold, "pool_sized")

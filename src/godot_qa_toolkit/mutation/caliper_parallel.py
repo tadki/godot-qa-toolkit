@@ -257,11 +257,12 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
                          "timeout_s": int(timeout_s),
                          "project_root": str(project_root)})
         with perf.hold(plan) as h:
-            pool = h.pool_sized(_pool_factory,
-                                min(int(plan["run"]["pool"]["ceiling"]),
-                                    len(slices)))
-            reports = h.dispatch(pool, _chunk_worker, payloads)
-            perf_block = h.disclosure()
+            # SEE-1802 高 1：池放进 with 上下文——内层退出先关池，外层
+            # hold 退出才释放预算租约（先关池、再放额度）；宽度传片数，
+            # 计划 ceiling 夹紧在 `Hold.pool` 内部（中 1）。
+            with h.pool(_pool_factory, max_workers=len(slices)) as pool:
+                reports = h.dispatch(pool, _chunk_worker, payloads)
+                perf_block = h.disclosure()
     merged = _merge(reports, payloads, jobs_eff)
     result = merged["results"][0]
     ctx = _plan_ctx(disclosures, executed_list, reused, [], header_hash,

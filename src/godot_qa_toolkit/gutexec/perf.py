@@ -31,7 +31,12 @@ from ._perf_ledger import (_Coordinator, CoordinatorBusyError,
                            acquire as _ledger_acquire_impl, budget_root,
                            peek_root, release, scan_committed, worker_init)
 from . import _perf_model as _model
-from ._perf_model import (POLICY, PROFILES, BudgetUnavailableError,
+# SEE-1802 低 1：schema/词表常量单源 `_perf_model`，此处导入消重（公开
+# 名空间不变——`perf.PERF_SCHEMA` 等仍可经本模块访问）。
+from ._perf_model import (BUDGET_REASONS, DECISIONS, EFFECTIVE_REASONS,
+                          ENGINE_KINDS, FAIL_REASONS, INTERNAL_PLAN_KEYS,
+                          MODES, PERF_SCHEMA, PLAN_TOP_KEYS, POLICY,
+                          PROFILES, BudgetUnavailableError,
                           BudgetWaitTimeoutError, EngineSlotDenied,
                           PerfError, PlanRequestError, PlanSchemaError,
                           build_fail_plan, build_legacy_plan, build_plan,
@@ -46,18 +51,6 @@ from ._perf_model import (POLICY, PROFILES, BudgetUnavailableError,
 from ._perf_probe import (cgroup_chain_memory, effective_cores,
                           parse_meminfo_mib, sample_snapshot)
 from ._perf_run import budgeted_pool_factory, thread_fanout
-
-PERF_SCHEMA = "gqt-perf-plan/1"
-
-ENGINE_KINDS = ("resident", "cold", "extra", "import")
-DECISIONS = ("run", "fail")
-MODES = ("dynamic", "legacy_cpu_only")
-FAIL_REASONS = ("budget_wait_timeout", "budget_unavailable")
-BUDGET_REASONS = ("memory_budget", "load_budget")
-EFFECTIVE_REASONS = BUDGET_REASONS + ("jobs_cap",) + FAIL_REASONS
-PLAN_TOP_KEYS = ("schema", "decision", "entry", "mode", "run", "effective",
-                 "limits", "replan", "quota", "telemetry")
-INTERNAL_PLAN_KEYS = ("_perf_lease", "_perf_fail_detail", "_perf_request")
 
 
 def _scheduler_mode() -> str:
@@ -255,11 +248,6 @@ def entry_dynamic_cap(snapshot, entry):
     return min(_entry_cap_fits_impl(snapshot, entry))
 
 
-def refine_limit_reason(reason, mem_fit, cpu_fit, env_cap):
-    """限制原因码判定（设计 v1 §5.3）。"""
-    return _refine_limit_reason_impl(reason, mem_fit, cpu_fit, env_cap)
-
-
 @contextmanager
 def lease_scope(request, preview=False):
     """dry-run 预览 / 真跑持租约的统一薄入口：yield `(hold, dry_block)`，
@@ -452,18 +440,17 @@ class Hold:
     def current(self) -> int:
         return self._effective
 
-    def pool(self, factory):
+    def pool(self, factory, *, max_workers: "int | None" = None):
         """按计划建池（复核 H9/N2：容量 = ceiling，在飞上限 = effective）。
-        真 `ProcessPoolExecutor` 注入 initializer，替身只收 `max_workers`。"""
+        可选 `max_workers` 只能收紧（SEE-1802 中 1）：内部以
+        `min(计划 ceiling, 传入值)` 夹紧（下限 1），调用方不能借它放大
+        池超计划容量。真 `ProcessPoolExecutor` 注入 initializer，替身
+        只收 `max_workers`。"""
         workers = int(self._plan["run"]["pool"]["ceiling"])
+        if max_workers is not None:
+            workers = min(workers, max(1, int(max_workers)))
         make = budgeted_pool_factory(factory)
         return make(max_workers=workers)
-
-    def pool_sized(self, factory, max_workers: int):
-        """按显式宽度建池（业务侧 `min(计划池容量, 片数)` 消费口；
-        真 `ProcessPoolExecutor` 注入 initializer，替身只收该宽度）。"""
-        make = budgeted_pool_factory(factory)
-        return make(max_workers=max(1, int(max_workers)))
 
     def dispatch(self, pool, fn, items) -> list:
         """限流派发：在飞 ≤ `current()`，按 `replan.interval_s` 节拍重看
@@ -682,6 +669,6 @@ __all__ = [
     "reserve_mib_for", "unit_fit_count", "replan_step", "build_plan",
     "worker_init", "prior_merge", "load_prior_mib", "record_prior_sample",
     "entry_cap_fits", "entry_dynamic_cap", "plan_job_width",
-    "refine_limit_reason", "refine_reason", "disclosure_block",
+    "refine_reason", "disclosure_block",
     "lease_scope", "reset_snapshot_cache",
 ]

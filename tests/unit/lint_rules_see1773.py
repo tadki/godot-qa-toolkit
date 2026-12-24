@@ -315,8 +315,8 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
                        "（PSS 秒级缓存，复核 N2 锁内取数用）"),
         "_LOCAL_ENGINE_CREDIT": ("owner _perf_ledger.py；写 add/sub/take/"
                                  "give/worker_engine_credit（进程本地引擎 "
-                                 "credit，SEE-1802 2B 返修高 2/3）；读 "
-                                 "take_engine_credit 消费判定"),
+                                 "credit，SEE-1803 2B：注入 add 与扣回 sub "
+                                 "互逆守恒；take_engine_credit 消费判定）"),
         "_WORKER_CLEANUP_HOOKS": ("owner _perf_ledger.py；写 "
                                   "register_worker_cleanup（perf 侧注册）；"
                                   "读 worker_init 执行（SEE-1802 返修高 3）"),

@@ -174,6 +174,24 @@ def _worker_probe(_item=None):
     return {"entry": (top or {}).get("entry"), "credit": credit}
 
 
+def _worker_window_credit_probe(plan):
+    """fork worker 内执行（模块级可 pickle）：worker_init 基础份额 1 经
+    零借出窗口进出后，借出必须仍走本地信用（下限注入会吞掉份额）。"""
+    from godot_qa_toolkit.gutexec import perf as _p
+    _p.reset_snapshot_cache()
+    with _p.hold(plan):
+        pass
+    try:
+        handle = _p.session_resident_slot_acquire()
+    except Exception as exc:  # 具名拒配（EngineSlotDenied）即份额丢失信号
+        return {"phase": "acquire", "exc": type(exc).__name__,
+                "detail": str(exc)[:120]}
+    credit = ("local" if isinstance(handle, dict) and handle.get("local")
+              else "extra")
+    _p.session_resident_slot_release(handle)
+    return {"phase": "ok", "credit": credit}
+
+
 class TestHigh3WorkerStateClean:
     """高 3：fork worker 不继承父会话状态——top_plan 为 None、本地
     credit 重置为 1 份。"""
@@ -298,6 +316,121 @@ class TestHighCCreditConservation:
         with pytest.raises(EngineSlotDenied):
             with gate_cls(str(tmp_path)):
                 pass
+
+    def _ask_plan(self, monkeypatch, request, engine_slots=None):
+        """ample 快照下取计划租约，随后切紧快照 + 短等 POLICY（文件既有约定）。"""
+        snap8 = {"sampled_at": 1.0, "mem_total_mib": 262144,
+                 "mem_available_mib": 240000, "cgroup_mem_max_mib": None,
+                 "cgroup_headroom_mib": None, "load1": 0.0, "load5": 0.0,
+                 "cores": 8}
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(snap8))
+        perf.reset_snapshot_cache()
+        plan = perf.ask(dict(request, project_root="/p"))
+        if engine_slots is not None:
+            plan["run"]["engine_slots"] = engine_slots
+        tight = dict(SNAP_TIGHT)
+        monkeypatch.setattr(perf, "sample_snapshot", lambda: dict(tight))
+        perf.reset_snapshot_cache()
+        monkeypatch.setitem(perf.POLICY, "extra_engine_wait_s", 0.05)
+        monkeypatch.setitem(perf.POLICY, "budget_wait_cap_s", 1)
+        return plan
+
+    def test_worker_base_share_survives_zero_borrow_window(
+            self, monkeypatch, tmp_path):
+        """目标② K1a：worker_init 基础份额 1 在窗口零借出进出后仍为 1
+        （下限注入 max(pool, S) 会在退出扣回时把它吞成 0）。"""
+        from concurrent.futures import ProcessPoolExecutor
+        plan = self._ask_plan(
+            monkeypatch,
+            {"entry": "gut_run", "units": {"shard": 2},
+             "requested_jobs": 2, "timeout_s": 30},
+            engine_slots=2)
+        with perf.hold(plan) as h:
+            pool = h.pool(ProcessPoolExecutor)
+            try:
+                seen = pool.submit(_worker_window_credit_probe,
+                                   plan).result(timeout=120)
+            finally:
+                pool.shutdown(wait=True)
+        assert seen == {"phase": "ok", "credit": "local"}, \
+            f"worker 基础份额被窗口吞掉（借出未走本地信用）: {seen}"
+
+    def test_nested_inner_window_leaves_outer_credit_intact(
+            self, monkeypatch, tmp_path):
+        """目标③ K1b：外层借出未还时内层不同计划小窗口零借出进出，
+        外层剩余可用本地 credit 不变（下限注入会让内层退出白扣 1 份）。"""
+        from godot_qa_toolkit.gutexec.perf import EngineSlotDenied
+        plan_outer = self._ask_plan(
+            monkeypatch,
+            {"entry": "gut_run", "units": {"shard": 2},
+             "requested_jobs": 2, "timeout_s": 30},
+            engine_slots=2)
+        plan_inner = self._ask_plan(
+            monkeypatch,
+            {"entry": "gherkin_run", "units": {"engine": 1},
+             "requested_jobs": 1, "timeout_s": 30},
+            engine_slots=1)
+        handles = []
+        try:
+            with perf.hold(plan_outer):
+                first = perf.resident_slot_acquire()
+                assert first.get("local") is True, \
+                    f"外层借出前提不成立: {first}"
+                handles.append(first)
+                with perf.hold(plan_inner):
+                    pass
+                try:
+                    second = perf.resident_slot_acquire()
+                except EngineSlotDenied:
+                    pytest.fail(
+                        "内层小窗口吞掉外层可用本地 credit（K1b）")
+                handles.append(second)
+                assert second.get("local") is True, \
+                    f"外层剩余借出走了补额而非本地 credit: {second}"
+        finally:
+            for handle in reversed(handles):
+                perf.resident_slot_release(handle)
+
+    def test_new_window_credits_only_beyond_outstanding_borrow(
+            self, monkeypatch, tmp_path):
+        """目标① K1c：窗外借出未还（净 -1 负债）时新窗口本地免费
+        credit 只多出 max(0, S−未还)=1 份，不得洗白负债（下限注入
+        max(-1, S) 会直接抬成满额 2 份）。"""
+        from godot_qa_toolkit.gutexec.perf import EngineSlotDenied
+        plan_a = self._ask_plan(
+            monkeypatch,
+            {"entry": "gut_run", "units": {"shard": 2},
+             "requested_jobs": 2, "timeout_s": 30},
+            engine_slots=2)
+        plan_b = self._ask_plan(
+            monkeypatch,
+            {"entry": "gut_run", "units": {"shard": 2},
+             "requested_jobs": 2, "timeout_s": 30},
+            engine_slots=2)
+        handles = []
+        free_local = 0
+        try:
+            with perf.hold(plan_a):
+                first = perf.resident_slot_acquire()
+                assert first.get("local") is True, \
+                    f"窗外借出前提不成立: {first}"
+                handles.append(first)
+            with perf.hold(plan_b):
+                for _ in range(2):
+                    try:
+                        handle = perf.resident_slot_acquire()
+                    except EngineSlotDenied:
+                        break
+                    handles.append(handle)
+                    if not handle.get("local"):
+                        break
+                    free_local += 1
+        finally:
+            for handle in reversed(handles):
+                perf.resident_slot_release(handle)
+        assert free_local == 1, \
+            (f"新窗口本地免费 credit 应恰为 max(0, 2-1)=1 份，"
+             f"实测 {free_local} 份（未还负债被新窗口洗白）")
 
 
 class TestHigh4SessionCredit:

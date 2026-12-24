@@ -617,9 +617,9 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
         if perf_hold is not None:
             pool_hold_ctx = nullcontext(perf_hold)
         else:
-            # SEE-1802 2B：CLI 入口门已登记同入口活跃租约时复用（一次
-            # 命令恰一份租约）；直调/测试面无登记 → 自己 ask（不变）。
             pool_hold_ctx = perf.hold(perf.resolve_entry_plan("mutation", {
+                # SEE-1802 2B：CLI 门已登记同入口活跃租约即复用（直调面
+                # 无登记 → 自己 ask，行为不变）。
                 "entry": "mutation", "units": {"pool_worker": jobs},
                 "requested_jobs": requested_jobs if requested_jobs is not None
                 else max(2, (os.cpu_count() or 2) // 2),

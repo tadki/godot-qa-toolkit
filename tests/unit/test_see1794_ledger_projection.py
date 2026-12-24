@@ -9,6 +9,7 @@ gut_fallback 继承 Gherkin 旧指针不被当前盘 sha 洗白。
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from godot_qa_toolkit.measurement.attribution import build_attribution_map
 from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
 
 from tests.unit.attribution_fixtures import (
+    _feature_sha_of,
     install_recipe,
     pristine_recipe_hash,
     report_recipe_hash,
@@ -117,7 +119,7 @@ def _doc(proj: Path, *, gut_idents=(), script_idents=(), gh_idents=(),
                                  else {"prod.gd": [2, 3]}),
         "production_content_sha256": {"prod.gd":
                                       _sha(proj / "prod.gd")},
-        "feature_sha256": {},
+        "feature_sha256": _feature_sha_of(proj),
         "arms": arms,
         "arms_state": states,
         "test_verdicts": verdicts if verdicts is not None else {

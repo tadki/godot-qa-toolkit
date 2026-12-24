@@ -12,6 +12,7 @@ import pytest
 from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_projection as lp
 from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap import map_status
 
 from tests.unit.attribution_fixtures import install_recipe
 from tests.unit.test_see1794_ledger_projection import _doc
@@ -70,8 +71,14 @@ class _FakeGutRunner:
         proj_dir = (Path(m_path.group(1)) if m_path else self.root)
         env = k.get("env") or {}
         xdg = env.get("XDG_DATA_HOME") or str(proj_dir)
-        pg = (proj_dir / "project.godot").read_text(encoding="utf-8")
-        proj = _re.search(r'config/name\s*=\s*"([^"]+)"', pg).group(1)
+        pg_path = proj_dir / "project.godot"
+        if pg_path.is_file():
+            pg = pg_path.read_text(encoding="utf-8")
+            m_name = _re.search(r'config/name\s*=\s*"([^"]+)"', pg)
+            proj = m_name.group(1) if m_name else proj_dir.name
+        else:
+            # 玩具项目无 project.godot：取证目录回落目录名
+            proj = proj_dir.name
         dest = Path(xdg) / "godot" / "app_userdata" / proj
         dest.mkdir(parents=True, exist_ok=True)
         m = _re.search(r"-gselect=(\S+)", cmd)
@@ -188,18 +195,26 @@ def _increment_artifact(proj, *, gut_idents, script_idents,
     return doc2
 
 
-def _run_fake_refresh(proj, files):
-    """公开 refresh（假引擎按 --path 解析槽根），断言 fresh 且无
-    ledger_fallback；返回 outcome。"""
+def _run_fake_refresh(proj, files, monkeypatch, *,
+                     expect_already_fresh=False):
+    """公开 refresh（假引擎按 --path 解析槽根）在映射模式 auto 下真实
+    走到账本收口：显式设回 auto（conftest 默认 off 会旁路收口）、断言
+    already_fresh 防空过、fresh 且无 ledger_fallback；返回 outcome。"""
     import subprocess as _sp
     from godot_qa_toolkit.attrmap import map_contract as mc
 
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
     sp_run = _sp.run
     _sp.run = _FakeGutRunner(proj)
     try:
         out = mc.refresh(str(proj), list(files), timeout_s=60)
     finally:
         _sp.run = sp_run
+    if expect_already_fresh:
+        assert out.get("already_fresh") is True, "防空过：应走 already_fresh"
+    else:
+        assert out.get("already_fresh") is False, \
+            "防空过：账本收口必须真实执行"
     assert out["fresh"] is True
     assert "ledger_fallback" not in out, "无全量回退"
     return out
@@ -207,9 +222,11 @@ def _run_fake_refresh(proj, files):
 
 class TestH6dReconcile:
 
-    def test_delete_test_script_drops_pointers_no_fallback(self, tmp_path):
+    def test_delete_test_script_drops_pointers_no_fallback(
+            self, tmp_path, monkeypatch):
         """判据 1：删除测试脚本 → 方法与夹具两车道旧指针剔除（S5a）、
-        投影无它；公开 refresh 无 ledger_fallback 且 fresh（D6）。"""
+        投影无它；公开 refresh（带被删脚本 files）无 ledger_fallback 且
+        fresh、already_fresh=False 证明收口真实执行（HIGH-1 回归）。"""
         from godot_qa_toolkit.attrmap import map_status
 
         proj = _proj(tmp_path)
@@ -229,10 +246,80 @@ class TestH6dReconcile:
         proj_doc = lp.project_legacy_doc(str(proj))
         assert ident_b not in proj_doc["test_verdicts"]
         assert ident_b not in proj_doc["arms"]["gut_full"]["test_to_lines"]
-        _run_fake_refresh(proj, ["tests/unit/test_b.gd"])
+        heads_before_refresh = ls.read_heads(str(proj))
+        out = _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch)
+        assert out["already_fresh"] is False, "HIGH-1：收口真实执行"
+        heads = ls.read_heads(str(proj))
+        assert ident_b not in heads["method_heads"], \
+            "HIGH-1：refresh 后方法指针仍剔（对账在收口内）"
+        assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
         assert map_status.status(str(proj), [])["fresh"] is True
 
-    def test_delete_feature_drops_gherkin_pointers(self, tmp_path):
+    def test_delete_test_script_refresh_no_files(self, tmp_path,
+                                                 monkeypatch):
+        """判据 1b：同场景不带 files 的公开 refresh 同样无全量回退。"""
+        from godot_qa_toolkit.attrmap import map_status
+
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        (proj / "tests" / "unit" / "test_b.gd").unlink()
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+            script_idents=["res://tests/unit/test_a.gd"],
+            dropped_scripts=["tests/unit/test_b.gd"])
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        out = _run_fake_refresh(proj, [], monkeypatch)
+        assert map_status.status(str(proj), [])["fresh"] is True
+        heads = ls.read_heads(str(proj))
+        assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
+
+    def test_green_zero_line_refresh_both_forms(self, tmp_path,
+                                                monkeypatch):
+        """判据 3b：零行重跑经公开 refresh（带与不带 files）均无全量
+        回退（HIGH-1 同路径负控）。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+            script_idents=["res://tests/unit/test_a.gd"])
+        doc2["increment"]["rerun_scripts"].append("tests/unit/test_b.gd")
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch,
+                          expect_already_fresh=True)
+        _run_fake_refresh(proj, [], monkeypatch,
+                          expect_already_fresh=True)
+
+    def test_delete_feature_refresh_no_fallback(self, tmp_path,
+                                                monkeypatch):
+        """判据 2b：删 feature 形态经公开 refresh（带与不带 files）无
+        全量回退。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        gh_ident = "gherkin://feature/demo::s0"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                              "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"],
+            gherkin_dropped=["demo"])
+        doc2["arms"].pop("gherkin")
+        doc2["arms_state"].pop("gherkin")
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        heads = ls.read_heads(str(proj))
+        assert gh_ident not in heads["method_heads"], "S5a-gh：方法剔除"
+        out = _run_fake_refresh(proj, ["addons/gqt_gherkin/features/"
+                                      "demo.feature"], monkeypatch,
+                                expect_already_fresh=True)
+        assert map_status.status(str(proj), [])["fresh"] is True
+        out2 = _run_fake_refresh(proj, [], monkeypatch,
+                                 expect_already_fresh=True)
+        assert out2["fresh"] is True
+
+    def test_delete_feature_drops_gherkin_pointers(self, tmp_path,
+                                                   monkeypatch):
         """判据 2：删除 .feature（dropped_features 产物形态）→ gherkin
         旧指针两车道剔除；组合门新鲜层用 dropped 后臂清空、feature 指纹
         与盘一致形态（物理删 .feature 触发 recipe pristine 全量，属既有
@@ -257,9 +344,11 @@ class TestH6dReconcile:
         assert not [i for i in heads["script_heads"]
                     if i.startswith("gherkin://")], "S5a-gh：夹具剔除"
         assert map_status.status(str(proj), [])["fresh"] is True
-        _run_fake_refresh(proj, [])
+        _run_fake_refresh(proj, [], monkeypatch,
+                          expect_already_fresh=True)
 
-    def test_green_zero_line_replaced_no_fallback(self, tmp_path):
+    def test_green_zero_line_replaced_no_fallback(self, tmp_path,
+                                                  monkeypatch):
         """判据 3：重跑后绿色零行（不在行表也不在 verdicts）→ 旧指针被
         lines={} 记录替换、旧行不在投影、公开 refresh 无回退。"""
         proj = _proj(tmp_path)
@@ -277,9 +366,11 @@ class TestH6dReconcile:
             "S5b：绿色零行 lines={} 替换"
         proj_doc = lp.project_legacy_doc(str(proj))
         assert ident_b not in proj_doc["arms"]["gut_full"]["test_to_lines"]
-        _run_fake_refresh(proj, [])
+        _run_fake_refresh(proj, [], monkeypatch,
+                          expect_already_fresh=True)
 
-    def test_gherkin_scenario_zero_line_replaced(self, tmp_path):
+    def test_gherkin_scenario_zero_line_replaced(self, tmp_path,
+                                                 monkeypatch):
         """判据 4：重跑的 Gherkin 场景零行 → 旧指针被 lines={} 记录替换
         （S5b-gh，feature_path 在场）。"""
         proj = _proj(tmp_path)

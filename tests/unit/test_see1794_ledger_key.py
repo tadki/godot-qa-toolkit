@@ -422,7 +422,12 @@ class TestReworkRound1:
         per: dict = {}
         for p in sha_calls:
             per[p] = per.get(p, 0) + 1
-        assert per and max(per.values()) <= 1, "H-1：唯一路径只 sha 一次"
+        # S1 口径只覆盖输入超集路径（记录 input_files 的文件）；env_subkey
+        # 的 recipe 面每次记录重算属 provider 语义，不在此断言
+        input_files = {"prod.gd", "tests/unit/test_a.gd"}
+        for name, n in per.items():
+            if name.endswith(tuple(f"/{f}" for f in input_files)):
+                assert n <= 1, f"H-1：共享输入 {name} 只 sha 一次"
 
     def test_m2_remove_rel_keeps_other_digests_stale(self, tmp_path):
         """M-2：清 prod.gd 数据不按当前盘重算其它输入——helper 已改动时

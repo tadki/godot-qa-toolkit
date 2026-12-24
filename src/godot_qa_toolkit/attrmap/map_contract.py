@@ -284,7 +284,7 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
     full_arms = _full_arms_for(root, before_doc, files)
     ingest_writeback(root, before_doc, doc, frozenset(full_arms),
                      t_start=t_start)
-    st1 = _evaluate_fresh(root, files)
+    st1 = _evaluate_fresh(root, [])
     if st1["fresh"]:
         export_legacy_map(root)
         # LOW-1：非回退写回清除旧回退披露（meta None 值 = merge_heads
@@ -376,7 +376,7 @@ def _run_full_fallback(root: str, files: "list[str]", doc: dict,
     doc2 = _verify_loaded_doc(root, files)
     ingest_writeback(root, doc, doc2, frozenset({"gut_full", "gherkin"}),
                      t_start=t_fb_wall)
-    st2 = _evaluate_fresh(root, files)
+    st2 = _evaluate_fresh(root, [])
     if not st2["fresh"]:
         _settle_fail(root, st2, full_fallback_done=True)
     export_legacy_map(root)

@@ -219,22 +219,16 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     if baseline is None or not _baseline_parallel_safe(baseline):
         return None
     jobs_eff = effective_jobs(requested_jobs)
-    # SEE-1809 R5（T07/T08/T14）：切片宽对齐计划授予值——显式 --jobs 被
-    # 预算钳到 1 时不得照开多片；串行退路由 runner 落 caliper_serial 与
-    # 预算原因 perf 块（_caliper_serial_perf_disclosure）。hold 包住切片
-    # 决策：return None（不可并行）时新建租约对称释放、复用 depth 归位。
+    # SEE-1809 R5（T07/T08/T14）：切片宽对齐动态上限**预览**口径（公开缝
+    # entry_dynamic_cap：纯快照零账本动作，不破坏 pool-life 时序契约）；
+    # 预算强制在下方 perf.hold 的计划消费与串行退路的 lease_scope 披露
+    # （runner._caliper_serial_perf_disclosure：granted 与预算原因具名）。
     from ..gutexec import perf
-    plan = perf.resolve_entry_plan("mutation", {
-        "entry": "mutation", "units": {"pool_worker": jobs_eff},
-        "requested_jobs": int(requested_jobs),
-        "timeout_s": int(timeout_s),
-        "project_root": str(project_root)})
-    with perf.hold(plan):
-        granted = int((plan.get("effective") or {}).get("granted", 0) or 0)
-        jobs_eff = max(1, min(jobs_eff, granted))
-        slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
-        if len(slices) <= 1:
-            return None
+    cap = int(perf.entry_dynamic_cap(perf.snapshot_cached(), "mutation"))
+    jobs_eff = max(1, min(jobs_eff, cap))
+    slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
+    if len(slices) <= 1:
+        return None
     from .progress import new_run_id
     run_id = new_run_id()
     from . import hang_registry as _hang_reg
@@ -264,8 +258,13 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         # SEE-1796 2A 返修（高 2）：units 传预算目标宽度 jobs_eff（不按
         # 片数截断——片数钳制由旧键 mutation_sites 表达）；池大小按
         # min(计划池容量, 片数) 交给池工厂；原因细化带 env 维度。
-        # SEE-1809 R5：计划已在切片前 resolve（窗口复用恰一次），此处
-        # 直接持同一计划与 Hold。
+        # SEE-1809 R5：切片前已按动态上限预览钳宽，此处 resolve 计划并
+        # 持 Hold 消费预算（窗口复用恰一次租约）。
+        plan = perf.resolve_entry_plan("mutation", {
+            "entry": "mutation", "units": {"pool_worker": jobs_eff},
+            "requested_jobs": int(requested_jobs),
+            "timeout_s": int(timeout_s),
+            "project_root": str(project_root)})
         with perf.hold(plan) as h:
             # SEE-1802 高 1：池放进 with 上下文——内层退出先关池，外层
             # hold 退出才释放预算租约（先关池、再放额度）；宽度传片数，

@@ -200,6 +200,7 @@ def resident_slot_acquire(project_root=None):
     `Hold.engine("resident")` 取槽并登记（腿退出不归还——引擎驻留期间
     额度持续占用）；无外层窗口（库直调/子进程引擎腿，§SPEC-020 预算门
     不缺席）→ 独立 1 份 `extra_engine` 短租约兜底（dict 句柄）。"""
+    from .perf import hold
     plan = top_plan()
     if plan is None:
         slot, hold_h = _extra_slot_for(None)

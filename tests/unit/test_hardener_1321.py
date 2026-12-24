@@ -215,17 +215,28 @@ class TestTestIsolation:
     即视为泄漏（编排环境挂起的第一疑因）。"""
 
     def test_no_real_process_pool_in_concurrent_tests(self):
-        """规格化对抗：并发编排体的池工厂必须经模块变量 `_worker_pool`
-        间接（可被替身注入）；直连 concurrent.futures 的常量引用一旦回退就红。
-        SEE-1564 §SPEC-202 起 run_mutation_files 拆为测量包装层 + 编排体
-        `_run_mutation_files_impl`——池 seam 不变式钉在编排体上。"""
+        """规格化对抗（SEE-1809 R3 按新契约更新，判别力三面覆盖）：
+        池工厂 seam 不变式钉在编排模块全源码上——
+        ①全模块不直连 `ProcessPoolExecutor(`（E1：编排体直连实例化真池
+        即红；唯一合法出处是模块 seam `_worker_pool` 的类绑定行）；
+        ②编排体把模块变量 `_worker_pool` 以 `pool_factory=` 实参传给
+        编排 envelope（E2：硬编码真类/早绑定绕开模块变量即红——可注入
+        性由模块 seam 承载，本文件既有 `_worker_pool` 替身注入用例行为
+        验证）；
+        ③envelope 经 `pool_hold.pool(pool_factory)` 消费注入的工厂
+        （E3：旁路回模块默认即红——此面为原钉点所无的判别力增量；
+        worker initializer 注入由真类进入预算工厂保持，行为验证见
+        test_mutation_eta_dynamic 的替身注入与 perf 探针）。
+        SEE-1564 §SPEC-202 起池 seam 不变式钉在编排体；SEE-1796 2A 起
+        编排体把模块 seam 以实参传给 `_impl_parallel_envelope`。"""
         import inspect
         from godot_qa_toolkit.mutation import executor as ex
-        src = inspect.getsource(ex._run_mutation_files_impl)
+        src = inspect.getsource(ex)
         assert "ProcessPoolExecutor(" not in src, \
             "mutation orchestration must not instantiate ProcessPoolExecutor " \
             "directly"
-        assert "_worker_pool(" in src
+        assert "pool_factory=_worker_pool" in src
+        assert "with pool_hold.pool(pool_factory) as pool:" in src
 
 
 class TestPrewarmPayload:

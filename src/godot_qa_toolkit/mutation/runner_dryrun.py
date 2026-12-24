@@ -109,6 +109,33 @@ def _caliper_serial_disclosure(s: dict, select_ids, select_lines,
         s.update(cap_disc)
 
 
+def _caliper_serial_perf_disclosure(s: dict, select_ids, select_lines,
+                                    jobs: int | None, project_root: str,
+                                    timeout_s: int) -> None:
+    """卡尺串行披露 + 预算计划 perf 块（SEE-1809 R5，设计 §5.3
+    T07/T08/T14）：显式多位点 `--lines` 且请求 `--jobs>1` 被动态上限
+    钳到串行面时，`summary.perf` 携带计划授予值与预算原因
+    （memory_budget / load_budget）——CLI 入口门窗口内复用同一计划
+    （恰一份租约），库直调自 ask 兜底（§SPEC-020 资源点生效）。
+    零键增量不变：非卡尺面 / 未钳（无 caliper_serial）/ 已有 perf 块
+    （并行面自落）不落。"""
+    _caliper_serial_disclosure(s, select_ids, select_lines, jobs)
+    if not (select_ids is None and select_lines is not None
+            and s.get("jobs_limit_reason") == "caliper_serial"
+            and (jobs or 0) > 1 and "perf" not in s):
+        return
+    from ..gutexec import perf
+    req = {"entry": "mutation", "units": {"pool_worker": int(jobs)},
+           "requested_jobs": int(jobs),
+           "timeout_s": int(timeout_s or 600),
+           "project_root": str(project_root)}
+    with perf.lease_scope(req) as (hold_obj, dry_block):
+        if hold_obj is not None:
+            s.setdefault("perf", hold_obj.disclosure())
+        elif dry_block is not None:
+            s.setdefault("perf", dry_block)
+
+
 def _setup_anchor_target(file_path, project_root) -> Path:
     path = Path(anchor_to_project_root(file_path, project_root))
     if not path.is_file():

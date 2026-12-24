@@ -193,17 +193,30 @@ def test_jobs1_vs_jobs4_identical(proj):
             assert certs and all(c.get("schema") == "killer-cert/5"
                                  for c in certs), rec.get("id")
     assert s1["selection_mode"] == s4["selection_mode"] == "lines"
-    # SEE-1809 R4（动态上限契约）：并行咬合与否随机器水位（动态上限）
-    # ——请求 4 恒披露 requested_jobs=4；咬合时真并行（片数>1、
-    # jobs=min(请求,片数)）；钳到串行时 jobs=1 且具名 caliper_serial。
+    # SEE-1809 R5（动态上限契约，按披露的计划授予值分支——分支变量来自
+    # summary.perf 而非输出形态，两个方向都保持判别力）：
+    # - 授予 ≥2 必须并行：原并行断言全保留，加钉 jobs ≤ 授予值；
+    # - 授予 ==1 必须钳串行：jobs==1、chunk_slices ≤1、caliper_serial
+    #   具名、预算原因在 summary.perf 具名（memory_budget/load_budget）。
     # 确定性并行钉在 unit 面（替身池+固定快照）与 perf 探针。
+    perf_block = s4.get("perf")
+    assert isinstance(perf_block, dict) and perf_block.get("plan"), \
+        f"summary.perf 计划披露必须在场: {s4}"
+    granted = (perf_block["plan"].get("effective") or {}).get("granted")
+    assert granted is not None and granted >= 1, perf_block["plan"]
     assert s4.get("requested_jobs") == 4
-    if s4.get("chunk_slices"):
-        assert s4["chunk_slices"] > 1, s4
-        assert s4["jobs"] == min(4, s4["chunk_slices"])
+    if granted >= 2:
+        assert (s4.get("chunk_slices") or 0) > 1, s4
+        assert s4["jobs"] == min(4, s4["chunk_slices"]), s4
+        assert s4["jobs"] <= granted, s4
     else:
+        assert granted == 1, perf_block["plan"]
         assert s4["jobs"] == 1, s4
+        assert not (s4.get("chunk_slices") or 0) > 1, s4
         assert s4.get("jobs_limit_reason") == "caliper_serial", s4
+        eff = perf_block["plan"].get("effective") or {}
+        assert eff.get("clamped") is True, eff
+        assert eff.get("reason") in ("memory_budget", "load_budget"), eff
     assert s1["jobs"] == 1
     # 测试面逐字同构（新鲜 map 的并集：test_a + test_b；诱饵 test_c 不进入）
     t1 = sorted((s1.get("test_selection") or {}).get("tests") or [])
@@ -283,21 +296,79 @@ def test_few_retry_below_jobs_no_crash_units_clamp(proj):
                       "--auto-prepare", "--jobs", "4")
     s4 = r4["summary"]
     assert p1.returncode in (0, 1) and p4.returncode in (0, 1)
-    # SEE-1809 R4（动态上限契约）：n_retry=3 < 请求 4——并行咬合时真实
-    # 并发 = 片数（≤3）且片数钳具名披露（mutation_sites/jobs_cap）；
-    # 钳到串行时 jobs=1 且具名 caliper_serial。requested_jobs 恒披露 4。
+    # SEE-1809 R5（按披露的计划授予值分支）：n_retry=3 < 请求 4——
+    # 授予 ≥2 必须并行（真实并发 = 片数 ≤3、片数钳具名 mutation_sites/
+    # jobs_cap、jobs ≤ 授予值）；授予 ==1 必须钳串行（jobs==1、
+    # chunk_slices ≤1、caliper_serial 具名、预算原因在 summary.perf 具
+    # 名）。requested_jobs 恒披露 4。
+    perf_block = s4.get("perf")
+    assert isinstance(perf_block, dict) and perf_block.get("plan"), \
+        f"summary.perf 计划披露必须在场: {s4}"
+    granted = (perf_block["plan"].get("effective") or {}).get("granted")
+    assert granted is not None and granted >= 1, perf_block["plan"]
     assert s4.get("requested_jobs") == 4
-    if s4.get("chunk_slices"):
-        assert s4["jobs"] == s4.get("chunk_slices")
+    if granted >= 2:
+        assert s4["jobs"] == s4.get("chunk_slices"), s4
         expected_jobs = min(3, s4["jobs"])
-        assert expected_jobs == s4["jobs"]
-        assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap")
+        assert expected_jobs == s4["jobs"], s4
+        assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap"), s4
+        assert s4["jobs"] <= granted, s4
     else:
+        assert granted == 1, perf_block["plan"]
         assert s4["jobs"] == 1, s4
+        assert not (s4.get("chunk_slices") or 0) > 1, s4
         assert s4.get("jobs_limit_reason") == "caliper_serial", s4
+        eff = perf_block["plan"].get("effective") or {}
+        assert eff.get("clamped") is True, eff
+        assert eff.get("reason") in ("memory_budget", "load_budget"), eff
     # lines_selection 同形对象
     assert isinstance(s4.get("lines_selection"), dict)
     assert s4["lines_selection"] == r1["summary"]["lines_selection"]
     # verdict 条目恰一次且与串行同图
     assert _verdict_map(proj["root"]) == m1
     assert len(m1) == 3
+
+
+@pytest.mark.real_godot
+def test_caliper_serial_clamp_discloses_budget_plan(proj, monkeypatch):
+    """SEE-1809 R5（设计 §5.3 T07/T08/T14；库直调入口）：固定紧水位快照
+    把显式 `--jobs 4` 钳到卡尺串行面时，`summary.perf` 必须携带计划授予
+    值与预算原因——`granted==1`、`clamped` 真、`reason` ∈ 预算词表，
+    `jobs==1`、`requested_jobs==4`、`caliper_serial` 具名同面成立。
+    预算钳制行为本身不放宽：断言的是披露契约。"""
+    from godot_qa_toolkit.gutexec import perf
+    from godot_qa_toolkit.mutation.runner import run_mutation
+    from tests.support.real_godot import require_real_godot
+
+    require_real_godot()
+    sel = _selected_lines(proj)
+    # 先行预热：串行预热 map/baseline/store（请求面与卡尺两例同构）。
+    _run_cli(proj, "--lines", sel, "--mutate-all", "--auto-prepare")
+
+    import time as _time
+
+    def _tight_snapshot():
+        return {"sampled_at": _time.time(), "mem_total_mib": 16384,
+                "mem_available_mib": 12000,
+                "mem_available_source": "memavailable",
+                "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                "load1": 0.0, "load5": 0.0, "cores": 16}
+
+    monkeypatch.setattr(perf, "sample_snapshot", _tight_snapshot)
+    perf.reset_snapshot_cache()
+    result = run_mutation(
+        file_path=str(proj["target"]), project_root=str(proj["root"]),
+        budget=10, timeout_s=240,
+        select_lines=[int(x) for x in sel.split(",")],
+        mutate_all=True, select_mode="lines", jobs=4)
+    s = result["summary"]
+    assert s["jobs"] == 1, s
+    assert s.get("requested_jobs") == 4, s
+    assert s.get("jobs_limit_reason") == "caliper_serial", s
+    perf_block = s.get("perf")
+    assert isinstance(perf_block, dict) and perf_block.get("plan"), \
+        "钳到卡尺串行时 summary.perf 必须携带计划披露"
+    eff = perf_block["plan"]["effective"]
+    assert eff.get("granted") == 1, eff
+    assert eff.get("clamped") is True, eff
+    assert eff.get("reason") in ("memory_budget", "load_budget"), eff

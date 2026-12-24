@@ -219,9 +219,22 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     if baseline is None or not _baseline_parallel_safe(baseline):
         return None
     jobs_eff = effective_jobs(requested_jobs)
-    slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
-    if len(slices) <= 1:
-        return None
+    # SEE-1809 R5（T07/T08/T14）：切片宽对齐计划授予值——显式 --jobs 被
+    # 预算钳到 1 时不得照开多片；串行退路由 runner 落 caliper_serial 与
+    # 预算原因 perf 块（_caliper_serial_perf_disclosure）。hold 包住切片
+    # 决策：return None（不可并行）时新建租约对称释放、复用 depth 归位。
+    from ..gutexec import perf
+    plan = perf.resolve_entry_plan("mutation", {
+        "entry": "mutation", "units": {"pool_worker": jobs_eff},
+        "requested_jobs": int(requested_jobs),
+        "timeout_s": int(timeout_s),
+        "project_root": str(project_root)})
+    with perf.hold(plan):
+        granted = int((plan.get("effective") or {}).get("granted", 0) or 0)
+        jobs_eff = max(1, min(jobs_eff, granted))
+        slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
+        if len(slices) <= 1:
+            return None
     from .progress import new_run_id
     run_id = new_run_id()
     from . import hang_registry as _hang_reg
@@ -251,13 +264,8 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         # SEE-1796 2A 返修（高 2）：units 传预算目标宽度 jobs_eff（不按
         # 片数截断——片数钳制由旧键 mutation_sites 表达）；池大小按
         # min(计划池容量, 片数) 交给池工厂；原因细化带 env 维度。
-        # SEE-1809 返修：经 resolve_entry_plan 复用入口窗口（卡尺面在
-        # mutation 命令窗口内直连 ask 会自饿排队，同 executor 串行门）。
-        plan = perf.resolve_entry_plan("mutation", {
-            "entry": "mutation", "units": {"pool_worker": jobs_eff},
-            "requested_jobs": int(requested_jobs),
-            "timeout_s": int(timeout_s),
-            "project_root": str(project_root)})
+        # SEE-1809 R5：计划已在切片前 resolve（窗口复用恰一次），此处
+        # 直接持同一计划与 Hold。
         with perf.hold(plan) as h:
             # SEE-1802 高 1：池放进 with 上下文——内层退出先关池，外层
             # hold 退出才释放预算租约（先关池、再放额度）；宽度传片数，

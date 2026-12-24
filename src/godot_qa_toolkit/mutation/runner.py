@@ -95,7 +95,7 @@ from ..timing import (explicit_timing_meta, project_relative,
 # 模块（零行为拆分，同 SEE-1594 BTIDY 先例）；再导出保持既有引用面与
 # patch 缝。
 from .runner_dryrun import (  # noqa: F401
-    _caliper_serial_disclosure,
+    _caliper_serial_perf_disclosure,
     _check_baseline_requested,
     _core_caliper,
     _core_dry_run,
@@ -318,7 +318,7 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         # SEE-1717 §SPEC-017：低超时标记仅在用户显式压低时落键。
         if timeout_below_default_disclosure(timeout_s):
             s.setdefault("timeout_below_default", True)
-        _caliper_serial_disclosure(s, select_ids, select_lines, jobs)
+        _caliper_serial_perf_disclosure(s, select_ids, select_lines, jobs, project_root, timeout_s)
     if isinstance(s, dict) and "stage_timings" in s:
         wall_s = time.monotonic() - t0
         s["stage_timings"]["total"] = round(wall_s, 3)

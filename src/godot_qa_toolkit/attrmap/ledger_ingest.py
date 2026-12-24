@@ -404,13 +404,17 @@ def _incremental_arm_records(root, arm, payload, before_doc, inc, states,
         for ident, by_rel in sorted(table.items()):
             ident = str(ident)
             base = Path(ident.partition("::")[0]).name
-            seen.add(ident)
             if base in dropped_scripts:
+                seen.add(ident)
                 (remove_scripts if lane == LANE_SCRIPT else
                  remove_methods).append(ident)
                 continue
             if base not in ran_bases:
+                # DEF-6（H-6(b)）：未重跑身份不入 seen——产物行表携带的
+                # 旧行不得挡住首次迁移继承（判定/行覆盖由继承取写回前
+                # 原值，不按当前盘重算）
                 continue
+            seen.add(ident)
             entry = (verdicts.get(ident) or {}) if lane == LANE_TEST else {}
             records.append(_record_for_ident(
                 root, arm, lane, ident, by_rel or {},

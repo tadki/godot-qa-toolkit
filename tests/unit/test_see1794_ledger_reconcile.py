@@ -456,3 +456,47 @@ class TestH6dReconcile:
         proj_doc = lp.project_legacy_doc(str(proj))
         assert ident_b not in proj_doc["test_verdicts"]
         assert ident_a in proj_doc["test_verdicts"], "S6：重跑身份正常"
+
+    def test_migration_partial_rerun_preserves_non_rerun(self, tmp_path):
+        """DEF-6（H-6(b) 落地判据）：无 heads 首次迁移只重跑一部分测试
+        → 未重跑身份原样继承（判定/行覆盖取写回前文档原值、input_files
+        取写回前快照 sha 不按当前盘重算），重跑判定以新结果替换。"""
+        proj = _proj(tmp_path)
+        ident_a = "res://tests/unit/test_a.gd::test_a"
+        ident_b = "res://tests/unit/test_b.gd::test_b"
+        before = _full_ledger_doc(proj)
+        before["test_verdicts"] = {
+            ident_a: {"verdict": "red"},
+            ident_b: {"verdict": "red", "classification": "regression"}}
+        before_sha = before["file_sha256"]["prod.gd"]
+        # 写回后当前盘漂移：未重跑记录的 input_files 仍须是快照 sha
+        (proj / "prod.gd").write_text(
+            "extends Node\nfunc f() -> void:\n\tpass\n# drift\n",
+            encoding="utf-8")
+        artifact = _increment_artifact(
+            proj, gut_idents=[ident_a],
+            script_idents=["res://tests/unit/test_a.gd"])
+        # 真实续新产物的形态：未重跑身份的旧行会被并入产物行表（携带），
+        # 但产物 verdicts 只含本轮重跑结果——正是 DEF-6 的 seen 污染源
+        artifact["arms"]["gut_full"]["test_to_lines"][ident_b] = \
+            before["arms"]["gut_full"]["test_to_lines"][ident_b]
+        li.ingest_writeback(str(proj), before, artifact, frozenset())
+        heads = ls.read_heads(str(proj))
+        assert ident_b in heads["method_heads"], \
+            "DEF-6：未重跑身份继承进账本"
+        rec_a = [r for r in ls.current_records(str(proj), lane="test")
+                 if r["identity"] == ident_a][0]
+        rec_b = [r for r in ls.current_records(str(proj), lane="test")
+                 if r["identity"] == ident_b][0]
+        assert rec_a["verdict"] == "green", "重跑判定以新结果替换"
+        assert rec_b["verdict"] == "red" and \
+            rec_b["classification"] == "regression", \
+            "未重跑判定原样保留（写回前原值）"
+        assert rec_b["lines"] == {"prod.gd": [2]}, \
+            "未重跑行覆盖取写回前原值"
+        assert rec_b["input_files"]["prod.gd"] == before_sha, \
+            "未重跑 input_files 取写回前快照（不按当前盘重算）"
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert proj_doc["test_verdicts"][ident_a] == {"verdict": "green"}
+        assert proj_doc["test_verdicts"][ident_b] == {
+            "verdict": "red", "classification": "regression"}

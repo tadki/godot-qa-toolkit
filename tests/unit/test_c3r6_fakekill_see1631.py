@@ -71,8 +71,8 @@ _MODULE_ENV_KEYS = {
 def _child_env(base: "dict[str, str]", home: Path,
                godot_bin: "str | None" = None) -> dict:
     """C3-R8 退回3：子进程 env 只带本模块需要的 GQT_* 键。进程内产品
-    调用会把 GQT_* 开关写进 os.environ 不恢复（同批先跑的测试泄漏，如
-    cli._run_mutation_serial 的 FAIL_ON_RED），继承会让本模块结果依赖
+    调用会把 GQT_* 开关写进 os.environ 不恢复（同批先跑的测试泄漏
+    FAIL_ON_RED 等开关），继承会让本模块结果依赖
     批内顺序。godot 二进制由调用方以已解析路径显式注入（标准隔离环境
     PATH 无 godot，需 GQT_GODOT_BIN 指向真引擎）。
     SEE-1705 §SPEC-004：G6 门开关（GQT_G6_LEDGER）在场时显式放行——

@@ -172,6 +172,7 @@ def test_dry_run_summary_perf(extra, entry, xperf, plan_lines,
     if entry is None:
         assert "perf" not in s
     else:
+        assert "perf" in s, f"dry 形态 {extra} 期望 summary.perf 在场，实际缺席"
         plan = s["perf"]["plan"]
         assert plan["entry"] == entry
         eff = plan["effective"]
@@ -193,9 +194,11 @@ def test_non_dry_serial_single_lease(serial_project, core, asks, capsys):
     assert rc == 0
     # 无入口门：串行面自己真问恰一次 mutation_serial（run 结束即释放）。
     assert [(e, p) for e, p, _ in asks] == [("mutation_serial", False)]
+    assert "perf" in s, "串行非 dry 形态期望 summary.perf 在场，实际缺席"
     assert s["perf"]["plan"]["entry"] == "mutation_serial"
     assert (s["perf"]["plan"]["effective"]["requested"],
             s["perf"]["plan"]["effective"]["granted"]) == (1, 1)
+    assert "jobs" in s, "串行非 dry 形态期望 summary.jobs 在场（入口缺省填充）"
     assert s["jobs"] == 1
     for decorated in ("disk_delta_bytes", "stage_reconciliation",
                       "stage_timings", "eta_dynamic"):
@@ -228,6 +231,8 @@ def test_serial_flags_passthrough(serial_project, core, capsys):
             k["mutation_warning"]) == (7, 30, 1.5, 9)
     assert k["tests_glob"] is None and "identity" not in k
     assert k["command_started_monotonic"] is not None and k["precomputed_plan"]
+    assert k["file"] == str(target) and k["project_root"] == str(proj)
+    assert k["timing_store"] is None  # dry 不构造 TimingStore（SEE-1356 L1）
 
 
 def test_caliper_passes_jobs_and_lines(serial_project, core, capsys):
@@ -405,15 +410,19 @@ def test_caliper_clamped_serial_discloses(serial_project, monkeypatch, capsys):
     """`--lines` × `--jobs 4` 的并行层返回 None（基线脏/中止形态）退回
     串行面：具名披露 jobs_limit_reason == caliper_serial，summary.perf
     携带 mutation 池档计划（requested 4，预览口径）。变异执行吃 conftest
-    的 stub Godot（快车道进程账零真引擎）。"""
+    的 stub Godot（快车道进程账零真引擎）；rc == 1 系玩具工程缺 import
+    cache 被 shadow slot provisioning 拒绝，与引擎无关。"""
     from godot_qa_toolkit.mutation import caliper_parallel
     proj, target = serial_project
     monkeypatch.setattr(caliper_parallel, "run_parallel", lambda **kw: None)
     rc, doc, _ = _cmd(capsys, _argv(
         target, proj, ["--lines", "3,5", "--jobs", "4", "--select", "full"]))
     s = doc["summary"]
-    assert rc == 1 and doc["ok"] is False      # stub 引擎下全存活 → kill_rate 0
+    assert rc == 1 and doc["ok"] is False      # rc==1 成因：玩具工程缺
+    # import cache 被 shadow slot provisioning 拒绝，与 stub 引擎无关
+    assert "jobs_limit_reason" in s, "钳串行形态期望 jobs_limit_reason 在场，实际缺席"
     assert s["jobs_limit_reason"] == "caliper_serial"
+    assert "perf" in s, "钳串行形态期望 summary.perf 在场，实际缺席"
     assert s["perf"]["plan"]["entry"] == "mutation"
     assert s["perf"]["plan"]["effective"]["requested"] == 4
 
@@ -434,7 +443,29 @@ def test_caliper_boundary_empty_mutation_holds_serial_lease(
     k = core[0]
     assert k["select_ids"] is None
     assert k["select_lines"] == [3, 5] and k["jobs"] == 4
+    assert "perf" in doc["summary"], "`--mutation \"\"` 边界期望 summary.perf 在场，实际缺席"
     assert doc["summary"]["perf"]["plan"]["entry"] == "mutation_serial"
+
+
+def test_serial_entry_request_fields(serial_project, monkeypatch, capsys):
+    """串行入口发出的 `mutation_serial` 请求逐键钉住（perf.ask 公开缝）：
+    units 恒 engine:1、timeout_s 缺省归一 600、project_root 原值透传。"""
+    proj, target = serial_project
+    reqs: list = []
+    real_ask = perf.ask
+
+    def _spy(req, **kw):
+        reqs.append(dict(req))
+        return real_ask(req, **kw)
+
+    monkeypatch.setattr(perf, "ask", _spy)
+    rc, doc, _ = _cmd(capsys, _argv(
+        target, proj, ["--jobs", "1", "--select", "full"]))
+    assert rc == 0
+    assert reqs and reqs[0]["entry"] == "mutation_serial"
+    assert reqs[0]["units"] == {"engine": 1}
+    assert reqs[0]["timeout_s"] == 600
+    assert reqs[0]["project_root"] == str(proj)
 
 
 # ---- 多目标 selecting：派发层错误信封 ------------------------------------

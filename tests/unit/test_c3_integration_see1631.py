@@ -24,8 +24,8 @@ from pathlib import Path
 FORMS_TEMPLATE = Path(__file__).parent.parent / "fixtures" / "see1550_forms"
 
 # C3-R8 退回3：进程内 CLI 调用会把 GQT_* 开关写进 os.environ 不恢复
-# （_run_mutation_serial 的 FAIL_ON_RED / CHECK_BASELINE / INTOLERANT /
-# AUTO_PREPARE）——同批先跑的测试会把这些泄漏值带给本模块，使结果依赖
+# （FAIL_ON_RED / CHECK_BASELINE / INTOLERANT / AUTO_PREPARE）——同批
+# 先跑的测试会把这些泄漏值带给本模块，使结果依赖
 # 批内顺序。逐测试剔除（conftest 自有键由 conftest 的 autouse 管理）。
 _PROCESS_LEAKED_GQT_SWITCHES = (
     "GQT_MEASUREMENT_FAIL_ON_RED_BASELINE",

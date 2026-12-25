@@ -256,3 +256,45 @@ GUT 的 MIT 全文见 KOL `addons/gut/LICENSE.md`；Anonymous Pro 的 OFL 1.1
   副本复跑三条全过；官方 `isolation_runner standalone` 全量真机
   70 条 exit 0 / failed 0；全量快车道 5725 passed / 4 skipped
   exit 0（详见 SEE-1782 交付说明的 `--json-report` 台账）。
+
+- 2026-12-25，SEE-1813 §SPEC-019（D-016 重录批准 + D-017 口径 +
+  §SPEC-021 DEF-11 输入超集收紧落地后）：`template.json` 与三份
+  `case_<x>/manifest.json` 在账本域落地（§SPEC-001～010）、运行期产物
+  快照/指纹口径（D-017：隔离槽/备份目录不进快照；账本目录与耗时缓存
+  进快照不进指纹）、回放账本工具链对齐（§SPEC-018 测试支撑）与 GUT
+  本体退出输入超集（§SPEC-021）之后重录，四个文件与 `PROVENANCE.md`
+  本条同一提交入库。生成命令 `python3 tests/integration/record_c3r6_
+  replay.py --case all`，Godot `4.6.2.stable.official.71f334935`
+  （Linux 原生引擎），GUT 9.6.0（`GQT_FORMS_GUT_DIR` 指 KOL 检出
+  `addons/gut`，树哈希 `3ece5641…8788`），`GQT_GLOBAL_GODOT_SLOTS=2`
+  串行独占 + 隔离 HOME/XDG/TMPDIR，来源提交 `06ec82ee`（`gqt_commit`
+  同值；真机 `matches_stored` 三例背书按派单在本提交推送后执行，结果
+  见 SEE-1813 第 4 次派单汇报）。
+- 差异账（相对 `9dbc4041` 件，脚本对前后 JSON 逐字段实算）：
+  - 条目数与站点计数：case_b 27 零差量（measurement_gut 4 /
+    attr_merged 1 / registries 1 / worker_leg 20 / mutation_cold_gut
+    1）；case_d 51→46（DEF-8 落地：第二相 5 条引擎重建条目
+    `measurement_gut`×2 / `hits_merged` / `attr_merged` / `registries`
+    在账本读门 + 补导出新设计下不再发生，`worker_leg` 40 零差量，
+    `mutation_cold_gut` 2 零差量）；case_e 37 零差量。
+    `base_counts`（19 / 12 / 7 / 0）三 case 不变；case_data 原断言面
+    三案与旧件逐字段相同（case_b entry red + 完整 script + marked
+    3/3；case_d inc==full 且 killed/survived 双侧在场；case_e
+    line⊆full、killed 一致、无 mismatch）。
+  - `semantic_digest`：case_b `f3dfc930…` → `91b23c44…`、case_d
+    `7c9b81ff…` → `496c7151…`、case_e `ce494bcd…` → `c14e1837…`
+    （case_d 的摘要变化即上条 5 条站点差量；case_b/case_e 的摘要变化
+    来自账本对象与耗时摘要进快照后的 `snapshot_content_sha256` 链路
+    字段，归一化条目与存档逐条相同）。
+  - 模板快照 131→137 键（+6 = 账本目录 5 键 `heads.json` +
+    4 个对象、耗时缓存 1 键；`gqt-mutation-resume-v2` 目录哈希随录制
+    临时根成对增删 19）；快照/指纹口径按 D-017：隔离槽与备份目录不进
+    快照，账本与耗时缓存进快照不进指纹；`template_fingerprint` 31 键
+    零差量（唯一内容更新 = `.qa-cache/attribution-map.json` 条目）；
+    `content_classes` 增 `.qa-cache/ledger-v1/` 与
+    `.qa-cache/attr-durations-latest.json` 两类。
+  - 账本输入审计（§SPEC-021 生效证据）：4 条记录的 `input_files` 各为
+    `decl_deps` + `src/calc_sign.gd` + 对应 `tests/test_*.gd`，零
+    `addons/gut/` 输入，全部输入 ∈ 快照键集。
+  - `provenance`：godot/gut 版本与 `binary_kind` 不变；`gqt_commit`
+    `9dbc4041` → `06ec82ee`。

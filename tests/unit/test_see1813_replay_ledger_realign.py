@@ -104,11 +104,15 @@ def _outcome(case: str, manifest: dict, root: Path) -> str:
 
 def test_c3r6_three_replays_do_not_drift_under_simulated_hash(tmp_path,
                                                               monkeypatch):
-    """模拟漂移身份下三条 c3r6 回放与真实身份下结果一致（不漂移）。"""
+    """模拟漂移身份下三条 c3r6 回放成功且结果与录制件 ``case_data``
+    逐字段相等（原测试断言面；SEE-1813 第 4 次派单改单侧形态——旧
+    「真实 vs 漂移」双侧对照在两边同样报错时会假绿）。"""
     for case in ("case_b", "case_d", "case_e"):
         manifest = flow.load_recording_checked(case)
-        base = _outcome(case, manifest, tmp_path / "real")
         with monkeypatch.context() as m:
             _simulate_replay_hash(m, tmp_path, CURRENT)
-            drifted = _outcome(case, manifest, tmp_path / "drift")
-        assert drifted == base, f"{case}: 模拟漂移下回放结果与真实身份不一致"
+            data = flow.run_case_replay(
+                case, manifest, tmp_path / f"{case}-proj",
+                tmp_path / f"{case}-home")
+        assert data == manifest["case_data"], \
+            f"{case}: 漂移身份下回放结果与录制件 case_data 不一致"

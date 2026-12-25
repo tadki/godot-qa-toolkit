@@ -121,11 +121,25 @@ def test_jobs_cap_invalid_warns_on_stderr(monkeypatch, capsys):
 def test_jobs_cap_default_floor_under_low_cpu(monkeypatch):
     """低核机器（SEE-1796 §SPEC-018 动态单源）：cpu=2 → 权重 1 → D=1，
     jobs_cap 取 D（受限快照下 ≤ D），default_jobs 仍保底 1 路——
-    旧静态公式 max(2, cpu//2) 的「恒 2」已随动态化退场。"""
-    monkeypatch.setattr(executor.os, "cpu_count", lambda: 2)
+    旧静态公式 max(2, cpu//2) 的「恒 2」已随动态化退场。
+    §SPEC-024：夹具快照核数已钉 16（宿主无关），钉低核改在用例内
+    显式替换 `perf.sample_snapshot`（语义不变）。"""
+    from godot_qa_toolkit.gutexec import perf
+
+    def _two_core_snapshot():
+        import time as _time
+        return {"sampled_at": _time.time(), "mem_total_mib": 262144,
+                "mem_available_mib": 240000,
+                "mem_available_source": "memavailable",
+                "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                "load1": 0.0, "load5": 0.0, "cores": 2}
+
+    monkeypatch.setattr(perf, "sample_snapshot", _two_core_snapshot)
+    perf.reset_snapshot_cache()
     monkeypatch.delenv(ENV_JOBS_CAP, raising=False)
     assert executor.jobs_cap() == 1          # D=1（2 核 × 0.75 → 权重 1）
     assert executor.default_jobs(None) == 1  # §SPEC-018：2 核保底 1 路
+    perf.reset_snapshot_cache()
 
 def test_pool_max_slots_invalid_warns_on_stderr(monkeypatch, capsys):
     monkeypatch.setenv(shadow.ENV_POOL_MAX_SLOTS, "abc")

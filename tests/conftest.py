@@ -129,12 +129,15 @@ def _guard_repo_root_qa_cache():
 def _perf_budget_isolated(request, monkeypatch, tmp_path_factory):
     """SEE-1796 Code 2A（设计 §8.3 基线注入，现行命名）：每个测试把
     `GQT_PERF_BUDGET_DIR` 隔离到临时目录（子进程继承），并把公开
-    `perf.sample_snapshot` patch 成充足内存快照（核数动态读
-    `os.cpu_count()`，让测试 patch `cpu_count` 生效），使动态上限走
-    25% CPU 余量口径（16 核 → D=6；旧公式 `max(2, cpu//2)` 为 8）；
-    `real_godot` 标记的用例保留真快照但仍隔离预算目录。1 秒缓存
-    `snapshot_cached` 在 patch 前后清空（公开 `perf.reset_snapshot_cache`），
-    避免读到替换前 ≤1 秒的旧缓存。"""
+    `perf.sample_snapshot` patch 成充足内存快照。§SPEC-024（终批后 CI
+    回归窄修）：快照核数**钉常量 16**，不随宿主核数变化——动态上限
+    （25% CPU 余量口径：16 核 → D=6；`slot_capacity` 缺省 8）在
+    小规格宿主与本机一致，快车道并行期望不随 runner 缩水。需要验证
+    小上限/低核公式的用例改为在用例内显式 patch `perf.sample_snapshot`
+    （传自己的快照，钉任意核数，语义不变）。`real_godot` 标记的用例
+    保留真快照但仍隔离预算目录。1 秒缓存 `snapshot_cached` 在 patch
+    前后清空（公开 `perf.reset_snapshot_cache`），避免读到替换前
+    ≤1 秒的旧缓存。"""
     from godot_qa_toolkit.gutexec import perf
     monkeypatch.setenv("GQT_PERF_BUDGET_DIR",
                        str(tmp_path_factory.mktemp("gqt-budget") / "root"))
@@ -157,7 +160,7 @@ def _perf_budget_isolated(request, monkeypatch, tmp_path_factory):
                 "mem_available_source": "memavailable",
                 "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
                 "load1": 0.0, "load5": 0.0,
-                "cores": (os.cpu_count() or 2)}
+                "cores": 16}
 
     monkeypatch.setattr(perf, "sample_snapshot", _abundant_snapshot)
     yield

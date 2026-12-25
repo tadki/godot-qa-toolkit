@@ -188,10 +188,24 @@ class TestExecutorWiring:
 
     def test_small_target_auto_serial_with_priors(
             self, tmp_path, monkeypatch, capsys):
-        """有先验的小目标（total > jobs）：自动退串行，prewarm 之前仲裁。"""
+        """有先验的小目标（total > jobs）：自动退串行，prewarm 之前仲裁。
+        §SPEC-024：夹具快照核数钉 16（宿主无关），钉 4 核口径改在用例内
+        显式替换 `perf.sample_snapshot`（语义不变）。"""
+        from godot_qa_toolkit.gutexec import perf
+
+        def _four_core_snapshot():
+            import time as _time
+            return {"sampled_at": _time.time(), "mem_total_mib": 262144,
+                    "mem_available_mib": 240000,
+                    "mem_available_source": "memavailable",
+                    "cgroup_mem_max_mib": None,
+                    "cgroup_headroom_mib": None,
+                    "load1": 0.0, "load5": 0.0, "cores": 4}
+
         proj, target = _write_project(tmp_path, GD_WIDE)
         _write_priors(proj, FX_R1_PRIORS)
-        monkeypatch.setattr(executor.os, "cpu_count", lambda: 4)
+        monkeypatch.setattr(perf, "sample_snapshot", _four_core_snapshot)
+        perf.reset_snapshot_cache()
         self._sealed(monkeypatch)
         warm = {"n": 0}
         monkeypatch.setattr(

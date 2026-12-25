@@ -232,8 +232,22 @@ class TestSpec002Plan:
 
     def test_default_jobs_max2_cpu_half(self, tmp_path, fakes,
                                         monkeypatch):
+        """§SPEC-024：夹具快照核数钉 16（宿主无关）——钉 8 核口径改在
+        用例内显式替换 `perf.sample_snapshot`（快照与断言语义不变）。"""
+        from godot_qa_toolkit.gutexec import perf
+
+        def _eight_core_snapshot():
+            import time as _time
+            return {"sampled_at": _time.time(), "mem_total_mib": 262144,
+                    "mem_available_mib": 240000,
+                    "mem_available_source": "memavailable",
+                    "cgroup_mem_max_mib": None,
+                    "cgroup_headroom_mib": None,
+                    "load1": 0.0, "load5": 0.0, "cores": 8}
+
         proj = make_proj(tmp_path, scripts=("a", "b", "c", "d", "e"))
-        monkeypatch.setattr(gutrun.os, "cpu_count", lambda: 8)
+        monkeypatch.setattr(perf, "sample_snapshot", _eight_core_snapshot)
+        perf.reset_snapshot_cache()
         rc, out = _run(_argv(proj))
         assert rc == 0
         shards = out["summary"]["plan"]["shards"]  # SEE-1796 2B：默认按 D（8 核 D=3）切 [2,2,1]

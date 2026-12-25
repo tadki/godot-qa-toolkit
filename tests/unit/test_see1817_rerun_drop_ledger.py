@@ -17,11 +17,14 @@ from pathlib import Path
 from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_projection as lp
 from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.gherkin.compile import _ident
 
 from tests.unit.attribution_fixtures import install_recipe
 
-GH_DEMO = "gherkin://feature/demo::s0"
-GH_OTHER = "gherkin://feature/other::s1"
+# 决策 19：身份第二段 = 真实编译器 _ident 派生（与夹具 feature 文本中
+# 的 scenario 名对应：demo.feature→"s"、other.feature→"t"），不手写。
+GH_DEMO = f"gherkin://feature/demo::{_ident('s', 0)}"
+GH_OTHER = f"gherkin://feature/other::{_ident('t', 0)}"
 RERUN_IDENT = "res://tests/unit/test_zero.gd::test_zero"
 KEEP_IDENT = "res://tests/unit/test_keep.gd::test_keep"
 KEEP_ENTRY = {"verdict": "red", "classification": "pre_existing",

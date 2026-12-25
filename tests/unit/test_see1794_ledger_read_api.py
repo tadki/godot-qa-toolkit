@@ -217,6 +217,7 @@ class TestSpec006ReadGate:
             "prefix": "test_", "note": "drift"}), encoding="utf-8")
         st = map_status.status(str(proj), [])
         assert st["fresh"] is False and st["would_refresh"] == "full"
+        assert st["reason"], "plan 驱动的 reason 透传（不为 None/空）"
         with pytest.raises(Exception):
             assert_map_fresh(str(proj), doc, [])
         cfg.write_text(json.dumps({
@@ -249,12 +250,16 @@ class TestSpec006ReadGate:
         assert st["fresh"] is False
         assert st["would_refresh"] in ("increment", "full")
         assert any(f.startswith("content:") for f in st["factors"])
+        # plan.reason 非空且记录新鲜——mutant 硬编码 ledger_records_stale
+        # 或丢透传都会在此变 None
+        assert st["reason"] == "new_prod_file_fallback"
 
         # (e) 无变更时恢复 fresh（plan 净 + 记录净）
         (proj / "prod2.gd").unlink()
         (proj / "tests" / "unit" / "test_new.gd").unlink()
         st = map_status.status(str(proj), [])
         assert st["fresh"] is True and st["factors"] == []
+        assert st["reason"] is None and st["would_refresh"] is None
         assert isinstance(st["view"], map_view.MapView)
 
     def test_r3_real_refresh_ladder_full_fallback_recovers(

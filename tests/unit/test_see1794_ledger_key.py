@@ -226,15 +226,27 @@ class TestSpec002LedgerKey:
             return real(path)
 
         monkeypatch.setattr(digest, "sha256_file", _counting)
+        prov_calls: list = []
+        real_prov = lk.env_subkey_provider
+
+        def _counting_prov(r, arm, lane):
+            prov_calls.append((str(arm), str(lane)))
+            return real_prov(r, arm, lane)
+
+        monkeypatch.setattr(lk, "env_subkey_provider", _counting_prov)
         shared: dict = {}
+        shared_prov: dict = {}
         outs = [lk.record_mismatches(str(root), r, sha_cache=shared,
-                                     provider_cache={})
+                                     provider_cache=shared_prov)
                 for r in records]
         per_path: dict[str, int] = {}
         for p in calls:
             per_path[p] = per_path.get(p, 0) + 1
         assert per_path and max(per_path.values()) <= 1, per_path
         assert all(o == [] for o in outs), outs
+        assert len(prov_calls) == 1, (
+            "S1：同一批共享 provider_cache 内同（臂，车道）只求值一次，"
+            f"实得 {len(prov_calls)} 次")
 
     def test_s1_shared_cache_across_records_equivalent(self, tmp_path,
                                                        monkeypatch):

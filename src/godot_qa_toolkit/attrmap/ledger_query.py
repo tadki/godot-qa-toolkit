@@ -220,9 +220,11 @@ def select_tests(project_root, changed_files=None, *,
     ({script: sorted 来源}，来源 ∈ record/declared/static)。
 
     I-A：``expired_unfilled`` 每条记录的脚本都在 ``scripts``；I-B：因
-    变更集文件失配（或声明列表变化/指针悬空）的当前记录都在
-    ``expired_unfilled``。``static``/``declared`` 只在 ``scripts`` 上只
-    增不减并入。S1：共享局部 sha/provider/gd_index。"""
+    变更集文件失配（或声明列表变化）的当前记录都在 ``expired_unfilled``
+    （指针悬空的旧指针不入选——对象缺席由读门入口
+    ``collect_ledger_record_mismatches`` 具名 ``object_missing`` 披露）。
+    ``static``/``declared`` 只在 ``scripts`` 上只增不减并入。S1：共享
+    局部 sha/provider/gd_index。"""
     from .. import gdself
 
     root = str(Path(project_root).resolve())
@@ -254,8 +256,7 @@ def select_tests(project_root, changed_files=None, *,
             else:
                 for m in mm:
                     if m.get("file") in changed_rels \
-                            or m.get("reason") == "declared_changed" \
-                            or m.get("kind") == "object_missing":
+                            or m.get("reason") == "declared_changed":
                         relevant = True
                         break
             if not relevant:

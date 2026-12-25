@@ -210,7 +210,7 @@ def _dangling_policy(entry_path: Path, disclosure: dict) -> None:
         disclosure["dangling_links_removed"] += 1
         return
     raise SlotSyncError(
-        f"shadow dangling symlink cannot be removed: {entry_path}: "
+        f"dangling symlink cannot be removed: {entry_path}: "
         f"parent directory is read-only")
 
 

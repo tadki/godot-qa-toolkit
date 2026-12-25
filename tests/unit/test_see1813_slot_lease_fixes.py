@@ -5,9 +5,8 @@
 - DEF-13：``acquire_synced_exec_slot`` 把 ``sync_slot_tree`` 披露原样
   上报。
 - DEF-14：等槽超时与槽同步失败转具名/领域出口——增量 gut 腿转
-  ``MeasurementError``、gherkin 腿转 ``GherkinRunError``（建图分片腿
-  的转译点在私有 ``_run_shard_leg`` 内，无私有名引用的公开判别面不
-  存在，归 Revy 定向复验）。
+  ``MeasurementError``、gherkin 腿转 ``GherkinRunError``；建图分片腿
+  的三条判别用例（DEF-17）经公开 ``run_arm`` 驱动，在本文件后段。
 - DEF-15（R5）：per-run 子目录**取租约不清任何遗留**（历史轮残留属
   磁盘面；清理面＝本轮注册项）；判别经公开 ``run_arm`` 驱动。
 """

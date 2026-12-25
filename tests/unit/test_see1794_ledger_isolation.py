@@ -1,8 +1,8 @@
 """SEE-1805 §SPEC-009：隔离执行——固定槽复用目录只同步变更（M-1
 manifest 契约）、独立 HOME/TMPDIR、沿用 GlobalGodotGate 并发闸（D12）、
-源树零改动、_run_shard_leg 复用同槽；增量腿隔离与 BareNameFakeGodot
-端到端钉的冲突部分见交付汇报（待裁定，当前腿保持源树 in-place +
-恢复走廊）。
+源树零改动、_run_shard_leg 复用同槽；增量腿隔离同走槽化执行根
+（MEDIUM-2 口径已裁定：槽内源树不插桩，旧端到端用例不动，判别用例见
+``test_see1813_slot_lease_fixes.py``）。
 
 零真 Godot：引擎拉起一律公开 `shadowio.spawn_godot` 桩。"""
 

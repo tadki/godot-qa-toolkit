@@ -4,7 +4,7 @@
 过渡环境子键（裁定⑤）、S1 单次求值共享 sha_cache/provider_cache、按
 记录过期与 ``ingest_writeback``（R4 ``full_arms`` 驱动剔除与防洗白）。
 
-依赖：标准库、digest、toolchain_face、gdself、map_facts、map_errors、
+依赖：标准库、digest、toolchain_face、gdself、map_errors、
 ledger_store（单向链：ledger_store → ledger_key）。耗时摘要只读
 ``.qa-cache/attr-durations-latest.json`` 数据文件（写入方在 measurement
 侧执行腿，无包内 import 边——D3 基线零新增）。"""

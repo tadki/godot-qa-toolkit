@@ -211,6 +211,31 @@ def test_non_dry_serial_single_lease(serial_project, core, asks, capsys):
     assert not leases.exists() or not list(leases.iterdir())
 
 
+def test_serial_entry_overwrites_core_perf_block(serial_project, monkeypatch,
+                                                 capsys):
+    """入口持真租约时对核心已带的 perf 块是覆盖写：summary.perf 必须换成
+    入口披露（plan.entry == mutation_serial），不得保留核心块。核心桩故意
+    返回已带 perf 键的 summary，复现 `--mutation ""` 边界形态下「核心按
+    实参值自写 perf、入口按旗标持租约」的共存——setdefault 形态在此分叉。"""
+    proj, target = serial_project
+
+    def _core(file_path, project_root, **kwargs):
+        return {"tool": "mutation", "ok": True,
+                "summary": {"file": str(file_path), "mutants": 1,
+                            "perf": {"plan": {"entry": "stub_core"}}},
+                "failures": []}
+
+    monkeypatch.setattr(runner, "run_mutation", _core)
+    monkeypatch.setattr(executor, "run_mutation", _core)
+    rc, doc, _ = _cmd(capsys, _argv(
+        target, proj, ["--jobs", "1", "--select", "full"]))
+    s = doc["summary"]
+    assert rc == 0
+    assert "perf" in s, "串行非 dry 形态期望 summary.perf 在场，实际缺席"
+    assert s["perf"]["plan"]["entry"] == "mutation_serial"
+    assert s["perf"] != {"plan": {"entry": "stub_core"}}
+
+
 # ---- 旗标透传（串行面 → 核心实参逐键） ----------------------------------
 
 def test_serial_flags_passthrough(serial_project, core, capsys):

@@ -50,17 +50,13 @@ PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
               "addons/gut/gut.gd")
 
 _SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
-# 影子根/临时根是 mkdtemp 在**进程 TMPDIR**下随机命名的目录——录制机与
-# 回放机的 TMPDIR 前缀不同（R1 返修），归一化必须连同任意前置路径一起
-# 吞掉（仅替换随机名段会把录制机的临时目录前缀留在签名里）。
-# SEE-1705 收口一（§SPEC-005④，返修定稿）：前缀字符类 = 「非引号、非
-# 方括号、非换行」——临时根带空格、@、+ 时仍整体归占位符；引号与日志
-# 行形态 `using [<路径>]` 的 `[`/`]` 是文字与路径的分界，路径之前的同
-# 行文字原样保留（返修证据：`\x1b[1m[INFO]:  \x1b[0musing [` 形态）。
-_SHADOW_ROOT_RE = re.compile(
-    r"(?:[^\"'\n\[\]]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
-_GQT_TMP_RE = re.compile(
-    r"(?:[^\"'\n\[\]]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
+# 影子根/临时根归一：连同任意前置路径一起吞掉；前缀字符类 = 非引号/
+# 方括号/换行（SEE-1705 收口一）。SEE-1813 线性化：原单体正则的可选
+# 前缀对不含匹配的长单行是平方级回溯（干跑卡死根因）——匹配语义不变，
+# 拆为 tail 锚定匹配 + `_sub_slash_prefix` 线性展开（差分测试见证等价）。
+_SHADOW_TAIL_RE = re.compile(
+    r"gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
+_GQT_TAIL_RE = re.compile(r"gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
@@ -77,6 +73,49 @@ _HOST_SCRIPT_RE = re.compile(r"\.gqt_(beacon|direct)_host_[0-9]+\.gd")
 _GUT_TIMING_MARKER_RE = re.compile(r"(GQT_GUTTIMING gut_ms=)[0-9]+")
 
 
+def _sub_slash_prefix(text: str, tail: "re.Pattern[str]", repl: str) -> str:
+    """`(?:[^"'\\n\\[\\]]*/)?<tail>` 的线性等价 sub：最左起点、贪婪前缀
+    回溯至最右「`/` 紧邻 tail 命中」；逐字节等价 re.sub（差分见证）。"""
+    out, pos, n = [], 0, len(text)
+    while pos < n:
+        if text[pos] in "\"'\n[]":
+            out.append(text[pos])
+            pos += 1
+            continue
+        end = pos
+        while end < n and text[end] not in "\"'\n[]":
+            end += 1
+        occ = []
+        for q in range(pos, end):
+            if text[q] == "g" and text.startswith("gqt-", q):
+                m = tail.match(text, q)
+                if m:
+                    occ.append((q, m.end()))
+        slash = [len(occ)] * (len(occ) + 1)
+        for i in range(len(occ) - 1, -1, -1):
+            q = occ[i][0]
+            nxt = slash[i + 1]
+            slash[i] = nxt if nxt < len(occ) else (
+                i if q > pos and text[q - 1] == "/" else nxt)
+        cur = pos
+        lo = 0
+        while True:
+            j = slash[lo]
+            if j < len(occ) and occ[j][0] > cur:
+                out.append(repl)
+                cur = occ[j][1]
+            elif lo < len(occ):
+                out.append(text[cur:occ[lo][0]] + repl)
+                cur = occ[lo][1]
+            else:
+                break
+            while lo < len(occ) and occ[lo][0] < cur:
+                lo += 1
+        out.append(text[cur:end])
+        pos = end
+    return "".join(out)
+
+
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -88,8 +127,8 @@ def normalize_text(text: str, root: str, home: str) -> str:
     跨临时目录、跨 HOME 稳定。"""
     text = text.replace(root, "{ROOT}").replace(home, "{HOME}")
     text = _SLOT_RE.sub("{SLOT}", text)
-    text = _SHADOW_ROOT_RE.sub("{SHADOW}", text)
-    text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
+    text = _sub_slash_prefix(text, _SHADOW_TAIL_RE, "{SHADOW}")
+    text = _sub_slash_prefix(text, _GQT_TAIL_RE, "{GQT-TMP}")
     text = _UUID_RE.sub("{UUID}", text)
     text = _GUT_TIME_RE.sub("Time {T}s", text)
     text = _HOST_SCRIPT_RE.sub(r".gqt_\1_host_{PID}.gd", text)

@@ -1,0 +1,149 @@
+"""SEE-1813 §SPEC-015：``normalize_text`` 线性化的差分等价与性能守卫。
+
+参考实现 ``_normalize_text_reference`` 原样拷贝自线性化前的
+``tests/support/replay_seam.py``（``normalize_text`` 本体与其 7 条正则，
+不导入私有名）；差分断言逐字节对拍新实现与参考实现——语料：存档
+``template.json`` 全部 ``template_snapshot`` 取值、三份 ``manifest.json``
+``entries``/``case_data`` 的全部字符串字段、对抗构造输入（前缀贪婪吞并
+形态以参考实现的实际输出为准，不按直觉改写）。性能守卫只守新实现墙钟
+（100 万字符、每 4 字符一个 ``/``、不含任何模式字面量的单行 < 5 秒）；
+修前平方级实现对该语料不可用，修前红证据以子进程方式一次性采集
+（SEE-1813 §SPEC-015），不进常驻用例。
+"""
+
+import json
+import re
+import time
+from pathlib import Path
+
+import pytest
+
+from tests.support.replay_seam import normalize_text
+
+_RECORDINGS = Path(__file__).resolve().parent / "recordings" / "c3r6"
+
+# ---- 参考实现（线性化前原样拷贝；等价性唯一依据，勿按新实现改动） ----
+
+_SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
+_SHADOW_ROOT_RE = re.compile(
+    r"(?:[^\"'\n\[\]]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
+_GQT_TMP_RE = re.compile(
+    r"(?:[^\"'\n\[\]]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
+_UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
+_HOST_SCRIPT_RE = re.compile(r"\.gqt_(beacon|direct)_host_[0-9]+\.gd")
+_GUT_TIMING_MARKER_RE = re.compile(r"(GQT_GUTTIMING gut_ms=)[0-9]+")
+
+
+def _normalize_text_reference(text: str, root: str, home: str) -> str:
+    text = text.replace(root, "{ROOT}").replace(home, "{HOME}")
+    text = _SLOT_RE.sub("{SLOT}", text)
+    text = _SHADOW_ROOT_RE.sub("{SHADOW}", text)
+    text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
+    text = _UUID_RE.sub("{UUID}", text)
+    text = _GUT_TIME_RE.sub("Time {T}s", text)
+    text = _HOST_SCRIPT_RE.sub(r".gqt_\1_host_{PID}.gd", text)
+    return _GUT_TIMING_MARKER_RE.sub(r"\1{GUT-MS}", text)
+
+
+def _iter_strings(v):
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from _iter_strings(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _iter_strings(x)
+
+
+def test_differential_recording_corpus():
+    """存档 template.json 全部 template_snapshot 取值 + 三份 manifest.json
+    entries/case_data 全部字符串字段：新实现与参考实现逐字节相同。"""
+    tpl = json.loads((_RECORDINGS / "template.json").read_text(
+        encoding="utf-8"))
+    roots = tpl.get("normalize_roots") or {}
+    root, home = roots.get("root", ""), roots.get("home", "")
+    pairs = [(v, root, home)
+             for v in _iter_strings(tpl.get("template_snapshot") or {})]
+    n_snapshot = len(pairs)
+    for case in ("case_b", "case_d", "case_e"):
+        doc = json.loads((_RECORDINGS / case / "manifest.json").read_text(
+            encoding="utf-8"))
+        m_roots = doc.get("normalize_roots") or roots
+        m_root, m_home = m_roots.get("root", ""), m_roots.get("home", "")
+        for section in ("entries", "case_data"):
+            pairs.extend((s, m_root, m_home) for s in _iter_strings(
+                doc.get(section) or {}))
+    assert n_snapshot == 131 and len(pairs) >= 2915, (
+        f"corpus drifted: snapshot={n_snapshot} total={len(pairs)}")
+    for i, (text, r, h) in enumerate(pairs):
+        got = normalize_text(text, r, h)
+        want = _normalize_text_reference(text, r, h)
+        assert got == want, (
+            f"mismatch at #{i} (len={len(text)}): "
+            f"got={got[:160]!r} want={want[:160]!r}")
+
+
+def _adversarial_cases():
+    b64 = ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+           "0123456789+/") * 640
+    return [
+        "",
+        "plain text",
+        b64,
+        b64 + "\n" + b64,
+        "ab/d" * 2000,
+        "xyzw" * 2000,
+        "a/" * 4000 + "gqt-shadow-a-1-b",
+        "gqt-shadow-a-1-b" + "-b/" * 4000,
+        "aaa/gqt-shadow-A-1-B bbb/gqt-shadow-C-2-D",
+        "aaa/gqt-incr-x_Y bbb/gqt-shard-Z_9 ccc/gqt-user-w-7",
+        "gqt-shadow-a-1-b",
+        "/gqt-shadow-a-1-b",
+        "\"gqt-shadow-a-1-b",
+        "'gqt-incr-q1-W2'",
+        "[gqt-shard-s3-E4]",
+        "using [gqt-user-u5-F6] path",
+        "gqt-shadow-a-1-b\"gqt-shadow-c-2-d",
+        "x/gqt-shadow-a-1-b\"y/gqt-shadow-c-2-d",
+        "gqt-shadow-gqt-shadow-5-6-z",
+        "gqt-shadow-abc-123-456-789-x_y-Z",
+        "gqt-shadow--1-b",
+        "gqt-shadow-a-b",
+        "gqt-incr-",
+        "gqt-shard-x",
+        "slot-1-2-abcdef slot-3-4-0f",
+        "0f8e2b3c-1d4e-5f6a-7b8c-9d0e1f2a3b4c",
+        "Time 1.234s Time  12.345s time 9.9s",
+        ".gqt_beacon_host_123.gd .gqt_direct_host_456.gd",
+        "GQT_GUTTIMING gut_ms=42 gut_ms=7",
+        "/tmp/gqt-shadow-x-1-y/sub/gqt-incr-a-b/c",
+        "multi\nline\ngqt-shadow-a-1-b\n tail/gqt-incr-zz",
+        "brackets [x] \"quotes\" 'single'/gqt-shadow-q-1-w",
+        "gqt-user-a_b-c_d-e_f/gqt-user-g-h-i-j",
+        "gqt-shadow-a-1-b/gqt-incr-x/gqt-shard-y/gqt-user-z "
+        "slot-9-8-feed res://.gqt_beacon_host_7.gd",
+    ]
+
+
+@pytest.mark.parametrize("text", [pytest.param(t, id=f"adv{i:02d}")
+                                  for i, t in enumerate(_adversarial_cases())])
+def test_differential_adversarial_corpus(text):
+    root, home = "/normal-root-XYZ", "/normal-home-XYZ"
+    got = normalize_text(text, root, home)
+    want = _normalize_text_reference(text, root, home)
+    assert got == want, (
+        f"got={got[:160]!r} want={want[:160]!r}")
+
+
+def test_perf_guard_linear_single_line():
+    """100 万字符、每 4 字符一个 ``/``、不含任何模式字面量的单行：新实现
+    墙钟 < 5 秒（修前平方级实现不可用——修前红以子进程方式另行采集）。"""
+    line = "ab/d" * 250000
+    start = time.monotonic()
+    out = normalize_text(line, "/normal-root-XYZ", "/normal-home-XYZ")
+    elapsed = time.monotonic() - start
+    assert out == line
+    assert elapsed < 5.0, f"normalize_text took {elapsed:.3f}s (>5s)"

@@ -38,7 +38,7 @@ def _cached_sha256(path: Path, cache: dict) -> str:
 def _iter_files(directory: Path):
     if not directory.is_dir():
         return
-    for path in sorted(directory.rglob("*"), key=lambda p: p.as_posix()):
+    for path in sorted(directory.rglob("*")):
         if path.is_symlink() or not path.is_file():
             continue
         if "__pycache__" in path.parts or path.suffix == ".pyc":
@@ -66,7 +66,8 @@ def _unquote(value: str) -> str:
 
 
 def _autoload_path(raw: str) -> str:
-    return _unquote(raw).lstrip("*").strip().replace("\\", "/")
+    """保留 Autoload 路径原文（含 `*` 启用标记；去掉 `*` 是禁用形态）。"""
+    return _unquote(raw).replace("\\", "/")
 
 
 def _autoload_entry(line: str) -> "tuple[str, str] | None":
@@ -157,7 +158,7 @@ def _gutconfig_layer(root: Path) -> dict:
     dirs = [_res_dir(d) for d in face_data["dirs"]
             if _norm_scope_dir(d) not in excluded]
     return {
-        "dirs": dirs,
+        "dirs": sorted(dict.fromkeys(dirs)),
         "include_subdirs": bool(face_data["include_subdirs"]),
         "prefix": str(face_data["prefix"]),
         "excluded": sorted(excluded),

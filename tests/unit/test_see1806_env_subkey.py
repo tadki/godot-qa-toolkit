@@ -17,7 +17,7 @@ from godot_qa_toolkit import toolchain_face
 from godot_qa_toolkit.gherkin import OPS_VERSION
 from godot_qa_toolkit.gutexec import engine as gut_engine
 from godot_qa_toolkit.gutexec import version_probe as gut_version_probe
-from godot_qa_toolkit.measurement import env_subkey
+from godot_qa_toolkit.measurement import env_subkey, recipe
 from godot_qa_toolkit.measurement.classify import ScopeError
 
 _PROJECT_GODOT = """config_version=5
@@ -153,9 +153,49 @@ class TestSpec010EnvSubkey:
         root, _binary = _project(tmp_path, monkeypatch)
         out = env_subkey.env_subkeys(str(root), "gut_full", "test")
         assert out["common"]["autoloads"] == {
-            "EventBus": "res://autoload/event_bus.gd",
+            "EventBus": "*res://autoload/event_bus.gd",
             "Names": "res://systems/names.gd",
         }
+
+    def test_autoload_asterisk_toggle_changes_common(self, tmp_path,
+                                                     monkeypatch):
+        root, _binary = _project(tmp_path, monkeypatch)
+        base = env_subkey.env_subkeys(str(root), "gut_full", "test")
+        project = (root / "project.godot").read_text(encoding="utf-8")
+        _write(root / "project.godot",
+               project.replace('EventBus="*res://', 'EventBus="res://'))
+        disabled = env_subkey.env_subkeys(str(root), "gut_full", "test")
+        assert disabled["common"]["autoloads"]["EventBus"] == (
+            "res://autoload/event_bus.gd")
+        assert disabled["common"] != base["common"]
+        _write(root / "project.godot", project)
+        assert env_subkey.env_subkeys(
+            str(root), "gut_full", "test")["common"] == base["common"]
+        _write(root / "project.godot",
+               project.replace('Names="res://', 'Names="*res://'))
+        enabled = env_subkey.env_subkeys(str(root), "gut_full", "test")
+        assert enabled["common"]["autoloads"]["Names"] == (
+            "*res://systems/names.gd")
+        assert enabled["common"] != base["common"]
+
+    def test_gutconfig_dirs_order_and_duplicates_ignored(self, tmp_path,
+                                                         monkeypatch):
+        root, _binary = _project(tmp_path, monkeypatch)
+        base = env_subkey.env_subkeys(str(root), "gut_full", "test")
+        assert base["gut_full"]["gutconfig"]["dirs"] == ["res://tests/unit"]
+        altered = dict(_GUTCONFIG)
+        altered["dirs"] = ["tests/integration", "res://tests/unit",
+                           "tests/unit"]
+        _write(root / ".gutconfig.json", json.dumps(altered))
+        after = env_subkey.env_subkeys(str(root), "gut_full", "test")
+        assert after["gut_full"]["gutconfig"] == base["gut_full"]["gutconfig"]
+        assert after == base
+
+    def test_adapter_digest_matches_recipe_source(self, tmp_path, monkeypatch):
+        root, _binary = _project(tmp_path, monkeypatch)
+        out = env_subkey.env_subkeys(str(root), "gherkin", "test")
+        fingerprint, _count = recipe.adapter_source_sha256(root)
+        assert out["gherkin"]["adapter_sha256"] == fingerprint
 
     def test_non_key_fields_absent_and_zero_effect(self, tmp_path,
                                                    monkeypatch):

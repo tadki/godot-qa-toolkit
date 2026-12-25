@@ -17,14 +17,22 @@ from pathlib import Path
 from godot_qa_toolkit.attrmap import ledger_ingest as li
 from godot_qa_toolkit.attrmap import ledger_projection as lp
 from godot_qa_toolkit.attrmap import ledger_store as ls
-from godot_qa_toolkit.gherkin.compile import _ident
+from godot_qa_toolkit.gherkin.compile import build_ir
 
 from tests.unit.attribution_fixtures import install_recipe
 
-# 决策 19：身份第二段 = 真实编译器 _ident 派生（与夹具 feature 文本中
-# 的 scenario 名对应：demo.feature→"s"、other.feature→"t"），不手写。
-GH_DEMO = f"gherkin://feature/demo::{_ident('s', 0)}"
-GH_OTHER = f"gherkin://feature/other::{_ident('t', 0)}"
+DEMO_FEATURE_REL = "addons/gqt_gherkin/features/demo.feature"
+OTHER_FEATURE_REL = "addons/gqt_gherkin/features/other.feature"
+
+
+def _gherkin_ident(proj: Path, feature_rel: str) -> str:
+    """决策 19：身份 = `gherkin://feature/<key>::<test_name>`，第二段
+    取公开 ``build_ir`` 的真实编译产物（attribution 规范身份同形），
+    不手写合成。"""
+    text = (proj / feature_rel).read_text(encoding="utf-8")
+    ir = build_ir(text, feature_rel)
+    return "gherkin://feature/" + Path(feature_rel).stem + "::" + \
+        ir["cases"][0]["test_name"]
 RERUN_IDENT = "res://tests/unit/test_zero.gd::test_zero"
 KEEP_IDENT = "res://tests/unit/test_keep.gd::test_keep"
 KEEP_ENTRY = {"verdict": "red", "classification": "pre_existing",
@@ -74,13 +82,13 @@ def _arm(lines_by_ident: dict) -> dict:
     }
 
 
-def _gh_before_doc() -> dict:
+def _gh_before_doc(demo_ident: str, other_ident: str) -> dict:
     return {
         "schema_version": "test-attribution/7",
         "arms": {
             "gut_full": {},
-            "gherkin": _arm({GH_DEMO: {"prod.gd": [3]},
-                             GH_OTHER: {"prod.gd": [5]}}),
+            "gherkin": _arm({demo_ident: {"prod.gd": [3]},
+                             other_ident: {"prod.gd": [5]}}),
         },
         "arms_state": {
             "gut_full": {"state": "valid", "bundles": 1, "pairs": 0,
@@ -88,8 +96,8 @@ def _gh_before_doc() -> dict:
             "gherkin": {"state": "valid", "bundles": 1, "pairs": 2,
                         "probes_fired": 4, "vacuous": False},
         },
-        "test_verdicts": {GH_DEMO: {"verdict": "green"},
-                          GH_OTHER: dict(OTHER_ENTRY)},
+        "test_verdicts": {demo_ident: {"verdict": "green"},
+                          other_ident: dict(OTHER_ENTRY)},
     }
 
 
@@ -114,35 +122,43 @@ def _gh_after_doc(*, rerun=(), dropped=()) -> dict:
     }
 
 
-def _assert_gherkin_faces(proj: Path) -> None:
+def _assert_gherkin_faces(proj: Path, demo_ident: str,
+                          other_ident: str) -> None:
     doc_p = lp.project_legacy_doc(str(proj))
     gh_t2l = ((doc_p.get("arms") or {}).get("gherkin") or {}) \
         .get("test_to_lines") or {}
-    assert GH_DEMO not in gh_t2l, sorted(gh_t2l)
-    assert gh_t2l.get(GH_OTHER) == {"prod.gd": [5]}, gh_t2l
+    assert demo_ident not in gh_t2l, sorted(gh_t2l)
+    assert gh_t2l.get(other_ident) == {"prod.gd": [5]}, gh_t2l
     table = doc_p.get("test_verdicts") or {}
-    assert GH_DEMO not in table, sorted(table)
-    assert table.get(GH_OTHER) == dict(OTHER_ENTRY), table.get(GH_OTHER)
+    assert demo_ident not in table, sorted(table)
+    assert table.get(other_ident) == dict(OTHER_ENTRY), \
+        table.get(other_ident)
 
 
 def test_gherkin_first_migration_rerun_feature_not_inherited(tmp_path):
     """首次迁移：重跑 feature（零探针事实）身份不继承（§SPEC-016 整体
     换出），其余身份判定与行边原样继承（H-6(b)）。"""
     proj = _proj(tmp_path / "gh-rerun")
-    before = json.loads(json.dumps(_gh_before_doc()))
+    demo_ident = _gherkin_ident(proj, DEMO_FEATURE_REL)
+    other_ident = _gherkin_ident(proj, OTHER_FEATURE_REL)
+    before = json.loads(json.dumps(
+        _gh_before_doc(demo_ident, other_ident)))
     li.ingest_writeback(str(proj), before,
                         _gh_after_doc(rerun=("demo",)), frozenset())
-    _assert_gherkin_faces(proj)
+    _assert_gherkin_faces(proj, demo_ident, other_ident)
 
 
 def test_gherkin_first_migration_dropped_feature_not_inherited(tmp_path):
     """首次迁移：已删 feature 身份不继承（按 feature 键精确生效），
     其余身份判定与行边原样继承（H-6(b)）。"""
     proj = _proj(tmp_path / "gh-dropped")
-    before = json.loads(json.dumps(_gh_before_doc()))
+    demo_ident = _gherkin_ident(proj, DEMO_FEATURE_REL)
+    other_ident = _gherkin_ident(proj, OTHER_FEATURE_REL)
+    before = json.loads(json.dumps(
+        _gh_before_doc(demo_ident, other_ident)))
     li.ingest_writeback(str(proj), before,
                         _gh_after_doc(dropped=("demo",)), frozenset())
-    _assert_gherkin_faces(proj)
+    _assert_gherkin_faces(proj, demo_ident, other_ident)
 
 
 def _gut_before_doc() -> dict:

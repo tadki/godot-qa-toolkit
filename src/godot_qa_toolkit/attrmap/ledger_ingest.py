@@ -36,7 +36,8 @@ _META_KEYS = ("arms_state", "file_sha256", "tests_face", "feature_sha256",
               "production_content_sha256", "recipe_hash_pristine",
               "report_recipe_hash", "recipe_buildable", "causal",
               "identity_collisions", "gherkin_scenarios",
-              "gherkin_unmapped_identities", "increment", "notes")
+              "gherkin_unmapped_identities", "increment", "notes",
+              "baseline_failures_meta")
 
 
 # ───────────────── 记录生成（臂 → 记录） ─────────────────
@@ -256,6 +257,22 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
         remove_scripts.extend(rs)
     meta = {k: (after_doc or {}).get(k) for k in _META_KEYS
             if k in (after_doc or {})}
+    gut_payload = after_arms.get(ARM_GUT) or {}
+    if "unattributed_files" in gut_payload:
+        # SEE-1813 §SPEC-020：未归属事件账本测不了，名单在入库时从引擎臂
+        # 带进 heads meta。增量写回保守只增不减（并回既有 meta 名单）；
+        # 整臂全量写回以产物为准（允许收紧）。
+        uf = list(gut_payload.get("unattributed_files") or [])
+        if ARM_GUT not in full_arms:
+            prev = ((heads_before or {}).get("meta") or {}).get(
+                "unattributed_files") or []
+            uf = sorted(set(uf) | set(prev))
+        meta["unattributed_files"] = uf
+    elif ARM_GUT in full_arms:
+        meta["unattributed_files"] = None
+    if "baseline_failures_meta" not in (after_doc or {}):
+        # 全量产物无基线元数据 → 清残留（与引擎图键缺席同形）
+        meta["baseline_failures_meta"] = None
     if "increment" not in (after_doc or {}):
         # LOW-6：全量产物无 increment 键 → 清残留（merge None=删键）
         meta["increment"] = None

@@ -189,6 +189,14 @@ def project_legacy_doc(project_root: str) -> "dict | None":
     arms: dict = {}
     for arm in (ls.ARM_GUT, ls.ARM_GHERKIN):
         state = states.get(arm) or {}
+        if arm == ls.ARM_GHERKIN:
+            # SEE-1813 §SPEC-020：与引擎 `_arms_attr_raw` 同形——disabled
+            # 占位臂出空字典 {}；invalid 与无 state（无臂）缺席。
+            if not state:
+                continue
+            if state.get("state") == "disabled":
+                arms[arm] = {}
+                continue
         if state and state.get("state") != "valid":
             continue
         arm_tables = collected["tables"].get(arm) or {}
@@ -198,6 +206,11 @@ def project_legacy_doc(project_root: str) -> "dict | None":
             arm_tables.get("script_to_lines") or {},
             arm_tables.get("test_to_functions") or {},
             arm_tables.get("script_to_functions") or {}))
+        if arm == ls.ARM_GUT:
+            # SEE-1813 §SPEC-020：未归属名单从 heads meta 补齐（入库时带
+            # 自引擎臂；meta 缺席时按引擎形态出空表 []）。
+            arm_dict["unattributed_files"] = list(
+                meta.get("unattributed_files") or [])
         if arm == ls.ARM_GHERKIN:
             arm_dict.update(_gherkin_views(
                 arm_tables.get("test_to_lines") or {}))
@@ -232,6 +245,9 @@ def project_legacy_doc(project_root: str) -> "dict | None":
         "identity_collisions": list(meta.get("identity_collisions") or []),
         "notes": list(meta.get("notes") or []),
     }
+    if meta.get("baseline_failures_meta") is not None:
+        # SEE-1813 §SPEC-020：顶层基线失败元数据从 heads meta 补齐。
+        doc["baseline_failures_meta"] = meta["baseline_failures_meta"]
     inc_meta = meta.get("increment")
     if isinstance(inc_meta, dict):
         # LOW-6：仅迁移/增量写回（meta.increment 在场）输出增量块——

@@ -360,7 +360,11 @@ class TestReworkRound1:
     def test_h1_ingest_writeback_builds_index_once(self, tmp_path,
                                                    monkeypatch):
         """H-1：多记录写回恰好建一次共享 gdself 索引（monkeypatch 公开
-        build_index 计数），唯一路径摘要只算一次。"""
+        build_index 计数），唯一路径摘要只算一次；MEDIUM-3 修复后写回
+        环境子键每批每（臂，车道）只求值一次（provider 计数断言恢复，
+        收窄前的逐路径 ``max<=1`` 全量形态因 recipe 两面单次求值内部
+        各跑一次 ``build_recipe``（预存在、recipe 域所有）而不可达，
+        provider 次数断言为恢复后的更严格形态）。"""
         from godot_qa_toolkit import gdself
 
         root = _bfs_proj(tmp_path)
@@ -417,17 +421,29 @@ class TestReworkRound1:
             return real_sha(p)
 
         monkeypatch.setattr(digest, "sha256_file", _counting_sha)
+        prov_calls: list = []
+        real_prov = lk.env_subkey_provider
+
+        def _counting_prov(r, arm, lane):
+            prov_calls.append((str(arm), str(lane)))
+            return real_prov(r, arm, lane)
+
+        monkeypatch.setattr(lk, "env_subkey_provider", _counting_prov)
         li.ingest_writeback(str(root), None, doc, frozenset({"gut_full"}))
         assert len(builds) == 1, "H-1：整个写回恰好建一次索引"
         per: dict = {}
         for p in sha_calls:
             per[p] = per.get(p, 0) + 1
-        # S1 口径只覆盖输入超集路径（记录 input_files 的文件）；env_subkey
-        # 的 recipe 面每次记录重算属 provider 语义，不在此断言
+        # S1：输入超集路径 sha 仍 ≤1；recipe 两面单次 provider 求值内部
+        # 仍各跑一次 build_recipe（预存在、recipe 域所有），provider
+        # 次数由 MEDIUM-3 断言直接钉住
         input_files = {"prod.gd", "tests/unit/test_a.gd"}
         for name, n in per.items():
             if name.endswith(tuple(f"/{f}" for f in input_files)):
                 assert n <= 1, f"H-1：共享输入 {name} 只 sha 一次"
+        assert len(prov_calls) == 1, (
+            "MEDIUM-3：写回环境子键每批每（臂，车道）只算一次，"
+            f"实得 {len(prov_calls)} 次")
 
     def test_m2_remove_rel_keeps_other_digests_stale(self, tmp_path):
         """M-2：清 prod.gd 数据不按当前盘重算其它输入——helper 已改动时

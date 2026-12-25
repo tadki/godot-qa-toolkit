@@ -163,6 +163,26 @@ def load_duration_window(root, t_start=None) -> "dict[str, float]":
 # ───────────────── ingest_writeback（R4/H-6 驱动） ─────────────────
 
 
+def _memoized_env_subkey_provider(provider):
+    """MEDIUM-3：同批写回内环境子键按（臂，车道）只求值一次——两面配方
+    摘要不随记录数重复算（KOL 规模数千条记录此前每条重算一次）；
+    provider 同参同值语义不变，仅调用次数收敛。局部 memo 不跨求值，
+    无模块级可变状态（与 S1 ``sha_cache`` 同口径）。"""
+    if provider is None:
+        from .ledger_key import env_subkey_provider as _default
+
+        provider = _default
+    memo: "dict[tuple[str, str], dict]" = {}
+
+    def _memoized(root, arm, lane):
+        slot = (str(arm), str(lane))
+        if slot not in memo:
+            memo[slot] = provider(root, arm, lane)
+        return memo[slot]
+
+    return _memoized
+
+
 def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
                      env_subkey_provider=None, t_start=None) -> dict:
     """刷新产物 → 账本写回（首轮懒迁移）。
@@ -179,6 +199,8 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
       ``meta.increment``（LOW-6）；
     - ``file_identities`` 在含 ``gut_full`` 的 ``full_arms`` 时复用本轮
       共享 ``gdself`` 索引刷新（H-1：整个写回恰好建一次索引）；
+    - 环境子键经批内 memo 按（臂，车道）至多求值一次（MEDIUM-3：
+      配方摘要不随记录数重算）；
     - Gherkin 臂 ``state=="invalid"`` 时按 ``heads_before`` 旧指针整臂
       剔除（H-2：判定先于 payload 在场检查）。
 
@@ -194,8 +216,7 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
     heads_before = ls.read_heads(root)
     durations = load_duration_window(root, t_start)
     deps = ls.load_decl_deps(root)
-    provider = env_subkey_provider if env_subkey_provider is None \
-        else env_subkey_provider
+    provider = _memoized_env_subkey_provider(env_subkey_provider)
     target_files = [_norm_rel(t)
                     for t in ((after_doc or {}).get("target_files") or ())]
     verdicts = (after_doc or {}).get("test_verdicts") or {}

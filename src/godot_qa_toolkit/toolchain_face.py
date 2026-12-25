@@ -48,6 +48,13 @@ def current_report_recipe_hash_cached(project_root: str,
     return injected.get("recipe_hash")
 
 
+def env_subkeys(project_root: str, arm: str, lane: str) -> dict:
+    """三层环境子键公开薄包装（SEE-1806；实现单源在
+    measurement.env_subkey，账本域只经本叶取用）。"""
+    from .measurement.env_subkey import env_subkeys as _impl
+    return _impl(project_root, arm, lane)
+
+
 def current_report_recipe_hash(project_root: str) -> "str | None":
     """当前树的注入域 report_recipe hash（工具链面；R1 两面判定的第二面）。
 

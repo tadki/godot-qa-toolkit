@@ -23,6 +23,11 @@ from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
 
 MISSING = "missing"
 _KEY_BFS_MAX_DEPTH = 2
+# SEE-1813 §SPEC-021（DEF-11）：GUT 插件本体不进输入超集——helper BFS 对
+# ``addons/gut/`` 下的 .gd 与资源不收集、不穿透。框架身份归 GUT 臂环境
+# 子键（配方哈希 plugin.cfg/version.cfg），与「生产 .gd 不进 helper BFS」
+# 同类收紧；项目自有 ``addons/``（如 Gherkin harness）照旧是输入。
+_GUT_ADDON_PREFIX = "addons/gut/"
 
 # 组装门面（实现单源在 ledger_store；输入摘要/key 计算经延迟 import 回
 # 本模块公开名——单向链不破）
@@ -128,6 +133,10 @@ def collect_record_inputs(root, identity, lane, lines, *,
                 t_rel = t_res.removeprefix("res://")
                 t_fold = t_rel.casefold()
                 if not t_rel or t_fold in visited:
+                    continue
+                if t_rel.startswith(_GUT_ADDON_PREFIX):
+                    # SEE-1813 §SPEC-021（DEF-11）：.gd 与资源都不收集、
+                    # 不穿透（不入 visited 亦可——同类目标只会再次跳过）。
                     continue
                 visited.add(t_fold)
                 if t_res.lower().endswith(".gd"):

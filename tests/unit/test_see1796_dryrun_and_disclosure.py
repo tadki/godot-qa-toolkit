@@ -241,6 +241,9 @@ class TestSee1811DisclosureBudget:
         assert isinstance(result, dict) and result.get("ok") is True
         assert before == after, (before, after)
         assert [a for a in asks if not a] == [], asks
+        # Harden（§SPEC-015）：库直调 dry-run 零 ask（含预览形态）——
+        # perf 块沿用外层预览逻辑，核心层不得自行问价（D1 守卫判别点）
+        assert asks == [], asks
 
     def test_dry_run_lines_jobs4_cli_zero_ledger(self, tmp_path,
                                                  monkeypatch, capsys):
@@ -270,6 +273,9 @@ class TestSee1811DisclosureBudget:
         assert doc.get("ok") is True
         assert before == after, (before, after)
         assert [a for a in asks if not a] == [], asks
+        # Harden（§SPEC-015）：CLI 直调处理器 dry-run 同样零 ask（含预览
+        # 形态）——D1 守卫判别点（核心层不得自行问价）
+        assert asks == [], asks
 
     def test_budget_unavailable_result_preserved(self, tmp_path,
                                                  monkeypatch):
@@ -542,3 +548,70 @@ class TestSee1811Cr1SummaryPerf:
         doc = json.loads(out.out)
         assert doc.get("ok") is True, doc
         self._assert_perf_block(doc, "measure_diagnose")
+
+
+SNAP_LEASE_ROOM = {"sampled_at": 1.0, "mem_total_mib": 16384,
+                   "mem_available_mib": 11000, "cgroup_mem_max_mib": None,
+                   "cgroup_headroom_mib": None, "load1": 0.0,
+                   "load5": 0.0, "cores": 16}
+
+
+class TestSee1811HardenEntryGateSites:
+    """§SPEC-015 位点（Harden）：`_mutation_entry_request` 的 `--jobs 1`
+    串行档特判（显式 1 恒走 mutation_serial；dry-run 预览不转串行档）。"""
+
+    def test_cli_gate_jobs1_registers_serial_entry(self, tmp_path,
+                                                   monkeypatch):
+        proj, gd = _two_site_project(tmp_path)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        gated = perf.cli_entry_gate(build_parser().parse_args(
+            ["mutation", str(gd), "--project-root", str(proj),
+             "--jobs", "1"]))
+        try:
+            assert gated is None, gated
+            plan = perf.entry_plan()
+            assert plan is not None, "门未登记入口计划"
+            assert plan["entry"] == "mutation_serial", plan
+            assert plan["effective"]["requested"] == 1, plan["effective"]
+        finally:
+            perf.release_entry_plan()
+
+    def test_cli_gate_dryrun_jobs1_stays_mutation_preview(
+            self, tmp_path, monkeypatch):
+        proj, gd = _two_site_project(tmp_path)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        asks = _spy_ask(monkeypatch)
+        gated = perf.cli_entry_gate(build_parser().parse_args(
+            ["mutation", str(gd), "--project-root", str(proj),
+             "--jobs", "1", "--dry-run"]))
+        try:
+            assert gated is None, gated
+            # dry-run：门零登记零持窗（预览），请求为 mutation 预览档
+            assert perf.entry_plan() is None
+            assert len(asks) == 1 and asks[0] is True, asks
+        finally:
+            perf.release_entry_plan()
+
+
+class TestSee1811HardenCommittedRoom:
+    """§SPEC-015 位点（Harden）：`build_plan` 的 room_total 必须扣减账本
+    已承诺（r_mem）——第二问在第一份租约在场时不得按空机拟合。"""
+
+    def test_second_ask_sees_committed_lease_room(self, tmp_path,
+                                                  monkeypatch):
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "broom"))
+        first = perf.ask({"entry": "gut_run", "units": {"shard": 2},
+                          "requested_jobs": 2, "timeout_s": 60,
+                          "snapshot": dict(SNAP_LEASE_ROOM)})
+        assert first["decision"] == "run"
+        assert first["effective"]["granted"] == 2, first["effective"]
+        with perf.hold(first):
+            second = perf.ask({"entry": "gut_run", "units": {"shard": 2},
+                               "requested_jobs": 2, "timeout_s": 60,
+                               "preview": True,
+                               "snapshot": dict(SNAP_LEASE_ROOM)})
+        # 已承诺 7296MiB 在场：余量 11000+u−2048−7296 < 1920+2688 → 拟合 0
+        # → 预览转具名 fail（memory_budget），绝不按空机再批 2 片
+        assert second["decision"] == "fail", second
+        assert second["effective"]["reason"] == "memory_budget", second
+        assert second["effective"]["granted"] == 0, second["effective"]

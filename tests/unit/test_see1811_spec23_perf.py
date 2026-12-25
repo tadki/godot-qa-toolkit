@@ -391,19 +391,25 @@ class TestSee1811Spec23R2:
 
 class TestMed1GherkinEnvelope:
     """中 1：gherkin run --key 成功路径 perf 落 summary.perf（信封顶层
-    无多余 perf 键）。"""
+    无多余 perf 键）。Harden 必带项 C：走真实 `gherkin_perf_entry` 装饰器
+    （经 `attach_perf_block` 自挂披露块），不再用假登记驱动。"""
 
     def test_run_key_perf_in_summary(self, monkeypatch, capsys, tmp_path):
         import godot_qa_toolkit.cli_gherkin as cli_gherkin
         import godot_qa_toolkit.gherkin.run as ghrun
 
+        def _inner_run_suite(project_root, feature_key, timeout_s=60):
+            return {"tool": "gherkin", "ok": True,
+                    "summary": {"cases": 1}, "failures": []}
+
+        # 真实装饰器：自 ask 受预算约束并持有租约，经 attach_perf_block 把
+        # disclosure 挂进返回值 summary.perf（无假 note_command_perf_block）
+        real_wrapped = ghrun.gherkin_perf_entry("gherkin_run")(_inner_run_suite)
+        calls = []
+
         def _fake_run_suite(*a, **k):
-            # §SPEC-023 R2 驱动：核心入口（装饰器）在真实现中自持租约并
-            # 经 attach_perf_block 自挂披露——fake 内以 perf 登记单点等价
-            # 模拟（作用域经公开缝显式开启）。
-            perf.note_command_perf_block(
-                {"schema": "gqt-perf-plan/1", "plan": {}, "actual": {}})
-            return {"tool": "gherkin", "ok": True, "summary": {"cases": 1}, "failures": []}
+            calls.append((a, k))
+            return real_wrapped(*a, **k)
 
         monkeypatch.setattr(ghrun, "run_suite", _fake_run_suite)
         perf.open_command_scope()
@@ -417,8 +423,196 @@ class TestMed1GherkinEnvelope:
             out = json.loads(capsys.readouterr().out)
         finally:
             perf.close_command_scope()
+        assert calls, "真实装饰器包装的 run_suite 未被调用"
+        # 原三条断言保持
         assert rc == 0
         assert "perf" in out["summary"], (
             "summary.perf 缺失; slot=%r scope=%r" % (
                 perf.command_perf_block(), perf.command_scope_open()))
         assert "perf" not in out, "信封顶层出现未批准 perf 键"
+        # 加固：真实装饰器挂出的披露块形状（计划条目 + 租约实际）
+        block = out["summary"]["perf"]
+        assert block.get("schema") == "gqt-perf-plan/1", block
+        assert set(block) == {"schema", "plan", "actual"}, sorted(block)
+        assert block["plan"].get("entry") == "gherkin_run", block["plan"]
+        assert block["actual"].get("granted") == 1, block["actual"]
+
+    def test_attach_perf_block_record_and_envelope_forms(self):
+        import godot_qa_toolkit.gherkin.run as ghrun
+        block = {"schema": "gqt-perf-plan/1", "plan": {}, "actual": {}}
+        env = {"tool": "gherkin", "ok": True, "summary": {"cases": 1},
+               "failures": []}
+        assert ghrun.attach_perf_block(env, block) is env
+        assert env["summary"]["perf"] is block
+        # 已有 perf 不覆盖（setdefault 语义）
+        env2 = {"tool": "gherkin", "ok": True,
+                "summary": {"perf": {"keep": 1}}, "failures": []}
+        ghrun.attach_perf_block(env2, block)
+        assert env2["summary"]["perf"] == {"keep": 1}
+        record = {"cases": 1}
+        ghrun.attach_perf_block(record, block)
+        assert record["perf"] is block
+        bare = {"cases": 1}
+        ghrun.attach_perf_block(bare, None)
+        assert "perf" not in bare
+
+
+class TestSee1811HardenCrossBlock:
+    """Harden 必带项 B：三个登记源库直调之后，绕过 `cli.main` 直调自身不
+    登记的处理器（`measure risk --skip-measure`、地图已新鲜的
+    `measure coverage` / `measure map-update`、静态 `measure complexity`），
+    stdout 信封均不得出现 `summary.perf`。
+
+    RED 基线 `90d1ebc5`（R2：`note_command_perf_block` 无作用域门槛、全局
+    槽残留被 `_emit` 投影进无关处理器信封）；当前头 GREEN（R3 命令作用域
+    隔离 + `_emit` 读后清）。
+
+    三个登记源：
+      ① `map_contract.refresh`（真实核心，仅桩 status/lock/locked）；
+      ② `measurement.orchestrator.run_measurement`（既有 wire 夹具）；
+      ③ `gutrun._execute_shards` —— 经公开入口 `gutrun.cmd_gut_run` 库直调
+         驱动（`_execute_shards` 是私有名，新增静态引用会新增 E4a 基线键；
+         本条经公开入口执行到同一条 `note_command_perf_block` 登记语句，
+         并附直接信封的 D-010 语义断言：直调不经命令作用域时自身也不投影）。
+    """
+
+    @staticmethod
+    def _make_project(tmp_path):
+        from godot_qa_toolkit.attrmap import map_source
+        root = tmp_path / "proj"
+        (root / "src").mkdir(parents=True)
+        (root / "tests" / "unit").mkdir(parents=True)
+        (root / "addons" / "gut").mkdir(parents=True)
+        (root / "addons" / "gut" / "gut_cmdln.gd").write_text(
+            "# gut\n", encoding="utf-8")
+        (root / "tests" / "unit" / "test_a.gd").write_text(
+            "# test\n", encoding="utf-8")
+        gd = root / "src" / "a.gd"
+        gd.write_text(
+            "extends RefCounted\nfunc f(a):\n\tif a:\n\t\treturn 1\n"
+            "\treturn 2\n", encoding="utf-8")
+        (root / ".gqt-scope.json").write_text(json.dumps(
+            {"production": {"include": [{"kind": "dir", "value": "src"}]}}),
+            encoding="utf-8")
+        map_file = root / map_source.DEFAULT_MAP_REL
+        map_file.parent.mkdir(parents=True, exist_ok=True)
+        map_file.write_text(json.dumps({
+            "schema_version": map_source.SCHEMA_VERSION,
+            "arms": {"gut_full": {}}, "test_verdicts": {},
+            "arms_state": {}, "increment": {}}), encoding="utf-8")
+        return root, gd
+
+    @staticmethod
+    def _direct_handlers(monkeypatch, tmp_path, root, gd, capsys):
+        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.coverage import runner as coverage_runner
+        from godot_qa_toolkit.risk import shadow as shadow_mod
+        monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+        monkeypatch.setattr(map_contract, "status",
+                            lambda root_, files=None: {"fresh": True})
+        monkeypatch.setattr(
+            shadow_mod, "run_shadow_from_paths",
+            lambda **k: {"ranking": {"top": []}, "records": [],
+                         "unknown": {"share": 0.0},
+                         "confidence": {"sample_files": 1,
+                                        "negative_files": 0},
+                         "negatives": [], "files": []})
+
+        def _fake_coverage(file_path, project_root, min_percent=80.0,
+                           timeout_s=None, tests_glob=None,
+                           evidence_out=None, prepare_fn=None):
+            prepare_fn(str(project_root), [str(file_path)],
+                       timeout_s=timeout_s or 600)
+            return {"tool": "measure.coverage", "ok": True,
+                    "summary": {"file": str(file_path), "percent": 100.0},
+                    "failures": []}
+
+        monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
+        out = {}
+        # ① measure risk --skip-measure
+        rc = cli_mod.cmd_measure_risk(build_parser().parse_args(
+            ["measure", "risk", "src/a.gd", "--project-root", str(root),
+             "--report", str(tmp_path / "risk-report.json"),
+             "--skip-measure"]))
+        out["risk_skip_measure"] = (rc, json.loads(capsys.readouterr().out))
+        # ② 地图已新鲜 measure coverage
+        rc = cli_mod.cmd_measure_coverage(build_parser().parse_args(
+            ["measure", "coverage", str(gd), "--project-root", str(root)]))
+        out["coverage_fresh"] = (rc, json.loads(capsys.readouterr().out))
+        # ③ 地图已新鲜 measure map-update
+        rc = cli_mod.cmd_measure_map_update(build_parser().parse_args(
+            ["measure", "map-update", "--project-root", str(root)]))
+        out["map_update_fresh"] = (rc, json.loads(capsys.readouterr().out))
+        # ④ 静态 measure complexity
+        rc = cli_mod.cmd_measure_complexity(build_parser().parse_args(
+            ["measure", "complexity", str(gd)]))
+        out["complexity_static"] = (rc, json.loads(capsys.readouterr().out))
+        return out
+
+    @staticmethod
+    def _assert_handlers_clean(out):
+        for name, (rc, doc) in out.items():
+            assert rc == 0, (name, doc)
+            assert doc.get("ok") is True, (name, doc)
+            assert "perf" not in (doc.get("summary") or {}), (
+                f"{name} 信封出现串块 summary.perf: {doc.get('summary')}")
+
+    def _source_map_refresh(self, monkeypatch, tmp_path, root, gd):
+        from godot_qa_toolkit.attrmap import map_contract
+        TestSee1811Cr1bCoverageRiskPerf._stub_refresh_core(
+            monkeypatch, {"fresh": True, "events": []})
+        outcome = map_contract.refresh(str(root), [str(gd)])
+        assert outcome.get("fresh") is True, outcome
+        assert "perf" in outcome, "库直调核心通道应随 outcome 返回披露块"
+
+    def _source_run_measurement(self, monkeypatch, tmp_path, root, gd):
+        import importlib
+        from godot_qa_toolkit.measurement import orchestrator as orch
+        wire_mod = importlib.import_module(
+            "test_btidy_char_run_measurement")
+        wire_mod._wire(monkeypatch, tmp_path)
+        recipe = {"recipe_version": "measurement-suite/3",
+                  "gut_face": {"dirs": []}, "recipe_hash": "OLD"}
+        report = orch.run_measurement(
+            tmp_path, ["a.gd"], recipe,
+            evidence_out=str(tmp_path / "evout"),
+            probe_keys=["k"], block_compress=True,
+            test_attribution=False, attribution_causal=False,
+            arms_parallel=False)
+        assert "perf" in report, sorted(report)
+
+    def _source_gut_execute_shards(self, monkeypatch, tmp_path, root, gd,
+                                   capsys):
+        from godot_qa_toolkit import gutrun
+        from godot_qa_toolkit.gutexec import RunResult
+
+        result = RunResult(status="passed", rc=0, tail="",
+                           transport="cold", source="structured",
+                           tests_ran=1, pass_count=1, fail_count=0)
+
+        class _Led:
+            legs = [result]
+
+        monkeypatch.setattr(gutrun, "run_legs", lambda *a, **k: _Led())
+        rc = gutrun.cmd_gut_run(build_parser().parse_args(
+            ["gut", "run", "--project-root", str(root), "--jobs", "1"]))
+        doc = json.loads(capsys.readouterr().out)
+        assert rc == 0 and doc.get("ok") is True, doc
+        # D-010：直调处理器（无命令作用域）不自动投影命令级 summary.perf
+        assert "perf" not in (doc.get("summary") or {}), doc.get("summary")
+
+    @pytest.mark.parametrize("source", [
+        "map_refresh", "run_measurement", "gut_execute_shards"])
+    def test_direct_handler_after_library_source_has_no_perf(
+            self, source, tmp_path, monkeypatch, capsys):
+        root, gd = self._make_project(tmp_path)
+        if source == "map_refresh":
+            self._source_map_refresh(monkeypatch, tmp_path, root, gd)
+        elif source == "run_measurement":
+            self._source_run_measurement(monkeypatch, tmp_path, root, gd)
+        else:
+            self._source_gut_execute_shards(
+                monkeypatch, tmp_path, root, gd, capsys)
+        # 库直调后绕过 cli.main 直调四个自身不登记的处理器
+        out = self._direct_handlers(monkeypatch, tmp_path, root, gd, capsys)
+        self._assert_handlers_clean(out)

@@ -477,15 +477,26 @@ def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
     addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让
     补丁失效。``env_extra`` 在隔离环境之后并入（与提取前 mutate_runner
     逐位一致）。"""
+    from ..gutexec import perf as _perf
     with iso() as iso_env:
         if env_extra:
             iso_env = {**iso_env, **env_extra}
-        with gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
-            return spawn(
-                [cmd(), "--headless", "--path", str(root), "-s",
-                 *script_args],
-                capture_output=True, text=True, timeout=timeout_s,
-                cwd=str(root), env=iso_env)
+        # SEE-1811 §SPEC-023（Owner 指示①）：perf 引擎门接在共享拉起
+        # 原语上——四个消费方统一覆盖；调用方传入的内闸作为内层。
+        perf_gate = _perf.engine_gate("cold", gate)
+        try:
+            with perf_gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
+                return spawn(
+                    [cmd(), "--headless", "--path", str(root), "-s",
+                     *script_args],
+                    capture_output=True, text=True, timeout=timeout_s,
+                    cwd=str(root), env=iso_env)
+        except _perf.EngineSlotDenied as e:
+            # §SPEC-023 R2 L-a：额度让路在原语处转内闸等槽超限同形
+            # （消费方既有 GateWaitTimeoutError 翻译直接接管，无裸抛）。
+            raise GateWaitTimeoutError(
+                f"perf engine gate denied ({e})", cap_s=None,
+                source="perf engine gate: credit/slot") from e
 
 
 def _count_executed_tests(gut_output: str) -> int:

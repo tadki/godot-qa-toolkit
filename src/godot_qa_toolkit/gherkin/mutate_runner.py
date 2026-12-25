@@ -57,7 +57,7 @@ from ..gutexec.engine import IR_OVERRIDE_ENV  # 单一定义：隔离层默认�
 from .compile import GENERATED_DIR, WORKER_FILENAME
 from .mutate import Mutant, mutate_ir
 from .run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
-                  attach_perf_block, gherkin_entry_lease, replay_check)
+                  attach_perf_block, gherkin_perf_entry, replay_check)
 from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
@@ -229,6 +229,7 @@ def _land_mutate_diagnostics(summary: dict) -> None:
         summary["gut_diagnostics"] = taken
 
 
+@gherkin_perf_entry("gherkin_mutate")
 def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 120,
                use_worker: bool = False) -> dict:
     """全量契约变异闭环。返回统一 JSON 契约（ok=false 即打回）。
@@ -236,12 +237,8 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
     /2：先跑未变异基线轮（F-C 基线绿哨兵 + exempt ≠ skip）——基线挂 =
     fail-fast 以 run_error 合同跳过 mutant 轮（未变异就红/执行链失真的
     特性没有变异 verdict 可言；harness 缺失形态的 hollow all-killed 由
-    此收口），基线绿才进 mutant 判定。（§SPEC-023：租约自持/自挂。）
+    此收口），基线绿才进 mutant 判定。（§SPEC-023：租约自持/自挂披露。）
     """
-    with gherkin_entry_lease("gherkin_mutate", timeout_s, project_root) as _h:
-        return attach_perf_block(_run_mutate_body(project_root, feature_key, timeout_s, use_worker), _h.disclosure())
-
-def _run_mutate_body(project_root, feature_key, timeout_s, use_worker) -> dict:
     root = Path(project_root)
     gut = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut.is_file():

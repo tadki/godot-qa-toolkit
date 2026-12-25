@@ -432,8 +432,10 @@ class TestSee1811Cr1SummaryPerf:
     `summary.perf`（gqt-perf-plan/1，含 plan 与 actual）投影进 stdout
     信封——cli_envelope._emit 统一投影，嵌套 hold 仅 _depth 计数，零新
     ask/租约。diagnose 全链需真引擎腿，此处以同 tool 信封形态钉投影机
-    制，全链归 QA 真机复验；coverage/risk 的续新 perf 与入口计划同源
-    （map_contract.refresh 线程窗口复用同一 Hold），统一投影即覆盖。"""
+    制，全链归 QA 真机复验。measure coverage / measure risk 不在入口门
+    预扣（无 entry plan，_emit 投影不触发）；其地图续新的计划披露落在
+    map_contract.refresh 的 outcome["perf"]，由两命令各自投影为顶层
+    summary.perf——见本文件 TestSee1811Cr1bCoverageRiskPerf 用例。"""
 
     @staticmethod
     def _gate(argv):
@@ -537,3 +539,152 @@ class TestSee1811Cr1SummaryPerf:
         doc = json.loads(out.out)
         assert doc.get("ok") is True, doc
         self._assert_perf_block(doc, "measure_diagnose")
+
+
+class TestSee1811Cr1bCoverageRiskPerf:
+    """CR1b R1（§SPEC-020/实施计划 §4.8）：`measure coverage` /
+    `measure risk` 不在入口门预扣（`_cli_entry_request` 无分支 → 无
+    entry plan，`cli_envelope._emit` 投影不触发）；其地图续新的计划披露
+    （`map_contract.refresh` 的 `outcome["perf"] = h.disclosure()`）由
+    两命令各自纯 dict 投影为顶层 `summary.perf`——发生续新 → 在场且
+    合法；`already_fresh` / 无 perf outcome → 不加键；信封已有 perf 不
+    覆盖；不为披露再 ask/持租约。"""
+
+    @staticmethod
+    def _block():
+        return perf.disclosure_block(perf.ask({
+            "entry": "map_update",
+            "units": {"gut_shard": 2, "gherkin_shard": 2},
+            "requested_jobs": 2, "timeout_s": 60, "preview": True,
+            "project_root": "/p"}))
+
+    @staticmethod
+    def _assert_block(doc, block):
+        got = (doc.get("summary") or {}).get("perf")
+        assert isinstance(got, dict), doc
+        assert got.get("schema") == "gqt-perf-plan/1", got
+        assert set(got) == {"schema", "plan", "actual"}, sorted(got)
+        assert got == block
+
+    @staticmethod
+    def _coverage_project(tmp_path):
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gut").mkdir(parents=True)
+        (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub",
+                                                              encoding="utf-8")
+        gd = proj / "calc.gd"
+        gd.write_text("extends Node\nfunc add(a, b):\n\treturn a + b\n",
+                      encoding="utf-8")
+        return proj, gd
+
+    def test_coverage_renewal_summary_perf(self, tmp_path, monkeypatch,
+                                           capsys):
+        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.coverage import runner as coverage_runner
+        proj, gd = self._coverage_project(tmp_path)
+        block = self._block()
+        seen = []
+
+        def _fake_refresh(root, files, timeout_s=None):
+            seen.append((str(root), list(files)))
+            return {"perf": block, "fresh": True}
+
+        def _fake_coverage(file_path, project_root, min_percent=80.0,
+                           timeout_s=None, tests_glob=None,
+                           evidence_out=None, prepare_fn=None):
+            prepare_fn(str(project_root), [str(file_path)],
+                       timeout_s=timeout_s or 600)
+            return {"tool": "measure.coverage", "ok": True,
+                    "summary": {"file": str(file_path), "percent": 100.0},
+                    "failures": []}
+
+        monkeypatch.setattr(map_contract, "refresh", _fake_refresh)
+        monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        args = build_parser().parse_args(
+            ["measure", "coverage", str(gd), "--project-root", str(proj)])
+        rc = cli_mod.cmd_measure_coverage(args)
+        out = capsys.readouterr()
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
+        assert seen, "fake run_coverage 应经 prepare_fn 触发续新"
+        self._assert_block(doc, block)
+
+    def test_coverage_already_fresh_no_perf(self, tmp_path, monkeypatch,
+                                            capsys):
+        from godot_qa_toolkit.coverage import runner as coverage_runner
+        proj, gd = self._coverage_project(tmp_path)
+
+        def _fake_coverage(file_path, project_root, min_percent=80.0,
+                           timeout_s=None, tests_glob=None,
+                           evidence_out=None, prepare_fn=None):
+            return {"tool": "measure.coverage", "ok": True,
+                    "summary": {"file": str(file_path), "percent": 100.0},
+                    "failures": []}
+
+        monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        args = build_parser().parse_args(
+            ["measure", "coverage", str(gd), "--project-root", str(proj)])
+        rc = cli_mod.cmd_measure_coverage(args)
+        out = capsys.readouterr()
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
+        assert "perf" not in (doc.get("summary") or {}), doc
+
+    @staticmethod
+    def _run_risk(tmp_path, monkeypatch, capsys, outcomes):
+        from godot_qa_toolkit.attrmap import map_disclosure
+        from godot_qa_toolkit.risk import shadow as shadow_mod
+        monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+        root = tmp_path / "proj"
+        (root / "src").mkdir(parents=True)
+        (root / "tests" / "unit").mkdir(parents=True)
+        (root / "src" / "a.gd").write_text("extends RefCounted\n",
+                                           encoding="utf-8")
+        (root / ".gqt-scope.json").write_text(json.dumps(
+            {"production": {"include": [{"kind": "dir", "value": "src"}]}}),
+            encoding="utf-8")
+
+        def _fake_warm(project_root, files, timeout_s=None,
+                       outcome_sink=None, **k):
+            if isinstance(outcome_sink, list):
+                outcome_sink.extend(outcomes)
+
+        def _fake_shadow(**k):
+            return {"ranking": {"top": []}, "records": [],
+                    "unknown": {"share": 0.0},
+                    "confidence": {"sample_files": 1, "negative_files": 0},
+                    "negatives": [], "files": []}
+
+        monkeypatch.setattr(map_disclosure, "warm_map_if_enabled",
+                            _fake_warm)
+        monkeypatch.setattr(shadow_mod, "run_shadow_from_paths",
+                            _fake_shadow)
+        rc = cli_mod.main(["measure", "risk", "src/a.gd",
+                           "--project-root", str(root),
+                           "--report", str(tmp_path / "risk-report.json")])
+        out = capsys.readouterr()
+        return rc, out
+
+    def test_risk_renewal_summary_perf(self, tmp_path, monkeypatch,
+                                       capsys):
+        block = self._block()
+        rc, out = self._run_risk(tmp_path, monkeypatch, capsys,
+                                 [{"perf": block, "fresh": True}])
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
+        self._assert_block(doc, block)
+
+    def test_risk_already_fresh_no_perf(self, tmp_path, monkeypatch,
+                                        capsys):
+        rc, out = self._run_risk(
+            tmp_path, monkeypatch, capsys,
+            [{"fresh": True, "already_fresh": True, "parallelism": {}}])
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
+        assert "perf" not in (doc.get("summary") or {}), doc

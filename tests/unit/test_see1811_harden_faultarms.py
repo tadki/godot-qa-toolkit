@@ -328,4 +328,3 @@ class TestSee1811HardenFaultArms:
                                      own_mem_mib=0, own_cpu_weight=0,
                                      requested=4)
         assert got == 1, got
-

@@ -78,30 +78,12 @@ def sealed(monkeypatch):
 
 
 class TestDefaultParallelRouting:
-    @staticmethod
-    def _pin_cores(monkeypatch: pytest.MonkeyPatch, cores: int) -> None:
-        """§SPEC-024：夹具快照核数钉 16（宿主无关）——钉其他核数改在
-        用例内显式替换 `perf.sample_snapshot`（语义不变）。"""
-        from godot_qa_toolkit.gutexec import perf
-
-        def _snapshot():
-            import time as _time
-            return {"sampled_at": _time.time(), "mem_total_mib": 262144,
-                    "mem_available_mib": 240000,
-                    "mem_available_source": "memavailable",
-                    "cgroup_mem_max_mib": None,
-                    "cgroup_headroom_mib": None,
-                    "load1": 0.0, "load5": 0.0, "cores": cores}
-
-        monkeypatch.setattr(perf, "sample_snapshot", _snapshot)
-        perf.reset_snapshot_cache()
-
     def test_single_file_default_jobs_goes_parallel(
             self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-            sealed: None) -> None:
+            sealed: None, pin_perf_cores) -> None:
         """单文件 --jobs 缺省：必须真实进入 per-mutant 分片路径。"""
         proj, target = _write_project(tmp_path, GD_PARALLEL_TARGET)
-        self._pin_cores(monkeypatch, 8)
+        pin_perf_cores(8)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
         calls = []
         orig = executor.run_mutation
 
@@ -130,10 +112,11 @@ class TestDefaultParallelRouting:
 
     def test_single_file_parallel_contract_flat_shape(
             self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-            sealed: None, capsys: pytest.CaptureFixture[str]) -> None:
+            sealed: None, capsys: pytest.CaptureFixture[str],
+            pin_perf_cores) -> None:
         """CLI 默认单文件保持 flat 契约，summary.jobs 记录实际分片数。"""
         proj, target = _write_project(tmp_path, GD_PARALLEL_TARGET)
-        self._pin_cores(monkeypatch, 8)
+        pin_perf_cores(8)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
         args = build_parser().parse_args(
             ["mutation", target, "--project-root", proj, "--select", "full"])
         cli_mod.cmd_mutation(args)

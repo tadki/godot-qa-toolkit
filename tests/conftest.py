@@ -125,6 +125,28 @@ def _guard_repo_root_qa_cache():
             pass
 
 
+@pytest.fixture(name="pin_perf_cores")
+def _pin_perf_cores_fixture(monkeypatch):
+    """§SPEC-024 测试钉核缝：`_perf_budget_isolated` 的快照核数钉 16
+    （宿主无关）后，需要验证其他核数口径的用例经此显式钉快照——钉法
+    换缝、验证语义不变。"""
+    from godot_qa_toolkit.gutexec import perf
+
+    def _pin(cores: int) -> None:
+        def _snapshot():
+            import time as _time
+            return {"sampled_at": _time.time(),
+                    "mem_total_mib": 262144, "mem_available_mib": 240000,
+                    "mem_available_source": "memavailable",
+                    "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                    "load1": 0.0, "load5": 0.0, "cores": int(cores)}
+
+        monkeypatch.setattr(perf, "sample_snapshot", _snapshot)
+        perf.reset_snapshot_cache()
+
+    return _pin
+
+
 @pytest.fixture(autouse=True)
 def _perf_budget_isolated(request, monkeypatch, tmp_path_factory):
     """SEE-1796 Code 2A（设计 §8.3 基线注入，现行命名）：每个测试把
@@ -133,8 +155,8 @@ def _perf_budget_isolated(request, monkeypatch, tmp_path_factory):
     回归窄修）：快照核数**钉常量 16**，不随宿主核数变化——动态上限
     （25% CPU 余量口径：16 核 → D=6；`slot_capacity` 缺省 8）在
     小规格宿主与本机一致，快车道并行期望不随 runner 缩水。需要验证
-    小上限/低核公式的用例改为在用例内显式 patch `perf.sample_snapshot`
-    （传自己的快照，钉任意核数，语义不变）。`real_godot` 标记的用例
+    小上限/低核公式的用例改用 `pin_perf_cores` 夹具显式钉核（换缝不
+    换语义）。`real_godot` 标记的用例
     保留真快照但仍隔离预算目录。1 秒缓存 `snapshot_cached` 在 patch
     前后清空（公开 `perf.reset_snapshot_cache`），避免读到替换前
     ≤1 秒的旧缓存。"""

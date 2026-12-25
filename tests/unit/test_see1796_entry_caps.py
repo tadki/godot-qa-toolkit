@@ -223,12 +223,15 @@ class TestFilePoolPerPlan:
         # → D=1（内存维绑定）→ 默认与显式都压到 1
         assert d["jobs"] == 1
         s = d["results"][0]["summary"]
-        # 高 2 修正：原始请求（无 perf 时的旧默认 8）被预算压到 1
+        # SEE-1811 CR1 MEDIUM-2（按批准契约更新）：默认 jobs=None 的
+        # requested 与目标宽同源（D=1）——旧缺省 max(2, cpu//2)=8 是 CR
+        # 点名的 requested 虚报（用户没请求 8）；requested==granted →
+        # 不虚报 clamped/reason。预算约束判据仍钉 granted==1 + jobs==1。
         eff = s["perf"]["plan"]["effective"]
         assert eff["granted"] == 1
-        assert eff["requested"] == 8
-        assert eff["clamped"] is True
-        assert eff["reason"] == "memory_budget"  # clamped 与 reason 一致
+        assert eff["requested"] == 1
+        assert eff["clamped"] is False
+        assert eff["reason"] is None
         assert "jobs_limit_reason" not in s  # T02：默认模式旧键零增量
         perf.reset_snapshot_cache()
 

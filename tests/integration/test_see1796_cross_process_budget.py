@@ -361,10 +361,7 @@ class TestCrossProcessBudget:
         # avail 7000 → room 4952，k_mem = (4952−1920)//2688 = 1，
         # k_cpu = 3//2 = 1 → 容量恰为 1
         cap1_snap = dict(SNAPSHOT, mem_available_mib=7000)
-        # W2 hold 2.0s（原 0.3s）：获授→touch `.got` 与释放之间留足调度
-        # 窗口，使「mtime 判序」由 hold 串联确定性保证（4 核模拟宿主下
-        # 子进程 touch 延迟可超 0.3s 窗口，曾见 W3 先于 W2 touch 的倒挂）
-        hold_secs = [6.0, 2.0, 0.3]
+        hold_secs = [6.0, 0.3, 0.3]
         procs = []
         try:
             # W1：独占唯一额度并长持

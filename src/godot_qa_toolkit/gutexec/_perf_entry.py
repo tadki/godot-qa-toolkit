@@ -29,6 +29,30 @@ _PLAN_STACK_LOCK = threading.Lock()
 # cli.main 命中已有窗口时不叠加）。
 _ENTRY_PLAN: list = []
 
+# SEE-1811 §SPEC-023（性能模块入口收敛）：命令级 perf 披露登记单点——
+# 核心运行模块（地图续新 / 测量 / gut run 分片执行）把本命令顶层租约的
+# disclosure 登记于此，统一出口 `cli_envelope._emit` 单点投影（读后清）；
+# 入口门已登记的命令走 `entry_plan()` 兜底投影，两条路内容同源。
+_COMMAND_PERF_BLOCK: list = []
+
+
+def note_command_perf_block(block: dict) -> None:
+    """登记本命令的 perf 披露块（核心运行模块调用；重复登记以最后
+    一次为准；非 dict 忽略）。"""
+    if isinstance(block, dict):
+        _COMMAND_PERF_BLOCK[:] = [block]
+
+
+def command_perf_block() -> "dict | None":
+    """已登记的命令级披露块（无则 None）。"""
+    return _COMMAND_PERF_BLOCK[-1] if _COMMAND_PERF_BLOCK else None
+
+
+def clear_command_perf_block() -> None:
+    """清空命令级披露登记（统一出口读后清；`release_entry_plan` 亦清，
+    防跨命令残留）。"""
+    _COMMAND_PERF_BLOCK.clear()
+
 
 def plan_stack_push(plan: dict) -> None:
     with _PLAN_STACK_LOCK:
@@ -360,7 +384,6 @@ def release_entry_plan() -> None:
     token = _ENTRY_PLAN.pop() if _ENTRY_PLAN else None
     # SEE-1811 §SPEC-023：命令级披露登记随命令生命周期清空（防同进程
     # 下一命令读到残留块）。
-    from .perf import clear_command_perf_block
     clear_command_perf_block()
     if token is None:
         return

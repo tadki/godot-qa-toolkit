@@ -52,15 +52,26 @@ def compute_record_key(identity: str, command_shape, input_digests: dict,
 
 
 def env_subkey_provider(root, arm, lane) -> dict:
-    """公开默认实现（裁定⑤/D-013 两面）：磁盘树面
-    ``recipe_hash_pristine`` + 工具链面 ``report_recipe_hash``。第 3 块
-    实现三层子键时直接替换本 provider。"""
-    from ..toolchain_face import current_report_recipe_hash, \
-        fresh_recipe_hash
+    """公开默认实现（SEE-1806 三层子键）：经 toolchain_face 公开薄包装
+    取 common + 本臂层；签名不变。"""
+    from ..toolchain_face import env_subkeys
 
-    r = str(Path(root).resolve())
-    return {"recipe_hash_pristine": fresh_recipe_hash(r),
-            "report_recipe_hash": current_report_recipe_hash(r)}
+    return env_subkeys(str(Path(root).resolve()), arm, lane)
+
+
+_DEFAULT_ENV_SUBKEY_PROVIDER = env_subkey_provider
+
+
+def is_default_env_subkey_provider(provider) -> bool:
+    """是否为未被替换/打桩的默认 provider（写回批内上下文选择依据）。"""
+    return provider is _DEFAULT_ENV_SUBKEY_PROVIDER
+
+
+def batch_env_subkey(project_root):
+    """一轮写回共用的默认环境子键求值上下文（局部状态，无模块级缓存）。"""
+    from ..toolchain_face import batch_env_subkeys
+
+    return batch_env_subkeys(str(Path(project_root).resolve()))
 
 
 # ───────────────── 输入超集（R1）与摘要缓存（S1） ─────────────────
@@ -208,9 +219,22 @@ def collect_record_inputs(root, identity, lane, lines, *,
 # ───────────────── 失配与过期（不截断） ─────────────────
 
 
+def _default_provider_for(root, provider, provider_cache):
+    """默认 provider 在单次读取求值内复用批内上下文（S1 单文件哈希
+    ≤1）；打桩/自定义 provider 原样返回（H-1 每槽位恰调一次）。"""
+    if provider is not None:
+        return provider
+    if not is_default_env_subkey_provider(env_subkey_provider):
+        return env_subkey_provider
+    batch = provider_cache.get("__default_env_batch__")
+    if batch is None:
+        batch = batch_env_subkey(root)
+        provider_cache["__default_env_batch__"] = batch
+    return batch
+
+
 def _current_env(root, record, provider, provider_cache) -> dict:
-    if provider is None:
-        provider = env_subkey_provider
+    provider = _default_provider_for(root, provider, provider_cache)
     key = (str(record.get("arm")), str(record.get("lane")))
     if key not in provider_cache:
         provider_cache[key] = provider(root, *key)
@@ -267,17 +291,31 @@ def _decl_deps_mismatch(root, record, decl_deps, current, _item) -> dict:
     return current
 
 
+def _flatten_env_leaves(value, prefix="") -> dict:
+    """环境子键递归展开为 {点路径: 叶子值}；dict 逐键下钻，空 dict 与
+    非 dict 视为叶子。"""
+    if not isinstance(value, dict) or not value:
+        return {prefix: value} if prefix else {}
+    out: dict = {}
+    for key, child in value.items():
+        path = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(child, dict) and child:
+            out.update(_flatten_env_leaves(child, path))
+        else:
+            out[path] = child
+    return out
+
+
 def _env_subkey_mismatch(record, cur_env, _item) -> None:
-    """环境子键两面任一变化 → ``field`` 列首个变化子键。"""
-    rec_env = record.get("env_subkey") or {}
-    if canonical_sha256(cur_env) != canonical_sha256(rec_env):
-        field = None
-        for k in sorted(set(cur_env) | set(rec_env)):
-            if cur_env.get(k) != rec_env.get(k):
-                field = k
-                break
+    """环境子键逐叶子变化 → 每个变化叶子一条（field 点路径，不截断）。"""
+    rec_leaves = _flatten_env_leaves(record.get("env_subkey") or {})
+    cur_leaves = _flatten_env_leaves(cur_env or {})
+    for field in sorted(set(rec_leaves) | set(cur_leaves)):
+        if field in rec_leaves and field in cur_leaves \
+                and rec_leaves[field] == cur_leaves[field]:
+            continue
         _item("env_subkey", "env_changed", None, field=field,
-              expected=rec_env.get(field), actual=cur_env.get(field))
+              expected=rec_leaves.get(field), actual=cur_leaves.get(field))
 
 
 def _key_mismatch(identity, record, current, cur_env, _item) -> None:
@@ -292,8 +330,8 @@ def record_mismatches(root, record, *, decl_deps=None,
                       env_subkey_provider=None, sha_cache=None,
                       provider_cache=None) -> "list[dict]":
     """逐项返回全部失配（不截断）：``input``（changed/removed 具名文件）、
-    ``decl_deps``（声明列表变化，file=None）、``env_subkey``（两面任一
-    变化，``field`` 列首个变化子键）、``key_mismatch``（重算 key 不符）。"""
+    ``decl_deps``（声明列表变化，file=None）、``env_subkey``（逐叶子
+    变化各一条，``field`` 为点路径）、``key_mismatch``（重算 key 不符）。"""
     root = str(Path(root).resolve())
     sha_cache = {} if sha_cache is None else sha_cache
     provider_cache = {} if provider_cache is None else provider_cache

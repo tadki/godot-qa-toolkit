@@ -55,6 +55,12 @@ def env_subkeys(project_root: str, arm: str, lane: str) -> dict:
     return _impl(project_root, arm, lane)
 
 
+def batch_env_subkeys(project_root: str):
+    """三层环境子键批内求值上下文（公开薄包装；单批共享局部缓存）。"""
+    from .measurement.env_subkey import batch_env_subkeys as _impl
+    return _impl(project_root)
+
+
 def current_report_recipe_hash(project_root: str) -> "str | None":
     """当前树的注入域 report_recipe hash（工具链面；R1 两面判定的第二面）。
 

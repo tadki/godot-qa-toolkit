@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from pathlib import Path
@@ -246,15 +247,35 @@ def _gherkin_layer(root: Path, cache: dict) -> dict:
     }
 
 
+def _arm_layer(root: Path, arm, lane, cache: dict) -> dict:
+    if arm == _GUT_ARM:
+        return {"gut_full": _gut_layer(root, cache)}
+    if arm == _GHERKIN_ARM:
+        return {"gherkin": _gherkin_layer(root, cache)}
+    raise ValueError(
+        f"unknown env subkey arm {arm!r} (lane={lane!r}) — expected "
+        f"{_GUT_ARM!r} or {_GHERKIN_ARM!r}")
+
+
 def env_subkeys(project_root, arm, lane) -> dict:
     """按臂求值三层环境子键：返回 ``{"common", <arm>}`` 两层。"""
     root = Path(project_root).resolve()
     cache: dict = {}
-    common = _common_layer(root, cache)
-    if arm == _GUT_ARM:
-        return {"common": common, "gut_full": _gut_layer(root, cache)}
-    if arm == _GHERKIN_ARM:
-        return {"common": common, "gherkin": _gherkin_layer(root, cache)}
-    raise ValueError(
-        f"unknown env subkey arm {arm!r} (lane={lane!r}) — expected "
-        f"{_GUT_ARM!r} or {_GHERKIN_ARM!r}")
+    return {"common": _common_layer(root, cache),
+            **_arm_layer(root, arm, lane, cache)}
+
+
+def batch_env_subkeys(project_root):
+    """一轮写回共用的求值上下文（局部状态、无模块级缓存）：同批各
+    （臂，车道）共享同一份文件摘要缓存与公共层结果。返回与
+    ``env_subkeys`` 同签名的三参 provider。"""
+    root = Path(project_root).resolve()
+    state = {"cache": {}, "common": None}
+
+    def _provider(_project_root, arm, lane):
+        if state["common"] is None:
+            state["common"] = _common_layer(root, state["cache"])
+        layer = _arm_layer(root, arm, lane, state["cache"])
+        return {"common": copy.deepcopy(state["common"]), **layer}
+
+    return _provider

@@ -93,20 +93,21 @@ class TestHardenRound1:
             per[p] = per.get(p, 0) + 1
         assert per and max(per.values()) <= 1, per
 
-    def test_default_env_subkey_provider_carries_both_faces(self, tmp_path):
-        """R2/裁定⑤：默认 ``env_subkey_provider`` 两面齐全且各面等于其
-        源（磁盘树面 ``fresh_recipe_hash``、工具链面
-        ``current_report_recipe_hash``）。"""
+    def test_default_env_subkey_provider_carries_three_layers(self, tmp_path):
+        """SEE-1806：默认 ``env_subkey_provider`` 经 ``toolchain_face``
+        公开薄包装返回三层子键（common + 本臂层）。"""
         from godot_qa_toolkit import toolchain_face
 
         root = str(Path(_bfs_proj(tmp_path)).resolve())
         env = lk.env_subkey_provider(root, "gut_full", "test")
-        assert set(env) == {"recipe_hash_pristine",
-                            "report_recipe_hash"}, env
-        assert env["recipe_hash_pristine"] == \
-            toolchain_face.fresh_recipe_hash(root)
-        assert env["report_recipe_hash"] == \
-            toolchain_face.current_report_recipe_hash(root)
+        assert env == toolchain_face.env_subkeys(root, "gut_full", "test")
+        assert set(env) == {"common", "gut_full"}, env
+        assert set(env["common"]) == {"godot", "gqt_version",
+                                      "instrumentation_sha256", "autoloads"}
+        gherkin = lk.env_subkey_provider(root, "gherkin", "test")
+        assert gherkin == toolchain_face.env_subkeys(root, "gherkin", "test")
+        assert set(gherkin) == {"common", "gherkin"}, gherkin
+        assert gherkin["common"] == env["common"]
 
     def test_export_legacy_map_stale_records_no_write(self, tmp_path):
         """R3 自守：``export_legacy_map`` 账本记录不新鲜 → 返回 None 且

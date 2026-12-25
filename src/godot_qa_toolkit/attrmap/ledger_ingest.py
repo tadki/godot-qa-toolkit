@@ -212,14 +212,16 @@ def load_duration_window(root, t_start=None) -> "dict[str, float]":
 # ───────────────── ingest_writeback（R4/H-6 驱动） ─────────────────
 
 
-def _memoized_env_subkey_provider(provider):
-    """MEDIUM-3：同批写回内环境子键按（臂，车道）只求值一次——两面配方
-    摘要不随记录数重复算；provider 同参同值语义不变，仅调用次数收敛
-    （局部 memo 不跨求值、无模块级可变状态，与 S1 ``sha_cache`` 同口径）。"""
-    if provider is None:
-        from .ledger_key import env_subkey_provider as _default
+def _memoized_env_subkey_provider(provider, root=None):
+    """MEDIUM-3/SEE-1806：同批写回内环境子键按（臂，车道）只求值一次；
+    默认 provider 走 ``batch_env_subkey`` 共享一批评值上下文，自定义或
+    打桩 provider 仍每槽位恰调一次（H-1；局部 memo 无模块级状态）。"""
+    from . import ledger_key as _lk
 
-        provider = _default
+    if provider is None:
+        provider = _lk.env_subkey_provider
+    if root is not None and _lk.is_default_env_subkey_provider(provider):
+        provider = _lk.batch_env_subkey(root)
     memo: "dict[tuple[str, str], dict]" = {}
 
     def _memoized(root, arm, lane):
@@ -239,7 +241,7 @@ def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
     heads_before = ls.read_heads(root)
     durations = load_duration_window(root, t_start)
     deps = ls.load_decl_deps(root)
-    provider = _memoized_env_subkey_provider(env_subkey_provider)
+    provider = _memoized_env_subkey_provider(env_subkey_provider, root)
     target_files = [_norm_rel(t) for t in _seq(after_doc, "target_files")]
     verdicts = _of(after_doc, "test_verdicts")
     inc = _of(after_doc, "increment")

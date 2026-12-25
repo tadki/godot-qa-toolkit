@@ -152,6 +152,36 @@ def test_matrix_gherkin_leg_success_green_and_heals(tmp_path, monkeypatch):
         "pairs": 1, "probes_fired": 10, "vacuous": False}
     map_file.write_text(json.dumps(doc, ensure_ascii=False),
                         encoding="utf-8")
+    # D-001 方案 A（SEE-1817）：24 个 filler 键改由账本记录承载——续新
+    # 收口以账本投影覆写地图（SEE-1794 §4.4：账本是事实来源），无记录
+    # 的键会被清洗，heal 步帽判定就只剩 1 个已知 feature。filler 落为
+    # 真实在盘 feature 文件（内容全程不变），基线 feature_sha256 同步
+    # 补键（盘上有、基线无会被判 feature_new 污染重跑面）；记录经公开
+    # records_from_arm 构造（身份第二段走真实编译器 _ident，决策 19），
+    # input_files 只含真实稳定文件，账本新鲜度自守零失配。
+    from godot_qa_toolkit.attrmap import ledger_ingest as _li
+    from godot_qa_toolkit.attrmap import ledger_store as _ls
+    from godot_qa_toolkit.map_facts import features_disk_sha256
+
+    filler_feats = root / "addons" / "gqt_gherkin" / "features"
+    filler_idents = {}
+    for i in range(24):
+        key = f"demo_filler_{i:02d}"
+        (filler_feats / f"{key}.feature").write_text(
+            PASSING_FEATURE, encoding="utf-8")
+        filler_idents[f"gherkin://feature/{key}::{_ident('s', 0)}_00"] = \
+            {"calc_sign.gd": [3]}
+    doc = json.loads(map_file.read_text(encoding="utf-8"))
+    doc.setdefault("feature_sha256", {}).update(
+        {k: sha for k, (_rel, sha) in
+         features_disk_sha256(root).items()})
+    map_file.write_text(json.dumps(doc, ensure_ascii=False),
+                        encoding="utf-8")
+    _ls.put_records(str(root), _li.records_from_arm(
+        str(root), "gherkin",
+        {"test_to_lines": filler_idents, "script_to_lines": {},
+         "test_to_functions": {}, "script_to_functions": {}},
+        verdicts={}))
 
     from godot_qa_toolkit.attrmap.map_contract import refresh
 

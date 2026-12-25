@@ -523,8 +523,13 @@ class TestMed1GherkinEnvelope:
     def test_run_key_perf_in_summary(self, monkeypatch, capsys, tmp_path):
         import godot_qa_toolkit.cli_gherkin as cli_gherkin
         import godot_qa_toolkit.gherkin.run as ghrun
+        from godot_qa_toolkit.gutexec import perf
 
         def _fake_run_suite(*a, **k):
+            # §SPEC-023 新驱动：核心入口经 perf 登记单点投影（原驱动为
+            # 处理器 _gherkin_perf_block 手工拼 summary——已下沉删除）。
+            perf.note_command_perf_block(
+                {"schema": "gqt-perf-plan/1", "plan": {}, "actual": {}})
             return {"tool": "gherkin", "ok": True,
                     "summary": {"cases": 1}, "failures": []}
 

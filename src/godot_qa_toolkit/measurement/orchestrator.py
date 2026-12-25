@@ -678,8 +678,11 @@ def run_measurement(project_root: "str | Path",
             report = _run_measurement_locked(project_root, target_files,
                                              recipe, **kwargs)
     # perf 披露挂报告顶层（CLI summary 经 dict(report) 带出，合法加法键；
-    # 生效 arms_parallel 披露由臂记录既有键承载）。
+    # 生效 arms_parallel 披露由臂记录既有键承载）。SEE-1811 §SPEC-023：
+    # 同时登记给统一出口（cli_envelope._emit 单点投影；CLI 侧落盘报告
+    # 由处理器滤除 perf 后写，顶层键面不变）。
     report["perf"] = h.disclosure()
+    _perf.note_command_perf_block(report["perf"])
     return report
 
 

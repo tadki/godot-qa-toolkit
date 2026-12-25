@@ -196,16 +196,16 @@ def _risk_universe_precheck(args: argparse.Namespace,
                       + ", ".join(outside)}],
     })
 
-def _measure_risk_map_warmup(project_root: str, files: list[str],
-                             outcome_sink: "list | None" = None) -> None:
+def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
     """measure risk 首触预温（§SPEC-035/S1：map 维护只经契约 refresh——
     建图宇宙 = 范围规则生产全集；off 模式不触碰 map，既有 off 语义不变）。
     失败以具名异常原样上抛，由调用方转具名 JSON（台账留痕在续新链内）。
     SEE-1772 §SPEC-007 I5：实现收口 map_disclosure.warm_map_if_enabled
-    公开单源（do_prewarm=False、timeout_s=None；SEE-1811 CR1b R1 起
-    outcome_sink 透传，供上层把续新 outcome["perf"] 投影进信封）。"""
+    公开单源（do_prewarm=False、timeout_s=None、无 outcome_sink 表达
+    risk 侧既有差异；续新 perf 披露由 refresh 核心经 perf 登记单点投影，
+    §SPEC-023）。"""
     from .attrmap.map_disclosure import warm_map_if_enabled
-    warm_map_if_enabled(project_root, files, outcome_sink=outcome_sink)
+    warm_map_if_enabled(project_root, files)
 
 
 
@@ -275,8 +275,7 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
     if core_err is not None:
         print(core_err, file=sys.stderr)
         return cli_envelope.emit_error('measure.risk', core_err)
-    _renewed: list = []
-    rc = _risk_map_warmup(args, paths, outcome_sink=_renewed)
+    rc = _risk_map_warmup(args, paths)
     if rc is not None:
         return rc
     report = run_shadow_from_paths(
@@ -325,35 +324,27 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
             },
             "failures": [{"reason": msg}],
         })
-    _env = {
-        "tool": "measure.risk",
-        "ok": True,
-        "summary": {
-            "report": str(report_path),
-            "evidence_level": "exploratory",
-            "diagnostic_only": True,
-            "dynamic_cache": False,
-            "records": len(report["records"]),
-            "scored": len(scored),
-            "unknown_share": report["unknown"]["share"],
-            "eligible_files": eligible_files,
-            "negative_files": negative_files,
-        },
-        "failures": [],
-    }
-    # SEE-1811 CR1b R1：发生续新且 outcome 带 perf → 纯 dict 投影进
-    # stdout 信封 summary.perf（零新 ask/租约；未续新/无 perf 不加键；
-    # 已有 perf 不覆盖；落盘报告为 report 独立 dict，无 perf 渗入）。
-    _perf_block = next(
-        (_o.get("perf") for _o in _renewed
-         if isinstance(_o, dict) and _o.get("perf")), None)
-    if _perf_block is not None:
-        _env["summary"].setdefault("perf", _perf_block)
-    return cli_envelope._emit(_env)
+    return cli_envelope._emit(
+        {
+            "tool": "measure.risk",
+            "ok": True,
+            "summary": {
+                "report": str(report_path),
+                "evidence_level": "exploratory",
+                "diagnostic_only": True,
+                "dynamic_cache": False,
+                "records": len(report["records"]),
+                "scored": len(scored),
+                "unknown_share": report["unknown"]["share"],
+                "eligible_files": eligible_files,
+                "negative_files": negative_files,
+            },
+            "failures": [],
+        }
+    )
 
 
-def _risk_map_warmup(args: argparse.Namespace, paths: list,
-                     outcome_sink: "list | None" = None) -> "int | None":
+def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
     """SEE-1605 §SPEC-001：首触 auto 生成须一次覆盖全部请求文件的首层目录——
     逐车道各自续新只绑定当前文件目录，跨目录文件会退化为逐车道增量
     （virgin 上即 QA 实测的静默落空）。预温（契约 refresh）生成失败 =
@@ -366,8 +357,7 @@ def _risk_map_warmup(args: argparse.Namespace, paths: list,
     from .attrmap.verdict_source import BaselineSourceError
     try:
         _measure_risk_map_warmup(args.project_root,
-                                 [str(p) for p in paths],
-                                 outcome_sink=outcome_sink)
+                                 [str(p) for p in paths])
     except (MutationSelectionError, SelectionError, MapContractError,
             BaselineSourceError) as e:
         # §SPEC-009：具名原因同步走 stderr 披露，不得以空 stderr 仅留

@@ -49,17 +49,9 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             return rc
     # §SPEC-005 P4a：显式 prepare_fn 注入——映射缺失/过期时的续新委托
     # `attrmap.map_contract.refresh`（组合适配：签名与 mapping 侧调用
-    # 一致；coverage 只读域不再自行 import map_contract）。
-    # SEE-1811 CR1b R1：闭包捕获续新 outcome（其 perf 为当次续新计划
-    # 披露），成功后纯 dict 投影进 stdout 信封 summary.perf。
+    # 一致；coverage 只读域不再自行 import map_contract）。续新的 perf
+    # 披露由 refresh 核心经 perf 登记单点投影（§SPEC-023）。
     from .attrmap.map_contract import refresh as _map_refresh
-    _renewed: list = []
-
-    def _prepare_capture(*a, **k):
-        _out = _map_refresh(*a, **k)
-        _renewed.append(_out)
-        return _out
-
     try:
         result = run_coverage(
             file_path=args.file,
@@ -68,7 +60,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             timeout_s=getattr(args, "timeout", None),
             tests_glob=args.tests,
             evidence_out=getattr(args, "evidence_out", None),
-            prepare_fn=_prepare_capture,
+            prepare_fn=_map_refresh,
         )
     except BinaryConfigError as e:
         return cli_envelope.emit_error('measure.coverage', str(e))
@@ -100,15 +92,6 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             "failures": [{"reason":
                           f"target_not_parseable_gdscript: {str(e)[:200]}"}],
         })
-    # SEE-1811 CR1b R1：发生续新且 outcome 带 perf → 纯 dict 投影进
-    # stdout 信封 summary.perf（零新 ask/租约；未续新/无 perf 不加键；
-    # 已有 perf 不覆盖；落盘报告由 run_coverage 自写，不经此 dict）。
-    if result.get("ok") and isinstance(result.get("summary"), dict):
-        _perf_block = next(
-            (_o.get("perf") for _o in _renewed
-             if isinstance(_o, dict) and _o.get("perf")), None)
-        if _perf_block is not None:
-            result["summary"].setdefault("perf", _perf_block)
     return cli_envelope._emit(result)
 
 

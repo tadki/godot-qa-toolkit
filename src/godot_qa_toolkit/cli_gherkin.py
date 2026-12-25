@@ -156,34 +156,6 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
             str(e), "run_error"))
     return None
 
-def _gherkin_perf_block(record: dict, block: "dict | None") -> None:
-    """SEE-1802 2B 返修（中 1，§SPEC-011 只加 summary.perf）：信封形态
-    （tool/ok/summary/failures，如 `run_suite` 返回值与 `run_mutate`
-    信封）→ `summary.perf`；结果 record 形态（如 probe/suite_dir
-    record）→ 顶层 `perf`（经 gherkin_result_envelope 流入 summary）。"""
-    if block is None:
-        return
-    if isinstance(record.get("summary"), dict) and "failures" in record:
-        record["summary"].setdefault("perf", block)
-    else:
-        record["perf"] = block
-
-
-def _gherkin_perf_hold(args: argparse.Namespace, gcmd: str):
-    """gherkin run/mutate 引擎包络（SEE-1802 2B，§2.5）：1 份引擎包络
-    `perf.hold`；CLI 入口门已登记同入口计划时复用（一次命令恰一份
-    租约）。预算失败（decision=fail）在 hold 进入时抛具名错误，由
-    cmd_gherkin 的预算 except 转具名信封。"""
-    from .gutexec import perf as _perf
-    root = (getattr(args, "directory", None) or args.project_root)
-    return _perf.hold(_perf.resolve_entry_plan(
-        f"gherkin_{gcmd}",
-        {"entry": f"gherkin_{gcmd}", "units": {"engine": 1},
-         "requested_jobs": 1,
-         "timeout_s": int(getattr(args, "timeout", 0) or 120),
-         "project_root": root}))
-
-
 def cmd_gherkin(args: argparse.Namespace) -> int:
     from .gherkin.run import GherkinRunError, gherkin_error_envelope, run_suite
     from .gherkin.suite import (SuiteError, parse_probe_keys,
@@ -239,9 +211,10 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                     keys = parse_probe_keys(probe_keys)
                 except SuiteError as _pk_err:
                     return cli_envelope.emit_error('gherkin', str(_pk_err))
-                with _gherkin_perf_hold(args, "run") as _perf_h:
-                    probe = run_gherkin_probe(args.project_root, keys,
-                                              timeout_s=args.timeout)
+                # SEE-1811 §SPEC-023：租约与披露由核心入口
+                # run_gherkin_probe 自持/自挂（入口收敛）。
+                probe = run_gherkin_probe(args.project_root, keys,
+                                          timeout_s=args.timeout)
                 if probe.get("skipped_reason"):
                     # SEE-1802 2B 返修（中 1/D-002）：预算让路未跑成 →
                     # 具名信封（不与测试失败同形，reason 为让路短码）。
@@ -250,15 +223,12 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                         "summary": {"error": probe.get("error")
                                     or probe["skipped_reason"]},
                         "failures": [{"reason": probe["skipped_reason"]}]})
-                _gherkin_perf_block(probe, _perf_h.disclosure())
                 # SEE-1772 §SPEC-007 I10：信封组装收口 gherkin 公开单源。
                 from .gherkin.run import gherkin_result_envelope
                 return cli_envelope._emit(gherkin_result_envelope(
                     probe, ok_field='suite_ok'))
-            with _gherkin_perf_hold(args, "run") as _perf_h:
-                record = run_suite_dir(args.project_root, suite_dir_arg,
-                                       timeout_s=args.timeout)
-            _gherkin_perf_block(record, _perf_h.disclosure())
+            record = run_suite_dir(args.project_root, suite_dir_arg,
+                                   timeout_s=args.timeout)
             from .gherkin.run import gherkin_result_envelope
             return cli_envelope._emit(gherkin_result_envelope(record))
         except (perf.BudgetWaitTimeoutError,
@@ -289,18 +259,13 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     try:
         if args.gherkin_command == "mutate":
             from .gherkin.mutate_runner import run_mutate
-            with _gherkin_perf_hold(args, "mutate") as _perf_h:
-                envelope = run_mutate(
-                    args.directory if args.directory else args.project_root,
-                    args.key, timeout_s=args.timeout, use_worker=args.worker)
-            block = _perf_h.disclosure()
-            (envelope.get("summary") or {}).setdefault("perf", block)
+            envelope = run_mutate(
+                args.directory if args.directory else args.project_root,
+                args.key, timeout_s=args.timeout, use_worker=args.worker)
             return cli_envelope._emit(envelope)
-        with _gherkin_perf_hold(args, "run") as _perf_h:
-            record = run_suite(args.directory if args.directory
-                               else args.project_root, args.key,
-                               timeout_s=args.timeout)
-        _gherkin_perf_block(record, _perf_h.disclosure())
+        record = run_suite(args.directory if args.directory
+                           else args.project_root, args.key,
+                           timeout_s=args.timeout)
         return cli_envelope._emit(record)
     except (perf.BudgetWaitTimeoutError,
             perf.BudgetUnavailableError) as e:

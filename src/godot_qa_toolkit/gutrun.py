@@ -634,6 +634,9 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
                 results = h.fanout(_shard_one, list(enumerate(shards)),
                                    key="shard")
             perf_block = h.disclosure()
+            # SEE-1811 §SPEC-023：命令级披露登记给统一出口
+            # （cli_envelope._emit 单点投影），处理器不再手工拼 summary。
+            _perf.note_command_perf_block(perf_block)
         else:
             with _perf.plain_thread_pool(len(shards)) as pool:
                 futures = [
@@ -658,11 +661,10 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
 def _run_summary(args: argparse.Namespace, face: str,
                  entries: list[tuple[str, Path]], face_cfg: dict,
                  shards: list[dict], records: list[dict],
-                 spawns: list[dict],
-                 perf_block: "dict | None" = None) -> dict:
+                 spawns: list[dict]) -> dict:
     """统一信封的 summary：selection / plan / concurrency / totals /
     shards / spawns（+ §SPEC-027：GUT 诊断拍平透传，无诊断零键增量；
-    SEE-1802 2B：perf 披露块为合法加法键）。"""
+    perf 披露块由核心执行层经 perf 登记单点投影，§SPEC-023）。"""
     summary = {
         "selection": {
             "face": face,
@@ -683,8 +685,6 @@ def _run_summary(args: argparse.Namespace, face: str,
         "shards": records,
         "spawns": spawns,
     }
-    if perf_block is not None:
-        summary["perf"] = perf_block
     gut_diags = []
     for record in records:
         for diag in record.get("gut_diagnostics") or []:
@@ -722,7 +722,7 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
                                     str(e)))
     if isinstance(executed, int):
         return executed
-    records, spawns, failures, perf_block = executed
+    records, spawns, failures, _perf_block = executed
     # SEE-1728 工作项 A「等价情形」：全剔片（预检把该片脚本全部剔出）不参与
     # ok 判定；整次运行一个测试都没跑（无有效片）才是 not_run fail-close。
     active = [r for r in records if not _shard_record_fully_dropped(r)]
@@ -734,6 +734,6 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
         failures = [{"shard": r["shard"], "reason": "no_tests_ran"}
                     for r in records]
     summary = _run_summary(args, face, entries, face_cfg, shards, records,
-                           spawns, perf_block=perf_block)
+                           spawns)
     return _emit({"tool": TOOL, "ok": ok, "summary": summary,
                   "failures": failures})

@@ -286,9 +286,10 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     if meas_err is not None:
         return cli_envelope._emit(meas_err)
     out_path = _P(args.out)
-    # SEE-1802 2B 返修（说明项）：perf 披露投影到 CLI `summary.perf`，
-    # 落盘 measurement-report/3 顶层键面不变（不覆盖既有 performance 块）。
-    perf_block = report.pop("perf", None)
+    # SEE-1811 §SPEC-023：落盘 measurement-report/3 顶层键面不变——orchestrator
+    # 挂的 perf 块经 perf 登记单点投影进 CLI summary（_emit 追加在末键，与
+    # 旧处理器手工赋值同位同值），滤除副本用于写盘与摘要组装。
+    report = {k: v for k, v in report.items() if k != "perf"}
     write_err = _write_measurement_report(report, out_path)
     if write_err is not None:
         return cli_envelope._emit(write_err)
@@ -296,8 +297,6 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
         attribution_out, run_started, project_root=args.project_root)
     summary, ok = _measure_run_summary(report, attribution_out,
                                        attribution_usable)
-    if perf_block is not None:
-        summary["perf"] = perf_block
     unmatched = unmatched_exclusions(args.project_root, recipe)
     summary["unmatched_exclusions"] = unmatched
     if unmatched:

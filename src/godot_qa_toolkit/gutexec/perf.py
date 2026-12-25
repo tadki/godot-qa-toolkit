@@ -382,6 +382,30 @@ def ask(request: dict) -> dict:
 _HOLDS: dict = {}
 _HOLDS_LOCK = threading.Lock()
 
+# SEE-1811 §SPEC-023（性能模块入口收敛）：命令级 perf 披露登记单点——
+# 核心运行模块（地图续新 / 测量 / gut run 分片执行）把本命令顶层租约的
+# disclosure 登记于此，统一出口 `cli_envelope._emit` 单点投影（读后清）；
+# 入口门已登记的命令走 `entry_plan()` 兜底投影，两条路内容同源。
+_COMMAND_PERF_BLOCK: list = []
+
+
+def note_command_perf_block(block: dict) -> None:
+    """登记本命令的 perf 披露块（核心运行模块调用；重复登记以最后
+    一次为准；非 dict 忽略）。"""
+    if isinstance(block, dict):
+        _COMMAND_PERF_BLOCK[:] = [block]
+
+
+def command_perf_block() -> "dict | None":
+    """已登记的命令级披露块（无则 None）。"""
+    return _COMMAND_PERF_BLOCK[-1] if _COMMAND_PERF_BLOCK else None
+
+
+def clear_command_perf_block() -> None:
+    """清空命令级披露登记（统一出口读后清；`release_entry_plan` 亦清，
+    防跨命令残留）。"""
+    _COMMAND_PERF_BLOCK.clear()
+
 # SEE-1802 2B：入口门复用/引擎门/可选引擎/采样的实现体在 `_perf_entry`
 # （本模块薄再导出，公开面见 `__all__`；活动计划栈由下方 Hold 进出
 # 维护——引擎门经 `top_plan()` 找当前命令租约，业务深处闸缝无需穿线）。
@@ -758,6 +782,8 @@ __all__ = [
     "worker_init", "prior_merge", "load_prior_mib", "record_prior_sample",
     "entry_cap_fits", "entry_dynamic_cap", "plan_job_width",
     "refine_reason", "disclosure_block",
+    "note_command_perf_block", "command_perf_block",
+    "clear_command_perf_block",
     "lease_scope", "reset_snapshot_cache",
     "top_plan", "set_entry_plan", "entry_plan", "resolve_entry_plan",
     "engine_gate", "optional_engine_slot", "import_engine_slot",

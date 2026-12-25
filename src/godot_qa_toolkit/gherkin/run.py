@@ -300,16 +300,38 @@ def _land_gherkin_diagnostics(r) -> "list[dict]":
                                  getattr(r, "stderr", "") or "")
 
 
+def attach_perf_block(record: dict, block: "dict | None") -> None:
+    """SEE-1811 §SPEC-023：gherkin 核心入口把本命令租约的 disclosure 挂
+    到返回值（信封形态 → summary.perf setdefault；record 形态 → 顶层
+    perf，经 gherkin_result_envelope 流入 summary；None 不挂）。"""
+    if block is None:
+        return
+    if isinstance(record.get("summary"), dict) and "failures" in record:
+        record["summary"].setdefault("perf", block)
+    else:
+        record["perf"] = block
+
+
 def run_suite(project_root: str | Path, feature_key: str,
               timeout_s: int = 120) -> dict:
-    """重放校验 → validator 预检 → headless GUT 执行 + 统一契约回译。
+    """gherkin 核心入口（SEE-1811 §SPEC-023 入口收敛）：本命令租约在此
+    申请/持有（CLI 经入口门窗口复用恰一份；库直调自 ask 受预算约束），
+    退出时把 disclosure 挂到返回值。预算失败经 `Hold` 具名上抛（由
+    CLI 出口翻译短码信封）。"""
+    from ..gutexec import perf as _perf
+    with _perf.hold(_perf.resolve_entry_plan("gherkin_run", {
+            "entry": "gherkin_run", "units": {"engine": 1},
+            "requested_jobs": 1, "timeout_s": int(timeout_s),
+            "project_root": str(project_root)})) as _perf_h:
+        record = _run_suite_unheld(project_root, feature_key,
+                                   timeout_s=timeout_s)
+        attach_perf_block(record, _perf_h.disclosure())
+        return record
 
-    SEE-1624 §SPEC-003/016 次序：replay_check 先做纯解析握手 + 纯域
-    哈希校验（零 Godot，域错误不被环境错误抢占）；随后拉起 addon
-    validator 一次（仍先于业务执行）；最后才是业务 GUT 进程。CLI 与
-    measure 核心路径共用同一预检实现，不在 cmd_gherkin 单点守门。
-    复核返工目标6：启动失败判定先于对账（不得把 Godot 起不来报成
-    key selection not honored）；精确选跑形态输出具名披露。"""
+
+def _run_suite_unheld(project_root: str | Path, feature_key: str,
+                      timeout_s: int = 120) -> dict:
+    """run_suite 执行体（租约由 `run_suite` 包装持有，§SPEC-023）。"""
     root = Path(project_root)
     gut = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut.is_file():
@@ -324,13 +346,13 @@ def run_suite(project_root: str | Path, feature_key: str,
         print_key_selection_notice(selection_disc)
     try:
         # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
+        # SEE-1811 §SPEC-023：perf 引擎门下沉共享拉起原语（四消费方统一），
+        # 此处不再单独传 engine_gate。
         r = _spawn_headless_once(
             root, timeout_s,
             ["res://addons/gut/gut_cmdln.gd", *sel_args],
-            # SEE-1802 2B（G4 §2.5）：先过 perf 引擎额度再进原全局闸；
-            # 无活动租约直通内闸，行为与改前一致。
             iso=isolated_godot_env,
-            gate=_perf.engine_gate("cold", GlobalGodotGate),
+            gate=GlobalGodotGate,
             spawn=spawn_godot,
             cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
@@ -434,11 +456,18 @@ def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
     五个引擎原语由调用方显式传入：测试按消费方模块属性打补丁（run_mod /
     addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让
     补丁失效。``env_extra`` 在隔离环境之后并入（与提取前 mutate_runner
-    逐位一致）。"""
+    逐位一致）。SEE-1811 §SPEC-023（Owner 指示「引擎门接在共享原语上」，
+    原 run_suite 单点接入为接错层）：perf 引擎门在此统一包住调用方传入
+    的内闸——四个消费方（run/suite-dir/mutate 腿/validator 预检）全部
+    经过 perf 引擎额度；无活动租约时经独立补额短等兜底，预算紧张让路
+    形态与内闸等槽超限同形（``EngineSlotDenied``/``GateWaitTimeoutError``
+    原样上抛，翻译仍归消费方）。"""
+    from ..gutexec import perf as _perf
     with iso() as iso_env:
         if env_extra:
             iso_env = {**iso_env, **env_extra}
-        with gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
+        perf_gate = _perf.engine_gate("cold", gate)
+        with perf_gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
             return spawn(
                 [cmd(), "--headless", "--path", str(root), "-s",
                  *script_args],

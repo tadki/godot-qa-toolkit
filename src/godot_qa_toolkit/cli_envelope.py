@@ -20,16 +20,23 @@ def _emit_godot_unavailable(tool: str, cmd: str, reason: str = "") -> int:
                   "failures": [{"reason": "godot binary unavailable"}]})
 
 def _emit(result: dict) -> int:
-    # SEE-1811 CR1 MEDIUM-3（§SPEC-020/实施计划 §4.8）：入口门已持计划时
-    # 把 summary.perf（gqt-perf-plan/1）投影进 ok 信封——经 perf 公开面
-    # 读入口登记计划，嵌套 hold 仅 _depth 计数，零新 ask、零新租约；
-    # 已有 perf 或失败信封不落（零键增量）。
+    # SEE-1811 §SPEC-023（性能模块入口收敛）——summary.perf 单点投影：
+    # ① 核心运行模块经 `perf.note_command_perf_block` 登记的命令级块
+    #   （coverage/risk/map-update 的地图续新、measure run、gut run）
+    #   优先；② 入口门已持计划（perf.entry_plan）时按其 disclosure 兜底
+    #   （嵌套 hold 仅 _depth 计数，零新 ask、零新租约）。已有 perf 或
+    #   失败信封不落（零键增量）；登记块读后清，防跨命令残留。
+    from .gutexec import perf as _perf
+    block = _perf.command_perf_block()
+    _perf.clear_command_perf_block()
     if result.get("ok") and isinstance(result.get("summary"), dict) \
             and "perf" not in result["summary"]:
-        from .gutexec import perf as _perf
-        plan = _perf.entry_plan()
-        if plan is not None:
-            result["summary"]["perf"] = _perf.disclosure_block(plan)
+        if block is None:
+            plan = _perf.entry_plan()
+            if plan is not None:
+                block = _perf.disclosure_block(plan)
+        if block is not None:
+            result["summary"]["perf"] = block
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
     return 0 if result["ok"] else 1

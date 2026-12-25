@@ -281,6 +281,12 @@ def refresh(project_root: str, files: "list[str] | None" = None,
                                   gherkin_shards=eff_gherkin,
                                   gherkin_shards_source=gherkin_shards_source)
         out["perf"] = h.disclosure()
+        # SEE-1811 §SPEC-023：本命令（coverage/risk/map-update）不在入口
+        # 门预扣——续新计划的披露由核心入口登记给统一出口投影；窗口内
+        # （mutation/measure run 等复用外层计划）不登记，外层自己的披露
+        # 已由入口计划兜底，不覆盖。
+        if _perf.thread_window_plan() is None:
+            _perf.note_command_perf_block(out["perf"])
         return out
 
 

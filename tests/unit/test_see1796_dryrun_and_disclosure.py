@@ -587,6 +587,9 @@ class TestSee1811Cr1bCoverageRiskPerf:
 
         def _fake_refresh(root, files, timeout_s=None):
             seen.append((str(root), list(files)))
+            # §SPEC-023 新驱动：续新核心经 perf 登记单点投影（原驱动为
+            # 处理器闭包捕获 outcome["perf"] 手工拼 summary——已删除）。
+            perf.note_command_perf_block(block)
             return {"perf": block, "fresh": True}
 
         def _fake_coverage(file_path, project_root, min_percent=80.0,
@@ -650,8 +653,11 @@ class TestSee1811Cr1bCoverageRiskPerf:
 
         def _fake_warm(project_root, files, timeout_s=None,
                        outcome_sink=None, **k):
-            if isinstance(outcome_sink, list):
-                outcome_sink.extend(outcomes)
+            for _o in outcomes:
+                # §SPEC-023 新驱动：续新核心经 perf 登记单点投影（原驱动
+                # 为 outcome_sink 透传 + 处理器投影——已删除）。
+                if isinstance(_o, dict) and _o.get("perf"):
+                    perf.note_command_perf_block(_o["perf"])
 
         def _fake_shadow(**k):
             return {"ranking": {"top": []}, "records": [],
@@ -688,3 +694,64 @@ class TestSee1811Cr1bCoverageRiskPerf:
         doc = json.loads(out.out)
         assert doc.get("ok") is True, doc
         assert "perf" not in (doc.get("summary") or {}), doc
+
+
+class TestSee1811Spec23GherkinCoreBudget:
+    """§SPEC-023：gherkin 核心入口（run_suite / run_mutate /
+    run_gherkin_probe）库直调受预算约束——预算不可用具名失败；外层窗口
+    内复用入口计划、不新增租约（§SPEC-020「库调用时资源获取点同样生
+    效」；命令处理器零 perf 代码的收敛前提）。"""
+
+    def test_run_suite_budget_unavailable_named(self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.gutexec import perf
+        from godot_qa_toolkit.gherkin.run import run_suite
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a dir", encoding="utf-8")
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(blocker / "perf"))
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        with pytest.raises(perf.BudgetUnavailableError):
+            run_suite(str(tmp_path), "k", timeout_s=60)
+
+    def test_run_mutate_budget_unavailable_named(self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.gutexec import perf
+        from godot_qa_toolkit.gherkin.mutate_runner import run_mutate
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a dir", encoding="utf-8")
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(blocker / "perf"))
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        with pytest.raises(perf.BudgetUnavailableError):
+            run_mutate(str(tmp_path), "k", timeout_s=60)
+
+    def test_probe_budget_unavailable_named(self, tmp_path, monkeypatch):
+        """probe：入口租约下沉后预算不可用 → 具名 BudgetUnavailableError
+        （可选补额槽的软让路在入口租约之后，不再先于预算门）。"""
+        from godot_qa_toolkit.gutexec import perf
+        from godot_qa_toolkit.gherkin.suite import run_gherkin_probe
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a dir", encoding="utf-8")
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(blocker / "perf"))
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        with pytest.raises(perf.BudgetUnavailableError):
+            run_gherkin_probe(str(tmp_path), ["k"], timeout_s=60)
+
+    def test_window_reuse_no_new_lease(self, tmp_path, monkeypatch):
+        """外层窗口内调用核心入口：复用窗口计划、零新增 ask（守卫钉）。"""
+        from godot_qa_toolkit.gutexec import perf
+        from godot_qa_toolkit.gherkin.run import (
+            GherkinRunError, run_suite)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        asks = []
+        real_ask = perf.ask
+
+        def _spy(req, **kw):
+            asks.append(bool((req or {}).get("preview")))
+            return real_ask(req, **kw)
+
+        monkeypatch.setattr(perf, "ask", _spy)
+        plan = perf.ask({"entry": "gherkin_run", "units": {"engine": 1},
+                         "requested_jobs": 1, "timeout_s": 60,
+                         "preview": True, "project_root": str(tmp_path)})
+        with perf.hold(plan):
+            with pytest.raises(GherkinRunError):
+                run_suite(str(tmp_path), "k", timeout_s=60)
+        assert [a for a in asks if not a] == [], asks

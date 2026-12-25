@@ -156,11 +156,8 @@ def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:
     if renewal and not outcome.get("already_fresh", False):
         summary["renewal_budget_s"] = renewal.get("budget_s")
         summary["renewal_budget_source"] = renewal.get("source")
-    # SEE-1802 2B（§SPEC-011）：perf 披露块——仅本次实际续新（问过 perf）
-    # 在场；already_fresh（零额度）保持既有契约逐字节相同（合法加法键）。
-    perf_block = outcome.get("perf")
-    if perf_block is not None and not outcome.get("already_fresh", False):
-        summary["perf"] = perf_block
+    # perf 披露块（仅本次实际续新在场；already_fresh 零新键）由 refresh
+    # 核心经 perf 登记单点投影（§SPEC-023），处理器不再手工拼 summary。
     _project_map_parallelism(summary, outcome)
     if not reason and not outcome.get("already_fresh", False):
         reason = (doc.get("increment") or {}).get("reason")

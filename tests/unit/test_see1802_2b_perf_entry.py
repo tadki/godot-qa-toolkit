@@ -219,15 +219,15 @@ class TestGherkinBudgetEnvelope:
                                            gut_project):
         import godot_qa_toolkit.cli_gherkin as cli_gherkin
         import godot_qa_toolkit.gherkin.run as ghrun
-        monkeypatch.setattr(ghrun, "run_suite",
-                            lambda *a, **k: {"tool": "gherkin", "ok": True,
-                                             "summary": {}, "failures": []})
 
-        def _boom(request):
+        # §SPEC-023 新驱动：租约下沉核心入口后，预算失败由核心入口上抛
+        # BudgetWaitTimeoutError（原驱动为处理器内 perf.ask 打桩），CLI
+        # 出口翻译到具名信封的路径不变。
+        def _boom_run_suite(*a, **k):
             raise perf.BudgetWaitTimeoutError(
                 "queue full", cap_s=1.0, source="test")
 
-        monkeypatch.setattr(perf, "ask", _boom)
+        monkeypatch.setattr(ghrun, "run_suite", _boom_run_suite)
         rc = cli_gherkin.cmd_gherkin(self._gherkin_args(gut_project))
         out = json.loads(capsys.readouterr().out)
         assert rc == 1

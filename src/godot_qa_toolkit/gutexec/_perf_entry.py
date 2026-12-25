@@ -358,6 +358,10 @@ def release_entry_plan() -> None:
     命中已有窗口时 gate 只 push `(plan, None)` 复用标记，pop 到标记仅
     清栈、不动外层 Hold；幂等（空栈直接返回）。"""
     token = _ENTRY_PLAN.pop() if _ENTRY_PLAN else None
+    # SEE-1811 §SPEC-023：命令级披露登记随命令生命周期清空（防同进程
+    # 下一命令读到残留块）。
+    from .perf import clear_command_perf_block
+    clear_command_perf_block()
     if token is None:
         return
     hold_obj = token[1]

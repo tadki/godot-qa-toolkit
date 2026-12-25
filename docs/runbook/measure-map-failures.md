@@ -108,6 +108,34 @@ untouched.
     attribution_generate_failed: recipe unavailable: …` (for example
     `addons/gqt_gherkin/features has no .feature files`) — and the old map's
     bytes are unchanged, so it stays stale until the recipe builds again.
+  - *Ledger records still stale after renewal (ledger fallback)*: ledger write-back
+    and record checks stay unfresh after renewal. When the first round did not
+    rebuild both arms fully and the renewal budget is not exhausted, `refresh`
+    runs one full rebuild fallback and, on success, returns fresh with
+    `ledger_fallback` disclosed in Python `refresh()` and
+    `heads.meta.ledger_fallback` (`ledger_records_unfilled_full_fallback`).
+    Otherwise `map-update` fails with `ok=false` / exit `1` and `summary.error`:
+    `refresh still stale after ledger full fallback (ledger_records_unfilled_full_fallback): <factors>`
+    (after the fallback), or `refresh still stale after full rebuild (ledger_records_stale): <factors>`
+    (already full on the first round), or
+    `renewal budget exceeded before ledger full fallback: budget=... (source: ...) — refusing to start; old map bytes unchanged`
+    when the budget ran out before the fallback started. Ledger factors read
+    `ledger_record:<identity>:<reason>:<target>`. Inspect Python `status(root, [])`
+    (`factors`, `mismatches`, `stale_records`), fix the named input or drift
+    factors, then rerun `gqt measure map-update --project-root .`.
+  - *Execution slot wait timeout or slot sync failure*: map arm legs run in fixed
+    slots under `.qa-cache/gqt-exec-slots/`. Waiting longer than the 600s default
+    for a slot lease raises `GateWaitTimeoutError`: map arm legs record a
+    `gqt_status="gate_wait_timeout"` result (classified into capped shards),
+    incremental GUT legs fail with `MeasurementError` carrying
+    `gate_wait_timeout: ...`, and incremental Gherkin legs with
+    `GherkinRunError` carrying `gate_wait_timeout: ...` (surfaced through
+    `refresh` as `renewal pipeline failed (...)`). Slot sync failures (for
+    example `dangling symlink cannot be removed: ...` under a read-only source
+    directory) raise `SlotSyncError` and surface as `MeasurementError` (map arm /
+    incremental GUT) or `GherkinRunError` (incremental Gherkin). Wait for
+    concurrent runs to release slots, rerun the same command, and fix dangling
+    links in read-only directories in the source tree first.
 - Attribution usability requires real execution evidence: no bundle, zero tests,
   or zero probes without `vacuous` is invalid. A legitimate empty face remains
   usable when probes fired or the measured surface is genuinely vacuous. An

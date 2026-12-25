@@ -7,10 +7,8 @@ orchestrator.py 的 run_measurement 内嵌闭包 `_arm` / `_gherkin_flow`
 from __future__ import annotations
 
 import json
-import re
 import os
 import re
-import shutil
 import sys
 import tempfile
 import time
@@ -61,14 +59,14 @@ from .probe_templates import (
     _PRE_HOOK_RELPATH,
 )
 from .shadowio import (
-    _cleanup_shadow,
-    _prepare_shadow,
     _shard_groups,
     leg_cap_status,
 )
 
 from .attribution import _collect_attribution
 
+# SEE-1805 §3.6：隔离槽租约（shadow mkdtemp/rmtree 生命周期改由租约承担）
+from ..gutexec import exec_slot
 
 
 def _instrument_shadow(shadow: Path, inst_by_rel: dict[str, str],
@@ -90,19 +88,16 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
                     sink_by_rel: dict, manifest_by_rel: dict,
                     shard_log_dir: str | None,
                     xdg_homes: list[str]) -> "tuple[list[dict], frozenset]":
-    """单分片逐 rep 执行 GUT（独立 XDG user:// + 运行时 PID sink）；
-    adaptive_reps 时分片局部累计并集停止增长即提前锁定（判据与
-    §SPEC-062C 一致：∪(1..k)==∪(1..N)；无全局 barrier）。"""
+    """单分片逐 rep 执行 GUT（``exec_slot.rep_env_for``：槽内独立 env
+    复用固定目录；非槽根保持 per-rep mkdtemp XDG）；adaptive_reps 并集
+    停止增长即提前锁定（§SPEC-062C）。"""
     rep_records: list[dict] = []
     no_growth_rounds = 0
     for rep in range(reps):
-        xdg = tempfile.mkdtemp(
-            prefix=f"gqt-shard-{run_uuid[:8]}-{idx}-r{rep}-")
-        # §SPEC-060e：mkdtemp 成功即注册进闭包共享的
-        # xdg_homes——任何异常路径都由外层 finally 清理
-        xdg_homes.append(xdg)
-        env = dict(os.environ)
-        env["XDG_DATA_HOME"] = xdg
+        env, xdg = exec_slot.rep_env_for(shadow, run_uuid, idx, rep)
+        # §SPEC-060e：env 就绪即注册 xdg_homes（槽 xdg 去重一次）
+        if xdg not in xdg_homes:
+            xdg_homes.append(xdg)
         try:
             from .shadowio import _run_one_gut as _run_gut
             r, _w = _run_gut(shadow, args, timeout_s,
@@ -152,6 +147,12 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
             prev_union = frozenset(shard_union)
     return rep_records, prev_union
 
+def cleanup_xdg_homes(xdg_homes: list[str], label: str) -> None:
+    """DEF-12：清理面＝本轮 per-run 子目录，共享路径不入清单。"""
+    from .shadowio import force_rmtree
+    for xdg in xdg_homes:
+        force_rmtree(Path(xdg), label)
+
 def _run_shard_leg(ip, *, name: str, plans: list[dict],
                    root: Path, run_uuid: str, reps: int, timeout_s: int,
                    adaptive_reps: bool, prev_union, sink_by_rel: dict,
@@ -160,36 +161,38 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
                    shadow_hook_files: list[tuple[str, str]],
                    shard_log_dir: str | None,
                    xdg_homes: list[str]) -> dict:
-    """单分片：shadow 准备（rep 间复用）→ 逐 rep GUT → 还原清理。"""
-
+    """单分片：隔离槽租约。DEF-12（R5）：每轮 XDG 落本轮专属子目录
+    ``runs/<run_uuid>``，取租约**不清遗留**（残留属磁盘面，清理面＝
+    本轮注册项）；DEF-13/14：披露接线与等槽超时具名状态。"""
     from .probe_templates import _PRE_HOOK_RELPATH
-
     idx, plan = ip
     args = list(plan["args"]) + [
         "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
-    shadow = None
-    shadow_disclosure: dict = {}
     _t_shard = time.monotonic()
     print(f"measure: arm={name} shard={idx + 1}/{len(plans)} "
           f"rep=0/{reps} start", file=sys.stderr)
+    slot_disclosure: dict = {}
     try:
-        # §SPEC-056：分片独立 project shadow（rep 间复用）
-        shadow, shadow_disclosure = _prepare_shadow(
-            root, run_uuid, idx)
-        if shadow_instrument:
-            _instrument_shadow(shadow, inst_by_rel, shadow_hook_files)
-        rep_records, _pu = _shard_run_reps(
-            root, shadow, args, run_uuid, name, idx, reps, timeout_s,
-            adaptive_reps, prev_union, sink_by_rel, manifest_by_rel,
-            shard_log_dir, xdg_homes)
-    finally:
-        _cleanup_shadow(shadow)
-    # §SPEC-071 H1：shadow symlink 消解行为显式披露（解引用/悬空移除）
+        with exec_slot.acquire_synced_exec_slot(str(root), group=f"map-{name}") as (slot, slot_disclosure):
+            if shadow_instrument:
+                _instrument_shadow(slot.root, inst_by_rel, shadow_hook_files)
+            rep_records, _pu = _shard_run_reps(
+                root, slot.root, args, run_uuid, name, idx, reps, timeout_s,
+                adaptive_reps, prev_union, sink_by_rel, manifest_by_rel,
+                shard_log_dir, xdg_homes)
+    except exec_slot.SlotSyncError as e:
+        raise MeasurementError(str(e)) from e
+    except exec_slot.engine.GateWaitTimeoutError as e:
+        rep = {"xdg": None, "rc": None, "timed_out": False,
+               "out": f"exec slot wait exceeded: {e}",
+               "gqt_status": "gate_wait_timeout"}
+        return {"plan": plan, "reps": [rep],
+                "shadow_disclosure": slot_disclosure}
     print(f"measure: arm={name} shard={idx + 1}/{len(plans)} "
           f"done s={round(time.monotonic() - _t_shard, 1)}",
           file=sys.stderr)
     return {"plan": plan, "reps": rep_records,
-            "shadow_disclosure": shadow_disclosure}
+            "shadow_disclosure": slot_disclosure}
 
 
 
@@ -742,10 +745,7 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
                     xdg_homes=xdg_homes),
                 enumerate(plans)))
     except BaseException:
-        from .shadowio import force_rmtree
-
-        for xdg in xdg_homes:
-            force_rmtree(Path(xdg), f"{name} shard xdg")
+        cleanup_xdg_homes(xdg_homes, f"{name} shard xdg")
         xdg_homes.clear()
         raise
     return results
@@ -1051,15 +1051,16 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
             identity_rewrite = _gherkin_identity_rewrite(
                 root, gherkin.get("groups") or [],
                 gherkin.get("identities") or {})
+        # SEE-1805 §3.5：耗时采集（xdg 清理前，consume=False 不动归属读回）
+        if test_attribution:
+            from .shadowio import persist_duration_summary
+            persist_duration_summary(root, run_uuid, xdg_homes)
         attribution = _collect_attribution(
             test_attribution, root, run_uuid, name,
             sink_by_rel, xdg_homes, prepared=prepared,
             identity_rewrite=identity_rewrite)
     finally:
-        from .shadowio import force_rmtree
-
-        for xdg in xdg_homes:
-            force_rmtree(Path(xdg), f"{name} xdg")
+        cleanup_xdg_homes(xdg_homes, f"{name} xdg")
     bundles.update(_arm_vacuous_bundles(
         name, prepared, vacuous_rels, run_uuid, gut_ok, run_error,
         timed_out, evidence_dir))
@@ -1283,15 +1284,10 @@ def _finish_gherkin_result(result: dict) -> dict:
 
 def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
                                        timeout_s: int) -> dict:
-    """§SPEC-017：红 feature 的未插桩对照（零探针，非整脸）。
-
-    干净树（归属臂 finally 已还原）逐 key 编译私有 suite 并无钩子跑 GUT：
-    - 对照绿（无可解析失败对）→ suspected instrumentation intolerance；
-    - 对照红（有解析失败对）→ 既有失败；
-    - rc!=0 且无可解析失败对 → 取不到证据（臂保持 invalid，不静默转绿）。
-    返回 {"green"/"red"/"no_evidence": set, "executions": [...]}。
-    编译/预检失败（SuiteError/AddonError/GherkinRunError）→ 全员
-    no_evidence（fail-loud 不静默）。"""
+    """§SPEC-017：红 feature 未插桩对照（零探针）。干净树逐 key 编译
+    私有 suite 并无钩子跑 GUT：对照绿 → suspected intolerance；对照红
+    → 既有失败；rc!=0 零失败对 → no_evidence（臂保持 invalid）。
+    编译/预检失败 → 全员 no_evidence（fail-loud）。"""
     from .baseline import _parse_failing_pairs
     executions: list[dict] = []
     green: set[str] = set()
@@ -1468,13 +1464,11 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
                      gherkin_keys: list[str] | None,
                      gherkin_shards: int,
                      arms_parallel: bool, gherkin_adaptive: bool,
-                     arm_kwargs: dict) -> dict:
-    """臂 gherkin：纯解析预检 → 私有 suite 按分片分组编译/重放 →
-    validator 拉起一次（§SPEC-003）→ 并行扇出 GUT。
-
-    SEE-1624 §SPEC-016 次序：compile/replay 的纯域检查（零 Godot）先行，
-    validator（需要 Godot 二进制）在业务扇出之前——缺二进制不得抢占
-    域错误，仍保持"业务执行前恰好一次预检"。"""
+                     arm_kwargs: dict,
+                     shadow_instrument: "bool | None" = None) -> dict:
+    """臂 gherkin：预检 → suite 编译/重放 → validator → 并行扇出 GUT。
+    ``shadow_instrument`` 缺省 = 既有 ``arms_parallel`` 行为；SEE-1805
+    D12 归属建图时由 execute_arms 显式传 True（插桩写隔离槽副本）。"""
     keys = list(gherkin_keys) if gherkin_keys else [
         f["key"] for f in recipe["gherkin_face"]["features"]]
     snapshot = snapshot_main(root)
@@ -1508,7 +1502,9 @@ def run_gherkin_flow(*, root: Path, recipe: dict,
         result = run_arm("gherkin", root=root, recipe=recipe,
                          gherkin={"groups": groups, "snapshot": snapshot,
                                   "identities": identities},
-                         shadow_instrument=arms_parallel,
+                         shadow_instrument=(arms_parallel
+                                            if shadow_instrument is None
+                                            else shadow_instrument),
                          adaptive_reps=gherkin_adaptive,
                          concurrency=max(1, int(gherkin_shards or 1)),
                          **arm_kwargs)
@@ -1575,29 +1571,35 @@ def execute_arms(*, root: Path, recipe: dict, arms_parallel: bool,
                  gherkin_keys: list[str] | None,
                  gherkin_shards: int, gherkin_adaptive: bool,
                  arm_kwargs: dict) -> tuple[dict, dict]:
-    """双臂执行：arms_parallel 时 gherkin 臂在 shadow 内插桩（根树只被
-    gut 臂触碰），否则串行。"""
+    """双臂执行：arms_parallel 时 gherkin 臂 shadow 内插桩；D12 归属
+    建图两臂强制槽内插桩；非归属行为不变。"""
     guard_gut_face_not_fully_excluded(recipe)
+    kw = dict(arm_kwargs)
+    gh_shadow = True if kw.get("test_attribution") else None
+    if gh_shadow:
+        kw["shadow_instrument"] = True
     if arms_parallel:
         with ThreadPoolExecutor(max_workers=2) as pex:
             fut_a = pex.submit(run_arm, "gut_full", root=root,
-                               recipe=recipe, **arm_kwargs)
+                               recipe=recipe, **kw)
             fut_b = pex.submit(run_gherkin_flow, root=root,
                                recipe=recipe,
                                gherkin_keys=gherkin_keys,
                                gherkin_shards=gherkin_shards,
                                arms_parallel=arms_parallel,
                                gherkin_adaptive=gherkin_adaptive,
+                               shadow_instrument=gh_shadow,
                                arm_kwargs=arm_kwargs)
             arm_a = fut_a.result()
             arm_b = fut_b.result()
     else:
-        # 臂 gut_full：.gutconfig 面（无 -gdir——GUT 缺省读配置，lab 实测锚定）
-        arm_a = run_arm("gut_full", root=root, recipe=recipe, **arm_kwargs)
+        # 臂 gut_full：.gutconfig 面（无 -gdir——GUT 缺省读配置）
+        arm_a = run_arm("gut_full", root=root, recipe=recipe, **kw)
         arm_b = run_gherkin_flow(
             root=root, recipe=recipe, gherkin_keys=gherkin_keys,
             gherkin_shards=gherkin_shards,
             arms_parallel=arms_parallel,
             gherkin_adaptive=gherkin_adaptive,
+            shadow_instrument=gh_shadow,
             arm_kwargs=arm_kwargs)
     return arm_a, arm_b

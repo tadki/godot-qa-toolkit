@@ -69,9 +69,15 @@ _ATTR_PRE_HOOK_GD = """extends "res://addons/gut/hook_script.gd"
 # maintains the current context as a single positive slot index over one
 # combined registry (test/script identities share the index space), so the
 # probe hot path is one meta read + two array writes.
+# SEE-1805 §3.5：钩子槽位驻留计时——start/end 窗口微秒累计进 _gqt_dur
+# （槽位下标 → 驻留微秒），finalizer 经 gqt_cov_attr_dur meta 落耗时 sink。
 var _gqt_ctx: Array = []
 var _gqt_idx_by_key: Dictionary = {}
 var _gqt_cur_script_slot: int = 0
+var _gqt_dur: Dictionary = {}
+var _gqt_t_script: int = 0
+var _gqt_t_test: int = 0
+var _gqt_cur_test_slot: int = 0
 
 func run():
 \tvar root: Node = (gut.get_tree().root if gut != null
@@ -83,6 +89,7 @@ func run():
 \tEngine.set_meta("gqt_cov_ctx_registry", _gqt_ctx)
 \tEngine.set_meta("gqt_cov_attr_registry_sink",
 \t\t\t"qa-cov-attr-tests-__GQT_RUN_UUID__-" + str(OS.get_process_id()) + ".txt")
+\tEngine.set_meta("gqt_cov_attr_dur", _gqt_dur)
 \tEngine.set_meta("gqt_cov_slot", 0)
 \tEngine.set_meta("gqt_cov_slot_max", 0)
 \t# 方向③：无主命中的阶段桶（探针仅在 slot==0 时读）
@@ -127,6 +134,7 @@ func _on_start_script(coll_script) -> void:
 \t\tsPath = str(coll_script.get_filename_and_inner())
 \tvar idx: int = _gqt_register("script", sPath)
 \t_gqt_cur_script_slot = idx + 1
+\t_gqt_t_script = Time.get_ticks_usec()
 \tEngine.set_meta("gqt_cov_phase", 1)
 \tEngine.set_meta("gqt_cov_slot", idx + 1)
 
@@ -137,12 +145,23 @@ func _on_start_test(test_name) -> void:
 \t\tif sk.begins_with("script\\t"):
 \t\t\tbase = sk.substr(7) + "::"
 \tvar idx: int = _gqt_register("test", base + str(test_name))
+\t_gqt_cur_test_slot = idx + 1
+\t_gqt_t_test = Time.get_ticks_usec()
 \tEngine.set_meta("gqt_cov_slot", idx + 1)
 
 func _on_end_test() -> void:
+\tif _gqt_t_test > 0 and _gqt_cur_test_slot > 0:
+\t\tvar k: int = _gqt_cur_test_slot - 1
+\t\t_gqt_dur[k] = int(_gqt_dur.get(k, 0)) + (Time.get_ticks_usec() - _gqt_t_test)
+\t_gqt_t_test = 0
+\t_gqt_cur_test_slot = 0
 \tEngine.set_meta("gqt_cov_slot", _gqt_cur_script_slot)
 
 func _on_end_script() -> void:
+\tif _gqt_t_script > 0 and _gqt_cur_script_slot > 0:
+\t\tvar k: int = _gqt_cur_script_slot - 1
+\t\t_gqt_dur[k] = int(_gqt_dur.get(k, 0)) + (Time.get_ticks_usec() - _gqt_t_script)
+\t_gqt_t_script = 0
 \t_gqt_cur_script_slot = 0
 \tEngine.set_meta("gqt_cov_slot", 0)
 \tEngine.set_meta("gqt_cov_phase", 1)
@@ -273,6 +292,21 @@ func _notification(what: int) -> void:
 \t\t\t\tfor i in keys.size():
 \t\t\t\t\trf.store_line("slot " + str(i) + "\\t" + str(keys[i]))
 \t\t\trf.close()
+\t# SEE-1805 §3.5：耗时 sink（槽位驻留微秒 → JSON；文件名与注册表
+\t# sink 同 uuid+pid：qa-cov-attr-dur-<uuid>-<pid>.json）。
+\tif Engine.has_meta("gqt_cov_attr_dur"):
+\t\tvar dd: Dictionary = Engine.get_meta("gqt_cov_attr_dur")
+\t\tvar dsink: String = "qa-cov-attr-dur-unknown.json"
+\t\tif Engine.has_meta("gqt_cov_attr_registry_sink"):
+\t\t\tvar rs2: String = str(Engine.get_meta(
+\t\t\t\t"gqt_cov_attr_registry_sink"))
+\t\t\tvar stem: String = rs2.substr("qa-cov-attr-tests-".length())
+\t\t\tdsink = "qa-cov-attr-dur-" + stem.substr(
+\t\t\t\t\t0, stem.length() - 4) + ".json"
+\t\tvar df = FileAccess.open("user://" + dsink, FileAccess.WRITE)
+\t\tif df != null:
+\t\t\tdf.store_string(JSON.stringify(dd))
+\t\t\tdf.close()
 """
 
 

@@ -1,0 +1,532 @@
+"""SEE-1805 H-6(d)：增量写回旧指针对账（S5a/S5b，两臂）——判据
+1～6 与公开 refresh 无全量回退断言。零真 Godot（公开名假引擎）。"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from godot_qa_toolkit.attrmap import ledger_ingest as li
+from godot_qa_toolkit.attrmap import ledger_projection as lp
+from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap import map_status
+
+from tests.unit.attribution_fixtures import install_recipe
+from tests.unit.test_see1794_ledger_projection import _doc
+
+
+def _proj(tmp_path: Path) -> Path:
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    install_recipe(proj)
+    (proj / "prod.gd").write_text(
+        "extends Node\nfunc f() -> void:\n\tpass\n", encoding="utf-8")
+    (proj / "tests" / "unit").mkdir(parents=True, exist_ok=True)
+    (proj / "tests" / "unit" / "test_a.gd").write_text(
+        "extends GutTest\nfunc test_a() -> void:\n\tpass\n",
+        encoding="utf-8")
+    (proj / "tests" / "unit" / "test_b.gd").write_text(
+        "extends GutTest\nfunc test_b() -> void:\n\tpass\n",
+        encoding="utf-8")
+    return proj
+
+
+def _tree_sha_ex(root: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root)
+        if any(part in (".qa-cache", ".dev") for part in rel.parts):
+            continue
+        h.update(str(rel).encode("utf-8"))
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+# ═══════════════ H-6(d)：旧指针对账（S5a/S5b，两臂） ═══════════════
+
+
+class _FakeGutRunner:
+    """公开名假引擎（BareNameFakeGodot 同形最小版）：按 `--path` 解析
+    项目目录、按 env 落 XDG sink，恒绿单测试证据。"""
+
+    def __init__(self, project_root: Path):
+        self.root = Path(project_root)
+
+    def __call__(self, *a, **k):
+        import re as _re
+
+        argv = a[0]
+        cmd = " ".join(argv)
+        if "gut_cmdln.gd" not in cmd:
+            return subprocess.CompletedProcess(argv, 0, stdout="",
+                                               stderr="")
+        m_path = _re.search(r"--path (\S+)", cmd)
+        proj_dir = (Path(m_path.group(1)) if m_path else self.root)
+        env = k.get("env") or {}
+        xdg = env.get("XDG_DATA_HOME") or str(proj_dir)
+        pg_path = proj_dir / "project.godot"
+        if pg_path.is_file():
+            pg = pg_path.read_text(encoding="utf-8")
+            m_name = _re.search(r'config/name\s*=\s*"([^"]+)"', pg)
+            proj = m_name.group(1) if m_name else proj_dir.name
+        else:
+            # 玩具项目无 project.godot：取证目录回落目录名
+            proj = proj_dir.name
+        dest = Path(xdg) / "godot" / "app_userdata" / proj
+        dest.mkdir(parents=True, exist_ok=True)
+        m = _re.search(r"-gselect=(\S+)", cmd)
+        stem = (m.group(1).replace(".gd", "") if m else "test_a")
+        for gd in proj_dir.glob("src_game/*.gd"):
+            src = gd.read_text(encoding="utf-8")
+            for m2 in _re.finditer(
+                    r'qa-coverage-attr-([0-9a-f-]{8,36})-" \+ '
+                    r'str\(OS\.get_process_id\(\)\) \+ "-([0-9a-f]{8})\.txt',
+                    src):
+                uuid, key8 = m2.group(1), m2.group(2)
+                (dest / f"qa-coverage-attr-{uuid}-99999-{key8}.txt").write_text(
+                    "test 0\ncnt 0 10\nfn 0 0\n", encoding="utf-8")
+            for m2 in _re.finditer(
+                    r'qa-coverage-hits-([0-9a-f-]{8,36})-" \+ '
+                    r'str\(OS\.get_process_id\(\)\) \+ "-([0-9a-f]{8})\.txt',
+                    src):
+                uuid, key8 = m2.group(1), m2.group(2)
+                probe_ids = set(_re.findall(
+                    r"__qa_cov_probe_m_[0-9a-f]{8}\[(\d+)\] = 1", src))
+                (dest / f"qa-coverage-hits-{uuid}-99999-{key8}.txt").write_text(
+                    "".join(f"{i}\n" for i in sorted(probe_ids)),
+                    encoding="utf-8")
+        hook = proj_dir / "addons" / "gqt_cov_pre_hook.gd"
+        if hook.is_file():
+            for m2 in _re.finditer(
+                    r'qa-cov-attr-tests-([0-9a-f-]{8,36})-',
+                    hook.read_text(encoding="utf-8")):
+                uuid = m2.group(1)
+                (dest / f"qa-cov-attr-tests-{uuid}-99999.txt").write_text(
+                    "slot 0\ttest\tres://tests/unit/test_a.gd::test_a\n",
+                    encoding="utf-8")
+
+        class R:
+            returncode = 0
+            stdout = ("Godot Engine v4.6.2.stable.official.\n"
+                      f"res://tests/unit/{stem}.gd\n"
+                      "* test_ok\n[Finished] in 0.001 secs\n"
+                      "Run Summary\n")
+            stderr = ""
+
+        return R()
+
+
+def _full_ledger_doc(proj):
+    """两脚本两车道 + gherkin 的基线产物（_fresh_full_ledger 与对账遍
+    复用同一形态）。"""
+    ident_a = "res://tests/unit/test_a.gd::test_a"
+    ident_b = "res://tests/unit/test_b.gd::test_b"
+    script_a = "res://tests/unit/test_a.gd"
+    script_b = "res://tests/unit/test_b.gd"
+    doc1 = _doc(proj, gut_idents=[ident_a, ident_b],
+                script_idents=[script_a, script_b],
+                gh_idents=["gherkin://feature/demo::s0"])
+    doc1["arms"]["gut_full"]["test_to_files"] = {
+        ident_a: ["prod.gd"], ident_b: ["prod.gd"]}
+    doc1["arms"]["gut_full"]["file_to_tests"] = {
+        "prod.gd": [ident_a, ident_b]}
+    doc1["arms"]["gut_full"]["test_to_lines"] = {
+        ident_a: {"prod.gd": [2]}, ident_b: {"prod.gd": [2]}}
+    doc1["arms"]["gut_full"]["line_to_tests"] = {
+        "prod.gd": {"2": [ident_a, ident_b]}}
+    doc1["arms"]["gut_full"]["tests"] = 2
+    doc1["arms"]["gut_full"]["pairs"] = 2
+    doc1["arms"]["gut_full"]["file_to_scripts"] = {
+        "prod.gd": [script_a, script_b]}
+    doc1["arms"]["gut_full"]["script_to_files"] = {
+        script_a: ["prod.gd"], script_b: ["prod.gd"]}
+    doc1["arms"]["gut_full"]["script_to_lines"] = {
+        script_a: {"prod.gd": [3]}, script_b: {"prod.gd": [3]}}
+    doc1["arms"]["gut_full"]["script_line_pairs"] = 2
+    return doc1
+
+
+def _fresh_full_ledger(proj):
+    doc1 = _full_ledger_doc(proj)
+    map_file = proj / ".qa-cache" / "attribution-map.json"
+    map_file.parent.mkdir(parents=True, exist_ok=True)
+    map_file.write_text(json.dumps(doc1, ensure_ascii=False),
+                        encoding="utf-8")
+    li.ingest_writeback(str(proj), None, doc1,
+                        frozenset({"gut_full", "gherkin"}))
+
+
+def _increment_artifact(proj, *, gut_idents, script_idents,
+                        dropped_scripts=(), gherkin_dropped=(),
+                        gherkin_rerun=()):
+    doc2 = _doc(proj, gut_idents=list(gut_idents),
+                script_idents=list(script_idents),
+                gh_idents=["gherkin://feature/demo::s0"])
+    doc2["arms"]["gherkin"] = {
+        "tests": 1, "scripts": 0, "files": 1, "pairs": 1,
+        "script_pairs": 0, "function_pairs": 0, "line_pairs": 1,
+        "script_line_pairs": 0,
+        "test_to_files": {"gherkin://feature/demo::s0": ["prod.gd"]},
+        "test_to_functions": {}, "script_to_files": {},
+        "script_to_functions": {},
+        "file_to_tests": {"prod.gd": ["gherkin://feature/demo::s0"]},
+        "file_to_scripts": {},
+        "test_to_lines": {"gherkin://feature/demo::s0": {"prod.gd": [2]}},
+        "script_to_lines": {},
+        "line_to_tests": {"prod.gd": {"2": ["gherkin://feature/"
+                                            "demo::s0"]}}}
+    doc2["arms_state"]["gherkin"] = {"state": "valid", "bundles": 1,
+                                     "pairs": 1, "probes_fired": 2,
+                                     "vacuous": False}
+    inc = {"rerun_scripts": ["tests/unit/test_a.gd"], "dropped_scripts": [],
+           "rerun_executions": [], "gherkin_rerun_features": [],
+           "gherkin_dropped_features": [], "increments_since_full": 1}
+    inc["dropped_scripts"].extend(dropped_scripts)
+    inc["gherkin_dropped_features"].extend(gherkin_dropped)
+    inc["gherkin_rerun_features"].extend(gherkin_rerun)
+    doc2["increment"] = inc
+    return doc2
+
+
+def _run_fake_refresh(proj, files, monkeypatch, *,
+                     expect_already_fresh=False):
+    """公开 refresh（假引擎按 --path 解析槽根）在映射模式 auto 下真实
+    走到账本收口：显式设回 auto（conftest 默认 off 会旁路收口）、断言
+    already_fresh 防空过、fresh 且无 ledger_fallback；返回 outcome。"""
+    import subprocess as _sp
+    from godot_qa_toolkit.attrmap import map_contract as mc
+
+    monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+    sp_run = _sp.run
+    _sp.run = _FakeGutRunner(proj)
+    try:
+        out = mc.refresh(str(proj), list(files), timeout_s=60)
+    finally:
+        _sp.run = sp_run
+    if expect_already_fresh:
+        assert out.get("already_fresh") is True, "防空过：应走 already_fresh"
+    else:
+        assert out.get("already_fresh") is False, \
+            "防空过：账本收口必须真实执行"
+    assert out["fresh"] is True
+    assert "ledger_fallback" not in out, "无全量回退"
+    return out
+
+
+class TestH6dReconcile:
+
+    def test_delete_test_script_drops_pointers_no_fallback(
+            self, tmp_path, monkeypatch):
+        """判据 1：删除测试脚本 → 方法与夹具两车道旧指针剔除（S5a）、
+        投影无它；公开 refresh（带被删脚本 files）无 ledger_fallback 且
+        fresh、already_fresh=False 证明收口真实执行（HIGH-1 回归）。"""
+        from godot_qa_toolkit.attrmap import map_status
+
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        ident_b = "res://tests/unit/test_b.gd::test_b"
+        (proj / "tests" / "unit" / "test_b.gd").unlink()
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+            script_idents=["res://tests/unit/test_a.gd"],
+            dropped_scripts=["tests/unit/test_b.gd"])
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        heads = ls.read_heads(str(proj))
+        assert ident_b not in heads["method_heads"], "S5a：方法指针剔除"
+        assert "res://tests/unit/test_b.gd" not in heads["script_heads"], \
+            "S5a：夹具指针剔除"
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert ident_b not in proj_doc["test_verdicts"]
+        assert ident_b not in proj_doc["arms"]["gut_full"]["test_to_lines"]
+        heads_before_refresh = ls.read_heads(str(proj))
+        out = _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch)
+        assert out["already_fresh"] is False, "HIGH-1：收口真实执行"
+        heads = ls.read_heads(str(proj))
+        assert ident_b not in heads["method_heads"], \
+            "HIGH-1：refresh 后方法指针仍剔（对账在收口内）"
+        assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
+        assert map_status.status(str(proj), [])["fresh"] is True
+
+    def test_delete_test_script_refresh_no_files(self, tmp_path,
+                                                 monkeypatch):
+        """判据 1b：同场景不带 files 的公开 refresh 同样无全量回退。"""
+        from godot_qa_toolkit.attrmap import map_status
+
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        (proj / "tests" / "unit" / "test_b.gd").unlink()
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+            script_idents=["res://tests/unit/test_a.gd"],
+            dropped_scripts=["tests/unit/test_b.gd"])
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        out = _run_fake_refresh(proj, [], monkeypatch)
+        assert map_status.status(str(proj), [])["fresh"] is True
+        heads = ls.read_heads(str(proj))
+        assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
+
+    def test_green_zero_line_refresh_both_forms(self, tmp_path,
+                                                monkeypatch):
+        """判据 3b：零行重跑经公开 refresh（带与不带 files）均无全量
+        回退（HIGH-1 同路径负控）。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+            script_idents=["res://tests/unit/test_a.gd"])
+        doc2["increment"]["rerun_scripts"].append("tests/unit/test_b.gd")
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch,
+                          expect_already_fresh=True)
+        _run_fake_refresh(proj, [], monkeypatch,
+                          expect_already_fresh=True)
+
+    def test_delete_feature_refresh_no_fallback(self, tmp_path,
+                                                monkeypatch):
+        """判据 2b：删 feature 形态经公开 refresh（带与不带 files）无
+        全量回退。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        gh_ident = "gherkin://feature/demo::s0"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                              "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"],
+            gherkin_dropped=["demo"])
+        doc2["arms"].pop("gherkin")
+        doc2["arms_state"].pop("gherkin")
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        heads = ls.read_heads(str(proj))
+        assert gh_ident not in heads["method_heads"], "S5a-gh：方法剔除"
+        out = _run_fake_refresh(proj, ["addons/gqt_gherkin/features/"
+                                      "demo.feature"], monkeypatch,
+                                expect_already_fresh=True)
+        assert map_status.status(str(proj), [])["fresh"] is True
+        out2 = _run_fake_refresh(proj, [], monkeypatch,
+                                 expect_already_fresh=True)
+        assert out2["fresh"] is True
+
+    def test_delete_feature_drops_gherkin_pointers(self, tmp_path,
+                                                   monkeypatch):
+        """判据 2：删除 .feature（dropped_features 产物形态）→ gherkin
+        旧指针两车道剔除；组合门新鲜层用 dropped 后臂清空、feature 指纹
+        与盘一致形态（物理删 .feature 触发 recipe pristine 全量，属既有
+        整图门）；公开 refresh 无 ledger_fallback。"""
+        from godot_qa_toolkit.attrmap import map_status
+
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        gh_ident = "gherkin://feature/demo::s0"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                              "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"],
+            gherkin_dropped=["demo"])
+        doc2["arms"].pop("gherkin")
+        doc2["arms_state"].pop("gherkin")
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        heads = ls.read_heads(str(proj))
+        assert gh_ident not in heads["method_heads"], "S5a-gh：方法剔除"
+        assert not [i for i in heads["script_heads"]
+                    if i.startswith("gherkin://")], "S5a-gh：夹具剔除"
+        assert map_status.status(str(proj), [])["fresh"] is True
+        _run_fake_refresh(proj, [], monkeypatch,
+                          expect_already_fresh=True)
+
+    def test_green_zero_line_replaced_no_fallback(self, tmp_path,
+                                                  monkeypatch):
+        """判据 3：重跑后绿色零行（不在行表也不在 verdicts）→ 旧指针被
+        lines={} 记录替换、旧行不在投影、公开 refresh 无回退。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        ident_b = "res://tests/unit/test_b.gd::test_b"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
+            script_idents=["res://tests/unit/test_a.gd"])
+        doc2["increment"]["rerun_scripts"].append("tests/unit/test_b.gd")
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        rec_b = [r for r in ls.current_records(str(proj), lane="test")
+                 if r["identity"] == ident_b][0]
+        assert rec_b["lines"] == {} and rec_b["verdict"] == "green", \
+            "S5b：绿色零行 lines={} 替换"
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert ident_b not in proj_doc["arms"]["gut_full"]["test_to_lines"]
+        _run_fake_refresh(proj, [], monkeypatch,
+                          expect_already_fresh=True)
+
+    def test_gherkin_scenario_zero_line_replaced(self, tmp_path,
+                                                 monkeypatch):
+        """判据 4：重跑的 Gherkin 场景零行 → 旧指针被 lines={} 记录替换
+        （S5b-gh，feature_path 在场）。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        gh_ident = "gherkin://feature/demo::s0"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                              "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"],
+            gherkin_rerun=["demo"])
+        gh_arm = doc2["arms"]["gherkin"]
+        gh_arm["test_to_lines"] = {}
+        gh_arm["line_to_tests"] = {}
+        gh_arm["file_to_tests"] = {}
+        gh_arm["test_to_files"] = {}
+        gh_arm["pairs"] = 0
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        rec = [r for r in ls.current_records(str(proj), lane="test")
+               if r["identity"] == gh_ident][0]
+        assert rec["lines"] == {} and rec["in_universe"] is False, \
+            "S5b-gh：零行场景 lines={} 替换"
+        assert rec["feature_path"] == \
+            "addons/gqt_gherkin/features/demo.feature"
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert gh_ident not in proj_doc["arms"]["gherkin"]["test_to_lines"]
+
+    def test_fixture_lane_pointer_removed_via_script_heads(self, tmp_path):
+        """判据 5：Gherkin 夹具车道指针剔除落在 script_heads（S5a/S7/S8
+        三形态车道分流）。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        gh_ident = "gherkin://feature/demo::s0"
+        gh_window = "gherkin://feature/demo"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                              "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"],
+            gherkin_dropped=["demo"])
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        heads = ls.read_heads(str(proj))
+        assert gh_ident not in heads["method_heads"]
+        assert gh_window not in heads["script_heads"], \
+            "S5a：夹具窗口指针走 script_heads"
+        (tmp_path / "s7").mkdir()
+        proj2 = _proj(tmp_path / "s7")
+        _fresh_full_ledger(proj2)
+        doc3 = _increment_artifact(
+            proj2, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                               "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"])
+        doc3["arms_state"]["gherkin"] = {"state": "invalid",
+                                         "invalid_reason": "x"}
+        li.ingest_writeback(str(proj2), _full_ledger_doc(proj2), doc3,
+                            frozenset())
+        heads2 = ls.read_heads(str(proj2))
+        assert gh_ident not in heads2["method_heads"], \
+            "S7：invalid 方法指针剔除"
+        assert gh_window not in heads2["script_heads"], \
+            "S7：invalid 夹具窗口指针走 script_heads"
+
+    def test_migration_rerun_no_stale_identity(self, tmp_path):
+        """判据 6：迁移场景（无账本）重跑不留下旧身份（S5×S6 回归）。"""
+        proj = _proj(tmp_path)
+        ident_a = "res://tests/unit/test_a.gd::test_a"
+        ident_b = "res://tests/unit/test_b.gd::test_b"
+        baseline = _full_ledger_doc(proj)
+        artifact = _doc(proj, gut_idents=[ident_a],
+                        script_idents=["res://tests/unit/test_a.gd"])
+        artifact["increment"] = {
+            "rerun_scripts": ["tests/unit/test_a.gd"],
+            "dropped_scripts": ["tests/unit/test_b.gd"],
+            "rerun_executions": [], "gherkin_rerun_features": [],
+            "gherkin_dropped_features": [], "increments_since_full": 1}
+        li.ingest_writeback(str(proj), baseline, artifact, frozenset())
+        heads = ls.read_heads(str(proj))
+        assert ident_b not in heads["method_heads"], "S5a：迁移剔除"
+        assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert ident_b not in proj_doc["test_verdicts"]
+        assert ident_a in proj_doc["test_verdicts"], "S6：重跑身份正常"
+
+    def test_migration_partial_rerun_preserves_non_rerun(self, tmp_path):
+        """DEF-6（H-6(b) 落地判据）：无 heads 首次迁移只重跑一部分测试
+        → 未重跑身份原样继承（判定/行覆盖取写回前文档原值、input_files
+        取写回前快照 sha 不按当前盘重算），重跑判定以新结果替换。"""
+        proj = _proj(tmp_path)
+        ident_a = "res://tests/unit/test_a.gd::test_a"
+        ident_b = "res://tests/unit/test_b.gd::test_b"
+        before = _full_ledger_doc(proj)
+        before["test_verdicts"] = {
+            ident_a: {"verdict": "red"},
+            ident_b: {"verdict": "red", "classification": "regression"}}
+        before_sha = before["file_sha256"]["prod.gd"]
+        # 写回后当前盘漂移：未重跑记录的 input_files 仍须是快照 sha
+        (proj / "prod.gd").write_text(
+            "extends Node\nfunc f() -> void:\n\tpass\n# drift\n",
+            encoding="utf-8")
+        artifact = _increment_artifact(
+            proj, gut_idents=[ident_a],
+            script_idents=["res://tests/unit/test_a.gd"])
+        # 真实续新产物的形态：未重跑身份的旧行会被并入产物行表（携带），
+        # 但产物 verdicts 只含本轮重跑结果——正是 DEF-6 的 seen 污染源
+        artifact["arms"]["gut_full"]["test_to_lines"][ident_b] = \
+            before["arms"]["gut_full"]["test_to_lines"][ident_b]
+        li.ingest_writeback(str(proj), before, artifact, frozenset())
+        heads = ls.read_heads(str(proj))
+        assert ident_b in heads["method_heads"], \
+            "DEF-6：未重跑身份继承进账本"
+        rec_a = [r for r in ls.current_records(str(proj), lane="test")
+                 if r["identity"] == ident_a][0]
+        rec_b = [r for r in ls.current_records(str(proj), lane="test")
+                 if r["identity"] == ident_b][0]
+        assert rec_a["verdict"] == "green", "重跑判定以新结果替换"
+        assert rec_b["verdict"] == "red" and \
+            rec_b["classification"] == "regression", \
+            "未重跑判定原样保留（写回前原值）"
+        assert rec_b["lines"] == {"prod.gd": [2]}, \
+            "未重跑行覆盖取写回前原值"
+        assert rec_b["input_files"]["prod.gd"] == before_sha, \
+            "未重跑 input_files 取写回前快照（不按当前盘重算）"
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert proj_doc["test_verdicts"][ident_a] == {"verdict": "green"}
+        assert proj_doc["test_verdicts"][ident_b] == {
+            "verdict": "red", "classification": "regression"}
+
+    def test_refresh_exports_projection_when_map_file_missing(self,
+                                                             tmp_path,
+                                                             monkeypatch):
+        """DEF-7（I2 落地判据）：账本新鲜但导出文件被删 → refresh 零引擎
+        补导出：fresh=True 且 already_fresh、全程零引擎拉起（导出不是重
+        建）、地图文件落盘并可经现行装载函数读回、test_verdicts 与账本
+        投影一致、status 仍 fresh。"""
+        from godot_qa_toolkit.attrmap import map_contract as mc
+        from godot_qa_toolkit.measurement import shadowio as _meas_shadowio
+        from godot_qa_toolkit.attrmap.map_source import load_map
+
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        (proj / ".qa-cache" / "attribution-map.json").unlink()
+        engine_calls: list = []
+
+        def _no_engine(*a, **k):
+            engine_calls.append(a)
+            raise AssertionError("零引擎：refresh 导出路径不得拉起引擎")
+
+        monkeypatch.setattr(_meas_shadowio, "spawn_godot", _no_engine)
+        out = mc.refresh(str(proj), [], timeout_s=60)
+        assert out["fresh"] is True and out.get("already_fresh") is True
+        assert engine_calls == [], "零引擎：导出不是重建"
+        doc_file = load_map(str(proj / ".qa-cache"
+                                 / "attribution-map.json"))
+        proj_doc = lp.project_legacy_doc(str(proj))
+        assert doc_file["test_verdicts"] == proj_doc["test_verdicts"]
+        assert map_status.status(str(proj), [])["fresh"] is True

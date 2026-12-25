@@ -146,3 +146,11 @@ class MapView:
     def projection_inputs(self, rel: str) -> "list[int]":
         return list((self.doc.get("instrumentable_lines") or {}).get(rel)
                     or [])
+
+    # ---- SEE-1805 D11：新增公开查询（薄委托，旧 4 方法签名零变）
+    def line_to_features(self, rel: str, line: int) -> dict:
+        """按行查覆盖它的测试与 feature（过期显式标出、保留数据不拒查；
+        夹具窗口 script_windows 单列）。"""
+        from .ledger_query import line_to_features as _impl
+
+        return _impl(self.project_root, rel, line)

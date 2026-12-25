@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/gdself.py`、`src/godot_qa_toolkit/gdscan.py`
 > **关联契约**：[measure-run.md](../contracts/measure-run.md) §6（增量失效面）、[measure-map.md](../contracts/measure-map.md)（变更车道与测试车道的成员资格）；`mutation/gdself_stats.py` 的 deferred 登记见[契约入口](../contract.md) §3
 > **关联决策**：[ADR-0028](../adr/0028-gdself-full-path-sources-unindexed-targets-query-targets.md)；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-24，源码 `ce7080fc`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-25，源码 `6dfc53a0`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -26,9 +26,10 @@ flowchart LR
   QC --> MD["map_decision.py"]
   QC --> STATS["mutation/gdself_stats.py（未接线）"]
   QT --> T["tests/"]
+  QT --> LK["attrmap/ledger_key.py（输入超集 BFS）"]
 ```
 
-读图：`build_index` 读全部 `.gd`、`.tscn`、`.tres` 与三个配置文件，产出 `files`（键是 casefold 的 `res://<相对路径>`），另有 `autoloads`、`uid_literals`、`build_elapsed_s`。`query_consumers` 从目标出发逐跳找消费者，`map_decision.py` 用它取静态直连候选；`query_targets` 是反方向，`src/` 内没有读取点，登记见[契约入口](../contract.md) §3.2。
+读图：`build_index` 读全部 `.gd`、`.tscn`、`.tres` 与三个配置文件，产出 `files`（键是 casefold 的 `res://<相对路径>`），另有 `autoloads`、`uid_literals`、`build_elapsed_s`。`query_consumers` 从目标出发逐跳找消费者，`map_decision.py` 用它取静态直连候选；`query_targets` 是反方向，`src/` 内由 `attrmap/ledger_key.py` 的输入超集 BFS 调用（也被测试直调）。
 
 ### 2.1 收录范围
 

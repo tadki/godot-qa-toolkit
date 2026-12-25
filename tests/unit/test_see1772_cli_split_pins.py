@@ -52,7 +52,6 @@ CLI_SPLIT_MAP = {
         "_kill_bail_flag", "_baseline_break_config",
         "_warn_mutation_timeout", "_parsed_select_lines",
         "_reuse_coverage_flag", "_dispatch_mutation",
-        "_run_mutation_serial", "_run_mutation_serial_body",
     ],
     "cli_measure_risk": [
         "_risk_targets_outside_map_universe", "_load_performance_input",
@@ -214,3 +213,15 @@ def test_blueprint_equals_facade_reexports():
     diff_mapped = mapped - imported
     assert not diff_imported,         f"cli.py 再导出但蓝图未登记: {sorted(diff_imported)}"
     assert not diff_mapped,         f"蓝图登记但 cli.py 未再导出: {sorted(diff_mapped)}"
+
+
+def test_serial_entry_defined_at_executor():
+    """SEE-1814：串行编排入口与请求单点落 executor（不进 CLI 拆分蓝图、
+    不经 cli.py 再导出）；CLI 家族不再自带串行体。"""
+    import godot_qa_toolkit.cli_mutation_run as cli_mutation_run
+    from godot_qa_toolkit.mutation import executor
+
+    assert callable(executor.run_mutation_serial)
+    assert callable(executor.serial_request)
+    assert not hasattr(cli_mutation_run, "_run_mutation_serial")
+    assert not hasattr(cli_mutation_run, "_run_mutation_serial_body")

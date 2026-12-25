@@ -125,80 +125,39 @@ class TestCheckBaselinePlanOnly:
 
 
 class TestFailOnRedWiring:
+    def _serial_cli(self, tmp_path, monkeypatch, extra):
+        """SEE-1814：串行入口在 executor；合流逻辑仍在 CLI 旗标归一，
+        故经公开的 cli.cmd_mutation 取证——显式 --jobs 1 + --select full
+        保证派发落串行分支，dry-run 过 plan 门。"""
+        from godot_qa_toolkit import cli
+        from godot_qa_toolkit.cli import build_parser
+        from godot_qa_toolkit.mutation import executor as executor_mod
+
+        captured: dict = {}
+
+        def spy_run_mutation(**k):
+            captured["break_on"] = k.get("break_on_baseline_failure")
+            return {"tool": "mutation", "ok": True, "summary": {},
+                    "failures": []}
+
+        monkeypatch.setattr(executor_mod, "run_mutation", spy_run_mutation)
+        target = tmp_path / "calc.gd"
+        target.write_text("func add(a, b):\n\treturn a + b\n")
+        args = build_parser().parse_args(
+            ["mutation", str(target), "--project-root", str(tmp_path),
+             "--jobs", "1", "--select", "full", "--dry-run",
+             "--budget", "1", "--timeout", "60", *extra])
+        cli.cmd_mutation(args)
+        return captured
+
     def test_fail_on_red_or_break_on_passed(self, tmp_path, monkeypatch):
         """--fail-on-red-baseline 与 break-on 通道合流（快速失败语义）：
         run_mutation 收到 break_on_baseline_failure=True。"""
-        from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import runner as runner_mod
-
-        captured: dict = {}
-
-        def spy_run_mutation(**k):
-            captured["break_on"] = k.get("break_on_baseline_failure")
-            return {"tool": "mutation", "ok": True, "summary": {},
-                    "failures": []}
-
-        monkeypatch.setattr(runner_mod, "run_mutation", spy_run_mutation)
-
-        class _Args:
-            files = [str(tmp_path / "calc.gd")]
-            project_root = str(tmp_path)
-            budget = 1
-            timeout = 60
-            dry_run = True
-            tests = None
-            jobs = None
-            binary_kind = None
-            timing_store = None
-            mutation_warning = 50
-            timeout_factor = 2.0
-            mutate_all = False
-            worker_channel = False
-            select_mode = "full"
-            break_on_baseline_failure = False
-            fail_on_red_baseline = True
-            kill_bail = None
-            mutation = None
-            lines = None
-            reuse_coverage = True
-
-        cli._run_mutation_serial(_Args(), "linux")
+        captured = self._serial_cli(tmp_path, monkeypatch,
+                                    ["--fail-on-red-baseline"])
         assert captured["break_on"] is True
 
     def test_break_on_alone_still_passed(self, tmp_path, monkeypatch):
-        from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import runner as runner_mod
-
-        captured: dict = {}
-
-        def spy_run_mutation(**k):
-            captured["break_on"] = k.get("break_on_baseline_failure")
-            return {"tool": "mutation", "ok": True, "summary": {},
-                    "failures": []}
-
-        monkeypatch.setattr(runner_mod, "run_mutation", spy_run_mutation)
-
-        class _Args:
-            files = [str(tmp_path / "calc.gd")]
-            project_root = str(tmp_path)
-            budget = 1
-            timeout = 60
-            dry_run = True
-            tests = None
-            jobs = None
-            binary_kind = None
-            timing_store = None
-            mutation_warning = 50
-            timeout_factor = 2.0
-            mutate_all = False
-            worker_channel = False
-            select_mode = "full"
-            break_on_baseline_failure = True
-            fail_on_red_baseline = False
-            kill_bail = None
-            mutation = None
-            lines = None
-            reuse_coverage = True
-
-        cli._run_mutation_serial(_Args(), "linux")
+        captured = self._serial_cli(tmp_path, monkeypatch,
+                                    ["--break-on-baseline-failure"])
         assert captured["break_on"] is True

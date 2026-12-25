@@ -84,7 +84,7 @@ from .executor_impl import (  # noqa: F401
     _impl_serial_gate, _impl_fast_path, _project_host_wait,
     _merge_chunk_diagnostics, _VERDICT_SUMMARY_KEY, _inject_reused,
     _inject_selection_block, _inject_uncovered, _inject_diff_disclosure,
-    _inject_one,
+    _inject_one, run_mutation_serial, serial_request,
 )
 
 # 进程池工厂缝（tests setattr 注入替身；§4.6 P2 收敛：裸类赋值改惰性解析）。
@@ -529,9 +529,7 @@ def _gate_serial_dispatch(files, project_root, *, budget, timeout_s,
     if total == 0 or 0 < total <= jobs or cost_serial:
         # SEE-1809 返修：串行面改走 resolve_entry_plan 复用入口窗口。
         from ..gutexec import perf
-        serial_plan = perf.resolve_entry_plan("mutation_serial", {
-            "entry": "mutation_serial", "units": {"engine": 1},
-            "timeout_s": timeout_s, "project_root": project_root})
+        serial_plan = perf.resolve_entry_plan("mutation_serial", serial_request(timeout_s, project_root))
         with perf.hold(serial_plan) as serial_hold:
             r = run_mutation(files[0], project_root, budget=budget,
                              timeout_s=timeout_s, dry_run=False,
@@ -696,11 +694,8 @@ def _run_mutation_files_impl(
     with ExitStack() as _stack:
         serial_hold = None
         if jobs == 1 and not dry_run:
-            serial_hold = _stack.enter_context(perf.hold(
-                perf.resolve_entry_plan("mutation_serial", {
-                    "entry": "mutation_serial", "units": {"engine": 1},
-                    "timeout_s": timeout_s,
-                    "project_root": project_root})))
+            serial_hold = _stack.enter_context(perf.hold(perf.resolve_entry_plan(
+                "mutation_serial", serial_request(timeout_s, project_root))))
         def _attach_serial_perf(env):
             if serial_hold is not None:
                 for r in env.get("results") or []:

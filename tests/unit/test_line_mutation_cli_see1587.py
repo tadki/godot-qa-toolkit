@@ -344,7 +344,7 @@ def test_select_line_goes_through_orchestration_not_serial_fast_path(
         return {"results": [{"summary": {}}], "jobs": 1, "ok": True}
 
     monkeypatch.setattr(ex, "run_mutation_files", _fake_run_files)
-    monkeypatch.setattr(cli_mutation_run, "_run_mutation_serial",
+    monkeypatch.setattr(ex, "run_mutation_serial",
                         lambda *a, **k: calls.setdefault("mode", "serial"))
     cli._dispatch_mutation(args, "linux")
     assert calls.get("mode") == "files"

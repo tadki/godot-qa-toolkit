@@ -683,3 +683,74 @@ def _inject_one(r: dict, ctx: dict) -> None:
     s["kill_rate"] = round(s["killed"] / total, 4) if total else 0.0
     r["ok"] = (s["survived"] == 0 and s["timeout"] == 0
                and s["run_errors"] == 0 and s["suspect"] == 0)
+
+
+def serial_request(timeout_s, project_root) -> dict:
+    """串行档预算请求单点：executor 内三处串行租约（显式 `--jobs 1` 整段
+    租约、成本/规模仲裁退串行、单文件串行命令入口）共用同一请求字面。"""
+    return {"entry": "mutation_serial", "units": {"engine": 1},
+            "timeout_s": timeout_s, "project_root": project_root}
+
+
+def run_mutation_serial(
+    file_path: str, project_root: str, *, budget: int = 50,
+    timeout_s: int = 600, dry_run: bool = False,
+    tests_glob: "str | None" = None, timing_store=None,
+    binary_kind: "str | None" = None, mutation_warning: "int | None" = None,
+    timeout_factor: "float | None" = None, mutate_all: bool = False,
+    reuse_coverage: bool = True, worker_channel: "bool | None" = None,
+    select_mode: str = "full", break_on_baseline_failure: bool = False,
+    baseline_break_trigger: str = DEFAULT_BASELINE_DIRTY_TRIGGER,
+    kill_bail: "bool | None" = None, select_ids: "list[str] | None" = None,
+    select_lines: "list[int] | None" = None, jobs: "int | None" = None,
+    caliper: "bool | None" = None,
+    command_started_monotonic: "float | None" = None,
+    precomputed_plan: "dict | None" = None,
+) -> dict:
+    """单文件串行命令入口（SEE-1814）：卡尺/单点寻址与显式串行选面的
+    编排单点——TimingStore 构造、run 从零、串行档租约、诊断尾投影都在
+    executor 核心；返回 flat 单文件契约（非信封）。多位点 `--lines` 显式
+    `--jobs > 1` 的并行在 runner 内编排（卡尺面不在此持租约）。
+
+    `timing_store` 为 None 且非 dry-run 时在入口内构造（调用方给了就用其
+    的）；`caliper` 为 None 时按实参推断，CLI 显式传入以与旗标判定严格
+    同式（`--mutation` 空串与 `--lines` 并存时不随 select_ids 真值折叠）。"""
+    from contextlib import nullcontext
+    from ..timing import TimingStore
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from .run_lifecycle import project_run_diagnostics, reset_run_state
+    from ..gutexec import perf
+    # SEE-1356 L1：dry-run 跳过 timing store 读写；未给 store 的非 dry
+    # 请求在 run 从零之前构造（与原 CLI 串行体同式、同先后）。
+    if timing_store is None and not dry_run:
+        timing_store = TimingStore(project_root, file_path, "mutation",
+                                   tests_glob, binary_kind=binary_kind)
+    reset_run_state(project_root)
+    if caliper is None:
+        caliper = (select_ids is None and select_lines is not None
+                   and int(jobs or 0) > 1)
+    scope = (nullcontext((None, None)) if caliper
+             else perf.lease_scope(
+                 serial_request(int(timeout_s or 600), project_root), dry_run))
+    with scope as (hold_obj, dry_block):
+        # 全关键字调用：与原 CLI 串行体同形（测试桩 `spy(**kwargs)` 不变）。
+        r = executor.run_mutation(
+            file_path=file_path, project_root=project_root,
+            budget=budget, timeout_s=timeout_s,
+            dry_run=dry_run, tests_glob=tests_glob,
+            precomputed_plan=precomputed_plan, timing_store=timing_store,
+            binary_kind=binary_kind, mutation_warning=mutation_warning,
+            timeout_factor=timeout_factor, mutate_all=mutate_all,
+            select_ids=select_ids, select_lines=select_lines,
+            reuse_coverage=reuse_coverage, worker_channel=worker_channel,
+            select_mode=select_mode,
+            break_on_baseline_failure=break_on_baseline_failure,
+            baseline_break_trigger=baseline_break_trigger, kill_bail=kill_bail,
+            jobs=jobs, command_started_monotonic=command_started_monotonic)
+        if hold_obj is not None:
+            r["summary"]["perf"] = hold_obj.disclosure()
+        elif dry_block is not None:
+            r["summary"]["perf"] = dry_block
+    r["summary"].setdefault("jobs", 1)
+    project_run_diagnostics(r["summary"])
+    return r

@@ -1127,14 +1127,12 @@ def test_r9_env_switches_restored_after_serial_mutation(monkeypatch,
     （旧通道是写 env 再 finally 恢复；新通道零写）——同进程后续操作天然
     不再带上前一个命令的开关。旗标→消费点的注入语义由 cmd_mutation 层
     槽包裹钉（test_see1667_intolerant_wiring_u2 / test_see1773_run_switches）
-    承担；本测试直接调 serial，槽为空，域消费点按 env 用户配置面回退。"""
-    import argparse
+    承担；本测试直接调串行入口（SEE-1814 起为 executor 公开入口
+    run_mutation_serial），槽为空，域消费点按 env 用户配置面回退。"""
     import os
-    from types import SimpleNamespace
 
-    import godot_qa_toolkit.cli as cli_mod
     from godot_qa_toolkit import run_switches as rs_mod
-    from godot_qa_toolkit.mutation import runner as runner_mod
+    from godot_qa_toolkit.mutation import executor as executor_mod
 
     seen: dict = {}
 
@@ -1142,17 +1140,14 @@ def test_r9_env_switches_restored_after_serial_mutation(monkeypatch,
         seen["slot"] = rs_mod.get_active_switches()
         return {"summary": {"jobs": 1}}
 
-    monkeypatch.setattr(runner_mod, "run_mutation", fake_run_mutation)
-    args = SimpleNamespace(
-        check_baseline=True, fail_on_red_baseline=True,
-        intolerant_tests=None, auto_prepare=False, dry_run=True,
-        files=["x.gd"], project_root=str(tmp_path), tests=None, budget=1,
-        timeout=1, mutation_warning=None, timeout_factor=1.0,
-        mutate_all=False, mutation=None, select_mode="line",
-        worker_channel=False)
+    monkeypatch.setattr(executor_mod, "run_mutation", fake_run_mutation)
     os.environ.pop("GQT_MUTATION_CHECK_BASELINE", None)
     os.environ.pop("GQT_MEASUREMENT_FAIL_ON_RED_BASELINE", None)
-    result = cli_mod._run_mutation_serial(args, "gdscript")
+    # 原实参逐项对应：dry-run、budget=1、timeout=1、默认选面 line、旗标缺省。
+    result = executor_mod.run_mutation_serial(
+        "x.gd", str(tmp_path), budget=1, timeout_s=1, dry_run=True,
+        mutation_warning=None, timeout_factor=1.0, mutate_all=False,
+        binary_kind="gdscript", select_mode="line")
     assert seen == {"slot": None}
     assert result["summary"]["jobs"] == 1
     assert "GQT_MUTATION_CHECK_BASELINE" not in os.environ

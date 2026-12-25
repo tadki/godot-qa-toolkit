@@ -29,9 +29,11 @@ flowchart TB
     SESSION --> WS
     ENGINE --> DIGEST["digest.py"]
     CALLER -.-> LEDGER["diagnostics_ledger：GUT 诊断累积面，按域分桶"]
+    CALLER --> SLOT["exec_slot：执行隔离槽"]
+    SLOT --> ENGINE
 ```
 
-读图：业务包不直接拉引擎，全部经三个入口之一；三个入口最终都落到 `engine.py` 的进程创建原语。选面投影与输出判定是冷、常驻两侧共用的两块；`workspace` 的槽克隆原语由调用方在建工作区时使用，本图只画入口对它的依赖。各业务包另直接读写 `diagnostics_ledger` 的累积面（§5.1），不经三个入口，图上用虚线表示。
+读图：业务包拉引擎经三个入口之一，最终落到 `engine.py` 原语；选面投影与输出判定冷、常驻共用。虚线为业务包直读写 `diagnostics_ledger`（§5.1）；实线的 `exec_slot`（§2.6，测量腿直调取槽同步）模块级依赖 `engine`；`workspace` 克隆原语仍由建工作区时调用。
 
 | 模块 | 承载 |
 |---|---|

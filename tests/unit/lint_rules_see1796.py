@@ -212,4 +212,3 @@ def perf_pool_baseline_stale(files) -> list:
         elif n < base:
             out.append(f"P2 基线条目 {key} {base}->{n}——只摘不增，摘除登记")
     return out
-

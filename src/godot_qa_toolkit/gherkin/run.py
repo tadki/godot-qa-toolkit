@@ -11,15 +11,12 @@ gherkin/generated），跑完即弃；输出经归因 manifest 回译为统一�
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
-
-from contextlib import contextmanager
-
-import functools
 
 from . import OPS_VERSION
 from .compile import GENERATED_DIR, WORKER_FILENAME, sha256_of
@@ -321,7 +318,6 @@ def gherkin_perf_entry(entry: str):
     首参、timeout_s kwarg）在执行前申请/持有 1 份引擎包络租约（CLI 经
     入口门窗口复用；库直调自 ask 受预算约束），返回值自挂 perf 披露。
     预算失败经 `Hold` 具名上抛（由 CLI 出口翻译短码信封）。"""
-    import functools
     import inspect
 
     def deco(fn):

@@ -542,5 +542,3 @@ class TestSee1811Cr1SummaryPerf:
         doc = json.loads(out.out)
         assert doc.get("ok") is True, doc
         self._assert_perf_block(doc, "measure_diagnose")
-
-

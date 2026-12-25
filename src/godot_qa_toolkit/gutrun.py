@@ -622,7 +622,6 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
     spawns: list[dict | None] = [None] * len(shards)
     failures: list[dict] = []
     previous_handlers = _install_interrupt_handlers()
-    perf_block = None
     try:
         if perf_plan is not None:
             def _shard_one(pair):
@@ -633,10 +632,9 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
             with _perf.hold(perf_plan) as h:
                 results = h.fanout(_shard_one, list(enumerate(shards)),
                                    key="shard")
-            perf_block = h.disclosure()
             # SEE-1811 §SPEC-023：命令级披露登记给统一出口
             # （cli_envelope._emit 单点投影），处理器不再手工拼 summary。
-            _perf.note_command_perf_block(perf_block)
+            _perf.note_command_perf_block(h.disclosure())
         else:
             with _perf.plain_thread_pool(len(shards)) as pool:
                 futures = [
@@ -655,7 +653,7 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
             "interrupted"))
     finally:
         _restore_interrupt_handlers(previous_handlers)
-    return records, spawns, failures, perf_block
+    return records, spawns, failures
 
 
 def _run_summary(args: argparse.Namespace, face: str,
@@ -722,7 +720,7 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
                                     str(e)))
     if isinstance(executed, int):
         return executed
-    records, spawns, failures, _perf_block = executed
+    records, spawns, failures = executed
     # SEE-1728 工作项 A「等价情形」：全剔片（预检把该片脚本全部剔出）不参与
     # ok 判定；整次运行一个测试都没跑（无有效片）才是 not_run fail-close。
     active = [r for r in records if not _shard_record_fully_dropped(r)]

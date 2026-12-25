@@ -407,9 +407,6 @@ class TestMed1GherkinEnvelope:
 
         monkeypatch.setattr(ghrun, "run_suite", _fake_run_suite)
         perf.open_command_scope()
-        with open(str(tmp_path / "med1dbg.txt"), "w") as fh:
-            fh.write("pre-cmd: scope=%r slot=%r\n" % (
-                perf.command_scope_open(), perf.command_perf_block()))
         assert perf.command_perf_block() is None, "scope 开启时槽应已清空"
         try:
             args = types.SimpleNamespace(

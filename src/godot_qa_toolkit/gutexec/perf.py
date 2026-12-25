@@ -770,6 +770,7 @@ __all__ = [
     "read_engine_vmhwm_mib", "cli_entry_gate", "clamp_shards",
     "measure_run_request", "measure_entry_gate", "record_engine_sample",
     "release_entry_plan", "record_py_worker_sample",
-    "thread_window_plan",
+    "thread_window_plan", "snapshot_cached", "slot_capacity_decision",
+    "gate_wait_decision", "plain_thread_pool",
     "session_resident_slot_acquire", "session_resident_slot_release",
 ]

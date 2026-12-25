@@ -262,6 +262,48 @@ def _last_measured_cost(doc: dict) -> "str | float":
     return "unknown"
 
 
+def _ledger_factor_text(m) -> str:
+    """账本层失配文案（文件路径与记录 identity 可查）。先赋值再插值
+    （§SPEC-066：跨行单引号 f-string 是 3.12+ 语法）。"""
+    tail = m.get("file") if m.get("file") is not None \
+        else (m.get("field") or m.get("kind"))
+    return f"ledger_record:{m.get('identity')}:{m.get('reason')}:{tail}"
+
+
+def _doc_or_projection(root):
+    """地图文件可读用地图；``BaselineSourceError``（旧图缺席）回投影。"""
+    try:
+        return _load_map_doc(root)
+    except BaselineSourceError:
+        from .ledger_projection import project_legacy_doc
+
+        return project_legacy_doc(root)
+
+
+def _gate_outcome(plan, rec) -> "tuple[bool, object, object]":
+    """读门合成：plan 干净且账本记录新鲜才 fresh；``would_refresh``/
+    ``reason`` 如实透传 plan（不硬编码 ``increment``），账本过期以
+    ``increment``/``ledger_records_stale`` 具名。"""
+    fresh = (plan.would_refresh is None) and rec["fresh"]
+    would_refresh = plan.would_refresh \
+        if plan.would_refresh is not None \
+        else ("increment" if not rec["fresh"] else None)
+    reason = plan.reason if plan.reason is not None \
+        else ("ledger_records_stale" if not rec["fresh"] else None)
+    return fresh, would_refresh, reason
+
+
+def _attach_view(root, out) -> None:
+    """fresh 时附 ``view``（零引擎投影装载）。"""
+    from .ledger_projection import project_legacy_doc
+    from .map_source import default_map_path
+
+    pdoc = project_legacy_doc(root)
+    if isinstance(pdoc, dict):
+        out["view"] = MapView(root, pdoc, map_path=map_path(
+            Path(root)) or default_map_path(Path(root)))
+
+
 def _evaluate_fresh(root: str, files: "list[str]",
                     env_subkey_provider=None) -> dict:
     """组合读门（SEE-1805 R2，单源）：``_build_plan`` 现行六面及因素
@@ -277,10 +319,7 @@ def _evaluate_fresh(root: str, files: "list[str]",
     if read_heads(root) is None:
         raise RuntimeError(
             "_evaluate_fresh requires ledger heads (caller checks)")
-    try:
-        doc = _load_map_doc(root)
-    except BaselineSourceError:
-        doc = project_legacy_doc(root)
+    doc = _doc_or_projection(root)
     if doc is None:
         return {"present": False, "fresh": False,
                 "factors": ["no attribution map and no ledger projection"],
@@ -291,20 +330,9 @@ def _evaluate_fresh(root: str, files: "list[str]",
     plan = _build_plan(root, doc, files)
     rec = collect_ledger_record_mismatches(
         root, env_subkey_provider=env_subkey_provider)
-    ledger_factors = []
-    for m in rec["mismatches"]:
-        # 先赋值再插值（§SPEC-066：跨行单引号 f-string 是 3.12+ 语法）
-        tail = m.get("file") if m.get("file") is not None \
-            else (m.get("field") or m.get("kind"))
-        ledger_factors.append(
-            f"ledger_record:{m.get('identity')}:{m.get('reason')}:{tail}")
+    ledger_factors = [_ledger_factor_text(m) for m in rec["mismatches"]]
     factors = list(plan.factors) + ledger_factors
-    fresh = (plan.would_refresh is None) and rec["fresh"]
-    would_refresh = plan.would_refresh \
-        if plan.would_refresh is not None \
-        else ("increment" if not rec["fresh"] else None)
-    reason = plan.reason if plan.reason is not None \
-        else ("ledger_records_stale" if not rec["fresh"] else None)
+    fresh, would_refresh, reason = _gate_outcome(plan, rec)
     out = {"present": True, "fresh": fresh, "factors": factors,
            "would_refresh": would_refresh, "reason": reason,
            "scope": sorted({f.split(":", 1)[0] for f in factors}),
@@ -313,12 +341,7 @@ def _evaluate_fresh(root: str, files: "list[str]",
                           for f in plan.factors] + rec["mismatches"],
            "stale_records": rec["stale_records"]}
     if fresh:
-        from .map_source import default_map_path
-
-        pdoc = project_legacy_doc(root)
-        if isinstance(pdoc, dict):
-            out["view"] = MapView(root, pdoc, map_path=map_path(
-                Path(root)) or default_map_path(Path(root)))
+        _attach_view(root, out)
     return out
 
 

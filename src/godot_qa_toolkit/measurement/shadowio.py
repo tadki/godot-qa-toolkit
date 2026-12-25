@@ -571,6 +571,26 @@ def read_attr_durations(root: Path, run_uuid: str, xdg_homes: list[str],
     return out
 
 
+def _slot_identity(raw) -> str:
+    """注册表值 → 身份（``"kind\\tidentity"`` 或裸身份）。"""
+    raw = str(raw)
+    return raw.partition("\t")[2] if "\t" in raw else raw
+
+
+def _join_slot_usecs(tables, pid, by_slot) -> "list[tuple[str, float]]":
+    """单 pid：注册表 join 耗时 → ``[(identity, seconds)]``（slot 无记录
+    跳过）。"""
+    joined: "list[tuple[str, float]]" = []
+    for lane_table in (tables[0], tables[1]):
+        for slot, usec in (by_slot or {}).items():
+            raw = (lane_table.get(pid) or {}).get(int(slot))
+            if not raw:
+                continue
+            joined.append((_slot_identity(raw),
+                           float(usec) / 1_000_000.0))
+    return joined
+
+
 def durations_by_identity(tables: tuple, durations: dict
                           ) -> dict[str, float]:
     """槽位驻留 → 身份耗时（秒）：注册表 `slot → "kind\\tidentity"` join
@@ -578,16 +598,9 @@ def durations_by_identity(tables: tuple, durations: dict
     重复驻留不叠加）。"""
     out: dict[str, float] = {}
     for pid, by_slot in (durations or {}).items():
-        for lane_table in (tables[0], tables[1]):
-            for slot, usec in (by_slot or {}).items():
-                raw = (lane_table.get(pid) or {}).get(int(slot))
-                if not raw:
-                    continue
-                raw = str(raw)
-                ident = raw.partition("\t")[2] if "\t" in raw else raw
-                seconds = float(usec) / 1_000_000.0
-                if ident not in out or seconds > out[ident]:
-                    out[ident] = seconds
+        for ident, seconds in _join_slot_usecs(tables, pid, by_slot):
+            if ident not in out or seconds > out[ident]:
+                out[ident] = seconds
     return out
 
 

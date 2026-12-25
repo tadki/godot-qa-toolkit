@@ -196,15 +196,18 @@ def st_dev_ino(p: Path) -> tuple:
     return (st.st_dev, st.st_ino)
 
 
+def _stat_of(path):
+    """``os.stat`` 或 None（悬空/不可达）。"""
+    try:
+        return os.stat(path)
+    except OSError:
+        return None
+
+
 def _dangling_policy(entry_path: Path, disclosure: dict) -> None:
     """悬空链接处置（shadow 契约同形）：所在目录可写 → 跳过并计入
     ``dangling_links_removed``（等价旧「移除」语义，源树不动）；只读
     目录 → 具名失败（旧路径「无法移除」同名文案锚点保留）。"""
-    try:
-        os.stat(entry_path)
-        return
-    except OSError:
-        pass
     parent = entry_path.parent
     if os.access(parent, os.W_OK):
         disclosure["dangling_links_removed"] += 1
@@ -214,6 +217,37 @@ def _dangling_policy(entry_path: Path, disclosure: dict) -> None:
         f"parent directory is read-only")
 
 
+def _dangling_disclose(entry, disclosure) -> None:
+    """悬空时按 ``_dangling_policy`` 处置（disclosure 可为 None）。"""
+    if disclosure is not None:
+        _dangling_policy(Path(entry.path), disclosure)
+
+
+def _symlink_dir_iter(entry, st, seen_dirs, prefix, disclosure):
+    """symlink 目录解引用实拷下钻（visited 环守卫）。"""
+    real = Path(os.path.realpath(entry.path))
+    marker = (st.st_dev, st.st_ino)
+    if marker in seen_dirs:
+        return
+    seen_dirs.add(marker)
+    yield from _iter_source_files(
+        real, seen_dirs, prefix + entry.name + "/", disclosure)
+
+
+def _iter_symlink_entry(entry, seen_dirs, prefix, disclosure):
+    """symlink 条目解引用（yield (rel, src, True)）：悬空按
+    ``_dangling_policy`` 处置；目录解引用实拷下钻（visited 环守卫）。"""
+    st = _stat_of(entry.path)
+    if st is None:
+        _dangling_disclose(entry, disclosure)
+        return
+    if os.path.isdir(entry.path):
+        yield from _symlink_dir_iter(entry, st, seen_dirs, prefix,
+                                     disclosure)
+        return
+    yield (prefix + entry.name, Path(entry.path), True)
+
+
 def _iter_source_files(source: Path, seen_dirs: set, prefix: str = "",
                        disclosure: "dict | None" = None):
     """源树受控遍历（yield (rel_posix, src_path, is_symlink)）：symlink
@@ -221,23 +255,8 @@ def _iter_source_files(source: Path, seen_dirs: set, prefix: str = "",
     悬空链接按 ``_dangling_policy`` 处置。"""
     for entry in sorted(os.scandir(source), key=lambda e: e.name):
         if entry.is_symlink():
-            try:
-                st = os.stat(entry.path)
-            except OSError:
-                if disclosure is not None:
-                    _dangling_policy(Path(entry.path), disclosure)
-                continue
-            if os.path.isdir(entry.path):
-                real = Path(os.path.realpath(entry.path))
-                marker = (st.st_dev, st.st_ino)
-                if marker in seen_dirs:
-                    continue
-                seen_dirs.add(marker)
-                yield from _iter_source_files(
-                    real, seen_dirs, prefix + entry.name + "/",
-                    disclosure)
-            else:
-                yield (prefix + entry.name, Path(entry.path), True)
+            yield from _iter_symlink_entry(entry, seen_dirs, prefix,
+                                           disclosure)
             continue
         if entry.is_dir():
             marker = st_dev_ino(Path(entry.path))
@@ -272,63 +291,65 @@ def sync_slot_tree(source_root, slot_root, manifest_path=None) -> dict:
          "symlinks_dereferenced": 0, "dangling_links_removed": 0}
     mpath = Path(manifest_path) if manifest_path is not None \
         else default_manifest_path(slot)
-    manifest: dict = {}
-    if mpath.is_file():
-        try:
-            loaded = json.loads(mpath.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                manifest = {str(k): v for k, v in loaded.items()
-                            if isinstance(v, list) and len(v) == 2}
-        except (OSError, ValueError):
-            manifest = {}
+    manifest: dict = _load_manifest(mpath)
     if not source.is_dir():
         _write_manifest(mpath, manifest)
         return d
-    source_files: dict = {}
     seen_dirs: set = set()
-    for base in sorted(source.iterdir(), key=lambda p: p.name):
-        if base.name in _EXCLUDED_PARTS:
-            continue
-        walk_root = base
-        prefix = base.name + "/" if base.is_dir() or base.is_symlink() \
-            and os.path.isdir(base) else ""
-        if base.is_symlink() and os.path.isdir(base):
-            walk_root = Path(os.path.realpath(base))
-            marker = st_dev_ino(base)
-            if marker in seen_dirs:
+
+    def _scan_prefix(walk_root, prefix, source_files) -> None:
+        for rel, p, is_link in _iter_source_files(walk_root, seen_dirs,
+                                                  prefix, d):
+            if _excluded(rel):
                 continue
-            seen_dirs.add(marker)
-        elif base.is_dir():
-            marker = st_dev_ino(base)
-            if marker in seen_dirs:
-                continue
-            seen_dirs.add(marker)
-        if prefix:
-            for rel, p, is_link in _iter_source_files(
-                    walk_root, seen_dirs, prefix, d):
-                if _excluded(rel):
-                    continue
-                source_files[rel] = p
-                if is_link:
-                    d["symlinks_dereferenced"] += 1
-        else:
-            if base.is_symlink():
-                try:
-                    os.stat(base)
-                except OSError:
-                    _dangling_policy(base, d)
-                    continue
-            if not _excluded(base.name):
-                source_files[base.name] = base
-            if base.is_symlink():
+            source_files[rel] = p
+            if is_link:
                 d["symlinks_dereferenced"] += 1
-    new_manifest: dict = {}
-    for rel, src_path in sorted(source_files.items()):
+
+    def _mark_seen(path) -> bool:
+        marker = st_dev_ino(path)
+        if marker in seen_dirs:
+            return False
+        seen_dirs.add(marker)
+        return True
+
+    def _scan_single(base, source_files) -> bool:
+        """True → 本条已消费（调用方 continue）。"""
+        if base.is_symlink():
+            if _stat_of(base) is None:
+                _dangling_policy(base, d)
+                return True
+        if not _excluded(base.name):
+            source_files[base.name] = base
+        if base.is_symlink():
+            d["symlinks_dereferenced"] += 1
+        return False
+
+    def _scan_base(base, source_files) -> bool:
+        if base.name in _EXCLUDED_PARTS:
+            return True
+        is_link_dir = base.is_symlink() and os.path.isdir(base)
+        if is_link_dir or base.is_dir():
+            if not _mark_seen(base):
+                return True
+            walk_root = Path(os.path.realpath(base)) if is_link_dir \
+                else base
+            _scan_prefix(walk_root, base.name + "/", source_files)
+            return True
+        return _scan_single(base, source_files)
+
+    def _scan() -> dict:
+        source_files: dict = {}
+        for base in sorted(source.iterdir(), key=lambda p: p.name):
+            _scan_base(base, source_files)
+        return source_files
+
+    def _sync_entry(rel, src_path, manifest, new_manifest) -> None:
         try:
             st = src_path.stat()
             stat_key = [st.st_size, st.st_mtime_ns]
         except OSError:
-            continue
+            return
         new_manifest[rel] = stat_key
         dst = slot / rel
         old = manifest.get(rel)
@@ -336,22 +357,50 @@ def sync_slot_tree(source_root, slot_root, manifest_path=None) -> dict:
                 and old[0] == stat_key[0] and old[1] == stat_key[1] \
                 and dst.stat().st_size == stat_key[0]:
             d["skipped"] += 1
-            continue
+            return
         _copy_regular(src_path, dst)
         d["copied"] += 1
-    for rel in sorted(manifest):
-        if rel in new_manifest:
-            continue
-        dst = slot / rel
-        if dst.is_file():
-            try:
-                dst.unlink()
-                d["removed"] += 1
-            except OSError:
-                new_manifest[rel] = manifest[rel]
+
+    def _prune_removed(manifest, new_manifest) -> None:
+        # 槽内引擎自生文件不在 manifest，永不清除
+        for rel in sorted(manifest):
+            if rel in new_manifest:
+                continue
+            dst = slot / rel
+            if dst.is_file():
+                try:
+                    dst.unlink()
+                    d["removed"] += 1
+                except OSError:
+                    new_manifest[rel] = manifest[rel]
+
+    source_files = _scan()
+    new_manifest: dict = {}
+    for rel, src_path in sorted(source_files.items()):
+        _sync_entry(rel, src_path, manifest, new_manifest)
+    _prune_removed(manifest, new_manifest)
     d["deleted"] = d["removed"]
     _write_manifest(mpath, new_manifest)
     return d
+
+
+def _load_manifest(mpath: Path) -> dict:
+    """manifest 装载：缺文件/坏 JSON/形状不符 → 空表（全量重扫）。"""
+    if not mpath.is_file():
+        return {}
+    try:
+        loaded = json.loads(mpath.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return _valid_manifest(loaded)
+
+
+def _valid_manifest(loaded) -> dict:
+    """形状过滤：``{str: [size, mtime_ns]}`` 以外的条目剔除。"""
+    if isinstance(loaded, dict):
+        return {str(k): v for k, v in loaded.items()
+                if isinstance(v, list) and len(v) == 2}
+    return {}
 
 
 def _write_manifest(mpath: Path, manifest: dict) -> None:
@@ -398,6 +447,50 @@ class IsolationSlot:
         return slot_env(self.root)
 
 
+def _slot_env_guard(base) -> None:
+    """槽基目录 ``.gitignore`` 守卫（失败吞掉——不影响租约语义）。"""
+    ignore = base.parent / ".gitignore"
+    if not ignore.exists():
+        try:
+            ignore.write_text("*\n", encoding="utf-8")
+        except OSError:
+            pass
+
+
+def _wait_cap(wait_timeout_s) -> float:
+    """等待上限：显式值优先，缺省 600s。"""
+    return wait_timeout_s if wait_timeout_s is not None \
+        else _DEFAULT_WAIT_TIMEOUT_S
+
+
+def _fallback_slot(base, group, root) -> IsolationSlot:
+    """fcntl 缺失/槽位全建不出时的降级槽（与闸同档降级，限流绝不变成
+    无限阻塞点）。"""
+    return IsolationSlot(base / "slot-0", group, 0, root, None)
+
+
+def _try_open_lease(lease) -> "tuple[int | None, bool]":
+    """打开租约文件并尝试非阻塞独占 flock → ``(fd, opened)``：占用时
+    ``fd=None`` 但 ``opened=True``（文件可开＝环境未坏，应重试等待）。"""
+    try:
+        fd = open(lease, "a+")
+    except OSError:
+        return None, False
+    try:
+        fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fd.close()
+        return None, True
+    return fd, True
+
+
+def _release_lease(fd) -> None:
+    try:
+        fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
 @contextmanager
 def acquire_exec_slot(project_root: str, *, group: str = _DEFAULT_GROUP,
                       pool_size_override: "int | None" = None,
@@ -410,60 +503,47 @@ def acquire_exec_slot(project_root: str, *, group: str = _DEFAULT_GROUP,
     root = str(Path(project_root).resolve())
     base = slot_root(root, group)
     base.mkdir(parents=True, exist_ok=True)
-    ignore = base.parent / ".gitignore"
-    if not ignore.exists():
-        try:
-            ignore.write_text("*\n", encoding="utf-8")
-        except OSError:
-            pass
+    _slot_env_guard(base)
     pool = int(pool_size_override) if pool_size_override is not None \
         else pool_size(root)
-    deadline = time.monotonic() + (wait_timeout_s
-                                   if wait_timeout_s is not None
-                                   else _DEFAULT_WAIT_TIMEOUT_S)
+    deadline = time.monotonic() + _wait_cap(wait_timeout_s)
     if fcntl is None:
-        yield IsolationSlot(base / "slot-0", group, 0, root, None)
+        yield _fallback_slot(base, group, root)
         return
-    while True:
+
+    def _try_slots():
         opened_any = False
         for i in range(pool):
-            lease = base / f"slot-{i}.lease"
-            try:
-                fd = open(lease, "a+")
-            except OSError:
-                continue
-            opened_any = True
-            try:
-                fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                fd.close()
+            fd, opened = _try_open_lease(base / f"slot-{i}.lease")
+            opened_any = opened_any or opened
+            if fd is None:
                 continue
             slot_dir = base / f"slot-{i}"
             slot_dir.mkdir(parents=True, exist_ok=True)
             write_text_atomic(slot_dir / SLOT_MARK, json.dumps(
                 {"real_root": root, "group": group, "index": i},
                 ensure_ascii=False, sort_keys=True))
-            handle = IsolationSlot(slot_dir, group, i, root, fd)
             try:
-                yield handle
+                yield IsolationSlot(slot_dir, group, i, root, fd)
             finally:
-                try:
-                    fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
-                except OSError:
-                    pass
-                fd.close()
+                _release_lease(fd)
+            return "resumed"
+        return opened_any
+
+    while True:
+        resumed = yield from _try_slots()
+        if resumed == "resumed":
             return
         if time.monotonic() >= deadline:
-            cap = wait_timeout_s if wait_timeout_s is not None \
-                else _DEFAULT_WAIT_TIMEOUT_S
+            cap = _wait_cap(wait_timeout_s)
             raise engine.GateWaitTimeoutError(
                 f"exec slot wait exceeded {cap}s "
                 f"(pool={pool}, slots_dir={base})",
                 cap_s=cap,
                 source=f"parameter wait_timeout_s={cap}")
-        if not opened_any:
+        if not resumed:
             # 槽位文件全部建不出 = 环境坏：与闸同档降级（限流绝不变成
             # 无限阻塞点）
-            yield IsolationSlot(base / "slot-0", group, 0, root, None)
+            yield _fallback_slot(base, group, root)
             return
         time.sleep(0.05)

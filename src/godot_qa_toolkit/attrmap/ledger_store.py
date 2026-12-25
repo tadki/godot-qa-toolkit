@@ -81,8 +81,8 @@ _RECORD_FIELDS = ("schema_version", "lane", "arm", "identity", "script",
                   "command_shape", "key", "source")
 
 
-def validate_record(record: dict) -> None:
-    """记录边界校验：schema/车道/身份/来源/摘要形状 fail-loud。"""
+def _validate_record_meta(record: dict) -> None:
+    """记录元面校验：schema/车道/臂（值域 fail-loud）。"""
     if record.get("schema_version") != LEDGER_RECORD_SCHEMA:
         raise ValueError(
             f"ledger record schema {record.get('schema_version')!r} != "
@@ -92,6 +92,10 @@ def validate_record(record: dict) -> None:
                          f"invalid")
     if record.get("arm") not in (ARM_GUT, ARM_GHERKIN):
         raise ValueError(f"ledger record arm {record.get('arm')!r} invalid")
+
+
+def _validate_record_identity(record: dict) -> None:
+    """记录身份与来源校验（fail-loud）。"""
     ident = str(record.get("identity") or "")
     if not ident:
         raise ValueError("ledger record identity required")
@@ -99,11 +103,22 @@ def validate_record(record: dict) -> None:
         raise ValueError(
             f"ledger record source {record.get('source')!r} != "
             f"{PROBE_SOURCE!r} — ledger only records probe-measured runs")
+
+
+def _validate_record_fields(record: dict) -> None:
+    """记录行表与输入面校验（fail-loud）。"""
     if not isinstance(record.get("lines"), dict):
         raise ValueError("ledger record lines must be {rel: [lines]}")
     if not isinstance(record.get("input_files"), dict) or \
             not record["input_files"]:
         raise ValueError("ledger record input_files required")
+
+
+def validate_record(record: dict) -> None:
+    """记录边界校验：schema/车道/身份/来源/摘要形状 fail-loud。"""
+    _validate_record_meta(record)
+    _validate_record_identity(record)
+    _validate_record_fields(record)
 
 
 def make_record(project_root: str, *, lane: str, arm: str, identity: str,
@@ -194,6 +209,42 @@ def _write_json_file(path: Path, payload) -> None:
         raise
 
 
+def _try_link_publish(tmp: str, dst: Path) -> bool:
+    """``os.link`` 原子发布一步：成功 True；目标已存在 False（
+    FileExistsError 就地认定复用现有对象）。其余 OSError 向上抛。"""
+    try:
+        os.link(tmp, dst)
+    except FileExistsError:
+        return False
+    return True
+
+
+def _publish_object_locked(root: str, dst: Path, tmp: str) -> Path:
+    """非 POSIX/跨设备降级：短锁内「重读判存 → 原子替换」。``os.replace``
+    后调用方对已搬移 tmp 路径的 ``unlink`` 为安静空操作（ENOENT 吞掉，
+    与原实现置 ``tmp=None`` 跳过清理等价）。"""
+    with _heads_lock(str(root), timeout_s=30.0):
+        if dst.is_file():
+            return dst
+        os.replace(tmp, dst)
+        return dst
+
+
+def _publish_object(root: str, dst: Path, tmp: str) -> Path:
+    """os.link 原子发布；不可用/可降级 OSError → 短锁降级；其余 OSError
+    上抛（与原实现逐分支等价：成功/FE 静默复用，EXDEV/EPERM/EOPNOTSUPP/
+    ENOSYS 走锁内降级，其余上抛）。"""
+    if hasattr(os, "link"):
+        try:
+            if _try_link_publish(tmp, dst):
+                return dst
+        except OSError as e:
+            if e.errno not in (errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP,
+                               errno.ENOSYS):
+                raise
+    return _publish_object_locked(str(root), dst, tmp)
+
+
 def write_object(project_root: str, record: dict) -> Path:
     """create-if-absent 原子发布：目标已存在直接返回不改写（D8/S2 同 key
     首写为准）；否则同目录 tmp 写 + fsync + ``os.link`` 原子发布，
@@ -213,29 +264,12 @@ def write_object(project_root: str, record: dict) -> Path:
             f.write(payload)
             f.flush()
             os.fsync(f.fileno())
-        if hasattr(os, "link"):
-            try:
-                os.link(tmp, dst)
-                return dst
-            except FileExistsError:
-                return dst
-            except OSError as e:
-                if e.errno not in (errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP,
-                                   errno.ENOSYS):
-                    raise
-        # 非 POSIX/跨设备降级：短锁内「重读判存 → 原子替换」
-        with _heads_lock(str(project_root), timeout_s=30.0):
-            if dst.is_file():
-                return dst
-            os.replace(tmp, dst)
-            tmp = None
-            return dst
+        return _publish_object(str(project_root), dst, tmp)
     finally:
-        if tmp is not None:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def read_object(project_root: str, key: str) -> "dict | None":
@@ -316,6 +350,24 @@ def read_heads(project_root: str) -> "dict | None":
     return heads
 
 
+def _prune_slot(heads: dict, table: str, arm: str, keep: set) -> None:
+    """单指针表单臂剔除：非 dict 槽位跳过；删除该臂下消失身份的指针。"""
+    slot = heads.get(table)
+    if not isinstance(slot, dict):
+        return
+    for ident in [k for k in slot
+                  if arm_of_identity(k) == arm
+                  and str(k) not in keep]:
+        del slot[ident]
+
+
+def _prune_keep_sets(updates: dict) -> "tuple[set, set]":
+    """本轮新写该臂身份集（method/script 两表）。"""
+    keep_methods = {str(k) for k in (updates.get(_PRUNE_KEEP_METHODS) or ())}
+    keep_scripts = {str(k) for k in (updates.get(_PRUNE_KEEP_SCRIPTS) or ())}
+    return keep_methods, keep_scripts
+
+
 def _apply_prune(heads: dict, updates: dict) -> None:
     """R4 整臂剔除：仅当对应臂在 ``prune_arms`` 中时，按
     ``prune_keep_*``（本轮新写该臂身份集）在两类指针表里剔除该臂下消失
@@ -324,18 +376,53 @@ def _apply_prune(heads: dict, updates: dict) -> None:
     prune_arms = list(updates.get(_PRUNE_ARMS_KEY) or [])
     if not prune_arms:
         return
-    keep_methods = {str(k) for k in (updates.get(_PRUNE_KEEP_METHODS) or ())}
-    keep_scripts = {str(k) for k in (updates.get(_PRUNE_KEEP_SCRIPTS) or ())}
+    keep_methods, keep_scripts = _prune_keep_sets(updates)
     for arm in prune_arms:
-        for table, keep in (("method_heads", keep_methods),
-                            ("script_heads", keep_scripts)):
-            slot = heads.get(table)
-            if not isinstance(slot, dict):
-                continue
-            for ident in [k for k in slot
-                          if arm_of_identity(k) == arm
-                          and str(k) not in keep]:
-                del slot[ident]
+        _prune_slot(heads, "method_heads", arm, keep_methods)
+        _prune_slot(heads, "script_heads", arm, keep_scripts)
+
+
+def _merge_slot_tables(heads: dict, updates: dict) -> None:
+    """三类指针表按键并入（未点名键默认保留）。"""
+    for table in ("method_heads", "script_heads", "file_identities"):
+        incoming = updates.get(table)
+        if isinstance(incoming, dict):
+            slot = heads.setdefault(table, {})
+            slot.update(incoming)
+
+
+def _merge_scalar_overwrites(heads: dict, updates: dict) -> None:
+    """整键覆盖类：点名即整体替换（None 不动）。"""
+    for key in ("target_files", "instrumentable_lines"):
+        incoming = updates.get(key)
+        if incoming is not None:
+            heads[key] = incoming
+
+
+def _merge_calibration_meta(heads: dict, updates: dict) -> None:
+    """calibration 浅合并；meta 键级合并（None＝显式清除披露键，LOW-1）。"""
+    calibration = updates.get("calibration")
+    if isinstance(calibration, dict):
+        heads.setdefault("calibration", {}).update(calibration)
+    meta = updates.get("meta")
+    if isinstance(meta, dict):
+        slot = heads.setdefault("meta", {})
+        for k, v in meta.items():
+            if v is None:
+                slot.pop(k, None)  # None = 显式清除该披露键（LOW-1）
+            else:
+                slot[k] = v
+
+
+def _merge_removals(heads: dict, updates: dict) -> None:
+    """remove_methods/remove_scripts 显式剔除。"""
+    for table, key in (("method_heads", "remove_methods"),
+                       ("script_heads", "remove_scripts")):
+        removals = updates.get(key)
+        if isinstance(removals, (list, tuple, set)):
+            slot = heads.setdefault(table, {})
+            for ident in removals:
+                slot.pop(str(ident), None)
 
 
 def merge_heads(project_root: str, updates: dict, *,
@@ -353,37 +440,34 @@ def merge_heads(project_root: str, updates: dict, *,
     root = str(Path(project_root).resolve())
     with _heads_lock(root, timeout_s=timeout_s):
         heads = read_heads(root) or _default_heads()
-        for table in ("method_heads", "script_heads", "file_identities"):
-            incoming = updates.get(table)
-            if isinstance(incoming, dict):
-                slot = heads.setdefault(table, {})
-                slot.update(incoming)
-        for key in ("target_files", "instrumentable_lines"):
-            incoming = updates.get(key)
-            if incoming is not None:
-                heads[key] = incoming
-        calibration = updates.get("calibration")
-        if isinstance(calibration, dict):
-            heads.setdefault("calibration", {}).update(calibration)
-        meta = updates.get("meta")
-        if isinstance(meta, dict):
-            slot = heads.setdefault("meta", {})
-            for k, v in meta.items():
-                if v is None:
-                    slot.pop(k, None)  # None = 显式清除该披露键（LOW-1）
-                else:
-                    slot[k] = v
-        for table, key in (("method_heads", "remove_methods"),
-                           ("script_heads", "remove_scripts")):
-            removals = updates.get(key)
-            if isinstance(removals, (list, tuple, set)):
-                slot = heads.setdefault(table, {})
-                for ident in removals:
-                    slot.pop(str(ident), None)
+        _merge_slot_tables(heads, updates)
+        _merge_scalar_overwrites(heads, updates)
+        _merge_calibration_meta(heads, updates)
+        _merge_removals(heads, updates)
         _apply_prune(heads, updates)
         heads["schema_version"] = LEDGER_HEADS_SCHEMA
         _write_json_file(heads_path(root), heads)
         return heads
+
+
+def _put_records_pointer_updates(root: str, records) -> dict:
+    """锁外写全部对象并汇两类指针更新（写入次序＝记录次序）。"""
+    updates: dict = {}
+    for rec in records:
+        write_object(root, rec)
+        table = ("script_heads" if rec["lane"] == LANE_SCRIPT
+                 else "method_heads")
+        updates.setdefault(table, {})[rec["identity"]] = rec["key"]
+    return updates
+
+
+def _put_records_prune_updates(updates: dict, prune_arms) -> None:
+    """R4 整臂剔除参数写回（本轮新写身份集取自本批指针）。"""
+    updates[_PRUNE_ARMS_KEY] = [str(a) for a in prune_arms]
+    updates[_PRUNE_KEEP_METHODS] = sorted(
+        str(k) for k in (updates.get("method_heads") or {}))
+    updates[_PRUNE_KEEP_SCRIPTS] = sorted(
+        str(k) for k in (updates.get("script_heads") or {}))
 
 
 def put_records(project_root: str, records, *, meta_updates=None,
@@ -391,24 +475,27 @@ def put_records(project_root: str, records, *, meta_updates=None,
     """锁外先写全部对象，再一次短锁提交本批指针与可选 meta/prune。多进
     程写不同测试零丢更新；默认不删 objects 孤儿对象（S2 披露）。"""
     root = str(Path(project_root).resolve())
-    updates: dict = {}
-    for rec in records:
-        write_object(root, rec)
-        table = ("script_heads" if rec["lane"] == LANE_SCRIPT
-                 else "method_heads")
-        updates.setdefault(table, {})[rec["identity"]] = rec["key"]
+    updates = _put_records_pointer_updates(root, records)
     if prune_arms:
-        updates[_PRUNE_ARMS_KEY] = [str(a) for a in prune_arms]
-        updates[_PRUNE_KEEP_METHODS] = sorted(
-            str(k) for k in (updates.get("method_heads") or {}))
-        updates[_PRUNE_KEEP_SCRIPTS] = sorted(
-            str(k) for k in (updates.get("script_heads") or {}))
+        _put_records_prune_updates(updates, prune_arms)
     if meta_updates:
         updates["meta"] = meta_updates
     return merge_heads(root, updates, timeout_s=timeout_s)
 
 
 # ───────────────── 只读装载 ─────────────────
+
+
+def _load_current_records(root: str, idents_map, arm) -> list:
+    """身份指针装载：按臂过滤（arm=None 全收），缺/坏对象指针跳过。"""
+    out: list = []
+    for ident, key in sorted(idents_map.items()):
+        if arm is not None and arm_of_identity(ident) != arm:
+            continue
+        obj = read_object(root, key)
+        if isinstance(obj, dict):
+            out.append(obj)
+    return out
 
 
 def current_records(project_root: str, *, lane=None, arm=None) -> list:
@@ -423,12 +510,8 @@ def current_records(project_root: str, *, lane=None, arm=None) -> list:
                              ("script_heads", LANE_SCRIPT)):
         if lane is not None and lane != lane_name:
             continue
-        for ident, key in sorted((heads.get(table) or {}).items()):
-            if arm is not None and arm_of_identity(ident) != arm:
-                continue
-            obj = read_object(project_root, key)
-            if isinstance(obj, dict):
-                out.append(obj)
+        out.extend(_load_current_records(str(project_root),
+                                         heads.get(table) or {}, arm))
     return out
 
 

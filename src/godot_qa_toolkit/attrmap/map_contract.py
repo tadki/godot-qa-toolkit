@@ -217,20 +217,32 @@ def _verify_loaded_doc(root: str, files: "list[str]") -> dict:
     return doc
 
 
-def _is_real_arm_product(doc: dict) -> bool:
-    """settle 的「真实产物」判定（§6 收紧预案）：arms.gut_full 含行事实
-    键且快照面摘要为 sha256 十六进制摘要——既有路由测试的桩/伪造形态
-    （残缺键、占位摘要）不触发账本收口（真实建图/增量写侧一律
-    hexdigest，该口径不可能漏掉真产物）。"""
-    import re as _re
+def _get(doc, key):
+    """缺安全读取（不设默认）：``(doc or {}).get(key)``。"""
+    return (doc or {}).get(key)
 
+
+def _of(doc, key) -> dict:
+    """缺安全字典读取：``(doc or {}).get(key) or {}``。"""
+    return _get(doc, key) or {}
+
+
+def _arm_shape_real(doc) -> bool:
+    """``arms.gut_full`` 携带两行事实键（残缺桩不触发收口）。"""
     arm = (doc or {}).get("arms", {}).get("gut_full")
     if not isinstance(arm, dict) or "test_to_lines" not in arm \
             or "script_to_lines" not in arm:
         return False
+    return True
+
+
+def _faces_are_sha(doc) -> bool:
+    """快照面摘要全部为 sha256 十六进制摘要。"""
+    import re as _re
+
     hex64 = _re.compile(r"^[0-9a-f]{64}$")
     for key in ("file_sha256", "tests_face"):
-        face = (doc or {}).get(key)
+        face = _get(doc, key)
         if not isinstance(face, dict) or not face:
             return False
         if any(not hex64.match(str(v)) for v in face.values()):
@@ -238,14 +250,29 @@ def _is_real_arm_product(doc: dict) -> bool:
     return True
 
 
+def _is_real_arm_product(doc: dict) -> bool:
+    """settle 的「真实产物」判定（§6 收紧预案）：arms.gut_full 含行事实
+    键且快照面摘要为 sha256 十六进制摘要——既有路由测试的桩/伪造形态
+    （残缺键、占位摘要）不触发账本收口（真实建图/增量写侧一律
+    hexdigest，该口径不可能漏掉真产物）。"""
+    if not _arm_shape_real(doc):
+        return False
+    return _faces_are_sha(doc)
+
+
+def _arms_baseline_absent(before_doc) -> bool:
+    """before_doc 无 ``arms.gut_full`` dict（首轮建图/不可读重建）。"""
+    return not isinstance(_get(before_doc, "arms"), dict) or \
+        not isinstance(_get(_get(before_doc, "arms"),
+                            "gut_full"), dict)
+
+
 def _full_arms_for(root: str, before_doc: "dict | None",
                    files: "list[str]") -> "set[str]":
     """settle 的全量臂集合：首轮建图/不可读重建 → 两臂全量；否则按
     before_doc（续新前基线）取 ``_build_plan`` 预言——``face=universe``
     或对应臂 ``action=full`` 才算整臂全量（与阶梯实际动作同源）。"""
-    if not isinstance((before_doc or {}).get("arms"), dict) or \
-            not isinstance((before_doc or {}).get("arms", {})
-                           .get("gut_full"), dict):
+    if _arms_baseline_absent(before_doc):
         return {"gut_full", "gherkin"}
     plan0 = _build_plan(root, before_doc, files)
     full: set = set()
@@ -307,6 +334,17 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
     return (final if isinstance(final, dict) else doc), extra
 
 
+def _settle_msg(st_fail, full_fallback_done, reason) -> str:
+    """仍 stale 的具名文案（区分已兜底/未兜底）。"""
+    if full_fallback_done:
+        return ("refresh still stale after ledger full fallback ("
+                + reason + "): "
+                + "; ".join(st_fail.get("factors") or []))
+    return ("refresh still stale after full rebuild "
+            "(ledger_records_stale): "
+            + "; ".join(st_fail.get("factors") or []))
+
+
 def _settle_fail(root: str, st_fail: dict, *,
                  full_fallback_done: bool) -> "tuple[dict, dict]":
     """最终具名失败：记台账事件（不导出非 fresh 投影）→ 具名
@@ -319,18 +357,27 @@ def _settle_fail(root: str, st_fail: dict, *,
              "unfilled_count": len(st_fail.get("stale_records") or []),
              "phase": "post_fallback" if full_fallback_done else
              "first_round"})
-    if full_fallback_done:
-        msg = ("refresh still stale after ledger full fallback ("
-               + LEDGER_FALLBACK_REASON + "): "
-               + "; ".join(st_fail.get("factors") or []))
-    else:
-        msg = ("refresh still stale after full rebuild "
-               "(ledger_records_stale): "
-               + "; ".join(st_fail.get("factors") or []))
-    err = MapContractError(msg)
+    err = MapContractError(_settle_msg(st_fail, full_fallback_done,
+                                       LEDGER_FALLBACK_REASON))
     err.mismatches = st_fail.get("mismatches") or []
     err.stale_records = st_fail.get("stale_records") or []
     raise err
+
+
+def _fallback_budget_gate(_time, timeout_s, renew_budget_s,
+                          renew_deadline, renew_budget_source) -> int:
+    """预算前置检查 → 有效超时（入口已耗尽具名拒绝，零阶段启动）。"""
+    if renew_budget_s is not None and renew_deadline is not None \
+            and _time.monotonic() >= renew_deadline:
+        raise MapContractError(
+            f"renewal budget exceeded before ledger full fallback: "
+            f"budget={renew_budget_s}s (source: {renew_budget_source}) "
+            f"— refusing to start; old map bytes unchanged")
+    effective_timeout = timeout_s
+    if renew_budget_s is not None and renew_deadline is not None:
+        remaining = renew_deadline - _time.monotonic()
+        effective_timeout = min(timeout_s, max(remaining, 1e-6))
+    return effective_timeout
 
 
 def _run_full_fallback(root: str, files: "list[str]", doc: dict,
@@ -350,16 +397,9 @@ def _run_full_fallback(root: str, files: "list[str]", doc: dict,
     from .map_status import _evaluate_fresh
     from .verdict_source import _prepare_full_rebuild
 
-    if renew_budget_s is not None and renew_deadline is not None \
-            and _time.monotonic() >= renew_deadline:
-        raise MapContractError(
-            f"renewal budget exceeded before ledger full fallback: "
-            f"budget={renew_budget_s}s (source: {renew_budget_source}) "
-            f"— refusing to start; old map bytes unchanged")
-    effective_timeout = timeout_s
-    if renew_budget_s is not None and renew_deadline is not None:
-        remaining = renew_deadline - _time.monotonic()
-        effective_timeout = min(timeout_s, max(remaining, 1e-6))
+    effective_timeout = _fallback_budget_gate(
+        _time, timeout_s, renew_budget_s, renew_deadline,
+        renew_budget_source)
     t_fb_start = _time.monotonic()
     # LOW-5：耗时窗口 t_start 与 wall_s 的时钟源分取——t_start 必须
     # 墙钟（persist wall_ts 同源），wall_s 用单调钟量时长

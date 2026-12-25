@@ -100,6 +100,82 @@ def _script_rel_of(identity: str, feature_path: "str | None") -> str:
     return _norm_rel(ident.partition("::")[0])
 
 
+def _record_script_rel(identity, script_rel, feature_path) -> str:
+    """脚本 rel 单源：显式 ``script_rel`` 优先，否则按身份反查。"""
+    return _script_rel_of(identity, feature_path) if script_rel is None \
+        else _norm_rel(script_rel)
+
+
+def _bfs_classify_gd(t_rel, t_fold, prod_fold, index, helpers) -> bool:
+    """helper .gd 分类：生产不收集不穿透（R1）；非 GUT 测试的 .gd 入
+    ``helpers`` 并返回 True（可下探）。"""
+    if t_fold in prod_fold:
+        return False
+    info = index["files"].get(("res://" + t_rel).casefold())
+    if info and info.get("kind") == "gd" and not info.get("gut_test"):
+        helpers.add(t_rel)
+        return True
+    return False
+
+
+def _bfs_classify(tgt, visited, prod_fold, index, helpers, assets):
+    """单目标分类：返回可下探的 ``res`` 或 None（跳过/资源）。"""
+    t_res = str(tgt.get("res") or "")
+    t_rel = t_res.removeprefix("res://")
+    t_fold = t_rel.casefold()
+    if not t_rel or t_fold in visited:
+        return None
+    if t_rel.startswith(_GUT_ADDON_PREFIX):
+        # SEE-1813 §SPEC-021（DEF-11）：.gd 与资源都不收集、
+        # 不穿透（不入 visited 亦可——同类目标只会再次跳过）。
+        return None
+    visited.add(t_fold)
+    if not t_res.lower().endswith(".gd"):
+        assets.add(t_rel)
+        return None
+    if _bfs_classify_gd(t_rel, t_fold, prod_fold, index, helpers):
+        return t_res
+    return None
+
+
+def _bfs_helpers_assets(root, rel, prod_fold, gd_index):
+    """GUT helper/mock BFS（深度 ≤2）：返回 (helpers, assets)。"""
+    from .. import gdself
+
+    index = gd_index if gd_index is not None else gdself.build_index(root)
+    helpers: set = set()
+    assets: set = set()
+    frontier = [("res://" + rel, 0)]
+    visited = {rel.casefold()}
+    while frontier:
+        node_res, depth = frontier.pop(0)
+        result = gdself.query_targets(root, node_res, index=index)
+        for tgt in result.get("targets") or ():
+            next_res = _bfs_classify(tgt, visited, prod_fold, index,
+                                     helpers, assets)
+            if next_res is not None and depth + 1 < _KEY_BFS_MAX_DEPTH:
+                frontier.append((next_res, depth + 1))
+    return helpers, assets
+
+
+def _declared_deps_view(decl_deps) -> dict:
+    """声明包装视图：空 → ``{}``；带 ``deps`` 包装取内层；其余原样。"""
+    if not decl_deps:
+        return {}
+    return decl_deps.get("deps") if isinstance(decl_deps, dict) \
+        and "deps" in decl_deps else (decl_deps or {})
+
+
+def _declared_rels_of(identity, rel, decl_deps) -> list:
+    """声明依赖解析：identity 或 ``res://rel`` 键命名的声明文件列表。"""
+    deps = _declared_deps_view(decl_deps)
+    declared_rels: list = []
+    for key, rels in (deps or {}).items():
+        if str(key) in (identity, "res://" + rel):
+            declared_rels.extend(_norm_rel(r) for r in (rels or ()))
+    return declared_rels
+
+
 def collect_record_inputs(root, identity, lane, lines, *,
                           script_rel=None, feature_path=None,
                           production_rels=(), gd_index=None,
@@ -111,54 +187,16 @@ def collect_record_inputs(root, identity, lane, lines, *,
     下钻）、上次跑到的生产文件（``lines`` 键）、声明依赖文件、测试与
     第 1 层 helper 的静态资源引用。Gherkin 记录不做 suite BFS，只取
     feature 文件 + 声明 + 行覆盖。"""
-    from .. import gdself
-
     root = str(Path(root).resolve())
-    rel = _script_rel_of(identity, feature_path) if script_rel is None \
-        else _norm_rel(script_rel)
-    prod_fold = {_norm_rel(p).casefold() for p in (production_rels or ())}
+    rel = _record_script_rel(identity, script_rel, feature_path)
     helpers: set = set()
     assets: set = set()
-    is_gherkin = str(identity).startswith("gherkin://")
-    if not is_gherkin:
-        index = gd_index if gd_index is not None else \
-            gdself.build_index(root)
-        frontier = [("res://" + rel, 0)]
-        visited = {rel.casefold()}
-        while frontier:
-            node_res, depth = frontier.pop(0)
-            result = gdself.query_targets(root, node_res, index=index)
-            for tgt in result.get("targets") or ():
-                t_res = str(tgt.get("res") or "")
-                t_rel = t_res.removeprefix("res://")
-                t_fold = t_rel.casefold()
-                if not t_rel or t_fold in visited:
-                    continue
-                if t_rel.startswith(_GUT_ADDON_PREFIX):
-                    # SEE-1813 §SPEC-021（DEF-11）：.gd 与资源都不收集、
-                    # 不穿透（不入 visited 亦可——同类目标只会再次跳过）。
-                    continue
-                visited.add(t_fold)
-                if t_res.lower().endswith(".gd"):
-                    if t_fold in prod_fold:
-                        # 生产 .gd：不收集、不穿透、资源不经它下钻（R1）
-                        continue
-                    info = index["files"].get(
-                        ("res://" + t_rel).casefold())
-                    if info and info.get("kind") == "gd" \
-                            and not info.get("gut_test"):
-                        helpers.add(t_rel)
-                        if depth + 1 < _KEY_BFS_MAX_DEPTH:
-                            frontier.append((t_res, depth + 1))
-                else:
-                    assets.add(t_rel)
-    declared_rels: list = []
-    if decl_deps:
-        deps = decl_deps.get("deps") if isinstance(decl_deps, dict) \
-            and "deps" in decl_deps else (decl_deps or {})
-        for key, rels in (deps or {}).items():
-            if str(key) in (identity, "res://" + rel):
-                declared_rels.extend(_norm_rel(r) for r in (rels or ()))
+    if not str(identity).startswith("gherkin://"):
+        prod_fold = {_norm_rel(p).casefold()
+                     for p in (production_rels or ())}
+        helpers, assets = _bfs_helpers_assets(root, rel, prod_fold,
+                                              gd_index)
+    declared_rels = _declared_rels_of(identity, rel, decl_deps)
     all_rels = ({rel} | helpers | {str(k) for k in (lines or {})}
                 | set(declared_rels) | assets)
     inputs = collect_input_digests(root, sorted(all_rels),
@@ -179,12 +217,18 @@ def _current_env(root, record, provider, provider_cache) -> dict:
     return provider_cache[key]
 
 
-def _declared_rels_for(root, record, decl_deps) -> list:
+def _declared_deps_of(root, decl_deps) -> dict:
+    """声明面单源：None 读盘；带 ``deps`` 包装取内层；其余原样。"""
     deps = decl_deps
     if deps is None:
-        deps = ls.load_decl_deps(root).get("deps") or {}
-    elif isinstance(deps, dict) and "deps" in deps:
-        deps = deps.get("deps") or {}
+        return ls.load_decl_deps(root).get("deps") or {}
+    if isinstance(deps, dict) and "deps" in deps:
+        return deps.get("deps") or {}
+    return deps or {}
+
+
+def _declared_rels_for(root, record, decl_deps) -> list:
+    deps = _declared_deps_of(root, decl_deps)
     identity = str(record.get("identity"))
     script_res = "res://" + _script_rel_of(identity,
                                            record.get("feature_path"))
@@ -193,6 +237,55 @@ def _declared_rels_for(root, record, decl_deps) -> list:
         if str(key) in (identity, script_res):
             out.extend(_norm_rel(r) for r in (rels or ()))
     return sorted(out)
+
+
+def _record_input_mismatches(root, record, sha_cache, _item) -> dict:
+    """输入面（changed/removed 具名文件）；返回 current 摘要表。"""
+    inputs = record.get("input_files") or {}
+    file_keys = [k for k in inputs if k != DECL_RESERVED_KEY]
+    current = collect_input_digests(root, file_keys, sha_cache=sha_cache)
+    for rel in file_keys:
+        cur = current.get(rel)
+        if cur == MISSING and inputs[rel] != MISSING:
+            _item("input", "removed", rel)
+        elif cur != inputs[rel]:
+            _item("input", "changed", rel)
+    return current
+
+
+def _decl_deps_mismatch(root, record, decl_deps, current, _item) -> dict:
+    """声明面：digest 变化具名 ``declared_changed``；返回补齐保留键的
+    current（供 key 重算）。"""
+    inputs = record.get("input_files") or {}
+    if DECL_RESERVED_KEY in inputs:
+        declared = _declared_rels_for(root, record, decl_deps)
+        if decl_deps_digest(declared) != inputs[DECL_RESERVED_KEY]:
+            _item("decl_deps", "declared_changed", None)
+            current[DECL_RESERVED_KEY] = decl_deps_digest(declared)
+        else:
+            current[DECL_RESERVED_KEY] = inputs[DECL_RESERVED_KEY]
+    return current
+
+
+def _env_subkey_mismatch(record, cur_env, _item) -> None:
+    """环境子键两面任一变化 → ``field`` 列首个变化子键。"""
+    rec_env = record.get("env_subkey") or {}
+    if canonical_sha256(cur_env) != canonical_sha256(rec_env):
+        field = None
+        for k in sorted(set(cur_env) | set(rec_env)):
+            if cur_env.get(k) != rec_env.get(k):
+                field = k
+                break
+        _item("env_subkey", "env_changed", None, field=field,
+              expected=rec_env.get(field), actual=cur_env.get(field))
+
+
+def _key_mismatch(identity, record, current, cur_env, _item) -> None:
+    """key 重算不符（不截断）。"""
+    key = compute_record_key(identity, record.get("command_shape"),
+                             current, env_subkey=cur_env)
+    if key != record.get("key"):
+        _item("key_mismatch", "key_mismatch", None)
 
 
 def record_mismatches(root, record, *, decl_deps=None,
@@ -213,37 +306,12 @@ def record_mismatches(root, record, *, decl_deps=None,
         item.update(extra)
         out.append(item)
 
-    inputs = record.get("input_files") or {}
-    file_keys = [k for k in inputs if k != DECL_RESERVED_KEY]
-    current = collect_input_digests(root, file_keys, sha_cache=sha_cache)
-    for rel in file_keys:
-        cur = current.get(rel)
-        if cur == MISSING and inputs[rel] != MISSING:
-            _item("input", "removed", rel)
-        elif cur != inputs[rel]:
-            _item("input", "changed", rel)
-    if DECL_RESERVED_KEY in inputs:
-        declared = _declared_rels_for(root, record, decl_deps)
-        if decl_deps_digest(declared) != inputs[DECL_RESERVED_KEY]:
-            _item("decl_deps", "declared_changed", None)
-            current[DECL_RESERVED_KEY] = decl_deps_digest(declared)
-        else:
-            current[DECL_RESERVED_KEY] = inputs[DECL_RESERVED_KEY]
+    current = _record_input_mismatches(root, record, sha_cache, _item)
+    current = _decl_deps_mismatch(root, record, decl_deps, current, _item)
     cur_env = _current_env(root, record, env_subkey_provider,
                            provider_cache)
-    rec_env = record.get("env_subkey") or {}
-    if canonical_sha256(cur_env) != canonical_sha256(rec_env):
-        field = None
-        for k in sorted(set(cur_env) | set(rec_env)):
-            if cur_env.get(k) != rec_env.get(k):
-                field = k
-                break
-        _item("env_subkey", "env_changed", None, field=field,
-              expected=rec_env.get(field), actual=cur_env.get(field))
-    key = compute_record_key(identity, record.get("command_shape"),
-                             current, env_subkey=cur_env)
-    if key != record.get("key"):
-        _item("key_mismatch", "key_mismatch", None)
+    _env_subkey_mismatch(record, cur_env, _item)
+    _key_mismatch(identity, record, current, cur_env, _item)
     return out
 
 
@@ -294,23 +362,20 @@ def expired_records_by_file(project_root, rel=None, **kw) -> "list[dict]":
     return out
 
 
-def collect_ledger_record_mismatches(project_root, *,
-                                     env_subkey_provider=None) -> dict:
-    """组合读门的账本层入口（S1 落点）：唯一局部 ``sha_cache`` 与
-    ``provider_cache`` 贯穿全部记录；返回
-    {"fresh", "mismatches"（完整不截断）, "stale_records"}。缺对象指针
-    具名 ``object_missing`` 不当中新鲜。"""
-    root = str(Path(project_root).resolve())
-    heads = ls.read_heads(root)
-    if heads is None:
-        return {"fresh": True, "mismatches": [], "stale_records": []}
+def _load_decl_deps_tolerant(root) -> dict:
+    """坏声明文件降级空表（读门不因声明文件损坏而崩）。"""
+    try:
+        return ls.load_decl_deps(root)
+    except MapContractError:
+        return {"deps": {}}
+
+
+def _scan_ledger_heads(root, heads, deps,
+                       env_subkey_provider) -> "tuple[list, list]":
+    """两类指针全量扫描（S1 落点：唯一局部缓存贯穿全部记录）：缺对象
+    具名 ``object_missing``；在册记录逐条失配（完整不截断）。"""
     sha_cache: dict = {}
     provider_cache: dict = {}
-    deps: "dict | None" = None
-    try:
-        deps = ls.load_decl_deps(root)
-    except MapContractError:
-        deps = {"deps": {}}
     mismatches: "list[dict]" = []
     stale: "list[dict]" = []
     for table, lane in (("method_heads", LANE_TEST),
@@ -336,6 +401,22 @@ def collect_ledger_record_mismatches(project_root, *,
                               "key": key,
                               "reasons": sorted({m["reason"]
                                                  for m in mm})})
+    return mismatches, stale
+
+
+def collect_ledger_record_mismatches(project_root, *,
+                                     env_subkey_provider=None) -> dict:
+    """组合读门的账本层入口（S1 落点）：唯一局部 ``sha_cache`` 与
+    ``provider_cache`` 贯穿全部记录；返回
+    {"fresh", "mismatches"（完整不截断）, "stale_records"}。缺对象指针
+    具名 ``object_missing`` 不当中新鲜。"""
+    root = str(Path(project_root).resolve())
+    heads = ls.read_heads(root)
+    if heads is None:
+        return {"fresh": True, "mismatches": [], "stale_records": []}
+    deps = _load_decl_deps_tolerant(root)
+    mismatches, stale = _scan_ledger_heads(root, heads, deps,
+                                           env_subkey_provider)
     return {"fresh": not mismatches, "mismatches": mismatches,
             "stale_records": stale}
 
@@ -343,11 +424,54 @@ def collect_ledger_record_mismatches(project_root, *,
 # ───────────────── 原语 ─────────────────
 
 
+def _record_covers(rel: str, rec: dict) -> bool:
+    """记录 ``lines`` 是否含 ``rel``。"""
+    return rel in (rec.get("lines") or {})
+
+
 def records_covering_file(project_root, rel) -> "list[dict]":
     """``lines`` 含 ``rel`` 的两车道当前记录。"""
     rel = _norm_rel(rel)
     return [r for r in ls.current_records(project_root)
-            if rel in (r.get("lines") or {})]
+            if _record_covers(rel, r)]
+
+
+def _strip_rel_keep(inputs: dict, rel: str) -> dict:
+    """剔除 ``rel`` 后的 input_files（保留键缺失补空声明摘要——M-2）。"""
+    keep = {k: v for k, v in inputs.items() if k != rel}
+    if DECL_RESERVED_KEY not in keep:
+        keep[DECL_RESERVED_KEY] = ls.decl_deps_digest(())
+    return keep
+
+
+def _strip_rel_from_record(root: str, rec: dict, rel: str) -> "dict | None":
+    """单记录剔 ``rel``：不在 lines/input_files → None；否则返回写了
+    对象的新记录（其余输入摘要原样、``key`` 按保留摘要重算）。"""
+    lines = rec.get("lines") or {}
+    inputs = rec.get("input_files") or {}
+    if rel not in lines and rel not in inputs:
+        return None
+    new = dict(rec)
+    new["lines"] = {k: v for k, v in lines.items() if k != rel}
+    keep = _strip_rel_keep(inputs, rel)
+    new["input_files"] = keep
+    new["key"] = compute_record_key(new["identity"],
+                                    new.get("command_shape"), keep,
+                                    env_subkey=new.get("env_subkey"))
+    ls.write_object(root, new)
+    return new
+
+
+def _updated_heads_writeback(root: str, updated: list) -> None:
+    """指针写回：按车道分流批量替换（空集不取锁）。"""
+    if not updated:
+        return
+    method = {r["identity"]: r["key"] for r in updated
+              if r["lane"] == LANE_TEST}
+    script = {r["identity"]: r["key"] for r in updated
+              if r["lane"] == LANE_SCRIPT}
+    ls.merge_heads(root, {"method_heads": method,
+                          "script_heads": script})
 
 
 def remove_rel_data_from_records(project_root, rel) -> "list[dict]":
@@ -359,28 +483,10 @@ def remove_rel_data_from_records(project_root, rel) -> "list[dict]":
     rel = _norm_rel(rel)
     updated: "list[dict]" = []
     for rec in ls.current_records(root):
-        lines = rec.get("lines") or {}
-        inputs = rec.get("input_files") or {}
-        if rel not in lines and rel not in inputs:
-            continue
-        new = dict(rec)
-        new["lines"] = {k: v for k, v in lines.items() if k != rel}
-        keep = {k: v for k, v in inputs.items() if k != rel}
-        if DECL_RESERVED_KEY not in keep:
-            keep[DECL_RESERVED_KEY] = ls.decl_deps_digest(())
-        new["input_files"] = keep
-        new["key"] = compute_record_key(new["identity"],
-                                        new.get("command_shape"), keep,
-                                        env_subkey=new.get("env_subkey"))
-        ls.write_object(root, new)
-        updated.append(new)
-    if updated:
-        method = {r["identity"]: r["key"] for r in updated
-                  if r["lane"] == LANE_TEST}
-        script = {r["identity"]: r["key"] for r in updated
-                  if r["lane"] == LANE_SCRIPT}
-        ls.merge_heads(root, {"method_heads": method,
-                              "script_heads": script})
+        new = _strip_rel_from_record(root, rec, rel)
+        if new is not None:
+            updated.append(new)
+    _updated_heads_writeback(root, updated)
     return updated
 
 

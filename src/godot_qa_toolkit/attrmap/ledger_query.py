@@ -18,6 +18,21 @@ from . import ledger_store as ls
 FEATURES_REL_PREFIX = "addons/gqt_gherkin/features/"
 
 
+def _get(doc, key):
+    """缺安全读取（不设默认）：``(doc or {}).get(key)``。"""
+    return (doc or {}).get(key)
+
+
+def _of(doc, key) -> dict:
+    """缺安全字典读取：``(doc or {}).get(key) or {}``。"""
+    return _get(doc, key) or {}
+
+
+def _seq(doc, key) -> tuple:
+    """缺安全序列读取：``(doc or {}).get(key) or ()``。"""
+    return _get(doc, key) or ()
+
+
 # ───────────────── line_to_features（裁定⑦） ─────────────────
 
 
@@ -37,39 +52,55 @@ def _feature_key_of_record(rec: dict) -> "str | None":
     return gherkin_feature_of(str(rec.get("identity")))
 
 
-def _ledger_candidates(root: str, rel: str, line: int,
-                       sha_cache: dict, provider_cache: dict,
-                       deps) -> dict:
-    out = _empty_result(rel, line)
+def _hit_identity(rec, rel, line) -> "str | None":
+    """记录 ``lines`` 命中 ``(rel, line)`` → 身份；未命中 None。"""
+    by_rel = _of(rec, "lines")
+    if str(rel) not in by_rel:
+        return None
+    if int(line) not in {int(v) for v in by_rel.get(str(rel)) or []}:
+        return None
+    return str(rec.get("identity"))
+
+
+def _absorb_candidate(rec, expired, out) -> None:
+    """H-4：主列表收全部命中记录（保留数据），过期项**额外**进
+    ``expired_*``（「保留同时显式标出」，D11）。"""
+    ident = str(rec.get("identity"))
+    if rec.get("lane") == ls.LANE_SCRIPT:
+        out["script_windows"].append(ident)
+        if expired:
+            out["expired_script_windows"].append(ident)
+        return
+    out["tests"].append(ident)
+    key = _feature_key_of_record(rec)
+    if key:
+        out["features"].append(key)
+        if expired:
+            out["expired_features"].append(key)
+    if expired:
+        out["expired_tests"].append(ident)
+
+
+def _scan_candidates(root, rel, line, sha_cache, provider_cache, deps,
+                     out) -> None:
+    """逐记录：命中 → 失配判过期 → 分类；Gherkin 过期标 ``gherkin_stale``。"""
     for rec in ls.current_records(root):
-        by_rel = rec.get("lines") or {}
-        if str(rel) not in by_rel or int(line) not in {
-                int(v) for v in by_rel.get(str(rel)) or []}:
+        ident = _hit_identity(rec, rel, line)
+        if ident is None:
             continue
         mm = lk.record_mismatches(root, rec, decl_deps=deps,
                                   sha_cache=sha_cache,
                                   provider_cache=provider_cache)
         expired = bool(mm)
-        ident = str(rec.get("identity"))
-        # H-4：主列表收全部命中记录（保留数据），过期项**额外**进
-        # expired_*（「保留同时显式标出」，D11）
-        if rec.get("lane") == ls.LANE_SCRIPT:
-            out["script_windows"].append(ident)
-            if expired:
-                out["expired_script_windows"].append(ident)
-        else:
-            out["tests"].append(ident)
-            key = _feature_key_of_record(rec)
-            if key:
-                out["features"].append(key)
-                if expired:
-                    out["expired_features"].append(key)
-            if expired:
-                out["expired_tests"].append(ident)
+        _absorb_candidate(rec, expired, out)
         if rec.get("arm") == ls.ARM_GHERKIN and expired:
             out["gherkin_stale"] = True
         if expired:
             out["details"].extend(mm)
+
+
+def _dedupe_and_stale(out) -> None:
+    """主列表去重排序；``stale`` = 任一 expired_* 非空。"""
     for key in ("tests", "features", "script_windows",
                 "expired_tests", "expired_features",
                 "expired_script_windows"):
@@ -77,62 +108,107 @@ def _ledger_candidates(root: str, rel: str, line: int,
     out["stale"] = bool(out["expired_tests"]
                         or out["expired_features"]
                         or out["expired_script_windows"])
+
+
+def _ledger_candidates(root: str, rel: str, line: int,
+                       sha_cache: dict, provider_cache: dict,
+                       deps) -> dict:
+    out = _empty_result(rel, line)
+    _scan_candidates(root, rel, line, sha_cache, provider_cache, deps, out)
+    _dedupe_and_stale(out)
     return out
+
+
+def _unusable_details(kind, reason) -> list:
+    """整体不可用/缺席/失配的具名 details 形状。"""
+    return [{"identity": None, "kind": kind, "file": None, "reason": reason}]
+
+
+def _load_usable_map(root, out):
+    """``read_map_doc_soft`` + ``assert_map_fresh``（公开函数）判整体
+    新鲜；不可用/缺席/失配时填 ``out``（具名 details、整体 stale 且保留
+    数据不拒查）并返回 None。"""
+    from ..map_errors import BaselineSourceError
+    from .map_fresh import assert_map_fresh
+    from .map_source import SelectionError, read_map_doc_soft
+
+    try:
+        path, doc = read_map_doc_soft(root)
+    except SelectionError as e:
+        out["stale"] = True
+        out["details"] = _unusable_details("map_unusable", str(e))
+        return None
+    if not path:
+        out["stale"] = True
+        out["details"] = _unusable_details("map_missing", "map_missing")
+        return None
+    try:
+        assert_map_fresh(root, doc, [])
+    except BaselineSourceError as e:
+        out["stale"] = True
+        out["details"] = _unusable_details("map_factor", str(e))
+    return doc
+
+
+def _rel_line_hit(by_rel, rel, line) -> bool:
+    """``(rel, line)`` 是否落在行表条目内。"""
+    return int(line) in {int(v) for v in (by_rel or {}).get(str(rel), [])}
+
+
+def _map_hits(arm, rel, line, tests, script_windows) -> None:
+    """旧图 GUT 臂行/夹具两表命中。"""
+    for ident, by_rel in _of(arm, "test_to_lines").items():
+        if _rel_line_hit(by_rel, rel, line):
+            tests.add(str(ident))
+    for ident, by_rel in _of(arm, "script_to_lines").items():
+        if _rel_line_hit(by_rel, rel, line):
+            script_windows.add(str(ident))
+
+
+def _feature_add(ident, features) -> None:
+    """身份 → feature 键入集（无键身份跳过）。"""
+    from ..map_facts import gherkin_feature_of
+
+    key = gherkin_feature_of(str(ident))
+    if key:
+        features.add(key)
+
+
+def _map_gherkin_hits(gh_arm, rel, line, tests, features) -> None:
+    """旧图 Gherkin 臂命中（feature 键随测试入集）。"""
+    for ident, by_rel in _of(gh_arm, "test_to_lines").items():
+        if not _rel_line_hit(by_rel, rel, line):
+            continue
+        tests.add(str(ident))
+        _feature_add(ident, features)
+
+
+def _expired_fill(out, tests, features, script_windows) -> None:
+    """H-4：整体失配时命中项同时进 ``expired_*``（保留主列表不删除）。"""
+    if out["stale"]:
+        out["expired_tests"] = sorted(tests)
+        out["expired_features"] = sorted(features)
+        out["expired_script_windows"] = sorted(script_windows)
 
 
 def _legacy_fallback(root: str, rel: str, line: int) -> dict:
     """无账本回退：``read_map_doc_soft`` + ``assert_map_fresh``（公开
     函数）判整体新鲜；失配整体 stale 且保留数据不拒查。"""
-    from ..map_errors import BaselineSourceError
-    from .map_fresh import assert_map_fresh
-    from .map_source import SelectionError, read_map_doc_soft
-
     out = _empty_result(rel, line)
-    try:
-        path, doc = read_map_doc_soft(root)
-    except SelectionError as e:
-        out["stale"] = True
-        out["details"] = [{"identity": None, "kind": "map_unusable",
-                           "file": None, "reason": str(e)}]
+    doc = _load_usable_map(root, out)
+    if doc is None:
         return out
-    if not path:
-        out["stale"] = True
-        out["details"] = [{"identity": None, "kind": "map_missing",
-                           "file": None, "reason": "map_missing"}]
-        return out
-    try:
-        assert_map_fresh(root, doc, [])
-    except BaselineSourceError as e:
-        out["stale"] = True
-        out["details"] = [{"identity": None, "kind": "map_factor",
-                           "file": None, "reason": str(e)}]
-    arm = (doc.get("arms") or {}).get("gut_full") or {}
-    gh_arm = (doc.get("arms") or {}).get("gherkin") or {}
+    arm = _of(_of(doc, "arms"), "gut_full")
+    gh_arm = _of(_of(doc, "arms"), "gherkin")
     tests: set = set()
     features: set = set()
     script_windows: set = set()
-    for ident, by_rel in (arm.get("test_to_lines") or {}).items():
-        if int(line) in {int(v) for v in (by_rel or {}).get(str(rel), [])}:
-            tests.add(str(ident))
-    from ..map_facts import gherkin_feature_of
-
-    for ident, by_rel in (gh_arm.get("test_to_lines") or {}).items():
-        if int(line) in {int(v) for v in (by_rel or {}).get(str(rel), [])}:
-            tests.add(str(ident))
-            key = gherkin_feature_of(str(ident))
-            if key:
-                features.add(key)
-    for ident, by_rel in (arm.get("script_to_lines") or {}).items():
-        if int(line) in {int(v) for v in (by_rel or {}).get(str(rel), [])}:
-            script_windows.add(str(ident))
+    _map_hits(arm, rel, line, tests, script_windows)
+    _map_gherkin_hits(gh_arm, rel, line, tests, features)
     out["tests"] = sorted(tests)
     out["features"] = sorted(features)
     out["script_windows"] = sorted(script_windows)
-    if out["stale"]:
-        # H-4：整体失配时命中项同时进 expired_*（保留主列表不删除）
-        out["expired_tests"] = sorted(tests)
-        out["expired_features"] = sorted(features)
-        out["expired_script_windows"] = sorted(script_windows)
+    _expired_fill(out, tests, features, script_windows)
     return out
 
 
@@ -212,6 +288,18 @@ def _script_res(ident: str, feature_path: "str | None" = None) -> str:
     return str(ident).partition("::")[0]
 
 
+def _changed_or_none(root, changed_files) -> "list[str] | None":
+    """changed_files 归一（None 语义保留＝不按变更集过滤）。"""
+    if changed_files is None:
+        return None
+    return _normalize_changed(root, changed_files)
+
+
+def _sorted_sources(sources) -> dict:
+    """sources 键序化输出。"""
+    return {s: sorted(v) for s, v in sorted(sources.items())}
+
+
 def select_tests(project_root, changed_files=None, *,
                  include_declared=True, include_static=True,
                  env_subkey_provider=None) -> dict:
@@ -224,15 +312,15 @@ def select_tests(project_root, changed_files=None, *,
     （指针悬空的旧指针不入选——对象缺席由读门入口
     ``collect_ledger_record_mismatches`` 具名 ``object_missing`` 披露）。
     ``static``/``declared`` 只在 ``scripts`` 上只增不减并入。S1：共享
-    局部 sha/provider/gd_index。"""
+    局部 sha/provider/gd_index。各扫描段以本函数作用域内的闭包实现
+    （捕获本批共享缓存与 ``_add``）。"""
     from .. import gdself
 
     root = str(Path(project_root).resolve())
     sha_cache: dict = {}
     provider_cache: dict = {}
     deps = ls.load_decl_deps(root)
-    changed_rels = (None if changed_files is None
-                    else _normalize_changed(root, changed_files))
+    changed_rels = _changed_or_none(root, changed_files)
     heads = ls.read_heads(root)
     scripts: set = set()
     sources: dict = {}
@@ -243,47 +331,56 @@ def select_tests(project_root, changed_files=None, *,
         scripts.add(script_res)
         sources.setdefault(script_res, set()).add(source)
 
-    if heads is not None:
-        index = gdself.build_index(root)
+    def _relevant(rec) -> bool:
+        mm = lk.record_mismatches(root, rec, decl_deps=deps,
+                                  env_subkey_provider=env_subkey_provider,
+                                  sha_cache=sha_cache,
+                                  provider_cache=provider_cache)
+        if changed_rels is None:
+            return bool(mm)
+        for m in mm:
+            if m.get("file") in changed_rels \
+                    or m.get("reason") == "declared_changed":
+                return True
+        return False
+
+    def _record_scan() -> None:
         for rec in ls.current_records(root):
-            mm = lk.record_mismatches(root, rec, decl_deps=deps,
-                                      env_subkey_provider=env_subkey_provider,
-                                      sha_cache=sha_cache,
-                                      provider_cache=provider_cache)
-            relevant = False
-            if changed_rels is None:
-                relevant = bool(mm)
-            else:
-                for m in mm:
-                    if m.get("file") in changed_rels \
-                            or m.get("reason") == "declared_changed":
-                        relevant = True
-                        break
-            if not relevant:
+            if not _relevant(rec):
                 continue
             expired.add(str(rec.get("identity")))
             _add(_script_res(str(rec.get("identity")),
                              rec.get("feature_path")), ls.SOURCE_RECORD)
-        if changed_rels:
-            # 改/增测试脚本与 .feature 自身：经共享索引的 gut_test 终端
-            # 标记判 GUT 可执行（公开判据；无 measurement 反向 import）
-            for rel in changed_rels:
-                if rel.endswith(".feature"):
-                    if rel.startswith(FEATURES_REL_PREFIX) \
-                            and (Path(root) / rel).is_file():
-                        _add("res://" + rel, ls.SOURCE_RECORD)
-                    continue
-                if not rel.endswith(".gd") \
-                        or not (Path(root) / rel).is_file():
-                    continue
-                info = index["files"].get(("res://" + rel).casefold())
-                if info and info.get("gut_test"):
-                    _add("res://" + rel, ls.SOURCE_RECORD)
-    if changed_rels and include_declared:
-        for key, rels in (deps.get("deps") or {}).items():
+
+    def _feature_add(rel) -> None:
+        if rel.startswith(FEATURES_REL_PREFIX) \
+                and (Path(root) / rel).is_file():
+            _add("res://" + rel, ls.SOURCE_RECORD)
+
+    def _gd_add(rel) -> None:
+        if not rel.endswith(".gd") or not (Path(root) / rel).is_file():
+            return
+        info = index["files"].get(("res://" + rel).casefold())
+        if info and info.get("gut_test"):
+            _add("res://" + rel, ls.SOURCE_RECORD)
+
+    def _changed_script_scan() -> None:
+        # 改/增测试脚本与 .feature 自身：经共享索引的 gut_test 终端
+        # 标记判 GUT 可执行（公开判据；无 measurement 反向 import）
+        nonlocal index
+        for rel in changed_rels:
+            if rel.endswith(".feature"):
+                _feature_add(rel)
+                continue
+            _gd_add(rel)
+
+    def _declared_scan() -> None:
+        for key, rels in _of(deps, "deps").items():
             if any(str(r) in set(changed_rels) for r in (rels or ())):
                 _add(_script_res(str(key)), ls.SOURCE_DECLARED)
-    if changed_rels and include_static:
+
+    def _static_scan() -> None:
+        nonlocal index
         if index is None:
             index = gdself.build_index(root)  # H-3：无账本按需建一次
         for rel in changed_rels:
@@ -294,6 +391,16 @@ def select_tests(project_root, changed_files=None, *,
                 info = index["files"].get(c_res.casefold())
                 if info and info.get("gut_test"):
                     _add(c_res, ls.SOURCE_STATIC)
+
+    if heads is not None:
+        index = gdself.build_index(root)
+        _record_scan()
+        if changed_rels:
+            _changed_script_scan()
+    if changed_rels and include_declared:
+        _declared_scan()
+    if changed_rels and include_static:
+        _static_scan()
     return {"scripts": sorted(scripts),
             "expired_unfilled": sorted(expired),
-            "sources": {s: sorted(v) for s, v in sorted(sources.items())}}
+            "sources": _sorted_sources(sources)}

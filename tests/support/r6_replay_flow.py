@@ -563,9 +563,53 @@ def run_case_replay(case: str, manifest: dict, proj: Path,
             # 安装元数据 = 运行值）对齐嵌入 map 的工具链哈希——必须在此
             # 窗口内重算（物化期算会吃到 CaseEnv 之外的引擎身份）。
             rs.realign_template_map_toolchain(proj)
+            # SEE-1813 §SPEC-018：账本与地图同哲学对齐（见函数说明）。
+            realign_ledger_toolchain(proj)
             return STEPS[case](proj, lambda a: _cli_inproc(a, proj))
     finally:
         _engine._BINARY_KIND_CACHE = saved_kind
+
+
+def realign_ledger_toolchain(root: Path) -> None:
+    """SEE-1813 §SPEC-018：回放时账本的工具链身份对齐（与
+    ``realign_template_map_toolchain`` 同一哲学，产品代码零改动）。
+
+    回放环境的 ``report_recipe_hash`` 与录制值不同（版本升级/换环境）时，
+    账本记录的 ``env_subkey`` 与重算 key 判定会失配 → 回放走未录制的
+    引擎腿。这里按当前进程工具链身份重写账本：记录对象的
+    ``env_subkey.report_recipe_hash`` 与重算 key、heads 两张指针表、heads
+    meta 的 ``report_recipe_hash``。计算不可得或无账本 → 保持存面不伪造。"""
+    from godot_qa_toolkit.attrmap import ledger_store as ls
+    from godot_qa_toolkit.attrmap.ledger_key import compute_record_key
+
+    heads = ls.read_heads(str(root))
+    if heads is None:
+        return
+    current = rs._current_toolchain_report_hash(root)
+    if not current:
+        return
+    updates = {"method_heads": {}, "script_heads": {}}
+    for table in ("method_heads", "script_heads"):
+        for ident, key in (heads.get(table) or {}).items():
+            obj = ls.read_object(str(root), key)
+            if not isinstance(obj, dict):
+                continue
+            env = dict(obj.get("env_subkey") or {})
+            if env.get("report_recipe_hash") == current:
+                continue
+            env["report_recipe_hash"] = current
+            obj = dict(obj, env_subkey=env)
+            obj["key"] = compute_record_key(
+                obj.get("identity", ident), obj.get("command_shape"),
+                obj.get("input_files") or {}, env_subkey=env)
+            ls.write_object(str(root), obj)
+            updates[table][ident] = obj["key"]
+    meta_update: dict = {}
+    if (heads.get("meta") or {}).get("report_recipe_hash") != current:
+        meta_update["report_recipe_hash"] = current
+    if meta_update or updates["method_heads"] or updates["script_heads"]:
+        ls.merge_heads(str(root), {**{k: v for k, v in updates.items() if v},
+                                   "meta": meta_update})
 
 
 def compare_recordings(stored: dict, fresh: dict) -> None:

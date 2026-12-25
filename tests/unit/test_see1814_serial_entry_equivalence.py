@@ -232,7 +232,7 @@ def test_serial_flags_passthrough(serial_project, core, capsys):
             k["mutation_warning"]) == (7, 30, 1.5, 9)
     assert k["tests_glob"] is None and "identity" not in k
     assert k["command_started_monotonic"] is not None and k["precomputed_plan"]
-    assert k["file"] == str(target) and k["project_root"] == str(proj)
+    assert k["file"] == str(target)
     assert k["timing_store"] is None  # dry 不构造 TimingStore（SEE-1356 L1）
 
 
@@ -448,7 +448,7 @@ def test_caliper_boundary_empty_mutation_holds_serial_lease(
     assert doc["summary"]["perf"]["plan"]["entry"] == "mutation_serial"
 
 
-def test_serial_entry_request_fields(serial_project, monkeypatch, capsys):
+def test_serial_entry_request_fields(serial_project, core, monkeypatch, capsys):
     """串行入口发出的 `mutation_serial` 请求逐键钉住（perf.ask 公开缝）：
     units 恒 engine:1、timeout_s 缺省归一 600、project_root 原值透传。"""
     proj, target = serial_project

@@ -306,10 +306,18 @@ def _flatten_env_leaves(value, prefix="") -> dict:
     return out
 
 
+def _env_digest(value):
+    """顶层子字典的规范化摘要（非字典原样返回）：失配条目载荷长度有界。"""
+    if isinstance(value, dict):
+        return canonical_sha256(value)
+    return value
+
+
 def _emit_top_env_mismatch(rec_env: dict, cur_env: dict, _item) -> None:
     for field in sorted(set(rec_env) | set(cur_env)):
         _item("env_subkey", "env_changed", None, field=field,
-              expected=rec_env.get(field), actual=cur_env.get(field))
+              expected=_env_digest(rec_env.get(field)),
+              actual=_env_digest(cur_env.get(field)))
 
 
 def _emit_leaf_env_mismatch(rec_env: dict, cur_env: dict, _item) -> None:

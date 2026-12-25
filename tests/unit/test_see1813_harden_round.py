@@ -109,11 +109,13 @@ class TestHardenRound1:
         assert set(gherkin) == {"common", "gherkin"}, gherkin
         assert gherkin["common"] == env["common"]
 
-    def test_export_legacy_map_stale_records_no_write(self, tmp_path):
+    def test_export_legacy_map_stale_records_no_write(self, tmp_path,
+                                                      monkeypatch):
         """R3 自守：``export_legacy_map`` 账本记录不新鲜 → 返回 None 且
         绝不写/改 ``attribution-map.json``（哨兵字节不变）。"""
         from godot_qa_toolkit.attrmap import ledger_projection as lp
 
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         doc = _fresh_doc(proj)
         _build_ledger(proj, doc)
@@ -135,6 +137,7 @@ class TestHardenRound1:
         from godot_qa_toolkit.attrmap import map_generate
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         calls = {"measure": 0}
 

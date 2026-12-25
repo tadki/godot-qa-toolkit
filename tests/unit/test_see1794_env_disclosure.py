@@ -243,7 +243,9 @@ class TestSpec004EnvDisclosure:
         assert _keys(proj) == old_keys
 
     def test_old_two_face_env_mismatch_top_level_grouped_bound(self,
-                                                               tmp_path):
+                                                               tmp_path,
+                                                               monkeypatch):
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         old_env = {"recipe_hash_pristine": "old-pristine",
                    "report_recipe_hash": "old-report"}
@@ -264,6 +266,91 @@ class TestSpec004EnvDisclosure:
         assert all("." not in m["field"] for m in env_mm)
         assert all("expected" in m and "actual" in m for m in env_mm)
         assert len(state["stale_records"]) == 1
+
+    def test_old_two_face_env_payload_digest_bounded(self, tmp_path,
+                                                     monkeypatch):
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        proj = _proj(tmp_path)
+        old_env = {"recipe_hash_pristine": "old-pristine",
+                   "report_recipe_hash": "old-report"}
+        rec = lk.make_record(
+            str(proj), lane="test", arm="gut_full",
+            identity="res://tests/unit/test_a.gd::test_a",
+            script="res://tests/unit/test_a.gd",
+            lines={"prod.gd": [2]}, production_rels=["prod.gd"],
+            env_subkey=old_env)
+        ls.put_records(str(proj), [rec])
+        state = ledger_gate.records_state(str(proj))
+        env_mm = [m for m in state["mismatches"]
+                  if m.get("kind") == "env_subkey"]
+        assert len(env_mm) == 4, env_mm
+        assert all(len(json.dumps(m)) < 512 for m in env_mm)
+        assert len(json.dumps(env_mm)) < 4096
+
+    def test_gherkin_invalid_arm_features_all_missing_refresh_named_no_full(
+            self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.attrmap import map_generate
+
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED",
+                           raising=False)
+        proj = _proj(tmp_path)
+        _build(proj)
+        heads = ls.read_heads(str(proj))
+        states = dict((heads.get("meta") or {}).get("arms_state") or {})
+        states["gherkin"] = {"state": "invalid", "invalid_reason": "boom"}
+        ls.merge_heads(str(proj), {"meta": {"arms_state": states},
+                                   "remove_methods": [
+                                       i for i in heads["method_heads"]
+                                       if i.startswith("gherkin://")]})
+        state = ledger_gate.records_state(str(proj))
+        assert state["fresh"] is False
+        assert any(m.get("identity") == "gherkin://feature/demo"
+                   for m in state["missing"])
+        called = {"measure": 0}
+
+        def _no_full(*args, **kwargs):
+            called["measure"] += 1
+            raise AssertionError("不得走全量")
+
+        monkeypatch.setattr(map_generate, "measure_map_doc", _no_full)
+        with pytest.raises(MapContractError):
+            mc.refresh(str(proj), [], timeout_s=60)
+        assert called["measure"] == 0
+
+    def test_gherkin_disabled_state_with_switch_on_is_missing(
+            self, tmp_path, monkeypatch):
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED",
+                           raising=False)
+        proj = _proj(tmp_path)
+        _build(proj)
+        heads = ls.read_heads(str(proj))
+        states = dict((heads.get("meta") or {}).get("arms_state") or {})
+        states["gherkin"] = {"state": "disabled"}
+        ls.merge_heads(str(proj), {"meta": {"arms_state": states},
+                                   "remove_methods": [
+                                       i for i in heads["method_heads"]
+                                       if i.startswith("gherkin://")]})
+        state = ledger_gate.records_state(str(proj))
+        assert state["fresh"] is False
+        assert any(m.get("arm") == "gherkin" for m in state["missing"])
+
+    def test_gherkin_no_records_no_state_with_feature_is_missing(
+            self, tmp_path, monkeypatch):
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED",
+                           raising=False)
+        proj = _proj(tmp_path)
+        _build(proj)
+        heads = ls.read_heads(str(proj))
+        states = dict((heads.get("meta") or {}).get("arms_state") or {})
+        states.pop("gherkin", None)
+        ls.merge_heads(str(proj), {"meta": {"arms_state": states},
+                                   "remove_methods": [
+                                       i for i in heads["method_heads"]
+                                       if i.startswith("gherkin://")]})
+        state = ledger_gate.records_state(str(proj))
+        assert state["fresh"] is False
+        assert any(m.get("identity") == "gherkin://feature/demo"
+                   for m in state["missing"])
 
     def test_missing_record_gut_and_known_empty_script(self, tmp_path):
         import hashlib
@@ -287,7 +374,8 @@ class TestSpec004EnvDisclosure:
         state2 = ledger_gate.records_state(str(proj))
         assert state2["fresh"] is True and state2["missing"] == []
 
-    def test_missing_gherkin_feature_respects_arm_state(self, tmp_path):
+    def test_missing_gherkin_feature_respects_arm_state(self, tmp_path,
+                                                        monkeypatch):
         proj = _proj(tmp_path)
         _build(proj)
         extra = proj / "addons" / "gqt_gherkin" / "features" / "wip2.feature"
@@ -295,10 +383,7 @@ class TestSpec004EnvDisclosure:
         state = ledger_gate.records_state(str(proj))
         assert any(m.get("identity") == "gherkin://feature/wip2"
                    for m in state["missing"])
-        heads = ls.read_heads(str(proj))
-        states = dict((heads.get("meta") or {}).get("arms_state") or {})
-        states["gherkin"] = {"state": "disabled"}
-        ls.merge_heads(str(proj), {"meta": {"arms_state": states}})
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         state2 = ledger_gate.records_state(str(proj))
         assert state2["fresh"] is True and state2["missing"] == []
 

@@ -297,6 +297,7 @@ class TestH6dReconcile:
                                                 monkeypatch):
         """判据 2b：删 feature 形态经公开 refresh（带与不带 files）无
         全量回退。"""
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         _fresh_full_ledger(proj)
         gh_ident = "gherkin://feature/demo::s0"
@@ -328,6 +329,7 @@ class TestH6dReconcile:
         整图门）；公开 refresh 无 ledger_fallback。"""
         from godot_qa_toolkit.attrmap import map_status
 
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         _fresh_full_ledger(proj)
         gh_ident = "gherkin://feature/demo::s0"

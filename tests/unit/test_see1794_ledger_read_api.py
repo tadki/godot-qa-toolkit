@@ -172,9 +172,10 @@ def _tree_snapshot(root: Path) -> dict:
 class TestSpec006ReadGate:
 
     def test_helper_change_view_refuses_named_mismatch_no_truncation(
-            self, tmp_path):
+            self, tmp_path, monkeypatch):
         """① 改 helper 后 view() 抛 MapContractError：消息与 mismatches
         具名、改 10+ 文件不截断、status 具名、只读零写盘。"""
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path, helpers=12)
         _build_ledger(proj, _fresh_doc(proj))
         assert map_read.view(str(proj)) is not None
@@ -207,6 +208,7 @@ class TestSpec006ReadGate:
 
         from godot_qa_toolkit import toolchain_face
 
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         doc = _fresh_doc(proj)
         _build_ledger(proj, doc)
@@ -280,6 +282,7 @@ class TestSpec006ReadGate:
         from godot_qa_toolkit.measurement import increment as incr_mod
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         doc_fresh = _fresh_doc(proj, helper_lines=True)
         calls = {"measure": 0, "incr": 0}
@@ -350,6 +353,7 @@ class TestSpec006ReadGate:
         from godot_qa_toolkit.measurement import increment as incr_mod
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         doc_fresh = _fresh_doc(proj, helper_lines=True)
         calls = {"measure": 0}
@@ -413,6 +417,7 @@ class TestSpec006ReadGate:
         调 1 次。"""
         from godot_qa_toolkit import digest
 
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path, helpers=3)
         _build_ledger(proj, _fresh_doc(proj))
         calls: list[str] = []

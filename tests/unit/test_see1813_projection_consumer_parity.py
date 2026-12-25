@@ -135,6 +135,7 @@ def test_incremental_consumer_parity_engine_vs_projected_baseline(
     - `_increment_arms_block`：unattributed_files 两边相等；
     - `_carried_gherkin_arm`：disabled 基线两边都保留 `arms.gherkin == {}`；
     - 增量产物回填的 `baseline_failures_meta` 非 null 且相等。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     results = {}
     for tag in ("engine", "projected"):
         sub = tmp_path / tag

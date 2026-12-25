@@ -254,9 +254,10 @@ def test_red_verdict_shape_and_zero_line_green_excluded(tmp_path):
     assert proj_doc["test_verdicts"] == verdicts
 
 
-def test_export_only_when_fresh_and_atomic(tmp_path):
+def test_export_only_when_fresh_and_atomic(tmp_path, monkeypatch):
     """export_legacy_map 自守：账本记录不新鲜不导出；新鲜时原子导出且
     磁盘图与投影一致。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj = _proj(tmp_path)
     doc = _doc(proj, gut_idents=["res://tests/unit/test_a.gd::test_a"])
     li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))

@@ -68,13 +68,19 @@ def _missing_gut(root: str, heads: dict, records: list,
     return out
 
 
-def _gherkin_active(heads: dict, records: list) -> bool:
-    states = (heads.get("meta") or {}).get("arms_state") or {}
-    state = (states.get(ls.ARM_GHERKIN) or {}).get("state")
-    if state == "valid":
-        return True
-    return state is None and any(
-        r.get("arm") == ls.ARM_GHERKIN for r in records)
+def _gherkin_active() -> bool:
+    """Gherkin 臂是否要求记录：只看当前运行时开关（与
+    orchestrator.gherkin_arm_disabled 同语义）；上次写回留下的
+    valid/invalid/disabled/无状态一律不豁免。"""
+    import os as _os
+
+    if "GQT_MEASUREMENT_ACCEPTANCE_DISABLED" in _os.environ:
+        raise ValueError(
+            "GQT_MEASUREMENT_ACCEPTANCE_DISABLED is retired — use "
+            "GQT_MEASUREMENT_GHERKIN_DISABLED=1 to pause the gherkin arm "
+            "(fail-loud: the retired name is never ignored silently)")
+    raw = _os.environ.get("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
+    return raw.strip() in ("", "0", "false")
 
 
 def _recorded_feature_keys(records: list) -> set:
@@ -91,7 +97,7 @@ def _missing_feature_item(key: str, rel: str) -> dict:
 
 
 def _missing_gherkin(root: str, heads: dict, records: list) -> list:
-    if not _gherkin_active(heads, records):
+    if not _gherkin_active():
         return []
     recorded = _recorded_feature_keys(records)
     excluded = set(toolchain_face.gherkin_excluded_feature_keys(root))

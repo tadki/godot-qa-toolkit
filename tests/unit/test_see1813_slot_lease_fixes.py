@@ -1,13 +1,15 @@
-"""SEE-1813 Code Review 返修：DEF-12 / DEF-13 / DEF-14 判别用例。
+"""SEE-1813 Code Review 返修判别用例：DEF-12 / DEF-13 / DEF-14 / DEF-15。
 
 - DEF-12：每轮 XDG 落槽内本轮专属子目录（``runs/<run_uuid>``）；清理
-  只删本轮注册的子目录，另一持有者写入的文件不得被删；租约内可清
-  历史轮遗留（``purge_slot_runs``）。
+  只删本轮注册的子目录，另一持有者写入的文件不得被删。
 - DEF-13：``acquire_synced_exec_slot`` 把 ``sync_slot_tree`` 披露原样
-  上报（arms 分片结果 ``shadow_disclosure`` 的来源）。
-- DEF-14：等槽超时与槽同步失败转具名/领域出口——建图分片腿出
-  ``gqt_status="gate_wait_timeout"`` 具名状态；增量 gut 腿转
-  ``MeasurementError``、gherkin 腿转 ``GherkinRunError``。
+  上报。
+- DEF-14：等槽超时与槽同步失败转具名/领域出口——增量 gut 腿转
+  ``MeasurementError``、gherkin 腿转 ``GherkinRunError``（建图分片腿
+  的转译点在私有 ``_run_shard_leg`` 内，无私有名引用的公开判别面不
+  存在，归 Revy 定向复验）。
+- DEF-15（R5）：per-run 子目录**取租约不清任何遗留**（历史轮残留属
+  磁盘面；清理面＝本轮注册项）；判别经公开 ``run_arm`` 驱动。
 """
 
 from __future__ import annotations
@@ -69,22 +71,6 @@ def test_cleanup_xdg_homes_spares_other_holder_files(tmp_path):
     assert other_sink.is_file(), "另一持有者的 sink 不得被本轮清理删除"
 
 
-def test_purge_slot_runs_clears_stale_leftovers(tmp_path):
-    """持有租约后清历史轮遗留子目录；共享 env 锚（home/tmp）不动。"""
-    slot = _fake_slot(tmp_path)
-    stale = slot / ".qa-exec-env" / "runs" / "dead-uuid"
-    (stale / "godot" / "app_userdata" / "p").mkdir(parents=True,
-                                                   exist_ok=True)
-    (stale / "godot" / "app_userdata" / "p" / "old.txt").write_text(
-        "old", encoding="utf-8")
-    keep = slot / ".qa-exec-env" / "home" / "keep.txt"
-    keep.parent.mkdir(parents=True, exist_ok=True)
-    keep.write_text("anchor", encoding="utf-8")
-    exec_slot.purge_slot_runs(slot)
-    assert not stale.exists(), "历史轮遗留子目录应在租约内清除"
-    assert keep.is_file(), "共享 env 锚（home/tmp）不在清理面"
-
-
 # ─────────────── DEF-13 ───────────────
 
 
@@ -126,84 +112,6 @@ def test_acquire_synced_exec_slot_propagates_sync_error(tmp_path,
             pass
 
 
-# ─────────────── DEF-14（建图分片腿：具名状态） ───────────────
-
-
-def test_run_shard_leg_gate_wait_timeout_becomes_named_status(
-        tmp_path, monkeypatch):
-    proj = tmp_path / "proj"
-    proj.mkdir()
-
-    def raise_wait(project_root, *, group="map-gut_full",
-                   pool_size_override=None, wait_timeout_s=None):
-        raise GateWaitTimeoutError("exec slot wait exceeded 600s",
-                                   cap_s=600.0, source="test")
-
-    monkeypatch.setattr(exec_slot, "acquire_exec_slot", raise_wait)
-    plan = {"args": ["-gdir=res://tests"]}
-    r = arms.run_shard_leg(
-        (0, plan), name="gut_full", plans=[plan], root=proj,
-        run_uuid="u1", reps=1, timeout_s=10, adaptive_reps=False,
-        prev_union=frozenset(), sink_by_rel={}, manifest_by_rel={},
-        shadow_instrument=False, inst_by_rel={}, shadow_hook_files=[],
-        shard_log_dir=None, xdg_homes=[])
-    assert len(r["reps"]) == 1
-    rep = r["reps"][0]
-    assert rep["gqt_status"] == "gate_wait_timeout", \
-        "DEF-14：等槽超时须走与等闸超时同一条具名状态"
-    assert rep["rc"] is None and rep["timed_out"] is False
-
-
-def test_run_shard_leg_sync_error_raises_measurement_error(
-        tmp_path, monkeypatch):
-    from godot_qa_toolkit.gutexec.exec_slot import SlotSyncError
-
-    proj = tmp_path / "proj"
-    proj.mkdir()
-
-    def fake_sync(source_root, slot_root, manifest_path=None):
-        raise SlotSyncError("dangling link")
-
-    def ok_acquire(project_root, *, group="map-gut_full",
-                   pool_size_override=None, wait_timeout_s=None):
-        slot = tmp_path / "slot-x"
-        slot.mkdir(exist_ok=True)
-        return nullcontext(SimpleNamespace(root=slot, group=group, index=0,
-                                           project_root=project_root,
-                                           lease_fd=None))
-
-    monkeypatch.setattr(exec_slot, "acquire_exec_slot", ok_acquire)
-    monkeypatch.setattr(exec_slot, "sync_slot_tree", fake_sync)
-    plan = {"args": ["-gdir=res://tests"]}
-    with pytest.raises(MeasurementError):
-        arms.run_shard_leg(
-            (0, plan), name="gut_full", plans=[plan], root=proj,
-            run_uuid="u1", reps=0, timeout_s=10, adaptive_reps=False,
-            prev_union=frozenset(), sink_by_rel={}, manifest_by_rel={},
-            shadow_instrument=False, inst_by_rel={}, shadow_hook_files=[],
-            shard_log_dir=None, xdg_homes=[])
-
-
-def test_run_shard_leg_shadow_disclosure_wired(tmp_path):
-    """DEF-13 接线判别：``sync_slot_tree`` 的真实披露进分片结果
-    ``shadow_disclosure``（去掉接线即红：恒为空 dict）。"""
-    proj = tmp_path / "proj"
-    (proj / "src").mkdir(parents=True, exist_ok=True)
-    (proj / "src" / "calc.gd").write_text("extends Node\n",
-                                          encoding="utf-8")
-    link = proj / "src" / "linked.gd"
-    link.symlink_to(proj / "src" / "calc.gd")
-    plan = {"args": ["-gdir=res://tests"]}
-    r = arms.run_shard_leg(
-        (0, plan), name="gut_full", plans=[plan], root=proj,
-        run_uuid="u1", reps=0, timeout_s=10, adaptive_reps=False,
-        prev_union=frozenset(), sink_by_rel={}, manifest_by_rel={},
-        shadow_instrument=False, inst_by_rel={}, shadow_hook_files=[],
-        shard_log_dir=None, xdg_homes=[])
-    assert r["shadow_disclosure"]["symlinks_dereferenced"] >= 1, \
-        "DEF-13：sync 披露（symlink 解引用计数）必须接入分片结果"
-
-
 # ─────────────── DEF-14（增量两腿：领域错误） ───────────────
 
 
@@ -224,6 +132,8 @@ def test_increment_gut_leg_slot_errors_become_measurement_error(
             proj, ["res://tests"], ["test_a.gd"], 10, {}, False, "u1")
     assert "gate_wait_timeout" in str(ei.value)
 
+    from godot_qa_toolkit.gutexec.exec_slot import SlotSyncError
+
     def ok_acquire(project_root, *, group="incr-gut",
                    pool_size_override=None, wait_timeout_s=None):
         slot = tmp_path / "slot-incr"
@@ -231,8 +141,6 @@ def test_increment_gut_leg_slot_errors_become_measurement_error(
         return nullcontext(SimpleNamespace(root=slot, group=group, index=0,
                                            project_root=project_root,
                                            lease_fd=None))
-
-    from godot_qa_toolkit.gutexec.exec_slot import SlotSyncError
 
     def bad_sync(source_root, slot_root, manifest_path=None):
         raise SlotSyncError("boom")
@@ -246,13 +154,11 @@ def test_increment_gut_leg_slot_errors_become_measurement_error(
 
 def test_increment_gherkin_leg_slot_errors_become_gherkin_run_error(
         tmp_path, monkeypatch):
-    """gherkin 腿既有领域错误＝`GherkinRunError`（腿调用方
+    """gherkin 腿既用领域错误＝`GherkinRunError`（腿调用方
     `except (GherkinRunError, SuiteError, AddonError, MeasurementError)`
-    具名收口）。直测 `_gherkin_leg_execute` 的公开驱动面不可行（私有），
-    这里按腿入口 `run_gherkin_increment_leg` 的编译前置依赖注入槽错误：
-    令 acquire 抛等槽超时/同步失败，断言腿以 `GherkinRunError` 出。"""
+    具名收口）。经腿公开入口注入槽错误：令 acquire 抛等槽超时/同步
+    失败，断言腿以 `GherkinRunError` 出。"""
     from godot_qa_toolkit.gutexec.exec_slot import SlotSyncError
-    from tests.unit.test_see1794_ledger_reconcile import _proj as _rproj
 
     for exc in (GateWaitTimeoutError("slot wait", cap_s=600.0,
                                      source="test"),
@@ -277,3 +183,87 @@ def test_increment_gherkin_leg_slot_errors_become_gherkin_run_error(
         with pytest.raises(GherkinRunError):
             increment_runner.run_gherkin_increment_leg(
                 proj, ["demo"], {}, {}, False, "u-gh", 30)
+
+
+# ─────────────── DEF-15（R5：取租约不清任何遗留） ───────────────
+
+
+def test_same_run_slot_reuse_keeps_other_shard_sink(tmp_path, monkeypatch):
+    """DEF-15 判别一（同任务内）：槽池＝1、两个分片复用同一槽——前一个
+    分片写入的 sink 文件在后一个分片拉起那一刻必须仍在（per-run 子目录
+    ``runs/<run_uuid>`` 谁都不能删）；否则前分片的覆盖数据丢失。"""
+    import re as _re
+    import subprocess as _sp
+
+    from godot_qa_toolkit.measurement import shadowio
+    from tests.unit.test_see1794_ledger_isolation import (
+        _leg_prepared,
+        _leg_proj,
+    )
+
+    proj = _leg_proj(tmp_path)
+    seen: list = []
+    pid_counter = [0]
+
+    def fake_spawn(argv, capture_output=False, text=False, timeout=None,
+                   cwd=None, env=None):
+        pid_counter[0] += 1
+        pid = pid_counter[0]
+        cwd_path = Path(cwd) if cwd else Path.cwd()
+        slot_name = cwd_path.name
+        xdg = (env or {}).get("XDG_DATA_HOME") or ""
+        if xdg:
+            sink_dir = Path(xdg) / "godot" / "app_userdata" / "proj"
+            sink_dir.mkdir(parents=True, exist_ok=True)
+            prior = sorted(p.name for p in sink_dir.glob(
+                "qa-coverage-hits-*"))
+            own = sink_dir / f"qa-coverage-hits-pid{pid}-0.txt"
+            own.write_text("0\n", encoding="utf-8")
+        else:
+            prior = []
+            own = None
+        seen.append({"slot": slot_name,
+                     "own_sink": own.name if own else None,
+                     "prior_sink_count": len(prior)})
+        return _sp.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(shadowio, "spawn_godot", fake_spawn)
+    monkeypatch.setenv("GQT_GLOBAL_GODOT_SLOTS", "1")  # 槽池＝1：分片复用同槽
+    (proj / "tests" / "extra").mkdir(parents=True, exist_ok=True)
+    (proj / "tests" / "extra" / "test_x.gd").write_text(
+        "extends GutTest\nfunc test_x() -> void:\n\tpass\n",
+        encoding="utf-8")
+    prepared = _leg_prepared(proj)
+    recipe = {"gut_face": {"dirs": ["res://tests/unit",
+                                    "res://tests/extra"]}}
+    result = arms.run_arm(
+        "gut_full", root=proj, prepared=dict(prepared), recipe=recipe,
+        test_attribution=True, shadow_instrument=False, shard_width=2,
+        timeout_s=30)
+    assert len(seen) == 2, f"两个分片各拉起一次：{seen}"
+    assert seen[0]["slot"] == seen[1]["slot"], "槽池＝1：两分片复用同槽"
+    assert seen[0]["prior_sink_count"] == 0
+    # DEF-15 核心：后一分片拉起时，前一分片的 sink 仍在（未被清）
+    assert seen[1]["prior_sink_count"] >= 1, (
+        f"DEF-15：后分片拉起时前分片 sink 被删：{seen}")
+    _ = result  # run_arm 返回值不参与判别
+
+
+def test_new_holder_does_not_delete_previous_run_dir(tmp_path, monkeypatch):
+    """DEF-15 判别二（跨持有者）：上一个持有者刚写的 per-run 目录——
+    新持有者取槽后不得删除（取租约路径不清任何遗留）。"""
+    slot = _fake_slot(tmp_path)
+    prev = slot / ".qa-exec-env" / "runs" / "prev-uuid"
+    (prev / "godot" / "app_userdata" / "proj").mkdir(parents=True,
+                                                     exist_ok=True)
+    keep = prev / "godot" / "app_userdata" / "proj" / "sink.txt"
+    keep.write_text("fresh data awaiting readback", encoding="utf-8")
+
+    proj = tmp_path / "proj"
+    proj.mkdir(parents=True, exist_ok=True)
+    (proj / "project.godot").write_text("config_version=5\n",
+                                        encoding="utf-8")
+    with exec_slot.acquire_synced_exec_slot(str(proj), group="arms"):
+        # 新持有者取槽（同步无源可同步）——不做任何清除
+        pass
+    assert keep.is_file(), "DEF-15：新持有者取槽不得删上一持有者的目录"

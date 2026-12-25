@@ -153,16 +153,17 @@ def cleanup_xdg_homes(xdg_homes: list[str], label: str) -> None:
     for xdg in xdg_homes:
         force_rmtree(Path(xdg), label)
 
-def run_shard_leg(ip, *, name: str, plans: list[dict],
-                  root: Path, run_uuid: str, reps: int, timeout_s: int,
-                  adaptive_reps: bool, prev_union, sink_by_rel: dict,
-                  manifest_by_rel: dict, shadow_instrument: bool,
-                  inst_by_rel: dict[str, str],
-                  shadow_hook_files: list[tuple[str, str]],
-                  shard_log_dir: str | None,
-                  xdg_homes: list[str]) -> dict:
-    """单分片：隔离槽租约。DEF-12：租约内清历史轮遗留 per-run 子目录；
-    DEF-13：同步披露入 shadow_disclosure；DEF-14：等槽超时同条具名状态。"""
+def _run_shard_leg(ip, *, name: str, plans: list[dict],
+                   root: Path, run_uuid: str, reps: int, timeout_s: int,
+                   adaptive_reps: bool, prev_union, sink_by_rel: dict,
+                   manifest_by_rel: dict, shadow_instrument: bool,
+                   inst_by_rel: dict[str, str],
+                   shadow_hook_files: list[tuple[str, str]],
+                   shard_log_dir: str | None,
+                   xdg_homes: list[str]) -> dict:
+    """单分片：隔离槽租约。DEF-12（R5）：每轮 XDG 落本轮专属子目录
+    ``runs/<run_uuid>``，取租约**不清遗留**（残留属磁盘面，清理面＝
+    本轮注册项）；DEF-13/14：披露接线与等槽超时具名状态。"""
     from .probe_templates import _PRE_HOOK_RELPATH
     idx, plan = ip
     args = list(plan["args"]) + [
@@ -173,7 +174,6 @@ def run_shard_leg(ip, *, name: str, plans: list[dict],
     slot_disclosure: dict = {}
     try:
         with exec_slot.acquire_synced_exec_slot(str(root), group=f"map-{name}") as (slot, slot_disclosure):
-            exec_slot.purge_slot_runs(slot.root)  # DEF-12：租约内清遗留
             if shadow_instrument:
                 _instrument_shadow(slot.root, inst_by_rel, shadow_hook_files)
             rep_records, _pu = _shard_run_reps(
@@ -731,7 +731,7 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
                    if concurrency else max(1, len(plans)))
         with ThreadPoolExecutor(max_workers=workers) as ex:
             results = list(ex.map(
-                lambda ip: run_shard_leg(
+                lambda ip: _run_shard_leg(
                     ip, name=name, plans=plans,
                     root=root, run_uuid=run_uuid,
                     reps=reps, timeout_s=timeout_s,

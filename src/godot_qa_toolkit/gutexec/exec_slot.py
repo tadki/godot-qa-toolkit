@@ -139,26 +139,6 @@ def rep_env_for(run_root, run_uuid: str, idx: int, rep: int) -> tuple:
     return env, xdg
 
 
-def purge_slot_runs(slot: Path) -> None:
-    """SEE-1813 DEF-12：持有租约时清**历史轮遗留**的 per-run XDG 子目录
-    （``<slot>/.qa-exec-env/runs/<run_uuid>``——崩溃/正常释放后残留）。
-    调用前提＝本进程独占该槽（flock 租约在手），子目录均为此前轮遗留；
-    共享 env 锚（``.qa-exec-env/`` 下 home/tmp）不在清理面。"""
-    runs = Path(slot) / _ENV_ROOT / "runs"
-    if not runs.is_dir():
-        return
-    import shutil
-
-    for child in sorted(runs.iterdir()):
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            try:
-                child.unlink()
-            except OSError:
-                pass
-
-
 @contextmanager
 def acquire_synced_exec_slot(project_root, *, group: str = _DEFAULT_GROUP,
                              pool_size_override: "int | None" = None,

@@ -242,12 +242,12 @@ def run_mutation_files(
             baseline_break_trigger=baseline_break_trigger,
             kill_bail=kill_bail,
             precomputed_plan=plan if len(files) == 1 else None)
-        # SEE-1796 2A（§SPEC-011）：dry-run 预览披露（原始请求口径）。
+        # SEE-1796 2A（§SPEC-011）dry-run 预览披露；CR1 M2：requested 与目标宽同源。
         block = perf.disclosure_block(perf.ask({
             "entry": "mutation",
             "units": {"pool_worker": effective_jobs(jobs)},
             "requested_jobs": jobs if jobs is not None
-            else max(2, (os.cpu_count() or 2) // 2),
+            else effective_jobs(jobs),
             "timeout_s": timeout_s, "preview": True,
             "project_root": project_root}))
         for r in envelope.get("results") or []:
@@ -611,7 +611,7 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
                     command_started_monotonic
             _ch["progress"].update(_tail_ctx(project_root, _ch))
 
-        # SEE-1796 2A：文件池 ask+hold；原始 requested 透传（如实披露）；
+        # SEE-1796 2A：文件池 ask+hold；requested 透传（CR1 M2：缺省与池宽同源）；
         # `--jobs 1` 时消费外部 mutation_serial 租约（不落池档）。
         if perf_hold is not None:
             pool_hold_ctx = nullcontext(perf_hold)
@@ -619,7 +619,7 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
             pool_hold_ctx = perf.hold(perf.resolve_entry_plan("mutation", {
                 "entry": "mutation", "units": {"pool_worker": jobs},
                 "requested_jobs": requested_jobs if requested_jobs is not None
-                else max(2, (os.cpu_count() or 2) // 2),
+                else jobs,
                 "timeout_s": timeout_s,
                 "project_root": project_root}))
         if chunks:

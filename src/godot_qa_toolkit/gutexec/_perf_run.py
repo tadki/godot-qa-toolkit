@@ -29,13 +29,16 @@ def make_thread_pool(max_workers: int) -> "ThreadPoolExecutor":
     return ThreadPoolExecutor(max_workers=int(max_workers))
 
 
-def budgeted_pool_factory(factory):
+def budgeted_pool_factory(factory, *, oom_score_adj: "int | None" = None):
     """包装池工厂：真 `ProcessPoolExecutor` 注入 worker initializer
     （关继承账本 fd + pdeathsig + oom_score_adj），替身工厂只传
-    `max_workers`。快照以 `(st_dev, st_ino)` 普通元组身份随 initargs
-    传入（fork/spawn/forkserver 三态均可 pickle，复核 R4/R5 高 1）：
-    全程不为快照打开任何 fd、父进程零 fd 泄漏、不依赖「建池即 fork」
-    的时序。预算根走只读视角（低 1：回退/无租约 Hold 不产生写副作用）。"""
+    `max_workers`。SEE-1811 CR1 MEDIUM-4：`oom_score_adj` 由调用方传
+    计划自带 `run.process` 值（None 时按策略解析兜底——动态默认 500 /
+    legacy 缺省 0 / env 旋钮），0=关闭不写。快照以 `(st_dev, st_ino)`
+    普通元组身份随 initargs 传入（fork/spawn/forkserver 三态均可
+    pickle，复核 R4/R5 高 1）：全程不为快照打开任何 fd、父进程零 fd
+    泄漏、不依赖「建池即 fork」的时序。预算根走只读视角（低 1：回退/
+    无租约 Hold 不产生写副作用）。"""
 
     def make(max_workers: int):
         if _is_real_pool(factory):
@@ -52,11 +55,12 @@ def budgeted_pool_factory(factory):
                         identities.append((st.st_dev, st.st_ino))
             except OSError:
                 identities = []
+            adj = (int(model.POLICY["oom_score_adj"])
+                   if oom_score_adj is None else int(oom_score_adj))
             return factory(
                 max_workers=max_workers,
                 initializer=ledger.worker_init,
-                initargs=(identities, os.getpid(),
-                          model.POLICY["oom_score_adj"]))
+                initargs=(identities, os.getpid(), adj))
         return factory(max_workers=max_workers)
 
     return make

@@ -342,7 +342,7 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
     root = budget_root()
     if snapshot_sampler is None:
         snapshot_sampler = _probe.sample_snapshot
-    deadline = now_fn() + max(1.0, float(wait_s))
+    deadline = now_fn() + max(0.0, float(wait_s))
     started = now_fn()
     ticket_id = None
     pid = os.getpid()

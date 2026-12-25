@@ -10,6 +10,7 @@ import json
 import sys
 import threading
 import time
+from concurrent.futures.process import ProcessPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -613,3 +614,66 @@ class TestExtraEngineGate:
             with pytest.raises(perf.EngineSlotDenied):
                 with h.engine("import"):
                     pass
+
+
+class TestOomScoreAdjPolicy:
+    """SEE-1811 CR1 MEDIUM-4（D-008 A / 计划 §3.6）：worker
+    `oom_score_adj` 走计划字段并被 `budgeted_pool_factory` 消费；
+    `GQT_PERF_OOM_SCORE_ADJ` 旋钮——未设默认 500、0=关闭不写、合法整数
+    按值、非法值 stderr 告警回 500；`legacy_cpu_only` 回退缺省不改写。"""
+
+    class _SpyPool(ProcessPoolExecutor):
+        """真池子类（走 real-pool 注入路径）但不真 spawn：捕获 kwargs。"""
+        captured: dict = {}
+
+        def __init__(self, max_workers=None, initializer=None,
+                     initargs=None):
+            type(self).captured = {"max_workers": max_workers,
+                                   "initializer": initializer,
+                                   "initargs": initargs}
+
+    def _plan_process_oom(self, monkeypatch, env=None, scheduler=None):
+        if env is not None:
+            monkeypatch.setenv("GQT_PERF_OOM_SCORE_ADJ", env)
+        else:
+            monkeypatch.delenv("GQT_PERF_OOM_SCORE_ADJ", raising=False)
+        if scheduler is not None:
+            monkeypatch.setenv("GQT_PERF_SCHEDULER", scheduler)
+        else:
+            monkeypatch.delenv("GQT_PERF_SCHEDULER", raising=False)
+        plan = perf.ask(_plan_request(preview=True))
+        return ((plan.get("run") or {}).get("process") or {}).get(
+            "oom_score_adj")
+
+    def test_default_500(self, monkeypatch):
+        assert self._plan_process_oom(monkeypatch) == 500
+
+    def test_env_zero_disables(self, monkeypatch):
+        assert self._plan_process_oom(monkeypatch, env="0") == 0
+
+    def test_env_value_and_invalid_falls_back(self, monkeypatch, capsys):
+        assert self._plan_process_oom(monkeypatch, env="750") == 750
+        err = capsys.readouterr().err
+        assert self._plan_process_oom(monkeypatch, env="abc") == 500
+        assert "GQT_PERF_OOM_SCORE_ADJ" in capsys.readouterr().err, err
+
+    def test_legacy_mode_default_off_env_sets_value(self, monkeypatch):
+        assert self._plan_process_oom(monkeypatch,
+                                      scheduler="legacy_cpu_only") == 0
+        assert self._plan_process_oom(
+            monkeypatch, env="7", scheduler="legacy_cpu_only") == 7
+
+    def test_hold_pool_consumes_plan_oom(self, monkeypatch):
+        monkeypatch.setenv("GQT_PERF_OOM_SCORE_ADJ", "0")
+        plan = perf.ask(_plan_request(preview=True))
+        assert plan["run"]["process"]["oom_score_adj"] == 0
+        with perf.hold(plan) as h:
+            h.pool(self._SpyPool, max_workers=2)
+        cap = self._SpyPool.captured
+        assert cap["initargs"][2] == 0, cap
+        assert callable(cap["initializer"]), cap
+        monkeypatch.setenv("GQT_PERF_OOM_SCORE_ADJ", "500")
+        plan2 = perf.ask(_plan_request(preview=True))
+        with perf.hold(plan2) as h:
+            h.pool(self._SpyPool, max_workers=2)
+        assert self._SpyPool.captured["initargs"][2] == 500

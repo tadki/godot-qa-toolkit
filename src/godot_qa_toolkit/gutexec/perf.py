@@ -324,6 +324,10 @@ def ask(request: dict) -> dict:
     wait_cap = int(request.get("wait_cap_s", 0)) or \
         POLICY["budget_wait_cap_s"]
     wait_s = min(gate_wait_s, wait_cap)
+    if request.get("no_wait"):
+        # 零等待单次尝试（§SPEC-020 静态命令「登记权重 1 且不等待」）：
+        # 不入队——拿得到就登记，拿不到由下方超时分支转绕行 run 计划。
+        wait_s = 0.05
 
     def build_with_committed(req, snap, committed):
         return build_plan(req, snap, committed)
@@ -339,6 +343,17 @@ def ask(request: dict) -> dict:
                                 now_fn=time.monotonic,
                                 build_plan_fn=build_with_committed)
     except LedgerWaitTimeout as e:
+        if request.get("no_wait"):
+            # 零等待单次尝试未获额度（资源满）：按 §SPEC-020「静态命令
+            # 不等待直接跑」绕行——如实落 granted=0 + 预算原因的 run 形
+            # 计划（无租约，账本零写入；池形状按 schema 下限 1，静态命令
+            # 不建池）；budget_unavailable 不在此列（账本坏仍走下方
+            # fail-closed）。
+            plan = build_plan(request, snapshot, peek_committed_or_zeros())
+            plan["run"]["pool"]["max_workers"] = 1
+            plan["run"]["pool"]["ceiling"] = 1
+            validate_plan(plan)
+            return plan
         plan = build_fail_plan(request, snapshot, "budget_wait_timeout")
         plan["_perf_fail_detail"] = str(e)
         validate_plan(plan)
@@ -496,11 +511,14 @@ class Hold:
         可选 `max_workers` 只能收紧（SEE-1802 中 1）：内部以
         `min(计划 ceiling, 传入值)` 夹紧（下限 1），调用方不能借它放大
         池超计划容量。真 `ProcessPoolExecutor` 注入 initializer，替身
-        只收 `max_workers`。"""
+        只收 `max_workers`。SEE-1811 CR1 MEDIUM-4：worker
+        `oom_score_adj` 消费计划自带 `run.process` 值（0=关闭不写）。"""
         workers = int(self._plan["run"]["pool"]["ceiling"])
         if max_workers is not None:
             workers = min(workers, max(1, int(max_workers)))
-        make = budgeted_pool_factory(factory)
+        make = budgeted_pool_factory(
+            factory,
+            oom_score_adj=int(self._plan["run"]["process"]["oom_score_adj"]))
         return make(max_workers=workers)
 
     def dispatch(self, pool, fn, items) -> list:

@@ -545,11 +545,14 @@ def _cli_entry_request(args) -> "dict | None":
 
 
 def _static_entry_request(root, timeout: int) -> dict:
-    """静态单进程命令（§2.5 C 行，SEE-1803 第 3 轮）：登记权重 1、不入
-    长队——`wait_cap_s=1` 秒封顶（非 0 才生效，不落 180s 默认长队）。"""
+    """静态单进程命令（§2.5 C 行，SEE-1803 第 3 轮；SEE-1811 CR1
+    MEDIUM-1 按 §SPEC-020「登记权重 1 且不等待」批准契约收紧）：权重 1
+    登记、零等待——`no_wait` 单次立即尝试，满载不排队不拒绝（直接跑，
+    计划 granted=0 预算原因具名）；账本目录坏仍 budget_unavailable
+    fail-closed（D-004，ask 层不变）。"""
     return {"entry": "static", "units": {"task": 1}, "requested_jobs": 1,
             "timeout_s": int(timeout) or 600, "project_root": root,
-            "wait_cap_s": 1}
+            "no_wait": True}
 
 
 def _dynamic_cap(entry: str) -> int:

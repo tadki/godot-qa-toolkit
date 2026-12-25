@@ -21,6 +21,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit import cli as cli_mod
+from godot_qa_toolkit import cli_envelope as cli_envelope_mod
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.gutexec import perf
 from godot_qa_toolkit.mutation import executor
@@ -365,3 +366,166 @@ class TestSee1811DisclosureBudget:
         assert eff.get("granted") == 1, eff
         assert eff.get("clamped") is True, eff
         assert eff.get("reason") in ("memory_budget", "load_budget"), eff
+
+
+# ------------------------------------------- SEE-1811 CR1 MEDIUM-2/MEDIUM-3
+
+class TestSee1811Cr1DryrunRequestWidth:
+    """CR1 MEDIUM-2（§SPEC-011）：默认 `jobs=None` 时 dry-run `summary.perf`
+    的请求/钳制口径必须与非 dry-run 入口计划同源同值——不虚增 requested、
+    不虚报 clamped、不把 CPU 维误标 memory_budget；显式大 `--jobs` 仍如实
+    clamped 并给对原因码。"""
+
+    def _fixed_snapshot(self):
+        import time as _time
+        return {"sampled_at": _time.time(), "mem_total_mib": 262144,
+                "mem_available_mib": 240000,
+                "mem_available_source": "memavailable",
+                "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                "load1": 0.0, "load5": 0.0, "cores": 16}
+
+    def _entry_plan_effective(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(perf, "sample_snapshot", self._fixed_snapshot)
+        perf.reset_snapshot_cache()
+        proj, files = _two_site_project(tmp_path)
+        gated = perf.cli_entry_gate(build_parser().parse_args(
+            ["mutation", str(files), "--project-root", proj]))
+        assert gated is None, gated
+        try:
+            plan = perf.entry_plan()
+            assert plan is not None and plan["entry"] == "mutation", plan
+            return dict(plan.get("effective") or {})
+        finally:
+            perf.release_entry_plan()
+
+    def test_dryrun_default_jobs_none_matches_entry_plan(
+            self, tmp_path, monkeypatch, dry_stub):
+        eff_entry = self._entry_plan_effective(tmp_path, monkeypatch)
+        assert eff_entry.get("clamped") is False, eff_entry
+        proj, files = _two_site_project(tmp_path)
+        d = executor.run_mutation_files(
+            [files], proj, budget=50, timeout_s=60, dry_run=True)
+        s = d["results"][0]["summary"]
+        eff_dry = ((s.get("perf") or {}).get("plan") or {}).get("effective") \
+            or {}
+        for key in ("granted", "requested", "clamped", "reason"):
+            assert eff_dry.get(key) == eff_entry.get(key), \
+                (key, eff_dry, eff_entry)
+        assert eff_dry.get("clamped") is False, eff_dry
+
+    def test_dryrun_explicit_large_jobs_clamps_with_cpu_reason(
+            self, tmp_path, monkeypatch, dry_stub):
+        monkeypatch.setattr(perf, "sample_snapshot", self._fixed_snapshot)
+        perf.reset_snapshot_cache()
+        proj, files = _two_site_project(tmp_path)
+        d = executor.run_mutation_files(
+            [files], proj, budget=50, timeout_s=60, dry_run=True, jobs=64)
+        s = d["results"][0]["summary"]
+        eff = ((s.get("perf") or {}).get("plan") or {}).get("effective") or {}
+        assert eff.get("granted") == 6, eff
+        assert eff.get("requested") == 64, eff
+        assert eff.get("clamped") is True, eff
+        assert eff.get("reason") == "load_budget", eff
+
+
+class TestSee1811Cr1SummaryPerf:
+    """CR1 MEDIUM-3（§SPEC-020/实施计划 §4.8）：入口门已持计划的命令把
+    `summary.perf`（gqt-perf-plan/1，含 plan 与 actual）投影进 stdout
+    信封——cli_envelope._emit 统一投影，嵌套 hold 仅 _depth 计数，零新
+    ask/租约。diagnose 全链需真引擎腿，此处以同 tool 信封形态钉投影机
+    制，全链归 QA 真机复验；coverage/risk 的续新 perf 与入口计划同源
+    （map_contract.refresh 线程窗口复用同一 Hold），统一投影即覆盖。"""
+
+    @staticmethod
+    def _gate(argv):
+        gated = perf.cli_entry_gate(build_parser().parse_args(argv))
+        assert gated is None, gated
+        plan = perf.entry_plan()
+        assert plan is not None, "门未登记入口计划"
+        return plan
+
+    @staticmethod
+    def _assert_perf_block(doc, entry):
+        block = (doc.get("summary") or {}).get("perf")
+        assert isinstance(block, dict), doc
+        assert block.get("schema") == "gqt-perf-plan/1", block
+        assert set(block) == {"schema", "plan", "actual"}, sorted(block)
+        assert block["plan"].get("entry") == entry, block["plan"]
+        return block
+
+    def test_static_complexity_summary_perf(self, tmp_path, monkeypatch,
+                                            capsys):
+        proj, files = _two_site_project(tmp_path)
+        argv = ["measure", "complexity", str(files)]
+        self._gate(argv)
+        try:
+            args = build_parser().parse_args(argv)
+            rc = cli_mod.cmd_measure_complexity(args)
+            out = capsys.readouterr()
+        finally:
+            perf.release_entry_plan()
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
+        self._assert_perf_block(doc, "static")
+
+    def test_parity_summary_perf(self, tmp_path, monkeypatch, capsys):
+        gd = tmp_path / "a.gd"
+        gd.write_text("extends Node\nfunc f(a):\n\tif a:\n\t\treturn 1\n"
+                      "\treturn 2\n", encoding="utf-8")
+        argv = ["measure", "parity", str(gd), "--project-root",
+                str(tmp_path)]
+        self._gate(argv)
+        try:
+            args = build_parser().parse_args(argv)
+            rc = cli_mod.cmd_measure_parity(args)
+            out = capsys.readouterr()
+        finally:
+            perf.release_entry_plan()
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
+        self._assert_perf_block(doc, "parity")
+
+    def test_gherkin_compile_summary_perf(self, tmp_path, monkeypatch,
+                                          capsys):
+        proj = tmp_path / "proj"
+        (proj / "addons" / "gqt_gherkin" / "features").mkdir(parents=True)
+        (proj / "project.godot").write_text("config_version=5\n",
+                                            encoding="utf-8")
+        (proj / ".gqt-scope.json").write_text(json.dumps(
+            {"production": {"include": [
+                {"kind": "file", "value": "calc.gd"}]}}), encoding="utf-8")
+        feature = proj / "addons" / "gqt_gherkin" / "features" / "smoke.feature"
+        feature.write_text("Feature: smoke\n\n  Scenario: s\n"
+                           "    Given a project\n", encoding="utf-8")
+        from gherkin_fixtures import ensure_addon_metadata
+        ensure_addon_metadata(proj)
+        argv = ["gherkin", "compile", str(feature), "--project-root",
+                str(proj)]
+        self._gate(argv)
+        try:
+            args = build_parser().parse_args(argv)
+            rc = cli_mod.cmd_gherkin(args)
+            out = capsys.readouterr()
+        finally:
+            perf.release_entry_plan()
+        assert rc == 0, (out.err[-500:], out.out[-500:])
+        doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
+        self._assert_perf_block(doc, "static")
+
+    def test_diagnose_envelope_summary_perf(self, monkeypatch, capsys):
+        self._gate(["measure", "diagnose", "/p", "--project-root", "/p",
+                    "--recipe", "/p/recipe.json", "--features", "f1",
+                    "--out", "/p/diagnose-out.json"])
+        try:
+            rc = cli_envelope_mod._emit({
+                "tool": "measure.diagnose", "ok": True,
+                "summary": {"report_version": 1}})
+            out = capsys.readouterr()
+        finally:
+            perf.release_entry_plan()
+        assert rc == 0
+        doc = json.loads(out.out)
+        self._assert_perf_block(doc, "measure_diagnose")

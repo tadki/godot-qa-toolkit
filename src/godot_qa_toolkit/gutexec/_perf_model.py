@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import math
+import os
+import sys
 
 
 # gqt-perf-plan/1 顶层键与内部键（validate_plan 消费；perf.__all__ 面不变）
@@ -302,6 +304,23 @@ PROFILES = {
 }
 
 
+def oom_score_adj_for(scheduler_mode: str = "dynamic") -> int:
+    """worker `oom_score_adj` 策略解析（SEE-1811 CR1 MEDIUM-4，D-008 A /
+    计划 §3.6）：env `GQT_PERF_OOM_SCORE_ADJ` 显式设置按值（0=关闭不写、
+    非法值 stderr 告警回默认 500）；未设时动态模式默认 +500、
+    `legacy_cpu_only` 回退缺省不改写（回退承诺不参与新机制）。"""
+    default = int(POLICY["oom_score_adj"])
+    raw = os.environ.get("GQT_PERF_OOM_SCORE_ADJ", "").strip()
+    if raw == "":
+        return 0 if scheduler_mode == "legacy_cpu_only" else default
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"perf: invalid GQT_PERF_OOM_SCORE_ADJ={raw!r} — falling "
+              f"back to {default}", file=sys.stderr)
+        return default
+
+
 def reserve_mib_for(mem_total_mib):
     num = POLICY["reserve_pct_num"] * max(1, int(mem_total_mib))
     pct = -(-num // POLICY["reserve_pct_den"])
@@ -513,6 +532,16 @@ def build_plan(request, snapshot, committed):
             reason = "memory_budget"
         else:
             reason = "load_budget"
+        if not detail["binds_mem"] and not detail["binds_cpu"]:
+            # SEE-1811 CR1 MEDIUM-2：units 恰给满（k==want）而显式
+            # requested_jobs 超出——binds 皆 False，不得兜底误标内存维；
+            # 按二维拟合现值定维（refine_limit_reason 单源）。
+            first_unit = next(iter(profile["units"].values()))
+            mem_packs = unit_fit_count(room_total, profile["base_mib"],
+                                       int(first_unit["mib"]))
+            cpu_packs = lanes // max(1, int(first_unit["weight"]))
+            reason = refine_limit_reason("jobs_cap", mem_packs, cpu_packs,
+                                         None)
     # 高 1 返修：池容量按目标宽度（拟合 units 之和，已按预算封顶），
     # 不被原始 requested_jobs 撑大；原始请求只进 effective.requested 披露。
     pool_capacity = max(1, granted_total)
@@ -530,7 +559,8 @@ def build_plan(request, snapshot, committed):
                            if n.endswith("shard")} or None,
                 "arms_parallel": bool(arms_parallel),
                 "engine_slots": engine_slots,
-                "process": {"oom_score_adj": POLICY["oom_score_adj"]}},
+                "process": {"oom_score_adj": oom_score_adj_for(
+                    str(request.get("_mode") or "dynamic"))}},
         "effective": {"now": granted_total, "granted": granted_total,
                       "requested": requested_total, "clamped": clamped,
                       "reason": reason},

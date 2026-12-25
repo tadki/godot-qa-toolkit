@@ -666,8 +666,16 @@ class TestStaticEntryGate:
         assert _leases_count() == before
 
     def test_static_denial_named_and_bounded(self, monkeypatch):
-        """满载（额度被先占）下拒绝具名且秒级返回——wait_cap 1s 封顶，
-        绝不 180s 长队。"""
+        """满载（额度被先占）下静态命令不排队、不失败——零租约绕行直接
+        执行。SEE-1811 CR1 MEDIUM-1 按批准契约更新本用例：§SPEC-020 与
+        实施计划 §2.5「静态单进程命令登记权重 1（不等待）｜直接跑」——
+        旧断言「满载具名 budget_wait_timeout 拒绝」钉住的是与批准规格
+        相反的行为（纯 CPU 只读检查在机器忙时被预算门打死 ~1s 队），
+        按「产品违反已批准契约优先修产品、测试按批准新契约更新」更新；
+        判别力不降——强度断言钉：秒级内返回（不入 1s 队）、绕行零新
+        租约、绕行计划 granted=0 且预算原因具名（memory_budget /
+        load_budget）；账本目录坏仍 budget_unavailable fail-closed
+        （D-004，见 test_static_budget_root_unavailable_named）。"""
         monkeypatch.setattr(perf, "sample_snapshot",
                             lambda: dict(_SNAP_STATIC_TIGHT))
         perf.reset_snapshot_cache()
@@ -676,19 +684,42 @@ class TestStaticEntryGate:
                           "project_root": "/p", "wait_cap_s": 1})
         assert first["decision"] == "run"
         # 占账租约不持窗口（第 2 次退回后：cli_entry_gate 在已有窗口内
-        # 复用而非拒绝；满载拒绝语义只对无窗口的新入口成立）。
+        # 复用而非拒绝；满载绕行语义只对无窗口的新入口成立）。
         lease_id = (first.get("_perf_lease") or {}).get("id")
+        before = _leases_count()
         try:
             args = build_parser().parse_args(
                 ["gherkin", "compile", "--project-root", "/p"])
             t0 = time.monotonic()
             gated = perf.cli_entry_gate(args)
             elapsed = time.monotonic() - t0
+            plan = perf.entry_plan()
+            during = _leases_count()
         finally:
             perf.release(lease_id)
-        assert gated is not None, "满载下静态命令未被门拒绝"
-        assert gated["failures"][0]["reason"] == "budget_wait_timeout", gated
-        assert elapsed <= 5.0, f"静态命令排队 {elapsed:.1f}s 超短等上界"
+            perf.release_entry_plan()
+        assert gated is None, f"满载下静态命令应绕行直接执行，门仍拒绝: {gated}"
+        assert plan is not None and plan["decision"] == "run", plan
+        eff = plan.get("effective") or {}
+        assert eff.get("granted") == 0, eff
+        assert eff.get("clamped") is True, eff
+        assert eff.get("reason") in ("memory_budget", "load_budget"), eff
+        assert elapsed < 1.0, f"静态命令满载仍等待 {elapsed:.2f}s（不得入 1s 队）"
+        assert during == before, "绕行不得新增租约"
+
+    def test_static_budget_root_unavailable_named(self, tmp_path,
+                                                  monkeypatch):
+        """D-004 保持（CR1 MEDIUM-1 强度断言）：预算目录本身不可用 →
+        静态命令仍具名 budget_unavailable fail-closed——与「资源满绕行
+        直接跑」区分。"""
+        blocker = tmp_path / "blocker"
+        blocker.write_text("not a dir", encoding="utf-8")
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(blocker / "perf"))
+        args = build_parser().parse_args(["measure", "complexity", "/p"])
+        gated = perf.cli_entry_gate(args)
+        assert gated is not None, "账本坏必须 fail-closed"
+        assert gated["failures"][0]["reason"] == "budget_unavailable", gated
+        assert perf.entry_plan() is None
 
 
 class TestEngineThinDelegates:

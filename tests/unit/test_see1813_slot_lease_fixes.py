@@ -267,3 +267,125 @@ def test_new_holder_does_not_delete_previous_run_dir(tmp_path, monkeypatch):
         # 新持有者取槽（同步无源可同步）——不做任何清除
         pass
     assert keep.is_file(), "DEF-15：新持有者取槽不得删上一持有者的目录"
+
+
+# ─────────────── DEF-17（建图分片腿：经公开 run_arm 的三条判别） ───────────────
+
+
+def _run_arm_single_shard(tmp_path, monkeypatch, on_proj=None):
+    """DEF-17 共用夹具：`_leg_proj`/`_leg_prepared` + 单分片（1 gut dir、
+    缺省 shard_width）经公开 `arms.run_arm` 驱动；返回 (proj, result)。
+    调用方可先经 monkeypatch 打桩公开名；``on_proj(proj)`` 在 run_arm
+    前对项目树做附加布置（如 symlink）。"""
+    import re as _re
+    import subprocess as _sp
+
+    from godot_qa_toolkit.measurement import shadowio
+    from tests.unit.test_see1794_ledger_isolation import (
+        _leg_prepared,
+        _leg_proj,
+    )
+
+    proj = _leg_proj(tmp_path)
+    if on_proj:
+        on_proj(proj)
+    seen: list = []
+
+    def fake_spawn(argv, capture_output=False, text=False, timeout=None,
+                   cwd=None, env=None):
+        cwd_path = Path(cwd) if cwd else Path.cwd()
+        xdg = (env or {}).get("XDG_DATA_HOME") or ""
+        if xdg:
+            sink_dir = Path(xdg) / "godot" / "app_userdata" / "proj"
+            sink_dir.mkdir(parents=True, exist_ok=True)
+            inst = "".join(p.read_text(encoding="utf-8")
+                           for p in sorted(cwd_path.glob("*.gd")))
+            m = _re.search(r"qa-coverage-hits-([0-9a-f\-]{8,36})-", inst)
+            uuid_seg = m.group(1) if m else "noid"
+            (sink_dir / f"qa-coverage-hits-{uuid_seg}-0.txt").write_text(
+                "0\n", encoding="utf-8")
+        seen.append({"slot": cwd_path.name, "xdg": xdg})
+        return _sp.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(shadowio, "spawn_godot", fake_spawn)
+    prepared = _leg_prepared(proj)
+    recipe = {"gut_face": {"dirs": ["res://tests/unit"]}}
+    result = arms.run_arm(
+        "gut_full", root=proj, prepared=dict(prepared), recipe=recipe,
+        test_attribution=True, shadow_instrument=False,
+        timeout_s=30)
+    return proj, result, seen
+
+
+def test_arm_result_shadow_disclosure_wired_via_run_arm(tmp_path,
+                                                        monkeypatch):
+    """DEF-17 判别一：含 symlink 的项目经公开 ``run_arm`` 跑单分片——
+    臂文档 ``shadow_disclosure.symlinks_dereferenced`` 不小于 1（接线：
+    ``sync_slot_tree`` 披露 → 分片结果 → 臂级求和）。"""
+
+    def add_link(proj: Path) -> None:
+        link = proj / "linked.gd"
+        link.symlink_to(proj / "prod.gd")
+
+    proj, result, seen = _run_arm_single_shard(tmp_path, monkeypatch,
+                                               on_proj=add_link)
+    assert seen, "分片腿应有引擎拉起"
+    sd = result.get("shadow_disclosure") or {}
+    assert sd.get("symlinks_dereferenced", 0) >= 1, (
+        f"DEF-17：shadow_disclosure 接线判别失败：{sd}")
+
+
+def test_arm_result_gate_wait_timeout_becomes_resource_capped(
+        tmp_path, monkeypatch):
+    """DEF-17 判别二：``exec_slot.acquire_exec_slot`` 抛等槽超时——
+    ``run_arm`` 不上抛裸异常，臂文档 ``invalid_evidence`` 里出现原因为
+    ``gate_wait_timeout`` 的 ``resource_capped_shards`` 条目。"""
+
+    def raise_wait(project_root, *, group="map-gut_full",
+                   pool_size_override=None, wait_timeout_s=None):
+        raise GateWaitTimeoutError("exec slot wait exceeded 600s",
+                                   cap_s=600.0, source="test")
+
+    monkeypatch.setattr(exec_slot, "acquire_exec_slot", raise_wait)
+    proj, result, _seen = _run_arm_single_shard(tmp_path, monkeypatch)
+
+    def _probe(node):
+        if isinstance(node, dict):
+            if node.get("reason") == "gate_wait_timeout":
+                yield node
+            for v in node.values():
+                yield from _probe(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from _probe(v)
+
+    capped = list(_probe(result))
+    assert capped, (
+        "DEF-17：等槽超时须归类为 resource_capped_shards 条目："
+        + json.dumps(result, ensure_ascii=False, default=str)[:600])
+    top = result.get("invalid_evidence") or {}
+    assert any(c.get("reason") == "gate_wait_timeout"
+               for c in top.get("resource_capped_shards") or []), top
+
+
+def test_arm_sync_slot_error_raises_measurement_error(tmp_path, monkeypatch):
+    """DEF-17 判别三：``sync_slot_tree`` 抛 ``SlotSyncError``——
+    ``run_arm``（经分片腿转译）抛 ``MeasurementError``。"""
+    from godot_qa_toolkit.gutexec.exec_slot import SlotSyncError
+    from tests.unit.test_see1794_ledger_isolation import (
+        _leg_prepared,
+        _leg_proj,
+    )
+
+    proj = _leg_proj(tmp_path)
+    prepared = _leg_prepared(proj)
+
+    def bad_sync(source_root, slot_root, manifest_path=None):
+        raise SlotSyncError("dangling link")
+
+    monkeypatch.setattr(exec_slot, "sync_slot_tree", bad_sync)
+    with pytest.raises(MeasurementError):
+        arms.run_arm(
+            "gut_full", root=proj, prepared=dict(prepared),
+            recipe={"gut_face": {"dirs": ["res://tests/unit"]}},
+            test_attribution=False, shadow_instrument=False, timeout_s=30)

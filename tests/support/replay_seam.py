@@ -32,10 +32,10 @@ REPLAY_SCHEMA = "gqt-replay/1"
 # 检查位。.godot 必须保留：prewarm 证明的 input/output digest 覆盖导入
 # 缓存树，剪掉会把回放侧的 fresh_skip 打成 re-import 双导入腿（实证）。
 PRUNE_GLOBS = (
-    "addons/gut",
-    ".qa-cache/mutation-pool",
-    ".qa-cache/gqt-godot-slots",
-    ".qa-cache/gqt-mutation-progress",
+    "addons/gut", ".qa-cache/mutation-pool",
+    ".qa-cache/gqt-godot-slots", ".qa-cache/gqt-mutation-progress",
+    # SEE-1813 D-017：隔离槽/插桩备份同属运行期目录——不进模板快照
+    ".qa-cache/gqt-exec-slots", ".qa-cache/gqt-canonical-backups",
 )
 
 
@@ -689,9 +689,10 @@ _FINGERPRINT_VOLATILE_KEYS = {
 # （文件名嵌项目路径、内容含逐 run 计时）——语义面之外。
 _FINGERPRINT_SKIP_PREFIXES = (".godot/",
                               ".qa-cache/gqt-mutation-resume-v2/",
+                              ".qa-cache/ledger-v1/",
                               # SEE-1754 §SPEC-022：在线动态 ETA 随进度分片
                               # 落盘（逐 run/逐位点更新）——进度面整体不进
-                              # 语义指纹（PRUNE_GLOBS 之外的双保险）。
+                              # 语义指纹（PRUNE_GLOBS 之外的双保险；SEE-1813 D-017 账本同面）。
                               ".qa-cache/gqt-mutation-progress/")
 _FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
                            # §SPEC-023(c)/§SPEC-024：卡住登记表与等待上限
@@ -701,8 +702,8 @@ _FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
                            ".qa-cache/host-wait-samples.json",
                            # SEE-1754 §SPEC-019②：正式 run 回填的逐文件
                            # ETA 腿样本（挥发计时缓存，逐 run 增长）——
-                           # 与上同面，不进语义指纹。
-                           ".qa-cache/gqt-mutation-file-timing.json")
+                           # 与上同面，不进语义指纹；SEE-1813 D-017：耗时缓存同面。
+                           ".qa-cache/gqt-mutation-file-timing.json", ".qa-cache/attr-durations-latest.json")
 
 
 def _normalize_map_json(text: str, root: str, home: str) -> str:

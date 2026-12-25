@@ -420,6 +420,14 @@ def build_template_manifest(snapshot: dict, clone_root: str,
                 "arms 行事实与增量台账——续新与 mutation 判定面消费",
             ".qa-cache/gqt-mutation-cost-priors.json":
                 "自适应超时锚（mutation 腿 timeout 计划）",
+            ".qa-cache/ledger-v1/":
+                "账本本体（heads.json 指针/元数据与 objects/ 记录对象）——"
+                "回放侧产品账本路径消费：写回归属（ingest_writeback）、"
+                "写后新鲜读门（collect_ledger_record_mismatches）与旧图投影/"
+                "导出（ledger_projection）；不在语义指纹内（D-017）",
+            ".qa-cache/attr-durations-latest.json":
+                "逐身份耗时摘要——回放侧账本写回消费（ledger_ingest 读时间窗"
+                "摘要取 duration_s）；不在语义指纹内（D-017）",
             "src/ data/ tests/ project.godot .gutconfig.json "
             ".gqt-scope.json":
                 "产品文件读取面（契约解析、faces、测试面列举）",

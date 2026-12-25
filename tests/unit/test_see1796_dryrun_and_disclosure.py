@@ -473,7 +473,9 @@ class TestSee1811Cr1SummaryPerf:
         gd.write_text("extends Node\nfunc f(a):\n\tif a:\n\t\treturn 1\n"
                       "\treturn 2\n", encoding="utf-8")
         argv = ["measure", "parity", str(gd), "--project-root",
-                str(tmp_path)]
+                str(tmp_path), "--registry-out",
+                str(tmp_path / "parity-snap.json"), "--report",
+                str(tmp_path / "parity-report.json")]
         self._gate(argv)
         try:
             args = build_parser().parse_args(argv)

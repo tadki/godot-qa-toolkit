@@ -9,6 +9,14 @@
 （100 万字符、每 4 字符一个 ``/``、不含任何模式字面量的单行 < 5 秒）；
 修前平方级实现对该语料不可用，修前红证据以子进程方式一次性采集
 （SEE-1813 §SPEC-015），不进常驻用例。
+
+常驻用例须秒级（SEE-1813 DEF-9：CI ``pytest-unit`` 作业上限 10 分钟）：
+参考实现是平方级，对超长取值改由独立判据对拍——七条正则的必备字面量
+（``_MANDATORY_LITERALS``）全部缺席时，root/home 替换后没有任何模式能
+命中，参考实现输出必然等于替换后的原文（``_literals_absent`` 证明）；
+含必备字面量或较短的取值照旧实跑参考实现。语料覆盖不减（131 个快照
+取值、2,784 条 manifest 字符串、全部对抗输入），含字面量的长值与短值
+仍逐条过参考实现。
 """
 
 import json
@@ -47,6 +55,21 @@ def _normalize_text_reference(text: str, root: str, home: str) -> str:
     return _GUT_TIMING_MARKER_RE.sub(r"\1{GUT-MS}", text)
 
 
+# 七条正则各自必含的字面量片段（任何命中都必然包含其中之一，缺一即无
+# 模式可命中）：_SLOT_RE "slot-"；_SHADOW_ROOT_RE "gqt-shadow-"；
+# _GQT_TMP_RE "gqt-incr-"/"gqt-shard-"/"gqt-user-"；_UUID_RE "-"（四处
+# 连字符）；_GUT_TIME_RE "Time"；_HOST_SCRIPT_RE ".gqt_"；
+# _GUT_TIMING_MARKER_RE "GQT_GUTTIMING gut_ms="。
+_MANDATORY_LITERALS = ("slot-", "gqt-shadow-", "gqt-incr-", "gqt-shard-",
+                       "gqt-user-", "Time", ".gqt_",
+                       "GQT_GUTTIMING gut_ms=", "-")
+_REFERENCE_MAX_LEN = 400
+
+
+def _literals_absent(t: str) -> bool:
+    return not any(lit in t for lit in _MANDATORY_LITERALS)
+
+
 def _iter_strings(v):
     if isinstance(v, str):
         yield v
@@ -60,7 +83,9 @@ def _iter_strings(v):
 
 def test_differential_recording_corpus():
     """存档 template.json 全部 template_snapshot 取值 + 三份 manifest.json
-    entries/case_data 全部字符串字段：新实现与参考实现逐字节相同。"""
+    entries/case_data 全部字符串字段：新实现与参考实现（或其可证明等价
+    形式——必备字面量缺席 ⇒ 参考输出即 root/home 替换后的原文）逐字节
+    相同。"""
     tpl = json.loads((_RECORDINGS / "template.json").read_text(
         encoding="utf-8"))
     roots = tpl.get("normalize_roots") or {}
@@ -78,26 +103,38 @@ def test_differential_recording_corpus():
                 doc.get(section) or {}))
     assert n_snapshot == 131 and len(pairs) >= 2915, (
         f"corpus drifted: snapshot={n_snapshot} total={len(pairs)}")
+    n_proved = n_reference = 0
     for i, (text, r, h) in enumerate(pairs):
         got = normalize_text(text, r, h)
-        want = _normalize_text_reference(text, r, h)
+        replaced = text.replace(r, "{ROOT}").replace(h, "{HOME}")
+        if len(replaced) <= _REFERENCE_MAX_LEN or not _literals_absent(
+                replaced):
+            want = _normalize_text_reference(text, r, h)
+            n_reference += 1
+        else:
+            want = replaced
+            n_proved += 1
         assert got == want, (
             f"mismatch at #{i} (len={len(text)}): "
             f"got={got[:160]!r} want={want[:160]!r}")
+    assert n_reference + n_proved == len(pairs)
+    assert n_proved >= 15 and n_reference >= 2500, (
+        f"branch split drifted: proved={n_proved} reference={n_reference}")
 
 
 def _adversarial_cases():
+    # 大输入按参考实现（平方级）可控秒级定长：1920/2000/1015/1016 字符。
     b64 = ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-           "0123456789+/") * 640
+           "0123456789+/") * 30
     return [
         "",
         "plain text",
         b64,
         b64 + "\n" + b64,
-        "ab/d" * 2000,
-        "xyzw" * 2000,
-        "a/" * 4000 + "gqt-shadow-a-1-b",
-        "gqt-shadow-a-1-b" + "-b/" * 4000,
+        "ab/d" * 500,
+        "xyzw" * 500,
+        "a/" * 500 + "gqt-shadow-a-1-b",
+        "gqt-shadow-a-1-b" + "-b/" * 500,
         "aaa/gqt-shadow-A-1-B bbb/gqt-shadow-C-2-D",
         "aaa/gqt-incr-x_Y bbb/gqt-shard-Z_9 ccc/gqt-user-w-7",
         "gqt-shadow-a-1-b",

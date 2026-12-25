@@ -111,6 +111,7 @@
 | [ADR-0026](adr/0026-d003-runtime-grammar-override.md) | D-003 运行时语法覆盖层：让 gdtoolkit 接受字符串键的 Lua 风格字典，消毒器按位置判定放宽 |
 | [ADR-0027](adr/0027-reset-gates-removal-and-g3-deferred.md) | 删除 reset_gates.py 模型模块，G3 静态重放门登记为 deferred 设计稿 |
 | [ADR-0028](adr/0028-gdself-full-path-sources-unindexed-targets-query-targets.md) | gdself 按完整路径字面量建边，未索引目标按路径可查，并提供正向查询 |
+| [ADR-0029](adr/0029-ledger-key-immutable-objects-and-transition-gates.md) | 账本 key 内容寻址不可变对象与过渡期组合读门、一次全量回退及导出边界 |
 
 ### 3.5 操作指南
 

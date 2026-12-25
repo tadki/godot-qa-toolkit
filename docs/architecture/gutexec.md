@@ -2,12 +2,12 @@
 
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`
 > **关联契约**：[gut-and-doctor.md](../contracts/gut-and-doctor.md)（`gqt gut run`），[mutation-execution.md](../contracts/mutation-execution.md)（变异的执行机制），[envelope.md](../contracts/envelope.md)（等待上限与写入边界）
-> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-24，源码 `ce7080fc`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0006](../adr/0006-resident-worker-channel-with-reset-and-equivalence-gates.md)（worker 通道）、[ADR-0013](../adr/0013-prewarm-freshness-proof.md)（导入预热证明）、[ADR-0029](../adr/0029-ledger-key-immutable-objects-and-transition-gates.md)（账本与执行隔离槽）；落点见[文档索引](../README.md)
+> **核对基准**：2026-12-25，源码 `6dfc53a0`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
-- **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明；诊断透传的解析与通道适配（单点 `diagnostics.gut_diagnostics`，见 §2 模块表）；GUT 诊断累积面的单持有者（`diagnostics_ledger.py`，按域分桶，见 §5.1）。
+- **负责**：解析 Godot 二进制、创建 Godot 进程、提供一次性隔离环境与跨进程并发闸；把「选面」投影成冷通道 argv 或常驻通道请求；提供冷通道、常驻会话与带路由的统一入口三个入口；影子槽的克隆原语与导入预热证明；归属测量的固定执行隔离槽与增量实拷同步（`exec_slot.py`，见 §2.6）；诊断透传的解析与通道适配（单点 `diagnostics.gut_diagnostics`，见 §2 模块表）；GUT 诊断累积面的单持有者（`diagnostics_ledger.py`，按域分桶，见 §5.1）。
 - **不负责**：变异体的生成、判定、击杀即停与路由语义（在 `mutation/`）；地图维护编排（在 `attrmap/`）与测量执行（在 `measurement/`）；输出键的精确定义（归关联契约）。
 
 ## 2. 结构与数据流
@@ -45,6 +45,7 @@ flowchart TB
 | `host_gd.py` | 引擎侧宿主 GDScript 常量与宿主和 Python 之间的 marker 协议 |
 | `diagnostics.py` | 诊断透传的唯一公用入口 `gut_diagnostics(stdout, stderr, …)`：解析单源 `parse.extract_gut_diagnostics`；两种通道形态——分离两路（引擎块只从 stderr）与合流腿日志（引擎块从 stdout），条目同形 `{source, level, text, script?}`。所有跑 GUT 的路径都调它，不各自接一套 |
 | `diagnostics_ledger.py` | GUT 诊断累积面的唯一持有者：真身 `_LEDGERS` 按 `mutation` / `measurement` / `gherkin` 三个域分桶，只经显式接口读写（§5.1）；只依赖标准库 |
+| `exec_slot.py` | 归属测量的固定执行隔离槽与槽位租约：`acquire_exec_slot`、`acquire_synced_exec_slot`、`sync_slot_tree`、`rep_env_for`、`leg_env_for_xdg`、`real_root_of`、`IsolationSlot` 与 `SlotSyncError`（§2.6）；只依赖标准库与包内 `engine`（守 D1） |
 
 ### 2.1 三个入口
 
@@ -115,6 +116,16 @@ sequenceDiagram
 - **影子槽**：`create_slot` 以硬链接克隆项目树，`.godot` 整树实拷贝，排除 `.git` 与 `.qa-cache`；建槽前先写 `.qa-cache/.gitignore`。
 - **导入缓存判据**：`require_import_cache` 要求 `.godot` 下三个导入产物俱在才放行，缺 `project.godot` 的工程不设这道门。
 - **导入预热证明**：`prewarm_with_proof` 只在「项目输入摘要与 `.godot` 输出封印都和证书逐位一致」时跳过导入；否则先让旧证失效，连续导入两次且两次摘要相同才签发新证。`GQT_PREWARM_SENTINEL` 是始终导入的逃生门。`guard_baseline_root` 在基线启动前对执行根重算两个摘要并与证书比较，`reissue_after_drift` 用于漂移后的重签。
+
+### 2.6 归属测量隔离槽（`exec_slot.py`）
+
+`exec_slot.py` 为地图建图与增量续新腿提供固定目录复用的实拷贝执行隔离槽（D12）；不同于 `workspace.create_slot` 的硬链接克隆槽，槽内同步文件均为独立 inode。
+
+- **目录与池容**：`<root>/.qa-cache/gqt-exec-slots/<group>/slot-<i>`（建图腿 `group="map-<arm>"`，增量腿 `incr-gut`/`incr-gherkin`）；池容 `pool_size = max(1, engine.slot_capacity())`（同源 `GQT_GLOBAL_GODOT_SLOTS`，可传 `pool_size_override`）。租约建立时写槽内 `SLOT_MARK`（`.gqt-exec-slot.json`：`{"real_root","group","index"}`）；`<root>/.qa-cache/gqt-exec-slots/.gitignore` 不存在时写 `*`（带换行，写失败吞 `OSError`）。
+- **租约与锁顺序**：`acquire_exec_slot` 在 `<group>/slot-<i>.lease` 上 `flock(LOCK_EX|LOCK_NB)` 每 0.05s 轮询，上限缺省 `600s`（`wait_timeout_s` 优先），超限抛 `engine.GateWaitTimeoutError`（含 `cap_s`/`source`）；`finally` 释放时 `LOCK_UN` 后 `fd.close()`。`fcntl` 缺失或全部租约文件 `open` 失败（`OSError`）降级为无租约 `slot-0`（`_fallback_slot`），仅文件被占用则继续等待。锁顺序：槽租约 → `GlobalGodotGate`（`gate_root` 经 `real_root_of`/`IsolationSlot.gate_root` 解析回真实根）；账本 `heads.json.lock` 不与槽租约嵌套。
+- **同步**：`sync_slot_tree` 按 `<group>/.manifests/slot-<i>.json` 的源 `[size, mtime_ns]` 增量实拷：未变且槽内 size 相符计 `skipped`，变更/新增经 tmp+`fsync`+`os.replace` 计 `copied`，源删删槽内 manifest 项计 `removed`（`deleted` 同值），槽内引擎自生文件不清；排除 `.git`/`.qa-cache`/`__pycache__`/`tests/reports/junit_report.xml`/`.gqt-exec-slot.json`，`.godot` 同口径覆盖。symlink 解引用实拷（`(st_dev, st_ino)` 环守卫）；悬空链接父目录可写时跳过计 `dangling_links_removed`、只读时抛 `SlotSyncError`。返回六键 `{copied, skipped, removed, deleted, symlinks_dereferenced, dangling_links_removed}`。`acquire_synced_exec_slot` 合并取租约与一次同步，yield `(slot, 披露)`。
+- **环境与接线**：`rep_env_for` 对含 `SLOT_MARK` 的槽根给槽内 `HOME`/`TMPDIR`（`.qa-exec-env/{home,tmp}`）和本轮 `XDG_DATA_HOME`（`.qa-exec-env/xdg/runs/<run_uuid>`），非槽根给 `mkdtemp` XDG（仅设 `XDG_DATA_HOME`）。建图腿 `arms.py`（模块级 import `exec_slot`）在 `_run_shard_leg` 经 `acquire_synced_exec_slot` 执行，`shadow_instrument=True`（归属建图强制）时槽内插桩，`slot_disclosure` 进臂 `shadow_disclosure`；`shadow_instrument=False` 仍在源树插桩并 `finally` 恢复。增量腿 `increment_runner.py`（延迟 import）经 `acquire_exec_slot`+`sync_slot_tree` 把插桩/备份写进槽内并 `finally` 还原清钩子/备份，env 用 `mkdtemp` 的 `XDG_DATA_HOME`/`HOME`/`TMPDIR`，`gate_root` 取 `real_root_of(slot.root)`。
+- **异常出口**：建图腿 `SlotSyncError`→`MeasurementError`、`GateWaitTimeoutError`→`gqt_status="gate_wait_timeout"`、`rc=None` 的 rep（`_classify_rep_problem` 归 `capped` 桶）；增量 GUT 腿两者均转 `MeasurementError`（超时前缀 `gate_wait_timeout: `）；增量 Gherkin 腿两者均转 `GherkinRunError`（超时前缀 `gate_wait_timeout: `），在 `refresh` 内包成 `renewal pipeline failed (GherkinRunError): ...`（`MapContractError`）。
 
 ## 3. 依赖与红线
 

@@ -71,7 +71,9 @@ GQT_MAP_SHARD_WIDTH=1 GQT_MAP_GHERKIN_SHARDS=1 \
   `gherkin_shards`, `gherkin_shards_source`, `global_godot_slots`, and
   `global_godot_slots_source`, including when `already_fresh=true`. The CLI
   flag beats its `GQT_MAP_*` environment variable, which beats the default;
-  `1` means sequential. Shard width is the requested per-arm fan-out, while
+  `1` means sequential. Shard width is the requested per-arm fan-out: the
+  performance budget clamps the effective width to what the machine can grant
+  ([perf-budget.md](perf-budget.md)), while
   `GQT_GLOBAL_GODOT_SLOTS` remains the independent cross-process engine cap;
   the smaller side limits actual parallelism. See the
   [measure-map contract](../contracts/measure-map.md) for source strings and

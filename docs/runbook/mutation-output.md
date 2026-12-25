@@ -65,7 +65,7 @@ gqt mutation src/save/save_manager.gd --project-root . --dry-run
   chunks)` on the multi-file envelope — while `chunk_slices` is the file's
   total slice count after cold-channel in-group splitting or parallel
   `--lines` retry-site splitting. Parallel `--lines` reports `requested_jobs`
-  whenever `--jobs > 1` is explicit, adds `jobs_limit_reason` only for `jobs_cap` or
+  whenever `--jobs > 1` is explicit, adds `jobs_limit_reason` only for `jobs_cap` / `memory_budget` / `load_budget` or
   `mutation_sites`, and lists reused ids in `diff_skipped`; a caliper that
   remains serial uses `caliper_serial`. `site_fold` carries `folded_lines` and
   `unattributable_lines` for continuation-line folding on the default line

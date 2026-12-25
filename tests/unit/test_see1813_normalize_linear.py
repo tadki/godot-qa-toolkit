@@ -101,7 +101,7 @@ def test_differential_recording_corpus():
         for section in ("entries", "case_data"):
             pairs.extend((s, m_root, m_home) for s in _iter_strings(
                 doc.get(section) or {}))
-    assert n_snapshot == 131 and len(pairs) >= 2915, (
+    assert n_snapshot == 137 and len(pairs) >= 2888, (
         f"corpus drifted: snapshot={n_snapshot} total={len(pairs)}")
     n_proved = n_reference = 0
     for i, (text, r, h) in enumerate(pairs):

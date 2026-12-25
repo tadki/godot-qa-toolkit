@@ -147,17 +147,23 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
             prev_union = frozenset(shard_union)
     return rep_records, prev_union
 
-def _run_shard_leg(ip, *, name: str, plans: list[dict],
-                   root: Path, run_uuid: str, reps: int, timeout_s: int,
-                   adaptive_reps: bool, prev_union, sink_by_rel: dict,
-                   manifest_by_rel: dict, shadow_instrument: bool,
-                   inst_by_rel: dict[str, str],
-                   shadow_hook_files: list[tuple[str, str]],
-                   shard_log_dir: str | None,
-                   xdg_homes: list[str]) -> dict:
-    """单分片：隔离槽租约（复用固定目录、增量实拷、gate 锚真实根）。"""
-    from .probe_templates import _PRE_HOOK_RELPATH
+def cleanup_xdg_homes(xdg_homes: list[str], label: str) -> None:
+    """DEF-12：清理面＝本轮 per-run 子目录，共享路径不入清单。"""
+    from .shadowio import force_rmtree
+    for xdg in xdg_homes:
+        force_rmtree(Path(xdg), label)
 
+def run_shard_leg(ip, *, name: str, plans: list[dict],
+                  root: Path, run_uuid: str, reps: int, timeout_s: int,
+                  adaptive_reps: bool, prev_union, sink_by_rel: dict,
+                  manifest_by_rel: dict, shadow_instrument: bool,
+                  inst_by_rel: dict[str, str],
+                  shadow_hook_files: list[tuple[str, str]],
+                  shard_log_dir: str | None,
+                  xdg_homes: list[str]) -> dict:
+    """单分片：隔离槽租约。DEF-12：租约内清历史轮遗留 per-run 子目录；
+    DEF-13：同步披露入 shadow_disclosure；DEF-14：等槽超时同条具名状态。"""
+    from .probe_templates import _PRE_HOOK_RELPATH
     idx, plan = ip
     args = list(plan["args"]) + [
         "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
@@ -165,18 +171,23 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
     print(f"measure: arm={name} shard={idx + 1}/{len(plans)} "
           f"rep=0/{reps} start", file=sys.stderr)
     slot_disclosure: dict = {}
-    with exec_slot.acquire_exec_slot(str(root),
-                                     group=f"map-{name}") as slot:
-        try:
-            exec_slot.sync_slot_tree(root, slot.root)
-        except exec_slot.SlotSyncError as e:
-            raise MeasurementError(str(e)) from e
-        if shadow_instrument:
-            _instrument_shadow(slot.root, inst_by_rel, shadow_hook_files)
-        rep_records, _pu = _shard_run_reps(
-            root, slot.root, args, run_uuid, name, idx, reps, timeout_s,
-            adaptive_reps, prev_union, sink_by_rel, manifest_by_rel,
-            shard_log_dir, xdg_homes)
+    try:
+        with exec_slot.acquire_synced_exec_slot(str(root), group=f"map-{name}") as (slot, slot_disclosure):
+            exec_slot.purge_slot_runs(slot.root)  # DEF-12：租约内清遗留
+            if shadow_instrument:
+                _instrument_shadow(slot.root, inst_by_rel, shadow_hook_files)
+            rep_records, _pu = _shard_run_reps(
+                root, slot.root, args, run_uuid, name, idx, reps, timeout_s,
+                adaptive_reps, prev_union, sink_by_rel, manifest_by_rel,
+                shard_log_dir, xdg_homes)
+    except exec_slot.SlotSyncError as e:
+        raise MeasurementError(str(e)) from e
+    except exec_slot.engine.GateWaitTimeoutError as e:
+        rep = {"xdg": None, "rc": None, "timed_out": False,
+               "out": f"exec slot wait exceeded: {e}",
+               "gqt_status": "gate_wait_timeout"}
+        return {"plan": plan, "reps": [rep],
+                "shadow_disclosure": slot_disclosure}
     print(f"measure: arm={name} shard={idx + 1}/{len(plans)} "
           f"done s={round(time.monotonic() - _t_shard, 1)}",
           file=sys.stderr)
@@ -720,7 +731,7 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
                    if concurrency else max(1, len(plans)))
         with ThreadPoolExecutor(max_workers=workers) as ex:
             results = list(ex.map(
-                lambda ip: _run_shard_leg(
+                lambda ip: run_shard_leg(
                     ip, name=name, plans=plans,
                     root=root, run_uuid=run_uuid,
                     reps=reps, timeout_s=timeout_s,
@@ -734,10 +745,7 @@ def _arm_fanout(name: str, *, root: Path, run_uuid: str, plans: list,
                     xdg_homes=xdg_homes),
                 enumerate(plans)))
     except BaseException:
-        from .shadowio import force_rmtree
-
-        for xdg in xdg_homes:
-            force_rmtree(Path(xdg), f"{name} shard xdg")
+        cleanup_xdg_homes(xdg_homes, f"{name} shard xdg")
         xdg_homes.clear()
         raise
     return results
@@ -1052,10 +1060,7 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
             sink_by_rel, xdg_homes, prepared=prepared,
             identity_rewrite=identity_rewrite)
     finally:
-        from .shadowio import force_rmtree
-
-        for xdg in xdg_homes:
-            force_rmtree(Path(xdg), f"{name} xdg")
+        cleanup_xdg_homes(xdg_homes, f"{name} xdg")
     bundles.update(_arm_vacuous_bundles(
         name, prepared, vacuous_rels, run_uuid, gut_ok, run_error,
         timed_out, evidence_dir))

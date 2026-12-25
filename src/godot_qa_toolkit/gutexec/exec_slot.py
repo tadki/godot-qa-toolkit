@@ -120,18 +120,58 @@ def slot_env(slot: Path) -> dict:
 
 def rep_env_for(run_root, run_uuid: str, idx: int, rep: int) -> tuple:
     """腿 rep 环境单源：``run_root`` 带 ``SLOT_MARK``（隔离槽）→ 槽内
-    env（独立 HOME/TMPDIR/XDG 复用固定目录）；否则既有 per-rep mkdtemp
-    XDG 行为（env 只设 XDG_DATA_HOME，HOME/TMPDIR 继承宿主）。
-    返回 ``(env, xdg_dir)``。"""
+    env（独立 HOME/TMPDIR；XDG 落**本轮专属子目录** ``runs/<run_uuid>``
+    ——SEE-1813 DEF-12：租约释放后同一槽会被其它进程拿到，槽内共享
+    固定目录会让前一轮的 XDG 清理误删后者正在写的数据）；否则既有
+    per-rep mkdtemp XDG 行为（env 只设 XDG_DATA_HOME，HOME/TMPDIR
+    继承宿主）。返回 ``(env, xdg_dir)``。"""
     rr = Path(run_root)
     if (rr / SLOT_MARK).is_file():
         env = slot_env(rr)
-        return env, env["XDG_DATA_HOME"]
+        xdg = Path(env["XDG_DATA_HOME"]).parent / "runs" / run_uuid
+        xdg.mkdir(parents=True, exist_ok=True)
+        env["XDG_DATA_HOME"] = str(xdg)
+        return env, str(xdg)
     xdg = tempfile.mkdtemp(
         prefix=f"gqt-shard-{run_uuid[:8]}-{idx}-r{rep}-")
     env = dict(os.environ)
     env["XDG_DATA_HOME"] = xdg
     return env, xdg
+
+
+def purge_slot_runs(slot: Path) -> None:
+    """SEE-1813 DEF-12：持有租约时清**历史轮遗留**的 per-run XDG 子目录
+    （``<slot>/.qa-exec-env/runs/<run_uuid>``——崩溃/正常释放后残留）。
+    调用前提＝本进程独占该槽（flock 租约在手），子目录均为此前轮遗留；
+    共享 env 锚（``.qa-exec-env/`` 下 home/tmp）不在清理面。"""
+    runs = Path(slot) / _ENV_ROOT / "runs"
+    if not runs.is_dir():
+        return
+    import shutil
+
+    for child in sorted(runs.iterdir()):
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            try:
+                child.unlink()
+            except OSError:
+                pass
+
+
+@contextmanager
+def acquire_synced_exec_slot(project_root, *, group: str = _DEFAULT_GROUP,
+                             pool_size_override: "int | None" = None,
+                             wait_timeout_s: "float | None" = None):
+    """租约＋增量同步一体（SEE-1813 §SPEC-018/DEF-13）：取得槽租约并
+    完成一次 ``sync_slot_tree``，yield ``(slot, 同步披露)``。
+    ``SlotSyncError`` / ``GateWaitTimeoutError`` 原样上抛——调用方按
+    各自路径转领域错误或具名状态（DEF-14）。"""
+    with acquire_exec_slot(project_root, group=group,
+                           pool_size_override=pool_size_override,
+                           wait_timeout_s=wait_timeout_s) as slot:
+        disclosure = sync_slot_tree(project_root, slot.root)
+        yield slot, disclosure
 
 
 def default_manifest_path(slot: Path) -> Path:

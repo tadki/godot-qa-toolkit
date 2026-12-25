@@ -434,18 +434,41 @@ def _load_decl_deps_tolerant(root) -> dict:
         return {"deps": {}}
 
 
-def _scan_ledger_heads(root, heads, deps,
-                       env_subkey_provider) -> "tuple[list, list]":
+def load_ledger_records(root, heads) -> "list[dict]":
+    """一次装载当前指针指向的全部有效记录（指针表序 method_heads →
+    script_heads，各自按身份排序；缺/坏对象不入表，由扫描逐指针具名
+    ``object_missing``）。records 一次装载单源：records_state / rerun_plan
+    共用同一份，避免每个调用者重复 read_object。"""
+    out: "list[dict]" = []
+    for table in ("method_heads", "script_heads"):
+        for _ident, key in sorted((heads.get(table) or {}).items()):
+            obj = ls.read_object(root, key)
+            if isinstance(obj, dict):
+                out.append(obj)
+    return out
+
+
+def _scan_ledger_heads(root, heads, deps, env_subkey_provider,
+                       records=None) -> "tuple[list, list]":
     """两类指针全量扫描（S1 落点：唯一局部缓存贯穿全部记录）：缺对象
-    具名 ``object_missing``；在册记录逐条失配（完整不截断）。"""
+    具名 ``object_missing``；在册记录逐条失配（完整不截断）。
+    ``records`` 为已装载记录列表（``load_ledger_records`` 结果），传入
+    时不再逐个 read_object（按身份索引查表）。"""
     sha_cache: dict = {}
     provider_cache: dict = {}
+    by_ident = None
+    if records is not None:
+        by_ident = {str(r.get("identity")): r for r in records
+                    if isinstance(r, dict)}
     mismatches: "list[dict]" = []
     stale: "list[dict]" = []
     for table, lane in (("method_heads", LANE_TEST),
                         ("script_heads", LANE_SCRIPT)):
         for ident, key in sorted((heads.get(table) or {}).items()):
-            obj = ls.read_object(root, key)
+            if by_ident is not None:
+                obj = by_ident.get(str(ident))
+            else:
+                obj = ls.read_object(root, key)
             if not isinstance(obj, dict):
                 mismatches.append({"identity": ident,
                                    "kind": "object_missing",
@@ -469,18 +492,22 @@ def _scan_ledger_heads(root, heads, deps,
 
 
 def collect_ledger_record_mismatches(project_root, *,
-                                     env_subkey_provider=None) -> dict:
+                                     env_subkey_provider=None,
+                                     records=None, heads=None) -> dict:
     """组合读门的账本层入口（S1 落点）：唯一局部 ``sha_cache`` 与
     ``provider_cache`` 贯穿全部记录；返回
     {"fresh", "mismatches"（完整不截断）, "stale_records"}。缺对象指针
-    具名 ``object_missing`` 不当中新鲜。"""
+    具名 ``object_missing`` 不当中新鲜。``records`` 为已装载记录列表
+    （``load_ledger_records`` 结果），传入时不再逐个 read_object。"""
     root = str(Path(project_root).resolve())
-    heads = ls.read_heads(root)
+    if heads is None:
+        heads = ls.read_heads(root)
     if heads is None:
         return {"fresh": True, "mismatches": [], "stale_records": []}
     deps = _load_decl_deps_tolerant(root)
     mismatches, stale = _scan_ledger_heads(root, heads, deps,
-                                           env_subkey_provider)
+                                           env_subkey_provider,
+                                           records=records)
     return {"fresh": not mismatches, "mismatches": mismatches,
             "stale_records": stale}
 

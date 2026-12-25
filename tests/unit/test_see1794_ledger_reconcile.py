@@ -432,13 +432,16 @@ class TestH6dReconcile:
                            "res://tests/unit/test_b.gd"])
         doc3["arms_state"]["gherkin"] = {"state": "invalid",
                                          "invalid_reason": "x"}
+        before2 = ls.read_heads(str(proj2))
         li.ingest_writeback(str(proj2), _full_ledger_doc(proj2), doc3,
                             frozenset())
         heads2 = ls.read_heads(str(proj2))
-        assert gh_ident not in heads2["method_heads"], \
-            "S7：invalid 方法指针剔除"
-        assert gh_window not in heads2["script_heads"], \
-            "S7：invalid 夹具窗口指针走 script_heads"
+        assert heads2["method_heads"] == before2["method_heads"], \
+            "SEE-1806 批 4：invalid 不再整臂剔方法指针"
+        assert heads2["script_heads"] == before2["script_heads"], \
+            "SEE-1806 批 4：invalid 不再整臂剔夹具窗口指针"
+        assert heads2["meta"]["arms_state"]["gherkin"]["state"] == "valid", \
+            "部分重跑失败臂状态沿用旧值"
 
     def test_migration_rerun_no_stale_identity(self, tmp_path):
         """判据 6：迁移场景（无账本）重跑不留下旧身份（S5×S6 回归）。"""

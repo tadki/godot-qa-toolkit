@@ -7,15 +7,11 @@ ledger_key 公开名与 ``_norm_rel``/``arm_of`` 模内助手，``ledger_key``
 不模块级回 import 本模块——D4 无环）。
 
 H-6 三处全覆盖（增量与迁移写回后投影各表 == 产物各表）：
-- (a) 本轮重跑集合内、在产物 ``test_verdicts`` 而不在产物行表的身份
-  （红绿同样处理）一律补 ``lines={}`` 新记录替换旧指针——重跑转红且
-  零行不再滞留旧绿记录；
-- (b) 无 ``heads`` 首次走增量时，每条未整臂重跑臂把基线文档全部身份
-  继承进账本（两车道行表 + verdicts 中该臂不在行表的红原始键；
-  Gherkin 用 ``feature_rels`` 解析 ``feature_path``；``input_files``
-  取基线快照不洗白；已重跑与已剔除不继承）；
-- (c) 夹具窗口车道零命中同样补 ``lines={}`` 新记录（after 行表空键或
-  基线有而产物已清键两形态）。
+- (a) 重跑集合内、在产物 ``test_verdicts`` 而不在产物行表的身份补
+  ``lines={}`` 新记录替换旧指针；
+- (b) 无 ``heads`` 首次走增量时，未整臂重跑臂继承基线全部身份
+  （``input_files`` 取基线快照不洗白）；
+- (c) 夹具窗口车道零命中同样补 ``lines={}`` 新记录。
 LOW-6：产物无 ``increment`` 键时清 ``meta.increment``（merge None=删
 键），投影不再导出过期增量块。"""
 
@@ -264,32 +260,17 @@ def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
             "sha_cache": sha_cache, "feature_rels": feature_rels}
 
 
-def _invalid_gherkin_removals(heads_before) -> "tuple[list, list]":
-    """H-2：Gherkin 臂 invalid——旧指针按车道整臂剔除清单。"""
-    remove_methods: "list[str]" = []
-    remove_scripts: "list[str]" = []
-    for table, bucket in (("method_heads", remove_methods),
-                          ("script_heads", remove_scripts)):
-        for ident in _of(heads_before, table):
-            if arm_of(ident) == ARM_GHERKIN:
-                bucket.append(str(ident))
-    return remove_methods, remove_scripts
-
-
 def _writeback_arm_records(root, before_doc, after_doc, after_arms,
                            prep) -> "tuple[list, list, list]":
-    """两臂遍历：invalid 剔除、缺席对账、整臂重建、增量（次序不变）。"""
+    """两臂遍历：invalid 跳过、缺席对账、整臂重建、增量（次序不变）。"""
     records: "list[dict]" = []
     remove_methods: "list[str]" = []
     remove_scripts: "list[str]" = []
     for arm in (ARM_GUT, ARM_GHERKIN):
-        # H-2：invalid 判定先于 payload 在场检查——invalid 臂可能不在
-        # after_arms 出场，旧指针仍须整臂剔除
+        # SEE-1806 批 4：Gherkin invalid（部分重跑失败）跳过该臂——旧
+        # 指针与臂状态不动，不再整臂剔指针
         if arm == ARM_GHERKIN and \
                 _of(prep["states"], arm).get("state") == "invalid":
-            _rm, _rs = _invalid_gherkin_removals(prep["heads_before"])
-            remove_methods.extend(_rm)
-            remove_scripts.extend(_rs)
             continue
         payload = after_arms.get(arm)
         if not isinstance(payload, dict):
@@ -347,6 +328,17 @@ def _writeback_meta(after_doc, after_arms, prep) -> dict:
     doc = after_doc or {}
     meta = {k: doc[k] for k in _META_KEYS if k in doc}
     meta.update(_meta_unattributed(after_arms, prep))
+    states = meta.get("arms_state")
+    if isinstance(states, dict) and \
+            _of(states, ARM_GHERKIN).get("state") == "invalid":
+        # 部分重跑失败：Gherkin 臂状态沿用旧值（无旧值则移除该臂状态）
+        old_states = _of(_of(prep["heads_before"], "meta"), "arms_state")
+        states = dict(states)
+        if ARM_GHERKIN in old_states:
+            states[ARM_GHERKIN] = old_states[ARM_GHERKIN]
+        else:
+            states.pop(ARM_GHERKIN, None)
+        meta["arms_state"] = states
     if "baseline_failures_meta" not in doc:
         # 全量产物无基线元数据 → 清残留（与引擎图键缺席同形）
         meta["baseline_failures_meta"] = None
@@ -401,22 +393,13 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
                      env_subkey_provider=None, t_start=None) -> dict:
     """刷新产物 → 账本写回（首轮懒迁移）。
 
-    - ``after_doc`` 无 ``arms.gut_full`` dict → 不动作返回 ``read_heads``；
-    - ``full_arms`` 中的臂整臂全量重建记录并以 ``prune_arms`` 剔除消失
-      身份（R4）；未整臂重跑臂只更新本轮实际跑成部分 + 零命中身份清边
-      （H-6(a)(c)，红绿同样处理），未重跑记录指针与 ``input_files``
-      一律不动（防洗白）；
-    - 无 ``heads`` 首次走增量：每条未整臂重跑臂全量继承基线身份
-      （H-6(b)，含 verdicts 红原始键与 Gherkin ``feature_path``）；
-    - ``target_files``/``instrumentable_lines`` 写 ``heads`` 顶层（11.1）；
-      ``meta`` 快照 + ``calibration`` 更新；产物无 ``increment`` 键时清
-      ``meta.increment``（LOW-6）；
-    - ``file_identities`` 在含 ``gut_full`` 的 ``full_arms`` 时复用本轮
-      共享 ``gdself`` 索引刷新（H-1：整个写回恰好建一次索引）；
-    - 环境子键经批内 memo 按（臂，车道）至多求值一次（MEDIUM-3：
-      配方摘要不随记录数重算）；
-    - Gherkin 臂 ``state=="invalid"`` 时按 ``heads_before`` 旧指针整臂
-      剔除（H-2：判定先于 payload 在场检查）。
+    - ``full_arms`` 臂整臂重建并以 ``prune_arms`` 剔除消失身份（R4）；
+      其余臂只更新本轮跑成部分 + 零命中清边，未重跑记录不动（防洗白）；
+    - 无 ``heads`` 首次走增量：未整臂重跑臂全量继承基线身份（H-6(b)）；
+    - ``target_files``/``instrumentable_lines``/``meta``/``calibration``
+      写 ``heads``；``file_identities`` 在含 ``gut_full`` 全量时刷新；
+    - 环境子键批内按（臂，车道）至多求值一次（MEDIUM-3）；
+    - Gherkin ``invalid``：跳过该臂（旧指针与臂状态沿用旧值，不整臂剔）。
 
     返回写回后的 ``heads``。"""
     root = str(Path(project_root).resolve())
@@ -480,16 +463,6 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
     s2l = _of(payload, "script_to_lines")
     t2f = _of(payload, "test_to_functions")
     s2f = _of(payload, "script_to_functions")
-    gh_state = _of(states, arm)
-
-    def _invalid_lane_removals() -> "tuple[list, list]":
-        # S7：整臂剔除按车道分流（夹具窗口指针在 script_heads）
-        return ([str(ident) for ident in t2l],
-                [str(ident) for ident in s2l])
-
-    if gh_state.get("state") == "invalid":
-        remove_methods, remove_scripts = _invalid_lane_removals()
-        return records, remove_methods, remove_scripts
     rerun = {str(k) for k in _seq(inc, "gherkin_rerun_features")}
     dropped = {str(k) for k in _seq(inc, "gherkin_dropped_features")}
     seen_gh: "set[str]" = set()

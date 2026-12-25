@@ -86,18 +86,21 @@ def _record_facts(rec, slot):
     _record_functions(rec, slot, fns, ident)
 
 
-def _collect(root: str) -> "dict | None":
+def _collect(root: str, *, heads=None, records=None) -> "dict | None":
     """单遍聚合当前指针记录（仅 probe、非显式 invalid 臂）→ {arm: 行事实
     + 函数视图} ∪ red 记录清单；无 heads → None。``meta.arms_state``
     缺席（裸 ``put_records`` 种子）＝无 invalid 声明 → 臂入投影；显式
-    ``state != "valid"`` 才剔（§SPEC-015 invalid 臂边不出场）。"""
-    heads = ls.read_heads(root)
+    ``state != "valid"`` 才剔（§SPEC-015 invalid 臂边不出场）。
+    ``heads``/``records`` 可传入同一次装载结果（不重复 read_object）。"""
+    if heads is None:
+        heads = ls.read_heads(root)
     if heads is None:
         return None
     states = _of(_of(heads, "meta"), "arms_state")
     tables: dict = {}
     reds: "list[dict]" = []
-    for rec in ls.current_records(root):
+    recs = ls.current_records(root) if records is None else records
+    for rec in recs:
         arm = _arm_of_record(rec, states)
         if arm is None:
             continue
@@ -362,16 +365,18 @@ def _current_self_check(project_root: str) -> dict:
     }
 
 
-def project_legacy_doc(project_root: str, *, align: bool = True) -> "dict | None":
+def project_legacy_doc(project_root: str, *, align: bool = True,
+                       heads=None, records=None) -> "dict | None":
     """账本 → 兼容旧图（schema/臂/判定/快照面/视图全部重建）；空账本
     （无 heads）返回 None。``arms_state.pairs`` 更新为投影值，
     ``increment`` 回填 ``increments_since_full`` 与
     ``gherkin_dropped_features``；``align``（默认）把自检字段写成当前
-    现值且不触碰记录。"""
-    collected = _collect(project_root)
+    现值且不触碰记录。``heads``/``records`` 可复用同一次装载结果。"""
+    collected = _collect(project_root, heads=heads, records=records)
     if collected is None:
         return None
-    heads = ls.read_heads(project_root)
+    if heads is None:
+        heads = ls.read_heads(project_root)
     meta = _of(heads, "meta").copy()
     states = dict(collected["states"])
     arms: dict = {}

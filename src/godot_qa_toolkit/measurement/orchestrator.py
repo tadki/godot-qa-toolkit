@@ -535,17 +535,15 @@ def gherkin_arm_disabled() -> bool:
     保留为诊断回退（披露语义不变）；=0 与缺省同义。
 
     旧 env 名（GQT_MEASUREMENT_ACCEPTANCE_DISABLED）已退役：若仍被设置
-    → 具名 fail-loud（MeasurementError），不静默忽略也不继续按新名判定。"""
-    import os as _os
+    → 具名 fail-loud（MeasurementError），不静默忽略也不继续按新名判定。
+    判定实现单源在 ``run_switches``（SEE-1806 开关单源）。"""
+    from .. import run_switches as _rs
+
     # §SPEC-019 MEDIUM-6：只要旧变量**存在**（含空串/空白）即具名拒绝——
     # 按 strip 后 truthiness 判空会让空值静默绕过 fail-loud。
-    if ENV_ACCEPTANCE_DISABLED_RETIRED in _os.environ:
-        raise MeasurementError(
-            f"{ENV_ACCEPTANCE_DISABLED_RETIRED} is retired — use "
-            f"{ENV_GHERKIN_DISABLED}=1 to pause the gherkin arm "
-            f"(fail-loud: the retired name is never ignored silently)")
-    return _os.environ.get(ENV_GHERKIN_DISABLED, "0").strip() \
-        not in ("", "0", "false")
+    if _rs.retired_acceptance_disabled_set():
+        raise MeasurementError(_rs.retired_acceptance_disabled_message())
+    return _rs.gherkin_arm_disabled_fact()
 _BASELINE_TOP_N = 10
 
 

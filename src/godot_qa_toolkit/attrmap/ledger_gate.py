@@ -3,7 +3,7 @@
 - ``records_state``：R（记录输入/声明/环境/key 失配）+ M（无记录的测试：
   GUT 当前执行面内无记录且摘要不等于 ``meta.tests_face`` 的脚本；Gherkin
   臂有效时盘上无记录的 feature）。返回
-  ``{fresh, mismatches, stale_records, missing, targets}``；T 目标差留批 4。
+  ``{fresh, mismatches, stale_records, missing, targets}``；T 目标差留批 5。
 - ``rerun_plan``：过期记录集合与缺记录项 → ``PlanInputs`` → 现有
   ``map_plan.decide``（``map_plan.py`` 零改动）；缺失脚本/feature 进
   ``gut_dropped``/``feature_dropped``，不重跑。
@@ -69,18 +69,17 @@ def _missing_gut(root: str, heads: dict, records: list,
 
 
 def _gherkin_active() -> bool:
-    """Gherkin 臂是否要求记录：只看当前运行时开关（与
-    orchestrator.gherkin_arm_disabled 同语义）；上次写回留下的
-    valid/invalid/disabled/无状态一律不豁免。"""
-    import os as _os
+    """Gherkin 臂是否要求记录：只看当前运行时开关（判定单源在
+    ``run_switches``，与 orchestrator.gherkin_arm_disabled 同实现）；
+    上次写回留下的 valid/invalid/disabled/无状态一律不豁免。退役旧变量
+    在场按领域异常具名拒绝（不裸 ValueError 给 status）。"""
+    from .. import run_switches
+    from ..map_errors import MapContractError
 
-    if "GQT_MEASUREMENT_ACCEPTANCE_DISABLED" in _os.environ:
-        raise ValueError(
-            "GQT_MEASUREMENT_ACCEPTANCE_DISABLED is retired — use "
-            "GQT_MEASUREMENT_GHERKIN_DISABLED=1 to pause the gherkin arm "
-            "(fail-loud: the retired name is never ignored silently)")
-    raw = _os.environ.get("GQT_MEASUREMENT_GHERKIN_DISABLED", "0")
-    return raw.strip() in ("", "0", "false")
+    if run_switches.retired_acceptance_disabled_set():
+        raise MapContractError(
+            run_switches.retired_acceptance_disabled_message())
+    return not run_switches.gherkin_arm_disabled_fact()
 
 
 def _recorded_feature_keys(records: list) -> set:
@@ -118,17 +117,30 @@ def _missing_stale(item: dict) -> dict:
             "key": None, "reasons": [MISSING_RECORD]}
 
 
-def records_state(project_root, *, provider=None, sha_cache=None) -> dict:
-    """账本路径唯一判据：R（记录失配）+ M（缺记录测试）；T 留批 4。"""
+def load_inputs(project_root) -> "tuple[dict | None, list | None]":
+    """一次装载 heads 与当前指针记录列表（两调用者共用同一份）。"""
     root = str(Path(project_root).resolve())
     heads = ls.read_heads(root)
     if heads is None:
+        return None, None
+    return heads, lk.load_ledger_records(root, heads)
+
+
+def records_state(project_root, *, provider=None, sha_cache=None,
+                  heads=None, records=None) -> dict:
+    """账本路径唯一判据：R（记录失配）+ M（缺记录测试）；T 留批 5。
+    ``heads``/``records`` 可传入已装载结果避免重复 read_object。"""
+    root = str(Path(project_root).resolve())
+    if heads is None:
+        heads = ls.read_heads(root)
+    if heads is None:
         return {"fresh": True, "mismatches": [], "stale_records": [],
                 "missing": [], "targets": _empty_targets()}
+    if records is None:
+        records = lk.load_ledger_records(root, heads)
     rec = lk.collect_ledger_record_mismatches(
-        root, env_subkey_provider=provider)
+        root, env_subkey_provider=provider, records=records, heads=heads)
     cache = {} if sha_cache is None else sha_cache
-    records = ls.current_records(root)
     missing = (_missing_gut(root, heads, records, cache)
                + _missing_gherkin(root, heads, records))
     mismatches = list(rec["mismatches"])
@@ -274,16 +286,34 @@ def _plan_inputs(root: str, heads: dict, records: list, state: dict
 
 
 def rerun_plan(project_root, *, state=None, provider=None,
-               sha_cache=None) -> RefreshPlan:
-    """由过期记录集合装配 ``PlanInputs`` → 现有 ``map_plan.decide``。"""
+               sha_cache=None, heads=None, records=None) -> RefreshPlan:
+    """由过期记录集合装配 ``PlanInputs`` → 现有 ``map_plan.decide``。
+    ``state``/``heads``/``records`` 可传入 ``records_state`` 同一次装载
+    的结果（不重复 read_object）。"""
     root = str(Path(project_root).resolve())
-    heads = ls.read_heads(root)
+    if heads is None:
+        heads = ls.read_heads(root)
     if heads is None:
         return decide(FactorReport(True, ()), PlanInputs())
+    if records is None:
+        records = lk.load_ledger_records(root, heads)
     if state is None:
-        state = records_state(root, provider=provider, sha_cache=sha_cache)
-    records = ls.current_records(root)
+        state = records_state(root, provider=provider, sha_cache=sha_cache,
+                              heads=heads, records=records)
     inputs = _plan_inputs(root, heads, records, state)
     factors = tuple(Factor("ledger", "ledger", _factor_text(m))
                     for m in state.get("mismatches") or ())
     return decide(FactorReport(True, factors), inputs)
+
+
+def evaluate_ledger(project_root, *, provider=None, sha_cache=None
+                    ) -> "tuple[dict, RefreshPlan]":
+    """一次装载同时给出 ``records_state`` 与 ``rerun_plan``（共用 heads
+    与记录列表，read_object 上限 = 当前记录数 + 常数）。"""
+    root = str(Path(project_root).resolve())
+    heads, records = load_inputs(root)
+    state = records_state(root, provider=provider, sha_cache=sha_cache,
+                          heads=heads, records=records)
+    plan = rerun_plan(root, state=state, provider=provider,
+                      sha_cache=sha_cache, heads=heads, records=records)
+    return state, plan

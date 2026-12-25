@@ -314,79 +314,10 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
 
 
 def _ledger_round_fail(state: dict) -> None:
-    """账本续新轮后仍有失配：具名失败（附剩余 mismatches/stale_records，
-    兼容图不动；绝不改走全量）。"""
-    texts = []
-    for m in state.get("mismatches") or []:
-        tail = m.get("file") if m.get("file") is not None \
-            else (m.get("field") or m.get("kind"))
-        texts.append(
-            f"ledger_record:{m.get('identity')}:{m.get('reason')}:{tail}")
-    err = MapContractError(
-        "refresh still stale after ledger renewal (ledger_records_stale): "
-        + "; ".join(texts))
-    err.mismatches = state.get("mismatches") or []
-    err.stale_records = state.get("stale_records") or []
-    raise err
+    """账本续新轮后仍有失配：具名失败（单源在 ledger_renew）。"""
+    from .ledger_renew import ledger_round_fail
 
-
-def _ledger_baseline(root: str) -> dict:
-    from .ledger_projection import project_legacy_doc
-    from .map_source import load_map
-
-    baseline = project_legacy_doc(root)
-    if isinstance(baseline, dict):
-        return baseline
-    path0 = map_path(Path(root))
-    baseline = load_map(path0) if path0 else None
-    if not isinstance(baseline, dict):
-        raise MapContractError(
-            "ledger refresh round requires a baseline project/map")
-    return baseline
-
-
-def _ledger_run_increment(root: str, baseline: dict, timeout_s: int, plan,
-                          *, renew_deadline=None, renew_budget_s=None,
-                          renew_budget_source: str = "",
-                          shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
-                          gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS
-                          ) -> dict:
-    import json as _json
-    import os as _os
-    import tempfile
-
-    from .map_source import load_map
-    from .verdict_source import _prepare_increment_renewal
-
-    cache_dir = Path(root) / ".qa-cache"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(cache_dir), prefix=".ledger-round.",
-                               suffix=".json")
-    try:
-        with _os.fdopen(fd, "w", encoding="utf-8") as f:
-            _json.dump(baseline, f, ensure_ascii=False)
-        _prepare_increment_renewal(
-            baseline, root, tmp, [], timeout_s, plan=plan,
-            renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
-            renew_budget_source=renew_budget_source,
-            shard_width=shard_width, gherkin_shards=gherkin_shards)
-        return load_map(tmp)
-    finally:
-        try:
-            _os.unlink(tmp)
-        except OSError:
-            pass
-
-
-def _ledger_view_outcome(root: str, produced: dict) -> dict:
-    from .ledger_projection import export_legacy_map, project_legacy_doc
-
-    export_legacy_map(root)
-    final = project_legacy_doc(root, align=False) or produced
-    path = map_path(Path(root)) or str(
-        Path(root) / ".qa-cache" / "attribution-map.json")
-    return {"fresh": True, "already_fresh": False,
-            "view": MapView(root, final, map_path=path)}
+    ledger_round_fail(state)
 
 
 def _refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
@@ -395,35 +326,15 @@ def _refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
                           shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
                           gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS,
                           t_start_wall: "float | None" = None) -> dict:
-    """账本路径单轮续新骨架（批 3）：records_state → rerun_plan → 现有
-    增量腿（私有基线/产物文件）→ 写回 → 复检 fresh 才导出。补跑后仍
-    过期具名失败，不调用全量兜底；无 heads 旧路径不经本函数。"""
-    import time as _time
+    """账本路径单轮续新入口（实现单源在 ledger_renew）."""
+    from .ledger_renew import refresh_ledger_round
 
-    from .ledger_gate import records_state, rerun_plan
-    from .ledger_ingest import ingest_writeback
-
-    state = records_state(root)
-    if state["fresh"]:
-        return _ledger_view_outcome(root, {})
-    plan = rerun_plan(root, state=state)
-    if plan.would_refresh == "error":
-        raise MapContractError(
-            f"refresh refused (ledger rerun plan): {plan.reason}")
-    if plan.would_refresh is None:
-        _ledger_round_fail(state)
-    baseline = _ledger_baseline(root)
-    produced = _ledger_run_increment(
-        root, baseline, timeout_s, plan,
-        renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+    return refresh_ledger_round(
+        root, files, timeout_s, renew_deadline=renew_deadline,
+        renew_budget_s=renew_budget_s,
         renew_budget_source=renew_budget_source,
-        shard_width=shard_width, gherkin_shards=gherkin_shards)
-    ingest_writeback(root, baseline, produced, frozenset(),
-                     t_start=t_start_wall or _time.time())
-    state2 = records_state(root)
-    if not state2["fresh"]:
-        _ledger_round_fail(state2)
-    return _ledger_view_outcome(root, produced)
+        shard_width=shard_width, gherkin_shards=gherkin_shards,
+        t_start_wall=t_start_wall)
 
 
 def refresh(project_root: str, files: "list[str] | None" = None,

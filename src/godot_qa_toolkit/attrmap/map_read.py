@@ -62,12 +62,14 @@ def view(project_root: str) -> MapView:
         from .map_source import _load_map_doc
         doc = _load_map_doc(root)
         return MapView(root, doc, map_path=path)
-    except MapContractError:
+    except MapContractError as e:
         # 契约自洽缺口（R15/定案 22）：判定新鲜但视图构造失败 → 视为
         # 不新鲜（由 prepare 重建），不要求用户手删地图。
-        raise MapContractError(
+        from ..map_errors import carry_failure_attrs
+
+        raise carry_failure_attrs(MapContractError(
             "attribution map judged fresh but view construction failed "
-            "— treating as stale; prepare will rebuild")
+            "— treating as stale; prepare will rebuild"), e) from e
 
 
 def line_to_features(project_root: str, rel: str, line: int) -> dict:

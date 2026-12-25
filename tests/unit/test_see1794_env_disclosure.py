@@ -397,3 +397,157 @@ class TestSpec004EnvDisclosure:
         assert plan.inputs.gut_dropped == ("tests/unit/test_a.gd",)
         assert plan.inputs.gut_rerun == ()
         assert plan.inputs.feature_rerun == ()
+
+    # ─────────── 硬验证 ③④ ───────────
+
+    def _two_gut(self, proj: Path) -> "tuple[str, str]":
+        tb = proj / "tests" / "unit" / "test_b.gd"
+        tb.write_text("extends GutTest\nfunc test_b() -> void:\n\tpass\n",
+                      encoding="utf-8")
+        ida = "res://tests/unit/test_a.gd::test_a"
+        idb = "res://tests/unit/test_b.gd::test_b"
+        doc = _doc(proj, gut_idents=[ida, idb])
+        li.ingest_writeback(str(proj), None, doc, frozenset({"gut_full"}))
+        return ida, idb
+
+    def test_verification3_still_stale_named_failure_no_full(
+            self, tmp_path, monkeypatch):
+        """③ 桩一条过期记录补跑后仍失配：refresh 具名失败、旧指针未
+        指向未刷新对象、旧导出字节不变、measure_map_doc 调用 0。"""
+        from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.measurement import increment as incr_mod
+
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        proj = _proj(tmp_path)
+        ida, idb = self._two_gut(proj)
+        map_file = proj / ".qa-cache" / "attribution-map.json"
+        lp.export_legacy_map(str(proj))
+        old_export = map_file.read_bytes()
+        heads_before = ls.read_heads(str(proj))
+        ptr_a = heads_before["method_heads"][ida]
+        ptr_b = heads_before["method_heads"][idb]
+        obj_b_before = ls.read_object(str(proj), ptr_b)
+        tb = proj / "tests" / "unit" / "test_b.gd"
+        tb.write_text(tb.read_text(encoding="utf-8") + "# drift\n",
+                      encoding="utf-8")
+        state = ledger_gate.records_state(str(proj))
+        assert state["fresh"] is False
+        assert {str(s["identity"]) for s in state["stale_records"]} == \
+            {idb}
+
+        def _noop_increment(project_root, targets, recipe, baseline_path,
+                            changed_files, out_path, *, plan=None, **kw):
+            base = json.loads(Path(baseline_path).read_text(
+                encoding="utf-8"))
+            base["increment"] = {
+                "mode": "incremental", "reason": None, "changed_files": {},
+                "rerun_scripts": [], "dropped_scripts": [],
+                "rerun_sources": {}, "gherkin_rerun_features": [],
+                "gherkin_dropped_features": [], "increments_since_full": 1,
+                "event_counts_stale": True, "arm_exec_s": 0.0,
+                "gherkin_leg_exec_s": 0.0, "rerun_executions": []}
+            Path(out_path).write_text(
+                json.dumps(base, ensure_ascii=False), encoding="utf-8")
+            return {"mode": "incremental"}
+
+        called = {"measure": 0}
+
+        def _no_full(*args, **kwargs):
+            called["measure"] += 1
+            raise AssertionError("不得走全量测量通道")
+
+        monkeypatch.setattr(map_generate, "measure_map_doc", _no_full)
+        monkeypatch.setattr(incr_mod, "run_attribution_increment",
+                            _noop_increment)
+        with pytest.raises(MapContractError) as ei:
+            mc.refresh(str(proj), [], timeout_s=60)
+        assert "refresh still stale after ledger renewal" in str(ei.value)
+        assert any(m.get("identity") == idb
+                   for m in (ei.value.mismatches or []))
+        assert ei.value.stale_records
+        assert called["measure"] == 0
+        heads_after = ls.read_heads(str(proj))
+        assert heads_after["method_heads"][idb] == ptr_b, \
+            "旧指针不得被指向未刷新对象"
+        assert heads_after["method_heads"][ida] == ptr_a
+        assert ls.read_object(str(proj), ptr_b) == obj_b_before
+        assert map_file.read_bytes() == old_export, "旧导出字节不变"
+
+    def test_verification4_selective_renewal_matches_full_retest(
+            self, tmp_path, monkeypatch):
+        """④ 受控扰动组合：以「全部测试重测一遍」的行覆盖与判定为独立
+        真值，断言只补过期记录后投影表与真值一致，未过期记录 key 与
+        指针不动。"""
+        from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.measurement import increment as incr_mod
+
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        proj = _proj(tmp_path)
+        ida, idb = self._two_gut(proj)
+        heads_before = ls.read_heads(str(proj))
+        ptr_a = heads_before["method_heads"][ida]
+        key_a = ls.read_object(str(proj), ptr_a)["key"]
+        obj_a_path = ls.objects_dir(str(proj)) / f"{ptr_a}.json"
+        obj_a_bytes = obj_a_path.read_bytes()
+        tb = proj / "tests" / "unit" / "test_b.gd"
+        tb.write_text(tb.read_text(encoding="utf-8") + "# v2\n",
+                      encoding="utf-8")
+
+        # 独立真值：全部测试重测（确定行事实：B 多覆盖 prod.gd 第 3 行且判红）
+        truth_base = tmp_path / "truth"
+        truth_base.mkdir()
+        truth_proj = _proj(truth_base)
+        t_tb = truth_proj / "tests" / "unit" / "test_b.gd"
+        t_tb.write_text(tb.read_text(encoding="utf-8"), encoding="utf-8")
+        t_ida, t_idb = "res://tests/unit/test_a.gd::test_a", \
+            "res://tests/unit/test_b.gd::test_b"
+        truth_doc = _doc(truth_proj, gut_idents=[t_ida, t_idb])
+        t_arm = truth_doc["arms"]["gut_full"]
+        t_arm["test_to_lines"][t_idb] = {"prod.gd": [2, 3]}
+        t_arm["line_to_tests"]["prod.gd"]["3"] = [t_idb]
+        truth_doc["test_verdicts"][t_idb] = {
+            "verdict": "red", "classification": "new"}
+        li.ingest_writeback(str(truth_proj), None, truth_doc,
+                            frozenset({"gut_full"}))
+        truth = lp.project_legacy_doc(str(truth_proj))
+        assert truth["arms"]["gut_full"]["test_to_lines"][t_idb] == \
+            {"prod.gd": [2, 3]}
+        assert truth["test_verdicts"][t_idb]["verdict"] == "red"
+
+        def _stub_retest(project_root, targets, recipe, baseline_path,
+                         changed_files, out_path, *, plan=None, **kw):
+            base = json.loads(Path(baseline_path).read_text(
+                encoding="utf-8"))
+            arm = base["arms"]["gut_full"]
+            arm["test_to_lines"][idb] = {"prod.gd": [2, 3]}
+            arm["line_to_tests"]["prod.gd"]["3"] = [idb]
+            base["test_verdicts"][idb] = {
+                "verdict": "red", "classification": "new"}
+            base["increment"] = {
+                "mode": "incremental", "reason": None, "changed_files": {},
+                "rerun_scripts": ["test_b.gd"], "dropped_scripts": [],
+                "rerun_sources": {}, "gherkin_rerun_features": [],
+                "gherkin_dropped_features": [], "increments_since_full": 1,
+                "event_counts_stale": True, "arm_exec_s": 0.0,
+                "gherkin_leg_exec_s": 0.0, "rerun_executions": []}
+            Path(out_path).write_text(
+                json.dumps(base, ensure_ascii=False), encoding="utf-8")
+            return {"mode": "incremental"}
+
+        monkeypatch.setattr(map_generate, "measure_map_doc",
+                            lambda *a, **k: (_ for _ in ()).throw(
+                                AssertionError("不得走全量")))
+        monkeypatch.setattr(incr_mod, "run_attribution_increment",
+                            _stub_retest)
+        out = mc.refresh(str(proj), [], timeout_s=60)
+        assert out["fresh"] is True
+        main = lp.project_legacy_doc(str(proj))
+        for key in ("test_to_lines", "script_to_lines", "line_to_tests",
+                    "file_to_tests", "test_to_files"):
+            assert main["arms"]["gut_full"][key] == \
+                truth["arms"]["gut_full"][key], key
+        assert main["test_verdicts"] == truth["test_verdicts"]
+        heads_after = ls.read_heads(str(proj))
+        assert heads_after["method_heads"][ida] == ptr_a
+        assert ls.read_object(str(proj), ptr_a)["key"] == key_a
+        assert obj_a_path.read_bytes() == obj_a_bytes

@@ -299,29 +299,48 @@ def _gate_outcome(plan, rec) -> "tuple[bool, object, object]":
     return fresh, would_refresh, reason
 
 
-def _attach_view(root, out) -> None:
+def _attach_view(root, out, *, heads=None, records=None) -> None:
     """fresh 时附 ``view``（零引擎投影装载）。"""
     from .ledger_projection import project_legacy_doc
     from .map_source import default_map_path
 
-    pdoc = project_legacy_doc(root, align=False)
+    pdoc = project_legacy_doc(root, align=False, heads=heads,
+                              records=records)
     if isinstance(pdoc, dict):
         out["view"] = MapView(root, pdoc, map_path=map_path(
             Path(root)) or default_map_path(Path(root)))
 
 
+def _try_load_map_doc(root):
+    """已有地图文件则装载（只读 JSON）；缺席/不可读返回 None。"""
+    try:
+        return _load_map_doc(root)
+    except BaselineSourceError:
+        return None
+
+
 def _evaluate_fresh(root: str, files: "list[str]",
                     env_subkey_provider=None) -> dict:
     """账本路径唯一读门：只看 ``ledger_gate.records_state`` 的逐记录失配
-    （R + M），不叠整图六面因素；``would_refresh`` 恒为 ``increment``、
-    ``reason`` 恒为 ``ledger_records_stale``（不新鲜时）。键与形状兼容。"""
+    （R + M），不叠整图六面因素；plan 决定 ``would_refresh`` / ``reason``
+    （缺省 ``increment`` / ``ledger_records_stale``）。heads 与记录一次
+    装载，记录状态、计划与投影共用（read_object 不重复）。"""
     from . import ledger_gate
-    from .ledger_store import read_heads
+    from .ledger_projection import project_legacy_doc
 
-    if read_heads(root) is None:
+    heads, records = ledger_gate.load_inputs(root)
+    if heads is None:
         raise RuntimeError(
             "_evaluate_fresh requires ledger heads (caller checks)")
-    doc = _doc_or_projection(root)
+    state = ledger_gate.records_state(
+        root, provider=env_subkey_provider, heads=heads, records=records)
+    plan = ledger_gate.rerun_plan(
+        root, state=state, provider=env_subkey_provider, heads=heads,
+        records=records)
+    doc = _try_load_map_doc(root)
+    if doc is None:
+        doc = project_legacy_doc(root, align=False, heads=heads,
+                                 records=records)
     if doc is None:
         return {"present": False, "fresh": False,
                 "factors": ["no attribution map and no ledger projection"],
@@ -329,19 +348,21 @@ def _evaluate_fresh(root: str, files: "list[str]",
                 "scope": ["attribution map missing"], "reason": None,
                 "last_cost": "unknown", "mismatches": [],
                 "stale_records": []}
-    state = ledger_gate.records_state(root, provider=env_subkey_provider)
     mismatches = state["mismatches"]
     factors = [_ledger_factor_text(m) for m in mismatches]
     fresh = state["fresh"]
+    would_refresh = None if fresh else (
+        plan.would_refresh if plan.would_refresh is not None else "increment")
+    reason = None if fresh else (
+        plan.reason if plan.reason is not None else "ledger_records_stale")
     out = {"present": True, "fresh": fresh, "factors": factors,
-           "would_refresh": None if fresh else "increment",
-           "reason": None if fresh else "ledger_records_stale",
+           "would_refresh": would_refresh, "reason": reason,
            "scope": sorted({f.split(":", 1)[0] for f in factors}),
            "last_cost": _last_measured_cost(doc),
            "mismatches": mismatches,
            "stale_records": state["stale_records"]}
     if fresh:
-        _attach_view(root, out)
+        _attach_view(root, out, heads=heads, records=records)
     return out
 
 

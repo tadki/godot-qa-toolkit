@@ -14,6 +14,13 @@ import os as _os
 from pathlib import Path as _Path
 
 
+def build_recipe(project_root: str):
+    """当前树 ``build_recipe`` 公开薄包装（账本完整测量通道复用）。"""
+    from .measurement.recipe import build_recipe as _build
+
+    return _build(_Path(project_root))
+
+
 def fresh_recipe_hash(project_root: str) -> "str | None":
     """当前树的 raw recipe hash（不含 toolchain 注入；零 godot 依赖）。
 

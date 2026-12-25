@@ -581,9 +581,9 @@ class TestSpec007LineToFeatures:
             "addons/gqt_gherkin/features/demo.feature"
         assert rec["feature_key"] == "demo"
 
-    def test_gherkin_invalid_state_prunes_old_pointers(self, tmp_path):
-        """H-2：gherkin state=invalid（臂可不在 after_arms 出场）→ 旧
-        Gherkin 指针整臂剔除，不残留。"""
+    def test_gherkin_invalid_state_keeps_old_pointers(self, tmp_path):
+        """SEE-1806 批 4：gherkin state=invalid（部分重跑失败）→ 该臂
+        跳过：旧指针保留、臂状态沿用旧值（无旧值则移除），不整臂剔。"""
         proj = self._gproj(tmp_path)
         assert "gherkin://feature/demo::s0" in \
             ls.read_heads(str(proj))["method_heads"]
@@ -593,9 +593,9 @@ class TestSpec007LineToFeatures:
         li.ingest_writeback(str(proj), doc, doc,
                             frozenset({"gut_full"}))
         heads = ls.read_heads(str(proj))
-        assert "gherkin://feature/demo::s0" not in heads["method_heads"]
-        assert not [i for i in heads["script_heads"]
-                    if i.startswith("gherkin://")]
+        assert "gherkin://feature/demo::s0" in heads["method_heads"]
+        assert (heads.get("meta") or {}).get(
+            "arms_state", {}).get("gherkin") is None
 
     def test_line_to_features_arg_normalization(self, tmp_path):
         """M-3：rel 归一（res://、仓内绝对路径）；仓外绝对路径与非法

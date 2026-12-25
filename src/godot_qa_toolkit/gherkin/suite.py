@@ -40,6 +40,7 @@ from .addon import (SUITE_OWNER_MARKER, AddonError, compile_preflight,
 from ..gutexec.engine import isolated_godot_env
 from .compile import compile_feature, out_dir_error
 from .run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
+                  gherkin_perf_entry, attach_perf_block,
                   replay_check)
 from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
@@ -326,25 +327,16 @@ def cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
     return "removed"
 
 
+@gherkin_perf_entry("gherkin_run")
 def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
                   timeout_s: int = 120) -> dict:
-    """gherkin 核心入口（SEE-1811 §SPEC-023 入口收敛）：本命令租约在此
-    申请/持有（CLI 经入口门窗口复用恰一份；库直调自 ask 受预算约束），
-    退出时把 disclosure 挂到返回值。预算失败经 `Hold` 具名上抛（由
-    CLI 出口翻译短码信封）。"""
-    from .run import attach_perf_block, gherkin_entry_lease
-    with gherkin_entry_lease("gherkin_run", timeout_s,
-                             project_root) as _perf_h:
-        record = _run_suite_dir_unheld(project_root, suite_dir,
-                                       timeout_s=timeout_s)
-        attach_perf_block(record, _perf_h.disclosure())
-        return record
+    """私有目录全生命周期：重放(R5) → 整目录 GUT 执行 → 对账五项 → 清理。
 
-
-def _run_suite_dir_unheld(project_root: str | Path, suite_dir: str | Path,
-                          timeout_s: int = 120) -> dict:
-    """run_suite_dir 执行体（租约由 `run_suite_dir` 包装持有，§SPEC-023）。"""
-    from ..gutexec.perf import EngineSlotDenied
+    任一重放失配 = GherkinRunError（先于 GUT，不执行不可信产物）；对账
+    不过 = ok=false 且私有目录保留现场；全过 = 清理零残留。
+    SEE-1624 §SPEC-003：入口预检（addon validator 拉起一次）先于重放与
+    业务执行。（§SPEC-023 入口收敛：租约自持/自挂披露。）
+    """
     # 入口 containment 必须先于一切读取与 Godot 拉起（DEF-2）：项目外
     # 路径具名失败，不 glob、不 replay、不拉起 validator。ensure 同时把
     # symlink loop 转成具名 SuiteError（不得裸 RuntimeError 逃逸）。
@@ -384,17 +376,6 @@ def _run_suite_dir_unheld(project_root: str | Path, suite_dir: str | Path,
             f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
             f"{e.source}) on private suite dir — engine never started "
             f"(named, not a pass)") from e
-    except GateWaitTimeoutError as e:
-        raise GherkinRunError(
-            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
-            f"{e.source}) on private suite dir — engine never started "
-            f"(named, not a pass)") from e
-    except EngineSlotDenied as e:
-        # §SPEC-023 L-a：引擎额度被拒转内闸等槽超限同形（具名，无裸抛）。
-        raise GherkinRunError(
-            f"gate_wait_timeout: perf engine gate denied ({e}) on "
-            f"private suite dir — engine never started "
-            f"(named, not a pass)") from e
     output = _strip_ansi((r.stdout or "") + "\n" + (r.stderr or ""))
     if _looks_like_godot_launch_failure(output):
         tail = "\n".join(output.splitlines()[-10:])
@@ -413,6 +394,7 @@ def _run_suite_dir_unheld(project_root: str | Path, suite_dir: str | Path,
     return _with_gut_diagnostics(record, _land_gherkin_diagnostics(r))
 
 
+@gherkin_perf_entry("gherkin_run")
 def run_gherkin_probe(project_root: str | Path, keys: list[str],
                          timeout_s: int = 120) -> dict:
     """W4 gherkin 成本探针：私有目录管线实测「编译 + 执行」墙钟。
@@ -423,23 +405,7 @@ def run_gherkin_probe(project_root: str | Path, keys: list[str],
     SEE-1802 2B（G4 漏斗消费点，§2.5）：探针 = 双臂/主引擎之外的可选
     引擎活动——经 `perf.optional_engine_slot` 补额短等让路：额度被拒
     （`EngineSlotDenied`）即跳过并具名披露（`skipped_reason`），绝不
-    影响测试判定；§SPEC-023：入口租约下沉到核心入口（CLI 经入口门窗口
-    复用恰一份；库直调自 ask 受预算约束），可选补额槽在其后。"""
-    from .run import gherkin_entry_lease
-    from ..gutexec.perf import (BudgetUnavailableError,
-                                BudgetWaitTimeoutError, EngineSlotDenied)
-    with gherkin_entry_lease("gherkin_run", timeout_s,
-                             project_root) as _perf_h:
-        return _run_gherkin_probe_unheld(project_root, keys,
-                                         timeout_s=timeout_s,
-                                         _perf_h=_perf_h)
-
-
-def _run_gherkin_probe_unheld(project_root: str | Path, keys: list[str],
-                              timeout_s: int = 120,
-                              _perf_h=None) -> dict:
-    """run_gherkin_probe 执行体（租约由 `run_gherkin_probe` 包装持有，
-    §SPEC-023；`_perf_h` 用于成功路径挂 disclosure）。"""
+    影响测试判定；无活动租约直通，行为与改前一致。"""
     from ..gutexec import perf as _perf
     from ..gutexec.perf import (BudgetUnavailableError,
                                 BudgetWaitTimeoutError, EngineSlotDenied)
@@ -461,13 +427,7 @@ def _run_gherkin_probe_unheld(project_root: str | Path, keys: list[str],
                 "suite_ok": False, "skipped_reason": "budget_unavailable",
                 "error": str(e)}
     try:
-        result = _gherkin_probe_body(root, selected, timeout_s)
-        # §SPEC-023：成功路径挂入口租约 disclosure（skipped 让路形态与
-        # 改前一致，不挂 perf）。
-        from .run import attach_perf_block
-        attach_perf_block(result, _perf_h.disclosure() if _perf_h
-                          is not None else None)
-        return result
+        return _gherkin_probe_body(root, selected, timeout_s)
     finally:
         slot.__exit__(None, None, None)
 

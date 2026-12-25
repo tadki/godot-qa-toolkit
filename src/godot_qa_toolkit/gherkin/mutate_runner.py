@@ -236,12 +236,10 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
     /2：先跑未变异基线轮（F-C 基线绿哨兵 + exempt ≠ skip）——基线挂 =
     fail-fast 以 run_error 合同跳过 mutant 轮（未变异就红/执行链失真的
     特性没有变异 verdict 可言；harness 缺失形态的 hollow all-killed 由
-    此收口），基线绿才进 mutant 判定。
-    （§SPEC-023 入口收敛：租约在本入口申请/持有并自挂披露。）
+    此收口），基线绿才进 mutant 判定。（§SPEC-023：租约自持/自挂。）
     """
     with gherkin_entry_lease("gherkin_mutate", timeout_s, project_root) as _h:
         return attach_perf_block(_run_mutate_body(project_root, feature_key, timeout_s, use_worker), _h.disclosure())
-
 
 def _run_mutate_body(project_root, feature_key, timeout_s, use_worker) -> dict:
     root = Path(project_root)

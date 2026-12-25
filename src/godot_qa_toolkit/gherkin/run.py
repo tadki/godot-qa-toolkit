@@ -19,6 +19,8 @@ from pathlib import Path
 
 from contextlib import contextmanager
 
+import functools
+
 from . import OPS_VERSION
 from .compile import GENERATED_DIR, WORKER_FILENAME, sha256_of
 from .addon import (AddonError, compile_preflight, features_root,
@@ -303,10 +305,9 @@ def _land_gherkin_diagnostics(r) -> "list[dict]":
 
 
 def attach_perf_block(record: dict, block: "dict | None") -> dict:
-    """SEE-1811 §SPEC-023：gherkin 核心入口把本命令租约的 disclosure 挂
-    到返回值（信封形态 → summary.perf setdefault；record 形态 → 顶层
-    perf，经 gherkin_result_envelope 流入 summary；None 不挂）。返回
-    record 便于 `return attach_perf_block(...)` 内联包装。"""
+    """SEE-1811 §SPEC-023：核心入口返回值自挂 perf 披露（信封形态 →
+    summary.perf setdefault；record 形态 → 顶层 perf，经
+    gherkin_result_envelope 流入 summary；None 不挂）。返回 record。"""
     if block is not None:
         if isinstance(record.get("summary"), dict) and "failures" in record:
             record["summary"].setdefault("perf", block)
@@ -315,20 +316,32 @@ def attach_perf_block(record: dict, block: "dict | None") -> dict:
     return record
 
 
-@contextmanager
-def gherkin_entry_lease(entry: str, timeout_s: int,
-                        project_root: str | Path):
-    """SEE-1811 §SPEC-023：gherkin 核心入口统一租约（1 份引擎包络）——
-    CLI 经入口门窗口复用恰一份；库直调自 ask 受预算约束。预算失败经
-    `Hold` 具名上抛（由 CLI 出口翻译短码信封）。"""
-    from ..gutexec import perf as _perf
-    with _perf.hold(_perf.resolve_entry_plan(entry, {
-            "entry": entry, "units": {"engine": 1},
-            "requested_jobs": 1, "timeout_s": int(timeout_s),
-            "project_root": str(project_root)})) as _perf_h:
-        yield _perf_h
+def gherkin_perf_entry(entry: str):
+    """§SPEC-023：gherkin 核心入口租约装饰器——被包装入口（project_root
+    首参、timeout_s kwarg）在执行前申请/持有 1 份引擎包络租约（CLI 经
+    入口门窗口复用；库直调自 ask 受预算约束），返回值自挂 perf 披露。
+    预算失败经 `Hold` 具名上抛（由 CLI 出口翻译短码信封）。"""
+    import functools
+    import inspect
+
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapped(*a, **k):
+            from ..gutexec import perf as _perf
+            bound = inspect.signature(fn).bind(*a, **k)
+            bound.apply_defaults()
+            timeout_s = int(bound.arguments.get("timeout_s") or 120)
+            with _perf.hold(_perf.resolve_entry_plan(entry, {
+                    "entry": entry, "units": {"engine": 1},
+                    "requested_jobs": 1, "timeout_s": timeout_s,
+                    "project_root": str(bound.arguments["project_root"])
+                    })) as _h:
+                return attach_perf_block(fn(*a, **k), _h.disclosure())
+        return wrapped
+    return deco
 
 
+@gherkin_perf_entry("gherkin_run")
 def run_suite(project_root: str | Path, feature_key: str,
               timeout_s: int = 120) -> dict:
     """重放校验 → validator 预检 → headless GUT 执行 + 统一契约回译。
@@ -338,85 +351,78 @@ def run_suite(project_root: str | Path, feature_key: str,
     validator 一次（仍先于业务执行）；最后才是业务 GUT 进程。CLI 与
     measure 核心路径共用同一预检实现，不在 cmd_gherkin 单点守门。
     复核返工目标6：启动失败判定先于对账（不得把 Godot 起不来报成
-    key selection not honored）；精确选跑形态输出具名披露。
-    SEE-1811 §SPEC-023：租约在本入口申请/持有（CLI 经入口门窗口复用；
-    库直调自 ask），退出自挂 perf 披露。"""
-    from ..gutexec import perf as _perf
-    with gherkin_entry_lease("gherkin_run", timeout_s,
-                             project_root) as _perf_h:
-        root = Path(project_root)
-        gut = root / "addons" / "gut" / "gut_cmdln.gd"
-        if not gut.is_file():
-            raise GherkinRunError(f"GUT runner not found: {gut}")
-        manifest = replay_check(project_root, feature_key)
-        try:
-            run_validator_preflight(root)
-        except AddonError as e:
-            raise GherkinRunError(f"gherkin preflight failed: {e}") from e
-        sel_args, precise, selection_disc = plan_key_selection(root, feature_key)
-        if precise:
-            print_key_selection_notice(selection_disc)
-        try:
-            # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
+    key selection not honored）；精确选跑形态输出具名披露。"""
+    root = Path(project_root)
+    gut = root / "addons" / "gut" / "gut_cmdln.gd"
+    if not gut.is_file():
+        raise GherkinRunError(f"GUT runner not found: {gut}")
+    manifest = replay_check(project_root, feature_key)
+    try:
+        run_validator_preflight(root)
+    except AddonError as e:
+        raise GherkinRunError(f"gherkin preflight failed: {e}") from e
+    sel_args, precise, selection_disc = plan_key_selection(root, feature_key)
+    if precise:
+        print_key_selection_notice(selection_disc)
+    try:
+        # 一次性隔离环境（§SPEC-019 HIGH-3）：GUT 执行零写真实用户目录。
+        r = _spawn_headless_once(
+            root, timeout_s,
+            ["res://addons/gut/gut_cmdln.gd", *sel_args],
             # SEE-1811 §SPEC-023：perf 引擎门下沉共享拉起原语（四消费方
             # 统一），此处不再单独传 engine_gate。
-            r = _spawn_headless_once(
-                root, timeout_s,
-                ["res://addons/gut/gut_cmdln.gd", *sel_args],
-                iso=isolated_godot_env,
-                gate=GlobalGodotGate,
-                spawn=spawn_godot,
-                cmd=godot_command, gate_wait=resolve_gate_wait_s)
-        except subprocess.TimeoutExpired as e:
-            raise GherkinRunError(
-                f"GUT timed out after {timeout_s}s on generated suite") from e
-        except GateWaitTimeoutError as e:
-            raise GherkinRunError(
-                f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
-                f"{e.source}) on generated suite — engine never started "
-                f"(named, not a pass)") from e
-        raw_output = (r.stdout or "") + "\n" + (r.stderr or "")
-        output = _strip_ansi(raw_output)
-        if _looks_like_godot_launch_failure(output):
-            tail = "\n".join(output.splitlines()[-10:])
-            raise GherkinRunError(
-                f"godot launch failed on generated suite: {tail}")
-        # F3' 同一净化视图：对账消费面也走剥除后的输出（_executed_scripts
-        # 内部同样剥除——原传 raw_output 与本写法逐字等价）。
-        assert_key_selection_honored(output, feature_key, precise)
-        tests_executed = _count_executed_tests(output)
-        # §SPEC-1426-24 tests_executed 守卫：0 测试执行（如 GUT 目录扫描
-        # 静默忽略生成文件、被测项目 .gutconfig 覆盖 dirs）= 判定失败，不是绿。
-        # §SPEC-010（工作项 G）：诊断从公用入口取（分离两路输出）；判定与
-        # 退出码不消费它（只披露，零诊断零键增量）。
-        leg_diags = _land_gherkin_diagnostics(r)
-        if r.returncode == 0 and tests_executed == 0:
-            zero = {
-                "tool": "gherkin", "ok": False,
-                "summary": _run_summary(manifest, feature_key, r.returncode,
-                                        tests_executed, selection_disc),
-                "failures": [{"test": None, "scenario": None, "line": 0,
-                              "reason": "tests_executed=0 — generated suite ran no "
-                                        "tests (scan/config swallowed it); not a pass"}],
-            }
-            return attach_perf_block(_with_gut_diagnostics(zero, leg_diags),
-                                     _perf_h.disclosure())
-        result: dict = {
-            "tool": "gherkin",
-            "ok": r.returncode == 0,
+            iso=isolated_godot_env,
+            gate=GlobalGodotGate,
+            spawn=spawn_godot,
+            cmd=godot_command, gate_wait=resolve_gate_wait_s)
+    except subprocess.TimeoutExpired as e:
+        raise GherkinRunError(
+            f"GUT timed out after {timeout_s}s on generated suite") from e
+    except GateWaitTimeoutError as e:
+        raise GherkinRunError(
+            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
+            f"{e.source}) on generated suite — engine never started "
+            f"(named, not a pass)") from e
+    raw_output = (r.stdout or "") + "\n" + (r.stderr or "")
+    output = _strip_ansi(raw_output)
+    if _looks_like_godot_launch_failure(output):
+        tail = "\n".join(output.splitlines()[-10:])
+        raise GherkinRunError(f"godot launch failed on generated suite: {tail}")
+    # F3' 同一净化视图：对账消费面也走剥除后的输出（_executed_scripts
+    # 内部同样剥除——原传 raw_output 与本写法逐字等价）。
+    assert_key_selection_honored(output, feature_key, precise)
+    tests_executed = _count_executed_tests(output)
+    # §SPEC-1426-24 tests_executed 守卫：0 测试执行（如 GUT 目录扫描静默
+    # 忽略生成文件、被测项目 .gutconfig 覆盖 dirs）= 判定失败，不是绿。
+    # §SPEC-010（工作项 G）：诊断从公用入口取（分离两路输出）；判定与
+    # 退出码不消费它（只披露，零诊断零键增量）。
+    leg_diags = _land_gherkin_diagnostics(r)
+    if r.returncode == 0 and tests_executed == 0:
+        zero = {
+            "tool": "gherkin", "ok": False,
             "summary": _run_summary(manifest, feature_key, r.returncode,
                                     tests_executed, selection_disc),
-            "failures": [],
+            "failures": [{"test": None, "scenario": None, "line": 0,
+                          "reason": "tests_executed=0 — generated suite ran no "
+                                    "tests (scan/config swallowed it); not a pass"}],
         }
-        result = _with_gut_diagnostics(result, leg_diags)
-        if r.returncode != 0:
-            # SEE-1717 §SPEC-015：引擎 stderr 并入明细面（backtrace 归属测试名）。
-            r_err = getattr(r, "stderr", "") or ""
-            if isinstance(r_err, bytes):
-                r_err = r_err.decode("utf-8", errors="replace")
-            result["failures"] = _attribute_failures(output, manifest,
-                                                     r.returncode, r_err)
-        return attach_perf_block(result, _perf_h.disclosure())
+        return _with_gut_diagnostics(zero, leg_diags)
+    result: dict = {
+        "tool": "gherkin",
+        "ok": r.returncode == 0,
+        "summary": _run_summary(manifest, feature_key, r.returncode,
+                                tests_executed, selection_disc),
+        "failures": [],
+    }
+    result = _with_gut_diagnostics(result, leg_diags)
+    if r.returncode != 0:
+        # SEE-1717 §SPEC-015：引擎 stderr 并入明细面（backtrace 归属测试名）。
+        r_err = getattr(r, "stderr", "") or ""
+        if isinstance(r_err, bytes):
+            r_err = r_err.decode("utf-8", errors="replace")
+        result["failures"] = _attribute_failures(output, manifest,
+                                                 r.returncode, r_err)
+    return result
 
 
 def _run_summary(manifest: dict, feature_key: str, exit_code: int,
@@ -470,30 +476,16 @@ def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
     五个引擎原语由调用方显式传入：测试按消费方模块属性打补丁（run_mod /
     addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让
     补丁失效。``env_extra`` 在隔离环境之后并入（与提取前 mutate_runner
-    逐位一致）。SEE-1811 §SPEC-023（Owner 指示「引擎门接在共享原语上」，
-    原 run_suite 单点接入为接错层）：perf 引擎门在此统一包住调用方传入
-    的内闸——四个消费方（run/suite-dir/mutate 腿/validator 预检）全部
-    经过 perf 引擎额度；无活动租约时经独立补额短等兜底，预算紧张让路
-    形态与内闸等槽超限同形（``EngineSlotDenied``/``GateWaitTimeoutError``
-    原样上抛，翻译仍归消费方）。"""
-    from ..gutexec import perf as _perf
+    逐位一致）。"""
     with iso() as iso_env:
         if env_extra:
             iso_env = {**iso_env, **env_extra}
-        perf_gate = _perf.engine_gate("cold", gate)
-        try:
-            with perf_gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
-                return spawn(
-                    [cmd(), "--headless", "--path", str(root), "-s",
-                     *script_args],
-                    capture_output=True, text=True, timeout=timeout_s,
-                    cwd=str(root), env=iso_env)
-        except _perf.EngineSlotDenied as e:
-            # §SPEC-023 R2 L-a：额度让路在原语处转内闸等槽超限同形
-            # （消费方既有 GateWaitTimeoutError 翻译直接接管，无裸抛）。
-            raise GateWaitTimeoutError(
-                f"perf engine gate denied ({e})", cap_s=None,
-                source="perf engine gate: credit/slot") from e
+        with gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
+            return spawn(
+                [cmd(), "--headless", "--path", str(root), "-s",
+                 *script_args],
+                capture_output=True, text=True, timeout=timeout_s,
+                cwd=str(root), env=iso_env)
 
 
 def _count_executed_tests(gut_output: str) -> int:

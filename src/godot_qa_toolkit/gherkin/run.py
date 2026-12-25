@@ -375,12 +375,6 @@ def run_suite(project_root: str | Path, feature_key: str,
                 f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
                 f"{e.source}) on generated suite — engine never started "
                 f"(named, not a pass)") from e
-        except perf.EngineSlotDenied as e:
-            # §SPEC-023 L-a：引擎额度被拒转内闸等槽超限同形（消费方既有
-            # 具名翻译直接接管，无裸抛新异常类型）。
-            raise GateWaitTimeoutError(
-                f"perf engine gate denied ({e})", cap_s=None,
-                source="perf engine gate: credit/slot") from e
         raw_output = (r.stdout or "") + "\n" + (r.stderr or "")
         output = _strip_ansi(raw_output)
         if _looks_like_godot_launch_failure(output):
@@ -487,12 +481,19 @@ def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
         if env_extra:
             iso_env = {**iso_env, **env_extra}
         perf_gate = _perf.engine_gate("cold", gate)
-        with perf_gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
-            return spawn(
-                [cmd(), "--headless", "--path", str(root), "-s",
-                 *script_args],
-                capture_output=True, text=True, timeout=timeout_s,
-                cwd=str(root), env=iso_env)
+        try:
+            with perf_gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
+                return spawn(
+                    [cmd(), "--headless", "--path", str(root), "-s",
+                     *script_args],
+                    capture_output=True, text=True, timeout=timeout_s,
+                    cwd=str(root), env=iso_env)
+        except _perf.EngineSlotDenied as e:
+            # §SPEC-023 R2 L-a：额度让路在原语处转内闸等槽超限同形
+            # （消费方既有 GateWaitTimeoutError 翻译直接接管，无裸抛）。
+            raise GateWaitTimeoutError(
+                f"perf engine gate denied ({e})", cap_s=None,
+                source="perf engine gate: credit/slot") from e
 
 
 def _count_executed_tests(gut_output: str) -> int:

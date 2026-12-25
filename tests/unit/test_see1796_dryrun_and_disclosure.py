@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import sys
@@ -783,7 +785,7 @@ class TestSee1811Spec23R2:
         monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
         monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
         rc = cli_mod.cmd_measure_coverage(build_parser().parse_args(
-            ["measure", "coverage", gd, "--project-root", proj]))
+            ["measure", "coverage", str(gd), "--project-root", str(proj)]))
         out = capsys.readouterr()
         assert rc == 0, out.err[-500:]
         return json.loads(out.out)
@@ -794,7 +796,7 @@ class TestSee1811Spec23R2:
         self._stub_refresh_core(monkeypatch)
         proj, gd = TestSee1811Cr1bCoverageRiskPerf._coverage_project(tmp_path)
         # ① coverage（真实 refresh 经 prepare_fn）
-        doc = self._coverage_envelope(monkeypatch, proj, gd, capsys)
+        doc = self._coverage_envelope(monkeypatch, proj, str(gd), capsys)
         assert doc.get("ok") is True, doc
         TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
         # ② risk（真实 warm→refresh 链）
@@ -805,7 +807,7 @@ class TestSee1811Spec23R2:
         TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
         # ③ map-update（真实 refresh 经 CLI 处理器）
         args = build_parser().parse_args(
-            ["measure", "map-update", gd, "--project-root", proj])
+            ["measure", "map-update", "--project-root", str(proj)])
         rc = cli_mod.cmd_measure_map_update(args)
         out = capsys.readouterr()
         assert rc == 0, out.err[-500:]
@@ -822,12 +824,13 @@ class TestSee1811Spec23R2:
             "godot_qa_toolkit.attrmap.map_contract",
             fromlist=["refresh"]).refresh(proj, [gd])
         assert "perf" in outcome, outcome
-        # 后续无关 CLI 命令必须输出自己的计划（M2：不串块）
-        args = build_parser().parse_args(["measure", "complexity", gd])
-        rc = cli_mod.cmd_measure_complexity(args)
-        out = capsys.readouterr()
-        assert rc == 0, out.err[-500:]
-        doc = json.loads(out.out)
+        # 后续无关 CLI 命令必须输出自己的计划（M2：不串块；经真实
+        # cli.main 使入口门清登记生效）
+        buf, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            rc = cli_mod.main(["measure", "complexity", str(gd)])
+        doc = json.loads(buf.getvalue())
+        assert rc == 0, err.getvalue()[-500:]
         entry = ((doc.get("summary") or {}).get("perf") or {}
                  ).get("plan", {}).get("entry")
         assert entry == "static", (entry, doc)
@@ -840,21 +843,34 @@ class TestSee1811Spec23R2:
         plan = perf.ask({"entry": "gherkin_run", "units": {"engine": 1},
                          "requested_jobs": 1, "timeout_s": 60,
                          "preview": True, "project_root": str(proj)})
+
+        class _Iso:
+            def __enter__(self):
+                return {}
+
+            def __exit__(self, *a):
+                return False
+
+        class _Inner:
+            def __init__(self, *a, **k):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
         with perf.hold(plan):
-            keeper = perf.engine_gate("cold", types.SimpleNamespace)(
+            keeper = perf.engine_gate("cold", _Inner)(
                 str(proj), wait_timeout_s=1)
             keeper.__enter__()
             budget_dir = os.environ["GQT_PERF_BUDGET_DIR"]
-            os.environ["GQT_PERF_BUDGET_DIR"] = str(tmp / "blocker" / "perf")
+            os.environ["GQT_PERF_BUDGET_DIR"] = str(
+                tmp_path / "blocker" / "perf")
             try:
                 r = ghrun._spawn_headless_once(
-                    Path(proj), 5, ["-s"], iso=types.SimpleNamespace(
-                        __enter__=lambda s: {},
-                        __exit__=lambda s, *a: False),
-                    gate=types.SimpleNamespace(
-                        __init__=lambda s, *a, **k: None,
-                        __enter__=lambda s: s,
-                        __exit__=lambda s, *a: False),
+                    Path(proj), 5, ["-s"], iso=_Iso, gate=_Inner,
                     spawn=lambda *a, **k: "SPAWNED",
                     cmd=lambda: "godot",
                     gate_wait=lambda t: (1, "x"))

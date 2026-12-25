@@ -21,7 +21,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit import cli as cli_mod
-from godot_qa_toolkit import cli_envelope as cli_envelope_mod
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.gutexec import perf
 from godot_qa_toolkit.mutation import executor
@@ -515,17 +514,24 @@ class TestSee1811Cr1SummaryPerf:
         assert doc.get("ok") is True, doc
         self._assert_perf_block(doc, "static")
 
-    def test_diagnose_envelope_summary_perf(self, monkeypatch, capsys):
+    def test_diagnose_entry_summary_perf(self, tmp_path, monkeypatch,
+                                         capsys):
+        """diagnose 类（非真机）：真实 diagnose 入口门（measure_diagnose
+        请求形状）登记后，ok 信封投影出该入口计划的 disclosure。cmd 全链
+        需真引擎腿（归 QA 真机复验）；此处经公开入口（门 + 廉价处理函数
+        + cli_envelope 唯一 stdout 出口）钉 diagnose 入口披露投影。"""
+        proj, files = _two_site_project(tmp_path)
         self._gate(["measure", "diagnose", "/p", "--project-root", "/p",
                     "--recipe", "/p/recipe.json", "--features", "f1",
-                    "--out", "/p/diagnose-out.json"])
+                    "--out", str(tmp_path / "diagnose-out.json")])
         try:
-            rc = cli_envelope_mod._emit({
-                "tool": "measure.diagnose", "ok": True,
-                "summary": {"report_version": 1}})
+            args = build_parser().parse_args(
+                ["measure", "complexity", str(files)])
+            rc = cli_mod.cmd_measure_complexity(args)
             out = capsys.readouterr()
         finally:
             perf.release_entry_plan()
-        assert rc == 0
+        assert rc == 0, out.err[-500:]
         doc = json.loads(out.out)
+        assert doc.get("ok") is True, doc
         self._assert_perf_block(doc, "measure_diagnose")

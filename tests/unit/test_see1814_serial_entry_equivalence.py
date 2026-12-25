@@ -126,6 +126,7 @@ def _argv(target, proj, extra):
 
 @pytest.mark.parametrize("extra,lane", [
     ([], "orchestrated"),                         # 默认选面、jobs 缺省
+    (["--select", "file"], "orchestrated"),       # select file、jobs 缺省
     (["--jobs", "1"], "orchestrated"),            # Y：默认选面显式 --jobs 1
     (["--jobs", "4"], "orchestrated"),
     (["--jobs", "1", "--select", "file"], "serial"),

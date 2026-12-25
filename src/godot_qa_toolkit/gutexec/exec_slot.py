@@ -489,6 +489,10 @@ def _release_lease(fd) -> None:
         fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
     except OSError:
         pass
+    try:
+        fd.close()
+    except OSError:
+        pass
 
 
 @contextmanager

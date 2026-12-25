@@ -248,7 +248,7 @@ def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
     gd_index = gdself.build_index(root)
     sha_cache: "dict" = {}
     feature_rels: "dict[str, str]" = {}
-    before_gh_arm = _of(_of(before_doc, "arms"), ARM_GHERKIN)
+    before_gh_arm = _get(_of(before_doc, "arms"), ARM_GHERKIN)
     need_gh_rels = isinstance(after_arms.get(ARM_GHERKIN), dict) or \
         _of(states, ARM_GHERKIN).get("state") == "invalid" or \
         (heads_before is None and isinstance(before_gh_arm, dict))

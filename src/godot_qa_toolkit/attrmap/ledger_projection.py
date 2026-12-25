@@ -396,7 +396,7 @@ def export_legacy_map(project_root: str) -> "str | None":
         return None
     doc = project_legacy_doc(root)
     if not isinstance(doc, dict) or \
-            not isinstance(_of(_get(doc, "arms"), ls.ARM_GUT), dict):
+            not isinstance(_of(doc, "arms").get(ls.ARM_GUT), dict):
         return None
     target = Path(default_map_path(root))
     target.parent.mkdir(parents=True, exist_ok=True)

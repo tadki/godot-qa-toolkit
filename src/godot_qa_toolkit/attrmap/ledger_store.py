@@ -209,14 +209,20 @@ def _write_json_file(path: Path, payload) -> None:
         raise
 
 
-def _try_link_publish(tmp: str, dst: Path) -> bool:
-    """``os.link`` 原子发布一步：成功 True；目标已存在 False（
-    FileExistsError 就地认定复用现有对象）。其余 OSError 向上抛。"""
+def _try_link_publish(tmp: str, dst: Path) -> "Path | None":
+    """``os.link`` 原子发布：成功/目标已存在（FileExistsError 复用现有
+    对象，不进锁）→ dst；可降级 OSError（EXDEV/EPERM/EOPNOTSUPP/
+    ENOSYS）→ None 走短锁降级；其余 OSError 向上抛。"""
     try:
         os.link(tmp, dst)
+        return dst
     except FileExistsError:
-        return False
-    return True
+        return dst
+    except OSError as e:
+        if e.errno not in (errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP,
+                           errno.ENOSYS):
+            raise
+        return None
 
 
 def _publish_object_locked(root: str, dst: Path, tmp: str) -> Path:
@@ -232,16 +238,12 @@ def _publish_object_locked(root: str, dst: Path, tmp: str) -> Path:
 
 def _publish_object(root: str, dst: Path, tmp: str) -> Path:
     """os.link 原子发布；不可用/可降级 OSError → 短锁降级；其余 OSError
-    上抛（与原实现逐分支等价：成功/FE 静默复用，EXDEV/EPERM/EOPNOTSUPP/
-    ENOSYS 走锁内降级，其余上抛）。"""
+    上抛（与原实现逐分支等价：成功/FE 静默复用且不进锁，EXDEV/EPERM/
+    EOPNOTSUPP/ENOSYS 走锁内降级，其余上抛）。"""
     if hasattr(os, "link"):
-        try:
-            if _try_link_publish(tmp, dst):
-                return dst
-        except OSError as e:
-            if e.errno not in (errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP,
-                               errno.ENOSYS):
-                raise
+        published = _try_link_publish(tmp, dst)
+        if published is not None:
+            return published
     return _publish_object_locked(str(root), dst, tmp)
 
 

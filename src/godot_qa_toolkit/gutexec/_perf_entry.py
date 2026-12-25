@@ -598,8 +598,11 @@ def cli_entry_gate(args) -> "dict | None":
     码 reason，不设窗口不留租约）；未接入命令返回 None（cli.py 直派处
     理函数）。同线程已有活动窗口（嵌套 `cli.main`）→ 复用不新 ask，只
     压 `(window_plan, None)` 复用标记（SEE-1803 H6：不叠加租约登记，
-    内层退出仅清标记）。preview（--dry-run）零 hold 零排队零账本。"""
+    内层退出仅清标记）。preview（--dry-run）零 hold 零排队零账本。
+    SEE-1811 §SPEC-023 R2（M2）：命令开始时清空命令级披露登记——防
+    同进程先前的库直调核心登记串进本命令信封。"""
     from .perf import ask, hold as _hold
+    clear_command_perf_block()
     window = thread_window_plan()
     if window is not None:
         # SEE-1803 H6：嵌套 cli.main 命中已有窗口——压入 (window_plan,

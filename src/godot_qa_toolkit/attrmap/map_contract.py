@@ -260,7 +260,13 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     # SEE-1802 2B 返修（中 3，设计 v1 可重入）：同进程已持外层租约窗口
     # （measure run / mutation 等）→ 复用该计划不重复扣账本（外层包价
     # 已含本窗口分片/引擎资源）；无外层窗口才自己 ask。
-    perf_plan = _perf.thread_window_plan() or _perf.resolve_entry_plan(
+    # SEE-1811 §SPEC-023：登记判定用**进入 hold 之前**的窗口状态——
+    # hold 自身会压入线程窗口，块内查恒非 None（R2 修 H1）。coverage/
+    # risk/map-update 不在入口门预扣 → 无外层窗口 → 续新计划登记给统一
+    # 出口投影；mutation/measure run 等窗口内复用外层计划不登记（外层
+    # 自己的披露已由入口计划兜底）。
+    _outer_window = _perf.thread_window_plan()
+    perf_plan = _outer_window or _perf.resolve_entry_plan(
         "map_update", perf_request)
     with _perf.hold(perf_plan) as h:
         # SEE-1803 W：复用外层计划缺少 map_update 分片键时按外层可供给
@@ -281,11 +287,7 @@ def refresh(project_root: str, files: "list[str] | None" = None,
                                   gherkin_shards=eff_gherkin,
                                   gherkin_shards_source=gherkin_shards_source)
         out["perf"] = h.disclosure()
-        # SEE-1811 §SPEC-023：本命令（coverage/risk/map-update）不在入口
-        # 门预扣——续新计划的披露由核心入口登记给统一出口投影；窗口内
-        # （mutation/measure run 等复用外层计划）不登记，外层自己的披露
-        # 已由入口计划兜底，不覆盖。
-        if _perf.thread_window_plan() is None:
+        if _outer_window is None:
             _perf.note_command_perf_block(out["perf"])
         return out
 

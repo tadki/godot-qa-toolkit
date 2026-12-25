@@ -231,15 +231,19 @@ def _land_mutate_diagnostics(summary: dict) -> None:
 
 def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 120,
                use_worker: bool = False) -> dict:
-    """§SPEC-023 入口收敛：租约自持/自挂 disclosure；库直调受预算约束。"""
-    with gherkin_entry_lease("gherkin_mutate", timeout_s, project_root) as _h:
-        envelope = _run_mutate_unheld(project_root, feature_key, timeout_s, use_worker)
-        return attach_perf_block(envelope, _h.disclosure()) or envelope
+    """全量契约变异闭环。返回统一 JSON 契约（ok=false 即打回）。
 
-
-def _run_mutate_unheld(project_root, feature_key, timeout_s, use_worker) -> dict:
-    """全量契约变异闭环（租约由 run_mutate 包装持有）；基线轮 fail-fast。
+    /2：先跑未变异基线轮（F-C 基线绿哨兵 + exempt ≠ skip）——基线挂 =
+    fail-fast 以 run_error 合同跳过 mutant 轮（未变异就红/执行链失真的
+    特性没有变异 verdict 可言；harness 缺失形态的 hollow all-killed 由
+    此收口），基线绿才进 mutant 判定。
+    （§SPEC-023 入口收敛：租约在本入口申请/持有并自挂披露。）
     """
+    with gherkin_entry_lease("gherkin_mutate", timeout_s, project_root) as _h:
+        return attach_perf_block(_run_mutate_body(project_root, feature_key, timeout_s, use_worker), _h.disclosure())
+
+
+def _run_mutate_body(project_root, feature_key, timeout_s, use_worker) -> dict:
     root = Path(project_root)
     gut = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut.is_file():
@@ -429,15 +433,15 @@ def _worker_exempt_baseline(root: Path, ir: dict, exempt: list[dict],
     """worker 通道未变异基线轮：短命常驻进程送一请求（mutant_id=
     exempt_baseline，IR 为未变异原文），判完即弃——与 mutant 轮长驻通道
     分离，保持差分对照路径互不干扰。返回 (failing, executed)。"""
-    # SEE-1720 H-5：等槽有上限（超限具名）；§SPEC-023 经 perf 引擎门。
+    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
+    # gate_wait_timeout，不计通过）
     gate = _perf.engine_gate("cold", GlobalGodotGate)(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
     try:
         gate.__enter__()
-    except GateWaitTimeoutError as e:
+    except (GateWaitTimeoutError, _perf.EngineSlotDenied) as e:
+        why = (f"godot gate wait exceeded ({e.cap_s}s, {e.source})" if isinstance(e, GateWaitTimeoutError) else f"perf engine gate denied ({e})")
         raise GherkinRunError(
-            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
-            f"{e.source}) for exempt baseline worker — engine never "
-            f"started (named, not a pass)") from e
+            f"gate_wait_timeout: {why} for exempt baseline worker — engine never started (named, not a pass)") from e
     try:
         proc, scratch, env_dirs = _spawn_worker(root)
     except BaseException:
@@ -714,15 +718,15 @@ def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
     `--timeout` 语义：每轮 verdict 等待上限 = timeout_s，超时即
     _WorkerDead → 剩余 mutant 记 run_error。
     """
-    # SEE-1720 H-5：等槽有上限（超限具名）；§SPEC-023 经 perf 引擎门。
+    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
+    # gate_wait_timeout，不计通过）
     gate = _perf.engine_gate("cold", GlobalGodotGate)(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
     try:
         gate.__enter__()
-    except GateWaitTimeoutError as e:
+    except (GateWaitTimeoutError, _perf.EngineSlotDenied) as e:
+        why = (f"godot gate wait exceeded ({e.cap_s}s, {e.source})" if isinstance(e, GateWaitTimeoutError) else f"perf engine gate denied ({e})")
         raise GherkinRunError(
-            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
-            f"{e.source}) for mutant-round worker — engine never started "
-            f"(named, not a pass)") from e
+            f"gate_wait_timeout: {why} for mutant-round worker — engine never started (named, not a pass)") from e
     try:
         proc, scratch, env_dirs = _spawn_worker(root)
     except BaseException:

@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -542,29 +543,34 @@ class TestSee1811Cr1SummaryPerf:
 
 
 class TestSee1811Cr1bCoverageRiskPerf:
-    """CR1b R1（§SPEC-020/实施计划 §4.8）：`measure coverage` /
-    `measure risk` 不在入口门预扣（`_cli_entry_request` 无分支 → 无
-    entry plan，`cli_envelope._emit` 投影不触发）；其地图续新的计划披露
-    （`map_contract.refresh` 的 `outcome["perf"] = h.disclosure()`）由
-    两命令各自纯 dict 投影为顶层 `summary.perf`——发生续新 → 在场且
-    合法；`already_fresh` / 无 perf outcome → 不加键；信封已有 perf 不
-    覆盖；不为披露再 ask/持租约。"""
+    """CR1b R1（§SPEC-020/实施计划 §4.8；R2 起改真实核心驱动）：真实
+    `map_contract.refresh`（仅桩 `status`/`_refresh_lock`/`_refresh_locked`
+    ——Leader 派单点名的核心以下层）发生续新时，产品自身的登记路径执行
+    （hold 内 `note_command_perf_block`），`measure coverage` / `measure
+    risk` 顶层 `summary.perf` 在场且 entry=map_update；未续新（prepare_fn
+    未触发 / map off）→ 不加键。"""
 
     @staticmethod
-    def _block():
-        return perf.disclosure_block(perf.ask({
-            "entry": "map_update",
-            "units": {"gut_shard": 2, "gherkin_shard": 2},
-            "requested_jobs": 2, "timeout_s": 60, "preview": True,
-            "project_root": "/p"}))
+    def _stub_refresh_core(monkeypatch, locked_outcome):
+        from contextlib import nullcontext
+        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.attrmap import map_source
+        monkeypatch.setattr(map_contract, "status",
+                            lambda root, files=None: {"fresh": False})
+        monkeypatch.setattr(map_source, "_refresh_lock",
+                            lambda *a, **k: nullcontext())
+        monkeypatch.setattr(map_contract, "_refresh_locked",
+                            lambda *a, **k: dict(locked_outcome))
 
     @staticmethod
-    def _assert_block(doc, block):
+    def _assert_renewal_block(doc):
         got = (doc.get("summary") or {}).get("perf")
         assert isinstance(got, dict), doc
         assert got.get("schema") == "gqt-perf-plan/1", got
         assert set(got) == {"schema", "plan", "actual"}, sorted(got)
-        assert got == block
+        entry = (got.get("plan") or {}).get("entry")
+        assert entry == "map_update", got
+        return got
 
     @staticmethod
     def _coverage_project(tmp_path):
@@ -579,18 +585,9 @@ class TestSee1811Cr1bCoverageRiskPerf:
 
     def test_coverage_renewal_summary_perf(self, tmp_path, monkeypatch,
                                            capsys):
-        from godot_qa_toolkit.attrmap import map_contract
         from godot_qa_toolkit.coverage import runner as coverage_runner
         proj, gd = self._coverage_project(tmp_path)
-        block = self._block()
-        seen = []
-
-        def _fake_refresh(root, files, timeout_s=None):
-            seen.append((str(root), list(files)))
-            # §SPEC-023 新驱动：续新核心经 perf 登记单点投影（原驱动为
-            # 处理器闭包捕获 outcome["perf"] 手工拼 summary——已删除）。
-            perf.note_command_perf_block(block)
-            return {"perf": block, "fresh": True}
+        self._stub_refresh_core(monkeypatch, {"fresh": True, "events": []})
 
         def _fake_coverage(file_path, project_root, min_percent=80.0,
                            timeout_s=None, tests_glob=None,
@@ -601,7 +598,6 @@ class TestSee1811Cr1bCoverageRiskPerf:
                     "summary": {"file": str(file_path), "percent": 100.0},
                     "failures": []}
 
-        monkeypatch.setattr(map_contract, "refresh", _fake_refresh)
         monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
         monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
         args = build_parser().parse_args(
@@ -611,8 +607,7 @@ class TestSee1811Cr1bCoverageRiskPerf:
         assert rc == 0, out.err[-500:]
         doc = json.loads(out.out)
         assert doc.get("ok") is True, doc
-        assert seen, "fake run_coverage 应经 prepare_fn 触发续新"
-        self._assert_block(doc, block)
+        self._assert_renewal_block(doc)
 
     def test_coverage_already_fresh_no_perf(self, tmp_path, monkeypatch,
                                             capsys):
@@ -638,8 +633,7 @@ class TestSee1811Cr1bCoverageRiskPerf:
         assert "perf" not in (doc.get("summary") or {}), doc
 
     @staticmethod
-    def _run_risk(tmp_path, monkeypatch, capsys, outcomes):
-        from godot_qa_toolkit.attrmap import map_disclosure
+    def _run_risk(tmp_path, monkeypatch, capsys, extra_argv=()):
         from godot_qa_toolkit.risk import shadow as shadow_mod
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         root = tmp_path / "proj"
@@ -651,45 +645,33 @@ class TestSee1811Cr1bCoverageRiskPerf:
             {"production": {"include": [{"kind": "dir", "value": "src"}]}}),
             encoding="utf-8")
 
-        def _fake_warm(project_root, files, timeout_s=None,
-                       outcome_sink=None, **k):
-            for _o in outcomes:
-                # §SPEC-023 新驱动：续新核心经 perf 登记单点投影（原驱动
-                # 为 outcome_sink 透传 + 处理器投影——已删除）。
-                if isinstance(_o, dict) and _o.get("perf"):
-                    perf.note_command_perf_block(_o["perf"])
-
         def _fake_shadow(**k):
             return {"ranking": {"top": []}, "records": [],
                     "unknown": {"share": 0.0},
                     "confidence": {"sample_files": 1, "negative_files": 0},
                     "negatives": [], "files": []}
 
-        monkeypatch.setattr(map_disclosure, "warm_map_if_enabled",
-                            _fake_warm)
         monkeypatch.setattr(shadow_mod, "run_shadow_from_paths",
                             _fake_shadow)
         rc = cli_mod.main(["measure", "risk", "src/a.gd",
                            "--project-root", str(root),
-                           "--report", str(tmp_path / "risk-report.json")])
+                           "--report", str(tmp_path / "risk-report.json"),
+                           *extra_argv])
         out = capsys.readouterr()
         return rc, out
 
     def test_risk_renewal_summary_perf(self, tmp_path, monkeypatch,
                                        capsys):
-        block = self._block()
-        rc, out = self._run_risk(tmp_path, monkeypatch, capsys,
-                                 [{"perf": block, "fresh": True}])
+        self._stub_refresh_core(monkeypatch, {"fresh": True, "events": []})
+        rc, out = self._run_risk(tmp_path, monkeypatch, capsys)
         assert rc == 0, out.err[-500:]
         doc = json.loads(out.out)
         assert doc.get("ok") is True, doc
-        self._assert_block(doc, block)
+        self._assert_renewal_block(doc)
 
-    def test_risk_already_fresh_no_perf(self, tmp_path, monkeypatch,
-                                        capsys):
-        rc, out = self._run_risk(
-            tmp_path, monkeypatch, capsys,
-            [{"fresh": True, "already_fresh": True, "parallelism": {}}])
+    def test_risk_no_renewal_no_perf(self, tmp_path, monkeypatch, capsys):
+        rc, out = self._run_risk(tmp_path, monkeypatch, capsys,
+                                 extra_argv=["--skip-measure"])
         assert rc == 0, out.err[-500:]
         doc = json.loads(out.out)
         assert doc.get("ok") is True, doc
@@ -755,3 +737,130 @@ class TestSee1811Spec23GherkinCoreBudget:
             with pytest.raises(GherkinRunError):
                 run_suite(str(tmp_path), "k", timeout_s=60)
         assert [a for a in asks if not a] == [], asks
+
+
+class TestSee1811Spec23R2:
+    """§SPEC-023 R2（Leader 复核 H1/M2/L-a）。
+
+    H1：真实 `map_contract.refresh`（仅桩 `status`/`_refresh_lock`/
+    `_refresh_locked`——Leader 派单点名的核心以下层）续新后，三命令
+    （coverage/risk/map-update）顶层 `summary.perf` 在场且 entry=
+    map_update——登记用**进 hold 前**的窗口状态判定（修 hold 块内恒非
+    None 的 H1）。
+    M2：登记按命令作用域隔离——库直调核心登记的块不得串进后续无关
+    CLI 命令（`cli_entry_gate` 开始时清登记）。
+    L-a：共享拉起原语的引擎额度让路转具名 `GateWaitTimeoutError` 同形
+    （无裸抛 `EngineSlotDenied` 新异常类型逃逸到消费方之外）。
+    """
+
+    def _note_api_ready(self):
+        assert hasattr(perf, "note_command_perf_block"), (
+            "§SPEC-023 登记单点 API 缺失（RED 基线 f5f05f97 无此 API）")
+
+    def _stub_refresh_core(self, monkeypatch):
+        from contextlib import nullcontext
+        from godot_qa_toolkit.attrmap import map_contract
+        from godot_qa_toolkit.attrmap import map_source
+        monkeypatch.setattr(map_contract, "status",
+                            lambda root, files=None: {"fresh": False})
+        monkeypatch.setattr(map_source, "_refresh_lock",
+                            lambda *a, **k: nullcontext())
+        monkeypatch.setattr(map_contract, "_refresh_locked",
+                            lambda *a, **k: {"fresh": True, "events": []})
+
+    def _coverage_envelope(self, monkeypatch, proj, gd, capsys):
+        from godot_qa_toolkit.coverage import runner as coverage_runner
+
+        def _fake_coverage(file_path, project_root, min_percent=80.0,
+                           timeout_s=None, tests_glob=None,
+                           evidence_out=None, prepare_fn=None):
+            prepare_fn(str(project_root), [str(file_path)],
+                       timeout_s=timeout_s or 600)
+            return {"tool": "measure.coverage", "ok": True,
+                    "summary": {"file": str(file_path), "percent": 100.0},
+                    "failures": []}
+
+        monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
+        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+        rc = cli_mod.cmd_measure_coverage(build_parser().parse_args(
+            ["measure", "coverage", gd, "--project-root", proj]))
+        out = capsys.readouterr()
+        assert rc == 0, out.err[-500:]
+        return json.loads(out.out)
+
+    def test_real_refresh_registers_for_three_commands(
+            self, tmp_path, monkeypatch, capsys):
+        self._note_api_ready()
+        self._stub_refresh_core(monkeypatch)
+        proj, gd = TestSee1811Cr1bCoverageRiskPerf._coverage_project(tmp_path)
+        # ① coverage（真实 refresh 经 prepare_fn）
+        doc = self._coverage_envelope(monkeypatch, proj, gd, capsys)
+        assert doc.get("ok") is True, doc
+        TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
+        # ② risk（真实 warm→refresh 链）
+        rc, out = TestSee1811Cr1bCoverageRiskPerf._run_risk(
+            tmp_path, monkeypatch, capsys)
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
+        # ③ map-update（真实 refresh 经 CLI 处理器）
+        args = build_parser().parse_args(
+            ["measure", "map-update", gd, "--project-root", proj])
+        rc = cli_mod.cmd_measure_map_update(args)
+        out = capsys.readouterr()
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
+
+    def test_library_registration_does_not_leak_to_next_cli(
+            self, tmp_path, monkeypatch, capsys):
+        self._note_api_ready()
+        self._stub_refresh_core(monkeypatch)
+        proj, gd = TestSee1811Cr1bCoverageRiskPerf._coverage_project(tmp_path)
+        # 库直调真实 refresh（不经 CLI/_emit）——登记块产生
+        outcome = __import__(
+            "godot_qa_toolkit.attrmap.map_contract",
+            fromlist=["refresh"]).refresh(proj, [gd])
+        assert "perf" in outcome, outcome
+        # 后续无关 CLI 命令必须输出自己的计划（M2：不串块）
+        args = build_parser().parse_args(["measure", "complexity", gd])
+        rc = cli_mod.cmd_measure_complexity(args)
+        out = capsys.readouterr()
+        assert rc == 0, out.err[-500:]
+        doc = json.loads(out.out)
+        entry = ((doc.get("summary") or {}).get("perf") or {}
+                 ).get("plan", {}).get("entry")
+        assert entry == "static", (entry, doc)
+
+    def test_gherkin_leg_denial_named_gate_wait_timeout(
+            self, tmp_path, monkeypatch):
+        from godot_qa_toolkit.gutexec.engine import GateWaitTimeoutError
+        from godot_qa_toolkit.gherkin import run as ghrun
+        proj, gd = TestSee1811Cr1bCoverageRiskPerf._coverage_project(tmp_path)
+        plan = perf.ask({"entry": "gherkin_run", "units": {"engine": 1},
+                         "requested_jobs": 1, "timeout_s": 60,
+                         "preview": True, "project_root": str(proj)})
+        with perf.hold(plan):
+            keeper = perf.engine_gate("cold", types.SimpleNamespace)(
+                str(proj), wait_timeout_s=1)
+            keeper.__enter__()
+            budget_dir = os.environ["GQT_PERF_BUDGET_DIR"]
+            os.environ["GQT_PERF_BUDGET_DIR"] = str(tmp / "blocker" / "perf")
+            try:
+                r = ghrun._spawn_headless_once(
+                    Path(proj), 5, ["-s"], iso=types.SimpleNamespace(
+                        __enter__=lambda s: {},
+                        __exit__=lambda s, *a: False),
+                    gate=types.SimpleNamespace(
+                        __init__=lambda s, *a, **k: None,
+                        __enter__=lambda s: s,
+                        __exit__=lambda s, *a: False),
+                    spawn=lambda *a, **k: "SPAWNED",
+                    cmd=lambda: "godot",
+                    gate_wait=lambda t: (1, "x"))
+                raise AssertionError(f"未具名让路: {r!r}")
+            except GateWaitTimeoutError as e:
+                assert "perf engine gate denied" in str(e), str(e)
+            finally:
+                keeper.__exit__(None, None, None)
+                os.environ["GQT_PERF_BUDGET_DIR"] = budget_dir

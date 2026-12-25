@@ -344,6 +344,7 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
 def _run_suite_dir_unheld(project_root: str | Path, suite_dir: str | Path,
                           timeout_s: int = 120) -> dict:
     """run_suite_dir 执行体（租约由 `run_suite_dir` 包装持有，§SPEC-023）。"""
+    from ..gutexec.perf import EngineSlotDenied
     # 入口 containment 必须先于一切读取与 Godot 拉起（DEF-2）：项目外
     # 路径具名失败，不 glob、不 replay、不拉起 validator。ensure 同时把
     # symlink loop 转成具名 SuiteError（不得裸 RuntimeError 逃逸）。
@@ -382,6 +383,17 @@ def _run_suite_dir_unheld(project_root: str | Path, suite_dir: str | Path,
         raise GherkinRunError(
             f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
             f"{e.source}) on private suite dir — engine never started "
+            f"(named, not a pass)") from e
+    except GateWaitTimeoutError as e:
+        raise GherkinRunError(
+            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
+            f"{e.source}) on private suite dir — engine never started "
+            f"(named, not a pass)") from e
+    except EngineSlotDenied as e:
+        # §SPEC-023 L-a：引擎额度被拒转内闸等槽超限同形（具名，无裸抛）。
+        raise GherkinRunError(
+            f"gate_wait_timeout: perf engine gate denied ({e}) on "
+            f"private suite dir — engine never started "
             f"(named, not a pass)") from e
     output = _strip_ansi((r.stdout or "") + "\n" + (r.stderr or ""))
     if _looks_like_godot_launch_failure(output):

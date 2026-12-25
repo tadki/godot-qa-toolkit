@@ -89,9 +89,14 @@ def _stub_shard_runners(monkeypatch):
 def _run_gut_run(monkeypatch, proj, jobs):
     import godot_qa_toolkit.gutrun as gutrun
     _stub_shard_runners(monkeypatch)
-    args = types.SimpleNamespace(project_root=str(proj), tests=None,
-                                 jobs=jobs, timeout=60)
-    rc = gutrun.cmd_gut_run(args)
+    # §SPEC-023 R2：直调处理器路径显式开命令作用域（公开缝，等价命令开始）
+    perf.open_command_scope()
+    try:
+        args = types.SimpleNamespace(project_root=str(proj), tests=None,
+                                     jobs=jobs, timeout=60)
+        rc = gutrun.cmd_gut_run(args)
+    finally:
+        perf.close_command_scope()
     return rc
 
 

@@ -312,6 +312,11 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
                                 "（§SPEC-023 命令级披露登记单点）；读 "
                                 "command_perf_block/cli_envelope._emit"
                                 "（统一出口投影，读后清）"),
+        "_COMMAND_SCOPE_OPEN": ("owner _perf_entry.py；写 cli_entry_gate/"
+                                "open_command_scope/close_command_scope/"
+                                "release_entry_plan（§SPEC-023 R2 命令作用域"
+                                "开关）；读 command_scope_open/"
+                                "note_command_perf_block"),
     },
     "src/godot_qa_toolkit/gutexec/_perf_ledger.py": {
         "_ACTIVE": ("owner _perf_ledger.py；写 acquire/release/"

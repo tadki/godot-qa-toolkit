@@ -73,26 +73,30 @@ class TestSee1811Cr1bCoverageRiskPerf:
         from godot_qa_toolkit.coverage import runner as coverage_runner
         proj, gd = self._coverage_project(tmp_path)
         self._stub_refresh_core(monkeypatch, {"fresh": True, "events": []})
+        # 直调处理器路径：显式开命令作用域（公开缝，等价命令开始）
+        perf.open_command_scope()
+        try:
+            def _fake_coverage(file_path, project_root, min_percent=80.0,
+                               timeout_s=None, tests_glob=None,
+                               evidence_out=None, prepare_fn=None):
+                prepare_fn(str(project_root), [str(file_path)],
+                           timeout_s=timeout_s or 600)
+                return {"tool": "measure.coverage", "ok": True,
+                        "summary": {"file": str(file_path), "percent": 100.0},
+                        "failures": []}
 
-        def _fake_coverage(file_path, project_root, min_percent=80.0,
-                           timeout_s=None, tests_glob=None,
-                           evidence_out=None, prepare_fn=None):
-            prepare_fn(str(project_root), [str(file_path)],
-                       timeout_s=timeout_s or 600)
-            return {"tool": "measure.coverage", "ok": True,
-                    "summary": {"file": str(file_path), "percent": 100.0},
-                    "failures": []}
-
-        monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
-        monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
-        args = build_parser().parse_args(
-            ["measure", "coverage", str(gd), "--project-root", str(proj)])
-        rc = cli_mod.cmd_measure_coverage(args)
-        out = capsys.readouterr()
-        assert rc == 0, out.err[-500:]
-        doc = json.loads(out.out)
-        assert doc.get("ok") is True, doc
-        self._assert_renewal_block(doc)
+            monkeypatch.setattr(coverage_runner, "run_coverage", _fake_coverage)
+            monkeypatch.setenv("GQT_AUTO_IMPORT", "0")
+            args = build_parser().parse_args(
+                ["measure", "coverage", str(gd), "--project-root", str(proj)])
+            rc = cli_mod.cmd_measure_coverage(args)
+            out = capsys.readouterr()
+            assert rc == 0, out.err[-500:]
+            doc = json.loads(out.out)
+            assert doc.get("ok") is True, doc
+            self._assert_renewal_block(doc)
+        finally:
+            perf.close_command_scope()
 
     def test_coverage_already_fresh_no_perf(self, tmp_path, monkeypatch,
                                             capsys):
@@ -233,7 +237,8 @@ class TestSee1811Spec23R2:
     map_update——登记用**进 hold 前**的窗口状态判定（修 hold 块内恒非
     None 的 H1）。
     M2：登记按命令作用域隔离——库直调核心登记的块不得串进后续无关
-    CLI 命令（`cli_entry_gate` 开始时清登记）。
+    CLI 命令（`cli_entry_gate` 开始时清登记）；直调处理器路径经公开
+    `perf.open_command_scope` 显式开作用域驱动（等价于命令开始）。
     L-a：共享拉起原语的引擎额度让路转具名 `GateWaitTimeoutError` 同形
     （无裸抛 `EngineSlotDenied` 新异常类型逃逸到消费方之外）。
     """
@@ -241,6 +246,8 @@ class TestSee1811Spec23R2:
     def _note_api_ready(self):
         assert hasattr(perf, "note_command_perf_block"), (
             "§SPEC-023 登记单点 API 缺失（RED 基线 f5f05f97 无此 API）")
+        assert hasattr(perf, "open_command_scope"), (
+            "§SPEC-023 R2 命令作用域 API 缺失")
 
     def _stub_refresh_core(self, monkeypatch):
         from contextlib import nullcontext
@@ -278,35 +285,52 @@ class TestSee1811Spec23R2:
         self._note_api_ready()
         self._stub_refresh_core(monkeypatch)
         proj, gd = TestSee1811Cr1bCoverageRiskPerf._coverage_project(tmp_path)
-        # ① coverage（真实 refresh 经 prepare_fn）
-        doc = self._coverage_envelope(monkeypatch, proj, str(gd), capsys)
-        assert doc.get("ok") is True, doc
-        TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
-        # ② risk（真实 warm→refresh 链）
-        rc, out = TestSee1811Cr1bCoverageRiskPerf._run_risk(
-            tmp_path, monkeypatch, capsys)
-        assert rc == 0, out.err[-500:]
-        doc = json.loads(out.out)
-        TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
-        # ③ map-update（真实 refresh 经 CLI 处理器）
-        args = build_parser().parse_args(
-            ["measure", "map-update", "--project-root", str(proj)])
-        rc = cli_mod.cmd_measure_map_update(args)
-        out = capsys.readouterr()
-        assert rc == 0, out.err[-500:]
-        doc = json.loads(out.out)
-        TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
+        # 直调处理器路径：每个命令段显式开命令作用域（等价命令开始；
+        # 公开缝），段末关闭
+        perf.open_command_scope()
+        try:
+            # ① coverage（真实 refresh 经 prepare_fn）
+            doc = self._coverage_envelope(monkeypatch, proj, str(gd), capsys)
+            assert doc.get("ok") is True, doc
+            TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
+        finally:
+            perf.close_command_scope()
+        perf.open_command_scope()
+        try:
+            # ② risk（真实 warm→refresh 链）
+            rc, out = TestSee1811Cr1bCoverageRiskPerf._run_risk(
+                tmp_path, monkeypatch, capsys)
+            assert rc == 0, out.err[-500:]
+            doc = json.loads(out.out)
+            TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
+        finally:
+            perf.close_command_scope()
+        perf.open_command_scope()
+        try:
+            # ③ map-update（真实 refresh 经 CLI 处理器）
+            args = build_parser().parse_args(
+                ["measure", "map-update", "--project-root", str(proj)])
+            rc = cli_mod.cmd_measure_map_update(args)
+            out = capsys.readouterr()
+            assert rc == 0, out.err[-500:]
+            doc = json.loads(out.out)
+            TestSee1811Cr1bCoverageRiskPerf._assert_renewal_block(doc)
+        finally:
+            perf.close_command_scope()
 
     def test_library_registration_does_not_leak_to_next_cli(
             self, tmp_path, monkeypatch, capsys):
         self._note_api_ready()
         self._stub_refresh_core(monkeypatch)
         proj, gd = TestSee1811Cr1bCoverageRiskPerf._coverage_project(tmp_path)
-        # 库直调真实 refresh（不经 CLI/_emit）——登记块产生
+        # 库直调真实 refresh（不经 CLI/_emit、无命令作用域）——登记被
+        # 抑制（M2）：块只随 outcome 返回给程序化消费者，不进统一出口
+        # 投影槽，故不会串进下一个处理器调用。
         outcome = __import__(
             "godot_qa_toolkit.attrmap.map_contract",
             fromlist=["refresh"]).refresh(proj, [gd])
         assert "perf" in outcome, outcome
+        assert perf.command_perf_block() is None, "库直调登记不得进全局槽"
         # 后续无关 CLI 命令必须输出自己的计划（M2：不串块；经真实
         # cli.main 使入口门清登记生效）
         buf, err = io.StringIO(), io.StringIO()
@@ -363,3 +387,41 @@ class TestSee1811Spec23R2:
             finally:
                 keeper.__exit__(None, None, None)
                 os.environ["GQT_PERF_BUDGET_DIR"] = budget_dir
+
+
+class TestMed1GherkinEnvelope:
+    """中 1：gherkin run --key 成功路径 perf 落 summary.perf（信封顶层
+    无多余 perf 键）。"""
+
+    def test_run_key_perf_in_summary(self, monkeypatch, capsys, tmp_path):
+        import godot_qa_toolkit.cli_gherkin as cli_gherkin
+        import godot_qa_toolkit.gherkin.run as ghrun
+
+        def _fake_run_suite(*a, **k):
+            # §SPEC-023 R2 驱动：核心入口（装饰器）在真实现中自持租约并
+            # 经 attach_perf_block 自挂披露——fake 内以 perf 登记单点等价
+            # 模拟（作用域经公开缝显式开启）。
+            perf.note_command_perf_block(
+                {"schema": "gqt-perf-plan/1", "plan": {}, "actual": {}})
+            return {"tool": "gherkin", "ok": True, "summary": {"cases": 1}, "failures": []}
+
+        monkeypatch.setattr(ghrun, "run_suite", _fake_run_suite)
+        perf.open_command_scope()
+        with open(str(tmp_path / "med1dbg.txt"), "w") as fh:
+            fh.write("pre-cmd: scope=%r slot=%r\n" % (
+                perf.command_scope_open(), perf.command_perf_block()))
+        assert perf.command_perf_block() is None, "scope 开启时槽应已清空"
+        try:
+            args = types.SimpleNamespace(
+                gherkin_command="run", key="k", directory=None,
+                project_root=str(tmp_path), timeout=60, worker=None,
+                suite_dir=None, gherkin_probe_keys=None)
+            rc = cli_gherkin.cmd_gherkin(args)
+            out = json.loads(capsys.readouterr().out)
+        finally:
+            perf.close_command_scope()
+        assert rc == 0
+        assert "perf" in out["summary"], (
+            "summary.perf 缺失; slot=%r scope=%r" % (
+                perf.command_perf_block(), perf.command_scope_open()))
+        assert "perf" not in out, "信封顶层出现未批准 perf 键"

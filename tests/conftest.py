@@ -139,9 +139,15 @@ def _perf_budget_isolated(request, monkeypatch, tmp_path_factory):
     monkeypatch.setenv("GQT_PERF_BUDGET_DIR",
                        str(tmp_path_factory.mktemp("gqt-budget") / "root"))
     perf.reset_snapshot_cache()
+    # SEE-1811 §SPEC-023 R2（M2 测试隔离）：命令级披露登记与命令作用域
+    # 每用例复位——登记/投影断言不依赖用例执行顺序。
+    perf.clear_command_perf_block()
+    perf.close_command_scope()
     if request.node.get_closest_marker("real_godot"):
         yield
         perf.reset_snapshot_cache()
+        perf.clear_command_perf_block()
+        perf.close_command_scope()
         return
 
     def _abundant_snapshot():
@@ -156,3 +162,5 @@ def _perf_budget_isolated(request, monkeypatch, tmp_path_factory):
     monkeypatch.setattr(perf, "sample_snapshot", _abundant_snapshot)
     yield
     perf.reset_snapshot_cache()
+    perf.clear_command_perf_block()
+    perf.close_command_scope()

@@ -306,16 +306,34 @@ def _flatten_env_leaves(value, prefix="") -> dict:
     return out
 
 
-def _env_subkey_mismatch(record, cur_env, _item) -> None:
-    """环境子键逐叶子变化 → 每个变化叶子一条（field 点路径，不截断）。"""
-    rec_leaves = _flatten_env_leaves(record.get("env_subkey") or {})
-    cur_leaves = _flatten_env_leaves(cur_env or {})
+def _emit_top_env_mismatch(rec_env: dict, cur_env: dict, _item) -> None:
+    for field in sorted(set(rec_env) | set(cur_env)):
+        _item("env_subkey", "env_changed", None, field=field,
+              expected=rec_env.get(field), actual=cur_env.get(field))
+
+
+def _emit_leaf_env_mismatch(rec_env: dict, cur_env: dict, _item) -> None:
+    rec_leaves = _flatten_env_leaves(rec_env)
+    cur_leaves = _flatten_env_leaves(cur_env)
     for field in sorted(set(rec_leaves) | set(cur_leaves)):
         if field in rec_leaves and field in cur_leaves \
                 and rec_leaves[field] == cur_leaves[field]:
             continue
         _item("env_subkey", "env_changed", None, field=field,
               expected=rec_leaves.get(field), actual=cur_leaves.get(field))
+
+
+def _env_subkey_mismatch(record, cur_env, _item) -> None:
+    """环境子键失配披露：顶层键集不同（如旧两面 → 三层）按顶层键各出
+    一条（防逐叶子条目爆炸）；键集相同才逐叶子点路径（不截断）。"""
+    rec_env = record.get("env_subkey") or {}
+    if not isinstance(rec_env, dict):
+        rec_env = {}
+    cur_env = cur_env or {}
+    if set(rec_env) != set(cur_env):
+        _emit_top_env_mismatch(rec_env, cur_env, _item)
+    else:
+        _emit_leaf_env_mismatch(rec_env, cur_env, _item)
 
 
 def _key_mismatch(identity, record, current, cur_env, _item) -> None:

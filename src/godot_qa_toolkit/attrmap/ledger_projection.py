@@ -332,11 +332,42 @@ def _set_meta_if_present(doc, meta, key) -> None:
         doc[key] = val
 
 
-def project_legacy_doc(project_root: str) -> "dict | None":
+def _current_self_check(project_root: str) -> dict:
+    """导出快照的自检字段现值（只描述导出文件，不触碰账本记录）。"""
+    from pathlib import Path
+
+    from .. import digest
+    from .. import toolchain_face
+    from ..map_facts import current_tests_face, features_disk_sha256
+
+    root = Path(project_root).resolve()
+    root_s = str(root)
+    pristine = toolchain_face.fresh_recipe_hash(root_s)
+    report = toolchain_face.current_report_recipe_hash(root_s)
+    production: dict = {}
+    for rel in toolchain_face.production_content_files(root_s):
+        path = root / rel
+        if path.is_file():
+            production[str(rel)] = digest.sha256_file(path)
+    return {
+        "report_recipe_hash": report,
+        "recipe_hash_pristine": pristine,
+        "recipe_buildable": pristine is not None,
+        "file_sha256": {rel: sha for rel, sha in production.items()
+                        if rel.endswith(".gd")},
+        "production_content_sha256": production,
+        "tests_face": current_tests_face(root_s),
+        "feature_sha256": {k: sha for k, (_rel, sha)
+                           in features_disk_sha256(root).items()},
+    }
+
+
+def project_legacy_doc(project_root: str, *, align: bool = True) -> "dict | None":
     """账本 → 兼容旧图（schema/臂/判定/快照面/视图全部重建）；空账本
     （无 heads）返回 None。``arms_state.pairs`` 更新为投影值，
     ``increment`` 回填 ``increments_since_full`` 与
-    ``gherkin_dropped_features``。"""
+    ``gherkin_dropped_features``；``align``（默认）把自检字段写成当前
+    现值且不触碰记录。"""
     collected = _collect(project_root)
     if collected is None:
         return None
@@ -373,6 +404,8 @@ def project_legacy_doc(project_root: str) -> "dict | None":
         "identity_collisions": list(_seq(meta, "identity_collisions")),
         "notes": list(_seq(meta, "notes")),
     }
+    if align:
+        doc.update(_current_self_check(project_root))
     if _get(meta, "baseline_failures_meta") is not None:
         # SEE-1813 §SPEC-020：顶层基线失败元数据从 heads meta 补齐。
         doc["baseline_failures_meta"] = meta["baseline_failures_meta"]
@@ -384,21 +417,18 @@ def project_legacy_doc(project_root: str) -> "dict | None":
     return doc
 
 
-def export_legacy_map(project_root: str) -> "str | None":
-    """组合 fresh 才导出（R3 第 3 点自守）：先自守判账本记录层新鲜——
-    不新鲜返回 None 且绝不写/改 ``attribution-map.json``；新鲜且投影含
-    ``arms.gut_full`` 时原子导出，返回导出路径。"""
-    from .ledger_key import collect_ledger_record_mismatches
-    from .map_source import _ensure_map_dir_self_ignored, default_map_path
+def _export_matches(target: Path, doc: dict) -> bool:
+    if not target.is_file():
+        return False
+    try:
+        return json.loads(target.read_text(encoding="utf-8")) == doc
+    except (OSError, ValueError):
+        return False
 
-    root = str(Path(project_root).resolve())
-    if not collect_ledger_record_mismatches(root)["fresh"]:
-        return None
-    doc = project_legacy_doc(root)
-    if not isinstance(doc, dict) or \
-            not isinstance(_of(doc, "arms").get(ls.ARM_GUT), dict):
-        return None
-    target = Path(default_map_path(root))
+
+def _write_export_map(target: Path, doc: dict) -> str:
+    from .map_source import _ensure_map_dir_self_ignored
+
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(target.parent),
                                prefix=".ledger-export.", suffix=".tmp")
@@ -416,3 +446,29 @@ def export_legacy_map(project_root: str) -> "str | None":
         except OSError:
             pass
         raise
+
+
+def export_legacy_map(project_root: str) -> "str | None":
+    """逐记录 fresh + 视图契约通过才导出（快照自守）：先 ``records_state``
+    自守，再投影当前对齐字段并过 ``check_view_contract``；已有导出与候选
+    逐 JSON 相等时零写盘（已对齐不重写）。"""
+    from ..map_errors import BaselineSourceError
+    from .ledger_gate import records_state
+    from .map_source import default_map_path
+    from .map_view import check_view_contract
+
+    root = str(Path(project_root).resolve())
+    if not records_state(root)["fresh"]:
+        return None
+    doc = project_legacy_doc(root)
+    if not isinstance(doc, dict) or \
+            not isinstance(_of(doc, "arms").get(ls.ARM_GUT), dict):
+        return None
+    try:
+        check_view_contract(doc)
+    except BaselineSourceError:
+        return None
+    target = Path(default_map_path(root))
+    if _export_matches(target, doc):
+        return str(target)
+    return _write_export_map(target, doc)

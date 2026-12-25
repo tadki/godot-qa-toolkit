@@ -203,7 +203,13 @@ def _collect_plan_inputs(root: str, doc: dict, changed: "list[str]",
 
 def _build_plan(root: str, doc: dict, files: list[str]) -> RefreshPlan:
     """一份因素报告 → 一张规则表 → 一个二维计划（status 与 refresh 的
-    唯一决策来源）。纯函数失败即缺陷——调用方不得兜底（决策 24）。"""
+    唯一决策来源）。有账本时走 ledger_gate 逐记录计划；无账本旧路径不动。"""
+    from .ledger_store import read_heads
+
+    if read_heads(root) is not None:
+        from . import ledger_gate
+
+        return ledger_gate.rerun_plan(root)
     factors, changed, drift = _collect_factors(root, doc, files)
     forced = any(f.scope in ("structure", "recipe") for f in factors)
     if forced:
@@ -277,7 +283,7 @@ def _doc_or_projection(root):
     except BaselineSourceError:
         from .ledger_projection import project_legacy_doc
 
-        return project_legacy_doc(root)
+        return project_legacy_doc(root, align=False)
 
 
 def _gate_outcome(plan, rec) -> "tuple[bool, object, object]":
@@ -298,7 +304,7 @@ def _attach_view(root, out) -> None:
     from .ledger_projection import project_legacy_doc
     from .map_source import default_map_path
 
-    pdoc = project_legacy_doc(root)
+    pdoc = project_legacy_doc(root, align=False)
     if isinstance(pdoc, dict):
         out["view"] = MapView(root, pdoc, map_path=map_path(
             Path(root)) or default_map_path(Path(root)))
@@ -306,14 +312,10 @@ def _attach_view(root, out) -> None:
 
 def _evaluate_fresh(root: str, files: "list[str]",
                     env_subkey_provider=None) -> dict:
-    """组合读门（SEE-1805 R2，单源）：``_build_plan`` 现行六面及因素
-    ∪ 账本记录失配——两者皆净才 fresh（读门不窄于六面/裸读，I1）。字段
-    名与现行 ``status`` 完全对齐，另有 ``mismatches``（结构化完整清单）
-    与 ``stale_records`` 新键；``would_refresh``/``reason`` 如实透传
-    plan（不硬编码 ``increment``）。账本层失配文案逐失配文件独立成
-    factors 条目（文件路径与记录 identity 可查）。"""
-    from .ledger_key import collect_ledger_record_mismatches
-    from .ledger_projection import project_legacy_doc
+    """账本路径唯一读门：只看 ``ledger_gate.records_state`` 的逐记录失配
+    （R + M），不叠整图六面因素；``would_refresh`` 恒为 ``increment``、
+    ``reason`` 恒为 ``ledger_records_stale``（不新鲜时）。键与形状兼容。"""
+    from . import ledger_gate
     from .ledger_store import read_heads
 
     if read_heads(root) is None:
@@ -327,19 +329,17 @@ def _evaluate_fresh(root: str, files: "list[str]",
                 "scope": ["attribution map missing"], "reason": None,
                 "last_cost": "unknown", "mismatches": [],
                 "stale_records": []}
-    plan = _build_plan(root, doc, files)
-    rec = collect_ledger_record_mismatches(
-        root, env_subkey_provider=env_subkey_provider)
-    ledger_factors = [_ledger_factor_text(m) for m in rec["mismatches"]]
-    factors = list(plan.factors) + ledger_factors
-    fresh, would_refresh, reason = _gate_outcome(plan, rec)
+    state = ledger_gate.records_state(root, provider=env_subkey_provider)
+    mismatches = state["mismatches"]
+    factors = [_ledger_factor_text(m) for m in mismatches]
+    fresh = state["fresh"]
     out = {"present": True, "fresh": fresh, "factors": factors,
-           "would_refresh": would_refresh, "reason": reason,
+           "would_refresh": None if fresh else "increment",
+           "reason": None if fresh else "ledger_records_stale",
            "scope": sorted({f.split(":", 1)[0] for f in factors}),
            "last_cost": _last_measured_cost(doc),
-           "mismatches": [{"kind": "map_factor", "text": f}
-                          for f in plan.factors] + rec["mismatches"],
-           "stale_records": rec["stale_records"]}
+           "mismatches": mismatches,
+           "stale_records": state["stale_records"]}
     if fresh:
         _attach_view(root, out)
     return out

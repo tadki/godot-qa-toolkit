@@ -130,8 +130,8 @@ class TestHardenRound1:
 
     def test_r3_full_arms_complete_no_second_full_rebuild(
             self, tmp_path, monkeypatch):
-        """R3：``full_arms`` 已为两臂全集时补不齐直接具名失败——不再
-        二次全量（measure 恰一次、文案为 first_round 形态）。"""
+        """SEE-1806：账本逐记录判据下，旧六面缺 feature_sha256 不使账本
+        过期——建图恰一次、无全量兜底、refresh 成功。"""
         from godot_qa_toolkit.attrmap import map_generate
 
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
@@ -147,10 +147,10 @@ class TestHardenRound1:
             return {"mode": "full"}
 
         monkeypatch.setattr(map_generate, "measure_map_doc", _stub_measure)
-        with pytest.raises(MapContractError) as ei:
-            mc.refresh(str(proj), [], timeout_s=60)
+        out = mc.refresh(str(proj), [], timeout_s=60)
+        assert out["fresh"] is True
+        assert "ledger_fallback" not in out
         assert calls["measure"] == 1, calls
-        assert "after full rebuild" in str(ei.value)
 
     def test_select_tests_excludes_other_file_mismatches(self, tmp_path):
         """R5：``expired_unfilled`` 只收本次变更文件失配的记录——其它

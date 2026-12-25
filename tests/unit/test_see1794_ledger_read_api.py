@@ -200,78 +200,85 @@ class TestSpec006ReadGate:
 
     def test_r2_six_face_cases_passthrough_not_hardcoded(self, tmp_path,
                                                          monkeypatch):
-        """② R2 逐项六面用例：pristine 变、工具链面变、新增测试脚本、
-        零覆盖生产 .gd 改——均判不新鲜且 would_refresh/reason 透传
-        plan（full 与 increment 如实区分），I1 成立。"""
+        """② SEE-1806 账本读门：非 key 改动零过期；改 key 子键逐叶子点
+        路径失配；M 缺记录判缺；无记录触达的生产新增不因整图六面过期；
+        清理后恢复 fresh。"""
+        import copy
+
         from godot_qa_toolkit import toolchain_face
-        from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh
 
         proj = _proj(tmp_path)
         doc = _fresh_doc(proj)
         _build_ledger(proj, doc)
+        orig_cfg = (proj / ".gutconfig.json").read_text(encoding="utf-8")
 
-        # (a) recipe pristine 变（磁盘树面）→ full
+        # (a) 非 key 字段（说明文案 note）零过期；改 prefix 才过期且
+        # 失配列 gut_full.gutconfig.prefix 点路径
         cfg = proj / ".gutconfig.json"
         cfg.write_text(json.dumps({
             "dirs": ["res://tests/"], "include_subdirs": True,
             "prefix": "test_", "note": "drift"}), encoding="utf-8")
         st = map_status.status(str(proj), [])
-        assert st["fresh"] is False and st["would_refresh"] == "full"
-        assert st["reason"], "plan 驱动的 reason 透传（不为 None/空）"
-        with pytest.raises(Exception):
-            assert_map_fresh(str(proj), doc, [])
+        assert st["fresh"] is True and st["factors"] == []
+        assert st["reason"] is None and st["would_refresh"] is None
         cfg.write_text(json.dumps({
             "dirs": ["res://tests/"], "include_subdirs": True,
-            "prefix": "test_"}), encoding="utf-8")
-
-        # (b) 工具链 report_recipe_hash 变（公开桩）→ full
-        real = toolchain_face.current_report_recipe_hash
-        monkeypatch.setattr(toolchain_face, "current_report_recipe_hash",
-                            lambda root: "drifted-toolchain-face")
+            "prefix": "test2_"}), encoding="utf-8")
         st = map_status.status(str(proj), [])
-        assert st["fresh"] is False and st["would_refresh"] == "full"
-        assert any(f.startswith("report_recipe_hash:")
-                   for f in st["factors"])
-        monkeypatch.setattr(toolchain_face, "current_report_recipe_hash",
-                            real)
+        assert st["fresh"] is False and st["would_refresh"] == "increment"
+        assert st["reason"] == "ledger_records_stale"
+        env_mm = [m for m in st["mismatches"]
+                  if m.get("kind") == "env_subkey"]
+        assert any(m.get("field") == "gut_full.gutconfig.prefix"
+                   for m in env_mm), env_mm
+        cfg.write_text(orig_cfg, encoding="utf-8")
 
-        # (c) 新增测试脚本未入账 → increment
+        # (b) 工具链子键变（公开桩工具链面）→ 账本记录逐叶子失配
+        real_env = toolchain_face.env_subkeys
+
+        def _drifted(root, arm, lane):
+            env = copy.deepcopy(real_env(root, arm, lane))
+            env["common"]["godot"]["version"] = "drifted-toolchain-face"
+            return env
+
+        monkeypatch.setattr(toolchain_face, "env_subkeys", _drifted)
+        st = map_status.status(str(proj), [])
+        assert st["fresh"] is False and st["would_refresh"] == "increment"
+        assert st["reason"] == "ledger_records_stale"
+        assert any("common.godot.version" in f for f in st["factors"])
+        monkeypatch.setattr(toolchain_face, "env_subkeys", real_env)
+
+        # (c) 新增测试脚本未入账（M 缺记录）→ increment
         (proj / "tests" / "unit" / "test_new.gd").write_text(
             "extends GutTest\n", encoding="utf-8")
         st = map_status.status(str(proj), [])
         assert st["fresh"] is False and st["would_refresh"] == "increment"
+        assert any(m.get("kind") == "missing_record"
+                   for m in st["mismatches"])
+        (proj / "tests" / "unit" / "test_new.gd").unlink()
 
-        # (d) 零覆盖生产 .gd 变（lines 不含它的另一文件）→ 不新鲜且因素
-        # 具名；would_refresh 如实透传 plan（新增生产文件按校准策略可为
-        # full——不硬编码 increment 即通过）
+        # (d) 零覆盖新增生产 .gd：没有任何记录触达它 → 账本逐记录判据下
+        # 仍新鲜（T 目标差归批 4/5）
         (proj / "prod2.gd").write_text("extends Node\nfunc g() -> void:\n"
                                        "\tpass\n", encoding="utf-8")
         st = map_status.status(str(proj), [])
-        assert st["fresh"] is False
-        assert st["would_refresh"] in ("increment", "full")
-        assert any(f.startswith("content:") for f in st["factors"])
-        # plan.reason 非空且记录新鲜——mutant 硬编码 ledger_records_stale
-        # 或丢透传都会在此变 None
-        assert st["reason"] == "new_prod_file_fallback"
+        assert st["fresh"] is True and st["factors"] == []
 
-        # (e) 无变更时恢复 fresh（plan 净 + 记录净）
+        # (e) 清理后 fresh
         (proj / "prod2.gd").unlink()
-        (proj / "tests" / "unit" / "test_new.gd").unlink()
         st = map_status.status(str(proj), [])
         assert st["fresh"] is True and st["factors"] == []
         assert st["reason"] is None and st["would_refresh"] is None
         assert isinstance(st["view"], map_view.MapView)
 
-    def test_r3_real_refresh_ladder_full_fallback_recovers(
+    def test_r3_real_refresh_ladder_no_full_fallback_named_failure(
             self, tmp_path, monkeypatch):
-        """③ R3 真实 refresh 阶梯：桩建基线 → refresh 建账本 → 改 helper
-        view 拒 → 桩增量「只刷 tests_face 零重跑」→ 真实 refresh 触发一次
-        全量回退 → 成功且 outcome/台账/meta 有原因码披露、view 恢复。"""
+        """③ SEE-1806 账本轮：桩建基线 → refresh 建账本 → 改 helper
+        view 拒 → 桩增量只刷 tests_face 零重跑 → 记录仍失配 → 具名失败，
+        不触发全量兜底、旧导出不变。"""
         from godot_qa_toolkit.attrmap import map_generate
         from godot_qa_toolkit.measurement import increment as incr_mod
 
-        # R3 全链路走真实 ensure_map/增量装填——测试面默认 off（conftest）
-        # 在本用例显式开回 auto
         monkeypatch.setenv("GQT_ATTRIBUTION_MAP_MODE", "auto")
         proj = _proj(tmp_path)
         doc_fresh = _fresh_doc(proj, helper_lines=True)
@@ -323,32 +330,22 @@ class TestSpec006ReadGate:
         with pytest.raises(MapContractError):
             map_read.view(str(proj))
 
-        # 桩增量：只刷 tests_face 零重跑 → 六面净但账本记录仍失配
-        # → 真实 refresh 触发一次全量回退并恢复
-        out2 = mc.refresh(str(proj), [], timeout_s=60)
+        map_file = proj / ".qa-cache" / "attribution-map.json"
+        before_map = map_file.read_bytes()
+        with pytest.raises(MapContractError) as ei:
+            mc.refresh(str(proj), [], timeout_s=60)
+        assert "refresh still stale after ledger renewal" in str(ei.value)
+        assert ei.value.mismatches and any(
+            m.get("file") == "tests/unit/helper_0.gd"
+            for m in ei.value.mismatches)
         assert calls["incr"] == 1, calls
-        assert calls["measure"] == 2, calls
-        assert out2["fresh"] is True
-        fb = out2.get("ledger_fallback")
-        assert fb and fb["applied"] is True
-        assert fb["reason"] == ls.LEDGER_FALLBACK_REASON
-        assert fb["unfilled_records"], "首轮未补记录清单在场"
-        from godot_qa_toolkit.attrmap import map_source
+        assert calls["measure"] == 1, "无全量兜底：measure 保持 1 次"
+        assert map_file.read_bytes() == before_map
 
-        ledger = map_source.ledger()
-        events = [e for e in ledger["events"]
-                  if e.get("action") == "ledger_full_fallback"]
-        assert events and events[-1]["ok"] is True
-        heads = ls.read_heads(str(proj))
-        assert heads["meta"]["ledger_fallback"]["reason"] == \
-            ls.LEDGER_FALLBACK_REASON
-        v = map_read.view(str(proj))
-        assert isinstance(v, map_view.MapView)
-
-    def test_r3_fallback_still_stale_named_failure_no_export(
+    def test_r3_still_stale_named_failure_no_export_no_fallback(
             self, tmp_path, monkeypatch):
-        """④ 回退后仍不 fresh → 具名 MapContractError、不导出非 fresh
-        投影（回退产物在盘但账本投影不覆盖它）。"""
+        """④ 账本轮补跑后仍不 fresh → 具名 MapContractError、不导出非
+        fresh 投影、不调用全量重建（measure 保持 1 次）。"""
         from godot_qa_toolkit.attrmap import map_generate
         from godot_qa_toolkit.measurement import increment as incr_mod
 
@@ -363,9 +360,6 @@ class TestSpec006ReadGate:
             doc = doc_fresh if calls["measure"] == 1 else \
                 _fresh_doc(proj, helper_lines=True) | {"feature_sha256":
                                                        {}}
-            # 第 2 次（全量回退）产物缺 feature 指纹 → 六面校验通过
-            # （assert_map_fresh 不含 feature 面）但组合门 plan 判
-            # feature 因素 → 回退后仍不 fresh
             Path(attribution_out).write_text(
                 json.dumps(doc, ensure_ascii=False), encoding="utf-8")
             return {"mode": "full"}
@@ -396,25 +390,23 @@ class TestSpec006ReadGate:
                             _stub_increment)
         out = mc.refresh(str(proj), [], timeout_s=60)
         assert out["fresh"] is True
-        # helper 漂移 → 组合门判 stale（tests_face + 记录失配）→ 增量腿
-        # 只刷 tests_face → 记录仍失配 → 一次全量回退 → 回退产物缺
-        # feature 指纹 → 仍不 fresh → 具名失败
+        # helper 漂移 → 账本记录失配 → 增量身体只刷 tests_face 零重跑 →
+        # 记录仍失配 → 具名失败；不走全量兜底，旧图字节不变
         (proj / "tests" / "unit" / "helper_0.gd").write_text(
             HELPER_GD + "\n# drift\n", encoding="utf-8")
         map_file = proj / ".qa-cache" / "attribution-map.json"
+        before_map = map_file.read_bytes()
         with pytest.raises(MapContractError) as ei:
             mc.refresh(str(proj), [], timeout_s=60)
-        assert "refresh still stale after ledger full fallback" in \
+        assert "refresh still stale after ledger renewal" in \
             str(ei.value)
-        assert calls["measure"] == 2, calls
-        on_disk = json.loads(map_file.read_text(encoding="utf-8"))
-        assert on_disk.get("feature_sha256") == {}, \
-            "非 fresh 账本投影不得覆盖回退产物（盘上仍是回退产物）"
+        assert calls["measure"] == 1, calls
+        assert map_file.read_bytes() == before_map
         from godot_qa_toolkit.attrmap import map_source
 
         events = [e for e in map_source.ledger()["events"]
                   if e.get("action") == "ledger_full_fallback"]
-        assert events and events[-1]["ok"] is False, events
+        assert not events, events
 
     def test_s1_read_path_sha_counting(self, tmp_path, monkeypatch):
         """⑤ S1 读路径：一次 status 求值内唯一文件 digest.sha256_file 至多

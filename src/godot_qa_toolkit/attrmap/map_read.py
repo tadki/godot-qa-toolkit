@@ -40,12 +40,16 @@ def view(project_root: str) -> MapView:
     from .map_source import map_path
 
     root = str(Path(project_root).resolve())
+    st = status(root, [])
+    from .ledger_store import read_heads
+
+    if st.get("fresh") and isinstance(st.get("view"), MapView):
+        return st["view"]
     path = map_path(Path(root))
-    if not path:
+    if not path and read_heads(root) is None:
         raise MapContractError(
             "no attribution map at the default location — run any gqt "
             "command with preparation (e.g. measure coverage) to build it")
-    st = status(root, [])
     if not st.get("fresh"):
         err = MapContractError(
             "attribution map is not fresh: "
@@ -54,11 +58,6 @@ def view(project_root: str) -> MapView:
             st.get("factors") or [])
         err.stale_records = st.get("stale_records")
         raise err
-    from .ledger_store import read_heads
-
-    if read_heads(root) is not None and isinstance(st.get("view"),
-                                                   MapView):
-        return st["view"]
     try:
         from .map_source import _load_map_doc
         doc = _load_map_doc(root)

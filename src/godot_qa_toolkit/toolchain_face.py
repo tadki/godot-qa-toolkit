@@ -55,9 +55,45 @@ def env_subkeys(project_root: str, arm: str, lane: str) -> dict:
     return _impl(project_root, arm, lane)
 
 
+_DEFAULT_ENV_SUBKEYS = env_subkeys
+
+
 def batch_env_subkeys(project_root: str):
-    """三层环境子键批内求值上下文（公开薄包装；单批共享局部缓存）。"""
+    """三层环境子键批内求值上下文（公开薄包装；单批共享局部缓存）。
+    公开 ``env_subkeys`` 被打桩/替换时尊重替换值（逐槽位调用打桩）。"""
+    if env_subkeys is not _DEFAULT_ENV_SUBKEYS:
+        def _patched(_root, arm, lane):
+            return env_subkeys(project_root, arm, lane)
+        return _patched
     from .measurement.env_subkey import batch_env_subkeys as _impl
+    return _impl(project_root)
+
+
+def gut_test_scripts(project_root: str) -> list:
+    """GUT 当前执行面脚本（`res://` 形态；thick wrapper 供 attrmap 读）。"""
+    from pathlib import Path
+
+    from .gutexec.face import collect_test_scripts, gutconfig_face
+    from .measurement.classify import tests_exclude_entries
+
+    root = Path(project_root).resolve()
+    face = gutconfig_face(root)
+    excluded, _features = tests_exclude_entries(root)
+    return collect_test_scripts(root, face["dirs"], face, excluded)
+
+
+def gherkin_excluded_feature_keys(project_root: str) -> list:
+    """scope `tests.exclude` 排除的 feature 键（Gherkin 执行面口径）。"""
+    from .measurement.classify import tests_exclude_entries
+
+    _dirs, features = tests_exclude_entries(project_root)
+    return sorted({str(e.get("value") or "") for e in features})
+
+
+def production_content_files(project_root: str) -> list:
+    """生产内容类文件（rel 形态；当前范围规则下的现值）。"""
+    from .measurement.classify import production_content_files as _impl
+
     return _impl(project_root)
 
 

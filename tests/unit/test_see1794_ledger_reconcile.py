@@ -224,9 +224,9 @@ class TestH6dReconcile:
 
     def test_delete_test_script_drops_pointers_no_fallback(
             self, tmp_path, monkeypatch):
-        """判据 1：删除测试脚本 → 方法与夹具两车道旧指针剔除（S5a）、
-        投影无它；公开 refresh（带被删脚本 files）无 ledger_fallback 且
-        fresh、already_fresh=False 证明收口真实执行（HIGH-1 回归）。"""
+        """判据 1：删除测试脚本 + 写回对账后，方法与夹具两车道旧指针
+        剔除（S5a）、投影无它；公开 refresh 在账本逐记录判据下已新鲜
+        （无全量回退）、指针保持剔除。"""
         from godot_qa_toolkit.attrmap import map_status
 
         proj = _proj(tmp_path)
@@ -246,12 +246,12 @@ class TestH6dReconcile:
         proj_doc = lp.project_legacy_doc(str(proj))
         assert ident_b not in proj_doc["test_verdicts"]
         assert ident_b not in proj_doc["arms"]["gut_full"]["test_to_lines"]
-        heads_before_refresh = ls.read_heads(str(proj))
-        out = _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch)
-        assert out["already_fresh"] is False, "HIGH-1：收口真实执行"
+        out = _run_fake_refresh(proj, ["tests/unit/test_b.gd"], monkeypatch,
+                                expect_already_fresh=True)
+        assert out["fresh"] is True
         heads = ls.read_heads(str(proj))
         assert ident_b not in heads["method_heads"], \
-            "HIGH-1：refresh 后方法指针仍剔（对账在收口内）"
+            "refresh 后方法指针仍剔"
         assert "res://tests/unit/test_b.gd" not in heads["script_heads"]
         assert map_status.status(str(proj), [])["fresh"] is True
 
@@ -269,7 +269,9 @@ class TestH6dReconcile:
             dropped_scripts=["tests/unit/test_b.gd"])
         li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
                             frozenset())
-        out = _run_fake_refresh(proj, [], monkeypatch)
+        out = _run_fake_refresh(proj, [], monkeypatch,
+                                expect_already_fresh=True)
+        assert out["fresh"] is True
         assert map_status.status(str(proj), [])["fresh"] is True
         heads = ls.read_heads(str(proj))
         assert "res://tests/unit/test_b.gd" not in heads["script_heads"]

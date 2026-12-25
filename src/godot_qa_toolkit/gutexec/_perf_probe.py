@@ -62,6 +62,38 @@ def parse_meminfo_mib(text: str) -> dict:
             "mem_available_source": source}
 
 
+def _int_or_none(text) -> "int | None":
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _cgroup_levels(rel_cgroup: str) -> list:
+    rel = "/" + (rel_cgroup or "").strip("/")
+    levels: list = []
+    while True:
+        levels.append(rel)
+        if rel == "/":
+            break
+        parent = rel.rsplit("/", 1)[0]
+        rel = parent if parent else "/"
+    return levels
+
+
+def _level_cap_values(prefix: str, read) -> "tuple[int | None, int | None]":
+    max_v = _int_or_none(read(prefix + "/memory.max"))
+    if max_v is not None and max_v <= 0:
+        max_v = None
+    high_v = _int_or_none(read(prefix + "/memory.high"))
+    if high_v is not None and high_v <= 0:
+        high_v = None
+    return max_v, high_v
+
+
 def cgroup_chain_memory(rel_cgroup: str, cgroup_root: str = _CGROUP_ROOT,
                         read=read_text) -> dict:
     """沿 cgroup v2 祖先链向上扫 `memory.max`/`memory.high`/`memory.current`。
@@ -74,35 +106,13 @@ def cgroup_chain_memory(rel_cgroup: str, cgroup_root: str = _CGROUP_ROOT,
       `cgroup_headroom_mib`（全部有限上限余量的最小值）；链上无任何
       有限上限时两者均为 None。嵌套不累加（current 是子树总量）。
     """
-    rel = "/" + (rel_cgroup or "").strip("/")
-    levels: list = []
-    while True:
-        levels.append(rel)
-        if rel == "/":
-            break
-        parent = rel.rsplit("/", 1)[0]
-        rel = parent if parent else "/"
+    levels = _cgroup_levels(rel_cgroup)
     best_max: "int | None" = None
     best_head: "int | None" = None
-
-    def _int_or_none(text):
-        text = (text or "").strip()
-        if not text:
-            return None
-        try:
-            return int(text)
-        except ValueError:
-            return None
-
     for level in levels:
         prefix = (cgroup_root.rstrip("/") + level) if level != "/" \
             else cgroup_root.rstrip("/")
-        max_v = _int_or_none(read(prefix + "/memory.max"))
-        if max_v is not None and max_v <= 0:
-            max_v = None
-        high_v = _int_or_none(read(prefix + "/memory.high"))
-        if high_v is not None and high_v <= 0:
-            high_v = None
+        max_v, high_v = _level_cap_values(prefix, read)
         if max_v is None and high_v is None:
             continue
         cur_v = _int_or_none(read(prefix + "/memory.current"))
@@ -191,15 +201,7 @@ def _affinity_count() -> int:
         return 0
 
 
-def pss_sum_mib(root_pids) -> int:
-    """给定根 PID 集合的全部后代进程 PSS 之和（MiB）。
-
-    - 后代枚举用全量 `/proc/*/stat` 的 ppid 映射（复核 H8：`children`
-      文件只列主线程的子进程，会漏其他线程拉起的子进程）；
-    - PSS 读 `/proc/<pid>/smaps_rollup` 的 `Pss:`（复核 H8：共享页按
-      摊销计，不重复算重）；单 pid 读不到 → 计 0（保守：addback 变小
-      → 更谨慎）；Z 态跳过；pid 去重。
-    """
+def _proc_pid_states() -> "dict | None":
     pids: dict = {}
     try:
         for entry in os.listdir("/proc"):
@@ -214,12 +216,14 @@ def pss_sum_mib(root_pids) -> int:
             except (OSError, ValueError, IndexError):
                 continue
     except OSError:
-        return 0
+        return None
+    return pids
+
+
+def _descendant_pids(root_pids, pids: dict) -> set:
     children: dict = {}
     for pid, (ppid, state) in pids.items():
         children.setdefault(ppid, []).append(pid)
-
-    total_kb = 0
     seen: set = set()
     stack = [p for p in root_pids if p in pids or p > 0]
     wanted = set()
@@ -234,16 +238,37 @@ def pss_sum_mib(root_pids) -> int:
             if state != "Z":
                 wanted.add(cur)
             stack.extend(children.get(cur, ()))
+    return wanted
+
+
+def _pss_kb_of_pid(pid: int) -> int:
+    try:
+        with open(f"/proc/{pid}/smaps_rollup", "r",
+                  encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("Pss:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def pss_sum_mib(root_pids) -> int:
+    """给定根 PID 集合的全部后代进程 PSS 之和（MiB）。
+
+    - 后代枚举用全量 `/proc/*/stat` 的 ppid 映射（复核 H8：`children`
+      文件只列主线程的子进程，会漏其他线程拉起的子进程）；
+    - PSS 读 `/proc/<pid>/smaps_rollup` 的 `Pss:`（复核 H8：共享页按
+      摊销计，不重复算重）；单 pid 读不到 → 计 0（保守：addback 变小
+      → 更谨慎）；Z 态跳过；pid 去重。
+    """
+    pids = _proc_pid_states()
+    if pids is None:
+        return 0
+    wanted = _descendant_pids(root_pids, pids)
+    total_kb = 0
     for pid in sorted(wanted):
-        try:
-            with open(f"/proc/{pid}/smaps_rollup", "r",
-                      encoding="utf-8") as fh:
-                for line in fh:
-                    if line.startswith("Pss:"):
-                        total_kb += int(line.split()[1])
-                        break
-        except (OSError, ValueError, IndexError):
-            continue
+        total_kb += _pss_kb_of_pid(pid)
     return total_kb // 1024
 
 

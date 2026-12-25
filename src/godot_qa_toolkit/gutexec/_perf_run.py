@@ -66,6 +66,54 @@ def budgeted_pool_factory(factory, *, oom_score_adj: "int | None" = None):
     return make
 
 
+def _replan_once(now, last_replan, last_effective, low_streak, *,
+                 sampler, ledger_scan, entry, unit_name, requested,
+                 own_mem_getter, own_cpu_getter, prior_prices, interval_s,
+                 state, stats, effective_setter, upgrade_fn):
+    if sampler is None or now - last_replan < interval_s:
+        return last_replan, last_effective, low_streak, False
+    try:
+        stats["replans"] += 1
+        snap = sampler()
+        committed = ledger_scan() if ledger_scan is not None else \
+            {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
+             "scan_complete": False}
+        room_now = model.replan_room_units(
+            entry, unit_name, snap, committed,
+            own_mem_mib=int(own_mem_getter()) if own_mem_getter else 0,
+            own_cpu_weight=int(own_cpu_getter())
+            if own_cpu_getter else 0,
+            requested=requested, prior_prices=prior_prices)
+    except Exception:  # noqa: BLE001 — 复核 M9：不打断在跑任务
+        room_now = last_effective
+    action, value, low_streak, _ = model.replan_step(
+        now=now, last_replan=last_replan,
+        last_effective=last_effective, low_streak=low_streak,
+        room_now=room_now, requested=requested)
+    state["last_replan"] = now
+    # 节拍在 dispatch 内逐迭代同样生效（§SPEC-019：最早每
+    # interval_s 重看一次）——否则被拒升级的 continue 回路会在
+    # 同一时刻再次触发 replan
+    last_replan = now
+    if action == "down":
+        last_effective = max(1, value)
+        effective_setter(last_effective)
+        stats["downgrades"] += 1
+        state["low_streak"] = low_streak
+    elif action == "up":
+        if upgrade_fn is not None and not upgrade_fn(value):
+            # 复核 H9：扩容账本追加失败 → 不升（保持当前值）
+            stats["upgrades_denied"] = stats.get(
+                "upgrades_denied", 0) + 1
+            state["low_streak"] = low_streak
+            return last_replan, last_effective, low_streak, True
+        last_effective = max(1, value)
+        effective_setter(last_effective)
+        stats["upgrades"] += 1
+        state["low_streak"] = 0
+    return last_replan, last_effective, low_streak, False
+
+
 def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
                      requested: int, effective_getter, effective_setter,
                      state: dict, clock=time.monotonic, sampler=None,
@@ -90,47 +138,17 @@ def limited_dispatch(pool, fn, items, *, entry: str, unit_name: str,
     last_effective = max(1, int(effective_getter()))
     while pending or inflight:
         now = clock()
-        if sampler is not None and now - last_replan >= interval_s:
-            try:
-                stats["replans"] += 1
-                snap = sampler()
-                committed = ledger_scan() if ledger_scan is not None else \
-                    {"mem_mib": 0, "cpu_weight": 0, "u_mib": 0,
-                     "scan_complete": False}
-                room_now = model.replan_room_units(
-                    entry, unit_name, snap, committed,
-                    own_mem_mib=int(own_mem_getter()) if own_mem_getter
-                    else 0,
-                    own_cpu_weight=int(own_cpu_getter())
-                    if own_cpu_getter else 0,
-                    requested=requested, prior_prices=prior_prices)
-            except Exception:  # noqa: BLE001 — 复核 M9：不打断在跑任务
-                room_now = last_effective
-            action, value, low_streak, _ = model.replan_step(
-                now=now, last_replan=last_replan,
-                last_effective=last_effective, low_streak=low_streak,
-                room_now=room_now, requested=requested)
-            state["last_replan"] = now
-            # 节拍在 dispatch 内逐迭代同样生效（§SPEC-019：最早每
-            # interval_s 重看一次）——否则被拒升级的 continue 回路会在
-            # 同一时刻再次触发 replan
-            last_replan = now
-            if action == "down":
-                last_effective = max(1, value)
-                effective_setter(last_effective)
-                stats["downgrades"] += 1
-                state["low_streak"] = low_streak
-            elif action == "up":
-                if upgrade_fn is not None and not upgrade_fn(value):
-                    # 复核 H9：扩容账本追加失败 → 不升（保持当前值）
-                    stats["upgrades_denied"] = stats.get(
-                        "upgrades_denied", 0) + 1
-                    state["low_streak"] = low_streak
-                    continue
-                last_effective = max(1, value)
-                effective_setter(last_effective)
-                stats["upgrades"] += 1
-                state["low_streak"] = 0
+        last_replan, last_effective, low_streak, replan_continue = \
+            _replan_once(
+                now, last_replan, last_effective, low_streak,
+                sampler=sampler, ledger_scan=ledger_scan, entry=entry,
+                unit_name=unit_name, requested=requested,
+                own_mem_getter=own_mem_getter,
+                own_cpu_getter=own_cpu_getter, prior_prices=prior_prices,
+                interval_s=interval_s, state=state, stats=stats,
+                effective_setter=effective_setter, upgrade_fn=upgrade_fn)
+        if replan_continue:
+            continue
         limit = max(1, int(last_effective))
         while pending and len(inflight) < limit:
             idx, item = pending.pop(0)

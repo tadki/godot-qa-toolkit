@@ -553,50 +553,69 @@ def _cli_entry_request(args) -> "dict | None":
     （doctor / 地图族——地图族 acquire 点在业务层新鲜度预检之后，
     入口门不得预扣）。"""
     cmd = getattr(args, "command", None)
-    gcmd = getattr(args, "gherkin_command", None)
-    mcmd = getattr(args, "measure_command", None)
     root = getattr(args, "project_root", None)
     timeout = int(getattr(args, "timeout", 0) or 600)
     jobs = getattr(args, "jobs", None)
     if cmd == "mutation":
-        preview = bool(getattr(args, "dry_run", False))
-        if int(jobs or 0) == 1 and not preview:
-            return {"entry": "mutation_serial", "units": {"engine": 1},
-                    "requested_jobs": 1, "timeout_s": timeout,
-                    "project_root": root}
-        width = int(jobs) if jobs else _dynamic_cap("mutation")
-        return {"entry": "mutation", "units": {"pool_worker": width},
-                "requested_jobs": int(jobs) if jobs else width,
-                "timeout_s": timeout, "project_root": root,
-                "preview": preview}
+        return _mutation_entry_request(args, root, timeout, jobs)
     if cmd == "gut":
-        width = int(jobs) if jobs else _dynamic_cap("gut_run")
-        return {"entry": "gut_run", "units": {"shard": width},
-                "requested_jobs": int(jobs) if jobs else width,
-                "timeout_s": timeout, "project_root": root}
-    if cmd == "gherkin" and gcmd in ("run", "mutate"):
+        return _gut_entry_request(root, timeout, jobs)
+    if cmd == "gherkin":
+        return _gherkin_entry_request(args, root, timeout)
+    if cmd == "measure":
+        return _measure_entry_request(args, root, timeout)
+    return None
+
+
+def _mutation_entry_request(args, root, timeout: int, jobs) -> dict:
+    preview = bool(getattr(args, "dry_run", False))
+    if int(jobs or 0) == 1 and not preview:
+        return {"entry": "mutation_serial", "units": {"engine": 1},
+                "requested_jobs": 1, "timeout_s": timeout,
+                "project_root": root}
+    width = int(jobs) if jobs else _dynamic_cap("mutation")
+    return {"entry": "mutation", "units": {"pool_worker": width},
+            "requested_jobs": int(jobs) if jobs else width,
+            "timeout_s": timeout, "project_root": root,
+            "preview": preview}
+
+
+def _gut_entry_request(root, timeout: int, jobs) -> dict:
+    width = int(jobs) if jobs else _dynamic_cap("gut_run")
+    return {"entry": "gut_run", "units": {"shard": width},
+            "requested_jobs": int(jobs) if jobs else width,
+            "timeout_s": timeout, "project_root": root}
+
+
+def _gherkin_entry_request(args, root, timeout: int) -> "dict | None":
+    gcmd = getattr(args, "gherkin_command", None)
+    if gcmd in ("run", "mutate"):
         return {"entry": f"gherkin_{gcmd}", "units": {"engine": 1},
                 "requested_jobs": 1, "timeout_s": timeout,
                 "project_root": root}
-    if cmd == "measure" and mcmd == "run":
+    if gcmd == "compile":
+        return _static_entry_request(root, timeout)
+    return None
+
+
+def _measure_entry_request(args, root, timeout: int) -> "dict | None":
+    mcmd = getattr(args, "measure_command", None)
+    if mcmd == "run":
         return measure_run_request(
             root, int(getattr(args, "shard_width", 0) or 6),
             int(getattr(args, "gherkin_shards", 0) or 4), timeout,
             bool(getattr(args, "arms_parallel", False)))
-    if cmd == "measure" and mcmd == "diagnose":
+    if mcmd == "diagnose":
         return {"entry": "measure_diagnose", "units": {"engine": 1},
                 "requested_jobs": 1, "timeout_s": timeout,
                 "project_root": root}
-    if cmd == "measure" and mcmd == "parity":
+    if mcmd == "parity":
         # §2.5 B 行（SEE-1803 第 3 轮）：parity 池计划——门先问登记、
         # 业务层 resolve 复用同形请求（一次命令恰一份租约）；宽=既有上限 8。
         return {"entry": "parity", "units": {"ast_worker": 8},
                 "requested_jobs": 8, "timeout_s": timeout,
                 "project_root": root}
-    if cmd == "gherkin" and gcmd == "compile":
-        return _static_entry_request(root, timeout)
-    if cmd == "measure" and mcmd in ("suite", "scope", "complexity",
-                                     "arch", "registry-diff"):
+    if mcmd in ("suite", "scope", "complexity", "arch", "registry-diff"):
         return _static_entry_request(root, timeout)
     return None
 

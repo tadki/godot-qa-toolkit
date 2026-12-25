@@ -66,8 +66,7 @@ class EngineSlotDenied(PerfError):
         self.source = source
 
 
-def validate_plan(plan: dict) -> None:
-    """校验 `gqt-perf-plan/1`；失败抛 `PlanSchemaError`。"""
+def _validate_plan_header(plan: dict) -> None:
     if not isinstance(plan, dict):
         raise PlanSchemaError("plan must be a dict")
     for key in PLAN_TOP_KEYS:
@@ -85,6 +84,9 @@ def validate_plan(plan: dict) -> None:
     entry = plan.get("entry")
     if not isinstance(entry, str) or not entry:
         raise PlanSchemaError("bad entry")
+
+
+def _validate_plan_run_pool(plan: dict) -> None:
     run = plan["run"]
     if not isinstance(run, dict):
         raise PlanSchemaError("run must be a dict")
@@ -99,6 +101,10 @@ def validate_plan(plan: dict) -> None:
         raise PlanSchemaError("decision=run requires max_workers >= 1")
     if plan["decision"] == "fail" and pool["max_workers"] != 0:
         raise PlanSchemaError("decision=fail requires max_workers == 0")
+
+
+def _validate_plan_run_shards(plan: dict) -> None:
+    run = plan["run"]
     shards = run.get("shards")
     if shards is not None:
         if not isinstance(shards, dict):
@@ -115,6 +121,9 @@ def validate_plan(plan: dict) -> None:
     if not isinstance(process, dict) or \
             not isinstance(process.get("oom_score_adj"), int):
         raise PlanSchemaError("run.process.oom_score_adj must be int")
+
+
+def _validate_plan_effective(plan: dict) -> None:
     eff = plan["effective"]
     if not isinstance(eff, dict):
         raise PlanSchemaError("effective must be a dict")
@@ -131,6 +140,9 @@ def validate_plan(plan: dict) -> None:
             reason not in FAIL_REASONS and reason not in BUDGET_REASONS):
         raise PlanSchemaError(
             f"fail decision requires a named reason, got {reason!r}")
+
+
+def _validate_plan_limits(plan: dict) -> None:
     limits = plan["limits"]
     if not isinstance(limits, dict):
         raise PlanSchemaError("limits must be a dict")
@@ -146,6 +158,9 @@ def validate_plan(plan: dict) -> None:
             not isinstance(replan.get("interval_s"), int) or \
             not isinstance(replan.get("grow_dwell_s"), int):
         raise PlanSchemaError("replan must have int interval_s/grow_dwell_s")
+
+
+def _validate_plan_quota(plan: dict) -> None:
     quota = plan["quota"]
     if not isinstance(quota, dict):
         raise PlanSchemaError("quota must be a dict")
@@ -153,6 +168,9 @@ def validate_plan(plan: dict) -> None:
         value = quota.get(key)
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise PlanSchemaError(f"quota.{key} must be int >= 0")
+
+
+def _validate_plan_telemetry(plan: dict) -> None:
     telemetry = plan["telemetry"]
     if not isinstance(telemetry, dict):
         raise PlanSchemaError("telemetry must be a dict")
@@ -171,13 +189,18 @@ def validate_plan(plan: dict) -> None:
             raise PlanSchemaError(f"telemetry.{key} must be int or null")
 
 
-def validate_request(request: dict) -> dict:
-    if not isinstance(request, dict):
-        raise PlanRequestError("request must be a dict")
-    entry = request.get("entry")
-    if entry not in PROFILES:
-        raise PlanRequestError(f"unknown entry: {entry!r}")
-    profile = PROFILES[entry]
+def validate_plan(plan: dict) -> None:
+    """校验 `gqt-perf-plan/1`；失败抛 `PlanSchemaError`。"""
+    _validate_plan_header(plan)
+    _validate_plan_run_pool(plan)
+    _validate_plan_run_shards(plan)
+    _validate_plan_effective(plan)
+    _validate_plan_limits(plan)
+    _validate_plan_quota(plan)
+    _validate_plan_telemetry(plan)
+
+
+def _validate_request_units(request: dict, entry: str, profile: dict) -> None:
     units = request.get("units")
     if not isinstance(units, dict):
         raise PlanRequestError("units must be a dict")
@@ -190,6 +213,16 @@ def validate_request(request: dict) -> dict:
         total += count
     if total == 0:
         raise PlanRequestError("units must request at least 1 unit")
+
+
+def validate_request(request: dict) -> dict:
+    if not isinstance(request, dict):
+        raise PlanRequestError("request must be a dict")
+    entry = request.get("entry")
+    if entry not in PROFILES:
+        raise PlanRequestError(f"unknown entry: {entry!r}")
+    profile = PROFILES[entry]
+    _validate_request_units(request, entry, profile)
     requested_jobs = request.get("requested_jobs")
     if requested_jobs is not None and (
             not isinstance(requested_jobs, int)
@@ -490,19 +523,8 @@ def _quota_for(profile, granted, arms_parallel, prior_prices=None):
     return {"mem": int(mem), "cpu": int(cpu), "engines": int(eng)}
 
 
-def build_plan(request, snapshot, committed):
-    entry = request["entry"]
-    profile = _profile_of(entry)
-    m_eff, a_eff = _snapshot_envelope(snapshot)
-    reserve = reserve_mib_for(m_eff)
-    r_mem = int(committed.get("mem_mib", 0))
-    u_est = min(int(committed.get("u_mib", 0)), r_mem)
-    room_total = max(0, min(m_eff, a_eff + u_est) - reserve - r_mem)
-    lanes = _cpu_allowed_weight(
-        snapshot, committed,
-        max(1, int(next(iter(profile["units"].values()))["weight"])))
-    prior_prices = request.get("prior_prices") or None
-    arms_parallel = bool(request.get("arms_parallel", False))
+def _plan_grant(profile, request, room_total, lanes, committed,
+                arms_parallel, prior_prices):
     granted, detail = _fit_unit_set(profile, request, room_total, lanes,
                                     committed, arms_parallel, prior_prices)
     if arms_parallel:
@@ -518,13 +540,18 @@ def build_plan(request, snapshot, committed):
             if all(int(serial_granted.get(n, 0)) >= 1 for n in starved):
                 granted, detail = serial_granted, serial_detail
                 arms_parallel = False
-    quota = _quota_for(profile, granted, arms_parallel, prior_prices)
-    quota["mem"] = max(quota["mem"] + profile["base_mib"],
-                       profile["base_mib"])
-    granted_total = sum(granted.values())
+    return granted, detail, arms_parallel
+
+
+def _requested_total(request) -> int:
     requested_total = sum(max(0, int(c)) for c in request["units"].values())
     if request.get("requested_jobs") is not None:
         requested_total = max(requested_total, int(request["requested_jobs"]))
+    return requested_total
+
+
+def _plan_clamped_reason(detail, granted_total, requested_total, profile,
+                         room_total, lanes):
     clamped = granted_total < requested_total
     reason = None
     if clamped:
@@ -542,6 +569,32 @@ def build_plan(request, snapshot, committed):
             cpu_packs = lanes // max(1, int(first_unit["weight"]))
             reason = refine_limit_reason("jobs_cap", mem_packs, cpu_packs,
                                          None)
+    return clamped, reason
+
+
+def build_plan(request, snapshot, committed):
+    entry = request["entry"]
+    profile = _profile_of(entry)
+    m_eff, a_eff = _snapshot_envelope(snapshot)
+    reserve = reserve_mib_for(m_eff)
+    r_mem = int(committed.get("mem_mib", 0))
+    u_est = min(int(committed.get("u_mib", 0)), r_mem)
+    room_total = max(0, min(m_eff, a_eff + u_est) - reserve - r_mem)
+    lanes = _cpu_allowed_weight(
+        snapshot, committed,
+        max(1, int(next(iter(profile["units"].values()))["weight"])))
+    prior_prices = request.get("prior_prices") or None
+    arms_parallel = bool(request.get("arms_parallel", False))
+    granted, detail, arms_parallel = _plan_grant(
+        profile, request, room_total, lanes, committed,
+        arms_parallel, prior_prices)
+    quota = _quota_for(profile, granted, arms_parallel, prior_prices)
+    quota["mem"] = max(quota["mem"] + profile["base_mib"],
+                       profile["base_mib"])
+    granted_total = sum(granted.values())
+    requested_total = _requested_total(request)
+    clamped, reason = _plan_clamped_reason(
+        detail, granted_total, requested_total, profile, room_total, lanes)
     # 高 1 返修：池容量按目标宽度（拟合 units 之和，已按预算封顶），
     # 不被原始 requested_jobs 撑大；原始请求只进 effective.requested 披露。
     pool_capacity = max(1, granted_total)

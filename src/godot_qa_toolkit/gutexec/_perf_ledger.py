@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import json
@@ -327,6 +328,56 @@ def _poll_sleep() -> None:
     time.sleep(base * (1.0 + random.uniform(-jitter, jitter)))
 
 
+def _acquire_deadline_error(request, wait_s):
+    return LedgerWaitTimeout(
+        f"perf budget wait exceeded {wait_s}s "
+        f"(entry={request.get('entry')})",
+        cap_s=wait_s, source="perf budget wait: machine ledger")
+
+
+def _acquire_first_scan(root, now_fn):
+    with _Coordinator(root):
+        leases, _tickets = _scan_locked(
+            root, now_fn(), _model.POLICY["ticket_expiry_grace_s"])
+        committed = _committed_from(leases)
+        lease_pids = [int(h.get("pid", 0)) for h in leases
+                      if int(h.get("pid", 0)) > 0]
+        committed["now_mono"] = now_fn()
+        committed["leases"] = leases
+    return committed, lease_pids
+
+
+def _acquire_second_scan(root, now_fn, u_mib):
+    leases, tickets = _scan_locked(
+        root, now_fn(), _model.POLICY["ticket_expiry_grace_s"])
+    committed = _committed_from(leases)
+    committed["u_mib"] = min(u_mib, committed["mem_mib"]) \
+        if committed["mem_mib"] else 0
+    committed["now_mono"] = now_fn()
+    committed["leases"] = leases
+    return committed, tickets
+
+
+def _acquire_maybe_grant(request, plan, tickets, ticket_id, committed, now,
+                         root, pid, now_fn, deadline, wait_s, started):
+    k = int(plan["effective"]["granted"])
+    if k < 1 or not _fair_to_grant(tickets, ticket_id, committed, now,
+                                   _ticket_need_mem(request)):
+        return None, ticket_id
+    # ④ 批准临界区内复查期限（复核 N5：票可能停在查完期限之后被对端清理，绝不越过期限成交）
+    if now_fn() >= deadline:
+        raise _acquire_deadline_error(request, wait_s)
+    my_ticket = ticket_id
+    if my_ticket is not None:
+        _remove_held(my_ticket)
+        ticket_id = None
+    lease_id = _grant_lease(root, plan, pid, now_fn(), ticket_id=my_ticket)
+    return {"plan": plan, "lease_id": lease_id,
+            "mem_mib": int(plan["quota"]["mem_mib"]),
+            "cpu_weight": int(plan["quota"]["cpu_weight"]),
+            "waited_s": now_fn() - started}, ticket_id
+
+
 def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
             now_fn=time.monotonic, build_plan_fn=None) -> dict:
     """排队获取额度：返回 `{"plan", "lease_id", "mem_mib", "cpu_weight",
@@ -354,75 +405,30 @@ def acquire(request: dict, snapshot_sampler=None, wait_s: float = 180.0,
             if now >= deadline:
                 if ticket_id is not None:
                     _remove_held(ticket_id)
-                raise LedgerWaitTimeout(
-                    f"perf budget wait exceeded {wait_s}s "
-                    f"(entry={request.get('entry')})",
-                    cap_s=wait_s,
-                    source="perf budget wait: machine ledger")
+                raise _acquire_deadline_error(request, wait_s)
             granted_result = None
             try:
-                with _Coordinator(root):
-                    leases, tickets = _scan_locked(
-                        root, now_fn(),
-                        _model.POLICY["ticket_expiry_grace_s"])
-                    committed = _committed_from(leases)
-                    lease_pids = [int(h.get("pid", 0)) for h in leases
-                                  if int(h.get("pid", 0)) > 0]
-                    committed["now_mono"] = now_fn()
-                    committed["leases"] = leases
+                committed, lease_pids = _acquire_first_scan(root, now_fn)
                 # ② PSS 在锁外读取（复核 H7）
                 u_mib = pss_sum_mib(lease_pids) if lease_pids else 0
                 committed["u_mib"] = min(u_mib, committed["mem_mib"]) \
                     if committed["mem_mib"] else 0
-                # ③ 票据管理：挂票纳入协调锁临界区（os.open→flock 微窗
-                # 内对端 mutating 扫描会把无锁新文件判「空闲」误删，实测
-                # 可破坏首入队先服务）
+                # ③ 票据管理：挂票纳入协调锁临界区（os.open→flock 微窗内对端 mutating 扫描会把无锁新文件判「空闲」误删，实测可破坏首入队先服务）
                 if ticket_id is None:
                     with _Coordinator(root):
                         ticket_id, _fd = _create_ticket(
                             root, pid, now_fn(), deadline, need_mem=need_mem)
                 with _Coordinator(root):
-                    leases, tickets = _scan_locked(
-                        root, now_fn(),
-                        _model.POLICY["ticket_expiry_grace_s"])
-                    committed = _committed_from(leases)
-                    committed["u_mib"] = min(u_mib,
-                                             committed["mem_mib"]) \
-                        if committed["mem_mib"] else 0
-                    committed["now_mono"] = now_fn()
-                    committed["leases"] = leases
+                    committed, tickets = _acquire_second_scan(
+                        root, now_fn, u_mib)
                     plan = build_plan_fn(request, snapshot_sampler(),
                                          committed)
                     committed["room_mib"] = _self_room_mib(
                         request, snapshot_sampler, committed,
                         build_plan_fn, plan)
-                    k = int(plan["effective"]["granted"])
-                    if k >= 1 and _fair_to_grant(
-                            tickets, ticket_id, committed, now,
-                            _ticket_need_mem(request)):
-                        # ④ 批准临界区内复查期限（复核 N5：票可能停在
-                        # 查完期限之后被对端清理，绝不越过期限成交）
-                        if now_fn() >= deadline:
-                            raise LedgerWaitTimeout(
-                                f"perf budget wait exceeded {wait_s}s "
-                                f"(entry={request.get('entry')})",
-                                cap_s=wait_s,
-                                source="perf budget wait: machine "
-                                       "ledger")
-                        my_ticket = ticket_id
-                        if my_ticket is not None:
-                            _remove_held(my_ticket)
-                            ticket_id = None
-                        lease_id = _grant_lease(root, plan, pid,
-                                                now_fn(),
-                                                ticket_id=my_ticket)
-                        granted_result = {"plan": plan,
-                                          "lease_id": lease_id,
-                                          "mem_mib": int(
-                                              plan["quota"]["mem_mib"]),
-                                          "cpu_weight": int(
-                                              plan["quota"]["cpu_weight"]),
-                                          "waited_s": now_fn() - started}
+                    granted_result, ticket_id = _acquire_maybe_grant(
+                        request, plan, tickets, ticket_id, committed, now,
+                        root, pid, now_fn, deadline, wait_s, started)
             except CoordinatorBusyError:
                 pass
             if granted_result is not None:
@@ -598,8 +604,7 @@ def extend(lease_id, add_mem, add_cpu,
         return False
     root = budget_root()
     try:
-        # PSS 预热在取协调锁之前（复核 R4 低 2：首次扩容不在锁内做
-        # 完整 /proc 扫描；取锁后同 pid 集合命中秒级缓存）
+        # PSS 预热在取协调锁之前（复核 R4 低 2：首次扩容不在锁内做完整 /proc 扫描；取锁后同 pid 集合命中秒级缓存）
         try:
             warm = scan_committed(root, create=False, mutate=False)
             _pss_cached([int(h.get("pid", 0)) for h in
@@ -715,6 +720,33 @@ def register_worker_cleanup(fn) -> None:
     _WORKER_CLEANUP_HOOKS.append(fn)
 
 
+def _close_inherited_ledgers(inherited_identities) -> None:
+    targets = set()
+    for item in inherited_identities or []:
+        if isinstance(item, (tuple, list)) and len(item) == 2:
+            try:
+                targets.add((int(item[0]), int(item[1])))
+            except (TypeError, ValueError):
+                continue
+    if not targets:
+        return
+    with contextlib.suppress(OSError):
+        for name in sorted(os.listdir("/proc/self/fd"),
+                           key=lambda s: int(s)):
+            try:
+                n = int(name)
+            except ValueError:
+                continue
+            if n in (0, 1, 2):
+                continue
+            try:
+                st = os.stat(f"/proc/self/fd/{name}")
+                if (st.st_dev, st.st_ino) in targets:
+                    os.close(n)
+            except OSError:
+                continue
+
+
 def worker_init(inherited_identities: list, parent_pid: int,
                 oom_score_adj: int) -> None:
     """池 worker initializer：①按父进程 `os.stat` 预先得出的
@@ -728,47 +760,19 @@ def worker_init(inherited_identities: list, parent_pid: int,
     下 `getppid` 指向 forkserver，改用
     `multiprocessing.parent_process().is_alive()`）；④写自身
     `oom_score_adj`（失败仅记录）。"""
-    targets = set()
-    for item in inherited_identities or []:
-        if isinstance(item, (tuple, list)) and len(item) == 2:
-            try:
-                targets.add((int(item[0]), int(item[1])))
-            except (TypeError, ValueError):
-                continue
-    if targets:
-        try:
-            for name in sorted(os.listdir("/proc/self/fd"),
-                               key=lambda s: int(s)):
-                try:
-                    n = int(name)
-                except ValueError:
-                    continue
-                if n in (0, 1, 2):
-                    continue
-                try:
-                    st = os.stat(f"/proc/self/fd/{name}")
-                    if (st.st_dev, st.st_ino) in targets:
-                        os.close(n)
-                except OSError:
-                    continue
-        except OSError:
-            pass
+    _close_inherited_ledgers(inherited_identities)
     _ACTIVE.clear()
-    try:
+    with contextlib.suppress(Exception):
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)
         libc.prctl(1, 9, 0, 0, 0)  # PR_SET_PDEATHSIG = 1; SIGKILL = 9
-    except Exception:
-        pass
     method = None
     parent_obj = None
-    try:
+    with contextlib.suppress(Exception):
         import multiprocessing
         method = getattr(multiprocessing.current_process(),
                          "_start_method", None)
         parent_obj = multiprocessing.parent_process()
-    except Exception:
-        pass
     gone = False
     if method in ("fork", "spawn") and parent_pid is not None \
             and int(parent_pid) > 0:
@@ -777,19 +781,15 @@ def worker_init(inherited_identities: list, parent_pid: int,
         gone = os.getppid() != int(parent_pid)
     elif parent_obj is not None:
         # forkserver 腿：父进程对象消亡（sentinel 半关）= 创建链已断
-        try:
+        with contextlib.suppress(Exception):
             gone = not parent_obj.is_alive()
-        except Exception:
-            gone = False
     if gone:
         os._exit(128)
-    if oom_score_adj:
-        try:
+    with contextlib.suppress(OSError):
+        if oom_score_adj:
             with open("/proc/self/oom_score_adj", "w",
                       encoding="utf-8") as fh:
                 fh.write(str(int(oom_score_adj)))
-        except OSError:
-            pass
     # SEE-1802 返修（高 3）：credit 重置 1 份；钩子清 fork 继承会话状态。
     worker_engine_credit()
     for _hook in list(_WORKER_CLEANUP_HOOKS):

@@ -100,6 +100,18 @@ See [measure-map-failures.md](measure-map-failures.md).
   meet these through `mutation --dry-run`: the
   `attribution_map_missing_or_stale` plan problem carries them as
   `evidence.reason`, with `evidence.would_refresh` and `evidence.last_cost`.
+- With a ledger present, `status` additionally returns `mismatches` (structured
+  map-factor and record-mismatch entries, not truncated) and `stale_records`
+  (`{identity, lane, key, reasons}`), appends `ledger_record:...` strings to
+  `factors`, and reports `reason="ledger_records_stale"` when only ledger records
+  are stale (`would_refresh` is `"increment"` in that case; without a ledger the
+  keys and behavior above are unchanged). On write-back, incremental renewal
+  updates only identities that actually ran plus zero-hit clearing and explicit
+  drops, and inherits un-rerun records from the pre-renewal snapshot digests
+  rather than current disk hashes; full-arm write-backs prune vanished
+  identities (a GUT-only `gut_fallback` leaves Gherkin pointers untouched).
+  Python `select_tests` consumes this to return `scripts`, `expired_unfilled`
+  and `sources`.
 - `GQT_ATTRIBUTION_MAP_MODE=off` is the diagnostic switch that suppresses
   automatic map renewal: an existing fresh map is still consumed, but a
   missing map is a named error (`no_attribution_map`, or

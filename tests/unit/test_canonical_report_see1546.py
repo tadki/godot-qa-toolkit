@@ -1139,21 +1139,22 @@ def test_gherkin_repeats_nonconvergence_reported_with_bound(
     sp.run = FakeGodot(project)
 
     real_merged = arms_stage._read_hits_merged
+    grow_reads: dict = {}
 
     def growing_merged(root, run_uuid, rel, manifest, xdg_homes,
                        retain_dir=None, consume=True):
         hits, probes = real_merged(root, run_uuid, rel, manifest, xdg_homes,
                                    retain_dir=retain_dir, consume=consume)
-        # §SPEC-063f：rep 序号只解析 XDG basename（合法 TMPDIR 含 -r15-
-        # 时不得把父目录误判为 rep 轮次）
-        if xdg_homes:
-            base = Path(sorted(xdg_homes)[-1]).name
-            m = re.search(r"(?:^|-)r(\d+)-", base)
-            rep = int(m.group(1)) if m else 0
-            if rep > 0 and manifest:
-                extra = min(manifest[-1], max(hits) + rep) if hits else \
-                    manifest[0]
-                hits = set(hits) | {int(extra)}
+        # SEE-1810 保真度（DEF-4 同组）：槽化后腿 rep 复用同一固定 XDG
+        # 目录（exec_slot.rep_env_for），rep 序号不再可由 basename 解析
+        # （旧 §SPEC-063f basename 解析随槽化退役）——逐轮新增改按读回
+        # 次序模拟：第 k 次读回 = 第 k 轮，第 1..k-1 轮各发现一个新命中
+        grow = grow_reads.get(rel, 0)
+        grow_reads[rel] = grow + 1
+        if grow > 0 and manifest:
+            extra = min(manifest[-1], max(hits) + grow) if hits else \
+                manifest[0]
+            hits = set(hits) | {int(extra)}
         return hits, probes
 
     monkeypatch.setattr(arms_stage, "_read_hits_merged", growing_merged)

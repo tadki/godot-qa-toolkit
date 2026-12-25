@@ -107,6 +107,22 @@ def classify_in_gut_dir(rel: str, face: dict,
     return None
 
 
+def is_gut_executed(rel: str, face: dict, excluded_dirs: list) -> bool:
+    """``rel`` 是否 GUT 会当测试执行的脚本（SEE-1804 自
+    ``map_decision._is_gut_executed`` 零行为搬移为公开函数，作 gdself
+    闭包终端判据——helper/mock 可穿透，可执行测试是终端）。
+    未配 gutconfig（dirs 空）→ 沿用既有零配置默认判据（``tests/`` 树
+    ``test_`` 前缀；决策 9 零配置默认行为不变）。"""
+    # 只收 `.gd` 脚本——gut 目录下 `test_` 开头的非脚本文件（如
+    # `test_x.tscn`）不是 GUT 会执行的测试。
+    if rel.rsplit(".", 1)[-1] != "gd":
+        return False
+    if not face.get("dirs"):
+        return rel.startswith("tests/") and Path(rel).name.startswith(
+            face.get("prefix") or "test_")
+    return classify_in_gut_dir(rel, face, excluded_dirs) == "test"
+
+
 def collect_test_scripts(root, dirs, face: dict,
                          excluded_dirs: list) -> list[str]:
     """给定面目录（``res://`` 或相对形态，可多个），返回 GUT 对同一面

@@ -74,6 +74,18 @@ CODE_NOISE_RE = re.compile(
 # 的原样路径，投影折叠交调用方）
 _AUTOLOAD_ENTRY_RE = re.compile(r'^(\w+)\s*=\s*"\*?(res://[^"]+)"')
 
+# 列 0 const 字符串声明（SEE-1804 常量表：``: String =`` 与 ``:=`` 两形，
+# 值为单个字符串字面量；缩进声明不收——调用方在剥注释文本上匹配，行尾
+# 注释已剥成空格）
+CONST_STRING_DECL_RE = re.compile(
+    r"^const\s+([A-Za-z_]\w*)\s*(?::\s*[A-Za-z_]\w*)?\s*(?::=|=)\s*"
+    r"(?:\"((?:\\.|[^\"\\])*)\"|'((?:\\.|[^'\\])*)')\s*$",
+    re.MULTILINE)
+
+# load/preload 调用点起始（实参区间由括号配平界定，不锚右括号——插值
+# 形态 load("res://x/%s.gd" % id) 同样成点）
+_LOAD_CALL_START_RE = re.compile(r"\b(?:preload|load)\s*\(")
+
 
 def strip_noise(text: str) -> str:
     """单遍扫描剥除注释与字符串字面量（替换为空格保位）。
@@ -107,6 +119,88 @@ def strip_noise(text: str) -> str:
             out.append(c)
             i += 1
     return "".join(out)
+
+
+def _scan_string_end(text: str, i: int, quote: str, n: int) -> int:
+    """字符串字面量内层扫描：转义跨两字符，遇闭合引号返回其起点。
+
+    未闭合（EOF）时返回循环终值——转义越界可 > n，调用方 ``min`` 保位。"""
+    while i < n:
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text.startswith(quote, i):
+            return i
+        i += 1
+    return i
+
+
+def strip_comments(text: str) -> "tuple[str, list[tuple[int, int]]]":
+    """剥除注释（字符替换为空格保位），返回 (文本, 字符串字面量区间)。
+
+    与 ``strip_noise`` 同一状态机形状（引号/转义/三引号交替处理），但
+    字符串本体原样保留；区间为剥注释后文本内的 (start, end)——不含
+    引号、指向字面量值。SEE-1804：gdself 据此把「注释之外的全部
+    res:// 字符串」与「load 调用点」分开取。"""
+    out: list[str] = list(text)
+    spans: list[tuple[int, int]] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "#":
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+        elif c in "\"'":
+            start = i
+            triple = text[i:i + 3] == c * 3
+            quote = c * 3 if triple else c
+            width = len(quote)
+            i += width
+            i = _scan_string_end(text, i, quote, n)
+            spans.append((start + width, min(i, n)))
+            i += width
+        else:
+            i += 1
+    return "".join(out), spans
+
+
+def erase_strings(text: str, spans: "list[tuple[int, int]]") -> str:
+    """把 ``strip_comments`` 给出的字面量区间抹成空格（换行保位）。
+
+    产物专供 ``iter_load_calls`` 的括号配平：串内括号不再干扰。"""
+    out: list[str] = list(text)
+    for a, b in spans:
+        for k in range(a, b):
+            if out[k] != "\n":
+                out[k] = " "
+    return "".join(out)
+
+
+def iter_load_calls(code: str) -> Iterator["tuple[int, int]"]:
+    """``load``/``preload`` 调用点实参区间（抹串文本上括号配平）。
+
+    在字符串已抹除的文本上枚举，串内括号不再干扰配平；yield (起, 止)
+    ——不含括号本身，坐标与入参文本一致。括号不闭合的残缺调用跳过。"""
+    for m in _LOAD_CALL_START_RE.finditer(code):
+        depth = 1
+        j = m.end()
+        n = len(code)
+        while j < n and depth:
+            c = code[j]
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            j += 1
+        if depth == 0:
+            yield m.end(), j - 1
+
+
+def has_dot_dir(rel: str) -> bool:
+    """相对路径的任一目录段以点开头（SEE-1804：gdself 索引不收录点
+    开头的遗留临时目录；文件名本身以点开头不算目录段）。"""
+    return any(part.startswith(".") for part in rel.split("/")[:-1])
 
 
 def iter_project_sources(root: Path) -> Iterator[tuple[Path, str]]:

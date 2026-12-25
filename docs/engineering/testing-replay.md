@@ -37,6 +37,10 @@ Godot 版本、GUT 版本（addon `plugin.cfg` 的 `version`）、gqt 提交、�
 录制件不过期、无需重录；`arms` 等其他语义字段仍参与指纹，Godot / GUT 版本漂移
 仍按下表判红。
 
+**账本与运行期目录的快照/指纹口径（D-017）。** `PRUNE_GLOBS` 剪除 `.qa-cache/gqt-exec-slots` 与 `.qa-cache/gqt-canonical-backups`（隔离槽与备份目录不进快照）；`.qa-cache/ledger-v1/`（入 `_FINGERPRINT_SKIP_PREFIXES`）与 `.qa-cache/attr-durations-latest.json`（入 `_FINGERPRINT_SKIP_FILES`）**进 `template_snapshot` 但不进 `template_fingerprint`**（账本对象含 `duration_s`、耗时缓存含逐 run 耗时与 `wall_ts`），模板件 `content_classes` 登记这两类。模板 `template_fingerprint` 保持 31 键（含 `.qa-cache/attribution-map.json`）。
+
+**回放时的账本工具链身份对齐（§SPEC-018）。** `run_case_replay` 在同一 `CaseEnv` 窗口内先调 `realign_template_map_toolchain`，再调 `tests/support/r6_replay_flow.py` 的 `realign_ledger_toolchain`：后者在回放环境 `report_recipe_hash` 与录制值不同时，重写账本记录的 `env_subkey.report_recipe_hash`、按当前 `input_files` 重算 `key`、更新两张指针表与 `heads.meta.report_recipe_hash`（无账本或哈希不可得时不动），使账本与兼容图用同一套工具链身份过读门。耗时采集对注册表的旁读走 `_read_registries_peek`（`consume=False`），不占 `registries` 录制条目；槽内拉起路径在 `replay_seam` 签名中归一化。审计账本输入是否落在快照内时，口径为**「文件输入全部 ∈ 快照键集」**（`input_files` 的 `"\u0000decl_deps"` 是声明列表摘要保留键，不是文件输入）。
+
 **加载即自检，下列情况具名失败：**
 
 | 情况 | 报错里的具名面 |

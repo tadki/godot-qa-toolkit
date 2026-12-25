@@ -396,21 +396,26 @@ class FakeGodot:
         cmd = " ".join(argv)
         if "gut_cmdln.gd" not in cmd:
             return self.real_run(*a, **k)
-        hook = self.root / "addons" / "gqt_cov_pre_hook.gd"
+        # SEE-1810 保真度（DEF-4）：槽化后插桩文本与钩子只在执行根
+        # （`--path` 槽）内——取证按执行根，缺省回落构造根
+        from tests.support.execroot import exec_root_of
+
+        exec_root = exec_root_of(cmd, self.root)
+        hook = exec_root / "addons" / "gqt_cov_pre_hook.gd"
         self.pre_hook_texts.append(
             hook.read_text(encoding="utf-8") if hook.is_file() else "")
         self.ctx_at_gut.append(
-            (self.root / "addons" / "gqt_cov_ctx.gd").is_file())
+            (exec_root / "addons" / "gqt_cov_ctx.gd").is_file())
         env = k.get("env") or {}
         xdg = env.get("XDG_DATA_HOME")
         if xdg:
-            pg = (self.root / "project.godot").read_text(encoding="utf-8")
+            pg = (exec_root / "project.godot").read_text(encoding="utf-8")
             proj = re.search(r'config/name\s*=\s*"([^"]+)"', pg).group(1)
             dest = Path(xdg) / "godot" / "app_userdata" / proj
             dest.mkdir(parents=True, exist_ok=True)
         else:
-            dest = self.root
-        for gd in self.root.glob("src_game/*.gd"):
+            dest = exec_root
+        for gd in exec_root.glob("src_game/*.gd"):
             src = gd.read_text(encoding="utf-8")
             probe_ids = set(re.findall(
                 r"__qa_cov_probe_m_[0-9a-f]{8}\[(\d+)\] = 1", src))

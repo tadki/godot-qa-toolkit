@@ -9,7 +9,14 @@ from __future__ import annotations
 
 
 class MapContractError(Exception):
-    """map 契约违反（视图构造期断言失败 / refresh 失败不装半成品）。"""
+    """map 契约违反（视图构造期断言失败 / refresh 失败不装半成品）。
+
+    SEE-1805：不新鲜拒绝时随异常携带账本级结构化失配清单（``mismatches``
+    每项含 identity/kind/file/reason）与过期记录摘要
+    （``stale_records``）；无账本路径保持 None（旧消费方零感知）。"""
+
+    mismatches = None
+    stale_records = None
 
 
 class MapLockWaitTimeoutError(MapContractError):

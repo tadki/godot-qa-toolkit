@@ -6,10 +6,16 @@
 prefilter）/ risk 等只读消费方改走本入口（`map_contract.view` 为公共
 门面再导出）。
 
+SEE-1805：不新鲜拒绝时异常携带账本级 ``mismatches``/``stale_records``
+（消息含 factors 全部具体文件与原因）；fresh 且有账本时与 `status`
+共用同一投影视图（`st["view"]`，同口径零二次构造）；另薄委托
+`line_to_features`/`select_tests`（唯一实现 ledger_query，旧签名零变）。
+
 依赖允许集（r2 §3-P3d）：map_status / map_view / map_source（map_path
-与 `_load_map_doc` 打桩缝）/ map_errors（具名错误）。不 import
-map_contract / verdict_source / map_build / map_generate 或
-measurement 执行模块——只读层无反向边（SCC ≤13/27 硬门禁）。
+与 `_load_map_doc` 打桩缝）/ map_errors（具名错误）/ ledger_query（薄
+委托，单向）。不 import map_contract / verdict_source / map_build /
+map_generate 或 measurement 执行模块——只读层无反向边（SCC ≤13/27
+硬门禁）。
 """
 from __future__ import annotations
 
@@ -27,7 +33,7 @@ def view(project_root: str) -> MapView:
 
     fresh 且三断言通过 → MapView（含 map_path 披露）；不新鲜、缺键、
     视图构造失败 → 具名 `MapContractError`（消费方按不新鲜处理，由
-    prepare 重建）。"""
+    prepare 重建）；SEE-1805 起异常附 `mismatches`/`stale_records`。"""
     # map_path / _load_map_doc 为函数内延迟 import（读侧装载单源在
     # map_source；装载打桩点在 map_status / map_contract 模块属性）
     # ——不是冗余绑定。
@@ -41,9 +47,18 @@ def view(project_root: str) -> MapView:
             "command with preparation (e.g. measure coverage) to build it")
     st = status(root, [])
     if not st.get("fresh"):
-        raise MapContractError(
+        err = MapContractError(
             "attribution map is not fresh: "
             + "; ".join(st.get("factors") or []))
+        err.mismatches = st.get("mismatches") or list(
+            st.get("factors") or [])
+        err.stale_records = st.get("stale_records")
+        raise err
+    from .ledger_store import read_heads
+
+    if read_heads(root) is not None and isinstance(st.get("view"),
+                                                   MapView):
+        return st["view"]
     try:
         from .map_source import _load_map_doc
         doc = _load_map_doc(root)
@@ -54,3 +69,24 @@ def view(project_root: str) -> MapView:
         raise MapContractError(
             "attribution map judged fresh but view construction failed "
             "— treating as stale; prepare will rebuild")
+
+
+def line_to_features(project_root: str, rel: str, line: int) -> dict:
+    """D11 新增公开查询薄委托（唯一实现 ledger_query）：按行查覆盖它的
+    测试与 feature，过期显式标出。"""
+    from .ledger_query import line_to_features as _impl
+
+    return _impl(project_root, rel, line)
+
+
+def select_tests(project_root: str, changed_files=None, *,
+                 include_declared=True, include_static=True,
+                 env_subkey_provider=None) -> dict:
+    """R5 选测接口薄委托（唯一实现 ledger_query）：选中脚本、过期未补
+    记录、每条选择来源。"""
+    from .ledger_query import select_tests as _impl
+
+    return _impl(project_root, changed_files,
+                 include_declared=include_declared,
+                 include_static=include_static,
+                 env_subkey_provider=env_subkey_provider)

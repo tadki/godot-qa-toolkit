@@ -126,7 +126,10 @@ class TestFourSourceBoundaries:
                '[ext_resource type="Script" '
                'path="res://systems/item/item_data.gd" id="1"]\n')
         idx = build_index(str(root))
-        assert idx["files"]["res://scenes/bad.tscn"]["lits"] == []
+        # SEE-1804：lits 收全部 ext_resource 的 res:// 路径——非 .gd 的
+        # 贴图绑定同样入表（缺 path= 的行仍不收）
+        assert idx["files"]["res://scenes/bad.tscn"]["lits"] == \
+            ["res://icon.png"]
         assert "res://systems/item/item_data.gd" in \
             idx["files"]["res://scenes/vm.tres"]["lits"]
         out = _query(root, "res://systems/item/item_data.gd")
@@ -319,14 +322,17 @@ class TestDynamicFallbackDisclosure:
 
 
 class TestUnresolvedReasonLadder:
-    """分类阶梯唯一出处直测：consumers > hub > dynamic > uid > no_tests。
+    """分类阶梯唯一出处直测：consumers > hub > dynamic > unindexed >
+    uid > no_tests（SEE-1804 起新增未索引一档）。
 
     hub/dynamic 两档经公开 API 不可达（hub_truncated / dynamic_hits > 0
     蕴含 consumers 非空）——防御性披露分支；直测防实现改动后静默失序。
     """
 
     def test_priority_ladder(self):
-        idx = {"uid_literals": 2}
+        idx = {"uid_literals": 2,
+               "files": {"res://systems/orphan.gd": {},
+                         "res://scenes/v.tscn": {}}}
         key = "res://systems/orphan.gd"
         assert _unresolved_reason([], 1, 0, idx, key) == "hub_truncated"
         assert _unresolved_reason([], 0, 3, idx, key) == "dynamic_dir"
@@ -334,6 +340,10 @@ class TestUnresolvedReasonLadder:
         assert _unresolved_reason([], 0, 0, idx, key) == "uid_literal"
         assert _unresolved_reason([], 0, 0, idx,
                                   "res://scenes/v.tscn") == "no_tests"
-        assert _unresolved_reason([], 0, 0, {"uid_literals": 0},
-                                  key) == "no_tests"
+        assert _unresolved_reason([], 0, 0, {"uid_literals": 2, "files": {}},
+                                  key) == "unindexed_target"
+        assert _unresolved_reason(
+            [], 0, 0,
+            {"uid_literals": 0,
+             "files": {"res://systems/orphan.gd": {}}}, key) == "no_tests"
         assert _unresolved_reason([{"res": "x"}], 5, 5, idx, key) is None

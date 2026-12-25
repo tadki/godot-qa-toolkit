@@ -778,7 +778,10 @@ def _inherited_records(root, arm, before_payload, before_doc, before_verdicts,
                        sha_cache=None, feature_rels=None):
     """首次接增量的继承记录（H-6(b)）：两车道行表身份 **与 verdicts 中
     该臂不在行表的红原始键** 全部继承；input_files 取 before_doc 快照
-    sha（缺键回落当前盘一次）；未重跑、未删除身份才继承。"""
+    sha（缺键回落当前盘一次）；未重跑、未删除身份才继承。
+    ``ran_bases``/``dropped_scripts`` 口径随臂（同
+    ``_inherited_line_records`` 的 ``dropped_keys``）：GUT 是 rerun
+    basename 与完整 rel，Gherkin 是 feature 键。"""
     records: "list[dict]" = []
     records.extend(_inherited_line_records(
         root, arm, before_payload, before_doc, before_verdicts,

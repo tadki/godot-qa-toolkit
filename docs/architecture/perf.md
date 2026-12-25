@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`（公开面 `perf.py`，内部件 `_perf_entry.py` / `_perf_ledger.py` / `_perf_model.py` / `_perf_probe.py` / `_perf_run.py`）
 > **关联契约**：`docs/contracts/envelope.md`（等待上限与 `summary.perf`）、`docs/contracts/mutation-disclosures.md`（`jobs_limit_reason`）、`docs/contracts/measure-map.md`、`docs/contracts/gut-and-doctor.md`
 > **关联决策**：[ADR-0030](../adr/0030-dynamic-concurrency-cap-via-perf-and-machine-ledger.md)
-> **核对基准**：2026-12-26，源码 `c1577fe2`。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-26，源码 `c1577fe2`（`--help` 文案与 docstring 的同步见 PR #138 后续提交）。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -74,7 +74,6 @@ flowchart LR
 
 ## 6. 已知限制
 
-- `gqt mutation --jobs` 与 `gqt gut run --jobs` 的 `--help` 仍印旧公式 `default = max(2, cpu//2)`；修正需改源码，待 Owner 裁决（D-014，SEE-1811）。
-- `mutation/executor.py` 的 `_impl_parallel_envelope` 与 `run_mutation_files` 圈复杂度大于 15；待 Owner 裁决（D-012，SEE-1811）。
+- `mutation/executor.py` 的 `_impl_parallel_envelope` 与 `run_mutation_files` 圈复杂度大于 15；由 SEE-1814 重构一并治理（Owner 2026-12-26 裁决）。
 - `perf.open_command_scope()` 无配对保护：同线程嵌套 `cli.main` 时内层释放会关掉外层作用域；仓内产品路径无此形态。
 - 旧版 gqt 进程与其它负载不入账，只经可用内存与 `load1` 间接计入预算。

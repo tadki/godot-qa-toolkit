@@ -16,8 +16,8 @@
   ``include_subdirs``）+ ``tests.exclude`` 排除目录——mock/helper 之类
   非测试脚本不进面（§SPEC-002 ①）。
 - 分片：脚本排序后均衡切 ``min(jobs, 脚本数)`` 片，计划确定并披露；
-  ``--jobs`` 缺省 ``max(2, cpu//2)``（与并发闸容量同源公式）；
-  ``--jobs 1`` 是单片串行。
+  ``--jobs`` 缺省请求 ``max(2, cpu//2)``（与并发闸容量同源公式），生效片数
+  由性能预算计划给出；``--jobs 1`` 是单片串行。
 - 通道：只有一片且冷通道可表达选面（full / 显式目录 / 单脚本）→ 冷通道
   （``Workspace.real`` + ``isolation="fresh"``——argv 与原生 ``gut_cmdln``
   直跑同形，对拍锚）；其余每片各建一个影子槽（``create_slot``）+ 常驻

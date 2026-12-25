@@ -2,7 +2,7 @@
 
 - **状态**：Accepted
 - **日期**：2026-12-23（Owner 裁决：审定设计方案并确认按实施计划开工）；补录于 2026-12-26
-- **关联**：SEE-1796（设计与实施）、SEE-1800 / SEE-1802 / SEE-1803 / SEE-1809 / SEE-1811（实施与验收）；PR 待建（分支 `shared/SEE-1796`）
+- **关联**：SEE-1796（设计与实施）、SEE-1800 / SEE-1802 / SEE-1803 / SEE-1809 / SEE-1811（实施与验收）；PR #138（分支 `shared/SEE-1796`）
 
 ## 背景
 
@@ -45,4 +45,4 @@ Owner 于 2026-12-23 裁决采用下列方案（Owner 2026-12-25 追加入口收
   - 新增或改动预算获取点必须经 `resolve_entry_plan`（或 `thread_window_plan`）取计划，不得直连 `ask`。
   - 程序化直调命令处理器（绕过 `cli.main`）不自动投影命令级 `summary.perf`，需要时显式调用 `perf.open_command_scope()`；此项为 Leader 裁决（D-010），Owner 终批可推翻。
   - 旧版 gqt 进程与其它负载不入账，只经可用内存与 `load1` 间接计入。
-  - 已知未同步：`gqt mutation --jobs` 与 `gqt gut run --jobs` 的 `--help` 仍印旧公式 `default = max(2, cpu//2)`，修正需改源码，待 Owner 裁决（D-014）；`mutation/executor.py` 有两项 `cc>15`，待 Owner 裁决（D-012）。
+  - `--jobs` 的 `--help` 默认并发文案已同步为动态上限口径（Owner 2026-12-26 裁决：修改后再合并）；`mutation/executor.py` 有两项 `cc>15`，由 SEE-1814 重构一并治理（Owner 2026-12-26 裁决）。

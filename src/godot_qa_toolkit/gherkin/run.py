@@ -464,10 +464,12 @@ def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
     """单腿 headless 拉起原语（§SPEC-019 HIGH-3 隔离 + 全局闸 + spawn）——
     包内共享实现（SEE-1770 §SPEC-003 B3）：一次性隔离环境 → 以项目根为
     锚的并发闸（等待上限取 ``gate_wait(timeout_s)[0]``）→ 跑
-    ``--headless`` 的一个脚本。**不翻译异常**——超时 / 等槽超限 / 二进制
-    配置错误原样上抛，翻译归各消费方：run/suite/mutate 三处
-    ``GherkinRunError`` 文案主体逐字不变；addon 的 catch-all 形态含原
-    异常类名，不可经翻译。
+    ``--headless`` 的一个脚本。**除性能预算引擎门拒绝外不翻译异常**——
+    超时 / 等槽超限 / 二进制配置错误原样上抛，翻译归各消费方：
+    run/suite/mutate 三处 ``GherkinRunError`` 文案主体逐字不变；addon 的
+    catch-all 形态含原异常类名，不可经翻译。唯一例外：perf 引擎门的
+    ``EngineSlotDenied`` 在此转成与等槽超限同形的 ``GateWaitTimeoutError``
+    （source=perf engine gate: credit/slot），由消费方既有的等槽翻译接管。
 
     五个引擎原语由调用方显式传入：测试按消费方模块属性打补丁（run_mod /
     addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让

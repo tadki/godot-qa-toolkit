@@ -26,6 +26,12 @@ from .map_status import status
 from .map_view import MapView
 
 
+def view_from_doc(project_root: str, doc: dict, map_path: str = "") -> MapView:
+    """用已对齐文档构造薄只读视图（构造期三断言单源；写回收口用）。"""
+    return MapView(str(Path(project_root).resolve()), doc,
+                   map_path=map_path)
+
+
 def view(project_root: str) -> MapView:
     """C3-R18（定案 22）：只读取视图的唯一入口（零续新、零写盘）——
     map 模块之外不得裸读/自行查路径。P3d 起唯一实现在本只读层

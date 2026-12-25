@@ -95,8 +95,11 @@ def _missing_feature_item(key: str, rel: str) -> dict:
         "file": rel, "reason": MISSING_RECORD, "feature_key": key}
 
 
-def _missing_gherkin(root: str, heads: dict, records: list) -> list:
-    if not _gherkin_active():
+def _missing_gherkin(root: str, heads: dict, records: list,
+                     active: "bool | None" = None) -> list:
+    if active is None:
+        active = _gherkin_active()
+    if not active:
         return []
     recorded = _recorded_feature_keys(records)
     excluded = set(toolchain_face.gherkin_excluded_feature_keys(root))
@@ -104,6 +107,25 @@ def _missing_gherkin(root: str, heads: dict, records: list) -> list:
     return [_missing_feature_item(key, rel)
             for key, (rel, _sha) in sorted(disk.items())
             if key not in recorded and key not in excluded]
+
+
+def _is_gherkin_ident(ident) -> bool:
+    return str(ident or "").startswith("gherkin://")
+
+
+def _drop_gherkin(items) -> list:
+    return [x for x in items or () if not _is_gherkin_ident(x.get("identity"))]
+
+
+def _filter_inactive_gherkin(state: dict, active: bool) -> dict:
+    """Gherkin 臂当前停用时该臂记录冻结且豁免：不参与新鲜度判定/计划。"""
+    if active:
+        return state
+    mismatches = _drop_gherkin(state.get("mismatches"))
+    stale = _drop_gherkin(state.get("stale_records"))
+    missing = _drop_gherkin(state.get("missing"))
+    return {**state, "fresh": not mismatches, "mismatches": mismatches,
+            "stale_records": stale, "missing": missing}
 
 
 def _missing_mismatch(item: dict) -> dict:
@@ -138,19 +160,21 @@ def records_state(project_root, *, provider=None, sha_cache=None,
                 "missing": [], "targets": _empty_targets()}
     if records is None:
         records = lk.load_ledger_records(root, heads)
+    active = _gherkin_active()
     rec = lk.collect_ledger_record_mismatches(
         root, env_subkey_provider=provider, records=records, heads=heads)
     cache = {} if sha_cache is None else sha_cache
     missing = (_missing_gut(root, heads, records, cache)
-               + _missing_gherkin(root, heads, records))
+               + _missing_gherkin(root, heads, records, active=active))
     mismatches = list(rec["mismatches"])
     stale = [dict(s) for s in rec["stale_records"]]
     for item in missing:
         mismatches.append(_missing_mismatch(item))
         stale.append(_missing_stale(item))
-    return {"fresh": not mismatches, "mismatches": mismatches,
-            "stale_records": stale, "missing": missing,
-            "targets": _empty_targets()}
+    return _filter_inactive_gherkin(
+        {"fresh": not mismatches, "mismatches": mismatches,
+         "stale_records": stale, "missing": missing,
+         "targets": _empty_targets()}, active)
 
 
 def _factor_text(m: dict) -> str:
@@ -300,6 +324,7 @@ def rerun_plan(project_root, *, state=None, provider=None,
     if state is None:
         state = records_state(root, provider=provider, sha_cache=sha_cache,
                               heads=heads, records=records)
+    state = _filter_inactive_gherkin(state, _gherkin_active())
     inputs = _plan_inputs(root, heads, records, state)
     factors = tuple(Factor("ledger", "ledger", _factor_text(m))
                     for m in state.get("mismatches") or ())

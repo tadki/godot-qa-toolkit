@@ -483,6 +483,11 @@ def _load_map_doc(project_root: str) -> dict:
             f"baseline_source=map: attribution map unusable: {e}") from e
 
 
+def load_map_file(path: str | Path) -> dict:
+    """按路径装载地图文件（私有产物/回退路径；校验单源同 load_map）。"""
+    return load_map(path)
+
+
 def load_map(path: str | Path) -> dict:
     try:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))

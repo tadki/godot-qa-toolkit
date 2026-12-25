@@ -362,6 +362,7 @@ class TestH6dReconcile:
             proj, gut_idents=["res://tests/unit/test_a.gd::test_a"],
             script_idents=["res://tests/unit/test_a.gd"])
         doc2["increment"]["rerun_scripts"].append("tests/unit/test_b.gd")
+        doc2["test_verdicts"][ident_b] = {"verdict": "green"}
         li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
                             frozenset())
         rec_b = [r for r in ls.current_records(str(proj), lane="test")
@@ -392,6 +393,7 @@ class TestH6dReconcile:
         gh_arm["file_to_tests"] = {}
         gh_arm["test_to_files"] = {}
         gh_arm["pairs"] = 0
+        doc2["test_verdicts"][gh_ident] = {"verdict": "green"}
         li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
                             frozenset())
         rec = [r for r in ls.current_records(str(proj), lane="test")

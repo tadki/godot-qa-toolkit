@@ -413,7 +413,11 @@ def test_h6c_script_window_zero_hit_cleared(tmp_path):
     # 增量产物：窗口车道零命中（script_to_lines 键删除形态）
     doc2 = _doc(proj, script_idents=[])
     doc2["increment"] = {"rerun_scripts": ["tests/unit/test_a.gd"],
-                         "dropped_scripts": [], "rerun_executions": [],
+                         "dropped_scripts": [],
+                         "rerun_executions": [
+                             {"script": "tests/unit/test_a.gd", "rc": 0,
+                              "evidence": {"executed": [script],
+                                           "pairs": [], "failing": []}}],
                          "gherkin_rerun_features": [],
                          "gherkin_dropped_features": [],
                          "increments_since_full": 1}

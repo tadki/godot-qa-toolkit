@@ -57,19 +57,18 @@ def _stub_increment(calls: dict, *, mutate=None):
         calls["baseline"] = copy.deepcopy(base)
         if mutate is not None:
             mutate(base, plan)
-        if "increment" not in base:
-            base["increment"] = {
-                "mode": "incremental", "reason": None, "changed_files": {},
-                "rerun_scripts": sorted(plan.inputs.gut_rerun),
-                "dropped_scripts": sorted(plan.inputs.gut_dropped),
-                "rerun_sources": {},
-                "gherkin_rerun_features": sorted(
-                    plan.inputs.feature_rerun),
-                "gherkin_dropped_features": sorted(
-                    plan.inputs.feature_dropped),
-                "increments_since_full": 1, "event_counts_stale": True,
-                "arm_exec_s": 0.0, "gherkin_leg_exec_s": 0.0,
-                "rerun_executions": []}
+        base["increment"] = {
+            "mode": "incremental", "reason": None, "changed_files": {},
+            "rerun_scripts": sorted(plan.inputs.gut_rerun),
+            "dropped_scripts": sorted(plan.inputs.gut_dropped),
+            "rerun_sources": {},
+            "gherkin_rerun_features": sorted(
+                plan.inputs.feature_rerun),
+            "gherkin_dropped_features": sorted(
+                plan.inputs.feature_dropped),
+            "increments_since_full": 1, "event_counts_stale": True,
+            "arm_exec_s": 0.0, "gherkin_leg_exec_s": 0.0,
+            "rerun_executions": []}
         Path(out_path).write_text(json.dumps(base, ensure_ascii=False),
                                   encoding="utf-8")
         return {"mode": "incremental"}
@@ -454,3 +453,222 @@ class TestLedgerRenewRound:
             orchestrator.gherkin_arm_disabled()
         with pytest.raises(MapContractError, match="retired"):
             map_status.status(str(proj), [])
+
+    # ─────────── 批 4 窄修：完整通道有效性闸 / 证据写回 / 停用 Gherkin ───────
+
+    def _expire_gut(self, proj: Path) -> None:
+        cfg = json.loads((proj / ".gutconfig.json").read_text())
+        cfg["prefix"] = "check_"
+        (proj / ".gutconfig.json").write_text(json.dumps(cfg),
+                                              encoding="utf-8")
+
+    def test_full_channel_invalid_gut_arm_blocks_writeback(
+            self, tmp_path, monkeypatch):
+        """问题 1①：完整通道产物 GUT 臂 invalid（行表/判定空、excluded
+        空）→ 不写回，GUT 指针/key/对象字节不变、具名失败列出身份、
+        完整通道 1 次、旧导出不变。"""
+        from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.measurement import increment as incr_mod
+
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        monkeypatch.setattr(ledger_renew, "FULL_ARM_ALL_EXPIRED_THRESHOLD",
+                            2)
+        proj = _proj(tmp_path)
+        _two_gut(proj)
+        lp.export_legacy_map(str(proj))
+        map_file = proj / ".qa-cache" / "attribution-map.json"
+        old_export = map_file.read_bytes()
+        heads0 = ls.read_heads(str(proj))
+        ptrs0 = dict(heads0["method_heads"])
+        objs0 = {i: _obj_bytes(proj, ptrs0[i]) for i in (IDA, IDB)}
+        self._expire_gut(proj)
+
+        def _invalid_product(root):
+            doc = _doc(Path(root), gut_idents=[])
+            doc["arms_state"]["gut_full"] = {
+                "state": "invalid",
+                "invalid_reason": "gut arm failed: V2 red"}
+            return doc
+
+        calls: dict = {}
+        monkeypatch.setattr(map_generate, "measure_map_doc",
+                            _stub_full(calls, build_doc=_invalid_product))
+        monkeypatch.setattr(incr_mod, "run_attribution_increment",
+                            lambda *a, **k: (_ for _ in ()).throw(
+                                AssertionError("不得走增量")))
+        with pytest.raises(MapContractError) as ei:
+            mc.refresh(str(proj), [], timeout_s=60)
+        msg = str(ei.value)
+        assert "arm=gut_full" in msg and "state='invalid'" in msg
+        assert "gut arm failed: V2 red" in msg
+        assert IDA in msg and IDB in msg
+        assert {str(s["identity"])
+                for s in (ei.value.stale_records or [])} == {IDA, IDB}
+        assert calls.get("measure") == 1
+        heads1 = ls.read_heads(str(proj))
+        assert heads1["method_heads"] == ptrs0
+        for ident in (IDA, IDB):
+            assert ls.read_object(str(proj), ptrs0[ident])["key"] == \
+                ptrs0[ident]
+            assert _obj_bytes(proj, ptrs0[ident]) == objs0[ident]
+        assert map_file.read_bytes() == old_export
+
+    def test_full_channel_unproven_identity_keeps_old_pointer(
+            self, tmp_path, monkeypatch):
+        """问题 1②：产物 valid 但 test_b 既不在行表也不在判定表 → 该
+        身份旧指针/对象不变，test_a 照常更新，最终具名失败。"""
+        from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.measurement import increment as incr_mod
+
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        monkeypatch.setattr(ledger_renew, "FULL_ARM_ALL_EXPIRED_THRESHOLD",
+                            2)
+        proj = _proj(tmp_path)
+        _two_gut(proj)
+        lp.export_legacy_map(str(proj))
+        map_file = proj / ".qa-cache" / "attribution-map.json"
+        old_export = map_file.read_bytes()
+        heads0 = ls.read_heads(str(proj))
+        ptr_a0 = heads0["method_heads"][IDA]
+        ptr_b0 = heads0["method_heads"][IDB]
+        obj_b0 = _obj_bytes(proj, ptr_b0)
+        self._expire_gut(proj)
+
+        def _partial_product(root):
+            return _doc(Path(root), gut_idents=[IDA])
+
+        calls: dict = {}
+        seen: dict = {}
+        real_ingest = li.ingest_writeback
+
+        def _capture(root, before, after, full_arms, **kw):
+            seen["inc"] = dict(after.get("increment") or {})
+            return real_ingest(root, before, after, full_arms, **kw)
+
+        monkeypatch.setattr(li, "ingest_writeback", _capture)
+        monkeypatch.setattr(map_generate, "measure_map_doc",
+                            _stub_full(calls, build_doc=_partial_product))
+        monkeypatch.setattr(incr_mod, "run_attribution_increment",
+                            lambda *a, **k: (_ for _ in ()).throw(
+                                AssertionError("不得走增量")))
+        with pytest.raises(MapContractError) as ei:
+            mc.refresh(str(proj), [], timeout_s=60)
+        assert seen["inc"]["rerun_scripts"] == ["test_a.gd"], \
+            "无证据身份不得进 rerun_scripts"
+        assert "refresh still stale after ledger renewal" in str(ei.value)
+        assert IDB in str(ei.value)
+        assert {str(s["identity"])
+                for s in (ei.value.stale_records or [])} == {IDB}
+        assert calls.get("measure") == 1
+        heads1 = ls.read_heads(str(proj))
+        assert heads1["method_heads"][IDA] != ptr_a0, "有证据身份照常更新"
+        assert heads1["method_heads"][IDB] == ptr_b0
+        assert _obj_bytes(proj, ptr_b0) == obj_b0
+        assert map_file.read_bytes() == old_export
+        assert ledger_gate.records_state(str(proj))["fresh"] is False
+
+    def test_writeback_heads_reconcile_no_evidence_keeps_pointer(
+            self, tmp_path, monkeypatch):
+        """问题 1 写回层兜底：rerun_scripts 含 test_b 但产物无任何执行
+        证据（不在行表/判定表/执行账）→ 旧指针不动；有判定表证据的
+        零命中身份仍可替换。"""
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        proj = _proj(tmp_path)
+        _two_gut(proj)
+        heads0 = ls.read_heads(str(proj))
+        ptr_b0 = heads0["method_heads"][IDB]
+        obj_b0 = _obj_bytes(proj, ptr_b0)
+        baseline = lp.project_legacy_doc(str(proj))
+        produced = _doc(proj, gut_idents=[IDA])
+        produced["increment"] = {
+            "rerun_scripts": ["test_a.gd", "test_b.gd"],
+            "dropped_scripts": [], "rerun_executions": [],
+            "gherkin_rerun_features": [], "gherkin_dropped_features": [],
+            "increments_since_full": 1}
+        li.ingest_writeback(str(proj), baseline, produced, frozenset())
+        heads1 = ls.read_heads(str(proj))
+        assert heads1["method_heads"][IDB] == ptr_b0
+        assert _obj_bytes(proj, ptr_b0) == obj_b0
+        # 零命中但有判定表证据：补 lines={} 新记录
+        produced2 = _doc(proj, gut_idents=[],
+                         verdicts={IDB: {"verdict": "green"}})
+        produced2["increment"] = produced["increment"]
+        li.ingest_writeback(str(proj), baseline, produced2, frozenset())
+        rec_b = [r for r in ls.current_records(str(proj), lane="test")
+                 if r["identity"] == IDB][0]
+        assert rec_b["lines"] == {} and rec_b["verdict"] == "green"
+
+    def test_gherkin_paused_freezes_records_and_reopen_reenables(
+            self, tmp_path, monkeypatch):
+        """问题 2：停用 Gherkin 时公共环境变化后 refresh 成功、GUT 更新、
+        Gherkin 记录/指针/对象字节不动、导出无 Gherkin 边与判定；撤销
+        开关后 status 不新鲜列出 Gherkin 记录、refresh 补跑后新鲜。"""
+        from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.measurement import increment as incr_mod
+
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED",
+                           raising=False)
+        proj = _proj(tmp_path)
+        _two_gut(proj, with_gherkin=True)
+        heads0 = ls.read_heads(str(proj))
+        gh_ptr = heads0["method_heads"][GH]
+        gh_obj = _obj_bytes(proj, gh_ptr)
+        pg = (proj / "project.godot").read_text(encoding="utf-8")
+        (proj / "project.godot").write_text(
+            pg.replace("res://autoload/event_bus.gd",
+                       "res://autoload/other_bus.gd"), encoding="utf-8")
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        state = ledger_gate.records_state(str(proj))
+        assert state["fresh"] is False
+        assert {str(s["identity"])
+                for s in state["stale_records"]} == {IDA, IDB}
+        plan = ledger_gate.rerun_plan(str(proj), state=state)
+        assert plan.inputs.feature_rerun == ()
+        calls: dict = {}
+        monkeypatch.setattr(map_generate, "measure_map_doc",
+                            _stub_full(calls))
+        monkeypatch.setattr(incr_mod, "run_attribution_increment",
+                            _stub_increment(calls))
+        out = mc.refresh(str(proj), [], timeout_s=60)
+        assert out["fresh"] is True
+        heads1 = ls.read_heads(str(proj))
+        assert heads1["method_heads"][GH] == gh_ptr
+        assert _obj_bytes(proj, gh_ptr) == gh_obj
+        assert heads1["method_heads"][IDA] != heads0["method_heads"][IDA]
+        map_file = proj / ".qa-cache" / "attribution-map.json"
+        exported = json.loads(map_file.read_text(encoding="utf-8"))
+        assert exported["arms"].get("gherkin") in (None, {})
+        assert not [k for k in exported["test_verdicts"]
+                    if str(k).startswith("gherkin://")]
+        assert exported["arms_state"]["gherkin"]["state"] == "disabled"
+        # 撤销开关：按记录正常判过期并补跑
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED")
+        st = map_status.status(str(proj), [])
+        assert st["fresh"] is False
+        assert any(m.get("identity") == GH for m in st["mismatches"])
+        calls2: dict = {}
+        monkeypatch.setattr(map_generate, "measure_map_doc",
+                            _stub_full(calls2))
+        monkeypatch.setattr(incr_mod, "run_attribution_increment",
+                            _stub_increment(calls2))
+        out2 = mc.refresh(str(proj), [], timeout_s=60)
+        assert out2["fresh"] is True
+        assert ledger_gate.records_state(str(proj))["fresh"] is True
+
+    def test_full_channel_arms_skips_paused_gherkin(self, tmp_path,
+                                                    monkeypatch):
+        """问题 2 重跑计划：臂停用时不把 Gherkin 计入完整通道全臂过期。"""
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED",
+                           raising=False)
+        monkeypatch.setattr(ledger_renew, "FULL_ARM_ALL_EXPIRED_THRESHOLD",
+                            1)
+        proj = _proj(tmp_path)
+        _two_gut(proj, with_gherkin=True)
+        stale = {"stale_records": [
+            {"identity": IDA}, {"identity": IDB}, {"identity": GH}]}
+        monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
+        assert set(ledger_renew.full_channel_arms(str(proj), stale)) == {
+            "gut_full"}
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED")
+        assert set(ledger_renew.full_channel_arms(str(proj), stale)) == {
+            "gut_full", "gherkin"}

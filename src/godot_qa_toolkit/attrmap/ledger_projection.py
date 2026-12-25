@@ -91,6 +91,7 @@ def _collect(root: str, *, heads=None, records=None) -> "dict | None":
     + 函数视图} ∪ red 记录清单；无 heads → None。``meta.arms_state``
     缺席（裸 ``put_records`` 种子）＝无 invalid 声明 → 臂入投影；显式
     ``state != "valid"`` 才剔（§SPEC-015 invalid 臂边不出场）。
+    当前停用的 Gherkin 臂按 disabled 同形（无边、判定不出场）。
     ``heads``/``records`` 可传入同一次装载结果（不重复 read_object）。"""
     if heads is None:
         heads = ls.read_heads(root)
@@ -100,6 +101,17 @@ def _collect(root: str, *, heads=None, records=None) -> "dict | None":
     tables: dict = {}
     reds: "list[dict]" = []
     recs = ls.current_records(root) if records is None else records
+    from .ledger_evidence import gherkin_paused
+
+    if gherkin_paused() and (
+            ls.ARM_GHERKIN in states
+            or any(str(r.get("arm")) == ls.ARM_GHERKIN for r in recs)):
+        states = dict(states)
+        states[ls.ARM_GHERKIN] = {
+            "state": "disabled", "invalid_reason": None,
+            "invalid_evidence": None, "partial": False,
+            "excluded_tests": [], "bundles": 0, "pairs": 0,
+            "probes_fired": 0, "vacuous": False}
     for rec in recs:
         arm = _arm_of_record(rec, states)
         if arm is None:

@@ -55,13 +55,13 @@ def ledger_round_fail(state: dict, *, failed: "list | None" = None) -> None:
 def _ledger_baseline(root: str) -> dict:
     """增量基线取账本投影（已含对齐自检字段）；无投影回退旧图。"""
     from .ledger_projection import project_legacy_doc
-    from .map_source import load_map, map_path
+    from .map_source import default_map_path, load_map_file
 
     baseline = project_legacy_doc(root)
     if isinstance(baseline, dict):
         return baseline
-    path0 = map_path(Path(root))
-    baseline = load_map(path0) if path0 else None
+    path0 = Path(default_map_path(root))
+    baseline = load_map_file(str(path0)) if path0.is_file() else None
     if not isinstance(baseline, dict):
         raise MapContractError(
             "ledger refresh round requires a baseline project/map")
@@ -82,7 +82,7 @@ def _run_increment(root: str, baseline: dict, timeout_s: int, plan,
                    shard_width: int = 6, gherkin_shards: int = 4) -> dict:
     """现有增量腿（私有产物文件，不覆盖兼容图）；账本路径传现值环境
     哈希并跳过旧六面装填前 assert（改 check_view_contract）。"""
-    from .map_source import load_map
+    from .map_source import load_map_file
     from .verdict_source import _prepare_increment_renewal
 
     prod_p, td = _private_product_path(root)
@@ -95,7 +95,7 @@ def _run_increment(root: str, baseline: dict, timeout_s: int, plan,
             renew_budget_source=renew_budget_source,
             shard_width=shard_width, gherkin_shards=gherkin_shards,
             current_env_hashes=True, skip_legacy_fresh_assert=True)
-        return load_map(str(prod_p))
+        return load_map_file(str(prod_p))
     finally:
         _shutil.rmtree(td, ignore_errors=True)
 
@@ -110,26 +110,46 @@ def _arm_identities(heads: dict, arm: str) -> set:
     return ids
 
 
+def _gherkin_paused() -> bool:
+    from .ledger_evidence import gherkin_paused
+
+    return gherkin_paused()
+
+
+def _arm_all_expired(heads: dict, arm: str, expired: set):
+    registered = _arm_identities(heads, arm)
+    if len(registered) < FULL_ARM_ALL_EXPIRED_THRESHOLD:
+        return None
+    if registered - expired:
+        return None
+    return {"arm": arm, "registered": len(registered),
+            "expired": len(registered),
+            "threshold": FULL_ARM_ALL_EXPIRED_THRESHOLD}
+
+
+def _active_arms() -> list:
+    arms = ["gut_full"]
+    if not _gherkin_paused():
+        arms.append("gherkin")
+    return arms
+
+
 def full_channel_arms(root: str, state: dict,
                       plan: "RefreshPlan | None" = None) -> dict:
     """裁定 D：某臂全部在册身份都过期（R 或 M 命中、该臂无未过期记录）
     且在册身份数 ≥ 阈值时，该臂改用现行完整测量通道。只在开跑前判定
-    并具名披露，不改新鲜度语义。返回 ``{arm: 依据}``。"""
+    并具名披露，不改新鲜度语义。当前停用的 Gherkin 臂不计入。
+    返回 ``{arm: 依据}``。"""
     from . import ledger_store as ls
 
     heads = ls.read_heads(root) or {}
     expired = {str(s.get("identity")) for s in state.get("stale_records")
                or () if s.get("identity")}
     chosen: dict = {}
-    for arm in ("gut_full", "gherkin"):
-        registered = _arm_identities(heads, arm)
-        if len(registered) < FULL_ARM_ALL_EXPIRED_THRESHOLD:
-            continue
-        if not (registered - expired):
-            chosen[arm] = {
-                "arm": arm, "registered": len(registered),
-                "expired": len(registered),
-                "threshold": FULL_ARM_ALL_EXPIRED_THRESHOLD}
+    for arm in _active_arms():
+        info = _arm_all_expired(heads, arm, expired)
+        if info is not None:
+            chosen[arm] = info
     return chosen
 
 
@@ -142,7 +162,7 @@ def _run_full_channel(root: str, baseline: dict, timeout_s: int,
     结果只入账本逐记录写回，不借整臂 prune）。"""
     from ..toolchain_face import build_recipe
     from .map_generate import measure_map_doc
-    from .map_source import load_map
+    from .map_source import load_map_file
 
     recipe, error = build_recipe(root)
     if error is not None:
@@ -159,16 +179,15 @@ def _run_full_channel(root: str, baseline: dict, timeout_s: int,
             renew_budget_s=renew_budget_s,
             renew_budget_source=renew_budget_source,
             shard_width=shard_width, gherkin_shards=gherkin_shards)
-        return load_map(str(prod_p))
+        return load_map_file(str(prod_p))
     finally:
         _shutil.rmtree(td, ignore_errors=True)
 
 
 def _export_paths(root: str) -> Path:
-    from .map_source import map_path
+    from .map_source import default_map_path
 
-    return Path(map_path(Path(root)) or str(
-        Path(root) / ".qa-cache" / "attribution-map.json"))
+    return Path(default_map_path(root))
 
 
 def _snapshot_export(root: str) -> "bytes | None":
@@ -191,20 +210,105 @@ def _restore_export(root: str, before: "bytes | None") -> None:
         p.write_bytes(before)
 
 
-def _attach_increment(produced: dict, baseline: dict, plan) -> dict:
-    """完整通道产物无 ``increment`` 块：按本轮过期计划附上逐记录写回
-    清单（只更新本轮过期身份、显式 dropped 剔除、未跑成不动）。"""
-    inc = dict(baseline.get("increment") or {})
+def _refresh_arms(plan) -> set:
+    """本轮要刷新（有重跑面）的臂：需在完整通道产物里校验有效。"""
     inputs = plan.inputs
+    arms = set()
+    if inputs.gut_rerun or inputs.gut_dropped:
+        arms.add("gut_full")
+    if inputs.feature_rerun or inputs.feature_dropped:
+        arms.add("gherkin")
+    return arms
+
+
+def _arm_state_allowed(arm: str, st: dict) -> bool:
+    if arm == "gherkin" and _gherkin_paused():
+        return st.get("state") in ("valid", "disabled")
+    return st.get("state") == "valid"
+
+
+def _arm_gate_error(arm: str, st: dict, state: dict) -> MapContractError:
+    err = MapContractError(
+        f"ledger full channel product arm not valid: arm={arm} "
+        f"state={st.get('state')!r} "
+        f"invalid_reason={st.get('invalid_reason')!r}; "
+        + "; ".join(_mismatch_texts(state)))
+    err.mismatches = list(state.get("mismatches") or [])
+    err.stale_records = list(state.get("stale_records") or [])
+    return err
+
+
+def _validate_full_product(product: dict, state: dict, plan) -> None:
+    """完整通道产物先过闸：刷新臂须 valid（停用 Gherkin 允许 disabled），
+    并过视图契约；不满足具名失败（带臂状态/原因与失配身份）。"""
+    from .map_view import check_view_contract
+
+    states = (product or {}).get("arms_state") or {}
+    for arm in sorted(_refresh_arms(plan)):
+        st = states.get(arm)
+        st = st if isinstance(st, dict) else {}
+        if not _arm_state_allowed(arm, st):
+            raise _arm_gate_error(arm, st, state)
+    check_view_contract(product)
+
+
+def _evidence_ident(ident: str, gut_ev, gh_ev, gut_scripts: set,
+                    gh_features: set) -> None:
+    from ..map_facts import gherkin_feature_of
+    from .ledger_evidence import has_identity_evidence
+
+    table = "method_heads" if "::" in ident else "script_heads"
+    empty = frozenset()
+    if ident.startswith("gherkin://"):
+        if has_identity_evidence(
+                ident, table=table, row_idents=gh_ev[0],
+                verdict_idents=gh_ev[1], executed=empty, pairs=empty):
+            key = gherkin_feature_of(ident)
+            if key:
+                gh_features.add(key)
+        return
+    if not has_identity_evidence(
+            ident, table=table, row_idents=gut_ev[0],
+            verdict_idents=gut_ev[1], executed=empty, pairs=empty):
+        return
+    script = ident.partition("::")[0]
+    if script:
+        gut_scripts.add(Path(script).name)
+
+
+def _evidence_surface(produced: dict, state: dict) -> "tuple[set, set]":
+    from .ledger_evidence import product_arm_evidence
+
+    gut_ev = product_arm_evidence(produced, "gut_full")
+    gh_ev = product_arm_evidence(produced, "gherkin")
+    gut_scripts: set = set()
+    gh_features: set = set()
+    for entry in state.get("stale_records") or ():
+        ident = str(entry.get("identity") or "")
+        if ident:
+            _evidence_ident(ident, gut_ev, gh_ev, gut_scripts, gh_features)
+    return gut_scripts, gh_features
+
+
+def _attach_increment(produced: dict, baseline: dict, plan,
+                      state: dict) -> dict:
+    """完整通道产物无 ``increment`` 块：按产物证据附逐记录写回清单
+    （只有出现在行表或判定表的过期身份才进重跑面；没证据的旧指针
+    不动、继续过期；显式 dropped 照旧）。"""
+    inputs = plan.inputs
+    gut_scripts, gh_features = _evidence_surface(produced, state)
+    sources = {k: v for k, v in (inputs.gut_sources or {}).items()
+               if Path(k).name in gut_scripts}
+    inc = dict(baseline.get("increment") or {})
     inc.update({
         "mode": "incremental",
         "reason": None,
         "base_recipe_hash": baseline.get("report_recipe_hash"),
         "changed_files": dict(inputs.classes or {}),
-        "rerun_scripts": list(inputs.gut_rerun),
+        "rerun_scripts": sorted(gut_scripts),
         "dropped_scripts": list(inputs.gut_dropped),
-        "rerun_sources": dict(inputs.gut_sources or {}),
-        "gherkin_rerun_features": list(inputs.feature_rerun),
+        "rerun_sources": sources,
+        "gherkin_rerun_features": sorted(gh_features),
         "gherkin_dropped_features": list(inputs.feature_dropped),
         "increments_since_full": int(
             inc.get("increments_since_full") or 0) + 1,
@@ -217,15 +321,14 @@ def _attach_increment(produced: dict, baseline: dict, plan) -> dict:
 
 def _round_outcome(root: str, produced: dict, full_arms: dict) -> dict:
     from .ledger_projection import export_legacy_map, project_legacy_doc
-    from .map_source import map_path
-    from .map_view import MapView
+    from .map_read import view_from_doc
+    from .map_source import default_map_path
 
     export_legacy_map(root)
     final = project_legacy_doc(root, align=False) or produced
-    path = map_path(Path(root)) or str(
-        Path(root) / ".qa-cache" / "attribution-map.json")
+    path = default_map_path(root)
     out = {"fresh": True, "already_fresh": False,
-           "view": MapView(root, final, map_path=path)}
+           "view": view_from_doc(root, final, map_path=path)}
     out["executor"] = {
         "channel": "full_measurement" if full_arms else "incremental",
         "full_arms": full_arms or {},
@@ -251,9 +354,9 @@ def _carry_mismatches(exc: Exception, state: dict) -> MapContractError:
 
 
 def _produce(root: str, baseline: dict, timeout_s: int, plan,
-             full_arms: dict, *, renew_deadline=None, renew_budget_s=None,
-             renew_budget_source: str = "", shard_width: int = 6,
-             gherkin_shards: int = 4) -> dict:
+             full_arms: dict, *, state=None, renew_deadline=None,
+             renew_budget_s=None, renew_budget_source: str = "",
+             shard_width: int = 6, gherkin_shards: int = 4) -> dict:
     """按裁定 D 的执行器选择产出续新产物（增量腿或完整通道）。"""
     kwargs = {
         "renew_deadline": renew_deadline, "renew_budget_s": renew_budget_s,
@@ -261,7 +364,8 @@ def _produce(root: str, baseline: dict, timeout_s: int, plan,
         "shard_width": shard_width, "gherkin_shards": gherkin_shards}
     if full_arms:
         produced = _run_full_channel(root, baseline, timeout_s, **kwargs)
-        return _attach_increment(produced, baseline, plan)
+        _validate_full_product(produced, state or {}, plan)
+        return _attach_increment(produced, baseline, plan, state or {})
     return _run_increment(root, baseline, timeout_s, plan, **kwargs)
 
 
@@ -289,7 +393,7 @@ def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
     before_map = _snapshot_export(root)
     try:
         produced = _produce(
-            root, baseline, timeout_s, plan, full_arms,
+            root, baseline, timeout_s, plan, full_arms, state=state,
             renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
             renew_budget_source=renew_budget_source,
             shard_width=shard_width, gherkin_shards=gherkin_shards)

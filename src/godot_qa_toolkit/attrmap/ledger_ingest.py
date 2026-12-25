@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 
 from . import ledger_store as ls
+from .ledger_evidence import gherkin_paused
 from .ledger_key import _norm_rel, arm_of, compute_record_key
 from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST)
@@ -267,10 +268,12 @@ def _writeback_arm_records(root, before_doc, after_doc, after_arms,
     remove_methods: "list[str]" = []
     remove_scripts: "list[str]" = []
     for arm in (ARM_GUT, ARM_GHERKIN):
-        # SEE-1806 批 4：Gherkin invalid（部分重跑失败）跳过该臂——旧
-        # 指针与臂状态不动，不再整臂剔指针
+        # SEE-1806 批 4 窄修：Gherkin invalid（部分重跑失败）或当前停用
+        # 跳过该臂——旧指针、记录与臂状态不动，不再整臂剔指针
         if arm == ARM_GHERKIN and \
                 _of(prep["states"], arm).get("state") == "invalid":
+            continue
+        if arm == ARM_GHERKIN and gherkin_paused():
             continue
         payload = after_arms.get(arm)
         if not isinstance(payload, dict):
@@ -339,6 +342,12 @@ def _writeback_meta(after_doc, after_arms, prep) -> dict:
         else:
             states.pop(ARM_GHERKIN, None)
         meta["arms_state"] = states
+    if gherkin_paused():
+        old_states = _of(_of(prep["heads_before"], "meta"), "arms_state")
+        if isinstance(states, dict) and ARM_GHERKIN in old_states:
+            states = dict(states)
+            states[ARM_GHERKIN] = old_states[ARM_GHERKIN]
+            meta["arms_state"] = states
     if "baseline_failures_meta" not in doc:
         # 全量产物无基线元数据 → 清残留（与引擎图键缺席同形）
         meta["baseline_failures_meta"] = None
@@ -466,6 +475,9 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
     rerun = {str(k) for k in _seq(inc, "gherkin_rerun_features")}
     dropped = {str(k) for k in _seq(inc, "gherkin_dropped_features")}
     seen_gh: "set[str]" = set()
+    from .ledger_evidence import has_identity_evidence as _has_ev
+    _row_idents = {str(k) for k in t2l} | {str(k) for k in s2l}
+    _verdict_idents = {str(k) for k in verdicts}
 
     def _rebuild(ident, lane, stale):
         by_rel = {} if stale else ((t2l.get(ident) if lane == LANE_TEST
@@ -502,8 +514,15 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
                 seen_gh.add(ident)
             elif key in rerun:
                 lane = LANE_TEST if "::" in ident else LANE_SCRIPT
+                table = ("method_heads" if lane == LANE_TEST
+                         else "script_heads")
                 if _get(feature_rels, key) is None:
                     bucket.append(ident)
+                elif not _has_ev(
+                        ident, table=table, row_idents=_row_idents,
+                        verdict_idents=_verdict_idents,
+                        executed=set(), pairs=set()):
+                    return
                 else:
                     _rebuild(ident, lane, stale=True)
                 seen_gh.add(ident)
@@ -553,6 +572,17 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
     s2l = _of(payload, "script_to_lines")
     t2f = _of(payload, "test_to_functions")
     s2f = _of(payload, "script_to_functions")
+    from .ledger_evidence import (
+        execution_evidence as _exec_ev, has_identity_evidence as _has_ev,
+    )
+    _executed, _pairs = _exec_ev(inc)
+    _row_idents = {str(k) for k in t2l} | {str(k) for k in s2l}
+    _verdict_idents = {str(k) for k in verdicts}
+
+    def _ev(ident, table):
+        return _has_ev(ident, table=table, row_idents=_row_idents,
+                       verdict_idents=_verdict_idents,
+                       executed=_executed, pairs=_pairs)
 
     def _build(ident, lane, by_rel, entry, fns, in_universe):
         records.append(_record_for_ident(
@@ -603,7 +633,7 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
             if ident in seen:
                 continue
             base = Path(ident.partition("::")[0]).name
-            if base in ran_bases:
+            if base in ran_bases and _ev(ident, "script_heads"):
                 _build(ident, LANE_SCRIPT, {}, {}, _seq(s2f, ident), False)
                 seen.add(ident)
 
@@ -619,6 +649,10 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
                 bucket.append(ident)
                 seen.add(ident)
             elif base in ran_bases:
+                if not _ev(ident, table):
+                    # 无执行证据（不在行表/判定表/rerun_executions）：
+                    # 旧指针不动，不补零行新记录
+                    return
                 entry = _of(verdicts, ident) if table == \
                     "method_heads" else {}
                 _build(ident,

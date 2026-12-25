@@ -51,12 +51,13 @@ from pathlib import Path
 
 from . import OPS_VERSION
 from .addon import AddonError, run_validator_preflight
+from ..gutexec import perf as _perf
 from ..gutexec.engine import _sweep_pid_tagged_dirs, isolated_godot_env
 from ..gutexec.engine import IR_OVERRIDE_ENV  # 单一定义：隔离层默认剥离，batch 经 env_extra 加回
 from .compile import GENERATED_DIR, WORKER_FILENAME
 from .mutate import Mutant, mutate_ir
 from .run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
-                  replay_check)
+                  attach_perf_block, gherkin_entry_lease, replay_check)
 from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
@@ -230,33 +231,14 @@ def _land_mutate_diagnostics(summary: dict) -> None:
 
 def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 120,
                use_worker: bool = False) -> dict:
-    """gherkin 核心入口（SEE-1811 §SPEC-023 入口收敛）：本命令租约在此
-    申请/持有（CLI 经入口门窗口复用恰一份；库直调自 ask 受预算约束），
-    退出时把 disclosure 挂到返回信封 summary。预算失败经 `Hold` 具名
-    上抛（由 CLI 出口翻译短码信封）。"""
-    from ..gutexec import perf as _perf
-    with _perf.hold(_perf.resolve_entry_plan("gherkin_mutate", {
-            "entry": "gherkin_mutate", "units": {"engine": 1},
-            "requested_jobs": 1, "timeout_s": int(timeout_s),
-            "project_root": str(project_root)})) as _perf_h:
-        envelope = _run_mutate_unheld(project_root, feature_key,
-                                      timeout_s=timeout_s,
-                                      use_worker=use_worker)
-        from .run import attach_perf_block
-        attach_perf_block(envelope, _perf_h.disclosure())
-        return envelope
+    """§SPEC-023 入口收敛：租约自持/自挂 disclosure；库直调受预算约束。"""
+    with gherkin_entry_lease("gherkin_mutate", timeout_s, project_root) as _h:
+        envelope = _run_mutate_unheld(project_root, feature_key, timeout_s, use_worker)
+        return attach_perf_block(envelope, _h.disclosure()) or envelope
 
 
-def _run_mutate_unheld(project_root: str | Path, feature_key: str, *,
-                       timeout_s: int = 120,
-                       use_worker: bool = False) -> dict:
-    """run_mutate 执行体（租约由 `run_mutate` 包装持有，§SPEC-023）。
-    全量契约变异闭环。返回统一 JSON 契约（ok=false 即打回）。
-
-    /2：先跑未变异基线轮（F-C 基线绿哨兵 + exempt ≠ skip）——基线挂 =
-    fail-fast 以 run_error 合同跳过 mutant 轮（未变异就红/执行链失真的
-    特性没有变异 verdict 可言；harness 缺失形态的 hollow all-killed 由
-    此收口），基线绿才进 mutant 判定。
+def _run_mutate_unheld(project_root, feature_key, timeout_s, use_worker) -> dict:
+    """全量契约变异闭环（租约由 run_mutate 包装持有）；基线轮 fail-fast。
     """
     root = Path(project_root)
     gut = root / "addons" / "gut" / "gut_cmdln.gd"
@@ -447,12 +429,15 @@ def _worker_exempt_baseline(root: Path, ir: dict, exempt: list[dict],
     """worker 通道未变异基线轮：短命常驻进程送一请求（mutant_id=
     exempt_baseline，IR 为未变异原文），判完即弃——与 mutant 轮长驻通道
     分离，保持差分对照路径互不干扰。返回 (failing, executed)。"""
-    from ..gutexec import perf as _perf
-    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
-    # gate_wait_timeout，不计通过）。SEE-1811 §SPEC-023：经 perf 引擎门
-    # （credit 在 worker 存活期内持有、门退出即归还）。
-    gate = _perf.engine_gate("cold", GlobalGodotGate)(
-        str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
+    # SEE-1720 H-5：等槽有上限（超限具名）；§SPEC-023 经 perf 引擎门。
+    gate = _perf.engine_gate("cold", GlobalGodotGate)(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
+    try:
+        gate.__enter__()
+    except GateWaitTimeoutError as e:
+        raise GherkinRunError(
+            f"gate_wait_timeout: godot gate wait exceeded ({e.cap_s}s, "
+            f"{e.source}) for exempt baseline worker — engine never "
+            f"started (named, not a pass)") from e
     try:
         proc, scratch, env_dirs = _spawn_worker(root)
     except BaseException:
@@ -729,12 +714,8 @@ def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
     `--timeout` 语义：每轮 verdict 等待上限 = timeout_s，超时即
     _WorkerDead → 剩余 mutant 记 run_error。
     """
-    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
-    # gate_wait_timeout，不计通过）。SEE-1811 §SPEC-023：经 perf 引擎门
-    # （credit 在 worker 存活期内持有、门退出即归还）。
-    from ..gutexec import perf as _perf
-    gate = _perf.engine_gate("cold", GlobalGodotGate)(
-        str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
+    # SEE-1720 H-5：等槽有上限（超限具名）；§SPEC-023 经 perf 引擎门。
+    gate = _perf.engine_gate("cold", GlobalGodotGate)(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
     try:
         gate.__enter__()
     except GateWaitTimeoutError as e:

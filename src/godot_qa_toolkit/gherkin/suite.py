@@ -332,14 +332,11 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     申请/持有（CLI 经入口门窗口复用恰一份；库直调自 ask 受预算约束），
     退出时把 disclosure 挂到返回值。预算失败经 `Hold` 具名上抛（由
     CLI 出口翻译短码信封）。"""
-    from ..gutexec import perf as _perf
-    with _perf.hold(_perf.resolve_entry_plan("gherkin_run", {
-            "entry": "gherkin_run", "units": {"engine": 1},
-            "requested_jobs": 1, "timeout_s": int(timeout_s),
-            "project_root": str(project_root)})) as _perf_h:
+    from .run import attach_perf_block, gherkin_entry_lease
+    with gherkin_entry_lease("gherkin_run", timeout_s,
+                             project_root) as _perf_h:
         record = _run_suite_dir_unheld(project_root, suite_dir,
                                        timeout_s=timeout_s)
-        from .run import attach_perf_block
         attach_perf_block(record, _perf_h.disclosure())
         return record
 
@@ -414,17 +411,13 @@ def run_gherkin_probe(project_root: str | Path, keys: list[str],
     SEE-1802 2B（G4 漏斗消费点，§2.5）：探针 = 双臂/主引擎之外的可选
     引擎活动——经 `perf.optional_engine_slot` 补额短等让路：额度被拒
     （`EngineSlotDenied`）即跳过并具名披露（`skipped_reason`），绝不
-    影响测试判定；无活动租约直通，行为与改前一致。"""
-    from ..gutexec import perf as _perf
+    影响测试判定；§SPEC-023：入口租约下沉到核心入口（CLI 经入口门窗口
+    复用恰一份；库直调自 ask 受预算约束），可选补额槽在其后。"""
+    from .run import gherkin_entry_lease
     from ..gutexec.perf import (BudgetUnavailableError,
                                 BudgetWaitTimeoutError, EngineSlotDenied)
-    # SEE-1811 §SPEC-023：入口租约下沉到核心入口（CLI 经入口门窗口复用
-    # 恰一份；库直调自 ask 受预算约束）；可选补额槽在其后（额度供给顺序：
-    # 入口租约 → 可选补额）。
-    with _perf.hold(_perf.resolve_entry_plan("gherkin_run", {
-            "entry": "gherkin_run", "units": {"engine": 1},
-            "requested_jobs": 1, "timeout_s": int(timeout_s),
-            "project_root": str(project_root)})) as _perf_h:
+    with gherkin_entry_lease("gherkin_run", timeout_s,
+                             project_root) as _perf_h:
         return _run_gherkin_probe_unheld(project_root, keys,
                                          timeout_s=timeout_s,
                                          _perf_h=_perf_h)

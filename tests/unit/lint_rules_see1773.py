@@ -296,6 +296,10 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
                         "（1s 采样缓存，复核 H10）"),
         "_HOLDS": ("owner perf.py；写 hold/__exit__（Hold 复用登记，"
                    "复核 M4）；读 hold/__exit__ 同键判 is-self"),
+        "_COMMAND_PERF_BLOCK": ("owner perf.py；写 note_command_perf_block/"
+                                "clear_command_perf_block（§SPEC-023 命令级"
+                                "披露登记单点）；读 command_perf_block/"
+                                "cli_envelope._emit（统一出口投影，读后清）"),
     },
     "src/godot_qa_toolkit/gutexec/_perf_entry.py": {
         "PLAN_STACK": ("owner _perf_entry.py；写 perf.Hold __enter__/"

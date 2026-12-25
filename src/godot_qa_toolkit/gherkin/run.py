@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from contextlib import contextmanager
+
 from . import OPS_VERSION
 from .compile import GENERATED_DIR, WORKER_FILENAME, sha256_of
 from .addon import (AddonError, compile_preflight, features_root,
@@ -310,6 +312,20 @@ def attach_perf_block(record: dict, block: "dict | None") -> None:
         record["summary"].setdefault("perf", block)
     else:
         record["perf"] = block
+
+
+@contextmanager
+def gherkin_entry_lease(entry: str, timeout_s: int,
+                        project_root: str | Path):
+    """SEE-1811 §SPEC-023：gherkin 核心入口统一租约（1 份引擎包络）——
+    CLI 经入口门窗口复用恰一份；库直调自 ask 受预算约束。预算失败经
+    `Hold` 具名上抛（由 CLI 出口翻译短码信封）。"""
+    from ..gutexec import perf as _perf
+    with _perf.hold(_perf.resolve_entry_plan(entry, {
+            "entry": entry, "units": {"engine": 1},
+            "requested_jobs": 1, "timeout_s": int(timeout_s),
+            "project_root": str(project_root)})) as _perf_h:
+        yield _perf_h
 
 
 def run_suite(project_root: str | Path, feature_key: str,

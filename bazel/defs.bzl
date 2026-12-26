@@ -14,6 +14,20 @@ load("@rules_python//python:pytest_test.bzl", _official_pytest_test = "pytest_te
 
 # 依赖 KOL 的测试目标（与 bazel/kol_targets_see1819.txt 同源、两份一致由
 # //:kol_targets_manifest_test 核对）。
+# §SPEC-A19：纯真机文件（阶段 A 打 real_godot + manual 标签；阶段 2 接真机后去 manual）
+REAL_GODOT_ONLY_LABELS = [
+    "//tests/bdd:test_see1550_forms",
+    "//tests/integration:test_see1691_mutation_e2e",
+    "//tests/integration:test_see1726_caliper_parallel",
+    "//tests/unit:test_c3r21_d2_same_basename_build_see1645",
+    "//tests/unit:test_see1550_worker_battery",
+    "//tests/unit:test_see1606_p2r1_d2_battery",
+    "//tests/unit:test_see1738_hang_real_forms",
+    "//tests/unit:test_see1738_wait_samples_real_forms",
+    "//tests/unit:test_see1738_worker_leg_error_isolation",
+    "//tests/unit:test_see1756_baseline_dirty_real",
+]
+
 KOL_TARGET_LABELS = [
     "//tests/bdd:test_see1288_fork_cli",
     "//tests/bdd:test_see1546_wp1a_kol",
@@ -44,8 +58,12 @@ def pytest_test(
     label = str(native.package_relative_label(":" + name))
     is_kol = label in KOL_TARGET_LABELS or ("//" + label.split("//", 1)[-1] in KOL_TARGET_LABELS)
     full_tags = tags + ["fast"]
+    is_real_only = (label in REAL_GODOT_ONLY_LABELS
+                    or ('//' + label.split('//', 1)[-1]) in REAL_GODOT_ONLY_LABELS)
     if is_kol:
         full_tags = full_tags + ["local", "no-cache", "no-remote-exec"]
+    if is_real_only:
+        full_tags = [x for x in full_tags if x != "fast"] + ["real_godot", "manual"]
     _official_pytest_test(
         name = name,
         data = data + [

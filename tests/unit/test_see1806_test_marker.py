@@ -2,23 +2,18 @@
 
 快车道（本文件主体，零引擎秒级）：
 - 观测行格式单源：夹具 GDScript 的打印与 Python 解析共用
-  ``MARK_OBS_PREFIX``，``parse_mark_obs`` 在快车道用样例行钉住
-  （G1 那类下标错误在快车道即红）；
+  ``MARK_OBS_PREFIX``，``parse_mark_obs`` 用样例行钉住（G1 下标错即红）；
+  OBS_SCRIPT 写盘统一经 ``_render_obs_script`` 渲染（残留即红）；
 - 钩子模板可解析；裁定语义钉住——slot 只在测试体内 >0（test 键），
   ``_on_start_script`` 不设槽；五信号回调签名一致（含常驻宿主段）；
 - ``stage`` 两运行互不干扰；关闭时冷通道 argv 与工程树逐字节不变；
-- 哪些腿带键：gut run 分片 LegSpec 带键且 gut run 冷分片 argv 恰一个
-  标记键；req 键仅开启时写（假宿主经公开拉起缝驱动整条协议腿）；
-  ``ResidentSession.run`` 贯通请求键。
+- 哪些腿带键：gut run 分片 LegSpec 带键且冷分片 argv 恰一个标记键；
+  req 键仅开启时写；``ResidentSession.run`` 贯通请求键。
 
-真机腿（``real_godot``，本环节不跑，QA 实跑）：开与关 × 冷与常驻四条
-——开关打开：测试体内读到当前测试标识、切换更新、测试体外（before_all
-/after_all/测试间）槽位 0、生产文件零插桩（``gqt_cov_attr`` meta 缺席
-+ 生产文件逐字节不变）、工程树零残留（含 ``.uid`` 边车）；开关关闭：
-测试体内 ``Engine.has_meta("gqt_cov_slot")`` 为 False、零写入（常驻关
-腿在独立全新会话跑）。观测经 ``GQT_MARK_SINK`` 绝对路径落工程树外。
-
-只用公开名打桩（E4a）。"""
+真机腿（``real_godot``，QA 实跑）：开与关 × 冷与常驻四条——开：体内
+读到当前测试标识、切换更新、体外槽位 0、生产零插桩、工程树零残留；
+关：体内 ``gqt_cov_slot`` meta 缺席、零写入。观测经 ``GQT_MARK_SINK``
+绝对路径落工程树外。只用公开名打桩（E4a）。"""
 
 from __future__ import annotations
 
@@ -76,11 +71,9 @@ def _obs_pattern():
 
 
 def parse_mark_obs(text: str) -> dict:
-    """观测行解析（正则由 MARK_OBS_TEMPLATE 派生）。
-
-    返回 {tag: {"meta": bool, "slot": int, "attr": bool, "prod": str,
-    "ident": str}}——含模板全部字段；重复 tag 取首条（真机夹具每 tag
-    恰一行）。"""
+    """观测行解析（正则由 MARK_OBS_TEMPLATE 派生）。返回
+    {tag: {meta, slot, attr, prod, ident}} 含模板全部字段；
+    重复 tag 取首条（真机夹具每 tag 恰一行）。"""
     out: dict = {}
     for ln in text.splitlines():
         m = _obs_pattern().match(ln.strip())
@@ -147,8 +140,7 @@ def _request(proj, **kw):
 
 
 def _gd_func_bodies(src: str) -> dict:
-    """GDScript 模板 → {函数名: 函数体文本}（gd parser 可解析为前置；
-    函数体按 func 头到下一个顶层 func/EOF 切分）。"""
+    """GDScript 模板 → {函数名: 函数体文本}（gd parser 可解析为前置）。"""
     from gdtoolkit.parser import parser as gd_parser
 
     gd_parser.parse(src)
@@ -194,18 +186,40 @@ class TestSpec009TestMarker:
                                 "prod": "7", "ident": ""}
 
     def test_obs_script_uses_shared_format_and_sink(self):
-        """夹具打印与解析同源（H1）：渲染后的 OBS_SCRIPT 含**同一格式
-        模板派生**的 GDScript 格式串字面量 + 观测前缀 + sink 环境名；
-        改打印模板不同步解析（或反之）时此断言与样例用例 jointly 红。"""
-        src = (self.OBS_SCRIPT
-               .replace("__GQT_MARK_OBS_PREFIX__", MARK_OBS_PREFIX)
-               .replace("__GQT_MARK_OBS_FORMAT__", MARK_OBS_GD_FORMAT))
+        """夹具打印与解析同源（H1）：渲染后的 OBS_SCRIPT 含同一模板派生
+        的 GDScript 格式串字面量 + 观测前缀 + sink 环境名（渲染单源）。"""
+        src = self._render_obs_script()
         assert MARK_OBS_PREFIX in src
         assert MARK_SINK_ENV in src
         assert "FileAccess.open(sink" in src, "观测写绝对路径 sink"
         assert MARK_OBS_GD_FORMAT in src, \
             "打印格式串必须来自 MARK_OBS_TEMPLATE 派生（格式单源）"
         assert "{meta}" in MARK_OBS_TEMPLATE and "%d" in MARK_OBS_GD_FORMAT
+
+    def test_render_obs_script_real_write_content(self, tmp_path):
+        """快车道钉真实写盘内容（H1）：渲染单源产物落盘（tmp 写后读回）
+        含派生格式串与前缀、零占位符残留；``%`` 运行时产出与样例同串、
+        可被 ``parse_mark_obs`` 全字段解析。"""
+        out = tmp_path / "test_mark.gd"
+        out.write_text(self._render_obs_script(), encoding="utf-8")
+        src = out.read_text(encoding="utf-8")
+        assert MARK_OBS_GD_FORMAT in src and MARK_OBS_PREFIX in src
+        assert "__GQT_MARK_" not in src
+        ident = "test\tres://tests/test_mark.gd::test_alpha"
+        printed = MARK_OBS_GD_FORMAT % (MARK_OBS_PREFIX, "test_alpha",
+                                        1, 2, 0, "7", ident)
+        assert printed == mark_obs_line("test_alpha", True, 2, False,
+                                        "7", ident), \
+            "GDScript % 串与模板样例必须同串"
+        obs = parse_mark_obs(printed)["test_alpha"]
+        assert obs == {"meta": True, "slot": 2, "attr": False,
+                       "prod": "7", "ident": ident}, obs
+
+    def test_render_obs_script_no_placeholder_residue(self):
+        """负控（H1）：渲染零占位符残留——漏掉任一占位符替换必红。"""
+        src = self._render_obs_script()
+        assert "__GQT_MARK_" not in src, \
+            [ln for ln in src.splitlines() if "__GQT_MARK_" in ln]
 
     # -- 模板与信号契约（G1 语义裁定）---------------------------------
 
@@ -465,8 +479,7 @@ class TestSpec009TestMarker:
                          "mark_current_test=True"], lines
 
     def test_resident_run_passes_request_key(self, tmp_path, monkeypatch):
-        """``ResidentSession.run`` 把请求键送到 ``WorkerSession.run_leg``
-        （公开名打桩；``_project`` 走真实现）。"""
+        """``ResidentSession.run`` 把请求键送到 ``WorkerSession.run_leg``（公开名打桩）。"""
         from godot_qa_toolkit.gutexec.resident import WorkerLegResult
 
         ws = Workspace.slot(project_root=str(tmp_path),
@@ -529,6 +542,16 @@ func after_all() -> void:
 \t_observe("after_all")
 '''
 
+    @classmethod
+    def _render_obs_script(cls) -> str:
+        """OBS_SCRIPT 渲染单源（H1 修）：两占位符一次替换，残留即抛。"""
+        src = (cls.OBS_SCRIPT
+               .replace("__GQT_MARK_OBS_PREFIX__", MARK_OBS_PREFIX)
+               .replace("__GQT_MARK_OBS_FORMAT__", MARK_OBS_GD_FORMAT))
+        residue = [ln for ln in src.splitlines() if "__GQT_MARK_" in ln]
+        assert not residue, f"渲染后仍含占位符残留：{residue}"
+        return src
+
     def _make_proj(self, tmp_path, scripts):
         p = tmp_path / "proj"
         (p / "addons" / "gut").mkdir(parents=True)
@@ -554,8 +577,7 @@ func after_all() -> void:
         return rc
 
     def _real_project(self, tmp_path, monkeypatch):
-        """真机夹具：GUT 工程 + 生产文件 scripts/prod.gd（G3：零插桩
-        断言面）+ 观测脚本；一次导入，冻结模板 + 克隆。"""
+        """真机夹具：GUT 工程 + 生产 prod.gd（G3 零插桩面）+ 观测脚本。"""
         import shutil
 
         from tests.support.real_godot import (
@@ -578,8 +600,7 @@ func after_all() -> void:
             "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
             encoding="utf-8")
         (root / "tests" / "test_mark.gd").write_text(
-            self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
-                                    MARK_OBS_PREFIX), encoding="utf-8")
+            self._render_obs_script(), encoding="utf-8")
         tpl = build_real_project_template(root, godot_bin=godot_bin,
                                           env=env)
         return godot_bin, tpl
@@ -591,9 +612,8 @@ func after_all() -> void:
     MARK_OBS_TAGS = {"before_all", "test_alpha", "test_beta", "after_all"}
 
     def _assert_tree_frozen(self, root: Path, before: dict) -> None:
-        """M3 统一快照判据：全树（含 .godot 与 .uid 边车）文件名集合
-        前后完全相同（零新增/零减少）；``.godot/`` 之外的内容逐字节
-        相同（引擎缓存噪声不挂判据，标记文件残留照样被抓）。"""
+        """M3 统一快照判据：全树（含 .godot 与 .uid 边车）文件名集合前后
+        完全相同；``.godot/`` 之外内容逐字节相同（标记文件残留照样被抓）。"""
         after = self._tree_snapshot(root)
         assert set(after) == set(before), (
             "文件名集合变化：", sorted(set(after) ^ set(before)))
@@ -698,8 +718,7 @@ func after_all() -> void:
             "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
             encoding="utf-8")
         (fixture / "tests" / "test_mark.gd").write_text(
-            self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
-                                    MARK_OBS_PREFIX), encoding="utf-8")
+            self._render_obs_script(), encoding="utf-8")
         engine_import_project(fixture, godot_bin=godot_bin, env=env,
                               timeout=120, cwd=fixture)
         slot_root = tmp_path / "slot"
@@ -753,8 +772,7 @@ func after_all() -> void:
             "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
             encoding="utf-8")
         (fixture / "tests" / "test_mark.gd").write_text(
-            self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
-                                    MARK_OBS_PREFIX), encoding="utf-8")
+            self._render_obs_script(), encoding="utf-8")
         engine_import_project(fixture, godot_bin=godot_bin, env=env,
                               timeout=120, cwd=fixture)
         slot_root = tmp_path / "slot-off"

@@ -175,10 +175,18 @@ def _gut_before_doc() -> dict:
 
 
 def _gut_after_doc() -> dict:
-    """重跑 test_zero.gd，行表与 verdicts 均零探针事实（S5b 形态）。"""
+    """重跑 test_zero.gd，行表与 verdicts 均零探针事实（S5b 形态）；
+    执行账在场（真实零探针命中运行会留 rerun_executions 记录）。"""
     inc = {"mode": "incremental",
            "rerun_scripts": ["tests/unit/test_zero.gd"],
-           "dropped_scripts": [], "rerun_executions": [],
+           "dropped_scripts": [],
+           "rerun_executions": [
+               {"script": "tests/unit/test_zero.gd", "rc": 0,
+                "evidence": {
+                    "executed": ["res://tests/unit/test_zero.gd"],
+                    "pairs": [["res://tests/unit/test_zero.gd",
+                               "test_zero"]],
+                    "failing": []}}],
            "gherkin_rerun_features": [], "gherkin_dropped_features": [],
            "increments_since_full": 1}
     return {
@@ -216,3 +224,21 @@ def test_gut_incremental_rerun_zero_fact_replaces_pointer(tmp_path):
     assert RERUN_IDENT not in table, sorted(table)
     assert table.get(KEEP_IDENT) == dict(KEEP_ENTRY), \
         table.get(KEEP_IDENT)
+
+
+def test_planned_rerun_without_exec_evidence_keeps_old_pointer(tmp_path):
+    """对照边界（防洗白裁定）：计划列了重跑（rerun_scripts）但执行账为空
+    （rerun_executions=[]）→ 不算跑过，旧指针不动、不补 lines={} 洗白；
+    KEEP_IDENT 原行边保持原样。与上条「有执行账的零探针重跑清旧行」
+    并排锁死两条契约。"""
+    proj = _proj(tmp_path / "gut-rerun-no-ev")
+    before = json.loads(json.dumps(_gut_before_doc()))
+    li.ingest_writeback(str(proj), None, before, frozenset({"gut_full"}))
+    after = _gut_after_doc()
+    after["increment"]["rerun_executions"] = []
+    li.ingest_writeback(str(proj), before, after, frozenset())
+    doc_p = lp.project_legacy_doc(str(proj))
+    t2l = ((doc_p.get("arms") or {}).get("gut_full") or {}) \
+        .get("test_to_lines") or {}
+    assert t2l.get(RERUN_IDENT) == {"prod.gd": [3]}, t2l.get(RERUN_IDENT)
+    assert t2l.get(KEEP_IDENT) == {"prod.gd": [5]}, t2l.get(KEEP_IDENT)

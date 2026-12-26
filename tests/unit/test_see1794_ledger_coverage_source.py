@@ -143,8 +143,10 @@ def test_non_probe_declared_static_edges_excluded_from_projection(
     assert arm["test_to_functions"] == {IDENT: ["func_f"]}
 
 
-def test_exported_map_and_coverage_projection_probe_only(tmp_path):
+def test_exported_map_and_coverage_projection_probe_only(tmp_path,
+                                                         monkeypatch):
     """导出图与 coverlink 投影只含探针覆盖行（derived 的 [4] 不入场）。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj, _doc0 = _seed(tmp_path)
     out = lp.export_legacy_map(str(proj))
     assert out is not None
@@ -162,9 +164,10 @@ def test_exported_map_and_coverage_projection_probe_only(tmp_path):
     assert 4 not in covered
 
 
-def test_crap_inputs_derive_only_from_probe_records(tmp_path):
+def test_crap_inputs_derive_only_from_probe_records(tmp_path, monkeypatch):
     """CRAP 输入：coverage 基数只来自探针记录（可插桩 3 行、探针覆盖 1
     行 → 1/3；行 4 属非 probe 宣称不得计入）。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj, _doc0 = _seed(tmp_path)
     out = lp.export_legacy_map(str(proj))
     doc = json.loads(Path(out).read_text(encoding="utf-8"))
@@ -183,8 +186,9 @@ def test_crap_inputs_derive_only_from_probe_records(tmp_path):
 
 
 def test_mutation_inputs_line_to_tests_and_functions_probe_only(
-        tmp_path):
+        tmp_path, monkeypatch):
     """变异输入面（line_to_tests / test_to_functions）只含探针边。"""
+    monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
     proj, _doc0 = _seed(tmp_path)
     out = lp.export_legacy_map(str(proj))
     doc = json.loads(Path(out).read_text(encoding="utf-8"))

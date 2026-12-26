@@ -52,15 +52,26 @@ def compute_record_key(identity: str, command_shape, input_digests: dict,
 
 
 def env_subkey_provider(root, arm, lane) -> dict:
-    """公开默认实现（裁定⑤/D-013 两面）：磁盘树面
-    ``recipe_hash_pristine`` + 工具链面 ``report_recipe_hash``。第 3 块
-    实现三层子键时直接替换本 provider。"""
-    from ..toolchain_face import current_report_recipe_hash, \
-        fresh_recipe_hash
+    """公开默认实现（SEE-1806 三层子键）：经 toolchain_face 公开薄包装
+    取 common + 本臂层；签名不变。"""
+    from ..toolchain_face import env_subkeys
 
-    r = str(Path(root).resolve())
-    return {"recipe_hash_pristine": fresh_recipe_hash(r),
-            "report_recipe_hash": current_report_recipe_hash(r)}
+    return env_subkeys(str(Path(root).resolve()), arm, lane)
+
+
+_DEFAULT_ENV_SUBKEY_PROVIDER = env_subkey_provider
+
+
+def is_default_env_subkey_provider(provider) -> bool:
+    """是否为未被替换/打桩的默认 provider（写回批内上下文选择依据）。"""
+    return provider is _DEFAULT_ENV_SUBKEY_PROVIDER
+
+
+def batch_env_subkey(project_root):
+    """一轮写回共用的默认环境子键求值上下文（局部状态，无模块级缓存）。"""
+    from ..toolchain_face import batch_env_subkeys
+
+    return batch_env_subkeys(str(Path(project_root).resolve()))
 
 
 # ───────────────── 输入超集（R1）与摘要缓存（S1） ─────────────────
@@ -84,7 +95,7 @@ def collect_input_digests(root: str, rels, sha_cache: "dict | None" = None
     return out
 
 
-def _norm_rel(p) -> str:
+def norm_rel(p) -> str:
     return str(p).removeprefix("res://")
 
 
@@ -93,17 +104,17 @@ def _script_rel_of(identity: str, feature_path: "str | None") -> str:
     ident = str(identity)
     if ident.startswith("gherkin://"):
         if feature_path:
-            return _norm_rel(feature_path)
+            return norm_rel(feature_path)
         raise MapContractError(
             f"gherkin record input requires feature_path "
             f"(identity={ident})")
-    return _norm_rel(ident.partition("::")[0])
+    return norm_rel(ident.partition("::")[0])
 
 
 def _record_script_rel(identity, script_rel, feature_path) -> str:
     """脚本 rel 单源：显式 ``script_rel`` 优先，否则按身份反查。"""
     return _script_rel_of(identity, feature_path) if script_rel is None \
-        else _norm_rel(script_rel)
+        else norm_rel(script_rel)
 
 
 def _bfs_classify_gd(t_rel, t_fold, prod_fold, index, helpers) -> bool:
@@ -172,7 +183,7 @@ def _declared_rels_of(identity, rel, decl_deps) -> list:
     declared_rels: list = []
     for key, rels in (deps or {}).items():
         if str(key) in (identity, "res://" + rel):
-            declared_rels.extend(_norm_rel(r) for r in (rels or ()))
+            declared_rels.extend(norm_rel(r) for r in (rels or ()))
     return declared_rels
 
 
@@ -192,7 +203,7 @@ def collect_record_inputs(root, identity, lane, lines, *,
     helpers: set = set()
     assets: set = set()
     if not str(identity).startswith("gherkin://"):
-        prod_fold = {_norm_rel(p).casefold()
+        prod_fold = {norm_rel(p).casefold()
                      for p in (production_rels or ())}
         helpers, assets = _bfs_helpers_assets(root, rel, prod_fold,
                                               gd_index)
@@ -208,9 +219,22 @@ def collect_record_inputs(root, identity, lane, lines, *,
 # ───────────────── 失配与过期（不截断） ─────────────────
 
 
+def _default_provider_for(root, provider, provider_cache):
+    """默认 provider 在单次读取求值内复用批内上下文（S1 单文件哈希
+    ≤1）；打桩/自定义 provider 原样返回（H-1 每槽位恰调一次）。"""
+    if provider is not None:
+        return provider
+    if not is_default_env_subkey_provider(env_subkey_provider):
+        return env_subkey_provider
+    batch = provider_cache.get("__default_env_batch__")
+    if batch is None:
+        batch = batch_env_subkey(root)
+        provider_cache["__default_env_batch__"] = batch
+    return batch
+
+
 def _current_env(root, record, provider, provider_cache) -> dict:
-    if provider is None:
-        provider = env_subkey_provider
+    provider = _default_provider_for(root, provider, provider_cache)
     key = (str(record.get("arm")), str(record.get("lane")))
     if key not in provider_cache:
         provider_cache[key] = provider(root, *key)
@@ -235,7 +259,7 @@ def _declared_rels_for(root, record, decl_deps) -> list:
     out: list = []
     for key, rels in (deps or {}).items():
         if str(key) in (identity, script_res):
-            out.extend(_norm_rel(r) for r in (rels or ()))
+            out.extend(norm_rel(r) for r in (rels or ()))
     return sorted(out)
 
 
@@ -267,17 +291,57 @@ def _decl_deps_mismatch(root, record, decl_deps, current, _item) -> dict:
     return current
 
 
-def _env_subkey_mismatch(record, cur_env, _item) -> None:
-    """环境子键两面任一变化 → ``field`` 列首个变化子键。"""
-    rec_env = record.get("env_subkey") or {}
-    if canonical_sha256(cur_env) != canonical_sha256(rec_env):
-        field = None
-        for k in sorted(set(cur_env) | set(rec_env)):
-            if cur_env.get(k) != rec_env.get(k):
-                field = k
-                break
+def _flatten_env_leaves(value, prefix="") -> dict:
+    """环境子键递归展开为 {点路径: 叶子值}；dict 逐键下钻，空 dict 与
+    非 dict 视为叶子。"""
+    if not isinstance(value, dict) or not value:
+        return {prefix: value} if prefix else {}
+    out: dict = {}
+    for key, child in value.items():
+        path = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(child, dict) and child:
+            out.update(_flatten_env_leaves(child, path))
+        else:
+            out[path] = child
+    return out
+
+
+def _env_digest(value):
+    """顶层子字典的规范化摘要（非字典原样返回）：失配条目载荷长度有界。"""
+    if isinstance(value, dict):
+        return canonical_sha256(value)
+    return value
+
+
+def _emit_top_env_mismatch(rec_env: dict, cur_env: dict, _item) -> None:
+    for field in sorted(set(rec_env) | set(cur_env)):
         _item("env_subkey", "env_changed", None, field=field,
-              expected=rec_env.get(field), actual=cur_env.get(field))
+              expected=_env_digest(rec_env.get(field)),
+              actual=_env_digest(cur_env.get(field)))
+
+
+def _emit_leaf_env_mismatch(rec_env: dict, cur_env: dict, _item) -> None:
+    rec_leaves = _flatten_env_leaves(rec_env)
+    cur_leaves = _flatten_env_leaves(cur_env)
+    for field in sorted(set(rec_leaves) | set(cur_leaves)):
+        if field in rec_leaves and field in cur_leaves \
+                and rec_leaves[field] == cur_leaves[field]:
+            continue
+        _item("env_subkey", "env_changed", None, field=field,
+              expected=rec_leaves.get(field), actual=cur_leaves.get(field))
+
+
+def _env_subkey_mismatch(record, cur_env, _item) -> None:
+    """环境子键失配披露：顶层键集不同（如旧两面 → 三层）按顶层键各出
+    一条（防逐叶子条目爆炸）；键集相同才逐叶子点路径（不截断）。"""
+    rec_env = record.get("env_subkey") or {}
+    if not isinstance(rec_env, dict):
+        rec_env = {}
+    cur_env = cur_env or {}
+    if set(rec_env) != set(cur_env):
+        _emit_top_env_mismatch(rec_env, cur_env, _item)
+    else:
+        _emit_leaf_env_mismatch(rec_env, cur_env, _item)
 
 
 def _key_mismatch(identity, record, current, cur_env, _item) -> None:
@@ -292,8 +356,8 @@ def record_mismatches(root, record, *, decl_deps=None,
                       env_subkey_provider=None, sha_cache=None,
                       provider_cache=None) -> "list[dict]":
     """逐项返回全部失配（不截断）：``input``（changed/removed 具名文件）、
-    ``decl_deps``（声明列表变化，file=None）、``env_subkey``（两面任一
-    变化，``field`` 列首个变化子键）、``key_mismatch``（重算 key 不符）。"""
+    ``decl_deps``（声明列表变化，file=None）、``env_subkey``（逐叶子
+    变化各一条，``field`` 为点路径）、``key_mismatch``（重算 key 不符）。"""
     root = str(Path(root).resolve())
     sha_cache = {} if sha_cache is None else sha_cache
     provider_cache = {} if provider_cache is None else provider_cache
@@ -370,18 +434,41 @@ def _load_decl_deps_tolerant(root) -> dict:
         return {"deps": {}}
 
 
-def _scan_ledger_heads(root, heads, deps,
-                       env_subkey_provider) -> "tuple[list, list]":
+def load_ledger_records(root, heads) -> "list[dict]":
+    """一次装载当前指针指向的全部有效记录（指针表序 method_heads →
+    script_heads，各自按身份排序；缺/坏对象不入表，由扫描逐指针具名
+    ``object_missing``）。records 一次装载单源：records_state / rerun_plan
+    共用同一份，避免每个调用者重复 read_object。"""
+    out: "list[dict]" = []
+    for table in ("method_heads", "script_heads"):
+        for _ident, key in sorted((heads.get(table) or {}).items()):
+            obj = ls.read_object(root, key)
+            if isinstance(obj, dict):
+                out.append(obj)
+    return out
+
+
+def _scan_ledger_heads(root, heads, deps, env_subkey_provider,
+                       records=None, sha_cache=None) -> "tuple[list, list]":
     """两类指针全量扫描（S1 落点：唯一局部缓存贯穿全部记录）：缺对象
-    具名 ``object_missing``；在册记录逐条失配（完整不截断）。"""
-    sha_cache: dict = {}
+    具名 ``object_missing``；在册记录逐条失配（完整不截断）。
+    ``records`` 为已装载记录列表（``load_ledger_records`` 结果），传入
+    时不再逐个 read_object（按身份索引查表）。"""
+    sha_cache = {} if sha_cache is None else sha_cache
     provider_cache: dict = {}
+    by_ident = None
+    if records is not None:
+        by_ident = {str(r.get("identity")): r for r in records
+                    if isinstance(r, dict)}
     mismatches: "list[dict]" = []
     stale: "list[dict]" = []
     for table, lane in (("method_heads", LANE_TEST),
                         ("script_heads", LANE_SCRIPT)):
         for ident, key in sorted((heads.get(table) or {}).items()):
-            obj = ls.read_object(root, key)
+            if by_ident is not None:
+                obj = by_ident.get(str(ident))
+            else:
+                obj = ls.read_object(root, key)
             if not isinstance(obj, dict):
                 mismatches.append({"identity": ident,
                                    "kind": "object_missing",
@@ -405,18 +492,25 @@ def _scan_ledger_heads(root, heads, deps,
 
 
 def collect_ledger_record_mismatches(project_root, *,
-                                     env_subkey_provider=None) -> dict:
+                                     env_subkey_provider=None,
+                                     records=None, heads=None,
+                                     sha_cache=None) -> dict:
     """组合读门的账本层入口（S1 落点）：唯一局部 ``sha_cache`` 与
     ``provider_cache`` 贯穿全部记录；返回
     {"fresh", "mismatches"（完整不截断）, "stale_records"}。缺对象指针
-    具名 ``object_missing`` 不当中新鲜。"""
+    具名 ``object_missing`` 不当中新鲜。``records`` 为已装载记录列表
+    （``load_ledger_records`` 结果），传入时不再逐个 read_object；
+    ``sha_cache`` 可由调用方传入以在同一求值内跨阶段复用摘要。"""
     root = str(Path(project_root).resolve())
-    heads = ls.read_heads(root)
+    if heads is None:
+        heads = ls.read_heads(root)
     if heads is None:
         return {"fresh": True, "mismatches": [], "stale_records": []}
     deps = _load_decl_deps_tolerant(root)
     mismatches, stale = _scan_ledger_heads(root, heads, deps,
-                                           env_subkey_provider)
+                                           env_subkey_provider,
+                                           records=records,
+                                           sha_cache=sha_cache)
     return {"fresh": not mismatches, "mismatches": mismatches,
             "stale_records": stale}
 
@@ -431,12 +525,12 @@ def _record_covers(rel: str, rec: dict) -> bool:
 
 def records_covering_file(project_root, rel) -> "list[dict]":
     """``lines`` 含 ``rel`` 的两车道当前记录。"""
-    rel = _norm_rel(rel)
+    rel = norm_rel(rel)
     return [r for r in ls.current_records(project_root)
             if _record_covers(rel, r)]
 
 
-def _strip_rel_keep(inputs: dict, rel: str) -> dict:
+def strip_rel_keep(inputs: dict, rel: str) -> dict:
     """剔除 ``rel`` 后的 input_files（保留键缺失补空声明摘要——M-2）。"""
     keep = {k: v for k, v in inputs.items() if k != rel}
     if DECL_RESERVED_KEY not in keep:
@@ -453,7 +547,7 @@ def _strip_rel_from_record(root: str, rec: dict, rel: str) -> "dict | None":
         return None
     new = dict(rec)
     new["lines"] = {k: v for k, v in lines.items() if k != rel}
-    keep = _strip_rel_keep(inputs, rel)
+    keep = strip_rel_keep(inputs, rel)
     new["input_files"] = keep
     new["key"] = compute_record_key(new["identity"],
                                     new.get("command_shape"), keep,
@@ -480,7 +574,7 @@ def remove_rel_data_from_records(project_root, rel) -> "list[dict]":
     当前盘 sha 洗白；``lines``/``functions`` 字段口径不变；仅 ``key``
     按保留摘要重算）。供第 4 块删文件清理调用。返回更新后的新记录。"""
     root = str(Path(project_root).resolve())
-    rel = _norm_rel(rel)
+    rel = norm_rel(rel)
     updated: "list[dict]" = []
     for rec in ls.current_records(root):
         new = _strip_rel_from_record(root, rec, rel)

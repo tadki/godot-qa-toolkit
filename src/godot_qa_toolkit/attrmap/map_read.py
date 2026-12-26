@@ -26,6 +26,12 @@ from .map_status import status
 from .map_view import MapView
 
 
+def view_from_doc(project_root: str, doc: dict, map_path: str = "") -> MapView:
+    """用已对齐文档构造薄只读视图（构造期三断言单源；写回收口用）。"""
+    return MapView(str(Path(project_root).resolve()), doc,
+                   map_path=map_path)
+
+
 def view(project_root: str) -> MapView:
     """C3-R18（定案 22）：只读取视图的唯一入口（零续新、零写盘）——
     map 模块之外不得裸读/自行查路径。P3d 起唯一实现在本只读层
@@ -40,12 +46,16 @@ def view(project_root: str) -> MapView:
     from .map_source import map_path
 
     root = str(Path(project_root).resolve())
+    st = status(root, [])
+    from .ledger_store import read_heads
+
+    if st.get("fresh") and isinstance(st.get("view"), MapView):
+        return st["view"]
     path = map_path(Path(root))
-    if not path:
+    if not path and read_heads(root) is None:
         raise MapContractError(
             "no attribution map at the default location — run any gqt "
             "command with preparation (e.g. measure coverage) to build it")
-    st = status(root, [])
     if not st.get("fresh"):
         err = MapContractError(
             "attribution map is not fresh: "
@@ -54,21 +64,18 @@ def view(project_root: str) -> MapView:
             st.get("factors") or [])
         err.stale_records = st.get("stale_records")
         raise err
-    from .ledger_store import read_heads
-
-    if read_heads(root) is not None and isinstance(st.get("view"),
-                                                   MapView):
-        return st["view"]
     try:
         from .map_source import _load_map_doc
         doc = _load_map_doc(root)
         return MapView(root, doc, map_path=path)
-    except MapContractError:
+    except MapContractError as e:
         # 契约自洽缺口（R15/定案 22）：判定新鲜但视图构造失败 → 视为
         # 不新鲜（由 prepare 重建），不要求用户手删地图。
-        raise MapContractError(
+        from ..map_errors import carry_failure_attrs
+
+        raise carry_failure_attrs(MapContractError(
             "attribution map judged fresh but view construction failed "
-            "— treating as stale; prepare will rebuild")
+            "— treating as stale; prepare will rebuild"), e) from e
 
 
 def line_to_features(project_root: str, rel: str, line: int) -> dict:

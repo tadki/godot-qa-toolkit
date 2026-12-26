@@ -370,10 +370,10 @@ class TestSpec002ColdAnchorArgv:
         monkeypatch.setattr(gengine, "godot_project_path", lambda p, k=None: p)
         rc, out = _run(_argv(proj, "--jobs", "1"))
         assert rc == 0
-        assert argvs == [[
-            "stub-godot", "--headless", "--path", str(proj),
-            "-s", "res://addons/gut/gut_cmdln.gd",
-            "-gdir=res://tests/", "-ginclude_subdirs", "-gexit"]]
+        assert len(argvs) == 1, "SEE-1806 批 6 窄修（G5）：恰好拉起一次"
+        marks = [a for a in argvs[0] if a.startswith("-gpre_run_script=res://addons/gqt_test_mark_")]
+        assert marks and marks == [a for a in argvs[0] if a.startswith("-gpre_run_script=res://")]
+        assert [a for a in argvs[0] if a not in marks] == ["stub-godot", "--headless", "--path", str(proj), "-s", "res://addons/gut/gut_cmdln.gd", "-gdir=res://tests/", "-ginclude_subdirs", "-gexit"]
 
     def test_jobs1_cold_gate_anchors_real_root(self, tmp_path,
                                                monkeypatch):

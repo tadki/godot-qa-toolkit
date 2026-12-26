@@ -19,6 +19,19 @@ class MapContractError(Exception):
     stale_records = None
 
 
+def carry_failure_attrs(target: Exception,
+                        source: Exception) -> Exception:
+    """异常包装时一并带上源异常的 ``mismatches`` / ``stale_records``
+    （不得在改错类型时丢失结构化失配）。"""
+    mismatches = getattr(source, "mismatches", None)
+    stale = getattr(source, "stale_records", None)
+    if mismatches is not None:
+        target.mismatches = mismatches
+    if stale is not None:
+        target.stale_records = stale
+    return target
+
+
 class MapLockWaitTimeoutError(MapContractError):
     """地图锁等待超限（SEE-1720 §SPEC-003：地图锁等待有上限）。
 

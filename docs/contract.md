@@ -38,7 +38,8 @@ gqt
 | `gqt measure complexity` / `arch` / `parity` / `registry-diff` | [measure-static.md](contracts/measure-static.md) | 静态检查、CC parity、registry 快照与差分 |
 | `gqt measure coverage` | [measure-coverage.md](contracts/measure-coverage.md) | 行级映射投影、evidence bundle、遗留 sink 清理 |
 | `gqt measure suite` / `run` / `diagnose` | [measure-run.md](contracts/measure-run.md) | 套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
-| `gqt measure scope` / `map-update` | [measure-map.md](contracts/measure-map.md) | 测试地图与范围规则契约、账本组合读门与 `refresh` 账本回退披露、`line_to_features`/`select_tests` 查询与账本 schema |
+| `gqt measure scope` / `map-update` | [measure-map.md](contracts/measure-map.md) | 测试地图与范围规则契约、账本读门与账本路径的 `refresh`、`line_to_features`/`select_tests` 查询与账本 schema |
+| 账本统一接口（Python 公开入口；CLI 侧只有 `gqt measure map-update`） | [ledger-interface.md](contracts/ledger-interface.md) | 判据单源 `records_state`、补跑计划、只读入口 `status`/`view`、`refresh` 的账本单轮与 `executor`/`scope_diff`、投影导出、三层环境子键、指针短锁、Gherkin 臂停用与退役开关 |
 | `gqt measure risk` | [measure-risk.md](contracts/measure-risk.md) | `--performance-file` 校验、资格披露、地图宇宙预检、单次装载 |
 | `gqt gut run` / `gqt doctor` | [gut-and-doctor.md](contracts/gut-and-doctor.md) | 选面、分片与通道路由、诊断透传、失败明细；editable 安装自检 |
 
@@ -62,7 +63,7 @@ gqt
 
 本节登记有意保留、但不属于契约面的条目。登记在这里的模块与名字不是对消费方的承诺：消费方（agent、CI、脚本）不得依赖它们。条目随代码同一提交更新，登记格式见 [machine-contract.md](doc-specs/machine-contract.md)。
 
-跨域依赖边界的维护约定（独立地图域 `attrmap`、共享事实 `map_facts` / `toolchain_face`、顶层决策与错误 `map_decision` / `map_plan` / `map_errors`、中立投影 `coverlink` 与 `mutation/prefilter`、公开 helper 单源、D3/D3-M1、D4、D5）见 [module-map.md](architecture/module-map.md) §3.4；地图维护正门为 `map_contract.status`/`refresh`、只读视图正门为 `map_read.view`（`map_contract` 门面再导出），新增公开只读查询 `line_to_features`/`select_tests` 由 `map_contract` 再导出（`map_read` 薄委托，契约见 [measure-map.md](contracts/measure-map.md) 第 4 节），续新唯一链走 `map_contract.refresh`。`measurement → mutation` 与 `measurement → attrmap` 均为 0，跨域 SCC=0 由 D4 全 AST 直查真实源码 AST 钉住（D3 白名单不豁免、单域非平凡分量只单列不判红不钉尺寸），D3-M1 是否扩入顶层共享模块为待 Owner 裁决未决项 D-003（现行未扩）。对应 lint 门逐条判定见 [testing-lint.md](engineering/testing-lint.md)「跨域依赖边界 lint 门」与「入口层边界 lint 门」两节。
+跨域依赖边界的维护约定（独立地图域 `attrmap`、共享事实 `map_facts` / `toolchain_face`、顶层决策与错误 `map_decision` / `map_plan` / `map_errors`、中立投影 `coverlink` 与 `mutation/prefilter`、公开 helper 单源、D3/D3-M1、D4、D5）见 [module-map.md](architecture/module-map.md) §3.4；地图维护正门为 `map_contract.status`/`refresh`、只读视图正门为 `map_read.view`（`map_contract` 门面再导出），新增公开只读查询 `line_to_features`/`select_tests` 由 `map_contract` 再导出（`map_read` 薄委托，契约见 [measure-map.md](contracts/measure-map.md) 第 4 节），续新唯一链走 `map_contract.refresh`。有账本时这些入口的判据、返回结构与失败出口见 [ledger-interface.md](contracts/ledger-interface.md)，模块边界见 [ledger.md](architecture/ledger.md)，原大图消费方的接入现状见 [ledger-consumers.md](architecture/ledger-consumers.md)。`measurement → mutation` 与 `measurement → attrmap` 均为 0，跨域 SCC=0 由 D4 全 AST 直查真实源码 AST 钉住（D3 白名单不豁免、单域非平凡分量只单列不判红不钉尺寸），D3-M1 是否扩入顶层共享模块为待 Owner 裁决未决项 D-003（现行未扩）。对应 lint 门逐条判定见 [testing-lint.md](engineering/testing-lint.md)「跨域依赖边界 lint 门」与「入口层边界 lint 门」两节。
 
 ### 3.1 未接线模块与设计稿（deferred）
 
@@ -102,7 +103,7 @@ gqt
 | `mutation/runner_support.py` 的 `_LAST_GUT_DIAGNOSTICS`（经 `mutation/runner.py` 再导出） | `gutexec/diagnostics_ledger.py` 的 `mutation` 桶 | `tests/unit/lint_rules_see1773.py` 的 `_GUT_LEDGER_REGISTRY`（E3） | 退役别名：既有测试直接对列表做追加、清空与等值断言 |
 | `measurement/shadowio.py` 的 `GUT_DIAGNOSTICS_LEDGER` | 同上，`measurement` 桶 | 同上 | 同上 |
 | `gherkin/mutate_runner.py` 的 `_LAST_GUT_DIAGNOSTICS` | 同上，`gherkin` 桶 | 同上 | 同上 |
-| 环境变量 `GQT_MEASUREMENT_ACCEPTANCE_DISABLED` | 墓碑：只要被设置就抛 `MeasurementError`，不按新名判定；文案由 `tests/unit/test_gherkin_boundary_r5_see1624.py` 钉住 | [measure-run.md](contracts/measure-run.md)「measure 默认双臂」条 | 旧名若被静默忽略，「已恢复双臂」会被读成「仍暂停」 |
+| 环境变量 `GQT_MEASUREMENT_ACCEPTANCE_DISABLED` | 墓碑：只要被设置就抛 `MeasurementError`（测量入口）或 `MapContractError`（账本读门 `status`/`view`），不按新名判定；文案由 `tests/unit/test_gherkin_boundary_r5_see1624.py` 钉住 | [measure-run.md](contracts/measure-run.md)「measure 默认双臂」条 | 旧名若被静默忽略，「已恢复双臂」会被读成「仍暂停」 |
 
 **仅测试消费的公开符号。** 模块级公开名在 `src/` 内没有读取点（定义与写入不算）、只被 `tests/` 读取时登记进下表；已写进分册或 runbook 的读侧入口不算。登记不改变它的公开性；是否降为私有或改名另行裁决。下表登记盘点 SEE-1768 点名的条目，与本 issue 内逐个核实过的扫描候选（含成员级）；此后新增或发现的同类名字按同一提交登记。
 
@@ -147,4 +148,4 @@ gqt
 | `attrmap/ledger_key.py` 的 `is_record_fresh`、`fresh_records`、`expired_records`、`expired_records_by_file` | 单记录新鲜判断与按新鲜/过期/文件过滤当前记录的便捷接口（组合读门走 `collect_ledger_record_mismatches`，这四个便捷入口在 `src/` 内无调用方） | `tests/unit/test_see1794_ledger_key.py` |
 | `attrmap/ledger_key.py::remove_rel_data_from_records` | 从当前记录 `lines`/`input_files` 剔除指定文件键并按保留摘要重算 key 写回（供第 4 块删文件清理调用的公开原语，本期产品链未调用） | `tests/unit/test_see1794_ledger_key.py`、`tests/unit/test_see1813_harden_round.py` |
 
-零读取预留原语（同属非契约承诺面）：`ledger_key.records_covering_file`、`ledger_projection.project_tables` 与 `exec_slot.write_slot_files` 在 `src/` 与 `tests/` 均无读取点，为预留公开原语，去留另行裁决。另：`gdself.query_targets` 已接入 `src/`（`ledger_key.py` 超集 BFS 调用），按「`src/` 无读取点」口径移出上表。
+零读取预留原语（同属非契约承诺面）：`ledger_key.records_covering_file`、`ledger_projection.project_tables` 与 `exec_slot.write_slot_files` 在 `src/` 与 `tests/` 均无读取点，为预留公开原语，去留另行裁决。同一口径下另有四个无读取点的公开名：`attrmap/ledger_store.py::LEDGER_FALLBACK_REASON`（全量回退取消后不再有读取方）与 `gutexec/test_mark.py` 的 `MARK_META_SLOT` / `MARK_META_REGISTRY` / `MARK_META_PHASE`（三键名的说明性常量，钩子模板按字面量使用）。另：`gdself.query_targets` 已接入 `src/`（`ledger_key.py` 超集 BFS 调用），按「`src/` 无读取点」口径移出上表。

@@ -1,0 +1,359 @@
+"""SEE-1806：账本路径逐记录新鲜度单源（records_state）与补跑计划（rerun_plan）。
+
+- ``records_state``：R（记录输入/声明/环境/key 失配）+ M（无记录的测试：
+  GUT 当前执行面内无记录且摘要不等于 ``meta.tests_face`` 的脚本；Gherkin
+  臂有效时盘上无记录的 feature）。返回
+  ``{fresh, mismatches, stale_records, missing, targets}``；T 目标差
+  本批（SEE-1806 批 5）入判据。
+- ``rerun_plan``：过期记录集合与缺记录项 → ``PlanInputs`` → 现有
+  ``map_plan.decide``（``map_plan.py`` 零改动）；缺失脚本/feature 进
+  ``gut_dropped``/``feature_dropped``，不重跑。
+
+依赖：ledger_store / ledger_key / map_plan / map_facts / toolchain_face /
+digest（不 import ledger_projection 或导出函数，防递归）。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from .. import digest
+from .. import toolchain_face
+from ..map_facts import features_disk_sha256, gherkin_feature_of
+from ..map_plan import Factor, FactorReport, PlanInputs, RefreshPlan, decide
+from . import ledger_key as lk
+from . import ledger_store as ls
+
+MISSING_RECORD = "missing_record"
+
+
+def _empty_targets() -> dict:
+    return {"added": [], "removed": [], "recheck": []}
+
+
+def _record_script_rel(rec) -> str:
+    raw = str(rec.get("identity") or rec.get("script") or "")
+    return raw.partition("::")[0].removeprefix("res://")
+
+
+def _feature_key_of_record(rec) -> "str | None":
+    key = rec.get("feature_key")
+    if key:
+        return str(key)
+    return gherkin_feature_of(str(rec.get("identity") or ""))
+
+
+def _cached_sha(root: str, rel: str, sha_cache: dict) -> str:
+    key = ("missing", rel)
+    if key not in sha_cache:
+        path = Path(root) / rel
+        sha_cache[key] = digest.sha256_file(path) if path.is_file() else ""
+    return sha_cache[key]
+
+
+def _missing_gut(root: str, heads: dict, records: list,
+                 sha_cache: dict) -> list:
+    recorded = {_record_script_rel(r) for r in records
+                if r.get("arm") == ls.ARM_GUT}
+    face_map = (heads.get("meta") or {}).get("tests_face") or {}
+    out: list = []
+    for res in toolchain_face.gut_test_scripts(root):
+        rel = str(res).removeprefix("res://")
+        if rel in recorded:
+            continue
+        if face_map.get(rel) == _cached_sha(root, rel, sha_cache):
+            continue
+        out.append({
+            "kind": MISSING_RECORD, "arm": ls.ARM_GUT,
+            "lane": ls.LANE_TEST, "identity": str(res),
+            "file": rel, "reason": MISSING_RECORD, "script": str(res)})
+    return out
+
+
+def _gherkin_active() -> bool:
+    """Gherkin 臂是否要求记录：只看当前运行时开关（判定单源在
+    ``run_switches``，与 orchestrator.gherkin_arm_disabled 同实现）；
+    上次写回留下的 valid/invalid/disabled/无状态一律不豁免。退役旧变量
+    在场按领域异常具名拒绝（不裸 ValueError 给 status）。"""
+    from .. import run_switches
+    from ..map_errors import MapContractError
+
+    if run_switches.retired_acceptance_disabled_set():
+        raise MapContractError(
+            run_switches.retired_acceptance_disabled_message())
+    return not run_switches.gherkin_arm_disabled_fact()
+
+
+def _recorded_feature_keys(records: list) -> set:
+    keys = {k for k in (_feature_key_of_record(r) for r in records
+                        if r.get("arm") == ls.ARM_GHERKIN) if k}
+    return keys | {k.replace("-", "_") for k in keys}
+
+
+def _missing_feature_item(key: str, rel: str) -> dict:
+    return {
+        "kind": MISSING_RECORD, "arm": ls.ARM_GHERKIN,
+        "lane": ls.LANE_TEST, "identity": f"gherkin://feature/{key}",
+        "file": rel, "reason": MISSING_RECORD, "feature_key": key}
+
+
+def _missing_gherkin(root: str, heads: dict, records: list,
+                     active: "bool | None" = None) -> list:
+    if active is None:
+        active = _gherkin_active()
+    if not active:
+        return []
+    recorded = _recorded_feature_keys(records)
+    excluded = set(toolchain_face.gherkin_excluded_feature_keys(root))
+    disk = features_disk_sha256(Path(root))
+    return [_missing_feature_item(key, rel)
+            for key, (rel, _sha) in sorted(disk.items())
+            if key not in recorded and key not in excluded]
+
+
+def _is_gherkin_ident(ident) -> bool:
+    return str(ident or "").startswith("gherkin://")
+
+
+def _drop_gherkin(items) -> list:
+    return [x for x in items or () if not _is_gherkin_ident(x.get("identity"))]
+
+
+def _filter_inactive_gherkin(state: dict, active: bool) -> dict:
+    """Gherkin 臂当前停用时该臂记录冻结且豁免：不参与新鲜度判定/计划。"""
+    if active:
+        return state
+    mismatches = _drop_gherkin(state.get("mismatches"))
+    stale = _drop_gherkin(state.get("stale_records"))
+    missing = _drop_gherkin(state.get("missing"))
+    return {**state, "fresh": not mismatches, "mismatches": mismatches,
+            "stale_records": stale, "missing": missing}
+
+
+def _target_items(targets: dict) -> list:
+    from .ledger_scope import target_items
+
+    return target_items(targets)
+
+
+def _missing_mismatch(item: dict) -> dict:
+    return {"identity": item["identity"], "kind": MISSING_RECORD,
+            "file": item.get("file"), "reason": MISSING_RECORD}
+
+
+def _missing_stale(item: dict) -> dict:
+    return {"identity": item["identity"], "lane": item.get("lane",
+                                                         ls.LANE_TEST),
+            "key": None, "reasons": [MISSING_RECORD]}
+
+
+def load_inputs(project_root) -> "tuple[dict | None, list | None]":
+    """一次装载 heads 与当前指针记录列表（两调用者共用同一份）。"""
+    root = str(Path(project_root).resolve())
+    heads = ls.read_heads(root)
+    if heads is None:
+        return None, None
+    return heads, lk.load_ledger_records(root, heads)
+
+
+def records_state(project_root, *, provider=None, sha_cache=None,
+                  heads=None, records=None) -> dict:
+    """账本路径唯一判据：R（记录失配）+ M（缺记录测试）+ T（目标差集）。
+    ``heads``/``records`` 可传入已装载结果避免重复 read_object。"""
+    root = str(Path(project_root).resolve())
+    if heads is None:
+        heads = ls.read_heads(root)
+    if heads is None:
+        return {"fresh": True, "mismatches": [], "stale_records": [],
+                "missing": [], "targets": _empty_targets()}
+    if records is None:
+        records = lk.load_ledger_records(root, heads)
+    active = _gherkin_active()
+    cache = {} if sha_cache is None else sha_cache
+    rec = lk.collect_ledger_record_mismatches(
+        root, env_subkey_provider=provider, records=records, heads=heads,
+        sha_cache=cache)
+    missing = (_missing_gut(root, heads, records, cache)
+               + _missing_gherkin(root, heads, records, active=active))
+    mismatches = list(rec["mismatches"])
+    stale = [dict(s) for s in rec["stale_records"]]
+    for item in missing:
+        mismatches.append(_missing_mismatch(item))
+        stale.append(_missing_stale(item))
+    base = {"fresh": not mismatches, "mismatches": mismatches,
+            "stale_records": stale, "missing": missing,
+            "targets": _empty_targets()}
+    from .ledger_scope import compute_targets
+
+    targets = compute_targets(root, heads, base, sha_cache=cache)
+    mismatches = mismatches + _target_items(targets)
+    return _filter_inactive_gherkin(
+        {"fresh": not mismatches, "mismatches": mismatches,
+         "stale_records": stale, "missing": missing,
+         "targets": targets}, active)
+
+
+def _factor_text(m: dict) -> str:
+    tail = m.get("file") if m.get("file") is not None \
+        else (m.get("field") or m.get("kind"))
+    return f"ledger_record:{m.get('identity')}:{m.get('reason')}:{tail}"
+
+
+def _feature_exists(root: str, key: str, rel: "str | None") -> bool:
+    if rel and (Path(root) / rel).is_file():
+        return True
+    return key in features_disk_sha256(Path(root))
+
+
+def _absorb_expired_gut(root: str, rec: dict, acc: dict) -> None:
+    rel = _record_script_rel(rec)
+    if not rel:
+        return
+    if (Path(root) / rel).is_file():
+        acc["gut_rerun"].add(Path(rel).name)
+        acc["sources"].setdefault(Path(rel).name, set()).add(
+            "ledger_record_expired")
+        acc["classes"]["test_changed"].add(rel)
+    else:
+        acc["gut_dropped"].add(rel)
+        acc["classes"]["test_removed"].add(rel)
+
+
+def _absorb_expired_feature(root: str, rec: dict, acc: dict) -> None:
+    key = _feature_key_of_record(rec)
+    if not key:
+        return
+    rel = rec.get("feature_path")
+    if _feature_exists(root, key, rel):
+        acc["feature_rerun"].add(key)
+        if rel:
+            acc["classes"]["feature_changed"].add(str(rel))
+    else:
+        acc["feature_dropped"].add(key)
+        if rel:
+            acc["classes"]["feature_removed"].add(str(rel))
+
+
+def _absorb_expired(root: str, rec: dict, acc: dict) -> None:
+    ident = str(rec.get("identity") or "")
+    arm = str(rec.get("arm") or ls.arm_of_identity(ident))
+    if arm == ls.ARM_GUT:
+        _absorb_expired_gut(root, rec, acc)
+    elif arm == ls.ARM_GHERKIN:
+        _absorb_expired_feature(root, rec, acc)
+
+
+def _absorb_missing_gut(root: str, item: dict, acc: dict) -> None:
+    rel = item.get("file") or ""
+    if not rel or not (Path(root) / rel).is_file():
+        acc["gut_dropped"].add(rel)
+        return
+    acc["gut_rerun"].add(Path(rel).name)
+    acc["sources"].setdefault(Path(rel).name, set()).add(MISSING_RECORD)
+    acc["classes"]["test_new"].add(rel)
+
+
+def _absorb_missing_gherkin(root: str, item: dict, acc: dict) -> None:
+    rel = item.get("file") or ""
+    key = str(item.get("feature_key") or "")
+    if key and _feature_exists(root, key, rel):
+        acc["feature_rerun"].add(key)
+        acc["classes"]["feature_new"].add(rel)
+
+
+def _absorb_missing(root: str, item: dict, acc: dict) -> None:
+    arm = item.get("arm")
+    if arm == ls.ARM_GUT:
+        _absorb_missing_gut(root, item, acc)
+    elif arm == ls.ARM_GHERKIN:
+        _absorb_missing_gherkin(root, item, acc)
+
+
+def _new_accumulator() -> dict:
+    return {
+        "gut_rerun": set(), "gut_dropped": set(),
+        "feature_rerun": set(), "feature_dropped": set(),
+        "sources": {},
+        "classes": {k: set() for k in (
+            "test_changed", "test_new", "test_removed",
+            "feature_changed", "feature_new", "feature_removed")},
+    }
+
+
+def _compact_classes(classes: dict) -> dict:
+    return {k: sorted(v) for k, v in classes.items() if v}
+
+
+def _since_full(heads: dict) -> int:
+    cal = (heads.get("calibration") or {}).get("increments_since_full")
+    if cal is not None:
+        return int(cal or 0)
+    meta = heads.get("meta") or {}
+    return int(((meta.get("increment") or {})
+                .get("increments_since_full")) or 0)
+
+
+def _scan_expired(root: str, state: dict, records_by_ident: dict,
+                  acc: dict) -> None:
+    expired = {str(s.get("identity"))
+               for s in state.get("stale_records") or ()
+               if s.get("identity")}
+    for ident in sorted(expired):
+        rec = records_by_ident.get(ident)
+        if rec is not None:
+            _absorb_expired(root, rec, acc)
+
+
+def _plan_inputs(root: str, heads: dict, records: list, state: dict
+                 ) -> PlanInputs:
+    acc = _new_accumulator()
+    records_by_ident = {str(r.get("identity")): r for r in records}
+    _scan_expired(root, state, records_by_ident, acc)
+    for item in state.get("missing") or ():
+        _absorb_missing(root, item, acc)
+    states = (heads.get("meta") or {}).get("arms_state") or {}
+    inheritable = (states.get(ls.ARM_GHERKIN) or {}).get("state") == "valid"
+    sources = {k: sorted(v) for k, v in acc["sources"].items()}
+    return PlanInputs(
+        gut_rerun=tuple(sorted(acc["gut_rerun"])),
+        gut_dropped=tuple(sorted(acc["gut_dropped"])),
+        gut_sources=sources,
+        classes=_compact_classes(acc["classes"]),
+        since_full=_since_full(heads),
+        feature_rerun=tuple(sorted(acc["feature_rerun"])),
+        feature_dropped=tuple(sorted(acc["feature_dropped"])),
+        feature_inheritable=inheritable)
+
+
+def rerun_plan(project_root, *, state=None, provider=None,
+               sha_cache=None, heads=None, records=None) -> RefreshPlan:
+    """由过期记录集合装配 ``PlanInputs`` → 现有 ``map_plan.decide``。
+    ``state``/``heads``/``records`` 可传入 ``records_state`` 同一次装载
+    的结果（不重复 read_object）。"""
+    root = str(Path(project_root).resolve())
+    if heads is None:
+        heads = ls.read_heads(root)
+    if heads is None:
+        return decide(FactorReport(True, ()), PlanInputs())
+    if records is None:
+        records = lk.load_ledger_records(root, heads)
+    if state is None:
+        state = records_state(root, provider=provider, sha_cache=sha_cache,
+                              heads=heads, records=records)
+    state = _filter_inactive_gherkin(state, _gherkin_active())
+    inputs = _plan_inputs(root, heads, records, state)
+    factors = tuple(Factor("ledger", "ledger", _factor_text(m))
+                    for m in state.get("mismatches") or ())
+    return decide(FactorReport(True, factors), inputs)
+
+
+def evaluate_ledger(project_root, *, provider=None, sha_cache=None
+                    ) -> "tuple[dict, RefreshPlan]":
+    """一次装载同时给出 ``records_state`` 与 ``rerun_plan``（共用 heads
+    与记录列表，read_object 上限 = 当前记录数 + 常数）。"""
+    root = str(Path(project_root).resolve())
+    heads, records = load_inputs(root)
+    state = records_state(root, provider=provider, sha_cache=sha_cache,
+                          heads=heads, records=records)
+    plan = rerun_plan(root, state=state, provider=provider,
+                      sha_cache=sha_cache, heads=heads, records=records)
+    return state, plan

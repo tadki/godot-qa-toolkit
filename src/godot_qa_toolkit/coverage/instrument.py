@@ -664,3 +664,22 @@ def instrument(src: str, sink_name: str, flags: bool = False,
                                          runtime_sink, attribution, causal),
                 manifest)
     return body + _probe_func(sink_name, len(manifest)), manifest
+
+
+def surface_lines_for_rel(project_root: "str | Path",
+                          rel: str) -> "list[int] | None":
+    """单文件可插桩行全集（instrument_blocks 块入口展开）；不可插桩
+    返回 None。供 ledger 范围差集簿记（target_files/instrumentable_lines）。"""
+    p = Path(project_root).resolve() / rel
+    if not p.is_file() or not str(rel).endswith(".gd"):
+        return None
+    try:
+        src = p.read_text(encoding="utf-8")
+        _tpl, probe_lines, block_map = instrument_blocks(
+            src, "gqt-surface-computation.txt", runtime_sink=False)
+    except Exception:  # noqa: BLE001 — 非可插桩源码只保薄簿记
+        return None
+    lines: set = set()
+    for start in probe_lines:
+        lines.update(block_map.get(start) or [start])
+    return sorted(lines)

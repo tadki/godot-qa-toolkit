@@ -290,145 +290,51 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
                                renew_budget_s, renew_budget_source: str,
                                shard_width: int,
                                gherkin_shards: int) -> "tuple[dict, dict]":
-    """refresh 尾部账本收口（SEE-1805 R3）：首轮写回 → 与读门同一
-    ``_evaluate_fresh`` 组合复检 → 组合 fresh 才导出兼容图；补不齐时调
-    现成 ``_prepare_full_rebuild`` 一次全量兜底（原因码
-    ``ledger_records_unfilled_full_fallback`` 进 outcome/``heads.meta``/
-    台账）；回退后仍不 fresh 具名失败（绝不返回 fresh=True 而让
-    ``view()`` 仍拒绝，I2）。非真实产物 doc（桩/伪造形态，见
-    ``_is_real_arm_product``）原样返回不建账本（既有桩测试零触碰）；
-    ``GQT_ATTRIBUTION_MAP_MODE=off``（显式 opt-out，与 ensure_map 同
-    语义）同样不启用账本收口。"""
+    """无 heads 旧路径首次懒迁移写回（批 3 后不再有全量兜底；复检仍
+    stale 即具名失败）。非真实产物/``mode=off`` 原样返回不建账本。"""
     from .map_source import mode as _map_mode
 
     if _map_mode() == "off" or not _is_real_arm_product(doc):
         return doc, {}
     from .ledger_ingest import ingest_writeback
     from .ledger_projection import export_legacy_map, project_legacy_doc
-    from .ledger_store import LEDGER_FALLBACK_REASON, merge_heads
+    from .ledger_store import merge_heads
     from .map_status import _evaluate_fresh
 
     full_arms = _full_arms_for(root, before_doc, files)
     ingest_writeback(root, before_doc, doc, frozenset(full_arms),
                      t_start=t_start)
     st1 = _evaluate_fresh(root, [])
-    if st1["fresh"]:
-        export_legacy_map(root)
-        # LOW-1：非回退写回清除旧回退披露（meta None 值 = merge_heads
-        # 删除该键），原因码不滞留
-        from .ledger_store import merge_heads as _mh
-
-        _mh(root, {"meta": {"ledger_fallback": None}})
-        final = project_legacy_doc(root)
-        return (final if isinstance(final, dict) else doc), {}
-    if full_arms >= {"gut_full", "gherkin"}:
-        return _settle_fail(root, st1, full_fallback_done=False)
-    extra = _run_full_fallback(
-        root, files, doc, before_doc, st1, timeout_s=timeout_s,
-        renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
-        renew_budget_source=renew_budget_source, shard_width=shard_width,
-        gherkin_shards=gherkin_shards)
-    from .ledger_projection import project_legacy_doc as _pld
-
-    final = _pld(root)
-    return (final if isinstance(final, dict) else doc), extra
-
-
-def _settle_msg(st_fail, full_fallback_done, reason) -> str:
-    """仍 stale 的具名文案（区分已兜底/未兜底）。"""
-    if full_fallback_done:
-        return ("refresh still stale after ledger full fallback ("
-                + reason + "): "
-                + "; ".join(st_fail.get("factors") or []))
-    return ("refresh still stale after full rebuild "
-            "(ledger_records_stale): "
-            + "; ".join(st_fail.get("factors") or []))
-
-
-def _settle_fail(root: str, st_fail: dict, *,
-                 full_fallback_done: bool) -> "tuple[dict, dict]":
-    """最终具名失败：记台账事件（不导出非 fresh 投影）→ 具名
-    ``MapContractError``（附 mismatches/stale_records）。"""
-    from .ledger_store import LEDGER_FALLBACK_REASON
-    from .map_source import _record
-
-    _record({"action": "ledger_full_fallback", "mode": "full",
-             "reason": LEDGER_FALLBACK_REASON, "ok": False,
-             "unfilled_count": len(st_fail.get("stale_records") or []),
-             "phase": "post_fallback" if full_fallback_done else
-             "first_round"})
-    err = MapContractError(_settle_msg(st_fail, full_fallback_done,
-                                       LEDGER_FALLBACK_REASON))
-    err.mismatches = st_fail.get("mismatches") or []
-    err.stale_records = st_fail.get("stale_records") or []
-    raise err
-
-
-def _fallback_budget_gate(_time, timeout_s, renew_budget_s,
-                          renew_deadline, renew_budget_source) -> int:
-    """预算前置检查 → 有效超时（入口已耗尽具名拒绝，零阶段启动）。"""
-    if renew_budget_s is not None and renew_deadline is not None \
-            and _time.monotonic() >= renew_deadline:
-        raise MapContractError(
-            f"renewal budget exceeded before ledger full fallback: "
-            f"budget={renew_budget_s}s (source: {renew_budget_source}) "
-            f"— refusing to start; old map bytes unchanged")
-    effective_timeout = timeout_s
-    if renew_budget_s is not None and renew_deadline is not None:
-        remaining = renew_deadline - _time.monotonic()
-        effective_timeout = min(timeout_s, max(remaining, 1e-6))
-    return effective_timeout
-
-
-def _run_full_fallback(root: str, files: "list[str]", doc: dict,
-                       before_doc: "dict | None", st1: dict, *,
-                       timeout_s: int, renew_deadline: "float | None",
-                       renew_budget_s, renew_budget_source: str,
-                       shard_width: int, gherkin_shards: int) -> dict:
-    """一次全量兜底（R3）：预算前置检查 → 现成 ``_prepare_full_rebuild``
-    （ensure_map force=True）→ 复检 → 写回 → 组合复检。fresh 返回披露
-    块；仍不 fresh 走 ``_settle_fail``。"""
-    import time as _time
-
-    from .ledger_ingest import ingest_writeback
-    from .ledger_projection import export_legacy_map
-    from .ledger_store import LEDGER_FALLBACK_REASON, merge_heads
-    from .map_source import _record, map_path as _map_path
-    from .map_status import _evaluate_fresh
-    from .verdict_source import _prepare_full_rebuild
-
-    effective_timeout = _fallback_budget_gate(
-        _time, timeout_s, renew_budget_s, renew_deadline,
-        renew_budget_source)
-    t_fb_start = _time.monotonic()
-    # LOW-5：耗时窗口 t_start 与 wall_s 的时钟源分取——t_start 必须
-    # 墙钟（persist wall_ts 同源），wall_s 用单调钟量时长
-    t_fb_wall = _time.time()
-    unfilled = sorted({str(s.get("identity"))
-                       for s in (st1.get("stale_records") or [])})
-    _prepare_full_rebuild(
-        root, files, _map_path(Path(root)) or
-        str(Path(root) / ".qa-cache" / "attribution-map.json"),
-        effective_timeout, renew_deadline=renew_deadline,
-        renew_budget_s=renew_budget_s,
-        renew_budget_source=renew_budget_source, shard_width=shard_width,
-        gherkin_shards=gherkin_shards)
-    doc2 = _verify_loaded_doc(root, files)
-    ingest_writeback(root, doc, doc2, frozenset({"gut_full", "gherkin"}),
-                     t_start=t_fb_wall)
-    st2 = _evaluate_fresh(root, [])
-    if not st2["fresh"]:
-        _settle_fail(root, st2, full_fallback_done=True)
+    if not st1["fresh"]:
+        _ledger_round_fail(st1)
     export_legacy_map(root)
-    merge_heads(root, {"meta": {"ledger_fallback": {
-        "reason": LEDGER_FALLBACK_REASON, "unfilled_records": unfilled}}})
-    _record({"action": "ledger_full_fallback", "mode": "full",
-             "reason": LEDGER_FALLBACK_REASON, "ok": True,
-             "unfilled_count": len(unfilled),
-             "wall_s": round(_time.monotonic() - t_fb_start, 3)})
-    return {"ledger_fallback": {"applied": True,
-                                "reason": LEDGER_FALLBACK_REASON,
-                                "unfilled_records": unfilled}}
+    merge_heads(root, {"meta": {"ledger_fallback": None}})
+    final = project_legacy_doc(root, align=False)
+    return (final if isinstance(final, dict) else doc), {}
+
+
+def _ledger_round_fail(state: dict) -> None:
+    """账本续新轮后仍有失配：具名失败（单源在 ledger_renew）。"""
+    from .ledger_renew import ledger_round_fail
+
+    ledger_round_fail(state)
+
+
+def _refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
+                          renew_deadline: "float | None" = None,
+                          renew_budget_s=None, renew_budget_source: str = "",
+                          shard_width: int = _DEFAULT_MAP_SHARD_WIDTH,
+                          gherkin_shards: int = _DEFAULT_MAP_GHERKIN_SHARDS,
+                          t_start_wall: "float | None" = None) -> dict:
+    """账本路径单轮续新入口（实现单源在 ledger_renew）."""
+    from .ledger_renew import refresh_ledger_round
+
+    return refresh_ledger_round(
+        root, files, timeout_s, renew_deadline=renew_deadline,
+        renew_budget_s=renew_budget_s,
+        renew_budget_source=renew_budget_source,
+        shard_width=shard_width, gherkin_shards=gherkin_shards,
+        t_start_wall=t_start_wall)
 
 
 def refresh(project_root: str, files: "list[str] | None" = None,
@@ -475,15 +381,25 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     from ..gutexec import perf as _perf
     st_pre = status(root, files)
     if st_pre["fresh"]:
-        if map_path(Path(root)) is None:
-            # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
-            # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
-            # 文件只是投影视图），不是引擎重建；与锁内 fresh 复检分支
-            # 同口径，读门语义不动。
-            from .ledger_projection import export_legacy_map
+        from .ledger_projection import export_legacy_map, project_legacy_doc
+        from .ledger_store import read_heads
 
+        if read_heads(root) is not None:
+            # 账本路径 fresh：导出缺席/自检字段落后时零引擎重导出（已对齐
+            # 零写盘）；doc 走账本投影（map 文件只是投影视图，账本判据不
+            # 读它——与锁内 fresh 复检分支同口径）。
             export_legacy_map(root)
-        doc = _load_map_doc(root)
+            doc = project_legacy_doc(root, align=False)
+            if not isinstance(doc, dict):
+                doc = _load_map_doc(root)
+        else:
+            if map_path(Path(root)) is None:
+                # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
+                # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
+                # 文件只是投影视图），不是引擎重建；与锁内 fresh 复检分支
+                # 同口径，读门语义不动。
+                export_legacy_map(root)
+            doc = _load_map_doc(root)
         _capture_face_events(root, files, doc)
         return {"fresh": True, "already_fresh": True,
                 "parallelism": {
@@ -645,19 +561,29 @@ def _refresh_locked(root: str, files: "list[str]",
                    "gherkin_shards_source": gherkin_shards_source}
     st = status(root, files)
     if st["fresh"]:
-        from .ledger_projection import export_legacy_map
+        from .ledger_projection import export_legacy_map, project_legacy_doc
+        from .ledger_store import read_heads
 
-        if map_path(Path(root)) is None:
-            # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
-            # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
-            # 文件只是投影视图），不是引擎重建；读门语义不动。
+        if read_heads(root) is not None:
+            # 账本路径 fresh：导出缺席/自检字段落后时零引擎重导出（已对齐零写盘）
             export_legacy_map(root)
-        doc = _load_map_doc(root)
+            doc = project_legacy_doc(root, align=False)
+            if not isinstance(doc, dict):
+                doc = _load_map_doc(root)
+        else:
+            if map_path(Path(root)) is None:
+                # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
+                # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
+                # 文件只是投影视图），不是引擎重建；读门语义不动。
+                export_legacy_map(root)
+            doc = _load_map_doc(root)
         _capture_face_events(root, files, doc)
         return {"fresh": True, "already_fresh": True,
                 "parallelism": parallelism,
                 "view": MapView(root, doc,
-                                map_path=map_path(Path(root)))}
+                                map_path=map_path(Path(root)) or
+                                str(Path(root) / ".qa-cache" /
+                                    "attribution-map.json"))}
     # SEE-1726 §SPEC-002：events 唯一来源 = prepare 续新前的 map 足迹
     # （prepare 后 tests_face 已被续新覆写，届时再快照必为空）。
     # SEE-1805 R3：同一快照落局部 ``before_doc``——settle 的 full_arms
@@ -665,6 +591,37 @@ def _refresh_locked(root: str, files: "list[str]",
     t_start_wall = _time.time()
     before_doc = _load_map_doc_quiet(root)
     _capture_face_events(root, files, before_doc)
+    from .ledger_store import read_heads
+    if read_heads(root) is not None:
+        try:
+            _check_budget("preflight")
+            effective_timeout = timeout_s
+            effective_timeout_s = None
+            if renew_budget_s is not None:
+                remaining = deadline - _time.monotonic()
+                effective_timeout = min(timeout_s, max(remaining, 1e-6))
+                effective_timeout_s = round(effective_timeout, 6)
+            outcome = _refresh_ledger_round(
+                root, files, effective_timeout,
+                renew_deadline=deadline,
+                renew_budget_s=renew_budget_s,
+                renew_budget_source=renew_budget_source,
+                shard_width=shard_width,
+                gherkin_shards=gherkin_shards,
+                t_start_wall=t_start_wall)
+        except (MapContractError, BaselineSourceError, SelectionError,
+                MutationSelectionError):
+            raise
+        except Exception as e:  # noqa: BLE001 — 契约错误统一出口
+            raise MapContractError(
+                f"renewal pipeline failed ({type(e).__name__}): {e}") from e
+        outcome["parallelism"] = parallelism
+        if renew_budget_s is not None:
+            outcome["renewal"] = {
+                "budget_s": renew_budget_s,
+                "source": renew_budget_source,
+                "effective_timeout_s": effective_timeout_s}
+        return outcome
     # C3-R19（要点②）+ C3-R20（F1）：status 的预言即本函数的实际动作。
     # 直接全量重建只留给结构性缺失（无可续新内容：缺判定表 / 视图构造
     # 失败 / schema/arms 失配 / 缺 feature_sha256 键）与 pristine 失配；

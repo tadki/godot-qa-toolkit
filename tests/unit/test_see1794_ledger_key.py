@@ -336,18 +336,34 @@ class TestSpec003LedgerExpiry:
         assert "object_missing" in kinds, out["mismatches"]
 
     def test_env_mismatch_named_with_field(self, tmp_path):
+        """SEE-1806：逐叶子失配各出一条，``field`` 为点路径（不截断）。"""
+        import copy
+
+        from godot_qa_toolkit import toolchain_face
+
         root, rec = self._seed(tmp_path)
 
         def _prov(r, arm, lane):
-            return {"recipe_hash_pristine": "drifted",
-                    "report_recipe_hash": "same"}
+            env = copy.deepcopy(
+                toolchain_face.env_subkeys(r, arm, lane))
+            env["common"]["gqt_version"] = "drifted-gqt"
+            env["gut_full"]["gutconfig"]["prefix"] = "other_"
+            return env
 
         out = lk.collect_ledger_record_mismatches(str(root),
                                                   env_subkey_provider=_prov)
         assert out["fresh"] is False
         env_mm = [m for m in out["mismatches"] if m["kind"] == "env_subkey"]
-        assert env_mm and env_mm[0]["field"] == "recipe_hash_pristine"
-        assert env_mm[0]["reason"] == "env_changed"
+        assert ({m["field"] for m in env_mm} == {
+            "common.gqt_version", "gut_full.gutconfig.prefix"}
+            and len(env_mm) == 2)
+        by_field = {m["field"]: m for m in env_mm}
+        assert all(m["reason"] == "env_changed" for m in env_mm)
+        gqt = by_field["common.gqt_version"]
+        assert (gqt["expected"], gqt["actual"]) == (
+            rec["env_subkey"]["common"]["gqt_version"], "drifted-gqt")
+        prefix = by_field["gut_full.gutconfig.prefix"]
+        assert (prefix["expected"], prefix["actual"]) == ("test_", "other_")
 
     def test_declared_changed_mismatch(self, tmp_path):
         root = _bfs_proj(tmp_path)

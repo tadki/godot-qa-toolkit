@@ -14,6 +14,13 @@ import os as _os
 from pathlib import Path as _Path
 
 
+def build_recipe(project_root: str):
+    """当前树 ``build_recipe`` 公开薄包装（账本完整测量通道复用）。"""
+    from .measurement.recipe import build_recipe as _build
+
+    return _build(_Path(project_root))
+
+
 def fresh_recipe_hash(project_root: str) -> "str | None":
     """当前树的 raw recipe hash（不含 toolchain 注入；零 godot 依赖）。
 
@@ -46,6 +53,88 @@ def current_report_recipe_hash_cached(project_root: str,
         return None
     injected = inject_toolchain(_Path(project_root), dict(recipe))
     return injected.get("recipe_hash")
+
+
+def env_subkeys(project_root: str, arm: str, lane: str) -> dict:
+    """三层环境子键公开薄包装（SEE-1806；实现单源在
+    measurement.env_subkey，账本域只经本叶取用）。"""
+    from .measurement.env_subkey import env_subkeys as _impl
+    return _impl(project_root, arm, lane)
+
+
+_DEFAULT_ENV_SUBKEYS = env_subkeys
+
+
+def batch_env_subkeys(project_root: str):
+    """三层环境子键批内求值上下文（公开薄包装；单批共享局部缓存）。
+    公开 ``env_subkeys`` 被打桩/替换时尊重替换值（逐槽位调用打桩）。"""
+    if env_subkeys is not _DEFAULT_ENV_SUBKEYS:
+        def _patched(_root, arm, lane):
+            return env_subkeys(project_root, arm, lane)
+        return _patched
+    from .measurement.env_subkey import batch_env_subkeys as _impl
+    return _impl(project_root)
+
+
+def gut_test_scripts(project_root: str) -> list:
+    """GUT 当前执行面脚本（`res://` 形态；thick wrapper 供 attrmap 读）。"""
+    from pathlib import Path
+
+    from .gutexec.face import collect_test_scripts, gutconfig_face
+    from .measurement.classify import tests_exclude_entries
+
+    root = Path(project_root).resolve()
+    face = gutconfig_face(root)
+    excluded, _features = tests_exclude_entries(root)
+    return collect_test_scripts(root, face["dirs"], face, excluded)
+
+
+def gherkin_excluded_feature_keys(project_root: str) -> list:
+    """scope `tests.exclude` 排除的 feature 键（Gherkin 执行面口径）。"""
+    from .measurement.classify import tests_exclude_entries
+
+    _dirs, features = tests_exclude_entries(project_root)
+    return sorted({str(e.get("value") or "") for e in features})
+
+
+def production_content_files(project_root: str) -> list:
+    """生产内容类文件（rel 形态；当前范围规则下的现值）。"""
+    from .measurement.classify import production_content_files as _impl
+
+    return _impl(project_root)
+
+
+def surface_lines_for_rel(project_root: str, rel: str) -> "list | None":
+    """单文件可插桩行全集（coverage.instrument 于 ledger 差集簿记复用；
+    不可插桩返回 None）。中立叶延迟 import coverage 域，不新增跨域边。"""
+    from .coverage.instrument import surface_lines_for_rel as _impl
+
+    return _impl(project_root, rel)
+
+
+def production_gd_universe(project_root: str) -> list:
+    """生产 `.gd` 宇宙盘上 rel 形态（classify 既有边；ledger 差集用）。"""
+    from .measurement.classify import gd_universe
+
+    return sorted(str(p).removeprefix("res://")
+                  for p in gd_universe(project_root))
+
+
+def scope_rules_snapshot(project_root: str) -> dict:
+    """生产规则 ``(kind, value)`` 快照（去 reason；缺席 → 空规则）。"""
+    from .measurement.classify import load_scope_rules
+
+    rules, _sha = load_scope_rules(project_root)
+    prod = (rules or {}).get("production") if isinstance(rules, dict) else {}
+    prod = prod if isinstance(prod, dict) else {}
+
+    def _pairs(entries) -> list:
+        return [[str(e.get("kind") or ""), str(e.get("value") or "")]
+                for e in (entries or ()) if isinstance(e, dict)]
+
+    return {"production": {
+        "include": _pairs(prod.get("include")),
+        "exclude": _pairs(prod.get("exclude"))}}
 
 
 def current_report_recipe_hash(project_root: str) -> "str | None":

@@ -31,6 +31,7 @@ from pathlib import Path
 
 from . import engine
 from . import perf as _perf
+from .test_mark import MARK_ARGV_KEY, stage
 from .parse import (_looks_like_godot_launch_failure,
                     has_run_evidence, parse_gut_totals, script_evidence)
 from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
@@ -280,6 +281,11 @@ def _require_std_preconditions(request: RunRequest) -> None:
         raise FileNotFoundError(f"GUT runner not found: {gut_fs}")
 
 
+def _mark_stage(request: RunRequest):
+    """当前测试标记的挂载上下文：写唯一钩子 → yield argv 段 → 清理。"""
+    return stage(request.project_root)
+
+
 def run_once(request: RunRequest) -> RunResult:
     """在项目里 headless 跑一批 GUT（冷通道，一次进程，权威）。
 
@@ -323,28 +329,38 @@ def run_once(request: RunRequest) -> RunResult:
         hook()
     spawn, command, project_path, gate_cls = _seam_chain(request)
 
+    # SEE-1806 批 6：当前测试标记（缺省关闭 = argv 与工程树零变化）。
+    # 开启时挂唯一钩子文件并追加 -gpre_run_script；任何退出路径（含
+    # 超时/闸超限）经 stage 的 finally 只清理本运行文件。
+    mark_cm = (nullcontext(None) if not request.mark_current_test
+               else _mark_stage(request))
     t0 = time.monotonic()
     try:
-        with _isolation_cm(request) as iso_env:
-            env = _spawn_env(request, iso_env)
-            # 等槽上限按签名探测下发：接缝补丁与缺省闸常是同一模块属性
-            # （恒等检查区分不了真闸与旧命名空间补丁），签名能收窄到
-            # 「类声明接受该形参」——旧测试假闸不受影响，真闸必得上限。
-            gate_kwargs = ({"wait_timeout_s": engine.resolve_gate_wait_s(
-                request.timeout_s)[0]}
-                if engine.gate_accepts_wait(gate_cls) else {})
-            with gate_cls(request.gate_root or root, **gate_kwargs):
-                r = spawn(
-                    [command(), "--headless", "--path",
-                     project_path(root),
-                     "-s", request.script, *extra, "-gexit",
-                     *request.extra_argv],
-                    capture_output=True,
-                    text=True,
-                    timeout=request.timeout_s,
-                    cwd=root,
-                    env=env,
-                )
+        with mark_cm as mark_res:
+            # 关闭（nullcontext None）→ mark_argv 空 → argv 逐字节不变
+            mark_argv = ((f"{MARK_ARGV_KEY}={mark_res}",)
+                         if mark_res else ())
+            with _isolation_cm(request) as iso_env:
+                env = _spawn_env(request, iso_env)
+                # 等槽上限按签名探测下发：接缝补丁与缺省闸常是同一模块属性
+                # （恒等检查区分不了真闸与旧命名空间补丁），签名能收窄到
+                # 「类声明接受该形参」——旧测试假闸不受影响，真闸必得上限。
+                gate_kwargs = ({"wait_timeout_s": engine.resolve_gate_wait_s(
+                    request.timeout_s)[0]}
+                    if engine.gate_accepts_wait(gate_cls) else {})
+                with gate_cls(request.gate_root or root, **gate_kwargs):
+                    r = spawn(
+                        [command(), "--headless", "--path",
+                         project_path(root),
+                         "-s", request.script, *extra,
+                         *mark_argv, "-gexit",
+                         *request.extra_argv],
+                        capture_output=True,
+                        text=True,
+                        timeout=request.timeout_s,
+                        cwd=root,
+                        env=env,
+                    )
     except engine.GateWaitTimeoutError as e:
         # 等槽超限（§SPEC-003）：具名状态上报、不计通过；rc=None——
         # 引擎未拉起，无权威退出码。

@@ -99,3 +99,31 @@ def session_fail_on_red_baseline() -> "bool | None":
     """``--fail-on-red-baseline`` 显式值；未注入或旗标未给时 None。"""
     s = _ACTIVE_SWITCHES
     return None if s is None else s.fail_on_red_baseline
+
+
+# SEE-1806：Gherkin 臂运行时开关单源（orchestrator 与账面读门共用）。
+ENV_GHERKIN_DISABLED = "GQT_MEASUREMENT_GHERKIN_DISABLED"
+ENV_ACCEPTANCE_DISABLED_RETIRED = "GQT_MEASUREMENT_ACCEPTANCE_DISABLED"
+_GHERKIN_DISABLED_OFF = ("", "0", "false")
+
+
+def retired_acceptance_disabled_set() -> bool:
+    """退役旧开关是否被设置（存在即 fail-loud，含空串/空白）。"""
+    import os as _os
+
+    return ENV_ACCEPTANCE_DISABLED_RETIRED in _os.environ
+
+
+def gherkin_arm_disabled_fact() -> bool:
+    """Gherkin 臂当前是否停用（只读 env；不回查上次写回的臂状态）。"""
+    import os as _os
+
+    raw = _os.environ.get(ENV_GHERKIN_DISABLED, "0")
+    return raw.strip() not in _GHERKIN_DISABLED_OFF
+
+
+def retired_acceptance_disabled_message() -> str:
+    """退役旧开关在场时的统一 fail-loud 文案（单源，两消费方共用）。"""
+    return (f"{ENV_ACCEPTANCE_DISABLED_RETIRED} is retired — use "
+            f"{ENV_GHERKIN_DISABLED}=1 to pause the gherkin arm "
+            f"(fail-loud: the retired name is never ignored silently)")

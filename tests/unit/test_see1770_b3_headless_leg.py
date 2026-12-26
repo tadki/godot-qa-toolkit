@@ -33,6 +33,17 @@ def _timeout_raiser(*a, **k):
     raise subprocess.TimeoutExpired(cmd="godot", timeout=7)
 
 
+class _Captured(Exception):
+    """spawn 假体抓包后抛出的哨兵：止于 argv 捕获点，不进入结果解析。"""
+
+
+def _capture_argv(seen: list):
+    def _spawn(argv, **k):
+        seen.append(list(argv))
+        raise _Captured()
+    return _spawn
+
+
 def test_spawn_headless_once_order_env_and_args():
     """行为钉：iso → gate(等待上限) → spawn(argv/kwargs/env) 逐参数钉住；
     env_extra 在隔离环境之后并入。"""
@@ -189,3 +200,61 @@ def test_run_gut_timeout_label_verbatim(tmp_path, monkeypatch):
     with pytest.raises(mutate_runner.GherkinRunError) as ei:
         mutate_runner._run_gut(tmp_path, 7, "demo")
     assert str(ei.value) == "GUT timed out after 7s on mutant round"
+
+
+def test_run_suite_spawns_mark_hook_argv(tmp_path, monkeypatch):
+    """SEE-1806 §SPEC-007 M25：run_suite 开启点 spawn argv 带当前测试
+    标记键（``-gpre_run_script=res://addons/gqt_test_mark_*.gd`` 恰 1 个；
+    去掉 argv_with_hook 即 0 个 → 红）。"""
+    (tmp_path / "addons" / "gut").mkdir(parents=True)
+    (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("#")
+    monkeypatch.setattr(run, "replay_check", lambda *a, **k: {})
+    monkeypatch.setattr(run, "run_validator_preflight", lambda *a, **k: None)
+    monkeypatch.setattr(run, "plan_key_selection",
+                        lambda *a, **k: ([], False, None))
+
+    @contextmanager
+    def fake_gate(root, wait_timeout_s):
+        yield
+
+    seen: list = []
+    monkeypatch.setattr(run, "spawn_godot", _capture_argv(seen))
+    monkeypatch.setattr(run, "GlobalGodotGate", fake_gate)
+    with pytest.raises(_Captured):
+        run.run_suite(str(tmp_path), "demo", timeout_s=7)
+    marks = [a for a in seen[0]
+             if a.startswith("-gpre_run_script=res://addons/"
+                              "gqt_test_mark_")
+             and a.endswith(".gd")]
+    assert len(marks) == 1, seen[0]
+
+
+def test_run_suite_dir_spawns_mark_hook_argv(tmp_path, monkeypatch):
+    """SEE-1806 §SPEC-007 M26：run_suite_dir 开启点 spawn argv 带标记键
+    恰 1 个，且插在 ``-gexit`` 之前（argv_with_hook 位置契约）。"""
+    (tmp_path / "addons" / "gut").mkdir(parents=True)
+    (tmp_path / "addons" / "gut" / "gut_cmdln.gd").write_text("#")
+    suite_dir = tmp_path / "gherkin" / "generated" / ".gqt-run-x"
+    (suite_dir / "generated").mkdir(parents=True)
+    (suite_dir / "generated" / "k.manifest.json").write_text("{}")
+    monkeypatch.setattr(suite, "snapshot_main", lambda *a, **k: {})
+    monkeypatch.setattr(suite, "replay_check", lambda *a, **k: {})
+    monkeypatch.setattr(suite, "run_validator_preflight",
+                        lambda *a, **k: None)
+
+    @contextmanager
+    def fake_gate(root, wait_timeout_s):
+        yield
+
+    seen: list = []
+    monkeypatch.setattr(suite, "spawn_godot", _capture_argv(seen))
+    monkeypatch.setattr(suite, "GlobalGodotGate", fake_gate)
+    with pytest.raises(_Captured):
+        suite.run_suite_dir(str(tmp_path), suite_dir, timeout_s=7)
+    argv = seen[0]
+    idx = [i for i, a in enumerate(argv)
+           if a.startswith("-gpre_run_script=res://addons/"
+                           "gqt_test_mark_")
+           and a.endswith(".gd")]
+    assert len(idx) == 1, argv
+    assert idx[0] < argv.index("-gexit"), argv

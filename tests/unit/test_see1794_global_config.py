@@ -735,3 +735,23 @@ class TestSpec003ScopeDiff:
         assert out2["fresh"] is True
         assert out2.get("already_fresh") is True
         assert calls2.get("engine", 0) == 0
+
+    def test_scope_removed_excludes_deleted_files(self, tmp_path,
+                                                  monkeypatch):
+        """§SPEC-007 M14 钉（裁定 C）：``removed`` 只含盘上还在的生产
+        ``.gd``——已删登记文件（c_deleted.gd）不得混入；移出但仍在盘的
+        b_scope.gd 必须在（对照项，防空集合恒真）；新入 universe 的
+        a_new.gd 进 added。过滤条件改 ``if True`` 时 c_deleted 混入即红。"""
+        from godot_qa_toolkit.attrmap import ledger_scope
+
+        proj = tmp_path / "proj"
+        (proj / "scripts").mkdir(parents=True)
+        (proj / "scripts" / "b_scope.gd").write_text(
+            "extends Node\n", encoding="utf-8")
+        monkeypatch.setattr(ledger_scope, "production_universe",
+                            lambda root: ["scripts/a_new.gd"])
+        heads = {"target_files": ["scripts/b_scope.gd",
+                                  "scripts/c_deleted.gd"]}
+        got = ledger_scope.compute_targets(str(proj), heads, {})
+        assert got["removed"] == ["scripts/b_scope.gd"], got
+        assert got["added"] == ["scripts/a_new.gd"], got

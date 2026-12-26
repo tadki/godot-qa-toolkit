@@ -59,12 +59,10 @@ def test_abundant_snapshot_fixture_pins_cores_host_independent(
     `--jobs 4` 的授予片数不得低于请求。"""
     monkeypatch.setattr(os, "cpu_count", lambda: 4)
     _fix_abundant_snapshot(monkeypatch)
-    from godot_qa_toolkit.gutexec import perf as perf_mod
-
-    plan = perf_mod.resolve_entry_plan("gut_run", {
+    plan = perf.resolve_entry_plan("gut_run", {
         "entry": "gut_run", "units": {"shard": 4}, "requested_jobs": 4,
         "timeout_s": 120, "project_root": str(tmp_path)})
-    with perf_mod.hold(plan):
+    with perf.hold(plan):
         pass  # 即取即放：租约在 with 退出时释放
     assert plan["run"]["shards"]["shard"] == 4, plan["run"]["shards"]
     assert plan["effective"]["clamped"] is False, plan["effective"]

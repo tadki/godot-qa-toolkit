@@ -40,6 +40,7 @@ jobs:
           KOL_TOKEN: ${{ env.KOL_TOKEN }}
         run: |
           set -euo pipefail
+          mkdir -p third_party
           git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"
           git clone --filter=blob:none --no-checkout https://github.com/Popkit-Games/KingOfLikes-Godot /tmp/kol
           git -C /tmp/kol fetch --depth=1 origin 232a158055fee6e17f7cb15cb2b62cb310f1090a 2>/dev/null || true

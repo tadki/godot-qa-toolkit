@@ -381,15 +381,25 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     from ..gutexec import perf as _perf
     st_pre = status(root, files)
     if st_pre["fresh"]:
-        if map_path(Path(root)) is None:
-            # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
-            # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
-            # 文件只是投影视图），不是引擎重建；与锁内 fresh 复检分支
-            # 同口径，读门语义不动。
-            from .ledger_projection import export_legacy_map
+        from .ledger_projection import export_legacy_map, project_legacy_doc
+        from .ledger_store import read_heads
 
+        if read_heads(root) is not None:
+            # 账本路径 fresh：导出缺席/自检字段落后时零引擎重导出（已对齐
+            # 零写盘）；doc 走账本投影（map 文件只是投影视图，账本判据不
+            # 读它——与锁内 fresh 复检分支同口径）。
             export_legacy_map(root)
-        doc = _load_map_doc(root)
+            doc = project_legacy_doc(root, align=False)
+            if not isinstance(doc, dict):
+                doc = _load_map_doc(root)
+        else:
+            if map_path(Path(root)) is None:
+                # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
+                # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
+                # 文件只是投影视图），不是引擎重建；与锁内 fresh 复检分支
+                # 同口径，读门语义不动。
+                export_legacy_map(root)
+            doc = _load_map_doc(root)
         _capture_face_events(root, files, doc)
         return {"fresh": True, "already_fresh": True,
                 "parallelism": {

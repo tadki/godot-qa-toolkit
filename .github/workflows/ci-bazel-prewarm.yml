@@ -24,15 +24,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install Bazel 8.9.0 (official release + sha256)
+      - name: Install Bazel 8.9.0 (official release + sha256) into ~/.cache/bazel-bin
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/bazel \
+          mkdir -p "$HOME/.cache/bazel-bin/8.9.0"
+          curl -fsSL -o "$HOME/.cache/bazel-bin/8.9.0/bazel" \
             https://github.com/bazelbuild/bazel/releases/download/8.9.0/bazel-8.9.0-linux-x86_64
-          echo "bc4b5efbaf8b1d85913fb0e6873e40e4d9b33244d30cbbbbcd1b7835d940f8fa  /tmp/bazel" | sha256sum -c -
-          chmod +x /tmp/bazel
-          sudo mv /tmp/bazel /usr/local/bin/bazel
-          bazel --version
+          echo "bc4b5efbaf8b1d85913fb0e6873e40e4d9b33244d30cbbbbcd1b7835d940f8fa  $HOME/.cache/bazel-bin/8.9.0/bazel" | sha256sum -c -
+          chmod +x "$HOME/.cache/bazel-bin/8.9.0/bazel"
+          echo "$HOME/.cache/bazel-bin/8.9.0" >> "$GITHUB_PATH"
+          "$HOME/.cache/bazel-bin/8.9.0/bazel" --version
 
       - name: Checkout KOL (pinned anchors, token) and build third_party tars
         if: env.KOL_TOKEN != ''
@@ -52,15 +53,31 @@ jobs:
             bash bazel/make_kol_tree2_tar.sh || echo "tree2 tar not built (godot-mcp access?)"
           ls -la third_party/
 
-      - name: Cache Bazel
+      # §SPEC-A18 / v1.1：三个明确缓存条目，绝不缓存整个 ~/.cache/bazel
+      # （execroot / bazel-out / 测试 _tmp 里有 KOL tar 与解包树）。
+      - name: Cache Bazel binary
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cache/bazel
-          key: bazel-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
+          path: ~/.cache/bazel-bin/8.9.0
+          key: bazel-bin-${{ runner.os }}-8.9.0-bc4b5efb
+
+      - name: Cache Bazel repository cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/bazel/cache/repos
+          key: bazel-repos-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
           restore-keys: |
-            bazel-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
-            bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+            bazel-repos-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+            bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+
+      - name: Cache Bazel disk cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/bazel-disk-cache
+          key: bazel-disk-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+            bazel-disk-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
 
       - name: Bazel test（快车道 · 全量预热）
         run: bazel test --test_tag_filters=-real_godot //... --test_output=summary

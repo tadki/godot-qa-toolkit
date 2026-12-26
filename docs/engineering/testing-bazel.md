@@ -2,8 +2,14 @@
 
 `bazel test --test_tag_filters=-real_godot //...` 是快车道的 Bazel 形态：账本
 （BUILD 文件）由官方 Gazelle 按文件生成，选测靠 Bazel 原生 `rdeps`（改了什么
-只重跑受影响的目标），缓存是 Bazel 原生磁盘缓存（官方默认位置，全 worktree
-共用）。
+只重跑受影响的目标），缓存是 Bazel 原生磁盘缓存：`.bazelrc` 写
+`build --disk_cache=~/.cache/bazel-disk-cache`（Bazel 8.9.0 的 `--disk_cache`
+是路径型参数——裸写会吞下一行选项、`=` 空值等于关闭、`=true` 会建名叫 `true`
+的目录；显式路径且 `~` 展开为各机 `$HOME`，本机全 worktree 与 CI runner 各自
+指向同一个盘缓存目录）。CI 的 `actions/cache` 只缓存三个明确目录：Bazel 本体
+（`~/.cache/bazel-bin/8.9.0`）、依赖下载缓存（`~/.cache/bazel/cache/repos`）、
+磁盘缓存（`~/.cache/bazel-disk-cache`）——绝不缓存整个 `~/.cache/bazel`（里面
+有 `execroot`、`bazel-out` 和测试 `_tmp`，会把 KOL tar 与解包树带进 GitHub 缓存）。
 
 ## 常用命令
 

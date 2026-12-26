@@ -433,19 +433,30 @@ def _arm_payload_ok(product: dict, arm: str) -> dict:
     return (product.get("arms") or {}).get(arm) or {}
 
 
+def _slot_absorb(out: dict, ident: str, rel: str, vals,
+                 fns) -> None:
+    """单 (身份, 文件) 行/函数事实并入 out 槽位。"""
+    slot = out.setdefault(str(ident), {})
+    slot.setdefault("lines", {}).setdefault(rel, sorted(set(map(int, vals))))
+    for fn in fns or ():
+        slot.setdefault("functions", set()).add(str(fn))
+
+
+def _collect_lane_facts(payload: dict, table_key: str, fn_key: str,
+                        wanted: set, out: dict) -> None:
+    """单车道行表按目标文件过滤后并入 out。"""
+    for ident, by_rel in (payload.get(table_key) or {}).items():
+        fns = (payload.get(fn_key) or {}).get(ident)
+        for rel, vals in (by_rel or {}).items():
+            if rel in wanted:
+                _slot_absorb(out, ident, rel, vals, fns)
+
+
 def _collect_arm_facts(payload: dict, wanted: set, out: dict) -> None:
     """单臂行/函数事实按目标文件过滤后并入 out。"""
-    for key, fn_key in (("test_to_lines", "test_to_functions"),
-                        ("script_to_lines", "script_to_functions")):
-        for ident, by_rel in (payload.get(key) or {}).items():
-            for rel, vals in (by_rel or {}).items():
-                if rel not in wanted:
-                    continue
-                slot = out.setdefault(str(ident), {})
-                slot.setdefault("lines", {}).setdefault(
-                    rel, sorted(set(map(int, vals))))
-                for fn in (payload.get(fn_key) or {}).get(ident) or ():
-                    slot.setdefault("functions", set()).add(str(fn))
+    for table_key, fn_key in (("test_to_lines", "test_to_functions"),
+                              ("script_to_lines", "script_to_functions")):
+        _collect_lane_facts(payload, table_key, fn_key, wanted, out)
 
 
 def _measured_facts_of(product: dict, targets: dict) -> dict:
@@ -620,10 +631,11 @@ def _eval_and_renew_or_settle(
         scope_product: dict, timeout_s: int, *,
         renew_deadline, renew_budget_s, renew_budget_source: str,
         shard_width: int, gherkin_shards: int,
-        t_start_wall) -> "tuple[dict, dict, dict]":
+        t_start_wall) -> "tuple[dict, dict, dict, bool]":
     """④ 重取过期计划，非空走增量腿/执行器选择 + 差集簿记重申。
     纯差集轮（E0 外已新鲜）不再整轮写回（H1 修：局部产物不送入
-    ingest_writeback 防 heads 被截断）。返回 (state, produced, full_arms)。"""
+    ingest_writeback 防 heads 被截断）。返回 (state, produced,
+    full_arms, renewed)。"""
     from .ledger_gate import evaluate_ledger
 
     state, plan = evaluate_ledger(root)
@@ -640,17 +652,17 @@ def _eval_and_renew_or_settle(
             _reassert_scope_book(
                 root, added=scope_out["scope_diff"].get("added") or (),
                 recheck=scope_out["scope_diff"].get("recheck") or ())
-        return state, produced, full_arms
-    return state, scope_product, {}
+        return state, produced, full_arms, True
+    return state, scope_product, {}, False
 
 
 def _refresh_body(root: str, state: dict, plan, timeout_s: int, *,
                   renew_deadline, renew_budget_s,
                   renew_budget_source: str, shard_width: int,
-                  gherkin_shards: int, t_start_wall) -> "tuple[dict, dict, dict, dict]":
+                  gherkin_shards: int,
+                  t_start_wall) -> "tuple[dict, dict, dict, dict, bool]":
     """refresh 主体（不含异常处理与终检），返回 (state, produced,
-    full_arms, extra)。"""
-    baseline = _ledger_baseline(root)
+    full_arms, extra, renewed)。"""
     e0 = {str(s.get("identity"))
           for s in (state.get("stale_records") or ())
           if s.get("identity") and not _target_only(s)}
@@ -662,7 +674,7 @@ def _refresh_body(root: str, state: dict, plan, timeout_s: int, *,
         shard_width=shard_width, gherkin_shards=gherkin_shards)
     scope_touched = bool(scope_out and any(
         scope_out["scope_diff"].values()))
-    state, produced, full_arms = _eval_and_renew_or_settle(
+    state, produced, full_arms, renewed = _eval_and_renew_or_settle(
         root, scope_out, scope_touched, scope_product,
         timeout_s, renew_deadline=renew_deadline,
         renew_budget_s=renew_budget_s,
@@ -670,7 +682,28 @@ def _refresh_body(root: str, state: dict, plan, timeout_s: int, *,
         shard_width=shard_width, gherkin_shards=gherkin_shards,
         t_start_wall=t_start_wall)
     extra = scope_out if scope_out else {}
-    return state, produced, full_arms, extra
+    return state, produced, full_arms, extra, renewed
+
+
+def _refresh_guarded(root: str, state: dict, plan, timeout_s: int, *,
+                     renew_deadline, renew_budget_s,
+                     renew_budget_source: str, shard_width: int,
+                     gherkin_shards: int, t_start_wall,
+                     before_map: "dict | None") -> "tuple[dict, dict, dict, dict, bool]":
+    """refresh 主体 + 统一契约异常出口（还原兼容图、不丢失配属性）。"""
+    try:
+        return _refresh_body(
+            root, state, plan, timeout_s,
+            renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+            renew_budget_source=renew_budget_source,
+            shard_width=shard_width, gherkin_shards=gherkin_shards,
+            t_start_wall=t_start_wall)
+    except Exception as exc:  # noqa: BLE001 — 统一契约出口，不丢属性
+        _restore_export(root, before_map)
+        err = _carry_mismatches(exc, state)
+        if err is exc:
+            raise
+        raise err from exc
 
 
 def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
@@ -692,25 +725,19 @@ def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
     if plan.would_refresh is None:
         ledger_round_fail(state)
     before_map = _snapshot_export(root)
-    extra: dict = {}
-    try:
-        state, produced, full_arms, extra = _refresh_body(
-            root, state, plan, timeout_s,
-            renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
-            renew_budget_source=renew_budget_source,
-            shard_width=shard_width, gherkin_shards=gherkin_shards,
-            t_start_wall=t_start_wall)
-    except Exception as exc:  # noqa: BLE001 — 统一契约出口，不丢属性
-        _restore_export(root, before_map)
-        err = _carry_mismatches(exc, state)
-        if err is exc:
-            raise
-        raise err from exc
+    state, produced, full_arms, extra, renewed = _refresh_guarded(
+        root, state, plan, timeout_s,
+        renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+        renew_budget_source=renew_budget_source,
+        shard_width=shard_width, gherkin_shards=gherkin_shards,
+        t_start_wall=t_start_wall, before_map=before_map)
     state2, _plan2 = evaluate_ledger(root)
     if not state2["fresh"]:
         _restore_export(root, before_map)
         ledger_round_fail(state2)
-    scope_channel = ("scope_diff" if extra.get("scope_diff") else None)
+    # scope_diff 只留给纯差集轮（④ 没跑时），不盖增量腿/完整通道
+    scope_channel = ("scope_diff" if not renewed and extra.get("scope_diff")
+                     else None)
     out = _round_outcome(root, produced, full_arms,
                          scope_channel=scope_channel)
     out.update(extra)

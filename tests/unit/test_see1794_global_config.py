@@ -125,10 +125,12 @@ class TestSpec003ScopeDiff:
     指针在新增/移出后均不变。"""
 
     def _stub_measure(self, calls: dict, targets_only: list,
-                      measured_lines: "list | None" = None):
+                      measured_lines: "list | None" = None,
+                      also_touch: "tuple[str, ...]" = ()):
         """真实形态桩：产物只含本次目标文件的事实与簿记（无 increment）。
         行表：目标文件 2/3 行（可改 measured_lines）；test_a 触达、
-        test_b 不触达（无关记录）。"""
+        test_b 不触达（无关记录）；``also_touch`` 追加触达身份
+        （组合用例：test_b 也在 ③ 被并入）。"""
         hit = measured_lines or [2, 3]
 
         def _stub(root, targets, recipe, *, attribution_out,
@@ -139,23 +141,26 @@ class TestSpec003ScopeDiff:
             calls.setdefault("targets", []).append(sorted(names))
             assert sorted(names) == sorted(targets_only), (names, targets_only)
             a_ident = "res://tests/unit/test_a.gd::test_a"
-            s_ident = "res://tests/unit/test_a.gd"
             lines = {rel: list(hit) for rel in targets_only}
+            t2l = {a_ident: dict(lines)}
+            t2f = {a_ident: [f"{rel}::h" for rel in targets_only]}
+            for extra in also_touch:
+                t2l[extra] = dict(lines)
+                t2f[extra] = [f"{rel}::h" for rel in targets_only]
             doc = {
                 "schema_version": "test-attribution/7",
                 "arms": {
                     "gut_full": {
-                        "test_to_lines": {a_ident: dict(lines)},
+                        "test_to_lines": t2l,
                         "script_to_lines": {},
-                        "test_to_functions": {
-                            a_ident: [f"{rel}::h" for rel in targets_only]},
+                        "test_to_functions": t2f,
                         "script_to_functions": {}},
                     "gherkin": {
                         "feature_to_lines": {}, "script_to_lines": {},
                         "feature_to_functions": {},
                         "script_to_functions": {}}},
                 "arms_state": {"gut_full": {"state": "valid"},
-                               "gherkin": {"state": "paused"}},
+                               "gherkin": {"state": "disabled"}},
                 "target_files": list(targets_only),
                 "file_sha256": {rel: digest.sha256_file(Path(root) / rel)
                                 for rel in targets_only
@@ -252,6 +257,14 @@ class TestSpec003ScopeDiff:
         assert calls["measure"] == 1
         keys_before = _keys(proj)
         assert self.UNRELATED in keys_before, "无关记录已建"
+        # 移出前：触达记录确含 prod2 的行/输入/函数事实
+        A_IDENT = "res://tests/unit/test_a.gd::test_a"
+        recs_before = {r["identity"]: r
+                       for r in ls.current_records(str(proj))}
+        arec_b = recs_before[A_IDENT]
+        assert arec_b["lines"].get("prod2.gd") == [2, 3]
+        assert "prod2.gd" in (arec_b.get("input_files") or {})
+        assert "prod2.gd::h" in (arec_b.get("functions") or [])
         # 移出 prod2：零引擎清记录，无关记录 key/指针不变
         self._drop_include(proj, "prod2.gd")
 
@@ -281,10 +294,26 @@ class TestSpec003ScopeDiff:
         assert "prod2.gd" not in heads["meta"]["production_content_sha256"]
         assert _keys(proj)[self.UNRELATED] == keys_before[self.UNRELATED], \
             "无关记录 key 不变"
+        # 移出后：触达记录三面摘除且 key 前进
+        recs_after = {r["identity"]: r
+                      for r in ls.current_records(str(proj))}
+        arec_a = recs_after[A_IDENT]
+        assert arec_a["lines"].get("prod2.gd") is None, "行面摘除"
+        assert "prod2.gd" not in (arec_a.get("input_files") or {}), \
+            "输入面摘除"
+        assert "prod2.gd::h" not in (arec_a.get("functions") or []), \
+            "函数面摘除"
+        assert arec_a["key"] != keys_before[A_IDENT], "key 前进"
+        # 导出图行表/函数表不再含 prod2
         exported = json.loads(
             (proj / ".qa-cache" / "attribution-map.json").read_text(
                 encoding="utf-8"))
         assert "prod2.gd" not in exported["file_sha256"]
+        gut = exported["arms"]["gut_full"]
+        assert "prod2.gd" not in gut["test_to_lines"].get(A_IDENT, {}), \
+            "导出行表摘除"
+        assert "prod2.gd::h" not in gut.get("test_to_functions", {}).get(
+            A_IDENT, []), "导出函数表摘除"
 
     def test_scope_added_measures_only_new_file(
             self, tmp_path, monkeypatch):
@@ -326,10 +355,16 @@ class TestSpec003ScopeDiff:
         assert "prod3.gd" not in (urec.get("input_files") or {}), \
             "未触达记录不得新增 input_files"
         assert urec.get("lines", {}).get("prod3.gd") is None
-        # 触达记录并入行事实
+        # 函数事实：无关记录 functions 不含新文件函数
+        urec_functions = urec.get("functions") or []
+        assert all(not f.startswith("prod3.gd") for f in urec_functions), \
+            "无关记录 functions 不含新文件函数"
+        # 触达记录并入行事实与函数事实（M3）
         arec = recs["res://tests/unit/test_a.gd::test_a"]
         assert arec["lines"].get("prod3.gd") == [2, 3]
         assert "prod3.gd" in (arec.get("input_files") or {})
+        assert "prod3.gd::h" in (arec.get("functions") or []), \
+            "触达记录 functions 并入目标文件函数"
 
     def test_scope_reason_change_zero_expiry_and_tests_exclude_arm_only(
             self, tmp_path, monkeypatch):
@@ -368,15 +403,18 @@ class TestSpec003ScopeDiff:
 
         monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
-        _build(proj)
+        self._add_unrelated_test(proj)
         self._new_prod(proj, "prod4.gd")
         self._include(proj, "prod4.gd")
         tb = proj / "tests" / "unit" / "test_a.gd"
         tb.write_text(tb.read_text(encoding="utf-8") + "# drift\n",
                       encoding="utf-8")
         calls: dict = {}
-        monkeypatch.setattr(map_generate, "measure_map_doc",
-                            self._stub_measure(calls, ["prod4.gd"]))
+        monkeypatch.setattr(
+            map_generate, "measure_map_doc",
+            self._stub_measure(
+                calls, ["prod4.gd"],
+                also_touch=("res://tests/unit/test_b.gd::test_b",)))
 
         def _stub_incr(project_root, targets, recipe, baseline_path,
                        changed_files, out_path, *, plan=None, **kw):
@@ -412,9 +450,30 @@ class TestSpec003ScopeDiff:
         assert out["fresh"] is True
         assert calls["measure"] == 1 and calls["incr"] == 1
         assert out["scope_diff"]["added"] == ["prod4.gd"]
+        # ④ 实际走的通道不被 scope_diff 披露盖掉（LOW 修）
+        assert out["executor"]["channel"] == "incremental", \
+            out["executor"]
         # 逐记录只处理一次（按对象写次数，不是按调用次数）
         for ident, n in wrote_keys.items():
             assert n == 1, (ident, n)
+        # ③ 并入的 test_b：写 1 次（仅 ③；不在 E0，④ 不再写），行/函数
+        # 事实已持久化
+        B_IDENT = "res://tests/unit/test_b.gd::test_b"
+        assert wrote_keys.get(B_IDENT) == 1, wrote_keys
+        recs = {r["identity"]: r for r in ls.current_records(str(proj))}
+        brec = recs[B_IDENT]
+        assert brec["lines"].get("prod4.gd") == [2, 3], "③ 并入持久化"
+        assert "prod4.gd::h" in (brec.get("functions") or [])
+        # E0 的 test_a：只在 ④ 写 1 次；裁定 F——③ 不并 E0 记录，其记录
+        # 无 prod4 行事实（覆盖只能经增量腿重跑进入）
+        A_IDENT = "res://tests/unit/test_a.gd::test_a"
+        assert wrote_keys.get(A_IDENT) == 1, wrote_keys
+        arec = recs[A_IDENT]
+        assert arec["lines"].get("prod4.gd") is None, \
+            "裁定 F：E0 记录不在 ③ 并入，处理一次"
+        # 停用 Gherkin 臂记录零写
+        assert all(not i.startswith("gherkin://") for i in wrote_keys), \
+            wrote_keys
 
     def test_scope_recheck_merges_lines_and_keeps_unrelated(
             self, tmp_path, monkeypatch):
@@ -457,7 +516,7 @@ class TestSpec003ScopeDiff:
                                 "feature_to_functions": {},
                                 "script_to_functions": {}}},
                 "arms_state": {"gut_full": {"state": "valid"},
-                               "gherkin": {"state": "paused"}},
+                               "gherkin": {"state": "disabled"}},
                 "target_files": ["prod2.gd"],
                 "file_sha256": {"prod2.gd": digest.sha256_file(
                     Path(root) / "prod2.gd")},
@@ -483,8 +542,10 @@ class TestSpec003ScopeDiff:
         st = ledger_gate.records_state(str(proj))
         assert st["targets"]["recheck"] == ["prod2.gd"], st["targets"]
         assert st["fresh"] is False
-        assert not any(m.get("kind") == "ledger_record"
-                       for m in st["mismatches"]), st["mismatches"]
+        assert st["stale_records"] == [], \
+            "recheck 判定零记录失配（文件不在任何记录 input 里）"
+        assert {m.get("kind") for m in st["mismatches"]} == \
+            {"target_diff"}, st["mismatches"]
 
         def _no_incr(*a, **k):
             raise AssertionError("纯 recheck 不得走增量腿")
@@ -500,10 +561,16 @@ class TestSpec003ScopeDiff:
             "recheck 行事实并入"
         assert "prod2.gd" in (arec.get("input_files") or {}), \
             "recheck 后 input 前进"
+        assert "prod2.gd::h" in (arec.get("functions") or []), \
+            "recheck 函数事实并入（M3）"
         assert arec["key"] != keys_mid[arec["identity"]], \
             "并入后 key 前进（input 集变化）"
         assert _keys(proj)[self.UNRELATED] == keys_mid[self.UNRELATED], \
             "无关记录 key 不变"
+        urec = recs[self.UNRELATED]
+        assert all(not f.startswith("prod2.gd")
+                   for f in (urec.get("functions") or [])), \
+            "无关记录 functions 不变"
         heads2 = ls.read_heads(str(proj))
         assert "prod2.gd" in heads2["target_files"], "recheck 不清目标登记"
         assert "prod2.gd" in heads2["instrumentable_lines"]
@@ -569,6 +636,48 @@ class TestSpec003ScopeDiff:
             "失败不动簿记"
         assert "prod5.gd" not in heads_after["meta"]["file_sha256"]
 
+    def test_scope_invalid_gherkin_active_arm_named_failure(
+            self, tmp_path, monkeypatch):
+        """Gherkin 未停用时臂闸同样校验该臂：gherkin invalid → 具名
+        失败，不并事实、不动簿记（覆盖 _stub_measure_gherkin_active）。"""
+        from godot_qa_toolkit.attrmap import map_contract as mc
+        from godot_qa_toolkit.attrmap import map_generate
+        from godot_qa_toolkit.map_errors import MapContractError
+
+        monkeypatch.delenv("GQT_MEASUREMENT_GHERKIN_DISABLED",
+                           raising=False)
+        proj = _proj(tmp_path)
+        _build(proj)
+        keys_before = _keys(proj)
+        heads_before = ls.read_heads(str(proj))
+        self._new_prod(proj, "prod7.gd")
+        self._include(proj, "prod7.gd")
+        calls: dict = {}
+        stub = self._stub_measure_gherkin_active(calls, ["prod7.gd"])
+
+        def _invalid_gh(root, targets, recipe, *, attribution_out,
+                        timeout_s=None, **kw):
+            out = stub(root, targets, recipe,
+                       attribution_out=attribution_out,
+                       timeout_s=timeout_s, **kw)
+            doc = json.loads(Path(attribution_out).read_text(
+                encoding="utf-8"))
+            doc["arms_state"]["gherkin"] = {
+                "state": "invalid", "invalid_reason": "gh leg boom"}
+            Path(attribution_out).write_text(
+                json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            return out
+
+        monkeypatch.setattr(map_generate, "measure_map_doc", _invalid_gh)
+        with pytest.raises(MapContractError) as ei:
+            mc.refresh(str(proj), [], timeout_s=60)
+        assert "gherkin='invalid'" in str(ei.value), str(ei.value)
+        assert _keys(proj) == keys_before, "失败不写记录"
+        heads_after = ls.read_heads(str(proj))
+        assert heads_after["target_files"] == heads_before["target_files"], \
+            "失败不动簿记"
+        assert "prod7.gd" not in heads_after["meta"]["file_sha256"]
+
     def test_pure_scope_round_bookkeeping_complete_and_rerun_zero(
             self, tmp_path, monkeypatch):
         """纯差集轮后 heads 簿记完整：target_files/instrumentable_lines/
@@ -580,6 +689,15 @@ class TestSpec003ScopeDiff:
         monkeypatch.setenv("GQT_MEASUREMENT_GHERKIN_DISABLED", "1")
         proj = _proj(tmp_path)
         _build(proj)
+        # 预置非默认 calibration 与 meta.increment（纯差集轮不得清改）
+        ls.merge_heads(str(proj), {
+            "calibration": {"increments_since_full": 3,
+                            "last_full_wall_ts": 1234.5},
+            "meta": {"increment": {"mode": "incremental",
+                                   "changed_files": {"a.gd": "x"}}}})
+        before = ls.read_heads(str(proj))
+        calib_before = before["calibration"]
+        incr_before = before["meta"]["increment"]
         self._new_prod(proj, "prod6.gd")
         self._include(proj, "prod6.gd")
         calls: dict = {}
@@ -594,10 +712,10 @@ class TestSpec003ScopeDiff:
         assert "prod6.gd" in heads["instrumentable_lines"]
         assert "prod.gd" in heads["meta"]["file_sha256"], "旧摘要不丢"
         assert "prod6.gd" in heads["meta"]["file_sha256"]
-        calib = (heads["meta"].get("calibration")
-                 or heads.get("calibration") or {})
-        assert not calib or calib.get("increments_since_full", 0) >= 0, \
-            "calibration 未被截断清零"
+        assert heads["calibration"] == calib_before, \
+            "calibration 逐值不变（不得截断清零）"
+        assert heads["meta"]["increment"] == incr_before, \
+            "meta.increment 不变"
         # 紧接第二次 refresh + status：零引擎且 fresh
         calls2: dict = {}
 

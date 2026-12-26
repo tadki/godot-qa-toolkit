@@ -219,20 +219,24 @@ def _merge_lines(rec: dict, measured: dict) -> dict:
     return lines
 
 
-def _merge_one(root: str, rec: dict, measured: dict) -> "dict | None":
-    """单记录并入实测目标文件行/函数事实；只有量到了行事实的记录
-    才加对应 ``input_files`` 键（H2 修：未触达记录不写入新文件的
-    input，防无关记录 key/指针变化）。"""
-    if not _measured_line_rels(measured):
-        return None
-    new = dict(rec)
-    new["lines"] = _merge_lines(rec, measured)
+def _merge_inputs(root: str, rec: dict, measured: dict) -> dict:
+    """只为量到行事实的文件新增 ``input_files`` 键（H2 修）。"""
     inputs = dict(rec.get("input_files") or {})
     for rel in _measured_line_rels(measured):
         p = Path(root) / rel
         if rel not in inputs and p.is_file():
             inputs[rel] = digest.sha256_file(p)
-    new["input_files"] = inputs
+    return inputs
+
+
+def _merge_one(root: str, rec: dict, measured: dict) -> "dict | None":
+    """单记录并入实测目标文件行/函数事实；只有量到了行事实的记录
+    才改写（H2 修：未触达记录 key/指针不变）。"""
+    if not _measured_line_rels(measured):
+        return None
+    new = dict(rec)
+    new["lines"] = _merge_lines(rec, measured)
+    new["input_files"] = _merge_inputs(root, rec, measured)
     fns_new = set(measured.get("functions") or [])
     if fns_new:
         new["functions"] = sorted(

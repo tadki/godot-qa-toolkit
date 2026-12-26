@@ -35,9 +35,12 @@
   `addons/godot_mcp/`，`npm ci && npm run build` 出 `server/dist`（node 可用时），
   去 node_modules，GNU tar `--sort=name --mtime=UTC 2026-01-01 --owner=0 --group=0`
   + `gzip -n`。树 1 同法 `git archive 232a1580`。
-- 这些目标带 `local`、`no-cache`、`no-remote-exec` 三标签：Bazel 的磁盘缓存
-  在官方定义里算本地缓存（CI 上传的正是它），所以 `no-cache` 是防私有内容
-  落缓存的硬约束——每次 `bazel test` 这几条都真跑。
+- 这些目标带 `local`、`no-cache`、`no-remote-exec`、`external` 四标签：
+  Bazel 的磁盘缓存在官方定义里算本地缓存（CI 上传的正是它），所以 `no-cache`
+  是防私有内容落缓存的硬约束；而 `no-cache` 按官方文档**不影响**本地
+  persistent action cache（仍会 `(cached)`），真正让它们每次 `bazel test`
+  都无条件真跑的是 `external` 标签（"force test to be unconditionally
+  executed regardless of --cache_test_results"）。
 
 ## 依赖与 data 的按需挂法（SEE-1819 返修 1 · H1）
 
@@ -80,8 +83,8 @@
 
 | 目标 | 需要的宿主资源 | 原因 |
 |---|---|---|
-| `//tests/bdd:test_see1288_fork_cli` | 宿主 node/npm 与预构建 `server/dist`（树 2 tar） | fork CLI 真子进程执行；同时 `no-cache` / `no-remote-exec` 防私有内容落缓存 |
-| `//tests/bdd:test_see1546_wp1a_kol` | KOL 快照树（树 1 tar） | 真树大量文件读取 + 子进程；同上三标签 |
+| `//tests/bdd:test_see1288_fork_cli` | 宿主 node/npm 与预构建 `server/dist`（树 2 tar） | fork CLI 真子进程执行；`local`/`no-cache`/`no-remote-exec`/`external` 防私有内容落缓存并每次真跑 |
+| `//tests/bdd:test_see1546_wp1a_kol` | KOL 快照树（树 1 tar） | 真树大量文件读取 + 子进程；同上四标签（`local`/`no-cache`/`no-remote-exec`/`external`） |
 | `//tests/unit:test_complexity_wp1a_see1546` | KOL 快照树（树 1 tar） | 同上 |
 | `//tests/unit:test_risk_see1546` | KOL 快照树（树 1 tar） | 同上 |
 

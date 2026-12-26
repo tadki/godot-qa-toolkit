@@ -571,7 +571,7 @@ class TestSee1811HardenCrossBlock:
         import importlib
         from godot_qa_toolkit.measurement import orchestrator as orch
         wire_mod = importlib.import_module(
-            "test_btidy_char_run_measurement")
+            "tests.unit.test_btidy_char_run_measurement")
         wire_mod._wire(monkeypatch, tmp_path)
         recipe = {"recipe_version": "measurement-suite/3",
                   "gut_face": {"dirs": []}, "recipe_hash": "OLD"}

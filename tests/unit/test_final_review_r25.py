@@ -7,7 +7,6 @@ FR-5 全部 LOW（union:null 重复身份、arm_failures 死代码、diagnose
 ok/--godot-bin、sink_path、str 行号契约、docs 旧阈值）。
 """
 
-
 from __future__ import annotations
 
 import io

@@ -9,7 +9,6 @@
   纯豁免特性收口、基线红 fail-fast。
 """
 
-
 from __future__ import annotations
 
 import json

@@ -196,10 +196,12 @@ def test_blueprint_equals_facade_reexports():
 
     cli_src = Path(__file__).parents[2] / "src"         / "godot_qa_toolkit" / "cli.py"
     tree = _ast.parse(cli_src.read_text(encoding="utf-8"))
-    # 收集 cli.py 顶层 ImportFrom（level>=1, module 匹配 cli_*）导入的名字
+    # 收集 cli.py 顶层 ImportFrom（module 匹配 cli_*；SEE-1819 起 cli.py
+    # 的 import 为绝对包路径，兼容 level==0 与相对两种形态）导入的名字
     imported = set()
     for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.level >= 1:
+        if isinstance(node, ast.ImportFrom) and (
+                node.level >= 1 or (node.module or "").startswith("godot_qa_toolkit.")):
             mod = (node.module or "").split(".")[-1]
             if mod.startswith("cli_"):
                 for a in node.names:

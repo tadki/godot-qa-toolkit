@@ -7,7 +7,6 @@ nodeid 重构（参数化/类/bdd）、正逆序 diff 与 A/A 稳定性、分片
 红集身份 = nodeid（bdd 场景名 / 类方法 / 参数化全保留）。
 """
 
-
 from __future__ import annotations
 
 import json

@@ -82,9 +82,9 @@ if _TREE2 is None:
             "not available — fail loudly (never skip in Bazel lane). "
             "Provide third_party/kol-fork-cli-tree.tar.gz or SEE1288_REPO.")
     pytest.skip(
-        "KOL tree 2 (addons/godot_mcp/launch) unavailable in this "
-        "environment — module not exercised (native lane keeps the "
-        "historical skip; Bazel lane fails loud instead)",
+        "KOL checkout not found for tree 2 (set SEE1288_REPO to run "
+        "these KOL-tree assertions) — module not exercised on the native "
+        "lane; the Bazel lane fails loud instead",
         allow_module_level=True,
     )
 

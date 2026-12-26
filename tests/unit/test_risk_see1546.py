@@ -2,7 +2,6 @@
 CRAP-Line formula and state contract (§SPEC-007), shadow selection (§SPEC-008)
 and the performance field contract (§SPEC-014)."""
 
-
 from __future__ import annotations
 
 import json

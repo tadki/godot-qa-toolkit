@@ -7,7 +7,6 @@ coverage-union/1 逐文件 union、canonical-report/1 形状（arms=2、run_uuid
 evidence recipe.arm 显式注入（缺省推断保留向后兼容）、失败臂 → union invalid。
 """
 
-
 from __future__ import annotations
 
 import json

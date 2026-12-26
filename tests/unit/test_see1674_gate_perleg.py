@@ -129,7 +129,7 @@ class RecordingGate(godot_gate.GlobalGodotGate):
 
 CHILD_SRC = textwrap.dedent("""
     import json, os, sys, time, types
-        from pathlib import Path
+    from pathlib import Path
     import subprocess as _sp
     real_popen = _sp.Popen
     from godot_qa_toolkit.gutexec import engine as inject_mod

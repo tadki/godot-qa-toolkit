@@ -46,9 +46,9 @@ jobs:
           git -C /tmp/kol fetch --depth=1 origin 232a158055fee6e17f7cb15cb2b62cb310f1090a 2>/dev/null || true
           git -C /tmp/kol fetch --depth=1 origin 232a158055fee6e17f7cb15cb2b62cb310f1090a
           git -C /tmp/kol archive --format=tar.gz --prefix=KingOfLikes-Godot-232a158055fee6e17f7cb15cb2b62cb310f1090a/ \
-            232a158055fee6e17f7cb15cb2b62cb310f1090a -o third_party/kol-232a1580.tar.gz
+            232a158055fee6e17f7cb15cb2b62cb310f1090a -o "$PWD/third_party/kol-232a1580.tar.gz"
           git clone --filter=blob:none https://github.com/tadki/godot-mcp /tmp/godot-mcp || true
-          KOL_DIR=/tmp/kol GODOT_MCP_DIR=/tmp/godot-mcp OUT=third_party/kol-fork-cli-tree.tar.gz \
+          KOL_DIR=/tmp/kol GODOT_MCP_DIR=/tmp/godot-mcp OUT="$PWD/third_party/kol-fork-cli-tree.tar.gz" \
             bash bazel/make_kol_tree2_tar.sh || echo "tree2 tar not built (godot-mcp access?)"
           ls -la third_party/
 

@@ -22,10 +22,10 @@ from godot_qa_toolkit.risk.identity import (
     t_census,
 )
 
-from tests.support.kol_snapshot import KOL_REPO, kol_snapshot  # noqa: F401 — kol_snapshot 为 pytest fixture 注册缝
+from tests.support.kol_snapshot import should_skip_without_kol, kol_snapshot  # noqa: F401 — kol_snapshot 为 pytest fixture 注册缝
 
 _SKIP_NO_KOL = pytest.mark.skipif(
-    KOL_REPO is None,
+    should_skip_without_kol(),
     reason="KOL tree not found (set KOL_ROOT or SEE1288_REPO) — "
            "real-tree check skipped",
 )

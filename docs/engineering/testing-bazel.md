@@ -26,13 +26,35 @@
 
 - 树 1（wp1a 复杂度/风险钉）：`third_party/kol-232a1580.tar.gz`，
   sha256 `3dc46d80…`，来自 KOL `232a158055fee6e17f7cb15cb2b62cb310f1090a`。
-- 树 2（fork_cli）：`third_party/kol-fork-cli-tree.tar.gz`，sha256 `3601dd29…`，
-  来自 KOL `ae05b3e5…` + godot-mcp 子模块物化（含预构建 `server/dist/cli.js`）。
-- 制取：对本地 KOL 检出 `git archive <sha>`（树 2 另做 `addons/godot_mcp` 的
-  子模块物化与 `npm ci && npm run build`，见 `bazel/kol_targets_see1819.txt`）。
+- 树 2（fork_cli）：`third_party/kol-fork-cli-tree.tar.gz`，sha256 `19a2ce01…`，
+  来自 KOL `ae05b3e5…` + godot-mcp `db4270e9…`（vendor.json 的 commit）物化
+  （含预构建 `server/dist/cli.js`）。
+- 制取（可复现，同一来源 → 同一个 sha256）：
+  `KOL_DIR=<KOL 检出> GODOT_MCP_DIR=<godot-mcp 检出> bash bazel/make_kol_tree2_tar.sh`
+  ——KOL `git archive ae05b3e5`、godot-mcp `git archive db4270e9` 到
+  `addons/godot_mcp/`，`npm ci && npm run build` 出 `server/dist`（node 可用时），
+  去 node_modules，GNU tar `--sort=name --mtime=UTC 2026-01-01 --owner=0 --group=0`
+  + `gzip -n`。树 1 同法 `git archive 232a1580`。
 - 这些目标带 `local`、`no-cache`、`no-remote-exec` 三标签：Bazel 的磁盘缓存
   在官方定义里算本地缓存（CI 上传的正是它），所以 `no-cache` 是防私有内容
   落缓存的硬约束——每次 `bazel test` 这几条都真跑。
+
+## 依赖与 data 的按需挂法（SEE-1819 返修 1 · H1）
+
+统一入口宏 `bazel/defs.bzl:pytest_test` 是**薄封装**：给所有测试挂 `fast` 标签、
+`PYTHONDONTWRITEBYTECODE`/`PYTHONNOUSERSITE`、`//:gqt_pyproject`（pytest 配置
+`pyproject.toml` + 18 条基线文件）、`//src/godot_qa_toolkit:__init__` 与
+`@pypi//pytest_timeout`。其余按「真实读取」挂：
+
+- `tests/bdd` 子树：`//:gqt_features`（`.feature`）。
+- `CLI_SUBPROC_TEST_LABELS`（`bazel/defs.bzl`，逐名）：子进程会跑 `gqt` 的目标
+  → 挂 `//src/godot_qa_toolkit:cli` 等（使子进程 `python -m godot_qa_toolkit.cli`
+  能 import）。
+- `SCAN_TEST_LABELS`（`bazel/defs.bzl`，逐名）：读真实仓树（`src/`、`tests/`、
+  `scripts/`、`docs/`、`.github/`、`benchmarks/`）的全仓扫描型目标 → 挂
+  `//:gqt_all_py_tree` `//:gqt_repo_data_tree` `//:gqt_features` `//:github_tree`。
+  这些重跑面大是真实的。
+- 其它需要特殊输入（比如 `tests/fixtures`、recordings）的由各自测试声明。
 
 ## conftest 强制闭包（选测粒度的诚实说明）
 

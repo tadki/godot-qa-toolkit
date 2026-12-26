@@ -5,12 +5,12 @@ py_library(
     name = "conftest",
     testonly = True,
     srcs = ["conftest.py"],
+    data = ["//tools/lint:see1819_cap_rule.py"],
     visibility = ["//:__subpackages__"],
     deps = [
         "//src/godot_qa_toolkit/attrmap",
         "//src/godot_qa_toolkit/gutexec",
         "//tests/bdd:plugin",
-        "//tests/support:see1819_cap_rule",
         "@pypi//pytest",
     ],
 )

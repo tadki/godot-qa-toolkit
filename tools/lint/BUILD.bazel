@@ -1,3 +1,5 @@
+exports_files(["see1819_cap_rule.py"], visibility = ["//:__subpackages__"])
+
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 
 package(default_visibility = ["//:__subpackages__"])
@@ -45,7 +47,7 @@ py_binary(
     srcs = ["see1819_cap.py"],
     main = "see1819_cap.py",
     data = [
-        "//tests/support:see1819_cap_rule.py",
+        "see1819_cap_rule.py",
         "//tests:test_count_baseline_see1819.txt",
     ],
     deps = ["@rules_python//python/runfiles"],

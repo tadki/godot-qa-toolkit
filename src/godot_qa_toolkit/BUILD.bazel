@@ -269,14 +269,6 @@ py_library(
 )
 
 py_library(
-    name = "gqt_cli_main",
-    srcs = ["gqt_cli_main.py"],
-    imports = [".."],
-    visibility = ["//:__subpackages__"],
-    deps = [":cli"],
-)
-
-py_library(
     name = "grammar_override",
     srcs = ["grammar_override.py"],
     imports = [".."],
@@ -404,16 +396,4 @@ filegroup(
     name = "py_tree",
     srcs = glob(["*.py"]),
     visibility = ["//:__subpackages__"],
-)
-
-# keep
-py_binary(
-    name = "gqt_cli",
-    srcs = ["gqt_cli_main.py"],
-    imports = ["../.."],
-    main = "gqt_cli_main.py",
-    visibility = ["//:__subpackages__"],
-    deps = [
-        ":cli",
-    ],
 )

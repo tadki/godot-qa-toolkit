@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 
 package(default_visibility = ["//:__subpackages__"])
 
@@ -8,7 +8,7 @@ py_test(
     main = "import_gate.py",
     data = [
         "//:gqt_gate_fixtures",
-        "//src/godot_qa_toolkit:gqt_cli",
+        ":gqt_cli",
     ],
     env = {
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -24,7 +24,7 @@ py_test(
     main = "complexity_gate.py",
     data = [
         "//:gqt_gate_fixtures",
-        "//src/godot_qa_toolkit:gqt_cli",
+        ":gqt_cli",
     ],
     env = {
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -32,4 +32,13 @@ py_test(
     },
     tags = ["fast"],
     deps = ["@rules_python//python/runfiles"],
+)
+
+py_binary(
+    name = "gqt_cli",
+    srcs = ["gqt_cli_main.py"],
+    imports = ["../.."],
+    main = "gqt_cli_main.py",
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:cli"],
 )

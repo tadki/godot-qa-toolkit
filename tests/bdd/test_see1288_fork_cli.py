@@ -26,11 +26,21 @@ def _kol_repo() -> Path:
     return Path(__file__).parents[3] / "KingOfLikes-Godot"
 
 
-# SEE-1819：KOL 输入 fail-loud——取不到树 2（含子模块 launch 的 KOL 树、
-# 或工作区 tar 快照解包树）即红，不跳过（原 allow_module_level skip 已废）。
+# SEE-1819 D-006：车道口径——
+#   * Bazel 车道（TEST_SRCDIR 在位）：KOL 输入取不到一律 fail-loud（绝不 skip）。
+#   * 原生车道：保持既有「树 2 不可得 → 模块级 skip」语义（收集期不抛异常，
+#     避免中断整个原生套件）；理由写明树 2 不可用、本模块未实跑。
 TREE2_TAR_BASENAME = "kol-fork-cli-tree.tar.gz"
 TREE2_TAR_SHA256 = (
-    "3601dd29ac930f58e69fffbd851fcda6308f2d2d4674e087aad2b033d809b9bd")
+    "19a2ce01b336902e627d7ec0d34d2e3ab556c6844fcf3acf8d38f5de4410a531")
+
+
+def _in_bazel_lane() -> bool:
+    return bool(os.environ.get("TEST_SRCDIR") or os.environ.get("RUNFILES_DIR"))
+
+
+def _has_launch(root: Path) -> bool:
+    return (root / "addons" / "godot_mcp" / "launch").is_dir()
 
 
 def _tree2_from_tar() -> "Path | None":
@@ -38,39 +48,50 @@ def _tree2_from_tar() -> "Path | None":
     env = os.environ.get("SEE1819_KOL_TREE2")
     if env:
         p = Path(env)
-        if not (p / "addons" / "godot_mcp" / "launch").is_dir():
-            return None
-        return p
+        return p if _has_launch(p) else None
     tar = Path(__file__).parents[2] / "third_party" / TREE2_TAR_BASENAME
-    if tar.is_file():
-        import hashlib
-        digest = hashlib.sha256(tar.read_bytes()).hexdigest()
-        if digest != TREE2_TAR_SHA256:
-            return None
-        dest = Path(os.environ.get("TEST_TMPDIR") or "/tmp") / \
-            "see1819_kol_tree2_unpack"
-        if not (dest / "addons" / "godot_mcp" / "launch").is_dir():
-            import tarfile
-            dest.mkdir(parents=True, exist_ok=True)
-            with tarfile.open(tar, "r:gz") as tf:
-                tf.extractall(dest)
-        return dest if (dest / "addons" / "godot_mcp" / "launch").is_dir() \
-            else None
-    return None
+    if not tar.is_file():
+        return None
+    import hashlib
+    import tarfile
+    digest = hashlib.sha256(tar.read_bytes()).hexdigest()
+    if digest != TREE2_TAR_SHA256:
+        return None
+    dest = Path(os.environ.get("TEST_TMPDIR") or "/tmp") / "see1819_kol_tree2_unpack"
+    if not _has_launch(dest):
+        dest.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(tar, "r:gz") as tf:
+            tf.extractall(dest)
+    return dest if _has_launch(dest) else None
 
 
-_TREE2 = _tree2_from_tar()
-_KOL_TREE = _TREE2 if _TREE2 is not None else _kol_repo()
-if not (_KOL_TREE / "addons" / "godot_mcp" / "launch").is_dir():
-    raise RuntimeError(
-        "KOL tree 2 with addons/godot_mcp/launch not found — fail loudly "
-        "(SEE-1819). Provide third_party/kol-fork-cli-tree.tar.gz or set "
-        "SEE1288_REPO to a KOL checkout with the godot-mcp submodule.")
+def _tree2_path() -> "Path | None":
+    """树 2 可达路径：tar 物化优先；其次 SEE1288_REPO/并排 KOL 检出。"""
+    t2 = _tree2_from_tar()
+    if t2 is not None:
+        return t2
+    k = _kol_repo()
+    return k if _has_launch(k) else None
+
+
+_TREE2 = _tree2_path()
+if _TREE2 is None:
+    if _in_bazel_lane():
+        raise pytest.UsageError(
+            "SEE-1819 Bazel lane: KOL tree 2 (addons/godot_mcp/launch) "
+            "not available — fail loudly (never skip in Bazel lane). "
+            "Provide third_party/kol-fork-cli-tree.tar.gz or SEE1288_REPO.")
+    pytest.skip(
+        "KOL tree 2 (addons/godot_mcp/launch) unavailable in this "
+        "environment — module not exercised (native lane keeps the "
+        "historical skip; Bazel lane fails loud instead)",
+        allow_module_level=True,
+    )
 
 
 @pytest.fixture(scope="module")
 def kol_repo() -> Path:
-    return _KOL_TREE
+    return _TREE2
 
 
 @pytest.fixture(scope="module")

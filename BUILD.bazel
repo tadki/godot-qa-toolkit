@@ -12,6 +12,13 @@ load("@rules_python_gazelle_plugin//modules_mapping:def.bzl", "modules_mapping")
 # gazelle:exclude third_party
 # gazelle:exclude bazel
 # gazelle:exclude tools
+
+# 根级门 wrapper 由手写 py_test 使用，不自动生成目标
+# gazelle:exclude see1819_gate_requirements.py
+# gazelle:exclude see1819_gate_ruff_f821.py
+# gazelle:exclude see1819_gate_import_gate.py
+# gazelle:exclude see1819_gate_complexity_gate.py
+# gazelle:exclude see1819_gate_kol_targets_manifest.py
 # gazelle:resolve py grammar_override //src/godot_qa_toolkit:grammar_override
 # gazelle:resolve py _pytest @pypi//pytest
 # gazelle:resolve py _pytest.fixtures @pypi//pytest
@@ -44,21 +51,29 @@ gazelle_python_manifest(
 )
 
 # 规格标签别名：官方派生名带点号（:gazelle_python_manifest.test）。
-alias(
+test_suite(
     name = "gazelle_python_manifest_test",
-    actual = ":gazelle_python_manifest.test",
+    tests = [":gazelle_python_manifest.test"],
 )
 
-# --- 运行期文件组（所有测试目标的 data）：pyproject + 基线 + features ---
+# --- %%SPEC-A8 深南：data 精确按需挂。%s ---
+# 1) 所有测试通用（宏挂）：pytest 的配置文件（官方文档要求入 runfiles）。
 # keep
 filegroup(
-    name = "gqt_test_runtime_files",
+    name = "gqt_pyproject",
     srcs = [
         "pyproject.toml",
-        "//:github_tree",
-        "//tests:fixtures_tree",
         "//tests:test_count_baseline_see1819.txt",
-    ] + glob(["features/*.feature"]),
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+# 2) 按需引用池（不自动挂）：下面这些 filegroup 只给真正读取它们的目标。
+# 全局 features（BDD 子树与少数 unit）
+# keep
+filegroup(
+    name = "gqt_features",
+    srcs = glob(["features/*.feature"]),
     visibility = ["//:__subpackages__"],
 )
 
@@ -66,7 +81,7 @@ filegroup(
 # keep
 py_test(
     name = "requirements_test",
-    srcs = ["see1819_requirements_test.py"],
+    srcs = ["see1819_gate_requirements.py"],
     data = [
         "requirements.in",
         "requirements_lock.txt",
@@ -76,7 +91,7 @@ py_test(
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
     },
-    main = "see1819_requirements_test.py",
+    main = "see1819_gate_requirements.py",
     tags = ["fast"],
     deps = ["@rules_python//python/runfiles"],
 )
@@ -85,7 +100,7 @@ py_test(
 # keep
 py_test(
     name = "ruff_f821_test",
-    srcs = ["see1819_ruff_f821_test.py"],
+    srcs = ["see1819_gate_ruff_f821.py"],
     data = [
         "//:src_tests_py_tree",
         "//tools/lint:ruff_f821_gate.py",
@@ -95,7 +110,7 @@ py_test(
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
     },
-    main = "see1819_ruff_f821_test.py",
+    main = "see1819_gate_ruff_f821.py",
     tags = ["fast"],
     deps = ["@rules_python//python/runfiles"],
 )
@@ -103,17 +118,17 @@ py_test(
 # keep
 py_test(
     name = "import_gate_test",
-    srcs = ["see1819_import_gate_test.py"],
+    srcs = ["see1819_gate_import_gate.py"],
     data = [
         "//:gqt_gate_fixtures",
-        "//src/godot_qa_toolkit:gqt_cli",
+        "//tools/gates:gqt_cli",
         "//tools/gates:import_gate.py",
     ],
     env = {
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
     },
-    main = "see1819_import_gate_test.py",
+    main = "see1819_gate_import_gate.py",
     tags = ["fast"],
     deps = ["@rules_python//python/runfiles"],
 )
@@ -121,17 +136,17 @@ py_test(
 # keep
 py_test(
     name = "complexity_gate_test",
-    srcs = ["see1819_complexity_gate_test.py"],
+    srcs = ["see1819_gate_complexity_gate.py"],
     data = [
         "//:gqt_gate_fixtures",
-        "//src/godot_qa_toolkit:gqt_cli",
         "//tools/gates:complexity_gate.py",
+        "//tools/gates:gqt_cli",
     ],
     env = {
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
     },
-    main = "see1819_complexity_gate_test.py",
+    main = "see1819_gate_complexity_gate.py",
     tags = ["fast"],
     deps = ["@rules_python//python/runfiles"],
 )
@@ -139,7 +154,7 @@ py_test(
 # keep
 py_test(
     name = "kol_targets_manifest_test",
-    srcs = ["see1819_kol_targets_manifest_test.py"],
+    srcs = ["see1819_gate_kol_targets_manifest.py"],
     data = [
         "//bazel:defs.bzl",
         "//bazel:kol_targets_see1819.txt",
@@ -149,7 +164,7 @@ py_test(
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONNOUSERSITE": "1",
     },
-    main = "see1819_kol_targets_manifest_test.py",
+    main = "see1819_gate_kol_targets_manifest.py",
     tags = ["fast"],
     deps = ["@rules_python//python/runfiles"],
 )
@@ -237,29 +252,4 @@ exports_files(
         "requirements_lock.txt",
     ],
     visibility = ["//:__subpackages__"],
-)
-
-py_test(
-    name = "see1819_complexity_gate_test",
-    srcs = ["see1819_complexity_gate_test.py"],
-)
-
-py_test(
-    name = "see1819_import_gate_test",
-    srcs = ["see1819_import_gate_test.py"],
-)
-
-py_test(
-    name = "see1819_kol_targets_manifest_test",
-    srcs = ["see1819_kol_targets_manifest_test.py"],
-)
-
-py_test(
-    name = "see1819_requirements_test",
-    srcs = ["see1819_requirements_test.py"],
-)
-
-py_test(
-    name = "see1819_ruff_f821_test",
-    srcs = ["see1819_ruff_f821_test.py"],
 )

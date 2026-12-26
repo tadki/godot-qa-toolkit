@@ -196,5 +196,13 @@ def kol_snapshot_available() -> bool:
     return _local_snapshot_tar() is not None or kol_repo_root() is not None
 
 
-# 兼容既有 `KOL_REPO is None` 判据：任一来源可得即非 None。
-KOL_REPO = "__available__" if kol_snapshot_available() else None
+def in_bazel_lane() -> bool:
+    """SEE-1819 D-006：Bazel 车道判定（runfiles 环境在位）——该车道下
+    KOL 输入取不到一律 fail-loud，绝不 skip。"""
+    return bool(os.environ.get("TEST_SRCDIR") or os.environ.get("RUNFILES_DIR"))
+
+
+def should_skip_without_kol() -> bool:
+    """原生车道（非 Bazel）：树不可得时保留既有模块级 skip 语义。
+    Bazel 车道：不 skip（由 fixture 的 fail-loud 兜底）。"""
+    return not kol_snapshot_available() and not in_bazel_lane()

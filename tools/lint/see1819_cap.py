@@ -5,7 +5,7 @@
 输入 tests/test_count_baseline_see1819.txt；计数口径 = 默认 not real_godot
 下每文件 pytest 收集条数（参数化与 BDD 展开计入）。未登记文件 ≤18；
 登记文件 actual ≤ 登记值；末行 `manifest_entries=N checked_files=M PASS|FAIL`，
-退出码 0/1。规则与 conftest 收集钩子共用 tests/support/see1819_cap_rule.py。
+退出码 0/1。规则与 conftest 收集钩子共用 tools/lint/see1819_cap_rule.py。
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load_rule_module():
-    rule_path = REPO_ROOT / "tests" / "support" / "see1819_cap_rule.py"
+    rule_path = REPO_ROOT / "tools" / "lint" / "see1819_cap_rule.py"
     spec = importlib.util.spec_from_file_location(
         "see1819_cap_rule", rule_path)
     mod = importlib.util.module_from_spec(spec)

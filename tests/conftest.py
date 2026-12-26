@@ -19,6 +19,16 @@ from tests.bdd.plugin import *
 _REPO_ROOT = Path(__file__).parent.parent
 
 
+def _load_cap_rule():
+    """tools/lint/see1819_cap_rule.py（单一规则源；依赖方向 tests → tools）。"""
+    import importlib.util
+    rule_path = _REPO_ROOT / "tools" / "lint" / "see1819_cap_rule.py"
+    spec = importlib.util.spec_from_file_location("see1819_cap_rule", rule_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _see1819_propagate_bazel_syspath_to_subprocesses() -> None:
     """SEE-1819：Bazel 沙箱下测试子进程（sys.executable -m …）的
     PYTHONPATH 继承：hub 第三方包与 src 都在 runfiles 树里，原生 runner
@@ -53,7 +63,7 @@ def pytest_collection_modifyitems(session, config: pytest.Config, items) -> None
     收集完成后按文件计「默认 not real_godot 口径」的收集条数，违规即
     `pytest.UsageError` 使本 pytest 进程以非零码退出（A9 的单目标负控
     因此变红并点名当前条数与上限 18）。计数与核对规则见
-    tests/support/see1819_cap_rule.py（与 tools/lint/see1819_cap.py 同源）。
+    tools/lint/see1819_cap_rule.py（与 tools/lint/see1819_cap.py 同源）。
     环境变量 SEE1819_CAP_REPORT_ONLY=1 时只跳过本钩子（tools/lint/
     see1819_cap.py 统一评估并打印）。"""
     from tests.bdd.plugin import pytest_collection_modifyitems as _bdd_collect
@@ -61,7 +71,7 @@ def pytest_collection_modifyitems(session, config: pytest.Config, items) -> None
     _bdd_collect(session, config, items)
     if os.environ.get("SEE1819_CAP_REPORT_ONLY") == "1":
         return
-    from tests.support import see1819_cap_rule as rule
+    rule = _load_cap_rule()
 
     counts: "dict[str, int]" = {}
     for item in items:
@@ -81,11 +91,13 @@ def pytest_collection_modifyitems(session, config: pytest.Config, items) -> None
 
 @pytest.fixture(autouse=True)
 def _see1819_home_isolated(tmp_path_factory, monkeypatch):
-    """SEE-1819：测试内 HOME 指向各测试独立临时目录。
+    """SEE-1819：Bazel 车道内测试 HOME 指向各测试独立临时目录。
 
-    原生环境测试写 ~/.cache 等用户目录属于既定历史形态（本阶段不改
-    断言）；Bazel 下 8.x 的沙箱 HOME 为空会解析到只读挂载点 → 统一在
-    快车道（非 real_godot）里把 HOME 隔离到 tmp（不影响真机用例）。"""
+    M-3：只在 Bazel 环境生效（TEST_SRCDIR 在位）；原生 pytest 行为不变
+    （测试写 ~/.cache 等属于既定历史形态）。Bazel 8.x 沙箱 HOME 为空会
+    解析到只读挂载点 → 在此隔离到 tmp。"""
+    if not os.environ.get("TEST_SRCDIR"):
+        return
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
 
 

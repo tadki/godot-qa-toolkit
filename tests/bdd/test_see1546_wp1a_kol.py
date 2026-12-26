@@ -27,7 +27,7 @@ from godot_qa_toolkit.complexity.gate import run_gate
 from godot_qa_toolkit.complexity.gd_ast_oracle import parity_report
 
 from tests.support.kol_snapshot import (
-    KOL_REPO,
+    should_skip_without_kol,
     PREEXISTING_VIOLATIONS,
     SEVEN_FILE_COUNTS,
     SEVEN_PARITY_LAMBDA_GAP,
@@ -39,10 +39,11 @@ from tests.support.kol_snapshot import (
 
 from tests.bdd._support import fail_step as _fail
 
-if KOL_REPO is None:
+if should_skip_without_kol():
     pytest.skip(
         "KOL tree not found (set KOL_ROOT or SEE1288_REPO to run these "
-        "real-tree scenarios)",
+        "real-tree scenarios; native lane keeps historical skip, "
+        "Bazel lane fails loud)",
         allow_module_level=True,
     )
 

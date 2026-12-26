@@ -1,30 +1,65 @@
-# SEE-1819 §SPEC-A20：Bazel 缓存预热 workflow（只由定时和手动触发；只读）。
+# SEE-1819 §SPEC-A20：Bazel 缓存预热 workflow（定时 + 手动 + 本阶段 PR 试跑；只读）。
 name: ci-bazel-prewarm
 
 on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
   prewarm:
+    if: github.event_name != 'pull_request' || github.head_ref == 'shared/SEE-1819'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      KOL_TOKEN: ${{ secrets.KOL_CHECKOUT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Setup Bazel 8.9.0
-        uses: bazel-contrib/setup-bazel@0.8.5
+      - name: Install Bazel 8.9.0 (official release + sha256)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/bazel \
+            https://github.com/bazelbuild/bazel/releases/download/8.9.0/bazel-8.9.0-linux-x86_64
+          echo "bc4b5efbaf8b1d85913fb0e6873e40e4d9b33244d30cbbbbcd1b7835d940f8fa  /tmp/bazel" | sha256sum -c -
+          chmod +x /tmp/bazel
+          sudo mv /tmp/bazel /usr/local/bin/bazel
+          bazel --version
+
+      - name: Checkout KOL (pinned anchors, token) and build third_party tars
+        if: env.KOL_TOKEN != ''
+        env:
+          KOL_TOKEN: ${{ env.KOL_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config --global url."https://x-access-token:${KOL_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git clone --filter=blob:none --no-checkout https://github.com/Popkit-Games/KingOfLikes-Godot /tmp/kol
+          git -C /tmp/kol fetch --depth=1 origin 232a158055fee6e17f7cb15cb2b62cb310f1090a 2>/dev/null || true
+          git -C /tmp/kol fetch --depth=1 origin 232a158055fee6e17f7cb15cb2b62cb310f1090a
+          git -C /tmp/kol archive --format=tar.gz --prefix=KingOfLikes-Godot-232a158055fee6e17f7cb15cb2b62cb310f1090a/ \
+            232a158055fee6e17f7cb15cb2b62cb310f1090a -o third_party/kol-232a1580.tar.gz
+          git clone --filter=blob:none https://github.com/tadki/godot-mcp /tmp/godot-mcp || true
+          KOL_DIR=/tmp/kol GODOT_MCP_DIR=/tmp/godot-mcp OUT=third_party/kol-fork-cli-tree.tar.gz \
+            bash bazel/make_kol_tree2_tar.sh || echo "tree2 tar not built (godot-mcp access?)"
+          ls -la third_party/
+
+      - name: Cache Bazel
+        uses: actions/cache@v4
         with:
-          bazelisk-cache: true
-          disk-cache: true
-          repository-cache: true
-          bazel-version: 8.9.0
+          path: |
+            ~/.cache/bazel
+          key: bazel-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
+          restore-keys: |
+            bazel-prewarm-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
+            bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-
 
       - name: Bazel test（快车道 · 全量预热）
         run: bazel test --test_tag_filters=-real_godot //... --test_output=summary

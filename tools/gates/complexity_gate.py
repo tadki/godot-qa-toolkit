@@ -15,7 +15,7 @@ from python.runfiles import runfiles
 def main() -> int:
     r = runfiles.Create()
     sd = r.EnvVars().get("RUNFILES_DIR") or r.EnvVars().get("TEST_SRCDIR")
-    gqt = r.Rlocation("_main/src/godot_qa_toolkit/gqt_cli")
+    gqt = r.Rlocation("_main/tools/gates/gqt_cli")
     if not gqt:
         print("gqt_cli rlocation miss")
         return 1

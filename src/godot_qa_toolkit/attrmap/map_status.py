@@ -351,6 +351,8 @@ def _evaluate_fresh(root: str, files: "list[str]",
     mismatches = state["mismatches"]
     factors = [_ledger_factor_text(m) for m in mismatches]
     fresh = state["fresh"]
+    # 展示兜底：非 fresh 而 plan 未给动作时仍报 "increment"；执行侧
+    # refresh 会重算计划并以 ledger_round_fail 具名失败，不依赖此值。
     would_refresh = None if fresh else (
         plan.would_refresh if plan.would_refresh is not None else "increment")
     reason = None if fresh else (

@@ -31,7 +31,7 @@ from pathlib import Path
 
 from . import engine
 from . import perf as _perf
-from .test_mark import MARK_ARGV_KEY, new_run_id, stage
+from .test_mark import MARK_ARGV_KEY, stage
 from .parse import (_looks_like_godot_launch_failure,
                     has_run_evidence, parse_gut_totals, script_evidence)
 from .types import (ColdSelectionUnsupportedError, RunRequest, RunResult,
@@ -283,7 +283,7 @@ def _require_std_preconditions(request: RunRequest) -> None:
 
 def _mark_stage(request: RunRequest):
     """当前测试标记的挂载上下文：写唯一钩子 → yield argv 段 → 清理。"""
-    return stage(request.project_root, new_run_id())
+    return stage(request.project_root)
 
 
 def run_once(request: RunRequest) -> RunResult:

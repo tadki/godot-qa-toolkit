@@ -1,7 +1,8 @@
 """§SPEC-012 测试辅助：全类 ``self.<helper>(...)`` 实参绑定 AST 自检。
 
 纯静态检查（秒级、零 IO、零子进程）：staticmethod 无隐式接收者，
-classmethod/实例方法首参被隐式吸收；默认值可缺省；vararg 放开上限；
+classmethod/实例方法首参被隐式吸收；默认值可缺省（位置与 keyword-only
+均计入）；vararg/``**kwargs`` 放开上限；
 ``*``/``**`` splat 调用无法静态判定，跳过。供
 ``tests/unit/test_see1806_test_marker.py`` 快车道守护调用，防「真机
 辅助纯逻辑缺陷快车道全绿漏检」（QA HIGH 根因形状：普通方法缺接收者
@@ -12,8 +13,15 @@ from __future__ import annotations
 import ast
 
 
+def _extra_arg_profile(args: ast.arguments) -> "tuple[list[str], int, bool]":
+    """keyword-only 形参名/必填数，以及是否接受变长实参。"""
+    names = [p.arg for p in args.kwonlyargs]
+    required = sum(1 for d in args.kw_defaults if d is None)
+    return names, required, bool(args.vararg or args.kwarg)
+
+
 def _method_profiles(cls: ast.ClassDef) -> dict:
-    """类体方法 → {名: (窗口形参, 必填数, 有 vararg)}。"""
+    """类体方法 → {名: (窗口形参（含 kw-only）, 必填数, 接受变长)}。"""
     prof: dict = {}
     for f in cls.body:
         if not isinstance(f, ast.FunctionDef):
@@ -22,8 +30,9 @@ def _method_profiles(cls: ast.ClassDef) -> dict:
         pos = [p.arg for p in a.posonlyargs + a.args]
         decs = {d.id for d in f.decorator_list if isinstance(d, ast.Name)}
         win = pos if "staticmethod" in decs else pos[1:]
-        prof[f.name] = (win, len(win) - min(len(a.defaults), len(win)),
-                        a.vararg)
+        kw, req_kw, var = _extra_arg_profile(a)
+        required = len(win) - min(len(a.defaults), len(win)) + req_kw
+        prof[f.name] = (win + kw, required, var)
     return prof
 
 

@@ -132,10 +132,10 @@ def remove_hook(project_root: str, run_id: str) -> None:
 
 
 @contextmanager
-def stage(project_root: str, run_id: "str | None" = None):
+def stage(project_root: str):
     """挂载→执行→清理：yield res:// 路径；任何退出路径只清理本运行的
-    钩子文件（唯一名保证两运行互不干扰）。"""
-    rid = run_id or new_run_id()
+    钩子文件（唯一名保证两运行互不干扰）。每次运行内部生成唯一 id。"""
+    rid = new_run_id()
     res = write_hook(project_root, rid)
     try:
         yield res

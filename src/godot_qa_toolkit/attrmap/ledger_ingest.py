@@ -3,7 +3,7 @@
 自 ``ledger_key`` 拆出（行数硬线）：``ingest_writeback`` 及其增量/继承
 辅助、``records_from_arm`` 族、耗时窗口读取。单向链
 ``ledger_store → ledger_key → ledger_ingest``（本模块可 import
-ledger_key 公开名与 ``_norm_rel``/``arm_of`` 模内助手，``ledger_key``
+ledger_key 公开名（含 ``norm_rel``/``arm_of``），``ledger_key``
 不模块级回 import 本模块——D4 无环）。
 
 H-6 三处全覆盖（增量与迁移写回后投影各表 == 产物各表）：
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import ledger_store as ls
 from .ledger_evidence import gherkin_paused
-from .ledger_key import _norm_rel, arm_of, compute_record_key
+from .ledger_key import norm_rel, arm_of, compute_record_key
 from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST)
 
@@ -238,7 +238,7 @@ def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
     durations = load_duration_window(root, t_start)
     deps = ls.load_decl_deps(root)
     provider = _memoized_env_subkey_provider(env_subkey_provider, root)
-    target_files = [_norm_rel(t) for t in _seq(after_doc, "target_files")]
+    target_files = [norm_rel(t) for t in _seq(after_doc, "target_files")]
     verdicts = _of(after_doc, "test_verdicts")
     inc = _of(after_doc, "increment")
     states = _of(after_doc, "arms_state")

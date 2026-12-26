@@ -95,7 +95,7 @@ def collect_input_digests(root: str, rels, sha_cache: "dict | None" = None
     return out
 
 
-def _norm_rel(p) -> str:
+def norm_rel(p) -> str:
     return str(p).removeprefix("res://")
 
 
@@ -104,17 +104,17 @@ def _script_rel_of(identity: str, feature_path: "str | None") -> str:
     ident = str(identity)
     if ident.startswith("gherkin://"):
         if feature_path:
-            return _norm_rel(feature_path)
+            return norm_rel(feature_path)
         raise MapContractError(
             f"gherkin record input requires feature_path "
             f"(identity={ident})")
-    return _norm_rel(ident.partition("::")[0])
+    return norm_rel(ident.partition("::")[0])
 
 
 def _record_script_rel(identity, script_rel, feature_path) -> str:
     """脚本 rel 单源：显式 ``script_rel`` 优先，否则按身份反查。"""
     return _script_rel_of(identity, feature_path) if script_rel is None \
-        else _norm_rel(script_rel)
+        else norm_rel(script_rel)
 
 
 def _bfs_classify_gd(t_rel, t_fold, prod_fold, index, helpers) -> bool:
@@ -183,7 +183,7 @@ def _declared_rels_of(identity, rel, decl_deps) -> list:
     declared_rels: list = []
     for key, rels in (deps or {}).items():
         if str(key) in (identity, "res://" + rel):
-            declared_rels.extend(_norm_rel(r) for r in (rels or ()))
+            declared_rels.extend(norm_rel(r) for r in (rels or ()))
     return declared_rels
 
 
@@ -203,7 +203,7 @@ def collect_record_inputs(root, identity, lane, lines, *,
     helpers: set = set()
     assets: set = set()
     if not str(identity).startswith("gherkin://"):
-        prod_fold = {_norm_rel(p).casefold()
+        prod_fold = {norm_rel(p).casefold()
                      for p in (production_rels or ())}
         helpers, assets = _bfs_helpers_assets(root, rel, prod_fold,
                                               gd_index)
@@ -259,7 +259,7 @@ def _declared_rels_for(root, record, decl_deps) -> list:
     out: list = []
     for key, rels in (deps or {}).items():
         if str(key) in (identity, script_res):
-            out.extend(_norm_rel(r) for r in (rels or ()))
+            out.extend(norm_rel(r) for r in (rels or ()))
     return sorted(out)
 
 
@@ -525,12 +525,12 @@ def _record_covers(rel: str, rec: dict) -> bool:
 
 def records_covering_file(project_root, rel) -> "list[dict]":
     """``lines`` 含 ``rel`` 的两车道当前记录。"""
-    rel = _norm_rel(rel)
+    rel = norm_rel(rel)
     return [r for r in ls.current_records(project_root)
             if _record_covers(rel, r)]
 
 
-def _strip_rel_keep(inputs: dict, rel: str) -> dict:
+def strip_rel_keep(inputs: dict, rel: str) -> dict:
     """剔除 ``rel`` 后的 input_files（保留键缺失补空声明摘要——M-2）。"""
     keep = {k: v for k, v in inputs.items() if k != rel}
     if DECL_RESERVED_KEY not in keep:
@@ -547,7 +547,7 @@ def _strip_rel_from_record(root: str, rec: dict, rel: str) -> "dict | None":
         return None
     new = dict(rec)
     new["lines"] = {k: v for k, v in lines.items() if k != rel}
-    keep = _strip_rel_keep(inputs, rel)
+    keep = strip_rel_keep(inputs, rel)
     new["input_files"] = keep
     new["key"] = compute_record_key(new["identity"],
                                     new.get("command_shape"), keep,
@@ -574,7 +574,7 @@ def remove_rel_data_from_records(project_root, rel) -> "list[dict]":
     当前盘 sha 洗白；``lines``/``functions`` 字段口径不变；仅 ``key``
     按保留摘要重算）。供第 4 块删文件清理调用。返回更新后的新记录。"""
     root = str(Path(project_root).resolve())
-    rel = _norm_rel(rel)
+    rel = norm_rel(rel)
     updated: "list[dict]" = []
     for rec in ls.current_records(root):
         new = _strip_rel_from_record(root, rec, rel)

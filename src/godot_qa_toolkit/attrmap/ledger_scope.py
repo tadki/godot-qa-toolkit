@@ -20,11 +20,11 @@ from pathlib import Path
 from .. import digest
 from .. import toolchain_face
 from . import ledger_store as ls
-from .ledger_key import _norm_rel, _strip_rel_keep, compute_record_key
+from .ledger_key import norm_rel, strip_rel_keep, compute_record_key
 
 
 def _norm_rel_list(items) -> list:
-    return sorted({_norm_rel(x) for x in (items or ())})
+    return sorted({norm_rel(x) for x in (items or ())})
 
 
 def production_universe(root: str) -> list:
@@ -41,11 +41,11 @@ def _meta_shas(meta: dict, key: str) -> dict:
     raw = (meta or {}).get(key)
     if not isinstance(raw, dict):
         return {}
-    return {_norm_rel(k): str(v) for k, v in raw.items()}
+    return {norm_rel(k): str(v) for k, v in raw.items()}
 
 
 def _expired_files(state: dict) -> set:
-    return {_norm_rel(m.get("file"))
+    return {norm_rel(m.get("file"))
             for m in state.get("mismatches") or ()
             if m.get("file") is not None}
 
@@ -113,7 +113,7 @@ def _new_record_key(rec: dict) -> str:
 
 
 def _function_rel(fn) -> str:
-    return _norm_rel(str(fn).split("::", 1)[0])
+    return norm_rel(str(fn).split("::", 1)[0])
 
 
 def _keep_rel_items(items, rel: str) -> list:
@@ -136,7 +136,7 @@ def _strip_record_rel(rec: dict, rel: str) -> "dict | None":
     new = dict(rec)
     new["lines"] = {k: v for k, v in (rec.get("lines") or {}).items()
                     if k != rel}
-    new["input_files"] = _strip_rel_keep(rec.get("input_files") or {}, rel)
+    new["input_files"] = strip_rel_keep(rec.get("input_files") or {}, rel)
     new["functions"] = _keep_rel_items(rec.get("functions"), rel)
     new["key"] = _new_record_key(new)
     return new
@@ -176,7 +176,7 @@ def _heads_remove_updates(root: str, heads: dict, rem: set) -> dict:
     meta_old = (heads.get("meta") or {})
     updates: dict = {
         "target_files": [t for t in (heads.get("target_files") or [])
-                         if _norm_rel(t) not in rem],
+                         if norm_rel(t) not in rem],
         "instrumentable_lines": _drop_keys(
             heads.get("instrumentable_lines"), rem),
     }

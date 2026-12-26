@@ -1,14 +1,17 @@
 """SEE-1405 gdself consumer-index scenarios on pytest-bdd."""
 
+
 from __future__ import annotations
 
+
 from pathlib import Path
+
 
 from pytest_bdd import given, scenarios, then, when
 
 from godot_qa_toolkit.gdself import query_consumers
 
-from ._support import fail_step as _fail
+from tests.bdd._support import fail_step as _fail
 
 scenarios("features/see1405_gdself.feature")
 

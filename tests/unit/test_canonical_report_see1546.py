@@ -90,7 +90,7 @@ def project(tmp_path: Path) -> Path:
     game.mkdir()
     (game / "cell.gd").write_text(TARGET_SRC)
     (game / "node.gd").write_text(TARGET_SRC_2)
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 

@@ -8,6 +8,7 @@
 -15 mutate 对抗面（恒真断言 / 手改生成物 / 缺反向断言必打回）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -24,7 +25,7 @@ from godot_qa_toolkit.gherkin.mutate_runner import GherkinRunError, run_mutate
 def _schema_ensure(project: Path) -> None:
     """SEE-1624：compile 前置 schema 握手 + run/mutate 预检 validator——
     夹具补最小合法 schema.json 与可通过 V 检查的 validator.gd stub。"""
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     s = project / "addons" / "gqt_gherkin" / "schema.json"
     if not s.is_file():
@@ -76,7 +77,7 @@ def _fake_gut(monkeypatch, *, returncode: int, output: str,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         calls["n"] += 1
         if baseline is not None and calls["n"] == 1:
@@ -193,7 +194,7 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 

@@ -11,6 +11,7 @@
 （cli 归一为 args.lines 后走同一 select_lines 通道），复用语义一致。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -19,7 +20,6 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent))
 
 from godot_qa_toolkit.mutation import planner
 from godot_qa_toolkit.mutation.ops import _collect_mutations
@@ -545,7 +545,7 @@ def _dryrun_project(tmp_path):
         "extends GutTest\nfunc t2() -> void:\n\tpass\n")
     target = proj / "calc.gd"
     target.write_text(_DRYRUN_SRC)
-    from attribution_fixtures import install_recipe
+    from tests.unit.attribution_fixtures import install_recipe
     install_recipe(proj)
     return proj, target
 
@@ -555,7 +555,7 @@ def _dryrun_map_doc(proj: Path, target: Path,
     """/7 映射夹具（行事实主真值 + 磁盘绑定面，紧凑形态）。"""
     import hashlib
 
-    import attribution_fixtures
+    import tests.unit.attribution_fixtures as attribution_fixtures
     from godot_qa_toolkit.measurement.recipe import build_recipe
     recipe, error = build_recipe(proj)
     assert error is None, error

@@ -5,9 +5,9 @@ import os
 import sys
 import time
 from pathlib import Path
-from ..source_io import anchor_to_project_root
-from ..grammar_override import GrammarDriftError
-from .ops import (  # noqa: F401
+from godot_qa_toolkit.source_io import anchor_to_project_root
+from godot_qa_toolkit.grammar_override import GrammarDriftError
+from godot_qa_toolkit.mutation.ops import (  # noqa: F401
     Mutant,
     _apply_arm_swap,
     _apply_mutation,
@@ -25,7 +25,7 @@ from .ops import (  # noqa: F401
     _tree_depth_walk,
     mk_guard_not,
 )
-from ..gutexec.engine import (
+from godot_qa_toolkit.gutexec.engine import (
     forget_temp,
     godot_command,
     detect_binary_kind,
@@ -36,16 +36,16 @@ from ..gutexec.engine import (
     register_temp,
     spawn_godot,
 )
-from .identity import (COLD_SCHEME, INJECT_SCHEME,
+from godot_qa_toolkit.mutation.identity import (COLD_SCHEME, INJECT_SCHEME,
                        WORKER_SCHEME, identity_pack, killer_certificate,
                        suspected_orphan)
-from ..stagetiming import StageClock, reconcile, self_rss_peak_mb
-from .constants import DEFAULT_TIMEOUT_S
-from .worker_channel import (RouteDriftError, build_worker_disclosure,
+from godot_qa_toolkit.stagetiming import StageClock, reconcile, self_rss_peak_mb
+from godot_qa_toolkit.mutation.constants import DEFAULT_TIMEOUT_S
+from godot_qa_toolkit.mutation.worker_channel import (RouteDriftError, build_worker_disclosure,
                              degraded_worker_disclosure, identity_for_target,
                              resolve_exec_scheme,
                              run_worker_legs, worker_enabled)
-from .reporting import (
+from godot_qa_toolkit.mutation.reporting import (
     BaselineRedUnskipped,
     _attention_note, _classify_mutant_run, _mutant_record,
     _no_sites_result, _record_invalid_mutants, _require_baseline_snapshot,
@@ -54,9 +54,9 @@ from .reporting import (
     _mutation_report,
     _valid_mutants,
     classify_worker_leg, line_text_of,)
-from .planner import dry_run_estimate, plan_execution
-from .scopemanifest import build_manifest
-from .runhelp import (  # noqa: F401
+from godot_qa_toolkit.mutation.planner import dry_run_estimate, plan_execution
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+from godot_qa_toolkit.mutation.runhelp import (  # noqa: F401
     _attach_killed_certificate,
     _auto_scan_tests_glob,
     _auto_scan_tests_glob_meta,
@@ -77,8 +77,8 @@ from .runhelp import (  # noqa: F401
     _tally,
     adaptive_timeout_for,
 )
-from . import caliperchunks, killbail
-from ..attrmap import face_events
+from godot_qa_toolkit.mutation import caliperchunks, killbail
+from godot_qa_toolkit.attrmap import face_events
 
 
 def _godot_project_path(project_root: str) -> str:
@@ -101,7 +101,7 @@ def _caliper_serial_disclosure(s: dict, select_ids, select_lines,
     if not ((select_ids or select_lines) and jobs is not None and jobs > 1
             and not caliper_parallel):
         return
-    from .testscan import concurrency_disclosure
+    from godot_qa_toolkit.mutation.testscan import concurrency_disclosure
     cap_disc = concurrency_disclosure(
         "lines", None, 1, requested_jobs=int(jobs),
         serial_reason="caliper_serial")
@@ -131,7 +131,7 @@ def _caliper_serial_perf_disclosure(s: dict, select_ids, select_lines,
             and s.get("jobs_limit_reason") == "caliper_serial"
             and (jobs or 0) > 1 and "perf" not in s):
         return
-    from ..gutexec import perf
+    from godot_qa_toolkit.gutexec import perf
     req = {"entry": "mutation", "units": {"pool_worker": int(jobs)},
            "requested_jobs": int(jobs),
            "timeout_s": int(timeout_s or 600),
@@ -164,8 +164,8 @@ def _dry_run_envelope_with_perf(files, project_root, *, plan, dry_run,
     与目标宽同源）；自 `executor.run_mutation_files` 的 dry-run 分支原位
     抽出（SEE-1814 §SPEC-008 零行为：传出的实参集合、求值顺序与调用目标
     逐项不变；核心调用经 executor 模块属性活绑定，测试替身缝不变）。"""
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
-    from ..gutexec import perf
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.gutexec import perf
     envelope = executor._run_mutation_files_impl(
         files, project_root, budget=budget, timeout_s=timeout_s,
         dry_run=dry_run, tests_glob=tests_glob, jobs=jobs,
@@ -199,8 +199,8 @@ def _dry_run_envelope_with_perf(files, project_root, *, plan, dry_run,
 def _parallel_perf_block(pool_hold) -> tuple:
     """并行面 perf 披露块与原因细化快照（原 `executor._impl_parallel_envelope`
     尾块前半，SEE-1814 §SPEC-008 零行为抽取）。"""
-    from ..gutexec import perf
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.gutexec import perf
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
     block = pool_hold.disclosure()
     snap = perf.snapshot_cached()
     env_cap = executor._env_jobs_cap()
@@ -218,7 +218,7 @@ def _parallel_perf_disclosure(envelope: dict, pool_hold) -> None:
     （SEE-1814 §SPEC-008 零行为：guard 改提前返回，逐键写入顺序不变）。"""
     if pool_hold is None:
         return
-    from ..gutexec import perf
+    from godot_qa_toolkit.gutexec import perf
     block, snap, env_cap = _parallel_perf_block(pool_hold)
     for r in envelope.get("results") or []:
         r.setdefault("summary", {}).setdefault("perf", block)
@@ -260,7 +260,7 @@ def _setup_selection_glob(path, tests_glob, project_root, selection_meta,
 def _bind_face_scripts(selection_meta) -> None:
     # 活绑定写回 runner 命名空间：def 与全部读侧（含 reporting 的
     # getattr(runner, ...)）都在 runner 模块全局上，单写者单源。
-    from . import runner as _rm
+    from godot_qa_toolkit.mutation import runner as _rm
     _rm._FACE_SCRIPT_BY_BASENAME = {
         Path(name).name: name for name in (selection_meta.get("tests") or [])}
 
@@ -308,7 +308,7 @@ def _setup_equivalent_ledger(project_root, original_src, mutants, path,
     # 每个文件恰一次；算子/差分/报告不再判等价。schema 不合法 → 具名
     # fail-loud（零位点执行）。①g（§SPEC-010）：与位点收集/标定同段计入
     # selection（选面与位点准备面）。
-    from . import equivalent as _equiv
+    from godot_qa_toolkit.mutation import equivalent as _equiv
     with clock.stage("selection"):
         try:
             ledger = _equiv.query_file(project_root, original_src, mutants,
@@ -333,7 +333,7 @@ def _apply_site_granularity(ctx, project_root, path, original_src, mutants,
     # R3 契约 5 粒度单源：每文件每次运行算一次，四条入口共用同一份
     # site_faces / site_selections / mapped_lines（planner.site_granularity
     # 唯一出处；串行/卡尺/dry-run/父层不再各算各的）。
-    from .planner import site_granularity
+    from godot_qa_toolkit.mutation.planner import site_granularity
     with clock.stage("selection"):
         try:
             (ctx["site_faces"], ctx["site_selections"], ctx["mapped_lines"],
@@ -410,7 +410,7 @@ def _core_caliper(project_root, path, mutants, select_ids, select_lines,
     caliper_lines = _caliper_lines(mutants, select_ids, select_lines)
     if not caliper_lines:
         return selection_meta, tests_glob
-    from .truth_select import resolve_line_group_selection
+    from godot_qa_toolkit.mutation.truth_select import resolve_line_group_selection
     file_sel = {"source": "runtime_mapping", "zero_ref": False,
                 "tests": selection_meta.get("tests") or [],
                 "tests_glob": tests_glob,
@@ -461,11 +461,11 @@ def _check_baseline_requested() -> bool:
     """§SPEC-PREFLIGHT P3：--check-baseline（SEE-1773 A3：CLI 旗标经
     run_switches 会话槽显式注入，优先于 env；env 回退保留用户 shell 与
     测试注入面）。"""
-    from ..run_switches import session_check_baseline
+    from godot_qa_toolkit.run_switches import session_check_baseline
     explicit = session_check_baseline()
     if explicit is not None:
         return explicit
-    from .runner_support import _ENV_CHECK_BASELINE
+    from godot_qa_toolkit.mutation.runner_support import _ENV_CHECK_BASELINE
     return os.environ.get(_ENV_CHECK_BASELINE, "").strip() \
         not in ("", "0", "false")
 
@@ -478,7 +478,7 @@ def _godot_binary_precondition(project_root: str, godot_ok: bool,
     因「非原生 ELF」判不可用；binary kind（detect_binary_kind 同源）与
     godot_launch_issue 静态诊断只如实落 evidence，供 dry-run 读者区分
     原生二进制与 wrapper。"""
-    from ..gutexec.engine import detect_binary_kind, godot_launch_issue
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind, godot_launch_issue
 
     _, issue = godot_launch_issue(str(project_root))
     kind = detect_binary_kind()
@@ -515,8 +515,8 @@ def _dry_run_selected_sites(path, mutants, select_ids, select_lines,
     方原样返回终止；未显式寻址时 total_sites 为 None（调用方保持原值）。"""
     if select_ids is None and select_lines is None:
         return None, mutants, None
-    from .planner import selection_preview
-    from .reporting import _setup_error_result
+    from godot_qa_toolkit.mutation.planner import selection_preview
+    from godot_qa_toolkit.mutation.reporting import _setup_error_result
     try:
         selected, _sel_disc = selection_preview(mutants, select_ids,
                                                 select_lines,
@@ -558,7 +558,7 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
                   t0: "float | None" = None,
                   precomputed_plan: "dict | None" = None) -> dict:
     """dry_run（SPEC-009）估算与选面/求交披露（与完整执行路径同一判别点）。"""
-    from . import runner  # seam 活绑定：测试经 runner.dry_run_estimate 打替身
+    from godot_qa_toolkit.mutation import runner  # seam 活绑定：测试经 runner.dry_run_estimate 打替身
     # §SPEC-PLANFIELD-A：clock/t0 由 _run_mutation_core 传入（含
     # _core_setup 的 test_scan 段——重度解析在 dry-run 早退路径同样计入）；
     # 直调（测试）缺省自建。
@@ -613,7 +613,7 @@ def _core_dry_run(path, mutants, budget, scoped, total_sites, project_root,
 def _dry_run_route_disclosure(estimate, selection_meta, select_mode,
                               select_ids, select_lines, mutants, clock) -> None:
     """route_scan 段：选面披露 + selection_mode 兜底 + 卡尺求交披露。"""
-    from .testscan import resolve_selection_mode, selection_disclosure
+    from godot_qa_toolkit.mutation.testscan import resolve_selection_mode, selection_disclosure
     with clock.stage("route_scan"):
         estimate["summary"].update(selection_disclosure(selection_meta))
     estimate["summary"].setdefault(
@@ -631,10 +631,10 @@ def _dry_run_plan_facts(estimate, *, budget, tests_glob, selection_meta,
                         project_root, path, timeout_s, jobs) -> dict:
     """planning 段前半：derived 键、execution_plan/meta 与静态前置披露。"""
     # seam 经 runner 模块属性运行时解析（测试在该处打替身）
-    from .runner import _dry_run_static_preconditions
-    from .executor import effective_jobs
-    from .identity import boot_wiring_hash
-    from .reporting import _execution_plan, _plan_meta
+    from godot_qa_toolkit.mutation.runner import _dry_run_static_preconditions
+    from godot_qa_toolkit.mutation.executor import effective_jobs
+    from godot_qa_toolkit.mutation.identity import boot_wiring_hash
+    from godot_qa_toolkit.mutation.reporting import _execution_plan, _plan_meta
     explicit_glob = tests_glob if (selection_meta or {}).get(
         "source") == "explicit_tests" else None
     jobs_eff = effective_jobs(jobs)
@@ -648,8 +648,8 @@ def _dry_run_plan_facts(estimate, *, budget, tests_glob, selection_meta,
     # SEE-1606 §SPEC-P2：dry-run 计划预览元数据——映射状态/证明存在性
     # 只读探测（零续新、零 import、零 census；不计算 import_proof）；
     # validate_plan lint 仅供消费侧，不作运行门（此处不调用）。
-    from ..attrmap.map_status import map_preview_state
-    from ..gutexec._prewarm import _proof_paths
+    from godot_qa_toolkit.attrmap.map_status import map_preview_state
+    from godot_qa_toolkit.gutexec._prewarm import _proof_paths
     map_state = map_preview_state(str(project_root), str(path))
     meta = _plan_meta(
         estimate["summary"]["execution_plan"], estimate["summary"],
@@ -686,14 +686,14 @@ def _dry_run_plan_eta(estimate, *, precomputed_plan, facts, tests_glob,
         # eta 写入不得写进共享对象。
         estimate["summary"]["plan"] = dict(precomputed_plan)
     else:
-        from .plancheck import static_plan
+        from godot_qa_toolkit.mutation.plancheck import static_plan
         estimate["summary"]["plan"] = static_plan(
             str(project_root), str(path), tests_glob)
     # SEE-1754 §SPEC-001～005：静态 ETA——只读常数级计算（零引擎/GUT/
     # prepare 调用，计算 <1s）；一行 stderr 摘要；dry-run 不写校准。
-    from .eta import compute_eta, stderr_line as _eta_stderr_line
-    from ..timing import project_relative as _project_relative
-    from .shadowpool import _pool_dir as _farm_pool_dir
+    from godot_qa_toolkit.mutation.eta import compute_eta, stderr_line as _eta_stderr_line
+    from godot_qa_toolkit.timing import project_relative as _project_relative
+    from godot_qa_toolkit.mutation.shadowpool import _pool_dir as _farm_pool_dir
     farm_warm = any((_farm_pool_dir(str(project_root))).glob("slots/*"))
     eta = compute_eta(
         executed=estimate["summary"].get("executed_estimate"),
@@ -729,7 +729,7 @@ def _try_caliper_parallel(*, c: dict, path, project_root: str,
             select_lines=select_lines, select_ids=select_ids,
             retry_ids=retry_ids, jobs=jobs, n_retry=len(executed_list)):
         return None
-    from .caliper_parallel import run_parallel
+    from godot_qa_toolkit.mutation.caliper_parallel import run_parallel
     # §SPEC-032 H3/H4：与 run_parallel 签名一致（旧调用误传 jobs/
     # eta_started_monotonic → 必现 TypeError）；动态基点 = 命令入口
     # （调用方已把 command_started 换入 eta_started_monotonic）。

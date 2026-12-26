@@ -16,7 +16,9 @@
 读取到的触发器和 job 元数据，改任意一项都会改变 CI 的实际判定。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -25,7 +27,7 @@ import yaml
 
 # PyYAML 经硬依赖 gdtoolkit（其 requires 含 pyyaml>=5.1）进入 CI 环境，
 # 不需要额外的 test extra。
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).parents[2]
 WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
 
 KOL_CANONICAL_SLUG = "Popkit-Games/KingOfLikes-Godot"

@@ -1,0 +1,399 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+
+py_library(
+    name = "__init__",
+    srcs = ["__init__.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [":grammar_override"],
+)
+
+py_binary(
+    name = "cli",
+    srcs = ["cli.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_gherkin",
+        ":cli_measure_coverage",
+        ":cli_measure_map",
+        ":cli_measure_risk",
+        ":cli_measure_run",
+        ":cli_measure_static",
+        ":cli_mutation",
+        ":cli_mutation_run",
+        ":cli_mutation_targets",
+        ":cli_preflight",
+        ":doctor",
+        ":gdtoolkit_compat",
+        ":grammar_override",
+        ":gutrun",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "cli_envelope",
+    srcs = ["cli_envelope.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "cli_gherkin",
+    srcs = ["cli_gherkin.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_preflight",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "cli_measure_coverage",
+    srcs = ["cli_measure_coverage.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_preflight",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/coverage:evidence",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/gutexec",
+        "@pypi//lark",
+    ],
+)
+
+py_library(
+    name = "cli_measure_map",
+    srcs = ["cli_measure_map.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_preflight",
+        ":map_errors",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "cli_measure_risk",
+    srcs = ["cli_measure_risk.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_preflight",
+        ":map_errors",
+        ":source_io",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/measurement:classify",
+        "//src/godot_qa_toolkit/mutation",
+        "//src/godot_qa_toolkit/risk:shadow",
+    ],
+)
+
+py_library(
+    name = "cli_measure_run",
+    srcs = ["cli_measure_run.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_preflight",
+        ":source_io",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:diagnose",
+        "//src/godot_qa_toolkit/measurement:exclusion_face",
+        "//src/godot_qa_toolkit/measurement:orchestrator",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//src/godot_qa_toolkit/measurement:run_exit",
+    ],
+)
+
+py_library(
+    name = "cli_measure_static",
+    srcs = ["cli_measure_static.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_preflight",
+        ":projectroot",
+        "//src/godot_qa_toolkit/arch:gate",
+        "//src/godot_qa_toolkit/complexity:gate",
+        "//src/godot_qa_toolkit/complexity:parity",
+        "//src/godot_qa_toolkit/measurement:classify",
+        "//src/godot_qa_toolkit/registry:snapshot",
+    ],
+)
+
+py_library(
+    name = "cli_mutation",
+    srcs = ["cli_mutation.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":__init__",
+        ":cli_envelope",
+        ":cli_mutation_run",
+        ":cli_mutation_targets",
+        ":cli_preflight",
+        ":map_errors",
+        ":run_switches",
+        ":source_io",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_library(
+    name = "cli_mutation_run",
+    srcs = ["cli_mutation_run.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":timing",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_library(
+    name = "cli_mutation_targets",
+    srcs = ["cli_mutation_targets.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        "//src/godot_qa_toolkit/measurement:classify",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)
+
+py_library(
+    name = "cli_preflight",
+    srcs = ["cli_preflight.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":projectroot",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "coverlink",
+    srcs = ["coverlink.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":digest",
+        ":map_facts",
+        ":timing",
+        ":toolchain_face",
+    ],
+)
+
+py_library(
+    name = "digest",
+    srcs = ["digest.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "doctor",
+    srcs = ["doctor.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "fileops",
+    srcs = ["fileops.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "fsprobe",
+    srcs = ["fsprobe.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "gd_ast_utils",
+    srcs = ["gd_ast_utils.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "gdscan",
+    srcs = ["gdscan.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "gdself",
+    srcs = ["gdself.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":gdscan",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:classify",
+    ],
+)
+
+py_library(
+    name = "gdtoolkit_compat",
+    srcs = ["gdtoolkit_compat.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = ["@pypi//gdtoolkit"],
+)
+
+py_library(
+    name = "grammar_override",
+    srcs = ["grammar_override.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "@pypi//gdtoolkit",
+        "@pypi//lark",
+    ],
+)
+
+py_library(
+    name = "gutrun",
+    srcs = ["gutrun.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":cli_envelope",
+        ":cli_preflight",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:classify",
+    ],
+)
+
+py_library(
+    name = "map_decision",
+    srcs = ["map_decision.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":gdself",
+        ":map_facts",
+        ":map_plan",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:classify",
+    ],
+)
+
+py_library(
+    name = "map_errors",
+    srcs = ["map_errors.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "map_facts",
+    srcs = ["map_facts.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [":digest"],
+)
+
+py_library(
+    name = "map_plan",
+    srcs = ["map_plan.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "projectroot",
+    srcs = ["projectroot.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "run_switches",
+    srcs = ["run_switches.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "scanwalk",
+    srcs = ["scanwalk.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "source_io",
+    srcs = ["source_io.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "stagetiming",
+    srcs = ["stagetiming.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "test_identity",
+    srcs = ["test_identity.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "timing",
+    srcs = ["timing.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "toolchain_face",
+    srcs = ["toolchain_face.py"],
+    imports = [".."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//src/godot_qa_toolkit/measurement:toolchain",
+    ],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(["*.py"]),
+    visibility = ["//:__subpackages__"],
+)

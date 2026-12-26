@@ -12,27 +12,27 @@ import shutil
 import time
 from pathlib import Path
 
-from ..coverage.evidence import clear_sink, make_run_uuid
-from ..coverage.runner import instrument, read_hits
-from ..gherkin.run import GherkinRunError
-from ..gherkin.addon import normalize_feature_key
-from ..gherkin.suite import (
+from godot_qa_toolkit.coverage.evidence import clear_sink, make_run_uuid
+from godot_qa_toolkit.coverage.runner import instrument, read_hits
+from godot_qa_toolkit.gherkin.run import GherkinRunError
+from godot_qa_toolkit.gherkin.addon import normalize_feature_key
+from godot_qa_toolkit.gherkin.suite import (
     SuiteError,
     cleanup_suite_dir,
     compile_keys_to_suite,
     create_suite_dir,
 )
-from .errors import MeasurementError
-from .backup import _backup_base, _rel_within_root, batch_sink_name
-from .crapbuild import _cause_tail
-from .probe_templates import (
+from godot_qa_toolkit.measurement.errors import MeasurementError
+from godot_qa_toolkit.measurement.backup import _backup_base, _rel_within_root, batch_sink_name
+from godot_qa_toolkit.measurement.crapbuild import _cause_tail
+from godot_qa_toolkit.measurement.probe_templates import (
     _AUTOLOAD_NAME,
     _FLUSHER_GD,
     _FLUSHER_RELPATH,
     _patch_autoload,
 )
-from .recipe import verify_recipe
-from .shadowio import _run_one_gut, leg_cap_status
+from godot_qa_toolkit.measurement.recipe import verify_recipe
+from godot_qa_toolkit.measurement.shadowio import _run_one_gut, leg_cap_status
 
 
 def _safe_log_label(label: str) -> str:
@@ -161,7 +161,7 @@ def _diagnose_stage_flags(root: Path, sources: dict[str, str],
     SEE-1665：进入写入前先做残留守卫——探针标识 / flusher 残留 /
     project.godot flusher autoload 任一在场即具名失败（诊断腿不带残留
     继续改写生产文件）。"""
-    from .backup import _recover_stale_backups, require_clean_stage_face
+    from godot_qa_toolkit.measurement.backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)
     require_clean_stage_face(
@@ -342,7 +342,7 @@ def _run_measurement_diagnose_locked(
     all run under probe_rw_lock (acquired by run_measurement_diagnose)."""
     # 先于读目标源恢复被杀 run 的遗留插桩——否则 prepare 会把残留源码
     # 当成原文读入，随后又原样写回（§SPEC-001 恢复归属）。
-    from .backup import _recover_stale_backups
+    from godot_qa_toolkit.measurement.backup import _recover_stale_backups
 
     _recover_stale_backups(root)
     feature_by_key, sources = _diagnose_prepare(recipe, feature_keys,
@@ -383,8 +383,8 @@ def run_measurement_diagnose(project_root: str | Path,
     占锁期间零改写、零备份，后到 diagnose 不把他人在途备份当残留恢复。
     SEE-1802 2B（§2.5 measure diagnose 行）：探针锁外问 perf 持 1 份
     引擎包络（force_k1 档），先收尾后放租约。"""
-    from .backup import probe_rw_lock
-    from ..gutexec import perf as _perf
+    from godot_qa_toolkit.measurement.backup import probe_rw_lock
+    from godot_qa_toolkit.gutexec import perf as _perf
 
     root = Path(project_root).resolve()
     perf_plan = _perf.resolve_entry_plan("measure_diagnose", {

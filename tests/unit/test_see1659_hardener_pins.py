@@ -19,6 +19,7 @@
   里 rc==0 的记录），green ⊆ executed-rc0。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_source as ams
 from godot_qa_toolkit.attrmap import map_build as amb
@@ -34,7 +35,7 @@ from tests.unit.map_contract_fixtures import (
     _write_map,
 )
 
-CHECKER = (Path(__file__).resolve().parents[1] / "integration"
+CHECKER = (Path(__file__).parents[1] / "integration"
            / "check_see1659_renew_pin.py")
 
 

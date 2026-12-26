@@ -6,6 +6,7 @@ coverage=|∪C|/total 反向探针钉死）；comparable 仅 recipe_hash 与 can
 一致时 true；arm_record_from_bundle 从 coverage-evidence/2 bundle 归一化。
 """
 
+
 from __future__ import annotations
 
 import pytest

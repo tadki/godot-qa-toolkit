@@ -11,6 +11,7 @@ per-scenario types 语义（两场景同名占位符各声明各型）不得互�
   侧落）——违反「编译轨/IR 只认 <x>」归一化。
 """
 
+
 from __future__ import annotations
 
 import pytest

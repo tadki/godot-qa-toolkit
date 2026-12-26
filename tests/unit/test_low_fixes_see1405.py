@@ -7,6 +7,7 @@ LOW-2：`testscan._target_identities` 死代码删除——全仓零引用（红
 删除后 import 层面零引用残留由本文件的引用断言守卫）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -99,7 +100,7 @@ class TestLow2DeadCode:
 
     def test_no_reference_residue_in_source(self):
         """src 树零引用（docs/hardener evidence 的历史披露记录不算引用）。"""
-        src_root = Path(__file__).resolve().parents[2] / "src"
+        src_root = Path(__file__).parents[2] / "src"
         for py in src_root.rglob("*.py"):
             assert "_target_identities" not in py.read_text(
                 encoding="utf-8"), py

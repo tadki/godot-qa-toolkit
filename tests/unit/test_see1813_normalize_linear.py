@@ -28,7 +28,7 @@ import pytest
 
 from tests.support.replay_seam import normalize_text
 
-_RECORDINGS = Path(__file__).resolve().parent / "recordings" / "c3r6"
+_RECORDINGS = Path(__file__).parent / "recordings" / "c3r6"
 
 # ---- 参考实现（线性化前原样拷贝；等价性唯一依据，勿按新实现改动） ----
 

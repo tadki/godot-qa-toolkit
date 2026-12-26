@@ -1,7 +1,9 @@
 """SEE-1546 WP1b unit tests: neutral function registry (§SPEC-017),
 probe-manifest/2 (§SPEC-018) and registry snapshot diff (§SPEC-020)."""
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

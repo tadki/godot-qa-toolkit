@@ -15,8 +15,6 @@ import ast
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from tests.arch.see1771_scc.graph_scan import build_graph, domain_of  # noqa: E402
 from tests.arch.see1771_scc.replay_scc import tarjan_scc  # noqa: E402
@@ -176,7 +174,7 @@ def test_one_way_public_edge_has_no_ring():
 # ────────── 现扫真树约束（§SPEC-008：图快照 JSON 退役，守卫直查
 # graph_scan.build_graph() 现扫真树/真实源码，不再读任何图纸文件）──────────
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).parents[2]
 
 
 def _scan_graph():

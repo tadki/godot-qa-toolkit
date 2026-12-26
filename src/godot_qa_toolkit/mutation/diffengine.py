@@ -26,7 +26,7 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass, field
 
-from .ops import site_fields_equal
+from godot_qa_toolkit.mutation.ops import site_fields_equal
 
 # 复用档 / 重跑档——矩阵的唯一出处（tests/unit/test_diff_matrix_see1420.py 逐格断言）。
 # SEE-1756 A5：超时钉死档退役——旧库条目按未知 verdict 走

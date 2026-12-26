@@ -4,6 +4,7 @@ Covers §SPEC-L1-01 (预算公式四分支) / §SPEC-L1-02 (store 键/TTL/git_re
 缓存命中仍实测 baseline) / §SPEC-L1-03 的报告字段与 suggested_action。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -405,7 +406,7 @@ def test_concurrent_record_keeps_entry_parseable(project, monkeypatch):
     import sys
     from pathlib import Path as _Path
 
-    real_src = _Path(__file__).resolve().parents[2] / "src"
+    real_src = _Path(__file__).parents[2] / "src"
 
     target = project / "src.gd"
     target.write_text("func a():\n\treturn 1\n")

@@ -13,6 +13,7 @@
 
 import json
 
+
 from pathlib import Path
 
 import pytest
@@ -76,7 +77,7 @@ def test_probe_rw_lock_serializes(tmp_path):
 def test_renew_tmp_name_is_process_unique(tmp_path, monkeypatch):
     """.renew-tmp 带进程唯一后缀：并发败者不再 FileNotFoundError、
     旧图字节不被误动（源码级钉子：唯一名拼装在场）。"""
-    src = (Path(__file__).resolve().parents[2] / "src"
+    src = (Path(__file__).parents[2] / "src"
            / "godot_qa_toolkit" / "attrmap" / "verdict_source.py")
     text = src.read_text(encoding="utf-8")
     assert ".renew-tmp.{" in text
@@ -153,6 +154,7 @@ def _run_cli(argv: list, monkeypatch) -> tuple:
     import sys
     from contextlib import redirect_stdout, redirect_stderr
 
+    
     from godot_qa_toolkit import cli as cli_mod
 
     out, err = io.StringIO(), io.StringIO()
@@ -416,9 +418,8 @@ def test_status_feature_content_change_predicts_increment(tmp_path):
         ' "prefix": "test_"}')
     (tmp_path / "project.godot").write_text("config_version=5\n")
     import sys as _sys
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(tmp_path)
     ensure_addon_metadata(tmp_path)
@@ -469,9 +470,8 @@ def test_status_missing_feature_sha256_predicts_full(tmp_path):
     夹具被 arms 因素顶成 full 的空测试。"""
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import _feature_sha_of, install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import _feature_sha_of, install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     feats = tmp_path / "addons" / "gqt_gherkin" / "features"
     feats.mkdir(parents=True)
@@ -562,15 +562,15 @@ def test_two_real_processes_concurrent_coverage(tmp_path, monkeypatch):
         ' "prefix": "test_"}')
     import sys as _sys2
     _sys2.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(proj)
     ensure_addon_metadata(proj)
     gut = _os.environ.get("GQT_FORMS_GUT_DIR", "")
     if gut and (Path(gut) / "gut_cmdln.gd").is_file():
         _sh.copytree(gut, proj / "addons" / "gut")
-    src_root = Path(__file__).resolve().parents[2] / "src"
+    src_root = Path(__file__).parents[2] / "src"
     env = engine_subprocess_env(
         extra={"XDG_CACHE_HOME": str(home / ".cache"),
                "XDG_DATA_HOME": str(home / ".data"),

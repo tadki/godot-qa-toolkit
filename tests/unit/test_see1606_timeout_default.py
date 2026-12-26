@@ -9,6 +9,7 @@
    raise 到 600，命中/超过上限必须走 narrow_face，不得回显同值 timeout。
 """
 
+
 from __future__ import annotations
 
 import inspect

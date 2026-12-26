@@ -29,7 +29,7 @@ function_pairs/line_pairs 由合并后的行事实精确重算）。行为耦合
 """
 
 from __future__ import annotations
-from ..digest import sha256_file
+from godot_qa_toolkit.digest import sha256_file
 
 import json
 import shutil
@@ -37,11 +37,11 @@ import sys
 import time
 from pathlib import Path
 
-from .increment_runner import (
+from godot_qa_toolkit.measurement.increment_runner import (
     execute_rerun_scripts,
     prepare_attr_templates,
 )
-from .attribution import (
+from godot_qa_toolkit.measurement.attribution import (
     ATTRIBUTION_SCHEMA,
     _assemble_arm_state,
     _assemble_gherkin_arm_state,
@@ -53,18 +53,18 @@ from .attribution import (
     _probe_surface_lines,
     build_attribution_map,
 )
-from ..map_decision import (classify_changes, compute_invalidation,
+from godot_qa_toolkit.map_decision import (classify_changes, compute_invalidation,
     build_increment_plan,
     DEFAULT_RERUN_FULL_FACE_RATIO,
     DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO,
     baseline_gherkin_feature_keys,
     fid_file_of,
     script_name_of,)
-from .shadowio import (
+from godot_qa_toolkit.measurement.shadowio import (
     _read_attr_merged,
     _read_registries,
 )
-from .orchestrator import (
+from godot_qa_toolkit.measurement.orchestrator import (
     make_run_uuid,
     run_measurement,
 )
@@ -113,7 +113,7 @@ def load_baseline(path: str | Path) -> dict:
 def _baseline_gherkin_dropped(baseline: dict,
                               classes: dict[str, list[str]]) -> set[str]:
     """SEE-1631 §SPEC-016：删除 feature 键集（边剔除、无重跑）。"""
-    from ..gherkin.addon import normalize_feature_key
+    from godot_qa_toolkit.gherkin.addon import normalize_feature_key
 
     out: set[str] = set()
     for rel in classes.get("feature_removed", []):
@@ -124,7 +124,7 @@ def _gherkin_facts_by_identity(facts: "dict | None",
                                skip_feature_keys: set[str]) -> dict:
     """按 feature key 过滤拷贝行事实（身份 → {rel: [lines] } 浅拷贝，
     行列表独立复制；skip 命中身份所属 feature 的整身份剔除）。"""
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     out: dict = {}
     for i, by_rel in (facts or {}).items():
@@ -152,7 +152,7 @@ def _gherkin_scenarios_of_kept(scenarios: "dict | None",
                                skip_feature_keys: set[str]) -> dict:
     """按 feature key 过滤 scenario 视图（skip 命中身份所属 feature 的
     整条剔除；值原样保留引用——与全量产物同口径）。"""
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     return {i: v for i, v in (scenarios or {}).items()
             if gherkin_feature_of(str(i)) not in skip_feature_keys}
@@ -184,7 +184,7 @@ def _merge_gherkin_arm(baseline_gherkin: "dict | None",
                                           fresh_script_facts], removed_rels)
     if not test_to_lines and not script_to_lines:
         return None
-    from .attribution import (
+    from godot_qa_toolkit.measurement.attribution import (
         _derive_views_from_line_facts,
         _line_pair_counts,
     )
@@ -210,7 +210,7 @@ def _gherkin_arm_out(derived: dict, test_to_lines: dict, script_to_lines: dict,
     """合并后派生数据 → gherkin 臂 payload（与全量相同的序列化出口：
     derived 内是 set 形态，直接落盘会 JSON 爆炸——SEE-1587 口径：视图
     永不裸奔）。"""
-    from .attribution import (
+    from godot_qa_toolkit.measurement.attribution import (
         _attribution_view_block,
         _line_facts_views,
     )
@@ -238,13 +238,13 @@ def _gherkin_arm_out(derived: dict, test_to_lines: dict, script_to_lines: dict,
 
 def _gherkin_views_from_lines(test_to_lines: dict) -> dict:
     """合并后行事实 → feature_to_lines（单源重算，与全量口径一致）。"""
-    from .attribution import _gherkin_views
+    from godot_qa_toolkit.measurement.attribution import _gherkin_views
 
     return _gherkin_views(test_to_lines)["feature_to_lines"]
 
 
 def _line_to_features_view(test_to_lines: dict) -> dict:
-    from .attribution import _gherkin_views
+    from godot_qa_toolkit.measurement.attribution import _gherkin_views
 
     return _gherkin_views(test_to_lines)["line_to_features"]
 
@@ -551,17 +551,17 @@ def run_attribution_increment(project_root: "str | Path",
     `plan`（C3-R32）：`map_plan.RefreshPlan`——两臂各自的动作与整份失效
     面随计划传入，腿只执行、不再决策（`_arm_full_gate` /
     `gherkin_arm_full_reason` 形参删除）。"""
-    from .backup import probe_rw_lock
+    from godot_qa_toolkit.measurement.backup import probe_rw_lock
 
     if plan is None:
         # SEE-1771 r5：决策表 map_plan 已中立化为顶层共享基座——
         # 无计划入参时按同一决策核心现场构建（决策单源不变）。
-        from ..map_plan import FactorReport, decide
+        from godot_qa_toolkit.map_plan import FactorReport, decide
         _root = Path(project_root).resolve()
         _baseline = load_baseline(baseline_path)
         _since = int((_baseline.get("increment") or {})
                      .get("increments_since_full") or 0)
-        from .toolchain import inject_toolchain
+        from godot_qa_toolkit.measurement.toolchain import inject_toolchain
         _inputs, _extra = build_increment_plan(
             _root, inject_toolchain(_root, dict(recipe)), _baseline,
             changed_files, _since, calibration_every=calibration_every,
@@ -603,7 +603,7 @@ def _gherkin_rerun_surface(root: Path, invalidation: dict,
     feature（同一盘上检测源）。"""
     if not arm_full_reason:
         return set(invalidation.get("feature_rerun") or [])
-    from ..map_facts import features_disk_sha256
+    from godot_qa_toolkit.map_facts import features_disk_sha256
 
     return set(features_disk_sha256(root))
 
@@ -619,12 +619,12 @@ def _gherkin_leg_run(root: Path, gherkin_rerun: "set[str]", templates: dict,
     （fail-loud）。"""
     if not gherkin_rerun:
         return None, [], 0.0, None, None
-    from .increment_runner import run_gherkin_increment_leg
-    from ..coverage.evidence import make_run_uuid
-    from ..gherkin.addon import AddonError
-    from ..gherkin.run import GherkinRunError
-    from ..gherkin.suite import SuiteError
-    from .errors import MeasurementError
+    from godot_qa_toolkit.measurement.increment_runner import run_gherkin_increment_leg
+    from godot_qa_toolkit.coverage.evidence import make_run_uuid
+    from godot_qa_toolkit.gherkin.addon import AddonError
+    from godot_qa_toolkit.gherkin.run import GherkinRunError
+    from godot_qa_toolkit.gherkin.suite import SuiteError
+    from godot_qa_toolkit.measurement.errors import MeasurementError
 
     t_gh = time.monotonic()
     try:
@@ -666,7 +666,7 @@ def _gherkin_renewal_section(
     if action == "full":
         gherkin_rerun = _gherkin_rerun_surface(root, invalidation,
                                                plan.feature.reason)
-        from ..map_facts import features_disk_sha256
+        from godot_qa_toolkit.map_facts import features_disk_sha256
 
         gherkin_dropped = sorted(
             set(baseline_gherkin_feature_keys(baseline))
@@ -777,7 +777,7 @@ def _run_attribution_increment_locked(
     # run_measurement 自行注入并据此计算 pristine hash；若传已注入配方，
     # pristine 会被写成注入域 hash → 映射永久"不新鲜"自锁。
     raw_recipe = dict(recipe)
-    from .toolchain import inject_toolchain
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
     recipe = inject_toolchain(root, dict(recipe))
     inputs = plan.inputs
     since_full = int(inputs.since_full or 0)
@@ -887,7 +887,7 @@ def _run_increment_arm(root: Path, target_files: list[str], recipe: dict,
         block_map_by_rel={rel: it["block_map"]
                           for rel, it in templates.items()},
         fid_by_line_by_rel=fid_by_line_by_rel)
-    from .shadowio import force_rmtree
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
     for xdg in xdg_homes:
         force_rmtree(Path(xdg), "increment gut xdg")
@@ -1095,7 +1095,7 @@ def _rerun_evidence(r: dict) -> "tuple[set, set, set]":
         return ({str(x) for x in ev.get("failing") or []},
                 {(str(s), str(n)) for s, n in (ev.get("pairs") or [])},
                 {str(x) for x in ev.get("executed") or []})
-    from ..gutexec.parse import (
+    from godot_qa_toolkit.gutexec.parse import (
         _parse_failing_tests,
         executed_script_headers,
         parse_failures_with_scripts,
@@ -1197,7 +1197,7 @@ def _verdict_per_script(executions: list[dict]) -> dict:
     §SPEC-047 前置条件：入参只含「跑成了」的账（没跑成/超时已在
     `_partition_rerun_executions` 分离——超时按名排除继承、没跑成整轮
     作废；不再把 rc 缺失/异常折成 1 保守记红）。"""
-    from ..gutexec.parse import (
+    from godot_qa_toolkit.gutexec.parse import (
         _parse_failing_tests,
         executed_script_headers,
         parse_failures_with_scripts,
@@ -1289,7 +1289,7 @@ def _drop_gherkin_dropped(merged: dict, gherkin_dropped: set) -> None:
     """§SPEC-028：gherkin_dropped 的 feature 身份从表剔除（零行为拆分）。"""
     if not gherkin_dropped:
         return
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     for ident in list(merged):
         if gherkin_feature_of(str(ident)) in gherkin_dropped:
@@ -1360,7 +1360,7 @@ def _verdict_gherkin_rerun(merged: dict, fresh_gherkin: dict,
     `_merged_test_verdicts` 无条件消费（D9）。`identities`（C3-R28/D5）：
     重跑臂的规范身份清单——新 feature 的身份不在基线表，按腿账补表
     （§SPEC-025 语义完备性：新增 feature 的判定必须进表）。"""
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     gh_ok = _gherkin_rerun_all_passed(fresh_gherkin)
     failing_tests = _gherkin_failing_tests(fresh_gherkin)
@@ -1695,7 +1695,7 @@ def _gut_leg_uninstrumented(root: Path, recipe: dict, merged_verdicts: dict,
     脚本身份**（决策 16：完整 `res://` 路径）——`gherkin://` 等其他车道的
     红行不进对照、也不被对照结果改写（feature 腿的判定与声明草稿在
     GUT 对照之后保持不变）。"""
-    from .increment_runner import (
+    from godot_qa_toolkit.measurement.increment_runner import (
         _apply_gut_uninstrumented, run_uninstrumented_gut_scripts,
     )
 
@@ -1870,7 +1870,7 @@ def _merged_production_content(root: Path, baseline: dict,
     重算 + 删除剔除；范围不可闭合时继承基线（不归零）。"""
     import hashlib
 
-    from .classify import production_content_files, ScopeError
+    from godot_qa_toolkit.measurement.classify import production_content_files, ScopeError
 
     face = dict(baseline.get("production_content_sha256") or {})
     try:
@@ -1927,7 +1927,7 @@ def _merged_instrumentable_lines(root: Path, baseline: dict,
     """探针面（可插桩行全集）继承 + 变更生产文件按当前源码重算——
     与模板构建同源（instrument_blocks），行级主真值的测量宇宙随之更新。"""
     surface = dict(baseline.get("instrumentable_lines") or {})
-    from ..coverage.runner import instrument_blocks
+    from godot_qa_toolkit.coverage.runner import instrument_blocks
     for rel in classes.get("prod_changed", []) + classes.get("prod_new", []):
         p = Path(root) / rel
         if not p.is_file():
@@ -1970,7 +1970,7 @@ def fallback_full_face(root: Path, target_files: list[str], recipe: dict,
     # L-A2：失败全量重建（坏脚本 / 超时分片等）→ 具名错误指向臂门原因，
     # 不再落成下游 `attribution map missing arms.gut_full` 的文案错位
     # （report ok=False 或产物缺有效臂 = 重建没成立，fail-loud、旧图不变）。
-    from ..map_errors import MapContractError
+    from godot_qa_toolkit.map_errors import MapContractError
 
     cause = _full_face_failure_cause(report)
     if cause is not None:

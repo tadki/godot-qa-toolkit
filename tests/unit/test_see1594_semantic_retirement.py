@@ -9,6 +9,7 @@ A10 静态选面退役、A12 行身份辅助、A04 /1 store 无写路径、
 sink-recovery 覆盖来源退役。
 """
 
+
 from __future__ import annotations
 
 import re
@@ -17,9 +18,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-_SRC = Path(__file__).resolve().parents[2] / "src"
+_SRC = Path(__file__).parents[2] / "src"
 
 
 def _src_hits(pattern: str, allow_file_substr: str | None = None) -> list[str]:

@@ -1,0 +1,44 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+# gazelle:python_generation_mode package
+
+py_library(
+    name = "attrmap",
+    srcs = [
+        "__init__.py",
+        "face_events.py",
+        "ledger_ingest.py",
+        "ledger_key.py",
+        "ledger_projection.py",
+        "ledger_query.py",
+        "ledger_store.py",
+        "map_build.py",
+        "map_contract.py",
+        "map_disclosure.py",
+        "map_fresh.py",
+        "map_generate.py",
+        "map_read.py",
+        "map_source.py",
+        "map_status.py",
+        "map_view.py",
+        "verdict_source.py",
+    ],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:gdself",
+        "//src/godot_qa_toolkit:grammar_override",
+        "//src/godot_qa_toolkit:map_decision",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit:map_plan",
+        "//src/godot_qa_toolkit:projectroot",
+        "//src/godot_qa_toolkit:run_switches",
+        "//src/godot_qa_toolkit:source_io",
+        "//src/godot_qa_toolkit:test_identity",
+        "//src/godot_qa_toolkit:toolchain_face",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)

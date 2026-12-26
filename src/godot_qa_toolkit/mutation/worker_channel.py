@@ -36,16 +36,16 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import shadow
-from .channel_router import CHANNEL_WORKER, route_target
-from ..gutexec.engine import GlobalGodotGate
-from .identity import COLD_SCHEME, WORKER_SCHEME
+from godot_qa_toolkit.mutation import shadow
+from godot_qa_toolkit.mutation.channel_router import CHANNEL_WORKER, route_target
+from godot_qa_toolkit.gutexec.engine import GlobalGodotGate
+from godot_qa_toolkit.mutation.identity import COLD_SCHEME, WORKER_SCHEME
 
 ENV_WORKER = "GQT_MUTATION_WORKER"
 ENV_CANARY_EVERY = "GQT_WORKER_CANARY_EVERY"
 DEFAULT_CANARY_EVERY = 25
-from .shadow import SlotProvisionError
-from ..gutexec.resident import (
+from godot_qa_toolkit.mutation.shadow import SlotProvisionError
+from godot_qa_toolkit.gutexec.resident import (
     HOST_SCRIPT_NAME,
     WORKER_DIRNAME,
     WORKER_HOST_GD,
@@ -59,7 +59,7 @@ from ..gutexec.resident import (
 # 读取本模块属性（time/subprocess/GlobalGodotGate 的补丁落点保持权威且
 # 补丁即时生效）。方向是业务包 → 叶包（依赖方向摆正），叶包不再回指业务包
 # （运行时零反向依赖）；未注册的纯叶包消费者回落叶包自身权威对象。
-from ..gutexec import resident as _gutexec_resident
+from godot_qa_toolkit.gutexec import resident as _gutexec_resident
 
 _gutexec_resident.bind_channel_namespace(sys.modules[__name__])
 
@@ -137,7 +137,7 @@ def build_worker_disclosure(project_root: str, target_res: str,
     静态路由 reason（含成员上下文）、闭包规模、显式 flag 是否被拒一并
     落盘，禁止无解释静默冷通道。
     """
-    from .channel_router import summarize_reasons
+    from godot_qa_toolkit.mutation.channel_router import summarize_reasons
     if route is None:
         channel = "not_evaluated"
         reasons: tuple[str, ...] = ()
@@ -338,7 +338,7 @@ def _cold_face_of(tests_glob, direct):
 
     R2-返修 A：热腿的卡住登记必须与冷重跑**同域**，否则「热一次 + 冷
     一次即两次」在脚本清单选法下不成立（两条行分属不同域、不合并）。"""
-    from .host_wait import face_key as _face_key
+    from godot_qa_toolkit.mutation.host_wait import face_key as _face_key
     return (_face_key(tests_glob, direct),
             "scripts" if direct else "dir")
 
@@ -386,7 +386,7 @@ def _record_leg_duration(c: dict, leg) -> None:
             and bail.get("scripts_total") is not None \
             and bail.get("scripts_run") != bail.get("scripts_total"):
         return  # kill-bail 早停：未跑完整选面，不当样本（K-R2）
-    from .host_wait import face_key, record_normal_run
+    from godot_qa_toolkit.mutation.host_wait import face_key, record_normal_run
     raw_ms = (getattr(leg, "timings", None) or {}).get("gut_ms", 0)
     try:
         gut_ms = int(raw_ms or 0)
@@ -413,7 +413,7 @@ def _legs_resolve_transient_if_clean(hot_row, verdict) -> None:
         return
     if v.get("killed_by_nontermination"):
         return
-    from . import hang_registry as _hang_reg
+    from godot_qa_toolkit.mutation import hang_registry as _hang_reg
     _hang_reg.resolve_transient(hot_row)
 
 
@@ -436,8 +436,8 @@ def _host_wait_resolver():
     组装、注入 WorkerSession——gutexec 不反向导入 mutation）。优先级与
     冷直驱请求侧同一实现：显式参数（无）> env > 推导 > 缺省；env 未设
     时不得报成 env。"""
-    from .host_wait import face_key, resolve_for_face
-    from ..gutexec.host_gd import host_wait_env_ms
+    from godot_qa_toolkit.mutation.host_wait import face_key, resolve_for_face
+    from godot_qa_toolkit.gutexec.host_gd import host_wait_env_ms
 
     def _resolve(tests_glob: str) -> int:
         return resolve_for_face(face_key(tests_glob),
@@ -511,7 +511,7 @@ def _disclose_worker_skip(leg) -> None:
     """§SPEC-032/D13 + C3-R2 项3：worker 车道 skip_red 披露与分类器
     **同一口径**——复用 reporting._worker_leg_skip_removed 的
     max(marked, removed, allow.removed)，stderr 数字与判定理由一致。"""
-    from .reporting import _worker_leg_skip_removed
+    from godot_qa_toolkit.mutation.reporting import _worker_leg_skip_removed
 
     removed = _worker_leg_skip_removed(leg)
     info = getattr(leg, "skip_red_info", None) or {}
@@ -551,15 +551,15 @@ def _legs_one(c: dict, seq, m, target_res: str, closure,
     # §SPEC-019（K-1）：常驻腿正常跑完的耗时入 timing history。
     _record_leg_duration(c, leg)
     # §SPEC-010（工作项 G）：常驻腿诊断并入当次 run 累积面（落点在 runner）。
-    from . import runner as _runner
+    from godot_qa_toolkit.mutation import runner as _runner
     _runner.note_leg_diagnostics(leg)
     # §SPEC-023(c)：热的常驻通道里的卡住也登记到冷热共用的落盘表；热一次
     # + 冷一次即两次（后面的冷重跑经同一张表读到累计次数）。热通道自己
     # 不留计数。
     hot_row = None
     if getattr(leg, "timeout", False):
-        from . import hang_registry as _hang_reg
-        from .host_wait import face_key as _face_key, \
+        from godot_qa_toolkit.mutation import hang_registry as _hang_reg
+        from godot_qa_toolkit.mutation.host_wait import face_key as _face_key, \
             last_resolution as _last_hw
         _res = _last_hw() or {}
         # R2-返修 A：与冷重跑同域（cold_face）；C：进度取宿主报的分片进度
@@ -661,14 +661,14 @@ def run_worker_legs(mutants, slot, target_rel, target_res, closure, kind,
 
 def _adaptive_timeout_ref():
     """runner 的 per-mutant 自适应上限（模块属性运行时读取）。"""
-    from . import runner as _runner
+    from godot_qa_toolkit.mutation import runner as _runner
 
     return _runner._adaptive_timeout
 
 
 def _wb_inject(m, slot, target_rel, original_src, target_res):
     """mutant 注入影子槽；失败返回 (None, run_error 记录)。"""
-    from . import runner as _runner
+    from godot_qa_toolkit.mutation import runner as _runner
 
     try:
         return shadow.inject_mutant(
@@ -692,7 +692,7 @@ def _wb_cold(m, seq, *, path, project_root, original_src, tests_glob,
     §SPEC-023：走与主冷通道相同的复核口径（首次卡住同轮重跑一次、两次
     未被判成瞬时即击杀）——热通道的卡住由 `_legs_one` 先记入共用表，冷
     重跑经同一张表累计（热一次 + 冷一次即两次）。"""
-    from . import runner as _runner
+    from godot_qa_toolkit.mutation import runner as _runner
 
     return _runner._run_single_mutant_with_recheck(
         m, path, project_root, original_src, "", tests_glob, seq,
@@ -720,7 +720,7 @@ def _wb_record_factory(reporter, store2, prior_entries, scopes,
         if reporter is not None:
             reporter.record(m, verdict, elapsed_s)
         if store2 is not None:
-            from .diffengine import make_entry
+            from godot_qa_toolkit.mutation.diffengine import make_entry
             face = (site_faces or {}).get(getattr(m, "stable_id", "")) \
                 or getattr(store2, "face_digest", None)
             store2.record_entry(make_entry(
@@ -749,7 +749,7 @@ def execute_worker_branch(path, project_root, original_src, mutants,
     runner 域符号在函数体内延迟 import（baseline.py 先例）——避免
     runner ↔ worker_channel 的模块级循环依赖。
     """
-    from .reporting import BaselineRedUnskipped, classify_worker_leg
+    from godot_qa_toolkit.mutation.reporting import BaselineRedUnskipped, classify_worker_leg
 
     route = route_target(project_root, target_res)
     if expected_scheme == WORKER_SCHEME and route.channel != CHANNEL_WORKER:

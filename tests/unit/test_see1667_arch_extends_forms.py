@@ -10,6 +10,7 @@
   位置的引擎标识符仍由 no-engine-api 计数。
 """
 
+
 from __future__ import annotations
 
 import json

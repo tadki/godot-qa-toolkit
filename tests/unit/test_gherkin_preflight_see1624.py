@@ -10,6 +10,7 @@
   无残留。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -28,7 +29,7 @@ from godot_qa_toolkit.gherkin.compile import compile_feature
 from godot_qa_toolkit.gherkin.mutate_runner import run_mutate
 from godot_qa_toolkit.gherkin.run import GherkinRunError, run_suite
 
-from gherkin_fixtures import (
+from tests.unit.gherkin_fixtures import (
     FEATURE,
     SECOND_FEATURE,
     make_addon_project,

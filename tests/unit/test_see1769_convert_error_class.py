@@ -10,6 +10,7 @@
   （不只有不可见中间 Python 的行号）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -18,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
 OK_SRC = (

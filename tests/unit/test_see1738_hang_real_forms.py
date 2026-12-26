@@ -17,6 +17,7 @@ m != 100`——`and→or` 变异后 `m != 100` 恒真、m 一路递减为负、�
 用例时长（登记表的 wait_cap_ms/来源如实记录该形态）。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -30,10 +31,9 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from tests.support.real_godot import (  # noqa: E402
     engine_import_project, engine_subprocess_env, require_gut_addon_src,

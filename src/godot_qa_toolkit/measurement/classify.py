@@ -33,7 +33,7 @@ from pathlib import Path
 # 选面判据单源已下沉到叶包（SEE-1706 M8 code-a 返修）：`_norm` /
 # `_gutconfig_face` / `_classify_in_gut_dir` 零行为搬移至
 # `godot_qa_toolkit.gutexec.face`，此处按原私有名委托（既有引用面不变）。
-from ..gutexec.face import (classify_in_gut_dir as _classify_in_gut_dir,
+from godot_qa_toolkit.gutexec.face import (classify_in_gut_dir as _classify_in_gut_dir,
                              gutconfig_face as _gutconfig_face,
                              norm as _norm)
 

@@ -1,0 +1,68 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "__init__",
+    srcs = ["__init__.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "contract",
+    srcs = ["contract.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":formula"],
+)
+
+py_library(
+    name = "formula",
+    srcs = ["formula.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "identity",
+    srcs = ["identity.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:gdtoolkit_compat",
+        "//src/godot_qa_toolkit:grammar_override",
+        "//src/godot_qa_toolkit/complexity:convert_errors",
+        "//src/godot_qa_toolkit/complexity:sanitizer",
+        "//src/godot_qa_toolkit/registry:functions",
+        "//src/godot_qa_toolkit/registry:manifest",
+        "@pypi//gdtoolkit",
+    ],
+)
+
+py_library(
+    name = "map_measure",
+    srcs = ["map_measure.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/coverage:mapping",
+        "//src/godot_qa_toolkit/coverage:union",
+    ],
+)
+
+py_library(
+    name = "shadow",
+    srcs = ["shadow.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":contract",
+        ":identity",
+        ":map_measure",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:source_io",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/registry:functions",
+    ],
+)

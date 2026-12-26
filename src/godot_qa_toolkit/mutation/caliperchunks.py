@@ -32,7 +32,7 @@ def chunk_ids(ids: list[str], jobs: "int | None") -> list[list[str]]:
 
 def effective_jobs(jobs: "int | None") -> int:
     """卡尺生效 jobs（与默认 mutation 编排同一钳制口径：caps 见 executor）。"""
-    from .executor import effective_jobs as _exec_effective
+    from godot_qa_toolkit.mutation.executor import effective_jobs as _exec_effective
 
     return _exec_effective(jobs)
 

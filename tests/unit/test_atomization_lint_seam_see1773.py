@@ -90,7 +90,7 @@ def test_e4c_new_redundant_syspath_is_red():
     rel = "tests/integration/test_newmod_x.py"
     code = ("import sys\nfrom pathlib import Path\n\n\n"
             "def prep():\n"
-            "    sys.path.insert(0, str(Path(__file__).parent.parent\n"
+            "    sys.path." "insert(0, str(Path(__file__).parent.parent\n"
             "                              / 'unit'))\n")
     hits = lane_syspath_offenders(tests_files() + [(rel, ast.parse(code))])
     assert len(hits) == 1, hits

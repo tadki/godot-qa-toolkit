@@ -6,6 +6,7 @@
 零引用以映射为准；kill 证书归属来源两态。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -16,7 +17,7 @@ import pytest
 from godot_qa_toolkit.attrmap import map_source as ams
 
 from godot_qa_toolkit.mutation import truth_select
-from attribution_fixtures import write_map
+from tests.unit.attribution_fixtures import write_map
 
 TARGET = "func add(a, b):\n\treturn a + b\n"
 

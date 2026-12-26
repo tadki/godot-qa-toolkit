@@ -16,6 +16,7 @@ P2 ``perf_pool_offenders``——进程池/线程池直接构造（``ProcessPoolE
 判定域：``src/`` 全树 Python 文件（AST：字符串常量、Call、Assign）。
 """
 
+
 from __future__ import annotations
 
 import ast
@@ -54,7 +55,7 @@ _POOL_BASELINE = {
 
 
 def iter_src_py():
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).parents[2] / "src"
     for p in sorted(src.rglob("*.py")):
         yield "src/" + p.relative_to(src).as_posix(), p
 

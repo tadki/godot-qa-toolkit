@@ -1,0 +1,127 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "canonical_report",
+    srcs = ["canonical_report.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":execroot",
+        "//tests/unit:gherkin_fixtures",
+    ],
+)
+
+py_library(
+    name = "execroot",
+    srcs = ["execroot.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "impl_test_filter",
+    srcs = ["impl_test_filter.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//tests/unit:attribution_fixtures",
+    ],
+)
+
+py_library(
+    name = "kol_snapshot",
+    srcs = ["kol_snapshot.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["@pypi//pytest"],
+)
+
+py_library(
+    name = "map_builders",
+    srcs = ["map_builders.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":real_godot",
+        "//src/godot_qa_toolkit/attrmap",
+        "//tests/unit:attribution_fixtures",
+        "//tests/unit:gherkin_fixtures",
+    ],
+)
+
+py_library(
+    name = "map_entry",
+    srcs = ["map_entry.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:cli_preflight",
+    ],
+)
+
+py_library(
+    name = "r6_replay_flow",
+    srcs = ["r6_replay_flow.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":real_godot",
+        ":replay_seam",
+        "//src/godot_qa_toolkit:cli",
+        "//src/godot_qa_toolkit:cli_preflight",
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests/ci:isolation_probe",
+        "//tests/unit:attribution_fixtures",
+        "//tests/unit:gherkin_fixtures",
+    ],
+)
+
+py_library(
+    name = "real_forms",
+    srcs = ["real_forms.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [":real_godot"],
+)
+
+py_library(
+    name = "real_godot",
+    srcs = ["real_godot.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "replay_seam",
+    srcs = ["replay_seam.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "s63_lazy_baseline",
+    srcs = ["s63_lazy_baseline.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":execroot",
+        "//src/godot_qa_toolkit/measurement:orchestrator",
+        "//src/godot_qa_toolkit/measurement:recipe",
+        "//tests/unit:attribution_fixtures",
+        "//tests/unit:gherkin_fixtures",
+        "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "summary_keys",
+    srcs = ["summary_keys.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)

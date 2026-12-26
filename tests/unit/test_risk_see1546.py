@@ -21,10 +21,10 @@ from godot_qa_toolkit.risk.identity import (
     t_census,
 )
 
-from tests.support.kol_snapshot import KOL_REPO, kol_snapshot  # noqa: F401 — kol_snapshot 为 pytest fixture 注册缝
+from tests.support.kol_snapshot import should_skip_without_kol, kol_snapshot  # noqa: F401 — kol_snapshot 为 pytest fixture 注册缝
 
 _SKIP_NO_KOL = pytest.mark.skipif(
-    KOL_REPO is None,
+    should_skip_without_kol(),
     reason="KOL tree not found (set KOL_ROOT or SEE1288_REPO) — "
            "real-tree check skipped",
 )
@@ -777,7 +777,7 @@ def test_default_measure_consumes_real_bundle_by_snapshot_diff(
     """映射语义：只 mock 掉 godot——runner 真实 evidence 路径由**映射投影**
     生成 bundle（hits_lines=映射 covered），default_measure 用 snapshot diff
     定位（summary 不携带 run_uuid）。"""
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
     from godot_qa_toolkit.risk import shadow as shadow_mod
 
     proj = tmp_path / "proj"

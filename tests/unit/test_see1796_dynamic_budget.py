@@ -4,6 +4,7 @@
 一致；数值演算与独立脚本按同一公式复算一致（实施计划 §4.3 表）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -13,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.gutexec import _perf_ledger as ledger
 from godot_qa_toolkit.gutexec import perf

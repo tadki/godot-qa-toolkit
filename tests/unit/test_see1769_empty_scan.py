@@ -9,6 +9,7 @@
 - 路径不存在 → 两者具名失败。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
 GOOD_SRC = (

@@ -1,7 +1,9 @@
 """measure map-update 入口测试共享 helper（自 test_c3r19_map_contract_
 fixes_see1645 迁出，S4：测试模块不得互相 import）。"""
 
+
 from __future__ import annotations
+
 
 from godot_qa_toolkit import cli_preflight
 

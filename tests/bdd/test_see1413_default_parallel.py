@@ -1,5 +1,6 @@
 """SEE-1413 default-parallel scenarios on pytest-bdd."""
 
+
 from __future__ import annotations
 
 import io
@@ -14,8 +15,8 @@ from typing_extensions import Self
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation import runner as runner_mod
 
-from ._support import fail_step as _fail
-from ._support import make_gut_project
+from tests.bdd._support import fail_step as _fail
+from tests.bdd._support import make_gut_project
 from tests.support.summary_keys import summary_keys_verdict
 
 scenarios("features/see1413_default_parallel.feature")

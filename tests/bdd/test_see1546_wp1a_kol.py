@@ -13,7 +13,9 @@ collect_file / parity_report 全部对着快照跑。KOL 检出怎么前进或�
 这三条钉的读数；要换覆盖就改 `SNAPSHOT_SHA`（一次有意识的改动）。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -25,7 +27,7 @@ from godot_qa_toolkit.complexity.gate import run_gate
 from godot_qa_toolkit.complexity.gd_ast_oracle import parity_report
 
 from tests.support.kol_snapshot import (
-    KOL_REPO,
+    should_skip_without_kol,
     PREEXISTING_VIOLATIONS,
     SEVEN_FILE_COUNTS,
     SEVEN_PARITY_LAMBDA_GAP,
@@ -35,12 +37,13 @@ from tests.support.kol_snapshot import (
     kol_snapshot,  # noqa: F401 — pytest fixture 注册缝（模块导入即注册）
 )
 
-from ._support import fail_step as _fail
+from tests.bdd._support import fail_step as _fail
 
-if KOL_REPO is None:
+if should_skip_without_kol():
     pytest.skip(
         "KOL tree not found (set KOL_ROOT or SEE1288_REPO to run these "
-        "real-tree scenarios)",
+        "real-tree scenarios; native lane keeps historical skip, "
+        "Bazel lane fails loud)",
         allow_module_level=True,
     )
 

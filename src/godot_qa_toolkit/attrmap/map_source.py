@@ -18,8 +18,8 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from ..digest import sha256_file
-from ..map_errors import (BaselineSourceError,
+from godot_qa_toolkit.digest import sha256_file
+from godot_qa_toolkit.map_errors import (BaselineSourceError,
                           MapLockWaitTimeoutError)
 
 
@@ -411,7 +411,7 @@ def _ensure_map_dir_self_ignored(map_path_str: str) -> None:
 def _current_tests_face(project_root: str) -> dict[str, str]:
     """tests-face 指纹（A11 单一实现本体在 map_facts.current_tests_face；
     此处仅保留选面路径的进程内缓存语义）。"""
-    from ..map_facts import current_tests_face
+    from godot_qa_toolkit.map_facts import current_tests_face
     return current_tests_face(project_root)
 
 
@@ -432,7 +432,7 @@ def tests_face_drift(project_root: str, doc: dict) -> dict[str, list[str]]:
 def _fresh_recipe_hash(project_root: str) -> "str | None":
     """磁盘树面哈希（单一实现本体在 toolchain_face.fresh_recipe_hash；
     此处保留选面路径的进程内缓存与 cache_clear 缝）。"""
-    from ..toolchain_face import fresh_recipe_hash
+    from godot_qa_toolkit.toolchain_face import fresh_recipe_hash
     return fresh_recipe_hash(project_root)
 
 
@@ -442,14 +442,14 @@ def _current_report_recipe_hash_cached(project_root: str,
     """选面路径的进程内缓存与 cache_clear 缝（SEE-1771 L1：实现本体
     是 toolchain_face 公共名 current_report_recipe_hash_cached，本包装
     只做 lru；键含 `GQT_GODOT_BIN` 选择值）。"""
-    from ..toolchain_face import current_report_recipe_hash_cached
+    from godot_qa_toolkit.toolchain_face import current_report_recipe_hash_cached
     return current_report_recipe_hash_cached(project_root, _godot_sel)
 
 
 def _current_report_recipe_hash(project_root: str) -> "str | None":
     """工具链面哈希（单一实现本体在
     toolchain_face.current_report_recipe_hash）。"""
-    from ..toolchain_face import current_report_recipe_hash
+    from godot_qa_toolkit.toolchain_face import current_report_recipe_hash
     return current_report_recipe_hash(project_root)
 
 
@@ -541,7 +541,7 @@ _sha256 = sha256_maybe
 
 def arms_valid(states: dict) -> bool:
     """产物臂可用性谓词（单一实现本体在 map_facts.arms_valid）。"""
-    from ..map_facts import arms_valid as _arms_valid
+    from godot_qa_toolkit.map_facts import arms_valid as _arms_valid
     return _arms_valid(states)
 
 
@@ -592,7 +592,7 @@ def gherkin_disclosure(doc: dict, rel: str) -> "dict | None":
     lines, idents = _gherkin_arm_hits(arm, rel)
     if not lines:
         return None
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     keys = sorted({k for k in (gherkin_feature_of(i) for i in idents)
                    if k})

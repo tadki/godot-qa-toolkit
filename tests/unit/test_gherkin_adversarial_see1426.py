@@ -16,6 +16,7 @@
 - 执行超时 → run_error。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -31,7 +32,7 @@ from godot_qa_toolkit.gherkin.run import GherkinRunError, run_suite
 def _schema_ensure(project: Path) -> None:
     """SEE-1624：compile 前置 schema 握手 + run/mutate 预检 validator——
     夹具补最小合法 schema.json 与可通过 V 检查的 validator.gd stub。"""
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     s = project / "addons" / "gqt_gherkin" / "schema.json"
     if not s.is_file():
@@ -63,7 +64,7 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut stub\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -73,7 +74,7 @@ def _compile_written(project: Path, tmp_path: Path,
     f = (project / "addons" / "gqt_gherkin" / "features" /
          "demo.feature")
     f.parent.mkdir(parents=True, exist_ok=True)
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     _schema = project / "addons" / "gqt_gherkin" / "schema.json"
     if not _schema.is_file():
@@ -197,7 +198,7 @@ def test_generated_translates_unchanged_slot_faithfully(
     f = (project / "addons" / "gqt_gherkin" / "features" /
          "demo.feature")
     f.parent.mkdir(parents=True, exist_ok=True)
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     _schema = project / "addons" / "gqt_gherkin" / "schema.json"
     if not _schema.is_file():
@@ -239,7 +240,7 @@ def test_same_name_scenarios_attributed_distinctly(
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 1
@@ -282,7 +283,7 @@ def test_run_timeout_is_run_error(project: Path, tmp_path: Path,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         raise subprocess.TimeoutExpired(cmd="godot", timeout=1)
     monkeypatch.setattr(run_mod.subprocess, "run", fake_run)

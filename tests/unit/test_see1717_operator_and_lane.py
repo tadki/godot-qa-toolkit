@@ -7,6 +7,7 @@
 无 gap 文件零键增量。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation.ops import _collect_mutations

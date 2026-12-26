@@ -15,18 +15,18 @@ import shutil
 import sys
 from pathlib import Path
 
-from ..stagetiming import StageClock
-from .resume2 import ResumeStoreV2; from .scopemanifest import build_manifest
-from .planner import (reuse_disclosure_from_plan, scene_hash_for,
+from godot_qa_toolkit.stagetiming import StageClock
+from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2; from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+from godot_qa_toolkit.mutation.planner import (reuse_disclosure_from_plan, scene_hash_for,
                       selection_scripts_for_gate, store_face_digest)
-from ..grammar_override import GrammarDriftError
-from .equivalent import EquivalenceLedgerError
-from .sitegate import decide as gate_decide
-from .identity import WORKER_SCHEME, certificate_valid
-from .reporting import _mutant_record
-from .runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
+from godot_qa_toolkit.grammar_override import GrammarDriftError
+from godot_qa_toolkit.mutation.equivalent import EquivalenceLedgerError
+from godot_qa_toolkit.mutation.sitegate import decide as gate_decide
+from godot_qa_toolkit.mutation.identity import WORKER_SCHEME, certificate_valid
+from godot_qa_toolkit.mutation.reporting import _mutant_record
+from godot_qa_toolkit.mutation.runner import (DEFAULT_BASELINE_DIRTY_TRIGGER, _resolve_auto_glob,
                      _res_path_of)
-from ..coverlink import selection_map_path
+from godot_qa_toolkit.coverlink import selection_map_path
 
 
 def _x(name: str):
@@ -105,7 +105,7 @@ def _plan_resolve_gate(tests_glob, f, project_root, selection_meta,
     # （zero_ref）→ settled 披露记录；显式审计面 → tests_glob None 即
     # 全量面继续。
     if glob is None and selection_meta.get("zero_ref"):
-        from .testscan import disclose_zero_ref, zero_ref_short_circuit_result
+        from godot_qa_toolkit.mutation.testscan import disclose_zero_ref, zero_ref_short_circuit_result
         disclose_zero_ref(f)
         return glob, selection_meta, attention, zero_ref_short_circuit_result(f)
     return glob, selection_meta, attention, None
@@ -125,7 +125,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     携带同值）。"""
     header_hash, spans, mutants, scope_hashes = build_manifest(
         src, f, collected)
-    from .worker_channel import identity_for_target
+    from godot_qa_toolkit.mutation.worker_channel import identity_for_target
     identity, _route, _scheme = identity_for_target(
         identity, project_root, _res_path_of(f, project_root), worker_channel)
     face = store_face_digest(glob, tests_scripts,
@@ -138,15 +138,15 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     entries = store2.load_entries()
     # SEE-1756 B1：等价账本唯一询问入口（位点标定后、排运行计划之前）；
     # 项目账本 schema 不合法 → 具名 fail-loud（零位点执行）。
-    from . import equivalent as _equiv
+    from godot_qa_toolkit.mutation import equivalent as _equiv
     ledger = _equiv.query_file(project_root, src, mutants,
                                file_label=f, scopes=scope_hashes)
     clock = clock or StageClock()
     prefilter_disclosures: dict = {}
     map_path = selection_map_path(selection_meta or {})
     # 契约 5 粒度：行级选面下按「位点所在行的测试组」算选面与摘要。
-    from . import planner as _planner_mod
-    from .planner import site_granularity
+    from godot_qa_toolkit.mutation import planner as _planner_mod
+    from godot_qa_toolkit.mutation.planner import site_granularity
     site_faces, site_selections, mapped_by_line, instrumentable_lines = \
         site_granularity(project_root, f, src, mutants, selection_meta or {},
                          select_mode)
@@ -162,7 +162,7 @@ def _plan_diff_phase(src, collected, f, project_root, identity,
     # seam 二选一后 planning 不再持有适配器，经 executor 缝
     # _apply_coverage_prefilter → planner 适配器消费同一链（_x seam 保持
     # planning 侧可注入，行组折行走 sitefold）。
-    from .sitefold import fold_for_file as _fold_for_file
+    from godot_qa_toolkit.mutation.sitefold import fold_for_file as _fold_for_file
     from functools import partial as _partial
     _coverage = _planner_mod.coverage_gate_callback(
         mapped_by_line=mapped_by_line,
@@ -234,7 +234,7 @@ def _plan_serial_finish(f, project_root, budget, timeout_s, glob,
         baseline_break_trigger=baseline_break_trigger,
         kill_bail=kill_bail)
     r["summary"].setdefault("jobs", 1)
-    from .testscan import selection_disclosure
+    from godot_qa_toolkit.mutation.testscan import selection_disclosure
     r["summary"].update(selection_disclosure(selection_meta))
     if reuse:
         r["summary"].update(reuse)
@@ -284,7 +284,7 @@ def _plan_grouped_chunks(f, project_root, select_mode, glob, binary_kind,
         # SEE-1691 §SPEC-001：折叠映射与不可归属负例随编排上下文具名披露
         # （父层合并注入 summary.site_fold）。
         rel = _res_path_of(f, project_root).removeprefix("res://")
-        from .sitefold import fold_for_file
+        from godot_qa_toolkit.mutation.sitefold import fold_for_file
         folded, unattributed = fold_for_file(
             str(Path(project_root).resolve()), rel,
             {getattr(m, "line", -1) for m in executed_list}, src=src)
@@ -474,7 +474,7 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
             baseline_break_trigger=baseline_break_trigger, reuse=reuse)
         # 全部位点 load_time（零 uncovered）：文件痕迹保留（零执行），
         # load_time 具名随 summary 披露（§SPEC-007）。
-        from .planner import load_time_disclosure as _ltd
+        from godot_qa_toolkit.mutation.planner import load_time_disclosure as _ltd
         disc = _ltd(getattr(gate, "load_time", None) or [])
         if disc:
             r["summary"]["load_time"] = disc
@@ -503,7 +503,7 @@ def _plan_file_chunks(f, project_root, budget, timeout_s, tests_glob, jobs,
     # SEE-1754 §SPEC-007：load_time 位点随 ctx 进父层合并（summary 具名单列）
     ctx["load_time"] = getattr(gate, "load_time", []) or None
     # 契约 13：执行过的位点给出登记桩（位点签名 + scope_id + scope_hash）
-    from .planner import registration_stubs as _reg_stubs
+    from godot_qa_toolkit.mutation.planner import registration_stubs as _reg_stubs
     ctx["registration_stubs"] = _reg_stubs(executed_list, scope_hashes,
                                            project_root, f)
     return _plan_dispatch(f, project_root, select_mode, glob, binary_kind,
@@ -533,8 +533,8 @@ def _fn_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
 
     函数不在映射（unknown/新函数）→ 文件级回退并披露（source=
     file_fallback）；组间由 worker 池并发复用 warm 槽。"""
-    from ..registry.functions import build_file_registry
-    from . import truth_select
+    from godot_qa_toolkit.registry.functions import build_file_registry
+    from godot_qa_toolkit.mutation import truth_select
 
     rel = _res_path_of(f, project_root).removeprefix("res://")
     registry = build_file_registry(src, file_label=rel)
@@ -591,7 +591,7 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
 
     SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取行事实（cov 键是
     语句起始行），结果按原位点行键控——分组签名/披露键保持位点原行。"""
-    from . import truth_select
+    from godot_qa_toolkit.mutation import truth_select
 
     mapping_path = (selection_meta.get("mapping") or {}).get("path")
     if selection_meta.get("source") == "runtime_mapping" and not mapping_path:
@@ -601,8 +601,8 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
             "map path — refusing to re-guess the default attribution map")
     rel = _res_path_of(f, project_root).removeprefix("res://")
     # C3-R18（定案 22）：doc 装载走契约只读视图（零裸读/零路径查找）。
-    from ..map_errors import MapContractError
-    from ..attrmap.map_read import view as _mc_view
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_read import view as _mc_view
 
     try:
         doc = _mc_view(str(Path(project_root).resolve())).doc
@@ -610,13 +610,13 @@ def _line_map_sets(f, project_root, selection_meta, executed_list,
         raise truth_select.MutationSelectionError(
             "line_selection_map_unusable", str(e)) from e
     want = {getattr(m, "line", -1) for m in executed_list}
-    from .sitefold import fold_for_file
+    from godot_qa_toolkit.mutation.sitefold import fold_for_file
     folded, _unattributed = fold_for_file(
         str(Path(project_root).resolve()), rel, want, src=src)
     lookup = {folded.get(ln, ln) for ln in want}
     by_line_folded = truth_select._line_script_sets(doc, rel, lookup)
     # SEE-1610 §SPEC-IMPL：test 级 allowlist 数据（身份 + script 车道）。
-    from .truth_lines import line_identity_sets
+    from godot_qa_toolkit.mutation.truth_lines import line_identity_sets
     idents_folded, lane = line_identity_sets(doc, rel, lookup)
     by_line = {ln: by_line_folded.get(folded.get(ln, ln), set())
                for ln in want}
@@ -647,7 +647,7 @@ def _line_chunk_for(f, project_root, file_glob, binary_kind, names, mutants,
                     allow_lane=None, face=None) -> tuple:
     """单签名组 → 物化选择目录 glob → chunk。脚本漂移（行事实指向的脚本
     不在 tests 树）按 uncovered 口径返回（与无映射行同形态）。"""
-    from . import truth_select
+    from godot_qa_toolkit.mutation import truth_select
 
     scripts, ambiguous = truth_select._resolve_script_paths(by_name,
                                                             names)
@@ -772,7 +772,7 @@ def _line_group_chunks(f, project_root, file_glob, binary_kind, executed_list,
 
 def _attach_chunk_selection(results: list[dict], chunks: list[dict]) -> None:
     """串行回退/无 ctx 的 chunk 也要带选面披露（观测面不因降级而丢失）。"""
-    from .testscan import selection_disclosure
+    from godot_qa_toolkit.mutation.testscan import selection_disclosure
     by_file = {r.get("summary", {}).get("file"): r for r in results}
     for ch in chunks:
         meta = ch.get("selection_meta")
@@ -864,7 +864,7 @@ def _prepare_baseline_root(project_root: str, knob_state: dict | None,
                 print(f"mutation: real-repo baseline drift ({reason}) — "
                       f"reissuing prewarm proof before baseline",
                       file=sys.stderr)
-                from ..gutexec import _prewarm as prewarm_proof
+                from godot_qa_toolkit.gutexec import _prewarm as prewarm_proof
                 prewarm_proof.reissue_after_drift(project_root)
                 ok, reason = _x("_guard_baseline")(farm_root, project_root)
                 if not ok:
@@ -887,7 +887,7 @@ def _provision_farm_slot(project_root: str,
     一次（MUST_REBUILD），仍失配退回真实仓；制备失败同样退回真实仓
     （D5 权威不动，降级 stderr 告警）。返回 (farm_root, farm_slot)。
     """
-    from .shadow import SlotProvisionError, create_slot
+    from godot_qa_toolkit.mutation.shadow import SlotProvisionError, create_slot
 
     try:
         root, _prov = create_slot(project_root, "linux")
@@ -920,7 +920,7 @@ def _provision_farm_slot(project_root: str,
 def _auto_scan_tests_glob(file_path: str, project_root: str,
                           select_mode: str = "full") -> str | None:
     """父层推导 scoped glob（与 worker 侧 run_mutation 内推导同口径）。"""
-    from .runner import _auto_scan_tests_glob as _runner_scan
+    from godot_qa_toolkit.mutation.runner import _auto_scan_tests_glob as _runner_scan
     return _runner_scan(file_path, project_root)
 
 
@@ -929,7 +929,7 @@ def _baseline_globs(files, project_root, tests_glob, clock: StageClock,
     """每文件 baseline 共享 glob 判定（显式相同 / 全量 / 自动扫描推导）；
     单文件选面不可用 → glob=None 跳过预跑——逐文件的 fail-loud/settled
     归属后续 _plan_file_chunks。"""
-    from .runner import _auto_scan_tests_glob
+    from godot_qa_toolkit.mutation.runner import _auto_scan_tests_glob
 
     globs = {}
     for f in files:
@@ -938,7 +938,7 @@ def _baseline_globs(files, project_root, tests_glob, clock: StageClock,
                 g = tests_glob
             else:
                 # A19：baseline 共享判定使用实际生效 select_mode。
-                from .truth_select import MutationSelectionError
+                from godot_qa_toolkit.mutation.truth_select import MutationSelectionError
                 try:
                     g = _auto_scan_tests_glob(f, project_root,
                                               select_mode=select_mode,

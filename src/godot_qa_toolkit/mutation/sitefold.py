@@ -22,7 +22,7 @@ from pathlib import Path
 
 from gdtoolkit.parser import parser as gdtoolkit_parser
 
-from ..registry.lines import (EXECUTABLE_NODE_NAMES, node_line,
+from godot_qa_toolkit.registry.lines import (EXECUTABLE_NODE_NAMES, node_line,
                               paren_depths, tree_depth_walk)
 
 

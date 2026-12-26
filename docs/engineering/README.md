@@ -15,6 +15,7 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 | [testing-gate.md](testing-gate.md) | 运行态门 `standalone`：本机一条命令、分片、聚合、耗时表 |
 | [testing-ci-gate.md](testing-ci-gate.md) | 真机 CI 门 `ci-realmachine`：作业、触发、装 Godot 与升版、红源通知、通路自检 |
 | [testing-eta-acceptance.md](testing-eta-acceptance.md) | ETA 准确率验收：冻结 calibration 快照、全新 hold-out、`score` 判据 |
+| [testing-bazel.md](testing-bazel.md) | Bazel 快车道（SEE-1819）：账本与合规写法、常用命令、KOL 输入、conftest 强制闭包 |
 
 本目录另有一篇 [add-checker.md](add-checker.md)，讲怎么新增检查器，不属于测试分册。
 
@@ -22,7 +23,7 @@ PR 改代码和对应分册，两者不一致时以代码为准。
 
 | 车道 | 怎么选 | 用例 | 引擎 | 进 CI |
 |---|---|---|---|---|
-| 快车道 | 默认，`pytest tests/` | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | 是，必需检查 |
+| 快车道 | 默认，`pytest tests/`；Bazel 形态 `bazel test --test_tag_filters=-real_godot //...`（见 [testing-bazel.md](testing-bazel.md)） | 未标记 `real_godot` 的全部用例，含录制回放用例 | conftest 注入的 stub，不拉真引擎 | 是，必需检查 |
 | 真机组 | 显式选 `real_godot`；正式跑法经运行器（见 [testing-gate.md](testing-gate.md)） | 带 `real_godot` marker 的用例，含重录比对 | 真实 Godot | 必需检查不跑；真机 CI 门配了每天两次的定时，不拦截 PR |
 
 - **默认只跑快车道。** 未传 `-m` 时选择式是 `not real_godot`；命令行传了 `-m`

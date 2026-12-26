@@ -1,0 +1,54 @@
+exports_files(["see1819_cap_rule.py"], visibility = ["//:__subpackages__"])
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+
+package(default_visibility = ["//:__subpackages__"])
+
+py_test(
+    name = "requirements_lock_check",
+    srcs = ["requirements_lock_check.py"],
+    main = "requirements_lock_check.py",
+    data = [
+        "//:requirements.in",
+        "//:requirements_lock.txt",
+    ],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+py_test(
+    name = "ruff_f821_test",
+    srcs = ["ruff_f821_gate.py"],
+    main = "ruff_f821_gate.py",
+    data = [
+        "@pypi//ruff",
+        "//:src_tests_py_tree",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+py_test(
+    name = "kol_targets_manifest_check",
+    srcs = ["kol_targets_manifest_check.py"],
+    main = "kol_targets_manifest_check.py",
+    data = [
+        "//bazel:kol_targets_see1819.txt",
+        "//bazel:defs.bzl",
+    ],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+py_binary(
+    name = "see1819_cap_tool",
+    srcs = ["see1819_cap.py"],
+    main = "see1819_cap.py",
+    data = [
+        "see1819_cap_rule.py",
+        "//tests:test_count_baseline_see1819.txt",
+    ],
+    deps = ["@rules_python//python/runfiles"],
+)

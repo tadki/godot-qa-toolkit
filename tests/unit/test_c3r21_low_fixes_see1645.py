@@ -7,6 +7,7 @@
   new_production: 因素（同函数在 content 探针内已被调用一次）。
 """
 
+
 from __future__ import annotations
 
 import io
@@ -45,9 +46,8 @@ def test_status_production_content_factor_label_matches_payload(
     import hashlib
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     proj = tmp_path / "proj"
     proj.mkdir(parents=True)

@@ -1,5 +1,6 @@
 """Pytest hooks for the gqt pytest-bdd migration (SEE-1468 M0b)."""
 
+
 from __future__ import annotations
 
 from collections.abc import Generator
@@ -7,12 +8,12 @@ from collections.abc import Generator
 import pytest
 from pytest_bdd.parser import Scenario, Step
 
-from .collection import (
+from tests.bdd.collection import (
     collect_bdd_items,
     selected_bdd_nodeids,
     write_resolution_report,
 )
-from .contract import (
+from tests.bdd.contract import (
     emit_contract,
     initialize,
     record_step_error,

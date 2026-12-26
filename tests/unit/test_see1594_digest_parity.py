@@ -6,6 +6,7 @@
 - coverage.evidence.sha256_text 委派后与 digest.sha256_text 同值。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +14,6 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.digest import (
     canonical_json,
@@ -61,7 +61,7 @@ def test_recipe_hash_equals_old_basis_formula(tmp_path):
         "Feature: F\n  Scenario Outline: s\n    Then hp is <left>\n"
         "    # types: <hp>:int, <left>:numeric\n    Examples:\n"
         "      | hp | left |\n      | 10 | 7    |\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(tmp)
     recipe, err = build_recipe(tmp)
     assert err is None, err
@@ -90,7 +90,7 @@ def test_evidence_sha256_text_delegates_to_digest():
 def test_digest_is_single_implementation():
     """四类摘要惯用式实现只存于 digest.py（与 governance --mode duplicates
     同口径的单元级钉）。"""
-    src = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
+    src = Path(__file__).parents[2] / "src" / "godot_qa_toolkit"
     import re as _re
     pat = _re.compile(r"hashlib\.sha256\(\s*[^()\n]*\.encode\(")
     sites = [p for p in src.rglob("*.py")

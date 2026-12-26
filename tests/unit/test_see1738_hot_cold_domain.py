@@ -13,6 +13,7 @@ mutant`）与常驻会话（脚本化会话），与 K 侧既有用例同款。
 1 条、不确认；修后：热行与冷行同为脚本清单键 → 同一域 2 条 → 判击杀。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -20,10 +21,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from godot_qa_toolkit.gutexec.resident import WorkerLegResult  # noqa: E402
 from godot_qa_toolkit.mutation import hang_registry, runner  # noqa: E402

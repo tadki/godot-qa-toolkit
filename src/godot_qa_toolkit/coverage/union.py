@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from ..digest import canonical_json, canonical_sha256
+from godot_qa_toolkit.digest import canonical_json, canonical_sha256
 
 UNION_VERSION = "coverage-union/1"
 

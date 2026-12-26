@@ -11,7 +11,6 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.diffengine import plan_diff
 from godot_qa_toolkit.mutation.identity import scene_mount_hash

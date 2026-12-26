@@ -4,6 +4,7 @@ reasons）并在 stderr 恰好输出一行对应 ETA 摘要——诚实性边界
 dry-run 输出形态一致，不新增引擎/GUT 调用。
 """
 
+
 from __future__ import annotations
 
 import argparse

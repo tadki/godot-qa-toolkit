@@ -8,13 +8,15 @@
 - 自动私有套件（compile_keys_auto_suite）不回归。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
 import pytest
 
-from gherkin_fixtures import make_addon_project, write_feature
+from tests.unit.gherkin_fixtures import make_addon_project, write_feature
 
 
 @pytest.fixture()

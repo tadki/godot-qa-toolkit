@@ -1,6 +1,7 @@
 """canonical 报告 fake-GUT（自 test_canonical_report_see1546 迁出，
 S4：测试模块不得互相 import）。"""
 
+
 from __future__ import annotations
 
 import json
@@ -31,7 +32,7 @@ class FakeGodot:
         cmd = " ".join(argv)
         # SEE-1624：入口预检的 validator 拉起回正例 verdict（不真执行）
         if "validator.gd" in cmd:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         # 非测试执行类子进程（compile 探针/cp 建 shadow 等）真实执行
         if "gut_cmdln.gd" not in cmd:

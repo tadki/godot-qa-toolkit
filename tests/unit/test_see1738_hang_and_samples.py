@@ -10,6 +10,7 @@
 推导口径不变。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -20,10 +21,9 @@ from types import SimpleNamespace
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 
 class _Site:

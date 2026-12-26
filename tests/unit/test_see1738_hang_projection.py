@@ -6,16 +6,16 @@
 - 分片子进程从 payload 沿用父层运行号。
 """
 
+
 from __future__ import annotations
 
 import sys
 from types import SimpleNamespace
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from godot_qa_toolkit.mutation import executor, hang_registry, merging  # noqa: E402
 

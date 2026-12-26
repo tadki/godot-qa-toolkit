@@ -1,0 +1,83 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "evidence",
+    srcs = ["evidence.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/registry:functions",
+        "//src/godot_qa_toolkit/registry:manifest",
+    ],
+)
+
+py_library(
+    name = "instrument",
+    srcs = ["instrument.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":model",
+        ":probe",
+        "//src/godot_qa_toolkit:gd_ast_utils",
+        "//src/godot_qa_toolkit/registry:lines",
+        "@pypi//gdtoolkit",
+    ],
+)
+
+py_library(
+    name = "mapping",
+    srcs = ["mapping.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":instrument",
+        "//src/godot_qa_toolkit:coverlink",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:source_io",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "model",
+    srcs = ["model.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "probe",
+    srcs = ["probe.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "runner",
+    srcs = ["runner.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":evidence",
+        ":instrument",
+        ":mapping",
+        ":model",
+        ":probe",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:source_io",
+        "//src/godot_qa_toolkit:timing",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/registry:lines",
+        "@pypi//gdtoolkit",
+    ],
+)
+
+py_library(
+    name = "union",
+    srcs = ["union.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:digest"],
+)

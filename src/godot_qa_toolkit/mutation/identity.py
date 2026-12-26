@@ -31,15 +31,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..gutexec.engine import run_godot
-from .. import gdscan
-from .ops import OPS_VERSION
+from godot_qa_toolkit.gutexec.engine import run_godot
+from godot_qa_toolkit import gdscan
+from godot_qa_toolkit.mutation.ops import OPS_VERSION
 
 INJECT_SCHEME = "disk-farm/1"
 
 # SEE-1551 定案 §3.6：exec_scheme 双标签——killed 证书按 scheme 隔离
 # （身份包入 file_key，跨 scheme 天然不复用）。
-from ..timing import COLD_SCHEME  # noqa: E402 — 中立词汇唯一定义在 timing（SEE-1771 H2）
+from godot_qa_toolkit.timing import COLD_SCHEME  # noqa: E402 — 中立词汇唯一定义在 timing（SEE-1771 H2）
 WORKER_SCHEME = "worker-reset/1"
 
 # Godot --version 不可解析时的身份兜底：按二进制路径界定（不同二进制不共享
@@ -200,9 +200,9 @@ def identity_pack(project_root: str, binary_kind: str | None,
     scheme 参与下游漂移比对；解析权在 planning/core（首次解析即权威）。
     """
     if godot_bin is None:
-        from ..gutexec.engine import godot_command
+        from godot_qa_toolkit.gutexec.engine import godot_command
         godot_bin = godot_command()
-    from ..gutexec.version_probe import godot_version_string as _godot_version_string
+    from godot_qa_toolkit.gutexec.version_probe import godot_version_string as _godot_version_string
     return {
         "inject_scheme": INJECT_SCHEME,
         "exec_scheme": exec_scheme,
@@ -453,7 +453,7 @@ def _classify_dyn_call(recv_expr: str, first_arg: str, script_text: str
     if not re.fullmatch(r"[A-Za-z_]\w*", recv):
         return (f"receiver expression {recv[:40]!r} cannot be positively "
                 "classified")
-    from .gdstatic import static_type_of
+    from godot_qa_toolkit.mutation.gdstatic import static_type_of
     if static_type_of(script_text, recv) is None:
         return (f"receiver {recv!r} has no unique explicit type annotation")
     if not _is_string_literal(first_arg):

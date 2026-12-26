@@ -12,6 +12,7 @@
 只新增测试，产品代码零改动。
 """
 
+
 from __future__ import annotations
 
 import subprocess as sp
@@ -59,7 +60,7 @@ def project(tmp_path: Path) -> Path:
     feats.mkdir(parents=True)
     for name in ("demo", "demo_x", "a", "ab"):
         (feats / "demo.feature").write_text(FEATURE, encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -68,7 +69,7 @@ def _fake_gut(output: str):
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 0
@@ -163,7 +164,7 @@ def test_run_suite_dir_timeout_is_run_error(project: Path):
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         raise sp.TimeoutExpired(cmd="godot", timeout=1)
 

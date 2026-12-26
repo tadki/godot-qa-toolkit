@@ -21,6 +21,7 @@
 （D14）。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.gherkin.compile import _ident

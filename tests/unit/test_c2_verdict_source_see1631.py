@@ -7,6 +7,7 @@
 - cold 显式回退保留。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -106,8 +107,7 @@ def _write_map(tmp_path: Path, doc: dict) -> None:
 def _map_doc(tmp_path: Path, files: dict[str, str]) -> dict:
     import hashlib
     import sys as _sys
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe, report_recipe_hash
+    from tests.unit.attribution_fixtures import install_recipe, report_recipe_hash
     from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_SCHEMA
     from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
 

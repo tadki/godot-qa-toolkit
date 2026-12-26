@@ -28,10 +28,10 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .parser import GherkinSyntaxError, Scenario, parse
-from . import OPS_VERSION
-from .compile_write import _write_products_atomically
-from .addon import (
+from godot_qa_toolkit.gherkin.parser import GherkinSyntaxError, Scenario, parse
+from godot_qa_toolkit.gherkin import OPS_VERSION
+from godot_qa_toolkit.gherkin.compile_write import _write_products_atomically
+from godot_qa_toolkit.gherkin.addon import (
     FEATURES_DIR_RELPATH,
     AddonError,
     addon_file,

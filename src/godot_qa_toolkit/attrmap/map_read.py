@@ -21,9 +21,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..map_errors import MapContractError
-from .map_status import status
-from .map_view import MapView
+from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.attrmap.map_status import status
+from godot_qa_toolkit.attrmap.map_view import MapView
 
 
 def view(project_root: str) -> MapView:
@@ -37,7 +37,7 @@ def view(project_root: str) -> MapView:
     # map_path / _load_map_doc 为函数内延迟 import（读侧装载单源在
     # map_source；装载打桩点在 map_status / map_contract 模块属性）
     # ——不是冗余绑定。
-    from .map_source import map_path
+    from godot_qa_toolkit.attrmap.map_source import map_path
 
     root = str(Path(project_root).resolve())
     path = map_path(Path(root))
@@ -54,13 +54,13 @@ def view(project_root: str) -> MapView:
             st.get("factors") or [])
         err.stale_records = st.get("stale_records")
         raise err
-    from .ledger_store import read_heads
+    from godot_qa_toolkit.attrmap.ledger_store import read_heads
 
     if read_heads(root) is not None and isinstance(st.get("view"),
                                                    MapView):
         return st["view"]
     try:
-        from .map_source import _load_map_doc
+        from godot_qa_toolkit.attrmap.map_source import _load_map_doc
         doc = _load_map_doc(root)
         return MapView(root, doc, map_path=path)
     except MapContractError:
@@ -74,7 +74,7 @@ def view(project_root: str) -> MapView:
 def line_to_features(project_root: str, rel: str, line: int) -> dict:
     """D11 新增公开查询薄委托（唯一实现 ledger_query）：按行查覆盖它的
     测试与 feature，过期显式标出。"""
-    from .ledger_query import line_to_features as _impl
+    from godot_qa_toolkit.attrmap.ledger_query import line_to_features as _impl
 
     return _impl(project_root, rel, line)
 
@@ -84,7 +84,7 @@ def select_tests(project_root: str, changed_files=None, *,
                  env_subkey_provider=None) -> dict:
     """R5 选测接口薄委托（唯一实现 ledger_query）：选中脚本、过期未补
     记录、每条选择来源。"""
-    from .ledger_query import select_tests as _impl
+    from godot_qa_toolkit.attrmap.ledger_query import select_tests as _impl
 
     return _impl(project_root, changed_files,
                  include_declared=include_declared,

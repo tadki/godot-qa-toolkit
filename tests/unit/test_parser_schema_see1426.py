@@ -6,6 +6,7 @@ Then 绑定 numeric 无类型 全 parse error；`# types:` 同名冲突 = parse
 error、`enum{...}` 域声明合法；`# unchanged:` 槽解析。
 """
 
+
 from __future__ import annotations
 
 import pytest

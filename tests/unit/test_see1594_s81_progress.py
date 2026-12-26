@@ -5,6 +5,7 @@ shard/rep 的 start/done（i/n + 耗时）。判定语义零变化——本测�
 形状与触发。
 """
 
+
 from __future__ import annotations
 
 import importlib.util
@@ -13,9 +14,8 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-_S63 = (Path(__file__).resolve().parent / "test_see1594_s63_lazy_baseline.py")
+_S63 = (Path(__file__).parent / "test_see1594_s63_lazy_baseline.py")
 
 
 def _load_s63():

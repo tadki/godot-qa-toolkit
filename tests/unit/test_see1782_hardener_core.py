@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+
 from godot_qa_toolkit import map_decision, map_facts, toolchain_face
 from godot_qa_toolkit.attrmap import (
     map_build,

@@ -71,7 +71,7 @@ from pathlib import Path
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).parents[2] / "src"
     for p in sorted(src.rglob("*.py")):
         yield "src/" + p.relative_to(src).as_posix(), p
 
@@ -296,7 +296,7 @@ _FILE_LENGTH_BASELINE = {
 def py_line_counts():
     """[(rel, 行数)]：src/ 与 tests/ 全树 Python 文件（splitlines 计数，
     带 `src/`/`tests/` 仓相对前缀，与 L1/L2 的 rel 形态一致）。"""
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).parents[2]
     out = []
     for top in ("src", "tests"):
         base = root / top
@@ -356,7 +356,7 @@ CLI_ENTRY = "src/godot_qa_toolkit/cli.py"
 # 家族成员（12 模块划分定稿；cli.py 本身与 cli_*.py）
 def cli_family_files():
     """[(rel, path)]：入口与 11 个 cli_* 家族模块。"""
-    root = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
+    root = Path(__file__).parents[2] / "src" / "godot_qa_toolkit"
     fam = ["cli_envelope", "cli_preflight", "cli_gherkin",
            "cli_mutation_targets", "cli_mutation", "cli_mutation_run",
            "cli_measure_static", "cli_measure_coverage", "cli_measure_run",
@@ -635,7 +635,7 @@ def boundary_offenders() -> list:
             out += static_module_boundary_offenders(rel, path)
     out += sibling_import_offenders(files)
     out += entry_purity_offenders(CLI_ENTRY,
-                                  Path(__file__).resolve().parents[2]
+                                  Path(__file__).parents[2]
                                   / "src" / "godot_qa_toolkit" / "cli.py")
     out += residency_offenders(files)
     out += layering_offenders(iter_src_py())

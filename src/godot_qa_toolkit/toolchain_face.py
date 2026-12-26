@@ -23,7 +23,7 @@ def fresh_recipe_hash(project_root: str) -> "str | None":
     强制 full；现从哈希基中剔除 toolchain（pristine = 磁盘树面，与环境
     无关）。工具链面由 `current_report_recipe_hash` 承担。
     """
-    from .measurement.recipe import build_recipe, recipe_hash as _raw
+    from godot_qa_toolkit.measurement.recipe import build_recipe, recipe_hash as _raw
     recipe, error = build_recipe(_Path(project_root))
     if error is not None:
         return None
@@ -38,8 +38,8 @@ def current_report_recipe_hash_cached(project_root: str,
     `_current_report_recipe_hash`；缓存层唯一在消费侧包装——本叶保持
     无缓存纯实现契约）。第二参是缓存键的一部分（`GQT_GODOT_BIN` 选择
     值），本实现自身不消费它。"""
-    from .measurement.toolchain import inject_toolchain
-    from .measurement.recipe import build_recipe
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
+    from godot_qa_toolkit.measurement.recipe import build_recipe
 
     recipe, error = build_recipe(_Path(project_root))
     if error is not None:

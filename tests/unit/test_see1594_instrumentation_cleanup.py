@@ -10,11 +10,12 @@ covered 行集来自行级映射投影，零就地插桩、零 GUT。这里验�
 mutation/measurement 既有测试覆盖（S1 未删除）。
 """
 
+
 from __future__ import annotations
 
 import pytest
 
-import attribution_fixtures as fx
+import tests.unit.attribution_fixtures as fx
 import godot_qa_toolkit.gutexec.engine as inject
 from godot_qa_toolkit.coverage.runner import run_coverage
 

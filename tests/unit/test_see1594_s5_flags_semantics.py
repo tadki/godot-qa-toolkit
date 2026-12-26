@@ -9,11 +9,13 @@
   recipe 漂移不可用。
 """
 
+
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+
 
 from godot_qa_toolkit import cli_mutation
 from godot_qa_toolkit import cli_mutation_run
@@ -22,11 +24,10 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 
 
 class TestA19SharedBaseline:
@@ -46,7 +47,7 @@ class TestA19SharedBaseline:
         f2 = proj / "calc_b.gd"
         f2.write_text("func b(x):\n\treturn x\n")
         from godot_qa_toolkit.mutation import truth_select as _ts
-        import attribution_fixtures as fx
+        import tests.unit.attribution_fixtures as fx
         fx.install_recipe(proj)
         fx.line_facts_map(proj, {"test_a.gd::t1": {"calc_a.gd": [2],
                                                    "calc_b.gd": [2]}},
@@ -199,7 +200,7 @@ class TestA22CentralFreshness:
         root = tmp_path / "proj"
         (root / "tests").mkdir(parents=True)
         (root / "project.godot").write_text('config_version=5\n')
-        import attribution_fixtures as _fx
+        import tests.unit.attribution_fixtures as _fx
         _fx.install_recipe(root)
         map_file = self._write_map(root)
         import time
@@ -214,7 +215,7 @@ class TestS6HarnessSampleSelection:
         empty = tmp_path / "kol"
         (empty / "utils").mkdir(parents=True)
         spec = importlib.util.spec_from_file_location(
-            "mapping_perf", Path(__file__).resolve().parents[1]
+            "mapping_perf", Path(__file__).parents[1]
             / "integration" / "run_see1594_mapping_perf.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -230,7 +231,7 @@ class TestS6HarnessSampleSelection:
         (kol / "systems").mkdir(parents=True)
         (kol / "systems" / "mid.gd").write_text("\n" * 10)
         spec = importlib.util.spec_from_file_location(
-            "mapping_perf2", Path(__file__).resolve().parents[1]
+            "mapping_perf2", Path(__file__).parents[1]
             / "integration" / "run_see1594_mapping_perf.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

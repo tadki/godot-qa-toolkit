@@ -6,6 +6,7 @@
 - gut 侧：基线 pre_existing 重跑仍失败保持 pre_existing，新增失败才 new。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.measurement.increment import (

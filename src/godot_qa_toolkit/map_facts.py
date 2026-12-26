@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .digest import sha256_file
+from godot_qa_toolkit.digest import sha256_file
 
 # 归属地图产物 schema 词汇（SEE-1771 H2 中立化）：地图域（verdict_source
 # 校验）、measurement（attribution/increment 产物写入）与 coverage 投影

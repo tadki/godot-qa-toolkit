@@ -6,6 +6,7 @@ run_error）、归因 manifest 中文场景名、冒烟自检连接（harness sm
 由 QA 实机复验（§SPEC-1426-10），本套件 mock 子进程。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -21,7 +22,7 @@ from godot_qa_toolkit.gherkin.run import GherkinRunError, replay_check, run_suit
 def _schema_ensure(project: Path) -> None:
     """SEE-1624：compile 前置 schema 握手 + run/mutate 预检 validator——
     夹具补最小合法 schema.json 与可通过 V 检查的 validator.gd stub。"""
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     s = project / "addons" / "gqt_gherkin" / "schema.json"
     if not s.is_file():
@@ -58,7 +59,7 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut stub\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -68,7 +69,7 @@ def _compile(project: Path, tmp_path: Path, feature: str = FEATURE,
     f = (project / "addons" / "gqt_gherkin" / "features" /
          "demo.feature")
     f.parent.mkdir(parents=True, exist_ok=True)
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     _schema = project / "addons" / "gqt_gherkin" / "schema.json"
     if not _schema.is_file():
@@ -206,7 +207,7 @@ def test_run_launch_failure_is_run_error(project: Path, tmp_path: Path,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 1
@@ -226,7 +227,7 @@ def test_run_attributed_failures_contract(project: Path, tmp_path: Path,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 1
@@ -252,7 +253,7 @@ def test_run_ok_contract(project: Path, tmp_path: Path, monkeypatch) -> None:
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 0
@@ -268,7 +269,7 @@ def test_run_ok_contract(project: Path, tmp_path: Path, monkeypatch) -> None:
 
 def test_cli_accept_compile_contract(project: Path, tmp_path: Path) -> None:
     import subprocess, sys, os
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).parents[2]
     f = ((project / "addons" / "gqt_gherkin" / "features") /
          "demo.feature")
     _schema_ensure(project)

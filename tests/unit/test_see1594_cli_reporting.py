@@ -1,9 +1,11 @@
 """SEE-1594 §SPEC-021：CLI-native 机器可读输出契约 + 文件报告写入失败非零。"""
 
+
 from __future__ import annotations
 
 import json
 import pathlib
+
 
 from godot_qa_toolkit import cli
 from godot_qa_toolkit import cli_preflight

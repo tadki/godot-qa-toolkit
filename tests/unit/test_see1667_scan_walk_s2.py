@@ -7,6 +7,7 @@
 - 同一个不可读目录在 complexity 里只记一次。
 """
 
+
 from __future__ import annotations
 
 import json

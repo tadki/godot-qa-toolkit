@@ -7,6 +7,7 @@
 （GQT_MUTATION_WORKER=0、stub 项目、匹配 scheme）行为不变。
 """
 
+
 from __future__ import annotations
 
 import pytest

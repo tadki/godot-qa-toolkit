@@ -9,6 +9,7 @@ coverage 臂超时（PR #124 CI run 49465441723 的 Python 3.11/3.12 三红）�
 非目标：不改变产品新鲜判定语义（`_report_hash_drift_reason` 等行为
 由其自有单测钉住）；录制件仓内字节零改动（快照/指纹自检仍按存面）。"""
 
+
 from __future__ import annotations
 
 import json

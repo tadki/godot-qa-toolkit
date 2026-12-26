@@ -13,6 +13,7 @@
 - `gut run` 读 `.gqt-scope.json` 的 `tests.exclude` 用同一判定出处。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -22,10 +23,10 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-from gherkin_fixtures import make_addon_project  # noqa: E402
+from tests.unit.gherkin_fixtures import make_addon_project  # noqa: E402
 
 FORMS = [
     "tests/old",

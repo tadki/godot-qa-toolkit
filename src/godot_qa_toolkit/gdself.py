@@ -34,7 +34,7 @@ import re
 import time
 from pathlib import Path
 
-from . import gdscan
+from godot_qa_toolkit import gdscan
 
 _EXT_PATH_RE = re.compile(r'\bpath="([^"]+)"')
 _GD_SUFFIX = ".gd"
@@ -188,8 +188,8 @@ def build_index(project_root: str) -> dict:
     uid_literals = 0
     # 函数内延迟依赖：gdself 保持叶位置，不加重 import 图（判据与
     # map_decision._gut_selection 同源）
-    from .gutexec.face import gutconfig_face, is_gut_executed
-    from .measurement.classify import tests_exclude_entries
+    from godot_qa_toolkit.gutexec.face import gutconfig_face, is_gut_executed
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
 
     gut_face = gutconfig_face(root)
     gut_excluded, _feats = tests_exclude_entries(root)

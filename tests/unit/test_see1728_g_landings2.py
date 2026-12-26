@@ -5,6 +5,7 @@ G-R4 余量（gherkin run 顶层、gherkin mutate summary、并行父层合并�
 产品代码的读线程），断言的是命令输出键。修前一遍 = `e0ee52f`。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -14,15 +15,14 @@ import sys
 import types
 from pathlib import Path
 
+
 from godot_qa_toolkit import cli_mutation
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 TESTS = REPO / "tests" / "unit"
 
-sys.path.insert(0, str(SRC))
-sys.path.insert(0, str(TESTS))
 
 BAD = {"source": "godot", "level": "error",
        "text": 'ERROR: Failed to load script "res://tests/unit/test_bad.gd"',
@@ -176,7 +176,7 @@ class TestGR4RemainingLandings:
                                                   monkeypatch):
         """G-R4：`gqt gherkin run` 输出顶层——真 compile 产物 + 假引擎
         （GUT stderr 带 Parse Error）走 run_suite 全链，键里点名。"""
-        from gherkin_fixtures import make_addon_project
+        from tests.unit.gherkin_fixtures import make_addon_project
         from godot_qa_toolkit.gherkin.compile import compile_feature
         import godot_qa_toolkit.gherkin.run as grun
 
@@ -293,7 +293,7 @@ def test_gherkin_suite_dir_output_lands_diagnostics(tmp_path, monkeypatch):
     形态——坏脚本在场时命令输出顶层落同形 `gut_diagnostics` 并点名，
     `summary` 里不重复（与默认形态一致）。替身只在引擎输出层；路径经
     CLI 入口到落键。"""
-    from gherkin_fixtures import make_addon_project
+    from tests.unit.gherkin_fixtures import make_addon_project
     fake = _fake_engine_with_bad_script(True)
     root = make_addon_project(tmp_path / "proj")
     suite_dir = _compile_private_suite(root)
@@ -310,7 +310,7 @@ def test_gherkin_suite_dir_no_diagnostics_zero_key_increment(tmp_path,
                                                              monkeypatch):
     """DEF-3 反向：干净引擎输出时私有套件形态的输出顶层与 `summary`
     都不含 `gut_diagnostics` 键（零键增量，与修前一致）。"""
-    from gherkin_fixtures import make_addon_project
+    from tests.unit.gherkin_fixtures import make_addon_project
     fake = _fake_engine_with_bad_script(False)
     root = make_addon_project(tmp_path / "proj")
     suite_dir = _compile_private_suite(root)
@@ -323,7 +323,7 @@ def test_gherkin_suite_dir_no_diagnostics_zero_key_increment(tmp_path,
 def test_gherkin_probe_keys_output_lands_diagnostics(tmp_path, monkeypatch):
     """DEF-3（§SPEC-009/010）：`--gherkin-probe-keys` 形态经 CLI 入口
     跑 GUT——坏脚本在场时命令输出顶层落同形键、`summary` 不重复。"""
-    from gherkin_fixtures import make_addon_project
+    from tests.unit.gherkin_fixtures import make_addon_project
     fake = _fake_engine_with_bad_script(True)
     root = make_addon_project(tmp_path / "proj")
     out = _cli_gherkin(["--gherkin-probe-keys", "demo"], monkeypatch, root,

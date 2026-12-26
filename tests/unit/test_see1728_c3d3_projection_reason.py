@@ -5,6 +5,7 @@
 一致（不再写 records 里不存在的 union_invalid）。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -12,10 +13,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 class TestSpec007ProjectionReasonVisible:
     def test_unknown_entry_carries_named_reason(self):

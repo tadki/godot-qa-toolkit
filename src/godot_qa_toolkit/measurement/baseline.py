@@ -15,10 +15,10 @@ from __future__ import annotations
 import re
 import time
 
-from ..coverage.runner import looks_like_godot_launch_failure
-from .crapbuild import _pairs_sha256
-from .errors import MeasurementError
-from .shadowio import _run_one_gut
+from godot_qa_toolkit.coverage.runner import looks_like_godot_launch_failure
+from godot_qa_toolkit.measurement.crapbuild import _pairs_sha256
+from godot_qa_toolkit.measurement.errors import MeasurementError
+from godot_qa_toolkit.measurement.shadowio import _run_one_gut
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 _SCRIPT_HEADER_RE = re.compile(r"^res://\S+\.gd$")
@@ -89,7 +89,7 @@ def gutconfig_face_args(recipe: dict) -> list[str]:
     dirs 的并集，经 gut_dirs_after_exclusions 消费侧过滤）；空 dirs =
     GUT 读 .gutconfig 缺省面（不传 -gdir）。§SPEC-031（R4）：recipe
     exclusions 的 gut_dir 黑名单在此真正执行——被排除目录不进 -gdir 面。"""
-    from .exclusion_face import gut_face_gut_args
+    from godot_qa_toolkit.measurement.exclusion_face import gut_face_gut_args
 
     return gut_face_gut_args(recipe, recipe)
 
@@ -113,7 +113,7 @@ def acquire_lazy_baseline(project_root, gut_args: list[str],
     r, _w = _run_one_gut(project_root, list(gut_args), timeout_s)
     out = (r.stdout or "") + "\n" + (r.stderr or "")
     # SEE-1720 M-2②：被上限拦下的懒基线腿具名失败（不计通过）
-    from .shadowio import leg_cap_status
+    from godot_qa_toolkit.measurement.shadowio import leg_cap_status
     cap = leg_cap_status(r)
     if cap:
         raise MeasurementError(

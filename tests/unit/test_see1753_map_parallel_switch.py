@@ -9,6 +9,7 @@
   零 traceback，消息含字段名与非法原值）。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb
 from godot_qa_toolkit.attrmap import map_source as ams

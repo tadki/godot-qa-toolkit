@@ -22,20 +22,20 @@ ENV_BASELINE_SOURCE = "GQT_MUTATION_BASELINE_SOURCE"
 _SNAPSHOT_SOURCE = "map"
 
 
-from ..map_errors import BaselineSourceError
+from godot_qa_toolkit.map_errors import BaselineSourceError
 # 本模块自用绑定（patch 缝：路由测试对本模块属性打桩，如
 # assert_map_fresh→增量腿装填后校验、_assert_fresh→基线合成与装填复检、
 # _production_universe→prepare 宇宙）；非 map_fresh 兼容再导出层——
 # r2.3 已撤除，断言/drift 助手消费方直取 attrmap.map_fresh。
-from .map_fresh import assert_map_fresh, _production_universe
+from godot_qa_toolkit.attrmap.map_fresh import assert_map_fresh, _production_universe
 _assert_fresh = assert_map_fresh  # 内部历史调用点别名
 # P3b（r2.4）：视图契约三断言与可执行红集读取逻辑归 `map_view` 值对象
 # 家（自本模块/map_plan 迁入），本模块只保留消费。
-from .map_view import _red_entries, check_view_contract
+from godot_qa_toolkit.attrmap.map_view import _red_entries, check_view_contract
 # P3c（r2.5）：map 装载与漂移面归类分别迁 `map_source._load_map_doc` 与
 # `map_fresh._prepare_drift_state`（读侧基座/新鲜度域），本模块只保留
 # 消费绑定（patch 缝：c2r2 对本模块属性手工置/还原 _load_map_doc）。
-from .map_source import _load_map_doc
+from godot_qa_toolkit.attrmap.map_source import _load_map_doc
 
 
 def baseline_source() -> str:
@@ -119,7 +119,7 @@ def map_baseline_snapshots(files: list[str], project_root: str,
 # 不得再落第二份 def（否则 scan_single_point 即红）。
 # §SPEC-001 命名接口钉：test_see1771_named_interfaces 断言
 # `vs.ATTRIBUTION_SCHEMA is map_facts.ATTRIBUTION_SCHEMA` 等身份。
-from ..map_facts import (ATTRIBUTION_SCHEMA,  # noqa: F401 — 命名接口钉
+from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA,  # noqa: F401 — 命名接口钉
                          features_disk_sha256)  # noqa: F401 — 同上
 
 
@@ -135,8 +135,8 @@ def _prepare_build_missing(project_root: str, files: list[str],
     同形态；宇宙 = §SPEC-031 清单 production 全集）。L-Q：`reason` 由
     调用方给实际触发原因（O-1 的不可装载重建 ≠ 缺失），stderr 不误报。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from .map_source import MutationSelectionError
-    from .map_build import ensure_map
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.attrmap.map_build import ensure_map
 
     build_files = _production_universe(project_root, files)
     print(f"mutation prepare: {reason} — building "
@@ -170,11 +170,12 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
     判成 A-14（不再用异常做控制流）。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到回退全量的插桩制备
     段边界（Owner 2-b）。"""
-    from .map_source import load_map
-    from ..measurement.increment import (
-        IncrementError, run_attribution_increment,
-    )
-    from ..measurement.recipe import build_recipe
+    from godot_qa_toolkit.attrmap.map_source import load_map
+    _see1819_imported_9 = __import__('importlib').import_module('godot_qa_toolkit.measurement.increment')  # see1819-bazel-adaptation
+    IncrementError = _see1819_imported_9.IncrementError
+    run_attribution_increment = _see1819_imported_9.run_attribution_increment
+    _see1819_imported_10 = __import__('importlib').import_module('godot_qa_toolkit.measurement.recipe')  # see1819-bazel-adaptation
+    build_recipe = _see1819_imported_10.build_recipe
 
     # C3-R14（§SPEC-025 表守恒）：基线缺 `test_verdicts` 键时增量续新
     # 会把它"补"成一张空表——表在场检查反而通过、静默消费。具名拒绝，
@@ -209,7 +210,8 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         if plan is not None and plan.gut.action == "full":
             # GUT 侧回退全量（A-10/A-12/A-13/A-14）——计划直派
             # `fallback_full_face`（决策表 §3 全量的两种入口之二）。
-            from ..measurement.increment import fallback_full_face
+            _see1819_imported_11 = __import__('importlib').import_module('godot_qa_toolkit.measurement.increment')  # see1819-bazel-adaptation
+            fallback_full_face = _see1819_imported_11.fallback_full_face
 
             fallback_full_face(root, targets, dict(recipe), tmp,
                                 plan.inputs.classes, plan.gut.reason,
@@ -235,7 +237,7 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         check_view_contract(tmp_doc)
         _os.replace(tmp, path)
         # §SPEC-058：增量落盘同样补自含忽略（地图写入路径三处落点之一）
-        from .map_source import _ensure_map_dir_self_ignored
+        from godot_qa_toolkit.attrmap.map_source import _ensure_map_dir_self_ignored
 
         _ensure_map_dir_self_ignored(path)
     except IncrementError as e:
@@ -258,8 +260,8 @@ def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
     C3-R3 项2：**不删旧 map**——ensure_map(force=True) 直接原子替换
     默认位置目标路径；生成/校验失败时旧 map 字节不变。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段边界。"""
-    from .map_source import MutationSelectionError
-    from .map_build import ensure_map
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.attrmap.map_build import ensure_map
 
     build_files = _production_universe(project_root, files)
     try:
@@ -281,7 +283,7 @@ def _prepare_full_rebuild(project_root: str, files: list[str], path: str,
 
 def _verify_prepared(project_root: str, files: list[str]) -> str:
     """续新后一致性复检：失配即具名 fail-loud（不静默进入 run）。"""
-    from .map_source import load_map, map_path
+    from godot_qa_toolkit.attrmap.map_source import load_map, map_path
 
     path = map_path(Path(project_root).resolve())
     if not path:

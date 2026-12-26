@@ -14,6 +14,7 @@
   （QA-R11 L-A4）。
 """
 
+
 from __future__ import annotations
 
 import pytest
@@ -162,8 +163,8 @@ def _real_bare_project(tmp_path: Path):
     gut_src = require_gut_addon_src()
     shutil.copytree(gut_src, root / "addons" / "gut")
     # tests/unit 已由 conftest.py:15 放上 sys.path（L-X：去掉冗余 insert）
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(root)
     ensure_addon_metadata(root)

@@ -12,6 +12,7 @@
   read 侧键集面）。
 """
 
+
 from __future__ import annotations
 
 import json

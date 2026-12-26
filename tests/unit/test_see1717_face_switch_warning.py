@@ -8,6 +8,7 @@ H-1（Leader 复核）：地图身份是 `script.gd::test` 测试身份——夹
 真实身份形态，归一面按 `::` 截到脚本路径后再与选中面同口径求差。
 """
 
+
 from __future__ import annotations
 
 import json

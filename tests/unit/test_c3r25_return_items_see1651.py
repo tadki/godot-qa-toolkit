@@ -23,6 +23,7 @@ N5 §SPEC-016 与 N7 内容车道的端到端成立，无真机时 require_real_
 具名失败（不 skip）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -42,10 +43,9 @@ def test_n5_gherkin_leg_success_path_survives_gut_return(tmp_path,
     import sys as _sys
     import types
 
-    _sys.path.insert(0, str(Path(__file__).parent))
 
     from godot_qa_toolkit.measurement import increment_runner as ir
-    from gherkin_fixtures import make_addon_project
+    from tests.unit.gherkin_fixtures import make_addon_project
 
     def fake_run_one_gut(root, argv, timeout_s, env=None, gate_root=None):
         return (types.SimpleNamespace(returncode=0, stdout="Run Summary\n",

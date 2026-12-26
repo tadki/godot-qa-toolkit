@@ -5,7 +5,9 @@ test_failures 形状、repeats/convergence/adaptive_rounds_used、vacuous 并入
 xdg 清理、shadow_disclosure 求和、bundles 计数。拆分后断言不变。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

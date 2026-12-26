@@ -14,6 +14,7 @@
 身份与产物形态取自真实建图产物或其派生的夹具工厂（决策 19）。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -357,9 +358,8 @@ def _make_s63_project(tmp_path):
     fixture，此处直接构造同形项目，含 src_game 目标）。"""
     import sys
 
-    sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)

@@ -235,7 +235,7 @@ def test_driver_refuses_duplicate_round_with_exit_2(
         tmp_path, monkeypatch, capsys):
     """分批驱动器：重复轮必须具名拒绝 exit 2，不得裸 ValueError 崩溃。"""
     import importlib.util
-    script = Path(__file__).resolve().parents[1] / "integration" / \
+    script = Path(__file__).parents[1] / "integration" / \
         "run_see1619_gherkin_perf.py"
     spec = importlib.util.spec_from_file_location("perf_driver", script)
     driver = importlib.util.module_from_spec(spec)
@@ -261,7 +261,7 @@ def test_driver_refuses_duplicate_round_with_exit_2(
 
 def _load_driver():
     import importlib.util
-    script = Path(__file__).resolve().parents[1] / "integration" / \
+    script = Path(__file__).parents[1] / "integration" / \
         "run_see1619_gherkin_perf.py"
     spec = importlib.util.spec_from_file_location("perf_driver_s", script)
     driver = importlib.util.module_from_spec(spec)

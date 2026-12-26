@@ -9,6 +9,7 @@ and identity-candidate rows, and the CLI error/success lanes of
 `gqt measure parity` / `gqt measure registry-diff` in-process.
 """
 
+
 from __future__ import annotations
 
 import json
@@ -18,6 +19,7 @@ import pytest
 from gdtoolkit.parser import parser as gd_parser
 from lark import Tree
 from lark.lexer import Token
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser

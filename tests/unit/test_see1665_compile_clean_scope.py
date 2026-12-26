@@ -12,6 +12,7 @@
 Godot、零执行顺序依赖。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from gherkin_fixtures import FEATURE, SECOND_FEATURE, make_addon_project
+from tests.unit.gherkin_fixtures import FEATURE, SECOND_FEATURE, make_addon_project
 
 from godot_qa_toolkit.gherkin.compile import compile_feature
 from godot_qa_toolkit.gherkin.suite import create_suite_dir

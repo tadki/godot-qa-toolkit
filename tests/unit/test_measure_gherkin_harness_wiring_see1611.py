@@ -7,7 +7,9 @@ SEE-1624 单根裁决：`res://addons/gqt_gherkin/harness.gd` 是 addon 单根
 契约位在场断言（缺失 fail-loud）、臂全程零触碰、无双根/回退/自动复制。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

@@ -1,15 +1,18 @@
 """SEE-1405 store-key path normalization scenarios on pytest-bdd."""
 
+
 from __future__ import annotations
 
+
 from pathlib import Path
+
 
 from pytest_bdd import given, scenarios, then, when
 
 from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
 from godot_qa_toolkit.timing import TimingStore
 
-from ._support import fail_step as _fail
+from tests.bdd._support import fail_step as _fail
 
 scenarios("features/see1405_keys.feature")
 

@@ -36,6 +36,7 @@ schema 重建都经 ``attrmap/map_generate.py`` 的 ``measure_map_doc``
 具名正门（契约见 module-map.md §4 与 docs/contract.md）。
 """
 
+
 from __future__ import annotations
 
 import ast
@@ -67,23 +68,11 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # 语句数（from-import 一句多条名字仍计 1）。
 _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
-    "src/godot_qa_toolkit/attrmap/map_build.py|measurement.orchestrator": 1,
-    "src/godot_qa_toolkit/attrmap/map_build.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/map_generate.py|measurement.orchestrator": 1,
-    "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.increment": 2,
-    "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/map_fresh.py|measurement.classify": 3,
-    "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
     "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_fresh": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.manifest": 1,
-    "src/godot_qa_toolkit/coverage/mapping.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/measurement/baseline.py|coverage.runner": 1,
-    "src/godot_qa_toolkit/coverage/mapping.py|mutation": 1,
-    "src/godot_qa_toolkit/coverage/runner.py|attrmap.map_read": 1,
-    "src/godot_qa_toolkit/coverage/runner.py|mutation": 1,
     "src/godot_qa_toolkit/coverage/runner.py|registry.lines": 1,
     "src/godot_qa_toolkit/measurement/arms.py|coverage.evidence": 1,
     "src/godot_qa_toolkit/measurement/arms.py|coverage.runner": 1,
@@ -160,7 +149,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).parents[2] / "src"
     for p in sorted(src.rglob("*.py")):
         yield "src/" + p.relative_to(src).as_posix(), p
 

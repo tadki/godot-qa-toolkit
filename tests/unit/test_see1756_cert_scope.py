@@ -11,7 +11,6 @@ C2：只拒「目标是测试脚本自身」的动态调用；接收者静态可
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.identity import (
     CERT_SCHEMA,

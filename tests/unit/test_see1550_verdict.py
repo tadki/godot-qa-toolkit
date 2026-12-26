@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import diffengine, runner as mrunner
 from godot_qa_toolkit.mutation.diffengine import SKIP_VERDICTS, RETRY_VERDICTS

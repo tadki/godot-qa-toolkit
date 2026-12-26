@@ -15,6 +15,7 @@
 另：增量侧 invalid 档与 ③ 逐键相同（C-3）一条常驻断言。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.measurement.attribution import _arms_state

@@ -19,15 +19,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .gutexec.face import (  # noqa: F401 — 跨域语句数 D3 钉死；同名延迟 import 在函数内
+from godot_qa_toolkit.gutexec.face import (  # noqa: F401 — 跨域语句数 D3 钉死；同名延迟 import 在函数内
     classify_in_gut_dir,
     gutconfig_face,
 )
-from .map_facts import FEATURES_REL_PREFIX, gherkin_feature_of  # noqa: F401 — P2a 身份钉（feature 身份直取 map_facts 单源，测试断言同对象）
+from godot_qa_toolkit.map_facts import FEATURES_REL_PREFIX, gherkin_feature_of  # noqa: F401 — P2a 身份钉（feature 身份直取 map_facts 单源，测试断言同对象）
 
 DEFAULT_RERUN_FULL_FACE_RATIO = 0.05
 DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO = 0.05
-from .measurement.classify import (  # noqa: F401 — 跨域语句数 D3 钉死；同名延迟 import 在函数内
+from godot_qa_toolkit.measurement.classify import (  # noqa: F401 — 跨域语句数 D3 钉死；同名延迟 import 在函数内
     ScopeError,
     gd_universe,
 )
@@ -39,7 +39,7 @@ def baseline_gherkin_feature_keys(baseline: dict) -> set[str]:
     不可继承/无臂基线上的 feature 删除被判成不可定位变更走两臂全量，
     违反决策 20）。行事实身份前缀反推兜底（旧增量产物可能缺 feature
     视图）。"""
-    from .map_facts import gherkin_feature_of  # noqa: F811 — 模块顶为 P2a 身份钉，函数内延迟 re-import 为既有缝
+    from godot_qa_toolkit.map_facts import gherkin_feature_of  # noqa: F811 — 模块顶为 P2a 身份钉，函数内延迟 re-import 为既有缝
 
     garm = ((baseline.get("arms") or {}).get("gherkin") or {})
     keys = set(garm.get("feature_to_lines") or {})
@@ -99,7 +99,7 @@ def _classify_one(root: Path, raw: str, edge_files: set[str],
         return "unknown", raw
     # SEE-1631：gherkin feature 单根（addons/gqt_gherkin/features/*.feature）
     if rel.startswith(FEATURES_REL_PREFIX) and p.suffix == ".feature":
-        from .gherkin.addon import normalize_feature_key
+        from godot_qa_toolkit.gherkin.addon import normalize_feature_key
 
         key = normalize_feature_key(p.stem)
         known = key in (feature_keys or set())
@@ -177,7 +177,7 @@ def _content_changed_rerun(root: Path, rel: str, arm: dict,
     for name in static:
         sources.setdefault(name, []).append(f"content_static:{rel}")
     rerun |= static
-    from .gdself import query_consumers as _qc
+    from godot_qa_toolkit.gdself import query_consumers as _qc
 
     out_q = _qc(str(root), "res://" + rel, Path(root), index=index)
     prod_gds = {c["res"].removeprefix("res://")
@@ -201,7 +201,7 @@ def _content_feature_keys(root: Path, baseline: dict, rel: str,
                           index: dict | None) -> "set[str]":
     """content_changed 的 gherkin 触达 feature 键 = 消费该内容的生产 .gd
     行事实所在的 feature 键。"""
-    from .gdself import query_consumers as _qc
+    from godot_qa_toolkit.gdself import query_consumers as _qc
 
     out_q = _qc(str(root), "res://" + rel, Path(root), index=index)
     prod_gds = {c["res"].removeprefix("res://")
@@ -219,7 +219,7 @@ def _content_feature_keys(root: Path, baseline: dict, rel: str,
 def _content_universe(root: Path) -> "set[str] | None":
     """生产内容宇宙（rel 集；§SPEC-046a 的新增归类判据）。范围规则不可
     闭合 → None（调用方按无宇宙知识处理，范围面失败由 recipe 因素具名）。"""
-    from .measurement.classify import (  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
+    from godot_qa_toolkit.measurement.classify import (  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
         ScopeError, production_content_files)
 
     try:
@@ -239,7 +239,7 @@ def _gherkin_invalidation_surface(baseline: dict,
     重跑 feature 键集 = feature 变更键 ∪ 新增 feature 键 ∪ 基线 gherkin
     行事实触达 prod_changed/prod_removed 的 feature 键。非空 → 只重跑
     这些 feature（其余原样继承）；超比例上限才整臂具名回退。"""
-    from .gherkin.addon import normalize_feature_key
+    from godot_qa_toolkit.gherkin.addon import normalize_feature_key
 
     out: set[str] = set()
     for rel in classes.get("feature_changed", []):
@@ -267,7 +267,7 @@ def _gherkin_toucher_feature_keys(garm: dict,
         if changed_rels & set(by_rel or {}):
             out.add(key)
     if not f2l:
-        from .map_facts import gherkin_feature_of  # noqa: F811 — 模块顶为 P2a 身份钉，函数内延迟 re-import 为既有缝
+        from godot_qa_toolkit.map_facts import gherkin_feature_of  # noqa: F811 — 模块顶为 P2a 身份钉，函数内延迟 re-import 为既有缝
 
         for ident, by_rel in (garm.get("test_to_lines") or {}).items():
             if changed_rels & set(by_rel or {}):
@@ -281,8 +281,8 @@ def _gut_selection(root: Path) -> "tuple[dict, list[dict]]":
     """GUT 选面判据单源（§SPEC-052）：gutconfig 的 dirs / include_subdirs /
     prefix 与 tests.exclude 目录——`measurement.classify` 的同一实现
     （`discover_scope` 的测试类由它派生），不另起一份。"""
-    from .measurement.classify import tests_exclude_entries
-    from .gutexec.face import gutconfig_face  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
+    from godot_qa_toolkit.gutexec.face import gutconfig_face  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
 
     face = gutconfig_face(root)
     excluded_dirs, _feats = tests_exclude_entries(root)
@@ -352,7 +352,7 @@ def script_name_of(identity: str) -> str:
 
 def _static_candidates(root: Path, rel: str,
                        index: dict | None) -> set[str]:
-    from .gdself import build_index, query_consumers
+    from godot_qa_toolkit.gdself import build_index, query_consumers
     idx = index if index is not None else build_index(str(root))
     out = query_consumers(str(root), "res://" + rel,
                           Path(root) / "tests", index=idx)
@@ -396,7 +396,7 @@ def classify_changes(root: Path, changed: list[str],
     content_universe = _content_universe(root)
     gut_face, gut_excluded = _gut_selection(root)
     # SEE-1804：终端判据零行为搬移到 gutexec.face 公开函数（gdself 同源）
-    from .gutexec.face import is_gut_executed  # noqa: F811 — 函数内延迟 import 为既有缝
+    from godot_qa_toolkit.gutexec.face import is_gut_executed  # noqa: F811 — 函数内延迟 import 为既有缝
     out: dict[str, list[str]] = {"test_changed": [], "test_new": [],
                                  "test_removed": [], "test_face_changed": [],
                                  "prod_changed": [],
@@ -513,7 +513,7 @@ def _fallback_reason(hash_ok: bool, classes: dict, since_full: int,
 
 def _feature_key_of_rel(rel: str) -> str:
     """feature rel → normalize 后的 feature 键（与分类车道同一实现）。"""
-    from .gherkin.addon import normalize_feature_key
+    from godot_qa_toolkit.gherkin.addon import normalize_feature_key
 
     return normalize_feature_key(Path(rel).stem)
 
@@ -521,7 +521,7 @@ def _filter_prod_new_by_universe(root: Path, classes: dict) -> None:
     """§SPEC-029 表 #4（C3-R32 同源口径）：宇宙外目标不构成生产新增——
     范围规则排除的显式目标以「地图新鲜但不绑定」形态命中选面门
     （target_not_in_map_universe），不得判 prod_new 触发全量重建。"""
-    from .measurement.classify import (  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
+    from godot_qa_toolkit.measurement.classify import (  # noqa: F811 — 模块顶为 D3 钉死语句，函数内延迟 re-import 为既有缝
         ScopeError, gd_universe)
 
     try:
@@ -534,7 +534,7 @@ def _filter_prod_new_by_universe(root: Path, classes: dict) -> None:
 
 def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | None":
     """feature 重跑面超自身比例上限的因素（§1.4 feature 侧）。"""
-    from .map_plan import GHERKIN_OVERFLOW_FULL, Factor
+    from godot_qa_toolkit.map_plan import GHERKIN_OVERFLOW_FULL, Factor
 
     feature_rerun = tuple(sorted(invalidation.get("feature_rerun") or ()))
     gherkin_known = len(baseline_gherkin_feature_keys(baseline))
@@ -549,7 +549,7 @@ def _gherkin_overflow_factor(baseline: dict, invalidation: dict) -> "object | No
 def _gut_fallback_factor(reason: str, renewal_due: bool) -> "object | None":
     """GUT 侧回退候选因素（先算齐再仲裁，§1.4；类内顺序沿现值）。
     校准到期仅在续新确实到期时算候选（`renewal_due`）。"""
-    from .map_plan import Factor
+    from godot_qa_toolkit.map_plan import Factor
 
     if reason != "incremental" and (reason != "calibration_due_fallback"
                                     or renewal_due):
@@ -581,7 +581,7 @@ def _increment_decision(root: Path, recipe: dict, baseline: dict,
     hash_ok = (not (isinstance(stored_hash, str) and stored_hash)
                or stored_hash == recipe["recipe_hash"])
     if hash_ok and not classes["prod_new"]:
-        from .gdself import build_index
+        from godot_qa_toolkit.gdself import build_index
         invalidation = compute_invalidation(
             root, baseline, classes, build_index(str(root)))
     rerun, ratio = _rerun_and_ratio(baseline, invalidation)
@@ -593,7 +593,7 @@ def _increment_decision(root: Path, recipe: dict, baseline: dict,
 def _plan_inputs(baseline: dict, classes: dict, invalidation: dict,
                  rerun: "set[str]", since_full: int) -> "object":
     """PlanInputs 装配（重跑面与可继承性，map_plan 类型的增量侧输入）。"""
-    from .map_plan import PlanInputs
+    from godot_qa_toolkit.map_plan import PlanInputs
 
     garm = (baseline.get("arms") or {}).get("gherkin")
     gh_state = (baseline.get("arms_state") or {}).get("gherkin") or {}
@@ -631,7 +631,7 @@ def build_increment_plan(root: Path, injected_recipe: dict, baseline: dict,
     """计划输入构建（C3-R32 同源核心：`_increment_decision` + feature 面
     因素探测 → `map_plan` 类型）。map_contract 收集器与直调入口共用
     本实现——决策只此一处；腿只执行。返回 (PlanInputs, 附加因素)。"""
-    from .map_plan import Factor, PlanInputs
+    from godot_qa_toolkit.map_plan import Factor, PlanInputs
 
     classes, invalidation, rerun, reason = _increment_decision(
         root, injected_recipe, baseline, sorted(changed_files),

@@ -10,7 +10,6 @@ from godot_qa_toolkit.attrmap import map_read, map_source as ams
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.diffengine import budget_on_retry, plan_diff
 from godot_qa_toolkit.mutation.equivalent import (

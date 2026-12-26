@@ -15,12 +15,12 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from ..attrmap.map_read import view as _mc_view
-from ..coverlink import (MAP_PATH_METADATA_INCONSISTENT,
+from godot_qa_toolkit.attrmap.map_read import view as _mc_view
+from godot_qa_toolkit.coverlink import (MAP_PATH_METADATA_INCONSISTENT,
                          MAP_PATH_UNRESOLVED, load_projection_raw,
                          project_coverage_from_map)
-from ..timing import binary_kind_tag, project_relative
-from .sitefold import fold_for_file
+from godot_qa_toolkit.timing import binary_kind_tag, project_relative
+from godot_qa_toolkit.mutation.sitefold import fold_for_file
 
 
 def _prefilter_projection_store(
@@ -105,7 +105,7 @@ def apply_coverage_prefilter(executed, file_path, project_root, tests_glob,
         disclosures["coverage_prefilter"] = source
     # SEE-1691 §SPEC-001：cov/inst 的键是语句起始行（块入口探针展开）——
     # 续行位点按折叠行对账；不可归属行保持恒等（D3 锚：留在执行面）。
-    from .sitefold import fold_for_file
+    from godot_qa_toolkit.mutation.sitefold import fold_for_file
     folded, _unattributed = fold_for_file(
         project_root, project_relative(project_root, file_path),
         [m.line for m in executed])
@@ -128,7 +128,7 @@ def prefilter_resolve_map(project_root, map_path, reasons) -> tuple:
     路径的裸装载（read_doc_at）退役（它把文件路径当项目根裸装载，任何
     路径都抛 BaselineSourceError；地图唯一、位置由代码决定，selection
     链的路径即契约默认位置）。"""
-    from ..map_errors import MapContractError
+    from godot_qa_toolkit.map_errors import MapContractError
 
     root = str(Path(project_root).resolve())
     doc: dict | None = None
@@ -175,7 +175,7 @@ def resolve_coverage_for_prefilter(
 
     reasons: list[str] = []
     resolved, doc = prefilter_resolve_map(project_root, map_path, reasons)
-    from ..toolchain_face import fresh_recipe_hash as _fresh_recipe_hash
+    from godot_qa_toolkit.toolchain_face import fresh_recipe_hash as _fresh_recipe_hash
     pristine = _fresh_recipe_hash(project_root)
     proj_cov, proj_inst, proj_why = _prefilter_projection_store(
         project_root, file_path, tests_glob, binary_kind, identity, pristine,

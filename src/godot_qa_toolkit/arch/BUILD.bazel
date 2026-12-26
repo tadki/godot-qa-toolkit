@@ -1,0 +1,22 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "collector",
+    srcs = ["collector.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:scanwalk",
+        "//src/godot_qa_toolkit/complexity:convert_errors",
+        "@pypi//gdtoolkit",
+        "@pypi//lark",
+    ],
+)
+
+py_library(
+    name = "gate",
+    srcs = ["gate.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":collector"],
+)

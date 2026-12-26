@@ -5,6 +5,7 @@
 exit 0/1。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,7 @@ import pytest
 from godot_qa_toolkit.arch.collector import collect_file, collect_paths
 from godot_qa_toolkit.arch.gate import run_arch_gate
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 
 
 GOOD_CORE = "extends RefCounted\nvar hp: int = 10\nfunc damage(n: int) -> int:\n\treturn hp - n\n"

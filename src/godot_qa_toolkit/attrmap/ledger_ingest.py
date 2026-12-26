@@ -24,9 +24,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import ledger_store as ls
-from .ledger_key import _norm_rel, arm_of, compute_record_key
-from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
+from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap.ledger_key import _norm_rel, arm_of, compute_record_key
+from godot_qa_toolkit.attrmap.ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST)
 
 DURATION_SUMMARY_REL = ".qa-cache/attr-durations-latest.json"
@@ -128,7 +128,7 @@ def records_from_arm(project_root, arm_name, arm_payload, *, verdicts,
 
 def _feature_rels_of(root) -> "dict[str, str]":
     """feature key → 盘上 rel（H-2：一次反查全账本共享，绝不逐记录读）。"""
-    from ..map_facts import features_disk_sha256
+    from godot_qa_toolkit.map_facts import features_disk_sha256
 
     return {k: rel for k, (rel, _sha) in
             features_disk_sha256(Path(root)).items()}
@@ -142,7 +142,7 @@ def _record_for_ident(root, arm_name, lane, ident, by_rel, entry,
     feature_path = None
     script = ident
     if arm_name == ARM_GHERKIN:
-        from ..map_facts import gherkin_feature_of
+        from godot_qa_toolkit.map_facts import gherkin_feature_of
 
         feature_key = gherkin_feature_of(ident)
         feature_path = feature_rels.get(feature_key)
@@ -217,7 +217,7 @@ def _memoized_env_subkey_provider(provider):
     摘要不随记录数重复算；provider 同参同值语义不变，仅调用次数收敛
     （局部 memo 不跨求值、无模块级可变状态，与 S1 ``sha_cache`` 同口径）。"""
     if provider is None:
-        from .ledger_key import env_subkey_provider as _default
+        from godot_qa_toolkit.attrmap.ledger_key import env_subkey_provider as _default
 
         provider = _default
     memo: "dict[tuple[str, str], dict]" = {}
@@ -234,7 +234,7 @@ def _memoized_env_subkey_provider(provider):
 def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
                     env_subkey_provider, t_start) -> dict:
     """写回预备（H-1：恰好一个共享索引与局部 sha_cache，求值次序不变）。"""
-    from .. import gdself
+    from godot_qa_toolkit import gdself
 
     heads_before = ls.read_heads(root)
     durations = load_duration_window(root, t_start)

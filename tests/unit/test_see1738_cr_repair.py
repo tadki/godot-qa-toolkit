@@ -6,6 +6,7 @@
 本文件只钉其余修复点的行为判据（无引擎）。
 """
 
+
 from __future__ import annotations
 
 import io
@@ -15,10 +16,9 @@ from types import SimpleNamespace
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 
 class TestSerialEntryFace:

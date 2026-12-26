@@ -9,6 +9,7 @@
 `--tests`。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -43,7 +44,7 @@ def _toy_repo(tmp_path):
         "Feature: F\n  Scenario Outline: s\n    Then hp is <left>\n"
         "    # types: <hp>:int, <left>:numeric\n    Examples:\n"
         "      | hp | left |\n      | 10 | 7    |\n", encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     import subprocess
 

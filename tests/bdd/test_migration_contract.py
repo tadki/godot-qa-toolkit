@@ -6,6 +6,7 @@ feature binding, collection-time step resolution, timeout coverage, the JSON
 contract, and removal of the legacy ``register(registry)`` glue.
 """
 
+
 from __future__ import annotations
 
 import json
@@ -29,10 +30,10 @@ from tests.bdd.collection import (
 )
 from tests.bdd.contract import build_contract, emit_contract, record_step_error
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 FEATURES = REPO / "features"
-BDD_DIR = Path(__file__).resolve().parent
+BDD_DIR = Path(__file__).parent
 EXPECTED_SCENARIO_COUNTS = {
     "see1356_timing": 1,
     "see1400_global_gate": 3,

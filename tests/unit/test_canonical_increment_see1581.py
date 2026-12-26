@@ -4,6 +4,7 @@
 fallback 触发（new_prod / hash 失配）、逐边差分；端到端用 FakeGodot。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -341,7 +342,7 @@ class BareNameFakeGodot:
 
 
 def _recipe_and_targets(project: Path, tmp_path: Path):
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(project)
     from godot_qa_toolkit.measurement.recipe import build_recipe
 

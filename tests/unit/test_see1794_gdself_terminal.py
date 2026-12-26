@@ -10,7 +10,9 @@
 - 点开头目录（含嵌套）不进 gdself 索引（只在索引层，不动 gdscan 枚举）。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

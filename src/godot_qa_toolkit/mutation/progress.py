@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-from .eta_online import fold_run_eta
+from godot_qa_toolkit.mutation.eta_online import fold_run_eta
 
 PROGRESS_DIRNAME = "gqt-mutation-progress"
 SCHEMA = "see1525-progress/1"
@@ -138,7 +138,7 @@ class ProgressReporter:
                  worker: str | None = None, resolved_before: int = 0,
                  eta_ctx: "dict | None" = None):
 
-        from ..timing import project_relative
+        from godot_qa_toolkit.timing import project_relative
 
         self.project_root = str(Path(project_root).resolve())
         self.rel = project_relative(self.project_root, file_path)
@@ -157,7 +157,7 @@ class ProgressReporter:
         self._eta = None
         if eta_ctx:
             try:
-                from .eta_online import OnlineEta
+                from godot_qa_toolkit.mutation.eta_online import OnlineEta
                 self._eta = OnlineEta(
                     total=eta_ctx.get("total") or self.total,
                     jobs=eta_ctx.get("jobs") or 1,
@@ -315,7 +315,7 @@ def make_reporter(project_root: str, file_path: str, progress: dict | None,
                           is not None else float(ctx["tail_s"]) + 0.25),
                     str(ctx.get("tail_source") or "parent_ctx"))
         else:
-            from .eta import tail_prior
+            from godot_qa_toolkit.mutation.eta import tail_prior
             _res = "res://" + str(Path(project_root).resolve().joinpath(
                 str(file_path)).relative_to(Path(project_root).resolve()))
             tail = tail_prior(project_root, _res, channel)
@@ -479,7 +479,7 @@ def read_progress(project_root: str, file_path: str | None = None) -> dict | Non
         if eta_fold is not None:
             out["eta"] = eta_fold
         return out
-    from ..timing import project_relative
+    from godot_qa_toolkit.timing import project_relative
 
     rel = project_relative(str(Path(project_root).resolve()), str(file_path))
     bucket = buckets.get(rel)

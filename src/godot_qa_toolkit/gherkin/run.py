@@ -18,18 +18,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import OPS_VERSION
-from .compile import GENERATED_DIR, WORKER_FILENAME, sha256_of
-from .addon import (AddonError, compile_preflight, features_root,
+from godot_qa_toolkit.gherkin import OPS_VERSION
+from godot_qa_toolkit.gherkin.compile import GENERATED_DIR, WORKER_FILENAME, sha256_of
+from godot_qa_toolkit.gherkin.addon import (AddonError, compile_preflight, features_root,
                     normalize_feature_key, run_validator_preflight)
-from ..gutexec.engine import isolated_godot_env
-from ..gutexec.parse import (
+from godot_qa_toolkit.gutexec.engine import isolated_godot_env
+from godot_qa_toolkit.gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
 )
-from ..gutexec import perf as _perf
-from ..gutexec.engine import godot_command, spawn_godot
-from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
+from godot_qa_toolkit.gutexec import perf as _perf
+from godot_qa_toolkit.gutexec.engine import godot_command, spawn_godot
+from godot_qa_toolkit.gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
 
 
@@ -160,7 +160,7 @@ def replay_check(project_root: str | Path, feature_key: str,
 
 def _reanchor_check(root: Path, manifest: dict, ir_hash: str) -> None:
     """重锚对抗：源 .feature 重编译哈希必须与磁盘 IR 一致。"""
-    from .compile import build_ir
+    from godot_qa_toolkit.gherkin.compile import build_ir
     try:
         src = _contained_path(root, manifest.get("source_path", ""),
                               "manifest source_path")
@@ -225,7 +225,7 @@ def assert_key_selection_honored(output: str, feature_key: str,
     不产 verdict。"""
     if not precise:
         return
-    from .suite import _executed_scripts
+    from godot_qa_toolkit.gherkin.suite import _executed_scripts
 
     ours = f"res://{GENERATED_DIR}/test_{normalize_feature_key(feature_key)}.gd"
     executed = set(_executed_scripts(output))
@@ -296,7 +296,7 @@ def gherkin_result_envelope(record: dict,
 def _land_gherkin_diagnostics(r) -> "list[dict]":
     """§SPEC-009（工作项 G）：gherkin 落点取诊断（分离两路，公用入口单源；
     本 helper 只做落点）。"""
-    from ..gutexec import diagnostics as _diag
+    from godot_qa_toolkit.gutexec import diagnostics as _diag
     return _diag.gut_diagnostics(getattr(r, "stdout", "") or "",
                                  getattr(r, "stderr", "") or "")
 
@@ -323,7 +323,7 @@ def gherkin_perf_entry(entry: str):
     def deco(fn):
         @functools.wraps(fn)
         def wrapped(*a, **k):
-            from ..gutexec import perf as _perf
+            from godot_qa_toolkit.gutexec import perf as _perf
             bound = inspect.signature(fn).bind(*a, **k)
             bound.apply_defaults()
             timeout_s = int(bound.arguments.get("timeout_s") or 120)
@@ -444,14 +444,14 @@ def _run_summary(manifest: dict, feature_key: str, exit_code: int,
 # （与 mutation gutrun 的运行流证据同族 token；只为计数，不做 kill 判定）。
 # SEE-1770 §SPEC-003 B2：模式文本单源 gutexec.parse（本档 = (?mi) 大小写
 # 不敏感）；复核裁决（2026-12-20）本批保留双档，判定不变。
-from ..gutexec.parse import TEST_STREAM_LINE_RE_MI as _EXECUTED_TEST_RE
+from godot_qa_toolkit.gutexec.parse import TEST_STREAM_LINE_RE_MI as _EXECUTED_TEST_RE
 
 # F3'（QA 复验轮）：真机 GUT 输出（含 KOL 本体）的 [Failed] 明细行、裸项目
 # 运行流行均带 ANSI 色码前缀——^ 锚定正则永不命中，detail 提取形同虚设、
 # tests_executed 计数假红。GUT 输出解析入口统一剥除转义序列，两消费面共用
 # 同一净化视图（正则不放宽，裁定修法）；启动失败 marker 为子串匹配，剥除
 # 对其无影响。SEE-1770 §SPEC-003 B2：全 CSI 编译式单源 gutexec.parse。
-from ..gutexec.parse import ANSI_CSI_RE as _ANSI_ESCAPE_RE
+from godot_qa_toolkit.gutexec.parse import ANSI_CSI_RE as _ANSI_ESCAPE_RE
 
 
 def _strip_ansi(text: str) -> str:
@@ -475,7 +475,7 @@ def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
     addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让
     补丁失效。``env_extra`` 在隔离环境之后并入（与提取前 mutate_runner
     逐位一致）。"""
-    from ..gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import perf as _perf
     with iso() as iso_env:
         if env_extra:
             iso_env = {**iso_env, **env_extra}
@@ -561,7 +561,7 @@ def _failure_details(gut_output: str, engine_stderr: str = "") -> dict[str, str]
     （有界）；reason 仍取首条断言消息（语义不变）。"""
     details: dict[str, str] = {}
     current: str | None = None
-    from ..gutexec.parse import _DETAIL_CAP, extract_failure_details
+    from godot_qa_toolkit.gutexec.parse import _DETAIL_CAP, extract_failure_details
     for raw in gut_output.splitlines():
         line = raw.replace("\r", "")
         m = re.match(r"^[*-]\s+(test_\S+)", line)

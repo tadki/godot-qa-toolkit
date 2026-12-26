@@ -18,6 +18,7 @@
 违规 → 非零退出并逐条列出位置；JSON 记录 before/after 可对账尺寸账。
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -26,7 +27,7 @@ import json
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).parents[2]
 SRC_ROOT = REPO_ROOT / "src" / "godot_qa_toolkit"
 
 

@@ -8,15 +8,15 @@ import json
 import shutil
 from pathlib import Path
 
-from ..grammar_override import GrammarDriftError
-from .errors import MeasurementError
-from .backup import batch_sink_name
-from .probe_templates import (
+from godot_qa_toolkit.grammar_override import GrammarDriftError
+from godot_qa_toolkit.measurement.errors import MeasurementError
+from godot_qa_toolkit.measurement.backup import batch_sink_name
+from godot_qa_toolkit.measurement.probe_templates import (
     _ATTR_CTX_RELPATH,
     _FLUSHER_RELPATH,
     _PRE_HOOK_RELPATH,
 )
-from .shadowio import _read_hits_merged, _shard_groups
+from godot_qa_toolkit.measurement.shadowio import _read_hits_merged, _shard_groups
 
 
 def _stage_arm_files(name: str, prepared: dict, run_uuid: str,
@@ -30,7 +30,7 @@ def _stage_arm_files(name: str, prepared: dict, run_uuid: str,
     manifest_by_rel: dict[str, list[int]] = {}
     instrumented_files: dict[str, str] = {}
     inst_by_rel: dict[str, str] = {}
-    from . import prepcache
+    from godot_qa_toolkit.measurement import prepcache
 
     vacuous_rels: list[str] = []
     for rel, item in prepared.items():
@@ -80,7 +80,7 @@ def _arm_plans(root: Path, recipe: dict, gherkin: dict | None,
     gut_dirs_after_exclusions 唯一出处）。全排除的具名失败已前置到
     execute_arms 顶部（复核返工目标7：任何臂启动 GUT 之前，并行形态
     同样成立）。SEE-1769：子目录排除的面目录改走 -gtest 精确脚本面。"""
-    from .exclusion_face import (gut_dirs_after_exclusions,
+    from godot_qa_toolkit.measurement.exclusion_face import (gut_dirs_after_exclusions,
                                  scripts_for_dir,
                                  subdir_exclusions_for)
 
@@ -142,7 +142,7 @@ def _arm_inject_root(root: Path, instrumented_files: dict[str, str],
     # SEE-1631：归属臂（双臂同权）注入；causal ctx 双臂一致
     if attribution_causal:
         from gdtoolkit.parser import parser as _ctx_parser
-        from .probe_templates import _ATTR_CTX_GD
+        from godot_qa_toolkit.measurement.probe_templates import _ATTR_CTX_GD
         try:
             _ctx_parser.parse(_ATTR_CTX_GD)
         except GrammarDriftError:
@@ -164,7 +164,7 @@ def _arm_restore(root: Path, started: dict, backup_dir: Path) -> None:
         Path(abs_path).write_text(original, encoding="utf-8")
     for created in started.get("created", []):
         Path(created).unlink(missing_ok=True)
-    from .shadowio import force_rmtree
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
     force_rmtree(backup_dir, "arm backup")
 

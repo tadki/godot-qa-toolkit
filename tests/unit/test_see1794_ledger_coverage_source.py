@@ -3,6 +3,7 @@
 
 零真 Godot；只读消费既有公开投影面（coverlink / risk.formula）。"""
 
+
 from __future__ import annotations
 
 import hashlib

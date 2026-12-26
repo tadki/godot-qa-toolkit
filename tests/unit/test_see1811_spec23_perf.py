@@ -7,6 +7,7 @@
   登记不串块（M2）、引擎额度让路具名同形（L-a）。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -19,7 +20,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
@@ -569,7 +571,7 @@ class TestSee1811HardenCrossBlock:
         import importlib
         from godot_qa_toolkit.measurement import orchestrator as orch
         wire_mod = importlib.import_module(
-            "test_btidy_char_run_measurement")
+            "tests.unit.test_btidy_char_run_measurement")
         wire_mod._wire(monkeypatch, tmp_path)
         recipe = {"recipe_version": "measurement-suite/3",
                   "gut_face": {"dirs": []}, "recipe_hash": "OLD"}

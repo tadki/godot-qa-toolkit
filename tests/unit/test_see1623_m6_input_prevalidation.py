@@ -9,6 +9,7 @@
 零 --auto-prepare 字样。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation.plancheck import static_plan

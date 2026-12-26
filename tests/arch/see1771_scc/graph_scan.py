@@ -15,9 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "tests"))
+REPO = Path(__file__).parents[3]
 
 from tests.unit.lint_rules_see1771 import (  # noqa: E402
     _file_map, _file_level_imports_all, _from_targets,

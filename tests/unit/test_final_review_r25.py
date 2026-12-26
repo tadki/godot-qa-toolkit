@@ -36,7 +36,7 @@ from godot_qa_toolkit.measurement.orchestrator import (
     run_measurement,
 )
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 from godot_qa_toolkit.measurement.recipe import build_recipe
 from godot_qa_toolkit.cli import build_parser
 
@@ -102,7 +102,7 @@ def project(tmp_path: Path) -> Path:
     game = root / "src_game"
     game.mkdir()
     (game / "cell.gd").write_text(TARGET_SRC)
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -670,7 +670,7 @@ def test_docs_and_negative_line_ids_aligned():
     assert _is_baseline_line_id(3) is True
     assert _is_baseline_line_id("12") is True
     assert _is_baseline_line_id("abc") is False
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).parents[2]
     contract = (repo / "docs" / "contracts" / "measure-run.md").read_text(encoding="utf-8")
     assert "gqt-canonical-backups-<uid>" in contract
     assert "/tmp/gqt-canonical-backups/" not in contract

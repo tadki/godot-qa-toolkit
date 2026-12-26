@@ -1,6 +1,7 @@
 """真建图 helper（自 test_c3r23_same_name_increment_see1648 迁出，
 S4：测试模块不得互相 import；A1：无引擎时具名失败，不 skip）。"""
 
+
 from __future__ import annotations
 
 import json
@@ -14,7 +15,7 @@ from tests.support.real_godot import (
 
 A_IDENT = "res://tests/a/test_green.gd::test_sign_positive"
 B_IDENT = "res://tests/b/test_green.gd::test_sign_positive"
-FORMS_TEMPLATE = Path(__file__).resolve().parents[1] / "fixtures" / "see1550_forms"
+FORMS_TEMPLATE = Path(__file__).parents[1] / "fixtures" / "see1550_forms"
 
 
 def build_map(root: Path, monkeypatch) -> dict:
@@ -54,9 +55,8 @@ def _build_same_name_project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)
     shutil.copytree(gut_src, root / "addons" / "gut")
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(root)
     ensure_addon_metadata(root)

@@ -2,6 +2,7 @@
 校准回填 / stderr 披露 / 真实 hold-out 准确率。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,7 @@ from godot_qa_toolkit.mutation import cost_priors, eta, runner as mrunner
 from godot_qa_toolkit.mutation.identity import identity_pack
 from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
-import attribution_fixtures as fx
+import tests.unit.attribution_fixtures as fx
 
 ETA_KEYS = {"schema", "scope", "status", "estimate_s", "range_s",
             "channel", "baseline_source", "calibration_source",

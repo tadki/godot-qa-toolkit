@@ -8,6 +8,7 @@ IR/manifest/replay 语义不变（哈希随生成文本自洽重绑），私有 
 实机复验，本套件 mock 子进程、对生成物做结构断言。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -54,7 +55,7 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut stub\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -63,7 +64,7 @@ def _compile(project: Path, tmp_path: Path, feature: str = FEATURE):
     f = (project / "addons" / "gqt_gherkin" / "features" /
          "demo.feature")
     f.parent.mkdir(parents=True, exist_ok=True)
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     _schema = project / "addons" / "gqt_gherkin" / "schema.json"
     if not _schema.is_file():
@@ -168,7 +169,7 @@ def test_suite_reconciliation_unchanged_with_hooks(tmp_path: Path) -> None:
     feats = root / "addons" / "gqt_gherkin" / "features"
     feats.mkdir(parents=True)
     (feats / "demo.feature").write_text(FEATURE, encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     d = create_suite_dir(root)
     rec = compile_keys_to_suite(root, ["demo"], d)
@@ -184,7 +185,7 @@ def test_suite_reconciliation_unchanged_with_hooks(tmp_path: Path) -> None:
         # 钩子运行流输出。
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         return R()
 

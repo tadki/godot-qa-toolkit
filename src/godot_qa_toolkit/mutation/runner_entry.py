@@ -9,5 +9,5 @@ from __future__ import annotations
 
 def baseline_health_precondition(*args, **kwargs):
     """公开入口：基线健康前置校验（运行时委托，patch 缝保持）。"""
-    from .runner import _baseline_health_precondition
+    from godot_qa_toolkit.mutation.runner import _baseline_health_precondition
     return _baseline_health_precondition(*args, **kwargs)

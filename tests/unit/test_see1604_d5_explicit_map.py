@@ -5,7 +5,9 @@
 判据：显式陈旧映射 → 具名 fail-loud（explicit_map_stale），零续新、文件字节不变。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -14,7 +16,7 @@ import pytest
 from godot_qa_toolkit.attrmap import map_source as ams
 
 from godot_qa_toolkit.mutation import truth_select
-from attribution_fixtures import write_map
+from tests.unit.attribution_fixtures import write_map
 
 TARGET = "func add(a, b):\n\treturn a + b\n"
 

@@ -31,7 +31,7 @@ import ast
 import json
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[2]
+_ROOT = Path(__file__).parents[2]
 _BASELINE_JSON = Path(__file__).parent / "seam_baseline_see1773.json"
 
 # E4b：unit 车道引用跨车道驱动内部的既有耦合登记（(unit 测试文件, 被引
@@ -428,7 +428,7 @@ def _in_collectable_lane(rel: str) -> bool:
 
 
 def _syspath_insert_targets(tree) -> "set[str]":
-    """sys.path.insert(...) 的目标段归一（tests/unit / src）。"""
+    """E4c：sys.path 的 insert(...) 目标段归一（tests/unit / src）。"""
     out: "set[str]" = set()
     for node in ast.walk(tree):
         if _is_sys_path_insert(node):
@@ -437,7 +437,7 @@ def _syspath_insert_targets(tree) -> "set[str]":
 
 
 def _is_sys_path_insert(node) -> bool:
-    """sys.path.insert 调用形态。"""
+    """E4c：sys.path 的 insert 调用形态。"""
     return (isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "insert"

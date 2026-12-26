@@ -5,6 +5,7 @@
 断言直接钉住变异前后的可观察差异，不做实现内部复述。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -15,7 +16,7 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-from attribution_fixtures import write_map
+from tests.unit.attribution_fixtures import write_map
 from godot_qa_toolkit.measurement import increment as inc_mod
 import godot_qa_toolkit.map_decision as md_mod
 from godot_qa_toolkit.measurement import increment_runner as runner_mod
@@ -301,7 +302,7 @@ def _increment_project(tmp_path: Path) -> tuple[Path, dict, list[str], Path]:
         "Feature: F\n  Scenario Outline: s\n    Then hp is <left>\n"
         "    # types: <hp>:int, <left>:numeric\n    Examples:\n"
         "      | hp | left |\n      | 10 | 7    |\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
@@ -426,7 +427,7 @@ def _gd_project(tmp_path: Path) -> tuple[Path, list[str]]:
     game.mkdir()
     (game / "cell.gd").write_text(
         "extends Node\n\n\nfunc later() -> void:\n\tcall_deferred(\"_noop\")\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     from godot_qa_toolkit.measurement.recipe import build_recipe
 

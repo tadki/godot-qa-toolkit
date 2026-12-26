@@ -12,6 +12,7 @@
 错误信封单前缀（F4）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -32,7 +33,7 @@ class TestTargetNotInMapUniverse:
                                                   monkeypatch):
         """预存映射 universe 不含目标 → 具名 MutationSelectionError 且
         零测量臂（不白跑）；重建指引随 detail 出信封。"""
-        from attribution_fixtures import write_map
+        from tests.unit.attribution_fixtures import write_map
 
         root = tmp_path / "proj"
         root.mkdir()

@@ -4,6 +4,7 @@
 在前、引擎片段在后；短消息路径语义不变。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -11,10 +12,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 class TestSpec006GherkinDetailBounded:
     def test_long_message_plus_engine_capped_400(self):

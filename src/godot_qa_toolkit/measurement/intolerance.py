@@ -9,7 +9,7 @@ orchestrator 再导入自用（patch 缝 `orch._parse_intolerant_config` 保留�
 """
 from __future__ import annotations
 
-from .errors import MeasurementError
+from godot_qa_toolkit.measurement.errors import MeasurementError
 
 
 def _req_str(obj: dict, key: str, kind: str) -> str:
@@ -73,7 +73,7 @@ def _parse_intolerant_config(cfg: dict) -> tuple:
              "reason": _req_str(l, "reason", "coverage limitation")})
     # §SPEC-ACC-GOVERN：acceptance 不耐受身份（feature/scenario +
     # scenario_line/example_row_line）——同构校验后挂 acceptance 子集
-    from .acc_govern import parse_gherkin_scenarios
+    from godot_qa_toolkit.measurement.acc_govern import parse_gherkin_scenarios
     try:
         acc_scenarios = parse_gherkin_scenarios(cfg)
     except ValueError as e:

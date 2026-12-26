@@ -7,6 +7,7 @@ autouse 生效面 / 白名单 shadow、S5 别名不动点）。
 `lint_rules_see1658.py` 与 `lint_rules_see1658_s5_s7.py`。
 """
 
+
 from __future__ import annotations
 
 import ast

@@ -22,7 +22,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.gutexec import engine as godot_gate
 from godot_qa_toolkit.gutexec import engine as inject_mod
@@ -131,7 +130,6 @@ class RecordingGate(godot_gate.GlobalGodotGate):
 CHILD_SRC = textwrap.dedent("""
     import json, os, sys, time, types
     from pathlib import Path
-    sys.path.insert(0, os.environ["GQT_L1_SRC"])
     import subprocess as _sp
     real_popen = _sp.Popen
     from godot_qa_toolkit.gutexec import engine as inject_mod

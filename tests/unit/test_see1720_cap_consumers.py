@@ -6,6 +6,7 @@ Owner 2026-12-09 09:05 裁决：内存上限整线撤销，等槽/超时线保�
 区分的具名原因，绝不落「正常/通过」。
 """
 
+
 from __future__ import annotations
 
 import re
@@ -17,7 +18,7 @@ from godot_qa_toolkit.gutexec import engine
 from godot_qa_toolkit.measurement import arms
 from godot_qa_toolkit.mutation import runner
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 
 
 # ---- measure：分片问题分类器具名 ----

@@ -10,7 +10,9 @@ drift），run 期 refresh 调用数为 0；只设 GQT_GODOT_BIN 时也执行。
 import json
 import shutil
 
+
 from pathlib import Path
+
 
 from godot_qa_toolkit import cli_preflight
 import pytest
@@ -145,8 +147,8 @@ def _build_project_files(proj: Path) -> None:
         (proj / "tests" / "fill" / f"test_fill_{i:02d}.gd").write_text(
             "extends GutTest\nfunc test_fill():\n\tassert_eq(1, 1)\n")
     shutil.copytree(gut, proj / "addons" / "gut")
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(proj)
     ensure_addon_metadata(proj)

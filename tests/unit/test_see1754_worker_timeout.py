@@ -6,7 +6,9 @@ ctx 缺 `cold_face` 时，超时登记必须落到已导入的 `_face_key` 别�
 登记静默丢失——本轮补行为钉。
 """
 
+
 from __future__ import annotations
+
 
 from types import SimpleNamespace
 

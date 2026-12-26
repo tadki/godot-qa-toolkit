@@ -9,12 +9,13 @@
 都必须传 `wait_timeout_s`——新增裸构造即红。
 """
 
+
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 
 GATE_FILES = [
     "src/godot_qa_toolkit/gherkin/addon.py",

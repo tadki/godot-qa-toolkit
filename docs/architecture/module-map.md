@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/`（全部顶层包与顶层模块）
 > **关联契约**：[契约入口](../contract.md)；未接线模块的消费方语义与测试 seam 登记见其中第 3 节
 > **关联决策**：[ADR-0008](../adr/0008-unified-gutexec-execution-layer-and-gut-run.md)（统一执行层）、[ADR-0009](../adr/0009-command-surface-converges-to-top-level-entries.md)（命令面收敛）、[ADR-0010](../adr/0010-attribution-map-unique-per-project.md)（归属地图项目唯一）、[ADR-0026](../adr/0026-d003-runtime-grammar-override.md)（运行时语法覆盖层）；落点见[文档索引](../README.md)
-> **核对基准**：2026-12-25，源码 `6dfc53a0`（后续 Doc 提交只改文档，不改任何 import 边）。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
+> **核对基准**：2026-12-26，源码 `39493b13`。本文只写此刻为真的依赖关系，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -39,7 +39,7 @@ MEASUREMENT --> LEAF; COVERAGE --> LEAF; PROOT -.-> GUTEXEC
 TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION --> GDSELF; GDSELF["gdself.py"] -.-> GUTEXEC; GDSELF -.-> MEASUREMENT; ATTRMAP -.-> GDSELF
 ```
 
-读图：实线为模块级 import，虚线为仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部逐模块归属以 §2.1 矩阵为准。入口层对业务域包的模块级 import 仅 `cli_mutation_targets`→`mutation.target_derivation` 一处（另有 `cli_preflight` 模块级引 `gutexec`）；`measurement → mutation` 与 `measurement → attrmap` 均为 0，跨域 SCC=0。`run_switches.py` 是指向它的跨单元边全部延迟的中立叶（见 §4.1），`map_facts`/`toolchain_face`/`coverlink` 不是 §3.1 中立叶；`projectroot.py`/`timing.py`/`fsprobe.py` 为准叶，其中 `fsprobe.py` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 的读写边并入 `gutexec/`。
+读图：实线为模块级 import，虚线为仅函数内延迟 import；分组节点（H7、STATIC、LEAF）内部逐模块归属以 §2.1 矩阵为准。`run_switches.py` 为跨单元边全部延迟的中立叶（§3.1、§4.1）；`map_facts`/`toolchain_face`/`coverlink` 不属于 §3.1 中立叶；`projectroot.py`/`timing.py`/`fsprobe.py` 为准叶，其中 `fsprobe.py` 零 importer（§3.3）；`gutexec/diagnostics_ledger.py` 的读写边并入 `gutexec/`。
 
 ### 2.1 依赖矩阵
 
@@ -53,7 +53,7 @@ TIMING -.-> GUTEXEC; FSPROBE["fsprobe.py（未接线）"] -.-> GUTEXEC; MUTATION
 | `cli_gherkin.py` | `cli_envelope`、`cli_preflight` | `gherkin`、`gutexec` | 顶部共享底座；命令分支延迟 |
 | `cli_mutation_targets.py` | `cli_envelope`、`mutation` | `measurement` | 顶部 `target_derivation`；`_scope_universe_or_fail` 内延迟 `classify` |
 | `cli_mutation.py` | `cli_envelope`、`cli_mutation_run`、`cli_mutation_targets`、`cli_preflight` | `attrmap`、`gutexec`、`map_errors`、`measurement`、`mutation`、`run_switches`、`source_io` | 顶部四入口模块；业务域函数内导入 |
-| `cli_mutation_run.py` | 无 | `mutation`、`timing` | 串行/分派函数内导入 |
+| `cli_mutation_run.py` | 无 | `mutation`、`timing` | 分派函数内导入 |
 | `cli_measure_static.py` | `cli_envelope`、`cli_preflight` | `arch`、`complexity`、`measurement`、`projectroot`、`registry` | 顶部共享底座；只读命令函数内导入 |
 | `cli_measure_run.py` | `cli_envelope`、`cli_preflight` | `measurement`、`source_io` | 顶部共享底座；`measurement` 函数内导入 |
 | `cli_measure_coverage.py` | `cli_envelope`、`cli_preflight` | `attrmap`、`coverage`、`gutexec` | 函数内注入 `attrmap.map_contract.refresh` 作 `prepare_fn` |
@@ -105,7 +105,7 @@ M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.
 | `cli_gherkin.py` | `gherkin` 的 compile/run/mutate 三分支入口 | `_gherkin_import_cache_gate` 住本模块，不上收共享底座 |
 | `cli_mutation_targets.py` | mutation 目标推导壳：`<file>#<lines>` 卡尺解析、positionals 归一、零目标 dry-run plan、target hint | git 派生委托 `mutation.target_derivation`；`measurement.classify` 延迟 provider 取用 |
 | `cli_mutation.py` | `mutation` 命令流：P1 准备门、plan 门、入口门控、mapping face、失败信封与披露、`cmd_mutation` | 推导经 `cli_mutation_targets`、执行经 `cli_mutation_run`，门梯文案不重复 |
-| `cli_mutation_run.py` | `mutation` 的执行：串行与并行分派、串行编排、旗标归一 | 无包内模块级 import；`mutation` 与 `timing` 全部延迟导入 |
+| `cli_mutation_run.py` | `mutation` 的路由判定与实参组装、旗标归一 | 无包内模块级 import；函数内导入 `mutation` 与 `timing` |
 | `cli_measure_static.py` | 五条不拉 Godot 只读命令：`arch`、`complexity`、`parity`、`registry-diff`、`scope` | 禁入 `gutexec`/`coverage`/`mutation`，白名单由 L5 钉住 |
 | `cli_measure_run.py` | 测量配方族：`suite` 生成配方（含 `godot --version` 探测），`run`/`diagnose` 消费配方 | `_gd_targets_under_roots` 归此；run/diagnose 门序各自保留 |
 | `cli_measure_coverage.py` | `measure coverage` 单命令 | 门梯先 godot-bin、就绪才导入引导；`_lark_unexpected_input` 归此 |
@@ -128,7 +128,7 @@ M、D 皆空的 15 个顶层模块：`digest.py`、`fileops.py`、`gd_ast_utils.
 
 L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测试统一登记在 [testing-lint.md](../engineering/testing-lint.md)（唯一事实来源，不另设副本）；测试 seam 与退役别名见[契约入口](../contract.md)第 3 节。豁免与基线增删与代码同一提交；函数长度不做 lint（Owner 2026-12-20 裁决）。
 
-图工具现扫与重放（图 JSON 写临时路径）：`python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/see1813-g.json` → `python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/see1813-g.json --require-clean`。2026-12-25 源码 `6dfc53a0` 实测 rc=0：177 节点 / 801 边 / 1175 语句，`cross_domain_sccs=[]`。
+图工具现扫与重放（图 JSON 写临时路径）：`python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/see1813-g.json` → `python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/see1813-g.json --require-clean`。2026-12-26 源码 `39493b13` 实测 rc=0：183 节点 / 840 边 / 1265 语句，`cross_domain_sccs=[]`。
 
 ### 3.1 共享叶模块清单
 
@@ -153,7 +153,7 @@ L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测
 | 入口层（`cli.py` + `cli_*`） | 业务域全部函数内导入（例外仅 `cli_mutation_targets`→`mutation`） | 无 gdtoolkit 的最小环境也能启动 CLI；`cli_envelope`/`cli_preflight` 为共享底座 |
 | `__init__.py`（包 init） | 模块级装 `grammar_override`（`install()` 内部容错 gdtoolkit 缺席，不抛 `ImportError`） | 任何 gqt 模块导入前先装语法覆盖层，最小 CLI 环境可用 |
 | `complexity`/`risk` 兜底分支 | 函数内取 `GrammarDriftError`（`complexity` 顶部另已导入） | 放在兜底 `except` 前具名上抛 |
-| `measurement` → `mutation` / `attrmap` | 两向 import 均为 0；只经 `map_facts`/`map_plan`/`map_errors`/`map_decision` 等顶层模块 | 跨域边由 D3 封口、跨域 SCC=0 由 D4 钉住（D3-M1 已扩入根目录业务共用模块，§SPEC-011） |
+| `measurement` → `mutation` / `attrmap` | 两向 import 均为 0；只经 `map_facts`/`map_plan`/`map_errors`/`map_decision` 等顶层模块 | 跨域边由 D3/D3-M1 封口（D3-M1 范围见 §3.4），跨域 SCC=0 由 D4 钉住 |
 | `coverage` → 地图维护 | `coverage` 不 import `map_contract`；`prepare_fn` 由 `cli_measure_coverage` 注入 | 目标预检与 `vacuous` 短路先于 `_mapping_ensure`，再调 `prepare_fn` |
 
 ### 3.3 未接线模块登记表
@@ -173,7 +173,8 @@ L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测
 - **顶层共享基座与单源**：`map_decision.py`（`classify_changes`/`compute_invalidation`/`baseline_gherkin_feature_keys`/`fid_file_of`/`script_name_of` 与 `DEFAULT_RERUN_FULL_FACE_RATIO`/`DEFAULT_GHERKIN_RERUN_FULL_FACE_RATIO` 两个 0.05 常量；不 import `attrmap` 或 `measurement` 执行模块）；`map_facts.py`（`ATTRIBUTION_SCHEMA`/`FEATURES_REL_PREFIX`/`current_tests_face`/`feature_disk_key`/`features_disk_sha256`/`gherkin_feature_of`/`arms_valid`，只依赖 `digest`）；`map_plan.py`（`RefreshPlan`/`decide` 纯决策表，外部不拿它直接驱动续新）；`map_errors.py`（`MapContractError`/`MapLockWaitTimeoutError`/`BaselineSourceError`）；`toolchain_face.py`（无缓存 `fresh_recipe_hash`/`current_report_recipe_hash`/`current_report_recipe_hash_cached` 纯实现，缓存唯一在 `map_source` lru 包装）；`coverlink.py`（中立投影/缓存，零业务域出边）；`gdscan`/`gdself`/`test_identity`/`stagetiming`/`gutexec/version_probe`。mutation 预筛 `apply_coverage_prefilter`/`resolve_coverage_for_prefilter`/`prefilter_resolve_map` 在 `mutation/prefilter.py`（经 `map_read.view` 读图）。
 - **measurement / coverage 基座与跨层单源**：`measurement/toolchain.py::inject_toolchain` 与 `measurement/baseline.py` 的 `acquire_lazy_baseline`/`gutconfig_face_args` 唯一定义（`orchestrator` 仅再导出 `acquire_lazy_baseline`；`mutation/runner.py` 与 `arms.py` 走公共家）；`measurement/errors.py`（`MeasurementError`/`GutTimeoutError`）、`intolerance.py`（`_parse_intolerant_config` 定义处，`orchestrator` 再导出）、`arms_stage.py`、`shadowio.py` 与 `coverage/model.py`/`probe.py`（同域共享、零跨域依赖）。跨层复用公共名、不另写第二实现：`map_facts`/`map_decision` 上述入口、`measurement.increment.fallback_full_face`；`map_contract.MapView` 与 `map_view.MapView` 同一类，`verdict_source` 的 `_red_entries` 也是 `map_view` 同一函数。
 - **续新单链、run 零续新与 D4/D5**：续新唯一链 = `map_contract.refresh` → `_renewal_ladder`（`_prepare_build_missing`/`_prepare_full_rebuild`/`_prepare_increment_renewal`），锁内复检与 `face_events` 捕获挂在正门链上；`resolve_selection` 无 `renew` 形参，run 侧结构零续新。`coverage` 由 CLI 显式透传 `prepare_fn`（`cli_measure_coverage` 注 `refresh` 组合适配；缺 `prepare_fn` 且需续新即具名 `CoverageMappingError`，无全局默认回调；预检与 `vacuous` 短路先行）。`measurement → mutation` 与 `measurement → attrmap` 均为 0；D5 `run_measurement` 只许 `attrmap/map_generate.py` 绑定、测量腿唯一经 `measure_map_doc`（G-R9 诊断吸收同点经 `diagnostics_ledger.merge_scope`）；D4 为模块级/类体无环 + 全 AST 文件级跨域 SCC 零容忍（域标签 ≥2 判红、D3 白名单不豁免、单域只单列不判红不钉尺寸，直查真实源码 AST）。
-- **已裁决落地（§SPEC-011）**：D-003——D3-M1 已扩入根目录业务共用模块（业务域 ↔ 顶层 `.py` 跨单元私有名 import 判红；排除 `gutexec` 与入口层文件，见 [testing-lint.md](../engineering/testing-lint.md) D3/D3-M1 行）；D-007——零引用历史统计脚本已删除。GUT 诊断账本唯一持有者与注入约定见 [gutexec.md](gutexec.md) §5.1。
+- **mutation 串行与披露入口**：executor 串行公开入口为 `run_mutation_serial`（单文件串行命令入口）与 `serial_request`（`mutation_serial` 请求字面单点），均在 `executor_impl.py` 定义、`executor.py` 重导出。`runner_dryrun.py` 三 helper 职责：`_dry_run_envelope_with_perf`（dry-run 信封与预览 perf 块）、`_parallel_perf_block`（并行披露块与细化快照）、`_parallel_perf_disclosure`（写各文件与顶层 `summary.perf` 并细化 `jobs_limit_reason`）。`executor.py` 模块级导入并薄调用（`executor → runner_dryrun`）；helper 内函数级 `from . import executor` 活绑定回引（保住 `executor.*` 桩点，不成模块级环）。
+- **D3-M1 私有名边界**：业务域与根目录业务共用顶层 `.py` 之间的跨单元私有名 import 判红（排除 `gutexec` 与入口层文件，见 [testing-lint.md](../engineering/testing-lint.md) D3/D3-M1 行）。GUT 诊断账本唯一持有者与注入约定见 [gutexec.md](gutexec.md) §5.1。
 
 ## 4. 关键状态与副作用
 
@@ -209,6 +210,5 @@ L1–L10、D1–D5、E1–E4 与 S1–S8 的逐条判定、扫描域与守卫测
 
 ## 5. 已知限制
 
-- 「入口层只做参数解析与信封组装」语义残余保持文档约束（Leader 2026-12-21 裁决）：「解析/组装」与「业务判定」无可静态判定的 AST 谓词，可枚举形态由 L4–L10 钉住，残余靠 §2.2 契约与 §2.1 矩阵核对；导入时机也无专项守卫，由 §3.2 约束。L10 域集（`_LAYERING_DOMAIN_DIRS` 八域，不含 `attrmap`）与 D3/D3-M1 九域清单不同，改域集须同步对应 lint。
-- 矩阵按顶层单元统计，不含单元内文件互引（如 `truth_select` M 引 `truth_lines`）。跨域 SCC=0 由 D4 直查源码 AST 与 `replay_scc.py --require-clean` 核对；单域非平凡 SCC 只单列不判红不钉尺寸（实测尺寸见 [testing-lint.md](../engineering/testing-lint.md) D4），均不等于全树无环。
-- 单域内部环不等于全树无环，也不属跨域门禁判红范围。
+- 「入口层只做参数解析与信封组装」的语义残余（解析与业务判定无静态 AST 谓词）靠 §2.2、§2.1 核对及 §3.2 约束（Leader 2026-12-21 裁决）；L10 域集（`_LAYERING_DOMAIN_DIRS`）与 D3/D3-M1 九域清单不同，改域集须同步对应 lint。
+- 矩阵按顶层单元统计，不含单元内文件互引（如 `truth_select` M 引 `truth_lines`）。跨域 SCC=0 与单域 SCC 单列口径见 §3.4 D4（实测尺寸见 [testing-lint.md](../engineering/testing-lint.md) D4），由 `replay_scc.py --require-clean` 核对；单域内部环不属跨域判红范围，也不等于全树无环。

@@ -1,7 +1,8 @@
 """SEE-1772 §SPEC-007 I17：mutation run 生命周期公开单源。
 
 reset_run_state：串行入口与 executor 共用的"run 从零"（清诊断累积面、
-绑定 hang_registry、重置并装载 host_wait）。
+绑定 hang_registry、重置并装载 host_wait）——串行入口自 SEE-1814 起
+即 executor.run_mutation_serial（CLI 层不再自带串行编排）。
 project_run_diagnostics：串行入口与 executor 共用的尾投影（gut_diagnostics、
 hang_events、host_wait 三键写入 summary）。
 """
@@ -11,7 +12,7 @@ from __future__ import annotations
 def reset_run_state(project_root: str) -> None:
     """清诊断累积面、绑定 hang_registry、重置并装载 host_wait。
 
-    串行入口（cli_mutation_run._run_mutation_serial_body）与并行入口
+    串行入口（executor.run_mutation_serial）与并行入口
     （executor.run_mutation_files）共用；操作序列逐字一致。"""
     from ..gutexec.diagnostics_ledger import clear as _ledger_clear
     _ledger_clear("mutation")

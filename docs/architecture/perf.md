@@ -3,7 +3,7 @@
 > **源码边界**：`src/godot_qa_toolkit/gutexec/`（公开面 `perf.py`，内部件 `_perf_entry.py` / `_perf_ledger.py` / `_perf_model.py` / `_perf_probe.py` / `_perf_run.py`）
 > **关联契约**：`docs/contracts/envelope.md`（等待上限与 `summary.perf`）、`docs/contracts/mutation-disclosures.md`（`jobs_limit_reason`）、`docs/contracts/measure-map.md`、`docs/contracts/gut-and-doctor.md`
 > **关联决策**：[ADR-0030](../adr/0030-dynamic-concurrency-cap-via-perf-and-machine-ledger.md)
-> **核对基准**：2026-12-26，源码 `c1577fe2`（`--help` 文案与 docstring 的同步见 PR #138 后续提交）。本文只写此刻为真的结构，取舍与沿革见关联决策。
+> **核对基准**：2026-12-26，源码 `39493b13`。本文只写此刻为真的结构，取舍与沿革见关联决策。
 
 ## 1. 职责边界
 
@@ -36,12 +36,12 @@ flowchart LR
 | 地图续新 | `attrmap/map_contract.py`（`refresh`）、`attrmap/map_build.py`（`_ensure_map_locked`） | `map_update` |
 | 测量 | `measurement/orchestrator.py`（`run_measurement`）、`measurement/diagnose.py`（`run_measurement_diagnose`）、`complexity/parity.py`（`_run_tasks`） | `measure_run` / `measure_diagnose` / `parity` |
 | gut run 分片执行 | `gutrun.py`（`_gut_run_plan` 解析计划，`_execute_shards` 持有并扇出） | `gut_run` |
-| mutation 执行层 | `mutation/executor.py`（串行派发、并行信封、串行门）、`mutation/caliper_parallel.py`（`run_parallel`） | `mutation` / `mutation_serial` |
+| mutation 执行层 | `mutation/executor.py` 与 `executor_impl.py`（`run_mutation_serial` 串行入口、串行门、并行信封）、`mutation/caliper_parallel.py`（`run_parallel`） | `mutation` / `mutation_serial` |
 | gherkin 核心入口 | `gherkin/run.py`（核心入口的命令级门装饰器） | `gherkin_run` / `gherkin_mutate` |
 | 引擎门 | `gutexec/_perf_entry.py`（`engine_gate`）；经 `gherkin/run.py` 的 `_spawn_headless_once` 与 mutate worker 通道的闸构造处进入 | 进程本地 credit，不足时 `extra_engine` 补额 |
-| 只读预览 | `mutation/runner_dryrun.py`、`mutation/executor.py` 的披露取块 | 预览口径，零租约零账本 |
+| 只读预览与披露块 | `mutation/runner_dryrun.py`（`_dry_run_envelope_with_perf` 预览取块、`_parallel_perf_block` / `_parallel_perf_disclosure` 并行披露），`executor.py` 薄调用 | 预览口径零租约零账本；并行披露复用既有 `pool_hold` |
 
-登记的例外：`cli_mutation_run.py`（`_run_mutation_serial_body`）的租约属 mutation 串行执行编排，是命令处理器里唯一的持有点；单文件 `--jobs 1` 串行编排并入 executor 核心的重构归 SEE-1814。
+命令处理器（`cli_*.py` 的 `cmd_*`、`gutrun.cmd_gut_run`）不持有租约，无登记例外；单文件串行命令入口的租约由 `executor.run_mutation_serial`（实现于 `mutation/executor_impl.py`）持有。
 
 ## 4. 依赖与红线
 
@@ -52,7 +52,7 @@ flowchart LR
 | 进程池 / 线程池直接构造 | perf 执行器 `gutexec/_perf_run.py` 与存量例外基线 `measurement/arms.py` | 其它模块新增 | 同上 |
 | 计划 JSON | `gqt-perf-plan/1` 的顶层键集 | 缺键、错型、非法枚举值 | `tests/unit/test_see1796_perf_api.py` |
 | 业务路径的预算获取 | `perf.resolve_entry_plan` / `perf.thread_window_plan` | 直连 `perf.ask`（入口门、只读预览与引擎补额除外） | 未守卫（判据为 `/usr/bin/grep` 枚举 `ask(`） |
-| 命令处理器（`cli_*.py` 的 `cmd_*`、`gutrun.cmd_gut_run`） | — | 申请或持有租约、手工拼 `summary.perf` | 未守卫（§SPEC-023 以 grep 枚举核对；登记例外见第 3 节） |
+| 命令处理器（`cli_*.py` 的 `cmd_*`、`gutrun.cmd_gut_run`） | — | 申请或持有租约、手工拼 `summary.perf` | 未守卫（以 `/usr/bin/grep` 枚举核对） |
 | 并发语义 | 默认、显式 `--jobs` 与 env 覆写均不超过动态上限 | 放大 `--jobs 1` | `tests/unit/test_see1796_entry_caps.py`、`tests/unit/test_see1796_dynamic_budget.py` |
 | `--dry-run` | 只读预览 | 排队、登记租约、创建文件 | `tests/unit/test_see1796_dryrun_and_disclosure.py` |
 | 账本 | 活租约只按 flock 判死 | 超卖：承诺总量超过上限 | `tests/integration/test_see1796_cross_process_budget.py` |
@@ -74,6 +74,5 @@ flowchart LR
 
 ## 6. 已知限制
 
-- `mutation/executor.py` 的 `_impl_parallel_envelope` 与 `run_mutation_files` 圈复杂度大于 15；由 SEE-1814 重构一并治理（Owner 2026-12-26 裁决）。
 - `perf.open_command_scope()` 无配对保护：同线程嵌套 `cli.main` 时内层释放会关掉外层作用域；仓内产品路径无此形态。
 - 旧版 gqt 进程与其它负载不入账，只经可用内存与 `load1` 间接计入预算。

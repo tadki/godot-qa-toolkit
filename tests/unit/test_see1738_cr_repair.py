@@ -25,21 +25,22 @@ class TestSerialEntryFace:
     """CR-M1：串行入口（`--jobs 1` / `--mutation` / `--lines`）的命令输出
     与并行入口同面——gut_diagnostics 与 summary.host_wait 投影进 summary；
     两个入口的当次 run 累积面（诊断 / 基线报错集 / 差集披露旗标 / timing
-    history）都从零开始。"""
+    history）都从零开始。
 
-    def _args(self, project_root: str = "."):
-        return SimpleNamespace(
-            dry_run=True, files=["src/x.gd"], project_root=project_root,
-            budget=10, timeout=10, tests=None, mutation=None, lines=None,
-            mutation_warning=None, timeout_factor=1.0, mutate_all=False,
-            worker_channel=None, select_mode="line", no_kill_bail=False,
-            no_reuse_coverage=False, check_baseline=False,
-            fail_on_red_baseline=False, intolerant_tests=None,
-            auto_prepare=False, break_on_baseline_failure=False)
+    SEE-1814：串行编排入口由 CLI 串行体迁入 executor 公开入口
+    `run_mutation_serial`；`_serial_entry` 的实参与原 `_args()` 逐项
+    对应（dry-run、budget=10、timeout=10、默认选面 line、旗标全缺省）。
+    """
+
+    def _serial_entry(self, project_root: str):
+        from godot_qa_toolkit.mutation import executor
+        return executor.run_mutation_serial(
+            "src/x.gd", project_root, budget=10, timeout_s=10, dry_run=True,
+            mutation_warning=None, timeout_factor=1.0,
+            binary_kind="gd", select_mode="line")
 
     def test_projects_diagnostics_and_host_wait(self, monkeypatch, tmp_path):
-        from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import host_wait, runner
+        from godot_qa_toolkit.mutation import executor, host_wait, runner
 
         def fake_run(**kw):
             # 串行入口先清零累积面，再由 run 收集——诊断与等待上限解析
@@ -51,8 +52,8 @@ class TestSerialEntryFace:
                                         "samples": 0})
             return {"file": "src/x.gd", "summary": {}}
 
-        monkeypatch.setattr(runner, "run_mutation", fake_run)
-        r = cli._run_mutation_serial_body(self._args(str(tmp_path)), "gd")
+        monkeypatch.setattr(executor, "run_mutation", fake_run)
+        r = self._serial_entry(str(tmp_path))
         assert r["summary"]["gut_diagnostics"] == [
             {"source": "godot", "level": "error", "text": "SCRIPT ERROR: x"}]
         assert r["summary"]["host_wait"]["ms"] == 120000
@@ -61,8 +62,7 @@ class TestSerialEntryFace:
             self, monkeypatch, tmp_path):
         """§SPEC-023(c)/§SPEC-024：串行入口绑定登记表运行号、装载落盘
         样本，并把本轮登记表投影进 summary.hang_events。"""
-        from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import host_wait, hang_registry, runner
+        from godot_qa_toolkit.mutation import executor, host_wait, hang_registry, runner
         key = host_wait.face_key("res://tests/")
         hang_registry.reset_local()
         host_wait.reset_history()
@@ -81,8 +81,8 @@ class TestSerialEntryFace:
             seen["derived"] = host_wait.derive_wait_ms(key)
             return {"file": "src/x.gd", "summary": {}}
 
-        monkeypatch.setattr(runner, "run_mutation", fake_run)
-        r = cli._run_mutation_serial_body(self._args(str(tmp_path)), "gd")
+        monkeypatch.setattr(executor, "run_mutation", fake_run)
+        r = self._serial_entry(str(tmp_path))
         assert seen["run_id"], "串行入口必须绑定登记表运行号（§SPEC-023(c)）"
         events = r["summary"].get("hang_events")
         assert events and events[0]["site"] == "s#0", r["summary"]
@@ -92,20 +92,18 @@ class TestSerialEntryFace:
         host_wait.reset_history()
 
     def test_no_face_when_accumulators_empty(self, monkeypatch):
-        from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import host_wait, runner
-        monkeypatch.setattr(runner, "run_mutation",
+        from godot_qa_toolkit.mutation import executor, host_wait, runner
+        monkeypatch.setattr(executor, "run_mutation",
                             lambda **kw: {"file": "src/x.gd",
                                           "summary": {}})
         runner._LAST_GUT_DIAGNOSTICS.clear()
         host_wait.adopt_resolution(None)
-        r = cli._run_mutation_serial_body(self._args(), "gd")
+        r = self._serial_entry(".")
         assert "gut_diagnostics" not in r["summary"], "无诊断零键增量"
         assert "host_wait" not in r["summary"], "无解析零键增量"
 
     def test_run_state_resets_at_entry(self, monkeypatch, tmp_path):
-        from godot_qa_toolkit import cli
-        from godot_qa_toolkit.mutation import host_wait, runner
+        from godot_qa_toolkit.mutation import executor, host_wait, runner
         runner._LAST_GUT_DIAGNOSTICS.append({"source": "stale"})
 
         host_wait.record_normal_run("glob:x", 1234)
@@ -117,8 +115,8 @@ class TestSerialEntryFace:
             seen["history"] = dict(host_wait._HISTORY)
             return {"file": "src/x.gd", "summary": {}}
 
-        monkeypatch.setattr(runner, "run_mutation", fake_run)
-        cli._run_mutation_serial_body(self._args(str(tmp_path)), "gd")
+        monkeypatch.setattr(executor, "run_mutation", fake_run)
+        self._serial_entry(str(tmp_path))
         assert seen == {"diag": [], "history": {}}
 
 

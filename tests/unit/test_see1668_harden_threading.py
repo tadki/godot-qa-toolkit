@@ -423,7 +423,7 @@ class TestBaselineBreakTriggerThreading:
         assert captured["baseline_break_trigger"] == EXPLICIT_TRIGGER
         assert captured["break_on_baseline_failure"] is True
 
-    def test_cli_serial_body_forwards_trigger(self, monkeypatch):
+    def test_cli_serial_body_forwards_trigger(self, monkeypatch, tmp_path):
         """CLI 串行路径：触发旗标名同样显式下发。"""
         captured = {}
 
@@ -431,11 +431,15 @@ class TestBaselineBreakTriggerThreading:
             captured.update(kwargs)
             return {"ok": True, "summary": {}}
 
-        monkeypatch.setattr(runner_mod, "run_mutation", spy)
+        monkeypatch.setattr(exec_mod, "run_mutation", spy)
+        # SEE-1814：串行入口在 executor；--select full + --jobs 1 保证
+        # 派发落串行分支（非 dry 下 --select full 免映射准备）。
+        proj, target = _gd_project(tmp_path)
         args = build_parser().parse_args(
-            ["mutation", "a.gd", "--project-root", "/p", "--jobs", "1",
+            ["mutation", str(target), "--project-root", str(proj),
+             "--jobs", "1", "--select", "full",
              "--fail-on-red-baseline"])
-        cli._run_mutation_serial(args, "linux")
+        cli.cmd_mutation(args)
         assert captured["baseline_break_trigger"] == EXPLICIT_TRIGGER
         assert captured["break_on_baseline_failure"] is True
 

@@ -1,8 +1,9 @@
-"""SEE-1772 §SPEC-006：mutation 执行（串行与并行的分派、串行编排、
-旗标归一）。
+"""SEE-1772 §SPEC-006：mutation 执行（串行与并行的分派、旗标归一）。
 
-从 cli.py 抽出：dispatch 判定、串行执行体与旗标归一；`mutation` 域与
-`timing` 的依赖按需在函数内延迟导入。"""
+从 cli.py 抽出：dispatch 判定与旗标归一；`mutation` 域与 `timing` 的依赖
+按需在函数内延迟导入。SEE-1814：串行编排（TimingStore 构造、run 从零、
+串行档租约、诊断尾投影）归 executor 核心入口 `run_mutation_serial`，本
+模块只做路由判定与实参组装。"""
 
 from __future__ import annotations
 
@@ -53,10 +54,52 @@ def _reuse_coverage_flag(args: argparse.Namespace) -> bool:
     （不再注册，传参即 argparse exit 2）——prefilter 无旗标即默认开。"""
     return not getattr(args, "no_reuse_coverage", False)
 
+def _dispatch_mutation_serial(args: argparse.Namespace, files: "list[str]",
+                              binary_kind: str,
+                              command_started_monotonic: "float | None",
+                              break_flag: bool, break_trigger: str,
+                              select_lines: "list[int] | None") -> dict:
+    """串行分支的实参组装与调用，自 `_dispatch_mutation` 原位抽出
+    （SEE-1814 §SPEC-005 可选治理 b，零行为：传出的实参集合、求值顺序
+    与调用目标——调用时导入的 `executor.run_mutation_serial` 桩点——
+    逐项不变）。
+
+    卡尺面判定与原串行体同式：按旗标是否出现判，不随 select_ids 的
+    真值折叠（`--mutation ""` 与 `--lines` 并存时仍持串行租约）。单文件
+    串行面恒为 flat CLI 契约、jobs 恒 1（SEE-1589 A-M3 同源）；多位点
+    `--lines` 的显式 `--jobs > 1` 并行在 runner 内编排。"""
+    from .mutation.executor import run_mutation_serial
+    _caliper = ((getattr(args, "mutation", None) is not None
+                 or getattr(args, "lines", None) is not None)
+                and getattr(args, "mutation", None) is None
+                and int(getattr(args, "jobs", 0) or 0) > 1)
+    return run_mutation_serial(
+        files[0], args.project_root,
+        command_started_monotonic=command_started_monotonic,
+        precomputed_plan=getattr(args, "_mutation_plan", None),
+        budget=args.budget, timeout_s=args.timeout, dry_run=args.dry_run,
+        tests_glob=args.tests,
+        binary_kind=binary_kind, mutation_warning=args.mutation_warning,
+        timeout_factor=args.timeout_factor, mutate_all=args.mutate_all,
+        select_ids=([args.mutation] if getattr(args, "mutation", None)
+                    else None),
+        select_lines=select_lines,
+        reuse_coverage=_reuse_coverage_flag(args),
+        worker_channel=True if getattr(args, "worker_channel", False) else None,
+        select_mode=getattr(args, "select_mode", "line"),
+        break_on_baseline_failure=break_flag,
+        baseline_break_trigger=break_trigger,
+        kill_bail=_kill_bail_flag(args), jobs=getattr(args, "jobs", None),
+        caliper=_caliper)
+
 def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
                        command_started_monotonic: "float | None" = None
                        ) -> dict:
     """mutation 子命令派发（串行 / 并发编排两径，<800/复杂度纪律拆分）。
+
+    SEE-1814：串行编排本体（TimingStore 构造、run 从零、串行档租约、诊断
+    尾投影）在 executor 公开入口 `run_mutation_serial`；本函数只判定路由
+    并组装实参。
 
     SEE-1773 A3：旗标开关的会话槽注入在 cmd_mutation 全程包裹（plan 门
     与 prepare 阶段先于本函数消费开关），本函数只读不写槽。"""
@@ -76,8 +119,9 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
                                     "target file"}],
         }
     # SEE-1587：--lines 规格在此早解析（非法规格 = 参数错误契约，先于任何
-    # GUT/预热）；解析结果随串行/编排路径下发。
-    _ = _parsed_select_lines(args)
+    # GUT/预热）；解析结果随串行/编排路径下发。§SPEC-005 可选治理 (a)：
+    # 此处恰一次求值，串行分支复用同一结果（原 :118 二次解析已删）。
+    select_lines = _parsed_select_lines(args)
     # SEE-1413：--jobs 缺省时单文件同样走并发切片路径（默认并行）；显式
     # --jobs 1 在 executor 内强制串行。串行快路径仅留给显式串行请求。
     _warn_mutation_timeout(args)
@@ -89,19 +133,22 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
     if getattr(args, "select_mode", "line") in ("line", "fn") and not selecting \
             and not args.tests:
         multi_concurrency = True
+    _break_flag, _break_trigger = _baseline_break_config(args)
     if not multi_concurrency:
-        return _run_mutation_serial(args, binary_kind,
-                                    command_started_monotonic=command_started_monotonic)
+        # §SPEC-005 可选治理 (b)：实参组装与调用抽至模块级
+        # `_dispatch_mutation_serial`，传出的实参与调用先后逐项不变。
+        return _dispatch_mutation_serial(
+            args, files, binary_kind, command_started_monotonic,
+            _break_flag, _break_trigger, select_lines)
     from .mutation.executor import run_mutation_files
     # SEE-1413：timing store 只喂退串行路径的 run_mutation（与原串行
-    # 快路径同接线）；并发分片路径不接线（worker 分片跳过 store 读写
-    # 是既有 SPEC-005/L1 契约，adaptive timeout 语义不静默丢失）。
+    # 快路径同接线）；并发分片路径不接线（worker 分片跳过 store
+    # 读写是既有 SPEC-005/L1 契约，adaptive timeout 语义不静默丢失）。
     timing_store = None
     if not args.dry_run and len(files) == 1:
         timing_store = TimingStore(args.project_root, files[0],
                                    "mutation", args.tests,
                                    binary_kind=binary_kind)
-    _break_flag, _break_trigger = _baseline_break_config(args)
     result = run_mutation_files(
         files, args.project_root,
         command_started_monotonic=command_started_monotonic,
@@ -125,91 +172,4 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
         envelope = result
         result = envelope["results"][0]
         result["summary"].setdefault("jobs", envelope["jobs"])
-    return result
-
-def _run_mutation_serial(args: argparse.Namespace, binary_kind: str,
-                         command_started_monotonic: "float | None" = None
-                         ) -> dict:
-    """串行快路径入口（C3-R9 开关注入已上收 dispatch 的 run_switches
-    会话槽——直接调用本函数的测试不再经过 dispatch，槽为空时域消费点
-    按 env 用户配置面回退，与改前旗标缺省形态一致）。"""
-    return _run_mutation_serial_body(args, binary_kind,
-                                     command_started_monotonic=command_started_monotonic)
-
-def _run_mutation_serial_body(args: argparse.Namespace,
-                              binary_kind: str,
-                              command_started_monotonic: "float | None" = None
-                              ) -> dict:
-    from .mutation.runner import run_mutation
-    from .timing import TimingStore
-
-    # SEE-1769 ①g（§SPEC-010）：plan 门的 static_plan 结果下发复用
-    # （--jobs 1 dry-run 链路与编排路径同源，整 run 恰一次计算）。
-    precomputed_plan = getattr(args, "_mutation_plan", None)
-
-    # SEE-1356 L1：SPEC-009 dry-run 跳过 timing store 读写。
-    timing_store = None
-    if not args.dry_run:
-        timing_store = TimingStore(args.project_root, args.files[0],
-                                   "mutation", args.tests,
-                                   binary_kind=binary_kind)
-    _break_flag, _break_trigger = _baseline_break_config(args)
-    # SEE-1738 CR-L：串行入口与并行入口同口径的当次 run 从零——诊断累积
-    # 面 / 基线报错集 / 差集披露旗标 / timing history 都不得跨 run 沿用
-    # （并行入口在 executor.run_mutation_files 里清；此前串行入口只清
-    # 前三者之外的都不清，同进程多次 run 会互相污染）。
-    # SEE-1772 §SPEC-007 I17：run 从零收口 run_lifecycle.reset_run_state。
-    from .mutation.run_lifecycle import reset_run_state
-    reset_run_state(args.project_root)
-    # SEE-1796 2A：串行面经 perf.lease_scope 持 mutation_serial 租约。
-    from contextlib import nullcontext as _nullc
-    from .gutexec import perf
-    _sel = (getattr(args, "mutation", None) is not None
-            or getattr(args, "lines", None) is not None)
-    _caliper = (_sel and getattr(args, "mutation", None) is None
-                and int(getattr(args, "jobs", 0) or 0) > 1)
-    _req = {"entry": "mutation_serial", "units": {"engine": 1},
-            "timeout_s": int(args.timeout or 600), "project_root": args.project_root}
-    _scope = (_nullc((None, None)) if _caliper
-              else perf.lease_scope(_req, args.dry_run))
-    with _scope as (_hold, _dry_block):
-        result = run_mutation(
-                file_path=args.files[0],
-                project_root=args.project_root,
-                command_started_monotonic=command_started_monotonic,
-                budget=args.budget,
-                timeout_s=args.timeout,
-                dry_run=args.dry_run,
-                tests_glob=args.tests,
-                precomputed_plan=precomputed_plan,
-                timing_store=timing_store,
-                binary_kind=binary_kind,
-                mutation_warning=args.mutation_warning,
-                timeout_factor=args.timeout_factor,
-                mutate_all=args.mutate_all,
-                select_ids=([args.mutation] if getattr(args, "mutation", None)
-                            else None),
-                select_lines=_parsed_select_lines(args),
-                reuse_coverage=_reuse_coverage_flag(args),
-                worker_channel=True if getattr(args, "worker_channel", False) else None,
-                # §SPEC-012：串行/卡尺与编排路径同源遵守 --select（SEE-1587 默认
-                # line），不可静默退化全脸（HIGH-1 修复点）。
-                select_mode=getattr(args, "select_mode", "line"),
-                break_on_baseline_failure=_break_flag,
-                baseline_break_trigger=_break_trigger,
-                kill_bail=_kill_bail_flag(args),
-                # SEE-1726 §SPEC-004：多位点 `--lines` 的 `--jobs` 并行在 runner 内
-                # 编排（显式 >1 才并行；`--jobs 1`/单点 `--mutation` 保持串行面）。
-                jobs=getattr(args, "jobs", None),
-            )
-        if _hold is not None:
-            result["summary"]["perf"] = _hold.disclosure()
-        elif _dry_block is not None:
-            result["summary"]["perf"] = _dry_block
-    result["summary"].setdefault("jobs", 1)
-    # SEE-1738 CR-M1 + SEE-1772 §SPEC-007 I17：尾投影收口
-    # run_lifecycle.project_run_diagnostics（gut_diagnostics/hang_events/
-    # host_wait 三键，与并行投影同口径）。
-    from .mutation.run_lifecycle import project_run_diagnostics
-    project_run_diagnostics(result["summary"])
     return result

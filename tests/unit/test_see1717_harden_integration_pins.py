@@ -558,10 +558,13 @@ def test_cli_dispatch_calls_timeout_warn(monkeypatch):
     calls: list = []
     monkeypatch.setattr(cli_mutation_run, "_warn_mutation_timeout",
                         lambda args: calls.append(args))
-    monkeypatch.setattr(cli_mutation_run, "_run_mutation_serial",
-                        _raise_sentinel)
+    monkeypatch.setattr(executor, "run_mutation_serial", _raise_sentinel)
+    # SEE-1814：串行入口在 executor；补齐派发层串行分支求值的实参字段。
     args = types.SimpleNamespace(files=["a.gd"], jobs=1, mutation=None,
-                                 lines=None, tests=None, select_mode="full")
+                                 lines=None, tests=None, select_mode="full",
+                                 project_root="/p", dry_run=True, budget=1,
+                                 timeout=60, mutation_warning=50,
+                                 timeout_factor=2.0, mutate_all=False)
     with pytest.raises(RuntimeError, match="sentinel"):
         cli._dispatch_mutation(args, "linux")
     assert len(calls) == 1

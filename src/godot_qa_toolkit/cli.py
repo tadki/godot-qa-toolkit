@@ -59,8 +59,7 @@ from .cli_mutation import (  # noqa: F401 — 再导出
 )
 from .cli_mutation_run import (  # noqa: F401 — 再导出
     _baseline_break_config, _dispatch_mutation, _kill_bail_flag,
-    _parsed_select_lines, _reuse_coverage_flag, _run_mutation_serial,
-    _run_mutation_serial_body, _warn_mutation_timeout,
+    _parsed_select_lines, _reuse_coverage_flag, _warn_mutation_timeout,
 )
 from .cli_measure_risk import (  # noqa: F401 — 再导出
     _load_performance_input, _measure_risk_map_warmup, _risk_core_tests_error,

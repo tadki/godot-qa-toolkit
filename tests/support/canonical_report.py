@@ -36,6 +36,11 @@ class FakeGodot:
         # 非测试执行类子进程（compile 探针/cp 建 shadow 等）真实执行
         if "gut_cmdln.gd" not in cmd:
             return self.real_run(*a, **k)
+        # SEE-1810 保真度（DEF-4）：槽化后插桩文本与钩子只在执行根
+        # （`--path` 槽）内——取证按执行根，缺省回落构造根
+        from tests.support.execroot import exec_root_of
+
+        exec_root = exec_root_of(cmd, self.root)
         on_gdir = ".gqt-run-" in cmd  # acceptance 私有套件臂
         # §SPEC-063b：合成 GUT 运行流输出（脚本头 + `* test_name` 行），
         # 使 acceptance 对账五项可按 manifest 判定（R2/R3 流程对账非空转）
@@ -43,7 +48,7 @@ class FakeGodot:
         if on_gdir:
             m = re.search(r"-gdir=res://(\S+)/generated", cmd)
             if m:
-                gen = self.root / m.group(1) / "generated"
+                gen = exec_root / m.group(1) / "generated"
                 parts = []
                 for man_path in sorted(gen.glob("*.manifest.json")):
                     man = json.loads(man_path.read_text(encoding="utf-8"))
@@ -58,19 +63,19 @@ class FakeGodot:
             # （脚本头 + `* test_name` 行）——空输出会触发零执行证据门，
             # 而真实引擎恒打印测试流。
             parts = []
-            for gd in sorted((self.root / "tests").rglob("test_*.gd")):
-                rel = gd.relative_to(self.root).as_posix()
+            for gd in sorted((exec_root / "tests").rglob("test_*.gd")):
+                rel = gd.relative_to(exec_root).as_posix()
                 parts.append("res://" + rel)
                 for name in re.findall(r"^func\s+(test_\w+)",
                                        gd.read_text(encoding="utf-8"),
                                        re.M):
                     parts.append("* " + name)
             flow = "\n".join(parts)
-        pg = self.root / "project.godot"
+        pg = exec_root / "project.godot"
         self.pg_at_gut.append(pg.read_text(encoding="utf-8")
                               if pg.is_file() else "")
         self.flusher_at_gut.append(
-            (self.root / "addons" / "gqt_cov_flusher.gd").is_file())
+            (exec_root / "addons" / "gqt_cov_flusher.gd").is_file())
         env = k.get("env") or {}
         xdg = env.get("XDG_DATA_HOME")
         if xdg:
@@ -79,8 +84,8 @@ class FakeGodot:
             dest = Path(xdg) / "godot" / "app_userdata" / proj
             dest.mkdir(parents=True, exist_ok=True)
         else:
-            dest = self.root
-        for gd in self.root.glob("src_game/*.gd"):
+            dest = exec_root
+        for gd in exec_root.glob("src_game/*.gd"):
             src = gd.read_text(encoding="utf-8")
             # runtime-pid sink 形态：`qa-coverage-hits-<uuid>-` +
             # str(OS.get_process_id()) + `-<key8>.txt`

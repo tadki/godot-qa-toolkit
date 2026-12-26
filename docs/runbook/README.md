@@ -26,6 +26,7 @@ front and a full command reference at the end.
 | Guards | `measure arch` / `parity` / `registry-diff` | [guards.md](guards.md) |
 | `doctor` | Install consistency self-check | [doctor.md](doctor.md) |
 | `gut` | Run a GUT test selection through the unified execution entry | [gut.md](gut.md) |
+| Performance budget | How gqt caps workers and engines by free memory and CPU load; budget failures; host-level backstop | [perf-budget.md](perf-budget.md) |
 
 ## Command tree
 
@@ -104,6 +105,7 @@ There is no engine memory cap.
 | Wait | Explicit override | When the cap is hit |
 |---|---|---|
 | Engine slot — every engine launch that takes a slot waits on the cross-process gate (capacity `GQT_GLOBAL_GODOT_SLOTS`, default `max(2, cpu//2)`) | `GQT_GATE_WAIT_TIMEOUT_S` | the engine is not started; reported as `gate_wait_timeout` |
+| Budget — a command asks the performance budget for workers and engines before it runs; it queues when the machine is short of memory or CPU headroom | none (capped at `min(gate wait, 180s)`) | the command does not start; `failures[].reason` is `budget_wait_timeout`, or `budget_unavailable` when the ledger root is unusable; see [perf-budget.md](perf-budget.md) |
 | Map lock — `.qa-cache/attribution-map.json.lock`, taken by every map renewal | `GQT_MAP_LOCK_WAIT_TIMEOUT_S` | `MapLockWaitTimeoutError` → `ok=false`, exit `1`; never continues without the lock |
 | Map renewal, total — `measure map-update`, and the renewal run by `mutation` / `measure` preparation | `map-update --renew-budget <s>`, else `GQT_MAP_RENEW_BUDGET_S` | already spent at entry → `renewal budget exceeded`, nothing started; otherwise each leg's timeout is clamped to what remains. A renewal that completed is never turned into a failure |
 

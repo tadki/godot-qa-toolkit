@@ -351,17 +351,23 @@ def test_increment_fallback_artifact_is_line_primary(tmp_path, monkeypatch):
             argv = a[0]
             if "gut_cmdln.gd" in " ".join(argv):
                 import re
+                # SEE-1810 保真度（DEF-4）：槽化后插桩文本与钩子只在
+                # 执行根（`--path` 槽）内——取证按执行根，缺省回落构造根
+                from tests.support.execroot import exec_root_of
+
+                cmd = " ".join(argv)
+                exec_root = exec_root_of(cmd, project)
                 env = k.get("env") or {}
                 xdg = env.get("XDG_DATA_HOME")
                 if xdg:
-                    pg = (project / "project.godot").read_text("utf-8")
+                    pg = (exec_root / "project.godot").read_text("utf-8")
                     name = re.search(
                         r'config/name\s*=\s*"([^"]+)"', pg).group(1)
                     dest = (Path(xdg) / "godot" / "app_userdata" / name)
                     dest.mkdir(parents=True, exist_ok=True)
                 else:
-                    dest = project
-                for gd in project.glob("src_game/*.gd"):
+                    dest = exec_root
+                for gd in exec_root.glob("src_game/*.gd"):
                     src = gd.read_text(encoding="utf-8")
                     probes = sorted(set(re.findall(
                         r"__qa_cov_probe_m_[0-9a-f]{8}\[(\d+)\] = 1", src)),
@@ -376,7 +382,7 @@ def test_increment_fallback_artifact_is_line_primary(tmp_path, monkeypatch):
                          f"qa-coverage-attr-{uuid}-555-{key8}.txt").write_text(
                             f"test 0\ncnt 0 {len(probes)}\n{fn}"
                             "ph 0 0 0 0\n", encoding="utf-8")
-                hook = project / "addons" / "gqt_cov_pre_hook.gd"
+                hook = exec_root / "addons" / "gqt_cov_pre_hook.gd"
                 if hook.is_file():
                     for m in re.finditer(
                             r'qa-cov-attr-tests-([0-9a-f-]{8,36})-',

@@ -118,11 +118,11 @@ def test_jobs_cap_invalid_warns_on_stderr(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "invalid" in err and ENV_JOBS_CAP in err
 
-def test_jobs_cap_default_floor_under_low_cpu(monkeypatch):
+def test_jobs_cap_default_floor_under_low_cpu(monkeypatch, pin_perf_cores):
     """低核机器（SEE-1796 §SPEC-018 动态单源）：cpu=2 → 权重 1 → D=1，
     jobs_cap 取 D（受限快照下 ≤ D），default_jobs 仍保底 1 路——
     旧静态公式 max(2, cpu//2) 的「恒 2」已随动态化退场。"""
-    monkeypatch.setattr(executor.os, "cpu_count", lambda: 2)
+    pin_perf_cores(2)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
     monkeypatch.delenv(ENV_JOBS_CAP, raising=False)
     assert executor.jobs_cap() == 1          # D=1（2 核 × 0.75 → 权重 1）
     assert executor.default_jobs(None) == 1  # §SPEC-018：2 核保底 1 路

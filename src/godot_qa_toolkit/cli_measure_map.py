@@ -89,7 +89,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # invalid_reason）、原因，并写明地图已更新、GUT 臂结果保留（决策 25：
     # 两臂解耦，地图照常装填）。「本次产物」= 本次 run 执行了续新/创建
     # （already_fresh = 本次什么都没做，输出保持既有契约逐字节相同）。
-    gh_state = (doc.get("arms_state") or {}).get("gherkin") or {}
+    gh_state = _gherkin_arm_state(doc)
     if gh_state.get("state") == "invalid" and \
             not outcome.get("already_fresh", False):
         return cli_envelope._emit(_map_update_invalid_payload(mode, reason, view,
@@ -105,6 +105,9 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     return cli_envelope._emit({"tool": "measure.map-update", "ok": True,
                   "summary": summary,
                   "failures": []})
+
+def _gherkin_arm_state(doc) -> dict:
+    return (doc.get("arms_state") or {}).get("gherkin") or {}
 
 def _map_update_invalid_payload(mode, reason, view, outcome,
                                 gh_state: dict) -> dict:

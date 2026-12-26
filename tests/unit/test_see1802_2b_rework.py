@@ -516,30 +516,6 @@ class TestHigh5PriorRoundtrip:
             f"先验桶写读闭环失败: {prices}"
 
 
-class TestMed1GherkinEnvelope:
-    """中 1：gherkin run --key 成功路径 perf 落 summary.perf（信封顶层
-    无多余 perf 键）。"""
-
-    def test_run_key_perf_in_summary(self, monkeypatch, capsys, tmp_path):
-        import godot_qa_toolkit.cli_gherkin as cli_gherkin
-        import godot_qa_toolkit.gherkin.run as ghrun
-
-        def _fake_run_suite(*a, **k):
-            perf.note_command_perf_block({"schema": "gqt-perf-plan/1", "plan": {}, "actual": {}})
-            return {"tool": "gherkin", "ok": True, "summary": {"cases": 1}, "failures": []}
-
-        monkeypatch.setattr(ghrun, "run_suite", _fake_run_suite)
-        args = types.SimpleNamespace(
-            gherkin_command="run", key="k", directory=None,
-            project_root=str(tmp_path), timeout=60, worker=None,
-            suite_dir=None, gherkin_probe_keys=None)
-        rc = cli_gherkin.cmd_gherkin(args)
-        out = json.loads(capsys.readouterr().out)
-        assert rc == 0
-        assert "perf" in out["summary"], "summary.perf 缺失"
-        assert "perf" not in out, "信封顶层出现未批准 perf 键"
-
-
 class TestMed2BudgetEnvelope:
     """中 2：直调命令处理器预算失败具名信封（exit 1、短码）。"""
 

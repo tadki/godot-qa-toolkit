@@ -428,13 +428,14 @@ def _worker_exempt_baseline(root: Path, ir: dict, exempt: list[dict],
     """worker 通道未变异基线轮：短命常驻进程送一请求（mutant_id=
     exempt_baseline，IR 为未变异原文），判完即弃——与 mutant 轮长驻通道
     分离，保持差分对照路径互不干扰。返回 (failing, executed)。"""
-    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
-    # gate_wait_timeout，不计通过）
-    gate = _perf.engine_gate("cold", GlobalGodotGate)(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
+    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名 gate_wait_timeout，不计通过）
+    gate = _perf.engine_gate("cold", GlobalGodotGate)(
+        str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
     try:
         gate.__enter__()
     except (GateWaitTimeoutError, _perf.EngineSlotDenied) as e:
-        why = (f"godot gate wait exceeded ({e.cap_s}s, {e.source})" if isinstance(e, GateWaitTimeoutError) else f"perf engine gate denied ({e})")
+        why = (f"godot gate wait exceeded ({e.cap_s}s, {e.source})"
+               if isinstance(e, GateWaitTimeoutError) else f"perf engine gate denied ({e})")
         raise GherkinRunError(
             f"gate_wait_timeout: {why} for exempt baseline worker — engine never started (named, not a pass)") from e
     try:
@@ -713,13 +714,14 @@ def _run_worker_channel(root: Path, ir: dict, mutants: list[Mutant],
     `--timeout` 语义：每轮 verdict 等待上限 = timeout_s，超时即
     _WorkerDead → 剩余 mutant 记 run_error。
     """
-    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名
-    # gate_wait_timeout，不计通过）
-    gate = _perf.engine_gate("cold", GlobalGodotGate)(str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
+    # SEE-1720 H-5：worker 引擎执行期间占槽位、等槽有上限（超限具名 gate_wait_timeout，不计通过）
+    gate = _perf.engine_gate("cold", GlobalGodotGate)(
+        str(root), wait_timeout_s=resolve_gate_wait_s(timeout_s)[0])
     try:
         gate.__enter__()
     except (GateWaitTimeoutError, _perf.EngineSlotDenied) as e:
-        why = (f"godot gate wait exceeded ({e.cap_s}s, {e.source})" if isinstance(e, GateWaitTimeoutError) else f"perf engine gate denied ({e})")
+        why = (f"godot gate wait exceeded ({e.cap_s}s, {e.source})"
+               if isinstance(e, GateWaitTimeoutError) else f"perf engine gate denied ({e})")
         raise GherkinRunError(
             f"gate_wait_timeout: {why} for mutant-round worker — engine never started (named, not a pass)") from e
     try:

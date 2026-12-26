@@ -519,7 +519,18 @@ def _read_registries(root: Path, run_uuid: str, xdg_homes: list[str],
                      consume: bool = True
                      ) -> tuple[dict[int, dict[int, str]], dict[int, dict[int, str]]]:
     """§SPEC-083：读回每进程组合注册表 `qa-cov-attr-tests-<uuid>-<pid>.txt`
-    → ({pid: {slot: identity}}, {pid: {slot: identity}})（test/script 分表）。"""
+    → ({pid: {slot: identity}}, {pid: {slot: identity}})（test/script 分表）。
+
+    回放接缝站点（`registries`）打在本函数上——只承载判定读；耗时采集
+    的 consume=False 旁读走 `_read_registries_peek`（SEE-1810 DEF-5：
+    该读是本 PR 新增的非判定消费，不占录制件条目、不进回放序）。"""
+    return _read_registries_peek(root, run_uuid, xdg_homes, consume)
+
+
+def _read_registries_peek(root: Path, run_uuid: str, xdg_homes: list[str],
+                          consume: bool = True
+                          ) -> tuple[dict[int, dict[int, str]],
+                                     dict[int, dict[int, str]]]:
     name = f"qa-cov-attr-tests-{run_uuid}-*.txt"
     tests: dict[int, dict[int, str]] = {}
     scripts: dict[int, dict[int, str]] = {}
@@ -527,3 +538,115 @@ def _read_registries(root: Path, run_uuid: str, xdg_homes: list[str],
         _accumulate_registry_lines(
             (tests.setdefault(pid, {}), scripts.setdefault(pid, {})), text)
     return tests, scripts
+
+
+def _accumulate_duration_lines(table: dict, text: str) -> None:
+    """耗时 sink 行写入 {slot: usec}：JSON 对象（键 = 槽位下标字符串）；
+    解析失败整文件跳过（耗时是增益数据，不阻断判定）。"""
+    import json as _json
+
+    try:
+        doc = _json.loads(text)
+    except ValueError:
+        return
+    if not isinstance(doc, dict):
+        return
+    for k, v in doc.items():
+        try:
+            table[int(k)] = int(v)
+        except (TypeError, ValueError):
+            continue
+
+
+def read_attr_durations(root: Path, run_uuid: str, xdg_homes: list[str],
+                        consume: bool = True
+                        ) -> dict[int, dict[int, int]]:
+    """SEE-1805 §3.5：读回每进程耗时 sink
+    `qa-cov-attr-dur-<uuid>-<pid>.json` → {pid: {slot: 驻留微秒}}。"""
+    name = f"qa-cov-attr-dur-{run_uuid}-*.json"
+    out: dict[int, dict[int, int]] = {}
+    for pid, text in _iter_attr_sinks(root, run_uuid, name, xdg_homes,
+                                      consume):
+        _accumulate_duration_lines(out.setdefault(pid, {}), text)
+    return out
+
+
+def _slot_identity(raw) -> str:
+    """注册表值 → 身份（``"kind\\tidentity"`` 或裸身份）。"""
+    raw = str(raw)
+    return raw.partition("\t")[2] if "\t" in raw else raw
+
+
+def _join_slot_usecs(tables, pid, by_slot) -> "list[tuple[str, float]]":
+    """单 pid：注册表 join 耗时 → ``[(identity, seconds)]``（slot 无记录
+    跳过）。"""
+    joined: "list[tuple[str, float]]" = []
+    for lane_table in (tables[0], tables[1]):
+        for slot, usec in (by_slot or {}).items():
+            raw = (lane_table.get(pid) or {}).get(int(slot))
+            if not raw:
+                continue
+            joined.append((_slot_identity(raw),
+                           float(usec) / 1_000_000.0))
+    return joined
+
+
+def durations_by_identity(tables: tuple, durations: dict
+                          ) -> dict[str, float]:
+    """槽位驻留 → 身份耗时（秒）：注册表 `slot → "kind\\tidentity"` join
+    耗时 `{pid: {slot: usec}}`；同身份多 pid 取最大值（同一轮同一身份的
+    重复驻留不叠加）。"""
+    out: dict[str, float] = {}
+    for pid, by_slot in (durations or {}).items():
+        for ident, seconds in _join_slot_usecs(tables, pid, by_slot):
+            if ident not in out or seconds > out[ident]:
+                out[ident] = seconds
+    return out
+
+
+def persist_duration_summary(project_root, run_uuid: str,
+                             xdg_homes: list[str], *,
+                             consume: bool = True) -> dict:
+    """SEE-1805 §3.5：耗时采集落盘（xdg 清理前调）——读耗时 sink 与
+    注册表（consume=False 不动调用方自己的读回），join 身份后原子 merge
+    写 `<root>/.qa-cache/attr-durations-latest.json`
+    （{"runs": {uuid: {"wall_ts", "durations"}}}）。返回写入条目数。"""
+    import json as _json
+    import time as _time
+
+    root = Path(project_root)
+    tables = _read_registries_peek(root, run_uuid, xdg_homes, consume=False)
+    durations = read_attr_durations(root, run_uuid, xdg_homes,
+                                    consume=consume)
+    entries = durations_by_identity(tables, durations)
+    if not entries:
+        return {}
+    summary_path = root / ".qa-cache" / "attr-durations-latest.json"
+    doc: dict = {"runs": {}}
+    try:
+        doc = _json.loads(summary_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {"runs": {}}
+    if not isinstance(doc, dict) or not isinstance(doc.get("runs"), dict):
+        doc = {"runs": {}}
+    doc["runs"][str(run_uuid)] = {"wall_ts": round(_time.time(), 6),
+                                  "durations": entries}
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    import os as _os
+    import tempfile as _tempfile
+
+    fd, tmp = _tempfile.mkstemp(dir=str(summary_path.parent),
+                                prefix=".attr-durations.", suffix=".tmp")
+    try:
+        with _os.fdopen(fd, "w", encoding="utf-8") as f:
+            _json.dump(doc, f, ensure_ascii=False, sort_keys=True)
+            f.flush()
+            _os.fsync(f.fileno())
+        _os.replace(tmp, str(summary_path))
+    except BaseException:
+        try:
+            _os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return entries

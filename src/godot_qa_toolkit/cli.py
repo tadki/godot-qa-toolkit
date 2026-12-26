@@ -221,8 +221,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "source the verdict baseline still comes from the map")
     m.add_argument("--jobs", type=int, default=None,
                    help="worker pool size for per-file AND per-mutant slicing (a single "
-                        "file is sliced per-mutant too); default = max(2, cpu//2); --jobs 1 "
-                        "forces serial; values above the effective concurrency are disclosed "
+                        "file is sliced per-mutant too); default = the dynamic cap from "
+                        "the performance budget (free memory and CPU load; env "
+                        "GQT_MUTATION_JOBS_CAP can only lower it); --jobs 1 forces "
+                        "serial; values above the effective concurrency are disclosed "
                         "(requested_jobs + jobs_limit_reason)")
     m.add_argument("--select", dest="select_mode", default="line",
                    choices=["line", "fn", "file", "full"],
@@ -341,13 +343,15 @@ def build_parser() -> argparse.ArgumentParser:
                      help="prior measurement report path: fids whose covered lines differ are "
                           "routed to the unstable lane (no score)")
     can.add_argument("--shard-width", type=int, default=6,
-                     help="gut_full parallel shard count (1 = sequential)")
+                     help="gut_full parallel shard count (1 = sequential); the effective "
+                          "value is capped by the performance budget")
     can.add_argument("--gherkin-repeats", type=int, default=3,
                      help="gherkin arm repetition cap, used only with --gherkin-adaptive "
                           "(default 3, floor 1); without it the arm runs one round per shard "
                           "group")
     can.add_argument("--gherkin-shards", type=int, default=4,
-                     help="gherkin parallel shard count")
+                     help="gherkin parallel shard count; the effective value is capped "
+                          "by the performance budget")
     can.add_argument("--shard-log-dir", default=None,
                      help="retain per-shard full logs and raw sink copies")
     can.add_argument("--evidence-dir", default=None,
@@ -413,11 +417,13 @@ def build_parser() -> argparse.ArgumentParser:
     inc.add_argument("--shard-width", type=str, default=None,
                      help="gut_full parallel shard count for map renewal "
                           "(1 = sequential; default 6; env "
-                          "GQT_MAP_SHARD_WIDTH overrides the default)")
+                          "GQT_MAP_SHARD_WIDTH overrides the default); the effective "
+                          "value is capped by the performance budget")
     inc.add_argument("--gherkin-shards", type=str, default=None,
                      help="gherkin parallel shard count for map renewal "
                           "(1 = sequential; default 4; env "
-                          "GQT_MAP_GHERKIN_SHARDS overrides the default)")
+                          "GQT_MAP_GHERKIN_SHARDS overrides the default); the effective "
+                          "value is capped by the performance budget")
     inc.add_argument("--godot-bin", default=None,
                      help="explicit godot binary for the toolchain probe")
     inc.set_defaults(func=cmd_measure_map_update)
@@ -575,9 +581,10 @@ def build_parser() -> argparse.ArgumentParser:
                          "omitted = the full audit face (res://tests/ recursive); "
                          "paths outside the project root are named-rejected")
     gr.add_argument("--jobs", type=gutrun_jobs_type, default=None,
-                    help="shard count upper bound; default = max(2, cpu//2) (same formula "
-                         "as the engine concurrency gate); --jobs 1 is a single serial "
-                         "shard; values below 1 are a usage error")
+                    help="shard count upper bound; default = max(2, cpu//2) requested "
+                         "(same formula as the engine concurrency gate), capped by the "
+                         "performance budget; --jobs 1 is a single serial shard; values "
+                         "below 1 are a usage error")
     gr.add_argument("--timeout", type=int, default=600,
                     help="per-shard GUT timeout seconds (default 600, same as gqt mutation)")
     _add_godot_bin_arg(gr)

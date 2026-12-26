@@ -677,3 +677,123 @@ class TestOomScoreAdjPolicy:
         with perf.hold(plan2) as h:
             h.pool(self._SpyPool, max_workers=2)
         assert self._SpyPool.captured["initargs"][2] == 500
+
+
+class TestHardenLedgerAndClampSites:
+    """§SPEC-015 位点判别补充（Harden）：过期票回收、扩容 CPU 维拒绝、
+    force_k1 单份授予。"""
+
+    class _FakePool:
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result(fn(item))
+            return f
+
+    def test_expired_ticket_reaped_by_real_ask(self, tmp_path, monkeypatch):
+        """`_scan_locked` 过期票对端清理（flock 仍被持有也摘）：实跑 ask
+        扫描后过期票文件消失（预览只读不摘见跨进程判据）。"""
+        import fcntl
+        import os
+
+        root = tmp_path / "root"
+        (root / "leases").mkdir(parents=True)
+        (root / "coordinator.lock").touch()
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(root))
+        ticket = root / "leases" / "u_expired.lock"
+        header = {"k": "t", "seq": 2, "pid": os.getpid(), "mem": 0,
+                  "cpu": 0, "need_mem": 4608, "ts": 1.0, "dl": 0.0,
+                  "id": "expired"}
+        blob = json.dumps(header).encode("utf-8")
+        ticket.write_bytes(blob + b" " * (256 - len(blob)))
+        fd = os.open(str(ticket), os.O_RDWR)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            plan = perf.ask({"entry": "gut_run", "units": {"shard": 1},
+                             "requested_jobs": 1, "timeout_s": 60,
+                             "snapshot": dict(BIG)})
+            with perf.hold(plan):
+                pass
+            assert plan["decision"] == "run"
+        finally:
+            os.close(fd)
+        assert not ticket.exists(), "过期票必须被实跑扫描摘除"
+
+    def test_upgrade_denied_by_cpu_dimension(self, tmp_path, monkeypatch):
+        """扩容 CPU 维拒绝：内存有余、CPU 维 `allowed` 不足时不得升档
+        （`cpu_ok` 必须参与拒绝；仅查 room_self 会静默超卖 CPU）。"""
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(tmp_path / "bcpu"))
+        tight_mem = {"sampled_at": 1.0, "mem_total_mib": 26624,
+                     "mem_available_mib": 11000, "load1": 0.0,
+                     "load5": 0.0, "cores": 16}
+        roomy = {"sampled_at": 1.0, "mem_total_mib": 26624,
+                 "mem_available_mib": 24000, "load1": 0.0,
+                 "load5": 0.0, "cores": 16}
+        plan = perf.ask({"entry": "gut_run", "units": {"shard": 4},
+                         "requested_jobs": 4, "timeout_s": 600,
+                         "snapshot": dict(tight_mem)})
+        assert plan["decision"] == "run"
+        assert plan["effective"]["granted"] == 2, plan["effective"]
+        clock = {"t": 0.0}
+        calls = {"n": 0}
+
+        def sequenced_sampler():
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                return dict(roomy)  # 重看拟合：内存/CPU 都够升 1 片
+            # 扩容检查：load1=12 → 外部负载折减后 CPU 维只剩 4 权重 < 4+2
+            return dict(roomy, load1=12.0)
+
+        with perf.hold(plan, clock=lambda: clock["t"],
+                       sampler=sequenced_sampler) as h:
+            clock["t"] = 45.0
+            h.dispatch(self._FakePool(), lambda x: x, [0])
+            clock["t"] = 106.0
+            h.dispatch(self._FakePool(), lambda x: x, [1])
+            assert h.current() == 2, "CPU 维不足时不得升档"
+            actual = h.disclosure()["actual"]
+            assert actual["upgrades"] == 0, actual
+            assert actual.get("upgrades_denied") == 1, actual
+            assert perf.peek_committed_or_zeros()["mem_mib"] == \
+                1920 + 2 * 2688
+        assert perf.peek_committed_or_zeros()["mem_mib"] == 0
+
+    def test_force_k1_profiles_grant_single_unit(self):
+        """force_k1 档（mutation_serial / gherkin_run / measure_diagnose）
+        请求多单位时只授予 1 份（串行档语义）。"""
+        for entry, unit in (("mutation_serial", "engine"),
+                            ("gherkin_run", "engine"),
+                            ("measure_diagnose", "engine")):
+            plan = perf.ask({"entry": entry, "units": {unit: 5},
+                             "requested_jobs": 5, "timeout_s": 60,
+                             "preview": True,
+                             "snapshot": dict(FIXED_SNAPSHOT)})
+            assert plan["decision"] == "run", (entry, plan)
+            assert plan["effective"]["granted"] == 1, (entry, plan)
+            assert plan["run"]["engine_slots"] == 1, (entry, plan)
+
+    def test_extend_lease_identity_mismatch_denies_upgrade(
+            self, tmp_path, monkeypatch):
+        """租约头身份失配（磁盘文件被换名重建）→ extend 拒绝升档、不抛
+        （inode 核对护住「改头写到别人文件」向量）。"""
+        root = tmp_path / "bext"
+        monkeypatch.setenv("GQT_PERF_BUDGET_DIR", str(root))
+        plan = perf.ask({"entry": "gut_run", "units": {"shard": 2},
+                         "requested_jobs": 4, "timeout_s": 600,
+                         "snapshot": dict(BIG)})
+        assert plan["decision"] == "run"
+        lease_file = next(iter((root / "leases").glob("u_*.lock")))
+        blob = lease_file.read_bytes()
+        lease_file.unlink()
+        lease_file.write_bytes(blob)
+        clock = {"t": 0.0}
+
+        with perf.hold(plan, clock=lambda: clock["t"],
+                       sampler=lambda: dict(BIG)) as h:
+            clock["t"] = 45.0
+            h.dispatch(self._FakePool(), lambda x: x, [0])
+            clock["t"] = 106.0
+            h.dispatch(self._FakePool(), lambda x: x, [1])
+            assert h.current() == 2, "租约身份失配时不得升档"
+            assert h.disclosure()["actual"].get("upgrades_denied") == 1
+        assert perf.peek_committed_or_zeros()["mem_mib"] == 0

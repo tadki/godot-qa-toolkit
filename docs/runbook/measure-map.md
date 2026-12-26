@@ -71,7 +71,9 @@ GQT_MAP_SHARD_WIDTH=1 GQT_MAP_GHERKIN_SHARDS=1 \
   `gherkin_shards`, `gherkin_shards_source`, `global_godot_slots`, and
   `global_godot_slots_source`, including when `already_fresh=true`. The CLI
   flag beats its `GQT_MAP_*` environment variable, which beats the default;
-  `1` means sequential. Shard width is the requested per-arm fan-out, while
+  `1` means sequential. Shard width is the requested per-arm fan-out: the
+  performance budget clamps the effective width to what the machine can grant
+  ([perf-budget.md](perf-budget.md)), while
   `GQT_GLOBAL_GODOT_SLOTS` remains the independent cross-process engine cap;
   the smaller side limits actual parallelism. See the
   [measure-map contract](../contracts/measure-map.md) for source strings and
@@ -146,6 +148,12 @@ GQT_MAP_SHARD_WIDTH=1 GQT_MAP_GHERKIN_SHARDS=1 \
   unclassifiable changes abort by name instead of falling back.
 
 Field-level definitions: [measure-map contract](../contracts/measure-map.md).
+
+## Ledger records and read queries
+
+With `.qa-cache/ledger-v1/heads.json` present, records in the ledger are the attribution fact source and `attribution-map.json` is exported from them only when both the six-factor plan and ledger records are fresh. `increment.mode` and `increment.reason` enums are unchanged. If only ledger records are stale, a successful renewal reports `summary.mode="increment"` with `summary.reason="ledger_records_stale"`. Python `refresh()` returns `outcome["ledger_fallback"]` (reason `ledger_records_unfilled_full_fallback`) when its one-time full fallback runs, also stored in `heads.meta.ledger_fallback`; this block is not added to CLI `summary`.
+
+Python consumers also get `map_contract.line_to_features(root, rel, line)` (returns tests and features plus separate fixture `script_windows`, marking stale hits in `expired_*` and `gherkin_stale` without dropping data; `MapView.line_to_features` delegates to it) and `map_contract.select_tests(root, changed_files)` (returns `scripts`, `expired_unfilled`, and `sources` from `record` / `declared` / `static`). `view(root)` still raises `MapContractError` when stale, with `.mismatches` and `.stale_records` attached. `status(root)` adds `mismatches` and `stale_records` keys when a ledger exists and omits them without one.
 
 ## Failure semantics
 

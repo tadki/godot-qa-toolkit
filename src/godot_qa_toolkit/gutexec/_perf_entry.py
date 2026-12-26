@@ -38,7 +38,11 @@ _COMMAND_PERF_BLOCK: list = []
 
 def note_command_perf_block(block: dict) -> None:
     """登记本命令的 perf 披露块（核心运行模块调用；重复登记以最后
-    一次为准；非 dict 忽略）。"""
+    一次为准；非 dict 忽略）。§SPEC-023 R2（M2）：仅在命令作用域开启
+    （CLI 命令进行中）时进入全局槽——库直调（无作用域）核心登记只走
+    各自 outcome 通道，不进入统一出口投影，防串块。"""
+    if not command_scope_open():
+        return
     if isinstance(block, dict):
         _COMMAND_PERF_BLOCK[:] = [block]
 
@@ -52,6 +56,32 @@ def clear_command_perf_block() -> None:
     """清空命令级披露登记（统一出口读后清；`release_entry_plan` 亦清，
     防跨命令残留）。"""
     _COMMAND_PERF_BLOCK.clear()
+
+
+# SEE-1811 §SPEC-023 R2（M2）：命令作用域开关——CLI 命令开始（入口门）
+# 时开 scope 并清遗留登记；命令结束（release_entry_plan / _emit 读后）
+# 关 scope 并清。库直调核心登记只在 scope 开启时进入全局槽——直调路径
+# 的遗留登记（库直调未消费、异常中断、上一个处理器）因此不会串进下一个
+# 处理器调用的 summary.perf。
+_COMMAND_SCOPE_OPEN: list = []
+
+
+def open_command_scope() -> None:
+    """开启命令作用域并清遗留登记（CLI 统一入口门在命令开始时调用）。"""
+    _COMMAND_SCOPE_OPEN[:] = [True]
+    _COMMAND_PERF_BLOCK.clear()
+
+
+def close_command_scope() -> None:
+    """关闭命令作用域并清登记（release_entry_plan / 测试隔离复位）。"""
+    _COMMAND_SCOPE_OPEN.clear()
+    _COMMAND_PERF_BLOCK.clear()
+
+
+def command_scope_open() -> bool:
+    """命令作用域是否开启（CLI 命令进行中；库直调核心登记据此判定是否
+    进入全局槽）。"""
+    return bool(_COMMAND_SCOPE_OPEN)
 
 
 def plan_stack_push(plan: dict) -> None:
@@ -382,9 +412,9 @@ def release_entry_plan() -> None:
     命中已有窗口时 gate 只 push `(plan, None)` 复用标记，pop 到标记仅
     清栈、不动外层 Hold；幂等（空栈直接返回）。"""
     token = _ENTRY_PLAN.pop() if _ENTRY_PLAN else None
-    # SEE-1811 §SPEC-023：命令级披露登记随命令生命周期清空（防同进程
-    # 下一命令读到残留块）。
-    clear_command_perf_block()
+    # SEE-1811 §SPEC-023：命令级披露登记随命令生命周期清空并关 scope
+    # （防同进程下一命令读到残留块）。
+    close_command_scope()
     if token is None:
         return
     hold_obj = token[1]
@@ -523,50 +553,69 @@ def _cli_entry_request(args) -> "dict | None":
     （doctor / 地图族——地图族 acquire 点在业务层新鲜度预检之后，
     入口门不得预扣）。"""
     cmd = getattr(args, "command", None)
-    gcmd = getattr(args, "gherkin_command", None)
-    mcmd = getattr(args, "measure_command", None)
     root = getattr(args, "project_root", None)
     timeout = int(getattr(args, "timeout", 0) or 600)
     jobs = getattr(args, "jobs", None)
     if cmd == "mutation":
-        preview = bool(getattr(args, "dry_run", False))
-        if int(jobs or 0) == 1 and not preview:
-            return {"entry": "mutation_serial", "units": {"engine": 1},
-                    "requested_jobs": 1, "timeout_s": timeout,
-                    "project_root": root}
-        width = int(jobs) if jobs else _dynamic_cap("mutation")
-        return {"entry": "mutation", "units": {"pool_worker": width},
-                "requested_jobs": int(jobs) if jobs else width,
-                "timeout_s": timeout, "project_root": root,
-                "preview": preview}
+        return _mutation_entry_request(args, root, timeout, jobs)
     if cmd == "gut":
-        width = int(jobs) if jobs else _dynamic_cap("gut_run")
-        return {"entry": "gut_run", "units": {"shard": width},
-                "requested_jobs": int(jobs) if jobs else width,
-                "timeout_s": timeout, "project_root": root}
-    if cmd == "gherkin" and gcmd in ("run", "mutate"):
+        return _gut_entry_request(root, timeout, jobs)
+    if cmd == "gherkin":
+        return _gherkin_entry_request(args, root, timeout)
+    if cmd == "measure":
+        return _measure_entry_request(args, root, timeout)
+    return None
+
+
+def _mutation_entry_request(args, root, timeout: int, jobs) -> dict:
+    preview = bool(getattr(args, "dry_run", False))
+    if int(jobs or 0) == 1 and not preview:
+        return {"entry": "mutation_serial", "units": {"engine": 1},
+                "requested_jobs": 1, "timeout_s": timeout,
+                "project_root": root}
+    width = int(jobs) if jobs else _dynamic_cap("mutation")
+    return {"entry": "mutation", "units": {"pool_worker": width},
+            "requested_jobs": int(jobs) if jobs else width,
+            "timeout_s": timeout, "project_root": root,
+            "preview": preview}
+
+
+def _gut_entry_request(root, timeout: int, jobs) -> dict:
+    width = int(jobs) if jobs else _dynamic_cap("gut_run")
+    return {"entry": "gut_run", "units": {"shard": width},
+            "requested_jobs": int(jobs) if jobs else width,
+            "timeout_s": timeout, "project_root": root}
+
+
+def _gherkin_entry_request(args, root, timeout: int) -> "dict | None":
+    gcmd = getattr(args, "gherkin_command", None)
+    if gcmd in ("run", "mutate"):
         return {"entry": f"gherkin_{gcmd}", "units": {"engine": 1},
                 "requested_jobs": 1, "timeout_s": timeout,
                 "project_root": root}
-    if cmd == "measure" and mcmd == "run":
+    if gcmd == "compile":
+        return _static_entry_request(root, timeout)
+    return None
+
+
+def _measure_entry_request(args, root, timeout: int) -> "dict | None":
+    mcmd = getattr(args, "measure_command", None)
+    if mcmd == "run":
         return measure_run_request(
             root, int(getattr(args, "shard_width", 0) or 6),
             int(getattr(args, "gherkin_shards", 0) or 4), timeout,
             bool(getattr(args, "arms_parallel", False)))
-    if cmd == "measure" and mcmd == "diagnose":
+    if mcmd == "diagnose":
         return {"entry": "measure_diagnose", "units": {"engine": 1},
                 "requested_jobs": 1, "timeout_s": timeout,
                 "project_root": root}
-    if cmd == "measure" and mcmd == "parity":
+    if mcmd == "parity":
         # §2.5 B 行（SEE-1803 第 3 轮）：parity 池计划——门先问登记、
         # 业务层 resolve 复用同形请求（一次命令恰一份租约）；宽=既有上限 8。
         return {"entry": "parity", "units": {"ast_worker": 8},
                 "requested_jobs": 8, "timeout_s": timeout,
                 "project_root": root}
-    if cmd == "gherkin" and gcmd == "compile":
-        return _static_entry_request(root, timeout)
-    if cmd == "measure" and mcmd in ("suite", "scope", "complexity",
-                                     "arch", "registry-diff"):
+    if mcmd in ("suite", "scope", "complexity", "arch", "registry-diff"):
         return _static_entry_request(root, timeout)
     return None
 
@@ -599,10 +648,10 @@ def cli_entry_gate(args) -> "dict | None":
     理函数）。同线程已有活动窗口（嵌套 `cli.main`）→ 复用不新 ask，只
     压 `(window_plan, None)` 复用标记（SEE-1803 H6：不叠加租约登记，
     内层退出仅清标记）。preview（--dry-run）零 hold 零排队零账本。
-    SEE-1811 §SPEC-023 R2（M2）：命令开始时清空命令级披露登记——防
-    同进程先前的库直调核心登记串进本命令信封。"""
+    SEE-1811 §SPEC-023 R2（M2）：命令开始时开启命令作用域并清空命令级
+    披露登记——防同进程先前的库直调核心登记串进本命令信封。"""
     from .perf import ask, hold as _hold
-    clear_command_perf_block()
+    open_command_scope()
     window = thread_window_plan()
     if window is not None:
         # SEE-1803 H6：嵌套 cli.main 命中已有窗口——压入 (window_plan,

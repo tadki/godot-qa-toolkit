@@ -187,11 +187,11 @@ class TestExecutorWiring:
             lambda root, timeout_s=60, tests_glob=None: (0, "pass [passed]"))
 
     def test_small_target_auto_serial_with_priors(
-            self, tmp_path, monkeypatch, capsys):
+            self, tmp_path, monkeypatch, capsys, pin_perf_cores):
         """有先验的小目标（total > jobs）：自动退串行，prewarm 之前仲裁。"""
         proj, target = _write_project(tmp_path, GD_WIDE)
         _write_priors(proj, FX_R1_PRIORS)
-        monkeypatch.setattr(executor.os, "cpu_count", lambda: 4)
+        pin_perf_cores(4)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
         self._sealed(monkeypatch)
         warm = {"n": 0}
         monkeypatch.setattr(

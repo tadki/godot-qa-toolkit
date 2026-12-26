@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "9dbc4041",
+  "gqt_commit": "06ec82ee",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -21,7 +21,7 @@
   ".gqt-scope.json": "684d03aff114aa20ee08f9795e3e458aa208ed7bb88e9b5f18b00469beb78bfd",
   ".gutconfig.json": "bec765d4d95d406260a1c8b3bbd678b3d735b1c09d81af28520f1d56c8c60abc",
   ".qa-cache/.gitignore": "cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b",
-  ".qa-cache/attribution-map.json": "a8029a9317d0acdcf5165f69299a256c7a031a6a7b31eff7ff36b8c7ffac202f",
+  ".qa-cache/attribution-map.json": "ad083687a45287f6e44b455816f54907e97396b8d74e638811f763f455b471c9",
   "addons/gqt_gherkin/features/demo.feature": "63142f358deb7daf06a820b69fedeecab6497d8376eccd62f97d1155df48e77a",
   "addons/gqt_gherkin/harness.gd": "ce8dbf92b6480a96592d11c0cc9ebe9104fa82c4f4a2803adb963452895c49bc",
   "addons/gqt_gherkin/harness.gd.uid": "0a8b760a08d04ca10824ed5b55c68750c201ea000983d79eb2daa1adb275c936",
@@ -87,7 +87,7 @@
    "payload": {
     "__pairs__": [
      [
-      2851703,
+      3524774,
       {
        "seen": {
         "__set__": [
@@ -145,7 +145,7 @@
     {
      "__pairs__": [
       [
-       2851703,
+       3524774,
        {
         "__pairs__": [
          [
@@ -156,7 +156,7 @@
        }
       ],
       [
-       2851899,
+       3524995,
        {
         "__pairs__": [
          [
@@ -171,7 +171,7 @@
     {
      "__pairs__": [
       [
-       2851703,
+       3524774,
        {
         "__pairs__": [
          [
@@ -182,7 +182,7 @@
        }
       ],
       [
-       2851899,
+       3524995,
        {
         "__pairs__": [
          [
@@ -321,8 +321,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 862,
-     "reload_ms": 293
+     "gut_ms": 624,
+     "reload_ms": 192
     },
     "bail_info": null,
     "skip_red_info": {
@@ -429,8 +429,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 484,
-     "reload_ms": 9
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -541,8 +541,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
-     "reload_ms": 8
+     "gut_ms": 494,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -662,8 +662,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 485,
-     "reload_ms": 12
+     "gut_ms": 498,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -754,8 +754,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 483,
-     "reload_ms": 13
+     "gut_ms": 500,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -857,8 +857,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 485,
-     "reload_ms": 10
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -960,8 +960,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 11
+     "gut_ms": 498,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1063,8 +1063,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 484,
-     "reload_ms": 11
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1166,8 +1166,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 6
+     "gut_ms": 499,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1278,8 +1278,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 7
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1390,8 +1390,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 7
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1493,8 +1493,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 7
+     "gut_ms": 494,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1585,8 +1585,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 7
+     "gut_ms": 503,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1689,7 +1689,7 @@
     ],
     "timings": {
      "gut_ms": 489,
-     "reload_ms": 8
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1791,8 +1791,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 482,
-     "reload_ms": 8
+     "gut_ms": 499,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1883,8 +1883,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 483,
-     "reload_ms": 17
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1975,8 +1975,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 8
+     "gut_ms": 495,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2067,8 +2067,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 6
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2159,8 +2159,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
-     "reload_ms": 6
+     "gut_ms": 494,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2251,8 +2251,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
-     "reload_ms": 5
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2292,5 +2292,5 @@
   },
   "marked": "3/3"
  },
- "semantic_digest": "f3dfc930ff94f1eccdf4cf912e5c6f8ac0c9c3fc0fd43b0592ba6f5d595935d6"
+ "semantic_digest": "91b23c440c96db79c87bdcb539c0b7d9d2e960f7a63da50fcdce2056d3c6aeb0"
 }

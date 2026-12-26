@@ -231,9 +231,9 @@ class TestSpec002Plan:
             ["res://tests/unit/test_a.gd"]
 
     def test_default_jobs_max2_cpu_half(self, tmp_path, fakes,
-                                        monkeypatch):
+                                        monkeypatch, pin_perf_cores):
         proj = make_proj(tmp_path, scripts=("a", "b", "c", "d", "e"))
-        monkeypatch.setattr(gutrun.os, "cpu_count", lambda: 8)
+        pin_perf_cores(8)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
         rc, out = _run(_argv(proj))
         assert rc == 0
         shards = out["summary"]["plan"]["shards"]  # SEE-1796 2B：默认按 D（8 核 D=3）切 [2,2,1]

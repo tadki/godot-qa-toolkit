@@ -5,7 +5,7 @@
  "provenance": {
   "godot_version": "4.6.2.stable.official.71f334935",
   "gut_version": "9.6.0",
-  "gqt_commit": "9dbc4041",
+  "gqt_commit": "06ec82ee",
   "binary_kind": "linux",
   "generated_by": "python3 tests/integration/record_c3r6_replay.py --case all"
  },
@@ -21,7 +21,7 @@
   ".gqt-scope.json": "684d03aff114aa20ee08f9795e3e458aa208ed7bb88e9b5f18b00469beb78bfd",
   ".gutconfig.json": "bec765d4d95d406260a1c8b3bbd678b3d735b1c09d81af28520f1d56c8c60abc",
   ".qa-cache/.gitignore": "cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b",
-  ".qa-cache/attribution-map.json": "a8029a9317d0acdcf5165f69299a256c7a031a6a7b31eff7ff36b8c7ffac202f",
+  ".qa-cache/attribution-map.json": "ad083687a45287f6e44b455816f54907e97396b8d74e638811f763f455b471c9",
   "addons/gqt_gherkin/features/demo.feature": "63142f358deb7daf06a820b69fedeecab6497d8376eccd62f97d1155df48e77a",
   "addons/gqt_gherkin/harness.gd": "ce8dbf92b6480a96592d11c0cc9ebe9104fa82c4f4a2803adb963452895c49bc",
   "addons/gqt_gherkin/harness.gd.uid": "0a8b760a08d04ca10824ed5b55c68750c201ea000983d79eb2daa1adb275c936",
@@ -72,7 +72,7 @@
    "payload": {
     "__pairs__": [
      [
-      2855190,
+      3530632,
       {
        "seen": {
         "__set__": [
@@ -130,7 +130,7 @@
     {
      "__pairs__": [
       [
-       2855190,
+       3530632,
        {
         "__pairs__": [
          [
@@ -149,7 +149,7 @@
     {
      "__pairs__": [
       [
-       2855190,
+       3530632,
        {
         "__pairs__": [
          [
@@ -264,8 +264,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 723,
-     "reload_ms": 259
+     "gut_ms": 529,
+     "reload_ms": 145
     },
     "bail_info": null,
     "skip_red_info": {
@@ -373,7 +373,7 @@
     ],
     "timings": {
      "gut_ms": 493,
-     "reload_ms": 6
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -483,8 +483,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 6
+     "gut_ms": 500,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -603,8 +603,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 5
+     "gut_ms": 502,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -694,8 +694,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 7
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -796,8 +796,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 6
+     "gut_ms": 494,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -898,8 +898,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 6
+     "gut_ms": 507,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1000,8 +1000,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 499,
-     "reload_ms": 6
+     "gut_ms": 495,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1103,7 +1103,7 @@
     ],
     "timings": {
      "gut_ms": 492,
-     "reload_ms": 7
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1213,8 +1213,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 7
+     "gut_ms": 507,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1324,8 +1324,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 482,
-     "reload_ms": 12
+     "gut_ms": 500,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1426,8 +1426,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 505,
-     "reload_ms": 5
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1517,8 +1517,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 481,
-     "reload_ms": 5
+     "gut_ms": 494,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1619,8 +1619,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 504,
-     "reload_ms": 5
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1721,8 +1721,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 5
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1812,8 +1812,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 5
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -1914,8 +1914,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 6
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2016,8 +2016,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 5
+     "gut_ms": 496,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2118,8 +2118,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 5
+     "gut_ms": 496,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2209,8 +2209,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 501,
-     "reload_ms": 5
+     "gut_ms": 495,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2233,259 +2233,6 @@
     "wait_s": null,
     "gut_diagnostics": []
    }
-  },
-  {
-   "site": "measurement_gut",
-   "sig": {
-    "root": "{SHADOW}",
-    "gut_args": [
-     "-gdir=res://tests",
-     "-gpre_run_script=res://addons/gqt_cov_pre_hook.gd"
-    ]
-   },
-   "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{GQT-TMP}/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_fill_00.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_01.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_02.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_green.gd\n\u001b[0m* test_pos\n* test_neg\n* test_zero\n\u001b[1m3/3 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_r8_mixed.gd\n\u001b[0m* test_mixed_pass\n* test_mixed_fail\n\u001b[31m    [Failed]:  \u001b[0mmixed fail\n      at line 6\n\u001b[1m1/2 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_red_always.gd\n\u001b[0m* test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_r8_mixed.gd\n\u001b[0m- test_mixed_fail\n\u001b[31m    [Failed]:  \u001b[0mmixed fail\n          at line 6\n\u001b[4m\nres://tests/test_red_always.gd\n\u001b[0m- test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n          at line 5\n\nTotals\n------\nScripts               6\nTests                 9\nPassing Tests         7\nFailing Tests         2\nAsserts            8/10\nTime {T}s\n\n\n\u001b[31m---- 2 failing tests ----\n\u001b[0m\n",
-   "err": ""
-  },
-  {
-   "site": "measurement_gut",
-   "sig": {
-    "root": "{ROOT}",
-    "gut_args": [
-     "-gdir=res://tests"
-    ]
-   },
-   "rc": 1,
-   "out": "Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org\n\n---  GUT  ---\n\u001b[1m[INFO]:  \u001b[0musing [{HOME}/home-case_d/xdg/data/godot/app_userdata/r6] for temporary output.\nGodot version:  4.6.2\nGUT version:  9.6.0\n\u001b[4m\n\nres://tests/test_fill_00.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_01.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_fill_02.gd\n\u001b[0m* test_fill\n\u001b[1m1/1 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_green.gd\n\u001b[0m* test_pos\n* test_neg\n* test_zero\n\u001b[1m3/3 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_r8_mixed.gd\n\u001b[0m* test_mixed_pass\n* test_mixed_fail\n\u001b[31m    [Failed]:  \u001b[0mmixed fail\n      at line 6\n\u001b[1m1/2 passed.\n\u001b[0m\u001b[4m\n\nres://tests/test_red_always.gd\n\u001b[0m* test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n      at line 5\n\u001b[1m0/1 passed.\n\u001b[0m\n\n\n\n\u001b[33m==============================================\n\u001b[0m\u001b[33m= Run Summary\n\u001b[0m\u001b[33m==============================================\n\u001b[0m\u001b[4m\nres://tests/test_r8_mixed.gd\n\u001b[0m- test_mixed_fail\n\u001b[31m    [Failed]:  \u001b[0mmixed fail\n          at line 6\n\u001b[4m\nres://tests/test_red_always.gd\n\u001b[0m- test_red_always\n\u001b[31m    [Failed]:  \u001b[0malways red\n          at line 5\n\nTotals\n------\nScripts               6\nTests                 9\nPassing Tests         7\nFailing Tests         2\nAsserts            8/10\nTime {T}s\n\n\n\u001b[31m---- 2 failing tests ----\n\u001b[0m\n",
-   "err": ""
-  },
-  {
-   "site": "hits_merged",
-   "sig": {
-    "rel": "src/calc_sign.gd"
-   },
-   "hits": [
-    3,
-    4,
-    5,
-    6,
-    7,
-    10,
-    11
-   ],
-   "probes_fired": 7
-  },
-  {
-   "site": "attr_merged",
-   "sig": {
-    "rel": "src/calc_sign.gd"
-   },
-   "payload": {
-    "__pairs__": [
-     [
-      2859755,
-      {
-       "seen": {
-        "__set__": [
-         11,
-         14,
-         7,
-         8,
-         9
-        ]
-       },
-       "cnt": {
-        "__pairs__": [
-         [
-          7,
-          2
-         ],
-         [
-          8,
-          3
-         ],
-         [
-          9,
-          3
-         ],
-         [
-          11,
-          2
-         ],
-         [
-          14,
-          2
-         ]
-        ]
-       },
-       "fn": {
-        "__pairs__": [
-         [
-          0,
-          {
-           "__set__": [
-            14,
-            7,
-            8,
-            9
-           ]
-          }
-         ],
-         [
-          1,
-          {
-           "__set__": [
-            14,
-            7
-           ]
-          }
-         ],
-         [
-          2,
-          {
-           "__set__": [
-            8,
-            9
-           ]
-          }
-         ],
-         [
-          3,
-          {
-           "__set__": [
-            8
-           ]
-          }
-         ],
-         [
-          4,
-          {
-           "__set__": [
-            9
-           ]
-          }
-         ],
-         [
-          5,
-          {
-           "__set__": [
-            11
-           ]
-          }
-         ],
-         [
-          6,
-          {
-           "__set__": [
-            11
-           ]
-          }
-         ]
-        ]
-       },
-       "unattr_counts": {},
-       "phases": [
-        0,
-        0,
-        0,
-        0
-       ]
-      }
-     ]
-    ]
-   }
-  },
-  {
-   "site": "registries",
-   "sig": {
-    "root": "{ROOT}",
-    "run_uuid": "{UUID}",
-    "consume": true
-   },
-   "payload": [
-    {
-     "__pairs__": [
-      [
-       2859755,
-       {
-        "__pairs__": [
-         [
-          1,
-          "res://tests/test_fill_00.gd::test_fill"
-         ],
-         [
-          3,
-          "res://tests/test_fill_01.gd::test_fill"
-         ],
-         [
-          5,
-          "res://tests/test_fill_02.gd::test_fill"
-         ],
-         [
-          7,
-          "res://tests/test_green.gd::test_pos"
-         ],
-         [
-          8,
-          "res://tests/test_green.gd::test_neg"
-         ],
-         [
-          9,
-          "res://tests/test_green.gd::test_zero"
-         ],
-         [
-          11,
-          "res://tests/test_r8_mixed.gd::test_mixed_pass"
-         ],
-         [
-          12,
-          "res://tests/test_r8_mixed.gd::test_mixed_fail"
-         ],
-         [
-          14,
-          "res://tests/test_red_always.gd::test_red_always"
-         ]
-        ]
-       }
-      ]
-     ]
-    },
-    {
-     "__pairs__": [
-      [
-       2859755,
-       {
-        "__pairs__": [
-         [
-          0,
-          "res://tests/test_fill_00.gd"
-         ],
-         [
-          2,
-          "res://tests/test_fill_01.gd"
-         ],
-         [
-          4,
-          "res://tests/test_fill_02.gd"
-         ],
-         [
-          6,
-          "res://tests/test_green.gd"
-         ],
-         [
-          10,
-          "res://tests/test_r8_mixed.gd"
-         ],
-         [
-          13,
-          "res://tests/test_red_always.gd"
-         ]
-        ]
-       }
-      ]
-     ]
-    }
-   ]
   },
   {
    "site": "worker_leg",
@@ -2573,8 +2320,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 667,
-     "reload_ms": 263
+     "gut_ms": 582,
+     "reload_ms": 159
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2681,8 +2428,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 495,
-     "reload_ms": 8
+     "gut_ms": 493,
+     "reload_ms": 5
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2792,8 +2539,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 489,
-     "reload_ms": 8
+     "gut_ms": 490,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -2912,8 +2659,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 7
+     "gut_ms": 507,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3003,8 +2750,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 7
+     "gut_ms": 501,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3105,8 +2852,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 490,
-     "reload_ms": 6
+     "gut_ms": 499,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3207,8 +2954,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 6
+     "gut_ms": 492,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3309,8 +3056,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 492,
-     "reload_ms": 7
+     "gut_ms": 497,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3411,8 +3158,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 493,
-     "reload_ms": 6
+     "gut_ms": 499,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3523,7 +3270,7 @@
     ],
     "timings": {
      "gut_ms": 497,
-     "reload_ms": 6
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3633,8 +3380,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 491,
-     "reload_ms": 6
+     "gut_ms": 493,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3735,8 +3482,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 496,
-     "reload_ms": 4
+     "gut_ms": 507,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3826,8 +3573,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 5
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -3928,8 +3675,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 488,
-     "reload_ms": 6
+     "gut_ms": 501,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4030,7 +3777,7 @@
      ]
     ],
     "timings": {
-     "gut_ms": 500,
+     "gut_ms": 491,
      "reload_ms": 4
     },
     "bail_info": null,
@@ -4121,8 +3868,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 494,
-     "reload_ms": 5
+     "gut_ms": 500,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4223,8 +3970,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 498,
-     "reload_ms": 6
+     "gut_ms": 497,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4325,8 +4072,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 497,
-     "reload_ms": 4
+     "gut_ms": 491,
+     "reload_ms": 3
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4427,8 +4174,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 489,
-     "reload_ms": 6
+     "gut_ms": 508,
+     "reload_ms": 2
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4518,8 +4265,8 @@
      ]
     ],
     "timings": {
-     "gut_ms": 507,
-     "reload_ms": 6
+     "gut_ms": 498,
+     "reload_ms": 4
     },
     "bail_info": null,
     "skip_red_info": {
@@ -4566,5 +4313,5 @@
    "suspect": 0
   }
  },
- "semantic_digest": "7c9b81ff2ae4c132e0db992be31285ef6e2f07a874ab2c23bae4311d983c4c26"
+ "semantic_digest": "496c7151f5f5c79c2ad47aadd256b0de50b03e59c2562a317a5cd865e99dc704"
 }

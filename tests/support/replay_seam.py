@@ -32,10 +32,10 @@ REPLAY_SCHEMA = "gqt-replay/1"
 # 检查位。.godot 必须保留：prewarm 证明的 input/output digest 覆盖导入
 # 缓存树，剪掉会把回放侧的 fresh_skip 打成 re-import 双导入腿（实证）。
 PRUNE_GLOBS = (
-    "addons/gut",
-    ".qa-cache/mutation-pool",
-    ".qa-cache/gqt-godot-slots",
-    ".qa-cache/gqt-mutation-progress",
+    "addons/gut", ".qa-cache/mutation-pool",
+    ".qa-cache/gqt-godot-slots", ".qa-cache/gqt-mutation-progress",
+    # SEE-1813 D-017：隔离槽/插桩备份同属运行期目录——不进模板快照
+    ".qa-cache/gqt-exec-slots", ".qa-cache/gqt-canonical-backups",
 )
 
 
@@ -50,17 +50,13 @@ PRUNE_KEEP = ("addons/gut/plugin.cfg", "addons/gut/version.cfg",
               "addons/gut/gut.gd")
 
 _SLOT_RE = re.compile(r"slot-\d+-\d+-[0-9a-f]+")
-# 影子根/临时根是 mkdtemp 在**进程 TMPDIR**下随机命名的目录——录制机与
-# 回放机的 TMPDIR 前缀不同（R1 返修），归一化必须连同任意前置路径一起
-# 吞掉（仅替换随机名段会把录制机的临时目录前缀留在签名里）。
-# SEE-1705 收口一（§SPEC-005④，返修定稿）：前缀字符类 = 「非引号、非
-# 方括号、非换行」——临时根带空格、@、+ 时仍整体归占位符；引号与日志
-# 行形态 `using [<路径>]` 的 `[`/`]` 是文字与路径的分界，路径之前的同
-# 行文字原样保留（返修证据：`\x1b[1m[INFO]:  \x1b[0musing [` 形态）。
-_SHADOW_ROOT_RE = re.compile(
-    r"(?:[^\"'\n\[\]]*/)?gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
-_GQT_TMP_RE = re.compile(
-    r"(?:[^\"'\n\[\]]*/)?gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
+# 影子根/临时根归一：连同任意前置路径一起吞掉；前缀字符类 = 非引号/
+# 方括号/换行（SEE-1705 收口一）。SEE-1813 线性化：原单体正则的可选
+# 前缀对不含匹配的长单行是平方级回溯（干跑卡死根因）——匹配语义不变，
+# 拆为 tail 锚定匹配 + `_sub_slash_prefix` 线性展开（差分测试见证等价）。
+_SHADOW_TAIL_RE = re.compile(
+    r"gqt-shadow-[A-Za-z0-9_]+-\d+-[A-Za-z0-9_]+")
+_GQT_TAIL_RE = re.compile(r"gqt-(?:incr|shard|user)-[A-Za-z0-9_-]+")
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _GUT_TIME_RE = re.compile(r"\bTime\s+[0-9]+\.[0-9]+s")
@@ -77,6 +73,49 @@ _HOST_SCRIPT_RE = re.compile(r"\.gqt_(beacon|direct)_host_[0-9]+\.gd")
 _GUT_TIMING_MARKER_RE = re.compile(r"(GQT_GUTTIMING gut_ms=)[0-9]+")
 
 
+def _sub_slash_prefix(text: str, tail: "re.Pattern[str]", repl: str) -> str:
+    """`(?:[^"'\\n\\[\\]]*/)?<tail>` 的线性等价 sub：最左起点、贪婪前缀
+    回溯至最右「`/` 紧邻 tail 命中」；逐字节等价 re.sub（差分见证）。"""
+    out, pos, n = [], 0, len(text)
+    while pos < n:
+        if text[pos] in "\"'\n[]":
+            out.append(text[pos])
+            pos += 1
+            continue
+        end = pos
+        while end < n and text[end] not in "\"'\n[]":
+            end += 1
+        occ = []
+        for q in range(pos, end):
+            if text[q] == "g" and text.startswith("gqt-", q):
+                m = tail.match(text, q)
+                if m:
+                    occ.append((q, m.end()))
+        slash = [len(occ)] * (len(occ) + 1)
+        for i in range(len(occ) - 1, -1, -1):
+            q = occ[i][0]
+            nxt = slash[i + 1]
+            slash[i] = nxt if nxt < len(occ) else (
+                i if q > pos and text[q - 1] == "/" else nxt)
+        cur = pos
+        lo = 0
+        while True:
+            j = slash[lo]
+            if j < len(occ) and occ[j][0] > cur:
+                out.append(repl)
+                cur = occ[j][1]
+            elif lo < len(occ):
+                out.append(text[cur:occ[lo][0]] + repl)
+                cur = occ[lo][1]
+            else:
+                break
+            while lo < len(occ) and occ[lo][0] < cur:
+                lo += 1
+        out.append(text[cur:end])
+        pos = end
+    return "".join(out)
+
+
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -88,8 +127,8 @@ def normalize_text(text: str, root: str, home: str) -> str:
     跨临时目录、跨 HOME 稳定。"""
     text = text.replace(root, "{ROOT}").replace(home, "{HOME}")
     text = _SLOT_RE.sub("{SLOT}", text)
-    text = _SHADOW_ROOT_RE.sub("{SHADOW}", text)
-    text = _GQT_TMP_RE.sub("{GQT-TMP}", text)
+    text = _sub_slash_prefix(text, _SHADOW_TAIL_RE, "{SHADOW}")
+    text = _sub_slash_prefix(text, _GQT_TAIL_RE, "{GQT-TMP}")
     text = _UUID_RE.sub("{UUID}", text)
     text = _GUT_TIME_RE.sub("Time {T}s", text)
     text = _HOST_SCRIPT_RE.sub(r".gqt_\1_host_{PID}.gd", text)
@@ -202,17 +241,29 @@ def _import_attr(module_name: str, attr: str):
     return mod, getattr(mod, attr)
 
 
+def _norm_exec_root(v, root: str, home: str) -> str:
+    """槽化执行根身份归一（SEE-1810 DEF-5 保真度）：D12 后引擎腿在
+    `<ROOT>/.qa-cache/gqt-exec-slots/…` 槽内拉起，录制件的语义身份是
+    项目根——槽副本路径折叠回 {ROOT}；其余路径归一不变。站点顺序、
+    gut_args、输出回放校验全部保持。"""
+    v = str(v)
+    marker = str(root).rstrip("/") + "/.qa-cache/gqt-exec-slots/"
+    if v.startswith(marker):
+        v = root
+    return normalize_text(v, root, home)
+
+
 def _sig_mutation_cold_gut(args, kwargs, root: str, home: str) -> dict:
     proj = args[0] if args else kwargs.get("project_root", "")
     tests_glob = args[2] if len(args) > 2 else kwargs.get("tests_glob")
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "tests_glob": tests_glob}
 
 
 def _sig_measurement_gut(args, kwargs, root: str, home: str) -> dict:
     proj = args[0] if args else kwargs.get("project_root", "")
     gut_args = args[1] if len(args) > 1 else kwargs.get("gut_args", [])
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "gut_args": [normalize_text(str(a), root, home)
                          for a in (gut_args or [])]}
 
@@ -236,7 +287,7 @@ def _sig_probe_hits(args, kwargs, root: str, home: str) -> dict:
     # _read_hits(project_root, sink_name, manifest)
     proj = args[0] if args else kwargs.get("project_root", "")
     sink = args[1] if len(args) > 1 else kwargs.get("sink_name")
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "sink": sink}
 
 
@@ -253,7 +304,7 @@ def _sig_registries(args, kwargs, root: str, home: str) -> dict:
     proj = args[0] if args else kwargs.get("project_root", "")
     run_uuid = args[1] if len(args) > 1 else kwargs.get("run_uuid", "")
     consume = args[3] if len(args) > 3 else kwargs.get("consume", True)
-    return {"root": normalize_text(str(proj), root, home),
+    return {"root": _norm_exec_root(proj, root, home),
             "run_uuid": normalize_text(str(run_uuid), root, home),
             "consume": bool(consume)}
 
@@ -638,9 +689,10 @@ _FINGERPRINT_VOLATILE_KEYS = {
 # （文件名嵌项目路径、内容含逐 run 计时）——语义面之外。
 _FINGERPRINT_SKIP_PREFIXES = (".godot/",
                               ".qa-cache/gqt-mutation-resume-v2/",
+                              ".qa-cache/ledger-v1/",
                               # SEE-1754 §SPEC-022：在线动态 ETA 随进度分片
                               # 落盘（逐 run/逐位点更新）——进度面整体不进
-                              # 语义指纹（PRUNE_GLOBS 之外的双保险）。
+                              # 语义指纹（PRUNE_GLOBS 之外的双保险；SEE-1813 D-017 账本同面）。
                               ".qa-cache/gqt-mutation-progress/")
 _FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
                            # §SPEC-023(c)/§SPEC-024：卡住登记表与等待上限
@@ -650,8 +702,8 @@ _FINGERPRINT_SKIP_FILES = (".qa-cache/gqt-prewarm/proof.json",
                            ".qa-cache/host-wait-samples.json",
                            # SEE-1754 §SPEC-019②：正式 run 回填的逐文件
                            # ETA 腿样本（挥发计时缓存，逐 run 增长）——
-                           # 与上同面，不进语义指纹。
-                           ".qa-cache/gqt-mutation-file-timing.json")
+                           # 与上同面，不进语义指纹；SEE-1813 D-017：耗时缓存同面。
+                           ".qa-cache/gqt-mutation-file-timing.json", ".qa-cache/attr-durations-latest.json")
 
 
 def _normalize_map_json(text: str, root: str, home: str) -> str:

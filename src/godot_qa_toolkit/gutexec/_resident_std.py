@@ -158,7 +158,11 @@ class ResidentSession:
             tests_recurse=sel.recurse,
             # SEE-1728 工作项 A：gut run 常驻请求预检剔片（宿主把装载不了
             # 的脚本剔出执行清单，与冷通道同口径；mutation 腿不带此键）。
-            drop_unloadable=True)
+            # 的脚本剔出执行清单，与冷通道同口径；mutation 腿不带此键）。
+            drop_unloadable=True,
+            # SEE-1806 批 6：当前测试标记（宿主按键连五信号；mutation 腿
+            # 缺省 False → req 不带键、字节形态不变）。
+            mark_current_test=request.mark_current_test)
         return self._project(leg, request)
 
     def close(self) -> None:

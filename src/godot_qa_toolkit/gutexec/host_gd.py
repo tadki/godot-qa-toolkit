@@ -406,6 +406,11 @@ func _run_leg(req: Dictionary) -> void:
 		# 腿语义，同一测试在腿内只跑一次）。
 		GutUtils.get_error_tracker().errors.clear()
 		gut._ignore_pause_before_teardown = true
+		# SEE-1806 批 6：当前测试标记（req.mark_current_test 时连
+		# GUT 9.6 五信号维护三键 metas；mutation 腿不带键零变化）。
+		var mark_on := bool(req.get("mark_current_test", false))
+		if mark_on:
+			_gqt_mark_connect(gut)
 		var scripts: Array = req.get("tests_scripts", [])
 		# SEE-1728 工作项 A：gut run 常驻请求（req.drop_unloadable）预检命中
 		# 时把装载不了的脚本剔出执行清单（resp.scripts_dropped 回传），其余
@@ -532,6 +537,8 @@ func _run_leg(req: Dictionary) -> void:
 		resp["test_pass_count"] = t_pass
 		resp["test_fail_count"] = t_fail
 		resp["test_pending_count"] = t_pending
+		if mark_on:
+			_gqt_mark_disconnect(gut)
 		get_root().remove_child(gut)
 		gut.free()
 	resp["timings"]["gut_ms"] = Time.get_ticks_msec() - t_gut
@@ -636,6 +643,69 @@ func _walk_user(path: String, out: Array, depth: int) -> void:
 		out.append(path + fname)
 	for sub in dir.get_directories():
 		_walk_user(path + sub + "/", out, depth + 1)
+
+
+# SEE-1806 批 6：当前测试标记（非插桩运行的「当前测试」读法与
+# 归属钩子同一三键协议：slot>0 -> registry[slot-1]，窗口外 0）。
+var _gqt_mark_reg: Array = []
+var _gqt_mark_idx: Dictionary = {}
+var _gqt_mark_script_key: String = ""
+
+func _gqt_mark_connect(gut: Node) -> void:
+	Engine.set_meta("gqt_cov_ctx_registry", _gqt_mark_reg)
+	Engine.set_meta("gqt_cov_slot", 0)
+	Engine.set_meta("gqt_cov_phase", 0)
+	gut.start_script.connect(_on_mark_start_script)
+	gut.start_test.connect(_on_mark_start_test)
+	gut.end_test.connect(_on_mark_end_test)
+	gut.end_script.connect(_on_mark_end_script)
+	gut.end_run.connect(_on_mark_end_run)
+
+func _gqt_mark_disconnect(gut: Node) -> void:
+	gut.start_script.disconnect(_on_mark_start_script)
+	gut.start_test.disconnect(_on_mark_start_test)
+	gut.end_test.disconnect(_on_mark_end_test)
+	gut.end_script.disconnect(_on_mark_end_script)
+	gut.end_run.disconnect(_on_mark_end_run)
+	Engine.set_meta("gqt_cov_slot", 0)
+	_gqt_mark_reg.clear()
+	_gqt_mark_idx.clear()
+	_gqt_mark_script_key = ""
+
+func _gqt_mark_register(key: String) -> int:
+	if _gqt_mark_idx.has(key):
+		return int(_gqt_mark_idx[key])
+	var idx: int = _gqt_mark_reg.size()
+	_gqt_mark_reg.append(key)
+	_gqt_mark_idx[key] = idx
+	return idx
+
+func _on_mark_start_script(coll_script) -> void:
+	var sPath: String = str(coll_script.path)
+	if sPath.is_empty():
+		sPath = str(coll_script.get_filename_and_inner())
+	_gqt_mark_script_key = "script\t" + sPath
+	Engine.set_meta("gqt_cov_slot",
+			_gqt_mark_register(_gqt_mark_script_key) + 1)
+	Engine.set_meta("gqt_cov_phase", 1)
+
+func _on_mark_start_test(test_name) -> void:
+	var key: String = "test\t" + _gqt_mark_script_key.substr(7)
+	Engine.set_meta("gqt_cov_slot", _gqt_mark_register(
+			key + "::" + str(test_name)) + 1)
+
+func _on_mark_end_test() -> void:
+	if _gqt_mark_script_key != "":
+		Engine.set_meta("gqt_cov_slot",
+				_gqt_mark_register(_gqt_mark_script_key) + 1)
+
+func _on_mark_end_script() -> void:
+	Engine.set_meta("gqt_cov_slot", 0)
+	Engine.set_meta("gqt_cov_phase", 1)
+
+func _on_mark_end_run() -> void:
+	Engine.set_meta("gqt_cov_slot", 0)
+	Engine.set_meta("gqt_cov_phase", 2)
 
 
 func _connection_fingerprint() -> Array:

@@ -404,7 +404,8 @@ class WorkerSession:
                 skip_red_tests: list[tuple[str, str]] | None = None,
                 allow_tests: list | None = None,
                 tests_recurse: bool | None = None,
-                drop_unloadable: bool = False) -> WorkerLegResult:
+                drop_unloadable: bool = False,
+                mark_current_test: bool = False) -> WorkerLegResult:
         """执行一条 R-C 腿；任何致命形态标记 self.dead 并如实返回。
 
         tests_scripts 在场（SEE-1606 §SPEC-P3 路线 A）= 脚本顺序执行 +
@@ -440,7 +441,8 @@ class WorkerSession:
                 baseline_failures=baseline_failures,
                 skip_red_tests=skip_red_tests, allow_tests=allow_tests,
                 tests_recurse=tests_recurse,
-                drop_unloadable=drop_unloadable)
+                drop_unloadable=drop_unloadable,
+                mark_current_test=mark_current_test)
         except BaseException:
             # 放槽前先停引擎（启动失败/腿中异常等非常规路径——常规超时
             # 路径在 _run_leg_gated 内自停）。拆异常不得掩盖原始异常。
@@ -459,7 +461,8 @@ class WorkerSession:
                      skip_red_tests: list[tuple[str, str]] | None,
                      allow_tests: list | None,
                      tests_recurse: bool | None,
-                     drop_unloadable: bool = False) -> Path:
+                     drop_unloadable: bool = False,
+                     mark_current_test: bool = False) -> Path:
         """组装并落盘单腿请求，返回会合响应路径（引擎侧只认固定名
         ``req.json``；单腿串行，无并发面）。"""
         work = Path(self.slot_root) / WORKER_DIRNAME
@@ -503,6 +506,10 @@ class WorkerSession:
         # mutation 腿不带键 → 具名 fail-fast 拒片语义不变）。
         if drop_unloadable:
             req["drop_unloadable"] = True
+        # SEE-1806 批 6：当前测试标记（宿主按键连五信号；mutation 腿
+        # 不带键 → req 字节形态不变）。
+        if mark_current_test:
+            req["mark_current_test"] = True
         req_name = f"req-{leg}-{uuid.uuid4().hex[:8]}.json"
         (work / req_name).write_text(json.dumps(req), encoding="utf-8")
         resp_path = work / "resp.json"
@@ -519,7 +526,8 @@ class WorkerSession:
                        skip_red_tests: list[tuple[str, str]] | None,
                        allow_tests: list | None,
                        tests_recurse: bool | None = None,
-                       drop_unloadable: bool = False) -> WorkerLegResult:
+                       drop_unloadable: bool = False,
+                       mark_current_test: bool = False) -> WorkerLegResult:
         if not self.dead:
             self.start()  # 惰性启动（同一 run 进程只 spawn 一次）
         if self.dead:
@@ -531,7 +539,8 @@ class WorkerSession:
             tests_scripts=tests_scripts, baseline_failures=baseline_failures,
             skip_red_tests=skip_red_tests, allow_tests=allow_tests,
             tests_recurse=tests_recurse,
-            drop_unloadable=drop_unloadable)
+            drop_unloadable=drop_unloadable,
+            mark_current_test=mark_current_test)
         t_wait = _wc.time.monotonic()
         resp = self._await_resp(resp_path, leg)
         wait_s = round(_wc.time.monotonic() - t_wait, 6)

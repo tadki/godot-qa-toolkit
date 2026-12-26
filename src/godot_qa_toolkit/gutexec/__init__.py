@@ -196,6 +196,7 @@ def _run_resident_leg(workspace: Workspace, spec: LegSpec,
         selection=leg_sel,
         timeout_s=timeout_s,
         label=spec.label,
+        mark_current_test=spec.mark_current_test,
     ))
 
 
@@ -212,6 +213,7 @@ def _run_cold_leg(workspace: Workspace, spec: LegSpec, leg_sel: Selection,
         pre_run_scripts=spec.pre_run_scripts,
         extra_argv=spec.extra_argv,
         isolation=spec.isolation,
+        mark_current_test=spec.mark_current_test,
         gate_root=workspace.gate_anchor,
         label=spec.label,
     ))

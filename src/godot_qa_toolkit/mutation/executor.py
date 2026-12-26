@@ -45,6 +45,10 @@ from ..stagetiming import (StageClock, merge_execution_stages,
 from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
                      run_mutation)
+# SEE-1814 §SPEC-008 Tidy：并行/干跑披露块落 runner_dryrun（零行为抽取，
+# 语义就近；本模块只做薄调用，传出的实参与顺序不变）。
+from .runner_dryrun import (_dry_run_envelope_with_perf,
+                            _parallel_perf_disclosure)
 
 # SEE-1796 Code 2A（§SPEC-008/011/022）：动态封顶/原因码/披露块的决策
 # 单源在 gutexec.perf 公开面；executor 只做薄调用与参数传递。
@@ -229,36 +233,18 @@ def run_mutation_files(
         # SEE-1769 ①g（§SPEC-010）：单文件 dry-run 把 plan 门的
         # static_plan 结果下发到 per-file planning 复用——whole run 恰一次
         # 计算（内容与现地计算一致，见 _core_dry_run 注释）；多文件仍逐
-        # 文件现算（plan 逐文件输入不同）。
-        envelope = _run_mutation_files_impl(
-            files, project_root, budget=budget, timeout_s=timeout_s,
-            dry_run=dry_run, tests_glob=tests_glob, jobs=jobs,
+        # 文件现算（plan 逐文件输入不同）。§SPEC-008 Tidy：信封与预览
+        # 披露抽至 `_dry_run_envelope_with_perf`（实参与顺序不变）。
+        return _dry_run_envelope_with_perf(
+            files, project_root, plan=plan, dry_run=dry_run, budget=budget,
+            timeout_s=timeout_s, tests_glob=tests_glob, jobs=jobs,
             binary_kind=binary_kind, timing_store=timing_store,
-            mutation_warning=mutation_warning,
-            timeout_factor=timeout_factor, mutate_all=mutate_all,
-            reuse_coverage=reuse_coverage, worker_channel=worker_channel,
-            select_mode=select_mode,
+            mutation_warning=mutation_warning, timeout_factor=timeout_factor,
+            mutate_all=mutate_all, reuse_coverage=reuse_coverage,
+            worker_channel=worker_channel, select_mode=select_mode,
             break_on_baseline_failure=break_on_baseline_failure,
             baseline_break_trigger=baseline_break_trigger,
-            kill_bail=kill_bail,
-            precomputed_plan=plan if len(files) == 1 else None)
-        # SEE-1796 2A（§SPEC-011）dry-run 预览披露；CR1 M2：requested 与目标宽同源。
-        block = perf.disclosure_block(perf.ask({
-            "entry": "mutation",
-            "units": {"pool_worker": effective_jobs(jobs)},
-            "requested_jobs": jobs if jobs is not None
-            else effective_jobs(jobs),
-            "timeout_s": timeout_s, "preview": True,
-            "project_root": project_root}))
-        for r in envelope.get("results") or []:
-            s = r.setdefault("summary", {})
-            s.setdefault("perf", block)
-            if isinstance(s.get("execution_plan"), dict):
-                s["execution_plan"].setdefault("perf", block)
-            meta = s.get("execution_plan_meta")
-            if isinstance(meta, dict):
-                meta.setdefault("perf", block)
-        return envelope
+            kill_bail=kill_bail)
     # §SPEC-PLANFIRST：prepare 启动披露（缺失前置将由既有惰性路径补齐，
     # 每步具名失败/独立超时保留）
     print("mutation: prepare filling missing preconditions "
@@ -638,23 +624,8 @@ def _impl_parallel_envelope(files, project_root, budget, timeout_s,
     if len(files) > 1:
         envelope["summary"] = {"attention": _attention_details(results)}
     # SEE-1796 2A：summary.perf 披露 + §5.3 旧键原因细化（零分片零披露）。
-    if pool_hold is not None:
-        block = pool_hold.disclosure()
-        snap = perf.snapshot_cached()
-        env_cap = _env_jobs_cap()
-        eff = (block.get("plan") or {}).get("effective") or {}
-        if eff.get("clamped") and eff.get("reason") in (
-                "memory_budget", "load_budget"):
-            eff["reason"] = perf.refine_reason("jobs_cap", snap, "mutation",
-                                               env_cap)
-        for r in envelope.get("results") or []:
-            r.setdefault("summary", {}).setdefault("perf", block)
-            reason = r["summary"].get("jobs_limit_reason")
-            if reason == "jobs_cap":
-                r["summary"]["jobs_limit_reason"] = perf.refine_reason(
-                    reason, snap, "mutation", env_cap)
-        if isinstance(envelope.get("summary"), dict):
-            envelope["summary"].setdefault("perf", block)
+    # §SPEC-008 Tidy：披露块抽至 `_parallel_perf_disclosure`（顺序不变）。
+    _parallel_perf_disclosure(envelope, pool_hold)
     return envelope
 
 

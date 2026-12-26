@@ -11,6 +11,7 @@ gherkin/generated），跑完即弃；输出经归因 manifest 回译为统一�
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
@@ -27,6 +28,7 @@ from ..gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
 )
+from ..gutexec import perf as _perf
 from ..gutexec.engine import godot_command, spawn_godot
 from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
@@ -300,6 +302,43 @@ def _land_gherkin_diagnostics(r) -> "list[dict]":
                                  getattr(r, "stderr", "") or "")
 
 
+def attach_perf_block(record: dict, block: "dict | None") -> dict:
+    """SEE-1811 §SPEC-023：核心入口返回值自挂 perf 披露（信封形态 →
+    summary.perf setdefault；record 形态 → 顶层 perf，经
+    gherkin_result_envelope 流入 summary；None 不挂）。返回 record。"""
+    if block is not None:
+        if isinstance(record.get("summary"), dict) and "failures" in record:
+            record["summary"].setdefault("perf", block)
+        else:
+            record["perf"] = block
+    return record
+
+
+def gherkin_perf_entry(entry: str):
+    """§SPEC-023：gherkin 核心入口租约装饰器——被包装入口（project_root
+    首参、timeout_s kwarg）在执行前申请/持有 1 份引擎包络租约（CLI 经
+    入口门窗口复用；库直调自 ask 受预算约束），返回值自挂 perf 披露。
+    预算失败经 `Hold` 具名上抛（由 CLI 出口翻译短码信封）。"""
+    import inspect
+
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapped(*a, **k):
+            from ..gutexec import perf as _perf
+            bound = inspect.signature(fn).bind(*a, **k)
+            bound.apply_defaults()
+            timeout_s = int(bound.arguments.get("timeout_s") or 120)
+            with _perf.hold(_perf.resolve_entry_plan(entry, {
+                    "entry": entry, "units": {"engine": 1},
+                    "requested_jobs": 1, "timeout_s": timeout_s,
+                    "project_root": str(bound.arguments["project_root"])
+                    })) as _h:
+                return attach_perf_block(fn(*a, **k), _h.disclosure())
+        return wrapped
+    return deco
+
+
+@gherkin_perf_entry("gherkin_run")
 def run_suite(project_root: str | Path, feature_key: str,
               timeout_s: int = 120) -> dict:
     """重放校验 → validator 预检 → headless GUT 执行 + 统一契约回译。
@@ -331,7 +370,10 @@ def run_suite(project_root: str | Path, feature_key: str,
                 root, timeout_s,
                 test_mark.argv_with_hook(
                     ["res://addons/gut/gut_cmdln.gd", *sel_args], _mres),
-                iso=isolated_godot_env, gate=GlobalGodotGate,
+                # SEE-1811 §SPEC-023：perf 引擎门下沉共享拉起原语（四消费方
+                # 统一），此处不再单独传 engine_gate。
+                iso=isolated_godot_env,
+                gate=GlobalGodotGate,
                 spawn=spawn_godot,
                 cmd=godot_command, gate_wait=resolve_gate_wait_s)
     except subprocess.TimeoutExpired as e:
@@ -427,24 +469,37 @@ def _spawn_headless_once(root: Path, timeout_s: int, script_args: list,
     """单腿 headless 拉起原语（§SPEC-019 HIGH-3 隔离 + 全局闸 + spawn）——
     包内共享实现（SEE-1770 §SPEC-003 B3）：一次性隔离环境 → 以项目根为
     锚的并发闸（等待上限取 ``gate_wait(timeout_s)[0]``）→ 跑
-    ``--headless`` 的一个脚本。**不翻译异常**——超时 / 等槽超限 / 二进制
-    配置错误原样上抛，翻译归各消费方：run/suite/mutate 三处
-    ``GherkinRunError`` 文案主体逐字不变；addon 的 catch-all 形态含原
-    异常类名，不可经翻译。
+    ``--headless`` 的一个脚本。**除性能预算引擎门拒绝外不翻译异常**——
+    超时 / 等槽超限 / 二进制配置错误原样上抛，翻译归各消费方：
+    run/suite/mutate 三处 ``GherkinRunError`` 文案主体逐字不变；addon 的
+    catch-all 形态含原异常类名，不可经翻译。唯一例外：perf 引擎门的
+    ``EngineSlotDenied`` 在此转成与等槽超限同形的 ``GateWaitTimeoutError``
+    （source=perf engine gate: credit/slot），由消费方既有的等槽翻译接管。
 
     五个引擎原语由调用方显式传入：测试按消费方模块属性打补丁（run_mod /
     addon_mod / mutate_runner 各自的 spawn/cmd/gate），经本模块闭包会让
     补丁失效。``env_extra`` 在隔离环境之后并入（与提取前 mutate_runner
     逐位一致）。"""
+    from ..gutexec import perf as _perf
     with iso() as iso_env:
         if env_extra:
             iso_env = {**iso_env, **env_extra}
-        with gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
-            return spawn(
-                [cmd(), "--headless", "--path", str(root), "-s",
-                 *script_args],
-                capture_output=True, text=True, timeout=timeout_s,
-                cwd=str(root), env=iso_env)
+        # SEE-1811 §SPEC-023（Owner 指示①）：perf 引擎门接在共享拉起
+        # 原语上——四个消费方统一覆盖；调用方传入的内闸作为内层。
+        perf_gate = _perf.engine_gate("cold", gate)
+        try:
+            with perf_gate(str(root), wait_timeout_s=gate_wait(timeout_s)[0]):
+                return spawn(
+                    [cmd(), "--headless", "--path", str(root), "-s",
+                     *script_args],
+                    capture_output=True, text=True, timeout=timeout_s,
+                    cwd=str(root), env=iso_env)
+        except _perf.EngineSlotDenied as e:
+            # §SPEC-023 R2 L-a：额度让路在原语处转内闸等槽超限同形
+            # （消费方既有 GateWaitTimeoutError 翻译直接接管，无裸抛）。
+            raise GateWaitTimeoutError(
+                f"perf engine gate denied ({e})", cap_s=None,
+                source="perf engine gate: credit/slot") from e
 
 
 def _count_executed_tests(gut_output: str) -> int:

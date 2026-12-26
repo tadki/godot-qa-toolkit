@@ -374,15 +374,71 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     lock_wait_s, lock_wait_source = resolve_map_lock_wait_s(timeout_s)
     lock_path = map_path(Path(root)) or str(
         Path(root) / ".qa-cache" / "attribution-map.json")
-    with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s,
-                       wait_source=lock_wait_source):
-        return _refresh_locked(root, files, timeout_s,
-                               renew_budget_s=budget_s,
-                               renew_budget_source=budget_source,
-                               shard_width=resolved_shard_width,
-                               shard_width_source=shard_width_source,
-                               gherkin_shards=resolved_gherkin_shards,
-                               gherkin_shards_source=gherkin_shards_source)
+    # SEE-1802 2B（§2.5 map-update 行）：地图锁外只读新鲜度预检——
+    # already_fresh 时零额度申请、零新键写入（不 ask perf、不进锁、
+    # 返回形状与锁内 fresh 复检分支逐键一致）；未新鲜才问 perf 钳生效
+    # 两臂分片宽再进锁（宽度解析来源字符串不变，钳制只改生效值）。
+    from ..gutexec import perf as _perf
+    st_pre = status(root, files)
+    if st_pre["fresh"]:
+        if map_path(Path(root)) is None:
+            # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席
+            # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
+            # 文件只是投影视图），不是引擎重建；与锁内 fresh 复检分支
+            # 同口径，读门语义不动。
+            from .ledger_projection import export_legacy_map
+
+            export_legacy_map(root)
+        doc = _load_map_doc(root)
+        _capture_face_events(root, files, doc)
+        return {"fresh": True, "already_fresh": True,
+                "parallelism": {
+                    "shard_width": resolved_shard_width,
+                    "shard_width_source": shard_width_source,
+                    "gherkin_shards": resolved_gherkin_shards,
+                    "gherkin_shards_source": gherkin_shards_source},
+                "view": MapView(root, doc,
+                                map_path=map_path(Path(root)))}
+    perf_request = {"entry": "map_update",
+                    "units": {"gut_shard": max(1, int(resolved_shard_width)),
+                              "gherkin_shard":
+                                  max(1, int(resolved_gherkin_shards))},
+                    "requested_jobs": max(1, int(resolved_shard_width),
+                                          int(resolved_gherkin_shards)),
+                    "timeout_s": int(timeout_s), "project_root": root}
+    # SEE-1802 2B 返修（中 3，设计 v1 可重入）：同进程已持外层租约窗口
+    # （measure run / mutation 等）→ 复用该计划不重复扣账本（外层包价
+    # 已含本窗口分片/引擎资源）；无外层窗口才自己 ask。
+    # SEE-1811 §SPEC-023：登记判定用**进入 hold 之前**的窗口状态——
+    # hold 自身会压入线程窗口，块内查恒非 None（R2 修 H1）。coverage/
+    # risk/map-update 不在入口门预扣 → 无外层窗口 → 续新计划登记给统一
+    # 出口投影；mutation/measure run 等窗口内复用外层计划不登记（外层
+    # 自己的披露已由入口计划兜底）。
+    _outer_window = _perf.thread_window_plan()
+    perf_plan = _outer_window or _perf.resolve_entry_plan(
+        "map_update", perf_request)
+    with _perf.hold(perf_plan) as h:
+        # SEE-1803 W：复用外层计划缺少 map_update 分片键时按外层可供给
+        # 引擎数与同水位独立入口上限钳宽，不回退原始请求宽。
+        eff_shard = _perf.clamp_shards(perf_plan, "gut_shard",
+                                       int(resolved_shard_width),
+                                       entry="map_update")
+        eff_gherkin = _perf.clamp_shards(perf_plan, "gherkin_shard",
+                                         int(resolved_gherkin_shards),
+                                         entry="map_update")
+        with _refresh_lock(lock_path, wait_timeout_s=lock_wait_s,
+                           wait_source=lock_wait_source):
+            out = _refresh_locked(root, files, timeout_s,
+                                  renew_budget_s=budget_s,
+                                  renew_budget_source=budget_source,
+                                  shard_width=eff_shard,
+                                  shard_width_source=shard_width_source,
+                                  gherkin_shards=eff_gherkin,
+                                  gherkin_shards_source=gherkin_shards_source)
+        out["perf"] = h.disclosure()
+        if _outer_window is None:
+            _perf.note_command_perf_block(out["perf"])
+        return out
 
 
 def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",

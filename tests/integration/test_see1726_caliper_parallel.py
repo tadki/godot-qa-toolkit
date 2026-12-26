@@ -193,10 +193,30 @@ def test_jobs1_vs_jobs4_identical(proj):
             assert certs and all(c.get("schema") == "killer-cert/5"
                                  for c in certs), rec.get("id")
     assert s1["selection_mode"] == s4["selection_mode"] == "lines"
-    # jobs4 真并行：片数 > 1 且 jobs = min(请求, 片数)
-    assert (s4.get("chunk_slices") or 0) > 1, s4
-    assert s4["jobs"] == min(4, s4["chunk_slices"])
+    # SEE-1809 R5（动态上限契约，按披露的计划授予值分支——分支变量来自
+    # summary.perf 而非输出形态，两个方向都保持判别力）：
+    # - 授予 ≥2 必须并行：原并行断言全保留，加钉 jobs ≤ 授予值；
+    # - 授予 ==1 必须钳串行：jobs==1、chunk_slices ≤1、caliper_serial
+    #   具名、预算原因在 summary.perf 具名（memory_budget/load_budget）。
+    # 确定性并行钉在 unit 面（替身池+固定快照）与 perf 探针。
+    perf_block = s4.get("perf")
+    assert isinstance(perf_block, dict) and perf_block.get("plan"), \
+        f"summary.perf 计划披露必须在场: {s4}"
+    granted = (perf_block["plan"].get("effective") or {}).get("granted")
+    assert granted is not None and granted >= 1, perf_block["plan"]
     assert s4.get("requested_jobs") == 4
+    if granted >= 2:
+        assert (s4.get("chunk_slices") or 0) > 1, s4
+        assert s4["jobs"] == min(4, s4["chunk_slices"]), s4
+        assert s4["jobs"] <= granted, s4
+    else:
+        assert granted == 1, perf_block["plan"]
+        assert s4["jobs"] == 1, s4
+        assert not (s4.get("chunk_slices") or 0) > 1, s4
+        assert s4.get("jobs_limit_reason") == "caliper_serial", s4
+        eff = perf_block["plan"].get("effective") or {}
+        assert eff.get("clamped") is True, eff
+        assert eff.get("reason") in ("memory_budget", "load_budget"), eff
     assert s1["jobs"] == 1
     # 测试面逐字同构（新鲜 map 的并集：test_a + test_b；诱饵 test_c 不进入）
     t1 = sorted((s1.get("test_selection") or {}).get("tests") or [])
@@ -276,15 +296,46 @@ def test_few_retry_below_jobs_no_crash_units_clamp(proj):
                       "--auto-prepare", "--jobs", "4")
     s4 = r4["summary"]
     assert p1.returncode in (0, 1) and p4.returncode in (0, 1)
-    # n_retry=3 < 请求 4：真实并发 = 片数（≤3），请求/钳制原因具名披露
+    # SEE-1809 R5（按披露的计划授予值分支）：n_retry=3 < 请求 4——
+    # 授予 ≥2 必须并行（真实并发 = 片数 ≤3、片数钳具名 mutation_sites/
+    # jobs_cap、jobs ≤ 授予值）；授予 ==1 必须钳串行（jobs==1、
+    # chunk_slices ≤1、caliper_serial 具名、预算原因在 summary.perf 具
+    # 名）。requested_jobs 恒披露 4。
+    perf_block = s4.get("perf")
+    assert isinstance(perf_block, dict) and perf_block.get("plan"), \
+        f"summary.perf 计划披露必须在场: {s4}"
+    granted = (perf_block["plan"].get("effective") or {}).get("granted")
+    assert granted is not None and granted >= 1, perf_block["plan"]
     assert s4.get("requested_jobs") == 4
-    assert s4["jobs"] == s4.get("chunk_slices")
-    expected_jobs = min(3, s4["jobs"])
-    assert expected_jobs == s4["jobs"]
-    assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap")
+    if granted >= 2:
+        assert s4["jobs"] == s4.get("chunk_slices"), s4
+        expected_jobs = min(3, s4["jobs"])
+        assert expected_jobs == s4["jobs"], s4
+        assert s4.get("jobs_limit_reason") in ("mutation_sites", "jobs_cap"), s4
+        assert s4["jobs"] <= granted, s4
+    else:
+        assert granted == 1, perf_block["plan"]
+        assert s4["jobs"] == 1, s4
+        assert not (s4.get("chunk_slices") or 0) > 1, s4
+        assert s4.get("jobs_limit_reason") == "caliper_serial", s4
+        eff = perf_block["plan"].get("effective") or {}
+        assert eff.get("clamped") is True, eff
+        assert eff.get("reason") in ("memory_budget", "load_budget"), eff
     # lines_selection 同形对象
     assert isinstance(s4.get("lines_selection"), dict)
     assert s4["lines_selection"] == r1["summary"]["lines_selection"]
     # verdict 条目恰一次且与串行同图
     assert _verdict_map(proj["root"]) == m1
     assert len(m1) == 3
+
+
+# SEE-1811 次要点 b：R5 曾在真机面新增
+# test_caliper_serial_clamp_discloses_budget_plan /
+# test_caliper_parallel_bites_with_granted_ge2 两例固定快照披露钉；
+# 其断言已逐条迁入 unit 面（tests/unit/test_see1726_caliper_parallel.py
+# test_caliper_parallel_bites_granted_ge2_pin 与
+# tests/unit/test_see1796_dryrun_and_disclosure.py 卡尺串行迁钉），
+# 真机串行/并行两向分支由 test_jobs1_vs_jobs4_identical 与
+# test_few_retry_below_jobs_no_crash_units_clamp 的 granted 分支继续
+# 覆盖——固定充足快照真机例不再进入真机门（避免门内绕开预算钳制
+# 拉 4 个真引擎），门节点数保持原 70 例口径。

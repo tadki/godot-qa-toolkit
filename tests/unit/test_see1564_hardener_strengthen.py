@@ -118,13 +118,14 @@ def test_jobs_cap_invalid_warns_on_stderr(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "invalid" in err and ENV_JOBS_CAP in err
 
-def test_jobs_cap_default_floor_under_low_cpu(monkeypatch):
-    """缺省公式 max(2, cpu//2) 的下限钳制仅在低核机器有区分度（cpu<4 时
-    cpu//2 < 2）——钉 cpu=2：缺省 cap 恒 2，钳制摘除即 1 红。"""
-    monkeypatch.setattr(executor.os, "cpu_count", lambda: 2)
+def test_jobs_cap_default_floor_under_low_cpu(monkeypatch, pin_perf_cores):
+    """低核机器（SEE-1796 §SPEC-018 动态单源）：cpu=2 → 权重 1 → D=1，
+    jobs_cap 取 D（受限快照下 ≤ D），default_jobs 仍保底 1 路——
+    旧静态公式 max(2, cpu//2) 的「恒 2」已随动态化退场。"""
+    pin_perf_cores(2)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
     monkeypatch.delenv(ENV_JOBS_CAP, raising=False)
-    assert executor.jobs_cap() == 2
-    assert executor.default_jobs(None) == 2
+    assert executor.jobs_cap() == 1          # D=1（2 核 × 0.75 → 权重 1）
+    assert executor.default_jobs(None) == 1  # §SPEC-018：2 核保底 1 路
 
 def test_pool_max_slots_invalid_warns_on_stderr(monkeypatch, capsys):
     monkeypatch.setenv(shadow.ENV_POOL_MAX_SLOTS, "abc")
@@ -204,6 +205,12 @@ class _SerialPool:
 
     def __exit__(self, *a):
         return False
+    def submit(self, fn, item):
+        import concurrent.futures as _cf
+        f = _cf.Future()
+        f.set_result(fn(item))
+        return f
+
 
 def _install_fakes(monkeypatch):
     monkeypatch.setattr(runner_mod, "_run_gut_on_project",
@@ -326,9 +333,12 @@ def test_single_file_knobs_projection_on_env_set(tmp_path, monkeypatch):
 def test_file_summary_rss_round1_pinned(tmp_path, monkeypatch):
     """文件级聚合 rss 取整钉死：假体 VmHWM 1.23456789 → round(·,1)=1.2
     （真实 VmHWM 常为整 MB，round(·,1)==x 恒真——值依赖假阴性，故以假值
-    钉结构）。摘除取整即红。"""
+    钉结构）。摘除取整即红。SEE-1802 采样点 1 起 summary.rss_peak_mb 由
+    perf 的 `record_py_worker_sample` 供给（旧 `self_rss_peak_mb` 缝已
+    不在该读数路径上）——假值改注新缝，断言不变。"""
     _install_fakes(monkeypatch)
-    monkeypatch.setattr(runner_mod, "self_rss_peak_mb", lambda: 1.23456789)
+    monkeypatch.setattr(runner_mod, "record_py_worker_sample",
+                        lambda project_root, dry_run: 1.23456789)
     proj, target = _write_project(tmp_path)
     result = run_mutation_files([target], proj, budget=10, timeout_s=60,
                                 tests_glob="res://tests/unit/save/", jobs=4)

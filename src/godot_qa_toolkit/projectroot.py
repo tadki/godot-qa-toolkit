@@ -101,12 +101,20 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
         needs_reason = str(needs)
 
     from .gutexec.engine import godot_command, run_godot
+    from .gutexec import perf as _perf
 
     cmd = godot_bin or godot_command()
     try:
-        proc = run_godot(
-            [cmd, "--headless", "--import", "--path", str(root)],
-            timeout=timeout, cwd=str(root), env=dict(os.environ))
+        # SEE-1802 2B（§2.5 预热导入）：持 import 额度（会话槽复用、
+        # 槽尽走 extra 补额短等）；无活动租约不设门，行为与改前一致。
+        with _perf.import_engine_slot():
+            proc = run_godot(
+                [cmd, "--headless", "--import", "--path", str(root)],
+                timeout=timeout, cwd=str(root), env=dict(os.environ))
+    except _perf.EngineSlotDenied as e:
+        raise ImportBootstrapError(
+            f"auto import denied by perf budget for {root}: {e} "
+            f"(import engine slot); {needs_reason}") from e
     except (OSError, subprocess.TimeoutExpired) as e:
         # 缺二进制等无法导入的形态：保留 O-1 判据原文（含修复指令），
         # 让用户仍能读到「import cache missing … godot --headless --import」。

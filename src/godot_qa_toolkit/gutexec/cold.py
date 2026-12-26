@@ -24,11 +24,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from contextlib import nullcontext
 from pathlib import Path
 
 from . import engine
+from . import perf as _perf
 from .test_mark import MARK_ARGV_KEY, new_run_id, stage
 from .parse import (_looks_like_godot_launch_failure,
                     has_run_evidence, parse_gut_totals, script_evidence)
@@ -126,6 +128,14 @@ def _cold_face_argv(selection) -> list[str]:
     return extra
 
 
+def record_py_worker_sample(project_root=None, dry_run: bool = False) -> float:
+    """SEE-1802 2B 返修（先验采样点 1 统一入口，设计 §309）：自身 VmHWM
+    经 perf 记入 pool_worker 先验桶（dry-run 只读不写账本）；返回 MiB
+    （`rss_peak_mb` 披露语义沿用）。薄转发——实现单源 perf（runner 经
+    既有 cold import 行零增行引用）。"""
+    return _perf.record_py_worker_sample(project_root, dry_run)
+
+
 def _seam_chain(request: RunRequest) -> tuple:
     """接缝注入链（调用时读取，不做顶层直接绑定短路）：``RunRequest``
     显式注入优先——runner 旧外壳命名空间在调用时读到的绑定经此进入执行
@@ -135,7 +145,11 @@ def _seam_chain(request: RunRequest) -> tuple:
                else engine.godot_command)
     project_path = (request.project_path if request.project_path is not None
                     else engine.godot_project_path)
-    gate_cls = request.gate if request.gate is not None else engine.GlobalGodotGate
+    # SEE-1802 2B（G4 §2.5）：缺省闸换 perf 组合引擎门——先过
+    # `Hold.engine("cold")` 引擎额度再进原 GlobalGodotGate；无活动租约
+    # （池 worker 等无 perf 上下文进程）直通内闸，行为与改前一致。
+    gate_cls = (request.gate if request.gate is not None
+                else _perf.engine_gate("cold", engine.GlobalGodotGate))
     return spawn, command, project_path, gate_cls
 
 
@@ -358,6 +372,25 @@ def run_once(request: RunRequest) -> RunResult:
             evidence={"transport": "cold",
                       "gate_wait_timeout_s": e.cap_s,
                       "gate_wait_source": e.source},
+            label=request.label)
+    except _perf.EngineSlotDenied as e:
+        # SEE-1802 2B 返修（高 2/D-002 选 A）：进程本地 credit 耗尽且
+        # extra 补额短等让路（软拒绝，绝不裸抛 BudgetWaitTimeout）——
+        # 具名状态上报、不计通过；canary 冷对照经 `_canary_soft` 软跳过
+        # （None = 通道不作废），必需冷腿经 `_RESOURCE_CAP_STATUSES`
+        # 具名 run_error（与 gate_wait_timeout 同型消费链）。
+        print("mutation worker: engine extra denied "
+              "(budget_engine_slot_denied) — cold leg named-failed",
+              file=sys.stderr)
+        return RunResult(
+            status="engine_slot_denied", rc=None,
+            tail=_frame_tail("", "budget_engine_slot_denied: "
+                              f"{e} (short-wait denied)"),
+            stdout="", stderr=str(e),
+            elapsed_s=round(time.monotonic() - t0, 6),
+            transport="cold", source="text",
+            evidence={"transport": "cold",
+                      "budget_reason": "engine_slot_denied"},
             label=request.label)
     except subprocess.TimeoutExpired as e:
         if request.raise_on_timeout:

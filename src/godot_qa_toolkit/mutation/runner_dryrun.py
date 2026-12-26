@@ -109,6 +109,127 @@ def _caliper_serial_disclosure(s: dict, select_ids, select_lines,
         s.update(cap_disc)
 
 
+def _caliper_serial_perf_disclosure(s: dict, select_ids, select_lines,
+                                    jobs: int | None, project_root: str,
+                                    timeout_s: int,
+                                    dry_run: bool = False) -> None:
+    """卡尺串行披露 + 预算计划 perf 块（SEE-1809 R5，设计 §5.3
+    T07/T08/T14）：显式多位点 `--lines` 且请求 `--jobs>1` 被动态上限
+    钳到串行面时，`summary.perf` 携带计划授予值与预算原因
+    （memory_budget / load_budget）——CLI 入口门窗口内复用同一计划
+    （嵌套 hold 仅 _depth 计数，恰一份租约），库直调只用零账本预览
+    口径取计划与预算原因（SEE-1811 D2：披露绝不新申请阻塞租约，也
+    绝不向已跑完的主结果抛预算异常）。`dry_run=True` 时只落 summary
+    键、perf 块整段跳过（SEE-1811 D1：dry-run 零非预览 ask、零租约、
+    零账本写入，perf 块沿用 CLI 层既有预览逻辑）。
+    零键增量不变：非卡尺面 / 未钳（无 caliper_serial）/ 已有 perf 块
+    （并行面自落）不落。"""
+    _caliper_serial_disclosure(s, select_ids, select_lines, jobs)
+    if dry_run:
+        return
+    if not (select_ids is None and select_lines is not None
+            and s.get("jobs_limit_reason") == "caliper_serial"
+            and (jobs or 0) > 1 and "perf" not in s):
+        return
+    from ..gutexec import perf
+    req = {"entry": "mutation", "units": {"pool_worker": int(jobs)},
+           "requested_jobs": int(jobs),
+           "timeout_s": int(timeout_s or 600),
+           "project_root": str(project_root)}
+    # 库直调（无线程窗口）→ 零账本预览口径取块；窗口在场 → 复用窗口
+    # 计划（lease_scope 经 resolve_entry_plan 命中同一 Hold，恰一份租约）。
+    windowed = perf.thread_window_plan() is not None
+    if not windowed:
+        req["preview"] = True
+    try:
+        with perf.lease_scope(req, preview=not windowed) as (hold_obj,
+                                                             dry_block):
+            if hold_obj is not None:
+                s.setdefault("perf", hold_obj.disclosure())
+            elif dry_block is not None:
+                s.setdefault("perf", dry_block)
+    except (perf.BudgetUnavailableError, perf.BudgetWaitTimeoutError):
+        # 保险（SEE-1811 D2）：取块过程绝不把预算异常抛向已跑完的主结果
+        return
+
+
+def _dry_run_envelope_with_perf(files, project_root, *, plan, dry_run,
+                                budget, timeout_s, tests_glob, jobs,
+                                binary_kind, timing_store, mutation_warning,
+                                timeout_factor, mutate_all, reuse_coverage,
+                                worker_channel, select_mode,
+                                break_on_baseline_failure,
+                                baseline_break_trigger, kill_bail) -> dict:
+    """SEE-1796 2A（§SPEC-011）dry-run 信封与预览披露（CR1 M2：requested
+    与目标宽同源）；自 `executor.run_mutation_files` 的 dry-run 分支原位
+    抽出（SEE-1814 §SPEC-008 零行为：传出的实参集合、求值顺序与调用目标
+    逐项不变；核心调用经 executor 模块属性活绑定，测试替身缝不变）。"""
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from ..gutexec import perf
+    envelope = executor._run_mutation_files_impl(
+        files, project_root, budget=budget, timeout_s=timeout_s,
+        dry_run=dry_run, tests_glob=tests_glob, jobs=jobs,
+        binary_kind=binary_kind, timing_store=timing_store,
+        mutation_warning=mutation_warning,
+        timeout_factor=timeout_factor, mutate_all=mutate_all,
+        reuse_coverage=reuse_coverage, worker_channel=worker_channel,
+        select_mode=select_mode,
+        break_on_baseline_failure=break_on_baseline_failure,
+        baseline_break_trigger=baseline_break_trigger,
+        kill_bail=kill_bail,
+        precomputed_plan=plan if len(files) == 1 else None)
+    block = perf.disclosure_block(perf.ask({
+        "entry": "mutation",
+        "units": {"pool_worker": executor.effective_jobs(jobs)},
+        "requested_jobs": jobs if jobs is not None
+        else executor.effective_jobs(jobs),
+        "timeout_s": timeout_s, "preview": True,
+        "project_root": project_root}))
+    for r in envelope.get("results") or []:
+        s = r.setdefault("summary", {})
+        s.setdefault("perf", block)
+        if isinstance(s.get("execution_plan"), dict):
+            s["execution_plan"].setdefault("perf", block)
+        meta = s.get("execution_plan_meta")
+        if isinstance(meta, dict):
+            meta.setdefault("perf", block)
+    return envelope
+
+
+def _parallel_perf_block(pool_hold) -> tuple:
+    """并行面 perf 披露块与原因细化快照（原 `executor._impl_parallel_envelope`
+    尾块前半，SEE-1814 §SPEC-008 零行为抽取）。"""
+    from ..gutexec import perf
+    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    block = pool_hold.disclosure()
+    snap = perf.snapshot_cached()
+    env_cap = executor._env_jobs_cap()
+    eff = (block.get("plan") or {}).get("effective") or {}
+    if eff.get("clamped") and eff.get("reason") in (
+            "memory_budget", "load_budget"):
+        eff["reason"] = perf.refine_reason("jobs_cap", snap, "mutation",
+                                           env_cap)
+    return block, snap, env_cap
+
+
+def _parallel_perf_disclosure(envelope: dict, pool_hold) -> None:
+    """SEE-1796 2A：并行面 summary.perf 披露 + §5.3 旧键原因细化（零分片
+    零披露）；自 `executor._impl_parallel_envelope` 的尾披露块原位抽出
+    （SEE-1814 §SPEC-008 零行为：guard 改提前返回，逐键写入顺序不变）。"""
+    if pool_hold is None:
+        return
+    from ..gutexec import perf
+    block, snap, env_cap = _parallel_perf_block(pool_hold)
+    for r in envelope.get("results") or []:
+        r.setdefault("summary", {}).setdefault("perf", block)
+        reason = r["summary"].get("jobs_limit_reason")
+        if reason == "jobs_cap":
+            r["summary"]["jobs_limit_reason"] = perf.refine_reason(
+                reason, snap, "mutation", env_cap)
+    if isinstance(envelope.get("summary"), dict):
+        envelope["summary"].setdefault("perf", block)
+
+
 def _setup_anchor_target(file_path, project_root) -> Path:
     path = Path(anchor_to_project_root(file_path, project_root))
     if not path.is_file():

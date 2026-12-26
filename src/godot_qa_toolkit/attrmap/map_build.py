@@ -191,6 +191,47 @@ def _ensure_map_locked(root, files, timeout_s, force,
         else:
             return existing
     # §SPEC-012 HIGH-2：默认位置旧 schema/无效状态 → 原子重建。
+    # SEE-1802 2B（§2.5 map-update 行）：already_fresh 已在上方 status
+    # 分支零额度返回；未新鲜经 perf 钳生效两臂宽再进 `<map>.lock`（先
+    # 进锁后放租约；预算失败具名上抛由调用方预算出口收口——旧图字节
+    # 不变由「未执行任何续新」构造性成立）。
+    from ..gutexec import perf as _perf
+    perf_request = {"entry": "map_update",
+                    "units": {"gut_shard": max(1, int(shard_width)),
+                              "gherkin_shard": max(1, int(gherkin_shards))},
+                    "requested_jobs": max(1, int(shard_width),
+                                          int(gherkin_shards)),
+                    "timeout_s": int(timeout_s if timeout_s else 600),
+                    "project_root": root}
+    # SEE-1802 2B 返修（中 3，设计 v1 可重入）：外层租约窗口内复用其
+    # 计划（不重复扣账本）；无外层窗口才自己 ask。
+    perf_plan = _perf.thread_window_plan() or _perf.resolve_entry_plan(
+        "map_update", perf_request)
+    # SEE-1803 W：复用外层计划缺少 map_update 分片键时按外层可供给引擎
+    # 数与同水位独立入口上限钳宽（clamp_shards 内算），不回退原始宽。
+    eff_shard = _perf.clamp_shards(perf_plan, "gut_shard", int(shard_width),
+                                   entry="map_update")
+    eff_gherkin = _perf.clamp_shards(perf_plan, "gherkin_shard",
+                                     int(gherkin_shards),
+                                     entry="map_update")
+    with _perf.hold(perf_plan):
+        out = _ensure_map_generate(root, files, timeout_s, force,
+                                   rebuild_reason,
+                                   renew_deadline=renew_deadline,
+                                   renew_budget_s=renew_budget_s,
+                                   renew_budget_source=renew_budget_source,
+                                   shard_width=eff_shard,
+                                   gherkin_shards=eff_gherkin)
+    return out
+
+
+def _ensure_map_generate(root, files, timeout_s, force, rebuild_reason,
+                         *, renew_deadline=None, renew_budget_s=None,
+                         renew_budget_source="", shard_width=6,
+                         gherkin_shards=4) -> str:
+    """锁内生成段（2B 自 `_ensure_map_locked` 抽出，行为逐行等价）：
+    双检 → 生成 → 台账；任何失败路径旧图字节不变。"""
+    from ..gutexec import perf as _perf
     out = map_source.default_map_path(root)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     map_source._ensure_map_dir_self_ignored(out)
@@ -222,6 +263,13 @@ def _ensure_map_locked(root, files, timeout_s, force,
             # SEE-1668 §SPEC-003（Owner 2-b）：插桩制备段预算耗尽的具名
             # 失败直通——CLI 层出同型具名超时信封；生成台账保留，旧图
             # 字节不变（未装填构造性成立）。
+            map_source._record({"action": action, "ok": False, "error": str(e),
+                     "wall_s": round(time.monotonic() - t0, 3)})
+            raise
+        except (_perf.BudgetWaitTimeoutError,
+                _perf.BudgetUnavailableError) as e:
+            # SEE-1803 QA 退回缺陷 2①：预算失败绝不包装成领域异常——
+            # 具名短码直通 CLI 预算出口；生成台账保留，旧图字节不变。
             map_source._record({"action": action, "ok": False, "error": str(e),
                      "wall_s": round(time.monotonic() - t0, 3)})
             raise

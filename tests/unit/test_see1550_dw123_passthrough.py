@@ -151,6 +151,9 @@ def test_cli_flag_absent_maps_none(toy_target, monkeypatch):
         return _fake_report()
 
     monkeypatch.setattr(runner, "run_mutation", lambda *a, **k: _spy(**k))
+    # SEE-1814：串行入口在 executor，核心调用桩点统一为 executor.run_mutation。
+    from godot_qa_toolkit.mutation import executor
+    monkeypatch.setattr(executor, "run_mutation", lambda *a, **k: _spy(**k))
     args = _dispatch_args(Path(proj), target, ["--jobs", "1", "--select", "full"])
     _dispatch_mutation(args, "linux")
     assert captured and captured[0].get("worker_channel") is None
@@ -167,6 +170,9 @@ def test_cli_flag_present_maps_true(toy_target, monkeypatch):
         return _fake_report()
 
     monkeypatch.setattr(runner, "run_mutation", lambda *a, **k: _spy(**k))
+    # SEE-1814：串行入口在 executor，核心调用桩点统一为 executor.run_mutation。
+    from godot_qa_toolkit.mutation import executor
+    monkeypatch.setattr(executor, "run_mutation", lambda *a, **k: _spy(**k))
     args = _dispatch_args(Path(proj), target,
                           ["--jobs", "1", "--worker-channel",
                            "--select", "full"])

@@ -49,7 +49,8 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
             return rc
     # §SPEC-005 P4a：显式 prepare_fn 注入——映射缺失/过期时的续新委托
     # `attrmap.map_contract.refresh`（组合适配：签名与 mapping 侧调用
-    # 一致；coverage 只读域不再自行 import map_contract）。
+    # 一致；coverage 只读域不再自行 import map_contract）。续新的 perf
+    # 披露由 refresh 核心经 perf 登记单点投影（§SPEC-023）。
     from .attrmap.map_contract import refresh as _map_refresh
     try:
         result = run_coverage(

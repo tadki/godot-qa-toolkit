@@ -18,7 +18,7 @@ running a project's real Godot tests. Machine contract:
 
 ```bash
 # Full audit face (res://tests/, recursive), sharded parallel by default
-# (jobs = max(2, cpu//2))
+# (requested jobs = max(2, cpu//2); the effective shard count is capped by the budget)
 gqt gut run --project-root .
 
 # Single serial shard (the cold channel, same shape as a manual gut_cmdln run)
@@ -184,6 +184,6 @@ Aligned with the `--help` output of gqt 0.4.5.
 |---|---|---|
 | `--project-root <root>` | required | Target Godot project root containing `addons/gut/` (no upward discovery) |
 | `--tests <DIR_OR_GD>` | full audit face (`res://tests/`, recursive) | Selection entries: a `res://` path or an in-project filesystem path, a directory or a `.gd` script; repeatable and comma-separated; paths outside the project root are rejected by name |
-| `--jobs <n>` | `max(2, cpu//2)` (the engine concurrency gate's formula) | Shard count upper bound; `--jobs 1` is a single serial shard; values below 1 are a usage error |
+| `--jobs <n>` | `max(2, cpu//2)` requested (the engine concurrency gate's formula); the effective shard count is capped by the budget ([perf-budget.md](perf-budget.md)) | Shard count upper bound; `--jobs 1` is a single serial shard; values below 1 are a usage error |
 | `--timeout <s>` | 600 (same as `gqt mutation`) | Per-shard GUT timeout seconds |
 | `--godot-bin <path>` | omitted | Per-command Godot binary override; priority flag > env > PATH |

@@ -101,6 +101,17 @@ class _Pool:
         self.payloads = list(payloads)
         return [self._report_fn(p) for p in self.payloads]
 
+    def submit(self, fn, item):
+        # 与本替身 map 同语义：经 _report_fn 产出并登记 payload（fn 为真
+        # _chunk_worker，不在此执行——目标文件为测试桩路径）；h.dispatch
+        # 逐片 submit，登记序 = 派发序（FIFO）。
+        import concurrent.futures as _cf
+        self.payloads = (self.payloads or []) + [item]
+        f = _cf.Future()
+        f.set_result(self._report_fn(item))
+        return f
+
+
 
 def _install_pool(monkeypatch, report_fn=_chunk_report) -> list[_Pool]:
     made: list[_Pool] = []
@@ -305,8 +316,8 @@ def test_parallel_happy_path_partitions_and_discloses(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("n, req, cap, slices, reason", [
-    (3, 4, "8", 3, "mutation_sites"),   # 位点数 < 请求并发
-    (7, 4, "2", 2, "jobs_cap"),         # cap 钳制生效并发
+    (3, 4, "8", 3, "mutation_sites"),   # 位点数 < 请求并发（单元钳制优先）
+    (7, 4, "2", 2, "jobs_cap"),         # env=2 最紧 → jobs_cap 保形
 ])
 def test_parallel_discloses_real_concurrency_and_reason(
         tmp_path, monkeypatch, n, req, cap, slices, reason):
@@ -321,6 +332,7 @@ def test_parallel_discloses_real_concurrency_and_reason(
     assert s["chunk_slices"] == slices
     assert s["jobs"] == slices              # 真实并发 = min(有效 jobs, 片数)
     assert s["requested_jobs"] == req
+    # 精确预期码（高 2：env 参与原因判定；不再调被测函数算期望）
     assert s["jobs_limit_reason"] == reason
 
 

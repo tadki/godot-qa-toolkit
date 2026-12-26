@@ -12,8 +12,7 @@ H-6 三处全覆盖（增量与迁移写回后投影各表 == 产物各表）：
 - (b) 无 ``heads`` 首次走增量时，未整臂重跑臂继承基线全部身份
   （``input_files`` 取基线快照不洗白）；
 - (c) 夹具窗口车道零命中同样补 ``lines={}`` 新记录。
-LOW-6：产物无 ``increment`` 键时清 ``meta.increment``（merge None=删
-键），投影不再导出过期增量块。"""
+LOW-6：产物无 ``increment`` 键时清 ``meta.increment``（merge None=删键），投影不再导出过期增量块。"""
 
 from __future__ import annotations
 
@@ -268,8 +267,7 @@ def _writeback_arm_records(root, before_doc, after_doc, after_arms,
     remove_methods: "list[str]" = []
     remove_scripts: "list[str]" = []
     for arm in (ARM_GUT, ARM_GHERKIN):
-        # SEE-1806 批 4 窄修：Gherkin invalid（部分重跑失败）或当前停用
-        # 跳过该臂——旧指针、记录与臂状态不动，不再整臂剔指针
+        # SEE-1806 批 4：Gherkin invalid/停用跳过该臂写回（防洗白）
         if arm == ARM_GHERKIN and \
                 _of(prep["states"], arm).get("state") == "invalid":
             continue
@@ -505,9 +503,8 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
             seen_gh.add(ident)
 
     def _heads_reconcile():
-        # H-6(d)/S5a+S5b：旧指针对账——剔除集合（dropped）从所在表移
-        # 除；重跑集合（rerun）未处理的补 lines={} 替换（feature_path
-        # 反查不到则移除）
+        # H-6(d)/S5a+S5b：旧指针对账——dropped 从所在表移除、rerun
+        # 未处理的补 lines={} 替换（feature_path 反查不到则移除）
         def _one(ident, key, bucket):
             if key in dropped:
                 bucket.append(ident)
@@ -542,8 +539,7 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
         _pass_ident(ident, key)
     _heads_reconcile()
     if heads_before is None and isinstance(before_doc, dict):
-        # H-6(b)：首次迁移——Gherkin 基线身份全量继承（rerun/drop
-        # 之外全部；seen 只含本轮已重写/已剔除身份）
+        # H-6(b)：首次迁移——基线身份全量继承（rerun/drop 之外全部）
         before_payload = _of(_of(before_doc, "arms"), arm)
         before_verdicts = _of(before_doc, "test_verdicts")
         records.extend(_inherited_records(
@@ -558,9 +554,8 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
                          verdicts, durations, target_files, provider,
                          deps, heads_before, *, gd_index=None,
                          sha_cache=None):
-    """未整臂重跑的 GUT 臂：ran 重建、零命中清边（H-6(a)(c)）、旧指针
-    对账（H-6(d)）、首次迁移继承（H-6(b)）。各段以编排器作用域内的闭包
-    实现（捕获本批共享上下文）。"""
+    """未整臂重跑的 GUT 臂：ran 重建、零命中清边、旧指针对账、继承
+    （H-6(a)–(d)）。各段为编排器作用域内闭包（捕获本批共享上下文）。"""
     ran_bases, dropped_scripts = _gut_ran_context(inc, states)
     inherit = heads_before is None and isinstance(before_doc, dict)
     before_payload = _of(_of(before_doc, "arms"), arm)
@@ -638,17 +633,16 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
                 seen.add(ident)
 
     def _heads_reconcile():
-        # H-6(d)/S5a+S5b：所属脚本在剔除集合（dropped_scripts，basename
-        # 口径）的从所在表移除；在本轮重跑集合且未处理的补 lines={} 替换
-        # 旧指针（判定取产物 verdicts，没有就绿）
-        dropped_bases = {Path(s).name for s in dropped_scripts}
-
+        # H-6(d)/S5a+S5b：剔除集合从所在表移除；重跑集合未处理的补
+        # lines={} 替换旧指针（判定取产物 verdicts，没有就绿）。
+        # dropped_scripts 是完整 rel（SEE-1817：收 basename 会在同名
+        # 碰撞下误清幸存脚本）；rerun_scripts 才是 basename 口径。
         def _one(ident, table, bucket):
-            base = Path(ident.partition("::")[0]).name
-            if base in dropped_bases:
+            script_seg = ident.partition("::")[0]
+            if script_seg.removeprefix("res://") in dropped_scripts:
                 bucket.append(ident)
                 seen.add(ident)
-            elif base in ran_bases:
+            elif Path(script_seg).name in ran_bases:
                 if not _ev(ident, table):
                     # 无执行证据（不在行表/判定表/rerun_executions）：
                     # 旧指针不动，不补零行新记录
@@ -720,10 +714,12 @@ def _inherit_snapshot_inputs(before_doc, rec) -> dict:
 
 def _inherited_line_records(root, arm, before_payload, before_doc,
                             before_verdicts, target_files, provider, deps,
-                            ran_bases, dropped_bases, seen, *,
+                            ran_bases, dropped_keys, seen, *,
                             gd_index=None, sha_cache=None,
                             feature_rels=None) -> list:
-    """行表身份继承（未重跑、未删除）；input 取写回前快照防洗白。"""
+    """行表身份继承（未重跑、未删除）；input 取写回前快照防洗白。
+    dropped_keys 口径随臂：GUT 是完整 rel（C3-R24/决策 16，同名幸存者
+    不受牵连——SEE-1817），Gherkin 是 feature 键。"""
     records: "list[dict]" = []
     t2l = _of(before_payload, "test_to_lines")
     s2l = _of(before_payload, "script_to_lines")
@@ -735,8 +731,13 @@ def _inherited_line_records(root, arm, before_payload, before_doc,
             ident = str(ident)
             if ident in seen:
                 continue
-            base = Path(ident.partition("::")[0]).name
-            if base in ran_bases or base in dropped_bases:
+            script_seg = ident.partition("::")[0]
+            if Path(script_seg).name in ran_bases:
+                continue
+            if script_seg.startswith("gherkin://"):
+                if Path(script_seg).name in dropped_keys:
+                    continue
+            elif script_seg.removeprefix("res://") in dropped_keys:
                 continue
             rec = _record_for_ident(
                 root, arm, lane, ident, by_rel or {},
@@ -780,12 +781,15 @@ def _inherited_records(root, arm, before_payload, before_doc, before_verdicts,
                        sha_cache=None, feature_rels=None):
     """首次接增量的继承记录（H-6(b)）：两车道行表身份 **与 verdicts 中
     该臂不在行表的红原始键** 全部继承；input_files 取 before_doc 快照
-    sha（缺键回落当前盘一次）；未重跑、未删除身份才继承。"""
+    sha（缺键回落当前盘一次）；未重跑、未删除身份才继承。
+    ``ran_bases``/``dropped_scripts`` 口径随臂（同
+    ``_inherited_line_records`` 的 ``dropped_keys``）：GUT 是 rerun
+    basename 与完整 rel，Gherkin 是 feature 键。"""
     records: "list[dict]" = []
-    dropped_bases = {Path(s).name for s in (dropped_scripts or ())}
     records.extend(_inherited_line_records(
         root, arm, before_payload, before_doc, before_verdicts,
-        target_files, provider, deps, ran_bases, dropped_bases, seen,
+        target_files, provider, deps, ran_bases,
+        {str(s) for s in (dropped_scripts or ())}, seen,
         gd_index=gd_index, sha_cache=sha_cache,
         feature_rels=feature_rels or {}))
     _inherited_red_records(root, arm, before_payload, before_verdicts,

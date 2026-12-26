@@ -45,10 +45,10 @@ TARGET_SRC = (
 )
 
 
-def _mutation_args(extra: list[str]):
+def _mutation_args(extra: list[str], proj="/p", target="calc.gd"):
     from godot_qa_toolkit.cli import build_parser
     return build_parser().parse_args(
-        ["mutation", "calc.gd", "--project-root", "/p", *extra])
+        ["mutation", str(target), "--project-root", str(proj), *extra])
 
 
 def _mutant():
@@ -101,29 +101,36 @@ class TestWiringPassthrough:
         assert cli._kill_bail_flag(
             _mutation_args(["--no-kill-bail"])) is False
 
-    def test_cli_serial_passes_flags(self, monkeypatch):
+    def test_cli_serial_passes_flags(self, monkeypatch, tmp_path):
         captured: dict = {}
 
         def spy(**kwargs):
             captured.update(kwargs)
             return {"ok": True, "summary": {}}
 
-        monkeypatch.setattr(mrunner, "run_mutation", spy)
-        args = _mutation_args(["--dry-run", "--break-on-baseline-failure",
-                               "--no-kill-bail"])
-        cli._run_mutation_serial(args, "linux")
+        monkeypatch.setattr(executor_mod, "run_mutation", spy)
+        proj, target = _write_project(tmp_path)
+        # SEE-1814：串行入口在 executor；显式 --jobs 1 + --select full
+        # 保证派发落串行分支（dry-run 过 plan 门）。
+        args = _mutation_args(["--jobs", "1", "--select", "full", "--dry-run",
+                               "--break-on-baseline-failure",
+                               "--no-kill-bail"], proj, target)
+        cli.cmd_mutation(args)
         assert captured.get("break_on_baseline_failure") is True
         assert captured.get("kill_bail") is False
 
-    def test_cli_serial_defaults(self, monkeypatch):
+    def test_cli_serial_defaults(self, monkeypatch, tmp_path):
         captured: dict = {}
 
         def spy(**kwargs):
             captured.update(kwargs)
             return {"ok": True, "summary": {}}
 
-        monkeypatch.setattr(mrunner, "run_mutation", spy)
-        cli._run_mutation_serial(_mutation_args(["--dry-run"]), "linux")
+        monkeypatch.setattr(executor_mod, "run_mutation", spy)
+        proj, target = _write_project(tmp_path)
+        args = _mutation_args(["--jobs", "1", "--select", "full", "--dry-run"],
+                              proj, target)
+        cli.cmd_mutation(args)
         assert captured.get("break_on_baseline_failure") is False
         assert captured.get("kill_bail") is None
 

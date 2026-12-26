@@ -24,7 +24,25 @@ import pytest
 
 from godot_qa_toolkit.gutrun import _run_summary, cmd_gut_run
 from godot_qa_toolkit.gutexec import diagnostics
+from godot_qa_toolkit.gutexec import perf
 from godot_qa_toolkit.gutexec.parse import extract_gut_diagnostics
+
+
+def _fix_abundant_snapshot(monkeypatch):
+    """SEE-1809 R4：真机例固定充足快照（公开缝）——显式 `--jobs 4` 的
+    通道/分片形态不再随门内负载波动（钳制契约本身由「动态上限+具名
+    披露」用例另行钉）。断言面零变化。"""
+    import time as _time
+
+    def _abundant():
+        return {"sampled_at": _time.time(), "mem_total_mib": 262144,
+                "mem_available_mib": 245760,
+                "mem_available_source": "memavailable",
+                "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
+                "load1": 0.0, "load5": 0.0,
+                "cores": (os.cpu_count() or 2)}
+    monkeypatch.setattr(perf, "sample_snapshot", _abundant)
+    perf.reset_snapshot_cache()
 
 
 def _attach(record, result, channel="cold"):
@@ -368,6 +386,7 @@ def test_gut_run_resident_load_failure_diagnostics_real_godot(
 
     godot_bin = require_real_godot()
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
+    _fix_abundant_snapshot(monkeypatch)
     root = tmp_path / "proj"
     root.mkdir()
     _write_min_project(root, require_gut_addon_src(),
@@ -477,6 +496,7 @@ def test_gut_run_wrapper_script_dropped_not_timeout_real_godot(
 
     godot_bin = require_real_godot()
     monkeypatch.setenv("GQT_AUTO_IMPORT", "1")
+    _fix_abundant_snapshot(monkeypatch)
     root = tmp_path / "proj"
     root.mkdir()
     _write_min_project(root, require_gut_addon_src(),

@@ -372,6 +372,12 @@ def test_run_parallel_passes_switches_to_payloads(tmp_path, monkeypatch):
 
         def map(self, fn, iterable):
             return [{"summary": {}} for _ in iterable]
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result({"summary": {}})
+            return f
+
 
     monkeypatch.setattr(_cp, "_pool_factory", partial(_NoPool))
     mutants = []

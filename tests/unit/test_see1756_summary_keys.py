@@ -26,6 +26,8 @@ def test_additive_keys_are_exactly_the_contract_set():
         # eta_dynamic（在线动态 ETA 判据快照）
         "eta_actual",
         "eta_dynamic",
+        # SEE-1796 Code 2A（§SPEC-008/011）：perf 披露块
+        "perf",
     })
 
 

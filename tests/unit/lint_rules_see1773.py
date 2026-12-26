@@ -283,6 +283,55 @@ _MUTABLE_STATE_REGISTRY: "dict[str, dict[str, str]]" = {
         "_FACE_SCRIPT_BY_BASENAME": "owner runner.py；写 runner_dryrun.py:141-142（跨文件重绑）+ tests 原地键操作；读 reporting.py:515/893；tests patch test_see1738_wait_samples_real_forms.py",
         "_LAST_LEG_TAIL": "owner runner.py；写 runner.py:769-770；读 runner.py:913 + 活绑定 runner_support.py:183-204；tests 读 test_see1728_k.py",
     },
+    "src/godot_qa_toolkit/gutexec/_perf_ledger.py": {
+        "_ACTIVE": ("owner _perf_ledger.py；写 acquire/_grant_lease/"
+                    "_create_ticket（本进程持有 fd 的票/租约登记）；"
+                    "读 release/_grant_lease/scan（同进程持有态）；"
+                    "跨进程活性权威是 flock 文件本身，本表仅进程内句柄"),
+        "_PSS_CACHE": ("owner _perf_ledger.py；写/读 _pss_cached"
+                       "（PSS 秒级缓存，复核 N2 锁内取数用）；无跨进程语义"),
+    },
+    "src/godot_qa_toolkit/gutexec/perf.py": {
+        "_SNAP_CACHE": ("owner perf.py；写/读 snapshot_cached"
+                        "（1s 采样缓存，复核 H10）"),
+        "_HOLDS": ("owner perf.py；写 hold/__exit__（Hold 复用登记，"
+                   "复核 M4）；读 hold/__exit__ 同键判 is-self"),
+    },
+    "src/godot_qa_toolkit/gutexec/_perf_entry.py": {
+        "PLAN_STACK": ("owner _perf_entry.py；写 perf.Hold __enter__/"
+                       "__exit__（活动计划栈，SEE-1802 2B）；读 top_plan/"
+                       "engine_gate/optional_engine_slot/import_engine_slot/"
+                       "record_engine_sample"),
+        "_ENTRY_PLAN": ("owner _perf_entry.py；写 cli_entry_gate/"
+                        "set_entry_plan/release_entry_plan；读 entry_plan/"
+                        "resolve_entry_plan（CLI 门登记计划复用与兜底释放，"
+                        "SEE-1802 2B 返修）"),
+        "_COMMAND_PERF_BLOCK": ("owner _perf_entry.py；写 "
+                                "note_command_perf_block/"
+                                "clear_command_perf_block/release_entry_plan"
+                                "（§SPEC-023 命令级披露登记单点）；读 "
+                                "command_perf_block/cli_envelope._emit"
+                                "（统一出口投影，读后清）"),
+        "_COMMAND_SCOPE_OPEN": ("owner _perf_entry.py；写 cli_entry_gate/"
+                                "open_command_scope/close_command_scope/"
+                                "release_entry_plan（§SPEC-023 R2 命令作用域"
+                                "开关）；读 command_scope_open/"
+                                "note_command_perf_block"),
+    },
+    "src/godot_qa_toolkit/gutexec/_perf_ledger.py": {
+        "_ACTIVE": ("owner _perf_ledger.py；写 acquire/release/"
+                    "worker_init（活跃租约登记，复核 M5）；读 get_active/"
+                    "scan_committed"),
+        "_PSS_CACHE": ("owner _perf_ledger.py；写/读 scan_committed "
+                       "（PSS 秒级缓存，复核 N2 锁内取数用）"),
+        "_LOCAL_ENGINE_CREDIT": ("owner _perf_ledger.py；写 add/sub/take/"
+                                 "give/worker_engine_credit（进程本地引擎 "
+                                 "credit，SEE-1803 2B：注入 add 与扣回 sub "
+                                 "互逆守恒；take_engine_credit 消费判定）"),
+        "_WORKER_CLEANUP_HOOKS": ("owner _perf_ledger.py；写 "
+                                  "register_worker_cleanup（perf 侧注册）；"
+                                  "读 worker_init 执行（SEE-1802 返修高 3）"),
+    },
     "src/godot_qa_toolkit/attrmap/face_events.py": {
         "_PREPARE_EVENTS": "owner face_events.py；写 :95/115/140（global）；读 prepare 事件投影",
     },

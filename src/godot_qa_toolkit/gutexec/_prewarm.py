@@ -486,13 +486,19 @@ def _timed_import(project_root: str) -> tuple[bool, str, float]:
 
 
 def _run_import(project_root: str) -> tuple[bool, str]:
-    """同源 measurement 导入（godot_command 同源）；rc/输出/OSError 三重门。"""
+    """同源 measurement 导入（godot_command 同源）；rc/输出/OSError 三重门。
+    SEE-1802 2B（§2.5 预热导入）：引擎调用持 import 额度（会话槽复用、
+    槽尽走 extra 补额短等）；无活动租约不设门，行为与改前一致。"""
     from .engine import godot_command, run_godot
+    from . import perf as _perf
     command = godot_command()
     try:
-        r = run_godot(
-            [command, "--headless", "--import", "--path", project_root],
-            timeout=_IMPORT_TIMEOUT_S, cwd=project_root)
+        with _perf.import_engine_slot():
+            r = run_godot(
+                [command, "--headless", "--import", "--path", project_root],
+                timeout=_IMPORT_TIMEOUT_S, cwd=project_root)
+    except _perf.EngineSlotDenied as e:
+        return False, f"import denied: {e}"
     except subprocess.TimeoutExpired:
         return False, f"import timed out after {_IMPORT_TIMEOUT_S}s"
     except OSError as e:

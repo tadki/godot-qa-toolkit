@@ -65,6 +65,9 @@ class FakePopen:
         self.argv = list(argv)
         self.env = dict(env or {})
         self.cwd = cwd
+        # SEE-1802 2B 起 _stop_engine 对已存活进程读 VmHWM（perf 公开名
+        # 经 /proc/<pid>）；假 pid=0 恒不存在 → 采样按「已退出」跳过。
+        self.pid = 0
         self.killed = False
         self.wait_calls = []
         self._poll = 1 if exit_immediately else None

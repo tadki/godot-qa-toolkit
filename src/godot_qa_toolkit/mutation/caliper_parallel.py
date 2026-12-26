@@ -17,6 +17,8 @@
   不静默扩大测试面；片间只是位点不同。
 - 子进程复用同一 resume store key（tests_glob + 身份包），条目 disjoint；
   manifest 只有一个写者（父层）。
+SEE-1796 Code 2A：池经 `perf.ask`+`perf.hold` 取额度（消费计划容量）；
+片数钳制由旧键 `mutation_sites` 表达，预算原因经 `perf.refine_reason`。
 """
 
 from __future__ import annotations
@@ -27,8 +29,8 @@ from concurrent.futures import ProcessPoolExecutor
 from .caliperchunks import chunk_ids, effective_jobs
 from ..stagetiming import StageClock
 
-# 进程池工厂（单测可注入替身）
-_pool_factory = ProcessPoolExecutor
+# 进程池工厂缝（单测可注入替身；§4.6 P2 收敛：裸类赋值改惰性解析）。
+_pool_factory = (lambda: ProcessPoolExecutor)()
 
 
 def _shared_baseline(path, project_root: str, tests_glob: str | None,
@@ -217,6 +219,20 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     if baseline is None or not _baseline_parallel_safe(baseline):
         return None
     jobs_eff = effective_jobs(requested_jobs)
+    # SEE-1809 R5（T07/T08/T14）：切片宽对齐动态上限**预览**口径（公开缝
+    # entry_dynamic_cap：纯快照零账本动作，不破坏 pool-life 时序契约）；
+    # 预算强制在下方 perf.hold 的计划消费与串行退路的 lease_scope 披露
+    # （runner._caliper_serial_perf_disclosure：granted 与预算原因具名）。
+    # SEE-1811 次要点(a)：线程窗口在场时切片宽再与窗口计划授予值对齐
+    # （下方 resolve_entry_plan 复用的正是该计划，jobs/chunk_slices 披露
+    # 与「jobs ≤ granted」断言保持一致）——纯线程局部读，零账本动作，
+    # 不走 resolve+hold 进出（该路已证破坏 pool-life 时序契约）。
+    from ..gutexec import perf
+    cap = int(perf.entry_dynamic_cap(perf.snapshot_cached(), "mutation"))
+    window = perf.thread_window_plan()
+    if window is not None:
+        cap = min(cap, int((window.get("effective") or {}).get("granted", 0)))
+    jobs_eff = max(1, min(jobs_eff, cap))
     slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
     if len(slices) <= 1:
         return None
@@ -242,10 +258,27 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         run_id=run_id, hang_run_id=hang_run_id,
         n_retry=len(executed_list), changed_events=current_events(),
         run_switches=get_active_switches())
+    from .executor import _env_jobs_cap
     from .merging import _chunk_worker
+    from ..gutexec import perf
     with clock.stage("per_mutant"):
-        with _pool_factory(max_workers=min(jobs_eff, len(slices))) as pool:
-            reports = list(pool.map(_chunk_worker, payloads))
+        # SEE-1796 2A 返修（高 2）：units 传预算目标宽度 jobs_eff（不按
+        # 片数截断——片数钳制由旧键 mutation_sites 表达）；池大小按
+        # min(计划池容量, 片数) 交给池工厂；原因细化带 env 维度。
+        # SEE-1809 R5：切片前已按动态上限预览钳宽，此处 resolve 计划并
+        # 持 Hold 消费预算（窗口复用恰一次租约）。
+        plan = perf.resolve_entry_plan("mutation", {
+            "entry": "mutation", "units": {"pool_worker": jobs_eff},
+            "requested_jobs": int(requested_jobs),
+            "timeout_s": int(timeout_s),
+            "project_root": str(project_root)})
+        with perf.hold(plan) as h:
+            # SEE-1802 高 1：池放进 with 上下文——内层退出先关池，外层
+            # hold 退出才释放预算租约（先关池、再放额度）；宽度传片数，
+            # 计划 ceiling 夹紧在 `Hold.pool` 内部（中 1）。
+            with h.pool(_pool_factory, max_workers=len(slices)) as pool:
+                reports = h.dispatch(pool, _chunk_worker, payloads)
+                perf_block = h.disclosure()
     merged = _merge(reports, payloads, jobs_eff)
     result = merged["results"][0]
     ctx = _plan_ctx(disclosures, executed_list, reused, [], header_hash,
@@ -260,6 +293,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     # eta_actual 回填与校准单写不再被提前返回绕过（per_mutant/baseline
     # 阶段在 clock 内，step/impl_overhead 样本由此可得）。
     s = result.setdefault("summary", {})
+    s.setdefault("perf", perf_block)  # SEE-1796 Code 2A：卡尺面 perf 披露
     s.setdefault("stage_timings", clock.disclosure())
     return result
 
@@ -272,6 +306,7 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
     注入，与串行路径同形 `{requested, requested_count, hit, hit_count,
     skipped_no_site}`——本函数不再用行号 list 覆盖。"""
     from .caliperchunks import scheduling_disclosure
+    from .executor import _env_jobs_cap
 
     s = result.setdefault("summary", {})
     s["jobs"] = min(jobs_eff, n_slices)
@@ -279,9 +314,11 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
     if requested_jobs is not None and int(requested_jobs) > 1:
         s["requested_jobs"] = int(requested_jobs)
         reason = scheduling_disclosure(
-            n_slices, requested_jobs, requested_jobs).get("jobs_limit_reason")
+            n_slices, requested_jobs, jobs_eff).get("jobs_limit_reason")
         if reason:
-            s["jobs_limit_reason"] = reason
+            from ..gutexec import perf as _perf
+            s["jobs_limit_reason"] = _perf.refine_reason(
+                reason, _perf.snapshot_cached(), "mutation", _env_jobs_cap())
     s["selection_mode"] = "lines"
 
 

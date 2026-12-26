@@ -202,7 +202,8 @@ def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
     失败以具名异常原样上抛，由调用方转具名 JSON（台账留痕在续新链内）。
     SEE-1772 §SPEC-007 I5：实现收口 map_disclosure.warm_map_if_enabled
     公开单源（do_prewarm=False、timeout_s=None、无 outcome_sink 表达
-    risk 侧既有差异）。"""
+    risk 侧既有差异；续新 perf 披露由 refresh 核心经 perf 登记单点投影，
+    §SPEC-023）。"""
     from .attrmap.map_disclosure import warm_map_if_enabled
     warm_map_if_enabled(project_root, files)
 

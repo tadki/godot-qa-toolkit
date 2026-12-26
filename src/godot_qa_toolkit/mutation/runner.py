@@ -95,7 +95,7 @@ from ..timing import (explicit_timing_meta, project_relative,
 # 模块（零行为拆分，同 SEE-1594 BTIDY 先例）；再导出保持既有引用面与
 # patch 缝。
 from .runner_dryrun import (  # noqa: F401
-    _caliper_serial_disclosure,
+    _caliper_serial_perf_disclosure,
     _check_baseline_requested,
     _core_caliper,
     _core_dry_run,
@@ -185,7 +185,7 @@ from ..gutexec.parse import (
 # 的唯一消费点，执行本体经 RunRequest 注入接缝值（调用时读取，不做顶层
 # 直接绑定短路）。
 from ..gutexec.cold import _gut_extra_args  # noqa: E402,F401 — 同名转发
-from ..gutexec.cold import run_once as _gutexec_run_once  # noqa: E402
+from ..gutexec.cold import run_once as _gutexec_run_once, record_py_worker_sample  # noqa: E402 — SEE-1802 采样点 1
 from ..gutexec.types import RunRequest, Selection  # noqa: E402
 
 
@@ -233,7 +233,7 @@ _LAST_RUN_STATUS: str | None = None
 
 # SEE-1720 M-2 余量：被资源上限拦下的腿的具名消费——基线转具名
 # run_error、逐 mutant 记 run_error（不参与 killed/survive 判定）。
-_RESOURCE_CAP_STATUSES = ("gate_wait_timeout",)
+_RESOURCE_CAP_STATUSES = ("gate_wait_timeout", "engine_slot_denied")
 
 
 class _GutResourceCap(RuntimeError):
@@ -318,12 +318,12 @@ def run_mutation(file_path: str, project_root: str, budget: int = 50,
         # SEE-1717 §SPEC-017：低超时标记仅在用户显式压低时落键。
         if timeout_below_default_disclosure(timeout_s):
             s.setdefault("timeout_below_default", True)
-        _caliper_serial_disclosure(s, select_ids, select_lines, jobs)
+        _caliper_serial_perf_disclosure(s, select_ids, select_lines, jobs, project_root, timeout_s, dry_run=dry_run)
     if isinstance(s, dict) and "stage_timings" in s:
         wall_s = time.monotonic() - t0
         s["stage_timings"]["total"] = round(wall_s, 3)
         s["stage_reconciliation"] = reconcile(s["stage_timings"], wall_s)
-        s["rss_peak_mb"] = self_rss_peak_mb()
+        s["rss_peak_mb"] = record_py_worker_sample(project_root, dry_run)
         # SEE-1754 §SPEC-004：正式单文件 run 回填 eta_actual（同命令墙钟
         # 口径实测；dry-run 不回填）并经单写者落同文件腿样本供下次校准。
         if not dry_run:

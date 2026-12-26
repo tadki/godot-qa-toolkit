@@ -13,7 +13,6 @@ run` 的诊断透传：
   走 ``failures[]``——两类可区分。
 """
 
-
 from __future__ import annotations
 
 import json

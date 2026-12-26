@@ -116,7 +116,6 @@ def production_gd_universe(project_root: str) -> list:
     """生产 `.gd` 宇宙盘上 rel 形态（classify 既有边；ledger 差集用）。"""
     from .measurement.classify import gd_universe
 
-    root = _Path(project_root).resolve()
     return sorted(str(p).removeprefix("res://")
                   for p in gd_universe(project_root))
 

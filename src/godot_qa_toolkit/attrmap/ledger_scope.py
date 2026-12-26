@@ -5,11 +5,10 @@
   ``functions`` 摘除该文件、按保留摘要重算 key 写回指针；从 heads 的
   ``target_files``/``instrumentable_lines``/``meta.file_sha256``/
   ``meta.production_content_sha256`` 摘除；不删测试脚本自己的记录；
+  Gherkin 臂停用时该臂记录照常摘除（臂无关簿记，重开后重算）；
 - 新事实合并 ``merge_additions``：只对 E0 之外的新鲜记录，并入本次
-  实测到的目标文件行事实与新增 ``input_files`` 键（其它摘要与
-  ``env_subkey`` 不动），重算 key 写指针；
-- ``scope_rules_snapshot``：只存 ``production.include``/``exclude`` 的
-  ``(kind, value)``，去 ``reason``；差集完成后才写 meta。
+  实测到的目标文件行/函数事实；只有并入了行事实的记录才新增
+  ``input_files`` 键（其它摘要与 ``env_subkey`` 不动），重算 key 写指针。
 
 依赖：ledger_store / ledger_key / toolchain_face / digest
 （不入 map_contract / map_status / ledger_projection）。"""
@@ -28,14 +27,9 @@ def _norm_rel_list(items) -> list:
     return sorted({_norm_rel(x) for x in (items or ())})
 
 
-def _gd_universe(root: str) -> list:
-    """范围规则生产 ``.gd`` 宇宙（经 toolchain_face 中立叶复用）。"""
-    return toolchain_face.production_gd_universe(root)
-
-
 def production_universe(root: str) -> list:
     """当前范围规则下的生产 ``.gd`` 宇宙（盘上 rel，sorted）。"""
-    return _norm_rel_list(_gd_universe(root))
+    return _norm_rel_list(toolchain_face.production_gd_universe(root))
 
 
 def _head_target_files(heads: dict) -> list:
@@ -179,21 +173,25 @@ def _drop_keys(mapping: dict, rem: set) -> dict:
 
 
 def _heads_remove_updates(root: str, heads: dict, rem: set) -> dict:
-    meta = dict((heads.get("meta") or {}))
-    meta["file_sha256"] = _drop_keys(meta.get("file_sha256"), rem)
-    meta["production_content_sha256"] = _drop_keys(
-        meta.get("production_content_sha256"), rem)
-    targets = [t for t in (heads.get("target_files") or [])
-               if _norm_rel(t) not in rem]
-    instr = _drop_keys(heads.get("instrumentable_lines"), rem)
-    return {"target_files": targets, "instrumentable_lines": instr,
-            "meta": meta}
+    meta_old = (heads.get("meta") or {})
+    updates: dict = {
+        "target_files": [t for t in (heads.get("target_files") or [])
+                         if _norm_rel(t) not in rem],
+        "instrumentable_lines": _drop_keys(
+            heads.get("instrumentable_lines"), rem),
+    }
+    for key in ("file_sha256", "production_content_sha256"):
+        if key in meta_old:
+            updates.setdefault("meta", {})[key] = _drop_keys(
+                meta_old[key], rem)
+    return updates
 
 
 def apply_removals(root: str, removed) -> dict:
     """① 零引擎移出：记录摘除、指针重写、heads 簿记清出。
 
     不删测试脚本自己的记录：仅从记录行/输入/函数面摘除移出文件。
+    Gherkin 臂停用时该臂记录照常摘除（臂无关簿记，重开后重算）。
     """
     root = str(Path(root).resolve())
     rem = set(_norm_rel_list(removed))
@@ -205,35 +203,40 @@ def apply_removals(root: str, removed) -> dict:
     return {"records": len(updated), "removed": sorted(rem)}
 
 
-def _added_lines(target_lines: dict, added_rels: set) -> dict:
-    return {rel: target_lines[rel]
-            for rel in sorted(set(target_lines) & added_rels)
-            if isinstance(target_lines.get(rel), list) and target_lines[rel]}
+def _measured_line_rels(measured: dict) -> list:
+    """实测行事实中非空的目标文件 rel 列表。"""
+    return [rel for rel, vals in (measured.get("lines") or {}).items()
+            if isinstance(vals, list) and vals]
 
 
-def _new_record_with_added_facts(root: str, rec: dict, target_lines: dict,
-                                 added_rels: set) -> dict:
-    """E0 外新鲜记录并入目标文件行事实与新增 input_files 键。"""
-    new = dict(rec)
+def _merge_lines(rec: dict, measured: dict) -> dict:
     lines = dict(rec.get("lines") or {})
-    for rel, vals in _added_lines(target_lines, added_rels).items():
+    for rel, vals in (measured.get("lines") or {}).items():
+        if not isinstance(vals, list) or not vals:
+            continue
         cur = set(lines.get(rel) or ())
         lines[rel] = sorted(set(cur) | set(map(int, vals)))
-    new["lines"] = lines
+    return lines
+
+
+def _merge_one(root: str, rec: dict, measured: dict) -> "dict | None":
+    """单记录并入实测目标文件行/函数事实；只有量到了行事实的记录
+    才加对应 ``input_files`` 键（H2 修：未触达记录不写入新文件的
+    input，防无关记录 key/指针变化）。"""
+    if not _measured_line_rels(measured):
+        return None
+    new = dict(rec)
+    new["lines"] = _merge_lines(rec, measured)
     inputs = dict(rec.get("input_files") or {})
-    for rel in sorted(added_rels):
+    for rel in _measured_line_rels(measured):
         p = Path(root) / rel
         if rel not in inputs and p.is_file():
             inputs[rel] = digest.sha256_file(p)
     new["input_files"] = inputs
-    return new
-
-
-def _merge_one(root: str, rec: dict, measured_lines: dict,
-               added: set) -> "dict | None":
-    ident = str(rec.get("identity") or "")
-    new = _new_record_with_added_facts(
-        root, rec, measured_lines.get(ident) or {}, added)
+    fns_new = set(measured.get("functions") or [])
+    if fns_new:
+        new["functions"] = sorted(
+            set(rec.get("functions") or ()) | fns_new)
     if new == rec:
         return None
     new["key"] = _new_record_key(new)
@@ -242,113 +245,108 @@ def _merge_one(root: str, rec: dict, measured_lines: dict,
 
 
 def _merge_additions_loop(root: str, measured_lines: dict,
-                          added: set, skip: set) -> list:
+                          skip: set) -> list:
     updated: list = []
     for rec in ls.current_records(root):
-        if str(rec.get("identity") or "") in skip:
+        ident = str(rec.get("identity") or "")
+        if ident in skip:
             continue
-        new = _merge_one(root, rec, measured_lines, added)
+        new = _merge_one(root, rec, measured_lines.get(ident) or {})
         if new is not None:
             updated.append(new)
     return updated
 
 
-def merge_additions(root: str, measured_lines: dict, added_rels,
+def merge_additions(root: str, measured_lines: dict,
                     e0_identities) -> list:
     """③ 对 E0 之外新鲜记录合并新事实并重算 key 写指针。
 
-    ``measured_lines``: {identity: {rel: [lines]}}（本次仅目标文件实测）。
+    ``measured_lines``: {identity: {lines: …, functions: …}}（本次仅
+    目标文件实测）。只有量到行事实的记录才被改写（H2 修）。
     """
     root = str(Path(root).resolve())
-    added = set(_norm_rel_list(added_rels))
     skip = {str(x) for x in (e0_identities or ())}
-    if not added and not measured_lines:
+    if not measured_lines:
         return []
-    updated = _merge_additions_loop(root, measured_lines, added, skip)
+    updated = _merge_additions_loop(root, measured_lines, skip)
     _flush_updated(root, updated)
     return updated
 
 
-def _rules_pairs(entries) -> list:
-    return [[str(e.get("kind") or ""), str(e.get("value") or "")]
-            for e in (entries or ()) if isinstance(e, dict)]
-
-
-def _changed_rel_shas(root: str, rels, m_seen: set, m_vals: dict,
-                      m_paths: list) -> dict:
-    out: dict = {}
-    for rel in rels:
-        if rel in m_seen:
-            continue
-        m_seen.add(rel)
-        m_paths.append(rel)
+def _changed_target_shas(root: str, added, recheck) -> "tuple[dict, dict]":
+    """本次目标文件的当前摘要 → (file_sha256, production_content_sha256)。"""
+    file_sha: dict = {}
+    content: dict = {}
+    for rel in sorted(set(_norm_rel_list(added or ()))
+                      | set(_norm_rel_list(recheck or ()))):
         p = Path(root) / rel
-        m_vals[rel] = digest.sha256_file(p) if p.is_file() else ""
+        if not p.is_file():
+            continue
+        sha = digest.sha256_file(p)
+        if rel.endswith(".gd"):
+            file_sha[rel] = sha
+        content[rel] = sha
+    return file_sha, content
+
+
+def _instr_update(root: str, product, added, recheck) -> dict:
+    """本次目标文件的可插桩行全集（优先取产物 instrumentable_lines）。"""
+    prod_il = (product or {}).get("instrumentable_lines") or {}
+    out: dict = {}
+    for rel in sorted(set(_norm_rel_list(added or ()))
+                      | set(_norm_rel_list(recheck or ()))):
+        if rel in prod_il:
+            out[rel] = prod_il[rel]
+            continue
+        lines = toolchain_face.surface_lines_for_rel(root, rel)
+        if lines is not None:
+            out[rel] = lines
     return out
 
 
-def _probe_lines_of(p: Path) -> list:
-    root = str(p.resolve().parent)
-    rel = p.name
-    return toolchain_face.surface_lines_for_rel(root, rel) or []
-
-
-def _merge_book_shas(root: str, heads: dict, changed: list,
-                     m_seen: set, m_vals: dict, m_paths: list):
-    file_sha = dict((heads.get("meta") or {}).get("file_sha256") or {})
-    content = dict((heads.get("meta") or {}).get(
-        "production_content_sha256") or {})
-    instr = dict(heads.get("instrumentable_lines") or {})
-    for rel in changed:
-        if rel in m_seen:
-            continue
-        m_seen.add(rel)
-        m_paths.append(rel)
-        p = Path(root) / rel
-        if not p.is_file():
-            continue
-        sha = digest.sha256_file(p)
-        m_vals[rel] = sha
-        content[rel] = sha
-        if rel.endswith(".gd"):
-            file_sha[rel] = sha
-            instr[rel] = _probe_lines_of(p)
-    return file_sha, content, instr
-
-
 def update_after_scope_diff(root: str, *, added, recheck, new_targets,
-                            measured_files, scope_snapshot) -> dict:
+                            scope_snapshot, product=None) -> dict:
     """③/④ 之后的簿记同步：target_files、file_sha256、
-    production_content_sha256、instrumentable_lines 与 scope_rules。"""
+    production_content_sha256、instrumentable_lines 与 scope_rules。
+    merge_heads 的 meta/instrumentable_lines 是浅层键级合并——整 dict
+    值会整体替换，故先并入既有映射只前进一步进值（防未点名文件摘要
+    被清出 → 假 recheck / 假 added）。"""
     root = str(Path(root).resolve())
     heads = ls.read_heads(root) or {}
-    meta = dict((heads.get("meta") or {}))
-    file_sha = dict(meta.get("file_sha256") or {})
-    content = dict(meta.get("production_content_sha256") or {})
-    instr = dict(heads.get("instrumentable_lines") or {})
-    for rel in list(added or ()) + list(recheck or ()):
-        p = Path(root) / rel
-        if not p.is_file():
-            continue
-        sha = digest.sha256_file(p)
-        if rel.endswith(".gd"):
-            file_sha[rel] = sha
-            lines = toolchain_face.surface_lines_for_rel(root, rel)
-            instr[rel] = lines if lines is not None else instr.get(rel, [])
-        content[rel] = sha
-    meta["file_sha256"] = file_sha
-    meta["production_content_sha256"] = content
+    heads_updates: dict = {
+        "target_files": sorted(set(_norm_rel_list(new_targets)))}
+    _merge_meta_updates(root, heads, heads_updates, added, recheck,
+                        scope_snapshot)
+    _merge_instr_updates(root, heads, heads_updates, product, added,
+                         recheck)
+    ls.merge_heads(root, heads_updates)
+    return {"target_files": heads_updates["target_files"]}
+
+
+def _merge_meta_updates(root: str, heads: dict, heads_updates: dict,
+                        added, recheck, scope_snapshot) -> None:
+    file_sha, content = _changed_target_shas(root, added, recheck)
+    meta_old = (heads.get("meta") or {})
+    meta: dict = {}
+    if file_sha:
+        merged = dict(meta_old.get("file_sha256") or {})
+        merged.update(file_sha)
+        meta["file_sha256"] = merged
+    if content:
+        merged_c = dict(meta_old.get("production_content_sha256") or {})
+        merged_c.update(content)
+        meta["production_content_sha256"] = merged_c
     if scope_snapshot is not None:
         meta["scope_rules"] = scope_snapshot
-    ls.merge_heads(root, {
-        "target_files": sorted(set(_norm_rel_list(new_targets))),
-        "instrumentable_lines": instr,
-        "meta": meta})
-    return {"target_files": sorted(set(_norm_rel_list(new_targets)))}
+    if meta:
+        heads_updates["meta"] = meta
 
 
-def scope_rules_snapshot(root: str) -> dict:
-    """只存生产规则 ``include``/``exclude`` 的 ``(kind, value)``（去
-    ``reason``）；文件缺席 → 空规则快照（经 toolchain_face 中立叶复用，
-    不新增跨域 import）。"""
-    return toolchain_face.scope_rules_snapshot(root)
+def _merge_instr_updates(root: str, heads: dict, heads_updates: dict,
+                         product, added, recheck) -> None:
+    instr = _instr_update(root, product, added, recheck)
+    if not instr:
+        return
+    merged_i = dict(heads.get("instrumentable_lines") or {})
+    merged_i.update(instr)
+    heads_updates["instrumentable_lines"] = merged_i

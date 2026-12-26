@@ -3,7 +3,8 @@
 - ``records_state``：R（记录输入/声明/环境/key 失配）+ M（无记录的测试：
   GUT 当前执行面内无记录且摘要不等于 ``meta.tests_face`` 的脚本；Gherkin
   臂有效时盘上无记录的 feature）。返回
-  ``{fresh, mismatches, stale_records, missing, targets}``；T 目标差留批 5。
+  ``{fresh, mismatches, stale_records, missing, targets}``；T 目标差
+  本批（SEE-1806 批 5）入判据。
 - ``rerun_plan``：过期记录集合与缺记录项 → ``PlanInputs`` → 现有
   ``map_plan.decide``（``map_plan.py`` 零改动）；缺失脚本/feature 进
   ``gut_dropped``/``feature_dropped``，不重跑。
@@ -156,7 +157,7 @@ def load_inputs(project_root) -> "tuple[dict | None, list | None]":
 
 def records_state(project_root, *, provider=None, sha_cache=None,
                   heads=None, records=None) -> dict:
-    """账本路径唯一判据：R（记录失配）+ M（缺记录测试）；T 留批 5。
+    """账本路径唯一判据：R（记录失配）+ M（缺记录测试）+ T（目标差集）。
     ``heads``/``records`` 可传入已装载结果避免重复 read_object。"""
     root = str(Path(project_root).resolve())
     if heads is None:

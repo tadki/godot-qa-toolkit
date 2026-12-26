@@ -130,6 +130,8 @@ flowchart TB
 flowchart LR
     REFRESH["attrmap/map_contract：status 与 refresh"] --> BUILD["attrmap/map_generate → measurement：测量执行"]
     BUILD --> MAP[(".qa-cache/attribution-map.json")]
+    BUILD --> LEDGER[(".qa-cache/ledger-v1：账本（有账本时的事实源）")]
+    LEDGER -->|记录全 fresh| MAP
     MAP --> VIEW["attrmap：只读视图与查询面"]
     VIEW --> SELECT["mutation 选面：按位点行取测试集"]
     VIEW --> BASE["mutation 判定基线：逐测试 verdict 表"]
@@ -138,7 +140,7 @@ flowchart LR
     VIEW --> RISKIN["risk：CRAP 的覆盖输入"]
 ```
 
-读图：`attrmap/map_contract.py` 的 `refresh` 串行化地图写入，`attrmap/map_generate.py` 经公开接口调用 `measurement` 完成测量执行；各消费面从地图域的只读视图或查询面取数，不自行解析地图 JSON。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
+读图：`attrmap/map_contract.py` 的 `refresh` 串行化地图写入，`attrmap/map_generate.py` 经公开接口调用 `measurement` 完成测量执行；各消费面从地图域的只读视图或查询面取数，不自行解析地图 JSON。有账本时测量产物先逐记录写入 `.qa-cache/ledger-v1/`，兼容图是记录全 fresh 时导出的投影，读门只看逐记录判据；账本链路见 [ledger.md](ledger.md)。各制品的写入方、读取方与失效锚点见 [artifacts-and-cache.md](artifacts-and-cache.md)。
 
 ## 3. 依赖与红线
 

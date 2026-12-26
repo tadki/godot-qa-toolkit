@@ -59,6 +59,8 @@
 | [`docs/architecture/mutation-eta.md`](architecture/mutation-eta.md) | mutation 的耗时估算：静态 ETA、在线 ETA、run 级读侧折叠、校准样本、模块落点 |
 | [`docs/architecture/gdself.md`](architecture/gdself.md) | 静态索引 `gdself`：收录范围、索引字段、反查与正查、来源与原因取值、闭包规则、依赖与已知限制 |
 | [`docs/architecture/perf.md`](architecture/perf.md) | 性能预算：动态并发上限、机器级账本、接入面、红线与读写矩阵 |
+| [`docs/architecture/ledger.md`](architecture/ledger.md) | 账本：模块边界与依赖方向、判据单源 `records_state`、三层环境子键、当前测试标记、读写状态与已知限制 |
+| [`docs/architecture/ledger-consumers.md`](architecture/ledger-consumers.md) | 原大图消费方盘点（经统一入口、直读文件、只作展示三类）、原字段到账本来源的映射、第 4 块接入映射（建议） |
 
 ### 3.3 机器契约
 
@@ -77,6 +79,7 @@
 | [`measure-coverage.md`](contracts/measure-coverage.md) | `measure` coverage：行级映射投影、evidence bundle、遗留 sink 清理 |
 | [`measure-run.md`](contracts/measure-run.md) | `measure` suite / run / diagnose：套件定义、双臂编排、union 有效性、性能门、行级归属与增量 |
 | [`measure-map.md`](contracts/measure-map.md) | `measure` scope / map-update：测试地图与范围规则 |
+| [`ledger-interface.md`](contracts/ledger-interface.md) | 账本统一接口：判据单源 `records_state`、补跑计划、只读入口、`refresh` 账本单轮与 `executor`/`scope_diff`、投影导出、三层环境子键、指针短锁、Gherkin 臂停用与退役开关 |
 | [`measure-risk.md`](contracts/measure-risk.md) | `measure` risk：输入校验、资格披露、地图宇宙预检、单次装载 |
 | [`gut-and-doctor.md`](contracts/gut-and-doctor.md) | `gut run` 的选面、分片与通道路由、诊断透传；`doctor` 安装自检 |
 
@@ -114,6 +117,7 @@
 | [ADR-0028](adr/0028-gdself-full-path-sources-unindexed-targets-query-targets.md) | gdself 按完整路径字面量建边，未索引目标按路径可查，并提供正向查询 |
 | [ADR-0029](adr/0029-ledger-key-immutable-objects-and-transition-gates.md) | 账本 key 内容寻址不可变对象与过渡期组合读门、一次全量回退及导出边界 |
 | [ADR-0030](adr/0030-dynamic-concurrency-cap-via-perf-and-machine-ledger.md) | 并发与资源决策统一交给性能模块 perf，按可用内存与 CPU 负载动态裁定并以机器级账本协调多进程 |
+| [ADR-0031](adr/0031-ledger-single-source-read-gate-and-no-full-fallback.md) | 账本路径以逐记录判据为单源、环境子键分三层并取消全量回退（修订 ADR-0029 第 3、4 点） |
 
 ### 3.5 操作指南
 

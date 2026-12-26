@@ -108,21 +108,31 @@ untouched.
     attribution_generate_failed: recipe unavailable: …` (for example
     `addons/gqt_gherkin/features has no .feature files`) — and the old map's
     bytes are unchanged, so it stays stale until the recipe builds again.
-  - *Ledger records still stale after renewal (ledger fallback)*: ledger write-back
-    and record checks stay unfresh after renewal. When the first round did not
-    rebuild both arms fully and the renewal budget is not exhausted, `refresh`
-    runs one full rebuild fallback and, on success, returns fresh with
-    `ledger_fallback` disclosed in Python `refresh()` and
-    `heads.meta.ledger_fallback` (`ledger_records_unfilled_full_fallback`).
-    Otherwise `map-update` fails with `ok=false` / exit `1` and `summary.error`:
-    `refresh still stale after ledger full fallback (ledger_records_unfilled_full_fallback): <factors>`
-    (after the fallback), or `refresh still stale after full rebuild (ledger_records_stale): <factors>`
-    (already full on the first round), or
-    `renewal budget exceeded before ledger full fallback: budget=... (source: ...) — refusing to start; old map bytes unchanged`
-    when the budget ran out before the fallback started. Ledger factors read
-    `ledger_record:<identity>:<reason>:<target>`. Inspect Python `status(root, [])`
-    (`factors`, `mismatches`, `stale_records`), fix the named input or drift
-    factors, then rerun `gqt measure map-update --project-root .`.
+  - *Ledger records still stale after renewal (no fallback)*: the ledger path
+    never falls back to a full rebuild. When records are still stale after
+    the renewal round, `map-update` fails with `ok=false` / exit `1` and
+    `summary.error`:
+    `refresh still stale after ledger renewal (ledger_records_stale): <factors>`.
+    The previous `attribution-map.json` bytes are kept; ledger records and
+    pointers already written stay. A Gherkin rerun leg that fails keeps the
+    valid GUT records and leaves the Gherkin pointers and arm state untouched,
+    then fails the same way. The first write-back on a project without a
+    ledger fails the same way when its check is still stale. Ledger factors
+    read `ledger_record:<identity>:<reason>:<target>`. Inspect Python
+    `status(root, [])` (`factors`, `mismatches`, `stale_records`), fix the
+    named input or drift factors, then rerun
+    `gqt measure map-update --project-root .`.
+  - *Retired switch `GQT_MEASUREMENT_ACCEPTANCE_DISABLED` is set*: fail-loud,
+    never silently ignored. `map-update` exits `1` with `summary.error`
+    `GQT_MEASUREMENT_ACCEPTANCE_DISABLED is retired — use GQT_MEASUREMENT_GHERKIN_DISABLED=1 to pause the gherkin arm (fail-loud: the retired name is never ignored silently)`;
+    measurement commands raise the same text as `MeasurementError`. Unset
+    the retired name.
+  - *Gherkin arm paused*: with `GQT_MEASUREMENT_GHERKIN_DISABLED` set to any
+    value other than `""`, `0` or `false`, Gherkin ledger records are frozen:
+    their mismatches are ignored by the read gate, write-back skips the arm
+    and keeps its old pointers and arm state, and the exported map carries
+    `arms_state.gherkin.state="disabled"`. The switch is read at run time; the
+    stored arm state does not pause anything.
   - *Execution slot wait timeout or slot sync failure*: map arm legs run in fixed
     slots under `.qa-cache/gqt-exec-slots/`. Waiting longer than the 600s default
     for a slot lease raises `GateWaitTimeoutError`: map arm legs record a

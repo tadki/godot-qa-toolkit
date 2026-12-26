@@ -32,7 +32,11 @@ from godot_qa_toolkit.gutexec.parse import extract_gut_diagnostics
 def _fix_abundant_snapshot(monkeypatch):
     """SEE-1809 R4：真机例固定充足快照（公开缝）——显式 `--jobs 4` 的
     通道/分片形态不再随门内负载波动（钳制契约本身由「动态上限+具名
-    披露」用例另行钉）。断言面零变化。"""
+    披露」用例另行钉）。断言面零变化。
+    SEE-1822：核数与 conftest §SPEC-024 同口径**钉常量 16**（宿主无关）
+    ——核数随 `os.cpu_count()` 时 4 核宿主的 CPU 维预算会把 4 片钳成
+    单片退冷通道（scripts_dropped 消失）；小核数公式验证走
+    `conftest.pin_perf_cores` 换缝，不在此处。"""
     import time as _time
 
     def _abundant():
@@ -41,9 +45,28 @@ def _fix_abundant_snapshot(monkeypatch):
                 "mem_available_source": "memavailable",
                 "cgroup_mem_max_mib": None, "cgroup_headroom_mib": None,
                 "load1": 0.0, "load5": 0.0,
-                "cores": (os.cpu_count() or 2)}
+                "cores": 16}
     monkeypatch.setattr(perf, "sample_snapshot", _abundant)
     perf.reset_snapshot_cache()
+
+
+def test_abundant_snapshot_fixture_pins_cores_host_independent(
+        tmp_path, monkeypatch):
+    """SEE-1822 回归钉（快车道）：真机例的充足快照夹具核数必须宿主无关
+    （§SPEC-024 口径钉常量）——核数随 `os.cpu_count()` 时，4 核宿主的
+    CPU 维预算（25% 余量 → k_cpu=3//2=1）会把显式 `--jobs 4` 钳成单片
+    退冷通道，`scripts_dropped` 随之消失（2026-12-26 真机 CI 两例红）。
+    行为断言走公开计划入口：模拟 4 核宿主装上夹具快照后，`gut_run`
+    `--jobs 4` 的授予片数不得低于请求。"""
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
+    _fix_abundant_snapshot(monkeypatch)
+    plan = perf.resolve_entry_plan("gut_run", {
+        "entry": "gut_run", "units": {"shard": 4}, "requested_jobs": 4,
+        "timeout_s": 120, "project_root": str(tmp_path)})
+    with perf.hold(plan):
+        pass  # 即取即放：租约在 with 退出时释放
+    assert plan["run"]["shards"]["shard"] == 4, plan["run"]["shards"]
+    assert plan["effective"]["clamped"] is False, plan["effective"]
 
 
 def _attach(record, result, channel="cold"):

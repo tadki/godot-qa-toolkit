@@ -45,25 +45,51 @@ from godot_qa_toolkit.gutexec.workspace import Workspace
 
 MARK_OBS_PREFIX = "GQT_MARK_OBS"
 MARK_SINK_ENV = "GQT_MARK_SINK"
-_OBS_RE = re.compile(
-    r"^" + MARK_OBS_PREFIX + r" (\S+) meta=(\d) slot=(-?\d+) attr=(\d+)"
-    r"(?: ident=(.*))?$")
+# 观测行格式单源（H1 修）：打印（GDScript % 串）、解析正则、样例行三方
+# 全部由这一个模板派生；字段与顺序固定，不得在别处手写字段串。
+MARK_OBS_TEMPLATE = ("{prefix} {tag} meta={meta} slot={slot} "
+                     "attr={attr} prod={prod} ident={ident}")
+MARK_OBS_GD_FORMAT = (
+    MARK_OBS_TEMPLATE
+    .replace("{prefix}", "%s").replace("{tag}", "%s")
+    .replace("{meta}", "%d").replace("{slot}", "%d")
+    .replace("{attr}", "%d").replace("{prod}", "%s")
+    .replace("{ident}", "%s"))
+
+
+def mark_obs_line(tag: str, meta: bool, slot: int, attr: bool,
+                  prod: str, ident: str = "") -> str:
+    """样例行与夹具语义的同一格式源（快车道用例经此生成样例）。"""
+    return MARK_OBS_TEMPLATE.format(
+        prefix=MARK_OBS_PREFIX, tag=tag, meta=1 if meta else 0, slot=slot,
+        attr=1 if attr else 0, prod=prod, ident=ident)
+
+
+def _obs_pattern():
+    rx = re.escape(MARK_OBS_TEMPLATE)
+    for name, pat in (("{prefix}", re.escape(MARK_OBS_PREFIX)),
+                      ("{tag}", r"(\S+)"), ("{meta}", r"(\d)"),
+                      ("{slot}", r"(-?\d+)"), ("{attr}", r"(\d)"),
+                      ("{prod}", r"(\S+)"), ("{ident}", r"(.*)")):
+        rx = rx.replace(re.escape(name), pat)
+    return re.compile(r"^" + rx + r"$")
 
 
 def parse_mark_obs(text: str) -> dict:
-    """观测行解析单源（打印格式见 OBS_SCRIPT，同前缀常量）。
+    """观测行解析（正则由 MARK_OBS_TEMPLATE 派生）。
 
-    返回 {tag: {"meta": bool, "slot": int, "attr": bool, "ident": str}}；
-    重复 tag 取首条（真机夹具每 tag 恰一行）。"""
+    返回 {tag: {"meta": bool, "slot": int, "attr": bool, "prod": str,
+    "ident": str}}——含模板全部字段；重复 tag 取首条（真机夹具每 tag
+    恰一行）。"""
     out: dict = {}
     for ln in text.splitlines():
-        m = _OBS_RE.match(ln.strip())
+        m = _obs_pattern().match(ln.strip())
         if m is None:
             continue
-        tag, meta, slot, attr, ident = m.groups()
+        tag, meta, slot, attr, prod, ident = m.groups()
         out.setdefault(tag, {
             "meta": meta == "1", "slot": int(slot),
-            "attr": attr == "1", "ident": ident or ""})
+            "attr": attr == "1", "prod": prod, "ident": ident or ""})
     return out
 
 
@@ -144,30 +170,42 @@ class TestSpec009TestMarker:
     # -- 观测行格式单源（G1 快车道可抓下标错）-------------------------
 
     def test_parse_mark_obs_sample_lines(self):
+        """样例行由格式模板常量生成（不手写），五形态逐字段相等 + 噪声
+        负控（H1：打印/解析/样例三方无法各写各的）。"""
+        tab = chr(9)
         sample = "\n".join([
-            f"{MARK_OBS_PREFIX} before_all meta=1 slot=0 attr=0 ident=",
-            f"{MARK_OBS_PREFIX} test_alpha meta=1 slot=2 attr=0 "
-            "ident=test\tres://tests/test_mark.gd::test_alpha",
-            f"{MARK_OBS_PREFIX} probe meta=0 slot=0 attr=0 ident=",
+            mark_obs_line("before_all", meta=True, slot=0, attr=False,
+                          prod="7"),
+            mark_obs_line("test_alpha", meta=True, slot=2, attr=False,
+                          prod="7", ident=f"test{tab}res://tests/"
+                                          f"test_mark.gd::test_alpha"),
+            mark_obs_line("probe", meta=False, slot=0, attr=False,
+                          prod="7"),
             "GUT noise line",
         ])
         got = parse_mark_obs(sample)
+        assert set(got) == {"before_all", "test_alpha", "probe"}, sorted(got)
         assert got["before_all"] == {"meta": True, "slot": 0, "attr": False,
-                                     "ident": ""}
+                                     "prod": "7", "ident": ""}
         assert got["test_alpha"]["slot"] == 2
         assert got["test_alpha"]["ident"] == \
-            "test\tres://tests/test_mark.gd::test_alpha"
-        assert got["probe"]["meta"] is False
-        assert "GUT noise line" not in json.dumps(got)
+            f"test{tab}res://tests/test_mark.gd::test_alpha"
+        assert got["probe"] == {"meta": False, "slot": 0, "attr": False,
+                                "prod": "7", "ident": ""}
 
-    def test_obs_script_uses_shared_prefix_and_sink(self):
-        """夹具打印与解析同源：OBS_SCRIPT 经前缀常量渲染，且观测落
-        ``GQT_MARK_SINK`` 绝对路径（工程树外）。"""
-        src = self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
-                                      MARK_OBS_PREFIX)
+    def test_obs_script_uses_shared_format_and_sink(self):
+        """夹具打印与解析同源（H1）：渲染后的 OBS_SCRIPT 含**同一格式
+        模板派生**的 GDScript 格式串字面量 + 观测前缀 + sink 环境名；
+        改打印模板不同步解析（或反之）时此断言与样例用例 jointly 红。"""
+        src = (self.OBS_SCRIPT
+               .replace("__GQT_MARK_OBS_PREFIX__", MARK_OBS_PREFIX)
+               .replace("__GQT_MARK_OBS_FORMAT__", MARK_OBS_GD_FORMAT))
         assert MARK_OBS_PREFIX in src
         assert MARK_SINK_ENV in src
         assert "FileAccess.open(sink" in src, "观测写绝对路径 sink"
+        assert MARK_OBS_GD_FORMAT in src, \
+            "打印格式串必须来自 MARK_OBS_TEMPLATE 派生（格式单源）"
+        assert "{meta}" in MARK_OBS_TEMPLATE and "%d" in MARK_OBS_GD_FORMAT
 
     # -- 模板与信号契约（G1 语义裁定）---------------------------------
 
@@ -465,7 +503,7 @@ func _observe(tag: String) -> void:
 \tvar attr_meta := Engine.has_meta("gqt_cov_attr")
 \tvar prod := load("res://scripts/prod.gd")
 \tvar prod_v := str(prod.new().value()) if prod != null else "unloadable"
-\tvar line := "%s %s meta=%d slot=%d attr=%d prod=%s ident=%s" % [
+\tvar line := "__GQT_MARK_OBS_FORMAT__" % [
 \t\t__PREFIX, tag, 1 if has_meta else 0, slot,
 \t\t1 if attr_meta else 0, prod_v, ident]
 \tprint(line)
@@ -550,6 +588,20 @@ func after_all() -> void:
         return {str(p.relative_to(root)): p.read_bytes()
                 for p in sorted(root.rglob("*")) if p.is_file()}
 
+    MARK_OBS_TAGS = {"before_all", "test_alpha", "test_beta", "after_all"}
+
+    def _assert_tree_frozen(self, root: Path, before: dict) -> None:
+        """M3 统一快照判据：全树（含 .godot 与 .uid 边车）文件名集合
+        前后完全相同（零新增/零减少）；``.godot/`` 之外的内容逐字节
+        相同（引擎缓存噪声不挂判据，标记文件残留照样被抓）。"""
+        after = self._tree_snapshot(root)
+        assert set(after) == set(before), (
+            "文件名集合变化：", sorted(set(after) ^ set(before)))
+        for rel, data in before.items():
+            if rel.split("/")[0] == ".godot":
+                continue
+            assert after.get(rel) == data, f"内容变化：{rel}"
+
     def _assert_on_observations(self, obs: dict) -> None:
         """G1/G2/G3 判据共用断言：体内读到标识、切换更新、体外 0、
         生产零插桩。"""
@@ -590,7 +642,7 @@ func after_all() -> void:
             assert all(o["prod"] == "7" for o in obs.values()), \
                 "生产文件被测试调用且未被改写"
             assert (proj / "scripts" / "prod.gd").read_bytes() == prod_before
-            assert self._tree_snapshot(proj) == before, "工程树零残留"
+            self._assert_tree_frozen(proj, before)
         finally:
             tpl.release()
 
@@ -611,11 +663,10 @@ func after_all() -> void:
                 selection=Selection(tests_glob="res://tests/test_mark.gd")))
             assert r.status == "passed", (r.status, r.tail[-400:])
             obs = parse_mark_obs(r.stdout)
-            assert obs, "关腿也有观测行"
-            for tag, o in obs.items():
-                assert o["meta"] is False, (tag, o)
-                assert "gqt_cov_slot" not in tag
-            assert self._tree_snapshot(proj) == before, "关闭零工程树写入"
+            assert set(obs) == self.MARK_OBS_TAGS, sorted(obs)
+            for o in obs.values():
+                assert o["meta"] is False, o
+            self._assert_tree_frozen(proj, before)
         finally:
             tpl.release()
 
@@ -669,8 +720,9 @@ func after_all() -> void:
         assert not leg.fatal, leg.fatal_reason
         assert leg.gut_ran and (leg.tests_ran or 0) == 2
         obs = parse_mark_obs(sink.read_text(encoding="utf-8"))
+        assert set(obs) == self.MARK_OBS_TAGS, sorted(obs)
         self._assert_on_observations(obs)
-        assert self._tree_snapshot(slot_root) == before, "常驻腿零残留"
+        self._assert_tree_frozen(slot_root, before)
 
     @pytest.mark.real_godot
     def test_real_resident_off_fresh_session_no_meta(
@@ -722,14 +774,7 @@ func after_all() -> void:
             sess.close()
         assert not leg.fatal, leg.fatal_reason
         obs = parse_mark_obs(sink.read_text(encoding="utf-8"))
-        assert obs, "关腿也有观测行"
-        for tag, o in obs.items():
-            assert o["meta"] is False, (tag, o)
-        assert self._tree_snapshot(slot_root) == before
-
-
-def io_redirect():
-    import contextlib
-    import io
-
-    return contextlib.redirect_stdout(io.StringIO())
+        assert set(obs) == self.MARK_OBS_TAGS, sorted(obs)
+        for o in obs.values():
+            assert o["meta"] is False, o
+        self._assert_tree_frozen(slot_root, before)

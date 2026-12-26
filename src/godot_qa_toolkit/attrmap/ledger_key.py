@@ -449,12 +449,12 @@ def load_ledger_records(root, heads) -> "list[dict]":
 
 
 def _scan_ledger_heads(root, heads, deps, env_subkey_provider,
-                       records=None) -> "tuple[list, list]":
+                       records=None, sha_cache=None) -> "tuple[list, list]":
     """两类指针全量扫描（S1 落点：唯一局部缓存贯穿全部记录）：缺对象
     具名 ``object_missing``；在册记录逐条失配（完整不截断）。
     ``records`` 为已装载记录列表（``load_ledger_records`` 结果），传入
     时不再逐个 read_object（按身份索引查表）。"""
-    sha_cache: dict = {}
+    sha_cache = {} if sha_cache is None else sha_cache
     provider_cache: dict = {}
     by_ident = None
     if records is not None:
@@ -493,12 +493,14 @@ def _scan_ledger_heads(root, heads, deps, env_subkey_provider,
 
 def collect_ledger_record_mismatches(project_root, *,
                                      env_subkey_provider=None,
-                                     records=None, heads=None) -> dict:
+                                     records=None, heads=None,
+                                     sha_cache=None) -> dict:
     """组合读门的账本层入口（S1 落点）：唯一局部 ``sha_cache`` 与
     ``provider_cache`` 贯穿全部记录；返回
     {"fresh", "mismatches"（完整不截断）, "stale_records"}。缺对象指针
     具名 ``object_missing`` 不当中新鲜。``records`` 为已装载记录列表
-    （``load_ledger_records`` 结果），传入时不再逐个 read_object。"""
+    （``load_ledger_records`` 结果），传入时不再逐个 read_object；
+    ``sha_cache`` 可由调用方传入以在同一求值内跨阶段复用摘要。"""
     root = str(Path(project_root).resolve())
     if heads is None:
         heads = ls.read_heads(root)
@@ -507,7 +509,8 @@ def collect_ledger_record_mismatches(project_root, *,
     deps = _load_decl_deps_tolerant(root)
     mismatches, stale = _scan_ledger_heads(root, heads, deps,
                                            env_subkey_provider,
-                                           records=records)
+                                           records=records,
+                                           sha_cache=sha_cache)
     return {"fresh": not mismatches, "mismatches": mismatches,
             "stale_records": stale}
 

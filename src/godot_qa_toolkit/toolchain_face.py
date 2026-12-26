@@ -104,6 +104,40 @@ def production_content_files(project_root: str) -> list:
     return _impl(project_root)
 
 
+def surface_lines_for_rel(project_root: str, rel: str) -> "list | None":
+    """单文件可插桩行全集（coverage.instrument 于 ledger 差集簿记复用；
+    不可插桩返回 None）。中立叶延迟 import coverage 域，不新增跨域边。"""
+    from .coverage.instrument import surface_lines_for_rel as _impl
+
+    return _impl(project_root, rel)
+
+
+def production_gd_universe(project_root: str) -> list:
+    """生产 `.gd` 宇宙盘上 rel 形态（classify 既有边；ledger 差集用）。"""
+    from .measurement.classify import gd_universe
+
+    root = _Path(project_root).resolve()
+    return sorted(str(p).removeprefix("res://")
+                  for p in gd_universe(project_root))
+
+
+def scope_rules_snapshot(project_root: str) -> dict:
+    """生产规则 ``(kind, value)`` 快照（去 reason；缺席 → 空规则）。"""
+    from .measurement.classify import load_scope_rules
+
+    rules, _sha = load_scope_rules(project_root)
+    prod = (rules or {}).get("production") if isinstance(rules, dict) else {}
+    prod = prod if isinstance(prod, dict) else {}
+
+    def _pairs(entries) -> list:
+        return [[str(e.get("kind") or ""), str(e.get("value") or "")]
+                for e in (entries or ()) if isinstance(e, dict)]
+
+    return {"production": {
+        "include": _pairs(prod.get("include")),
+        "exclude": _pairs(prod.get("exclude"))}}
+
+
 def current_report_recipe_hash(project_root: str) -> "str | None":
     """当前树的注入域 report_recipe hash（工具链面；R1 两面判定的第二面）。
 

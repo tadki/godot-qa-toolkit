@@ -369,6 +369,241 @@ def _produce(root: str, baseline: dict, timeout_s: int, plan,
     return _run_increment(root, baseline, timeout_s, plan, **kwargs)
 
 
+def _target_diff_state(state: dict) -> bool:
+    t = state.get("targets") or {}
+    return bool(t.get("added") or t.get("removed") or t.get("recheck"))
+
+
+def _scope_measure_step(root: str, baseline: dict, targets: dict,
+                        timeout_s: int, *, renew_deadline=None,
+                        renew_budget_s=None, renew_budget_source: str = "",
+                        shard_width: int = 6, gherkin_shards: int = 4
+                        ) -> dict:
+    """③ 只插新纳入/变化目标文件的一次测量（打桩点 measure_map_doc，
+    仅把目标文件作为 targets）。返回产物（供④后的记录写回复用）。"""
+    from ..toolchain_face import build_recipe
+    from .map_generate import measure_map_doc
+    from .map_source import load_map_file
+
+    files = sorted(set(targets.get("added") or ())
+                   | set(targets.get("recheck") or ()))
+    if not files:
+        return {}
+    recipe, error = build_recipe(root)
+    if error is not None:
+        raise MapContractError(
+            f"ledger scope measure recipe unavailable: {error}")
+    abs_targets = [str(Path(root) / rel) for rel in files
+                   if (Path(root) / rel).is_file()]
+    prod_p, td = _private_product_path(root)
+    try:
+        measure_map_doc(
+            root, abs_targets, recipe, attribution_out=str(prod_p),
+            timeout_s=timeout_s, renew_deadline=renew_deadline,
+            renew_budget_s=renew_budget_s,
+            renew_budget_source=renew_budget_source,
+            shard_width=shard_width, gherkin_shards=gherkin_shards)
+        return load_map_file(str(prod_p))
+    finally:
+        _shutil.rmtree(td, ignore_errors=True)
+
+
+def _measured_lines_of(product: dict, targets: dict) -> dict:
+    """产物中只保留本次目标文件（added+recheck）的 {identity: {rel: lines}}。"""
+    wanted = set(targets.get("added") or ()) | set(targets.get("recheck")
+                                                   or ())
+    out: dict = {}
+    for arm in ("gut_full", "gherkin"):
+        payload = (product.get("arms") or {}).get(arm)
+        if not isinstance(payload, dict):
+            continue
+        for key in ("test_to_lines", "script_to_lines"):
+            for ident, by_rel in (payload.get(key) or {}).items():
+                for rel, vals in (by_rel or {}).items():
+                    if rel not in wanted:
+                        continue
+                    out.setdefault(str(ident), {}).setdefault(
+                        rel, sorted(set(map(int, vals))))
+    return out
+
+
+def _merge_scope_facts(root: str, targets: dict, product: dict,
+                       e0: set) -> list:
+    """③ 把本次目标文件实测行事实并入 E0 之外的新鲜记录。"""
+    from .ledger_scope import merge_additions
+
+    if not targets.get("added"):
+        return []
+    measured = _measured_lines_of(product, targets)
+    return merge_additions(root, measured, targets.get("added") or (),
+                           e0)
+
+
+def _targets_after(roots: list, targets: dict) -> list:
+    new_t = set(roots) - set(targets.get("removed") or ())
+    new_t |= set(targets.get("added") or ())
+    return sorted(new_t)
+
+
+def _run_scope_steps(root: str, state: dict, baseline: dict,
+                     timeout_s: int, *, e0_idents: set,
+                     renew_deadline=None, renew_budget_s=None,
+                     renew_budget_source: str = "",
+                     shard_width: int = 6, gherkin_shards: int = 4
+                     ) -> tuple:
+    """①③：removed 零引擎清 + added/recheck 一次只插目标文件的测量与
+    新鲜记录合并。返回 (scope_product, scope_recorded, outcome_delta)。"""
+    from .ledger_scope import (apply_removals, scope_rules_snapshot,
+                               update_after_scope_diff)
+
+    targets = state.get("targets") or {}
+    removed = targets.get("removed") or []
+    added = targets.get("added") or []
+    recheck = targets.get("recheck") or []
+    outcome: dict = {"scope_diff": {"removed": sorted(removed),
+                                    "added": sorted(added),
+                                    "recheck": sorted(recheck)}}
+    if not (removed or added or recheck):
+        return None, set(), outcome
+    heads = _read_heads(root)
+    if removed:
+        apply_removals(root, removed)
+    product = {}
+    if added or recheck:
+        product = _scope_measure_step(
+            root, baseline, targets, timeout_s,
+            renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+            renew_budget_source=renew_budget_source,
+            shard_width=shard_width, gherkin_shards=gherkin_shards)
+        merged = _merge_scope_facts(root, targets, product, e0_idents)
+        outcome["scope_diff"]["merged_records"] = len(merged)
+    roots = _head_root_files(heads)
+    new_targets = _targets_after(roots, targets)
+    update_after_scope_diff(
+        root, added=added, recheck=recheck, new_targets=new_targets,
+        measured_files=sorted(set(added) | set(recheck)),
+        scope_snapshot=scope_rules_snapshot(root))
+    return product, set(added) | set(recheck), outcome
+
+
+def _head_root_files(heads: dict) -> list:
+    return sorted({str(t).removeprefix("res://")
+                   for t in (heads.get("target_files") or ())
+                   if str(t).strip()})
+
+
+def _read_heads(root: str) -> dict:
+    from .ledger_store import read_heads
+
+    return read_heads(root) or {}
+
+
+def _t_only_state_fresh(state: dict) -> bool:
+    """T 项是否已全部登记（差集处理完后的 fresh 复检）。"""
+    return not _target_diff_state(state)
+
+
+def _target_only(entry: dict) -> bool:
+    ident = str(entry.get("identity") or "")
+    return ident.startswith("target:")
+
+
+def _missing_idents(state: dict) -> set:
+    return {str(m.get("identity")) for m in state.get("missing") or ()
+            if m.get("identity")}
+
+
+def _writeback_scope_only(root: str, baseline: dict, product: dict,
+                          state: dict) -> None:
+    """T 差集已让 E0 之外记录补测并入；仅用既有写回更新簿记/不带整臂
+    prune（差集不触发整臂覆盖）。"""
+    from .ledger_ingest import ingest_writeback
+
+    ingest_writeback(root, baseline, product, frozenset())
+
+
+def _reassert_scope_book(root: str, *, added, recheck) -> None:
+    """增量写回后重申差集簿记（写回可能覆盖 target_files/file_sha）. """
+    from .ledger_scope import (scope_rules_snapshot,
+                               update_after_scope_diff)
+
+    heads = _read_heads(root)
+    new_targets = sorted(set(_head_root_files(heads))
+                         | {str(x) for x in added or ()})
+    update_after_scope_diff(
+        root, added=list(added or ()), recheck=list(recheck or ()),
+        new_targets=new_targets,
+        measured_files=sorted(set(added or ()) | set(recheck or ())),
+        scope_snapshot=scope_rules_snapshot(root))
+
+
+def _scope_round(root: str, state: dict, baseline: dict, timeout_s: int, *,
+                 e0: set, renew_deadline, renew_budget_s,
+                 renew_budget_source: str, shard_width: int,
+                 gherkin_shards: int) -> "tuple[dict, dict, set]":
+    """①③ 差集步骤：removed 零引擎清 + added/recheck 一次测量与合并。
+    返回 (produced, extra_outcome, scope_touched_files)。"""
+    return _run_scope_steps(
+        root, state, baseline, timeout_s, e0_idents=e0,
+        renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+        renew_budget_source=renew_budget_source,
+        shard_width=shard_width, gherkin_shards=gherkin_shards)
+
+
+def _renew_stale(root: str, state: dict, plan, timeout_s: int, *,
+                 renew_deadline, renew_budget_s, renew_budget_source: str,
+                 shard_width: int, gherkin_shards: int,
+                 t_start_wall) -> "tuple[dict, dict]":
+    """④ 剩余过期：增量腿/执行器选择 + 逐记录写回。
+    返回 (produced, full_arms)。"""
+    from .ledger_ingest import ingest_writeback
+
+    full_arms = full_channel_arms(root, state, plan)
+    baseline = _ledger_baseline(root)
+    produced = _produce(
+        root, baseline, timeout_s, plan, full_arms, state=state,
+        renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+        renew_budget_source=renew_budget_source,
+        shard_width=shard_width, gherkin_shards=gherkin_shards)
+    ingest_writeback(root, baseline, produced, frozenset(),
+                     t_start=t_start_wall or _time.time())
+    return produced, full_arms
+
+
+def _eval_and_renew_or_settle(
+        root: str, scope_out: "dict | None", scope_files: set,
+        scope_product: dict, baseline: dict, timeout_s: int, *,
+        renew_deadline, renew_budget_s, renew_budget_source: str,
+        shard_width: int, gherkin_shards: int,
+        t_start_wall) -> "tuple[dict, dict, dict]":
+    """④ 重取过期计划，非空走增量腿/执行器选择；空且差集有产物时
+    仅差集写回（无增量腿）。返回 (state, produced, full_arms)。"""
+    from .ledger_gate import evaluate_ledger
+    from .ledger_ingest import ingest_writeback
+
+    state, plan = evaluate_ledger(root)
+    if not state["fresh"] and plan.would_refresh is None:
+        ledger_round_fail(state)
+    if not state["fresh"]:
+        full_arms = full_channel_arms(root, state, plan)
+        bl = _ledger_baseline(root)
+        produced = _produce(
+            root, bl, timeout_s, plan, full_arms, state=state,
+            renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
+            renew_budget_source=renew_budget_source,
+            shard_width=shard_width, gherkin_shards=gherkin_shards)
+        ingest_writeback(root, bl, produced, frozenset(),
+                         t_start=t_start_wall or _time.time())
+        if scope_out is not None and scope_files:
+            _reassert_scope_book(
+                root, added=scope_out["scope_diff"].get("added") or (),
+                recheck=scope_out["scope_diff"].get("recheck") or ())
+        return state, produced, full_arms
+    if scope_out is not None and scope_product:
+        _writeback_scope_only(root, baseline, scope_product, state)
+    return state, scope_product, {}
+
+
 def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
                          renew_deadline: "float | None" = None,
                          renew_budget_s=None, renew_budget_source: str = "",
@@ -378,7 +613,6 @@ def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
     （裁定 D）→ 增量腿或完整通道（私有产物）→ 逐记录写回 → 复检
     fresh 才导出；仍过期具名失败（裁定 G）。无 heads 路径不经此处。"""
     from .ledger_gate import evaluate_ledger
-    from .ledger_ingest import ingest_writeback
 
     state, plan = evaluate_ledger(root)
     if state["fresh"]:
@@ -389,16 +623,27 @@ def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
     if plan.would_refresh is None:
         ledger_round_fail(state)
     baseline = _ledger_baseline(root)
-    full_arms = full_channel_arms(root, state, plan)
+    e0 = {str(s.get("identity"))
+          for s in (state.get("stale_records") or ())
+          if s.get("identity") and not _target_only(s)}
+    e0 |= _missing_idents(state)
     before_map = _snapshot_export(root)
+    extra: dict = {}
     try:
-        produced = _produce(
-            root, baseline, timeout_s, plan, full_arms, state=state,
+        scope_product, scope_files, scope_out = _scope_round(
+            root, state, baseline, timeout_s, e0=e0,
             renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
             renew_budget_source=renew_budget_source,
             shard_width=shard_width, gherkin_shards=gherkin_shards)
-        ingest_writeback(root, baseline, produced, frozenset(),
-                         t_start=t_start_wall or _time.time())
+        if scope_out:
+            extra.update(scope_out)
+        state, produced, full_arms = _eval_and_renew_or_settle(
+            root, scope_out, scope_files, scope_product, baseline,
+            timeout_s, renew_deadline=renew_deadline,
+            renew_budget_s=renew_budget_s,
+            renew_budget_source=renew_budget_source,
+            shard_width=shard_width, gherkin_shards=gherkin_shards,
+            t_start_wall=t_start_wall)
     except Exception as exc:  # noqa: BLE001 — 统一契约出口，不丢属性
         _restore_export(root, before_map)
         err = _carry_mismatches(exc, state)
@@ -409,4 +654,6 @@ def refresh_ledger_round(root: str, files: "list[str]", timeout_s: int, *,
     if not state2["fresh"]:
         _restore_export(root, before_map)
         ledger_round_fail(state2)
-    return _round_outcome(root, produced, full_arms)
+    out = _round_outcome(root, produced, full_arms)
+    out.update(extra)
+    return out

@@ -128,6 +128,12 @@ def _filter_inactive_gherkin(state: dict, active: bool) -> dict:
             "stale_records": stale, "missing": missing}
 
 
+def _target_items(targets: dict) -> list:
+    from .ledger_scope import target_items
+
+    return target_items(targets)
+
+
 def _missing_mismatch(item: dict) -> dict:
     return {"identity": item["identity"], "kind": MISSING_RECORD,
             "file": item.get("file"), "reason": MISSING_RECORD}
@@ -161,9 +167,10 @@ def records_state(project_root, *, provider=None, sha_cache=None,
     if records is None:
         records = lk.load_ledger_records(root, heads)
     active = _gherkin_active()
-    rec = lk.collect_ledger_record_mismatches(
-        root, env_subkey_provider=provider, records=records, heads=heads)
     cache = {} if sha_cache is None else sha_cache
+    rec = lk.collect_ledger_record_mismatches(
+        root, env_subkey_provider=provider, records=records, heads=heads,
+        sha_cache=cache)
     missing = (_missing_gut(root, heads, records, cache)
                + _missing_gherkin(root, heads, records, active=active))
     mismatches = list(rec["mismatches"])
@@ -171,10 +178,17 @@ def records_state(project_root, *, provider=None, sha_cache=None,
     for item in missing:
         mismatches.append(_missing_mismatch(item))
         stale.append(_missing_stale(item))
+    base = {"fresh": not mismatches, "mismatches": mismatches,
+            "stale_records": stale, "missing": missing,
+            "targets": _empty_targets()}
+    from .ledger_scope import compute_targets
+
+    targets = compute_targets(root, heads, base, sha_cache=cache)
+    mismatches = mismatches + _target_items(targets)
     return _filter_inactive_gherkin(
         {"fresh": not mismatches, "mismatches": mismatches,
          "stale_records": stale, "missing": missing,
-         "targets": _empty_targets()}, active)
+         "targets": targets}, active)
 
 
 def _factor_text(m: dict) -> str:

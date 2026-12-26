@@ -308,7 +308,9 @@ class TestLedgerRenewRound:
                             _stub_increment(calls, mutate=_mutate))
         out = mc.refresh(str(proj), [], timeout_s=60)
         assert out["fresh"] is True
-        assert calls.get("incr") == 1 and calls.get("measure", 0) == 0
+        assert calls.get("measure") == 1, \
+            "T added 补测一次 + 记录过期增量腿一次（测量不再全量）"
+        assert calls.get("incr") == 1
         with pytest.raises(BaselineSourceError):
             assert_map_fresh(str(proj), captured["doc"], [])
         assert ledger_gate.records_state(str(proj))["fresh"] is True

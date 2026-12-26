@@ -35,12 +35,16 @@
   `addons/godot_mcp/`，`npm ci && npm run build` 出 `server/dist`（node 可用时），
   去 node_modules，GNU tar `--sort=name --mtime=UTC 2026-01-01 --owner=0 --group=0`
   + `gzip -n`。树 1 同法 `git archive 232a1580`。
-- 这些目标带 `local`、`no-cache`、`no-remote-exec`、`external` 四标签：
-  Bazel 的磁盘缓存在官方定义里算本地缓存（CI 上传的正是它），所以 `no-cache`
-  是防私有内容落缓存的硬约束；而 `no-cache` 按官方文档**不影响**本地
-  persistent action cache（仍会 `(cached)`），真正让它们每次 `bazel test`
-  都无条件真跑的是 `external` 标签（"force test to be unconditionally
-  executed regardless of --cache_test_results"）。
+- 这些目标带 `local`、`no-cache`、`no-remote-exec` 三标签：官方标签语义
+  （Bazel `attributes/common/tags.html` / `ExecutionRequirements.java`）——
+  `no-cache` 使 action/test 结果**不进本地磁盘缓存、也不进远端缓存**（原文
+  「for the purposes of this tag, the disk cache is considered a local cache」），
+  这是「私有内容不落盘」的硬约束；`no-remote-exec` 禁远端执行；`local` 不进
+  沙箱/远端。注意：`no-cache` **不**禁用本地 persistent action cache（源码
+  注释「the local action cache may still apply」），所以第二次 `bazel test`
+  这几个目标会显示 `(cached) PASSED` 被跳过——那是「复用旧结果」而非「写进
+  磁盘缓存」；`external` 标签则是「每次无条件重跑、但仍照写缓存」，不用于
+  本防泄露约束（且「KOL 消费目标每次真跑」作为防假绿手段已按 v1.1 §6 废止）。
 
 ## 依赖与 data 的按需挂法（SEE-1819 返修 1 · H1）
 
@@ -83,8 +87,8 @@
 
 | 目标 | 需要的宿主资源 | 原因 |
 |---|---|---|
-| `//tests/bdd:test_see1288_fork_cli` | 宿主 node/npm 与预构建 `server/dist`（树 2 tar） | fork CLI 真子进程执行；`local`/`no-cache`/`no-remote-exec`/`external` 防私有内容落缓存并每次真跑 |
-| `//tests/bdd:test_see1546_wp1a_kol` | KOL 快照树（树 1 tar） | 真树大量文件读取 + 子进程；同上四标签（`local`/`no-cache`/`no-remote-exec`/`external`） |
+| `//tests/bdd:test_see1288_fork_cli` | 宿主 node/npm 与预构建 `server/dist`（树 2 tar） | fork CLI 真子进程执行；`local`/`no-cache`/`no-remote-exec` 防私有内容落缓存 |
+| `//tests/bdd:test_see1546_wp1a_kol` | KOL 快照树（树 1 tar） | 真树大量文件读取 + 子进程；同上三标签（`local`/`no-cache`/`no-remote-exec`） |
 | `//tests/unit:test_complexity_wp1a_see1546` | KOL 快照树（树 1 tar） | 同上 |
 | `//tests/unit:test_risk_see1546` | KOL 快照树（树 1 tar） | 同上 |
 

@@ -297,7 +297,7 @@ def pytest_test(
     is_bdd_pkg = native.package_name() == "tests/bdd"
     full_tags = list(tags) + ["fast"]
     if is_kol:
-        full_tags = full_tags + ["local", "no-cache", "no-remote-exec", "external"]
+        full_tags = full_tags + ["local", "no-cache", "no-remote-exec"]
     if is_real_only:
         full_tags = [x for x in full_tags if x != "fast"] + ["real_godot", "manual"]
     full_data = list(data) + ["//:gqt_pyproject"]

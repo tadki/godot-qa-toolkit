@@ -70,7 +70,7 @@ jobs:
       - name: Cache Bazel repository cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/bazel/cache/repos
+          path: ~/.cache/bazel/*/cache/repos
           key: bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-${{ github.sha }}
           restore-keys: |
             bazel-repos-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'requirements_lock.txt') }}-

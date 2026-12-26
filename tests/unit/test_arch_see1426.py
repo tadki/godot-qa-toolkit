@@ -128,7 +128,11 @@ def test_collect_paths_directory(tmp_path: Path) -> None:
 # ---------- CLI 判据（§SPEC-1426-01 形态） ----------
 
 def _run_cli(*argv: str) -> tuple[int, dict]:
-    env = {"PYTHONPATH": str(REPO / "src"), "PATH": "/usr/bin:/bin:/usr/local/bin"}
+    import os
+    env = {"PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"),
+           "PATH": "/usr/bin:/bin:/usr/local/bin"}
+    if os.environ.get("GQT_PERF_BUDGET_DIR"):
+        env["GQT_PERF_BUDGET_DIR"] = os.environ["GQT_PERF_BUDGET_DIR"]
     r = subprocess.run(
         [sys.executable, "-m", "godot_qa_toolkit.cli", *argv],
         capture_output=True, text=True, env=env, cwd=REPO,

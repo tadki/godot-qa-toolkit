@@ -21,7 +21,7 @@ src/godot_qa_toolkit/attrmap/map_read.py relative-import-to-absolute 相对 from
 src/godot_qa_toolkit/attrmap/map_source.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/map_status.py lazy-import-to-importlib 惰性跨包循环导入改 importlib 动态导入（破环；runfiles 由调用链保证）
 src/godot_qa_toolkit/attrmap/map_view.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
-src/godot_qa_toolkit/attrmap/verdict_source.py lazy-import-to-importlib 惰性跨包循环导入改 importlib 动态导入（破环；runfiles 由调用链保证）
+src/godot_qa_toolkit/attrmap/verdict_source.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）；仅 measurement.recipe 一处保留惰性 importlib 动态导入（破环）
 src/godot_qa_toolkit/cli.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/cli_envelope.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/cli_gherkin.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
@@ -79,7 +79,7 @@ src/godot_qa_toolkit/mutation/baseline.py relative-import-to-absolute 相对 fro
 src/godot_qa_toolkit/mutation/beacon.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/caliper_parallel.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/caliperchunks.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
-src/godot_qa_toolkit/mutation/channel_router.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/mutation/channel_router.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）；另 _file_res_path 在 runfiles 符号链接树 resolve() 脱离 root 时回退未解析路径（Bazel 车道等价，原生行为不变）
 src/godot_qa_toolkit/mutation/diffengine.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/directdrive.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/equivalent.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
@@ -100,7 +100,7 @@ src/godot_qa_toolkit/mutation/planning.py relative-import-to-absolute 相对 fro
 src/godot_qa_toolkit/mutation/prefilter.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/progress.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/reporting.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
-src/godot_qa_toolkit/mutation/resume2.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
+src/godot_qa_toolkit/mutation/resume2.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）；另 entry_path 对超长 stable_id 改哈希文件名（文件名 255 字节上限防 Errno 36，原生常用短路径行为不变）
 src/godot_qa_toolkit/mutation/run_lifecycle.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/runhelp.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/mutation/runner.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）

@@ -6,3 +6,7 @@ build --disk_cache=
 build --symlink_prefix=/
 # 抖动即红：失败重试不掩盖抖动（Bazel 原生重试次数钉 1）。
 common --flaky_test_attempts=1
+# 本机 16 核：`bazel test //...` 默认按核数并发 16 个 sandbox，而多个测试自身
+# 还会起子进程（lark 解析 / mutation worker 池）→ 满载时计时敏感用例（BDD 60s
+# 场景超时、stage_timings 对账）抖动。限到 8 路并发（官方本地测试并发旋钮）。
+test --local_test_jobs=8

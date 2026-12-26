@@ -60,8 +60,11 @@ SCAN_TEST_LABELS = [
     "//tests/unit:test_see1594_governance_scan",
     "//tests/unit:test_see1594_s5_flags_semantics",
     "//tests/unit:test_see1594_s81_progress",
+    "//tests/unit:test_see1594_governance_semantics_gate",
     "//tests/unit:test_see1594_shape_scan",
     "//tests/unit:test_see1619_gherkin_perf",
+    "//tests/unit:test_see1654_structure_pin",
+    "//tests/unit:test_see1659_hardener_pins",
     "//tests/unit:test_see1706_facade_removed",
     "//tests/unit:test_see1720_cap_consumers",
     "//tests/unit:test_see1726_version",
@@ -221,6 +224,52 @@ def _matches(label, names):
     return label in names or ("//" + label.split("//", 1)[-1]) in names
 
 
+# 其余按目标精确补的 data（读自己仓库树内文件的测试：不挂全树，逐个列）。
+EXTRA_DATA_BY_LABEL = {
+    # 读 tests/bdd/test_*.py 源码做迁移契约断言
+    "//tests/bdd:test_migration_contract": ["//tests/bdd:py_tree"],
+    # 读 tests/fixtures/complex.gd
+    "//tests/unit:test_complexity": ["//tests/fixtures:data_tree"],
+    "//tests/unit:test_cli": ["//tests/fixtures:data_tree"],
+    "//tests/unit:test_cli_hierarchy_see1583": ["//tests/fixtures:data_tree"],
+    # 读 tests/fixtures/see1769/gut/*.gd
+    "//tests/unit:test_see1769_gd2py_gut_compat": ["//tests/fixtures:data_tree"],
+    # 读 tests/fixtures/see1550_forms（worker channel 路由判定）
+    "//tests/unit:test_see1550_worker_channel": ["//tests/fixtures:data_tree"],
+    "//tests/unit:test_see1550_channel_router": ["//tests/fixtures:data_tree"],
+    # 读 benchmarks/bench_ab_see1550.py / bench_worker_channel.py（benchmarks
+    # 是独立 package，glob 不跨界，直接引其 py_binary 目标进 runfiles）
+    "//tests/unit:test_see1564_bench_fixes": [
+        "//benchmarks:bench_ab_see1550",
+        "//benchmarks:bench_worker_channel",
+    ],
+    # importlib.import_module("tests.unit.test_btidy_char_run_measurement")
+    "//tests/unit:test_see1728_g_r7r8r9": [
+        "//tests/unit:test_btidy_char_run_measurement.py",
+    ],
+    "//tests/unit:test_see1773_ledger_scopes": [
+        "//tests/unit:test_btidy_char_run_measurement.py",
+    ],
+    "//tests/unit:test_see1811_spec23_perf": [
+        "//tests/unit:test_btidy_char_run_measurement.py",
+    ],
+}
+
+# 动态 import 的模块的依赖声明（importlib.import_module("...")）
+EXTRA_DEPS_BY_LABEL = {
+    "//tests/unit:test_see1726_replay_toolchain_align": [
+        "//tests/support:r6_replay_flow",
+    ],
+}
+
+
+def _extra_for(label, table):
+    hit = table.get(label)
+    if hit == None:
+        hit = table.get("//" + label.split("//", 1)[-1])
+    return hit if hit != None else []
+
+
 def pytest_test(
         name,
         data = None,
@@ -254,6 +303,10 @@ def pytest_test(
     full_data = list(data) + ["//:gqt_pyproject"]
     if is_bdd_pkg:
         full_data = full_data + ["//:gqt_features"]
+    if is_cli_subproc:
+        # P-2：纯子进程调 gqt 的目标把 py_binary 放 data（语义如实：不是
+        # 测试自身的 Python import deps），其 runfiles 带上完整 CLI 树。
+        full_data = full_data + ["//tools/gates:gqt_cli"]
     if is_scantest:
         full_data = full_data + [
             "//:gqt_all_py_tree",
@@ -261,6 +314,7 @@ def pytest_test(
             "//:gqt_features",
             "//:github_tree",
         ]
+    full_data = full_data + _extra_for(label, EXTRA_DATA_BY_LABEL)
     if is_kol:
         full_data = full_data + [
             "//:third_party/kol-232a1580.tar.gz",
@@ -268,13 +322,12 @@ def pytest_test(
         ]
     _official_pytest_test(
         name = name,
+        args = ["-p", "no:randomly"] + list(kwargs.pop("args", [])),
         data = full_data,
         deps = depset(list(deps) + [
             "//src/godot_qa_toolkit:__init__",
             "@pypi//pytest_timeout",
-        ] + (["//src/godot_qa_toolkit:cli",
-               "//src/godot_qa_toolkit/measurement:increment",
-               "//src/godot_qa_toolkit/measurement:increment_runner"] if is_cli_subproc else [])).to_list(),
+        ] + _extra_for(label, EXTRA_DEPS_BY_LABEL)).to_list(),
         imports = imports,
         tags = full_tags,
         env = dict(env, **{

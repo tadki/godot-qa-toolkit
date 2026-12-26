@@ -18,6 +18,11 @@ from tests.bdd.plugin import *
 
 _REPO_ROOT = Path(__file__).parent.parent
 
+# SEE-1819：Bazel 车道 runfiles 的 tests/<pkg>/ 下会有 rules_python pytest_test
+# 生成的入口脚本 <name>_boot.py（顶层无守卫直接 pytest_bazel.main(args)）——
+# 它不是测试模块，收集时必须排除（原生车道无此文件，零影响）。
+collect_ignore_glob = ["*_boot.py"]
+
 
 def _load_cap_rule():
     """tools/lint/see1819_cap_rule.py（单一规则源；依赖方向 tests → tools）。"""
@@ -52,7 +57,66 @@ def _see1819_propagate_bazel_syspath_to_subprocesses() -> None:
     os.environ["PYTHONPATH"] = merged
 
 
+def _see1819_bazel_lane_defaults() -> None:
+    """SEE-1819 Bazel 车道两处环境适配（原生零变化）：
+
+    1. `GQT_PERF_BUDGET_DIR`：预算账本默认 `/var/tmp/gqt-perf-<uid>`，沙箱下
+       只读 → 指到可写的 TEST_TMPDIR 子目录（env 覆盖开关是产品既有契约）。
+    2. `__main__.__spec__`：rules_python 的 pytest_test 启动模板无
+       `if __name__ == "__main__"` 守卫，multiprocessing spawn/forkserver
+       子进程按 `__file__` 重跑 `__main__` 会二次进 pytest；原生
+       `python -m pytest` 的 `__main__.__spec__`（pytest.__main__）非空、
+       spawn 的 `_fixup_main_from_name` 直接返回。Bazel 车道补同名 spec
+       等价对齐（不改测试语义）。
+    """
+    sd = os.environ.get("TEST_SRCDIR") or ""
+    runfiles = os.environ.get("RUNFILES_DIR") or sd
+    if not runfiles:
+        return
+    import tempfile
+    tmp = os.environ.get("TEST_TMPDIR") or tempfile.gettempdir()
+    os.environ.setdefault("GQT_PERF_BUDGET_DIR", str(Path(tmp) / "gqt-perf"))
+    import sys
+    main_mod = sys.modules.get("__main__")
+    if main_mod is not None and getattr(main_mod, "__spec__", None) is None:
+        import importlib.machinery
+        main_mod.__spec__ = importlib.machinery.ModuleSpec("__main__", None)
+
+
 _see1819_propagate_bazel_syspath_to_subprocesses()
+_see1819_bazel_lane_defaults()
+
+
+def _see1819_clear_lru_caches() -> None:
+    """SEE-1819：Bazel 车道下 pytest-bazel 以 `tmp_path_retention_policy=failed`
+    在用例通过后即刻删除其 tmp 目录，名称截断到 30 字符同名前缀的两个用例
+    会拿到同一个 tmp_path；src 里按路径字符串 lru_cache 的函数因此会返回
+    上一个用例的旧值（原生 tmp 目录逐个编号不复用，无此现象）。用例间清
+    这些缓存，恢复原生等价语义。"""
+    import importlib
+    for modname in ("godot_qa_toolkit.attrmap.map_source",
+                    "godot_qa_toolkit.mutation.sitefold",
+                    "godot_qa_toolkit.mutation.channel_router",
+                    "godot_qa_toolkit.mutation.truth_select"):
+        try:
+            mod = importlib.import_module(modname)
+        except Exception:
+            continue
+        for obj in list(vars(mod).values()):
+            clear = getattr(obj, "cache_clear", None)
+            if callable(clear):
+                try:
+                    clear()
+                except Exception:
+                    pass
+
+
+@pytest.fixture(autouse=True)
+def _see1819_bazel_tmp_path_cache_reset():
+    """Bazel 车道：每用例后清进程级 lru_cache（见上游注释）。"""
+    yield
+    if os.environ.get("TEST_SRCDIR"):
+        _see1819_clear_lru_caches()
 
 
 def pytest_collection_modifyitems(session, config: pytest.Config, items) -> None:

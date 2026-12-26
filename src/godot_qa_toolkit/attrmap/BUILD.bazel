@@ -40,5 +40,16 @@ py_library(
         "//src/godot_qa_toolkit:test_identity",
         "//src/godot_qa_toolkit:toolchain_face",
         "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/measurement:increment",
     ],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
 )

@@ -90,11 +90,9 @@ def test_toolchain_injection_single_definition():
     # 消费随迁——map_contract 门面不再直接消费 inject_toolchain）
     import godot_qa_toolkit.attrmap.map_status as ms
     _ms_src = inspect.getsource(ms)
-    # SEE-1819：三种 import 形态等价（相对 / 绝对 / importlib 动态，AST
-    # 剥离 import 后一致；attrmap 对 measurement 的惰性导入为破环改 importlib）
-    assert ("from ..measurement.toolchain import inject_toolchain" in _ms_src
-            or "from godot_qa_toolkit.measurement.toolchain import inject_toolchain" in _ms_src
-            or "import_module('godot_qa_toolkit.measurement.toolchain')" in _ms_src)
+    # SEE-1819（P-3 收窄）：attrmap 对 measurement 的惰性导入按破环改为
+    # importlib 动态导入，断言收窄到当前代码实际使用的单一精确形态。
+    assert "import_module('godot_qa_toolkit.measurement.toolchain')" in _ms_src
 
 
 def _assert_decision_import_boundaries(ttree, _ast=None):

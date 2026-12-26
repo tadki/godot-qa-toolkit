@@ -66,3 +66,13 @@ py_library(
         "//src/godot_qa_toolkit/registry:functions",
     ],
 )
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)

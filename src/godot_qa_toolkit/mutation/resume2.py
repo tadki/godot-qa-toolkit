@@ -110,7 +110,14 @@ class ResumeStoreV2:
         # 防御外部构造的 id 破坏目录结构；'\' 同压——Windows 路径分隔符
         # 的目录逃逸面，合法 id 经 project_relative 归一后不含反斜杠）。
         safe = stable_id.replace("/", "__").replace("\\", "__")
-        return self.store_dir / f"{safe}.json"
+        name = f"{safe}.json"
+        # SEE-1819：stable_id 含绝对 file 标签时压平后可能超过文件名单段
+        # 上限（255 字节，Errno 36 "File name too long"）——超长时改用内容
+        # 哈希寻址（id 本身在条目 JSON 里，文件名只做寻址）。
+        if len(name.encode("utf-8")) > 240:
+            digest = hashlib.sha1(safe.encode("utf-8")).hexdigest()[:24]
+            name = f"id-{digest}.json"
+        return self.store_dir / name
 
     def ensure_store_dir(self) -> None:
         self.store_dir.mkdir(parents=True, exist_ok=True)

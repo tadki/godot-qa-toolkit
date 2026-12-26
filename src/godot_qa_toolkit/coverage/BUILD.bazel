@@ -81,3 +81,13 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = ["//src/godot_qa_toolkit:digest"],
 )
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)

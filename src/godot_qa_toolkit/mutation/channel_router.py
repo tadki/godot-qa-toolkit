@@ -66,7 +66,13 @@ def _iter_project_sources(project_root: str) -> list[Path]:
 
 def _file_res_path(project_root: str, fs_path: Path) -> str:
     root = Path(project_root).resolve()
-    rel = fs_path.resolve().relative_to(root).as_posix()
+    try:
+        rel = fs_path.resolve().relative_to(root).as_posix()
+    except ValueError:
+        # SEE-1819：Bazel runfiles 是「目录真、叶文件符号链接」树——叶
+        # resolve() 会落到 runfiles 外的真实文件路径而脱离 root；退回
+        # 未解析路径（两者相对同一 project_root，语义等价）。
+        rel = fs_path.relative_to(Path(project_root)).as_posix()
     return "res://" + rel
 
 

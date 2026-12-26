@@ -48,13 +48,42 @@
 
 - `tests/bdd` 子树：`//:gqt_features`（`.feature`）。
 - `CLI_SUBPROC_TEST_LABELS`（`bazel/defs.bzl`，逐名）：子进程会跑 `gqt` 的目标
-  → 挂 `//src/godot_qa_toolkit:cli` 等（使子进程 `python -m godot_qa_toolkit.cli`
-  能 import）。
+  → 把 `//tools/gates:gqt_cli`（py_binary，runfiles 带完整 CLI 树）放 `data`
+  （语义如实：不是测试自身的 Python import deps）。
 - `SCAN_TEST_LABELS`（`bazel/defs.bzl`，逐名）：读真实仓树（`src/`、`tests/`、
   `scripts/`、`docs/`、`.github/`、`benchmarks/`）的全仓扫描型目标 → 挂
   `//:gqt_all_py_tree` `//:gqt_repo_data_tree` `//:gqt_features` `//:github_tree`。
-  这些重跑面大是真实的。
-- 其它需要特殊输入（比如 `tests/fixtures`、recordings）的由各自测试声明。
+  这些重跑面大是真实的。`gqt_all_py_tree` 现含 src 各子包 `py_tree`、benchmarks
+  两个目标与 tests 各包 py_tree/data_tree（否则扫描型测试在沙箱里只看到顶层文件）。
+- `EXTRA_DATA_BY_LABEL` / `EXTRA_DEPS_BY_LABEL`（`bazel/defs.bzl`，逐目标）：
+  读 `tests/fixtures/`（complex.gd、see1550_forms、see1769/gut）、
+  `benchmarks/*.py`、`tests/bdd` 自身源码、以及动态 `importlib.import_module`
+  引用（`tests.unit.test_btidy_char_run_measurement`、`tests.support.r6_replay_flow`）
+  等精确补的输入。
+
+## 并发与沙箱适配（`.bazelrc` / conftest，原生零变化）
+
+- `.bazelrc`：`test --local_test_jobs=8`——16 核机上 16 路 sandbox 满载会互相
+  挤占，导致计时敏感用例（BDD 60s 场景超时、stage_timings 对账）抖动。
+- `tests/conftest.py`（只在 `TEST_SRCDIR` 在位的 Bazel 车道生效）：
+  - `GQT_PERF_BUDGET_DIR` 指向 `TEST_TMPDIR`（沙箱里 `/var/tmp` 只读）；
+  - `__main__.__spec__` 补 `ModuleSpec("__main__")`（rules_python 的 pytest_test
+    启动模板无 `__main__` 守卫，multiprocessing spawn/forkserver 子进程会二次
+    进 pytest）；
+  - `collect_ignore_glob = ["*_boot.py"]`（runfiles 里 `<name>_boot.py` 是
+    pytest_test 的入口脚本，不是测试）；
+  - 每用例后清进程级 `lru_cache`（pytest-bazel 的 `tmp_path_retention_policy=failed`
+    使 30 字符同前缀用例复用同一 tmp_path）。
+- 满载/逐条环境差异之外，`local` 标签只有 KOL 四个目标（见上）。
+
+## `local` 标签目标清单
+
+| 目标 | 需要的宿主资源 | 原因 |
+|---|---|---|
+| `//tests/bdd:test_see1288_fork_cli` | 宿主 node/npm 与预构建 `server/dist`（树 2 tar） | fork CLI 真子进程执行；同时 `no-cache` / `no-remote-exec` 防私有内容落缓存 |
+| `//tests/bdd:test_see1546_wp1a_kol` | KOL 快照树（树 1 tar） | 真树大量文件读取 + 子进程；同上三标签 |
+| `//tests/unit:test_complexity_wp1a_see1546` | KOL 快照树（树 1 tar） | 同上 |
+| `//tests/unit:test_risk_see1546` | KOL 快照树（树 1 tar） | 同上 |
 
 ## conftest 强制闭包（选测粒度的诚实说明）
 

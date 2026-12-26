@@ -35,6 +35,7 @@ gazelle(
 
 gazelle_test(
     name = "gazelle_test",
+    gazelle = ":gazelle_bin",
     workspace = "//:BUILD.bazel",
 )
 
@@ -181,6 +182,16 @@ filegroup(
     name = "src_tests_py_tree",
     srcs = [
         "//src/godot_qa_toolkit:py_tree",
+        "//src/godot_qa_toolkit/arch:py_tree",
+        "//src/godot_qa_toolkit/attrmap:py_tree",
+        "//src/godot_qa_toolkit/complexity:py_tree",
+        "//src/godot_qa_toolkit/coverage:py_tree",
+        "//src/godot_qa_toolkit/gherkin:py_tree",
+        "//src/godot_qa_toolkit/gutexec:py_tree",
+        "//src/godot_qa_toolkit/measurement:py_tree",
+        "//src/godot_qa_toolkit/mutation:py_tree",
+        "//src/godot_qa_toolkit/registry:py_tree",
+        "//src/godot_qa_toolkit/risk:py_tree",
         "//tests/arch/see1771_scc:py_tree",
         "//tests/bdd:py_tree",
         "//tests/ci:py_tree",
@@ -203,6 +214,8 @@ filegroup(
     name = "gqt_all_py_tree",
     srcs = [
         "//:src_tests_py_tree",
+        "//benchmarks:bench_ab_see1550",
+        "//benchmarks:bench_worker_channel",
         "//tests/ci:data_tree",
         "//tests/integration:data_tree",
         "//tests/unit:data_tree",
@@ -240,6 +253,8 @@ filegroup(
             "third_party/**",
             "BUILD.bazel",
             "**/BUILD.bazel",
+            ".git",
+            ".git/**",
         ],
     ),
     visibility = ["//:__subpackages__"],

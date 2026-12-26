@@ -405,6 +405,35 @@ class TestH6dReconcile:
         proj_doc = lp.project_legacy_doc(str(proj))
         assert gh_ident not in proj_doc["arms"]["gherkin"]["test_to_lines"]
 
+    def test_gherkin_planned_rerun_without_exec_evidence_keeps_pointer(
+            self, tmp_path):
+        """SEE-1818 §SPEC-007（防洗白对照，Gherkin 车道）：feature 计划重跑
+        但无任何执行证据（行表与判定表均无）→ 旧指针不动、旧行不洗白。"""
+        proj = _proj(tmp_path)
+        _fresh_full_ledger(proj)
+        gh_ident = "gherkin://feature/demo::s0"
+        doc2 = _increment_artifact(
+            proj, gut_idents=["res://tests/unit/test_a.gd::test_a",
+                              "res://tests/unit/test_b.gd::test_b"],
+            script_idents=["res://tests/unit/test_a.gd",
+                           "res://tests/unit/test_b.gd"],
+            gherkin_rerun=["demo"])
+        gh_arm = doc2["arms"]["gherkin"]
+        gh_arm["test_to_lines"] = {}
+        gh_arm["line_to_tests"] = {}
+        gh_arm["file_to_tests"] = {}
+        gh_arm["test_to_files"] = {}
+        gh_arm["pairs"] = 0
+        ptr0 = ls.read_heads(str(proj))["method_heads"][gh_ident]
+        li.ingest_writeback(str(proj), _full_ledger_doc(proj), doc2,
+                            frozenset())
+        heads = ls.read_heads(str(proj))
+        assert heads["method_heads"].get(gh_ident) == ptr0, \
+            "无执行证据：旧指针不动"
+        rec = [r for r in ls.current_records(str(proj), lane="test")
+               if r["identity"] == gh_ident][0]
+        assert rec["lines"].get("prod.gd"), "旧行保留不洗白"
+
     def test_fixture_lane_pointer_removed_via_script_heads(self, tmp_path):
         """判据 5：Gherkin 夹具车道指针剔除落在 script_heads（S5a/S7/S8
         三形态车道分流）。"""

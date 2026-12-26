@@ -108,6 +108,11 @@ class TestSee1811HardenFaultArms:
         assert perf.peek_root() is None
         zeros = perf.peek_committed_or_zeros()
         assert zeros["mem_mib"] == 0 and zeros["scan_complete"] is True
+        # 前置：默认根须已存在（peek 只读不建）。此前靠同进程更早某用例的
+        # 副作用在宿主机建了该目录，干净 runner 上不成立（用例顺序依赖）。
+        if hasattr(os, "getuid"):
+            Path(f"/var/tmp/gqt-perf-{os.getuid()}").mkdir(
+                parents=True, exist_ok=True)
         monkeypatch.delenv("GQT_PERF_BUDGET_DIR", raising=False)
         default_root = perf.peek_root()
         assert isinstance(default_root, str)

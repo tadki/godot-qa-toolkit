@@ -1021,7 +1021,7 @@ def test_real_cli_missing_godot_clean_env_emits_tool_json(
     env = {k: v for k, v in os.environ.items()
            if k in ("PYTHONPATH", "PYTHONUSERBASE")}
     env.update(clean_env)
-    env.update(PYTHONPATH=os.environ.get("PYTHONPATH") or str(REPO / "src"), GQT_PERF_BUDGET_DIR=os.environ.get("GQT_PERF_BUDGET_DIR") or str(tmp_path / "perf"))
+    env.update(PYTHONPATH=os.environ.get("PYTHONPATH") or str(REPO / "src"), GQT_PERF_BUDGET_DIR=os.environ.get("GQT_PERF_BUDGET_DIR", ""))
     proc = sp.run(
         [sys.executable, "-m", "godot_qa_toolkit.cli","measure", "run",
          str(project / "src_game"), "--project-root", str(project),
@@ -1253,7 +1253,7 @@ def _spawn_clean_env(tool_args, project, tmp_path, extra_env=None):
     由真实拉起点 spawn_godot 收口，入口不再静态拦截。"""
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"),
            "TMPDIR": str(tmp_path / "tmp"), "LANG": "C.UTF-8",
-           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR") or str(tmp_path / "perf")}
+           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR", "")}
     if extra_env:
         env.update(extra_env)
     # C3-R16：同测试可能多次调用 helper（每次都重设干净 env）——幂等。
@@ -1281,7 +1281,7 @@ def _compile_demo_suite(project, tmp_path):
     replay_check 需要已编译 IR；compile 不拉 Godot）。"""
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"),
            "TMPDIR": str(tmp_path / "tmp"), "LANG": "C.UTF-8",
-           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR") or str(tmp_path / "perf")}
+           "PYTHONPATH": os.environ.get("PYTHONPATH") or str(REPO / "src"), "GQT_PERF_BUDGET_DIR": os.environ.get("GQT_PERF_BUDGET_DIR", "")}
     proc = sp.run(
         [sys.executable, "-m", "godot_qa_toolkit.cli","gherkin", "compile",
          str(project / "addons" / "gqt_gherkin" / "features" / "demo.feature"),

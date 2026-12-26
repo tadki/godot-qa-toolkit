@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import argparse
 
-from . import cli_envelope, cli_preflight
+from godot_qa_toolkit import cli_envelope, cli_preflight
 
 def cmd_measure_coverage(args: argparse.Namespace) -> int:
-    from .coverage.runner import run_coverage
+    from godot_qa_toolkit.coverage.runner import run_coverage
 
     # §SPEC-1525-001/002：godot-bin 覆盖先行——映射构建/增量仍需要 Godot
     # （新鲜投影不启动进程时可无执行成本，但构建阶段必须能解析二进制）。
@@ -22,7 +22,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
                                            target=getattr(args, "file", None))
     if rc is not None:
         return rc
-    from .coverage.evidence import prune_sinks as _prune
+    from godot_qa_toolkit.coverage.evidence import prune_sinks as _prune
     from pathlib import Path as _P
 
     if not getattr(args, "prune_sinks", None) and not args.file:
@@ -39,7 +39,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
                         retention_days=getattr(args, "retain_days", 7))
         result.update({"tool": "measure.coverage", "ok": True})
         return cli_envelope._emit(result)
-    from .gutexec.engine import BinaryConfigError
+    from godot_qa_toolkit.gutexec.engine import BinaryConfigError
     # 缺 godot 时不预导入（新鲜投影不需要）；映射缺失/失效时构建阶段会
     # fail-loud（BinaryConfigError 由下方领域 JSON 出口收口）。
     _gcmd, _gok, _greason = cli_preflight._godot_bin_ready(_P(args.project_root))
@@ -51,7 +51,7 @@ def cmd_measure_coverage(args: argparse.Namespace) -> int:
     # `attrmap.map_contract.refresh`（组合适配：签名与 mapping 侧调用
     # 一致；coverage 只读域不再自行 import map_contract）。续新的 perf
     # 披露由 refresh 核心经 perf 登记单点投影（§SPEC-023）。
-    from .attrmap.map_contract import refresh as _map_refresh
+    from godot_qa_toolkit.attrmap.map_contract import refresh as _map_refresh
     try:
         result = run_coverage(
             file_path=args.file,

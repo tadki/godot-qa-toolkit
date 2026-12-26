@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import json
 
-from .reporting import SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP
-from ..coverlink import coverage_prefilter_summary
-from .runner import DEFAULT_BASELINE_DIRTY_TRIGGER
+from godot_qa_toolkit.mutation.reporting import SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP
+from godot_qa_toolkit.coverlink import coverage_prefilter_summary
+from godot_qa_toolkit.mutation.runner import DEFAULT_BASELINE_DIRTY_TRIGGER
 # SEE-1717 T-2：默认超时常量改从中性模块 mutation/constants.py 取（原为
 # 模块尾部自 runner 惰性导入规避环——环已由中性模块解除，尾部导入退役）。
-from .constants import DEFAULT_TIMEOUT_S
+from godot_qa_toolkit.mutation.constants import DEFAULT_TIMEOUT_S
 
 
 def _x(name: str):
@@ -38,7 +38,7 @@ def _worker_store(payload: dict, binary_kind, identity):
     store_glob = payload.get("store_tests_glob", payload["tests_glob"])
     if store_glob == payload["tests_glob"]:
         return None
-    from .resume2 import ResumeStoreV2
+    from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
 
     # SEE-1756 A3：分片条目落盘带文件级测试面摘要（父层 payload 携带，
     # 与父层 manifest 判定同值——组 glob 不参与摘要）。
@@ -53,7 +53,7 @@ def _with_diag_transfer(result: dict) -> dict:
     父进程——诊断随分片结果传输（父层合并去重后剥离该键，不进输出契约）。
     §SPEC-023：卡住登记走落盘表（`hang_registry`），跨进程同一张，不随
     分片结果传输。"""
-    from ..gutexec.diagnostics_ledger import take as _ledger_take
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import take as _ledger_take
     taken = _ledger_take("mutation")
     if taken:
         result["_gut_diag_transfer"] = taken
@@ -75,11 +75,11 @@ def _chunk_worker(payload: dict) -> dict:
     identity = payload.get("identity")
     # §SPEC-023(c)：卡住登记表在分片进程里绑定同一项目根与父层运行号——
     # 热的进程、冷的进程、并行分片读写同一张落盘表。
-    from . import hang_registry as _hang_registry
+    from godot_qa_toolkit.mutation import hang_registry as _hang_registry
     _hang_registry.configure(payload.get("project_root"),
                              payload.get("hang_run_id"))
     # §SPEC-024：分片进程的等待上限样本也落同一张盘表（跨进程共享）。
-    from .host_wait import configure as _configure_hw
+    from godot_qa_toolkit.mutation.host_wait import configure as _configure_hw
     _configure_hw(payload.get("project_root"))
     # §SPEC-012：worker 与父层同源遵守 select_mode（payload 携带父层
     # 派发值；tests_glob=None 的显式全脸 chunk 不得被 worker 侧重扫降级）。
@@ -90,15 +90,15 @@ def _chunk_worker(payload: dict) -> dict:
         "baseline_break_trigger") or DEFAULT_BASELINE_DIRTY_TRIGGER
     kill_bail = payload.get("kill_bail")
     # §SPEC-019（K-R4）：子进程的等待上限解析结果回传父进程
-    from .host_wait import transfer_resolution
+    from godot_qa_toolkit.mutation.host_wait import transfer_resolution
     # SEE-1726 返修 MEDIUM-1：changed-first 事件快照显式从 payload 装载，
     # 任务结束恢复调用前态——spawn/forkserver 子进程也能拿到父层 prepare
     # 事件，且不跨任务/运行泄漏（仅内存，不落盘）。
-    from ..attrmap.face_events import use_prepare_events
+    from godot_qa_toolkit.attrmap.face_events import use_prepare_events
     # SEE-1773 A3 返修1：旗标开关会话槽从 payload 显式装载（spawn/
     # forkserver 子进程不靠 fork 继承；父层盖章见 executor_impl/
     # caliper_parallel），任务结束恢复调用前态——池复用不跨任务泄漏。
-    from ..run_switches import use_active_switches
+    from godot_qa_toolkit.run_switches import use_active_switches
     worker_ctx = {
         "binary_kind": binary_kind, "timeout_factor": timeout_factor,
         "identity": identity, "progress": payload.get("progress"),
@@ -423,10 +423,10 @@ def _file_summary(agg: dict, passthrough_keys: tuple[str, ...],
     # （n12/p50/p75，单调 elapsed 精确快照），替代 last-wins 的分片级值。
     _cands = agg.get("_eta_dynamic_candidates")
     if _cands:
-        from .eta_online import run_level_checkpoints_from_histories
+        from godot_qa_toolkit.mutation.eta_online import run_level_checkpoints_from_histories
         run_cps = run_level_checkpoints_from_histories(_cands)
         if run_cps:
-            from .eta_online import strip_run_level_markers
+            from godot_qa_toolkit.mutation.eta_online import strip_run_level_markers
             run_cps = strip_run_level_markers(run_cps)
             summary["eta_dynamic"] = {
                 "checkpoints": run_cps,

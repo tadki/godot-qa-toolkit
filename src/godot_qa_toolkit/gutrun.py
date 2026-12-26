@@ -40,16 +40,16 @@ import os
 import shutil
 from pathlib import Path
 
-from .gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
+from godot_qa_toolkit.gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
                       EquivalenceGate, InstrumentedLegColdOnlyError, LegSpec,
                       ResidentSlotRequiredError,
                       ResidentUnsupportedRequestError, RoutePolicy,
                       Selection, SlotProvisionError, Workspace,
                       WorkspaceMismatchError, create_slot, open_session,
                       run_legs)
-from .gutexec import diagnostics as _diag
-from .gutexec.engine import detect_binary_kind, slot_capacity
-from .gutexec.face import collect_test_scripts, gutconfig_face
+from godot_qa_toolkit.gutexec import diagnostics as _diag
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind, slot_capacity
+from godot_qa_toolkit.gutexec.face import collect_test_scripts, gutconfig_face
 
 TOOL = "gut.run"
 DEFAULT_TIMEOUT_S = 600
@@ -155,7 +155,7 @@ def gutrun_jobs_type(value: str) -> int:
 def _default_jobs() -> int:
     # §4.6 收敛（SEE-1803 第 3 轮）：默认宽度公式单源 perf（与并发闸容量
     # 同式）；env 不参与 gut 默认宽（显式 --jobs 经 perf 计划钳制）。
-    from .gutexec import perf
+    from godot_qa_toolkit.gutexec import perf
     return perf.slot_capacity_decision("", os.cpu_count())
 
 
@@ -477,7 +477,7 @@ def _failed_shard_entries(index: int, result) -> list[dict]:
             seen.add(name)
     if not out:
         out.append({"shard": index, "reason": "tests_failed"})
-    from .gutexec.parse import extract_failure_details
+    from godot_qa_toolkit.gutexec.parse import extract_failure_details
     details = extract_failure_details(getattr(result, "stdout", "") or "",
                                       getattr(result, "stderr", "") or "")
     for entry in out:
@@ -526,8 +526,8 @@ def _gut_run_preflight(args: argparse.Namespace) -> tuple[
     """前置校验（项目根 / 引擎二进制 / 选面归一 / 导入引导）——全部零拉起
     出口。失败直接 emit 具名信封并返回退出码；成功返回 (root, face,
     entries)。选面校验排在导入引导之前：选面不合法时不得先跑一次导入。"""
-    from .cli_envelope import _emit
-    from .cli_preflight import (_apply_godot_bin_or_contract,
+    from godot_qa_toolkit.cli_envelope import _emit
+    from godot_qa_toolkit.cli_preflight import (_apply_godot_bin_or_contract,
                                 _bootstrap_import_or_contract,
                                 _godot_bin_ready,
                                 _resolve_project_root_or_contract)
@@ -561,13 +561,13 @@ def _gut_run_plan(args: argparse.Namespace, root: Path, face: str,
     """GUT 入口检查 → 选面枚举 → 分片计划 → 通道路由判据。空选面 / GUT
     缺失具名拒绝并返回退出码；成功返回 (shards, kind, cold_single,
     entry_res, face_cfg)。"""
-    from .cli_envelope import _emit
+    from godot_qa_toolkit.cli_envelope import _emit
 
     gut_fs = root / "addons" / "gut" / "gut_cmdln.gd"
     if not gut_fs.is_file():
         return _emit(_named_failure(
             f"GUT runner not found: {gut_fs}", "gut_missing", str(gut_fs)))
-    from .measurement.classify import tests_exclude_entries
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
     face_cfg = gutconfig_face(root)
     excluded_dirs, _excluded_features = tests_exclude_entries(str(root))
     scripts = _enumerate_scripts(root, face, entries, face_cfg,
@@ -585,7 +585,7 @@ def _gut_run_plan(args: argparse.Namespace, root: Path, face: str,
     # SEE-1802 2B（§2.5 gut run 行）：分片数由 perf 计划给（显式/默认
     # `--jobs` 都受动态上限封顶，原始请求进 effective.requested 披露）；
     # `plan.jobs_requested` 既有键含义不动（summary 侧仍取 args.jobs）。
-    from .gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import perf as _perf
     perf_plan = _perf.resolve_entry_plan("gut_run", {
         "entry": "gut_run", "units": {"shard": max(1, int(jobs))},
         "requested_jobs": max(1, int(jobs)),
@@ -615,8 +615,8 @@ def _execute_shards(shards: list[dict], *, root: Path, kind: str,
     SEE-1802 2B（§2.5 gut run 行）：`perf_plan` 在场时经 `perf.hold` +
     `h.fanout` 分片扇出（在飞 ≤ 计划生效宽，先关线程池后放租约）；
     None（既有直调/测试面）保持原全宽路径（池构造单源 perf，§4.6）。"""
-    from .cli_envelope import _emit
-    from .gutexec import perf as _perf
+    from godot_qa_toolkit.cli_envelope import _emit
+    from godot_qa_toolkit.gutexec import perf as _perf
 
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
@@ -697,8 +697,8 @@ def cmd_gut_run(args: argparse.Namespace) -> int:
     枚举与分片 → 通道路由并行执行 → 统一信封。SEE-1802 2B：分片按
     perf 计划切、在飞 ≤ 生效宽；预算失败具名信封（exit 1、单 JSON、
     `failures[0].reason` 短码）。"""
-    from .cli_envelope import _emit
-    from .gutexec import perf as _perf
+    from godot_qa_toolkit.cli_envelope import _emit
+    from godot_qa_toolkit.gutexec import perf as _perf
 
     pre = _gut_run_preflight(args)
     if isinstance(pre, int):

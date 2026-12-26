@@ -302,7 +302,7 @@ def _channel_is_serial(priors: "dict | None", executed: int,
                        jobs_effective: int) -> bool:
     # 显式 jobs=1 = 用户请求串行（实跑单文件串行快路径）；仲裁只在
     # total > jobs 且小规模域内可能改判串行（cost_priors 同一门）。
-    from . import cost_priors
+    from godot_qa_toolkit.mutation import cost_priors
     return (jobs_effective == 1
             or (executed > jobs_effective
                 and cost_priors.prefers_serial_quiet(priors, executed,
@@ -475,7 +475,7 @@ def compute_eta(*, executed: "int | None",
         return eta
 
     # ---- 通道（§SPEC-003：与实跑串并仲裁同源同判，无 stderr 副作用）----
-    from . import cost_priors
+    from godot_qa_toolkit.mutation import cost_priors
     priors = cost_priors.load(project_root)
     serial = _channel_is_serial(priors, executed, jobs_effective)
     channel = "serial" if serial else "parallel"

@@ -9,6 +9,7 @@
   携带 baseline_failures_meta。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -17,7 +18,6 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 _GUT_OK_OUTPUT = (
     "Godot Engine v4.4.1.stable.official\n"

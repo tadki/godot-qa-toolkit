@@ -4,6 +4,7 @@
 零私有名引用（E4a 零新增键）；行为断言：具名失败、保守计数、零账本。
 """
 
+
 from __future__ import annotations
 
 import concurrent.futures
@@ -15,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.gutexec import perf
 

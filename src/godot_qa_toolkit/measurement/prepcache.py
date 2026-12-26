@@ -20,7 +20,7 @@ sha256 校验（§SPEC-060c：篡改即 quarantine + fresh 重建）；fresh 生
 """
 
 from __future__ import annotations
-from ..digest import canonical_sha256, sha256_text
+from godot_qa_toolkit.digest import canonical_sha256, sha256_text
 
 import hashlib
 import json

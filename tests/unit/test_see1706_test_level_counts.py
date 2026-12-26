@@ -11,12 +11,12 @@ Failing Tests 同源）；既有 `pass` / `fail` / `tests_ran` 仍是断言级�
 - pending 档在 evidence `test_counts` 如实披露。
 """
 
+
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.gutexec import (ResidentSession, RunRequest,
                                       WorkerLegResult, WorkerSession,

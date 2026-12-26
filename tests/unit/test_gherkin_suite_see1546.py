@@ -7,6 +7,7 @@ gherkin-suite/1 对账五项（生成数==选中数、执行脚本集==生成词
 反向探针：植入 test_extra.gd → 对账必须失败。缺省行为不变单独钉住。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -54,7 +55,7 @@ def project(tmp_path: Path) -> Path:
     feats.mkdir(parents=True)
     for name in ("demo", "demo_x", "a", "ab"):
         (feats / f"{name}.feature").write_text(FEATURE, encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -63,7 +64,7 @@ def _fake_gut(output: str, returncode: int = 0, capture: list | None = None):
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         if capture is not None:
             capture.append(a[0])

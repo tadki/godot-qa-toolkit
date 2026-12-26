@@ -4,6 +4,7 @@
 只测公开 API 行为（E4a：零私有引用打桩）；全部纯 Python 玩具用例，
 零真 Godot 进程。"""
 
+
 from __future__ import annotations
 
 import json

@@ -9,6 +9,7 @@
   R5-6 MEDIUM 退役 env 只要存在（含空值）即具名拒绝
 """
 
+
 from __future__ import annotations
 
 import json
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from gherkin_fixtures import make_addon_project, write_feature
+from tests.unit.gherkin_fixtures import make_addon_project, write_feature
 
 
 @pytest.fixture()

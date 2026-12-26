@@ -1,0 +1,33 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+# gazelle:python_generation_mode package
+
+py_library(
+    name = "gutexec",
+    srcs = [
+        "__init__.py",
+        "_launch_ledger.py",
+        "_perf_entry.py",
+        "_perf_ledger.py",
+        "_perf_model.py",
+        "_perf_probe.py",
+        "_perf_run.py",
+        "_prewarm.py",
+        "_resident_std.py",
+        "cold.py",
+        "diagnostics.py",
+        "diagnostics_ledger.py",
+        "engine.py",
+        "exec_slot.py",
+        "face.py",
+        "host_gd.py",
+        "parse.py",
+        "perf.py",
+        "resident.py",
+        "types.py",
+        "version_probe.py",
+        "workspace.py",
+    ],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)

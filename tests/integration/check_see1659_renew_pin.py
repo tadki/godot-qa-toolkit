@@ -26,7 +26,7 @@ import argparse
 import ast
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).parents[2]
 DEFAULT_SRC = REPO_ROOT / "src" / "godot_qa_toolkit"
 
 WRAPPERS = {"_auto_scan_tests_glob", "_auto_scan_tests_glob_meta",

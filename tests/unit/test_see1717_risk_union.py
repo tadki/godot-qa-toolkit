@@ -11,6 +11,7 @@ risk` 覆盖口径对齐 `measure run`：
 - `--full-tests` 非默认值时 GUT 臂按给定目录取，不回落全量面。
 """
 
+
 from __future__ import annotations
 
 import hashlib

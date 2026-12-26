@@ -13,7 +13,6 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import pytest
 
@@ -164,7 +163,7 @@ class TestGuardVerdictsEndToEnd:
         (root / "tests").mkdir(exist_ok=True)
         (root / "tests" / "test_guard.gd").write_text(
             "extends RefCounted\n\nfunc t() -> void:\n\tpass\n")
-        from attribution_fixtures import write_map
+        from tests.unit.attribution_fixtures import write_map
         green_id = "res://tests/test_guard.gd::test_guard_green"
         red_id = "res://tests/test_guard.gd::test_guard_red"
         write_map(root, {"calc.gd": [green_id, red_id]})

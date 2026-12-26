@@ -6,6 +6,7 @@
 私搭旧布局（acceptance/features、addons/gqt_accept 一律不再是输入）。
 """
 
+
 from __future__ import annotations
 
 import json

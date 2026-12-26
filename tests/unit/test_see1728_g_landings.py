@@ -11,6 +11,7 @@
   transfer + 父层投影两段产品代码用例替代（清单写明）。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -22,10 +23,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 BAD_SCRIPT_DIAG = {"source": "godot", "level": "error",
                    "text": ('ERROR: Failed to load script '

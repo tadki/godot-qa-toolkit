@@ -7,18 +7,18 @@ block_map 读回，否则行事实退化为块首行。
 """
 
 from __future__ import annotations
-from ..digest import sha256_text
+from godot_qa_toolkit.digest import sha256_text
 
 import hashlib
 import os
 import tempfile
 from pathlib import Path
 
-from . import prepcache
-from .instrument import _instrument_pair
-from .shadowio import _run_one_gut
-from .shadowio import leg_cap_status as _leg_cap_status
-from .probe_templates import (
+from godot_qa_toolkit.measurement import prepcache
+from godot_qa_toolkit.measurement.instrument import _instrument_pair
+from godot_qa_toolkit.measurement.shadowio import _run_one_gut
+from godot_qa_toolkit.measurement.shadowio import leg_cap_status as _leg_cap_status
+from godot_qa_toolkit.measurement.probe_templates import (
     _ATTR_CTX_GD,
     _ATTR_CTX_RELPATH,
     _ATTR_FLUSHER_GD,
@@ -30,7 +30,7 @@ from .probe_templates import (
 
 
 def _algo_for(causal: bool) -> str:
-    from .instrument import _algo_used
+    from godot_qa_toolkit.measurement.instrument import _algo_used
     return _algo_used(prepcache.PROBE_ALGO_VERSION, True, causal)
 
 
@@ -39,7 +39,7 @@ def _attr_template_entry(root: Path, rel: str, src: str, src_sha: str,
     """单文件 attr 模板获取：prep 缓存优先；未命中现建（单源
     _instrument_pair，归属粒度由 algo 键编码）。缓存命中必须连带 block_map
     读回——行事实按块展开，丢 block_map 会让行集退化为块首行（静默失真）。"""
-    from ..registry.functions import build_file_registry
+    from godot_qa_toolkit.registry.functions import build_file_registry
 
     entry = prepcache.load_entry(
         root, rel=rel, src_sha256=src_sha,
@@ -119,7 +119,7 @@ def _execution_record(name: str, rc, full_out: str,
     失败对、失败名）在**截断之前**从完整输出提取并随执行账保存；out
     保留 4000 字符截断只作披露——部分截断不得把本轮转红的同名前脚本
     记成绿（假 kill 方向）。"""
-    from ..gutexec.parse import script_evidence
+    from godot_qa_toolkit.gutexec.parse import script_evidence
 
     return {"script": name, "rc": rc, "out": full_out[-4000:],
             "error": error, "evidence": script_evidence(full_out)}
@@ -131,9 +131,9 @@ def _rerun_one(root: Path, name: str, args_head: list[str], timeout_s: int,
     SEE-1805 §3.6 范围 10；临时目录用后即清）；单脚本失败不断链。
     §SPEC-047：超时与其它执行失败是两种语义——`error_kind` 区分
     （timeout → 按名排除；其余 → 续新作废）。"""
-    from .backup import GutTimeoutError
-    from .shadowio import force_rmtree
-    from ..gutexec import exec_slot
+    from godot_qa_toolkit.measurement.backup import GutTimeoutError
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
+    from godot_qa_toolkit.gutexec import exec_slot
 
     home = tempfile.mkdtemp(prefix="gqt-incr-home-")
     tmpdir = tempfile.mkdtemp(prefix="gqt-incr-tmp-")
@@ -176,7 +176,7 @@ def _increment_backup_stage(root: Path, started_files: "dict[str, str]",
     即可恢复，成功路径由调用方 finally 删除记录目录。"""
     import json as _json
 
-    from .backup import _backup_base
+    from godot_qa_toolkit.measurement.backup import _backup_base
 
     backup_dir = _backup_base(root) / run_uuid
     try:
@@ -190,7 +190,7 @@ def _increment_backup_stage(root: Path, started_files: "dict[str, str]",
         (backup_dir / "started.json").write_text(
             _json.dumps(record, ensure_ascii=False), encoding="utf-8")
     except BaseException:
-        from .shadowio import force_rmtree, leg_cap_status as _leg_cap_status
+        from godot_qa_toolkit.measurement.shadowio import force_rmtree, leg_cap_status as _leg_cap_status
 
         force_rmtree(backup_dir, "increment backup")
         raise
@@ -217,16 +217,16 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
                   (_PRE_HOOK_RELPATH, pre_hook_gd)] + extra
     # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files，
     # 真实根路径）；写入前「恢复 → 残留守卫」在真实根执行（守卫语义不变）。
-    from .backup import _recover_stale_backups, require_clean_stage_face
+    from godot_qa_toolkit.measurement.backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)
     require_clean_stage_face(
         root, recovered=recovered, rewrite_face=started_files.keys(),
         hook_relpaths=tuple(rel for rel, _text in hook_files))
-    from ..gutexec import exec_slot
+    from godot_qa_toolkit.gutexec import exec_slot
 
     root_resolved = Path(root).resolve()
-    from .errors import MeasurementError
+    from godot_qa_toolkit.measurement.errors import MeasurementError
     try:
         with exec_slot.acquire_exec_slot(str(root),
                                          group="incr-gut") as slot:
@@ -265,7 +265,7 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
                     Path(spath).write_text(original, encoding="utf-8")
                 for relpath, _text in hook_files:
                     Path(slot.root / relpath).unlink(missing_ok=True)
-                from .shadowio import force_rmtree
+                from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
                 force_rmtree(backup_dir, "increment backup")
     except exec_slot.engine.GateWaitTimeoutError as e:
@@ -277,7 +277,7 @@ def execute_rerun_scripts(root: Path, gut_dirs: list[str],
     # 清理前读——注册表 consume=False，不干扰调用方的归属读回；摘要只
     # 写真实根 .qa-cache）。
     if results:
-        from .shadowio import persist_duration_summary
+        from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
 
         persist_duration_summary(root, run_uuid, xdg_homes)
     return results, xdg_homes
@@ -306,7 +306,7 @@ def _gherkin_run_names():
     （D3 登记语句数 1，不得新增第二条——增语句即红）。DEF-14 的槽错误
     转换与编译器 validator 共用本绑定；函数内取名保持动态解析（测试
     可打桩 ``gherkin.run.replay_check``）。"""
-    from ..gherkin.run import GherkinRunError, replay_check
+    from godot_qa_toolkit.gherkin.run import GherkinRunError, replay_check
     return GherkinRunError, replay_check
 
 
@@ -316,13 +316,13 @@ def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
     （§SPEC-003 契约：业务执行前同一 validator）。返回 (suite_dir,
     identities, gen_res, identity_rewrite, scenario_of_test)；编译/预检
     失败具名抛出。"""
-    from ..gherkin.addon import AddonError, compile_preflight, \
+    from godot_qa_toolkit.gherkin.addon import AddonError, compile_preflight, \
         run_validator_preflight
-    from ..gherkin.suite import (
+    from godot_qa_toolkit.gherkin.suite import (
         compile_keys_to_suite,
         create_suite_dir,
     )
-    from .attribution import _gherkin_identity_rewrite
+    from godot_qa_toolkit.measurement.attribution import _gherkin_identity_rewrite
 
     GherkinRunError, replay_check = _gherkin_run_names()
 
@@ -351,7 +351,7 @@ def _gherkin_leg_compile_suite(root: Path, keys: list[str], run_uuid: str
         except AddonError as e:
             raise GherkinRunError(f"gherkin preflight failed: {e}") from e
     except BaseException:
-        from .arms import cleanup_suite_dir
+        from godot_qa_toolkit.measurement.arms import cleanup_suite_dir
 
         cleanup_suite_dir(suite_dir, root)
         raise
@@ -396,16 +396,16 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
     executions: list[dict] = []
     # SEE-1665 §SPEC-011：扫描面 = 项目生产面 ∪ 本次改写面（started_files，
     # 真实根路径）；写入前「恢复 → 残留守卫」在真实根执行（守卫语义不变）。
-    from .backup import _recover_stale_backups, require_clean_stage_face
+    from godot_qa_toolkit.measurement.backup import _recover_stale_backups, require_clean_stage_face
 
     recovered = _recover_stale_backups(root)
     require_clean_stage_face(
         root, recovered=recovered, rewrite_face=started_files.keys(),
         hook_relpaths=tuple(rel for rel, _text in hook_files))
-    from ..gutexec import exec_slot
+    from godot_qa_toolkit.gutexec import exec_slot
 
     root_resolved = Path(root).resolve()
-    from .errors import MeasurementError
+    from godot_qa_toolkit.measurement.errors import MeasurementError
     GherkinRunError, _replay_check = _gherkin_run_names()
 
     try:
@@ -445,7 +445,7 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
                                          gate_root=exec_slot.real_root_of(root)
                                          or root)
                 finally:
-                    from .shadowio import force_rmtree
+                    from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
                     force_rmtree(Path(home), "increment gherkin home")
                     force_rmtree(Path(tmpdir), "increment gherkin tmp")
@@ -456,7 +456,7 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
                 # C3-R24（N2）：失败名在截断之前从完整输出提取——截断尾部
                 # 可能切掉失败名，判定将退到 N6 保守整键红。
                 # C3-R25（N5）/C3-R26（D2）：执行脚本头同在截断前提取。
-                from ..gutexec.parse import (
+                from godot_qa_toolkit.gutexec.parse import (
                     _parse_failing_tests,
                     executed_script_headers,
                 )
@@ -473,7 +473,7 @@ def _gherkin_leg_execute(root: Path, gen_res: str, started_files: dict,
                     Path(spath).write_text(original, encoding="utf-8")
                 for relpath, _text in hook_files:
                     Path(slot.root / relpath).unlink(missing_ok=True)
-                from .shadowio import force_rmtree
+                from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
                 force_rmtree(backup_dir, "increment gherkin backup")
     except exec_slot.engine.GateWaitTimeoutError as e:
@@ -494,7 +494,7 @@ def _failing_scenarios_backfill(executions: list[dict],
     # C3-R25（N5）：同 `_gherkin_leg_execute`——必须指向 mutation 包的
     # gutrun（C2-R4 起这条错误相对导入只被「scenario_of_test 非空」
     # 掩盖：任何 feature 重跑腿的成功路径都必崩）
-    from ..gutexec.parse import _parse_failing_tests
+    from godot_qa_toolkit.gutexec.parse import _parse_failing_tests
 
     for ex in executions:
         failing = ex.get("failing_tests")
@@ -513,11 +513,11 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
     装配期剥离，不进产物 arms 块。"""
     import shutil
 
-    from .attribution import (
+    from godot_qa_toolkit.measurement.attribution import (
         _fid_by_line_from_registry,
         build_attribution_map,
     )
-    from .shadowio import _read_attr_merged, _read_registries
+    from godot_qa_toolkit.measurement.shadowio import _read_attr_merged, _read_registries
 
     attr_by_rel = {}
     for rel, item in templates.items():
@@ -525,7 +525,7 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
                                              xdg_homes)
     # SEE-1805 §3.5：耗时采集在注册表消费读回之前（consume=False 读注册
     # 表 join 身份，随后 consume=True 的归属读回不受影响）。
-    from .shadowio import persist_duration_summary
+    from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
 
     persist_duration_summary(root, run_uuid, xdg_homes)
     registries = _read_registries(root, run_uuid, xdg_homes,
@@ -541,7 +541,7 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
                           for rel, it in templates.items()},
         fid_by_line_by_rel=fid_by_line,
         identity_rewrite=rw)
-    from .shadowio import _read_hits_merged
+    from godot_qa_toolkit.measurement.shadowio import _read_hits_merged
 
     probes_fired = 0
     for rel, item in templates.items():
@@ -558,7 +558,7 @@ def _gherkin_leg_readback(root: Path, run_uuid: str, templates: dict,
             not (it.get("probe_lines") or [])
             for it in templates.values()),
     }
-    from .shadowio import force_rmtree
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
     for xdg in xdg_homes:
         force_rmtree(Path(xdg), "increment gherkin xdg")
@@ -598,7 +598,7 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
     / GherkinRunError / AddonError），不得静默缩面。"""
     import sys
 
-    from .arms import cleanup_suite_dir
+    from godot_qa_toolkit.measurement.arms import cleanup_suite_dir
 
     keys = sorted({str(k) for k in feature_keys})
     if not keys:
@@ -626,7 +626,7 @@ def run_gherkin_increment_leg(root: Path, feature_keys: list[str],
         comparison = None
         red_keys = _red_feature_keys(keys, _identities, executions)
         if red_keys:
-            from .arms import _gherkin_uninstrumented_comparison
+            from godot_qa_toolkit.measurement.arms import _gherkin_uninstrumented_comparison
 
             comparison = _gherkin_uninstrumented_comparison(
                 root, sorted(red_keys), timeout_s)
@@ -647,8 +647,8 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
     拉起失败记 rc=None + error（对照跑不出来 → 调用方保持红 + 具名披露）。"""
     import tempfile
 
-    from .shadowio import _run_one_gut
-    from ..gutexec.parse import _parse_failing_tests, executed_script_headers
+    from godot_qa_toolkit.measurement.shadowio import _run_one_gut
+    from godot_qa_toolkit.gutexec.parse import _parse_failing_tests, executed_script_headers
 
     out: dict = {}
     args_head = ([("-gdir=" + ",".join(gut_dirs))] if gut_dirs else [])
@@ -674,7 +674,7 @@ def run_uninstrumented_gut_scripts(root: Path, gut_dirs: list[str],
         except Exception as e:  # noqa: BLE001 — 对照跑不出来 → 具名披露
             out[name] = {"rc": None, "failing": [], "error": str(e)}
         finally:
-            from .shadowio import force_rmtree
+            from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
             force_rmtree(Path(xdg), "gut comparison xdg")
     return out

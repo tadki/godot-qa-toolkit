@@ -17,9 +17,9 @@ import json  # noqa: F401 — 既有属性面：测试经 cli.json 取解析器�
 import os
 import sys
 
-from .doctor import cmd_doctor
-from .grammar_override import GrammarDriftError
-from .gutrun import cmd_gut_run, gutrun_jobs_type
+from godot_qa_toolkit.doctor import cmd_doctor
+from godot_qa_toolkit.grammar_override import GrammarDriftError
+from godot_qa_toolkit.gutrun import cmd_gut_run, gutrun_jobs_type
 # complexity/coverage/mutation are imported lazily inside their cmd_* handlers:
 # they pull in gdtoolkit, so a gdtoolkit-less environment (e.g. a minimal CI
 # runner) must still start the CLI (§SPEC-114, SEE-1367).
@@ -30,23 +30,23 @@ from .gutrun import cmd_gut_run, gutrun_jobs_type
 # 命名空间按名可见——main/build_parser 经本模块全局读取 cmd_*（patch
 # cli.cmd_* 仍生效），既有测试对 cli 符号的直接调用/导入面不变。patch
 # 点已迁至各定义模块（patch 定义模块命名空间）。
-from .cli_envelope import (  # noqa: F401 — 再导出（patch 缝在 cli_envelope）
+from godot_qa_toolkit.cli_envelope import (  # noqa: F401 — 再导出（patch 缝在 cli_envelope）
     _emit, _emit_godot_unavailable, _error_envelope, _usage_exit, emit_error,
     read_json_document, write_json_report,
 )
-from .cli_preflight import (  # noqa: F401 — 再导出（patch 缝在 cli_preflight）
+from godot_qa_toolkit.cli_preflight import (  # noqa: F401 — 再导出（patch 缝在 cli_preflight）
     _apply_godot_bin_or_contract, _bootstrap_import_or_contract, _godot_bin_ready, _resolve_project_root_or_contract,
 )
-from .cli_mutation_targets import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_mutation_targets import (  # noqa: F401 — 再导出
     MutationTargetsUnavailable, _FILE_LINES_RE, _dry_run_no_targets_plan,
     _git_diff_changed_names, _git_diff_targets, _mutation_target_hint,
     _normalize_mutation_targets, _scope_universe_or_fail,
 )
-from .cli_gherkin import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_gherkin import (  # noqa: F401 — 再导出
     _gherkin_compile, _gherkin_domain_precheck,
     _gherkin_import_cache_gate, cmd_gherkin,
 )
-from .cli_mutation import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_mutation import (  # noqa: F401 — 再导出
     _MUTATION_PREPARE_OUTCOMES, _map_source_prepare_early,
     _mapping_face_gate,
     _mutation_entry_gates, _mutation_failure_envelope,
@@ -57,28 +57,28 @@ from .cli_mutation import (  # noqa: F401 — 再导出
     _project_last_outcome, _project_mutation_parallelism,
     _selection_error_payload, cmd_mutation,
 )
-from .cli_mutation_run import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_mutation_run import (  # noqa: F401 — 再导出
     _baseline_break_config, _dispatch_mutation, _kill_bail_flag,
     _parsed_select_lines, _reuse_coverage_flag, _warn_mutation_timeout,
 )
-from .cli_measure_risk import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_measure_risk import (  # noqa: F401 — 再导出
     _load_performance_input, _measure_risk_map_warmup, _risk_core_tests_error,
     _risk_gen_error_gate, _risk_map_warmup, _risk_report_persist,
     _risk_target_paths, _risk_targets_outside_map_universe,
     _risk_universe_precheck, cmd_measure_risk,
 )
-from .cli_measure_static import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_measure_static import (  # noqa: F401 — 再导出
     cmd_measure_arch, cmd_measure_complexity, cmd_measure_parity,
     cmd_measure_registry_diff, cmd_measure_scope,
 )
-from .cli_measure_coverage import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_measure_coverage import (  # noqa: F401 — 再导出
     _lark_unexpected_input, cmd_measure_coverage,
 )
-from .cli_measure_map import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_measure_map import (  # noqa: F401 — 再导出
     _map_update_invalid_payload, _map_update_success_summary,
     _project_map_parallelism, cmd_measure_map_update,
 )
-from .cli_measure_run import (  # noqa: F401 — 再导出
+from godot_qa_toolkit.cli_measure_run import (  # noqa: F401 — 再导出
     _acceptance_paused_single_arm, _all_arms_valid, _attribution_args,
     _attribution_usable, _diagnose_gate, _diagnose_summary,
     _disclose_dual_arm_unmeasurable, _dual_arm_uncertified,
@@ -624,18 +624,18 @@ def main(argv: list[str] | None = None) -> int:
     # C3-R16：gdtoolkit 语法缓存目录并发预热——进程级唯一入口（任何
     # 子命令的第一次 parse() 之前），消除库内裸 makedirs 的并发竞争。
     try:
-        from .gdtoolkit_compat import ensure_parser_cache_dir
+        from godot_qa_toolkit.gdtoolkit_compat import ensure_parser_cache_dir
         ensure_parser_cache_dir()
     except Exception:  # noqa: BLE001 — 预热失败不阻断命令分发
         pass
     parser = build_parser()
     args = parser.parse_args(argv)
     saved = {k: os.environ.get(k) for k in _CLI_PROC_ENV_KEYS}
-    from .gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import perf as _perf
     try:
         gated = _perf.cli_entry_gate(args)  # SEE-1802 2B：统一入口门
         if gated is not None:
-            from .cli_envelope import _emit
+            from godot_qa_toolkit.cli_envelope import _emit
             return _emit(gated)
         return args.func(args)
     except GrammarDriftError as e:

@@ -1,9 +1,10 @@
 """SEE-1610 test 级筛选共享夹具（自 test_see1610_impl_test_filter 迁出，
 S4：测试模块不得互相 import）。"""
 
+
 from __future__ import annotations
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 
 _SRC_LOOP = ("extends RefCounted\n\nfunc add(a, b):\n\treturn a + b\n\n"
              "func sub(a, b):\n\treturn a - b\n\nfunc mul(a, b):\n"
@@ -11,7 +12,7 @@ _SRC_LOOP = ("extends RefCounted\n\nfunc add(a, b):\n\treturn a + b\n\n"
 
 
 def _fixture_project(tmp_path):
-    from attribution_fixtures import install_recipe
+    from tests.unit.attribution_fixtures import install_recipe
     proj = tmp_path / "proj"
     (proj / "tests" / "unit").mkdir(parents=True)
     (proj / "addons" / "gut").mkdir(parents=True)

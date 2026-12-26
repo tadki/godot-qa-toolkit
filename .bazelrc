@@ -1,0 +1,8 @@
+# 全机共用的本地磁盘缓存（官方默认位置，在输出根目录下，各 worktree 共用）。
+# 注意：必须写成 `--disk_cache=`（带等号留空）——裸写 `build --disk_cache`
+# 会把同组下一行吞成自己的值（Atlas 2026-12-26 实证）。
+build --disk_cache=
+# 仓库根不保留 bazel-* 便捷链接（.gitignore 兜底忽略 bazel-*）。
+build --symlink_prefix=/
+# 抖动即红：失败重试不掩盖抖动（Bazel 原生重试次数钉 1）。
+common --flaky_test_attempts=1

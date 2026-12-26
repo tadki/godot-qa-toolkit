@@ -28,7 +28,7 @@ def _run_baseline_snapshot(project_root: str, tests_glob: str | None,
     由 _precompute_baselines 取出生成降级告警——快照与原因同源，避免二次
     推断。
     """
-    from .runner import _run_baseline
+    from godot_qa_toolkit.mutation.runner import _run_baseline
 
     key = _baseline_key(project_root, tests_glob)
     try:

@@ -5,6 +5,7 @@
 辅助、脚本级状态变化才变化）；归一化只在证书归属路径；fail-safe 不变。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -16,10 +17,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from godot_qa_toolkit.mutation.identity import (  # noqa: E402
     CERT_SCHEMA, killer_body_sha1, killer_certificate,

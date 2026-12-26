@@ -21,7 +21,7 @@ from pathlib import Path
 from gdtoolkit.parser import parser
 from lark.exceptions import LarkError
 
-from ..complexity.convert_errors import convert_and_validate
+from godot_qa_toolkit.complexity.convert_errors import convert_and_validate
 
 RULE_EXTENDS = "core/extends-whitelist"
 RULE_ENGINE = "no-engine-api"
@@ -212,7 +212,7 @@ def collect_paths_with_stats(
         # SEE-1667 A-BUG-09：扫描面与 complexity/parity 同源（scanwalk
         # 剪枝隐藏目录与依赖目录）；复核返工 R1：不可读目录按不可读
         # 文件同纪律进 unparseable 记账（计入 gate 判定）。
-        from ..scanwalk import iter_files
+        from godot_qa_toolkit.scanwalk import iter_files
         if p.is_dir():
             files, unreadable = iter_files(p, (".gd",))
             for d, reason in unreadable:

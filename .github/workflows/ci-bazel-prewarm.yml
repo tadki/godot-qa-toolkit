@@ -1,0 +1,30 @@
+# SEE-1819 §SPEC-A20：Bazel 缓存预热 workflow（只由定时和手动触发；只读）。
+name: ci-bazel-prewarm
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prewarm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Bazel 8.9.0
+        uses: bazel-contrib/setup-bazel@0.8.5
+        with:
+          bazelisk-cache: true
+          disk-cache: true
+          repository-cache: true
+          bazel-version: 8.9.0
+
+      - name: Bazel test（快车道 · 全量预热）
+        run: bazel test --test_tag_filters=-real_godot //... --test_output=summary

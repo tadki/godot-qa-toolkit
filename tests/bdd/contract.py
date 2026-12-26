@@ -1,5 +1,6 @@
 """Unified gqt JSON contract projected from pytest-bdd reports."""
 
+
 from __future__ import annotations
 
 import json
@@ -8,7 +9,7 @@ import pytest
 from _pytest.outcomes import Failed
 from pytest_bdd.parser import Scenario, Step
 
-from ._support import StepFailure
+from tests.bdd._support import StepFailure
 
 
 def initialize(config: pytest.Config) -> None:

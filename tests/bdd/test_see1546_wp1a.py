@@ -2,9 +2,12 @@
 filtering, lambda-gap disclosure. Real-tree scenarios live in
 test_see1546_wp1a_kol.py (collection-time module guard, Final Review HIGH-1)."""
 
+
 from __future__ import annotations
 
+
 from pathlib import Path
+
 
 from pytest_bdd import given, scenarios, then, when
 
@@ -15,7 +18,7 @@ from godot_qa_toolkit.complexity.sanitizer import (
     sanitize_python_ir_identifiers,
 )
 
-from ._support import fail_step as _fail
+from tests.bdd._support import fail_step as _fail
 
 scenarios("features/see1546_wp1a.feature")
 

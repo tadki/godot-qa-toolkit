@@ -4,6 +4,7 @@
 单点 `--mutation` 仍串行）；真机多位点等价对拍在 integration 面。
 """
 
+
 from __future__ import annotations
 
 import inspect

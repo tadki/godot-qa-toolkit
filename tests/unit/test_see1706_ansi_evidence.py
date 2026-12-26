@@ -14,12 +14,12 @@ blob 到 ``parse_gut_totals`` 会先剥 ANSI——GUT 测试行带颜色前缀
 4. 拉起失败分类不变 → ``launch_error``。
 """
 
+
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.gutexec.engine as gengine
 from godot_qa_toolkit.gutexec import (ResidentSession, RunRequest,

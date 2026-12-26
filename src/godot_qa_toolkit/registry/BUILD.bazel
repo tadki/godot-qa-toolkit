@@ -1,0 +1,53 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "__init__",
+    srcs = ["__init__.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "functions",
+    srcs = ["functions.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:gd_ast_utils",
+        "//src/godot_qa_toolkit:grammar_override",
+        "//src/godot_qa_toolkit/complexity:gd_ast_oracle",
+        "@pypi//gdtoolkit",
+        "@pypi//lark",
+    ],
+)
+
+py_library(
+    name = "lines",
+    srcs = ["lines.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "@pypi//gdtoolkit",
+        "@pypi//lark",
+    ],
+)
+
+py_library(
+    name = "manifest",
+    srcs = ["manifest.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":lines",
+        "@pypi//gdtoolkit",
+        "@pypi//lark",
+    ],
+)
+
+py_library(
+    name = "snapshot",
+    srcs = ["snapshot.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)

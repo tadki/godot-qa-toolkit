@@ -6,6 +6,7 @@ id；总开关 GQT_MUTATION_EQUIVALENCE 缺省开，`0` 整体关闭）。本文
 位点逐点可查。判据全部经账本唯一询问入口 query_file 表达。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation import equivalent as eq

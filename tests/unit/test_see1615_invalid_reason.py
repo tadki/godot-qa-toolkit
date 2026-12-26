@@ -6,6 +6,7 @@ new_failures / reconciliation_failed）+ 证据块（超时分片与超时值来
 带细分原因与证据摘要，map 构建拒绝一并带出。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb
 from godot_qa_toolkit.attrmap import map_source as ams
@@ -165,7 +166,7 @@ def test_generate_path_persists_draft_file(tmp_path,
         "Feature: F\n  Scenario Outline: s\n    Then hp is <left>\n"
         "    # types: <hp>:int, <left>:numeric\n    Examples:\n"
         "      | hp | left |\n      | 10 | 7    |\n", encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
 
     report = {

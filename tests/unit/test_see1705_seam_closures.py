@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from tests.support import replay_seam as rs
 from tests.support.r6_replay_flow import CaseEnv

@@ -17,6 +17,7 @@
   fixtures`，决策 19）。
 """
 
+
 from __future__ import annotations
 
 import pytest
@@ -172,9 +173,8 @@ def _real_project(tmp_path: Path):
     root.mkdir()
     gut_src = require_gut_addon_src()
     shutil.copytree(gut_src, root / "addons" / "gut")
-    sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(root)
     ensure_addon_metadata(root)

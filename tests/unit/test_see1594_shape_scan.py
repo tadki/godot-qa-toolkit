@@ -5,6 +5,7 @@
 暴露的缺口：干净树必须 exit 0；超限文件/超限函数各自违规。）
 """
 
+
 from __future__ import annotations
 
 import importlib.util
@@ -14,9 +15,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-_SCANNER = (Path(__file__).resolve().parents[1] / "integration"
+_SCANNER = (Path(__file__).parents[1] / "integration"
             / "check_see1594_shape.py")
 
 

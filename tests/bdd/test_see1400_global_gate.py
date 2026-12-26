@@ -1,5 +1,6 @@
 """SEE-1400 cross-process Godot slot-gate scenarios on pytest-bdd."""
 
+
 from __future__ import annotations
 
 import subprocess
@@ -14,8 +15,8 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from godot_qa_toolkit.gutexec import engine as godot_gate
 from godot_qa_toolkit.mutation import runner as mrunner
 
-from ._support import fail_step as _fail
-from ._support import make_gut_project as make_project
+from tests.bdd._support import fail_step as _fail
+from tests.bdd._support import make_gut_project as make_project
 
 scenarios("features/see1400_global_gate.feature")
 

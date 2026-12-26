@@ -9,17 +9,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .shadowio import _read_attr_merged, _read_registries
+from godot_qa_toolkit.measurement.shadowio import _read_attr_merged, _read_registries
 
 # SEE-1587：行级主真值 schema——行事实（per-test covered line sets）是唯一
 # 主数据，file/function 视图退为派生投影；旧产物 fail-loud 拒绝（无兼容
 # 别名，消费方 load 即报 schema 不符）。SEE-1631：/7——gherkin 臂归属
 # 接入，新增 `gherkin://feature/...` 身份形态与 feature/scenario 反查视图。
-from ..map_facts import ATTRIBUTION_SCHEMA  # 唯一定义 map_facts（H2）
+from godot_qa_toolkit.map_facts import ATTRIBUTION_SCHEMA  # 唯一定义 map_facts（H2）
 # SEE-1631：gherkin 身份规范形态（稳定、无 per-run token；feature 与
 # scenario 两级身份均可反查行事实）。生成脚本路径（含 run token）只在
 # 运行期注册表出现，收集期经 identity rewrite 映射为规范形态。
-from ..map_facts import GHERKIN_IDENTITY_PREFIX
+from godot_qa_toolkit.map_facts import GHERKIN_IDENTITY_PREFIX
 # 生成脚本识别锚（原始身份路径含此段才参与改写/未映射计数）
 _GHERKIN_GENERATED_ANCHOR = "/gherkin/generated/"
 # 归属形态探针文本版本：插桩文本任何变化都要 bump，否则 prep 缓存会复用
@@ -227,7 +227,7 @@ def _line_pair_counts(test_to_lines: dict,
 def gherkin_feature_of(ident: str) -> "str | None":
     """规范 gherkin 身份 → feature key（单一实现本体在
     map_facts.gherkin_feature_of；SEE-1771 r5 返修迁出断环）。"""
-    from ..map_facts import gherkin_feature_of as _gfo
+    from godot_qa_toolkit.map_facts import gherkin_feature_of as _gfo
     return _gfo(ident)
 
 
@@ -581,7 +581,7 @@ def _tests_face_map(root: Path) -> dict[str, str]:
 
     A11（SEE-1594 S2）单一实现：本体在 coverlink.current_tests_face，
     此处只委派（消费侧 truth_select 同口径）。"""
-    from ..map_facts import current_tests_face
+    from godot_qa_toolkit.map_facts import current_tests_face
     return current_tests_face(str(root))
 
 
@@ -1026,7 +1026,7 @@ def _production_content_fingerprint(root: Path) -> "dict[str, str]":
     新增、删除都判过期；二进制资产与引擎边车不纳入（表 #7）。"""
     import hashlib
 
-    from .classify import production_content_files
+    from godot_qa_toolkit.measurement.classify import production_content_files
 
     out: dict[str, str] = {}
     for rel in production_content_files(root):
@@ -1161,7 +1161,7 @@ def _attribution_write_artifact(artifact: dict,
     跟随写出（Atlas 复核 R5：非裸抛形态，不在收口范围）。"""
     if not attribution_out:
         return None
-    from .errors import MeasurementError
+    from godot_qa_toolkit.measurement.errors import MeasurementError
 
     out_p = Path(attribution_out)
     try:

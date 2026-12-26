@@ -14,8 +14,8 @@ import argparse
 
 from pathlib import Path
 
-from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope
-from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
+from godot_qa_toolkit import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope
+from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
 
 # SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
 # prepare 段填充、cli_mutation.cmd_mutation 尾投影进 success summary（env 设串行时
@@ -28,7 +28,7 @@ def _p1_map_source_auto(args: argparse.Namespace,
     """SEE-1631 §SPEC-021：map 源判定基线（默认）下，map 缺失/过期是
     prepare 可自动补齐的阻断项——不再要求显式 --auto-prepare，由
     prepare 阶段自动续新（成功后进入 run；失败才具名 fail-loud）。"""
-    from .attrmap.verdict_source import baseline_source
+    from godot_qa_toolkit.attrmap.verdict_source import baseline_source
 
     return bool(
         map_blockers
@@ -38,7 +38,7 @@ def _p1_map_source_auto(args: argparse.Namespace,
 def _p1_gate_continues(args: argparse.Namespace, p1: list) -> bool:
     """P1 门放行梯：dry-run/--auto-prepare、--select full、显式 --tests、
     无剩余 P1、目标文件不在盘上（交下游原错误契约）——任一命中即放行。"""
-    from .source_io import anchor_to_project_root as _anchor
+    from godot_qa_toolkit.source_io import anchor_to_project_root as _anchor
 
     if getattr(args, "dry_run", False) or getattr(args, "auto_prepare",
                                                   False):
@@ -71,7 +71,7 @@ def _p1_prepare_gate(args: argparse.Namespace, plan: dict) -> "int | None":
     目标不存在时交由下游原错误契约。SEE-1623 M1：显式 `--tests` 用户
     接管测试面——映射前置对显式面不适用（此前 prepare_required 阻断，
     显式面接管语义名存实亡）。"""
-    from .mutation.plancheck import filter_p1_warnings
+    from godot_qa_toolkit.mutation.plancheck import filter_p1_warnings
     p1 = filter_p1_warnings(plan["problems"])
     if not p1:
         return None
@@ -98,7 +98,7 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
     返回早退 payload（plan_blocked / dry-run plan-only）；None = 继续
     （§SPEC-032/D1：plan 落 `args._mutation_plan` 供 dispatch 复用——
     CLI 与 executor 的重复 static_plan 收敛一处）。"""
-    from .mutation.plancheck import static_plan
+    from godot_qa_toolkit.mutation.plancheck import static_plan
 
     plan = static_plan(args.project_root,
                        args.files[0] if args.files else None, args.tests)
@@ -110,7 +110,7 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
     if errors:
         # SEE-1623 M7：信封归一（plan 只在 summary，顶层键撤销）。
         # SEE-1772 §SPEC-007 I6：信封构造收口 plancheck 公开单源。
-        from .mutation.plancheck import build_plan_blocked_payload
+        from godot_qa_toolkit.mutation.plancheck import build_plan_blocked_payload
         return cli_envelope._emit(build_plan_blocked_payload(plan))
     # §SPEC-PREREQ-MATRIX：P1 prepare-blockers（map 缺失/stale、import
     # 缓存缺失）默认停并一次列全问题 + 修复命令与成本；--auto-prepare
@@ -150,7 +150,7 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
         # 缺位点数（无映射不枚举位点）→ unavailable（null 时长 + 具名
         # reasons）+ stderr 恰一行；诚实性边界对全部 dry-run 形态一致，
         # 只读常数级、零引擎/GUT 调用。
-        from .mutation.eta import compute_eta, stderr_line as _eta_stderr
+        from godot_qa_toolkit.mutation.eta import compute_eta, stderr_line as _eta_stderr
         plan["eta"] = compute_eta(executed=None, jobs_effective=None,
                                   project_root=str(args.project_root))
         print(_eta_stderr(plan["eta"]), file=sys.stderr)
@@ -162,7 +162,7 @@ def _plan_gate_mutation(args: argparse.Namespace) -> "dict | None":
 def _plan_only_baseline_health(args: argparse.Namespace) -> dict:
     """SEE-1623 M3：--check-baseline 在 plan-only 早退形态同样执行
     （一次未插桩基线 GUT；未请求 → not_checked，与 _core_dry_run 同源）。"""
-    from .mutation.runner_entry import baseline_health_precondition
+    from godot_qa_toolkit.mutation.runner_entry import baseline_health_precondition
     return baseline_health_precondition(
         str(args.project_root), int(getattr(args, "timeout", 600) or 600))
 
@@ -180,7 +180,7 @@ def _mutation_numeric_arg_error(args: argparse.Namespace) -> str | None:
         return f"--timeout must be >= 1 (got {args.timeout})"
     spec = getattr(args, "lines", None)
     if spec:
-        from .mutation.truth_lines import parse_lines_spec
+        from godot_qa_toolkit.mutation.truth_lines import parse_lines_spec
         try:
             parse_lines_spec(spec)
         except ValueError as e:
@@ -198,8 +198,8 @@ def _prepare_map_fresh(project_root: str, files: list[str],
     SEE-1772 §SPEC-007 I5：实现收口 map_disclosure.warm_map_if_enabled
     公开单源（do_prewarm=True、swallow_prewarm_errors=True、timeout_s、
     outcome_sink 四参数表达 mutation 侧既有差异）。"""
-    from .attrmap.map_disclosure import warm_map_if_enabled
-    from .mutation.executor import prewarm_import
+    from godot_qa_toolkit.attrmap.map_disclosure import warm_map_if_enabled
+    from godot_qa_toolkit.mutation.executor import prewarm_import
     warm_map_if_enabled(project_root, files, timeout_s=timeout_s,
                         outcome_sink=outcome_sink, do_prewarm=True,
                         prewarm_fn=prewarm_import,
@@ -210,9 +210,9 @@ def _map_source_prepare_early(args: argparse.Namespace,
     """SEE-1631 §SPEC-021：map 源判定基线（默认）下，full-face / 显式
     --tests 入口同样要求 map 新鲜——prepare 阶段自动续新（此前这三类
     入口提前 None 直接进 run，map 源在 loop 层具名拒绝）。"""
-    from .map_errors import MapContractError
-    from .attrmap.map_source import MutationSelectionError, SelectionError
-    from .attrmap.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError, SelectionError
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
     # C3-R13 退回1：续新失败四类（建图 / 全量重建 / 增量 / map 不可读）
     # 在 early 这一层就转具名 JSON，零 traceback——本函数经
     # _mapping_face_gate 调用，位于 _prepare_mapping_face 的既有 try 之外。
@@ -227,7 +227,7 @@ def _map_source_prepare_early(args: argparse.Namespace,
         # §SPEC-032/C3-R3 项1：MapView 断言/refresh/续新失败 → 具名 JSON。
         # §SPEC-010（工作项 G-R10）：建图/续新失败时腿可能已跑——失败出口
         # 带诊断（回退重建抛错正是脚本坏掉最需要点名的形态）。
-        from .gutexec.diagnostics_ledger import take as _ledger_take
+        from godot_qa_toolkit.gutexec.diagnostics_ledger import take as _ledger_take
         summary = {"error": str(e)}
         taken = _ledger_take("measurement")
         if taken:
@@ -251,7 +251,7 @@ def _mutation_single_target_check(args: argparse.Namespace) -> "int | None":
     （BUG-6：不存在的目标此前先报无关 acceptance/.gutconfig 错误）。
     多文件收集失败契约（SEE-1321 LOW-6：缺失文件以 per-file error 进
     results）不在此拦——处理仍在 dispatch 层。"""
-    from .source_io import anchor_to_project_root as _anchor_t
+    from godot_qa_toolkit.source_io import anchor_to_project_root as _anchor_t
 
     _files = getattr(args, "files", None) or []
     _t = _files[0] if len(_files) == 1 else None
@@ -276,7 +276,7 @@ def _mapping_face_gate(args: argparse.Namespace, full_face: bool,
     默认入口的续新在准备链内、排在单文件目标存在性校验之后（此前
     gate 无条件先续新：写错的目标在无图/过期图项目上先烧一次建图才报
     target not found，SEE-1623 M2 形态回归）。"""
-    from .attrmap.verdict_source import baseline_source
+    from godot_qa_toolkit.attrmap.verdict_source import baseline_source
 
     if full_face or getattr(args, "tests", None):
         if baseline_source() == "map" and files_all:
@@ -304,9 +304,9 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
     if getattr(args, "dry_run", False):
         return None
     full_face = getattr(args, "select_mode", "line") == "full"
-    from .attrmap.map_source import MutationSelectionError
-    from .map_errors import MapContractError
-    from .attrmap.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
     _files_all = [str(f) for f in (getattr(args, "files", None) or [])]
     # C3-R13 退回1：gate 也纳入 try——默认与 fn 入口的续新失败与
     # full/--tests 入口同一条具名链（此前 gate 在 try 外，early 抛出的
@@ -358,7 +358,7 @@ def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
     # env 回退」，所有会建图的形态都能到达消费点。入口即校验（(2)）：
     # 损坏/形态不符 dry-run 同样即拒。
     if getattr(args, "intolerant_tests", None):
-        from .measurement.recipe import load_intolerant_config
+        from godot_qa_toolkit.measurement.recipe import load_intolerant_config
         it_err, it_cfg = load_intolerant_config(args.intolerant_tests,
                                                  tool="mutation")
         if it_err is not None:
@@ -388,7 +388,7 @@ def _mutation_intolerant_disclosure(result: dict, led: dict,
     it_flag = getattr(args, "intolerant_tests", None)
     if it_flag:
         declared = getattr(args, "_intolerant_declared", 0)
-        from .attrmap.map_disclosure import is_map_built_from_events
+        from godot_qa_toolkit.attrmap.map_disclosure import is_map_built_from_events
         built = is_map_built_from_events(led["events"])
         if getattr(args, "dry_run", False):
             effective, reason = False, (
@@ -422,14 +422,14 @@ def _project_mutation_parallelism(result: dict, outcomes: list) -> None:
     outcome = _last if isinstance(_last, dict) else {}
     if not (outcome.get("parallelism") or {}):
         return
-    from .attrmap.map_disclosure import project_parallelism_keys
+    from godot_qa_toolkit.attrmap.map_disclosure import project_parallelism_keys
     _sum = result.setdefault("summary", {})
     project_parallelism_keys(_sum, outcome)
 
 def cmd_mutation(args: argparse.Namespace) -> int:
     # §SPEC-029/D：命令起点在包导入前已取点（包 __init__ 单一单调读），
     # 此处直接引用——解释器/导入时间计入 CLI 相位，不漏 0.19s。
-    from . import COMMAND_STARTED_MONOTONIC
+    from godot_qa_toolkit import COMMAND_STARTED_MONOTONIC
     command_started = COMMAND_STARTED_MONOTONIC
     rc = _mutation_entry_gates(args)
     if rc is not None:
@@ -439,7 +439,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
     # set、命令出口 finally 复位（等价旧「入口门写 env + 串行局部恢复 +
     # main() 进程级枚举恢复」的防跨命令泄漏语义，且不再触碰 os.environ）。
     # 注入必须先于 plan 门与 prepare 阶段（二者先于 dispatch 消费开关）。
-    from .run_switches import RunSwitches, set_active_switches
+    from godot_qa_toolkit.run_switches import RunSwitches, set_active_switches
     set_active_switches(RunSwitches(
         check_baseline=True if getattr(args, "check_baseline", False)
         else None,
@@ -454,8 +454,8 @@ def cmd_mutation(args: argparse.Namespace) -> int:
         set_active_switches(None)
 
 def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
-    from .gutexec.engine import detect_binary_kind
-    from .map_errors import MapContractError
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
+    from godot_qa_toolkit.map_errors import MapContractError
 
     # §SPEC-1525-002 + 修复轮 F-1/F-2：覆盖注入与二进制早验证/重判统一在
     # cli_preflight._apply_godot_bin_or_contract（三子命令同源同形态）——此处取已重钉的
@@ -483,15 +483,15 @@ def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
     # §SPEC-079 B：入口不做静态启动拦截（mocked 用例/--dry-run 离线路径
     # 均不受影响）；真实拉起点 spawn_godot 的 BinaryConfigError 由下方
     # 领域 JSON 出口收口。
-    from .gutexec.engine import BinaryConfigError
-    from .attrmap.map_source import MutationSelectionError, \
+    from godot_qa_toolkit.gutexec.engine import BinaryConfigError
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError, \
         SelectionError
-    from .attrmap.verdict_source import BaselineSourceError
-    from .attrmap.map_source import reset_ledger as _reset_map_ledger
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.map_source import reset_ledger as _reset_map_ledger
     _reset_map_ledger()
     # SEE-1726 §SPEC-002：变更测试优先信号是当次 run 的 run-local 证据——
     # 入口从零，只由本次 prepare（map refresh）登记，绝不跨 run 沿用。
-    from .attrmap import face_events as _face_events
+    from godot_qa_toolkit.attrmap import face_events as _face_events
     _face_events.reset_prepare_events()
     _MUTATION_PREPARE_OUTCOMES.clear()
     # §SPEC-PLANFIRST：默认 run 的第一步 = plan（静态穷查 ≤10s，先于
@@ -501,7 +501,7 @@ def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
     _plan_early = _plan_gate_mutation(args)
     if _plan_early is not None:
         return _plan_early
-    from .attrmap import map_source as _truth
+    from godot_qa_toolkit.attrmap import map_source as _truth
     rc = _prepare_mapping_face(args, _truth)
     if rc is not None:
         return rc
@@ -544,7 +544,7 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     # 顺序与 master 一致：预导入守卫先于启动校验（缺 godot 时用户最先该
     # 看到的也是"先 --import"这一 master O-1 口径）
     try:
-        from .gutexec import require_import_cache
+        from godot_qa_toolkit.gutexec import require_import_cache
         require_import_cache(args.project_root)
     except Exception as ge:  # noqa: BLE001 — 预导入守卫原因优先
         reason = str(ge)
@@ -558,7 +558,7 @@ def _selection_error_payload(args: argparse.Namespace, e) -> int:
     # SEE-1773 返修 R2-1：取走 measurement 桶在前、mutation 桶在后的
     # **去重并集**（同条诊断同时落在两个桶时不重复——基线的 not-in 追加
     # 语义收进持有者 take_merged 单源，调用点不得自行拼接）。
-    from .gutexec.diagnostics_ledger import take_merged as _ledger_take_merged
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import take_merged as _ledger_take_merged
     summary = {"error": reason,
                "selection_error": True,
                "selection_reason": getattr(e, "reason", None)}

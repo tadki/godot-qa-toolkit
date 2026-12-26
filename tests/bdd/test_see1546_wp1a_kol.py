@@ -13,7 +13,9 @@ collect_file / parity_report 全部对着快照跑。KOL 检出怎么前进或�
 这三条钉的读数；要换覆盖就改 `SNAPSHOT_SHA`（一次有意识的改动）。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -35,7 +37,7 @@ from tests.support.kol_snapshot import (
     kol_snapshot,  # noqa: F401 — pytest fixture 注册缝（模块导入即注册）
 )
 
-from ._support import fail_step as _fail
+from tests.bdd._support import fail_step as _fail
 
 if KOL_REPO is None:
     pytest.skip(

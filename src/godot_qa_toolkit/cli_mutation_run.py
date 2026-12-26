@@ -33,7 +33,7 @@ def _baseline_break_config(args: argparse.Namespace) -> "tuple[bool, str]":
 
 def _warn_mutation_timeout(args: argparse.Namespace) -> None:
     """SEE-1717 §SPEC-017：低超时一行提示（每次 mutation 调用恰一次）。"""
-    from .mutation.runner import (warn_timeout_below_default,
+    from godot_qa_toolkit.mutation.runner import (warn_timeout_below_default,
                                   DEFAULT_TIMEOUT_S)
     warn_timeout_below_default(
         getattr(args, "timeout", None) or DEFAULT_TIMEOUT_S)
@@ -45,7 +45,7 @@ def _parsed_select_lines(args: argparse.Namespace) -> list[int] | None:
     raw = getattr(args, "lines", None)
     if raw is None:
         return None
-    from .mutation.truth_lines import parse_lines_spec
+    from godot_qa_toolkit.mutation.truth_lines import parse_lines_spec
     return parse_lines_spec(raw)
 
 def _reuse_coverage_flag(args: argparse.Namespace) -> bool:
@@ -68,7 +68,7 @@ def _dispatch_mutation_serial(args: argparse.Namespace, files: "list[str]",
     真值折叠（`--mutation ""` 与 `--lines` 并存时仍持串行租约）。单文件
     串行面恒为 flat CLI 契约、jobs 恒 1（SEE-1589 A-M3 同源）；多位点
     `--lines` 的显式 `--jobs > 1` 并行在 runner 内编排。"""
-    from .mutation.executor import run_mutation_serial
+    from godot_qa_toolkit.mutation.executor import run_mutation_serial
     _caliper = ((getattr(args, "mutation", None) is not None
                  or getattr(args, "lines", None) is not None)
                 and getattr(args, "mutation", None) is None
@@ -103,7 +103,7 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
 
     SEE-1773 A3：旗标开关的会话槽注入在 cmd_mutation 全程包裹（plan 门
     与 prepare 阶段先于本函数消费开关），本函数只读不写槽。"""
-    from .timing import TimingStore
+    from godot_qa_toolkit.timing import TimingStore
 
     files = args.files
     # §SPEC-1420-11：单点寻址（--mutation/--lines）= 卡尺语义，仅单文件；
@@ -140,7 +140,7 @@ def _dispatch_mutation(args: argparse.Namespace, binary_kind: str,
         return _dispatch_mutation_serial(
             args, files, binary_kind, command_started_monotonic,
             _break_flag, _break_trigger, select_lines)
-    from .mutation.executor import run_mutation_files
+    from godot_qa_toolkit.mutation.executor import run_mutation_files
     # SEE-1413：timing store 只喂退串行路径的 run_mutation（与原串行
     # 快路径同接线）；并发分片路径不接线（worker 分片跳过 store
     # 读写是既有 SPEC-005/L1 契约，adaptive timeout 语义不静默丢失）。

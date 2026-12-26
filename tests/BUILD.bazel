@@ -1,0 +1,46 @@
+# gazelle:map_kind py_test pytest_test //bazel:defs.bzl
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "conftest",
+    testonly = True,
+    srcs = ["conftest.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/attrmap",
+        "//src/godot_qa_toolkit/gutexec",
+        "//tests/bdd:plugin",
+        "//tests/support:see1819_cap_rule",
+        "@pypi//pytest",
+    ],
+)
+
+# keep
+filegroup(
+    name = "gqt_gate_fixture",
+    srcs = ["//tests/fixtures:complex.gd"],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "fixtures_tree",
+    srcs = ["//tests/fixtures:data_tree"],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+exports_files(
+    ["test_count_baseline_see1819.txt"],
+    visibility = ["//:__subpackages__"],
+)

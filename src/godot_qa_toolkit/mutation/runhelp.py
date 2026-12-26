@@ -16,48 +16,48 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ..timing import project_relative
-from . import beacon
-from . import shadow
-from . import shadowpool
-from .diffengine import make_entry
-from ..gutexec.engine import GlobalGodotGate
-from .identity import INJECT_SCHEME, identity_pack
-from .identity import identity_pack
-from ..gutexec.engine import detect_binary_kind
-from .ops import Mutant
-from ..gutexec.engine import (
+from godot_qa_toolkit.timing import project_relative
+from godot_qa_toolkit.mutation import beacon
+from godot_qa_toolkit.mutation import shadow
+from godot_qa_toolkit.mutation import shadowpool
+from godot_qa_toolkit.mutation.diffengine import make_entry
+from godot_qa_toolkit.gutexec.engine import GlobalGodotGate
+from godot_qa_toolkit.mutation.identity import INJECT_SCHEME, identity_pack
+from godot_qa_toolkit.mutation.identity import identity_pack
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
+from godot_qa_toolkit.mutation.ops import Mutant
+from godot_qa_toolkit.gutexec.engine import (
     forget_temp,
     godot_command,
     make_user_dir,
     mutant_env,
 )
-from ..gutexec.parse import (
+from godot_qa_toolkit.gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
     has_run_evidence,
 )
-from .ops import _apply_mutation, _collect_mutations
-from .reporting import (_mutation_report, _record_invalid_mutants,
+from godot_qa_toolkit.mutation.ops import _apply_mutation, _collect_mutations
+from godot_qa_toolkit.mutation.reporting import (_mutation_report, _record_invalid_mutants,
                         _run_error_result, _valid_mutants,
                         killed_by_certificate_rows,
                         reused_nontermination_killed_ids)
-from .planner import dry_run_estimate
-from .progress import make_reporter
-from ..gutexec.engine import register_temp
-from ..gutexec.parse import GUT_SCRIPT_RES_PATH
-from ..timing import suggested_action, suggested_action_kind
-from .shadow import SlotProvisionError
-from .reporting import _mutant_record
-from .resume2 import ResumeStoreV2
-from .scopemanifest import build_manifest
-from . import killbail
-from ..stagetiming import StageClock
-from ..timing import explicit_timing_meta, resolve_budget
+from godot_qa_toolkit.mutation.planner import dry_run_estimate
+from godot_qa_toolkit.mutation.progress import make_reporter
+from godot_qa_toolkit.gutexec.engine import register_temp
+from godot_qa_toolkit.gutexec.parse import GUT_SCRIPT_RES_PATH
+from godot_qa_toolkit.timing import suggested_action, suggested_action_kind
+from godot_qa_toolkit.mutation.shadow import SlotProvisionError
+from godot_qa_toolkit.mutation.reporting import _mutant_record
+from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+from godot_qa_toolkit.mutation.scopemanifest import build_manifest
+from godot_qa_toolkit.mutation import killbail
+from godot_qa_toolkit.stagetiming import StageClock
+from godot_qa_toolkit.timing import explicit_timing_meta, resolve_budget
 
 _TIMEOUT_SCALE = 2.0
-from .identity import killer_certificate, suspected_orphan
-from .worker_channel import (WORKER_SCHEME, RouteDriftError,
+from godot_qa_toolkit.mutation.identity import killer_certificate, suspected_orphan
+from godot_qa_toolkit.mutation.worker_channel import (WORKER_SCHEME, RouteDriftError,
                              build_worker_disclosure,
                              degraded_worker_disclosure, resolve_exec_scheme)
 
@@ -128,7 +128,7 @@ def _resolve_auto_glob(tests_glob: str | None, file_path: str,
         # 零键增量。不扩大用户的显式选择，纯咨询披露。
         if selection_meta.get("source") == "explicit_tests" \
                 and str(select_mode).lower() in ("line", "fn"):
-            from .testscan import explicit_face_warning
+            from godot_qa_toolkit.mutation.testscan import explicit_face_warning
             warn = explicit_face_warning(str(project_root), file_path,
                                          str(tests_glob))
             if warn is not None:
@@ -160,8 +160,8 @@ def _auto_scan_tests_glob_meta(file_path: str,
     结构保证）；不可用映射仍 fail-loud（不静默全脸，既有契约不动）。
     meta 由调用方挂入 summary.test_selection（source/reason/mapping 披露）。
     """
-    from ..attrmap.map_source import MutationSelectionError
-    from .truth_select import resolve_selection
+    from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
+    from godot_qa_toolkit.mutation.truth_select import resolve_selection
     if (select_mode or "fn").lower() == "full":
         return None, {"source": "full_face", "reason": "explicit_full_face",
                       "tests": [], "zero_ref": False, "mapping": None,
@@ -293,7 +293,7 @@ def _sm_inject(m, slot, target_rel, target_res, original_src, project_root,
             src=original_src), None, None
     if direct_scripts is not None:
         from godot_qa_toolkit.mutation import runner as _runner_mod
-        from . import directdrive
+        from godot_qa_toolkit.mutation import directdrive
         # SEE-1610 §SPEC-IMPL：test 级 allowlist 从 runner per-run 上下文
         # 取（_ACTIVE_ALLOW_TESTS；beacon 兜底腿不下发——宿主无该原语）。
         allow = getattr(_runner_mod, "_ACTIVE_ALLOW_TESTS", None)
@@ -525,9 +525,9 @@ def _attach_killed_certificate(verdict: dict, tail: str,
     new_failures = _parse_failing_tests(tail) - baseline_failures
     # SEE-1728 I：运行流脚本头 → 归一化名映射（重名时按「脚本+测试名」
     # 归属；只剩 Run Summary、拿不到脚本头时维持不签发）。
-    from .identity import normalize_test_name
+    from godot_qa_toolkit.mutation.identity import normalize_test_name
     try:
-        from ..gutexec.parse import parse_failures_with_scripts
+        from godot_qa_toolkit.gutexec.parse import parse_failures_with_scripts
         pairs = parse_failures_with_scripts(tail)
     except Exception:  # noqa: BLE001 — 解析失败即无脚本头（fail-safe 不变）
         pairs = set()

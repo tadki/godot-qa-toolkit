@@ -39,7 +39,7 @@ import time
 import uuid
 from pathlib import Path
 
-from ..gutexec.workspace import (  # noqa: F401 — M3 迁移面同名转发
+from godot_qa_toolkit.gutexec.workspace import (  # noqa: F401 — M3 迁移面同名转发
     FARM_DIRNAME,
     POOL_DIRNAME,
     SlotProvisionError,

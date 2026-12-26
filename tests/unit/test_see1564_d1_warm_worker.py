@@ -16,7 +16,6 @@ from godot_qa_toolkit.attrmap import map_source as ams
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.executor import run_mutation_files
@@ -113,7 +112,7 @@ def test_warm_worker_second_round_full_reuse(tmp_path, monkeypatch):
     assert n_sites > 1
     # A09：kill 证书唯一来源 = 新鲜运行时映射——种子 killer 身份使证书
     # 正常签发（静态兜底已退役，无映射 = 无证书 = 保守重跑）
-    import attribution_fixtures as _fx
+    import tests.unit.attribution_fixtures as _fx
     from godot_qa_toolkit.mutation import truth_select as _truth
     _fx.install_recipe(proj)
     ams._fresh_recipe_hash.cache_clear()

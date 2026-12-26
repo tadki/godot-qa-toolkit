@@ -1,0 +1,17 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+py_binary(
+    name = "bench_ab_see1550",
+    srcs = ["bench_ab_see1550.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_binary(
+    name = "bench_worker_channel",
+    srcs = ["bench_worker_channel.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/mutation",
+    ],
+)

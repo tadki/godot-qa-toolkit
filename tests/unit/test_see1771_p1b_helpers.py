@@ -11,7 +11,6 @@ import inspect
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.measurement.backup as backup_mod
 from godot_qa_toolkit.measurement import errors as errors_mod

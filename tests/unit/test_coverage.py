@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.coverage.runner import (
     _collect_executable_lines,
@@ -60,7 +59,7 @@ class TestRunCoverage:
         return proj, target
 
     def _install_map(self, proj):
-        import attribution_fixtures as fx
+        import tests.unit.attribution_fixtures as fx
         fx.write_map(proj, {"utils/t.gd": ["test_x.gd::test_a"]})
 
     def _no_godot(self, monkeypatch):

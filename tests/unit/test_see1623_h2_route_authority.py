@@ -15,6 +15,7 @@ cold-shadow/1 填充 exec_scheme——该占位值在 dry-run 直通 `_core_setu
    （含 dry-run 形态）仍具名失败（SEE-1615 §SPEC-P1 契约保持）。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.mutation import executor as executor_mod

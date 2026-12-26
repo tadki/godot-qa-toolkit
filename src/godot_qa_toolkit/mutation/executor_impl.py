@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from ..grammar_override import GrammarDriftError
-from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+from godot_qa_toolkit.grammar_override import GrammarDriftError
+from godot_qa_toolkit.coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         COVERAGE_PREFILTER_SOURCES, MAP_PATH_UNRESOLVED,
                         coverage_prefilter_summary, selection_map_path)
-from .prefilter import apply_coverage_prefilter
-from .runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
+from godot_qa_toolkit.mutation.prefilter import apply_coverage_prefilter
+from godot_qa_toolkit.mutation.runner import (_auto_scan_tests_glob_meta, _resolve_auto_glob,
                      _res_path_of, DEFAULT_BASELINE_DIRTY_TRIGGER,
                      run_mutation)
 from pathlib import Path
-from .shadow import qa_disk_bytes
-from ..stagetiming import (StageClock, merge_execution_stages,
+from godot_qa_toolkit.mutation.shadow import qa_disk_bytes
+from godot_qa_toolkit.stagetiming import (StageClock, merge_execution_stages,
                           reconcile,
                           self_rss_peak_mb)
-from .ops import _collect_mutations
-from .reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
+from godot_qa_toolkit.mutation.ops import _collect_mutations
+from godot_qa_toolkit.mutation.reporting import (SURVIVOR_DETAIL_KEYS, SURVIVORS_CAP, _mutant_record,
                         _valid_mutants, reused_nontermination_killed_ids)
 # SEE-1770 §SPEC-003：seam 二选一——改绑 planner 侧适配器（唯一活适配器）。
-from .planner import _apply_coverage_prefilter  # noqa: F401 — patch 缝
-from .planning import (  # noqa: F401
+from godot_qa_toolkit.mutation.planner import _apply_coverage_prefilter  # noqa: F401 — patch 缝
+from godot_qa_toolkit.mutation.planning import (  # noqa: F401
     _attach_chunk_selection,
     _auto_scan_tests_glob,
     _ensure_shared_baseline,
@@ -35,15 +35,15 @@ from .planning import (  # noqa: F401
     _warn_serial_fallback,
     _warn_site_scale,
 )
-from ..source_io import anchor_targets_to_project_root
-from .identity import certificate_valid, identity_pack
-from .progress import new_run_id
+from godot_qa_toolkit.source_io import anchor_targets_to_project_root
+from godot_qa_toolkit.mutation.identity import certificate_valid, identity_pack
+from godot_qa_toolkit.mutation.progress import new_run_id
 import sys
-from .diffengine import budget_on_retry, plan_diff, untouched_ranges
+from godot_qa_toolkit.mutation.diffengine import budget_on_retry, plan_diff, untouched_ranges
 
 
 def _detect_binary_kind() -> str:
-    from ..gutexec.engine import detect_binary_kind
+    from godot_qa_toolkit.gutexec.engine import detect_binary_kind
     return detect_binary_kind()
 
 
@@ -58,7 +58,7 @@ def _group_by_file(files: list[str]) -> list[str]:
 def _guard_baseline(root: str, project_root: str) -> tuple[bool, str]:
     """SEE-1571 §SPEC-507 §4：baseline 执行根双绑定（缺证 = 守卫不激活
     并披露；失配时调用方必须保持 baseline 计数 0 并走 MUST_REBUILD）。"""
-    from ..gutexec import _prewarm as prewarm_proof
+    from godot_qa_toolkit.gutexec import _prewarm as prewarm_proof
     ok, reason = prewarm_proof.guard_baseline_root(root, project_root)
     if ok and reason.startswith("guard inactive"):
         print(f"mutation: baseline double-binding inactive ({reason})",
@@ -69,7 +69,7 @@ def _guard_baseline(root: str, project_root: str) -> tuple[bool, str]:
 def _impl_prep(files, project_root, binary_kind, clock, knob_state) -> tuple:
     """入口归一：§SPEC-610 相对目标锚定 + 身份包 + 时钟/旋钮态（调用方
     传入优先，缺省兜底）。"""
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
     files = anchor_targets_to_project_root(_group_by_file(files),
                                            project_root)
     kind = binary_kind or executor._detect_binary_kind()
@@ -131,7 +131,7 @@ def _settled_all_uncovered(file: str, records: list[dict],
             f"{reuse.get('resumed', 0)} covered site(s) diff-skipped "
             f"(reused); {len(records)} uncovered site(s) not executed "
             "(line-level selection)")
-    from .planner import load_time_disclosure
+    from godot_qa_toolkit.mutation.planner import load_time_disclosure
     disc = load_time_disclosure(load_time or [])
     if disc:
         summary["load_time"] = disc
@@ -147,7 +147,7 @@ def _settled_all_uncovered(file: str, records: list[dict],
 
 def _red_map_from_snapshots(baselines: dict) -> "set[tuple[str, str]]":
     """map 源 chunk 基线 → 脚本限定红集合（零行为拆分）。"""
-    from ..gutexec.parse import parse_failures_with_scripts
+    from godot_qa_toolkit.gutexec.parse import parse_failures_with_scripts
 
     out: set[tuple[str, str]] = set()
     for snap in baselines.values():
@@ -188,7 +188,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     run_id（SEE-1525）是本 run 的进度面标识，随 chunk 穿透到各 worker（同一
     run 的 per-worker 分片聚合在同一个目录下）。
     """
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
     # A19（SEE-1594 S5）：baseline 共享判定必须使用实际生效的 select_mode
     # （缺省 full 会把自动选面 glob 判成 None → 多文件 baseline 不共享 →
     # chunk 退串行）。
@@ -196,8 +196,8 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # 快照（零冷启动）；`GQT_MUTATION_BASELINE_SOURCE=cold` 显式回退旧
     # 冷启动路径。map 缺失/过期/与树不一致 → BaselineSourceError 具名
     # fail-loud（不静默退化全脸）。
-    from ..attrmap.verdict_source import baseline_source
-    from .runner import _synthesized_map_baseline
+    from godot_qa_toolkit.attrmap.verdict_source import baseline_source
+    from godot_qa_toolkit.mutation.runner import _synthesized_map_baseline
 
     if baseline_source() == "map":
         # §SPEC-032/D1：基线合成单点（runner._synthesized_map_baseline；
@@ -216,12 +216,12 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
             # 被当 glob 键与过滤前缀，消费方按 None 取不到 → 冷跑一次全脸
             # 未插桩基线（与同分支 "cold start skipped" 自相矛盾），红集
             # 被目录前缀滤空后空快照还会真正喂给 worker。
-            from ..attrmap.verdict_source import map_baseline_snapshots
+            from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
 
             baselines, _ = map_baseline_snapshots(
                 files, project_root, None, select_mode=select_mode)
         if not baselines:
-            from ..attrmap.verdict_source import map_baseline_snapshots
+            from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots
             baselines, _ = map_baseline_snapshots(
                 files, project_root, tests_glob, select_mode=select_mode)
         baseline_failures = {}
@@ -230,7 +230,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
         # 同名豁免判定都消费它；此前只有 _loop_baseline 实测路径填充，
         # worker 分支红测不跳过 → 红测失败被计 kill（canary 兜底整批
         # 作废）。合成 tail 带 res:// 脚本头，qualified 解析逐位可用。
-        from . import runner as _runner_mod
+        from godot_qa_toolkit.mutation import runner as _runner_mod
         _runner_mod._BASELINE_RED_MAP |= _red_map_from_snapshots(baselines)
         print("mutation: verdict baseline sourced from attribution map "
               "(§SPEC-020; cold start skipped)", file=sys.stderr)
@@ -263,8 +263,8 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
     # SEE-1606 P2/P3：开关随每个分片穿透到 worker（单点盖章，避免各分片
     # 构造函数各写一遍）。SEE-1668 SEE-1660 原 #8：触发旗标名同批穿透
     # （显式传参，worker 不再依赖父进程模块全局）。
-    from . import hang_registry as _hang_reg
-    from ..attrmap.face_events import current_events
+    from godot_qa_toolkit.mutation import hang_registry as _hang_reg
+    from godot_qa_toolkit.attrmap.face_events import current_events
     for chunk in chunks:
         chunk["break_on_baseline_failure"] = break_on_baseline_failure
         chunk["baseline_break_trigger"] = baseline_break_trigger
@@ -284,7 +284,7 @@ def _build_chunks(files: list[str], project_root: str, budget: int,
 def _stamp_worker_switches(chunks: list) -> None:
     """把当前 run 的会话槽快照盖章进每个分片 payload（单点盖章，与
     SEE-1606 P2/P3 的开关穿透同款）。"""
-    from ..run_switches import get_active_switches
+    from godot_qa_toolkit.run_switches import get_active_switches
     switches = get_active_switches()
     for chunk in chunks:
         chunk["run_switches"] = switches
@@ -293,7 +293,7 @@ def _stamp_worker_switches(chunks: list) -> None:
 def _gate_collect_total(files: list[str], budget: int) -> int:
     """门内位点收集：目标缺失与串行路径同款 FileNotFoundError；收集异常
     交给 _build_chunks 定终态（返回 -1，error 契约）。"""
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
     if not Path(files[0]).is_file():
         raise FileNotFoundError(f"mutation target not found: {files[0]}")
     try:
@@ -314,7 +314,7 @@ def _zero_ref_terminal(file: str, total: int,
     仅 `--select full` 显式审计面才以 None 继续。"""
     if total <= 0 or not selection_meta.get("zero_ref"):
         return None
-    from .testscan import disclose_zero_ref, selection_disclosure, \
+    from godot_qa_toolkit.mutation.testscan import disclose_zero_ref, selection_disclosure, \
         zero_ref_short_circuit_result
     disclose_zero_ref(file)
     result = zero_ref_short_circuit_result(file)
@@ -350,8 +350,8 @@ def _single_file_serial_gate(files: list[str], project_root: str, *,
     或串行分派），None = 并行路径继续；tests_glob 与 §SPEC-613 选测 meta
     原样回传（派生 glob 回填后由并行路径 _build_chunks 同源消费）。
     """
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
-    from .executor import _gate_serial_dispatch, _gate_zero_ref
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation.executor import _gate_serial_dispatch, _gate_zero_ref
     total = executor._gate_collect_total(files, budget)
     tests_glob, selection_meta, terminal = _gate_zero_ref(
         files, project_root, tests_glob, dry_run, total, select_mode)
@@ -390,7 +390,7 @@ def _impl_serial_gate(files, project_root, *, budget, timeout_s, tests_glob,
     预跑）之前——变异点太少时走并发路径反而比纯串行慢。判定对缺省与
     显式 jobs 一体生效（§SPEC-002：总数 ≤ jobs 即退）；--jobs 1 在快路径
     已拦截。返回 (ret, tests_glob, selection_meta)。"""
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
     selection_meta: dict = {}
     if len(files) == 1:
         with clock.stage("planning"):
@@ -417,7 +417,7 @@ def _dry_run_list(files, project_root, budget, timeout_s, tests_glob,
                   precomputed_plan: "dict | None" = None) -> dict:
     """多文件 dry-run 清点（零 GUT/零预热/零 baseline）。precomputed_plan
     仅单文件链路下发（plan 逐文件输入不同，多文件各自现算——①g）。"""
-    from . import executor  # seam 活绑定：测试经 executor.run_mutation 打替身
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.run_mutation 打替身
     results = [
         executor.run_mutation(f, project_root, budget=budget,
                               timeout_s=timeout_s,
@@ -451,7 +451,7 @@ def _serial_fast_path(f, project_root, budget, timeout_s, dry_run,
                       precomputed_plan: "dict | None" = None) -> dict:
     """--jobs 1 单文件串行快路径（SEE-1413；形态与串行路径一致 jobs=1）。
     SEE-1610 D3：补传 mutate_all（此前静默丢弃 → 差分复用照旧）。"""
-    from . import executor  # seam 活绑定：测试经 executor.run_mutation 打替身
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.run_mutation 打替身
     r = executor.run_mutation(f, project_root, budget=budget, timeout_s=timeout_s,
                      dry_run=dry_run, tests_glob=tests_glob,
                      binary_kind=binary_kind, timing_store=timing_store,
@@ -478,7 +478,7 @@ def _impl_fast_path(files, project_root, budget, timeout_s, dry_run,
                     mutate_all: bool = False,
                     precomputed_plan: "dict | None" = None) -> dict | None:
     """显式串行（--jobs 1）与 dry_run 快路径（判定先于 prewarm/baseline）。"""
-    from .executor import _dry_run_list, _serial_fast_path  # seam 活绑定
+    from godot_qa_toolkit.mutation.executor import _dry_run_list, _serial_fast_path  # seam 活绑定
     if len(files) == 1 and jobs == 1:
         return _serial_fast_path(files[0], project_root, budget, timeout_s,
                                  dry_run, tests_glob, binary_kind,
@@ -508,7 +508,7 @@ def _project_host_wait(results: list) -> None:
     """§SPEC-019（K-1/K-R4/K-R20）：等待上限来源/样本数投影到**每个**
     文件 summary（与串行同面；来源对同一 run 是全局一份，逐文件携带
     同一读数）。"""
-    from .host_wait import last_resolution as _last_hw
+    from godot_qa_toolkit.mutation.host_wait import last_resolution as _last_hw
 
     _hw = _last_hw()
     if _hw:
@@ -520,8 +520,8 @@ def _merge_chunk_diagnostics(chunk_results: list) -> None:
     """父层合并落点：子进程分片带回的诊断并入当次累积面（跨片同文本
     去重）并剥离传输键；等待上限解析结果（§SPEC-019 K-R4）一并采纳，
     使并行形态的 summary.host_wait 与串行同面。"""
-    from ..gutexec.diagnostics_ledger import record as _ledger_record
-    from .host_wait import adopt_resolution
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import record as _ledger_record
+    from godot_qa_toolkit.mutation.host_wait import adopt_resolution
     hw_resolution = None
     for _cr in chunk_results:
         _ledger_record(_cr.pop("_gut_diag_transfer", None) or [], "mutation")
@@ -584,8 +584,8 @@ def _inject_selection_block(s: dict, ctx: dict) -> None:
     selection_mode / 并发上限披露按组数修正。SEE-1717 §SPEC-012：ctx 携带
     用户显式 requested_jobs（钳制前）与生效值/cap 时，cap 钳制具名披露
     （requested_jobs + jobs_limit_reason=jobs_cap），不再静默。"""
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
-    from .testscan import (concurrency_disclosure, resolve_selection_mode,
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation.testscan import (concurrency_disclosure, resolve_selection_mode,
                            selection_disclosure)
     s.update(selection_disclosure(ctx["test_selection"]))
     if ctx.get("selection_mode"):
@@ -650,7 +650,7 @@ def _inject_diff_disclosure(s: dict, ctx: dict) -> None:
     同一键集（--mutate-all 全量面也可见：executed == retry_total、
     diff_skipped 空）。SEE-1717 §SPEC-014：复用被评估时 resumed 与
     killed_by_certificates 恒在场（零复用 = 空列/0，不缺席）。"""
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
     plan = ctx["plan"]
     if plan.diff_active or plan.mutate_all:
         s["diff_skipped"] = sorted(plan.reused)
@@ -716,10 +716,10 @@ def run_mutation_serial(
     的）；`caliper` 为 None 时按实参推断，CLI 显式传入以与旗标判定严格
     同式（`--mutation` 空串与 `--lines` 并存时不随 select_ids 真值折叠）。"""
     from contextlib import nullcontext
-    from ..timing import TimingStore
-    from . import executor  # seam 活绑定：测试经 executor.* 打替身
-    from .run_lifecycle import project_run_diagnostics, reset_run_state
-    from ..gutexec import perf
+    from godot_qa_toolkit.timing import TimingStore
+    from godot_qa_toolkit.mutation import executor  # seam 活绑定：测试经 executor.* 打替身
+    from godot_qa_toolkit.mutation.run_lifecycle import project_run_diagnostics, reset_run_state
+    from godot_qa_toolkit.gutexec import perf
     # SEE-1356 L1：dry-run 跳过 timing store 读写；未给 store 的非 dry
     # 请求在 run 从零之前构造（与原 CLI 串行体同式、同先后）。
     if timing_store is None and not dry_run:

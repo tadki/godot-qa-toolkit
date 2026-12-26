@@ -16,10 +16,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..registry.functions import build_file_registry
-from .convert_errors import CONVERT_ERROR, classify_failure
-from .sanitizer import sanitize_python_ir_identifiers
-from ..grammar_override import GrammarDriftError
+from godot_qa_toolkit.registry.functions import build_file_registry
+from godot_qa_toolkit.complexity.convert_errors import CONVERT_ERROR, classify_failure
+from godot_qa_toolkit.complexity.sanitizer import sanitize_python_ir_identifiers
+from godot_qa_toolkit.grammar_override import GrammarDriftError
 
 PARITY_VERSION = "parity/1"
 LANES = (
@@ -201,7 +201,7 @@ def _collect_tasks(paths: list[Path], project_root: str,
     （scanwalk 剪枝隐藏目录与依赖目录）——help 的 same-roots 承诺成立。
     复核返工 R1：不可读目录追加进 unreadable_out（调用方按 read_error
     同纪律记账），不抛出。"""
-    from ..scanwalk import iter_files
+    from godot_qa_toolkit.scanwalk import iter_files
 
     tasks: list[tuple[str, str]] = []
     root = Path(project_root).resolve()
@@ -247,7 +247,7 @@ def _run_tasks(tasks: list[tuple[str, str]],
     仅进 perf 请求遥测面，None 不参与任何计划判定）。"""
     from concurrent.futures import ProcessPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
-    from ..gutexec import perf
+    from godot_qa_toolkit.gutexec import perf
 
     plan = perf.resolve_entry_plan("parity", {
         "entry": "parity", "units": {"ast_worker": 8},
@@ -368,7 +368,7 @@ def _parity_file_task(task: tuple[str, str]) -> tuple[str, dict, dict]:
 
 
 def _parity_file_task_inner(path: str, label: str) -> tuple[str, dict, dict]:
-    from ..source_io import read_gd_source
+    from godot_qa_toolkit.source_io import read_gd_source
 
     gd_source, read_error = read_gd_source(path)
     if read_error is not None:

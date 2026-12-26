@@ -7,16 +7,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..grammar_override import GrammarDriftError
-from ..coverage.runner import (
+from godot_qa_toolkit.grammar_override import GrammarDriftError
+from godot_qa_toolkit.coverage.runner import (
     instrument,
     instrument_blocks,
     rewrite_call_sites,
 )
-from ..digest import sha256_text
-from .attribution import ATTRIBUTION_ALGO_TAG
-from .backup import file_key8
-from .probe_templates import (
+from godot_qa_toolkit.digest import sha256_text
+from godot_qa_toolkit.measurement.attribution import ATTRIBUTION_ALGO_TAG
+from godot_qa_toolkit.measurement.backup import file_key8
+from godot_qa_toolkit.measurement.probe_templates import (
     _ATTR_FLUSHER_GD,
     _ATTR_PRE_HOOK_GD,
     _ATTR_RUN_UUID_PLACEHOLDER,
@@ -56,7 +56,7 @@ def _load_cached_templates(root: Path, rel: str, src_sha: str,
     """静态准备缓存命中（§SPEC-054）：返回
     (registry, probe_manifest, template, template_attr, probe_lines,
     block_map)；未命中或归属模板缺失返回 None（走重新插桩）。"""
-    from . import prepcache
+    from godot_qa_toolkit.measurement import prepcache
 
     plain_entry = prepcache.load_entry(
         root, rel=rel, src_sha256=src_sha, recipe_hash=recipe_hash,
@@ -138,10 +138,10 @@ def _instrument_pair(rel: str, src: str, registry: dict,
     {"parse_error": <原因>}（调用方逐文件隔离）。"""
     from gdtoolkit.parser import parser as gd_parser
 
-    from ..gdtoolkit_compat import ensure_parser_cache_dir
+    from godot_qa_toolkit.gdtoolkit_compat import ensure_parser_cache_dir
     ensure_parser_cache_dir()
 
-    from . import prepcache
+    from godot_qa_toolkit.measurement import prepcache
 
     tpl_sink = (f"qa-coverage-hits-{prepcache.SINK_UUID_PLACEHOLDER}"
                 f"-{file_key8(rel)}.txt")
@@ -166,7 +166,7 @@ def _store_prepared_templates(root: Path, rel: str, src: str, src_sha: str,
                               probe_lines: list[int],
                               block_map: dict) -> str | None:
     """回写静态准备缓存；写失败返回原因（只影响下一轮准备成本，不阻断）。"""
-    from . import prepcache
+    from godot_qa_toolkit.measurement import prepcache
 
     try:
         prepcache.store_entry(
@@ -202,8 +202,8 @@ def _prepare_fresh(root: Path, rel: str, src: str, path_str: str, *,
     两臂插桩模板 → 回写静态准备缓存（§SPEC-054）。解析/插桩失败返回
     None 并在 out["unmeasured"] 记原因（逐文件隔离，不阻断全集）；缓存
     写失败只记 unmeasured 但条目仍可用（成本损失不阻断测量）。"""
-    from ..registry.functions import build_file_registry
-    from ..registry.manifest import build_probe_manifest_v2
+    from godot_qa_toolkit.registry.functions import build_file_registry
+    from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
 
     try:
         # §SPEC-053：relative-path fid——身份跨 checkout 稳定（绝对

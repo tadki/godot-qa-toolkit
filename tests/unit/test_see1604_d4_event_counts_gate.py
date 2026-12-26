@@ -7,6 +7,7 @@
 mutation 选面与 coverage 选面消费（新鲜图零续新），不因披露位被拒。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_source as ams
 
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from godot_qa_toolkit.mutation import truth_select
 from godot_qa_toolkit.coverage import mapping as covmap
-from attribution_fixtures import write_map
+from tests.unit.attribution_fixtures import write_map
 
 TARGET = "func add(a, b):\n\treturn a + b\n"
 

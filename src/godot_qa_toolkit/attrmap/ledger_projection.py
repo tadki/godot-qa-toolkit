@@ -16,7 +16,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from . import ledger_store as ls
+from godot_qa_toolkit.attrmap import ledger_store as ls
 
 _EMPTY_ARM = {
     "tests": 0, "scripts": 0, "files": 0, "pairs": 0, "script_pairs": 0,
@@ -191,7 +191,7 @@ def _derive_arm_views(t2l: dict, s2l: dict, t2f: dict, s2f: dict) -> dict:
 
 def _feature_to_lines(t2l):
     """feature → rel → 行值集合。"""
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     feature_to_lines: dict = {}
     for ident, by_rel in t2l.items():
@@ -388,8 +388,8 @@ def export_legacy_map(project_root: str) -> "str | None":
     """组合 fresh 才导出（R3 第 3 点自守）：先自守判账本记录层新鲜——
     不新鲜返回 None 且绝不写/改 ``attribution-map.json``；新鲜且投影含
     ``arms.gut_full`` 时原子导出，返回导出路径。"""
-    from .ledger_key import collect_ledger_record_mismatches
-    from .map_source import _ensure_map_dir_self_ignored, default_map_path
+    from godot_qa_toolkit.attrmap.ledger_key import collect_ledger_record_mismatches
+    from godot_qa_toolkit.attrmap.map_source import _ensure_map_dir_self_ignored, default_map_path
 
     root = str(Path(project_root).resolve())
     if not collect_ledger_record_mismatches(root)["fresh"]:

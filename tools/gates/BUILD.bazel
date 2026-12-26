@@ -1,0 +1,35 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+package(default_visibility = ["//:__subpackages__"])
+
+py_test(
+    name = "import_gate_impl",
+    srcs = ["import_gate.py"],
+    main = "import_gate.py",
+    data = [
+        "//:gqt_gate_fixtures",
+        "//src/godot_qa_toolkit:gqt_cli",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+py_test(
+    name = "complexity_gate_impl",
+    srcs = ["complexity_gate.py"],
+    main = "complexity_gate.py",
+    data = [
+        "//:gqt_gate_fixtures",
+        "//src/godot_qa_toolkit:gqt_cli",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)

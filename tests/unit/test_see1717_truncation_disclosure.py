@@ -5,7 +5,9 @@
 - 未截断时不得新增任何键（stdout 相对基点逐字节不变）。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

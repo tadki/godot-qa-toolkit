@@ -1,6 +1,7 @@
 """SEE-1546 WP1a unit tests: def-token sanitization, Class-block filtering,
 and the raw-GDScript-AST decision-point parity oracle (§SPEC-001/002/004)."""
 
+
 from __future__ import annotations
 
 import tokenize

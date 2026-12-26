@@ -27,9 +27,9 @@ import sys
 import time
 from pathlib import Path
 
-from ..timing import binary_kind_tag, project_relative
-from .identity import identity_sha1
-from .ops import OPS_VERSION
+from godot_qa_toolkit.timing import binary_kind_tag, project_relative
+from godot_qa_toolkit.mutation.identity import identity_sha1
+from godot_qa_toolkit.mutation.ops import OPS_VERSION
 
 SCHEMA_V2 = "see1420-resume/2"
 

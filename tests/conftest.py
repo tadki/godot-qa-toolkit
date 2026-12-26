@@ -1,5 +1,6 @@
 """Shared pytest fixtures and the BDD migration hooks."""
 
+
 from __future__ import annotations
 
 import sys
@@ -14,7 +15,78 @@ from godot_qa_toolkit.attrmap import map_source as ams
 from tests.bdd.plugin import *
 
 # 测试辅助模块（attribution_fixtures 等）与被测用例同目录
-sys.path.insert(0, str(Path(__file__).parent / "unit"))
+
+_REPO_ROOT = Path(__file__).parent.parent
+
+
+def _see1819_propagate_bazel_syspath_to_subprocesses() -> None:
+    """SEE-1819：Bazel 沙箱下测试子进程（sys.executable -m …）的
+    PYTHONPATH 继承：hub 第三方包与 src 都在 runfiles 树里，原生 runner
+    不经 sys.path 之外的环境导出。pytest_configure 阶段把 runfiles 内
+    全部 site-packages 与 _main/src 追加进 os.environ["PYTHONPATH"]，
+    子进程继承。原生环境（无 runfiles）零变化。"""
+    sd = os.environ.get("TEST_SRCDIR") or ""
+    runfiles = os.environ.get("RUNFILES_DIR") or (sd if sd else "")
+    if not runfiles:
+        return
+    parts: "list[str]" = []
+    main_src = Path(runfiles) / "_main" / "src"
+    if main_src.is_dir():
+        parts.append(str(main_src))
+    for sp in sorted(Path(runfiles).glob("*/site-packages")):
+        parts.append(str(sp))
+    if not parts:
+        return
+    existing = os.environ.get("PYTHONPATH", "")
+    merged = os.pathsep.join(parts + ([existing] if existing else []))
+    os.environ["PYTHONPATH"] = merged
+
+
+_see1819_propagate_bazel_syspath_to_subprocesses()
+
+
+def pytest_collection_modifyitems(session, config: pytest.Config, items) -> None:
+    """先跑 BDD 插件的同名钩子（star import 来的 plugin 钩子被本定义遮蔽，
+    原实现依赖它建 config._gqt_bdd_collection），再做 SEE-1819 §SPEC-A15
+    18 条上限 + 存量基线只降不升。
+
+    收集完成后按文件计「默认 not real_godot 口径」的收集条数，违规即
+    `pytest.UsageError` 使本 pytest 进程以非零码退出（A9 的单目标负控
+    因此变红并点名当前条数与上限 18）。计数与核对规则见
+    tests/support/see1819_cap_rule.py（与 tools/lint/see1819_cap.py 同源）。
+    环境变量 SEE1819_CAP_REPORT_ONLY=1 时只跳过本钩子（tools/lint/
+    see1819_cap.py 统一评估并打印）。"""
+    from tests.bdd.plugin import pytest_collection_modifyitems as _bdd_collect
+
+    _bdd_collect(session, config, items)
+    if os.environ.get("SEE1819_CAP_REPORT_ONLY") == "1":
+        return
+    from tests.support import see1819_cap_rule as rule
+
+    counts: "dict[str, int]" = {}
+    for item in items:
+        if item.get_closest_marker("real_godot"):
+            continue
+        rel = item.nodeid.split("::", 1)[0]
+        if rel.startswith("tests/") and rel.endswith(".py"):
+            counts[rel] = counts.get(rel, 0) + 1
+    try:
+        caps = rule.load_baseline(_REPO_ROOT / rule.BASELINE_RELPATH)
+    except (OSError, ValueError) as exc:
+        raise pytest.UsageError(f"SEE-1819 基线条目错误: {exc}")
+    errors = rule.check_counts(counts, caps, check_stale=False)
+    if errors:
+        raise pytest.UsageError("SEE-1819 条数上限/基线违规:\n" + "\n".join(errors))
+
+
+@pytest.fixture(autouse=True)
+def _see1819_home_isolated(tmp_path_factory, monkeypatch):
+    """SEE-1819：测试内 HOME 指向各测试独立临时目录。
+
+    原生环境测试写 ~/.cache 等用户目录属于既定历史形态（本阶段不改
+    断言）；Bazel 下 8.x 的沙箱 HOME 为空会解析到只读挂载点 → 统一在
+    快车道（非 real_godot）里把 HOME 隔离到 tmp（不影响真机用例）。"""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -105,7 +177,10 @@ import os as _os
 @pytest.fixture(autouse=True)
 def _guard_repo_root_qa_cache():
     yield
-    root = _os.getcwd()
+    try:
+        root = _os.getcwd()
+    except OSError:
+        return  # SEE-1819：用例把 cwd 删了（teardown 期 getcwd 失败）——无 .qa-cache 可清
     cache = _os.path.join(root, ".qa-cache")
     if not _os.path.isdir(cache):
         return

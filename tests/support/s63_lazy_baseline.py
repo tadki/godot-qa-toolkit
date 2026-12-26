@@ -1,6 +1,7 @@
 """SEE-1594 s63 懒基线共享 harness（自 test_see1594_s63_lazy_baseline
 迁出，S4：测试模块不得互相 import）。fixture 与 fake-GUT 逐字节未改。"""
 
+
 from __future__ import annotations
 
 import json
@@ -67,14 +68,14 @@ def project(tmp_path: Path) -> Path:
     game = root / "src_game"
     game.mkdir()
     (game / "cell.gd").write_text(TARGET_SRC)
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
 
 def _recipe(project: Path, tmp_path: Path) -> dict:
     from godot_qa_toolkit.measurement.recipe import build_recipe
-    from attribution_fixtures import install_recipe
+    from tests.unit.attribution_fixtures import install_recipe
     install_recipe(project)
     recipe, error = build_recipe(project)
     assert error is None, error

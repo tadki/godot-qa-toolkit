@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..map_errors import BaselineSourceError, MapContractError
+from godot_qa_toolkit.map_errors import BaselineSourceError, MapContractError
 
 
 def _assert_table_present(doc: dict) -> None:
@@ -77,7 +77,7 @@ def _red_entries(doc: dict) -> "dict[str, tuple[str, str]]":
             "baseline_source=map: /7 attribution map is missing "
             "`test_verdicts` (verdict table not conserved; §SPEC-025) — "
             "rebuild the map")
-    from ..test_identity import (basename_registry, resolve_script,
+    from godot_qa_toolkit.test_identity import (basename_registry, resolve_script,
                                  split_script_test)
     out: dict[str, tuple[str, str, str]] = {}
     # C3-R10：测试面清单 basename → 完整路径反查（verdict 表绿测条目本
@@ -123,7 +123,7 @@ class MapView:
     # map_contract 过渡子类并入基类——map_view→map_source 计划边已落图）
     def tests_for(self, rel: str) -> "tuple[list[str], list[str]]":
         """目标 → (test scripts, ambiguous)（gut_full 臂）。"""
-        from .map_source import tests_for_target as _tests_for_target
+        from godot_qa_toolkit.attrmap.map_source import tests_for_target as _tests_for_target
 
         return _tests_for_target(self.project_root,
                                  (self.doc.get("arms") or {})
@@ -138,7 +138,7 @@ class MapView:
 
     # ---- gherkin §SPEC-015 门控披露（invalid 臂不出场由构造期断言守住）
     def gherkin_gate(self, rel: str) -> dict:
-        from .map_source import gherkin_disclosure as _gherkin_disclosure
+        from godot_qa_toolkit.attrmap.map_source import gherkin_disclosure as _gherkin_disclosure
 
         return _gherkin_disclosure(self.doc, rel)
 
@@ -151,6 +151,6 @@ class MapView:
     def line_to_features(self, rel: str, line: int) -> dict:
         """按行查覆盖它的测试与 feature（过期显式标出、保留数据不拒查；
         夹具窗口 script_windows 单列）。"""
-        from .ledger_query import line_to_features as _impl
+        from godot_qa_toolkit.attrmap.ledger_query import line_to_features as _impl
 
         return _impl(self.project_root, rel, line)

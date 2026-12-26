@@ -4,6 +4,7 @@
 落盘成功路径 stderr 与基点同形（declaration draft written to <path>）。
 """
 
+
 from __future__ import annotations
 
 import sys
@@ -11,10 +12,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 class TestSpec005DraftWriteFailure:
     def test_unwritable_draft_honest_line_no_written_to_none(

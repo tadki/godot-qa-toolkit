@@ -19,6 +19,7 @@
 夹具基座 = `map_contract_fixtures`（c3r19 同源）。
 """
 
+
 from __future__ import annotations
 
 import json

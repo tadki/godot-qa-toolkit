@@ -1,0 +1,265 @@
+load("@bazel_gazelle//:def.bzl", "gazelle", "gazelle_binary", "gazelle_test")
+load("@pypi//:requirements.bzl", "all_whl_requirements")
+load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python_gazelle_plugin//manifest:defs.bzl", "gazelle_python_manifest")
+load("@rules_python_gazelle_plugin//modules_mapping:def.bzl", "modules_mapping")
+
+# --- Gazelle 配置（生成器指令，值随 SEE-1819 定稿） ---
+# gazelle:python_generation_mode file
+# gazelle:python_generation_mode_per_file_include_init false
+# gazelle:python_resolve_sibling_imports true
+# gazelle:python_default_visibility //:__subpackages__
+# gazelle:exclude third_party
+# gazelle:exclude bazel
+# gazelle:exclude tools
+# gazelle:resolve py grammar_override //src/godot_qa_toolkit:grammar_override
+# gazelle:resolve py _pytest @pypi//pytest
+# gazelle:resolve py _pytest.fixtures @pypi//pytest
+
+gazelle_binary(
+    name = "gazelle_bin",
+    languages = ["@rules_python_gazelle_plugin//python"],
+)
+
+gazelle(
+    name = "gazelle",
+    gazelle = ":gazelle_bin",
+)
+
+gazelle_test(
+    name = "gazelle_test",
+    workspace = "//:BUILD.bazel",
+)
+
+modules_mapping(
+    name = "modules_map",
+    wheels = all_whl_requirements,
+)
+
+gazelle_python_manifest(
+    name = "gazelle_python_manifest",
+    lockfiles = "//:requirements_lock.txt",
+    modules_mapping = ":modules_map",
+    pip_repository_name = "pypi",
+)
+
+# 规格标签别名：官方派生名带点号（:gazelle_python_manifest.test）。
+alias(
+    name = "gazelle_python_manifest_test",
+    actual = ":gazelle_python_manifest.test",
+)
+
+# --- 运行期文件组（所有测试目标的 data）：pyproject + 基线 + features ---
+# keep
+filegroup(
+    name = "gqt_test_runtime_files",
+    srcs = [
+        "pyproject.toml",
+        "//:github_tree",
+        "//tests:fixtures_tree",
+        "//tests:test_count_baseline_see1819.txt",
+    ] + glob(["features/*.feature"]),
+    visibility = ["//:__subpackages__"],
+)
+
+# --- 依赖锁一致性目标（§SPEC-A7 过期二） ---
+# keep
+py_test(
+    name = "requirements_test",
+    srcs = ["see1819_requirements_test.py"],
+    data = [
+        "requirements.in",
+        "requirements_lock.txt",
+        "//tools/lint:requirements_lock_check.py",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    main = "see1819_requirements_test.py",
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+# --- 三道静态门（§SPEC-A14/A16/A17）：实现于 //tools/gates，根目标对齐规格标签 ---
+# keep
+py_test(
+    name = "ruff_f821_test",
+    srcs = ["see1819_ruff_f821_test.py"],
+    data = [
+        "//:src_tests_py_tree",
+        "//tools/lint:ruff_f821_gate.py",
+        "@pypi//ruff",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    main = "see1819_ruff_f821_test.py",
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+# keep
+py_test(
+    name = "import_gate_test",
+    srcs = ["see1819_import_gate_test.py"],
+    data = [
+        "//:gqt_gate_fixtures",
+        "//src/godot_qa_toolkit:gqt_cli",
+        "//tools/gates:import_gate.py",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    main = "see1819_import_gate_test.py",
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+# keep
+py_test(
+    name = "complexity_gate_test",
+    srcs = ["see1819_complexity_gate_test.py"],
+    data = [
+        "//:gqt_gate_fixtures",
+        "//src/godot_qa_toolkit:gqt_cli",
+        "//tools/gates:complexity_gate.py",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    main = "see1819_complexity_gate_test.py",
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+# keep
+py_test(
+    name = "kol_targets_manifest_test",
+    srcs = ["see1819_kol_targets_manifest_test.py"],
+    data = [
+        "//bazel:defs.bzl",
+        "//bazel:kol_targets_see1819.txt",
+        "//tools/lint:kol_targets_manifest_check.py",
+    ],
+    env = {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+    },
+    main = "see1819_kol_targets_manifest_test.py",
+    tags = ["fast"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+# keep
+filegroup(
+    name = "gqt_gate_fixtures",
+    srcs = ["//tests/fixtures:complex.gd"],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "src_tests_py_tree",
+    srcs = [
+        "//src/godot_qa_toolkit:py_tree",
+        "//tests/arch/see1771_scc:py_tree",
+        "//tests/bdd:py_tree",
+        "//tests/ci:py_tree",
+        "//tests/integration:py_tree",
+        "//tests/support:py_tree",
+        "//tests/unit:py_tree",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "github_tree",
+    srcs = glob([".github/**"]),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "gqt_all_py_tree",
+    srcs = [
+        "//:src_tests_py_tree",
+        "//tests/ci:data_tree",
+        "//tests/integration:data_tree",
+        "//tests/unit:data_tree",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+exports_files([
+    "third_party/kol-232a1580.tar.gz",
+    "third_party/kol-fork-cli-tree.tar.gz",
+])
+
+# keep — 仓库根非 py 数据树（测试会读 scripts/、docs/、README、.github 等）
+filegroup(
+    name = "gqt_repo_data_tree",
+    srcs = glob(
+        [
+            "scripts/**",
+            "docs/**",
+            "benchmarks/**",
+            "*.md",
+            "*.toml",
+            "*.txt",
+            "*.yml",
+            "*.yaml",
+            "*.json",
+            ".*",
+            "evidence/**",
+        ],
+        allow_empty = True,
+        exclude = [
+            "**/__pycache__/**",
+            "**/*.pyc",
+            "third_party/**",
+            "BUILD.bazel",
+            "**/BUILD.bazel",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+exports_files(
+    [
+        "requirements.in",
+        "requirements_lock.txt",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+py_test(
+    name = "see1819_complexity_gate_test",
+    srcs = ["see1819_complexity_gate_test.py"],
+)
+
+py_test(
+    name = "see1819_import_gate_test",
+    srcs = ["see1819_import_gate_test.py"],
+)
+
+py_test(
+    name = "see1819_kol_targets_manifest_test",
+    srcs = ["see1819_kol_targets_manifest_test.py"],
+)
+
+py_test(
+    name = "see1819_requirements_test",
+    srcs = ["see1819_requirements_test.py"],
+)
+
+py_test(
+    name = "see1819_ruff_f821_test",
+    srcs = ["see1819_ruff_f821_test.py"],
+)

@@ -1,7 +1,9 @@
 """SEE-1546 WP1b parity unit tests: occurrence-order pairing, seven lanes and
 the closure invariant (§SPEC-019)."""
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

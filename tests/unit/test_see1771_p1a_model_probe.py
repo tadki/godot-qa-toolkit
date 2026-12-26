@@ -15,7 +15,6 @@ import inspect
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.coverage.evidence as evidence_mod
 import godot_qa_toolkit.coverage.instrument as instrument_mod

@@ -14,7 +14,6 @@ import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.cli as cli_mod
 from godot_qa_toolkit.cli import build_parser

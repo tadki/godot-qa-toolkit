@@ -11,7 +11,8 @@ L4（--dry-run 成本）为实测评估项，见当轮汇报附件，不在此�
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import doctor
 

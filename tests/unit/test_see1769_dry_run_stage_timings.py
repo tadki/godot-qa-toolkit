@@ -8,13 +8,14 @@ runtime-mapping selection 成本并披露 map 规模；dry-run 零 GUT 不变。
 - dry-run 的 baseline/per_mutant 为 0、零引擎拉起；既有 dry-run 行为不变。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_status as ms
 
 import json
 from pathlib import Path
 
-from attribution_fixtures import write_map
+from tests.unit.attribution_fixtures import write_map
 
 TARGET_SRC = (
     "func add(a, b):\n"

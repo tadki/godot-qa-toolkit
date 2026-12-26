@@ -1,0 +1,72 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "collector",
+    srcs = ["collector.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":convert_errors",
+        "//src/godot_qa_toolkit:scanwalk",
+        "@pypi//lark",
+        "@pypi//radon",
+    ],
+)
+
+py_library(
+    name = "convert_errors",
+    srcs = ["convert_errors.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":sanitizer",
+        "//src/godot_qa_toolkit:grammar_override",
+        "@pypi//gdtoolkit",
+    ],
+)
+
+py_library(
+    name = "gate",
+    srcs = ["gate.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [":collector"],
+)
+
+py_library(
+    name = "gd_ast_oracle",
+    srcs = ["gd_ast_oracle.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":sanitizer",
+        "@pypi//gdtoolkit",
+        "@pypi//lark",
+        "@pypi//radon",
+    ],
+)
+
+py_library(
+    name = "parity",
+    srcs = ["parity.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":convert_errors",
+        ":sanitizer",
+        "//src/godot_qa_toolkit:grammar_override",
+        "//src/godot_qa_toolkit:scanwalk",
+        "//src/godot_qa_toolkit:source_io",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/registry:functions",
+        "@pypi//gdtoolkit",
+        "@pypi//radon",
+    ],
+)
+
+py_library(
+    name = "sanitizer",
+    srcs = ["sanitizer.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)

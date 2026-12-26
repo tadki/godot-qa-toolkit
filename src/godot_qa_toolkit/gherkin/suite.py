@@ -23,7 +23,7 @@ SEE-1624：features 只从 `addons/gqt_gherkin/features` 单根解析（缺根/
 """
 
 from __future__ import annotations
-from ..digest import sha256_file
+from godot_qa_toolkit.digest import sha256_file
 
 import hashlib
 import json
@@ -34,18 +34,18 @@ import time
 import uuid
 from pathlib import Path
 
-from .addon import (SUITE_OWNER_MARKER, AddonError, compile_preflight,
+from godot_qa_toolkit.gherkin.addon import (SUITE_OWNER_MARKER, AddonError, compile_preflight,
                     features_root, is_owned_suite_dir, normalize_feature_key,
                     resolve_feature, run_validator_preflight)
-from ..gutexec.engine import isolated_godot_env
-from .compile import compile_feature, out_dir_error
-from .run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
+from godot_qa_toolkit.gutexec.engine import isolated_godot_env
+from godot_qa_toolkit.gherkin.compile import compile_feature, out_dir_error
+from godot_qa_toolkit.gherkin.run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
                   gherkin_perf_entry, attach_perf_block,
                   replay_check)
-from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
+from godot_qa_toolkit.gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
-from ..gutexec.parse import _looks_like_godot_launch_failure
-from ..gutexec.engine import godot_command, spawn_godot
+from godot_qa_toolkit.gutexec.parse import _looks_like_godot_launch_failure
+from godot_qa_toolkit.gutexec.engine import godot_command, spawn_godot
 
 SUITES_VERSION = "gherkin-suite/1"
 PROBE_VERSION = "gherkin-probe/1"
@@ -315,7 +315,7 @@ def cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
     # §SPEC-051：统一删除阶梯——正常删 → 恢复写位后强删 → 仍失败具名
     # stderr 报出（所有权标记规则不变）。阶梯的公共实现在中立模块
     # `fileops`（4b L-AE：gherkin 包不反向依赖 measurement）。
-    from ..fileops import force_rmtree
+    from godot_qa_toolkit.fileops import force_rmtree
 
     force_rmtree(sd, "gherkin suite")
     # 零残留：父目录（受管的 gherkin/generated）若已空 → 一并移除；
@@ -390,7 +390,7 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     # §SPEC-009（工作项 G / QA DEF-3）：私有套件形态与默认路径同一落点
     # ——公用入口取分离两路输出；成功/失败出口都落（有诊断才落键，零
     # 诊断零键增量），判定与退出码不消费它。
-    from .run import _land_gherkin_diagnostics, _with_gut_diagnostics
+    from godot_qa_toolkit.gherkin.run import _land_gherkin_diagnostics, _with_gut_diagnostics
     return _with_gut_diagnostics(record, _land_gherkin_diagnostics(r))
 
 
@@ -406,8 +406,8 @@ def run_gherkin_probe(project_root: str | Path, keys: list[str],
     引擎活动——经 `perf.optional_engine_slot` 补额短等让路：额度被拒
     （`EngineSlotDenied`）即跳过并具名披露（`skipped_reason`），绝不
     影响测试判定；无活动租约直通，行为与改前一致。"""
-    from ..gutexec import perf as _perf
-    from ..gutexec.perf import (BudgetUnavailableError,
+    from godot_qa_toolkit.gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec.perf import (BudgetUnavailableError,
                                 BudgetWaitTimeoutError, EngineSlotDenied)
     root = Path(project_root)
     selected = sorted({normalize_feature_key(k) for k in keys})

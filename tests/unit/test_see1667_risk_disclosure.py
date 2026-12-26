@@ -8,6 +8,7 @@ GDScript 4 惯用法（属性 setter、纯数据类、纯信号类）在资格�
 三车道（lambda/inner/var-def）行为不变。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.risk.shadow import _shadow_negatives

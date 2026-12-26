@@ -51,7 +51,7 @@ def _span_text(lines: list[str], start_line: int, end_line: int) -> str:
     return "\n".join(lines[start_line - 1:end_line])
 
 
-from ..gd_ast_utils import max_leaf_line as _max_leaf_line  # WP2 PR-B: extracted to the neutral utils layer
+from godot_qa_toolkit.gd_ast_utils import max_leaf_line as _max_leaf_line  # WP2 PR-B: extracted to the neutral utils layer
 
 
 

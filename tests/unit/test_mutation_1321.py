@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.mutation.runner import run_mutation
@@ -342,7 +341,7 @@ class TestSpec001AutoScan:
         """SEE-1581：新鲜运行时映射 → 精确测试脚本集（选择目录包装）。"""
         proj, files = _write_project(tmp_path)
         from pathlib import Path as _P
-        from attribution_fixtures import write_map
+        from tests.unit.attribution_fixtures import write_map
         rel = _P(files[0]).resolve().relative_to(_P(proj).resolve()).as_posix()
         write_map(_P(proj), {rel: ["test_save.gd::test_ok"]})
         executor.run_mutation_files([files[0]], proj, budget=1,

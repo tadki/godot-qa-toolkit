@@ -14,15 +14,15 @@ import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .ops import Mutant
+    from godot_qa_toolkit.mutation.ops import Mutant
 
-from ..timing import explicit_timing_meta
-from .ops import _split_invalid_mutants
-from ..gutexec.parse import (
+from godot_qa_toolkit.timing import explicit_timing_meta
+from godot_qa_toolkit.mutation.ops import _split_invalid_mutants
+from godot_qa_toolkit.gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
 )
-from .identity import INJECT_SCHEME
+from godot_qa_toolkit.mutation.identity import INJECT_SCHEME
 
 # summary.survivors 精简投影键（§SPEC-1416-1）——切片 .summary 也自足：
 # 不带 operator/line_text（failures 明细里已有全量）。§SPEC-1420-04 增 id。
@@ -467,7 +467,7 @@ def _record_invalid_mutants(src: str, mutants: list,
 def _baseline_skip_removed(tail: str) -> int:
     """SEE-1631 §SPEC-027：从 GUT 输出尾部解析物理跳过证据（skip_red /
     test_face 标记）→ 被物理移除的红测数（0 = 无证据）。"""
-    from .killbail import parse_skip_red_marker, parse_test_face_marker
+    from godot_qa_toolkit.mutation.killbail import parse_skip_red_marker, parse_test_face_marker
 
     skip = parse_skip_red_marker(tail)
     face = parse_test_face_marker(tail)
@@ -500,18 +500,18 @@ def _script_qualified_new(tail: str, bare: "set[str]",
     mutant 新失败（QA 假 kill 根因）。"""
     lazy = None
     try:
-        from . import runner as _runner_mod
+        from godot_qa_toolkit.mutation import runner as _runner_mod
         lazy = getattr(_runner_mod, "_BASELINE_RED_MAP", None)
     except Exception:
         lazy = None
     red_map = lazy if lazy else None
     if not red_map:
         return bare - baseline_failures
-    from ..gutexec.parse import parse_failures_with_scripts
+    from godot_qa_toolkit.gutexec.parse import parse_failures_with_scripts
     # §SPEC-032/D13（Leader 修正）：观测脚本 wrapper→original 经 runner
     # face 映射还原完整路径后与基线红集合（完整路径）精确比较
     try:
-        from . import runner as _rm
+        from godot_qa_toolkit.mutation import runner as _rm
         face_map = getattr(_rm, "_FACE_SCRIPT_BY_BASENAME", {}) or {}
     except Exception:
         face_map = {}
@@ -861,7 +861,7 @@ def _emit_suspected_orphans(summary: dict, results: list[dict],
 def _leg_killed_record(m, new_failures, ownership_fn, project_root,
                        original_src) -> dict:
     """killed 记录 + killer 证书签发（与冷通道相同签发面）。"""
-    from .identity import killer_certificate
+    from godot_qa_toolkit.mutation.identity import killer_certificate
 
     record = _mutant_record(
         m, "killed",
@@ -889,7 +889,7 @@ def _script_aware_new(failing_names, failing_scripts, baseline_names,
     if baseline_red_map is None or not failing_scripts:
         return failing_names - baseline_names
     try:
-        from . import runner as _rm
+        from godot_qa_toolkit.mutation import runner as _rm
         face_map = getattr(_rm, "_FACE_SCRIPT_BY_BASENAME", {}) or {}
     except Exception:
         face_map = {}

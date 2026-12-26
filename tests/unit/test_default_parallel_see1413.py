@@ -14,7 +14,8 @@ from unittest.mock import Mock
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser

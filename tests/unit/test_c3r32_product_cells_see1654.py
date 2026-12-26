@@ -26,6 +26,7 @@ head」格在 `85f5924` 上为红、最终 head 全绿（步②③实现）。
 （`gherkin_verdict_fixtures`）；地图文档复用 test_c3r19 的真实形态工厂。
 """
 
+
 from __future__ import annotations
 
 import json

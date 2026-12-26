@@ -24,10 +24,12 @@ C3-R26/D2 引入的 `executed_scripts` 证据键是这条链的判据来源—�
 派生（`gherkin://feature/demo::test_s_000_00`），不手写合成身份。
 """
 
+
 from __future__ import annotations
 
 import json
 import pytest
+
 
 from types import SimpleNamespace
 

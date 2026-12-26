@@ -8,9 +8,8 @@ manifest 告警）+ O2（executed 实际执行语义）+ O3（--mutate-all 披�
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-import attribution_fixtures as fx
+import tests.unit.attribution_fixtures as fx
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.coverlink import save_coverage
 from godot_qa_toolkit.mutation.identity import identity_pack
@@ -116,6 +115,7 @@ class TestD3NonInstrumentableNotUncovered:
         （宁多跑不假阴性；face 缺失降级路径保留；S2.1 起解析链单点钉）。"""
         import json as _json
 
+        
         from godot_qa_toolkit import coverlink
         from godot_qa_toolkit.mutation import prefilter
         proj, target = _write_project(tmp_path, INIT_SRC)

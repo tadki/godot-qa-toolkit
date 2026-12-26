@@ -1,0 +1,335 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "__init__",
+    srcs = ["__init__.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "acc_govern",
+    srcs = ["acc_govern.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "arms",
+    srcs = ["arms.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":arms_stage",
+        ":attribution",
+        ":backup",
+        ":baseline",
+        ":crapbuild",
+        ":errors",
+        ":exclusion_face",
+        ":instrument",
+        ":probe_templates",
+        ":shadowio",
+        "//src/godot_qa_toolkit/coverage:evidence",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/coverage:union",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "arms_stage",
+    srcs = ["arms_stage.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":backup",
+        ":errors",
+        ":exclusion_face",
+        ":prepcache",
+        ":probe_templates",
+        ":shadowio",
+        "//src/godot_qa_toolkit:grammar_override",
+        "@pypi//gdtoolkit",
+    ],
+)
+
+py_library(
+    name = "attribution",
+    srcs = ["attribution.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":classify",
+        ":errors",
+        ":shadowio",
+        "//src/godot_qa_toolkit:map_facts",
+    ],
+)
+
+py_library(
+    name = "backup",
+    srcs = ["backup.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":classify",
+        ":errors",
+        "//src/godot_qa_toolkit/coverage:probe",
+    ],
+)
+
+py_library(
+    name = "baseline",
+    srcs = ["baseline.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":crapbuild",
+        ":errors",
+        ":exclusion_face",
+        ":shadowio",
+        "//src/godot_qa_toolkit/coverage:runner",
+    ],
+)
+
+py_library(
+    name = "classify",
+    srcs = ["classify.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "crapbuild",
+    srcs = ["crapbuild.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":errors",
+        ":shadowio",
+        "//src/godot_qa_toolkit/risk:contract",
+        "//src/godot_qa_toolkit/risk:formula",
+    ],
+)
+
+py_library(
+    name = "diagnose",
+    srcs = ["diagnose.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":backup",
+        ":crapbuild",
+        ":errors",
+        ":probe_templates",
+        ":recipe",
+        ":shadowio",
+        "//src/godot_qa_toolkit/coverage:evidence",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "errors",
+    srcs = ["errors.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "exclusion_face",
+    srcs = ["exclusion_face.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit/gutexec"],
+)
+
+py_library(
+    name = "gherkin_perf",
+    srcs = ["gherkin_perf.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "increment",
+    srcs = ["increment.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":attribution",
+        ":backup",
+        ":classify",
+        ":errors",
+        ":increment_runner",
+        ":orchestrator",
+        ":shadowio",
+        ":toolchain",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:map_decision",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit:map_plan",
+        "//src/godot_qa_toolkit/coverage:evidence",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "increment_runner",
+    srcs = ["increment_runner.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":arms",
+        ":attribution",
+        ":backup",
+        ":errors",
+        ":instrument",
+        ":prepcache",
+        ":probe_templates",
+        ":shadowio",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+        "//src/godot_qa_toolkit/registry:functions",
+    ],
+)
+
+py_library(
+    name = "instrument",
+    srcs = ["instrument.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":attribution",
+        ":backup",
+        ":prepcache",
+        ":probe_templates",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:gdtoolkit_compat",
+        "//src/godot_qa_toolkit:grammar_override",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/registry:functions",
+        "//src/godot_qa_toolkit/registry:manifest",
+        "@pypi//gdtoolkit",
+    ],
+)
+
+py_library(
+    name = "intolerance",
+    srcs = ["intolerance.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":acc_govern",
+        ":errors",
+    ],
+)
+
+py_library(
+    name = "orchestrator",
+    srcs = ["orchestrator.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":arms",
+        ":attribution",
+        ":backup",
+        ":baseline",
+        ":crapbuild",
+        ":errors",
+        ":exclusion_face",
+        ":instrument",
+        ":intolerance",
+        ":prepcache",
+        ":probe_templates",
+        ":recipe",
+        ":toolchain",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit:map_errors",
+        "//src/godot_qa_toolkit:run_switches",
+        "//src/godot_qa_toolkit:source_io",
+        "//src/godot_qa_toolkit:stagetiming",
+        "//src/godot_qa_toolkit/coverage:evidence",
+        "//src/godot_qa_toolkit/coverage:runner",
+        "//src/godot_qa_toolkit/coverage:union",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "prepcache",
+    srcs = ["prepcache.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:digest"],
+)
+
+py_library(
+    name = "probe_templates",
+    srcs = ["probe_templates.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "recipe",
+    srcs = ["recipe.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":classify",
+        ":errors",
+        ":intolerance",
+        "//src/godot_qa_toolkit:__init__",
+        "//src/godot_qa_toolkit:digest",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "run_exit",
+    srcs = ["run_exit.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":recipe",
+        "//src/godot_qa_toolkit:map_facts",
+        "//src/godot_qa_toolkit:toolchain_face",
+    ],
+)
+
+py_library(
+    name = "shadowio",
+    srcs = ["shadowio.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":backup",
+        ":errors",
+        "//src/godot_qa_toolkit:fileops",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)
+
+py_library(
+    name = "toolchain",
+    srcs = ["toolchain.py"],
+    imports = ["../.."],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":recipe",
+        "//src/godot_qa_toolkit/gherkin",
+        "//src/godot_qa_toolkit/gutexec",
+    ],
+)

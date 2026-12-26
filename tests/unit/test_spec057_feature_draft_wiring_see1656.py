@@ -14,6 +14,7 @@
 不直接调草稿函数；夹具形态取自真实产物（决策 19）。
 """
 
+
 from __future__ import annotations
 
 import json

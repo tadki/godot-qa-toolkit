@@ -5,6 +5,7 @@
 helper；fail-loud 守恒语义在 `attrmap.map_view` 侧，equivalent 侧不失败。
 """
 
+
 from __future__ import annotations
 
 import pytest

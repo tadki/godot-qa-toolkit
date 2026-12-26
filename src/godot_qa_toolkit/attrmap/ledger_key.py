@@ -13,11 +13,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import digest
-from ..digest import canonical_sha256
-from ..map_errors import MapContractError
-from . import ledger_store as ls
-from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
+from godot_qa_toolkit import digest
+from godot_qa_toolkit.digest import canonical_sha256
+from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap.ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST, PROBE_SOURCE,
                            decl_deps_digest)
 
@@ -55,7 +55,7 @@ def env_subkey_provider(root, arm, lane) -> dict:
     """公开默认实现（裁定⑤/D-013 两面）：磁盘树面
     ``recipe_hash_pristine`` + 工具链面 ``report_recipe_hash``。第 3 块
     实现三层子键时直接替换本 provider。"""
-    from ..toolchain_face import current_report_recipe_hash, \
+    from godot_qa_toolkit.toolchain_face import current_report_recipe_hash, \
         fresh_recipe_hash
 
     r = str(Path(root).resolve())
@@ -140,7 +140,7 @@ def _bfs_classify(tgt, visited, prod_fold, index, helpers, assets):
 
 def _bfs_helpers_assets(root, rel, prod_fold, gd_index):
     """GUT helper/mock BFS（深度 ≤2）：返回 (helpers, assets)。"""
-    from .. import gdself
+    from godot_qa_toolkit import gdself
 
     index = gd_index if gd_index is not None else gdself.build_index(root)
     helpers: set = set()

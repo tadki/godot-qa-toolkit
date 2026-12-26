@@ -9,6 +9,7 @@
   纯豁免特性收口、基线红 fail-fast。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -70,7 +71,7 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -80,7 +81,7 @@ def _compile(project: Path, tmp_path: Path, feature: str = FEATURE,
     f = (project / "addons" / "gqt_gherkin" / "features" /
          f"{name}.feature")
     f.parent.mkdir(parents=True, exist_ok=True)
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     _schema = project / "addons" / "gqt_gherkin" / "schema.json"
     if not _schema.is_file():
@@ -101,7 +102,7 @@ def _fake_gut(output: str, returncode: int = 0) -> None:
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             def __init__(self):
@@ -474,7 +475,7 @@ def test_exempt_baseline_green_then_mutant_rounds(project: Path,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             pass
@@ -509,7 +510,7 @@ def test_exempt_baseline_red_fails_fast(project: Path, tmp_path: Path) -> None:
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             pass
@@ -851,7 +852,7 @@ def test_run_failure_reason_carries_fail_test_message(
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 1
@@ -898,7 +899,7 @@ def test_mutate_harness_missing_baseline_red_is_run_error(
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         class R:
             returncode = 1
@@ -928,7 +929,7 @@ def test_mutate_baseline_green_runs_mutant_rounds_once(
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         calls["n"] += 1
 
@@ -971,14 +972,14 @@ def test_ghost_types_declaration_compile_contract() -> None:
 
 
 def _tmp_feature(text: str, project):
-    from gherkin_fixtures import write_feature
+    from tests.unit.gherkin_fixtures import write_feature
     import uuid
     stem = f"ghost_{uuid.uuid4().hex[:6]}"
     return write_feature(project, stem, text)
 
 
 def _tmp_project():
-    from gherkin_fixtures import make_addon_project
+    from tests.unit.gherkin_fixtures import make_addon_project
     from pathlib import Path
     import tempfile
     return make_addon_project(Path(tempfile.mkdtemp()) / "proj",

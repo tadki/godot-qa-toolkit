@@ -32,7 +32,7 @@ import ast
 import re
 from pathlib import Path
 
-TESTS_DIR = Path(__file__).resolve().parents[1]
+TESTS_DIR = Path(__file__).parents[1]
 MARKER = "real_godot"
 
 _LINT_FILE = "tests/unit/test_atomization_lint_see1658.py"

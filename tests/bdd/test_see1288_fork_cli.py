@@ -23,24 +23,54 @@ def _kol_repo() -> Path:
     if env:
         return Path(env)
     # 本工作区双仓并排布局：gqt/../KingOfLikes-Godot
-    return Path(__file__).resolve().parents[3] / "KingOfLikes-Godot"
+    return Path(__file__).parents[3] / "KingOfLikes-Godot"
 
 
-# 模块级守卫（collection 时整模块 skip）：gqt CI 无 KOL 检出——fixture 内
-# pytest.skip 会被 pytest-bdd 记为 scenario failed（CI 实测），collection
-# 时 allow_module_level skip 才是干净的「无 KOL = 跳过非红」形态。
-_KOL_TREE = _kol_repo()
+# SEE-1819：KOL 输入 fail-loud——取不到树 2（含子模块 launch 的 KOL 树、
+# 或工作区 tar 快照解包树）即红，不跳过（原 allow_module_level skip 已废）。
+TREE2_TAR_BASENAME = "kol-fork-cli-tree.tar.gz"
+TREE2_TAR_SHA256 = (
+    "3601dd29ac930f58e69fffbd851fcda6308f2d2d4674e087aad2b033d809b9bd")
+
+
+def _tree2_from_tar() -> "Path | None":
+    """$SEE1819_KOL_TREE2（已物化的解包目录）或仓根 third_party tar。"""
+    env = os.environ.get("SEE1819_KOL_TREE2")
+    if env:
+        p = Path(env)
+        if not (p / "addons" / "godot_mcp" / "launch").is_dir():
+            return None
+        return p
+    tar = Path(__file__).parents[2] / "third_party" / TREE2_TAR_BASENAME
+    if tar.is_file():
+        import hashlib
+        digest = hashlib.sha256(tar.read_bytes()).hexdigest()
+        if digest != TREE2_TAR_SHA256:
+            return None
+        dest = Path(os.environ.get("TEST_TMPDIR") or "/tmp") / \
+            "see1819_kol_tree2_unpack"
+        if not (dest / "addons" / "godot_mcp" / "launch").is_dir():
+            import tarfile
+            dest.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(tar, "r:gz") as tf:
+                tf.extractall(dest)
+        return dest if (dest / "addons" / "godot_mcp" / "launch").is_dir() \
+            else None
+    return None
+
+
+_TREE2 = _tree2_from_tar()
+_KOL_TREE = _TREE2 if _TREE2 is not None else _kol_repo()
 if not (_KOL_TREE / "addons" / "godot_mcp" / "launch").is_dir():
-    pytest.skip(
-        "KOL checkout not found (set SEE1288_REPO to run these "
-        "KOL-tree assertions)",
-        allow_module_level=True,
-    )
+    raise RuntimeError(
+        "KOL tree 2 with addons/godot_mcp/launch not found — fail loudly "
+        "(SEE-1819). Provide third_party/kol-fork-cli-tree.tar.gz or set "
+        "SEE1288_REPO to a KOL checkout with the godot-mcp submodule.")
 
 
 @pytest.fixture(scope="module")
 def kol_repo() -> Path:
-    return _kol_repo()
+    return _KOL_TREE
 
 
 @pytest.fixture(scope="module")

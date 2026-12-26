@@ -4,6 +4,7 @@
 RED 基点：`62fd1dfc`；GREEN：本轮返修交付头。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -15,8 +16,7 @@ from pathlib import Path
 import pytest
 
 sys_path = str(Path(__file__).parent.parent.parent / "src")
-if sys_path not in sys.path:
-    sys.path.insert(0, sys_path)
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.attrmap import map_contract

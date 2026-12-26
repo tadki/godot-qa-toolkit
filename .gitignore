@@ -12,3 +12,6 @@ __pycache__/
 .qa-cache/
 
 .qa-work/
+
+# SEE-1819：KOL 快照 tar（沙箱外制取的工作区文件，不入 git）
+third_party/

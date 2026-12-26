@@ -18,28 +18,28 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..map_errors import MapContractError
-from ..map_plan import RefreshPlan
-from ..attrmap.map_fresh import BaselineSourceError, assert_map_fresh
+from godot_qa_toolkit.map_errors import MapContractError
+from godot_qa_toolkit.map_plan import RefreshPlan
+from godot_qa_toolkit.attrmap.map_fresh import BaselineSourceError, assert_map_fresh
 # P3c（r2.5）：status 全文与计划构建迁 `map_status`（只读层）——本门面
 # 只再导出公共 `status` 并消费其 `_build_plan`（refresh 与 status 的
 # 唯一决策来源）；P3d（r2.6）起 `view` 同为再导出（唯一实现在
 # map_read）——公共入口中仅 `refresh` 经本模块全局消费 `status`。
-from .map_status import _build_plan, status
-from .map_source import _load_map_doc
+from godot_qa_toolkit.attrmap.map_status import _build_plan, status
+from godot_qa_toolkit.attrmap.map_source import _load_map_doc
 # P3d（r2.6）：只读视图入口迁 `map_read`（coverage/mutation/risk 等只读
 # 消费方改走 map_read.view）；MapView 过渡子类撤销——map_source 已退出
 # 跨域环，`map_view→map_source` 计划边落图、tests_for/gherkin_gate 并入
 # 基类，本门面只再导出单一 MapView 类（`map_contract.MapView is
 # map_view.MapView`）。
-from .map_read import view  # noqa: F401 — 公共门面再导出（唯一实现在 map_read，P3d r2.6）
-from .map_view import MapView
-from ..map_facts import features_disk_sha256
-from ..map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
-from .map_source import map_path
+from godot_qa_toolkit.attrmap.map_read import view  # noqa: F401 — 公共门面再导出（唯一实现在 map_read，P3d r2.6）
+from godot_qa_toolkit.attrmap.map_view import MapView
+from godot_qa_toolkit.map_facts import features_disk_sha256
+from godot_qa_toolkit.map_facts import ATTRIBUTION_SCHEMA  # noqa: F401 — schema 词汇再导出（唯一定义 map_facts，SEE-1771 H2）
+from godot_qa_toolkit.attrmap.map_source import map_path
 # SEE-1805 D11：新增公开查询薄委托再导出（唯一实现在 ledger_query；
 # map_read 侧同名薄委托指向同一实现——公共入口单点再导出）。
-from .ledger_query import line_to_features, select_tests  # noqa: F401
+from godot_qa_toolkit.attrmap.ledger_query import line_to_features, select_tests  # noqa: F401
 
 
 # ─── P3c/P3d（r2.5/r2.6）迁出说明 ───
@@ -104,7 +104,7 @@ def resolve_global_godot_slots() -> "tuple[int, str]":
     取代它、只在其上补正式参数与披露）。"""
     import os as _os
 
-    from ..gutexec.engine import ENV_GLOBAL_SLOTS, slot_capacity
+    from godot_qa_toolkit.gutexec.engine import ENV_GLOBAL_SLOTS, slot_capacity
 
     raw = _os.environ.get(ENV_GLOBAL_SLOTS, "").strip()
     value = slot_capacity()
@@ -164,8 +164,8 @@ def prepare_map_for_baseline(project_root: str, files: list[str],
     复检、装填后校验单源）；本适配器只返回可用 map 路径。P3d（r2.6）
     自 verdict_source 迁入本门面——verdict_source 不再回指 refresh
     （其 `_verify_prepared` 经延迟 import 消费，patch 缝不变）。"""
-    from ..attrmap.verdict_source import _verify_prepared
-    from .map_source import SelectionError as _SelErr
+    from godot_qa_toolkit.attrmap.verdict_source import _verify_prepared
+    from godot_qa_toolkit.attrmap.map_source import SelectionError as _SelErr
 
     try:
         refresh(project_root, files, timeout_s=timeout_s)
@@ -191,7 +191,7 @@ def _capture_face_events(root: str, files: list, doc: "dict | None") -> None:
 
     同一 run 可能有两段 prepare（gate 早续新 + 主准备链）：第二次的空结果
     不覆盖第一次的真实事件（record_prepare_events 并集合并语义）。"""
-    from ..attrmap.face_events import capture_changed_test_events, \
+    from godot_qa_toolkit.attrmap.face_events import capture_changed_test_events, \
         record_prepare_events
     try:
         record_prepare_events(capture_changed_test_events(root, doc, files))
@@ -299,14 +299,14 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
     ``_is_real_arm_product``）原样返回不建账本（既有桩测试零触碰）；
     ``GQT_ATTRIBUTION_MAP_MODE=off``（显式 opt-out，与 ensure_map 同
     语义）同样不启用账本收口。"""
-    from .map_source import mode as _map_mode
+    from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
 
     if _map_mode() == "off" or not _is_real_arm_product(doc):
         return doc, {}
-    from .ledger_ingest import ingest_writeback
-    from .ledger_projection import export_legacy_map, project_legacy_doc
-    from .ledger_store import LEDGER_FALLBACK_REASON, merge_heads
-    from .map_status import _evaluate_fresh
+    from godot_qa_toolkit.attrmap.ledger_ingest import ingest_writeback
+    from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map, project_legacy_doc
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_FALLBACK_REASON, merge_heads
+    from godot_qa_toolkit.attrmap.map_status import _evaluate_fresh
 
     full_arms = _full_arms_for(root, before_doc, files)
     ingest_writeback(root, before_doc, doc, frozenset(full_arms),
@@ -316,7 +316,7 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
         export_legacy_map(root)
         # LOW-1：非回退写回清除旧回退披露（meta None 值 = merge_heads
         # 删除该键），原因码不滞留
-        from .ledger_store import merge_heads as _mh
+        from godot_qa_toolkit.attrmap.ledger_store import merge_heads as _mh
 
         _mh(root, {"meta": {"ledger_fallback": None}})
         final = project_legacy_doc(root)
@@ -328,7 +328,7 @@ def _settle_ledger_for_refresh(root: str, files: "list[str]",
         renew_deadline=renew_deadline, renew_budget_s=renew_budget_s,
         renew_budget_source=renew_budget_source, shard_width=shard_width,
         gherkin_shards=gherkin_shards)
-    from .ledger_projection import project_legacy_doc as _pld
+    from godot_qa_toolkit.attrmap.ledger_projection import project_legacy_doc as _pld
 
     final = _pld(root)
     return (final if isinstance(final, dict) else doc), extra
@@ -349,8 +349,8 @@ def _settle_fail(root: str, st_fail: dict, *,
                  full_fallback_done: bool) -> "tuple[dict, dict]":
     """最终具名失败：记台账事件（不导出非 fresh 投影）→ 具名
     ``MapContractError``（附 mismatches/stale_records）。"""
-    from .ledger_store import LEDGER_FALLBACK_REASON
-    from .map_source import _record
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_FALLBACK_REASON
+    from godot_qa_toolkit.attrmap.map_source import _record
 
     _record({"action": "ledger_full_fallback", "mode": "full",
              "reason": LEDGER_FALLBACK_REASON, "ok": False,
@@ -390,12 +390,12 @@ def _run_full_fallback(root: str, files: "list[str]", doc: dict,
     块；仍不 fresh 走 ``_settle_fail``。"""
     import time as _time
 
-    from .ledger_ingest import ingest_writeback
-    from .ledger_projection import export_legacy_map
-    from .ledger_store import LEDGER_FALLBACK_REASON, merge_heads
-    from .map_source import _record, map_path as _map_path
-    from .map_status import _evaluate_fresh
-    from .verdict_source import _prepare_full_rebuild
+    from godot_qa_toolkit.attrmap.ledger_ingest import ingest_writeback
+    from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map
+    from godot_qa_toolkit.attrmap.ledger_store import LEDGER_FALLBACK_REASON, merge_heads
+    from godot_qa_toolkit.attrmap.map_source import _record, map_path as _map_path
+    from godot_qa_toolkit.attrmap.map_status import _evaluate_fresh
+    from godot_qa_toolkit.attrmap.verdict_source import _prepare_full_rebuild
 
     effective_timeout = _fallback_budget_gate(
         _time, timeout_s, renew_budget_s, renew_deadline,
@@ -453,7 +453,7 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     已完成的续新不再检查预算。"""
     files = files or []
     root = str(Path(project_root).resolve())
-    from .map_source import (_refresh_lock, map_path,
+    from godot_qa_toolkit.attrmap.map_source import (_refresh_lock, map_path,
                                resolve_map_lock_wait_s)
 
     budget_s, budget_source = resolve_renew_budget_s(
@@ -472,7 +472,7 @@ def refresh(project_root: str, files: "list[str] | None" = None,
     # already_fresh 时零额度申请、零新键写入（不 ask perf、不进锁、
     # 返回形状与锁内 fresh 复检分支逐键一致）；未新鲜才问 perf 钳生效
     # 两臂分片宽再进锁（宽度解析来源字符串不变，钳制只改生效值）。
-    from ..gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import perf as _perf
     st_pre = status(root, files)
     if st_pre["fresh"]:
         if map_path(Path(root)) is None:
@@ -480,7 +480,7 @@ def refresh(project_root: str, files: "list[str] | None" = None,
             # （如用户删除导出物）——零引擎补导出落盘（账本是事实来源，
             # 文件只是投影视图），不是引擎重建；与锁内 fresh 复检分支
             # 同口径，读门语义不动。
-            from .ledger_projection import export_legacy_map
+            from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map
 
             export_legacy_map(root)
         doc = _load_map_doc(root)
@@ -555,7 +555,7 @@ def _renewal_ladder(doc: dict, root: str, path: str, files: "list[str]",
     （规则表末条为新鲜——阶梯只在 stale 时进入，表是全函数，无兜底。）
     SEE-1668 §SPEC-003（Owner 2-b）：renew_deadline 三元组透传到插桩
     制备段的逐文件预算边界；未传时行为与改前一致。"""
-    from ..attrmap.verdict_source import (
+    from godot_qa_toolkit.attrmap.verdict_source import (
         _prepare_build_missing,
         _prepare_full_rebuild,
         _prepare_increment_renewal,
@@ -613,13 +613,13 @@ def _refresh_locked(root: str, files: "list[str]",
     # `map_path`，使它在整个函数域成为局部名，锁内复检 fresh 的早退
     # 分支触发 UnboundLocalError（已有新鲜地图时四个入口全坏）。
     import time as _time
-    from .map_source import (
+    from godot_qa_toolkit.attrmap.map_source import (
         MutationSelectionError, SelectionError, load_map, map_path,
     )
-    from ..attrmap.verdict_source import _prepare_build_missing
+    from godot_qa_toolkit.attrmap.verdict_source import _prepare_build_missing
     # P3c（r2.5）：漂移面归类迁 map_fresh（status 只读层与 refresh 阶梯
     # 的共同来源，pristine 复算直取 toolchain_face 纯实现）。
-    from ..attrmap.map_fresh import _prepare_drift_state
+    from godot_qa_toolkit.attrmap.map_fresh import _prepare_drift_state
 
     def _budget_deadline() -> "float | None":
         return (_time.monotonic() + renew_budget_s
@@ -645,7 +645,7 @@ def _refresh_locked(root: str, files: "list[str]",
                    "gherkin_shards_source": gherkin_shards_source}
     st = status(root, files)
     if st["fresh"]:
-        from .ledger_projection import export_legacy_map
+        from godot_qa_toolkit.attrmap.ledger_projection import export_legacy_map
 
         if map_path(Path(root)) is None:
             # DEF-7（SEE-1810 I2）：读门经账本投影判新鲜而导出文件缺席

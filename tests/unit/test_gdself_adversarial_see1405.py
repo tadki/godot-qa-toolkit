@@ -10,7 +10,9 @@ Python 源不做 gqt mutation（SEE-1356 裁定），变异式判别力由本组
 - 兜底抢先静态 → dynamic 混入静态命中即红
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

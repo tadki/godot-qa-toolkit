@@ -11,17 +11,17 @@ no coverage cache writes).
 """
 
 from __future__ import annotations
-from ..digest import sha256_text
+from godot_qa_toolkit.digest import sha256_text
 
 import json
 import time
 from pathlib import Path
 
-from .contract import build_shadow_record, classify_file_state
-from .identity import file_profile, negative_disclosure
+from godot_qa_toolkit.risk.contract import build_shadow_record, classify_file_state
+from godot_qa_toolkit.risk.identity import file_profile, negative_disclosure
 # SEE-1717 T-1：地图闭包物理迁移至 map_measure（本文件越 800 行线）；
 # 原导入路径 `shadow.map_scan_measure` 保持不变。
-from .map_measure import map_scan_measure
+from godot_qa_toolkit.risk.map_measure import map_scan_measure
 
 PERFORMANCE_FIELDS = ("complexity", "coverage", "risk_static", "extra_gut_rounds")
 
@@ -165,7 +165,7 @@ def _derive_per_entry(
     `registry` is only the fallback function list when `profile_functions` is
     empty; the derivation reads only the bundle's C/I rows and the host
     lambda_gap — no manifest walk is needed here."""
-    from ..registry.functions import build_file_registry
+    from godot_qa_toolkit.registry.functions import build_file_registry
 
     current_sha = sha256_text(source)
     stale = bundle.get("target", {}).get("sha256") != current_sha
@@ -491,7 +491,7 @@ def partition_sources(
     read_errors: list[str] = []
     root = Path(project_root).resolve() if project_root else None
     for path in paths:
-        from ..source_io import read_gd_source
+        from godot_qa_toolkit.source_io import read_gd_source
 
         source, read_error = read_gd_source(path)
         if read_error is not None:
@@ -685,7 +685,7 @@ def _measure_once(label: str, source: str, tests_glob: "str | None",
     evidence 消失/多义绝不返回无证据 measure 结果，D-WP2C-1 裁决）。
     T-4：测试专用（仅 `default_measure` 测试替身调用，生产路径为
     `map_measure.map_scan_measure` 地图闭包）。"""
-    from ..coverage.runner import run_coverage
+    from godot_qa_toolkit.coverage.runner import run_coverage
 
     # §SPEC-030 / D-WP2C-1: snapshot the evidence dir's bundle set before
     # the run — summary carries no run_uuid (§SPEC-026 stdout freeze), so
@@ -746,7 +746,7 @@ def default_measure(project_root: str, evidence_out=None):
     the `bundle` key — the shadow consumes bundles instead of hits_lines.
     Bundles are reused as explicit outputs; no extra GUT rounds are added
     (§SPEC-027 extra_gut_rounds==0)."""
-    from ..coverage.runner import run_coverage  # governance anchor: single truth source
+    from godot_qa_toolkit.coverage.runner import run_coverage  # governance anchor: single truth source
 
     evidence_dir = Path(evidence_out) if evidence_out else None
     if evidence_dir is not None:

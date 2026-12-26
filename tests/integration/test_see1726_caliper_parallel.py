@@ -5,6 +5,7 @@
 同构（未扩大）；单点 `--mutation` 恒单任务。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
 TARGET_SRC = """extends RefCounted
@@ -69,7 +70,7 @@ def _build_project(root: Path, gut_src: Path) -> Path:
     (root / "addons" / "gqt_gherkin" / "features" / "see1726.feature").write_text(
         "Feature: smoke\n\n  Scenario: smoke\n    Given a project\n",
         encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     (root / ".gqt-scope.json").write_text(json.dumps({
         "production": {"include": [{"kind": "file", "value": "calc.gd"}]}}),
@@ -89,7 +90,7 @@ def see1726_template(tmp_path_factory, request):
     _build_project(root, require_gut_addon_src())
     # 行事实图（与盘面绑定：report/pristine 哈希、tests_face、feature 指纹）
     from godot_qa_toolkit.mutation.ops import _collect_mutations
-    from attribution_fixtures import line_facts_map
+    from tests.unit.attribution_fixtures import line_facts_map
     sites = _collect_mutations(TARGET_SRC, "calc.gd")
     lines_a = sorted({m.line for m in sites
                       if m.line in (4,)})

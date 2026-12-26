@@ -9,6 +9,7 @@
   继续钉住；本钉只补拆分引入的新拓扑。
 """
 
+
 from __future__ import annotations
 
 import importlib
@@ -129,7 +130,7 @@ def test_no_symbol_dropped_from_split_map():
     import ast
     from pathlib import Path
 
-    cli_src = Path(__file__).resolve().parents[2] \
+    cli_src = Path(__file__).parents[2] \
         / "src" / "godot_qa_toolkit" / "cli.py"
     tree = ast.parse(cli_src.read_text(encoding="utf-8"))
     mapped = set(CLI_REEXPORT_SYMBOLS)
@@ -175,7 +176,7 @@ def test_cli_split_map_no_duplicate_keys():
     """蓝图键不得重复——重复键会静默覆盖前一份，导致符号缺失。"""
     from pathlib import Path
     import ast as _ast
-    src = Path(__file__).resolve().parents[2] / "tests" / "unit" /         "test_see1772_cli_split_pins.py"
+    src = Path(__file__).parents[2] / "tests" / "unit" /         "test_see1772_cli_split_pins.py"
     tree = _ast.parse(src.read_text(encoding="utf-8"))
     for node in _ast.walk(tree):
         if isinstance(node, _ast.Dict):
@@ -193,7 +194,7 @@ def test_blueprint_equals_facade_reexports():
     """蓝图生效名单与 cli.py 从家族模块再导出的名字集合完全相等。"""
     import ast as _ast
 
-    cli_src = Path(__file__).resolve().parents[2] / "src"         / "godot_qa_toolkit" / "cli.py"
+    cli_src = Path(__file__).parents[2] / "src"         / "godot_qa_toolkit" / "cli.py"
     tree = _ast.parse(cli_src.read_text(encoding="utf-8"))
     # 收集 cli.py 顶层 ImportFrom（level>=1, module 匹配 cli_*）导入的名字
     imported = set()

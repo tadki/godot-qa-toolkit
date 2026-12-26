@@ -12,6 +12,7 @@
   同一纪律）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -24,7 +25,7 @@ from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 from godot_qa_toolkit.mutation.testscan import concurrency_disclosure
 
-from attribution_fixtures import install_recipe
+from tests.unit.attribution_fixtures import install_recipe
 
 SRC = (
     "extends RefCounted\n"            # 1
@@ -71,7 +72,7 @@ def _map_doc(proj: Path, target: Path,
     """磁盘绑定的 /7 映射夹具（同 see1587 形态；行事实含续行起始行）。"""
     import hashlib
 
-    import attribution_fixtures
+    import tests.unit.attribution_fixtures as attribution_fixtures
     from godot_qa_toolkit.measurement.recipe import build_recipe
     recipe, error = build_recipe(proj)
     assert error is None, error

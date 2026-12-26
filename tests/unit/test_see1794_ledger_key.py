@@ -5,7 +5,9 @@
 两类，分项命令按类 node id 核对 N002+N003 == N_key_file 且各类 ≥3。
 全部纯 Python 玩具用例；只用公开名（E4a 零触碰）。"""
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

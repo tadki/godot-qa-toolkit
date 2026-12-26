@@ -11,16 +11,16 @@ import argparse
 
 from pathlib import Path
 
-from . import cli_envelope, cli_preflight
+from godot_qa_toolkit import cli_envelope, cli_preflight
 
 def cmd_measure_arch(args: argparse.Namespace) -> int:
     # gdtoolkit 依赖延迟导入（同 complexity/mutation——§SPEC-114 最小 CI 面）。
-    from .arch.gate import run_arch_gate
+    from godot_qa_toolkit.arch.gate import run_arch_gate
 
     return cli_envelope._emit(run_arch_gate(args.paths))
 
 def cmd_measure_complexity(args: argparse.Namespace) -> int:
-    from .complexity.gate import GateConfig, run_gate
+    from godot_qa_toolkit.complexity.gate import GateConfig, run_gate
 
     # When --max is lowered below --warn, warn collapses with it: an explicit
     # strict max means "everything above max fails", nothing merely warns.
@@ -29,8 +29,8 @@ def cmd_measure_complexity(args: argparse.Namespace) -> int:
     return cli_envelope._emit(run_gate(args.paths, config))
 
 def cmd_measure_parity(args: argparse.Namespace) -> int:
-    from .complexity.parity import parity_paths
-    from .registry.snapshot import (SnapshotWriteError, parity_snapshot,
+    from godot_qa_toolkit.complexity.parity import parity_paths
+    from godot_qa_toolkit.registry.snapshot import (SnapshotWriteError, parity_snapshot,
                                     save_snapshot)
 
     rc = cli_preflight._resolve_project_root_or_contract(
@@ -66,7 +66,7 @@ def cmd_measure_parity(args: argparse.Namespace) -> int:
     return cli_envelope._emit(report)
 
 def cmd_measure_registry_diff(args: argparse.Namespace) -> int:
-    from .registry.snapshot import (SnapshotFormatError, SnapshotWriteError,
+    from godot_qa_toolkit.registry.snapshot import (SnapshotFormatError, SnapshotWriteError,
                                     diff_registries, load_snapshot,
                                     save_snapshot)
 
@@ -112,7 +112,7 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
     SEE-1667 R-BUG-6：无旗标时沿家族契约从 CWD 向上发现 `project.godot`
     （projectroot 单一解析源）；整条路径都没有才具名失败（与
     `measure suite` 同族文案），不再静默把 CWD 当项目根输出全生产分析。"""
-    from .measurement.classify import ScopeError, discover_scope
+    from godot_qa_toolkit.measurement.classify import ScopeError, discover_scope
 
     if args.project_root:
         root = Path(args.project_root).resolve()
@@ -128,7 +128,7 @@ def cmd_measure_scope(args: argparse.Namespace) -> int:
                           "failures": [{"reason":
                                         f"project root not found: {root}"}]})
     else:
-        from .projectroot import ProjectRootError, resolve_project_root
+        from godot_qa_toolkit.projectroot import ProjectRootError, resolve_project_root
         try:
             root = resolve_project_root(None)
         except ProjectRootError as e:

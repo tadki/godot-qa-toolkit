@@ -15,6 +15,7 @@
 测试自包含：临时目录 + fake GUT，零 Godot。
 """
 
+
 from __future__ import annotations
 
 import contextlib

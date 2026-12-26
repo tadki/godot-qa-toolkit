@@ -8,16 +8,16 @@ import argparse
 
 
 
-from . import cli_envelope, cli_preflight
+from godot_qa_toolkit import cli_envelope, cli_preflight
 
 
 def _gherkin_compile(args: argparse.Namespace) -> int:
     from pathlib import Path as _P
 
-    from .gherkin.addon import AddonError
-    from .gherkin.compile import compile_feature
-    from .gherkin.run import gherkin_error_envelope
-    from .gherkin.suite import (SuiteError, compile_keys_auto_suite,
+    from godot_qa_toolkit.gherkin.addon import AddonError
+    from godot_qa_toolkit.gherkin.compile import compile_feature
+    from godot_qa_toolkit.gherkin.run import gherkin_error_envelope
+    from godot_qa_toolkit.gherkin.suite import (SuiteError, compile_keys_auto_suite,
                                compile_keys_to_suite,
                                preflight_and_resolve_keys)
 
@@ -108,9 +108,9 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
     错误抢占。纯本地检查，零 Godot 进程。返回 int 表示已完成的错误响应。"""
     from pathlib import Path as _P
 
-    from .gherkin.addon import AddonError
-    from .gherkin.run import GherkinRunError, gherkin_error_envelope, replay_check
-    from .gherkin.suite import SuiteError, ensure_suite_dir_in_project
+    from godot_qa_toolkit.gherkin.addon import AddonError
+    from godot_qa_toolkit.gherkin.run import GherkinRunError, gherkin_error_envelope, replay_check
+    from godot_qa_toolkit.gherkin.suite import SuiteError, ensure_suite_dir_in_project
     root = getattr(args, "directory", None) or args.project_root
     root_p = _P(root)
     if getattr(args, "suite_dir", None):
@@ -145,7 +145,7 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
         elif getattr(args, "gherkin_probe_keys", None):
             keys = [k.strip() for k in str(args.gherkin_probe_keys).split(",")
                     if k.strip()]
-            from .gherkin.addon import compile_preflight, resolve_feature
+            from godot_qa_toolkit.gherkin.addon import compile_preflight, resolve_feature
             compile_preflight(root)
             for k in keys:
                 resolve_feature(root, k)
@@ -157,10 +157,10 @@ def _gherkin_domain_precheck(args: argparse.Namespace) -> int | None:
     return None
 
 def cmd_gherkin(args: argparse.Namespace) -> int:
-    from .gherkin.run import GherkinRunError, gherkin_error_envelope, run_suite
-    from .gherkin.suite import (SuiteError, parse_probe_keys,
+    from godot_qa_toolkit.gherkin.run import GherkinRunError, gherkin_error_envelope, run_suite
+    from godot_qa_toolkit.gherkin.suite import (SuiteError, parse_probe_keys,
                                 run_gherkin_probe, run_suite_dir)
-    from .gutexec import perf
+    from godot_qa_toolkit.gutexec import perf
 
     if args.gherkin_command == "compile":
         return _gherkin_compile(args)
@@ -190,7 +190,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
     # §SPEC-079 B：启动校验不在入口静态拦截（无 godot CI 形态的 mocked
     # 用例不得在 mock 生效前被打回），真实拉起点的 spawn_godot 统一把
     # 内核级启动失败转 BinaryConfigError，由下方领域 JSON 出口收口。
-    from .gutexec.engine import BinaryConfigError
+    from godot_qa_toolkit.gutexec.engine import BinaryConfigError
     probe_keys = getattr(args, "gherkin_probe_keys", None)
     suite_dir_arg = getattr(args, "suite_dir", None)
     if args.gherkin_command == "run" and (probe_keys or suite_dir_arg):
@@ -224,12 +224,12 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
                                     or probe["skipped_reason"]},
                         "failures": [{"reason": probe["skipped_reason"]}]})
                 # SEE-1772 §SPEC-007 I10：信封组装收口 gherkin 公开单源。
-                from .gherkin.run import gherkin_result_envelope
+                from godot_qa_toolkit.gherkin.run import gherkin_result_envelope
                 return cli_envelope._emit(gherkin_result_envelope(
                     probe, ok_field='suite_ok'))
             record = run_suite_dir(args.project_root, suite_dir_arg,
                                    timeout_s=args.timeout)
-            from .gherkin.run import gherkin_result_envelope
+            from godot_qa_toolkit.gherkin.run import gherkin_result_envelope
             return cli_envelope._emit(gherkin_result_envelope(record))
         except (perf.BudgetWaitTimeoutError,
                 perf.BudgetUnavailableError) as e:
@@ -258,7 +258,7 @@ def cmd_gherkin(args: argparse.Namespace) -> int:
         })
     try:
         if args.gherkin_command == "mutate":
-            from .gherkin.mutate_runner import run_mutate
+            from godot_qa_toolkit.gherkin.mutate_runner import run_mutate
             envelope = run_mutate(
                 args.directory if args.directory else args.project_root,
                 args.key, timeout_s=args.timeout, use_worker=args.worker)
@@ -290,7 +290,7 @@ def _gherkin_import_cache_gate(args: argparse.Namespace,
     关断），失败原因指向导入缓存缺失本身——不再只有 validator 的
     `V2: harness smoke_check red`（A-081 起点）。非 Godot 目录无此门。
     `root` 缺省用 `args.project_root`（CR-2：directory 形态传实际根）。"""
-    from .gutexec import SlotProvisionError, require_import_cache
+    from godot_qa_toolkit.gutexec import SlotProvisionError, require_import_cache
 
     try:
         require_import_cache(

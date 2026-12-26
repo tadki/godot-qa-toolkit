@@ -7,6 +7,7 @@ warning（既有路径已具名/惰性构建）。默认 run 有 error 即停并
 （不跑任何重活）；dry-run 永不阻断只披露。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb
 
@@ -211,7 +212,7 @@ def test_map_preview_fresh_with_cwd_relative_target(tmp_path, monkeypatch):
 
     root = _healthy_project(tmp_path, monkeypatch)
     target = _write(root, "utils/calc.gd", "extends RefCounted\n")
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
     # §SPEC-029：宇宙全集绑定（autoload/game.gd 为生产文件）
     write_map(root, {"utils/calc.gd": [], "autoload/game.gd": []})
     monkeypatch.chdir(tmp_path)  # CWD≠root
@@ -228,7 +229,7 @@ def test_map_preview_stale_reason_prefix_named(tmp_path, monkeypatch):
     from godot_qa_toolkit.attrmap.map_status import map_preview_state
 
     root = _healthy_project(tmp_path, monkeypatch)
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
     write_map(root, {"utils/calc.gd": []})
     _write(root, "utils/calc.gd", "extends RefCounted\n# drift\n")
     monkeypatch.chdir(tmp_path)

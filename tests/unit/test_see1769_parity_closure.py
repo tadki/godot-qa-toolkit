@@ -10,6 +10,7 @@
 - 车道行数之和与 closure 基线相等（不手造空 lanes）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -19,7 +20,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
 GOOD_SRC = (

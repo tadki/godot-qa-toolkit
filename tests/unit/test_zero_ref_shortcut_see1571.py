@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
@@ -57,7 +58,7 @@ def _write_zero_ref_project(tmp_path: Path, source: str = GD_TARGET) -> tuple[st
     """SEE-1581 口径：新鲜映射明确说"无测试"（映射说零 → 零引用短路）。
 
     无映射的全脸默认不再短路（安全零配置），故零引用语义由映射承载。"""
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
     proj = tmp_path / "proj"
     (proj / "tests" / "unit").mkdir(parents=True)
     (proj / "tests" / "unit" / "test_other.gd").write_text(
@@ -72,7 +73,7 @@ def _write_zero_ref_project(tmp_path: Path, source: str = GD_TARGET) -> tuple[st
 
 
 def _write_scoped_project(tmp_path: Path) -> tuple[str, str]:
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
     proj = tmp_path / "proj"
     (proj / "tests" / "unit" / "save").mkdir(parents=True)
     (proj / "tests" / "unit" / "save" / "test_save.gd").write_text(
@@ -192,7 +193,7 @@ class TestRuntimeTruthBlindSpot:
             self, tmp_path, monkeypatch):
         """④ 的 24 个静态盲点口径：静态说零引用、运行时映射说有测试 →
         真值选面必须照跑（零引用短路以映射为准，不再误杀）。"""
-        from attribution_fixtures import write_map
+        from tests.unit.attribution_fixtures import write_map
         proj = tmp_path / "proj"
         (proj / "tests" / "unit").mkdir(parents=True)
         (proj / "tests" / "unit" / "test_other.gd").write_text(
@@ -284,7 +285,7 @@ class TestReportCompleteness:
         scoped.write_text(GD_TARGET)
         zero_ref = proj / "lonely.gd"
         zero_ref.write_text(GD_TARGET)
-        from attribution_fixtures import write_map
+        from tests.unit.attribution_fixtures import write_map
         write_map(proj, {"calc.gd": ["test_save.gd::test_ok"],
                          "lonely.gd": []})
         monkeypatch.setattr(executor, "_worker_pool", _SerialPool)

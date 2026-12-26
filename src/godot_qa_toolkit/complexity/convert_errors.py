@@ -12,7 +12,7 @@ from __future__ import annotations
 import keyword
 import re
 
-from .sanitizer import sanitize_python_ir
+from godot_qa_toolkit.complexity.sanitizer import sanitize_python_ir
 
 CONVERT_ERROR = "convert_error"
 CONVERT_ERROR_PREFIX = "convert_error:"
@@ -114,7 +114,7 @@ def convert_and_validate(gd_source: str, file_label: str
     """
     from gdtoolkit.gd2py import convert_code
 
-    from ..grammar_override import GrammarDriftError
+    from godot_qa_toolkit.grammar_override import GrammarDriftError
 
     try:
         python_code = convert_code(gd_source)

@@ -10,8 +10,8 @@ import json
 import math
 from pathlib import Path
 
-from .errors import MeasurementError
-from .shadowio import _read_hits_merged
+from godot_qa_toolkit.measurement.errors import MeasurementError
+from godot_qa_toolkit.measurement.shadowio import _read_hits_merged
 
 
 _FAIL_LANES = ("timeout", "run_error", "vacuous", "no_probe_fired",
@@ -33,7 +33,7 @@ def _crap_emit(records: list, lanes: dict, recipe_hash: str, rel: str,
                entry: dict, *, state: str, covered: int | None = None,
                total: int | None = None,
                coverage_semantics: str = _SEM_STATEMENT) -> None:
-    from ..risk.contract import build_shadow_record
+    from godot_qa_toolkit.risk.contract import build_shadow_record
 
     scope = entry.get("lex_scope") or []
     records.append(build_shadow_record(
@@ -180,7 +180,7 @@ def _crap_records_for_report(unions, prepared, recipe_hash,
                              baseline_records: dict | None = None):
     """§SPEC-053：函数级 CRAP 记录——union 行集（C/I）与 registry 的
     identity/CC 按 fid 连接；任何失败/无分母车道一律 score=None。"""
-    from ..risk.formula import CRAP_LINE_VERSION
+    from godot_qa_toolkit.risk.formula import CRAP_LINE_VERSION
 
     by_file = {u["file"]: u for u in unions}
     records: list[dict] = []

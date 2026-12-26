@@ -18,16 +18,16 @@ certification.status="not_certified"——单轮 exploratory，WP5 拥有双轮�
 """
 
 from __future__ import annotations
-from ..digest import sha256_text
+from godot_qa_toolkit.digest import sha256_text
 
 import time
 from pathlib import Path
 
-from ..gherkin.run import (  # noqa: F401 — 跨域接缝再导出（D3 钉死，测试打桩面）
+from godot_qa_toolkit.gherkin.run import (  # noqa: F401 — 跨域接缝再导出（D3 钉死，测试打桩面）
     GherkinRunError,
     replay_check,  # noqa: F401
 )
-from ..gherkin.suite import (
+from godot_qa_toolkit.gherkin.suite import (
     SuiteError,
     cleanup_suite_dir,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
     snapshot_main,  # noqa: F401 — 同上
@@ -35,7 +35,7 @@ from ..gherkin.suite import (
     create_suite_dir,  # noqa: F401 — 同上
     reconcile,  # noqa: F401 — 同上
 )
-from ..coverage.evidence import (
+from godot_qa_toolkit.coverage.evidence import (
     build_bundle,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
     build_run_record,  # noqa: F401 — 同上
     clear_sink,  # noqa: F401 — 同上
@@ -45,34 +45,34 @@ from ..coverage.evidence import (
     write_bundle,  # noqa: F401 — 同上
     write_run_record,  # noqa: F401 — 同上
 )
-from ..coverage.runner import (
+from godot_qa_toolkit.coverage.runner import (
     instrument,  # noqa: F401 — 跨域接缝再导出（D3 钉死）
     instrument_blocks,  # noqa: F401 — 同上
     read_hits,  # noqa: F401 — SEAM_TARGETS probe_hits 接缝属性
     rewrite_call_sites,  # noqa: F401 — 同上
 )
-from ..coverage.union import arm_record_from_bundle, union_file
-from ..gutexec.engine import GlobalGodotGate  # noqa: F401 — 跨域接缝再导出（D3 钉死）
-from ..gutexec.engine import (  # noqa: F401 — 同上
+from godot_qa_toolkit.coverage.union import arm_record_from_bundle, union_file
+from godot_qa_toolkit.gutexec.engine import GlobalGodotGate  # noqa: F401 — 跨域接缝再导出（D3 钉死）
+from godot_qa_toolkit.gutexec.engine import (  # noqa: F401 — 同上
     BinaryConfigError,
     godot_command,
     spawn_godot,
 )
-from .recipe import verify_recipe
-from .errors import MeasurementError
-from .intolerance import _parse_intolerant_config
-from .baseline import (
+from godot_qa_toolkit.measurement.recipe import verify_recipe
+from godot_qa_toolkit.measurement.errors import MeasurementError
+from godot_qa_toolkit.measurement.intolerance import _parse_intolerant_config
+from godot_qa_toolkit.measurement.baseline import (
     _parse_baseline_failures,
     gutconfig_face_args,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
 )
-from .backup import (
+from godot_qa_toolkit.measurement.backup import (
     file_key8,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
     batch_sink_name,  # noqa: F401 — 历史再导出（tests 自 orchestrator 导入）
     _rel_within_root,
     _backup_base,  # noqa: F401 — E4a 账登记 patch 缝
     _recover_stale_backups,
 )
-from .probe_templates import (  # noqa: F401 — 模板常量属插桩面，orchestrator 流程仍消费
+from godot_qa_toolkit.measurement.probe_templates import (  # noqa: F401 — 模板常量属插桩面，orchestrator 流程仍消费
     _AUTOLOAD_NAME,
     _FLUSHER_GD,
     _FLUSHER_RELPATH,
@@ -82,7 +82,7 @@ from .probe_templates import (  # noqa: F401 — 模板常量属插桩面，orch
     _patch_autoload,
 )
 
-from .crapbuild import (
+from godot_qa_toolkit.measurement.crapbuild import (
     _SEM_STATEMENT,
     _cause_tail,  # noqa: F401 — E4a 账登记 patch 缝
     _attach_limitation_reasons,
@@ -90,12 +90,12 @@ from .crapbuild import (
     _load_baseline_report,
     _unstable_keys,
 )
-from .instrument import (
+from godot_qa_toolkit.measurement.instrument import (
     _algo_used,
     _prepare_target_file,
 )
-from .arms import execute_arms
-from .attribution import (
+from godot_qa_toolkit.measurement.arms import execute_arms
+from godot_qa_toolkit.measurement.attribution import (
     _attribution_section,
     _tests_face_map,
 )
@@ -133,7 +133,7 @@ def _prepare_targets(root: Path, target_files: list[str], *, recipe_hash: str,
     causal_sites: list[dict] = []
     for path_str in target_files:
         if renew_deadline is not None and time.monotonic() >= renew_deadline:
-            from ..map_errors import MapContractError
+            from godot_qa_toolkit.map_errors import MapContractError
 
             raise MapContractError(
                 f"renewal budget exceeded during stage 'instrument "
@@ -177,7 +177,7 @@ def _scope_complete(scope_roots: list[str] | None,
     全部 .gd 时，union/评分的 comparable 一律降为 false 并给原因。"""
     if not scope_roots:
         return True
-    from ..source_io import enumerate_gd_files
+    from godot_qa_toolkit.source_io import enumerate_gd_files
     scope_files = set(enumerate_gd_files(scope_roots))
     return scope_files <= {str(Path(tf)) for tf in target_files}
 
@@ -418,7 +418,7 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
         raise MeasurementError(f"recipe invalid: {reason}")
     if not target_files:
         raise MeasurementError("no target files given")
-    from .recipe import recipe_hash as _pristine_recipe_hash
+    from godot_qa_toolkit.measurement.recipe import recipe_hash as _pristine_recipe_hash
     # C3-R22（D3/QA-R2）：pristine 面 = 磁盘树 raw hash，**不含 toolchain**
     # （godot_version 随 GQT_GODOT_BIN 有无变化）——与
     # truth_select._fresh_recipe_hash 的剥离口径一致，pristine 在无 bin
@@ -427,7 +427,7 @@ def _measure_inputs(project_root, target_files, recipe, baseline_failures,
         {k: v for k, v in recipe.items()
          if k not in ("recipe_hash", "toolchain")})
     if inject_toolchain:
-        from .toolchain import inject_toolchain
+        from godot_qa_toolkit.measurement.toolchain import inject_toolchain
         recipe = inject_toolchain(root, recipe)
     return {
         "t_command": t_command, "root": root,
@@ -468,13 +468,13 @@ def _measure_stage(root, target_files, recipe_hash, block_compress,
     # roots 下全部 `.gd`（`_gd_targets_under_roots`，不看范围规则），隐藏
     # /测试/被排除目录里的目标不在生产面，但本次确会改写；两面的残留都
     # 必须具名拒绝。（§SPEC-012①：前导收敛单一入口 require_clean_stage_face。）
-    from .backup import require_clean_stage_face
+    from godot_qa_toolkit.measurement.backup import require_clean_stage_face
     require_clean_stage_face(
         root, recovered=recovered, rewrite_face=target_files,
         hook_relpaths=(_FLUSHER_RELPATH, _PRE_HOOK_RELPATH,
                        _ATTR_CTX_RELPATH))
     # §SPEC-059a：报告 algo 与实际缓存键同源（flags/4-pid / blocks/6）
-    from . import prepcache
+    from godot_qa_toolkit.measurement import prepcache
     base_algo = (prepcache.PROBE_ALGO_VERSION if block_compress
                  else "flags/4-pid")
     algo_used = _algo_used(base_algo, test_attribution, attribution_causal)
@@ -555,7 +555,7 @@ def fail_on_red_baseline() -> bool:
     并披露 excluded_tests；只有显式开启才短停（Stryker 式）。
     SEE-1773 A3：CLI 旗标经 run_switches 会话槽显式注入，优先于 env；
     env 回退保留用户 shell 与测试注入面。"""
-    from ..run_switches import session_fail_on_red_baseline
+    from godot_qa_toolkit.run_switches import session_fail_on_red_baseline
     explicit = session_fail_on_red_baseline()
     if explicit is not None:
         return explicit
@@ -667,9 +667,9 @@ def run_measurement(project_root: "str | Path",
     SEE-1802 2B（§2.5）：探针锁外问 perf 钳生效两臂宽；--arms-parallel
     消费计划并行/退串行结果（生效为 False 时执行与披露一致）；租约
     覆盖双臂执行，先收尾后放租约。"""
-    from .backup import probe_rw_lock
-    from ..gutexec import perf as _perf
-    from ..gutexec.diagnostics_ledger import clear as _ledger_clear
+    from godot_qa_toolkit.measurement.backup import probe_rw_lock
+    from godot_qa_toolkit.gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import clear as _ledger_clear
     _ledger_clear("measurement")  # §SPEC-010：当次 run 从零累积（跨 run 零泄漏）
 
     perf_plan = _perf.measure_entry_gate(project_root, kwargs)
@@ -706,7 +706,7 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
                             renew_budget_source: str = "") -> dict:
     """measurement 双源批式编排，产出 measurement-report/3（分解见
     _measure_inputs/_measure_stage/_measure_arms/_measure_crap/_measure_emit）。"""
-    from ..stagetiming import StageClock
+    from godot_qa_toolkit.stagetiming import StageClock
     clock = StageClock()
     t_total = time.monotonic()
     with clock.stage("planning"):
@@ -730,7 +730,7 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
             # ——占位臂 state=disabled；默认路径已恢复双臂（原子化完成）。
             # SEE-1623 H4：暂停契约与归属模式解耦的历史保留——显式暂停
             # 时无论归属开关如何都只跑 gut_full 单臂。
-            from .arms import run_arm
+            from godot_qa_toolkit.measurement.arms import run_arm
             arm_a = run_arm(
                 "gut_full", root=Path(root), recipe=inp["recipe"],
                 timeout_s_source=timeout_source,
@@ -791,7 +791,7 @@ def _run_measurement_locked(project_root: str | Path, target_files: list[str],
                          attr_section)
     # §SPEC-010（工作项 G）：当次 run 各腿的引擎诊断（公用入口单源，跨腿
     # 同文本去重）落报告顶层；判定不消费，无诊断零键增量。
-    from ..gutexec.diagnostics_ledger import snapshot as _ledger_snapshot
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import snapshot as _ledger_snapshot
     if _diag_out := _ledger_snapshot("measurement"):
         report["gut_diagnostics"] = _diag_out
         # SEE-1728 G-R8：出口只复制不清空——map-update 的回退重建与变异
@@ -813,7 +813,7 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
     不变（gut_face.dirs 原样保留，过滤发生在消费侧）。SEE-1769：
     条目/面目录形态归一为相对路径；子目录排除保留父目录（脚本面在
     `exclusion_face.gut_face_gut_args` 收窄）。"""
-    from .exclusion_face import gut_dirs_after_exclusions as _canon_dirs
+    from godot_qa_toolkit.measurement.exclusion_face import gut_dirs_after_exclusions as _canon_dirs
 
     return _canon_dirs(recipe)
 
@@ -824,14 +824,14 @@ def gut_dirs_after_exclusions(recipe: dict) -> list[str]:
 # baseline 不 import orchestrator，不形成回接（arms/runner 已改调
 # baseline 公共家；既有 orchestrator 名字直调/身份钉经本再导出命中
 # 同一函数对象）。
-from .baseline import acquire_lazy_baseline  # noqa: E402,F401 — 再导出（唯一实现在 measurement/baseline，P4b r2.7；身份钉经本名命中）
+from godot_qa_toolkit.measurement.baseline import acquire_lazy_baseline  # noqa: E402,F401 — 再导出（唯一实现在 measurement/baseline，P4b r2.7；身份钉经本名命中）
 
 
 def _performance(root: Path, probe_keys: list[str] | None,
                  timeout_s: int) -> dict:
     """W4 gherkin 成本探针（缺省 aidomain_integration）——私有目录管线
     实测「编译 + 执行」墙钟，写入 performance.gherkin_probe。"""
-    from ..gherkin.suite import run_gherkin_probe
+    from godot_qa_toolkit.gherkin.suite import run_gherkin_probe
     keys = probe_keys if probe_keys else ["aidomain_integration"]
     try:
         probe = run_gherkin_probe(root, keys, timeout_s=timeout_s)

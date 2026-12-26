@@ -21,8 +21,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from ..digest import canonical_sha256
-from ..map_errors import MapContractError, MapLockWaitTimeoutError
+from godot_qa_toolkit.digest import canonical_sha256
+from godot_qa_toolkit.map_errors import MapContractError, MapLockWaitTimeoutError
 
 LEDGER_DIR_REL = ".qa-cache/ledger-v1"
 LEDGER_HEADS_SCHEMA = "gqt-ledger-heads/1"
@@ -134,12 +134,12 @@ def make_record(project_root: str, *, lane: str, arm: str, identity: str,
     单源在 ledger_key；本函数只做装配与边界校验，避免存储层重复实现）。
     ``gd_index``/``sha_cache`` 透传给输入超集收集（批量写回必须共享同
     一索引与摘要缓存——绝不逐记录重建索引，H-1）。"""
-    from .ledger_key import collect_record_inputs, compute_record_key
+    from godot_qa_toolkit.attrmap.ledger_key import collect_record_inputs, compute_record_key
 
     root = str(Path(project_root).resolve())
     if env_subkey is None:
         if env_subkey_provider is None:
-            from .ledger_key import env_subkey_provider as _default_provider
+            from godot_qa_toolkit.attrmap.ledger_key import env_subkey_provider as _default_provider
             env_subkey_provider = _default_provider
         env_subkey = env_subkey_provider(root, arm, lane)
     inputs = collect_record_inputs(

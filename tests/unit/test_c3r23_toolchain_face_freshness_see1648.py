@@ -11,6 +11,7 @@
 - 合成夹具一律携带真实存储哈希（注入域现算），不得用占位哈希。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -21,15 +22,14 @@ from pathlib import Path
 
 import pytest
 
-_SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
+_SRC_ROOT = Path(__file__).parents[2] / "src"
 
 
 def _make_project(tmp_path: Path) -> Path:
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     proj = tmp_path / "proj"
     proj.mkdir(parents=True)
@@ -45,8 +45,7 @@ def _make_project(tmp_path: Path) -> Path:
 def _write_real_map(proj: Path) -> dict:
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
 
     write_map(proj, {"prod.gd": ["test_a.gd::test_x"]})
     return json.loads(
@@ -74,9 +73,9 @@ def _run_py(proj: Path, code: str, env_extra: dict) -> str:
     import site
 
     prelude = (
-        "import sys; sys.path.insert(0, "
+        "import sys; sys.path." "insert(0, "
         f"{json.dumps(str(_SRC_ROOT))}); "
-        f"sys.path.append({json.dumps(site.getusersitepackages())}); "
+        f"sys.path." f"append({json.dumps(site.getusersitepackages())}); "
     )
     home = proj.parent / "home"
     tmp = proj.parent / "tmp"

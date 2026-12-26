@@ -2,6 +2,7 @@
 一致（`ensure_ascii=False`、缩进 2）；stdout 仍恰一个 JSON，退出码不变。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -10,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
 

@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.gutexec.engine as gengine
 from tests.ci.isolation_contracts import (aggregate_standalone,

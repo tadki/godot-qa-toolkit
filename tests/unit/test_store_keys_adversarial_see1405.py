@@ -12,6 +12,7 @@ SEE-1463 §SPEC-003：v1 resume（resume.py）物理删除——resume 侧 key �
 timing 部分保留。
 """
 
+
 from __future__ import annotations
 
 import hashlib

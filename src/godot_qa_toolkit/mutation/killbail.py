@@ -26,7 +26,7 @@ SELECT_ROOT = ".gqt-attr-select"  # 与 truth_select.SELECT_ROOT 同值（字符
 # 宿主↔Python marker 契约与顺序执行旋钮（chunk 大小、等待上限）是宿主
 # GDScript 脚本的协议词汇，定义体物理迁至叶包 ``gutexec.host_gd``（SEE-1679
 # M3 零行为抽取）；本模块按名再导出，``killbail.*`` 旧命名空间与值不变。
-from ..gutexec.host_gd import (  # noqa: E402,F401 — 协议单源再导出
+from godot_qa_toolkit.gutexec.host_gd import (  # noqa: E402,F401 — 协议单源再导出
     BAIL_MARKER,
     DEFAULT_BAIL_CHUNK,
     DEFAULT_HOST_WAIT_MS,
@@ -200,8 +200,8 @@ def kill_history(project_root: str, target_file: str) -> "dict[str, int]":
     不参与调度。任何读失败/损坏/无条目 = 该数据缺席（诚实降级 → 确定性
     原序），绝不抛出。"""
     import json
-    from ..timing import project_relative
-    from .resume2 import RESUME_V2_DIRNAME
+    from godot_qa_toolkit.timing import project_relative
+    from godot_qa_toolkit.mutation.resume2 import RESUME_V2_DIRNAME
     try:
         rel = project_relative(project_root, target_file)
         base = Path(project_root) / ".qa-cache" / RESUME_V2_DIRNAME

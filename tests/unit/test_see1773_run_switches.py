@@ -12,6 +12,7 @@ import os
 
 import pytest
 
+
 from godot_qa_toolkit import run_switches as rs
 from godot_qa_toolkit.cli import main as cli_main
 
@@ -147,7 +148,7 @@ def _toy_repo(tmp_path):
         "Feature: F\n  Scenario Outline: s\n    Then hp is <left>\n"
         "    # types: <hp>:int, <left>:numeric\n    Examples:\n"
         "      | hp | left |\n      | 10 | 7    |\n", encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     for argv in (["init", "-q"], ["add", "-A"],
                  ["-c", "user.name=t", "-c", "user.email=t@l",

@@ -7,6 +7,7 @@
   登记不串块（M2）、引擎额度让路具名同形（L-a）。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -19,7 +20,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser

@@ -11,13 +11,14 @@
 （S11 / S4 / S9 等多条 FAIL），在 `d961ccd` 及之后为绿。
 """
 
+
 from __future__ import annotations
 
 import subprocess
 import sys
 from pathlib import Path
 
-CHECKER = (Path(__file__).resolve().parents[1] / "integration"
+CHECKER = (Path(__file__).parents[1] / "integration"
            / "check_see1654_structure.py")
 
 

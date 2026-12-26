@@ -7,6 +7,7 @@
     → 调用方信封 exit 1），不再裸 AttributeError。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_source as ams
 

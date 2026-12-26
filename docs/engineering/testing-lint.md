@@ -110,6 +110,25 @@ python3 tests/arch/see1771_scc/graph_scan.py --out /tmp/archi-see1782-g.json
 python3 tests/arch/see1771_scc/replay_scc.py --graph /tmp/archi-see1782-g.json --require-clean
 ```
 
+## SEE-1819 新增 lint 条目（Bazel 适配）
+
+- **不改 `sys.path`**：测试/工具/基准代码不得自己 `sys.path.insert/append/extend`
+  （`src`、`tests`、`benchmarks` 全树零命中）。Bazel 的 runfiles 与 `PYTHONPATH`
+  已把包树与第三方依赖摆到正确位置。
+- **不对 `__file__` 做 `resolve()`/`absolute()`/`realpath()`**：测试找文件走
+  runfiles 树内相对路径（`Path(__file__).parents[...]` 直接取，不做解析）。
+- **每测试文件 18 条上限与存量基线只降不升**：`tests/test_count_baseline_see1819.txt`
+  （`<上限> <路径>` 按路径升序），规则单一源 `tests/support/see1819_cap_rule.py`；
+  原生核对 `PYTHONPATH="$PWD/src" python3 tools/lint/see1819_cap.py`，并且每个测试
+  目标收集期都会强制该规则（新增文件 >18 条即红）。两个超过 80 条的文件
+  （`test_canonical_input_contract_see1546.py` 244 条、`test_see1811_harden_perf_cov.py`
+  89 条）已按 ≤18 条拆分为 `*_partNN.py`，不占基线名额。
+- **三道静态门也是 Bazel 目标**：`//:ruff_f821_test`（锁内 `ruff==0.17.7`）、
+  `//:import_gate_test`（compileall + 全叶子 `gqt --help`）、`//:complexity_gate_test`
+  （`tests/fixtures/complex.gd` `--warn 10 --max 15`）；都可负控变红。
+- **新鲜度三目标**：`//:gazelle_test`、`//:requirements_test`、
+  `//:gazelle_python_manifest_test`（`alias` 对齐官方 `:gazelle_python_manifest.test`）。
+
 ## 未定义名静态门（F821）
 
 位置是 `ci-pytest.yml` 的 `pytest-unit` 作业：安装之后、导入检查之前跑下面这条

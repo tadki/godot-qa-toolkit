@@ -21,8 +21,8 @@ import os
 import re
 from pathlib import Path
 
-from ..digest import canonical_sha256, sha256_file, sha256_text
-from ..gherkin.addon import normalize_feature_key
+from godot_qa_toolkit.digest import canonical_sha256, sha256_file, sha256_text
+from godot_qa_toolkit.gherkin.addon import normalize_feature_key
 
 RECIPE_VERSION = "measurement-suite/3"
 _GUTCONFIG = ".gutconfig.json"
@@ -138,7 +138,7 @@ def _recipe_gut_face(gutconfig: dict, dirs: list[str],
     执行**——被排除目录从 dirs 生效面剔除（下游 -gdir 单源继承）。
     §SPEC-053：生效面归一为完整 `res://` 形态（`_res_dir`——命名空间
     归一唯一完成点）。"""
-    from .classify import tests_exclude_entries
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
 
     excl_dirs, _excl_feats = tests_exclude_entries(root)
     excluded_scope_dirs = {_norm_dir(str(e.get("value") or ""))
@@ -234,7 +234,7 @@ def _recipe_gherkin_face(features: list, feature_count: int,
                      if x["scope"] == "gherkin_feature"}
     # §SPEC-031（R5）：scope 规则 tests.exclude 的 feature key 同样在
     # face 级剔除（与 CLI exclusions 合流，单源生效）。
-    from .classify import tests_exclude_entries
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
 
     _sd, scope_feats = tests_exclude_entries(root)
     excluded_keys |= {str(e.get("value") or "") for e in scope_feats}
@@ -309,7 +309,7 @@ def _probe_toolchain(project_root: Path) -> "dict[str, str]":
     import shutil as _shutil
     import subprocess
 
-    from ..gutexec.engine import run_godot
+    from godot_qa_toolkit.gutexec.engine import run_godot
 
     global _TOOLCHAIN_CACHE
     if _TOOLCHAIN_CACHE is not None:
@@ -335,14 +335,14 @@ def _probe_toolchain(project_root: Path) -> "dict[str, str]":
             break
     out["gut_version"] = gut_ver
     try:
-        from .. import __version__ as _gqt_ver
+        from godot_qa_toolkit import __version__ as _gqt_ver
     except Exception:
         _gqt_ver = None
     out["gqt_version"] = str(_gqt_ver) if _gqt_ver else \
         "sha256:" + hashlib.sha256(
             Path(__file__).read_bytes()).hexdigest()[:16]
     try:
-        from ..gherkin import OPS_VERSION as _ops
+        from godot_qa_toolkit.gherkin import OPS_VERSION as _ops
     except Exception:
         _ops = "unknown"
     out["ops_version"] = str(_ops)
@@ -379,7 +379,7 @@ def _project_face(project_root: Path) -> dict:
 def _source_classification_summary(root: Path) -> dict:
     """§SPEC-031（v8）范围摘要进 recipe：规则文件 sha/默认发现披露/
     宇宙计数/排除统计——规则文件进 recipe（内容变更 → 失配全量）。"""
-    from .classify import scope_summary
+    from godot_qa_toolkit.measurement.classify import scope_summary
 
     return scope_summary(root)
 
@@ -413,7 +413,7 @@ def build_recipe(
         return None, error
     # §SPEC-031（v8）：范围规则先行——路径拼错/白名单为空 → 具名失败
     # （清单必须闭合才可建图）。
-    from .classify import ScopeError, scope_summary
+    from godot_qa_toolkit.measurement.classify import ScopeError, scope_summary
 
     try:
         scope_summary(root)
@@ -665,8 +665,8 @@ def load_intolerant_config(it_path, tool: str = "measure.run") -> tuple:
     # 解析器（orchestrator._parse_intolerant_config，§SPEC-065 全量校验
     # 含 gherkin_scenarios/退役键拒绝）——形态不符在入口即拒，不等建图
     # 腿；单一校验出处，不再手写第二份。
-    from .intolerance import _parse_intolerant_config
-    from .errors import MeasurementError
+    from godot_qa_toolkit.measurement.intolerance import _parse_intolerant_config
+    from godot_qa_toolkit.measurement.errors import MeasurementError
     try:
         _parse_intolerant_config(it_doc)
     except MeasurementError as e:

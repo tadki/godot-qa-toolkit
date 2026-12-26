@@ -12,6 +12,7 @@
   高，归 QA 真机，见交付评论清单）。
 """
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb
 from godot_qa_toolkit.attrmap import map_source as ams
@@ -26,10 +27,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 PARSE_ERROR_STDERR = (
     'ERROR: Failed to load script "res://gherkin/generated/'
@@ -95,9 +95,9 @@ class TestGR8LedgerSurvivesRunMeasurement:
         note_leg_diagnostics）：报告落键，且**出口后 ledger 留存**——
         map-update 回退重建的命令面（G-R1 落点）由此读得到。"""
         from godot_qa_toolkit.measurement import shadowio
-        orch_mod = importlib.import_module("test_btidy_char_run_measurement")
+        orch_mod = importlib.import_module("tests.unit.test_btidy_char_run_measurement")
         wiring = types.SimpleNamespace()
-        mod = importlib.import_module("test_btidy_char_run_measurement")
+        mod = importlib.import_module("tests.unit.test_btidy_char_run_measurement")
 
         seen = mod._wire(monkeypatch, tmp_path)
 

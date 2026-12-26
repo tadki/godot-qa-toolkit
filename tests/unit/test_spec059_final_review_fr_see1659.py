@@ -5,6 +5,7 @@
 （决策 19：身份/指纹由真实产物派生）。
 """
 
+
 from __future__ import annotations
 
 import json

@@ -1,0 +1,39 @@
+# GENERATED FILE - DO NOT EDIT!
+#
+# To update this file, run:
+#   bazel run //:gazelle_python_manifest.update
+
+---
+manifest:
+  modules_mapping:
+    colorama: colorama
+    docopt: docopt_ng
+    gdtoolkit: gdtoolkit
+    gherkin: gherkin_official
+    iniconfig: iniconfig
+    lark: lark
+    mako: mako
+    mando: mando
+    markupsafe: markupsafe
+    packaging: packaging
+    parse: parse
+    parse_type: parse_type
+    pluggy: pluggy
+    py: pytest
+    pygments: pygments
+    pytest: pytest
+    pytest_bazel: pytest_bazel
+    pytest_bdd: pytest_bdd
+    pytest_jsonreport: pytest_json_report
+    pytest_metadata: pytest_metadata
+    pytest_randomly: pytest_randomly
+    pytest_timeout: pytest_timeout
+    radon: radon
+    regex: regex
+    ruff: ruff
+    six: six
+    typing_extensions: typing_extensions
+    yaml: pyyaml
+  pip_repository:
+    name: pypi
+integrity: 5eeddfbf60a113164d4047c8fee5cf5536c2b83a069f3489029a16df5c017781

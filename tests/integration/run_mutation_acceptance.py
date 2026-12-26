@@ -21,6 +21,7 @@
         [--target utils/csv_tmap_parser.gd] [--budget 2] [--godot-bin PATH] [--out OUT]
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -34,12 +35,12 @@ import time
 import traceback
 from pathlib import Path
 
-from run_see1589_benchmark import (DEFAULT_GODOT, REPO, SRC, _env,
+from tests.integration.run_see1589_benchmark import (DEFAULT_GODOT, REPO, SRC, _env,
                                    _map_line_coverage, _sites)
-import run_see1589_e2e as e2e
+import tests.integration.run_see1589_e2e as e2e
 
 API = [sys.executable, "-m", "godot_qa_toolkit.cli"]
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).parent
 DEFAULT_MATRIX = HERE / "mutation_acceptance_matrix.json"
 PROFILES = ("matrix", "zero-config", "fault-injection", "output-contract",
             "equivalence", "final-e2e")

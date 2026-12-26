@@ -1,0 +1,35 @@
+# SEE-1819 §SPEC-A20：新 workflow 试跑（不设必需；现有 ci-pytest.yml 与
+# ci-realmachine.yml 一个字不动）。只对本阶段 PR（shared/SEE-1819）与手动
+# 触发生效。job 名固定 `Fast pytest (affected)`——Bazel 原生选测：改了什么
+# 只跑受影响的目标。
+name: ci-bazel
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  affected-fast-pytest:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'shared/SEE-1819'
+    name: Fast pytest (affected)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Bazel 8.9.0
+        uses: bazel-contrib/setup-bazel@0.8.5
+        with:
+          bazelisk-cache: true
+          disk-cache: true
+          repository-cache: true
+          bazel-version: 8.9.0
+
+      - name: Bazel test（快车道 · 受影响目标）
+        run: bazel test --test_tag_filters=-real_godot //... --test_output=summary

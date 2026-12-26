@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..gutexec.engine import godot_command
+from godot_qa_toolkit.gutexec.engine import godot_command
 
 def inject_toolchain(root: Path, recipe: dict) -> dict:
     """PR-A L1 预留的编排器职责：测量时注入真实 toolchain 版本并重算
@@ -18,7 +18,7 @@ def inject_toolchain(root: Path, recipe: dict) -> dict:
     （防篡改），注入后重 hash 再作为测量身份。"""
     import re as _re
 
-    from ..gherkin import OPS_VERSION
+    from godot_qa_toolkit.gherkin import OPS_VERSION
     toolchain = dict(recipe.get("toolchain", {}))
     toolchain["ops_version"] = OPS_VERSION
     try:
@@ -36,7 +36,7 @@ def inject_toolchain(root: Path, recipe: dict) -> dict:
         # （键 = 二进制路径 + mtime_ns）——每次 plan 构建不再裸跑一次
         # --version。V3 自身口径保持：60s 超时（未命中时生效）、rc 门、
         # stdout 首行、失败静默保持原值；探测失败不新增缓存。
-        from ..gutexec.version_probe import godot_version_probe
+        from godot_qa_toolkit.gutexec.version_probe import godot_version_probe
         probe = godot_version_probe(godot_command(), timeout_s=60)
         if probe is not None and probe[0] == 0 and probe[1].strip():
             toolchain["godot_version"] = probe[1].strip().splitlines()[0]
@@ -44,6 +44,6 @@ def inject_toolchain(root: Path, recipe: dict) -> dict:
         pass
     recipe = dict(recipe)
     recipe["toolchain"] = toolchain
-    from .recipe import recipe_hash as _recipe_hash
+    from godot_qa_toolkit.measurement.recipe import recipe_hash as _recipe_hash
     recipe["recipe_hash"] = _recipe_hash(recipe)
     return recipe

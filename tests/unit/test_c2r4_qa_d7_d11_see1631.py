@@ -13,6 +13,7 @@ D10/§SPEC-030 同名 basename 碰撞按完整脚本路径消歧 + 碰撞具名�
     自刷/不可归因 → 具名全量。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -466,8 +467,7 @@ def test_spec031_rules_file_in_recipe_hash(tmp_path):
 
     root = _proj(tmp_path)
     import sys as _sys
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     (root / ".gqt-scope.json").write_text(json.dumps({
         "production": {"include": _KOL_INCLUDE}}))
@@ -583,9 +583,8 @@ def test_spec029_status_recipe_pristine_stale_and_fresh(tmp_path, monkeypatch):
     # 失败属 A-08 具名因素（判别意图不变：pristine 一致 → fresh）。
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import _feature_sha_of, install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import _feature_sha_of, install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(root)
     ensure_addon_metadata(root)
@@ -629,7 +628,7 @@ def test_spec029_unattributable_falls_back_full(tmp_path, monkeypatch):
     (proj / ".gutconfig.json").write_text(_json.dumps(
         {"dirs": ["res://tests/"], "include_subdirs": True,
          "prefix": "test_"}), encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     ensure_addon_metadata(proj)
     out_map = proj / ".qa-cache" / "attribution-map.json"

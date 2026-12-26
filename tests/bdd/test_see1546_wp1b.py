@@ -2,7 +2,9 @@
 probe-manifest/2 build-time materialization, parity lanes/closure and the
 scope-escape diff (§SPEC-017/018/019/020)."""
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -14,7 +16,7 @@ from godot_qa_toolkit.registry.functions import build_file_registry
 from godot_qa_toolkit.registry.manifest import build_probe_manifest_v2
 from godot_qa_toolkit.registry.snapshot import DEFAULT_ESCAPE_DIRS, diff_registries
 
-from ._support import fail_step as _fail
+from tests.bdd._support import fail_step as _fail
 
 scenarios("features/see1546_wp1b.feature")
 

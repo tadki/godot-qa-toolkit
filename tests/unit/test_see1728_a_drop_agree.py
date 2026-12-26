@@ -7,6 +7,7 @@
 - 无剔除（全绿）零键增量。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -16,10 +17,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from godot_qa_toolkit.gutexec.host_gd import (  # noqa: E402
     SCRIPTS_FAIL_MARKER, WORKER_HOST_GD)

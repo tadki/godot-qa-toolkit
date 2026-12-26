@@ -18,7 +18,7 @@ import os
 import uuid
 from pathlib import Path
 
-from .killbail import (BAIL_MARKER, DIRECT_SCRIPTS_MARKER, HOST_HUNG_MARKER,
+from godot_qa_toolkit.mutation.killbail import (BAIL_MARKER, DIRECT_SCRIPTS_MARKER, HOST_HUNG_MARKER,
                         SCRIPTS_FAIL_MARKER, SKIP_RED_MARKER,
                         TEST_FACE_MARKER)
 
@@ -29,7 +29,7 @@ DIRECT_HOST_NAME = ".gqt_direct_host_{pid}.gd"
 # SEE-1679 M3：字面量本体物理迁至叶包 ``gutexec.host_gd``（与常驻宿主
 # WORKER_HOST_GD 同居单源），本模块按名再导出——``directdrive.SEQUENTIAL_RUNNER_GD``
 # 与 ``directdrive.COLD_DIRECT_GD_TEMPLATE`` 旧命名空间与文本逐字节不变。
-from ..gutexec.host_gd import (  # noqa: E402,F401 — 宿主协议单源再导出
+from godot_qa_toolkit.gutexec.host_gd import (  # noqa: E402,F401 — 宿主协议单源再导出
     SEQUENTIAL_RUNNER_GD,
     TIMING_MARKER,
 )
@@ -163,9 +163,9 @@ def write_direct_cfg(slot_root: str, target_res: str, mutant_sha256: str,
     allow_tests（§SPEC-IMPL，[script, name] 或 [script, "*"]）在 skip_red
     之后物理保留命中测试；bail_chunk（§SPEC-PERF1）缺省经单点解析取
     env/默认（顺序执行 chunk 大小）。"""
-    from .killbail import resolve_bail_chunk
-    from ..gutexec.host_gd import host_wait_env_ms
-    from .host_wait import resolve_for_face, face_key as _face_key
+    from godot_qa_toolkit.mutation.killbail import resolve_bail_chunk
+    from godot_qa_toolkit.gutexec.host_gd import host_wait_env_ms
+    from godot_qa_toolkit.mutation.host_wait import resolve_for_face, face_key as _face_key
 
     def host_wait_ms_for(glob, script_list):
         return resolve_for_face(

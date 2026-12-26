@@ -10,6 +10,7 @@ plan_blocked 等异常形态顶层缺 `failures[]`、多出顶层 `plan`/`error`
 error 级问题逐条 reason）。
 """
 
+
 from __future__ import annotations
 
 import argparse

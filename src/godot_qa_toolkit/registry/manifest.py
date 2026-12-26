@@ -16,7 +16,7 @@ from __future__ import annotations
 from gdtoolkit.parser import parser as gdtoolkit_parser
 from lark import Tree
 
-from .lines import (
+from godot_qa_toolkit.registry.lines import (
     EXECUTABLE_NODE_NAMES,
     collect_executable_lines,
     node_line,

@@ -25,8 +25,8 @@ import json
 import sys
 from pathlib import Path
 
-from ..gdself import build_index, query_consumers
-from .testscan import scan_test_ref_counts
+from godot_qa_toolkit.gdself import build_index, query_consumers
+from godot_qa_toolkit.mutation.testscan import scan_test_ref_counts
 
 # 单轮启动税参照（基底稿实测口径，P1 探针待同机重测——门槛判定据此标注）
 PROVISIONAL_STARTUP_TAX_S = 12.3

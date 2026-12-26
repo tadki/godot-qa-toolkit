@@ -26,8 +26,8 @@ from __future__ import annotations
 import uuid
 from concurrent.futures import ProcessPoolExecutor
 
-from .caliperchunks import chunk_ids, effective_jobs
-from ..stagetiming import StageClock
+from godot_qa_toolkit.mutation.caliperchunks import chunk_ids, effective_jobs
+from godot_qa_toolkit.stagetiming import StageClock
 
 # 进程池工厂缝（单测可注入替身；§4.6 P2 收敛：裸类赋值改惰性解析）。
 _pool_factory = (lambda: ProcessPoolExecutor)()
@@ -41,7 +41,7 @@ def _shared_baseline(path, project_root: str, tests_glob: str | None,
     named JSON（不在并行层复制第二套错误语义）。"""
     if precomputed_baseline is not None:
         return precomputed_baseline
-    from . import runner as _r
+    from godot_qa_toolkit.mutation import runner as _r
     try:
         snap = _r._synthesized_map_baseline(path, project_root, tests_glob)
     except Exception:  # noqa: BLE001 — 合成失败退回串行（具名语义在串行面）
@@ -58,7 +58,7 @@ def _shared_baseline(path, project_root: str, tests_glob: str | None,
 
 def _baseline_parallel_safe(snapshot: dict) -> bool:
     """基线脏 / 启动失败 / 中止开关 → 不并行（串行面语义更全）。"""
-    from ..gutexec.parse import _looks_like_godot_launch_failure, \
+    from godot_qa_toolkit.gutexec.parse import _looks_like_godot_launch_failure, \
         _parse_failing_tests
     if int(snapshot.get("rc") or 0) != 0 \
             and _looks_like_godot_launch_failure(str(snapshot.get("tail")
@@ -89,8 +89,8 @@ def _chunk_payloads(*, path, project_root, slices, baseline,
     # _tail_ctx），本函数在父进程构建 payload，读校准史只发生一次。
     tail_ctx: dict = {}
     try:
-        from ..timing import project_relative as _pr
-        from .eta import tail_prior
+        from godot_qa_toolkit.timing import project_relative as _pr
+        from godot_qa_toolkit.mutation.eta import tail_prior
         tail_s, tail_lo, tail_hi, tail_source = tail_prior(
             project_root, "res://" + _pr(project_root, str(path)),
             "parallel")
@@ -184,8 +184,8 @@ class _PlanProxy:
 
 def _merge(reports: list[dict], payloads: list[dict], jobs_eff: int) -> dict:
     """既有合并纪律复用（计数求和/失败去重/证书拼接 + 诊断/等待上限聚合）。"""
-    from .executor import _merge_chunk_diagnostics
-    from .merging import _merge_results
+    from godot_qa_toolkit.mutation.executor import _merge_chunk_diagnostics
+    from godot_qa_toolkit.mutation.merging import _merge_results
 
     # SEE-1726 返修：与 executor 并行路径同面——子进程诊断随分片回传并
     # 去重并入当次累积面，host_wait 解析结果由父层 adopted（剥离传输键）。
@@ -227,7 +227,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     # （下方 resolve_entry_plan 复用的正是该计划，jobs/chunk_slices 披露
     # 与「jobs ≤ granted」断言保持一致）——纯线程局部读，零账本动作，
     # 不走 resolve+hold 进出（该路已证破坏 pool-life 时序契约）。
-    from ..gutexec import perf
+    from godot_qa_toolkit.gutexec import perf
     cap = int(perf.entry_dynamic_cap(perf.snapshot_cached(), "mutation"))
     window = perf.thread_window_plan()
     if window is not None:
@@ -236,14 +236,14 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
     slices = chunk_ids([m.stable_id for m in executed_list], jobs_eff)
     if len(slices) <= 1:
         return None
-    from .progress import new_run_id
+    from godot_qa_toolkit.mutation.progress import new_run_id
     run_id = new_run_id()
-    from . import hang_registry as _hang_reg
+    from godot_qa_toolkit.mutation import hang_registry as _hang_reg
     hang_run_id = _hang_reg.run_id() or uuid.uuid4().hex
     if not _hang_reg.run_id():
         _hang_reg.configure(project_root, hang_run_id)
-    from ..attrmap.face_events import current_events
-    from ..run_switches import get_active_switches
+    from godot_qa_toolkit.attrmap.face_events import current_events
+    from godot_qa_toolkit.run_switches import get_active_switches
     payloads = _chunk_payloads(
         path=path, project_root=project_root,
         slices=slices, baseline=baseline, budget=budget, timeout_s=timeout_s,
@@ -258,9 +258,9 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
         run_id=run_id, hang_run_id=hang_run_id,
         n_retry=len(executed_list), changed_events=current_events(),
         run_switches=get_active_switches())
-    from .executor import _env_jobs_cap
-    from .merging import _chunk_worker
-    from ..gutexec import perf
+    from godot_qa_toolkit.mutation.executor import _env_jobs_cap
+    from godot_qa_toolkit.mutation.merging import _chunk_worker
+    from godot_qa_toolkit.gutexec import perf
     with clock.stage("per_mutant"):
         # SEE-1796 2A 返修（高 2）：units 传预算目标宽度 jobs_eff（不按
         # 片数截断——片数钳制由旧键 mutation_sites 表达）；池大小按
@@ -285,7 +285,7 @@ def run_parallel(*, path, project_root: str, original_src: str, mutants,
                     scope_hashes, store2, original_src, mutants,
                     results_uncovered, selection_meta, select_mode, jobs_eff,
                     total_sites, budget, len(slices))
-    from .executor import _inject_diff_results
+    from godot_qa_toolkit.mutation.executor import _inject_diff_results
     _inject_diff_results([result], {str(path): ctx})
     _apply_scheduling(result, len(slices), jobs_eff, requested_jobs)
     _apply_caliper_disclosures(result, disclosures, clock, baseline)
@@ -305,8 +305,8 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
     `lines_selection` 契约对象由父层 `disclosures`（`_apply_caliper_disclosures`）
     注入，与串行路径同形 `{requested, requested_count, hit, hit_count,
     skipped_no_site}`——本函数不再用行号 list 覆盖。"""
-    from .caliperchunks import scheduling_disclosure
-    from .executor import _env_jobs_cap
+    from godot_qa_toolkit.mutation.caliperchunks import scheduling_disclosure
+    from godot_qa_toolkit.mutation.executor import _env_jobs_cap
 
     s = result.setdefault("summary", {})
     s["jobs"] = min(jobs_eff, n_slices)
@@ -316,7 +316,7 @@ def _apply_scheduling(result: dict, n_slices: int, jobs_eff: int,
         reason = scheduling_disclosure(
             n_slices, requested_jobs, jobs_eff).get("jobs_limit_reason")
         if reason:
-            from ..gutexec import perf as _perf
+            from godot_qa_toolkit.gutexec import perf as _perf
             s["jobs_limit_reason"] = _perf.refine_reason(
                 reason, _perf.snapshot_cached(), "mutation", _env_jobs_cap())
     s["selection_mode"] = "lines"

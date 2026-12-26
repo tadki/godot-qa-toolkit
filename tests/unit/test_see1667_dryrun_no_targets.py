@@ -6,6 +6,7 @@
 具名原因说明没有可变异目标。非 dry-run 的既有错误信封不变。
 """
 
+
 from __future__ import annotations
 
 import json

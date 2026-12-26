@@ -17,11 +17,10 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.runner import run_mutation
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 FIXTURE_TEMPLATE = REPO / "tests" / "fixtures" / "see1550_forms"
 
 pytestmark = pytest.mark.real_godot  # SEE-1658 §SPEC-004

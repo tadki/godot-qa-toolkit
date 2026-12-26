@@ -18,6 +18,7 @@ L4/L5 补别名与语句形态的判别用例（变异检验的判据面）。
 test_atomization_lint_see1772.py 已近 800 行上限（§SPEC-005）。
 """
 
+
 from __future__ import annotations
 
 from tests.unit.lint_rules_see1772 import (

@@ -18,6 +18,7 @@ failures[].reason）、exit 1、stderr 无 traceback；除缺陷行为外默认
 路径不变（各成功路径对照组就地钉住）。
 """
 
+
 from __future__ import annotations
 
 import json

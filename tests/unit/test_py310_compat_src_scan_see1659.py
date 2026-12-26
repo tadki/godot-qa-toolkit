@@ -9,13 +9,14 @@ FSTRING_START/FSTRING_END 词法上做配对扫描——3.12 能写出该写法�
 钉在 3.12 的开发/CI 环境上有咬合力；在 ≤3.11 上该写法本身就是编译期
 错误（由导入面兜住），词法层无可检测对象，扫描恒空。"""
 
+
 from __future__ import annotations
 
 import io
 import tokenize
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "godot_qa_toolkit"
+SRC = Path(__file__).parents[2] / "src" / "godot_qa_toolkit"
 
 
 def _cross_line_single_quote_fstrings(path: Path) -> list[str]:

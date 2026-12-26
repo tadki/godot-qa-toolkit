@@ -700,7 +700,7 @@ def _merge_eta_dynamic(candidates: list, project_root: str,
     final = _pick_latest_final(picked)
     # §SPEC-032 M5：候选 checkpoints 已是上游 run 级重建（merging
     # 单文件汇总路径）→ 不再同批候选重复全量重建。
-    from .eta_online import strip_run_level_markers, \
+    from godot_qa_toolkit.mutation.eta_online import strip_run_level_markers, \
         checkpoints_already_run_level
     if not any(checkpoints_already_run_level(c.get("checkpoints"))
                for c in picked):
@@ -716,8 +716,8 @@ def _run_level_checkpoints(candidates: list, project_root: str,
     """§SPEC-026：run 级首跨 checkpoint 统一重建（M 方案）。尾段先验
     （同通道近 ≤8 样本中位数 → 缺省 0.40s）在此并入；稳态队列感知，
     非稳态取队列感知与全局曲线最小二乘的较大者。"""
-    from .eta import tail_prior
-    from .eta_online import run_level_checkpoints_from_histories, \
+    from godot_qa_toolkit.mutation.eta import tail_prior
+    from godot_qa_toolkit.mutation.eta_online import run_level_checkpoints_from_histories, \
         strip_run_level_markers, checkpoints_already_run_level
     tail_s, tail_lo, tail_hi, tail_source = tail_prior(
         project_root, target_res, "parallel")
@@ -729,8 +729,8 @@ def _tail_ctx(project_root: str, chunk: dict) -> dict:
     """§SPEC-026 提交 M（修正页 B）：尾段先验经分片 progress ctx 下发
     （数值 + 来源），worker 写进自己 eta reasons，读侧不额外读校准史。
     尾段按本分片文件的同通道历史取（近 ≤8 中位数 → 缺省 0.40s）。"""
-    from ..timing import project_relative as _pr
-    from .eta import tail_prior
+    from godot_qa_toolkit.timing import project_relative as _pr
+    from godot_qa_toolkit.mutation.eta import tail_prior
     f = chunk.get("file")
     if not f:
         return {}

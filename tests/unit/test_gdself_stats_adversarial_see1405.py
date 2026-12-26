@@ -5,6 +5,7 @@
 对抗点：资产节点一律计 S3（绑定非目标文件时不得虚计）。
 """
 
+
 from __future__ import annotations
 
 import runpy

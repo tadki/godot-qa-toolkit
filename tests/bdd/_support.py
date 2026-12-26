@@ -1,6 +1,8 @@
 """Shared helpers for the migrated pytest-bdd scenarios."""
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

@@ -6,6 +6,7 @@
 同一棵树三命令的 .gd 文件集一致。
 """
 
+
 from __future__ import annotations
 
 import json

@@ -20,6 +20,7 @@ Attribution Map schema、行事实与 CRAP 覆盖口径不变；stable id 保留
 - 不可归属负例：不静默判 covered、不静默丢弃（no_mapped / 具名披露）。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -28,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+
 from godot_qa_toolkit import coverlink
 from godot_qa_toolkit.mutation import prefilter
 from godot_qa_toolkit.mutation import truth_select
@@ -35,7 +37,7 @@ from godot_qa_toolkit.mutation.ops import Mutant, _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import build_manifest
 from godot_qa_toolkit.attrmap.map_source import MutationSelectionError
 
-from attribution_fixtures import install_recipe
+from tests.unit.attribution_fixtures import install_recipe
 
 # 多行语句形态全集：多行字典（4-7）、跨行布尔条件（8-9）、单行语句
 # （10 / 11）。行 5/6/9 是续行位点（括号深度 > 0，插桩不落点），行 4/8
@@ -100,7 +102,7 @@ def _project(tmp_path: Path, src: str = SRC_MULTI) -> tuple[Path, Path]:
 def _map_doc(proj: Path, target: Path,
              line_to_tests: dict[int, list[str]]) -> dict:
     """磁盘绑定的 /7 映射夹具（同 test_line_mutation_cli_see1587 形态）。"""
-    import attribution_fixtures
+    import tests.unit.attribution_fixtures as attribution_fixtures
     from godot_qa_toolkit.measurement.recipe import build_recipe
     recipe, error = build_recipe(proj)
     assert error is None, error

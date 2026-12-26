@@ -11,6 +11,7 @@
 RED 基点：`76d7787c`（2B 产品接入落地前）；GREEN：2B 交付头。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -20,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.attrmap import map_contract

@@ -10,6 +10,7 @@
   旧 verdict 按构造不可复用（key 派生钉）。
 """
 
+
 from __future__ import annotations
 
 import godot_qa_toolkit.mutation.merging as merging

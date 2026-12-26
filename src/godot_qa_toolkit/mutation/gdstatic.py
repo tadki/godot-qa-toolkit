@@ -19,7 +19,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from .. import gdscan
+from godot_qa_toolkit import gdscan
 
 _TYPED_DECL_RE = re.compile(
     r"^\s*(?:@[A-Za-z_][\w.]*\s+)*(?:var|const)\s+([A-Za-z_]\w*)\s*:\s*"

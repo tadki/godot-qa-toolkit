@@ -11,6 +11,7 @@
   车道、comparable=false——不得静默出分。
 """
 
+
 from __future__ import annotations
 
 import importlib.util
@@ -21,9 +22,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-_CANONICAL = Path(__file__).resolve().parent / "test_canonical_report_see1546.py"
+_CANONICAL = Path(__file__).parent / "test_canonical_report_see1546.py"
 
 
 def _load_canonical():
@@ -116,7 +116,7 @@ class TestCrapParityScored:
                 assert cl["score"] is None
             assert cl["coverage_semantics"] == rec["coverage_semantics"]
         # formula 单点：def crap_line_score 仅存于 risk/formula.py
-        src = Path(__file__).resolve().parents[2] / "src"
+        src = Path(__file__).parents[2] / "src"
         sites = [p for p in src.rglob("*.py")
                  if "def crap_line_score(" in p.read_text(encoding="utf-8")]
         assert len(sites) == 1 and sites[0].name == "formula.py"

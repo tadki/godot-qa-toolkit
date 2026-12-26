@@ -2,6 +2,7 @@
 CRAP-Line formula and state contract (§SPEC-007), shadow selection (§SPEC-008)
 and the performance field contract (§SPEC-014)."""
 
+
 from __future__ import annotations
 
 import json
@@ -777,7 +778,7 @@ def test_default_measure_consumes_real_bundle_by_snapshot_diff(
     """映射语义：只 mock 掉 godot——runner 真实 evidence 路径由**映射投影**
     生成 bundle（hits_lines=映射 covered），default_measure 用 snapshot diff
     定位（summary 不携带 run_uuid）。"""
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
     from godot_qa_toolkit.risk import shadow as shadow_mod
 
     proj = tmp_path / "proj"

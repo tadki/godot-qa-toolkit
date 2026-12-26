@@ -24,8 +24,8 @@ the WP1a oracle constants — the probe-plan side lives in registry.manifest.
 """
 
 from __future__ import annotations
-from ..digest import sha256_text
-from ..grammar_override import GrammarDriftError
+from godot_qa_toolkit.digest import sha256_text
+from godot_qa_toolkit.grammar_override import GrammarDriftError
 
 import hashlib
 
@@ -33,8 +33,8 @@ from gdtoolkit.parser import parser as gdtoolkit_parser
 from lark import Tree
 from lark.lexer import Token
 
-from ..complexity.gd_ast_oracle import DECISION_POINT_NODES
-from ..gd_ast_utils import max_leaf_line as _max_leaf_line
+from godot_qa_toolkit.complexity.gd_ast_oracle import DECISION_POINT_NODES
+from godot_qa_toolkit.gd_ast_utils import max_leaf_line as _max_leaf_line
 
 REGISTRY_VERSION = "func-registry/1"
 

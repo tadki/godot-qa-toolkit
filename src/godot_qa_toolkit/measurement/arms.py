@@ -16,7 +16,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ..coverage.evidence import (
+from godot_qa_toolkit.coverage.evidence import (
     build_bundle,
     build_run_record,
     clear_sink,
@@ -25,16 +25,16 @@ from ..coverage.evidence import (
     write_bundle,
     write_run_record,
 )
-from ..coverage.runner import (
+from godot_qa_toolkit.coverage.runner import (
     GUT_RUN_EVIDENCE,
     looks_like_godot_launch_failure,
 )
-from ..coverage.union import arm_record_from_bundle
-from ..gherkin.run import GherkinRunError, replay_check
-from ..gherkin.addon import (AddonError, compile_preflight,
+from godot_qa_toolkit.coverage.union import arm_record_from_bundle
+from godot_qa_toolkit.gherkin.run import GherkinRunError, replay_check
+from godot_qa_toolkit.gherkin.addon import (AddonError, compile_preflight,
                              normalize_feature_key,
                              run_validator_preflight)
-from ..gherkin.suite import (
+from godot_qa_toolkit.gherkin.suite import (
     SuiteError,
     cleanup_suite_dir,
     snapshot_main,
@@ -42,10 +42,10 @@ from ..gherkin.suite import (
     create_suite_dir,
     reconcile,
 )
-from .errors import MeasurementError
-from .backup import _backup_base, batch_sink_name, file_key8
-from .crapbuild import _cause_tail, _pairs_sha256  # noqa: F401
-from .arms_stage import (  # noqa: F401 — 迁移绑定保持既有补丁面
+from godot_qa_toolkit.measurement.errors import MeasurementError
+from godot_qa_toolkit.measurement.backup import _backup_base, batch_sink_name, file_key8
+from godot_qa_toolkit.measurement.crapbuild import _cause_tail, _pairs_sha256  # noqa: F401
+from godot_qa_toolkit.measurement.arms_stage import (  # noqa: F401 — 迁移绑定保持既有补丁面
     _arm_inject_root,
     _arm_plans,
     _arm_restore,
@@ -53,20 +53,20 @@ from .arms_stage import (  # noqa: F401 — 迁移绑定保持既有补丁面
     _stage_arm_files,
 )
 
-from .probe_templates import (
+from godot_qa_toolkit.measurement.probe_templates import (
     _ATTR_CTX_RELPATH,
     _FLUSHER_RELPATH,
     _PRE_HOOK_RELPATH,
 )
-from .shadowio import (
+from godot_qa_toolkit.measurement.shadowio import (
     _shard_groups,
     leg_cap_status,
 )
 
-from .attribution import _collect_attribution
+from godot_qa_toolkit.measurement.attribution import _collect_attribution
 
 # SEE-1805 §3.6：隔离槽租约（shadow mkdtemp/rmtree 生命周期改由租约承担）
-from ..gutexec import exec_slot
+from godot_qa_toolkit.gutexec import exec_slot
 
 
 def _instrument_shadow(shadow: Path, inst_by_rel: dict[str, str],
@@ -99,7 +99,7 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
         if xdg not in xdg_homes:
             xdg_homes.append(xdg)
         try:
-            from .shadowio import _run_one_gut as _run_gut
+            from godot_qa_toolkit.measurement.shadowio import _run_one_gut as _run_gut
             r, _w = _run_gut(shadow, args, timeout_s,
                              env=env, gate_root=root)
             out = (r.stdout or "") + "\n" + (r.stderr or "")
@@ -131,7 +131,7 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
         if adaptive_reps:
             shard_union: set[int] = set(prev_union or ())
             for rel in sink_by_rel:
-                from .shadowio import _read_hits_merged
+                from godot_qa_toolkit.measurement.shadowio import _read_hits_merged
                 hits, _ = _read_hits_merged(
                     root, run_uuid, rel, manifest_by_rel[rel],
                     [xdg], consume=False)
@@ -149,7 +149,7 @@ def _shard_run_reps(root: Path, shadow: Path, args: list[str],
 
 def cleanup_xdg_homes(xdg_homes: list[str], label: str) -> None:
     """DEF-12：清理面＝本轮 per-run 子目录，共享路径不入清单。"""
-    from .shadowio import force_rmtree
+    from godot_qa_toolkit.measurement.shadowio import force_rmtree
     for xdg in xdg_homes:
         force_rmtree(Path(xdg), label)
 
@@ -164,7 +164,7 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
     """单分片：隔离槽租约。DEF-12（R5）：每轮 XDG 落本轮专属子目录
     ``runs/<run_uuid>``，取租约**不清遗留**（残留属磁盘面，清理面＝
     本轮注册项）；DEF-13/14：披露接线与等槽超时具名状态。"""
-    from .probe_templates import _PRE_HOOK_RELPATH
+    from godot_qa_toolkit.measurement.probe_templates import _PRE_HOOK_RELPATH
     idx, plan = ip
     args = list(plan["args"]) + [
         "-gpre_run_script=res://" + _PRE_HOOK_RELPATH]
@@ -199,7 +199,7 @@ def _run_shard_leg(ip, *, name: str, plans: list[dict],
 def _scan_shard(r: dict, keys: list[str], shard_id: str) -> dict:
     """§SPEC-TIMEOUT-ADAPT：单分片扫描（超时→按名排除标记；rc!=0 无可
     解析失败名→fail-closed）。"""
-    from .baseline import _parse_failing_pairs
+    from godot_qa_toolkit.measurement.baseline import _parse_failing_pairs
 
     out = {"timed_out": False, "gut_ok": True, "run_error": False,
            "fail_pairs": set(), "failures": set(),
@@ -445,7 +445,7 @@ def _classify_suspected_intolerance(new_pairs: set,
     车道计数不翻倍）。
     SEE-1717 §SPEC-017：声明草稿走证据文件（draft_path），stderr 只留
     精简一行（不再内联 JSON）。"""
-    from .baseline import canonical_failure_pairs
+    from godot_qa_toolkit.measurement.baseline import canonical_failure_pairs
 
     suspected = canonical_failure_pairs(new_pairs)
     draft = _suspected_draft(suspected)
@@ -503,7 +503,7 @@ def _lazy_baseline_merge(name: str, root: Path, recipe: dict,
     门禁，入具名不耐受车道并附 --intolerant-tests 声明草稿（gut_full
     限定；获取失败无实测证明不分类，fail-loud 语义不弱化）。"""
     # P4b（§SPEC-005 r2.7）：懒基线唯一实现迁 measurement/baseline
-    from .baseline import acquire_lazy_baseline, gutconfig_face_args
+    from godot_qa_toolkit.measurement.baseline import acquire_lazy_baseline, gutconfig_face_args
 
     suspected: set = set()
     if not (name == "gut_full" and new_pairs
@@ -615,7 +615,7 @@ def _arm_hit_bundles(name: str, prepared: dict, sink_by_rel: dict,
         item = prepared[rel]
         retain = (Path(shard_log_dir) / f"{name}-sinks"
                   if shard_log_dir else None)
-        from .shadowio import _read_hits_merged
+        from godot_qa_toolkit.measurement.shadowio import _read_hits_merged
         hits, probes_fired = _read_hits_merged(
             root, run_uuid, rel, manifest_by_rel[rel], xdg_homes,
             retain_dir=retain)
@@ -665,8 +665,8 @@ def _arm_stage(name: str, *, root: Path, prepared: dict, recipe: dict,
                gherkin, gherkin_repeats: int,
                adaptive_reps: bool = False) -> tuple:
     """臂前置：uuid/备份/装载/pg 检查/created 清单/分片计划/钩子文本。"""
-    from .instrument import _hook_templates
-    from .probe_templates import (
+    from godot_qa_toolkit.measurement.instrument import _hook_templates
+    from godot_qa_toolkit.measurement.probe_templates import (
         _ATTR_CTX_GD,
         _FLUSHER_RELPATH,
         _PRE_HOOK_RELPATH,
@@ -702,7 +702,7 @@ def _arm_stage(name: str, *, root: Path, prepared: dict, recipe: dict,
         # C3-R2 项2 + C3-R7：创建后到返回前的任何一步失败，由本进程清掉
         # 自己建的这个目录（备份目录是插桩还原的信任边界——不做全量
         # 扫描式清理；空运行目录也是残留）
-        from .shadowio import force_rmtree
+        from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
         force_rmtree(backup_dir, f"{name} backup")
         raise
@@ -814,7 +814,7 @@ def _scan_shard_problems(results, timeout_s: int, timeout_source: str):
 
 def _classify_rep_problem(rep, ident, timeout_s: int, timeout_source: str):
     """单 rep 问题归类：None=正常；("timeout"/"launch"/"unattributed"/"capped", 记录)。"""
-    from .baseline import _parse_failing_pairs
+    from godot_qa_toolkit.measurement.baseline import _parse_failing_pairs
 
     ident = str(ident)[:120]
     # SEE-1720 M-2 余量：被上限拦下的 rep 具名归类（先于 rc 形态判定——
@@ -1034,7 +1034,7 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
         if gherkin is not None and reps > 1:
             # §SPEC-062C：逐轮行集并集收敛轮数（rep 间独立进程，
             # 并集对轮序不敏感）
-            from .arms_stage import _gherkin_convergence
+            from godot_qa_toolkit.measurement.arms_stage import _gherkin_convergence
             convergence = _gherkin_convergence(
                 root, run_uuid, sink_by_rel, manifest_by_rel,
                 results, reps)
@@ -1047,13 +1047,13 @@ def _arm_readback(name: str, *, root: Path, prepared: dict, gherkin,
         # 身份改写为稳定 feature/scenario 身份。
         identity_rewrite = None
         if name == "gherkin" and gherkin is not None:
-            from .attribution import _gherkin_identity_rewrite
+            from godot_qa_toolkit.measurement.attribution import _gherkin_identity_rewrite
             identity_rewrite = _gherkin_identity_rewrite(
                 root, gherkin.get("groups") or [],
                 gherkin.get("identities") or {})
         # SEE-1805 §3.5：耗时采集（xdg 清理前，consume=False 不动归属读回）
         if test_attribution:
-            from .shadowio import persist_duration_summary
+            from godot_qa_toolkit.measurement.shadowio import persist_duration_summary
             persist_duration_summary(root, run_uuid, xdg_homes)
         attribution = _collect_attribution(
             test_attribution, root, run_uuid, name,
@@ -1288,7 +1288,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
     私有 suite 并无钩子跑 GUT：对照绿 → suspected intolerance；对照红
     → 既有失败；rc!=0 零失败对 → no_evidence（臂保持 invalid）。
     编译/预检失败 → 全员 no_evidence（fail-loud）。"""
-    from .baseline import _parse_failing_pairs
+    from godot_qa_toolkit.measurement.baseline import _parse_failing_pairs
     executions: list[dict] = []
     green: set[str] = set()
     red: set[str] = set()
@@ -1319,7 +1319,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
             import tempfile as _tempfile
             xdg = _tempfile.mkdtemp(prefix="gqt-gh-cmp-")
             argv = [f"-gdir={gen_res}"]   # 零探针：无 -gpre_run_script
-            from .shadowio import _run_one_gut
+            from godot_qa_toolkit.measurement.shadowio import _run_one_gut
             env = dict(os.environ)
             env["XDG_DATA_HOME"] = xdg
             r, _w = _run_one_gut(root, argv, timeout_s, env=env,
@@ -1346,7 +1346,7 @@ def _gherkin_uninstrumented_comparison(root: Path, failed_keys: list[str],
             # 删除阶梯（force_rmtree）——此前用后不删，每个红 feature 每次
             # 对照在系统临时目录泄漏一个。
             if xdg is not None:
-                from .shadowio import force_rmtree
+                from godot_qa_toolkit.measurement.shadowio import force_rmtree
 
                 force_rmtree(Path(xdg), "gherkin comparison xdg")
             try:
@@ -1550,10 +1550,10 @@ def guard_gut_face_not_fully_excluded(recipe: dict) -> None:
     臂启动 GUT 之前——serial 与 --arms-parallel 两种形态共用本入口
     （execute_arms 顶部）；此前检查在 gut_full 臂舞台内，并行形态下
     gherkin 臂会先并发跑完 GUT 腿。"""
-    from .errors import MeasurementError
+    from godot_qa_toolkit.measurement.errors import MeasurementError
     # P4b（r2.7）：直取 exclusion_face 单源（orchestrator 内 wrapper 为
     # 直透 re-export，arms→orchestrator 残边随本改道断开）
-    from .exclusion_face import gut_dirs_after_exclusions
+    from godot_qa_toolkit.measurement.exclusion_face import gut_dirs_after_exclusions
 
     face = list((recipe.get("gut_face") or {}).get("dirs") or [])
     dirs = gut_dirs_after_exclusions(recipe)

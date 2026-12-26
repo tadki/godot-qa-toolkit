@@ -106,18 +106,12 @@ _PDEATHSIG_DISCLOSED = False
 
 
 def resolve_gate_wait_s(timeout_s: "int | float") -> "tuple[int, str]":
-    """等槽等待上限 (秒, 来源)：显式 env 优先，否则按规模推导
-    max(60, 4×腿超时)——腿自身有 T 秒预算时，为槽等超过量级不成立。"""
-    raw = os.environ.get(ENV_GATE_WAIT_TIMEOUT_S, "").strip()
-    if raw:
-        try:
-            v = int(raw)
-            return max(1, v), f"explicit env {ENV_GATE_WAIT_TIMEOUT_S}={raw}"
-        except ValueError:
-            pass
-    derived = max(_GATE_WAIT_FLOOR_S, _GATE_WAIT_SCALE * int(timeout_s))
-    return derived, (f"derived: max({_GATE_WAIT_FLOOR_S}, "
-                     f"{_GATE_WAIT_SCALE}×timeout_s={int(timeout_s)})")
+    """等槽等待上限 (秒, 来源)：显式 env 优先，否则按规模推导——决策
+    单源 perf（§4.6 薄委托，SEE-1803 第 3 轮；env 名与语义保留）。"""
+    from . import perf
+    return perf.gate_wait_decision(int(timeout_s),
+                                   os.environ.get(ENV_GATE_WAIT_TIMEOUT_S,
+                                                  ""))
 
 
 def gate_accepts_wait(gate_cls) -> bool:
@@ -811,16 +805,11 @@ _warned_no_fcntl = False
 
 
 def slot_capacity() -> int:
-    """槽位容量：env 可调，缺省 = max(2, cpu//2)；非法 env 回落缺省。"""
-    default = max(2, (os.cpu_count() or 2) // 2)
-    raw = os.environ.get(ENV_GLOBAL_SLOTS, "")
-    if not raw:
-        return default
-    try:
-        v = int(raw)
-    except ValueError:
-        return default
-    return v if v > 0 else default
+    """槽位容量：env 可调，缺省 = max(2, cpu//2)——决策单源 perf（§4.6
+    薄委托，SEE-1803 第 3 轮；env 名与语义保留）。"""
+    from . import perf
+    return perf.slot_capacity_decision(os.environ.get(ENV_GLOBAL_SLOTS, ""),
+                                       os.cpu_count())
 
 
 def slots_dir(project_root: str) -> Path:

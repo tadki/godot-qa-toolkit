@@ -13,7 +13,7 @@ Same as the main volume: [mutation.md](mutation.md) "Prerequisites".
 ## Typical examples
 
 ```bash
-# Parallelism (default jobs = max(2, cpu//2)); force serial with --jobs 1
+# Parallelism (default jobs = dynamic budget cap); force serial with --jobs 1
 gqt mutation <file> --project-root . --jobs 8
 ```
 
@@ -50,7 +50,10 @@ and [mutation-disclosures contract](../contracts/mutation-disclosures.md).
 For parallel `--lines`, `requested_jobs` is present whenever explicit jobs > 1,
 even without a clamp. On other forms an explicit `--jobs` above the effective
 concurrency adds `requested_jobs` and a `jobs_limit_reason` (see the concurrency
-bullet in [mutation-selection.md](mutation-selection.md)).
+bullet in [mutation-selection.md](mutation-selection.md)). When the budget
+reduces an explicit `--jobs`, the reason is `memory_budget` or `load_budget`
+(`jobs_cap` when `GQT_MUTATION_JOBS_CAP` is the tightest limit); see
+[perf-budget.md](perf-budget.md).
 A slow file is usually a serial form multiplied by the per-leg cost, not
 missing sharding. `gqt mutation` reports an ETA: `--dry-run` prints a static
 estimate (`summary.plan.eta` plus one stderr line), and a real run prints an

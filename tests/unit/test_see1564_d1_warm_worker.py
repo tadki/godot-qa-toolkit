@@ -58,6 +58,12 @@ class _SerialPool:
 
     def __exit__(self, *a):
         return False
+    def submit(self, fn, item):
+        import concurrent.futures as _cf
+        f = _cf.Future()
+        f.set_result(fn(item))
+        return f
+
 
 
 def _install_worker_fakes(monkeypatch):

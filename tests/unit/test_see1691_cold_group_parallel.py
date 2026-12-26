@@ -284,6 +284,12 @@ def test_summary_discloses_slice_count(tmp_path, monkeypatch, jobs_cap_env):
 
         def __exit__(self, *a):
             return False
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result(fn(item))
+            return f
+
 
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(
@@ -358,6 +364,12 @@ def test_serial_vs_parallel_verdicts_identical_per_id(tmp_path, monkeypatch):
 
         def __exit__(self, *a):
             return False
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result(fn(item))
+            return f
+
 
     def _store_verdicts() -> dict:
         """逐 id 判定读 resume v2 store（报告只透出非 killed 明细）。"""
@@ -502,6 +514,12 @@ def test_summary_jobs_reflects_requested_when_slices_exceed(
 
         def __exit__(self, *a):
             return False
+        def submit(self, fn, item):
+            import concurrent.futures as _cf
+            f = _cf.Future()
+            f.set_result(fn(item))
+            return f
+
 
     monkeypatch.setattr(executor, "_worker_pool", _SerialPool)
     monkeypatch.setattr(

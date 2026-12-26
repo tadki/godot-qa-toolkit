@@ -281,6 +281,22 @@ def _new_file_agg(file: str) -> dict:
     }
 
 
+_INTERNAL_RESULT_KEYS = ("_prior_py_hwm_mib",)
+
+
+def strip_internal_result_keys(envelope: dict) -> dict:
+    """SEE-1802 2B 返修（高 5）：信封出统一剥离 worker 内部临时键
+    （原 payload 临时键残留任何出口形态即剥）——覆盖并行合并、单文件
+    fast-path、串行分派、卡尺 run_parallel 全出口（executor 信封收口
+    单点调用）。就地剥离并原样返回信封。"""
+    for r in envelope.get("results") or []:
+        s = r.get("summary")
+        if isinstance(s, dict):
+            for k in _INTERNAL_RESULT_KEYS:
+                s.pop(k, None)
+    return envelope
+
+
 def _merge_results(chunks: list[dict], chunk_results: list[dict],
                    jobs: int) -> dict:
     """按文件合并分片契约：计数求和、failures 拼接、kill_rate 重算。
@@ -298,6 +314,9 @@ def _merge_results(chunks: list[dict], chunk_results: list[dict],
         isinstance(c.get("timeout_s"), int)
         and c["timeout_s"] < DEFAULT_TIMEOUT_S
         for c in chunks)
+    # SEE-1802 2B 返修（高 5）：先验采样单点化到 `run_mutation` 收尾
+    # （perf.record_py_worker_sample 就地记录、不挂任何内部键）——本函数
+    # 不再做临时键 pop，任何出口的 summary 均无内部键。
     for chunk, cr in zip(chunks, chunk_results):
         agg = per_file.setdefault(chunk["file"], _new_file_agg(chunk["file"]))
         _accumulate_chunk(agg, cr, passthrough_keys)

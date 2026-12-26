@@ -111,6 +111,7 @@ sequenceDiagram
 - **常驻宿主预检与装载失败**：`gut run` 的常驻请求在宿主侧逐个校验清单，把装载不了的脚本（`load()` 为 null 或 `can_instantiate()==false`）剔出执行清单并经腿响应 `scripts_dropped` 回传，其余照跑（冷通道由 GUT 自跳，两通道结果一致）；mutation 腿保持既有的具名 fail-fast 拒片语义（由请求的 `drop_unloadable` 形态区分）。宿主未回写响应就退出时该腿记 `run_error` 并具名 `host_exit_no_response`，`elapsed_s` 如实。
 - **并发闸**：`GlobalGodotGate` 在 `<root>/.qa-cache/gqt-godot-slots/` 上以 flock 占槽，容量由 `GQT_GLOBAL_GODOT_SLOTS` 调整，缺省 `max(2, cpu//2)`。`fcntl` 缺失或槽目录建不出、加锁失败时告警一次后放行。
 - **等待上限**：等槽上限缺省推导为 `max(60, 4 × 腿超时)` 秒，`GQT_GATE_WAIT_TIMEOUT_S` 显式覆盖；超限抛 `GateWaitTimeoutError`，冷通道转成 `RunResult(status="gate_wait_timeout", rc=None)`，不计通过。
+- **性能预算**：有活动租约时引擎拉起先过性能模块的引擎门（进程本地 credit，不足时 `extra_engine` 补额短等），再进 `GlobalGodotGate`；无活动租约直通。模块结构、接入面与机器级账本见 [perf.md](perf.md)。
 - **进程形态**：引擎子进程一律独立进程组，超时整组回收；POSIX 上设置父进程死亡信号，gqt 进程被杀时引擎随之消亡。
 
 ### 2.5 影子槽与导入预热证明

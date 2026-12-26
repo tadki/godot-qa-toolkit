@@ -39,7 +39,13 @@ def _captured_request(tmp_path, monkeypatch, tests_glob, project_root=None):
                 "pass": 1, "reload": {}}
 
     monkeypatch.setattr(sess, "_await_resp", fake_await)
-    sess.run_leg(0, "res://x.gd", "sha", [], tests_glob)
+    try:
+        sess.run_leg(0, "res://x.gd", "sha", [], tests_glob)
+    finally:
+        # 残留卫生（SEE-1802 2B 跨腿额度）：run_leg 已取常驻槽位句柄，
+        # 会话按产品生命周期必须 close——不关则每腿补额租约泄漏、
+        # 多腿用例累计承诺触机器级上限（SEE-1809 QA 簇⑥）。
+        sess.close()
     return captured["req"]
 
 

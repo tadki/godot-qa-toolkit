@@ -15,6 +15,7 @@ import argparse
 from pathlib import Path
 
 from . import cli_preflight, cli_mutation_run, cli_mutation_targets, cli_envelope
+from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
 
 # SEE-1753 §SPEC-008：当次 mutation 的 prepare 续新 outcome 累积——
 # prepare 段填充、cli_mutation.cmd_mutation 尾投影进 success summary（env 设串行时
@@ -234,6 +235,15 @@ def _map_source_prepare_early(args: argparse.Namespace,
         return cli_envelope._emit({"tool": "mutation", "ok": False,
                       "summary": summary,
                       "failures": [{"reason": str(e)}]})
+    except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
+        # SEE-1803 QA 退回缺陷 2②：early 续新段预算失败同样走具名短码
+        # 出口（本函数被 cli.main 再导出面共享，一处收口全调用方覆盖），
+        # 绝不裸逸成 traceback。
+        code = ("budget_unavailable" if isinstance(e, BudgetUnavailableError)
+                else "budget_wait_timeout")
+        return cli_envelope._emit({"tool": "mutation", "ok": False,
+                                   "summary": {"error": str(e), code: True},
+                                   "failures": [{"reason": code}]})
     return None
 
 def _mutation_single_target_check(args: argparse.Namespace) -> "int | None":
@@ -323,6 +333,14 @@ def _prepare_mapping_face(args: argparse.Namespace, _truth) -> "int | None":
         return cli_envelope.emit_error('mutation', str(e))
     except BaselineSourceError as e:
         return cli_envelope.emit_error('mutation', str(e))
+    except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
+        # SEE-1803 QA 退回缺陷 2②：自动建图准备段的预算失败走具名短码
+        # 出口（exit 1、stdout 单 JSON、stderr 无 traceback），绝不裸逸。
+        code = ("budget_unavailable" if isinstance(e, BudgetUnavailableError)
+                else "budget_wait_timeout")
+        return cli_envelope._emit({"tool": "mutation", "ok": False,
+                                   "summary": {"error": str(e), code: True},
+                                   "failures": [{"reason": code}]})
     return None
 
 def _mutation_entry_gates(args: argparse.Namespace) -> "int | None":
@@ -497,6 +515,13 @@ def _cmd_mutation_body(args: argparse.Namespace, command_started) -> int:
         # §SPEC-020/032/C3-R2 项1：map 判定基线不可用/MapView 构造期
         # 断言/refresh 失败不装半成品/二进制契约——具名 JSON 零 traceback
         return cli_envelope.emit_error('mutation', str(e))
+    except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
+        # SEE-1796 2A（§SPEC-011）：具名信封 exit 1 单 JSON（短码 reason）。
+        code = ("budget_unavailable" if isinstance(e, BudgetUnavailableError)
+                else "budget_wait_timeout")
+        return cli_envelope._emit({"tool": "mutation", "ok": False,
+                                   "summary": {"error": str(e), code: True},
+                                   "failures": [{"reason": code}]})
     except FileNotFoundError as e:
         result = _mutation_failure_envelope(args, e)
     except ValueError as e:

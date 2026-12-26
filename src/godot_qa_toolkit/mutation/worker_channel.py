@@ -298,6 +298,9 @@ def _parity_gate_leg(session, slot, target_res, closure, tests_glob,
     return False, None
 
 
+def _canary_soft(res):
+    return None if res is not None and res.get("verdict") == "run_error" and "budget_engine_slot_denied" in str(res) else res
+
 def _apply_canary(canary_cold, verdict, seq, session):
     """canary 双通道比对（D-W2 通道资格否证语义）。
 
@@ -529,8 +532,7 @@ def _legs_one(c: dict, seq, m, target_res: str, closure,
     # D-DVP：非 GUT 腿之后的腿，wipe+部分再生的 user:// 态与冷全新目录
     # 不等价——该腿强制双通道 canary（否则产生无证据假 kill）。
     force_canary = not prev_leg_gut_ran
-    canary_cold = (c["cold_runner"](m, seq)
-                   if (canary_due(seq) or force_canary) else None)
+    canary_cold = (_canary_soft(c["cold_runner"](m, seq)) if (canary_due(seq) or force_canary) else None)  # 2B 返修：补额被拒软跳过
     if c["degrade_all"] or c["session_failures"] >= 2 or c["session"].dead:
         # parity 失配 / 会话不可用（respawn 连续失败）：剩余腿全冷降级
         verdict, elapsed = _legs_run_cold(c, m, seq)

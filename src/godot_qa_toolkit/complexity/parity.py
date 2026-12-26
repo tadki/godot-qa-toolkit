@@ -14,7 +14,6 @@ landed in exactly one lane.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from ..registry.functions import build_file_registry
@@ -238,23 +237,35 @@ def _collect_tasks(paths: list[Path], project_root: str,
     return tasks
 
 
-def _run_tasks(tasks: list[tuple[str, str]]) -> list[tuple[str, dict, dict]]:
-    """Fan tasks across a process pool — the §SPEC-022 budget (parity ≤ 1.5×
-    the serial complexity scan) is only reachable with the AST face
-    parallelized. Restricted environments fall back to serial."""
+def _run_tasks(tasks: list[tuple[str, str]],
+               project_root: "str | None" = None) -> list[tuple[str, dict, dict]]:
+    """池宽由 perf 计划给（§2.5 measure parity 行，SEE-1803 第 3 轮）：
+    计划授予 0/单任务走既有串行分支；池构造经 Hold.pool 预算工厂
+    （§4.6 P2 收敛），BrokenProcessPool/OSError 回退语义不变；返修
+    （R3 HIGH-1）：串行/回退分支同处 hold 生命周期，租约路径结束即释放。
+    SEE-1809 返修：project_root 恢复缺省（既有 1 参调用形态兼容；
+    仅进 perf 请求遥测面，None 不参与任何计划判定）。"""
     from concurrent.futures import ProcessPoolExecutor
     from concurrent.futures.process import BrokenProcessPool
+    from ..gutexec import perf
 
-    workers = min(os.cpu_count() or 1, 8)
-    if workers > 1 and len(tasks) > 1:
-        try:
-            with ProcessPoolExecutor(max_workers=workers) as pool:
-                return list(pool.map(_parity_file_task, tasks))
-        except (OSError, PermissionError, BrokenProcessPool):
-            # process-pool unavailable or a worker crashed at startup —
-            # serial fallback keeps the run complete (obs-1)
-            pass
-    return [_parity_file_task(t) for t in tasks]
+    plan = perf.resolve_entry_plan("parity", {
+        "entry": "parity", "units": {"ast_worker": 8},
+        "requested_jobs": 8, "timeout_s": 600,
+        "project_root": str(project_root) if project_root is not None
+        else None})
+    workers = int(((plan.get("run") or {}).get("pool") or {})
+                  .get("max_workers") or 0)
+    with perf.hold(plan) as h:
+        if len(tasks) > 1 and workers > 1:
+            try:
+                with h.pool(ProcessPoolExecutor) as pool:
+                    return list(pool.map(_parity_file_task, tasks))
+            except (OSError, PermissionError, BrokenProcessPool):
+                # process-pool unavailable or a worker crashed at startup —
+                # serial fallback keeps the run complete (obs-1)
+                pass
+        return [_parity_file_task(t) for t in tasks]
 
 
 def _aggregate_results(
@@ -386,7 +397,7 @@ def parity_paths(paths: list[Path], project_root: str) -> dict:
     read_error 同纪律记账（cc_unmeasured 车道一条，闭包口径不变）。"""
     unreadable: "list[tuple[Path, str]]" = []
     tasks = _collect_tasks(paths, project_root, unreadable_out=unreadable)
-    results = _run_tasks(tasks)
+    results = _run_tasks(tasks, project_root)
     for d, reason in unreadable:
         label = str(d)
         results.append((label, {

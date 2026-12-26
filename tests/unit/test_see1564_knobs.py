@@ -22,21 +22,31 @@ GD_TARGET = ("func add(a, b):\n"
              "\treturn a + b\n")
 
 
-def _master_jobs_cap() -> int:
-    return max(2, (os.cpu_count() or 2) // 2)
+def _pin_16_cores(monkeypatch):
+    """充足快照（conftest）下动态 D 只随核数走——钉 16 核保证确定性。"""
+    monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
+
+
+def _dynamic_default_cap() -> int:
+    """§SPEC-018 25% CPU 余量 + §SPEC-008 单源：16 核 = 12 权重 → 6 包。"""
+    from godot_qa_toolkit.gutexec.perf import cpu_cap_weight_for
+    return max(1, cpu_cap_weight_for(16)) // 2
 
 
 # --- GQT_MUTATION_JOBS_CAP -------------------------------------------------
 
 def test_jobs_cap_unset_matches_master(monkeypatch):
     monkeypatch.delenv(ENV_JOBS_CAP, raising=False)
-    cap = _master_jobs_cap()
+    _pin_16_cores(monkeypatch)
+    cap = _dynamic_default_cap()
     assert default_jobs(None) == cap
     assert default_jobs(cap + 10) == cap  # 上钳语义保留
-    assert default_jobs(1) == 2           # 下限语义保留
+    assert default_jobs(1) == 1           # §8.3 表：--jobs 1 恒 1（收紧）
+    assert default_jobs(0) == 1           # §8.3 表：非 CLI 直调下限 1
 
 
 def test_jobs_cap_env_override_effective_and_clamped(monkeypatch):
+    _pin_16_cores(monkeypatch)
     monkeypatch.setenv(ENV_JOBS_CAP, "3")
     assert default_jobs(None) == 3
     assert default_jobs(99) == 3      # 显式 jobs 仍被覆写后的上限钳制
@@ -44,10 +54,12 @@ def test_jobs_cap_env_override_effective_and_clamped(monkeypatch):
 
 
 def test_jobs_cap_floor_and_invalid_fall_back(monkeypatch):
+    _pin_16_cores(monkeypatch)
     monkeypatch.setenv(ENV_JOBS_CAP, "1")
-    assert default_jobs(None) == 2  # 钳制下限保留（cap>=2）
+    assert default_jobs(None) == 1  # §8.3 表：env 上限 1（不再放大到 2）
+    assert default_jobs(99) == 1    # --jobs 与 env 双重封顶
     monkeypatch.setenv(ENV_JOBS_CAP, "not-a-number")
-    assert default_jobs(None) == _master_jobs_cap()  # 无效值回退默认并告警
+    assert default_jobs(None) == _dynamic_default_cap()  # 无效值回退动态默认并告警
 
 
 # --- GQT_MUTATION_POOL_MAX_SLOTS ------------------------------------------

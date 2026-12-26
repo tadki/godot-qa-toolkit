@@ -40,6 +40,7 @@ from .addon import (SUITE_OWNER_MARKER, AddonError, compile_preflight,
 from ..gutexec.engine import isolated_godot_env
 from .compile import compile_feature, out_dir_error
 from .run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
+                  gherkin_perf_entry, attach_perf_block,
                   replay_check)
 from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
@@ -326,6 +327,7 @@ def cleanup_suite_dir(suite_dir: Path, project_root: str | Path) -> str:
     return "removed"
 
 
+@gherkin_perf_entry("gherkin_run")
 def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
                   timeout_s: int = 120) -> dict:
     """私有目录全生命周期：重放(R5) → 整目录 GUT 执行 → 对账五项 → 清理。
@@ -333,7 +335,7 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     任一重放失配 = GherkinRunError（先于 GUT，不执行不可信产物）；对账
     不过 = ok=false 且私有目录保留现场；全过 = 清理零残留。
     SEE-1624 §SPEC-003：入口预检（addon validator 拉起一次）先于重放与
-    业务执行。
+    业务执行。（§SPEC-023 入口收敛：租约自持/自挂披露。）
     """
     # 入口 containment 必须先于一切读取与 Godot 拉起（DEF-2）：项目外
     # 路径具名失败，不 glob、不 replay、不拉起 validator。ensure 同时把
@@ -392,15 +394,47 @@ def run_suite_dir(project_root: str | Path, suite_dir: str | Path,
     return _with_gut_diagnostics(record, _land_gherkin_diagnostics(r))
 
 
+@gherkin_perf_entry("gherkin_run")
 def run_gherkin_probe(project_root: str | Path, keys: list[str],
                          timeout_s: int = 120) -> dict:
     """W4 gherkin 成本探针：私有目录管线实测「编译 + 执行」墙钟。
 
     §SPEC-016 / C1-R2：编译前失败（缺根/未知 key/schema）零目录创建；
     编译后、业务 GUT 前的失败（重放/validator 红）回收本探针创建的私有
-    目录——probe 入口与 measure 核心路径同纪律（QA DEF-2）。"""
+    目录——probe 入口与 measure 核心路径同纪律（QA DEF-2）。
+    SEE-1802 2B（G4 漏斗消费点，§2.5）：探针 = 双臂/主引擎之外的可选
+    引擎活动——经 `perf.optional_engine_slot` 补额短等让路：额度被拒
+    （`EngineSlotDenied`）即跳过并具名披露（`skipped_reason`），绝不
+    影响测试判定；无活动租约直通，行为与改前一致。"""
+    from ..gutexec import perf as _perf
+    from ..gutexec.perf import (BudgetUnavailableError,
+                                BudgetWaitTimeoutError, EngineSlotDenied)
     root = Path(project_root)
     selected = sorted({normalize_feature_key(k) for k in keys})
+    slot = _perf.optional_engine_slot()
+    try:
+        slot.__enter__()
+    except EngineSlotDenied as e:
+        return {"probe_version": PROBE_VERSION, "keys": selected,
+                "suite_ok": False, "skipped_reason": "extra_engine_denied",
+                "error": str(e)}
+    except BudgetWaitTimeoutError as e:
+        return {"probe_version": PROBE_VERSION, "keys": selected,
+                "suite_ok": False, "skipped_reason": "budget_wait_timeout",
+                "error": str(e)}
+    except BudgetUnavailableError as e:
+        return {"probe_version": PROBE_VERSION, "keys": selected,
+                "suite_ok": False, "skipped_reason": "budget_unavailable",
+                "error": str(e)}
+    try:
+        return _gherkin_probe_body(root, selected, timeout_s)
+    finally:
+        slot.__exit__(None, None, None)
+
+
+def _gherkin_probe_body(root: Path, selected: list[str],
+                        timeout_s: int) -> dict:
+    """探针本体（2B 自 run_gherkin_probe 抽出，行为逐行等价）。"""
     t0 = time.monotonic()
     try:
         compile_rec = compile_keys_auto_suite(root, selected)

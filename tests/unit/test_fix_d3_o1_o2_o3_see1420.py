@@ -241,6 +241,12 @@ class TestO3MutateAllDisclosureAligned:
 
             def __exit__(self, *a):
                 return False
+            def submit(self, fn, item):
+                import concurrent.futures as _cf
+                f = _cf.Future()
+                f.set_result(fn(item))
+                return f
+
 
         proj, target = _write_project(tmp_path, INIT_SRC)
         monkeypatch.setattr(mrunner, "_run_gut_on_project", _mk_kill_fake())

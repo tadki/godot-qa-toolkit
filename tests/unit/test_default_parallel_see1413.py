@@ -44,6 +44,13 @@ class _SerialPool:
 
     def __exit__(self, *a):
         return False
+    def submit(self, fn, item):
+        import concurrent.futures as _cf
+        f = _cf.Future()
+        f.set_result(fn(item))
+        return f
+
+
 
 
 def _write_project(tmp_path: Path, source: str = GD_TARGET) -> tuple[str, str]:
@@ -73,10 +80,10 @@ def sealed(monkeypatch):
 class TestDefaultParallelRouting:
     def test_single_file_default_jobs_goes_parallel(
             self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-            sealed: None) -> None:
+            sealed: None, pin_perf_cores) -> None:
         """单文件 --jobs 缺省：必须真实进入 per-mutant 分片路径。"""
         proj, target = _write_project(tmp_path, GD_PARALLEL_TARGET)
-        monkeypatch.setattr(executor.os, "cpu_count", lambda: 8)
+        pin_perf_cores(8)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
         calls = []
         orig = executor.run_mutation
 
@@ -89,7 +96,7 @@ class TestDefaultParallelRouting:
                                         tests_glob="res://tests/unit/save/",
                                         jobs=None)
         collected = len(executor._collect_mutations(GD_PARALLEL_TARGET, target))
-        expected_jobs = min(4, collected)
+        expected_jobs = min(3, collected)  # §SPEC-018：8 核 D=3
         assert expected_jobs > 1
         assert d["jobs"] == expected_jobs
         assert len(calls) == expected_jobs
@@ -98,15 +105,18 @@ class TestDefaultParallelRouting:
         assert d["results"][0]["summary"]["jobs"] == expected_jobs
 
     def test_default_jobs_is_cpu_cap(self, monkeypatch):
+        # §SPEC-018（批准新契约）：25% CPU 余量 → 16 核 12 权重 → 6 包
+        # （设计 §8.3 表的「D = J_static = 8」前提早于六点修订，作废）
         monkeypatch.setattr(executor.os, "cpu_count", lambda: 16)
-        assert executor.default_jobs(None) == 8
+        assert executor.default_jobs(None) == 6
 
     def test_single_file_parallel_contract_flat_shape(
             self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-            sealed: None, capsys: pytest.CaptureFixture[str]) -> None:
+            sealed: None, capsys: pytest.CaptureFixture[str],
+            pin_perf_cores) -> None:
         """CLI 默认单文件保持 flat 契约，summary.jobs 记录实际分片数。"""
         proj, target = _write_project(tmp_path, GD_PARALLEL_TARGET)
-        monkeypatch.setattr(executor.os, "cpu_count", lambda: 8)
+        pin_perf_cores(8)  # §SPEC-024：钉核换缝（快照核数），断言语义不变
         args = build_parser().parse_args(
             ["mutation", target, "--project-root", proj, "--select", "full"])
         cli_mod.cmd_mutation(args)
@@ -147,7 +157,7 @@ class TestDefaultParallelRouting:
         assert not unknown, f"summary has unexpected keys: {sorted(unknown)}"
         collected = len(executor._collect_mutations(GD_PARALLEL_TARGET, target))
         assert summary["file"].endswith("calc.gd")
-        assert summary["jobs"] == min(4, collected)
+        assert summary["jobs"] == min(3, collected)  # §SPEC-018：8 核 D=3
         assert summary["mutants"] == collected
 
     def test_merge_results_reports_per_file_chunk_counts(self) -> None:

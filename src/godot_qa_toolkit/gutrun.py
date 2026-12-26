@@ -16,8 +16,8 @@
   ``include_subdirs``）+ ``tests.exclude`` 排除目录——mock/helper 之类
   非测试脚本不进面（§SPEC-002 ①）。
 - 分片：脚本排序后均衡切 ``min(jobs, 脚本数)`` 片，计划确定并披露；
-  ``--jobs`` 缺省 ``max(2, cpu//2)``（与并发闸容量同源公式）；
-  ``--jobs 1`` 是单片串行。
+  ``--jobs`` 缺省请求 ``max(2, cpu//2)``（与并发闸容量同源公式），生效片数
+  由性能预算计划给出；``--jobs 1`` 是单片串行。
 - 通道：只有一片且冷通道可表达选面（full / 显式目录 / 单脚本）→ 冷通道
   （``Workspace.real`` + ``isolation="fresh"``——argv 与原生 ``gut_cmdln``
   直跑同形，对拍锚）；其余每片各建一个影子槽（``create_slot``）+ 常驻
@@ -38,7 +38,6 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .gutexec import (BinaryConfigError, ColdSelectionUnsupportedError,
@@ -154,8 +153,10 @@ def gutrun_jobs_type(value: str) -> int:
 
 
 def _default_jobs() -> int:
-    # 与并发闸容量同源公式（engine.slot_capacity / mutation executor 同式）。
-    return max(2, (os.cpu_count() or 2) // 2)
+    # §4.6 收敛（SEE-1803 第 3 轮）：默认宽度公式单源 perf（与并发闸容量
+    # 同式）；env 不参与 gut 默认宽（显式 --jobs 经 perf 计划钳制）。
+    from .gutexec import perf
+    return perf.slot_capacity_decision("", os.cpu_count())
 
 
 def _named_failure(msg: str, reason: str, detail: str | None = None,
@@ -581,35 +582,70 @@ def _gut_run_plan(args: argparse.Namespace, root: Path, face: str,
             {"selection": {"face": face,
                            "tests": [res for res, _ in entries]}}))
     jobs = args.jobs if args.jobs is not None else _default_jobs()
-    shards = _plan_shards(scripts, jobs)
+    # SEE-1802 2B（§2.5 gut run 行）：分片数由 perf 计划给（显式/默认
+    # `--jobs` 都受动态上限封顶，原始请求进 effective.requested 披露）；
+    # `plan.jobs_requested` 既有键含义不动（summary 侧仍取 args.jobs）。
+    from .gutexec import perf as _perf
+    perf_plan = _perf.resolve_entry_plan("gut_run", {
+        "entry": "gut_run", "units": {"shard": max(1, int(jobs))},
+        "requested_jobs": max(1, int(jobs)),
+        "timeout_s": gutrun_timeout(args),
+        "project_root": str(root)})
+    planned = max(1, int((perf_plan.get("run", {}).get("shards") or {})
+                         .get("shard") or jobs))
+    shards = _plan_shards(scripts, planned)
     kind = detect_binary_kind()
     cold_single = (len(shards) == 1
                    and _cold_expressible(face, entries, face_cfg))
     entry_res = [res for res, _ in entries]
-    return shards, kind, cold_single, entry_res, face_cfg
+    return shards, kind, cold_single, entry_res, face_cfg, perf_plan
+
+
+def gutrun_timeout(args: argparse.Namespace) -> int:
+    """gut run 超时（默认 600）——perf 请求与腿超时同源。"""
+    return int(getattr(args, "timeout", 0) or 600)
 
 
 def _execute_shards(shards: list[dict], *, root: Path, kind: str,
                     timeout: int, face: str, entry_res: list[str],
-                    cold: bool) -> tuple[list, list, list] | int:
+                    cold: bool,
+                    perf_plan: "dict | None" = None) -> tuple:
     """线程池并行执行各片。SIGINT：收尾（停引擎 + 回收槽）后给具名 JSON
-    出口——不吐 traceback（stderr 噪声），退出码走契约的 1（域失败）。"""
+    出口——不吐 traceback（stderr 噪声），退出码走契约的 1（域失败）。
+    SEE-1802 2B（§2.5 gut run 行）：`perf_plan` 在场时经 `perf.hold` +
+    `h.fanout` 分片扇出（在飞 ≤ 计划生效宽，先关线程池后放租约）；
+    None（既有直调/测试面）保持原全宽路径（池构造单源 perf，§4.6）。"""
     from .cli_envelope import _emit
+    from .gutexec import perf as _perf
 
     records: list[dict | None] = [None] * len(shards)
     spawns: list[dict | None] = [None] * len(shards)
     failures: list[dict] = []
     previous_handlers = _install_interrupt_handlers()
     try:
-        with ThreadPoolExecutor(max_workers=len(shards)) as pool:
-            futures = [
-                pool.submit(_run_shard, shard["shard"], shard, root=root,
-                            kind=kind, timeout=timeout, face=face,
-                            entry_res=entry_res, cold=cold)
-                for shard in shards]
-            for idx, fut in enumerate(futures):
-                records[idx], spawns[idx], shard_failures = fut.result()
-                failures.extend(shard_failures)
+        if perf_plan is not None:
+            def _shard_one(pair):
+                idx, shard = pair
+                return _run_shard(idx, shard, root=root, kind=kind,
+                                  timeout=timeout, face=face,
+                                  entry_res=entry_res, cold=cold)
+            with _perf.hold(perf_plan) as h:
+                results = h.fanout(_shard_one, list(enumerate(shards)),
+                                   key="shard")
+            # SEE-1811 §SPEC-023：命令级披露登记给统一出口
+            # （cli_envelope._emit 单点投影），处理器不再手工拼 summary。
+            _perf.note_command_perf_block(h.disclosure())
+        else:
+            with _perf.plain_thread_pool(len(shards)) as pool:
+                futures = [
+                    pool.submit(_run_shard, shard["shard"], shard, root=root,
+                                kind=kind, timeout=timeout, face=face,
+                                entry_res=entry_res, cold=cold)
+                    for shard in shards]
+            results = [fut.result() for fut in futures]
+        for idx, (record, spawn, shard_failures) in enumerate(results):
+            records[idx], spawns[idx] = record, spawn
+            failures.extend(shard_failures)
     except KeyboardInterrupt:
         _abort_running_sessions()
         return _emit(_named_failure(
@@ -625,7 +661,8 @@ def _run_summary(args: argparse.Namespace, face: str,
                  shards: list[dict], records: list[dict],
                  spawns: list[dict]) -> dict:
     """统一信封的 summary：selection / plan / concurrency / totals /
-    shards / spawns（+ §SPEC-027：GUT 诊断拍平透传，无诊断零键增量）。"""
+    shards / spawns（+ §SPEC-027：GUT 诊断拍平透传，无诊断零键增量；
+    perf 披露块由核心执行层经 perf 登记单点投影，§SPEC-023）。"""
     summary = {
         "selection": {
             "face": face,
@@ -657,20 +694,30 @@ def _run_summary(args: argparse.Namespace, face: str,
 
 def cmd_gut_run(args: argparse.Namespace) -> int:
     """`gqt gut run` 处理器：前置校验（全部零拉起出口）→ 选面归一 →
-    枚举与分片 → 通道路由并行执行 → 统一信封。"""
+    枚举与分片 → 通道路由并行执行 → 统一信封。SEE-1802 2B：分片按
+    perf 计划切、在飞 ≤ 生效宽；预算失败具名信封（exit 1、单 JSON、
+    `failures[0].reason` 短码）。"""
     from .cli_envelope import _emit
+    from .gutexec import perf as _perf
 
     pre = _gut_run_preflight(args)
     if isinstance(pre, int):
         return pre
     root, face, entries = pre
-    plan = _gut_run_plan(args, root, face, entries)
-    if isinstance(plan, int):
-        return plan
-    shards, kind, cold_single, entry_res, face_cfg = plan
-    executed = _execute_shards(
-        shards, root=root, kind=kind, timeout=args.timeout, face=face,
-        entry_res=entry_res, cold=cold_single)
+    try:
+        plan = _gut_run_plan(args, root, face, entries)
+        if isinstance(plan, int):
+            return plan
+        shards, kind, cold_single, entry_res, face_cfg, perf_plan = plan
+        executed = _execute_shards(
+            shards, root=root, kind=kind, timeout=args.timeout, face=face,
+            entry_res=entry_res, cold=cold_single, perf_plan=perf_plan)
+    except (_perf.BudgetWaitTimeoutError, _perf.BudgetUnavailableError) as e:
+        code = ("budget_wait_timeout"
+                if isinstance(e, _perf.BudgetWaitTimeoutError)
+                else "budget_unavailable")
+        return _emit(_named_failure(f"gut run budget refused: {e}", code,
+                                    str(e)))
     if isinstance(executed, int):
         return executed
     records, spawns, failures = executed

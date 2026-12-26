@@ -161,35 +161,51 @@ def _run_mutation_serial_body(args: argparse.Namespace,
     # SEE-1772 §SPEC-007 I17：run 从零收口 run_lifecycle.reset_run_state。
     from .mutation.run_lifecycle import reset_run_state
     reset_run_state(args.project_root)
-    result = run_mutation(
-        file_path=args.files[0],
-        project_root=args.project_root,
-        command_started_monotonic=command_started_monotonic,
-        budget=args.budget,
-        timeout_s=args.timeout,
-        dry_run=args.dry_run,
-        tests_glob=args.tests,
-        precomputed_plan=precomputed_plan,
-        timing_store=timing_store,
-        binary_kind=binary_kind,
-        mutation_warning=args.mutation_warning,
-        timeout_factor=args.timeout_factor,
-        mutate_all=args.mutate_all,
-        select_ids=([args.mutation] if getattr(args, "mutation", None)
-                    else None),
-        select_lines=_parsed_select_lines(args),
-        reuse_coverage=_reuse_coverage_flag(args),
-        worker_channel=True if getattr(args, "worker_channel", False) else None,
-        # §SPEC-012：串行/卡尺与编排路径同源遵守 --select（SEE-1587 默认
-        # line），不可静默退化全脸（HIGH-1 修复点）。
-        select_mode=getattr(args, "select_mode", "line"),
-        break_on_baseline_failure=_break_flag,
-        baseline_break_trigger=_break_trigger,
-        kill_bail=_kill_bail_flag(args),
-        # SEE-1726 §SPEC-004：多位点 `--lines` 的 `--jobs` 并行在 runner 内
-        # 编排（显式 >1 才并行；`--jobs 1`/单点 `--mutation` 保持串行面）。
-        jobs=getattr(args, "jobs", None),
-    )
+    # SEE-1796 2A：串行面经 perf.lease_scope 持 mutation_serial 租约。
+    from contextlib import nullcontext as _nullc
+    from .gutexec import perf
+    _sel = (getattr(args, "mutation", None) is not None
+            or getattr(args, "lines", None) is not None)
+    _caliper = (_sel and getattr(args, "mutation", None) is None
+                and int(getattr(args, "jobs", 0) or 0) > 1)
+    _req = {"entry": "mutation_serial", "units": {"engine": 1},
+            "timeout_s": int(args.timeout or 600), "project_root": args.project_root}
+    _scope = (_nullc((None, None)) if _caliper
+              else perf.lease_scope(_req, args.dry_run))
+    with _scope as (_hold, _dry_block):
+        result = run_mutation(
+                file_path=args.files[0],
+                project_root=args.project_root,
+                command_started_monotonic=command_started_monotonic,
+                budget=args.budget,
+                timeout_s=args.timeout,
+                dry_run=args.dry_run,
+                tests_glob=args.tests,
+                precomputed_plan=precomputed_plan,
+                timing_store=timing_store,
+                binary_kind=binary_kind,
+                mutation_warning=args.mutation_warning,
+                timeout_factor=args.timeout_factor,
+                mutate_all=args.mutate_all,
+                select_ids=([args.mutation] if getattr(args, "mutation", None)
+                            else None),
+                select_lines=_parsed_select_lines(args),
+                reuse_coverage=_reuse_coverage_flag(args),
+                worker_channel=True if getattr(args, "worker_channel", False) else None,
+                # §SPEC-012：串行/卡尺与编排路径同源遵守 --select（SEE-1587 默认
+                # line），不可静默退化全脸（HIGH-1 修复点）。
+                select_mode=getattr(args, "select_mode", "line"),
+                break_on_baseline_failure=_break_flag,
+                baseline_break_trigger=_break_trigger,
+                kill_bail=_kill_bail_flag(args),
+                # SEE-1726 §SPEC-004：多位点 `--lines` 的 `--jobs` 并行在 runner 内
+                # 编排（显式 >1 才并行；`--jobs 1`/单点 `--mutation` 保持串行面）。
+                jobs=getattr(args, "jobs", None),
+            )
+        if _hold is not None:
+            result["summary"]["perf"] = _hold.disclosure()
+        elif _dry_block is not None:
+            result["summary"]["perf"] = _dry_block
     result["summary"].setdefault("jobs", 1)
     # SEE-1738 CR-M1 + SEE-1772 §SPEC-007 I17：尾投影收口
     # run_lifecycle.project_run_diagnostics（gut_diagnostics/hang_events/

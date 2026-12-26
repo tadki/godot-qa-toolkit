@@ -144,6 +144,7 @@ def _run_measurement_or_emit(args: argparse.Namespace, roots, targets,
     返回 (report, attribution_out, error)：error 非 None 即调用方 `cli_envelope._emit`
     后终止。"""
     from .measurement.orchestrator import MeasurementError, run_measurement
+    from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
 
     test_attribution, attribution_out, attribution_causal = (
         _attribution_args(args))
@@ -166,6 +167,17 @@ def _run_measurement_or_emit(args: argparse.Namespace, roots, targets,
             arms_parallel=bool(getattr(args, "arms_parallel", False)),
             gherkin_adaptive=bool(
                 getattr(args, "gherkin_adaptive", False)))
+    except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
+        # SEE-1802 2B 返修（中 2）：预算异常 except 放最前——直调处理器
+        # 预算失败具名信封（exit 1、单 JSON、reason 短码），与
+        # map/gherkin/gut run 出口一致（库函数具名上抛语义不变）。
+        code = ("budget_wait_timeout"
+                if isinstance(e, BudgetWaitTimeoutError)
+                else "budget_unavailable")
+        return None, None, (
+            {"tool": "measure.run", "ok": False,
+             "summary": {"error": str(e)},
+             "failures": [{"reason": code}]})
     except MeasurementError as e:
         return None, None, (
             {"tool": "measure.run", "ok": False,
@@ -274,6 +286,10 @@ def cmd_measure_run(args: argparse.Namespace) -> int:
     if meas_err is not None:
         return cli_envelope._emit(meas_err)
     out_path = _P(args.out)
+    # SEE-1811 §SPEC-023：落盘 measurement-report/3 顶层键面不变——orchestrator
+    # 挂的 perf 块经 perf 登记单点投影进 CLI summary（_emit 追加在末键，与
+    # 旧处理器手工赋值同位同值），滤除副本用于写盘与摘要组装。
+    report = {k: v for k, v in report.items() if k != "perf"}
     write_err = _write_measurement_report(report, out_path)
     if write_err is not None:
         return cli_envelope._emit(write_err)
@@ -411,10 +427,21 @@ def cmd_measure_diagnose(args: argparse.Namespace) -> int:
                       "summary": {"error": "no .gd targets under roots"},
                       "failures": [{"reason": "no .gd targets"}]})
     keys = [k.strip() for k in args.features.split(",") if k.strip()]
+    from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
     try:
         report = run_measurement_diagnose(
             args.project_root, targets, recipe, keys,
             timeout_s=args.timeout, progress_out=args.out)
+    except (BudgetWaitTimeoutError, BudgetUnavailableError) as e:
+        # SEE-1802 2B 返修（中 2）：预算异常 except 放最前——直调处理器
+        # 预算失败具名信封（exit 1、单 JSON、reason 短码）。
+        code = ("budget_wait_timeout"
+                if isinstance(e, BudgetWaitTimeoutError)
+                else "budget_unavailable")
+        return cli_envelope._emit({"tool": "measure.diagnose",
+                                   "ok": False,
+                                   "summary": {"error": str(e)},
+                                   "failures": [{"reason": code}]})
     except MeasurementError as e:
         return cli_envelope.emit_error('measure.diagnose', str(e))
     _d_err = cli_envelope.write_json_report(args.out, report, indent=1,

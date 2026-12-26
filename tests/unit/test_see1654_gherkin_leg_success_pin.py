@@ -152,6 +152,25 @@ def test_matrix_gherkin_leg_success_green_and_heals(tmp_path, monkeypatch):
         "pairs": 1, "probes_fired": 10, "vacuous": False}
     map_file.write_text(json.dumps(doc, ensure_ascii=False),
                         encoding="utf-8")
+    # D-001/D-002（SEE-1817）：24 个 filler 键只以「盘上真实 feature 文件
+    # + 基线 feature_sha256 补键」存在，不写账本身份表——gherkin 臂保持
+    # 单身份：重跑腿零探针事实时合并塌缩为 None 走基线臂继承，demo 身份
+    # 在账本契约下保留；25 个已知 feature 键由 feature_sha256 通道提供
+    # （map_decision.baseline_gherkin_feature_keys 并集该键集），帽判定
+    # 1/25 不超限；指纹随产品自身配方产出回写。盘上有、基线无会被判
+    # feature_new 污染重跑面，故指纹同步补键。
+    from godot_qa_toolkit.map_facts import features_disk_sha256
+
+    filler_feats = root / "addons" / "gqt_gherkin" / "features"
+    for i in range(24):
+        (filler_feats / f"demo_filler_{i:02d}.feature").write_text(
+            PASSING_FEATURE, encoding="utf-8")
+    doc = json.loads(map_file.read_text(encoding="utf-8"))
+    doc.setdefault("feature_sha256", {}).update(
+        {k: sha for k, (_rel, sha) in
+         features_disk_sha256(root).items()})
+    map_file.write_text(json.dumps(doc, ensure_ascii=False),
+                        encoding="utf-8")
 
     from godot_qa_toolkit.attrmap.map_contract import refresh
 

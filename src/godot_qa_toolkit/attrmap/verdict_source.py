@@ -171,9 +171,9 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到回退全量的插桩制备
     段边界（Owner 2-b）。"""
     from godot_qa_toolkit.attrmap.map_source import load_map
-    from godot_qa_toolkit.measurement.increment import (
-        IncrementError, run_attribution_increment,
-    )
+    _see1819_imported_9 = __import__('importlib').import_module('godot_qa_toolkit.measurement.increment')  # see1819-bazel-adaptation
+    IncrementError = _see1819_imported_9.IncrementError
+    run_attribution_increment = _see1819_imported_9.run_attribution_increment
     _see1819_imported_10 = __import__('importlib').import_module('godot_qa_toolkit.measurement.recipe')  # see1819-bazel-adaptation
     build_recipe = _see1819_imported_10.build_recipe
 
@@ -210,9 +210,8 @@ def _prepare_increment_renewal(doc: dict, project_root: str, path: str,
         if plan is not None and plan.gut.action == "full":
             # GUT 侧回退全量（A-10/A-12/A-13/A-14）——计划直派
             # `fallback_full_face`（决策表 §3 全量的两种入口之二）。
-            from godot_qa_toolkit.measurement.increment import (
-                fallback_full_face,
-            )
+            _see1819_imported_11 = __import__('importlib').import_module('godot_qa_toolkit.measurement.increment')  # see1819-bazel-adaptation
+            fallback_full_face = _see1819_imported_11.fallback_full_face
 
             fallback_full_face(root, targets, dict(recipe), tmp,
                                 plan.inputs.classes, plan.gut.reason,
@@ -305,3 +304,6 @@ def _verify_prepared(project_root: str, files: list[str]) -> str:
         raise BaselineSourceError(
             "prepare renewal produced a map without a valid arm")
     return path
+
+
+# gazelle:include_dep //src/godot_qa_toolkit/measurement:increment

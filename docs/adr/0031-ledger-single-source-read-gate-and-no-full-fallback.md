@@ -32,5 +32,5 @@ ADR-0029 定的过渡形态是组合读门（整图六面因素 ∪ 记录失配
 
 - **收益**：不进 key 的字段变化零过期；两臂互不牵连过期；`status` 的失配清单就是补跑面。
 - **读路径开销**：账本 fresh 时 KOL（618 个生产 `.gd`，账本 4736 个身份）单次 `status` 中位 12.703 秒（区间 12.299～12.905）、`view` 中位 12.861 秒（区间 12.751～13.077）；每次读调用 `discover_scope` 一次，单次求值约 1.6～1.8 秒，其余是逐记录重算（QA 第 9 轮 2026-12-27 实测，受验头 `27b3de24`，评论 `01a2b32b-049a-7007-8971-9ace677baae4` 附件 `kol_timing_r10.json` 与 `kol_status_repass_r10.log`）。
-- **行为变化**：补不齐由「兜底后成功」变为具名失败；非插桩的 `gqt gut run` 与 `gherkin run` 默认在工程 `addons/` 下临时写一个「当前测试」标记钩子文件，运行结束删除。
+- **行为变化**：补不齐由「兜底后成功」变为具名失败；非插桩的 `gqt gut run`（冷分片）与 `gherkin run` 默认在工程 `addons/` 下临时写一个「当前测试」标记钩子文件，运行结束删除。
 - **已知限制**：仍有消费方直读 `.qa-cache/attribution-map.json` 或沿用旧六面判据（`risk/map_measure.py`、`mutation/testscan.py`、`mutation/truth_select.py` 等），接入统一接口归第 4 块 SEE-1807，清单见 [ledger-consumers.md](../architecture/ledger-consumers.md)。第 4 块完成即终态，不设第 5 块（Owner 裁决 D-001，2026-12-25）。

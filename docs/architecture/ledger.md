@@ -126,7 +126,7 @@ flowchart LR
 | `res://addons/gqt_test_mark_<run_id>.gd` | 写 | 冷通道与 gherkin 入口的标记钩子，运行结束删除 |
 | `GQT_MEASUREMENT_GHERKIN_DISABLED` | 读 | Gherkin 臂运行时开关，读方为 `ledger_gate`、`ledger_evidence` 与测量编排 |
 | `GQT_MEASUREMENT_ACCEPTANCE_DISABLED` | 读 | 退役名，在场即具名失败 |
-| `GQT_ATTRIBUTION_MAP_MODE` | 读 | `off` 只让无账本路径的首次写回不建账本；已有 heads 时读门与续新仍走账本路径 |
+| `GQT_ATTRIBUTION_MAP_MODE` | 读 | `off` 时无账本路径的首次写回不建账本；已有 heads 时读门与续新仍走账本路径（开关的其余语义见 [measure-map.md](../contracts/measure-map.md)） |
 
 账本模块没有模块级可变状态：摘要缓存、子键求值上下文都是单次调用内的局部变量。
 

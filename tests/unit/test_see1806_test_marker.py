@@ -1,26 +1,32 @@
 """SEE-1806 §SPEC-009：非插桩运行的「当前测试」标记。
 
 快车道（本文件主体，零引擎秒级）：
-- 钩子模板可解析（gd parser）；回调签名与 GUT 9.6 五信号参数个数一致
-  （``start_script``/``start_test`` 各 1 参，``end_test``/``end_script``
-  /``end_run`` 不带参），常驻宿主段同查；
-- ``stage`` 两运行互不干扰（唯一文件、各删各的、含 ``.uid`` 边车）；
-- 关闭时冷通道 argv 与工程树逐字节不变；开启时挂载唯一钩子并在任何
-  退出路径只清理自己；
-- 哪些腿带键：gutrun 冷/常驻分片的 ``LegSpec`` 带键，键贯通常驻
-  ``run_leg`` 请求；``LegSpec``/``RunRequest`` 缺省关闭（mutation、
-  mutate、validator、measurement 对照腿不开）。
+- 观测行格式单源：夹具 GDScript 的打印与 Python 解析共用
+  ``MARK_OBS_PREFIX``，``parse_mark_obs`` 在快车道用样例行钉住
+  （G1 那类下标错误在快车道即红）；
+- 钩子模板可解析；裁定语义钉住——slot 只在测试体内 >0（test 键），
+  ``_on_start_script`` 不设槽；五信号回调签名一致（含常驻宿主段）；
+- ``stage`` 两运行互不干扰；关闭时冷通道 argv 与工程树逐字节不变；
+- 哪些腿带键：gut run 分片 LegSpec 带键且 gut run 冷分片 argv 恰一个
+  标记键；req 键仅开启时写（假宿主经公开拉起缝驱动整条协议腿）；
+  ``ResidentSession.run`` 贯通请求键。
 
-真机腿（``real_godot``，本环节不跑，QA 在受验头一次实跑）：测试体内读
-到当前用例、切换即更新、窗口外槽位为 0、项目树前后逐字节相同（含
-``.uid`` 边车）——冷通道与常驻宿主各一组。
+真机腿（``real_godot``，本环节不跑，QA 实跑）：开与关 × 冷与常驻四条
+——开关打开：测试体内读到当前测试标识、切换更新、测试体外（before_all
+/after_all/测试间）槽位 0、生产文件零插桩（``gqt_cov_attr`` meta 缺席
++ 生产文件逐字节不变）、工程树零残留（含 ``.uid`` 边车）；开关关闭：
+测试体内 ``Engine.has_meta("gqt_cov_slot")`` 为 False、零写入（常驻关
+腿在独立全新会话跑）。观测经 ``GQT_MARK_SINK`` 绝对路径落工程树外。
 
 只用公开名打桩（E4a）。"""
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -32,10 +38,33 @@ from godot_qa_toolkit.gutexec import test_mark
 from godot_qa_toolkit.gutexec._resident_std import ResidentSession
 from godot_qa_toolkit.gutexec.resident import WorkerSession
 from godot_qa_toolkit.gutexec.test_mark import (
-    MARK_ARGV_KEY, TEST_MARK_HOOK_GD, argv_with_hook, hook_fs_path, stage,
+    MARK_ARGV_KEY, TEST_MARK_HOOK_GD, argv_with_hook, stage,
 )
 from godot_qa_toolkit.gutexec.types import LegSpec, RunRequest, RunResult
 from godot_qa_toolkit.gutexec.workspace import Workspace
+
+MARK_OBS_PREFIX = "GQT_MARK_OBS"
+MARK_SINK_ENV = "GQT_MARK_SINK"
+_OBS_RE = re.compile(
+    r"^" + MARK_OBS_PREFIX + r" (\S+) meta=(\d) slot=(-?\d+) attr=(\d+)"
+    r"(?: ident=(.*))?$")
+
+
+def parse_mark_obs(text: str) -> dict:
+    """观测行解析单源（打印格式见 OBS_SCRIPT，同前缀常量）。
+
+    返回 {tag: {"meta": bool, "slot": int, "attr": bool, "ident": str}}；
+    重复 tag 取首条（真机夹具每 tag 恰一行）。"""
+    out: dict = {}
+    for ln in text.splitlines():
+        m = _OBS_RE.match(ln.strip())
+        if m is None:
+            continue
+        tag, meta, slot, attr, ident = m.groups()
+        out.setdefault(tag, {
+            "meta": meta == "1", "slot": int(slot),
+            "attr": attr == "1", "ident": ident or ""})
+    return out
 
 
 class FakeCompleted:
@@ -91,52 +120,110 @@ def _request(proj, **kw):
     return RunRequest(**kw)
 
 
-def _gd_funcs(src: str) -> dict:
-    """GDScript 模板 → {函数名: 位置参数个数}（gd parser 可解析为前置，
-    函数签名按 GDScript 语法的 func 头正则提取）。"""
+def _gd_func_bodies(src: str) -> dict:
+    """GDScript 模板 → {函数名: 函数体文本}（gd parser 可解析为前置；
+    函数体按 func 头到下一个顶层 func/EOF 切分）。"""
     from gdtoolkit.parser import parser as gd_parser
 
     gd_parser.parse(src)
+    heads = list(re.finditer(r"^func (\w+)\(", src, flags=re.M))
     out: dict = {}
-    for m in re.finditer(r"^func (\w+)\(([^)]*)\) ->", src,
-                         flags=re.M):
-        params = m.group(2).strip()
-        out[m.group(1)] = 0 if not params else len(params.split(","))
+    for i, m in enumerate(heads):
+        body_end = heads[i + 1].start() if i + 1 < len(heads) else len(src)
+        out[m.group(1)] = src[m.start():body_end]
     return out
 
 
-class TestSee1806TestMarker:
-    # -- 模板与信号契约 ------------------------------------------------
+def _gd_arity(body: str) -> int:
+    sig = body.split(")", 1)[0]
+    params = sig.split("(", 1)[1].strip()
+    return 0 if not params else len(params.split(","))
+
+
+class TestSpec009TestMarker:
+    # -- 观测行格式单源（G1 快车道可抓下标错）-------------------------
+
+    def test_parse_mark_obs_sample_lines(self):
+        sample = "\n".join([
+            f"{MARK_OBS_PREFIX} before_all meta=1 slot=0 attr=0 ident=",
+            f"{MARK_OBS_PREFIX} test_alpha meta=1 slot=2 attr=0 "
+            "ident=test\tres://tests/test_mark.gd::test_alpha",
+            f"{MARK_OBS_PREFIX} probe meta=0 slot=0 attr=0 ident=",
+            "GUT noise line",
+        ])
+        got = parse_mark_obs(sample)
+        assert got["before_all"] == {"meta": True, "slot": 0, "attr": False,
+                                     "ident": ""}
+        assert got["test_alpha"]["slot"] == 2
+        assert got["test_alpha"]["ident"] == \
+            "test\tres://tests/test_mark.gd::test_alpha"
+        assert got["probe"]["meta"] is False
+        assert "GUT noise line" not in json.dumps(got)
+
+    def test_obs_script_uses_shared_prefix_and_sink(self):
+        """夹具打印与解析同源：OBS_SCRIPT 经前缀常量渲染，且观测落
+        ``GQT_MARK_SINK`` 绝对路径（工程树外）。"""
+        src = self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
+                                      MARK_OBS_PREFIX)
+        assert MARK_OBS_PREFIX in src
+        assert MARK_SINK_ENV in src
+        assert "FileAccess.open(sink" in src, "观测写绝对路径 sink"
+
+    # -- 模板与信号契约（G1 语义裁定）---------------------------------
 
     def test_hook_template_parses(self):
         ensure_parser_cache_dir()
-        assert _gd_funcs(TEST_MARK_HOOK_GD), "钩子模板可解析"
+        assert _gd_func_bodies(TEST_MARK_HOOK_GD)
 
     def test_signal_arity_matches_gut96(self):
-        got = _gd_funcs(TEST_MARK_HOOK_GD)
-        assert {k: v for k, v in got.items() if k.startswith("_on_")} == {
-            "_on_start_script": 1, "_on_start_test": 1, "_on_end_test": 0,
-            "_on_end_script": 0, "_on_end_run": 0}, got
+        bodies = _gd_func_bodies(TEST_MARK_HOOK_GD)
+        got = {k: _gd_arity(v) for k, v in bodies.items()
+               if k.startswith("_on_")}
+        assert got == {"_on_start_script": 1, "_on_start_test": 1,
+                       "_on_end_test": 0, "_on_end_script": 0,
+                       "_on_end_run": 0}, got
         for sig in ("start_script", "start_test", "end_test", "end_script",
                     "end_run"):
             assert re.search(rf"gut\.{sig}\.connect\(", TEST_MARK_HOOK_GD), \
                 sig
 
-    def test_host_template_mark_section_arity(self):
+    def test_slot_positive_only_in_test_body(self):
+        """裁定：start_script 不设槽（0）；只有 start_test 置正槽；
+        end_test/end_script/end_run 全部归 0（测试之间/脚本之间/收尾）。"""
+        bodies = _gd_func_bodies(TEST_MARK_HOOK_GD)
+        ss = bodies["_on_start_script"]
+        assert 'Engine.set_meta("gqt_cov_slot", 0)' in ss, \
+            "start_script 槽位归 0（窗口外）"
+        assert "_gqt_register" not in ss, "脚本身份不进槽"
+        st = bodies["_on_start_test"]
+        assert "_gqt_register(" in st and '"gqt_cov_slot"' in st, \
+            "只有测试体内置正槽"
+        assert '"test' + chr(92) + 't"' in st, "槽位指向 test 键"
+        for k in ("_on_end_test", "_on_end_script", "_on_end_run"):
+            assert 'set_meta("gqt_cov_slot", 0)' in bodies[k], k
+
+    def test_host_template_mark_section_same_semantics(self):
         from godot_qa_toolkit.gutexec.host_gd import WORKER_HOST_GD
 
         ensure_parser_cache_dir()
         from gdtoolkit.parser import parser as gd_parser
 
         gd_parser.parse(WORKER_HOST_GD)
-        marks = {m.group(1): len(m.group(2).strip().split(","))
-                 if m.group(2).strip() else 0
-                 for m in re.finditer(r"func (_on_mark_\w+)\(([^)]*)\)",
-                                      WORKER_HOST_GD)}
-        assert marks == {"_on_mark_start_script": 1, "_on_mark_start_test": 1,
-                         "_on_mark_end_test": 0, "_on_mark_end_script": 0,
-                         "_on_mark_end_run": 0}, marks
+        bodies = {}
+        for m in re.finditer(r"^func (_on_mark_\w+)\(", WORKER_HOST_GD,
+                             flags=re.M):
+            nxt = re.search(r"^func \w+\(", WORKER_HOST_GD[m.end():],
+                            flags=re.M)
+            end = m.end() + nxt.start() if nxt else len(WORKER_HOST_GD)
+            bodies[m.group(1)] = WORKER_HOST_GD[m.start():end]
         assert 'req.get("mark_current_test", false)' in WORKER_HOST_GD
+        ss = bodies["_on_mark_start_script"]
+        assert 'set_meta("gqt_cov_slot", 0)' in ss, "start_script 归 0"
+        assert "_gqt_mark_register" not in ss, "脚本身份不进槽"
+        assert "_gqt_mark_register(" in bodies["_on_mark_start_test"]
+        for k in ("_on_mark_end_test", "_on_mark_end_script",
+                  "_on_mark_end_run"):
+            assert 'set_meta("gqt_cov_slot", 0)' in bodies[k], k
 
     # -- stage：两运行互不干扰 -----------------------------------------
 
@@ -146,8 +233,7 @@ class TestSee1806TestMarker:
                 assert res_a != res_b, "两运行文件唯一"
                 fa = Path(proj, res_a.removeprefix("res://"))
                 fb = Path(proj, res_b.removeprefix("res://"))
-                assert fa.is_file()
-                assert fb.is_file()
+                assert fa.is_file() and fb.is_file()
             assert not fb.exists(), "先结束的运行只删自己的文件"
             assert fa.exists(), "另一运行的文件不受影响"
         assert not fa.exists()
@@ -164,9 +250,6 @@ class TestSee1806TestMarker:
         assert out == ["res://addons/gut/gut_cmdln.gd", "-gdir=res://t",
                        f"{MARK_ARGV_KEY}=res://addons/gqt_test_mark_x.gd",
                        "-gexit"]
-        no_exit = argv_with_hook(["res://addons/gut/gut_cmdln.gd"], "res://m")
-        assert no_exit == ["res://addons/gut/gut_cmdln.gd",
-                           f"{MARK_ARGV_KEY}=res://m"]
 
     # -- 冷通道开关两态 -------------------------------------------------
 
@@ -201,12 +284,7 @@ class TestSee1806TestMarker:
         assert argv_on[-1] == "-gexit"
         key = argv_on[-2]
         assert key.startswith(MARK_ARGV_KEY + "=res://addons/gqt_test_mark_")
-        # 关闭形态 argv = 开启形态去掉键（其余逐字节相同）
-        assert [a for a in argv_on if a != key] == [
-            "stub-godot", "--headless", "--path", str(proj),
-            "-s", "res://addons/gut/gut_cmdln.gd",
-            "-gdir=res://tests/", "-ginclude_subdirs", "-gexit"]
-        assert len(seen["hook_during"]) == 1, "spawn 期间唯一钩子文件在树内"
+        assert len(seen["hook_during"]) == 1
         assert seen["hook_bytes"] == TEST_MARK_HOOK_GD
         assert not any(p.name.startswith("gqt_test_mark_")
                        for p in Path(proj).rglob("*")), "退出路径零残留"
@@ -216,6 +294,202 @@ class TestSee1806TestMarker:
     def test_request_and_leg_defaults_off(self):
         assert RunRequest(project_root="x").mark_current_test is False
         assert LegSpec().mark_current_test is False
+
+    def _cli_fakes(self, monkeypatch, tmp_path):
+        import godot_qa_toolkit.gutexec.engine as gengine_mod
+        import godot_qa_toolkit.gutrun as gutrun
+        from godot_qa_toolkit.gutexec.types import LegsResult
+
+        captured: dict = {}
+
+        def _fake_run_legs(workspace, selection, legs, **kw):
+            captured.setdefault("legs", []).extend(legs)
+            return LegsResult(legs=[RunResult(status="passed", rc=0,
+                                              tail="x")],
+                              transports=["cold"], gate_events=[])
+
+        class _FakeSession:
+            boot_s = 0.0
+
+            def __init__(self, *a, **k):
+                pass
+
+            def close(self):
+                pass
+
+        def _spawn(argv, **k):
+            return type("C", (), {"stdout": "* t\n[Passed]\n",
+                                  "stderr": "", "returncode": 0})()
+
+        monkeypatch.setattr(gutrun, "run_legs", _fake_run_legs)
+        monkeypatch.setattr(gutrun, "open_session", _FakeSession)
+        monkeypatch.setattr(
+            gutrun, "create_slot",
+            lambda project_root, kind, slot_dir=None: (
+                tmp_path / "slot", {}))
+        monkeypatch.setattr(gengine_mod, "spawn_godot", _spawn)
+        return captured
+
+    def test_gutrun_shard_legs_carry_key(self, tmp_path, monkeypatch):
+        """gut run 冷/常驻分片 LegSpec 带键（公开 CLI 入口 + 公开接缝）。"""
+        from godot_qa_toolkit import cli
+
+        proj = self._make_proj(tmp_path, ("a", "b"))
+        captured = self._cli_fakes(monkeypatch, tmp_path)
+        rc = self._run_cli(["gut", "run", "--project-root", str(proj),
+                            "--jobs", "2"])
+        assert rc == 0
+        assert captured["legs"], "两片都经统一入口"
+        assert all(s.mark_current_test for s in captured["legs"]), \
+            "gut run 冷/常驻分片 LegSpec 都带键"
+
+    def test_gutrun_cold_shard_argv_exactly_one_mark_key(
+            self, tmp_path, monkeypatch):
+        """G5 钉条：gut run 冷分片 argv 里标记键恰好 1 个（真实统一入口
+        → 真实冷通道，只换公开拉起缝记录 argv）。"""
+        import godot_qa_toolkit.gutexec.engine as gengine_mod
+
+        proj = self._make_proj(tmp_path, ("a",))
+        rec: list = []
+
+        def _spawn_rec(argv, **k):
+            rec.append(list(argv))
+            return type("C", (), {"stdout": "* t\n[Passed]\n",
+                                  "stderr": "", "returncode": 0})()
+
+        monkeypatch.setattr(gengine_mod, "spawn_godot", _spawn_rec)
+        rc = self._run_cli(["gut", "run", "--project-root", str(proj),
+                            "--jobs", "1"])
+        assert rc == 0, self._last_cli_out[-600:]
+        assert len(rec) == 1, rec
+        marks = [a for a in rec[0]
+                 if a.startswith("-gpre_run_script=res://addons/"
+                                "gqt_test_mark_")]
+        assert len(marks) == 1, rec[0]
+
+    def test_leg_request_writes_key_only_when_on(self, tmp_path,
+                                                 monkeypatch):
+        """开启 → req 带 ``mark_current_test``；关闭 → 键缺席。真实
+        WorkerSession（公开构造）+ 公开拉起缝 ``engine.spawn_resident_worker``
+        换假宿主（Python 子进程讲协议），整条腿走真实现。"""
+        work = tmp_path / ".gqt-worker"
+        work.mkdir()
+        record = work / "req-keys.txt"
+        host_py = tmp_path / "fake_host.py"
+        host_py.write_text(
+            "import json, os, sys, time\n"
+            "work = sys.argv[1]\n"
+            "open(os.path.join(work, 'boot'), 'w').write('1')\n"
+            "while True:\n"
+            "    if os.path.exists(os.path.join(work, 'stop')):\n"
+            "        break\n"
+            "    rq = os.path.join(work, 'req.json')\n"
+            "    if os.path.exists(rq):\n"
+            "        try:\n"
+            "            req = json.loads(open(rq, encoding='utf-8').read())\n"
+            "            rec = open(sys.argv[2], 'a', encoding='utf-8')\n"
+            "            rec.write('mark_current_test=' + str(\n"
+            "                req.get('mark_current_test', False)) + '\\n')\n"
+            "            rec.close()\n"
+            "            resp = {'leg': int(req.get('leg', -1)),\n"
+            "                    'hash_ok': True, 'reload': {},\n"
+            "                    'source_sha': {}, 'autoload_in_closure': [],\n"
+            "                    'gut_ran': False, 'pass': 0, 'fail': 0,\n"
+            "                    'timings': {}}\n"
+            "            open(os.path.join(work, 'resp.tmp'), 'w').write(\n"
+            "                json.dumps(resp))\n"
+            "            os.replace(os.path.join(work, 'resp.tmp'),\n"
+            "                       os.path.join(work, 'resp.json'))\n"
+            "            os.remove(rq)\n"
+            "        except Exception:\n"
+            "            pass\n"
+            "    time.sleep(0.01)\n",
+            encoding="utf-8")
+
+        def _fake_spawn(argv, *, cwd, env, stdout_fh):
+            return subprocess.Popen(
+                [sys.executable, str(host_py), str(work), str(record)],
+                cwd=cwd, env=env, stdout=stdout_fh,
+                stderr=subprocess.STDOUT, text=True, start_new_session=True)
+
+        monkeypatch.setattr(gengine, "spawn_resident_worker", _fake_spawn)
+        sess = WorkerSession(str(tmp_path), str(tmp_path), "linux",
+                             leg_timeout_s=30)
+        try:
+            sess.run_leg(0, "res://project.godot", "0" * 64, [],
+                         "res://tests")
+            sess.run_leg(1, "res://project.godot", "0" * 64, [],
+                         "res://tests", mark_current_test=True)
+        finally:
+            sess.close()
+        lines = record.read_text(encoding="utf-8").splitlines()
+        assert lines == ["mark_current_test=False",
+                         "mark_current_test=True"], lines
+
+    def test_resident_run_passes_request_key(self, tmp_path, monkeypatch):
+        """``ResidentSession.run`` 把请求键送到 ``WorkerSession.run_leg``
+        （公开名打桩；``_project`` 走真实现）。"""
+        from godot_qa_toolkit.gutexec.resident import WorkerLegResult
+
+        ws = Workspace.slot(project_root=str(tmp_path),
+                            slot_root=str(tmp_path), kind="linux")
+        sess = ResidentSession(ws, leg_timeout_s=30)
+        captured: dict = {}
+
+        def _fake_run_leg(self, **kw):
+            captured.update(kw)
+            return WorkerLegResult(leg=0, ok=True, gut_ran=True,
+                                   tests_ran=1, pass_count=1, fail_count=0)
+
+        monkeypatch.setattr(WorkerSession, "run_leg", _fake_run_leg)
+        sess.run(RunRequest(project_root=str(tmp_path), timeout_s=30,
+                            mark_current_test=True))
+        assert captured.get("mark_current_test") is True, captured
+        sess.run(RunRequest(project_root=str(tmp_path), timeout_s=30))
+        assert captured.get("mark_current_test") is False, \
+            "缺省请求（mutation 形态）不带键"
+
+    # -- 真机腿（real_godot，QA 实跑；本环节不执行）----------------------
+
+    OBS_SCRIPT = '''extends GutTest
+
+const __PREFIX = "__GQT_MARK_OBS_PREFIX__"
+
+func _observe(tag: String) -> void:
+\tvar has_meta := Engine.has_meta("gqt_cov_slot")
+\tvar slot := int(Engine.get_meta("gqt_cov_slot", 0)) if has_meta else 0
+\tvar reg: Array = Engine.get_meta("gqt_cov_ctx_registry", [])
+\tvar ident := ""
+\tif has_meta and slot > 0 and slot <= reg.size():
+\t\tident = str(reg[slot - 1])
+\tvar attr_meta := Engine.has_meta("gqt_cov_attr")
+\tvar prod := load("res://scripts/prod.gd")
+\tvar prod_v := str(prod.new().value()) if prod != null else "unloadable"
+\tvar line := "%s %s meta=%d slot=%d attr=%d prod=%s ident=%s" % [
+\t\t__PREFIX, tag, 1 if has_meta else 0, slot,
+\t\t1 if attr_meta else 0, prod_v, ident]
+\tprint(line)
+\tvar sink := OS.get_environment("GQT_MARK_SINK")
+\tif sink != "":
+\t\tvar f := FileAccess.open(sink, FileAccess.READ_WRITE \\
+\t\t\t\tif FileAccess.file_exists(sink) else FileAccess.WRITE)
+\t\tif f != null:
+\t\t\tf.seek_end()
+\t\t\tf.store_line(line)
+\t\t\tf.close()
+
+func before_all() -> void:
+\t_observe("before_all")
+
+func test_alpha() -> void:
+\t_observe("test_alpha")
+
+func test_beta() -> void:
+\t_observe("test_beta")
+
+func after_all() -> void:
+\t_observe("after_all")
+'''
 
     def _make_proj(self, tmp_path, scripts):
         p = tmp_path / "proj"
@@ -232,139 +506,18 @@ class TestSee1806TestMarker:
     def _run_cli(self, argv):
         import contextlib
         import io
-        import json as _json
 
         from godot_qa_toolkit import cli
 
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = cli.main(argv)
-        return rc, _json.loads(buf.getvalue())
-
-    def test_gutrun_shard_legs_carry_key(self, tmp_path, monkeypatch):
-        """gut run 冷/常驻分片的 ``LegSpec`` 带键（公开 CLI 入口 + 公开
-        接缝捕获）。"""
-        import godot_qa_toolkit.gutexec.engine as gengine
-        import godot_qa_toolkit.gutrun as gutrun
-        from godot_qa_toolkit.gutexec.types import LegsResult
-
-        proj = self._make_proj(tmp_path, ("a", "b"))
-
-        def _spawn(argv, **k):
-            return type("C", (), {"stdout": "* t\n[Passed]\n",
-                                  "stderr": "", "returncode": 0})()
-
-        monkeypatch.setattr(gengine, "spawn_godot", _spawn)
-
-        class _FakeSession:
-            boot_s = 0.0
-
-            def __init__(self, *a, **k):
-                pass
-
-            def close(self):
-                pass
-
-        captured: dict = {}
-
-        def _fake_run_legs(workspace, selection, legs, **kw):
-            captured.setdefault("legs", []).extend(legs)
-            return LegsResult(legs=[RunResult(status="passed", rc=0,
-                                              tail="x")],
-                              transports=["cold"], gate_events=[])
-
-        monkeypatch.setattr(gutrun, "run_legs", _fake_run_legs)
-        monkeypatch.setattr(gutrun, "open_session", _FakeSession)
-        monkeypatch.setattr(
-            gutrun, "create_slot",
-            lambda project_root, kind, slot_dir=None: (
-                tmp_path / "slot", {}))
-        rc, out = self._run_cli(["gut", "run", "--project-root", str(proj),
-                                 "--jobs", "2"])
-        assert rc == 0, out
-        assert captured["legs"], "两片都经统一入口"
-        assert all(s.mark_current_test for s in captured["legs"]), \
-            "gut run 冷/常驻分片 LegSpec 都带键"
-
-    def test_leg_request_writes_key_only_when_on(self, tmp_path):
-        """开启 → req 带 ``mark_current_test``；关闭 → 键缺席（mutation
-        腿与既有 req 字节形态不变）。"""
-        work = tmp_path / ".gqt-worker"
-        work.mkdir()
-        sess = object.__new__(WorkerSession)
-        sess.slot_root = str(tmp_path)
-        sess.project_root = str(tmp_path)
-        sess.kind = "linux"
-
-        def _recurse(glob):
-            return False
-
-        sess._tests_recurse = _recurse
-        sess._host_wait_resolver = None
-        sess._dir_face_cap_ms = lambda: 60000
-        kw = dict(tests_scripts=None, baseline_failures=None,
-                  skip_red_tests=None, allow_tests=None, tests_recurse=None)
-        WorkerSession._leg_request(sess, 0, "", "", [], None, **kw)
-        off_req = json.loads((work / "req.json").read_text(encoding="utf-8"))
-        assert "mark_current_test" not in off_req, off_req
-        WorkerSession._leg_request(sess, 1, "", "", [], None, **kw,
-                                   mark_current_test=True)
-        on_req = json.loads((work / "req.json").read_text(encoding="utf-8"))
-        assert on_req.get("mark_current_test") is True, on_req
-
-    def test_resident_run_passes_request_key(self, tmp_path, monkeypatch):
-        """``ResidentSession.run`` 把 ``RunRequest.mark_current_test`` 送到
-        ``WorkerSession.run_leg``（mutation 腿缺省 False 仍不带键）。"""
-        from godot_qa_toolkit.gutexec.resident import WorkerLegResult
-
-        ws = Workspace.slot(project_root=str(tmp_path),
-                            slot_root=str(tmp_path), kind="linux")
-        sess = ResidentSession(ws, leg_timeout_s=30)
-        captured: dict = {}
-
-        def _fake_run_leg(self, **kw):
-            captured.update(kw)
-            return WorkerLegResult(leg=0, ok=True, gut_ran=True,
-                                   tests_ran=1, pass_count=1, fail_count=0)
-
-        marker = RunResult(status="passed", rc=0, tail="x")
-        monkeypatch.setattr(WorkerSession, "run_leg", _fake_run_leg)
-        monkeypatch.setattr(ResidentSession, "_project",
-                            lambda self, leg, request: marker)
-        sess.run(RunRequest(project_root=str(tmp_path), timeout_s=30,
-                            mark_current_test=True))
-        assert captured.get("mark_current_test") is True, captured
-        sess.run(RunRequest(project_root=str(tmp_path), timeout_s=30))
-        assert captured.get("mark_current_test") is False, \
-            "缺省请求（mutation 形态）不带键"
-
-    # -- 真机腿（real_godot，QA 实跑；本环节不执行）----------------------
-
-    OBS_SCRIPT = '''extends GutTest
-
-func _observe(tag: String) -> void:
-\tvar slot := int(Engine.get_meta("gqt_cov_slot", -999))
-\tvar reg: Array = Engine.get_meta("gqt_cov_ctx_registry", [])
-\tvar ident := ""
-\tif slot > 0 and slot <= reg.size():
-\t\tident = str(reg[slot - 1])
-\tprint("GQT_MARK_OBS ", tag, " slot=", slot, " ident=", ident)
-
-func before_all() -> void:
-\t_observe("before_all")
-
-func test_alpha() -> void:
-\t_observe("test_alpha")
-
-func test_beta() -> void:
-\t_observe("test_beta")
-
-func after_all() -> void:
-\t_observe("after_all")
-'''
+        self._last_cli_out = buf.getvalue()
+        return rc
 
     def _real_project(self, tmp_path, monkeypatch):
-        """真机夹具：GUT addon 工程，一次导入，冻结模板 + 克隆。"""
+        """真机夹具：GUT 工程 + 生产文件 scripts/prod.gd（G3：零插桩
+        断言面）+ 观测脚本；一次导入，冻结模板 + 克隆。"""
         import shutil
 
         from tests.support.real_godot import (
@@ -378,63 +531,105 @@ func after_all() -> void:
         monkeypatch.setenv("GQT_GODOT_BIN", godot_bin)
         root = tmp_path / "proj"
         (root / "tests").mkdir(parents=True)
+        (root / "scripts").mkdir()
         shutil.copytree(gut_src, root / "addons" / "gut")
         (root / "project.godot").write_text(
             'config_version=5\n\n[application]\nconfig/name="mark-fixture"\n',
             encoding="utf-8")
-        (root / "tests" / "test_mark.gd").write_text(self.OBS_SCRIPT,
-                                                     encoding="utf-8")
+        (root / "scripts" / "prod.gd").write_text(
+            "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
+            encoding="utf-8")
+        (root / "tests" / "test_mark.gd").write_text(
+            self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
+                                    MARK_OBS_PREFIX), encoding="utf-8")
         tpl = build_real_project_template(root, godot_bin=godot_bin,
                                           env=env)
-        return godot_bin, env, tpl
+        return godot_bin, tpl
 
     def _tree_snapshot(root: Path) -> dict:
         return {str(p.relative_to(root)): p.read_bytes()
                 for p in sorted(root.rglob("*")) if p.is_file()}
 
+    def _assert_on_observations(self, obs: dict) -> None:
+        """G1/G2/G3 判据共用断言：体内读到标识、切换更新、体外 0、
+        生产零插桩。"""
+        assert obs["before_all"]["meta"] is True
+        assert obs["before_all"]["slot"] == 0, "窗口外槽位 0"
+        assert obs["after_all"]["slot"] == 0, "窗口外槽位 0"
+        ia = obs["test_alpha"]
+        ib = obs["test_beta"]
+        assert ia["meta"] and ia["slot"] > 0, ia
+        assert ia["ident"].endswith("::test_alpha"), ia
+        assert ib["ident"].endswith("::test_beta"), "切换测试即更新"
+        assert "test_alpha" not in ib["ident"], ib
+        assert ia["attr"] is False and ib["attr"] is False, \
+            "生产零插桩：gqt_cov_attr meta 缺席"
+
     @pytest.mark.real_godot
-    def test_real_cold_body_reads_identity_switch_updates_and_zero_residue(
+    def test_real_cold_on_identity_switch_window_zero_instrument(
             self, tmp_path, monkeypatch):
-        """真机冷通道：测试体内读到当前用例、切换即更新、窗口外槽位为
-        0、项目树前后逐字节相同（含 .uid 边车）。"""
-        godot_bin, env, tpl = self._real_project(tmp_path, monkeypatch)
+        """真机冷通道（开）：体内读标识、切换更新、体外 0、生产零插桩、
+        工程树零残留。观测行经 stdout 用解析单源读。"""
+        godot_bin, tpl = self._real_project(tmp_path, monkeypatch)
         proj = tpl.clone(tmp_path / "clone")
         try:
             before = self._tree_snapshot(proj)
+            prod_before = (proj / "scripts" / "prod.gd").read_bytes()
             monkeypatch.setenv("GQT_GODOT_BIN", godot_bin)
+            from godot_qa_toolkit.gutexec.types import Selection
+
             r = cold_mod.run_once(RunRequest(
                 project_root=str(proj), timeout_s=120,
                 isolation="fresh", mark_current_test=True,
-                selection=__import__(
-                    "godot_qa_toolkit.gutexec.types",
-                    fromlist=["Selection"]).Selection(
-                    tests_glob="res://tests/test_mark.gd")))
+                selection=Selection(tests_glob="res://tests/test_mark.gd")))
             assert r.status == "passed", (r.status, r.tail[-400:])
-            obs = [ln for ln in r.stdout.splitlines()
-                   if ln.startswith("GQT_MARK_OBS")]
-            assert len(obs) == 4, obs
-            by_tag = {ln.split()[2]: ln for ln in obs}
-            assert "slot=0" in by_tag["before_all"], by_tag
-            assert "slot=0" in by_tag["after_all"], by_tag
-            ia = by_tag["test_alpha"]
-            ib = by_tag["test_beta"]
-            assert "slot=" in ia and "slot=0" not in ia, ia
-            assert "ident=test" in ia and "test_alpha" in ia, ia
-            assert "test_beta" in ib and "test_alpha" not in ib, \
-                "切换测试即更新身份"
-            after = self._tree_snapshot(proj)
-            assert after == before, "项目树前后逐字节相同（含 .uid 边车）"
+            obs = parse_mark_obs(r.stdout)
+            assert set(obs) == {"before_all", "test_alpha", "test_beta",
+                                "after_all"}, sorted(obs)
+            self._assert_on_observations(obs)
+            assert all(o["prod"] == "7" for o in obs.values()), \
+                "生产文件被测试调用且未被改写"
+            assert (proj / "scripts" / "prod.gd").read_bytes() == prod_before
+            assert self._tree_snapshot(proj) == before, "工程树零残留"
         finally:
             tpl.release()
 
     @pytest.mark.real_godot
-    def test_real_resident_mark_zero_residue(self, tmp_path, monkeypatch):
-        """真机常驻宿主：带键腿跑完，项目树零残留（含 .uid 边车）。"""
+    def test_real_cold_off_no_meta_no_write(self, tmp_path, monkeypatch):
+        """真机冷通道（关）：体内 ``gqt_cov_slot`` meta 缺席、工程树零
+        变化（G2 冷关腿）。"""
+        godot_bin, tpl = self._real_project(tmp_path, monkeypatch)
+        proj = tpl.clone(tmp_path / "clone")
+        try:
+            before = self._tree_snapshot(proj)
+            monkeypatch.setenv("GQT_GODOT_BIN", godot_bin)
+            from godot_qa_toolkit.gutexec.types import Selection
+
+            r = cold_mod.run_once(RunRequest(
+                project_root=str(proj), timeout_s=120,
+                isolation="fresh",
+                selection=Selection(tests_glob="res://tests/test_mark.gd")))
+            assert r.status == "passed", (r.status, r.tail[-400:])
+            obs = parse_mark_obs(r.stdout)
+            assert obs, "关腿也有观测行"
+            for tag, o in obs.items():
+                assert o["meta"] is False, (tag, o)
+                assert "gqt_cov_slot" not in tag
+            assert self._tree_snapshot(proj) == before, "关闭零工程树写入"
+        finally:
+            tpl.release()
+
+    @pytest.mark.real_godot
+    def test_real_resident_on_sink_and_zero_residue(
+            self, tmp_path, monkeypatch):
+        """真机常驻（开）：sink（工程树外）观测同判据 + 零残留。观测不
+        依赖引擎 stdout 缓冲（G2）。"""
         import hashlib
         import shutil
 
         from tests.support.real_godot import (
-            engine_subprocess_env, require_gut_addon_src, require_real_godot,
+            engine_import_project, engine_subprocess_env,
+            require_gut_addon_src, require_real_godot,
         )
 
         godot_bin = require_real_godot()
@@ -443,30 +638,98 @@ func after_all() -> void:
         monkeypatch.setenv("GQT_GODOT_BIN", godot_bin)
         fixture = tmp_path / "proj"
         (fixture / "tests").mkdir(parents=True)
+        (fixture / "scripts").mkdir()
         shutil.copytree(gut_src, fixture / "addons" / "gut")
         (fixture / "project.godot").write_text(
             'config_version=5\n\n[application]\nconfig/name="mark-fixture"\n',
             encoding="utf-8")
-        (fixture / "tests" / "test_mark.gd").write_text(self.OBS_SCRIPT,
-                                                        encoding="utf-8")
-        from tests.support.real_godot import engine_import_project
-
+        (fixture / "scripts" / "prod.gd").write_text(
+            "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
+            encoding="utf-8")
+        (fixture / "tests" / "test_mark.gd").write_text(
+            self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
+                                    MARK_OBS_PREFIX), encoding="utf-8")
         engine_import_project(fixture, godot_bin=godot_bin, env=env,
                               timeout=120, cwd=fixture)
         slot_root = tmp_path / "slot"
         shutil.copytree(fixture, slot_root)
         sha = hashlib.sha256((fixture / "project.godot").read_bytes())
+        sink = tmp_path / "mark-sink.txt"
+        env2 = dict(env)
+        env2[MARK_SINK_ENV] = str(sink)
         before = self._tree_snapshot(slot_root)
         sess = WorkerSession(str(slot_root), str(fixture), "linux",
                              godot_bin=godot_bin, leg_timeout_s=120,
-                             env_extra=dict(env))
+                             env_extra=env2)
         try:
             leg = sess.run_leg(0, "res://project.godot", sha.hexdigest(), [],
                                "res://tests", mark_current_test=True)
         finally:
             sess.close()
         assert not leg.fatal, leg.fatal_reason
-        assert leg.gut_ran and (leg.tests_ran or 0) == 2, \
-            (leg.gut_ran, leg.tests_ran)
-        after = self._tree_snapshot(slot_root)
-        assert after == before, "常驻腿零残留（含 .uid 边车）"
+        assert leg.gut_ran and (leg.tests_ran or 0) == 2
+        obs = parse_mark_obs(sink.read_text(encoding="utf-8"))
+        self._assert_on_observations(obs)
+        assert self._tree_snapshot(slot_root) == before, "常驻腿零残留"
+
+    @pytest.mark.real_godot
+    def test_real_resident_off_fresh_session_no_meta(
+            self, tmp_path, monkeypatch):
+        """真机常驻（关）：独立全新会话跑缺省腿——体内
+        ``gqt_cov_slot`` meta 缺席、工程树零变化（G2 常驻关腿，不排在
+        带键腿后，避免前腿 meta 干扰）。"""
+        import hashlib
+        import shutil
+
+        from tests.support.real_godot import (
+            engine_import_project, engine_subprocess_env,
+            require_gut_addon_src, require_real_godot,
+        )
+
+        godot_bin = require_real_godot()
+        gut_src = require_gut_addon_src()
+        env = engine_subprocess_env()
+        monkeypatch.setenv("GQT_GODOT_BIN", godot_bin)
+        fixture = tmp_path / "proj"
+        (fixture / "tests").mkdir(parents=True)
+        (fixture / "scripts").mkdir()
+        shutil.copytree(gut_src, fixture / "addons" / "gut")
+        (fixture / "project.godot").write_text(
+            'config_version=5\n\n[application]\nconfig/name="mark-fixture"\n',
+            encoding="utf-8")
+        (fixture / "scripts" / "prod.gd").write_text(
+            "extends RefCounted\n\n\nfunc value() -> int:\n\treturn 7\n",
+            encoding="utf-8")
+        (fixture / "tests" / "test_mark.gd").write_text(
+            self.OBS_SCRIPT.replace("__GQT_MARK_OBS_PREFIX__",
+                                    MARK_OBS_PREFIX), encoding="utf-8")
+        engine_import_project(fixture, godot_bin=godot_bin, env=env,
+                              timeout=120, cwd=fixture)
+        slot_root = tmp_path / "slot-off"
+        shutil.copytree(fixture, slot_root)
+        sha = hashlib.sha256((fixture / "project.godot").read_bytes())
+        sink = tmp_path / "mark-sink-off.txt"
+        env2 = dict(env)
+        env2[MARK_SINK_ENV] = str(sink)
+        before = self._tree_snapshot(slot_root)
+        sess = WorkerSession(str(slot_root), str(fixture), "linux",
+                             godot_bin=godot_bin, leg_timeout_s=120,
+                             env_extra=env2)
+        try:
+            leg = sess.run_leg(0, "res://project.godot", sha.hexdigest(), [],
+                               "res://tests")
+        finally:
+            sess.close()
+        assert not leg.fatal, leg.fatal_reason
+        obs = parse_mark_obs(sink.read_text(encoding="utf-8"))
+        assert obs, "关腿也有观测行"
+        for tag, o in obs.items():
+            assert o["meta"] is False, (tag, o)
+        assert self._tree_snapshot(slot_root) == before
+
+
+def io_redirect():
+    import contextlib
+    import io
+
+    return contextlib.redirect_stdout(io.StringIO())

@@ -649,7 +649,7 @@ func _walk_user(path: String, out: Array, depth: int) -> void:
 # 归属钩子同一三键协议：slot>0 -> registry[slot-1]，窗口外 0）。
 var _gqt_mark_reg: Array = []
 var _gqt_mark_idx: Dictionary = {}
-var _gqt_mark_script_key: String = ""
+var _gqt_mark_script_key: String = ""  # 当前脚本 res 路径（键组装用）
 
 func _gqt_mark_connect(gut: Node) -> void:
 	Engine.set_meta("gqt_cov_ctx_registry", _gqt_mark_reg)
@@ -681,31 +681,33 @@ func _gqt_mark_register(key: String) -> int:
 	return idx
 
 func _on_mark_start_script(coll_script) -> void:
+	# 批 6 窄修裁定：slot 只在测试体内 >0（test\t<res>::<name>），体外
+	#（before_all/after_all、测试之间、脚本之间）一律 0；phase 同窗
+	#（0 体外 / 1 体内），不作外部契约。
 	var sPath: String = str(coll_script.path)
 	if sPath.is_empty():
 		sPath = str(coll_script.get_filename_and_inner())
-	_gqt_mark_script_key = "script\t" + sPath
-	Engine.set_meta("gqt_cov_slot",
-			_gqt_mark_register(_gqt_mark_script_key) + 1)
-	Engine.set_meta("gqt_cov_phase", 1)
+	_gqt_mark_script_key = sPath
+	Engine.set_meta("gqt_cov_slot", 0)
+	Engine.set_meta("gqt_cov_phase", 0)
 
 func _on_mark_start_test(test_name) -> void:
-	var key: String = "test\t" + _gqt_mark_script_key.substr(7)
+	var key: String = "test\t" + _gqt_mark_script_key
 	Engine.set_meta("gqt_cov_slot", _gqt_mark_register(
 			key + "::" + str(test_name)) + 1)
+	Engine.set_meta("gqt_cov_phase", 1)
 
 func _on_mark_end_test() -> void:
-	if _gqt_mark_script_key != "":
-		Engine.set_meta("gqt_cov_slot",
-				_gqt_mark_register(_gqt_mark_script_key) + 1)
+	Engine.set_meta("gqt_cov_slot", 0)
+	Engine.set_meta("gqt_cov_phase", 0)
 
 func _on_mark_end_script() -> void:
 	Engine.set_meta("gqt_cov_slot", 0)
-	Engine.set_meta("gqt_cov_phase", 1)
+	Engine.set_meta("gqt_cov_phase", 0)
 
 func _on_mark_end_run() -> void:
 	Engine.set_meta("gqt_cov_slot", 0)
-	Engine.set_meta("gqt_cov_phase", 2)
+	Engine.set_meta("gqt_cov_phase", 0)
 
 
 func _connection_fingerprint() -> Array:

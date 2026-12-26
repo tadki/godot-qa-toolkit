@@ -56,13 +56,17 @@ def hook_fs_path(project_root: str, run_id: str) -> Path:
 
 TEST_MARK_HOOK_GD = '''extends "res://addons/gut/hook_script.gd"
 # qa-toolkit current-test mark hook (SEE-1806 batch6, non-instrumented runs).
-# Maintains the attribution three-key protocol on Engine metas so a test
-# body can read the current identity: slot>0 -> registry[slot-1]
-# ("kind\\tidentity"); 0 outside the script/test window. Signals are GUT
-# 9.6: start_script(coll), start_test(name), end_test/end_script/end_run.
+# Ruling (batch6 rework): gqt_cov_slot is >0 ONLY inside a test body,
+# pointing at registry[slot-1] = "test\t<res script>::<test name>";
+# it is 0 everywhere else (before_all/after_all, between tests, between
+# scripts). gqt_cov_phase follows the same windows (0 outside, 1 in
+# body) -- maintained for parity, not an external contract. Three key
+# names are shared with the attribution hook; that hook is unchanged.
+# Signals are GUT 9.6: start_script(coll), start_test(name),
+# end_test/end_script/end_run (no args).
 var _gqt_reg: Array = []
 var _gqt_idx: Dictionary = {}
-var _gqt_script_key: String = ""
+var _gqt_script_path: String = ""
 
 func run() -> void:
 	Engine.set_meta("gqt_cov_ctx_registry", _gqt_reg)
@@ -87,27 +91,27 @@ func _on_start_script(coll_script) -> void:
 	var sPath: String = str(coll_script.path)
 	if sPath.is_empty():
 		sPath = str(coll_script.get_filename_and_inner())
-	_gqt_script_key = "script\\t" + sPath
-	Engine.set_meta("gqt_cov_slot", _gqt_register(_gqt_script_key) + 1)
-	Engine.set_meta("gqt_cov_phase", 1)
+	_gqt_script_path = sPath
+	Engine.set_meta("gqt_cov_slot", 0)
+	Engine.set_meta("gqt_cov_phase", 0)
 
 func _on_start_test(test_name) -> void:
-	var key: String = "test\\t" + _gqt_script_key.substr(7) + "::"
-	var key2: String = key + str(test_name)
-	Engine.set_meta("gqt_cov_slot", _gqt_register(key2) + 1)
+	var key: String = "test\\t" + _gqt_script_path + "::"
+	Engine.set_meta("gqt_cov_slot",
+			_gqt_register(key + str(test_name)) + 1)
+	Engine.set_meta("gqt_cov_phase", 1)
 
 func _on_end_test() -> void:
-	if _gqt_script_key != "":
-		Engine.set_meta("gqt_cov_slot",
-				_gqt_register(_gqt_script_key) + 1)
+	Engine.set_meta("gqt_cov_slot", 0)
+	Engine.set_meta("gqt_cov_phase", 0)
 
 func _on_end_script() -> void:
 	Engine.set_meta("gqt_cov_slot", 0)
-	Engine.set_meta("gqt_cov_phase", 1)
+	Engine.set_meta("gqt_cov_phase", 0)
 
 func _on_end_run() -> void:
 	Engine.set_meta("gqt_cov_slot", 0)
-	Engine.set_meta("gqt_cov_phase", 2)
+	Engine.set_meta("gqt_cov_phase", 0)
 '''
 
 

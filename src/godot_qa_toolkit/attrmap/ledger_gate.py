@@ -96,6 +96,24 @@ def _missing_feature_item(key: str, rel: str) -> dict:
         "file": rel, "reason": MISSING_RECORD, "feature_key": key}
 
 
+def _gherkin_arm_valid(heads: dict) -> bool:
+    states = (heads.get("meta") or {}).get("arms_state")
+    st = states.get(ls.ARM_GHERKIN) if isinstance(states, dict) else None
+    return isinstance(st, dict) and st.get("state") == "valid"
+
+
+def _known_feature_shas(heads: dict) -> dict:
+    """Gherkin 指纹通道（SEE-1817 D-002）：臂状态为 valid 时
+    ``meta.feature_sha256`` 里同 sha 的 feature 视为已知（零探针事实的
+    filler/通过型 feature 不入账本身份表）；非 valid 臂不豁免。"""
+    if not _gherkin_arm_valid(heads):
+        return {}
+    raw = (heads.get("meta") or {}).get("feature_sha256")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): str(v) for k, v in raw.items()}
+
+
 def _missing_gherkin(root: str, heads: dict, records: list,
                      active: "bool | None" = None) -> list:
     if active is None:
@@ -104,10 +122,12 @@ def _missing_gherkin(root: str, heads: dict, records: list,
         return []
     recorded = _recorded_feature_keys(records)
     excluded = set(toolchain_face.gherkin_excluded_feature_keys(root))
+    known = _known_feature_shas(heads)
     disk = features_disk_sha256(Path(root))
     return [_missing_feature_item(key, rel)
-            for key, (rel, _sha) in sorted(disk.items())
-            if key not in recorded and key not in excluded]
+            for key, (rel, sha) in sorted(disk.items())
+            if key not in recorded and key not in excluded
+            and known.get(key) != sha]
 
 
 def _is_gherkin_ident(ident) -> bool:

@@ -1,24 +1,18 @@
 """SEE-1805 §3.2：账本写回（R4 ``full_arms`` 驱动、H-6 全身份覆盖）。
 
-自 ``ledger_key`` 拆出（行数硬线）：``ingest_writeback`` 及其增量/继承
-辅助、``records_from_arm`` 族、耗时窗口读取。单向链
-``ledger_store → ledger_key → ledger_ingest``（本模块可 import
-ledger_key 公开名（含 ``norm_rel``/``arm_of``），``ledger_key``
-不模块级回 import 本模块——D4 无环）。
-
-H-6 三处全覆盖（增量与迁移写回后投影各表 == 产物各表）：
-- (a) 重跑集合内、在产物 ``test_verdicts`` 而不在产物行表的身份补
-  ``lines={}`` 新记录替换旧指针；
-- (b) 无 ``heads`` 首次走增量时，未整臂重跑臂继承基线全部身份
-  （``input_files`` 取基线快照不洗白）；
-- (c) 夹具窗口车道零命中同样补 ``lines={}`` 新记录。
-LOW-6：产物无 ``increment`` 键时清 ``meta.increment``（merge None=删键），投影不再导出过期增量块。"""
+自 ``ledger_key`` 拆出（行数硬线）：``ingest_writeback`` 及增量/继承辅助、
+``records_from_arm`` 族、耗时窗口读取。单向链 ``ledger_store → ledger_key
+→ ledger_ingest``（ledger_key 不模块级回 import 本模块——D4 无环）。
+H-6 三处：重跑集合内 verdict 表身份补 ``lines={}`` 记录；无 heads 首次
+增量继承基线身份（``input_files`` 取基线快照）；夹具窗口零命中补记录。
+LOW-6：产物无 ``increment`` 键时清 ``meta.increment``（merge None=删键）。"""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
+from godot_qa_toolkit.attrmap import ledger_key as _lk
 from godot_qa_toolkit.attrmap import ledger_store as ls
 from godot_qa_toolkit.attrmap.ledger_evidence import gherkin_paused
 from godot_qa_toolkit.attrmap.ledger_key import norm_rel, arm_of, compute_record_key
@@ -419,6 +413,11 @@ def ingest_writeback(project_root, before_doc, after_doc, full_arms, *,
                            env_subkey_provider, t_start)
     records, remove_methods, remove_scripts = _writeback_arm_records(
         root, before_doc, after_doc, after_arms, prep)
+    before_content = _of(_of(prep.get("heads_before"), "meta"),
+                         "production_content_sha256")
+    records.extend(_lk.refresh_content_inputs(
+        root, before_content, _of(after_doc, "production_content_sha256"),
+        records, prep["sha_cache"]))
     meta = _writeback_meta(after_doc, after_arms, prep)
     heads = ls.put_records(
         root, records, meta_updates=meta,

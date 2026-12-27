@@ -140,11 +140,14 @@ def full_channel_arms(root: str, state: dict,
     且在册身份数 ≥ 阈值时，该臂改用现行完整测量通道。只在开跑前判定
     并具名披露，不改新鲜度语义。当前停用的 Gherkin 臂不计入。
     返回 ``{arm: 依据}``。"""
+    from . import ledger_gate
     from . import ledger_store as ls
 
     heads = ls.read_heads(root) or {}
     expired = {str(s.get("identity")) for s in state.get("stale_records")
                or () if s.get("identity")}
+    # SEE-1823 D-001：仅内容文件输入失效的记录不触发整臂全量通道
+    expired -= ledger_gate.content_only_expired(root, state)
     chosen: dict = {}
     for arm in _active_arms():
         info = _arm_all_expired(heads, arm, expired)

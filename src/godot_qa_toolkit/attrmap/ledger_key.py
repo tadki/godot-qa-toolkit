@@ -169,6 +169,149 @@ def _bfs_helpers_assets(root, rel, prod_fold, gd_index):
     return helpers, assets
 
 
+def production_content_rels(root, sha_cache=None) -> set:
+    """生产非脚本内容文件 rel 集（SEE-1823 D-001：CSV/资源纳入记录输入
+    超集的窄口径来源）；同批共享 ``sha_cache`` 时只扫描一次范围。"""
+    from godot_qa_toolkit import toolchain_face
+
+    cache = {} if sha_cache is None else sha_cache
+    key = ("__content_rels__",)
+    if key not in cache:
+        cache[key] = {norm_rel(x)
+                      for x in toolchain_face.production_content_files(root)}
+    return cache[key]
+
+
+def _csv_content_rels(root, sha_cache=None) -> list:
+    """生产 CSV 内容文件（SEE-1823 D-001：CSV 读表记录缺席期间按记录
+    输入超集保守覆盖）。"""
+    return sorted(
+        r for r in production_content_rels(root, sha_cache)
+        if r.lower().endswith(".csv"))
+
+
+def _preload_targets_of(root, rel, content_rels, index) -> set:
+    from godot_qa_toolkit import gdself
+
+    res = gdself.query_targets(root, "res://" + rel, index=index)
+    out: set = set()
+    for tgt in res.get("targets") or ():
+        t_rel = norm_rel(tgt.get("res") or "")
+        if t_rel and not t_rel.endswith(".gd") \
+                and t_rel in content_rels:
+            out.add(t_rel)
+    return out
+
+
+def _prod_preload_rels(root, lines, prod_fold, content_rels,
+                       gd_index) -> set:
+    """生产代码 preload/load 的一层内容资源（SEE-1823 D-001 窄口径：
+    仅 records ``lines`` 内生产 .gd 的直接静态引用，不继续下钻）。"""
+    from godot_qa_toolkit import gdself
+
+    if not lines or not prod_fold:
+        return set()
+    index = gd_index if gd_index is not None else gdself.build_index(root)
+    out: set = set()
+    for raw in lines or {}:
+        rel = norm_rel(raw)
+        if rel.casefold() in prod_fold:
+            out |= _preload_targets_of(root, rel, content_rels, index)
+    return out
+
+
+def _content_rels_nongd(root, sha_cache=None) -> set:
+    return {r for r in production_content_rels(root, sha_cache)
+            if not r.endswith(".gd")}
+
+
+def _refreshed_record(rec, keys, cur):
+    inputs = rec.get("input_files") or {}
+    changed = {k: cur[k] for k in keys if cur.get(k) != inputs[k]}
+    if not changed:
+        return None
+    new_inputs = dict(inputs)
+    new_inputs.update(changed)
+    new = dict(rec)
+    new["input_files"] = new_inputs
+    new["key"] = compute_record_key(
+        str(rec.get("identity") or ""), rec.get("command_shape"),
+        new_inputs, env_subkey=rec.get("env_subkey"))
+    return new
+
+
+def _refresh_one_content(rec, content_rels, root, sha_cache):
+    inputs = rec.get("input_files") or {}
+    keys = sorted(k for k in inputs if k in content_rels)
+    if not keys:
+        return None
+    cur = collect_input_digests(root, keys, sha_cache=sha_cache)
+    return _refreshed_record(rec, keys, cur)
+
+
+def _content_face_changed(before_content, after_content) -> bool:
+    return isinstance(before_content, dict) and \
+        before_content != after_content
+
+
+def refresh_content_inputs(root, before_content, after_content,
+                           new_records, sha_cache=None) -> list:
+    """SEE-1823 D-001：内容输入前进记录簿记（零重跑回执面）——未重跑、
+    未整臂重建的当期记录只把生产内容输入键摘要前进到现值并重算 key；
+    其它失配不动（不洗白）。"""
+    if not _content_face_changed(before_content, after_content):
+        return []
+    content_rels = _content_rels_nongd(root, sha_cache)
+    if not content_rels:
+        return []
+    skip = {str(r.get("identity")) for r in new_records}
+    out: list = []
+    for rec in ls.current_records(root):
+        if str(rec.get("identity") or "") in skip:
+            continue
+        new = _refresh_one_content(rec, content_rels, root, sha_cache)
+        if new is not None:
+            out.append(new)
+    return out
+
+
+def _consumer_gds(out_q: dict) -> set:
+    return {str(c.get("res") or "").removeprefix("res://")
+            for c in out_q.get("consumers") or []
+            if str(c.get("res", "")).endswith(".gd")
+            and not str(c["res"]).startswith("res://tests/")}
+
+
+def _consumer_index(root, cache):
+    index = cache.get("__gd_index__")
+    if index is None:
+        from godot_qa_toolkit import gdself
+
+        index = gdself.build_index(root)
+        cache["__gd_index__"] = index
+    return index
+
+
+def content_prod_consumers(root, rel, lines, cache=None) -> list:
+    """生产内容文件在给定生产行事实里的消费 gd（SEE-1823 D-001：一层
+    内容→生产静态引用，相交 records ``lines``）。"""
+    lines_t = tuple(sorted(str(k) for k in (lines or {})))
+    key = (rel, lines_t)
+    cache = {} if cache is None else cache
+    if key in cache:
+        return cache[key]
+    if not lines_t:
+        cache[key] = []
+        return []
+    from godot_qa_toolkit import gdself
+
+    out_q = gdself.query_consumers(
+        root, "res://" + rel, Path(root),
+        index=_consumer_index(root, cache))
+    cache[key] = sorted(_consumer_gds(out_q) & set(lines_t))
+    return cache[key]
+
+
 def _declared_deps_view(decl_deps) -> dict:
     """声明包装视图：空 → ``{}``；带 ``deps`` 包装取内层；其余原样。"""
     if not decl_deps:
@@ -194,22 +337,26 @@ def collect_record_inputs(root, identity, lane, lines, *,
     """R1 收紧超集 → {rel: sha}（+ ``\\u0000decl_deps`` 保留键）。
 
     五类来源（定案 4.1 精确定义）：测试脚本本身、helper/mock BFS
-    （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透、资源不沿生产
-    下钻）、上次跑到的生产文件（``lines`` 键）、声明依赖文件、测试与
-    第 1 层 helper 的静态资源引用。Gherkin 记录不做 suite BFS，只取
-    feature 文件 + 声明 + 行覆盖。"""
+    （非生产、非 GUT 可执行、深度 ≤2、生产不收集不穿透）、上次跑到的
+    生产文件（``lines`` 键）、声明依赖文件、测试与第 1 层 helper 的
+    静态资源引用；SEE-1823 D-001 窄口径追加生产 CSV 内容文件与生产
+    代码 preload/load 的一层内容资源（如 ``data.tres``）。Gherkin 记录
+    不做 suite BFS，只取 feature 文件 + 声明 + 行覆盖。"""
     root = str(Path(root).resolve())
     rel = _record_script_rel(identity, script_rel, feature_path)
     helpers: set = set()
     assets: set = set()
+    prod_fold = {norm_rel(p).casefold() for p in (production_rels or ())}
     if not str(identity).startswith("gherkin://"):
-        prod_fold = {norm_rel(p).casefold()
-                     for p in (production_rels or ())}
         helpers, assets = _bfs_helpers_assets(root, rel, prod_fold,
                                               gd_index)
     declared_rels = _declared_rels_of(identity, rel, decl_deps)
+    content_rels = production_content_rels(root, sha_cache)
+    preload_rels = _prod_preload_rels(root, lines or {}, prod_fold,
+                                      content_rels, gd_index)
     all_rels = ({rel} | helpers | {str(k) for k in (lines or {})}
-                | set(declared_rels) | assets)
+                | set(declared_rels) | assets
+                | set(_csv_content_rels(root, sha_cache)) | preload_rels)
     inputs = collect_input_digests(root, sorted(all_rels),
                                    sha_cache=sha_cache)
     inputs[DECL_RESERVED_KEY] = decl_deps_digest(sorted(declared_rels))

@@ -24,6 +24,9 @@ from . import ledger_key as lk
 from . import ledger_store as ls
 
 MISSING_RECORD = "missing_record"
+TESTS_FACE_KIND = "tests_face"
+TESTS_FACE_CHANGED = "test_face_changed"
+TESTS_FACE_REMOVED = "test_removed"
 
 
 def _empty_targets() -> dict:
@@ -43,11 +46,11 @@ def _feature_key_of_record(rec) -> "str | None":
 
 
 def _cached_sha(root: str, rel: str, sha_cache: dict) -> str:
-    key = ("missing", rel)
-    if key not in sha_cache:
+    if rel not in sha_cache:
         path = Path(root) / rel
-        sha_cache[key] = digest.sha256_file(path) if path.is_file() else ""
-    return sha_cache[key]
+        sha_cache[rel] = digest.sha256_file(path) if path.is_file() else ""
+    val = sha_cache[rel]
+    return "" if val == lk.MISSING else val
 
 
 def _missing_gut(root: str, heads: dict, records: list,
@@ -66,6 +69,47 @@ def _missing_gut(root: str, heads: dict, records: list,
             "kind": MISSING_RECORD, "arm": ls.ARM_GUT,
             "lane": ls.LANE_TEST, "identity": str(res),
             "file": rel, "reason": MISSING_RECORD, "script": str(res)})
+    return out
+
+
+def _current_tests_face(root: str, sha_cache: dict) -> dict:
+    tests = Path(root) / "tests"
+    if not tests.is_dir():
+        return {}
+    out: dict = {}
+    for p in sorted(tests.rglob("*.gd")):
+        rel = p.relative_to(root).as_posix()
+        out[rel] = _cached_sha(root, rel, sha_cache)
+    return out
+
+
+def _tests_face_reason(old: dict, cur: dict, rel: str) -> "str | None":
+    if rel not in cur:
+        return TESTS_FACE_REMOVED
+    if old.get(rel) != cur[rel]:
+        return TESTS_FACE_CHANGED
+    return None
+
+
+def _tests_face_items(root: str, heads: dict, sha_cache: dict) -> list:
+    """SEE-1823 D-001：未引用 mock 修改（零记录脚本删）等不产生记录变化
+    的 tests_face 漂移——绑定元数据面无重跑续新申报。GUT 执行面内脚本
+    由 M（missing_record）与记录 R 负责，不在此重复出项。"""
+    old = (heads.get("meta") or {}).get("tests_face")
+    if not isinstance(old, dict) or not old:
+        return []
+    cur = _current_tests_face(root, sha_cache)
+    executed = {str(r).removeprefix("res://")
+                for r in toolchain_face.gut_test_scripts(root)}
+    out: list = []
+    for rel in sorted(set(old) | set(cur)):
+        if rel in executed:
+            continue
+        reason = _tests_face_reason(old, cur, rel)
+        if reason is not None:
+            out.append({"identity": f"test_face:{rel}",
+                        "kind": TESTS_FACE_KIND, "file": rel,
+                        "reason": reason})
     return out
 
 
@@ -199,6 +243,7 @@ def records_state(project_root, *, provider=None, sha_cache=None,
     for item in missing:
         mismatches.append(_missing_mismatch(item))
         stale.append(_missing_stale(item))
+    mismatches.extend(_tests_face_items(root, heads, cache))
     base = {"fresh": not mismatches, "mismatches": mismatches,
             "stale_records": stale, "missing": missing,
             "targets": _empty_targets()}
@@ -224,7 +269,101 @@ def _feature_exists(root: str, key: str, rel: "str | None") -> bool:
     return key in features_disk_sha256(Path(root))
 
 
-def _absorb_expired_gut(root: str, rec: dict, acc: dict) -> None:
+def _mismatches_by_ident(state: dict) -> dict:
+    out: dict = {}
+    for m in state.get("mismatches") or ():
+        ident = m.get("identity")
+        if ident is not None:
+            out.setdefault(str(ident), []).append(m)
+    return out
+
+
+def _plan_ctx(root: str) -> dict:
+    return {"root": root, "content_rels": None, "consumers": {}}
+
+
+def _ctx_content_rels(ctx: dict) -> set:
+    if ctx["content_rels"] is None:
+        rels = lk.production_content_rels(ctx["root"])
+        ctx["content_rels"] = {r for r in rels if not r.endswith(".gd")}
+    return ctx["content_rels"]
+
+
+def _content_input_file(m: dict, content_rels: set) -> "str | None":
+    if m.get("kind") != "input":
+        return None
+    rel = str(m.get("file") or "")
+    return rel if rel in content_rels else None
+
+
+def _content_only(mm: list, ctx: dict) -> bool:
+    """记录是否仅因生产内容文件输入失效（忽略连带 key_mismatch）。"""
+    real = [m for m in mm if m.get("reason") != "key_mismatch"]
+    if not real or any(m.get("kind") != "input" for m in real):
+        return False
+    return all(_content_input_file(m, _ctx_content_rels(ctx)) for m in real)
+
+
+def _content_files_of(mm: list, content_rels: set) -> list:
+    return sorted({r for r in (_content_input_file(m, content_rels)
+                               for m in mm) if r})
+
+
+def _ctx_consumers(ctx: dict, rec: dict, rel: str) -> list:
+    """内容文件在记录行事实里的生产消费 gd（一层内容→生产静态引用）。"""
+    return lk.content_prod_consumers(
+        ctx["root"], rel, rec.get("lines"), ctx["consumers"])
+
+
+def _absorb_content_gut(root: str, rec: dict, acc: dict, mm: list,
+                        ctx: dict) -> bool:
+    """内容输入失效记录：类 content_changed；有消费生产 gd 才重跑脚本
+    （来源 content_prod:<gd>），无消费者零重跑。"""
+    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
+        acc["classes"]["content_changed"].add(rel)
+    rel_script = _record_script_rel(rec)
+    if not rel_script or not (Path(root) / rel_script).is_file():
+        return False
+    name = Path(rel_script).name
+    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
+        for gd in _ctx_consumers(ctx, rec, rel):
+            acc["gut_rerun"].add(name)
+            acc["sources"].setdefault(name, set()).add(
+                f"content_prod:{gd}")
+    return True
+
+
+def _absorb_content_feature(root: str, rec: dict, acc: dict, mm: list,
+                            ctx: dict) -> bool:
+    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
+        acc["classes"]["content_changed"].add(rel)
+    key = _feature_key_of_record(rec)
+    if not key or not _feature_exists(root, key, rec.get("feature_path")):
+        return False
+    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
+        if _ctx_consumers(ctx, rec, rel):
+            acc["feature_rerun"].add(key)
+            break
+    return True
+
+
+def _record_content_classes(mm: list, acc: dict, ctx: "dict | None"
+                            ) -> None:
+    if not mm or ctx is None:
+        return
+    if not any(m.get("kind") == "input" for m in mm):
+        return
+    for rel in _content_files_of(mm, _ctx_content_rels(ctx)):
+        acc["classes"]["content_changed"].add(rel)
+
+
+def _absorb_expired_gut(root: str, rec: dict, acc: dict,
+                        mm: "list | None" = None,
+                        ctx: "dict | None" = None) -> None:
+    _record_content_classes(mm, acc, ctx)
+    if mm and ctx is not None and _content_only(mm, ctx):
+        if _absorb_content_gut(root, rec, acc, mm, ctx):
+            return
     rel = _record_script_rel(rec)
     if not rel:
         return
@@ -238,28 +377,32 @@ def _absorb_expired_gut(root: str, rec: dict, acc: dict) -> None:
         acc["classes"]["test_removed"].add(rel)
 
 
-def _absorb_expired_feature(root: str, rec: dict, acc: dict) -> None:
+def _absorb_expired_feature(root: str, rec: dict, acc: dict,
+                            mm: "list | None" = None,
+                            ctx: "dict | None" = None) -> None:
+    _record_content_classes(mm, acc, ctx)
+    if mm and ctx is not None and _content_only(mm, ctx):
+        if _absorb_content_feature(root, rec, acc, mm, ctx):
+            return
     key = _feature_key_of_record(rec)
     if not key:
         return
     rel = rec.get("feature_path")
-    if _feature_exists(root, key, rel):
-        acc["feature_rerun"].add(key)
-        if rel:
-            acc["classes"]["feature_changed"].add(str(rel))
-    else:
-        acc["feature_dropped"].add(key)
-        if rel:
-            acc["classes"]["feature_removed"].add(str(rel))
+    exists = _feature_exists(root, key, rel)
+    acc["feature_rerun" if exists else "feature_dropped"].add(key)
+    if rel:
+        bucket = "feature_changed" if exists else "feature_removed"
+        acc["classes"][bucket].add(str(rel))
 
 
-def _absorb_expired(root: str, rec: dict, acc: dict) -> None:
+def _absorb_expired(root: str, rec: dict, acc: dict, mm: list,
+                    ctx: dict) -> None:
     ident = str(rec.get("identity") or "")
     arm = str(rec.get("arm") or ls.arm_of_identity(ident))
     if arm == ls.ARM_GUT:
-        _absorb_expired_gut(root, rec, acc)
+        _absorb_expired_gut(root, rec, acc, mm, ctx)
     elif arm == ls.ARM_GHERKIN:
-        _absorb_expired_feature(root, rec, acc)
+        _absorb_expired_feature(root, rec, acc, mm, ctx)
 
 
 def _absorb_missing_gut(root: str, item: dict, acc: dict) -> None:
@@ -288,6 +431,19 @@ def _absorb_missing(root: str, item: dict, acc: dict) -> None:
         _absorb_missing_gherkin(root, item, acc)
 
 
+def _absorb_tests_face(state: dict, acc: dict) -> None:
+    for m in state.get("mismatches") or ():
+        if m.get("kind") != TESTS_FACE_KIND:
+            continue
+        rel = str(m.get("file") or "")
+        if not rel:
+            continue
+        if m.get("reason") == TESTS_FACE_REMOVED:
+            acc["classes"]["test_removed"].add(rel)
+        else:
+            acc["classes"]["test_face_changed"].add(rel)
+
+
 def _new_accumulator() -> dict:
     return {
         "gut_rerun": set(), "gut_dropped": set(),
@@ -295,6 +451,7 @@ def _new_accumulator() -> dict:
         "sources": {},
         "classes": {k: set() for k in (
             "test_changed", "test_new", "test_removed",
+            "test_face_changed", "content_changed",
             "feature_changed", "feature_new", "feature_removed")},
     }
 
@@ -313,21 +470,42 @@ def _since_full(heads: dict) -> int:
 
 
 def _scan_expired(root: str, state: dict, records_by_ident: dict,
-                  acc: dict) -> None:
+                  acc: dict, ctx: dict) -> None:
+    by_ident = _mismatches_by_ident(state)
     expired = {str(s.get("identity"))
                for s in state.get("stale_records") or ()
                if s.get("identity")}
     for ident in sorted(expired):
         rec = records_by_ident.get(ident)
         if rec is not None:
-            _absorb_expired(root, rec, acc)
+            _absorb_expired(root, rec, acc, by_ident.get(ident) or [],
+                            ctx)
+
+
+def content_only_expired(project_root, state: dict) -> set:
+    """仅因生产内容文件输入失效的过期记录身份集（SEE-1823 D-001：
+    执行器选择不计入全量通道，走既有增量续新腿）。"""
+    root = str(Path(project_root).resolve())
+    by_ident = _mismatches_by_ident(state)
+    ctx = _plan_ctx(root)
+    out: set = set()
+    for s in state.get("stale_records") or ():
+        ident = str(s.get("identity") or "")
+        if not ident:
+            continue
+        mm = by_ident.get(ident) or []
+        if mm and _content_only(mm, ctx):
+            out.add(ident)
+    return out
 
 
 def _plan_inputs(root: str, heads: dict, records: list, state: dict
                  ) -> PlanInputs:
     acc = _new_accumulator()
+    ctx = _plan_ctx(root)
     records_by_ident = {str(r.get("identity")): r for r in records}
-    _scan_expired(root, state, records_by_ident, acc)
+    _scan_expired(root, state, records_by_ident, acc, ctx)
+    _absorb_tests_face(state, acc)
     for item in state.get("missing") or ():
         _absorb_missing(root, item, acc)
     states = (heads.get("meta") or {}).get("arms_state") or {}

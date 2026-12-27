@@ -56,19 +56,21 @@ class TestHardenRound1:
             "GUT 测试脚本不入其它记录超集（改动不影响引用方 key）"
 
     def test_r1_resource_behind_production_not_in_superset(self, tmp_path):
-        """R1：资源不沿生产下钻——生产脚本静态引用的资源不入超集。"""
+        """SEE-1823 D-001 窄口径豁免：生产代码 preload 的一层资源纳入
+        记录输入超集（原 R1「资源不沿生产下钻」字面限制已由 Owner 裁决
+        豁免；继续下钻与非 lines 生产引用仍不入超集）。"""
         root = _bfs_proj(tmp_path)
         (root / "scene_prod.tscn").write_text(TSCN, encoding="utf-8")
         (root / "prod.gd").write_text(
             PROD_GD + 'const PR = preload("res://scene_prod.tscn")\n',
             encoding="utf-8")
         rec = _make(root)
-        assert "scene_prod.tscn" not in rec["input_files"]
+        assert "scene_prod.tscn" in rec["input_files"]
         base_key = rec["key"]
         (root / "scene_prod.tscn").write_text(TSCN + "# drift\n",
                                               encoding="utf-8")
-        assert _make(root)["key"] == base_key, \
-            "生产引用的资源不入超集（生产不进 BFS）"
+        assert _make(root)["key"] != base_key, \
+            "生产代码 preload 的一层资源改动 key 变（D-001 窄口径豁免）"
 
     def test_s1_read_gate_scan_shares_sha_cache(self, tmp_path,
                                                 monkeypatch):

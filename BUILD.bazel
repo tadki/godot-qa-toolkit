@@ -58,7 +58,7 @@ test_suite(
     tests = [":gazelle_python_manifest.test"],
 )
 
-# --- %%SPEC-A8 深南：data 精确按需挂。%s ---
+# --- §SPEC-A8 data 按需精确挂载 ---
 # 1) 所有测试通用（宏挂）：pytest 的配置文件（官方文档要求入 runfiles）。
 # keep
 filegroup(

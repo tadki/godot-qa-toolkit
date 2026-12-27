@@ -3,9 +3,10 @@
 # 触发生效。job 名固定 `Fast pytest (affected)`——Bazel 原生选测：改了什么
 # 只跑受影响的目标。
 #
-# 与定稿的差距（试跑精简，阶段 C 收口）：缓存用最简 actions/cache（定稿是
-# 3 个 cache 条目：主分支预热写、PR 只读）；KOL 树在 CI 用 token 现场制取
-# （与 bazel/make_kol_tree2_tar.sh / 文档相同来源提交）。
+# 缓存：3 个窄路径 actions/cache 条目（Bazel 本体、依赖下载 cache/repos、
+# 磁盘缓存 ~/.cache/bazel-disk-cache）；不缓存整个 ~/.cache/bazel。KOL 目标
+# 带 no-cache 不写盘缓存；Draft PR 不触发（省 runner 分钟数）。KOL 树在 CI
+# 用 token 现场制取（与 bazel/make_kol_tree2_tar.sh / 文档相同来源提交）。
 name: ci-bazel
 
 on:

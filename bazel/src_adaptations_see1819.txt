@@ -23,7 +23,7 @@ src/godot_qa_toolkit/attrmap/map_fresh.py lazy-import-to-importlib 惰性跨包�
 src/godot_qa_toolkit/attrmap/map_generate.py lazy-import-to-importlib 惰性跨包循环导入改 importlib 动态导入（破环；runfiles 由调用链保证）
 src/godot_qa_toolkit/attrmap/map_read.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/map_source.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
-src/godot_qa_toolkit/attrmap/map_status.py lazy-import-to-importlib 惰性跨包循环导入改 importlib 动态导入（破环；runfiles 由调用链保证）
+src/godot_qa_toolkit/attrmap/map_status.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/map_view.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）
 src/godot_qa_toolkit/attrmap/verdict_source.py lazy-import-to-importlib 惰性跨包循环导入改 importlib 动态导入（破环）；runfiles 依赖经 # gazelle:include_dep 注解声明（动态导入静态扫描看不到）
 src/godot_qa_toolkit/cli.py relative-import-to-absolute 相对 from-import 机械改写为绝对包路径（AST 剥离 import 后等价）

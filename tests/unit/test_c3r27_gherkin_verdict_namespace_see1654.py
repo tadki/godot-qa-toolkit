@@ -5,6 +5,7 @@
 `tests/unit/gherkin_verdict_fixtures.py`（本模块与 D8/D14 共用）。
 """
 
+
 from __future__ import annotations
 
 import copy

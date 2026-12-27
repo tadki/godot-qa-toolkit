@@ -10,6 +10,7 @@
 机器读数全部注入（conftest 充足快照 + 测试内覆盖），CI 任意机器一致。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -20,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser

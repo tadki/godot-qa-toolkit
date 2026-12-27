@@ -36,6 +36,7 @@ schema 重建都经 ``attrmap/map_generate.py`` 的 ``measure_map_doc``
 具名正门（契约见 module-map.md §4 与 docs/contract.md）。
 """
 
+
 from __future__ import annotations
 
 import ast
@@ -67,23 +68,12 @@ _MAP_TRIGGER_HOLDER = "src/godot_qa_toolkit/attrmap/map_generate.py"
 # 语句数（from-import 一句多条名字仍计 1）。
 _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/arch/collector.py|complexity.convert_errors": 1,
-    "src/godot_qa_toolkit/attrmap/map_build.py|measurement.orchestrator": 1,
-    "src/godot_qa_toolkit/attrmap/map_build.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/map_generate.py|measurement.orchestrator": 1,
-    "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.increment": 2,
-    "src/godot_qa_toolkit/attrmap/verdict_source.py|measurement.recipe": 1,
-    "src/godot_qa_toolkit/attrmap/map_fresh.py|measurement.classify": 3,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.recipe": 1,
     "src/godot_qa_toolkit/attrmap/map_status.py|measurement.toolchain": 1,
-    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_fresh": 1,
     "src/godot_qa_toolkit/complexity/parity.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.functions": 1,
     "src/godot_qa_toolkit/coverage/evidence.py|registry.manifest": 1,
-    "src/godot_qa_toolkit/coverage/mapping.py|attrmap.map_read": 1,
-    "src/godot_qa_toolkit/measurement/baseline.py|coverage.runner": 1,
-    "src/godot_qa_toolkit/coverage/mapping.py|mutation": 1,
-    "src/godot_qa_toolkit/coverage/runner.py|attrmap.map_read": 1,
-    "src/godot_qa_toolkit/coverage/runner.py|mutation": 1,
+    "src/godot_qa_toolkit/coverage/instrument.py|registry.lines": 1,
     "src/godot_qa_toolkit/coverage/runner.py|registry.lines": 1,
     "src/godot_qa_toolkit/measurement/arms.py|coverage.evidence": 1,
     "src/godot_qa_toolkit/measurement/arms.py|coverage.runner": 1,
@@ -92,7 +82,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/arms.py|gherkin.run": 1,
     "src/godot_qa_toolkit/measurement/arms.py|gherkin.suite": 1,
     "src/godot_qa_toolkit/measurement/backup.py|coverage.probe": 1,
-    "src/godot_qa_toolkit/coverage/instrument.py|registry.lines": 1,
+    "src/godot_qa_toolkit/measurement/baseline.py|coverage.runner": 1,
     "src/godot_qa_toolkit/measurement/crapbuild.py|risk.contract": 1,
     "src/godot_qa_toolkit/measurement/crapbuild.py|risk.formula": 1,
     "src/godot_qa_toolkit/measurement/diagnose.py|coverage.evidence": 1,
@@ -110,7 +100,6 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/increment_runner.py|gherkin.suite": 1,
     "src/godot_qa_toolkit/measurement/increment_runner.py|registry.functions": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|coverage.runner": 1,
-    "src/godot_qa_toolkit/measurement/toolchain.py|gherkin": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.functions": 1,
     "src/godot_qa_toolkit/measurement/instrument.py|registry.manifest": 1,
     "src/godot_qa_toolkit/measurement/orchestrator.py|coverage.evidence": 1,
@@ -120,6 +109,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/measurement/orchestrator.py|gherkin.suite": 2,
     "src/godot_qa_toolkit/measurement/recipe.py|gherkin": 1,
     "src/godot_qa_toolkit/measurement/recipe.py|gherkin.addon": 1,
+    "src/godot_qa_toolkit/measurement/toolchain.py|gherkin": 1,
     "src/godot_qa_toolkit/mutation/caliper_parallel.py|attrmap.face_events": 1,
     "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/equivalent.py|attrmap.verdict_source": 1,
@@ -127,14 +117,13 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/mutation/executor_impl.py|attrmap.verdict_source": 3,
     "src/godot_qa_toolkit/mutation/merging.py|attrmap.face_events": 1,
     "src/godot_qa_toolkit/mutation/plancheck.py|attrmap.map_contract": 1,
-    "src/godot_qa_toolkit/mutation/prefilter.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/planner.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/planner.py|measurement.classify": 1,
     "src/godot_qa_toolkit/mutation/planner.py|registry.functions": 1,
     "src/godot_qa_toolkit/mutation/planning.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/planning.py|registry.functions": 1,
+    "src/godot_qa_toolkit/mutation/prefilter.py|attrmap.map_read": 1,
     "src/godot_qa_toolkit/mutation/runhelp.py|attrmap.map_source": 1,
-    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/runner.py|attrmap.verdict_source": 2,
@@ -146,6 +135,8 @@ _CROSS_DOMAIN_BASELINE: dict = {
     "src/godot_qa_toolkit/mutation/runner_support.py|attrmap.verdict_source": 2,
     "src/godot_qa_toolkit/mutation/sitefold.py|registry.lines": 1,
     "src/godot_qa_toolkit/mutation/truth_lines.py|attrmap.map_read": 1,
+    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_fresh": 1,
+    "src/godot_qa_toolkit/mutation/truth_select.py|attrmap.map_source": 1,
     "src/godot_qa_toolkit/mutation/truth_select.py|measurement.classify": 1,
     "src/godot_qa_toolkit/registry/functions.py|complexity.gd_ast_oracle": 1,
     "src/godot_qa_toolkit/risk/identity.py|complexity.convert_errors": 1,
@@ -160,7 +151,7 @@ _CROSS_DOMAIN_BASELINE: dict = {
 
 def iter_src_py():
     """(rel, path)：src/ 全树 Python 文件，rel 带 ``src/`` 仓相对前缀。"""
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).parents[2] / "src"
     for p in sorted(src.rglob("*.py")):
         yield "src/" + p.relative_to(src).as_posix(), p
 

@@ -13,6 +13,7 @@ None=全量面」），单文件规划 ``_ensure_shared_baseline`` 以 per-file 
 是否携带父层合成基线以替身回传记录断言，零私有引用。
 """
 
+
 from __future__ import annotations
 
 import hashlib

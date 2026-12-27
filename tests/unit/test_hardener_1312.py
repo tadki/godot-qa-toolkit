@@ -17,9 +17,8 @@ from pathlib import Path
 
 import pytest
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 
 def _write_project(tmp_path, target_src="func add(a, b):\n\treturn a + b\n"):
@@ -122,7 +121,7 @@ class TestH3BranchLineMapping:
         import hashlib
         import json
 
-        import attribution_fixtures as fx
+        import tests.unit.attribution_fixtures as fx
         from godot_qa_toolkit.measurement.recipe import build_recipe
         import godot_qa_toolkit.coverage.runner as c
 

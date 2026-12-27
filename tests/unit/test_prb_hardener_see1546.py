@@ -10,6 +10,7 @@ coverage 答案与 bundle 由**行级映射投影**生成（无第二次 GUT）�
 - `--prune-sinks` 仅清理历史 sink 文件（清理错误具名非零）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 from lark import Tree
 from lark.lexer import Token
 
@@ -124,7 +125,7 @@ def _write_raw_map(project_root, instrumentable, covered_lines, probes_fired):
     instrumentable surface) for sentinel/lane tests."""
     import hashlib
 
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
     from godot_qa_toolkit.measurement.recipe import build_recipe
 
     fx.install_recipe(project_root)
@@ -181,7 +182,7 @@ def _coverage_via_cli(tmp_path, monkeypatch, gd_text, evidence_out,
     import io
     from contextlib import redirect_stdout
 
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
     from godot_qa_toolkit.coverage import runner as runner_mod
 
     proj = tmp_path / "proj"
@@ -480,7 +481,7 @@ def test_spec029_registry_private_runner_import_gate():
     (`_node_line` et al.) — public registry.lines names replaced them."""
     import subprocess
 
-    repo = Path(__file__).resolve().parent.parent.parent
+    repo = Path(__file__).parent.parent.parent
     proc = subprocess.run(
         ["grep", "-rnE", r"from ..coverage.runner import _",
          "src/godot_qa_toolkit/registry/"],
@@ -494,7 +495,7 @@ def test_spec029_risk_private_scopemanifest_import_gate():
     symbols (`_max_leaf_line` et al.) — gd_ast_utils is the neutral home."""
     import subprocess
 
-    repo = Path(__file__).resolve().parent.parent.parent
+    repo = Path(__file__).parent.parent.parent
     proc = subprocess.run(
         ["grep", "-rnE", r"from ..mutation.scopemanifest import _",
          "src/godot_qa_toolkit/risk/"],

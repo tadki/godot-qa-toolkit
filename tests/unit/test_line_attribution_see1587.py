@@ -9,6 +9,7 @@
   测试集合做行集并集，绑定包失效即显式拒用，绝不假过滤。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -323,7 +324,7 @@ class _FakeGodot:
 def test_run_emits_line_primary_artifact(tmp_path, monkeypatch):
     import subprocess as sp
     project = _project(tmp_path)
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(project)
     from godot_qa_toolkit.measurement.recipe import build_recipe
 

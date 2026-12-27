@@ -49,22 +49,22 @@ import sys
 import uuid
 from pathlib import Path
 
-from . import OPS_VERSION
-from .addon import AddonError, run_validator_preflight
-from ..gutexec import perf as _perf
-from ..gutexec.engine import _sweep_pid_tagged_dirs, isolated_godot_env
-from ..gutexec.engine import IR_OVERRIDE_ENV  # 单一定义：隔离层默认剥离，batch 经 env_extra 加回
-from .compile import GENERATED_DIR, WORKER_FILENAME
-from .mutate import Mutant, mutate_ir
-from .run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
+from godot_qa_toolkit.gherkin import OPS_VERSION
+from godot_qa_toolkit.gherkin.addon import AddonError, run_validator_preflight
+from godot_qa_toolkit.gutexec import perf as _perf
+from godot_qa_toolkit.gutexec.engine import _sweep_pid_tagged_dirs, isolated_godot_env
+from godot_qa_toolkit.gutexec.engine import IR_OVERRIDE_ENV  # 单一定义：隔离层默认剥离，batch 经 env_extra 加回
+from godot_qa_toolkit.gherkin.compile import GENERATED_DIR, WORKER_FILENAME
+from godot_qa_toolkit.gherkin.mutate import Mutant, mutate_ir
+from godot_qa_toolkit.gherkin.run import (GherkinRunError, _spawn_headless_once, _strip_ansi,
                   attach_perf_block, gherkin_perf_entry, replay_check)
-from ..gutexec.parse import (
+from godot_qa_toolkit.gutexec.parse import (
     _looks_like_godot_launch_failure,
     _parse_failing_tests,
 )
-from ..gutexec.engine import (godot_command, register_temp, spawn_godot,
+from godot_qa_toolkit.gutexec.engine import (godot_command, register_temp, spawn_godot,
                               spawn_worker_engine)
-from ..gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
+from godot_qa_toolkit.gutexec.engine import (GateWaitTimeoutError, GlobalGodotGate,
                               resolve_gate_wait_s)
 
 
@@ -97,10 +97,10 @@ def _mutated_ir(ir: dict, mutant: Mutant) -> dict:
 # 去重）；由 mutate() 投影进 summary 后清空，避免跨调用泄漏。
 # SEE-1773 A5：累积面上收 gutexec.diagnostics_ledger 单一持有者，本名
 # 保留为退役兼容别名（绑定同一 list 对象，承载既有测试直接操作面）。
-from ..gutexec.diagnostics_ledger import clear as _ledger_clear
-from ..gutexec.diagnostics_ledger import ledger_list as _ledger_list
-from ..gutexec.diagnostics_ledger import record as _ledger_record
-from ..gutexec.diagnostics_ledger import take as _ledger_take
+from godot_qa_toolkit.gutexec.diagnostics_ledger import clear as _ledger_clear
+from godot_qa_toolkit.gutexec.diagnostics_ledger import ledger_list as _ledger_list
+from godot_qa_toolkit.gutexec.diagnostics_ledger import record as _ledger_record
+from godot_qa_toolkit.gutexec.diagnostics_ledger import take as _ledger_take
 
 _LAST_GUT_DIAGNOSTICS = _ledger_list("gherkin")
 # §SPEC-010（工作项 G-R3）：worker 通道里被 verdict 读取跳过的 stdout 行
@@ -135,7 +135,7 @@ def _drain_worker_diagnostics() -> None:
     stderr（基点是继承终端直打——PIPE 化后成功路径不得丢可见性）。"""
     if not _WORKER_DIAG_LINES:
         return
-    from ..gutexec import diagnostics as _diag
+    from godot_qa_toolkit.gutexec import diagnostics as _diag
     _ledger_record(_diag.gut_diagnostics("\n".join(_WORKER_DIAG_LINES), "",
                                          merged_output=True), "gherkin")
     _WORKER_DIAG_LINES.clear()
@@ -150,7 +150,7 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
     """mutate 轮 GUT 执行：与 run --key 同一选跑机制（SEE-1667 A-BUG-07
     同型点——修前整目录执行，其它 key 的红并入 mutant 判定）；精确形态
     下 fail-closed 对账执行脚本集。"""
-    from .run import assert_key_selection_honored, gut_run_args
+    from godot_qa_toolkit.gherkin.run import assert_key_selection_honored, gut_run_args
 
     sel_args, precise = gut_run_args(root, feature_key)
     try:
@@ -174,7 +174,7 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
     # test_mutant_round_launch_failure_sentinel 的会计语义）。
     # §SPEC-010（工作项 G）：引擎输出在手先取诊断（判定不消费；跨轮同文本
     # 去重由投影面完成）。
-    from ..gutexec import diagnostics as _diag
+    from godot_qa_toolkit.gutexec import diagnostics as _diag
     _ledger_record(_diag.gut_diagnostics(getattr(r, "stdout", "") or "",
                                          getattr(r, "stderr", "") or ""),
                    "gherkin")
@@ -191,7 +191,7 @@ def _run_gut(root: Path, timeout_s: int, feature_key: str,
 # SEE-1770 §SPEC-003 B2：模式文本单源 gutexec.parse；本档 = (?m) 大小写
 # 敏感（缺 i 是已登记漂移）；复核裁决（2026-12-20）本批保留双档，判定
 # 不变。
-from ..gutexec.parse import TEST_STREAM_LINE_RE_M as _TEST_STREAM_RE
+from godot_qa_toolkit.gutexec.parse import TEST_STREAM_LINE_RE_M as _TEST_STREAM_RE
 
 
 def _test_stream_names(output: str) -> set[str]:
@@ -260,7 +260,7 @@ def run_mutate(project_root: str | Path, feature_key: str, *, timeout_s: int = 1
         raise GherkinRunError(f"gherkin preflight failed: {e}") from e
     # SEE-1667 复核返工目标6：精确选跑形态的具名披露（stderr 一行 +
     # summary 键）；whole_dir 旧形态零披露零新键——文案与 run.py 单点共用。
-    from .run import plan_key_selection, print_key_selection_notice
+    from godot_qa_toolkit.gherkin.run import plan_key_selection, print_key_selection_notice
     _sel_args, _precise, key_selection = plan_key_selection(
         root, feature_key)
     if _precise:
@@ -858,7 +858,7 @@ def _shutdown_worker(proc) -> None:  # noqa: ANN001
         # 里（start_new_session），killpg 只回收 worker 组与它自拉的
         # 子进程；CLI 与调用方不在组内，不会被连带击杀（修前与 CLI 同组，
         # killpg 打的是 CLI 自己）。假进程经引擎层兜底退回单进程 kill。
-        from ..gutexec.engine import _kill_process_group
+        from godot_qa_toolkit.gutexec.engine import _kill_process_group
         _kill_process_group(proc)
     except AttributeError:
         pass  # 测试假进程无 wait/kill 面

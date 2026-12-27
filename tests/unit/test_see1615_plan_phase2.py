@@ -6,6 +6,7 @@
 齐全；`validate_plan` 对无 handler assumption lint 失败但不作运行门。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -89,7 +90,7 @@ def _fixture_project(tmp_path, with_map=None):
     (root / "src_game").mkdir(parents=True)
     (root / "src_game" / "cell.gd").write_text(_SRC, encoding="utf-8")
     if with_map is not None:
-        from attribution_fixtures import write_map
+        from tests.unit.attribution_fixtures import write_map
         write_map(root, with_map)
     return root, root / "src_game" / "cell.gd"
 
@@ -377,7 +378,7 @@ def test_check_baseline_red_named_in_preconditions(tmp_path, monkeypatch):
     (root / "addons" / "gqt_gherkin" / "features" / "pf.feature").write_text(
         "Feature: pf\n\n  Scenario: s\n    Given x\n",
         encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     monkeypatch.setenv(runner_mod._ENV_CHECK_BASELINE, "1")
     import godot_qa_toolkit.measurement.baseline as mb

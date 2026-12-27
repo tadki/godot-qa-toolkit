@@ -7,13 +7,13 @@ bootstrap_import_or_contract 运行环境门（四道），供入口层经
 from __future__ import annotations
 
 
-from . import cli_envelope
+from godot_qa_toolkit import cli_envelope
 
 import argparse
 
 from pathlib import Path
 
-from .gutexec.engine import detect_binary_kind
+from godot_qa_toolkit.gutexec.engine import detect_binary_kind
 
 def _godot_bin_ready(project_root: Path,
                      cmd: str | None = None) -> tuple[str, bool, str]:
@@ -28,7 +28,7 @@ def _godot_bin_ready(project_root: Path,
     - 「有执行位但内容不可执行」及「#! 头解释器不可用」→ 拒绝
       （R32-M 形态 2 + §SPEC-078 M1——OS exec 会抛裸 traceback）。
     返回 (cmd, ok, reason)；reason 仅供诊断消息。cmd 参数供测试注入。"""
-    from .gutexec.engine import godot_command, godot_launch_issue
+    from godot_qa_toolkit.gutexec.engine import godot_command, godot_launch_issue
 
     if cmd is None:
         cmd = godot_command()
@@ -45,7 +45,7 @@ def _apply_godot_bin_or_contract(tool: str, args: argparse.Namespace) -> int | N
     校验（不得被掩盖、不得裸 traceback，与 mutation 同形态）；(b) 同进程切换
     二进制后 binary kind 必须重钉，--path 形态与 timing 键成分取覆盖后真实
     类型（与 mutation 既有 refresh 语义对齐）。"""
-    from .gutexec.engine import (
+    from godot_qa_toolkit.gutexec.engine import (
         BinaryConfigError,
         apply_godot_bin_override,
         resolve_env_godot_bin_relative,
@@ -73,7 +73,7 @@ def _resolve_project_root_or_contract(tool: str, args: argparse.Namespace,
 
     成功时把解析结果写回 `args.project_root`（后续链路沿用字符串形态），
     失败时返回已发布的 JSON 错误码（fail-loud）。"""
-    from .projectroot import ProjectRootError, resolve_project_root
+    from godot_qa_toolkit.projectroot import ProjectRootError, resolve_project_root
 
     try:
         root = resolve_project_root(getattr(args, "project_root", None),
@@ -89,7 +89,7 @@ def _bootstrap_import_or_contract(tool: str, args: argparse.Namespace,
 
     `root` 缺省用 `args.project_root`；gherkin 的 `directory` 位置参数
     形态传入实际项目根（CR-2：引导作用的根与引擎运行的根一致）。"""
-    from .projectroot import ImportBootstrapError, ensure_import_cache
+    from godot_qa_toolkit.projectroot import ImportBootstrapError, ensure_import_cache
 
     try:
         ensure_import_cache(root if root is not None else args.project_root,

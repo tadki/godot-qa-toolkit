@@ -20,8 +20,9 @@ def measure_map_doc(root: str, targets: "list[str]", recipe: dict, *,
     run_measurement 返回后立即并入 mutation 桶（truth_select 两处原
     调用点的顺序保持不变）。timeout_s=None 时不传 timeout_s 形参
     （与改前缺席逐值一致，编排侧默认不生效）。"""
-    from ..measurement.orchestrator import run_measurement
-    from ..gutexec.diagnostics_ledger import merge_scope
+    _see1819_imported_6 = __import__('importlib').import_module('godot_qa_toolkit.measurement.orchestrator')  # see1819-bazel-adaptation
+    run_measurement = _see1819_imported_6.run_measurement
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import merge_scope
     result = run_measurement(
         root, targets, recipe, test_attribution=True,
         attribution_out=attribution_out,

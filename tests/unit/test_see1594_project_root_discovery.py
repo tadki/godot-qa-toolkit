@@ -1,5 +1,6 @@
 """SEE-1594 §SPEC-019：项目根自动发现 + 首次导入引导（单一解析源）。"""
 
+
 from __future__ import annotations
 
 import subprocess

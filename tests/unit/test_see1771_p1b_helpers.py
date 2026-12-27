@@ -11,7 +11,6 @@ import inspect
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.measurement.backup as backup_mod
 from godot_qa_toolkit.measurement import errors as errors_mod
@@ -90,8 +89,11 @@ def test_toolchain_injection_single_definition():
     # 消费方命名空间直取（P3c r2.5：status 家族迁 map_status，注入
     # 消费随迁——map_contract 门面不再直接消费 inject_toolchain）
     import godot_qa_toolkit.attrmap.map_status as ms
-    assert "from ..measurement.toolchain import inject_toolchain" in \
-        inspect.getsource(ms)
+    _ms_src = inspect.getsource(ms)
+    # master SEE-1818 后 map_status 以函数内绝对 import 消费单源
+    # inject_toolchain（D3 白名单已登记该跨域边）；断言钉死该单一精确形态。
+    assert ("from godot_qa_toolkit.measurement.toolchain import "
+            "inject_toolchain") in _ms_src
 
 
 def _assert_decision_import_boundaries(ttree, _ast=None):

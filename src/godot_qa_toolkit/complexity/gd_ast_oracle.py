@@ -27,7 +27,7 @@ from __future__ import annotations
 from lark import Tree
 from lark.lexer import Token
 
-from .sanitizer import sanitize_python_ir_identifiers
+from godot_qa_toolkit.complexity.sanitizer import sanitize_python_ir_identifiers
 
 DECISION_POINT_NODES = frozenset(
     {

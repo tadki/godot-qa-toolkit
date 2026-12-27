@@ -9,7 +9,6 @@ scope 集 = 顶层 func + 内部 class 整体一个黑盒 + module（非 func �
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.ops import _collect_mutations
 from godot_qa_toolkit.mutation.scopemanifest import (

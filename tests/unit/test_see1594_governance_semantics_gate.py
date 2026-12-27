@@ -9,6 +9,7 @@ checker 以非零退出并逐条列位（见 test_see1594_governance_scan.py 的
 扫描器最小反例）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -16,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CHECKER = (Path(__file__).resolve().parents[1] / "integration"
+CHECKER = (Path(__file__).parents[1] / "integration"
            / "check_see1594_governance.py")
 
 

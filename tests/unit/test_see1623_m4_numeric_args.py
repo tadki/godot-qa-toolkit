@@ -11,6 +11,7 @@ H2 §SPEC-002 的「非法参数在 dry-run 即拒」同源达成）：
 3. measure 面负 `--timeout` 同拒。
 """
 
+
 from __future__ import annotations
 
 import io

@@ -71,7 +71,7 @@ def test_run_measurement_entry_clears_measurement_only(tmp_path,
 
     from godot_qa_toolkit.measurement import orchestrator, shadowio
 
-    orch_mod = importlib.import_module("test_btidy_char_run_measurement")
+    orch_mod = importlib.import_module("tests.unit.test_btidy_char_run_measurement")
     seen = orch_mod._wire(monkeypatch, tmp_path)
 
     def fake_arms(**k):
@@ -124,6 +124,7 @@ def test_selection_error_payload_dedupes_across_buckets(tmp_path,
     import json
     import types as _types
 
+    
     from godot_qa_toolkit import cli, cli_preflight
     from godot_qa_toolkit.gutexec import diagnostics_ledger as holder
 

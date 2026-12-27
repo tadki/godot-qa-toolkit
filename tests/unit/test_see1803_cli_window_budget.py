@@ -7,6 +7,7 @@
 （mutation --auto-prepare）形态作为契约钉保留（见类 docstring）。
 只用公开名与公开 dict 键（E4a 零私有引用）。"""
 
+
 from __future__ import annotations
 
 import io
@@ -22,8 +23,7 @@ from pathlib import Path
 import pytest
 
 sys_path = str(Path(__file__).parent.parent.parent / "src")
-if sys_path not in sys.path:
-    sys.path.insert(0, sys_path)
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.gutexec import perf

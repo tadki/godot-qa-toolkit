@@ -13,6 +13,7 @@
   判定与退出码不消费诊断。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -23,10 +24,9 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from godot_qa_toolkit.gutexec import diagnostics  # noqa: E402
 from godot_qa_toolkit.gutexec.resident import WorkerSession  # noqa: E402

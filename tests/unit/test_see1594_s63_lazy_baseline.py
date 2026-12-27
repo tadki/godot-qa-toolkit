@@ -12,6 +12,7 @@
 - ensure_map 入口：懒吸收后 map 可用；新增失败仍 fail-loud。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -25,7 +26,6 @@ import pytest
 from godot_qa_toolkit.attrmap import map_source as ams
 from godot_qa_toolkit.attrmap import map_build as amb
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from tests.support.s63_lazy_baseline import (  # noqa: F401 — 单源回导
     TARGET_SRC,

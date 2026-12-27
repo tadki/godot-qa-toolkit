@@ -11,9 +11,9 @@ import sys
 import time
 from pathlib import Path
 
-from ..map_errors import MapContractError
+from godot_qa_toolkit.map_errors import MapContractError
 
-from . import map_source
+from godot_qa_toolkit.attrmap import map_source
 
 
 def _intolerant_tests_config() -> "dict | list | None":
@@ -21,7 +21,7 @@ def _intolerant_tests_config() -> "dict | list | None":
     豁免接线（SEE-1773 A3：CLI 旗标经 run_switches 会话槽显式注入，优先
     于 env；env 回退保留用户 shell 与测试注入面。中断报告草稿可直接
     保存后经此生效）。"""
-    from ..run_switches import session_intolerant_tests
+    from godot_qa_toolkit.run_switches import session_intolerant_tests
     explicit = session_intolerant_tests()
     if explicit:
         return json.loads(Path(explicit).read_text(encoding="utf-8"))
@@ -69,11 +69,12 @@ def _ensure_generate(root: str, out: str, files: list[str],
     """`measure run --test-attribution` 一次（原子写）；台账披露。
     SEE-1668 §SPEC-003：renew_deadline 三元组透传到插桩制备段的逐文件
     边界（Owner 2-b）；未传时行为与改前一致。"""
-    from ..measurement.recipe import build_recipe
-    from ..projectroot import ensure_import_cache
+    _see1819_imported_1 = __import__('importlib').import_module('godot_qa_toolkit.measurement.recipe')  # see1819-bazel-adaptation
+    build_recipe = _see1819_imported_1.build_recipe
+    from godot_qa_toolkit.projectroot import ensure_import_cache
     # SEE-1771 §SPEC-001：建图测量腿只经 map_contract 具名正门
     # （run_measurement 单点在 map_generate，G-R9 诊断吸收随入口执行）。
-    from .map_generate import measure_map_doc
+    from godot_qa_toolkit.attrmap.map_generate import measure_map_doc
     # SEE-1605：缺 `.godot` 缓存的插桩 GUT 零命中致生成落空——首个插桩 GUT
     # 前强制导入引导；warmed 时缓存校验廉价通过，失败由 ensure_map 具名外抛。
     ensure_import_cache(root)
@@ -108,7 +109,8 @@ def _ensure_generate(root: str, out: str, files: list[str],
         # §SPEC-019：显式 fail-on-red = 拒绝安装该 map 的 fail-loud
         # （默认路径：红在臂门控内被既有失败吸收/车道化并标 partial，
         # map 照常安装、partial 披露在场）。tmp 产物经 finally 清理。
-        from ..measurement.orchestrator import fail_on_red_baseline
+        _see1819_imported_2 = __import__('importlib').import_module('godot_qa_toolkit.measurement.orchestrator')  # see1819-bazel-adaptation
+        fail_on_red_baseline = _see1819_imported_2.fail_on_red_baseline
         if fail_on_red_baseline():
             red_bits = _fail_on_red_bits(doc)
             if red_bits:
@@ -177,14 +179,14 @@ def _ensure_map_locked(root, files, timeout_s, force,
                        renew_budget_source="", shard_width=6,
                        gherkin_shards=4):
     """ensure_map 主体（定案 20：项目唯一一份 map 在默认位置）。"""
-    from ..map_errors import MapContractError
+    from godot_qa_toolkit.map_errors import MapContractError
 
     existing, rebuild_reason = (None, "forced_rebuild") if force else \
         map_source._default_map_reuse(map_source.map_path(root))
     if existing and not force:
         # §SPEC-035/S2：新鲜度统一经 map 契约 status（P3c 起实现在
         # map_status 只读层，map_contract 为公共门面再导出）。
-        from ..attrmap.map_status import status as _map_contract_status
+        from godot_qa_toolkit.attrmap.map_status import status as _map_contract_status
 
         if not _map_contract_status(root, files).get("fresh"):
             existing = None
@@ -195,7 +197,7 @@ def _ensure_map_locked(root, files, timeout_s, force,
     # 分支零额度返回；未新鲜经 perf 钳生效两臂宽再进 `<map>.lock`（先
     # 进锁后放租约；预算失败具名上抛由调用方预算出口收口——旧图字节
     # 不变由「未执行任何续新」构造性成立）。
-    from ..gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import perf as _perf
     perf_request = {"entry": "map_update",
                     "units": {"gut_shard": max(1, int(shard_width)),
                               "gherkin_shard": max(1, int(gherkin_shards))},
@@ -231,7 +233,7 @@ def _ensure_map_generate(root, files, timeout_s, force, rebuild_reason,
                          gherkin_shards=4) -> str:
     """锁内生成段（2B 自 `_ensure_map_locked` 抽出，行为逐行等价）：
     双检 → 生成 → 台账；任何失败路径旧图字节不变。"""
-    from ..gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec import perf as _perf
     out = map_source.default_map_path(root)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     map_source._ensure_map_dir_self_ignored(out)

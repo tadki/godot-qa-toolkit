@@ -16,9 +16,8 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "integration"))
 
-import run_see1589_e2e as e2e  # noqa: E402
+import tests.integration.run_see1589_e2e as e2e
 
 
 # --------------------------------------------------------------------------

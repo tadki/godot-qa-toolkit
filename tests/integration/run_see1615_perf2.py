@@ -10,6 +10,7 @@
 - 报告逐规则列证明/正反例引用/计数与成本；估算不作结论。
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -21,10 +22,8 @@ import tempfile
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
 DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 
 HOT_FUNCS = [("v01", "a + b"), ("v02", "a - b"), ("v03", "a * b"),

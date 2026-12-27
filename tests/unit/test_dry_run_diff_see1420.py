@@ -7,7 +7,6 @@ dry-run 输出差分后的 retry 计数预估；仍保持零 GUT 调用契约（
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import pytest
 from godot_qa_toolkit.mutation import runner as mrunner

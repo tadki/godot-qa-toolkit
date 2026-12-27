@@ -6,6 +6,7 @@
   不再是合法输入：无双根、无回退、无自动复制，旧布局零新产物。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -19,7 +20,7 @@ from godot_qa_toolkit.gherkin.addon import (
 )
 from godot_qa_toolkit.gherkin.compile import compile_feature
 
-from gherkin_fixtures import (
+from tests.unit.gherkin_fixtures import (
     FEATURE,
     SECOND_FEATURE,
     make_addon_project,

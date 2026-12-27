@@ -8,6 +8,7 @@
   flock 由内核释放）后遗留插桩由下一次 diagnose 入口恢复，源树逐字节还原。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -73,7 +74,7 @@ def _make_project(tmp_path: Path) -> Path:
     (feats / "demo.feature").write_text(FEATURE, encoding="utf-8")
     (root / "src_game").mkdir()
     (root / "src_game" / "cell.gd").write_text(TARGET_SRC, encoding="utf-8")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     ensure_addon_metadata(root)
     return root

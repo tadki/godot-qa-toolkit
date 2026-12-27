@@ -10,6 +10,7 @@
   `addon_error` / `suite_error` 具名失败不变，零写入。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -19,10 +20,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-from gherkin_fixtures import make_addon_project  # noqa: E402
+from tests.unit.gherkin_fixtures import make_addon_project  # noqa: E402
 
 
 def _run_cli(*argv: str) -> tuple[int, dict, str]:

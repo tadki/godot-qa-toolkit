@@ -15,6 +15,7 @@ intolerance 分类 + 声明草稿），但 measure run 的懒基线路径缺失�
    fail-loud（既有契约不弱化）；acceptance 臂失败保持可见（不继承）。
 """
 
+
 from __future__ import annotations
 
 import subprocess as sp

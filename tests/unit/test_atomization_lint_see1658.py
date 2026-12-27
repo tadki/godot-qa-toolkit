@@ -14,6 +14,7 @@ SEE-1684 M4 §SPEC-017：S3 / S5 新增，S7 改 AST 语义等价变体并扩到
 `test_atomization_lint_s8_see1704.py`）。
 """
 
+
 from __future__ import annotations
 
 import ast

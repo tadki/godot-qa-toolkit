@@ -7,6 +7,6 @@ COMMAND_STARTED_MONOTONIC = time.monotonic()
 # SEE-1769 §SPEC-003 D-003：运行时语法覆盖层——任何 gqt 模块被导入都先
 # 跑包 init，CLI / 库直调 / pytest 直调 / fork 与 spawn 全部装上（新模块
 # 按构造绕不过）；gdtoolkit 缺席即跳过，最小 CI 契约不变。
-from . import grammar_override as _grammar_override
+from godot_qa_toolkit import grammar_override as _grammar_override
 
 _grammar_override.install()

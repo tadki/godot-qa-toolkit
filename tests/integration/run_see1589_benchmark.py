@@ -20,6 +20,7 @@ KOL 只读：`--kol-root` 必须是 /tmp 下的 `cp -a` 真副本；本 harness 
         --out /tmp/see1589-benchmark.json
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -31,10 +32,8 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
 
 DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 

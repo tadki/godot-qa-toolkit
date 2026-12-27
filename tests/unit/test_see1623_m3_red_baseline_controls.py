@@ -14,6 +14,7 @@ break-on-baseline-failure 同通道）；baseline_skip 披露 face 与 applied
 自洽（worker 物理跳 → face=worker_direct_drive；不支持面 applied=false）。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.cli import _p1_prepare_gate

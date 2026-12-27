@@ -8,6 +8,7 @@ CoverageMappingError → run_error → tool_chain_gap 静默 ok=true（B-056）�
 测试以 stub 视图注入绑定面，不依赖新鲜度机制（进程级全局态敏感）。
 """
 
+
 from __future__ import annotations
 
 import json

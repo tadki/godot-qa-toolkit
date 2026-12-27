@@ -1,0 +1,24 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+py_binary(
+    name = "graph_scan",
+    srcs = ["graph_scan.py"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//tests/unit:lint_rules_see1771"],
+)
+
+py_binary(
+    name = "replay_scc",
+    srcs = ["replay_scc.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+# keep
+filegroup(
+    name = "py_tree",
+    srcs = glob(
+        ["*.py"],
+        allow_empty = True,
+    ),
+    visibility = ["//:__subpackages__"],
+)

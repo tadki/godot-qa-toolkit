@@ -22,7 +22,6 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import runner as mrunner
 from godot_qa_toolkit.mutation.diffengine import (

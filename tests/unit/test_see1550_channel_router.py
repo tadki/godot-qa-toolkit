@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.channel_router import (
     CHANNEL_COLD,
@@ -26,7 +25,7 @@ from godot_qa_toolkit.mutation.channel_router import (
     route_target,
 )
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 FIXTURE = REPO / "tests" / "fixtures" / "see1550_forms"
 
 FORMS = {

@@ -14,12 +14,12 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from ..gutexec.cold import run_once as _gutexec_run_once
-from ..gutexec.types import RunRequest
-from ..gutexec.engine import GlobalGodotGate
-from ..gutexec.engine import BinaryConfigError, godot_command, spawn_godot
-from .errors import GutTimeoutError, MeasurementError
-from .backup import file_key8
+from godot_qa_toolkit.gutexec.cold import run_once as _gutexec_run_once
+from godot_qa_toolkit.gutexec.types import RunRequest
+from godot_qa_toolkit.gutexec.engine import GlobalGodotGate
+from godot_qa_toolkit.gutexec.engine import BinaryConfigError, godot_command, spawn_godot
+from godot_qa_toolkit.measurement.errors import GutTimeoutError, MeasurementError
+from godot_qa_toolkit.measurement.backup import file_key8
 
 
 def _raw_project_path(root: str) -> str:
@@ -92,7 +92,7 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
     r.gqt_status = result.status
     # §SPEC-010（工作项 G）：建图/量测腿的诊断数据源（分离两路输出，公用
     # 入口单源）；消费方聚合落键，判定不消费。
-    from ..gutexec import diagnostics as _diag
+    from godot_qa_toolkit.gutexec import diagnostics as _diag
     r.gqt_gut_diagnostics = _diag.gut_diagnostics(result.stdout or "",
                                                   result.stderr or "")
     note_leg_diagnostics(r)
@@ -104,8 +104,8 @@ def _run_one_gut(project_root: Path, gut_args: list[str],
 # SEE-1773 A5：累积面上收 gutexec.diagnostics_ledger 单一持有者，本名
 # 保留为退役兼容别名（绑定同一 list 对象，承载既有测试与 CLI 落键点的
 # 直接操作面）；域内写读走 record/snapshot/take/clear。
-from ..gutexec.diagnostics_ledger import ledger_list as _ledger_list
-from ..gutexec.diagnostics_ledger import record as _ledger_record
+from godot_qa_toolkit.gutexec.diagnostics_ledger import ledger_list as _ledger_list
+from godot_qa_toolkit.gutexec.diagnostics_ledger import record as _ledger_record
 
 GUT_DIAGNOSTICS_LEDGER = _ledger_list("measurement")
 
@@ -162,7 +162,7 @@ def _force_rmtree(path: Path) -> None:
 
 # §SPEC-051 删除阶梯的公共实现在中立模块 `fileops`（4b L-AE：gherkin
 # 包不得反向依赖 measurement）；此处单源继承既有调用面与测试缝。
-from ..fileops import force_rmtree
+from godot_qa_toolkit.fileops import force_rmtree
 
 
 def _shadow_copy_tree(base_root: Path, shadow: Path) -> None:

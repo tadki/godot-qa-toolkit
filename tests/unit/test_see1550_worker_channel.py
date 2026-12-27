@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import worker_channel
 from godot_qa_toolkit.mutation.identity import (
@@ -30,7 +29,7 @@ from godot_qa_toolkit.mutation.worker_channel import (
     run_worker_legs,
 )
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 FIXTURE = str(REPO / "tests" / "fixtures" / "see1550_forms")
 
 

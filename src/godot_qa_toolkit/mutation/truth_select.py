@@ -28,7 +28,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from ..attrmap.map_source import (
+from godot_qa_toolkit.attrmap.map_source import (
     MutationSelectionError,
     SelectionError,
     arms_valid,
@@ -40,7 +40,7 @@ from ..attrmap.map_source import (
     test_scripts_by_name as _test_scripts_by_name,
     tests_for_target as _tests_for_target,
 )
-from .truth_lines import (
+from godot_qa_toolkit.mutation.truth_lines import (
     RuntimeOwnership,
     _line_script_sets,
     _resolve_script_paths,
@@ -69,7 +69,7 @@ def _evaluate(root: str, rel: str, doc: dict) -> dict:
     if not mapping["file_sha256_bound"]:
         return {"ok": False, "reason": "file_binding_missing_or_stale",
                 "scripts": [], "ambiguous": [], "mapping": mapping}
-    from ..attrmap.map_fresh import BaselineSourceError, assert_map_fresh
+    from godot_qa_toolkit.attrmap.map_fresh import BaselineSourceError, assert_map_fresh
 
     try:
         assert_map_fresh(root, doc, [rel])
@@ -199,7 +199,7 @@ def _universe_target_gate(base: dict, evaluation: dict, doc: dict, rel: str,
 def _outside_production_universe(project_root: str, rel: str) -> bool:
     """目标是否在生产宇宙之外（classify.gd_universe；范围规则不可读时
     保守按「宇宙内」处理——保留 refresh 指引，不扩大门的语义）。"""
-    from ..measurement.classify import ScopeError, gd_universe
+    from godot_qa_toolkit.measurement.classify import ScopeError, gd_universe
     try:
         universe = set(gd_universe(project_root))
     except ScopeError:
@@ -298,7 +298,7 @@ def _line_folded_facts(root, rel, want, doc) -> tuple:
     """SEE-1691 §SPEC-001：续行位点按折叠后的语句起始行取行事实（行事实
     键 = 语句起始行）；结果按原始请求行键控——no_mapped 披露语义不变，
     折叠映射（仅非恒等项）随 selection 具名披露。"""
-    from .sitefold import fold_for_file
+    from godot_qa_toolkit.mutation.sitefold import fold_for_file
     folded, _unattributed = fold_for_file(root, rel, want)
     lookup = {folded.get(ln, ln) for ln in want}
     per_line_folded = _line_script_sets(doc, rel, lookup)
@@ -310,7 +310,7 @@ def _line_folded_facts(root, rel, want, doc) -> tuple:
 def _line_tests_allow(doc, rel, lookup) -> dict:
     """SEE-1610 §SPEC-IMPL：组内 test 级 allowlist（--lines 串行路径与
     planning 并行 chunk 同源；runner 入口按开关解析后下发宿主）。"""
-    from .truth_lines import line_identity_sets
+    from godot_qa_toolkit.mutation.truth_lines import line_identity_sets
     idents, lane = line_identity_sets(doc, rel, lookup)
     ident_set: set[str] = set()
     for ls in idents.values():

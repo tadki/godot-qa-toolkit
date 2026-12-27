@@ -20,6 +20,7 @@
         --aa 3 --rounds 3 --chunks 8,16,32,64 --report perf1-report.json
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -34,10 +35,8 @@ import tempfile
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
-if str(SRC) not in sys.path:  # `-I` 隔离模式下 PYTHONPATH 被忽略，须自举
-    sys.path.insert(0, str(SRC))
 DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 
 HOT_FUNCS = [("v01", "a + b"), ("v02", "a - b"), ("v03", "a * b"),
@@ -118,8 +117,7 @@ def build_fixture(root: Path, n_scripts: int = 24,
         encoding="utf-8")
     # SEE-1726：单根 addon 布局（schema/harness/validator）——recipe 构建
     # 现行口径要求齐套；复用 unit 共享夹具工厂（值内容不影响测量）。
-    sys.path.insert(0, str(REPO / "tests" / "unit"))
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     # 范围规则：生产面只含 calc.gd（content drift 对账闭合，map 判新鲜）
     (root / ".gqt-scope.json").write_text(
@@ -147,8 +145,6 @@ def build_fixture(root: Path, n_scripts: int = 24,
 _WRITE_MAP_CODE = r"""
 import json, os, sys
 from pathlib import Path
-sys.path.insert(0, os.environ["SEE1615_SRC"])
-sys.path.insert(0, os.environ["SEE1615_UNIT"])
 import attribution_fixtures
 from godot_qa_toolkit.mutation.ops import _collect_mutations
 root = Path(os.environ["SEE1615_ROOT"])
@@ -440,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
             "godot_bin": args.godot_bin,
             "cells": results,
             "reproduce": " ".join([sys.executable,
-                                   str(Path(__file__).resolve())]
+                                   str(Path(__file__))]
                                   + list(argv if argv is not None else
                                          sys.argv[1:])),
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ",
@@ -500,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
         "survivor_legs": survivor_legs,
         "cells": results,
         # 可复跑口径 = 本次实际 argv（不硬编码矩阵——证据须自证执行面）
-        "reproduce": " ".join([sys.executable, str(Path(__file__).resolve())]
+        "reproduce": " ".join([sys.executable, str(Path(__file__))]
                               + list(argv if argv is not None else
                                      sys.argv[1:])),
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

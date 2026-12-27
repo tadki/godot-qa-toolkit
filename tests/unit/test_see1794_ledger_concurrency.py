@@ -3,6 +3,7 @@
 
 fork+Barrier+join(60)，finally 清理未退出子进程；全程零真 Godot。"""
 
+
 from __future__ import annotations
 
 import multiprocessing

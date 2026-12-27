@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sys as _sys
 
-from . import map_contract as _mc
+from godot_qa_toolkit.attrmap import map_contract as _mc
 
 
 def warm_map_if_enabled(project_root: str, files: list[str],
@@ -19,7 +19,7 @@ def warm_map_if_enabled(project_root: str, files: list[str],
                         prewarm_fn=None,
                         swallow_prewarm_errors: bool = False) -> None:
     """off 模式跳过（既有语义不变）。既有差异用参数显式表达。"""
-    from .map_source import mode as _map_mode
+    from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
 
     if _map_mode() == "off":
         return

@@ -9,6 +9,7 @@ eta_dynamic_acceptance 采集证据，本文件用合成证据行钉评分判据
 - unavailable 初始是合规形态（不入数值覆盖、不罚）；
 - run 级 timeline 由外部采样经读侧折叠 F 得出（只披露，不判分）。"""
 
+
 from __future__ import annotations
 
 import json
@@ -442,7 +443,7 @@ def test_cli_score_json_serializable_and_rc(tmp_path):
             dict(_record(f"hold-p-{i}", "holdout", channel="parallel",
                          jobs=4, load=4.5), schema=schema)),
             encoding="utf-8")
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).parents[2]
     schema = "gqt-eta-dynamic-evidence/1"
     proc = subprocess.run(
         [sys.executable, "-m", "tests.integration.eta_dynamic_acceptance",
@@ -489,7 +490,7 @@ def test_cli_score_multi_digest_groups_and_failure_rc(tmp_path):
         r["schema"] = schema
         (ev_dir / f"hold-p-{i}.json").write_text(json.dumps(r),
                                                  encoding="utf-8")
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).parents[2]
     proc = subprocess.run(
         [sys.executable, "-m", "tests.integration.eta_dynamic_acceptance",
          "score", "--evidence", str(ev_dir), "--require-runs", "6",

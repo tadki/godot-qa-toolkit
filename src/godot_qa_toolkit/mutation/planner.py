@@ -13,19 +13,19 @@ from __future__ import annotations
 from pathlib import Path
 
 
-from ..coverlink import (COVERAGE_PREFILTER_MISS_STATES,
+from godot_qa_toolkit.coverlink import (COVERAGE_PREFILTER_MISS_STATES,
                         MAP_PATH_UNRESOLVED, coverage_prefilter_summary)
-from .prefilter import apply_coverage_prefilter
-from .diffengine import budget_truncation_flag, untouched_ranges
-from .host_wait import face_key as _face_key
-from .identity import certificate_valid
-from .sitegate import (decide as gate_decide,
+from godot_qa_toolkit.mutation.prefilter import apply_coverage_prefilter
+from godot_qa_toolkit.mutation.diffengine import budget_truncation_flag, untouched_ranges
+from godot_qa_toolkit.mutation.host_wait import face_key as _face_key
+from godot_qa_toolkit.mutation.identity import certificate_valid
+from godot_qa_toolkit.mutation.sitegate import (decide as gate_decide,
                        decide_forced as gate_decide_forced)
-from .reporting import (_dry_run_result, _mutant_record,
+from godot_qa_toolkit.mutation.reporting import (_dry_run_result, _mutant_record,
                         killed_by_certificate_rows,
                         reused_nontermination_killed_ids)
-from .resume2 import ResumeStoreV2
-from ..stagetiming import StageClock
+from godot_qa_toolkit.mutation.resume2 import ResumeStoreV2
+from godot_qa_toolkit.stagetiming import StageClock
 
 __all__ = ["dry_run_estimate", "plan_execution", "reuse_disclosure_from_plan"]
 
@@ -61,14 +61,14 @@ def _enumerable_dir_scripts(project_root: str,
     rel = g[len("res://"):].rstrip("/")
     if not rel:
         return None
-    from .truth_lines import SELECT_ROOT
+    from godot_qa_toolkit.mutation.truth_lines import SELECT_ROOT
     if f"/{SELECT_ROOT}/" in g:
         return None  # 选择目录走既有 wrapper 名反查，不在此枚举
     base = Path(project_root).resolve() / rel
     if not base.is_dir():
         return None
-    from ..gutexec.face import collect_test_scripts, gutconfig_face
-    from ..measurement.classify import tests_exclude_entries
+    from godot_qa_toolkit.gutexec.face import collect_test_scripts, gutconfig_face
+    from godot_qa_toolkit.measurement.classify import tests_exclude_entries
     excluded, _features = tests_exclude_entries(str(project_root))
     # §SPEC-030 H1：`.gutconfig.json` 从**项目根**读取（GUT 同语义）——
     # 旧实现传了 `--tests` 目录，根配置 include_subdirs/自定义 prefix/
@@ -82,8 +82,8 @@ def _enumerable_dir_scripts(project_root: str,
 def scene_hash_for(project_root: str, path) -> str:
     """SEE-1756 C3：目标脚本挂载场景的内容哈希（identity.scene_mount_hash
     单源；manifest 与差分判定同源同值）。"""
-    from ..timing import project_relative
-    from .identity import scene_mount_hash
+    from godot_qa_toolkit.timing import project_relative
+    from godot_qa_toolkit.mutation.identity import scene_mount_hash
 
     rel = project_relative(project_root, str(path))
     return scene_mount_hash(project_root, "res://" + rel)
@@ -166,13 +166,13 @@ def selection_scripts_for_gate(project_root: str, tests_glob: "str | None",
     g = str(tests_glob).replace("\\", "/")
     if g.endswith(".gd"):
         return [g]
-    from .truth_lines import SELECT_ROOT
+    from godot_qa_toolkit.mutation.truth_lines import SELECT_ROOT
     if f"/{SELECT_ROOT}/" in g:
         from pathlib import Path as _P
         root = str(_P(str(project_root)).resolve())
         sel_fs = _P(root) / g.removeprefix("res://")
         if sel_fs.is_dir():
-            from . import truth_select as _ts
+            from godot_qa_toolkit.mutation import truth_select as _ts
             by_name = _ts._test_scripts_by_name(root)
             out: list = []
             for w in sorted(sel_fs.glob("*.gd")):
@@ -357,8 +357,8 @@ def _norm_sid(sid: str, project_root: str) -> str:
     文件标签随规划路径在原始参数形（单文件）与锚定绝对形（编排）之间
     漂移——QA 第 5 轮「同一命令两跑结局不同」的根因。归一只发生在寻址
     匹配层（本函数），不改产物侧 stable id 形态（零报告钉迁移）。"""
-    from ..source_io import anchor_to_project_root
-    from ..timing import project_relative
+    from godot_qa_toolkit.source_io import anchor_to_project_root
+    from godot_qa_toolkit.timing import project_relative
     parts = sid.rsplit("#", 2)
     if len(parts) != 3:
         return sid
@@ -504,7 +504,7 @@ def _plan_serial(store2, path, project_root, mutants, header_hash,
     # SEE-1770 §SPEC-003：串行/并行对 prefilter seam 的解析收口为一种——
     # 同经 executor 命名空间取模块适配器（与 planning._x 同一解析），
     # 补丁缝单点：executor._apply_coverage_prefilter 对两条路径同时生效。
-    from .planning import _x as _seam
+    from godot_qa_toolkit.mutation.planning import _x as _seam
     _coverage = coverage_gate_callback(
         mapped_by_line=mapped_lines, fold_fn=None,
         reuse_coverage=reuse_coverage,
@@ -633,13 +633,13 @@ def site_granularity(project_root: str, path, src: str, mutants: list,
         rel = rel[len(root):].lstrip("/")
     else:
         return None, None, None, None
-    from ..map_errors import MapContractError
-    from ..attrmap.map_read import view as _mc_view
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_read import view as _mc_view
     try:
         doc = _mc_view(root).doc
     except MapContractError:
         return None, None, None, None
-    from . import truth_select as _ts
+    from godot_qa_toolkit.mutation import truth_select as _ts
     by_name = _ts._test_scripts_by_name(root)
 
     if mode == "fn":
@@ -655,8 +655,8 @@ def _site_fn_granularity(project_root: str, path, src: str, rel: str,
                          mutants: list) -> "tuple":
     """函数组粒度（site_granularity 机械抽取，判定顺序与缓存键不变）：
     每个位点所在函数的选面（与 _fn_group_chunks 同源）。"""
-    from ..registry.functions import build_file_registry
-    from . import truth_select as _tself
+    from godot_qa_toolkit.registry.functions import build_file_registry
+    from godot_qa_toolkit.mutation import truth_select as _tself
     registry = build_file_registry(src, file_label=rel)
     file_selection = {
         "source": "runtime_mapping",
@@ -708,7 +708,7 @@ def _site_line_granularity(_mc_view, _ts, root: str, rel: str, src: str,
     折叠行 → 组脚本；instrumentable 集随映射返回（§SPEC-007 load_time
     判定输入——不可插桩位点在覆盖段标记 load_time，不计 uncovered）。"""
     instrumentable = set(_mc_view(root).projection_inputs(rel))
-    from .sitefold import fold_for_file
+    from godot_qa_toolkit.mutation.sitefold import fold_for_file
     want = {getattr(m, "line", -1) for m in mutants}
     folded, _unattributed = fold_for_file(root, rel, want, src=src)
     lookup = {folded.get(ln, ln) for ln in want}
@@ -741,7 +741,7 @@ def registration_stubs(mutants: list, scopes: dict, project_root: str,
     """契约 13：为位点给出可直接粘贴的项目条目登记桩（位点签名 +
     scope_id + scope_hash；file 为项目内相对路径，与项目账本 match.file
     同形）。"""
-    from ..timing import project_relative
+    from godot_qa_toolkit.timing import project_relative
     rel = project_relative(project_root, str(path))
     out = []
     for m in mutants:

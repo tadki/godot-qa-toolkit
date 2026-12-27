@@ -51,7 +51,7 @@ from tests.ci.isolation_contracts import (
 from tests.ci.isolation_contracts import junit_nodeid as junit_nodeid
 
 IGNORE_COPY = {".git", ".pytest_cache", "task-ctx", ".githooks", ".github",
-               ".claude", ".grepai", ".vscode", "__pycache__"}
+               ".claude", ".grepai", ".vscode", "__pycache__", "bazel-*"}
 _GATE_DIR_PREFIX = "see1684-gate-"
 
 

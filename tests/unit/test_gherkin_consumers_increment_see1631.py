@@ -6,6 +6,7 @@
 具名全脸回退（重绑、不交付半成品）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -13,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-import attribution_fixtures
+import tests.unit.attribution_fixtures as attribution_fixtures
 
-from attribution_fixtures import install_recipe, line_facts_map
+from tests.unit.attribution_fixtures import install_recipe, line_facts_map
 
 
 # --------------------------------------------------------------------------

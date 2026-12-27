@@ -13,6 +13,7 @@
 - 测试自包含：现场构造，零 Godot，零执行顺序依赖。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -24,7 +25,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gherkin_fixtures import FEATURE, SECOND_FEATURE, make_addon_project
+from tests.unit.gherkin_fixtures import FEATURE, SECOND_FEATURE, make_addon_project
 
 from godot_qa_toolkit.gherkin.compile import compile_feature
 from godot_qa_toolkit.gutexec.engine import _sweep_pid_tagged_dirs

@@ -19,7 +19,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.gutexec.engine as inject_mod
 import godot_qa_toolkit.mutation.runner as runner_mod
@@ -101,7 +100,6 @@ class TestSigtermIntegration:
         src_root = Path(__file__).parent.parent.parent / "src"
         child_script = textwrap.dedent(f"""
             import sys, time
-            sys.path.insert(0, {str(src_root)!r})
             import godot_qa_toolkit.mutation.runner as R
             state = {{"calls": 0}}
             def fake_gut(root, timeout_s=60, tests_glob=None):

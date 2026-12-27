@@ -8,7 +8,7 @@ score is a ranking aid for tidy, never a quality KPI or CI gate.
 
 from __future__ import annotations
 
-from .formula import CRAP_LINE_VERSION, crap_line_score
+from godot_qa_toolkit.risk.formula import CRAP_LINE_VERSION, crap_line_score
 
 SCORE_STATUS_VALUES = frozenset(
     {

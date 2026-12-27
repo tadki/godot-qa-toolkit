@@ -6,6 +6,7 @@ M-2 余量② 在 `_diagnose_run_flags_leg` 的 try/except **之后**读了
 master 契约：引擎腿超时 → `(True, 文案, None, 墙钟)`，不向上抛。
 """
 
+
 from __future__ import annotations
 
 import subprocess

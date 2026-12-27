@@ -19,9 +19,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..map_errors import BaselineSourceError
-from ..map_facts import features_disk_sha256
-from ..map_plan import (
+from godot_qa_toolkit.map_errors import BaselineSourceError
+from godot_qa_toolkit.map_facts import features_disk_sha256
+from godot_qa_toolkit.map_plan import (
     MISSING_FINGERPRINT_FULL,
     Factor,
     FactorReport,
@@ -29,7 +29,7 @@ from ..map_plan import (
     RefreshPlan,
     decide,
 )
-from .map_fresh import (
+from godot_qa_toolkit.attrmap.map_fresh import (
     _assert_map_arm_valid,
     _assert_map_schema,
     _assert_recipe_pristine,
@@ -37,8 +37,8 @@ from .map_fresh import (
     _assert_tests_face,
     _prepare_drift_state,
 )
-from .map_source import _load_map_doc, map_path
-from .map_view import MapView
+from godot_qa_toolkit.attrmap.map_source import _load_map_doc, map_path
+from godot_qa_toolkit.attrmap.map_view import MapView
 
 
 def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
@@ -52,7 +52,7 @@ def _report_hash_drift_reason(root: str, doc: dict) -> "str | None":
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return None
-    from .map_source import _current_report_recipe_hash
+    from godot_qa_toolkit.attrmap.map_source import _current_report_recipe_hash
 
     computed = _current_report_recipe_hash(str(Path(root).resolve()))
     if computed is None and doc.get("recipe_buildable"):
@@ -178,9 +178,9 @@ def _collect_plan_inputs(root: str, doc: dict, changed: "list[str]",
     Godot）。recipe 不可构建 → 具名失败因素（decide ②）；决策核心单源
     在 `map_decision.build_increment_plan`（与直调入口共用；P3c 起本
     只读层直取决策基座，不经 measurement.increment 再导出）。"""
-    from ..map_decision import build_increment_plan
-    from ..measurement.toolchain import inject_toolchain
-    from ..measurement.recipe import build_recipe
+    from godot_qa_toolkit.map_decision import build_increment_plan
+    from godot_qa_toolkit.measurement.toolchain import inject_toolchain
+    from godot_qa_toolkit.measurement.recipe import build_recipe
 
     root_path = Path(root)
     # 决策 9/§5.1（C3-R28 D4 口径）：无 recipe 事实键的直建产物（建图时
@@ -204,10 +204,10 @@ def _collect_plan_inputs(root: str, doc: dict, changed: "list[str]",
 def _build_plan(root: str, doc: dict, files: list[str]) -> RefreshPlan:
     """一份因素报告 → 一张规则表 → 一个二维计划（status 与 refresh 的
     唯一决策来源）。有账本时走 ledger_gate 逐记录计划；无账本旧路径不动。"""
-    from .ledger_store import read_heads
+    from godot_qa_toolkit.attrmap.ledger_store import read_heads
 
     if read_heads(root) is not None:
-        from . import ledger_gate
+        from godot_qa_toolkit.attrmap import ledger_gate
 
         return ledger_gate.rerun_plan(root)
     factors, changed, drift = _collect_factors(root, doc, files)
@@ -281,7 +281,7 @@ def _doc_or_projection(root):
     try:
         return _load_map_doc(root)
     except BaselineSourceError:
-        from .ledger_projection import project_legacy_doc
+        from godot_qa_toolkit.attrmap.ledger_projection import project_legacy_doc
 
         return project_legacy_doc(root, align=False)
 
@@ -301,8 +301,8 @@ def _gate_outcome(plan, rec) -> "tuple[bool, object, object]":
 
 def _attach_view(root, out, *, heads=None, records=None) -> None:
     """fresh 时附 ``view``（零引擎投影装载）。"""
-    from .ledger_projection import project_legacy_doc
-    from .map_source import default_map_path
+    from godot_qa_toolkit.attrmap.ledger_projection import project_legacy_doc
+    from godot_qa_toolkit.attrmap.map_source import default_map_path
 
     pdoc = project_legacy_doc(root, align=False, heads=heads,
                               records=records)
@@ -325,8 +325,8 @@ def _evaluate_fresh(root: str, files: "list[str]",
     （R + M），不叠整图六面因素；plan 决定 ``would_refresh`` / ``reason``
     （缺省 ``increment`` / ``ledger_records_stale``）。heads 与记录一次
     装载，记录状态、计划与投影共用（read_object 不重复）。"""
-    from . import ledger_gate
-    from .ledger_projection import project_legacy_doc
+    from godot_qa_toolkit.attrmap import ledger_gate
+    from godot_qa_toolkit.attrmap.ledger_projection import project_legacy_doc
 
     heads, records = ledger_gate.load_inputs(root)
     if heads is None:
@@ -383,7 +383,7 @@ def status(project_root: str, files: "list[str] | None" = None) -> dict:
     因素 ∪ 记录失配，R2）；无账本保持原函数体不动（旧 JSON 行为零变）。"""
     files = files or []
     root = str(Path(project_root).resolve())
-    from .ledger_store import read_heads
+    from godot_qa_toolkit.attrmap.ledger_store import read_heads
 
     if read_heads(root) is not None:
         return _evaluate_fresh(root, files)
@@ -423,7 +423,7 @@ def map_preview_state(project_root: str, target_file: str) -> dict:
     {"present", "fresh", "reason"}，reason ∈
     {map_missing, map_unusable, map_fresh, map_stale:<factor>}。
     P3c 起实现在本只读层（自 map_source 迁入，断其 map_contract 回接）。"""
-    from .map_source import load_map, map_path
+    from godot_qa_toolkit.attrmap.map_source import load_map, map_path
     path = map_path(project_root)
     if not path:
         return {"present": False, "fresh": None, "reason": "map_missing"}
@@ -432,7 +432,7 @@ def map_preview_state(project_root: str, target_file: str) -> dict:
     except Exception:  # noqa: BLE001 — 探测不得失败上抛（预览零副作用）
         return {"present": True, "fresh": None, "reason": "map_unusable"}
     try:
-        from ..source_io import anchor_to_project_root
+        from godot_qa_toolkit.source_io import anchor_to_project_root
         # §SPEC-ANCHOR-PREVIEW：相对目标先按 project_root 锚定（与
         # runner 同源口径）——CWD≠root 时 fresh 判定不得因 CWD 相对解析
         # 误报 stale

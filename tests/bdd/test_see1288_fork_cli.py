@@ -23,24 +23,75 @@ def _kol_repo() -> Path:
     if env:
         return Path(env)
     # 本工作区双仓并排布局：gqt/../KingOfLikes-Godot
-    return Path(__file__).resolve().parents[3] / "KingOfLikes-Godot"
+    return Path(__file__).parents[3] / "KingOfLikes-Godot"
 
 
-# 模块级守卫（collection 时整模块 skip）：gqt CI 无 KOL 检出——fixture 内
-# pytest.skip 会被 pytest-bdd 记为 scenario failed（CI 实测），collection
-# 时 allow_module_level skip 才是干净的「无 KOL = 跳过非红」形态。
-_KOL_TREE = _kol_repo()
-if not (_KOL_TREE / "addons" / "godot_mcp" / "launch").is_dir():
+# SEE-1819 D-006：车道口径——
+#   * Bazel 车道（TEST_SRCDIR 在位）：KOL 输入取不到一律 fail-loud（绝不 skip）。
+#   * 原生车道：保持既有「树 2 不可得 → 模块级 skip」语义（收集期不抛异常，
+#     避免中断整个原生套件）；理由写明树 2 不可用、本模块未实跑。
+TREE2_TAR_BASENAME = "kol-fork-cli-tree.tar.gz"
+TREE2_TAR_SHA256 = (
+    "19a2ce01b336902e627d7ec0d34d2e3ab556c6844fcf3acf8d38f5de4410a531")
+
+
+def _in_bazel_lane() -> bool:
+    return bool(os.environ.get("TEST_SRCDIR") or os.environ.get("RUNFILES_DIR"))
+
+
+def _has_launch(root: Path) -> bool:
+    return (root / "addons" / "godot_mcp" / "launch").is_dir()
+
+
+def _tree2_from_tar() -> "Path | None":
+    """$SEE1819_KOL_TREE2（已物化的解包目录）或仓根 third_party tar。"""
+    env = os.environ.get("SEE1819_KOL_TREE2")
+    if env:
+        p = Path(env)
+        return p if _has_launch(p) else None
+    tar = Path(__file__).parents[2] / "third_party" / TREE2_TAR_BASENAME
+    if not tar.is_file():
+        return None
+    import hashlib
+    import tarfile
+    digest = hashlib.sha256(tar.read_bytes()).hexdigest()
+    if digest != TREE2_TAR_SHA256:
+        return None
+    dest = Path(os.environ.get("TEST_TMPDIR") or "/tmp") / "see1819_kol_tree2_unpack"
+    if not _has_launch(dest):
+        dest.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(tar, "r:gz") as tf:
+            tf.extractall(dest)
+    return dest if _has_launch(dest) else None
+
+
+def _tree2_path() -> "Path | None":
+    """树 2 可达路径：tar 物化优先；其次 SEE1288_REPO/并排 KOL 检出。"""
+    t2 = _tree2_from_tar()
+    if t2 is not None:
+        return t2
+    k = _kol_repo()
+    return k if _has_launch(k) else None
+
+
+_TREE2 = _tree2_path()
+if _TREE2 is None:
+    if _in_bazel_lane():
+        raise pytest.UsageError(
+            "SEE-1819 Bazel lane: KOL tree 2 (addons/godot_mcp/launch) "
+            "not available — fail loudly (never skip in Bazel lane). "
+            "Provide third_party/kol-fork-cli-tree.tar.gz or SEE1288_REPO.")
     pytest.skip(
-        "KOL checkout not found (set SEE1288_REPO to run these "
-        "KOL-tree assertions)",
+        "KOL checkout not found for tree 2 (set SEE1288_REPO to run "
+        "these KOL-tree assertions) — module not exercised on the native "
+        "lane; the Bazel lane fails loud instead",
         allow_module_level=True,
     )
 
 
 @pytest.fixture(scope="module")
 def kol_repo() -> Path:
-    return _kol_repo()
+    return _TREE2
 
 
 @pytest.fixture(scope="module")

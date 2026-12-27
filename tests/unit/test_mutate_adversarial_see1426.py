@@ -18,6 +18,7 @@ kill 判定不核对失败归因、枚举域未声明的 Then 绑定不放 parse
 seed 参数名误报、0-cell 重复 mutant、source_check=False 死参数。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -39,7 +40,7 @@ from godot_qa_toolkit.gherkin.mutate_runner import (
 def _schema_ensure(project: Path) -> None:
     """SEE-1624：compile 前置 schema 握手 + run/mutate 预检 validator——
     夹具补最小合法 schema.json 与可通过 V 检查的 validator.gd stub。"""
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     s = project / "addons" / "gqt_gherkin" / "schema.json"
     if not s.is_file():
@@ -90,7 +91,7 @@ def _fake_gut(returncode: int, output: str,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         calls["n"] += 1
         if baseline is not None and calls["n"] == 1:
@@ -269,7 +270,7 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -278,7 +279,7 @@ def _compile(project: Path, tmp_path: Path, feature: str = FEATURE) -> Path:
     f = (project / "addons" / "gqt_gherkin" / "features" /
          "demo.feature")
     f.parent.mkdir(parents=True, exist_ok=True)
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     _schema = project / "addons" / "gqt_gherkin" / "schema.json"
     if not _schema.is_file():
@@ -312,7 +313,7 @@ def test_mutant_rounds_isolated_no_accumulation(project: Path,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         # SEE-1665：batch 通道变异 IR 走 .qa-cache 临时副本 +
         # GQT_GHERKIN_IR_OVERRIDE——每轮快照取覆盖文件（磁盘 IR 恒原样）。
@@ -359,7 +360,7 @@ def test_ir_restored_after_timeout_run_error(project: Path,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         raise subprocess.TimeoutExpired(cmd="godot", timeout=1)
     mr.subprocess.run = fake_run
@@ -424,7 +425,7 @@ def test_sentinel_partial_kill_does_not_shortcircuit(project: Path,
     def fake_run(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         calls["n"] += 1
         class R:

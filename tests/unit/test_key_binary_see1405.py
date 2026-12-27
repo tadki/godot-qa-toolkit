@@ -8,6 +8,7 @@ SEE-1463 §SPEC-003：v1 resume（resume.py）物理删除——resume 侧 key �
 迁移到 resume2 的 file_key（binary 成分语义不变）；timing 部分保留。
 """
 
+
 from __future__ import annotations
 
 import hashlib

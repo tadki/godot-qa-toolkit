@@ -1,6 +1,8 @@
 """SEE-1405 §SPEC-002：gdself_stats 统计脚本单测（toy 项目端到端）。"""
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

@@ -7,7 +7,7 @@ fail signal，绝不静默跳过——complexity 同款纪律）。
 
 from __future__ import annotations
 
-from .collector import ArchViolation, collect_paths_with_stats
+from godot_qa_toolkit.arch.collector import ArchViolation, collect_paths_with_stats
 
 
 def run_arch_gate(paths: list[str]) -> dict:

@@ -1,0 +1,17 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+package(default_visibility = ["//:__subpackages__"])
+
+exports_files(
+    ["import_gate.py", "complexity_gate.py"],
+    visibility = ["//:__pkg__"],
+)
+
+py_binary(
+    name = "gqt_cli",
+    srcs = ["gqt_cli_main.py"],
+    imports = ["../.."],
+    main = "gqt_cli_main.py",
+    visibility = ["//:__subpackages__"],
+    deps = ["//src/godot_qa_toolkit:cli"],
+)

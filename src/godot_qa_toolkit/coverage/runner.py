@@ -26,7 +26,7 @@ from pathlib import Path
 
 from gdtoolkit.parser import parser as gdtoolkit_parser
 
-from ..timing import (
+from godot_qa_toolkit.timing import (
     BUDGET_CAP_S,
     explicit_timing_meta,
     resolve_budget,
@@ -35,9 +35,9 @@ from ..timing import (
 # §SPEC-1525-001/002：coverage 启动点与 --path 形态接入 gutexec.engine
 # 单一解析源（godot_command / godot_project_path）——原硬编码 "godot" 使
 # GQT_GODOT_BIN 对 coverage 无效，且路径转换与二进制类型脱钩。
-from ..gutexec.engine import godot_command, spawn_godot
-from ..gutexec.engine import godot_project_path as _unified_godot_project_path
-from ..registry.lines import (
+from godot_qa_toolkit.gutexec.engine import godot_command, spawn_godot
+from godot_qa_toolkit.gutexec.engine import godot_project_path as _unified_godot_project_path
+from godot_qa_toolkit.registry.lines import (
     EXECUTABLE_NODE_NAMES as _EXECUTABLE_NODE_NAMES,
     IF_BRANCH_NODES as _IF_BRANCH_NODES,
     collect_executable_lines as _collect_executable_lines,
@@ -46,9 +46,9 @@ from ..registry.lines import (
     paren_depths as _paren_depths,
     tree_depth_walk as _tree_depth_walk,
 )
-from .evidence import _resolve_user_sink, _resolve_user_sink_dir
-from .model import BranchItem, BranchSet, ExecutableLine
-from .probe import PROBE_PREFIX
+from godot_qa_toolkit.coverage.evidence import _resolve_user_sink, _resolve_user_sink_dir
+from godot_qa_toolkit.coverage.model import BranchItem, BranchSet, ExecutableLine
+from godot_qa_toolkit.coverage.probe import PROBE_PREFIX
 
 # 与 mutation runner 同一套判定：godot 进程级失败（-s 脚本没加载起来）≠
 # 测试结果。res:// 是唯一可靠的 -s 形式（Revy QA FAIL 实证）。
@@ -95,7 +95,7 @@ def _godot_project_path(project_root: str) -> str:
 # 其头行无求值语义且无变异位点。分支（真值）语义由 _derive_branches
 # 的体首语句行锚定承担。
 
-from .instrument import (
+from godot_qa_toolkit.coverage.instrument import (
     _attr_probe_block_text,
     _attr_sink_name,
     _attr_var_name,
@@ -141,7 +141,7 @@ def _write_failure_evidence(evidence_out, file_path, gd_source, tests_glob,
     if not evidence_out:
         return None
     try:
-        from .evidence import (build_bundle, evidence_dir_for, make_run_uuid,
+        from godot_qa_toolkit.coverage.evidence import (build_bundle, evidence_dir_for, make_run_uuid,
                                write_bundle)
         d = evidence_dir_for(evidence_out)
         d.mkdir(parents=True, exist_ok=True)
@@ -182,7 +182,7 @@ def _write_mapping_evidence(evidence_out, file_path, gd_source, tests_glob,
     无第二次 GUT/插桩：hits_lines 来自映射投影；执行证据 probes_fired 取自
     映射 arms_state（不得伪造）。写失败返回具名原因（调用方 fail-loud）。"""
     try:
-        from .evidence import (build_bundle, evidence_dir_for, make_run_uuid,
+        from godot_qa_toolkit.coverage.evidence import (build_bundle, evidence_dir_for, make_run_uuid,
                                write_bundle)
         d = evidence_dir_for(evidence_out)
         d.mkdir(parents=True, exist_ok=True)
@@ -207,7 +207,7 @@ def _cov_precheck(file_path: str, project_root: str, tests_glob,
                   evidence_out, min_percent: float) -> tuple:
     """目标锚定 + 读源 + 已插桩残留守卫。返回 (path, src) 或
     (None, err_envelope)。"""
-    from ..source_io import anchor_to_project_root, read_gd_source
+    from godot_qa_toolkit.source_io import anchor_to_project_root, read_gd_source
 
     path = Path(anchor_to_project_root(file_path, project_root))
     if not path.is_file():
@@ -254,9 +254,10 @@ def _cov_probes_evidence(path, src, tests_glob, evidence_out, min_percent,
     """执行证据链（probes_fired 取自映射 arms_state，不伪造）：缺失/畸形/
     无效 → 具名 run_error。返回 ((arms_ok, probes), None) 或 (None, err)。
     C3-R18（定案 22）：doc 装载走契约只读视图。"""
-    from ..mutation import truth_select as _truth
-    from ..map_errors import MapContractError
-    from ..attrmap.map_read import view as _mc_view
+    _truth = __import__('importlib').import_module('godot_qa_toolkit.mutation.truth_select')  # see1819-bazel-adaptation
+    from godot_qa_toolkit.map_errors import MapContractError
+    _see1819_imported_15 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.map_read')  # see1819-bazel-adaptation
+    _mc_view = _see1819_imported_15.view
 
     try:
         doc = _mc_view(project_root).doc
@@ -350,7 +351,7 @@ def _cov_project(path, project_root, tests_glob, timeout_s, src,
                  evidence_out, min_percent, prepare_fn=None) -> tuple:
     """映射投影（CoverageMappingError/ValueError/OSError → 具名失败出口）。
     返回 (proj, None) 或 (None, err_envelope)。"""
-    from .mapping import CoverageMappingError, project_file_coverage
+    from godot_qa_toolkit.coverage.mapping import CoverageMappingError, project_file_coverage
 
     try:
         proj = project_file_coverage(project_root, str(path), tests_glob,
@@ -381,7 +382,7 @@ def run_coverage(
 
     sink-recovery 已退役（A04）：不再作为覆盖来源。
     """
-    from .mapping import project_file_coverage  # governance: single truth source anchor
+    from godot_qa_toolkit.coverage.mapping import project_file_coverage  # governance: single truth source anchor
 
     path, src = _cov_precheck(file_path, project_root, tests_glob,
                               evidence_out, min_percent)

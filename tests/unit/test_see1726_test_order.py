@@ -4,6 +4,7 @@
 changed-tests 证据捕获面）；不触 Godot、不放大任何 verdict 语义。
 """
 
+
 from __future__ import annotations
 
 import json

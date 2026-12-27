@@ -1,6 +1,7 @@
 """SEE-1805 H-6(d)：增量写回旧指针对账（S5a/S5b，两臂）——判据
 1～6 与公开 refresh 无全量回退断言。零真 Godot（公开名假引擎）。"""
 
+
 from __future__ import annotations
 
 import json

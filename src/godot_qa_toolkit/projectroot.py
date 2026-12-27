@@ -92,7 +92,7 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     # 确定性测试/离线环境逃生门（GQT_AUTO_IMPORT=0）：不触发真实引擎导入。
     if os.environ.get("GQT_AUTO_IMPORT", "1") in ("0", "false", "no"):
         return
-    from .gutexec import require_import_cache
+    from godot_qa_toolkit.gutexec import require_import_cache
 
     try:
         require_import_cache(str(root))
@@ -100,8 +100,8 @@ def ensure_import_cache(project_root: str | Path, *, timeout: float = 300.0,
     except Exception as needs:  # noqa: BLE001 — 缓存不全 → 进入自动导入
         needs_reason = str(needs)
 
-    from .gutexec.engine import godot_command, run_godot
-    from .gutexec import perf as _perf
+    from godot_qa_toolkit.gutexec.engine import godot_command, run_godot
+    from godot_qa_toolkit.gutexec import perf as _perf
 
     cmd = godot_bin or godot_command()
     try:

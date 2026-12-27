@@ -12,6 +12,7 @@ Revy QA FAIL 的三项缺陷与逐条对抗判据（正反两向，旧路径注�
   假绿 `ok:true, mutants:0`。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -26,7 +27,7 @@ from godot_qa_toolkit.attrmap import map_source as ams
 
 from godot_qa_toolkit.mutation import truth_select
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 
 
 def _load_bench():
@@ -312,7 +313,7 @@ def test_d3_zero_test_map_fails_resolve_selection_loud(tmp_path, monkeypatch):
 def test_d3_legit_empty_map_keeps_zero_ref_short_circuit(tmp_path,
                                                         monkeypatch):
     """反方向：合法空面映射仍可用（零引用短路是合法终态，不被误杀）。"""
-    from attribution_fixtures import install_recipe
+    from tests.unit.attribution_fixtures import install_recipe
     proj, target = _resolve_project(tmp_path)
     install_recipe(proj)
     from godot_qa_toolkit.measurement.recipe import build_recipe, recipe_hash

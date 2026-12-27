@@ -11,7 +11,6 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 import godot_qa_toolkit.mutation.diffengine as diffengine
 from godot_qa_toolkit.mutation.diffengine import (

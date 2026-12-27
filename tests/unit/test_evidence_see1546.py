@@ -1,6 +1,7 @@
 """SEE-1546 WP2 PR-B: sink lifecycle v2 and coverage-evidence/2 contract
 (§SPEC-025/026)."""
 
+
 from __future__ import annotations
 
 import json
@@ -136,7 +137,7 @@ def test_stdout_contract_frozen_against_011b87d(tmp_path: Path, monkeypatch):
     import io
     from contextlib import redirect_stdout
 
-    import attribution_fixtures as fx
+    import tests.unit.attribution_fixtures as fx
     from godot_qa_toolkit.cli import build_parser
 
     proj = tmp_path / "proj"

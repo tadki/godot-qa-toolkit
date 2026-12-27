@@ -6,7 +6,9 @@ recipe_hash、algo_used 由 block_compress/test_attribution 派生、evidence
 dir 创建、recovered/complete 透传、attr_section 合并）。拆分后断言不变。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 

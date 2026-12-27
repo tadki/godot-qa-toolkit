@@ -17,7 +17,6 @@ marker）被放行 → `read_hits` 读空 → 归类 probes_fired=0 哨兵，掩
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.coverage.runner import (
     _GODOT_LAUNCH_ERROR_MARKERS,

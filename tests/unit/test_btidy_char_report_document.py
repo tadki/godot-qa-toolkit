@@ -4,6 +4,7 @@
 negatives/files/records 透传。拆分后断言不变。
 """
 
+
 from __future__ import annotations
 
 from godot_qa_toolkit.risk.shadow import _report_document

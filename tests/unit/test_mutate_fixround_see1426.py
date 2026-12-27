@@ -10,6 +10,7 @@ Harti hardener 实锤缺陷的回归保护面：
 - 披露③ worker 生成物 + 哈希绑定 + 探针失败 run_error。
 """
 
+
 from __future__ import annotations
 
 import inspect
@@ -73,7 +74,7 @@ def project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     (root / "addons" / "gut").mkdir(parents=True)
     (root / "addons" / "gut" / "gut_cmdln.gd").write_text("# gut\n")
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(root)
     return root
 
@@ -82,7 +83,7 @@ def _compile(project: Path, tmp_path: Path, feature: str = FEATURE_UNCHANGED):
     f = (project / "addons" / "gqt_gherkin" / "features" /
          "demo.feature")
     f.parent.mkdir(parents=True, exist_ok=True)
-    from gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
+    from tests.unit.gherkin_fixtures import VALID_SCHEMA, VALIDATOR_OK_GD
     import json as _json
     _schema = project / "addons" / "gqt_gherkin" / "schema.json"
     if not _schema.is_file():
@@ -145,7 +146,7 @@ def test_def1_unchanged_round_judged(project: Path, tmp_path: Path) -> None:
     def fake_stateful(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         calls["n"] += 1
         kill_after_baseline = kills_at >= 2  # F-C：n=1 恒基线绿
@@ -190,7 +191,7 @@ def test_def2_poison_test_cannot_inflate_kills(project: Path,
     def fake_poison(*a, **k):
         argv_s = " ".join(str(x) for x in (a[0] if a else []))
         if "validator.gd" in argv_s:
-            from gherkin_fixtures import fake_validator_process
+            from tests.unit.gherkin_fixtures import fake_validator_process
             return fake_validator_process()
         calls["n"] += 1
         class R:

@@ -6,6 +6,7 @@ gut_fallback 继承 Gherkin 旧指针不被当前盘 sha 洗白。
 判定表按 §1.1 文档口径（universe=有效臂 test_to_lines 键并集）构钉。
 全部纯 Python 玩具用例。"""
 
+
 from __future__ import annotations
 
 import json

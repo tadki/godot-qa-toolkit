@@ -1,0 +1,18 @@
+package(default_visibility = ["//:__subpackages__"])
+
+exports_files(["complex.gd"])
+
+filegroup(
+    name = "data_tree",
+    srcs = glob(
+        ["**"],
+        allow_empty = True,
+        exclude = [
+            "*.py",
+            "BUILD.bazel",
+            "**/__pycache__/**",
+            "**/*.pyc",
+        ],
+    ),
+    visibility = ["//:__subpackages__"],
+)

@@ -15,6 +15,7 @@ CR-H3：冷通道目录选面的运行证据门必须先剥 ANSI 色码——GUT
 `engine_subprocess_env` 单源隔离、源仓只读；conftest 的快车道默认显式恢复生产默认。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -28,10 +29,9 @@ import pytest
 
 from godot_qa_toolkit.attrmap import map_source as ams
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-sys.path.insert(0, str(SRC))
 
 from tests.support.real_godot import (  # noqa: E402
     engine_import_project, require_gut_addon_src)

@@ -14,8 +14,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from ..map_errors import BaselineSourceError
-from ..map_facts import (ATTRIBUTION_SCHEMA, feature_disk_key,
+from godot_qa_toolkit.map_errors import BaselineSourceError
+from godot_qa_toolkit.map_facts import (ATTRIBUTION_SCHEMA, feature_disk_key,
                          features_disk_sha256)
 
 
@@ -35,7 +35,7 @@ def _assert_map_arm_valid(doc: dict) -> None:
             f"(arms_state={summary})")
 
 def _assert_recipe_pristine(project_root: str, doc: dict) -> None:
-    from ..toolchain_face import fresh_recipe_hash
+    from godot_qa_toolkit.toolchain_face import fresh_recipe_hash
 
     pristine = fresh_recipe_hash(str(Path(project_root).resolve()))
     if pristine is not None and pristine != doc.get("recipe_hash_pristine"):
@@ -65,7 +65,7 @@ def _assert_report_recipe_hash(project_root: str, doc: dict) -> None:
     stored = doc.get("report_recipe_hash")
     if not (isinstance(stored, str) and stored):
         return
-    from ..toolchain_face import current_report_recipe_hash
+    from godot_qa_toolkit.toolchain_face import current_report_recipe_hash
 
     computed = current_report_recipe_hash(str(Path(project_root).resolve()))
     if computed is None and doc.get("recipe_buildable"):
@@ -88,7 +88,7 @@ def _assert_tests_face(project_root: str, doc: dict) -> None:
     """测试面集合对账：map 记录的测试文件与**当前** GUT 测试面**双向**
     比对——多了（新增测试文件）或少了（删除）都判过期（C3-R4 项1：新增
     红测必须被续新跑进去，否则 full 面把新测失败当新失败 → 假 kill）。"""
-    from ..coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
 
     face = doc.get("tests_face") or {}
     drift = []
@@ -152,9 +152,9 @@ def _assert_no_new_production(root: Path, doc: dict) -> None:
     `file_sha256` 的 `.gd` 目标面比对（不误报）。
 
     §SPEC-029 表 #4：非生产文件不触发刷新。"""
-    from ..measurement.classify import (
-        ScopeError, production_content_files,
-    )
+    _see1819_imported_3 = __import__('importlib').import_module('godot_qa_toolkit.measurement.classify')  # see1819-bazel-adaptation
+    ScopeError = _see1819_imported_3.ScopeError
+    production_content_files = _see1819_imported_3.production_content_files
 
     try:
         content_files = production_content_files(root)
@@ -344,9 +344,9 @@ def _content_drift(root: Path, doc: dict, changed: "set[str]",
     """生产内容全集对账（§SPEC-029 表 #1/#2/#5/#6）：新增 → 变更面；
     内容变更 → 变更面。旧产物（无内容指纹）按目标面比对不误报。"""
 
-    from ..measurement.classify import (
-        ScopeError, production_content_files,
-    )
+    _see1819_imported_4 = __import__('importlib').import_module('godot_qa_toolkit.measurement.classify')  # see1819-bazel-adaptation
+    ScopeError = _see1819_imported_4.ScopeError
+    production_content_files = _see1819_imported_4.production_content_files
 
     try:
         content_files = production_content_files(root)
@@ -383,7 +383,7 @@ def _new_test_drift(root: Path, doc: dict, changed: "set[str]",
                     drift: "set[str]") -> None:
     """新增测试脚本 → 变更面（§SPEC-029 表 #8：新增测试必须跑）。"""
     try:
-        from ..coverlink import current_tests_face
+        from godot_qa_toolkit.coverlink import current_tests_face
         current_face = current_tests_face(root)
     except Exception:  # noqa: BLE001 — 探测失败按无新增处理
         current_face = {}
@@ -396,7 +396,9 @@ def _production_universe(project_root: str, files: list[str]) -> list[str]:
     """§SPEC-029：默认建图宇宙 = 范围规则 `.gd` 子集（§SPEC-031 v8
     白/黑名单驱动）；显式 roots 仅作窄宇宙诊断。规则不闭合 → 具名
     fail-loud。"""
-    from ..measurement.classify import ScopeError, gd_universe
+    _see1819_imported_5 = __import__('importlib').import_module('godot_qa_toolkit.measurement.classify')  # see1819-bazel-adaptation
+    ScopeError = _see1819_imported_5.ScopeError
+    gd_universe = _see1819_imported_5.gd_universe
 
     root = Path(project_root).resolve()
     try:
@@ -416,7 +418,7 @@ def _prepare_drift_state(doc: dict, project_root: str,
     返回 (changed, drift, pristine_ok) 三元组。P3c 起唯一实现在本模块
     （自 verdict_source 迁入——status 只读层与 refresh 阶梯的共同漂移面
     来源；pristine 复算直取 toolchain_face 纯实现，P3a 同口径）。"""
-    from ..toolchain_face import fresh_recipe_hash
+    from godot_qa_toolkit.toolchain_face import fresh_recipe_hash
 
     changed, drift = _map_drift(doc, project_root, files)
     pristine_ok = True

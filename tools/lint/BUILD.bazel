@@ -1,0 +1,25 @@
+exports_files(["see1819_cap_rule.py"], visibility = ["//:__subpackages__"])
+
+load("@rules_python//python:defs.bzl", "py_binary")
+
+package(default_visibility = ["//:__subpackages__"])
+
+exports_files(
+    [
+        "requirements_lock_check.py",
+        "ruff_f821_gate.py",
+        "kol_targets_manifest_check.py",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+py_binary(
+    name = "see1819_cap_tool",
+    srcs = ["see1819_cap.py"],
+    main = "see1819_cap.py",
+    data = [
+        "see1819_cap_rule.py",
+        "//tests:test_count_baseline_see1819.txt",
+    ],
+    deps = ["@rules_python//python/runfiles"],
+)

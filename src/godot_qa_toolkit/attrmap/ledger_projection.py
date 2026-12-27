@@ -16,7 +16,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from . import ledger_store as ls
+from godot_qa_toolkit.attrmap import ledger_store as ls
 
 _EMPTY_ARM = {
     "tests": 0, "scripts": 0, "files": 0, "pairs": 0, "script_pairs": 0,
@@ -101,7 +101,7 @@ def _collect(root: str, *, heads=None, records=None) -> "dict | None":
     tables: dict = {}
     reds: "list[dict]" = []
     recs = ls.current_records(root) if records is None else records
-    from .ledger_evidence import gherkin_paused
+    from godot_qa_toolkit.attrmap.ledger_evidence import gherkin_paused
 
     if gherkin_paused() and (
             ls.ARM_GHERKIN in states
@@ -206,7 +206,7 @@ def _derive_arm_views(t2l: dict, s2l: dict, t2f: dict, s2f: dict) -> dict:
 
 def _feature_to_lines(t2l):
     """feature → rel → 行值集合。"""
-    from ..map_facts import gherkin_feature_of
+    from godot_qa_toolkit.map_facts import gherkin_feature_of
 
     feature_to_lines: dict = {}
     for ident, by_rel in t2l.items():
@@ -351,9 +351,9 @@ def _current_self_check(project_root: str) -> dict:
     """导出快照的自检字段现值（只描述导出文件，不触碰账本记录）。"""
     from pathlib import Path
 
-    from .. import digest
-    from .. import toolchain_face
-    from ..map_facts import current_tests_face, features_disk_sha256
+    from godot_qa_toolkit import digest
+    from godot_qa_toolkit import toolchain_face
+    from godot_qa_toolkit.map_facts import current_tests_face, features_disk_sha256
 
     root = Path(project_root).resolve()
     root_s = str(root)
@@ -444,7 +444,7 @@ def _export_matches(target: Path, doc: dict) -> bool:
 
 
 def _write_export_map(target: Path, doc: dict) -> str:
-    from .map_source import _ensure_map_dir_self_ignored
+    from godot_qa_toolkit.attrmap.map_source import _ensure_map_dir_self_ignored
 
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(target.parent),
@@ -469,10 +469,10 @@ def export_legacy_map(project_root: str) -> "str | None":
     """逐记录 fresh + 视图契约通过才导出（快照自守）：先 ``records_state``
     自守，再投影当前对齐字段并过 ``check_view_contract``；已有导出与候选
     逐 JSON 相等时零写盘（已对齐不重写）。"""
-    from ..map_errors import BaselineSourceError
-    from .ledger_gate import records_state
-    from .map_source import default_map_path
-    from .map_view import check_view_contract
+    from godot_qa_toolkit.map_errors import BaselineSourceError
+    from godot_qa_toolkit.attrmap.ledger_gate import records_state
+    from godot_qa_toolkit.attrmap.map_source import default_map_path
+    from godot_qa_toolkit.attrmap.map_view import check_view_contract
 
     root = str(Path(project_root).resolve())
     if not records_state(root)["fresh"]:

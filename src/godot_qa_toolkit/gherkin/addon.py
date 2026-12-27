@@ -22,9 +22,9 @@ import json
 import re
 from pathlib import Path
 
-from ..gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
-from ..gutexec.engine import isolated_godot_env
-from ..gutexec.engine import godot_command, spawn_godot
+from godot_qa_toolkit.gutexec.engine import GlobalGodotGate, resolve_gate_wait_s
+from godot_qa_toolkit.gutexec.engine import isolated_godot_env
+from godot_qa_toolkit.gutexec.engine import godot_command, spawn_godot
 
 SCHEMA_VERSION = "gqt-gherkin-addon/1"
 # 本 GQT 理解的 addon schema major 集：漂移（多/少/不同）一律拒绝——
@@ -162,7 +162,7 @@ class AddonError(Exception):
 
 def _testing_api_token() -> str:
     # 延迟导入避免环：compile.py 依赖本模块预检，而 token 归属包命名空间。
-    from . import OPS_VERSION
+    from godot_qa_toolkit.gherkin import OPS_VERSION
     return OPS_VERSION
 
 
@@ -289,7 +289,7 @@ def run_validator_preflight(project_root: str | Path,
         # 一次性隔离环境（§SPEC-019 HIGH-3）：validator 不得触碰真实用户
         # 目录——隔离由产品构造保证，不依赖调用方外部设置 HOME。
         # 函数内延迟导入破环（run.py 反向 import 本模块的 preflight 面）。
-        from .run import _spawn_headless_once
+        from godot_qa_toolkit.gherkin.run import _spawn_headless_once
         r = _spawn_headless_once(
             Path(project_root), timeout_s, [VALIDATOR_RES],
             iso=isolated_godot_env, gate=GlobalGodotGate, spawn=spawn_godot,

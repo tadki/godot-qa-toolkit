@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from . import OPS_VERSION
+from godot_qa_toolkit.gherkin import OPS_VERSION
 
 # 枚举域声明形态：enum{a,b,c}
 _ENUM_RE = re.compile(r"^enum\{([^}]*)\}$")

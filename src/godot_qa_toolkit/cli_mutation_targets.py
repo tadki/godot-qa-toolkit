@@ -18,8 +18,8 @@ import argparse
 import json
 import re
 
-from . import cli_envelope
-from .mutation.target_derivation import (
+from godot_qa_toolkit import cli_envelope
+from godot_qa_toolkit.mutation.target_derivation import (
     MutationTargetsUnavailable,
     git_diff_changed_names as _git_diff_changed_names,  # noqa: F401 — 再导出
     git_diff_targets as _git_diff_targets_impl,
@@ -34,7 +34,7 @@ def _scope_universe_or_fail(root: str) -> set[str]:
     """R-BUG-7：classify 生产宇宙（Zero discovery——不做路径推断）；
     范围规则不可读具名失败。classify 耦合留壳（I12 规则 3），作为
     ``universe_provider`` 注入派生域。"""
-    from .measurement.classify import ScopeError, gd_universe
+    from godot_qa_toolkit.measurement.classify import ScopeError, gd_universe
     try:
         return set(gd_universe(root))
     except ScopeError as e:
@@ -98,7 +98,7 @@ def _dry_run_no_targets_plan(args: argparse.Namespace,
     """无派生目标 dry-run 的 plan_blocked 信封：static_plan 支持无目标；
     缺目标作为 error 级 plan 问题具名列出（先例：tests_glob_target_missing；
     failures reason 与 plan 门信封同构——`{code}: {evidence}`）。"""
-    from .mutation.plancheck import build_plan_blocked_payload, static_plan
+    from godot_qa_toolkit.mutation.plancheck import build_plan_blocked_payload, static_plan
 
     code = getattr(err, "code", "mutation_targets_missing")
     fix = getattr(err, "fix",

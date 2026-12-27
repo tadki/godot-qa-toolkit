@@ -17,7 +17,6 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import planner as P
 from godot_qa_toolkit.mutation.ops import _collect_mutations
@@ -320,7 +319,7 @@ class TestCallSiteMatrix:
     docs/architecture/mutation-pipeline.md §6.2。"""
 
     def test_matrix_documented(self):
-        doc = (Path(__file__).resolve().parents[2]
+        doc = (Path(__file__).parents[2]
                / "docs" / "architecture" / "mutation-pipeline.md").read_text(
                    encoding="utf-8")
         assert "6.2 逐调用点形态清单" in doc

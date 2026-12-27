@@ -14,6 +14,7 @@
         --kol-root /tmp/see1615-kol --report hang-report.json
 """
 
+
 from __future__ import annotations
 
 import argparse
@@ -25,10 +26,8 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
 DEFAULT_GODOT = os.environ.get("GQT_GODOT_BIN", str(Path.home() / "gqt-probe-bin" / "godot"))
 _IMPORT_ARTIFACTS = ("global_script_class_cache.cfg", "uid_cache.bin", "imported")
 
@@ -241,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         "ok": (all(r["completed"] for r in results)
                and legacy_flips == [] and named and fast),
         "reproduce": " ".join([sys.executable,
-                               str(Path(__file__).resolve())]
+                               str(Path(__file__))]
                               + list(argv if argv is not None
                                      else sys.argv[1:])),
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

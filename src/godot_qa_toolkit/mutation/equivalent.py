@@ -27,8 +27,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .gdstatic import static_expr_type, static_type_of
-from .ops import _line_offsets, _token_pos, site_fields_equal
+from godot_qa_toolkit.mutation.gdstatic import static_expr_type, static_type_of
+from godot_qa_toolkit.mutation.ops import _line_offsets, _token_pos, site_fields_equal
 
 ENV_EQUIVALENCE = "GQT_MUTATION_EQUIVALENCE"
 PROJECT_LEDGER_NAME = ".gqt-equivalents.json"
@@ -331,7 +331,7 @@ _ENGINE_OBJECT_TYPES = frozenset({
 def _is_object_derived(t: str, project_root: "str | None") -> bool:
     if t in _ENGINE_OBJECT_TYPES:
         return True
-    from .gdstatic import class_script_map
+    from godot_qa_toolkit.mutation.gdstatic import class_script_map
     return t in class_script_map(project_root)
 
 
@@ -548,7 +548,7 @@ def _file_forms(project_root: str, file_label: str) -> "set[str]":
     """本文件的匹配形态集（绝对标签 / 项目内相对路径 / res:// 形态，
     全部 casefold）。项目条目 match.file 必须命中其一才参与本文件评估
     （契约 13：别的文件的条目不出现在本文件的报告里）。"""
-    from ..timing import project_relative
+    from godot_qa_toolkit.timing import project_relative
     rel = project_relative(project_root, file_label) if file_label \
         else ""
     return {file_label.strip().casefold(), rel.strip().casefold(),
@@ -560,7 +560,7 @@ def _guard_variants(guard: str) -> "list[str]":
     键形（登记人两种写法都必须能命中归属图身份，不因写法失配）。
     SEE-1754 §SPEC-010：与 verdict_source 红集恢复共用 test_identity
     归一底座（宽松侧只做键形，判定表守恒语义不在此）。"""
-    from ..test_identity import identity_variants
+    from godot_qa_toolkit.test_identity import identity_variants
     return identity_variants(guard)
 
 
@@ -663,8 +663,8 @@ def _fresh_verdict_table(project_root: str) -> "GuardVerdicts | None":
     stderr 具名披露一次（不静默吞）。"""
     global _verdict_table_warned
     try:
-        from ..attrmap.map_read import view as _mc_view
-        from ..attrmap.verdict_source import map_baseline_snapshots, baseline_source
+        from godot_qa_toolkit.attrmap.map_read import view as _mc_view
+        from godot_qa_toolkit.attrmap.verdict_source import map_baseline_snapshots, baseline_source
 
         if baseline_source() != "map":
             return None

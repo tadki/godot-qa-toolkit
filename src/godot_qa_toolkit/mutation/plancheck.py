@@ -114,7 +114,7 @@ def _test_interpreter_problems(root: Path, tests_glob: str | None,
 def _env_problems(root: Path) -> list[dict]:
     problems: list[dict] = []
     try:
-        from ..gutexec.engine import godot_command
+        from godot_qa_toolkit.gutexec.engine import godot_command
         binary = godot_command()
         if not Path(binary).is_file():
             problems.append(_problem(
@@ -133,7 +133,7 @@ def _env_problems(root: Path) -> list[dict]:
             "without it; auto-prepare cannot install vendored addons",
             level="P0", source="addons/gut/gut_cmdln.gd (fixed path)",
             auto_prepare_covered=False))
-    from .shadow import _IMPORT_ARTIFACTS
+    from godot_qa_toolkit.mutation.shadow import _IMPORT_ARTIFACTS
     godot_dir = root / ".godot"
     lacked = [n for n in _IMPORT_ARTIFACTS if not (godot_dir / n).exists()]
     if lacked:
@@ -191,7 +191,7 @@ def _map_problem(root: Path, target_file: str | None) -> list[dict]:
     try:
         # §SPEC-032/D1：plan 的 map 段改调契约 status（只读、全集判、
         # would_refresh 含范围与成本）——其余探测面逐位不动
-        from ..attrmap.map_contract import status
+        from godot_qa_toolkit.attrmap.map_contract import status
         st = status(str(root), [])
     except Exception as e:  # noqa: BLE001 — 探测失败如实落 warning
         return [_problem("warning", "map_state_unknown",
@@ -220,7 +220,7 @@ def _map_problem(root: Path, target_file: str | None) -> list[dict]:
 
 def _estimated_costs() -> list[dict]:
     """贵操作清单（与 execution_plan_meta.expensive_operations 同源口径）。"""
-    from .runner import _expensive_operations
+    from godot_qa_toolkit.mutation.runner import _expensive_operations
     return _expensive_operations()
 
 

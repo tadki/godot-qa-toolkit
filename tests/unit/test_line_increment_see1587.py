@@ -7,6 +7,7 @@ Coverage Store 同步判据。
 - 增量刷新同步维护行事实与 Coverage Store——绑定漂移显式失效，不假过滤。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -66,7 +67,7 @@ def _project(tmp_path: Path) -> Path:
 
 def _recipe(project: Path, tmp_path: Path) -> dict:
     from godot_qa_toolkit.measurement.recipe import build_recipe
-    from attribution_fixtures import install_recipe
+    from tests.unit.attribution_fixtures import install_recipe
     install_recipe(project)
     recipe, error = build_recipe(project)
     assert error is None, error

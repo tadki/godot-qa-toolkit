@@ -19,10 +19,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import ledger_store as ls
-from .ledger_evidence import gherkin_paused
-from .ledger_key import norm_rel, arm_of, compute_record_key
-from .ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
+from godot_qa_toolkit.attrmap import ledger_store as ls
+from godot_qa_toolkit.attrmap.ledger_evidence import gherkin_paused
+from godot_qa_toolkit.attrmap.ledger_key import norm_rel, arm_of, compute_record_key
+from godot_qa_toolkit.attrmap.ledger_store import (ARM_GHERKIN, ARM_GUT, DECL_RESERVED_KEY,
                            LANE_SCRIPT, LANE_TEST)
 
 DURATION_SUMMARY_REL = ".qa-cache/attr-durations-latest.json"
@@ -124,7 +124,7 @@ def records_from_arm(project_root, arm_name, arm_payload, *, verdicts,
 
 def _feature_rels_of(root) -> "dict[str, str]":
     """feature key → 盘上 rel（H-2：一次反查全账本共享，绝不逐记录读）。"""
-    from ..map_facts import features_disk_sha256
+    from godot_qa_toolkit.map_facts import features_disk_sha256
 
     return {k: rel for k, (rel, _sha) in
             features_disk_sha256(Path(root)).items()}
@@ -138,7 +138,7 @@ def _record_for_ident(root, arm_name, lane, ident, by_rel, entry,
     feature_path = None
     script = ident
     if arm_name == ARM_GHERKIN:
-        from ..map_facts import gherkin_feature_of
+        from godot_qa_toolkit.map_facts import gherkin_feature_of
 
         feature_key = gherkin_feature_of(ident)
         feature_path = feature_rels.get(feature_key)
@@ -212,7 +212,7 @@ def _memoized_env_subkey_provider(provider, root=None):
     """MEDIUM-3/SEE-1806：同批写回内环境子键按（臂，车道）只求值一次；
     默认 provider 走 ``batch_env_subkey`` 共享一批评值上下文，自定义或
     打桩 provider 仍每槽位恰调一次（H-1；局部 memo 无模块级状态）。"""
-    from . import ledger_key as _lk
+    from godot_qa_toolkit.attrmap import ledger_key as _lk
 
     if provider is None:
         provider = _lk.env_subkey_provider
@@ -232,7 +232,7 @@ def _memoized_env_subkey_provider(provider, root=None):
 def _writeback_prep(root, full_arms, before_doc, after_doc, after_arms,
                     env_subkey_provider, t_start) -> dict:
     """写回预备（H-1：恰好一个共享索引与局部 sha_cache，求值次序不变）。"""
-    from .. import gdself
+    from godot_qa_toolkit import gdself
 
     heads_before = ls.read_heads(root)
     durations = load_duration_window(root, t_start)
@@ -473,7 +473,7 @@ def _incremental_gherkin_arm(root, arm, payload, before_doc, inc, states,
     rerun = {str(k) for k in _seq(inc, "gherkin_rerun_features")}
     dropped = {str(k) for k in _seq(inc, "gherkin_dropped_features")}
     seen_gh: "set[str]" = set()
-    from .ledger_evidence import has_identity_evidence as _has_ev
+    from godot_qa_toolkit.attrmap.ledger_evidence import has_identity_evidence as _has_ev
     _row_idents = {str(k) for k in t2l} | {str(k) for k in s2l}
     _verdict_idents = {str(k) for k in verdicts}
 
@@ -567,7 +567,7 @@ def _incremental_gut_arm(root, arm, payload, before_doc, inc, states,
     s2l = _of(payload, "script_to_lines")
     t2f = _of(payload, "test_to_functions")
     s2f = _of(payload, "script_to_functions")
-    from .ledger_evidence import (
+    from godot_qa_toolkit.attrmap.ledger_evidence import (
         execution_evidence as _exec_ev, has_identity_evidence as _has_ev,
     )
     _executed, _pairs = _exec_ev(inc)

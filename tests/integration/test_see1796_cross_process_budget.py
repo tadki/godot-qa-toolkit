@@ -11,6 +11,7 @@
 参数注入固定快照。
 """
 
+
 from __future__ import annotations
 
 import json

@@ -9,7 +9,6 @@ StringName 静态类型扩展）。
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation.equivalent import (
     SYSTEM_ENTRIES,

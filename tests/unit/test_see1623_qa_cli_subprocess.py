@@ -11,6 +11,7 @@ mutation/measurement 包逐模块「首个加载入口」独立进程导入审�
 （循环依赖不得在任何导入顺序下爆）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -21,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
 

@@ -22,7 +22,8 @@ from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli
 from godot_qa_toolkit.gutexec import perf
@@ -48,7 +49,7 @@ def _abundant():
 @pytest.fixture()
 def serial_project(tmp_path, monkeypatch):
     """真实玩具工程 + 新鲜归属地图 + 固定水位快照。"""
-    from attribution_fixtures import line_facts_map
+    from tests.unit.attribution_fixtures import line_facts_map
     proj = tmp_path / "proj"
     (proj / "addons" / "gut").mkdir(parents=True)
     (proj / "addons" / "gut" / "gut_cmdln.gd").write_text("# stub\n")

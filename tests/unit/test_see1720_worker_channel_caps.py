@@ -9,6 +9,7 @@
   `gate_wait_timeout`（不裸穿透）。
 """
 
+
 from __future__ import annotations
 
 import os
@@ -79,7 +80,6 @@ def test_pdeathsig_worker_engine(tmp_path):
             pass
     driver = textwrap.dedent(f"""
         import sys, time
-        sys.path.insert(0, %r)
         from godot_qa_toolkit.gutexec import engine, resident
         engine.spawn_worker_engine(
             [sys.executable, "-c",
@@ -87,7 +87,7 @@ def test_pdeathsig_worker_engine(tmp_path):
             cwd=%r, env=dict(**{{**__import__("os").environ}}))
         print("up", flush=True)
         time.sleep(30)
-    """ % (str(_SRC), str(tmp_path)))
+    """ % (str(tmp_path),))
     src = tmp_path / "driver.py"
     src.write_text(driver, encoding="utf-8")
     mid = subprocess.Popen([sys.executable, str(src)],
@@ -114,7 +114,7 @@ def test_pdeathsig_worker_engine(tmp_path):
 
 # ---- helpers ----
 
-_SRC = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src")
+_SRC = str(__import__("pathlib").Path(__file__).parents[2] / "src")
 
 
 def engine_worker(tmp_path, argv=None):

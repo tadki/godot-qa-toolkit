@@ -1,5 +1,6 @@
 """SEE-1631 C3 步③：mutation 接入行为判据（§SPEC-032 判据④⑤）。"""
 
+
 from __future__ import annotations
 from godot_qa_toolkit.attrmap import map_build as amb, map_source as ams
 
@@ -132,9 +133,8 @@ def test_d12_prepare_real_targets_exist(tmp_path, monkeypatch):
     # recipe 可构建 + features 元数据（install_recipe/ensure_addon_metadata
     # 为 batteries 同款夹具助手）
     import sys as _sys
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(root)
     ensure_addon_metadata(root)
     # forms 模板无 utils/：目标写在根（production.include=file 粒度点名）
@@ -204,9 +204,8 @@ def test_d13_red_fixture_map_source_smoke(tmp_path, monkeypatch, capsys):
     root = tmp_path / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)
     shutil.copytree(gut_src, root / "addons" / "gut")
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(root)
     ensure_addon_metadata(root)
     # killer 目标 + 绿杀手测试（建图前在场 → 归属边绑定 calc_sign 行）
@@ -353,9 +352,8 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     root = tmp_path / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)
     shutil.copytree(gut_src, root / "addons" / "gut")
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(root)
     ensure_addon_metadata(root)
     target = root / "calc_sign.gd"
@@ -387,7 +385,7 @@ def test_d10_same_name_real_godot_line_face(tmp_path, monkeypatch, capsys):
     import hashlib as _hl
     from godot_qa_toolkit.coverlink import current_tests_face
     from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash as _fresh_recipe_hash
-    import attribution_fixtures as _afx
+    import tests.unit.attribution_fixtures as _afx
     out = root / ".qa-cache" / "attribution-map.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     doc = {
@@ -546,8 +544,8 @@ def test_f4_default_map_unreadable_named_json(tmp_path, monkeypatch, capsys):
     (tmp_path / ".gutconfig.json").write_text(json.dumps(
         {"dirs": ["res://tests/unit"], "include_subdirs": True,
          "prefix": "test_"}))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(tmp_path)
     ensure_addon_metadata(tmp_path)
     map_file = tmp_path / ".qa-cache" / "attribution-map.json"
@@ -609,8 +607,8 @@ def test_r2_mapview_violation_named_json(tmp_path, monkeypatch, capsys):
     (tmp_path / ".gutconfig.json").write_text(json.dumps(
         {"dirs": ["res://tests/unit"], "include_subdirs": True,
          "prefix": "test_"}))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(tmp_path)
     ensure_addon_metadata(tmp_path)
     map_file = tmp_path / ".qa-cache" / "attribution-map.json"
@@ -844,8 +842,8 @@ def _r2_stale_invalid_arm_map(tmp_path):
     import hashlib as _hl
 
     proj = _r2_project(tmp_path)
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     install_recipe(proj)
     ensure_addon_metadata(proj)
     from godot_qa_toolkit.attrmap.map_source import _fresh_recipe_hash
@@ -1131,6 +1129,7 @@ def test_r9_env_switches_restored_after_serial_mutation(monkeypatch,
     run_mutation_serial），槽为空，域消费点按 env 用户配置面回退。"""
     import os
 
+    
     from godot_qa_toolkit import run_switches as rs_mod
     from godot_qa_toolkit.mutation import executor as executor_mod
 

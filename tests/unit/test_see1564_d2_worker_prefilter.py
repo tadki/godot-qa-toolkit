@@ -15,7 +15,6 @@ from godot_qa_toolkit.attrmap import map_source as ams
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.mutation import executor
 from godot_qa_toolkit.coverlink import save_coverage
@@ -47,7 +46,7 @@ def _write_project(tmp_path):
     target = proj / "calc.gd"
     target.write_text(SRC)
     # SEE-1594 A05：store 层种子 = /2 绑定当前映射——recipe 必须可构建
-    import attribution_fixtures as _fx
+    import tests.unit.attribution_fixtures as _fx
     from godot_qa_toolkit.mutation import truth_select as _truth
     _fx.install_recipe(proj)
     ams._fresh_recipe_hash.cache_clear()
@@ -117,7 +116,7 @@ def test_worker_route_prefilter_hits_cold_coverage(tmp_path, monkeypatch,
     跳过。"""
     _install_worker_fakes(monkeypatch)
     proj, target = _write_project(tmp_path)
-    import attribution_fixtures as _fx
+    import tests.unit.attribution_fixtures as _fx
     _fx.seed_projection(
         proj, target, {"test_forms.gd::t1": {"calc.gd": [2]}},
         scripts=["res://tests/test_forms.gd"],
@@ -153,7 +152,7 @@ def test_worker_route_prefilter_still_rejects_real_identity_drift(
     _install_worker_fakes(monkeypatch)
     proj, target = _write_project(tmp_path)
     stale = {**_cold_ident(proj), "godot_version": "bogus-drift"}
-    import attribution_fixtures as _fx
+    import tests.unit.attribution_fixtures as _fx
     _fx.seed_projection(
         proj, target, {"test_forms.gd::t1": {"calc.gd": [2]}},
         scripts=["res://tests/test_forms.gd"],

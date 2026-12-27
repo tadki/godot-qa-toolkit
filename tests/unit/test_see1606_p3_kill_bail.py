@@ -10,6 +10,7 @@
   marker `GQT_KILL_BAIL scripts=k/n new_fail=<test>` 供机器判定。
 """
 
+
 from __future__ import annotations
 
 import inspect
@@ -18,7 +19,6 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
 from godot_qa_toolkit.cli import build_parser
 from godot_qa_toolkit.mutation import directdrive, killbail

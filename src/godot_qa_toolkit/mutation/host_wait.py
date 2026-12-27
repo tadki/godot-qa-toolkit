@@ -21,7 +21,7 @@ from collections import deque
 from pathlib import Path
 
 # 缺省等待（毫秒）——单源在 host_gd（gutexec 叶包不 import mutation，无环）。
-from ..gutexec.host_gd import DEFAULT_HOST_WAIT_MS
+from godot_qa_toolkit.gutexec.host_gd import DEFAULT_HOST_WAIT_MS
 
 MIN_WAIT_MS = 30000
 MAX_WAIT_MS = 120000

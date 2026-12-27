@@ -14,6 +14,7 @@ Round-1 语义变异在下列位点存活（现有断言面缺口），逐点补
 - H9  adapter 指纹缺根具名 not-found（不冒充空源集）
 """
 
+
 from __future__ import annotations
 
 import io
@@ -29,7 +30,7 @@ from godot_qa_toolkit.gherkin.mutate_runner import run_mutate
 from godot_qa_toolkit.gherkin.run import GherkinRunError, run_suite
 from godot_qa_toolkit.measurement.recipe import adapter_source_sha256
 
-from gherkin_fixtures import (
+from tests.unit.gherkin_fixtures import (
     FEATURE,
     make_addon_project,
     write_feature,
@@ -198,6 +199,16 @@ def test_measure_arm_validator_precedes_business_fanout(
     import godot_qa_toolkit.measurement.arms as arms
 
     from godot_qa_toolkit.measurement.recipe import build_recipe
+
+    # SEE-1819：单文件实跑自包含——钉住已探测的进程内工具链缓存
+    # （全量顺序下由此前用例预热；单跑时未预热会触发 `godot --version`
+    # 探测 spawn 而撞下面的 fake_run，属跨用例顺序依赖而非断言语义）。
+    import godot_qa_toolkit.measurement.recipe as _recipe_mod
+
+    monkeypatch.setattr(
+        _recipe_mod, "_TOOLCHAIN_CACHE",
+        {"godot_version": "unknown", "gut_version": "unknown",
+         "gqt_version": "unknown", "ops_version": "unknown"})
 
     # 单一时序序列：validator spawn 与业务扇出共用一个列表，次序可直接断言
     seq: list[str] = []

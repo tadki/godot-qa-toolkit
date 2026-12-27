@@ -9,6 +9,7 @@
   拦截（既有回归见 J-006 第二条 pytest 命令）。
 """
 
+
 from __future__ import annotations
 
 import hashlib
@@ -18,10 +19,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).parents[2]
 SRC = REPO / "src"
 
-from gherkin_fixtures import make_addon_project  # noqa: E402
+from tests.unit.gherkin_fixtures import make_addon_project  # noqa: E402
 
 TARGET_SRC = (
     "extends RefCounted\n"

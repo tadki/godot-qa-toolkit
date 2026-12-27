@@ -12,6 +12,7 @@ entry 序确定（executor 并行是 ProcessPool 进程级并发，进程内接�
 增量/全量一致性）与并行度无关。
 """
 
+
 from __future__ import annotations
 
 import io
@@ -29,9 +30,7 @@ from tests.support.real_godot import (
     gut_addon_src,
 )
 
-TESTS_DIR = Path(__file__).resolve().parents[1]
-if str(TESTS_DIR / "unit") not in sys.path:
-    sys.path.insert(0, str(TESTS_DIR / "unit"))
+TESTS_DIR = Path(__file__).parents[1]
 
 RECORDINGS_DIR = TESTS_DIR / "unit" / "recordings" / "c3r6"
 
@@ -226,8 +225,8 @@ def build_case_project(proj: Path) -> None:
         (proj / "tests" / f"test_fill_{i:02d}.gd").write_text(
             "extends GutTest\nfunc test_fill():\n\tassert_eq(1, 1)\n")
     shutil.copytree(gut, proj / "addons" / "gut")
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(proj)
     ensure_addon_metadata(proj)

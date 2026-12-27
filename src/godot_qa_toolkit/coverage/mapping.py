@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..mutation import truth_select as truth
-from .instrument import _collect_executable_lines
+truth = __import__('importlib').import_module('godot_qa_toolkit.mutation.truth_select')  # see1819-bazel-adaptation
+from godot_qa_toolkit.coverage.instrument import _collect_executable_lines
 
 
 class CoverageMappingError(RuntimeError):
@@ -46,7 +46,7 @@ def _mapping_ensure(project_root: Path, path: Path, timeout_s: int | None,
     （预期图 r2.6：mapping→map_contract 边移除、cli→map_contract 计划边
     落图）。未透传 `prepare_fn` 且需要续新 → 具名失败（不设全局默认回
     调，禁止第二续新入口静默兜底）。"""
-    from ..gutexec.engine import godot_command
+    from godot_qa_toolkit.gutexec.engine import godot_command
     import shutil as _shutil
 
     root = Path(project_root).resolve()
@@ -106,8 +106,9 @@ def _mapping_doc(root: Path) -> tuple:
     防止 _projection_map_reject 的 AttributeError 被兜底 except 遮蔽成
     projection_failed，§SPEC-025/027 域命名）。返回 (map_path, doc)。"""
     # C3-R18（定案 22）：map 装载走契约只读视图（零裸读/零路径查找）。
-    from ..map_errors import MapContractError
-    from ..attrmap.map_read import view as _mc_view
+    from godot_qa_toolkit.map_errors import MapContractError
+    _see1819_imported_13 = __import__('importlib').import_module('godot_qa_toolkit.attrmap.map_read')  # see1819-bazel-adaptation
+    _mc_view = _see1819_imported_13.view
 
     try:
         v = _mc_view(str(root))
@@ -134,7 +135,7 @@ def _mapping_project(root: Path, path: Path, rel: str, doc: dict,
                      scripts: list, tests_glob: "str | None", binary_kind,
                      identity, tests_face) -> set:
     """投影 covered 行集（coverlink 单源）；失败转具名域错误。"""
-    from ..coverlink import project_coverage_from_map
+    from godot_qa_toolkit.coverlink import project_coverage_from_map
 
     covered, why = project_coverage_from_map(
         str(root), doc, str(path), scripts, tests_glob,
@@ -209,7 +210,7 @@ def _gherkin_projection_disclosure(doc: dict, rel: str,
 
 def _mapping_target(project_root: Path, file_path: str) -> tuple:
     """目标锚定 + rel 解析 + 源码读入。返回 (path, rel, src)。"""
-    from ..source_io import anchor_to_project_root
+    from godot_qa_toolkit.source_io import anchor_to_project_root
 
     root = Path(project_root).resolve()
     path = Path(anchor_to_project_root(file_path, str(root)))
@@ -262,7 +263,7 @@ def project_file_coverage(
     source}。映射缺失/失效不可自动恢复 → `CoverageMappingError`。
     P4a：需要续新时经调用方透传的 `prepare_fn` 显式构建（缺省 None 且
     需要续新 → 具名失败；vacuous 目标先短路、永不触达）。"""
-    from ..coverlink import current_tests_face
+    from godot_qa_toolkit.coverlink import current_tests_face
 
     root = Path(project_root).resolve()
     path, rel, src = _mapping_target(project_root, file_path)

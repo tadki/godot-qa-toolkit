@@ -15,6 +15,7 @@
 续行）、单行语句对照。真机组无引擎时具名失败（不静默跳过，A1）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -103,8 +104,8 @@ def see1691_template(tmp_path_factory, request):
         _G5_BASELINE.update(_registered_globals_raw())
     gut_src = require_gut_addon_src()
     real_godot = require_real_godot()
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     root = tmp_path_factory.mktemp("see1691-real") / "proj"
     shutil.copytree(FORMS_TEMPLATE, root)

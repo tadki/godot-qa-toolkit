@@ -19,6 +19,7 @@ C3-R23 复核退回项 N1–N4 的回归钉（判据 §SPEC-038 场景矩阵）�
 require_real_godot 具名失败（不 skip）。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -219,8 +220,7 @@ def test_n1_upgrade_transition_delete_via_refresh_flow(tmp_path):
     判定保留、dropped 记完整路径、守恒校验随流通过。"""
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import write_map
+    from tests.unit.attribution_fixtures import write_map
 
     proj = tmp_path / "proj"
     proj.mkdir()

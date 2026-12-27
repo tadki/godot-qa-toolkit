@@ -10,6 +10,7 @@ f09d5f0 的 GUT 注册表身份是裸 basename（gqt_cov 钩子的脚本身份�
 （attribution.py::_emit_collided）的输入候选在 arm 阶段已折叠成 1 个，
 分支永不触发。本回归以真实 Godot 建图钉住（QA 复现用例转常驻）。"""
 
+
 from __future__ import annotations
 
 import json
@@ -40,9 +41,8 @@ def _build_project(tmp_path: Path) -> Path:
     shutil.copytree(gut_src, root / "addons" / "gut")
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     install_recipe(root)
     ensure_addon_metadata(root)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import argparse
 
-from . import cli_envelope, cli_preflight
+from godot_qa_toolkit import cli_envelope, cli_preflight
 
 
 def cmd_measure_map_update(args: argparse.Namespace) -> int:
@@ -17,8 +17,8 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # SEE-1753 §SPEC-003：并行度非法值在入口具名失败（exit 1、单条 JSON、
     # 零 traceback）——校验走解析单源（refresh 内同函数再查一遍），错误
     # 含字段名与非法原值。
-    from .map_errors import MapContractError
-    from .attrmap.map_contract import (resolve_map_gherkin_shards,
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_contract import (resolve_map_gherkin_shards,
                                        resolve_map_shard_width)
     try:
         resolve_map_shard_width(getattr(args, "shard_width", None))
@@ -37,14 +37,14 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # 抛出的任何具名失败都转具名 JSON（零 traceback；旧图字节不变由
     # 契约 refresh 的原子装填承担）。C3-R32：`reason` 取计划对象的原因
     # （status 输出的 `reason` 键）——不再从因素前缀字符串反推。
-    from .map_errors import MapContractError
-    from .attrmap.map_contract import refresh, status
-    from .attrmap.map_source import (
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_contract import refresh, status
+    from godot_qa_toolkit.attrmap.map_source import (
         MutationSelectionError, SelectionError,
     )
-    from .attrmap.verdict_source import BaselineSourceError
-    from .gutexec.diagnostics_ledger import clear as _ledger_clear
-    from .gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import clear as _ledger_clear
+    from godot_qa_toolkit.gutexec.perf import BudgetUnavailableError, BudgetWaitTimeoutError
     _ledger_clear("measurement")  # §SPEC-010（G-R1）：当次 run 从零累积
     root = str(Path(args.project_root).resolve())
     mode = "unknown"
@@ -74,7 +74,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
             MutationSelectionError) as e:
         # §SPEC-010（工作项 G-R10）：续新/回退重建抛异常时腿可能已经跑了
         # （恰恰是脚本坏掉最需要点名的形态）——失败出口带诊断。
-        from .gutexec.diagnostics_ledger import take as _ledger_take
+        from godot_qa_toolkit.gutexec.diagnostics_ledger import take as _ledger_take
         summary = {"mode": mode, "error": str(e)}
         taken = _ledger_take("measurement")
         if taken:
@@ -98,7 +98,7 @@ def cmd_measure_map_update(args: argparse.Namespace) -> int:
     # §SPEC-010（工作项 G-R1）：本次 run 真跑了腿时诊断落到命令输出；
     # already_fresh（本次什么都没做）保持既有契约逐字节相同（不落键）。
     if not outcome.get("already_fresh", False):
-        from .gutexec.diagnostics_ledger import take as _ledger_take
+        from godot_qa_toolkit.gutexec.diagnostics_ledger import take as _ledger_take
         taken = _ledger_take("measurement")
         if taken:
             summary["gut_diagnostics"] = taken
@@ -117,7 +117,7 @@ def _map_update_invalid_payload(mode, reason, view, outcome,
                      or "feature arm invalid")
     # §SPEC-010（工作项 G-R10）：invalid 臂出口（本次 run 真跑了腿——
     # 地图已更新）同样带诊断；already_fresh 不进本分支（上层条件排除）。
-    from .gutexec.diagnostics_ledger import take as _ledger_take
+    from godot_qa_toolkit.gutexec.diagnostics_ledger import take as _ledger_take
     summary = {"mode": mode,
                "map_path": getattr(view, "map_path", None),
                "already_fresh": outcome.get("already_fresh", False),
@@ -142,7 +142,7 @@ def _project_map_parallelism(summary: dict, outcome: dict) -> None:
     """SEE-1753 §SPEC-007/更正：并行度四键与全局槽两键写入 summary。
     SEE-1772 §SPEC-007 I4：投影收口 map_disclosure.project_parallelism_keys
     公开单源（emit_slots_always=True 保持 map-update 恒写两键差异）。"""
-    from .attrmap.map_disclosure import project_parallelism_keys
+    from godot_qa_toolkit.attrmap.map_disclosure import project_parallelism_keys
     project_parallelism_keys(summary, outcome, emit_slots_always=True)
 
 def _map_update_success_summary(mode, reason, view, outcome, doc) -> dict:

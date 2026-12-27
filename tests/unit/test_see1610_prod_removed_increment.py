@@ -10,6 +10,7 @@
   对齐模块 docstring「拒绝，不静默」承诺。
 """
 
+
 from __future__ import annotations
 
 import json
@@ -85,7 +86,7 @@ def _project(tmp_path: Path, with_consumer: bool = False) -> Path:
 
 
 def _recipe_and_targets(project: Path, tmp_path: Path):
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
     ensure_addon_metadata(project)
     from godot_qa_toolkit.measurement.recipe import build_recipe
 

@@ -8,6 +8,7 @@
 - 同快照下 dry-run 预估与实跑预览口径一致。
 """
 
+
 from __future__ import annotations
 
 import contextlib
@@ -21,7 +22,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
+
+
 
 from godot_qa_toolkit import cli as cli_mod
 from godot_qa_toolkit.cli import build_parser
@@ -511,7 +513,7 @@ class TestSee1811Cr1SummaryPerf:
         feature = proj / "addons" / "gqt_gherkin" / "features" / "smoke.feature"
         feature.write_text("Feature: smoke\n\n  Scenario: s\n"
                            "    Given a project\n", encoding="utf-8")
-        from gherkin_fixtures import ensure_addon_metadata
+        from tests.unit.gherkin_fixtures import ensure_addon_metadata
         ensure_addon_metadata(proj)
         argv = ["gherkin", "compile", str(feature), "--project-root",
                 str(proj)]

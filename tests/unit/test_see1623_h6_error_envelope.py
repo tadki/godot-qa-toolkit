@@ -10,6 +10,7 @@ gdtoolkit/lark 解析异常与 json 解码异常未进错误信封。契约（§
 reason + suggested_action），stdout+stderr 零 `Traceback`。
 """
 
+
 from __future__ import annotations
 
 import io

@@ -20,7 +20,9 @@ build_recipe 现算；本文件涉及 gherkin 身份分段的位置一律用真�
 流提取——不手写第二段。
 """
 
+
 from __future__ import annotations
+
 
 from pathlib import Path
 
@@ -28,9 +30,8 @@ from pathlib import Path
 def _make_feature_project(tmp_path: Path) -> Path:
     import sys as _sys
 
-    _sys.path.insert(0, str(Path(__file__).parent))
-    from attribution_fixtures import install_recipe
-    from gherkin_fixtures import ensure_addon_metadata
+    from tests.unit.attribution_fixtures import install_recipe
+    from tests.unit.gherkin_fixtures import ensure_addon_metadata
 
     proj = tmp_path / "proj"
     proj.mkdir(parents=True)

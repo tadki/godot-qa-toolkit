@@ -9,12 +9,12 @@ from pathlib import Path
 
 import argparse
 
-from .source_io import anchor_targets_to_project_root
+from godot_qa_toolkit.source_io import anchor_targets_to_project_root
 import sys
 
 import json
 
-from . import cli_envelope, cli_preflight
+from godot_qa_toolkit import cli_envelope, cli_preflight
 
 
 def _risk_targets_outside_map_universe(project_root: str,
@@ -27,10 +27,10 @@ def _risk_targets_outside_map_universe(project_root: str,
     SEE-1654 S6 结构钉）；无图 / 不新鲜 → 宇宙 = classify.gd_universe
     （即建图/续新将纳入的生产面），不抢在既有 warm-up 具名链之前下判。
     范围规则不可读时返回空（同上）。"""
-    from .measurement.classify import ScopeError, gd_universe
-    from .map_errors import MapContractError
-    from .attrmap.map_read import view as _map_view
-    from .mutation.truth_select import outside_production_universe
+    from godot_qa_toolkit.measurement.classify import ScopeError, gd_universe
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_read import view as _map_view
+    from godot_qa_toolkit.mutation.truth_select import outside_production_universe
 
     root = Path(project_root).resolve()
     rels: list[str] = []
@@ -148,7 +148,7 @@ def _risk_universe_precheck(args: argparse.Namespace,
     还进 warm-up 烧 GUT 腿）。--skip-measure 与 mode=off 不走本预检。"""
     if args.skip_measure:
         return None
-    from .attrmap.map_source import mode as _map_mode
+    from godot_qa_toolkit.attrmap.map_source import mode as _map_mode
 
     if _map_mode() == "off":
         return None
@@ -204,7 +204,7 @@ def _measure_risk_map_warmup(project_root: str, files: list[str]) -> None:
     公开单源（do_prewarm=False、timeout_s=None、无 outcome_sink 表达
     risk 侧既有差异；续新 perf 披露由 refresh 核心经 perf 登记单点投影，
     §SPEC-023）。"""
-    from .attrmap.map_disclosure import warm_map_if_enabled
+    from godot_qa_toolkit.attrmap.map_disclosure import warm_map_if_enabled
     warm_map_if_enabled(project_root, files)
 
 
@@ -227,7 +227,7 @@ def _risk_gen_error_gate(args: argparse.Namespace,
     skip-measure 不消费映射，均不受影响）。"""
     if args.skip_measure:
         return None
-    from .attrmap.map_source import ledger
+    from godot_qa_toolkit.attrmap.map_source import ledger
     gen_error = next(
         (e.get("error") or "attribution map auto-generation failed"
          for e in ledger()["events"]
@@ -246,7 +246,7 @@ def _risk_gen_error_gate(args: argparse.Namespace,
                   "failures": [{"reason": msg}]})
 
 def cmd_measure_risk(args: argparse.Namespace) -> int:
-    from .risk.shadow import run_shadow_from_paths
+    from godot_qa_toolkit.risk.shadow import run_shadow_from_paths
 
     early = cli_preflight._apply_godot_bin_or_contract("measure.risk", args)
     if early is not None:
@@ -261,7 +261,7 @@ def cmd_measure_risk(args: argparse.Namespace) -> int:
     _perf_err, performance_input = _load_performance_input(args)
     if _perf_err is not None:
         return cli_envelope._emit(_perf_err)
-    from .risk.shadow import PerformanceInputError, validate_performance_input
+    from godot_qa_toolkit.risk.shadow import PerformanceInputError, validate_performance_input
     try:
         validate_performance_input(performance_input)
     except PerformanceInputError as e:
@@ -351,10 +351,10 @@ def _risk_map_warmup(args: argparse.Namespace, paths: list) -> "int | None":
     本轮测量面不可用，具名中止（台账已留痕），不带病进入车道循环。"""
     if args.skip_measure:
         return None
-    from .map_errors import MapContractError
-    from .attrmap.map_source import (MutationSelectionError,
+    from godot_qa_toolkit.map_errors import MapContractError
+    from godot_qa_toolkit.attrmap.map_source import (MutationSelectionError,
                                      SelectionError)
-    from .attrmap.verdict_source import BaselineSourceError
+    from godot_qa_toolkit.attrmap.verdict_source import BaselineSourceError
     try:
         _measure_risk_map_warmup(args.project_root,
                                  [str(p) for p in paths])
